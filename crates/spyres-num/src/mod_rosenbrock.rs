@@ -8,7 +8,7 @@
 //! [`calculate_work_sizes`]); `ak` has room for `ns_max` stages, so the
 //! banded finite-difference Jacobian, which writes and reads `ak(:,2)` and
 //! `ak(:,3)` whatever the stage count, stays inside the allocation as
-//! upstream does. `ia`, `ja` and `ip` of the sparse and pivot storage are
+//! upstream does (#1419). `ia`, `ja` and `ip` of the sparse and pivot storage are
 //! owned by `roscor`. Fortran subscripts are 1-based in comments and 0-based
 //! in the code. Messages upstream writes to unit `lout` are not reproduced.
 //!
@@ -24,7 +24,16 @@ use crate::mod_dc_decsol::{
     decomr, decsol_done, slvrod, BlockArgs, Decsols, HairerDims, SparseArgs,
 };
 use crate::mod_dop853::{fsign, InterpY};
-use crate::mod_newton::{fmax, fmin, Decsol, DecsolBlk};
+use crate::mod_newton::{Decsol, DecsolBlk};
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
+
+// Operand order of every Fortran `min`/`max` in `roscor` follows the reference
+// object (`minsd`/`maxsd dst, src`; a NaN or a tie gives `src`), checked in
+// `mod_rosenbrock.o` of the MESA 26.4.1 build: `hmaxn` 0x1df7, `h` 0x1e32 and
+// 0x273f, `max(1d-5, .)` 0x244e, 0x34d2 and 0x59a2, `max(|y|,|ynew|)` 0x4b9d
+// (the array behind `dst` is inferred from the load order, not proven),
+// `fac` 0x5ed3 and 0x5edc, `facgus` 0x624e..0x6257, `erracc` 0x6275 and
+// `min(|hnew|,|h|)` 0x6591.
 use crate::ros_coeffs::{
     rodas3_coeffs, rodas4_coeffs, rodasp_coeffs, ros2_coeffs, ros3p_coeffs,
     ros3pl_coeffs, rose2_coeffs, RosCoeffs,
@@ -758,11 +767,13 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
         ijob += 10;
     }
     let posneg = fsign(1.0, st.xend - *x);
-    let hmaxn = fmin(p.hmax.abs(), (st.xend - *x).abs());
-    if h.abs() <= 10.0 * p.uround {
-        *h = 1.0e-6;
-    }
-    *h = fmin(h.abs(), hmaxn);
+    let hmaxn = f_min_mesa(p.hmax.abs(), (st.xend - *x).abs());
+    // The reference object folds `h = 1d-6` into the `min` (0x273f).
+    *h = if h.abs() <= 10.0 * p.uround {
+        f_min_mesa(hmaxn, 1.0e-6)
+    } else {
+        f_min_mesa(h.abs(), hmaxn)
+    };
     *h = fsign(*h, posneg);
     let mut reject = false;
     let mut last = false;
@@ -888,7 +899,7 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                                     // label 12
                                     ak1[ix(n, j, 2)] = y[j - 1];
                                     ak1[ix(n, j, 3)] = (p.uround
-                                        * fmax(1.0e-5, y[j - 1].abs()))
+                                        * f_max_mesa(y[j - 1].abs(), 1.0e-5))
                                     .sqrt();
                                     y[j - 1] += ak1[ix(n, j, 3)];
                                     j += md;
@@ -940,7 +951,7 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                         for i in 1..=n {
                             let ysafe = y[i - 1];
                             let delt =
-                                (p.uround * fmax(1.0e-5, ysafe.abs())).sqrt();
+                                (p.uround * f_max_mesa(ysafe.abs(), 1.0e-5)).sqrt();
                             y[i - 1] = ysafe + delt;
                             ierr = {
                                 let p1 = &mut ak1[..n];
@@ -986,7 +997,7 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                 }
                 if !p.autnms {
                     if p.idfx == 0 {
-                        let delt = (p.uround * fmax(1.0e-5, x.abs())).sqrt();
+                        let delt = (p.uround * f_max_mesa(x.abs(), 1.0e-5)).sqrt();
                         let xdelt = *x + delt;
                         ierr = {
                             let p1 = &mut ak1[..n];
@@ -1178,11 +1189,11 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                     let sk = if p.itol == 0 {
                         st.atol[0]
                             + st.rtol[0]
-                                * fmax(y[i - 1].abs(), ynew[i - 1].abs())
+                                * f_max_mesa(y[i - 1].abs(), ynew[i - 1].abs())
                     } else {
                         st.atol[i - 1]
                             + st.rtol[i - 1]
-                                * fmax(y[i - 1].abs(), ynew[i - 1].abs())
+                                * f_max_mesa(y[i - 1].abs(), ynew[i - 1].abs())
                     };
                     let t = dy[i - 1] / sk;
                     err += t * t;
@@ -1193,7 +1204,7 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                     continue 'main;
                 }
                 let eloi = 1.0 / f64::from(ros_elo);
-                fac = fmax(p.fac2, fmin(p.fac1, pow(err, eloi) / p.safe));
+                fac = f_max_mesa(f_min_mesa(pow(err, eloi) / p.safe, p.fac1), p.fac2);
                 if minval(&ynew[..n]) < p.y_min || maxval(&ynew[..n]) > p.y_max
                 {
                     fac = 100.0;
@@ -1212,12 +1223,15 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                             let mut facgus = (hacc / *h)
                                 * pow(err * err / erracc, eloi)
                                 / p.safe;
-                            facgus = fmax(p.fac2, fmin(p.fac1, facgus));
-                            fac = fmax(fac, facgus);
+                            // 0x624e..0x6257: the object evaluates
+                            // `max(fac, max(fac2, min(fac1, facgus)))` as
+                            // `max(min(facgus, fac1), max(fac, fac2))`.
+                            facgus = f_min_mesa(facgus, p.fac1);
+                            fac = f_max_mesa(facgus, f_max_mesa(fac, p.fac2));
                             hnew = *h / fac;
                         }
                         hacc = *h;
-                        erracc = fmax(1.0e-2, err);
+                        erracc = f_max_mesa(err, 1.0e-2);
                     }
                     if p.iout != 0 {
                         rwork[..n].copy_from_slice(&y[..n]);
@@ -1283,7 +1297,7 @@ fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
                         hnew = posneg * hmaxn;
                     }
                     if reject {
-                        hnew = posneg * fmin(hnew.abs(), h.abs());
+                        hnew = posneg * f_min_mesa(hnew.abs(), h.abs());
                     }
                     reject = false;
                     *h = hnew;

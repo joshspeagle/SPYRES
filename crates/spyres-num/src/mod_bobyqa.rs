@@ -353,7 +353,7 @@ where
     let mut cauchy = zero;
     let mut denom = zero;
     let mut beta = zero;
-    let mut ratio: Option<f64> = None;
+    let mut ratio = zero;
     let mut vquad;
     let mut fopt;
     let mut diff;
@@ -768,7 +768,7 @@ where
                         continue;
                     }
                     let r = (f - fopt) / vquad;
-                    ratio = Some(r);
+                    ratio = r;
                     if r <= tenth {
                         delta = dmin1(half * delta, dnorm);
                     } else if r <= 0.7_f64 {
@@ -1002,10 +1002,9 @@ where
                     lbl = Lb::L680;
                     continue;
                 }
-                let r = ratio.ok_or(NumError::InvalidParameter(
-                    "BOBYQA read RATIO before setting it (#169)",
-                ))?;
-                if r > zero {
+                // RATIO is always set on a pass that reaches
+                // here (ntrits > 0 only: mod_bobyqa.f:600-607, :801, :832-838).
+                if ratio > zero {
                     lbl = Lb::L60;
                     continue;
                 }
@@ -1019,7 +1018,7 @@ where
                 if rho > rhoend {
                     delta = half * rho;
                     let r = rho / rhoend;
-                    ratio = Some(r);
+                    ratio = r;
                     if r <= 16.0_f64 {
                         rho = rhoend;
                     } else if r <= 250.0_f64 {
@@ -1969,7 +1968,7 @@ fn trsbox(
     let mut blen;
     let mut stplen;
     let mut iact: usize;
-    let mut ggsav: Option<f64> = None;
+    let mut ggsav = zero;
     let mut shs;
     let mut sdec;
     let mut itcsav: usize = 0;
@@ -2075,7 +2074,7 @@ fn trsbox(
                         }
                     }
                     let gg = gredsq;
-                    ggsav = Some(gg);
+                    ggsav = gg;
                     gredsq = zero;
                     for i in 1..=n {
                         w[gn(i)] += stplen * w[hsv(i)];
@@ -2110,10 +2109,9 @@ fn trsbox(
                         lbl = Tl::L190;
                         continue;
                     }
-                    let gg = ggsav.ok_or(NumError::InvalidParameter(
-                        "TRSBOX read GGSAV before setting it (#169)",
-                    ))?;
-                    beta = gredsq / gg;
+                    // GGSAV is set before this point whenever sdec > 0
+                    // (mod_bobyqa.f:1923, :1958).
+                    beta = gredsq / ggsav;
                     lbl = Tl::L30;
                     continue;
                 }

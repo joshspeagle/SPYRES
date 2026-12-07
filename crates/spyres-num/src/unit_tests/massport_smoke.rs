@@ -719,6 +719,7 @@ fn do_dop853_and_do_dopri5_integrate_exponential_decay_with_dense_output() {
                 &mut iwork,
                 0,
             )
+            .unwrap()
         } else {
             do_dopri5(
                 1,

@@ -98,7 +98,7 @@ upstream_lines = 836
 upstream_sha256 = "2aa4b218c8db615f34f630d9758f14a9986bee05c2dd0e70261e1f2d57605b3d"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_dop853.rs"]
-notes = "do_dop853, dp86co and hinit are ported verbatim in mod_dop853.rs (solout, stiffness test, vector itol and dense output included) and contd8 in dense_output.rs, which reproduces upstream's implicitly single-precision conpar. The stand-ins dop853.rs and rk.rs are untouched. No oracle yet."
+notes = "do_dop853, dp86co and hinit are ported verbatim in mod_dop853.rs (solout, stiffness test, vector itol and dense output included; an fcn failure inside hinit is an explicit error, #169) and contd8 in dense_output.rs, which reproduces upstream's implicitly single-precision conpar. The stand-ins dop853.rs and rk.rs are untouched. No oracle yet."
 
 [files.routine_map]
 "contd8" = "crates/spyres-num/src/dense_output.rs::contd8"
@@ -113,7 +113,7 @@ upstream_lines = 645
 upstream_sha256 = "1ee7c9cb42217441028fa8dbea2600d39ef3536a64c0f8f7684fd3ddcc6d99b5"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_dopri5.rs"]
-notes = "do_dopri5, dopcor, hinit and contd5 are ported verbatim in mod_dopri5.rs and cdopri in dense_output.rs; iwork(2) of 2 or 3 and the dense store the storage check misses are explicit errors (#169). The stand-in rk.rs is untouched. No oracle yet."
+notes = "do_dopri5, dopcor, hinit and contd5 are ported verbatim in mod_dopri5.rs and cdopri in dense_output.rs; iwork(2) of 2 or 3, the dense store the storage check misses and an fcn failure inside hinit (its result is unset upstream) are explicit errors (#169). The stand-in rk.rs is untouched. No oracle yet."
 
 [files.routine_map]
 "cdopri" = "crates/spyres-num/src/dense_output.rs::cdopri"
@@ -277,7 +277,7 @@ upstream_lines = 386
 upstream_sha256 = "4a956ff9675680096d72bf1c987b834c9583a80fcfb5286310fce4421c60a3f6"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/mod_simplex.rs", "crates/spyres-num/src/simplex.rs"]
-notes = "do_simplex and its internal procedures are ported verbatim in mod_simplex.rs, with the start-from-given-simplex input, the 20-step initial-vertex halving, separate x_atol and x_rtol and the ARS counters. The internal procedures share the host ierr as upstream, so a failing shrink ends only its loop. On the early returns f_final is 0 (unset upstream); a zero seed in the random search, where upstream stops, is an explicit error (#660). The stand-in nm_simplex_with_op in simplex.rs is untouched. No oracle yet."
+notes = "do_simplex and its internal procedures are ported verbatim in mod_simplex.rs, with the start-from-given-simplex input, the 20-step initial-vertex halving, separate x_atol and x_rtol and the ARS counters. The internal procedures share the host ierr as upstream, so a failing shrink ends only its loop. On the early returns f_final is unset upstream, and reading it is an explicit error (#169); a zero seed in the random search, where upstream stops, is an explicit error (#660). The stand-in nm_simplex_with_op in simplex.rs is untouched. No oracle yet."
 
 [files.routine_map]
 "do_simplex" = "crates/spyres-num/src/mod_simplex.rs::do_simplex"

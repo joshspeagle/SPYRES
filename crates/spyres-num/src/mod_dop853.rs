@@ -12,7 +12,15 @@
 //! output); the branches that depend on `lout` are.
 
 use crate::dense_output::contd8;
-use crate::mod_newton::{fmax, fmin};
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
+
+// Operand order of every Fortran `min`/`max` follows the reference object
+// (`minsd`/`maxsd dst, src`; a NaN or a tie gives `src`), checked in
+// `mod_dop853.o` of the MESA 26.4.1 build. `dp86co`: `max(|y|,|k5|)` at
+// 0x3104 and 0x35e3 (dst `|k5|`), `min(fac11/safe, facc1)` at 0x32ff,
+// `max(1e-4, err)` at 0x3756, `fac` at 0x45c7 and 0x45cd, `min(|hnew|,|h|)`
+// at 0x463d. `hinit`: 0x338, 0x910, 0x92a, 0x942 and 0x94f.
+use crate::NumError;
 use spyres_math::pow;
 
 /// `fcn` of `num_fcn.dek`: `(n, x, h, y, f) -> ierr`; the `rpar`/`ipar`
@@ -37,15 +45,18 @@ pub type Solout<'a> = dyn FnMut(
         &mut i32,
     ) + 'a;
 
-/// Fortran `sign(a, b)` under `-fno-sign-zero` (the MESA build flag):
-/// `|a|` for `b >= 0` including `-0`, else `-|a|`.
+/// Fortran `sign(a, b)` under `-fno-sign-zero` (the MESA build flag), as the
+/// reference objects compile it (`mod_dopri5.o` `hinit` at `0x6c9..0x6df`
+/// and `0x9e0..0x9f8`, `mod_dop853.o` `hinit` at `0x345..0x355` and
+/// `0x990`): `|a|` when `b == 0` (either zero), otherwise `|a|` with the
+/// sign bit of `b`, including a `NaN` `b`.
 #[inline]
 #[must_use]
 pub(crate) fn fsign(a: f64, b: f64) -> f64 {
-    if b >= 0.0 {
+    if b == 0.0 {
         a.abs()
     } else {
-        -a.abs()
+        a.abs().copysign(b)
     }
 }
 
@@ -229,6 +240,13 @@ struct Dp86Params {
 /// `solout`, -1 bad input, -2 too many steps, -3 step too small, -4 stiff
 /// (with `lout < 0`), -5 `fcn` failed at the start.
 ///
+/// # Errors
+///
+/// Returns [`NumError::InvalidParameter`] when `fcn` fails inside `hinit`:
+/// upstream returns before setting the step (`mod_dop853.f:765` against
+/// `:789`), and the unset value would become `h` (`:427`) and leave through
+/// `work(7)` (`:198`) (`#169`).
+///
 /// # Panics
 ///
 /// Panics if `n` does not fit in `i32`.
@@ -250,7 +268,7 @@ pub fn do_dop853(
     work: &mut [f64],
     iwork: &mut [i32],
     lout: i32,
-) -> i32 {
+) -> Result<i32, NumError> {
     let lwork = work.len();
     let liwork = iwork.len();
     let mut nfcn = 0_i32;
@@ -338,7 +356,7 @@ pub fn do_dop853(
         arret = true;
     }
     if arret {
-        return -1;
+        return Ok(-1);
     }
     let params = Dp86Params {
         nmax,
@@ -386,14 +404,14 @@ pub fn do_dop853(
             &icomp_s,
             nrd,
             (&mut nfcn, &mut nstep, &mut naccpt, &mut nrejct),
-        );
+        )?;
     }
     work[6] = *h;
     iwork[16] = nfcn;
     iwork[17] = nstep;
     iwork[18] = naccpt;
     iwork[19] = nrejct;
-    idid
+    Ok(idid)
 }
 
 /// `dp86co` (`mod_dop853.f:216-710`): the DOP853 integration loop. `k` holds
@@ -423,7 +441,7 @@ fn dp86co(
     icomp: &[i32],
     nrd: usize,
     stats: (&mut i32, &mut i32, &mut i32, &mut i32),
-) -> i32 {
+) -> Result<i32, NumError> {
     let [k1, k2, k3, k4, k5, k6, k7, k8, k9, k10] = k;
     let (nfcn, nstep, naccpt, nrejct) = stats;
     let (uround, safe, beta, fac1, fac2) =
@@ -449,7 +467,7 @@ fn dp86co(
     let mut ierr = fcn(n, *x, h, y, k1);
     if ierr != 0 {
         *h_out = h;
-        return -5;
+        return Ok(-5);
     }
     let hmax = hmax_in.abs();
     let iord = 8;
@@ -458,12 +476,20 @@ fn dp86co(
             n, fcn, *x, y, xend, posneg, k1, k2, k3, iord, hmax, atol, rtol,
             itol,
         );
+        if e != 0 {
+            // `hinit` returns before setting its result (`mod_dop853.f:765`
+            // against `:789`), so the unset value would become `h` (`:427`)
+            // and leave through `work(7)` (`:198`): no defined behaviour.
+            return Err(NumError::InvalidParameter(
+                "dop853: fcn failed in hinit; h is unset upstream (#169)",
+            ));
+        }
         h = hh;
         ierr = e;
     }
     if ierr != 0 {
         *h_out = h;
-        return -5;
+        return Ok(-5);
     }
     *nfcn += 2;
     let mut reject = false;
@@ -496,7 +522,7 @@ fn dp86co(
         );
         if irtrn < 0 {
             *h_out = h;
-            return 2;
+            return Ok(2);
         }
     }
     // Retry after an `fcn` failure: `hnew = h/facc1; h = hnew; GOTO 1`.
@@ -625,9 +651,9 @@ fn dp86co(
         let mut err2 = 0.0_f64;
         for i in 0..n {
             let sk = if itol == 0 {
-                atoli + rtoli * fmax(y[i].abs(), k5[i].abs())
+                atoli + rtoli * f_max_mesa(k5[i].abs(), y[i].abs())
             } else {
-                atol[i] + rtol[i] * fmax(y[i].abs(), k5[i].abs())
+                atol[i] + rtol[i] * f_max_mesa(k5[i].abs(), y[i].abs())
             };
             let mut erri = k4[i] - BHH1 * k1[i] - BHH2 * k9[i] - BHH3 * k3[i];
             let t = erri / sk;
@@ -650,10 +676,10 @@ fn dp86co(
         err = h.abs() * err * (1.0 / (n as f64 * deno)).sqrt();
         let fac11 = pow(err, expo1);
         let mut fac = fac11 / pow(facold, beta);
-        fac = fmax(facc2, fmin(facc1, fac / safe));
+        fac = f_max_mesa(f_min_mesa(fac / safe, facc1), facc2);
         hnew = h / fac;
         if err <= 1.0 {
-            facold = fmax(err, 1.0e-4);
+            facold = f_max_mesa(1.0e-4, err);
             *naccpt += 1;
             try_fcn!(fcn(n, xph, h, k5, k4));
             *nfcn += 1;
@@ -829,11 +855,11 @@ fn dp86co(
                 hnew = posneg * hmax;
             }
             if reject {
-                hnew = posneg * fmin(hnew.abs(), h.abs());
+                hnew = posneg * f_min_mesa(hnew.abs(), h.abs());
             }
             reject = false;
         } else {
-            hnew = h / fmin(facc1, fac11 / safe);
+            hnew = h / f_min_mesa(fac11 / safe, facc1);
             reject = true;
             if *naccpt >= 1 {
                 *nrejct += 1;
@@ -843,7 +869,7 @@ fn dp86co(
         h = hnew;
     }
     *h_out = h;
-    idid
+    Ok(idid)
 }
 
 /// `contd8` as the `interp_y` callback handed to `solout`.
@@ -854,7 +880,8 @@ fn contd8_interp(i: i32, x: f64, rwork: &[f64], iwork: &[i32]) -> (f64, i32) {
 /// `hinit` (`mod_dop853.f:712-791`): the initial step size. Returns
 /// `(h, ierr)`; when `fcn` fails upstream returns with `ierr` set and the
 /// function value unset (the `idid = -5` there assigns an implicitly typed
-/// local), so the value is meaningless then and 0 is returned.
+/// local), so the value is meaningless then; the caller turns that into an
+/// error (`#169`).
 #[allow(clippy::too_many_arguments)]
 fn hinit(
     n: usize,
@@ -892,7 +919,7 @@ fn hinit(
     } else {
         (dny / dnf).sqrt() * 0.01
     };
-    h = fmin(h, hmax);
+    h = f_min_mesa(h, hmax);
     h = fsign(h, posneg);
     for i in 0..n {
         y1[i] = y[i] + h * f0[i];
@@ -912,18 +939,22 @@ fn hinit(
         der2 += a * a;
     }
     der2 = der2.sqrt() / h;
-    let der12 = fmax(der2.abs(), dnf.sqrt());
+    let der12 = f_max_mesa(der2.abs(), dnf.sqrt());
     let h1 = if der12 <= 1.0e-15 {
-        fmax(1.0e-6, h.abs() * 1.0e-3)
+        f_max_mesa(h.abs() * 1.0e-3, 1.0e-6)
     } else {
         pow(0.01 / der12, 1.0 / f64::from(iord))
     };
-    h = fmin(fmin(100.0 * h.abs(), h1), hmax);
+    h = f_min_mesa(f_min_mesa(100.0 * h.abs(), hmax), h1);
     (fsign(h, posneg), 0)
 }
 
 /// `dop853` of `num_dop853.dek:21-55`: the public entry point, which calls
 /// [`do_dop853`] unchanged.
+///
+/// # Errors
+///
+/// As [`do_dop853`].
 ///
 /// # Panics
 ///
@@ -946,7 +977,7 @@ pub fn dop853(
     work: &mut [f64],
     iwork: &mut [i32],
     lout: i32,
-) -> i32 {
+) -> Result<i32, NumError> {
     do_dop853(
         n, fcn, x, y, xend, h, max_step_size, max_steps, rtol, atol, itol,
         solout, iout, work, iwork, lout,
