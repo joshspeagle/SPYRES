@@ -276,7 +276,7 @@ where
         };
         let absy = y.abs();
         // `maxsd` of `mod_root.o` (`__mod_root_MOD_do_safe_root_with_guess
-        // +0x43e`): the destination is `abs(dydx)*epsx`.
+        // +0x18e`): the destination is `abs(dydx)*epsx`.
         if absy < f_max_mesa(dydx.abs() * epsx, epsy) {
             return Ok((x, y));
         }

@@ -455,7 +455,9 @@ pub fn do_simplex(
                 let term1 = (nm.sx(i, j) - nm.sx(i, lo)).abs()
                     / (setup.x_atol
                         + setup.x_rtol
-                            // maxsd |s(i,j)|, |s(i,l)| (mod_simplex.o +0x116f)
+                            // maxsd |s(i,j)|, |s(i,l)| (`__mod_simplex_MOD_do_simplex+0x100f`); a NaN
+                            // operand makes the numerator NaN as well, so the order is
+                            // not observable here.
                             * f_max_mesa(
                                 nm.sx(i, j).abs(),
                                 nm.sx(i, lo).abs(),
@@ -525,7 +527,7 @@ pub fn do_simplex(
             if nm.r.ierr != 0 {
                 return Ok(nm.r);
             }
-            // minsd f_reflect, f(h) (mod_simplex.o +0x176b)
+            // minsd f_reflect, f(h) (`__mod_simplex_MOD_do_simplex+0x160b`)
             if nm.f_contract < f_min_mesa(nm.f_reflect, nm.f[h - 1]) {
                 for i in 1..=n {
                     nm.simplex[(i - 1) + (h - 1) * n] = nm.x_contract[i - 1];

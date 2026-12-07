@@ -183,6 +183,48 @@ fn test_fidelity3_radial_only_surface_corr_and_ratio_interpolators() {
     assert!((r010_interp - 9.0 / 135.0).abs() < 1.0e-12);
 }
 
+/// A failed star run (`eval1` `ierr /= 0`) returns `1d99` with `ierr = 0` and
+/// the search goes on (`astero_run_support.f90:741-747`); other errors abort.
+#[test]
+fn test_simplex_failed_star_run_returns_1e99_and_continues() {
+    use spyres_star::StarError;
+    let mut calls = 0_usize;
+    let run = |fail: StarError| {
+        let mut calls_local = 0_usize;
+        let r = simplex::try_simplex_minimize_with_budget(
+            &[1.0, 1.7],
+            &[0.0, 0.0],
+            &[2.0, 3.0],
+            8,
+            30,
+            1.0e-10,
+            1.0e-10,
+            0.0,
+            0.0,
+            false,
+            false,
+            1_074_698_122,
+            |x| {
+                calls_local += 1;
+                if calls_local == 3 {
+                    return Err(fail.clone());
+                }
+                Ok(spyres_math::pow2(x[0] - 0.9)
+                    + spyres_math::pow2(x[1] - 1.8))
+            },
+        );
+        (r, calls_local)
+    };
+    let (r, n) = run(StarError::ConvergenceFailure(String::from("solver")));
+    assert!(r.is_ok(), "{r:?}");
+    assert!(n > 3, "search must continue past the failed run: {n}");
+    calls += n;
+    let (r, n) = run(StarError::InvalidInput(String::from("bad")));
+    assert!(r.is_err());
+    assert!(n <= 4, "an input error winds the search down: {n}");
+    assert!(calls > 0);
+}
+
 #[test]
 fn test_simplex_budget_preserves_unclamped_first_param_and_itermax() {
     let mut pts: Vec<(f64, f64)> = Vec::new();

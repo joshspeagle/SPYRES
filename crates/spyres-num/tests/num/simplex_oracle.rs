@@ -57,10 +57,19 @@ fn parse_run(text: &str, n: usize) -> Run {
             Some("RESULT") => {
                 run.result = t[1..].iter().map(|s| (*s).to_owned()).collect();
             }
-            _ => {}
+            Some(h) if h.starts_with('#') => check_header(line),
+            None => {}
+            Some(other) => panic!("unexpected oracle row kind {other}"),
         }
     }
     run
+}
+
+/// Provenance lines must record the MESA release the rows came from.
+fn check_header(line: &str) {
+    if let Some(v) = line.strip_prefix("# MESA version:") {
+        assert_eq!(v.trim(), "r26.4.1", "oracle MESA version");
+    }
 }
 
 /// Inputs of one driver run (`simplex_oracle.f90`).
@@ -347,6 +356,38 @@ fn simplex_adaptive_random_search_matches_mesa_bit_for_bit() {
 }
 
 #[test]
+fn simplex_nan_objective_values_order_and_converge_like_mesa() {
+    let inp = Inputs {
+        x_first: FIRST2,
+        x_lower: LO2,
+        x_upper: HI2,
+        iter_max: 40,
+        fcn_calls_max: 120,
+        ..base(2)
+    };
+    let text = run_text!(
+        "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_nan_f.hex"
+    );
+    assert!(text.lines().any(|l| l.contains(" 7FF8000000000000 ")));
+    replay("rosen2_nan_f", text, &inp);
+}
+
+#[test]
+fn simplex_nan_coordinate_runs_the_convergence_maxsd_like_mesa() {
+    let inp = Inputs {
+        x_first: &[-0.5, f64::NAN],
+        x_lower: LO2,
+        x_upper: HI2,
+        iter_max: 10,
+        fcn_calls_max: 60,
+        ..base(2)
+    };
+    replay("rosen2_nan_x", run_text!(
+        "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_nan_x.hex"
+    ), &inp);
+}
+
+#[test]
 fn simplex_restart_from_given_simplex_and_f_matches_mesa_bit_for_bit() {
     let inp = Inputs {
         x_first: FIRST2,
@@ -437,7 +478,9 @@ fn mod_random_sequences_match_mesa_bit_for_bit() {
                 assert_eq!(i32::try_from(want.len()).expect("len"), n);
                 rows += 1;
             }
-            _ => {}
+            Some(h) if h.starts_with('#') => check_header(line),
+            None => {}
+            Some(other) => panic!("unexpected oracle row kind {other}"),
         }
     }
     assert_eq!(rows, 5 + 8 + 4 + 3 + 2, "every random row consumed");

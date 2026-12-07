@@ -12,7 +12,7 @@ BUILD ?= build
 include $(MESA_DIR)/utils/makefile_header
 
 RUNS = rosen2_plain wood_ars er_ars quad_power_half rosen2_retry rosen2_stop \
-       quant_shrink_fail quant_shrink quant_ars rosen2_restart random
+       quant_shrink_fail quant_shrink quant_ars rosen2_restart rosen2_nan_f rosen2_nan_x random
 DRIVER_FLAGS = $(FCbasic) $(FCopt) $(FCfree) -ffp-contract=off -I$(MESA_INCLUDE_DIR)
 LIBS = -fopenmp -L$(MESA_LIB_DIR) -lnum $(LOAD_MATRIX) -lauto_diff $(LD_FLAGS)
 

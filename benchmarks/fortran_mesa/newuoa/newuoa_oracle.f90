@@ -23,6 +23,9 @@
 !       closed-form quadratic objective (quad_f below).
 !   quad_rhoend1em6:
 !       the same with RHOEND = 1d-6.
+!   quad_nan:
+!       the same as quad_rhoend1em6 (MAXFUN = 60) with a NaN objective value on the 10th
+!       and 16th CALFUN calls, so every DMAX1/DMIN1 of mod_newuoa.f sees NaN.
 !
 ! Record format (whitespace separated):
 !   # <header lines>
@@ -53,6 +56,9 @@ contains
          call chebyquad(n, x, f)
       else
          call quad_f(n, x, f)
+         ! which == 3: NaN objective values on the 10th and 16th calls
+         if (which == 3 .and. (ncall == 9 .or. ncall == 15)) &
+            f = transfer(int(Z'7FF8000000000000', int64), 0d0)
       end if
       ncall = ncall + 1
       write (iout, '(A,1X,I0)', advance='no') 'CALL', ncall
@@ -153,8 +159,9 @@ program newuoa_oracle
          x(i) = DBLE(i)/DBLE(n + 1)
       end do
       rhobeg = 0.2D0*x(1)
-   case ('quad_rhoend1', 'quad_rhoend1em6')
+   case ('quad_rhoend1', 'quad_rhoend1em6', 'quad_nan')
       which = 2
+      if (trim(run) == 'quad_nan') which = 3
       n = 3
       npt = 2*n + 1
       maxfun = 1000
@@ -165,6 +172,7 @@ program newuoa_oracle
       else
          rhoend = 1d-6
       end if
+      if (trim(run) == 'quad_nan') maxfun = 60
       x(1:n) = 0
    case default
       stop 'unknown run'

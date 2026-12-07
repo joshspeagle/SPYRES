@@ -27,6 +27,11 @@
 !   quant_shrink     quantized quadratic: plateaus force shrinks.
 !   quant_ars        the same in 3-D with bounds enforced and ARS.
 !   rosen2_restart   start_from_given_simplex_and_f = .true.
+!   rosen2_nan_f     the 6th and 11th objective values are NaN, so the
+!                    simplex ordering and the convergence test see NaN f.
+!   rosen2_nan_x     x_first(2) is NaN: every vertex and every convergence
+!                    term max(abs(s(i,j)), abs(s(i,lo))) sees NaN
+!                    (mod_simplex.f90 convergence test, object maxsd).
 !   random           r8_uniform_01, i4_uniform and perm_uniform sequences.
 !
 ! Record format:
@@ -46,7 +51,7 @@ module simplex_oracle_mod
    implicit none
    integer :: iout = 20
    integer :: ncall = 0
-   integer :: mode = 0   ! 1 retry, 2 stop, 3 shrink
+   integer :: mode = 0   ! 1 retry, 2 stop, 3 shrink, 4 NaN objective on calls 6 and 11
    integer :: which = 0  ! objective: 1 rosen2, 2 wood, 3 er, 4 quad, 5 quantized
    logical :: shrink_failed = .false.
    real(dp) :: first_x(4)
@@ -56,6 +61,10 @@ contains
       real(dp), intent(in) :: v
       write (iout, '(1X,Z16.16)', advance='no') transfer(v, 0_int64)
    end subroutine put_hex
+
+   real(dp) function nan_value()
+      nan_value = transfer(int(Z'7FF8000000000000', int64), 0d0)
+   end function nan_value
 
    real(dp) function objective(n, x)
       integer, intent(in) :: n
@@ -117,6 +126,8 @@ contains
          end if
       case (2)
          if (ncall == 25) ierr = -1
+      case (4)
+         if (ncall == 6 .or. ncall == 11) fcn = nan_value()
       case (3)
          if (op_code == 7 .and. .not. shrink_failed) then
             shrink_failed = .true.
@@ -225,6 +236,13 @@ program simplex_oracle
       which = 5; n = 3
       x_first(1:3) = [-0.5d0, 0.8d0, 1.5d0]; x_lower(1:3) = -2d0; x_upper(1:3) = 2d0
       enforce = .true.; ars = .true.; fcn_calls_max = 60
+   case ('rosen2_nan_f')
+      which = 1; n = 2; mode = 4; iter_max = 40; fcn_calls_max = 120
+      x_first(1:2) = [-0.5d0, 0.8d0]; x_lower(1:2) = -2d0; x_upper(1:2) = 2d0
+   case ('rosen2_nan_x')
+      which = 1; n = 2; iter_max = 10; fcn_calls_max = 60
+      x_first(1) = -0.5d0; x_first(2) = transfer(int(Z'7FF8000000000000', int64), 0d0)
+      x_lower(1:2) = -2d0; x_upper(1:2) = 2d0
    case ('rosen2_restart')
       which = 1; n = 2; restart = .true.
       x_first(1:2) = [-0.5d0, 0.8d0]; x_lower(1:2) = -2d0; x_upper(1:2) = 2d0

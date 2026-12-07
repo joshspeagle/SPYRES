@@ -9,6 +9,7 @@ mod find0_oracle;
 mod interp_num_161_upstream_derived;
 mod newuoa_oracle;
 mod num_core;
+mod num_lib_nan_oracle;
 mod num_module_hex;
 mod ode_benchmarks;
 mod ode_newton;

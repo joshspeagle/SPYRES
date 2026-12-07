@@ -13,7 +13,7 @@
 //! - `test_binary_search_increasing_and_decreasing_matches_upstream`:
 //!   0-based and 1-based binary search with hint probing.
 //! - `test_qsort_index_orders_values_monotonically`: index permutation sort.
-//! - `test_find0_and_find0_quadratic_match_upstream_golden_roots`: linear and
+//! - `smoke_find0_and_find0_quadratic_roots_within_tolerance`: linear and
 //!   quadratic root interpolation against `test_find0_quadratic`.
 //! - `test_find_max_quadratic_matches_upstream_verbatim`:
 //!   quadratic maximum and `ierr` checks against `num/public/num_lib.f90:558-578`.
@@ -166,10 +166,12 @@ fn test_qsort_index_orders_values_monotonically() {
     }
 }
 
-/// Verifies [`find0`] and [`find0_quadratic`] against upstream
-/// `test_find0_quadratic` (`(x - 3)(x - 8)` in `test_num.f90`).
+/// Smoke test (tolerances, not MESA evidence): [`find0`] and
+/// [`find0_quadratic`] on `test_find0_quadratic`'s `(x - 3)(x - 8)`
+/// (`test_num.f90`). The exact rows are in `find0_oracle.rs` and
+/// `num_lib_nan_oracle.rs`.
 #[test]
-fn test_find0_and_find0_quadratic_match_upstream_golden_roots() {
+fn smoke_find0_and_find0_quadratic_roots_within_tolerance() {
     let x0 = find0(0.0, -2.0, 4.0, 6.0);
     assert!((x0 - 1.0).abs() <= 1e-15);
 

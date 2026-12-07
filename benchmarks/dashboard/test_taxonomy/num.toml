@@ -161,6 +161,18 @@ precision = "exact"
 routines = ["num/private/mod_simplex.f90::do_simplex"]
 
 [[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_nan_f.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_rosen2_nan_x.hex"
+recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
+precision = "exact"
+routines = ["num/private/mod_simplex.f90::do_simplex"]
+
+[[tests.oracles]]
 reference = "benchmarks/fortran_mesa/simplex_oracles/mesa_26_4_1_simplex_random.hex"
 recipe = "benchmarks/fortran_mesa/simplex_oracles/Makefile"
 precision = "exact"
