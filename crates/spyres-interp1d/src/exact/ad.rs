@@ -110,6 +110,14 @@ impl Real for Ad {
         Ad::new(Dual::from(0.0))
     }
     #[inline]
+    fn to_f64(self) -> f64 {
+        self.d.val
+    }
+    #[inline]
+    fn sqrt(self) -> Self {
+        Ad::new(self.d.sqrt())
+    }
+    #[inline]
     fn abs(self) -> Self {
         Ad::new(self.d.abs())
     }

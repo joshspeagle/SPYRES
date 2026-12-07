@@ -34,6 +34,12 @@ pub trait Real:
     fn c(x: f64) -> Self;
     /// An integer converted to this kind (`3*x`, `2*x`).
     fn int(i: i32) -> Self;
+    /// The value as `f64` (exact for both kinds), for diagnostics.
+    #[must_use]
+    fn to_f64(self) -> f64;
+    /// `sqrt(x)` (`SQRT`/`DSQRT`: one correctly rounded IEEE operation).
+    #[must_use]
+    fn sqrt(self) -> Self;
     /// `abs(x)`.
     #[must_use]
     fn abs(self) -> Self;
@@ -73,6 +79,14 @@ impl Real for f64 {
         f64::from(i)
     }
     #[inline]
+    fn to_f64(self) -> f64 {
+        self
+    }
+    #[inline]
+    fn sqrt(self) -> Self {
+        f64::sqrt(self)
+    }
+    #[inline]
     fn abs(self) -> Self {
         f64::abs(self)
     }
@@ -93,6 +107,14 @@ impl Real for f32 {
     #[allow(clippy::cast_precision_loss)]
     fn int(i: i32) -> Self {
         i as f32
+    }
+    #[inline]
+    fn to_f64(self) -> f64 {
+        f64::from(self)
+    }
+    #[inline]
+    fn sqrt(self) -> Self {
+        f32::sqrt(self)
     }
     #[inline]
     fn abs(self) -> Self {

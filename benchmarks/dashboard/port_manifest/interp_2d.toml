@@ -10,22 +10,32 @@ status = "partial"
 spyres_files = [
   "crates/spyres-interp2d/src/akima.rs",
   "crates/spyres-interp2d/src/akima_pd.rs",
+  "crates/spyres-interp2d/src/exact/akima.rs",
 ]
-routine_map_partial = ["do_RGBI3P_db", "do_RGSF3P_db"]
-notes = "akima_pd.rs/akima.rs port RGPD3P_db (preserving 1e-12_f32 eps_scale) and RGPLNL_db; do_RGBI3P_db/do_RGSF3P_db omit MD=2 cached wk reuse; RGLCTN_db replaced by partition_point in locate_akima_interval"
+notes = "Mass port (#1301): exact/akima.rs transcribes the Akima 760 routines in upstream order (f64); the 1.0E-12 EPSLN factor is the default-real literal widened to the file kind, as upstream. Checked by invariants only (a linear surface is reproduced); MESA test_output does not reach these routines."
 [files.routine_map]
-"RGPD3P_db" = "crates/spyres-interp2d/src/akima_pd.rs::rgpd3p_db"
-"RGPLNL_db" = "crates/spyres-interp2d/src/akima.rs::eval_akima_point"
-"do_RGBI3P_db" = "crates/spyres-interp2d/src/akima.rs::interp_rgbi3p_db"
-"do_RGSF3P_db" = "crates/spyres-interp2d/src/akima.rs::interp_rgsf3p_db"
+"RGLCTN_db" = "crates/spyres-interp2d/src/exact/akima.rs::rglctn"
+"RGPD3P_db" = "crates/spyres-interp2d/src/exact/akima.rs::rgpd3p"
+"RGPLNL_db" = "crates/spyres-interp2d/src/exact/akima.rs::rgplnl"
+"do_RGBI3P_db" = "crates/spyres-interp2d/src/exact/akima.rs::do_rgbi3p"
+"do_RGSF3P_db" = "crates/spyres-interp2d/src/exact/akima.rs::do_rgsf3p"
 
 [[files]]
 upstream_path = "interp_2d/private/akima760_sg.f"
 module = "interp_2d"
 upstream_lines = 1223
 upstream_sha256 = "00345c8985b7a9bc90d10041c5c054cda70b81a1105c175ea2744334c6cdb342"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp2d/src/exact/akima.rs",
+]
+notes = "Mass port (#1301): exact/akima.rs transcribes the Akima 760 routines in upstream order (f32); the 1.0E-12 EPSLN factor is the default-real literal widened to the file kind, as upstream. Checked by invariants only (a linear surface is reproduced); MESA test_output does not reach these routines."
+[files.routine_map]
+"RGLCTN_sg" = "crates/spyres-interp2d/src/exact/akima.rs::rglctn"
+"RGPD3P_sg" = "crates/spyres-interp2d/src/exact/akima.rs::rgpd3p"
+"RGPLNL_sg" = "crates/spyres-interp2d/src/exact/akima.rs::rgplnl"
+"do_RGBI3P_sg" = "crates/spyres-interp2d/src/exact/akima.rs::do_rgbi3p"
+"do_RGSF3P_sg" = "crates/spyres-interp2d/src/exact/akima.rs::do_rgsf3p"
 
 [[files]]
 upstream_path = "interp_2d/private/bicub_db.f"
@@ -65,21 +75,29 @@ upstream_path = "interp_2d/private/bipm_db.f90"
 module = "interp_2d"
 upstream_lines = 120
 upstream_sha256 = "3e19197248e26f05b2cf7390d3096656017cba3f44b049948f399118d872fca7"
-status = "ported_unchecked"
-spyres_files = ["crates/spyres-interp2d/src/bipm.rs"]
-routine_map_partial = ["do_evbipm_db", "do_mkbipm_db"]
-notes = "seeded from coverage-map.md section 7 (unchecked); bipm.rs requires nx>=4/ny>=4 and ascending splinck_db, whereas upstream bipm_db supports nx=2,3 and descending x."
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp2d/src/bipm.rs",
+  "crates/spyres-interp2d/src/exact/bipm.rs",
+]
+notes = "Mass port (#1301): exact/bipm.rs transcribes the bipm routines (f64) on top of the exact interp_1d interp_pm and interp_values; the bicub_flag = .false. rows of interp_2d test_output are matched bit for bit."
 [files.routine_map]
-"do_evbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_evbipm_db"
-"do_mkbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_mkbipm_db"
+"do_evbipm_db" = "crates/spyres-interp2d/src/exact/bipm.rs::do_evbipm"
+"do_mkbipm_db" = "crates/spyres-interp2d/src/exact/bipm.rs::do_mkbipm"
 
 [[files]]
 upstream_path = "interp_2d/private/bipm_sg.f90"
 module = "interp_2d"
 upstream_lines = 118
 upstream_sha256 = "b4147e7367099f0b72b44f0335077bb0b5bb06366c7c36ecb174f4d5eed86506"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp2d/src/exact/bipm.rs",
+]
+notes = "Mass port (#1301): exact/bipm.rs transcribes the bipm routines (f32) on top of the exact interp_1d interp_pm and interp_values; the bicub_flag = .false. rows of interp_2d test_output are matched bit for bit."
+[files.routine_map]
+"do_evbipm_sg" = "crates/spyres-interp2d/src/exact/bipm.rs::do_evbipm"
+"do_mkbipm_sg" = "crates/spyres-interp2d/src/exact/bipm.rs::do_mkbipm"
 
 [[files]]
 upstream_path = "interp_2d/private/renka790_db.f"
@@ -90,27 +108,40 @@ status = "partial"
 spyres_files = [
   "crates/spyres-interp2d/src/renka790.rs",
   "crates/spyres-interp2d/src/renka790_support.rs",
+  "crates/spyres-interp2d/src/exact/renka.rs",
 ]
-routine_map_partial = ["CS2HES_db", "do_CS2GRD_db", "do_CSHEP2_db"]
-notes = "all 9 ACM 790 routines ported in renka790.rs/renka790_support.rs (fit merges collinear ier=3 into DuplicateNodes; eval_grad/eval_hess return zero tuple instead of ier=2 when outside all node radii; status kept partial pending PR code/review gate); do_CSHEP2_db uses DTOL=0.01 vs 1e-5 and merges ier=2/3; do_CS2GRD_db/CS2HES_db omit Result/ier=2 when sw<=0."
+notes = "Mass port (#1301): exact/renka.rs transcribes the Renka 790 routines in upstream order (f64), including the goto structure of CSHEP2 and GETNP2; default-real literals (1.1) are widened to the file kind as upstream, and DTOL is 1.D-5 in the _db file but .01 in the _sg file. Checked by invariants only (a quadratic surface is reproduced); MESA test_output does not reach these routines."
 [files.routine_map]
-"CS2HES_db" = "crates/spyres-interp2d/src/renka790.rs::Cshep2Interpolant::eval_hess"
-"GETNP2_db" = "crates/spyres-interp2d/src/renka790_support.rs::getnp2"
-"GIVENS_db" = "crates/spyres-interp2d/src/renka790_support.rs::givens"
-"ROTATE_db" = "crates/spyres-interp2d/src/renka790_support.rs::rotate"
-"SETUP2_db" = "crates/spyres-interp2d/src/renka790_support.rs::setup2"
-"STORE2_db" = "crates/spyres-interp2d/src/renka790_support.rs::store2"
-"do_CS2GRD_db" = "crates/spyres-interp2d/src/renka790.rs::Cshep2Interpolant::eval_grad+interp_cs2grd_db"
-"do_CS2VAL_db" = "crates/spyres-interp2d/src/renka790.rs::Cshep2Interpolant::eval+interp_cs2val_db"
-"do_CSHEP2_db" = "crates/spyres-interp2d/src/renka790.rs::Cshep2Interpolant::fit+interp_cshep2_db"
+"CS2HES_db" = "crates/spyres-interp2d/src/exact/renka.rs::cs2hes"
+"GETNP2_db" = "crates/spyres-interp2d/src/exact/renka.rs::getnp2"
+"GIVENS_db" = "crates/spyres-interp2d/src/exact/renka.rs::givens"
+"ROTATE_db" = "crates/spyres-interp2d/src/exact/renka.rs::rotate"
+"SETUP2_db" = "crates/spyres-interp2d/src/exact/renka.rs::setup2"
+"STORE2_db" = "crates/spyres-interp2d/src/exact/renka.rs::store2"
+"do_CS2GRD_db" = "crates/spyres-interp2d/src/exact/renka.rs::do_cs2grd"
+"do_CS2VAL_db" = "crates/spyres-interp2d/src/exact/renka.rs::do_cs2val"
+"do_CSHEP2_db" = "crates/spyres-interp2d/src/exact/renka.rs::do_cshep2"
 
 [[files]]
 upstream_path = "interp_2d/private/renka790_sg.f"
 module = "interp_2d"
 upstream_lines = 1827
 upstream_sha256 = "a39dc57225313ccc2280cd833835d2f3e5387db3488f0d41fdc61dd242b241bb"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp2d/src/exact/renka.rs",
+]
+notes = "Mass port (#1301): exact/renka.rs transcribes the Renka 790 routines in upstream order (f32), including the goto structure of CSHEP2 and GETNP2; default-real literals (1.1) are widened to the file kind as upstream, and DTOL is 1.D-5 in the _db file but .01 in the _sg file. Checked by invariants only (a quadratic surface is reproduced); MESA test_output does not reach these routines."
+[files.routine_map]
+"CS2HES_sg" = "crates/spyres-interp2d/src/exact/renka.rs::cs2hes"
+"GETNP2_sg" = "crates/spyres-interp2d/src/exact/renka.rs::getnp2"
+"GIVENS_sg" = "crates/spyres-interp2d/src/exact/renka.rs::givens"
+"ROTATE_sg" = "crates/spyres-interp2d/src/exact/renka.rs::rotate"
+"SETUP2_sg" = "crates/spyres-interp2d/src/exact/renka.rs::setup2"
+"STORE2_sg" = "crates/spyres-interp2d/src/exact/renka.rs::store2"
+"do_CS2GRD_sg" = "crates/spyres-interp2d/src/exact/renka.rs::do_cs2grd"
+"do_CS2VAL_sg" = "crates/spyres-interp2d/src/exact/renka.rs::do_cs2val"
+"do_CSHEP2_sg" = "crates/spyres-interp2d/src/exact/renka.rs::do_cshep2"
 
 [[files]]
 upstream_path = "interp_2d/public/interp_2d_lib_db.f90"
