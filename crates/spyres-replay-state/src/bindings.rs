@@ -39,8 +39,8 @@ pub struct Binding {
     /// Rust call.
     pub call: Call,
     /// Entry fields the call reads from the record itself (not hydrated
-    /// into the model, not reported as missing a counterpart).
-    pub record_inputs: &'static [&'static str],
+    /// into the model, not reported as missing a counterpart), in groups.
+    pub record_inputs: &'static [&'static [&'static str]],
 }
 
 /// Fields the equation bindings read from the record: MESA's solver
@@ -66,7 +66,18 @@ const HENYEY_INPUTS: &[&str] = &[
     "i_j_rot",
     "i_dlnE_dt",
     "i_dv_dt",
+    "i_du_dt",
+    "i_dlnd_dt",
+    "i_equL",
+    "i_dlnR_dt",
+    "i_dalpha_RTI_dt",
+    "i_detrb_dt",
+    "i_equ_Hp",
+    "i_equ_w_div_wc",
 ];
+
+/// Burning partials the chemistry binding converts to SPYRES's log form.
+const CHEM_INPUTS: &[&str] = &["d_dxdt_nuc_dRho", "d_dxdt_nuc_dT"];
 
 fn vec_arg<'r>(r: &'r Record, name: &str) -> Result<&'r [f64], String> {
     match r.value(name) {
@@ -119,7 +130,13 @@ fn check_layout(lay: &VarLayout, r: &Record) -> Result<(), String> {
         ("i_w_div_wc", lay.i_w_div_wc),
         ("i_j_rot", None),
         ("i_dlnE_dt", Some(lay.i_dlne_dt)),
-        ("i_dv_dt", Some(lay.i_dv_dt)),
+        ("i_dlnd_dt", Some(lay.i_dlnd_dt)),
+        ("i_equL", Some(lay.i_equ_l)),
+        ("i_dlnR_dt", lay.i_dlnr_dt),
+        ("i_dalpha_RTI_dt", lay.i_dalpha_rti_dt),
+        ("i_detrb_dt", lay.i_turbulent_energy),
+        ("i_equ_Hp", lay.i_equ_hp),
+        ("i_equ_w_div_wc", lay.i_equ_w_div_wc),
     ];
     for (name, slot) in pairs {
         if r.value(name).is_none() {
@@ -133,12 +150,46 @@ fn check_layout(lay: &VarLayout, r: &Record) -> Result<(), String> {
             ));
         }
     }
-    let nvh = int(r, "nvar_hydro")?;
-    if nvh != mesa_int(lay.nvar_hydro) {
-        return Err(format!(
-            "nvar_hydro = {nvh} in MESA, {} in SPYRES",
-            lay.nvar_hydro
-        ));
+    // MESA keeps the momentum equation in `i_dv_dt` or, with `u_flag`, in
+    // `i_du_dt` (the other 0; `alloc.f90:2372-2386`); SPYRES in `i_dv_dt`.
+    let dv = r.value("i_dv_dt").map(|_| int(r, "i_dv_dt")).transpose()?;
+    let du = r.value("i_du_dt").map(|_| int(r, "i_du_dt")).transpose()?;
+    let momentum = if lay.i_u.is_some() { du } else { dv };
+    if let Some(mesa) = momentum {
+        if mesa != one(Some(lay.i_dv_dt)) {
+            return Err(format!(
+                "momentum equation {mesa} in MESA, SPYRES layout gives {}",
+                one(Some(lay.i_dv_dt))
+            ));
+        }
+    }
+    if r.value("nvar_hydro").is_some() {
+        let nvh = int(r, "nvar_hydro")?;
+        if nvh != mesa_int(lay.nvar_hydro) {
+            return Err(format!(
+                "nvar_hydro = {nvh} in MESA, {} in SPYRES",
+                lay.nvar_hydro
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Sets the layout flags from MESA's variable indices where the record
+/// holds them: `set_var_info` gives `i_v`, `i_u` and `i_w_div_wc` a slot
+/// exactly when `v_flag`, `u_flag` and `w_div_wc_flag` are set
+/// (`alloc.f90:2301-2366`), and an equation routine reads the index, not
+/// the flag.
+fn flags_from_indices(m: &mut StarModel, r: &Record) -> Result<(), String> {
+    let c = &mut m.controls;
+    for (name, flag) in [
+        ("i_v", &mut c.v_flag),
+        ("i_u", &mut c.u_flag),
+        ("i_w_div_wc", &mut c.w_div_wc_flag),
+    ] {
+        if r.value(name).is_some() {
+            *flag = int(r, name)? > 0;
+        }
     }
     Ok(())
 }
@@ -164,6 +215,7 @@ fn henyey_from_entry(
     k: usize,
     rec: &Record,
 ) -> Result<HenyeySystem, String> {
+    flags_from_indices(model, rec)?;
     model.layout = VarLayout::from_controls(model.species, &model.controls);
     check_layout(&model.layout, rec)?;
     let arg_nvar = int(rec, "arg_nvar")?;
@@ -324,6 +376,112 @@ fn do1_momentum_eqn(
     henyey_outputs(&sys, k, r)
 }
 
+/// `do1_density_eqn(s, k, nvar, ierr)`: called for every cell by
+/// `assemble_henyey_system` (`hydro/eqns.rs`).
+fn do1_density_eqn(
+    m: &mut StarModel,
+    k: usize,
+    r: &Record,
+) -> Result<Outputs, String> {
+    let mut sys = henyey_from_entry(m, k, r)?;
+    spyres_star::hydro::eqns::do1_density_eqn(m, k, &mut sys)
+        .map_err(|e| e.to_string())?;
+    henyey_outputs(&sys, k, r)
+}
+
+/// `do1_dlnT_dm_eqn(s, k, nvar, ierr)`: `assemble_henyey_system` calls
+/// `try_do1_temperature_eqn` for every cell without `RSP2_flag`; MESA
+/// calls `do1_dlnT_dm_eqn` for `k > 1` or with `use_RSP_L_eqn_outer_BC`
+/// (`hydro_eqns.f90:251-264`), and the SPYRES function returns at the
+/// surface cell otherwise.
+fn do1_dlnt_dm_eqn(
+    m: &mut StarModel,
+    k: usize,
+    r: &Record,
+) -> Result<Outputs, String> {
+    if m.controls.rsp2_flag {
+        return Err("RSP2_flag: SPYRES has no per-cell counterpart".into());
+    }
+    let mut sys = henyey_from_entry(m, k, r)?;
+    spyres_star::hydro::temperature::try_do1_temperature_eqn(m, k, &mut sys)
+        .map_err(|e| e.to_string())?;
+    henyey_outputs(&sys, k, r)
+}
+
+/// `do1_chem_eqns(s, k, nvar, ierr)`: called by `assemble_henyey_system`
+/// when the species are coupled. SPYRES stores the burning partials in log
+/// form, formed in `micro/net.rs` as `d_dxdt_drho * rho` and
+/// `d_dxdt_dt * T`; MESA stores `d_dxdt_nuc_drho` and `d_dxdt_nuc_dT` and
+/// multiplies by `rho(k)` and `T(k)` in the equation
+/// (`hydro_chem_eqns.f90:167-170`). The binding forms the SPYRES values
+/// from the entry record the same way.
+fn do1_chem_eqns(
+    m: &mut StarModel,
+    k: usize,
+    r: &Record,
+) -> Result<Outputs, String> {
+    let mut sys = henyey_from_entry(m, k, r)?;
+    if sys.nvar <= m.layout.nvar_hydro {
+        return Err("species equations not coupled (nvar = nvar_hydro)".into());
+    }
+    let species = m.species;
+    let rho = crate::access::real(
+        r.value("rho").ok_or("rho missing from the entry record")?,
+    )?;
+    let t = crate::access::real(
+        r.value("T").ok_or("T missing from the entry record")?,
+    )?;
+    for (name, scale, dst) in [
+        ("d_dxdt_nuc_dRho", rho, &mut m.d_dxdt_nuc_dlnd),
+        ("d_dxdt_nuc_dT", t, &mut m.d_dxdt_nuc_dlnt),
+    ] {
+        let src = vec_arg(r, name)?;
+        if dst.len() < (k + 1) * species {
+            dst.resize(m.nz * species, POISON);
+        }
+        for j in 0..species {
+            dst[k * species + j] = src[j] * scale;
+        }
+    }
+    spyres_star::hydro::eqns::try_do1_chem_eqns(m, k, &mut sys)
+        .map_err(|e| e.to_string())?;
+    henyey_outputs(&sys, k, r)
+}
+
+/// `do1_radius_eqn(s, k, nvar, ierr)`: called by `assemble_henyey_system`
+/// when the layout has `i_dlnR_dt` (`v_flag` or `u_flag`).
+fn do1_radius_eqn(
+    m: &mut StarModel,
+    k: usize,
+    r: &Record,
+) -> Result<Outputs, String> {
+    let mut sys = henyey_from_entry(m, k, r)?;
+    if m.layout.i_dlnr_dt.is_none() {
+        return Err("layout has no i_dlnR_dt".into());
+    }
+    spyres_star::hydro::momentum::do1_radius_eqn(m, k, &mut sys)
+        .map_err(|e| e.to_string())?;
+    henyey_outputs(&sys, k, r)
+}
+
+/// `do1_Riemann_momentum_eqn(s, k, nvar, ierr)`: the `u_flag` momentum
+/// branch of `assemble_henyey_system` for faces `k > 1`.
+fn do1_riemann_momentum_eqn(
+    m: &mut StarModel,
+    k: usize,
+    r: &Record,
+) -> Result<Outputs, String> {
+    if k == 0 || !m.controls.u_flag {
+        return Err("no counterpart for face 1 or without u_flag".into());
+    }
+    let mut sys = henyey_from_entry(m, k, r)?;
+    spyres_star::hydro::riemann_eqns::try_do1_riemann_momentum_eqn(
+        m, k, None, &mut sys,
+    )
+    .map_err(|e| e.to_string())?;
+    henyey_outputs(&sys, k, r)
+}
+
 fn ad(x: &StarAdOrder1) -> Value {
     Value::Ad(Box::new(ad_to_mesa(x)))
 }
@@ -406,7 +564,7 @@ pub fn get(fam: &str) -> Option<Binding> {
         Some(Binding {
             cells: Cells::Model,
             call,
-            record_inputs: HENYEY_INPUTS,
+            record_inputs: &[HENYEY_INPUTS],
         })
     };
     match fam {
@@ -489,6 +647,23 @@ pub fn get(fam: &str) -> Option<Binding> {
         "DO1_ENERGY_EQN" => henyey(do1_energy_eqn),
         // routine_map: do1_momentum_eqn -> hydro/momentum.rs; live as above.
         "DO1_MOMENTUM_EQN" => henyey(do1_momentum_eqn),
+        // routine_map: do1_density_eqn -> hydro/eqns.rs; live as above.
+        "DO1_DENSITY_EQN" => henyey(do1_density_eqn),
+        // routine_map: do1_dlnT_dm_eqn -> hydro/temperature.rs
+        // try_do1_temperature_eqn; live as above.
+        "DO1_DLNT_DM_EQN" => henyey(do1_dlnt_dm_eqn),
+        // routine_map: do1_chem_eqns -> hydro/eqns.rs try_do1_chem_eqns;
+        // live as above.
+        "DO1_CHEM_EQNS" => Some(Binding {
+            cells: Cells::Model,
+            call: do1_chem_eqns,
+            record_inputs: &[HENYEY_INPUTS, CHEM_INPUTS],
+        }),
+        // routine_map: do1_radius_eqn -> hydro/momentum.rs; live as above.
+        "DO1_RADIUS_EQN" => henyey(do1_radius_eqn),
+        // routine_map: do1_Riemann_momentum_eqn -> hydro/riemann_eqns.rs
+        // try_do1_riemann_momentum_eqn; live as above (u_flag).
+        "DO1_RIEMANN_MOMENTUM_EQN" => henyey(do1_riemann_momentum_eqn),
         _ => None,
     }
 }

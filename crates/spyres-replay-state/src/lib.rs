@@ -394,6 +394,69 @@ fn bits(v: &Value) -> Vec<u64> {
     }
 }
 
+/// `mixing_type(k)`, MESA's integer code, as SPYRES's `MixingType`.
+fn hydrate_mixing_type(
+    m: &mut StarModel,
+    lay: &Layout,
+    slot: Slot,
+    v: &Value,
+) -> Result<(), String> {
+    for (i, x) in lay.cells(slot, v)? {
+        let Value::Int(code) = x else {
+            return Err("expected an integer".into());
+        };
+        let t = i32::try_from(code)
+            .ok()
+            .and_then(spyres_turb::MixingType::from_code)
+            .ok_or_else(|| format!("unknown mixing type {code}"))?;
+        *m.mixing_type
+            .get_mut(i)
+            .ok_or_else(|| format!("cell {i} beyond mixing_type"))? = t;
+    }
+    Ok(())
+}
+
+/// `xh_old(:, k)`, the solver variables at the start of the step, which
+/// SPYRES keeps one array per variable (`lnd_old`, `ln_t_old`, ...): each
+/// element whose MESA index (`i_lnd`, `i_lnT`, ...) the entry record holds
+/// goes to its array.
+fn hydrate_xh_old(
+    m: &mut StarModel,
+    lay: &Layout,
+    slot: Slot,
+    v: &Value,
+    sin: &Record,
+) -> Result<(), String> {
+    for (i, x) in lay.cells(slot, v)? {
+        let Value::Vec(xs) = x else {
+            return Err("expected a real vector".into());
+        };
+        for (index, dst) in [
+            ("i_lnd", &mut m.lnd_old),
+            ("i_lnT", &mut m.ln_t_old),
+            ("i_lnR", &mut m.ln_r_old),
+            ("i_lum", &mut m.lum_old),
+            ("i_v", &mut m.v_old),
+            ("i_u", &mut m.u_old),
+        ] {
+            let Some(Value::Int(j)) = sin.value(index) else {
+                continue;
+            };
+            let Some(j) =
+                usize::try_from(*j).ok().and_then(|j| j.checked_sub(1))
+            else {
+                continue;
+            };
+            let x = *xs
+                .get(j)
+                .ok_or_else(|| format!("{index} = {} beyond xh_old", j + 1))?;
+            *dst.get_mut(i)
+                .ok_or_else(|| format!("cell {i} beyond the old arrays"))? = x;
+        }
+    }
+    Ok(())
+}
+
 /// Hydrates the option controls MESA keeps as `character` and SPYRES as
 /// enums (`fm_put_h` tokens: `h` and two hex digits per character), and
 /// `eps_grav_form_for_energy_eqn`, the logical MESA derives from
@@ -554,8 +617,22 @@ fn replay_call(
             }
             continue;
         }
+        if base == "mixing_type" {
+            if let Err(e) = hydrate_mixing_type(&mut m, &lay, slot, &v) {
+                hydrate_failed = true;
+                note_hydrate_error(rep, sin.line, &format!("{name}: {e}"));
+            }
+            continue;
+        }
+        if base == "xh_old" {
+            if let Err(e) = hydrate_xh_old(&mut m, &lay, slot, &v, sin) {
+                hydrate_failed = true;
+                note_hydrate_error(rep, sin.line, &format!("{name}: {e}"));
+            }
+            continue;
+        }
         let Some(fm) = field(base) else {
-            if !binding.record_inputs.contains(&name) {
+            if !binding.record_inputs.iter().any(|g| g.contains(&name)) {
                 rep.not_hydrated.insert(base.to_string());
             }
             continue;

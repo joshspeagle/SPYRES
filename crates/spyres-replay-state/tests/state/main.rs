@@ -2,14 +2,22 @@
 //! State replay of committed samples of real MESA 26.4.1 records.
 //!
 //! `tests/data/1p3m_ms_high_z_state_sample.replay` holds entry and exit
-//! records of twelve per-cell star routines (`do_eos_for_cell`,
+//! records of fifteen per-cell star routines (`do_eos_for_cell`,
 //! `store_eos_for_cell`, `do_neu_for_cell`, `do1_mlt_2`, `calc_Ptot_ad_tw`,
 //! `get_area_info_opt_time_center`, `set_energy_eqn_scal`,
 //! `get_dke_dt_dpe_dt`, `expected_non_HSE_term`, `eval_dlnPdm_qhse`,
-//! `do1_energy_eqn`, `do1_momentum_eqn`) from `star/1.3M_ms_high_Z`, first
-//! two models. `tests/data/wd_diffusion_state_sample.replay` holds
-//! `eval_eps_grav_and_partials`, `switch_to_radiative` and `do1_energy_eqn`
-//! in `eps_grav` form from `star/wd_diffusion`, first two models. Both were
+//! `do1_energy_eqn`, `do1_momentum_eqn`, `do1_density_eqn`,
+//! `do1_dlnT_dm_eqn`, `do1_chem_eqns`) from `star/1.3M_ms_high_Z`.
+//! `tests/data/wd_diffusion_state_sample.replay` holds
+//! `eval_eps_grav_and_partials`, `switch_to_radiative`, `do1_energy_eqn`
+//! in `eps_grav` form and `do1_chem_eqns` from `star/wd_diffusion`.
+//! `tests/data/hse_riemann_state_sample.replay` holds the `u_flag` layout
+//! (`do1_Riemann_momentum_eqn`, `do1_radius_eqn`, `do1_density_eqn`,
+//! `do1_dlnT_dm_eqn`, `do1_energy_eqn`) from `star/hse_riemann`, and
+//! `tests/data/gyre_in_mesa_wd_state_sample.replay` the `v_flag` layout
+//! (`do1_momentum_eqn`, `expected_non_HSE_term`, `do1_radius_eqn`,
+//! `do1_density_eqn`, `do1_dlnT_dm_eqn`, `do1_chem_eqns`) from
+//! `star/gyre_in_mesa_wd`. All hold the first two models and were
 //! cut by `benchmarks/fortran_mesa/replay/make_state_sample.py` from
 //! captures with zones 1-3, 10, 100, 300, 500, 700, 900, 1000, 1100, 1200
 //! (MESA r26.4.1, gfortran 15.2.0, SDK x86_64-linux-26.6.1, 2 OpenMP
@@ -40,12 +48,26 @@ const WD_SAMPLE: &str = include_str!(concat!(
     "/tests/data/wd_diffusion_state_sample.replay"
 ));
 
+const HSE_SAMPLE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/hse_riemann_state_sample.replay"
+));
+
+const GYRE_SAMPLE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/data/gyre_in_mesa_wd_state_sample.replay"
+));
+
 fn run(ctl: &Controls) -> Report {
     replay(Cursor::new(SAMPLE), ctl).expect("sample replays")
 }
 
 fn run_wd(ctl: &Controls) -> Report {
     replay(Cursor::new(WD_SAMPLE), ctl).expect("sample replays")
+}
+
+fn run_on(sample: &str, ctl: &Controls) -> Report {
+    replay(Cursor::new(sample), ctl).expect("sample replays")
 }
 
 fn assert_all_identical(r: &Report, fams: &[&str]) {
@@ -80,6 +102,9 @@ fn sample_routines_with_complete_counterparts_replay_bit_identically() {
             "EVAL_DLNPDM_QHSE",
             "DO1_ENERGY_EQN",
             "DO1_MOMENTUM_EQN",
+            "DO1_DENSITY_EQN",
+            "DO1_DLNT_DM_EQN",
+            "DO1_CHEM_EQNS",
         ],
     );
 }
@@ -92,8 +117,66 @@ fn wd_sample_eps_grav_switch_and_eps_grav_form_energy_replay_identically() {
             "EVAL_EPS_GRAV_AND_PARTIALS",
             "SWITCH_TO_RADIATIVE",
             "DO1_ENERGY_EQN",
+            "DO1_CHEM_EQNS",
         ],
     );
+}
+
+#[test]
+fn u_flag_sample_equations_replay_identically() {
+    let r = run_on(HSE_SAMPLE, &Controls::default());
+    assert_all_identical(
+        &r,
+        &[
+            "DO1_DENSITY_EQN",
+            "DO1_RADIUS_EQN",
+            "DO1_DLNT_DM_EQN",
+            "DO1_ENERGY_EQN",
+        ],
+    );
+    // The Riemann momentum row and blocks are identical; MESA stores
+    // dudt_RTI(k) = 0 in every call (hydro_riemann.f90:283), SPYRES only
+    // with RTI_flag (hydro/eqns.rs), so a stale entry value stays.
+    let f = &r.families["DO1_RIEMANN_MOMENTUM_EQN"];
+    assert!(f.calls > 0 && f.rust_errors == 0);
+    for name in differing(f) {
+        assert_eq!(name, "dudt_RTI");
+        assert_eq!(f.fields[name].unwritten, f.fields[name].differ);
+    }
+    assert_eq!(f.fields["dblk"].compared, f.calls);
+}
+
+#[test]
+fn v_flag_sample_equations_replay_identically() {
+    assert_all_identical(
+        &run_on(GYRE_SAMPLE, &Controls::default()),
+        &[
+            "DO1_MOMENTUM_EQN",
+            "EXPECTED_NON_HSE_TERM",
+            "DO1_RADIUS_EQN",
+            "DO1_DENSITY_EQN",
+            "DO1_DLNT_DM_EQN",
+            "DO1_CHEM_EQNS",
+        ],
+    );
+}
+
+#[test]
+fn v_flag_acceleration_without_xh_old_differs() {
+    // expected_non_HSE_term picks its acceleration from xh_old(i_lnT, k)
+    // (hydro_momentum.f90:402-420); SPYRES keeps it in ln_t_old. Left
+    // unhydrated, the read probe finds ln_t_old and the d/dv lane differs.
+    let r = run_on(
+        GYRE_SAMPLE,
+        &Controls {
+            drop: Some("xh_old".into()),
+            read_probe_calls: 1,
+            ..Controls::default()
+        },
+    );
+    let f = &r.families["EXPECTED_NON_HSE_TERM"];
+    assert!(f.unhydrated_reads.contains_key("ln_t_old"), "{f:?}");
+    assert_eq!(f.identical, 0, "{f:?}");
 }
 
 #[test]
@@ -264,4 +347,41 @@ fn auto_diff_lanes_round_trip_through_the_mesa_layout() {
     let mut lost = x;
     lost.d1[25] = 1.0; // i_jrot_00, no StarAdOrder1 slot
     assert_eq!(access::lost_lane(&lost), Some(26));
+}
+
+/// The committed scorecard (`benchmarks/fortran_mesa/replay/
+/// state_scorecard.tsv`, written by `state_scorecard.py` there) is the
+/// scorecard of the committed samples, in name order, with the binary's
+/// controls.
+#[test]
+fn committed_scorecard_matches_samples() {
+    use std::path::Path;
+    const SUFFIX: &str = "_state_sample.replay";
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut paths: Vec<_> = std::fs::read_dir(root.join("tests/data"))
+        .expect("tests/data")
+        .map(|e| e.expect("entry").path())
+        .filter(|p| p.to_string_lossy().ends_with(SUFFIX))
+        .collect();
+    paths.sort();
+    let ctl = Controls {
+        extra_write_calls: 3,
+        ..Controls::default()
+    };
+    let mut tsv = format!("{SCORECARD_HEADER}\n");
+    for p in &paths {
+        let name = p.file_name().expect("name").to_string_lossy();
+        let label = name.strip_suffix(SUFFIX).expect("suffix");
+        let text = std::fs::read_to_string(p).expect("sample");
+        let rep = replay(Cursor::new(text), &ctl).expect("sample replays");
+        tsv.push_str(&scorecard_tsv(&rep, label));
+    }
+    let committed = std::fs::read_to_string(
+        root.join("../../benchmarks/fortran_mesa/replay/state_scorecard.tsv"),
+    )
+    .expect("committed scorecard");
+    assert_eq!(
+        committed, tsv,
+        "stale scorecard: run benchmarks/fortran_mesa/replay/state_scorecard.py"
+    );
 }

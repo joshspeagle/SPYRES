@@ -123,6 +123,7 @@ ACCESS_HELPERS = (
     "get_cell",
     "get_cell_bool",
     "get_stride",
+    "get_stride_t",
     "real",
     "set_ad",
     "set_ad_split",
@@ -134,6 +135,7 @@ ACCESS_HELPERS = (
     "set_f64",
     "set_int",
     "set_stride",
+    "set_stride_t",
 )
 
 
@@ -172,7 +174,10 @@ def accessor(entry: dict[str, Any], path: str, kind: str) -> tuple[str, str]:
     if kind == "vec" and ty == "r" and cell:
         return f"set_cell(&mut {p}[..], k, v)", f"get_cell(&{p}[..], k)"
     if kind == "vec" and ty == "v":
-        return f"set_stride(&mut {p}[..], k, v)", f"get_stride(&{p}[..], k, n)"
+        return (
+            f"set_stride(&mut {p}, m.nz, k, v)",
+            f"get_stride(&{p}[..], k, n)",
+        )
     if kind == "vecarr" and ty == "v":
         return f"set_arr(&mut {p}[..], k, v)", f"get_arr(&{p}[..], k)"
     if kind == "vecad" and ty == "a":
@@ -205,10 +210,25 @@ def override_accessor(
 ) -> tuple[str, str, str]:
     """Accessor for an override target.
 
-    Targets take the form ``path``, ``path[i]``, ``path.d1[i]`` or
+    Targets take the form ``path``, ``path[i]``, ``path.d1[i]``,
     ``val+d_dlnd+d_dlnT`` (an auto-diff field SPYRES keeps as a value and
-    its two cell-``k`` partials in three ``Vec<f64>``).
+    its two cell-``k`` partials in three ``Vec<f64>``) or ``path^T`` (a
+    square per-cell block SPYRES keeps row-major, transposed from MESA's
+    column-major ``(n, n, nz)`` slice).
     """
+    m = re.fullmatch(r"([\w.]+)\^T", target)
+    if m:
+        p = f"m.{m.group(1)}"
+        if entry["type"] != "v" or kinds.get(m.group(1)) != "vec":
+            raise SystemExit(
+                f"override {entry['name']}: {target} needs a real block "
+                "and a Vec<f64>"
+            )
+        return (
+            f"set_stride_t(&mut {p}, m.nz, k, v)",
+            f"get_stride_t(&{p}[..], k, n)",
+            "transposed",
+        )
     m = re.fullmatch(r"([\w.]+)\+([\w.]+)\+([\w.]+)", target)
     if m:
         paths = m.groups()

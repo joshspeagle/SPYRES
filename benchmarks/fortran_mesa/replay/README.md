@@ -13,6 +13,11 @@ The families are the convection kernel and the cell EOS. The convection kernel i
 | `run_capture.py` | Builds the overlay (this patch plus the step-dump patch), runs cases with capture on (`--probes`, `--families`, `--zones`), and writes `<case>.replay` and `<case>.stepdump` with a provenance header. |
 | `scripts/data/build_mesa_replay.py` | Packs captures into a `mesa-replay-<version>.tar.zst` bundle with `PROVENANCE.json` and a per-file SHA-256 manifest. |
 | `crates/spyres-replay` | Reads a capture, validates/replays each record via its declarative `ProbeManifest` and pluggable `ReplayRegistry`, and reports per-family results. |
+| `state_patch.py`, `state_sets.py` | Star-state capture of per-cell routines (`s, k` dummies): the fields of `s` each routine reads and writes, entry and exit records around every call, and a `LANES` record for every residual `unpack_residual_partials` turns into Jacobian rows (`#1313`). |
+| `state_rust_map.py`, `state_map_overrides.toml` | Generate the MESA field to `StarModel` map of `crates/spyres-replay-state` (`generated.rs`). |
+| `make_state_sample.py` | Cuts the committed test samples from a state capture. |
+| `state_scorecard.py`, `state_scorecard.tsv` | Per-routine replay scorecard of the committed samples (calls, identical calls, first mismatch); `--check` fails when the committed table is stale. |
+| `lane_census.py` | Counts the auto-diff lanes MESA carries and `StarAdOrder1` has no slot for (`jrot`, `xtra1`, `xtra2`), in routine outputs and in the residuals that form the Jacobian. |
 
 ## Getting the captures
 

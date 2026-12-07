@@ -28,7 +28,9 @@ line (``<file>:<routine>``, a routine whose dummies start with ``s, k``):
    is not detected). Records share the context
    ``id model solver_iter k seq``; ``seq`` pairs an entry with its exit.
    ``state_map_overrides.toml`` ``[extra]`` adds fields the SPYRES
-   counterpart reads in another representation.
+   counterpart reads in another representation; ``[surface_cell]``
+   records at cell ``k`` fields a routine indexes by the literal cell 1
+   only on its ``k == 1`` path.
 3. With ``SPYRES_STATE_SNAP=<n>`` (and ``SPYRES_STATE_SNAP_SKIP=<m>``), the
    wrapper also snapshots every real, integer, logical and auto-diff
    component of ``s`` before and after calls ``m+1..m+n`` of each routine
@@ -37,6 +39,10 @@ line (``<file>:<routine>``, a routine whose dummies start with ``s, k``):
    check of the static write set; run it with ``OMP_NUM_THREADS=1``.
 4. With ``SPYRES_STATE_ONLY=<FAM,...>`` only the listed routines record,
    so one overlay serves captures of rare routines without a zone filter.
+5. ``unpack_residual_partials`` writes a ``LANES`` record for every
+   residual it turns into Jacobian rows (the residual and the equation
+   indices), for the census of auto-diff lanes SPYRES has no slot for
+   (``lane_census.py``).
 
 The writers reuse the unit, model window and zone filter of
 ``replay_patch.py`` (``SPYRES_REPLAY``, ``SPYRES_REPLAY_MODELS``,
@@ -81,6 +87,25 @@ NZ_ENTRY: dict[str, Any] = {
     "expr": "s% nz",
     "kind": "scalar",
 }
+# Equation indices recorded with each LANES record, so the tally can name
+# the equation (``star_data_step_input.inc:77-86, 205``).
+LANES_EQNS = (
+    "i_dlnd_dt",
+    "i_dv_dt",
+    "i_du_dt",
+    "i_equL",
+    "i_dlnE_dt",
+    "i_dlnR_dt",
+    "i_dalpha_RTI_dt",
+    "i_detrb_dt",
+    "i_equ_Hp",
+    "i_equ_w_div_wc",
+    "i_j_rot",
+)
+UNPACK_ANCHOR = (
+    "         d_dm1 = 0; d_d00 = 0; d_dp1 = 0\n"
+    "         call unpack1(s% i_lnd, dlnd_m1, dlnd_00, dlnd_p1)\n"
+)
 PUT_NAMES = (
     "fm_replay_unit, fm_replay_zone_ok, fm_put_i, fm_put_l, "
     "fm_put_r, fm_put_v, fm_put_iv, fm_put_a, fm_put_s"
@@ -293,7 +318,8 @@ def add_extra_reads(
     extra: list[str],
     fields: dict[str, state_sets.Field],
 ) -> None:
-    """Adds ``field@k±n`` entries the SPYRES counterpart needs to ``reads``.
+    """Adds ``field@k±n`` (or scalar ``field``) entries the SPYRES
+    counterpart needs to ``reads``.
 
     A counterpart may read a quantity in another representation than MESA
     (``exp(lnd_start)`` where MESA reads ``rho_start``); the field it reads
@@ -304,10 +330,15 @@ def add_extra_reads(
         f = fields.get(name.lower())
         if f is None:
             raise SystemExit(f"[extra] {item}: no star_info field {name}")
-        off = state_sets.cell_offset(at or "k")
-        if off is None:
-            raise SystemExit(f"[extra] {item}: cell must be k or k+-n")
-        acc = "cell" if off == 0 else f"cell{off:+d}"
+        if f.rank == 0:
+            if at:
+                raise SystemExit(f"[extra] {item}: a scalar has no cell")
+            acc = "scalar"
+        else:
+            off = state_sets.cell_offset(at or "k")
+            if off is None:
+                raise SystemExit(f"[extra] {item}: cell must be k or k+-n")
+            acc = "cell" if off == 0 else f"cell{off:+d}"
         entry = reads.setdefault(
             f.name,
             {
@@ -323,11 +354,35 @@ def add_extra_reads(
         entry["access"] = sorted(set(entry["access"]) | {acc})
 
 
+def surface_cell(
+    touched: dict[str, Any], names: list[str], routine: str
+) -> None:
+    """Records ``names`` at cell ``k`` only, not as whole columns.
+
+    A routine may index a field by the literal ``1`` on a path taken only
+    at ``k == 1`` (``set_RSP_Lsurf_BC`` from ``do1_dlnT_dm_eqn``); cell
+    ``k`` is then the cell it touches. Every non-``k`` subscript must be
+    the literal cell ``1`` (or ``1±1``), else this raises.
+    """
+    for kind in ("reads", "writes"):
+        for name in names:
+            f = touched[kind].get(name)
+            if f is None or "other" not in f["access"]:
+                continue
+            for sub in f["subscripts"]:
+                cell = sub.split(",")[-1].strip()
+                if "k" not in cell and cell not in ("1", "1+1", "1-1"):
+                    raise SystemExit(
+                        f"[surface_cell] {routine}.{name}: subscript {sub}"
+                    )
+            f["access"] = [a for a in f["access"] if a != "other"]
+
+
 def build_spec(mesa_dir: pathlib.Path, routines: list[str]) -> dict[str, Any]:
     """Record specification of every routine (also the Rust side's input)."""
-    extra: dict[str, list[str]] = tomllib.loads(
-        OVERRIDES.read_text(encoding="utf-8")
-    ).get("extra", {})
+    overrides = tomllib.loads(OVERRIDES.read_text(encoding="utf-8"))
+    extra: dict[str, list[str]] = overrides.get("extra", {})
+    surface: dict[str, list[str]] = overrides.get("surface_cell", {})
     index = state_sets.Index(mesa_dir)
     fields = state_sets.parse_star_info(mesa_dir)
     spec: dict[str, Any] = {
@@ -344,6 +399,7 @@ def build_spec(mesa_dir: pathlib.Path, routines: list[str]) -> dict[str, Any]:
             )
         ts = state_sets.touched_set(mesa_dir, r, index, fields)
         add_extra_reads(ts["reads"], extra.get(name, []), fields)
+        surface_cell(ts, surface.get(name, []), name)
         reads = [field_entry(f) for f in ts["reads"].values()]
         writes = [field_entry(f) for f in ts["writes"].values()]
         a_in, a_out = arg_entries(routine)
@@ -872,7 +928,73 @@ def patch_star_utils(
     code, count = render_snapshot(fields)
     if text.count(STAR_UTILS_END) != 1:
         raise SystemExit("star_utils.f90: end module anchor")
+    if text.count(UNPACK_ANCHOR) != 1:
+        raise SystemExit("star_utils.f90: unpack_residual_partials anchor")
+    text = text.replace(
+        UNPACK_ANCHOR,
+        "         call fm_lane_census(s, k, i_eqn, residual)\n" + UNPACK_ANCHOR,
+    )
+    code += render_lane_census()
     return text.replace(STAR_UTILS_END, code + STAR_UTILS_END), count
+
+
+def render_lane_census() -> str:
+    """``fm_lane_census``: one ``LANES`` record per residual unpacked.
+
+    ``unpack_residual_partials`` turns an equation's auto-diff residual into
+    Jacobian rows; it reads the ``jrot`` lanes only when ``i_j_rot /= 0``
+    and never the ``xtra`` lanes (``star_utils.f90:1617-1670``). The record
+    holds the residual (``fm_put_a`` writes every nonzero lane) and the
+    equation indices, so a tally shows how often a lane outside SPYRES's
+    24 auto-diff slots is nonzero where the Jacobian is formed. Same unit,
+    model window and zone filter as the state records; ``SPYRES_STATE_ONLY``
+    selects it as ``LANES``.
+    """
+    ctx = "id:i model:i solver_iter:i k:i i_eqn:i"
+    schema = _schema(
+        "LANES",
+        [{"name": n, "type": "i"} for n in LANES_EQNS]
+        + [{"name": "residual", "type": "a"}],
+        ctx,
+    )
+    puts = "\n".join(
+        f"            call fm_put_i(buf, n, s% {e})"
+        for e in ("id", "model_number", "solver_iter")
+    )
+    eqns = "\n".join(
+        f"            call fm_put_i(buf, n, s% {e})" for e in LANES_EQNS
+    )
+    return f"""
+   subroutine fm_lane_census(s, k, i_eqn, residual)
+      ! {MARKER}: writes a LANES record; output only.
+      type (star_info), pointer :: s
+      integer, intent(in) :: k, i_eqn
+      type(auto_diff_real_star_order1), intent(in) :: residual
+      character(len=4096) :: buf
+      integer :: n, u
+      logical, save :: schema_written = .false.
+!$omp critical (fm_replay)
+      u = fm_replay_unit(s)
+      if (u /= 0 .and. fm_replay_zone_ok(k)) then
+         if (fm_state_on('LANES')) then
+            if (.not. schema_written) then
+               schema_written = .true.
+               write(u, '(A)') {schema}
+            end if
+            buf(1:5) = 'LANES'
+            n = 5
+{puts}
+            call fm_put_i(buf, n, k)
+            call fm_put_i(buf, n, i_eqn)
+{eqns}
+            call fm_put_a(buf, n, residual)
+            write(u, '(A)') buf(1:n)
+         end if
+      end if
+!$omp end critical (fm_replay)
+   end subroutine fm_lane_census
+
+"""
 
 
 def patch_overlay(

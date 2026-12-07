@@ -44,18 +44,67 @@ pub fn get_cell(vec: &[f64], k: usize) -> Value {
 }
 
 /// Sets the cell-`k` block `vec[k*n..(k+1)*n]` of a cell-major array with
-/// `n` = the record vector's length (MESA's `(n, nz)` column `k`).
+/// `n` = the record vector's length (MESA's `(n, nz)` column `k`). An
+/// array `StarModel::new` leaves empty (`xa_sub_xa_start`) is first sized
+/// to `nz` blocks of poison.
 ///
 /// # Errors
 /// Returns a message for a non-vector value or a block out of range.
-pub fn set_stride(vec: &mut [f64], k: usize, v: &Value) -> Result<(), String> {
+pub fn set_stride(
+    vec: &mut Vec<f64>,
+    nz: usize,
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
     let xs = vector(v)?;
     let n = xs.len();
+    if vec.is_empty() {
+        vec.resize(nz * n, crate::POISON);
+    }
     let len = vec.len();
     vec.get_mut(k * n..(k + 1) * n)
         .ok_or_else(|| format!("block {k} of {n} outside length {len}"))?
         .copy_from_slice(xs);
     Ok(())
+}
+
+/// Side of a square block of `len` entries.
+fn square_side(len: usize) -> Result<usize, String> {
+    let s = len.isqrt();
+    if s * s == len {
+        Ok(s)
+    } else {
+        Err(format!("block of {len} entries is not square"))
+    }
+}
+
+/// [`set_stride`] for a square block SPYRES keeps row-major: MESA's
+/// column-major `(s, s)` slice `x(a, b)` goes to `vec[k*n + a*s + b]`.
+///
+/// # Errors
+/// As [`set_stride`], or for a block that is not square.
+pub fn set_stride_t(
+    vec: &mut Vec<f64>,
+    nz: usize,
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let xs = vector(v)?;
+    let s = square_side(xs.len())?;
+    let t: Vec<f64> = (0..s * s).map(|i| xs[(i % s) * s + i / s]).collect();
+    set_stride(vec, nz, k, &Value::Vec(t))
+}
+
+/// The cell-`k` block of [`set_stride_t`] in MESA's column-major order.
+#[must_use]
+pub fn get_stride_t(vec: &[f64], k: usize, n: usize) -> Value {
+    let Value::Vec(xs) = get_stride(vec, k, n) else {
+        return Value::Missing;
+    };
+    let Ok(s) = square_side(n) else {
+        return Value::Missing;
+    };
+    Value::Vec((0..n).map(|i| xs[(i % s) * s + i / s]).collect())
 }
 
 /// The cell-`k` block of length `n`, or [`Value::Missing`].
