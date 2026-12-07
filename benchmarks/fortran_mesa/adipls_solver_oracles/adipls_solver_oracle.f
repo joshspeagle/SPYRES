@@ -22,7 +22,7 @@ c
 c
       program adipls_solver_oracle
       implicit double precision(a-h,o-z)
-      parameter(nn=12,iy=8,ncase=56)
+      parameter(nn=12,iy=8,ncase=62)
       dimension x(nn),y(iy,nn+1),inp(60),rin(60),rout(400),cf(20)
       dimension cs(ncase,13)
       common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
@@ -49,7 +49,7 @@ c
       dimension dsm(4,4), cmc(4), dmo(8), dmi(3), pinf(2)
       character*256 out_path
 c case table: el nibc ibotbc istnrk ig ii icncbc istsb1 data7 anres
-c             icow aamode isig
+c             icow aamode isig (aamode 3: aa(3,1) just above 0.1d0)
       data (cs(1,j),j=1,13)/2.d0,2,0,0,1,4,1,1,-1.d0,0.d0,0,0,0/
       data (cs(2,j),j=1,13)/2.d0,2,0,0,2,2,2,0,-1.d0,0.d0,0,0,0/
       data (cs(3,j),j=1,13)/0.d0,2,0,0,1,2,1,1,-1.d0,0.d0,0,0,0/
@@ -115,6 +115,14 @@ c             icow aamode isig
      *0,0,0,0/
       data (cs(56,j),j=1,13)/2.d0,2,0,0,2,4,1,1,1.691720736196334d0,1.d0
      *,0,0,0/
+      data (cs(57,j),j=1,13)/1.d-6,2,0,0,1,4,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(58,j),j=1,13)/1.d-6,2,0,0,1,4,1,1,1.5d0,0.d0,0,0,0/
+      data (cs(59,j),j=1,13)/0.d0,2,0,0,1,2,1,1,-1.d0,0.d0,0,3,0/
+      data (cs(60,j),j=1,13)/2.d0,2,0,0,1,4,1,1,-1.d0,0.d0,0,3,0/
+      data (cs(61,j),j=1,13)/2.d0,2,0,0,1,4,1,1,1.000000006d-10,0.d0,0,0
+     *,0/
+      data (cs(62,j),j=1,13)/0.d0,2,0,0,1,2,1,1,1.000000006d-10,0.d0,0,0
+     *,0/
       istdpr=0
       istdou=0
       call get_command_argument(1, out_path)
@@ -175,6 +183,8 @@ c             icow aamode isig
         else if(iamode.eq.2) then
           aa(1,nn)=100.d0
           aa(2,nn)=3.d0
+        else if(iamode.eq.3) then
+          aa(3,1)=0.1000000001d0
         end if
         do j=1,iy
           do n=1,nn+1
