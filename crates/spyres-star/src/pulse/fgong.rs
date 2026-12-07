@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! FGONG pulsation data: `get_fgong_data` (`star/private/pulse_fgong.f90:46-630`),
-//! atmospheric attachment via `build_atm` (`star/private/atm_support.f90:1001-1287`),
-//! and the `pulse_utils` routines only FGONG and OSC use (`eval_face_X`,
-//! `eval_center_X`, `eval_center_d2`, `star/private/pulse_utils.f90`),
+//! FGONG pulsation data: `get_fgong_data` (`star/private/pulse_fgong.f90:46-630`)
+//! and atmospheric attachment via `build_atm` (`star/private/atm_support.f90:1001-1287`),
 //! transcribed in upstream order of operations (#491, #171).
 //!
 //! The producer reads a [`PulseDataInput`] view of the star (MESA cell or
@@ -31,9 +29,17 @@ use crate::controls::error_layout::{
     AtmOption, AtmTTauOpacity, AtmTTauRelation,
 };
 use crate::controls::StarControls;
-use crate::pulse::gyre_data::{
-    eval_center, eval_center_rho, eval_face, eval_face_a_ast, eval_face_rho,
-    set_segment_indices, GyreDataError, GyreDataInput,
+use crate::pulse::gyre_data::{GyreAtmInput, GyreDataError, GyreDataInput};
+pub(crate) use crate::pulse::utils::{
+    eval_center_d2_strict as eval_center_d2,
+    eval_center_rho_strict as eval_center_rho,
+    eval_center_strict as eval_center,
+    eval_face_a_ast_strict as eval_face_a_ast,
+    eval_face_rho_strict as eval_face_rho, eval_face_strict as eval_face,
+    set_segment_indices_strict as set_segment_indices,
+};
+use crate::pulse::utils::{
+    eval_center_opt, eval_center_x, eval_face_opt, eval_face_x, limit,
 };
 use crate::pulse::write::{FGONG_ICONST, FGONG_IVAR};
 use crate::state::model::StarModel;
@@ -214,22 +220,8 @@ fn at(v: &[f64], k: usize) -> f64 {
     v[k - 1]
 }
 
-/// `MAX(v, lo)` and `MIN(v, hi)` of the optional limits (`pulse_utils.f90:180-186`).
-fn limit(v: f64, lo: f64, hi: f64) -> f64 {
-    let v = if v > lo { v } else { lo };
-    if v < hi {
-        v
-    } else {
-        hi
-    }
-}
-
 impl PulseDataInput<'_> {
-    fn xa_at(&self, i: usize, k: usize) -> f64 {
-        self.xa[(k - 1) * self.species + i]
-    }
-
-    /// `eval_face_X(s, i, k, k_a, k_b)` (`pulse_utils.f90:192-245`).
+    /// `eval_face_X(s, i, k, k_a, k_b)` (`star/private/pulse_utils.f90:192-245`).
     pub(crate) fn eval_face_x(
         &self,
         i: Option<usize>,
@@ -237,105 +229,36 @@ impl PulseDataInput<'_> {
         k_a: usize,
         k_b: usize,
     ) -> Result<f64, GyreDataError> {
-        if k_b < k_a {
-            return Err(GyreDataError::Upstream(
-                "eval_face_X: invalid segment indices",
-            ));
-        }
-        if k < k_a || k > k_b + 1 {
-            return Err(GyreDataError::Upstream(
-                "eval_face_X: out-of-bounds interpolation",
-            ));
-        }
-        let Some(i) = i else {
-            return Ok(0.0);
-        };
-        let dq = self.base.dq;
-        let x = |kk: usize| self.xa_at(i, kk);
-        let x_face = if k_b == k_a {
-            x(k_a)
-        } else if k == k_a {
-            x(k_a)
-                - at(dq, k_a) * (x(k_a + 1) - x(k_a))
-                    / (at(dq, k_a + 1) + at(dq, k_a))
-        } else if k == k_a + 1 {
-            x(k_a)
-                + at(dq, k_a) * (x(k_a + 1) - x(k_a))
-                    / (at(dq, k_a + 1) + at(dq, k_a))
-        } else if k == k_b {
-            x(k_b)
-                - at(dq, k_b) * (x(k_b) - x(k_b - 1))
-                    / (at(dq, k_b) + at(dq, k_b - 1))
-        } else if k == k_b + 1 {
-            x(k_b)
-                + at(dq, k_b) * (x(k_b) - x(k_b - 1))
-                    / (at(dq, k_b) + at(dq, k_b - 1))
-        } else {
-            let v: Vec<f64> = (k_a..=k_b).map(x).collect();
-            crate::pulse::gyre_data::interp_val_to_pt_slices(
-                &v,
-                k - k_a + 1,
-                k_b - k_a + 1,
-                &dq[k_a - 1..k_b],
-            )?
-        };
-        // X_face = MIN(1d0, MAX(0d0, X_face))
-        Ok(limit(x_face, 0.0, 1.0))
+        eval_face_x(
+            self.xa,
+            self.species,
+            i.map_or(0, |idx| idx + 1),
+            self.base.dq,
+            k,
+            k_a,
+            k_b,
+        )
     }
 
-    /// `eval_center_X(s, i, k_a, k_b)` (`pulse_utils.f90:407-460`).
+    /// `eval_center_X(s, i, k_a, k_b)` (`star/private/pulse_utils.f90:407-460`).
     pub(crate) fn eval_center_x(
         &self,
         i: Option<usize>,
         k_a: usize,
         k_b: usize,
     ) -> Result<f64, GyreDataError> {
-        let Some(i) = i else {
-            return Ok(0.0);
-        };
-        if k_b < k_a {
-            return Err(GyreDataError::Upstream(
-                "eval_center: invalid segment indices",
-            ));
-        }
-        let x_center = if k_a == k_b {
-            self.xa_at(i, k_a)
-        } else {
-            let r_1 = at(self.base.rmid, k_b);
-            let r_2 = at(self.base.rmid, k_b - 1);
-            let x_1 = self.xa_at(i, k_b);
-            let x_2 = self.xa_at(i, k_b - 1);
-            (x_1 * r_2 * r_2 - x_2 * r_1 * r_1) / (r_2 * r_2 - r_1 * r_1)
-        };
-        Ok(limit(x_center, 0.0, 1.0))
+        eval_center_x(
+            self.xa,
+            self.species,
+            i.map_or(0, |idx| idx + 1),
+            self.base.rmid,
+            k_a,
+            k_b,
+        )
     }
 }
 
-/// `eval_center_d2(r, v, k_a, k_b)` (`pulse_utils.f90:485-521`).
-pub(crate) fn eval_center_d2(
-    r: &[f64],
-    v: &[f64],
-    k_a: usize,
-    k_b: usize,
-) -> Result<f64, GyreDataError> {
-    if k_b < k_a {
-        return Err(GyreDataError::Upstream(
-            "eval_center_d2: invalid segment indices",
-        ));
-    }
-    Ok(if k_a == k_b {
-        0.0
-    } else {
-        let r_1 = at(r, k_b);
-        let r_2 = at(r, k_b - 1);
-        let v_1 = at(v, k_b);
-        let v_2 = at(v, k_b - 1);
-        2.0 * (v_2 - v_1) / (r_2 * r_2 - r_1 * r_1)
-    })
-}
-
-/// `eval_face(...)` with the optional `v_lo`, `v_hi` limits
-/// (`pulse_utils.f90:136-189`).
+/// `eval_face(...)` with optional limits (`star/private/pulse_utils.f90:136-189`).
 pub(crate) fn eval_face_lim(
     dq: &[f64],
     v: &[f64],
@@ -345,11 +268,10 @@ pub(crate) fn eval_face_lim(
     lo: f64,
     hi: f64,
 ) -> Result<f64, GyreDataError> {
-    Ok(limit(eval_face(dq, v, k, k_a, k_b)?, lo, hi))
+    eval_face_opt(dq, v, k, k_a, k_b, Some(lo), Some(hi))
 }
 
-/// `eval_center(...)` with the optional `v_lo`, `v_hi` limits
-/// (`pulse_utils.f90:354-404`).
+/// `eval_center(...)` with optional limits (`star/private/pulse_utils.f90:354-404`).
 pub(crate) fn eval_center_lim(
     r: &[f64],
     v: &[f64],
@@ -358,7 +280,7 @@ pub(crate) fn eval_center_lim(
     lo: f64,
     hi: f64,
 ) -> Result<f64, GyreDataError> {
-    Ok(limit(eval_center(r, v, k_a, k_b)?, lo, hi))
+    eval_center_opt(r, v, k_a, k_b, Some(lo), Some(hi))
 }
 
 /// `dxa`, the abundance perturbation for $\partial\ln\Gamma_1/\partial Y$
@@ -473,13 +395,13 @@ impl SurfaceAtmFgong {
 }
 
 fn atm_kap_composition(
-    s: &PulseDataInput<'_>,
+    chem_id: &[usize],
     xa_surf: &[f64],
 ) -> (f64, f64, f64, f64, f64, f64) {
     let catalog = NuclideCatalog::builtin_ref();
     let (mut xh_s, mut xhe_s, mut xc, mut xn, mut xo, mut xne) =
         (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    for (j, &cid) in s.chem_id.iter().enumerate() {
+    for (j, &cid) in chem_id.iter().enumerate() {
         if let Some(n) = catalog.get_by_id(cid) {
             match (n.z, n.z_plus_n) {
                 (1, 1 | 2) => xh_s += xa_surf[j],
@@ -499,14 +421,13 @@ fn atm_kap_composition(
 }
 
 /// Builds the atmosphere profile via upstream `build_atm`
-/// (`star/private/atm_support.f90:1001-1287`).
+/// (`star/private/atm_support.f90:1001-1287`) from [`GyreDataInput`] + [`GyreAtmInput`].
 #[allow(clippy::too_many_lines)]
-fn build_atm_structure(
-    s: &PulseDataInput<'_>,
+pub(crate) fn build_atm_structure_parts(
+    b: &GyreDataInput<'_>,
+    ctx: &GyreAtmInput<'_>,
 ) -> Result<AtmStructure, GyreDataError> {
-    let atm = s.atm.as_ref().ok_or(GyreDataError::Upstream(
-        "get_fgong_data: add_atmosphere requires PulseAtmInput",
-    ))?;
+    let atm = &ctx.atm;
     if atm.atm_option != AtmOption::TTau {
         return Err(GyreDataError::Unported {
             what: "add_atmosphere for non-T_tau atm_option (build_atm)",
@@ -519,13 +440,12 @@ fn build_atm_structure(
             at: "star/private/atm_support.f90:1244-1267",
         });
     }
-    let sp = s.species;
-    if sp == 0 || s.chem_id.len() != sp || s.xa.len() < sp {
+    let sp = ctx.species;
+    if sp == 0 || ctx.chem_id.len() != sp || ctx.xa_surf.len() != sp {
         return Err(GyreDataError::Upstream(
             "build_atm: species/chem_id/xa surface slice mismatch",
         ));
     }
-    let b = &s.base;
     if b.r[0] <= 0.0
         || !b.r[0].is_finite()
         || b.m_grav[0] <= 0.0
@@ -539,21 +459,21 @@ fn build_atm_structure(
     let tau_surf = atm.tau_factor * atm.tau_base;
     let l = at(b.l, 1);
     let r = at(b.r, 1);
-    let teff = s.teff;
+    let teff = ctx.teff;
     let m = at(b.m_grav, 1);
     let cgrav = at(b.cgrav, 1);
     let t_tau_id = atm.atm_t_tau_relation.id();
     let ht = crate::micro::micro::builtin_helm_table()
         .map_err(|_| GyreDataError::Upstream("helm table unavailable"))?;
 
-    let xa_surf = &s.xa[0..sp];
+    let xa_surf = ctx.xa_surf;
     let abar_surf = atm.abar_surf;
     let zbar_surf = atm.zbar_surf;
     let (xh_kap, z_kap, xc_kap, xn_kap, xo_kap, xne_kap) =
-        atm_kap_composition(s, xa_surf);
+        atm_kap_composition(ctx.chem_id, xa_surf);
 
-    let eos_cfg = s.eos_config;
-    let chem_id = s.chem_id;
+    let eos_cfg = ctx.eos_config;
+    let chem_id = ctx.chem_id;
     let kap_cfg = atm.kap_config;
     let ctrl = atm.kap_controls;
     let use_simple_es = atm.use_simple_es_for_kap;
@@ -736,6 +656,28 @@ fn build_atm_structure(
             })
         }
     }
+}
+
+/// Builds the atmosphere profile for [`PulseDataInput`] via `build_atm`
+/// (`star/private/atm_support.f90:1001-1287`).
+pub(crate) fn build_atm_structure(
+    s: &PulseDataInput<'_>,
+) -> Result<AtmStructure, GyreDataError> {
+    let atm = s.atm.ok_or(GyreDataError::Upstream(
+        "build_atm: add_atmosphere requires PulseAtmInput",
+    ))?;
+    let xa_surf = s.xa.get(..s.species).ok_or(GyreDataError::Upstream(
+        "build_atm: species/chem_id/xa surface slice mismatch",
+    ))?;
+    let ctx = GyreAtmInput {
+        atm,
+        species: s.species,
+        chem_id: s.chem_id,
+        xa_surf,
+        eos_config: s.eos_config,
+        teff: s.teff,
+    };
+    build_atm_structure_parts(&s.base, &ctx)
 }
 
 /// Populates one FGONG atmosphere row (`star/private/pulse_fgong.f90:240-330`).

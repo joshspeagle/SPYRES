@@ -7,15 +7,22 @@
 #![allow(clippy::float_cmp, clippy::similar_names)]
 
 use spyres_const::{CGAS, CLIGHT, CRAD, PI4, R_SUN, SQRT_2_DIV_3};
+use spyres_star::controls::error_layout::AtmOption;
 use spyres_star::hydro::energy::set_energy_eqn_scal;
 use spyres_star::init::zams::load_zams_model;
 use spyres_star::pulse::cafein::{export_cafein, get_cafein_data};
 use spyres_star::pulse::exporters::fortran_e_no_1p;
+use spyres_star::pulse::fgong::PulseDataInput;
 use spyres_star::pulse::gr1d::{
     export_gr1d, export_gr1d_strict, get_gr1d_data_strict,
+    write_gr1d_data_strict,
 };
-use spyres_star::pulse::gsm::try_export_gsm_data;
+use spyres_star::pulse::gsm::{encode_gsm_hdf5, try_export_gsm_data};
 use spyres_star::pulse::gyre_data::{get_gyre_data, GyreDataInput};
+use spyres_star::pulse::osc::get_osc_data;
+use spyres_star::pulse::pulse::{
+    get_pulse_data, write_pulse_data, PulseDataset, PulseSerialized,
+};
 use spyres_star::pulse::saio::{
     export_saio, export_saio_strict, get_saio_data_strict,
 };
@@ -116,10 +123,16 @@ fn test_pulse_exporters_gsm_matches_get_gyre_data_and_case_insensitive_text() {
     assert_eq!(gsm_120.datasets[18].0, "Omega_rot");
 
     assert!(try_export_gsm_data(&model, true, false, false, 101).is_err());
-    assert!(try_export_gsm_data(&model, true, false, true, 110).is_err());
+    let gsm_atm = try_export_gsm_data(&model, true, false, true, 110)
+        .expect("gsm v110 T_tau atm");
+    assert!(gsm_atm.n > gsm.n);
 
     let mut atm_model = model.clone();
     atm_model.controls.add_atmosphere_to_pulse_data = true;
+    let gsm_txt = export_pulse_by_format(&atm_model, "gsm", true)
+        .expect("gsm text with atm");
+    assert!(gsm_txt.contains("# GSM v120"));
+    atm_model.controls.atm_option = AtmOption::Table;
     assert!(export_pulse_by_format(&atm_model, "gsm", true).is_err());
 
     let gyre_upper =
@@ -184,7 +197,12 @@ fn test_pulse_cafein_matches_mesa_formulas_log_deriv_and_formatting() {
     assert!(text.contains("..............Pc(erg/cm3)"));
     assert!(text.contains("...................chiRho"));
     assert!(text.contains("  0."));
-    assert!(get_cafein_data(&model, true, true, true).is_err());
+    let (_, caf_atm_rows) =
+        get_cafein_data(&model, true, true, true).expect("cafein T_tau atm");
+    assert!(caf_atm_rows.len() > rows.len());
+    let mut bad_caf = model.clone();
+    bad_caf.controls.atm_option = AtmOption::Table;
+    assert!(get_cafein_data(&bad_caf, true, true, true).is_err());
 }
 
 #[test]
@@ -433,4 +451,102 @@ fn test_rsp2_hp_face_unclamped_and_get_scale_height_init() {
     let ihp = tiny.layout.i_hp.expect("i_hp");
     assert!((tiny.xh[ihp] - 0.1).abs() <= 1.0e-14);
     assert!((tiny.xh[tiny.layout.nvar_hydro + ihp] - 0.075).abs() <= 1.0e-14);
+}
+
+#[test]
+fn test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch() {
+    let model = hydrated_solar_zams();
+
+    // 1. Capped composition double points (`max_number_of_double_points > 0` via qsort_index).
+    let mut dp_model = model.clone();
+    for (k, peos_k) in dp_model.peos.iter_mut().enumerate().take(dp_model.nz) {
+        let kf = f64::from(u32::try_from(k).expect("nz fits u32"));
+        *peos_k = 1.0e17 * spyres_math::exp(-kf * 0.1);
+        dp_model.mu[k] = if k % 7 == 0 { 1.3 } else { 0.6 };
+    }
+    dp_model.controls.add_double_points_to_pulse_data = true;
+    dp_model.controls.threshold_grad_mu_for_double_point = 0.01;
+    let gyre_uncapped =
+        GyreDataInput::from_model(&dp_model).expect("gyre uncapped");
+    let (_, rows_uncapped) =
+        get_gyre_data(&gyre_uncapped, true, false, false).expect("uncapped");
+    dp_model.controls.max_number_of_double_points = 3;
+    let gyre_capped =
+        GyreDataInput::from_model(&dp_model).expect("gyre capped");
+    let (_, rows_capped) =
+        get_gyre_data(&gyre_capped, true, false, false).expect("capped");
+    assert_eq!(rows_capped.len(), dp_model.nz + 3);
+    assert!(rows_uncapped.len() > rows_capped.len());
+
+    // 2. GYRE schema 120 + add_atmosphere (`T_tau` build_atm).
+    let mut g120_model = model.clone();
+    g120_model.controls.gyre_data_schema = 120;
+    let g120_in = GyreDataInput::from_model(&g120_model).expect("g120 input");
+    let (g120_no_atm, pts120_no_atm) =
+        get_gyre_data(&g120_in, true, false, false).expect("g120 no atm");
+    let (g120_atm, pts120_atm) =
+        get_gyre_data(&g120_in, true, false, true).expect("g120 T_tau atm");
+    assert_eq!(g120_no_atm, g120_atm);
+    assert!(pts120_atm.len() > pts120_no_atm.len());
+    assert_eq!(pts120_atm[0].len(), 19);
+    assert_eq!(
+        pts120_atm[pts120_atm.len() - 1][17].to_bits(),
+        0.0_f64.to_bits()
+    );
+
+    // 3. OSC with add_atmosphere (`T_tau` build_atm).
+    let osc_in = PulseDataInput::from_model(&model).expect("osc input");
+    let (_, osc_no_atm) =
+        get_osc_data(&osc_in, true, false, false).expect("osc no atm");
+    let (_, osc_atm) =
+        get_osc_data(&osc_in, true, false, true).expect("osc T_tau atm");
+    assert!(osc_atm.len() > osc_no_atm.len());
+
+    // 4. SAIO add_atmosphere (`store_saio_data_atm` executed on 1-zone `!keep_surface_point`
+    // and `#169` preserved on `nz > 1`).
+    let mut one_zone = model.clone();
+    one_zone.nz = 1;
+    let (_, saio_atm_rows) =
+        get_saio_data_strict(&one_zone, false, true).expect("saio 1-zone atm");
+    assert_ne!(saio_atm_rows.len(), 0);
+    assert!(get_saio_data_strict(&model, true, true).is_err());
+
+    // 5. GR1D `write_gr1d_data_strict` (`nn == 0` succeeds, `nn > 0` fails `#169`).
+    let empty_gr1d =
+        write_gr1d_data_strict(&[], &[]).expect("write_gr1d empty");
+    assert_eq!(empty_gr1d, "     0\n");
+    let gr1d_err = write_gr1d_data_strict(&[], &[[0.0; 7]])
+        .expect_err("write_gr1d non-empty #169");
+    assert!(gr1d_err.to_string().contains("#169"));
+
+    // 6. GSM HDF5 writer (`encode_gsm_hdf5`) for schemas 110 & 120 + n == 0.
+    let h5_120 = encode_gsm_hdf5(&g120_atm, &pts120_atm, 120)
+        .expect("gsm hdf5 schema 120");
+    assert_eq!(&h5_120[..8], b"\x89HDF\r\n\x1a\n");
+    let h5_0 = encode_gsm_hdf5(&g120_atm, &[], 110).expect("gsm hdf5 n=0");
+    assert_eq!(&h5_0[..8], b"\x89HDF\r\n\x1a\n");
+    assert!(encode_gsm_hdf5(&g120_atm, &pts120_atm, 101).is_err());
+
+    // 7. Faithful `pulse.f90` `get_pulse_data` / `write_pulse_data` dispatch.
+    let gsm_ds =
+        get_pulse_data(&g120_model, "gsm", true, false, true).expect("gsm ds");
+    assert!(matches!(gsm_ds, PulseDataset::Gyre { .. }));
+    let gsm_bin =
+        write_pulse_data(&g120_model, "gsm", &gsm_ds).expect("gsm bin");
+    assert!(matches!(gsm_bin, PulseSerialized::Binary(ref b) if b == &h5_120));
+
+    let fg_ds =
+        get_pulse_data(&model, "fgong", true, false, false).expect("fgong ds");
+    assert!(matches!(fg_ds, PulseDataset::Fgong { .. }));
+    let fg_txt = write_pulse_data(&model, "fgong", &fg_ds).expect("fgong txt");
+    assert!(matches!(fg_txt, PulseSerialized::Text(_)));
+
+    let gr1d_single = PulseDataset::Gr1d {
+        global: Vec::new(),
+        point: vec![[0.0; 7]],
+    };
+    let gr1d_oob = write_pulse_data(&model, "gr1d", &gr1d_single)
+        .expect_err("write_pulse_data gr1d OOB #169");
+    assert!(gr1d_oob.to_string().contains("#169"));
+    assert!(get_pulse_data(&model, "unknown_fmt", true, false, false).is_err());
 }

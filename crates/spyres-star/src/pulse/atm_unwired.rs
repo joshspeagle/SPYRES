@@ -324,6 +324,8 @@ mod tests {
             threshold_grad_mu_for_double_point: 1.0e6,
             max_number_of_double_points: 0,
             calculate_brunt_n2: true,
+            eps_grav: None,
+            atm: None,
         };
 
         let mut atm_pt = [0.0_f64; 19];

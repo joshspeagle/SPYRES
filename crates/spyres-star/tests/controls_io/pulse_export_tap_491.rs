@@ -173,6 +173,8 @@ fn run_call(
         )
         .expect("i32"),
         calculate_brunt_n2: d.bools["calculate_Brunt_N2"],
+        eps_grav: d.arrays.get("eps_grav").cloned(),
+        atm: None,
     };
     let (acp, ksp, aa) = (
         flag("add_center_point"),
@@ -219,7 +221,7 @@ fn run_call(
                 };
                 let bottom = d.ints["largest_conv_mixing_region_bottom"];
                 let input = PulseDataInput {
-                    base,
+                    base: base.clone(),
                     species,
                     xa: &xa,
                     iso,

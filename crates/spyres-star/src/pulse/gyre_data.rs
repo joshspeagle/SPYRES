@@ -10,20 +10,49 @@
 //! `global_data(3)` and `point_data(n_cols, nn)` in GYRE order (centre to
 //! surface), which is what MESA passes to GYRE's `set_model`.
 //!
-//! Supported: schemas 101 and 110, with or without the central point,
-//! with or without the surface point, interpolated or mass-conserving face
-//! densities, and double points without a cap on their number. The paths
-//! that need routines not ported here return
-//! [`GyreDataError::Unported`]: schema 120 (`eval_eps_grav_and_partials`),
-//! `add_atmosphere` (`build_atm`), and `max_number_of_double_points > 0`
-//! (`qsort`).
+//! Supported: schemas 101, 110, and 120 (`eps_grav` column), with or
+//! without the central point, with or without the surface point, with or
+//! without an attached `build_atm` atmosphere, interpolated or mass-conserving
+//! face densities, and capped or uncapped composition double points.
 
-use spyres_const::{FOUR_THIRDS, PI, PI4, RSUN};
+use spyres_const::{FOUR_THIRDS, PI, RSUN};
+use spyres_eos::EosConfig;
 
+use crate::pulse::atm_unwired::store_point_data_atm_gyre;
+use crate::pulse::fgong::{build_atm_structure_parts, PulseAtmInput};
+pub(crate) use crate::pulse::utils::{
+    eval_center_rho_strict as eval_center_rho,
+    eval_center_strict as eval_center,
+    eval_face_a_ast_strict as eval_face_a_ast,
+    eval_face_rho_strict as eval_face_rho, eval_face_strict as eval_face,
+    set_segment_indices_strict as set_segment_indices,
+};
 use crate::state::model::StarModel;
 
+/// `interp_val_to_pt(v, k, sz, dq, str)` (`star/private/star_utils.f90:779-811`)
+/// delegating to [`crate::pulse::utils::interp_val_to_pt_strict`].
+#[allow(dead_code)]
+fn interp_val_to_pt(
+    v: &[f64],
+    k: usize,
+    sz: usize,
+    dq: &[f64],
+) -> Result<f64, GyreDataError> {
+    crate::pulse::utils::interp_val_to_pt_strict(v, k, sz, dq)
+}
+
+/// [`interp_val_to_pt`] on 1-based sub-arrays (`star/private/star_utils.f90:779-811`).
+pub(crate) fn interp_val_to_pt_slices(
+    v: &[f64],
+    k: usize,
+    sz: usize,
+    dq: &[f64],
+) -> Result<f64, GyreDataError> {
+    interp_val_to_pt(v, k, sz, dq)
+}
+
 /// Errors of [`get_gyre_data`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum GyreDataError {
     /// An upstream `mesa_error` stop or `ierr /= 0` return.
     Upstream(&'static str),
@@ -49,9 +78,28 @@ impl std::fmt::Display for GyreDataError {
 
 impl std::error::Error for GyreDataError {}
 
+/// Atmospheric metadata and surface composition required by `build_atm`
+/// (`star/private/atm_support.f90:1001-1287`) when exporting pulse data
+/// with `add_atmosphere = true`.
+#[derive(Debug, Clone, Copy)]
+pub struct GyreAtmInput<'a> {
+    /// Atmosphere controls and opacity settings (`PulseAtmInput`).
+    pub atm: PulseAtmInput<'a>,
+    /// `s%species`.
+    pub species: usize,
+    /// `s%chem_id` (`[species]`).
+    pub chem_id: &'a [usize],
+    /// Surface cell mass fractions `s%xa(:, 1)` (`[species]`).
+    pub xa_surf: &'a [f64],
+    /// `s%eos_handle` settings.
+    pub eos_config: &'a EosConfig,
+    /// `s%Teff` (K).
+    pub teff: f64,
+}
+
 /// The star state `get_gyre_data` reads, as MESA's `star_info` fields.
 /// Every slice has length `nz`; element `k-1` is MESA cell or face `k`.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct GyreDataInput<'a> {
     /// `s%r` (cm, faces).
     pub r: &'a [f64],
@@ -121,6 +169,10 @@ pub struct GyreDataInput<'a> {
     pub max_number_of_double_points: i32,
     /// `s%calculate_Brunt_N2`.
     pub calculate_brunt_n2: bool,
+    /// `s%eps_grav_ad%val` (cells), required for `gyre_data_schema == 120`.
+    pub eps_grav: Option<Vec<f64>>,
+    /// Atmospheric controls and surface state for `add_atmosphere = true`.
+    pub atm: Option<GyreAtmInput<'a>>,
 }
 
 /// 1-based view of a slice.
@@ -133,249 +185,6 @@ impl V<'_> {
     }
 }
 
-/// `set_segment_indices(s, k_a, k_b, include_last_face)`
-/// (`pulse_utils.f90:42-133`), 1-based segment bounds.
-pub(crate) fn set_segment_indices(
-    s: &GyreDataInput<'_>,
-    include_last_face: bool,
-) -> Result<(Vec<usize>, Vec<usize>), GyreDataError> {
-    let nz = s.r.len();
-    let mut mask = vec![false; nz + 1];
-    if s.add_double_points_to_pulse_data {
-        let (mu, peos) = (V(s.mu), V(s.peos));
-        let mut grad_mu = vec![0.0_f64; nz + 1];
-        grad_mu[1] = 0.0;
-        for k in 2..nz {
-            grad_mu[k] = spyres_math::log(mu.at(k) / mu.at(k - 1))
-                / spyres_math::log(peos.at(k) / peos.at(k - 1));
-        }
-        // After `do k = 2, s%nz-1`, k = s%nz.
-        let k = nz;
-        grad_mu[k] = if include_last_face {
-            spyres_math::log(mu.at(nz) / mu.at(nz - 1))
-                / spyres_math::log(peos.at(nz) / peos.at(nz - 1))
-        } else {
-            0.0
-        };
-        for k in 1..=nz {
-            mask[k] = grad_mu[k].abs() > s.threshold_grad_mu_for_double_point;
-        }
-        if s.max_number_of_double_points > 0 {
-            return Err(GyreDataError::Unported {
-                what: "max_number_of_double_points > 0 (num_lib qsort)",
-                at: "star/private/pulse_utils.f90:82-92",
-            });
-        }
-    }
-    let mut k_a = vec![1usize];
-    let mut k_b = Vec::new();
-    for k in 1..=nz {
-        if mask[k] {
-            k_b.push(k - 1);
-            k_a.push(k);
-        }
-    }
-    k_b.push(nz);
-    Ok((k_a, k_b))
-}
-
-/// `interp_val_to_pt(v, k, sz, dq, str)` (`star_utils.f90:779-811`) on the
-/// 1-based sub-arrays `v`, `dq` of length `sz`.
-fn interp_val_to_pt(
-    v: V<'_>,
-    k: usize,
-    sz: usize,
-    dq: V<'_>,
-) -> Result<f64, GyreDataError> {
-    if k == 1 {
-        return Ok(v.at(k));
-    }
-    if k > 2 && k < sz {
-        return spyres_interp1d::interp_4_to_1(
-            0.5 * (dq.at(k - 2) + dq.at(k - 1)),
-            0.5 * (dq.at(k - 1) + dq.at(k)),
-            0.5 * (dq.at(k) + dq.at(k + 1)),
-            0.5 * dq.at(k - 2) + dq.at(k - 1),
-            v.at(k - 2),
-            v.at(k - 1),
-            v.at(k),
-            v.at(k + 1),
-        )
-        .map_err(|_| GyreDataError::Upstream("interp_val_to_pt"));
-    }
-    Ok((v.at(k) * dq.at(k - 1) + v.at(k - 1) * dq.at(k))
-        / (dq.at(k - 1) + dq.at(k)))
-}
-
-/// [`interp_val_to_pt`] on plain 1-based sub-arrays (for `eval_face_X`).
-pub(crate) fn interp_val_to_pt_slices(
-    v: &[f64],
-    k: usize,
-    sz: usize,
-    dq: &[f64],
-) -> Result<f64, GyreDataError> {
-    interp_val_to_pt(V(v), k, sz, V(dq))
-}
-
-/// `eval_face(dq, v, k, k_a, k_b)` (`pulse_utils.f90:136-189`), no limits.
-pub(crate) fn eval_face(
-    dq: &[f64],
-    v: &[f64],
-    k: usize,
-    k_a: usize,
-    k_b: usize,
-) -> Result<f64, GyreDataError> {
-    let (dq, v) = (V(dq), V(v));
-    if k_b < k_a {
-        return Err(GyreDataError::Upstream(
-            "eval_face: invalid segment indices",
-        ));
-    }
-    if k < k_a || k > k_b + 1 {
-        return Err(GyreDataError::Upstream(
-            "eval_face: out-of-bounds interpolation",
-        ));
-    }
-    Ok(if k_b == k_a {
-        v.at(k_a)
-    } else if k == k_a {
-        v.at(k_a)
-            - dq.at(k_a) * (v.at(k_a + 1) - v.at(k_a))
-                / (dq.at(k_a + 1) + dq.at(k_a))
-    } else if k == k_a + 1 {
-        v.at(k_a)
-            + dq.at(k_a) * (v.at(k_a + 1) - v.at(k_a))
-                / (dq.at(k_a + 1) + dq.at(k_a))
-    } else if k == k_b {
-        v.at(k_b)
-            - dq.at(k_b) * (v.at(k_b) - v.at(k_b - 1))
-                / (dq.at(k_b) + dq.at(k_b - 1))
-    } else if k == k_b + 1 {
-        v.at(k_b)
-            + dq.at(k_b) * (v.at(k_b) - v.at(k_b - 1))
-                / (dq.at(k_b) + dq.at(k_b - 1))
-    } else {
-        // interp_val_to_pt(v(k_a:k_b), k-k_a+1, k_b-k_a+1, dq(k_a:k_b), ...)
-        interp_val_to_pt(
-            V(&v.0[k_a - 1..k_b]),
-            k - k_a + 1,
-            k_b - k_a + 1,
-            V(&dq.0[k_a - 1..k_b]),
-        )?
-    })
-}
-
-/// `eval_face_A_ast(s, k, k_a, k_b)` (`pulse_utils.f90:248-298`).
-pub(crate) fn eval_face_a_ast(
-    s: &GyreDataInput<'_>,
-    k: usize,
-    k_a: usize,
-    k_b: usize,
-) -> Result<f64, GyreDataError> {
-    let (n2, r, grav, dq) = (V(s.brunt_n2), V(s.r), V(s.grav), V(s.dq));
-    if k_b < k_a {
-        return Err(GyreDataError::Upstream(
-            "eval_face_A_ast: invalid segment indices",
-        ));
-    }
-    if k < k_a || k > k_b + 1 {
-        return Err(GyreDataError::Upstream(
-            "eval_face_A_ast: out-of-bounds interpolation",
-        ));
-    }
-    if !s.calculate_brunt_n2 {
-        return Err(GyreDataError::Upstream(
-            "eval_face_A_ast: must have calculate_Brunt_N2 = .true.",
-        ));
-    }
-    Ok(if k_b == k_a {
-        n2.at(k) * r.at(k) / grav.at(k)
-    } else if k == k_a {
-        let a1 = n2.at(k_a + 1) * r.at(k_a + 1) / grav.at(k_a + 1);
-        let a2 = n2.at(k_a + 2) * r.at(k_a + 2) / grav.at(k_a + 2);
-        a1 - dq.at(k_a) * (a2 - a1) / dq.at(k_a + 1)
-    } else if k == k_b + 1 {
-        let a1 = n2.at(k_b - 1) * r.at(k_b - 1) / grav.at(k_b);
-        let a2 = n2.at(k_b) * r.at(k_b) / grav.at(k_b);
-        a2 + dq.at(k_b) * (a2 - a1) / dq.at(k_b - 1)
-    } else {
-        n2.at(k) * r.at(k) / grav.at(k)
-    })
-}
-
-/// `eval_face_rho(s, k, k_a, k_b)` (`pulse_utils.f90:301-351`).
-pub(crate) fn eval_face_rho(
-    s: &GyreDataInput<'_>,
-    k: usize,
-    k_a: usize,
-    k_b: usize,
-) -> Result<f64, GyreDataError> {
-    let (rr, dm, rmid, rho) = (V(s.r), V(s.dm), V(s.rmid), V(s.rho));
-    if k_b < k_a {
-        return Err(GyreDataError::Upstream(
-            "eval_face_rho: invalid segment indices",
-        ));
-    }
-    if k < k_a || k > k_b + 1 {
-        return Err(GyreDataError::Upstream(
-            "eval_face_rho: out-of-bounds interpolation",
-        ));
-    }
-    if k_b == k_a {
-        return Ok(rho.at(k));
-    }
-    let (r, d_m, dlnr) = if k == k_a {
-        let r = rr.at(k_a);
-        (r, 0.5 * dm.at(k_a), 1.0 - rmid.at(k_a) / r)
-    } else if k == k_b + 1 {
-        let r = rr.at(k_b + 1);
-        (r, 0.5 * dm.at(k_b), rmid.at(k_b) / r - 1.0)
-    } else {
-        let r = rr.at(k);
-        (
-            r,
-            0.5 * (dm.at(k) + dm.at(k - 1)),
-            (rmid.at(k - 1) - rmid.at(k)) / r,
-        )
-    };
-    Ok(d_m / (PI4 * r * r * r * dlnr))
-}
-
-/// `eval_center(r, v, k_a, k_b)` (`pulse_utils.f90:354-404`), no limits.
-pub(crate) fn eval_center(
-    r: &[f64],
-    v: &[f64],
-    k_a: usize,
-    k_b: usize,
-) -> Result<f64, GyreDataError> {
-    let (r, v) = (V(r), V(v));
-    if k_b < k_a {
-        return Err(GyreDataError::Upstream(
-            "eval_center: invalid segment indices",
-        ));
-    }
-    Ok(if k_a == k_b {
-        v.at(k_a)
-    } else {
-        let r_1 = r.at(k_b);
-        let r_2 = r.at(k_b - 1);
-        let v_1 = v.at(k_b);
-        let v_2 = v.at(k_b - 1);
-        (v_1 * r_2 * r_2 - v_2 * r_1 * r_1) / (r_2 * r_2 - r_1 * r_1)
-    })
-}
-
-/// `eval_center_rho(s, k_b)` (`pulse_utils.f90:463-482`).
-pub(crate) fn eval_center_rho(s: &GyreDataInput<'_>, k_b: usize) -> f64 {
-    let r_1 = V(s.rmid).at(k_b);
-    let rho_1 = V(s.rho).at(k_b);
-    let m_1 = V(s.m).at(k_b) - 0.5 * V(s.dm).at(k_b);
-    3.0 * (5.0 * m_1 / (PI * r_1 * r_1 * r_1) - 4.0 * rho_1) / 8.0
-}
-
-/// Columns of the 1.01/1.10 point data (`pulse_gyre.f90:134-155`).
-const N_COLS: usize = 18;
-
 /// `get_gyre_data(id, add_center_point, keep_surface_point, add_atmosphere,
 /// global_data, point_data, ierr)` (`pulse_gyre.f90:38-416`).
 ///
@@ -385,8 +194,9 @@ const N_COLS: usize = 18;
 ///
 /// # Errors
 ///
-/// [`GyreDataError::Unported`] for schema 120, an attached atmosphere and
-/// capped double points; [`GyreDataError::Upstream`] where upstream stops.
+/// [`GyreDataError::Unported`] for non-`T_tau` atmosphere options or
+/// `use_other_kap = .true.` in `build_atm`; [`GyreDataError::Upstream`] where
+/// upstream stops or input dimensions are missing.
 #[allow(clippy::too_many_lines)]
 pub fn get_gyre_data(
     s: &GyreDataInput<'_>,
@@ -397,13 +207,21 @@ pub fn get_gyre_data(
     let nz = s.r.len();
     let (k_a, k_b) = set_segment_indices(s, add_center_point)?;
     let n_sg = k_a.len();
-    if add_atmosphere {
-        return Err(GyreDataError::Unported {
-            what: "add_atmosphere (build_atm)",
-            at: "star/private/pulse_gyre.f90:99-110",
-        });
+    let atm_opt = if add_atmosphere {
+        let ctx = s.atm.as_ref().ok_or(GyreDataError::Upstream(
+            "get_gyre_data: add_atmosphere requires GyreAtmInput",
+        ))?;
+        Some(build_atm_structure_parts(s, ctx)?)
+    } else {
+        None
+    };
+    let n_atm = atm_opt.as_ref().map_or(0, |a| a.points.len());
+    if add_atmosphere && n_atm < 2 {
+        return Err(GyreDataError::Upstream(
+            "get_gyre_data: build_atm returned fewer than 2 points",
+        ));
     }
-    let (n_atm, nn_atm) = (0usize, 0usize);
+    let nn_atm = n_atm.saturating_sub(1);
     let n_env = nz;
     let nn_env = if keep_surface_point {
         n_env + n_sg - 1
@@ -415,31 +233,59 @@ pub fn get_gyre_data(
     } else {
         nn_env + nn_atm
     };
-    match s.gyre_data_schema {
-        101 | 110 => {}
-        120 => {
-            return Err(GyreDataError::Unported {
-                what: "gyre_data_schema 120 (eps_grav column)",
-                at: "star/private/pulse_gyre.f90:157-180, 191-201",
-            })
-        }
+    let n_cols = match s.gyre_data_schema {
+        101 | 110 => 18usize,
+        120 => 19usize,
         _ => return Err(GyreDataError::Upstream("invalid gyre_data_schema")),
-    }
+    };
+    let eps_grav_slice: Option<&[f64]> = if n_cols == 19 {
+        let eg = s.eps_grav.as_deref().ok_or(GyreDataError::Upstream(
+            "get_gyre_data: gyre_data_schema 120 requires eps_grav",
+        ))?;
+        if eg.len() < nz {
+            return Err(GyreDataError::Upstream(
+                "get_gyre_data: eps_grav shorter than nz",
+            ));
+        }
+        Some(eg)
+    } else {
+        None
+    };
+    let omega_col = n_cols - 1;
     let global_data =
         vec![V(s.m_grav).at(1), RSUN * s.photosphere_r, V(s.l).at(1)];
 
-    // point_data(18, nn) in storage order (surface first).
-    let mut pd = vec![[0.0_f64; N_COLS]; nn + 1];
+    // point_data(n_cols, nn) in storage order (surface first).
+    let mut pd = vec![vec![0.0_f64; n_cols]; nn + 1];
     let (rr, m_grav, ll, dq) = (V(s.r), V(s.m_grav), V(s.l), s.dq);
     let mut j = 1usize;
-    let _ = n_atm;
+
+    // Atmosphere (skip the base point to smooth the transition;
+    // `star/private/pulse_gyre.f90:219-222`).
+    if let Some(ref atm) = atm_opt {
+        for atm_pt in &atm.points[..nn_atm] {
+            let mut eg = 0.0_f64;
+            let row = store_point_data_atm_gyre(
+                s,
+                atm_pt,
+                eps_grav_slice.map(|_| &mut eg),
+            );
+            let p = &mut pd[j];
+            p[..17].copy_from_slice(&row[..17]);
+            if n_cols == 19 {
+                p[17] = eg;
+            }
+            p[omega_col] = row[17];
+            j += 1;
+        }
+    }
 
     // store_point_data_env (pulse_gyre.f90:317-362)
     let store_env = |j: usize,
                      k: usize,
                      k_a: usize,
                      k_b: usize,
-                     pd: &mut Vec<[f64; N_COLS]>|
+                     pd: &mut [Vec<f64>]|
      -> Result<(), GyreDataError> {
         let p = &mut pd[j];
         p[0] = rr.at(k);
@@ -464,12 +310,15 @@ pub fn get_gyre_data(
         p[14] = eval_face(dq, s.eps_nuc, k, k_a, k_b)?;
         p[15] = eval_face(dq, s.d_epsnuc_dlnt, k, k_a, k_b)?;
         p[16] = eval_face(dq, s.d_epsnuc_dlnd, k, k_a, k_b)?;
+        if let Some(eg) = eps_grav_slice {
+            p[17] = eval_face(dq, eg, k, k_a, k_b)?;
+        }
         if s.rotation_flag {
-            p[17] = V(s.omega).at(k);
+            p[omega_col] = V(s.omega).at(k);
         } else {
             // Upstream assigns the whole column (`Omega_rot = 0d0`).
             for q in pd.iter_mut() {
-                q[17] = 0.0;
+                q[omega_col] = 0.0;
             }
         }
         Ok(())
@@ -520,7 +369,10 @@ pub fn get_gyre_data(
         p[14] = eval_center(rmid, s.eps_nuc, k_a, k_b)?;
         p[15] = eval_center(rmid, s.d_epsnuc_dlnt, k_a, k_b)?;
         p[16] = eval_center(rmid, s.d_epsnuc_dlnd, k_a, k_b)?;
-        p[17] = if s.rotation_flag {
+        if let Some(eg) = eps_grav_slice {
+            p[17] = eval_center(rmid, eg, k_a, k_b)?;
+        }
+        p[omega_col] = if s.rotation_flag {
             eval_center(s.r, s.omega, k_a, k_b)?
         } else {
             0.0
@@ -535,7 +387,7 @@ pub fn get_gyre_data(
     }
     // point_data = point_data(:,nn:1:-1)
     let point_data: Vec<Vec<f64>> =
-        (1..=nn).rev().map(|jj| pd[jj].to_vec()).collect();
+        (1..=nn).rev().map(|jj| pd[jj].clone()).collect();
     Ok((global_data, point_data))
 }
 
@@ -599,6 +451,18 @@ impl<'a> GyreDataInput<'a> {
                 .threshold_grad_mu_for_double_point,
             max_number_of_double_points: c.max_number_of_double_points,
             calculate_brunt_n2: c.calculate_brunt_n2,
+            eps_grav: model
+                .eps_grav_ad
+                .get(..nz)
+                .map(|ad| ad.iter().map(|a| a.val).collect()),
+            atm: PulseAtmInput::from_model(model).map(|atm| GyreAtmInput {
+                atm,
+                species: model.species,
+                chem_id: &model.chem_id,
+                xa_surf: model.xa.get(..model.species).unwrap_or(&[]),
+                eos_config: &model.eos_config,
+                teff: model.teff,
+            }),
         })
     }
 }

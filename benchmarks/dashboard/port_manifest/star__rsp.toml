@@ -100,28 +100,27 @@ upstream_lines = 185
 upstream_sha256 = "dae4945cfd8ea3cd3f8c196305ea87ea1d9d7fefa10bf2f4c34cfc13ab6b376d"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/pulse/exporters.rs", "crates/spyres-star/src/pulse/pulse.rs"]
-routine_map_partial = ["export_pulse_data", "get_pulse_data", "write_pulse_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+routine_map_partial = ["export_pulse_data", "get_pulse_data"]
+notes = "M5 PR-b1: full faithful write_pulse_data dispatch (including gsm->get_gyre_data, gr1d->write_saio_data #169/#723); export_pulse_data and get_pulse_data omit unported use_other_*_pulse_data hooks (#1622)."
 [files.routine_map]
-"export_pulse_data" = "crates/spyres-star/src/pulse/exporters.rs::export_pulse_by_format"
-"get_pulse_data" = "crates/spyres-star/src/pulse/exporters.rs::export_pulse_by_format"
-"write_pulse_data" = "crates/spyres-star/src/pulse/exporters.rs::export_pulse_by_format"
+"export_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::export_pulse_data"
+"get_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::get_pulse_data"
+"write_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::write_pulse_data"
 
 [[files]]
 upstream_path = "star/private/pulse_cafein.f90"
 module = "star"
 upstream_lines = 722
 upstream_sha256 = "52b329e8c177ba885aa04d89668bc135bbd8a3aafbd49cf37cda69b4d58940e2"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/cafein.rs"]
-routine_map_partial = ["get_cafein_data", "get_cafein_data::log_deriv", "get_cafein_data::store_point_data_ctr", "get_cafein_data::store_point_data_env", "write_cafein_data"]
-notes = "seeded from coverage-map.md (partial): quick. Unwired store_point_data_atm helper added in pulse/atm_unwired.rs."
+notes = "M5 PR-b1: wired T_tau build_atm and store_point_data_atm_cafein; extracted store_point_data_env and store_point_data_ctr cleanly."
 [files.routine_map]
 "get_cafein_data" = "crates/spyres-star/src/pulse/cafein.rs::get_cafein_data"
 "get_cafein_data::log_deriv" = "crates/spyres-star/src/pulse/cafein.rs::log_deriv"
 "get_cafein_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_cafein"
-"get_cafein_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/cafein.rs::get_cafein_data"
-"get_cafein_data::store_point_data_env" = "crates/spyres-star/src/pulse/cafein.rs::get_cafein_data"
+"get_cafein_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/cafein.rs::store_point_data_ctr"
+"get_cafein_data::store_point_data_env" = "crates/spyres-star/src/pulse/cafein.rs::store_point_data_env"
 "write_cafein_data" = "crates/spyres-star/src/pulse/cafein.rs::write_cafein_data"
 
 [[files]]
@@ -129,10 +128,9 @@ upstream_path = "star/private/pulse_fgong.f90"
 module = "star"
 upstream_lines = 710
 upstream_sha256 = "79294505f8ff8759341a9f9a9cb0fa3decd9a843fd9f57bbe85b779f9c8992c1"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/pulse/fgong.rs", "crates/spyres-star/src/pulse/pulse.rs", "crates/spyres-star/src/pulse/write.rs"]
-routine_map_partial = ["get_fgong_data", "get_fgong_data::store_point_data_atm", "get_fgong_data::store_point_data_ctr", "get_fgong_data::store_point_data_env", "write_fgong_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/pulse/fgong.rs", "crates/spyres-star/src/pulse/write.rs"]
+notes = "M5 PR-b1: shared build_atm_structure_parts and canonical pulse::utils routines (including capped double points via qsort_index)."
 [files.routine_map]
 "get_fgong_data" = "crates/spyres-star/src/pulse/fgong.rs::get_fgong_data"
 "get_fgong_data::store_point_data_atm" = "crates/spyres-star/src/pulse/fgong.rs::store_point_data_atm"
@@ -147,24 +145,23 @@ upstream_lines = 182
 upstream_sha256 = "c577dccaa6d7fc471380b7a385633d158651b88dfc3d9e39e2026b8f0257d2b3"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/pulse/gr1d.rs"]
-routine_map_partial = ["get_gr1d_data", "get_gr1d_data::store_point_data_env", "write_gr1d_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+routine_map_partial = ["get_gr1d_data::store_point_data_env"]
+notes = "M5 PR-b1: added write_gr1d_data_strict enforcing #169 format-100 error for nn > 0 (#525); store_point_data_env substitutes 0.0 for unallocated v/ye slices and export_gr1d retains legacy compatibility (#522)."
 [files.routine_map]
 "get_gr1d_data" = "crates/spyres-star/src/pulse/gr1d.rs::get_gr1d_data_strict"
-"get_gr1d_data::store_point_data_env" = "crates/spyres-star/src/pulse/gr1d.rs::get_gr1d_data_strict+export_gr1d"
-"write_gr1d_data" = "crates/spyres-star/src/pulse/gr1d.rs::export_gr1d_strict+export_gr1d"
+"get_gr1d_data::store_point_data_env" = "crates/spyres-star/src/pulse/gr1d.rs::store_point_data_env"
+"write_gr1d_data" = "crates/spyres-star/src/pulse/gr1d.rs::write_gr1d_data_strict"
 
 [[files]]
 upstream_path = "star/private/pulse_gsm.f90"
 module = "star"
 upstream_lines = 130
 upstream_sha256 = "14e8e42085abd7c9d24963e59f7d13603986e178bde389fe61ac92c57b0f012c"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/gsm.rs"]
-routine_map_partial = ["write_gsm_data"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (1 mapped routines)."
+notes = "M5 PR-b1: implemented Safe Rust HDF5 v0 writer write_gsm_data / encode_gsm_hdf5 for schemas 110 and 120; try_export_gsm_data delegates directly to get_gyre_data."
 [files.routine_map]
-"write_gsm_data" = "crates/spyres-star/src/pulse/gsm.rs::try_export_gsm_data+export_gsm_data+export_gsm"
+"write_gsm_data" = "crates/spyres-star/src/pulse/gsm.rs::write_gsm_data+encode_gsm_hdf5"
 
 [[files]]
 upstream_path = "star/private/pulse_gyre.f90"
@@ -172,9 +169,9 @@ module = "star"
 upstream_lines = 476
 upstream_sha256 = "c0d93ce9bbed98a4ccc94a5d379d64f6ef640f5a61fbc9d1c42bb5dd00db73da"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/pulse/pulse.rs", "crates/spyres-star/src/pulse/write.rs"]
-routine_map_partial = ["get_gyre_data", "get_gyre_data::store_point_data_ctr", "get_gyre_data::store_point_data_env", "write_gyre_data"]
-notes = "seeded from coverage-map.md (partial): quick. Unwired store_point_data_atm helper added in pulse/atm_unwired.rs."
+spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/pulse/write.rs"]
+routine_map_partial = ["get_gyre_data"]
+notes = "M5 PR-b1: wired T_tau build_atm + store_point_data_atm_gyre, schema 120 eps_grav column, and max_number_of_double_points > 0; get_gyre_data reads pre-populated eps_grav without running eval_eps_grav_and_partials in place (#1622)."
 [files.routine_map]
 "get_gyre_data" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data+star_get_pulse_data_gyre"
 "get_gyre_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_gyre"
@@ -187,10 +184,9 @@ upstream_path = "star/private/pulse_osc.f90"
 module = "star"
 upstream_lines = 608
 upstream_sha256 = "3cd219c8468f58567795084a5a079a6915a37d7cdceb098433bb48ebfb34e184"
-status = "partial"
-spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/osc.rs", "crates/spyres-star/src/pulse/pulse.rs", "crates/spyres-star/src/pulse/write.rs"]
-routine_map_partial = ["get_osc_data", "get_osc_data::store_point_data_ctr", "get_osc_data::store_point_data_env", "write_osc_data"]
-notes = "seeded from coverage-map.md (partial): quick. Unwired store_point_data_atm helper added in pulse/atm_unwired.rs."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/osc.rs", "crates/spyres-star/src/pulse/write.rs"]
+notes = "M5 PR-b1: wired T_tau build_atm + store_point_data_atm_osc and shared pulse::utils helpers."
 [files.routine_map]
 "get_osc_data" = "crates/spyres-star/src/pulse/osc.rs::get_osc_data"
 "get_osc_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_osc"
@@ -205,12 +201,12 @@ upstream_lines = 347
 upstream_sha256 = "7efa580aa7a6e64a56dde03be2c733c844404b755908a91548e4880474412b09"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/pulse/saio.rs"]
-routine_map_partial = ["get_saio_data", "get_saio_data::store_saio_data_atm", "get_saio_data::store_saio_data_env", "write_saio_data"]
-notes = "seeded from coverage-map.md (partial): quick"
+routine_map_partial = ["get_saio_data::store_saio_data_env"]
+notes = "M5 PR-b1: added store_saio_data_atm and wired build_atm into get_saio_data_strict (#524 preserved); legacy store_saio_data_env compatibility fallback retains substitute kap (#522, #1622)."
 [files.routine_map]
-"get_saio_data" = "crates/spyres-star/src/pulse/saio.rs::export_saio+get_saio_data_strict"
-"get_saio_data::store_saio_data_atm" = "crates/spyres-star/src/pulse/saio.rs::export_saio"
-"get_saio_data::store_saio_data_env" = "crates/spyres-star/src/pulse/saio.rs::export_saio"
+"get_saio_data" = "crates/spyres-star/src/pulse/saio.rs::get_saio_data_strict+export_saio"
+"get_saio_data::store_saio_data_atm" = "crates/spyres-star/src/pulse/saio.rs::store_saio_data_atm"
+"get_saio_data::store_saio_data_env" = "crates/spyres-star/src/pulse/saio.rs::store_saio_data_env"
 "write_saio_data" = "crates/spyres-star/src/pulse/saio.rs::write_saio_data"
 
 [[files]]
@@ -218,20 +214,19 @@ upstream_path = "star/private/pulse_utils.f90"
 module = "star"
 upstream_lines = 525
 upstream_sha256 = "1c17884c6f025cc5759fc21db3ad606d2a38d0eada63ea222cdd6f31596ca20f"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/utils.rs"]
-routine_map_partial = ["eval_center", "eval_center_X", "eval_center_d2", "eval_center_rho", "eval_face", "eval_face_A_ast", "eval_face_X", "eval_face_rho", "set_segment_indices"]
-notes = "seeded from coverage-map.md (ported): quick. 6/9 names"
+notes = "M5 PR-b1: moved all 9 canonical verbatim pulse_utils.f90 routines into pulse/utils.rs (including max_number_of_double_points > 0 via qsort_index, eval_face_X, eval_center_X) with legacy 0-based helpers preserved (#522)."
 [files.routine_map]
-"eval_center" = "crates/spyres-star/src/pulse/utils.rs::eval_center_parabolic"
-"eval_center_X" = "crates/spyres-star/src/pulse/utils.rs::zone_iso_fractions"
-"eval_center_d2" = "crates/spyres-star/src/pulse/utils.rs::eval_center_d2"
-"eval_center_rho" = "crates/spyres-star/src/pulse/utils.rs::eval_center_rho"
-"eval_face" = "crates/spyres-star/src/pulse/utils.rs::eval_face"
-"eval_face_A_ast" = "crates/spyres-star/src/pulse/utils.rs::eval_face_a_ast"
-"eval_face_X" = "crates/spyres-star/src/pulse/utils.rs::zone_iso_fractions"
-"eval_face_rho" = "crates/spyres-star/src/pulse/utils.rs::eval_face"
-"set_segment_indices" = "crates/spyres-star/src/pulse/utils.rs::set_segment_indices"
+"eval_center" = "crates/spyres-star/src/pulse/utils.rs::eval_center_strict"
+"eval_center_X" = "crates/spyres-star/src/pulse/utils.rs::eval_center_x"
+"eval_center_d2" = "crates/spyres-star/src/pulse/utils.rs::eval_center_d2_strict"
+"eval_center_rho" = "crates/spyres-star/src/pulse/utils.rs::eval_center_rho_strict+eval_center_rho"
+"eval_face" = "crates/spyres-star/src/pulse/utils.rs::eval_face_opt+eval_face_strict"
+"eval_face_A_ast" = "crates/spyres-star/src/pulse/utils.rs::eval_face_a_ast_strict"
+"eval_face_X" = "crates/spyres-star/src/pulse/utils.rs::eval_face_x"
+"eval_face_rho" = "crates/spyres-star/src/pulse/utils.rs::eval_face_rho_strict"
+"set_segment_indices" = "crates/spyres-star/src/pulse/utils.rs::set_segment_indices_strict"
 
 [[files]]
 upstream_path = "star/private/rsp.f90"
