@@ -48,27 +48,53 @@ spyres_files = [
   "crates/spyres-interp2d/src/bicub_eval.rs",
   "crates/spyres-interp2d/src/lib.rs",
   "crates/spyres-interp2d/src/spline1d.rs",
+  "crates/spyres-interp2d/src/exact/bicub_db.rs",
 ]
-routine_map_partial = ["V_SPLINE_db", "evbicub_db", "fvbicub_db", "ibc_ck_db"]
-notes = "bicub.rs/bicub_eval.rs/spline1d.rs port do_mkbicub_db, mkspline_db, splinck_db, V_SPLINE_db, herm2xy_db, and zonfind_db (#680 implicit-f32 basis in Strict); do_mkbicub_db, mkspline_db, and splinck_db propagate IEEE non-finite x/y/z/bc values matching upstream bicub_db.f:2620-3093 (#1195, #1211) while herm2xy_prevalidated_db keeps #43 evaluation-time non-finite axis int(NaN) UB guards (#1242); evbicub_db/fvbicub_db omit ict(1) in 3..6 higher derivs; ibc_ck_db mapped to fixed -1..=7 enum check; bcspline/herm2/cspline unported"
+notes = "Mass port (#1301): exact/bicub_db.rs transcribes the file statement by statement (generated from the Fortran source and checked line by line against it; each statement carries its upstream line). Locals without declarations are default REAL as upstream: the fvbicub_db basis scalars (#680), dx and dy of bcspevfn_db, zxtol and zytol of bcspevxy_db and the basis scalars of herm2fcn_db are f32. bcspeval_db keeps its SAVEd cell hints in module statics. evbicub_db and herm2ev_db read unset locals i and j when ilinx or iliny is not 1 (explicit error). Terminal output of bcspline_db is omitted. do_mkbicub_db, mkspline_db, cspline_db, splinck_db, V_SPLINE_db, herm2xy_db, fvbicub_db and evbicub_db are matched bit for bit by the bicub_flag = .true. rows of interp_2d test_output; bcspeval_db, bcspevfn_db, bcspline_db, herm2fcn_db, herm2fcn_mesa_db and zonfind_db are checked by invariants only."
 [files.routine_map]
-"V_SPLINE_db" = "crates/spyres-interp2d/src/spline1d.rs::v_spline_db"
-"do_mkbicub_db" = "crates/spyres-interp2d/src/bicub.rs::interp_mkbicub_db"
-"evbicub_db" = "crates/spyres-interp2d/src/bicub_eval.rs::interp_evbicub_db+interp_evbicub_mask_db"
-"fvbicub_db" = "crates/spyres-interp2d/src/bicub_eval.rs::eval_fvbicub_strict+interp_evbicub_prevalidated_db"
-"herm2xy_db" = "crates/spyres-interp2d/src/bicub_eval.rs::herm2xy_db"
-"ibc_ck_db" = "crates/spyres-interp2d/src/lib.rs::BicubicBc::from_code"
-"mkspline_db" = "crates/spyres-interp2d/src/spline1d.rs::mkspline_db"
-"splinck_db" = "crates/spyres-interp2d/src/spline1d.rs::splinck_db"
-"zonfind_db" = "crates/spyres-interp2d/src/bicub_eval.rs::zonfind_db"
+"V_SPLINE_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::v_spline_db"
+"bcspeval_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::bcspeval_db"
+"bcspevfn_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::bcspevfn_db"
+"bcspevxy_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::bcspevxy_db"
+"bcspline_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::bcspline_db"
+"cspline_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::cspline_db"
+"do_mkbicub_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::do_mkbicub_db"
+"evbicub_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::evbicub_db"
+"fvbicub_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::fvbicub_db"
+"herm2ev_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::herm2ev_db"
+"herm2fcn_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::herm2fcn_db"
+"herm2fcn_mesa_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::herm2fcn_mesa_db"
+"herm2xy_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::herm2xy_db"
+"ibc_ck_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::ibc_ck_db"
+"mkspline_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::mkspline_db"
+"splinck_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::splinck_db"
+"zonfind_db" = "crates/spyres-interp2d/src/exact/bicub_db.rs::zonfind_db"
 
 [[files]]
 upstream_path = "interp_2d/private/bicub_sg.f"
 module = "interp_2d"
 upstream_lines = 2747
 upstream_sha256 = "5506ea3491e09213f4f451da22a9d1299f7f9d82aba5619780364fc7347480ef"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp2d/src/exact/bicub_sg.rs",
+]
+notes = "Mass port (#1301): exact/bicub_sg.rs transcribes the file statement by statement (generated from the Fortran source and checked line by line against it; each statement carries its upstream line). fvbicub declares z36th as integer (bicub_sg.f:978), so the mixed-derivative term of every evaluation is multiplied by zero, as upstream. bcspeval passes the literals 0, 0 for the cell indices that bcspevxy assigns (bicub_sg.f:142-143): explicit error. evbicub reads unset locals i and j when ilinx or iliny is not 1 (explicit error). do_mkbicub, mkspline, cspline, splinck, V_SPLINE, herm2xy, fvbicub and evbicub are matched bit for bit by the bicub_flag = .true. rows of interp_2d test_output; the rest by invariants only."
+[files.routine_map]
+"V_SPLINE" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::v_spline"
+"bcspeval" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::bcspeval"
+"bcspevfn" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::bcspevfn"
+"bcspevxy" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::bcspevxy"
+"cspline" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::cspline"
+"do_mkbicub" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::do_mkbicub"
+"evbicub" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::evbicub"
+"fvbicub" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::fvbicub"
+"herm2fcn" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::herm2fcn"
+"herm2xy" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::herm2xy"
+"ibc_ck" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::ibc_ck"
+"mkspline" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::mkspline"
+"splinck" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::splinck"
+"zonfind" = "crates/spyres-interp2d/src/exact/bicub_sg.rs::zonfind"
 
 [[files]]
 upstream_path = "interp_2d/private/bipm_db.f90"
@@ -156,25 +182,39 @@ spyres_files = [
   "crates/spyres-interp2d/src/bipm.rs",
   "crates/spyres-interp2d/src/renka790.rs",
   "crates/spyres-interp2d/src/spline1d.rs",
+  "crates/spyres-interp2d/src/exact/lib_api.rs",
 ]
-routine_map_partial = ["interp_cs2grd_db", "interp_cshep2_db", "interp_evbicub_db", "interp_evbipm_db", "interp_mkbipm_db", "interp_rgbi3p_db", "interp_rgsf3p_db"]
-notes = "all 10 public _db entrypoints wired; Akima entrypoints omit MD=2 cached wk mode; interp_evbicub_db omits ict(1) in 3..6 higher derivs (#680 f32 basis in Strict); interp_cs2grd_db returns zero tuple without ier=2; interp_cshep2_db uses DTOL=0.01 and merged ier; interp_cs2grd_db omits ier=2 on sw<=0; interp_mkbipm_db/interp_evbipm_db require nx>=4/ny>=4 and ascending splinck_db vs upstream nx>=2 and descending x."
+notes = "Mass port (#1301): exact/lib_api.rs forwards its arguments unchanged to the exact private routines, as upstream does. interp_evbicub_* returns an explicit error when ilinx or iliny is not 1 (the unset cell indices that herm2xy reads)."
 [files.routine_map]
-"interp_cs2grd_db" = "crates/spyres-interp2d/src/renka790.rs::interp_cs2grd_db+Cshep2Interpolant::eval_grad"
-"interp_cs2val_db" = "crates/spyres-interp2d/src/renka790.rs::interp_cs2val_db+Cshep2Interpolant::eval"
-"interp_cshep2_db" = "crates/spyres-interp2d/src/renka790.rs::interp_cshep2_db+Cshep2Interpolant::fit"
-"interp_evbicub_db" = "crates/spyres-interp2d/src/bicub_eval.rs::interp_evbicub_db+interp_evbicub_mask_db"
-"interp_evbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_evbipm_db"
-"interp_mkbicub_db" = "crates/spyres-interp2d/src/bicub.rs::interp_mkbicub_db"
-"interp_mkbipm_db" = "crates/spyres-interp2d/src/bipm.rs::interp_mkbipm_db"
-"interp_mkspline_db" = "crates/spyres-interp2d/src/spline1d.rs::mkspline_db"
-"interp_rgbi3p_db" = "crates/spyres-interp2d/src/akima.rs::interp_rgbi3p_db"
-"interp_rgsf3p_db" = "crates/spyres-interp2d/src/akima.rs::interp_rgsf3p_db"
+"interp_cs2grd_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_cs2grd"
+"interp_cs2val_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_cs2val"
+"interp_cshep2_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_cshep2"
+"interp_evbicub_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_evbicub_db"
+"interp_evbipm_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_evbipm"
+"interp_mkbicub_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_mkbicub_db"
+"interp_mkbipm_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_mkbipm"
+"interp_mkspline_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_mkspline_db"
+"interp_rgbi3p_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_rgbi3p"
+"interp_rgsf3p_db" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_rgsf3p"
 
 [[files]]
 upstream_path = "interp_2d/public/interp_2d_lib_sg.f90"
 module = "interp_2d"
 upstream_lines = 746
 upstream_sha256 = "2227104b81bbe55782f103372276e833fb5463a2426cd6ac459fbfecf67c84f1"
-status = "absent"
-notes = "single/quad-precision or C helper not used in f64 Rust"
+status = "partial"
+spyres_files = [
+  "crates/spyres-interp2d/src/exact/lib_api.rs",
+]
+notes = "Mass port (#1301): exact/lib_api.rs forwards its arguments unchanged to the exact private routines, as upstream does. interp_evbicub_* returns an explicit error when ilinx or iliny is not 1 (the unset cell indices that herm2xy reads)."
+[files.routine_map]
+"interp_cs2grd_sg" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_cs2grd"
+"interp_cs2val_sg" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_cs2val"
+"interp_cshep2_sg" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_cshep2"
+"interp_evbicub_sg" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_evbicub_sg"
+"interp_evbipm_sg" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_evbipm"
+"interp_mkbicub_sg" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_mkbicub_sg"
+"interp_mkbipm_sg" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_mkbipm"
+"interp_rgbi3p_sg" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_rgbi3p"
+"interp_rgsf3p_sg" = "crates/spyres-interp2d/src/exact/lib_api.rs::interp_rgsf3p"
+
