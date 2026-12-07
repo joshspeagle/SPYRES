@@ -258,7 +258,12 @@ impl AdiplsSolver {
                 .unwrap_or_else(PoisonError::into_inner)
                 .delta2,
         );
-        sigout.install_delta2(f3);
+        if let Some(unused) = sigout.install_delta2(f3) {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delta2 = unused;
+        }
         let out = self.run_call_inner(
             controls, x_arg, aa_arg, data_arg, observer, sigout,
         );

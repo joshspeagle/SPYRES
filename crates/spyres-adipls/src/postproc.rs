@@ -1112,8 +1112,9 @@ impl SigoutHandler for DefaultSigoutHandler {
         sigout(args, &mut self.state)
     }
 
-    fn install_delta2(&mut self, state: Delta2State) {
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
         self.state.delta2_state = state;
+        None
     }
 
     fn take_delta2(&mut self) -> Option<Delta2State> {

@@ -305,12 +305,16 @@ pub trait SigoutHandler {
     /// Receive the static `f3int` of `delta2`, which upstream keeps for the
     /// whole process (`delta2.d.f:21`, `#1320`). The solver calls this before
     /// each `adipls` call with the array the previous call left behind. A
-    /// handler that never reaches `rotker` may ignore it.
-    fn install_delta2(&mut self, _state: Delta2State) {}
+    /// handler that never reaches `rotker` may ignore it: the default returns
+    /// the state, and the solver keeps it. A handler that keeps the state
+    /// returns `None`.
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
+        Some(state)
+    }
 
     /// Hand back the `f3int` state after the call, for the next call. A
     /// handler that ignored [`install_delta2`](Self::install_delta2) returns
-    /// `None` and the solver keeps what it had.
+    /// `None`, and the solver keeps the state that call handed back.
     fn take_delta2(&mut self) -> Option<Delta2State> {
         None
     }

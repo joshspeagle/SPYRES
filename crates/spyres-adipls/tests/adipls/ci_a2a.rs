@@ -1045,9 +1045,10 @@ impl SigoutHandler for F3intProbe {
         Ok(())
     }
 
-    fn install_delta2(&mut self, state: Delta2State) {
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
         self.installed.push(state.clone());
         self.current = Some(state);
+        None
     }
 
     #[allow(clippy::items_after_statements, clippy::cast_precision_loss)]
@@ -1127,6 +1128,62 @@ fn delta2_f3int_carries_from_one_adipls_call_to_the_next() {
         )
         .unwrap();
     assert_eq!(probe2.installed[0], Delta2State::default());
+}
+
+fn call<H: SigoutHandler>(
+    solver: &AdiplsSolver,
+    controls: &AdiplsControlState,
+    model: (&[f64], &AmdlAa, [f64; 8]),
+    h: &mut H,
+) {
+    let mut recorder = TapRecorder::new();
+    solver
+        .run_call_with_hooks(
+            controls,
+            model.0,
+            model.1,
+            model.2,
+            &mut recorder,
+            h,
+        )
+        .unwrap();
+}
+
+#[test]
+fn delta2_f3int_survives_a_call_through_a_handler_that_ignores_it() {
+    // A handler that keeps the default `install_delta2` / `take_delta2`
+    // (`NoopSigoutHandler`) must not make the solver lose the state: the
+    // call after it sees what the call before it left.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let mut probe = F3intProbe::default();
+    let mut noop = spyres_adipls::NoopSigoutHandler;
+    let model = (x.as_slice(), &aa, data);
+    call(&solver, &controls, model, &mut probe);
+    call(&solver, &controls, model, &mut noop);
+    call(&solver, &controls, model, &mut probe);
+    assert_eq!(probe.installed.len(), 2);
+    assert_eq!(probe.installed[0], Delta2State::default());
+    assert_ne!(probe.installed[1], Delta2State::default());
 }
 
 #[test]
