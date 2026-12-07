@@ -4,6 +4,7 @@
 
 use std::fmt::Write as _;
 
+use spyres_autodiff::f_min_mesa;
 use spyres_utils::is_bad;
 
 use crate::approx21::Approx21Indices;
@@ -365,9 +366,11 @@ pub fn approx21_special_reactions(
                 - ratdum[idx.iralf2] * zz * denomdd;
     }
 
-    // Beta limits
+    // Beta limits (`net/private/net_approx21.f90:874,889,899`,
+    // `net_approx21.o:10868,10914,10999`: `minsd %xmm0(=xx), %xmm3(=ratdum(ir))`
+    // returns `xx` if `ratdum(ir)` is NaN and skips `dratdumdy1 = -xx / y_iso`).
     let mut apply_beta_cap = |ir: usize, y_iso: f64, xx: f64| {
-        ratdum[ir] = ratdum[ir].min(xx);
+        ratdum[ir] = f_min_mesa(ratdum[ir], xx);
         if ratdum[ir] == xx {
             dratdumdy1[ir] = -xx / y_iso;
             dratdumdt[ir] = 0.0;

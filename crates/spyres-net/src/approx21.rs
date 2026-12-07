@@ -4,7 +4,7 @@
 
 use spyres_chem::NuclideCatalog;
 
-use crate::types::NetGeneralInfo;
+use crate::types::{NetError, NetGeneralInfo};
 
 pub use crate::approx21_rates::{
     approx21_pa_pg_fractions, approx21_weak_rates,
@@ -296,144 +296,179 @@ pub struct Approx21Indices {
 }
 
 impl Approx21Indices {
-    /// Resolves all species and reaction indices from `g`.
-    #[must_use]
-    pub fn from_net(g: &NetGeneralInfo) -> Self {
+    /// Resolves all species and reaction indices from `g`, returning an error
+    /// if any required isotope or reaction is missing (`set_approx21`,
+    /// `set_approx21_isos::do1`, and `set_approx21_reactions::do1` in
+    /// `net/private/net_approx21.f90:2718-3162`).
+    ///
+    /// # Errors
+    /// Returns [`NetError::InvalidReactionOrIso`] if any required `approx21`
+    /// isotope, `approx21_ye_iso`, or reaction is absent from `g`.
+    pub fn try_from_net(g: &NetGeneralInfo) -> Result<Self, NetError> {
         let cat = NuclideCatalog::builtin_ref();
-        let iso = |name: &str| -> usize {
-            let cid = cat.get_nuclide_index(name).unwrap_or(0);
-            g.net_iso.get(cid).copied().unwrap_or(1).saturating_sub(1)
+        let iso = |name: &str| -> Result<usize, NetError> {
+            let cid = cat.get_nuclide_index(name).ok_or_else(|| {
+                NetError::InvalidReactionOrIso(format!(
+                    "set_approx21_isos failed for {name}"
+                ))
+            })?;
+            let slot = g.net_iso.get(cid).copied().unwrap_or(0);
+            if slot == 0 {
+                return Err(NetError::InvalidReactionOrIso(format!(
+                    "set_approx21_isos failed to find iso {name} in net"
+                )));
+            }
+            Ok(slot - 1)
         };
-        let rxn = |name: &str| -> usize {
-            g.reaction_index_by_name(name)
-                .unwrap_or(1)
-                .saturating_sub(1)
+        let rxn = |name: &str| -> Result<usize, NetError> {
+            let slot = g.reaction_index_by_name(name).ok_or_else(|| {
+                NetError::InvalidReactionOrIso(format!(
+                    "set_approx21_reactions failed to find rate for {name}"
+                ))
+            })?;
+            if slot == 0 {
+                return Err(NetError::InvalidReactionOrIso(format!(
+                    "set_approx21_reactions zero index for {name}"
+                )));
+            }
+            Ok(slot - 1)
         };
+        let ye_slot = if g.approx21_ye_iso == 0 {
+            0
+        } else {
+            g.net_iso.get(g.approx21_ye_iso).copied().unwrap_or(0)
+        };
+        if ye_slot == 0 {
+            return Err(NetError::InvalidReactionOrIso(format!(
+                "set_approx21_isos failed for approx21_ye_iso={} (#169)",
+                g.approx21_ye_iso
+            )));
+        }
         let plus_co56 = g.add_co56_to_approx21;
         let (irn56ec, irco56ec) = if plus_co56 {
-            (rxn("rni56ec_to_co56"), rxn("rco56ec_to_fe56"))
+            (rxn("rni56ec_to_co56")?, rxn("rco56ec_to_fe56")?)
         } else {
-            (rxn("rni56ec_to_fe56"), 0)
+            (rxn("rni56ec_to_fe56")?, 0)
         };
         let m = g.num_reactions;
-        Self {
+        Ok(Self {
             plus_co56,
-            ih1: iso("h1"),
-            ihe3: iso("he3"),
-            ihe4: iso("he4"),
-            ic12: iso("c12"),
-            in14: iso("n14"),
-            io16: iso("o16"),
-            ine20: iso("ne20"),
-            img24: iso("mg24"),
-            isi28: iso("si28"),
-            is32: iso("s32"),
-            iar36: iso("ar36"),
-            ica40: iso("ca40"),
-            iti44: iso("ti44"),
-            icr48: iso("cr48"),
-            ife52: iso("fe52"),
-            ife54: iso("fe54"),
-            ife56: iso("fe56"),
-            ico56: if plus_co56 { iso("co56") } else { 0 },
-            ini56: iso("ni56"),
-            ineut: iso("neut"),
-            iprot: iso("prot"),
-            icrx: g.net_iso[g.approx21_ye_iso].saturating_sub(1),
-            ir3a: rxn("r_he4_he4_he4_to_c12"),
-            irg3a: rxn("r_c12_to_he4_he4_he4"),
-            ircag: rxn("r_c12_ag_o16"),
-            ir1212: rxn("r1212"),
-            ir1216: rxn("r1216"),
-            ir1616: rxn("r1616"),
-            iroga: rxn("r_o16_ga_c12"),
-            iroag: rxn("r_o16_ag_ne20"),
-            irnega: rxn("r_ne20_ga_o16"),
-            irneag: rxn("r_ne20_ag_mg24"),
-            irmgga: rxn("r_mg24_ga_ne20"),
-            irmgag: rxn("r_mg24_ag_si28"),
-            irsiga: rxn("r_si28_ga_mg24"),
-            irmgap: rxn("r_mg24_ap_al27"),
-            iralpa: rxn("r_al27_pa_mg24"),
-            iralpg: rxn("r_al27_pg_si28"),
-            irsigp: rxn("r_si28_gp_al27"),
-            irsiag: rxn("r_si28_ag_s32"),
-            irsga: rxn("r_s32_ga_si28"),
-            irsiap: rxn("r_si28_ap_p31"),
-            irppa: rxn("r_p31_pa_si28"),
-            irppg: rxn("r_p31_pg_s32"),
-            irsgp: rxn("r_s32_gp_p31"),
-            irsag: rxn("r_s32_ag_ar36"),
-            irarga: rxn("r_ar36_ga_s32"),
-            irsap: rxn("r_s32_ap_cl35"),
-            irclpa: rxn("r_cl35_pa_s32"),
-            irclpg: rxn("r_cl35_pg_ar36"),
-            irargp: rxn("r_ar36_gp_cl35"),
-            irarag: rxn("r_ar36_ag_ca40"),
-            ircaga: rxn("r_ca40_ga_ar36"),
-            irarap: rxn("r_ar36_ap_k39"),
-            irkpa: rxn("r_k39_pa_ar36"),
-            irkpg: rxn("r_k39_pg_ca40"),
-            ircagp: rxn("r_ca40_gp_k39"),
-            ircaag: rxn("r_ca40_ag_ti44"),
-            irtiga: rxn("r_ti44_ga_ca40"),
-            ircaap: rxn("r_ca40_ap_sc43"),
-            irscpa: rxn("r_sc43_pa_ca40"),
-            irscpg: rxn("r_sc43_pg_ti44"),
-            irtigp: rxn("r_ti44_gp_sc43"),
-            irtiag: rxn("r_ti44_ag_cr48"),
-            ircrga: rxn("r_cr48_ga_ti44"),
-            irtiap: rxn("r_ti44_ap_v47"),
-            irvpa: rxn("r_v47_pa_ti44"),
-            irvpg: rxn("r_v47_pg_cr48"),
-            ircrgp: rxn("r_cr48_gp_v47"),
-            ircrag: rxn("r_cr48_ag_fe52"),
-            irfega: rxn("r_fe52_ga_cr48"),
-            ircrap: rxn("r_cr48_ap_mn51"),
-            irmnpa: rxn("r_mn51_pa_cr48"),
-            irmnpg: rxn("r_mn51_pg_fe52"),
-            irfegp: rxn("r_fe52_gp_mn51"),
-            irfeag: rxn("r_fe52_ag_ni56"),
-            irniga: rxn("r_ni56_ga_fe52"),
-            irfeap: rxn("r_fe52_ap_co55"),
-            ircopa: rxn("r_co55_pa_fe52"),
-            ircopg: rxn("r_co55_pg_ni56"),
-            irnigp: rxn("r_ni56_gp_co55"),
-            ir52ng: rxn("r_fe52_ng_fe53"),
-            ir53gn: rxn("r_fe53_gn_fe52"),
-            ir53ng: rxn("r_fe53_ng_fe54"),
-            ir54gn: rxn("r_fe54_gn_fe53"),
-            irfepg: rxn("r_fe54_pg_co55"),
-            ircogp: rxn("r_co55_gp_fe54"),
-            irheng: rxn("r_he3_ng_he4"),
-            irhegn: rxn("r_he4_gn_he3"),
-            irhng: rxn("r_h1_ng_h2"),
-            irdgn: rxn("r_h2_gn_h1"),
-            irdpg: rxn("r_h2_pg_he3"),
-            irhegp: rxn("r_he3_gp_h2"),
-            irpen: rxn("rprot_to_neut"),
-            irnep: rxn("rneut_to_prot"),
+            ih1: iso("h1")?,
+            ihe3: iso("he3")?,
+            ihe4: iso("he4")?,
+            ic12: iso("c12")?,
+            in14: iso("n14")?,
+            io16: iso("o16")?,
+            ine20: iso("ne20")?,
+            img24: iso("mg24")?,
+            isi28: iso("si28")?,
+            is32: iso("s32")?,
+            iar36: iso("ar36")?,
+            ica40: iso("ca40")?,
+            iti44: iso("ti44")?,
+            icr48: iso("cr48")?,
+            ife52: iso("fe52")?,
+            ife54: iso("fe54")?,
+            ife56: iso("fe56")?,
+            ico56: if plus_co56 { iso("co56")? } else { 0 },
+            ini56: iso("ni56")?,
+            ineut: iso("neut")?,
+            iprot: iso("prot")?,
+            icrx: ye_slot - 1,
+            ir3a: rxn("r_he4_he4_he4_to_c12")?,
+            irg3a: rxn("r_c12_to_he4_he4_he4")?,
+            ircag: rxn("r_c12_ag_o16")?,
+            ir1212: rxn("r1212")?,
+            ir1216: rxn("r1216")?,
+            ir1616: rxn("r1616")?,
+            iroga: rxn("r_o16_ga_c12")?,
+            iroag: rxn("r_o16_ag_ne20")?,
+            irnega: rxn("r_ne20_ga_o16")?,
+            irneag: rxn("r_ne20_ag_mg24")?,
+            irmgga: rxn("r_mg24_ga_ne20")?,
+            irmgag: rxn("r_mg24_ag_si28")?,
+            irsiga: rxn("r_si28_ga_mg24")?,
+            irmgap: rxn("r_mg24_ap_al27")?,
+            iralpa: rxn("r_al27_pa_mg24")?,
+            iralpg: rxn("r_al27_pg_si28")?,
+            irsigp: rxn("r_si28_gp_al27")?,
+            irsiag: rxn("r_si28_ag_s32")?,
+            irsga: rxn("r_s32_ga_si28")?,
+            irsiap: rxn("r_si28_ap_p31")?,
+            irppa: rxn("r_p31_pa_si28")?,
+            irppg: rxn("r_p31_pg_s32")?,
+            irsgp: rxn("r_s32_gp_p31")?,
+            irsag: rxn("r_s32_ag_ar36")?,
+            irarga: rxn("r_ar36_ga_s32")?,
+            irsap: rxn("r_s32_ap_cl35")?,
+            irclpa: rxn("r_cl35_pa_s32")?,
+            irclpg: rxn("r_cl35_pg_ar36")?,
+            irargp: rxn("r_ar36_gp_cl35")?,
+            irarag: rxn("r_ar36_ag_ca40")?,
+            ircaga: rxn("r_ca40_ga_ar36")?,
+            irarap: rxn("r_ar36_ap_k39")?,
+            irkpa: rxn("r_k39_pa_ar36")?,
+            irkpg: rxn("r_k39_pg_ca40")?,
+            ircagp: rxn("r_ca40_gp_k39")?,
+            ircaag: rxn("r_ca40_ag_ti44")?,
+            irtiga: rxn("r_ti44_ga_ca40")?,
+            ircaap: rxn("r_ca40_ap_sc43")?,
+            irscpa: rxn("r_sc43_pa_ca40")?,
+            irscpg: rxn("r_sc43_pg_ti44")?,
+            irtigp: rxn("r_ti44_gp_sc43")?,
+            irtiag: rxn("r_ti44_ag_cr48")?,
+            ircrga: rxn("r_cr48_ga_ti44")?,
+            irtiap: rxn("r_ti44_ap_v47")?,
+            irvpa: rxn("r_v47_pa_ti44")?,
+            irvpg: rxn("r_v47_pg_cr48")?,
+            ircrgp: rxn("r_cr48_gp_v47")?,
+            ircrag: rxn("r_cr48_ag_fe52")?,
+            irfega: rxn("r_fe52_ga_cr48")?,
+            ircrap: rxn("r_cr48_ap_mn51")?,
+            irmnpa: rxn("r_mn51_pa_cr48")?,
+            irmnpg: rxn("r_mn51_pg_fe52")?,
+            irfegp: rxn("r_fe52_gp_mn51")?,
+            irfeag: rxn("r_fe52_ag_ni56")?,
+            irniga: rxn("r_ni56_ga_fe52")?,
+            irfeap: rxn("r_fe52_ap_co55")?,
+            ircopa: rxn("r_co55_pa_fe52")?,
+            ircopg: rxn("r_co55_pg_ni56")?,
+            irnigp: rxn("r_ni56_gp_co55")?,
+            ir52ng: rxn("r_fe52_ng_fe53")?,
+            ir53gn: rxn("r_fe53_gn_fe52")?,
+            ir53ng: rxn("r_fe53_ng_fe54")?,
+            ir54gn: rxn("r_fe54_gn_fe53")?,
+            irfepg: rxn("r_fe54_pg_co55")?,
+            ircogp: rxn("r_co55_gp_fe54")?,
+            irheng: rxn("r_he3_ng_he4")?,
+            irhegn: rxn("r_he4_gn_he3")?,
+            irhng: rxn("r_h1_ng_h2")?,
+            irdgn: rxn("r_h2_gn_h1")?,
+            irdpg: rxn("r_h2_pg_he3")?,
+            irhegp: rxn("r_he3_gp_h2")?,
+            irpen: rxn("rprot_to_neut")?,
+            irnep: rxn("rneut_to_prot")?,
             irn56ec,
             irco56ec,
-            irpp: rxn("rpp_to_he3"),
-            ir33: rxn("r_he3_he3_to_h1_h1_he4"),
-            irhe3ag: rxn("r_he3_ag_be7"),
-            ir_be7_wk_li7: rxn("r_be7_wk_li7"),
-            ir_be7_pg_b8: rxn("r_be7_pg_b8"),
-            ircpg: rxn("r_c12_pg_n13"),
-            irnpg: rxn("r_n14_pg_o15"),
-            iropg: rxn("r_o16_pg_f17"),
-            irn15pg: rxn("r_n15_pg_o16"),
-            irn15pa: rxn("r_n15_pa_c12"),
-            irnag: rxn("r_n14_ag_f18"),
-            ir54ng: rxn("r_fe54_ng_fe55"),
-            ir55gn: rxn("r_fe55_gn_fe54"),
-            ir55ng: rxn("r_fe55_ng_fe56"),
-            ir56gn: rxn("r_fe56_gn_fe55"),
-            irfe54ap: rxn("r_fe54_ap_co57"),
-            irco57pa: rxn("r_co57_pa_fe54"),
-            irfe56pg: rxn("r_fe56_pg_co57"),
-            irco57gp: rxn("r_co57_gp_fe56"),
+            irpp: rxn("rpp_to_he3")?,
+            ir33: rxn("r_he3_he3_to_h1_h1_he4")?,
+            irhe3ag: rxn("r_he3_ag_be7")?,
+            ir_be7_wk_li7: rxn("r_be7_wk_li7")?,
+            ir_be7_pg_b8: rxn("r_be7_pg_b8")?,
+            ircpg: rxn("r_c12_pg_n13")?,
+            irnpg: rxn("r_n14_pg_o15")?,
+            iropg: rxn("r_o16_pg_f17")?,
+            irn15pg: rxn("r_n15_pg_o16")?,
+            irn15pa: rxn("r_n15_pa_c12")?,
+            irnag: rxn("r_n14_ag_f18")?,
+            ir54ng: rxn("r_fe54_ng_fe55")?,
+            ir55gn: rxn("r_fe55_gn_fe54")?,
+            ir55ng: rxn("r_fe55_ng_fe56")?,
+            ir56gn: rxn("r_fe56_gn_fe55")?,
+            irfe54ap: rxn("r_fe54_ap_co57")?,
+            irco57pa: rxn("r_co57_pa_fe54")?,
+            irfe56pg: rxn("r_fe56_pg_co57")?,
+            irco57gp: rxn("r_co57_gp_fe56")?,
             ifa: m,
             ifg: m + 1,
             irr1: m + 2,
@@ -457,6 +492,16 @@ impl Approx21Indices {
             irfe56_aux2: m + 20,
             irfe56_aux3: m + 21,
             irfe56_aux4: m + 22,
-        }
+        })
+    }
+
+    /// Resolves all species and reaction indices from `g`.
+    ///
+    /// # Panics
+    /// Panics if `g` is missing any required `approx21` isotope or reaction.
+    #[must_use]
+    pub fn from_net(g: &NetGeneralInfo) -> Self {
+        Self::try_from_net(g)
+            .unwrap_or_else(|e| panic!("invalid approx21 net: {e}"))
     }
 }
