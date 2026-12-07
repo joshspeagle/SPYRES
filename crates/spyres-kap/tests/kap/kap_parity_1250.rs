@@ -24,7 +24,9 @@ use spyres_kap::spline::{
 use spyres_kap::{
     aesopus_get_with_data, combine_rad_with_conduction,
     combine_rad_with_conduction_with_hooks, compton_opacity,
-    do_electron_conduction, get1_kap_co_results, get1_kap_fixed_metal_results,
+    do_electron_conduction, do_electron_conduction_blouin,
+    do_electron_conduction_potekhin, get1_kap_co_results,
+    get1_kap_fixed_metal_results, get_kap_high_t_results,
     get_kap_low_t_results, get_kap_results, get_kap_results_blend_t,
     get_kap_results_with_hooks, kap_get_compton_opacity,
     kap_get_elect_cond_opacity, kap_get_radiative_opacity, kap_get_with_hooks,
@@ -534,6 +536,15 @@ fn test_kap_parity_1250_all_212_oracles() {
             assert_bits_eq(&tbl, &mut checked, &mut seen, cid, "kap", k);
             assert_bits_eq(&tbl, &mut checked, &mut seen, cid, "dlnd", dr);
             assert_bits_eq(&tbl, &mut checked, &mut seen, cid, "dlnt", dt);
+            let (kd, drd, dtd) = if blouin {
+                do_electron_conduction_blouin(zbar, lr, lt)
+            } else {
+                do_electron_conduction_potekhin(zbar, lr, lt)
+            }
+            .unwrap();
+            assert_eq!(kd.to_bits(), k.to_bits());
+            assert_eq!(drd.to_bits(), dr.to_bits());
+            assert_eq!(dtd.to_bits(), dt.to_bits());
         }
 
         let mut cfg_bl = base_cfg();
@@ -633,6 +644,13 @@ fn test_kap_parity_1250_all_212_oracles() {
                 do_electron_conduction(&c, zbar, 4.0, 7.0),
             );
             assert_bits_eq(&tbl, &mut checked, &mut seen, cid, "kap", k);
+            let (kd, _, _) = if blouin {
+                do_electron_conduction_blouin(zbar, 4.0, 7.0)
+            } else {
+                do_electron_conduction_potekhin(zbar, 4.0, 7.0)
+            }
+            .unwrap();
+            assert_eq!(kd.to_bits(), k.to_bits());
         }
 
         let (k, dr, dt) = unwrap_ok_oracle(
@@ -1154,6 +1172,14 @@ fn test_kap_parity_1250_all_212_oracles() {
             "dlnt",
             dt,
         );
+        let (f_t2_d, k_d, dr_d, dt_d) = get_kap_high_t_results(
+            &cfg_t2, 0.0, 0.05, 0.02, 0.001, 0.02, 0.001, -6.0, 6.0,
+        )
+        .unwrap();
+        assert_eq!(f_t2_d.to_bits(), f_t2.to_bits());
+        assert_eq!(k_d.to_bits(), k.to_bits());
+        assert_eq!(dr_d.to_bits(), dr.to_bits());
+        assert_eq!(dt_d.to_bits(), dt.to_bits());
 
         let (_, _, f_t2, k, dr, dt) = unwrap_ok_oracle(
             &tbl,
@@ -1197,6 +1223,22 @@ fn test_kap_parity_1250_all_212_oracles() {
             "dlnt",
             dt,
         );
+        let (f_t2_d, k_d, dr_d, dt_d) = get_kap_high_t_results(
+            &cfg_t2,
+            0.0,
+            f64::NAN,
+            0.02,
+            0.001,
+            0.02,
+            0.001,
+            -6.0,
+            6.0,
+        )
+        .unwrap();
+        assert_eq!(f_t2_d.to_bits(), f_t2.to_bits());
+        assert_eq!(k_d.to_bits(), k.to_bits());
+        assert_eq!(dr_d.to_bits(), dr.to_bits());
+        assert_eq!(dt_d.to_bits(), dt.to_bits());
 
         let (_, _, f_t2, k, dr, dt) = unwrap_ok_oracle(
             &tbl,
@@ -1240,6 +1282,22 @@ fn test_kap_parity_1250_all_212_oracles() {
             "dlnt",
             dt,
         );
+        let (f_t2_d, k_d, dr_d, dt_d) = get_kap_high_t_results(
+            &cfg_t2,
+            0.0,
+            0.05,
+            f64::NAN,
+            0.001,
+            0.02,
+            0.001,
+            -6.0,
+            6.0,
+        )
+        .unwrap();
+        assert_eq!(f_t2_d.to_bits(), f_t2.to_bits());
+        assert_eq!(k_d.to_bits(), k.to_bits());
+        assert_eq!(dr_d.to_bits(), dr.to_bits());
+        assert_eq!(dt_d.to_bits(), dt.to_bits());
 
         check_err_oracle(
             &tbl,
@@ -1260,6 +1318,20 @@ fn test_kap_parity_1250_all_212_oracles() {
             |e| matches!(e, KapError::NumericalFailure(_)),
             false,
         );
+        assert!(matches!(
+            get_kap_high_t_results(
+                &cfg_t2,
+                0.0,
+                0.05,
+                f64::INFINITY,
+                0.001,
+                0.02,
+                0.001,
+                -6.0,
+                6.0,
+            ),
+            Err(KapError::NumericalFailure(_))
+        ));
 
         let cfg_rad = base_cfg();
         let (_, _, _, k, dr, dt) = unwrap_ok_oracle(

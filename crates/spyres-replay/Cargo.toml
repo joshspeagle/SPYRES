@@ -10,6 +10,7 @@ description = "Replays routine calls captured from an instrumented MESA 26.4.1 t
 [dependencies]
 spyres-autodiff = { path = "../spyres-autodiff" }
 spyres-eos = { path = "../spyres-eos" }
+spyres-kap = { path = "../spyres-kap" }
 spyres-turb = { path = "../spyres-turb" }
 
 [lints]

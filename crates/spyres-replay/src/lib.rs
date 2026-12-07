@@ -16,7 +16,13 @@
 //! - `EOS`: the cell `get_eos` call of `do_eos_for_cell`
 //!   (`star/private/micro.f90:357-361`, `eosDT_get`) through
 //!   [`spyres_eos::eos_dt_get_zones_with_logs`], configured from the
-//!   run's `CONFIG EOS` line ([`eos`]).
+//!   run's `CONFIG EOS` line ([`eos`]);
+//! - `KAP`: `kap_get` (`kap/public/kap_lib.f90:161-235`) through
+//!   [`spyres_kap::kap_get`], configured from `CONFIG KAP` ([`kap`]);
+//! - `KAP_EC`: `kap_get_elect_cond_opacity`
+//!   (`kap/public/kap_lib.f90:238-267`) through
+//!   [`spyres_kap::kap_get_elect_cond_opacity`], configured from
+//!   `CONFIG KAP_EC` ([`kap`]).
 //!
 //! Records of a caller's arguments (`GETR`, `Get_results`) depend on star
 //! state and cannot be replayed stand-alone; [`argdiff`] instead compares a
@@ -37,6 +43,7 @@
 pub mod argdiff;
 pub mod compare;
 pub mod eos;
+pub mod kap;
 pub mod record;
 pub mod registry;
 pub mod spec;

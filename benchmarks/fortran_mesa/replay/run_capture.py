@@ -337,9 +337,12 @@ def main() -> None:
     scratch = args.scratch.resolve()
     overlay = scratch / "mesa_overlay"
     env = run_stepdumps.sdk_env(args.mesasdk_root.resolve(), overlay)
+    if not env.get("MESA_CACHES_DIR"):
+        env["MESA_CACHES_DIR"] = str(scratch / "mesa_caches")
     if not args.reuse_overlay:
         if scratch.exists() and any(scratch.iterdir()):
             raise SystemExit("--scratch must be empty or absent")
+        pathlib.Path(env["MESA_CACHES_DIR"]).mkdir(parents=True, exist_ok=True)
         build_overlay(
             mesa_dir,
             overlay,
@@ -348,6 +351,8 @@ def main() -> None:
             families=families,
             state_routines=args.state_routine,
         )
+    else:
+        pathlib.Path(env["MESA_CACHES_DIR"]).mkdir(parents=True, exist_ok=True)
     if args.omp_threads is not None:
         env["OMP_NUM_THREADS"] = str(args.omp_threads)
     if args.state_snap and env["OMP_NUM_THREADS"] != "1":

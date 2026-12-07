@@ -615,10 +615,11 @@ def build_family(
             fam.end_anchor = end
         else:
             fam.extra_end_anchors[_file_spec(rel)] = end
-    has_k = [_star_scope(cs)[1] for cs in usable]
-    fam.k_expr = "k" if all(has_k) else ("0" if not any(has_k) else "{k}")
+    site_k = [_star_scope(cs)[1] for cs in usable]
+    fam.k_expr = "k" if all(site_k) else ("0" if not any(site_k) else "{k}")
     fam.site_k = {
-        id(cs): "k" if hk else "0" for cs, hk in zip(usable, has_k, strict=True)
+        id(cs): "k" if hk else "0"
+        for cs, hk in zip(usable, site_k, strict=True)
     }
     first_id = int(req.get("first_site_id", 1))
     ordered = by_file[chosen] + [
@@ -843,6 +844,8 @@ def render_entry(fam: Family) -> str:
         'key_fields = ["site", "model", "solver_iter", "k"]',
         'schema = """\\',
         schema + '"""',
+        *_render_element_labels(req),
+        *_render_config_section(req),
         "",
         "  [probes.fortran]",
         f"  file = {_q(fam.file_spec)}",
@@ -901,7 +904,69 @@ def render_entry(fam: Family) -> str:
     else:
         for sid, cs in fam.sites:
             out.extend(_explicit_site(fam, sub, sid, cs))
+    out.extend(_render_fortran_config(req))
     return "\n".join(out) + "\n"
+
+
+def _render_element_labels(req: dict[str, Any]) -> list[str]:
+    raw = req.get("element_labels")
+    if not isinstance(raw, dict):
+        return []
+    out: list[str] = []
+    for field_name, spec in raw.items():
+        out.append("")
+        out.append(f"  [probes.element_labels.{field_name}]")
+        out.append(f"  kind = {_q(str(spec['kind']))}")
+        if "names" in spec:
+            names = [str(n) for n in spec["names"]]
+            out.append("  names = [")
+            out.append(_wrap_list(names, "    "))
+            out.append("  ]")
+        if "groups" in spec:
+            groups = ", ".join(_q(str(g)) for g in spec["groups"])
+            out.append(f"  groups = [{groups}]")
+        if "group_label" in spec:
+            out.append(f"  group_label = {_q(str(spec['group_label']))}")
+    return out
+
+
+def _render_config_section(req: dict[str, Any]) -> list[str]:
+    fields = req.get("config_fields")
+    if not isinstance(fields, list):
+        return []
+    out = ["", "  [probes.config]", "  fields = ["]
+    for cf in fields:
+        parts = [
+            f"name = {_q(str(cf['name']))}",
+            f"type = {_q(str(cf['type']))}",
+        ]
+        if "count" in cf:
+            parts.append(f"count = {int(cf['count'])}")
+        out.append("    { " + ", ".join(parts) + " },")
+    out.append("  ]")
+    return out
+
+
+def _render_fortran_config(req: dict[str, Any]) -> list[str]:
+    cfg = req.get("fortran_config")
+    if not isinstance(cfg, dict):
+        return []
+    out = ["", "    [probes.fortran.config]"]
+    uses = cfg.get("uses")
+    if isinstance(uses, list):
+        out.append("    uses = [")
+        for u in uses:
+            out.append(f"      {_q(str(u))},")
+        out.append("    ]")
+    for key in ("handle_decl", "lookup", "status_var", "handle_var"):
+        if key in cfg:
+            out.append(f"    {key} = {_q(str(cfg[key]))}")
+    overrides = cfg.get("emit_overrides")
+    if isinstance(overrides, dict) and overrides:
+        out.append("    [probes.fortran.config.emit_overrides]")
+        for k, v in overrides.items():
+            out.append(f"    {k} = {_q(str(v))}")
+    return out
 
 
 def _explicit_site(fam: Family, sub: str, sid: int, cs: CallSite) -> list[str]:

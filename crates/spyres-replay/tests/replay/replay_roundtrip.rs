@@ -270,9 +270,12 @@ fn capture_whose_schema_differs_from_the_tool_is_rejected() {
 
 #[test]
 fn record_of_a_family_without_replay_is_rejected() {
-    let text = "RUN\nSCHEMA KAP k:i\nKAP 1\n";
+    let text = "RUN\nSCHEMA NO_REPLAY k:i\nNO_REPLAY 1\n";
     let err = spyres_replay::replay(Cursor::new(text)).unwrap_err();
-    assert!(err.0.contains("no replay for record family `KAP`"), "{err}");
+    assert!(
+        err.0.contains("no replay for record family `NO_REPLAY`"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -310,12 +313,23 @@ fn probes_toml_matches_builtin_manifest() {
             t_spec.element_labels, b_spec.element_labels,
             "{name}.element_labels"
         );
+        match (&t_spec.config, &b_spec.config) {
+            (Some(t_cfg), Some(b_cfg)) => {
+                assert_eq!(
+                    t_cfg.expected_names(),
+                    b_cfg.expected_names(),
+                    "{name}.config.expected_names"
+                );
+                assert_eq!(
+                    t_cfg.fields.len(),
+                    b_cfg.fields.len(),
+                    "{name}.config.fields.len"
+                );
+            }
+            (None, None) => {}
+            _ => panic!("{name}.config presence differs"),
+        }
     }
-
-    let t_eos_cfg = from_toml.get("EOS").unwrap().config.as_ref().unwrap();
-    let b_eos_cfg = builtin.get("EOS").unwrap().config.as_ref().unwrap();
-    assert_eq!(t_eos_cfg.expected_names(), b_eos_cfg.expected_names());
-    assert_eq!(t_eos_cfg.fields.len(), b_eos_cfg.fields.len());
 }
 
 #[test]
@@ -516,4 +530,68 @@ schema = "site:i id:i model:i solver_iter:i k:i temp:r out_eps:r out_ierr:i"
     .unwrap();
     assert_eq!(summary.unimplemented_families.get("NET"), Some(&1));
     assert!(!summary.all_identical());
+}
+
+#[test]
+fn config_kap_and_kap_ec_validate_controls_and_reject_hooks() {
+    let mut toks = vec![
+        "Zbase=3F947AE147AE147B".to_string(),
+        "kap_option='gs98'".to_string(),
+        "kap_CO_option='gs98_co'".to_string(),
+        "kap_lowT_option='lowT_fa05_gs98'".to_string(),
+        "aesopus_filename=''".to_string(),
+        "kap_blend_logT_upper_bdy=400F0A3D70A3D70A".to_string(),
+        "kap_blend_logT_lower_bdy=400E666666666666".to_string(),
+        "cubic_interpolation_in_X=F".to_string(),
+        "cubic_interpolation_in_Z=F".to_string(),
+        "include_electron_conduction=T".to_string(),
+        "use_blouin_conductive_opacities=T".to_string(),
+        "use_Zbase_for_Type1=T".to_string(),
+        "use_Type2_opacities=T".to_string(),
+        "kap_Type2_full_off_X=3F50624DD2F1A9FC".to_string(),
+        "kap_Type2_full_on_X=3EB0C6F7A0B5ED8D".to_string(),
+        "kap_Type2_full_off_dZ=3F50624DD2F1A9FC".to_string(),
+        "kap_Type2_full_on_dZ=3F847AE147AE147B".to_string(),
+        "logT_Compton_blend_hi=4021947AE147AE14".to_string(),
+        "logR_Compton_blend_lo=C01FF5C28F5C28F6".to_string(),
+        "show_info=F".to_string(),
+        "dbg=F".to_string(),
+        "use_other_elect_cond_opacity=F".to_string(),
+        "use_other_compton_opacity=F".to_string(),
+        "use_other_radiative_opacity=F".to_string(),
+    ];
+    for i in 1..=10 {
+        toks.push(format!("kap_ctrl({i})=0000000000000000"));
+        toks.push(format!("kap_integer_ctrl({i})=0"));
+        toks.push(format!("kap_logical_ctrl({i})=F"));
+        toks.push(format!("kap_character_ctrl({i})=''"));
+    }
+    let refs: Vec<&str> = toks.iter().map(String::as_str).collect();
+    let cfg = spyres_replay::kap::kap_config_from_config(&refs).unwrap();
+    assert_eq!(cfg.zbase, 0.02);
+    assert!(cfg.include_electron_conduction);
+
+    let bad_hook: Vec<&str> = toks
+        .iter()
+        .map(|s| {
+            if s.starts_with("use_other_radiative_opacity=") {
+                "use_other_radiative_opacity=T"
+            } else {
+                s.as_str()
+            }
+        })
+        .collect();
+    let err =
+        spyres_replay::kap::kap_config_from_config(&bad_hook).unwrap_err();
+    assert!(err.0.contains("use_other_radiative_opacity"), "{err}");
+
+    let ec_cfg_map = spyres_replay::kap::kap_ec_config_spec()
+        .parse_tokens(
+            "KAP_EC",
+            ["use_blouin_conductive_opacities=F"].into_iter(),
+        )
+        .unwrap();
+    let ec_cfg =
+        spyres_replay::kap::kap_ec_config_from_map(&ec_cfg_map).unwrap();
+    assert!(!ec_cfg.use_blouin_conductive_opacities);
 }

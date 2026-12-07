@@ -7,7 +7,7 @@ schema_version = 1
 id = "replay_capture"
 kind = "replay"
 description = "Instrumented MESA overlay record/replay capture of in-step turb and microphysics calls for spyres-replay."
-modules = ["star", "turb", "eos"]
+modules = ["star", "turb", "eos", "kap"]
 mesa_version = "r26.4.1"
 mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
 sdk_version = "x86_64-linux-26.6.1"
@@ -26,9 +26,10 @@ sources = [
 commands = [
   "python3 benchmarks/fortran_mesa/replay/run_capture.py --mesa-dir \"${MESA_DIR}\" --mesasdk-root \"${MESASDK_ROOT}\" --scratch \"${SCRATCH_DIR}\" --out \"${OUT_DIR}\" --models 2 --cases star/ns_c",
 ]
+outputs = ["crates/spyres-replay/tests/data/kap_regimes_sample.replay"]
 bundle_outputs = ["mesa_replay:*"]
 probe_manifest = "benchmarks/fortran_mesa/replay/probes.toml"
-probe_families = ["TDC", "MLT", "GETR", "EOS"]
+probe_families = ["TDC", "MLT", "GETR", "EOS", "KAP", "KAP_EC"]
 
 [recipe.env]
 OMP_NUM_THREADS = "4"

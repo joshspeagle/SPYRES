@@ -171,7 +171,7 @@ impl ReplayRegistry {
     }
 
     /// Registry populated with built-in MESA/SPYRES families
-    /// (`TDC`, `MLT`, `GETR`, `EOS`).
+    /// (`TDC`, `MLT`, `GETR`, `EOS`, `KAP`, `KAP_EC`).
     #[must_use]
     pub fn builtin() -> Self {
         let mut reg = Self {
@@ -180,6 +180,7 @@ impl ReplayRegistry {
         };
         crate::turb::register_builtin(&mut reg);
         crate::eos::register_builtin(&mut reg);
+        crate::kap::register_builtin(&mut reg);
         reg
     }
 

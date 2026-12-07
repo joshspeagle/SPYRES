@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod argdiff;
+mod kap_regimes_sample;
 mod mesa_regimes_sample;
 mod mesa_sample;
 mod replay_roundtrip;
