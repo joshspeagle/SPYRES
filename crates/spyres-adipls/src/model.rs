@@ -479,7 +479,10 @@ fn populate_fgong_data(
             / (wvar[3] * wvar[9]);
         let mut d2amax = 0.0_f64;
         for n in 1..nn {
-            d2amax = d2amax.max(row5[n] / pow2(x[n]));
+            // fgong-amdl.d.f:113; `maxsd` with destination the quotient
+            // (offset 0xf5b of `fgong-amdl.d.o`): ties and NaN return `d2amax`.
+            let q = row5[n] / pow2(x[n]);
+            d2amax = if q > d2amax { q } else { d2amax };
             if x[n] >= 0.05_f64 {
                 break;
             }

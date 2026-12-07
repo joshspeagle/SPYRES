@@ -364,6 +364,9 @@ impl AdiplsSolver {
         let mut cnrkbc = Cnrkbc::default();
         let mut kdgbcs = 0_i32;
         let mut xlmult_cache = XlmultCache::default();
+        let mut order_state = crate::solve::OrderState::default();
+        let mut sigsol_state = crate::solve::SigsolState::default();
+        let mut nrkint_state = crate::adipls_nrkint::NrkintState::default();
         let mut signw_pg_state = SignwPgState::default();
         let mut status_log = Vec::new();
         let mut nev1 = nibc;
@@ -491,6 +494,9 @@ impl AdiplsSolver {
                             cprcns: &cprcns,
                             kdgbcs: &mut kdgbcs,
                             cgrav,
+                            order_state: &mut order_state,
+                            sigsol_state: &mut sigsol_state,
+                            nrkint_state: &mut nrkint_state,
                             xlmult_cache: &mut xlmult_cache,
                             signw_pg_state: &mut signw_pg_state,
                             csummm: &mut csummm,
