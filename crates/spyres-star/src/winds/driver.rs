@@ -456,7 +456,8 @@ fn do_set_mdot_with_phot(
         0.5 * (hot_w + cool_w)
     } else {
         let divisor = hot_on - cool_on;
-        let beta = ((hot_on - t1) / divisor).min(1.0);
+        // MESA 26.4.1 object __winds_MOD_do_set_mdot.isra.0+0x6eb: `minsd` operand order (#1301).
+        let beta = spyres_math::f_min_mesa(1.0, (hot_on - t1) / divisor);
         let alfa = 1.0 - beta;
         alfa * hot_w + beta * cool_w
     };

@@ -479,7 +479,8 @@ fn populate_fgong_data(
             / (wvar[3] * wvar[9]);
         let mut d2amax = 0.0_f64;
         for n in 1..nn {
-            d2amax = d2amax.max(row5[n] / pow2(x[n]));
+            // MESA 26.4.1 object __adipls_support_MOD_fgong_amdl+0xb57: `maxsd` operand order (#1301).
+            d2amax = spyres_math::f_max_mesa(d2amax, row5[n] / pow2(x[n]));
             if x[n] >= 0.05_f64 {
                 break;
             }

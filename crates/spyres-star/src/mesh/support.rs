@@ -145,8 +145,11 @@ fn do_mesh_dlogx_dlogp_coef(
         // Upstream `star/private/adjust_mesh_support.f90:199` multiplies
         // `abs(lnPeos(k) - lnPeos(k-1))` by `ln10` instead of dividing by `ln10`
         // (deferred bug #243); reproduced verbatim for MESA 26.4.1 fidelity.
-        let dlogp = (1.0e-10_f64)
-            .max((model.ln_peos[k] - model.ln_peos[k - 1]).abs() * LN10);
+        // MESA 26.4.1 object __adjust_mesh_support_MOD_get_gval_info+0x64e: `maxsd` operand order (#1301).
+        let dlogp = spyres_math::f_max_mesa(
+            (model.ln_peos[k] - model.ln_peos[k - 1]).abs() * LN10,
+            1.0e-10_f64,
+        );
         let dlogx_dlogp = dlogx / dlogp;
         if dlogx_dlogp <= dlogx_dlogp_full_off {
             continue;

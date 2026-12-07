@@ -70,7 +70,8 @@ impl RelaxHooks for RelaxMass {
     ) -> Result<(), StarError> {
         setup_before_relax(model);
         model.controls.mass_change = 0.0;
-        model.dt_next = model.dt_next.min(1.0e4 * SECYER);
+        // MESA 26.4.1 object __relax_MOD_before_evolve_relax_mass+0x54: `minsd` operand order (#1301).
+        model.dt_next = spyres_math::f_min_mesa(model.dt_next, 1.0e4 * SECYER);
         Ok(())
     }
 
@@ -365,7 +366,8 @@ impl RelaxHooks for RelaxZ {
             return Ok(finished());
         }
 
-        let lnz = spyres_math::log(current_z.max(MIN_Z));
+        // MESA 26.4.1 object __relax_MOD_relax_z_check_model+0x2c2: `maxsd` operand order (#1301).
+        let lnz = spyres_math::log(spyres_math::f_max_mesa(current_z, MIN_Z));
 
         if (lnz - lnz_target).abs() < dlnz {
             dlnz = (lnz - lnz_target).abs();

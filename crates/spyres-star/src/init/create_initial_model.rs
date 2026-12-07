@@ -402,7 +402,12 @@ pub fn build_initial_model_with_configs(
     // Composition (`create_initial_model.f90:120-146`).
     let initial_z = controls.initial_z;
     let initial_y = controls.initial_y;
-    let initial_h1 = 0.0_f64.max(1.0_f64.min(1.0 - (initial_z + initial_y)));
+    // MESA 26.4.1 object __create_initial_model_MOD_build_initial_model+0x17a
+    // (`minsd`) and +0x182 (`maxsd`): operand order (#1301).
+    let initial_h1 = spyres_math::f_max_mesa(
+        spyres_math::f_min_mesa(1.0 - (initial_z + initial_y), 1.0),
+        0.0,
+    );
     let initial_h2 = 0.0;
     let xsol_he3 = spyres_chem::chem_xsol("he3");
     let xsol_he4 = spyres_chem::chem_xsol("he4");

@@ -628,8 +628,12 @@ fn set_penetration_velocities(
         let mu_e = model.mu[zi.kc_b + 1];
         let kf = zi.kc_b;
         let z_s = if mu_e - mu_i > f64::EPSILON {
-            (zi.vc_b * zi.vc_b / (2.0 * model.grav[kf] * (1.0 - mu_i / mu_e)))
-                .min(mixing_length[kf])
+            // MESA 26.4.1 object __conv_premix_MOD_set_penetration_velocities_+0x23e: `minsd` operand order (#1301).
+            spyres_math::f_min_mesa(
+                zi.vc_b * zi.vc_b
+                    / (2.0 * model.grav[kf] * (1.0 - mu_i / mu_e)),
+                mixing_length[kf],
+            )
         } else {
             mixing_length[kf]
         };
@@ -651,8 +655,12 @@ fn set_penetration_velocities(
             )));
         }
         let z_s = if mu_i - mu_e > f64::EPSILON {
-            (zi.vc_t * zi.vc_t / (2.0 * model.grav[kf] * (1.0 - mu_e / mu_i)))
-                .min(mixing_length[kf])
+            // MESA 26.4.1 object __conv_premix_MOD_set_penetration_velocities_+0x1e3: `minsd` operand order (#1301).
+            spyres_math::f_min_mesa(
+                zi.vc_t * zi.vc_t
+                    / (2.0 * model.grav[kf] * (1.0 - mu_e / mu_i)),
+                mixing_length[kf],
+            )
         } else {
             mixing_length[kf]
         };

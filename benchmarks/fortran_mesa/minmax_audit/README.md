@@ -35,3 +35,29 @@ that order. A constant or memory `src` fixes the order. Register-to-register row
 The join is heuristic. Only rows of confidence `high` whose Rust and Fortran text were read side by side were
 changed (see the PR). Medium, low and none rows, register-to-register rows and sites with several
 instructions on one statement remain unreviewed.
+
+## Exact join (`minmax_exact_join.tsv`)
+
+A second pass keyed on the upstream `file:line` citations that the Rust code carries. Rust line numbers in that
+file are those of the commit named in its header. For each `f64::max`/`min`/`clamp` call site (1,574 including
+test code, 1,173 outside test code):
+
+1. Upstream citations are collected from the enclosing function and its doc block (tier `fn`) or, failing that,
+   from anywhere in the file (tier `file`). Each citation range selects the Fortran statements that contain
+   `max(`/`min(` and have reference instructions.
+2. One statement is chosen by token and numeric-constant overlap with the Rust line, with a unique best score.
+   Both operands of the Rust call must then be supported by the statement (a literal operand must appear in it;
+   an expression operand must share an identifier).
+3. The number of Rust calls of that method must equal the number of binary `max`/`min` operations in the
+   statement, with no other Rust site claiming the same statement.
+4. Operand order comes from the instruction. A constant (`rip`) source fixes the constant as the source. A memory
+   source is a plain load, so the other operand is the destination. For register-to-register instructions a
+   backward walk over the object disassembly (stopping at calls, jump targets and unconditional jumps) classifies
+   each register as constant, memory load or computed. The classes must separate the two Rust operands (constant,
+   plain element, computed expression) without ambiguity, and every instruction of that statement must agree.
+
+Classes in the `class` column: `determined` (order resolved; `applied` is `yes` where the call was rewritten),
+`order-undetermined`, `ambiguous-statement`, `no-overlap`, `no-citation`, `citation-without-minmax`,
+`op-count-mismatch`, `stmt-matched-by-several-sites`, `arg-mismatch`, `compare-branch`, `vectorized`, `clamp`,
+`no-instruction-of-type`, `call-parse-failed`, `test-code`. Most Rust min/max sites do not cite an upstream
+statement that contains a `max`/`min`: many are reductions, clamps or guards with no Fortran counterpart.
