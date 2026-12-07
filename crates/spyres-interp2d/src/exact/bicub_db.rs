@@ -60,7 +60,7 @@
 
 use std::sync::atomic::{AtomicI32, Ordering};
 
-use super::{fmax, imax, imin, zonfind_impl, UndefinedUpstream};
+use super::{fmax, hint_matters, imax, imin, zonfind_impl, UndefinedUpstream};
 
 /// `integer :: i=0` of `bcspeval_db` (`bicub_db.f:47`): a local with an
 /// initialiser is `SAVE`d, so the cell hint persists between calls.
@@ -120,10 +120,10 @@ pub fn evbicub_db(
     ict: &[i32],
     fval: &mut [f64],
 ) -> Result<i32, UndefinedUpstream> {
-    if ilinx != 1 || iliny != 1 {
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
         return Err(UndefinedUpstream(
             "evbicub_db reads the unset cell hints i, j of herm2xy_db \
-             (declared bicub_db.f:1334, read bicub_db.f:2140,2160) when ilinx or iliny is not 1",
+             (declared bicub_db.f:1334, read bicub_db.f:2140,2160) at an interior knot when ilinx or iliny is not 1",
         ));
     }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ier) =
@@ -167,10 +167,10 @@ pub fn herm2ev_db(
     ict: &[i32],
     fval: &mut [f64],
 ) -> Result<i32, UndefinedUpstream> {
-    if ilinx != 1 || iliny != 1 {
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
         return Err(UndefinedUpstream(
             "herm2ev_db reads the unset cell hints i, j of herm2xy_db \
-             (declared bicub_db.f:2008, read bicub_db.f:2140,2160) when ilinx or iliny is not 1",
+             (declared bicub_db.f:2008, read bicub_db.f:2140,2160) at an interior knot when ilinx or iliny is not 1",
         ));
     }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ier) =

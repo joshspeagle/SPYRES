@@ -18,7 +18,7 @@ use super::bicub_db::{do_mkbicub_db, fvbicub_db, herm2xy_db, mkspline_db};
 use super::bicub_sg::{do_mkbicub, fvbicub, herm2xy};
 use super::bipm::{do_evbipm, do_mkbipm};
 use super::renka::{do_cs2grd, do_cs2val, do_cshep2};
-use super::{Real, UndefinedUpstream};
+use super::{hint_matters, Real, UndefinedUpstream};
 
 /// `interp_rgbi3p_db` / `interp_rgbi3p_sg` (`interp_2d_lib_db.f90:6-13`,
 /// `interp_2d_lib_sg.f90:59-128`). Returns `ierr`.
@@ -197,11 +197,11 @@ pub fn interp_evbicub_db(
     ict: &[i32],
     fval: &mut [f64],
 ) -> Result<i32, UndefinedUpstream> {
-    if ilinx != 1 || iliny != 1 {
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
         return Err(UndefinedUpstream(
             "interp_evbicub_db passes the unset locals i, j (declared \
              interp_2d_lib_db.f90:165) to herm2xy_db, which reads them at \
-             bicub_db.f:2140,2160 when ilinx or iliny is not 1",
+             bicub_db.f:2140,2160 at an interior knot when ilinx or iliny is not 1",
         ));
     }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ierr) =
@@ -245,11 +245,11 @@ pub fn interp_evbicub_sg(
     ict: &[i32],
     fval: &mut [f32],
 ) -> Result<i32, UndefinedUpstream> {
-    if ilinx != 1 || iliny != 1 {
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
         return Err(UndefinedUpstream(
             "interp_evbicub_sg passes the unset locals i, j (declared \
              interp_2d_lib_sg.f90:702) to herm2xy, which reads them at \
-             bicub_sg.f:1616,1636 when ilinx or iliny is not 1",
+             bicub_sg.f:1616,1636 at an interior knot when ilinx or iliny is not 1",
         ));
     }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ierr) =

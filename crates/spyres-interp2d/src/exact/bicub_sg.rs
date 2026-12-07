@@ -51,7 +51,7 @@
     clippy::if_not_else
 )]
 
-use super::{fmax, imax, imin, zonfind_impl, UndefinedUpstream};
+use super::{fmax, hint_matters, imax, imin, zonfind_impl, UndefinedUpstream};
 
 /// `zonfind` (`bicub_sg.f`); see [`zonfind_impl`].
 #[must_use]
@@ -85,10 +85,10 @@ pub fn evbicub(
     ict: &[i32],
     fval: &mut [f32],
 ) -> Result<i32, UndefinedUpstream> {
-    if ilinx != 1 || iliny != 1 {
+    if hint_matters(x, nx, xget, ilinx) || hint_matters(y, ny, yget, iliny) {
         return Err(UndefinedUpstream(
             "evbicub reads the unset cell hints i, j of herm2xy \
-             (declared bicub_sg.f:901, read bicub_sg.f:1616,1636) when ilinx or iliny is not 1",
+             (declared bicub_sg.f:901, read bicub_sg.f:1616,1636) at an interior knot when ilinx or iliny is not 1",
         ));
     }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ier) =

@@ -264,13 +264,17 @@ fn herm2fcn_reproduces_bicubic_polynomial_from_hermite_data() {
         let want = p(xq, yq);
         let ict = [1, 1, 1, 1];
         let mut fval = [0.0_f64; 4];
-        // Nonuniform grids need cell hints that evbicub/herm2ev leave
-        // unset: explicit error, not a guess.
-        assert!(herm2ev_db(
-            xq, yq, &x, nx as i32, &y, ny as i32, 2, 2, &fin, nx as i32, &ict,
-            &mut fval,
-        )
-        .is_err());
+        // Nonuniform grid, query off every knot: the unset cell hint
+        // cannot matter, so the evaluation is defined.
+        assert_eq!(
+            herm2ev_db(
+                xq, yq, &x, nx as i32, &y, ny as i32, 2, 2, &fin, nx as i32,
+                &ict, &mut fval,
+            )
+            .unwrap(),
+            0
+        );
+        close(fval[0], want[0], 1.0e-5, "herm2ev f");
         // Direct call with the cell and local coordinates.
         let i = x.iter().rposition(|&t| t <= xq).unwrap().min(nx - 2);
         let j = y.iter().rposition(|&t| t <= yq).unwrap().min(ny - 2);
@@ -348,12 +352,12 @@ fn zonfind_locates_cell_and_keeps_hint_past_the_end() {
 }
 
 #[test]
-fn unset_hint_paths_are_explicit_errors() {
+fn unset_hint_at_interior_knot_is_an_explicit_error() {
     let x = [0.0_f64, 0.5, 2.0, 3.0];
     let f1 = vec![0.0_f64; 4 * 4 * 4];
     let mut fval = [0.0_f64; 6];
     assert!(evbicub_db(
-        1.0,
+        0.5,
         1.0,
         &x,
         4,
@@ -369,7 +373,7 @@ fn unset_hint_paths_are_explicit_errors() {
     .is_err());
     assert!(interp_evbicub_db(
         1.0,
-        1.0,
+        2.0,
         &x,
         4,
         &x,
@@ -386,7 +390,7 @@ fn unset_hint_paths_are_explicit_errors() {
     let f1s = vec![0.0_f32; 4 * 4 * 4];
     let mut fs = [0.0_f32; 6];
     assert!(evbicub(
-        1.0,
+        0.5,
         1.0,
         &xs,
         4,
@@ -402,7 +406,7 @@ fn unset_hint_paths_are_explicit_errors() {
     .is_err());
     assert!(interp_evbicub_sg(
         1.0,
-        1.0,
+        2.0,
         &xs,
         4,
         &xs,
