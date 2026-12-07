@@ -31,7 +31,7 @@
     clippy::unreadable_literal
 )]
 
-use spyres_math::{atan2, cos, intrinsic_exp, intrinsic_log, sin};
+use spyres_math::{libm_atan2, libm_cos, libm_exp, libm_log, libm_sin};
 
 use crate::error::AdiplsError;
 
@@ -143,7 +143,7 @@ pub fn rnmean(
     for i in 1..=*imean {
         // float(i-imh-1)/float(imh) is a default-real quotient.
         let xx = f64::from((i - imh - 1) as f32 / imh as f32);
-        w[(i - 1) as usize] = intrinsic_exp(-(3.0_f64 * xx * xx));
+        w[(i - 1) as usize] = libm_exp(-(3.0_f64 * xx * xx));
     }
     // rnmean.d.f:31-42
     for n in 1..=nn as i32 {
@@ -287,7 +287,7 @@ pub fn iclcon(
         let tz: Option<f64> = if ie < 1 {
             // oscillatory solution (eiginh.d.f:300-318)
             if al[1] != 0.0_f64 {
-                let delta = atan2(c2, c1);
+                let delta = libm_atan2(c2, c1);
                 let zt0 = -(delta / ICLCON_PI) - 0.5_f64;
                 let ztt = al[1] * tt / ICLCON_PI + zt0;
                 if tt < 0.0_f64 {
@@ -312,7 +312,7 @@ pub fn iclcon(
             // eiginh.d.f:326
             None
         } else {
-            Some(intrinsic_log(-c2 / c1) / (al[0] - al[1]))
+            Some(libm_log(-c2 / c1) / (al[0] - al[1]))
         };
         // label 45 (eiginh.d.f:329-333)
         if let Some(tz) = tz {
@@ -394,9 +394,9 @@ pub fn ieigst(
                 cc[c2 + i] = cb * xr1[i] - ca * xr2[i];
             }
             let amt = al[1] * tt;
-            let elt = intrinsic_exp(al[0] * tt);
-            let c = cos(amt) * elt;
-            let s = sin(amt) * elt;
+            let elt = libm_exp(al[0] * tt);
+            let c = libm_cos(amt) * elt;
+            let s = libm_sin(amt) * elt;
             for i in 0..2 {
                 yy[i + i0] = cc[c1 + i] * c + cc[c2 + i] * s;
             }
@@ -414,7 +414,7 @@ pub fn ieigst(
                 cc[c1 + i] = ca * xr1[i] + cb * xr2[i];
                 cc[c2 + i] *= cb;
             }
-            let elt = intrinsic_exp(al[0] * tt);
+            let elt = libm_exp(al[0] * tt);
             for i in 0..2 {
                 yy[i + i0] = (cc[c1 + i] + tt * cc[c2 + i]) * elt;
             }
@@ -424,14 +424,59 @@ pub fn ieigst(
                 cc[c1 + i] = ca * xr1[i];
                 cc[c2 + i] = cb * xr2[i];
             }
-            let el1 = intrinsic_exp(al[0] * tt);
-            let el2 = intrinsic_exp(al[1] * tt);
+            let el1 = libm_exp(al[0] * tt);
+            let el2 = libm_exp(al[1] * tt);
             for i in 0..2 {
                 yy[i + i0] = cc[c1 + i] * el1 + cc[c2 + i] * el2;
             }
         }
     }
     ie
+}
+
+/// Checks the mesh range that `lininh` and `eiginh` step through. Upstream
+/// reaches `nc.eq.nn` only after the first step (`lininh.new.d.f:201`, `:207`;
+/// `eiginh.d.f:99`, `:123`), so `nn <= 1` runs past the arrays, and a step
+/// range outside `x` or `y` reads outside them; both are undefined
+/// (deferred issue #1463).
+#[allow(clippy::too_many_arguments)]
+fn check_inh_range(
+    routine: &'static str,
+    x_len: usize,
+    x_off: usize,
+    y_len: usize,
+    y_off: usize,
+    iy: usize,
+    isn: isize,
+    nn: usize,
+) -> Result<(), AdiplsError> {
+    let bad = |m: String| AdiplsError::Solver {
+        routine,
+        message: format!(
+            "{m}; behaviour is undefined upstream, deferred issue #1463"
+        ),
+    };
+    if nn <= 1 {
+        return Err(bad(format!(
+            "nn = {nn} <= 1: the exit test nc.eq.nn is never reached"
+        )));
+    }
+    let last = isize::try_from(nn - 1).unwrap_or(isize::MAX) * isn;
+    for (off, len, per, what) in
+        [(x_off, x_len, 1_usize, "x"), (y_off, y_len, iy, "y")]
+    {
+        let end = off.cast_signed() + last;
+        let ok = end >= 0
+            && (end.cast_unsigned() + 1) * per <= len
+            && (off + 1) * per <= len;
+        if !ok {
+            return Err(bad(format!(
+                "stepping {nn} points by isn = {isn} from {what} offset \
+                 {off} leaves the array of length {len}"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Constant-coefficient initial-value integrator for two first-order linear
@@ -442,22 +487,35 @@ pub fn ieigst(
 /// (leading dimension `iaa = 2`) at mesh point `x`. `y` has leading dimension
 /// `iy`. Returns `icls`, the classification index of `common/clscon/`.
 ///
+/// `x` and `y` are whole arrays; `x_off` and `y_off` are the 0-based mesh
+/// index of upstream's first element (`x(nd)`, `y(1,ny)` in the caller), and
+/// `isn` is signed because the surface integration steps inward
+/// (`shtint.c.d.f:125`, `:140`): upstream's `n` runs `1, 1+isn, ...`
+/// relative to that element (`eiginh.d.f:90-116`).
+///
 /// `ii` is unused upstream (kept for the argument list).
+///
+/// # Errors
+/// [`AdiplsError::Solver`] if `nn <= 1` or the step range leaves `x` or `y`
+/// (undefined upstream, deferred issue #1463).
 #[allow(clippy::too_many_arguments)]
 pub fn eiginh<F>(
     x: &[f64],
+    x_off: usize,
     y: &mut [f64],
+    y_off: usize,
     mut rhs: F,
     _ii: usize,
     iy: usize,
     ig: usize,
-    isn: usize,
+    isn: isize,
     nd1: usize,
     nn: usize,
-) -> i32
+) -> Result<i32, AdiplsError>
 where
     F: FnMut(f64, &mut [f64], &mut [f64], usize, usize),
 {
+    check_inh_range("eiginh", x.len(), x_off, y.len(), y_off, iy, isn, nn)?;
     let mut f = [0.0_f64; 8];
     let mut finh = [0.0_f64; 2];
     let mut cc = [0.0_f64; 40];
@@ -466,21 +524,23 @@ where
     let ifd = 2_usize;
     let mut icls: i32 = 0;
     // eiginh.d.f:90-96
-    let mut n: usize = 1;
+    let xc = |n: isize| (x_off.cast_signed() + n - 1).cast_unsigned();
+    let yc = |n: isize| (y_off.cast_signed() + n - 1).cast_unsigned();
+    let mut n: isize = 1;
     let mut nc: usize = 1;
     let mut nd = nd1;
     let mut if1: usize = 1;
     let mut if2: usize = 3;
-    let mut x2 = x[0];
+    let mut x2 = x[xc(1)];
     rhs(x2, &mut f[(if1 - 1) * 2..], &mut finh, ifd, nd);
     loop {
         // eiginh.d.f:98-126
-        nd += isn;
+        nd = (nd.cast_signed() + isn).cast_unsigned();
         nc += 1;
         let n1 = n;
         n += isn;
         let x1 = x2;
-        x2 = x[n - 1];
+        x2 = x[xc(n)];
         let dx = x2 - x1;
         rhs(x2, &mut f[(if2 - 1) * 2..], &mut finh, ifd, nd);
         // set mean coefficient matrix (eiginh.d.f:108-112)
@@ -493,13 +553,13 @@ where
             }
         }
         for i in 0..2 {
-            y[(n - 1) * iy + i] = y[(n1 - 1) * iy + i];
+            y[yc(n) * iy + i] = y[yc(n1) * iy + i];
         }
         // eiginh.d.f:117-119
-        let ie = ieigst(&a, &mut y[(n - 1) * iy..], dx, ig, &mut al, &mut cc);
+        let ie = ieigst(&a, &mut y[yc(n) * iy..], dx, ig, &mut al, &mut cc);
         icls += iclcon(x2, &a, dx, &al, &cc, ie);
         if nc == nn {
-            return icls;
+            return Ok(icls);
         }
         std::mem::swap(&mut if1, &mut if2);
     }
@@ -514,6 +574,15 @@ where
 /// `common/modfac/`: `ntld == 1` enables the linear-dependence restart (only
 /// for `ig == 2`) and `r21` receives the last ratio.
 ///
+/// `x` and `y` are whole arrays; `x_off` and `y_off` are the 0-based mesh
+/// index of upstream's first element (`x(nd)`, `y(1,ny)` in the caller), and
+/// `isn` is signed because the surface integration steps inward
+/// (`shtint.c.d.f:125`, `:140`; `lininh.new.d.f:113`, `:206-209`).
+///
+/// # Errors
+/// [`AdiplsError::Solver`] if `nn <= 1` or the step range leaves `x` or `y`
+/// (undefined upstream, deferred issue #1463).
+///
 /// A zero diagonal element returns early like upstream, whose
 /// `write(istdpr, 110)` message is not reproduced.
 #[allow(
@@ -524,42 +593,48 @@ where
 )]
 pub fn lininh<F>(
     x: &[f64],
+    x_off: usize,
     y: &mut [f64],
+    y_off: usize,
     mut rhs: F,
     ii: usize,
     iy: usize,
     ig: usize,
-    isn: usize,
+    isn: isize,
     nd1: usize,
     nn: usize,
     r21: &mut f64,
     ntld: i32,
-) where
+) -> Result<(), AdiplsError>
+where
     F: FnMut(f64, &mut [f64], &mut [f64], usize, usize),
 {
     let mut fd = [0.0_f64; 400];
     let mut finh = [0.0_f64; 20];
     let mut w = [0.0_f64; 400];
     let mut y1 = [0.0_f64; 20];
+    check_inh_range("lininh", x.len(), x_off, y.len(), y_off, iy, isn, nn)?;
     let ifd = 20_usize;
     let iw = 20_usize;
+    let xc = |n: isize| (x_off.cast_signed() + n - 1).cast_unsigned();
+    let yc = |n: isize| (y_off.cast_signed() + n - 1).cast_unsigned();
     // Column-major accessors for (20, 20) work arrays and y(iy, nn).
     let ix = |i: usize, j: usize, ld: usize| (j - 1) * ld + (i - 1);
     // lininh.new.d.f:104-111
     'restart: loop {
-        let mut n: usize = 1;
+        let mut n: isize = 1;
         let mut nc: usize = 1;
         let mut nd = nd1;
         let ntst = nn as i64 - 2;
         let iig = ii * ig;
-        let mut x2 = x[0];
+        let mut x2 = x[xc(1)];
         rhs(x2, &mut fd, &mut finh, ifd, nd);
         let mut first = true;
         let mut dx = 0.0_f64;
         loop {
             if !first {
                 // label 10 (lininh.new.d.f:113-201)
-                nd += isn;
+                nd = (nd.cast_signed() + isn).cast_unsigned();
                 rhs(x2, &mut fd, &mut finh, ifd, nd);
                 for i in 1..=ii {
                     for j in 1..=ii {
@@ -568,7 +643,7 @@ pub fn lininh<F>(
                     w[ix(i, i, iw)] += 1.0_f64;
                 }
                 for i in 1..=iig {
-                    y[(n - 1) * iy + i - 1] -= dx * finh[i - 1];
+                    y[yc(n) * iy + i - 1] -= dx * finh[i - 1];
                 }
                 // triangularize (lininh.new.d.f:131-163)
                 let ii1 = ii as i64 - 1;
@@ -576,7 +651,7 @@ pub fn lininh<F>(
                     for i in 1..=ii1 as usize {
                         let mut r = w[ix(i, i, iw)];
                         if r == 0.0_f64 {
-                            return;
+                            return Ok(());
                         }
                         r = -1.0_f64 / r;
                         let i1 = i + 1;
@@ -588,8 +663,8 @@ pub fn lininh<F>(
                             let mut js = j;
                             let mut is = i;
                             for _l in 1..=ig {
-                                y[(n - 1) * iy + js - 1] +=
-                                    rj * y[(n - 1) * iy + is - 1];
+                                y[yc(n) * iy + js - 1] +=
+                                    rj * y[yc(n) * iy + is - 1];
                                 js += ii;
                                 is += ii;
                             }
@@ -602,27 +677,26 @@ pub fn lininh<F>(
                     i -= 1;
                     let mut r = w[ix(i, i, iw)];
                     if r == 0.0_f64 {
-                        return;
+                        return Ok(());
                     }
                     r = 1.0_f64 / r;
                     let mut is = i;
                     let i1 = i + 1;
                     for _l in 1..=ig {
-                        let mut sum = y[(n - 1) * iy + is - 1];
+                        let mut sum = y[yc(n) * iy + is - 1];
                         if i < ii {
                             let mut j1 = is;
                             for j in i1..=ii {
                                 j1 += 1;
-                                sum -=
-                                    w[ix(i, j, iw)] * y[(n - 1) * iy + j1 - 1];
+                                sum -= w[ix(i, j, iw)] * y[yc(n) * iy + j1 - 1];
                             }
                         }
-                        y[(n - 1) * iy + is - 1] = r * sum;
+                        y[yc(n) * iy + is - 1] = r * sum;
                         is += ii;
                     }
                 }
                 if nc == nn {
-                    return;
+                    return Ok(());
                 }
             }
             first = false;
@@ -631,7 +705,7 @@ pub fn lininh<F>(
             n += isn;
             nc += 1;
             let x1 = x2;
-            x2 = x[n - 1];
+            x2 = x[xc(n)];
             dx = 0.5_f64 * (x1 - x2);
             let mut kg: usize = 0;
             for _l in 1..=ig {
@@ -639,11 +713,10 @@ pub fn lininh<F>(
                     let k = kg + i;
                     let mut sum = 0.0_f64;
                     for j in 1..=ii {
-                        sum +=
-                            fd[ix(i, j, ifd)] * y[(n1 - 1) * iy + kg + j - 1];
+                        sum += fd[ix(i, j, ifd)] * y[yc(n1) * iy + kg + j - 1];
                     }
-                    y[(n - 1) * iy + k - 1] =
-                        y[(n1 - 1) * iy + k - 1] - dx * (sum + finh[k - 1]);
+                    y[yc(n) * iy + k - 1] =
+                        y[yc(n1) * iy + k - 1] - dx * (sum + finh[k - 1]);
                 }
                 kg += ii;
             }
@@ -655,7 +728,7 @@ pub fn lininh<F>(
             }
             // test for linear dependence (lininh.new.d.f:226-257)
             for i in 1..=iig {
-                y1[i - 1] = y[(n1 - 1) * iy + i - 1];
+                y1[i - 1] = y[yc(n1) * iy + i - 1];
             }
             let mut aym = 0.0_f64;
             let mut im: usize = 0;
@@ -693,12 +766,13 @@ pub fn lininh<F>(
             // (lininh.new.d.f:259-270)
             let mut aym = 0.0_f64;
             for i in 1..=ii {
-                y1[i - 1] = y[i + ii - 1] - *r21 * y[i - 1];
+                y1[i - 1] =
+                    y[yc(1) * iy + i + ii - 1] - *r21 * y[yc(1) * iy + i - 1];
                 aym = fmax(aym, y1[i - 1].abs());
             }
             aym = 1.0_f64 / aym;
             for i in 1..=ii {
-                y[ii + i - 1] = aym * y1[i - 1];
+                y[yc(1) * iy + ii + i - 1] = aym * y1[i - 1];
             }
             continue 'restart;
         }

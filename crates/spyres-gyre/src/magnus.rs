@@ -27,6 +27,44 @@ fn gl6_c_i() -> [f64; 3] {
     [0.5 - r, 0.5, 0.5 + r]
 }
 
+/// `c/q` with real `c` and `q = -qp` as the reference build compiles
+/// `lambda(2) = c/q` in `eigen_decompose_2_r_` (`linalg_m.fypp:378`): the
+/// negation is folded into the Smith division of `c` by `qp`, with the
+/// branch on `|Im qp| > |Re qp|` (`comisd`/`ja` at `linalg_m.o`
+/// `eigen_decompose_r_+0x11e2` and `+0x11ef`), the numerators `(r*(-0) - c, r*c)` and
+/// `(-c*r, c + (-0)*r)` of the two branches (`+0x11f5..0x1238`,
+/// `+0x1530..0x1578`) and the divisor `Re qp + Im qp * r`.
+fn real_div_neg(c: f64, qp: Cplx) -> Cplx {
+    if qp.im.abs() > qp.re.abs() {
+        let r = qp.re / qp.im;
+        let den = qp.im + qp.re * r;
+        Cplx::new((-c * r) / den, (-0.0 * r + c) / den)
+    } else {
+        let r = qp.im / qp.re;
+        let den = qp.re + qp.im * r;
+        Cplx::new((r * -0.0 - c) / den, (r * c) / den)
+    }
+}
+
+/// `c/q` with complex `c` and `q = -qp` as the reference build compiles
+/// `lambda(2) = c/q` in `eigen_decompose_2_c_` (`linalg_m.fypp:378`): the
+/// negation is folded into the Smith division by `qp`, with the numerators
+/// `((-ci)*r - cr, (-ci) - (-cr)*r)` for `|Im qp| <= |Re qp|` (`linalg_m.o`
+/// `eigen_decompose_c_+0x107c..0x10ce`) and `((-cr)*r - ci, (-ci)*r + cr)`
+/// otherwise (`+0x1370..0x13bd`), `r` and the divisor as in
+/// [`real_div_neg`].
+fn cplx_div_neg(c: Cplx, qp: Cplx) -> Cplx {
+    if qp.im.abs() > qp.re.abs() {
+        let r = qp.re / qp.im;
+        let den = qp.im + qp.re * r;
+        Cplx::new(((-c.re) * r - c.im) / den, ((-c.im) * r + c.re) / den)
+    } else {
+        let r = qp.im / qp.re;
+        let den = qp.re + r * qp.im;
+        Cplx::new(((-c.im) * r - c.re) / den, ((-c.im) - (-c.re) * r) / den)
+    }
+}
+
 /// Closed-form eigendecomposition of a `2 x 2` column-major real matrix
 /// (`eigen_decompose_2_r_`, `linalg_m.fypp:332-416`).
 #[must_use]
@@ -35,13 +73,18 @@ pub fn eigen_decompose_2_r(a: &[f64; 4]) -> ([Cplx; 2], [Cplx; 4], [Cplx; 4]) {
     let b = -a[0] - a[3];
     let c_det = a[0] * a[3] - a[2] * a[1];
     let s = sqrt_c(Cplx::new(b * b - 4.0 * c_det, 0.0));
-    let q = Cplx::real_mul(-0.5, c(b) + Cplx::real_mul(1.0_f64.copysign(b), s));
-    let lambda = [q, c(c_det) / q];
+    // q = -0.5_RD*(...) is -(0.5*(...)): the widened product, then the sign
+    // flip (xorpd .LC1 after the mulsd chain, linalg_m.o eigen_decompose_r_
+    // +0x1181..0x11c8)
+    let qp = Cplx::real_mul(0.5, c(b) + Cplx::real_mul(1.0_f64.copysign(b), s));
+    let q = -qp;
+    let lambda = [q, real_div_neg(c_det, qp)];
 
     let mut vl = [c(a[1]), c(a[1]), lambda[0] - c(a[0]), lambda[1] - c(a[0])];
     let vr = [c(a[2]), lambda[0] - c(a[0]), c(a[2]), lambda[1] - c(a[0])];
     for i in 0..2 {
-        let norm = vl[i] * vr[2 * i] + vl[i + 2] * vr[2 * i + 1];
+        let norm =
+            Cplx::new(0.0, 0.0) + vl[i] * vr[2 * i] + vl[i + 2] * vr[2 * i + 1];
         vl[i] = vl[i] / norm;
         vl[i + 2] = vl[i + 2] / norm;
     }
@@ -56,13 +99,17 @@ pub fn eigen_decompose_2_c(a: &[Cplx; 4]) -> ([Cplx; 2], [Cplx; 4], [Cplx; 4]) {
     let c_det = a[0] * a[3] - a[2] * a[1];
     let s = sqrt_c(b.powi2() - Cplx::real_mul(4.0, c_det));
     let sgn = 1.0_f64.copysign((b.conj() * s).re);
-    let q = Cplx::real_mul(-0.5, b + Cplx::real_mul(sgn, s));
-    let lambda = [q, c_det / q];
+    // As the real case: -(0.5*(...)) (xorpd .LC29 after the mulpd by
+    // .LC34/.LC35, linalg_m.o eigen_decompose_c_ +0x1010..0x1051)
+    let qp = Cplx::real_mul(0.5, b + Cplx::real_mul(sgn, s));
+    let q = -qp;
+    let lambda = [q, cplx_div_neg(c_det, qp)];
 
     let mut vl = [a[1], a[1], lambda[0] - a[0], lambda[1] - a[0]];
     let vr = [a[2], lambda[0] - a[0], a[2], lambda[1] - a[0]];
     for i in 0..2 {
-        let norm = vl[i] * vr[2 * i] + vl[i + 2] * vr[2 * i + 1];
+        let norm =
+            Cplx::new(0.0, 0.0) + vl[i] * vr[2 * i] + vl[i + 2] * vr[2 * i + 1];
         vl[i] = vl[i] / norm;
         vl[i + 2] = vl[i + 2] / norm;
     }
@@ -293,7 +340,10 @@ fn magnus_blocks(
         let e = s + n_e;
         zcopy(n_e, &v_r[s..e], 1, &mut v_pos[s..e], 1);
         if lambda[i].re >= 0.0 {
-            let arg = (-lambda[i]).mul_real(dx);
+            // exp(-lambda(i)*dx) = -(lambda*dx): complex product, then sign flip
+            // (xorpd .LC15 after the widened multiply, magnus_diff_m.o
+            // build_ct_+0x784, build_rt_+0x813)
+            let arg = -lambda[i].mul_real(dx);
             zscal(n_e, exp_c(arg), &mut v_pos[s..e], 1);
         }
     }
