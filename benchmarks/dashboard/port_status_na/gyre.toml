@@ -179,3 +179,1479 @@ routine = "xi_r"
 parent = ""
 category = "stub"
 reason = "USE_GYRE=NO compile-time dummy stub procedure; Spyres always links the Rust GYRE engine and does not emit no-op stub modules."
+
+[[na]]
+upstream_path = "gyre/gyre/src/interp/cubic_interp_m.fypp"
+routine = "read_${S}$_"
+parent = ""
+first = 139
+last = 160
+category = "fortran_io"
+reason = "Reads/writes the interpolant to HDF5 for GYRE checkpoint files; no MESA run does file I/O of interpolants."
+
+[[na]]
+upstream_path = "gyre/gyre/src/interp/cubic_interp_m.fypp"
+routine = "write_${S}$_"
+parent = ""
+first = 164
+last = 181
+category = "fortran_io"
+reason = "Reads/writes the interpolant to HDF5 for GYRE checkpoint files; no MESA run does file I/O of interpolants."
+
+[[na]]
+upstream_path = "gyre/gyre/src/interp/linear_interp_m.fypp"
+routine = "read_${S}$_"
+parent = ""
+first = 116
+last = 135
+category = "fortran_io"
+reason = "Reads/writes the interpolant to HDF5 for GYRE checkpoint files; no MESA run does file I/O of interpolants."
+
+[[na]]
+upstream_path = "gyre/gyre/src/interp/linear_interp_m.fypp"
+routine = "write_${S}$_"
+parent = ""
+first = 139
+last = 155
+category = "fortran_io"
+reason = "Reads/writes the interpolant to HDF5 for GYRE checkpoint files; no MESA run does file I/O of interpolants."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/amdl_file_m.fypp"
+routine = "read_amdl_model"
+parent = ""
+first = 50
+last = 176
+category = "fortran_io"
+reason = "Reads the AMDL (ADIPLS) model file format; MESA hands GYRE its model through set_model/init_mesa_model, never a file."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "anapoly_0_model_t_"
+parent = ""
+first = 89
+last = 145
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "theta_"
+parent = ""
+first = 149
+last = 171
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "dtheta_"
+parent = ""
+first = 175
+last = 189
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "coeff"
+parent = ""
+first = 193
+last = 230
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "coeff_V_2_"
+parent = ""
+first = 234
+last = 269
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "coeff_As_"
+parent = ""
+first = 273
+last = 301
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "coeff_U_D"
+parent = ""
+first = 305
+last = 319
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "dcoeff"
+parent = ""
+first = 323
+last = 360
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "dcoeff_V_2_"
+parent = ""
+first = 364
+last = 399
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "dcoeff_As_"
+parent = ""
+first = 403
+last = 438
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "is_defined"
+parent = ""
+first = 442
+last = 463
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "is_vacuum"
+parent = ""
+first = 467
+last = 487
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "Delta_p"
+parent = ""
+first = 491
+last = 500
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "Delta_g"
+parent = ""
+first = 504
+last = 514
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_0_model_m.fypp"
+routine = "grid"
+parent = ""
+first = 518
+last = 531
+category = "dead_code"
+reason = "Analytic polytrope (n=0) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "anapoly_1_model_t_"
+parent = ""
+first = 94
+last = 170
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "eval_func_"
+parent = "anapoly_1_model_t_"
+first = 156
+last = 168
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "theta_"
+parent = ""
+first = 174
+last = 200
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "dtheta_"
+parent = ""
+first = 204
+last = 222
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "coeff"
+parent = ""
+first = 226
+last = 263
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "coeff_V_2_"
+parent = ""
+first = 267
+last = 302
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "coeff_As_"
+parent = ""
+first = 306
+last = 334
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "coeff_U_"
+parent = ""
+first = 338
+last = 369
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "coeff_c_1_"
+parent = ""
+first = 373
+last = 402
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "coeff_U_D"
+parent = ""
+first = 406
+last = 424
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "dcoeff"
+parent = ""
+first = 428
+last = 465
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "dcoeff_V_2_"
+parent = ""
+first = 469
+last = 504
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "dcoeff_As_"
+parent = ""
+first = 508
+last = 543
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "dcoeff_U_"
+parent = ""
+first = 547
+last = 582
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "dcoeff_c_1_"
+parent = ""
+first = 586
+last = 600
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "is_defined"
+parent = ""
+first = 604
+last = 625
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "is_vacuum"
+parent = ""
+first = 629
+last = 649
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "Delta_p"
+parent = ""
+first = 653
+last = 662
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "Delta_g"
+parent = ""
+first = 666
+last = 676
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_1_model_m.fypp"
+routine = "grid"
+parent = ""
+first = 680
+last = 693
+category = "dead_code"
+reason = "Analytic polytrope (n=1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "anapoly_5_1_model_t_"
+parent = ""
+first = 103
+last = 171
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "solve_struct_"
+parent = ""
+first = 175
+last = 290
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "theta_"
+parent = ""
+first = 294
+last = 333
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "dtheta_"
+parent = ""
+first = 337
+last = 376
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "coeff"
+parent = ""
+first = 380
+last = 417
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "coeff_V_2_"
+parent = ""
+first = 421
+last = 469
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "coeff_As_"
+parent = ""
+first = 473
+last = 515
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "coeff_U_"
+parent = ""
+first = 519
+last = 557
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "coeff_c_1_"
+parent = ""
+first = 561
+last = 585
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "coeff_U_D"
+parent = ""
+first = 589
+last = 629
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "dcoeff"
+parent = ""
+first = 633
+last = 670
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "dcoeff_V_2_"
+parent = ""
+first = 674
+last = 722
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "dcoeff_As_"
+parent = ""
+first = 726
+last = 774
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "dcoeff_U_"
+parent = ""
+first = 778
+last = 826
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "dcoeff_c_1_"
+parent = ""
+first = 830
+last = 844
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "mu_"
+parent = ""
+first = 848
+last = 878
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "is_defined"
+parent = ""
+first = 882
+last = 903
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "is_vacuum"
+parent = ""
+first = 907
+last = 923
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "Delta_p"
+parent = ""
+first = 927
+last = 936
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "Delta_g"
+parent = ""
+first = 940
+last = 950
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_1_model_m.fypp"
+routine = "grid"
+parent = ""
+first = 954
+last = 967
+category = "dead_code"
+reason = "Analytic polytrope (n=5, Gamma_1) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "anapoly_5_model_t_"
+parent = ""
+first = 93
+last = 149
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "theta_"
+parent = ""
+first = 153
+last = 175
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "dtheta_"
+parent = ""
+first = 179
+last = 193
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "coeff"
+parent = ""
+first = 197
+last = 234
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "coeff_V_2_"
+parent = ""
+first = 238
+last = 273
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "coeff_As_"
+parent = ""
+first = 277
+last = 305
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "coeff_U_"
+parent = ""
+first = 309
+last = 340
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "coeff_c_1_"
+parent = ""
+first = 344
+last = 373
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "coeff_U_D"
+parent = ""
+first = 377
+last = 397
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "dcoeff"
+parent = ""
+first = 401
+last = 438
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "dcoeff_V_2_"
+parent = ""
+first = 442
+last = 477
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "dcoeff_As_"
+parent = ""
+first = 481
+last = 516
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "dcoeff_U_"
+parent = ""
+first = 520
+last = 555
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "dcoeff_c_1_"
+parent = ""
+first = 559
+last = 573
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "is_defined"
+parent = ""
+first = 577
+last = 598
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "is_vacuum"
+parent = ""
+first = 602
+last = 622
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "Delta_p"
+parent = ""
+first = 626
+last = 635
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "Delta_g"
+parent = ""
+first = 639
+last = 649
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/anapoly_5_model_m.fypp"
+routine = "grid"
+parent = ""
+first = 653
+last = 666
+category = "dead_code"
+reason = "Analytic polytrope (n=5) model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/b3_file_m.fypp"
+routine = "read_b3_model"
+parent = ""
+first = 50
+last = 243
+category = "fortran_io"
+reason = "Reads the B3 model file format; MESA hands GYRE its model through set_model/init_mesa_model, never a file."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/famdl_file_m.fypp"
+routine = "read_famdl_model"
+parent = ""
+first = 50
+last = 172
+category = "fortran_io"
+reason = "Reads the FAMDL model file format; MESA hands GYRE its model through set_model/init_mesa_model, never a file."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/fgong_file_m.fypp"
+routine = "read_fgong_model"
+parent = ""
+first = 51
+last = 225
+category = "fortran_io"
+reason = "Reads the FGONG model file format; MESA hands GYRE its model through set_model/init_mesa_model, never a file."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/gsm_file_m.fypp"
+routine = "read_gsm_model"
+parent = ""
+first = 51
+last = 200
+category = "fortran_io"
+reason = "Reads GYRE HDF5 stellar-model (GSM) files; no MESA run loads a model file into GYRE."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/gsm_file_m.fypp"
+routine = "read_gsm_data"
+parent = ""
+first = 204
+last = 454
+category = "fortran_io"
+reason = "Reads GYRE HDF5 stellar-model (GSM) files; no MESA run loads a model file into GYRE."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/gsm_file_m.fypp"
+routine = "read_gsm_data_v0_00_"
+parent = "read_gsm_data"
+first = 294
+last = 327
+category = "fortran_io"
+reason = "Reads GYRE HDF5 stellar-model (GSM) files; no MESA run loads a model file into GYRE."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/gsm_file_m.fypp"
+routine = "read_gsm_data_v1_00_"
+parent = "read_gsm_data"
+first = 329
+last = 364
+category = "fortran_io"
+reason = "Reads GYRE HDF5 stellar-model (GSM) files; no MESA run loads a model file into GYRE."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/gsm_file_m.fypp"
+routine = "read_gsm_data_v1_10_"
+parent = "read_gsm_data"
+first = 366
+last = 401
+category = "fortran_io"
+reason = "Reads GYRE HDF5 stellar-model (GSM) files; no MESA run loads a model file into GYRE."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/gsm_file_m.fypp"
+routine = "read_gsm_data_v1_20_"
+parent = "read_gsm_data"
+first = 403
+last = 438
+category = "fortran_io"
+reason = "Reads GYRE HDF5 stellar-model (GSM) files; no MESA run loads a model file into GYRE."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "hom_model_t_"
+parent = ""
+first = 82
+last = 129
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "coeff"
+parent = ""
+first = 133
+last = 170
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "coeff_V_2_"
+parent = ""
+first = 174
+last = 192
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "coeff_As_"
+parent = ""
+first = 196
+last = 210
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "coeff_U_D"
+parent = ""
+first = 214
+last = 228
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "dcoeff"
+parent = ""
+first = 232
+last = 269
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "dcoeff_V_2_"
+parent = ""
+first = 273
+last = 291
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "dcoeff_As_"
+parent = ""
+first = 295
+last = 309
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "is_defined"
+parent = ""
+first = 313
+last = 334
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "is_vacuum"
+parent = ""
+first = 338
+last = 354
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "Delta_p"
+parent = ""
+first = 358
+last = 373
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "Delta_g"
+parent = ""
+first = 377
+last = 393
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/hom_model_m.fypp"
+routine = "grid"
+parent = ""
+first = 397
+last = 410
+category = "dead_code"
+reason = "Homogeneous-sphere analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/losc_file_m.fypp"
+routine = "read_losc_model"
+parent = ""
+first = 50
+last = 177
+category = "fortran_io"
+reason = "Reads the LOSC model file format; MESA hands GYRE its model through set_model/init_mesa_model, never a file."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/model_factory_m.fypp"
+routine = "model_t_"
+parent = ""
+first = 69
+last = 145
+category = "dead_code"
+reason = "Dispatches model_type/file_format of the standalone gyre executable to the file readers and analytic models; gyre_mesa_m builds its evol_model_t through init_mesa_model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/osc_file_m.fypp"
+routine = "read_osc_model"
+parent = ""
+first = 50
+last = 287
+category = "fortran_io"
+reason = "Reads the OSC model file format and builds its model type; MESA hands GYRE its model through set_model, never a file."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_file_m.fypp"
+routine = "read_parfait_model"
+parent = ""
+first = 47
+last = 79
+category = "fortran_io"
+reason = "Reads the PARFAIT analytic-model file format; no MESA run builds a PARFAIT model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_file_m.fypp"
+routine = "read_parfait_data"
+parent = ""
+first = 83
+last = 168
+category = "fortran_io"
+reason = "Reads the PARFAIT analytic-model file format; no MESA run builds a PARFAIT model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_file_m.fypp"
+routine = "read_parfait_data_v1_00_"
+parent = "read_parfait_data"
+first = 147
+last = 166
+category = "fortran_io"
+reason = "Reads the PARFAIT analytic-model file format; no MESA run builds a PARFAIT model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "parfait_model_t_"
+parent = ""
+first = 94
+last = 193
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "coeff"
+parent = ""
+first = 197
+last = 230
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "coeff_V_2_"
+parent = ""
+first = 234
+last = 294
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "coeff_As_"
+parent = ""
+first = 298
+last = 312
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "coeff_U_"
+parent = ""
+first = 316
+last = 334
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "coeff_c_1_"
+parent = ""
+first = 338
+last = 387
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "coeff_Gamma_1_"
+parent = ""
+first = 391
+last = 408
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "dcoeff"
+parent = ""
+first = 412
+last = 445
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "dcoeff_V_2_"
+parent = ""
+first = 449
+last = 463
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "dcoeff_As_"
+parent = ""
+first = 467
+last = 481
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "dcoeff_U_"
+parent = ""
+first = 485
+last = 500
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "dcoeff_c_1_"
+parent = ""
+first = 504
+last = 519
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "is_defined"
+parent = ""
+first = 523
+last = 544
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "is_vacuum"
+parent = ""
+first = 548
+last = 566
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "Delta_p"
+parent = ""
+first = 570
+last = 585
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "Delta_g"
+parent = ""
+first = 589
+last = 605
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfait_model_m.fypp"
+routine = "grid"
+parent = ""
+first = 609
+last = 622
+category = "dead_code"
+reason = "PARFAIT analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfaitd_file_m.fypp"
+routine = "read_parfaitd_model"
+parent = ""
+first = 48
+last = 83
+category = "fortran_io"
+reason = "Reads the PARFAITD analytic-model file format; no MESA run builds a PARFAITD model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfaitd_file_m.fypp"
+routine = "read_parfaitd_data"
+parent = ""
+first = 87
+last = 177
+category = "fortran_io"
+reason = "Reads the PARFAITD analytic-model file format; no MESA run builds a PARFAITD model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfaitd_file_m.fypp"
+routine = "read_parfaitd_data_v1_00_"
+parent = "read_parfaitd_data"
+first = 156
+last = 175
+category = "fortran_io"
+reason = "Reads the PARFAITD analytic-model file format; no MESA run builds a PARFAITD model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfaitd_model_m.fypp"
+routine = "parfaitd_model_t_"
+parent = ""
+first = 67
+last = 85
+category = "dead_code"
+reason = "PARFAITD analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfaitd_model_m.fypp"
+routine = "M_r"
+parent = ""
+first = 89
+last = 103
+category = "dead_code"
+reason = "PARFAITD analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfaitd_model_m.fypp"
+routine = "P"
+parent = ""
+first = 107
+last = 122
+category = "dead_code"
+reason = "PARFAITD analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/parfaitd_model_m.fypp"
+routine = "rho"
+parent = ""
+first = 126
+last = 140
+category = "dead_code"
+reason = "PARFAITD analytic model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_file_m.fypp"
+routine = "read_poly_model"
+parent = ""
+first = 50
+last = 117
+category = "fortran_io"
+reason = "Reads a GYRE polytrope HDF5 file and builds its model type; no MESA run uses a polytropic model."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "poly_model_t_"
+parent = ""
+first = 102
+last = 251
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "theta_"
+parent = ""
+first = 255
+last = 269
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "theta_pri_"
+parent = ""
+first = 273
+last = 287
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "dtheta_dx_"
+parent = ""
+first = 291
+last = 305
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "dtheta_pri_dx_"
+parent = ""
+first = 309
+last = 323
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "mu_"
+parent = ""
+first = 327
+last = 348
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "dmu_"
+parent = ""
+first = 352
+last = 397
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "coeff"
+parent = ""
+first = 401
+last = 438
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "coeff_V_2_"
+parent = ""
+first = 442
+last = 477
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "coeff_As_"
+parent = ""
+first = 481
+last = 509
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "coeff_U_"
+parent = ""
+first = 513
+last = 546
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "coeff_c_1_"
+parent = ""
+first = 550
+last = 572
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "coeff_U_D"
+parent = ""
+first = 576
+last = 621
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "dcoeff"
+parent = ""
+first = 625
+last = 662
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "dcoeff_V_2_"
+parent = ""
+first = 666
+last = 729
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "dcoeff_As_"
+parent = ""
+first = 733
+last = 748
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "dcoeff_U_"
+parent = ""
+first = 752
+last = 803
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "dcoeff_c_1_"
+parent = ""
+first = 807
+last = 829
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "is_defined"
+parent = ""
+first = 833
+last = 854
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "is_vacuum"
+parent = ""
+first = 858
+last = 878
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "Delta_p"
+parent = ""
+first = 882
+last = 939
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "Delta_g"
+parent = ""
+first = 943
+last = 999
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/poly_model_m.fypp"
+routine = "grid"
+parent = ""
+first = 1003
+last = 1016
+category = "dead_code"
+reason = "Numerical polytrope model of the standalone gyre executable; no MESA run builds it."
+
+[[na]]
+upstream_path = "gyre/gyre/src/model/wdec_file_m.fypp"
+routine = "read_wdec_model"
+parent = ""
+first = 50
+last = 239
+category = "fortran_io"
+reason = "Reads the WDEC model file format; MESA hands GYRE its model through set_model/init_mesa_model, never a file."
+
+[[na]]
+upstream_path = "gyre/gyre/src/par/orbit_par_m.fypp"
+routine = "read_orbit_par"
+parent = ""
+first = 51
+last = 117
+category = "fortran_io"
+reason = "Reads the &orbit namelist for tidal forcing; gyre_mesa_m.init reads no orbit group."
+
+[[na]]
+upstream_path = "gyre/gyre/src/par/out_par_m.fypp"
+routine = "read_out_par"
+parent = ""
+first = 63
+last = 178
+category = "fortran_io"
+reason = "Reads the &ad_output/&nad_output output namelists of the standalone gyre executable; gyre_mesa_m returns modes through user_sub and reads no output group."
+
+[[na]]
+upstream_path = "gyre/gyre/src/par/tide_par_m.fypp"
+routine = "read_tide_par"
+parent = ""
+first = 57
+last = 144
+category = "fortran_io"
+reason = "Reads the &tide namelist for tidal forcing; gyre_mesa_m.init reads no tide group."
+
+[[na]]
+upstream_path = "gyre/gyre/src/poly/lane_emden_m.fypp"
+routine = "solve_lane_emden"
+parent = ""
+first = 46
+last = 320
+category = "dead_code"
+reason = "Lane-Emden solver used only by the polytrope models of the standalone gyre executable."
+
+[[na]]
+upstream_path = "gyre/gyre/src/poly/lane_emden_m.fypp"
+routine = "lane_emden_rhs_"
+parent = "solve_lane_emden"
+first = 251
+last = 271
+category = "dead_code"
+reason = "Lane-Emden solver used only by the polytrope models of the standalone gyre executable."
+
+[[na]]
+upstream_path = "gyre/gyre/src/poly/lane_emden_m.fypp"
+routine = "lane_emden_jac_"
+parent = "solve_lane_emden"
+first = 275
+last = 297
+category = "dead_code"
+reason = "Lane-Emden solver used only by the polytrope models of the standalone gyre executable."
+
+[[na]]
+upstream_path = "gyre/gyre/src/poly/lane_emden_m.fypp"
+routine = "lane_emden_constr_"
+parent = "solve_lane_emden"
+first = 301
+last = 318
+category = "dead_code"
+reason = "Lane-Emden solver used only by the polytrope models of the standalone gyre executable."

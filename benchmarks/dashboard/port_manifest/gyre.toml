@@ -749,15 +749,17 @@ module = "gyre"
 upstream_lines = 369
 upstream_sha256 = "167815c4d2bf5e8ea4189d850d1b855e4b1284ce2fc1d52e26353637e5c6e205"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/model.rs"]
-routine_map_partial = ["cubic_interp_${S}$_", "dphi_dt_", "dpsi_dt_", "eval_df_dx_${S}$_", "eval_f_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Real (rt) CubicInterp constructor, Hermite basis evaluators, and eval_f/eval_df_dx; complex (ct) overloads, eval_derivs wrapper, HDF5 read/write, and get_x_min/max are unported."
+spyres_files = ["crates/spyres-gyre/src/interp.rs"]
+notes = "First pass of the mass port (#1301): rt and ct instantiations through the Scalar trait. The HDF5 read/write routines are declared not applicable. Not yet checked against replay oracles."
 [files.routine_map]
-"cubic_interp_${S}$_" = "crates/spyres-gyre/src/model.rs::CubicInterp::new"
-"dphi_dt_" = "crates/spyres-gyre/src/model.rs::dphi_dt_0+dphi_dt_1"
-"dpsi_dt_" = "crates/spyres-gyre/src/model.rs::dpsi_dt_0+dpsi_dt_1"
-"eval_df_dx_${S}$_" = "crates/spyres-gyre/src/model.rs::CubicInterp::eval_df_dx+CubicInterp::bracket"
-"eval_f_${S}$_" = "crates/spyres-gyre/src/model.rs::CubicInterp::eval_f+CubicInterp::bracket"
+"cubic_interp_${S}$_" = "crates/spyres-gyre/src/interp.rs::CubicInterp::new"
+"cubic_interp_${S}$_eval_derivs_" = "crates/spyres-gyre/src/interp.rs::CubicInterp::new_eval_derivs"
+"dphi_dt_" = "crates/spyres-gyre/src/interp.rs::dphi_dt_"
+"dpsi_dt_" = "crates/spyres-gyre/src/interp.rs::dpsi_dt_"
+"eval_df_dx_${S}$_" = "crates/spyres-gyre/src/interp.rs::CubicInterp::eval_df_dx"
+"eval_f_${S}$_" = "crates/spyres-gyre/src/interp.rs::CubicInterp::eval_f"
+"get_x_max_${S}$_" = "crates/spyres-gyre/src/interp.rs::CubicInterp::get_x_max"
+"get_x_min_${S}$_" = "crates/spyres-gyre/src/interp.rs::CubicInterp::get_x_min"
 
 [[files]]
 upstream_path = "gyre/gyre/src/interp/deriv_m.fypp"
@@ -765,12 +767,13 @@ module = "gyre"
 upstream_lines = 272
 upstream_sha256 = "118e9c2d5cd67f978af1496712dc2c6012fc08f5024112d1bb43bddda5c4f43c"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/model.rs"]
-routine_map_partial = ["deriv_${S}$_", "deriv_mono_r_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Steffen monotone cubic derivative (deriv_mono_r_) dispatched in EvolBuilder::commit; SPLINE and FINDIFF return Unported."
+spyres_files = ["crates/spyres-gyre/src/interp.rs", "crates/spyres-gyre/src/lapack/gtsv.rs"]
+notes = "First pass of the mass port (#1301): rt and ct instantiations; the tridiagonal solve of SPLINE is a transcription of reference LAPACK 3.12.0 dgtsv/zgtsv that was not compared with the SDK object. Not yet checked against replay oracles."
 [files.routine_map]
-"deriv_${S}$_" = "crates/spyres-gyre/src/model.rs::EvolBuilder::commit"
-"deriv_mono_r_" = "crates/spyres-gyre/src/model.rs::deriv_mono"
+"deriv_${S}$_" = "crates/spyres-gyre/src/interp.rs::deriv"
+"deriv_findiff_${S}$_" = "crates/spyres-gyre/src/interp.rs::deriv_findiff_"
+"deriv_mono_r_" = "crates/spyres-gyre/src/interp.rs::deriv_mono_r_"
+"deriv_spline_${S}$_" = "crates/spyres-gyre/src/interp.rs::deriv_spline_"
 
 [[files]]
 upstream_path = "gyre/gyre/src/interp/interp_m.fypp"
@@ -785,8 +788,15 @@ upstream_path = "gyre/gyre/src/interp/linear_interp_m.fypp"
 module = "gyre"
 upstream_lines = 275
 upstream_sha256 = "711119d79e9e506c87f57f0f2f56c9d6ca675727017d3a69586257e682143749"
-status = "absent"
-notes = "not ported (#170)"
+status = "partial"
+spyres_files = ["crates/spyres-gyre/src/interp.rs"]
+notes = "First pass of the mass port (#1301): rt and ct instantiations. eval_df_dx reads an unset j upstream (linear_interp_m.fypp:257), so interior abscissae return an explicit error. The HDF5 read/write routines are declared not applicable."
+[files.routine_map]
+"eval_df_dx_${S}$_" = "crates/spyres-gyre/src/interp.rs::LinearInterp::eval_df_dx"
+"eval_f_${S}$_" = "crates/spyres-gyre/src/interp.rs::LinearInterp::eval_f"
+"get_x_max_${S}$_" = "crates/spyres-gyre/src/interp.rs::LinearInterp::get_x_max"
+"get_x_min_${S}$_" = "crates/spyres-gyre/src/interp.rs::LinearInterp::get_x_min"
+"linear_interp_${S}$_" = "crates/spyres-gyre/src/interp.rs::LinearInterp::new"
 
 [[files]]
 upstream_path = "gyre/gyre/src/lib/gyre_m.fypp"
@@ -1068,20 +1078,26 @@ module = "gyre"
 upstream_lines = 790
 upstream_sha256 = "e88f70d3a66fce13087cd370837c75221752239e42211ea839c30ab87a09efa6"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/model.rs"]
-routine_map_partial = ["Delta_g", "Delta_p", "coeff", "commit", "commit::cubic_interp_", "dcoeff", "define", "evol_model_t_", "is_defined", "is_vacuum"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). EvolBuilder/EvolModel with CUBIC interpolation; repair_coeff_ (repair_As=true), linear_interp_, M_r/P/rho/T physical accessors, and grid() method (gr is a pub field) are unported."
+spyres_files = ["crates/spyres-gyre/src/model.rs", "crates/spyres-gyre/src/interp.rs"]
+notes = "First pass of the mass port (#1301): every routine transcribed. EvolBuilder holds the pre-commit state of evol_model_t; the committed EvolModel keeps the interpolants (LINEAR and CUBIC, deriv_type MONO, SPLINE or FINDIFF). Not yet checked against replay oracles."
 [files.routine_map]
-"Delta_g" = "crates/spyres-gyre/src/model.rs::delta_g"
-"Delta_p" = "crates/spyres-gyre/src/model.rs::delta_p"
-"coeff" = "crates/spyres-gyre/src/model.rs::coeff"
-"commit" = "crates/spyres-gyre/src/model.rs::commit"
-"commit::cubic_interp_" = "crates/spyres-gyre/src/model.rs::commit+interp_for"
-"dcoeff" = "crates/spyres-gyre/src/model.rs::dcoeff"
-"define" = "crates/spyres-gyre/src/model.rs::define"
+"Delta_g" = "crates/spyres-gyre/src/model.rs::EvolModel::delta_g"
+"Delta_p" = "crates/spyres-gyre/src/model.rs::EvolModel::delta_p"
+"M_r" = "crates/spyres-gyre/src/model.rs::EvolModel::m_r"
+"P" = "crates/spyres-gyre/src/model.rs::EvolModel::p"
+"T" = "crates/spyres-gyre/src/model.rs::EvolModel::t"
+"coeff" = "crates/spyres-gyre/src/model.rs::EvolModel::coeff"
+"commit" = "crates/spyres-gyre/src/model.rs::EvolBuilder::commit"
+"commit::cubic_interp_" = "crates/spyres-gyre/src/model.rs::EvolBuilder::commit"
+"commit::linear_interp_" = "crates/spyres-gyre/src/model.rs::EvolBuilder::commit"
+"dcoeff" = "crates/spyres-gyre/src/model.rs::EvolModel::dcoeff"
+"define" = "crates/spyres-gyre/src/model.rs::EvolBuilder::define"
 "evol_model_t_" = "crates/spyres-gyre/src/model.rs::EvolBuilder::new"
-"is_defined" = "crates/spyres-gyre/src/model.rs::is_defined"
-"is_vacuum" = "crates/spyres-gyre/src/model.rs::is_vacuum"
+"grid" = "crates/spyres-gyre/src/model.rs::EvolModel::grid"
+"is_defined" = "crates/spyres-gyre/src/model.rs::EvolModel::is_defined"
+"is_vacuum" = "crates/spyres-gyre/src/model.rs::EvolModel::is_vacuum"
+"repair_coeff_" = "crates/spyres-gyre/src/model.rs::repair_coeff_"
+"rho" = "crates/spyres-gyre/src/model.rs::EvolModel::rho"
 
 [[files]]
 upstream_path = "gyre/gyre/src/model/famdl_file_m.fypp"
@@ -1130,11 +1146,14 @@ upstream_lines = 513
 upstream_sha256 = "aeaf503bc11cc5cbf9e9b085889a746417edaed541b149e6f095989374ddd2e2"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/model.rs"]
-routine_map_partial = ["init_mesa_model", "init_mesa_model::extract_data_v1_0X_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). In-memory MESA pulsation data ingestion for versions 100/101 (EvolModel::from_mesa); read_mesa_model (disk I/O) and versions 0.01/0.19/1.20 return Unported."
+notes = "First pass of the mass port (#1301): read_mesa_model takes the file contents (opening the file is file I/O) and every MESA data version (0.01, 0.19, 1.00/1.01, 1.20) is extracted. Not yet checked against replay oracles."
 [files.routine_map]
-"init_mesa_model" = "crates/spyres-gyre/src/model.rs::from_mesa"
-"init_mesa_model::extract_data_v1_0X_" = "crates/spyres-gyre/src/model.rs::from_mesa"
+"init_mesa_model" = "crates/spyres-gyre/src/model.rs::EvolModel::from_mesa"
+"init_mesa_model::extract_data_v0_01_" = "crates/spyres-gyre/src/model.rs::extract_data_v0_01_"
+"init_mesa_model::extract_data_v0_19_" = "crates/spyres-gyre/src/model.rs::extract_data_v0_19_"
+"init_mesa_model::extract_data_v1_0X_" = "crates/spyres-gyre/src/model.rs::extract_data_v1_0x_"
+"init_mesa_model::extract_data_v1_20_" = "crates/spyres-gyre/src/model.rs::extract_data_v1_20_"
+"read_mesa_model" = "crates/spyres-gyre/src/model.rs::read_mesa_model"
 
 [[files]]
 upstream_path = "gyre/gyre/src/model/model_factory_m.fypp"
@@ -1159,10 +1178,13 @@ upstream_lines = 311
 upstream_sha256 = "400a1d82840eb2931fef747aa97bc816923eb6f1a20d7b6a72367a9be0535bb4"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/model.rs"]
-routine_map_partial = ["check_model", "snap_points"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). snap_points and check_model ported; coefficient name/index lookup fns replaced by idx constants."
+notes = "First pass of the mass port (#1301): snap_points, check_model and the four coefficient name/index functions, including upstream's missing ups_T and c_lum cases. Not yet checked against replay oracles."
 [files.routine_map]
-"check_model" = "crates/spyres-gyre/src/model.rs::check"
+"check_model" = "crates/spyres-gyre/src/model.rs::EvolModel::check"
+"model_coeff_i" = "crates/spyres-gyre/src/model.rs::model_coeff_i"
+"model_coeff_name" = "crates/spyres-gyre/src/model.rs::model_coeff_name"
+"model_dcoeff_i" = "crates/spyres-gyre/src/model.rs::model_dcoeff_i"
+"model_dcoeff_name" = "crates/spyres-gyre/src/model.rs::model_dcoeff_name"
 "snap_points" = "crates/spyres-gyre/src/model.rs::snap_points"
 
 [[files]]

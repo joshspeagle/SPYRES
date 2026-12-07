@@ -14,7 +14,9 @@ use crate::crmath::abs_c;
 use crate::ext_complex::{self, ExtC};
 use crate::ext_real::{self, ExtR};
 use crate::fcomplex::Cplx;
-use crate::lapack::{aux, blas, lu, svd, zaux, zblas, zlu, zsvd, LapackError};
+use crate::lapack::{
+    aux, blas, gtsv, lu, svd, zaux, zblas, zlu, zsvd, LapackError,
+};
 
 /// An element type of GYRE's templated matrices.
 pub trait Scalar: Copy + Debug + PartialEq {
@@ -133,6 +135,14 @@ pub trait Scalar: Copy + Debug + PartialEq {
         beta: Self,
         y: &mut [Self],
     ) -> Result<(), LapackError>;
+    /// `XGTSV(n, 1, L, D, U, B, n, info)`; returns `INFO`.
+    fn gtsv(
+        n: usize,
+        dl: &mut [Self],
+        d: &mut [Self],
+        du: &mut [Self],
+        b: &mut [Self],
+    ) -> usize;
     /// `sing_decompose(A, sigma, U, V_H)` (`linalg_m.fypp:703-768`): the
     /// right singular vectors `V_H` of a square `n x n` matrix, column-major,
     /// and `INFO`.
@@ -255,6 +265,15 @@ impl Scalar for f64 {
     ) -> Result<(), LapackError> {
         blas::dgemv(b'N', m, n, alpha, a, lda, x, 1, beta, y, 1)
     }
+    fn gtsv(
+        n: usize,
+        dl: &mut [Self],
+        d: &mut [Self],
+        du: &mut [Self],
+        b: &mut [Self],
+    ) -> usize {
+        gtsv::dgtsv(n, dl, d, du, b)
+    }
     fn sing_decompose_vh(
         n: usize,
         a: &mut [Self],
@@ -375,6 +394,15 @@ impl Scalar for Cplx {
         y: &mut [Self],
     ) -> Result<(), LapackError> {
         zblas::zgemv(b'N', m, n, alpha, a, lda, x, 1, beta, y, 1)
+    }
+    fn gtsv(
+        n: usize,
+        dl: &mut [Self],
+        d: &mut [Self],
+        du: &mut [Self],
+        b: &mut [Self],
+    ) -> usize {
+        gtsv::zgtsv(n, dl, d, du, b)
     }
     fn sing_decompose_vh(
         n: usize,

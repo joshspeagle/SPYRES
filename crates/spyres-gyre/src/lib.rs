@@ -71,6 +71,7 @@ pub mod forum;
 pub mod grid;
 pub mod grid_refine;
 pub mod integ;
+pub mod interp;
 pub mod lapack;
 pub mod magnus;
 pub mod math_m;

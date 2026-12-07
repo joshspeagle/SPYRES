@@ -972,9 +972,11 @@ fn equations_bvp_prox_and_gyre_mesa_end_to_end() {
         Err(GyreError::Unported { .. })
     ));
 
+    // MESA data version 1.20 is ported (`mesa_file_m.fypp:460-509`) and
+    // needs 19 columns; the 18-column rows fail the bounds check.
     assert!(matches!(
         EvolModel::from_mesa(&ModelPar::default(), &global, &rows, 120, &k),
-        Err(GyreError::Unported { .. })
+        Err(GyreError::Assert(_))
     ));
 }
 
