@@ -532,7 +532,7 @@ fn test_stage_stepper_retry_limit_ends_the_stage_without_a_termination_code() {
         }
     }
 
-    let (_tmp, bundle, mut model, _) = setup_stage(
+    let (tmp, bundle, mut model, _) = setup_stage(
         "retry_limit_terminates",
         "",
         "max_model_number = 10\n  retry_limit = 1\n  use_other_timestep_limit = .true.\n",
@@ -552,6 +552,62 @@ fn test_stage_stepper_retry_limit_ends_the_stage_without_a_termination_code() {
     }
     assert!(stopped, "the stage must stop once retry_limit is exhausted");
     assert_eq!(stepper.termination_code(), "");
+    // The timestep controller set `timestep_limits` (`timestep.f90:47`), so
+    // `terminate_normal_evolve_loop` does not run (`run_star_support.f90:254`).
+    assert_eq!(
+        model.aux.step_hist.result_reason,
+        ResultReason::TimestepLimits
+    );
+    let _ = stepper
+        .finish_inner_with_stepdump(&mut model, &mut extras, true, false)
+        .expect("finish retry_limit");
+    assert!(!tmp.root.join("stage_end.mod").is_file());
+}
+
+/// `extras_check_model` returning `retry` leaves `result_reason` normal
+/// (`run_star_support.f90:212`, `evolve.f90:2007, 2016`), so when it exhausts
+/// `retry_limit` the loop ends with `terminate_normal_evolve_loop`
+/// (`run_star_support.f90:254-258`): the finished step is kept, its history
+/// row is recorded, no termination code is set, and the termination model is
+/// saved.
+#[test]
+fn test_stage_stepper_extras_check_retry_exhaustion_runs_the_normal_terminate()
+{
+    struct AlwaysRetryCheckExtras;
+    impl StarExtras for AlwaysRetryCheckExtras {
+        fn extras_check_model(
+            &mut self,
+            _m: &mut StarModel,
+        ) -> ExtrasDirective {
+            ExtrasDirective::Retry
+        }
+    }
+
+    let (tmp, bundle, mut model, _) = setup_stage(
+        "extras_check_retry_limit",
+        "",
+        "max_model_number = 10\n  retry_limit = 1\n",
+    );
+    let mut extras = AlwaysRetryCheckExtras;
+    let mut stepper =
+        StageStepper::begin(&mut model, &bundle, &mut extras, None, None)
+            .expect("begin extras_check_retry");
+    assert!(stepper
+        .step(&mut model, &mut extras, None)
+        .expect("retry exhaustion ends the stage"));
+    assert_eq!(stepper.termination_code(), "");
+    assert_eq!(model.aux.step_hist.result_reason, ResultReason::Normal);
+    assert_eq!(model.model_number, 1, "the finished step is kept");
+    assert_eq!(stepper.history_rows.len(), 1, "its history row is recorded");
+    let (report, terminated_by_extras) = stepper
+        .finish_inner_with_stepdump(&mut model, &mut extras, true, false)
+        .expect("finish extras_check_retry");
+    assert!(!report.has_termination_code);
+    assert!(
+        !terminated_by_extras,
+        "retry exhaustion is not a termination by extras_check_model"
+    );
+    assert!(tmp.root.join("stage_end.mod").is_file());
 }
 
 #[test]

@@ -274,3 +274,20 @@ language = "python"
 module = "num"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 num/test/test_output pinned values"
+
+[[tests]]
+path = "crates/spyres-num/tests/num/num_lib_nan_oracle.rs"
+language = "rust"
+module = "num"
+kind = "oracle"
+provenance = "MESA 26.4.1 num_lib NaN, signed-zero and infinity rows (benchmarks/fortran_mesa/num_lib_nan_oracles/, libnum driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/num_lib_nan_oracles/mesa_26_4_1_num_lib_nan.hex"
+recipe = "benchmarks/fortran_mesa/num_lib_nan_oracles/Makefile"
+precision = "exact"
+routines = [
+  "num/public/num_dfridr.dek::dfridr",
+  "num/public/num_lib.f90::find0_quadratic",
+  "num/public/num_lib.f90::find_max_quadratic",
+]

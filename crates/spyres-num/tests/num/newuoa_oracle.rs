@@ -280,6 +280,16 @@ fn assert_nan_bit_diffs(
 ) {
     if cfg!(target_arch = "x86_64") && !cfg!(debug_assertions) {
         assert_eq!(got, known, "words that differ from MESA's bits");
+    } else {
+        // Elsewhere only the NaN bits may differ: a finite difference, or a
+        // NaN against a number, is a defect on every target.
+        for (key, mesa, rust) in got {
+            let both_nan = [mesa, rust].iter().all(|h| {
+                f64::from_bits(u64::from_str_radix(h, 16).expect("hex word"))
+                    .is_nan()
+            });
+            assert!(both_nan, "{key}: MESA {mesa} against Rust {rust}");
+        }
     }
 }
 
