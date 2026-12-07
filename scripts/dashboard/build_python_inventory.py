@@ -44,6 +44,7 @@ CRATE_ONLY_GROUPS: dict[str, str] = {
     "spyres-adipls": "adipls",
     "spyres-gyre": "gyre",
     "spyres-replay": "replay",
+    "spyres-replay-state": "replay",
 }
 
 PKG_TO_CRATES: dict[str, tuple[str, ...]] = {

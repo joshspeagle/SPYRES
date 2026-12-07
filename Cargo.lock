@@ -892,6 +892,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-replay-state"
+version = "0.1.0"
+dependencies = [
+ "spyres-eos",
+ "spyres-replay",
+ "spyres-star",
+]
+
+[[package]]
 name = "spyres-schema"
 version = "0.1.0"
 dependencies = [
