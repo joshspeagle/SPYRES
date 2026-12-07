@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Complex arithmetic helper (`Cpx`) and ASCII log writers (`LINA_period_growth.data`,
-//! `LINA_work*.data`, `LINA_eigen*.data`) for `do_LINA` (`rsp_lina.f90:1010-1166`).
+//! `LINA_work*.data`, `LINA_eigen*.data`) for `do_LINA` (`star/private/rsp_lina.f90:1010-1166`).
 
 use std::fmt::Write as _;
 use std::fs;
@@ -23,7 +23,7 @@ impl Cpx {
 
     /// Complex modulus via `spyres_math::libm_hypot`, matching glibc `cabs`
     /// (`__hypot_finite`) called by upstream `abs(complex)`
-    /// (`rsp_lina.f90:1029,1039,1071,1138-1141`, `#823`, `#198`).
+    /// (`star/private/rsp_lina.f90:1029,1039,1071,1138-1141`, `#823`, `#198`).
     pub fn abs(self) -> f64 {
         spyres_math::libm_hypot(self.re, self.im)
     }
@@ -63,7 +63,7 @@ impl Cpx {
     }
 
     /// Complex-by-real quotient (`z / r`) using GCC `-fcx-fortran-rules`
-    /// Smith lowering with `rhs_im = 0` (`rsp_lina.f90:1010,1019,1118`).
+    /// Smith lowering with `rhs_im = 0` (`star/private/rsp_lina.f90:1010,1019,1118`).
     pub fn div_real(self, r: f64) -> Self {
         let ratio = 0.0 / r;
         let div = r + ratio * 0.0;
@@ -76,7 +76,7 @@ impl Cpx {
     }
 
     /// Real-by-complex quotient (`r / rhs`) using GCC `-fcx-fortran-rules`
-    /// Smith lowering with `lhs_im = 0` (`rsp_lina.f90:990`).
+    /// Smith lowering with `lhs_im = 0` (`star/private/rsp_lina.f90:990`).
     pub fn real_div(r: f64, rhs: Self) -> Self {
         if rhs.re.abs() < rhs.im.abs() {
             let ratio = rhs.re / rhs.im;
@@ -104,7 +104,7 @@ impl Cpx {
     }
 }
 
-/// Writes `LINA_period_growth.data` (`rsp_build.f90:234-245`).
+/// Writes `LINA_period_growth.data` (`star/private/rsp_build.f90:234-245`).
 pub(crate) fn write_lina_summary(
     dir: &Path,
     periods_sec: &[f64],
@@ -124,7 +124,7 @@ pub(crate) fn write_lina_summary(
     })
 }
 
-/// Writes `LINA_work<mode>.data` and `LINA_eigen<mode>.data` (`rsp_lina.f90:1010-1166`).
+/// Writes `LINA_work<mode>.data` and `LINA_eigen<mode>.data` (`star/private/rsp_lina.f90:1010-1166`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_lina_mode_logs(
     dir: &Path,

@@ -77,3 +77,73 @@ fn store_eos_cell_updates_mu_entropy_and_left_to_right_prad() {
         model.eos_res[k][I_GAMMA3].to_bits()
     );
 }
+
+#[test]
+fn compute_standard_metals_xa_nan_matches_mesa_min_max_operand_order() {
+    use crate::controls::{StarControls, StarJobControls};
+    use crate::micro::micro::get_or_load_net;
+    use crate::rsp::eos_kap::{eval1_mesa_eos_and_kap, RspChemCache};
+    use crate::state::model::StarModel;
+    use spyres_chem::NuclideCatalog;
+
+    let net = get_or_load_net("o18_and_ne22.net", None).expect("o18_and_ne22");
+    let catalog = NuclideCatalog::builtin_ref();
+    let idx = |name: &str| {
+        net.chem_id
+            .iter()
+            .position(|&cid| {
+                catalog.get_by_id(cid).is_some_and(|i| i.name == name)
+            })
+            .expect(name)
+    };
+
+    // `f_max_mesa(f_min_mesa(1.0, NaN), 0.0) == 0.0` sets initial_x = 0.0.
+    let xa_nan_x =
+        compute_standard_metals_xa(&net.chem_id, f64::NAN, 0.02, -1.0, 6, true)
+            .expect("NaN rsp_x falls back to 0.0");
+    assert_eq!(xa_nan_x[idx("h1")].to_bits(), 0.0_f64.to_bits());
+    assert!(
+        ((xa_nan_x[idx("he3")] + xa_nan_x[idx("he4")]) - 0.98).abs() < 1.0e-14
+    );
+    assert!((xa_nan_x.iter().sum::<f64>() - 1.0).abs() < 1.0e-14);
+
+    // `f_max_mesa(f_min_mesa(1.0, NaN), 0.0) == 0.0` sets initial_z = 0.0.
+    let xa_nan_z =
+        compute_standard_metals_xa(&net.chem_id, 0.70, f64::NAN, -1.0, 6, true)
+            .expect("NaN rsp_z falls back to 0.0");
+    assert_eq!(xa_nan_z[idx("h1")].to_bits(), 0.70_f64.to_bits());
+    assert!(
+        ((xa_nan_z[idx("he3")] + xa_nan_z[idx("he4")]) - 0.30).abs() < 1.0e-14
+    );
+
+    // Non-cell `eval1_mesa_eos_and_kap` computes `csnd` without panic/clamping.
+    let mut model = StarModel::new(
+        1,
+        net.chem_id.clone(),
+        StarJobControls {
+            initial_zfracs: 6,
+            ..StarJobControls::default()
+        },
+        StarControls {
+            rsp_flag: true,
+            rsp_x: 0.70,
+            rsp_z: 0.02,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+    );
+    model.kap_config.zbase = 0.02;
+    let chem =
+        RspChemCache::from_controls(&net.chem_id, &model.job, &model.controls)
+            .expect("chem");
+    let out = eval1_mesa_eos_and_kap(
+        &mut model,
+        &chem,
+        None,
+        true,
+        1.0e4,
+        1.0 / 1.0e-7,
+    )
+    .expect("non-cell eval1_mesa_eos_and_kap");
+    assert!(out.csnd > 0.0 && out.csnd.is_finite());
+}

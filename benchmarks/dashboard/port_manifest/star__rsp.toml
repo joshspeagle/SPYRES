@@ -236,7 +236,7 @@ upstream_sha256 = "481a1207fc939f2cf293cb3e71aacaeebdb906a69fec793ef6790545622e5
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/build.rs", "crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/stats.rs"]
 routine_map_partial = ["begin_calculation", "build_rsp_model", "calculate_work_integrals", "check_cycle_completed", "do1_rsp_build", "do1_step", "do1_step::dt_for_radiative_diffusion", "finish_build_rsp_model", "gather_pulse_statistics", "get_GRPDV", "get_LINA_info", "read_map_specs", "rsp_one_step", "rsp_one_step::add_to_map", "rsp_setup_part1", "rsp_setup_part2", "rsp_total_energy_integrals", "set_random_velocities"]
-notes = "seeded from coverage-map.md (ported): quick. 14/19 names"
+notes = "M5 PR-b5: aligned do1_step, rsp_setup_model, apply_rsp_job_overrides, and set_rsp_xyz_from_surface with MESA f_min_mesa/f_max_mesa operand order, removed dm_ext.max(1e-99) guard in calculate_work_integrals, and upgraded citations. All 18 routines remain partial (rust-side fallbacks/omitted diagnostics, set_random_velocities just_set_velocities, and RSP step coupling)."
 [files.routine_map]
 "begin_calculation" = "crates/spyres-star/src/rsp/driver.rs::rsp_setup_model"
 "build_rsp_model" = "crates/spyres-star/src/rsp/build.rs::do_rsp_build_model"
@@ -265,7 +265,7 @@ upstream_sha256 = "4337e53418e6dea0d053beb8f5a89ccbbceda393579567fb3f70268ee6044
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/build.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/stah.rs"]
 routine_map_partial = ["CFLUX", "STAH", "STAH::change_NZN", "STAH::eval_T_residual", "STAH::failed", "STAH::get_T", "STAH::get_T_estimate", "STAH::get_T_residual", "STAH::get_V", "STAH::next_H", "STAH::next_dmN", "STAH::prepare_for_new_H", "STAH::setup_next_zone", "STAH::setup_outer_zone", "STAH::store_N", "ZNVAR", "do_rsp_build"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "M5 PR-b5: removed invented .max(0.0) clamps in CFLUX w_0 and STAH R_1, aligned Et floor branch (<= efl02) and :772 D expression, and upgraded citations. All 17 routines remain partial (#198 libm paths, omitted RSP_testing prints, do_rsp_build control defaults)."
 [files.routine_map]
 "CFLUX" = "crates/spyres-star/src/rsp/stah.rs::StahStepVars::cflux"
 "STAH" = "crates/spyres-star/src/rsp/stah.rs::stah"
@@ -293,7 +293,7 @@ upstream_sha256 = "9e7806a1fe241f32ac8f61de5309643a6091419b329629a3103d4d4ab2ebb
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/def.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/state_io.rs", "crates/spyres-star/src/rsp/stats.rs", "crates/spyres-star/src/rsp/unwired.rs"]
 routine_map_partial = ["cleanup_for_LINA", "copy_from_xh_to_rsp", "copy_results", "finish_after_build_model", "finish_rsp_photo_in", "init_allocate", "init_def", "rsp_WORK", "rsp_WORKC", "rsp_WORKQ", "rsp_WORKT", "rsp_photo_in", "rsp_photo_out", "set_build_vars", "set_star_vars"]
-notes = "seeded from coverage-map.md (ported): quick. Added unwired rsp_phase_time0, check_for_T_or_P_inversions (#169/#1306 v(k+1) guard), and check_R in rsp/unwired.rs."
+notes = "M5 PR-b5: removed invented .max(0.0).sqrt() clamps on et_rsp/grid.et, sum_dm > 0.0 guard in set_star_vars, and vol > 0.0 guard in finish_after_build_model; converted state_io float casts to f_max_mesa and upgraded citations. 15 partial routines remain (finish_after_build_model calls pack_xh, array/state_io bounds checks); unwired check_R, check_for_T_or_P_inversions (#169/#1306), rsp_phase_time0, turn_on_time_weighting, turn_off_time_weighting remain unflagged."
 [files.routine_map]
 "check_R" = "crates/spyres-star/src/rsp/unwired.rs::check_r"
 "check_for_T_or_P_inversions" = "crates/spyres-star/src/rsp/unwired.rs::check_for_t_or_p_inversions"
@@ -323,8 +323,8 @@ upstream_lines = 1047
 upstream_sha256 = "0d266eb104bd27b3e681a70b27f08cd417ada6317dc5fb2879e8778462bf7ef7"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/eos_inv.rs", "crates/spyres-star/src/rsp/eos_kap.rs"]
-routine_map_partial = ["eval1_gamma_PT_getRho", "eval1_kap", "eval1_mesa_Rho_given_PT", "eval1_mesa_T_given_DP", "eval1_mesa_eosDE_and_kap", "eval1_mesa_eosDEgas_and_kap", "eval1_mesa_eos_and_kap", "eval_mesa_eos_and_kap", "get_surf_P_T_kap", "init_for_rsp_eos_and_kap", "restart_rsp_eos_and_kap", "set_Rho_for_new_Pgas", "set_T_for_new_Pgas", "set_T_for_new_egas", "set_T_for_new_energy", "update_eos_and_kap"]
-notes = "seeded from coverage-map.md (ported): quick. 15/16 names"
+routine_map_partial = ["eval1_gamma_PT_getRho", "eval1_kap", "eval1_mesa_eosDE_and_kap", "eval1_mesa_eosDEgas_and_kap", "eval1_mesa_eos_and_kap", "eval_mesa_eos_and_kap", "get_surf_P_T_kap", "init_for_rsp_eos_and_kap", "restart_rsp_eos_and_kap", "set_T_for_new_egas", "update_eos_and_kap"]
+notes = "M5 PR-b5: aligned f_max_mesa/f_min_mesa operand orders (init_for_rsp_eos_and_kap, adjust_xyz, eval1_mesa_eos_and_kap csnd, log_t_guess, get_surf_P_T_kap), added missing vol_rsp update in set_Rho_for_new_Pgas, and upgraded citations; removed 5 line-by-line matched eos_inv routines (eval1_mesa_Rho_given_PT, eval1_mesa_T_given_DP, set_Rho_for_new_Pgas, set_T_for_new_Pgas, set_T_for_new_energy) from routine_map_partial. Remaining 11 stay partial (eos_inv guards/fallback/unported other_kap_get, simplified eval1_gamma_PT_getRho)."
 [files.routine_map]
 "eval1_gamma_PT_getRho" = "crates/spyres-star/src/rsp/eos_inv.rs::eval1_gamma_pt_get_rho"
 "eval1_kap" = "crates/spyres-star/src/rsp/eos_kap.rs::eval1_kap_with_eos"
@@ -351,7 +351,7 @@ upstream_sha256 = "49984363407751f526128b28aeaff48dcdeacbdd9fcb4883a93c7c976402b
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/lina.rs", "crates/spyres-star/src/rsp/lina_io.rs", "crates/spyres-star/src/rsp/turb_partials.rs"]
 routine_map_partial = ["do_LINA", "mesa_eos_kap"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "M5 PR-b5: replaced normc.max with upstream normc < abs(DVRC) comparison, removed invented grid.et == 0.0 guard in turb_partials, filed #1427 (#169) for do_LINA IMI=0/444 OOB reads, and upgraded citations. do_LINA (#169/#1427, #198) and mesa_eos_kap (wraps eval_mesa_eos_and_kap) remain partial; SORT remains full."
 [files.routine_map]
 "SORT" = "crates/spyres-star/src/rsp/lina.rs::sort_lina"
 "do_LINA" = "crates/spyres-star/src/rsp/lina.rs::do_lina"
@@ -365,7 +365,7 @@ upstream_sha256 = "26c1d51add3b47f3f464578f8e5195e796b580d4d4b9cf9bffb72cafbf1fd
 status = "partial"
 spyres_files = ["crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/relax_env.rs"]
 routine_map_partial = ["EOP", "RELAX_ENV"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "M5 PR-b5: aligned all 6 RELAX_ENV f_max_mesa calls with rsp_relax_env.o operand order, removed invented T/V <= 0.0 guards in EOP and grid.et == 0.0 guard in turb_partials. Both remain partial (EOP uses simplified eval1_gamma_pt_get_rho; RELAX_ENV omits aalfa/RSP_eddi/stop branches)."
 [files.routine_map]
 "EOP" = "crates/spyres-star/src/rsp/grid.rs::eop"
 "RELAX_ENV" = "crates/spyres-star/src/rsp/relax_env.rs::relax_env"

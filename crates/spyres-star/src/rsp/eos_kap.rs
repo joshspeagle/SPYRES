@@ -3,6 +3,7 @@
 //! partials for `RSP` (`star/private/rsp_eval_eos_and_kap.f90:1-693` and
 //! `star/private/adjust_xyz.f90:991-1220`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::{
     chem_xsol, get_composition_info, lodders03_element_atom_percent,
     solar_element_zfrac, NuclideCatalog, SolarScale,
@@ -26,7 +27,7 @@ pub use crate::rsp::eos_inv::{
 };
 
 /// Cached homogeneous `RSP` abundance state and species weights
-/// (`rsp_def.f90:36-46` and `rsp_eval_eos_and_kap.f90:54-139`).
+/// (`star/private/rsp_def.f90:36-46` and `star/private/rsp_eval_eos_and_kap.f90:54-139`).
 #[derive(Debug, Clone)]
 pub struct RspChemCache {
     /// 1-based `chem_id` indices (`len = species`).
@@ -60,7 +61,7 @@ pub struct RspChemCache {
 }
 
 /// Thermodynamic and opacity outputs in $(T, V = 1/\rho)$ coordinates returned
-/// by [`eval_mesa_eos_and_kap`] (`rsp_eval_eos_and_kap.f90:160-335`).
+/// by [`eval_mesa_eos_and_kap`] (`star/private/rsp_eval_eos_and_kap.f90:160-335`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RspEosKapOut {
     /// Gas pressure $P_{\mathrm{gas}}$ ($\mathrm{dyn\,cm^{-2}}$) and partials wrt $(V, T)$.
@@ -109,8 +110,8 @@ pub struct RspEosKapOut {
 
 impl RspChemCache {
     /// Builds standard-metals `xa` from `(RSP_X, RSP_Z, initial_he3, initial_zfracs)`
-    /// (`init_for_rsp_eos_and_kap` in `rsp_eval_eos_and_kap.f90:54-139` and
-    /// `adjust_z_fractions` in `adjust_xyz.f90:1153-1220`).
+    /// (`init_for_rsp_eos_and_kap` in `star/private/rsp_eval_eos_and_kap.f90:54-139`
+    /// and `adjust_z_fractions` in `star/private/adjust_xyz.f90:1153-1220`).
     pub fn from_controls(
         chem_id: &[usize],
         job: &StarJobControls,
@@ -221,7 +222,8 @@ impl RspChemCache {
 }
 
 /// Computes standard solar-scaled abundances `xa` for `chem_id`
-/// (`get_xa_for_standard_metals` and `adjust_z_fractions` in `adjust_xyz.f90:991-1220`).
+/// (`get_xa_for_standard_metals` and `adjust_z_fractions` in
+/// `star/private/adjust_xyz.f90:991-1220`).
 pub fn compute_standard_metals_xa(
     chem_id: &[usize],
     rsp_x: f64,
@@ -235,16 +237,16 @@ pub fn compute_standard_metals_xa(
         return Err(StarError::InvalidInput(String::from("empty chem_id")));
     }
     let catalog = NuclideCatalog::builtin_ref();
-    let initial_x = rsp_x.clamp(0.0, 1.0);
-    let initial_z = rsp_z.clamp(0.0, 1.0);
-    let initial_y = (1.0 - (initial_x + initial_z)).max(0.0);
+    let initial_x = f_max_mesa(f_min_mesa(1.0, rsp_x), 0.0);
+    let initial_z = f_max_mesa(f_min_mesa(1.0, rsp_z), 0.0);
+    let initial_y = f_max_mesa(1.0 - (initial_x + initial_z), 0.0);
     let (he3, he4) = if initial_he3 < 0.0 {
         let x3 = chem_xsol("he3");
         let x4 = chem_xsol("he4");
         let denom = x3 + x4;
         (initial_y * x3 / denom, initial_y * x4 / denom)
     } else if initial_he3 < initial_y {
-        // Strict `<`: rsp_eval_eos_and_kap.f90:80 rejects initial_he3 == initial_y.
+        // Strict `<`: `star/private/rsp_eval_eos_and_kap.f90:80` rejects initial_he3 == initial_y.
         (initial_he3, initial_y - initial_he3)
     } else {
         return Err(StarError::InvalidInput(format!(
@@ -281,7 +283,8 @@ pub fn compute_standard_metals_xa(
         best
     });
 
-    let ztotal = (1.0 - (initial_x + he3 + he4)).clamp(0.0, 1.0);
+    let ztotal =
+        f_max_mesa(f_min_mesa(1.0 - (initial_x + he3 + he4), 1.0), 0.0);
     let mut new_xa = vec![0.0_f64; species];
     for (j, iso) in isos.iter().enumerate() {
         if Some(j) == jskip || iso.z <= 2 || iso.z > zfrac.len() {
@@ -304,7 +307,7 @@ pub fn compute_standard_metals_xa(
 
     let sum_metals: f64 = new_xa.iter().sum();
     if let Some(js) = jskip {
-        new_xa[js] = (ztotal - sum_metals).max(0.0);
+        new_xa[js] = f_max_mesa(ztotal - sum_metals, 0.0);
         for (j, iso) in isos.iter().enumerate() {
             if j == js || iso.z > 2 {
                 xa[j] = new_xa[j];
@@ -375,8 +378,8 @@ fn store_eos_cell(
     model.abar[k] = chem.abar;
     model.zbar[k] = chem.zbar;
     model.z53bar[k] = chem.z53bar;
-    // Upstream `eval1_mesa_eos_and_kap` (`rsp_eval_eos_and_kap.f90:235`)
-    // delegates directly to `store_eos_for_cell` (`micro.f90:464-510`),
+    // Upstream `eval1_mesa_eos_and_kap` (`star/private/rsp_eval_eos_and_kap.f90:235`)
+    // delegates directly to `store_eos_for_cell` (`star/private/micro.f90:464-510`),
     // populating `mu`, `lnS`/`entropy`, `gamma3`/`cv`/`gam`, and
     // `Prad = (((crad*T)*T)*T)*T / 3`.
     crate::micro::micro::store_eos_for_cell(model, k, eos)?;
@@ -429,7 +432,7 @@ fn eval1_kap_with_eos(
 }
 
 /// Evaluates `eosDT` and Rosseland opacity in $(T, V = 1/\rho)$ coordinates
-/// (`eval1_mesa_eos_and_kap` in `rsp_eval_eos_and_kap.f90:181-335`).
+/// (`eval1_mesa_eos_and_kap` in `star/private/rsp_eval_eos_and_kap.f90:181-335`).
 pub fn eval1_mesa_eos_and_kap(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -477,7 +480,7 @@ pub fn eval1_mesa_eos_and_kap(
     }
     let pgas = spyres_math::exp(eos.res[I_LN_PGAS]);
     let csnd = csnd_stored.unwrap_or_else(|| {
-        (eos.res[I_GAMMA1] * (prad + pgas) / rho).max(0.0).sqrt()
+        f_max_mesa(eos.res[I_GAMMA1] * (prad + pgas) / rho, 0.0).sqrt()
     });
     let chi_t = eos.res[I_CHI_T];
     let chi_rho = eos.res[I_CHI_RHO];
