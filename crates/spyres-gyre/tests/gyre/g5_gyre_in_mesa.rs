@@ -1068,13 +1068,13 @@ fn standalone_offline_nonradial_magnus_turn_and_match_invariants() {
         &os_zero_r_jcd,
     )
     .unwrap()
-    .build(2.0)
+    .build(&cx_zr_jcd, 2.0)
     .unwrap();
-    let _ = NadBound::new(&cx_zr, &os_zero_r)
+    let _ = NadBound::new(&cx_zr, &md_p, &os_zero_r)
         .unwrap()
         .build_i(&cx_zr, Cplx::new(2.0, 0.01))
         .unwrap();
-    let _ = NadBound::new(&cx_zh, &os_zero_h)
+    let _ = NadBound::new(&cx_zh, &md_p, &os_zero_h)
         .unwrap()
         .build_i(&cx_zh, Cplx::new(2.0, 0.01))
         .unwrap();
@@ -1082,6 +1082,7 @@ fn standalone_offline_nonradial_magnus_turn_and_match_invariants() {
         &cx_zr,
         ml_env.gr.pt[0],
         ml_env.gr.pt[1],
+        &md_p,
         &nm_m2,
         &os_zero_r,
     )
@@ -1116,7 +1117,10 @@ fn standalone_offline_nonradial_magnus_turn_and_match_invariants() {
         .unwrap()
         .build(&cx_s, 2.0)
         .unwrap();
-    let _ = NadMatch::new(&cx_s, pa, pb, &os_p).unwrap().build();
+    let _ = NadMatch::new(&cx_s, pa, pb, &md_p, &os_p)
+        .unwrap()
+        .build(&cx_s, Cplx::new(2.0, 0.01))
+        .unwrap();
 
     // 6. Full AdBvp -> Wave -> Mode::classify on l=1 dipole & l=2 non-radial.
     let mut bp = AdBvp::new(&cx, &ml.gr, &md_p, &nm_m2, &os_p).unwrap();

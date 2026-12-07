@@ -1060,7 +1060,7 @@ fn ensure_eos_aux_len(model: &mut StarModel) {
 /// derivative is non-finite, out of physical range (`T, rho > 1e15`), or
 /// non-positive (`cs^2 < 0`, `gamma1`, `grada`, `csound`, `chiT`, `chiRho`,
 /// `Cv`, `Cp`).
-pub(crate) fn store_eos_for_cell(
+pub fn store_eos_for_cell(
     model: &mut StarModel,
     k: usize,
     out: &EosEvalOutput,

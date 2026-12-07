@@ -1,0 +1,23 @@
+# Census of libm functions called by the MESA 26.4.1 reference build (#1301). Method: nm -u on the .a archives of the build's lib/ directories (and the .o files of its make/ directories where noted), intersected with the exported function symbols of the reference host's libm.so.6 (glibc 2.39); functions already routed through crlibm are not listed.
+function	calling_objects	ported
+pow	adipls (12): adirhs.c.d, delta1.d, delta2.d, delta3.d, gm1ker.n.d, setbcs.n.d, ...; gyre (2): evol_model_m, tidal_coeff_m; star (3): rsp_build, rsp_lina, rsp_relax_env	ported: libm_pow
+log10	adipls (2): nrk.d, nrkm.d; binary (2): pgbinary_orbit, pgbinary_support; colors (2): bolometric, synthetic; kap (1): op_eval_mombarg; star (2): rsp_lina, rsp_relax_env	ported: libm_log10
+log	adipls (4): eiginh.d, rseta4.c.d, srdist.c.d, xlmult.d; colors (1): linear_interp; star (3): rsp_build, rsp_lina, rsp_relax_env	ported: libm_log
+exp	adipls (4): eiginh.d, rnmean.d, sclasl.c.d, xlmult.d; colors (1): linear_interp	ported: libm_exp
+atan2	adipls (1): eiginh.d; star (1): rsp_lina	ported: libm_atan2 (#1356, not yet called)
+cabs	star (1): rsp_lina	ported: libm_hypot
+sin	adipls (1): eiginh.d	ported: libm_sin (#1356, not yet called)
+cos	adipls (1): eiginh.d	ported: libm_cos (#1356, not yet called)
+atan	binary (1): pgbinary_orbit	ported: libm_atan (#1356, not yet called)
+lround	adipls (2): order.d, rdfrqr.d	exact: round half away from zero to integer; no rounding choice, no port needed
+lroundf	adipls (1): rsnfit.n.d; num (1): mod_random	exact (as lround)
+frexp	gyre (2): ext_complex_m, ext_real_m	exact: bit operation, no port needed
+tgamma	gyre (1): special_m	not ported (open: only GYRE `factorial` for n > 11 calls it)
+cpow	gyre (1): wave_m	ported: libm_cpow, with libm_clog, libm_cexp, libm_sincos and libm_log1p (#1301)
+log10f	binary (2): pgbinary_hist_track, pgbinary_history_panels; gyre (1): string_m	not ported: single precision, not on a history path
+sinf	binary (1): pgbinary_orbit	not ported: single precision, plotting/test only
+cosf	binary (1): pgbinary_orbit	not ported: single precision, plotting/test only
+powf	not in lib/*.a; only in test or preprocessor objects outside lib/ (nm -u on make/ dirs)	not ported: single precision, build-time preprocessor
+expf	not in lib/*.a; only in test or preprocessor objects outside lib/ (nm -u on make/ dirs)	not ported: test only
+tanhf	not in lib/*.a; only in test or preprocessor objects outside lib/ (nm -u on make/ dirs)	not ported: test only
+tanh	not in lib/*.a; only in test or preprocessor objects outside lib/ (nm -u on make/ dirs)	not ported: test only

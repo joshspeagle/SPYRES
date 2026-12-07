@@ -35,18 +35,10 @@ use spyres_turb::{
 };
 
 use crate::state::model::StarModel;
-use crate::state::star_ad::{StarAdOrder1, NUM_STAR_AD_VARS};
+use crate::state::star_ad::{StarAdOrder1, MESA_LANE};
 
 /// Environment variable naming the tap's output file.
 pub const TAP_ENV: &str = "SPYRES_REPLAY_TAP";
-
-/// MESA `d1Array` lane (1-based, `star_data/public/star_data_def.inc:255-288`)
-/// of each [`StarAdOrder1`] slot: `lnd`, `lnT`, `lnR`, `L`, `v`, `w_div_wc`,
-/// `w`, `Hp`.
-const MESA_LANE: [usize; NUM_STAR_AD_VARS] = [
-    1, 2, 3, 4, 5, 6, 10, 11, 12, 16, 17, 18, 13, 14, 15, 22, 23, 24, 7, 8, 9,
-    19, 20, 21,
-];
 
 struct Tap {
     out: BufWriter<File>,
