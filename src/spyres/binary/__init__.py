@@ -10,7 +10,7 @@ against real MESA output (pending #143, #154, and #160).
 Note:
     The JAX `binary` helper kernels (`jax_kernels`, `jax_orbit_mdot`,
     `jax_jdot_tides`; `JAX_ENGINE_STATUS == "frozen-unverified-until-#143"`)
-    are **frozen and unverified** under `#166` (`DECISIONS #17`) until the
+    are **frozen and unverified** under `#166` (`#145`) until the
     canonical Rust engine passes the `#143` upstream MESA `26.4.1` history
     harness.
 """

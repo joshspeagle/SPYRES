@@ -1,4 +1,4 @@
-# Recycled `omega` Reads in `binary/double_bh` (`DECISIONS #83`, `#796`)
+# Recycled `omega` Reads in `binary/double_bh` (`#796`)
 
 Upstream's `remesh` sets `s% nz = nz_new` and swaps the star's arrays with
 those held in `other_star_info` (`star/private/adjust_mesh.f90:302-319`).
@@ -6,7 +6,7 @@ those held in `other_star_info` (`star/private/adjust_mesh.f90:302-319`).
 (`star/private/mesh_adjust.f90:2101-2103`,
 `star/private/hydro_rotation.f90:317-336`), so past the previous remesh's mesh
 it reads whatever an earlier, larger mesh left in the recycled storage. This
-directory holds the measurement that `DECISIONS #83` cites: a MESA `26.4.1`
+directory holds the measurement that `#796` cites: a MESA `26.4.1`
 tap of those reads over the whole `binary/double_bh` run, the matching
 SPYRES tap, and the comparison.
 
@@ -79,7 +79,7 @@ python benchmarks/fortran_mesa/recycled_omega/compare_omega_reads.py \
 
 The first stale read is star 1, model 7, faces 464 to 466 (face 465 reads
 `3ED5D50E28784C57`). All 4,157 values MESA reads are finite, between
-`5.2e-6` and `2.7e-4` rad/s. `DECISIONS #83` records, from the tracer's
+`5.2e-6` and `2.7e-4` rad/s. `#796` records, from the tracer's
 history comparison (not held in this directory), that both stars' histories
 equal MESA's bit for bit through model 145 and first differ at model 146; the
 whole-run mismatches above therefore compare two different trajectories and

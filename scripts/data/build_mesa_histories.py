@@ -16,7 +16,7 @@ Produces:
    IEEE-754 hexadecimal / raw ``u64`` reference outputs, compiler FP flags, and
    ``SHA256SUMS.tsv``.
 4. Per-file SHA-256 manifests under ``src/spyres/data/bundle_hashes/`` for
-   every ``data-v1`` bundle (`#141`, `N1-10`).
+   every ``data-v1`` bundle (`#141`, `#164`).
 """
 
 from __future__ import annotations
@@ -191,7 +191,7 @@ def thin_history_preserving_mesa_header(
 ) -> bytes:
     """Thin one history, or several in model order, keeping MESA's header.
 
-    When MESA wrote the history to more than one file (``DECISIONS #78``) the
+    When MESA wrote the history to more than one file (``#143``) the
     files are concatenated. Their six header lines must be identical and the
     model numbers must increase across each boundary; nothing is invented.
 
@@ -295,7 +295,7 @@ def build_histories_and_repo_refs(
     del gt_dir, staging_dir, repo_root, repo_max_kb, archive_name
     raise RuntimeError(
         "build_histories_and_repo_refs and thinned repository .data "
-        "references are retired under DECISIONS #103; build "
+        "references are retired under #143; build "
         "mesa-histories-v4.tar.zst via "
         "scripts/mesa_reference/assemble_mesa_bundle.py instead."
     )

@@ -1,4 +1,4 @@
-# SPYRES MESA 26.4.1 surface atmosphere (atm + F2-23 atm_support) oracle vectors (#161)
+# SPYRES MESA 26.4.1 surface atmosphere (atm + atm_support) oracle vectors (#161)
 # deferred_bugs: #1274 (num_solout.dek intent(out) irtrn omitted in build_solout)
 # mesa_version: r26.4.1
 # mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd

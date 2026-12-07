@@ -56,7 +56,7 @@ def look_for_brackets(
     dx_f = float(dx)
     for i in range(1, imax + 1):
         # `jump = (2**i)*dx` (`mod_root.f90:199`): `2**i` overflows the
-        # default 32-bit integer for `i >= 31` (#669, `DECISIONS #43`).
+        # default 32-bit integer for `i >= 31` (#669, `#169`).
         if i >= 31:
             raise ValueError(
                 "look_for_brackets reached i = 31, where upstream's integer "

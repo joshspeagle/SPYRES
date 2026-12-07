@@ -107,7 +107,7 @@ fn locate_uniform_axis(
 ) -> Result<(usize, f64, f64, f64), EosError> {
     // Upstream `Locate_logQ`/`Locate_logT` (`eosdt_eval.f90:2023-2080`) computes
     // `int((val - v_min)/del_v + 1d-4) + 1`, which is undefined if query or
-    // axis bounds/step are non-finite (`DECISIONS #43`, `#1242`).
+    // axis bounds/step are non-finite (`#169`, `#1242`).
     if is_bad(v_min) || is_bad(v_max) || is_bad(del_v) {
         return Err(EosError::OffTable {
             context: ctx,
@@ -364,7 +364,7 @@ pub fn eval_xtable(
 /// Fits 4D `eosDT`/`FreeEOS` bicubic spline arrays and applies upstream MESA's
 /// `Check_XEoS_Interpolation_Data` (`eos/private/eosdt_load_tables.f90:409-426`),
 /// replacing `is_bad` entries across all four spline slots (`f`, `f_xx`, `f_yy`,
-/// `f_xxyy`) with `0.0` (`#1195`, `DECISIONS #109`).
+/// `f_xxyy`) with `0.0` (`#1195`).
 pub(crate) fn build_4d_slice_vertices(
     context: &'static str,
     table_label: &str,
@@ -384,7 +384,7 @@ pub(crate) fn build_4d_slice_vertices(
 
 /// Fits 4D `CMS` bicubic spline arrays matching `eos/private/eoscms_eval.f90:685-697`,
 /// which runs `interp_mkbicub_db` without `Check_XEoS_Interpolation_Data` zeroing
-/// (`#1195`, `#1211`, `DECISIONS #109`).
+/// (`#1195`, `#1211`, `#1195`).
 pub(crate) fn build_cms_slice_vertices(
     context: &'static str,
     table_label: &str,
@@ -489,7 +489,7 @@ fn build_4d_slice_vertices_impl(
 }
 
 /// Validates that every fitted spline coefficient in a verified `FMDT4D01` cache
-/// buffer is finite (`DECISIONS #33` item 1 / `#43`; `Check_XEoS_Interpolation_Data`
+/// buffer is finite (`#164` item 1 / `#43`; `Check_XEoS_Interpolation_Data`
 /// already zeroes non-finite entries before `FMDT4D01` encoding).
 pub(crate) fn validate_dense_vertices(
     context: &'static str,

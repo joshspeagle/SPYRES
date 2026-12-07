@@ -144,7 +144,7 @@ def _select_entries(
     if preset == "passes":
         return [e for e in manifest.cases if e.key in passing]
     if preset == "canary":
-        # DECISIONS #81 (T1): the passing cases expected to finish within
+        # #682 (T1): the passing cases expected to finish within
         # the canary limit, so a train PR re-runs them uncapped in minutes.
         return [
             e
@@ -166,7 +166,7 @@ def _baseline_regressions(
     records: list[_verdict_types.CaseHarnessRecord],
     short_budget: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[baseline_regression.BaselineRegression]:
-    """Compare a run with the baseline run (``DECISIONS #27``).
+    """Compare a run with the baseline run (``#143``).
 
     Step-capped runs, runs in fast mode and runs that skip the strict
     attempt are not comparable with the baseline and return no regressions.
@@ -244,7 +244,7 @@ def _shard_plan(
     With ``--case-budgets`` the cases are packed by budget. Otherwise they
     are packed by MESA 26.4.1's wall time from ``case_timings.toml``, a case
     over :data:`harness_shards.SOLO_SHARD_SEC` on a shard of its own
-    (``DECISIONS #90``). Without that table the cases whose baseline row
+    (``#640``). Without that table the cases whose baseline row
     ended on a budget are dealt round-robin first, as before.
 
     Raises:
@@ -283,7 +283,7 @@ def _case_timeout(
 
     Under ``--step-cap-factor`` a case with a step cap has none, and a case
     without a MESA reference gets ``--no-reference-timeout-sec``
-    (``DECISIONS #90``).
+    (``#640``).
     """
     if _smoke_only(ns, entry):
         return float(ns.no_reference_timeout_sec)
@@ -317,7 +317,7 @@ def _smoke_only(
 
     A case without a MESA reference cannot pass, so under the step cap it
     runs for at most ``--no-reference-timeout-sec`` and is reported as
-    ``no reference yet`` (``DECISIONS #90``).
+    ``no reference yet`` (``#640``).
     """
     return (
         getattr(ns, "step_cap_factor", None) is not None
@@ -328,7 +328,7 @@ def _smoke_only(
 def _step_cap(
     ns: argparse.Namespace, entry: case_manifest.CaseManifestEntry
 ) -> int | None:
-    """Return the step cap of one case, or ``None`` (``DECISIONS #90``)."""
+    """Return the step cap of one case, or ``None`` (``#640``)."""
     factor = getattr(ns, "step_cap_factor", None)
     if factor is None or _smoke_only(ns, entry):
         return None
@@ -351,7 +351,7 @@ def _untested_record(
 
 #: Verdict and run status of a selected case that no run measured: its
 #: shard sent no report or it was not started before the deadline
-#: (``DECISIONS #90``). It is neither a pass nor a failure.
+#: (``#640``). It is neither a pass nor a failure.
 UNTESTED = "untested"
 
 
@@ -405,7 +405,7 @@ def _early_stop_refusal(ns: argparse.Namespace) -> str:
         return (
             f"{flag} cannot be combined with "
             "--update-baseline or --save-baseline: an early-stopped case "
-            "has a truncated history (DECISIONS #69)"
+            "has a truncated history (#554)"
         )
     if ns.max_steps is not None:
         return f"{flag} cannot be combined with --max-steps"
@@ -459,7 +459,7 @@ def _case_budgets(
             }
         if not wall_times:
             raise ValueError(
-                "the baseline stores wall times as zero (DECISIONS #58); "
+                "the baseline stores wall times as zero (#390); "
                 "give --wall-times-json with a previous harness --json-out "
                 "report"
             )
@@ -609,7 +609,7 @@ def _untested_note(run_info: Mapping[str, Any]) -> str:
     return (
         f"\n> Untested: {len(untested)} selected cases were not measured"
         f"{where}; they are neither passes nor failures and keep their "
-        f"baseline rows (DECISIONS #90): {labels}.\n"
+        f"baseline rows (#640): {labels}.\n"
     )
 
 
@@ -742,7 +742,7 @@ def gate_status(
 
     The nightly campaign reports a run whose only finding is improvement
     (declared gaps that now pass) with its own status, so it asks for a
-    rebaseline instead of raising the regression alert (DECISIONS #81).
+    rebaseline instead of raising the regression alert (#682).
     Undeclared failures, regressions against the baseline and incomplete
     shard sets are always status 1.
 

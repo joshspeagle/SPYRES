@@ -37,7 +37,7 @@ from spyres.testing.inventory import (
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-# Legacy pre-DECISIONS #80 verified entries exempted from the exact-oracle
+# Legacy pre-#563 verified entries exempted from the exact-oracle
 # routine ceiling. This set may only shrink as #156/#158 gain 0-ULP coverage.
 _LEGACY_PRE_DECISIONS_80_KERNEL_FILES: frozenset[str] = frozenset(
     {

@@ -81,7 +81,7 @@ const KAP_NET_ATM_REGRESSION_SNAPSHOTS_N8: [(&str, f64); 5] = [
 /// singleton on the coarse `N = 8` grid to radiative (`gradt = gradr`), and
 /// `star_hydro_eqns`, `star_newton_step`, and `star_evolve_step` shifted under
 /// `#152` when `set_xscale_info` and Newton step/equilibration semantics were
-/// aligned to MESA `26.4.1` (`DECISIONS #42`), and `star_micro_vars`
+/// aligned to MESA `26.4.1` (`#152`), and `star_micro_vars`
 /// (`2.500_111_893_102_388e2` -> `2.499_330_102_887_365e2`), `star_hydro_eqns`
 /// (`4.243_485_684_423_352e6` -> `4.262_783_875_690_237e6`) and
 /// `star_newton_step` (`6.383_773_435_545_09` -> `2.210_834_729_000_362e5`)

@@ -241,7 +241,7 @@ fn test_anomaly_grid_edot_175_186_jdot_mb_and_contact_solver() {
     );
     assert!(eb_ftid_1.edot_tidal < 0.0);
 
-    // `F3-14`: `keep_mb_on` activates MB even when `was_using_mb == false`,
+    // `#160`: `keep_mb_on` activates MB even when `was_using_mb == false`,
     // `jdot_ls` is zero on `doing_first_model_of_run`, and orbit-averaged
     // `Tout_enhance_wind` integrates over `anomaly_steps`.
     let mut mb_ctrl = BinaryInlistControls {

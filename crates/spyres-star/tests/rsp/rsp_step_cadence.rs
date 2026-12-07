@@ -232,7 +232,7 @@ fn test_rsp_loaded_model_phase_and_burn_zone_guard() {
         expected_phase.to_bits()
     );
 
-    // Explicit error (`DECISIONS #43`, `DECISIONS #104`, `#991`) when
+    // Explicit error (`#169`, `#822`, `#991`) when
     // `burn_zone_mass(4,3)` would be read after prior non-RSP computation
     // without tap measurement backing, propagated across library callers.
     loaded.aux.burn_zone_mass_non_rsp_computed = true;

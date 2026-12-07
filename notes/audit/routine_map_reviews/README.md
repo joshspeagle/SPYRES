@@ -1,4 +1,4 @@
-# Routine-map review records (`DECISIONS #79`)
+# Routine-map review records (`#610`)
 
 A review record lets a pull request raise a file in `benchmarks/dashboard/port_manifest.toml` from `absent` to `partial` without changing that file's implementing Rust or Python files. The evidence is a sampled independent review of the file's `routine_map`. The exception covers no other status change. `ported_unverified` still requires a change to the implementing files, and the verified tiers still require evidence artifacts.
 
@@ -33,4 +33,4 @@ When a pull request raises an entry from `absent` to `partial` without changing 
   - carries the integer keys above, with a non-empty sample;
   - names a committed review text under `notes/audit/`.
 
-The judgement in a review is the reviewer's own. Corrections the review finds are applied to the mapping before the raise. Any file where the sample found a wrong target is fixed before that file is raised. The independent audit can reopen a raise like any closed package (`DECISIONS #21`).
+The judgement in a review is the reviewer's own. Corrections the review finds are applied to the mapping before the raise. Any file where the sample found a wrong target is fixed before that file is raised. The independent audit can reopen a raise like any closed package (`#145`).

@@ -452,7 +452,7 @@ def test_ci_tiers_enforce_bit_identity_and_non_empty_canary() -> None:
     campaign_text = (workflows / "campaign.yml").read_text(encoding="utf-8")
 
     # T0 history-harness and T2 campaign enforce --harness-json and
-    # --require-bit-identical-evidence gate checks (DECISIONS #103).
+    # --require-bit-identical-evidence gate checks (#143).
     t0_match = re.search(
         r"\n  history-harness:\n(.*?)(?=\n  strict-determinism:\n)",
         ci_text,
@@ -751,7 +751,7 @@ def test_merge_shard_payloads_reports_missing_and_repeated_work() -> None:
 
     Without a shard plan the cases of a missing shard are unknown, so the
     campaign is incomplete; a selected case a shard did not run is untested
-    (DECISIONS #90, tested with shard plans in test_campaign_step_cap.py).
+    (#640, tested with shard plans in test_campaign_step_cap.py).
     """
     shards = _shard_payloads(_baseline_payload(), 3)
     missing = harness_shards.merge_shard_payloads(shards[:2])
@@ -845,7 +845,7 @@ def test_canary_preset_is_the_passing_cases_within_the_projected_limit() -> (
 ):
     """'canary' selects only strict ``pass`` cases projected <= the limit.
 
-    DECISIONS #81 (T1): a train PR re-runs strict passing cases uncapped, while
+    #682 (T1): a train PR re-runs strict passing cases uncapped, while
     unmeasured pre-strict baseline rows are excluded.
     """
     manifest = case_manifest.load_case_manifest()

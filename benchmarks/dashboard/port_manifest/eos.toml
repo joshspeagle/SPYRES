@@ -144,7 +144,7 @@ upstream_lines = 302
 upstream_sha256 = "c79ec9b2aec44bad4378435a47883b18e6866f823d24046ecb8bee8677883c1a"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/pc/excor_table.rs"]
-notes = "Raised absent -> partial for DECISIONS #79 review; 1/2 routines mapped as full (`EXCOR7` -> `excor7_table_point`, `THETA > 0.005`), matching MESA 26.4.1 EXCOR7.data values at 0 ULP (`excor7_data_oracle.rs`); 1 unmapped (`do_create_EXCOR7_table` ASCII writer replaced by in-memory `Excor7Table::build`)."
+notes = "Raised absent -> partial for #610 review; 1/2 routines mapped as full (`EXCOR7` -> `excor7_table_point`, `THETA > 0.005`), matching MESA 26.4.1 EXCOR7.data values at 0 ULP (`excor7_data_oracle.rs`); 1 unmapped (`do_create_EXCOR7_table` ASCII writer replaced by in-memory `Excor7Table::build`)."
 [files.routine_map]
 "EXCOR7" = "crates/spyres-eos/src/pc/excor_table.rs::excor7_table_point"
 
@@ -163,7 +163,7 @@ upstream_lines = 208
 upstream_sha256 = "165d3ff282b519bdb4e446fa27fabfb211b9d9a0c591cf450a2aa1d1d8aacb7a"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/blend.rs"]
-notes = "5/5 routines mapped as full: quadrant/winding_number/is_contained/min_distance_from_point_to_line_segment/min_distance_to_polygon match upstream (`AutoDiffReal2VarOrder1::min` implements GCC `min_self` `minsd` swap per DECISIONS #108, #1176)."
+notes = "5/5 routines mapped as full: quadrant/winding_number/is_contained/min_distance_from_point_to_line_segment/min_distance_to_polygon match upstream (`AutoDiffReal2VarOrder1::min` implements GCC `min_self` `minsd` swap per #1148, #1176)."
 [files.routine_map]
 "is_contained" = "crates/spyres-eos/src/blend.rs::is_contained"
 "min_distance_from_point_to_line_segment" = "crates/spyres-eos/src/blend.rs::min_distance_from_point_to_line_segment"
@@ -215,7 +215,7 @@ upstream_sha256 = "09b673bf21109b77b68e5c36c324180a061c5e68a55f109f0718de2232330
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/cms/config.rs", "crates/spyres-eos/src/cms/mod.rs", "crates/spyres-eos/src/cms/table.rs"]
 routine_map_partial = ["get_CMS_for_eosdt", "load_eosCMS_table"]
-notes = "include_radiation (`pow4(t)`), locate_logT/logRho (x86 overflow/Inf/NaN box-1 parity on valid axes, #43 eval guard on non-finite axes/deltas #1242), Get_CMS_alfa, and eval_eosCMS_fixed_X match upstream (slots 16..25 zeroed per DECISIONS #43, #1161); get_CMS_for_eosdt retains public eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`) and load_eosCMS_table preserves raw IEEE headers/payloads without Check_XEoS zeroing. Tracked by #1161."
+notes = "include_radiation (`pow4(t)`), locate_logT/logRho (x86 overflow/Inf/NaN box-1 parity on valid axes, #43 eval guard on non-finite axes/deltas #1242), Get_CMS_alfa, and eval_eosCMS_fixed_X match upstream (slots 16..25 zeroed per #169, #1161); get_CMS_for_eosdt retains public eos_lib 2-channel d_dxa (`num_eos_d_dxa_results = 2`) and load_eosCMS_table preserves raw IEEE headers/payloads without Check_XEoS zeroing. Tracked by #1161."
 [files.routine_map]
 "Get_CMS_alfa" = "crates/spyres-eos/src/cms/config.rs::get_cms_alfa"
 "eval_eosCMS_fixed_X" = "crates/spyres-eos/src/cms/mod.rs::eval_cms_fixed_x"
@@ -284,7 +284,7 @@ upstream_sha256 = "e371d86185a52baef36b8160aa9c796990ddee99abf26fe6d7ee147ed1c9d
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
 routine_map_partial = ["Get_eosDT_Table_Filenames", "Load1_eosDT_Table", "Load1_eosDT_Table::Check_XEoS_Interpolation_Data", "Make_XEoS_Interpolation_Data", "load_single_eosDT_table_by_id"]
-notes = "Get_eosDT_Table_Filenames::setstr (`format_xz_str`) matches edge formatting ('0*', '**', '00', #1161); build_4d_slice_vertices mirrors Check_XEoS_Interpolation_Data post-fit 0.0 zeroing after interp_mkbicub_db (DECISIONS #109, #1195) with #43 evaluation-time non-finite axis guards (#1242) and FMDT4D01 post-Check_* cache guards (parse_dt_slice_header, validate_dense_vertices)."
+notes = "Get_eosDT_Table_Filenames::setstr (`format_xz_str`) matches edge formatting ('0*', '**', '00', #1161); build_4d_slice_vertices mirrors Check_XEoS_Interpolation_Data post-fit 0.0 zeroing after interp_mkbicub_db (#1195) with #43 evaluation-time non-finite axis guards (#1242) and FMDT4D01 post-Check_* cache guards (parse_dt_slice_header, validate_dense_vertices)."
 [files.routine_map]
 "Get_eosDT_Table_Filenames" = "crates/spyres-eos/src/tables_4d/table_set.rs::eosdt_relative_data_path+eosdt_table_stem"
 "Get_eosDT_Table_Filenames::setstr" = "crates/spyres-eos/src/tables_4d/table_set.rs::format_xz_str"
@@ -510,7 +510,7 @@ upstream_sha256 = "76a4990a5a4df6953231c86ae5688dec1a97f0537841a1cbd1c870040eb88
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/ideal.rs"]
 routine_map_partial = ["get_ideal_alfa", "get_ideal_eos_results", "get_ideal_for_eosdt", "ideal_eos"]
-notes = "4/4 routines mapped as partial (`get_ideal_alfa` -> `ideal.rs::get_ideal_alfa` rejects calls with `Err(InvalidState)` because upstream `eos/private/ideal.f90:34-48` leaves `intent(out) ierr` uninitialized per `DECISIONS #43`/`#1273`; `get_ideal_eos_results`, `get_ideal_for_eosdt`, `ideal_eos` -> `ideal.rs::eval_ideal_eos*`). Rust evaluators return `Err(InvalidState)` when `T<=0`, `rho<=0`, `abar<=0`, or `count==0`, leave `d_dxa` empty (`Vec::new()` vs `(nv, species)` zeroed), and set `I_FRAC_IDEAL = 1.0` inside `eval_ideal_eos_from_weights`. Tracked by #1161, #1254, and #1273."
+notes = "4/4 routines mapped as partial (`get_ideal_alfa` -> `ideal.rs::get_ideal_alfa` rejects calls with `Err(InvalidState)` because upstream `eos/private/ideal.f90:34-48` leaves `intent(out) ierr` uninitialized per `#169`/`#1273`; `get_ideal_eos_results`, `get_ideal_for_eosdt`, `ideal_eos` -> `ideal.rs::eval_ideal_eos*`). Rust evaluators return `Err(InvalidState)` when `T<=0`, `rho<=0`, `abar<=0`, or `count==0`, leave `d_dxa` empty (`Vec::new()` vs `(nv, species)` zeroed), and set `I_FRAC_IDEAL = 1.0` inside `eval_ideal_eos_from_weights`. Tracked by #1161, #1254, and #1273."
 [files.routine_map]
 "get_ideal_alfa" = "crates/spyres-eos/src/ideal.rs::get_ideal_alfa"
 "get_ideal_eos_results" = "crates/spyres-eos/src/ideal.rs::eval_ideal_eos+eval_ideal_eos_from_weights"
@@ -589,7 +589,7 @@ upstream_sha256 = "8c559eecb5c13d748d91a77bf4750d01ba7041a9de65f4571b8cd348c64ec
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/skye/mod.rs"]
 routine_map_partial = ["Get_Skye_EOS_Results", "Get_Skye_alfa_simple", "get_Skye_for_eosdt", "skye_eos"]
-notes = "Get_Skye_alfa matches (`skye.o:0x1340..0x15f7`, `#1160` fixed); `Get_Skye_alfa_simple` -> `skye/mod.rs::{get_skye_alfa_simple,try_get_skye_alfa_simple}` rejects non-finite/non-ordered `logRho`/`logT` where upstream `skye.f90:148-166` leaves `blend_logT`/`blend_logRho` uninitialized (`DECISIONS #43`, `#1272`); top-level drivers drop guards/mutability and pack 20..26 zeros; Tracked by #1161, #1254, and #1272."
+notes = "Get_Skye_alfa matches (`skye.o:0x1340..0x15f7`, `#1160` fixed); `Get_Skye_alfa_simple` -> `skye/mod.rs::{get_skye_alfa_simple,try_get_skye_alfa_simple}` rejects non-finite/non-ordered `logRho`/`logT` where upstream `skye.f90:148-166` leaves `blend_logT`/`blend_logRho` uninitialized (`#169`, `#1272`); top-level drivers drop guards/mutability and pack 20..26 zeros; Tracked by #1161, #1254, and #1272."
 [files.routine_map]
 "Get_Skye_EOS_Results" = "crates/spyres-eos/src/skye/mod.rs::eval_skye_eos+eval_skye_eos_from_weights"
 "Get_Skye_alfa" = "crates/spyres-eos/src/skye/mod.rs::get_skye_alfa"

@@ -271,7 +271,7 @@ fn test_overshoot_bdy_geometry_hp_limit_cache_and_vc_branches() {
     let want_oa = dr_cz / 2.5;
     assert_eq!(hp_oa.to_bits(), want_oa.to_bits());
 
-    // Bottom boundary in cell 0 lacks `k_o = k - 1` (`DECISIONS #43`).
+    // Bottom boundary in cell 0 lacks `k_o = k - 1` (`#169`).
     let mut m_bot0 = m.clone();
     m_bot0.aux.mixing.conv_bdy_loc = vec![1];
     m_bot0.aux.mixing.top_conv_bdy = vec![false];
@@ -701,7 +701,7 @@ fn test_rotmix_st_guards_smoothing_clipping_and_d_omega_mixing() {
     assert!(m0.aux.rotmix.d_dsi.iter().all(|&v| v == 0.0));
     assert!(m0.aux.rotmix.d_omega.iter().all(|&v| v == 0.0));
 
-    // 2. Non-zero `omega` on `nz < 3` returns `InvalidInput` (`DECISIONS #43`).
+    // 2. Non-zero `omega` on `nz < 3` returns `InvalidInput` (`#169`).
     let mut m_tiny = StarModel::new(
         2,
         vec![2, 7],

@@ -195,7 +195,7 @@ upstream_sha256 = "6b300cf7436fa4a08c645601f1a4092ce96ee6f63ae3c2c85330da74db467
 status = "partial"
 spyres_files = ["crates/spyres-star/src/io/report/scalars.rs"]
 routine_map_partial = ["GD_coeff", "GD_init", "gravity_darkening_L_coeff", "gravity_darkening_Teff_coeff"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (DECISIONS #79). Partial port (4 mapped routines)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (4 mapped routines)."
 [files.routine_map]
 "GD_init" = "crates/spyres-star/src/io/report/scalars.rs::gravity_darkening_splines"
 "GD_coeff" = "crates/spyres-star/src/io/report/scalars.rs::eval_gd_coeff"
@@ -356,7 +356,7 @@ spyres_files = ["crates/spyres-star/src/diffusion/paquette_coeffs.rs"]
 routine_map_partial = ["initialise_collision_integrals", "paquette_coefficients"]
 evidence_artifacts = ["benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/mix_diffusion/diffusion_phase_sep_156.rs"]
-notes = "raised under DECISIONS #80 with exact (0-ULP) MESA 26.4.1 oracles for paquette_coefficients and initialise_collision_integrals (free_collision_integrals only deallocates and has no numerical output); updated for #156: full Paquette et al. (1986) 1,600-coefficient spline tables tested against MESA 26.4.1 hex oracles across 4 psi regimes (Ddiff, Kdiff, Zdiff, Zdiff1, Zdiff2, Ath at rtol=1e-13, atol=1e-30)"
+notes = "raised under #563 with exact (0-ULP) MESA 26.4.1 oracles for paquette_coefficients and initialise_collision_integrals (free_collision_integrals only deallocates and has no numerical output); updated for #156: full Paquette et al. (1986) 1,600-coefficient spline tables tested against MESA 26.4.1 hex oracles across 4 psi regimes (Ddiff, Kdiff, Zdiff, Zdiff1, Zdiff2, Ath at rtol=1e-13, atol=1e-30)"
 [files.routine_map]
 "initialise_collision_integrals" = "crates/spyres-star/src/diffusion/paquette_coeffs.rs::paquette_coefficients"
 "paquette_coefficients" = "crates/spyres-star/src/diffusion/paquette_coeffs.rs::paquette_coefficients"
@@ -446,7 +446,7 @@ upstream_sha256 = "81580b8ed3aa402e16c565d5a24079b577ad1b6eb881520ffa0390b11a6a8
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/hydro/vars.rs"]
 routine_map_partial = ["starspot_restore_PT", "starspot_tweak_PT", "starspot_tweak_gradr"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (DECISIONS #79). Partial port (3 mapped routines)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (3 mapped routines)."
 [files.routine_map]
 "starspot_tweak_gradr" = "crates/spyres-star/src/hydro/vars.rs::starspot_tweak_gradr"
 "starspot_tweak_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"

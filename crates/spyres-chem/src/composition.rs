@@ -172,7 +172,7 @@ pub fn eval_composition_moments_generic<T: ChemScalar>(
     if n == 0 {
         // Reference-build x86_64 `divsd 0.0, 0.0` default NaN bits (`chem_lib.o:0x2052`
         // `<__chem_lib_MOD_get_composition_info+0x9e2>`, propagated via `mulsd`/`divsd` at
-        // `0x207f`/`0x209f`; `chem/public/chem_lib.f90:203-216`, `DECISIONS #108`, `#1151`, `#1260`).
+        // `0x207f`/`0x209f`; `chem/public/chem_lib.f90:203-216`, `#1148`, `#1151`, `#1260`).
         // Written explicitly so `x86_64` and `aarch64` produce identical bits (`0xFFF8...`).
         let nan_mesa = T::from_f64(f64::from_bits(0xFFF8_0000_0000_0000));
         return CompositionMoments {
@@ -297,7 +297,7 @@ pub fn get_composition_info_from_props(
 ///
 /// # Errors
 /// Returns [`ChemError::InvalidInput`] if `x.len() < chem_ids.len()` (OOB
-/// guard for `X(1:species)` in `chem_lib.f90:164-243` per `DECISIONS #43`,
+/// guard for `X(1:species)` in `chem_lib.f90:164-243` per `#169`,
 /// `#1151`, `#1249`) or any `chem_id` is unknown.
 pub fn get_composition_info(
     catalog: &NuclideCatalog,

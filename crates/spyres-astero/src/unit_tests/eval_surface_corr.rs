@@ -120,11 +120,11 @@ fn eval_kjeldsen_corr_matches_mesa_oracle_and_left_assoc_order() {
 
 #[test]
 fn kjeldsen_minus_one_sentinels_and_nonpos_r_regression_snapshot() {
-    // Self-derived regression snapshot (`DECISIONS #17`): verifies upstream
+    // Self-derived regression snapshot (`#145`): verifies upstream
     // `-1.0` sentinel returns (`extras_support.f90:78-79`,
     // `astero_support.f90:182-183,193,206`), preserved `r <= 0` (`:210`),
     // unclamped `nu_max <= 0` shift (`:744`), and explicit error when
-    // `norders < nl(0)` (`:660-663`, `DECISIONS #43`, `#169`).
+    // `norders < nl(0)` (`:660-663`, `#169`).
     let obs = [1000.0, 1100.0];
     let mod_f = [1001.0, 1102.0];
     let ine = [1.0e-7, 1.0e-7];

@@ -2075,7 +2075,7 @@ pub(crate) fn eval_kap_for_range(
             // `star/private/kap_support.f90:451-456`: `get_kap` returns
             // the OP mono opacity before the standard one and leaves
             // `kap_fracs` unset. They are read only for output, which
-            // errors on the marker (DECISIONS #43, #907).
+            // errors on the marker (#169, #907).
             (
                 kap,
                 dlnkap_dlnd,

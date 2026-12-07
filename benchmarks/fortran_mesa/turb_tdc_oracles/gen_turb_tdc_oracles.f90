@@ -2,7 +2,7 @@
 ! Generate IEEE-754 hex + decimal reference vectors against compiled MESA 26.4.1
 ! (`libturb.a` + `libauto_diff.a` + `CRMATH`) for `turb::set_TDC` values and all
 ! 16 input `d1Array` partials across the 32 operating points in upstream
-! `turb/test/src/test_turb.f90` (#328, #321, DECISIONS #50).
+! `turb/test/src/test_turb.f90` (#328, #321).
 
 program gen_turb_tdc_oracles
    use, intrinsic :: iso_fortran_env, only: int64, f90_compiler_version => compiler_version

@@ -202,7 +202,7 @@ fn test_square2_and_inv_match_upstream_golden_output() {
 ///
 /// Checks that `row_sparse_0_based_to_dense` and out-of-bounds paths of
 /// `find_loc_in_sparse` with `CompressedColSparse0Based` return explicit
-/// errors (`#674`, `DECISIONS #43`), while in-bounds `CompressedColSparse0Based`
+/// errors (`#674`, `#169`), while in-bounds `CompressedColSparse0Based`
 /// lookups reproduce upstream's `colptr(j)-1..=colptr(j+1)` search range.
 #[test]
 fn test_format_conversions_match_upstream_golden_output() {
@@ -337,7 +337,7 @@ fn test_format_conversions_match_upstream_golden_output() {
             .unwrap(),
         Some(11)
     );
-    // Out-of-bounds paths return explicit errors (#674, DECISIONS #43):
+    // Out-of-bounds paths return explicit errors (#674, #169):
     // `colptr(0) = 0` reads `rowind(-1)`; missing entry in last column reaches
     // `rowind(nz)`; `j = n` reads `colptr(n + 1)`.
     assert!(matches!(
@@ -403,7 +403,7 @@ fn test_format_conversions_match_upstream_golden_output() {
         Some(1)
     );
     // A miss in the same column runs on to `k = 3 = nz`, which reads
-    // `rowind(nz)` out of bounds: explicit error (#674, DECISIONS #43).
+    // `rowind(nz)` out of bounds: explicit error (#674, #169).
     assert!(matches!(
         find_loc_in_sparse(fmt_csc0, 3, 3, &oob_end_ptr, &diag_ind, 5, 1, None),
         Err(MtxError::InvalidParameter(_))
@@ -412,7 +412,7 @@ fn test_format_conversions_match_upstream_golden_output() {
 
 /// Upstream `do_row_sparse_0_based_to_dense` (`mtx_support.f90:428-447`) is
 /// defined for `n = 0` (empty loop, `a = 0`, `ierr = 0`) and reads
-/// `rowptr(n + 1)` out of bounds for `n >= 1` (#674, `DECISIONS #43`).
+/// `rowptr(n + 1)` out of bounds for `n >= 1` (#674, `#169`).
 #[test]
 fn test_row_sparse_0_based_to_dense_n0_ok_and_n1_errors() {
     let mut a: Vec<f64> = Vec::new();

@@ -58,7 +58,7 @@ pub struct DgbsvxSolution {
 ///   (an exactly zero pivot). Upstream then returns `RCOND = 0` with `X`
 ///   never computed (`dgbsvx.f:546-567`), which the wrapper reads unset
 ///   (`DGBSVX_wrapper.f90:287`); this explicit error stands in for that
-///   read (Deferred bug #752, DECISIONS #43).
+///   read (Deferred bug #752, #169).
 /// - [`MtxError::NonFiniteInput`] and the other errors of
 ///   [`dgbtrf`] / [`dgbtrs`] (their NaN/Inf and pivot checks are not
 ///   upstream's).
@@ -115,7 +115,7 @@ pub fn dgbsvx_fact_n(
     // A zero pivot (DGBTRF INFO > 0) is an explicit error here: upstream
     // returns RCOND = 0 without X (dgbsvx.f:546-567) and
     // DGBSVX_wrapper.f90:287 reads x_flat unset (Deferred bug #752,
-    // DECISIONS #43).
+    // #169).
     dgbtrf(n, kl, ku, &mut rm, ldafb, &mut ipiv0)?;
     for r in 0..ldafb {
         for j in 0..n {

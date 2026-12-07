@@ -105,7 +105,7 @@ def test_jax_grad_and_jacfwd_derivatives_match_analytical_and_fd() -> None:
         "#295: Rust AESOPUS evaluates MESA 26.4.1 "
         "interp_2d/private/bicub_db.f implicit f32 fvbicub_db basis scalars "
         "in strict mode (#433, #161), whereas the frozen JAX twin keeps f64 "
-        "basis scalars per DECISIONS #43; measured max rel diff is 1.713e-8 "
+        "basis scalars per #169; measured max rel diff is 1.713e-8 "
         "against rtol=1e-12, atol=1e-12."
     ),
 )
@@ -228,7 +228,7 @@ def test_kapcn_knot_and_multi_zone_batch_consistency() -> None:
 
 
 def test_op_a09_compton_and_gn93_low_t_bounds_match_mesa_26_4_1_jax() -> None:
-    """Verify `F2-11` `OP_a09` Compton and `lowT_fa05_gn93` bounds in JAX."""
+    """Verify `#161` `OP_a09` Compton and `lowT_fa05_gn93` bounds in JAX."""
     for lt, exp_kap, exp_dr, exp_dt, exp_f_ht, exp_f_c in (
         (
             7.75,

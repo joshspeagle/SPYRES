@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Authoritative inventory of implemented, parsed-but-unused (`N1-28`), and
+//! Authoritative inventory of implemented, parsed-but-unused (`#147`), and
 //! headless plotting GUI control keys for single-star namelist sections
 //! (`&star_job`, `&eos`, `&kap`, `&colors`, `&controls`).
 
@@ -32,7 +32,7 @@ pub struct StarControlInventory {
     pub star_job_supported: HashSet<&'static str>,
     /// Parsed-but-unused `&star_job` fields flagged by default (`#147`).
     pub star_job_unused: HashSet<&'static str>,
-    /// Headless `&star_job` GUI flags treated as no-ops (`DECISIONS #25`).
+    /// Headless `&star_job` GUI flags treated as no-ops (`#147`).
     pub star_job_headless_gui_flags: HashSet<&'static str>,
     /// Supported `&eos` keys.
     pub eos_supported: HashSet<&'static str>,
@@ -46,15 +46,15 @@ pub struct StarControlInventory {
     pub controls_supported: HashSet<&'static str>,
     /// Parsed-but-unused `&controls` fields flagged by default (`#147`).
     pub controls_unused: HashSet<&'static str>,
-    /// `&star_job` keys that only write to the terminal (`DECISIONS #26`).
+    /// `&star_job` keys that only write to the terminal (`#147`).
     pub star_job_terminal_output: HashSet<&'static str>,
-    /// `&eos` keys that only write to the terminal (`DECISIONS #26`).
+    /// `&eos` keys that only write to the terminal (`#147`).
     pub eos_terminal_output: HashSet<&'static str>,
-    /// `&kap` keys that only write to the terminal (`DECISIONS #26`).
+    /// `&kap` keys that only write to the terminal (`#147`).
     pub kap_terminal_output: HashSet<&'static str>,
-    /// `&colors` keys that only write to the terminal (`DECISIONS #26`).
+    /// `&colors` keys that only write to the terminal (`#147`).
     pub colors_terminal_output: HashSet<&'static str>,
-    /// `&controls` keys that only write to the terminal (`DECISIONS #26`).
+    /// `&controls` keys that only write to the terminal (`#147`).
     pub controls_terminal_output: HashSet<&'static str>,
 }
 

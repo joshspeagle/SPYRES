@@ -278,7 +278,7 @@ def _build_accelerator_estimate(
     # Model per-step wall time on N stars comparing:
     # (a) 8-thread Safe Rust CPU worker pool (measured from batch_8t)
     # (b) Hybrid CPU-solver + hypothetical pure-GPU stateless microphysics
-    #     (removing current N1-24 net and N1-25 EOS/kap host callbacks, assuming
+    #     (removing current net and #168 EOS/kap host callbacks, assuming
     #     6.0x kernel speedup on device-resident EOS/kap/net/MLT + 80 us XLA
     #     dispatch per Newton iter + PCIe 24 GB/s round-trip of 48 float64
     #     arrays/zone, and 0.72 lockstep adaptive-dt/remesh utilization).

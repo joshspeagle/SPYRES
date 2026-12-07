@@ -744,7 +744,7 @@ def test_4d_tables_and_eos_dt_get_across_stellar_profiles_and_autodiff() -> (
 def test_helm_ideal_edge_blend_matches_mesa_26_4_1_across_rust_and_jax() -> (
     None
 ):
-    """Verify `#176` `HELM`/`ideal` edge blend and `F2-6` off-table skip."""
+    """Verify `#176` `HELM`/`ideal` edge blend and `#147` off-table skip."""
     names = ("h1", "he4", "c12", "n14", "o16", "ne20", "mg24")
     cids = [int(chem.get_nuclide_index(n) or 0) for n in names]
     xa_c12 = np.array([0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float64)
@@ -814,7 +814,7 @@ def test_helm_ideal_edge_blend_matches_mesa_26_4_1_across_rust_and_jax() -> (
     ),
 )
 def test_helm_ideal_edge_skip_blend_rust_and_jax_agree() -> None:
-    """Rust and JAX agree on the `F2-6` off-table ideal-gas skip blend."""
+    """Rust and JAX agree on the `#147` off-table ideal-gas skip blend."""
     cids_sol, xa_sol = _solar_composition()
     with spyres.numerics_mode_context("strict"):
         t_lo = float(spyres._rust.exp10(2.95))

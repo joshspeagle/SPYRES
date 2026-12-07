@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Bit-level MESA `26.4.1` Fortran oracle and `F2-23` surface boundary condition
+//! Bit-level MESA `26.4.1` Fortran oracle and `#161` surface boundary condition
 //! verification for `spyres-atm` (`#161`).
 //!
 //! Parses `benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv`
 //! (captured directly against compiled MESA `r26.4.1` `libatm.a` + `libeos.a` +
 //! `libkap.a` + `CRMATH` with `skip_partials = .false.`) and verifies all `525`
 //! rows under `NumericsMode::Strict`, plus centered finite-difference partial
-//! verification and loud error handling for `F2-23`.
+//! verification and loud error handling for `#161`.
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -220,8 +220,8 @@ fn test_atm_oracles_bundle_records_mesa_26_4_1_provenance_and_hygiene() {
     let tsv = fs::read_to_string(dir.join("mesa_26_4_1_atm_oracles.tsv"))
         .expect("read atm oracle TSV");
     let has_title = [
-        "# SPYRES MESA 26.4.1 surface atmosphere (atm + F2-23 atm_support) oracle vectors (#161)",
-        "# FlexMESA MESA 26.4.1 surface atmosphere (atm + F2-23 atm_support) oracle vectors (#161)",
+        "# SPYRES MESA 26.4.1 surface atmosphere (atm + atm_support) oracle vectors (#161)",
+        "# FlexMESA MESA 26.4.1 surface atmosphere (atm + atm_support) oracle vectors (#161)",
     ]
     .iter()
     .any(|h| tsv.contains(h));

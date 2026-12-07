@@ -2,7 +2,7 @@
 //! @test-kind: oracle
 //! Bit-for-bit replay of MESA `26.4.1` `auto_diff_real_tdc` `max`/`min` oracle
 //! runs (`benchmarks/fortran_mesa/autodiff_tdc_minmax_oracles/`, driver linked
-//! against MESA's compiled `libauto_diff.a`; `DECISIONS #108`, `#1176`, `#1181`).
+//! against MESA's compiled `libauto_diff.a`; `#1148`, `#1176`, `#1181`).
 
 #![allow(clippy::similar_names)]
 

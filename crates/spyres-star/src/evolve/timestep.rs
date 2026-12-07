@@ -215,7 +215,7 @@ pub fn filter_limit(x: f64) -> f64 {
 /// Evaluates the upstream 5-point boxcar variation sum for a single structural
 /// variable (`eval_varcontrol` in `star/private/timestep.f90:2332-2347`).
 ///
-/// Note on upstream Fortran MESA (release `26.4.1`) parity (`DECISIONS #9`):
+/// Note on upstream Fortran MESA (release `26.4.1`) parity (`#166`):
 /// `star/private/timestep.f90:2342-2343` computes the 3-point sum at `k = nz - 1`
 /// (`0`-based `nz - 2`) into `sumj` without accumulating `sumterm(j) = sumterm(j) + sumj`
 /// (an upstream dead-store), whereas `k = 2` (`0`-based `1`) IS accumulated at

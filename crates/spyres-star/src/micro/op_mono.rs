@@ -18,7 +18,7 @@
 //! process-global state.
 //!
 //! Where upstream reads values it never set, SPYRES returns an explicit
-//! error instead (`DECISIONS #43`), citing the deferred issue:
+//! error instead (`#169`), citing the deferred issue:
 //!
 //! - `kap_op` when $\log T \le 3.5$ or $\ge 8$ with a positive fraction
 //!   (`star/private/kap_support.f90:414`, read at `:451-466`): `#904`;
@@ -43,7 +43,7 @@
 //! Where `kap_get_op_mono` returns an `ierr` without setting `kap`, `get_kap`
 //! reads the unset `kap_op` (`:459`). MESA's build initialises it to a
 //! signalling NaN (`-finit-real=snan`), so `is_bad(kap_op)` returns
-//! `ierr = 1`, a retry; SPYRES reproduces that for `'hu'` (`DECISIONS #100`,
+//! `ierr = 1`, a retry; SPYRES reproduces that for `'hu'` (`#286`,
 //! deferred `#918`; the `findne` failures of `star/radiative_levitation` take
 //! this path; see [`get_kap_op_mono`]). `'mombarg'` stays an explicit error
 //! (`#906`).
@@ -389,7 +389,7 @@ pub enum OpMonoKap {
 /// # Errors
 /// - [`StarError::InvalidInput`] for out-of-order controls, for `'hu'`
 ///   (not ported), and wherever upstream reads values it never set
-///   (`DECISIONS #43`): `kap_op` when $\log T \le 3.5$ or $\ge 8$ with
+///   (`#169`): `kap_op` when $\log T \le 3.5$ or $\ge 8$ with
 ///   $\beta > 0$ (`:414`, `#904`), and `kap_op` after
 ///   `call_compute_kappa_mombarg` returns an `ierr` without setting it
 ///   (`:458`, `#906`); also cell `k > 3000` (`#905`) and an unset
@@ -411,13 +411,13 @@ pub fn get_kap_op_mono(
         OpMonoMethod::Hu => get_kap_op_mono_hu(c, kap_cfg, cell, beta),
         OpMonoMethod::Mombarg => {
             // `:414`: only `3.5 < logT < 8` sets `kap_op`; outside it
-            // upstream reads `kap_op` unset (DECISIONS #43, #904).
+            // upstream reads `kap_op` unset (#169, #904).
             if !(log_t > 3.5 && log_t < 8.0) {
                 return Err(StarError::InvalidInput(format!(
                     "get_kap at cell {k}: op_mono_method = 'mombarg' with \
                      OP mono fraction {} at logT = {log_t}, outside 3.5 < logT \
                      < 8, where upstream leaves kap_op unset and then reads it \
-                     (star/private/kap_support.f90:414-466, DECISIONS #43, \
+                     (star/private/kap_support.f90:414-466, #169, \
                      #904)",
                     beta.val
                 )));
@@ -429,13 +429,13 @@ pub fn get_kap_op_mono(
                     .zip(cell.xa)
                     .map(|(&(name, w), &x)| (name, w, x)),
             );
-            // DECISIONS #43, #910: upstream would read the unassociated
+            // #169, #910: upstream would read the unassociated
             // `sig` pointer.
             let grid = loaded_master_grid().ok_or_else(|| {
                 StarError::InvalidInput(format!(
                     "get_kap at cell {k}: call_compute_kappa_mombarg \
                      (star/private/kap_support.f90:435-438) before the \
-                     Mombarg master grid was loaded (DECISIONS #43, #910)"
+                     Mombarg master grid was loaded (#169, #910)"
                 ))
             })?;
             let res = mombarg_state()
@@ -481,10 +481,10 @@ pub fn get_kap_op_mono(
 ///   SPYRES returns that `ierr = 1` (a retry), the value the reference
 ///   build reads (measured by the `get_kap` oracle in
 ///   `benchmarks/fortran_mesa/op_mono_hu_kap/`); this is an exception to
-///   `DECISIONS #43` for the `'hu'` path (`DECISIONS #100`, deferred `#918`).
+///   `#169` for the `'hu'` path (`#286`, deferred `#918`).
 ///   `star/radiative_levitation` reaches it 51 times in MESA's run.
 ///   The `'mombarg'` failures (`#906`) go through the same upstream block
-///   (`:447-461`); `DECISIONS #100` covers `'hu'` only, so they still return
+///   (`:447-461`); `#286` covers `'hu'` only, so they still return
 ///   the explicit error.
 fn get_kap_op_mono_hu(
     c: &OpMonoControls,
@@ -559,7 +559,7 @@ fn get_kap_op_mono_hu(
                  logRho = {}): kap_get_op_mono returned ierr = {ierr} ({msg}) \
                  without setting kap_op, which MESA's -finit-real=snan build \
                  leaves a NaN, so is_bad(kap_op) gives ierr = 1 \
-                 (star/private/kap_support.f90:446-461; DECISIONS #100, #918)",
+                 (star/private/kap_support.f90:446-461; #286, #918)",
                 cell.log_rho
             )));
         }
@@ -652,12 +652,12 @@ pub fn blend_op_mono(
 /// A Mombarg failure as `get_kap` meets it.
 fn mombarg_error(k: usize, e: &OpMonoError) -> StarError {
     match e {
-        // DECISIONS #43, #906: `kap_op` is unset when `is_bad(kap_op)` reads
+        // #169, #906: `kap_op` is unset when `is_bad(kap_op)` reads
         // it (star/private/kap_support.f90:458).
         OpMonoError::Ierr(ierr, msg) => StarError::InvalidInput(format!(
             "get_kap at cell {k}: call_compute_kappa_mombarg returned ierr = \
              {ierr} without setting kap ({msg}); get_kap then reads kap_op \
-             unset (star/private/kap_support.f90:446-466, DECISIONS #43, \
+             unset (star/private/kap_support.f90:446-466, #169, \
              #906)"
         )),
         // The kap-level message names its issue (#903, #905) or #286.
@@ -703,7 +703,7 @@ const KAP_FRAC_COLUMNS: [&str; 4] = [
 /// # Errors
 /// [`StarError::InvalidInput`] when `name` is a `kap_frac_*` column and the
 /// cell's fractions are unset: upstream writes whatever the unset local
-/// held (`DECISIONS #43`, `#907`).
+/// held (`#169`, `#907`).
 pub fn check_kap_frac_column(
     name: &str,
     model: &StarModel,
@@ -714,12 +714,12 @@ pub fn check_kap_frac_column(
     };
     match model.aux.kap_frac.get(k) {
         Some(f) if is_kap_frac_unset(f[i]) => {
-            // DECISIONS #43, #907.
+            // #169, #907.
             Err(StarError::InvalidInput(format!(
                 "output column {name} at cell {} reads kap_fracs, which \
                  get_kap leaves unset where the OP mono fraction is 1 \
                  (star/private/kap_support.f90:451-456, micro.f90:569, \
-                 605-608; DECISIONS #43, #907)",
+                 605-608; #169, #907)",
                 k + 1
             )))
         }

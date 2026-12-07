@@ -55,7 +55,7 @@
 //! # Where SPYRES errors and upstream does not
 //! Reads of local arrays outside what upstream set (`efa`, `flrh`, `fscat`,
 //! `f` of `screen2`) and indices outside an array's bounds are
-//! [`OpMonoError::Unset`] (`DECISIONS #43`). The OP4STARS 1.3 data reached by
+//! [`OpMonoError::Unset`] (`#169`). The OP4STARS 1.3 data reached by
 //! the reference evaluations reach none of them.
 //!
 //! # Output
@@ -318,11 +318,11 @@ pub(super) fn emit(line: &str) {
 /// An unset or out-of-bounds read in `findne`'s local arrays
 /// (`kap/private/op_common.f:95-146`; deferred `#922`).
 fn unset_findne(msg: &str) -> OpMonoError {
-    OpMonoError::Unset(format!("{msg} (DECISIONS #43, #922)"))
+    OpMonoError::Unset(format!("{msg} (#169, #922)"))
 }
 
 pub(super) fn unset(msg: &str) -> OpMonoError {
-    OpMonoError::Unset(format!("{msg} (DECISIONS #43, #286)"))
+    OpMonoError::Unset(format!("{msg} (#169, #286)"))
 }
 
 /// `eval_op_ev` (`kap/private/op_eval.f90:257-391`).

@@ -143,7 +143,7 @@ fn test_redo_trial_runs_binary_pick_and_keeps_varcontrol_and_ignore_reset() {
 /// (`star/private/evolve.f90:335-338`,
 /// `binary/private/run_binary_support.f90:455-456`) before
 /// `prepare_for_new_step`'s `rho = dm/dV` reset, which the binary step
-/// loop runs for both stars before remeshing them (`DECISIONS #55`). A
+/// loop runs for both stars before remeshing them (`#363`). A
 /// step after `xmstar` changes between steps therefore matches a step
 /// from the same model with `q`, `m`, `dm` and `dm_bar` refreshed first.
 #[test]

@@ -521,7 +521,7 @@ impl<const N: usize> DualOrder1<N> {
     }
 
     /// `max_self`: derivative `dx*Heaviside(x - y) + dy*Heaviside(-x + y)`
-    /// (`DECISIONS #108`, `#1176`).
+    /// (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max(self, other: Self) -> Self {
@@ -531,7 +531,7 @@ impl<const N: usize> DualOrder1<N> {
     }
 
     /// `max_self_real`: derivative `dx*Heaviside(x - y)`
-    /// (`DECISIONS #108`, `#1176`).
+    /// (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max_scalar(self, c: f64) -> Self {
@@ -539,7 +539,7 @@ impl<const N: usize> DualOrder1<N> {
     }
 
     /// `max_real_self(z, x)`: derivative `dx*Heaviside(x - z)`
-    /// (`DECISIONS #108`, `#1176`).
+    /// (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn max_real_self(z: f64, x: Self) -> Self {
@@ -552,7 +552,7 @@ impl<const N: usize> DualOrder1<N> {
     pub fn min(self, other: Self) -> Self {
         let q0 = heaviside(-self.val + other.val);
         let q1 = heaviside(self.val - other.val);
-        // DECISIONS #108 (#1148, #1176): gfortran swaps minsd operands to (rhs, x.val)
+        // #1148 (#1148, #1176): gfortran swaps minsd operands to (rhs, x.val)
         // in 2var_order1 and 4var_order1 (N in {2, 4}), vs (x.val, rhs) for N in {1, 15, 33}.
         let val = if matches!(N, 2 | 4) {
             f_min_mesa(other.val, self.val)
@@ -563,7 +563,7 @@ impl<const N: usize> DualOrder1<N> {
     }
 
     /// `min_self_real`: derivative `dx*Heaviside(-x + y)`
-    /// (`DECISIONS #108`, `#1176`).
+    /// (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn min_scalar(self, c: f64) -> Self {
@@ -576,7 +576,7 @@ impl<const N: usize> DualOrder1<N> {
     }
 
     /// `min_real_self(z, x)`: derivative `dx*Heaviside(-x + z)`
-    /// (`DECISIONS #108`, `#1176`).
+    /// (`#1148`, `#1176`).
     #[must_use]
     #[inline]
     pub fn min_real_self(z: f64, x: Self) -> Self {

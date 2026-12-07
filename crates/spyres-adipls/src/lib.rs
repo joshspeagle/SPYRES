@@ -16,7 +16,7 @@
 //!
 //! - Parsers for `adipls.c.pruned.in` and `redistrb.c.pruned.in`
 //!   ([`parser`]).
-//! - [`fgong_amdl`] and [`store_amdl`] with `#479` (`DECISIONS #43`) explicit
+//! - [`fgong_amdl`] and [`store_amdl`] with `#479` (`#169`) explicit
 //!   unset tracking on AMDL `aa` rows `6..=9` ([`model`]).
 //! - [`set_adipls_controls`] (`cadr_param`, `cadi_param`, `coutpt`), `sig_fac`
 //!   helpers, and `#480` shadowing documentation ([`controls`]).

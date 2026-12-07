@@ -596,8 +596,8 @@ fn post_part2_mdot_redo_syncs_component_mdot_and_mdot_system_wind() {
 
 /// Upstream's zone search `do while (r(i) > rl)` (`binary_mdot.f90:773-779`)
 /// has no `i <= nz` bound: it reads `r(nz+1)` when every zone is outside the
-/// Roche lobe and `r(1)` of an empty profile (deferred bug #717, DECISIONS
-/// #43). `r(1) <= rl` (`i == 1`) is defined and gives `mdot_thick = 0`.
+/// Roche lobe and `r(1)` of an empty profile (deferred bug #717, #169).
+/// `r(1) <= rl` (`i == 1`) is defined and gives `mdot_thick = 0`.
 #[test]
 fn kolb_zone_search_errors_past_last_zone_and_empty_profile() {
     let kolb = |rl: f64, r: &[f64]| {

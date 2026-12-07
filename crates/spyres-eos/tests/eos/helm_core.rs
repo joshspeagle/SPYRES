@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Upstream Fortran MESA `26.4.1` oracle tests for Wave 3a.2 (`HELM` equation
-//! of state across pure He, pure H, and solar mixtures; `#161`, `T2-15`).
+//! of state across pure He, pure H, and solar mixtures; `#161`).
 //!
 //! Expected `16 x 5` (`res, d_dlnd, d_dlnT, d_dabar, d_dzbar`) reference rows
 //! are loaded from `benchmarks/fortran_mesa/eos_oracles/mesa_26_4_1_eos_oracles.tsv`.

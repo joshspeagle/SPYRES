@@ -72,7 +72,7 @@ def _handle_merge_subcommand(ns: argparse.Namespace) -> int:
     ) and (ns.save_baseline or ns.update_baseline):
         print(
             "the shards used --early-stop-on-divergence; their truncated "
-            "histories cannot become baseline rows (DECISIONS #69)",
+            "histories cannot become baseline rows (#554)",
             file=sys.stderr,
         )
         return 1

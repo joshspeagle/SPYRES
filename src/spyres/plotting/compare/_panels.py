@@ -172,7 +172,7 @@ def _plot_residual_panel(
             transform=ax.transAxes,
             fontsize=8.5,
         )
-        ax.set_title("Residuals vs. DECISIONS #20 Tolerance")
+        ax.set_title("Residuals vs. #143 Tolerance")
         return
 
     x_col = spec.independent_var

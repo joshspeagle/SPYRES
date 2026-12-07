@@ -181,7 +181,7 @@ class CaseManifestEntry:
             comparison is reported but the verdict does not use it.
         regenerated_inputs: Upstream case files replaced by models
             regenerated with MESA ``26.4.1`` (``[[cases.regenerated_inputs]]``,
-            ``DECISIONS #93``); empty for the shipped inputs.
+            ``#866``); empty for the shipped inputs.
         data_bundles: Names of the on-demand data bundles
             (``src/spyres/data/bundles.toml``) the case reads, such as the
             OP monochromatic opacity data that upstream locates through an

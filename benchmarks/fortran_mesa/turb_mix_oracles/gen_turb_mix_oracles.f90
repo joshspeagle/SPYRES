@@ -3,7 +3,7 @@
 ! (`libturb.a` + `libauto_diff.a` + `CRMATH`) for `turb::set_semiconvection`
 ! (through `semiconvection::calc_semiconvection`) and `turb::set_thermohaline`
 ! at the operating points of `crates/spyres-star/tests/turb_155_bd_parity_test.rs`
-! (#155, DECISIONS #80).
+! (#155, #563).
 !
 ! Every differentiable input is an `auto_diff_real_star_order1` seeded in
 ! `d1Array(1)` only, as the Rust test seeds one partial. The TSV records the
@@ -43,7 +43,7 @@ program gen_turb_mix_oracles
 
    open(newunit=u, file=trim(out_path), status='replace', action='write', iostat=ierr)
    if (ierr /= 0) stop 'failed to open output TSV'
-   write(u, '(A)') '# SPYRES MESA 26.4.1 turb set_semiconvection / set_thermohaline oracle vectors (#155, DECISIONS #80)'
+   write(u, '(A)') '# SPYRES MESA 26.4.1 turb set_semiconvection / set_thermohaline oracle vectors (#155, #563)'
    write(u, '(A)') '# mesa_version: ' // trim(adjustl(mesa_ver))
    write(u, '(A)') '# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd'
    write(u, '(A)') '# mesasdk_version: ' // trim(adjustl(sdk_ver))

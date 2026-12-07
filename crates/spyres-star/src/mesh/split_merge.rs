@@ -1169,7 +1169,7 @@ pub(crate) fn remesh_split_merge_with(
     // (`star/private/alloc.f90:1771-1785`), so the final `i_rot` update reads
     // `s% omega(k)` of the mesh at the start of the remesh.
     // The star's own storage then holds `omega(1:nz)` and, past it, what
-    // an earlier larger mesh left (`DECISIONS #83`).
+    // an earlier larger mesh left (`#796`).
     let nz_start = model.nz;
     model
         .aux
@@ -1330,7 +1330,7 @@ pub(crate) fn remesh_split_merge_with(
             // set (`adjust_mesh_split_merge.f90:171-172`). Past the starting
             // mesh that is the tail of the star's storage; faces it never
             // held (including those `reallocate_star_info_arrays` added) are
-            // an explicit error with a hook attached (`DECISIONS #83`,
+            // an explicit error with a hook attached (`#796`,
             // deferred issue #796).
             let held = model.aux.remesh_omega_storage.read(k);
             model.omega[k] = crate::mesh::remap::omega_read_by_i_rot_blend(

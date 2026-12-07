@@ -331,8 +331,8 @@ def evaluate_case_record(
     With ``enforce_step_counts`` a run that would pass but ends a stage at
     another model number than MESA, reports another number of stages, or
     has no per-stage counts on either side is ``fail (step count)``
-    (``DECISIONS #70``, :func:`enforced_step_difference`). Without it the
-    difference is only reported (``DECISIONS #69``).
+    (``#546``, :func:`enforced_step_difference`). Without it the
+    difference is only reported (``#554``).
 
     An ``astero`` search case with a manifest ``track_reference_dir`` is
     compared track by track (:func:`compare_search_tracks`, ``#430``): the
@@ -581,7 +581,7 @@ def evaluate_case_record(
     # do what the inlist asks. Its numbers are diagnostic and it can never
     # satisfy the tolerance condition of any verdict.
     if spec.reference_status == "mesa_26_4_1_artifact" and spec.artifact:
-        # Both sides take zero steps (DECISIONS #70): a different count, or
+        # Both sides take zero steps (#546): a different count, or
         # a missing or differing file, is a failure with its own message.
         steps_ok = outcome.steps == spec.artifact.required_steps
         art_notes = []
@@ -635,7 +635,7 @@ def evaluate_case_record(
         # which MESA's binary suite prints
         # (binary/job/binary_test_suite_extras.inc:126-127), stops early
         # when star 1 becomes a point mass (binary/double_bh: 888 of 1022;
-        # DECISIONS #84).
+        # #693).
         run_stages = (outcome.steps,)
     step_diff = (
         _step_gate.first_step_difference(run_stages, mesa_stages)
@@ -710,7 +710,7 @@ def evaluate_case_record(
         else:
             is_undeclared = gap is None
     elif outcome.numerics_mode != "strict":
-        # DECISIONS #103: non-strict runs can never pass and are recorded as
+        # #143: non-strict runs can never pass and are recorded as
         # diagnostic.
         verdict = f"diagnostic (numerics_mode={outcome.numerics_mode})"
         is_undeclared = True
@@ -742,7 +742,7 @@ def evaluate_case_record(
                     is_undeclared = True
             elif step_gate:
                 # Within every tolerance but another step count than MESA,
-                # or no per-stage counts to compare (DECISIONS #70): not a
+                # or no per-stage counts to compare (#546): not a
                 # pass.
                 if step_gate not in comp_err:
                     comp_err = "; ".join(filter(None, [comp_err, step_gate]))
@@ -755,8 +755,8 @@ def evaluate_case_record(
                 "pass",
                 "unmeasured (pre-strict)",
             ):
-                # Stored pre-DECISIONS-#103 baseline rows lacking bit-identity
-                # evidence cannot count as passes (DECISIONS #103).
+                # Stored pre-#143 baseline rows lacking bit-identity
+                # evidence cannot count as passes (#143).
                 verdict = "unmeasured (pre-strict)"
                 is_stale_gap = False
             else:
@@ -881,18 +881,18 @@ def evaluate_case_record(
         elif outcome.status in ("timeout", "oom_killed"):
             # A run cut off by its time or memory budget is inconclusive: it
             # never counts as passing, and the baseline gate checks it as a
-            # prefix of the committed row (DECISIONS #59).
+            # prefix of the committed row (#447).
             verdict = f"inconclusive ({outcome.status})"
         elif outcome.status == "diverged":
             # Stopped by --early-stop-on-divergence: a tracked column was
             # already out of its along-track tolerance, so the case cannot
-            # pass (DECISIONS #69). The column and age are in the message.
+            # pass (#554). The column and age are in the message.
             verdict = "fail (early stop)"
             is_undeclared = True
         elif outcome.status == "step_overrun":
             # Stopped by the step cap: the run passed 1.5 x MESA's step
-            # count, so it cannot take MESA's step count (DECISIONS #70) and
-            # fails outright rather than being inconclusive (DECISIONS #90).
+            # count, so it cannot take MESA's step count (#546) and
+            # fails outright rather than being inconclusive (#640).
             verdict = "fail (step overrun)"
             is_undeclared = True
         else:

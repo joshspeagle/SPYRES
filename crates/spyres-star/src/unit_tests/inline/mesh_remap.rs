@@ -102,7 +102,7 @@ fn test_execute_adjust_mesh_for_step_interpolates_d_omega() {
     }
 }
 
-// Tests of the recycled-`omega` emulation (`DECISIONS #83`).
+// Tests of the recycled-`omega` emulation (`#796`).
 
 /// A tidal hook whose blend weight depends on `omega`, as upstream's
 /// `synchronicity` does (`binary/private/binary_roche_deformation.f90:367-411`),
@@ -267,15 +267,15 @@ fn test_held_omega_reaches_i_rot_only_through_tidal_hook_and_first_remesh_with_h
     remesh_once(&mut b).expect("held 6.06e-5");
     assert_ne!(rotation_bits(&a), rotation_bits(&b));
     // The first remesh with a hook reads freshly allocated memory
-    // upstream: an explicit error (`DECISIONS #43`, `#83`).
+    // upstream: an explicit error (`#169`, `#796`).
     let mut c = base.clone();
     let err = remesh_once(&mut c).expect_err("first remesh with hook");
     assert!(err.to_string().contains("freshly allocated"), "{err}");
-    assert!(err.to_string().contains("DECISIONS #43, #83"), "{err}");
+    assert!(err.to_string().contains("#169, #796"), "{err}");
 }
 
 /// The other two undefined reads with a hook attached are explicit
-/// errors as well (`DECISIONS #43`, `#83`): a recycled storage too small
+/// errors as well (`#169`, `#796`): a recycled storage too small
 /// for the new mesh is reallocated (`star/private/alloc.f90:1457-1460`),
 /// a face the recycled storage never held is uninitialised, and so is a
 /// split/merge face past the starting mesh.
@@ -293,7 +293,7 @@ fn test_reallocation_unwritten_tail_and_split_merge_tail_with_hook_error() {
     ));
     let err = remesh_once(&mut small).expect_err("reallocation");
     assert!(err.to_string().contains("reallocated"), "{err}");
-    assert!(err.to_string().contains("DECISIONS #43, #83"), "{err}");
+    assert!(err.to_string().contains("#169, #796"), "{err}");
 
     let mut tail = base.clone();
     tail.aux.remesh_omega_storage.set_spare(Some(
@@ -314,7 +314,7 @@ fn test_reallocation_unwritten_tail_and_split_merge_tail_with_hook_error() {
     )
     .expect_err("split/merge tail");
     assert!(err.to_string().contains("split/merge"), "{err}");
-    assert!(err.to_string().contains("DECISIONS #43, #83"), "{err}");
+    assert!(err.to_string().contains("#169, #796"), "{err}");
 }
 
 #[test]

@@ -1025,7 +1025,7 @@ def test_check_strict_determinism_rejects_same_arch_duplicates_and_bad_records(
 
 
 def test_baseline_regressions_flag_cases_that_get_worse() -> None:
-    """A declared gap that stops evolving is reported (``DECISIONS #27``)."""
+    """A declared gap that stops evolving is reported (``#143``)."""
     _, _, base = report_inventory.build_manifest_inventory_records()
     by_key = {(r.suite, r.case): r for r in base}
     ok = by_key[("star", "1.3M_ms_high_Z")]
@@ -1167,7 +1167,7 @@ def test_unported_extras_never_count_as_pass(
 def test_unported_extras_run_is_labelled_diagnostic_and_not_strict() -> None:
     """A run without its upstream extras is diagnostic, like ignored controls.
 
-    The label names the issue that owns the port (DECISIONS #26, #32), and
+    The label names the issue that owns the port (#147, #148), and
     both reasons appear when a rerun also ignored unsupported controls.
     """
     comp = history_types.HistoryComparison(
@@ -2187,7 +2187,7 @@ def test_decisions_103_full_history_verdict_separates_pass_tol_fail(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """DECISIONS #103 separates bit-identical pass, tolerance pass, and fail."""
+    """#143 separates bit-identical pass, tolerance pass, and fail."""
     monkeypatch.setattr(
         _step_gate,
         "_mesa_stage_table",
@@ -2310,7 +2310,7 @@ def test_decisions_103_full_history_verdict_separates_pass_tol_fail(
     det_text = json.dumps(det)
     assert str(tmp_path) not in det_text
 
-    # Stored row round-trip preserves DECISIONS #103 verdicts & diffs.
+    # Stored row round-trip preserves #143 verdicts & diffs.
     stored = {(str(r["suite"]), str(r["case"])): r for r in det["cases"]}
     rebuilt = report_inventory.records_from_stored_rows(
         manifest, gaps, stored, base_dir=tmp_path
@@ -2737,7 +2737,7 @@ def test_gate_status_reports_stale_gaps_alone_with_their_own_status(
     problems: bool,
     expected: int,
 ) -> None:
-    """A stale-gaps-only result maps to --stale-gap-status (DECISIONS #81)."""
+    """A stale-gaps-only result maps to --stale-gap-status (#682)."""
     summary = {"undeclared_failures": undeclared, "stale_known_gaps": stale}
     assert (
         cli_common.gate_status(

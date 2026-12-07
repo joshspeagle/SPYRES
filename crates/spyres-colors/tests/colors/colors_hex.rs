@@ -235,7 +235,7 @@ fn test_solar_eval_colors_strict_bit_exact_hex() {
     // Upstream MESA `26.4.1` outputs (`colors/test/src/test_colors.f90:183-197`).
     // All 10 columns match at 0 ULP. `J` goes through
     // `colors/private/synthetic.f90:111`, which calls the platform `log10`
-    // (#198); strict mode reproduces glibc 2.39's (`DECISIONS #82`), where
+    // (#198); strict mode reproduces glibc 2.39's (`#198`), where
     // `crlibm::log10_rn` gave `0x400d_3c59_0bb4_5389`, 1 ULP away.
     let mesa_expected: [u64; NUM_COLORS_OUT] = [
         0x4030_3bd9_4058_0275, // Mag_bol
@@ -496,7 +496,7 @@ fn test_colors_all_234_module_hex_zero_ulp() {
         );
         // All 234 rows at 0 ULP. The 8 `log10` rows (6, 47, 59, 71, 83, 92,
         // 104, 114) differed by 1 to 2 ULP under `crlibm::log10_rn` and match
-        // through the glibc 2.39 transcription (#198, `DECISIONS #82`).
+        // through the glibc 2.39 transcription (#198`).
         assert_eq!(
             stats.zeros, 234,
             "expected 234/234 rows at 0 ULP, got {}/{}",

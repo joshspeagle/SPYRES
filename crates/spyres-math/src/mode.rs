@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Run-level [`NumericsMode`] state, environment parsing, and scoped overrides
-//! (`#165`, `DECISIONS #23`).
+//! (`#165`).
 
 use core::cell::Cell;
 use core::fmt;
