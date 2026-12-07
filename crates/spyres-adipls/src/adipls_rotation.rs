@@ -1,0 +1,983 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Safe Rust ports of the MESA 26.4.1 ADIPLS rotational-splitting routines
+//! `uhx`, `rhskdbh`, `bckdbh` (`adipls/adipack.c/adipls/uhx.d.f`), `sph`,
+//! `rhskdbsph`, `bckdbsph` (`sph.d.f`), `delta1`, `delta2`, `delta3` and
+//! `rotker` (`rotker.c.d.f`) (`#171`, `#1301`).
+//!
+//! Fidelity notes for the replay pass:
+//!
+//! - Variables upstream declares `real` (`mass`, `rad`, `gconst`, `oms2`,
+//!   `oms`, `f4`, `f4int`) are rounded to `f32`, and the expression for
+//!   `oms2` is evaluated in single precision (see [`oms2_single`]).
+//! - `x**2.` and `x**2` are `x * x`; other constant powers (`x**3.`,
+//!   `freq**4.`, `x**6.`) go through `spyres_math::intrinsic_pow`.
+//! - Unit I/O (`write(77)`, `write(78)`, `del3test`, `write(idsrkr)`) is not
+//!   reproduced; [`rotker`] returns the kernel record instead.
+//! - `write`/`print` diagnostics are omitted.
+
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::float_cmp,
+    clippy::many_single_char_names,
+    clippy::neg_cmp_op_on_partial_ord,
+    clippy::similar_names,
+    clippy::too_many_arguments,
+    clippy::too_many_lines
+)]
+
+use spyres_math::{atan, intrinsic_pow};
+
+use crate::error::AdiplsError;
+use crate::gensr::{derive, vinta};
+use crate::gensr_nrk::{nrk, NrkDims};
+
+/// Single-precision `1.e-6` promoted to double.
+const SP_1E_6: f64 = 1.0e-6_f32 as f64;
+/// `real gconst = 6.67e-11` (single-precision literal).
+const GCONST: f32 = 6.67e-11_f32;
+
+/// `pi = 4.d0*atan(1.d0)`.
+fn pi_atan() -> f64 {
+    4.0_f64 * atan(1.0_f64)
+}
+
+/// `real oms2 = gconst * mass / (rad * rad * rad)` with `mass = cs(2)/1000`
+/// and `rad = cs(3)/100` stored as default `real` and the quotient evaluated
+/// in single precision (`delta1.d.f:35-42`, `rotker.c.d.f:42-50`).
+#[must_use]
+pub fn oms2_single(cs: &[f64; 50]) -> f32 {
+    let mass = (cs[1] / 1000.0_f64) as f32;
+    let rad = (cs[2] / 100.0_f64) as f32;
+    (GCONST * mass) / (rad * rad * rad)
+}
+
+/// Right-hand side of the `uhx` boundary-value problem (`rhskdbh`,
+/// `adipls/adipack.c/adipls/uhx.d.f:88-132`). `aq` has leading dimension 10
+/// and starts at the second mesh point of the caller.
+pub fn rhskdbh(
+    cs: &[f64; 50],
+    x: f64,
+    y: &[f64],
+    aq: &[f64],
+    f: &mut [f64],
+    fd: &mut [f64],
+    ifd: usize,
+    n: usize,
+) {
+    let oms2 = f64::from(oms2_single(cs));
+    let pi = pi_atan();
+    let a = |i: usize| aq[(n - 1) * 10 + i - 1];
+    let q = a(1);
+    let rho = a(2);
+    let dom = a(3);
+    let d2om = a(4);
+    let omgrtp = a(5);
+    let b1 = 8.0_f64 * pi * intrinsic_pow(x, 6.0_f64) * rho * omgrtp * dom
+        / (3.0_f64 * (q * q));
+    let b2 = intrinsic_pow(x, 3.0_f64)
+        * (4.0_f64 * omgrtp * dom
+            + 2.0_f64 * x * (dom * dom + omgrtp * d2om) / 3.0_f64)
+        / q;
+    let b = -(b1 + b2) / oms2;
+    fd[0] = 0.0;
+    fd[ifd] = 1.0;
+    f[0] = fd[0] * y[0] + fd[ifd] * y[1];
+    fd[1] = 4.0_f64 / (x * x);
+    fd[ifd + 1] = (2.0_f64 / x) - 8.0_f64 * pi * x * x * rho / q;
+    f[1] = fd[1] * y[0] + fd[ifd + 1] * y[1] + b;
+}
+
+/// Boundary conditions of the `uhx` problem (`bckdbh`,
+/// `adipls/adipack.c/adipls/uhx.d.f:139-181`). `nn` is `common/nnpts/`.
+pub fn bckdbh(
+    cs: &[f64; 50],
+    x1: f64,
+    x2: f64,
+    y1: &[f64],
+    y2: &[f64],
+    aq: &[f64],
+    g: &mut [f64],
+    gd: &mut [f64],
+    ig: usize,
+    nn: usize,
+) {
+    let oms2 = f64::from(oms2_single(cs));
+    let a = |i: usize| aq[(nn - 1) * 10 + i - 1];
+    let q = a(1);
+    let dom = a(3);
+    let omgrtp = a(5);
+    let s = intrinsic_pow(x2, 4.0_f64)
+        * omgrtp
+        * (5.0_f64 * omgrtp + 2.0_f64 * x2 * dom)
+        / (3.0_f64 * q)
+        / oms2;
+    gd[0] = -1.0;
+    gd[ig] = x1;
+    g[0] = gd[0] * y1[0] + gd[ig] * y1[1];
+    gd[1] = 1.0;
+    gd[ig + 1] = x2;
+    g[1] = gd[1] * y2[0] + gd[ig + 1] * y2[1] - s;
+}
+
+/// Solution `u(2, nn)` of the second-order distortion problem (`uhx`,
+/// `adipls/adipack.c/adipls/uhx.d.f:1-86`). `u` has leading dimension 2 and
+/// the routine runs `nrk` three times.
+///
+/// # Errors
+///
+/// Propagates [`nrk`] errors.
+pub fn uhx(
+    cs: &[f64; 50],
+    x: &[f64],
+    u: &mut [f64],
+    aa: &[f64],
+    omgrtp: &[f64],
+    ia: usize,
+    nn: usize,
+) -> Result<(), AdiplsError> {
+    let nn1 = nn - 1;
+    let mut dom = vec![0.0_f64; nn];
+    let mut d2om = vec![0.0_f64; nn];
+    derive(x, omgrtp, &mut dom, nn, 1, 1, 1, 1);
+    derive(x, &dom, &mut d2om, nn, 1, 1, 1, 1);
+    let pi = pi_atan();
+    let mut aq = vec![0.0_f64; 10 * nn];
+    for n in 1..=nn {
+        let q = aa[(n - 1) * ia] * intrinsic_pow(x[n - 1], 3.0_f64);
+        let rho = aa[(n - 1) * ia] * aa[(n - 1) * ia + 4] / (4.0_f64 * pi);
+        let c = (n - 1) * 10;
+        aq[c] = q;
+        aq[c + 1] = rho;
+        aq[c + 2] = dom[n - 1];
+        aq[c + 3] = d2om[n - 1];
+        aq[c + 4] = omgrtp[n - 1];
+    }
+    let mut v = vec![1_usize, 2];
+    let mut ea = vec![0.0_f64; 6];
+    let mut det = 0.0_f64;
+    let mut zk: Vec<f64> = Vec::new();
+    let mut iter = 0;
+    loop {
+        let mut rhs = |xv: f64,
+                       y: &[f64],
+                       _zk: &[f64],
+                       _ap: &[f64],
+                       aqs: &[f64],
+                       f: &mut [f64],
+                       fd: &mut [f64],
+                       _h: &mut [f64],
+                       _hd: &mut [f64],
+                       ifd: usize,
+                       n: usize| {
+            rhskdbh(cs, xv, y, aqs, f, fd, ifd, n);
+        };
+        let mut bc = |x1: f64,
+                      x2: f64,
+                      y1: &[f64],
+                      y2: &[f64],
+                      _zk: &[f64],
+                      _ap: &[f64],
+                      aqs: &[f64],
+                      g: &mut [f64],
+                      gd: &mut [f64],
+                      ig: usize,
+                      _id: usize,
+                      _n: usize| {
+            bckdbh(cs, x1, x2, y1, y2, aqs, g, gd, ig, nn1);
+        };
+        nrk(
+            &x[1..],
+            &mut u[2..],
+            &mut zk,
+            &[],
+            &aq[10..],
+            &mut rhs,
+            &mut bc,
+            NrkDims {
+                ii: 2,
+                kk: 0,
+                ka: 1,
+                kb: 1,
+                ki: 0,
+                nn: nn - 1,
+                id: 2,
+            },
+            1.0,
+            &mut ea,
+            &mut det,
+            &mut v,
+            0,
+        )?;
+        // uhx.d.f:58-59
+        u[0] = 0.0;
+        u[1] = u[3];
+        iter += 1;
+        if iter >= 3 {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Right-hand side of the `sph` problem (`rhskdbsph`,
+/// `adipls/adipack.c/adipls/sph.d.f:132-196`). `aq` has leading dimension 20
+/// and starts at the second mesh point of the caller.
+pub fn rhskdbsph(
+    x: f64,
+    y: &[f64],
+    zk: &[f64],
+    aq: &[f64],
+    f: &mut [f64],
+    fd: &mut [f64],
+    ifd: usize,
+    n: usize,
+) {
+    let a = |i: usize| aq[(n - 1) * 20 + i - 1];
+    let omgrtp = 1.0_f64;
+    let dom = a(3);
+    let xi = a(6);
+    let eta = a(7);
+    let dpr = a(8);
+    let drho = a(9);
+    let rho = a(2);
+    let sl = a(10);
+    let uu = a(12);
+    let freq = a(13);
+    let el = a(14);
+    let deta = a(17);
+    let dxi = a(18);
+    let ell = el * (el + 1.0_f64);
+    let p1 = 2.0_f64 * omgrtp * x * freq / sl * (xi + eta) / ell;
+    let p2 = 2.0_f64 * x * freq / sl * omgrtp * eta;
+    let p = -p1 + p2;
+    let s1 =
+        -(2.0_f64 * omgrtp / freq * (xi / x + (uu - 1.0_f64 / x) * eta - deta));
+    let s2 = 2.0_f64 * omgrtp / (freq * ell)
+        * (ell * eta / x + (uu - 1.0_f64 / x) * (eta + xi) - deta - dxi);
+    let s3 = 2.0_f64 * dom / freq * (eta - (eta + xi) / ell);
+    let s = s1 + s2 + s3;
+    fd[0] = -(2.0_f64 / x + drho / rho + uu);
+    fd[ifd] = ell / x - freq * freq * x / sl;
+    fd[2 * ifd] = -(2.0_f64 * x * freq * freq / sl * eta);
+    f[0] = fd[0] * y[0] + fd[ifd] * y[1] + fd[2 * ifd] * zk[0] + p;
+    fd[1] = 1.0_f64 / x + dpr * uu / (rho * (freq * freq) * x);
+    fd[ifd + 1] = -(1.0_f64 / x - uu);
+    fd[2 * ifd + 1] = -(2.0_f64 * uu * dpr / rho / freq / freq / x * xi);
+    f[1] = fd[1] * y[0] + fd[ifd + 1] * y[1] + fd[2 * ifd + 1] * zk[0] + s;
+}
+
+/// Boundary conditions of the `sph` problem (`bckdbsph`,
+/// `adipls/adipack.c/adipls/sph.d.f:222-294`). `nn` is `common/nnpts/` and
+/// `l = 2` is the upstream local second point.
+pub fn bckdbsph(
+    x1: f64,
+    x2: f64,
+    y1: &[f64],
+    y2: &[f64],
+    zk: &[f64],
+    aq: &[f64],
+    g: &mut [f64],
+    gd: &mut [f64],
+    ig: usize,
+    nn: usize,
+) {
+    let l = 2_usize;
+    let a = |i: usize, n: usize| aq[(n - 1) * 20 + i - 1];
+    let rho1 = a(2, l);
+    let rho2 = a(2, nn);
+    let drho1 = a(9, l);
+    let drho2 = a(9, nn);
+    let xi1 = a(6, l);
+    let xi2 = a(6, nn);
+    let eta1 = a(7, l);
+    let eta2 = a(7, nn);
+    let sl1 = a(10, l);
+    let sl2 = a(10, nn);
+    let uu1 = a(12, l);
+    let uu2 = a(12, nn);
+    let omgrtp1 = 1.0_f64;
+    let omgrtp2 = 1.0_f64;
+    let freq = a(13, 1);
+    let el = a(14, 1);
+    let ell = el * (el + 1.0_f64);
+    let t =
+        2.0_f64 * omgrtp1 * freq * x1 / ell / sl1 * (ell * eta1 - xi1 - eta1);
+    let p = -(2.0_f64 * omgrtp2 * x2 * freq / sl2 / ell
+        * (xi2 + eta2 - ell * eta2));
+    gd[0] = -(uu1 + 2.0_f64 / x1 + drho1 / rho1) - (el - 1.0_f64) / x1;
+    gd[ig] = -(x1 * freq * freq / sl1) + ell / x1;
+    gd[2 * ig] = -(2.0_f64 * x1 * freq * freq * eta1 / sl1);
+    g[0] = gd[0] * y1[0] + gd[ig] * y1[1] + gd[2 * ig] * zk[0] + t;
+    gd[1] = 1.0;
+    gd[ig + 1] = 0.0;
+    gd[2 * ig + 1] = 0.0;
+    g[1] = gd[1] * y2[0] + gd[ig + 1] * y2[1] + gd[2 * ig + 1] * zk[0];
+    gd[2] = -uu2 - drho2 / rho2;
+    gd[ig + 2] = -(x2 * freq * freq / sl2);
+    gd[2 * ig + 2] = -(2.0_f64 * x2 * freq * freq / sl2 * eta2);
+    g[2] = gd[2] * y2[0] + gd[ig + 2] * y2[1] + gd[2 * ig + 2] * zk[0] + p;
+}
+
+/// Displacement `xis(2, nn)` for the rotational perturbation (`sph`,
+/// `adipls/adipack.c/adipls/sph.d.f:1-130`). `xis` has leading dimension 2;
+/// `sig` is the squared frequency.
+///
+/// # Errors
+///
+/// Propagates [`nrk`] errors.
+pub fn sph(
+    x: &[f64],
+    y: &[f64],
+    xis: &mut [f64],
+    aa: &[f64],
+    omgrtp: &[f64],
+    el: f64,
+    sig: f64,
+    iy: usize,
+    ia: usize,
+    nn: usize,
+) -> Result<(), AdiplsError> {
+    let nn1 = nn - 1;
+    let mut dom = vec![0.0_f64; nn];
+    let mut d2om = vec![0.0_f64; nn];
+    derive(x, omgrtp, &mut dom, nn, 1, 1, 1, 1);
+    derive(x, &dom, &mut d2om, nn, 1, 1, 1, 1);
+    let pi = pi_atan();
+    let ell = el * (el + 1.0_f64);
+    let freq = sig.sqrt();
+    let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
+    let mut aq = vec![0.0_f64; 20 * nn];
+    let mut eta = vec![0.0_f64; nn];
+    let mut xi = vec![0.0_f64; nn];
+    let mut etaxi = vec![0.0_f64; nn];
+    for n in 1..=nn {
+        let xn = x[n - 1];
+        let q = av(1, n) * intrinsic_pow(xn, 3.0_f64);
+        let rho = av(1, n) * av(5, n) / (4.0_f64 * pi);
+        xi[n - 1] = y[(n - 1) * iy];
+        eta[n - 1] = y[(n - 1) * iy + 1] / ell;
+        let dpr = -(av(1, n) * av(1, n) * av(5, n) * xn / (4.0_f64 * pi));
+        let drho = -(av(1, n) * av(5, n) * (av(2, n) + av(4, n))
+            / (4.0_f64 * pi * xn));
+        let sl = av(1, n) * (xn * xn) / av(2, n);
+        let dlnpr = -(av(2, n) / xn);
+        let uu = av(4, n) / xn;
+        let c = (n - 1) * 20;
+        aq[c] = q;
+        aq[c + 1] = rho;
+        aq[c + 2] = dom[n - 1];
+        aq[c + 3] = d2om[n - 1];
+        aq[c + 4] = omgrtp[n - 1];
+        aq[c + 5] = xi[n - 1];
+        aq[c + 6] = eta[n - 1];
+        aq[c + 7] = dpr;
+        aq[c + 8] = drho;
+        aq[c + 9] = sl;
+        aq[c + 10] = dlnpr;
+        aq[c + 11] = uu;
+        aq[c + 12] = freq;
+        aq[c + 13] = el;
+        etaxi[n - 1] = eta[n - 1] + xi[n - 1];
+    }
+    let mut detaxi = vec![0.0_f64; nn];
+    let mut deta = vec![0.0_f64; nn];
+    let mut dxi = vec![0.0_f64; nn];
+    derive(x, &etaxi, &mut detaxi, nn, 1, 1, 1, 1);
+    derive(x, &eta, &mut deta, nn, 1, 1, 1, 1);
+    derive(x, &xi, &mut dxi, nn, 1, 1, 1, 1);
+    for n in 1..=nn {
+        let c = (n - 1) * 20;
+        aq[c + 14] = detaxi[n - 1];
+        aq[c + 16] = deta[n - 1];
+        aq[c + 17] = dxi[n - 1];
+    }
+    let mut v = vec![1_usize, 2];
+    let mut ea = vec![0.0_f64; 6];
+    let mut det = 0.0_f64;
+    let mut zk = vec![1.0_f64];
+    for e in &mut xis[..2 * nn] {
+        *e = 0.0;
+    }
+    let mut iter = 0;
+    loop {
+        let mut rhs = |xv: f64,
+                       yy: &[f64],
+                       zkv: &[f64],
+                       _ap: &[f64],
+                       aqs: &[f64],
+                       f: &mut [f64],
+                       fd: &mut [f64],
+                       _h: &mut [f64],
+                       _hd: &mut [f64],
+                       ifd: usize,
+                       n: usize| {
+            rhskdbsph(xv, yy, zkv, aqs, f, fd, ifd, n);
+        };
+        let mut bc = |x1: f64,
+                      x2: f64,
+                      y1: &[f64],
+                      y2: &[f64],
+                      zkv: &[f64],
+                      _ap: &[f64],
+                      aqs: &[f64],
+                      g: &mut [f64],
+                      gd: &mut [f64],
+                      ig: usize,
+                      _id: usize,
+                      _n: usize| {
+            bckdbsph(x1, x2, y1, y2, zkv, aqs, g, gd, ig, nn1);
+        };
+        nrk(
+            &x[1..],
+            &mut xis[2..],
+            &mut zk,
+            &[],
+            &aq[20..],
+            &mut rhs,
+            &mut bc,
+            NrkDims {
+                ii: 2,
+                kk: 1,
+                ka: 1,
+                kb: 2,
+                ki: 0,
+                nn: nn - 1,
+                id: 2,
+            },
+            1.0,
+            &mut ea,
+            &mut det,
+            &mut v,
+            0,
+        )?;
+        iter += 1;
+        if iter >= 3 {
+            break;
+        }
+    }
+    xis[0] = xis[2];
+    xis[1] = xis[3];
+    Ok(())
+}
+
+/// Second-order distortion term `delta1` (`delta1`,
+/// `adipls/adipack.c/adipls/delta1.d.f:1-118`). Returns `(del1, del1as)`.
+#[must_use]
+pub fn delta1(
+    cs: &[f64; 50],
+    x: &[f64],
+    y: &[f64],
+    aa: &[f64],
+    omgrtp: &[f64],
+    iy: usize,
+    ia: usize,
+    nn: usize,
+    el: f64,
+) -> (Vec<f64>, Vec<f64>) {
+    let pi = pi_atan();
+    let ell = el * (el + 1.0_f64);
+    let oms2 = oms2_single(cs);
+    let sqrt_oms2 = oms2.sqrt();
+    let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
+    let mut omega = vec![0.0_f64; nn];
+    for n in 1..=nn {
+        omega[n - 1] = omgrtp[n - 1] / f64::from(sqrt_oms2);
+    }
+    let mut dom = vec![0.0_f64; nn];
+    derive(x, &omega, &mut dom, nn, 1, 1, 1, 1);
+    let mut rho = vec![0.0_f64; nn];
+    let mut xi = vec![0.0_f64; nn];
+    for n in 1..=nn {
+        rho[n - 1] = av(1, n) * av(5, n) / (4.0_f64 * pi);
+        xi[n - 1] = y[(n - 1) * iy];
+    }
+    let mut ci = vec![0.0_f64; nn];
+    let mut f1 = vec![0.0_f64; nn];
+    let mut f2 = vec![0.0_f64; nn];
+    if el > SP_1E_6 {
+        for n in 1..=nn {
+            let i = n - 1;
+            let eta = y[i * iy + 1] / ell;
+            let xn = x[i];
+            ci[i] = rho[i] * (xi[i] * xi[i] + eta * eta * ell) * (xn * xn);
+            f1[i] = rho[i]
+                * omega[i]
+                * dom[i]
+                * xn
+                * xn
+                * (xi[i] * xi[i] * xn * (ell - 1.0_f64)
+                    / (4.0_f64 * ell - 1.0_f64)
+                    - xi[i] * eta * xn * ell / (4.0_f64 * ell - 3.0_f64));
+            f2[i] = 2.0_f64 * rho[i] * xn * xn * omega[i] * omega[i]
+                / (2.0_f64 * el + 1.0_f64)
+                * ((el + 1.0_f64) * (el + 2.0_f64) / (2.0_f64 * el + 3.0_f64)
+                    * ((xi[i] - el * eta) * (xi[i] - el * eta))
+                    + el * (el - 1.0_f64) / (2.0_f64 * el - 1.0_f64)
+                        * ((xi[i] + (el + 1.0_f64) * eta)
+                            * (xi[i] + (el + 1.0_f64) * eta)));
+        }
+    } else {
+        for n in 1..=nn {
+            let i = n - 1;
+            let xn = x[i];
+            ci[i] = rho[i] * (xi[i] * xi[i]) * (xn * xn);
+            f1[i] = 0.0;
+            f2[i] = 4.0_f64 / 3.0_f64
+                * rho[i]
+                * (xi[i] * xi[i])
+                * (xn * xn)
+                * omega[i]
+                * omega[i];
+        }
+    }
+    let mut cint = vec![0.0_f64; nn];
+    let mut f1int = vec![0.0_f64; nn];
+    let mut f2int = vec![0.0_f64; nn];
+    vinta(x, &ci, &mut cint, nn, 1, 1);
+    vinta(x, &f1, &mut f1int, nn, 1, 1);
+    vinta(x, &f2, &mut f2int, nn, 1, 1);
+    let mut del1 = vec![0.0_f64; nn];
+    for n in 0..nn {
+        f1int[n] = f1int[n] / cint[n] / omega[n] / omega[n];
+        f2int[n] = f2int[n] / cint[n] / omega[n] / omega[n];
+        del1[n] = f1int[n] + f2int[n];
+    }
+    let as_val = 2.0_f64 / (2.0_f64 * el + 1.0_f64)
+        * ((el + 1.0_f64) * (el + 2.0_f64) / (2.0_f64 * el + 3.0_f64)
+            + el * (el - 1.0_f64) / (2.0_f64 * el - 1.0_f64));
+    (del1, vec![as_val; nn])
+}
+
+/// Second-order distortion term `delta2` (`delta2`,
+/// `adipls/adipack.c/adipls/delta2.d.f:1-180`). `xis` has leading dimension
+/// 2, `beta` is `common/crot_split/`. Returns `(del2, del2as)`.
+///
+/// # Errors
+///
+/// [`AdiplsError::Solver`] when `dom(nn) /= 0`, where upstream reads the
+/// unset `f3int` (`#1320`).
+pub fn delta2(
+    cs: &[f64; 50],
+    beta: f64,
+    x: &[f64],
+    y: &[f64],
+    xis: &[f64],
+    aa: &[f64],
+    omgrtp: &[f64],
+    iy: usize,
+    ia: usize,
+    nn: usize,
+    el: f64,
+) -> Result<(Vec<f64>, Vec<f64>), AdiplsError> {
+    let pi = pi_atan();
+    let ell = el * (el + 1.0_f64);
+    let freq = cs[19].sqrt();
+    let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
+    let mut dom = vec![0.0_f64; nn];
+    derive(x, omgrtp, &mut dom, nn, 1, 1, 1, 1);
+    let mut rho = vec![0.0_f64; nn];
+    let mut xi = vec![0.0_f64; nn];
+    let mut eta = vec![0.0_f64; nn];
+    let mut ci = vec![0.0_f64; nn];
+    for n in 0..nn {
+        rho[n] = av(1, n + 1) * av(5, n + 1) / (4.0_f64 * pi);
+        xi[n] = y[n * iy];
+        eta[n] = y[n * iy + 1] / ell;
+    }
+    for n in 0..nn {
+        ci[n] =
+            rho[n] * (xi[n] * xi[n] + eta[n] * eta[n] * ell) * (x[n] * x[n]);
+    }
+    let mut f1 = vec![0.0_f64; nn];
+    let mut f2 = vec![0.0_f64; nn];
+    let mut f3 = vec![0.0_f64; nn];
+    let mut f3a = vec![0.0_f64; nn];
+    let mut f3b = vec![0.0_f64; nn];
+    // `real f4`
+    let mut f4 = 0.0_f32;
+    let xs1 = |n: usize| xis[2 * n];
+    let xs2 = |n: usize| xis[2 * n + 1];
+    let dom_nn_zero = dom[nn - 1] == 0.0_f64;
+    if dom_nn_zero {
+        for n in 0..nn {
+            f1[n] = 1.0_f64 / 2.0_f64
+                * (-xi[n] * xi[n]
+                    + eta[n] * eta[n] * (2.0_f64 - ell)
+                    + 4.0_f64 * eta[n] * xi[n])
+                * rho[n]
+                * x[n]
+                * x[n];
+            f2[n] = -(xi[n] * xs1(n) + ell * eta[n] * xs2(n))
+                * x[n]
+                * x[n]
+                * rho[n];
+            f3a[n] = -4.0_f64
+                * rho[n]
+                * ((el + 2.0_f64)
+                    * ((xi[n] - el * eta[n]) * (xi[n] - el * eta[n]))
+                    / (2.0_f64 * el + 1.0_f64)
+                    / (2.0_f64 * el + 3.0_f64)
+                    / (el + 1.0_f64)
+                    + (el - 1.0_f64)
+                        * ((xi[n] + (el + 1.0_f64) * eta[n])
+                            * (xi[n] + (el + 1.0_f64) * eta[n]))
+                        / el
+                        / (2.0_f64 * el + 1.0_f64)
+                        / (2.0_f64 * el - 1.0_f64))
+                * x[n]
+                * x[n]
+                / freq;
+            f3b[n] = 2.0_f64
+                * rho[n]
+                * (xi[n] * xs1(n) + ell * eta[n] * xs2(n)
+                    - eta[n] * xs1(n)
+                    - xs2(n) * xi[n]
+                    - eta[n] * xs2(n))
+                * x[n]
+                * x[n];
+            f4 = (beta * beta / 2.0_f64) as f32;
+        }
+    } else {
+        for n in 0..nn {
+            let om = omgrtp[n];
+            f1[n] = (xi[n]
+                * xi[n]
+                * (4.0_f64 * om * dom[n] * x[n] / (4.0_f64 * ell - 3.0_f64)
+                    - om * om)
+                + eta[n] * eta[n] * (2.0_f64 - ell) * om * om
+                + eta[n]
+                    * xi[n]
+                    * (4.0_f64 * om * om
+                        + x[n] * om * dom[n] * 6.0_f64
+                            / (4.0_f64 * ell - 3.0_f64)))
+                * rho[n]
+                * x[n]
+                * x[n];
+            f2[n] =
+                (xi[n] * xs1(n) + ell * eta[n] * xs2(n)) * x[n] * x[n] * rho[n];
+            f3[n] = (2.0_f64
+                * rho[n]
+                * om
+                * (xi[n] * xs1(n) + ell * eta[n] * xs2(n)
+                    - eta[n] * xs1(n)
+                    - xs2(n) * xi[n]
+                    - eta[n] * xs2(n))
+                - 4.0_f64
+                    * rho[n]
+                    * om
+                    * om
+                    * ((el + 2.0_f64)
+                        / ((2.0_f64 * el + 1.0_f64)
+                            * (2.0_f64 * el + 3.0_f64)
+                            * (el + 1.0_f64))
+                        * (xi[n] - el * eta[n])
+                        * (xi[n] - el * eta[n])
+                        + (el - 1.0_f64)
+                            / (el
+                                * (2.0_f64 * el + 1.0_f64)
+                                * (2.0_f64 * el - 1.0_f64))
+                            * (xi[n] + (el + 1.0_f64) * eta[n])
+                            * (xi[n] + (el + 1.0_f64) * eta[n])))
+                * x[n]
+                * x[n];
+            f4 = (beta * beta / 2.0_f64) as f32;
+        }
+    }
+    let mut cint = vec![0.0_f64; nn];
+    let mut f1int = vec![0.0_f64; nn];
+    let mut f2int = vec![0.0_f64; nn];
+    let mut f3int = vec![0.0_f64; nn];
+    let mut f3aint = vec![0.0_f64; nn];
+    let mut f3bint = vec![0.0_f64; nn];
+    vinta(x, &ci, &mut cint, nn, 1, 1);
+    vinta(x, &f1, &mut f1int, nn, 1, 1);
+    vinta(x, &f2, &mut f2int, nn, 1, 1);
+    vinta(x, &f3a, &mut f3aint, nn, 1, 1);
+    vinta(x, &f3b, &mut f3bint, nn, 1, 1);
+    let mut f4int = 0.0_f32;
+    if dom_nn_zero {
+        for n in 0..nn {
+            f1int[n] /= cint[n];
+            f2int[n] = f2int[n] * beta / cint[n] * freq;
+            f3aint[n] = f3aint[n] / cint[n] / 2.0_f64 * freq;
+            f3bint[n] = f3bint[n] / cint[n] / 2.0_f64 * freq;
+            f4int = f4;
+            f3int[n] = f3aint[n] + f3bint[n];
+        }
+    } else {
+        // delta2.d.f:136-157 reads `f3int`, which no `vinta` call sets
+        // (only f3a and f3b are integrated): undefined upstream (`#1320`).
+        return Err(AdiplsError::Solver {
+            routine: "delta2",
+            message: "f3int is read before it is set when dom(nn) /= 0 \
+                      (delta2.d.f:136-157, #1320)"
+                .to_string(),
+        });
+    }
+    let mut del2 = vec![0.0_f64; nn];
+    for n in 0..nn {
+        del2[n] = f1int[n] + f2int[n] + f3int[n] + f64::from(f4int);
+    }
+    let as_val = 4.0_f64 / (2.0_f64 * el - 1.0_f64) / (2.0_f64 * el + 3.0_f64);
+    Ok((del2, vec![as_val; nn]))
+}
+
+/// Second-order distortion term `delta3` (`delta3`,
+/// `adipls/adipack.c/adipls/delta3.d.f:1-149`). `u` has leading dimension 2.
+/// Returns `(del3, del3as_nn)`; upstream only sets `del3as(nn)`.
+#[must_use]
+pub fn delta3(
+    cs: &[f64; 50],
+    x: &[f64],
+    y: &[f64],
+    u: &[f64],
+    aa: &[f64],
+    omgrtp: &[f64],
+    sig: f64,
+    iy: usize,
+    ia: usize,
+    nn: usize,
+    el: f64,
+) -> (Vec<f64>, f64) {
+    let pi = pi_atan();
+    let ell = el * (el + 1.0_f64);
+    let freq = sig.sqrt();
+    let oms2 = f64::from(oms2_single(cs));
+    let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
+    let mut dpr = vec![0.0_f64; nn];
+    let mut rho = vec![0.0_f64; nn];
+    let mut xi = vec![0.0_f64; nn];
+    let mut eta = vec![0.0_f64; nn];
+    let mut q = vec![0.0_f64; nn];
+    let mut uu = vec![0.0_f64; nn];
+    for n in 0..nn {
+        dpr[n] = -(av(1, n + 1) * av(1, n + 1) * av(5, n + 1) * x[n]
+            / (4.0_f64 * pi));
+        rho[n] = av(1, n + 1) * av(5, n + 1) / (4.0_f64 * pi);
+        xi[n] = y[n * iy];
+        eta[n] = y[n * iy + 1] / ell;
+        q[n] = av(1, n + 1) * intrinsic_pow(x[n], 3.0_f64);
+        uu[n] = av(4, n + 1) / x[n];
+    }
+    uu[0] = 0.0;
+    let mut ci = vec![0.0_f64; nn];
+    for n in 0..nn {
+        ci[n] =
+            rho[n] * (xi[n] * xi[n] + eta[n] * eta[n] * ell) * (x[n] * x[n]);
+    }
+    let (mut t1, mut t2, mut t3, mut t4) = (
+        vec![0.0_f64; nn],
+        vec![0.0_f64; nn],
+        vec![0.0_f64; nn],
+        vec![0.0_f64; nn],
+    );
+    let u1 = |n: usize| u[2 * n];
+    let u2 = |n: usize| u[2 * n + 1];
+    for n in 0..nn {
+        let a = |i: usize| av(i, n + 1);
+        t1[n] = u2(n) * (dpr[n] * uu[n] - rho[n] * freq * freq) * x[n] * x[n]
+            + 2.0_f64 * u1(n) * (dpr[n] * uu[n] + rho[n] * freq * freq) * x[n];
+        t1[n] = t1[n] * xi[n] * xi[n];
+        t2[n] = u2(n)
+            * (ell * rho[n] - freq * freq * rho[n] * a(2) / a(1))
+            * freq
+            * freq
+            - 2.0_f64 * u1(n) * intrinsic_pow(freq, 4.0_f64) * rho[n] * a(2)
+                / a(1)
+                / x[n];
+        t2[n] = t2[n] * eta[n] * eta[n] * x[n] * x[n];
+        t3[n] =
+            2.0_f64 * u1(n) * (2.0_f64 * dpr[n] * uu[n] + rho[n] * freq * freq);
+        t3[n] = t3[n] * xi[n] * eta[n] * 3.0_f64 * x[n];
+        t4[n] = u2(n) * rho[n] * freq * freq
+            + u1(n) * (2.0_f64 * (a(4) - a(2)) / x[n]) * rho[n] * freq * freq;
+        t4[n] = t4[n] * eta[n] * eta[n] * x[n] * x[n] * 3.0_f64;
+    }
+    t1[0] = 0.0;
+    t2[0] = 0.0;
+    t3[0] = 0.0;
+    t4[0] = 0.0;
+    let mut t1int = vec![0.0_f64; nn];
+    let mut t2int = vec![0.0_f64; nn];
+    let mut t3int = vec![0.0_f64; nn];
+    let mut t4int = vec![0.0_f64; nn];
+    let mut cint = vec![0.0_f64; nn];
+    vinta(x, &t1, &mut t1int, nn, 1, 1);
+    vinta(x, &t2, &mut t2int, nn, 1, 1);
+    vinta(x, &t3, &mut t3int, nn, 1, 1);
+    vinta(x, &t4, &mut t4int, nn, 1, 1);
+    vinta(x, &ci, &mut cint, nn, 1, 1);
+    let mut del3 = vec![0.0_f64; nn];
+    for n in 0..nn {
+        let d = t1int[n] + t2int[n] + t3int[n] + t4int[n];
+        del3[n] =
+            -d / freq / freq / 2.0_f64 / cint[n] / omgrtp[n] / omgrtp[n] * oms2;
+    }
+    let mut sl = vec![0.0_f64; nn];
+    for n in 0..nn {
+        sl[n] = av(1, n + 1) * (x[n] * x[n]) / av(2, n + 1);
+        t1[n] = 4.0_f64 / 3.0_f64 * x[n] * x[n] * x[n] / q[n]
+            * omgrtp[n]
+            * omgrtp[n]
+            / oms2;
+        t1[n] /= sl[n].sqrt();
+        t2[n] = 1.0_f64 / sl[n].sqrt();
+    }
+    t1[0] = 0.0;
+    t2[0] = 0.0;
+    vinta(x, &t1, &mut t1int, nn, 1, 1);
+    vinta(x, &t2, &mut t2int, nn, 1, 1);
+    t1int[nn - 1] = t1int[nn - 1] / omgrtp[nn - 1] / omgrtp[nn - 1] * oms2;
+    let del3as_nn = t1int[nn - 1] / t2int[nn - 1];
+    (del3, del3as_nn)
+}
+
+/// Outputs of [`rotker`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct RotkerOutput {
+    /// `beta` of `common/crot_split/`.
+    pub beta: f64,
+    /// `split(1..=3)` of `common/crot_split/` (`split(4)` is never set).
+    pub split: [f64; 3],
+    /// Kernel `w(1, 1..nn)`; empty when the routine returns before it.
+    pub kernel: Vec<f64>,
+    /// Record `(cs, nn, x, kernel)` that upstream writes to `idsrkr`.
+    pub record_written: bool,
+    /// Updated `cs` (`cs(36) = beta`).
+    pub cs: [f64; 50],
+}
+
+/// Rotational kernel and splitting (`rotker`,
+/// `adipls/adipack.c/adipls/rotker.c.d.f:1-230`).
+///
+/// `irotkr` is `common/coutpt/` and `omgrtp` is `common/comgrp/`. The
+/// `idiag = 1` file writes to units 77 and 78 are not reproduced. When
+/// `el < 1.e-6` and `irotkr <= 10` upstream returns with `beta` and `split`
+/// untouched; this function returns the supplied `beta_in` and zeros then.
+///
+/// # Errors
+///
+/// Propagates [`nrk`] errors from [`uhx`] and [`sph`].
+pub fn rotker(
+    cs_in: &[f64; 50],
+    x: &[f64],
+    y: &[f64],
+    aa: &[f64],
+    omgrtp: &[f64],
+    el: f64,
+    sig: f64,
+    iy: usize,
+    ia: usize,
+    nn: usize,
+    irotkr: i32,
+    beta_in: f64,
+) -> Result<RotkerOutput, AdiplsError> {
+    let mut cs = *cs_in;
+    let pi = pi_atan();
+    let oms2 = oms2_single(&cs);
+    let oms = f64::from(oms2.sqrt());
+    let oms2 = f64::from(oms2);
+    let mut out = RotkerOutput {
+        beta: beta_in,
+        split: [0.0; 3],
+        kernel: Vec::new(),
+        record_written: false,
+        cs,
+    };
+    let (mut del2_nn, mut del3_nn) = (0.0_f64, 0.0_f64);
+    let mut ell = 0.0_f64;
+    let skip_to_777;
+    if el < SP_1E_6 {
+        if irotkr > 10 {
+            out.beta = 0.0;
+            out.split[0] = 0.0;
+            if irotkr > 20 {
+                skip_to_777 = true;
+            } else {
+                return Ok(out);
+            }
+        } else {
+            return Ok(out);
+        }
+    } else {
+        skip_to_777 = false;
+    }
+    let mut u = vec![0.0_f64; 2 * nn];
+    let mut xis = vec![0.0_f64; 2 * nn];
+    if !skip_to_777 {
+        ell = el * (el + 1.0_f64);
+        let mut fct = 1.0_f64 - 2.0_f64 / ell;
+        let iw = 4_usize;
+        let mut w = vec![0.0_f64; iw * nn];
+        let wi = |i: usize, n: usize| (n - 1) * iw + i - 1;
+        for n in 1..=nn {
+            let y1 = y[(n - 1) * iy];
+            let y2 = y[(n - 1) * iy + 1];
+            w[wi(4, n)] =
+                x[n - 1] * x[n - 1] * aa[(n - 1) * ia] * aa[(n - 1) * ia + 4];
+            w[wi(3, n)] = y2 * y2 / ell;
+            w[wi(1, n)] = w[wi(4, n)] * (y1 * y1 + w[wi(3, n)]);
+            w[wi(2, n)] = y1 - y2 / ell;
+            w[wi(2, n)] =
+                w[wi(4, n)] * (w[wi(2, n)] * w[wi(2, n)] + fct * w[wi(3, n)]);
+        }
+        for k in 1..=2_usize {
+            let k2 = k + 2;
+            let a_copy = w.clone();
+            vinta(x, &a_copy[k - 1..], &mut w[k2 - 1..], nn, iw, iw);
+        }
+        let beta = w[wi(4, nn)] / w[wi(3, nn)];
+        out.beta = beta;
+        fct = 1.0_f64 / w[wi(4, nn)];
+        for n in 1..=nn {
+            w[wi(1, n)] = fct * w[wi(2, n)];
+        }
+        cs[35] = beta;
+        out.cs = cs;
+        out.kernel = (1..=nn).map(|n| w[wi(1, n)]).collect();
+        out.record_written = true;
+        if irotkr > 10 {
+            for n in 1..=nn {
+                w[wi(2, n)] = w[wi(1, n)] * omgrtp[n - 1];
+            }
+            let a_copy = w.clone();
+            vinta(x, &a_copy[1..], &mut w[2..], nn, iw, iw);
+            out.split[0] = 1.0e6_f64 * beta * w[wi(3, nn)] / (2.0_f64 * pi);
+        }
+        if irotkr <= 20 {
+            return Ok(out);
+        }
+        uhx(&cs, x, &mut u, aa, omgrtp, ia, nn)?;
+        sph(x, y, &mut xis, aa, omgrtp, el, sig, iy, ia, nn)?;
+        if el > SP_1E_6 {
+            let (del2, _del2as) =
+                delta2(&cs, beta, x, y, &xis, aa, omgrtp, iy, ia, nn, el)?;
+            del2_nn = del2[nn - 1];
+            let (del3, _del3as) =
+                delta3(&cs, x, y, &u, aa, omgrtp, sig, iy, ia, nn, el);
+            del3_nn = del3[nn - 1];
+        }
+    }
+    // label 777
+    let (del1, _del1as) = delta1(&cs, x, y, aa, omgrtp, iy, ia, nn, el);
+    let freq = sig.sqrt();
+    let on = omgrtp[nn - 1];
+    let mut split2 = on * on / freq * del1[nn - 1] / oms
+        + on * on / oms2 * freq * del3_nn * ell
+            / (2.0_f64 * el - 1.0_f64)
+            / (2.0_f64 * el + 3.0_f64)
+            * oms;
+    split2 = split2 * 1.0e6_f64 / (2.0_f64 * pi);
+    let mut split3 = on * on / freq * del2_nn / oms
+        - on * on / oms2 * freq * del3_nn * 3.0_f64
+            / (2.0_f64 * el - 1.0_f64)
+            / (2.0_f64 * el + 3.0_f64)
+            * oms;
+    split3 = split3 * 1.0e6_f64 / (2.0_f64 * pi);
+    out.split[1] = split2;
+    out.split[2] = split3;
+    Ok(out)
+}

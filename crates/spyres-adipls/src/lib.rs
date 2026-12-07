@@ -37,10 +37,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod adipls_kernels;
+pub mod adipls_misc;
+pub mod adipls_rotation;
 pub mod controls;
 pub mod driver;
 pub mod error;
 pub mod gensr;
+pub mod gensr_nrk;
 pub mod gensr_ode;
 pub mod model;
 pub mod output;
@@ -50,6 +54,15 @@ pub mod rhs;
 pub mod solve;
 pub mod tap;
 
+pub use adipls_kernels::{gm1ker, gravpo, Gm1kerOutput, GravpoOutput};
+pub use adipls_misc::{
+    anldet, nrtssl, set_rotation, testri, trnmod, NrtsslOutput, TestriOutput,
+    TrnmodOutput,
+};
+pub use adipls_rotation::{
+    bckdbh, bckdbsph, delta1, delta2, delta3, oms2_single, rhskdbh, rhskdbsph,
+    rotker, sph, uhx, RotkerOutput,
+};
 pub use controls::{
     dfsig_from_delta_nu, resolve_store_model_flags, set_adipls_controls,
     sig_fac_adipls_support, sig_fac_astero_support, sig_from_nu_uhz,
@@ -64,8 +77,10 @@ pub use gensr::{
     notwin, notwni, store, vinta, vintk, zero, DerivkCache, LirState,
     VintkCache,
 };
+pub use gensr_nrk::{nrk, nrke, NrkBc, NrkDims, NrkRhs};
 pub use gensr_ode::{
-    egenv2, eiginh, iclcon, ieigst, intgpt, length, lininh, rnmean, strcompr,
+    egenv2, eiginh, iclcon, ieigst, intgpt, length, lininh, lirt, rnmean,
+    strcompr, LirtState,
 };
 pub use model::{
     fgong_amdl, store_amdl, AmdlAa, FgongAmdlOutput, FgongModel,

@@ -347,12 +347,13 @@ module = "adipls"
 upstream_lines = 2369
 upstream_sha256 = "db4b917b8781f031be8893457686a6d1e860ba8365f78bc78a9074aa3d68e032"
 status = "partial"
-spyres_files = ["crates/spyres-adipls/src/driver.rs", "crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/solve.rs"]
+spyres_files = ["crates/spyres-adipls/src/driver.rs", "crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/solve.rs", "crates/spyres-adipls/src/adipls_misc.rs"]
 routine_map_partial = ["adipls", "setlog"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 2/5 routines mapped. `driver.rs::setup` and `run_call_with_hooks`/`run_call`/`run_call_with_observer` port `adipls` setup and label-10000 scan/solve execution (`adipls.c.d.f:493-2094`, where only `mdintg = 5` runs end-to-end while `mdintg = 1, 2, 4` error in `geninh`), `parser.rs::{parse_adipls_pruned_file, parse_adipls_pruned_in, CntrdSections, parse_*_section}` ports `adipls.c.d.f:499-1208` pruned input parsing, `solve.rs::setlog` records in-memory `AdiStatusLogEntry` omitting `idslog` file I/O and `iordtr`/`eps`/`epssol`/Richardson fields, and `output.rs::{ObsSt, Csummm}` mirrors the common-block summary layouts. `trnmod` (`xtrnct > 0 || ntrnsf >= 1`) returns `UnsupportedControl`; `testri` (`iriche == 1`), `dmpfls`, and `dump_csumma` are unported."
 [files.routine_map]
 "adipls" = "crates/spyres-adipls/src/driver.rs::run_call_with_hooks+run_call+run_call_with_observer+setup"
 "setlog" = "crates/spyres-adipls/src/solve.rs::setlog"
+"testri" = "crates/spyres-adipls/src/adipls_misc.rs::testri"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/adipls.c.d.incl"
@@ -378,8 +379,11 @@ upstream_path = "adipls/adipack.c/adipls/anldet.d.f"
 module = "adipls"
 upstream_lines = 68
 upstream_sha256 = "25ab62df18c895ebff9d1f5dc8ef447d26d4cad7fee8ff6bb2b80c1277942a3b"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_misc.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `anldet.d.f:1-68` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"anldet" = "crates/spyres-adipls/src/adipls_misc.rs::anldet"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/cmparr.d.f"
@@ -414,24 +418,33 @@ upstream_path = "adipls/adipack.c/adipls/delta1.d.f"
 module = "adipls"
 upstream_lines = 118
 upstream_sha256 = "68388fc421e2bd8661757ef8189f33b40660a3f4ddd3c02e26694bbe548a0d94"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `delta1.d.f:5-118` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"delta1" = "crates/spyres-adipls/src/adipls_rotation.rs::delta1"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/delta2.d.f"
 module = "adipls"
 upstream_lines = 180
 upstream_sha256 = "6c121653c379b44eac92319881e729a760ae371fa1bd4407fdf23ea19c772165"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `delta2.d.f:5-180` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"delta2" = "crates/spyres-adipls/src/adipls_rotation.rs::delta2"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/delta3.d.f"
 module = "adipls"
 upstream_lines = 149
 upstream_sha256 = "cbaad66d11cd338c21d4ab5ee444412800b50484304fbab65355ec8004ad0459"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `delta3.d.f:7-149` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"delta3" = "crates/spyres-adipls/src/adipls_rotation.rs::delta3"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/dmpgsm.d.f"
@@ -482,16 +495,22 @@ upstream_path = "adipls/adipack.c/adipls/gm1ker.n.d.f"
 module = "adipls"
 upstream_lines = 122
 upstream_sha256 = "07153f56110a4982f496444394c3dc2c9ef674da4f441f06d510a1c506a964ed"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_kernels.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `gm1ker.n.d.f:1-122` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"gm1ker" = "crates/spyres-adipls/src/adipls_kernels.rs::gm1ker"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/gravpo.n.d.f"
 module = "adipls"
 upstream_lines = 194
 upstream_sha256 = "d5f66de16fcfa4d53fca1214a9e046e88cc2ac45c2d13844f6f12d3d6ea75da9"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_kernels.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `gravpo.n.d.f:1-194` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"gravpo" = "crates/spyres-adipls/src/adipls_kernels.rs::gravpo"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/kiner.n.d.f"
@@ -558,8 +577,11 @@ upstream_path = "adipls/adipack.c/adipls/nrtssl.d.f"
 module = "adipls"
 upstream_lines = 144
 upstream_sha256 = "430007c71960f27c8c751c726ee030a05fcc6ff46dc5bb23dbb9072cb1337b84"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_misc.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `nrtssl.d.f:1-119` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"nrtssl" = "crates/spyres-adipls/src/adipls_misc.rs::nrtssl"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/order.d.f"
@@ -626,8 +648,11 @@ upstream_path = "adipls/adipack.c/adipls/rotker.c.d.f"
 module = "adipls"
 upstream_lines = 230
 upstream_sha256 = "8bde197a85b7b9dd71a249bfd6b60b5a892cb9e0301c30526d8598d66b0f18bc"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `rotker.c.d.f:1-228` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"rotker" = "crates/spyres-adipls/src/adipls_rotation.rs::rotker"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/rsnfit.n.d.f"
@@ -657,8 +682,11 @@ upstream_path = "adipls/adipack.c/adipls/set_rotation.c.d.f"
 module = "adipls"
 upstream_lines = 72
 upstream_sha256 = "d13e1c279342018e03a67c64a4116f6b05cb2ff072db63525b83756ace6484e0"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_misc.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `set_rotation.c.d.f:1-72` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"set_rotation" = "crates/spyres-adipls/src/adipls_misc.rs::set_rotation"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/setbcs.n.d.f"
@@ -818,8 +846,13 @@ upstream_path = "adipls/adipack.c/adipls/sph.d.f"
 module = "adipls"
 upstream_lines = 294
 upstream_sha256 = "450d22c9baf1e0757b95737b714cec5a09645a021714322bc75972d3c20e6835"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+notes = "Mass-port first pass (#1301): 3 routine(s) transcribed from `sph.d.f:5-294` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"sph" = "crates/spyres-adipls/src/adipls_rotation.rs::sph"
+"rhskdbsph" = "crates/spyres-adipls/src/adipls_rotation.rs::rhskdbsph"
+"bckdbsph" = "crates/spyres-adipls/src/adipls_rotation.rs::bckdbsph"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/stevft.n.d.f"
@@ -858,16 +891,24 @@ upstream_path = "adipls/adipack.c/adipls/trnmod.n.d.f"
 module = "adipls"
 upstream_lines = 93
 upstream_sha256 = "431d6c763f2dde1f5cc0029336d00e676b56ccf0db92a2854dfee2bd689a6268"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_misc.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `trnmod.n.d.f:1-93` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"trnmod" = "crates/spyres-adipls/src/adipls_misc.rs::trnmod"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/uhx.d.f"
 module = "adipls"
 upstream_lines = 183
 upstream_sha256 = "49b33c370475a0a40e1a6b674df48a95562a52631db42b9a0aacf123246d5c64"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
+notes = "Mass-port first pass (#1301): 3 routine(s) transcribed from `uhx.d.f:1-181` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"uhx" = "crates/spyres-adipls/src/adipls_rotation.rs::uhx"
+"rhskdbh" = "crates/spyres-adipls/src/adipls_rotation.rs::rhskdbh"
+"bckdbh" = "crates/spyres-adipls/src/adipls_rotation.rs::bckdbh"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/user_adi.c.d.f"
@@ -1073,8 +1114,11 @@ upstream_path = "adipls/adipack.c/gensr/lirt.d.f"
 module = "adipls"
 upstream_lines = 184
 upstream_sha256 = "bc74fe663f3f528a4ce2dd275569ac61478e4a99daeccb31835d06e98475f66d"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `lirt.d.f:1-184` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"lirt" = "crates/spyres-adipls/src/gensr_ode.rs::lirt"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/lsqpol.d.f"
@@ -1119,8 +1163,12 @@ upstream_path = "adipls/adipack.c/gensr/nrk.d.f"
 module = "adipls"
 upstream_lines = 662
 upstream_sha256 = "27e23b4db7949923a6b2956867c250ddff2550f442273a7f791f5b446c645b25"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/gensr_nrk.rs"]
+notes = "Mass-port first pass (#1301): 2 routine(s) transcribed from `nrk.d.f:1-655` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"nrk" = "crates/spyres-adipls/src/gensr_nrk.rs::nrk"
+"nrke" = "crates/spyres-adipls/src/gensr_nrk.rs::nrke"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"

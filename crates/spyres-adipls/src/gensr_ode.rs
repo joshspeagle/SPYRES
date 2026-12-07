@@ -704,3 +704,186 @@ pub fn lininh<F>(
         }
     }
 }
+
+/// Persistent scan cursor of [`lirt`] (`data n/-1/`,
+/// `adipls/adipack.c/gensr/lirt.d.f:23`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LirtState {
+    n: i64,
+}
+
+impl Default for LirtState {
+    fn default() -> Self {
+        Self { n: -1 }
+    }
+}
+
+/// Cubic interpolation with a mesh-spacing-jump test (`lirt`,
+/// `adipls/adipack.c/gensr/lirt.d.f:1-184`), specialised to the `ir = 1`
+/// that upstream hard-codes at label 1.
+///
+/// Returns `inter`: `1` interpolated, `0` extrapolated, `10` linear fallback
+/// after a jump in mesh spacing larger than `dx_lim = 3`, `-1` on error. The
+/// `idiag` messages are not reproduced. `y` receives `ii` values and `yi`
+/// has leading dimension `id`.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn lirt(
+    z: f64,
+    zi: &[f64],
+    y: &mut [f64],
+    yi: &[f64],
+    ii: usize,
+    id: usize,
+    nt: usize,
+    l: i32,
+    state: &mut LirtState,
+) -> i32 {
+    let dx_lim = 3.0_f64;
+    let mut il = false;
+    // lirt.d.f:48-52
+    if nt < 2 {
+        return -1;
+    }
+    if nt < 4 {
+        il = true;
+    }
+    let mut inter: i32 = 1;
+    let j0 = nt as i64;
+    let diff = zi[nt - 1] - zi[0];
+    // lirt.d.f:60-61
+    let mut n = state.n - 2 + 1;
+    if l <= 1 || n < 1 {
+        n = 1;
+    }
+    let zi_at = |k: i64| zi[(k - 1) as usize];
+    // label 2 scan (lirt.d.f:63-67)
+    let mut on_mesh = false;
+    let mut past_end = false;
+    loop {
+        if n > j0 {
+            past_end = true;
+            break;
+        }
+        if diff < 0.0_f64 {
+            let t = zi_at(n) - z;
+            if t < 0.0_f64 {
+                break;
+            } else if t == 0.0_f64 {
+                on_mesh = true;
+                break;
+            }
+            n += 1;
+        } else if diff == 0.0_f64 {
+            return -1;
+        } else {
+            let t = zi_at(n) - z;
+            if t < 0.0_f64 {
+                n += 1;
+            } else if t == 0.0_f64 {
+                on_mesh = true;
+                break;
+            } else {
+                break;
+            }
+        }
+    }
+    if on_mesh {
+        // label 6
+        let j = (n - 1) as usize * id;
+        for i in 1..=ii {
+            y[i - 1] = yi[i + j - 1];
+            if y[i - 1] == 0.0_f64 {
+                y[i - 1] = 0.0_f64;
+            }
+        }
+        state.n = n;
+        return inter;
+    }
+    if past_end {
+        inter = 0;
+    }
+    // label 9
+    if n <= 1 {
+        inter = 0;
+    }
+    let mut linear = il;
+    if !linear {
+        // label 10
+        let mut m = n;
+        let mut k: usize = 3;
+        if n <= 2 {
+            m = 3;
+            k = n as usize;
+        }
+        if n >= j0 {
+            m = j0 - 1;
+            k = 4;
+        }
+        let y1 = zi_at(m - 2);
+        let y2 = zi_at(m - 1);
+        let y3 = zi_at(m);
+        let y4 = zi_at(m + 1);
+        let dy12 = ((y2 - y1) / (y3 - y2)).abs();
+        let dy23 = ((y3 - y2) / (y4 - y3)).abs();
+        if dy12 < 1.0_f64 / dx_lim
+            || dy12 > dx_lim
+            || dy23 < 1.0_f64 / dx_lim
+            || dy23 > dx_lim
+        {
+            inter = 10;
+            linear = true;
+        } else {
+            let z1 = z - y1;
+            let z2 = z - y2;
+            let z3 = z - y3;
+            let z4 = z - y4;
+            let z12 = z1 * z2;
+            let z34 = z3 * z4;
+            let mut a = [
+                z2 * z34 / ((y1 - y2) * (y1 - y3) * (y1 - y4)),
+                z1 * z34 / ((y2 - y1) * (y2 - y3) * (y2 - y4)),
+                z12 * z4 / ((y3 - y1) * (y3 - y2) * (y3 - y4)),
+                z12 * z3 / ((y4 - y1) * (y4 - y2) * (y4 - y3)),
+            ];
+            let dsum = a[0] + a[1] + a[2] + a[3];
+            a[k - 1] = (1.0_f64 + a[k - 1]) - dsum;
+            // lirt.d.f:117-127
+            let mbase = (m - 1 - 3) * id as i64;
+            for i in 1..=ii {
+                let mut kk = i as i64 + mbase;
+                let mut yy = 0.0_f64;
+                for aj in &a {
+                    kk += id as i64;
+                    yy += aj * yi[(kk - 1) as usize];
+                }
+                y[i - 1] = yy;
+                if y[i - 1] == 0.0_f64 {
+                    y[i - 1] = 0.0_f64;
+                }
+            }
+        }
+    }
+    if linear {
+        // label 20
+        if n == 1 {
+            n = 2;
+        }
+        if n > j0 {
+            n = j0;
+        }
+        let z1 = zi_at(n);
+        let y1 = (z1 - z) / (z1 - zi_at(n - 1));
+        let y2 = 1.0_f64 - y1;
+        let j = (n - 1) as usize * id;
+        let m = j - id;
+        for i in 1..=ii {
+            y[i - 1] = y1 * yi[i + m - 1] + y2 * yi[i + j - 1];
+            if y[i - 1] == 0.0_f64 {
+                y[i - 1] = 0.0_f64;
+            }
+        }
+    }
+    // label 30
+    state.n = n;
+    inter
+}
