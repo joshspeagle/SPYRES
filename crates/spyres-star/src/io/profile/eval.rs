@@ -87,7 +87,7 @@ pub struct ProfileEvalExtras<'a> {
 #[inline]
 fn signed_log(val: f64) -> f64 {
     let sgn = if val.is_sign_negative() { -1.0 } else { 1.0 };
-    sgn * spyres_math::log10(val.abs().max(1.0))
+    sgn * spyres_math::log10(f_max_mesa(1.0, val.abs()))
 }
 
 pub(crate) struct ProfilePrefixCache {
@@ -230,7 +230,7 @@ impl ProfilePrefixCache {
                     } else {
                         model.r[j] - model.r[j + 1]
                     };
-                    dr / model.csound[j].max(1.0e-99)
+                    dr / model.csound[j]
                 })
                 .collect();
             let mut ad = Vec::with_capacity(nz);
@@ -314,7 +314,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
     extras: &ProfileEvalExtras<'_>,
 ) -> MesaCellValue {
     let nz = model.nz;
-    let r_surf = model.r[0].max(1.0e-99);
+    let r_surf = model.r[0];
     let dr = if k + 1 == nz {
         model.r[k] - model.r_center
     } else {
@@ -359,7 +359,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
         "dm_bar" => MesaCellValue::Float(model.dm_bar[k]),
         "m_grav" => MesaCellValue::Float(model.m_grav[k] / M_SUN),
         "m_grav_div_m_baryonic" => {
-            MesaCellValue::Float(model.m_grav[k] / model.m[k].max(1.0e-99))
+            MesaCellValue::Float(model.m_grav[k] / model.m[k])
         }
         "mass_correction_factor" => {
             MesaCellValue::Float(model.aux.mass_correction[k])
@@ -372,7 +372,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
         "dq_ratio" => MesaCellValue::Float(if k == 0 || k + 1 == nz {
             1.0
         } else {
-            model.dq[k - 1] / model.dq[k].max(1.0e-99)
+            model.dq[k - 1] / model.dq[k]
         }),
         "xm" => MesaCellValue::Float(prefixes.dm_prefix[k] / M_SUN),
         "logxm" => {
@@ -392,7 +392,8 @@ pub(crate) fn eval_profile_scalar_with_extras(
         "log_dr" => MesaCellValue::Float(safe_log10(dr)),
         "dlogR" => MesaCellValue::Float(
             (if k + 1 == nz {
-                model.ln_r[k] - spyres_math::log(model.r_center.max(1.0))
+                model.ln_r[k]
+                    - spyres_math::log(f_max_mesa(1.0, model.r_center))
             } else {
                 model.ln_r[k] - model.ln_r[k + 1]
             }) / LN10,
@@ -407,7 +408,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
             safe_log10(spyres_math::exp(model.ln_t_surf_ad.val))
         } else {
             (model.dq[k - 1] * model.ln_t[k] + model.dq[k] * model.ln_t[k - 1])
-                / (model.dq[k - 1] + model.dq[k]).max(1.0e-99)
+                / (model.dq[k - 1] + model.dq[k])
                 / LN10
         }),
         // `p_logT_bb` (`star/private/profile_getval.f90:880-882`).
@@ -423,11 +424,9 @@ pub(crate) fn eval_profile_scalar_with_extras(
         "pressure" => MesaCellValue::Float(model.peos[k]),
         "logP" => MesaCellValue::Float(model.ln_peos[k] / LN10),
         "pgas_div_ptotal" | "pgas_div_p" => {
-            MesaCellValue::Float(model.pgas[k] / model.peos[k].max(1.0e-99))
+            MesaCellValue::Float(model.pgas[k] / model.peos[k])
         }
-        "prad_div_pgas" => {
-            MesaCellValue::Float(model.prad[k] / model.pgas[k].max(1.0e-99))
-        }
+        "prad_div_pgas" => MesaCellValue::Float(model.prad[k] / model.pgas[k]),
 
         "energy" | "cell_specific_IE" => MesaCellValue::Float(model.energy[k]),
         "logE" => MesaCellValue::Float(model.ln_e[k] / LN10),
@@ -453,16 +452,14 @@ pub(crate) fn eval_profile_scalar_with_extras(
         "csound" => MesaCellValue::Float(model.csound[k]),
         "csound_face" | "cs_at_cell_bdy" => MesaCellValue::Float(cs_f),
         "log_csound" => MesaCellValue::Float(safe_log10(model.csound[k])),
-        "dr_div_cs" => MesaCellValue::Float(dr / model.csound[k].max(1.0e-99)),
+        "dr_div_cs" => MesaCellValue::Float(dr / model.csound[k]),
         "log_dr_div_cs" => {
-            MesaCellValue::Float(safe_log10(dr / model.csound[k].max(1.0e-99)))
+            MesaCellValue::Float(safe_log10(dr / model.csound[k]))
         }
-        "dt_cs_div_dr" => {
-            MesaCellValue::Float(model.dt * model.csound[k] / dr.max(1.0e-99))
+        "dt_cs_div_dr" => MesaCellValue::Float(model.dt * model.csound[k] / dr),
+        "log_dt_cs_div_dr" => {
+            MesaCellValue::Float(safe_log10(model.dt * model.csound[k] / dr))
         }
-        "log_dt_cs_div_dr" => MesaCellValue::Float(safe_log10(
-            model.dt * model.csound[k] / dr.max(1.0e-99),
-        )),
 
         "x" | "x_mass_fraction_H" => MesaCellValue::Float(model.xh_mass[k]),
         "log_x" => MesaCellValue::Float(safe_log10(model.xh_mass[k])),
@@ -473,9 +470,10 @@ pub(crate) fn eval_profile_scalar_with_extras(
 
         "luminosity" | "L" => MesaCellValue::Float(model.lum[k] / L_SUN),
         // `p_logL` in `star/private/profile_getval.f90:485-486`: `safe_log10(max(1d-12, s% L(k)/Lsun))`.
-        "logL" => MesaCellValue::Float(safe_log10(
-            (model.lum[k] / L_SUN).max(1.0e-12),
-        )),
+        "logL" => MesaCellValue::Float(safe_log10(f_max_mesa(
+            1.0e-12,
+            model.lum[k] / L_SUN,
+        ))),
         "lum_erg_s" => MesaCellValue::Float(model.lum[k]),
         "log_abs_lum_erg_s" => {
             MesaCellValue::Float(safe_log10(model.lum[k].abs()))
@@ -636,9 +634,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
         ),
         "conv_vel" => MesaCellValue::Float(model.conv_vel[k]),
         "log_conv_vel" => MesaCellValue::Float(safe_log10(model.conv_vel[k])),
-        "conv_vel_div_csound" => {
-            MesaCellValue::Float(model.conv_vel[k] / cs_f.max(1.0e-99))
-        }
+        "conv_vel_div_csound" => MesaCellValue::Float(model.conv_vel[k] / cs_f),
         "log_D_mix" => MesaCellValue::Float(safe_log10(model.d_mix[k])),
         "log_mlt_D_mix" => MesaCellValue::Float(safe_log10(model.mlt_d[k])),
         "log_mlt_Gamma" => MesaCellValue::Float(safe_log10(model.mlt_gamma[k])),
@@ -711,20 +707,19 @@ pub(crate) fn eval_profile_scalar_with_extras(
         }
         "brunt_A" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                model.brunt_n2[k] * model.r[k] / model.grav[k].max(1.0e-99)
+                model.brunt_n2[k] * model.r[k] / model.grav[k]
             } else {
                 0.0
             })
         }
         "brunt_N2_dimensionless" | "brunt_N_dimensionless" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                let omega_dyn2 = (3.0 * model.cgrav[0] * model.m_grav[0]
-                    / spyres_math::pow3(model.r[0].max(1.0e-99)))
-                .max(1.0e-99);
+                let omega_dyn2 = 3.0 * model.cgrav[0] * model.m_grav[0]
+                    / spyres_math::pow3(model.r[0]);
                 if name == "brunt_N2_dimensionless" {
                     model.brunt_n2[k] / omega_dyn2
                 } else {
-                    (model.brunt_n2[k].max(0.0) / omega_dyn2).sqrt()
+                    (f_max_mesa(0.0, model.brunt_n2[k]) / omega_dyn2).sqrt()
                 }
             } else {
                 0.0
@@ -732,21 +727,24 @@ pub(crate) fn eval_profile_scalar_with_extras(
         }
         "brunt_N" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                model.brunt_n2[k].max(0.0).sqrt()
+                f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
             } else {
                 0.0
             })
         }
         "brunt_frequency" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                (SECDAY / TWO_PI) * model.brunt_n2[k].max(0.0).sqrt()
+                (SECDAY / TWO_PI) * f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
             } else {
                 0.0
             })
         }
         "log_brunt_nu" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                safe_log10((1.0e6 / TWO_PI) * model.brunt_n2[k].max(0.0).sqrt())
+                safe_log10(
+                    (1.0e6 / TWO_PI)
+                        * f_max_mesa(0.0, model.brunt_n2[k]).sqrt(),
+                )
             } else {
                 0.0
             })
@@ -760,11 +758,9 @@ pub(crate) fn eval_profile_scalar_with_extras(
                 1.0
             })
         }
-        "lamb_S" => MesaCellValue::Float(
-            2.0_f64.sqrt() * cs_f / model.r[k].max(1.0e-99),
-        ),
+        "lamb_S" => MesaCellValue::Float(2.0_f64.sqrt() * cs_f / model.r[k]),
         "lamb_S2" => {
-            let s = 2.0_f64.sqrt() * cs_f / model.r[k].max(1.0e-99);
+            let s = 2.0_f64.sqrt() * cs_f / model.r[k];
             MesaCellValue::Float(s * s)
         }
         "log_lamb_Sl1" | "log_lamb_Sl2" | "log_lamb_Sl3" | "log_lamb_Sl10" => {
@@ -774,8 +770,8 @@ pub(crate) fn eval_profile_scalar_with_extras(
                 "log_lamb_Sl3" => 12.0_f64,
                 _ => 110.0_f64,
             };
-            let nu_lamb_uhz = (1.0e6 / TWO_PI) * l_factor.sqrt() * cs_f
-                / model.r[k].max(1.0e-99);
+            let nu_lamb_uhz =
+                (1.0e6 / TWO_PI) * l_factor.sqrt() * cs_f / model.r[k];
             MesaCellValue::Float(safe_log10(nu_lamb_uhz))
         }
         "grav" => MesaCellValue::Float(model.grav[k]),
@@ -793,9 +789,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
         } else {
             0.0
         }),
-        "v_div_csound" | "v_div_cs" => {
-            MesaCellValue::Float(v_k / cs_f.max(1.0e-99))
-        }
+        "v_div_csound" | "v_div_cs" => MesaCellValue::Float(v_k / cs_f),
         "v_div_r" => {
             let vf = if model.controls.u_flag {
                 model.aux.u_face_ad[k].val
@@ -804,14 +798,11 @@ pub(crate) fn eval_profile_scalar_with_extras(
             } else {
                 0.0
             };
-            MesaCellValue::Float(vf / model.r[k].max(1.0e-99))
+            MesaCellValue::Float(vf / model.r[k])
         }
-        // `p_v_div_vesc` (`u(k)`) vs `p_v_div_v_escape` (`u_face_ad(k)%val`) (`profile_getval.f90:967-980`).
+        // `p_v_div_vesc` (`u(k)`) vs `p_v_div_v_escape` (`u_face_ad(k)%val`) (`star/private/profile_getval.f90:967-980`).
         "v_div_vesc" => {
-            let vesc = (2.0 * model.cgrav[k] * model.m[k]
-                / model.r[k].max(1.0e-99))
-            .max(0.0)
-            .sqrt();
+            let vesc = (2.0 * model.cgrav[k] * model.m[k] / model.r[k]).sqrt();
             MesaCellValue::Float(if vesc > 0.0 { v_k / vesc } else { 0.0 })
         }
         "v_div_v_escape" => {
@@ -822,10 +813,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
             } else {
                 0.0
             };
-            let vesc = (2.0 * model.cgrav[k] * model.m[k]
-                / model.r[k].max(1.0e-99))
-            .max(0.0)
-            .sqrt();
+            let vesc = (2.0 * model.cgrav[k] * model.m[k] / model.r[k]).sqrt();
             MesaCellValue::Float(if vesc > 0.0 { vf / vesc } else { 0.0 })
         }
 
@@ -1045,8 +1033,8 @@ pub(crate) fn eval_profile_scalar_with_extras(
         // `p_log_L_div_Ledd` vs `p_log_Lrad_div_Ledd` (`profile_getval.f90:456-457, 491-492`).
         "log_L_div_Ledd" => {
             let ledd = get_ledd(model, k);
-            let ratio = if ledd > 0.0 { model.lum[k] / ledd } else { 0.0 };
-            MesaCellValue::Float(safe_log10(ratio.max(1.0e-12)))
+            let ratio = model.lum[k] / ledd;
+            MesaCellValue::Float(safe_log10(f_max_mesa(1.0e-12, ratio)))
         }
         "log_Lrad_div_Ledd" => {
             MesaCellValue::Float(safe_log10(get_lrad_div_ledd(model, k)))

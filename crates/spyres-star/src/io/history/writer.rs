@@ -61,7 +61,7 @@ pub fn format_star_history_file_header_with_extra(
 
 /// Formats the 6-line MESA `26.4.1` `history.data` header including both
 /// `extra_history_header_items` (`star/private/history.f90:353-398`) and
-/// appended extra/binary column names (`history.f90:548-557`).
+/// appended extra/binary column names (`star/private/history.f90:548-557`).
 #[must_use]
 pub fn format_star_history_file_header_with_extras(
     model: &StarModel,

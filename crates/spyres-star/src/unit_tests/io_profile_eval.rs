@@ -356,4 +356,32 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
     .expect("evaluate all 582");
     assert_eq!(data.names.len(), 582);
     assert_eq!(data.n_rows, 3);
+
+    // Negative `N^2`, zero `N^2` with negative zero, and direct division fields
+    // preserve exact `maxsd` / IEEE semantics without synthetic `1e-99` masking.
+    model.controls.calculate_brunt_n2 = true;
+    model.brunt_n2[0] = -1.0e-6;
+    assert_eq!(
+        eval_float("brunt_N", &model, &ctx, &pfx, 0).to_bits(),
+        0.0_f64.to_bits()
+    );
+    model.brunt_n2[0] = -0.0;
+    assert_eq!(
+        eval_float("brunt_N", &model, &ctx, &pfx, 0).to_bits(),
+        (-0.0_f64).to_bits()
+    );
+    assert_eq!(
+        eval_float("brunt_nu", &model, &ctx, &pfx, 0).to_bits(),
+        0.0_f64.to_bits()
+    );
+    model.lum[0] = -1.0e10;
+    assert_eq!(
+        eval_float("signed_log_power", &model, &ctx, &pfx, 0).to_bits(),
+        (-10.0_f64).to_bits()
+    );
+    model.lum[0] = 0.5;
+    assert_eq!(
+        eval_float("signed_log_power", &model, &ctx, &pfx, 0).to_bits(),
+        0.0_f64.to_bits()
+    );
 }

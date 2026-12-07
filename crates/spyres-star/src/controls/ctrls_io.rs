@@ -2,11 +2,12 @@
 //! Namelist writing and single-key control accessors corresponding to
 //! `star/private/ctrls_io.f90` (MESA `26.4.1`).
 //!
-//! Covers the four unmapped `&controls` IO routines:
-//! - [`write_controls`] (`ctrls_io.f90:557-588`)
-//! - [`set_controls_for_writing`] (`ctrls_io.f90:2489-4204`)
-//! - [`get_control`] (`ctrls_io.f90:4206-4248`)
-//! - [`set_control`] (`ctrls_io.f90:4250-4270`)
+//! Covers the unwired `&controls` IO routines:
+//! - [`write_controls`] (`star/private/ctrls_io.f90:557-588`)
+//! - [`check_controls`] (`star/private/ctrls_io.f90:634-649`)
+//! - [`set_controls_for_writing`] (`star/private/ctrls_io.f90:2489-4204`)
+//! - [`get_control`] (`star/private/ctrls_io.f90:4206-4248`)
+//! - [`set_control`] (`star/private/ctrls_io.f90:4250-4270`)
 //!
 //! This module is unwired in this PR so existing inlist paths,
 //! [`StarControls`], [`StarJobControls`], and `.defaults` parity invariants
@@ -25216,6 +25217,25 @@ fn apply_control_assignment(
     Ok(())
 }
 
+/// Validates `&controls` invariants (`check_controls`,
+/// `star/private/ctrls_io.f90:634-649`).
+///
+/// Upstream compares `trim(s% energy_eqn_option)` case-sensitively against
+/// `'dedt'` and `'eps_grav'`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `energy_eqn_option` trimmed on the
+/// right is neither `"dedt"` nor `"eps_grav"`.
+pub fn check_controls(energy_eqn_option: &str) -> Result<(), StarError> {
+    let opt = energy_eqn_option.trim_end();
+    if !(opt == "dedt" || opt == "eps_grav") {
+        return Err(StarError::InvalidInput(String::from(
+            "Invalid choice for energy_eqn_option; available options are 'dedt' or 'eps_grav' (star/private/ctrls_io.f90:640-647)",
+        )));
+    }
+    Ok(())
+}
+
 /// Parses `&controls <name>=<val> /` and updates [`StarControls`],
 /// [`StarJobControls`], [`ControlsUnwiredState`], and [`ControlsNamelistBuffer`],
 /// corresponding to `set_control` (`star/private/ctrls_io.f90:4250-4270`).
@@ -25399,5 +25419,13 @@ mod tests {
             "no_such_control"
         )
         .is_err());
+    }
+
+    #[test]
+    fn check_controls_validates_energy_eqn_option() {
+        assert!(check_controls("dedt").is_ok());
+        assert!(check_controls("eps_grav  ").is_ok());
+        assert!(check_controls("DEDT").is_err());
+        assert!(check_controls("bogus").is_err());
     }
 }
