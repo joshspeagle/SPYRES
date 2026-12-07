@@ -19,12 +19,15 @@ Steps:
 ``report``
     Joins the stored driver hits with the census and writes
     ``benchmarks/dashboard/reach/<module>.toml``.
+``check``
+    Regenerates the report in memory and fails when the committed file
+    differs, for example because the census has grown.
 
 Overlay safety (enforced by ``run``, which refuses otherwise):
 ``MESA_CACHES_DIR`` and ``GCOV_PREFIX`` must be set and resolve outside the
 overlay and the pristine ``MESA_DIR``; the overlay's ``data/*/cache``
-directories must be unchanged by every driver run (name, size, mtime), and no
-``.gcda`` may appear in the overlay.
+directories must be unchanged by every driver run (name, size, content
+hash), and no ``.gcda`` may appear in the overlay.
 
 Blind spots, stated in every report: the unit is a source line, so a branch
 inside one line (``merge``, ``a .and. b`` short circuits, ``min``/``max``) is
@@ -94,15 +97,16 @@ def _outside(path: pathlib.Path, *roots: pathlib.Path) -> bool:
 def overlay_cache_files(overlay: pathlib.Path) -> list[str]:
     """Snapshot every file under the overlay's ``data/*/cache`` directories.
 
-    Each entry is ``<path> <size> <mtime_ns>``, so a rewrite shows up even
-    when the name is unchanged.
+    Each entry is ``<path> <size> <sha256>``. Content, not mtime, because the
+    eosPC reader rewrites ``EXCOR7.bin`` (same bytes) wherever it runs and
+    ignores ``MESA_CACHES_DIR``; a regeneration is harmless, a new or
+    different file is not.
     """
     out = []
     for p in (overlay / "data").glob("*/cache/**/*"):
         if p.is_file():
-            st = p.stat()
             out.append(
-                f"{p.relative_to(overlay)} {st.st_size} {st.st_mtime_ns}"
+                f"{p.relative_to(overlay)} {p.stat().st_size} {sha256_file(p)}"
             )
     return sorted(out)
 
@@ -124,6 +128,38 @@ def _data_rows(path: pathlib.Path) -> list[str]:
     return [
         ln for ln in path.read_text().splitlines() if not ln.startswith("#")
     ]
+
+
+def private_tree(
+    overlay: pathlib.Path, dest: pathlib.Path, skip: str | None = None
+) -> pathlib.Path:
+    """Return a ``MESA_DIR`` whose entries link into the overlay, except data.
+
+    Several readers write tables into ``data/*/cache`` whatever
+    ``MESA_CACHES_DIR`` says (``kap`` writes ``kR_Z*.bin``, eosPC writes
+    ``EXCOR7.bin``). Each ``data/<x>`` here links every overlay entry but
+    ``cache``, which is a private empty directory, so the shared overlay is
+    never written. ``skip`` leaves one top-level entry for the caller.
+    """
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    for ent in overlay.iterdir():
+        if ent.name not in ("data", skip):
+            (dest / ent.name).symlink_to(ent)
+    (dest / "data").mkdir()
+    for ent in (overlay / "data").iterdir():
+        if not ent.is_dir() or ent.is_symlink():
+            (dest / "data" / ent.name).symlink_to(ent)
+            continue
+        sub = dest / "data" / ent.name
+        sub.mkdir()
+        for inner in ent.iterdir():
+            if inner.name == "cache":
+                (sub / "cache").mkdir()
+            else:
+                (sub / inner.name).symlink_to(inner)
+    return dest
 
 
 def run_driver(
@@ -148,12 +184,13 @@ def run_driver(
     gcda = pathlib.Path(os.environ["GCOV_PREFIX"]) / stem
     gcda.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, GCOV_PREFIX=str(gcda), GCOV_PREFIX_STRIP="0")
-    env.update(MESA_DIR=str(overlay), MESASDK_ROOT=sdk)
+    mesa = private_tree(overlay, work / stem / "mesa")
+    env.update(MESA_DIR=str(mesa), MESASDK_ROOT=sdk)
     cmd = [
         "make",
         "-C",
         str(src),
-        f"MESA_DIR={overlay}",
+        f"MESA_DIR={mesa}",
         f"OUT={out}",
         f"FC={sdk}/bin/gfortran --coverage",
         "generate",
@@ -176,22 +213,84 @@ def run_driver(
     differing = [
         i + 1 for i, (a, b) in enumerate(zip(got, want, strict=True)) if a != b
     ]
-    pairs: list[tuple[pathlib.Path, pathlib.Path | None]] = [
-        (a, b) for a, b in run_gcov_cases.collect_gcda_pairs(gcda.resolve())
-    ]
-    docs = aggregate_gcov.run_gcov_staged(pairs, aggregate_gcov.find_gcov_bin())
-    cov = aggregate_gcov.extract_gcov_coverage(docs, mapper, overlay, None)
-    hits = {
-        k: sorted(map(str, v["hit_lines"]))
-        for k, v in cov["routines"].items()
-        if v["hit_lines"]
-    }
+    hits = collect_hits(gcda, overlay, mapper)
     return {
         "reference": reference,
         "reference_sha256": sha256_file(REPO_ROOT / reference),
         "rows": len(want),
         "rows_differing_under_coverage": differing,
         "routines": hits,
+    }
+
+
+def collect_hits(
+    gcda: pathlib.Path,
+    overlay: pathlib.Path,
+    mapper: aggregate_gcov.InventoryMapper,
+) -> dict[str, list[str]]:
+    """Map the ``.gcda`` files under ``gcda`` to hit lines per routine."""
+    pairs: list[tuple[pathlib.Path, pathlib.Path | None]] = [
+        (a, b) for a, b in run_gcov_cases.collect_gcda_pairs(gcda.resolve())
+    ]
+    docs = aggregate_gcov.run_gcov_staged(pairs, aggregate_gcov.find_gcov_bin())
+    cov = aggregate_gcov.extract_gcov_coverage(docs, mapper, overlay, None)
+    return {
+        k: sorted(map(str, v["hit_lines"]))
+        for k, v in cov["routines"].items()
+        if v["hit_lines"]
+    }
+
+
+MODULE_HEX_PREFIX = "mesa_module_hex:"
+
+
+def run_module_test(
+    reference: str,
+    overlay: pathlib.Path,
+    work: pathlib.Path,
+    mapper: aggregate_gcov.InventoryMapper,
+) -> dict[str, Any]:
+    """Run MESA's own ``<module>/test`` under coverage for a module-hex entry.
+
+    The module's ``test/`` directory is copied into a scratch tree whose other
+    entries link into the overlay (the test makefile finds the
+    overlay's libraries through ``MESA_DIR = ../../..``), rebuilt with the
+    overlay's coverage flags, and run with ``./rn``. Nothing in the overlay is
+    written other than what the overlay safety check watches.
+    """
+    mod = reference[len(MODULE_HEX_PREFIX) :].split("/", 1)[0]
+    if not (overlay / mod / "test" / "rn").is_file():
+        raise SystemExit(f"{reference}: no {mod}/test/rn in the overlay")
+    tree = private_tree(overlay, work / f"{mod}_module_test" / "mesa", skip=mod)
+    (tree / mod).mkdir()
+    for ent in (overlay / mod).iterdir():
+        if ent.name != "test":
+            (tree / mod / ent.name).symlink_to(ent)
+    skip = shutil.ignore_patterns(
+        "*.o", "*.mod", "*.gcno", "*.gcda", "tester", "test_quietly"
+    )
+    shutil.copytree(overlay / mod / "test", tree / mod / "test", ignore=skip)
+    tdir = tree / mod / "test"
+    gcda = pathlib.Path(os.environ["GCOV_PREFIX"]) / f"{mod}_module_test"
+    gcda.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, GCOV_PREFIX=str(gcda), GCOV_PREFIX_STRIP="0")
+    env.update(OMP_NUM_THREADS="1", MESASDK_ROOT=os.environ["MESASDK_ROOT"])
+    env.pop("MESA_DIR", None)
+    before = overlay_cache_files(overlay)
+    subprocess.run(["make", "-C", str(tdir / "make")], env=env, check=True)
+    subprocess.run(["bash", "./rn"], cwd=tdir, env=env, check=True)
+    after = overlay_cache_files(overlay)
+    if after != before:
+        changed = sorted(set(after) ^ set(before))
+        raise SystemExit(f"{mod}: test changed overlay caches: {changed[:3]}")
+    if list(overlay.rglob("*.gcda")):
+        raise SystemExit(f"{mod}: .gcda leaked into the overlay")
+    return {
+        "reference": reference,
+        "reference_sha256": "bundle-member",
+        "rows": 0,
+        "rows_differing_under_coverage": [],
+        "routines": collect_hits(gcda, overlay, mapper),
     }
 
 
@@ -287,16 +386,17 @@ def main(argv: list[str] | None = None) -> int:
     """Command-line entry point."""
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("run", "report"):
+    for name in ("run", "report", "check"):
         p = sub.add_parser(name)
         p.add_argument("module")
         p.add_argument("--work-dir", type=pathlib.Path, required=True)
     sub.choices["run"].add_argument(
         "--overlay", type=pathlib.Path, required=True
     )
-    sub.choices["report"].add_argument(
-        "--census-dir", type=pathlib.Path, required=True
-    )
+    for name in ("report", "check"):
+        sub.choices[name].add_argument(
+            "--census-dir", type=pathlib.Path, required=True
+        )
     ns = ap.parse_args(argv)
     work: pathlib.Path = ns.work_dir
     hits_dir = work / ns.module / "hits"
@@ -307,16 +407,30 @@ def main(argv: list[str] | None = None) -> int:
         hits_dir.mkdir(parents=True, exist_ok=True)
         refs = sorted({e["reference"] for e in exact_entries(ns.module)})
         for ref in refs:
-            if driver_dir(ref) is None:
+            if ref.startswith(MODULE_HEX_PREFIX):
+                res = run_module_test(ref, ns.overlay, work / ns.module, mapper)
+                name = ref[len(MODULE_HEX_PREFIX) :].split("/", 1)[0] + "_test"
+            elif (ddir := driver_dir(ref)) is not None:
+                res = run_driver(ref, ns.overlay, work / ns.module, mapper)
+                name = ddir.name
+            else:
                 print(f"no driver (fail closed): {ref}")
                 continue
-            res = run_driver(ref, ns.overlay, work / ns.module, mapper)
-            name = driver_dir(ref).name  # type: ignore[union-attr]
             (hits_dir / f"{name}.json").write_text(json.dumps(res))
             print(f"ran {ref}: {len(res['routines'])} routines hit")
         return 0
     census = load_census(ns.census_dir)
     text = build_report(ns.module, census, hits_dir)
+    if ns.cmd == "check":
+        have = (REACH_DIR / f"{ns.module}.toml").read_text(encoding="utf-8")
+        if have != text:
+            print(
+                f"reach/{ns.module}.toml is stale against the census "
+                f"({census['cases']} cases now); regenerate with `report`"
+            )
+            return 1
+        print(f"reach/{ns.module}.toml is current ({census['cases']} cases)")
+        return 0
     REACH_DIR.mkdir(parents=True, exist_ok=True)
     (REACH_DIR / f"{ns.module}.toml").write_text(text)
     print(f"wrote reach/{ns.module}.toml ({census['cases']} cases)")

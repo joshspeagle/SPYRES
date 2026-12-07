@@ -278,6 +278,7 @@ class ModuleScorecardRow:
     lines_oracle_exact: int
     lines_oracle_print: int
     deferred_scope_issue: str | None = None
+    routines_oracle_exact_unreached: int = 0
     open_parity_issues: int = 0
     rust_lines_covered: int | None = None
     rust_lines_total: int | None = None
@@ -665,6 +666,9 @@ def _row_from_mapping(
         lines_outside_routines=_as_int(raw.get("lines_outside_routines")),
         lines_oracle_exact=_as_int(raw.get("lines_oracle_exact")),
         lines_oracle_print=_as_int(raw.get("lines_oracle_print")),
+        routines_oracle_exact_unreached=_as_int(
+            raw.get("routines_oracle_exact_unreached")
+        ),
         deferred_scope_issue=def_issue,
         open_parity_issues=open_parity,
         rust_lines_covered=rust_cov[0],
@@ -725,6 +729,9 @@ def _sum_scorecard_rows(
         lines_outside_routines=sum(r.lines_outside_routines for r in rows),
         lines_oracle_exact=sum(r.lines_oracle_exact for r in rows),
         lines_oracle_print=sum(r.lines_oracle_print for r in rows),
+        routines_oracle_exact_unreached=sum(
+            r.routines_oracle_exact_unreached for r in rows
+        ),
         deferred_scope_issue=resolved_issue,
         open_parity_issues=sum(r.open_parity_issues for r in rows),
         rust_lines_covered=rs_cov,
@@ -949,6 +956,8 @@ def _format_routine_row(row: ModuleScorecardRow, *, bold: bool = False) -> str:
     oracle_pair = (
         f"{row.routines_oracle_exact:,} / {row.routines_oracle_print:,}"
     )
+    if row.routines_oracle_exact_unreached:
+        oracle_pair += f" (+{row.routines_oracle_exact_unreached:,} unreached)"
     if bold:
         oracle_pair = f"**{oracle_pair}**"
     def_cell = _fmt_deferred_cell(
@@ -1107,10 +1116,12 @@ def render_module_scorecard_markdown(repo_root: pathlib.Path) -> str:
             (
                 f"{core.routines_oracle_exact:,} / "
                 f"{core.routines_oracle_print:,}"
+                f" (+{core.routines_oracle_exact_unreached:,} unreached)"
             ),
             (
                 f"{all_m.routines_oracle_exact:,} / "
                 f"{all_m.routines_oracle_print:,}"
+                f" (+{all_m.routines_oracle_exact_unreached:,} unreached)"
             ),
         ),
         _summary_row(

@@ -9,8 +9,8 @@
 schema_version = 1
 
 [census]
-cases = 60
-case_set_sha256 = "35fbf100e363765f71aa9b4bca2602091b8ead94301ec1c88c23596290fbbd0b"
+cases = 59
+case_set_sha256 = "e2c04abfe136ebe3d597364507b33f0cd11945f304ddb7d0ff318aea3111dfd6"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv"
@@ -30,21 +30,27 @@ reference_sha256 = "338e1e481eabf7e3cfb9d2d1d789533510863cb9ef16692155dc3b9bb220
 rows = 725
 rows_differing_under_coverage = []
 
+[[source]]
+reference = "mesa_module_hex:eos/exact_tested_values.tsv"
+reference_sha256 = "bundle-member"
+rows = 0
+rows_differing_under_coverage = []
+
 [[routine]]
 id = "eos/private/eos_blend.f90::is_contained"
 case_taken_count = 9
-unreached_count = 9
-unreached = [106, 112, 114, 115, 116, 119, 120, 123, 126]
-sources = []
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "eos/private/eos_blend.f90::min_distance_to_polygon"
 case_taken_count = 14
-unreached_count = 14
-unreached = [180, 185, 189, 190, 191, 192, 194, 195, 196, 198, 199, 202, 203, 206]
-sources = []
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "eos/private/eos_helm_eval.f90::Get_HELM_Results"
@@ -121,10 +127,10 @@ unmeasured_sources = []
 [[routine]]
 id = "eos/private/eosdt_eval.f90::Get_eosDT_Results"
 case_taken_count = 22
-unreached_count = 22
-unreached = [190, 192, 194, 211, 212, 215, 216, 218, 223, 224, 227, 228, 230, 234, 239, 240, 251, 252, 253, 256, 261, 264]
-sources = []
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv", "mesa_replay:mesa_replay/star/ns_c.replay"]
+unreached_count = 1
+unreached = [261]
+sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = ["mesa_replay:mesa_replay/star/ns_c.replay"]
 
 [[routine]]
 id = "eos/private/eosdt_eval.f90::Locate_logQ"
@@ -153,18 +159,18 @@ unmeasured_sources = []
 [[routine]]
 id = "eos/private/eosdt_eval.f90::get_Rho"
 case_taken_count = 5
-unreached_count = 5
-unreached = [2299, 2301, 2305, 2354, 2356]
-sources = []
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "eos/private/eosdt_eval.f90::get_T"
 case_taken_count = 5
-unreached_count = 5
-unreached = [2244, 2246, 2250, 2294, 2296]
-sources = []
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "eos/private/eosdt_load_tables.f90::Get_eosDT_Table_Filenames::setstr"
@@ -185,10 +191,10 @@ unmeasured_sources = []
 [[routine]]
 id = "eos/private/eospt_eval.f90::Get_PT_Results_using_DT"
 case_taken_count = 20
-unreached_count = 20
-unreached = [145, 147, 150, 177, 179, 180, 181, 182, 185, 186, 188, 189, 190, 191, 193, 206, 207, 225, 226, 239]
-sources = []
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "eos/private/eospt_eval.f90::Get_eosPT_Results"
@@ -443,24 +449,24 @@ id = "eos/public/eos_lib.f90::eosDT_get"
 case_taken_count = 11
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv"]
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+sources = ["benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv", "mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "eos/public/eos_lib.f90::eosDT_get_Rho"
 case_taken_count = 11
-unreached_count = 11
-unreached = [698, 700, 704, 705, 713, 761, 763, 772, 774, 776, 778]
-sources = []
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "eos/public/eos_lib.f90::eosDT_get_T"
 case_taken_count = 10
-unreached_count = 10
-unreached = [618, 620, 624, 625, 678, 680, 689, 691, 693, 695]
-sources = []
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unreached_count = 0
+unreached = []
+sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "eos/public/eos_lib.f90::eosDT_get_component"
@@ -475,8 +481,8 @@ id = "eos/public/eos_lib.f90::eosPT_get"
 case_taken_count = 0
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv"]
-unmeasured_sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+sources = ["benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv", "mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "eos/public/eos_lib.f90::eos_gamma_DE_get"

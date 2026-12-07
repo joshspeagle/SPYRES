@@ -81,7 +81,12 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         REPO_ROOT / routine_inventory.INVENTORY_RELPATH
     )
     claims = routine_table.oracle_claims(REPO_ROOT, manifest)
-    table = routine_table.build_table(manifest, inv, REPO_ROOT)
+    # This test checks hand-set statuses against oracle provenance (#563);
+    # the reach gate (#1520) is tested in test_oracle_reach.py and would lower
+    # the derived ceilings of files whose reach reports do not exist yet.
+    table = routine_table.build_table(
+        manifest, inv, REPO_ROOT, reach_demoted={}
+    )
     by_file = {f["upstream_path"]: f for f in table["files"]}
 
     verified_entries = [e for e in manifest.entries if e.status.is_mesa_checked]

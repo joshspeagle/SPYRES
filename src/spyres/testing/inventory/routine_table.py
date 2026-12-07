@@ -28,7 +28,11 @@ The oracle levels count a fully mapped routine only through a verified
 ``26.4.1`` artifact (``_oracle_provenance``, `#563`):
 ``oracle_exact`` when some verified entry compares at 0 ULP, otherwise
 ``oracle_print`` when a verified entry compares within a stated tolerance
-against printed MESA values. The ``exercised`` level needs the coverage job
+against printed MESA values. An exact entry credits ``oracle_exact`` only
+when its routine also passes the reach gate (`#1520`, ``_oracle_reach``):
+a routine with no reach entry, a stale one, or case-taken lines no oracle
+source reaches is reported as ``oracle_exact_unreached`` instead. The
+``exercised`` level needs the coverage job
 and is not computed. No status in the manifest is read as evidence of a
 routine.
 
@@ -54,6 +58,7 @@ from typing import Any
 
 from spyres.testing.inventory import (
     _oracle_provenance,
+    _oracle_reach,
     _routine_call_gate,
     port_manifest,
     routine_backlog,
@@ -76,6 +81,7 @@ LEVELS = (
     "na",
     "unmapped",
     "oracle_exact",
+    "oracle_exact_unreached",
     "oracle_print",
 )
 
@@ -196,6 +202,24 @@ def oracle_routine_ids(
     return _oracle_provenance.verified_ids(oracle_claims(repo_root, manifest))
 
 
+def exact_references(
+    repo_root: pathlib.Path,
+) -> dict[str, set[str]]:
+    """Return, per routine id, the exact-oracle references listing it."""
+    tax = taxonomy_types.load_test_taxonomy(
+        repo_root / taxonomy_types.DEFAULT_TAXONOMY_REL
+    )
+    out: dict[str, set[str]] = {}
+    for e in tax.entries:
+        if e.kind != "oracle":
+            continue
+        for o in e.oracles:
+            if o.precision == "exact":
+                for r in o.routines:
+                    out.setdefault(r, set()).add(o.reference)
+    return out
+
+
 def build_table(
     manifest: port_manifest.PortManifest,
     inventory: dict[str, Any],
@@ -204,6 +228,7 @@ def build_table(
     oracle_ids: tuple[set[str], set[str]] | None = None,
     gaps: list[tuple[str, str]] | None = None,
     na_entries: list[routine_na.NotApplicable] | None = None,
+    reach_demoted: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Derive the per-file, per-module, and engine routine table.
 
@@ -218,6 +243,9 @@ def build_table(
             ``known_gaps.toml`` when ``None``.
         na_entries: Routines declared not applicable; read from
             ``port_status_na.toml`` (none when absent) when ``None``.
+        reach_demoted: ``{routine id: reason}`` of exact ids that fail the
+            reach gate (`#1520`); evaluated from the committed reach reports
+            when ``None``. Pass ``{}`` to disable the gate.
 
     Returns:
         JSON-serializable table with ``files``, ``modules``, ``engine`` and
@@ -230,6 +258,11 @@ def build_table(
     if oracle_ids is None:
         oracle_ids = oracle_routine_ids(repo_root, manifest)
     exact_ids, print_ids = oracle_ids
+    if reach_demoted is None:
+        reach_demoted = _oracle_reach.demotions(
+            repo_root, exact_ids, lambda: exact_references(repo_root)
+        )
+    demoted = reach_demoted
     if gaps is None:
         gaps = routine_backlog.load_gap_cases(repo_root)
     if na_entries is None:
@@ -254,11 +287,23 @@ def build_table(
         partial_ids = _credited(list(entry.routine_map_partial), routines)
         partial_ids &= mapped_ids
         full_ids = mapped_ids - partial_ids
+        exact_keys = [
+            k for k in usable if f"{entry.upstream_path}::{k}" in exact_ids
+        ]
         exact_here = _credited(
-            [k for k in usable if f"{entry.upstream_path}::{k}" in exact_ids],
+            [
+                k
+                for k in exact_keys
+                if f"{entry.upstream_path}::{k}" not in demoted
+            ],
             routines,
         )
         exact_here &= full_ids
+        unreached_here = _credited(
+            [k for k in exact_keys if f"{entry.upstream_path}::{k}" in demoted],
+            routines,
+        )
+        unreached_here &= full_ids
         print_here = _credited(
             [k for k in usable if f"{entry.upstream_path}::{k}" in print_ids],
             routines,
@@ -275,6 +320,7 @@ def build_table(
             "deferred_scope": deferred_ids,
             "na": na_ids,
             "oracle_exact": exact_here,
+            "oracle_exact_unreached": unreached_here,
             "oracle_print": print_here,
             "unmapped": unmapped_ids,
         }
@@ -344,6 +390,12 @@ def build_table(
             "mesa_version": manifest.upstream_version,
             "upstream_commit": manifest.upstream_commit,
             "evidence_levels": list(LEVELS),
+            "reach_census": _oracle_reach.census_summary(repo_root),
+            "reach_demoted": len(demoted),
+            "reach_demoted_by_reason": {
+                r: sum(1 for v in demoted.values() if v == r)
+                for r in sorted(set(demoted.values()))
+            },
             "deferred_scope_modules": sorted(
                 port_manifest.DEFERRED_SCOPE_MODULES
             ),
@@ -417,6 +469,9 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out["pct_lines_partial_excl_na"] = _pct(out["lines_partial"], applicable)
     out["pct_lines_oracle_exact"] = _pct(out["lines_oracle_exact"], total)
     out["pct_lines_oracle_print"] = _pct(out["lines_oracle_print"], total)
+    out["pct_lines_oracle_exact_unreached"] = _pct(
+        out["lines_oracle_exact_unreached"], total
+    )
     out["pct_whole_file_ported"] = _pct(whole, total)
     return out
 
@@ -443,8 +498,13 @@ def _mod_row(label: str, m: dict[str, Any]) -> str:
         f"{m['routines_full']:,} | {m['routines_partial']:,} | "
         f"{m['routines_deferred_scope']:,} | "
         f"{m['routines_na']:,} | {m['routines_unmapped']:,} | "
-        f"{m['routines_oracle_exact']:,} / {m['routines_oracle_print']:,} | "
-        f"{m['upstream_lines']:,} | "
+        f"{m['routines_oracle_exact']:,} / {m['routines_oracle_print']:,}"
+        + (
+            f" (+{m['routines_oracle_exact_unreached']:,} unreached)"
+            if m["routines_oracle_exact_unreached"]
+            else ""
+        )
+        + f" | {m['upstream_lines']:,} | "
         f"{m['lines_full']:,} | {m['lines_partial']:,} | "
         f"{m['lines_deferred_scope']:,} | "
         f"{m['lines_na']:,} | {m['lines_unmapped']:,} | "
@@ -561,6 +621,8 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"| Lines outside routines | {eng['lines_outside_routines']:,} |",
         f"| Lines in routines with exact oracle evidence | "
         f"{eng['lines_oracle_exact']:,} |",
+        f"| Lines in routines with exact oracle rows that miss case-taken "
+        f"lines (#1520) | {eng['lines_oracle_exact_unreached']:,} |",
         f"| Lines in routines with print-precision oracle evidence only | "
         f"{eng['lines_oracle_print']:,} |",
         f"| Line-weighted full-mapping fraction (all lines) | "
@@ -586,6 +648,8 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"| Routines with oracle evidence (exact / print) | "
         f"{eng['routines_oracle_exact']:,} / "
         f"{eng['routines_oracle_print']:,} |",
+        f"| Routines with exact oracle rows demoted by the reach gate "
+        f"(#1520) | {eng['routines_oracle_exact_unreached']:,} |",
         "",
         "The fractions answer different questions. The whole-file figure "
         "counts every line of a file whose hand-set status is ported; the "
