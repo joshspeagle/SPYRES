@@ -37,7 +37,7 @@ use std::path::PathBuf;
 
 use spyres_adipls::{
     parse_adipls_pruned_in, set_adipls_controls, AdiplsControlState,
-    AdiplsSolver, AmdlAa, FrqRecord, FrqStream, TapRecorder,
+    AdiplsError, AdiplsSolver, AmdlAa, FrqRecord, FrqStream, TapRecorder,
 };
 
 fn root() -> PathBuf {
@@ -354,7 +354,15 @@ fn nfmode_eleven_row_is_an_explicit_unported_error_until_sigout_is_ported() {
     let err = AdiplsSolver::new(input)
         .run_call_with_observer(&c, &x, &aa, data, &mut TapRecorder::new())
         .map(|_| ())
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("nfmode"), "{err}");
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            AdiplsError::UnsupportedControl {
+                control: "nfmode",
+                ..
+            }
+        ),
+        "{err}"
+    );
 }
