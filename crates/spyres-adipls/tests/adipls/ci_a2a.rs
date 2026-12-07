@@ -9,9 +9,9 @@ use spyres_adipls::{
     setbcs, setlog, setups_adi, shtint, signew, sigscn, stevft, store, takata,
     vinta, vintk, xlmult, zero, AdiStatusLogEntry, AdiplsControlState,
     AdiplsError, AdiplsSolver, AdiplsTapEvent, AmdlAa, BcsDat, Cincnt, Cnrkbc,
-    Cprcns, Csexpc, Csummm, DerivkCache, LirState, NoopTapObserver, RhsDat,
-    RotDat, SignwPgState, SigoutArgs, SigoutHandler, SolverContext,
-    TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
+    Cprcns, Csexpc, Csummm, DerivkCache, FrqRecord, FrqStream, LirState,
+    NoopTapObserver, RhsDat, RotDat, SignwPgState, SigoutArgs, SigoutHandler,
+    SolverContext, TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
     ADIPLS_DEFAULT_EPSUFL, IVARMD,
 };
 use spyres_const::STANDARD_CGRAV;
@@ -760,17 +760,17 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
     // `signew` exact arithmetic and window bounds + `setlog`
     let mut cry = 0_i32;
     assert!(
-        (signew(1, 1, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 4.5_f64).abs()
+        (signew(1, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 4.5_f64).abs()
             < 1.0e-14_f64
     );
     assert_eq!(cry, 1);
     assert!(
-        (signew(1, 2, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 6.25_f64).abs()
+        (signew(2, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 6.25_f64).abs()
             < 1.0e-14_f64
     );
     // Outside the window `signew` leaves its value unset (icry = -1,
     // signew.n.d.f:128-135): explicit error (#1465).
-    let err = signew(1, 1, 9.8, 0.5, 0.0, 10.0, &mut cry)
+    let err = signew(1, 9.8, 0.5, 0.0, 10.0, &mut cry)
         .expect_err("signew outside the window has no defined value");
     assert!(matches!(
         err,
@@ -859,18 +859,6 @@ fn test_147_unsupported_controls_fail_loudly() {
         }
     ));
 
-    // 2. `signew` |itrsig| >= 2
-    let mut cry_s = 0_i32;
-    let err_sgn = signew(2, 1, 5.0, 0.1, 0.0, 10.0, &mut cry_s)
-        .expect_err("signew itrsig=2 must fail loudly (#147)");
-    assert!(matches!(
-        err_sgn,
-        AdiplsError::UnsupportedControl {
-            control: "itrsig",
-            ..
-        }
-    ));
-
     // 4. `sigint` mdintg == 3, `sigsol` iriche == 1 & nonradial icow == 1, `sigscn` bad nsig
     {
         let mut ctx = SolverContext {
@@ -942,20 +930,65 @@ fn test_147_unsupported_controls_fail_loudly() {
         ));
     }
 
-    // 5. `AdiplsSolver::run_call` with `xtrnct > 0`
-    let mut bad_input = input.clone();
-    bad_input.mod_ctrl.xtrnct = 0.1;
-    let controls = AdiplsControlState::from_input(&bad_input);
-    let err_trn = AdiplsSolver::new(bad_input)
+    // 5. `AdiplsSolver::run_call` with `xtrnct > 0` truncates through
+    // `trnmod` (`adipls.c.d.f:1622-1627`): the first retained point is the
+    // first with `x >= xtrnct` and the inner boundary condition moves there.
+    let mut trn_input = input.clone();
+    trn_input.mod_ctrl.xtrnct = 0.1;
+    let controls = AdiplsControlState::from_input(&trn_input);
+    let res_trn = AdiplsSolver::new(trn_input)
         .run_call(&controls, &x, &aa, data)
-        .expect_err("xtrnct > 0 must fail loudly (#147)");
-    assert!(matches!(
-        err_trn,
-        AdiplsError::UnsupportedControl {
-            control: "xtrnct/ntrnsf",
-            ..
-        }
-    ));
+        .expect("xtrnct > 0 runs through trnmod");
+    let n_trn = x.iter().position(|&xn| xn >= 0.1).unwrap() + 1;
+    assert_eq!(res_trn.nw1, n_trn);
+    assert_eq!(res_trn.nibc, n_trn);
+    assert!(n_trn > 1);
+
+    // 5a. `xtrnct` past the last mesh point with `iriche = 1` leaves a mesh
+    // of one point; the run ends in an explicit error (here from `lininh4`,
+    // #1463) rather than reading outside the mesh. `nibc > nn` itself
+    // (`trnmod` moving the truncation point to `nn + 1`, where `setbcs`
+    // reads `aa(., nibc)`, `setbcs.n.d.f:175-177`) is rejected by the
+    // driver (#1483).
+    let mut past_input = input.clone();
+    past_input.mod_ctrl.xtrnct = 2.0;
+    past_input.int_ctrl.iriche = 1;
+    let controls = AdiplsControlState::from_input(&past_input);
+    AdiplsSolver::new(past_input)
+        .run_call(&controls, &x, &aa, data)
+        .expect_err("xtrnct past the surface must fail loudly");
+
+    // 5b. `itrsig = 4` reads the trial frequency from the short summary on
+    // unit `itrds` (`signew.n.d.f`, `adipls.c.d.f:1835-1842`): the unit must
+    // be provided, and the mode on it sets `el` and `sigma**2`.
+    {
+        let mut ctl = AdiplsControlState::from_input(&input);
+        ctl.cadi_param.itrsig = 4;
+        ctl.cadi_param.istsig = 1;
+        ctl.cadi_param.iscan = 0;
+        ctl.cadi_param.inomd1 = 1;
+        let err_ids = AdiplsSolver::new(input.clone())
+            .run_call(&ctl, &x, &aa, data)
+            .expect_err("itrsig=4 needs the trial dataset");
+        assert!(matches!(
+            err_ids,
+            AdiplsError::UnsupportedControl {
+                control: "itrsig",
+                ..
+            }
+        ));
+        let ids = i64::from(input.osc.itrds);
+        let end_of_file = FrqStream {
+            records: vec![FrqRecord::Doubles(vec![
+                2.0, 1.0, 4.5, 0.0, 0.0, 0.0, 0.0,
+            ])],
+            pos: 0,
+        };
+        let solver = AdiplsSolver::new(input.clone())
+            .with_trial_stream(ids, end_of_file);
+        let res = solver.run_call(&ctl, &x, &aa, data);
+        assert!(res.is_ok(), "{res:?}");
+    }
 
     // 6. `AdiplsSolver::run_call` with invalid `istsig >= 2` + `itrsig == 0`
     let controls_ist = AdiplsControlState::from_input(&input);

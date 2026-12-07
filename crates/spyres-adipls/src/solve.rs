@@ -271,8 +271,8 @@ pub fn shtint(
 /// Emits [`AdiplsTapEvent::Det`] on exit.
 ///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] if `mdintg == 3` (`nrkint` is
-/// unported/unreached) or propagates errors from [`setbcs`] / [`shtint`].
+/// Propagates errors from [`setbcs`], [`shtint`] and, for `mdintg == 3`,
+/// [`nrkint`](crate::adipls_nrkint::nrkint).
 #[allow(
     clippy::too_many_arguments,
     clippy::cast_possible_truncation,
@@ -520,9 +520,11 @@ pub fn mchcff(
 ///
 /// Emits [`AdiplsTapEvent::Match`] on normal completion.
 ///
+/// For `moddet == 1` the determinant is analysed by
+/// [`anldet`](crate::adipls_misc::anldet) (`mchsol.n.d.f:94`).
+///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] if `moddet == 1` (`anldet` is
-/// unported in Package A2a).
+/// Propagates errors from `mchcff` and `aa` row reads.
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn mchsol(
     y: &mut [f64],
@@ -1028,15 +1030,16 @@ pub fn order(
     Ok(())
 }
 
-/// Step trial squared frequency $\sigma^2$, matching `signew`
-/// (`adipls/adipack.c/adipls/signew.n.d.f:1-371`) for `itrsig == 1` (`|itrsig| >= 2` external
-/// summary files fail loudly).
+/// Step trial squared frequency $\sigma^2$ from the previous value
+/// (`signew` for `itrsig = 1`, `adipls/adipack.c/adipls/signew.n.d.f:92-141`).
+/// The modes that read trial frequencies from a summary file
+/// (`|itrsig| >= 2`) are [`signew_full`](crate::adipls_signew::signew_full).
 ///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] if `|itrsig| >= 2`.
+/// Returns [`AdiplsError::Solver`] when upstream leaves its function value
+/// unset (`icry = -1`, see [`signew_unset_error`]).
 #[allow(clippy::similar_names)]
 pub fn signew(
-    itrsig: i32,
     nsig: i32,
     sigp: f64,
     dfsig: f64,
@@ -1044,17 +1047,7 @@ pub fn signew(
     sgtrw2: f64,
     icry: &mut i32,
 ) -> Result<f64, AdiplsError> {
-    let itrsga = itrsig.abs();
     *icry = 1;
-
-    if itrsga != 1 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "itrsig",
-            message: format!(
-                "signew external dataset trial mode itrsig={itrsig} is unported in Package A2a"
-            ),
-        });
-    }
 
     let sign = if nsig == 1 {
         sigp + dfsig
@@ -2093,7 +2086,7 @@ pub fn sigscn(
                 // `signew` errors itself when its value is unset
                 // (`icry = -1`, signew.n.d.f:128-135; used at
                 // sigscn.c.d.f:177, :191; #1421, #1465).
-                signew(1, *nsig, sigp, dsigs, sgtrw1, sgtrw2, icry)?
+                signew(*nsig, sigp, dsigs, sgtrw1, sgtrw2, icry)?
             };
         }
 
@@ -2334,6 +2327,8 @@ pub fn sigscn(
                     aa,
                     rhs: ctx.rhs,
                     rot: ctx.rot,
+                    nrkint: &*ctx.nrkint_state,
+                    csexpc: &*ctx.csexpc,
                     bcs: ctx.bcs,
                     cincnt: ctx.cincnt,
                     cprcns: ctx.cprcns,
@@ -2367,6 +2362,8 @@ pub fn sigscn(
                 aa,
                 rhs: ctx.rhs,
                 rot: ctx.rot,
+                nrkint: &*ctx.nrkint_state,
+                csexpc: &*ctx.csexpc,
                 bcs: ctx.bcs,
                 cincnt: ctx.cincnt,
                 cprcns: ctx.cprcns,

@@ -408,6 +408,8 @@ fn test_sigout_emits_ssm_records_when_unopened_dev_null_precedes_idsssm() {
         data,
     };
     let rot = RotDat::default();
+    let nrkint_default = spyres_adipls::NrkintState::default();
+    let csexpc_default = spyres_adipls::Csexpc::default();
     let bcs = BcsDat::default();
     let cincnt = Cincnt::from_input(&input);
     let cprcns = Cprcns::default();
@@ -434,6 +436,8 @@ fn test_sigout_emits_ssm_records_when_unopened_dev_null_precedes_idsssm() {
             aa: &aa,
             rhs: &rhs,
             rot: &rot,
+            nrkint: &nrkint_default,
+            csexpc: &csexpc_default,
             bcs: &bcs,
             cincnt: &cincnt,
             cprcns: &cprcns,

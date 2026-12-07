@@ -192,6 +192,17 @@ pub fn rhsnrm(
     } else {
         mesh.nfitc + (n1i - mesh.nfit12) * mesh.iasnc
     };
+    // `rhsnrm` is called from `sigout` (`itssol = 1`, `sigout.c.d.f:111`)
+    // without a preceding `nrkint`, when the mesh of `common/cnrkrh/` is still
+    // zero and `n = 0` indexes `aa(., 0)` (#1487).
+    if n < 1 {
+        return Err(AdiplsError::Solver {
+            routine: "rhsnrm",
+            message: format!(
+                "model index n = {n} < 1: the mesh of common/cnrkrh/ was never set by nrkint (nrkint.c.d.f:656-662, #1487)"
+            ),
+        });
+    }
     // nrkint.c.d.f:666-676
     if n1i <= mesh.nev11 {
         rhsdat.el1 = if cincnt.iplneq == 1 {
