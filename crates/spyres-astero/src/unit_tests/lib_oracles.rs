@@ -385,7 +385,7 @@ fn spcout_adi_gyre_mode_info_and_inlist_depth_and_unit_bobyqa_work() {
     obs.0[0] = 1.0;
     obs.0[1] = 10.0;
     obs.0[2] = 2500.0;
-    obs.0[3] = 0.5 / (4.0 * std::f64::consts::PI);
+    obs.0[3] = 0.5 / (4.0 * spyres_const::PI);
     let mut csummm = Csummm::zeroed();
     csummm.set_f64(38, 0.0).expect("set em_raw");
     let a_path = tmp_dir.join("adi_mode.data");
