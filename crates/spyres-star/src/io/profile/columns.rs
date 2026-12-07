@@ -492,6 +492,22 @@ pub fn resolve_star_profile_columns(
             return parse_star_profile_columns(&text, Some(d));
         }
     }
+    if let Some(mesa_dir) = crate::controls::star_job::resolve_star_mesa_dir(
+        &model.job.mesa_dir,
+        case_dir,
+    ) {
+        let default_list = mesa_dir
+            .join("star")
+            .join("defaults")
+            .join("profile_columns.list");
+        let text = fs::read_to_string(&default_list).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to open profile_columns.list {}: {e}",
+                default_list.display()
+            ))
+        })?;
+        return parse_star_profile_columns(&text, default_list.parent());
+    }
     parse_star_profile_columns(DEFAULT_STAR_PROFILE_COLUMNS_TEXT, case_dir)
 }
 

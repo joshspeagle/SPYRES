@@ -780,13 +780,7 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
                 &results_dir,
                 self.sample_number,
             )? {
-                let trimmed = code.trim();
-                if trimmed.is_empty() {
-                    return Err(StarError::InvalidInput(String::from(
-                        "astero extras_after_evolve returned empty \
-                         termination code",
-                    )));
-                }
+                let trimmed = code.trim_end();
                 self.after_evolve_termination = Some(trimmed.to_string());
             }
         }

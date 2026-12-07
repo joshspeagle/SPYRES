@@ -13,8 +13,9 @@ pub use self::extras_traits::{
     RspBuildOutcome, StarExtras,
 };
 pub use self::helpers::{
-    photo_restart_filename, rel_run_e_err_exceeds_warn_limit,
-    termination_code_string_okay, virial_thm_rel_err_exceeds_warn_limit,
+    check_if_want_to_stop_warnings, photo_restart_filename,
+    rel_run_e_err_exceeds_warn_limit, termination_code_string_okay,
+    termination_code_string_okay_opt, virial_thm_rel_err_exceeds_warn_limit,
     write_pulse_data_to_case_dir, CaseRunReport, StageCounters, StageRunReport,
     StarLogsOptions,
 };

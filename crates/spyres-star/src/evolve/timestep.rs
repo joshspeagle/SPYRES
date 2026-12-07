@@ -28,6 +28,9 @@ pub enum TimestepAction {
     Retry(String),
     /// Fatal timestep configuration or unrecoverable $\Delta t$ collapse.
     Terminate(String),
+    /// Terminate with a blank runtime `termination_code_str(t_xtraN)`
+    /// (`s% termination_code /= 0`, `#1205`).
+    TerminateBlank,
 }
 
 /// Dominant constraint determining the next proposed timestep

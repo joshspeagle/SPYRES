@@ -363,6 +363,7 @@ fn run_track(
         return Err(err);
     }
     if let Some(code) = extras.after_evolve_termination.take() {
+        stage.has_termination_code = true;
         stage.termination_code = code;
     }
     let results_dir = output_root.join(&ctrl.astero_results_directory);

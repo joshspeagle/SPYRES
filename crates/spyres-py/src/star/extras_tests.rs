@@ -111,3 +111,38 @@ mod need_to_save_profiles_tests {
         assert!(eval_need_to_save_profiles_now(&model, true));
     }
 }
+
+#[cfg(test)]
+mod directive_tests {
+    use pyo3::types::{PyDict, PyDictMethods};
+    use pyo3::Python;
+    use spyres_star::inlist::runner::ExtrasDirective;
+    use spyres_star::{load_zams_model, StarControls, StarJobControls};
+
+    use crate::star::extras_directives_py::parse_star_directive;
+
+    #[test]
+    fn blank_runtime_termination_code_str_parses_to_terminate_blank() {
+        let mut dummy_model = load_zams_model(
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        Python::attach(|py| {
+            let dict_blank = PyDict::new(py);
+            dict_blank.set_item("action", "terminate").unwrap();
+            dict_blank
+                .set_item("termination_code_slot", "t_xtra2")
+                .unwrap();
+            dict_blank.set_item("termination_code_str", "   ").unwrap();
+            let blank_dir = parse_star_directive(
+                dict_blank.as_any(),
+                "",
+                true,
+                &mut dummy_model,
+            )
+            .unwrap();
+            assert!(matches!(blank_dir, ExtrasDirective::TerminateBlank));
+        });
+    }
+}

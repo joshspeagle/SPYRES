@@ -461,7 +461,7 @@ impl InlistBundle {
         let mut pending_gui_includes: Vec<(String, PathBuf, SectionControls)> =
             Vec::new();
 
-        Self::load_file_recursive(
+        let _ = Self::load_file_recursive(
             case_dir,
             &entry_path,
             None,
@@ -469,6 +469,7 @@ impl InlistBundle {
             &mut slots,
             1,
             Some(&mut pending_gui_includes),
+            false,
         )?;
 
         let pgstar_active = sections
@@ -495,7 +496,7 @@ impl InlistBundle {
             // Deferred headless sections start from fresh slots: only the
             // block that named them is replayed.
             let mut fresh: HashMap<String, ExtraSlots> = HashMap::new();
-            Self::resolve_section_includes(
+            let _ = Self::resolve_section_includes(
                 case_dir,
                 &parent_file,
                 &sec_name,
@@ -504,6 +505,7 @@ impl InlistBundle {
                 &mut sections,
                 1,
                 None,
+                false,
             )?;
         }
         Ok(sections)
@@ -697,6 +699,7 @@ impl InlistBundle {
     /// MESA's include loop (`star_job_ctrls_io.f90:597-607`): for each slot,
     /// copy it, reset it, and read the named file at once if it was set.
     /// The reset is in place, so this is not a tree walk (#705).
+    #[allow(clippy::too_many_arguments)]
     fn resolve_section_includes(
         case_dir: &Path,
         parent_file: &Path,
@@ -708,7 +711,8 @@ impl InlistBundle {
         mut pending_gui_includes: Option<
             &mut Vec<(String, PathBuf, SectionControls)>,
         >,
-    ) -> Result<(), StarError> {
+        ignore_open_errors: bool,
+    ) -> Result<bool, StarError> {
         let extra_prefix = section_include_prefix(section_name);
         let state = slots.entry(section_name.to_ascii_lowercase()).or_default();
         for idx in 1..=MAX_EXTRA_INLISTS {
@@ -756,13 +760,16 @@ impl InlistBundle {
                 let Some(next_path) =
                     Self::resolve_inlist_path(case_dir, trimmed)
                 else {
+                    if ignore_open_errors {
+                        return Ok(false);
+                    }
                     return Err(StarError::IoError(format!(
                         "missing extra_{extra_prefix}_inlist({idx}) = '{trimmed}' \
                          referenced from '{}'",
                         parent_file.display()
                     )));
                 };
-                Self::load_file_recursive(
+                match Self::load_file_recursive(
                     case_dir,
                     &next_path,
                     Some(section_name),
@@ -770,10 +777,18 @@ impl InlistBundle {
                     slots,
                     level + 1,
                     pending_gui_includes.as_deref_mut(),
-                )?;
+                    ignore_open_errors,
+                ) {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(false),
+                    Err(StarError::IoError(_)) if ignore_open_errors => {
+                        return Ok(false);
+                    }
+                    Err(err) => return Err(err),
+                }
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Reads the `&controls` group of `filename` (and the extra controls
@@ -783,10 +798,9 @@ impl InlistBundle {
     /// not read, as `read(unit, nml=controls)` reads only `&controls`.
     ///
     /// # Errors
-    /// Returns [`StarError::IoError`] when `filename` cannot be found in
-    /// `case_dir` (upstream's "Failed to open control namelist file",
-    /// `ctrls_io.f90:672-675`) or cannot be parsed, and
-    /// [`StarError::InvalidInput`] for too deeply nested extra inlists.
+    /// Returns [`StarError::IoError`] when `filename` cannot be opened in
+    /// `case_dir` (`ctrls_io.f90:672-675`) or `level >= MAX_INCLUDE_LEVEL`
+    /// (`:665-669`), and [`StarError::InvalidInput`] on namelist syntax errors.
     pub(crate) fn read_controls_group_onto(
         case_dir: &Path,
         filename: &str,
@@ -804,7 +818,7 @@ impl InlistBundle {
         // are reset after each read (`ctrls_io.f90:698-701`), so only the
         // extra inlists this file names are read.
         let mut slots: HashMap<String, ExtraSlots> = HashMap::new();
-        Self::load_file_recursive(
+        let _ = Self::load_file_recursive(
             case_dir,
             &path,
             Some("controls"),
@@ -812,10 +826,12 @@ impl InlistBundle {
             &mut slots,
             1,
             None,
+            true,
         )?;
         Ok(sections.remove("controls").unwrap_or_default())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn load_file_recursive(
         case_dir: &Path,
         file_path: &Path,
@@ -826,19 +842,31 @@ impl InlistBundle {
         mut pending_gui_includes: Option<
             &mut Vec<(String, PathBuf, SectionControls)>,
         >,
-    ) -> Result<(), StarError> {
+        ignore_open_errors: bool,
+    ) -> Result<bool, StarError> {
         if level >= MAX_INCLUDE_LEVEL {
-            return Err(StarError::InvalidInput(format!(
+            let msg = format!(
                 "too many levels of nested extra inlist files at '{}'",
                 file_path.display()
-            )));
+            );
+            return Err(if ignore_open_errors {
+                StarError::IoError(msg)
+            } else {
+                StarError::InvalidInput(msg)
+            });
         }
 
         let blocks = parse_namelist_file(file_path).map_err(|e| {
-            StarError::IoError(format!(
+            let msg = format!(
                 "failed to parse inlist '{}': {e}",
                 file_path.display()
-            ))
+            );
+            match e {
+                spyres_schema::SchemaError::IoError { .. } => {
+                    StarError::IoError(msg)
+                }
+                _ => StarError::InvalidInput(msg),
+            }
         })?;
 
         for block in &blocks {
@@ -861,7 +889,7 @@ impl InlistBundle {
                     continue;
                 }
             }
-            Self::resolve_section_includes(
+            if !Self::resolve_section_includes(
                 case_dir,
                 file_path,
                 &bname,
@@ -870,8 +898,11 @@ impl InlistBundle {
                 sections,
                 level,
                 pending_gui_includes.as_deref_mut(),
-            )?;
+                ignore_open_errors,
+            )? {
+                return Ok(false);
+            }
         }
-        Ok(())
+        Ok(true)
     }
 }

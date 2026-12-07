@@ -127,7 +127,8 @@ fn test_extras_after_evolve_receives_best_chi2_and_sets_termination() {
         );
         StarExtras::extras_after_evolve(&mut extras, &mut model)
             .expect("xtra1 must succeed");
-        assert_eq!(extras.after_evolve_termination.as_deref(), Some("xtra1"));
+        // Fortran `trim('  xtra1  ')` strips trailing spaces only (#1205).
+        assert_eq!(extras.after_evolve_termination.as_deref(), Some("  xtra1"));
     }
     assert_eq!(xtra1_hooks.seen_best_chi2, vec![2.800_488]);
 
@@ -141,9 +142,9 @@ fn test_extras_after_evolve_receives_best_chi2_and_sets_termination() {
         root,
         Some(sample(2.8, 4.57e9, 734)),
     );
-    let err = StarExtras::extras_after_evolve(&mut extras, &mut model)
-        .expect_err("blank termination code must fail");
-    assert!(matches!(err, StarError::InvalidInput(_)));
+    StarExtras::extras_after_evolve(&mut extras, &mut model)
+        .expect("blank runtime termination_code_str must succeed (#1205)");
+    assert_eq!(extras.after_evolve_termination.as_deref(), Some(""));
 }
 
 /// Hook that records the search state `extras_after_evolve_for_sample`

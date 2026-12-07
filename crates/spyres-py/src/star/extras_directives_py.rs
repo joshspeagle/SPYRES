@@ -83,19 +83,11 @@ fn extract_xtra_termination_code(
         )));
     };
     let msg_raw = extract_str_field(&str_val, "termination_code_str")?;
-    // Fortran `trim()` and `character(len=128)` equality strip trailing
-    // blanks while preserving leading spaces (`run_star_support.f90:837-838`,
-    // `run_star_support.f90:872`). Blank strings (`len_trim == 0`) are
-    // rejected loudly: `star_private_def.f90:225-236` requires non-empty init
-    // strings and `ExtrasDirective::Terminate("")` collides with
-    // `s% termination_code == 0` in `termination_code_string_okay`
-    // (`run_star_support.f90:831`, `#579`).
     let trimmed = msg_raw.trim_end();
-    if trimmed.is_empty() {
-        return Err(PyValueError::new_err(
-            "hook returned empty or whitespace-only 'termination_code_str'",
-        ));
-    }
+    // Fortran `trim()` strips trailing blanks while preserving leading spaces
+    // (`run_star_support.f90:837-838, 872`). Blank runtime overrides are valid
+    // because `star_private_def.f90:225-236` only guards initial defaults and
+    // `run_star_support.f90:831` uses `s% termination_code == 0` for unset (#1205).
     Ok(Some(trimmed.to_string()))
 }
 
@@ -200,6 +192,9 @@ pub(super) fn surface_cut_directive(
                 ExtrasDirective::Terminate(code) => {
                     ExtrasDirective::Terminate(code)
                 }
+                ExtrasDirective::TerminateBlank => {
+                    ExtrasDirective::TerminateBlank
+                }
                 _ => ExtrasDirective::Terminate(String::from(
                     "extras_finish_step",
                 )),
@@ -288,9 +283,15 @@ pub(super) fn parse_star_directive(
             if let Some(msg) = dict_msg {
                 eprintln!("{default_terminate_code}: {msg}");
             }
-            let code = custom_code
-                .unwrap_or_else(|| default_terminate_code.to_string());
-            Ok(ExtrasDirective::Terminate(code))
+            match custom_code {
+                Some(code) if code.is_empty() => {
+                    Ok(ExtrasDirective::TerminateBlank)
+                }
+                Some(code) => Ok(ExtrasDirective::Terminate(code)),
+                None => Ok(ExtrasDirective::Terminate(
+                    default_terminate_code.to_string(),
+                )),
+            }
         }
         other => Err(PyValueError::new_err(format!(
             "unrecognised directive '{other}' returned by \
