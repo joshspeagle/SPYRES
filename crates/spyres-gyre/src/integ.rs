@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! Trapezoidal quadrature: GYRE `integ_m` (`gyre/gyre/src/math/integ_m.fypp`),
-//! real variants (the ones MESA's GYRE calls reach).
+//! real variants and the complex `integrate`.
+
+use crate::fcomplex::Cplx;
 
 /// `integrate(x, y [, mask])` (`integrate_r_`, `integ_m.fypp:61-91`):
 /// `SUM(0.5*(y(2:)+y(:n-1))*(x(2:)-x(:n-1)) [, MASK=mask(2:) .AND. mask(:n-1)])`.
@@ -44,4 +46,21 @@ pub fn integral(x: &[f64], y: &[f64]) -> Vec<f64> {
         out[i] = out[i - 1] + 0.5 * (y[i] + y[i - 1]) * (x[i] - x[i - 1]);
     }
     out
+}
+
+/// `integrate(x, y)` for complex `y` (`integrate_c_`, `integ_m.fypp:61-91`):
+/// `SUM(0.5*(y(2:)+y(:n-1))*(x(2:)-x(:n-1)))` with the real-times-complex
+/// products expanded as complex multiplies by `(r, +0)`.
+///
+/// # Panics
+///
+/// Panics if `y` does not have the length of `x`.
+#[must_use]
+pub fn integrate_c(x: &[f64], y: &[Cplx]) -> Cplx {
+    assert_eq!(x.len(), y.len(), "x and y lengths differ");
+    let mut s = Cplx::new(0.0, 0.0);
+    for i in 0..x.len().saturating_sub(1) {
+        s = s + Cplx::real_mul(0.5, y[i + 1] + y[i]).mul_real(x[i + 1] - x[i]);
+    }
+    s
 }

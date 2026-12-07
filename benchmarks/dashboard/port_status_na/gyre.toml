@@ -2017,14 +2017,14 @@ upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
 routine = "contour_map_t_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
 routine = "trace_paths_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
@@ -2033,7 +2033,7 @@ parent = "trace_paths_"
 first = 182
 last = 318
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
@@ -2042,7 +2042,7 @@ parent = "trace_paths_"
 first = 322
 last = 425
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
@@ -2051,7 +2051,7 @@ parent = "trace_paths_"
 first = 429
 last = 490
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
@@ -2060,105 +2060,105 @@ parent = "trace_paths_"
 first = 494
 last = 578
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
 routine = "cell_code_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
 routine = "edge_tag_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
 routine = "add_path_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
 routine = "delete_paths_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
 routine = "check_isect_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_map_m.fypp"
 routine = "dump"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
 routine = "contour_path_t_point_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
 routine = "contour_path_t_merge_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
 routine = "add_point"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
 routine = "get_point"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
 routine = "check_tag"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_path_m.fypp"
 routine = "write_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_search_m.fypp"
 routine = "contour_search"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_search_m.fypp"
 routine = "find_isects_"
 parent = ""
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_search_m.fypp"
@@ -2167,7 +2167,7 @@ parent = "find_isects_"
 first = 190
 last = 219
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/contour_search_m.fypp"
@@ -2176,14 +2176,14 @@ parent = "find_isects_"
 first = 223
 last = 257
 category = "dead_code"
-reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Contour-based nonadiabatic search; selected only by nad_search = 'CONTOUR', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/minmod_search_m.fypp"
 routine = "minmod_search"
 parent = ""
 category = "dead_code"
-reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/minmod_search_m.fypp"
@@ -2192,7 +2192,7 @@ parent = "minmod_search"
 first = 143
 last = 178
 category = "dead_code"
-reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/minmod_search_m.fypp"
@@ -2201,112 +2201,112 @@ parent = "minmod_search"
 first = 182
 last = 212
 category = "dead_code"
-reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/minmod_search_m.fypp"
 routine = "find_brackets_"
 parent = ""
 category = "dead_code"
-reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Minimum-modulus nonadiabatic search; selected only by nad_search = 'MINMOD', which defaults to 'AD' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "band_sysmtx_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "set_B_i_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "set_B_o_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "set_E_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "set_row_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "get_row_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "factor_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "scale_rows_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "det_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "soln_vec_hom_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "soln_vec_inhom_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "resd_vec_hom_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "resd_vec_inhom_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 routine = "dump_${S}$_"
 parent = ""
 category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/ad/ad_bvp_m.fypp"
@@ -2376,21 +2376,21 @@ upstream_path = "gyre/gyre/src/matrix/block_sysmtx_m.fypp"
 routine = "dump_${S}$_"
 parent = ""
 category = "debug"
-reason = "Writes the system matrix to a file for debugging (dump_sysmtx options); no MESA run requests it."
+reason = "Writes the system matrix to a file for debugging (dump_sysmtx options); no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/nad/qad_eval_m.fypp"
 routine = "qad_eval_t_"
 parent = ""
 category = "dead_code"
-reason = "Quasi-adiabatic eigenfunction evaluator; built only when os_p%quasiad_eigfuncs is true (default .FALSE.), which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Quasi-adiabatic eigenfunction evaluator; built only when os_p%quasiad_eigfuncs is true (default .FALSE.), no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/nad/qad_eval_m.fypp"
 routine = "y_qad"
 parent = ""
 category = "dead_code"
-reason = "Quasi-adiabatic eigenfunction evaluator; built only when os_p%quasiad_eigfuncs is true (default .FALSE.), which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Quasi-adiabatic eigenfunction evaluator; built only when os_p%quasiad_eigfuncs is true (default .FALSE.), no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
@@ -2539,28 +2539,28 @@ upstream_path = "gyre/gyre/src/grid/grid_refine_m.fypp"
 routine = "split_therm_"
 parent = ""
 category = "dead_code"
-reason = "Thermal and structural grid splitting; active only for grid_par w_thm or w_str /= 0 (defaults 0, no bundled gyre.in sets them). The Rust port returns Unported in that case."
+reason = "Thermal and structural grid splitting; active only for grid_par w_thm or w_str /= 0 (defaults 0, no shipped gyre.in sets it). The Rust port returns Unported in that case."
 
 [[na]]
 upstream_path = "gyre/gyre/src/grid/grid_refine_m.fypp"
 routine = "split_struct_"
 parent = ""
 category = "dead_code"
-reason = "Thermal and structural grid splitting; active only for grid_par w_thm or w_str /= 0 (defaults 0, no bundled gyre.in sets them). The Rust port returns Unported in that case."
+reason = "Thermal and structural grid splitting; active only for grid_par w_thm or w_str /= 0 (defaults 0, no shipped gyre.in sets it). The Rust port returns Unported in that case."
 
 [[na]]
 upstream_path = "gyre/gyre/src/grid/grid_scaffold_m.fypp"
 routine = "grid_from_file_"
 parent = ""
 category = "fortran_io"
-reason = "Reads a grid from a file; selected only by scaffold_src = 'FILE' (default 'MODEL'), which no bundled MESA 26.4.1 gyre.in sets."
+reason = "Reads a grid from a file; selected only by scaffold_src = 'FILE' (default 'MODEL'), no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/scan_m.fypp"
 routine = "build_scan_file_"
 parent = ""
 category = "debug"
-reason = "Writes the scan frequencies to a file (dump_scan options); no MESA run requests it."
+reason = "Writes the scan frequencies to a file (dump_scan options); no shipped gyre.in sets it."
 
 [[na]]
 upstream_path = "gyre/gyre/src/search/bracket_search_m.fypp"

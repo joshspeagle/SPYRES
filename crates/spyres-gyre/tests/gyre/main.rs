@@ -11,3 +11,4 @@ mod g5_gyre_in_mesa;
 mod gyre_core_170;
 mod scale_oracle;
 mod solvers_smoke;
+mod wave_smoke;
