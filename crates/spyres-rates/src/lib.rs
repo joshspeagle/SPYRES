@@ -42,6 +42,7 @@ pub mod other_screening;
 pub mod pycno;
 pub mod ratelib;
 pub mod ratelib_unwired;
+pub mod rates_api;
 pub mod raw_rates;
 pub mod screen;
 pub mod screen_chugunov;
