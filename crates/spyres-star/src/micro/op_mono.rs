@@ -25,10 +25,12 @@
 //! - `kap_op` after `call_compute_kappa_mombarg` fails inside
 //!   `compute_kappa` (`kap_lib.f90:818-826`): upstream still stores
 //!   `fk_old`, `logT_cntr_old` and `logRho_cntr_old`, which a later call near
-//!   the cell reads, and that store is not ported: `#906`. Failures of the
-//!   interpolation and of the electron conduction leave upstream's state
+//!   the cell reads, and that store is not ported: `#906`. Failures of
+//!   `compute_kappa_fast` (`kap/public/kap_lib.f90:834-839`) and of the electron
+//!   conduction (`kap/private/kap_eval.f90:731-781`) leave upstream's state
 //!   defined, and retry like the `'hu'` path (`kap_op` is
-//!   `7FF4000000000000`, `#1491`);
+//!   `7FF4000000000000`, `#1491`). `interpolate_kappa` sets `ierr = 0` and
+//!   has no failure path (`kap/private/op_eval_mombarg.f90:1157`);
 //! - cell `k > 3000` in the per-cell cache (`kap_lib.f90:36-39, 807-830`):
 //!   `#905`; no `ii_min`/`jj_min` branch (`op_eval_mombarg.f90:713-731,
 //!   1009-1026`): `#903` (both raised in `spyres_kap`);
@@ -454,16 +456,9 @@ pub fn get_kap_op_mono(
                 cell.zbar,
             ) {
                 Ok(r) => r,
-                Err(OpMonoError::Ierr(ierr, _)) => {
-                    return mombarg_ierr_retry(
-                        k,
-                        log_t,
-                        cell.log_rho,
-                        beta,
-                        ierr,
-                    );
+                Err(e) => {
+                    return mombarg_failure(k, log_t, cell.log_rho, beta, e);
                 }
-                Err(e) => return Err(mombarg_error(k, &e)),
             };
             op_mono_tail(
                 k,
@@ -500,8 +495,9 @@ pub fn get_kap_op_mono(
 ///   `#169` for the `'hu'` path (`#286`, deferred `#918`).
 ///   `star/radiative_levitation` reaches it 51 times in MESA's run.
 ///   The `'mombarg'` failures (`#906`) go through the same upstream block
-///   (`:447-461`); those whose upstream state is defined (not the
-///   `compute_kappa` branch, `#906`) return the same retry (`#1491`).
+///   (`:447-461`); those whose upstream state is defined (the fast branch
+///   and the electron conduction, not the `compute_kappa` branch, `#906`)
+///   return the same retry (`#1491`).
 fn get_kap_op_mono_hu(
     c: &OpMonoControls,
     kap_cfg: &KapConfig,
@@ -665,9 +661,29 @@ pub fn blend_op_mono(
     (spyres_math::exp(lnkap.val), lnkap.d1val1, lnkap.d1val2)
 }
 
+/// `get_kap` after `call_compute_kappa_mombarg` failed: an
+/// [`OpMonoError::Ierr`] is the retry of [`mombarg_ierr_retry`], and any
+/// other error (a failed `compute_kappa`, `#906`; `#903`, `#905`, `#910`;
+/// a stop) is the explicit error of [`mombarg_error`].
+fn mombarg_failure(
+    k: usize,
+    log_t: f64,
+    log_rho: f64,
+    beta: Ad2,
+    e: OpMonoError,
+) -> Result<OpMonoKap, StarError> {
+    match e {
+        OpMonoError::Ierr(ierr, _) => {
+            mombarg_ierr_retry(k, log_t, log_rho, beta, ierr)
+        }
+        other => Err(mombarg_error(k, &other)),
+    }
+}
+
 /// `get_kap` after `call_compute_kappa_mombarg` returned `ierr /= 0` with
-/// upstream's state fully defined (the interpolation and the electron
-/// conduction; a `compute_kappa` failure is an explicit error, `#906`).
+/// upstream's state fully defined (the `compute_kappa_fast` branch,
+/// `kap/public/kap_lib.f90:834-839`, and the electron conduction; `interpolate_kappa`
+/// cannot fail, and a `compute_kappa` failure is an explicit error, `#906`).
 /// The call did not set `kap_op` or its partials, locals that
 /// `-finit-real=snan` leaves `7FF4000000000000` (`star/private/kap_support.f90:446-466`,
 /// `#1491`): `ierr /= 0` zeroes `beta`, then `is_bad(kap_op)` gives

@@ -13,8 +13,9 @@ Usage:
 For every symbol whose name contains one of the substrings (case-insensitive)
 it prints name, a type letter (`D` for `.data`, `B` for `.bss`), size in
 bytes and, for `.data` symbols, the first 8-byte word as a big-endian hex
-string and the
-number of distinct words in the first 4 KiB. Requires `objdump`. Exits
+string and the number of distinct words in the first 4 KiB. A `.data` symbol
+shorter than 8 bytes prints its whole value instead, marked as shorter than
+one word. Requires `objdump`. Exits
 nonzero when a substring matches no symbol, a matched symbol lives in any
 other section, or a `.data` symbol reaches past the section contents.
 """
@@ -98,16 +99,20 @@ def main(argv: list[str]) -> int:
             continue
         extra = ""
         if sect == ".data":
-            if addr + max(size, 8) > len(data):
+            if addr + size > len(data):
                 print(f"ERROR: {name} reads past .data", file=sys.stderr)
                 status = 1
                 continue
             first = bytes(data[addr : addr + min(size, 8)])[::-1].hex().upper()
-            words = {
-                bytes(data[addr + i : addr + i + 8])
-                for i in range(0, min(size, 4096) - 7, 8)
-            }
-            extra = f"{first} (distinct words in first 4 KiB: {len(words)})"
+            if size < 8:
+                # A logical or integer(4) flag, say: no 8-byte word to count.
+                extra = f"{first} ({size}-byte value, shorter than one word)"
+            else:
+                words = {
+                    bytes(data[addr + i : addr + i + 8])
+                    for i in range(0, min(size, 4096) - 7, 8)
+                }
+                extra = f"{first} (distinct words in first 4 KiB: {len(words)})"
         elif sect != ".bss":
             print(
                 f"ERROR: {name} is in {sect}, not .data or .bss",

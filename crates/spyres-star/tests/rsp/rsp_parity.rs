@@ -920,6 +920,19 @@ fn test_rsp_profile_scalars_uq_photo_and_qvisc_invariance() {
     assert!(!restored.aux.rsp.writing_map);
 }
 
+/// A `map.data` field: the `i4` zone, or a `d18.10` value as gfortran writes
+/// it (`0.1500000000D+01`, and `0.1000000000+100` with no exponent letter
+/// beyond two exponent digits; `star/private/rsp.f90:543-548`).
+fn parse_map_field(s: &str) -> f64 {
+    let t = s.replacen('D', "E", 1);
+    let t = match t.get(1..).and_then(|r| r.rfind(['+', '-'])) {
+        Some(p) if !t.contains('E') => format!("{}E{}", &t[..=p], &t[p + 1..]),
+        _ => t,
+    };
+    t.parse::<f64>()
+        .unwrap_or_else(|e| panic!("map.data field {s:?}: {e}"))
+}
+
 fn verify_map_data_output(map_text: &str) {
     let mut map_lines = map_text.lines();
     let idx_hdr: Vec<usize> = map_lines
@@ -944,7 +957,7 @@ fn verify_map_data_output(map_text: &str) {
         .next()
         .expect("row 1")
         .split_whitespace()
-        .map(|s| s.parse::<f64>().expect("float"))
+        .map(parse_map_field)
         .collect();
     assert_eq!(first_row.len(), 20);
     assert_eq!(first_row[0], 0.0, "first map phase must be 0.0");
@@ -954,10 +967,8 @@ fn verify_map_data_output(map_text: &str) {
     );
     let mut saw_nonzero_uq = false;
     for row_line in map_lines {
-        let vals: Vec<f64> = row_line
-            .split_whitespace()
-            .map(|s| s.parse::<f64>().expect("float"))
-            .collect();
+        let vals: Vec<f64> =
+            row_line.split_whitespace().map(parse_map_field).collect();
         assert_eq!(vals.len(), 20);
         assert!(vals.iter().all(|v| v.is_finite()));
         if vals[15].abs() > 0.0 {

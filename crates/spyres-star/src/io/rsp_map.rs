@@ -119,41 +119,47 @@ pub fn resolve_rsp_map_column_names(
     Ok(cols)
 }
 
-/// `(1x,d18.10)` of `add_to_map` (`star/private/rsp.f90:538-556`), which
-/// writes `get_profile_val` unchanged (no `is_bad -> 1d99` substitution as in
-/// `profile.f90:890`): gfortran prints a NaN as `NaN` and an infinity as
-/// `Infinity` or `-Infinity`, right-justified in 18 columns (#907, #1491).
+/// `d18.10` as gfortran writes it in `add_to_map`
+/// (`star/private/rsp.f90:543-548`), which writes `get_profile_val`
+/// unchanged (no `is_bad -> 1d99` substitution as in `star/private/profile.f90:890`).
+///
+/// A finite value is `0.` and ten digits, correctly rounded with ties to
+/// even, then the exponent: `D+ee` or `D-ee` when $|e| \le 99$, and `+eee`
+/// or `-eee` (no letter) beyond. Zero is `0.0000000000D+00` with no sign for
+/// $-0$, because MESA compiles with `-fno-sign-zero`
+/// (`utils/makefile_header:132`). A NaN of either sign is `NaN` and an
+/// infinity `Infinity` or `-Infinity`. Every field is right-justified in 18
+/// columns (#907, #1491). The expected values come from the SDK compiler
+/// (`benchmarks/fortran_mesa/rsp_map_d18_10_oracle/`).
 fn write_mesa_d18_10(out: &mut String, x: f64) {
-    if !x.is_finite() {
-        let tok = if x.is_nan() {
-            "NaN"
-        } else if x < 0.0 {
-            "-Infinity"
-        } else {
-            "Infinity"
-        };
-        let _ = write!(out, "{tok:>18}");
-        return;
-    }
-    let v = if x == 0.0 { 0.0 } else { x };
-    let mut raw = String::with_capacity(24);
-    let _ = write!(raw, "{v:.10E}");
-    let tok = if let Some((mant, exp_s)) = raw.split_once('E') {
-        let exp: i32 = exp_s.parse().unwrap_or(0);
-        let sign = if exp < 0 { '-' } else { '+' };
-        let abs_exp = exp.unsigned_abs();
-        if abs_exp < 100 {
-            format!("{mant}E{sign}{abs_exp:02}")
-        } else {
-            format!("{mant}E{sign}{abs_exp}")
-        }
+    let tok = if x.is_nan() {
+        String::from("NaN")
+    } else if x.is_infinite() {
+        String::from(if x < 0.0 { "-Infinity" } else { "Infinity" })
+    } else if x == 0.0 {
+        String::from("0.0000000000D+00")
     } else {
-        raw
+        // `d.ddddddddde<n>`: ten significant digits of |x|, exactly rounded.
+        let sci = format!("{:.9e}", x.abs());
+        let (mant, exp_s) = sci
+            .split_once('e')
+            .expect("Rust's `{:e}` output always has an exponent");
+        let digits: String =
+            mant.chars().filter(char::is_ascii_digit).collect();
+        let exp = exp_s
+            .parse::<i32>()
+            .expect("Rust's `{:e}` exponent is an integer")
+            + 1;
+        let sign = if x < 0.0 { "-" } else { "" };
+        let exp_sign = if exp < 0 { '-' } else { '+' };
+        let abs_exp = exp.unsigned_abs();
+        if abs_exp <= 99 {
+            format!("{sign}0.{digits}D{exp_sign}{abs_exp:02}")
+        } else {
+            format!("{sign}0.{digits}{exp_sign}{abs_exp:03}")
+        }
     };
-    for _ in 0..18_usize.saturating_sub(tok.len()) {
-        out.push(' ');
-    }
-    out.push_str(&tok);
+    let _ = write!(out, "{tok:>18}");
 }
 
 /// Formats the two-line MESA `map.data` header (`add_to_map` in
@@ -258,21 +264,58 @@ pub fn format_rsp_map_rows(
 mod d18_10_tests {
     use super::write_mesa_d18_10;
 
-    /// A non-finite value is written as gfortran's `d18.10` writes it, not
-    /// as `-1.0E+99` (`star/private/rsp.f90:538-556`).
+    fn fmt(x: f64) -> String {
+        let mut s = String::new();
+        write_mesa_d18_10(&mut s, x);
+        s
+    }
+
+    /// Output of `gen_rsp_map_d18_10_oracle.f90`, built with the MESA SDK
+    /// gfortran and MESA's star flags: per row, the value's bits in hex, then
+    /// the bytes of `(d18.10,1x,i4)` and `(1x,d18.10)`
+    /// (`star/private/rsp.f90:543-548`).
+    const ORACLE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../benchmarks/fortran_mesa/rsp_map_d18_10_oracle/expected.txt"
+    ));
+
+    /// Every row the gfortran oracle wrote matches byte for byte, through
+    /// both of `add_to_map`'s edit descriptors: finite values with `0.`
+    /// mantissa, `D` and three-digit exponents, ties, carries, zeros of both
+    /// signs, subnormals, NaN and infinities.
     #[test]
-    fn non_finite_values_print_as_gfortran_d18_10_does() {
-        let fmt = |x: f64| {
-            let mut s = String::new();
-            write_mesa_d18_10(&mut s, x);
-            s
-        };
+    fn d18_10_matches_gfortran_for_every_oracle_row() {
+        let mut rows = 0;
+        for (i, line) in ORACLE.lines().enumerate() {
+            let (hex, written) = line.split_at(17);
+            let bits =
+                u64::from_str_radix(hex.trim_end(), 16).unwrap_or_else(|e| {
+                    panic!("row {}: bad hex {hex:?}: {e}", i + 1)
+                });
+            let x = f64::from_bits(bits);
+            let row = i + 1;
+            let expected = format!("{} {row:>4} {}", fmt(x), fmt(x));
+            assert_eq!(written, expected, "row {row}, bits {hex}");
+            rows += 1;
+        }
+        assert_eq!(rows, 40, "every oracle row is read");
+    }
+
+    /// Spot values from the oracle written out, so a reader sees the form
+    /// (`expected.txt` rows 1, 2, 3, 17, 22 and 35).
+    #[test]
+    fn d18_10_spot_values_from_gfortran() {
+        assert_eq!(fmt(1.5), "  0.1500000000D+01");
+        assert_eq!(fmt(0.0), "  0.0000000000D+00");
+        assert_eq!(fmt(-0.0), "  0.0000000000D+00");
+        assert_eq!(fmt(1.0e99), "  0.1000000000+100");
+        assert_eq!(
+            fmt(f64::from_bits(0x2B10_0000_0000_0000)),
+            "  0.2857468478-100"
+        );
         assert_eq!(
             fmt(f64::from_bits(0x7FF4_0000_0000_0000)),
             format!("{:>18}", "NaN")
         );
-        assert_eq!(fmt(f64::INFINITY), format!("{:>18}", "Infinity"));
-        assert_eq!(fmt(f64::NEG_INFINITY), format!("{:>18}", "-Infinity"));
-        assert_eq!(fmt(1.5), "  1.5000000000E+00");
     }
 }

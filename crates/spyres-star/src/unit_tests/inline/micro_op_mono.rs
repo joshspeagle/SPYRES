@@ -417,3 +417,41 @@ fn mombarg_failure_arm_retries_for_every_blend_fraction() {
         }
     }
 }
+
+/// `get_kap`'s dispatch of a failed `call_compute_kappa_mombarg`: the
+/// `#906` error of a failed `compute_kappa` stays an explicit error, and the
+/// `ierr` of `compute_kappa_fast` (`1`) or of the electron conduction (`-1`)
+/// is a retry (`star/private/kap_support.f90:446-466`, #906, #1491).
+#[test]
+fn mombarg_compute_failure_errors_and_other_ierr_retries() {
+    let beta = Ad2::constant(0.5);
+    let r = mombarg_failure(
+        3,
+        6.0,
+        -5.0,
+        beta,
+        OpMonoError::Unset(String::from(
+            "call_compute_kappa_mombarg (kap/public/kap_lib.f90:818-826) \
+             at k = 3: compute_kappa returned ierr = 1 (#906)",
+        )),
+    );
+    match r {
+        Err(StarError::InvalidInput(msg)) => {
+            assert!(msg.contains("#906"), "{msg}");
+        }
+        other => panic!("expected the #906 error, got {other:?}"),
+    }
+    for ierr in [1, -1] {
+        let r = mombarg_failure(
+            3,
+            6.0,
+            -5.0,
+            beta,
+            OpMonoError::Ierr(ierr, String::from("fast branch or conduction")),
+        );
+        assert!(
+            matches!(r, Err(StarError::MicrophysicsError(_))),
+            "ierr {ierr}: {r:?}"
+        );
+    }
+}
