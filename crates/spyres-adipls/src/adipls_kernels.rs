@@ -28,11 +28,11 @@ use crate::gensr::{derivk, vinta, vintk, zero, DerivkCache, VintkCache};
 use crate::postproc::Varcon;
 use crate::rhs::{xlmult, XlmultCache};
 
-/// Single-precision `1.e-6` promoted to double (`gm1ker.n.d.f:32`).
+/// Single-precision `1.e-6` promoted to double (`gm1ker.n.d.f:47`).
 const SP_1E_6: f64 = 1.0e-6_f32 as f64;
 
 /// Output of [`gm1ker`]: the contents of the unformatted record
-/// `write(idsgkr) cs, nn, (x(n), wrk(1,n), n=1,nn)` (`gm1ker.n.d.f:68`).
+/// `write(idsgkr) cs, nn, (x(n), wrk(1,n), n=1,nn)` (`gm1ker.n.d.f:111`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gm1kerOutput {
     /// `csumma` summary array (`cs(50)`).
@@ -74,15 +74,15 @@ pub fn gm1ker(
     let yv = |i: usize, n: usize| y[(n - 1) * iy + i - 1];
     let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
     let mut wrk = vec![0.0_f64; iw * nn];
-    // gm1ker.n.d.f:30
+    // gm1ker.n.d.f:36
     if varcon.kvarfc < 2 || varcon.kvarfc > 3 {
         varcon.kvarfc = 2;
     }
     let k = varcon.kvarfc;
-    // gm1ker.n.d.f:32
+    // gm1ker.n.d.f:40-41
     let mut cache = DerivkCache::default();
     derivk(x, y, &mut wrk, 1, nn, iy, iw, k as isize, &mut cache);
-    // gm1ker.n.d.f:33-35
+    // gm1ker.n.d.f:46-47
     let mut elli = 0.0_f64;
     if el > SP_1E_6 {
         elli = 1.0_f64 / ell;
@@ -92,7 +92,7 @@ pub fn gm1ker(
     wrk[w(2, 1)] = 0.0;
     for n in 2..=nn {
         let xx = x[n - 1];
-        // gm1ker.n.d.f:41-45
+        // gm1ker.n.d.f:62-63
         if (el <= 1.0_f64 || xx >= xlim)
             && yv(1, n).abs() > eprufl
             && av(2, n) != 0.0_f64
@@ -118,7 +118,7 @@ pub fn gm1ker(
             wrk[w(2, n)] = 0.0;
         }
     }
-    // gm1ker.n.d.f:60-62
+    // gm1ker.n.d.f:92-93
     wrk[w(3, 1)] = 0.0;
     wrk[w(7, 1)] = (el + 1.0_f64) * yv(1, 1);
     let a_copy = wrk.clone();
@@ -134,7 +134,7 @@ pub fn gm1ker(
         k as isize,
         &mut vcache,
     );
-    // gm1ker.n.d.f:64-66
+    // gm1ker.n.d.f:102-107
     let gmkfct = 1.0_f64 / (2.0_f64 * sig * wrk[w(3, nn)]);
     for n in 1..=nn {
         wrk[w(1, n)] *= gmkfct;
@@ -184,7 +184,7 @@ pub fn gravpo(
     let iw = 8_usize;
     let nc: usize = if x[0] == 0.0_f64 { 2 } else { 1 };
     let nsr = if data[6] < 0.0_f64 { nn } else { nn - 1 };
-    // gravpo.n.d.f:31-38
+    // gravpo.n.d.f:50-68
     if (nsr as i64 - nc as i64) % iasn as i64 != 0 {
         return GravpoOutput {
             dsig: 0.0,
@@ -210,7 +210,7 @@ pub fn gravpo(
     let mut x2 = vec![0.0_f64; nn2.max(nn) + 1];
     zero(&mut wrk, 8 * nn2);
     let icxm = i32::from(el > 10.0_f64);
-    // gravpo.n.d.f:57-66
+    // gravpo.n.d.f:91-99
     for n1 in 2..=nn1 {
         let n = iasn * (n1 - nc) + nc;
         let xx = x[n - 1];
@@ -233,7 +233,7 @@ pub fn gravpo(
     let a_copy = wrk.clone();
     vinta(&x1, &a_copy[2..], &mut wrk[1..], nn2, iw, iw);
     let elli = 1.0_f64 / ell;
-    // gravpo.n.d.f:76-89
+    // gravpo.n.d.f:119-132
     for n1 in 2..=nn1 {
         let n = iasn * (n1 - nc) + nc;
         let xx = x[n - 1];
@@ -258,14 +258,14 @@ pub fn gravpo(
     wrk[w(7, 1)] = 0.0;
     wrk[w(8, nn2)] = 0.0;
     x2[nn2 - 1] = 0.0;
-    // gravpo.n.d.f:104-107
+    // gravpo.n.d.f:156-158
     for k in 3..=4 {
         let a_copy = wrk.clone();
         vinta(&x1, &a_copy[k + 2..], &mut wrk[k - 1..], nn2, iw, iw);
     }
     let a_copy = wrk.clone();
     vinta(&x2, &a_copy[7..], &mut wrk[4..], nn2, iw, iw);
-    // gravpo.n.d.f:108-114
+    // gravpo.n.d.f:160-164
     let el21 = 2.0_f64 * el + 1.0_f64;
     let akv = wrk[w(4, nn2)];
     let uz = av(5, nn) * yv(1, nn);

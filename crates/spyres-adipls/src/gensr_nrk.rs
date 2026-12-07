@@ -31,7 +31,7 @@ use spyres_math::intrinsic_log10;
 use crate::error::AdiplsError;
 use crate::gensr::leqsd;
 
-/// Single-precision constant `1.0e-10` promoted to double (`nrk.d.f:301`).
+/// Single-precision constant `1.0e-10` promoted to double (`nrk.d.f:529` and `nrk.d.f:563`).
 const SP_1E_10: f64 = 1.0e-10_f32 as f64;
 
 /// Boundary-condition callback of `nrk`:
@@ -68,7 +68,7 @@ pub type NrkRhs<'a> = dyn FnMut(
     ) + 'a;
 
 /// Offsets (0-based) of the arrays inside the `nrk` workspace, from
-/// `nrk.d.f:30-38`.
+/// `nrk.d.f:79-88`.
 #[derive(Clone, Copy)]
 struct Layout {
     ii: usize,
@@ -197,7 +197,7 @@ pub fn nrk(
     nrkwsp: usize,
 ) -> Result<(), AdiplsError> {
     let lay = Layout::new(dims.ii, dims.kk, dims.ka, dims.ki, dims.nn);
-    // nrk.d.f:40-47
+    // nrk.d.f:97-106
     if nrkwsp > 0 && nrkwsp < lay.iwork {
         v[0] = 0;
         return Ok(());
@@ -274,7 +274,7 @@ pub fn nrke(
     let i1 = ii + 1;
     let kab1 = kab + 1;
     let ka1 = ka + 1;
-    // nrk.d.f:152-155
+    // nrk.d.f:180-186
     if !(ka <= ii && kp >= 0) {
         v[0] = 0;
         return Ok(());
@@ -287,7 +287,7 @@ pub fn nrke(
     let _ = kap1_unused;
     let yi = |i: usize, n: usize| (n - 1) * id + i - 1;
     let ei = |i: usize, c: usize| (c - 1) * id + i - 1;
-    // nrk.d.f:162-169
+    // nrk.d.f:191-198
     let mut iv_set = false;
     for i in 1..=ii {
         if v[i - 1] > 0 {
@@ -297,13 +297,13 @@ pub fn nrke(
         v[i - 1] = i;
     }
     let _ = iv_set;
-    // nrk.d.f:172
+    // nrk.d.f:201-202
     let r = x[nn - 1] - x[0];
     if r == 0.0_f64 {
         v[0] = 0;
         return Ok(());
     }
-    // nrk.d.f:173-181
+    // nrk.d.f:209-218
     for j in 1..=ik {
         for i in 1..=ii {
             w[lay.fd(i, j, 1)] = 0.0;
@@ -319,10 +319,10 @@ pub fn nrke(
             }
         }
     }
-    // nrk.d.f:182-186: bc then rhs at the first point
+    // nrk.d.f:226-227: bc then rhs at the first point
     call_bc(&lay, w, x, y, id, nn, zk, ap, aq, bc, ik, ik1);
     call_rhs(&lay, w, x[0], &y[0..], zk, ap, aq, rhs, 1, 1, ii, 1, false);
-    // nrk.d.f:187-198
+    // nrk.d.f:233-243
     for i in 1..=ik {
         let iv = if i <= ii { v[i - 1] } else { i };
         for j in 1..=kap {
@@ -354,7 +354,7 @@ pub fn nrke(
                 .to_string(),
         });
     }
-    // nrk.d.f:221
+    // nrk.d.f:255-258
     {
         let split = ka * ik1;
         let (aa, bb) = w[lay.off_gp..].split_at_mut(split);
@@ -385,7 +385,7 @@ pub fn nrke(
             }
         }
     }
-    // nrk.d.f:260-270
+    // nrk.d.f:282-295
     if ka != 0 {
         for nu in ka1..=ik1 {
             let j = (nu - ka - 1) * ii + ika;
@@ -405,7 +405,7 @@ pub fn nrke(
             }
         }
     }
-    // nrk.d.f:271-278
+    // nrk.d.f:297-305
     if ki != 0 {
         for nu in ka1..=ik1 {
             for ig in 1..=ki {
@@ -421,7 +421,7 @@ pub fn nrke(
     }
     let mut in_ = 1_usize;
     let mut in1 = 2_usize;
-    // nrk.d.f:279-420 main sweep
+    // nrk.d.f:316-457 main sweep
     for n in 1..=n1 {
         let np1 = n + 1;
         let dx = 3.0_f64 * hn;

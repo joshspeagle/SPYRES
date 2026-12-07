@@ -39,7 +39,12 @@
 
 pub mod adipls_kernels;
 pub mod adipls_misc;
+pub mod adipls_nrkint;
+pub mod adipls_nrkm;
+pub mod adipls_rdfrqr;
+pub mod adipls_readml;
 pub mod adipls_rotation;
+pub mod adipls_srdist;
 pub mod controls;
 pub mod driver;
 pub mod error;
@@ -59,9 +64,24 @@ pub use adipls_misc::{
     anldet, nrtssl, set_rotation, testri, trnmod, NrtsslOutput, TestriOutput,
     TrnmodOutput,
 };
+pub use adipls_nrkint::{
+    bcnrk, bcnrm, nrkint, rhsnrm, NrkintArgs, NrkintCommon, NrkintOutput,
+    NrkintState, RhsnrmMesh,
+};
+pub use adipls_nrkm::{nrkm, NrkmBc, NrkmBcOut, NrkmDims, NrkmRhs, NrkmState};
+pub use adipls_rdfrqr::{
+    rdfrqr, FrqRecord, FrqStream, RdfrqrOutput, RdfrqrState,
+};
+pub use adipls_readml::{
+    readml, AmdlRecord, AmdlStream, ReadmlArgs, ReadmlOutput, ReadmlState,
+};
 pub use adipls_rotation::{
     bckdbh, bckdbsph, delta1, delta2, delta3, oms2_single, rhskdbh, rhskdbsph,
     rotker, sph, uhx, RotkerOutput,
+};
+pub use adipls_srdist::{
+    cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
+    test_mono, testcg, tstaml,
 };
 pub use controls::{
     dfsig_from_delta_nu, resolve_store_model_flags, set_adipls_controls,

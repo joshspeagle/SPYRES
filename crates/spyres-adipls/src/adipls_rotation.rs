@@ -46,7 +46,7 @@ fn pi_atan() -> f64 {
 
 /// `real oms2 = gconst * mass / (rad * rad * rad)` with `mass = cs(2)/1000`
 /// and `rad = cs(3)/100` stored as default `real` and the quotient evaluated
-/// in single precision (`delta1.d.f:35-42`, `rotker.c.d.f:42-50`).
+/// in single precision (`delta1.d.f:34-39`, `rotker.c.d.f:59-65`).
 #[must_use]
 pub fn oms2_single(cs: &[f64; 50]) -> f32 {
     let mass = (cs[1] / 1000.0_f64) as f32;
@@ -55,7 +55,7 @@ pub fn oms2_single(cs: &[f64; 50]) -> f32 {
 }
 
 /// Right-hand side of the `uhx` boundary-value problem (`rhskdbh`,
-/// `adipls/adipack.c/adipls/uhx.d.f:88-132`). `aq` has leading dimension 10
+/// `adipls/adipack.c/adipls/uhx.d.f:86-130`). `aq` has leading dimension 10
 /// and starts at the second mesh point of the caller.
 pub fn rhskdbh(
     cs: &[f64; 50],
@@ -123,7 +123,7 @@ pub fn bckdbh(
 }
 
 /// Solution `u(2, nn)` of the second-order distortion problem (`uhx`,
-/// `adipls/adipack.c/adipls/uhx.d.f:1-86`). `u` has leading dimension 2 and
+/// `adipls/adipack.c/adipls/uhx.d.f:1-78`). `u` has leading dimension 2 and
 /// the routine runs `nrk` three times.
 ///
 /// # Errors
@@ -211,7 +211,7 @@ pub fn uhx(
             &mut v,
             0,
         )?;
-        // uhx.d.f:58-59
+        // uhx.d.f:67-68
         u[0] = 0.0;
         u[1] = u[3];
         iter += 1;
@@ -223,7 +223,7 @@ pub fn uhx(
 }
 
 /// Right-hand side of the `sph` problem (`rhskdbsph`,
-/// `adipls/adipack.c/adipls/sph.d.f:132-196`). `aq` has leading dimension 20
+/// `adipls/adipack.c/adipls/sph.d.f:141-214`). `aq` has leading dimension 20
 /// and starts at the second mesh point of the caller.
 pub fn rhskdbsph(
     x: f64,
@@ -322,7 +322,7 @@ pub fn bckdbsph(
 }
 
 /// Displacement `xis(2, nn)` for the rotational perturbation (`sph`,
-/// `adipls/adipack.c/adipls/sph.d.f:1-130`). `xis` has leading dimension 2;
+/// `adipls/adipack.c/adipls/sph.d.f:1-131`). `xis` has leading dimension 2;
 /// `sig` is the squared frequency.
 ///
 /// # Errors
@@ -851,7 +851,7 @@ pub struct RotkerOutput {
 }
 
 /// Rotational kernel and splitting (`rotker`,
-/// `adipls/adipack.c/adipls/rotker.c.d.f:1-230`).
+/// `adipls/adipack.c/adipls/rotker.c.d.f:1-228`).
 ///
 /// `irotkr` is `common/coutpt/` and `omgrtp` is `common/comgrp/`. The
 /// `idiag = 1` file writes to units 77 and 78 are not reproduced. When

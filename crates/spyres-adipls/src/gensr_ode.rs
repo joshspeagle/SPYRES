@@ -36,7 +36,7 @@ use spyres_math::{atan2, cos, intrinsic_exp, intrinsic_log, sin};
 use crate::error::AdiplsError;
 
 /// `data pi/3.14159265358979d0/` in `iclcon`
-/// (`adipls/adipack.c/gensr/eiginh.d.f:292`).
+/// (`adipls/adipack.c/gensr/eiginh.d.f:291`).
 const ICLCON_PI: f64 = 3.14159265358979_f64;
 
 /// Fortran `sign(a, b)`: magnitude of `a` with the sign of `b`.
@@ -64,9 +64,9 @@ fn fmax(a: f64, b: f64) -> f64 {
 /// Differs from Fortran `int` for negative non-integer `x`.
 #[must_use]
 pub fn intgpt(x: f64) -> i32 {
-    // intgpt.d.f:5
-    let mut ix = x as i32;
     // intgpt.d.f:6
+    let mut ix = x as i32;
+    // intgpt.d.f:7
     if x < 0.0_f64 && f64::from(ix) != x {
         ix -= 1;
     }
@@ -82,7 +82,7 @@ pub fn intgpt(x: f64) -> i32 {
 pub fn length(t: &str) -> usize {
     let bytes = t.as_bytes();
     let l = bytes.len();
-    // length.f:8-12
+    // adipls/adipack.c/gensr/length.f:8-13
     for i in 1..=l {
         let k = l - i + 1;
         if bytes[k - 1] != b' ' {
@@ -110,7 +110,7 @@ pub fn strcompr(s: &str) -> Result<String, AdiplsError> {
             if s1.len() > 80 {
                 return Err(AdiplsError::InvalidModel {
                     message: "strcompr: result exceeds character*80 buffer \
-                              (strcompr.f:8)"
+                              (strcompr.f:7)"
                         .to_string(),
                 });
             }
@@ -134,18 +134,18 @@ pub fn rnmean(
     imean: &mut i32,
 ) {
     let mut w = [0.0_f64; 101];
-    // rnmean.d.f:20-23
+    // rnmean.d.f:19-22
     if *imean % 2 == 0 {
         *imean += 1;
     }
-    // rnmean.d.f:26-29
+    // rnmean.d.f:24-27
     let imh = (*imean - 1) / 2;
     for i in 1..=*imean {
         // float(i-imh-1)/float(imh) is a default-real quotient.
         let xx = f64::from((i - imh - 1) as f32 / imh as f32);
         w[(i - 1) as usize] = intrinsic_exp(-(3.0_f64 * xx * xx));
     }
-    // rnmean.d.f:33-42
+    // rnmean.d.f:31-42
     for n in 1..=nn as i32 {
         let irange = imh.min(n - 1).min(nn as i32 - n);
         let n1 = n - irange;
@@ -180,11 +180,11 @@ pub fn egenv2(a: &[f64; 4], x: &mut [f64; 4], al: &mut [f64; 2]) -> i32 {
     let alp = (a11 + a22) / 2.0_f64;
     let y = a22 - a11;
     let x1 = a12 * a21;
-    // eiginh.d.f:204 `if(abs(x1).lt.eps2) goto 2`
+    // eiginh.d.f:210 `if(abs(x1).lt.eps2) goto 2`
     if x1.abs() < eps2 {
-        // label 2 (eiginh.d.f:251)
+        // label 2 (eiginh.d.f:254)
         if y.abs() < eps {
-            // label 3: diagonal elements equal (eiginh.d.f:263-282)
+            // label 3: diagonal elements equal (eiginh.d.f:265-284)
             let mut i: usize = 0;
             if a21.abs() > eps {
                 // label 4
@@ -210,7 +210,7 @@ pub fn egenv2(a: &[f64; 4], x: &mut [f64; 4], al: &mut [f64; 2]) -> i32 {
             x[2 + i - 1] = 1.0_f64;
             return i as i32;
         }
-        // two different real eigenvalues (eiginh.d.f:253-261)
+        // two different real eigenvalues (eiginh.d.f:255-263)
         al[0] = a11;
         al[1] = a22;
         x[0] = 1.0_f64;
@@ -220,11 +220,11 @@ pub fn egenv2(a: &[f64; 4], x: &mut [f64; 4], al: &mut [f64; 2]) -> i32 {
         return 2;
     }
     let mut dis = y * y + 4.0_f64 * x1;
-    // eiginh.d.f:206 `if(abs(dis).gt.eps2) goto 6`
+    // eiginh.d.f:212 `if(abs(dis).gt.eps2) goto 6`
     if dis.abs() > eps2 {
-        // label 6 (eiginh.d.f:224)
+        // label 6 (eiginh.d.f:227)
         if dis < 0.0_f64 {
-            // two complex eigenvalues (eiginh.d.f:241-250)
+            // two complex eigenvalues (eiginh.d.f:243-252)
             al[0] = alp;
             al[1] = (-dis).sqrt() / 2.0_f64;
             let xx = alp - a11;
@@ -235,7 +235,7 @@ pub fn egenv2(a: &[f64; 4], x: &mut [f64; 4], al: &mut [f64; 2]) -> i32 {
             x[3] = 0.0_f64;
             return -1;
         }
-        // two real eigenvalues (eiginh.d.f:225-239)
+        // two real eigenvalues (eiginh.d.f:229-241)
         dis = dis.sqrt() / 2.0_f64;
         let d = a11 * a22 - x1;
         if alp <= 0.0_f64 {
@@ -251,7 +251,7 @@ pub fn egenv2(a: &[f64; 4], x: &mut [f64; 4], al: &mut [f64; 2]) -> i32 {
         }
         return 2;
     }
-    // dis = 0, one real eigenvalue (eiginh.d.f:208-222)
+    // dis = 0, one real eigenvalue (eiginh.d.f:214-225)
     al[0] = alp;
     x[0] = 2.0_f64 * a12 / y;
     x[2] = 1.0_f64;
@@ -283,9 +283,9 @@ pub fn iclcon(
     let c2 = cc[2];
     let mut icl: i32 = 0;
     if !(c1 == 0.0_f64 && c2 == 0.0_f64) {
-        // eiginh.d.f:297 arithmetic IF on ie - 1
+        // eiginh.d.f:298 arithmetic IF on ie - 1
         let tz: Option<f64> = if ie < 1 {
-            // oscillatory solution (eiginh.d.f:299-316)
+            // oscillatory solution (eiginh.d.f:300-318)
             if al[1] != 0.0_f64 {
                 let delta = atan2(c2, c1);
                 let zt0 = -(delta / ICLCON_PI) - 0.5_f64;
@@ -302,19 +302,19 @@ pub fn iclcon(
             }
             None
         } else if ie == 1 {
-            // eiginh.d.f:319-320
+            // eiginh.d.f:322-324
             if c2 == 0.0_f64 {
                 None
             } else {
                 Some(-c1 / c2)
             }
         } else if c1 * c2 >= 0.0_f64 || al[0] == al[1] {
-            // eiginh.d.f:323
+            // eiginh.d.f:326
             None
         } else {
             Some(intrinsic_log(-c2 / c1) / (al[0] - al[1]))
         };
-        // label 45 (eiginh.d.f:325-329)
+        // label 45 (eiginh.d.f:329-333)
         if let Some(tz) = tz {
             if tt < 0.0_f64 {
                 if tt < tz && tz <= 0.0_f64 {
@@ -327,7 +327,7 @@ pub fn iclcon(
             }
         }
     }
-    // label 50 (eiginh.d.f:331-334)
+    // label 50 (eiginh.d.f:335-338)
     let mut isg: i32 = 0;
     if a[2] != 0.0_f64 {
         isg = fsign(1.0_f64, a[2]) as i32;
@@ -336,7 +336,7 @@ pub fn iclcon(
 }
 
 /// Zero count of the oscillatory solution between `zt1` and `zt2`
-/// (`iclcon`, `adipls/adipack.c/gensr/eiginh.d.f:310-316`).
+/// (`iclcon`, `adipls/adipack.c/gensr/eiginh.d.f:313-318`).
 fn iclcon_zeros(zt1: f64, zt2: f64) -> i32 {
     let izt1 = intgpt(-zt1);
     let izt2 = intgpt(zt2);
@@ -373,7 +373,7 @@ pub fn ieigst(
     // eiginh.d.f:141
     let dd = x11 * x22 - x12 * x21;
     for k in 1..=ig {
-        // i1 = -1; i1 = i1 + 2 each pass (eiginh.d.f:143-145)
+        // i1 = -1; i1 = i1 + 2 each pass (eiginh.d.f:143-147)
         let i1 = 2 * k - 1;
         let i2 = i1 + 1;
         let i0 = i1 - 1;
@@ -388,7 +388,7 @@ pub fn ieigst(
         let xr1 = [x11, x12];
         let xr2 = [x21, x22];
         if ie < 1 {
-            // eiginh.d.f:149-158
+            // eiginh.d.f:155-165
             for i in 0..2 {
                 cc[c1 + i] = ca * xr1[i] + cb * xr2[i];
                 cc[c2 + i] = cb * xr1[i] - ca * xr2[i];
@@ -401,7 +401,7 @@ pub fn ieigst(
                 yy[i + i0] = cc[c1 + i] * c + cc[c2 + i] * s;
             }
         } else if ie == 1 {
-            // eiginh.d.f:160-174
+            // eiginh.d.f:167-180
             let all = 0.5_f64 * (a[0] - a[3]);
             if x21 == 0.0_f64 {
                 cc[c2 + 1] = -all;
@@ -419,7 +419,7 @@ pub fn ieigst(
                 yy[i + i0] = (cc[c1 + i] + tt * cc[c2 + i]) * elt;
             }
         } else {
-            // eiginh.d.f:176-184
+            // eiginh.d.f:182-188
             for i in 0..2 {
                 cc[c1 + i] = ca * xr1[i];
                 cc[c2 + i] = cb * xr2[i];
@@ -465,7 +465,7 @@ where
     let mut a = [0.0_f64; 4];
     let ifd = 2_usize;
     let mut icls: i32 = 0;
-    // eiginh.d.f:97-105
+    // eiginh.d.f:90-96
     let mut n: usize = 1;
     let mut nc: usize = 1;
     let mut nd = nd1;
@@ -474,7 +474,7 @@ where
     let mut x2 = x[0];
     rhs(x2, &mut f[(if1 - 1) * 2..], &mut finh, ifd, nd);
     loop {
-        // eiginh.d.f:108-125
+        // eiginh.d.f:98-126
         nd += isn;
         nc += 1;
         let n1 = n;
@@ -483,7 +483,7 @@ where
         x2 = x[n - 1];
         let dx = x2 - x1;
         rhs(x2, &mut f[(if2 - 1) * 2..], &mut finh, ifd, nd);
-        // set mean coefficient matrix (eiginh.d.f:127-131)
+        // set mean coefficient matrix (eiginh.d.f:108-112)
         let j1 = if1 - 1;
         let j2 = if2 - 1;
         for i in 0..2 {
@@ -495,7 +495,7 @@ where
         for i in 0..2 {
             y[(n - 1) * iy + i] = y[(n1 - 1) * iy + i];
         }
-        // eiginh.d.f:137-139
+        // eiginh.d.f:117-119
         let ie = ieigst(&a, &mut y[(n - 1) * iy..], dx, ig, &mut al, &mut cc);
         icls += iclcon(x2, &a, dx, &al, &cc, ie);
         if nc == nn {
@@ -545,7 +545,7 @@ pub fn lininh<F>(
     let iw = 20_usize;
     // Column-major accessors for (20, 20) work arrays and y(iy, nn).
     let ix = |i: usize, j: usize, ld: usize| (j - 1) * ld + (i - 1);
-    // lininh.new.d.f:87-92
+    // lininh.new.d.f:104-111
     'restart: loop {
         let mut n: usize = 1;
         let mut nc: usize = 1;
@@ -558,7 +558,7 @@ pub fn lininh<F>(
         let mut dx = 0.0_f64;
         loop {
             if !first {
-                // label 10 (lininh.new.d.f:97-179)
+                // label 10 (lininh.new.d.f:113-201)
                 nd += isn;
                 rhs(x2, &mut fd, &mut finh, ifd, nd);
                 for i in 1..=ii {
@@ -570,7 +570,7 @@ pub fn lininh<F>(
                 for i in 1..=iig {
                     y[(n - 1) * iy + i - 1] -= dx * finh[i - 1];
                 }
-                // triangularize (lininh.new.d.f:114-143)
+                // triangularize (lininh.new.d.f:131-163)
                 let ii1 = ii as i64 - 1;
                 if ii1 > 0 {
                     for i in 1..=ii1 as usize {
@@ -596,7 +596,7 @@ pub fn lininh<F>(
                         }
                     }
                 }
-                // back substitution (lininh.new.d.f:145-179)
+                // back substitution (lininh.new.d.f:169-201)
                 let mut i = ii + 1;
                 for _icnt in 1..=ii {
                     i -= 1;
@@ -626,7 +626,7 @@ pub fn lininh<F>(
                 }
             }
             first = false;
-            // label 20 (lininh.new.d.f:181-199)
+            // label 20 (lininh.new.d.f:205-225)
             let n1 = n;
             n += isn;
             nc += 1;
@@ -653,7 +653,7 @@ pub fn lininh<F>(
             if nc as i64 != ntst || ig != 2 {
                 continue;
             }
-            // test for linear dependence (lininh.new.d.f:202-246)
+            // test for linear dependence (lininh.new.d.f:226-257)
             for i in 1..=iig {
                 y1[i - 1] = y[(n1 - 1) * iy + i - 1];
             }
@@ -690,7 +690,7 @@ pub fn lininh<F>(
                 continue;
             }
             // nearly linear dependence: modify initial values and restart
-            // (lininh.new.d.f:248-261)
+            // (lininh.new.d.f:259-270)
             let mut aym = 0.0_f64;
             for i in 1..=ii {
                 y1[i - 1] = y[i + ii - 1] - *r21 * y[i - 1];
@@ -706,7 +706,7 @@ pub fn lininh<F>(
 }
 
 /// Persistent scan cursor of [`lirt`] (`data n/-1/`,
-/// `adipls/adipack.c/gensr/lirt.d.f:23`).
+/// `adipls/adipack.c/gensr/lirt.d.f:40`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LirtState {
     n: i64,
@@ -740,7 +740,7 @@ pub fn lirt(
 ) -> i32 {
     let dx_lim = 3.0_f64;
     let mut il = false;
-    // lirt.d.f:48-52
+    // lirt.d.f:52-53
     if nt < 2 {
         return -1;
     }
@@ -750,13 +750,13 @@ pub fn lirt(
     let mut inter: i32 = 1;
     let j0 = nt as i64;
     let diff = zi[nt - 1] - zi[0];
-    // lirt.d.f:60-61
+    // lirt.d.f:64-65
     let mut n = state.n - 2 + 1;
     if l <= 1 || n < 1 {
         n = 1;
     }
     let zi_at = |k: i64| zi[(k - 1) as usize];
-    // label 2 scan (lirt.d.f:63-67)
+    // label 2 scan (lirt.d.f:68-73)
     let mut on_mesh = false;
     let mut past_end = false;
     loop {
@@ -847,7 +847,7 @@ pub fn lirt(
             ];
             let dsum = a[0] + a[1] + a[2] + a[3];
             a[k - 1] = (1.0_f64 + a[k - 1]) - dsum;
-            // lirt.d.f:117-127
+            // lirt.d.f:140-150
             let mbase = (m - 1 - 3) * id as i64;
             for i in 1..=ii {
                 let mut kk = i as i64 + mbase;

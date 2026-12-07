@@ -23,9 +23,9 @@
 
 use crate::gensr::{lir, vinta, LirState};
 
-/// Single-precision `1.e-10` promoted to double (`nrtssl.d.f:65`).
+/// Single-precision `1.e-10` promoted to double (`nrtssl.d.f:88`).
 const SP_1E_10: f64 = 1.0e-10_f32 as f64;
-/// Single-precision `1.e-9` promoted to double (`trnmod.n.d.f:49`).
+/// Single-precision `1.e-9` promoted to double (`trnmod.n.d.f:71`).
 const SP_1E_9: f64 = 1.0e-9_f32 as f64;
 
 /// Modify the 4x4 determinant of the Richardson-free matching system for
@@ -48,13 +48,13 @@ pub fn anldet(
     els: f64,
 ) {
     let d = |i: usize, j: usize| (j - 1) * 4 + i - 1;
-    // anldet.d.f:11-13
+    // anldet.d.f:31-33
     let fct = alb * aa[(nfit - 1) * ia + 4] / (els * aa[(nfit - 1) * ia]);
     let cc = (ds1[d(3, 1)] - fct * ds1[d(1, 1)])
         / (fct * ds1[d(1, 2)] - ds1[d(3, 2)]);
     let cs = (ds1[d(3, 3)] - fct * ds1[d(1, 3)])
         / (fct * ds1[d(1, 4)] - ds1[d(3, 4)]);
-    // anldet.d.f:14-19
+    // anldet.d.f:34-39
     for i in 1..=4 {
         ds1[d(i, 1)] += cc * ds1[d(i, 2)];
         ds1[d(i, 3)] += cs * ds1[d(i, 4)];
@@ -62,23 +62,23 @@ pub fn anldet(
         ds1[d(i, 2)] = -ds1[d(i, 3)];
         ds1[d(i, 3)] = dd;
     }
-    // anldet.d.f:20-22
+    // anldet.d.f:41-43
     for j in 1..=4 {
         for k in 3..=4 {
             ds1[d(k, j)] -= fct * ds1[d(k - 2, j)];
         }
     }
-    // anldet.d.f:23-24 compute detr and dets, used only in the diagnostics.
-    // anldet.d.f:31-32
+    // anldet.d.f:45-46 compute detr and dets, used only in the diagnostics.
+    // anldet.d.f:53-54
     c[1] -= cc * c[0];
     c[3] -= cs * c[2];
-    // anldet.d.f:36-38
+    // anldet.d.f:58-60
     for n in 1..=nfit {
         for i in 1..=4 {
             y[(n - 1) * iy + i - 1] += cc * y[(n - 1) * iy + i + 3];
         }
     }
-    // anldet.d.f:39-43
+    // anldet.d.f:62-66
     for n in (nfit + 1)..=(nn + 1) {
         for i in 1..=4 {
             y[(n - 1) * iy + i - 1] += cs * y[(n - 1) * iy + i + 3];
@@ -125,16 +125,16 @@ pub fn trnmod(
     let mut xtrnc1 = 0.0_f64;
     let mut ntrns1: i32;
     let singsf = data7 >= 0.0;
-    // trnmod.n.d.f:17-23
+    // trnmod.n.d.f:27-36
     let mut nns = if singsf { nn - 1 } else { nn };
-    // trnmod.n.d.f:24-29
+    // trnmod.n.d.f:38-43
     if ntrnsf >= 1 {
         nns -= ntrnsf;
         ntrns1 = ntrnsf;
     } else {
         ntrns1 = 0;
     }
-    // trnmod.n.d.f:30-37
+    // trnmod.n.d.f:47-53
     if xtrnct > 0.0 {
         for n in 1..=nn {
             ntrnct = n;
@@ -143,7 +143,7 @@ pub fn trnmod(
             }
         }
     }
-    // trnmod.n.d.f:38-45
+    // trnmod.n.d.f:57-69
     if iriche == 1 && (nns - ntrnct) % 2 == 1 {
         if ntrnsf >= 1 {
             ntrns1 += 1;
@@ -190,7 +190,7 @@ pub fn set_rotation(
     omgrtp: &mut [f64],
 ) {
     let mut state = LirState::default();
-    // set_rotation.c.d.f:49-51
+    // set_rotation.c.d.f:65-67
     for n in 1..=nn {
         let _inter = lir(
             x[n - 1],
@@ -262,7 +262,7 @@ where
     let mut err = vec![0.0_f64; nerr * nn];
     let (mut in0, mut in1) = (0_usize, 1_usize);
     for n in 1..=nn {
-        // nrtssl.d.f:41-52
+        // nrtssl.d.f:54-72
         fd_buf[in1].fill(0.0);
         let (f_cur, fd_cur) = (&mut f_buf[in1], &mut fd_buf[in1]);
         rhs(
@@ -312,9 +312,9 @@ pub struct TestriOutput {
     pub istatus: i32,
 }
 
-/// Single-precision `0.1` promoted to double (`adipls.c.d.f:2306`).
+/// Single-precision `0.1` promoted to double (`adipls.c.d.f:2300`).
 const SP_0P1: f64 = 0.1_f32 as f64;
-/// Single-precision `1.e-6` promoted to double (`adipls.c.d.f:2227`).
+/// Single-precision `1.e-6` promoted to double (`adipls.c.d.f:2241`).
 const SP_1E_6: f64 = 1.0e-6_f32 as f64;
 
 /// Test of Richardson extrapolation (`testri`,

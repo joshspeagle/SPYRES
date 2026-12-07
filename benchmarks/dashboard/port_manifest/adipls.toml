@@ -310,8 +310,11 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/rseta4.c.d.f"
 module = "adipls"
 upstream_lines = 116
 upstream_sha256 = "05e406273818c164951f4ee4d9f9adb03fe11998b350d5dd6ff53feaca992894"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_srdist.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `rseta4.c.d.f:1-116` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"rseta4" = "crates/spyres-adipls/src/adipls_srdist.rs::rseta4"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adiajobs/sr/setssm.d.f"
@@ -327,11 +330,20 @@ module = "adipls"
 upstream_lines = 2102
 upstream_sha256 = "d6e70e29dd1fdeec7679a10d6c61411a20abcb0b19886e0edaa64c93b7d2d758"
 status = "partial"
-spyres_files = ["crates/spyres-adipls/src/parser.rs"]
+spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/adipls_srdist.rs"]
 routine_map_partial = ["srdist"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Partial port: parser.rs::{parse_redistrb_pruned_file,parse_redistrb_pruned_in,apply_srdist_presets} parses redistrb.c.pruned.in controls and presets (srdist.c.d.f:217-348), omitting ofiles unit I/O and mesh redistribution execution."
 [files.routine_map]
 "srdist" = "crates/spyres-adipls/src/parser.rs::parse_redistrb_pruned_in+parse_redistrb_pruned_file+apply_srdist_presets"
+"resexp" = "crates/spyres-adipls/src/adipls_srdist.rs::resexp"
+"stcvzb" = "crates/spyres-adipls/src/adipls_srdist.rs::stcvzb"
+"tstaml" = "crates/spyres-adipls/src/adipls_srdist.rs::tstaml"
+"resdsc" = "crates/spyres-adipls/src/adipls_srdist.rs::resdsc"
+"testcg" = "crates/spyres-adipls/src/adipls_srdist.rs::testcg"
+"cont_ccore" = "crates/spyres-adipls/src/adipls_srdist.rs::cont_ccore"
+"cont_rcore" = "crates/spyres-adipls/src/adipls_srdist.rs::cont_rcore"
+"test_mono" = "crates/spyres-adipls/src/adipls_srdist.rs::test_mono"
+"rescale_mesh" = "crates/spyres-adipls/src/adipls_srdist.rs::rescale_mesh"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adiajobs/sr/wrfreq.d.f"
@@ -561,16 +573,26 @@ upstream_path = "adipls/adipack.c/adipls/nrkint.c.d.f"
 module = "adipls"
 upstream_lines = 855
 upstream_sha256 = "3cecae4a8883e20aa848d6093290444abc7d3851eb1f3545a2f99622b7821151"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_nrkint.rs"]
+notes = "Mass-port first pass (#1301): 4 routine(s) transcribed from `nrkint.c.d.f:1-855` without an oracle; exactness is checked by replay in the second pass. Not yet called: `sigint` still rejects `mdintg = 3`."
+[files.routine_map]
+"nrkint" = "crates/spyres-adipls/src/adipls_nrkint.rs::nrkint"
+"bcnrk" = "crates/spyres-adipls/src/adipls_nrkint.rs::bcnrk"
+"rhsnrm" = "crates/spyres-adipls/src/adipls_nrkint.rs::rhsnrm"
+"bcnrm" = "crates/spyres-adipls/src/adipls_nrkint.rs::bcnrm"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/nrkm.d.f"
 module = "adipls"
 upstream_lines = 899
 upstream_sha256 = "8f052fa41ed43502d855e3885efdaead3bd6a1ca75697dd346268342264cdf1b"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_nrkm.rs"]
+notes = "Mass-port first pass (#1301): 2 routine(s) transcribed from `nrkm.d.f:1-892` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"nrkm" = "crates/spyres-adipls/src/adipls_nrkm.rs::nrkm"
+"nrkme" = "crates/spyres-adipls/src/adipls_nrkm.rs::nrkme"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/nrtssl.d.f"
@@ -600,16 +622,22 @@ upstream_path = "adipls/adipack.c/adipls/rdfrqr.d.f"
 module = "adipls"
 upstream_lines = 296
 upstream_sha256 = "3f43bf7df36e66d845c742912d3d9ccd7bde553247874ec65258d2a1b00b3d13"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_rdfrqr.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `rdfrqr.d.f:1-226` without an oracle; exactness is checked by replay in the second pass. `icase < 0` returns an error (unset array elements upstream)."
+[files.routine_map]
+"rdfrqr" = "crates/spyres-adipls/src/adipls_rdfrqr.rs::rdfrqr"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/readml.n.d.f"
 module = "adipls"
 upstream_lines = 302
 upstream_sha256 = "a68c8d68101f60296c0d6dfd6a92c481faa5107484ac1d555a789888a9d851f4"
-status = "absent"
-notes = "not ported (#171)"
+status = "partial"
+spyres_files = ["crates/spyres-adipls/src/adipls_readml.rs"]
+notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `readml.n.d.f:1-302` without an oracle; exactness is checked by replay in the second pass."
+[files.routine_map]
+"readml" = "crates/spyres-adipls/src/adipls_readml.rs::readml"
 
 [[files]]
 upstream_path = "adipls/adipack.c/adipls/readsm.d.f"
