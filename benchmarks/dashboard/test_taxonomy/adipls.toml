@@ -140,3 +140,9 @@ precision = "exact"
 routines = [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
 ]
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/gensr_ode.rs"
+language = "rust"
+module = "adipls"
+kind = "invariant"
