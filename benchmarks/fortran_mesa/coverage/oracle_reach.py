@@ -162,6 +162,26 @@ def private_tree(
     return dest
 
 
+def check_links(root: pathlib.Path, overlay: pathlib.Path) -> None:
+    """Refuse when any link under ``root`` resolves into an overlay cache dir.
+
+    A driver Makefile may link ``cache/EXCOR7.bin`` into ``$MESA_DIR/data``;
+    with an empty cache that link dangles and a writer would create the file
+    through it. Under the private tree it lands in a private directory, and
+    this check proves no link reaches ``overlay/data/*/cache``.
+    """
+    base = os.path.realpath(overlay / "data")
+    for dirpath, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs + files:
+            path = pathlib.Path(dirpath) / name
+            if not path.is_symlink():
+                continue
+            real = os.path.realpath(path)
+            parts = pathlib.Path(real).parts
+            if real.startswith(base + os.sep) and "cache" in parts:
+                raise SystemExit(f"link {path} resolves into overlay: {real}")
+
+
 def run_driver(
     reference: str,
     overlay: pathlib.Path,
@@ -203,6 +223,7 @@ def run_driver(
         raise SystemExit(
             f"{stem}: driver changed overlay caches: {changed[:3]}"
         )
+    check_links(work / stem, overlay)
     if list(overlay.rglob("*.gcda")):
         raise SystemExit(f"{stem}: .gcda leaked into the overlay")
     got, want = _data_rows(out), _data_rows(REPO_ROOT / reference)
@@ -283,6 +304,7 @@ def run_module_test(
     if after != before:
         changed = sorted(set(after) ^ set(before))
         raise SystemExit(f"{mod}: test changed overlay caches: {changed[:3]}")
+    check_links(tree.parent, overlay)
     if list(overlay.rglob("*.gcda")):
         raise SystemExit(f"{mod}: .gcda leaked into the overlay")
     return {

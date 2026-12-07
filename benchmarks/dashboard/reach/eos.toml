@@ -9,8 +9,8 @@
 schema_version = 1
 
 [census]
-cases = 59
-case_set_sha256 = "e2c04abfe136ebe3d597364507b33f0cd11945f304ddb7d0ff318aea3111dfd6"
+cases = 61
+case_set_sha256 = "e49c046504652e14f29bc3243dff747784ba867ef8f24f3466a21b3145662bbc"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv"
@@ -25,6 +25,12 @@ rows = 264
 rows_differing_under_coverage = [161, 162]
 
 [[source]]
+reference = "benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"
+reference_sha256 = "b6d7867a0fb4bdad39253962cde8620a52eab9a892f3afbc7a7c5e55ad8dc334"
+rows = 1442
+rows_differing_under_coverage = []
+
+[[source]]
 reference = "benchmarks/fortran_mesa/eos_pgas_ion_oracles/mesa_26_4_1_eos_pgas_ion_oracles.tsv"
 reference_sha256 = "338e1e481eabf7e3cfb9d2d1d789533510863cb9ef16692155dc3b9bb220bab8"
 rows = 725
@@ -37,11 +43,43 @@ rows = 0
 rows_differing_under_coverage = []
 
 [[routine]]
+id = "eos/other/other_eos.f90::null_other_eos_component"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/other/other_eos.f90::null_other_eos_frac"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/other/other_eos.f90::null_other_eos_results"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "eos/private/eos_blend.f90::is_contained"
 case_taken_count = 9
 unreached_count = 0
 unreached = []
-sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv", "mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/eos_blend.f90::min_distance_from_point_to_line_segment"
+case_taken_count = 19
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -49,7 +87,23 @@ id = "eos/private/eos_blend.f90::min_distance_to_polygon"
 case_taken_count = 14
 unreached_count = 0
 unreached = []
-sources = ["mesa_module_hex:eos/exact_tested_values.tsv"]
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv", "mesa_module_hex:eos/exact_tested_values.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/eos_blend.f90::quadrant"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/eos_blend.f90::winding_number"
+case_taken_count = 18
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -181,6 +235,22 @@ sources = ["benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_pari
 unmeasured_sources = []
 
 [[routine]]
+id = "eos/private/eosdt_support.f90::Do_Blend"
+case_taken_count = 27
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/eosdt_support.f90::Do_EoS_Interpolations"
+case_taken_count = 55
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "eos/private/eospc_eval.f90::Get_PC_alfa"
 case_taken_count = 19
 unreached_count = 0
@@ -226,6 +296,182 @@ case_taken_count = 5
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/eos_parity_1254_oracles/mesa_26_4_1_eos_parity_1254_oracles.tsv", "benchmarks/fortran_mesa/eos_pgas_ion_oracles/mesa_26_4_1_eos_pgas_ion_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::dddpsi0"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::dddpsi1"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::dddpsi2"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::ddpsi0"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::ddpsi1"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::ddpsi2"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::dpsi0"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::dpsi1"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::dpsi2"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::h3"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::h5"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::psi0"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::psi1"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::psi2"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::xdddpsi0"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::xdddpsi1"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::xddpsi0"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::xddpsi1"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::xdpsi0"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::xdpsi1"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::xpsi0"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/helm_polynomials.f90::xpsi1"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -389,11 +635,35 @@ sources = ["benchmarks/fortran_mesa/eos_parity_1254_oracles/mesa_26_4_1_eos_pari
 unmeasured_sources = []
 
 [[routine]]
+id = "eos/private/skye_coulomb_liquid.f90::classical_ocp_liquid_free_energy"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/skye_coulomb_liquid.f90::liquid_mixing_rule_correction"
+case_taken_count = 20
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "eos/private/skye_coulomb_liquid.f90::ocp_liquid_screening_free_energy_correction"
 case_taken_count = 17
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/eos_parity_1254_oracles/mesa_26_4_1_eos_parity_1254_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "eos/private/skye_coulomb_liquid.f90::quantum_ocp_liquid_free_energy_correction"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/eos_parity_1505_oracles/mesa_26_4_1_eos_parity_1505_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
