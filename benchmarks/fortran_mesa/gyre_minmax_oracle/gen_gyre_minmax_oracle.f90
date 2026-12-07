@@ -19,12 +19,18 @@ module gen_minmax_m
    use block_sysmtx_m
    use ext_complex_m, only: ext_ct
    use hdf5io_m
+   use root_m
+   use status_m
 
    implicit none
 
    integer, parameter :: RD = KIND(0.D0)
    integer            :: u
    character(256)     :: h5file
+   complex(RD)        :: seq(8)
+   integer            :: nseq = 0
+   integer            :: ncall = 0
+   integer(INT64)     :: rs = 1234567890123_INT64
 
 contains
 
@@ -228,11 +234,143 @@ contains
       end if
    end subroutine put
 
+   function rnd_u64() result(r)
+      integer(INT64) :: r
+      rs = IEOR(rs, SHIFTR(rs, 12))
+      rs = IEOR(rs, SHIFTL(rs, 25))
+      rs = IEOR(rs, SHIFTR(rs, 27))
+      r = rs*2685821657736338717_INT64
+   end function rnd_u64
+
+   function rnd_u() result(x)
+      real(RD) :: x
+      x = REAL(SHIFTR(rnd_u64(), 11), RD)*2._RD**(-53)*2._RD - 1._RD
+   end function rnd_u
+
+   function rnd_cplx() result(z)
+      complex(RD) :: z
+      real(RD)    :: re, im
+      re = rnd_u()
+      im = rnd_u()
+      z = CMPLX(re, im, RD)
+   end function rnd_cplx
+
+   function rnd_pool_cplx() result(z)
+      complex(RD) :: z
+      real(RD)    :: re, im
+      re = pool(rnd_pick(10))
+      im = pool(rnd_pick(10))
+      z = CMPLX(re, im, RD)
+   end function rnd_pool_cplx
+
+   function rnd_pick(n) result(i)
+      integer, intent(in) :: n
+      integer             :: i
+      i = 1 + INT(MODULO(SHIFTR(rnd_u64(), 11), INT(n, INT64)))
+   end function rnd_pick
+
+   function pool(i) result(x)
+      integer, intent(in) :: i
+      real(RD)            :: x
+      select case (i)
+      case (1)
+         x = mkreal(INT(Z'7FF8000000000000', INT64))
+      case (2)
+         x = mkreal(INT(Z'7FF0000000000000', INT64))
+      case (3)
+         x = mkreal(INT(Z'FFF0000000000000', INT64))
+      case (4)
+         x = mkreal(INT(Z'8000000000000000', INT64))
+      case (5)
+         x = 0._RD
+      case (6)
+         x = 1._RD
+      case (7)
+         x = -2._RD
+      case (8)
+         x = 1.e-300_RD
+      case (9)
+         x = 1.e300_RD
+      case default
+         x = 0.5_RD
+      end select
+   end function pool
+
+   subroutine eval_seq(z, func, stat)
+      complex(RD), intent(in)  :: z
+      complex(RD), intent(out) :: func
+      integer, intent(out)     :: stat
+      ncall = ncall + 1
+      if (ncall <= nseq) then
+         func = seq(ncall)
+         stat = STAT_OK
+      else
+         func = (0._RD, 0._RD)
+         stat = STAT_ITER_MAX
+      end if
+   end subroutine eval_seq
+
+   ! expand_bracket_c_ (root_m.fypp:923-1026): f values come from a table, so
+   ! the NaN, signed-zero and infinity behaviour of MAX(abs(f_a), abs(f_b)) and
+   ! of the comparisons is observed through the final bracket and statuses.
+   subroutine expand_cases()
+      integer     :: k, i, clampcode, rel, tolcode
+      complex(RD) :: za, zb, fa, fb, za0, zb0
+      real(RD)    :: tol
+      integer     :: stat
+      logical     :: ca, cb, rt
+
+      do k = 1, 600
+         za = rnd_cplx()
+         zb = rnd_cplx()
+         if (za == zb) zb = zb + (1._RD, 0._RD)
+         tolcode = rnd_pick(5)
+         select case (tolcode)
+         case (1)
+            tol = 0._RD
+         case (2)
+            tol = 1.e-3_RD
+         case (3)
+            tol = 1.e-12_RD
+         case (4)
+            tol = pool(1)
+         case default
+            tol = pool(2)
+         end select
+         clampcode = rnd_pick(3) - 1
+         rel = rnd_pick(2) - 1
+         nseq = 2 + rnd_pick(6) - 1
+         do i = 1, nseq
+            seq(i) = rnd_pool_cplx()
+         end do
+         ca = clampcode == 1
+         cb = clampcode == 2
+         rt = rel == 1
+         za0 = za
+         zb0 = zb
+         ncall = 0
+         fa = (0._RD, 0._RD)
+         fb = (0._RD, 0._RD)
+         call expand_bracket(eval_seq, za, zb, tol, stat, clamp_a=ca, clamp_b=cb, relative_tol=rt, f_z_a=fa, f_z_b=fb)
+
+         write(u, '(A,A,I0,A)', ADVANCE='NO') 'EXPAND_C', CHAR(9), k, CHAR(9)
+         call emit_c([za0, zb0])
+         call emit_r([tol])
+         write(u, '(I0,A,I0,A,I0,A,I0,A)', ADVANCE='NO') clampcode, ' ', rel, ' ', nseq, ' ', 0, ' '
+         call emit_c(seq(1:nseq))
+         call tab()
+         write(u, '(I0,A,I0,A)', ADVANCE='NO') stat, ' ', ncall, ' '
+         call emit_c([za, zb, fa, fb])
+         write(u, '(A)') ''
+      end do
+   end subroutine expand_cases
+
 end module gen_minmax_m
 
 program gen_gyre_minmax_oracle
 
    use gen_minmax_m
+   use math_m, only: init_math
 
    implicit none
 
@@ -252,6 +390,8 @@ program gen_gyre_minmax_oracle
    integer                    :: j
    integer                    :: k
    integer                    :: id
+
+   call init_math()
 
    call GET_COMMAND_ARGUMENT(1, fname)
    call GET_COMMAND_ARGUMENT(2, h5file)
@@ -324,6 +464,7 @@ program gen_gyre_minmax_oracle
    ! block_sysmtx scale_rows_ (block_sysmtx_m.fypp:314-351)
    call scale_real()
    call scale_cplx()
+   call expand_cases()
 
    close(u)
 
