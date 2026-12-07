@@ -390,13 +390,8 @@ impl<'a> LimitCtx<'a> {
         model: &'a StarModel,
         skip: bool,
     ) -> Result<Self, StarError> {
-        let log_max_t = model
-            .ln_t
-            .iter()
-            .take(model.nz)
-            .copied()
-            .fold(f64::NEG_INFINITY, f64::max)
-            / LN_10;
+        let log_max_t =
+            super::timestep::maxval_mesa(&model.ln_t[..model.nz]) / LN_10;
         let power = compute_power_categories(model)?;
         Ok(Self {
             model,
@@ -459,7 +454,7 @@ pub(crate) fn check_dl_div_l(
                 }
             }
         }
-        if dl_lim > 0.0 && max_dl >= 0.0 {
+        if dl_lim > 0.0 {
             *slot = max_dl / dl_lim;
         }
     }
@@ -945,10 +940,6 @@ pub(crate) fn check_dlg_t_cntr_change(
     Ok(())
 }
 
-fn max_ln_t(v: &[f64]) -> f64 {
-    v.iter().copied().fold(f64::NEG_INFINITY, f64::max)
-}
-
 /// `check_dlgT_max_change` (`star/private/timestep.f90:1311-1339`).
 pub(crate) fn check_dlg_t_max_change(
     ctx: &LimitCtx<'_>,
@@ -956,15 +947,20 @@ pub(crate) fn check_dlg_t_max_change(
 ) -> CheckResult {
     let (m, ts) = (ctx.model, &ctx.model.controls.ts_stop);
     let nz = m.nz;
-    if !m.aux.doing_relax && nz > 0 && m.ln_t_start.len() == nz {
-        let lnt_max = max_ln_t(&m.ln_t);
+    if !m.aux.doing_relax
+        && nz > 0
+        && m.ln_t.len() >= nz
+        && m.ln_t_start.len() >= nz
+    {
+        let lnt_max = super::timestep::maxval_mesa(&m.ln_t[..nz]);
         if ts.delta_lgt_max_limit_lgt_min >= 0.0
             && !(ts.delta_lgt_max_limit_only_after_near_zams
                 && ctx.before_near_zams()?)
             && lnt_max >= ts.delta_lgt_max_limit_lgt_min * LN_10
         {
             check_change(
-                (lnt_max - max_ln_t(&m.ln_t_start)) / LN_10,
+                (lnt_max - super::timestep::maxval_mesa(&m.ln_t_start[..nz]))
+                    / LN_10,
                 ts.delta_lgt_max_limit,
                 ts.delta_lgt_max_hard_limit,
                 ts.time_delta_coeff,
@@ -984,13 +980,18 @@ pub(crate) fn check_dlg_t_max_at_high_t_change(
 ) -> CheckResult {
     let (m, ts) = (ctx.model, &ctx.model.controls.ts_stop);
     let nz = m.nz;
-    if !m.aux.doing_relax && nz > 0 && m.ln_t_start.len() == nz {
-        let lnt_max = max_ln_t(&m.ln_t);
+    if !m.aux.doing_relax
+        && nz > 0
+        && m.ln_t.len() >= nz
+        && m.ln_t_start.len() >= nz
+    {
+        let lnt_max = super::timestep::maxval_mesa(&m.ln_t[..nz]);
         if ts.delta_lgt_max_at_high_t_limit_lgt_min >= 0.0
             && lnt_max >= ts.delta_lgt_max_at_high_t_limit_lgt_min * LN_10
         {
             check_change(
-                (lnt_max - max_ln_t(&m.ln_t_start)) / LN_10,
+                (lnt_max - super::timestep::maxval_mesa(&m.ln_t_start[..nz]))
+                    / LN_10,
                 ts.delta_lgt_max_at_high_t_limit,
                 ts.delta_lgt_max_at_high_t_hard_limit,
                 ts.time_delta_coeff,
@@ -1451,18 +1452,15 @@ pub(crate) fn check_delta_mstar(
 ) -> CheckResult {
     let model = ctx.model;
     let ts = &model.controls.ts_stop;
-    if model.mstar > 0.0 && model.mstar_old > 0.0 {
-        check_change(
-            spyres_math::log10(model.mstar / model.mstar_old).abs(),
-            ts.delta_lg_star_mass_limit,
-            ts.delta_lg_star_mass_hard_limit,
-            ts.time_delta_coeff,
-            "delta_lg_star_mass_hard_limit",
-            ctx.skip,
-            slot,
-        )?;
-    }
-    Ok(())
+    check_change(
+        spyres_math::log10(model.mstar / model.mstar_old).abs(),
+        ts.delta_lg_star_mass_limit,
+        ts.delta_lg_star_mass_hard_limit,
+        ts.time_delta_coeff,
+        "delta_lg_star_mass_hard_limit",
+        ctx.skip,
+        slot,
+    )
 }
 
 /// `check_delta_mdot` (`star/private/timestep.f90:1884-1912`).

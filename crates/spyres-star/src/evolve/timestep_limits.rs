@@ -105,12 +105,7 @@ pub(crate) fn timestep_controller_with_extras(
     // `dt_limit_ratio(1:numTlim)` (`timestep.f90:99`); `Tlim_*` is 1-based.
     let mut dt_limit_ratio: DtLimitRatios = [0.0; tlim::NUM_TLIM];
     dt_limit_ratio[tlim::STRUC - 1] = r_vc;
-    let log_max_t = model
-        .ln_t
-        .iter()
-        .take(model.nz)
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max)
+    let log_max_t = super::timestep::maxval_mesa(&model.ln_t[..model.nz])
         / spyres_const::LN10;
 
     if !model.doing_first_model_of_run {
@@ -225,14 +220,9 @@ pub(crate) fn timestep_controller_with_extras(
         });
 
         // `check_burn_steps_limit` (`timestep.f90:411-424`).
-        let max_lnt_start = model
-            .ln_t_start
-            .iter()
-            .take(model.nz)
-            .copied()
-            .fold(f64::NEG_INFINITY, f64::max);
+        let max_lnt_start =
+            super::timestep::maxval_mesa(&model.ln_t_start[..model.nz]);
         if c.op_split_burn
-            && max_lnt_start.is_finite()
             && spyres_math::exp(max_lnt_start) >= c.op_split_burn_min_t
         {
             let max_burn_steps = model
@@ -513,7 +503,7 @@ pub(crate) fn timestep_controller_with_extras(
     // `star/private/timestep.f90:366`: record the pre-cap winning limiter.
     model.aux.step_hist.record_dt_why(i_limit)?;
 
-    let bad_dt_next = apply_post_limit_caps(model, &mut dt_next, &mut i_limit);
+    let bad_dt_next = apply_post_limit_caps(model, &mut dt_next, &mut i_limit)?;
     let reason = reason_for_tlim(i_limit);
     model.dt_next = dt_next;
     model.why_tlim = i_limit;
@@ -565,7 +555,7 @@ fn finalize_early_timestep_limit(
     let mut i_limit = why;
     let mut dt_next = model.dt_next;
     let capped_action =
-        apply_post_limit_caps(model, &mut dt_next, &mut i_limit);
+        apply_post_limit_caps(model, &mut dt_next, &mut i_limit)?;
     model.why_tlim = i_limit;
     model.dt_next = dt_next;
     let was_capped = capped_action.is_some();
@@ -590,7 +580,7 @@ fn apply_post_limit_caps(
     model: &StarModel,
     dt_next: &mut f64,
     i_limit: &mut usize,
-) -> Option<TimestepAction> {
+) -> Result<Option<TimestepAction>, StarError> {
     let c = &model.controls;
     let ts = &c.ts_stop;
     // `timestep.f90:49-53`: `timestep_controller` checks only `force_timestep > 0`
@@ -600,7 +590,7 @@ fn apply_post_limit_caps(
     if ts.force_timestep > 0.0 {
         *dt_next = ts.force_timestep;
         *i_limit = tlim::FORCE_TIMESTEP;
-        return None;
+        return Ok(None);
     }
 
     // `evolve.f90:2062-2068` (`evolve.o:0x8704-0x8738`) + `timestep.f90:56-57`
@@ -629,6 +619,15 @@ fn apply_post_limit_caps(
         *dt_next = model.dt;
         *i_limit = tlim::TIMESTEP_HOLD;
     }
-    (!dt_next.is_finite())
-        .then(|| TimestepAction::Terminate(String::from("timestep_controller")))
+    if !dt_next.is_finite() {
+        if c.stop_for_bad_nums {
+            return Err(StarError::InvalidInput(String::from(
+                "timestep_controller: non-finite dt_next",
+            )));
+        }
+        return Ok(Some(TimestepAction::Terminate(String::from(
+            "timestep_controller",
+        ))));
+    }
+    Ok(None)
 }
