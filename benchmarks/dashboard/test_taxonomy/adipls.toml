@@ -118,6 +118,14 @@ routines = [
   "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
 ]
 
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_T.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
 [[tests]]
 path = "crates/spyres-adipls/tests/adipls/gensr_ode.rs"
 language = "rust"
