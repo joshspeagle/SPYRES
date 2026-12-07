@@ -630,10 +630,10 @@ pub fn derivk(
                 }
                 if n == 0 || n + 1 == nn {
                     // Upstream reads x(0) or x(nn + 1) here
-                    // (derivk.new.d.f:131-132), which is undefined.
+                    // (derivk.new.d.f:131-132), which is undefined (#1396).
                     return Err(AdiplsError::Solver {
                         routine: "derivk",
-                        message: "singular matrix at an end point reads x(0) or x(nn+1) (derivk.new.d.f:131-132)".to_string(),
+                        message: "singular matrix at an end point reads x(0) or x(nn+1) (derivk.new.d.f:131-132, #1396)".to_string(),
                     });
                 }
                 let dxp = x[n + 1] - x[n];

@@ -1351,8 +1351,8 @@ pub fn adirhs(
 /// `mdintg = 1` calls `lininh`, `2` calls `eiginh` (returning its `icl`),
 /// `4` calls `eigin4`, which is an empty subroutine (`geninh.d.f:52-60`), and
 /// `5` calls `lininh4`. `mdintg = 3` stops upstream (`geninh.d.f:36-38`).
-/// `common/modfac/ r21, ntld` is never assigned in ADIPLS, so `lininh` reads
-/// the static zero values.
+/// `common/modfac/ ntld` is never assigned in ADIPLS, so `lininh` reads the
+/// static zero value (#1399); `r21` is assigned at `lininh.new.d.f:242`.
 ///
 /// # Errors
 /// [`AdiplsError::UnsupportedControl`] for `mdintg = 3` or outside `1..=5`
@@ -1417,6 +1417,7 @@ pub fn geninh(
             let xs = &x[x_start..];
             let ys = &mut y[y_start * iy..];
             let iclcn = if mdintg == 1 {
+                // `ntld` below is the unset common value, read as zero (#1399).
                 let mut r21 = 0.0_f64;
                 crate::gensr_ode::lininh(
                     xs,

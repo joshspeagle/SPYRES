@@ -654,13 +654,13 @@ pub fn stevft(
 /// `rsnfit` (`adipls/adipack.c/adipls/rsnfit.n.d.f:1-68`) including the
 /// default-real `0.05` arithmetic and `nint`.
 ///
-/// Upstream has no clamp beyond `max0(10, .)` (odd retry, `rsnfit.n.d.f:21`),
-/// `min0(., nn - 10)` (even retry, `rsnfit.n.d.f:23`) and
-/// `min(nn - 10, max(10, .))` (`nftrcs != 0`, `rsnfit.n.d.f:35`).
+/// Upstream has no clamp beyond `max0(10, .)` (odd retry, `rsnfit.n.d.f:29`),
+/// `min0(., nn - 10)` (even retry, `rsnfit.n.d.f:31`) and
+/// `min(nn - 10, max(10, .))` (`nftrcs != 0`, `rsnfit.n.d.f:52`).
 ///
 /// # Errors
 /// [`AdiplsError::Solver`] when the final `nfit` is outside `1..=nn`, where
-/// upstream reads `x(nfit)` outside the mesh (`rsnfit.n.d.f:41`).
+/// upstream reads `x(nfit)` outside the mesh (`rsnfit.n.d.f:61`, #1397).
 pub fn rsnfit(
     x: &[f64],
     nibc: usize,
@@ -707,7 +707,7 @@ pub fn rsnfit(
         return Err(AdiplsError::Solver {
             routine: "rsnfit",
             message: format!(
-                "nfit = {nf} is outside the mesh of {nn} points (rsnfit.n.d.f:41)"
+                "nfit = {nf} is outside the mesh of {nn} points (rsnfit.n.d.f:61, #1397)"
             ),
         });
     }
@@ -730,7 +730,7 @@ pub fn rsnfit(
 /// `k + iasn`, and `k + iasn = nn + 1`). Here those reads give zero, which is
 /// what upstream holds in a first call or whenever `iasn` and `nn` do not
 /// change between calls; stale values from an earlier, larger model are not
-/// reproduced (to be recorded as a deferred issue).
+/// reproduced (deferred issue #1398).
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn takata(
     x: &[f64],
@@ -2126,11 +2126,14 @@ pub fn sigscn(
                     )?;
 
                     // `sigtst < min(sigi1,sigi2) .or. sigtst > max(...)`
-                    // (sigscn.c.d.f:339-340), without `f64::min`/`max`.
-                    if ((sigtst < sigi1 && sigtst < sigi2)
-                        || (sigtst > sigi1 && sigtst > sigi2)
-                        || isolcv < 0)
-                        && iretry <= 3
+                    // (sigscn.c.d.f:339-340). The reference object computes
+                    // `minsd sigi2,sigi1` (offset 0x14cf of `sigscn_`: the
+                    // destination is `sigi1`, so ties and NaN return `sigi2`)
+                    // and `maxsd sigi2,sigi1` (0x14e3), then `comisd`/`seta`
+                    // (0x14ef, 0x1501).
+                    let mn = if sigi1 < sigi2 { sigi1 } else { sigi2 };
+                    let mx = if sigi1 > sigi2 { sigi1 } else { sigi2 };
+                    if (mn > sigtst || sigtst > mx || isolcv < 0) && iretry <= 3
                     {
                         iretry += 1;
                         sig = sig0;

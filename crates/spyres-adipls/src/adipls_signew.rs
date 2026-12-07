@@ -113,7 +113,7 @@ fn stuck(routine: &'static str) -> AdiplsError {
     AdiplsError::Solver {
         routine,
         message: "rdfrqr failed while elrn < 0, so upstream repeats the read \
-                  forever (signew.n.d.f:66-67, :107-108)"
+                  forever (signew.n.d.f:191-195, :288-292, #1405)"
             .to_string(),
     }
 }
@@ -225,6 +225,7 @@ pub fn signew_full(
                 read(st, stream)?;
                 if st.elrn < 0.0 {
                     if st.ierr != 0 {
+                        // signew.n.d.f:195, #1405
                         return Err(stuck("signew"));
                     }
                     continue;
@@ -282,6 +283,7 @@ pub fn signew_full(
                 read(st, stream)?;
                 if st.elrn < 0.0 {
                     if st.ierr != 0 {
+                        // signew.n.d.f:292, #1405
                         return Err(stuck("signew"));
                     }
                     continue;
