@@ -1103,20 +1103,16 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     let err_hi = solver_hi
         .run_call(&ctrl_hi, &x, &aa, data)
         .expect_err("xfit > 1 on singular-surface model must fail loudly");
-    assert!(matches!(err_hi, AdiplsError::InvalidModel { .. }));
+    assert!(matches!(
+        err_hi,
+        AdiplsError::Solver {
+            routine: "shtint",
+            ..
+        }
+    ));
 
-    // 2. Full model (`x[0] == 0.0`, `nibc = 2`) with `0 < xfit <= x[1]` (`nfit = 1 < nibc`).
-    let mut input_lo = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
-    input_lo.int_ctrl.xfit = 1.0e-4_f64;
-    let solver_lo = AdiplsSolver::new(input_lo);
-    let ctrl_lo = AdiplsControlState::from_input(solver_lo.input());
-    let err_lo = solver_lo
-        .run_call(&ctrl_lo, &x, &aa, data)
-        .expect_err("nfit < nibc must fail loudly before shtint");
-    assert!(matches!(err_lo, AdiplsError::InvalidModel { .. }));
-
-    // 3. `mdintg = 1, iriche = 1` with `nfit == nn` and odd `nfit - nibc` must fail loudly instead of indexing `x[nn]`;
-    //    on a non-singular model with `nfit == nn` (`nd_limit == nn`), it reaches `mdintg=1` unsupported error cleanly.
+    // 2. `mdintg = 1, iriche = 1` with `nfit == nn` and odd `nfit - nibc` must fail loudly instead of indexing `x[nn]`;
+    //    on a non-singular model with `nfit == nn`, `lininh` is called with `nn = 1`, which upstream never leaves (explicit error).
     let mut input_iriche = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
     input_iriche.int_ctrl.mdintg = 1;
     input_iriche.int_ctrl.iriche = 1;
@@ -1132,13 +1128,11 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     data_nonsing[6] = -1.0_f64;
     let err_mdintg = solver_iriche
         .run_call(&ctrl_iriche, &x, &aa, data_nonsing)
-        .expect_err(
-            "mdintg = 1 with valid nfit == nd_limit must fail loudly cleanly",
-        );
+        .expect_err("mdintg = 1 with nfit == nn integrates one point");
     assert!(matches!(
         err_mdintg,
-        AdiplsError::UnsupportedControl {
-            control: "mdintg",
+        AdiplsError::Solver {
+            routine: "lininh",
             ..
         }
     ));

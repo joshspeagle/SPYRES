@@ -168,6 +168,9 @@ routines = [
   "adipls/adipack.c/gensr/derivk.new.d.f::derivk",
   "adipls/adipack.c/gensr/vintk.new.d.f::vintk",
   "adipls/adipack.c/gensr/lininh4.d.f::lininh4",
+  "adipls/adipack.c/gensr/lininh.new.d.f::lininh",
+  "adipls/adipack.c/adipls/gravpo.n.d.f::gravpo",
+  "adipls/adipack.c/adipls/adipls.c.d.f::testri",
 ]
 
 [[tests]]

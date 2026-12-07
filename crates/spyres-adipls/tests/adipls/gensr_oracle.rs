@@ -3,7 +3,7 @@
 //! (`benchmarks/fortran_mesa/adipls_gensr_oracles/`, driver linked against
 //! MESA's compiled `libadipls.a`; `#1301`, `#171`) for `derive`, `deriv2`,
 //! `leq`, `aramax`, `vinta`, `danorm`, `lir`, `derivk`, `vintk` and
-//! `lininh4`.
+//! `lininh4`, `lininh` (both directions), `gravpo` and `testri`.
 
 #![allow(
     clippy::many_single_char_names,
@@ -16,8 +16,9 @@ use std::collections::HashMap;
 use spyres_adipls::gensr_derive::derive_faithful;
 use spyres_adipls::{
     aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
-    DerivkCache, LirState, VintkCache,
+    DerivkCache, LirState, VintkCache, XlmultCache,
 };
+use spyres_adipls::{gravpo, lininh, testri};
 
 const ORACLE_HEX: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -49,6 +50,7 @@ fn fv(rec: &HashMap<String, Vec<Vec<u64>>>, name: &str) -> Vec<f64> {
 }
 
 fn same(label: &str, got: &[f64], want: &[u64]) {
+    assert_eq!(got.len(), want.len(), "{label}: row length");
     for (n, (g, w)) in got.iter().zip(want).enumerate() {
         assert_eq!(g.to_bits(), *w, "{label}[{n}]");
     }
@@ -171,4 +173,109 @@ fn lininh4_matches_mesa_libadipls_bit_for_bit() {
     )
     .unwrap();
     same("lininh4", &y, &rec["LH_Y"][0]);
+}
+
+fn rhsdr2(xx: f64, fd: &mut [f64], finh: &mut [f64], ifd: usize, nd: usize) {
+    fd[0] = 2.0_f64 + xx * (0.9_f64 - xx * 0.35_f64);
+    fd[ifd] = 0.3_f64 * (1.0_f64 - 0.5_f64 * xx * xx);
+    fd[1] = -0.4_f64 * xx;
+    fd[ifd + 1] = -1.5_f64 + 0.2_f64 * xx + 0.01_f64 * nd as f64;
+    finh[0] = 0.2_f64 + 0.1_f64 * xx;
+    finh[1] = -0.3_f64 * xx;
+    finh[2] = 0.05_f64;
+    finh[3] = 0.15_f64 * xx + 0.01_f64 * nd as f64;
+}
+
+#[test]
+fn lininh_matches_mesa_libadipls_forward_and_inward() {
+    let rec = records();
+    let x = fv(&rec, "LH_X");
+    let init = [1.0_f64, 0.5, -0.25, 0.75];
+    let mut r21 = 0.0_f64;
+    // Forward from x(1), isn = 1.
+    let mut y = vec![0.0_f64; 32];
+    y[..4].copy_from_slice(&init);
+    lininh(&x, 0, &mut y, 0, rhsdr2, 2, 4, 2, 1, 1, 8, &mut r21, 0).unwrap();
+    same("lininh forward", &y, &rec["LI_FY"][0]);
+    // Inward from x(5), isn = -1: upstream passes `x(5), y(1,5)` and steps
+    // to x(1) (`shtint.c.d.f:125`, `:140`).
+    let mut y = vec![0.0_f64; 32];
+    y[16..20].copy_from_slice(&init);
+    lininh(&x, 4, &mut y, 4, rhsdr2, 2, 4, 2, -1, 5, 5, &mut r21, 0).unwrap();
+    same("lininh inward", &y, &rec["LI_BY"][0]);
+}
+
+#[test]
+fn gravpo_matches_mesa_libadipls_on_thinned_and_unthinned_meshes() {
+    let rec = records();
+    let x = fv(&rec, "GP_X");
+    let y = fv(&rec, "GP_Y");
+    let aa = fv(&rec, "GP_AA");
+    let (el, eprufl) = (2.0_f64, 1.0e-30_f64);
+    let ell = el * (el + 1.0_f64);
+    let mut cases = 0;
+    for (tag, nn, iasn, d7) in [
+        ("GP1", 9, 1, 1.0_f64),
+        ("GP2", 9, 2, 1.0),
+        ("GP3", 10, 2, -1.0),
+        ("GP4", 9, 2, -1.0),
+    ] {
+        let mut data = [0.0_f64; 8];
+        data[6] = d7;
+        let mut yp = vec![0.0_f64; 2 * 10];
+        let mut xc = XlmultCache::default();
+        let out = gravpo(
+            &x, &y, &data, &aa, 2, 10, nn, iasn, &mut yp, 2, el, ell, ell,
+            eprufl, &mut xc,
+        );
+        let want = &rec[&format!("{tag}_YP")][0];
+        let got: Vec<f64> = (0..10)
+            .map(|n| yp[2 * n])
+            .chain(std::iter::once(out.dsig))
+            .collect();
+        if out.icry == 0 {
+            same(tag, &got, want);
+        } else {
+            // `dsig` and `yp` are unset upstream when `icry = -1`.
+            assert_eq!(
+                i64::from(out.icry),
+                int_of(&rec, &format!("{tag}_ICRY"), 0)
+            );
+            assert!(got[..10].iter().all(|v| *v == 0.0_f64), "{tag}: yp");
+        }
+        assert_eq!(
+            i64::from(out.icry),
+            int_of(&rec, &format!("{tag}_ICRY"), 0),
+            "{tag}: icry"
+        );
+        cases += 1;
+    }
+    assert_eq!(cases, 4);
+}
+
+#[test]
+fn testri_matches_mesa_libadipls_for_three_cases() {
+    let rec = records();
+    let x = fv(&rec, "TR_X");
+    let y = fv(&rec, "TR_Y");
+    let yri = fv(&rec, "TR_YRI");
+    let aa = fv(&rec, "GP_AA");
+    for (tag, iasn, el) in
+        [("TR1", 1, 2.0_f64), ("TR2", 2, 2.0), ("TR3", 1, 0.0)]
+    {
+        let out =
+            testri(&x, &y, &yri, 2, 2, 10, iasn, &aa, 10, el, 0.5, 0.51, 0.0);
+        let want = &rec[tag][0];
+        assert_eq!(out.dsolrc.to_bits(), want[0], "{tag}: dsolrc");
+        assert_eq!(
+            f64::from(out.isigcv),
+            f64::from_bits(want[1]),
+            "{tag}: isigcv"
+        );
+        assert_eq!(
+            f64::from(out.istatus),
+            f64::from_bits(want[2]),
+            "{tag}: istatus"
+        );
+    }
 }

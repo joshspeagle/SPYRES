@@ -81,7 +81,9 @@ fn eiginh_integrates_rotation_with_one_classification_zero() {
     y[0] = 1.0;
     let icls = eiginh(
         &x,
+        0,
         &mut y,
+        0,
         |_x, aa, _finh, iaa, _nd| {
             // aa(1,2) = 1, aa(2,1) = -1
             aa[iaa] = 1.0;
@@ -95,7 +97,8 @@ fn eiginh_integrates_rotation_with_one_classification_zero() {
         1,
         1,
         nn,
-    );
+    )
+    .unwrap();
     let xe = x[nn - 1];
     assert!((y[2 * (nn - 1)] - cos(xe)).abs() < 1.0e-10);
     assert!((y[2 * (nn - 1) + 1] + sin(xe)).abs() < 1.0e-10);
@@ -113,7 +116,9 @@ fn lininh_second_order_integration_is_finite_and_close() {
     let mut r21 = 0.0;
     lininh(
         &x,
+        0,
         &mut y,
+        0,
         |_x, fd, finh, _ifd, _nd| {
             fd[0] = 1.0;
             finh[0] = 0.0;
@@ -126,7 +131,8 @@ fn lininh_second_order_integration_is_finite_and_close() {
         nn,
         &mut r21,
         0,
-    );
+    )
+    .unwrap();
     let exact = intrinsic_exp(x[nn - 1]);
     assert!(y[nn - 1].is_finite());
     assert!((y[nn - 1] - exact).abs() < 1.0e-4 * exact);

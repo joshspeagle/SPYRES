@@ -867,9 +867,9 @@ pub fn takata(
     })
 }
 
-/// Local `save`d storage of `order` (`order.d.f:11`): `irsor1` keeps its
+/// Local `save`d storage of `order` (`order.d.f:64`): `irsor1` keeps its
 /// value between calls, and label 25 reads it when `mdintg == 2` skips the
-/// assignment (`order.d.f:23-28`, `:114`).
+/// assignment (`order.d.f:88-93`, label 25 at `:236-238`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OrderState {
     /// `irsor1` of the previous call (zero before the first).
@@ -890,7 +890,7 @@ fn order_past_end(what: &str, lines: &str, issue: &str) -> AdiplsError {
 /// classification, matching `order` (`adipls/adipack.c/adipls/order.d.f:1-293`).
 ///
 /// `y` is column-major `(iy, nn+1)`. `iprint == -1` skips the whole
-/// classification (`order.d.f:10`); the diagnostic prints are omitted.
+/// classification (`order.d.f:70`); the diagnostic prints are omitted.
 ///
 /// # Errors
 /// Propagates [`AdiplsError`] from [`takata`], and returns an error where the
@@ -921,7 +921,7 @@ pub fn order(
     eprufl: f64,
     cgrav: f64,
 ) -> Result<(), AdiplsError> {
-    // order.d.f:10-11: iprint == -1 goes to label 30, which only prints.
+    // order.d.f:70: iprint == -1 goes to label 30, which only prints.
     if iprint == -1 {
         return Ok(());
     }
@@ -939,7 +939,7 @@ pub fn order(
             irsord
         };
         let irsor1 = st.irsor1;
-        // order.d.f:35-36; the `max` operand order follows the reference
+        // order.d.f:101; the `max` operand order follows the reference
         // object's `maxsd` (|y(1,nn)| is the destination).
         let last = nn
             .checked_sub(1)
@@ -986,7 +986,7 @@ pub fn order(
             let mut phy2 = c[1];
             let mut iordp = i32::from(phx2 * phy2 < 0.0_f64 && irsor1 <= 10);
             let mut iordg = 0_i32;
-            // order.d.f:99: `ns` itself advances, so a second case starts
+            // order.d.f:181: `ns` itself advances, so a second case starts
             // one step further on.
             ns += iasn;
             let mut n = ns;
@@ -1016,7 +1016,7 @@ pub fn order(
         }
         *iord = iordst[0];
     }
-    // Label 25 (order.d.f:132-136) uses the saved `irsor1`.
+    // Label 25 (order.d.f:236-238) uses the saved `irsor1`.
     let irsor1 = st.irsor1;
     if (1..=10).contains(&irsor1)
         && el == 1.0_f64
@@ -1439,7 +1439,7 @@ pub fn setlog(
     });
 }
 
-/// Values `sigsol` keeps between calls (`save`, `sigsol.c.d.f:25`): the
+/// Values `sigsol` keeps between calls (`save`, `sigsol.c.d.f:65`): the
 /// retry counters of the Richardson loop, and the stored solution `yri`
 /// (`common/yyyyri/`). Upstream sets `i_dsigremax = 3` only when a call
 /// ends, so the first call starts with both counters at zero.
@@ -1464,10 +1464,16 @@ pub struct SigsolState {
     pub iord2: i32,
 }
 
-fn aa_flat10(aa: &AmdlAa) -> Result<Vec<f64>, AdiplsError> {
+/// Copies the `aa` rows that upstream reads into a flat `(10, nn)` array; the
+/// other rows stay zero and are never read. Rows 6 to 9 are unset after
+/// `store_amdl` (#479), so only the rows the callee uses may be requested:
+/// `gravpo` reads 1, 2, 4, 5 and 10 (`gravpo.n.d.f:94-95`, `:127`, `:162`,
+/// `:172`; the row 1 to 5 `write(81,...)` at `:183` is a diagnostic, omitted)
+/// and `testri` reads 1 and 5 (`adipls.c.d.f:2246`, `:2261`).
+fn aa_flat10(aa: &AmdlAa, rows: &[usize]) -> Result<Vec<f64>, AdiplsError> {
     let nn = aa.nn();
     let mut out = vec![0.0_f64; 10 * nn];
-    for r in 1..=10_usize {
+    for &r in rows {
         let row = aa.row(r)?;
         for n in 0..nn {
             out[n * 10 + r - 1] = row[n];
@@ -1534,7 +1540,7 @@ pub fn sigsol(
     let mut ddsig = 0.0_f64;
     let mut ddsol = 0.0_f64;
     let mut sigc = 0.0_f64;
-    // `save`d locals (`sigsol.c.d.f:25`): they start from the previous
+    // `save`d locals (`sigsol.c.d.f:65`): they start from the previous
     // call's values and are written back after label 90.
     let mut dsig = ctx.sigsol_state.dsig;
     let (mut sigrc1, mut sigrc2) = (0.0_f64, 0.0_f64);
@@ -1551,7 +1557,7 @@ pub fn sigsol(
     // corrected third component, `aa` is passed from its first zone).
     macro_rules! gravpo_call {
         ($iasn:expr, $icry:expr) => {{
-            let aaf = aa_flat10(aa)?;
+            let aaf = aa_flat10(aa, &[1, 2, 4, 5, 10])?;
             let off = (nw1 - 1) * iy;
             let yin = y[off..].to_vec();
             let out = crate::adipls_kernels::gravpo(
@@ -1808,7 +1814,7 @@ pub fn sigsol(
                 }
                 order_call!(&mut iord2);
                 if iord1 != iord2 && ctx.cincnt.itsord != -1 {
-                    let aaf = aa_flat10(aa)?;
+                    let aaf = aa_flat10(aa, &[1, 5])?;
                     let o = crate::adipls_misc::testri(
                         &x[nw1 - 1..],
                         &y[(nw1 - 1) * iy..],

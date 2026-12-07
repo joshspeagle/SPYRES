@@ -42,7 +42,8 @@ enum Label {
 /// # Errors
 ///
 /// [`AdiplsError::Solver`] when `nn < 4`, where upstream reads `x(4)` and
-/// `x(nn - 3)` outside the mesh (`derive.d.f:30-32`, `:90`). The zero fill of
+/// `x(nn - 3)` outside the mesh (`derive.d.f:77`, `:79`, `:171`, `:177`, `:215`, `:217`;
+/// deferred issue #1466). The zero fill of
 /// `derive.d.f:23-26` has already been done in that case.
 pub fn derive_faithful(
     x: &[f64],
@@ -65,7 +66,7 @@ pub fn derive_faithful(
     if nn < 4 {
         return Err(AdiplsError::Solver {
             routine: if second { "deriv2" } else { "derive" },
-            message: "nn < 4 reads the mesh out of range (derive.d.f:30-32)"
+            message: "nn < 4 reads the mesh out of range (derive.d.f:77, :79, :171, :177); undefined upstream, deferred issue #1466"
                 .to_string(),
         });
     }

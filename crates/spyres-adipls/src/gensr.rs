@@ -275,7 +275,17 @@ where
     ) -> Result<(), AdiplsError>,
 {
     if nn <= 1 {
-        return Ok(());
+        // `nc.eq.nn` (lininh4.d.f:253) is tested only after `nc=nc+1`
+        // (:122), so `nn = 1` never returns and the integration runs past
+        // the arrays; undefined upstream (deferred issue #1463).
+        return Err(AdiplsError::Solver {
+            routine: "lininh4",
+            message: format!(
+                "nn = {nn} <= 1: upstream never reaches its exit test and \
+                 steps past x and y (lininh4.d.f:122, :253); behaviour is \
+                 undefined, deferred issue #1463"
+            ),
+        });
     }
 
     let mut fd = [[0.0_f64; 4]; 4];
