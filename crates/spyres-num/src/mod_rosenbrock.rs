@@ -415,7 +415,7 @@ enum Next {
 }
 
 /// `do_rodas` (`mod_rosenbrock.f:276-571`): checks the arguments, lays out
-/// the work arrays and calls [`roscor`]. Returns `idid`; the statistics go
+/// the work arrays and calls `roscor`. Returns `idid`; the statistics go
 /// to `iwork(14:20)`. `work` and `iwork` grow when they are too small
 /// (`realloc_double`, `realloc_integer`).
 ///
