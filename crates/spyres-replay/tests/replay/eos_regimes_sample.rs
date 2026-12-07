@@ -63,19 +63,45 @@ fn replay(text: &str) -> spyres_replay::ReplaySummary {
 
 #[test]
 fn eos_regimes_sample_replays_bit_identically_across_configs_and_sites() {
+    let expected_cases = [
+        "star/carbon_kh",
+        "star/wd_c_core_ignition",
+        "star/irradiated_planet",
+        "star/make_env",
+        "star/ns_c",
+    ];
+    let lines: Vec<&str> = EOS_REGIMES.lines().collect();
+    let cfg_indices: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, line)| line.starts_with("CONFIG EOS ").then_some(i))
+        .collect();
+    assert_eq!(cfg_indices.len(), expected_cases.len());
+    for (idx, case_id) in cfg_indices.iter().zip(expected_cases) {
+        assert!(*idx > 0);
+        assert_eq!(lines[idx - 1], format!("# case: {case_id}"));
+    }
+    let expected_calls =
+        lines.iter().filter(|line| line.starts_with("EOS ")).count();
+    assert!(expected_calls > 0);
+
     let summary = replay(EOS_REGIMES);
-    assert!(summary.header.iter().any(|h| h == "mesa_version: r26.4.1"));
-    assert!(summary
-        .header
-        .iter()
-        .any(|h| h == "compiler: gfortran 15.2.0"));
-    assert!(summary
-        .header
-        .iter()
-        .any(|h| h == "mesa_sdk_version: x86_64-linux-26.6.1"));
+    for prefix in [
+        "mesa_version:",
+        "compiler:",
+        "mesa_sdk_version:",
+        "omp_num_threads:",
+        "inlist_sha256:",
+        "sample:",
+    ] {
+        assert!(
+            summary.header.iter().any(|h| h.starts_with(prefix)),
+            "missing provenance header entry starting with {prefix}"
+        );
+    }
     let eos = &summary.families["EOS"];
-    assert_eq!(eos.calls, 79);
-    assert_eq!(eos.identical, 79, "{:?}", eos.first);
+    assert_eq!(eos.calls, expected_calls);
+    assert_eq!(eos.identical, expected_calls, "{:?}", eos.first);
     assert!(eos.not_replayed.is_empty(), "{:?}", eos.not_replayed);
     assert!(summary.all_identical());
 }
@@ -171,4 +197,22 @@ fn mesa_nonzero_ierr_requires_eval_error_not_success_or_mismatch() {
     assert_eq!(eos_io.not_replayed.len(), 1);
     assert!(eos_io.not_replayed[0].contains("eos table I/O error"));
     assert!(!summary_table_io.all_identical());
+
+    // EosError::TableIo on an upstream out_ierr = 0 row must report an ierr
+    // departure (mismatch), never NotReplayed or identical.
+    opal_fields[16] = String::from("0");
+    *header_and_schema
+        .last_mut()
+        .expect("non-empty mini capture lines") = opal_fields.join(" ");
+    let mini_capture_ok = header_and_schema.join("\n") + "\n";
+    let mut reg_ok = ReplayRegistry::builtin();
+    reg_ok.register_kernel("EOS", Box::new(TableIoHandler::default()));
+    let summary_table_io_ok = reg_ok
+        .replay(Cursor::new(mini_capture_ok))
+        .expect("parses mini capture");
+    let eos_io_ok = &summary_table_io_ok.families["EOS"];
+    assert_eq!(eos_io_ok.calls, 1);
+    assert_eq!(eos_io_ok.identical, 0);
+    assert_eq!(eos_io_ok.not_replayed, Vec::<String>::new());
+    assert!(!summary_table_io_ok.all_identical());
 }

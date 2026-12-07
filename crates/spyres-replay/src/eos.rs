@@ -533,7 +533,13 @@ fn compare_vec(diff: &mut CallDiff, field: &str, mesa: &[f64], flex: &[f64]) {
 }
 
 fn is_upstream_eval_error(err: &EosError) -> bool {
-    !matches!(err, EosError::TableIo { .. })
+    matches!(
+        err,
+        EosError::InvalidState { .. }
+            | EosError::OffTable { .. }
+            | EosError::ConvergenceFailure { .. }
+            | EosError::Fatal { .. }
+    )
 }
 
 enum ReplayEosError {
@@ -598,11 +604,12 @@ where
 ///
 /// Upstream `get_eos` returns `ierr = -1` without evaluating the EOS for
 /// `logRho < -25` (`star/private/eos_support.f90:70-76`); the replay does
-/// the same. When `mesa_ierr != 0`, only upstream evaluation/state errors
-/// (`InvalidState`, `OffTable`, `ConvergenceFailure`, `Fatal`, or `logRho`
-/// floor) count as matching `ierr != 0`; `EosError::TableIo` and missing-zone
-/// infrastructure failures return [`Replayed::NotReplayed`] so broken table
-/// loading can never pass silently against an upstream `ierr != 0` row.
+/// the same. Upstream evaluation errors (`InvalidState`, `OffTable`,
+/// `ConvergenceFailure`, `Fatal`, or `logRho` floor) count as matching
+/// `mesa_ierr != 0`; `EosError::TableIo` and missing-zone infrastructure
+/// failures return [`Replayed::NotReplayed`] only when `mesa_ierr != 0` so
+/// broken table loading can never pass silently against a MESA failure, while
+/// recording a discrete `ierr` departure when MESA succeeded (`mesa_ierr == 0`).
 ///
 /// # Errors
 /// Returns [`FormatError`] for a record missing a field or with a bad
@@ -679,14 +686,26 @@ where
             );
         }
         Err(ReplayEosError::Infra(msg)) => {
-            return Ok(Replayed::NotReplayed(format!(
-                "eos infrastructure error: {msg}"
-            )));
+            if mesa_ierr == 0 {
+                diff.discrete(
+                    "ierr",
+                    "0",
+                    format!("infrastructure error: {msg}").as_str(),
+                );
+            } else {
+                return Ok(Replayed::NotReplayed(format!(
+                    "eos infrastructure error: {msg}"
+                )));
+            }
         }
         Err(ReplayEosError::Eval(err)) if !is_upstream_eval_error(&err) => {
-            return Ok(Replayed::NotReplayed(format!(
-                "eos table I/O error: {err}"
-            )));
+            if mesa_ierr == 0 {
+                diff.discrete("ierr", "0", format!("error: {err}").as_str());
+            } else {
+                return Ok(Replayed::NotReplayed(format!(
+                    "eos table I/O error: {err}"
+                )));
+            }
         }
         Err(ReplayEosError::Floor) => {
             if mesa_ierr == 0 {

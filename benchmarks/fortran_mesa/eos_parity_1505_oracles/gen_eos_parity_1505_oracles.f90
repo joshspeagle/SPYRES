@@ -30,7 +30,7 @@
 program gen_eos_parity_1505_oracles
    use, intrinsic :: iso_fortran_env, only: int64, f90_compiler_version => compiler_version
    use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf, ieee_negative_inf
-   use const_def, only: dp, arg_not_provided, ln10, crad
+   use const_def, only: dp, arg_not_provided, ln10, crad, mp, kerg
    use const_lib, only: const_init
    use math_lib, only: MATH_BACKEND, math_init, pow, log10, exp10
    use chem_def, only: num_chem_isos
@@ -193,6 +193,25 @@ contains
       call r3(unit_no, cnt, sec, cid_str, trim(fld)//'_d3a', ierr_val, ad% d3val1, ad% d2val1_d1val2, ad% d1val1_d2val2)
       call r1(unit_no, cnt, sec, cid_str, trim(fld)//'_d3b', ierr_val, ad% d3val2)
    end subroutine rad3
+
+   subroutine emit_dxa26(unit_no, cnt, sec, cid_str, ierr_val, nsp, ddxa)
+      integer, intent(in) :: unit_no, ierr_val, nsp
+      integer, intent(inout) :: cnt
+      character(len=*), intent(in) :: sec, cid_str
+      real(dp), intent(in) :: ddxa(nv, nsp)
+      integer :: sp, k
+      character(len=24) :: fld_name
+      do sp = 1, nsp
+         do k = 1, 24, 3
+            write(fld_name, '(A,I1,A,I2.2)') 'dxa_s', sp, '_c', k
+            call r3(unit_no, cnt, sec, cid_str, trim(fld_name), ierr_val, &
+               ddxa(k, sp), ddxa(k + 1, sp), ddxa(k + 2, sp))
+         end do
+         write(fld_name, '(A,I1,A)') 'dxa_s', sp, '_c25'
+         call r3(unit_no, cnt, sec, cid_str, trim(fld_name), ierr_val, &
+            ddxa(25, sp), ddxa(26, sp), 0.0_dp)
+      end do
+   end subroutine emit_dxa26
 
    subroutine emit_res26(unit_no, cnt, sec, cid_str, ierr_val, res, dlnd, dlnt)
       integer, intent(in) :: unit_no, ierr_val
@@ -421,6 +440,8 @@ contains
       real(dp) :: alfa, dat, dar
       logical :: skip, cont
       real(dp) :: poly(4, 2), poly_cw(4, 2), poly_tri_ccw(3, 2), poly_tri_cw(3, 2), pts(9, 2)
+      real(dp) :: skye_bounds(8, 2), poly_obl(3, 2), abar_s, zbar_s, rho_ion_l, t_ion_l, skye_w
+      real(dp) :: rad_log_s, skye_pts(4, 2), obl_pts(2, 2)
       type(auto_diff_real_2var_order1) :: p_ad(2), d_ad, a_ad
 
       call setup_7sp(cid, niso)
@@ -443,7 +464,8 @@ contains
          1.0d-18, -18.0_dp, 1.0d4, 4.0_dp, 1.0_dp, res, dlnd, dlnt, ddxa_26, skip, ierr_loc)
       call emit_res26(unit_no, cnt, 'IDEAL', 'ultra_low_rho', ierr_loc, res, dlnd, dlnt)
 
-      ! Valid get_ideal_alfa points (out of HELM box vs inside)
+      ! Deferred #1273: get_ideal_alfa leaves intent(out) ierr unassigned;
+      ! record MESA output while Rust asserts explicit rejection.
       ierr_loc = 0
       call get_ideal_alfa(rq, -13.0_dp, 3.0_dp, z_c, abar, zbar, alfa, dat, dar, ierr_loc)
       call r3(unit_no, cnt, 'IDEAL', 'alfa_pure_ideal', 'alfa', ierr_loc, alfa, dat, dar)
@@ -499,7 +521,54 @@ contains
       cont = is_contained(3, poly_tri_cw, p_ad)
       call r1(unit_no, cnt, 'EOS_BLEND', 'tri_cw_0', 'contained', 0, merge(1.0_dp, 0.0_dp, cont))
 
-      ! Do_Blend (linear_blend = .true. and .false.)
+      ! Generic non-axis-aligned polygons & real Get_Skye_alfa bounds inside skye_blend_width
+      ! near edges 2-3, 3-4, and slanted edge 7-8 (S1: catches interior projection regrouping)
+      abar_s = 13.71_dp; zbar_s = 6.83_dp; skye_w = 0.1_dp
+      t_ion_l = max(7.3_dp, log10(1.0d5 * zbar_s * zbar_s)) + skye_w
+      rho_ion_l = max(2.3_dp, log10(abar_s * zbar_s * zbar_s * zbar_s)) + skye_w
+      rad_log_s = log10(abar_s * mp * crad / (3.0_dp * kerg * (zbar_s + 1.0_dp))) - 6.0_dp
+      skye_bounds(1, :) = [eos_ht% logdlo, 8.3_dp]
+      skye_bounds(2, :) = [eos_ht% logdlo, t_ion_l]
+      skye_bounds(3, :) = [rho_ion_l, t_ion_l]
+      skye_bounds(4, :) = [rho_ion_l, eos_ht% logtlo]
+      skye_bounds(5, :) = [eos_ht% logdhi, eos_ht% logtlo]
+      skye_bounds(6, :) = [eos_ht% logdhi, eos_ht% logthi]
+      skye_bounds(7, :) = [3.0_dp * eos_ht% logthi + rad_log_s, eos_ht% logthi]
+      skye_bounds(8, :) = [3.0_dp * 8.3_dp + rad_log_s, 8.3_dp]
+      skye_pts(1, :) = [0.5_dp * (skye_bounds(7, 1) + skye_bounds(8, 1)) + 0.037_dp, &
+                        0.5_dp * (skye_bounds(7, 2) + skye_bounds(8, 2)) - 0.019_dp]
+      skye_pts(2, :) = [0.5_dp * (skye_bounds(7, 1) + skye_bounds(8, 1)) - 0.041_dp, &
+                        0.5_dp * (skye_bounds(7, 2) + skye_bounds(8, 2)) + 0.023_dp]
+      skye_pts(3, :) = [0.37_dp * skye_bounds(2, 1) + 0.63_dp * skye_bounds(3, 1), t_ion_l - 0.031_dp]
+      skye_pts(4, :) = [rho_ion_l + 0.027_dp, 0.41_dp * t_ion_l + 0.59_dp * eos_ht% logtlo]
+      do k = 1, 4
+         p_ad(1) = make_o1(skye_pts(k, 1), 1.0_dp, 0.0_dp)
+         p_ad(2) = make_o1(skye_pts(k, 2), 0.0_dp, 1.0_dp)
+         cont = is_contained(8, skye_bounds, p_ad)
+         d_ad = min_distance_to_polygon(8, skye_bounds, p_ad)
+         call r3(unit_no, cnt, 'EOS_BLEND', 'skye_'//achar(48+k), 'dist_cont', 0, &
+            d_ad% val, d_ad% d1val1, d_ad% d1val2)
+         call r1(unit_no, cnt, 'EOS_BLEND', 'skye_'//achar(48+k), 'contained', 0, &
+            merge(1.0_dp, 0.0_dp, cont))
+      end do
+
+      poly_obl(1, :) = [-1.37_dp, 0.83_dp]
+      poly_obl(2, :) = [ 2.19_dp, -1.71_dp]
+      poly_obl(3, :) = [-0.43_dp, -2.11_dp]
+      obl_pts(1, :) = [0.31_dp, -0.27_dp]
+      obl_pts(2, :) = [0.37_dp, -0.49_dp]
+      do k = 1, 2
+         p_ad(1) = make_o1(obl_pts(k, 1), 1.0_dp, 0.0_dp)
+         p_ad(2) = make_o1(obl_pts(k, 2), 0.0_dp, 1.0_dp)
+         cont = is_contained(3, poly_obl, p_ad)
+         d_ad = min_distance_to_polygon(3, poly_obl, p_ad)
+         call r3(unit_no, cnt, 'EOS_BLEND', 'obl_'//achar(48+k), 'dist_cont', 0, &
+            d_ad% val, d_ad% d1val1, d_ad% d1val2)
+         call r1(unit_no, cnt, 'EOS_BLEND', 'obl_'//achar(48+k), 'contained', 0, &
+            merge(1.0_dp, 0.0_dp, cont))
+      end do
+
+      ! Do_Blend (linear_blend = .true. and .false.) with full 26x7 d_dxa (N3)
       do k = 1, nv
          r1v(k) = 1.0_dp + 0.1_dp * real(k, dp)
          d1v(k) = 0.05_dp * real(k, dp)
@@ -515,15 +584,13 @@ contains
       call Do_Blend(rq, 7, 1.0d2, 2.0_dp, 1.0d7, 7.0_dp, alfa, dat, dar, .false., &
          r1v, d1v, t1v, x1v, r2v, d2v, t2v, x2v, res, dlnd, dlnt, ddxa_26)
       call emit_res26(unit_no, cnt, 'EOS_BLEND', 'do_blend_quintic', 0, res, dlnd, dlnt)
-      call r3(unit_no, cnt, 'EOS_BLEND', 'do_blend_quintic', 'ddxa1_3', 0, &
-         ddxa_26(1, 1), ddxa_26(2, 1), ddxa_26(3, 1))
+      call emit_dxa26(unit_no, cnt, 'EOS_BLEND', 'do_blend_quintic', 0, 7, ddxa_26)
 
       res = 0.0_dp; dlnd = 0.0_dp; dlnt = 0.0_dp; ddxa_26 = 0.0_dp
       call Do_Blend(rq, 7, 1.0d2, 2.0_dp, 1.0d7, 7.0_dp, alfa, dat, dar, .true., &
          r1v, d1v, t1v, x1v, r2v, d2v, t2v, x2v, res, dlnd, dlnt, ddxa_26)
       call emit_res26(unit_no, cnt, 'EOS_BLEND', 'do_blend_linear', 0, res, dlnd, dlnt)
-      call r3(unit_no, cnt, 'EOS_BLEND', 'do_blend_linear', 'ddxa1_3', 0, &
-         ddxa_26(1, 1), ddxa_26(2, 1), ddxa_26(3, 1))
+      call emit_dxa26(unit_no, cnt, 'EOS_BLEND', 'do_blend_linear', 0, 7, ddxa_26)
 
       call free_eos_handle(eh)
       deallocate(cid, niso)
@@ -867,6 +934,12 @@ contains
       call rad3(unit_no, cnt, 'SKYE_LIQ', 'mix_d1_c12', 'f', 0, &
          liquid_mixing_rule_correction(make_o3(0.05_dp, 0.0_dp, 1.0_dp), make_o3(2.0_dp, 1.0_dp, 0.0_dp), &
             6.0_dp, 36.0_dp, pow(6.0_dp, 2.5_dp), pow(6.0_dp, 5.0_dp/3.0_dp), 6.0_dp*pow(7.0_dp, 1.5_dp)))
+      call rad3(unit_no, cnt, 'SKYE_LIQ', 'mix_case_con', 'f', 0, &
+         liquid_mixing_rule_correction(make_o3(0.073_dp, 0.0_dp, 1.0_dp), make_o3(3.17_dp, 1.0_dp, 0.0_dp), &
+            8.98_dp, 82.44_dp, 251.50853917891823_dp, 39.28653046765218_dp, 293.32110440053674_dp))
+      call rad3(unit_no, cnt, 'SKYE_LIQ', 'mix_case_he_co', 'f', 0, &
+         liquid_mixing_rule_correction(make_o3(0.19_dp, 0.0_dp, 1.0_dp), make_o3(1.43_dp, 1.0_dp, 0.0_dp), &
+            6.42_dp, 44.28_dp, 117.99261224098453_dp, 23.145146322143844_dp, 144.0487924662506_dp))
 
       ! 2. skye_coulomb_solid
       g_ad = make_o3(200.0_dp, 0.0_dp, 1.0_dp)
@@ -1168,9 +1241,9 @@ contains
    subroutine emit_other_and_controls(unit_no, cnt)
       integer, intent(in) :: unit_no
       integer, intent(inout) :: cnt
-      integer :: eh, ierr_loc, n_dt, n_fe
+      integer :: eh, ierr_loc, n_dt, n_fe, k
       integer, pointer :: cid(:), niso(:)
-      real(dp) :: xa7(7), res(nv), dlnd(nv), dlnt(nv), ddxa_26(nv, 7)
+      real(dp) :: xa7(7), res(nv), dlnd(nv), dlnt(nv), ddxa_2(2, 7)
       real(dp) :: frac, dfdr, dfdt
       character(len=256) :: cval
 
@@ -1182,13 +1255,21 @@ contains
       call null_other_eos_frac(eh, 7, cid, niso, xa7, 1.0_dp, 0.0_dp, 1.0d6, 6.0_dp, frac, dfdr, dfdt, ierr_loc)
       call r3(unit_no, cnt, 'OTHER_CTRL', 'null_frac', 'frac', ierr_loc, frac, dfdr, dfdt)
 
-      res = 3.0_dp; dlnd = 4.0_dp; dlnt = 5.0_dp; ddxa_26 = 6.0_dp; ierr_loc = 77
-      call null_other_eos_component(eh, 7, cid, niso, xa7, 1.0_dp, 0.0_dp, 1.0d6, 6.0_dp, res, dlnd, dlnt, ddxa_26, ierr_loc)
-      call r3(unit_no, cnt, 'OTHER_CTRL', 'null_comp', 'canary', ierr_loc, res(1), dlnd(1), ddxa_26(1, 1))
+      res = 3.0_dp; dlnd = 4.0_dp; dlnt = 5.0_dp; ddxa_2 = 6.0_dp; ierr_loc = 77
+      call null_other_eos_component(eh, 7, cid, niso, xa7, 1.0_dp, 0.0_dp, 1.0d6, 6.0_dp, res, dlnd, dlnt, ddxa_2, ierr_loc)
+      call emit_res26(unit_no, cnt, 'OTHER_CTRL', 'null_comp', ierr_loc, res, dlnd, dlnt)
+      do k = 1, 7
+         call r3(unit_no, cnt, 'OTHER_CTRL', 'null_comp', 'dxa_s'//achar(48+k), ierr_loc, &
+            ddxa_2(1, k), ddxa_2(2, k), 0.0_dp)
+      end do
 
-      res = 3.0_dp; dlnd = 4.0_dp; dlnt = 5.0_dp; ddxa_26 = 6.0_dp; ierr_loc = 77
-      call null_other_eos_results(eh, 7, cid, niso, xa7, 1.0_dp, 0.0_dp, 1.0d6, 6.0_dp, res, dlnd, dlnt, ddxa_26, ierr_loc)
-      call r3(unit_no, cnt, 'OTHER_CTRL', 'null_results', 'canary', ierr_loc, res(1), dlnd(1), ddxa_26(1, 1))
+      res = 3.0_dp; dlnd = 4.0_dp; dlnt = 5.0_dp; ddxa_2 = 6.0_dp; ierr_loc = 77
+      call null_other_eos_results(eh, 7, cid, niso, xa7, 1.0_dp, 0.0_dp, 1.0d6, 6.0_dp, res, dlnd, dlnt, ddxa_2, ierr_loc)
+      call emit_res26(unit_no, cnt, 'OTHER_CTRL', 'null_results', ierr_loc, res, dlnd, dlnt)
+      do k = 1, 7
+         call r3(unit_no, cnt, 'OTHER_CTRL', 'null_results', 'dxa_s'//achar(48+k), ierr_loc, &
+            ddxa_2(1, k), ddxa_2(2, k), 0.0_dp)
+      end do
 
       call num_eos_files_loaded(n_dt, n_fe)
       call r3(unit_no, cnt, 'OTHER_CTRL', 'files_loaded', 'counts', 0, real(n_dt, dp), real(n_fe, dp), 0.0_dp)

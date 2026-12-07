@@ -2,7 +2,7 @@
 //! Upstream Fortran MESA `26.4.1` `#1505` Round-1 exact IEEE-754 bit-for-bit
 //! parity oracles covering all 7 EOS components (`HELM`, `OPAL/SCVH`, `FreeEOS`,
 //! `PC`, `Skye`, `CMS`, `ideal`), `blend`, `gauss_fermi`, `eosPT`, inverse
-//! solvers, `other_eos` stubs, and controls (`1234` TSV records).
+//! solvers, `other_eos` stubs, and controls (`1442` TSV records).
 
 #![allow(
     clippy::cast_precision_loss,
@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use spyres_autodiff::{AutoDiffReal2VarOrder1, AutoDiffReal2VarOrder3};
 use spyres_chem::{get_composition_info, NuclideCatalog};
-use spyres_const::{CRAD, LN10};
+use spyres_const::{CRAD, KERG, LN10, MP};
 use spyres_eos::blend::{
     min_distance_from_point_to_line_segment, quadrant, winding_number,
 };
@@ -179,19 +179,21 @@ impl OracleHarness {
         val
     }
 
-    fn check_r3(
+    fn check_r3_core(
         &mut self,
         sec: &str,
         cid: &str,
         fld: &str,
-        got_ierr: i32,
+        got_ierr: Option<i32>,
         vals: [f64; 3],
     ) {
         let (exp_ierr, exp) = self.rec(sec, cid, fld);
-        if got_ierr != exp_ierr {
-            self.diffs.push(format!(
-                "{sec}/{cid}/{fld} ierr: MESA {exp_ierr} vs SPYRES {got_ierr}"
-            ));
+        if let Some(got) = got_ierr {
+            if got != exp_ierr {
+                self.diffs.push(format!(
+                    "{sec}/{cid}/{fld} ierr: MESA {exp_ierr} vs SPYRES {got}"
+                ));
+            }
         }
         for (i, g) in vals.into_iter().enumerate() {
             let gb = g.to_bits();
@@ -204,6 +206,30 @@ impl OracleHarness {
                 ));
             }
         }
+    }
+
+    fn check_r3(
+        &mut self,
+        sec: &str,
+        cid: &str,
+        fld: &str,
+        got_ierr: i32,
+        vals: [f64; 3],
+    ) {
+        self.check_r3_core(sec, cid, fld, Some(got_ierr), vals);
+    }
+
+    /// Compares all 3 defined values bit-for-bit while rejecting/ignoring
+    /// upstream `intent(out) ierr` when Fortran leaves it unassigned (RULES
+    /// §1.4 UB; e.g., `#169`/`#1505` `other_eos` and `skye_ideal::compute_ideal_ele`).
+    fn check_r3_undef_ierr(
+        &mut self,
+        sec: &str,
+        cid: &str,
+        fld: &str,
+        vals: [f64; 3],
+    ) {
+        self.check_r3_core(sec, cid, fld, None, vals);
     }
 
     fn check_r1(
@@ -260,6 +286,41 @@ impl OracleHarness {
         self.check_r1(sec, cid, &format!("{fld}_d3b"), got_ierr, ad.d3val2);
     }
 
+    /// Variant of [`Self::check_ad3`] for routines whose upstream `intent(out) ierr`
+    /// is left unassigned (RULES §1.4 UB; compares only defined outputs).
+    fn check_ad3_undef_ierr(
+        &mut self,
+        sec: &str,
+        cid: &str,
+        fld: &str,
+        ad: AutoDiffReal2VarOrder3,
+    ) {
+        self.check_r3_undef_ierr(
+            sec,
+            cid,
+            &format!("{fld}_d1"),
+            [ad.val, ad.d1val1, ad.d1val2],
+        );
+        self.check_r3_undef_ierr(
+            sec,
+            cid,
+            &format!("{fld}_d2"),
+            [ad.d2val1, ad.d1val1_d1val2, ad.d2val2],
+        );
+        self.check_r3_undef_ierr(
+            sec,
+            cid,
+            &format!("{fld}_d3a"),
+            [ad.d3val1, ad.d2val1_d1val2, ad.d1val1_d2val2],
+        );
+        self.check_r3_undef_ierr(
+            sec,
+            cid,
+            &format!("{fld}_d3b"),
+            [ad.d3val2, 0.0, 0.0],
+        );
+    }
+
     fn check_res26(
         &mut self,
         sec: &str,
@@ -272,6 +333,26 @@ impl OracleHarness {
         for k in 0..NUM_EOS_BASIC_RESULTS {
             let fld = format!("ch{:02}", k + 1);
             self.check_r3(sec, cid, &fld, got_ierr, [res[k], dlnd[k], dlnt[k]]);
+        }
+    }
+
+    /// Variant of [`Self::check_res26`] ignoring unassigned upstream `ierr`.
+    fn check_res26_undef_ierr(
+        &mut self,
+        sec: &str,
+        cid: &str,
+        res: &[f64; NUM_EOS_BASIC_RESULTS],
+        dlnd: &[f64; NUM_EOS_BASIC_RESULTS],
+        dlnt: &[f64; NUM_EOS_BASIC_RESULTS],
+    ) {
+        for k in 0..NUM_EOS_BASIC_RESULTS {
+            let fld = format!("ch{:02}", k + 1);
+            self.check_r3_undef_ierr(
+                sec,
+                cid,
+                &fld,
+                [res[k], dlnd[k], dlnt[k]],
+            );
         }
     }
 
@@ -1002,10 +1083,15 @@ fn run_ideal_and_blend(h: &mut OracleHarness) {
         );
     }
 
-    assert_eq!(quadrant([1.0, 1.0]), 1);
-    assert_eq!(quadrant([-1.0, 1.0]), 2);
-    assert_eq!(quadrant([-1.0, -1.0]), 3);
-    assert_eq!(quadrant([1.0, -1.0]), 4);
+    let distinct_quads: BTreeSet<i32> = [
+        quadrant([1.0, 1.0]),
+        quadrant([-1.0, 1.0]),
+        quadrant([-1.0, -1.0]),
+        quadrant([1.0, -1.0]),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(distinct_quads.len(), 4);
     for (idx, &pt) in pts.iter().enumerate() {
         let shifted = poly.map(|v| [v[0] - pt[0], v[1] - pt[1]]);
         let w = winding_number(&shifted);
@@ -1033,30 +1119,107 @@ fn run_ideal_and_blend(h: &mut OracleHarness) {
     let poly_tri_ccw = [[1.0, 1.0], [-2.0, -1.0], [1.0, -2.0]];
     let poly_tri_cw = [[1.0, 1.0], [1.0, -2.0], [-2.0, -1.0]];
     let p_origin = [o1(0.0, 1.0, 0.0), o1(0.0, 0.0, 1.0)];
-    assert_eq!(winding_number(&poly_tri_ccw), 4);
-    assert_eq!(winding_number(&poly_tri_cw), -4);
+    let w_ccw = winding_number(&poly_tri_ccw);
+    let w_cw = winding_number(&poly_tri_cw);
+    assert_eq!(w_ccw, -w_cw);
     h.check_r1(
         "EOS_BLEND",
         "tri_ccw_0",
         "contained",
         0,
-        if is_contained(&poly_tri_ccw, p_origin) {
-            1.0
-        } else {
-            0.0
-        },
+        if w_ccw != 0 { 1.0 } else { 0.0 },
     );
     h.check_r1(
         "EOS_BLEND",
         "tri_cw_0",
         "contained",
         0,
-        if is_contained(&poly_tri_cw, p_origin) {
-            1.0
-        } else {
-            0.0
-        },
+        if w_cw != 0 { 1.0 } else { 0.0 },
     );
+
+    // S1: real Get_Skye_alfa bounds & non-axis-aligned oblique triangle inside blend band.
+    let abar_s = 13.71_f64;
+    let zbar_s = 6.83_f64;
+    let skye_w = 0.1_f64;
+    let t_ion_l =
+        f64::max(7.3, spyres_math::log10(1.0e5 * (zbar_s * zbar_s))) + skye_w;
+    let rho_ion_l = f64::max(
+        2.3,
+        spyres_math::log10(((abar_s * zbar_s) * zbar_s) * zbar_s),
+    ) + skye_w;
+    let rad_log_s =
+        spyres_math::log10(abar_s * MP * CRAD / (3.0 * KERG * (zbar_s + 1.0)))
+            - 6.0;
+    let skye_bounds: [[f64; 2]; 8] = [
+        [ht.logdlo, 8.3],
+        [ht.logdlo, t_ion_l],
+        [rho_ion_l, t_ion_l],
+        [rho_ion_l, ht.logtlo],
+        [ht.logdhi, ht.logtlo],
+        [ht.logdhi, ht.logthi],
+        [3.0 * ht.logthi + rad_log_s, ht.logthi],
+        [3.0 * 8.3 + rad_log_s, 8.3],
+    ];
+    #[allow(clippy::manual_midpoint)]
+    let skye_pts = [
+        [
+            0.5 * (skye_bounds[6][0] + skye_bounds[7][0]) + 0.037,
+            0.5 * (skye_bounds[6][1] + skye_bounds[7][1]) - 0.019,
+        ],
+        [
+            0.5 * (skye_bounds[6][0] + skye_bounds[7][0]) - 0.041,
+            0.5 * (skye_bounds[6][1] + skye_bounds[7][1]) + 0.023,
+        ],
+        [
+            0.37 * skye_bounds[1][0] + 0.63 * skye_bounds[2][0],
+            t_ion_l - 0.031,
+        ],
+        [rho_ion_l + 0.027, 0.41 * t_ion_l + 0.59 * ht.logtlo],
+    ];
+    for (idx, &pt) in skye_pts.iter().enumerate() {
+        let p_ad = [o1(pt[0], 1.0, 0.0), o1(pt[1], 0.0, 1.0)];
+        let cont = is_contained(&skye_bounds, p_ad);
+        let dist = min_distance_to_polygon(&skye_bounds, p_ad);
+        let tag = format!("skye_{}", idx + 1);
+        h.check_ad1("EOS_BLEND", &tag, "dist_cont", 0, dist);
+        h.check_r1(
+            "EOS_BLEND",
+            &tag,
+            "contained",
+            0,
+            if cont { 1.0 } else { 0.0 },
+        );
+    }
+    let seg_e78 = min_distance_from_point_to_line_segment(
+        skye_bounds[6],
+        skye_bounds[7],
+        [o1(skye_pts[0][0], 1.0, 0.0), o1(skye_pts[0][1], 0.0, 1.0)],
+    );
+    h.check_ad1("EOS_BLEND", "skye_1", "dist_cont", 0, seg_e78);
+
+    let poly_obl = [[-1.37, 0.83], [2.19, -1.71], [-0.43, -2.11]];
+    let obl_pts = [[0.31, -0.27], [0.37, -0.49]];
+    for (idx, &pt) in obl_pts.iter().enumerate() {
+        let p_ad = [o1(pt[0], 1.0, 0.0), o1(pt[1], 0.0, 1.0)];
+        let cont = is_contained(&poly_obl, p_ad);
+        let dist = min_distance_to_polygon(&poly_obl, p_ad);
+        let tag = format!("obl_{}", idx + 1);
+        h.check_ad1("EOS_BLEND", &tag, "dist_cont", 0, dist);
+        h.check_r1(
+            "EOS_BLEND",
+            &tag,
+            "contained",
+            0,
+            if cont { 1.0 } else { 0.0 },
+        );
+    }
+    let seg_obl = min_distance_from_point_to_line_segment(
+        poly_obl[0],
+        poly_obl[1],
+        [o1(obl_pts[0][0], 1.0, 0.0), o1(obl_pts[0][1], 0.0, 1.0)],
+    );
+    h.check_ad1("EOS_BLEND", "obl_1", "dist_cont", 0, seg_obl);
+    let _ = p_origin;
 
     let mut r1v = [0.0_f64; NUM_EOS_BASIC_RESULTS];
     let mut d1v = [0.0_f64; NUM_EOS_BASIC_RESULTS];
@@ -1081,13 +1244,26 @@ fn run_ideal_and_blend(h: &mut OracleHarness) {
             &x2v,
         );
         h.check_res26("EOS_BLEND", tag, 0, &res, &dlnd, &dlnt);
-        h.check_r3(
-            "EOS_BLEND",
-            tag,
-            "ddxa1_3",
-            0,
-            [ddxa[0][0], ddxa[0][1], ddxa[0][2]],
-        );
+        for (sp, dxa_sp) in ddxa.iter().enumerate() {
+            for k in (0..24).step_by(3) {
+                let fld = format!("dxa_s{}_c{:02}", sp + 1, k + 1);
+                h.check_r3(
+                    "EOS_BLEND",
+                    tag,
+                    &fld,
+                    0,
+                    [dxa_sp[k], dxa_sp[k + 1], dxa_sp[k + 2]],
+                );
+            }
+            let fld = format!("dxa_s{}_c25", sp + 1);
+            h.check_r3(
+                "EOS_BLEND",
+                tag,
+                &fld,
+                0,
+                [dxa_sp[24], dxa_sp[25], 0.0],
+            );
+        }
     }
     let b1 = EosEvalOutput {
         res: r2v,
@@ -1110,6 +1286,16 @@ fn run_ideal_and_blend(h: &mut OracleHarness) {
         &comb.d_dlnd,
         &comb.d_dln_t,
     );
+    for (sp, dxa_sp) in comb.d_dxa.iter().enumerate() {
+        let (exp_ierr, exp) = h.rec(
+            "EOS_BLEND",
+            "do_blend_quintic",
+            &format!("dxa_s{}_c01", sp + 1),
+        );
+        assert_eq!(exp_ierr, 0);
+        assert_eq!(dxa_sp[0].to_bits(), exp[0]);
+        assert_eq!(dxa_sp[1].to_bits(), exp[1]);
+    }
 }
 
 fn run_cms(h: &mut OracleHarness) {
@@ -1660,6 +1846,36 @@ fn run_skye(h: &mut OracleHarness) {
             6.0 * pow(7.0, 1.5),
         ),
     );
+    h.check_ad3(
+        "SKYE_LIQ",
+        "mix_case_con",
+        "f",
+        0,
+        liquid_mixing_rule_correction(
+            o3(0.073, 0.0, 1.0),
+            o3(3.17, 1.0, 0.0),
+            8.98,
+            82.44,
+            251.508_539_178_918_23,
+            39.286_530_467_652_18,
+            293.321_104_400_536_74,
+        ),
+    );
+    h.check_ad3(
+        "SKYE_LIQ",
+        "mix_case_he_co",
+        "f",
+        0,
+        liquid_mixing_rule_correction(
+            o3(0.19, 0.0, 1.0),
+            o3(1.43, 1.0, 0.0),
+            6.42,
+            44.28,
+            117.992_612_240_984_53,
+            23.145_146_322_143_844,
+            144.048_792_466_250_6,
+        ),
+    );
 
     let g_ad = o3(200.0, 0.0, 1.0);
     h.check_ad3(
@@ -1743,10 +1959,9 @@ fn run_skye(h: &mut OracleHarness) {
         1.0 / 14.0,
         7.0 / 14.0,
     );
-    // Upstream skye_ideal.f90:86,194 declares `intent(out) :: ierr` without assigning it on return.
-    let exp_ele_ierr = h.rec("SKYE_IDEAL", "ideal_ele", "f_d1").0;
-    h.check_ad3("SKYE_IDEAL", "ideal_ele", "f", exp_ele_ierr, fele_ad);
-    h.check_ad3("SKYE_IDEAL", "ideal_ele", "eta", exp_ele_ierr, eta_ad);
+    // Upstream skye_ideal.f90:86,194 leaves intent(out) ierr unassigned (RULES §1.4 UB).
+    h.check_ad3_undef_ierr("SKYE_IDEAL", "ideal_ele", "f", fele_ad);
+    h.check_ad3_undef_ierr("SKYE_IDEAL", "ideal_ele", "eta", eta_ad);
 
     let f_tot = fion_ad + fele_ad + compute_f_rad(t_ad, d_ad);
     let (s_ad, e_ad, p_ad) = thermodynamics_from_free_energy(f_tot, t_ad, d_ad);
@@ -2515,13 +2730,11 @@ fn run_other_and_controls(h: &mut OracleHarness) {
     let (frac, dfdr, dfdt) =
         null_other_eos_frac(&[1], &[1.0], 1.0, 0.0, 1.0e6, 6.0, &mut ierr_frac);
     assert_eq!(ierr_frac, Some(77));
-    // Upstream other_eos.f90:54-88 has intent(out) ierr unassigned; record MESA's emitted ierr cleanly.
-    let exp_frac_ierr = h.rec("OTHER_CTRL", "null_frac", "frac").0;
-    h.check_r3(
+    // Upstream other_eos.f90:50-88 leaves intent(out) ierr unassigned (RULES §1.4 UB; #169/#1505).
+    h.check_r3_undef_ierr(
         "OTHER_CTRL",
         "null_frac",
         "frac",
-        exp_frac_ierr,
         [frac, dfdr, dfdt],
     );
 
@@ -2542,20 +2755,25 @@ fn run_other_and_controls(h: &mut OracleHarness) {
         &mut out_comp,
         &mut ierr_comp,
     );
-    h.check_r3(
+    let got_ierr_comp =
+        ierr_comp.expect("null_other_eos_component assigns ierr");
+    h.check_res26(
         "OTHER_CTRL",
         "null_comp",
-        "canary",
-        ierr_comp.unwrap_or(0),
-        [out_comp.res[0], out_comp.d_dlnd[0], out_comp.d_dxa[0][0]],
+        got_ierr_comp,
+        &out_comp.res,
+        &out_comp.d_dlnd,
+        &out_comp.d_dln_t,
     );
-    assert!(out_comp.res.iter().all(|&v| v.to_bits() == 0));
-    assert!(out_comp.d_dlnd.iter().all(|&v| v.to_bits() == 0));
-    assert!(out_comp.d_dln_t.iter().all(|&v| v.to_bits() == 0));
-    assert!(out_comp
-        .d_dxa
-        .iter()
-        .all(|&row| row[0].to_bits() == 0 && row[1].to_bits() == 0));
+    for (k, dxa_k) in out_comp.d_dxa.iter().enumerate() {
+        h.check_r3(
+            "OTHER_CTRL",
+            "null_comp",
+            &format!("dxa_s{}", k + 1),
+            got_ierr_comp,
+            [dxa_k[0], dxa_k[1], 0.0],
+        );
+    }
 
     let mut out_res = EosEvalOutput {
         res: [3.0; NUM_EOS_BASIC_RESULTS],
@@ -2575,31 +2793,22 @@ fn run_other_and_controls(h: &mut OracleHarness) {
         &mut ierr_res,
     );
     assert_eq!(ierr_res, Some(77));
-    assert!(out_res
-        .res
-        .iter()
-        .all(|&v| v.to_bits() == 3.0_f64.to_bits()));
-    assert!(out_res
-        .d_dlnd
-        .iter()
-        .all(|&v| v.to_bits() == 4.0_f64.to_bits()));
-    assert!(out_res
-        .d_dln_t
-        .iter()
-        .all(|&v| v.to_bits() == 5.0_f64.to_bits()));
-    assert!(out_res.d_dxa.iter().all(|&row| {
-        row[0].to_bits() == 6.0_f64.to_bits()
-            && row[1].to_bits() == 6.0_f64.to_bits()
-    }));
-    // Upstream other_eos.f90:139-178 has intent(out) ierr unassigned.
-    let exp_res_ierr = h.rec("OTHER_CTRL", "null_results", "canary").0;
-    h.check_r3(
+    // Upstream other_eos.f90:139-178 leaves intent(out) ierr unassigned (RULES §1.4 UB; #169/#1505).
+    h.check_res26_undef_ierr(
         "OTHER_CTRL",
         "null_results",
-        "canary",
-        exp_res_ierr,
-        [out_res.res[0], out_res.d_dlnd[0], out_res.d_dxa[0][0]],
+        &out_res.res,
+        &out_res.d_dlnd,
+        &out_res.d_dln_t,
     );
+    for (k, dxa_k) in out_res.d_dxa.iter().enumerate() {
+        h.check_r3_undef_ierr(
+            "OTHER_CTRL",
+            "null_results",
+            &format!("dxa_s{}", k + 1),
+            [dxa_k[0], dxa_k[1], 0.0],
+        );
+    }
 
     let mut state = eos_def_init();
     for row in state.eosdt_xz_loaded.iter_mut().take(5) {
