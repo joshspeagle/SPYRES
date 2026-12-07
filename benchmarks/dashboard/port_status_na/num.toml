@@ -180,3 +180,156 @@ first = 292
 last = 316
 category = "fortran_mem"
 reason = "Computes Fortran liwork and lwork workspace lengths for rose2; rosenbrock.rs allocates Vec buffers internally."
+
+[[na]]
+upstream_path = "num/private/mod_newton.f90"
+routine = "bad_isize"
+parent = "do_newton_wrapper"
+first = 214
+last = 222
+category = "dead_code"
+reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+
+[[na]]
+upstream_path = "num/private/mod_newton.f90"
+routine = "bad_size"
+parent = "do_newton_wrapper"
+first = 224
+last = 232
+category = "dead_code"
+reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+
+[[na]]
+upstream_path = "num/private/mod_newton.f90"
+routine = "bad_size_dble"
+parent = "do_newton_wrapper"
+first = 234
+last = 242
+category = "dead_code"
+reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+
+[[na]]
+upstream_path = "num/private/mod_newton.f90"
+routine = "bad_sizes"
+parent = "do_newton_wrapper"
+first = 244
+last = 252
+category = "dead_code"
+reason = "Contained size-check function that do_newton_wrapper never calls; it only sets ierr and returns."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "set_primaries"
+parent = ""
+first = 14
+last = 22
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "set_secondaries"
+parent = ""
+first = 53
+last = 60
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "set_xscale"
+parent = ""
+first = 74
+last = 85
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "sizeB"
+parent = ""
+first = 90
+last = 103
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "Bdomain"
+parent = ""
+first = 109
+last = 118
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "xdomain"
+parent = ""
+first = 125
+last = 133
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "eval_equations"
+parent = ""
+first = 147
+last = 155
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "size_equ"
+parent = ""
+first = 159
+last = 171
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "inspectB"
+parent = ""
+first = 176
+last = 184
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "enter_setmatrix"
+parent = ""
+first = 204
+last = 216
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "exit_setmatrix"
+parent = ""
+first = 222
+last = 234
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "failed_in_setmatrix"
+parent = ""
+first = 239
+last = 246
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/newton_procs.dek"
+routine = "force_another_iteration"
+parent = ""
+first = 250
+last = 260
+category = "stub"
+reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."

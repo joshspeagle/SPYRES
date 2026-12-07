@@ -119,8 +119,30 @@ module = "num"
 upstream_lines = 1536
 upstream_sha256 = "cf5de4c774368d2acb2e614767eb6dad818ebfcc3c31510ff11510e5cb2f00a7"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/newton.rs"]
-notes = "Simplified Armijo damped-Newton stand-in in newton.rs; mod_newton.f90 primaries/secondaries/xscale/domain/cubic-line-search unported."
+spyres_files = ["crates/spyres-num/src/mod_newton.rs"]
+notes = "Verbatim port in mod_newton.rs with work/iwork layout, three matrix types and overlay_AF; set_param_defaults and pointers are inlined into do_newton; bad_isize, bad_size, bad_size_dble and bad_sizes are never called upstream (N/A). The stand-in newton.rs is a departure kept until its callers move (see issue 1301). Uses 1-based work/iwork indices from num_def; no oracle yet."
+
+[files.routine_map]
+"do_newton" = "crates/spyres-num/src/mod_newton.rs::do_newton"
+"do_newton::adjust_correction" = "crates/spyres-num/src/mod_newton.rs::Ctx::adjust_correction"
+"do_newton::apply_coeff" = "crates/spyres-num/src/mod_newton.rs::Ctx::apply_coeff"
+"do_newton::cleanup_after_setmatrix" = "crates/spyres-num/src/mod_newton.rs::Ctx::cleanup_after_setmatrix"
+"do_newton::do_enter_setmatrix" = "crates/spyres-num/src/mod_newton.rs::Ctx::do_enter_setmatrix"
+"do_newton::eval_f" = "crates/spyres-num/src/mod_newton.rs::Ctx::eval_f"
+"do_newton::eval_slope" = "crates/spyres-num/src/mod_newton.rs::Ctx::eval_slope"
+"do_newton::factor_mtx" = "crates/spyres-num/src/mod_newton.rs::Ctx::factor_mtx"
+"do_newton::get_message" = "crates/spyres-num/src/mod_newton.rs::Ctx::get_message"
+"do_newton::newton_core_dump" = "crates/spyres-num/src/mod_newton.rs::Ctx::newton_core_dump"
+"do_newton::oops" = "crates/spyres-num/src/mod_newton.rs::Ctx::oops"
+"do_newton::pointers" = "crates/spyres-num/src/mod_newton.rs::do_newton"
+"do_newton::set_param_defaults" = "crates/spyres-num/src/mod_newton.rs::do_newton"
+"do_newton::setequ" = "crates/spyres-num/src/mod_newton.rs::Ctx::setequ"
+"do_newton::setmatrix" = "crates/spyres-num/src/mod_newton.rs::Ctx::setmatrix"
+"do_newton::solve_equ" = "crates/spyres-num/src/mod_newton.rs::Ctx::solve_equ"
+"do_newton::solve_mtx" = "crates/spyres-num/src/mod_newton.rs::Ctx::solve_mtx"
+"do_newton::write_msg" = "crates/spyres-num/src/mod_newton.rs::Ctx::write_msg"
+"do_newton_wrapper" = "crates/spyres-num/src/mod_newton.rs::do_newton_wrapper"
+"get_newton_work_sizes" = "crates/spyres-num/src/mod_newton.rs::get_newton_work_sizes"
 
 [[files]]
 upstream_path = "num/private/mod_newuoa.f"
@@ -145,12 +167,25 @@ module = "num"
 upstream_lines = 160
 upstream_sha256 = "b72abf53588d0d54b038f2b5879abb7f8881dba020ab8a4fbe4d3614d3566822"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/search.rs"]
-routine_map_partial = ["sortp_dp"]
-notes = "qsort_index returns 0-based permutation via slice::sort_by with total_cmp instead of 1-based Fortran inline qsort; string sorts unported."
+spyres_files = ["crates/spyres-num/src/qsort.rs"]
+notes = "sortp_string, sortp_string_index and sortp_dp with their contained init/swap/rshift/less_than, over the verbatim qsort_inline template in qsort.rs; indices are 1-based i32 as upstream; no oracle yet."
 
 [files.routine_map]
-"sortp_dp" = "crates/spyres-num/src/search.rs::qsort_index"
+"sortp_dp" = "crates/spyres-num/src/qsort.rs::sortp_dp"
+"sortp_dp::init" = "crates/spyres-num/src/qsort.rs::IndexOps::init"
+"sortp_dp::less_than" = "crates/spyres-num/src/qsort.rs::IndexOps::less_than"
+"sortp_dp::rshift" = "crates/spyres-num/src/qsort.rs::IndexOps::rshift"
+"sortp_dp::swap" = "crates/spyres-num/src/qsort.rs::IndexOps::swap"
+"sortp_string" = "crates/spyres-num/src/qsort.rs::sortp_string"
+"sortp_string::init" = "crates/spyres-num/src/qsort.rs::IndexOps::init"
+"sortp_string::less_than" = "crates/spyres-num/src/qsort.rs::IndexOps::less_than"
+"sortp_string::rshift" = "crates/spyres-num/src/qsort.rs::IndexOps::rshift"
+"sortp_string::swap" = "crates/spyres-num/src/qsort.rs::IndexOps::swap"
+"sortp_string_index" = "crates/spyres-num/src/qsort.rs::sortp_string_index"
+"sortp_string_index::init" = "crates/spyres-num/src/qsort.rs::IndexOps::init"
+"sortp_string_index::less_than" = "crates/spyres-num/src/qsort.rs::IndexOps::less_than"
+"sortp_string_index::rshift" = "crates/spyres-num/src/qsort.rs::IndexOps::rshift"
+"sortp_string_index::swap" = "crates/spyres-num/src/qsort.rs::IndexOps::swap"
 
 [[files]]
 upstream_path = "num/private/mod_random.f90"
@@ -160,9 +195,10 @@ upstream_sha256 = "5bae0dd70ed8ea755d450f7fc4bb1130715c32be5402127b26ff67e446e32
 status = "partial"
 spyres_files = ["crates/spyres-num/src/simplex.rs"]
 routine_map_partial = ["i4_uniform", "perm_uniform"]
-notes = "i4_uniform, perm_uniform, and r8_uniform_01 LCG PRNG helpers ported in simplex.rs; wall-clock get_seed unported."
+notes = "i4_uniform, perm_uniform, r8_uniform_01 and get_seed ported in simplex.rs; get_seed takes the date_and_time values array from the caller instead of reading the clock, so it is a pure function."
 
 [files.routine_map]
+"get_seed" = "crates/spyres-num/src/simplex.rs::get_seed"
 "i4_uniform" = "crates/spyres-num/src/simplex.rs::i4_uniform"
 "perm_uniform" = "crates/spyres-num/src/simplex.rs::perm_uniform"
 "r8_uniform_01" = "crates/spyres-num/src/simplex.rs::r8_uniform_01"
@@ -175,10 +211,11 @@ upstream_sha256 = "797a6faadefd27f3d92ecc582f8fdec43e10848f382a97075cd03f5a8d6d5
 status = "partial"
 spyres_files = ["crates/spyres-num/src/root.rs"]
 routine_map_partial = ["do_look_for_brackets"]
-notes = "Core 1D bracketing and Brent-Newton safe root helpers ported in root.rs; do_safe_root dispatcher omitted in favor of split functions; do_look_for_brackets returns Err(NumError::ConvergenceFailed) at i>=31 under #169 (deferred #669) vs upstream 32-bit 2**i wrap."
+notes = "Core 1D bracketing and Brent-Newton safe root helpers and the do_safe_root dispatcher in root.rs; do_look_for_brackets returns Err(NumError::ConvergenceFailed) at i>=31 under #169 (deferred #669) vs upstream 32-bit 2**i wrap."
 
 [files.routine_map]
 "do_look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
+"do_safe_root" = "crates/spyres-num/src/root.rs::do_safe_root"
 "do_safe_root_with_brackets" = "crates/spyres-num/src/root.rs::safe_root_with_brackets"
 "do_safe_root_with_guess" = "crates/spyres-num/src/root.rs::safe_root_with_guess"
 
@@ -256,16 +293,24 @@ upstream_path = "num/private/mod_solout_root.f90"
 module = "num"
 upstream_lines = 248
 upstream_sha256 = "033229e299eeeedbfebc334da9e1af3839a44f59cd1279862cb0c88f5256f3e7"
-status = "absent"
-notes = "ODE solout zero-crossing root finder (do_solout_root, do_solout_brackets); unported in spyres-num."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/solout_root.rs"]
+notes = "do_solout_root with its contained eval_xm and get_y inlined, and do_solout_brackets, in solout_root.rs; no oracle yet."
+
+[files.routine_map]
+"do_solout_brackets" = "crates/spyres-num/src/solout_root.rs::do_solout_brackets"
+"do_solout_root" = "crates/spyres-num/src/solout_root.rs::do_solout_root"
+"do_solout_root::eval_xm" = "crates/spyres-num/src/solout_root.rs::do_solout_root"
+"do_solout_root::get_y" = "crates/spyres-num/src/solout_root.rs::do_solout_root"
 
 [[files]]
 upstream_path = "num/private/qsort_inline.inc"
 module = "num"
 upstream_lines = 194
 upstream_sha256 = "1ee57107400057a6fcb646d49900efe550cb1ffdf19422fbe3f0e11954d364f8"
-status = "absent"
-notes = "Inline Fortran template included by mod_qsort.f90; Rust uses slice::sort_by in search.rs."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/qsort.rs"]
+notes = "Inline template included by mod_qsort.f90, ported as qsort_inline over the QsortOps trait in qsort.rs (threshold 10, stack 32 as upstream)."
 
 [[files]]
 upstream_path = "num/private/rodas_args.dek"
@@ -306,20 +351,25 @@ upstream_lines = 285
 upstream_sha256 = "b7e88113362ad35056b9c5c0d69aef4d8f1a325da700e458245951a08e1cdb8e"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/accurate_sum.rs"]
-notes = "Neumaier AccurateReal arithmetic ported in accurate_sum.rs; reverse-operand Quad lhs helpers (add/mult/lt/gt/set_num) unported; set_acc_acc is N/A."
+notes = "Neumaier AccurateReal arithmetic in accurate_sum.rs, including the reverse-operand Quad helpers (add/mult/lt/gt/set_num); set_acc_acc is N/A; no oracle yet."
 
 [files.routine_map]
 "acc_greater_than_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::gt"
 "acc_less_than_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::lt"
 "add_accurate_real" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::add"
 "add_accurate_real_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::add"
+"add_accurate_real_num_rev" = "crates/spyres-num/src/accurate_sum.rs::add_accurate_real_num_rev"
 "div_acc_acc" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::div"
 "div_acc_real" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::div"
 "div_real_acc" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::rdiv"
 "mult_acc_acc" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::mul"
 "mult_acc_real" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::mul"
+"mult_real_acc" = "crates/spyres-num/src/accurate_sum.rs::mult_real_acc"
 "neumaier_sum" = "crates/spyres-num/src/accurate_sum.rs::neumaier_sum_qp"
+"num_greater_than_acc" = "crates/spyres-num/src/accurate_sum.rs::num_greater_than_acc"
+"num_less_than_acc" = "crates/spyres-num/src/accurate_sum.rs::num_less_than_acc"
 "set_accurate_real_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::from_quad"
+"set_num_accurate_real" = "crates/spyres-num/src/accurate_sum.rs::set_num_accurate_real"
 "sub_accurate_real" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::sub"
 "sub_accurate_real_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::sub"
 "sub_accurate_real_num_rev" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::rsub"
@@ -330,16 +380,44 @@ upstream_path = "num/public/accurate_sum_auto_diff_star_order1.f90"
 module = "num"
 upstream_lines = 325
 upstream_sha256 = "16cceb812f4372c7fbb1e50689b1a1fed885826d3e17c9d7b5c43ba447a26c39"
-status = "absent"
-notes = "Auto-diff order-1 Neumaier compensated arithmetic (25 routines); unported (momentum.rs uses zero compensator)."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/accurate_sum_order1.rs"]
+notes = "Neumaier compensated AccurateAdr arithmetic in accurate_sum_order1.rs; set_acc_acc is N/A. mult_acc_rdp reproduces an upstream bug (it multiplies by op1 itself, not op2) per the verbatim-first rule; no oracle yet."
+
+[files.routine_map]
+"acc_greater_than_adr" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::acc_greater_than_adr"
+"acc_less_than_adr" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::acc_less_than_adr"
+"add_acc_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::add"
+"add_acc_adr" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::add"
+"add_adr_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::add_adr_acc"
+"div_acc_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::div"
+"div_acc_adr" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::div"
+"div_acc_rdp" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::div"
+"div_adr_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::div_adr_acc"
+"div_rdp_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::div_rdp_acc"
+"mult_acc_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::mul"
+"mult_acc_adr" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::mul"
+"mult_acc_rdp" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::mult_acc_rdp"
+"mult_adr_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::mult_adr_acc"
+"mult_rdp_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::mult_rdp_acc"
+"neumaier_sum" = "crates/spyres-num/src/accurate_sum_order1.rs::neumaier_sum"
+"num_greater_than_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::num_greater_than_acc"
+"num_less_than_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::num_less_than_acc"
+"set_acc_adr" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::set_acc_adr"
+"set_adr_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::set_adr_acc"
+"sub_acc_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::sub"
+"sub_acc_adr" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::sub"
+"sub_adr_acc" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::sub_adr_acc"
+"value" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::value"
 
 [[files]]
 upstream_path = "num/public/newton_procs.dek"
 module = "num"
 upstream_lines = 260
 upstream_sha256 = "719c78203f79438acb4955b8ee4b43a311e2c2254991373a00ed1593ee1bf065"
-status = "absent"
-notes = "Fortran callback procedure interfaces (13 specs) for mod_newton.f90; newton.rs uses Rust FnMut closures."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/mod_newton.rs"]
+notes = "Interface declarations only (13 callback specs); the NewtonProcs trait in mod_newton.rs is their Rust form, so each is N/A (stub)."
 
 [[files]]
 upstream_path = "num/public/num_binary_search.dek"
@@ -348,10 +426,12 @@ upstream_lines = 259
 upstream_sha256 = "aa04c7f457f5bd9d36fe9f2de62ed3d97707d86ae7a91313e9222de786644b03"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/search.rs"]
-notes = "f64 binary_search_1based matches num_binary_search.dek verbatim (#1117), with 0-based Option wrapper binary_search; single- and quad-precision variants unported."
+notes = "f64 binary_search_1based matches num_binary_search.dek verbatim (#1117), with a 0-based Option wrapper binary_search; single- and quad-precision variants share the generic body; no oracle yet."
 
 [files.routine_map]
 "binary_search" = "crates/spyres-num/src/search.rs::binary_search+binary_search_1based"
+"binary_search_qp" = "crates/spyres-num/src/search.rs::binary_search_qp"
+"binary_search_sg" = "crates/spyres-num/src/search.rs::binary_search_sg"
 
 [[files]]
 upstream_path = "num/public/num_bobyqa.dek"
@@ -504,13 +584,9 @@ module = "num"
 upstream_lines = 626
 upstream_sha256 = "f64e090c1f634cdd3eaabe42bf797727dd62f5feb51d12fee473d3d05d234672"
 status = "partial"
-spyres_files = [
-  "crates/spyres-num/src/quadrature.rs",
-  "crates/spyres-num/src/search.rs",
-  "crates/spyres-num/src/simplex.rs",
-]
-routine_map_partial = ["find0_quadratic", "get_i4_uniform", "get_perm_uniform", "integrate", "linear_interp", "qsort", "two_piece_linear_coeffs"]
-notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns 0-based permutation); 8 null_* stubs are N/A; string sorts and get_seed unported; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under #169 (deferred #696) vs upstream unset ierr=0."
+spyres_files = ["crates/spyres-num/src/quadrature.rs", "crates/spyres-num/src/search.rs", "crates/spyres-num/src/simplex.rs"]
+routine_map_partial = ["find0_quadratic", "get_i4_uniform", "get_perm_uniform", "integrate", "linear_interp", "two_piece_linear_coeffs"]
+notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies atol/rtol with depth<=55; qsort returns a 0-based permutation of the verbatim sortp_dp); 8 null_* stubs are N/A; find0_quadratic enforces extra bracketing; get_i4_uniform uses f64 floor vs f32 nint; get_perm_uniform drops base=0; linear_interp uses f64::midpoint on x2==x1 avoiding (y1+y2)/2.0 overflow; two_piece_linear_coeffs returns Err on NaN x under #169 (deferred #696) vs upstream unset ierr=0."
 
 [files.routine_map]
 "find0" = "crates/spyres-num/src/search.rs::find0"
@@ -519,9 +595,12 @@ notes = "10 search/interp/PRNG/quadrature routines ported (integrate unifies ato
 "get_dp_uniform_01" = "crates/spyres-num/src/simplex.rs::r8_uniform_01"
 "get_i4_uniform" = "crates/spyres-num/src/simplex.rs::i4_uniform"
 "get_perm_uniform" = "crates/spyres-num/src/simplex.rs::perm_uniform"
+"get_seed_for_random" = "crates/spyres-num/src/simplex.rs::get_seed_for_random"
 "integrate" = "crates/spyres-num/src/quadrature.rs::integrate"
 "linear_interp" = "crates/spyres-num/src/search.rs::linear_interp"
 "qsort" = "crates/spyres-num/src/search.rs::qsort_index"
+"qsort_string_index" = "crates/spyres-num/src/search.rs::qsort_string_index"
+"qsort_strings" = "crates/spyres-num/src/search.rs::qsort_strings"
 "two_piece_linear_coeffs" = "crates/spyres-num/src/search.rs::two_piece_linear_coeffs"
 
 [[files]]
@@ -538,8 +617,24 @@ module = "num"
 upstream_lines = 322
 upstream_sha256 = "8d664f8a2d7278b09bfe35b8d92cbd5cacd82c294a8e14c43d355a3487f94f65"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/newton.rs"]
-notes = "newton.rs exposes a simplified NewtonConfig stand-in API rather than MESA's newton wrapper and default_* hooks."
+spyres_files = ["crates/spyres-num/src/mod_newton.rs"]
+notes = "newton forwards to do_newton_wrapper (mod_newton.rs); the 13 default_* procedures are the default trait methods of NewtonProcs; no oracle yet."
+
+[files.routine_map]
+"default_Bdomain" = "crates/spyres-num/src/mod_newton.rs::default_bdomain"
+"default_enter_setmatrix" = "crates/spyres-num/src/mod_newton.rs::default_enter_setmatrix"
+"default_exit_setmatrix" = "crates/spyres-num/src/mod_newton.rs::default_exit_setmatrix"
+"default_failed_in_setmatrix" = "crates/spyres-num/src/mod_newton.rs::default_failed_in_setmatrix"
+"default_force_another_iter" = "crates/spyres-num/src/mod_newton.rs::default_force_another_iter"
+"default_inspectB" = "crates/spyres-num/src/mod_newton.rs::default_inspect_b"
+"default_set_primaries" = "crates/spyres-num/src/mod_newton.rs::default_set_primaries"
+"default_set_secondaries" = "crates/spyres-num/src/mod_newton.rs::default_set_secondaries"
+"default_set_xscale" = "crates/spyres-num/src/mod_newton.rs::default_set_xscale"
+"default_sizeB" = "crates/spyres-num/src/mod_newton.rs::default_size_b"
+"default_size_equ" = "crates/spyres-num/src/mod_newton.rs::default_size_equ"
+"default_xdomain" = "crates/spyres-num/src/mod_newton.rs::default_xdomain"
+"newton" = "crates/spyres-num/src/mod_newton.rs::do_newton_wrapper"
+"newton_work_sizes" = "crates/spyres-num/src/mod_newton.rs::newton_work_sizes"
 
 [[files]]
 upstream_path = "num/public/num_newuoa.dek"
@@ -702,12 +797,14 @@ upstream_sha256 = "c2ba456234ab2291d34ec5f042ad0cf126bdc440a5c4659bd695e8815eb5c
 status = "partial"
 spyres_files = ["crates/spyres-num/src/root.rs"]
 routine_map_partial = ["look_for_brackets"]
-notes = "Root wrappers ported in root.rs; thin arg_not_provided aliases safe_root and safe_root_with_initial_guess subsumed by split functions; look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, #169)."
+notes = "Root wrappers ported in root.rs, including safe_root and safe_root_with_initial_guess (guess -9d99, tolerance 1d-14 as upstream); look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, #169)."
 
 [files.routine_map]
 "look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
+"safe_root" = "crates/spyres-num/src/root.rs::safe_root"
 "safe_root_with_brackets" = "crates/spyres-num/src/root.rs::safe_root_with_brackets"
 "safe_root_with_guess" = "crates/spyres-num/src/root.rs::safe_root_with_guess"
+"safe_root_with_initial_guess" = "crates/spyres-num/src/root.rs::safe_root_with_initial_guess"
 "safe_root_without_brackets" = "crates/spyres-num/src/root.rs::safe_root_without_brackets"
 
 [[files]]
@@ -769,8 +866,14 @@ upstream_path = "num/public/num_solout_root.dek"
 module = "num"
 upstream_lines = 85
 upstream_sha256 = "534e82219777165e35fb9cb8c3043f90df8c066ff9391635d3498477ca717ed8"
-status = "absent"
-notes = "Public wrappers for ODE solout root-finding (solout_root, solout_root_with_initial_guess, look_for_solout_brackets); unported in spyres-num."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/solout_root.rs"]
+notes = "solout_root, solout_root_with_initial_guess and look_for_solout_brackets in solout_root.rs; no oracle yet."
+
+[files.routine_map]
+"look_for_solout_brackets" = "crates/spyres-num/src/solout_root.rs::look_for_solout_brackets"
+"solout_root" = "crates/spyres-num/src/solout_root.rs::solout_root"
+"solout_root_with_initial_guess" = "crates/spyres-num/src/solout_root.rs::solout_root_with_initial_guess"
 
 [[files]]
 upstream_path = "num/public/num_solout_root_fcn.dek"
