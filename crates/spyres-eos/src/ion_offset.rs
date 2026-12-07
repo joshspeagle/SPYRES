@@ -103,7 +103,9 @@ pub fn compute_ion_offset(
     }
     let catalog = NuclideCatalog::builtin_ref();
     let mut norm = 0.0_f64;
-    for (&xk, &cid) in xa.iter().zip(chem_id.iter()) {
+    let mut ya = vec![0.0_f64; xa.len()];
+    let mut z_vals = vec![0_usize; xa.len()];
+    for (idx, (&xk, &cid)) in xa.iter().zip(chem_id.iter()).enumerate() {
         let entry =
             catalog
                 .get_by_id(cid)
@@ -111,18 +113,40 @@ pub fn compute_ion_offset(
                     context: "compute_ion_offset",
                     detail: format!("unknown chem_id {cid}"),
                 })?;
-        norm += xk / (entry.z_plus_n as f64);
+        z_vals[idx] = entry.z;
+        let yak = xk / (entry.z_plus_n as f64);
+        ya[idx] = yak;
+        norm += yak;
+    }
+    for yak in &mut ya {
+        *yak /= norm;
     }
     let mut offset_ev = 0.0_f64;
-    for (&xk, &cid) in xa.iter().zip(chem_id.iter()) {
-        if let Some(entry) = catalog.get_by_id(cid) {
-            if (1..=28).contains(&entry.z) {
-                let ya_k = xk / (entry.z_plus_n as f64);
-                // Reproduces eos/private/ion_offset.f90:67-77 (see #192).
-                offset_ev +=
-                    NIST_IONIZATION_TABLE_EV[entry.z - 1] * (ya_k / norm);
-            }
+    for (&zk, &yak) in z_vals.iter().zip(ya.iter()) {
+        if (1..=28).contains(&zk) {
+            // Reproduces eos/private/ion_offset.f90:67-77 (see #192).
+            offset_ev += NIST_IONIZATION_TABLE_EV[zk - 1] * yak;
         }
     }
     Ok(offset_ev * EV2ERG / AMU)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{compute_ion_offset, compute_ion_offset_from_za};
+    use spyres_chem::NuclideCatalog;
+
+    #[test]
+    fn test_compute_ion_offset_verbatim_order_and_bounds() {
+        let cat = NuclideCatalog::builtin();
+        let ih1 = cat.get_by_name("h1").expect("h1").chem_id;
+        let ihe4 = cat.get_by_name("he4").expect("he4").chem_id;
+        let xa = [0.7, 0.3];
+        let cids = [ih1, ihe4];
+        let got = compute_ion_offset(&xa, &cids).expect("valid mixture");
+        let ref_za = compute_ion_offset_from_za(&xa, &[1, 2], &[1.0, 4.0]);
+        assert_eq!(got.to_bits(), ref_za.to_bits());
+        assert!(compute_ion_offset(&xa, &[ih1]).is_err());
+        assert!(compute_ion_offset(&[1.0], &[usize::MAX]).is_err());
+    }
 }

@@ -59,24 +59,11 @@ impl Default for HelmConfig {
 }
 
 /// Evaluates the raw 409-element `HELM` result vector (`helmeos2` in
-/// `eos/private/helm.f90`).
-///
-/// # Arguments
-/// * `table` - Reference to the [`HelmTable`].
-/// * `temp_in` - Temperature $T$ ($\mathrm{K}$).
-/// * `log_temp_in` - $\log_{10}(T/\mathrm{K})$.
-/// * `den_in` - Mass density $\rho$ ($\mathrm{g\,cm^{-3}}$).
-/// * `log_den_in` - $\log_{10}(\rho/\mathrm{g\,cm^{-3}})$.
-/// * `abar` - Mean atomic weight $\bar{A}$ ($\mathrm{g\,mol^{-1}}$).
-/// * `zbar` - Mean ionic charge $\bar{Z}$ ($e$).
-/// * `config` - [`HelmConfig`] options.
-///
-/// # Returns
-/// `(helm_res, off_table)` on success.
+/// `eos/private/helm.f90:37-69`) by delegating directly to [`helmeos2aux`].
 ///
 /// # Errors
-/// Returns `Err(ierr)` if out of bounds or thermodynamically inconsistent
-/// (`gam1_gas < 0`, gas/total `dfk < 0`, or non-finite `gam3`).
+/// Returns `Err(ierr)` if out of bounds (`1`) or thermodynamically inconsistent
+/// (`-1`: `gam1_gas < 0`, gas/total `dfk < 0`, or non-finite `gam3`).
 #[allow(clippy::too_many_arguments)]
 pub fn helmeos2(
     table: &HelmTable,
@@ -88,14 +75,40 @@ pub fn helmeos2(
     zbar: f64,
     config: &HelmConfig,
 ) -> Result<([f64; NUM_HELM_RESULTS], bool), i32> {
-    let zbar_valid = if config.include_elec_pos {
-        zbar > 0.0
-    } else {
-        zbar >= 0.0
-    };
-    if !(abar > 0.0 && zbar_valid && temp_in > 0.0 && den_in > 0.0) {
-        return Err(1);
-    }
+    let mut res = [0.0_f64; NUM_HELM_RESULTS];
+    let off_table = helmeos2aux(
+        table,
+        temp_in,
+        log_temp_in,
+        den_in,
+        log_den_in,
+        abar,
+        zbar,
+        config,
+        &mut res,
+    )?;
+    Ok((res, off_table))
+}
+
+/// Core `HELM` evaluator (`helmeos2aux` in `eos/private/helm.f90:72-303`)
+/// mutating `helm_res` in place and respecting
+/// `table.with_coulomb_corrections` and `table.{templo,temphi,denlo,denhi}`.
+///
+/// # Errors
+/// Returns `Err(ierr)` if out of bounds (`1`) or thermodynamically inconsistent
+/// (`-1`).
+#[allow(clippy::too_many_arguments)]
+pub fn helmeos2aux(
+    table: &HelmTable,
+    temp_in: f64,
+    log_temp_in: f64,
+    den_in: f64,
+    log_den_in: f64,
+    abar: f64,
+    zbar: f64,
+    config: &HelmConfig,
+    helm_res: &mut [f64; NUM_HELM_RESULTS],
+) -> Result<bool, i32> {
     let ytot1 = 1.0 / abar;
     let ye = ytot1 * zbar;
 
@@ -108,17 +121,21 @@ pub fn helmeos2(
     let _ = log_den_in;
     let off_table = false;
 
-    if config.include_elec_pos {
-        let templo = 1.0e3;
-        let temphi = 1.0e13;
-        let denlo = 1.0e-12;
-        let denhi = 1.0e15;
+    let skip_elec_pos = !config.include_elec_pos;
+    if !skip_elec_pos {
         // Upstream never clips and never sets `off_table`: the
         // `clip_to_table_boundaries` argument is unused, and an out-of-range
         // point returns `ierr = 1` (`eos/private/helm.f90:192-212`).
-        if temp < templo || din < denlo || temp > temphi || din > denhi {
+        if temp < table.templo
+            || din < table.denlo
+            || temp > table.temphi
+            || din > table.denhi
+        {
             return Err(1);
         }
+    }
+    if abar < 0.0 {
+        return Err(1);
     }
 
     let (prad, erad, srad) =
@@ -134,25 +151,26 @@ pub fn helmeos2(
         config.include_elec_pos,
     )?;
 
-    let (pcoul, ecoul, scoul, plasg) = if config.include_elec_pos {
-        eval_helm_coulomb(
-            temp,
-            den,
-            abar,
-            zbar,
-            &xni,
-            &pion,
-            config.coulomb_temp_cut,
-            config.coulomb_den_cut,
-        )?
-    } else {
-        (
-            HelmThermoVar::default(),
-            HelmThermoVar::default(),
-            HelmThermoVar::default(),
-            0.0,
-        )
-    };
+    let (pcoul, ecoul, scoul, plasg) =
+        if table.with_coulomb_corrections && !skip_elec_pos {
+            eval_helm_coulomb(
+                temp,
+                den,
+                abar,
+                zbar,
+                &xni,
+                &pion,
+                config.coulomb_temp_cut,
+                config.coulomb_den_cut,
+            )?
+        } else {
+            (
+                HelmThermoVar::default(),
+                HelmThermoVar::default(),
+                HelmThermoVar::default(),
+                0.0,
+            )
+        };
 
     let pgas = pion.add(&pele).add(&pcoul);
     let egas = eion.add(&eele).add(&ecoul);
@@ -165,13 +183,13 @@ pub fn helmeos2(
     let ener = erad.add(&egas);
     let entr = srad.add(&sgas);
 
-    let mut res = [0.0_f64; NUM_HELM_RESULTS];
     store_gammas_and_results(
         temp, den, &pres, &ener, &entr, &pgas, &egas, &sgas, &prad, &erad,
-        &srad, &etaele, &xni, &xnefer, plasg, &mut res,
+        &srad, &etaele, &xni, &xnefer, plasg, helm_res,
     )?;
-    // Upstream `helm.f90:296` leaves `helm_res(h_crp:h_valid) = 0`.
-    Ok((res, off_table))
+    // Upstream `eos/private/helm.f90:296` leaves `helm_res(h_crp:h_valid) = 0`.
+    helm_res[393..H_VALID].fill(0.0);
+    Ok(off_table)
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -403,6 +421,55 @@ fn store_gammas_and_results(
     Ok(())
 }
 
+/// Evaluates `Get_HELM_Results` (`eos/private/eos_helm_eval.f90:313-359`)
+/// verbatim into caller-supplied `helm_res`, returning `Ok(off_table)` or raw
+/// upstream `Err(ierr)` (`-2`, `-3`, or `helmeos2` error code) after setting
+/// `helm_res[H_VALID - 1] = 1.0`.
+#[allow(clippy::too_many_arguments)]
+pub fn get_helm_results_into(
+    table: &HelmTable,
+    abar: f64,
+    zbar: f64,
+    rho_in: Option<f64>,
+    log_rho_in: Option<f64>,
+    t_in: Option<f64>,
+    log_t_in: Option<f64>,
+    config: &HelmConfig,
+    helm_res: &mut [f64; NUM_HELM_RESULTS],
+) -> Result<bool, i32> {
+    let t = match (t_in, log_t_in) {
+        (Some(t), _) => t,
+        (None, Some(lt)) => spyres_math::exp10(lt),
+        (None, None) => return Err(-2),
+    };
+    let log_t = log_t_in.unwrap_or_else(|| spyres_math::log10(t));
+
+    let rho = match (rho_in, log_rho_in) {
+        (Some(r), _) => r,
+        (None, Some(lr)) => spyres_math::exp10(lr),
+        (None, None) => return Err(-3),
+    };
+    let log_rho = log_rho_in.unwrap_or_else(|| spyres_math::log10(rho));
+
+    let clipped_cfg = HelmConfig {
+        clip_to_table_boundaries: true,
+        ..*config
+    };
+    let res = helmeos2aux(
+        table,
+        t,
+        log_t,
+        rho,
+        log_rho,
+        abar,
+        zbar,
+        &clipped_cfg,
+        helm_res,
+    );
+    helm_res[H_VALID - 1] = 1.0;
+    res
+}
+
 /// Evaluates `HELM` directly with optional linear/log10 `rho` and `t` arguments
 /// (`Get_HELM_Results` in `eos/private/eos_helm_eval.f90:313-359`).
 #[allow(clippy::too_many_arguments)]
@@ -416,44 +483,24 @@ pub fn get_helm_results(
     log_t_in: Option<f64>,
     config: &HelmConfig,
 ) -> Result<([f64; NUM_HELM_RESULTS], bool), EosError> {
-    let t = match (t_in, log_t_in) {
-        (Some(t), _) => t,
-        (None, Some(lt)) => spyres_math::exp10(lt),
-        (None, None) => {
-            return Err(EosError::InvalidState {
-                context: "get_helm_results",
-                detail: "both T and log10(T) omitted (ierr=-2)".to_string(),
-            });
-        }
-    };
-    let log_t = log_t_in.unwrap_or_else(|| spyres_math::log10(t));
-
-    let rho = match (rho_in, log_rho_in) {
-        (Some(r), _) => r,
-        (None, Some(lr)) => spyres_math::exp10(lr),
-        (None, None) => {
-            return Err(EosError::InvalidState {
-                context: "get_helm_results",
-                detail: "both Rho and log10(Rho) omitted (ierr=-3)".to_string(),
-            });
-        }
-    };
-    let log_rho = log_rho_in.unwrap_or_else(|| spyres_math::log10(rho));
-
-    let clipped_cfg = HelmConfig {
-        clip_to_table_boundaries: true,
-        ..*config
-    };
-    let (mut res, off_table) =
-        helmeos2(table, t, log_t, rho, log_rho, abar, zbar, &clipped_cfg)
-            .map_err(|code| EosError::OffTable {
-                context: "get_helm_results",
-                detail: format!(
-                    "helmeos2 returned ierr={code} at rho={rho:e}, T={t:e}"
-                ),
-            })?;
-    res[H_VALID - 1] = 1.0;
-    Ok((res, off_table))
+    let mut res = [0.0_f64; NUM_HELM_RESULTS];
+    match get_helm_results_into(
+        table, abar, zbar, rho_in, log_rho_in, t_in, log_t_in, config, &mut res,
+    ) {
+        Ok(off_table) => Ok((res, off_table)),
+        Err(-2) => Err(EosError::InvalidState {
+            context: "get_helm_results",
+            detail: "both T and log10(T) omitted (ierr=-2)".to_string(),
+        }),
+        Err(-3) => Err(EosError::InvalidState {
+            context: "get_helm_results",
+            detail: "both Rho and log10(Rho) omitted (ierr=-3)".to_string(),
+        }),
+        Err(code) => Err(EosError::OffTable {
+            context: "get_helm_results",
+            detail: format!("helmeos2 returned ierr={code}"),
+        }),
+    }
 }
 
 /// Public MESA wrapper matching `eos_get_helm_results`

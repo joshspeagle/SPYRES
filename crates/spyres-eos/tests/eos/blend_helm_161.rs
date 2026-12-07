@@ -66,7 +66,7 @@ fn test_gamma_de_matches_eosde_eval_fraction_log_e_and_entropy_guard() {
         assert_eq!(out.res[I_ETA], 0.0);
     }
 
-    // Negative/non-finite `entropy` clamps to `1e-99` (`eosde_eval.f90:65`).
+    // Negative/non-finite `entropy` clamps to `1e-99` (`eos/private/eosde_eval.f90:65`).
     let expected_ln_floor = log(1.0e-99_f64).to_bits();
     let neg_s = eos_gamma_de_get(abar, zbar, 1.0e100, 1.0e10, gamma);
     assert_eq!(neg_s.res[I_LN_S].to_bits(), expected_ln_floor);
@@ -189,7 +189,7 @@ fn test_cms_trapezoid_strict_boundaries_no_nan_and_ignores_z() {
     assert_eq!(dt_step, 0.0);
 
     // 3. Strict `<` boundary behavior at `x == min_all` and `x == max_all`,
-    //    plus `Z`-independence matching `eoscms_eval.f90:68-148`.
+    //    plus `Z`-independence matching `eos/private/eoscms_eval.f90:68-148`.
     let ramp_cfg = CmsConfig {
         max_z_for_all_cms: 0.02,
         max_z_for_any_cms: 0.04,
@@ -225,7 +225,7 @@ fn test_opal_scvh_z_blend_matches_eosdt_eval_1450_multiplicative_zfactor() {
     assert_eq!(dr0, 0.0);
     assert!((dt0 - 10.0).abs() < 1.0e-13);
 
-    // Upstream `eosdt_eval.f90:1450-1456` scales `alfa` by `zfactor = 0.5`.
+    // Upstream `eos/private/eosdt_eval.f90:1450-1456` scales `alfa` by `zfactor = 0.5`.
     let (az, drz, dtz) =
         get_opal_scvh_alfa_and_partials(&cfg, 7.55, 0.0, 0.0375)
             .expect("valid OPAL alfa at Z=0.0375");
@@ -617,4 +617,105 @@ fn test_pt_bounds_and_helm_wrappers() {
         &h1, 0.02, 0.70, 1.29, 1.10, 1.0e3, 1.0e7, false,
     );
     assert_eq!(c1, c2);
+}
+
+#[test]
+fn test_pr_b2_cms_skye_and_pt_into_wrappers() {
+    let ht = HelmTable::builtin().expect("builtin HELM table");
+    let cms_tables = spyres_eos::CmsTableSet::builtin();
+    let cms_cfg = CmsConfig::default();
+    let z_int = [1_usize, 2_usize];
+    let mut res = [99.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut dt = [88.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut dr = [77.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dxa = vec![[55.0_f64; NUM_EOS_BASIC_RESULTS]; 2];
+    let skip_cms = spyres_eos::get_cms_for_eosdt_full_dxa(
+        cms_tables, &cms_cfg, 0.70, 1.0e-3, -3.0, 1.0e5, 5.0, &z_int, &mut res,
+        &mut dr, &mut dt, &mut d_dxa,
+    )
+    .expect("get_cms_for_eosdt_full_dxa");
+    assert!(!skip_cms);
+    assert_eq!(res[spyres_eos::I_FRAC_CMS], 1.0);
+    assert_eq!(res[spyres_eos::I_FRAC_HELM], 0.0);
+    assert_eq!(res[spyres_eos::I_PHASE], 0.0);
+    assert_eq!(res[spyres_eos::I_LATENT_DDLNRHO], 0.0);
+    assert_ne!(d_dxa[0][I_LN_PGAS], 0.0);
+    assert!(d_dxa[1].iter().all(|&v| v == 0.0));
+
+    let skye_cfg = spyres_eos::SkyeConfig::default();
+    let xa = [0.5_f64, 0.5_f64];
+    let z = [6_usize, 8_usize];
+    let acmi = [12.0_f64, 16.0_f64];
+    let mut skye_out = EosEvalOutput::zeros(2);
+    skye_out.res[I_FRAC_HELM] = 0.25;
+    spyres_eos::skye_eos_into(
+        &skye_cfg,
+        ht,
+        1.0e7,
+        1.0e5,
+        13.714_285_7,
+        6.857_142_8,
+        &xa,
+        &z,
+        &acmi,
+        &acmi,
+        &mut skye_out,
+    )
+    .expect("skye_eos_into");
+    assert_eq!(skye_out.res[I_FRAC_HELM], 0.25);
+
+    let skip_skye = spyres_eos::get_skye_for_eosdt_into(
+        &skye_cfg,
+        ht,
+        1.0e7,
+        1.0e5,
+        13.714_285_7,
+        6.857_142_8,
+        &xa,
+        &z,
+        &acmi,
+        &acmi,
+        &mut skye_out,
+    )
+    .expect("get_skye_for_eosdt_into");
+    assert!(!skip_skye);
+    assert_eq!(skye_out.res[spyres_eos::I_FRAC_SKYE], 1.0);
+    assert_eq!(skye_out.res[I_FRAC_HELM], 0.0);
+
+    let cfg = EosConfig::default();
+    let pt = spyres_eos::get_eos_pt_results(
+        ht,
+        &[2_usize, 5_usize],
+        &[0.70, 0.30],
+        None,
+        Some(12.0),
+        None,
+        Some(6.0),
+        &cfg,
+    )
+    .expect("get_eos_pt_results");
+    assert!(pt.rho.is_finite() && pt.dln_rho_dln_pgas_const_t.is_finite());
+
+    let inv_t = spyres_eos::eos_pt_get_t_with_hooks(
+        ht,
+        &[2_usize, 5_usize],
+        &[0.70, 0.30],
+        12.0,
+        I_LN_E,
+        pt.eos.res[I_LN_E],
+        6.1,
+        None,
+        None,
+        None,
+        None,
+        1.0e-8,
+        1.0e-8,
+        30,
+        &cfg,
+        false,
+        false,
+        None,
+    )
+    .expect("eos_pt_get_t_with_hooks");
+    assert!((inv_t.log10_result - 6.0).abs() < 1.0e-8);
 }

@@ -4,7 +4,7 @@
 //! `get_FSCRliq8`, `load_eosPC_support_Info::failed`, `Read_Cache`, and
 //! `FITION9`).
 
-use std::io::{BufReader, Read};
+use std::io::{BufReader, BufWriter, Read, Write as _};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
@@ -13,7 +13,8 @@ use spyres_const::{LN10, ONE_SIXTH};
 use spyres_interp1d::interp_pm;
 use spyres_interp2d::{interp_mkbicub_db, BicubicBc};
 use spyres_math::{
-    atan, exp, exp10, log, numerics_mode, pow2, pow3, NumericsMode,
+    atan, exp, exp10, log, numerics_mode, pow2, pow3, str_to_double,
+    NumericsMode,
 };
 use spyres_utils::is_bad;
 
@@ -26,9 +27,9 @@ use crate::pc::fscrliq8_table::fscrliq8_table_point;
 use crate::types::EosError;
 
 /// Number of quantities stored in `FITION9` and `FSCRliq8` tables
-/// (`pc_support.f90:48`, `eos_def.f90:382`).
+/// (`eos/private/pc_support.f90:48`, `eos/public/eos_def.f90:382`).
 pub const NVALS_FITION9: usize = 6;
-/// Number of quantities stored in `FSCRliq8` tables (`pc_support.f90:48`).
+/// Number of quantities stored in `FSCRliq8` tables (`eos/private/pc_support.f90:48`).
 pub const NVALS_FSCRLIQ8: usize = 6;
 
 const FITION9_LOG_GAMI_MIN: f64 = -2.0;
@@ -423,6 +424,174 @@ pub fn read_pc_cache(
     Ok(())
 }
 
+fn write_fortran_record<W: std::io::Write>(
+    writer: &mut W,
+    data: &[u8],
+    context: &'static str,
+) -> Result<(), EosError> {
+    let len = (data.len() as u32).to_le_bytes();
+    let io_err = |e: std::io::Error| EosError::TableIo {
+        context,
+        detail: e.to_string(),
+    };
+    writer.write_all(&len).map_err(io_err)?;
+    writer.write_all(data).map_err(io_err)?;
+    writer.write_all(&len).map_err(io_err)?;
+    Ok(())
+}
+
+/// Writes an unformatted Fortran `.bin` `eosPC_support` cache file (`eos/private/pc_support.f90:778-789`).
+pub fn write_pc_cache(
+    fq: &PcSupportTable,
+    cache_fname: &Path,
+) -> Result<(), EosError> {
+    const CTX: &str = "pc_support::write_pc_cache";
+    if let Some(parent) = cache_fname.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| EosError::TableIo {
+            context: CTX,
+            detail: format!("{}: {e}", parent.display()),
+        })?;
+    }
+    let file =
+        std::fs::File::create(cache_fname).map_err(|e| EosError::TableIo {
+            context: CTX,
+            detail: format!("{}: {e}", cache_fname.display()),
+        })?;
+    let mut writer = BufWriter::with_capacity(256 * 1024, file);
+    let mut hdr = Vec::with_capacity(60);
+    hdr.extend_from_slice(&fq.zion.to_le_bytes());
+    hdr.extend_from_slice(&(fq.n_ln_game as i32).to_le_bytes());
+    hdr.extend_from_slice(&fq.ln_game_min.to_le_bytes());
+    hdr.extend_from_slice(&fq.ln_game_max.to_le_bytes());
+    hdr.extend_from_slice(&fq.dln_game.to_le_bytes());
+    hdr.extend_from_slice(&(fq.n_ln_rs as i32).to_le_bytes());
+    hdr.extend_from_slice(&fq.ln_rs_min.to_le_bytes());
+    hdr.extend_from_slice(&fq.ln_rs_max.to_le_bytes());
+    hdr.extend_from_slice(&fq.dln_rs.to_le_bytes());
+    write_fortran_record(&mut writer, &hdr, CTX)?;
+
+    let mut payload = Vec::with_capacity(fq.tbl1.len() * 8);
+    for &val in &fq.tbl1 {
+        payload.extend_from_slice(&val.to_le_bytes());
+    }
+    write_fortran_record(&mut writer, &payload, CTX)?;
+    writer.flush().map_err(|e| EosError::TableIo {
+        context: CTX,
+        detail: e.to_string(),
+    })
+}
+
+/// Zeroes any `NaN`/`Inf` entries in a `PC` bicubic moment buffer
+/// (`Check_Interpolation_Data`, `eos/private/pc_support.f90:800-813`).
+pub fn check_interpolation_data(tbl1: &mut [f64]) {
+    for val in tbl1.iter_mut() {
+        if is_bad(*val) {
+            *val = 0.0;
+        }
+    }
+}
+
+pub(crate) fn fit_pc_bicubic_slice(
+    ln_rs_grid: &[f64],
+    ln_game_grid: &[f64],
+    z_slice: &[f64],
+    context: &'static str,
+) -> Result<Vec<[f64; 4]>, EosError> {
+    let (coeffs, _, _) = interp_mkbicub_db(
+        ln_rs_grid,
+        ln_game_grid,
+        z_slice,
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+        BicubicBc::NotAKnot,
+        &[],
+    )
+    .map_err(|e| EosError::InvalidState {
+        context,
+        detail: format!("interp_mkbicub_db error: {e}"),
+    })?;
+    Ok(coeffs)
+}
+
+/// Constructs the flat `(4, nvals, n_ln_rs, n_ln_game)` `PC` bicubic moment
+/// array from raw variable grids (`Make_Interpolation_Data`,
+/// `eos/private/pc_support.f90:825-901`).
+pub fn make_interpolation_data(
+    nvals: usize,
+    ln_rs_grid: &[f64],
+    ln_game_grid: &[f64],
+    raw_vars: &[Vec<f64>],
+) -> Result<Vec<f64>, EosError> {
+    const CTX: &str = "Make_Interpolation_Data";
+    let n_ln_rs = ln_rs_grid.len();
+    let n_ln_game = ln_game_grid.len();
+    let ngrid = n_ln_rs * n_ln_game;
+    if raw_vars.len() != nvals {
+        return Err(EosError::InvalidState {
+            context: CTX,
+            detail: format!("raw_vars len {} != nvals {nvals}", raw_vars.len()),
+        });
+    }
+    let mut tbl1 = vec![0.0_f64; 4 * nvals * ngrid];
+    for (v, z_slice) in raw_vars.iter().enumerate() {
+        if z_slice.len() != ngrid {
+            return Err(EosError::InvalidState {
+                context: CTX,
+                detail: format!(
+                    "raw_vars[{v}] len {} != ngrid {ngrid}",
+                    z_slice.len()
+                ),
+            });
+        }
+        let coeffs =
+            fit_pc_bicubic_slice(ln_rs_grid, ln_game_grid, z_slice, CTX)?;
+        for i in 0..n_ln_rs {
+            for j in 0..n_ln_game {
+                let c4 = coeffs[i * n_ln_game + j];
+                let base = ((j * n_ln_rs + i) * nvals + v) * 4;
+                tbl1[base..base + 4].copy_from_slice(&c4);
+            }
+        }
+    }
+    Ok(tbl1)
+}
+
+pub(crate) fn build_pc_axis_grid(
+    n: usize,
+    min_v: f64,
+    max_v: f64,
+    dv: f64,
+) -> Vec<f64> {
+    let mut grid = vec![0.0_f64; n];
+    if n == 0 {
+        return grid;
+    }
+    grid[0] = min_v;
+    for i in 1..(n - 1) {
+        grid[i] = grid[i - 1] + dv;
+    }
+    grid[n - 1] = max_v;
+    grid
+}
+
+pub(crate) fn parse_line_doubles(
+    line: &str,
+    context: &'static str,
+) -> Result<Vec<f64>, EosError> {
+    line.split_whitespace()
+        .map(|tok| {
+            str_to_double(tok).map_err(|e| EosError::TableIo {
+                context,
+                detail: format!("bad float '{tok}': {e}"),
+            })
+        })
+        .collect()
+}
+
 static FSCRLIQ8_STRICT: OnceLock<Mutex<Vec<Option<PcSupportTable>>>> =
     OnceLock::new();
 static FSCRLIQ8_FAST: OnceLock<Mutex<Vec<Option<PcSupportTable>>>> =
@@ -440,19 +609,9 @@ fn build_fscrliq8_support_table(
     let ln_game_max = EXCOR7_LOG_GAME_MAX * LN10;
     let dln_game = EXCOR7_DLOG_GAME * LN10;
 
-    let mut ln_rs_grid = vec![0.0_f64; n_ln_rs];
-    ln_rs_grid[0] = ln_rs_min;
-    for i in 1..(n_ln_rs - 1) {
-        ln_rs_grid[i] = ln_rs_grid[i - 1] + dln_rs;
-    }
-    ln_rs_grid[n_ln_rs - 1] = ln_rs_max;
-
-    let mut ln_game_grid = vec![0.0_f64; n_ln_game];
-    ln_game_grid[0] = ln_game_min;
-    for j in 1..(n_ln_game - 1) {
-        ln_game_grid[j] = ln_game_grid[j - 1] + dln_game;
-    }
-    ln_game_grid[n_ln_game - 1] = ln_game_max;
+    let ln_rs_grid = build_pc_axis_grid(n_ln_rs, ln_rs_min, ln_rs_max, dln_rs);
+    let ln_game_grid =
+        build_pc_axis_grid(n_ln_game, ln_game_min, ln_game_max, dln_game);
 
     let game_vals: Vec<f64> = (0..n_ln_game)
         .map(|j| exp10(EXCOR7_LOG_GAME_MIN + (j as f64) * EXCOR7_DLOG_GAME))
@@ -472,38 +631,13 @@ fn build_fscrliq8_support_table(
         }
     }
 
-    let mut tbl1 = vec![0.0_f64; 4 * NVALS_FSCRLIQ8 * ngrid];
-    for (v, z_slice) in raw.iter().enumerate() {
-        let (coeffs, _, _) = interp_mkbicub_db(
-            &ln_rs_grid,
-            &ln_game_grid,
-            z_slice,
-            BicubicBc::NotAKnot,
-            &[],
-            BicubicBc::NotAKnot,
-            &[],
-            BicubicBc::NotAKnot,
-            &[],
-            BicubicBc::NotAKnot,
-            &[],
-        )
-        .map_err(|e| EosError::InvalidState {
-            context: "get_FSCRliq8",
-            detail: format!("interp_mkbicub_db error for var {v}: {e}"),
-        })?;
-        for i in 0..n_ln_rs {
-            for j in 0..n_ln_game {
-                let mut c4 = coeffs[i * n_ln_game + j];
-                for val in &mut c4 {
-                    if is_bad(*val) {
-                        *val = 0.0;
-                    }
-                }
-                let base = ((j * n_ln_rs + i) * NVALS_FSCRLIQ8 + v) * 4;
-                tbl1[base..base + 4].copy_from_slice(&c4);
-            }
-        }
-    }
+    let mut tbl1 = make_interpolation_data(
+        NVALS_FSCRLIQ8,
+        &ln_rs_grid,
+        &ln_game_grid,
+        &raw,
+    )?;
+    check_interpolation_data(&mut tbl1);
 
     Ok(PcSupportTable {
         zion: i_zion as i32,
@@ -720,9 +854,11 @@ pub fn get_fscrliq8(
 #[cfg(test)]
 mod tests {
     use super::{
-        fition9, get_fition9, get_fscrliq8, load_eos_pc_support_failed,
-        read_pc_cache, PcSupportTable,
+        check_interpolation_data, fition9, get_fition9, get_fscrliq8,
+        load_eos_pc_support_failed, make_interpolation_data, read_pc_cache,
+        PcSupportTable,
     };
+    use crate::pc::excor_table::load_eos_pc_support_info;
     use std::io::Write as _;
 
     fn write_rec(buf: &mut Vec<u8>, data: &[u8]) {
@@ -785,5 +921,82 @@ mod tests {
         read_pc_cache(&mut fq, &tmp).unwrap();
         assert_eq!(fq.tbl1[0], 3.5);
         let _ = std::fs::remove_file(&tmp);
+
+        let rs_grid = [0.0, 0.1, 0.2, 0.3];
+        let g_grid = [0.0, 0.1, 0.2, 0.3];
+        let raw_vars = vec![vec![1.0_f64; 16]];
+        let mut tbl1 = make_interpolation_data(1, &rs_grid, &g_grid, &raw_vars)
+            .expect("make_interpolation_data succeeds");
+        tbl1[0] = f64::NAN;
+        check_interpolation_data(&mut tbl1);
+        assert_eq!(tbl1[0], 0.0);
+    }
+
+    #[test]
+    fn test_load_eos_pc_support_info_roundtrip_and_zion_check() {
+        use std::fmt::Write as _;
+
+        let base = std::env::temp_dir().join(format!(
+            "spyres_pc_support_rt_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let sup_dir = base.join("eosPC_support_data");
+        std::fs::create_dir_all(&sup_dir).expect("create support dir");
+
+        let mut data = String::new();
+        data.push_str("num logRS logRS min ...\n");
+        data.push_str(
+            " 4 -1.0 0.0 0.3333333333333333 4 -1.0 0.0 0.3333333333333333 6\n",
+        );
+        data.push('\n');
+        for i in 0..4 {
+            let log_rs = -1.0 + (i as f64) * 0.3333333333333333;
+            data.push_str("       logRS\n");
+            let _ = writeln!(data, "  {log_rs:.6}");
+            data.push('\n');
+            data.push_str("logGAME cols\n");
+            for j in 0..4 {
+                let log_game = -1.0 + (j as f64) * 0.3333333333333333;
+                let _ = writeln!(
+                    data,
+                    "{log_game} 1.0D+00 2.0D+00 3.0D+00 4.0D+00 5.0D+00 6.0D+00"
+                );
+            }
+            data.push('\n');
+            if i + 1 < 4 {
+                data.push('\n');
+            }
+        }
+        let data_path = sup_dir.join("FSCRliq8_Zion_06.data");
+        std::fs::write(&data_path, &data).expect("write synthetic data");
+
+        let tbl = load_eos_pc_support_info(6, Some(&base), None, true)
+            .expect("load_eos_pc_support_info succeeds");
+        assert_eq!(tbl.zion, 6);
+        assert_eq!(tbl.n_ln_rs, 4);
+        assert_eq!(tbl.n_ln_game, 4);
+        let cache_file = sup_dir.join("cache").join("FSCRliq8_Zion_06.bin");
+        assert!(cache_file.exists());
+
+        // Reload from cache
+        let cached = load_eos_pc_support_info(6, Some(&base), None, true)
+            .expect("cache reload succeeds");
+        assert_eq!(cached.tbl1, tbl.tbl1);
+
+        // Zion mismatch rejects
+        let bad_data = data.replace(" 6\n", " 9\n");
+        std::fs::write(sup_dir.join("FSCRliq8_Zion_07.data"), bad_data)
+            .expect("write bad Zion data");
+        assert!(load_eos_pc_support_info(7, Some(&base), None, false).is_err());
+
+        let _ = std::fs::remove_file(&cache_file);
+        let _ = std::fs::remove_dir(sup_dir.join("cache"));
+        let _ = std::fs::remove_file(&data_path);
+        let _ = std::fs::remove_file(sup_dir.join("FSCRliq8_Zion_07.data"));
+        let _ = std::fs::remove_dir(&sup_dir);
+        let _ = std::fs::remove_dir(&base);
     }
 }

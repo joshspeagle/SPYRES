@@ -224,7 +224,7 @@ fn eval_gamma_de_core(
 
 /// Evaluates the closed-form ideal $\gamma$-law EOS from $(\rho, E)$ (`eos_gamma_DE_get`).
 ///
-/// Mirrors `Get_eos_gamma_DE_Results` in `eos/private/eosde_eval.f90`.
+/// Mirrors `Get_eos_gamma_DE_Results` in `eos/private/eosde_eval.f90:30-111`.
 #[must_use]
 pub fn eos_gamma_de_get(
     abar: f64,
@@ -234,6 +234,21 @@ pub fn eos_gamma_de_get(
     gamma: f64,
 ) -> EosGammaDeOutput {
     eval_gamma_de_core(abar, rho, energy, spyres_math::log10(energy), gamma)
+}
+
+/// Evaluates `Get_eos_gamma_DE_Results` (`eos/private/eosde_eval.f90:30-111`)
+/// verbatim using caller-supplied `log10_e` and zeroing all 26 slots of `res`,
+/// `d_dlnd`, and `d_dln_t` (`res(1:nv) = 0d0`).
+#[must_use]
+pub fn get_eos_gamma_de_results(
+    abar: f64,
+    energy: f64,
+    log10_e: f64,
+    rho: f64,
+    _log10_rho: f64,
+    gamma: f64,
+) -> EosGammaDeOutput {
+    eval_gamma_de_core(abar, rho, energy, log10_e, gamma)
 }
 
 /// Fallible ideal $\gamma$-law $(\rho, E)$ evaluator accepting explicit
@@ -328,4 +343,31 @@ pub fn eos_gamma_dt_get(
         entropy,
         de,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::get_eos_gamma_de_results;
+    use crate::types::{I_FRAC_HELM, I_FRAC_IDEAL, I_LN_E, I_LN_S};
+
+    #[test]
+    fn test_get_eos_gamma_de_results_verbatim_slots_and_clamp() {
+        let out = get_eos_gamma_de_results(
+            1.3,
+            1.0e13,
+            13.0,
+            1.0e-4,
+            -4.0,
+            5.0 / 3.0,
+        );
+        assert!(out.res[I_LN_E].is_finite() && out.t > 0.0);
+        assert!(out.res[I_FRAC_HELM..=I_FRAC_IDEAL]
+            .iter()
+            .all(|&v| v == 0.0));
+
+        // Negative entropy triggers `1e-99` clamp without early rejection.
+        let clamped =
+            get_eos_gamma_de_results(1.3, -1.0, 0.0, 1.0e-4, -4.0, 5.0 / 3.0);
+        assert_eq!(clamped.res[I_LN_S], spyres_math::log(-0.0_f64 + 1.0e-99));
+    }
 }

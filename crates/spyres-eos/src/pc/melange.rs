@@ -13,7 +13,7 @@ use crate::pc::elect::try_elect11;
 use crate::pc::ferinv::chemfit;
 use crate::types::EosError;
 
-/// Output of `MELANGE9` (`pc_eos.f90` lines 210-482).
+/// Output of `MELANGE9` (`eos/private/pc_eos.f90:210-482`).
 #[derive(Debug, Clone, Copy)]
 pub struct Melange9Output {
     /// Radiative pressure divided by `n_i k_B T`.
@@ -48,8 +48,32 @@ pub struct Melange9Output {
     pub chit: AutoDiffReal2VarOrder1,
 }
 
-/// Evaluate `MELANGE9` (`pc_eos.f90` lines 210-482) for a multi-component
-/// fully ionized electron-ion plasma mixture.
+/// Evaluate `MELANGE9` (`eos/private/pc_eos.f90:210-482`) for a multi-component
+/// fully ionized electron-ion plasma mixture, normalizing `ay` in place when
+/// `abs(sum(ay) - 1) > 1e-7`.
+pub fn melange9_inout(
+    ay: &mut [f64],
+    azion: &[f64],
+    acmi: &[f64],
+    rho: AutoDiffReal2VarOrder1,
+    temp: AutoDiffReal2VarOrder1,
+    gami_lo: f64,
+    gami_hi: f64,
+) -> Result<Melange9Output, EosError> {
+    const TINY: f64 = 1.0e-7;
+    let nmix = ay.len().min(azion.len()).min(acmi.len());
+    let ay = &mut ay[..nmix];
+    let y_sum: f64 = ay.iter().sum();
+    if (y_sum - 1.0).abs() > TINY {
+        for val in ay.iter_mut() {
+            *val /= y_sum;
+        }
+    }
+    melange9_normalized(ay, azion, acmi, rho, temp, gami_lo, gami_hi)
+}
+
+/// Evaluate `MELANGE9` (`eos/private/pc_eos.f90:210-482`) for a multi-component
+/// fully ionized electron-ion plasma mixture, rejecting `sum(ay_in) <= 0`.
 pub fn melange9(
     ay_in: &[f64],
     azion: &[f64],
@@ -60,10 +84,6 @@ pub fn melange9(
     gami_hi: f64,
 ) -> Result<Melange9Output, EosError> {
     const TINY: f64 = 1.0e-7;
-    const AUM: f64 = 1822.888;
-    const RSIMELT: f64 = 140.0;
-    const RAD: f64 = 2.5568570411948021e-07;
-
     let nmix = ay_in.len().min(azion.len()).min(acmi.len());
     let mut ay_buf = [0.0_f64; 32];
     let mut ay_vec = Vec::new();
@@ -86,6 +106,24 @@ pub fn melange9(
             *val /= y_sum;
         }
     }
+    melange9_normalized(ay, azion, acmi, rho, temp, gami_lo, gami_hi)
+}
+
+fn melange9_normalized(
+    ay: &[f64],
+    azion: &[f64],
+    acmi: &[f64],
+    rho: AutoDiffReal2VarOrder1,
+    temp: AutoDiffReal2VarOrder1,
+    gami_lo: f64,
+    gami_hi: f64,
+) -> Result<Melange9Output, EosError> {
+    const TINY: f64 = 1.0e-7;
+    const AUM: f64 = 1822.888;
+    const RSIMELT: f64 = 140.0;
+    const RAD: f64 = 2.5568570411948021e-07;
+
+    let nmix = ay.len().min(azion.len()).min(acmi.len());
 
     let mut zmean = 0.0_f64;
     let mut z2mean = 0.0_f64;
@@ -285,4 +323,24 @@ pub fn melange9(
         chir,
         chit,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_melange9_inout_normalizes_ay_in_place() {
+        let mut ay = [2.0_f64, 2.0_f64];
+        let azion = [6.0_f64, 8.0_f64];
+        let acmi = [12.0_f64, 16.0_f64];
+        let rho = AutoDiffReal2VarOrder1::var2(1.0e5);
+        let temp = AutoDiffReal2VarOrder1::var1(1.0e7 * 1.0e-6 / 0.3157746);
+        let out =
+            melange9_inout(&mut ay, &azion, &acmi, rho, temp, 170.0, 180.0)
+                .expect("melange9_inout succeeds");
+        assert!((ay[0] - 0.5).abs() < 1e-14);
+        assert!((ay[1] - 0.5).abs() < 1e-14);
+        assert!(out.p_nkt.val.is_finite());
+    }
 }

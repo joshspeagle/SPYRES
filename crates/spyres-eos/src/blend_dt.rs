@@ -13,8 +13,8 @@ use crate::cms::{
 use crate::eos_ctrls_io::EosControlsState;
 use crate::eosdt_other::get_level0_for_eosdt;
 use crate::helm::{
-    do_convert_helm_results, helmeos2, HelmConfig, HelmTable, HELM_LOGDHI,
-    HELM_LOGDLO, HELM_LOGTHI, HELM_LOGTLO,
+    get_helm_for_eosdt_into, HelmConfig, HelmTable, HELM_LOGDHI, HELM_LOGDLO,
+    HELM_LOGTHI, HELM_LOGTLO,
 };
 use crate::ideal::eval_ideal_eos_from_weights;
 use crate::other::OtherEosHooks;
@@ -28,10 +28,7 @@ use crate::tables_4d::{
     get_opal_scvh_alfa_and_partials, EosDtTableKind, EosDtTableSet,
     FreeEosConfig, OpalScvhConfig,
 };
-use crate::types::{
-    EosError, EosEvalOutput, I_FRAC_HELM, I_LN_E, I_LN_PGAS,
-    NUM_EOS_D_DXA_RESULTS,
-};
+use crate::types::{EosError, EosEvalOutput, NUM_EOS_D_DXA_RESULTS};
 use rayon::prelude::*;
 use spyres_autodiff::AutoDiffReal2VarOrder1;
 use spyres_chem::{get_composition_info, NuclideCatalog};
@@ -229,7 +226,7 @@ fn eval_eosdt_component_from_weights(
 ) -> Result<Option<EosEvalOutput>, EosError> {
     match which_eos {
         EosComponent::Helm => eval_helm_component(
-            ht, rho, log_rho, t, log_t, abar, zbar, xa, z_int, a_baryon,
+            ht, z, rho, log_rho, t, log_t, abar, zbar, xa, z_int, a_baryon,
             &cfg.helm,
         ),
         EosComponent::OpalScvh => eval_eosdt_table_from_weights(
@@ -388,13 +385,15 @@ where
 }
 
 /// Evaluates `HELM` for `eosDT_get` with the given [`HelmTable`] and [`HelmConfig`]
-/// (`Get_HELMEOS_Results` in `eos/private/eos_helm_eval.f90:116-154`).
+/// (`Get_HELMEOS_Results` and `get_helm_for_eosdt` in
+/// `eos/private/eos_helm_eval.f90:35-160`).
 ///
 /// Returns `Ok(None)` when `helmeos2` sets `off_table` (`skip = .true.`)
 /// without invoking `do_convert_helm_results`.
 #[allow(clippy::too_many_arguments)]
 fn eval_helm_component(
     ht: &HelmTable,
+    z: f64,
     rho: f64,
     log_rho: f64,
     t: f64,
@@ -406,60 +405,20 @@ fn eval_helm_component(
     a_baryon: &[f64],
     cfg: &HelmConfig,
 ) -> Result<Option<EosEvalOutput>, EosError> {
-    let clipped_cfg = HelmConfig {
-        clip_to_table_boundaries: true,
-        ..*cfg
-    };
-    let (helm_res, off_table) =
-        helmeos2(ht, t, log_t, rho, log_rho, abar, zbar, &clipped_cfg)
-            .map_err(|code| EosError::OffTable {
-                context: "eval_helm_component",
-                detail: format!(
-                    "helmeos2 returned ierr={code} at rho={rho:e}, T={t:e}"
-                ),
-            })?;
-    if off_table {
-        return Ok(None);
+    let mut out = EosEvalOutput::zeros(xa.len());
+    let skip = get_helm_for_eosdt_into(
+        ht, z, abar, zbar, rho, log_rho, t, log_t, xa, z_int, a_baryon, cfg,
+        &mut out,
+    )?;
+    if skip {
+        Ok(None)
+    } else {
+        Ok(Some(out))
     }
-    let (mut out, d_dabar, d_dzbar) =
-        do_convert_helm_results(abar, zbar, rho, t, &helm_res);
-    out.res[I_FRAC_HELM] = 1.0;
-    // `Get_HELMEOS_Results` is followed by `composition_info`, which
-    // recomputes `abar`, `zbar` and `sumx` from `xa` and returns
-    // `dabar_dx(i) = abar*(a(i)-abar)/a(i)/sumx` and
-    // `dzbar_dx(i) = abar*(z(i)-zbar)/a(i)/sumx`
-    // (`eos/private/eos_helm_eval.f90:72-84`,
-    // `chem/public/chem_lib.f90:205-223, 237-239`), in that order of
-    // operations and with its own `abar_ci`/`zbar_ci`, not the `abar`/`zbar`
-    // passed to the table lookup.
-    let mut sumx = 0.0_f64;
-    let mut sum_y = 0.0_f64;
-    let mut sum_yz = 0.0_f64;
-    for ((&xi, &ai), &zi) in xa.iter().zip(a_baryon).zip(z_int) {
-        let yi = xi / ai;
-        sumx += xi;
-        sum_y += yi;
-        sum_yz += yi * (zi as f64);
-    }
-    let abar_ci = sumx / sum_y;
-    let zbar_ci = sum_yz * abar_ci;
-    out.d_dxa = a_baryon
-        .iter()
-        .zip(z_int.iter())
-        .map(|(&ai, &zi)| {
-            let dabar_dx = abar_ci * (ai - abar_ci) / ai / sumx;
-            let dzbar_dx = abar_ci * ((zi as f64) - zbar_ci) / ai / sumx;
-            [
-                d_dabar[I_LN_PGAS] * dabar_dx + d_dzbar[I_LN_PGAS] * dzbar_dx,
-                d_dabar[I_LN_E] * dabar_dx + d_dzbar[I_LN_E] * dzbar_dx,
-            ]
-        })
-        .collect();
-    Ok(Some(out))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn eos_dt_get_from_weights_with_tables_impl(
+fn eos_dt_get_from_weights_with_tables_impl<'a, 'b>(
     ht: &HelmTable,
     dt_tables: &EosDtTableSet,
     cms_tables: &CmsTableSet,
@@ -480,7 +439,7 @@ fn eos_dt_get_from_weights_with_tables_impl(
     cfg: &EosConfig,
     use_other_eos_component: bool,
     use_other_eos_results: bool,
-    other: Option<&mut dyn OtherEosHooks>,
+    other: Option<&'a mut (dyn OtherEosHooks + 'b)>,
 ) -> Result<EosEvalOutput, EosError> {
     if !(rho > 0.0 && t > 0.0 && rho.is_finite() && t.is_finite()) {
         return Err(EosError::InvalidState {
@@ -779,6 +738,57 @@ fn eos_dt_get_from_weights_with_tables_impl(
     Ok(out)
 }
 
+/// Evaluates the full 7-level `eosDT_get` cascade with explicit table sets and
+/// optional [`OtherEosHooks`].
+#[allow(clippy::too_many_arguments)]
+pub fn eos_dt_get_from_weights_with_tables_and_hooks<'a, 'b>(
+    ht: &HelmTable,
+    dt_tables: &EosDtTableSet,
+    cms_tables: &CmsTableSet,
+    x: f64,
+    z: f64,
+    rho: f64,
+    log_rho: f64,
+    t: f64,
+    log_t: f64,
+    abar: f64,
+    zbar: f64,
+    chem_id: Option<&[usize]>,
+    xa: &[f64],
+    z_int: &[usize],
+    azion: &[f64],
+    acmi: &[f64],
+    a_baryon: &[f64],
+    cfg: &EosConfig,
+    use_other_eos_component: bool,
+    use_other_eos_results: bool,
+    other: Option<&'a mut (dyn OtherEosHooks + 'b)>,
+) -> Result<EosEvalOutput, EosError> {
+    eos_dt_get_from_weights_with_tables_impl(
+        ht,
+        dt_tables,
+        cms_tables,
+        x,
+        z,
+        rho,
+        log_rho,
+        t,
+        log_t,
+        abar,
+        zbar,
+        chem_id,
+        xa,
+        z_int,
+        azion,
+        acmi,
+        a_baryon,
+        cfg,
+        use_other_eos_component,
+        use_other_eos_results,
+        other,
+    )
+}
+
 /// Evaluates the full 7-level `eosDT_get` cascade with explicit table sets.
 #[allow(clippy::too_many_arguments)]
 pub fn eos_dt_get_from_weights_with_tables(
@@ -800,7 +810,7 @@ pub fn eos_dt_get_from_weights_with_tables(
     a_baryon: &[f64],
     cfg: &EosConfig,
 ) -> Result<EosEvalOutput, EosError> {
-    eos_dt_get_from_weights_with_tables_impl(
+    eos_dt_get_from_weights_with_tables_and_hooks(
         ht, dt_tables, cms_tables, x, z, rho, log_rho, t, log_t, abar, zbar,
         None, xa, z_int, azion, acmi, a_baryon, cfg, false, false, None,
     )

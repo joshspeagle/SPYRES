@@ -44,7 +44,7 @@ pub struct Elect11Output {
 }
 
 /// Evaluate `ELECT11(TEMP, CHI)` across non-degenerate, moderately
-/// degenerate, and strongly degenerate regimes (`pc_eos.f90` lines 1479-1555),
+/// degenerate, and strongly degenerate regimes (`eos/private/pc_eos.f90:1479-1555`),
 /// propagating `sommerf` regime errors.
 ///
 /// # Errors
@@ -88,7 +88,7 @@ pub fn try_elect11(
 }
 
 /// Evaluate `ELECT11(TEMP, CHI)` across non-degenerate, moderately
-/// degenerate, and strongly degenerate regimes (`pc_eos.f90` lines 1479-1555).
+/// degenerate, and strongly degenerate regimes (`eos/private/pc_eos.f90:1479-1555`).
 ///
 /// # Arguments
 /// * `temp` - Temperature in atomic units (`2 Ry = 3.157746e5 K`).
@@ -281,12 +281,12 @@ pub fn elect11b(
     })
 }
 
-/// Evaluate `SOMMERF` (`pc_eos.f90` lines 1707-1770) and `SUBFERMJ`
-/// (`pc_eos.f90` lines 1772-1816).
+/// Evaluate `SOMMERF` (`eos/private/pc_eos.f90:1707-1770`) and `SUBFERMJ`
+/// (`eos/private/pc_eos.f90:1772-1816`).
 ///
 /// # Errors
 /// Returns [`EosError::InvalidState`] if `chi < 0.5`, `temr <= 0`, or
-/// `cmu1 <= 0` (`pc_eos.f90:1732-1733, 1787`).
+/// `cmu1 <= 0` (`eos/private/pc_eos.f90:1732-1733`, `:1787`).
 pub fn sommerf(
     temr: AutoDiffReal2VarOrder1,
     chi: AutoDiffReal2VarOrder1,
