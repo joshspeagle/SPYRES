@@ -5,20 +5,21 @@
 # Usage:
 #   build_gcov_overlay.sh
 #
-# Environment overrides:
-#   MESA_DIR         Pristine built MESA 26.4.1 tree (default: $HOME/mesa-26.04.1)
-#   OVERLAY_DIR      Destination overlay directory (default: /tmp/mesa-gcov-overlay)
-#   MESASDK_ROOT     MESA SDK root (default: $HOME/mesasdk)
-#   MESA_SYSDEPS_DIR Optional user-space sysdeps root (default: $HOME/mesasdk-sysdeps)
+# Environment variables:
+#   MESA_DIR            Pristine built MESA 26.4.1 tree (required)
+#   GCOV_OVERLAY        Destination overlay directory (required; OVERLAY_DIR alias)
+#   MESASDK_ROOT        MESA SDK root (required)
+#   MESA_SYSDEPS_DIR    Optional user-space sysdeps root
 #   GCOV_BUILD_JOBS     Parallel make jobs for parallel MESA packages (default: 4)
 #   GCOV_PROFILE_UPDATE Counter update mode: single|atomic|prefer-atomic (default: single)
 #   OMP_NUM_THREADS     OpenMP threads during build (default: 4)
 set -euo pipefail
 
-MESA_DIR="${MESA_DIR:-$HOME/mesa-26.04.1}"
-OVERLAY_DIR="${OVERLAY_DIR:-/tmp/mesa-gcov-overlay}"
-MESASDK_ROOT="${MESASDK_ROOT:-$HOME/mesasdk}"
-SYSDEPS_DIR="${MESA_SYSDEPS_DIR:-$HOME/mesasdk-sysdeps}"
+MESA_DIR="${MESA_DIR:?set MESA_DIR to a built pristine MESA 26.4.1 tree}"
+OVERLAY_DIR="${OVERLAY_DIR:-${GCOV_OVERLAY:-}}"
+: "${OVERLAY_DIR:?set GCOV_OVERLAY (or OVERLAY_DIR) to the destination overlay directory}"
+MESASDK_ROOT="${MESASDK_ROOT:?set MESASDK_ROOT to the MESA SDK root}"
+SYSDEPS_DIR="${MESA_SYSDEPS_DIR:-}"
 JOBS="${GCOV_BUILD_JOBS:-4}"
 GCOV_PROFILE_UPDATE="${GCOV_PROFILE_UPDATE:-single}"
 export OMP_NUM_THREADS="${OMP_NUM_THREADS:-4}"
@@ -53,7 +54,7 @@ if [ -e "$OVERLAY_DIR" ]; then
     exit 2
 fi
 
-if [ -d "$SYSDEPS_DIR" ]; then
+if [ -n "$SYSDEPS_DIR" ] && [ -d "$SYSDEPS_DIR" ]; then
     export PATH="$SYSDEPS_DIR/bin:$SYSDEPS_DIR/usr/bin:$PATH"
     export LIBRARY_PATH="$SYSDEPS_DIR/usr/lib/x86_64-linux-gnu${LIBRARY_PATH:+:$LIBRARY_PATH}"
     export CPATH="$SYSDEPS_DIR/usr/include:$SYSDEPS_DIR/usr/include/x86_64-linux-gnu${CPATH:+:$CPATH}"

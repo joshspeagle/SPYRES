@@ -35,15 +35,18 @@ import aggregate_gcov  # noqa: E402
 REPO_ROOT = aggregate_gcov.REPO_ROOT
 DEFAULT_MANIFEST = REPO_ROOT / "benchmarks/history_harness/case_manifest.toml"
 DEFAULT_TIMINGS = REPO_ROOT / "benchmarks/history_harness/case_timings.toml"
-DEFAULT_OVERLAY_DIR = pathlib.Path("/tmp/mesa-gcov-overlay")
-DEFAULT_WORK_DIR = pathlib.Path("/tmp/mesa-gcov-work")
-DEFAULT_PARSED_DIR = pathlib.Path("/tmp/mesa-gcov-parsed")
 DEFAULT_MAX_RSS_GB = 8.0
 DEFAULT_MAX_TIMEOUT_SEC = 14400
 BUNDLE_ENV_VARS = {
     "op_mono_op4stars": "MESA_OP_MONO_DATA_PATH",
     "op_mono_master_grid": "MESA_OP_MONO_MASTER_GRID",
 }
+
+
+def _env_path(var_name: str) -> pathlib.Path | None:
+    """Return a Path from non-empty environment variable ``var_name``."""
+    val = os.environ.get(var_name, "").strip()
+    return pathlib.Path(val) if val else None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -97,16 +100,14 @@ def build_mesa_env(
 ) -> dict[str, str]:
     """Build sanitized environment for MESA build and execution."""
     env = os.environ.copy()
-    sdk = pathlib.Path(
-        env.get("MESASDK_ROOT", str(pathlib.Path.home() / "mesasdk"))
-    )
-    sysdeps = pathlib.Path(
-        env.get(
-            "MESA_SYSDEPS_DIR", str(pathlib.Path.home() / "mesasdk-sysdeps")
-        )
-    )
+    raw_sdk = env.get("MESASDK_ROOT", "").strip()
+    if not raw_sdk:
+        raise RuntimeError("MESASDK_ROOT environment variable must be set")
+    sdk = pathlib.Path(raw_sdk)
+    raw_sysdeps = env.get("MESA_SYSDEPS_DIR", "").strip()
+    sysdeps = pathlib.Path(raw_sysdeps) if raw_sysdeps else None
     path_parts: list[str] = [str(sdk / "bin")]
-    if sysdeps.is_dir():
+    if sysdeps is not None and sysdeps.is_dir():
         path_parts.extend([str(sysdeps / "bin"), str(sysdeps / "usr" / "bin")])
         lib_dir = str(sysdeps / "usr" / "lib" / "x86_64-linux-gnu")
         env["LIBRARY_PATH"] = (
@@ -685,20 +686,16 @@ def main(argv: list[str] | None = None) -> int:
         "--timings-toml", type=pathlib.Path, default=DEFAULT_TIMINGS
     )
     ap.add_argument(
-        "--mesa-dir",
-        type=pathlib.Path,
-        default=pathlib.Path(
-            os.environ.get(
-                "MESA_DIR", str(pathlib.Path.home() / "mesa-26.04.1")
-            )
-        ),
+        "--mesa-dir", type=pathlib.Path, default=_env_path("MESA_DIR")
     )
     ap.add_argument(
-        "--overlay-dir", type=pathlib.Path, default=DEFAULT_OVERLAY_DIR
+        "--overlay-dir", type=pathlib.Path, default=_env_path("GCOV_OVERLAY")
     )
-    ap.add_argument("--work-dir", type=pathlib.Path, default=DEFAULT_WORK_DIR)
     ap.add_argument(
-        "--parsed-dir", type=pathlib.Path, default=DEFAULT_PARSED_DIR
+        "--work-dir", type=pathlib.Path, default=_env_path("GCOV_WORK")
+    )
+    ap.add_argument(
+        "--parsed-dir", type=pathlib.Path, default=_env_path("GCOV_PARSED")
     )
     ap.add_argument("--suites", default="star,binary,astero")
     ap.add_argument("--cases", nargs="*", default=None)
@@ -724,6 +721,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--executed-only", action="store_true")
     ap.add_argument("--all-inventory", action="store_true")
     ns = ap.parse_args(argv)
+
+    if ns.mesa_dir is None:
+        ap.error("--mesa-dir or $MESA_DIR is required")
+    if ns.overlay_dir is None:
+        ap.error("--overlay-dir or $GCOV_OVERLAY is required")
+    if ns.work_dir is None:
+        ap.error("--work-dir or $GCOV_WORK is required")
+    if ns.parsed_dir is None:
+        ap.error("--parsed-dir or $GCOV_PARSED is required")
 
     if not (ns.overlay_dir / ".spyres_gcov_overlay").is_file():
         raise SystemExit(f"ERROR: {ns.overlay_dir} lacks .spyres_gcov_overlay")

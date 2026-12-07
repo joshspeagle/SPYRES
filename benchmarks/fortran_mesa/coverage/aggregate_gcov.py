@@ -36,11 +36,15 @@ TSV_HEADER = (
     "pct_executed\tcases_count\tcases"
 )
 GCOV_JSON_FLAG = "--json-format"
-DEFAULT_PARSED_DIR = pathlib.Path("/tmp/mesa-gcov-parsed")
-DEFAULT_OVERLAY_DIR = pathlib.Path("/tmp/mesa-gcov-overlay")
 GCOV_CHUNK_SIZE = 40
 _INCLUDE_SUBDIRS = ("public", "private", "job", "other", "defaults")
 _FORTRAN_PRIMARY_SUFFIXES = (".f90", ".F90", ".f", ".fypp", ".fpp")
+
+
+def _env_path(var_name: str) -> pathlib.Path | None:
+    """Return a Path from non-empty environment variable ``var_name``."""
+    val = os.environ.get(var_name, "").strip()
+    return pathlib.Path(val) if val else None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -225,14 +229,11 @@ class InventoryMapper:
 
 def find_gcov_bin() -> str:
     """Locate MESA SDK ``gcov`` executable."""
-    sdk = os.environ.get("MESASDK_ROOT", "")
+    sdk = os.environ.get("MESASDK_ROOT", "").strip()
     if sdk:
         cand = pathlib.Path(sdk) / "bin" / "gcov"
         if cand.is_file():
             return str(cand)
-    home_cand = pathlib.Path.home() / "mesasdk" / "bin" / "gcov"
-    if home_cand.is_file():
-        return str(home_cand)
     return "gcov"
 
 
@@ -553,11 +554,11 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry point to aggregate parsed per-case gcov JSON files."""
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
-        "--parsed-dir", type=pathlib.Path, default=DEFAULT_PARSED_DIR
+        "--parsed-dir", type=pathlib.Path, default=_env_path("GCOV_PARSED")
     )
     ap.add_argument("--catalog", type=pathlib.Path, default=None)
     ap.add_argument(
-        "--overlay-dir", type=pathlib.Path, default=DEFAULT_OVERLAY_DIR
+        "--overlay-dir", type=pathlib.Path, default=_env_path("GCOV_OVERLAY")
     )
     ap.add_argument("--repo-root", type=pathlib.Path, default=REPO_ROOT)
     ap.add_argument("--out", type=pathlib.Path, required=True)
@@ -570,13 +571,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--all-inventory", action="store_true")
     ns = ap.parse_args(argv)
 
-    catalog = ns.catalog or (ns.parsed_dir / "_overlay_gcno_catalog.json")
+    if ns.parsed_dir is None:
+        ap.error("--parsed-dir or $GCOV_PARSED is required")
+    parsed_dir: pathlib.Path = ns.parsed_dir
+    catalog = ns.catalog or (parsed_dir / "_overlay_gcno_catalog.json")
     if ns.build_catalog:
+        if ns.overlay_dir is None:
+            ap.error(
+                "--overlay-dir or $GCOV_OVERLAY is required "
+                "with --build-catalog"
+            )
+        overlay_dir: pathlib.Path = ns.overlay_dir
         mapper = InventoryMapper(ns.repo_root)
-        build_overlay_catalog(ns.overlay_dir, catalog, mapper)
+        build_overlay_catalog(overlay_dir, catalog, mapper)
 
     summary = aggregate_parsed_cases(
-        ns.parsed_dir,
+        parsed_dir,
         catalog,
         ns.out,
         executed_only=ns.executed_only,
