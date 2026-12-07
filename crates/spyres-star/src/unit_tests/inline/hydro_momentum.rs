@@ -44,11 +44,11 @@ fn test_expected_non_hse_term_uses_dxh_v_above_logt_bound() {
     // Intentionally distinct from `v - v_start = 2.0e5` so any fallback is caught.
     model.aux.dxh_v = vec![0.5e5, 0.5e5, 0.5e5];
 
-    let term_above = expected_non_hse_term(&model, 1);
+    let term_above = expected_non_hse_term(&mut model, 1);
     assert!((term_above.val - (-0.5e5 / 10.0)).abs() < 1.0e-12);
     assert!((term_above.d1[I_V_00] - (-1.0 / 10.0)).abs() < 1.0e-12);
 
-    let term_below = expected_non_hse_term(&model, 2);
+    let term_below = expected_non_hse_term(&mut model, 2);
     assert!((term_below.val - (-2.0 * 5.0e5 / 10.0)).abs() < 1.0e-12);
     assert!((term_below.d1[I_V_00] - (-2.0 / 10.0)).abs() < 1.0e-12);
 }
@@ -60,14 +60,18 @@ fn test_expected_non_hse_term_gates_extra_grav_on_use_other_momentum() {
         StarModel::new(3, vec![1], StarJobControls::default(), ctrl);
     model.aux.extra_grav = vec![StarAdOrder1::constant(-125.0); 3];
 
-    assert!(expected_non_hse_term(&model, 1).val.abs() < 1.0e-15);
+    assert!(expected_non_hse_term(&mut model, 1).val.abs() < 1.0e-15);
 
     model.controls.use_other_momentum = true;
-    assert!((expected_non_hse_term(&model, 1).val - (-125.0)).abs() < 1.0e-12);
+    assert!(
+        (expected_non_hse_term(&mut model, 1).val - (-125.0)).abs() < 1.0e-12
+    );
 
     model.controls.use_other_momentum = false;
     model.controls.use_other_momentum_implicit = true;
-    assert!((expected_non_hse_term(&model, 1).val - (-125.0)).abs() < 1.0e-12);
+    assert!(
+        (expected_non_hse_term(&mut model, 1).val - (-125.0)).abs() < 1.0e-12
+    );
 }
 
 #[test]
@@ -244,7 +248,9 @@ fn test_do1_radius_eqn_errors_without_vel_flag_and_uses_start_arrays() {
     mu.tau = vec![1.0e5; 3];
     mu.ln_t = vec![15.0; 3];
     mu.ln_t_start = vec![15.0; 3];
+    let r_start = spyres_math::exp(25.0);
     mu.ln_r_start = vec![25.0; 3];
+    mu.aux.r_start = vec![r_start; 3];
     mu.aux.dxh_lnr = vec![1.0e-3; 3];
     mu.u = vec![1.0e5; 3];
     mu.u_start = vec![9.0e5; 3];
@@ -258,7 +264,6 @@ fn test_do1_radius_eqn_errors_without_vel_flag_and_uses_start_arrays() {
     do1_radius_eqn(&mu, 1, &mut sys_u).expect("do1_radius_eqn u_flag");
     let i_equ_u = mu.layout.i_dlnr_dt.expect("i_dlnr_dt");
     let iu = mu.layout.i_u.expect("i_u");
-    let r_start = spyres_math::exp(25.0);
     let exp_u = 0.5 * (uf + 2.0e5) * 10.0 / r_start
         - StarAdOrder1::variable(1.0e-3, I_LNR_00).expm1();
     assert!((sys_u.equ[nvar_u + i_equ_u] - exp_u.val).abs() < 1.0e-12);
@@ -296,6 +301,7 @@ fn test_do1_radius_eqn_errors_without_vel_flag_and_uses_start_arrays() {
     mv.ln_t = vec![15.0; 3];
     mv.ln_t_start = vec![15.0; 3];
     mv.ln_r_start = vec![25.0; 3];
+    mv.aux.r_start = vec![r_start; 3];
     mv.aux.dxh_lnr = vec![1.0e-3; 3];
     mv.v = vec![6.0e5; 3];
     mv.v_start = vec![2.0e5; 3];
@@ -344,9 +350,11 @@ fn test_dvdt_drag_value_matches_mesa_autodiff_div_self_real_oracle() {
     model.ln_t_old = vec![15.0; 4];
     model.v = vec![0.0, 1.26e7, 1.26e7, 1.26e7];
 
+    model.aux.dvdt_drag = vec![99.0; 4];
     let dv1 = dvdt_drag_value(&model, 1);
     assert_eq!(dv1.to_bits(), 0xc10f_908e_746a_56b1);
-    let non_hse = expected_non_hse_term(&model, 1);
+    let non_hse = expected_non_hse_term(&mut model, 1);
+    assert_eq!(model.aux.dvdt_drag[1].to_bits(), dv1.to_bits());
     // Algebraic identity check combining plain-division acceleration with `dv1`
     // (not an independent Fortran oracle value).
     let accel_only = -(2.0 * model.v[1] / dt);
@@ -355,10 +363,16 @@ fn test_dvdt_drag_value_matches_mesa_autodiff_div_self_real_oracle() {
     // Non-unity `drag_coefficient = 0.35` with negative velocity.
     model.controls.drag_coefficient = 0.35;
     model.v[1] = -1.2575e7;
+    let _ = expected_non_hse_term(&mut model, 1);
+    assert_eq!(model.aux.dvdt_drag[1].to_bits(), 0x40f6_0d2a_a1af_4463);
     assert_eq!(dvdt_drag_value(&model, 1).to_bits(), 0x40f6_0d2a_a1af_4463);
 
-    // Strict `q > min_q_for_drag` boundary and `v_flag = false` gate.
+    // Strict `q > min_q_for_drag` boundary and `v_flag = false` gate clear `dvdt_drag`.
+    let _ = expected_non_hse_term(&mut model, 2);
+    assert_eq!(model.aux.dvdt_drag[2], 0.0);
     assert_eq!(dvdt_drag_value(&model, 2), 0.0);
     model.controls.v_flag = false;
+    let _ = expected_non_hse_term(&mut model, 1);
+    assert_eq!(model.aux.dvdt_drag[1], 0.0);
     assert_eq!(dvdt_drag_value(&model, 1), 0.0);
 }

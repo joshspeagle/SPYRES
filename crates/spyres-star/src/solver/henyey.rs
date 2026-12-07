@@ -12,6 +12,7 @@
 //! search, `Bdomain`, `sizequ`/`sizeB` norms, `max_tries` retry schedule,
 //! `solver_itermin`, and post-convergence checks.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_mtx::bcyclic::{
     bcyclic_factor_with_options, bcyclic_solve, BcyclicDgesvxOptions,
 };
@@ -174,22 +175,22 @@ pub fn compute_corr_coeff(
     };
     let mut correction_factor = 1.0_f64;
     let mut temp_correction_factor = 1.0_f64;
-    if correction_norm * correction_factor > c.scale_correction_norm
-        && correction_norm > 0.0
-    {
-        correction_factor =
-            correction_factor.min(c.scale_correction_norm / correction_norm);
+    // `star_solver.o:74ff, 7586, 758f, 7599` (`star/private/star_solver.f90:394-413`).
+    if correction_norm * correction_factor > c.scale_correction_norm {
+        correction_factor = f_min_mesa(
+            c.scale_correction_norm / correction_norm,
+            correction_factor,
+        );
     }
-    if max_correction * correction_factor > scale_max_corr
-        && max_correction > 0.0
-    {
+    if max_correction * correction_factor > scale_max_corr {
         temp_correction_factor = scale_max_corr / max_correction;
     }
-    correction_factor = correction_factor.max(min_corr_coeff);
+    correction_factor = f_max_mesa(correction_factor, min_corr_coeff);
     if !c.ignore_min_corr_coeff_for_scale_max_correction {
-        temp_correction_factor = temp_correction_factor.max(min_corr_coeff);
+        temp_correction_factor =
+            f_max_mesa(temp_correction_factor, min_corr_coeff);
     }
-    correction_factor = correction_factor.min(temp_correction_factor);
+    correction_factor = f_min_mesa(correction_factor, temp_correction_factor);
 
     let nvar_hydro = model.layout.nvar_hydro;
     let xh_ref = build_xh_start_buffer(model);
@@ -294,9 +295,8 @@ fn eval_slope(nvar: usize, nz: usize, grad_f: &[f64], soln: &[f64]) -> f64 {
 /// and `f`; later backtracks minimise the cubic through the two most recent
 /// trials and are capped at `alam_factor * alam`. Upstream has no guard on a
 /// non-finite `tmplam`: a `+inf` from the quadratic branch propagates into
-/// `alam`, and a `NaN` only arises from degenerate `0/0` inputs (where
-/// gfortran's `MAX` with a `NaN` argument is processor dependent; `f64::max`
-/// returns the other operand).
+/// `alam`, while `star_solver.o:80f9, 80fd` lowers `max(tmplam, alam_factor * alam,
+/// min_corr_coeff)` to `maxsd` preserving `tmplam` as the outer `src`.
 ///
 /// Args:
 ///     first_time: Whether this is the first backtrack of the line search.
@@ -355,8 +355,8 @@ pub(crate) fn next_line_search_alam(
         }
         tmplam
     };
-    // `star_solver.f90:931`.
-    tmplam.max(alam * alam_factor).max(min_corr_coeff)
+    // `star/private/star_solver.f90:931` (`star_solver.o:80f9, 80fd`).
+    f_max_mesa(f_max_mesa(alam * alam_factor, min_corr_coeff), tmplam)
 }
 
 #[inline]
@@ -1055,8 +1055,9 @@ pub fn solve_henyey_step(
             );
         correction_norm = cn_raw.abs();
         max_correction = mc_raw.abs();
-        corr_norm_min = corr_norm_min.min(correction_norm);
-        max_corr_min = max_corr_min.min(max_correction);
+        // `star_solver.o:745d`: `minpd %xmm0, %xmm1` (`dst = *_min`, `src = curr`).
+        corr_norm_min = f_min_mesa(corr_norm_min, correction_norm);
+        max_corr_min = f_min_mesa(max_corr_min, max_correction);
 
         if !correction_norm.is_finite() || !max_correction.is_finite() {
             oops(
@@ -1111,16 +1112,16 @@ pub fn solve_henyey_step(
 
         let mut correction_factor = 1.0_f64;
         let mut temp_correction_factor = 1.0_f64;
+        // `star_solver.o:74ff` (`star/private/star_solver.f90:394-413`).
         if correction_norm * correction_factor
             > model.controls.scale_correction_norm
-            && correction_norm > 0.0
         {
-            correction_factor = correction_factor
-                .min(model.controls.scale_correction_norm / correction_norm);
+            correction_factor = f_min_mesa(
+                model.controls.scale_correction_norm / correction_norm,
+                correction_factor,
+            );
         }
-        if max_correction * correction_factor > scale_max_correction
-            && max_correction > 0.0
-        {
+        if max_correction * correction_factor > scale_max_correction {
             temp_correction_factor = scale_max_correction / max_correction;
         }
         if iter > model.controls.solver_itermin_until_reduce_min_corr_coeff
@@ -1129,14 +1130,17 @@ pub fn solve_henyey_step(
         {
             min_corr_coeff = model.controls.solver_reduced_min_corr_coeff;
         }
-        correction_factor = correction_factor.max(min_corr_coeff);
+        // `star_solver.o:7586, 758f, 7599`.
+        correction_factor = f_max_mesa(correction_factor, min_corr_coeff);
         if !model
             .controls
             .ignore_min_corr_coeff_for_scale_max_correction
         {
-            temp_correction_factor = temp_correction_factor.max(min_corr_coeff);
+            temp_correction_factor =
+                f_max_mesa(temp_correction_factor, min_corr_coeff);
         }
-        correction_factor = correction_factor.min(temp_correction_factor);
+        correction_factor =
+            f_min_mesa(correction_factor, temp_correction_factor);
 
         apply_bdomain(
             model,
@@ -1230,7 +1234,8 @@ pub fn solve_henyey_step(
             );
         }
 
-        let eff_min_coeff = min_corr_coeff.min(correction_factor);
+        // `star_solver.o:76eb`: `minsd %xmm2, %xmm1` (`dst = min_corr_coeff`).
+        let eff_min_coeff = f_min_mesa(min_corr_coeff, correction_factor);
         let mut alam = correction_factor;
         let mut first_time = true;
         let mut f2 = 0.0_f64;
@@ -1244,7 +1249,8 @@ pub fn solve_henyey_step(
         let mut last_eval_ok = false;
 
         for adj_iter in 1..=1000_usize {
-            let coeff_try = eff_min_coeff.max(alam);
+            // `star_solver.o:7727`: `maxsd %xmm2, %xmm1` (`dst = eff_min_coeff`, `src = alam`).
+            let coeff_try = f_max_mesa(eff_min_coeff, alam);
             model.solver_adjust_iter = adj_iter;
             last_coeff_try = coeff_try;
             last_eval_ok = false;
@@ -1280,7 +1286,8 @@ pub fn solve_henyey_step(
                 // is already `model_number_old + 1` during the solve
                 // (`star/private/evolve.f90:2012`).
                 if alam > eff_min_coeff && model.model_number == 1 {
-                    alam = (alam / 10.0).max(eff_min_coeff);
+                    // `star_solver.o:792b`: `maxsd %xmm1, %xmm2` (`dst = alam/10`).
+                    alam = f_max_mesa(alam / 10.0, eff_min_coeff);
                     continue;
                 }
                 adjust_err =
@@ -1309,14 +1316,17 @@ pub fn solve_henyey_step(
                     ));
                 }
                 if alam > eff_min_coeff {
-                    alam = (alam / 10.0).max(eff_min_coeff);
+                    // `star_solver.o:792b`: `maxsd %xmm1, %xmm2` (`dst = alam/10`).
+                    alam = f_max_mesa(alam / 10.0, eff_min_coeff);
                     continue;
                 }
                 adjust_err = String::from("equ norm is NaN or other bad num");
                 break;
             }
 
-            let f_target = (0.5 * fold).max(fold + 1.0e-2 * coeff_try * slope);
+            // `star_solver.o:808a`: `maxsd %xmm3, %xmm1` (`dst = fold + alf*coeff*slope`).
+            let f_target =
+                f_max_mesa(fold + 1.0e-2 * coeff_try * slope, 0.5 * fold);
             if crate::io::stepdump::active() {
                 stepdump_line(
                     model,
@@ -1466,8 +1476,9 @@ pub fn solve_henyey_step(
         max_residual = mr_raw.abs();
         model.residual_norm = residual_norm;
         model.max_residual = max_residual;
-        resid_norm_min = resid_norm_min.min(residual_norm);
-        max_resid_min = max_resid_min.min(max_residual);
+        // `star_solver.o:7c36, 7c3a`: `minsd curr, *_min`.
+        resid_norm_min = f_min_mesa(resid_norm_min, residual_norm);
+        max_resid_min = f_min_mesa(max_resid_min, max_residual);
 
         let trace_model = model.model_number;
         if crate::io::step_trace::enabled(trace_model) {
@@ -1555,8 +1566,9 @@ pub fn solve_henyey_step(
                     failure_detail = oops(model, "tiny corrections");
                     break;
                 }
+            // `star_solver.o:9059`: `minsd min_corr_coeff, correction_factor`.
             } else if !model.doing_first_model_of_run
-                && coeff < min_corr_coeff.min(correction_factor)
+                && coeff < f_min_mesa(correction_factor, min_corr_coeff)
             {
                 failure_detail = oops(model, "coeff too small");
                 break;

@@ -10,17 +10,10 @@
 use std::path::Path;
 
 use spyres_chem::{get_composition_info, NuclideCatalog};
-use spyres_const::LN10;
-use spyres_eos::{eos_dt_get_rho, EosEvalOutput, I_LN_PGAS};
-use spyres_math::{exp10, log10};
+use spyres_eos::EosEvalOutput;
 
 use crate::controls::{StarControls, StarError, StarJobControls};
 use crate::state::model::StarModel;
-
-/// `arg_not_provided` (`const/public/const_def.f90`).
-const ARG_NOT_PROVIDED: f64 = -9.0e99;
-/// `MAX_ITER_FOR_SOLVE` (`star/private/eos_support.f90:38`).
-const MAX_ITER_FOR_SOLVE: usize = 100;
 
 /// `star_set_net`, `star_set_var_info`, `star_set_chem_names` and
 /// `star_allocate_arrays` (`star/public/star_lib.f90:301-345`) on a new star:
@@ -135,6 +128,10 @@ pub fn star_basic_composition_info(
     model.z2bar[k] = comp.z2bar;
     model.z53bar[k] = comp.z53bar;
     model.ye[k] = comp.ye;
+    if model.aux.mass_correction.len() != model.nz {
+        model.aux.mass_correction.resize(model.nz, 1.0);
+    }
+    model.aux.mass_correction[k] = comp.mass_correction;
     Ok(())
 }
 
@@ -212,26 +209,16 @@ pub fn star_solve_eos_given_pgas_t(
     log_rho_tol: f64,
     log_pgas_tol: f64,
 ) -> Result<(f64, EosEvalOutput), StarError> {
-    let ht = crate::micro::micro::builtin_helm_table()?;
-    let inv = eos_dt_get_rho(
-        ht,
-        &model.chem_id,
+    let inv = crate::micro::eos_support::solve_eos_given_pgas_t(
+        model,
+        0,
         xa,
         log_t,
-        I_LN_PGAS as isize,
-        log_pgas * LN10,
+        log_pgas,
         log_rho_guess,
         log_rho_tol,
-        log_pgas_tol * LN10,
-        MAX_ITER_FOR_SOLVE,
-        &model.eos_config,
-    )
-    .map_err(|e| {
-        StarError::MicrophysicsError(format!(
-            "eosDT_get_Rho failed in solve_eos_given_PgasT (logT = {log_t}, \
-             logPgas = {log_pgas}, logRho_guess = {log_rho_guess}): {e}"
-        ))
-    })?;
+        log_pgas_tol,
+    )?;
     Ok((inv.log10_result, inv.eos))
 }
 
@@ -250,34 +237,16 @@ pub fn star_solve_eos_given_pgas_t_auto(
     log_rho_tol: f64,
     log_pgas_tol: f64,
 ) -> Result<(f64, EosEvalOutput), StarError> {
-    let catalog = NuclideCatalog::builtin_ref();
-    let comp = get_composition_info(catalog, &model.chem_id, xa, true)
-        .map_err(|e| {
-            StarError::MicrophysicsError(format!(
-                "basic_composition_info failed in solve_eos_given_PgasT_auto: \
-                 {e}"
-            ))
-        })?;
-    let p = exp10(log_pgas);
-    let t = exp10(log_t);
-    // `eos_gamma_PT_get` fails only for `P <= 0` or `T <= 0`
-    // (`star/private/eos_support.f90:399-402`).
-    let log_rho_guess = if p <= 0.0 || t <= 0.0 {
-        ARG_NOT_PROVIDED
-    } else {
-        let rho =
-            (p / t) * comp.abar / (spyres_const::AVO * spyres_const::KERG);
-        log10(rho)
-    };
-    star_solve_eos_given_pgas_t(
+    let inv = crate::micro::eos_support::solve_eos_given_pgas_t_auto(
         model,
+        0,
         xa,
         log_t,
         log_pgas,
-        log_rho_guess,
         log_rho_tol,
         log_pgas_tol,
-    )
+    )?;
+    Ok((inv.log10_result, inv.eos))
 }
 
 /// `star_do_eos_for_cell` (`star/public/star_lib.f90:2197-2207`,
@@ -290,20 +259,7 @@ pub fn star_do_eos_for_cell(
     model: &mut StarModel,
     k: usize,
 ) -> Result<(), StarError> {
-    star_basic_composition_info(model, k)?;
-    let log_t = model.ln_t[k] / LN10;
-    let log_rho = model.lnd[k] / LN10;
-    let ctx = crate::micro::micro::EosZoneContext::new(&model.chem_id)?;
-    let out = ctx.eval_cell(
-        k,
-        model.cell_xa(k),
-        model.rho[k],
-        log_rho,
-        model.t[k],
-        log_t,
-        &model.eos_config,
-    )?;
-    crate::micro::micro::store_eos_for_cell(model, k, &out)
+    crate::micro::micro::do_eos_for_cell(model, k)
 }
 
 /// `star_do_kap_for_cell` (`star/public/star_lib.f90:2210-2220`,

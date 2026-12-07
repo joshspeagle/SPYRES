@@ -54,18 +54,18 @@ pub(crate) fn set_mlt_option_for_new_step(model: &mut StarModel) {
     }
 }
 
-/// `ln(r_start)` must cover every zone whenever the velocity time-centred
+/// `r_start` must cover every zone whenever the velocity time-centred
 /// wrappers read `s% r_start(k)`; a missing or short array has no upstream
 /// value. Checked by [`set_viscosity_vars_tdc`], which `set_hydro_vars` runs
 /// under the same conditions as every TDC term of the equations and before
 /// `do1_mlt_2` (`star/private/hydro_vars.f90:602-610`).
 fn check_r_start(model: &StarModel) -> Result<(), StarError> {
-    if time_centered(model) && model.ln_r_start.len() < model.nz {
+    if time_centered(model) && model.aux.r_start.len() < model.nz {
         return Err(StarError::MicrophysicsError(format!(
             "TDC velocity time centring needs r_start for every zone \
              (`star/private/auto_diff_support.f90:1121-1152`), but \
-             ln_r_start has {} entries for nz = {}",
-            model.ln_r_start.len(),
+             r_start has {} entries for nz = {}",
+            model.aux.r_start.len(),
             model.nz
         )));
     }
@@ -109,9 +109,9 @@ fn time_centered(model: &StarModel) -> bool {
     model.controls.using_velocity_time_centering
 }
 
-/// `s% r_start(k)`; [`check_r_start`] guarantees `k < ln_r_start.len()`.
+/// `s% r_start(k)`; [`check_r_start`] guarantees `k < r_start.len()`.
 fn r_start(model: &StarModel, k: usize) -> f64 {
-    spyres_math::exp(model.ln_r_start[k])
+    model.aux.r_start[k]
 }
 
 /// `wrap_r_m1` (`star/private/auto_diff_support.f90:911-920`).

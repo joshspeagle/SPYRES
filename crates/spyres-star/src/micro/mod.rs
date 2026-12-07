@@ -3,6 +3,7 @@
 
 pub mod adjust_net;
 pub mod cache;
+pub mod eos_support;
 pub mod extend_net;
 #[allow(clippy::module_inception)]
 pub mod micro;

@@ -313,6 +313,7 @@ fn do_net_inner(
     let doing_split =
         model.aux.doing_struct_burn_mix && model.controls.op_split_burn;
     let split_min_t = model.controls.op_split_burn_min_t;
+    let stop_for_bad_nums = model.controls.stop_for_bad_nums;
 
     let catalog = NuclideCatalog::builtin_ref();
     let aion: Vec<f64> = net_info
@@ -439,6 +440,14 @@ fn do_net_inner(
                 })?;
 
             if is_bad(raw_eps) {
+                if stop_for_bad_nums {
+                    return Err(crate::solver::support::fatal_bad_num_error(
+                        "do1_net",
+                        format_args!(
+                            "non-finite eps_nuc ({raw_eps}) at zone {k}"
+                        ),
+                    ));
+                }
                 return Err(StarError::MicrophysicsError(format!(
                     "do1_net: non-finite eps_nuc ({raw_eps}) at zone {k}"
                 )));
@@ -457,9 +466,32 @@ fn do_net_inner(
                 deps_dt = 0.0;
             }
 
-            *eps_k = eps_val * eps_fac;
-            *deps_d_k = deps_drho * rho_k * eps_fac;
-            *deps_t_k = deps_dt * t_k * eps_fac;
+            // `star/private/net.f90:362-372, 381-390`: scale by
+            // `eps_nuc_factor` when `!= 1` and re-check `is_bad(eps_nuc(k))`.
+            if eps_fac == 1.0 {
+                *eps_k = eps_val;
+                *deps_d_k = deps_drho * rho_k;
+                *deps_t_k = deps_dt * t_k;
+            } else {
+                *eps_k = eps_val * eps_fac;
+                *deps_d_k = (deps_drho * rho_k) * eps_fac;
+                *deps_t_k = (deps_dt * t_k) * eps_fac;
+            }
+            if is_bad(*eps_k) {
+                if stop_for_bad_nums {
+                    return Err(crate::solver::support::fatal_bad_num_error(
+                        "do1_net",
+                        format_args!(
+                            "non-finite scaled eps_nuc ({}) at zone {k}",
+                            *eps_k
+                        ),
+                    ));
+                }
+                return Err(StarError::MicrophysicsError(format!(
+                    "do1_net: non-finite scaled eps_nuc ({}) at zone {k}",
+                    *eps_k
+                )));
+            }
             // `star/private/net.f90:255,365-372`: `eps_nuc_neu_total`
             // is not multiplied by `eps_nuc_factor`.
             *neu_k = raw_neu;

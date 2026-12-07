@@ -18,7 +18,7 @@ use spyres_const::{
 };
 use spyres_eos::I_GAMMA1;
 use spyres_star::controls::{
-    AtmIrradiatedOpacity, AtmOption, StarControls, StarJobControls,
+    AtmIrradiatedOpacity, AtmOption, StarControls, StarError, StarJobControls,
 };
 use spyres_star::hydro::brunt_surf::{do_brunt_b, do_brunt_n2, eval_surf_bc};
 use spyres_star::hydro::eqns::{compute_x_scale, HenyeySystem};
@@ -28,7 +28,9 @@ use spyres_star::hydro::momentum::{
 use spyres_star::hydro::riemann_ad::{
     calc_ptot_cell_ad, do1_riemann_momentum_eqn, do_uface_and_pface,
 };
-use spyres_star::hydro::temperature::{do1_temperature_eqn, set_rsp_lsurf_bc};
+use spyres_star::hydro::temperature::{
+    do1_temperature_eqn, set_rsp_lsurf_bc, try_do1_temperature_eqn,
+};
 use spyres_star::hydro::vars::set_hydro_vars;
 use spyres_star::init::zams::load_zams_model;
 use spyres_star::rsp::rsp2::X_ALFAP;
@@ -142,7 +144,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     m.ln_t_old = vec![5.0 * LN10, 5.0 * LN10, 3.0 * LN10];
 
     // `local_v_flag == true` at zone 1 (`logT_old = 5 >= 4`): `-dxh_v/dt`.
-    let res_local_true = expected_non_hse_term(&m, 1);
+    let res_local_true = expected_non_hse_term(&mut m, 1);
     let exp_val_true = -(m.v[1] - m.v_start[1]) / m.dt;
     assert_close(
         "local_v_flag true val",
@@ -160,7 +162,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     );
 
     // `local_v_flag == false` at zone 2 (`logT_old = 3 < 4`): `-2*v/dt`.
-    let res_local_false = expected_non_hse_term(&m, 2);
+    let res_local_false = expected_non_hse_term(&mut m, 2);
     let exp_val_false = -2.0 * m.v[2] / m.dt;
     assert_close(
         "local_v_flag false val",
@@ -183,7 +185,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     let mut uq = StarAdOrder1::constant(120.0);
     uq.d1[I_V_00] = -0.3;
     m.aux.uq_ad[1] = uq;
-    let res_drag_uq = expected_non_hse_term(&m, 1);
+    let res_drag_uq = expected_non_hse_term(&mut m, 1);
     let exp_drag_val =
         exp_val_true - m.controls.drag_coefficient * m.v[1] / m.dt + 120.0;
     let exp_drag_dv = -1.0 / m.dt - m.controls.drag_coefficient / m.dt - 0.3;
@@ -205,7 +207,7 @@ fn test_expected_non_hse_term_local_v_flag_and_u_flag_exclusion() {
     mu.u = vec![2.0e5, 3.0e5, 4.0e5];
     mu.u_start = vec![0.0; 3];
     mu.aux.uq_ad[1] = uq;
-    let res_u = expected_non_hse_term(&mu, 1);
+    let res_u = expected_non_hse_term(&mut mu, 1);
     assert_close("u_flag excludes accel/drag/uq", res_u.val, 0.0, 0.0, 0.0);
     assert_eq!(res_u.d1, [0.0; NUM_STAR_AD_VARS]);
 }
@@ -253,6 +255,7 @@ fn test_set_rsp_lsurf_bc_formula_time_centering_and_ad_vs_fd() {
         m.lum_start = vec![1.0e35, 2.5e35, 1.8e35];
         if use_tc {
             m.ln_r_start[0] -= 0.05;
+            m.aux.r_start[0] = spyres_math::exp(m.ln_r_start[0]);
         }
 
         let mut sys = new_sys(&m);
@@ -794,6 +797,8 @@ fn test_do1_riemann_momentum_eqn_uses_m_not_m_grav_and_time_centered_area() {
     m.save_start_values().expect("save_start_values");
     m.ln_r_start[1] -= 0.02;
     m.ln_r_start[2] -= 0.03;
+    m.aux.r_start[1] = spyres_math::exp(m.ln_r_start[1]);
+    m.aux.r_start[2] = spyres_math::exp(m.ln_r_start[2]);
     // Perturb `lnd`, `ln_r`, `u` away from start values and decouple `m_grav`
     // from `m` to isolate the gravity source term's mass array.
     m.lnd[1] += 0.01;
@@ -1081,4 +1086,76 @@ fn test_brunt_disabled_returns_nan_and_eval_surf_bc_rsp_and_irrad_uses_m() {
         1.0e-14,
         0.0,
     );
+}
+
+#[test]
+fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
+    let mut model = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("load ZAMS model");
+    set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+
+    // 1. `do_brunt_N2` is unconditionally fatal (`mesa_error`, not retriable)
+    //    even with `stop_for_bad_nums = false` (`star/private/brunt.f90:161-168`).
+    let mut m_n2 = model.clone();
+    m_n2.controls.stop_for_bad_nums = false;
+    m_n2.controls.calculate_brunt_b = true;
+    m_n2.controls.calculate_brunt_n2 = true;
+    m_n2.controls.mix_wind.min_magnitude_brunt_b = -1.0;
+    m_n2.gradt[1] = 1.0;
+    m_n2.brunt_b[1] = f64::NAN;
+    m_n2.aux.mixing.gradt_sub_grada[1] = 0.1;
+    let err_n2 =
+        do_brunt_n2(&mut m_n2).expect_err("NaN brunt_B must fail do_brunt_n2");
+    assert!(!err_n2.is_retriable());
+    assert!(matches!(err_n2, StarError::InvalidInput(_)));
+
+    // 2. `do_brunt_B` writes `brunt_B(k)` before returning `Err` on bad num
+    //    (`star/private/brunt.f90:306, 314-331`).
+    let mut m_b = model.clone();
+    m_b.controls.stop_for_bad_nums = false;
+    m_b.controls.calculate_brunt_b = true;
+    m_b.chi_t[1] = 0.0;
+    m_b.chi_t[2] = 0.0;
+    m_b.brunt_b[2] = 42.0;
+    let _ = do_brunt_b(&mut m_b).expect_err("zero chiT_face gives Inf/NaN B");
+    assert!(!m_b.brunt_b[2].is_finite());
+
+    // 3. `eval_surf_bc` under `irradiated_grey` with `solver_iter > 0` uses
+    //    `opacity_start_surf` instead of rejecting `opacity[0] <= 0.0`
+    //    (`star/private/atm_support.f90:769-773`).
+    let mut m_irr = model.clone();
+    m_irr.controls.atm_option = AtmOption::IrradiatedGrey;
+    m_irr.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
+    m_irr.controls.atm_irradiated_t_eq = 1000.0;
+    m_irr.controls.atm_irradiated_kap_v = 4.0e-3;
+    m_irr.controls.atm_irradiated_kap_v_div_kap_th = 0.0;
+    m_irr.controls.atm_irradiated_p_surf = 1.0e6;
+    m_irr.aux.solver_iter = 1;
+    m_irr.aux.opacity_start_surf = 0.5;
+    m_irr.opacity[0] = 0.0;
+    eval_surf_bc(&mut m_irr).expect(
+        "solver_iter > 0 reads opacity_start_surf even if opacity[0] == 0",
+    );
+    assert!(m_irr.surf_pt.ln_t.is_finite());
+
+    // 4. `try_do1_temperature_eqn` under `use_dPrad_dm_form` writes
+    //    `sys.equ[k * nvar + i_equ_l]` before fatal abort (`star/private/hydro_temperature.f90:131-138`).
+    let mut m_t = model;
+    m_t.controls.use_dprad_dm_form_of_t_gradient_eqn = true;
+    m_t.controls.stop_for_bad_nums = true;
+    m_t.save_start_values().expect("save_start_values");
+    m_t.lum[1] = f64::NAN;
+    let nvar = m_t.layout.nvar_hydro;
+    let mut sys = HenyeySystem::new(m_t.nz, nvar, vec![1.0; m_t.nz * nvar]);
+    let err_t = try_do1_temperature_eqn(&m_t, 1, &mut sys)
+        .expect_err("NaN residual aborts fatally");
+    assert!(!err_t.is_retriable());
+    assert!(sys.equ[nvar + m_t.layout.i_equ_l].is_nan());
 }
