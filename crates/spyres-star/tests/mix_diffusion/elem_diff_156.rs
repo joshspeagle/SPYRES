@@ -21,16 +21,19 @@ use spyres_eos::EosConfig;
 use spyres_kap::KapConfig;
 use spyres_math::{atan, exp, log, pow, with_numerics_mode, NumericsMode};
 use spyres_star::diffusion::diffusion::{
-    adjust_timestep, do_solve_diffusion, positivity, set_diffusion_classes,
-    IsolveSolver, SolveDiffusionInput, SolveDiffusionOutput,
-    SolveDiffusionStats,
+    adjust_timestep, do_solve_diffusion, do_solve_diffusion_with_stats,
+    positivity, set_diffusion_classes, IsolveSolver, SolveDiffusionInput,
+    SolveDiffusionOutput, SolveDiffusionStats,
 };
 use spyres_star::diffusion::element::{
     do_element_diffusion_step, finish_element_diffusion,
 };
+use spyres_star::diffusion::paquette_coeffs::initialise_collision_integrals;
+use spyres_star::diffusion::phase_separation::do_phase_separation_step;
 use spyres_star::diffusion::procs::{
     fix_negative_masses, fix_single_point_extremes, fix_species_conservation,
     fixup, get1_dx_dm, get_limit_coeffs, redistribute_mass,
+    setup_struct_info_with_radaccel, smooth_x,
 };
 use spyres_star::diffusion::support::{
     get1_diffusion_velocities, get1_flow_coeffs,
@@ -1055,4 +1058,314 @@ fn test_diffusion_utilities_positivity_classes_vlimit_and_h211b_controller() {
         );
         assert_eq!(d_self_face[0], sig_cap[0]);
     });
+}
+
+#[test]
+fn test_diffusion_parity_guards_diagnostics_and_mombarg_wiring() {
+    initialise_collision_integrals();
+
+    // 1. Trailing-blank-only option comparisons (#1122, phase_separation.f90:43).
+    assert_eq!(
+        IsolveSolver::from_name("ros2_solver   ").expect("trailing spaces"),
+        IsolveSolver::Ros2
+    );
+    assert!(
+        IsolveSolver::from_name(" ros2_solver").is_err(),
+        "leading space must fail IsolveSolver::from_name"
+    );
+
+    let mut zams_ps =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    zams_ps.controls.phase_separation_option = String::from("CO  ");
+    if let Err(err) = do_phase_separation_step(&mut zams_ps, 1.0e11) {
+        assert!(
+            !err.to_string().contains("invalid phase_separation_option"),
+            "trailing spaces in phase_separation_option should parse: {err}"
+        );
+    }
+    zams_ps.controls.phase_separation_option = String::from(" CO");
+    let err_lead = do_phase_separation_step(&mut zams_ps, 1.0e11)
+        .expect_err("leading space in phase_separation_option must fail");
+    assert!(
+        err_lead
+            .to_string()
+            .contains("invalid phase_separation_option ' CO'"),
+        "unexpected error: {err_lead}"
+    );
+
+    // 2. FixupDiagnostics separates retriable ierr=-1 vs fatal mesa_error (#629).
+    let cell_dm = [1.0e30, 1.0e30, 1.0e30];
+    let ln_t = [15.0, 15.0, 15.0];
+    let xtotal_init = [0.7, 0.3];
+    let mut x_bad = [-0.1, 1.1, 0.7, 0.3, 0.7, 0.3];
+    let mut sum_m = [0.0; 3];
+    let mut mass = [0.0; 6];
+    let mut dx_dm = [0.0; 6];
+    let soft_minx = fixup(
+        3,
+        2,
+        2,
+        0,
+        2,
+        -1.0e-3,
+        1.0e-6,
+        1.0e-6,
+        &cell_dm,
+        3.0e30,
+        &xtotal_init,
+        &mut x_bad,
+        &ln_t,
+        &mut sum_m,
+        &mut mass,
+        &mut dx_dm,
+    )
+    .expect_err("min_X_hard_limit breach fails fixup");
+    assert!(!soft_minx.is_fatal, "min_X_hard_limit must be retriable");
+
+    let mut mass_cons = [0.9e30, 0.1e30, 0.9e30, 0.1e30, 0.9e30, 0.1e30];
+    let soft_cons = fix_species_conservation(
+        2,
+        0,
+        2,
+        3.0e30,
+        &xtotal_init,
+        1.0e-12,
+        1.0e-12,
+        &mut mass_cons,
+        &mut sum_m,
+    )
+    .expect_err("conservation breach returns retry err");
+    assert!(!soft_cons.is_fatal);
+
+    let mut mass_fatal = [1.0e30, 0.0, -5.0e29, 0.0, 1.0e30, 0.0];
+    let mut sum_fatal = [1.0e30, -5.0e29, 1.0e30];
+    let fatal_smooth =
+        smooth_x(2, 0, 2, 1, 99.0, &ln_t, &mut sum_fatal, &mut mass_fatal)
+            .expect_err("negative sum_mass in smooth_x fails loudly");
+    assert!(fatal_smooth.is_fatal);
+
+    // 3. do_solve_diffusion rejects out-of-range nzhi_in (#169/#287).
+    let g = build_solar_diffusion_grid(8);
+    let nz = g.nz;
+    let m = g.nc + 1;
+    let mut typ_q = vec![0.0; nz * g.nc];
+    let mut xa = g.xa_init.clone();
+    let mut x_init = vec![0.0; nz * g.nc];
+    let mut x_final = vec![0.0; nz * g.nc];
+    let mut d_self = vec![0.0; nz * g.nc];
+    let mut v_adv = vec![0.0; nz * g.nc];
+    let mut v_tot = vec![0.0; nz * g.nc];
+    let mut vlnp = vec![0.0; nz * g.nc];
+    let mut vlnt = vec![0.0; nz * g.nc];
+    let mut vrad = vec![0.0; nz * g.nc];
+    let mut g_rad = vec![0.0; nz * g.nc];
+    let mut e_fld = vec![0.0; nz];
+    let mut g_fld = vec![0.0; nz];
+    let op_default = spyres_star::controls::op_mono::OpMonoControls::default();
+    let inp_oob = SolveDiffusionInput {
+        nz,
+        species: g.species,
+        nc: g.nc,
+        class: &g.cls,
+        class_a: &g.class_a,
+        class_z: &g.class_z,
+        has_h1: true,
+        has_he4: true,
+        abar: &g.abar,
+        free_e: &g.free_e,
+        dm_bar_in: &g.dm_bar,
+        dm_in: &g.dm_in,
+        t: &g.t,
+        ln_t: &g.ln_t,
+        rho: &g.rho,
+        lnd: &g.lnd,
+        r_mid: &g.r_mid,
+        r_face_in: &g.r_face,
+        dln_p_dm_face: &g.dlnp_dm_f,
+        dln_t_dm_face: &g.dlnt_dm_f,
+        dln_rho_dm_face: &g.dlnrho_dm_f,
+        grav: &g.grav,
+        eta: &g.eta,
+        gamma: &g.gam,
+        phase: &g.phase,
+        r_center: 0.0,
+        star_dt: 1.0e14,
+        total_time: 1.0e14,
+        pure_coulomb: false,
+        diffusion_use_paquette: false,
+        diffusion_use_caplan: false,
+        diffusion_use_cgs_solver: false,
+        cgs_thermal_diffusion_eta_full_on: 10.0,
+        cgs_thermal_diffusion_eta_full_off: 40.0,
+        dt_div_timescale: 1.0,
+        min_num_substeps: 1,
+        max_steps: 500,
+        max_iters_total: 1000,
+        max_iters_per_substep: 20,
+        max_retries_per_substep: 20,
+        calculate_ionization: false,
+        nsmooth_typical_charge: 0,
+        min_t_for_radaccel: 1.0e99,
+        max_t_for_radaccel: -1.0,
+        op_mono: &op_default,
+        v_advection_max: 1.0e99,
+        diffusion_vlimit: 0.0,
+        diffusion_vlimit_dm_full_on: -1.0,
+        diffusion_vlimit_dm_full_off: -1.0,
+        diffusion_ad_dm_full_on: -1.0,
+        diffusion_ad_dm_full_off: -1.0,
+        diffusion_ad_boost_factor: 1.0,
+        diffusion_sig_factor: 1.0,
+        diffusion_gt_factor: 1.0,
+        upwind_limit: 1.0e99,
+        gamma_full_on: 40.0,
+        gamma_full_off: 50.0,
+        t_full_on: -1.0,
+        t_full_off: -1.0,
+        min_x_hard_limit: -1.0e-3,
+        x_total_atol: 1.0e-6,
+        x_total_rtol: 1.0e-6,
+        tol_correction_max: 3.0e-1,
+        tol_correction_norm: 3.0e-3,
+        diffusion_factor: &g.diff_fac,
+        use_other_diffusion_factor: false,
+        extra_diffusion_factor: None,
+        use_isolve: false,
+        rtol_for_isolve: 1.0e-4,
+        atol_for_isolve: 1.0e-5,
+        maxsteps_for_isolve: 1000,
+        isolve_solver_name: "ros2_solver",
+        nzlo_in: 0,
+        nzhi_in: nz,
+        op_mono_rad: None,
+    };
+    let mut out_oob = SolveDiffusionOutput {
+        typical_charge: &mut typ_q,
+        xa: &mut xa,
+        x_init: &mut x_init,
+        x_final: &mut x_final,
+        d_self_face: &mut d_self,
+        v_advection_face: &mut v_adv,
+        v_total_face: &mut v_tot,
+        vln_p_face: &mut vlnp,
+        vln_t_face: &mut vlnt,
+        v_rad_face: &mut vrad,
+        g_rad_face: &mut g_rad,
+        e_field_face: &mut e_fld,
+        g_field_face: &mut g_fld,
+    };
+    let (res_oob, stats_oob) =
+        do_solve_diffusion_with_stats(&inp_oob, &mut out_oob);
+    let err_oob = res_oob.expect_err("nzhi_in >= nz must fail");
+    assert!(matches!(err_oob, StarError::InvalidInput(_)));
+    assert!(stats_oob.is_none());
+    assert_eq!(m, g.nc + 1);
+
+    // 4. ConvergenceFailure preserves solver stats and post-solve arrays (#629 item 6).
+    let mut m_fail =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    m_fail.controls.do_element_diffusion = true;
+    m_fail.controls.diffusion.diffusion_use_isolve = false;
+    m_fail.controls.diffusion.diffusion_dt_limit = 0.0;
+    m_fail.controls.ts_stop.diffusion_iters_hard_limit = 1;
+    m_fail.d_mix.fill(0.0);
+    let xa_orig = m_fail.xa.clone();
+    let err_conv = do_element_diffusion_step(&mut m_fail, 1.0e14)
+        .expect_err("1-iter BE limit must hit ConvergenceFailure");
+    assert!(
+        matches!(err_conv, StarError::ConvergenceFailure(_)),
+        "expected ConvergenceFailure, got: {err_conv}"
+    );
+    assert_eq!(m_fail.aux.step_hist.num_diffusion_solver_iters, 1);
+    assert_eq!(m_fail.aux.step_hist.num_diffusion_solver_steps, 2);
+    assert_eq!(m_fail.xa, xa_orig, "xa must be restored on failure");
+    assert!(
+        m_fail.aux.diffusion_d_self.iter().any(|&v| v > 0.0),
+        "post-solve diffusion_d_self must still populate on failure"
+    );
+
+    // 5. Post-solve heating exclusion runs after do_solve_diffusion.
+    let mut m_heat =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    m_heat.controls.do_element_diffusion = true;
+    m_heat.controls.diffusion.diffusion_dt_limit = 0.0;
+    m_heat.controls.diffusion.do_diffusion_heating = true;
+    m_heat.controls.diffusion.do_wd_sedimentation_heating = true;
+    m_heat.d_mix.fill(0.0);
+    let err_heat = do_element_diffusion_step(&mut m_heat, 1.0e11)
+        .expect_err("heating flags conflict must fail");
+    assert!(matches!(err_heat, StarError::InvalidInput(_)));
+    assert!(
+        m_heat.aux.step_hist.num_diffusion_solver_steps > 0,
+        "heating incompatibility check runs post-solve (`element_diffusion.f90:375`)"
+    );
+
+    // 6. Mombarg radiative acceleration wiring reaches call_load_op_master rather than unported stub.
+    let mut m_mom =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    m_mom.controls.do_element_diffusion = true;
+    m_mom.controls.diffusion.diffusion_dt_limit = 0.0;
+    m_mom.controls.diffusion.diffusion_max_t_for_radaccel = 1.0e9;
+    m_mom.controls.op_mono.op_mono_method = String::from("mombarg");
+    m_mom.controls.op_mono.emesh_data_for_op_mono_path =
+        String::from("/nonexistent/emesh_grid.txt");
+    m_mom.d_mix.fill(0.0);
+    let err_mom = do_element_diffusion_step(&mut m_mom, 1.0e11)
+        .expect_err("missing emesh master grid must error cleanly");
+    assert!(
+        matches!(err_mom, StarError::MicrophysicsError(_))
+            && err_mom.to_string().contains("call_load_op_master"),
+        "expected mombarg master-grid load error, got: {err_mom}"
+    );
+
+    let op_mom = spyres_star::controls::op_mono::OpMonoControls {
+        op_mono_method: String::from("mombarg"),
+        ..Default::default()
+    };
+    let err_no_rad = setup_struct_info_with_radaccel(
+        2,
+        0,
+        1,
+        1,
+        2,
+        &[0.0; 2],
+        &[0.0; 2],
+        &[0.0; 2],
+        &[1.0e30; 2],
+        &[1.0; 2],
+        &[1.0; 2],
+        &[1.0e5; 2],
+        &[5.0 * std::f64::consts::LN_10; 2],
+        &[1.0e-3; 2],
+        &[-3.0 * std::f64::consts::LN_10; 2],
+        &[1.0e9; 2],
+        &[0.5; 2],
+        &[1],
+        false,
+        0,
+        1.0e8,
+        &op_mom,
+        None,
+        None,
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 4],
+        &mut [1.0; 2],
+        &mut [0.0; 2],
+        &mut [0.0; 4],
+        &mut [0.0; 2],
+        &mut [0.0; 2],
+    )
+    .expect_err("missing mombarg inputs must error");
+    assert!(err_no_rad
+        .to_string()
+        .contains("op_mono_method = 'mombarg'"));
 }

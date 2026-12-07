@@ -3,11 +3,18 @@
 //! coefficients, structure face setup, and isotope mapping ported from MESA
 //! `26.4.1` `star/private/diffusion_procs.f90`.
 
+use std::path::Path;
+use std::sync::{Mutex, OnceLock};
+
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{LN10, PI4};
 use spyres_ionization::get_typical_charge;
 
 use crate::controls::error_layout::StarError;
 use crate::diffusion::support::TINY_MASS;
+use crate::diffusion::unwired::{
+    calc_g_rad_mombarg, MombargGradCache, MombargMasterView, RadAccelMombarg,
+};
 
 /// Diagnostic details returned when [`fixup`] rejects a diffusion substep
 /// (`diffusion_procs.f90:58-59`).
@@ -21,8 +28,47 @@ pub struct FixupDiagnostics {
     pub bad_x: f64,
     /// Offending normalized species-conservation error.
     pub bad_xsum: f64,
+    /// Whether upstream invokes `mesa_error` (`true`) rather than setting
+    /// retriable `ierr = -1` (`false`).
+    pub is_fatal: bool,
     /// Human-readable retry reason.
     pub reason: String,
+}
+
+impl FixupDiagnostics {
+    fn fatal(
+        bad_j: Option<usize>,
+        bad_k: Option<usize>,
+        bad_x: f64,
+        bad_xsum: f64,
+        reason: impl Into<String>,
+    ) -> Self {
+        Self {
+            bad_j,
+            bad_k,
+            bad_x,
+            bad_xsum,
+            is_fatal: true,
+            reason: reason.into(),
+        }
+    }
+
+    fn retry(
+        bad_j: Option<usize>,
+        bad_k: Option<usize>,
+        bad_x: f64,
+        bad_xsum: f64,
+        reason: impl Into<String>,
+    ) -> Self {
+        Self {
+            bad_j,
+            bad_k,
+            bad_x,
+            bad_xsum,
+            is_fatal: false,
+            reason: reason.into(),
+        }
+    }
 }
 
 /// Applies post-step mass-fraction floor validation, negative-mass neighbor
@@ -67,16 +113,16 @@ pub fn fixup(
     for k in nzlo..=nzhi {
         for j in 0..nc {
             let xjk = x[k * m + j];
-            if xjk < min_x_hard_limit || !xjk.is_finite() {
-                return Err(FixupDiagnostics {
-                    bad_j: Some(j),
-                    bad_k: Some(k),
-                    bad_x: xjk,
-                    bad_xsum: 0.0,
-                    reason: format!(
+            if xjk < min_x_hard_limit {
+                return Err(FixupDiagnostics::retry(
+                    Some(j),
+                    Some(k),
+                    xjk,
+                    0.0,
+                    format!(
                         "X({j},{k})={xjk:e} below min_X_hard_limit={min_x_hard_limit:e}"
                     ),
-                });
+                ));
             }
             mass[k * nc + j] = cell_dm[k] * xjk;
         }
@@ -178,9 +224,9 @@ pub fn fix_single_point_extremes(
                     let mut dm =
                         (m0 * sum1 - m1 * sum0) / (m0 + m1 - sum0 - sum1);
                     if dm > 0.0 {
-                        dm = dm.min(0.99999 * sum1);
+                        dm = f_min_mesa(dm, 0.99999 * sum1);
                     } else {
-                        dm = -(-dm).min(0.99999 * sum0);
+                        dm = -f_min_mesa(-dm, 0.99999 * sum0);
                     }
                     mass[k * nc + j] = m0 + dm;
                     let mut sk = 0.0;
@@ -188,17 +234,17 @@ pub fn fix_single_point_extremes(
                         sk += mass[k * nc + jj];
                     }
                     sum_mass[k] = sk;
-                    if sum_mass[k] < 0.0 || !sum_mass[k].is_finite() {
-                        return Err(FixupDiagnostics {
-                            bad_j: Some(j),
-                            bad_k: Some(k),
-                            bad_x: 0.0,
-                            bad_xsum: 0.0,
-                            reason: format!(
+                    if sum_mass[k] < 0.0 {
+                        return Err(FixupDiagnostics::fatal(
+                            Some(j),
+                            Some(k),
+                            0.0,
+                            0.0,
+                            format!(
                                 "negative sum_mass({k})={} in fix_single_point_extremes",
                                 sum_mass[k]
                             ),
-                        });
+                        ));
                     }
                     mass[k1 * nc + j] = m1 - dm;
                     let mut sk1 = 0.0;
@@ -206,17 +252,17 @@ pub fn fix_single_point_extremes(
                         sk1 += mass[k1 * nc + jj];
                     }
                     sum_mass[k1] = sk1;
-                    if sum_mass[k1] < 0.0 || !sum_mass[k1].is_finite() {
-                        return Err(FixupDiagnostics {
-                            bad_j: Some(j),
-                            bad_k: Some(k1),
-                            bad_x: 0.0,
-                            bad_xsum: 0.0,
-                            reason: format!(
+                    if sum_mass[k1] < 0.0 {
+                        return Err(FixupDiagnostics::fatal(
+                            Some(j),
+                            Some(k1),
+                            0.0,
+                            0.0,
+                            format!(
                                 "negative sum_mass({k1})={} in fix_single_point_extremes",
                                 sum_mass[k1]
                             ),
-                        });
+                        ));
                     }
                 }
             }
@@ -224,28 +270,28 @@ pub fn fix_single_point_extremes(
     }
 
     for k in nzlo..=nzhi {
-        if sum_mass[k] < 0.0 || !sum_mass[k].is_finite() {
-            return Err(FixupDiagnostics {
-                bad_j: None,
-                bad_k: Some(k),
-                bad_x: 0.0,
-                bad_xsum: 0.0,
-                reason: format!("negative sum_mass({k}) in fixup 3a"),
-            });
+        if sum_mass[k] < 0.0 {
+            return Err(FixupDiagnostics::fatal(
+                None,
+                Some(k),
+                0.0,
+                0.0,
+                format!("negative sum_mass({k}) in fixup 3a"),
+            ));
         }
         for j in 0..nc {
             if mass[k * nc + j] > sum_mass[k] {
-                return Err(FixupDiagnostics {
-                    bad_j: Some(j),
-                    bad_k: Some(k),
-                    bad_x: 0.0,
-                    bad_xsum: 0.0,
-                    reason: format!(
+                return Err(FixupDiagnostics::fatal(
+                    Some(j),
+                    Some(k),
+                    0.0,
+                    0.0,
+                    format!(
                         "mass({j},{k})={} > sum_mass({k})={} in fixup 3b",
                         mass[k * nc + j],
                         sum_mass[k]
                     ),
-                });
+                ));
             }
         }
     }
@@ -313,15 +359,15 @@ pub fn fix_negative_masses(
                 new_sum_m += mass[kk * nc + j];
             }
             if (sum_m - new_sum_m).abs() > 1.0e-12 * sum_m {
-                return Err(FixupDiagnostics {
-                    bad_j: Some(j),
-                    bad_k: Some(k),
-                    bad_x: 0.0,
-                    bad_xsum: (sum_m - new_sum_m) / sum_m,
-                    reason: format!(
+                return Err(FixupDiagnostics::fatal(
+                    Some(j),
+                    Some(k),
+                    0.0,
+                    (sum_m - new_sum_m) / sum_m,
+                    format!(
                         "mass conservation mismatch in fix_negative_masses at ({j},{k})"
                     ),
-                });
+                ));
             }
         }
     }
@@ -329,16 +375,16 @@ pub fn fix_negative_masses(
     for k in nzlo..=nzhi {
         for j in 0..nc {
             if mass[k * nc + j] < 0.0 {
-                return Err(FixupDiagnostics {
-                    bad_j: Some(j),
-                    bad_k: Some(k),
-                    bad_x: 0.0,
-                    bad_xsum: 0.0,
-                    reason: format!(
+                return Err(FixupDiagnostics::fatal(
+                    Some(j),
+                    Some(k),
+                    0.0,
+                    0.0,
+                    format!(
                         "remaining negative mass({j},{k})={} after fix_negative_masses",
                         mass[k * nc + j]
                     ),
-                });
+                ));
             }
         }
     }
@@ -376,17 +422,16 @@ pub fn fix_species_conservation(
         let xtotal_new = mass_sum / mtotal;
         let frac = xtotal_new / xtotal_init[j];
         let err = (xtotal_new - xtotal_init[j]).abs()
-            / (x_total_atol + x_total_rtol * xtotal_new.max(xtotal_init[j]));
-        if err > 1.0 || !err.is_finite() {
-            return Err(FixupDiagnostics {
-                bad_j: Some(j),
-                bad_k: None,
-                bad_x: 0.0,
-                bad_xsum: err,
-                reason: format!(
-                    "species conservation error err={err:e} for class {j}"
-                ),
-            });
+            / (x_total_atol
+                + x_total_rtol * f_max_mesa(xtotal_new, xtotal_init[j]));
+        if err > 1.0 {
+            return Err(FixupDiagnostics::retry(
+                Some(j),
+                None,
+                0.0,
+                err,
+                format!("species conservation error err={err:e} for class {j}"),
+            ));
         }
         if frac <= 0.0 {
             continue;
@@ -402,14 +447,14 @@ pub fn fix_species_conservation(
             s += mass[k * nc + j];
         }
         sum_mass[k] = s;
-        if sum_mass[k] < 0.0 || !sum_mass[k].is_finite() {
-            return Err(FixupDiagnostics {
-                bad_j: None,
-                bad_k: Some(k),
-                bad_x: 0.0,
-                bad_xsum: 0.0,
-                reason: format!("negative sum_mass({k}) in fixup 2"),
-            });
+        if sum_mass[k] < 0.0 {
+            return Err(FixupDiagnostics::fatal(
+                None,
+                Some(k),
+                0.0,
+                0.0,
+                format!("negative sum_mass({k}) in fixup 2"),
+            ));
         }
     }
     Ok(())
@@ -461,78 +506,91 @@ pub fn smooth_x(
                         }
                         let mut dm = (sum_00 * xavg - m_00) / (1.0 - xavg);
                         if dm >= 0.0 {
-                            dm = dm.min(0.999 * (m_m1 + m_p1));
+                            dm = f_min_mesa(dm, 0.999 * (m_m1 + m_p1));
                         } else {
-                            dm = -(-dm).min(0.999 * m_00);
+                            dm = -f_min_mesa(-dm, 0.999 * m_00);
                         }
                         mass[k * nc + j] = m_00 + dm;
                         if mass[k * nc + j] < 0.0 {
-                            return Err(FixupDiagnostics {
-                                bad_j: Some(j),
-                                bad_k: Some(k),
-                                bad_x: 0.0,
-                                bad_xsum: 0.0,
-                                reason: "negative mass00 in smooth_x".into(),
-                            });
+                            return Err(FixupDiagnostics::fatal(
+                                Some(j),
+                                Some(k),
+                                0.0,
+                                0.0,
+                                "negative mass00 in smooth_x",
+                            ));
                         }
                         sum_00 = (0..nc).map(|jj| mass[k * nc + jj]).sum();
                         if sum_00 < 0.0 || !sum_00.is_finite() {
-                            return Err(FixupDiagnostics {
-                                bad_j: Some(j),
-                                bad_k: Some(k),
-                                bad_x: 0.0,
-                                bad_xsum: 0.0,
-                                reason: "bad sum_00 in smooth_x".into(),
-                            });
+                            return Err(FixupDiagnostics::fatal(
+                                Some(j),
+                                Some(k),
+                                0.0,
+                                0.0,
+                                "bad sum_00 in smooth_x",
+                            ));
                         }
                         sum_mass[k] = sum_00;
 
                         let dm_m1 = dm * m_m1 / (m_m1 + m_p1);
                         mass[(k - 1) * nc + j] = m_m1 - dm_m1;
                         if mass[(k - 1) * nc + j] < 0.0 {
-                            return Err(FixupDiagnostics {
-                                bad_j: Some(j),
-                                bad_k: Some(k - 1),
-                                bad_x: 0.0,
-                                bad_xsum: 0.0,
-                                reason: "negative massm1 in smooth_x".into(),
-                            });
+                            return Err(FixupDiagnostics::fatal(
+                                Some(j),
+                                Some(k - 1),
+                                0.0,
+                                0.0,
+                                "negative massm1 in smooth_x",
+                            ));
                         }
                         sum_m1 =
                             (0..nc).map(|jj| mass[(k - 1) * nc + jj]).sum();
                         sum_mass[k - 1] = sum_m1;
                         if sum_m1 < 0.0 || !sum_m1.is_finite() {
-                            return Err(FixupDiagnostics {
-                                bad_j: Some(j),
-                                bad_k: Some(k - 1),
-                                bad_x: 0.0,
-                                bad_xsum: 0.0,
-                                reason: "bad sum_m1 in smooth_x".into(),
-                            });
+                            return Err(FixupDiagnostics::fatal(
+                                Some(j),
+                                Some(k - 1),
+                                0.0,
+                                0.0,
+                                "bad sum_m1 in smooth_x",
+                            ));
                         }
 
                         let dm_p1 = dm * m_p1 / (m_m1 + m_p1);
                         mass[(k + 1) * nc + j] = m_p1 - dm_p1;
                         if mass[(k + 1) * nc + j] < 0.0 {
-                            return Err(FixupDiagnostics {
-                                bad_j: Some(j),
-                                bad_k: Some(k + 1),
-                                bad_x: 0.0,
-                                bad_xsum: 0.0,
-                                reason: "negative massp1 in smooth_x".into(),
-                            });
+                            return Err(FixupDiagnostics::fatal(
+                                Some(j),
+                                Some(k + 1),
+                                0.0,
+                                0.0,
+                                "negative massp1 in smooth_x",
+                            ));
                         }
                         sum_p1 =
                             (0..nc).map(|jj| mass[(k + 1) * nc + jj]).sum();
                         sum_mass[k + 1] = sum_p1;
                         if sum_p1 < 0.0 || !sum_p1.is_finite() {
-                            return Err(FixupDiagnostics {
-                                bad_j: Some(j),
-                                bad_k: Some(k + 1),
-                                bad_x: 0.0,
-                                bad_xsum: 0.0,
-                                reason: "bad sum_p1 in smooth_x".into(),
-                            });
+                            return Err(FixupDiagnostics::fatal(
+                                Some(j),
+                                Some(k + 1),
+                                0.0,
+                                0.0,
+                                "bad sum_p1 in smooth_x",
+                            ));
+                        }
+                        let xavg_check = (mass[(k - 1) * nc + j]
+                            + mass[k * nc + j]
+                            + mass[(k + 1) * nc + j])
+                            / (sum_mass[k - 1] + sum_mass[k] + sum_mass[k + 1]);
+                        if (xavg - xavg_check).abs() > 1.0e-12 * xavg {
+                            return Err(FixupDiagnostics::fatal(
+                                Some(j),
+                                Some(k),
+                                xavg,
+                                xavg_check,
+                                "bad new xavg in smooth_x",
+                            ));
                         }
                     }
                     k += 3;
@@ -544,13 +602,13 @@ pub fn smooth_x(
 
     for (k, &sm) in sum_mass.iter().enumerate().take(nzhi + 1).skip(nzlo) {
         if sm < 0.0 {
-            return Err(FixupDiagnostics {
-                bad_j: None,
-                bad_k: Some(k),
-                bad_x: 0.0,
-                bad_xsum: 0.0,
-                reason: "negative sum_mass in smooth_x".into(),
-            });
+            return Err(FixupDiagnostics::fatal(
+                None,
+                Some(k),
+                0.0,
+                0.0,
+                "negative sum_mass in smooth_x",
+            ));
         }
     }
     Ok(())
@@ -673,13 +731,13 @@ pub fn get1_dx_dm(
             }
         }
     } else {
-        return Err(FixupDiagnostics {
-            bad_j: None,
-            bad_k: Some(k),
-            bad_x: 0.0,
-            bad_xsum: 0.0,
-            reason: format!("k={k} outside nzlo..=nzhi ({nzlo}..={nzhi})"),
-        });
+        return Err(FixupDiagnostics::fatal(
+            None,
+            Some(k),
+            0.0,
+            0.0,
+            format!("k={k} outside nzlo..=nzhi ({nzlo}..={nzhi})"),
+        ));
     }
 
     // Adjust largest-magnitude opposing slope so sum(dX_dm) == 0.
@@ -731,6 +789,47 @@ pub fn get1_dx_dm(
     Ok(())
 }
 
+/// Linear-slope mass integral over `[dm0, dm1]` inside source cell `k_source`
+/// (`integrate_mass` in `star/private/diffusion_procs.f90:944-980`).
+#[allow(clippy::too_many_arguments)]
+fn integrate_mass(
+    k_source: usize,
+    j: usize,
+    nzhi: usize,
+    nc: usize,
+    dm0: f64,
+    dm1: f64,
+    diff: f64,
+    sum_mass: &[f64],
+    mass: &[f64],
+    dx_dm: &[f64],
+) -> Result<f64, FixupDiagnostics> {
+    let (k_use, slope) = if k_source > nzhi {
+        (nzhi, 0.0)
+    } else {
+        (k_source, dx_dm[k_source * nc + j])
+    };
+    let dm = sum_mass[k_use];
+    if dm < TINY_MASS {
+        return Ok(0.0);
+    }
+    let x = mass[k_use * nc + j] / dm;
+    let half_dm = 0.5 * dm;
+    let x0 = x + slope * (dm0 - half_dm);
+    let x1 = x + slope * (dm1 - half_dm);
+    if dm0 > dm1 {
+        return Err(FixupDiagnostics::fatal(
+            Some(j),
+            Some(k_use),
+            0.0,
+            0.0,
+            format!("dm0={dm0:e} > dm1={dm1:e} in integrate_mass"),
+        ));
+    }
+    let xavg = f_min_mesa(1.0, f_max_mesa(0.0, 0.5 * (x0 + x1)));
+    Ok(xavg * diff)
+}
+
 /// Serially remaps per-class masses from cells of mass `sum_mass(k)` back onto
 /// fixed Lagrangian cells `cell_dm(k)` so `sum(X_new(:, k)) == 1` everywhere
 /// (`diffusion_procs.f90:694-982`).
@@ -753,39 +852,6 @@ pub fn redistribute_mass(
     cell_dm: &[f64],
     x_new: &mut [f64],
 ) -> Result<(), FixupDiagnostics> {
-    let integrate_mass = |k_source: usize,
-                          j: usize,
-                          dm0: f64,
-                          dm1: f64,
-                          diff: f64,
-                          sum_mass: &[f64]|
-     -> Result<f64, FixupDiagnostics> {
-        let (k_use, slope) = if k_source > nzhi {
-            (nzhi, 0.0)
-        } else {
-            (k_source, dx_dm[k_source * nc + j])
-        };
-        let dm = sum_mass[k_use];
-        if dm < TINY_MASS {
-            return Ok(0.0);
-        }
-        let x = mass[k_use * nc + j] / dm;
-        let half_dm = 0.5 * dm;
-        let x0 = x + slope * (dm0 - half_dm);
-        let x1 = x + slope * (dm1 - half_dm);
-        if dm0 > dm1 {
-            return Err(FixupDiagnostics {
-                bad_j: Some(j),
-                bad_k: Some(k_use),
-                bad_x: 0.0,
-                bad_xsum: 0.0,
-                reason: format!("dm0={dm0:e} > dm1={dm1:e} in integrate_mass"),
-            });
-        }
-        let xavg = (0.5 * (x0 + x1)).clamp(0.0, 1.0);
-        Ok(xavg * diff)
-    };
-
     let mut total_moved = 0.0;
     let mut k_source = nzlo;
     let mut source_cell_mass = sum_mass[k_source];
@@ -801,13 +867,13 @@ pub fn redistribute_mass(
             if !remaining_needed_mass.is_finite()
                 || !remaining_source_mass.is_finite()
             {
-                return Err(FixupDiagnostics {
-                    bad_j: None,
-                    bad_k: Some(k),
-                    bad_x: 0.0,
-                    bad_xsum: 0.0,
-                    reason: "non-finite mass in redistribute_mass".into(),
-                });
+                return Err(FixupDiagnostics::fatal(
+                    None,
+                    Some(k),
+                    0.0,
+                    0.0,
+                    "non-finite mass in redistribute_mass",
+                ));
             }
 
             if remaining_needed_mass <= remaining_source_mass {
@@ -815,29 +881,28 @@ pub fn redistribute_mass(
                 let dm0 = remaining_source_mass - diff_dm;
                 let dm1 = remaining_source_mass;
                 if dm0 < 0.0 || dm1 < 0.0 {
-                    return Err(FixupDiagnostics {
-                        bad_j: None,
-                        bad_k: Some(k),
-                        bad_x: 0.0,
-                        bad_xsum: 0.0,
-                        reason: "negative dm0/dm1 in redistribute_mass".into(),
-                    });
+                    return Err(FixupDiagnostics::fatal(
+                        None,
+                        Some(k),
+                        0.0,
+                        0.0,
+                        "negative dm0/dm1 in redistribute_mass",
+                    ));
                 }
                 total_moved += remaining_needed_mass;
                 for j in 0..nc {
                     let dm = integrate_mass(
-                        k_source, j, dm0, dm1, diff_dm, sum_mass,
+                        k_source, j, nzhi, nc, dm0, dm1, diff_dm, sum_mass,
+                        mass, dx_dm,
                     )?;
                     if dm < 0.0 {
-                        return Err(FixupDiagnostics {
-                            bad_j: Some(j),
-                            bad_k: Some(k),
-                            bad_x: 0.0,
-                            bad_xsum: 0.0,
-                            reason:
-                                "negative integrated dm in redistribute_mass"
-                                    .into(),
-                        });
+                        return Err(FixupDiagnostics::fatal(
+                            Some(j),
+                            Some(k),
+                            0.0,
+                            0.0,
+                            "negative integrated dm in redistribute_mass",
+                        ));
                     }
                     x_new[k * m + j] += dm / cell_dm_k;
                 }
@@ -850,70 +915,72 @@ pub fn redistribute_mass(
             let dm0 = 0.0;
             let dm1 = diff_dm;
             for j in 0..nc {
-                let dm =
-                    integrate_mass(k_source, j, dm0, dm1, diff_dm, sum_mass)?;
+                let dm = integrate_mass(
+                    k_source, j, nzhi, nc, dm0, dm1, diff_dm, sum_mass, mass,
+                    dx_dm,
+                )?;
                 x_new[k * m + j] += dm / cell_dm_k;
             }
             if !remaining_needed_mass.is_finite() {
-                return Err(FixupDiagnostics {
-                    bad_j: None,
-                    bad_k: Some(k),
-                    bad_x: 0.0,
-                    bad_xsum: 0.0,
-                    reason: "non-finite remaining_needed_mass".into(),
-                });
+                return Err(FixupDiagnostics::fatal(
+                    None,
+                    Some(k),
+                    0.0,
+                    0.0,
+                    "non-finite remaining_needed_mass",
+                ));
             }
             total_moved += remaining_source_mass;
             remaining_needed_mass -= remaining_source_mass;
             if remaining_needed_mass > cell_dm_k {
-                return Err(FixupDiagnostics {
-                    bad_j: None,
-                    bad_k: Some(k),
-                    bad_x: 0.0,
-                    bad_xsum: 0.0,
-                    reason: "remaining_needed_mass > cell_dm_k".into(),
-                });
+                return Err(FixupDiagnostics::fatal(
+                    None,
+                    Some(k),
+                    0.0,
+                    0.0,
+                    "remaining_needed_mass > cell_dm_k",
+                ));
             }
 
             k_source += 1;
             source_cell_mass = sum_mass[nzhi.min(k_source)];
             remaining_source_mass = source_cell_mass;
             if source_cell_mass < 0.0 || !source_cell_mass.is_finite() {
-                return Err(FixupDiagnostics {
-                    bad_j: None,
-                    bad_k: Some(k),
-                    bad_x: 0.0,
-                    bad_xsum: 0.0,
-                    reason: "bad source cell mass in element diffusion".into(),
-                });
+                return Err(FixupDiagnostics::retry(
+                    None,
+                    Some(k),
+                    0.0,
+                    0.0,
+                    "bad source cell mass in element diffusion",
+                ));
             }
         }
 
         if remaining_needed_mass > 0.0 {
-            return Err(FixupDiagnostics {
-                bad_j: None,
-                bad_k: Some(k),
-                bad_x: 0.0,
-                bad_xsum: 0.0,
-                reason: "bad remaining mass in element diffusion".into(),
-            });
+            return Err(FixupDiagnostics::retry(
+                None,
+                Some(k),
+                0.0,
+                0.0,
+                "bad remaining mass in element diffusion",
+            ));
         }
 
         let mut sum_x = 0.0;
         for j in 0..nc {
             sum_x += x_new[k * m + j];
         }
-        if (sum_x - 1.0).abs() > 1.0e-10 || !sum_x.is_finite() {
-            return Err(FixupDiagnostics {
-                bad_j: None,
-                bad_k: Some(k),
-                bad_x: sum_x,
-                bad_xsum: sum_x - 1.0,
-                reason: format!(
+        if (sum_x - 1.0).abs() > 1.0e-10 {
+            return Err(FixupDiagnostics::fatal(
+                None,
+                Some(k),
+                sum_x,
+                sum_x - 1.0,
+                format!(
                     "sum(X_new({k})) - 1 = {:e} exceeded 1e-10 in redistribute_mass",
                     sum_x - 1.0
                 ),
-            });
+            ));
         }
         for j in 0..nc {
             x_new[k * m + j] /= sum_x;
@@ -926,14 +993,13 @@ pub fn redistribute_mass(
         total_source += sm;
     }
     if (total_moved / total_source - 1.0).abs() > 1.0e-12 {
-        return Err(FixupDiagnostics {
-            bad_j: None,
-            bad_k: None,
-            bad_x: 0.0,
-            bad_xsum: total_moved / total_source - 1.0,
-            reason: "total_moved/total_source mismatch in redistribute_mass"
-                .into(),
-        });
+        return Err(FixupDiagnostics::fatal(
+            None,
+            None,
+            0.0,
+            total_moved / total_source - 1.0,
+            "total_moved/total_source mismatch in redistribute_mass",
+        ));
     }
 
     for k in nzlo..=nzhi {
@@ -942,20 +1008,21 @@ pub fn redistribute_mass(
             new_sum += x_new[k * m + j];
         }
         if (new_sum - 1.0).abs() > 1.0e-14 || !new_sum.is_finite() {
-            return Err(FixupDiagnostics {
-                bad_j: None,
-                bad_k: Some(k),
-                bad_x: new_sum,
-                bad_xsum: new_sum - 1.0,
-                reason: format!(
+            return Err(FixupDiagnostics::fatal(
+                None,
+                Some(k),
+                new_sum,
+                new_sum - 1.0,
+                format!(
                     "redistribute_mass new_sum - 1 = {:e} at zone {k}",
                     new_sum - 1.0
                 ),
-            });
+            ));
         }
     }
 
-    let _ = xtotal_init; // Upstream checks conservation and logs without aborting.
+    // Checked and logged without aborting (diffusion_procs.f90:926-938).
+    let _ = xtotal_init;
     Ok(())
 }
 
@@ -978,7 +1045,7 @@ pub fn get_limit_coeffs(
     let mut k_max = nzhi;
 
     for k in ((nzlo + 1)..=nzhi).rev() {
-        let gamma_max = gamma[k].max(gamma[k - 1]);
+        let gamma_max = f_max_mesa(gamma[k], gamma[k - 1]);
         let gamma_term = if gamma_max >= gamma_full_off {
             0.0
         } else if gamma_max <= gamma_full_on {
@@ -987,7 +1054,7 @@ pub fn get_limit_coeffs(
             (gamma_full_off - gamma_max) / (gamma_full_off - gamma_full_on)
         };
 
-        let t_min = t[k].min(t[k - 1]);
+        let t_min = f_min_mesa(t[k], t[k - 1]);
         let t_term = if t_min >= t_full_on {
             1.0
         } else if t_min <= t_full_off {
@@ -1022,9 +1089,8 @@ pub fn get_limit_coeffs(
 /// # Errors
 ///
 /// Returns [`StarError::InvalidInput`] if `nsmooth_typical_charge > 0` hits
-/// the two-zone out-of-bounds/uninitialized read tracked in `#288`; for
-/// `op_mono_method = 'mombarg'` radiative accelerations, which are not ported
-/// (`#286`); and as [`calc_g_rad_hu`] for `'hu'`.
+/// the two-zone out-of-bounds/uninitialized read tracked in `#288`; or for
+/// unknown/missing radiative acceleration inputs (`diffusion_procs.f90:1141-1163`).
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn setup_struct_info(
     nzlo: usize,
@@ -1062,34 +1128,186 @@ pub fn setup_struct_info(
     g_rad: &mut [f64],
     log10_g_rad: &mut [f64],
 ) -> Result<Option<usize>, StarError> {
-    for k in nzlo..=nzhi {
-        if k > nzlo {
-            let alfa = alfa_face[k];
-            let beta = 1.0 - alfa;
-            t_face[k] = alfa * t[k] + beta * t[k - 1];
-            rho_face[k] = alfa * rho[k] + beta * rho[k - 1];
-            four_pi_r2_rho_face[k] = PI4 * r_face[k] * r_face[k] * rho_face[k];
-            dln_p_dr_face[k] = four_pi_r2_rho_face[k] * dln_p_dm_face[k];
-            dln_t_dr_face[k] = four_pi_r2_rho_face[k] * dln_t_dm_face[k];
-            dln_rho_dr_face[k] = four_pi_r2_rho_face[k] * dln_rho_dm_face[k];
-        }
+    setup_struct_info_with_radaccel(
+        t.len(),
+        nzlo,
+        nzhi,
+        nc,
+        m,
+        dln_p_dm_face,
+        dln_t_dm_face,
+        dln_rho_dm_face,
+        cell_dm,
+        abar,
+        free_e,
+        t,
+        ln_t,
+        rho,
+        lnd,
+        r_face,
+        alfa_face,
+        class_z,
+        calculate_ionization,
+        nsmooth_typical_charge,
+        max_t_for_radaccel,
+        op_mono,
+        rad_hu,
+        None,
+        rho_face,
+        t_face,
+        four_pi_r2_rho_face,
+        dln_p_dr_face,
+        dln_t_dr_face,
+        dln_rho_dr_face,
+        z,
+        typical_charge,
+        xm_face,
+        rad_accel_face,
+        g_rad,
+        log10_g_rad,
+    )
+}
 
-        if calculate_ionization {
-            let log10_t = ln_t[k] / LN10;
-            let log10_rho = lnd[k] / LN10;
-            let z1 = abar[k] * free_e[k];
-            for i in 0..nc {
-                typical_charge[k * nc + i] = get_typical_charge(
-                    class_z[i], abar[k], z1, t[k], log10_t, rho[k], log10_rho,
-                );
-            }
-        }
+/// Process-wide Mombarg gamma-grid cache mirroring module-level state in
+/// `star/private/diffusion_procs.f90:36-38`.
+static MOMBARG_GRAD_CACHE: OnceLock<Mutex<MombargGradCache>> = OnceLock::new();
 
+/// Single-zone worker for [`setup_struct_info_with_radaccel`]
+/// (`do1` in `star/private/diffusion_procs.f90:1181-1209`).
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+fn do1(
+    k: usize,
+    nzlo: usize,
+    nc: usize,
+    m: usize,
+    dln_p_dm_face: &[f64],
+    dln_t_dm_face: &[f64],
+    dln_rho_dm_face: &[f64],
+    abar: &[f64],
+    free_e: &[f64],
+    t: &[f64],
+    ln_t: &[f64],
+    rho: &[f64],
+    lnd: &[f64],
+    r_face: &[f64],
+    alfa_face: &[f64],
+    class_z: &[usize],
+    calculate_ionization: bool,
+    rho_face: &mut [f64],
+    t_face: &mut [f64],
+    four_pi_r2_rho_face: &mut [f64],
+    dln_p_dr_face: &mut [f64],
+    dln_t_dr_face: &mut [f64],
+    dln_rho_dr_face: &mut [f64],
+    typical_charge: &mut [f64],
+    rad_accel_face: &mut [f64],
+    g_rad: &mut [f64],
+) {
+    if k > nzlo {
+        let alfa = alfa_face[k];
+        let beta = 1.0 - alfa;
+        t_face[k] = alfa * t[k] + beta * t[k - 1];
+        rho_face[k] = alfa * rho[k] + beta * rho[k - 1];
+        four_pi_r2_rho_face[k] = PI4 * r_face[k] * r_face[k] * rho_face[k];
+        dln_p_dr_face[k] = four_pi_r2_rho_face[k] * dln_p_dm_face[k];
+        dln_t_dr_face[k] = four_pi_r2_rho_face[k] * dln_t_dm_face[k];
+        dln_rho_dr_face[k] = four_pi_r2_rho_face[k] * dln_rho_dm_face[k];
+    }
+
+    if calculate_ionization {
+        let log10_t = ln_t[k] / LN10;
+        let log10_rho = lnd[k] / LN10;
+        let z1 = abar[k] * free_e[k];
         for i in 0..nc {
-            rad_accel_face[k * m + i] = 0.0;
-            g_rad[k * nc + i] = 0.0;
+            typical_charge[k * nc + i] = get_typical_charge(
+                class_z[i], abar[k], z1, t[k], log10_t, rho[k], log10_rho,
+            );
         }
-        rad_accel_face[k * m + nc] = 0.0;
+    }
+
+    for i in 0..nc {
+        rad_accel_face[k * m + i] = 0.0;
+        g_rad[k * nc + i] = 0.0;
+    }
+    rad_accel_face[k * m + nc] = 0.0;
+}
+
+/// Variant of [`setup_struct_info`] accepting both `'hu'` and `'mombarg'`
+/// radiative acceleration inputs (`diffusion_procs.f90:1042-1211`).
+///
+/// # Errors
+///
+/// Returns [`StarError::InvalidInput`] on `#288` two-zone smoothing OOB or
+/// unknown `op_mono_method` / missing inputs, and [`StarError::MicrophysicsError`]
+/// if loading the Mombarg OP master grid fails.
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn setup_struct_info_with_radaccel(
+    nz: usize,
+    nzlo: usize,
+    nzhi: usize,
+    nc: usize,
+    m: usize,
+    dln_p_dm_face: &[f64],
+    dln_t_dm_face: &[f64],
+    dln_rho_dm_face: &[f64],
+    cell_dm: &[f64],
+    abar: &[f64],
+    free_e: &[f64],
+    t: &[f64],
+    ln_t: &[f64],
+    rho: &[f64],
+    lnd: &[f64],
+    r_face: &[f64],
+    alfa_face: &[f64],
+    class_z: &[usize],
+    calculate_ionization: bool,
+    nsmooth_typical_charge: usize,
+    max_t_for_radaccel: f64,
+    op_mono: &crate::controls::op_mono::OpMonoControls,
+    rad_hu: Option<&RadAccelHu<'_>>,
+    rad_mombarg: Option<&RadAccelMombarg<'_>>,
+    rho_face: &mut [f64],
+    t_face: &mut [f64],
+    four_pi_r2_rho_face: &mut [f64],
+    dln_p_dr_face: &mut [f64],
+    dln_t_dr_face: &mut [f64],
+    dln_rho_dr_face: &mut [f64],
+    z: &mut [f64],
+    typical_charge: &mut [f64],
+    xm_face: &mut [f64],
+    rad_accel_face: &mut [f64],
+    g_rad: &mut [f64],
+    log10_g_rad: &mut [f64],
+) -> Result<Option<usize>, StarError> {
+    for k in nzlo..=nzhi {
+        do1(
+            k,
+            nzlo,
+            nc,
+            m,
+            dln_p_dm_face,
+            dln_t_dm_face,
+            dln_rho_dm_face,
+            abar,
+            free_e,
+            t,
+            ln_t,
+            rho,
+            lnd,
+            r_face,
+            alfa_face,
+            class_z,
+            calculate_ionization,
+            rho_face,
+            t_face,
+            four_pi_r2_rho_face,
+            dln_p_dr_face,
+            dln_t_dr_face,
+            dln_rho_dr_face,
+            typical_charge,
+            rad_accel_face,
+            g_rad,
+        );
     }
 
     if nsmooth_typical_charge > 0 {
@@ -1165,13 +1383,72 @@ pub fn setup_struct_info(
         }
     }
 
-    // `diffusion_procs.f90:1141-1163`: `calc_g_rad_mombarg` (not ported,
-    // #286) or `calc_g_rad_hu`. An unknown `op_mono_method` fails at dispatch
+    // `diffusion_procs.f90:1141-1163`: `calc_g_rad_mombarg` or `calc_g_rad_hu`.
+    // An unknown `op_mono_method` fails at dispatch
     // (`diffusion_procs.f90:1160-1163`, `#1199`).
     match op_mono.method()? {
-        crate::controls::op_mono::OpMonoMethod::Mombarg => Err(
-            crate::micro::op_mono::calc_g_rad_not_ported(op_mono, kmax + 1),
-        ),
+        crate::controls::op_mono::OpMonoMethod::Mombarg => {
+            let rad = rad_mombarg.ok_or_else(|| {
+                StarError::InvalidInput(String::from(
+                    "setup_struct_info: radiative accelerations for \
+                     op_mono_method = 'mombarg' reached without their inputs \
+                     (diffusion_procs.f90:1142-1150)",
+                ))
+            })?;
+            let emesh = {
+                let raw =
+                    op_mono.emesh_data_for_op_mono_path.trim_end_matches(' ');
+                if raw.is_empty() {
+                    std::env::var(
+                        crate::controls::op_mono::ENV_OP_MONO_MASTER_GRID,
+                    )
+                    .unwrap_or_default()
+                } else {
+                    raw.to_owned()
+                }
+            };
+            if emesh.is_empty() {
+                return Err(StarError::InvalidInput(String::from(
+                    "setup_struct_info: emesh_data_for_op_mono_path / \
+                     MESA_OP_MONO_MASTER_GRID not set for op_mono_method = 'mombarg'",
+                )));
+            }
+            let grid =
+                spyres_kap::op_mono::call_load_op_master(Path::new(&emesh))
+                    .map_err(|err| {
+                        StarError::MicrophysicsError(format!(
+                            "call_load_op_master('{emesh}') failed: {err}"
+                        ))
+                    })?;
+            let master = MombargMasterView::from_master_grid(&grid)?;
+            let cache_mutex = MOMBARG_GRAD_CACHE
+                .get_or_init(|| Mutex::new(MombargGradCache::new(master.np)));
+            let mut cache = cache_mutex
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if cache.np != master.np {
+                *cache = MombargGradCache::new(master.np);
+            }
+            calc_g_rad_mombarg(
+                nz,
+                nzlo,
+                nzhi,
+                nc,
+                m,
+                kmax,
+                rad,
+                rho_face,
+                r_face,
+                t_face,
+                alfa_face,
+                &master,
+                &mut cache,
+                log10_g_rad,
+                g_rad,
+                rad_accel_face,
+            )?;
+            Ok(Some(kmax))
+        }
         crate::controls::op_mono::OpMonoMethod::Hu => {
             let rad = rad_hu.ok_or_else(|| {
                 StarError::InvalidInput(String::from(

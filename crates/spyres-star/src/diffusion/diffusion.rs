@@ -5,12 +5,13 @@
 //! Rosenbrock integrator (`solve_with_isolve`, matching
 //! `num/private/mod_rosenbrock.f`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{AMU, BOLTZM, CLIGHT, ME, PI, QE};
-use spyres_mtx::solve_block_tridiag_bcyclic;
+use spyres_mtx::{bcyclic_factor, bcyclic_solve};
 
 use crate::controls::error_layout::StarError;
 use crate::diffusion::procs::{
-    fixup, get_limit_coeffs, set_new_xa, setup_struct_info,
+    fixup, get_limit_coeffs, set_new_xa, setup_struct_info_with_radaccel,
     update_rad_accel_face,
 };
 use crate::diffusion::support::{
@@ -90,7 +91,7 @@ impl IsolveSolver {
     /// Returns [`StarError::InvalidInput`] for any unrecognized solver name.
     pub fn from_name(name: &str) -> Result<Self, StarError> {
         // Fortran `==` pads trailing blanks only (`num_solvers_options.dek`).
-        match name.trim_end() {
+        match name.trim_end_matches(' ') {
             "ros2_solver" => Ok(Self::Ros2),
             "rose2_solver" => Ok(Self::Rose2),
             "ros3p_solver" => Ok(Self::Ros3p),
@@ -497,16 +498,18 @@ pub struct SolveDiffusionInput<'a> {
     pub op_mono_rad: Option<OpMonoRadInputs<'a>>,
 }
 
-/// The per-run inputs of the `'hu'` radiative accelerations that
-/// [`do_solve_diffusion`] passes on to `calc_g_rad_hu`
-/// (`diffusion_procs.f90:1151-1159`).
+/// The per-run inputs of radiative accelerations that [`do_solve_diffusion`]
+/// passes on to `calc_g_rad_hu` or `calc_g_rad_mombarg`
+/// (`diffusion_procs.f90:1141-1159`).
 #[derive(Debug, Clone, Copy)]
 pub struct OpMonoRadInputs<'a> {
     /// Face luminosity `s% L` (erg/s), length `nz`.
     pub l_face: &'a [f64],
     /// `op_mono_factors(net_iso(class_chem_id(i)))` per class; `None` where
-    /// the class representative is not in the net.
+    /// the class representative is not in the net (`'hu'` only).
     pub class_fac: &'a [Option<f64>],
+    /// Network isotope IDs `s% chem_id(1:species)` (`'mombarg'` only).
+    pub chem_id: &'a [usize],
     /// `diffusion_min_Z_for_radaccel`.
     pub min_z_for_radaccel: isize,
     /// `diffusion_max_Z_for_radaccel`.
@@ -575,6 +578,35 @@ pub fn do_solve_diffusion(
     inp: &SolveDiffusionInput<'_>,
     out: &mut SolveDiffusionOutput<'_>,
 ) -> Result<SolveDiffusionStats, StarError> {
+    do_solve_diffusion_with_stats(inp, out).0
+}
+
+/// Variant of [`do_solve_diffusion`] that also returns partial execution
+/// summary statistics (`steps_used`, `total_num_iters`, `nzlo`, `nzhi`) when
+/// the solver returns an error after determining the active zone range
+/// (`element_diffusion.f90:327-434`, `#629`).
+#[allow(clippy::too_many_lines, clippy::similar_names)]
+pub fn do_solve_diffusion_with_stats(
+    inp: &SolveDiffusionInput<'_>,
+    out: &mut SolveDiffusionOutput<'_>,
+) -> (
+    Result<SolveDiffusionStats, StarError>,
+    Option<SolveDiffusionStats>,
+) {
+    let mut partial = None;
+    let res = do_solve_diffusion_core(inp, out, &mut partial);
+    if let Ok(st) = res {
+        partial = Some(st);
+    }
+    (res, partial)
+}
+
+#[allow(clippy::too_many_lines, clippy::similar_names)]
+fn do_solve_diffusion_core(
+    inp: &SolveDiffusionInput<'_>,
+    out: &mut SolveDiffusionOutput<'_>,
+    partial: &mut Option<SolveDiffusionStats>,
+) -> Result<SolveDiffusionStats, StarError> {
     let nz = inp.nz;
     let species = inp.species;
     let nc = inp.nc;
@@ -604,8 +636,15 @@ pub fn do_solve_diffusion(
         inp.max_t_for_radaccel,
     )?;
 
+    if inp.nzlo_in >= nz || inp.nzhi_in >= nz {
+        return Err(StarError::InvalidInput(format!(
+            "diffusion zone bounds ({}..={}) out of bounds for nz={nz} \
+             (tracked under #169, #287)",
+            inp.nzlo_in, inp.nzhi_in
+        )));
+    }
     let mut nzlo = inp.nzlo_in;
-    let mut nzhi = inp.nzhi_in.min(nz - 1);
+    let mut nzhi = inp.nzhi_in;
 
     // Reset nzlo if outer zones are cooler than T_full_off (diffusion.f90:217-223).
     let mut nbound = nzlo;
@@ -631,6 +670,14 @@ pub fn do_solve_diffusion(
         inp.phase,
         &mut limit_coeffs_face,
     );
+
+    *partial = Some(SolveDiffusionStats {
+        steps_used: 0,
+        total_num_iters: 0,
+        total_num_retries: 0,
+        nzlo,
+        nzhi,
+    });
 
     if nzhi <= nzlo {
         return Ok(SolveDiffusionStats {
@@ -669,7 +716,7 @@ pub fn do_solve_diffusion(
         dm_bar[k] = inp.dm_bar_in[k];
         for j in 0..species {
             let cls = inp.class[j];
-            x[k * m + cls] += TINY_X.max(out.xa[k * species + j]);
+            x[k * m + cls] += f_max_mesa(TINY_X, out.xa[k * species + j]);
         }
         for i in 0..nc {
             if x[k * m + i] <= 0.0 {
@@ -734,21 +781,39 @@ pub fn do_solve_diffusion(
     // loaded above.
     let op_data = spyres_kap::op_mono::loaded_op4stars();
     let rad_hu = match (&inp.op_mono_rad, &op_data) {
-        (Some(r), Some(d)) => Some(crate::diffusion::procs::RadAccelHu {
-            data: d,
-            x: &x,
-            a: &a,
-            class_z: inp.class_z,
-            class_fac: r.class_fac,
-            l_face: r.l_face,
-            min_t_for_radaccel: inp.min_t_for_radaccel,
-            min_z_for_radaccel: r.min_z_for_radaccel,
-            max_z_for_radaccel: r.max_z_for_radaccel,
-            screening: r.screening,
-        }),
+        (Some(r), Some(d)) if inp.op_mono.is_hu() => {
+            Some(crate::diffusion::procs::RadAccelHu {
+                data: d,
+                x: &x,
+                a: &a,
+                class_z: inp.class_z,
+                class_fac: r.class_fac,
+                l_face: r.l_face,
+                min_t_for_radaccel: inp.min_t_for_radaccel,
+                min_z_for_radaccel: r.min_z_for_radaccel,
+                max_z_for_radaccel: r.max_z_for_radaccel,
+                screening: r.screening,
+            })
+        }
         _ => None,
     };
-    let kmax_rad_accel = setup_struct_info(
+    let rad_mombarg =
+        inp.op_mono_rad
+            .filter(|_| inp.op_mono.is_mombarg())
+            .map(|r| crate::diffusion::unwired::RadAccelMombarg {
+                species,
+                chem_id: r.chem_id,
+                xa: out.xa,
+                x: &x,
+                a: &a,
+                class_z: inp.class_z,
+                l_face: r.l_face,
+                min_t_for_radaccel: inp.min_t_for_radaccel,
+                min_z_for_radaccel: r.min_z_for_radaccel,
+                max_z_for_radaccel: r.max_z_for_radaccel,
+            });
+    let kmax_rad_accel = setup_struct_info_with_radaccel(
+        nz,
         nzlo,
         nzhi,
         nc,
@@ -771,6 +836,7 @@ pub fn do_solve_diffusion(
         inp.max_t_for_radaccel,
         inp.op_mono,
         rad_hu.as_ref(),
+        rad_mombarg.as_ref(),
         &mut rho_face,
         &mut t_face,
         &mut four_pi_r2_rho_face,
@@ -841,29 +907,34 @@ pub fn do_solve_diffusion(
         ))
     })?;
 
-    // Working buffers shared between matrix evaluation and solvers.
-    let mut x_face = vec![0.0_f64; nz * m];
-    let mut c = vec![0.0_f64; nz * m];
-    let mut c_div_x = vec![0.0_f64; nz * m];
-    let mut c_div_x_face = vec![0.0_f64; nz * m];
-    let mut e_ap = vec![0.0_f64; nz];
-    let mut e_at = vec![0.0_f64; nz];
-    let mut e_ar = vec![0.0_f64; nz];
-    let mut e_ax = vec![0.0_f64; nz * m];
-    let mut g_ap = vec![0.0_f64; nz];
-    let mut g_at = vec![0.0_f64; nz];
-    let mut g_ar = vec![0.0_f64; nz];
-    let mut g_ax = vec![0.0_f64; nz * m];
-    let mut gt_face = vec![0.0_f64; nz * nc];
-    let mut ad_face = vec![0.0_f64; nz];
-    let mut sig_face = vec![0.0_f64; nz * nc * nc];
-    let mut sigma_lnc = vec![0.0_f64; nz * nc * nc];
-    let mut dx = vec![0.0_f64; nz * nc];
-    let mut dx_dt = vec![0.0_f64; nz * nc];
-    let mut del = vec![0.0_f64; nz * nc];
-    let mut em1 = vec![0.0_f64; nz * nc * nc];
-    let mut e00 = vec![0.0_f64; nz * nc * nc];
-    let mut ep1 = vec![0.0_f64; nz * nc * nc];
+    let mut work = DiffusionWork {
+        x,
+        sum_ending_mass,
+        ending_mass,
+        ending_dx_dm,
+        x_face: vec![0.0_f64; nz * m],
+        c: vec![0.0_f64; nz * m],
+        c_div_x: vec![0.0_f64; nz * m],
+        c_div_x_face: vec![0.0_f64; nz * m],
+        e_ap: vec![0.0_f64; nz],
+        e_at: vec![0.0_f64; nz],
+        e_ar: vec![0.0_f64; nz],
+        e_ax: vec![0.0_f64; nz * m],
+        g_ap: vec![0.0_f64; nz],
+        g_at: vec![0.0_f64; nz],
+        g_ar: vec![0.0_f64; nz],
+        g_ax: vec![0.0_f64; nz * m],
+        gt_face: vec![0.0_f64; nz * nc],
+        ad_face: vec![0.0_f64; nz],
+        sig_face: vec![0.0_f64; nz * nc * nc],
+        sigma_lnc: vec![0.0_f64; nz * nc * nc],
+        dx: vec![0.0_f64; nz * nc],
+        dx_dt: vec![0.0_f64; nz * nc],
+        del: vec![0.0_f64; nz * nc],
+        em1: vec![0.0_f64; nz * nc * nc],
+        e00: vec![0.0_f64; nz * nc * nc],
+        ep1: vec![0.0_f64; nz * nc * nc],
+    };
 
     let coeff_inp = MatrixCoeffsInput {
         nz,
@@ -920,821 +991,33 @@ pub fn do_solve_diffusion(
             ..coeff_inp
         });
 
-    let mut steps_used = 0_usize;
-    let mut total_num_iters = 0_usize;
-    let mut total_num_retries = 0_usize;
-    let mut time = 0.0_f64;
+    let ctx = DiffusionCtx {
+        nz,
+        nc,
+        m,
+        nzlo,
+        nzhi,
+        n,
+        neqs,
+        mtotal,
+        inp,
+        cell_dm: &cell_dm,
+        alfa_face: &alfa_face,
+        xtotal_init: &xtotal_init,
+        coeff_inp: &coeff_inp,
+        coeff_inp_upd: coeff_inp_upd.as_ref(),
+    };
 
-    if inp.use_isolve {
-        let solver = IsolveSolver::from_name(inp.isolve_solver_name)?;
-        let tbl = ros_table(solver);
-        let nmax = if inp.maxsteps_for_isolve == 0 {
-            100_000
-        } else {
-            inp.maxsteps_for_isolve
-        };
-        let uround = 1.0e-16_f64;
-        if inp.atol_for_isolve <= 0.0 || inp.rtol_for_isolve <= 10.0 * uround {
-            return Err(StarError::InvalidInput(
-                "diffusion_atol_for_isolve or diffusion_rtol_for_isolve too small"
-                    .into(),
-            ));
-        }
-
-        let fac1 = 5.0_f64;
-        let fac2 = 1.0_f64 / 3.0_f64;
-        let safe = 0.9_f64;
-        let eloi = 1.0 / tbl.elo;
-        let y_min = inp.min_x_hard_limit;
-        let y_max = 1.0 - inp.min_x_hard_limit;
-
-        let mut y = vec![0.0_f64; neqs];
-        for i in 0..n {
-            let k = i + nzlo;
-            for j in 0..nc {
-                y[i * nc + j] = x[k * m + j];
-            }
-        }
-
-        let mut x_t = 0.0_f64;
-        let xend = inp.total_time;
-        let hmaxn = xend.abs();
-        let mut h = xend.abs();
-        if h <= 10.0 * uround {
-            h = 1.0e-6;
-        }
-        h = h.min(hmaxn);
-        let mut hopt = h;
-        let mut hacc = h;
-        let mut erracc = 1.0e-2_f64;
-        let mut reject = false;
-        let mut last = false;
-        let mut nsing = 0_usize;
-        let mut nstep = 0_usize;
-        let mut naccpt = 0_usize;
-
-        let mut dy1 = vec![0.0_f64; neqs];
-        let mut dy = vec![0.0_f64; neqs];
-        let mut dy2 = vec![0.0_f64; neqs];
-        let mut ynew = vec![0.0_f64; neqs];
-        let mut cont = vec![0.0_f64; neqs];
-        let mut ak = vec![vec![0.0_f64; neqs]; tbl.ns];
-        let mut uf_lblk = vec![0.0_f64; n * nc * nc];
-        let mut uf_dblk = vec![0.0_f64; n * nc * nc];
-        let mut uf_ublk = vec![0.0_f64; n * nc * nc];
-        let mut lblk = vec![0.0_f64; n * nc * nc];
-        let mut dblk = vec![0.0_f64; n * nc * nc];
-        let mut ublk = vec![0.0_f64; n * nc * nc];
-        let mut rhs_stage = vec![0.0_f64; neqs];
-
-        let idid: i32;
-
-        'outer_step: loop {
-            if nstep > nmax {
-                idid = -2;
-                break 'outer_step;
-            }
-            let hprev = h;
-            if 0.1 * h.abs() <= x_t.abs() * uround {
-                idid = -3;
-                break 'outer_step;
-            }
-            if last {
-                idid = 1;
-                break 'outer_step;
-            }
-            hopt = h;
-            if (x_t + h * 1.0001 - xend) >= 0.0 {
-                h = xend - x_t;
-                last = true;
-            }
-
-            // Analytical block-tridiagonal Jacobian + f(y) (jac_blk_dble).
-            for i in 0..n {
-                let k = i + nzlo;
-                for j in 0..nc {
-                    x[k * m + j] = y[i * nc + j];
-                }
-            }
-            if fixup(
-                nz,
-                nc,
-                m,
-                nzlo,
-                nzhi,
-                inp.min_x_hard_limit,
-                inp.x_total_atol,
-                inp.x_total_rtol,
-                &cell_dm,
-                mtotal,
-                &xtotal_init,
-                &mut x,
-                inp.ln_t,
-                &mut sum_ending_mass,
-                &mut ending_mass,
-                &mut ending_dx_dm,
-            )
-            .is_err()
-            {
-                idid = -5;
-                break 'outer_step;
-            }
-            for i in 0..n {
-                let k = i + nzlo;
-                for j in 0..nc {
-                    y[i * nc + j] = x[k * m + j];
-                }
-            }
-            {
-                let mut coeff_out = MatrixCoeffsOutput {
-                    x: &mut x,
-                    x_face: &mut x_face,
-                    c: &mut c,
-                    c_div_x: &mut c_div_x,
-                    c_div_x_face: &mut c_div_x_face,
-                    e_ap: &mut e_ap,
-                    e_at: &mut e_at,
-                    e_ar: &mut e_ar,
-                    e_ax: &mut e_ax,
-                    e_field_face: out.e_field_face,
-                    g_ap: &mut g_ap,
-                    g_at: &mut g_at,
-                    g_ar: &mut g_ar,
-                    g_ax: &mut g_ax,
-                    g_field_face: out.g_field_face,
-                    v_advection_face: out.v_advection_face,
-                    v_total_face: out.v_total_face,
-                    vln_p_face: out.vln_p_face,
-                    vln_t_face: out.vln_t_face,
-                    v_rad_face: out.v_rad_face,
-                    gt_face: &mut gt_face,
-                    d_self_face: out.d_self_face,
-                    ad_face: &mut ad_face,
-                    sig_face: &mut sig_face,
-                    sigma_lnc: &mut sigma_lnc,
-                };
-                if get_matrix_coeffs(&coeff_inp, &mut coeff_out).is_err() {
-                    idid = -5;
-                    break 'outer_step;
-                }
-            }
-
-            get_eqn_matrix_entries(
-                nzlo,
-                nzhi,
-                m,
-                nc,
-                true,
-                &x,
-                &x_face,
-                &c_div_x,
-                &gt_face,
-                &ad_face,
-                &sig_face,
-                &alfa_face,
-                &cell_dm,
-                out.v_advection_face,
-                inp.upwind_limit,
-                0.0,
-                &dx,
-                &mut dx_dt,
-                &mut del,
-                &mut em1,
-                &mut e00,
-                &mut ep1,
-            );
-
-            for i in 0..n {
-                let k = i + nzlo;
-                for row in 0..nc {
-                    dy1[i * nc + row] = dx_dt[k * nc + row];
-                    for col in 0..nc {
-                        let dst = (i * nc + row) * nc + col;
-                        let src = (k * nc + row) * nc + col;
-                        uf_lblk[dst] = em1[src];
-                        uf_dblk[dst] = e00[src];
-                        uf_ublk[dst] = ep1[src];
-                    }
-                }
-            }
-
-            'retry_same_jac: loop {
-                if h <= hprev * 1.0e-30 {
-                    idid = -8;
-                    break 'outer_step;
-                }
-                if h <= 0.0 || !h.is_finite() {
-                    idid = -3;
-                    break 'outer_step;
-                }
-                let fac_mat = 1.0 / (h * tbl.gamma);
-                for idx in 0..(n * nc * nc) {
-                    lblk[idx] = -uf_lblk[idx];
-                    dblk[idx] = -uf_dblk[idx];
-                    ublk[idx] = -uf_ublk[idx];
-                }
-                for i in 0..n {
-                    for j in 0..nc {
-                        dblk[(i * nc + j) * nc + j] += fac_mat;
-                    }
-                }
-
-                // Execute Rosenbrock stages 0..tbl.ns.
-                let mut stage_cut_half = false;
-                let mut stage_cut_tenth = false;
-                let mut stage_singular = false;
-
-                for is in 0..tbl.ns {
-                    if is == 0 {
-                        dy.copy_from_slice(&dy1);
-                        rhs_stage.copy_from_slice(&dy);
-                    } else {
-                        if tbl.newf[is] {
-                            for j in 0..neqs {
-                                let mut acc = 0.0;
-                                for l in 0..is {
-                                    acc += tbl.ra[is][l] * ak[l][j];
-                                }
-                                let yj = y[j] + acc;
-                                // NaN passes this test as in upstream
-                                // (`mod_rosenbrock.f:956,999`); the later
-                                // `is_bad(err)` test rejects it.
-                                if yj < y_min || yj > y_max {
-                                    stage_cut_tenth = true;
-                                    break;
-                                }
-                                ynew[j] = yj;
-                            }
-                            if stage_cut_tenth {
-                                break;
-                            }
-
-                            // fcn_blk_dble on ynew
-                            for i in 0..n {
-                                let k = i + nzlo;
-                                for j in 0..nc {
-                                    x[k * m + j] = ynew[i * nc + j];
-                                }
-                            }
-                            if fixup(
-                                nz,
-                                nc,
-                                m,
-                                nzlo,
-                                nzhi,
-                                inp.min_x_hard_limit,
-                                inp.x_total_atol,
-                                inp.x_total_rtol,
-                                &cell_dm,
-                                mtotal,
-                                &xtotal_init,
-                                &mut x,
-                                inp.ln_t,
-                                &mut sum_ending_mass,
-                                &mut ending_mass,
-                                &mut ending_dx_dm,
-                            )
-                            .is_err()
-                            {
-                                stage_cut_half = true;
-                                break;
-                            }
-                            for i in 0..n {
-                                let k = i + nzlo;
-                                for j in 0..nc {
-                                    ynew[i * nc + j] = x[k * m + j];
-                                }
-                            }
-                            {
-                                let mut coeff_out = MatrixCoeffsOutput {
-                                    x: &mut x,
-                                    x_face: &mut x_face,
-                                    c: &mut c,
-                                    c_div_x: &mut c_div_x,
-                                    c_div_x_face: &mut c_div_x_face,
-                                    e_ap: &mut e_ap,
-                                    e_at: &mut e_at,
-                                    e_ar: &mut e_ar,
-                                    e_ax: &mut e_ax,
-                                    e_field_face: out.e_field_face,
-                                    g_ap: &mut g_ap,
-                                    g_at: &mut g_at,
-                                    g_ar: &mut g_ar,
-                                    g_ax: &mut g_ax,
-                                    g_field_face: out.g_field_face,
-                                    v_advection_face: out.v_advection_face,
-                                    v_total_face: out.v_total_face,
-                                    vln_p_face: out.vln_p_face,
-                                    vln_t_face: out.vln_t_face,
-                                    v_rad_face: out.v_rad_face,
-                                    gt_face: &mut gt_face,
-                                    d_self_face: out.d_self_face,
-                                    ad_face: &mut ad_face,
-                                    sig_face: &mut sig_face,
-                                    sigma_lnc: &mut sigma_lnc,
-                                };
-                                if get_matrix_coeffs(&coeff_inp, &mut coeff_out)
-                                    .is_err()
-                                {
-                                    stage_cut_half = true;
-                                    break;
-                                }
-                            }
-                            get_dx_dt(
-                                nzlo,
-                                nzhi,
-                                m,
-                                nc,
-                                &x,
-                                &x_face,
-                                &c_div_x,
-                                &gt_face,
-                                &ad_face,
-                                &sig_face,
-                                &cell_dm,
-                                out.v_advection_face,
-                                inp.upwind_limit,
-                                &mut dx_dt,
-                            );
-                            for i in 0..n {
-                                let k = i + nzlo;
-                                for j in 0..nc {
-                                    dy[i * nc + j] = dx_dt[k * nc + j];
-                                }
-                            }
-                            if tbl.rd32 != 0.0 {
-                                dy2.copy_from_slice(&dy);
-                            }
-                        }
-
-                        for j in 0..neqs {
-                            let mut acc = 0.0;
-                            for l in 0..is {
-                                acc += (tbl.rc[is][l] / h) * ak[l][j];
-                            }
-                            cont[j] = acc;
-                        }
-                        if is == 2 && tbl.rd32 != 0.0 {
-                            for j in 0..neqs {
-                                cont[j] +=
-                                    tbl.rd32 * dy2[j] + tbl.rd31 * dy1[j];
-                            }
-                        }
-                        for j in 0..neqs {
-                            rhs_stage[j] = dy[j] + cont[j];
-                        }
-                    }
-
-                    if let Ok(sol) = solve_block_tridiag_bcyclic(
-                        nc, n, &lblk, &dblk, &ublk, &rhs_stage, false,
-                    ) {
-                        ak[is].copy_from_slice(&sol);
-                    } else {
-                        if is == 0 {
-                            stage_singular = true;
-                        } else {
-                            stage_cut_half = true;
-                        }
-                        break;
-                    }
-                }
-
-                if stage_singular {
-                    nsing += 1;
-                    if nsing >= 5 {
-                        idid = -4;
-                        break 'outer_step;
-                    }
-                    h *= 0.5;
-                    reject = true;
-                    last = false;
-                    continue 'retry_same_jac;
-                }
-                if stage_cut_tenth {
-                    h *= 0.1;
-                    reject = true;
-                    last = false;
-                    continue 'retry_same_jac;
-                }
-                if stage_cut_half {
-                    h *= 0.5;
-                    reject = true;
-                    last = false;
-                    continue 'retry_same_jac;
-                }
-
-                // Assemble trial solution ynew (mod_rosenbrock.f:997-1003).
-                let mut out_of_range = false;
-                for j in 0..neqs {
-                    let mut acc = 0.0;
-                    for l in 0..tbl.ns {
-                        acc += tbl.ros_m[l] * ak[l][j];
-                    }
-                    let yj = y[j] + acc;
-                    // NaN passes this test as in upstream
-                    // (`mod_rosenbrock.f:956,999`); the later
-                    // `is_bad(err)` test rejects it.
-                    if yj < y_min || yj > y_max {
-                        out_of_range = true;
-                        break;
-                    }
-                    ynew[j] = yj;
-                }
-                if out_of_range {
-                    h *= 0.1;
-                    reject = true;
-                    last = false;
-                    continue 'retry_same_jac;
-                }
-
-                nstep += 1;
-                let mut err_sq = 0.0;
-                for i in 0..neqs {
-                    let mut ei = 0.0;
-                    for l in 0..tbl.ns {
-                        ei += tbl.ros_e[l] * ak[l][i];
-                    }
-                    let sk = inp.atol_for_isolve
-                        + inp.rtol_for_isolve * y[i].abs().max(ynew[i].abs());
-                    let ratio = ei / sk;
-                    err_sq += ratio * ratio;
-                }
-                let err = (err_sq / (neqs as f64)).sqrt();
-                if !err.is_finite() {
-                    h *= 0.5;
-                    reject = true;
-                    last = false;
-                    continue 'retry_same_jac;
-                }
-
-                let mut fac =
-                    fac2.max(fac1.min(spyres_math::pow(err, eloi) / safe));
-                let mut hnew = h / fac;
-                if !hnew.is_finite() {
-                    h *= 0.5;
-                    reject = true;
-                    last = false;
-                    continue 'retry_same_jac;
-                }
-                hopt = hnew;
-
-                if err <= 1.0 {
-                    naccpt += 1;
-                    if naccpt > 1 {
-                        let facgus_raw = (hacc / h)
-                            * spyres_math::pow(err * err / erracc, eloi)
-                            / safe;
-                        let facgus = fac2.max(fac1.min(facgus_raw));
-                        fac = fac.max(facgus);
-                        hnew = h / fac;
-                    }
-                    hacc = h;
-                    erracc = 1.0e-2_f64.max(err);
-                    y.copy_from_slice(&ynew);
-                    x_t += h;
-                    if hnew.abs() > hmaxn {
-                        hnew = hmaxn;
-                    }
-                    if reject {
-                        hnew = hnew.abs().min(h.abs());
-                    }
-                    reject = false;
-                    h = hnew;
-                    continue 'outer_step;
-                }
-
-                reject = true;
-                last = false;
-                h = hnew;
-            }
-        }
-
-        let _ = hopt;
-        if idid != 1 {
-            return Err(StarError::ConvergenceFailure(format!(
-                "diffusion isolve ({}) failed with idid={idid} after {naccpt} accepted / {nstep} total steps",
-                inp.isolve_solver_name
-            )));
-        }
-
-        steps_used = naccpt;
-        total_num_retries = nstep.saturating_sub(naccpt);
-        time = xend;
-
-        for i in 0..n {
-            let k = i + nzlo;
-            for j in 0..nc {
-                x[k * m + j] = y[i * nc + j];
-            }
-        }
+    let stats_slot = partial.as_mut().expect("partial stats initialized above");
+    let time = if inp.use_isolve {
+        solve_with_isolve(&ctx, &mut work, out, stats_slot)?
     } else {
-        // Backward-Euler adaptive substep loop (diffusion.f90:850-1100).
-        const MIN_LAMBDA: f64 = 1.0e-2;
-        const DT_RETRY_FACTOR: f64 = 0.5;
+        do_step_loop(&ctx, &mut work, out, stats_slot)?
+    };
 
-        let min_dt = if inp.max_steps > 0 {
-            inp.total_time / (1000.0 * (inp.max_steps as f64))
-        } else {
-            inp.total_time
-        };
-        let mut x_0 = vec![0.0_f64; nz * nc];
-        let mut x_1 = vec![0.0_f64; nz * nc];
-        let mut have_changed_matrix_coeffs = false;
-
-        'step_loop: while inp.total_time - time > 1.0e-10 * inp.total_time
-            && steps_used < inp.max_steps
-        {
-            steps_used += 1;
-            // `update_coeffs((kmax_rad_accel > 0 .and. steps_used > 1))`
-            // (`diffusion.f90:863`): every coefficient evaluation of this
-            // substep uses the updated accelerations from the second on.
-            let ci = match (&coeff_inp_upd, steps_used > 1) {
-                (Some(upd), true) => upd,
-                _ => &coeff_inp,
-            };
-
-            {
-                let mut coeff_out = MatrixCoeffsOutput {
-                    x: &mut x,
-                    x_face: &mut x_face,
-                    c: &mut c,
-                    c_div_x: &mut c_div_x,
-                    c_div_x_face: &mut c_div_x_face,
-                    e_ap: &mut e_ap,
-                    e_at: &mut e_at,
-                    e_ar: &mut e_ar,
-                    e_ax: &mut e_ax,
-                    e_field_face: out.e_field_face,
-                    g_ap: &mut g_ap,
-                    g_at: &mut g_at,
-                    g_ar: &mut g_ar,
-                    g_ax: &mut g_ax,
-                    g_field_face: out.g_field_face,
-                    v_advection_face: out.v_advection_face,
-                    v_total_face: out.v_total_face,
-                    vln_p_face: out.vln_p_face,
-                    vln_t_face: out.vln_t_face,
-                    v_rad_face: out.v_rad_face,
-                    gt_face: &mut gt_face,
-                    d_self_face: out.d_self_face,
-                    ad_face: &mut ad_face,
-                    sig_face: &mut sig_face,
-                    sigma_lnc: &mut sigma_lnc,
-                };
-                get_matrix_coeffs(ci, &mut coeff_out)?;
-            }
-
-            let remaining_time = inp.total_time - time;
-            let timescale = get_timescale(
-                nzlo,
-                nzhi,
-                m,
-                nc,
-                -inp.min_x_hard_limit * 0.5,
-                out.v_advection_face,
-                inp.upwind_limit,
-                &x,
-                &x_face,
-                &c_div_x,
-                &sig_face,
-                &gt_face,
-                &ad_face,
-                &cell_dm,
-            );
-
-            let mut dt =
-                (inp.dt_div_timescale * timescale).max(1.0e-4 * remaining_time);
-            if inp.min_num_substeps > 0 {
-                dt = dt.min(inp.total_time / (inp.min_num_substeps as f64));
-            }
-            if dt >= remaining_time {
-                dt = remaining_time;
-            } else if dt > 0.5 * remaining_time {
-                dt = 0.5 * remaining_time;
-            }
-
-            let max_retries = inp.max_retries_per_substep;
-            let mut substep_succeeded = false;
-
-            for retry_count in 1..=max_retries {
-                if dt < min_dt {
-                    break 'step_loop;
-                }
-                if retry_count == 1 {
-                    for k in nzlo..=nzhi {
-                        for j in 0..nc {
-                            x_0[k * nc + j] = x[k * m + j];
-                            x_1[k * nc + j] = x[k * m + j];
-                            dx[k * nc + j] = 0.0;
-                        }
-                    }
-                } else {
-                    dt *= DT_RETRY_FACTOR;
-                    total_num_retries += 1;
-                    for k in nzlo..=nzhi {
-                        for j in 0..nc {
-                            x[k * m + j] = x_0[k * nc + j];
-                            x_1[k * nc + j] = x_0[k * nc + j];
-                            dx[k * nc + j] = 0.0;
-                        }
-                    }
-                    if have_changed_matrix_coeffs {
-                        let mut coeff_out = MatrixCoeffsOutput {
-                            x: &mut x,
-                            x_face: &mut x_face,
-                            c: &mut c,
-                            c_div_x: &mut c_div_x,
-                            c_div_x_face: &mut c_div_x_face,
-                            e_ap: &mut e_ap,
-                            e_at: &mut e_at,
-                            e_ar: &mut e_ar,
-                            e_ax: &mut e_ax,
-                            e_field_face: out.e_field_face,
-                            g_ap: &mut g_ap,
-                            g_at: &mut g_at,
-                            g_ar: &mut g_ar,
-                            g_ax: &mut g_ax,
-                            g_field_face: out.g_field_face,
-                            v_advection_face: out.v_advection_face,
-                            v_total_face: out.v_total_face,
-                            vln_p_face: out.vln_p_face,
-                            vln_t_face: out.vln_t_face,
-                            v_rad_face: out.v_rad_face,
-                            gt_face: &mut gt_face,
-                            d_self_face: out.d_self_face,
-                            ad_face: &mut ad_face,
-                            sig_face: &mut sig_face,
-                            sigma_lnc: &mut sigma_lnc,
-                        };
-                        get_matrix_coeffs(ci, &mut coeff_out)?;
-                    }
-                }
-                have_changed_matrix_coeffs = false;
-
-                // BE_solve(theta = 1.0) (diffusion.f90:977-1099).
-                let mut be_converged = false;
-                for num_iters in 1..=inp.max_iters_per_substep {
-                    if total_num_iters >= inp.max_iters_total {
-                        return Err(StarError::ConvergenceFailure(format!(
-                            "element diffusion exceeded diffusion_iters_hard_limit={}",
-                            inp.max_iters_total
-                        )));
-                    }
-                    total_num_iters += 1;
-
-                    get_eqn_matrix_entries(
-                        nzlo,
-                        nzhi,
-                        m,
-                        nc,
-                        false,
-                        &x,
-                        &x_face,
-                        &c_div_x,
-                        &gt_face,
-                        &ad_face,
-                        &sig_face,
-                        &alfa_face,
-                        &cell_dm,
-                        out.v_advection_face,
-                        inp.upwind_limit,
-                        dt,
-                        &dx,
-                        &mut dx_dt,
-                        &mut del,
-                        &mut em1,
-                        &mut e00,
-                        &mut ep1,
-                    );
-
-                    let blk_lo = nzlo * nc * nc;
-                    let blk_hi = (nzhi + 1) * nc * nc;
-                    let vec_lo = nzlo * nc;
-                    let vec_hi = (nzhi + 1) * nc;
-                    let Ok(sol) = solve_block_tridiag_bcyclic(
-                        nc,
-                        n,
-                        &em1[blk_lo..blk_hi],
-                        &e00[blk_lo..blk_hi],
-                        &ep1[blk_lo..blk_hi],
-                        &del[vec_lo..vec_hi],
-                        false,
-                    ) else {
-                        break; // retry with smaller dt
-                    };
-                    del[vec_lo..vec_hi].copy_from_slice(&sol);
-
-                    let mut lambda = positivity(
-                        nc,
-                        nzlo,
-                        nzhi,
-                        &x_1,
-                        -inp.min_x_hard_limit,
-                        &del,
-                    );
-                    if lambda < MIN_LAMBDA {
-                        lambda = MIN_LAMBDA;
-                    }
-
-                    for k in nzlo..=nzhi {
-                        for j in 0..nc {
-                            dx[k * nc + j] += lambda * del[k * nc + j];
-                            x_1[k * nc + j] = x_0[k * nc + j] + dx[k * nc + j];
-                            x[k * m + j] = x_1[k * nc + j];
-                        }
-                    }
-
-                    if fixup(
-                        nz,
-                        nc,
-                        m,
-                        nzlo,
-                        nzhi,
-                        inp.min_x_hard_limit,
-                        inp.x_total_atol,
-                        inp.x_total_rtol,
-                        &cell_dm,
-                        mtotal,
-                        &xtotal_init,
-                        &mut x,
-                        inp.ln_t,
-                        &mut sum_ending_mass,
-                        &mut ending_mass,
-                        &mut ending_dx_dm,
-                    )
-                    .is_err()
-                    {
-                        break; // retry with smaller dt
-                    }
-
-                    if lambda == 1.0 {
-                        let mut max_del = 0.0_f64;
-                        let mut sum_abs_del = 0.0_f64;
-                        for &d in &del[vec_lo..vec_hi] {
-                            let ad = d.abs();
-                            if ad > max_del {
-                                max_del = ad;
-                            }
-                            sum_abs_del += ad;
-                        }
-                        let avg_del = sum_abs_del / (neqs as f64);
-                        if max_del <= inp.tol_correction_max
-                            && avg_del <= inp.tol_correction_norm
-                        {
-                            be_converged = true;
-                            break;
-                        }
-                    }
-
-                    if num_iters == inp.max_iters_per_substep {
-                        break;
-                    }
-
-                    {
-                        let mut coeff_out = MatrixCoeffsOutput {
-                            x: &mut x,
-                            x_face: &mut x_face,
-                            c: &mut c,
-                            c_div_x: &mut c_div_x,
-                            c_div_x_face: &mut c_div_x_face,
-                            e_ap: &mut e_ap,
-                            e_at: &mut e_at,
-                            e_ar: &mut e_ar,
-                            e_ax: &mut e_ax,
-                            e_field_face: out.e_field_face,
-                            g_ap: &mut g_ap,
-                            g_at: &mut g_at,
-                            g_ar: &mut g_ar,
-                            g_ax: &mut g_ax,
-                            g_field_face: out.g_field_face,
-                            v_advection_face: out.v_advection_face,
-                            v_total_face: out.v_total_face,
-                            vln_p_face: out.vln_p_face,
-                            vln_t_face: out.vln_t_face,
-                            v_rad_face: out.v_rad_face,
-                            gt_face: &mut gt_face,
-                            d_self_face: out.d_self_face,
-                            ad_face: &mut ad_face,
-                            sig_face: &mut sig_face,
-                            sigma_lnc: &mut sigma_lnc,
-                        };
-                        get_matrix_coeffs(ci, &mut coeff_out)?;
-                    }
-                    have_changed_matrix_coeffs = true;
-                }
-
-                if be_converged {
-                    time += dt;
-                    substep_succeeded = true;
-                    break;
-                }
-            }
-
-            if !substep_succeeded {
-                break 'step_loop;
-            }
-        }
-    }
+    let steps_used = stats_slot.steps_used;
+    let total_num_iters = stats_slot.total_num_iters;
+    let total_num_retries = stats_slot.total_num_retries;
 
     if inp.total_time - time > 1.0e-10 * inp.total_time || steps_used == 0 {
         return Err(StarError::ConvergenceFailure(format!(
@@ -1745,12 +1028,12 @@ pub fn do_solve_diffusion(
     }
 
     set_new_xa(
-        nzlo, nzhi, species, nc, m, inp.class, out.x_init, &x, out.xa,
+        nzlo, nzhi, species, nc, m, inp.class, out.x_init, &work.x, out.xa,
     )?;
 
     for k in nzlo..=nzhi {
         for j in 0..nc {
-            out.x_final[k * nc + j] = x[k * m + j];
+            out.x_final[k * nc + j] = work.x[k * m + j];
         }
     }
     for k in 0..nzlo {
@@ -1758,7 +1041,7 @@ pub fn do_solve_diffusion(
             out.xa[k * species + i] = out.xa[nzlo * species + i];
         }
         for j in 0..nc {
-            out.x_final[k * nc + j] = x[nzlo * m + j];
+            out.x_final[k * nc + j] = work.x[nzlo * m + j];
         }
     }
 
@@ -1769,6 +1052,846 @@ pub fn do_solve_diffusion(
         nzlo,
         nzhi,
     })
+}
+
+struct DiffusionCtx<'a> {
+    nz: usize,
+    nc: usize,
+    m: usize,
+    nzlo: usize,
+    nzhi: usize,
+    n: usize,
+    neqs: usize,
+    mtotal: f64,
+    inp: &'a SolveDiffusionInput<'a>,
+    cell_dm: &'a [f64],
+    alfa_face: &'a [f64],
+    xtotal_init: &'a [f64],
+    coeff_inp: &'a MatrixCoeffsInput<'a>,
+    coeff_inp_upd: Option<&'a MatrixCoeffsInput<'a>>,
+}
+
+struct DiffusionWork {
+    x: Vec<f64>,
+    sum_ending_mass: Vec<f64>,
+    ending_mass: Vec<f64>,
+    ending_dx_dm: Vec<f64>,
+    x_face: Vec<f64>,
+    c: Vec<f64>,
+    c_div_x: Vec<f64>,
+    c_div_x_face: Vec<f64>,
+    e_ap: Vec<f64>,
+    e_at: Vec<f64>,
+    e_ar: Vec<f64>,
+    e_ax: Vec<f64>,
+    g_ap: Vec<f64>,
+    g_at: Vec<f64>,
+    g_ar: Vec<f64>,
+    g_ax: Vec<f64>,
+    gt_face: Vec<f64>,
+    ad_face: Vec<f64>,
+    sig_face: Vec<f64>,
+    sigma_lnc: Vec<f64>,
+    dx: Vec<f64>,
+    dx_dt: Vec<f64>,
+    del: Vec<f64>,
+    em1: Vec<f64>,
+    e00: Vec<f64>,
+    ep1: Vec<f64>,
+}
+
+/// Evaluates transport/Burgers matrix coefficients using either baseline or
+/// updated radiative accelerations (`update_coeffs` in
+/// `star/private/diffusion.f90:1102-1115`).
+fn update_coeffs(
+    ctx: &DiffusionCtx<'_>,
+    use_updated_rad: bool,
+    work: &mut DiffusionWork,
+    out: &mut SolveDiffusionOutput<'_>,
+) -> Result<(), StarError> {
+    let ci = match (ctx.coeff_inp_upd, use_updated_rad) {
+        (Some(upd), true) => upd,
+        _ => ctx.coeff_inp,
+    };
+    let mut coeff_out = MatrixCoeffsOutput {
+        x: &mut work.x,
+        x_face: &mut work.x_face,
+        c: &mut work.c,
+        c_div_x: &mut work.c_div_x,
+        c_div_x_face: &mut work.c_div_x_face,
+        e_ap: &mut work.e_ap,
+        e_at: &mut work.e_at,
+        e_ar: &mut work.e_ar,
+        e_ax: &mut work.e_ax,
+        e_field_face: out.e_field_face,
+        g_ap: &mut work.g_ap,
+        g_at: &mut work.g_at,
+        g_ar: &mut work.g_ar,
+        g_ax: &mut work.g_ax,
+        g_field_face: out.g_field_face,
+        v_advection_face: out.v_advection_face,
+        v_total_face: out.v_total_face,
+        vln_p_face: out.vln_p_face,
+        vln_t_face: out.vln_t_face,
+        v_rad_face: out.v_rad_face,
+        gt_face: &mut work.gt_face,
+        d_self_face: out.d_self_face,
+        ad_face: &mut work.ad_face,
+        sig_face: &mut work.sig_face,
+        sigma_lnc: &mut work.sigma_lnc,
+    };
+    get_matrix_coeffs(ci, &mut coeff_out)
+}
+
+/// Fixes up trial mass fractions `y_slice` and refreshes matrix coefficients
+/// (`update_for_new_vars` in `star/private/diffusion.f90:709-733`).
+fn update_for_new_vars(
+    ctx: &DiffusionCtx<'_>,
+    y_slice: &mut [f64],
+    work: &mut DiffusionWork,
+    out: &mut SolveDiffusionOutput<'_>,
+) -> Result<(), StarError> {
+    for i in 0..ctx.n {
+        let k = i + ctx.nzlo;
+        for j in 0..ctx.nc {
+            work.x[k * ctx.m + j] = y_slice[i * ctx.nc + j];
+        }
+    }
+    fixup(
+        ctx.nz,
+        ctx.nc,
+        ctx.m,
+        ctx.nzlo,
+        ctx.nzhi,
+        ctx.inp.min_x_hard_limit,
+        ctx.inp.x_total_atol,
+        ctx.inp.x_total_rtol,
+        ctx.cell_dm,
+        ctx.mtotal,
+        ctx.xtotal_init,
+        &mut work.x,
+        ctx.inp.ln_t,
+        &mut work.sum_ending_mass,
+        &mut work.ending_mass,
+        &mut work.ending_dx_dm,
+    )
+    .map_err(|diag| {
+        StarError::ConvergenceFailure(format!(
+            "diffusion fixup failed in isolve: {}",
+            diag.reason
+        ))
+    })?;
+    for i in 0..ctx.n {
+        let k = i + ctx.nzlo;
+        for j in 0..ctx.nc {
+            y_slice[i * ctx.nc + j] = work.x[k * ctx.m + j];
+        }
+    }
+    update_coeffs(ctx, false, work, out)
+}
+
+/// Evaluates the diffusion RHS vector `dy = dX/dt` for Rosenbrock stages
+/// (`fcn_blk_dble` in `star/private/diffusion.f90:618-658`).
+fn fcn_blk_dble(
+    ctx: &DiffusionCtx<'_>,
+    y_slice: &mut [f64],
+    dy: &mut [f64],
+    work: &mut DiffusionWork,
+    out: &mut SolveDiffusionOutput<'_>,
+) -> Result<(), StarError> {
+    update_for_new_vars(ctx, y_slice, work, out)?;
+    get_dx_dt(
+        ctx.nzlo,
+        ctx.nzhi,
+        ctx.m,
+        ctx.nc,
+        &work.x,
+        &work.x_face,
+        &work.c_div_x,
+        &work.gt_face,
+        &work.ad_face,
+        &work.sig_face,
+        ctx.cell_dm,
+        out.v_advection_face,
+        ctx.inp.upwind_limit,
+        &mut work.dx_dt,
+    );
+    for i in 0..ctx.n {
+        let k = i + ctx.nzlo;
+        for j in 0..ctx.nc {
+            dy[i * ctx.nc + j] = work.dx_dt[k * ctx.nc + j];
+        }
+    }
+    Ok(())
+}
+
+/// Evaluates the analytical block-tridiagonal Jacobian and initial RHS `dy1`
+/// (`jac_blk_dble` in `star/private/diffusion.f90:661-705`).
+#[allow(clippy::too_many_arguments)]
+fn jac_blk_dble(
+    ctx: &DiffusionCtx<'_>,
+    y_slice: &mut [f64],
+    dy1: &mut [f64],
+    uf_lblk: &mut [f64],
+    uf_dblk: &mut [f64],
+    uf_ublk: &mut [f64],
+    work: &mut DiffusionWork,
+    out: &mut SolveDiffusionOutput<'_>,
+) -> Result<(), StarError> {
+    update_for_new_vars(ctx, y_slice, work, out)?;
+    get_eqn_matrix_entries(
+        ctx.nzlo,
+        ctx.nzhi,
+        ctx.m,
+        ctx.nc,
+        true,
+        &work.x,
+        &work.x_face,
+        &work.c_div_x,
+        &work.gt_face,
+        &work.ad_face,
+        &work.sig_face,
+        ctx.alfa_face,
+        ctx.cell_dm,
+        out.v_advection_face,
+        ctx.inp.upwind_limit,
+        0.0,
+        &work.dx,
+        &mut work.dx_dt,
+        &mut work.del,
+        &mut work.em1,
+        &mut work.e00,
+        &mut work.ep1,
+    );
+    for i in 0..ctx.n {
+        let k = i + ctx.nzlo;
+        for row in 0..ctx.nc {
+            dy1[i * ctx.nc + row] = work.dx_dt[k * ctx.nc + row];
+            for col in 0..ctx.nc {
+                let dst = (i * ctx.nc + row) * ctx.nc + col;
+                let src = (k * ctx.nc + row) * ctx.nc + col;
+                uf_lblk[dst] = work.em1[src];
+                uf_dblk[dst] = work.e00[src];
+                uf_ublk[dst] = work.ep1[src];
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Factors and solves the coupled block-tridiagonal linear system via cyclic
+/// reduction (`factor_and_solve_matrix` in `star/private/diffusion.f90:1118-1155`).
+fn factor_and_solve_matrix(
+    nc: usize,
+    n: usize,
+    lblk: &[f64],
+    dblk: &[f64],
+    ublk: &[f64],
+    rhs: &mut [f64],
+) -> Result<(), spyres_mtx::MtxError> {
+    let factor = bcyclic_factor(nc, n, lblk, dblk, ublk, false)?;
+    bcyclic_solve(&factor, rhs, false)
+}
+
+/// Integrates the diffusion equations using one of the 7 Rosenbrock
+/// `mod_rosenbrock` integrators (`solve_with_isolve` in
+/// `star/private/diffusion.f90:478-615`, `num/private/mod_rosenbrock.f`).
+#[allow(clippy::too_many_lines, clippy::similar_names)]
+fn solve_with_isolve(
+    ctx: &DiffusionCtx<'_>,
+    work: &mut DiffusionWork,
+    out: &mut SolveDiffusionOutput<'_>,
+    stats: &mut SolveDiffusionStats,
+) -> Result<f64, StarError> {
+    let inp = ctx.inp;
+    let n = ctx.n;
+    let nc = ctx.nc;
+    let m = ctx.m;
+    let nzlo = ctx.nzlo;
+    let neqs = ctx.neqs;
+
+    let solver = IsolveSolver::from_name(inp.isolve_solver_name)?;
+    let tbl = ros_table(solver);
+    let nmax = if inp.maxsteps_for_isolve == 0 {
+        100_000
+    } else {
+        inp.maxsteps_for_isolve
+    };
+    let uround = 1.0e-16_f64;
+    if inp.atol_for_isolve <= 0.0 || inp.rtol_for_isolve <= 10.0 * uround {
+        return Err(StarError::InvalidInput(
+            "diffusion_atol_for_isolve or diffusion_rtol_for_isolve too small"
+                .into(),
+        ));
+    }
+
+    let fac1 = 5.0_f64;
+    let fac2 = 1.0_f64 / 3.0_f64;
+    let safe = 0.9_f64;
+    let eloi = 1.0 / tbl.elo;
+    let y_min = inp.min_x_hard_limit;
+    let y_max = 1.0 - inp.min_x_hard_limit;
+
+    let mut y = vec![0.0_f64; neqs];
+    for i in 0..n {
+        let k = i + nzlo;
+        for j in 0..nc {
+            y[i * nc + j] = work.x[k * m + j];
+        }
+    }
+
+    let mut x_t = 0.0_f64;
+    let xend = inp.total_time;
+    let hmaxn = xend.abs();
+    let mut h = xend.abs();
+    if h <= 10.0 * uround {
+        h = 1.0e-6;
+    }
+    h = f_min_mesa(h, hmaxn);
+    let mut hacc = h;
+    let mut erracc = 1.0e-2_f64;
+    let mut reject = false;
+    let mut last = false;
+    let mut nsing = 0_usize;
+    let mut nstep = 0_usize;
+    let mut naccpt = 0_usize;
+
+    let mut dy1 = vec![0.0_f64; neqs];
+    let mut dy = vec![0.0_f64; neqs];
+    let mut dy2 = vec![0.0_f64; neqs];
+    let mut ynew = vec![0.0_f64; neqs];
+    let mut cont = vec![0.0_f64; neqs];
+    let mut ak = vec![vec![0.0_f64; neqs]; tbl.ns];
+    let mut uf_lblk = vec![0.0_f64; n * nc * nc];
+    let mut uf_dblk = vec![0.0_f64; n * nc * nc];
+    let mut uf_ublk = vec![0.0_f64; n * nc * nc];
+    let mut lblk = vec![0.0_f64; n * nc * nc];
+    let mut dblk = vec![0.0_f64; n * nc * nc];
+    let mut ublk = vec![0.0_f64; n * nc * nc];
+    let mut rhs_stage = vec![0.0_f64; neqs];
+
+    let idid: i32;
+
+    'outer_step: loop {
+        if nstep > nmax {
+            idid = -2;
+            break 'outer_step;
+        }
+        let hprev = h;
+        if 0.1 * h.abs() <= x_t.abs() * uround {
+            idid = -3;
+            break 'outer_step;
+        }
+        if last {
+            idid = 1;
+            break 'outer_step;
+        }
+        if (x_t + h * 1.0001 - xend) >= 0.0 {
+            h = xend - x_t;
+            last = true;
+        }
+
+        if jac_blk_dble(
+            ctx,
+            &mut y,
+            &mut dy1,
+            &mut uf_lblk,
+            &mut uf_dblk,
+            &mut uf_ublk,
+            work,
+            out,
+        )
+        .is_err()
+        {
+            idid = -5;
+            break 'outer_step;
+        }
+
+        'retry_same_jac: loop {
+            if h <= hprev * 1.0e-30 {
+                idid = -8;
+                break 'outer_step;
+            }
+            if h <= 0.0 || !h.is_finite() {
+                idid = -3;
+                break 'outer_step;
+            }
+            let fac_mat = 1.0 / (h * tbl.gamma);
+            for idx in 0..(n * nc * nc) {
+                lblk[idx] = -uf_lblk[idx];
+                dblk[idx] = -uf_dblk[idx];
+                ublk[idx] = -uf_ublk[idx];
+            }
+            for i in 0..n {
+                for j in 0..nc {
+                    dblk[(i * nc + j) * nc + j] += fac_mat;
+                }
+            }
+
+            // `mod_rosenbrock.f:849-858`: factor `J_mat` once per step
+            // attempt before looping over Rosenbrock stages (singularity hits
+            // `GOTO 80`: `nsing += 1; if nsing >= 5 -> idid = -4`).
+            let Ok(factor) = bcyclic_factor(nc, n, &lblk, &dblk, &ublk, false)
+            else {
+                nsing += 1;
+                if nsing >= 5 {
+                    idid = -4;
+                    break 'outer_step;
+                }
+                h *= 0.5;
+                reject = true;
+                last = false;
+                continue 'retry_same_jac;
+            };
+
+            let mut stage_cut_half = false;
+            let mut stage_cut_tenth = false;
+
+            for is in 0..tbl.ns {
+                if is == 0 {
+                    dy.copy_from_slice(&dy1);
+                    rhs_stage.copy_from_slice(&dy);
+                } else {
+                    if tbl.newf[is] {
+                        for j in 0..neqs {
+                            let mut acc = 0.0;
+                            for l in 0..is {
+                                acc += tbl.ra[is][l] * ak[l][j];
+                            }
+                            let yj = y[j] + acc;
+                            // NaN passes this test as in upstream
+                            // (`mod_rosenbrock.f:956,999`); the later
+                            // `is_bad(err)` test rejects it.
+                            if yj < y_min || yj > y_max {
+                                stage_cut_tenth = true;
+                                break;
+                            }
+                            ynew[j] = yj;
+                        }
+                        if stage_cut_tenth {
+                            break;
+                        }
+
+                        if fcn_blk_dble(ctx, &mut ynew, &mut dy, work, out)
+                            .is_err()
+                        {
+                            stage_cut_half = true;
+                            break;
+                        }
+                        if tbl.rd32 != 0.0 {
+                            dy2.copy_from_slice(&dy);
+                        }
+                    }
+
+                    for j in 0..neqs {
+                        let mut acc = 0.0;
+                        for l in 0..is {
+                            acc += (tbl.rc[is][l] / h) * ak[l][j];
+                        }
+                        cont[j] = acc;
+                    }
+                    if is == 2 && tbl.rd32 != 0.0 {
+                        for j in 0..neqs {
+                            cont[j] += tbl.rd32 * dy2[j] + tbl.rd31 * dy1[j];
+                        }
+                    }
+                    for j in 0..neqs {
+                        rhs_stage[j] = dy[j] + cont[j];
+                    }
+                }
+
+                ak[is].copy_from_slice(&rhs_stage);
+                if bcyclic_solve(&factor, &mut ak[is], false).is_err() {
+                    stage_cut_half = true;
+                    break;
+                }
+            }
+
+            if stage_cut_tenth {
+                h *= 0.1;
+                reject = true;
+                last = false;
+                continue 'retry_same_jac;
+            }
+            if stage_cut_half {
+                h *= 0.5;
+                reject = true;
+                last = false;
+                continue 'retry_same_jac;
+            }
+
+            // Assemble trial solution ynew (mod_rosenbrock.f:997-1003).
+            let mut out_of_range = false;
+            for j in 0..neqs {
+                let mut acc = 0.0;
+                for l in 0..tbl.ns {
+                    acc += tbl.ros_m[l] * ak[l][j];
+                }
+                let yj = y[j] + acc;
+                // NaN passes this test as in upstream
+                // (`mod_rosenbrock.f:956,999`); the later
+                // `is_bad(err)` test rejects it.
+                if yj < y_min || yj > y_max {
+                    out_of_range = true;
+                    break;
+                }
+                ynew[j] = yj;
+            }
+            if out_of_range {
+                h *= 0.1;
+                reject = true;
+                last = false;
+                continue 'retry_same_jac;
+            }
+
+            nstep += 1;
+            let mut err_sq = 0.0;
+            for i in 0..neqs {
+                let mut ei = 0.0;
+                for l in 0..tbl.ns {
+                    ei += tbl.ros_e[l] * ak[l][i];
+                }
+                let sk = inp.atol_for_isolve
+                    + inp.rtol_for_isolve
+                        * f_max_mesa(y[i].abs(), ynew[i].abs());
+                let ratio = ei / sk;
+                err_sq += ratio * ratio;
+            }
+            let err = (err_sq / (neqs as f64)).sqrt();
+            if !err.is_finite() {
+                h *= 0.5;
+                reject = true;
+                last = false;
+                continue 'retry_same_jac;
+            }
+
+            let mut fac = f_max_mesa(
+                fac2,
+                f_min_mesa(fac1, spyres_math::pow(err, eloi) / safe),
+            );
+            let mut hnew = h / fac;
+            if !hnew.is_finite() {
+                h *= 0.5;
+                reject = true;
+                last = false;
+                continue 'retry_same_jac;
+            }
+
+            if err <= 1.0 {
+                naccpt += 1;
+                if naccpt > 1 {
+                    let facgus_raw = (hacc / h)
+                        * spyres_math::pow(err * err / erracc, eloi)
+                        / safe;
+                    let facgus = f_max_mesa(fac2, f_min_mesa(fac1, facgus_raw));
+                    fac = f_max_mesa(fac, facgus);
+                    hnew = h / fac;
+                }
+                hacc = h;
+                erracc = f_max_mesa(1.0e-2_f64, err);
+                y.copy_from_slice(&ynew);
+                x_t += h;
+                if hnew.abs() > hmaxn {
+                    hnew = hmaxn;
+                }
+                if reject {
+                    hnew = f_min_mesa(hnew.abs(), h.abs());
+                }
+                reject = false;
+                h = hnew;
+                continue 'outer_step;
+            }
+
+            reject = true;
+            last = false;
+            h = hnew;
+        }
+    }
+
+    stats.steps_used = naccpt;
+    stats.total_num_retries = nstep.saturating_sub(naccpt);
+
+    if idid != 1 {
+        return Err(StarError::ConvergenceFailure(format!(
+            "diffusion isolve ({}) failed with idid={idid} after {naccpt} accepted / {nstep} total steps",
+            inp.isolve_solver_name
+        )));
+    }
+
+    for i in 0..n {
+        let k = i + nzlo;
+        for j in 0..nc {
+            work.x[k * m + j] = y[i * nc + j];
+        }
+    }
+    Ok(xend)
+}
+
+/// Adaptive backward-Euler substep loop (`do_step_loop` in
+/// `star/private/diffusion.f90:850-975`).
+#[allow(clippy::too_many_lines, clippy::similar_names)]
+fn do_step_loop(
+    ctx: &DiffusionCtx<'_>,
+    work: &mut DiffusionWork,
+    out: &mut SolveDiffusionOutput<'_>,
+    stats: &mut SolveDiffusionStats,
+) -> Result<f64, StarError> {
+    let inp = ctx.inp;
+    let nz = ctx.nz;
+    let nc = ctx.nc;
+    let m = ctx.m;
+    let nzlo = ctx.nzlo;
+    let nzhi = ctx.nzhi;
+
+    const DT_RETRY_FACTOR: f64 = 0.5;
+
+    let min_dt = if inp.max_steps > 0 {
+        inp.total_time / (1000.0 * (inp.max_steps as f64))
+    } else {
+        inp.total_time
+    };
+    let mut x_0 = vec![0.0_f64; nz * nc];
+    let mut x_1 = vec![0.0_f64; nz * nc];
+    let mut have_changed_matrix_coeffs = false;
+    let mut time = 0.0_f64;
+
+    'step_loop: while inp.total_time - time > 1.0e-10 * inp.total_time
+        && stats.steps_used < inp.max_steps
+    {
+        stats.steps_used += 1;
+        // `update_coeffs((kmax_rad_accel > 0 .and. steps_used > 1))`
+        // (`diffusion.f90:863`): every coefficient evaluation of this
+        // substep uses the updated accelerations from the second on.
+        let use_upd = stats.steps_used > 1;
+        update_coeffs(ctx, use_upd, work, out)?;
+
+        let remaining_time = inp.total_time - time;
+        let timescale = get_timescale(
+            nzlo,
+            nzhi,
+            m,
+            nc,
+            -inp.min_x_hard_limit * 0.5,
+            out.v_advection_face,
+            inp.upwind_limit,
+            &work.x,
+            &work.x_face,
+            &work.c_div_x,
+            &work.sig_face,
+            &work.gt_face,
+            &work.ad_face,
+            ctx.cell_dm,
+        );
+
+        let mut dt = f_max_mesa(
+            inp.dt_div_timescale * timescale,
+            1.0e-4 * remaining_time,
+        );
+        if inp.min_num_substeps > 0 {
+            dt = f_min_mesa(dt, inp.total_time / (inp.min_num_substeps as f64));
+        }
+        if dt >= remaining_time {
+            dt = remaining_time;
+        } else if dt > 0.5 * remaining_time {
+            dt = 0.5 * remaining_time;
+        }
+
+        let max_retries = inp.max_retries_per_substep;
+        let mut substep_succeeded = false;
+
+        for retry_count in 1..=max_retries {
+            if dt < min_dt {
+                break 'step_loop;
+            }
+            if retry_count == 1 {
+                for k in nzlo..=nzhi {
+                    for j in 0..nc {
+                        x_0[k * nc + j] = work.x[k * m + j];
+                        x_1[k * nc + j] = work.x[k * m + j];
+                        work.dx[k * nc + j] = 0.0;
+                    }
+                }
+            } else {
+                dt *= DT_RETRY_FACTOR;
+                stats.total_num_retries += 1;
+                for k in nzlo..=nzhi {
+                    for j in 0..nc {
+                        work.x[k * m + j] = x_0[k * nc + j];
+                        x_1[k * nc + j] = x_0[k * nc + j];
+                        work.dx[k * nc + j] = 0.0;
+                    }
+                }
+                if have_changed_matrix_coeffs {
+                    update_coeffs(ctx, use_upd, work, out)?;
+                }
+            }
+            have_changed_matrix_coeffs = false;
+
+            if be_solve(
+                ctx,
+                dt,
+                use_upd,
+                &x_0,
+                &mut x_1,
+                &mut have_changed_matrix_coeffs,
+                work,
+                out,
+                stats,
+            )? {
+                time += dt;
+                substep_succeeded = true;
+                break;
+            }
+        }
+
+        if !substep_succeeded {
+            break 'step_loop;
+        }
+    }
+
+    Ok(time)
+}
+
+/// Solves a single backward-Euler substep over `dt` (`BE_solve` in
+/// `star/private/diffusion.f90:977-1099`).
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+fn be_solve(
+    ctx: &DiffusionCtx<'_>,
+    dt: f64,
+    use_upd: bool,
+    x_0: &[f64],
+    x_1: &mut [f64],
+    have_changed_matrix_coeffs: &mut bool,
+    work: &mut DiffusionWork,
+    out: &mut SolveDiffusionOutput<'_>,
+    stats: &mut SolveDiffusionStats,
+) -> Result<bool, StarError> {
+    const MIN_LAMBDA: f64 = 1.0e-2;
+    let inp = ctx.inp;
+    let nc = ctx.nc;
+    let m = ctx.m;
+    let nzlo = ctx.nzlo;
+    let nzhi = ctx.nzhi;
+    let blk_lo = nzlo * nc * nc;
+    let blk_hi = (nzhi + 1) * nc * nc;
+    let vec_lo = nzlo * nc;
+    let vec_hi = (nzhi + 1) * nc;
+
+    for num_iters in 1..=inp.max_iters_per_substep {
+        if stats.total_num_iters >= inp.max_iters_total {
+            return Err(StarError::ConvergenceFailure(format!(
+                "element diffusion exceeded diffusion_iters_hard_limit={}",
+                inp.max_iters_total
+            )));
+        }
+        stats.total_num_iters += 1;
+
+        get_eqn_matrix_entries(
+            nzlo,
+            nzhi,
+            m,
+            nc,
+            false,
+            &work.x,
+            &work.x_face,
+            &work.c_div_x,
+            &work.gt_face,
+            &work.ad_face,
+            &work.sig_face,
+            ctx.alfa_face,
+            ctx.cell_dm,
+            out.v_advection_face,
+            inp.upwind_limit,
+            dt,
+            &work.dx,
+            &mut work.dx_dt,
+            &mut work.del,
+            &mut work.em1,
+            &mut work.e00,
+            &mut work.ep1,
+        );
+
+        if factor_and_solve_matrix(
+            nc,
+            ctx.n,
+            &work.em1[blk_lo..blk_hi],
+            &work.e00[blk_lo..blk_hi],
+            &work.ep1[blk_lo..blk_hi],
+            &mut work.del[vec_lo..vec_hi],
+        )
+        .is_err()
+        {
+            return Ok(false);
+        }
+
+        let mut lambda =
+            positivity(nc, nzlo, nzhi, x_1, -inp.min_x_hard_limit, &work.del);
+        if lambda < MIN_LAMBDA {
+            lambda = MIN_LAMBDA;
+        }
+
+        for k in nzlo..=nzhi {
+            for j in 0..nc {
+                work.dx[k * nc + j] += lambda * work.del[k * nc + j];
+                x_1[k * nc + j] = x_0[k * nc + j] + work.dx[k * nc + j];
+                work.x[k * m + j] = x_1[k * nc + j];
+            }
+        }
+
+        if let Err(diag) = fixup(
+            ctx.nz,
+            nc,
+            m,
+            nzlo,
+            nzhi,
+            inp.min_x_hard_limit,
+            inp.x_total_atol,
+            inp.x_total_rtol,
+            ctx.cell_dm,
+            ctx.mtotal,
+            ctx.xtotal_init,
+            &mut work.x,
+            inp.ln_t,
+            &mut work.sum_ending_mass,
+            &mut work.ending_mass,
+            &mut work.ending_dx_dm,
+        ) {
+            if diag.is_fatal {
+                return Err(StarError::ConvergenceFailure(format!(
+                    "element diffusion fixup failed: {}",
+                    diag.reason
+                )));
+            }
+            return Ok(false);
+        }
+
+        if lambda == 1.0 {
+            let mut max_del = 0.0_f64;
+            let mut sum_abs_del = 0.0_f64;
+            for &d in &work.del[vec_lo..vec_hi] {
+                let ad = d.abs();
+                if ad > max_del {
+                    max_del = ad;
+                }
+                sum_abs_del += ad;
+            }
+            let avg_del = sum_abs_del / (ctx.neqs as f64);
+            if max_del <= inp.tol_correction_max
+                && avg_del <= inp.tol_correction_norm
+            {
+                return Ok(true);
+            }
+        }
+
+        if num_iters == inp.max_iters_per_substep {
+            return Ok(false);
+        }
+
+        update_coeffs(ctx, use_upd, work, out)?;
+        *have_changed_matrix_coeffs = true;
+    }
+
+    Ok(false)
 }
 
 /// Estimates the explicit depletion timescale across interior zones
@@ -1828,7 +1951,7 @@ pub fn get_timescale(
             for j in 0..nc {
                 let mut coeff = sig_face[((k + 1) * nc + i) * nc + j]
                     * x_face[(k + 1) * m + i]
-                    / SMALL_X.max(x_face[(k + 1) * m + j]);
+                    / f_max_mesa(SMALL_X, x_face[(k + 1) * m + j]);
                 if j == i {
                     coeff += ad_face[k + 1];
                 }
@@ -1839,7 +1962,7 @@ pub fn get_timescale(
 
                 let mut coeff_o = sig_face[(k * nc + i) * nc + j]
                     * x_face[k * m + i]
-                    / SMALL_X.max(x_face[k * m + j]);
+                    / f_max_mesa(SMALL_X, x_face[k * m + j]);
                 if j == i {
                     coeff_o += ad_face[k];
                 }
@@ -1853,7 +1976,7 @@ pub fn get_timescale(
             if dxdt >= 0.0 {
                 continue;
             }
-            let dt1 = (x[k * m + i] + eps) / 1.0e-50_f64.max(-dxdt);
+            let dt1 = (x[k * m + i] + eps) / f_max_mesa(1.0e-50_f64, -dxdt);
             if dt1 < dt {
                 dt = dt1;
             }
@@ -1938,7 +2061,7 @@ pub fn get1_dx_dt(
             }
             for j in 0..nc {
                 let c_sig = sig_face[(k * nc + i) * nc + j]
-                    / SMALL_X.max(x_face[k * m + j]);
+                    / f_max_mesa(SMALL_X, x_face[k * m + j]);
                 let mut coeff = x_face[k * m + i] * c_sig;
                 if j == i {
                     coeff += ad_face[k];
@@ -1964,7 +2087,7 @@ pub fn get1_dx_dt(
             }
             for j in 0..nc {
                 let c_sig = sig_face[((k + 1) * nc + i) * nc + j]
-                    / SMALL_X.max(x_face[(k + 1) * m + j]);
+                    / f_max_mesa(SMALL_X, x_face[(k + 1) * m + j]);
                 let mut coeff = x_face[(k + 1) * m + i] * c_sig;
                 if j == i {
                     coeff += ad_face[k + 1];
@@ -2092,7 +2215,7 @@ pub fn get1_eqn_matrix_entries(
 
             for j in 0..nc {
                 let c_sig = sig_face[(k * nc + i) * nc + j]
-                    / SMALL_X.max(x_face[k * m + j]);
+                    / f_max_mesa(SMALL_X, x_face[k * m + j]);
                 let mut coeff = x_face[k * m + i] * c_sig;
                 if j == i {
                     coeff += ad_face[k];
@@ -2142,7 +2265,7 @@ pub fn get1_eqn_matrix_entries(
 
             for j in 0..nc {
                 let c_sig = sig_face[((k + 1) * nc + i) * nc + j]
-                    / SMALL_X.max(x_face[(k + 1) * m + j]);
+                    / f_max_mesa(SMALL_X, x_face[(k + 1) * m + j]);
                 let mut coeff = x_face[(k + 1) * m + i] * c_sig;
                 if j == i {
                     coeff += ad_face[k + 1];
@@ -2266,6 +2389,14 @@ pub fn set_diffusion_classes(
     class
 }
 
+/// Arclength-style arctangent ratio limiter (`limiter` in
+/// `adjust_timestep`, `star/private/diffusion.f90:2041-2046`).
+#[inline]
+#[must_use]
+fn limiter(x: f64) -> f64 {
+    1.0 + 2.0 * spyres_math::atan((x - 1.0) / 2.0)
+}
+
 /// H211b low-pass timestep controller ported from `diffusion.f90:2002-2048`.
 #[must_use]
 pub fn adjust_timestep(
@@ -2281,7 +2412,6 @@ pub fn adjust_timestep(
     const BETA1: f64 = 0.25 / ORDER;
     const BETA2: f64 = 0.25 / ORDER;
     const ALPHA2: f64 = 0.25;
-    let limiter = |x: f64| 1.0 + 2.0 * spyres_math::atan((x - 1.0) / 2.0);
 
     let mut dt_next = 1.0e99_f64;
     if vc_old > 0.0 && dt_old > 0.0 {
@@ -2292,9 +2422,9 @@ pub fn adjust_timestep(
                 * spyres_math::pow(vcratio_prev, BETA2)
                 * spyres_math::pow(dt / dt_old, -ALPHA2),
         );
-        dt_next = dt_next.min(dt * limtr);
+        dt_next = f_min_mesa(dt_next, dt * limtr);
     } else {
-        dt_next = dt_next.min(dt * vc_target / vc);
+        dt_next = f_min_mesa(dt_next, dt * vc_target / vc);
     }
 
     if max_timestep_factor > 0.0 && dt_next > max_timestep_factor * dt {
@@ -2354,8 +2484,8 @@ pub fn eval_burgers_velocities(
     let mut tmp = 0.0;
     for i in 0..nc {
         a_full[i] = a[i];
-        z_full[i] = 1.0_f64.max(z[i]);
-        x_full[i] = TINY_X.max(x_mass[i]);
+        z_full[i] = f_max_mesa(1.0, z[i]);
+        x_full[i] = f_max_mesa(TINY_X, x_mass[i]);
         tmp += z_full[i] * x_full[i] / a_full[i];
         if let Some(gr) = g_rad {
             rad_full[i] = gr.get(i).copied().unwrap_or(0.0);
@@ -2380,11 +2510,11 @@ pub fn eval_burgers_velocities(
         z_avg += ni * spyres_math::pow(z_full[i], 5.0 / 3.0);
     }
     let a_e = spyres_math::pow(
-        3.0 / (4.0 * PI * (rho * tmp / AMU).max(1.0e-30)),
+        3.0 / (4.0 * PI * f_max_mesa(rho * tmp / AMU, 1.0e-30)),
         1.0 / 3.0,
     );
-    let gamma_est =
-        (z_avg / n_ions.max(1.0e-30)) * QE * QE / (a_e * BOLTZM * t.max(100.0));
+    let gamma_est = (z_avg / f_max_mesa(n_ions, 1.0e-30)) * QE * QE
+        / (a_e * BOLTZM * f_max_mesa(t, 100.0));
 
     let mut kappa_st = vec![0.0_f64; m * m];
     let mut zdiff = vec![0.0_f64; m * m];
@@ -2518,8 +2648,9 @@ pub fn eval_radiative_levitation_accel(
     lum_face: f64,
     r_face: f64,
 ) -> f64 {
-    let area = 4.0 * PI * spyres_math::pow2(r_face.max(1.0e5));
-    (kappa_species.max(0.0) * lum_face.max(0.0)) / (area * CLIGHT)
+    let area = 4.0 * PI * spyres_math::pow2(f_max_mesa(r_face, 1.0e5));
+    (f_max_mesa(kappa_species, 0.0) * f_max_mesa(lum_face, 0.0))
+        / (area * CLIGHT)
 }
 
 /// Computes the white-dwarf gravitational sedimentation heating rate
@@ -2536,13 +2667,13 @@ pub fn eval_wd_sedimentation_heating(
     g_grav: f64,
 ) -> f64 {
     let n = a.len().min(z.len()).min(x_mass.len()).min(v_gt.len());
-    let ee_grav = AMU * g_grav / (zbar.max(1.0) + 1.0);
+    let ee_grav = AMU * g_grav / (f_max_mesa(zbar, 1.0) + 1.0);
     let mut eps_wd = 0.0;
     for i in 0..n {
-        let ai = a[i].max(1.0);
-        let zi = z[i].max(1.0);
-        let f_e = (zi - ai * zbar / abar.max(1.0)) * ee_grav;
+        let ai = f_max_mesa(a[i], 1.0);
+        let zi = f_max_mesa(z[i], 1.0);
+        let f_e = (zi - ai * zbar / f_max_mesa(abar, 1.0)) * ee_grav;
         eps_wd += (x_mass[i] / (ai * AMU)) * v_gt[i] * f_e;
     }
-    eps_wd.max(0.0)
+    f_max_mesa(eps_wd, 0.0)
 }

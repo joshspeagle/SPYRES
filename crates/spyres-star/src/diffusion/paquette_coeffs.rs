@@ -3,7 +3,15 @@
 //! following Paquette, Pelletier, Fontaine & Michaud (1986, ApJS 61, 177),
 //! ported from MESA `26.4.1` `star/private/paquette_coeffs.f90`.
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::{AMU, BOLTZM, PI4, QE};
+
+/// Initializes the Paquette et al. (1986) spline collision-integral tables
+/// (`star/private/paquette_coeffs.f90:260-693`).
+///
+/// The 1,600 spline coefficients (`DC`, `DD`, `DCAT`, `DDAT`) are stored as
+/// static `const` tables, so initialization is a zero-cost compile-time no-op.
+pub const fn initialise_collision_integrals() {}
 
 /// Evaluates screened Coulomb collision integrals and Burgers resistance
 /// coefficients `(Ddiff, Kdiff, Zdiff, Zdiff1, Zdiff2, Ath)` for `nn` species
@@ -45,7 +53,7 @@ pub fn paquette_coefficients(
     let kt = BOLTZM * t;
     let lambda_i2 = spyres_math::pow(3.0 / (PI4 * ni), 2.0 / 3.0);
     let lambda_d2 = kt / (PI4 * QE * QE * (ne + nzz));
-    let lambda2 = lambda_d2.max(lambda_i2);
+    let lambda2 = f_max_mesa(lambda_d2, lambda_i2);
 
     let mut omega2 = vec![0.0_f64; nn];
     let mut f22 = 1.0_f64;
@@ -64,10 +72,9 @@ pub fn paquette_coefficients(
 
         let is_attractive = (i == elec || nref == elec) && nref != i;
         if psi_st <= 3.0 {
-            psi_st = (-7.0_f64).max(psi_st);
-            let n_idx = 1_usize
-                + 49_usize
-                    .min(((psi_st + 7.0) / 0.2).floor().max(0.0) as usize);
+            psi_st = f_max_mesa(-7.0, psi_st);
+            let n_idx =
+                1_usize + 49_usize.min(((psi_st + 7.0) / 0.2).floor() as usize);
             let n_f = n_idx as f64;
             let dpsi_n1 = (-7.2 + 0.2 * (n_f + 1.0)) - psi_st;
             let dpsi_n = psi_st - (-7.2 + 0.2 * n_f);
@@ -108,10 +115,9 @@ pub fn paquette_coefficients(
 
             let is_attractive = (i == elec || nref == elec) && nref != i;
             if psi_st <= 3.0 {
-                psi_st = (-7.0_f64).max(psi_st);
+                psi_st = f_max_mesa(-7.0, psi_st);
                 let n_idx = 1_usize
-                    + 49_usize
-                        .min(((psi_st + 7.0) / 0.2).floor().max(0.0) as usize);
+                    + 49_usize.min(((psi_st + 7.0) / 0.2).floor() as usize);
                 let n_f = n_idx as f64;
                 let dpsi_n1 = (-7.2 + 0.2 * (n_f + 1.0)) - psi_st;
                 let dpsi_n = psi_st - (-7.2 + 0.2 * n_f);

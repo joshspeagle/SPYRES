@@ -6,9 +6,13 @@
 //! & Freeman (2022) resistance coefficients alongside both the Thoul-Hu and
 //! CGS (Iben & MacDonald / Bauer) Burgers linear solvers.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{
     AMU, BOLTZM, FINE, FOUR_THIRDS_PI, HBAR, ME, MP, MSUN, ONE_THIRD, PI, PI4,
     QE, RSUN, SECYER,
+};
+use spyres_mtx::lapack::lu::{
+    dgetrf as lapack_dgetrf, dgetrs as lapack_dgetrs,
 };
 use spyres_mtx::{dgetrf, dgetrs};
 
@@ -667,7 +671,7 @@ pub fn get1_burgers_coeffs(
 ) {
     let mut charge = vec![0.0_f64; m];
     for i in 0..nc {
-        charge[i] = 1.0_f64.max(z[i]);
+        charge[i] = f_max_mesa(1.0, z[i]);
     }
     charge[nc] = z[nc];
 
@@ -760,7 +764,7 @@ pub fn get1_burgers_coeffs(
         cz += c[i] * charge[i] * charge[i];
     }
     let lambdad = 6.9010 * (t / (ne * cz)).sqrt();
-    let lambda = lambdad.max(ao);
+    let lambda = f_max_mesa(lambdad, ao);
 
     let mut cl = vec![0.0_f64; m * m];
     for i in 0..m {
@@ -832,7 +836,7 @@ pub fn get1_gradient_coeffs(
     let nc = m - 1;
     let mut charge = vec![0.0_f64; m];
     for i in 0..nc {
-        charge[i] = 1.0_f64.max(z[i]);
+        charge[i] = f_max_mesa(1.0, z[i]);
     }
     charge[nc] = z[nc];
 
@@ -945,7 +949,9 @@ pub fn get1_gradient_coeffs(
             let mut e_ar2 = 0.0;
             let mut e_ax2 = vec![0.0_f64; m];
 
-            solve_burgers_cgs_with_thermal(
+            // `star/private/diffusion_support.f90:557-597` blends solutions and
+            // clears `g_*` before propagating any error from the second solve.
+            let with_res = solve_burgers_cgs_with_thermal(
                 2 * m + 1,
                 m,
                 a,
@@ -965,12 +971,7 @@ pub fn get1_gradient_coeffs(
                 &mut e_at2,
                 &mut e_ar2,
                 &mut e_ax2,
-            )
-            .map_err(|err| {
-                StarError::ConvergenceFailure(format!(
-                    "solve_burgers_cgs_with_thermal failed in eta blend at zone {k}: {err}"
-                ))
-            })?;
+            );
 
             for i in 0..m {
                 ap[i] = alfa * ap1[i] + beta * ap2[i];
@@ -985,6 +986,16 @@ pub fn get1_gradient_coeffs(
             *e_ap = alfa * e_ap1 + beta * e_ap2;
             *e_at = alfa * e_at1 + beta * e_at2;
             *e_ar = alfa * e_ar1 + beta * e_ar2;
+            *g_ap = 0.0;
+            *g_at = 0.0;
+            *g_ar = 0.0;
+            g_ax[..m].fill(0.0);
+
+            with_res.map_err(|err| {
+                StarError::ConvergenceFailure(format!(
+                    "solve_burgers_cgs_with_thermal failed in eta blend at zone {k}: {err}"
+                ))
+            })?;
         }
 
         *g_ap = 0.0;
@@ -1380,34 +1391,14 @@ pub fn do1_solve_thoul_hu(
         delta[(n - 1) * n + j] = c[j] * a[j];
     }
 
-    let mut indx = vec![0_usize; n];
-    dgetrf(n, &mut delta, &mut indx).map_err(|err| {
-        StarError::ConvergenceFailure(format!("dgetrf failed: {err}"))
-    })?;
-    dgetrs(n, &delta, &indx, &mut alpha).map_err(|err| {
-        StarError::ConvergenceFailure(format!("dgetrs alpha failed: {err}"))
-    })?;
-    dgetrs(n, &delta, &indx, &mut nu).map_err(|err| {
-        StarError::ConvergenceFailure(format!("dgetrs nu failed: {err}"))
-    })?;
-    if rad {
-        dgetrs(n, &delta, &indx, &mut beta).map_err(|err| {
-            StarError::ConvergenceFailure(format!("dgetrs beta failed: {err}"))
-        })?;
-    }
-
-    let mut ga = vec![0.0_f64; n];
-    for j in 0..n {
-        for i in 0..n {
-            ga[i] = gamma[i * n + j];
-        }
-        dgetrs(n, &delta, &indx, &mut ga).map_err(|err| {
-            StarError::ConvergenceFailure(format!("dgetrs gamma failed: {err}"))
-        })?;
-        for i in 0..n {
-            gamma[i * n + j] = ga[i];
-        }
-    }
+    solve_burgers_linear_systems(
+        n,
+        &mut delta,
+        &mut alpha,
+        &mut nu,
+        if rad { Some(&mut beta) } else { None },
+        &mut gamma,
+    )?;
 
     let f = ko * ac * cc;
     for j in 0..m {
@@ -1498,35 +1489,16 @@ pub fn solve_burgers_cgs_no_thermal(
         }
     }
 
-    let mut indx = vec![0_usize; n];
-    dgetrf(n, &mut delta, &mut indx).map_err(|err| {
-        StarError::ConvergenceFailure(format!("dgetrf failed: {err}"))
-    })?;
-    dgetrs(n, &delta, &indx, &mut alpha).map_err(|err| {
-        StarError::ConvergenceFailure(format!("dgetrs alpha failed: {err}"))
-    })?;
-    dgetrs(n, &delta, &indx, &mut nu).map_err(|err| {
-        StarError::ConvergenceFailure(format!("dgetrs nu failed: {err}"))
-    })?;
-    if rad {
-        dgetrs(n, &delta, &indx, &mut beta).map_err(|err| {
-            StarError::ConvergenceFailure(format!("dgetrs beta failed: {err}"))
-        })?;
-    } else {
+    solve_burgers_linear_systems(
+        n,
+        &mut delta,
+        &mut alpha,
+        &mut nu,
+        if rad { Some(&mut beta) } else { None },
+        &mut gamm,
+    )?;
+    if !rad {
         beta.fill(0.0);
-    }
-
-    let mut ga = vec![0.0_f64; n];
-    for j in 0..n {
-        for i in 0..n {
-            ga[i] = gamm[i * n + j];
-        }
-        dgetrs(n, &delta, &indx, &mut ga).map_err(|err| {
-            StarError::ConvergenceFailure(format!("dgetrs gamma failed: {err}"))
-        })?;
-        for i in 0..n {
-            gamm[i * n + j] = ga[i];
-        }
     }
 
     for j in 0..m {
@@ -1692,35 +1664,16 @@ pub fn solve_burgers_cgs_with_thermal(
         nu[i + downshift] = 2.5 * nd[i];
     }
 
-    let mut indx = vec![0_usize; n];
-    dgetrf(n, &mut delta, &mut indx).map_err(|err| {
-        StarError::ConvergenceFailure(format!("dgetrf failed: {err}"))
-    })?;
-    dgetrs(n, &delta, &indx, &mut alpha).map_err(|err| {
-        StarError::ConvergenceFailure(format!("dgetrs alpha failed: {err}"))
-    })?;
-    dgetrs(n, &delta, &indx, &mut nu).map_err(|err| {
-        StarError::ConvergenceFailure(format!("dgetrs nu failed: {err}"))
-    })?;
-    if rad {
-        dgetrs(n, &delta, &indx, &mut beta).map_err(|err| {
-            StarError::ConvergenceFailure(format!("dgetrs beta failed: {err}"))
-        })?;
-    } else {
+    solve_burgers_linear_systems(
+        n,
+        &mut delta,
+        &mut alpha,
+        &mut nu,
+        if rad { Some(&mut beta) } else { None },
+        &mut gamm,
+    )?;
+    if !rad {
         beta.fill(0.0);
-    }
-
-    let mut ga = vec![0.0_f64; n];
-    for j in 0..n {
-        for i in 0..n {
-            ga[i] = gamm[i * n + j];
-        }
-        dgetrs(n, &delta, &indx, &mut ga).map_err(|err| {
-            StarError::ConvergenceFailure(format!("dgetrs gamma failed: {err}"))
-        })?;
-        for i in 0..n {
-            gamm[i * n + j] = ga[i];
-        }
     }
 
     for j in 0..m {
@@ -2014,7 +1967,7 @@ pub fn kappa_cbf(
     } else {
         let kf = spyres_math::pow(3.0 * PI * PI * ne, ONE_THIRD);
         let lam_e_rel = 1.0 / (2.0 * kf * (FINE / PI).sqrt());
-        lam_e_sm.min(lam_e_rel)
+        f_min_mesa(lam_e_sm, lam_e_rel)
     };
 
     let mut ni_tot = 0.0;
@@ -2038,4 +1991,79 @@ pub fn bitsafe_erf_fit(x: f64) -> f64 {
 
     let t = 1.0 / (1.0 + p * x);
     1.0 - (a1 * t + a2 * t * t + a3 * t * t * t) * spyres_math::exp(-x * x)
+}
+
+fn solve_burgers_linear_systems(
+    n: usize,
+    delta: &mut [f64],
+    alpha: &mut [f64],
+    nu: &mut [f64],
+    beta: Option<&mut [f64]>,
+    gamma: &mut [f64],
+) -> Result<(), StarError> {
+    let mut indx = vec![0_usize; n];
+    if n <= 64 {
+        let mut delta_cm = vec![0.0_f64; n * n];
+        for r in 0..n {
+            for c in 0..n {
+                delta_cm[c * n + r] = delta[r * n + c];
+            }
+        }
+        let info = lapack_dgetrf(n, n, &mut delta_cm, n, &mut indx).map_err(
+            |err| {
+                StarError::ConvergenceFailure(format!("dgetrf failed: {err}"))
+            },
+        )?;
+        if info > 0 {
+            return Err(StarError::ConvergenceFailure(format!(
+                "dgetrf failed: singular pivot at {info}"
+            )));
+        }
+        solve_burgers_rhs(alpha, nu, beta, gamma, n, &mut |rhs, label| {
+            lapack_dgetrs(b'N', n, 1, &delta_cm, n, &indx, rhs, n).map_err(
+                |err| {
+                    StarError::ConvergenceFailure(format!(
+                        "dgetrs {label} failed: {err}"
+                    ))
+                },
+            )
+        })
+    } else {
+        dgetrf(n, delta, &mut indx).map_err(|err| {
+            StarError::ConvergenceFailure(format!("dgetrf failed: {err}"))
+        })?;
+        solve_burgers_rhs(alpha, nu, beta, gamma, n, &mut |rhs, label| {
+            dgetrs(n, delta, &indx, rhs).map_err(|err| {
+                StarError::ConvergenceFailure(format!(
+                    "dgetrs {label} failed: {err}"
+                ))
+            })
+        })
+    }
+}
+
+fn solve_burgers_rhs(
+    alpha: &mut [f64],
+    nu: &mut [f64],
+    mut beta: Option<&mut [f64]>,
+    gamma: &mut [f64],
+    n: usize,
+    solve_vec: &mut dyn FnMut(&mut [f64], &str) -> Result<(), StarError>,
+) -> Result<(), StarError> {
+    solve_vec(alpha, "alpha")?;
+    solve_vec(nu, "nu")?;
+    if let Some(ref mut b) = beta {
+        solve_vec(b, "beta")?;
+    }
+    let mut ga = vec![0.0_f64; n];
+    for j in 0..n {
+        for i in 0..n {
+            ga[i] = gamma[i * n + j];
+        }
+        solve_vec(&mut ga, "gamma")?;
+        for i in 0..n {
+            gamma[i * n + j] = ga[i];
+        }
+    }
+    Ok(())
 }
