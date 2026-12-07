@@ -10,7 +10,7 @@ use crate::rsp::hyd_work::RspHydWork;
 use crate::state::model::StarModel;
 
 /// Evaluates Kuhfuss (1986) eddy viscosity `Chi(k)` and partials
-/// (`calc_Chi` in `rsp_step.f90:1613-1737`).
+/// (`calc_Chi` in `star/private/rsp_step.f90:1613-1737`).
 pub fn calc_chi(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -18,6 +18,9 @@ pub fn calc_chi(
     i: usize,
 ) {
     let k0 = wk.nzn - i;
+    // `#169`: upstream `calc_Chi` (`star/private/rsp_step.f90:1622`) only
+    // checks `I <= IBOTOM`; when `IBOTOM == 0`, `I = 1` (`ki = nzn`) would
+    // read `r(NZN+1)`, `Hp_face(NZN+1)`, and `v(NZN+1)` out of bounds.
     let ibot = dc.ibotom.max(1);
     if dc.alfa == 0.0 || i <= ibot || i >= wk.nzn {
         model.aux.rsp.chi_rsp[k0] = 0.0;
@@ -88,7 +91,7 @@ pub fn calc_chi(
 }
 
 /// Evaluates eddy-viscosity shear dissipation `Eq(k)` and partials
-/// (`calc_Eq` in `rsp_step.f90:1740-1805`).
+/// (`calc_Eq` in `star/private/rsp_step.f90:1740-1805`).
 pub fn calc_eq(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -96,6 +99,9 @@ pub fn calc_eq(
     i: usize,
 ) {
     let k0 = wk.nzn - i;
+    // `#169`: upstream `calc_Eq` (`star/private/rsp_step.f90:1748`) only
+    // checks `I <= IBOTOM`; when `IBOTOM == 0`, `I = 1` (`ki = nzn`) would
+    // read `r(NZN+1)` and `v(NZN+1)` out of bounds.
     let ibot = dc.ibotom.max(1);
     if dc.alfa == 0.0 || i <= ibot || i >= wk.nzn {
         model.aux.rsp.eq_rsp[k0] = 0.0;
@@ -147,7 +153,7 @@ pub fn calc_eq(
 }
 
 /// Evaluates buoyancy `SOURCE`, Kuhfuss `DAMP`, radiative `DAMPR`, and net
-/// `COUPL` plus analytical partials (`calc_source_sink` in `rsp_step.f90:1808-2060`).
+/// `COUPL` plus analytical partials (`calc_source_sink` in `star/private/rsp_step.f90:1808-2060`).
 pub fn calc_source_sink(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -155,6 +161,9 @@ pub fn calc_source_sink(
     i: usize,
 ) {
     let k0 = wk.nzn - i;
+    // `#169`: upstream `calc_source_sink` (`star/private/rsp_step.f90:1834`)
+    // only checks `I <= IBOTOM`; when `IBOTOM == 0`, `I = 1` (`ki = nzn`) would
+    // read `Hp_face(NZN+1)` and `PII_face(NZN+1)` out of bounds.
     let ibot = dc.ibotom.max(1);
     if dc.alfa == 0.0 || i <= ibot || i >= wk.nzn {
         model.aux.rsp.source_rsp[k0] = 0.0;

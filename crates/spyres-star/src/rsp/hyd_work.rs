@@ -7,7 +7,7 @@ use crate::rsp::def::RspDerivedConsts;
 use crate::state::model::StarModel;
 
 /// Workspace holding turbulent speed `w` (`k0 = 0..nzn`) and 1-based Smolec
-/// (`i = 1..=nzn`) partial derivatives for `HYD` (`rsp_def.f90:118-137`).
+/// (`i = 1..=nzn`) partial derivatives for `HYD` (`star/private/rsp_def.f90:118-137`).
 #[derive(Debug, Clone)]
 pub struct RspHydWork {
     /// Envelope zone count `NZN`.
@@ -154,9 +154,7 @@ impl RspHydWork {
     pub fn from_model(model: &StarModel) -> Self {
         let nzn = model.nz;
         let sz = nzn + 2;
-        let w = (0..nzn)
-            .map(|k| model.aux.rsp.et_rsp[k].max(0.0).sqrt())
-            .collect();
+        let w = (0..nzn).map(|k| model.aux.rsp.et_rsp[k].sqrt()).collect();
         Self {
             nzn,
             w,
@@ -269,7 +267,7 @@ impl RspHydWork {
 }
 
 /// Zeros turbulent dissipation and pressure fields on radiative inner (`1..=ibotom`)
-/// and outermost (`nzn`) zones (`zero_boundaries` in `rsp_step.f90:2063-2134`).
+/// and outermost (`nzn`) zones (`zero_boundaries` in `star/private/rsp_step.f90:2063-2134`).
 pub fn zero_boundaries(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
