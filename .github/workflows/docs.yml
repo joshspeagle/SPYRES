@@ -7,6 +7,8 @@ on:
   pull_request:
     branches:
       - main
+    # Drafts are not built until marked ready (#1390).
+    types: [opened, synchronize, reopened, ready_for_review]
     # #682: build the site on a pull request only when it can change
     # (ci.yml's docs job already runs mkdocs build --strict on every PR).
     paths:
@@ -51,6 +53,7 @@ env:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:

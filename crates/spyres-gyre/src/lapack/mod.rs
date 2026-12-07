@@ -67,6 +67,7 @@ macro_rules! lapack_mod {
         pub mod $name;
     };
 }
+lapack_mod!(gtsv);
 lapack_mod!(svd);
 lapack_mod!(zaux);
 lapack_mod!(zblas);

@@ -52,11 +52,18 @@
 )]
 
 pub mod accurate_sum;
+pub mod accurate_sum_order1;
 pub mod bobyqa;
 pub mod brent;
+pub mod dense_output;
 pub mod dop853;
+pub mod mod_bobyqa;
+pub mod mod_dc_decsol;
+pub mod mod_newton;
 pub mod newton;
+pub mod num_def;
 pub mod newuoa;
+pub mod qsort;
 pub mod quadrature;
 pub mod rk;
 mod rk_tableau;
@@ -64,6 +71,7 @@ pub mod root;
 pub mod rosenbrock;
 mod rosenbrock_coeffs;
 pub mod search;
+pub mod solout_root;
 pub mod simplex;
 
 #[cfg(test)]
