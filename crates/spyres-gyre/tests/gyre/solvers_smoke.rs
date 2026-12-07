@@ -99,3 +99,21 @@ fn atmos_chi_branches_are_finite_and_invalid_branch_aborts() {
         atmos_chi_c(5.0, 0.5, 1.0, 5.0 / 3.0, 1.0, omega, lambda, "X").is_err()
     );
 }
+
+#[test]
+fn minval_maxval_follow_the_reference_object_for_nan_inf_and_empty() {
+    use spyres_gyre::forum::{maxval, minval};
+    let nan = f64::from_bits(0x7ff8_0000_0000_0000);
+    // Regression snapshots of the semantics read from gyre_mesa_m.o.
+    assert_eq!(minval(&[]).to_bits(), f64::MAX.to_bits());
+    assert_eq!(maxval(&[]).to_bits(), (-f64::MAX).to_bits());
+    assert_eq!(minval(&[nan, nan]).to_bits(), nan.to_bits());
+    assert_eq!(maxval(&[nan]).to_bits(), nan.to_bits());
+    assert_eq!(minval(&[nan, 3.0, nan, 2.0]).to_bits(), 2.0_f64.to_bits());
+    assert_eq!(maxval(&[nan, 3.0, nan, 5.0]).to_bits(), 5.0_f64.to_bits());
+    assert_eq!(minval(&[f64::INFINITY]).to_bits(), f64::INFINITY.to_bits());
+    assert_eq!(
+        maxval(&[f64::NEG_INFINITY]).to_bits(),
+        f64::NEG_INFINITY.to_bits()
+    );
+}

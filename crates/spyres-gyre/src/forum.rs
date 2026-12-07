@@ -151,6 +151,45 @@ fn isign(a: i32, b: i32) -> i32 {
     }
 }
 
+/// Fortran `MINVAL(x)` for a rank-1 real array as `gyre_mesa_m.o` compiles it
+/// in `get_modes` (+0x1b99 to +0x1c16): the first element that is not NaN
+/// seeds the result, each later element `e` replaces it only when
+/// `e < result` (`minsd`, so a NaN element keeps the result), an all-NaN
+/// array gives the quiet NaN `0x7ff8000000000000`, and an empty array gives
+/// `+HUGE`.
+#[must_use]
+pub fn minval(x: &[f64]) -> f64 {
+    if x.is_empty() {
+        return f64::MAX;
+    }
+    let Some(i) = x.iter().position(|v| !v.is_nan()) else {
+        return f64::from_bits(0x7ff8_0000_0000_0000);
+    };
+    let mut r = x[i];
+    for &e in &x[i + 1..] {
+        r = if e < r { e } else { r };
+    }
+    r
+}
+
+/// Fortran `MAXVAL(x)` for a rank-1 real array as `gyre_mesa_m.o` compiles it
+/// in `get_modes` (+0x1c1e to +0x1c94): as [`minval`] with `maxsd`, and an
+/// empty array gives `-HUGE`.
+#[must_use]
+pub fn maxval(x: &[f64]) -> f64 {
+    if x.is_empty() {
+        return -f64::MAX;
+    }
+    let Some(i) = x.iter().position(|v| !v.is_nan()) else {
+        return f64::from_bits(0x7ff8_0000_0000_0000);
+    };
+    let mut r = x[i];
+    for &e in &x[i + 1..] {
+        r = if e > r { e } else { r };
+    }
+    r
+}
+
 /// `unique_indices(x [, descend])`.
 ///
 /// # Panics
