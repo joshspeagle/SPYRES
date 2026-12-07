@@ -235,3 +235,53 @@ language = "python"
 module = "rates"
 kind = "oracle"
 provenance = "tests/fixtures/golden/rates/test_output.txt & benchmarks/fortran_mesa/rates_oracles/"
+
+[[tests]]
+path = "crates/spyres-rates/tests/reaction_parameters.rs"
+language = "rust"
+module = "rates"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv (librates.a rates_init, #1301)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"
+recipe = "benchmarks/fortran_mesa/rates_oracles/Makefile"
+precision = "exact"
+routines = [
+  "rates/private/rates_initialize.f90::check_reaction_categories",
+  "rates/private/rates_initialize.f90::check_reaction_info",
+  "rates/private/rates_initialize.f90::check_std_reaction_Qs",
+  "rates/private/rates_initialize.f90::check_std_reaction_neuQs",
+  "rates/private/rates_initialize.f90::missing_dbl",
+  "rates/private/rates_initialize.f90::read_Q",
+  "rates/private/rates_initialize.f90::read_Qneu",
+  "rates/private/rates_initialize.f90::read_category_id",
+  "rates/private/rates_initialize.f90::read_dbl",
+  "rates/private/rates_initialize.f90::read_inputs",
+  "rates/private/rates_initialize.f90::read_int",
+  "rates/private/rates_initialize.f90::read_iso",
+  "rates/private/rates_initialize.f90::read_outputs",
+  "rates/private/rates_initialize.f90::read_reaction_Info",
+  "rates/private/rates_initialize.f90::read_reaction_parameters",
+  "rates/private/rates_initialize.f90::read_screening_info",
+  "rates/private/rates_initialize.f90::read_weak_info",
+  "rates/private/rates_initialize.f90::read_ye_rho_exponent1",
+  "rates/private/rates_initialize.f90::read_ye_rho_exponent2",
+]
+
+[[tests]]
+path = "crates/spyres-rates/tests/weaklib_setup.rs"
+language = "rust"
+module = "rates"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_weaklib_setup_oracle.tsv (librates.a weaklib_rate_table%setup and %interpolate, #1301)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_weaklib_setup_oracle.tsv"
+recipe = "benchmarks/fortran_mesa/rates_oracles/Makefile"
+precision = "exact"
+routines = [
+  "rates/private/weaklib_tables.f90::do_bicubic_interpolations",
+  "rates/private/weaklib_tables.f90::setup_for_bicubic_interpolations",
+  "rates/private/weaklib_tables.f90::setup_weaklib_table",
+]

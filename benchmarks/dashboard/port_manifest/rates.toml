@@ -487,7 +487,7 @@ module = "rates"
 upstream_lines = 1422
 upstream_sha256 = "2b967697cc5859cdfc310a762d0e60a4edc8b9c638fb3b86bbf1177f9cdb920e"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/loader/mod.rs"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/reaction_parameters.rs"]
 routine_map_partial = [
   "do_add_reaction_for_handle",
   "do_add_reaction_for_handle::setup",
@@ -499,6 +499,7 @@ routine_map_partial = [
   "is_pp_reaction",
   "lookup_rate_name",
   "rate_from_file",
+  "read_reaction_parameters",
   "set_reaction_info",
   "set_weak_lowT_rate",
 ]
@@ -516,6 +517,25 @@ notes = "Audited under B0-fast-rates-net (#1169): 0 full, 12 partial, 9 N/A, 23 
 "rate_from_file" = "crates/spyres-rates/src/raw_rates.rs::RateTable1D::resolve_and_load"
 "set_reaction_info" = "crates/spyres-net/src/reaction_synth.rs::synthesize_reaction_info"
 "set_weak_lowT_rate" = "crates/spyres-net/src/weak_eval.rs::weak_low_t_rate"
+"read_reaction_parameters" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_inputs" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_outputs" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_Q" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_Qneu" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_ye_rho_exponent1" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_ye_rho_exponent2" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_screening_info" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_weak_info" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_category_id" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_reaction_Info" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"check_std_reaction_Qs" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"check_std_reaction_neuQs" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"check_reaction_categories" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"check_reaction_info" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"missing_dbl" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_iso" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_int" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
+"read_dbl" = "crates/spyres-rates/src/reaction_parameters.rs::read_reaction_parameters"
 
 [[files]]
 upstream_path = "rates/private/rates_names.f90"
@@ -744,14 +764,22 @@ module = "rates"
 upstream_lines = 514
 upstream_sha256 = "7f5d625c8ddfc0f6fc968dec469e9d9e97779bcf984a8a31749924a018e463d8"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs"]
-routine_map_partial = ["interpolate_weaklib_table"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-rates/src/weaklib_setup.rs"]
+routine_map_partial = [
+  "create_bicubic_interpolant",
+  "interpolate_weaklib_table",
+]
 notes = "Audited under PR-B (#1198/#1262): 3 full, 1 partial, 3 N/A, 5 unmapped (interpolate_weaklib_table omits weak_bicubic)."
 [files.routine_map]
 "interpolate_weaklib_table" = "crates/spyres-rates/src/weak.rs::try_eval_weaklib_one"
 "interpolate_weaklib_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "interpolate_weaklib_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location+try_bilinear_interp_2d"
 "interpolate_weaklib_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
+"create_bicubic_interpolant" = "crates/spyres-rates/src/weaklib_setup.rs::create_bicubic_interpolant"
+"setup_weaklib_table" = "crates/spyres-rates/src/weaklib_setup.rs::setup_weaklib_table"
+"create_pm_T9_interpolant" = "crates/spyres-rates/src/weaklib_setup.rs::create_pm_t9_interpolant"
+"setup_for_bicubic_interpolations" = "crates/spyres-rates/src/weaklib_setup.rs::setup_for_bicubic_interpolations"
+"do_bicubic_interpolations" = "crates/spyres-rates/src/weaklib_setup.rs::do_bicubic_interpolations"
 
 [[files]]
 upstream_path = "rates/public/rates_def.f90"

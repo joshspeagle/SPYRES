@@ -377,3 +377,172 @@ first = 206
 last = 211
 category = "debug"
 reason = "CLI diagnostic printing '# T8 rate' from an unformatted Fortran rate-cache binary file to stdout (do_show_reaction_from_cache); SPYRES uses in-memory RATTAB_CACHE splines without binary disk cache files."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "read_weak_cache"
+parent = "private_load_weak_tables"
+first = 314
+last = 343
+category = "fortran_io"
+reason = "Reads the weak-table binary cache file; the crate loads the bundled binary table (data/rates_tables.bin) and has no cache files."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "write_weak_cache"
+parent = "private_load_weak_tables"
+first = 346
+last = 368
+category = "fortran_io"
+reason = "Writes the weak-table binary cache file; the crate has no cache files."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "adjust_name"
+parent = "private_load_weak_tables"
+first = 393
+last = 401
+category = "fortran_io"
+reason = "Text helper of read_table for weakreactions.tables names; the crate loads the bundled binary table."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "skip_line"
+parent = "private_load_weak_tables"
+first = 453
+last = 462
+category = "fortran_io"
+reason = "Text helper of read_table for weakreactions.tables; the crate loads the bundled binary table."
+
+[[na]]
+upstream_path = "rates/private/rates_support.f90"
+routine = "reaction_filename"
+first = 320
+last = 348
+category = "fortran_io"
+reason = "Builds the per-reaction rate-table cache file name; the crate has no cache files."
+
+[[na]]
+upstream_path = "rates/private/rates_support.f90"
+routine = "read_reaction_from_cache"
+first = 352
+last = 457
+category = "fortran_io"
+reason = "Reads a rate-table cache file; the crate has no cache files."
+
+[[na]]
+upstream_path = "rates/private/rates_support.f90"
+routine = "write_reaction_to_cache"
+first = 461
+last = 514
+category = "fortran_io"
+reason = "Writes a rate-table cache file; the crate has no cache files."
+
+[[na]]
+upstream_path = "rates/private/reaclib_input.f90"
+routine = "read_reaclib_cache"
+parent = "do_read_reaclib"
+first = 186
+last = 203
+category = "fortran_io"
+reason = "Reads the REACLIB binary cache file; the crate loads the bundled binary table."
+
+[[na]]
+upstream_path = "rates/private/reaclib_input.f90"
+routine = "write_reaclib_cache"
+parent = "do_read_reaclib"
+first = 206
+last = 219
+category = "fortran_io"
+reason = "Writes the REACLIB binary cache file; the crate has no cache files."
+
+[[na]]
+upstream_path = "rates/private/reaclib_print.f90"
+routine = "write_reaction_data"
+first = 28
+last = 45
+category = "fortran_io"
+reason = "Writes REACLIB reaction data to a Fortran unit for inspection; no test case calls it."
+
+[[na]]
+upstream_path = "rates/private/reaclib_print.f90"
+routine = "pretty_print_reactions"
+first = 48
+last = 66
+category = "fortran_io"
+reason = "Pretty-prints REACLIB reactions to a Fortran unit; no test case calls it."
+
+[[na]]
+upstream_path = "rates/private/reaclib_print.f90"
+routine = "do_pretty_print_reaction"
+first = 69
+last = 135
+category = "fortran_io"
+reason = "Formats one REACLIB reaction for printing; no test case calls it."
+
+[[na]]
+upstream_path = "rates/private/reaclib_print.f90"
+routine = "write_n_to_m"
+parent = "do_pretty_print_reaction"
+first = 112
+last = 132
+category = "fortran_io"
+reason = "Print helper of do_pretty_print_reaction."
+
+[[na]]
+upstream_path = "rates/private/reaclib_print.f90"
+routine = "print_short_format_reactions"
+first = 138
+last = 156
+category = "fortran_io"
+reason = "Prints REACLIB reactions in short format to a Fortran unit; no test case calls it."
+
+[[na]]
+upstream_path = "rates/private/reaclib_print.f90"
+routine = "do_print_short_format_reaction"
+first = 159
+last = 189
+category = "fortran_io"
+reason = "Formats one REACLIB reaction in short format; no test case calls it."
+
+[[na]]
+upstream_path = "rates/private/rates_reverses.f90"
+routine = "set_reaction_reverses"
+first = 27
+last = 168
+category = "dead_code"
+reason = "Never called upstream: rates_init does not call it (see crates/spyres-net/src/reverse_pairs.rs)."
+
+[[na]]
+upstream_path = "rates/public/rates_lib.f90"
+routine = "output_reaclib_rates"
+first = 227
+last = 244
+category = "fortran_io"
+reason = "Public wrapper over the reaclib_print routines; no test case calls it."
+
+[[na]]
+upstream_path = "rates/public/rates_lib.f90"
+routine = "reaclib_pretty_print_reaction"
+first = 247
+last = 257
+category = "fortran_io"
+reason = "Public wrapper over do_pretty_print_reaction; no test case calls it."
+
+[[na]]
+upstream_path = "rates/private/load_weak.f90"
+routine = "read_table"
+parent = "private_load_weak_tables"
+first = 404
+last = 441
+category = "fortran_io"
+reason = "Parses one table of weakreactions.tables from text; the crate loads the bundled binary table (data/rates_tables.bin)."
+
+[[na]]
+upstream_path = "rates/private/suzuki_tables.f90"
+routine = "load_suzuki_rxn"
+parent = "private_load_suzuki_tables"
+first = 442
+last = 528
+category = "fortran_io"
+reason = "Reads one reaction group of Suzuki2016.h5 into a suzuki_rate_table; the crate loads the bundled binary table."
