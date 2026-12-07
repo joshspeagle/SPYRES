@@ -2232,6 +2232,8 @@ pub fn do_newton_wrapper<P: NewtonProcs, D: Decsol, DB: DecsolBlk>(
             ierr: -1,
         };
     }
+    // Deferred bug #1367: upstream passes an unset n to lapack_work_sizes,
+    // which ignores it.
     let (need_lrd, need_lid) = (0_usize, 0_usize);
     if need_lrd > wrap.lrd || need_lid > wrap.lid {
         println!("bad lrd or lid for newton");

@@ -6,32 +6,49 @@ upstream_path = "num/private/decomc.dek"
 module = "num"
 upstream_lines = 429
 upstream_sha256 = "2ba79be3c5b29c651a7300c7fd3079b50b0b7aff0a1aee17b8615e372c61f74e"
-status = "absent"
-notes = "RADAU5 complex matrix LU decomposition (decomc, decsolc_done); unported in spyres-num."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
+notes = "decomc and decsolc_done in mod_dc_decsol.rs over the Decsolc and Decsolcs traits; the lcd/cpar_decsol work arrays belong to the solver; no oracle yet."
+
+[files.routine_map]
+"decomc" = "crates/spyres-num/src/mod_dc_decsol.rs::decomc"
+"decsolc_done" = "crates/spyres-num/src/mod_dc_decsol.rs::decsolc_done"
 
 [[files]]
 upstream_path = "num/private/decomr.dek"
 module = "num"
 upstream_lines = 349
 upstream_sha256 = "2af9ad49aa0cbf5b81332565b9f83c1c566609b1727ff45b8fa61c23fb4585d5"
-status = "absent"
-notes = "RADAU5/SEULEX/RODAS real matrix LU decomposition (decomr); unported in spyres-num (rosenbrock.rs uses spyres-mtx)."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
+notes = "decomr in mod_dc_decsol.rs over the Decsol, Decsols and DecsolBlk traits; the two if (.false.) debug blocks are not ported; calhes and iphes are unused upstream; no oracle yet."
+
+[files.routine_map]
+"decomr" = "crates/spyres-num/src/mod_dc_decsol.rs::decomr"
 
 [[files]]
 upstream_path = "num/private/decsol_done.dek"
 module = "num"
 upstream_lines = 138
 upstream_sha256 = "8febf0be558a4feb67dd976d180ba65140b22d4d4cb8a52ae9b59c750aa6b4ea"
-status = "absent"
-notes = "RADAU5/SEULEX/RODAS linear-solver teardown helper (decsol_done); unported in spyres-num."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
+notes = "decsol_done in mod_dc_decsol.rs (iop 2 dispatch, labels 13 and 15 free with n as upstream); no oracle yet."
+
+[files.routine_map]
+"decsol_done" = "crates/spyres-num/src/mod_dc_decsol.rs::decsol_done"
 
 [[files]]
 upstream_path = "num/private/estrad.dek"
 module = "num"
 upstream_lines = 332
 upstream_sha256 = "0adb37d95a33401f85705c16a65b9b54bf81fe0699095c640d30dac8744978db"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
+notes = "estrad in mod_dc_decsol.rs; reproduces the ijob 9 solve of z1 instead of cont and the refinement dispatch that rejects ijob 8 (see PR); fcn is a closure owning rpar and ipar; no oracle yet."
+
+[files.routine_map]
+"estrad" = "crates/spyres-num/src/mod_dc_decsol.rs::estrad"
 
 [[files]]
 upstream_path = "num/private/mod_bobyqa.f"
@@ -71,8 +88,9 @@ upstream_path = "num/private/mod_dc_decsol.f"
 module = "num"
 upstream_lines = 14
 upstream_sha256 = "0ca7399c507b0a9c5fc1786a85d26bdc36cdce399a1a221d7723be85d04c4276"
-status = "absent"
-notes = "Interface wrapper module for Hairer decomr/decomc/slvrad/slvrod/slvseu/estrad/decsol_done; unported in spyres-num."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
+notes = "Module wrapper that includes decomc, decomr, estrad, decsol_done, slvrad and slvrod (slvseu.dek is not included, so it is not compiled); the routines are in mod_dc_decsol.rs and the Decsols, Decsolc and Decsolcs traits carry the interfaces of mtx_decsols.dek, mtx_decsolc.dek and mtx_decsolcs.dek."
 
 [[files]]
 upstream_path = "num/private/mod_dop853.f"
@@ -80,11 +98,12 @@ module = "num"
 upstream_lines = 836
 upstream_sha256 = "2aa4b218c8db615f34f630d9758f14a9986bee05c2dd0e70261e1f2d57605b3d"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/dop853.rs", "crates/spyres-num/src/rk.rs"]
+spyres_files = ["crates/spyres-num/src/dop853.rs", "crates/spyres-num/src/rk.rs", "crates/spyres-num/src/dense_output.rs"]
 routine_map_partial = ["do_dop853", "dp86co", "hinit"]
-notes = "dop853.rs inlines dp86co and calls rk.rs::hinit_step with scalar atol/rtol; omits solout, stiffness test, vector itol, and dense contd8."
+notes = "dop853.rs inlines dp86co and calls rk.rs::hinit_step with scalar atol/rtol; omits solout, stiffness test, vector itol, and dense contd8. contd8 is in dense_output.rs and reproduces upstream's implicitly single-precision conpar (rounded to binary32, read from the reference object)."
 
 [files.routine_map]
+"contd8" = "crates/spyres-num/src/dense_output.rs::contd8"
 "do_dop853" = "crates/spyres-num/src/dop853.rs::dop853"
 "dp86co" = "crates/spyres-num/src/dop853.rs::dop853"
 "hinit" = "crates/spyres-num/src/rk.rs::hinit_step"
@@ -95,14 +114,12 @@ module = "num"
 upstream_lines = 645
 upstream_sha256 = "1ee7c9cb42217441028fa8dbea2600d39ef3536a64c0f8f7684fd3ddcc6d99b5"
 status = "partial"
-spyres_files = [
-  "crates/spyres-num/src/rk.rs",
-  "crates/spyres-num/src/rk_tableau.rs",
-]
+spyres_files = ["crates/spyres-num/src/rk.rs", "crates/spyres-num/src/rk_tableau.rs", "crates/spyres-num/src/dense_output.rs"]
 routine_map_partial = ["contd5", "do_dopri5", "dopcor", "hinit"]
-notes = "dopri5/hinit_step omit solout, stiffness detection, and vector itol; dense_eval evaluates full stored history without icomp selection; cdopri tables are consts."
+notes = "dopri5/hinit_step omit solout, stiffness detection, and vector itol; dense_eval evaluates full stored history without icomp selection; cdopri tables are consts. cdopri is in dense_output.rs as a coefficient struct."
 
 [files.routine_map]
+"cdopri" = "crates/spyres-num/src/dense_output.rs::cdopri"
 "contd5" = "crates/spyres-num/src/rk_tableau.rs::DopriResult::dense_eval"
 "do_dopri5" = "crates/spyres-num/src/rk.rs::dopri5"
 "dopcor" = "crates/spyres-num/src/rk.rs::dopri5"
@@ -234,31 +251,13 @@ module = "num"
 upstream_lines = 1862
 upstream_sha256 = "a60e6ce7270ed30523b33fbdc4d627c4665d4d7f4daa6488281c0b5f3917525f"
 status = "partial"
-spyres_files = [
-  "crates/spyres-num/src/rosenbrock.rs",
-  "crates/spyres-num/src/rosenbrock_coeffs.rs",
-]
-routine_map_partial = [
-  "do_rodas",
-  "do_rodas3",
-  "do_rodas4",
-  "do_rodasp",
-  "do_ros2",
-  "do_ros3p",
-  "do_ros3pl",
-  "do_rose2",
-  "rodas3_coeffs",
-  "rodas4_coeffs",
-  "rodasp_coeffs",
-  "ros2_coeffs",
-  "ros3p_coeffs",
-  "ros3pl_coeffs",
-  "roscor",
-  "rose2_coeffs",
-]
-notes = "Dense/banded/diag-DAE paths with Gustafsson control ported; omit solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, m1/m2, ros_d/contro3/contro4; null_mas and calculate_work_sizes are N/A."
+spyres_files = ["crates/spyres-num/src/rosenbrock.rs", "crates/spyres-num/src/rosenbrock_coeffs.rs", "crates/spyres-num/src/dense_output.rs"]
+routine_map_partial = ["do_rodas", "do_rodas3", "do_rodas4", "do_rodasp", "do_ros2", "do_ros3p", "do_ros3pl", "do_rose2", "rodas3_coeffs", "rodas4_coeffs", "rodasp_coeffs", "ros2_coeffs", "ros3p_coeffs", "ros3pl_coeffs", "roscor", "rose2_coeffs"]
+notes = "Dense/banded/diag-DAE paths with Gustafsson control ported; omit solout, dfx, y_min/y_max, sparse/block LA, non-diag mas, m1/m2, ros_d/contro3/contro4; null_mas and calculate_work_sizes are N/A. contro3 and contro4 are in dense_output.rs."
 
 [files.routine_map]
+"contro3" = "crates/spyres-num/src/dense_output.rs::contro3"
+"contro4" = "crates/spyres-num/src/dense_output.rs::contro4"
 "do_rodas" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_impl+rosenbrock_banded+rosenbrock_banded_impl+rosenbrock_dae_diag"
 "do_rodas3" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
 "do_rodas4" = "crates/spyres-num/src/rosenbrock.rs::rosenbrock_dense+rosenbrock_dense_autonomous+rosenbrock_banded+rosenbrock_banded_autonomous+rosenbrock_dae_diag"
@@ -334,16 +333,24 @@ upstream_path = "num/private/slvrad.dek"
 module = "num"
 upstream_lines = 335
 upstream_sha256 = "521895fa818c77ea1b4bcf36c4d21b4b85f580629c4e7b285f6ab53fc85000dd"
-status = "absent"
-notes = "seeded from coverage-map.md section 7: absent"
+status = "partial"
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
+notes = "slvrad in mod_dc_decsol.rs with the shared second-order back substitution (labels 48 and 45 and 49) as slvrad_second_order; no oracle yet."
+
+[files.routine_map]
+"slvrad" = "crates/spyres-num/src/mod_dc_decsol.rs::slvrad"
 
 [[files]]
 upstream_path = "num/private/slvrod.dek"
 module = "num"
 upstream_lines = 395
 upstream_sha256 = "748020257c4b6ccd44a2bc552beb9d804f1cd6a7660da1dc77f431b73462e7cf"
-status = "absent"
-notes = "Fortran Rosenbrock decsol/decsols/decsolblk dispatch helper; rosenbrock.rs calls spyres-mtx directly."
+status = "partial"
+spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
+notes = "slvrod in mod_dc_decsol.rs; the second-order ijob values and nvar*nz /= n are mesa_error and stop upstream and panic here; the unreachable refinement code after the block return is not ported; no oracle yet."
+
+[files.routine_map]
+"slvrod" = "crates/spyres-num/src/mod_dc_decsol.rs::slvrod"
 
 [[files]]
 upstream_path = "num/private/slvseu.dek"

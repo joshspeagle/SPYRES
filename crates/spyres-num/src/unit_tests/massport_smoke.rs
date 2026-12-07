@@ -305,3 +305,362 @@ fn do_bobyqa_rejects_bounds_closer_than_twice_rhobeg() {
     );
     assert!(r.is_err());
 }
+
+/// Records the matrices handed to the linear solvers of `mod_dc_decsol`.
+#[derive(Default)]
+struct RecSolver {
+    iops: Vec<i32>,
+    first_a: Vec<f64>,
+    first_ai: Vec<f64>,
+    last_b: Vec<f64>,
+}
+
+impl Decsol for RecSolver {
+    fn decsol(
+        &mut self,
+        iop: i32,
+        _n: usize,
+        _ndim: usize,
+        a: &mut [f64],
+        _ml: usize,
+        _mu: usize,
+        b: &mut [f64],
+        _ip: &mut [i32],
+    ) -> i32 {
+        self.iops.push(iop);
+        if iop == 0 {
+            self.first_a = a.to_vec();
+        }
+        self.last_b = b.to_vec();
+        0
+    }
+}
+
+impl crate::mod_dc_decsol::Decsols for RecSolver {
+    fn decsols(
+        &mut self,
+        iop: i32,
+        _n: usize,
+        _nzmax: usize,
+        _ia: &[usize],
+        _ja: &[usize],
+        sa: &mut [f64],
+        _b: &mut [f64],
+    ) -> i32 {
+        self.iops.push(iop);
+        if iop == 0 {
+            self.first_a = sa.to_vec();
+        }
+        0
+    }
+}
+
+impl DecsolBlk for RecSolver {
+    fn decsolblk(
+        &mut self,
+        iop: i32,
+        _caller_id: i32,
+        _nvar: usize,
+        _nz: usize,
+        _lblk: &mut [f64],
+        _dblk: &mut [f64],
+        _ublk: &mut [f64],
+        _brhs: &mut [f64],
+        _ipiv: &mut [i32],
+    ) -> i32 {
+        self.iops.push(iop);
+        0
+    }
+}
+
+impl crate::mod_dc_decsol::Decsolc for RecSolver {
+    fn decsolc(
+        &mut self,
+        iop: i32,
+        _n: usize,
+        _ndim: usize,
+        ar: &mut [f64],
+        ai: &mut [f64],
+        _ml: usize,
+        _mu: usize,
+        _br: &mut [f64],
+        _bi: &mut [f64],
+        _ip: &mut [i32],
+    ) -> i32 {
+        self.iops.push(iop);
+        if iop == 0 {
+            self.first_a = ar.to_vec();
+            self.first_ai = ai.to_vec();
+        }
+        0
+    }
+}
+
+impl crate::mod_dc_decsol::Decsolcs for RecSolver {
+    fn decsolcs(
+        &mut self,
+        iop: i32,
+        _n: usize,
+        _nzmax: usize,
+        _ia: &[usize],
+        _ja: &[usize],
+        _sar: &mut [f64],
+        _sai: &mut [f64],
+        _br: &mut [f64],
+        _bi: &mut [f64],
+    ) -> i32 {
+        self.iops.push(iop);
+        0
+    }
+}
+
+fn dc_dims(n: usize) -> crate::mod_dc_decsol::HairerDims {
+    crate::mod_dc_decsol::HairerDims {
+        n,
+        ldjac: n,
+        ldmas: n,
+        nm1: n,
+        lde1: n,
+        mle: n,
+        mue: n,
+        m2: 1,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn decomr_dense_builds_fac1_minus_jacobian_and_factors() {
+    use crate::mod_dc_decsol::{decomr, BlockArgs, SparseArgs};
+    let d = dc_dims(2);
+    let fjac = [1.0, 2.0, 3.0, 4.0];
+    let mut e1 = [0.0; 4];
+    let mut ak = [0.0; 2];
+    let mut ip = [0_i32; 2];
+    let mut sa: [f64; 0] = [];
+    let mut s = RecSolver::default();
+    let sp = SparseArgs {
+        isparse: spyres_mtx::SparseFormat::CompressedColumnSparse,
+        nzmax: 0,
+        ia: &[],
+        ja: &[],
+    };
+    let mut blk = BlockArgs {
+        caller_id: 0,
+        nvar: 0,
+        nz: 0,
+        lblk: &mut [],
+        dblk: &mut [],
+        ublk: &mut [],
+    };
+    let ier = decomr(
+        &d,
+        &fjac,
+        &[],
+        10.0,
+        &mut e1,
+        &mut ip,
+        &mut ak,
+        1,
+        &sp,
+        &[],
+        &mut sa,
+        &mut blk,
+        (&[], &[], &[]),
+        &mut s,
+    )
+    .unwrap();
+    assert_eq!(ier, 0);
+    assert_eq!(s.iops, vec![0]);
+    assert_eq!(s.first_a, vec![9.0, -2.0, -3.0, 6.0]);
+}
+
+#[test]
+fn decomc_dense_builds_complex_matrix() {
+    use crate::mod_dc_decsol::{decomc, SparseArgs};
+    let d = dc_dims(2);
+    let fjac = [1.0, 2.0, 3.0, 4.0];
+    let mut e2r = [0.0; 4];
+    let mut e2i = [9.0; 4];
+    let mut ip = [0_i32; 2];
+    let (mut br, mut bi) = ([0.0; 2], [0.0; 2]);
+    let mut s = RecSolver::default();
+    let sp = SparseArgs {
+        isparse: spyres_mtx::SparseFormat::CompressedColumnSparse,
+        nzmax: 0,
+        ia: &[],
+        ja: &[],
+    };
+    let ier = decomc(
+        &d,
+        &fjac,
+        &[],
+        5.0,
+        7.0,
+        &mut e2r,
+        &mut e2i,
+        &mut ip,
+        &mut br,
+        &mut bi,
+        1,
+        &sp,
+        &[],
+        &mut [],
+        &mut [],
+        &mut s,
+    )
+    .unwrap();
+    assert_eq!(ier, 0);
+    assert_eq!(s.first_a, vec![4.0, -2.0, -3.0, 1.0]);
+    assert_eq!(s.first_ai, vec![7.0, 0.0, 0.0, 7.0]);
+}
+
+#[test]
+fn decsol_done_frees_with_iop_2() {
+    use crate::mod_dc_decsol::{decsol_done, BlockArgs, SparseArgs};
+    let d = dc_dims(2);
+    let mut s = RecSolver::default();
+    let sp = SparseArgs {
+        isparse: spyres_mtx::SparseFormat::CompressedColumnSparse,
+        nzmax: 0,
+        ia: &[],
+        ja: &[],
+    };
+    let mut blk = BlockArgs {
+        caller_id: 0,
+        nvar: 0,
+        nz: 0,
+        lblk: &mut [],
+        dblk: &mut [],
+        ublk: &mut [],
+    };
+    let ier = decsol_done(
+        &d,
+        &mut [0.0; 4],
+        &mut [0; 2],
+        &mut [0.0; 2],
+        2,
+        &sp,
+        &mut [],
+        &mut blk,
+        &mut s,
+    );
+    assert_eq!((ier, s.iops), (0, vec![2]));
+}
+
+#[test]
+fn slvrod_stage1_solves_dy_plus_hd_fx() {
+    use crate::mod_dc_decsol::{slvrod, BlockArgs, SparseArgs};
+    let d = dc_dims(2);
+    let mut s = RecSolver::default();
+    let sp = SparseArgs {
+        isparse: spyres_mtx::SparseFormat::CompressedColumnSparse,
+        nzmax: 0,
+        ia: &[],
+        ja: &[],
+    };
+    let mut blk = BlockArgs {
+        caller_id: 0,
+        nvar: 0,
+        nz: 0,
+        lblk: &mut [],
+        dblk: &mut [],
+        ublk: &mut [],
+    };
+    let mut ak = [0.0; 2];
+    let ier = slvrod(
+        &d,
+        &[],
+        &mut [0.0; 4],
+        &mut [0; 2],
+        &[1.0, 2.0],
+        &mut ak,
+        &[10.0, 20.0],
+        &[0.0; 2],
+        0.5,
+        1,
+        false,
+        &sp,
+        &mut [],
+        &mut blk,
+        &mut s,
+    );
+    assert_eq!(ier, 0);
+    assert_eq!(s.last_b, vec![6.0, 12.0]);
+}
+
+#[test]
+#[should_panic(expected = "second order not supported")]
+fn slvrod_second_order_is_a_mesa_error() {
+    use crate::mod_dc_decsol::{slvrod, BlockArgs, SparseArgs};
+    let d = dc_dims(2);
+    let mut s = RecSolver::default();
+    let sp = SparseArgs {
+        isparse: spyres_mtx::SparseFormat::CompressedColumnSparse,
+        nzmax: 0,
+        ia: &[],
+        ja: &[],
+    };
+    let mut blk = BlockArgs {
+        caller_id: 0,
+        nvar: 0,
+        nz: 0,
+        lblk: &mut [],
+        dblk: &mut [],
+        ublk: &mut [],
+    };
+    let _ = slvrod(
+        &d,
+        &[],
+        &mut [0.0; 4],
+        &mut [0; 2],
+        &[1.0, 2.0],
+        &mut [0.0; 2],
+        &[0.0; 2],
+        &[0.0; 2],
+        0.0,
+        11,
+        false,
+        &sp,
+        &mut [],
+        &mut blk,
+        &mut s,
+    );
+}
+
+#[test]
+fn contd8_rounds_conpar_to_single_precision_and_flags_unknown_component() {
+    use crate::dense_output::contd8;
+    // nd = 1, icomp = [7]; rwork = xold, h, con(1..8).
+    let iwork = [1, 7];
+    let con = [1.0, 0.5, 0.25, 0.125, 0.1, 0.2, 0.3, 0.4];
+    let mut rwork = vec![0.0, 2.0];
+    rwork.extend_from_slice(&con);
+    let (v, ierr) = contd8(7, 1.0, &rwork, &iwork);
+    assert_eq!(ierr, 0);
+    let (s, s1) = (0.5_f64, 0.5_f64);
+    let conpar = f64::from((0.1 + s * (0.2 + s1 * (0.3 + s * 0.4))) as f32);
+    let want = 1.0 + s * (0.5 + s1 * (0.25 + s * (0.125 + s1 * conpar)));
+    assert_eq!(v.to_bits(), want.to_bits());
+    assert_eq!(contd8(8, 1.0, &rwork, &iwork), (0.0, -1));
+}
+
+#[test]
+fn contro3_and_contro4_interpolate_the_stored_coefficients() {
+    use crate::dense_output::{contro3, contro4};
+    // n = 1, lrc = 4: cont(1..4), then xold = 0, h = 2.
+    let iwork = [4, 1];
+    let rwork = [1.0, 2.0, 3.0, 4.0, 0.0, 2.0];
+    let (v3, e3) = contro3(1, 1.0, &rwork, &iwork);
+    let (v4, e4) = contro4(1, 1.0, &rwork, &iwork);
+    assert_eq!((e3, e4), (0, 0));
+    assert_eq!(v3, 2.75);
+    assert_eq!(v4, 2.75);
+}
+
+#[test]
+fn cdopri_coefficients_satisfy_the_row_sum_conditions() {
+    let c = crate::dense_output::cdopri();
+    assert!((c.a21 - c.c[0]).abs() < 1e-15);
+    assert!((c.a3[0] + c.a3[1] - c.c[1]).abs() < 1e-15);
+    assert!((c.a4[0] + c.a4[1] + c.a4[2] - c.c[2]).abs() < 1e-15);
+}

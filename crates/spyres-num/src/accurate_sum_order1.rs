@@ -139,6 +139,7 @@ impl AccurateAdr {
     /// reproduced as written. The `real(dp)` argument is unused.
     #[inline]
     #[must_use]
+    // Deferred bug #1366: upstream multiplies by op1 itself, not op2.
     pub fn mult_acc_rdp(self, _op2: f64) -> Self {
         Self {
             sum: self.mult_adr_acc(self.sum).value(),

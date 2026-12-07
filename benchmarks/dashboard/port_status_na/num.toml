@@ -486,3 +486,12 @@ first = 326
 last = 357
 category = "fortran_mem"
 reason = "Computes Fortran iwork/lwork sizes from the *_work_sizes routines, which are themselves N/A; Rust allocates typed buffers. (Upstream's ros3p and ros3pl calls pass liwork and lwork instead of liwork1 and lwork1.)"
+
+[[na]]
+upstream_path = "num/private/slvseu.dek"
+routine = "slvseu"
+parent = ""
+first = 1
+last = 117
+category = "dead_code"
+reason = "mod_dc_decsol.f does not include slvseu.dek (it includes decomc, decomr, estrad, decsol_done, slvrad and slvrod), so the SEULEX solve routine is never compiled or called."
