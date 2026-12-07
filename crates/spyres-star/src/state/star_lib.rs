@@ -98,7 +98,11 @@ pub fn change_to_xa_for_accretion(
     k_hi: usize,
 ) -> Result<(), StarError> {
     let xa = crate::mesh::accretion_xa::get_xa_for_accretion(model)?;
-    let hi = k_hi.min(model.nz.saturating_sub(1));
+    if model.nz == 0 {
+        model.aux.need_to_setvars = true;
+        return Ok(());
+    }
+    let hi = k_hi.min(model.nz - 1);
     for k in k_lo..=hi {
         model.cell_xa_mut(k).copy_from_slice(&xa);
     }

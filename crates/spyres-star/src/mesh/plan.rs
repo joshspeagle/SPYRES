@@ -733,6 +733,8 @@ impl PlanCtx<'_> {
                     }
                 }
 
+                // Guard against `min_dq <= 0` advancing `k_old` past `nz_old`; for
+                // positive `min_dq`, `1.0 - next_xq < min_dq` breaks at `:741`.
                 k_old = k_old_next.min(self.nz_old);
             }
 
@@ -787,6 +789,8 @@ impl PlanCtx<'_> {
     fn smooth_new_points(&self, st: &mut PlanState) -> Result<(), StarError> {
         let alfa = self.mesh_max_allowed_ratio;
         loop {
+            // Upstream `star/private/mesh_plan.f90:539-587` reads `dq_new(2)` and loops down
+            // from `nz_new - 1` without guarding `nz_new < 2` (#169, #1392).
             if self.min_k_old_for_split <= 1
                 && st.nz_new >= 2
                 && st.dq_new[1] > alfa * st.dq_new[2]
@@ -987,7 +991,9 @@ pub(crate) fn do_mesh_plan_with_xa<'a>(
         max_dq_cntr,
         max_surface_cell_dq,
         min_surface_cell_dq,
-        max_num_subcells: mw.max_num_subcells.max(1),
+        // Unclamped upstream `max_num_subcells` (`star/private/mesh_plan.f90:50, 1285`);
+        // `max_num_subcells == 0` hits `round_off_xq` division by zero (#169, #1392).
+        max_num_subcells: mw.max_num_subcells,
         max_num_merge_cells: mw.max_num_merge_cells,
         max_num_merge_surface_cells: mw.max_num_merge_surface_cells,
     };

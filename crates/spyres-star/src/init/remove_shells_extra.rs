@@ -1096,9 +1096,12 @@ mod tests {
         do_remove_surface_by_q(&mut model, 1.0, None, &mut extras)
             .expect("q >= 1.0 noop");
 
-        // Triggering an actual cut requires `remove_surface_by_relax_to_star_cut`.
-        assert!(
-            do_remove_surface_by_q(&mut model, 0.5, None, &mut extras).is_err()
-        );
+        // `do_remove_surface` mesh-pruning path works without `relax_to_star_cut`.
+        let nz_before = model.nz;
+        let mstar_before = model.mstar;
+        do_remove_surface_by_q(&mut model, 0.5, None, &mut extras)
+            .expect("mesh-pruning surface cut at q <= 0.5");
+        assert!(model.nz < nz_before);
+        assert!(model.mstar < mstar_before);
     }
 }

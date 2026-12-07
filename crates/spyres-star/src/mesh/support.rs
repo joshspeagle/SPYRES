@@ -78,6 +78,7 @@ fn smooth_3pt_step(src: &[f64], dst: &mut [f64]) {
         return;
     }
     if nz == 1 {
+        // Upstream reads `src(2)` / `gvals(nz-1)` (`star/private/adjust_mesh_support.f90:377-394`; #169, #1392).
         dst[0] = src[0];
         return;
     }
@@ -183,7 +184,10 @@ fn do1_dlog_eps_dlogp_coef(
     }
     let nz = model.nz;
     if model.aux.eps_nuc_categories.len() < nz {
-        return Ok(());
+        return Err(StarError::InvalidInput(format!(
+            "do1_dlog_eps_dlogp_coef: eps_nuc_categories length {} < nz {nz}",
+            model.aux.eps_nuc_categories.len()
+        )));
     }
     let maxv = (0..nz)
         .map(|k| model.aux.eps_nuc_categories[k][cat])
@@ -269,6 +273,9 @@ pub fn set_delta_gval_max_with_controls(
     }
 
     if mw.use_other_mesh_delta_coeff_factor {
+        // Explicit error contract when no hook is bound (vs upstream
+        // `default_other_mesh_delta_coeff_factor` setting 1.0 in
+        // `star/other/other_mesh_delta_coeff_factor.f90:30-39`, #624).
         let Some(ref hook) = model.aux.other_mesh_delta_coeff_factor else {
             return Err(StarError::InvalidInput(String::from(
                 "use_other_mesh_delta_coeff_factor = .true. requires an other_mesh_delta_coeff_factor hook",
@@ -342,6 +349,8 @@ pub fn set_delta_gval_max_with_controls(
         &mut delta_gval_max,
     )?;
 
+    // Upstream `star/private/adjust_mesh_support.f90:158-170` reads `src(2)` / `src(nz-1)`
+    // even if `nz < 2` (#169, #1392).
     if mw.mesh_delta_coeff_factor_smooth_iters > 0 && nz >= 2 {
         let mut src = delta_gval_max.clone();
         for j in 1..=mw.mesh_delta_coeff_factor_smooth_iters {

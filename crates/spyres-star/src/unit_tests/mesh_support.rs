@@ -2,7 +2,7 @@
 //! Extracted unit tests from `mesh/support.rs`.
 
 use crate::controls::mix_wind::MixWindControls;
-use crate::controls::{StarControls, StarJobControls};
+use crate::controls::{StarControls, StarError, StarJobControls};
 use crate::mesh::support::set_delta_gval_max_with_controls;
 use crate::state::model::StarModel;
 use spyres_chem::{category_id, NUM_CATEGORIES};
@@ -59,4 +59,22 @@ fn test_mesh_dlog_pnhe4_and_photo_target_mesa_category_indices() {
         dg_pnhe4[1] < 0.25 && dg_pnhe4[2] < 0.25,
         "pnhe4 extra must refine slot 19 (pnhe4): {dg_pnhe4:?}"
     );
+}
+
+#[test]
+fn test_do1_dlog_eps_dlogp_rejects_short_eps_nuc_categories() {
+    let mut model = StarModel::new(
+        3,
+        vec![2, 7],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    model.aux.eps_nuc_categories.truncate(1);
+    let mw = MixWindControls {
+        mesh_dlog_pp_dlogp_extra: 0.2,
+        ..MixWindControls::default()
+    };
+    let err = set_delta_gval_max_with_controls(&model, &mw, &model.xa)
+        .expect_err("short eps_nuc_categories must error instead of silent Ok");
+    assert!(matches!(err, StarError::InvalidInput(_)), "got {err:?}");
 }

@@ -245,6 +245,7 @@ pub fn set_abundance_ratio(
         xa_k[j2] = xsum / (1.0 + ratio);
         xa_k[j1] = xsum - xa_k[j2];
     }
+    model.aux.need_to_setvars = true;
     Ok(())
 }
 
@@ -348,6 +349,8 @@ pub fn set_z(
                 "set_z cannot adjust current_z = {current_z} to new_z = {new_z}"
             )));
         }
+        // Upstream `star/private/adjust_xyz.f90:1256-1260` only exits when `new_z > 0`,
+        // causing `0 / 0 = NaN` if `new_z == 0` (#169, #1392).
         return Ok(());
     }
 
@@ -422,6 +425,7 @@ pub fn set_z(
     if model.doing_first_model_of_run {
         model.controls.initial_z = new_z;
     }
+    model.aux.need_to_setvars = true;
     Ok(())
 }
 
