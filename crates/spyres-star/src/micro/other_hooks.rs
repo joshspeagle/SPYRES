@@ -167,8 +167,8 @@ pub struct OtherKapGetResult {
 /// Error for `use_other_kap` without an `other_kap_get` hook: upstream then
 /// calls its default, which fails at the first opacity evaluation.
 pub(crate) const NULL_OTHER_KAP_GET_ERROR: &str = concat!(
-    "use_other_kap = .true. without an other_kap_get hook: upstream calls its ",
-    "default null_other_kap_get (star/other/other_kap.f90:31-73, installed ",
+    "use_other_kap = .true. requires an other_kap_get hook: upstream calls ",
+    "its default null_other_kap_get (star/other/other_kap.f90:31-73, installed ",
     "at star/private/init.f90:634), which writes 'no implementation for ",
     "other_kap_get' and sets ierr = -1 (star/other/other_kap.f90:70-71) at ",
     "the opacity call (star/private/kap_support.f90:481-487)",

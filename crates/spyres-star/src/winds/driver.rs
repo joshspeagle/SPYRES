@@ -55,11 +55,7 @@ pub fn set_mdot(
     let cgrav = model.cgrav.first().copied().unwrap_or(STANDARD_CGRAV);
     let x_surf = model.xh_mass.first().copied().unwrap_or(0.70);
     let y_surf = model.yhe_mass.first().copied().unwrap_or(0.28);
-    let z_surf = if model.kap_config.zbase >= 0.0 {
-        model.kap_config.zbase
-    } else {
-        f_max_mesa(1.0 - x_surf - y_surf, 0.0)
-    };
+    let z_surf = f_max_mesa(1.0 - x_surf - y_surf, 0.0);
 
     let w_msun_yr = eval_scheme_rate(
         scheme,
@@ -254,11 +250,15 @@ fn eval_wind_for_scheme(
         )));
     }
     if use_other {
-        // Upstream initializes `s% other_wind => null_other_wind`
-        // (`star/private/init.f90:599`, `star/other/other_wind.f90:35-48`),
-        // returning `w = 0` (`ierr = 0`) when no custom hook is installed
-        // (#859).
-        return Ok(extras.other_wind(model, l1, m1, r1, t1)?.unwrap_or(0.0));
+        // Explicit fail-loudly contract (#147/#148): upstream MESA initializes
+        // `s% other_wind => null_other_wind` (`star/private/init.f90:599`,
+        // `star/other/other_wind.f90:35-48`), returning `w = 0`, whereas
+        // SPYRES rejects missing `other_wind` hooks loudly.
+        return extras.other_wind(model, l1, m1, r1, t1)?.ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "use_other_wind / scheme='other' requires an other_wind hook",
+            ))
+        });
     }
     // Validate `Dutch_wind_lowT_scheme` lazily only when `'Dutch'` is active
     // (`star/private/winds.f90:576-593`).
@@ -296,8 +296,8 @@ fn eval_wind_for_scheme(
 ///
 /// # Errors
 /// Returns [`StarError`] if wind controls are invalid, `model.photosphere`
-/// is unset (call [`crate::io::report::set_phot_info`] first), or an
-/// `other_wind` hook fails.
+/// is unset (call [`crate::io::report::set_phot_info`] first), or a required
+/// `other_wind` hook fails or is missing.
 pub fn do_set_mdot_with_extras(
     model: &mut StarModel,
     extras: &dyn StarExtras,

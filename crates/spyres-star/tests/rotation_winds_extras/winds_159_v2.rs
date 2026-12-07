@@ -388,25 +388,23 @@ fn winds_159_v2_other_wind_precedence_and_error_guards() {
         .expect("scheme='Other' invokes other_wind");
     assert_eq!(got_sch.to_bits(), (-4.0e-8 * M_SUN / SECYER).to_bits());
 
-    // 3. No hook installed with `use_other_wind = true` or `scheme = 'Other'`
-    //    delegates to upstream `null_other_wind` (`w = 0`, `init.f90:599`,
-    //    `star/other/other_wind.f90:35-48`; #859), matching `use_other_wind =
-    //    false` with empty wind schemes bit-for-bit.
-    let mut m_off = m.clone();
-    m_off.controls.use_other_wind = false;
-    clear_wind_schemes(&mut m_off);
-    m_off.teff = 20_000.0;
-    let mdot_off = do_set_mdot(&mut m_off).expect("winds disabled");
+    // 3. Missing hook with `use_other_wind = true` or `scheme = 'Other'` fails
+    //    loudly (#147/#148, intentional fail-loudly policy over upstream
+    //    `null_other_wind` returning `w = 0` at `star/private/init.f90:599`,
+    //    `star/other/other_wind.f90:35-48`).
     m.teff = 20_000.0;
-    let mdot_null_flag = do_set_mdot(&mut m)
-        .expect("use_other_wind without hook must run null_other_wind");
-    assert_eq!(mdot_null_flag.to_bits(), mdot_off.to_bits());
+    let err_missing = do_set_mdot(&mut m)
+        .expect_err("use_other_wind without hook must fail loudly");
+    assert!(err_missing.to_string().contains(
+        "use_other_wind / scheme='other' requires an other_wind hook"
+    ));
     let mut m_sch_null = m_sch.clone();
     m_sch_null.teff = 20_000.0;
-    let mdot_null_scheme = do_set_mdot(&mut m_sch_null)
-        .expect("scheme='Other' without hook must run null_other_wind");
-    assert_eq!(mdot_null_scheme.to_bits(), mdot_off.to_bits());
-    assert_eq!(mdot_null_flag, 0.0);
+    let err_sch_missing = do_set_mdot(&mut m_sch_null)
+        .expect_err("scheme='Other' without hook must fail loudly");
+    assert!(err_sch_missing.to_string().contains(
+        "use_other_wind / scheme='other' requires an other_wind hook"
+    ));
 
     // 4. Unknown scheme with `use_other_wind = false` still fails loudly.
     m.controls.use_other_wind = false;

@@ -589,7 +589,7 @@ upstream_sha256 = "1d768f3e5185e8cec478b8917b858e274b9fec9b148100d6b80895a538aca
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/winds/driver.rs", "crates/spyres-star/src/winds/winds.rs"]
 routine_map_partial = ["do_set_mdot", "do_set_mdot::eval_Bjorklund_wind", "do_set_mdot::eval_Nieuwenhuijzen_wind", "do_set_mdot::eval_Vink_wind", "do_set_mdot::eval_blocker_wind", "do_set_mdot::eval_de_Jager_wind", "do_set_mdot::eval_highT_Dutch", "do_set_mdot::eval_lowT_Dutch", "do_set_mdot::eval_van_Loon_wind", "do_set_mdot::eval_wind_for_scheme", "do_set_mdot::rotation_enhancement", "eval_rlo_wind", "eval_super_eddington_wind", "set_mdot"]
-notes = "M5 PR-b8 removes invented prev_ledd > 0.0 guard in do_set_mdot (winds.f90:216) and converts all winds/driver.rs min/max calls to winds.o f_min_mesa/f_max_mesa (0x1433,0x179b,0x1c63,0x1c77,0x2375); standalone eval_*_wind/set_mdot guards, prev_ledd None fallback, omitted stop_for_bad_nums, and #758 other_adjust_mdot restore in excluded evolve.rs stay partial."
+notes = "M5 PR-b8 removes invented prev_ledd > 0.0 guard in do_set_mdot (winds.f90:216) and converts all winds/driver.rs min/max calls to winds.o f_min_mesa/f_max_mesa (0x1433,0x179b,0x1c63,0x1c77,0x2375); standalone eval_*_wind/set_mdot guards, prev_ledd None fallback, omitted stop_for_bad_nums, #147/#148 loud missing-other_wind error, and #758 other_adjust_mdot restore in excluded evolve.rs stay partial."
 [files.routine_map]
 "do_set_mdot" = "crates/spyres-star/src/winds/driver.rs::do_set_mdot_with_extras+do_set_mdot+net_h1_he4_surface_center"
 "do_set_mdot::eval_Bjorklund_wind" = "crates/spyres-star/src/winds/winds.rs::eval_bjorklund_wind"
