@@ -1034,6 +1034,7 @@ c  ieigst and iclcon: oscillatory, degenerate and two real roots
 c  varfrq: x**el, x**(-1-el) and epsufl**(1/(1+el)), el > 1
       call varsw(iout)
       call rotsw(iout)
+      call rhssw(iout)
       return
       end
 c
@@ -2961,5 +2962,179 @@ c  rotation kernels: x**2., q**2. and freq**2. are pow calls (-O0 build)
       call delta1(xg,y,d1,d1as,aa,omg,2.2d0,2,10,nn,el)
       call orec(iout,'D1',d1,nn)
       call orec(iout,'D1AS',d1as,nn)
+      return
+      end
+c  adirhs: t**anres inhomogeneous terms (adirhs.c.d.f:150)
+      subroutine rhssw(iout)
+      implicit double precision(a-h,o-z)
+      parameter(nn=12)
+      dimension fd(4,4),finh(8),rin(8),rout(24),aav(10,nn)
+      common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
+     *  aa(10,nn)
+      common/rotdat/ em, irotsl
+      common/csexpc/ y11, y13, y21, y23, y31, y33, y41, y43,
+     *  yt11, yt13, yt21, yt23, yt31, yt33, yt41, yt43,
+     *  yt241, yt243, ytt41, ytt43
+      common/sysord/ ii
+      common/cincnt/ xmnevn,xfit, fcnorm, eps, epssol, dsigmx, fsig,
+     *  dsigre,icow,iturpr,iplneq,iriche,nnwwin, moddet, itmax, irsevn,
+     *  nftmax,irsord,iekinr,itsord,imissl,imjssl,imstsl
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdpr=0
+      em=0.d0
+      irotsl=0
+      icow=0
+      iturpr=0
+      iplneq=0
+      iriche=0
+      ii=4
+      yt41=0.7d0
+      yt43=-0.4d0
+      do n=1,nn
+        xx=dble(n-1)/dble(nn-1)
+        aa(1,n)=1.d0+xx*xx
+        aa(2,n)=0.5d0+0.2d0*xx
+        aa(3,n)=1.6d0+0.01d0*xx
+        aa(4,n)=0.3d0-0.2d0*xx
+        aa(5,n)=3.d0-2.5d0*xx*xx
+        aa(6,n)=1.d0
+        aa(7,n)=0.d0
+        aa(8,n)=0.d0
+        aa(9,n)=0.d0
+        aa(10,n)=1.d0+0.1d0*xx
+      end do
+      call orec(iout,'RA_AA',aa,10*nn)
+      xq=0.3212595170859813d0
+      el=2.0d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=0.6d0
+      el1=el-1.d0
+      sig=2.5d0
+      anres=1.9611113193372607d0
+      do i=1,4
+        do j=1,4
+          fd(i,j)=0.d0
+        end do
+      end do
+      do i=1,8
+        finh(i)=0.d0
+      end do
+      rin(1)=xq
+      rin(2)=5
+      rin(3)=el
+      rin(4)=anres
+      call orec(iout,'RA_IN',rin,4)
+      call adirhs(xq,fd,finh,4,5)
+      k=0
+      do j=1,4
+        do i=1,4
+          k=k+1
+          rout(k)=fd(i,j)
+        end do
+      end do
+      do i=1,8
+        rout(16+i)=finh(i)
+      end do
+      call orec(iout,'RA',rout,24)
+      xq=0.23115537431374417d0
+      el=3.0d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=0.6d0
+      el1=el-1.d0
+      sig=2.5d0
+      anres=0.4841335442323635d0
+      do i=1,4
+        do j=1,4
+          fd(i,j)=0.d0
+        end do
+      end do
+      do i=1,8
+        finh(i)=0.d0
+      end do
+      rin(1)=xq
+      rin(2)=8
+      rin(3)=el
+      rin(4)=anres
+      call orec(iout,'RA_IN',rin,4)
+      call adirhs(xq,fd,finh,4,8)
+      k=0
+      do j=1,4
+        do i=1,4
+          k=k+1
+          rout(k)=fd(i,j)
+        end do
+      end do
+      do i=1,8
+        rout(16+i)=finh(i)
+      end do
+      call orec(iout,'RA',rout,24)
+      xq=0.6943236927465142d0
+      el=2.0d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=0.6d0
+      el1=el-1.d0
+      sig=2.5d0
+      anres=2.9857258116324794d0
+      do i=1,4
+        do j=1,4
+          fd(i,j)=0.d0
+        end do
+      end do
+      do i=1,8
+        finh(i)=0.d0
+      end do
+      rin(1)=xq
+      rin(2)=3
+      rin(3)=el
+      rin(4)=anres
+      call orec(iout,'RA_IN',rin,4)
+      call adirhs(xq,fd,finh,4,3)
+      k=0
+      do j=1,4
+        do i=1,4
+          k=k+1
+          rout(k)=fd(i,j)
+        end do
+      end do
+      do i=1,8
+        rout(16+i)=finh(i)
+      end do
+      call orec(iout,'RA',rout,24)
+      xq=0.3d0
+      el=0.0d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=0.6d0
+      el1=el-1.d0
+      sig=2.5d0
+      anres=1.1d0
+      do i=1,4
+        do j=1,4
+          fd(i,j)=0.d0
+        end do
+      end do
+      do i=1,8
+        finh(i)=0.d0
+      end do
+      rin(1)=xq
+      rin(2)=6
+      rin(3)=el
+      rin(4)=anres
+      call orec(iout,'RA_IN',rin,4)
+      call adirhs(xq,fd,finh,4,6)
+      k=0
+      do j=1,4
+        do i=1,4
+          k=k+1
+          rout(k)=fd(i,j)
+        end do
+      end do
+      do i=1,8
+        rout(16+i)=finh(i)
+      end do
+      call orec(iout,'RA',rout,24)
       return
       end

@@ -16,10 +16,13 @@ use std::collections::{HashMap, HashSet};
 
 use spyres_adipls::gensr_derive::derive_faithful;
 use spyres_adipls::{
+    adirhs, delta1, parse_adipls_pruned_in, rhskdbh, rhskdbsph, Cincnt, Csexpc,
+    RotDat,
+};
+use spyres_adipls::{
     aramax, danorm, deriv2, derive, derivk, leq, lininh4, lir, vinta, vintk,
     DerivkCache, LirState, VintkCache, XlmultCache,
 };
-use spyres_adipls::{delta1, rhskdbh, rhskdbsph};
 use spyres_adipls::{
     eiginh, gravpo, iclcon, ieigst, lininh, rnmean, sclasl, testri, varfrq,
     xlmult, AmdlAa, Cprcns, RhsDat, Varcon, VarfrqCache,
@@ -503,6 +506,71 @@ fn rotation_matches_mesa_libadipls(rec: &Rec) {
     }
 }
 
+/// `adirhs` with `anres != 0`: the inhomogeneous terms carry `t**anres`, a
+/// glibc `pow` call (`adirhs.c.d.f:150`), at points where it differs from
+/// crlibm.
+#[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
+fn adirhs_matches_mesa_libadipls(rec: &Rec) {
+    const NN: usize = 12;
+    let aa_flat = fv(rec, "RA_AA");
+    let mut aa = AmdlAa::new_unset(NN);
+    for row in 1..=10 {
+        let vals: Vec<f64> =
+            (0..NN).map(|n| aa_flat[n * 10 + row - 1]).collect();
+        aa.set_row(row, vals).unwrap();
+    }
+    let input =
+        parse_adipls_pruned_in(crate::core_171::BASE_PRUNED_IN).unwrap();
+    let mut cincnt = Cincnt::from_input(&input);
+    cincnt.icow = 0;
+    cincnt.iturpr = 0;
+    cincnt.iplneq = 0;
+    cincnt.iriche = 0;
+    let csexpc = Csexpc {
+        yt41: 0.7,
+        yt43: -0.4,
+        ..Csexpc::default()
+    };
+    for k in 0..rec.map["RA"].len() {
+        let q = fv_k(rec, "RA_IN", k);
+        let el = q[2];
+        let ell = el * (el + 1.0);
+        let rhs = RhsDat {
+            el,
+            ell,
+            alb: 0.6,
+            els: ell.sqrt(),
+            el1: el - 1.0,
+            sig: 2.5,
+            anres: q[3],
+            perfac: 0.0,
+            data: [0.0; 8],
+        };
+        let mut fd = [[0.0_f64; 4]; 4];
+        let mut finh = [0.0_f64; 8];
+        adirhs(
+            q[0],
+            &mut fd,
+            &mut finh,
+            q[1] as usize,
+            &aa,
+            &rhs,
+            &RotDat::default(),
+            &cincnt,
+            &csexpc,
+        )
+        .unwrap();
+        let mut got = Vec::new();
+        for j in 0..4 {
+            for row in &fd {
+                got.push(row[j]);
+            }
+        }
+        got.extend_from_slice(&finh);
+        same(&format!("adirhs {k}"), &got, &rec["RA"][k]);
+    }
+}
+
 #[test]
 fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     let rec = records();
@@ -517,6 +585,7 @@ fn gensr_oracle_matches_mesa_libadipls_and_reads_every_record() {
     intrinsic_calls_match_mesa_libadipls(&rec);
     varfrq_matches_mesa_libadipls(&rec);
     rotation_matches_mesa_libadipls(&rec);
+    adirhs_matches_mesa_libadipls(&rec);
     let used = rec.used.borrow();
     let mut unread: Vec<&String> =
         rec.map.keys().filter(|k| !used.contains(*k)).collect();
