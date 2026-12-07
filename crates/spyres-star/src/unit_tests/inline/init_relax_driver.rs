@@ -128,3 +128,52 @@ fn test_relax_omega_nan_mesa_order_and_relax_comp_trailing_blanks() {
             .is_err()
     );
 }
+
+#[test]
+fn test_relax_omega_guards_empty_and_short_omega_slices() {
+    let mut model = load_zams_model(
+        crate::controls::StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..crate::controls::StarControls::default()
+        },
+        crate::controls::StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    model.controls.rotation_flag = true;
+    model.omega.pop();
+    let mut extras = DefaultStarExtras;
+    let short_err = do_relax_uniform_omega(
+        &mut model,
+        RelaxOmegaKind::NewOmega,
+        1.0,
+        1,
+        1.0,
+        &mut extras,
+    )
+    .unwrap_err();
+    assert!(short_err.to_string().contains("#1433"));
+
+    // Empty `nz == 0` exits cleanly in `do_relax_uniform_omega` (`okay = .true.`),
+    // while `RelaxOmega::check_model` errors instead of indexing `omega[0]`.
+    model.nz = 0;
+    model.omega.clear();
+    do_relax_uniform_omega(
+        &mut model,
+        RelaxOmegaKind::NewOmega,
+        1.0,
+        1,
+        1.0,
+        &mut extras,
+    )
+    .expect("nz == 0 skips do_relax_uniform_omega cleanly");
+    let mut hooks = RelaxOmega {
+        kind: RelaxOmegaKind::NewOmega,
+        target_value: 1.0,
+        starting_omega: 0.0,
+        starting_model_number: 0,
+        num_steps_to_use: 1,
+    };
+    let check_err = hooks.check_model(&mut model).unwrap_err();
+    assert!(check_err.to_string().contains("#1433"));
+}

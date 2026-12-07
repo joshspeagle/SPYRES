@@ -741,7 +741,12 @@ impl RelaxHooks for RelaxOmega {
         };
         let this_step_omega =
             frac * new_omega + (1.0 - frac) * self.starting_omega;
-        let omega_surf = model.omega[0];
+        let &omega_surf = model.omega.first().ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "relax_omega_check_model: empty omega reads omega(1) OOB \
+                 (star/private/relax.f90:1373; #169, #1433)",
+            ))
+        })?;
         let result = if model.model_number
             > self.starting_model_number + self.num_steps_to_use + 50
             // `star/private/relax.f90:1373`, `star/make/relax.o:0x2ff7`
@@ -781,6 +786,14 @@ pub(crate) fn do_relax_uniform_omega(
 ) -> Result<(), StarError> {
     if !model.controls.rotation_flag {
         return Ok(());
+    }
+    if model.omega.len() < model.nz {
+        return Err(StarError::InvalidInput(format!(
+            "do_relax_uniform_omega: omega length {} < nz {} \
+             (star/private/relax.f90:1266-1274; #169, #1433)",
+            model.omega.len(),
+            model.nz
+        )));
     }
     if model.omega[..model.nz].iter().all(|&w| w == target_value) {
         return Ok(());

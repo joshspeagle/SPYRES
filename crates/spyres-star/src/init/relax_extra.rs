@@ -16,6 +16,7 @@
 //! - `do_relax_opacity_max` (`star/private/relax.f90:3099-3208`)
 //! - `do_relax_max_surf_dq` (`star/private/relax.f90:3211-3320`)
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{FOUR_THIRDS_PI, ONE_THIRD, SECYER};
 use spyres_math::{exp10, log, safe_log10};
 
@@ -814,10 +815,13 @@ impl RelaxHooks for RelaxVCenter {
         &mut self,
         model: &mut StarModel,
     ) -> Result<RelaxHookResult, StarError> {
+        // `star/make/relax.o:0x1f82,0x1f92`: `maxsd 1d-6, |v_center|` then
+        // `maxsd |new_v_center|, ...`.
         let tol = 1.0e-6
-            * 1.0e-6_f64
-                .max(model.v_center.abs())
-                .max(self.new_v_center.abs());
+            * f_max_mesa(
+                f_max_mesa(model.v_center.abs(), 1.0e-6),
+                self.new_v_center.abs(),
+            );
         if (model.v_center - self.new_v_center).abs() < tol {
             model.v_center = self.new_v_center;
             return Ok(finished());
@@ -856,8 +860,13 @@ pub fn do_relax_v_center(
              (star/private/relax.f90:2655-2659)"
         )));
     }
-    let tol =
-        1.0e-6 * 1.0e-6_f64.max(model.v_center.abs()).max(new_v_center.abs());
+    // `star/make/relax.o:0xd396,0xd39a`: `maxsd 1d-6, |v_center|` then
+    // `maxsd |new_v_center|, ...`.
+    let tol = 1.0e-6
+        * f_max_mesa(
+            f_max_mesa(model.v_center.abs(), 1.0e-6),
+            new_v_center.abs(),
+        );
     if (model.v_center - new_v_center).abs() < tol {
         model.v_center = new_v_center;
         return Ok(());
@@ -959,7 +968,10 @@ pub fn do_relax_l_center(
     relax_l_center_dt: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    let tol = 1.0e-10 * new_l_center.abs().max(model.l_center.abs()).max(1.0);
+    // `star/make/relax.o:0xce8e,0xce9e`: `maxsd 1d0, |L_center|` then
+    // `maxsd |new_L_center|, ...`.
+    let tol = 1.0e-10
+        * f_max_mesa(f_max_mesa(model.l_center.abs(), 1.0), new_l_center.abs());
     if (new_l_center - model.l_center).abs() <= tol {
         model.l_center = new_l_center;
         return Ok(());
@@ -1328,7 +1340,8 @@ pub fn do_relax_max_surf_dq(
             "invalid max_surf_dq {cur_dq} (star/private/relax.f90:3238-3242)"
         )));
     }
-    if (new_value - cur_dq).abs() <= 1.0e-6 * new_value.min(cur_dq) {
+    // `star/make/relax.o:0xb585`: `minsd new_value, cur_dq`.
+    if (new_value - cur_dq).abs() <= 1.0e-6 * f_min_mesa(cur_dq, new_value) {
         model.controls.mix_wind.max_surface_cell_dq = new_value;
         return Ok(());
     }
@@ -1645,5 +1658,41 @@ mod tests {
         );
         assert_eq!(sdq.check_model(&mut model).expect("1"), finished());
         assert_eq!(sdq.rpar_1, 42.0);
+    }
+
+    #[test]
+    fn relax_extra_nan_mesa_min_max_operand_orders() {
+        // `relax.o:0x1f82,0x1f92,0xd396,0xd39a`: `maxsd 1e-6, |v_center|`
+        // returns `1e-6` if `v_center` is NaN, then `maxsd |new|, ...`.
+        assert_eq!(
+            f_max_mesa(f_max_mesa(f64::NAN, 1.0e-6), 2.5).to_bits(),
+            2.5_f64.to_bits()
+        );
+        // `relax.o:0xce8e,0xce9e`: `maxsd 1.0, |L_center|` then `maxsd |new|, ...`.
+        assert_eq!(
+            f_max_mesa(f_max_mesa(f64::NAN, 1.0), 0.25).to_bits(),
+            1.0_f64.to_bits()
+        );
+        // `relax.o:0xb585`: `minsd new_value, cur_dq` preserves NaN `new_value`.
+        assert!(f_min_mesa(1.0e-4, f64::NAN).is_nan());
+        assert_eq!(
+            f_min_mesa(f64::NAN, 1.0e-4).to_bits(),
+            1.0e-4_f64.to_bits()
+        );
+
+        // Exercise `RelaxVCenter::check_model` with `v_center = NaN` so
+        // `tol` stays finite (does not propagate NaN) and steps cleanly.
+        let mut model = zams_fixture();
+        model.v_center = f64::NAN;
+        model.dt = 10.0;
+        let mut v_hooks = RelaxVCenter {
+            new_v_center: 5.0,
+            dv_per_step: 2.0,
+            relax_v_center_dt: 10.0,
+        };
+        assert_eq!(
+            v_hooks.check_model(&mut model).expect("NaN v_center steps"),
+            RelaxHookResult::KeepGoing
+        );
     }
 }
