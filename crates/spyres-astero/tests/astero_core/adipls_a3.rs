@@ -131,6 +131,21 @@ fn test_adipls_init_validation_and_redistrb_startup_parsing() {
     assert!((driver.input().cst.cgrav - 6.67430e-8).abs() <= 1.0e-20);
     assert!(driver.redistrb_input().is_none());
 
+    // One solver per case directory for the process (upstream's
+    // `setup_adipls` runs once, `astero_run_support.f90:120`): the next
+    // model's driver gets the same solver and so its `save`d state.
+    let again = AsteroAdipls::init(&dir.path, &ctrl).expect("init again");
+    assert!(std::ptr::eq(driver.solver(), again.solver()));
+    // A re-read file with other contents replaces the input only.
+    dir.write_file(
+        "adipls.c.pruned.in",
+        &ADIPLS_PRUNED_IN.replace("6.67430e-8", "6.67430e-9"),
+    );
+    let reread = AsteroAdipls::init(&dir.path, &ctrl).expect("init reread");
+    assert!(!std::ptr::eq(driver.solver(), reread.solver()));
+    assert!((reread.input().cst.cgrav - 6.67430e-9).abs() <= 1.0e-21);
+    dir.write_file("adipls.c.pruned.in", ADIPLS_PRUNED_IN);
+
     // Startup with do_redistribute_mesh = true requires redistrb.c.pruned.in.
     assert!(matches!(
         AsteroAdipls::init_with_redistribute(&dir.path, &ctrl, true),

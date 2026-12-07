@@ -4,9 +4,11 @@
 //! solver (`astero/private/adipls_support.f90` and
 //! `astero/private/astero_support.f90:108-156`).
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use spyres_adipls::{
@@ -48,13 +50,41 @@ pub type AdiplsModeInfoFn = fn(
     usize,
 ) -> Result<(), StarError>;
 
+/// The solver of each case directory in this process.
+///
+/// Upstream's `setup_adipls` runs once per process (`astero_run_support.f90:120`)
+/// and the `save`d state of `signew`, the `f3int` of `delta2`, `iordtr` and the
+/// trial-frequency files live on across every model that follows, so a new
+/// [`AsteroAdipls`] for the next model gets the solver (and its state) of the
+/// earlier ones. A changed parameter file replaces the input and keeps the
+/// state, as a second read of `adipls.c.pruned.in` does upstream. Calls on one
+/// solver must be serialised; one case directory is one run.
+fn process_solver(case_dir: &Path, input: AdiplsInput) -> Arc<AdiplsSolver> {
+    static SOLVERS: OnceLock<Mutex<HashMap<PathBuf, Arc<AdiplsSolver>>>> =
+        OnceLock::new();
+    let key =
+        fs::canonicalize(case_dir).unwrap_or_else(|_| case_dir.to_path_buf());
+    let mut map = SOLVERS
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let solver = match map.get(&key) {
+        Some(old) if old.input() == &input => return Arc::clone(old),
+        Some(old) => AdiplsSolver::new(input).with_state_of(old),
+        None => AdiplsSolver::new(input),
+    };
+    let solver = Arc::new(solver);
+    map.insert(key, Arc::clone(&solver));
+    solver
+}
+
 /// Stateful ADIPLS asteroseismic solver driver matching MESA's
 /// `adipls_support` lifecycle (`init`, `store_model_for_adipls`,
 /// `do_adipls_get_one_el_info`, `get_one_el_info`).
 #[derive(Debug, Clone)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct AsteroAdipls {
-    solver: AdiplsSolver,
+    solver: Arc<AdiplsSolver>,
     controls: AdiplsControlState,
     case_dir: PathBuf,
     redistrb_input: Option<RedistrbInput>,
@@ -162,12 +192,12 @@ impl AsteroAdipls {
 
     fn setup_adipls(
         case_dir: &Path,
-    ) -> Result<(AdiplsSolver, AdiplsControlState), StarError> {
+    ) -> Result<(Arc<AdiplsSolver>, AdiplsControlState), StarError> {
         let adipls_path = case_dir.join("adipls.c.pruned.in");
         let input =
             parse_adipls_pruned_file(&adipls_path).map_err(map_adipls_err)?;
         let controls = AdiplsControlState::from_input(&input);
-        Ok((AdiplsSolver::new(input), controls))
+        Ok((process_solver(case_dir, input), controls))
     }
 
     fn setup_redist(
@@ -268,13 +298,13 @@ impl AsteroAdipls {
 
     /// Borrow the underlying [`AdiplsInput`] parsed from `adipls.c.pruned.in`.
     #[must_use]
-    pub const fn input(&self) -> &AdiplsInput {
+    pub fn input(&self) -> &AdiplsInput {
         self.solver.input()
     }
 
     /// Borrow the underlying [`AdiplsSolver`].
     #[must_use]
-    pub const fn solver(&self) -> &AdiplsSolver {
+    pub fn solver(&self) -> &AdiplsSolver {
         &self.solver
     }
 

@@ -139,6 +139,22 @@ impl AdiplsSolver {
         }
     }
 
+    /// Carry the state upstream keeps for the whole process (the `save`d
+    /// variables of `signew`, `iordtr`, the `f3int` of `delta2` and the
+    /// trial-frequency files) over from `other`, for a solver built from a
+    /// re-read parameter file: `setups_adi` and the parameter read do not
+    /// reset it (`adipls.c.d.f:493-1233`).
+    #[must_use]
+    pub fn with_state_of(self, other: &Self) -> Self {
+        let state = other
+            .trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        *self.trial.lock().unwrap_or_else(PoisonError::into_inner) = state;
+        self
+    }
+
     /// Provide the trial-frequency summary file that upstream reads from
     /// Fortran unit `ids` when `|itrsig| >= 2` (`itrds`, `signew.n.d.f`).
     #[must_use]
