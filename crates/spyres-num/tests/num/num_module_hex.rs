@@ -527,11 +527,16 @@ fn test_num_module_hex_zero_ulp() {
             .collect();
         let mut ord = vec![0_i32; a_qsort.len()];
         sortp_dp(a_qsort.len(), &mut ord, &a_qsort);
-        let sorted_vals: Vec<f64> =
-            ord.iter().map(|&k| a_qsort[(k - 1) as usize]).collect();
+        let sorted_vals: Vec<f64> = ord
+            .iter()
+            .map(|&k| a_qsort[usize::try_from(k - 1).unwrap()])
+            .collect();
         // the 0-based wrapper `qsort` (num_lib.f90:450) sorts identically
         let wrapped = qsort_index(&a_qsort);
-        assert!(wrapped.iter().zip(&ord).all(|(&w, &o)| w as i32 + 1 == o));
+        assert!(wrapped
+            .iter()
+            .zip(&ord)
+            .all(|(&w, &o)| i32::try_from(w).unwrap() + 1 == o));
         idx = check_section(
             "test_qsort",
             &sorted_vals,

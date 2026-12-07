@@ -333,3 +333,156 @@ first = 250
 last = 260
 category = "stub"
 reason = "Interface-only declaration of a Newton callback signature; NewtonProcs in mod_newton.rs carries it as a trait method."
+
+[[na]]
+upstream_path = "num/public/num_dfx.dek"
+routine = "dfx"
+parent = ""
+first = 1
+last = 10
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_fcn.dek"
+routine = "fcn"
+parent = ""
+first = 1
+last = 12
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_fcn_blk_dble.dek"
+routine = "fcn_blk_dble"
+parent = ""
+first = 1
+last = 11
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_interp_y.dek"
+routine = "interp_y"
+parent = ""
+first = 3
+last = 11
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_jac.dek"
+routine = "jac"
+parent = ""
+first = 1
+last = 19
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_jac_blk_dble.dek"
+routine = "jac_blk_dble"
+parent = ""
+first = 1
+last = 12
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_mas.dek"
+routine = "mas"
+parent = ""
+first = 1
+last = 8
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_bobyqa_proc.dek"
+routine = "calfun"
+parent = ""
+first = 1
+last = 7
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_newuoa_proc.dek"
+routine = "calfun"
+parent = ""
+first = 1
+last = 7
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_root_fcn.dek"
+routine = "f"
+parent = ""
+first = 1
+last = 11
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_simplex_fcn.dek"
+routine = "fcn"
+parent = ""
+first = 2
+last = 11
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_sjac.dek"
+routine = "sjac"
+parent = ""
+first = 1
+last = 14
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_solout.dek"
+routine = "solout"
+parent = ""
+first = 1
+last = 21
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_solout_root_fcn.dek"
+routine = "f"
+parent = ""
+first = 1
+last = 16
+category = "stub"
+reason = "Interface-only declaration of a callback signature; Rust passes closures or trait methods instead."
+
+[[na]]
+upstream_path = "num/public/num_radau5_debug_routine.dek"
+routine = "radau5_debug_routine"
+parent = ""
+first = 1
+last = 61
+category = "debug"
+reason = "Debug printing of Radau5 solver state; MESA 26.4.1 contains no Radau5 driver that calls it."
+
+[[na]]
+upstream_path = "num/public/accurate_sum_auto_diff_star_order1.f90"
+routine = "set_acc_acc"
+parent = ""
+first = 212
+last = 217
+category = "fortran_mem"
+reason = "Fortran assignment(=) helper copying sum and compensator; replaced by Rust derived Copy/Clone assignment."
+
+[[na]]
+upstream_path = "num/public/num_isolve.dek"
+routine = "isolve_work_sizes"
+parent = ""
+first = 326
+last = 357
+category = "fortran_mem"
+reason = "Computes Fortran iwork/lwork sizes from the *_work_sizes routines, which are themselves N/A; Rust allocates typed buffers. (Upstream's ros3p and ros3pl calls pass liwork and lwork instead of liwork1 and lwork1.)"

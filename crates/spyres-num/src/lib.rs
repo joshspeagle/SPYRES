@@ -56,6 +56,7 @@ pub mod accurate_sum_order1;
 pub mod bobyqa;
 pub mod brent;
 pub mod dop853;
+pub mod mod_bobyqa;
 pub mod mod_newton;
 pub mod newton;
 pub mod num_def;

@@ -257,3 +257,51 @@ fn do_newton_solves_a_two_variable_system() {
     assert!((x1[0] - 2.0_f64.sqrt()).abs() < 1e-8);
     assert!((x1[1] - 2.0_f64.sqrt()).abs() < 1e-8);
 }
+
+#[test]
+fn do_bobyqa_minimizes_a_bounded_quadratic() {
+    let target = [1.3_f64, -0.7, 0.4];
+    let n = 3;
+    let mut x = vec![1.0, 1.0, 1.0];
+    let xl = vec![-5.0; n];
+    let xu = vec![5.0; n];
+    let mut calls = 0;
+    let r = crate::mod_bobyqa::bobyqa_port(
+        n,
+        2 * n + 1,
+        &mut x,
+        &xl,
+        &xu,
+        0.5,
+        1e-9,
+        500,
+        1e99,
+        |p: &[f64]| {
+            calls += 1;
+            Ok(p.iter().zip(&target).map(|(a, b)| (a - b) * (a - b)).sum())
+        },
+    )
+    .unwrap();
+    for (a, b) in x.iter().zip(&target) {
+        assert!((a - b).abs() < 1e-6, "{x:?}");
+    }
+    assert!(r.num_evals > 7 && calls > 7);
+}
+
+#[test]
+fn do_bobyqa_rejects_bounds_closer_than_twice_rhobeg() {
+    let mut x = vec![0.0, 0.0];
+    let r = crate::mod_bobyqa::bobyqa_port(
+        2,
+        5,
+        &mut x,
+        &[0.0, 0.0],
+        &[0.5, 5.0],
+        0.5,
+        1e-6,
+        100,
+        1e99,
+        |_p: &[f64]| Ok(0.0),
+    );
+    assert!(r.is_err());
+}

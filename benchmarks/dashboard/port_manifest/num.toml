@@ -39,8 +39,17 @@ module = "num"
 upstream_lines = 2243
 upstream_sha256 = "fe535f20c8fd23d0066236359bd0cbbcda297c3270a2000a059d526f133f5c4a"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/bobyqa.rs"]
-notes = "Constrained trust-region stand-in optimizer in bobyqa.rs rather than direct port of Powell's 7 mod_bobyqa.f routines (RESCUE/ALTMOV/PRELIM omitted)."
+spyres_files = ["crates/spyres-num/src/mod_bobyqa.rs"]
+notes = "Verbatim port of Powell's BOBYQA (do_BOBYQA, BOBYQB, ALTMOV, PRELIM, RESCUE, TRSBOX, UPDATE) in mod_bobyqa.rs over one flat W array as upstream; BOBYQB's NTRITS>0 block reads ZMAT column NPTM+1 because MESA's loop closes early (reproduced). The stand-in bobyqa.rs is a departure kept until its callers move; no oracle yet."
+
+[files.routine_map]
+"ALTMOV" = "crates/spyres-num/src/mod_bobyqa.rs::altmov"
+"BOBYQB" = "crates/spyres-num/src/mod_bobyqa.rs::bobyqb"
+"PRELIM" = "crates/spyres-num/src/mod_bobyqa.rs::prelim"
+"RESCUE" = "crates/spyres-num/src/mod_bobyqa.rs::rescue"
+"TRSBOX" = "crates/spyres-num/src/mod_bobyqa.rs::trsbox"
+"UPDATE" = "crates/spyres-num/src/mod_bobyqa.rs::update"
+"do_BOBYQA" = "crates/spyres-num/src/mod_bobyqa.rs::do_bobyqa"
 
 [[files]]
 upstream_path = "num/private/mod_brent.f90"
@@ -439,8 +448,11 @@ module = "num"
 upstream_lines = 106
 upstream_sha256 = "e2e4b4b81f6d1321d4c5145ca94d28697d37a3b52e5e243ec717deb3c8f4a79c"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/bobyqa.rs"]
-notes = "bobyqa.rs::bobyqa provides a simplified trust-region stand-in API rather than a direct port of MESA's bobyqa wrapper."
+spyres_files = ["crates/spyres-num/src/mod_bobyqa.rs"]
+notes = "bobyqa forwards to do_BOBYQA; bobyqa_port allocates the documented workspace length."
+
+[files.routine_map]
+"bobyqa" = "crates/spyres-num/src/mod_bobyqa.rs::bobyqa_port"
 
 [[files]]
 upstream_path = "num/public/num_bobyqa_proc.dek"
@@ -555,11 +567,12 @@ module = "num"
 upstream_lines = 357
 upstream_sha256 = "297bdf59dc787d1bcda8b75ee39192c3e733b78de590e84b554db22d49fd0e0f"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/diffusion/diffusion.rs"]
+spyres_files = ["crates/spyres-num/src/num_def.rs", "crates/spyres-star/src/diffusion/diffusion.rs"]
 routine_map_partial = ["isolve"]
-notes = "Block-tridiagonal Rosenbrock diffusion path of isolve inlined in do_solve_diffusion+ros_table; other solvers, modes, isolve_name, and isolve_work_sizes unported."
+notes = "isolve_name is ported in num_def.rs; isolve_work_sizes is N/A (it only sizes Fortran arrays through the N/A *_work_sizes). Block-tridiagonal Rosenbrock diffusion path of isolve inlined in do_solve_diffusion+ros_table; other solvers, modes, isolve_name, and isolve_work_sizes unported."
 
 [files.routine_map]
+"isolve_name" = "crates/spyres-num/src/num_def.rs::isolve_name"
 "isolve" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion+ros_table"
 
 [[files]]
@@ -889,9 +902,10 @@ module = "num"
 upstream_lines = 51
 upstream_sha256 = "ee50699c7b6ddf0fa01645c4dec22c88d366712b5bcfe168737edef5e67d0dec"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/diffusion/diffusion.rs"]
+spyres_files = ["crates/spyres-num/src/num_def.rs", "crates/spyres-star/src/diffusion/diffusion.rs"]
 routine_map_partial = ["solver_option"]
-notes = "solver_option ported as IsolveSolver::from_name in diffusion.rs; solver_option_str unported; IsolveSolver::from_name uses trim_end() stripping tabs/newlines vs Fortran trailing ASCII spaces only."
+notes = "solver_option ported as IsolveSolver::from_name in diffusion.rs; solver_option_str is ported in num_def.rs; IsolveSolver::from_name uses trim_end() stripping tabs/newlines vs Fortran trailing ASCII spaces only."
 
 [files.routine_map]
+"solver_option_str" = "crates/spyres-num/src/num_def.rs::solver_option_str"
 "solver_option" = "crates/spyres-star/src/diffusion/diffusion.rs::IsolveSolver::from_name"

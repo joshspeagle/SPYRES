@@ -108,3 +108,67 @@ pub const R_D_NORM_KAPPA: usize = 26;
 pub const R_D_NORM_ERR_EST: usize = 27;
 /// `num_work_params`.
 pub const NUM_WORK_PARAMS: usize = R_D_NORM_ERR_EST;
+
+/// `ros2_solver` (`num/public/num_def.f90:27`).
+pub const ROS2_SOLVER: i32 = 1;
+/// `rose2_solver` (`num_def.f90:28`).
+pub const ROSE2_SOLVER: i32 = 2;
+/// `ros3p_solver` (`num_def.f90:29`).
+pub const ROS3P_SOLVER: i32 = 3;
+/// `ros3pl_solver` (`num_def.f90:30`).
+pub const ROS3PL_SOLVER: i32 = 4;
+/// `rodas3_solver` (`num_def.f90:31`).
+pub const RODAS3_SOLVER: i32 = 5;
+/// `rodas4_solver` (`num_def.f90:32`).
+pub const RODAS4_SOLVER: i32 = 6;
+/// `rodasp_solver` (`num_def.f90:33`).
+pub const RODASP_SOLVER: i32 = 7;
+
+/// `solver_option_str` (`num/public/num_solvers_options.dek:27-51`): the name
+/// of an isolve solver, or `Err(-1)` (upstream's `ierr`) for an unknown one.
+///
+/// # Errors
+///
+/// `Err(-1)` when `which_solver_option` is not one of the seven solvers.
+pub fn solver_option_str(
+    which_solver_option: i32,
+) -> Result<&'static str, i32> {
+    match which_solver_option {
+        ROS2_SOLVER => Ok("ros2_solver"),
+        ROSE2_SOLVER => Ok("rose2_solver"),
+        ROS3P_SOLVER => Ok("ros3p_solver"),
+        ROS3PL_SOLVER => Ok("ros3pl_solver"),
+        RODAS3_SOLVER => Ok("rodas3_solver"),
+        RODAS4_SOLVER => Ok("rodas4_solver"),
+        RODASP_SOLVER => Ok("rodasp_solver"),
+        _ => Err(-1),
+    }
+}
+
+/// `isolve_name` (`num/public/num_isolve.dek:300-322`): the short solver
+/// name, `"????"` for an unknown one. Upstream returns without setting
+/// `name` when `maxlen < 6`; that is an error here (#169).
+///
+/// # Errors
+///
+/// [`crate::NumError::InvalidParameter`] when `maxlen < 6`.
+pub fn isolve_name(
+    which_solver: i32,
+    maxlen: usize,
+) -> Result<&'static str, crate::NumError> {
+    if maxlen < 6 {
+        return Err(crate::NumError::InvalidParameter(
+            "isolve_name: upstream leaves name unset when maxlen < 6 (#169)",
+        ));
+    }
+    Ok(match which_solver {
+        ROS2_SOLVER => "ros2",
+        ROSE2_SOLVER => "rose2",
+        ROS3P_SOLVER => "ros3p",
+        ROS3PL_SOLVER => "ros3pl",
+        RODAS3_SOLVER => "rodas3",
+        RODAS4_SOLVER => "rodas4",
+        RODASP_SOLVER => "rodasp",
+        _ => "????",
+    })
+}
