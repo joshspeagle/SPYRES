@@ -6,6 +6,7 @@
 //! - `star/private/mesh_adjust.f90` (`do_xh_pt_var`)
 //! - `star/private/mesh_plan.f90` (`check_before_smooth`, `test_new`)
 
+use spyres_autodiff::f_max_mesa;
 use spyres_interp1d::interpolate_vector_pm;
 
 use crate::controls::StarError;
@@ -228,7 +229,8 @@ pub fn do_xh_pt_var(
     })?;
 
     for k_1 in nzlo_1based..=nzhi_1based {
-        xh[(k_1 - 1) * nvar_xh + i_var] = var_new[k_1 - nzlo_1based].max(0.0);
+        xh[(k_1 - 1) * nvar_xh + i_var] =
+            f_max_mesa(0.0, var_new[k_1 - nzlo_1based]);
     }
 
     for k in 0..(nzlo_1based - 1) {

@@ -3,6 +3,7 @@
 //! `biggest_smallest`, `do_merge`, `do_split`, `revise_star_radius`, `minmod`,
 //! and `get1_grad` in `star/private/adjust_mesh_split_merge.f90:1-1461`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{FOUR_PI, FOUR_THIRDS_PI, LN10};
 
 use crate::controls::StarError;
@@ -153,8 +154,8 @@ fn split1_non_negative(
     if val < 1.0e-99 || grad == 0.0 {
         return (val, val);
     }
-    let x_l = (val - (grad * dr) / 4.0).clamp(0.0, 1.0);
-    let x_r = (val + (grad * dr) / 4.0).clamp(0.0, 1.0);
+    let x_l = f_max_mesa(f_min_mesa(val - (grad * dr) / 4.0, 1.0), 0.0);
+    let x_r = f_max_mesa(f_min_mesa(val + (grad * dr) / 4.0, 1.0), 0.0);
     let x_ml = x_l * dvl;
     let x_mr = x_r * dvr;
     let x_m = val * dv;
@@ -255,7 +256,7 @@ pub(crate) fn biggest_smallest(
         }
         target_dr_core = (r_core_cm - model.r_center) / (nz_r_core as f64);
         target_dlnr_envelope = (model.ln_r[0]
-            - spyres_math::log((1.0_f64).max(r_core_cm)))
+            - spyres_math::log(f_max_mesa(1.0, r_core_cm)))
             / ((nz_baseline - nz_r_core) as f64);
     } else if logtau_zoning {
         if nz_baseline == 0 {
@@ -272,7 +273,7 @@ pub(crate) fn biggest_smallest(
                 "split_merge_amr_nz_baseline must be nonzero",
             )));
         }
-        xmin = spyres_math::log((1.0_f64).max(model.r_center));
+        xmin = spyres_math::log(f_max_mesa(model.r_center, 1.0));
         let xmax = model.ln_r[0];
         inner_dx_baseline = (xmax - xmin) / (nz_baseline as f64);
     } else {
@@ -324,7 +325,7 @@ pub(crate) fn biggest_smallest(
             } else {
                 x_r = spyres_math::log(model.r[k0]);
                 x_l = if k1 == nz {
-                    spyres_math::log((1.0_f64).max(model.r_center))
+                    spyres_math::log(f_max_mesa(1.0, model.r_center))
                 } else {
                     spyres_math::log(model.r[k0 + 1])
                 };
@@ -378,7 +379,7 @@ pub(crate) fn biggest_smallest(
         }
 
         let mut undersize_ratio = if dx_actual.abs() > 0.0 {
-            (dx_baseline / dx_actual).max(dq_min / model.dq[k0])
+            f_max_mesa(dq_min / model.dq[k0], dx_baseline / dx_actual)
         } else {
             dq_min / model.dq[k0]
         };
@@ -410,10 +411,10 @@ pub(crate) fn biggest_smallest(
                     (vel_at(nz - 2) - vel_at(nz - 1)).abs()
                         / model.csound[nz - 1]
                 } else {
-                    (vel_at(k0) - vel_at(k0 + 1))
-                        .abs()
-                        .max((vel_at(k0) - vel_at(k0 - 1)).abs())
-                        / model.csound[k0]
+                    f_max_mesa(
+                        (vel_at(k0) - vel_at(k0 - 1)).abs(),
+                        (vel_at(k0) - vel_at(k0 + 1)).abs(),
+                    ) / model.csound[k0]
                 }
             } else {
                 0.0
@@ -583,7 +584,7 @@ fn do_merge(
 
     let ke = ke_i + ke_ip;
     if model.controls.u_flag {
-        let mut v = (ke / (0.5 * dm)).max(0.0).sqrt();
+        let mut v = (ke / (0.5 * dm)).sqrt();
         if model.u[i0] < 0.0 {
             v = -v;
         }
@@ -1028,8 +1029,8 @@ fn do_split(
                 dvr,
                 dvl,
             );
-            model.xa[i0 * species + q] = x_r.clamp(0.0, 1.0);
-            model.xa[ip0 * species + q] = x_l.clamp(0.0, 1.0);
+            model.xa[i0 * species + q] = f_min_mesa(f_max_mesa(0.0, x_r), 1.0);
+            model.xa[ip0 * species + q] = f_min_mesa(f_max_mesa(0.0, x_l), 1.0);
         }
         let sum_i: f64 =
             model.xa[i0 * species..(i0 + 1) * species].iter().sum();

@@ -6,6 +6,7 @@
 
 use std::sync::Mutex;
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_const::LN10;
 
@@ -166,7 +167,7 @@ impl MeshFunctionConfig {
             .xa_function_weight
             .iter()
             .copied()
-            .fold(0.0_f64, f64::max);
+            .fold(0.0_f64, |acc, w| f_max_mesa(w, acc));
         let xa_p = mw
             .xa_function_param
             .iter()
@@ -239,7 +240,7 @@ fn effective_mix_wind_controls(
             mw.xa_function_weight.fill(0.0);
         } else {
             if mw.xa_function_species.is_empty()
-                || mw.xa_function_species[0].trim().is_empty()
+                || mw.xa_function_species[0].trim_end_matches(' ').is_empty()
             {
                 if mw.xa_function_species.is_empty() {
                     mw.xa_function_species.push(String::from("he4"));
@@ -304,7 +305,10 @@ pub fn eval_effective_mesh_delta_coeff(
         if fac == 1.0 {
             continue;
         }
-        let sp = mw.xa_function_species.get(j).map_or("", |s| s.trim());
+        let sp = mw
+            .xa_function_species
+            .get(j)
+            .map_or("", |s| s.trim_end_matches(' '));
         let Some(j0) = get_net_iso_0based(model, sp) else {
             continue;
         };
@@ -345,9 +349,10 @@ pub fn eval_mesh_gval(model: &StarModel, cfg: &MeshFunctionConfig) -> Vec<f64> {
 
     let mut out = vec![0.0_f64; nz];
     for k in 0..(nz - 1) {
-        let dg = ginfo.delta_gval_max[k]
-            .min(ginfo.delta_gval_max[k + 1])
-            .max(1.0e-99);
+        let dg = f_max_mesa(
+            f_min_mesa(ginfo.delta_gval_max[k], ginfo.delta_gval_max[k + 1]),
+            1.0e-99,
+        );
         let mut max_ratio = 0.0_f64;
         for j in 0..num_gvals {
             let col = ginfo.fcns.column(j, nz);
@@ -376,8 +381,12 @@ pub fn try_plan_standard_mesh(
     let mw = effective_mix_wind_controls(model, cfg);
 
     if mw.remesh_max_allowed_logt < 100.0 {
-        let max_logt =
-            model.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max) / LN10;
+        let max_logt = model
+            .ln_t
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc))
+            / LN10;
         if max_logt > mw.remesh_max_allowed_logt {
             return Ok(None);
         }
@@ -619,8 +628,12 @@ fn do_adjust_mesh_with(
     let nz = model.nz;
     let mw = effective_mix_wind_controls(model, cfg);
     if mw.remesh_max_allowed_logt < 100.0 {
-        let max_logt =
-            model.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max) / LN10;
+        let max_logt = model
+            .ln_t
+            .iter()
+            .copied()
+            .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc))
+            / LN10;
         if max_logt > mw.remesh_max_allowed_logt {
             return Ok((0, 0));
         }

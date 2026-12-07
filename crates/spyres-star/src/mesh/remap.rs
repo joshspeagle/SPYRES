@@ -5,6 +5,7 @@
 //! and `do_prune_mesh_surface` in `star/private/mesh_adjust.f90:1-2889` and
 //! `star/private/adjust_mesh.f90:36-580`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_const::{FOUR_THIRDS_PI, LN10, ONE_THIRD, STANDARD_CGRAV};
 use spyres_eos::{eos_dt_get_t, I_LN_E};
@@ -94,7 +95,7 @@ pub(crate) fn clean_up_fractions_slice(
             }
         }
         for x in row.iter_mut() {
-            *x = (*x).clamp(TINY_X, 1.0);
+            *x = f_min_mesa(f_max_mesa(TINY_X, *x), 1.0);
         }
         let xsum: f64 = row.iter().sum();
         if !xsum.is_finite() || (xsum - 1.0).abs() > xsum_tol {
@@ -334,7 +335,7 @@ fn build_plan_for_given_dq(
     for k in 0..nz_new {
         let ko = comes_from[k];
         if (xq_aligned[k] - xq_old[ko]).abs()
-            <= 1.0e-15 * dq_old[ko].max(1.0e-30)
+            <= 1.0e-15 * f_max_mesa(dq_old[ko], 1.0e-30)
         {
             xq_aligned[k] = xq_old[ko];
         }
@@ -518,8 +519,8 @@ pub fn get_xq_integral_col(
         }
         let old_xq_outer = old_xq_inner;
         old_xq_inner = if k + 1 == nz_old { 1.0 } else { xq_old[k + 1] };
-        let xq_overlap_outer = xq_outer.max(old_xq_outer);
-        let mut xq_overlap_inner = xq_inner.min(old_xq_inner);
+        let xq_overlap_outer = f_max_mesa(xq_outer, old_xq_outer);
+        let mut xq_overlap_inner = f_min_mesa(xq_inner, old_xq_inner);
 
         let dq1 = if sum_dqs == 0.0
             && xq_overlap_outer == xq_outer
@@ -531,7 +532,7 @@ pub fn get_xq_integral_col(
         } else if old_xq_inner >= xq_inner {
             dq - sum_dqs
         } else {
-            (xq_overlap_inner - xq_overlap_outer).max(0.0)
+            f_max_mesa(xq_overlap_inner - xq_overlap_outer, 0.0)
         };
         sum_dqs += dq1;
 
@@ -610,7 +611,7 @@ pub fn get_old_value_integral(
             integral += val * (dq_range - sum_dqs);
             sum_dqs = dq_range;
         } else {
-            let dq_overlap = (old_xq_inner - xq_outer).max(0.0);
+            let dq_overlap = f_max_mesa(old_xq_inner - xq_outer, 0.0);
             sum_dqs += dq_overlap;
             integral += val * dq_overlap;
         }
@@ -751,8 +752,8 @@ fn do_interp_pt_val(
 
     for (idx, k1) in (nzlo1..=nzhi1).enumerate() {
         let mut v = val_new[idx];
-        if force_non_negative && v < 0.0 {
-            v = 0.0;
+        if force_non_negative {
+            v = f_max_mesa(0.0, v);
         }
         val_out[k1 - 1] = v;
     }
@@ -908,10 +909,20 @@ fn do_lnr_and_lnd(
         for k1 in (interp_lo1 + 1)..interp_hi1 {
             if vol_new[k1 + 1] >= vol_new[k1] || vol_new[k1] >= vol_new[k1 - 1]
             {
-                let vol_min =
-                    vol_new[k1 - 1].min(vol_new[k1]).min(vol_new[k1 + 1]);
-                let vol_max =
-                    vol_new[k1 - 1].max(vol_new[k1]).max(vol_new[k1 + 1]);
+                let vol_min = f_min_mesa(
+                    vol_new[k1 + 1],
+                    f_min_mesa(
+                        vol_new[k1],
+                        f_min_mesa(vol_new[k1 - 1], f64::INFINITY),
+                    ),
+                );
+                let vol_max = f_max_mesa(
+                    vol_new[k1 + 1],
+                    f_max_mesa(
+                        vol_new[k1],
+                        f_max_mesa(vol_new[k1 - 1], f64::NEG_INFINITY),
+                    ),
+                );
                 if vol_min == vol_max
                     || !vol_min.is_finite()
                     || !vol_max.is_finite()
@@ -1094,7 +1105,7 @@ fn adjust1_control_volume(
                 dq_sum = new_point_wt;
                 rem
             } else {
-                let mut ov = (xq1 - xq_outer).max(0.0);
+                let mut ov = f_max_mesa(xq1 - xq_outer, 0.0);
                 if dq_sum + ov > new_point_wt {
                     ov = new_point_wt - dq_sum;
                 }
@@ -1263,24 +1274,19 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
     let v_old = model.v.clone();
     let u_old = model.u.clone();
     let nvar = model.layout.nvar_hydro;
-    let w_old: Vec<f64> = if let Some(iw) =
-        model.layout.i_w.filter(|_| model.xh.len() >= nz_old * nvar)
-    {
+    let w_old: Vec<f64> = if model.controls.rsp2_flag {
+        let iw = model
+            .layout
+            .i_w
+            .filter(|_| model.xh.len() >= nz_old * nvar)
+            .ok_or_else(|| {
+                StarError::InvalidInput(String::from(
+                    "do_etrb: rsp2_flag requires valid i_w slot and xh_old storage (#169)",
+                ))
+            })?;
         (0..nz_old).map(|k| model.xh[k * nvar + iw]).collect()
     } else {
-        (0..nz_old)
-            .map(|k| {
-                model
-                    .aux
-                    .rsp
-                    .et_rsp
-                    .get(k)
-                    .copied()
-                    .unwrap_or(0.0)
-                    .max(0.0)
-                    .sqrt()
-            })
-            .collect()
+        Vec::new()
     };
     let hp_face_old = model.aux.rsp.hp_face.clone();
     // `do_alpha_RTI` interpolates `xh_old(i_alpha_RTI,:)`, the unclamped
@@ -1436,7 +1442,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
             true,
         )?;
         for (a, &x) in model.aux.alpha_rti.iter_mut().zip(&alpha_rti_xh_new) {
-            *a = x.max(0.0);
+            *a = f_max_mesa(0.0, x);
         }
         model.aux.alpha_rti_xh.clone_from(&alpha_rti_xh_new);
         do_interp_pt_val(
@@ -1503,7 +1509,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
                 true,
                 true,
             )?;
-            let mut v_new = (ke_sum / dqbar[k]).max(0.0).sqrt();
+            let mut v_new = (ke_sum / dqbar[k]).sqrt();
             if v_old[comes_from[k]] < 0.0 {
                 v_new = -v_new;
             }
@@ -1520,7 +1526,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
             )));
         }
         let err = (old_ke_tot - new_ke_tot).abs()
-            / new_ke_tot.max(old_ke_tot).max(1.0);
+            / f_max_mesa(f_max_mesa(new_ke_tot, 1.0), old_ke_tot);
         model.aux.mesh_adjust_ke_conservation = err;
         if mw.trace_mesh_adjust_error_in_conservation && err > 1.0e-10 {
             return Err(StarError::InvalidInput(format!(
@@ -1554,7 +1560,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
                 false,
                 true,
             )?;
-            let mut u_new = (ke_sum / model.dq[k]).max(0.0).sqrt();
+            let mut u_new = (ke_sum / model.dq[k]).sqrt();
             if u_old[comes_from[k]] < 0.0 {
                 u_new = -u_new;
             }
@@ -1563,7 +1569,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         let new_ke_tot: f64 =
             model.dq.iter().zip(&model.u).map(|(d, &u)| d * u * u).sum();
         let err = (old_ke_tot - new_ke_tot).abs()
-            / new_ke_tot.max(old_ke_tot).max(1.0);
+            / f_max_mesa(f_max_mesa(new_ke_tot, 1.0), old_ke_tot);
         model.aux.mesh_adjust_ke_conservation = err;
         if mw.trace_mesh_adjust_error_in_conservation && err > 1.0e-10 {
             return Err(StarError::InvalidInput(format!(
@@ -1601,7 +1607,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
                 false,
                 true,
             )?;
-            let wk = (et_sum / model.dq[k]).max(0.0).sqrt();
+            let wk = f_max_mesa(et_sum / model.dq[k], 0.0).sqrt();
             let et = spyres_math::pow2(wk);
             model.aux.rsp.et_rsp[k] = et;
             model.aux.etrb[k] = et;
@@ -1613,7 +1619,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
             .map(|(d, &et)| d * et)
             .sum();
         let err = (old_et_tot - new_et_tot).abs()
-            / new_et_tot.max(old_et_tot).max(1.0);
+            / f_max_mesa(old_et_tot, f_max_mesa(new_et_tot, 1.0));
         model.aux.mesh_adjust_eturb_conservation = err;
         if mw.trace_mesh_adjust_error_in_conservation && err > 1.0e-10 {
             return Err(StarError::InvalidInput(format!(
@@ -1747,9 +1753,9 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
                 k + 1
             ))
         })?;
-        model.xh_mass[k] = comp.xh.clamp(0.0, 1.0);
-        model.yhe_mass[k] = comp.xhe.clamp(0.0, 1.0);
-        model.z_mass[k] = comp.xz.clamp(0.0, 1.0);
+        model.xh_mass[k] = comp.xh;
+        model.yhe_mass[k] = comp.xhe;
+        model.z_mass[k] = comp.xz;
         model.abar[k] = comp.abar;
         model.zbar[k] = comp.zbar;
         model.z2bar[k] = comp.z2bar;
@@ -1953,10 +1959,10 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
     let total_internal_energy2: f64 =
         model.dq.iter().zip(&energy_new).map(|(d, e)| d * e).sum();
     let ie_err = (total_internal_energy1 - total_internal_energy2).abs()
-        / total_internal_energy1
-            .abs()
-            .max(total_internal_energy2.abs())
-            .max(1.0);
+        / f_max_mesa(
+            f_max_mesa(1.0, total_internal_energy1.abs()),
+            total_internal_energy2.abs(),
+        );
     model.aux.mesh_adjust_ie_conservation = ie_err;
     if mw.trace_mesh_adjust_error_in_conservation && ie_err > 1.0e-8 {
         return Err(StarError::InvalidInput(format!(
@@ -1990,7 +1996,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
 
     if model.controls.rotation_flag {
         let j_tot2 = total_angular_momentum(model);
-        if (j_tot2 - j_tot1).abs() > 1.0e-2 * j_tot1.abs().max(j_tot2.abs()) {
+        if (j_tot2 - j_tot1).abs() > 1.0e-2 * f_max_mesa(j_tot2, j_tot1) {
             return Err(StarError::InvalidInput(format!(
                 "adjust_mesh failed angular momentum conservation: J_tot1={j_tot1}, J_tot2={j_tot2}"
             )));

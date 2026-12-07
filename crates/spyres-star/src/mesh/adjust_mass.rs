@@ -4,6 +4,7 @@
 //! `adjust_J_lost`, and `smooth_outer_xa`) matching
 //! `star/private/adjust_mass.f90`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{FOUR_THIRDS_PI, LN10, M_SUN, ONE_THIRD, SECYER};
 
 pub use crate::mesh::accretion_xa::{build_accreted_xa, get_xa_for_accretion};
@@ -208,7 +209,8 @@ pub fn do_adjust_mass_step(
 /// both formed in `real(dp)` and divided in `real(qp)`
 /// (`adjust_mass.f90:740-743`).
 fn qfrac_qp(xq_b_new: f64, xq_a: f64, xq_b_old: f64) -> Quad {
-    Quad::from(xq_b_new - xq_a) / Quad::from((xq_b_old - xq_a).max(1.0e-99))
+    Quad::from(xq_b_new - xq_a)
+        / Quad::from(f_max_mesa(xq_b_old - xq_a, 1.0e-99))
 }
 
 /// Result of [`revise_q_and_dq_upstream`].
@@ -280,10 +282,24 @@ fn revise_q_and_dq_upstream(
             let mw = &model.controls.mix_wind;
             let lnt_lim_a = LN10 * mw.max_logt_for_k_below_const_q;
             let lnt_lim_b = LN10 * mw.max_logt_for_k_const_mass;
-            let lnt_max =
-                model.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-            let lnt_a = lnt_max.min(lnt_lim_a);
-            let lnt_b = lnt_max.min(lnt_lim_b);
+            let mut k_best = 0_usize;
+            let mut lnt_best = f64::NEG_INFINITY;
+            let mut found = false;
+            for (k, &x) in model.ln_t.iter().enumerate() {
+                let update = if found {
+                    x > lnt_best
+                } else {
+                    x >= f64::NEG_INFINITY
+                };
+                if update {
+                    lnt_best = x;
+                    k_best = k;
+                    found = true;
+                }
+            }
+            let lnt_max = model.ln_t[k_best];
+            let lnt_a = f_min_mesa(lnt_lim_a, lnt_max);
+            let lnt_b = f_min_mesa(lnt_lim_b, lnt_max);
             let max_q_a = mold_o_mnew;
 
             let min_k_a = 4.min(nz.saturating_sub(2)).max(1);
@@ -493,7 +509,7 @@ fn do_adjust_mass_core(
                 divided = true;
                 break;
             }
-            let dm = prev_dm_raw[k].min(removed - xm_old);
+            let dm = f_min_mesa(removed - xm_old, prev_dm_raw[k]);
             let row = &model.xa[k * species..(k + 1) * species];
             for j in 0..species {
                 model.aux.xa_removed[j] += row[j] * dm;
@@ -521,8 +537,6 @@ fn do_adjust_mass_core(
     } else {
         Vec::new()
     };
-
-    let starting_j_rot_surf = model.j_rot.first().copied().unwrap_or(0.0);
 
     // Update `xmstar` and `mstar` (`adjust_mass.f90:264-265`).
     model.xmstar = new_xmstar;
@@ -554,7 +568,7 @@ fn do_adjust_mass_core(
         let cell = &mut model.xa[k * species..(k + 1) * species];
         let mut sumx = 0.0_f64;
         for x in cell.iter_mut() {
-            *x = x.clamp(0.0, 1.0);
+            *x = f_max_mesa(f_min_mesa(*x, 1.0), 0.0);
             sumx += *x;
         }
         for x in cell.iter_mut() {
@@ -580,7 +594,7 @@ fn do_adjust_mass_core(
     model.k_below_just_added = k_below_just_added + 1;
 
     // Build exterior mass coordinates `rxm_old`, `rxm_new` (`adjust_mass.f90:397-419`).
-    let mmax = old_mstar.max(new_mstar);
+    let mmax = f_max_mesa(new_mstar, old_mstar);
     let mut new_cell_mass = dm_target.clone();
     let mut rxm_old = vec![0.0_f64; nz];
     let mut rxm_new = vec![0.0_f64; nz];
@@ -631,6 +645,7 @@ fn do_adjust_mass_core(
 
     // Rotation remap (`set_omega_adjust_mass` + `adjust_J_lost`, `adjust_mass.f90:295-300, 430-452`).
     if model.controls.rotation_flag && model.j_rot.len() == nz {
+        let starting_j_rot_surf = model.j_rot[0];
         // Compute `angular_momentum_removed` from entry `model.j_rot` before
         // `set_omega_adjust_mass` overwrites `model.j_rot` (`adjust_mass.f90:295, 527-552`).
         let j_removed = if delta_m < 0.0 {
@@ -914,7 +929,7 @@ fn set1_xa(
                 .copy_from_slice(&xaccrete[..species]);
             return Ok(());
         }
-        let dm = new_cell_dm.min(old_xbdy[0] - xm_outer);
+        let dm = f_min_mesa(old_xbdy[0] - xm_outer, new_cell_dm);
         dm_sum = dm;
         for j in 0..species {
             msum[j] = xaccrete[j] * dm;
@@ -980,7 +995,7 @@ fn set1_xa(
                 dm_sum = new_cell_dm;
                 dm
             } else {
-                let mut dm = (xm1 - xm_outer).max(0.0);
+                let mut dm = f_max_mesa(xm1 - xm_outer, 0.0);
                 if dm_sum + dm > new_cell_dm {
                     dm = new_cell_dm - dm_sum;
                 }
@@ -1193,7 +1208,7 @@ fn set1_omega(
             model.omega[k] = 0.0;
             return Ok(());
         }
-        let dm = new_point_dmbar.min(old_xout[0] - xm_outer);
+        let dm = f_min_mesa(old_xout[0] - xm_outer, new_point_dmbar);
         dm_sum = dm;
         xm_outer = old_xout[0];
         0
@@ -1244,7 +1259,7 @@ fn set1_omega(
             dm_sum = new_point_dmbar;
             d
         } else {
-            let mut d = (xm1 - xm_outer).max(0.0);
+            let mut d = f_max_mesa(xm1 - xm_outer, 0.0);
             if dm_sum + d > new_point_dmbar {
                 d = new_point_dmbar - dm_sum;
             }

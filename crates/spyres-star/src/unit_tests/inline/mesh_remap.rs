@@ -508,3 +508,112 @@ fn test_revised_cell_oob_and_adjust_mesh_small_grid_parity() {
         .expect_err("nz == 1 must error loudly per #1392");
     assert!(matches!(err1, StarError::InvalidInput(_)), "{err1}");
 }
+
+#[test]
+fn test_mesh_m2_b5_nan_operand_order_trim_end_and_jtot_parity() {
+    use crate::mesh::adjust::{eval_mesh_gval, MeshFunctionConfig};
+    use crate::mesh::adjust_mass::compute_delta_m;
+    use crate::mesh::functions::{
+        get_net_iso_0based, set_mesh_function_data_with_controls,
+    };
+
+    // 1. Fortran `len_trim`/`trim` strips trailing blanks, not leading blanks.
+    let mut model =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    assert!(get_net_iso_0based(&model, "h1   ").is_some());
+    assert!(get_net_iso_0based(&model, " h1").is_none());
+
+    // 2. `E_function`, `R_function2`, `omega_function` NaN precedence
+    //    matching `mesh_functions.o` `maxsd`/`minsd`.
+    model.controls.rotation_flag = true;
+    model.controls.mix_wind.e_function_weight = 1.0;
+    model.controls.mix_wind.e_function_param = 7.0;
+    model.controls.mix_wind.r_function2_weight = 1.0;
+    model.controls.mix_wind.r_function2_param1 = 0.8;
+    model.controls.mix_wind.r_function2_param2 = 0.2;
+    model.controls.mix_wind.omega_function_weight = 1.0;
+    model.ln_e[0] = f64::NAN;
+    model.r[1] = f64::NAN;
+    model.omega[0] = f64::NAN;
+    model.omega[1] = -1.0e-5;
+    let n_fn = crate::num_mesh_functions(&model).expect("nfcns");
+    let mf = set_mesh_function_data_with_controls(
+        &model,
+        &model.controls.mix_wind,
+        n_fn,
+    )
+    .expect("set_mesh_function_data NaN");
+    let e_idx = mf.names.iter().position(|n| n == "E_function").expect("E");
+    let r2_idx = mf
+        .names
+        .iter()
+        .position(|n| n == "R_function2")
+        .expect("R2");
+    let om_idx = mf
+        .names
+        .iter()
+        .position(|n| n == "omega_function")
+        .expect("om");
+    // `maxsd param, lnE/ln10`: NaN dst selects param (`7.0`).
+    assert_eq!(mf.column(e_idx, model.nz)[0].to_bits(), 7.0_f64.to_bits());
+    // `maxsd param2, r/r0` -> `param2` -> `minsd param1, param2` = `0.2`.
+    assert_eq!(mf.column(r2_idx, model.nz)[1].to_bits(), 0.2_f64.to_bits());
+    // `maxsd 1e-99, |omega|`: NaN dst selects `1e-99` (`log10(1e-99)`).
+    assert_eq!(
+        mf.column(om_idx, model.nz)[0].to_bits(),
+        spyres_math::log10(1.0e-99).to_bits()
+    );
+
+    // 3. `eval_mesh_gval` finite smoke after `f_min_mesa`/`f_max_mesa`.
+    model.ln_e[0] = spyres_math::log(model.energy[0]);
+    model.r[1] = 0.5 * (model.r[0] + model.r[2]);
+    model.omega[0] = -1.0e-5;
+    let cfg = MeshFunctionConfig::from_controls(&model.controls);
+    assert_eq!(eval_mesh_gval(&model, &cfg).len(), model.nz);
+
+    // 4. `get_xq_integral_col` and `get_old_value_integral` NaN operand order
+    //    (`mesh_adjust.o:0x8ffd, 0xa26b`).
+    let xq_nan = get_xq_integral_col(
+        0,
+        2,
+        &[0.0, 0.5],
+        f64::NAN,
+        0.5,
+        0,
+        1,
+        0,
+        &[2.0, 4.0],
+        &[0.0, 0.0],
+        None,
+    );
+    assert!(!xq_nan.is_nan());
+    let old_nan = get_old_value_integral(
+        0,
+        2,
+        &[0.0, 0.5],
+        &[0.5, 0.5],
+        f64::NAN,
+        0.5,
+        &[2.0, 4.0],
+    );
+    assert_eq!(old_nan.to_bits(), 0.0_f64.to_bits());
+
+    // 5. `do_mesh_adjust` signed `J_tot` check (`adjust_mesh.f90:498`,
+    //    `f_max_mesa(j_tot2, j_tot1)` without invented `.abs()`):
+    //    negative J_tot triggers signed max check because |J2 - J1| >= 0 > 0.01*J_max < 0.
+    let mut m_j =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    m_j.controls.rotation_flag = true;
+    m_j.j_rot.fill(-1.0e10);
+    m_j.omega.fill(-1.0e-5);
+    let plan_noop =
+        build_plan_for_given_dq(&m_j, &m_j.dq.clone()).expect("plan");
+    let err_j = execute_adjust_mesh_from_plan_with(&mut m_j, plan_noop, false)
+        .expect_err("negative J_tot must trigger signed max check");
+    assert!(err_j.to_string().contains("angular momentum"), "{err_j}");
+
+    // 6. `compute_delta_m` rejects `NaN` dt.
+    assert!(compute_delta_m(&mut m_j, f64::NAN).is_err());
+}
