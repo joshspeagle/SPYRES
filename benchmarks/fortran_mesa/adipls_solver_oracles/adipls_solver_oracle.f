@@ -22,7 +22,7 @@ c
 c
       program adipls_solver_oracle
       implicit double precision(a-h,o-z)
-      parameter(nn=12,iy=8,ncase=67)
+      parameter(nn=12,iy=8,ncase=76)
       dimension x(nn),y(iy,nn+1),inp(60),rin(60),rout(400),cf(20)
       dimension cs(ncase,13)
       common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
@@ -135,6 +135,21 @@ c             icow aamode isig (aamode 3: aa(3,1) just above 0.1d0)
      *0,0,0,0/
 c case 67: radial with ibotbc = 3 (setbcs.n.d.f:212-214)
       data (cs(67,j),j=1,13)/0.d0,5,3,0,1,2,1,1,-1.d0,0.d0,0,0,0/
+c cases 68-76 (#1301 review): setbcs.n.d.f:352 with 1e-6 < el < 1
+c (el.gt.1 false), and the `save`d locals read before they are written:
+c ibotbc outside 0..3 on a truncated model (c11, c21 from the previous
+c call, :163-232), and radial surface calls with ii = 4 or a singular
+c radial surface (c31, c33, c41, c43 and us from earlier calls,
+c :472-502, :631-657, :733-745)
+      data (cs(68,j),j=1,13)/0.5d0,2,0,0,1,4,2,0,-1.d0,0.d0,0,0,0/
+      data (cs(69,j),j=1,13)/0.5d0,2,0,0,2,4,2,0,-1.d0,0.d0,0,0,0/
+      data (cs(70,j),j=1,13)/2.d0,5,3,0,1,4,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(71,j),j=1,13)/2.d0,5,4,0,1,4,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(72,j),j=1,13)/2.d0,5,4,1,1,2,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(73,j),j=1,13)/0.d0,5,5,0,1,2,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(74,j),j=1,13)/0.d0,5,1,0,1,4,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(75,j),j=1,13)/2.d0,2,0,0,1,4,1,1,0.d0,0.d0,0,0,0/
+      data (cs(76,j),j=1,13)/0.d0,5,1,0,1,4,1,1,1.5d0,0.d0,0,0,0/
       istdpr=0
       istdou=0
       call get_command_argument(1, out_path)

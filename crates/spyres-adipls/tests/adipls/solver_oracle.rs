@@ -14,7 +14,7 @@
 use spyres_adipls::{
     mchcf1, mchcff, order, parse_adipls_pruned_in, setbcs, shtint, signew_full,
     stevft, AmdlAa, BcsDat, Cincnt, Cnrkbc, Csexpc, FrqRecord, FrqStream,
-    OrderState, RhsDat, SignewCommon, SignewState,
+    OrderState, RhsDat, SetbcsSaved, SignewCommon, SignewState,
 };
 
 const ORACLE_HEX: &str = include_str!(concat!(
@@ -88,7 +88,10 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
             )
         })
         .collect();
-    assert_eq!(recs.len(), 67 * 8);
+    assert_eq!(recs.len(), 76 * 8);
+    // The driver calls `setbcs` for every case in one process, so its
+    // `save`d locals run on from case to case (`setbcs.n.d.f:95`).
+    let mut setbcs_saved = SetbcsSaved::default();
     let mut k = 0;
     let mut ncase = 0;
     while k < recs.len() {
@@ -166,6 +169,7 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
             &mut csexpc,
             &mut cnrkbc,
             &mut kdgbcs,
+            &mut setbcs_saved,
         )
         .unwrap();
         let tag = format!("case {}", ncase + 1);
@@ -194,7 +198,7 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
         k += 8;
         ncase += 1;
     }
-    assert_eq!(ncase, 67);
+    assert_eq!(ncase, 76);
 }
 
 /// `shtint` with `mdintg = 1` after `setbcs`, for cases with
@@ -271,6 +275,7 @@ fn shtint_matches_mesa_libadipls_bit_for_bit() {
         let mut csexpc = Csexpc::default();
         let mut cnrkbc = Cnrkbc::default();
         let mut kdgbcs = 0_i32;
+        let mut setbcs_saved = SetbcsSaved::default();
         let mut y = vec![0.0_f64; IY * (NN + 1)];
         let (mut nd, mut ny) = (0_usize, 0_usize);
         setbcs(
@@ -293,6 +298,7 @@ fn shtint_matches_mesa_libadipls_bit_for_bit() {
             &mut csexpc,
             &mut cnrkbc,
             &mut kdgbcs,
+            &mut setbcs_saved,
         )
         .unwrap();
         let (mut nrkint_state, mut sigsol_state) = (
@@ -315,6 +321,7 @@ fn shtint_matches_mesa_libadipls_bit_for_bit() {
             cnrkbc: &mut cnrkbc,
             cprcns: &cprcns,
             kdgbcs: &mut kdgbcs,
+            setbcs_saved: &mut setbcs_saved,
             cgrav: spyres_const::STANDARD_CGRAV,
             order_state: &mut order_state,
             sigsol_state: &mut sigsol_state,
@@ -452,6 +459,8 @@ fn mchcff_matches_mesa_libadipls_bit_for_bit() {
     };
     let (ins, cis, outs) = (of("MIN"), of("MCI"), of("MOUT"));
     assert_eq!(ins.len(), 36);
+    assert_eq!(cis.len(), 36);
+    assert_eq!(outs.len(), 36);
     for k in 0..ins.len() {
         let mut ds = [0.0_f64; 16];
         ds.copy_from_slice(ins[k]);
@@ -488,6 +497,9 @@ fn stevft_matches_mesa_libadipls_bit_for_bit() {
     };
     let (txs, tins, taas, touts) = (of("TX"), of("TIN"), of("TAA"), of("TOUT"));
     assert_eq!(txs.len(), 30);
+    assert_eq!(tins.len(), 30);
+    assert_eq!(taas.len(), 30);
+    assert_eq!(touts.len(), 30);
     let input =
         parse_adipls_pruned_in(crate::core_171::BASE_PRUNED_IN).unwrap();
     for k in 0..txs.len() {
