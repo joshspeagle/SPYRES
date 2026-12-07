@@ -74,14 +74,13 @@ module = "num"
 upstream_lines = 707
 upstream_sha256 = "0d840b4586e73c9522906f78c96a00d3c9a5e975fd2ae2d0f18dcb107342296f"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/brent.rs"]
-routine_map_partial = ["eval_global_min", "eval_local_min"]
-notes = "All 3 Brent 1D optimization and zero-finding core routines ported in brent.rs; eval_global_min/eval_local_min drop machep/ierr=-1 on max_tries exhaustion and override max_tries==0."
+spyres_files = ["crates/spyres-num/src/mod_brent.rs", "crates/spyres-num/src/brent.rs"]
+notes = "eval_global_min and eval_local_min are ported verbatim in mod_brent.rs, with machep, the max_tries countdown and ierr = -1 on exhaustion; eval_brent_safe_zero is in brent.rs. The stand-ins brent_global_min and brent_local_min in brent.rs are untouched. No oracle yet."
 
 [files.routine_map]
 "eval_brent_safe_zero" = "crates/spyres-num/src/brent.rs::eval_brent_safe_zero"
-"eval_global_min" = "crates/spyres-num/src/brent.rs::brent_global_min"
-"eval_local_min" = "crates/spyres-num/src/brent.rs::brent_local_min"
+"eval_global_min" = "crates/spyres-num/src/mod_brent.rs::eval_global_min"
+"eval_local_min" = "crates/spyres-num/src/mod_brent.rs::eval_local_min"
 
 [[files]]
 upstream_path = "num/private/mod_dc_decsol.f"
@@ -277,20 +276,19 @@ module = "num"
 upstream_lines = 386
 upstream_sha256 = "4a956ff9675680096d72bf1c987b834c9583a80fcfb5286310fce4421c60a3f6"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/simplex.rs"]
-routine_map_partial = ["do_simplex", "do_simplex::ARS", "do_simplex::get_point_for_ars", "do_simplex::set_initial_simplex", "do_simplex::shrink"]
-notes = "nm_simplex_with_op inlines all 8 Nelder-Mead steps; omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; do_simplex ARS/get_point_for_ars omit num_accepted_for_ars, num_fcn_calls_for_ars, and updated seed output; do_simplex::shrink propagates callback error via ? out of nm_simplex_with_op instead of continuing like mod_simplex.f90:191."
+spyres_files = ["crates/spyres-num/src/mod_simplex.rs", "crates/spyres-num/src/simplex.rs"]
+notes = "do_simplex and its internal procedures are ported verbatim in mod_simplex.rs, with the start-from-given-simplex input, the 20-step initial-vertex halving, separate x_atol and x_rtol and the ARS counters. The internal procedures share the host ierr as upstream, so a failing shrink ends only its loop. On the early returns f_final is 0 (unset upstream); a zero seed in the random search, where upstream stops, is an explicit error (#660). The stand-in nm_simplex_with_op in simplex.rs is untouched. No oracle yet."
 
 [files.routine_map]
-"do_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::ARS" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::contract" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::expand" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::get_point_for_ars" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::get_val" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::reflect" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::set_initial_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
-"do_simplex::shrink" = "crates/spyres-num/src/simplex.rs::nm_simplex_with_op"
+"do_simplex" = "crates/spyres-num/src/mod_simplex.rs::do_simplex"
+"do_simplex::ARS" = "crates/spyres-num/src/mod_simplex.rs::Nm::ars"
+"do_simplex::contract" = "crates/spyres-num/src/mod_simplex.rs::Nm::contract"
+"do_simplex::expand" = "crates/spyres-num/src/mod_simplex.rs::Nm::expand"
+"do_simplex::get_point_for_ars" = "crates/spyres-num/src/mod_simplex.rs::Nm::get_point_for_ars"
+"do_simplex::get_val" = "crates/spyres-num/src/mod_simplex.rs::Nm::get_val"
+"do_simplex::reflect" = "crates/spyres-num/src/mod_simplex.rs::Nm::reflect"
+"do_simplex::set_initial_simplex" = "crates/spyres-num/src/mod_simplex.rs::Nm::set_initial_simplex"
+"do_simplex::shrink" = "crates/spyres-num/src/mod_simplex.rs::Nm::shrink"
 
 [[files]]
 upstream_path = "num/private/mod_solout_root.f90"
@@ -471,13 +469,12 @@ module = "num"
 upstream_lines = 225
 upstream_sha256 = "a1d39b96715ee851ef7eb8db2a38c8520cc1f488f965c1ed66ea2e2a66e51157"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/brent.rs"]
-routine_map_partial = ["brent_global_min", "brent_local_min"]
-notes = "All 3 public Brent root and minimization entrypoints ported in brent.rs; brent_safe_zero forwards directly to eval_brent_safe_zero (#1114), while brent_{global,local}_min drop machep/ierr=-1 and override max_tries==0."
+spyres_files = ["crates/spyres-num/src/mod_brent.rs", "crates/spyres-num/src/brent.rs"]
+notes = "brent_global_min and brent_local_min forward to eval_global_min and eval_local_min in mod_brent.rs; brent_safe_zero forwards to eval_brent_safe_zero in brent.rs (#1114). No oracle yet."
 
 [files.routine_map]
-"brent_global_min" = "crates/spyres-num/src/brent.rs::brent_global_min"
-"brent_local_min" = "crates/spyres-num/src/brent.rs::brent_local_min"
+"brent_global_min" = "crates/spyres-num/src/mod_brent.rs::brent_global_min"
+"brent_local_min" = "crates/spyres-num/src/mod_brent.rs::brent_local_min"
 "brent_safe_zero" = "crates/spyres-num/src/brent.rs::brent_safe_zero"
 
 [[files]]
@@ -567,13 +564,12 @@ module = "num"
 upstream_lines = 357
 upstream_sha256 = "297bdf59dc787d1bcda8b75ee39192c3e733b78de590e84b554db22d49fd0e0f"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/num_def.rs", "crates/spyres-star/src/diffusion/diffusion.rs"]
-routine_map_partial = ["isolve"]
-notes = "isolve_name is ported in num_def.rs; isolve_work_sizes is N/A (it only sizes Fortran arrays through the N/A *_work_sizes). Block-tridiagonal Rosenbrock diffusion path of isolve inlined in do_solve_diffusion+ros_table; other solvers, modes, isolve_name, and isolve_work_sizes unported."
+spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
+notes = "isolve dispatches on which_solver to the seven Rosenbrock entries in mod_rosenbrock.rs with ifcn = 0 and idfx = 0 and gives idid = -7 for an unknown solver; isolve_name is in num_def.rs and isolve_work_sizes is N/A (it only sizes Fortran arrays through the N/A *_work_sizes). The inlined block-tridiagonal path in spyres-star diffusion is untouched. No oracle yet."
 
 [files.routine_map]
+"isolve" = "crates/spyres-num/src/mod_rosenbrock.rs::isolve"
 "isolve_name" = "crates/spyres-num/src/num_def.rs::isolve_name"
-"isolve" = "crates/spyres-star/src/diffusion/diffusion.rs::do_solve_diffusion+ros_table"
 
 [[files]]
 upstream_path = "num/public/num_jac.dek"
@@ -831,13 +827,12 @@ module = "num"
 upstream_lines = 146
 upstream_sha256 = "a09fc1d8d0dd38b74c17c46a170ef8b34bb4914d64a83d0cf74d54c7794cdb8e"
 status = "partial"
-spyres_files = ["crates/spyres-num/src/simplex.rs"]
-routine_map_partial = ["NM_simplex", "simplex_info_str"]
-notes = "SimplexOp::from_info_str matches upstream (#1121); NM_simplex omits start_from_given_simplex_and_f, initial-vertex halving retry, and separate x_atol/x_rtol; SimplexOp::info_str takes a closed enum variant and omits invalid op_code ierr=-1 branch."
+spyres_files = ["crates/spyres-num/src/mod_simplex.rs", "crates/spyres-num/src/simplex.rs"]
+notes = "NM_simplex forwards to do_simplex in mod_simplex.rs and simplex_info_str returns the label and ierr (-1 for an unknown code); simplex_op_code is SimplexOp::from_info_str in simplex.rs (#1121). No oracle yet."
 
 [files.routine_map]
-"NM_simplex" = "crates/spyres-num/src/simplex.rs::nm_simplex+nm_simplex_with_op"
-"simplex_info_str" = "crates/spyres-num/src/simplex.rs::SimplexOp::info_str"
+"NM_simplex" = "crates/spyres-num/src/mod_simplex.rs::nm_simplex_entry"
+"simplex_info_str" = "crates/spyres-num/src/mod_simplex.rs::simplex_info_str"
 "simplex_op_code" = "crates/spyres-num/src/simplex.rs::SimplexOp::from_info_str"
 
 [[files]]

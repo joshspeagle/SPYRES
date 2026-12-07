@@ -1730,3 +1730,49 @@ pub fn rodasp<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
 ) -> Result<i32, NumError> {
     do_rodasp(st, procs, solver, bk, x, y, h, work, iwork)
 }
+
+/// `isolve_error` (`num_isolve.dek`): the `idid` for an unknown solver.
+pub const ISOLVE_ERROR: i32 = -7;
+
+/// `isolve` (`num_isolve.dek`): dispatches on `which_solver` to the
+/// Rosenbrock entries with `ifcn = 0` and `idfx = 0` (autonomous system, no
+/// `df/dx`); the `ifcn` and `idfx` of `st` are overridden as upstream. An
+/// unknown solver gives `idid = -7`.
+///
+/// # Errors
+///
+/// As [`do_rodas`].
+#[allow(clippy::too_many_arguments)]
+pub fn isolve<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
+    which_solver: i32,
+    st: &RodasSetup<'_>,
+    procs: &mut P,
+    solver: &mut S,
+    bk: &mut RodasBlk<'_>,
+    x: &mut f64,
+    y: &mut [f64],
+    h: &mut f64,
+    work: &mut Vec<f64>,
+    iwork: &mut Vec<i32>,
+) -> Result<i32, NumError> {
+    use crate::num_def::{
+        RODAS3_SOLVER, RODAS4_SOLVER, RODASP_SOLVER, ROS2_SOLVER,
+        ROS3PL_SOLVER, ROS3P_SOLVER, ROSE2_SOLVER,
+    };
+    let st = RodasSetup {
+        ifcn: 0,
+        idfx: 0,
+        ..*st
+    };
+    let st = &st;
+    match which_solver {
+        ROS2_SOLVER => ros2(st, procs, solver, bk, x, y, h, work, iwork),
+        ROSE2_SOLVER => rose2(st, procs, solver, bk, x, y, h, work, iwork),
+        ROS3P_SOLVER => ros3p(st, procs, solver, bk, x, y, h, work, iwork),
+        ROS3PL_SOLVER => ros3pl(st, procs, solver, bk, x, y, h, work, iwork),
+        RODAS3_SOLVER => rodas3(st, procs, solver, bk, x, y, h, work, iwork),
+        RODAS4_SOLVER => rodas4(st, procs, solver, bk, x, y, h, work, iwork),
+        RODASP_SOLVER => rodasp(st, procs, solver, bk, x, y, h, work, iwork),
+        _ => Ok(ISOLVE_ERROR),
+    }
+}

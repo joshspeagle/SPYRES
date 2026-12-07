@@ -134,8 +134,6 @@ provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 num IEEE-754 hex ou
 reference = "mesa_module_hex:num/exact_tested_values.tsv"
 precision = "exact"
 routines = [
-  "num/private/mod_brent.f90::eval_global_min",
-  "num/private/mod_brent.f90::eval_local_min",
   "num/private/mod_qsort.f90::sortp_dp",
   "num/private/mod_root.f90::do_look_for_brackets",
   "num/private/mod_root.f90::do_safe_root_with_brackets",

@@ -1078,3 +1078,288 @@ fn num_lib_port_small_routines_behave() {
         two_piece_linear_coeffs(0.5, 0.0, 1.0, 2.0).unwrap();
     assert_eq!((ierr, a0, a1, a2), (0, 0.5, 0.5, 0.0));
 }
+
+struct DiagSolver;
+
+impl Decsol for DiagSolver {
+    fn decsol(
+        &mut self,
+        iop: i32,
+        n: usize,
+        ndim: usize,
+        a: &mut [f64],
+        _ml: usize,
+        _mu: usize,
+        b: &mut [f64],
+        _ip: &mut [i32],
+    ) -> i32 {
+        if iop == 1 {
+            for i in 0..n {
+                b[i] /= a[i * ndim];
+            }
+        }
+        0
+    }
+}
+
+impl crate::mod_dc_decsol::Decsols for DiagSolver {
+    fn decsols(
+        &mut self,
+        _iop: i32,
+        _n: usize,
+        _nzmax: usize,
+        _ia: &[usize],
+        _ja: &[usize],
+        _sa: &mut [f64],
+        _b: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+}
+
+impl DecsolBlk for DiagSolver {
+    fn decsolblk(
+        &mut self,
+        _iop: i32,
+        _caller_id: i32,
+        _nvar: usize,
+        _nz: usize,
+        _lblk: &mut [f64],
+        _dblk: &mut [f64],
+        _ublk: &mut [f64],
+        _brhs: &mut [f64],
+        _ipiv: &mut [i32],
+    ) -> i32 {
+        -1
+    }
+}
+
+/// `y_i' = -y_i`, finite-difference banded Jacobian only.
+struct DecayN;
+
+impl crate::mod_rosenbrock::RosProcs for DecayN {
+    fn fcn(
+        &mut self,
+        n: usize,
+        _x: f64,
+        _h: f64,
+        y: &mut [f64],
+        f: &mut [f64],
+    ) -> i32 {
+        for i in 0..n {
+            f[i] = -y[i];
+        }
+        0
+    }
+    fn fcn_blk_dble(
+        &mut self,
+        _n: usize,
+        _c: i32,
+        _nv: usize,
+        _nz: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn jac(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _d: &mut [f64],
+        _ldfy: usize,
+    ) -> i32 {
+        -1
+    }
+    fn jac_blk_dble(
+        &mut self,
+        _n: usize,
+        _c: i32,
+        _nv: usize,
+        _nz: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _l: &mut [f64],
+        _d: &mut [f64],
+        _u: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn sjac(
+        &mut self,
+        _n: usize,
+        _x: f64,
+        _h: f64,
+        _y: &mut [f64],
+        _f: &mut [f64],
+        _nzmax: usize,
+        _ia: &mut [usize],
+        _ja: &mut [usize],
+        _v: &mut [f64],
+    ) -> i32 {
+        -1
+    }
+    fn dfx(&mut self, _n: usize, _x: f64, _y: &[f64], _fx: &mut [f64]) -> i32 {
+        -1
+    }
+    fn mas(&mut self, _n: usize, _am: &mut [f64], _lmas: usize) {}
+    fn solout(
+        &mut self,
+        _nr: i32,
+        _xold: f64,
+        _x: f64,
+        _n: usize,
+        _y: &mut [f64],
+        _rwork: &mut [f64],
+        _iwork: &mut [i32],
+        _interp_y: crate::mod_dop853::InterpY<'_>,
+        _irtrn: &mut i32,
+    ) {
+    }
+}
+
+#[test]
+fn roscor_banded_finite_difference_jacobian_two_stage() {
+    use crate::mod_dc_decsol::BlockArgs;
+    use crate::mod_rosenbrock::{isolve, RodasBlk, RodasSetup};
+    let rtol = [1.0e-8; 3];
+    let atol = [1.0e-10; 3];
+    let st = RodasSetup {
+        n: 3,
+        ifcn: 1,
+        xend: 1.0,
+        max_step_size: 0.0,
+        max_steps: 0,
+        rtol: &rtol,
+        atol: &atol,
+        itol: 1,
+        y_min: -1.0e300,
+        y_max: 1.0e300,
+        ijac: 0,
+        nzmax: 0,
+        isparse: 0,
+        mljac_in: 0,
+        mujac_in: 0,
+        idfx: 1,
+        imas: 0,
+        mlmas: 0,
+        mumas: 0,
+        iout: 0,
+        lout: 0,
+    };
+    let (mut l, mut d, mut u) = ([0.0; 0], [0.0; 0], [0.0; 0]);
+    let (mut a, mut b, mut c) = ([0.0; 0], [0.0; 0], [0.0; 0]);
+    let mut bk = RodasBlk {
+        blk: BlockArgs {
+            caller_id: 0,
+            nvar: 0,
+            nz: 0,
+            lblk: &mut l,
+            dblk: &mut d,
+            ublk: &mut u,
+        },
+        uf_lblk: &mut a,
+        uf_dblk: &mut b,
+        uf_ublk: &mut c,
+    };
+    let mut x = 0.0;
+    let mut y = [1.0, 2.0, 3.0];
+    let mut h = 1.0e-3;
+    let mut work = vec![0.0; 7];
+    let mut iwork = vec![0_i32; 20];
+    let idid = isolve(
+        crate::num_def::ROS2_SOLVER,
+        &st,
+        &mut DecayN,
+        &mut DiagSolver,
+        &mut bk,
+        &mut x,
+        &mut y,
+        &mut h,
+        &mut work,
+        &mut iwork,
+    )
+    .unwrap();
+    assert_eq!(idid, 1);
+    for (i, v) in y.iter().enumerate() {
+        let want = (i as f64 + 1.0) * spyres_math::exp(-1.0);
+        assert!((v - want).abs() < 1e-3, "{i} {v} {want}");
+    }
+    let idid = isolve(
+        99,
+        &st,
+        &mut DecayN,
+        &mut DiagSolver,
+        &mut bk,
+        &mut x,
+        &mut y,
+        &mut h,
+        &mut work,
+        &mut iwork,
+    )
+    .unwrap();
+    assert_eq!(idid, -7);
+}
+
+#[test]
+fn nelder_mead_and_brent_find_quadratic_minima() {
+    use crate::mod_brent::{eval_global_min, eval_local_min};
+    use crate::mod_simplex::{do_simplex, simplex_info_str, SimplexSetup};
+    let (lo, hi, first) = ([-5.0, -5.0], [5.0, 5.0], [3.0, 2.0]);
+    let setup = SimplexSetup {
+        n: 2,
+        x_lower: &lo,
+        x_upper: &hi,
+        x_first: &first,
+        start_from_given_simplex_and_f: false,
+        x_atol: 1e-10,
+        x_rtol: 1e-10,
+        iter_max: 1000,
+        fcn_calls_max: 5000,
+        centroid_weight_power: 0.0,
+        enforce_bounds: true,
+        adaptive_random_search: false,
+        alpha: 1.0,
+        beta: 2.0,
+        gamma: 0.5,
+        delta: 0.5,
+    };
+    let mut xf = [0.0; 2];
+    let mut sx = [0.0; 6];
+    let mut f = [0.0; 3];
+    let mut seed = 12345;
+    let mut fcn = |_n: usize, x: &[f64], _op: i32, _ierr: &mut i32| {
+        (x[0] - 1.0) * (x[0] - 1.0) + (x[1] + 0.5) * (x[1] + 0.5)
+    };
+    let r = do_simplex(&setup, &mut xf, &mut sx, &mut f, &mut seed, &mut fcn)
+        .unwrap();
+    assert_eq!(r.ierr, 0);
+    assert!((xf[0] - 1.0).abs() < 1e-4 && (xf[1] + 0.5).abs() < 1e-4);
+    assert_eq!(simplex_info_str(3), ("expand", 0));
+    assert_eq!(simplex_info_str(0), ("", -1));
+    let (v, x, ierr) = eval_local_min(100, 0.0, 4.0, 1e-10, 1e-12, &mut |x| {
+        (x - 1.5) * (x - 1.5) + 2.0
+    });
+    assert_eq!(ierr, 0);
+    assert!((x - 1.5).abs() < 1e-6 && (v - 2.0).abs() < 1e-10);
+    let (v, x, ierr) = eval_global_min(
+        1000,
+        0.0,
+        4.0,
+        3.0,
+        2.5,
+        2.2e-16,
+        1e-10,
+        1e-10,
+        &mut |x| (x - 1.5) * (x - 1.5) + 2.0,
+    );
+    assert_eq!(ierr, 0);
+    assert!((x - 1.5).abs() < 1e-3 && (v - 2.0).abs() < 1e-5, "{x} {v}");
+}
