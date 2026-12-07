@@ -72,6 +72,14 @@ routines = [
 ]
 
 [[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_N.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_I.tsv"
 recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
 precision = "exact"

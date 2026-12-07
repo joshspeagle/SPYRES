@@ -16,8 +16,10 @@
 //! | S | row X | `l` = 0, 2 | `ibotbc = 1` set by `setbcs` for a radial call (`setbcs.n.d.f:155-157`) |
 //! | T | row X input, `l` = 1 scans on model A (`data(8) = 20`), then on the model of the other rows | `iturpr = 8` set by `res_adimod` when `mod(data(8) / 10, 10) = 2` (`res_adimod.c.d.f:42-45`) and kept for a model without that code |
 //! | I | `itsord = 1`, trial dataset | scan, trial, trial | `itsord = 0` set by a scan call (`adipls.c.d.f:1305-1308`) |
+//! | N | untruncated (`xtrnct` 0), `itmax` 0, `nfmode` 11 | `l` = 1, 1 (MESA data only; the Rust replay stops at the unported `sigout` output) | `nfmode = mod(nfmode, 10) = 1` (`adipls.c.d.f:1342-1343`): the first call writes the `MODE` and `OBS` records of a scan point that brackets no mode (`sigscn.c.d.f:390-397`), the second does not |
 //!
-//! Carried values that no row here pins:
+//! Carried values that no row here pins (`nfmode` is pinned by MESA data in
+//! row N only):
 //!
 //! - `eps` and `iriche`: every call applies the same test again
 //!   (`adipls.c.d.f:1315-1316`, `:1322-1325`).
@@ -26,16 +28,8 @@
 //! - `em`: with `nsem /= 0` it is set again before use at each degree
 //!   (`:1789-1793`), and with `nsem = 0` it never changes.
 //! - the `lir` cursor: `kiner` calls `lir` with `l = 1`, which resets it.
-//! - `nfmode = mod(nfmode, 10)` (`:1342-1343`): it is observable, because
-//!   `nfmscn` also gates the `MODE` and `OBS` records `sigscn` writes at scan
-//!   points that bracket no mode (`sigscn.c.d.f:390-397`; with `nfmode >= 10`,
-//!   `itmax = 0`, `iscan > 1` and `itrsig = 1` the first call has `nfmscn = 1`
-//!   and the second has 0, `adipls.c.d.f:1342-1355`). No row yet: the pristine
-//!   driver on this model returns `ierr = -1` ("error in s/r shtint. detnrm =
-//!   0") for an `itmax = 0` scan with `nfmode` 1 and with 11, so a model and
-//!   scan that run with `itmax = 0` are needed first.
 //!
-//! Resetting `eps`, `iriche`, the `mdintg` toggle, `nfmode` or `em` at the
+//! Resetting `eps`, `iriche`, the `mdintg` toggle or `em` at the
 //! start of a call leaves every row passing (measured).
 
 use std::fs;
@@ -137,6 +131,10 @@ struct OracleMode {
 #[derive(Default)]
 struct OracleCall {
     ierr: i32,
+    /// `CALL` row: control mismatches the driver counts (it sets every
+    /// control of these rows, so 0) and the model size.
+    nmis: i32,
+    nn: usize,
     modes: Vec<OracleMode>,
     cfit: [u64; 5],
 }
@@ -147,12 +145,24 @@ fn oracle(name: &str) -> Vec<OracleCall> {
     let mut calls = Vec::new();
     let mut cur = OracleCall::default();
     let mut pending: Option<OracleMode> = None;
+    let mut seen_call = false;
     for line in text.lines().filter(|l| !l.starts_with('#')) {
+        let id = || (calls.len() + 1).to_string();
         let f: Vec<&str> = line.split('\t').collect();
         match f[0] {
-            "CALL" => cur.ierr = f[2].parse().unwrap(),
+            "CALL" => {
+                assert_eq!(f.len(), 5, "CALL row");
+                assert_eq!(f[1], id(), "call id");
+                assert!(!seen_call, "two CALL rows for one call");
+                seen_call = true;
+                cur.ierr = f[2].parse().unwrap();
+                cur.nmis = f[3].parse().unwrap();
+                cur.nn = f[4].parse().unwrap();
+            }
             "MODE" => {
                 assert!(pending.is_none() && f.len() == 8, "MODE row");
+                assert_eq!(f[1], id(), "call id");
+                assert_eq!(f[2], (cur.modes.len() + 1).to_string(), "mode");
                 pending = Some(OracleMode {
                     el: f[3].parse().unwrap(),
                     order: f[4].parse().unwrap(),
@@ -165,6 +175,8 @@ fn oracle(name: &str) -> Vec<OracleCall> {
             }
             "OBS" => {
                 assert_eq!(f.len(), 13);
+                assert_eq!(f[1], id(), "call id");
+                assert_eq!(f[2], (cur.modes.len() + 1).to_string(), "mode");
                 let m = pending.as_mut().expect("OBS after MODE");
                 for (slot, s) in m.obs.iter_mut().zip(&f[3..]) {
                     *slot = hex(s);
@@ -172,6 +184,8 @@ fn oracle(name: &str) -> Vec<OracleCall> {
             }
             "CSUM" => {
                 assert_eq!(f.len(), 53);
+                assert_eq!(f[1], id(), "call id");
+                assert_eq!(f[2], (cur.modes.len() + 1).to_string(), "mode");
                 let mut m = pending.take().expect("CSUM after MODE");
                 for (slot, s) in m.csum.iter_mut().zip(&f[3..]) {
                     *slot = hex(s);
@@ -179,6 +193,10 @@ fn oracle(name: &str) -> Vec<OracleCall> {
                 cur.modes.push(m);
             }
             "CFIT" => {
+                assert_eq!(f.len(), 7, "CFIT row");
+                assert_eq!(f[1], id(), "call id");
+                assert!(seen_call, "CFIT without a CALL row");
+                seen_call = false;
                 for (slot, s) in cur.cfit.iter_mut().zip(&f[2..]) {
                     *slot = hex(s);
                 }
@@ -189,8 +207,8 @@ fn oracle(name: &str) -> Vec<OracleCall> {
         }
     }
     assert!(
-        pending.is_none() && cur.modes.is_empty(),
-        "records after CFIT"
+        pending.is_none() && cur.modes.is_empty() && !seen_call,
+        "records after the last CFIT"
     );
     calls
 }
@@ -244,6 +262,8 @@ fn check(row: &str, pruned: &str, calls: &str, trial: bool) {
             .unwrap_or_else(|err| panic!("row {row} call {}: {err}", k + 1));
         let o = &want[k];
         let tag = format!("row {row} call {}", k + 1);
+        assert_eq!(o.nmis, 0, "{tag}: CALL row control mismatches");
+        assert_eq!(o.nn, x.len(), "{tag}: CALL row nn");
         assert_eq!(res.ierr_param, o.ierr, "{tag}: ierr_param");
         for (i, w) in res.csummm.as_bits()[9..14].iter().enumerate() {
             assert_eq!(*w, o.cfit[i], "{tag}: csummm({})", 10 + i);
@@ -289,4 +309,52 @@ fn ibotbc_set_by_a_radial_call_applies_to_the_nonradial_call_after_it() {
 #[test]
 fn iturpr_eight_from_a_ggt_model_stays_for_the_model_after_it() {
     check("T", "pruned_X.in", "calls_T.list", false);
+}
+
+/// Row N is MESA's evidence that `nfmode` carries (call 1 writes the `MODE`
+/// and `OBS` records of a scan point that brackets no mode, call 2 does not,
+/// so the modes per call are 3 and 2). The replay needs the `sigout`
+/// eigenfunction output that Package A2b has not ported
+/// (`postproc.rs`, `nfmode`/`nfmscn` `UnsupportedControl`, #171), so until
+/// then the solver must stop with that explicit error on call 1 rather than
+/// return modes without the gated record.
+#[test]
+#[allow(clippy::many_single_char_names)]
+fn nfmode_eleven_row_is_an_explicit_unported_error_until_sigout_is_ported() {
+    let want = oracle("oracle_N.tsv");
+    let modes: Vec<usize> = want.iter().map(|c| c.modes.len()).collect();
+    assert_eq!(modes, [3, 2], "MESA rows of the nfmode carry");
+    assert_eq!(want[0].modes[0].order, 0, "scan-point MODE of call 1");
+    let input = parse_adipls_pruned_in(&read("state_carry/pruned_N.in"))
+        .expect("parse pruned input");
+    assert_eq!(input.out.nfmode, 11);
+    let text = read("state_carry/calls_N.list");
+    let f: Vec<&str> = text.lines().next().unwrap().split('\t').collect();
+    let n = |i: usize| -> i32 { f[16 + i].parse().expect("integer") };
+    let r = |i: usize| f64::from_bits(hex(f[4 + i]));
+    let (data, x, aa) = model(f[2]);
+    let mut c = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut c,
+        1,
+        n(0),
+        r(1),
+        r(2),
+        n(3),
+        n(7),
+        r(5),
+        r(6),
+        r(7),
+        n(4),
+        n(8),
+        n(9),
+        n(10),
+        n(11),
+    );
+    let err = AdiplsSolver::new(input)
+        .run_call_with_observer(&c, &x, &aa, data, &mut TapRecorder::new())
+        .map(|_| ())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("nfmode"), "{err}");
 }
