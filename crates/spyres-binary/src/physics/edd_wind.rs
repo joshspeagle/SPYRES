@@ -8,6 +8,7 @@
 //!
 //! Corresponds to `binary/private/binary_mdot.f90:428-622` and `binary_wind.f90`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{CLIGHT, MSUN, ONE_THIRD, PI4, SECYER, STANDARD_CGRAV};
 use spyres_math::{cos, pow, pow2, pow6};
 
@@ -47,15 +48,23 @@ pub struct PointMassEddRetention {
 /// Corresponds to `run_binary_support.f90:312-316` and `binary_evolve.f90:142-160`.
 #[must_use]
 pub fn bh_initial_equatorial_mass(m_bh_init: f64, a_spin_init: f64) -> f64 {
-    let a = a_spin_init.clamp(0.0, 1.0);
-    let one_m_a2 = (1.0 - a * a).max(0.0);
+    // Explicit Fortran two-branch clip (`binary/private/binary_evolve.f90:144-150`)
+    // preserves IEEE NaN and signed zero without `.clamp()`.
+    #[allow(clippy::manual_clamp)]
+    let a = if a_spin_init < 0.0 {
+        0.0
+    } else if a_spin_init > 1.0 {
+        1.0
+    } else {
+        a_spin_init
+    };
+    let one_m_a2 = 1.0 - a * a;
     let z1 = 1.0
         + pow(one_m_a2, ONE_THIRD)
             * (pow(1.0 + a, ONE_THIRD) + pow(1.0 - a, ONE_THIRD));
     // `binary/private/binary_evolve.f90:154`: `sqrt(3d0*pow2(a) + pow2(Z1))`.
     let z2 = (3.0 * pow2(a) + pow2(z1)).sqrt();
-    let r_isco =
-        3.0 + z2 - ((3.0 - z1) * (3.0 + z1 + 2.0 * z2)).max(0.0).sqrt();
+    let r_isco = 3.0 + z2 - ((3.0 - z1) * (3.0 + z1 + 2.0 * z2)).sqrt();
     m_bh_init * (r_isco / 6.0).sqrt()
 }
 
@@ -64,18 +73,17 @@ pub fn bh_initial_equatorial_mass(m_bh_init: f64, a_spin_init: f64) -> f64 {
 /// $M_{\mathrm{BH},0}^{\mathrm{eq}}$ (King & Kolb 1999, MNRAS 305, 654 Eq. 6).
 ///
 /// Corresponds to `binary_history.f90:638-643`.
+/// Evaluates dimensionless black hole Kerr spin parameter `a_*`
+/// (`binary/private/binary_history.f90:638-645`, `binary_history.o:0x1440`:
+/// `minsd %xmm0(sqrt(6)*eq), %xmm1(m)` -> `f_min_mesa(sqrt(6)*eq, m)`).
 #[must_use]
 pub fn eval_bh_spin(m_bh: f64, m_bh_zero_eq: f64) -> f64 {
-    if m_bh_zero_eq <= 0.0 || m_bh <= 0.0 {
-        return 0.0;
-    }
-    let m_eff = m_bh.min(6.0_f64.sqrt() * m_bh_zero_eq);
+    let m_eff = f_min_mesa(6.0_f64.sqrt() * m_bh_zero_eq, m_bh);
     let ratio = m_bh_zero_eq / m_eff;
-    ((2.0 / 3.0_f64).sqrt()
+    (2.0 / 3.0_f64).sqrt()
         * ratio
         // `binary/private/binary_history.f90:641`: `18d0*pow2(...)`.
-        * (4.0 - (18.0 * pow2(ratio) - 2.0).max(0.0).sqrt()))
-    .clamp(0.0, 1.0)
+        * (4.0 - (18.0 * pow2(ratio) - 2.0).sqrt())
 }
 
 /// Computes the Eddington accretion rate $\dot{M}_{\mathrm{Edd}}$ ($\mathrm{g\,s^{-1}}$)
@@ -112,13 +120,10 @@ fn eval_mdot_edd_eta(
     if use_this_for_mdot_edd_eta > 0.0 {
         use_this_for_mdot_edd_eta
     } else {
-        let eq_mass = if m_bh_zero_eq > 0.0 {
-            m_bh_zero_eq
-        } else {
-            m_accretor
-        };
-        let m_ratio =
-            m_accretor.min(6.0_f64.sqrt() * eq_mass) / (3.0 * eq_mass);
+        // `binary_mdot.o:0x296d` (`minsd 0xc70(%rax,%rdx,8), %xmm0`):
+        // `sqrt(6.0) * eq_initial_bh_mass` in `%xmm0` (DST), `b% m(b% a_i)` in SRC.
+        let m_ratio = f_min_mesa(6.0_f64.sqrt() * m_bh_zero_eq, m_accretor)
+            / (3.0 * m_bh_zero_eq);
         1.0 - (1.0 - pow2(m_ratio)).sqrt()
     }
 }
@@ -217,7 +222,7 @@ pub fn eval_point_mass_edd_and_retention(
     let fixed_xfer_fraction = 1.0 - alpha - beta - delta;
     let actual_mtransfer_rate =
         mtransfer_rate * fixed_xfer_fraction + mdot_wind_transfer_donor;
-    let mut mdot_acc_raw = (-actual_mtransfer_rate).max(0.0);
+    let mut mdot_acc_raw = -actual_mtransfer_rate;
     if limit_retention_by_mdot_edd && mdot_acc_raw > mdot_edd {
         mdot_acc_raw = mdot_edd;
     }
@@ -264,7 +269,9 @@ pub fn eval_tout_wind_enhancement(
     rl_star: f64,
     b_wind: f64,
 ) -> f64 {
-    1.0 + b_wind * pow6(r_star / rl_star.max(1.0)).min(pow6(0.5))
+    // `binary_wind.o:0x2eb` (`minsd (%rsp), %xmm0`): `pow6(0.5)` in `%xmm0` (DST),
+    // `pow6(r_star / rl_star)` in `(%rsp)` (SRC).
+    1.0 + b_wind * f_min_mesa(pow6(0.5), pow6(r_star / rl_star))
 }
 
 /// Evaluates orbit-averaged Tout & Eggleton (1988, MNRAS 231, 823 Eq. 2) tidally
@@ -288,7 +295,9 @@ pub fn eval_tout_wind_enhancement_orbit_averaged(
     let mut dm = 0.0_f64;
     for i in 0..n {
         let rl_d = one_m_e2 / (1.0 + eccentricity * cos(theta_co[i])) * rl_star;
-        let r_rl = pow6(r_star / rl_d.max(1.0)).min(cap);
+        // `binary_wind.o:0x2eb` (`minsd (%rsp), %xmm0`): `cap = pow6(0.5)` in
+        // `%xmm0` (DST), `pow6(r_star / rl_d)` in `(%rsp)` (SRC).
+        let r_rl = f_min_mesa(cap, pow6(r_star / rl_d));
         let mdot_i = mstar_dot * (1.0 + b_wind * r_rl);
         if i > 0 {
             dm += 0.5 * (mdot_prev + mdot_i) * (time_co[i] - time_co[i - 1]);
@@ -314,17 +323,15 @@ pub fn eval_bondi_hoyle_wind_fraction(
     beta_bh: f64,
     max_frac: f64,
 ) -> f64 {
-    if separation <= 0.0 || r_donor <= 0.0 || m_donor <= 0.0 || beta_bh <= 0.0 {
-        return 0.0;
-    }
     let v_orb = (STANDARD_CGRAV * (m_donor + m_accretor) / separation).sqrt();
     let v_wind = (2.0 * beta_bh * STANDARD_CGRAV * m_donor / r_donor).sqrt();
-    let raw = alpha_bh
-        / pow2(separation)
-        / (2.0 * (1.0 - pow2(eccentricity)).max(1.0e-12).sqrt())
-        * pow2(STANDARD_CGRAV * m_accretor / pow2(v_wind))
-        * pow(1.0 + pow2(v_orb / v_wind), -1.5);
-    raw.clamp(0.0, max_frac)
+    let raw =
+        alpha_bh / pow2(separation) / (2.0 * (1.0 - pow2(eccentricity)).sqrt())
+            * pow2(STANDARD_CGRAV * m_accretor / pow2(v_wind))
+            * pow(1.0 + pow2(v_orb / v_wind), -1.5);
+    // `binary_wind.o:0x740` (`minsd 0x28(%rsp), %xmm0`): `raw` in `%xmm0` (DST),
+    // `max_xfer` in `0x28(%rsp)` (SRC).
+    f_min_mesa(raw, max_frac)
 }
 
 /// Evaluates the specific angular momentum $j_{\mathrm{acc}}$ ($\mathrm{cm^2\,s^{-1}}$)
@@ -340,17 +347,13 @@ pub fn eval_accreted_material_j(
     r_accretor: f64,
     separation: f64,
 ) -> (f64, i32) {
-    let q = (m_accretor / m_donor.max(1.0e-99)).clamp(0.0667, 15.0);
+    // `binary_mdot.o:0x55f..0x567` (`maxsd .LC15(0.0667), %xmm0(q)` then
+    // `minsd .LC16(15.0), %xmm0`).
+    let q = f_min_mesa(f_max_mesa(m_accretor / m_donor, 0.0667), 15.0);
     let r_min = 0.0425 * separation * pow(q + q * q, 0.25);
     if r_accretor < r_min {
-        (
-            (STANDARD_CGRAV * m_accretor * r_accretor.max(0.0)).sqrt(),
-            2,
-        )
+        ((STANDARD_CGRAV * m_accretor * r_accretor).sqrt(), 2)
     } else {
-        (
-            (STANDARD_CGRAV * m_accretor * 1.7 * r_min.max(0.0)).sqrt(),
-            1,
-        )
+        ((STANDARD_CGRAV * m_accretor * 1.7 * r_min).sqrt(), 1)
     }
 }

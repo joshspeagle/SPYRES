@@ -2,7 +2,7 @@
 //! Coupled RLOF/wind/Eddington mass-transfer accounting and accretion
 //! composition transfer (`binary/private/binary_mdot.f90:428-1021`).
 
-use spyres_const::{MSUN, RSUN, SECYER};
+use spyres_const::{MSUN, RSUN, SECYER, STANDARD_CGRAV};
 use spyres_star::{
     cached_photosphere_info, surface_avg_x_by_name, StarError, StarModel,
 };
@@ -47,6 +47,12 @@ pub struct CoupledMdotAccounting {
     pub retained_accretion_rate: f64,
     /// Specific angular momentum of accreted material $j_{\mathrm{acc}}$ ($\mathrm{cm^2\,s^{-1}}$).
     pub accreted_material_j: f64,
+    /// Accretion stream mode (`b% accretion_mode`: `0`, `1` ballistic, `2` Keplerian disk).
+    #[serde(default)]
+    pub accretion_mode: i64,
+    /// Ratio `b% acc_am_div_kep_am = accreted_material_j / j_kep` (`binary/private/binary_mdot.f90:980-981`).
+    #[serde(default)]
+    pub acc_am_div_kep_am: f64,
     /// Point-mass Eddington accretion limit $\dot{M}_{\mathrm{Edd}}$ ($\mathrm{g\,s^{-1}}$).
     pub mdot_edd: f64,
     /// Point-mass radiative efficiency $\eta$.
@@ -95,16 +101,20 @@ pub fn set_accretion_composition(
             src.species
         )));
     }
+    if src.aux.xa_removed.len() < src.species {
+        return Err(StarError::InvalidInput(format!(
+            "set_accretion_composition: source star xa_removed length {} < \
+             species {}",
+            src.aux.xa_removed.len(),
+            src.species
+        )));
+    }
     dst.controls.accrete_same_as_surface = false;
     dst.controls.accrete_given_mass_fractions = true;
     dst.controls.mix_wind.num_accretion_species = src.species;
     dst.controls.accretion_species_id = src.iso_names[..src.species].to_vec();
     dst.controls.accretion_species_xa =
-        if src.aux.xa_removed.len() >= src.species {
-            src.aux.xa_removed[..src.species].to_vec()
-        } else {
-            vec![0.0; src.species]
-        };
+        src.aux.xa_removed[..src.species].to_vec();
     Ok(())
 }
 
@@ -200,7 +210,7 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
     let mtransfer_rate = if ignore_rlof {
         0.0
     } else {
-        trial_mtransfer_rate.min(0.0)
+        trial_mtransfer_rate
     };
     let (
         enh_d,
@@ -375,15 +385,21 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
             // `binary/private/binary_mdot.f90:552-560`: upstream updates
             // `s_accretor% mstar_dot` directly without touching `mass_change`.
             acc.mstar_dot = acc_net_mdot;
-            out.accreted_material_j = if ctrl.do_j_accretion {
+            let (j_acc, acc_mode, acc_ratio) = if ctrl.do_j_accretion {
                 let r_a_phot = match r_a_phot_opt {
                     Some(r) => r,
                     None => star_photosphere_radius_cm(acc)?,
                 };
-                eval_accreted_material_j(m_d, m_a, r_a_phot, separation).0
+                let (j_acc, mode) =
+                    eval_accreted_material_j(m_d, m_a, r_a_phot, separation);
+                let j_kep = (STANDARD_CGRAV * m_a * r_a_phot).sqrt();
+                (j_acc, i64::from(mode), j_acc / j_kep)
             } else {
-                0.0
+                (0.0, 0_i64, 0.0)
             };
+            out.accreted_material_j = j_acc;
+            out.accretion_mode = acc_mode;
+            out.acc_am_div_kep_am = acc_ratio;
             // `run_binary_support.f90:261-263` & `binary_mdot.f90:562-572`:
             // apply `do_j_accretion` unconditionally across net `mstar_dot`.
             acc.controls.mix_wind.use_accreted_material_j = ctrl.do_j_accretion;
@@ -527,13 +543,19 @@ pub fn blend_explicit_mdot(
     cur_mdot_frac: f64,
     max_explicit_abs_mdot_msun_yr: f64,
 ) -> f64 {
-    let w = cur_mdot_frac.clamp(0.0, 1.0);
-    // `binary/private/binary_evolve.f90:439-445`: zero positive `new_mdot`
-    // before blending `cur_mdot_frac*mtransfer_rate + (1-cur_mdot_frac)*new_mdot`.
-    let clamped_explicit = explicit_mdot.min(0.0);
-    let blended = prev_mdot * w + clamped_explicit * (1.0 - w);
-    let cap_cgs = max_explicit_abs_mdot_msun_yr.max(0.0) * (MSUN / SECYER);
-    blended.min(0.0).max(-cap_cgs)
+    // `binary/private/binary_evolve.f90:439-446`.
+    let clamped_explicit = if explicit_mdot > 0.0 {
+        0.0
+    } else {
+        explicit_mdot
+    };
+    let blended =
+        prev_mdot * cur_mdot_frac + (1.0 - cur_mdot_frac) * clamped_explicit;
+    if -blended / (MSUN / SECYER) > max_explicit_abs_mdot_msun_yr {
+        -max_explicit_abs_mdot_msun_yr * MSUN / SECYER
+    } else {
+        blended
+    }
 }
 
 /// Returns whether stellar hard timestep limits are suppressed on `star`

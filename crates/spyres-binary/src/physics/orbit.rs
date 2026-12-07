@@ -138,7 +138,7 @@ pub fn build_anomaly_grid(
     let n = anomaly_steps.max(2);
     let mut theta_co = Vec::with_capacity(n);
     let mut time_co = Vec::with_capacity(n);
-    let e = eccentricity.clamp(0.0, 0.9999_9999);
+    let e = eccentricity;
     let sqrt_factor = ((1.0 - e) / (1.0 + e)).sqrt();
     let e_sqrt_1me2 = e * (1.0 - e * e).sqrt();
 

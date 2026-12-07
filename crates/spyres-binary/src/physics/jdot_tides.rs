@@ -7,6 +7,7 @@
 //! Corresponds to `binary/private/binary_jdot.f90`, `binary_tides.f90`, and
 //! `binary_edot.f90`.
 
+use spyres_autodiff::f_min_mesa;
 use spyres_const::{
     MixingType, CLIGHT, MSUN, ONE_THIRD, PI, RSUN, SECYER, STANDARD_CGRAV,
 };
@@ -417,18 +418,17 @@ pub fn eval_k_div_t_convective(
 ) -> f64 {
     let inner = m_env_msun * r_env_rsun * (r_phot_rsun - r_env_rsun / 2.0)
         / 3.0
-        / l_phot_lsun.max(1.0e-30);
-    if inner <= 0.0 {
-        return 0.0;
-    }
+        / l_phot_lsun;
     let tau_conv = 0.431 * pow(inner, ONE_THIRD) * SECYER;
     let f_conv = if 1.0 / period_sec == omega_surf / (2.0 * PI) {
         1.0
     } else {
         let p_tid = 1.0 / (1.0 / period_sec - omega_surf / (2.0 * PI)).abs();
-        1.0_f64.min(pow(p_tid / (2.0 * tau_conv), tidal_reduction))
+        // `binary_tides.o:0x2d5` (`minsd %xmm0, %xmm2`): `1.0` in `%xmm2` (DST),
+        // `pow(...)` in `%xmm0` (SRC).
+        f_min_mesa(1.0, pow(p_tid / (2.0 * tau_conv), tidal_reduction))
     };
-    2.0 / 21.0 * f_conv / tau_conv * m_env_msun / m_star_msun.max(1.0e-30)
+    2.0 / 21.0 * f_conv / tau_conv * m_env_msun / m_star_msun
 }
 
 /// Evaluates the radiative-envelope dynamical tide coupling ratio $(k/T)_{\mathrm{rad}}$
@@ -441,12 +441,7 @@ pub fn eval_k_div_t_radiative(
     r_phot: f64,
     separation: f64,
 ) -> f64 {
-    eval_k_div_t_radiative_q(
-        m_star,
-        m_companion / m_star.max(1.0e-30),
-        r_phot,
-        separation,
-    )
+    eval_k_div_t_radiative_q(m_star, m_companion / m_star, r_phot, separation)
 }
 
 /// The mass ratio that upstream's tidal routines use for one component:
@@ -499,10 +494,9 @@ pub fn eval_tsync(
 ) -> f64 {
     let inv_tsync = 3.0
         * k_div_t
-        * (q_companion_over_star * q_companion_over_star
-            / r_gyr_sq.max(1.0e-99))
-        * pow6(r_phot / separation.max(1.0));
-    (1.0 / inv_tsync.max(1.0e-99)) / f_tid
+        * (q_companion_over_star * q_companion_over_star / r_gyr_sq)
+        * pow6(r_phot / separation);
+    (1.0 / inv_tsync) / f_tid
 }
 
 /// Evaluates the Hut (1981, Eq. 10) / Hurley et al. (2002, Eq. 29) tidal
@@ -523,7 +517,7 @@ pub fn eval_edot_tidal_hut(
 ) -> f64 {
     eval_edot_tidal_hut_q(
         k_div_t,
-        m_companion / m_star.max(1.0e-30),
+        m_companion / m_star,
         r_phot,
         separation,
         eccentricity,
@@ -549,9 +543,6 @@ pub fn eval_edot_tidal_hut_q(
     period: f64,
     f_tid: f64,
 ) -> f64 {
-    if eccentricity <= 0.0 {
-        return 0.0;
-    }
     let omega_sync = 2.0 * PI / period;
     let one_m_e2 = 1.0 - pow2(eccentricity);
     let mut edot_tidal = -27.0

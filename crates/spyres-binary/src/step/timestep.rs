@@ -4,6 +4,7 @@
 //!
 //! Corresponds to `binary/private/binary_timestep.f90:33-322`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{MSUN, RSUN, SECYER};
 use spyres_math::{exp10, log10};
 use spyres_star::StarError;
@@ -255,13 +256,15 @@ pub fn binary_pick_next_timestep(
     }
 
     if ctrl.fm > 0.0 {
-        let rm = (env_change / ctrl.env_donor.max(ctrl.fm_limit)).abs();
+        // `binary_timestep.o:0x1e2` (`maxsd 0x21b8(%rbx), %xmm1`): `env` DST, `fm_limit` SRC.
+        let rm = (env_change / f_max_mesa(ctrl.env_donor, ctrl.fm_limit)).abs();
         dtm = limit_dt(rm, ctrl.fm);
     }
 
     if ctrl.fr > 0.0 {
+        // `binary_timestep.o:0x26c` (`maxsd %xmm10, %xmm7`).
         let rr_d = (rel_gap_change_d
-            / ctrl.rl_relative_gap[0].abs().max(ctrl.fr_limit))
+            / f_max_mesa(ctrl.rl_relative_gap[0].abs(), ctrl.fr_limit))
         .abs();
         let dtr_d = limit_dt(rr_d, ctrl.fr);
         let rel_gap_change_a = if ctrl.rl_relative_gap_old[1] == 0.0 {
@@ -269,10 +272,12 @@ pub fn binary_pick_next_timestep(
         } else {
             ctrl.rl_relative_gap_old[1] - ctrl.rl_relative_gap[1]
         };
+        // `binary_timestep.o:0x2c9` (`maxsd %xmm10, %xmm8`).
         let rr_a = (rel_gap_change_a
-            / ctrl.rl_relative_gap[1].abs().max(ctrl.fr_limit))
+            / f_max_mesa(ctrl.rl_relative_gap[1].abs(), ctrl.fr_limit))
         .abs();
-        dtr = dtr_d.min(limit_dt(rr_a, ctrl.fr));
+        // `binary_timestep.o:0x331` (`minpd %xmm7, %xmm1`): `dtr_a` DST, `dtr_d` SRC.
+        dtr = f_min_mesa(limit_dt(rr_a, ctrl.fr), dtr_d);
     }
     if dtr < ctrl.fr_dt_limit {
         dtr = ctrl.fr_dt_limit;
@@ -284,7 +289,9 @@ pub fn binary_pick_next_timestep(
     }
 
     if ctrl.fe > 0.0 {
-        let re = (e_change / ctrl.eccentricity.max(ctrl.fe_limit)).abs();
+        // `binary_timestep.o:0x3c8` (`maxsd 0x21c8(%rbx), %xmm10`): `eccentricity` DST, `fe_limit` SRC.
+        let re =
+            (e_change / f_max_mesa(ctrl.eccentricity, ctrl.fe_limit)).abs();
         dte = limit_dt(re, ctrl.fe);
     }
 
@@ -294,10 +301,15 @@ pub fn binary_pick_next_timestep(
         let rdm_d = (ctrl.m[0] - ctrl.m_old[0]).abs() / ctrl.m_old[0];
         dtdm = limit_dt(rdm_d, ctrl.fdm);
         let rdm_a = (ctrl.m[1] - ctrl.m_old[1]).abs() / ctrl.m_old[1];
-        dtdm = dtdm.min(limit_dt(rdm_a, ctrl.fdm));
+        // `binary_timestep.o:0x4d5` (`minpd %xmm9, %xmm8`): `dtdm_a` DST, `dtdm_d` SRC.
+        dtdm = f_min_mesa(limit_dt(rdm_a, ctrl.fdm), dtdm);
     }
 
-    let dt_set_raw = dtm.min(dtr).min(dtj).min(dta).min(dte).min(dtdm);
+    // `binary_timestep.o:0x4de..0x4f7`: pair reduction order.
+    let dt_set_raw = f_min_mesa(
+        f_min_mesa(f_min_mesa(dtr, dtj), dtdm),
+        f_min_mesa(f_min_mesa(dte, dtm), dta),
+    );
     let reason = if dt_set_raw == dtm {
         B_TLIM_ENV
     } else if dt_set_raw == dtr {
@@ -315,7 +327,8 @@ pub fn binary_pick_next_timestep(
             "Something wrong in binary timestep (binary_timestep.f90:280)",
         )));
     };
-    let dt_set_yr = dt_set_raw.max(1.0e-7);
+    // `binary_timestep.o:0x539` (`maxsd %xmm0, %xmm2`): `1e-7` DST, `set_dt` SRC.
+    let dt_set_yr = f_max_mesa(1.0e-7, dt_set_raw);
 
     let f_soft = ctrl.dt_softening_factor;
     let max_timestep_new = exp10(
@@ -355,14 +368,14 @@ pub fn check_binary_hard_limits(
         }
     }
     if ctrl.fm > 0.0 && fm_hard > 0.0 {
-        let rm = (env_change / ctrl.env_donor.max(ctrl.fm_limit)).abs();
+        let rm = (env_change / f_max_mesa(ctrl.env_donor, ctrl.fm_limit)).abs();
         if rm > fm_hard * c_dt {
             return Some(BinaryHardLimitViolation::FmHard);
         }
     }
     if ctrl.fr > 0.0 && fr_hard > 0.0 {
         let rr_d = (rel_gap_change_d
-            / ctrl.rl_relative_gap[0].abs().max(ctrl.fr_limit))
+            / f_max_mesa(ctrl.rl_relative_gap[0].abs(), ctrl.fr_limit))
         .abs();
         if rr_d > fr_hard * c_dt {
             return Some(BinaryHardLimitViolation::FrHardDonor);
@@ -373,7 +386,7 @@ pub fn check_binary_hard_limits(
             ctrl.rl_relative_gap_old[1] - ctrl.rl_relative_gap[1]
         };
         let rr_a = (rel_gap_change_a
-            / ctrl.rl_relative_gap[1].abs().max(ctrl.fr_limit))
+            / f_max_mesa(ctrl.rl_relative_gap[1].abs(), ctrl.fr_limit))
         .abs();
         if rr_a > fr_hard * c_dt {
             return Some(BinaryHardLimitViolation::FrHardAccretor);
@@ -386,7 +399,8 @@ pub fn check_binary_hard_limits(
         }
     }
     if ctrl.fe > 0.0 && fe_hard > 0.0 {
-        let re = (e_change / ctrl.eccentricity.max(ctrl.fe_limit)).abs();
+        let re =
+            (e_change / f_max_mesa(ctrl.eccentricity, ctrl.fe_limit)).abs();
         if re > fe_hard * c_dt {
             return Some(BinaryHardLimitViolation::FeHard);
         }

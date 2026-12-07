@@ -74,7 +74,7 @@ impl BinaryInlistControls {
         Ok(out)
     }
 
-    fn validate_values(&mut self) -> Result<(), StarError> {
+    pub(crate) fn validate_values(&mut self) -> Result<(), StarError> {
         ensure_no_unported_binary_driver_controls(self, false)?;
         if !self.initial_bh_spin.is_finite() {
             return Err(StarError::InvalidInput(format!(
@@ -83,8 +83,13 @@ impl BinaryInlistControls {
             )));
         }
         // Upstream `binary/private/binary_evolve.f90:144-150` warns and clamps
-        // `initial_bh_spin` to `[0, 1]` (exercised by `wind_fed_bhhmxb`).
-        self.initial_bh_spin = self.initial_bh_spin.clamp(0.0, 1.0);
+        // `initial_bh_spin` to `[0, 1]` using explicit inequalities.
+        #[allow(clippy::manual_clamp)]
+        if self.initial_bh_spin < 0.0 {
+            self.initial_bh_spin = 0.0;
+        } else if self.initial_bh_spin > 1.0 {
+            self.initial_bh_spin = 1.0;
+        }
         if !self.m1_msun.is_finite() || self.m1_msun <= 0.0 {
             return Err(StarError::InvalidInput(format!(
                 "invalid '&binary_controls::m1' = {} (must be > 0)",

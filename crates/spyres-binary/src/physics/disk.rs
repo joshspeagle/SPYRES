@@ -4,6 +4,7 @@
 //!
 //! Corresponds to `binary/private/binary_disk.f90:43-316`.
 
+use spyres_autodiff::f_min_mesa;
 use spyres_const::{
     BOLTZM, CLIGHT, CRAD, MP, MSUN, ONE_THIRD, PI, PI2, RSUN, SECYER,
     STANDARD_CGRAV, TWO_THIRDS,
@@ -214,7 +215,9 @@ pub fn eval_l2_mass_loss_fraction(
     let t_max = pow(FOUR_TWENTYSEVENTHS / (c1 * c1 * c2), ONE_NINTH);
     for i in 0..N_THE {
         let the = the_grid[i];
-        let t_left = 0.1 * ((the * the) / c2).min(t_max);
+        // `binary_disk.o:0xae5` (`minsd 0x40(%rsp), %xmm2`): `(the*the)/c2` in
+        // `%xmm2` (DST), `t_max` in `0x40(%rsp)` (SRC).
+        let t_left = 0.1 * f_min_mesa((the * the) / c2, t_max);
         let f1_left = f1_the_t_fl2(the, t_left, 0.0, c1, c2);
         let t_mid = bisect_rel(t_left, t_max, f1_left, TOL, |t| {
             f1_the_t_fl2(the, t, 0.0, c1, c2)

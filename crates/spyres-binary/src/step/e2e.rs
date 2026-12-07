@@ -467,7 +467,11 @@ pub fn run_binary_test_suite_case_with_extras(
 
     let mut dt_next = match &bin.companion {
         BinaryCompanion::PointMass { .. } => bin.donor.dt_next,
-        BinaryCompanion::Star(s2) => bin.donor.dt_next.min(s2.dt_next),
+        // `binary/private/binary_timestep.f90:54-62` (`binary_timestep.o:0xe6e`):
+        // `minsd %xmm1(s1% dt_next), %xmm2(s2% dt_next)`.
+        BinaryCompanion::Star(s2) => {
+            spyres_autodiff::f_min_mesa(s2.dt_next, bin.donor.dt_next)
+        }
     };
     if !dt_next.is_finite() || dt_next <= 0.0 {
         return Err(StarError::InvalidInput(format!(
@@ -488,7 +492,9 @@ pub fn run_binary_test_suite_case_with_extras(
             // takes the stars' `dt_next` after `extend_net` divided it by 5.
             let star_min = match &bin.companion {
                 BinaryCompanion::PointMass { .. } => bin.donor.dt_next,
-                BinaryCompanion::Star(s2) => bin.donor.dt_next.min(s2.dt_next),
+                BinaryCompanion::Star(s2) => {
+                    spyres_autodiff::f_min_mesa(s2.dt_next, bin.donor.dt_next)
+                }
             };
             dt_next = if bin.max_timestep_sec <= star_min {
                 bin.max_timestep_sec

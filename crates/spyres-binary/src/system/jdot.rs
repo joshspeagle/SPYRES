@@ -123,13 +123,13 @@ pub fn eval_gated_jdot(
     let old_mb = *using_jdot_mb;
     let mut cf = ctrl.max_change_factor;
     let am_rem_d = if donor.mstar_dot < 0.0 {
-        (-donor.mstar_dot * dt).max(0.0) * j_surf_pre_donor
+        (-donor.mstar_dot * dt) * j_surf_pre_donor
     } else {
         0.0
     };
     let am_rem_a = accretor_star.map_or(0.0, |acc| {
         if acc.mstar_dot < 0.0 {
-            (-acc.mstar_dot * dt).max(0.0) * j_surf_pre_accretor
+            (-acc.mstar_dot * dt) * j_surf_pre_accretor
         } else {
             0.0
         }

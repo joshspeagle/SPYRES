@@ -2,6 +2,7 @@
 //! Coupled `BinarySystem::step` / `BinarySystem::try_step` explicit and
 //! implicit RLOF trial loop (`binary/private/run_binary_support.f90:385-660`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_star::state::star_utils::set_rho_to_dm_div_dv_for_new_step;
 use spyres_star::{remesh_star_before_step, StarError};
 
@@ -123,7 +124,7 @@ impl BinarySystem {
         extras: &mut dyn BinaryExtras,
     ) -> (f64, i32) {
         self.try_step_with_extras(dt, extras)
-            .unwrap_or((0.5 * dt.max(1.0), B_TLIM_COMP))
+            .unwrap_or((0.5 * f_max_mesa(dt, 1.0), B_TLIM_COMP))
     }
 
     /// Advances the coupled binary system by one timestep `dt` (s) using [`DefaultBinaryExtras`],
@@ -171,8 +172,10 @@ impl BinarySystem {
             BinaryCompanion::PointMass { .. } => 0.0,
             BinaryCompanion::Star(s2) => s2.controls.min_timestep_limit,
         };
-        let dt_floor =
-            self.donor.controls.min_timestep_limit.max(s2_min).max(0.0);
+        let dt_floor = f_max_mesa(
+            f_max_mesa(self.donor.controls.min_timestep_limit, s2_min),
+            0.0,
+        );
         let retry_factor_base =
             self.donor.controls.ts_stop.timestep_factor_for_retries;
         if !(retry_factor_base.is_finite()
@@ -196,7 +199,7 @@ impl BinarySystem {
                     "CutDt hit dt_floor ({dt_cut:.3e} s < {dt_floor:.3e} s)"
                 )));
                 }
-                let next_dt = dt_cut.max(dt_floor);
+                let next_dt = f_max_mesa(dt_cut, dt_floor);
                 if next_dt >= 0.999_999 * cur_dt {
                     return Err(StarError::ConvergenceFailure(format!(
                     "CutDt stalled at dt ({next_dt:.3e} s >= {cur_dt:.3e} s)"
@@ -205,7 +208,7 @@ impl BinarySystem {
                 Ok(next_dt)
             };
 
-        let mut dt_try = dt.min(self.max_timestep_sec);
+        let mut dt_try = f_min_mesa(dt, self.max_timestep_sec);
         if dt_try <= 0.0 || (dt_floor > 0.0 && dt_try < dt_floor) {
             return Err(StarError::ConvergenceFailure(format!(
                 "initial binary dt ({dt_try:.3e} s) is non-positive or below min_timestep_limit ({dt_floor:.3e} s)"
@@ -1060,7 +1063,7 @@ impl BinarySystem {
                     m_exp,
                     self.rl_relative_gap[0],
                     self.rl_relative_gap[1],
-                    m_a / m_d.max(1.0),
+                    m_a / m_d,
                     RloIterReportContext {
                         model_number: self.model_number,
                         donor_i: self.donor_i,
@@ -1093,7 +1096,7 @@ impl BinarySystem {
 
                 let mut decision = match act {
                     ImplicitStepAction::Converged(m_conv) => {
-                        self.mtransfer_rate = m_conv.min(0.0);
+                        self.mtransfer_rate = m_conv;
                         self.donor_started_implicit_wind = false;
                         TrialDecision::KeepGoing
                     }

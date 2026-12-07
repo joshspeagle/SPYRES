@@ -15,7 +15,9 @@ use crate::physics::orbit::{
 use crate::step::extras::{BinaryExtras, BinaryExtrasAction};
 use crate::step::irradiation::refresh_star_irradiation_heat;
 use crate::step::timestep::{BinaryTimestepControls, B_TLIM_COMP};
-use crate::system::edot::{eval_coupled_edot_breakdown, EdotBreakdown};
+use crate::system::edot::{
+    eval_coupled_edot_breakdown_with_twins, EdotBreakdown,
+};
 use crate::system::jdot::{
     eval_star_spin_j, star_photosphere_radius_cm, total_angular_momentum_old,
 };
@@ -64,6 +66,8 @@ pub(crate) struct SavedAccretorTrial {
     am_rem_a: f64,
     mdot_wind_intrinsic_a: f64,
     accreted_material_j: f64,
+    accretion_mode: i64,
+    acc_am_div_kep_am: f64,
     component_mdot_a: f64,
 }
 
@@ -287,10 +291,10 @@ impl BinarySystem {
                 m_bh_zero_eq_g,
                 ..
             } => {
-                let eq_m = if self.eq_initial_bh_mass > 0.0 {
-                    self.eq_initial_bh_mass
-                } else {
+                let eq_m = if self.eq_initial_bh_mass == 0.0 {
                     *m_bh_zero_eq_g
+                } else {
+                    self.eq_initial_bh_mass
                 };
                 Some((*mass_g, eq_m))
             }
@@ -337,6 +341,8 @@ impl BinarySystem {
         if let Some(saved) = saved_acc_part1 {
             acct.mdot_wind_intrinsic[1] = saved.mdot_wind_intrinsic_a;
             acct.accreted_material_j = saved.accreted_material_j;
+            acct.accretion_mode = saved.accretion_mode;
+            acct.acc_am_div_kep_am = saved.acc_am_div_kep_am;
             acct.component_mdot[1] = saved.component_mdot_a;
             if let BinaryCompanion::Star(ref s2) = self.companion {
                 acct.mdot_system_wind[1] = s2.mstar_dot
@@ -671,7 +677,7 @@ impl BinarySystem {
                 BinaryCompanion::PointMass { .. } => None,
                 BinaryCompanion::Star(s2) => Some(&**s2),
             };
-            let eb = eval_coupled_edot_breakdown(
+            let eb = eval_coupled_edot_breakdown_with_twins(
                 &self.controls,
                 &self.donor,
                 acc_ref,
@@ -681,6 +687,7 @@ impl BinarySystem {
                 a_old,
                 p_old,
                 e_old,
+                self.model_twins_flag,
             )?;
             // `binary_evolve.f90:332-334`: same `time_step*secyer` product,
             // then two separate limit tests (not a clamp).
@@ -802,6 +809,8 @@ impl BinarySystem {
                 am_rem_a,
                 mdot_wind_intrinsic_a: self.last_mdot.mdot_wind_intrinsic[1],
                 accreted_material_j: self.last_mdot.accreted_material_j,
+                accretion_mode: self.last_mdot.accretion_mode,
+                acc_am_div_kep_am: self.last_mdot.acc_am_div_kep_am,
                 component_mdot_a: self.last_mdot.component_mdot[1],
             })
         };
@@ -853,11 +862,15 @@ impl BinarySystem {
         self.doing_first_model_of_run = false;
 
         // Next suggested timestep matches the next step's `set_star_timesteps`
-        // (`binary_timestep.f90:54-62`) after `extras.finish_step` may have
+        // (`binary/private/binary_timestep.f90:54-62`) after `extras.finish_step` may have
         // updated `max_timestep_sec` or a star's `dt_next`.
         let star_next = match &self.companion {
             BinaryCompanion::PointMass { .. } => self.donor.dt_next,
-            BinaryCompanion::Star(s2) => self.donor.dt_next.min(s2.dt_next),
+            // `binary/private/binary_timestep.f90:54-62` (`binary_timestep.o:0xe6e`):
+            // `minsd %xmm1(s1% dt_next), %xmm2(s2% dt_next)`.
+            BinaryCompanion::Star(s2) => {
+                spyres_autodiff::f_min_mesa(s2.dt_next, self.donor.dt_next)
+            }
         };
         let (next_dt, reason) = if self.max_timestep_sec <= star_next {
             (self.max_timestep_sec, self.dt_why_reason)

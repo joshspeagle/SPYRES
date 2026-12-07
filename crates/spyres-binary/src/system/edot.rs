@@ -76,9 +76,38 @@ pub fn eval_coupled_edot_breakdown(
     period: f64,
     eccentricity: f64,
 ) -> Result<EdotBreakdown, StarError> {
+    eval_coupled_edot_breakdown_with_twins(
+        ctrl,
+        donor,
+        accretor_star,
+        donor_i,
+        m_donor,
+        m_accretor,
+        separation,
+        period,
+        eccentricity,
+        false,
+    )
+}
+
+/// Evaluates `get_edot` (`binary/private/binary_edot.f90:33-182`) with
+/// `model_twins_flag` doubling `edot_tidal` (`binary/private/binary_edot.f90:141-143`).
+#[allow(clippy::too_many_arguments)]
+pub fn eval_coupled_edot_breakdown_with_twins(
+    ctrl: &BinaryInlistControls,
+    donor: &StarModel,
+    accretor_star: Option<&StarModel>,
+    donor_i: usize,
+    m_donor: f64,
+    m_accretor: f64,
+    separation: f64,
+    period: f64,
+    eccentricity: f64,
+    model_twins_flag: bool,
+) -> Result<EdotBreakdown, StarError> {
     validate_circ_type(&ctrl.circ_type_1)?;
     validate_circ_type(&ctrl.circ_type_2)?;
-    if eccentricity <= 0.0 {
+    if eccentricity == 0.0 {
         return Ok(EdotBreakdown::default());
     }
     // `#175` (`binary/private/binary_edot.f90:33-99`): upstream `get_edot`
@@ -90,58 +119,67 @@ pub fn eval_coupled_edot_breakdown(
         } else {
             (ctrl.circ_type_2.as_str(), ctrl.circ_type_1.as_str())
         };
-        let r_d_phot = star_photosphere_radius_cm(donor)?;
-        let omega_d = eval_surf_avg_rotation_info(donor).omega;
-        // `edot_tidal_Hut` and `k_div_T` form `qratio` from `b% m(b% a_i) /
-        // b% m(b% d_i)`, inverted for the accretor
-        // (`binary/private/binary_edot.f90:160-168`,
-        // `binary/private/binary_tides.f90:406-414`).
-        let q_d = upstream_tidal_qratio(m_donor, m_accretor, true);
-        let kt_d = eval_star_k_div_t(
-            donor,
-            m_donor,
-            circ_d,
-            ctrl.tidal_reduction,
-            q_d,
-            separation,
-            period,
-        )?;
-        // `#186` (`binary/private/binary_edot.f90:171-172`): `edot_tidal_Hut`
-        // multiplies by `b% Ftid_1` unconditionally on both component 1 and
-        // component 2 (ignoring `Ftid_2`), reproduced verbatim for MESA `26.4.1`.
-        let mut et = eval_edot_tidal_hut_q(
-            kt_d,
-            q_d,
-            r_d_phot,
-            separation,
-            eccentricity,
-            omega_d,
-            period,
-            ctrl.ftid_1,
-        );
-        if let Some(acc) = accretor_star {
-            let r_a_phot = star_photosphere_radius_cm(acc)?;
-            let omega_a = eval_surf_avg_rotation_info(acc).omega;
-            let q_a = upstream_tidal_qratio(m_donor, m_accretor, false);
-            let kt_a = eval_star_k_div_t(
-                acc,
-                m_accretor,
-                circ_a,
+        let mut et = if circ_d.eq_ignore_ascii_case("None") {
+            0.0
+        } else {
+            let r_d_phot = star_photosphere_radius_cm(donor)?;
+            let omega_d = eval_surf_avg_rotation_info(donor).omega;
+            // `edot_tidal_Hut` and `k_div_T` form `qratio` from `b% m(b% a_i) /
+            // b% m(b% d_i)`, inverted for the accretor
+            // (`binary/private/binary_edot.f90:160-168`,
+            // `binary/private/binary_tides.f90:406-414`).
+            let q_d = upstream_tidal_qratio(m_donor, m_accretor, true);
+            let kt_d = eval_star_k_div_t(
+                donor,
+                m_donor,
+                circ_d,
                 ctrl.tidal_reduction,
-                q_a,
+                q_d,
                 separation,
                 period,
             )?;
-            et += eval_edot_tidal_hut_q(
-                kt_a,
-                q_a,
-                r_a_phot,
+            // `#186` (`binary/private/binary_edot.f90:171-172`): `edot_tidal_Hut`
+            // multiplies by `b% Ftid_1` unconditionally on both component 1 and
+            // component 2 (ignoring `Ftid_2`), reproduced verbatim for MESA `26.4.1`.
+            eval_edot_tidal_hut_q(
+                kt_d,
+                q_d,
+                r_d_phot,
                 separation,
                 eccentricity,
-                omega_a,
+                omega_d,
                 period,
                 ctrl.ftid_1,
-            );
+            )
+        };
+        if let Some(acc) = accretor_star {
+            if !circ_a.eq_ignore_ascii_case("None") {
+                let r_a_phot = star_photosphere_radius_cm(acc)?;
+                let omega_a = eval_surf_avg_rotation_info(acc).omega;
+                let q_a = upstream_tidal_qratio(m_donor, m_accretor, false);
+                let kt_a = eval_star_k_div_t(
+                    acc,
+                    m_accretor,
+                    circ_a,
+                    ctrl.tidal_reduction,
+                    q_a,
+                    separation,
+                    period,
+                )?;
+                et += eval_edot_tidal_hut_q(
+                    kt_a,
+                    q_a,
+                    r_a_phot,
+                    separation,
+                    eccentricity,
+                    omega_a,
+                    period,
+                    ctrl.ftid_1,
+                );
+            }
+        }
+        if model_twins_flag {
+            et += et;
         }
         if et < -ctrl.max_abs_edot_tidal {
             -ctrl.max_abs_edot_tidal
