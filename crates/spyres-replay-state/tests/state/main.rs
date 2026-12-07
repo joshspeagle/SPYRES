@@ -34,10 +34,12 @@
 
 use std::io::Cursor;
 
+use spyres_replay::record::Value;
 use spyres_replay_state::{
-    access, replay, scorecard_tsv, split_name, Controls, FamilyReport, Report,
-    Slot, SCORECARD_HEADER,
+    access, field, replay, scorecard_tsv, split_name, Controls, FamilyReport,
+    Report, Slot, SCORECARD_HEADER,
 };
+use spyres_star::{StarControls, StarJobControls, StarModel};
 
 const SAMPLE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -76,8 +78,114 @@ fn assert_all_identical(r: &Report, fams: &[&str]) {
         let f = &r.families[*fam];
         assert!(f.calls > 0, "{fam}");
         assert_eq!(f.identical, f.calls, "{fam}: {:?}", differing(f));
-        assert_eq!((f.unpaired, f.hydrate_errors), (0, 0), "{fam}");
+        assert!(f.not_compared.is_empty(), "{fam}: {:?}", f.not_compared);
+        assert_eq!(
+            (
+                f.unpaired,
+                f.hydrate_errors,
+                f.compare_errors,
+                f.both_failed
+            ),
+            (0, 0, 0, 0),
+            "{fam}"
+        );
     }
+}
+
+/// Every compared field identical in every call; calls may still be
+/// partial (a written field without a counterpart, listed in the
+/// scorecard's `fields_not_compared`).
+fn assert_compared_fields_identical(r: &Report, fams: &[&str]) {
+    for fam in fams {
+        let f = &r.families[*fam];
+        assert!(f.calls > 0, "{fam}");
+        assert_eq!(f.differing(), 0, "{fam}: {:?}", differing(f));
+        assert_eq!(f.identical + f.partial, f.calls, "{fam}");
+        assert_eq!(
+            (
+                f.unpaired,
+                f.hydrate_errors,
+                f.compare_errors,
+                f.both_failed
+            ),
+            (0, 0, 0, 0),
+            "{fam}"
+        );
+    }
+}
+
+/// `sample` with column `field` of every `tag` record set to `value`.
+fn set_column(sample: &str, tag: &str, field: &str, value: &str) -> String {
+    edit_records(sample, tag, |schema, toks| {
+        let i = schema.iter().position(|f| *f == field).expect("field");
+        toks[i] = value.to_string();
+    })
+}
+
+/// `sample` with column `field` (`name:type`) appended to `tag`'s schema
+/// and records, holding `value`.
+fn add_column(sample: &str, tag: &str, field: &str, value: &str) -> String {
+    let with_schema = sample
+        .lines()
+        .map(|l| {
+            if l.starts_with(&format!("SCHEMA {tag} ")) {
+                format!("{l} {field}")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    edit_records(&with_schema, tag, |_, toks| toks.push(value.to_string()))
+}
+
+/// `sample` with column `old` of `tag`'s schema renamed `new`.
+fn rename_column(sample: &str, tag: &str, old: &str, new: &str) -> String {
+    sample
+        .lines()
+        .map(|l| {
+            if l.starts_with(&format!("SCHEMA {tag} ")) {
+                l.split(' ')
+                    .map(|w| match w.split_once(':') {
+                        Some((n, ty)) if n == old => format!("{new}:{ty}"),
+                        _ => w.to_string(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            } else {
+                l.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn edit_records(
+    sample: &str,
+    tag: &str,
+    mut edit: impl FnMut(&[&str], &mut Vec<String>),
+) -> String {
+    let mut schema: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for l in sample.lines() {
+        let mut words = l.split(' ');
+        let first = words.next().unwrap_or_default();
+        if first == "SCHEMA" && words.next() == Some(tag) {
+            schema = words
+                .map(|w| w.split(':').next().unwrap_or(w).to_string())
+                .collect();
+            out.push(l.to_string());
+        } else if first == tag {
+            let names: Vec<&str> = schema.iter().map(String::as_str).collect();
+            let mut toks: Vec<String> =
+                l.split(' ').skip(1).map(str::to_string).collect();
+            edit(&names, &mut toks);
+            out.push(format!("{tag} {}", toks.join(" ")));
+        } else {
+            out.push(l.to_string());
+        }
+    }
+    out.join("\n")
 }
 
 fn differing(f: &FamilyReport) -> Vec<&str> {
@@ -89,17 +197,27 @@ fn differing(f: &FamilyReport) -> Vec<&str> {
 }
 
 #[test]
-fn sample_routines_with_complete_counterparts_replay_bit_identically() {
+fn sample_routines_with_every_written_field_compared_replay_identically() {
     assert_all_identical(
         &run(&Controls::default()),
         &[
-            "STORE_EOS_FOR_CELL",
             "DO_NEU_FOR_CELL",
-            "DO1_MLT_2",
-            "CALC_PTOT_AD_TW",
             "GET_AREA_INFO_OPT_TIME_CENTER",
             "SET_ENERGY_EQN_SCAL",
             "GET_DKE_DT_DPE_DT",
+        ],
+    );
+}
+
+#[test]
+fn sample_routines_with_uncompared_written_fields_are_partial() {
+    let r = run(&Controls::default());
+    assert_compared_fields_identical(
+        &r,
+        &[
+            "STORE_EOS_FOR_CELL",
+            "DO1_MLT_2",
+            "CALC_PTOT_AD_TW",
             "EXPECTED_NON_HSE_TERM",
             "EVAL_DLNPDM_QHSE",
             "DO1_ENERGY_EQN",
@@ -109,11 +227,16 @@ fn sample_routines_with_complete_counterparts_replay_bit_identically() {
             "DO1_CHEM_EQNS",
         ],
     );
+    // DO1_ENERGY_EQN writes dedt and dL_dm, which have no counterpart.
+    let f = &r.families["DO1_ENERGY_EQN"];
+    assert_eq!((f.identical, f.partial), (0, f.calls));
+    assert_eq!(f.not_compared.get("dedt"), Some(&f.calls), "{f:?}");
+    assert_eq!(f.not_compared.get("dL_dm"), Some(&f.calls), "{f:?}");
 }
 
 #[test]
-fn wd_sample_eps_grav_switch_and_eps_grav_form_energy_replay_identically() {
-    assert_all_identical(
+fn wd_sample_eps_grav_switch_and_eps_grav_form_energy_compared_fields_match() {
+    assert_compared_fields_identical(
         &run_wd(&Controls::default()),
         &[
             "EVAL_EPS_GRAV_AND_PARTIALS",
@@ -125,9 +248,9 @@ fn wd_sample_eps_grav_switch_and_eps_grav_form_energy_replay_identically() {
 }
 
 #[test]
-fn u_flag_sample_equations_replay_identically() {
+fn u_flag_sample_equations_compared_fields_match() {
     let r = run_on(HSE_SAMPLE, &Controls::default());
-    assert_all_identical(
+    assert_compared_fields_identical(
         &r,
         &[
             "DO1_DENSITY_EQN",
@@ -150,8 +273,8 @@ fn u_flag_sample_equations_replay_identically() {
 }
 
 #[test]
-fn v_flag_sample_equations_replay_identically() {
-    assert_all_identical(
+fn v_flag_sample_equations_compared_fields_match() {
+    assert_compared_fields_identical(
         &run_on(GYRE_SAMPLE, &Controls::default()),
         &[
             "DO1_MOMENTUM_EQN",
@@ -179,7 +302,7 @@ fn v_flag_acceleration_without_xh_old_differs() {
     );
     let f = &r.families["EXPECTED_NON_HSE_TERM"];
     assert!(f.unhydrated_reads.contains_key("ln_t_old"), "{f:?}");
-    assert_eq!(f.identical, 0, "{f:?}");
+    assert_eq!(f.differing(), f.calls, "{f:?}");
 }
 
 #[test]
@@ -192,7 +315,7 @@ fn wd_energy_equation_without_its_form_flag_differs() {
         ..Controls::default()
     });
     let f = &r.families["DO1_ENERGY_EQN"];
-    assert_eq!(f.identical, 0, "{f:?}");
+    assert_eq!(f.differing(), f.calls, "{f:?}");
     assert!(f.fields["dblk"].differ > 0);
 }
 
@@ -257,7 +380,7 @@ fn scorecard_has_one_line_per_routine() {
     let r = run(&Controls::default());
     let tsv = scorecard_tsv(&r, "sample");
     let cols = SCORECARD_HEADER.split('\t').count();
-    assert_eq!(cols, 9);
+    assert_eq!(cols, 13);
     let rows: Vec<Vec<&str>> =
         tsv.lines().map(|l| l.split('\t').collect()).collect();
     assert_eq!(rows.len(), r.families.len() + r.unbound.len());
@@ -266,8 +389,111 @@ fn scorecard_has_one_line_per_routine() {
         .iter()
         .find(|c| c[1] == "DO1_ENERGY_EQN")
         .expect("energy row");
-    assert_eq!(energy[2], energy[3]);
-    assert_eq!(energy[8], "-");
+    // calls, identical, partial, differing.
+    assert_eq!(energy[3], "0");
+    assert_eq!(energy[2], energy[4]);
+    assert_eq!(energy[5], "0");
+    assert!(energy[11].split(',').any(|n| n == "dedt"), "{energy:?}");
+    assert_eq!(energy[12], "-");
+    let neu = rows
+        .iter()
+        .find(|c| c[1] == "DO_NEU_FOR_CELL")
+        .expect("neutrino row");
+    assert_eq!((neu[2], neu[11]), (neu[3], "-"));
+}
+
+#[test]
+fn exit_field_with_a_bad_slot_suffix_fails_the_call() {
+    let s = rename_column(
+        SAMPLE,
+        "SOUT_DO_NEU_FOR_CELL",
+        "non_nuc_neu",
+        "non_nuc_neu@q",
+    );
+    let f = &run_on(&s, &Controls::default()).families["DO_NEU_FOR_CELL"];
+    assert_eq!((f.compare_errors, f.differing()), (f.calls, f.calls));
+}
+
+#[test]
+fn exit_field_outside_a_single_cell_model_makes_the_call_partial() {
+    let s = rename_column(
+        SAMPLE,
+        "SOUT_DO_NEU_FOR_CELL",
+        "non_nuc_neu",
+        "non_nuc_neu@k+1",
+    );
+    let f = &run_on(&s, &Controls::default()).families["DO_NEU_FOR_CELL"];
+    assert_eq!((f.identical, f.partial), (0, f.calls), "{f:?}");
+    assert_eq!(f.not_compared.get("non_nuc_neu@k+1"), Some(&f.calls));
+}
+
+#[test]
+fn exit_column_of_the_wrong_shape_fails_the_call() {
+    // A scalar recorded under a whole-column name.
+    let s = rename_column(
+        SAMPLE,
+        "SOUT_DO_NEU_FOR_CELL",
+        "non_nuc_neu",
+        "non_nuc_neu@col",
+    );
+    let f = &run_on(&s, &Controls::default()).families["DO_NEU_FOR_CELL"];
+    assert_eq!((f.compare_errors, f.differing()), (f.calls, f.calls));
+}
+
+#[test]
+fn both_sides_failing_is_its_own_verdict() {
+    // eval_eps_grav_and_partials fails on dt <= 0 (SPYRES eps_grav_cell);
+    // MESA's exit record is given ierr = -1.
+    let s = set_column(
+        WD_SAMPLE,
+        "SIN_EVAL_EPS_GRAV_AND_PARTIALS",
+        "dt",
+        "0000000000000000",
+    );
+    let s = set_column(&s, "SOUT_EVAL_EPS_GRAV_AND_PARTIALS", "arg_ierr", "-1");
+    let f = &run_on(&s, &Controls::default()).families
+        ["EVAL_EPS_GRAV_AND_PARTIALS"];
+    assert_eq!((f.both_failed, f.identical, f.differing()), (f.calls, 0, 0));
+    assert_eq!(f.mesa_ierr, f.calls);
+}
+
+#[test]
+fn unwritten_integer_and_logical_outputs_missing_from_the_entry_differ() {
+    // do_neu writes neither MESA's 1-based `i_lnT` nor `doing_relax`; with
+    // the entry lacking them, the replay starts both away from MESA's
+    // exit value so the unwritten outputs differ.
+    let s = add_column(SAMPLE, "SOUT_DO_NEU_FOR_CELL", "i_lnT:i", "2");
+    let s = add_column(&s, "SOUT_DO_NEU_FOR_CELL", "doing_relax:l", "F");
+    let f = &run_on(&s, &Controls::default()).families["DO_NEU_FOR_CELL"];
+    for name in ["i_lnT", "doing_relax"] {
+        let t = &f.fields[name];
+        assert_eq!((t.differ, t.unwritten), (f.calls, f.calls), "{name}");
+    }
+}
+
+#[test]
+fn mesa_one_based_layout_index_hydrates_a_zero_based_slot() {
+    let fm = field("i_lnT").expect("i_lnT is mapped");
+    let mut m = StarModel::new(
+        1,
+        Vec::new(),
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    (fm.set)(&mut m, 0, &Value::Int(2)).expect("index 2 hydrates");
+    assert_eq!(m.layout.i_lnt, 1);
+    assert_eq!((fm.get)(&m, 0, 1), Value::Int(2));
+    assert!((fm.set)(&mut m, 0, &Value::Int(0)).is_err());
+}
+
+#[test]
+fn duplicated_entry_seq_is_a_format_error() {
+    let dup = SAMPLE
+        .lines()
+        .find(|l| l.starts_with("SIN_DO_NEU_FOR_CELL "))
+        .expect("entry record");
+    let s = SAMPLE.replacen(dup, &format!("{dup}\n{dup}"), 1);
+    assert!(replay(Cursor::new(s.as_str()), &Controls::default()).is_err());
 }
 
 #[test]
@@ -277,7 +503,7 @@ fn flipped_input_bit_is_reported() {
         ..Controls::default()
     });
     let f = &r.families["DO_NEU_FOR_CELL"];
-    assert!(f.identical < f.calls, "{:?}", differing(f));
+    assert!(f.differing() > 0, "{:?}", differing(f));
 }
 
 #[test]
@@ -325,7 +551,7 @@ fn dropped_neighbour_field_is_found_by_the_read_probe() {
         ..Controls::default()
     });
     let f = &r.families["EVAL_DLNPDM_QHSE"];
-    assert_eq!(f.identical, 0, "{f:?}");
+    assert_eq!(f.differing(), f.calls, "{f:?}");
     assert!(f.unhydrated_reads.contains_key("peos"), "{f:?}");
 }
 

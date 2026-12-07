@@ -14,7 +14,11 @@
 //! counterpart returns (dummy arguments, and solver arrays such as `equ`
 //! that a binding computes itself), with the exit record at exact bits.
 //! A field the counterpart leaves at its entry value where MESA changed it
-//! counts as unwritten. A read of a
+//! counts as unwritten. A call is identical only when every field MESA
+//! wrote was compared (or is a named exclusion, [`bindings::EXCLUDED`])
+//! and equal; a call whose compared fields are equal but which wrote a
+//! field the replay cannot compare is partial, and a call that failed in
+//! both MESA and SPYRES is counted apart. A read of a
 //! field the hydration did not set meets poison, which propagates into the
 //! outputs and is reported as such; a poisoned value that only enters a
 //! comparison does not propagate, which the read probe
@@ -142,8 +146,16 @@ pub struct FieldTally {
 pub struct FamilyReport {
     /// Calls replayed.
     pub calls: usize,
-    /// Calls with every compared field identical.
+    /// Calls whose every written exit field was compared (or is a named
+    /// exclusion, [`bindings::excluded`]) and identical.
     pub identical: usize,
+    /// Calls whose compared fields are all identical but that wrote at
+    /// least one exit field the replay could not compare
+    /// ([`FamilyReport::not_compared`]): never counted identical.
+    pub partial: usize,
+    /// Calls where MESA returned `ierr /= 0` and Rust an error: nothing is
+    /// compared, so neither identical nor differing.
+    pub both_failed: usize,
     /// Calls where Rust returned an error (with the first message).
     pub rust_errors: usize,
     /// First Rust error.
@@ -165,16 +177,39 @@ pub struct FamilyReport {
     /// call (changing them moved a compared output), with the number of
     /// probed calls.
     pub unhydrated_reads: BTreeMap<String, usize>,
+    /// Exit values that could not be compared because the capture is
+    /// malformed (bad slot suffix, column of the wrong shape), with the
+    /// first message; such a call is not identical.
+    pub compare_errors: usize,
+    /// First comparison error.
+    pub first_compare_error: Option<String>,
     /// Per written field.
     pub fields: BTreeMap<String, FieldTally>,
-    /// Written fields not compared (no counterpart).
-    pub not_compared: BTreeSet<String>,
+    /// Written exit fields not compared, with the calls that wrote them:
+    /// no counterpart (no field-map entry, no binding output), a cell
+    /// outside the replayed model, or an integer or logical output whose
+    /// Rust write could not be confirmed. Any of them makes a call
+    /// partial.
+    pub not_compared: BTreeMap<String, usize>,
+    /// Written exit fields left out on purpose, with the reason
+    /// ([`bindings::excluded`]).
+    pub excluded: BTreeMap<String, &'static str>,
     /// Read fields not hydrated (no counterpart).
     pub not_hydrated: BTreeSet<String>,
     /// Rust storages changed by the call that are not compared outputs.
     pub extra_writes: BTreeSet<String>,
     /// Entry records without an exit record.
     pub unpaired: usize,
+}
+
+impl FamilyReport {
+    /// Calls that are neither identical, partial nor both-failed: a field
+    /// differs, Rust and MESA disagree on failing, or an entry or exit
+    /// value could not be used.
+    #[must_use]
+    pub const fn differing(&self) -> usize {
+        self.calls - self.identical - self.partial - self.both_failed
+    }
 }
 
 /// Replay of a whole capture.
@@ -186,17 +221,24 @@ pub struct Report {
     pub unbound: BTreeMap<String, usize>,
     /// Capture lines by record tag.
     pub bytes_by_tag: BTreeMap<String, usize>,
+    /// Lines the state replay does not read, by tag: records of other
+    /// capture families (`EOS`, `LANES`, ...), `CONFIG` blocks other than
+    /// `EOS`, and `SCHEMA` lines of non-state families.
+    pub ignored_tags: BTreeMap<String, usize>,
 }
 
 /// Header of [`scorecard_tsv`].
 pub const SCORECARD_HEADER: &str = "capture\troutine\tcalls\tidentical\t\
-rust_errors\tunpaired\tfields_compared\tfields_differing\tfirst_mismatch";
+partial\tdiffering\tboth_failed\trust_errors\tunpaired\tfields_compared\t\
+fields_differing\tfields_not_compared\tfirst_mismatch";
 
 /// One tab-separated line per routine of `rep` (no header): the capture
-/// label, calls, identical calls, Rust errors, unpaired records, fields
-/// compared and differing, and the first mismatch (the field and call of
-/// the earliest differing exit record, else the first error, else `-`).
-/// Routines without a binding get `unbound` there.
+/// label, calls, the identical, partial, differing and both-failed calls,
+/// Rust errors, unpaired records, fields compared and differing, the
+/// written fields not compared (comma-separated, `-` for none), and the
+/// first mismatch (the field and call of the earliest differing exit
+/// record, else the first error, else `-`). Routines without a binding get
+/// `unbound` there.
 #[must_use]
 pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
     let mut out = String::new();
@@ -214,13 +256,24 @@ pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
                 )
             })
             .or_else(|| f.first_error.clone())
+            .or_else(|| f.first_hydrate_error.clone())
+            .or_else(|| f.first_compare_error.clone())
             .unwrap_or_else(|| "-".into());
+        let not_compared = if f.not_compared.is_empty() {
+            "-".to_string()
+        } else {
+            f.not_compared.keys().cloned().collect::<Vec<_>>().join(",")
+        };
         let differing = f.fields.values().filter(|t| t.differ > 0).count();
         let _ = writeln!(
             out,
-            "{capture}\t{fam}\t{}\t{}\t{}\t{}\t{}\t{differing}\t{}",
+            "{capture}\t{fam}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{differing}\t\
+             {not_compared}\t{}",
             f.calls,
             f.identical,
+            f.partial,
+            f.differing(),
+            f.both_failed,
             f.rust_errors,
             f.unpaired,
             f.fields.len(),
@@ -228,7 +281,10 @@ pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
         );
     }
     for (fam, n) in &rep.unbound {
-        let _ = writeln!(out, "{capture}\t{fam}\t{n}\t0\t0\t0\t0\t0\tunbound");
+        let _ = writeln!(
+            out,
+            "{capture}\t{fam}\t{n}\t0\t0\t0\t0\t0\t0\t0\t0\t-\tunbound"
+        );
     }
     out
 }
@@ -352,7 +408,7 @@ impl Layout {
                             })
                             .collect()
                     }
-                    Value::IntVec(xs) => {
+                    Value::IntVec(xs) if xs.len() == n => {
                         xs.iter().map(|&x| Value::Int(x)).collect()
                     }
                     Value::Missing => Vec::new(),
@@ -531,6 +587,24 @@ fn note_hydrate_error(rep: &mut FamilyReport, line: usize, msg: &str) {
     }
 }
 
+fn note_compare_error(rep: &mut FamilyReport, line: usize, msg: &str) {
+    rep.compare_errors += 1;
+    if rep.first_compare_error.is_none() {
+        rep.first_compare_error = Some(format!("line {line}: {msg}"));
+    }
+}
+
+/// A value MESA did not leave in an integer or logical exit output: a
+/// Rust routine that never writes the output then differs from MESA.
+fn int_marker(v: &Value, down: bool) -> Option<Value> {
+    match v {
+        Value::Int(i) if down => i.checked_sub(1).map(Value::Int),
+        Value::Int(i) => i.checked_add(1).map(Value::Int),
+        Value::Logical(b) => Some(Value::Logical(!b)),
+        _ => None,
+    }
+}
+
 /// Replays one entry/exit pair.
 #[allow(
     clippy::too_many_arguments,
@@ -554,7 +628,12 @@ fn replay_call(
         .ok_or_else(|| FormatError(format!("line {}: bad k", sin.line)))?;
     // Captures before `ctx_nz` was recorded hold cells up to k only.
     let nz_mesa = match sin.value("ctx_nz") {
-        Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(k1),
+        Some(Value::Int(n)) => usize::try_from(*n)
+            .ok()
+            .filter(|&n| n >= k1)
+            .ok_or_else(|| {
+                FormatError(format!("line {}: bad ctx_nz {n}", sin.line))
+            })?,
         _ => k1,
     };
     let lay = match binding.cells {
@@ -653,7 +732,13 @@ fn replay_call(
             }
         }
     }
+    // Exit outputs the entry record lacks start as a marker, so a Rust
+    // routine that never writes them differs from MESA: the unwritten
+    // marker for reals, and a value other than MESA's exit value for
+    // integers and logicals. Malformed names and shapes are reported by
+    // the comparison below.
     let hydrated: BTreeSet<&str> = fields_of(sin_schema).collect();
+    let mut int_marked: BTreeMap<&str, Vec<u64>> = BTreeMap::new();
     for name in fields_of(sout_schema) {
         if name.starts_with("arg_") || hydrated.contains(name) {
             continue;
@@ -669,13 +754,25 @@ fn replay_call(
             continue;
         };
         for (i, x) in cells {
-            let filler = match x {
+            let filler = match &x {
                 Value::Real(_) => Value::Real(mark),
                 Value::Vec(xs) => Value::Vec(vec![mark; xs.len()]),
                 Value::Ad(_) => Value::Ad(Box::new(MesaAd::new(
                     mark,
                     [0.0; spyres_replay::record::STAR_AD_LANES],
                 ))),
+                Value::Int(_) | Value::Logical(_) => {
+                    // MESA's value plus one, or minus one where the Rust
+                    // type cannot hold that (an unsigned slot at its top).
+                    let set = [false, true].into_iter().find_map(|down| {
+                        let y = int_marker(&x, down)?;
+                        (fm.set)(&mut m, i, &y).ok().map(|()| bits(&y))
+                    });
+                    if let Some(b) = set {
+                        int_marked.entry(name).or_default().extend(b);
+                    }
+                    continue;
+                }
                 _ => continue,
             };
             // Element and lane targets share storage with other outputs;
@@ -697,6 +794,8 @@ fn replay_call(
         rep.mesa_ierr += 1;
     }
     let mut same = !hydrate_failed;
+    let both_failed = result.is_err() && mesa_ierr != 0;
+    let mut call_not_compared: BTreeSet<String> = BTreeSet::new();
     let mut outs: BTreeMap<&str, Value> = BTreeMap::new();
     match &result {
         Err(e) if mesa_ierr == 0 => {
@@ -722,11 +821,15 @@ fn replay_call(
     }
     let mut compared_paths: BTreeSet<&str> = BTreeSet::new();
     for name in fields_of(sout_schema) {
-        if name == "arg_ierr" {
+        if name == "arg_ierr" || result.is_err() {
             continue;
         }
         let Some(mv) = sout.value(name) else { continue };
-        if matches!(mv, Value::Missing) || result.is_err() {
+        if matches!(mv, Value::Missing) {
+            continue;
+        }
+        if let Some(why) = bindings::excluded(&strip(&sout.family), name) {
+            rep.excluded.insert(name.to_string(), why);
             continue;
         }
         let mut mv = mv.clone();
@@ -735,16 +838,21 @@ fn replay_call(
         }
         let (mbits, rbits) = if let Some(arg) = direct_output(name) {
             let Some(rv) = outs.get(arg) else {
-                rep.not_compared.insert(name.to_string());
+                call_not_compared.insert(name.to_string());
                 continue;
             };
             (bits(&mv), bits(rv))
         } else {
-            let Ok((base, slot)) = split_name(name) else {
-                continue;
+            let (base, slot) = match split_name(name) {
+                Ok(x) => x,
+                Err(e) => {
+                    same = false;
+                    note_compare_error(rep, sout.line, &format!("{name}: {e}"));
+                    continue;
+                }
             };
             let Some(fm) = field(base) else {
-                rep.not_compared.insert(base.to_string());
+                call_not_compared.insert(base.to_string());
                 continue;
             };
             compared_paths.insert(
@@ -755,8 +863,13 @@ fn replay_call(
                     .trim_end_matches(".d1")
                     .trim_end_matches(".val"),
             );
-            let Ok(cells) = lay.cells(slot, &mv) else {
-                continue;
+            let cells = match lay.cells(slot, &mv) {
+                Ok(c) => c,
+                Err(e) => {
+                    same = false;
+                    note_compare_error(rep, sout.line, &format!("{name}: {e}"));
+                    continue;
+                }
             };
             let (mut a, mut b) = (Vec::new(), Vec::new());
             for (i, x) in &cells {
@@ -768,6 +881,9 @@ fn replay_call(
                 b.extend(bits(&(fm.get)(&m, *i, n)));
             }
             if cells.is_empty() {
+                // A cell outside the replayed model (a neighbour of a
+                // single-cell binding, or past the last cell).
+                call_not_compared.insert(name.to_string());
                 continue;
             }
             (a, b)
@@ -783,7 +899,10 @@ fn replay_call(
             // the marker when the entry lacks it), while MESA changed it.
             let kept_entry = !name.starts_with("arg_")
                 && sin.value(name).is_some_and(|v| bits(v) == rbits);
-            if kept_entry || rbits.contains(&UNWRITTEN_BITS) {
+            if kept_entry
+                || rbits.contains(&UNWRITTEN_BITS)
+                || int_marked.get(name).is_some_and(|m| *m == rbits)
+            {
                 tally.unwritten += 1;
             } else if rbits.iter().any(|b| {
                 is_poison(f64::from_bits(*b))
@@ -847,8 +966,15 @@ fn replay_call(
             }
         }
     }
-    if same {
+    for n in &call_not_compared {
+        *rep.not_compared.entry(n.clone()).or_default() += 1;
+    }
+    if same && both_failed {
+        rep.both_failed += 1;
+    } else if same && call_not_compared.is_empty() {
         rep.identical += 1;
+    } else if same {
+        rep.partial += 1;
     }
     Ok(())
 }
@@ -961,7 +1087,6 @@ pub fn replay<R: BufRead>(
                 schemas.clear();
                 statics.clear();
                 eos = None;
-                rep.families.values_mut().for_each(|f| f.unpaired += 0);
                 for ((fam, _), _) in pending.drain() {
                     rep.families.entry(strip(&fam)).or_default().unpaired += 1;
                 }
@@ -973,12 +1098,21 @@ pub fn replay<R: BufRead>(
                     || fam.starts_with("SST_")
                 {
                     schemas.insert(fam, Schema::parse(toks)?);
+                } else {
+                    *rep.ignored_tags
+                        .entry(format!("SCHEMA {fam}"))
+                        .or_default() += 1;
                 }
             }
             "CONFIG" => {
-                if toks.next() == Some("EOS") {
+                let what = toks.next().unwrap_or_default();
+                if what == "EOS" {
                     eos =
                         Some(spyres_replay::eos::eos_config_from_config(toks)?);
+                } else {
+                    *rep.ignored_tags
+                        .entry(format!("CONFIG {what}"))
+                        .or_default() += 1;
                 }
             }
             t if t.starts_with("SST_") => {
@@ -995,7 +1129,13 @@ pub fn replay<R: BufRead>(
                     FormatError(format!("line {lineno}: {t} before its SCHEMA"))
                 })?;
                 let r = Record::parse(t, lineno, run, schema, toks)?;
-                pending.insert((strip(t), r.int("seq")?), r);
+                let key = (strip(t), r.int("seq")?);
+                if let Some(old) = pending.insert(key, r) {
+                    return Err(FormatError(format!(
+                        "line {lineno}: {t} repeats the seq of line {}",
+                        old.line
+                    )));
+                }
             }
             t if t.starts_with("SOUT_") => {
                 let fam = strip(t);
@@ -1014,17 +1154,7 @@ pub fn replay<R: BufRead>(
                     *rep.unbound.entry(fam).or_default() += 1;
                     continue;
                 };
-                let chem_id: Vec<usize> = statics
-                    .values()
-                    .find_map(|r| match r.value("chem_id") {
-                        Some(Value::IntVec(v)) => Some(
-                            v.iter()
-                                .map(|&c| usize::try_from(c).unwrap_or(0))
-                                .collect(),
-                        ),
-                        _ => None,
-                    })
-                    .unwrap_or_default();
+                let chem_id = chem_id_of(&statics, lineno)?;
                 let sin_schema = &schemas[&format!("SIN_{fam}")];
                 let sout_schema = &schemas[t];
                 let fr = rep.families.entry(fam.clone()).or_default();
@@ -1040,13 +1170,47 @@ pub fn replay<R: BufRead>(
                     fr,
                 )?;
             }
-            _ => {}
+            "" => {}
+            t if t.starts_with('#') => {}
+            other => {
+                *rep.ignored_tags.entry(other.to_string()).or_default() += 1;
+            }
         }
     }
     for ((fam, _), _) in pending.drain() {
         rep.families.entry(fam).or_default().unpaired += 1;
     }
     Ok(rep)
+}
+
+/// The `chem_id` of the run's static records: one list, every id
+/// non-negative.
+fn chem_id_of(
+    statics: &HashMap<String, Record>,
+    line: usize,
+) -> Result<Vec<usize>, FormatError> {
+    let mut found: Option<&[i64]> = None;
+    let mut names: Vec<&String> = statics.keys().collect();
+    names.sort();
+    for name in names {
+        if let Some(Value::IntVec(v)) = statics[name].value("chem_id") {
+            if found.is_some_and(|f| f != v.as_slice()) {
+                return Err(FormatError(format!(
+                    "line {line}: static records disagree on chem_id"
+                )));
+            }
+            found = Some(v);
+        }
+    }
+    found
+        .unwrap_or_default()
+        .iter()
+        .map(|&c| {
+            usize::try_from(c).map_err(|_| {
+                FormatError(format!("line {line}: chem_id {c} is negative"))
+            })
+        })
+        .collect()
 }
 
 fn strip(tag: &str) -> String {

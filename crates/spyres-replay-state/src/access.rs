@@ -202,6 +202,30 @@ pub fn set_int<T: TryFrom<i64>>(x: &mut T, v: &Value) -> Result<(), String> {
     }
 }
 
+/// Sets a 0-based SPYRES variable or equation slot from MESA's 1-based
+/// index (`VarLayout` slots are 0-based, MESA's `i_*` 1-based).
+///
+/// # Errors
+/// Returns a message for a non-integer value or an index below 1.
+pub fn set_index(x: &mut usize, v: &Value) -> Result<(), String> {
+    match v {
+        Value::Int(i) => {
+            *x = usize::try_from(*i)
+                .ok()
+                .and_then(|i| i.checked_sub(1))
+                .ok_or_else(|| format!("index {i} is not a 1-based slot"))?;
+            Ok(())
+        }
+        other => Err(format!("expected an integer, found {other:?}")),
+    }
+}
+
+/// A 0-based SPYRES slot as MESA's 1-based index.
+#[must_use]
+pub fn get_index(x: usize) -> Value {
+    Value::Int(to_i64(x).saturating_add(1))
+}
+
 /// Visitor of auto-diff storage: path, element, value and lanes.
 pub type AdVisitor<'a> = &'a mut dyn FnMut(&'static str, usize, f64, &[f64]);
 

@@ -6,9 +6,9 @@
 
 use crate::access::{
     get_ad, get_ad_split, get_ad_val, get_arr, get_cell, get_cell_bool,
-    get_stride, get_stride_t, real, set_ad, set_ad_split, set_ad_val, set_arr,
-    set_bool, set_cell, set_cell_bool, set_f64, set_int, set_stride,
-    set_stride_t, to_i64, AdVisitor,
+    get_index, get_stride, get_stride_t, real, set_ad, set_ad_split,
+    set_ad_val, set_arr, set_bool, set_cell, set_cell_bool, set_f64, set_index,
+    set_int, set_stride, set_stride_t, to_i64, AdVisitor,
 };
 use crate::{FieldMap, POISON};
 use spyres_replay::record::Value;
@@ -861,57 +861,57 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "i_dlnd_dt",
         rust: "layout.i_dlnd_dt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_dlnd_dt, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_dlnd_dt)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_dlnd_dt, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_dlnd_dt) },
     },
     FieldMap {
         mesa: "i_dlnE_dt",
         rust: "layout.i_dlne_dt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_dlne_dt, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_dlne_dt)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_dlne_dt, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_dlne_dt) },
     },
     FieldMap {
         mesa: "i_dv_dt",
         rust: "layout.i_dv_dt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_dv_dt, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_dv_dt)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_dv_dt, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_dv_dt) },
     },
     FieldMap {
         mesa: "i_equL",
         rust: "layout.i_equ_l",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_equ_l, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_equ_l)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_equ_l, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_equ_l) },
     },
     FieldMap {
         mesa: "i_lnd",
         rust: "layout.i_lnd",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lnd, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lnd)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_lnd, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_lnd) },
     },
     FieldMap {
         mesa: "i_lnR",
         rust: "layout.i_lnr",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lnr, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lnr)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_lnr, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_lnr) },
     },
     FieldMap {
         mesa: "i_lnT",
         rust: "layout.i_lnt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lnt, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lnt)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_lnt, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_lnt) },
     },
     FieldMap {
         mesa: "i_lum",
         rust: "layout.i_lum",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lum, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lum)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_lum, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_lum) },
     },
     FieldMap {
         mesa: "include_composition_in_eps_grav",
@@ -2506,6 +2506,7 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.st_start.prev_mesh_d_st_start.fill(POISON);
     m.aux.st_start.prev_mesh_dq.fill(POISON);
     m.aux.st_start.prev_mesh_nu_st_start.fill(POISON);
+    m.aux.step_hist.astero_revised_max_yr_dt = POISON;
     m.aux.step_hist.cumulative_energy_error_old = POISON;
     m.aux.step_hist.cumulative_extra_heating = POISON;
     m.aux.step_hist.dt_next_unclipped = POISON;
@@ -2514,6 +2515,9 @@ pub fn poison_all(m: &mut StarModel) {
         .energy_change_from_do_adjust_mass_and_calculate_eps_mdot = POISON;
     m.aux.step_hist.error_in_energy_conservation = POISON;
     m.aux.step_hist.explicit_mstar_dot = POISON;
+    m.aux.step_hist.force_opacity_factor = POISON;
+    m.aux.step_hist.force_tau_factor = POISON;
+    m.aux.step_hist.force_tsurf_factor = POISON;
     m.aux.step_hist.l_phot = POISON;
     m.aux.step_hist.l_phot_old = POISON;
     m.aux.step_hist.l_surf_old = POISON;
@@ -4165,6 +4169,10 @@ pub fn visit_reals(
         &m.aux.st_start.prev_mesh_nu_st_start,
     );
     f(
+        "aux.step_hist.astero_revised_max_yr_dt",
+        std::slice::from_ref(&m.aux.step_hist.astero_revised_max_yr_dt),
+    );
+    f(
         "aux.step_hist.cumulative_energy_error_old",
         std::slice::from_ref(&m.aux.step_hist.cumulative_energy_error_old),
     );
@@ -4184,6 +4192,18 @@ pub fn visit_reals(
     f(
         "aux.step_hist.explicit_mstar_dot",
         std::slice::from_ref(&m.aux.step_hist.explicit_mstar_dot),
+    );
+    f(
+        "aux.step_hist.force_opacity_factor",
+        std::slice::from_ref(&m.aux.step_hist.force_opacity_factor),
+    );
+    f(
+        "aux.step_hist.force_tau_factor",
+        std::slice::from_ref(&m.aux.step_hist.force_tau_factor),
+    );
+    f(
+        "aux.step_hist.force_tsurf_factor",
+        std::slice::from_ref(&m.aux.step_hist.force_tsurf_factor),
     );
     f(
         "aux.step_hist.l_phot",
@@ -9004,6 +9024,10 @@ pub fn visit_reals_mut(
         &mut m.aux.st_start.prev_mesh_nu_st_start[..],
     );
     f(
+        "aux.step_hist.astero_revised_max_yr_dt",
+        std::slice::from_mut(&mut m.aux.step_hist.astero_revised_max_yr_dt),
+    );
+    f(
         "aux.step_hist.cumulative_energy_error_old",
         std::slice::from_mut(&mut m.aux.step_hist.cumulative_energy_error_old),
     );
@@ -9023,6 +9047,18 @@ pub fn visit_reals_mut(
     f(
         "aux.step_hist.explicit_mstar_dot",
         std::slice::from_mut(&mut m.aux.step_hist.explicit_mstar_dot),
+    );
+    f(
+        "aux.step_hist.force_opacity_factor",
+        std::slice::from_mut(&mut m.aux.step_hist.force_opacity_factor),
+    );
+    f(
+        "aux.step_hist.force_tau_factor",
+        std::slice::from_mut(&mut m.aux.step_hist.force_tau_factor),
+    );
+    f(
+        "aux.step_hist.force_tsurf_factor",
+        std::slice::from_mut(&mut m.aux.step_hist.force_tsurf_factor),
     );
     f(
         "aux.step_hist.l_phot",
