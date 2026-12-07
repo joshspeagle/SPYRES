@@ -3,6 +3,7 @@
 //! ported from `star/private/solve_omega_mix.f90:20-669` in IEEE-754 `binary128`
 //! ([`spyres_math::Quad`]).
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::TWO_THIRDS;
 use spyres_math::Quad;
 
@@ -591,7 +592,8 @@ fn min_mixing_timescale(model: &StarModel) -> f64 {
             + model.aux.extra_omegadot[k] * irot
             + model.aux.extra_jdot[k])
             .abs();
-        let dt00 = omega.abs().max(1.0e-12) * irot / rate.max(1.0e-50);
+        let dt00 =
+            f_max_mesa(omega.abs(), 1.0e-12) * irot / f_max_mesa(rate, 1.0e-50);
         if dt00 < dt {
             dt = dt00;
         }
@@ -754,5 +756,33 @@ fn create_matrix_and_rhs(
                         ));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::min_mixing_timescale;
+    use crate::controls::{StarControls, StarJobControls};
+    use crate::state::model::StarModel;
+
+    #[test]
+    fn min_mixing_timescale_replaces_nan_rate_with_floor_matching_objdump() {
+        let mut m = StarModel::new(
+            2,
+            vec![1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        m.dm = vec![1.0, 1.0];
+        m.omega = vec![2.0, 2.0];
+        m.aux.i_rot = vec![3.0, 3.0];
+        m.aux.am_sig_omega = vec![0.0, 0.0];
+        m.aux.am_sig_j = vec![0.0, 0.0];
+        m.aux.extra_omegadot = vec![f64::NAN, 1.0];
+        m.aux.extra_jdot = vec![0.0, 0.0];
+        let dt = min_mixing_timescale(&m);
+        // `solve_omega_mix.o:0xafe`: `maxsd 1e-50, rate` picks `1e-50` over NaN `dst`,
+        // then `minsd dt, dt00` picks the finite cell `k=1` timescale `2*3/(1*3)=2`.
+        assert_eq!(dt.to_bits(), 2.0_f64.to_bits());
     }
 }

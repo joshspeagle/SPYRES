@@ -4,6 +4,7 @@
 //! diffusion coupling factors ($\sigma_k$), and conservative species mixing
 //! rates (`star/private/mix_info.f90`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_const::{MixingType, CRAD, FOUR_PI, LN10, M_SUN, SQRT_2_DIV_3};
 
@@ -154,14 +155,14 @@ pub fn set_mixing_info_with_skip(
             } else {
                 let alfa = model.dq[k - 1] / (model.dq[k - 1] + model.dq[k]);
                 let beta = 1.0 - alfa;
-                let w_k = model.aux.rsp.et_rsp[k].max(0.0).sqrt();
-                let w_km1 = model.aux.rsp.et_rsp[k - 1].max(0.0).sqrt();
+                let w_k = f_max_mesa(model.aux.rsp.et_rsp[k], 0.0).sqrt();
+                let w_km1 = f_max_mesa(model.aux.rsp.et_rsp[k - 1], 0.0).sqrt();
                 SQRT_2_DIV_3 * (alfa * w_k + beta * w_km1)
             };
             model.conv_vel[k] = cv;
             model.d_mix[k] = cv * alpha * model.aux.rsp.hp_face[k] / 3.0;
             model.aux.mixing.cdc[k] = cdc_fac[k] * model.d_mix[k];
-            let l_val = 1.0e-99_f64.max(model.lum[k].abs());
+            let l_val = f_max_mesa(model.lum[k].abs(), 1.0e-99);
             if model.aux.rsp.lt_rsp[k].abs()
                 > l_val * RSP2_MIN_LT_DIV_L_FOR_OVERSHOOTING_MIXING_TYPE
             {
@@ -1735,7 +1736,7 @@ pub fn set_gradt_excess_alpha(model: &mut StarModel) {
             }
         }
     }
-    lambda = lambda.min(1.0);
+    lambda = f_min_mesa(lambda, 1.0);
     model.aux.mixing.gradt_excess_max_lambda = lambda;
 
     let lambda1 = mw.gradt_excess_lambda1;
@@ -1747,9 +1748,9 @@ pub fn set_gradt_excess_alpha(model: &mut StarModel) {
             + mw.gradt_excess_age_fraction * alpha_old;
         if mw.gradt_excess_max_change > 0.0 {
             if smoothed > alpha_old {
-                smoothed.min(alpha_old + mw.gradt_excess_max_change)
+                f_min_mesa(smoothed, alpha_old + mw.gradt_excess_max_change)
             } else {
-                smoothed.max(alpha_old - mw.gradt_excess_max_change)
+                f_max_mesa(smoothed, alpha_old - mw.gradt_excess_max_change)
             }
         } else {
             smoothed

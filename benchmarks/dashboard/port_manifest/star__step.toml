@@ -9,7 +9,7 @@ upstream_sha256 = "e9bfe82f8ad8bfb0d8d3d2321f5acfe64ef6b70fb0f53c50a770f3d79ac00
 status = "partial"
 spyres_files = ["crates/spyres-star/src/mix/conv_premix.rs", "crates/spyres-star/src/mix/mixing_micro.rs", "crates/spyres-star/src/mix/premix.rs"]
 routine_map_partial = ["set_burn_data_"]
-notes = "M5 PR-b3 cleared 13/14 mapped conv_premix.f90 routines verbatim (using f_min_mesa/f_max_mesa per conv_premix.o; alloc_saved_data_ and print_zone_info_ are N/A). Kept set_burn_data_ in routine_map_partial because conv_premix.rs:678 falls back to 0.0 when eps_nuc_categories is unsized."
+notes = "M5 PR-b3 cleared 13/14 mapped conv_premix.f90 routines verbatim (using f_min_mesa/f_max_mesa per conv_premix.o; alloc_saved_data_ and print_zone_info_ are N/A). Kept set_burn_data_ in routine_map_partial because conv_premix.rs:695 falls back to 0.0 when eps_nuc_categories is unsized."
 [files.routine_map]
 "advance_bdy_" = "crates/spyres-star/src/mix/conv_premix.rs::advance_bdy"
 "advance_bdy_by_one_cell_" = "crates/spyres-star/src/mix/conv_premix.rs::advance_bdy_by_one_cell"
@@ -215,8 +215,8 @@ upstream_lines = 922
 upstream_sha256 = "6c45474eba5219b2c42f3985912a57a8065e298ddef27c431eac84ed6d963625"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/rotation.rs", "crates/spyres-star/src/init/relax.rs", "crates/spyres-star/src/io/report/format.rs", "crates/spyres-star/src/io/report/scalars.rs", "crates/spyres-star/src/io/report/summaries.rs", "crates/spyres-star/src/rotation/rotation.rs", "crates/spyres-star/src/rotation/unwired.rs"]
-routine_map_partial = ["blend_tidal_values", "compute_j_fluxes_and_extra_jdot", "eval_fp_ft", "eval_i_rot", "get1_am_sig", "get_rotation_sigmas", "set1_i_rot", "set_i_rot", "set_i_rot_from_omega_and_j_rot", "set_j_rot", "set_omega", "set_rotation_info", "set_surf_avg_rotation_info", "set_uniform_omega", "update1_i_rot_from_xh", "use_xh_to_update_i_rot", "use_xh_to_update_i_rot_and_j_rot"]
-notes = "updated for #158/#555/#1307: w_div_w_roche_{jrot,omega}, roche_a/b/c, re_from_rpsi_factor, rpsi_from_re_factor, and sigmoid match MESA 26.4.1; eval_surf_avg_rotation_info removes #555 Departure 1 invented guards and uses f_min_mesa (hydro_rotation.o:2072), while #555 Departures 2-3, #633 w_div_wc_flag AD partials/cached radii in excluded hydro/rotation.rs, and unwired compute_j_fluxes_and_extra_jdot (no MESA oracle) remain partial"
+routine_map_partial = ["blend_tidal_values", "compute_j_fluxes_and_extra_jdot", "eval_fp_ft", "eval_i_rot", "set1_i_rot", "set_i_rot", "set_i_rot_from_omega_and_j_rot", "set_j_rot", "set_omega", "set_rotation_info", "set_surf_avg_rotation_info", "set_uniform_omega", "update1_i_rot_from_xh", "use_xh_to_update_i_rot", "use_xh_to_update_i_rot_and_j_rot"]
+notes = "M5 PR-b8 converts hydro/rotation.rs f64 min/max calls to f_min_mesa/f_max_mesa per hydro_rotation.o and clears get1_am_sig and get_rotation_sigmas verbatim (17 -> 15 partial). Previously #158/#555/#1307 cleared w_div_w_roche_{jrot,omega}, roche_a/b/c, re_from_rpsi_factor, rpsi_from_re_factor, and sigmoid, while #555/#633 w_div_wc_flag AD partials/cached radii/use_other_eval_* hooks/len guards in hydro/rotation.rs (12), compute_j_fluxes_and_extra_jdot in rotation/unwired.rs (1), and excluded io/report/scalars.rs and init/relax.rs (2) stay partial."
 [files.routine_map]
 "A" = "crates/spyres-star/src/hydro/rotation.rs::roche_a"
 "B" = "crates/spyres-star/src/hydro/rotation.rs::roche_b"
@@ -267,8 +267,8 @@ upstream_lines = 2438
 upstream_sha256 = "99b856783b44304e0d739ee3adbb065537f266a116a188ae3480b2415a4908a0"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/rti.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/mix/unwired.rs", "crates/spyres-star/src/rotation/mix.rs", "crates/spyres-star/src/rotation/rotation.rs"]
-routine_map_partial = ["add_RTI_turbulence", "close_convection_gaps", "close_semiconvection_gaps", "close_thermohaline_gaps", "get_RTI_sigmas", "set_RTI_mixing_info", "set_dPdr_dRhodr_info", "set_mixing_info", "update_rotation_mixing_info", "update_rotation_mixing_info::set_am_nu_rot"]
-notes = "M5 PR-b3 cleared 20 mix_info.rs/hydro/unwired routines verbatim against star/private/mix_info.f90 (using f_min_mesa/f_max_mesa per mix_info.o). Remaining 10 routine_map_partial entries: #231 hooks omitted (set_mixing_info, close_{convection,thermohaline,semiconvection}_gaps), missing RTI controls/taper (add_RTI_turbulence), #742/stop_for_bad_nums/guards in hydro/rti.rs outside PR scope (set_RTI_mixing_info, get_RTI_sigmas, set_dPdr_dRhodr_info), and rotation/mix.rs outside PR scope (update_rotation_mixing_info, set_am_nu_rot)."
+routine_map_partial = ["add_RTI_turbulence", "close_convection_gaps", "close_semiconvection_gaps", "close_thermohaline_gaps", "get_RTI_sigmas", "set_RTI_mixing_info", "set_dPdr_dRhodr_info", "set_mixing_info", "update_rotation_mixing_info"]
+notes = "M5 PR-b8 converts RSP2 L_val/et_rsp (mix/mix_info.rs:157-164), d_mix_non_rotation/min_am_nu_non_rot (rotation/mix.rs:40,181), and AmNuRot mixing rate (rotation/mix_info.rs:1509 per mix_info.o:0x6681,0x81cf,0xcac7) to f_min_mesa/f_max_mesa and clears update_rotation_mixing_info::set_am_nu_rot verbatim (10 -> 9 partial). Remaining 9: #231 hooks omitted (set_mixing_info, close_{convection,thermohaline,semiconvection}_gaps), missing RTI controls/taper (add_RTI_turbulence), excluded hydro/rti.rs (3), and update_rotation_mixing_info (omitted stop_for_bad_nums/lazy cache fallback)."
 [files.routine_map]
 "add_RTI_turbulence" = "crates/spyres-star/src/mix/mix_info.rs::add_rti_turbulence"
 "close_convection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::close_convection_gaps"
@@ -410,8 +410,8 @@ upstream_lines = 1371
 upstream_sha256 = "359be2afe05882d1832893da456f96547e88bd0e0f5fd234374ab5c762667384"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/rotation/mix.rs", "crates/spyres-star/src/rotation/mix_info.rs", "crates/spyres-star/src/rotation/rotation.rs"]
-routine_map_partial = ["set_ST", "set_rotation_mixing_info", "set_rotation_mixing_info::mix_D_omega", "set_rotation_mixing_info::set_D_DSI", "set_rotation_mixing_info::set_D_ES", "set_rotation_mixing_info::set_D_GSF", "set_rotation_mixing_info::set_D_SH", "set_rotation_mixing_info::set_D_SSI", "set_rotation_mixing_info::setup"]
-notes = "updated for #158/#633/#1307: all 12 non-NA rotation_mix_info routines mapped and checked at 0 ULP against MESA 26.4.1 20M_z2m2_high_rotation model 2 in rotmix_oracle_158.rs; adds stop_for_bad_nums abort parity in setup (#633); smooth_for_rotation, zero_if_convective, zero_if_tiny have zero departures, while #503/#504 deferred guards and remaining f64 min/max calls stay partial"
+routine_map_partial = ["set_ST", "set_rotation_mixing_info"]
+notes = "M5 PR-b8 converts all rotation_mix_info.rs min/max ops in setup, set_D_{DSI,SH,SSI,ES,GSF}, set_ST, do_st, and mix_D_omega to rotation_mix_info.o f_min_mesa/f_max_mesa operand order and clears setup, mix_D_omega, and set_D_{DSI,SH,SSI,ES,GSF} verbatim (9 -> 2 partial). Only set_ST (#503 kap_cond guard) and set_rotation_mixing_info (#504 prev_mesh_dq(0) guard via do_st) remain partial."
 [files.routine_map]
 "set_ST" = "crates/spyres-star/src/rotation/mix_info.rs::set_st"
 "set_rotation_mixing_info" = "crates/spyres-star/src/rotation/mix_info.rs::set_rotation_mixing_info+do_st+set_d_omega"
@@ -433,10 +433,10 @@ upstream_lines = 669
 upstream_sha256 = "054f71eeabf92c11334548346743c2c2b75aeaabd1b5c723103d4a053c0f9b87"
 status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-star/src/rotation/omega_mix.rs"]
-routine_map_partial = ["do_solve_omega_mix", "do_solve_omega_mix::min_mixing_timescale", "do_solve_omega_mix::solve_tridiag"]
+routine_map_partial = ["do_solve_omega_mix", "do_solve_omega_mix::solve_tridiag"]
 evidence_artifacts = ["benchmarks/fortran_mesa/omega_mix_oracles/mesa_26_4_1_omega_mix_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs"]
-notes = "updated for #158: Quad (binary128) port of do_solve_omega_mix, solve_tridiag, min_mixing_timescale, create_matrix_and_rhs (am_sig_j/d2irot), adaptive substepping (4..20), other_torque/other_torque_implicit hooks, and angular_momentum_error_retry/warn verified at 0 ULP (bit-exact) across 12 MESA 26.4.1 hex oracle regimes (diffusive shear, pure-j, mixed omega+j, 1e13 stiffness, explicit extra_jdot/extra_omegadot, 3-point nonlinear implicit torque with all 6 derivatives, adaptive substepping, max_iters retry, conservation retry triggered/passed, and simple_i_rot_flag); recalc_mixing_info_each_substep and binary_other_torque/binary_other_torque_implicit are ported in omega_mix.rs but disabled in the current oracle generator (gen_omega_mix_oracles.f90:503,514-515)"
+notes = "M5 PR-b8 converts min_mixing_timescale floors to f_max_mesa per solve_omega_mix.o:0xac4,0xafe and clears min_mixing_timescale verbatim (3 -> 2 partial); previously #158 checked 12 MESA 26.4.1 hex oracle regimes at 0 ULP. Remaining 2: do_solve_omega_mix (Err vs keep_going/mesa_error paths; recalc_mixing_info_each_substep and binary_other_torque* disabled in gen_omega_mix_oracles.f90:503,514-515) and solve_tridiag (early zero/non-finite bp guards)."
 [files.routine_map]
 "do_solve_omega_mix" = "crates/spyres-star/src/rotation/omega_mix.rs::do_solve_omega_mix_with_extras"
 "do_solve_omega_mix::create_matrix_and_rhs" = "crates/spyres-star/src/rotation/omega_mix.rs::create_matrix_and_rhs"
@@ -567,7 +567,7 @@ upstream_sha256 = "74af2ec21c22460ccb041c904a54e9a0f228187a677b0c423875347e0ef4d
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/mix/unwired.rs", "crates/spyres-star/src/state/star_lib.rs"]
 routine_map_partial = ["adjust_gradT_excess", "adjust_gradT_fraction", "check_for_redo_MLT", "check_for_redo_MLT::end_of_convective_region", "check_for_redo_MLT::redo1_mlt", "do1_mlt_2", "do1_mlt_2::set_no_mixing", "do1_mlt_2::store_results", "set_gradT_excess_alpha", "set_mlt_vars", "switch_to_radiative"]
-notes = "Ported under #155: verbatim set_mlt_vars, do1_mlt_2, adjust_gradT_fraction, adjust_gradT_excess, set_gradT_excess_alpha, switch_to_radiative, and separation of mlt_mixing_type/mlt_D from mixing_type/D_mix; unwired switch_to_adiabatic added in mix/unwired.rs."
+notes = "M5 PR-b8 converts set_gradt_excess_alpha min/max calls in mix/mix_info.rs to f_min_mesa/f_max_mesa per turb_info.o:0xc1c,0xdcf,0xe64; set_gradT_excess_alpha (nz/species == 0 and eval_lrad_div_ledd #169 OOB guards), adjust_gradT_{excess,fraction} (k >= nz guards), and excluded hydro/vars.rs (8) stay partial."
 [files.routine_map]
 "adjust_gradT_excess" = "crates/spyres-star/src/mix/mix_info.rs::adjust_gradt_excess"
 "adjust_gradT_fraction" = "crates/spyres-star/src/mix/mix_info.rs::adjust_gradt_fraction"
@@ -590,7 +590,7 @@ upstream_sha256 = "1d768f3e5185e8cec478b8917b858e274b9fec9b148100d6b80895a538aca
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/winds/driver.rs", "crates/spyres-star/src/winds/winds.rs"]
 routine_map_partial = ["do_set_mdot", "do_set_mdot::eval_Bjorklund_wind", "do_set_mdot::eval_Nieuwenhuijzen_wind", "do_set_mdot::eval_Vink_wind", "do_set_mdot::eval_blocker_wind", "do_set_mdot::eval_de_Jager_wind", "do_set_mdot::eval_highT_Dutch", "do_set_mdot::eval_lowT_Dutch", "do_set_mdot::eval_van_Loon_wind", "do_set_mdot::eval_wind_for_scheme", "do_set_mdot::rotation_enhancement", "eval_rlo_wind", "eval_super_eddington_wind", "set_mdot"]
-notes = "updated for #159/#859/#1307: all 14 winds.f90 routines mapped (0-ULP oracles in winds_159_parity.rs); use_other_wind without hook now delegates to null_other_wind (#859); standalone input guards, f64 min/max calls, and #758 other_adjust_mdot restore in excluded evolve.rs stay partial"
+notes = "M5 PR-b8 removes invented prev_ledd > 0.0 guard in do_set_mdot (winds.f90:216) and converts all winds/driver.rs min/max calls to winds.o f_min_mesa/f_max_mesa (0x1433,0x179b,0x1c63,0x1c77,0x2375); standalone eval_*_wind/set_mdot guards, prev_ledd None fallback, omitted stop_for_bad_nums, and #758 other_adjust_mdot restore in excluded evolve.rs stay partial."
 [files.routine_map]
 "do_set_mdot" = "crates/spyres-star/src/winds/driver.rs::do_set_mdot_with_extras+do_set_mdot+net_h1_he4_surface_center"
 "do_set_mdot::eval_Bjorklund_wind" = "crates/spyres-star/src/winds/winds.rs::eval_bjorklund_wind"

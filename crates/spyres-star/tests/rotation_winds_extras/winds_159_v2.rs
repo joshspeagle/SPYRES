@@ -785,3 +785,60 @@ fn winds_159_v2_wind_gates_taper_and_envelope_limits() {
         (-0.0_f64).to_bits()
     );
 }
+
+#[test]
+fn winds_159_v2_prev_ledd_zero_boost_and_nan_operand_order() {
+    // 1. Upstream `winds.f90:216-236` computes `L_div_Ledd = L1 / prev_Ledd`
+    //    without skipping when `prev_Ledd <= 0.0`; for `prev_Ledd == 0.0` and
+    //    `L1 > 0.0`, `+inf >= full_on` applies `super_eddington_wind_max_boost`.
+    let mut m = zams_model(5.0);
+    clear_wind_schemes(&mut m);
+    m.controls.cool_wind_full_on_t = 1.0e3;
+    m.controls.hot_wind_full_on_t = 2.0e3;
+    m.controls.mix_wind.hot_wind_scheme = String::from("Reimers");
+    m.controls.reimers_scaling_factor = 1.0;
+    m.controls.super_eddington_scaling_factor = 0.0;
+    m.controls.mix_wind.wind_boost_full_off_l_div_ledd = 1.0;
+    m.controls.mix_wind.wind_boost_full_on_l_div_ledd = 2.0;
+    m.controls.mix_wind.super_eddington_wind_max_boost = 5.0;
+
+    let phot = eval_photosphere_info(&m);
+    let l1 = phot.l_lsun * L_SUN;
+    let t1 = m.teff;
+    let r1 = (l1 / (PI * CRAD * CLIGHT * t1 * t1 * t1 * t1)).sqrt();
+    let unboosted = -eval_reimers_wind(l1, m.mstar, r1, 1.0) * M_SUN / SECYER;
+    m.aux.step_hist.prev_ledd = Some(0.0);
+    let boosted =
+        do_set_mdot(&mut m).expect("super-Eddington boost when prev_ledd=0");
+    assert!(rel_err(boosted, 5.0 * unboosted) < 1.0e-13);
+
+    // 2. `eval_rlo_wind` (`winds.o:0x1433`: `minsd src=6*ln10, dst=(R-R_roche)/H`)
+    //    clamps exponent at `6*ln10` over NaN `roche_lobe_radius`.
+    m.controls.mix_wind.rlo_scaling_factor = 1.0;
+    m.controls.mix_wind.rlo_wind_base_mdot = 1.0e-8;
+    m.controls.mix_wind.rlo_wind_scale_height = 1.0;
+    m.controls.mix_wind.rlo_wind_roche_lobe_radius = f64::NAN;
+    m.controls.mix_wind.rlo_wind_min_l = 0.0;
+    m.controls.mix_wind.rlo_wind_max_teff = 1.0e9;
+    let mut xfer = 1.0;
+    let rlo_nan_roche = eval_rlo_wind(&m, 100.0, 10.0, 5000.0, &mut xfer);
+    assert!(rel_err(rlo_nan_roche, 1.0e-8 * 1.0e6) < 1.0e-13);
+
+    // 3. `apply_rotation_enhancement` (`winds.o:0x1c77`: `maxsd 1e-22, 1-w`;
+    //    `0x1c63`: `minsd src=boost_fac*mdot, dst=kh_fac*M/kh_t`).
+    let mut mr = m.clone();
+    mr.controls.mix_wind.rlo_scaling_factor = 0.0;
+    mr.controls.rotation_flag = true;
+    mr.controls.mix_wind.hot_wind_scheme = String::from("Reimers");
+    mr.controls.mix_wind.mdot_omega_power = 0.43;
+    mr.controls.mix_wind.rotational_mdot_kh_fac = f64::NAN;
+    mr.controls.mix_wind.rotational_mdot_boost_fac = 1.0e3;
+    mr.controls.mix_wind.max_rotational_mdot_boost = 0.0;
+    mr.controls.super_eddington_scaling_factor = 1.0;
+    mr.aux.step_hist.prev_ledd = Some(1.0e45);
+    mr.controls.mix_wind.min_wind = 1.0e-8;
+    mr.omega.fill(f64::NAN);
+    let mdot_rot_nan =
+        do_set_mdot(&mut mr).expect("rot boost handles NaN v/vcrit and kh_fac");
+    assert!(mdot_rot_nan < 0.0 && mdot_rot_nan.is_finite());
+}

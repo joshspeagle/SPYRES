@@ -8,7 +8,8 @@ use crate::io::report::eval_conv_and_mx_summary;
 use crate::mix::mix_info::{
     clean_mixing_glitches, close_convection_gaps, close_semiconvection_gaps,
     close_thermohaline_gaps, compute_convection_sigmas, eval_dxdt_mix,
-    locate_convection_boundaries, set_cz_bdy_mass, set_mixing_info,
+    locate_convection_boundaries, set_cz_bdy_mass, set_gradt_excess_alpha,
+    set_mixing_info,
 };
 use crate::mix::mixing_state::MAX_NUM_MIXING_REGIONS;
 use crate::mix::overshoot::{
@@ -369,4 +370,55 @@ fn test_eval_dxdt_mix_uses_exact_cell_mass_without_floor() {
     let fluxp1 = -3.0 * (0.5 - 0.1);
     let want_mid = (fluxp1 - flux00) / tiny_dm;
     assert_eq!(got[1].to_bits(), want_mid.to_bits());
+}
+
+#[test]
+fn test_gradt_excess_alpha_and_rsp2_lval_nan_operand_order() {
+    let mut m = StarModel::new(
+        3,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    m.pgas = vec![1.0, 1.0, 1.0];
+    m.peos = vec![2.0, 2.0, 2.0];
+    m.t = vec![1.0e5, 2.0e5, 3.0e5];
+    m.r = vec![3.0e10, 2.0e10, 1.0e10];
+    m.dm_bar = vec![1.0e30, 1.0e30, 1.0e30];
+    m.cgrav = vec![6.674e-8; 3];
+    m.m_grav = vec![1.0e33; 3];
+    m.generations = 2;
+    m.controls.mix_wind.okay_to_reduce_gradt_excess = true;
+    m.controls.mix_wind.gradt_excess_lambda1 = 1.0;
+    m.controls.mix_wind.gradt_excess_lambda2 = 0.5;
+    m.controls.mix_wind.gradt_excess_beta1 = 0.6;
+    m.controls.mix_wind.gradt_excess_beta2 = 0.6;
+    m.controls.mix_wind.gradt_excess_dbeta = f64::NAN;
+    m.controls.mix_wind.gradt_excess_age_fraction = 0.0;
+    m.aux.mixing.gradt_excess_alpha_old = 0.6;
+    m.controls.mix_wind.gradt_excess_max_change = 0.25;
+    set_gradt_excess_alpha(&mut m);
+    assert!(
+        (m.aux.mixing.gradt_excess_alpha - 0.35).abs() <= 1.0e-15,
+        "turb_info.o:0xe64 maxsd selects alpha_old - max_change over NaN smoothed dst, got {}",
+        m.aux.mixing.gradt_excess_alpha
+    );
+
+    let (mut rsp2, _) = make_alternating_conv_model(1, true, false);
+    let nz = rsp2.nz;
+    rsp2.controls.rsp2_flag = true;
+    rsp2.controls.mixing_length_alpha = 1.5;
+    rsp2.aux.eps_nuc_categories = vec![[0.0; 24]; nz];
+    rsp2.aux.rsp.et_rsp = vec![1.0e10; nz];
+    rsp2.aux.rsp.hp_face = vec![1.0e8; nz];
+    rsp2.aux.rsp.lc_rsp = vec![0.0; nz];
+    rsp2.aux.rsp.lt_rsp = vec![0.0; nz];
+    rsp2.aux.rsp.lt_rsp[1] = 1.0e-10;
+    rsp2.lum[1] = f64::NAN;
+    set_mixing_info(&mut rsp2).expect("RSP2 path succeeds");
+    assert_eq!(
+        rsp2.mixing_type[1],
+        MixingType::OvershootMixing,
+        "mix_info.o:0xcac7 floors NaN lum[1] to 1e-99 so lt_rsp classifies as OvershootMixing"
+    );
 }

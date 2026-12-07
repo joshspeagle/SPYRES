@@ -178,3 +178,75 @@ fn test_set_rotation_mixing_info_stop_for_bad_nums_on_bad_ve() {
     assert!(matches!(err_vemu, StarError::InvalidInput(_)));
     assert!(err_vemu.to_string().contains("ve_mu"));
 }
+
+#[test]
+fn test_mix_rotational_coefficient_and_min_am_nu_non_rot_nan_order() {
+    use crate::rotation::mix_info::{mix_rotational_coefficient, MixVariant};
+
+    let mix_types = vec![MixingType::NoMixing; 4];
+    let mut v_domega = vec![0.0, 10.0, 20.0, 0.0];
+    mix_rotational_coefficient(
+        &mut v_domega,
+        &mix_types,
+        f64::NAN,
+        false,
+        2.0,
+        MixVariant::DOmega,
+    )
+    .expect("DOmega returns Ok(()) early when rate=NaN makes x non-finite");
+    assert_eq!(
+        v_domega,
+        vec![0.0, 10.0, 20.0, 0.0],
+        "DOmega uses minsd(inv_dt, mixing_rate)=NaN so early return leaves v unchanged (rotation_mix_info.o:0xf004)"
+    );
+
+    let mut v_amnu = vec![0.0, 10.0, 20.0, 0.0];
+    mix_rotational_coefficient(
+        &mut v_amnu,
+        &mix_types,
+        f64::NAN,
+        false,
+        2.0,
+        MixVariant::AmNuRot,
+    )
+    .expect("AmNuRot uses minsd(mixing_rate, inv_dt) so src=inv_dt mixes (mix_info.o:0x81cf)");
+    assert!(
+        v_amnu.iter().all(|v| v.is_finite())
+            && v_amnu[1] > 10.0
+            && v_amnu[2] < 20.0,
+        "expected finite mixing with rate=inv_dt, got {v_amnu:?}"
+    );
+
+    let mut m = rotating_zams_1m();
+    let nz = m.nz;
+    m.controls.d_omega_flag = false;
+    m.controls.am_nu_rot_flag = false;
+    m.controls.mix_wind.d_dsi_factor = 0.0;
+    m.controls.mix_wind.d_sh_factor = 0.0;
+    m.controls.mix_wind.d_ssi_factor = 0.0;
+    m.controls.mix_wind.d_es_factor = 0.0;
+    m.controls.mix_wind.d_gsf_factor = 0.0;
+    m.controls.mix_wind.d_st_factor = 0.0;
+    m.controls.mix_wind.d_visc_factor = 0.0;
+    m.controls.mix_wind.am_nu_factor = 1.0;
+    m.controls.mix_wind.am_nu_non_rotation_factor = 1.0;
+    m.controls.mix_wind.set_min_am_nu_non_rot = true;
+    m.controls.mix_wind.min_center_ye_for_min_am_nu_non_rot = 0.0;
+    m.controls.mix_wind.set_uniform_am_nu_non_rot = false;
+    m.controls.mix_wind.am_nu_omega_non_rot_factor = 1.0;
+    m.controls.mix_wind.am_nu_j_non_rot_factor = 1.0;
+    m.aux.mixing.have_mixing_info = true;
+
+    m.aux.mixing.d_mix_non_rotation = vec![f64::NAN; nz];
+    m.controls.mix_wind.min_am_nu_non_rot = 42.0;
+    update_rotation_mixing_info(&mut m).expect("src floor overwrites NaN dst");
+    assert_eq!(m.aux.am_nu_non_rot[1].to_bits(), 42.0_f64.to_bits());
+
+    m.aux.mixing.d_mix_non_rotation = vec![10.0; nz];
+    m.controls.mix_wind.min_am_nu_non_rot = f64::NAN;
+    update_rotation_mixing_info(&mut m).expect("src=NaN propagates at 0x6681");
+    assert!(
+        m.aux.am_nu_non_rot[1].is_nan(),
+        "mix_info.o:0x6681 has min_am_nu_non_rot as src"
+    );
+}
