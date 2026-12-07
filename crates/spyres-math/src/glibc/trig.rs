@@ -134,7 +134,7 @@ fn sincos_table(u: f64) -> (f64, f64, f64, f64) {
 /// `do_cos(x, dx)` (`s_sin.c:97-114`): cosine of `x + dx` from the table and
 /// the Taylor series, as contracted in `__sin_fma`/`__cos_fma`.
 #[inline]
-fn do_cos(x: f64, dx: f64) -> f64 {
+pub(super) fn do_cos(x: f64, dx: f64) -> f64 {
     let dx = if x < 0.0 { -dx } else { dx };
     let ax = x.abs();
     let u = c(SC_BIG) + ax;
@@ -156,7 +156,7 @@ fn do_cos(x: f64, dx: f64) -> f64 {
 /// `do_sin(x, dx)` (`s_sin.c:121-139`, `TAYLOR_SIN` at `:57-63`): sine of
 /// `x + dx`, as contracted in `__sin_fma`/`__cos_fma`.
 #[inline]
-fn do_sin(x: f64, dx: f64) -> f64 {
+pub(super) fn do_sin(x: f64, dx: f64) -> f64 {
     if x.abs() < SIN_TAYLOR_LIMIT {
         let xx = x * x;
         // `POLYNOMIAL (xx)` (`s_sin.c:48-50`).
@@ -209,7 +209,7 @@ fn do_sin(x: f64, dx: f64) -> f64 {
 /// `(n, a, da)`.
 #[inline]
 #[allow(clippy::many_single_char_names)]
-fn reduce_sincos(x: f64) -> (i32, f64, f64) {
+pub(super) fn reduce_sincos(x: f64) -> (i32, f64, f64) {
     let t = fused_mul_add(x, c(SC_HPINV), c(SC_TOINT));
     let xn = t - c(SC_TOINT);
     let y = fnma(xn, c(SC_MP2), fnma(xn, c(SC_MP1), x));
@@ -240,7 +240,7 @@ fn do_sincos(a: f64, da: f64, n: i32) -> f64 {
 /// `x = n * pi/2 + (a + aa)` for `|x| >= 105414350`, returning `(n mod 4, a,
 /// aa)`. Baseline `x86_64` build: no contraction.
 #[allow(clippy::many_single_char_names, clippy::similar_names)]
-fn branred(x: f64) -> (i32, f64, f64) {
+pub(super) fn branred(x: f64) -> (i32, f64, f64) {
     let big = c(BR_BIG);
     let big1 = c(BR_BIG1);
     let tm24 = c(BR_TM24);

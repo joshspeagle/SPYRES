@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod glibc_cpow_vectors;
 mod glibc_exp_pow_vectors;
 mod glibc_hypot_vectors;
 mod glibc_log_vectors;

@@ -8,6 +8,12 @@ module = "math"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-math/tests/math/glibc_cpow_vectors.rs"
+language = "rust"
+module = "math"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-math/tests/math/glibc_exp_pow_vectors.rs"
 language = "rust"
 module = "math"

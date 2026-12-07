@@ -383,6 +383,36 @@ crlibm_symbol = "none: glibc 2.39 `__ieee754_atan2_fma` transcription, behind th
 spyres_math = "spyres_math::libm_atan2"
 
 [[ruling_extensions]]
+name = "libm_sincos"
+upstream_context = "Fortran code that evaluates sin and cos of one argument compiles to a glibc `sincos` call (and the glibc `cexp` calls it), `#1301`, `#198`, until v0.2.0; no call site is routed to it yet"
+crlibm_symbol = "none: glibc 2.39 `__sincos_fma` transcription (spyres_math::glibc::sincos; 0 mismatches on 10,000,000 seeded host glibc inputs, edge cases and 4,096 explicit rows)"
+spyres_math = "spyres_math::libm_sincos"
+
+[[ruling_extensions]]
+name = "libm_log1p"
+upstream_context = "Fortran `log1p` intrinsic compiled to a glibc `log1p` call, and the glibc `clog` calls it, `#1301`, `#198`, until v0.2.0; no call site is routed to it yet"
+crlibm_symbol = "none: glibc 2.39 `__log1p_fma` transcription, behind the errno-only `log1p@@GLIBC_2.2.5` wrapper (spyres_math::glibc::log1p; 0 mismatches on 10,000,000 seeded host glibc inputs, edge cases and 4,096 explicit rows)"
+spyres_math = "spyres_math::libm_log1p"
+
+[[ruling_extensions]]
+name = "libm_clog"
+upstream_context = "Fortran `log(complex(dp))` compiled to a glibc `clog` call (and the glibc `cpow` calls it), `#1301`, `#198`, until v0.2.0; no call site is routed to it yet"
+crlibm_symbol = "none: glibc 2.39 baseline `clog` transcription with `__x2y2m1`, `scalbn`, `log1p`, `hypot`, `log` and `atan2` (spyres_math::glibc::clog; 0 mismatches on 10,000,000 seeded host glibc inputs, edge pairs and 4,096 explicit rows)"
+spyres_math = "spyres_math::libm_clog"
+
+[[ruling_extensions]]
+name = "libm_cexp"
+upstream_context = "Fortran `exp(complex(dp))` compiled to a glibc `cexp` call (and the glibc `cpow` calls it), `#1301`, `#198`, until v0.2.0; no call site is routed to it yet"
+crlibm_symbol = "none: glibc 2.39 baseline `cexp` transcription with `sincos` and `exp` (spyres_math::glibc::cexp; 0 mismatches on 10,000,000 seeded host glibc inputs, edge pairs and 4,096 explicit rows)"
+spyres_math = "spyres_math::libm_cexp"
+
+[[ruling_extensions]]
+name = "libm_cpow"
+upstream_context = "Fortran `complex(dp) ** complex(dp)` compiled to a glibc `cpow` call in GYRE `wave_m` (`#1301`, `#198`, until v0.2.0); no call site is routed to it yet"
+crlibm_symbol = "none: glibc 2.39 baseline `cpow` transcription, `cexp (c * clog (x))` with libgcc `__muldc3` on a NaN product (spyres_math::glibc::cpow; 0 mismatches on 10,000,000 seeded host glibc inputs, 6,561 edge quadruples and 4,096 explicit rows)"
+spyres_math = "spyres_math::libm_cpow"
+
+[[ruling_extensions]]
 name = "intrinsic_exp"
 upstream_context = "Fortran `exp` in ADIPLS (`#171`); the `#198` site calls libm_exp"
 crlibm_symbol = "exp_rn (100.00% bit match on 10,067 vectors)"

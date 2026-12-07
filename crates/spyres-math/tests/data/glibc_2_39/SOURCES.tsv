@@ -1,7 +1,7 @@
-# GNU C Library 2.39 sources transcribed by crates/spyres-math/src/glibc.rs, src/glibc/exp_pow.rs and src/glibc/trig.rs (#198, #1301)
+# GNU C Library 2.39 sources transcribed by crates/spyres-math/src/glibc.rs, src/glibc/exp_pow.rs, src/glibc/trig.rs and src/glibc/complex.rs (#198, #1301)
 # source: https://sourceware.org/git/glibc.git tag glibc-2.39 (commit ef321e23c20eebc6d6fb4044425c00e6df27b05f),
 #   fetched per file from https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=<path>;hb=refs/tags/glibc-2.39
-# note: sysdeps/ieee754/dbl-64/endian.h and the generic dosincos/trig/uatan2 files named in older IBM Accurate Mathematical Library layouts do not exist at the tag; the little-endian (HIGH_HALF = 1) arms of the tables were used
+# note: sysdeps/ieee754/dbl-64/endian.h and the generic dosincos/trig/uatan2 files named in older IBM Accurate Mathematical Library layouts do not exist at the tag; the little-endian (HIGH_HALF = 1) arms of the tables were used; sysdeps/ieee754/dbl-64/mul_split.h, math/s_cpow.c, math/s_clog.c, math/s_cexp.c and the multiarch s_cexp.c, s_clog.c, s_cpow.c do not exist at the tag (cpow, clog and cexp have no ifunc variant; the Dekker split in the compiled __x2y2m1 was read from the reference libm disassembly)
 # license: LGPL-2.1-or-later (Copyright (C) Free Software Foundation, Inc.); the transcription keeps that licence
 # columns: path, line_count, sha256
 math/w_exp_template.c	41	be7651c913f3991721bca31853a3f2243caf9e873ee3079b5c49a2fb024d1ea5
@@ -50,3 +50,14 @@ sysdeps/x86_64/fpu/multiarch/s_sin-fma.c	11	1fbe1a2cf98b0b3cfe1e4327a3da3da821ef
 sysdeps/x86_64/fpu/multiarch/s_sin.c	39	e1596394dfe4f8952ce85710c01c8dd8713d4bd7380a0c654b3e3d5ac12ac5a8
 sysdeps/x86_64/fpu/multiarch/s_tan-fma.c	8	b72411a74e2394f52c3fe99c3bbf9fe823204a71d11cd719518c2e16041947f2
 sysdeps/x86_64/fpu/multiarch/s_tan.c	30	02dfb70dff3008f3afc7ae4b8a44400477e1fc5bf14fb41bce0fda28424a6454
+math/s_cpow_template.c	28	55b46f702f740a78f9ffb0d6318d47599430233c263f62a61190637a77af897c
+math/s_clog_template.c	115	9c3c2d81eed156f29bb6687c65c63c67bc9c660f2536f4828ee0baf904632f63
+math/s_cexp_template.c	150	e4e51e4ba0bd037ad53aaec5932c3b2851850b579fad6abd747f3b51a7f5e6e9
+sysdeps/ieee754/dbl-64/s_sincos.c	110	9c17dbab7a400d97905b09ab954975915683f14a1744830553482f7bd119926c
+sysdeps/ieee754/dbl-64/s_log1p.c	212	1bda067a394a58f1390ed1a6dd823941e50f9f0bc897d4854a9c896d5f296195
+sysdeps/ieee754/dbl-64/x2y2m1.c	76	50020b010f549c1426033428b735faebc453190e54ac9a0a1e70bec85407bf1f
+sysdeps/ieee754/dbl-64/s_scalbn.c	60	f34c4149a337cd69914351b77299a36283156f396133b690a96dcc0493e544bb
+sysdeps/x86_64/fpu/multiarch/s_sincos.c	30	006b528d4313a338a24ed2767d5dd9af192d9cfc5a407e1f9272262d7b7ef62c
+sysdeps/x86_64/fpu/multiarch/s_sincos-fma.c	3	1dde14d449eb0dfd9636247b0d5db86f9c921f9f701f26bddf782d9701e968e5
+sysdeps/x86_64/fpu/multiarch/s_log1p.c	29	7027d31341ce63a2e1893adbbf4b61e9ec35573e53ccfbef43eceeaaf45656a5
+sysdeps/x86_64/fpu/multiarch/s_log1p-fma.c	4	581486fe1b3e342c498c5c5c8c9f98b08a2b082609f0c4432dd58be154d1a444
