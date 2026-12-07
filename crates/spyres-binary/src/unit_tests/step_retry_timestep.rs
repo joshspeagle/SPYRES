@@ -320,3 +320,140 @@ fn test_twins_accretor_overflow_termination_and_apply_binary_photo_controls() {
         Some("accretor_overflow_terminate")
     );
 }
+
+#[test]
+fn test_1449_profile_interval_does_not_leak_need_to_save_profiles_to_model_51()
+{
+    use crate::step::extras::DefaultBinaryExtras;
+    use crate::step::retry_timestep::StarLatchedReportFlags;
+    use crate::BinaryLogsWriter;
+    use spyres_star::{io::report::set_phot_info, read_mesa_log_file};
+    use std::path::PathBuf;
+
+    struct ScratchDir(PathBuf);
+    impl ScratchDir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir()
+                .join(format!("spyres_1449_{tag}_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("create temp dir");
+            Self(dir)
+        }
+    }
+    impl Drop for ScratchDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let mut donor = load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1.0 Msun ZAMS");
+    set_phot_info(&mut donor);
+    donor.controls.use_other_wind = false;
+    donor.controls.output.log_directory = String::from("LOGS1");
+    donor.controls.output.history_interval = 10;
+    donor.controls.output.write_profiles_flag = true;
+    donor.controls.output.profile_interval = 50;
+    donor.dt = 10.0 * SECYER;
+    donor.dt_next = 10.0 * SECYER;
+
+    let bctrl = BinaryInlistControls {
+        m1_msun: 1.0,
+        m2_msun: 0.8,
+        initial_period_in_days: 5.0,
+        history_interval: 10,
+        append_to_star_history: false,
+        terminate_if_initial_overflow: false,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys = BinarySystem::from_controls_point_mass(donor, bctrl)
+        .expect("detached point-mass binary");
+    sys.model_number = 49;
+    sys.doing_first_model_of_run = false;
+    sys.donor.model_number = 49;
+    sys.donor.doing_first_model_of_run = false;
+
+    let tmp = ScratchDir::new("mod51");
+    let mut writer =
+        BinaryLogsWriter::for_run(&sys, &tmp.0, &tmp.0, None, None, true)
+            .expect("BinaryLogsWriter");
+
+    // Model 50 hits `profile_interval = 50` and `history_interval = 10`.
+    let (dt50, _) = sys
+        .try_step_with_extras(10.0 * SECYER, &mut DefaultBinaryExtras)
+        .expect("step 50");
+    assert_eq!(sys.donor.model_number, 50);
+    assert!(sys.donor.aux.step_hist.need_to_update_history_now);
+    assert!(sys.donor.aux.step_hist.need_to_save_profiles_now);
+    writer
+        .record_step(&mut sys, [false, false], false)
+        .expect("record step 50");
+    assert!(
+        !sys.donor.aux.step_hist.need_to_save_profiles_now,
+        "finish_step writer must clear need_to_save_profiles_now"
+    );
+    assert!(
+        !sys.donor.aux.step_hist.need_to_update_history_now,
+        "finish_step writer must clear need_to_update_history_now"
+    );
+
+    // Step 51 must start with clean report flags and emit no spurious row.
+    let (dt51, _) = sys
+        .try_step_with_extras(dt50, &mut DefaultBinaryExtras)
+        .expect("step 51");
+    assert_eq!(sys.donor.model_number, 51);
+    assert!(!sys.donor.aux.step_hist.need_to_save_profiles_now);
+    assert!(!sys.donor.aux.step_hist.need_to_update_history_now);
+    writer
+        .record_step(&mut sys, [false, false], false)
+        .expect("record step 51");
+
+    // Even if `need_to_save_profiles_now` / `need_to_update_history_now` are
+    // pre-set on `star` before `try_step_with_extras`, `for_new_step` clears
+    // stale prior-step flags on step 52.
+    sys.donor.aux.step_hist.need_to_save_profiles_now = true;
+    sys.donor.aux.step_hist.need_to_update_history_now = true;
+    let _ = sys
+        .try_step_with_extras(dt51, &mut DefaultBinaryExtras)
+        .expect("step 52");
+    assert_eq!(sys.donor.model_number, 52);
+    assert!(!sys.donor.aux.step_hist.need_to_save_profiles_now);
+    assert!(!sys.donor.aux.step_hist.need_to_update_history_now);
+    writer
+        .record_step(&mut sys, [false, false], false)
+        .expect("record step 52");
+
+    let s1_hist = read_mesa_log_file(&tmp.0.join("LOGS1").join("history.data"))
+        .expect("LOGS1/history.data");
+    assert_eq!(s1_hist.column("model_number"), Some(&[50.0][..]));
+
+    // Meanwhile, `merge_from_star` preserves flags raised in-step (`part1`/`part2`)
+    // plus `#1048` latching across `Redo`/`Retry` tries.
+    sys.donor.aux.step_hist.need_to_save_profiles_now = true;
+    sys.donor.aux.step_hist.save_profiles_model_priority = 2;
+    let mut flags = StarLatchedReportFlags::for_new_step(&sys.donor);
+    assert!(!flags.need_to_save_profiles_now);
+    assert!(!flags.need_to_update_history_now);
+    assert_eq!(flags.save_profiles_model_priority, 1);
+    flags.merge_from_star(&sys.donor);
+    assert!(flags.need_to_save_profiles_now);
+    assert_eq!(flags.save_profiles_model_priority, 2);
+
+    // Confirm off-cadence `Redo` limit still latches flags end-to-end (`#1048`).
+    sys.donor.controls.max_age = sys.donor.star_age + 1.0e-6;
+    sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
+    sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
+    let _ = sys
+        .try_step_with_extras(dt51, &mut DefaultBinaryExtras)
+        .expect("off-cadence redo step 53");
+    assert_eq!(sys.donor.model_number, 53);
+    assert!(sys.donor.aux.step_hist.need_to_update_history_now);
+    assert!(sys.donor.aux.step_hist.need_to_save_profiles_now);
+}
