@@ -157,15 +157,16 @@ fn wave_radial_potential_is_y3_over_c1_and_cache_matches_integral() {
 }
 
 #[test]
-fn wave_dipole_gradient_is_y4_over_c1_and_zeta_needs_cpow() {
+fn wave_dipole_gradient_is_y4_over_c1_and_zeta_uses_cpow() {
     with_wave(1, |wv, ml| {
         let c_1 = ml.coeff(idx::C_1, wv.gr.pt[4]).unwrap();
         assert_eq!(wv.deul_phi(5).unwrap().re.to_bits(), (0.2 / c_1).to_bits());
         // x = 0: dzeta_dx is exactly zero without the real**complex factor.
         assert_eq!(wv.dzeta_dx(1).unwrap(), Cplx::from_real(0.0));
-        assert!(matches!(wv.dzeta_dx(5), Err(GyreError::Unported { .. })));
-        assert!(matches!(wv.zeta(), Err(GyreError::Unported { .. })));
-        assert!(matches!(wv.omega_int(), Err(GyreError::Unported { .. })));
+        // l_i = 1, x /= 0: body * x**(2*l_i) through cpow.
+        assert!(wv.dzeta_dx(5).unwrap().re.is_finite());
+        assert!(wv.zeta().unwrap().re.is_finite());
+        assert!(wv.omega_int().is_ok());
         assert!(matches!(wv.dx_min(), Err(GyreError::Unported { .. })));
         assert!(wv.f_g().unwrap() <= 0.0);
         assert!(wv.q().unwrap().re.is_finite());

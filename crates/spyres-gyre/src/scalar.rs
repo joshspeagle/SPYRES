@@ -492,15 +492,27 @@ impl Scalar for Cplx {
         crate::matmul::matmul_cc(a, b, m, k, n)
     }
     fn linear_solve(
-        _n: usize,
-        _nrhs: usize,
-        _a: &[Self],
-        _b: &[Self],
+        n: usize,
+        nrhs: usize,
+        a: &[Self],
+        b: &[Self],
     ) -> Result<Vec<Self>, GyreError> {
-        Err(GyreError::Unported {
-            what: "complex linear_solve (ZGESVX is not ported)",
-            at: "matrix/linalg_m.fypp:448-493",
-        })
+        // linear_solve_mat_c_ (linalg_m.fypp:448-493)
+        let mut a_ = a.to_vec();
+        let mut b_ = b.to_vec();
+        let mut af = vec![Cplx::new(0.0, 0.0); n * n];
+        let mut ipiv = vec![0usize; n];
+        let mut x = vec![Cplx::new(0.0, 0.0); n * nrhs];
+        let o = crate::lapack::zgesvx::zgesvx(
+            b'E', b'N', n, nrhs, &mut a_, &mut af, &mut ipiv, &mut b_, &mut x,
+        )?;
+        if o.info != 0 {
+            return Err(GyreError::LapackInfo {
+                routine: "XGESVX",
+                info: i64::try_from(o.info).unwrap_or(i64::MAX),
+            });
+        }
+        Ok(x)
     }
     fn magnus_build(
         n_e: usize,

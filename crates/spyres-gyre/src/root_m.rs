@@ -103,7 +103,10 @@ impl RootReal for f64 {
         self >= b
     }
     fn max(a: Self, b: Self) -> Self {
-        fmax(a, b)
+        // `max(abs(f_a), abs(f_b))` in `expand_bracket_c_` (`root_m.o`
+        // +0x447c: `maxsd` with `abs(f_a)` as source, `abs(f_b)` as
+        // destination).
+        fmax(b, a)
     }
 }
 

@@ -678,7 +678,11 @@ impl RelaxCompositionInterpolants {
             }
             return Ok(1.0);
         }
-        Ok((dt / timescale_for_relax_composition).min(1.0))
+        // MESA 26.4.1 object __relax_MOD_relax_composition_adjust_model+0xbb: `minsd` operand order (#1301).
+        Ok(spyres_math::f_min_mesa(
+            dt / timescale_for_relax_composition,
+            1.0,
+        ))
     }
 
     /// Interpolates the target composition profile onto cell centers `xq_star`

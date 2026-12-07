@@ -3,15 +3,18 @@
 //!
 //! A capture made with `benchmarks/fortran_mesa/replay/state_patch.py`
 //! holds, for every call of a wrapped routine (`do_eos_for_cell`, ...), an
-//! entry record `SIN_<ROUTINE>` with every `s%` field the routine reads for
-//! cell `k` and an exit record `SOUT_<ROUTINE>` with every field it writes,
-//! as IEEE-754 bit patterns. Replay builds a [`StarModel`] of MESA's size,
+//! entry record `SIN_<ROUTINE>` with every `s%` field the routine reads or
+//! may write for cell `k` and an exit record `SOUT_<ROUTINE>` with every
+//! field it writes, as IEEE-754 bit patterns. Replay builds a [`StarModel`] of MESA's size,
 //! fills every `f64` storage with [`POISON`], sets the fields the generated
 //! [`FIELD_MAP`] maps from the entry record (at cell `k`, its neighbours
 //! `x@k-1`/`x@k+1`, or every cell for `x@col`; auto-diff values through
 //! the MESA lane map), calls the SPYRES counterpart from [`bindings`], and
 //! compares every mapped written field, and every output argument the
-//! counterpart returns, with the exit record at exact bits. A read of a
+//! counterpart returns (dummy arguments, and solver arrays such as `equ`
+//! that a binding computes itself), with the exit record at exact bits.
+//! A field the counterpart leaves at its entry value where MESA changed it
+//! counts as unwritten. A read of a
 //! field the hydration did not set meets poison, which propagates into the
 //! outputs and is reported as such; a poisoned value that only enters a
 //! comparison does not propagate, which the read probe
@@ -27,6 +30,7 @@ pub mod bindings;
 mod generated;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write as _;
 use std::io::BufRead;
 
 use spyres_eos::EosConfig;
@@ -123,8 +127,8 @@ pub struct FieldTally {
     pub compared: usize,
     /// Calls that differed.
     pub differ: usize,
-    /// Differing calls whose Rust value is the untouched poison: the Rust
-    /// routine never wrote the field.
+    /// Differing calls whose Rust value is the entry value (or the marker
+    /// when the entry lacks the field): the Rust routine never wrote it.
     pub unwritten: usize,
     /// Differing calls whose Rust value is a NaN computed from poison: the
     /// Rust routine read a field the hydration did not set.
@@ -182,6 +186,51 @@ pub struct Report {
     pub unbound: BTreeMap<String, usize>,
     /// Capture lines by record tag.
     pub bytes_by_tag: BTreeMap<String, usize>,
+}
+
+/// Header of [`scorecard_tsv`].
+pub const SCORECARD_HEADER: &str = "capture\troutine\tcalls\tidentical\t\
+rust_errors\tunpaired\tfields_compared\tfields_differing\tfirst_mismatch";
+
+/// One tab-separated line per routine of `rep` (no header): the capture
+/// label, calls, identical calls, Rust errors, unpaired records, fields
+/// compared and differing, and the first mismatch (the field and call of
+/// the earliest differing exit record, else the first error, else `-`).
+/// Routines without a binding get `unbound` there.
+#[must_use]
+pub fn scorecard_tsv(rep: &Report, capture: &str) -> String {
+    let mut out = String::new();
+    for (fam, f) in &rep.families {
+        let first = f
+            .fields
+            .iter()
+            .filter_map(|(n, t)| t.first.as_ref().map(|x| (x.line, n, x)))
+            .min_by_key(|(line, _, _)| *line)
+            .map(|(_, n, x)| {
+                format!(
+                    "{n} line {} (model, iter, k) {:?} elem {}: MESA \
+                     {:016X} Rust {:016X}",
+                    x.line, x.at, x.elem, x.mesa, x.rust
+                )
+            })
+            .or_else(|| f.first_error.clone())
+            .unwrap_or_else(|| "-".into());
+        let differing = f.fields.values().filter(|t| t.differ > 0).count();
+        let _ = writeln!(
+            out,
+            "{capture}\t{fam}\t{}\t{}\t{}\t{}\t{}\t{differing}\t{}",
+            f.calls,
+            f.identical,
+            f.rust_errors,
+            f.unpaired,
+            f.fields.len(),
+            first.replace('\t', " ")
+        );
+    }
+    for (fam, n) in &rep.unbound {
+        let _ = writeln!(out, "{capture}\t{fam}\t{n}\t0\t0\t0\t0\t0\tunbound");
+    }
+    out
 }
 
 fn flip(v: &mut Value) -> Result<(), String> {
@@ -345,14 +394,91 @@ fn bits(v: &Value) -> Vec<u64> {
     }
 }
 
-/// Hydrates the option-string controls MESA keeps as `character` and SPYRES
-/// as enums (`fm_put_h` tokens: `h` and two hex digits per character).
+/// `mixing_type(k)`, MESA's integer code, as SPYRES's `MixingType`.
+fn hydrate_mixing_type(
+    m: &mut StarModel,
+    lay: &Layout,
+    slot: Slot,
+    v: &Value,
+) -> Result<(), String> {
+    for (i, x) in lay.cells(slot, v)? {
+        let Value::Int(code) = x else {
+            return Err("expected an integer".into());
+        };
+        let t = i32::try_from(code)
+            .ok()
+            .and_then(spyres_turb::MixingType::from_code)
+            .ok_or_else(|| format!("unknown mixing type {code}"))?;
+        *m.mixing_type
+            .get_mut(i)
+            .ok_or_else(|| format!("cell {i} beyond mixing_type"))? = t;
+    }
+    Ok(())
+}
+
+/// `xh_old(:, k)`, the solver variables at the start of the step, which
+/// SPYRES keeps one array per variable (`lnd_old`, `ln_t_old`, ...): each
+/// element whose MESA index (`i_lnd`, `i_lnT`, ...) the entry record holds
+/// goes to its array.
+fn hydrate_xh_old(
+    m: &mut StarModel,
+    lay: &Layout,
+    slot: Slot,
+    v: &Value,
+    sin: &Record,
+) -> Result<(), String> {
+    for (i, x) in lay.cells(slot, v)? {
+        let Value::Vec(xs) = x else {
+            return Err("expected a real vector".into());
+        };
+        for (index, dst) in [
+            ("i_lnd", &mut m.lnd_old),
+            ("i_lnT", &mut m.ln_t_old),
+            ("i_lnR", &mut m.ln_r_old),
+            ("i_lum", &mut m.lum_old),
+            ("i_v", &mut m.v_old),
+            ("i_u", &mut m.u_old),
+        ] {
+            let Some(Value::Int(j)) = sin.value(index) else {
+                continue;
+            };
+            let Some(j) =
+                usize::try_from(*j).ok().and_then(|j| j.checked_sub(1))
+            else {
+                continue;
+            };
+            let x = *xs
+                .get(j)
+                .ok_or_else(|| format!("{index} = {} beyond xh_old", j + 1))?;
+            *dst.get_mut(i)
+                .ok_or_else(|| format!("cell {i} beyond the old arrays"))? = x;
+        }
+    }
+    Ok(())
+}
+
+/// Hydrates the option controls MESA keeps as `character` and SPYRES as
+/// enums (`fm_put_h` tokens: `h` and two hex digits per character), and
+/// `eps_grav_form_for_energy_eqn`, the logical MESA derives from
+/// `energy_eqn_option` (`hydro_eqns.f90:117-123`) where SPYRES keeps the
+/// option itself.
 fn set_string_control(
     m: &mut StarModel,
     name: &str,
     v: &Value,
 ) -> Option<Result<(), String>> {
     use std::str::FromStr;
+    if name == "eps_grav_form_for_energy_eqn" {
+        let Value::Logical(b) = v else {
+            return Some(Err(format!("{name}: expected a logical")));
+        };
+        m.controls.energy_eqn_option = if *b {
+            spyres_star::EnergyEqnOption::EpsGrav
+        } else {
+            spyres_star::EnergyEqnOption::Dedt
+        };
+        return Some(Ok(()));
+    }
     let Value::Str(tok) = v else { return None };
     let text = match decode_hex_str(tok) {
         Ok(t) => t,
@@ -491,8 +617,24 @@ fn replay_call(
             }
             continue;
         }
+        if base == "mixing_type" {
+            if let Err(e) = hydrate_mixing_type(&mut m, &lay, slot, &v) {
+                hydrate_failed = true;
+                note_hydrate_error(rep, sin.line, &format!("{name}: {e}"));
+            }
+            continue;
+        }
+        if base == "xh_old" {
+            if let Err(e) = hydrate_xh_old(&mut m, &lay, slot, &v, sin) {
+                hydrate_failed = true;
+                note_hydrate_error(rep, sin.line, &format!("{name}: {e}"));
+            }
+            continue;
+        }
         let Some(fm) = field(base) else {
-            rep.not_hydrated.insert(base.to_string());
+            if !binding.record_inputs.iter().any(|g| g.contains(&name)) {
+                rep.not_hydrated.insert(base.to_string());
+            }
             continue;
         };
         let cells = match lay.cells(slot, &v) {
@@ -591,7 +733,7 @@ fn replay_call(
         if ctl.flip_output.as_deref() == Some(name) {
             flip(&mut mv).map_err(FormatError)?;
         }
-        let (mbits, rbits) = if let Some(arg) = name.strip_prefix("arg_") {
+        let (mbits, rbits) = if let Some(arg) = direct_output(name) {
             let Some(rv) = outs.get(arg) else {
                 rep.not_compared.insert(name.to_string());
                 continue;
@@ -637,7 +779,11 @@ fn replay_call(
         if diff {
             same = false;
             tally.differ += 1;
-            if rbits.contains(&UNWRITTEN_BITS) {
+            // Rust left the field as hydrated from the entry record (or as
+            // the marker when the entry lacks it), while MESA changed it.
+            let kept_entry = !name.starts_with("arg_")
+                && sin.value(name).is_some_and(|v| bits(v) == rbits);
+            if kept_entry || rbits.contains(&UNWRITTEN_BITS) {
                 tally.unwritten += 1;
             } else if rbits.iter().any(|b| {
                 is_poison(f64::from_bits(*b))
@@ -730,6 +876,15 @@ fn poisoned_paths(m: &StarModel) -> Vec<&'static str> {
     reals
 }
 
+/// Name under which a binding returns the exit entry `name`: dummy
+/// arguments (`arg_<dummy>`), and cell-`k` fields with no model
+/// counterpart that the binding computes itself (the solver arrays).
+fn direct_output(name: &str) -> Option<&str> {
+    name.strip_prefix("arg_").or_else(|| {
+        (!name.contains('@') && field(name).is_none()).then_some(name)
+    })
+}
+
 /// Bits of every output a call is compared on (the read probe's
 /// fingerprint of a call).
 fn signature(
@@ -748,7 +903,7 @@ fn signature(
             continue;
         }
         let Some(mv) = sout.value(name) else { continue };
-        if let Some(arg) = name.strip_prefix("arg_") {
+        if let Some(arg) = direct_output(name) {
             if let Some((_, v)) = outs.iter().find(|(n, _)| *n == arg) {
                 sig.extend(bits(v));
             }

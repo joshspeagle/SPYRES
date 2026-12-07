@@ -465,7 +465,9 @@ impl StarModel {
                 self.xh[base + iu] = self.u[k];
             }
             if let Some(iw) = self.layout.i_w {
-                self.xh[base + iw] = self.aux.rsp.et_rsp[k].max(0.0).sqrt();
+                // MESA 26.4.1 object __hydro_vars_MOD_unpack_xh+0x1174: `maxsd` operand order (#1301).
+                self.xh[base + iw] =
+                    spyres_math::f_max_mesa(0.0, self.aux.rsp.et_rsp[k]).sqrt();
             }
             if let Some(ihp) = self.layout.i_hp {
                 self.xh[base + ihp] = self.aux.rsp.hp_face[k];

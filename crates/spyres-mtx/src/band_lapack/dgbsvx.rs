@@ -59,9 +59,8 @@ pub struct DgbsvxSolution {
 ///   never computed (`dgbsvx.f:546-567`), which the wrapper reads unset
 ///   (`DGBSVX_wrapper.f90:287`); this explicit error stands in for that
 ///   read (Deferred bug #752, #169).
-/// - [`MtxError::NonFiniteInput`] and the other errors of
-///   [`dgbtrf`] / [`dgbtrs`] (their NaN/Inf and pivot checks are not
-///   upstream's).
+/// - Errors from [`dgbtrf`] / [`dgbtrs`] (zero pivot or bad shapes; non-finite
+///   entries propagate via IEEE-754 arithmetic per `#1213`).
 /// - [`MtxError::InvalidParameter`] / [`MtxError::DimensionMismatch`] for
 ///   bad shapes, and converted [`LapackError`]s.
 pub fn dgbsvx_fact_n(

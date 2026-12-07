@@ -161,7 +161,11 @@ pub fn remesh_for_rsp2(model: &mut StarModel) -> Result<(), StarError> {
         StarError::ConvergenceFailure(format!("remesh_for_rsp2 interp_pm: {e}"))
     };
     let mut lnr_old = model.ln_r.clone();
-    lnr_old.push(spyres_math::log(model.r_center.max(1.0)));
+    // MESA 26.4.1 object __hydro_rsp2_support_MOD_remesh_for_rsp2+0x1041: `maxsd` operand order (#1301).
+    lnr_old.push(spyres_math::log(spyres_math::f_max_mesa(
+        1.0,
+        model.r_center,
+    )));
     let lnr_new =
         interpolate_vector_pm(&xm_old, &lnr_old, &xm).map_err(pm_err)?;
 

@@ -493,7 +493,8 @@ fn do_adjust_mass_core(
                 divided = true;
                 break;
             }
-            let dm = prev_dm_raw[k].min(removed - xm_old);
+            // MESA 26.4.1 object __adjust_mass_MOD_do_adjust_mass+0x1779: `minsd` operand order (#1301).
+            let dm = spyres_math::f_min_mesa(removed - xm_old, prev_dm_raw[k]);
             let row = &model.xa[k * species..(k + 1) * species];
             for j in 0..species {
                 model.aux.xa_removed[j] += row[j] * dm;
