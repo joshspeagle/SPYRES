@@ -1,0 +1,5 @@
+# gfortran runtime source cited by crates/spyres-autodiff/src/support.rs (int_int_pow, #1301)
+# source: https://github.com/gcc-mirror/gcc/blob/releases/gcc-15.2.0/libgfortran/generated/pow_i4_i4.c
+#   (the MESA SDK x86_64-linux-26.6.1 gfortran is GNU Fortran 15.2.0; support_functions.o calls _gfortran_pow_i4_i4)
+# columns: basename, line_count, sha256
+pow_i4_i4.c	77	d94ca0e51b33afb8828edf14dccbabcb4e0b94c89551051873e7f5213eb5d875

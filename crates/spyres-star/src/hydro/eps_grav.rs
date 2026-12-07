@@ -277,7 +277,7 @@ fn do_ln_s_eps_grav(
 
 /// Evaluates one cell of `eval1_eps_grav_and_partials` (`eps_grav.f90:72-119`),
 /// returning `(eps_grav_ad, used_std_form)`.
-fn eval_eps_grav_cell(
+pub fn eval_eps_grav_cell(
     model: &StarModel,
     k: usize,
     gam_on: f64,
@@ -308,7 +308,7 @@ fn eval_eps_grav_cell(
 /// Populates `model.aux.d_eps_grav_dx[k * species .. (k + 1) * species]` for
 /// cell `k` (`star/private/eps_grav.f90:53, 302-305`).
 #[inline]
-fn fill_d_eps_grav_dx_cell(
+pub fn fill_d_eps_grav_dx_cell(
     model: &mut StarModel,
     k: usize,
     used_std: bool,

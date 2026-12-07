@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Port-status N/A fragment for 'neu' (merged by merge_registries).
+
+[[na]]
+upstream_path = "neu/plotter/src/neu_plotter.f90"
+routine = "neu_plotter"
+parent = ""
+first = 1
+last = 352
+category = "fortran_io"
+reason = "Standalone offline plotter program dumping neutrino emissivity and derivative curves to ASCII files."
+
+[[na]]
+upstream_path = "neu/plotter/src/neu_plotter.f90"
+routine = "dfridr_func"
+parent = "neu_plotter"
+first = 322
+last = 350
+category = "fortran_io"
+reason = "Standalone offline plotter program dumping neutrino emissivity and derivative curves to ASCII files."

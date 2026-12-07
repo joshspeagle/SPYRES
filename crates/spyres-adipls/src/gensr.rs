@@ -101,7 +101,10 @@ pub fn leq(
     for i in 0..n {
         let mut r = a[i].abs();
         for col in 0..n {
-            r = r.max(a[col * ia + i].abs());
+            // leq.d.f:62-80; `maxsd` with destination `abs(a)` (offset 0x2f2
+            // of `leq_`): ties and NaN return `r`.
+            let av = a[col * ia + i].abs();
+            r = if av > r { av } else { r };
         }
         if r == 0.0_f64 {
             return 0.0_f64;
@@ -630,10 +633,10 @@ pub fn derivk(
                 }
                 if n == 0 || n + 1 == nn {
                     // Upstream reads x(0) or x(nn + 1) here
-                    // (derivk.new.d.f:131-132), which is undefined.
+                    // (derivk.new.d.f:131-132), which is undefined (#1396).
                     return Err(AdiplsError::Solver {
                         routine: "derivk",
-                        message: "singular matrix at an end point reads x(0) or x(nn+1) (derivk.new.d.f:131-132)".to_string(),
+                        message: "singular matrix at an end point reads x(0) or x(nn+1) (derivk.new.d.f:131-132, #1396)".to_string(),
                     });
                 }
                 let dxp = x[n + 1] - x[n];

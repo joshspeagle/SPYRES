@@ -719,3 +719,117 @@ fn test_try_get_qs_rfe56ec_with_tables_and_fallback() {
         (qs[ir_co56 - 1], neu_qs[ir_co56 - 1])
     );
 }
+
+#[test]
+fn test_rate_overrides_only_pair_via_rev_map_not_stoichiometry() {
+    use spyres_rates::RateTable1D;
+    use std::sync::Arc;
+
+    // `r_c12_pg_n13` <-> `r_n13_gp_c12`: remove `r_n13_gp_c12` from `HARDWIRED_REVERSE_PAIRS`
+    // and ensure a reaction NOT in `rev_map` (e.g. `r_b8_pg_be7` / custom parsed without
+    // `reverse_pairs`) never pairs via stoichiometric search when overriding (#773).
+    // Here we parse `basic.net`, add both `r_al27_pa_mg24` and `r_mg24_ap_al27` manually via
+    // `add_reaction` (so neither is in `HARDWIRED_REVERSE_PAIRS` nor `parsed.reverse_pairs`),
+    // and override `r_al27_pa_mg24`. Upstream leaves `r_mg24_ap_al27` unpaired (#773).
+    let mut def = crate::parser::ParsedNetDef::parse_from_name("basic.net")
+        .expect("basic.net");
+    let nuclides = NuclideCatalog::builtin_ref();
+    for iso in ["mg24", "al27"] {
+        def.active_isos
+            .insert(nuclides.get_nuclide_index(iso).expect(iso));
+    }
+    def.add_reaction_by_name("r_al27_pa_mg24")
+        .expect("add r_al27_pa_mg24");
+    def.add_reaction_by_name("r_mg24_ap_al27")
+        .expect("add r_mg24_ap_al27");
+    assert_eq!(def.reverse_pairs, []);
+
+    let g_def = NetGeneralInfo::from_parsed(def.clone()).expect("default");
+    let tbl = Arc::new(
+        RateTable1D::resolve_and_load(
+            "c12ag_deboer_sigma_0p0_2000_Tgrid.dat",
+            None,
+        )
+        .expect("load override table"),
+    );
+    let g_ov = NetGeneralInfo::from_parsed_with_rate_overrides(
+        def,
+        &[(String::from("r_al27_pa_mg24"), tbl)],
+    )
+    .expect("override");
+
+    let eval_raw = |g: &NetGeneralInfo| -> Vec<f64> {
+        let log_t = 8.4_f64;
+        let temp = exp10(log_t);
+        let rho = 1.0e4_f64;
+        let rf = vec![1.0; g.num_reactions];
+        let mut r = vec![0.0; g.num_reactions];
+        let mut dt = vec![0.0; g.num_reactions];
+        let mut dr = vec![0.0; g.num_reactions];
+        g.eval_raw_rates_from_tables(
+            0.5, log_t, temp, rho, &rf, &mut r, &mut dt, &mut dr,
+        )
+        .expect("eval_raw");
+        r
+    };
+
+    let raw_def = eval_raw(&g_def);
+    let raw_ov = eval_raw(&g_ov);
+    let i_fwd = g_ov
+        .reaction_index_by_name("r_mg24_ap_al27")
+        .expect("r_mg24_ap_al27")
+        - 1;
+    let i_rev = g_ov
+        .reaction_index_by_name("r_al27_pa_mg24")
+        .expect("r_al27_pa_mg24")
+        - 1;
+    assert_ne!(raw_ov[i_rev].to_bits(), raw_def[i_rev].to_bits());
+    assert_eq!(
+        raw_ov[i_fwd].to_bits(),
+        raw_def[i_fwd].to_bits(),
+        "unpaired reverse must not use stoichiometric fallback (#773)"
+    );
+}
+
+#[test]
+fn test_parser_remove_isos_range_and_unknown_remove_reaction_match_mesa() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_net_b3_parser_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create tempdir");
+
+    // Range `remove_isos(fe 54 54)` in MESA `net_initialize.f90:545` (#1229) is gated on
+    // `g% net_iso(id) == 0`, so an already-active isotope remains present.
+    let net_range = dir.join("range_remove.net");
+    std::fs::write(
+        &net_range,
+        "add_isos(neut, h1, he4, fe54)\nremove_isos(fe 54 54)\n",
+    )
+    .expect("write range_remove.net");
+    let def = crate::parser::ParsedNetDef::parse_from_name_or_dir(
+        "range_remove.net",
+        Some(&dir),
+    )
+    .expect("parse range_remove.net");
+    let fe54 = NuclideCatalog::builtin_ref()
+        .get_nuclide_index("fe54")
+        .expect("fe54");
+    assert!(
+        def.active_isos.contains(&fe54),
+        "range remove_isos must match upstream net_initialize.f90:545 (#1229)"
+    );
+
+    // Unknown reaction in `remove_reaction(...)` must fail loudly (`net_initialize.f90:608`).
+    let bad_rxn = dir.join("bad_remove_rxn.net");
+    std::fs::write(
+        &bad_rxn,
+        "add_isos(h1, he4)\nremove_reaction(r_totally_unknown_reaction_xyz)\n",
+    )
+    .expect("write bad_remove_rxn.net");
+    let res = crate::parser::ParsedNetDef::parse_from_name_or_dir(
+        "bad_remove_rxn.net",
+        Some(&dir),
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(res.is_err());
+}

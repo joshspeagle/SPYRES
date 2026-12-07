@@ -637,7 +637,11 @@ pub fn eval_net_with_work_and_qs<'s>(
 }
 
 /// Evaluates molar RHS `dydt`, `eps_nuc_mev`, and `w.d_dydt_dy` across all
-/// reactions in `g` (`get_derivs` in `net/private/net_derivs.f90`).
+/// reactions in `g` (`get_derivs` in `net/private/net_derivs.f90:53-163`).
+///
+/// Upstream computes `eps_nuc_cancel_factor = 1d0` unconditionally because
+/// `net/private/net_derivs.f90:65-73` starts with
+/// `if (.true. .or. logtemp <= g% logT_lo_eps_nuc_cancel)` (deferred `#1230`).
 #[allow(clippy::too_many_arguments)]
 pub fn get_derivs(
     g: &NetGeneralInfo,
@@ -808,8 +812,8 @@ fn get1_derivs(
     let n_in = rxn.num_in;
     let n_out = rxn.num_out;
 
-    let prot = g.net_iso[IPROTON];
-    let h1 = g.net_iso[IH1];
+    let prot = g.net_iso.get(IPROTON).copied().unwrap_or(0);
+    let h1 = g.net_iso.get(IH1).copied().unwrap_or(0);
 
     // Outputs (`:1180-1218`): each used slot must be in the net, and at
     // most three outputs.
@@ -817,7 +821,14 @@ fn get1_derivs(
     let mut c_out = [0.0; 3];
     for k in 0..n_out.min(3) {
         c_out[k] = f64::from(rxn.out_num[k]);
-        i_out[k] = g.net_iso[rxn.out_iso[k] as usize];
+        let cid_out = rxn.out_iso[k] as usize;
+        // Guard invalid nuclide IDs (`net/private/net_derivs.f90:1182-1211`; deferred `#169`).
+        i_out[k] = *g.net_iso.get(cid_out).ok_or_else(|| {
+            NetError::InvalidReactionOrIso(format!(
+                "get1_derivs: unknown out nuclide id {cid_out} in '{}'",
+                rxn.name
+            ))
+        })?;
         if i_out[k] == 0 {
             return fail(&format!("itab(out{}) = 0", k + 1));
         }
@@ -833,7 +844,13 @@ fn get1_derivs(
     if (1..=3).contains(&n_in) {
         for k in 0..n_in {
             c_in[k] = f64::from(rxn.in_num[k]);
-            i_in[k] = g.net_iso[rxn.in_iso[k] as usize];
+            let cid_in = rxn.in_iso[k] as usize;
+            i_in[k] = *g.net_iso.get(cid_in).ok_or_else(|| {
+                NetError::InvalidReactionOrIso(format!(
+                    "get1_derivs: unknown in nuclide id {cid_in} in '{}'",
+                    rxn.name
+                ))
+            })?;
         }
         in1 = rxn.in_iso[0] as usize;
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Rosenbrock stage tableaux (`Ros3p`, `Ros3pl`, `Rodasp`, `Rodas4`) from
-//! Hairer & Wanner's `mod_rosenbrock.f` (`num/private/mod_rosenbrock.f`).
+//! Rosenbrock stage tableaux (`Ros2`, `Rose2`, `Ros3p`, `Ros3pl`, `Rodasp`,
+//! `Rodas3`, `Rodas4`) from Hairer & Wanner's `mod_rosenbrock.f`
+//! (`num/private/mod_rosenbrock.f:1203-1755`).
 
 use spyres_num::RosenbrockVariant;
 
@@ -9,10 +10,12 @@ pub(crate) struct RodasTableau {
     pub(crate) gamma: f64,
     pub(crate) elo: f64,
     // Upstream `coeffs` flag (`num/private/mod_rosenbrock.f:729`, set at
-    // `:1222/1278/1352/1413` and `:1501/1576/1693`); currently unread because
-    // `burn_const_p` sets `iwork = 0` (`burn_const_p.rs:289`).
-    #[allow(dead_code)]
+    // `:1222/1278/1352/1413` and `:1501/1576/1693`); read via `burn_const_p`
+    // where `iwork = 0` (`net/private/net_burn_const_p.f90:186`) leaves
+    // `nerror = nvar`.
     pub(crate) no_aux_in_error: bool,
+    pub(crate) rd31: f64,
+    pub(crate) rd32: f64,
     pub(crate) newf: [bool; 6],
     pub(crate) alpha: [f64; 6],
     pub(crate) ra: [[f64; 6]; 6],
@@ -27,6 +30,8 @@ pub(crate) fn tableau_for(variant: RosenbrockVariant) -> RodasTableau {
         gamma: 0.25,
         elo: 4.0,
         no_aux_in_error: false,
+        rd31: 0.0,
+        rd32: 0.0,
         newf: [true; 6],
         alpha: [0.0, 0.386, 0.210, 0.630, 1.0, 1.0],
         ra: [[0.0; 6]; 6],
@@ -35,6 +40,52 @@ pub(crate) fn tableau_for(variant: RosenbrockVariant) -> RodasTableau {
         ros_e: [0.0, 0.0, 0.0, 0.0, 0.0, 1.0],
     };
     match variant {
+        RosenbrockVariant::Ros2 => {
+            let g = 1.0 + 1.0 / 2.0_f64.sqrt();
+            tab.ns = 2;
+            tab.gamma = g;
+            tab.elo = 2.0;
+            tab.no_aux_in_error = true;
+            tab.newf = [true, true, false, false, false, false];
+            tab.alpha = [0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+            tab.ra[1][0] = 1.0 / g;
+            tab.rc[1][0] = -2.0 / g;
+            tab.ros_m[0] = 3.0 / (2.0 * g);
+            tab.ros_m[1] = 1.0 / (2.0 * g);
+            tab.ros_e[0] = 1.0 / (2.0 * g);
+            tab.ros_e[1] = 1.0 / (2.0 * g);
+            tab.ros_e[5] = 0.0;
+        }
+        RosenbrockVariant::Rose2 => {
+            let sqrt2 = 1.4142135623731_f64;
+            let g = 1.0 / (2.0 + sqrt2);
+            let e32 = 6.0 + sqrt2;
+            tab.ns = 3;
+            tab.gamma = g;
+            tab.elo = 2.0;
+            tab.no_aux_in_error = true;
+            tab.rd31 = 2.0;
+            tab.rd32 = e32;
+            tab.newf = [true, true, true, false, false, false];
+            tab.alpha = [0.0, 0.5, 1.0, 0.0, 0.0, 0.0];
+            tab.ra[1][0] = 0.5 / g;
+            tab.ra[2][0] = 1.0 / g;
+            tab.ra[2][1] = 1.0 / g;
+            tab.rc[1][0] = -1.0 / g;
+            tab.rc[2][0] = -(e32 + 2.0) / g;
+            tab.rc[2][1] = -e32 / g;
+            tab.ros_m[0] = 1.0 / g;
+            tab.ros_m[1] = 1.0 / g;
+            tab.ros_m[2] = 0.0;
+            tab.ros_e = [
+                -1.0 / (6.0 * g),
+                -1.0 / (3.0 * g),
+                1.0 / (6.0 * g),
+                0.0,
+                0.0,
+                0.0,
+            ];
+        }
         RosenbrockVariant::Ros3p => {
             tab.ns = 3;
             tab.gamma = 0.78867513459481286;
@@ -130,10 +181,29 @@ pub(crate) fn tableau_for(variant: RosenbrockVariant) -> RodasTableau {
             tab.ros_m[4] = 1.0;
             tab.ros_m[5] = 1.0;
         }
-        RosenbrockVariant::Rodas4
-        | RosenbrockVariant::Rodas3
-        | RosenbrockVariant::Ros2
-        | RosenbrockVariant::Rose2 => {
+        RosenbrockVariant::Rodas3 => {
+            tab.ns = 4;
+            tab.gamma = 0.5;
+            tab.elo = 3.0;
+            tab.no_aux_in_error = false;
+            tab.newf = [true, false, true, true, false, false];
+            tab.alpha = [0.0, 0.0, 1.0, 1.0, 0.0, 0.0];
+            tab.ra[1][0] = 0.0;
+            tab.ra[2][0] = 2.0;
+            tab.ra[2][1] = 0.0;
+            tab.ra[3][0] = 2.0;
+            tab.ra[3][1] = 0.0;
+            tab.ra[3][2] = 1.0;
+            tab.rc[1][0] = 4.0;
+            tab.rc[2][0] = 1.0;
+            tab.rc[2][1] = -1.0;
+            tab.rc[3][0] = 1.0;
+            tab.rc[3][1] = -1.0;
+            tab.rc[3][2] = -(8.0 / 3.0);
+            tab.ros_m[0..4].copy_from_slice(&[2.0, 0.0, 1.0, 1.0]);
+            tab.ros_e = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        }
+        RosenbrockVariant::Rodas4 => {
             tab.ra[1][0] = 1.544;
             tab.ra[2][0] = 0.9466785280815826;
             tab.ra[2][1] = 0.2557011698983284;

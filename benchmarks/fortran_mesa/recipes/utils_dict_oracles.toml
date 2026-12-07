@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1109, #1119, #1377).
+
+schema_version = 1
+
+[recipe]
+id = "utils_dict_oracles"
+kind = "driver"
+description = "Oracles from compiled libutils.a for integer_dict, integer_idict descending order (#1109), remove_underbars (#1119), and utils_nan_dp."
+modules = ["utils"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-line-length-none -std=f2008"
+workdir = "benchmarks/fortran_mesa/utils_dict_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/utils_dict_oracles/Makefile",
+  "benchmarks/fortran_mesa/utils_dict_oracles/gen_utils_dict_oracles.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = ["benchmarks/fortran_mesa/utils_dict_oracles/mesa_26_4_1_utils_dict_oracles.tsv"]

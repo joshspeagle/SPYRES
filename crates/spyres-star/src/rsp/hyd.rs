@@ -665,7 +665,8 @@ fn apply_corrections(
             let k1 = (k0 + 1) as i64;
             if dxxc > dxkc {
                 kw_max = k1;
-                xxc = dx[iw] / wk.w[k0].max(1.0e-99);
+                // MESA 26.4.1 object __rsp_step_MOD_hyd+0x19d5: operand order per `maxsd`/`minsd` (#1301).
+                xxc = dx[iw] / spyres_math::f_max_mesa(wk.w[k0], 1.0e-99);
             }
             if dxxt > dxkt {
                 kt_max = k1;

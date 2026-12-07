@@ -81,39 +81,19 @@ pub fn locate_log(
         log_find = log_max;
     } else if ili_logs {
         let dlog = (log_max - log_min) / ((num_logs - 1) as f64);
-        // Upstream `locate_log` (`kap_eval_support.f90:77`) derives `int((log_find - log_min)/dlog) + 1`;
-        // guard non-finite axis ends/step or index derivation at evaluation (`#169`, `#1242`).
-        if !log_find.is_finite()
-            || !log_min_in.is_finite()
-            || !log_max_in.is_finite()
-            || !log_min.is_finite()
-            || !log_max.is_finite()
-            || !logs[0].is_finite()
-            || !logs[num_logs - 1].is_finite()
-            || !dlog.is_finite()
-            || dlog <= 0.0
-        {
-            return Err(KapError::OutOfBounds(
-                "non-finite grid axis or step in locate_log",
-            ));
-        }
         let idx_f = (log_find - log_min) / dlog;
+        // Upstream `locate_log` (`kap_eval_support.f90:77-83`) derives
+        // `i = int((log_find - log_min) / dlog) + 1` and indexes `logs(i)` / `logs(i+1)`.
+        // Only guard non-finite or out-of-range cell indices (`#169`, `#1242`, `#1266`);
+        // endpoints clamped from `-Inf`/`+Inf` or `NaN` via `maxsd`/`minsd` stay valid.
         if !idx_f.is_finite() || idx_f < 0.0 || idx_f >= (num_logs as f64) {
             return Err(KapError::OutOfBounds(
-                "non-finite or out-of-range cell index in locate_log (#43, #701, #1242)",
+                "non-finite or out-of-range cell index in locate_log (#169, #701, #1242)",
             ));
         }
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         {
             i = idx_f as usize;
-        }
-        // `kap/private/kap_eval_support.f90:77-103`: omit silent `i = num_logs - 2`
-        // clamp (`#701`); guard `i >= num_logs` / `i + 1 >= num_logs` against OOB and
-        // let `:123` raise the upstream `ierr = -1` cell-check error.
-        if i >= num_logs {
-            return Err(KapError::OutOfBounds(
-                "locate_log cell index >= num_logs (#43, #701, #1242)",
-            ));
         }
         if logs[i] > log_find && i > 0 {
             i -= 1;
@@ -143,6 +123,52 @@ pub fn locate_log(
         ));
     }
     Ok((i, log_find, log0, log1))
+}
+
+/// Locate a $\log_{10} R$ coordinate in `log_rs` (`locate_logR` in
+/// `kap/private/kap_eval_support.f90:156-169`).
+///
+/// # Errors
+/// Returns [`KapError`] under the same conditions as [`locate_log`].
+pub fn locate_log_r(
+    log_r_min: f64,
+    log_r_max: f64,
+    ili_log_rs: bool,
+    log_rs: &[f64],
+    log_r: f64,
+    clip_to_boundaries: bool,
+) -> Result<(usize, f64, f64, f64), KapError> {
+    locate_log(
+        log_r_min,
+        log_r_max,
+        ili_log_rs,
+        log_rs,
+        log_r,
+        clip_to_boundaries,
+    )
+}
+
+/// Locate a $\log_{10} T$ coordinate in `log_ts` (`locate_logT` in
+/// `kap/private/kap_eval_support.f90:140-153`).
+///
+/// # Errors
+/// Returns [`KapError`] under the same conditions as [`locate_log`].
+pub fn locate_log_t(
+    log_t_min: f64,
+    log_t_max: f64,
+    ili_log_ts: bool,
+    log_ts: &[f64],
+    log_t: f64,
+    clip_to_boundaries: bool,
+) -> Result<(usize, f64, f64, f64), KapError> {
+    locate_log(
+        log_t_min,
+        log_t_max,
+        ili_log_ts,
+        log_ts,
+        log_t,
+        clip_to_boundaries,
+    )
 }
 
 /// Evaluate the PSPLINE bicubic spline cell `(i, j)` and its first partial derivatives

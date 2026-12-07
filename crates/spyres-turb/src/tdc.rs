@@ -13,7 +13,7 @@
 //! The Newton iteration runs on upstream's nested dual number
 //! ([`AutoDiffRealTdc`](crate::tdc_dual::AutoDiffRealTdc), `auto_diff_real_tdc`),
 //! so the returned $Y$ carries the structure partials of the last Newton
-//! update (`turb/private/tdc.f90:253-345`). These approach the
+//! update (`turb/private/tdc.f90:274-347`). These approach the
 //! implicit-function-theorem partials
 //! $-(\partial Q/\partial Y)^{-1}\,\partial Q/\partial\mathbf{p}$ as the
 //! iteration converges and differ from them by an amount of the order of the

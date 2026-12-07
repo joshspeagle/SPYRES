@@ -206,7 +206,7 @@ pub fn af_bisection_search(
 
 /// Bisection to a bracket narrower than one in $Z$, then Newton iterations
 /// that refine the root and give it its structure partials
-/// (`bracket_plus_Newton_search` in `turb/private/tdc.f90:219-380`).
+/// (`bracket_plus_Newton_search` in `turb/private/tdc.f90:230-379`).
 ///
 /// The iterate $Z$ is an [`AutoDiffRealTdc`](crate::tdc_dual::AutoDiffRealTdc)
 /// number with `d1val1 = 1`. Each update `Z + (-Q / dQdZ)` carries the
@@ -235,14 +235,14 @@ pub fn bracket_plus_newton_search<T: TdcLift>(
 
     let lift = |v: f64| <T::Tdc as TurbScalar>::from_f64(v);
 
-    // Bisect to a narrow interval around the root (`tdc.f90:262-268`).
+    // Bisect to a narrow interval around the root (`tdc.f90:253-258`).
     let (mut lb_val, mut ub_val) = (zlb, zub);
     let z_start =
         q_bisection_search(info_p, y_is_positive, &mut lb_val, &mut ub_val)?;
     let mut lower_bound_z = lift(lb_val);
     let mut upper_bound_z = lift(ub_val);
 
-    // `Z%d1val1 = 1d0` (`tdc.f90:272`).
+    // `Z%d1val1 = 1d0` (`tdc.f90:261`).
     let mut z = T::with_d1val1(lift(z_start), 1.0);
     let mut z_new = z;
     let mut y = set_y(y_is_positive, z);
@@ -261,7 +261,7 @@ pub fn bracket_plus_newton_search<T: TdcLift>(
         }
 
         // `Q(Y)` is monotonic, so each iterate tightens one bound
-        // (`tdc.f90:296-305`).
+        // (`tdc.f90:286-295`).
         let dq_dz = T::differentiate_1(q);
         if q.val() > 0.0 && dq_dz.val() < 0.0 {
             lower_bound_z = z;
@@ -279,7 +279,7 @@ pub fn bracket_plus_newton_search<T: TdcLift>(
 
         let mut correction = -q / dq_dz;
 
-        // Line search against steps that are too large (`tdc.f90:315-337`).
+        // Line search against steps that are too large (`tdc.f90:306-337`).
         for _ in 1..=MAX_LINE_SEARCH_ITER {
             if correction.val().abs() < CORRECTION_TOLERANCE && have_derivatives
             {

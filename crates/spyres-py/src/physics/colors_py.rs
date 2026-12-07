@@ -198,7 +198,9 @@ fn py_colors_eval_sed<'py>(
     validate_sed_inputs(teff, log_g, metallicity, r, d)?;
     let m = SedInterpMethod::parse(method).map_err(py_err)?;
     let cube = builtin_sed_cube();
-    let fluxes = cube.eval_sed(teff, log_g, metallicity, r, d, m);
+    let fluxes = cube
+        .eval_sed(teff, log_g, metallicity, r, d, m)
+        .map_err(py_err)?;
     Ok((
         PyArray1::from_slice(py, &cube.wavelengths),
         PyArray1::from_vec(py, fluxes),

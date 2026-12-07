@@ -31,6 +31,75 @@ use crate::fe56_he4_data_b::Z_FE56_HE4_B;
 use crate::fe56_he4_data_c::Z_FE56_HE4_C;
 use crate::IonError;
 
+/// Open one Fe56-in-He4 ASCII table file with MESA-equivalent diagnostic
+/// context (`do_load::openfile`, `ionization/private/mod_ionization.f90:69-90`).
+///
+/// # Errors
+/// Returns [`IonError::Io`] naming the missing or unreadable file.
+pub fn open_fe56_he4_file(path: &Path) -> Result<String, IonError> {
+    fs::read_to_string(path).map_err(|e| {
+        IonError::Io(format!(
+            "table_ionization_init: missing or bad ionization data {}: {e}",
+            path.display()
+        ))
+    })
+}
+
+/// Parsed and transposed $105 \times 30$ ${}^{56}\mathrm{Fe}$-in-${}^4\mathrm{He}$
+/// grid vectors (`do_load::load_table_summary`,
+/// `ionization/private/mod_ionization.f90:93-157`).
+#[derive(Debug, Clone)]
+pub struct Fe56He4Summary {
+    /// Tabulated $\log_{10} n_e$ axis.
+    pub log_ne: Vec<f64>,
+    /// Tabulated $\log_{10} T$ axis.
+    pub log_t: Vec<f64>,
+    /// Row-major `(log_ne.len(), log_t.len())` effective ionic charge values.
+    pub z_flat: Vec<f64>,
+}
+
+/// Read and transpose the three Fe56-in-He4 ASCII files (`z`, `log_ne`, `logT`)
+/// (`do_load::load_table_summary`,
+/// `ionization/private/mod_ionization.f90:93-157`).
+///
+/// # Errors
+/// Returns [`IonError`] if any file cannot be opened or parsed or grid sizes fail
+/// to match.
+pub fn load_fe56_he4_table_summary(
+    log_ne_path: &Path,
+    log_t_path: &Path,
+    z_path: &Path,
+) -> Result<Fe56He4Summary, IonError> {
+    let raw_z = parse_float_tokens(z_path)?;
+    let log_ne = parse_float_tokens(log_ne_path)?;
+    let log_t = parse_float_tokens(log_t_path)?;
+    let nx = log_ne.len();
+    let ny = log_t.len();
+    if raw_z.len() != nx * ny {
+        return Err(IonError::TableParse {
+            path: z_path.display().to_string(),
+            detail: format!(
+                "expected {} values ({nx} x {ny}), got {}",
+                nx * ny,
+                raw_z.len()
+            ),
+        });
+    }
+    // Upstream z_fe56_he4.data is stored with outer loop i = 1..num_logT
+    // and inner loop j = 1..num_log_ne; transpose to row-major (nx, ny).
+    let mut z_flat = vec![0.0_f64; nx * ny];
+    for iy in 0..ny {
+        for ix in 0..nx {
+            z_flat[ix * ny + iy] = raw_z[iy * nx + ix];
+        }
+    }
+    Ok(Fe56He4Summary {
+        log_ne,
+        log_t,
+        z_flat,
+    })
+}
+
 /// Minimum zone count for switching from sequential to `rayon` parallel loop.
 pub const PARALLEL_ZONE_THRESHOLD: usize = 64;
 
@@ -118,30 +187,37 @@ impl Fe56He4Table {
         log_t_path: &Path,
         z_path: &Path,
     ) -> Result<Self, IonError> {
-        let log_ne = parse_float_tokens(log_ne_path)?;
-        let log_t = parse_float_tokens(log_t_path)?;
-        let raw_z = parse_float_tokens(z_path)?;
-        let nx = log_ne.len();
-        let ny = log_t.len();
-        if raw_z.len() != nx * ny {
+        let sum = load_fe56_he4_table_summary(log_ne_path, log_t_path, z_path)?;
+        Self::from_grid(sum.log_ne, sum.log_t, &sum.z_flat)
+    }
+
+    /// Load the standard $105 \times 30$ [`Fe56He4Table`] from an upstream
+    /// MESA `ionization_data` directory (`do_load` in
+    /// `ionization/private/mod_ionization.f90:45-65`).
+    ///
+    /// # Errors
+    /// Returns [`IonError`] if any of the three ASCII files (`z_fe56_he4.data`,
+    /// `log_ne_fe56_he4.data`, `logT_fe56_he4.data`) is missing, malformed, or
+    /// differs from `(105, 30)`.
+    pub fn from_data_dir(ion_data_dir: &Path) -> Result<Self, IonError> {
+        let log_ne_path = ion_data_dir.join("log_ne_fe56_he4.data");
+        let log_t_path = ion_data_dir.join("logT_fe56_he4.data");
+        let z_path = ion_data_dir.join("z_fe56_he4.data");
+        let sum =
+            load_fe56_he4_table_summary(&log_ne_path, &log_t_path, &z_path)?;
+        if sum.log_ne.len() != NUM_LOG_NE_FE56_HE4
+            || sum.log_t.len() != NUM_LOG_T_FE56_HE4
+        {
             return Err(IonError::TableParse {
-                path: z_path.display().to_string(),
+                path: ion_data_dir.display().to_string(),
                 detail: format!(
-                    "expected {} values ({nx} x {ny}), got {}",
-                    nx * ny,
-                    raw_z.len()
+                    "expected ({NUM_LOG_NE_FE56_HE4} x {NUM_LOG_T_FE56_HE4}) Fe56-He4 grid, got ({} x {})",
+                    sum.log_ne.len(),
+                    sum.log_t.len()
                 ),
             });
         }
-        // Upstream z_fe56_he4.data is stored with outer loop i = 1..num_logT
-        // and inner loop j = 1..num_log_ne; transpose to row-major (nx, ny).
-        let mut z_flat = vec![0.0_f64; nx * ny];
-        for iy in 0..ny {
-            for ix in 0..nx {
-                z_flat[ix * ny + iy] = raw_z[iy * nx + ix];
-            }
-        }
-        Self::from_grid(log_ne, log_t, &z_flat)
+        Self::from_grid(sum.log_ne, sum.log_t, &sum.z_flat)
     }
 
     /// Evaluate the full [`BicubicEval`] (value, first partials, and second
@@ -285,8 +361,7 @@ pub fn eval_charge_of_fe56_in_he4(
 /// Returns [`IonError::Io`] or [`IonError::TableParse`] if the file cannot be
 /// read or parsed.
 pub fn parse_float_tokens(path: &Path) -> Result<Vec<f64>, IonError> {
-    let text =
-        fs::read_to_string(path).map_err(|e| IonError::Io(e.to_string()))?;
+    let text = open_fe56_he4_file(path)?;
     str_to_vector(&text).map_err(|e| IonError::TableParse {
         path: path.display().to_string(),
         detail: e.to_string(),

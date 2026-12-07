@@ -40,7 +40,7 @@ path = "crates/spyres-kap/tests/kap/kap_parity_1250.rs"
 language = "rust"
 module = "kap"
 kind = "oracle"
-provenance = "MESA 26.4.1 libkap.a 212-row IEEE-754 hex oracles in benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv covering kap/public/kap_def.f90, kap/private/kap_eval_support.f90, kap/private/condint.f90, kap/private/kap_eval.f90, kap/private/kapcn.f90, kap/private/kap_aesopus.f90, kap/private/kap_eval_fixed.f90, kap/private/kap_eval_co.f90, and kap/public/kap_lib.f90 (#1250)"
+provenance = "MESA 26.4.1 libkap.a 224-row IEEE-754 hex oracles in benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv covering kap/public/kap_def.f90, kap/private/kap_eval_support.f90, kap/private/condint.f90, kap/private/kap_eval.f90, kap/private/kapcn.f90, kap/private/kap_aesopus.f90, kap/private/kap_eval_fixed.f90, kap/private/kap_eval_co.f90, and kap/public/kap_lib.f90 (#1250, #1266)"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv"
@@ -57,6 +57,8 @@ routines = [
   "kap/private/kap_eval_co.f90::Get1_kap_CO_Results",
   "kap/private/kap_eval_fixed.f90::Get1_kap_fixed_metal_Results",
   "kap/private/kap_eval_support.f90::locate_log",
+  "kap/private/kap_eval_support.f90::locate_logR",
+  "kap/private/kap_eval_support.f90::locate_logT",
   "kap/private/kapcn.f90::kapCN_get",
   "kap/public/kap_def.f90::get_output_string",
   "kap/public/kap_lib.f90::kap_get_compton_opacity",

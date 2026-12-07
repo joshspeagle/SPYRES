@@ -74,6 +74,60 @@ category = "fortran_mem"
 reason = "Recursively deallocates Fortran integer_idict AVL nodes and hash pointer array; Rust BTreeMap Drop frees memory automatically."
 
 [[na]]
+upstream_path = "utils/private/utils_openmp.f90"
+routine = "eval_OMP_GET_THREAD_NUM"
+parent = ""
+first = 33
+last = 36
+category = "fortran_global"
+reason = "Fortran omp_lib binding returning OMP_GET_THREAD_NUM(); public utils_OMP_GET_THREAD_NUM lives in unwired.rs without compiler OpenMP flags."
+
+[[na]]
+upstream_path = "utils/private/utils_openmp.f90"
+routine = "eval_OMP_GET_MAX_THREADS"
+parent = ""
+first = 38
+last = 43
+category = "fortran_global"
+reason = "Fortran omp_lib binding caching OMP_GET_MAX_THREADS() in module-global omp_max_threads; public utils_OMP_GET_MAX_THREADS lives in unwired.rs."
+
+[[na]]
+upstream_path = "utils/private/utils_openmp.f90"
+routine = "eval_OMP_SET_NUM_THREADS"
+parent = ""
+first = 45
+last = 49
+category = "fortran_global"
+reason = "Fortran omp_lib binding calling OMP_SET_NUM_THREADS(threads); public utils_OMP_SET_NUM_THREADS lives in unwired.rs."
+
+[[na]]
+upstream_path = "utils/private/utils_openmp_stub.f90"
+routine = "eval_OMP_GET_THREAD_NUM"
+parent = ""
+first = 31
+last = 33
+category = "stub"
+reason = "Compile-time serial USE_OPENMP=NO duplicate of module utils_openmp returning constant 0."
+
+[[na]]
+upstream_path = "utils/private/utils_openmp_stub.f90"
+routine = "eval_OMP_GET_MAX_THREADS"
+parent = ""
+first = 35
+last = 37
+category = "stub"
+reason = "Compile-time serial USE_OPENMP=NO duplicate of module utils_openmp returning constant 1."
+
+[[na]]
+upstream_path = "utils/private/utils_openmp_stub.f90"
+routine = "eval_OMP_SET_NUM_THREADS"
+parent = ""
+first = 39
+last = 41
+category = "stub"
+reason = "Compile-time serial USE_OPENMP=NO no-op stub for eval_OMP_SET_NUM_THREADS."
+
+[[na]]
 upstream_path = "utils/public/utils_lib.f90"
 routine = "realloc_double"
 parent = ""

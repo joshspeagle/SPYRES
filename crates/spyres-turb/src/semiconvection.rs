@@ -40,7 +40,10 @@ impl FromStr for SemiconvectionOption {
     type Err = TurbError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim() {
+        // Upstream compares case-sensitively with `==`
+        // (`turb/private/semiconvection.f90:84,89`), ignoring trailing `' '` only.
+        let trimmed = s.trim_end_matches(' ');
+        match trimmed {
             "Langer_85 mixing; gradT = gradr" => Ok(Self::Langer85GradTIsGradr),
             "Langer_85" => Ok(Self::Langer85),
             other => {

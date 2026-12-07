@@ -1,0 +1,1580 @@
+# Exact join of every f64::max/min/clamp call site to the reference instruction(s) of the Fortran max/min it ports.
+# Rust line numbers are those of commit effd53c9 (before the edits of the PR that added this file).
+# join: nearest upstream file:line citation in the enclosing function (tier fn) or anywhere in the file (tier file) -> Fortran statements
+# that contain max/min and have reference instructions -> one-to-one operand-count check -> operand order from the instruction
+# (constant or memory source) or from a backward register dataflow over the object disassembly.
+rust_file:line	method	class	citation_tier	upstream_statement	instructions(symbol+offset)	dst_role,src_role	applied
+crates/spyres-adipls/src/gensr.rs:104	max	no-citation					
+crates/spyres-adipls/src/model.rs:482	max	determined	fn	astero/private/adipls_support.f90:899	__adipls_support_MOD_fgong_amdl+0xb57	unknown,computed	yes
+crates/spyres-adipls/src/postproc.rs:1097	max	no-citation					
+crates/spyres-adipls/src/postproc.rs:1231	max	no-citation					
+crates/spyres-adipls/src/rhs.rs:1409	max	no-citation					
+crates/spyres-adipls/src/solve.rs:634	min	no-citation					
+crates/spyres-adipls/src/solve.rs:812	max	no-citation					
+crates/spyres-adipls/src/solve.rs:1270	max	no-citation					
+crates/spyres-adipls/src/solve.rs:1774	min	no-citation					
+crates/spyres-adipls/src/solve.rs:1775	max	no-citation					
+crates/spyres-astero/src/eval/mode_scan.rs:269	max	no-overlap	file				
+crates/spyres-astero/src/eval/mode_scan.rs:276	max	no-overlap	file				
+crates/spyres-astero/src/eval/mode_scan.rs:283	max	no-overlap	file				
+crates/spyres-astero/src/eval/ratios_chi2.rs:494	max	no-overlap	file				
+crates/spyres-astero/src/eval/ratios_chi2.rs:742	clamp	no-overlap	file				
+crates/spyres-astero/src/eval/ratios_chi2.rs:755	clamp	no-overlap	file				
+crates/spyres-astero/src/eval/sample.rs:153	max	no-overlap	file				
+crates/spyres-astero/src/eval/sample.rs:665	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:47	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:49	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:51	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:69	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:76	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:76	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:79	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:95	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:155	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:179	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:180	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:213	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:219	max	no-overlap	file				
+crates/spyres-astero/src/eval/scaling.rs:226	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:43	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:227	min	determined	file	astero/private/astero_support.f90:211	__astero_support_MOD_get_one_el_info+0x9a3	computed,const	yes
+crates/spyres-astero/src/eval/surface_corr.rs:286	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:286	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:381	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:382	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:393	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:477	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:488	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:574	max	no-overlap	file				
+crates/spyres-astero/src/eval/surface_corr.rs:574	max	no-overlap	file				
+crates/spyres-astero/src/search/best_report.rs:73	max	no-citation					
+crates/spyres-astero/src/search/driver.rs:207	max	no-citation					
+crates/spyres-astero/src/search/e2e.rs:411	max	no-citation					
+crates/spyres-astero/src/search/powell_grid.rs:20	clamp	no-citation					
+crates/spyres-astero/src/search/powell_grid.rs:75	max	no-citation					
+crates/spyres-astero/src/search/powell_grid.rs:88	clamp	citation-without-minmax					
+crates/spyres-astero/src/search/powell_grid.rs:194	clamp	no-citation					
+crates/spyres-astero/src/search/powell_grid.rs:195	clamp	no-citation					
+crates/spyres-astero/src/search/powell_grid.rs:202	clamp	no-citation					
+crates/spyres-astero/src/search/powell_grid.rs:220	min	no-citation					
+crates/spyres-astero/src/search/powell_grid.rs:303	max	no-citation					
+crates/spyres-astero/src/search/simplex.rs:269	max	no-overlap	file				
+crates/spyres-astero/src/search/simplex.rs:269	max	no-overlap	file				
+crates/spyres-astero/src/search/simplex.rs:270	max	no-overlap	file				
+crates/spyres-astero/src/search/simplex.rs:285	clamp	no-overlap	file				
+crates/spyres-astero/src/search/simplex.rs:303	clamp	no-overlap	file				
+crates/spyres-astero/src/search/simplex.rs:401	clamp	no-overlap	file				
+crates/spyres-astero/src/search/simplex.rs:449	max	order-undetermined	file	num/private/mod_simplex.f90:118	__mod_simplex_MOD_do_simplex+0x100f;__mod_simplex_MOD_do_simplex+0x101f	computed,computed;computed,unknown	
+crates/spyres-astero/src/search/simplex.rs:473	max	no-overlap	file				
+crates/spyres-astero/src/search/simplex.rs:524	min	no-overlap	file				
+crates/spyres-astero/src/search/track_extras.rs:117	max	ambiguous-statement	file				
+crates/spyres-astero/src/search/track_extras.rs:119	max	arg-mismatch	file	astero/private/astero_run_support.f90:1084	__astero_run_support_MOD_set_sample_averages+0x1dc	computed,const	
+crates/spyres-astero/src/search/track_extras.rs:190	max	no-overlap	file				
+crates/spyres-astero/src/search/track_extras.rs:708	min	no-overlap	file				
+crates/spyres-astero/tests/astero_core/adipls_a3.rs:412	clamp	test-code					
+crates/spyres-astero/tests/astero_suite/main.rs:131	max	test-code					
+crates/spyres-astero/tests/astero_suite/main.rs:134	clamp	test-code					
+crates/spyres-atm/tests/atm/atm_golden.rs:71	max	test-code					
+crates/spyres-atm/tests/atm/atm_module_hex.rs:83	max	test-code					
+crates/spyres-atm/tests/atm/atm_module_hex.rs:113	max	test-code					
+crates/spyres-atm/tests/atm/mesa_26_4_1_oracles.rs:117	max	test-code					
+crates/spyres-autodiff/tests/autodiff/order3.rs:11	max	test-code					
+crates/spyres-autodiff/tests/autodiff/order3.rs:276	max	test-code					
+crates/spyres-bench/src/bicub_fast.rs:36	clamp	no-citation					
+crates/spyres-bench/src/bicub_fast.rs:41	clamp	no-citation					
+crates/spyres-bench/src/bin/profile_evolution/batch_bench.rs:191	max	no-citation					
+crates/spyres-bench/src/bin/profile_evolution/batch_bench.rs:200	max	no-citation					
+crates/spyres-bench/src/bin/profile_evolution/phase_breakdown.rs:48	max	no-citation					
+crates/spyres-bench/src/bin/profile_evolution/phase_breakdown.rs:347	max	no-citation					
+crates/spyres-bench/src/bin/profile_evolution/step_profiler.rs:135	max	no-citation					
+crates/spyres-bench/src/bin/profile_evolution/step_profiler.rs:192	max	no-citation					
+crates/spyres-bench/src/bin/profile_evolution/step_profiler.rs:410	max	no-citation					
+crates/spyres-bench/src/kernels_pulse_binary_astero.rs:160	max	no-citation					
+crates/spyres-bench/src/kernels_pulse_binary_astero.rs:165	max	no-citation					
+crates/spyres-bench/src/kernels_pulse_binary_astero.rs:168	max	no-citation					
+crates/spyres-bench/src/kernels_star.rs:66	max	no-citation					
+crates/spyres-bench/src/kernels_star.rs:91	max	no-citation					
+crates/spyres-bench/src/kernels_star.rs:101	max	no-citation					
+crates/spyres-bench/src/lib.rs:257	max	no-citation					
+crates/spyres-bench/src/lib.rs:257	max	no-citation					
+crates/spyres-bench/src/lib.rs:272	max	no-citation					
+crates/spyres-binary/src/history/eval.rs:49	max	op-count-mismatch	file	binary/private/binary_history.f90:592			
+crates/spyres-binary/src/history/eval.rs:77	max	no-overlap	fn				
+crates/spyres-binary/src/history/eval.rs:165	max	no-overlap	fn				
+crates/spyres-binary/src/history/eval.rs:168	max	no-overlap	fn				
+crates/spyres-binary/src/history/eval.rs:169	min	no-overlap	fn				
+crates/spyres-binary/src/history/eval.rs:169	max	no-overlap	fn				
+crates/spyres-binary/src/history/eval.rs:193	max	no-overlap	fn				
+crates/spyres-binary/src/history/eval.rs:247	min	op-count-mismatch	fn	binary/private/binary_history.f90:639			
+crates/spyres-binary/src/history/eval.rs:248	max	op-count-mismatch	fn	binary/private/binary_history.f90:639			
+crates/spyres-binary/src/history/eval.rs:256	max	op-count-mismatch	fn	binary/private/binary_history.f90:639			
+crates/spyres-binary/src/inlist/parser.rs:87	clamp	citation-without-minmax					
+crates/spyres-binary/src/physics/disk.rs:217	min	determined	file	binary/private/binary_disk.f90:142	__binary_disk_MOD_eval_l2_mass_loss_fraction+0x5c5	unknown,load	yes
+crates/spyres-binary/src/physics/edd_wind.rs:50	clamp	clamp	file	binary/private/binary_mdot.f90:460			
+crates/spyres-binary/src/physics/edd_wind.rs:51	max	no-overlap	file				
+crates/spyres-binary/src/physics/edd_wind.rs:58	max	ambiguous-statement	file				
+crates/spyres-binary/src/physics/edd_wind.rs:72	min	ambiguous-statement	file				
+crates/spyres-binary/src/physics/edd_wind.rs:77	max	op-count-mismatch	fn	binary/private/binary_history.f90:639			
+crates/spyres-binary/src/physics/edd_wind.rs:78	clamp	clamp	fn	binary/private/binary_history.f90:639			
+crates/spyres-binary/src/physics/edd_wind.rs:121	min	arg-mismatch	file	binary/private/binary_mdot.f90:460	__binary_mdot_MOD_eval_mdot_edd+0xfd	unknown,load	
+crates/spyres-binary/src/physics/edd_wind.rs:220	max	no-overlap	file				
+crates/spyres-binary/src/physics/edd_wind.rs:267	min	order-undetermined	file	binary/private/binary_wind.f90:155	__binary_wind_MOD_tout_enhance_wind+0x2eb	unknown,load	
+crates/spyres-binary/src/physics/edd_wind.rs:267	max	op-count-mismatch	file	binary/private/binary_wind.f90:155			
+crates/spyres-binary/src/physics/edd_wind.rs:291	min	no-overlap	file				
+crates/spyres-binary/src/physics/edd_wind.rs:291	max	no-overlap	file				
+crates/spyres-binary/src/physics/edd_wind.rs:324	max	no-overlap	file				
+crates/spyres-binary/src/physics/edd_wind.rs:327	clamp	no-overlap	file				
+crates/spyres-binary/src/physics/edd_wind.rs:343	clamp	clamp	file	binary/private/binary_mdot.f90:965			
+crates/spyres-binary/src/physics/edd_wind.rs:343	max	arg-mismatch	file	binary/private/binary_mdot.f90:965	__binary_mdot_MOD_eval_accreted_material_j+0x5f	unknown,const	
+crates/spyres-binary/src/physics/edd_wind.rs:347	max	no-overlap	file				
+crates/spyres-binary/src/physics/edd_wind.rs:352	max	no-overlap	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:182	max	ambiguous-statement	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:190	min	ambiguous-statement	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:235	max	no-overlap	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:281	max	no-overlap	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:357	max	no-overlap	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:366	min	order-undetermined	file	binary/private/binary_tides.f90:432	__binary_tides_MOD_k_div_t+0x2d5	load,computed	
+crates/spyres-binary/src/physics/jdot_tides.rs:368	max	op-count-mismatch	file	binary/private/binary_tides.f90:432			
+crates/spyres-binary/src/physics/jdot_tides.rs:383	max	no-overlap	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:440	max	no-overlap	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:441	max	no-overlap	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:442	max	no-overlap	file				
+crates/spyres-binary/src/physics/jdot_tides.rs:463	max	no-overlap	file				
+crates/spyres-binary/src/physics/mdot.rs:77	clamp	ambiguous-statement	file				
+crates/spyres-binary/src/physics/mdot.rs:92	clamp	ambiguous-statement	file				
+crates/spyres-binary/src/physics/mdot.rs:248	clamp	clamp	file	binary/private/binary_mdot.f90:758			
+crates/spyres-binary/src/physics/mdot.rs:501	max	no-overlap	file				
+crates/spyres-binary/src/physics/mdot_implicit.rs:51	max	no-overlap	file				
+crates/spyres-binary/src/physics/mdot_implicit.rs:51	max	no-overlap	file				
+crates/spyres-binary/src/physics/mdot_implicit.rs:52	min	op-count-mismatch	file	num/public/num_lib.f90:554			
+crates/spyres-binary/src/physics/mdot_implicit.rs:52	min	op-count-mismatch	file	num/public/num_lib.f90:554			
+crates/spyres-binary/src/physics/mdot_implicit.rs:898	min	no-instruction-of-type	fn	binary/private/binary_mdot.f90:265			
+crates/spyres-binary/src/physics/mdot_implicit.rs:923	min	order-undetermined	fn	binary/private/binary_mdot.f90:282	__binary_mdot_MOD_check_implicit_rlo+0x707	unknown,load	
+crates/spyres-binary/src/physics/orbit.rs:123	min	no-citation					
+crates/spyres-binary/src/physics/orbit.rs:123	max	no-citation					
+crates/spyres-binary/src/physics/orbit.rs:123	max	no-citation					
+crates/spyres-binary/src/physics/orbit.rs:141	clamp	no-citation					
+crates/spyres-binary/src/physics/roche_deformation.rs:109	max	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:117	max	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:199	max	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:208	max	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:222	min	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:222	min	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:397	min	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:409	clamp	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:444	max	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:445	max	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:449	max	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:455	max	no-overlap	file				
+crates/spyres-binary/src/physics/roche_deformation.rs:472	max	no-overlap	file				
+crates/spyres-binary/src/step/driver.rs:126	max	no-overlap	file				
+crates/spyres-binary/src/step/driver.rs:175	max	op-count-mismatch	file	star/private/evolve.f90:2240			
+crates/spyres-binary/src/step/driver.rs:175	max	op-count-mismatch	file	star/private/evolve.f90:2240			
+crates/spyres-binary/src/step/driver.rs:199	max	no-overlap	file				
+crates/spyres-binary/src/step/driver.rs:208	min	op-count-mismatch	file	star/private/evolve.f90:2240			
+crates/spyres-binary/src/step/driver.rs:1080	max	no-overlap	file				
+crates/spyres-binary/src/step/driver.rs:1114	min	no-overlap	file				
+crates/spyres-binary/src/step/driver.rs:1292	min	no-overlap	file				
+crates/spyres-binary/src/step/driver.rs:1294	min	no-overlap	file				
+crates/spyres-binary/src/step/e2e.rs:461	min	citation-without-minmax					
+crates/spyres-binary/src/step/e2e.rs:482	min	citation-without-minmax					
+crates/spyres-binary/src/step/irradiation.rs:25	max	ambiguous-statement	file				
+crates/spyres-binary/src/step/irradiation.rs:60	min	call-parse-failed	fn	binary/private/binary_irradiation.f90:44	__binary_irradiation_MOD_adjust_irradiation+0xff	unknown,load	
+crates/spyres-binary/src/step/irradiation.rs:75	min	ambiguous-statement	fn				
+crates/spyres-binary/src/step/timestep.rs:258	max	stmt-matched-by-several-sites	file	binary/private/binary_timestep.f90:180			
+crates/spyres-binary/src/step/timestep.rs:264	max	ambiguous-statement	file				
+crates/spyres-binary/src/step/timestep.rs:273	max	ambiguous-statement	file				
+crates/spyres-binary/src/step/timestep.rs:275	min	no-overlap	file				
+crates/spyres-binary/src/step/timestep.rs:287	max	stmt-matched-by-several-sites	file	binary/private/binary_timestep.f90:233			
+crates/spyres-binary/src/step/timestep.rs:297	min	no-overlap	file				
+crates/spyres-binary/src/step/timestep.rs:300	min	order-undetermined	file	binary/private/binary_timestep.f90:266	__binary_timestep_MOD_binary_pick_next_timestep+0x4e2;__binary_timestep_MOD_binary_pick_next_timestep+0x4ea;__binary_timestep_MOD_binary_pick_next_timestep+0x4ee;__binary_timestep_MOD_binary_pick_next_timestep+0x4f2;__binary_timestep_MOD_binary_pick_next_timestep+0x4f7	unknown,unknown;computed,unknown;computed,unknown;computed,unknown;computed,computed	
+crates/spyres-binary/src/step/timestep.rs:300	min	order-undetermined	file	binary/private/binary_timestep.f90:266	__binary_timestep_MOD_binary_pick_next_timestep+0x4e2;__binary_timestep_MOD_binary_pick_next_timestep+0x4ea;__binary_timestep_MOD_binary_pick_next_timestep+0x4ee;__binary_timestep_MOD_binary_pick_next_timestep+0x4f2;__binary_timestep_MOD_binary_pick_next_timestep+0x4f7	unknown,unknown;computed,unknown;computed,unknown;computed,unknown;computed,computed	
+crates/spyres-binary/src/step/timestep.rs:300	min	order-undetermined	file	binary/private/binary_timestep.f90:266	__binary_timestep_MOD_binary_pick_next_timestep+0x4e2;__binary_timestep_MOD_binary_pick_next_timestep+0x4ea;__binary_timestep_MOD_binary_pick_next_timestep+0x4ee;__binary_timestep_MOD_binary_pick_next_timestep+0x4f2;__binary_timestep_MOD_binary_pick_next_timestep+0x4f7	unknown,unknown;computed,unknown;computed,unknown;computed,unknown;computed,computed	
+crates/spyres-binary/src/step/timestep.rs:300	min	order-undetermined	file	binary/private/binary_timestep.f90:266	__binary_timestep_MOD_binary_pick_next_timestep+0x4e2;__binary_timestep_MOD_binary_pick_next_timestep+0x4ea;__binary_timestep_MOD_binary_pick_next_timestep+0x4ee;__binary_timestep_MOD_binary_pick_next_timestep+0x4f2;__binary_timestep_MOD_binary_pick_next_timestep+0x4f7	unknown,unknown;computed,unknown;computed,unknown;computed,unknown;computed,computed	
+crates/spyres-binary/src/step/timestep.rs:300	min	order-undetermined	file	binary/private/binary_timestep.f90:266	__binary_timestep_MOD_binary_pick_next_timestep+0x4e2;__binary_timestep_MOD_binary_pick_next_timestep+0x4ea;__binary_timestep_MOD_binary_pick_next_timestep+0x4ee;__binary_timestep_MOD_binary_pick_next_timestep+0x4f2;__binary_timestep_MOD_binary_pick_next_timestep+0x4f7	unknown,unknown;computed,unknown;computed,unknown;computed,unknown;computed,computed	
+crates/spyres-binary/src/step/timestep.rs:318	max	no-overlap	file				
+crates/spyres-binary/src/step/timestep.rs:358	max	stmt-matched-by-several-sites	file	binary/private/binary_timestep.f90:180			
+crates/spyres-binary/src/step/timestep.rs:365	max	ambiguous-statement	file				
+crates/spyres-binary/src/step/timestep.rs:376	max	ambiguous-statement	file				
+crates/spyres-binary/src/step/timestep.rs:389	max	stmt-matched-by-several-sites	file	binary/private/binary_timestep.f90:233			
+crates/spyres-binary/src/step/trial.rs:325	min	citation-without-minmax					
+crates/spyres-binary/src/step/trial.rs:586	max	citation-without-minmax					
+crates/spyres-binary/src/step/trial.rs:603	min	citation-without-minmax					
+crates/spyres-binary/src/step/trial.rs:839	min	citation-without-minmax					
+crates/spyres-binary/src/system/../unit_tests/inline/system_tides.rs:151	max	test-code					
+crates/spyres-binary/src/system/../unit_tests/inline/system_tides.rs:180	max	test-code					
+crates/spyres-binary/src/system/init.rs:125	clamp	no-citation					
+crates/spyres-binary/src/system/jdot.rs:122	max	no-overlap	file				
+crates/spyres-binary/src/system/jdot.rs:128	max	no-overlap	file				
+crates/spyres-binary/src/system/rlof.rs:200	min	no-overlap	file				
+crates/spyres-binary/src/system/rlof.rs:526	clamp	no-overlap	file				
+crates/spyres-binary/src/system/rlof.rs:529	min	no-overlap	file				
+crates/spyres-binary/src/system/rlof.rs:531	max	no-overlap	file				
+crates/spyres-binary/src/system/rlof.rs:532	max	no-overlap	file				
+crates/spyres-binary/src/system/rlof.rs:532	min	no-overlap	file				
+crates/spyres-binary/src/system/tides.rs:158	max	no-overlap	file				
+crates/spyres-binary/src/system/tides.rs:165	max	no-overlap	file				
+crates/spyres-binary/src/system/tides.rs:179	max	no-overlap	file				
+crates/spyres-binary/src/system/tides.rs:188	clamp	no-overlap	file				
+crates/spyres-binary/src/system/tides.rs:394	max	no-overlap	file				
+crates/spyres-binary/src/system/tides.rs:411	max	no-overlap	file				
+crates/spyres-binary/src/system/tides.rs:502	max	no-overlap	file				
+crates/spyres-binary/src/system/wind.rs:107	min	no-overlap	file				
+crates/spyres-binary/src/unit_tests/system_jdot.rs:385	max	test-code					
+crates/spyres-binary/src/unit_tests/system_jdot.rs:434	max	test-code					
+crates/spyres-binary/tests/binary_evolve/binary_160_mesa_parity.rs:101	max	test-code					
+crates/spyres-binary/tests/binary_evolve/binary_530.rs:145	max	test-code					
+crates/spyres-binary/tests/binary_evolve/binary_530.rs:575	min	test-code					
+crates/spyres-binary/tests/binary_evolve/binary_core_160.rs:74	min	test-code					
+crates/spyres-binary/tests/binary_evolve/binary_core_160.rs:74	min	test-code					
+crates/spyres-binary/tests/binary_evolve/binary_core_160.rs:314	clamp	test-code					
+crates/spyres-binary/tests/binary_evolve/binary_core_160.rs:325	clamp	test-code					
+crates/spyres-binary/tests/binary_evolve/binary_counters.rs:39	max	test-code					
+crates/spyres-binary/tests/binary_evolve/binary_counters.rs:129	max	test-code					
+crates/spyres-binary/tests/binary_evolve/lifecycle_extras.rs:169	max	test-code					
+crates/spyres-binary/tests/binary_evolve/lifecycle_extras.rs:299	max	test-code					
+crates/spyres-binary/tests/binary_evolve/pown_grouping_581.rs:40	clamp	test-code					
+crates/spyres-binary/tests/binary_evolve/pown_grouping_581.rs:50	clamp	test-code					
+crates/spyres-binary/tests/binary_evolve/pown_grouping_581.rs:123	max	test-code					
+crates/spyres-binary/tests/binary_evolve/pown_grouping_581.rs:131	max	test-code					
+crates/spyres-binary/tests/binary_evolve/pown_grouping_581.rs:141	max	test-code					
+crates/spyres-binary/tests/binary_evolve/pown_grouping_581.rs:142	clamp	test-code					
+crates/spyres-binary/tests/binary_evolve/pown_grouping_581.rs:145	max	test-code					
+crates/spyres-binary/tests/binary_evolve/pown_grouping_581.rs:146	clamp	test-code					
+crates/spyres-binary/tests/binary_evolve/star_plus_point_mass.rs:91	clamp	test-code					
+crates/spyres-binary/tests/binary_evolve/star_plus_point_mass.rs:93	clamp	test-code					
+crates/spyres-binary/tests/binary_evolve/star_plus_point_mass.rs:198	clamp	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:58	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:74	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:132	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:245	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:246	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:276	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:286	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:287	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:318	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:319	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:372	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:446	clamp	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:448	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:452	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:455	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:458	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:460	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:461	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:462	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:467	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:478	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:518	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:592	max	test-code					
+crates/spyres-binary/tests/tier5_coupled_suite/main.rs:1343	max	test-code					
+crates/spyres-colors/src/interp.rs:309	clamp	no-citation					
+crates/spyres-colors/src/interp.rs:309	clamp	no-citation					
+crates/spyres-colors/src/interp.rs:309	clamp	no-citation					
+crates/spyres-colors/src/interp.rs:328	max	no-citation					
+crates/spyres-colors/src/interp.rs:355	max	citation-without-minmax					
+crates/spyres-colors/src/interp.rs:389	min	no-citation					
+crates/spyres-colors/src/interp.rs:390	max	no-citation					
+crates/spyres-colors/src/loader/atmosphere.rs:270	min	no-citation					
+crates/spyres-colors/src/loader/atmosphere.rs:271	max	no-citation					
+crates/spyres-colors/src/loader/mod.rs:300	clamp	no-overlap	file				
+crates/spyres-colors/src/unit_tests/lib_colors.rs:45	max	test-code					
+crates/spyres-colors/src/unit_tests/lib_colors.rs:84	max	test-code					
+crates/spyres-colors/src/unit_tests/lib_colors.rs:120	max	test-code					
+crates/spyres-colors/src/utils.rs:295	min	no-overlap	file				
+crates/spyres-colors/src/utils.rs:296	max	no-overlap	file				
+crates/spyres-colors/src/utils.rs:297	max	no-overlap	file				
+crates/spyres-colors/src/utils.rs:350	min	no-overlap	file				
+crates/spyres-colors/src/utils.rs:351	max	no-overlap	file				
+crates/spyres-colors/src/utils.rs:352	max	no-overlap	file				
+crates/spyres-colors/tests/colors/colors_26_4_1_parity.rs:64	max	test-code					
+crates/spyres-colors/tests/colors/colors_hex.rs:441	min	test-code					
+crates/spyres-colors/tests/colors/colors_hex.rs:446	max	test-code					
+crates/spyres-eos/src/blend_dt.rs:147	clamp	no-overlap	file				
+crates/spyres-eos/src/blend_dt.rs:148	clamp	no-overlap	file				
+crates/spyres-eos/src/inverse.rs:357	max	no-citation					
+crates/spyres-eos/src/pc/../unit_tests/inline/pc_excor_table.rs:30	max	test-code					
+crates/spyres-eos/src/pc/../unit_tests/inline/pc_excor_table.rs:83	max	test-code					
+crates/spyres-eos/src/pc/../unit_tests/inline/pc_excor_table.rs:90	max	test-code					
+crates/spyres-eos/tests/eos/dt_pt_golden.rs:127	max	test-code					
+crates/spyres-eos/tests/eos/dt_pt_golden.rs:378	max	test-code					
+crates/spyres-eos/tests/eos/dt_pt_golden.rs:379	max	test-code					
+crates/spyres-eos/tests/eos/dt_pt_golden.rs:382	max	test-code					
+crates/spyres-eos/tests/eos/dt_pt_golden.rs:383	max	test-code					
+crates/spyres-eos/tests/eos/dxa_partials.rs:36	max	test-code					
+crates/spyres-eos/tests/eos/eos_module_hex.rs:189	max	test-code					
+crates/spyres-eos/tests/eos/full_tables_golden.rs:60	max	test-code					
+crates/spyres-eos/tests/eos/pc_skye_161.rs:52	max	test-code					
+crates/spyres-eos/tests/eos/pc_skye_161.rs:244	max	test-code					
+crates/spyres-eos/tests/eos/pc_skye_161.rs:676	max	test-code					
+crates/spyres-eos/tests/eos/pc_skye_161.rs:678	max	test-code					
+crates/spyres-gyre/src/context.rs:207	max	no-citation					
+crates/spyres-gyre/src/context.rs:214	min	no-citation					
+crates/spyres-gyre/src/model.rs:673	max	no-citation					
+crates/spyres-gyre/tests/gyre/g2_vectors.rs:255	max	test-code					
+crates/spyres-gyre/tests/gyre/g2_vectors.rs:255	min	test-code					
+crates/spyres-gyre/tests/gyre/g4_zlapack_vectors.rs:543	max	test-code					
+crates/spyres-gyre/tests/gyre/g4_zlapack_vectors.rs:543	min	test-code					
+crates/spyres-gyre/tests/gyre/g5_gyre_in_mesa.rs:825	max	test-code					
+crates/spyres-gyre/tests/gyre/g5_gyre_in_mesa.rs:828	min	test-code					
+crates/spyres-gyre/tests/gyre/g5_gyre_in_mesa.rs:909	max	test-code					
+crates/spyres-gyre/tests/gyre/g5_gyre_in_mesa.rs:913	min	test-code					
+crates/spyres-gyre/tests/gyre/g5_gyre_in_mesa.rs:934	max	test-code					
+crates/spyres-gyre/tests/gyre/gyre_core_170.rs:1044	min	test-code					
+crates/spyres-gyre/tests/gyre/gyre_core_170.rs:1044	min	test-code					
+crates/spyres-gyre/tests/gyre/gyre_core_170.rs:1400	max	test-code					
+crates/spyres-gyre/tests/gyre/gyre_core_170.rs:1410	max	test-code					
+crates/spyres-gyre/tests/gyre/gyre_core_170.rs:1413	max	test-code					
+crates/spyres-interp1d/src/eval.rs:26	clamp	no-citation					
+crates/spyres-interp1d/src/eval.rs:28	clamp	no-citation					
+crates/spyres-interp1d/src/mp.rs:21	min	no-citation					
+crates/spyres-interp1d/src/mp.rs:116	max	no-citation					
+crates/spyres-interp1d/src/mp.rs:118	min	no-citation					
+crates/spyres-interp1d/src/mp.rs:134	max	no-citation					
+crates/spyres-interp1d/src/mp.rs:136	min	no-citation					
+crates/spyres-interp1d/src/mp.rs:141	max	no-citation					
+crates/spyres-interp1d/src/mp.rs:147	max	no-citation					
+crates/spyres-interp1d/src/mp.rs:148	max	no-citation					
+crates/spyres-interp1d/src/mp.rs:149	min	no-citation					
+crates/spyres-interp1d/src/pm.rs:104	min	no-citation					
+crates/spyres-interp1d/src/pm.rs:104	min	no-citation					
+crates/spyres-interp1d/tests/interp1d/interp1d_core.rs:316	min	test-code					
+crates/spyres-interp1d/tests/interp1d/interp1d_core.rs:317	max	test-code					
+crates/spyres-interp2d/src/bicub_eval.rs:97	max	no-citation					
+crates/spyres-interp2d/src/bicub_eval.rs:104	clamp	no-citation					
+crates/spyres-interp2d/src/renka790.rs:185	min	no-citation					
+crates/spyres-interp2d/src/renka790.rs:209	min	no-citation					
+crates/spyres-interp2d/src/renka790_support.rs:38	min	no-citation					
+crates/spyres-interp2d/src/renka790_support.rs:39	max	no-citation					
+crates/spyres-interp2d/src/renka790_support.rs:40	min	no-citation					
+crates/spyres-interp2d/src/renka790_support.rs:41	max	no-citation					
+crates/spyres-interp2d/tests/interp2d/interp2d_core.rs:428	max	test-code					
+crates/spyres-ionization/src/unit_tests/lib_ionization.rs:66	max	test-code					
+crates/spyres-ionization/tests/ion_numerics_mode_test/ion_161_mode.rs:44	max	test-code					
+crates/spyres-kap/tests/kap/kap_golden.rs:17	max	test-code					
+crates/spyres-mtx/src/band.rs:526	max	no-citation					
+crates/spyres-mtx/src/dense.rs:429	max	no-citation					
+crates/spyres-mtx/src/dgbsvx.rs:180	max	no-citation					
+crates/spyres-mtx/src/equil.rs:83	max	no-citation					
+crates/spyres-mtx/src/equil.rs:84	min	no-citation					
+crates/spyres-mtx/src/equil.rs:90	clamp	no-citation					
+crates/spyres-mtx/src/equil.rs:92	max	no-citation					
+crates/spyres-mtx/src/equil.rs:92	min	no-citation					
+crates/spyres-mtx/src/equil.rs:118	max	no-citation					
+crates/spyres-mtx/src/equil.rs:138	max	no-citation					
+crates/spyres-mtx/src/equil.rs:254	max	no-citation					
+crates/spyres-mtx/src/equil.rs:276	max	no-citation					
+crates/spyres-mtx/src/lapack/../unit_tests/inline/lapack_eig_aqr04.rs:16	min	test-code					
+crates/spyres-mtx/src/lapack/../unit_tests/inline/lapack_eig_aqr04.rs:32	min	test-code					
+crates/spyres-mtx/src/lapack/../unit_tests/inline/lapack_eig_aqr04.rs:35	min	test-code					
+crates/spyres-mtx/src/lapack/eig.rs:1436	max	no-citation					
+crates/spyres-mtx/src/lapack/eig.rs:1527	max	no-citation					
+crates/spyres-mtx/src/precond.rs:65	max	no-overlap	file				
+crates/spyres-mtx/src/precond.rs:72	max	no-overlap	file				
+crates/spyres-mtx/src/precond.rs:82	max	no-overlap	file				
+crates/spyres-mtx/tests/mtx/band_lapack.rs:581	max	test-code					
+crates/spyres-mtx/tests/mtx/band_lapack.rs:587	max	test-code					
+crates/spyres-mtx/tests/mtx/block.rs:97	max	test-code					
+crates/spyres-mtx/tests/mtx/block.rs:383	max	test-code					
+crates/spyres-mtx/tests/mtx/block.rs:483	max	test-code					
+crates/spyres-mtx/tests/mtx/block.rs:542	max	test-code					
+crates/spyres-mtx/tests/mtx/mtx_161_parity.rs:459	max	test-code					
+crates/spyres-mtx/tests/mtx/mtx_161_parity.rs:488	max	test-code					
+crates/spyres-net/src/approx21_special.rs:370	min	citation-without-minmax					
+crates/spyres-net/src/burn.rs:134	clamp	no-citation					
+crates/spyres-net/src/burn.rs:225	max	no-citation					
+crates/spyres-net/src/burn_const_density.rs:134	max	determined	fn	net/private/net_burn_const_density.f90:257	__net_burn_const_density_MOD_burn_const_density_1_zone+0x16c1	unknown,const	yes
+crates/spyres-net/src/burn_const_p.rs:132	clamp	no-citation					
+crates/spyres-net/src/burn_const_p.rs:141	clamp	no-citation					
+crates/spyres-net/src/burn_const_p.rs:277	min	no-citation					
+crates/spyres-net/src/burn_const_p.rs:283	min	no-citation					
+crates/spyres-net/src/burn_const_p.rs:461	max	citation-without-minmax					
+crates/spyres-net/src/burn_const_p.rs:474	clamp	citation-without-minmax					
+crates/spyres-net/src/burn_const_p.rs:493	clamp	citation-without-minmax					
+crates/spyres-net/src/burn_const_p.rs:494	max	citation-without-minmax					
+crates/spyres-net/src/burn_const_p.rs:498	max	citation-without-minmax					
+crates/spyres-net/src/burn_const_p.rs:505	min	citation-without-minmax					
+crates/spyres-net/src/burn_stepper.rs:112	clamp	no-citation					
+crates/spyres-net/src/burn_stepper.rs:116	max	no-citation					
+crates/spyres-net/src/burn_stepper.rs:275	max	no-citation					
+crates/spyres-net/src/burn_stepper.rs:316	max	no-citation					
+crates/spyres-net/src/burn_stepper.rs:328	max	no-citation					
+crates/spyres-net/src/burn_stepper.rs:337	clamp	no-citation					
+crates/spyres-net/src/screen.rs:131	max	no-citation					
+crates/spyres-net/src/screen.rs:654	clamp	no-citation					
+crates/spyres-net/src/unit_tests/inline/burn_const_density.rs:278	max	test-code					
+crates/spyres-net/src/unit_tests/inline/burn_const_density.rs:284	max	test-code					
+crates/spyres-net/src/unit_tests/inline/burn_const_density.rs:294	max	test-code					
+crates/spyres-net/src/unit_tests/inline/burn_const_density.rs:297	max	test-code					
+crates/spyres-net/tests/net/approx21_735.rs:493	max	test-code					
+crates/spyres-net/tests/net/burn_161_upstream_derived.rs:62	max	test-code					
+crates/spyres-net/tests/net/burn_161_upstream_derived.rs:62	max	test-code					
+crates/spyres-net/tests/net/ecapture_161.rs:166	max	test-code					
+crates/spyres-net/tests/net/net_golden.rs:212	max	test-code					
+crates/spyres-net/tests/net/net_jacobian.rs:89	max	test-code					
+crates/spyres-net/tests/net/net_jacobian.rs:171	max	test-code					
+crates/spyres-net/tests/net/net_jacobian.rs:391	max	test-code					
+crates/spyres-neu/src/pair_plas.rs:246	min	determined	fn	neu/private/mod_neu.f90:1522	__mod_neu_MOD_plas_neu+0x642	computed,const	yes
+crates/spyres-neu/tests/neu/neu_161.rs:34	max	test-code					
+crates/spyres-neu/tests/neu/neu_core.rs:116	max	test-code					
+crates/spyres-num/src/bobyqa.rs:100	clamp	no-citation					
+crates/spyres-num/src/bobyqa.rs:103	min	no-citation					
+crates/spyres-num/src/bobyqa.rs:105	min	no-citation					
+crates/spyres-num/src/bobyqa.rs:122	min	no-citation					
+crates/spyres-num/src/bobyqa.rs:127	min	no-citation					
+crates/spyres-num/src/bobyqa.rs:129	max	no-citation					
+crates/spyres-num/src/bobyqa.rs:131	max	no-citation					
+crates/spyres-num/src/bobyqa.rs:146	clamp	no-citation					
+crates/spyres-num/src/bobyqa.rs:154	clamp	no-citation					
+crates/spyres-num/src/bobyqa.rs:182	max	no-citation					
+crates/spyres-num/src/bobyqa.rs:197	max	no-citation					
+crates/spyres-num/src/bobyqa.rs:200	clamp	no-citation					
+crates/spyres-num/src/bobyqa.rs:203	clamp	no-citation					
+crates/spyres-num/src/bobyqa.rs:225	max	no-citation					
+crates/spyres-num/src/bobyqa.rs:230	clamp	no-citation					
+crates/spyres-num/src/bobyqa.rs:233	clamp	no-citation					
+crates/spyres-num/src/bobyqa.rs:260	max	no-citation					
+crates/spyres-num/src/bobyqa.rs:262	max	no-citation					
+crates/spyres-num/src/bobyqa.rs:284	max	no-citation					
+crates/spyres-num/src/bobyqa.rs:306	clamp	no-citation					
+crates/spyres-num/src/bobyqa.rs:367	max	no-citation					
+crates/spyres-num/src/bobyqa.rs:390	min	no-citation					
+crates/spyres-num/src/bobyqa.rs:399	clamp	no-citation					
+crates/spyres-num/src/bobyqa.rs:446	max	no-citation					
+crates/spyres-num/src/brent.rs:460	max	no-citation					
+crates/spyres-num/src/dop853.rs:224	max	no-citation					
+crates/spyres-num/src/dop853.rs:252	max	no-citation					
+crates/spyres-num/src/dop853.rs:252	min	no-citation					
+crates/spyres-num/src/dop853.rs:285	min	no-citation					
+crates/spyres-num/src/dop853.rs:289	min	no-citation					
+crates/spyres-num/src/newton.rs:73	max	no-citation					
+crates/spyres-num/src/quadrature.rs:55	max	no-citation					
+crates/spyres-num/src/rk.rs:176	min	no-citation					
+crates/spyres-num/src/rk.rs:278	max	no-citation					
+crates/spyres-num/src/rk.rs:291	clamp	no-citation					
+crates/spyres-num/src/rk.rs:295	max	no-citation					
+crates/spyres-num/src/rk.rs:331	min	no-citation					
+crates/spyres-num/src/rk.rs:335	min	no-citation					
+crates/spyres-num/src/rk.rs:388	min	no-citation					
+crates/spyres-num/src/rk.rs:398	max	no-citation					
+crates/spyres-num/src/rk.rs:400	max	no-citation					
+crates/spyres-num/src/rk.rs:404	min	no-citation					
+crates/spyres-num/src/rk.rs:404	min	no-citation					
+crates/spyres-num/src/rk_tableau.rs:99	min	no-citation					
+crates/spyres-num/src/rk_tableau.rs:100	max	no-citation					
+crates/spyres-num/src/root.rs:196	max	no-overlap	file				
+crates/spyres-num/src/rosenbrock.rs:448	min	no-citation					
+crates/spyres-num/src/rosenbrock.rs:457	min	no-citation					
+crates/spyres-num/src/rosenbrock.rs:509	max	no-citation					
+crates/spyres-num/src/rosenbrock.rs:656	max	no-citation					
+crates/spyres-num/src/rosenbrock.rs:669	clamp	no-citation					
+crates/spyres-num/src/rosenbrock.rs:677	clamp	no-citation					
+crates/spyres-num/src/rosenbrock.rs:678	max	no-citation					
+crates/spyres-num/src/rosenbrock.rs:682	max	no-citation					
+crates/spyres-num/src/rosenbrock.rs:689	min	no-citation					
+crates/spyres-num/src/search.rs:195	max	no-overlap	fn				
+crates/spyres-num/src/search.rs:196	min	no-overlap	fn				
+crates/spyres-num/src/search.rs:271	min	no-overlap	file				
+crates/spyres-num/src/search.rs:272	max	no-overlap	file				
+crates/spyres-num/src/search.rs:278	clamp	no-overlap	file				
+crates/spyres-num/src/search.rs:323	max	compare-branch	fn	num/public/num_lib.f90:576			
+crates/spyres-num/src/search.rs:365	min	stmt-matched-by-several-sites	file	num/public/num_lib.f90:604			
+crates/spyres-num/src/search.rs:365	max	stmt-matched-by-several-sites	file	num/public/num_lib.f90:604			
+crates/spyres-num/src/search.rs:368	min	stmt-matched-by-several-sites	file	num/public/num_lib.f90:607			
+crates/spyres-num/src/search.rs:368	max	stmt-matched-by-several-sites	file	num/public/num_lib.f90:607			
+crates/spyres-num/src/search.rs:379	min	stmt-matched-by-several-sites	file	num/public/num_lib.f90:604			
+crates/spyres-num/src/search.rs:379	max	stmt-matched-by-several-sites	file	num/public/num_lib.f90:604			
+crates/spyres-num/src/search.rs:382	min	stmt-matched-by-several-sites	file	num/public/num_lib.f90:607			
+crates/spyres-num/src/search.rs:382	max	stmt-matched-by-several-sites	file	num/public/num_lib.f90:607			
+crates/spyres-num/src/simplex.rs:306	max	no-citation					
+crates/spyres-num/src/simplex.rs:357	max	no-citation					
+crates/spyres-num/src/simplex.rs:383	max	no-citation					
+crates/spyres-num/src/simplex.rs:442	min	citation-without-minmax					
+crates/spyres-num/tests/num/num_module_hex.rs:382	max	test-code					
+crates/spyres-num/tests/num/ode_benchmarks.rs:253	max	test-code					
+crates/spyres-num/tests/num/ode_benchmarks.rs:275	max	test-code					
+crates/spyres-num/tests/num/ode_benchmarks.rs:502	max	test-code					
+crates/spyres-rates/src/raw_rates.rs:465	clamp	no-citation					
+crates/spyres-star/src/controls/job_rotation.rs:112	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:672	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:966	min	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1358	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1371	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1371	min	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1387	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1387	min	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1388	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1392	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1399	min	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1506	max	op-count-mismatch	fn	star/private/diffusion.f90:877			
+crates/spyres-star/src/diffusion/diffusion.rs:1508	min	order-undetermined	fn	star/private/diffusion.f90:877	do_step_loop.8+0x17aa	computed,computed	
+crates/spyres-star/src/diffusion/diffusion.rs:1831	max	ambiguous-statement	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1842	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:1970	max	ambiguous-statement	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2149	max	arg-mismatch	file	star/private/diffusion.f90:1670	__diffusion_MOD_get_eqn_matrix_entries._omp_fn.0+0x17f8	load,unknown	
+crates/spyres-star/src/diffusion/diffusion.rs:2299	min	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2301	min	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2361	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2362	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2387	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2391	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2391	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2525	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2526	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2526	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2543	max	op-count-mismatch	file	star/private/element_diffusion.f90:391			
+crates/spyres-star/src/diffusion/diffusion.rs:2546	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2547	max	no-overlap	file				
+crates/spyres-star/src/diffusion/diffusion.rs:2548	max	op-count-mismatch	file	star/private/element_diffusion.f90:391			
+crates/spyres-star/src/diffusion/diffusion.rs:2551	max	no-overlap	file				
+crates/spyres-star/src/diffusion/element.rs:602	min	no-overlap	fn				
+crates/spyres-star/src/diffusion/paquette_coeffs.rs:48	max	order-undetermined	file	star/private/paquette_coeffs.f90:101	__paquette_coeffs_MOD_paquette_coefficients+0x33a	computed,computed	
+crates/spyres-star/src/diffusion/paquette_coeffs.rs:67	max	op-count-mismatch	fn	star/private/paquette_coeffs.f90:122			
+crates/spyres-star/src/diffusion/paquette_coeffs.rs:70	max	op-count-mismatch	fn	star/private/paquette_coeffs.f90:122			
+crates/spyres-star/src/diffusion/paquette_coeffs.rs:111	max	ambiguous-statement	fn				
+crates/spyres-star/src/diffusion/paquette_coeffs.rs:114	max	ambiguous-statement	fn				
+crates/spyres-star/src/diffusion/procs.rs:181	min	order-undetermined	file	star/private/diffusion_procs.f90:184	__diffusion_procs_MOD_fixup+0x1b57	computed,computed	
+crates/spyres-star/src/diffusion/procs.rs:183	min	order-undetermined	file	star/private/diffusion_procs.f90:186	__diffusion_procs_MOD_fixup+0x1fb4	computed,computed	
+crates/spyres-star/src/diffusion/procs.rs:379	max	order-undetermined	file	star/private/diffusion_procs.f90:342	__diffusion_procs_MOD_fixup+0x15f7	unknown,computed	
+crates/spyres-star/src/diffusion/procs.rs:464	min	no-overlap	file				
+crates/spyres-star/src/diffusion/procs.rs:466	min	no-overlap	file				
+crates/spyres-star/src/diffusion/procs.rs:785	clamp	clamp	file	star/private/diffusion_procs.f90:976			
+crates/spyres-star/src/diffusion/procs.rs:981	max	order-undetermined	file	star/private/diffusion_procs.f90:1009	__diffusion_procs_MOD_get_limit_coeffs+0x20f	unknown,load	
+crates/spyres-star/src/diffusion/procs.rs:990	min	order-undetermined	file	star/private/diffusion_procs.f90:1018	__diffusion_procs_MOD_get_limit_coeffs+0x24a	unknown,load	
+crates/spyres-star/src/diffusion/support.rs:670	max	vectorized	file	star/private/diffusion_support.f90:387			
+crates/spyres-star/src/diffusion/support.rs:763	max	no-overlap	file				
+crates/spyres-star/src/diffusion/support.rs:835	max	vectorized	file	star/private/diffusion_support.f90:516			
+crates/spyres-star/src/diffusion/support.rs:2017	min	order-undetermined	file	star/private/diffusion_support.f90:1769	__diffusion_support_MOD_get_cbf_coeffs.constprop.0.isra.0+0x347	unknown,load	
+crates/spyres-star/src/evolve/../unit_tests/inline/evolve_evolve.rs:268	max	test-code					
+crates/spyres-star/src/evolve/../unit_tests/inline/evolve_evolve.rs:395	max	test-code					
+crates/spyres-star/src/evolve/core_masses.rs:101	max	no-overlap	file				
+crates/spyres-star/src/evolve/core_masses.rs:117	max	no-overlap	file				
+crates/spyres-star/src/evolve/core_masses.rs:169	max	ambiguous-statement	file				
+crates/spyres-star/src/evolve/core_masses.rs:170	min	ambiguous-statement	file				
+crates/spyres-star/src/evolve/core_masses.rs:230	max	no-overlap	file				
+crates/spyres-star/src/evolve/core_masses.rs:297	min	no-overlap	file				
+crates/spyres-star/src/evolve/core_masses.rs:338	max	no-overlap	file				
+crates/spyres-star/src/evolve/evolve.rs:183	max	stmt-matched-by-several-sites	fn	star/private/hydro_vars.f90:343			
+crates/spyres-star/src/evolve/evolve.rs:1525	max	no-overlap	fn				
+crates/spyres-star/src/evolve/evolve.rs:2145	min	no-overlap	file				
+crates/spyres-star/src/evolve/evolve.rs:2273	max	no-overlap	file				
+crates/spyres-star/src/evolve/evolve.rs:3093	max	no-overlap	file				
+crates/spyres-star/src/evolve/evolve.rs:3094	min	no-overlap	file				
+crates/spyres-star/src/evolve/evolve.rs:3100	clamp	ambiguous-statement	file				
+crates/spyres-star/src/evolve/struct_burn_mix.rs:193	min	citation-without-minmax					
+crates/spyres-star/src/evolve/struct_burn_mix.rs:455	max	no-citation					
+crates/spyres-star/src/evolve/struct_burn_mix.rs:477	clamp	no-citation					
+crates/spyres-star/src/evolve/termination.rs:90	max	order-undetermined	file	star/private/do_one_utils.f90:1433	compare_to_target.1+0x48	computed,computed	
+crates/spyres-star/src/evolve/termination.rs:198	max	no-overlap	file				
+crates/spyres-star/src/evolve/termination.rs:211	max	no-overlap	file				
+crates/spyres-star/src/evolve/termination.rs:235	max	no-overlap	file				
+crates/spyres-star/src/evolve/termination.rs:263	max	no-overlap	fn				
+crates/spyres-star/src/evolve/termination.rs:274	max	no-overlap	fn				
+crates/spyres-star/src/evolve/timestep.rs:330	min	no-overlap	file				
+crates/spyres-star/src/evolve/timestep.rs:333	max	no-overlap	file				
+crates/spyres-star/src/evolve/timestep.rs:364	max	no-overlap	fn				
+crates/spyres-star/src/evolve/timestep_checks.rs:398	max	no-overlap	file				
+crates/spyres-star/src/evolve/timestep_checks.rs:949	max	no-overlap	file				
+crates/spyres-star/src/evolve/timestep_limits.rs:113	max	no-overlap	fn				
+crates/spyres-star/src/evolve/timestep_limits.rs:233	max	no-overlap	fn				
+crates/spyres-star/src/hydro/../unit_tests/inline/hydro_vars.rs:215	max	test-code					
+crates/spyres-star/src/hydro/../unit_tests/inline/hydro_vars.rs:215	min	test-code					
+crates/spyres-star/src/hydro/../unit_tests/inline/hydro_vars.rs:482	min	test-code					
+crates/spyres-star/src/hydro/riemann.rs:99	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:103	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:104	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:106	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:107	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:108	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:109	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:111	min	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:112	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:118	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:123	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:159	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:164	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:165	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:166	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:167	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:171	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:218	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:275	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:279	max	no-citation					
+crates/spyres-star/src/hydro/riemann.rs:284	max	no-citation					
+crates/spyres-star/src/hydro/rotation.rs:325	max	no-overlap	file				
+crates/spyres-star/src/hydro/rotation.rs:326	min	no-overlap	file				
+crates/spyres-star/src/hydro/rotation.rs:700	max	op-count-mismatch	file	star/private/hydro_rotation.f90:467			
+crates/spyres-star/src/hydro/rotation.rs:701	max	op-count-mismatch	file	star/private/hydro_rotation.f90:467			
+crates/spyres-star/src/hydro/rotation.rs:704	max	vectorized	file	star/private/hydro_rotation.f90:469			
+crates/spyres-star/src/hydro/rotation.rs:712	min	order-undetermined	file	star/private/hydro_rotation.f90:479	__hydro_rotation_MOD_get1_am_sig.isra.0+0x528	unknown,load	
+crates/spyres-star/src/hydro/rotation.rs:756	max	determined	file	star/private/hydro_rotation.f90:432	__hydro_rotation_MOD_get_rotation_sigmas+0x251	computed,unknown	yes
+crates/spyres-star/src/hydro/vars.rs:470	max	no-instruction-of-type	fn	star/private/turb_info.f90:200			
+crates/spyres-star/src/hydro/vars.rs:503	max	no-overlap	fn				
+crates/spyres-star/src/hydro/vars.rs:505	max	no-overlap	fn				
+crates/spyres-star/src/hydro/vars.rs:648	max	ambiguous-statement	fn				
+crates/spyres-star/src/hydro/vars.rs:649	max	ambiguous-statement	fn				
+crates/spyres-star/src/hydro/vars.rs:1374	min	compare-branch	fn	star/private/turb_info.f90:578			
+crates/spyres-star/src/hydro/vars.rs:1654	min	order-undetermined	file	star/private/star_utils.f90:1745	__star_utils_MOD_set_scale_height+0x84	computed,unknown	
+crates/spyres-star/src/init/create_initial_model.rs:213	min	order-undetermined	fn	star/private/create_initial_model.f90:323	__create_initial_model_MOD_pserrfunc.isra.0+0x37c;__create_initial_model_MOD_pserrfunc.isra.0+0x380	computed,computed;computed,load	
+crates/spyres-star/src/init/create_initial_model.rs:213	min	order-undetermined	fn	star/private/create_initial_model.f90:323	__create_initial_model_MOD_pserrfunc.isra.0+0x37c;__create_initial_model_MOD_pserrfunc.isra.0+0x380	computed,computed;computed,load	
+crates/spyres-star/src/init/create_initial_model.rs:355	clamp	clamp	file	star/private/init.f90:894			
+crates/spyres-star/src/init/create_initial_model.rs:405	max	determined	fn	star/private/create_initial_model.f90:121	__create_initial_model_MOD_build_initial_model+0x182	computed,const	yes
+crates/spyres-star/src/init/create_initial_model.rs:405	min	determined	fn	star/private/create_initial_model.f90:121	__create_initial_model_MOD_build_initial_model+0x17a	unknown,const	yes
+crates/spyres-star/src/init/create_initial_model.rs:490	max	no-instruction-of-type	fn	star/private/create_initial_model.f90:204			
+crates/spyres-star/src/init/job_init.rs:318	clamp	clamp	fn	star/private/init.f90:894			
+crates/spyres-star/src/init/job_init.rs:577	min	determined	fn	star/job/run_star_support.f90:1980	__run_star_support_MOD_do_star_job_controls_after+0x34b0	unknown,load	yes
+crates/spyres-star/src/init/job_init.rs:579	min	order-undetermined	fn	star/job/run_star_support.f90:1983	__run_star_support_MOD_do_star_job_controls_after+0xcb1	unknown,load	
+crates/spyres-star/src/init/pre_ms.rs:796	clamp	clamp	fn	star/private/init.f90:894			
+crates/spyres-star/src/init/pre_ms.rs:803	min	no-overlap	fn				
+crates/spyres-star/src/init/pre_ms.rs:803	max	no-overlap	fn				
+crates/spyres-star/src/init/pre_ms.rs:820	clamp	clamp	fn	star/private/pre_ms_model.f90:98			
+crates/spyres-star/src/init/pre_ms.rs:1021	min	no-overlap	fn				
+crates/spyres-star/src/init/relax_comp.rs:664	max	op-count-mismatch	file	star/private/relax.f90:460			
+crates/spyres-star/src/init/relax_comp.rs:665	clamp	clamp	file	star/private/relax.f90:460			
+crates/spyres-star/src/init/relax_comp.rs:681	min	determined	file	star/private/relax.f90:463	__relax_MOD_relax_composition_adjust_model+0xbb	unknown,const	yes
+crates/spyres-star/src/init/relax_comp.rs:1110	min	order-undetermined	file	star/job/run_star_support.f90:2979	do_relax_initial_entropy.0+0xaf6	unknown,load	
+crates/spyres-star/src/init/relax_driver.rs:719	max	determined	file	star/private/relax.f90:1354	__relax_MOD_relax_omega_check_model+0xd9	computed,const	yes
+crates/spyres-star/src/init/relax_driver.rs:719	min	determined	file	star/private/relax.f90:1354	__relax_MOD_relax_omega_check_model+0xd5	computed,const	yes
+crates/spyres-star/src/init/relax_driver.rs:743	max	compare-branch	file	star/private/relax.f90:1372			
+crates/spyres-star/src/init/relax_entropy.rs:270	min	no-overlap	file				
+crates/spyres-star/src/init/relax_mass_comp.rs:73	min	determined	file	star/private/relax.f90:216	__relax_MOD_before_evolve_relax_mass+0x54	unknown,const	yes
+crates/spyres-star/src/init/relax_mass_comp.rs:188	min	order-undetermined	file	star/private/relax.f90:188	__relax_MOD_do_relax_mass+0x604	unknown,load	
+crates/spyres-star/src/init/relax_mass_comp.rs:368	max	determined	file	star/private/relax.f90:3657	__relax_MOD_relax_z_check_model+0x2c2	unknown,const	yes
+crates/spyres-star/src/init/relax_mass_comp.rs:424	max	compare-branch	file	star/private/relax.f90:3564			
+crates/spyres-star/src/init/relax_mass_comp.rs:435	max	no-overlap	file				
+crates/spyres-star/src/init/relax_mass_comp.rs:1550	min	no-overlap	file				
+crates/spyres-star/src/inlist/runner/suite_driver.rs:57	max	no-citation					
+crates/spyres-star/src/io/history/eval.rs:51	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:51	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:52	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:54	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:66	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:97	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:123	max	ambiguous-statement	file				
+crates/spyres-star/src/io/history/eval.rs:380	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:387	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:390	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:429	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:439	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:455	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:480	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:489	min	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:693	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:700	min	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:709	min	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:877	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:886	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:895	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:896	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:903	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:904	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:923	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:929	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:950	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:951	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:965	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:973	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:986	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:993	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:1039	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:1087	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:1095	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:1103	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:1112	max	stmt-matched-by-several-sites	fn	star/private/history.f90:2044			
+crates/spyres-star/src/io/history/eval.rs:1149	max	stmt-matched-by-several-sites	fn	star/private/history.f90:2044			
+crates/spyres-star/src/io/history/eval.rs:1150	min	op-count-mismatch	fn	star/private/history.f90:2044			
+crates/spyres-star/src/io/history/eval.rs:1195	max	no-overlap	fn				
+crates/spyres-star/src/io/history/eval.rs:1225	max	no-overlap	fn				
+crates/spyres-star/src/io/history/eval.rs:1226	max	no-overlap	fn				
+crates/spyres-star/src/io/history/eval.rs:1272	min	no-overlap	fn				
+crates/spyres-star/src/io/history/eval.rs:1282	max	no-overlap	fn				
+crates/spyres-star/src/io/history/eval.rs:1285	max	no-overlap	fn				
+crates/spyres-star/src/io/history/eval.rs:1644	max	no-overlap	fn				
+crates/spyres-star/src/io/history/eval.rs:1688	max	no-overlap	fn				
+crates/spyres-star/src/io/history/eval.rs:1712	max	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:1902	min	no-overlap	file				
+crates/spyres-star/src/io/history/eval.rs:2222	clamp	clamp	fn	star/private/star_utils.f90:2042			
+crates/spyres-star/src/io/history/eval.rs:2223	clamp	clamp	fn	star/private/star_utils.f90:2042			
+crates/spyres-star/src/io/history/eval.rs:2224	clamp	clamp	fn	star/private/star_utils.f90:2042			
+crates/spyres-star/src/io/model_io.rs:222	max	citation-without-minmax					
+crates/spyres-star/src/io/model_io.rs:644	max	citation-without-minmax					
+crates/spyres-star/src/io/profile/eval.rs:27	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:96	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:139	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:184	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:197	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:237	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:241	max	stmt-matched-by-several-sites	file	star/private/profile_getval.f90:2127			
+crates/spyres-star/src/io/profile/eval.rs:243	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:254	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:257	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:284	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:286	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:289	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:292	max	no-overlap	file				
+crates/spyres-star/src/io/profile/eval.rs:305	max	arg-mismatch	fn	star/private/profile_getval.f90:486	__profile_getval_MOD_getval_for_profile+0xceca	unknown,const	
+crates/spyres-star/src/io/profile/eval.rs:468	max	no-overlap	fn				
+crates/spyres-star/src/io/profile/eval.rs:542	max	ambiguous-statement	fn				
+crates/spyres-star/src/io/profile/eval.rs:550	max	op-count-mismatch	fn	star/private/profile_getval.f90:2111			
+crates/spyres-star/src/io/profile/eval.rs:551	max	op-count-mismatch	fn	star/private/profile_getval.f90:2111			
+crates/spyres-star/src/io/profile/eval.rs:555	max	ambiguous-statement	fn				
+crates/spyres-star/src/io/profile/eval.rs:600	max	ambiguous-statement	fn				
+crates/spyres-star/src/io/profile/eval.rs:603	max	ambiguous-statement	fn				
+crates/spyres-star/src/io/profile/eval.rs:614	max	stmt-matched-by-several-sites	fn	star/private/profile_getval.f90:2127			
+crates/spyres-star/src/io/profile/eval.rs:633	max	no-overlap	fn				
+crates/spyres-star/src/io/profile/eval.rs:643	max	no-overlap	fn				
+crates/spyres-star/src/io/profile/eval.rs:648	max	ambiguous-statement	fn				
+crates/spyres-star/src/io/profile/eval.rs:649	max	stmt-matched-by-several-sites	fn	star/private/profile_getval.f90:2111			
+crates/spyres-star/src/io/profile/eval.rs:662	max	ambiguous-statement	fn				
+crates/spyres-star/src/io/profile/eval.rs:663	max	stmt-matched-by-several-sites	fn	star/private/profile_getval.f90:2111			
+crates/spyres-star/src/io/profile/eval.rs:884	max	arg-mismatch	fn	star/private/profile_getval.f90:492	__profile_getval_MOD_getval_for_profile+0xce42	unknown,const	
+crates/spyres-star/src/io/report/scalars.rs:87	min	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:316	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:317	min	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:395	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:595	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:642	max	ambiguous-statement	fn				
+crates/spyres-star/src/io/report/scalars.rs:659	max	stmt-matched-by-several-sites	fn	star/private/star_utils.f90:1203			
+crates/spyres-star/src/io/report/scalars.rs:800	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:852	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:880	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:881	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:945	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:952	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:958	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:973	max	op-count-mismatch	file	star/private/report.f90:353			
+crates/spyres-star/src/io/report/scalars.rs:983	max	op-count-mismatch	file	star/private/report.f90:353			
+crates/spyres-star/src/io/report/scalars.rs:985	max	no-overlap	file				
+crates/spyres-star/src/io/report/scalars.rs:1318	clamp	clamp	file	star/private/gravity_darkening.f90:125			
+crates/spyres-star/src/io/report/scalars.rs:1319	clamp	clamp	file	star/private/gravity_darkening.f90:125			
+crates/spyres-star/src/io/report/scalars.rs:1379	max	no-overlap	file				
+crates/spyres-star/src/io/report/summaries.rs:61	clamp	no-overlap	file				
+crates/spyres-star/src/io/report/summaries.rs:134	max	no-overlap	file				
+crates/spyres-star/src/io/report/summaries.rs:556	max	no-overlap	file				
+crates/spyres-star/src/io/report/summaries.rs:570	max	no-overlap	file				
+crates/spyres-star/src/io/report/summaries.rs:585	max	no-overlap	file				
+crates/spyres-star/src/io/report/summaries.rs:594	max	no-overlap	file				
+crates/spyres-star/src/io/report/summaries.rs:597	max	stmt-matched-by-several-sites	file	star/private/history.f90:621			
+crates/spyres-star/src/io/report/summaries.rs:626	max	stmt-matched-by-several-sites	file	star/private/history.f90:621			
+crates/spyres-star/src/io/report/summaries.rs:630	max	no-overlap	file				
+crates/spyres-star/src/io/report/summaries.rs:645	max	op-count-mismatch	file	star/private/history.f90:621			
+crates/spyres-star/src/io/report/summaries.rs:647	max	op-count-mismatch	file	star/private/history.f90:621			
+crates/spyres-star/src/io/report/summaries.rs:804	max	no-overlap	file				
+crates/spyres-star/src/io/report/summaries.rs:906	max	ambiguous-statement	file				
+crates/spyres-star/src/io/report/summaries.rs:907	min	ambiguous-statement	file				
+crates/spyres-star/src/mesh/../unit_tests/inline/mesh_remap.rs:125	min	test-code					
+crates/spyres-star/src/mesh/accretion_xa.rs:229	clamp	ambiguous-statement	file				
+crates/spyres-star/src/mesh/accretion_xa.rs:231	clamp	ambiguous-statement	file				
+crates/spyres-star/src/mesh/accretion_xa.rs:243	clamp	ambiguous-statement	file				
+crates/spyres-star/src/mesh/accretion_xa.rs:424	max	no-overlap	file				
+crates/spyres-star/src/mesh/adjust.rs:169	max	no-overlap	file				
+crates/spyres-star/src/mesh/adjust.rs:239	max	op-count-mismatch	fn	star/private/mesh_plan.f90:151			
+crates/spyres-star/src/mesh/adjust.rs:358	min	no-overlap	file				
+crates/spyres-star/src/mesh/adjust.rs:359	max	no-overlap	file				
+crates/spyres-star/src/mesh/adjust.rs:392	max	no-overlap	file				
+crates/spyres-star/src/mesh/adjust.rs:636	max	no-overlap	file				
+crates/spyres-star/src/mesh/adjust_mass.rs:211	max	no-overlap	file				
+crates/spyres-star/src/mesh/adjust_mass.rs:284	max	no-overlap	file				
+crates/spyres-star/src/mesh/adjust_mass.rs:285	min	no-overlap	file				
+crates/spyres-star/src/mesh/adjust_mass.rs:286	min	no-overlap	file				
+crates/spyres-star/src/mesh/adjust_mass.rs:496	min	determined	fn	star/private/adjust_mass.f90:310	__adjust_mass_MOD_do_adjust_mass+0x1779	unknown,load	yes
+crates/spyres-star/src/mesh/adjust_mass.rs:557	clamp	clamp	fn	star/private/adjust_mass.f90:330			
+crates/spyres-star/src/mesh/adjust_mass.rs:583	max	order-undetermined	fn	star/private/adjust_mass.f90:397	__adjust_mass_MOD_do_adjust_mass+0x18f5;__adjust_mass_MOD_do_adjust_mass+0x2251;__adjust_mass_MOD_do_adjust_mass+0x3e6a	unknown,load;unknown,load;unknown,load	
+crates/spyres-star/src/mesh/adjust_mass.rs:901	min	no-overlap	file				
+crates/spyres-star/src/mesh/adjust_mass.rs:967	max	no-overlap	file				
+crates/spyres-star/src/mesh/adjust_mass.rs:1180	min	no-overlap	file				
+crates/spyres-star/src/mesh/adjust_mass.rs:1231	max	no-overlap	file				
+crates/spyres-star/src/mesh/eps_mdot.rs:172	min	determined	file	star/private/eps_mdot.f90:183	__eps_mdot_MOD_calculate_eps_mdot+0x15cf	unknown,load	yes
+crates/spyres-star/src/mesh/functions.rs:392	max	vectorized	file	star/private/mesh_functions.f90:193			
+crates/spyres-star/src/mesh/functions.rs:423	min	vectorized	file	star/private/mesh_functions.f90:220			
+crates/spyres-star/src/mesh/functions.rs:424	max	vectorized	file	star/private/mesh_functions.f90:220			
+crates/spyres-star/src/mesh/mesh.rs:303	max	no-overlap	file				
+crates/spyres-star/src/mesh/mesh.rs:306	max	no-overlap	file				
+crates/spyres-star/src/mesh/mesh.rs:468	max	determined	file	star/private/hydro_vars.f90:348	__hydro_vars_MOD_unpack_xh+0x1174	unknown,load	yes
+crates/spyres-star/src/mesh/mesh.rs:541	max	stmt-matched-by-several-sites	fn	star/private/hydro_vars.f90:343			
+crates/spyres-star/src/mesh/mesh.rs:667	max	no-overlap	file				
+crates/spyres-star/src/mesh/plan.rs:120	max	compare-branch	file	star/private/mesh_plan.f90:476			
+crates/spyres-star/src/mesh/plan.rs:121	max	compare-branch	file	star/private/mesh_plan.f90:476			
+crates/spyres-star/src/mesh/plan.rs:315	min	order-undetermined	file	star/private/mesh_plan.f90:1121	pick_new_points.3+0x681	unknown,load	
+crates/spyres-star/src/mesh/plan.rs:389	max	no-overlap	file				
+crates/spyres-star/src/mesh/plan.rs:392	max	order-undetermined	file	star/private/mesh_plan.f90:1230	pick_new_points.3+0x99e;pick_new_points.3+0x9aa	computed,unknown;computed,computed	
+crates/spyres-star/src/mesh/plan.rs:392	max	order-undetermined	file	star/private/mesh_plan.f90:1230	pick_new_points.3+0x99e;pick_new_points.3+0x9aa	computed,unknown;computed,computed	
+crates/spyres-star/src/mesh/plan.rs:413	min	no-overlap	file				
+crates/spyres-star/src/mesh/plan.rs:415	min	order-undetermined	file	star/private/mesh_plan.f90:1044	pick_new_points.3+0x39a	computed,computed	
+crates/spyres-star/src/mesh/plan.rs:423	max	ambiguous-statement	file				
+crates/spyres-star/src/mesh/plan.rs:450	max	no-overlap	file				
+crates/spyres-star/src/mesh/plan.rs:450	min	no-overlap	file				
+crates/spyres-star/src/mesh/plan.rs:635	max	no-overlap	file				
+crates/spyres-star/src/mesh/plan.rs:965	max	order-undetermined	file	star/private/mesh_plan.f90:151	__mesh_plan_MOD_do_mesh_plan+0x3d0;__mesh_plan_MOD_do_mesh_plan+0x48f	unknown,const;computed,computed	
+crates/spyres-star/src/mesh/plan.rs:966	max	order-undetermined	file	star/private/mesh_plan.f90:151	__mesh_plan_MOD_do_mesh_plan+0x3d0;__mesh_plan_MOD_do_mesh_plan+0x48f	unknown,const;computed,computed	
+crates/spyres-star/src/mesh/plan.rs:1001	max	compare-branch	file	star/private/mesh_plan.f90:160			
+crates/spyres-star/src/mesh/plan.rs:1002	max	compare-branch	file	star/private/mesh_plan.f90:160			
+crates/spyres-star/src/mesh/remap.rs:97	clamp	no-overlap	file				
+crates/spyres-star/src/mesh/remap.rs:337	max	no-overlap	file				
+crates/spyres-star/src/mesh/remap.rs:521	max	ambiguous-statement	file				
+crates/spyres-star/src/mesh/remap.rs:522	min	ambiguous-statement	file				
+crates/spyres-star/src/mesh/remap.rs:534	max	determined	file	star/private/mesh_adjust.f90:1873	__mesh_adjust_MOD_get_xq_integral.constprop.0.isra.0+0x377	computed,const	yes
+crates/spyres-star/src/mesh/remap.rs:613	max	determined	file	star/private/mesh_adjust.f90:1608	__mesh_adjust_MOD_get_old_integral.constprop.0.isra.0+0x16b	computed,unknown	yes
+crates/spyres-star/src/mesh/remap.rs:912	min	no-overlap	file				
+crates/spyres-star/src/mesh/remap.rs:912	min	no-overlap	file				
+crates/spyres-star/src/mesh/remap.rs:914	max	no-overlap	file				
+crates/spyres-star/src/mesh/remap.rs:914	max	no-overlap	file				
+crates/spyres-star/src/mesh/remap.rs:1097	max	ambiguous-statement	file				
+crates/spyres-star/src/mesh/remap.rs:1280	max	no-overlap	file				
+crates/spyres-star/src/mesh/remap.rs:1439	max	ambiguous-statement	fn				
+crates/spyres-star/src/mesh/remap.rs:1506	max	arg-mismatch	fn	star/private/mesh_adjust.f90:792	__mesh_adjust_MOD_do_mesh_adjust+0x2394	unknown,load	
+crates/spyres-star/src/mesh/remap.rs:1523	max	op-count-mismatch	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1523	max	op-count-mismatch	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1557	max	op-count-mismatch	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1566	max	op-count-mismatch	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1566	max	op-count-mismatch	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1604	max	no-overlap	fn				
+crates/spyres-star/src/mesh/remap.rs:1616	max	op-count-mismatch	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1616	max	op-count-mismatch	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1741	clamp	clamp	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1742	clamp	clamp	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1743	clamp	clamp	fn	star/private/mesh_adjust.f90:792			
+crates/spyres-star/src/mesh/remap.rs:1940	max	no-overlap	fn				
+crates/spyres-star/src/mesh/remap.rs:1941	max	no-overlap	fn				
+crates/spyres-star/src/mesh/remap.rs:1975	max	no-overlap	fn				
+crates/spyres-star/src/mesh/remove_surface_cut.rs:282	min	order-undetermined	fn	star/private/init_model.f90:126	__init_model_MOD_get_zams_model+0x2dd9	unknown,load	
+crates/spyres-star/src/mesh/split_merge.rs:154	clamp	ambiguous-statement	file				
+crates/spyres-star/src/mesh/split_merge.rs:155	clamp	ambiguous-statement	file				
+crates/spyres-star/src/mesh/split_merge.rs:256	max	stmt-matched-by-several-sites	fn	star/private/adjust_mesh_split_merge.f90:298			
+crates/spyres-star/src/mesh/split_merge.rs:326	max	stmt-matched-by-several-sites	fn	star/private/adjust_mesh_split_merge.f90:298			
+crates/spyres-star/src/mesh/split_merge.rs:380	max	no-overlap	fn				
+crates/spyres-star/src/mesh/split_merge.rs:414	max	no-overlap	fn				
+crates/spyres-star/src/mesh/split_merge.rs:585	max	no-overlap	file				
+crates/spyres-star/src/mesh/split_merge.rs:987	clamp	no-overlap	file				
+crates/spyres-star/src/mesh/split_merge.rs:988	clamp	no-overlap	file				
+crates/spyres-star/src/mesh/support.rs:149	max	determined	fn	star/private/adjust_mesh_support.f90:199	__adjust_mesh_support_MOD_get_gval_info+0x64e	unknown,const	yes
+crates/spyres-star/src/mesh/support.rs:191	max	no-overlap	file				
+crates/spyres-star/src/mesh/support.rs:208	max	no-overlap	file				
+crates/spyres-star/src/micro/extend_net.rs:93	max	citation-without-minmax					
+crates/spyres-star/src/micro/micro.rs:764	clamp	no-overlap	file				
+crates/spyres-star/src/micro/micro.rs:944	max	ambiguous-statement	file				
+crates/spyres-star/src/micro/micro.rs:944	min	ambiguous-statement	file				
+crates/spyres-star/src/micro/micro.rs:1011	clamp	ambiguous-statement	fn				
+crates/spyres-star/src/micro/micro.rs:1012	clamp	ambiguous-statement	fn				
+crates/spyres-star/src/micro/micro.rs:1015	clamp	ambiguous-statement	fn				
+crates/spyres-star/src/micro/micro.rs:1318	clamp	no-overlap	file				
+crates/spyres-star/src/micro/micro.rs:1319	clamp	no-overlap	file				
+crates/spyres-star/src/micro/micro.rs:1322	clamp	no-overlap	file				
+crates/spyres-star/src/micro/micro.rs:2084	clamp	ambiguous-statement	file				
+crates/spyres-star/src/micro/micro.rs:2085	clamp	ambiguous-statement	file				
+crates/spyres-star/src/micro/micro.rs:2086	clamp	ambiguous-statement	file				
+crates/spyres-star/src/micro/micro.rs:2103	clamp	ambiguous-statement	fn				
+crates/spyres-star/src/micro/micro.rs:2104	clamp	ambiguous-statement	fn				
+crates/spyres-star/src/micro/micro.rs:2105	clamp	ambiguous-statement	fn				
+crates/spyres-star/src/mix/conv_premix.rs:150	min	compare-branch	fn	star/private/conv_premix.f90:158			
+crates/spyres-star/src/mix/conv_premix.rs:353	clamp	no-overlap	file				
+crates/spyres-star/src/mix/conv_premix.rs:439	max	compare-branch	fn	star/private/conv_premix.f90:574			
+crates/spyres-star/src/mix/conv_premix.rs:632	min	determined	fn	star/private/conv_premix.f90:974	__conv_premix_MOD_set_penetration_velocities_+0x23e	computed,unknown	yes
+crates/spyres-star/src/mix/conv_premix.rs:655	min	determined	fn	star/private/conv_premix.f90:999	__conv_premix_MOD_set_penetration_velocities_+0x1e3	computed,unknown	yes
+crates/spyres-star/src/mix/conv_premix.rs:750	clamp	clamp	file	star/private/conv_premix.f90:574			
+crates/spyres-star/src/mix/mix_info.rs:157	max	no-overlap	fn				
+crates/spyres-star/src/mix/mix_info.rs:158	max	no-overlap	fn				
+crates/spyres-star/src/mix/mix_info.rs:164	max	arg-mismatch	fn	star/private/mix_info.f90:136	__mix_info_MOD_set_mixing_info+0x1ef7	unknown,const	
+crates/spyres-star/src/mix/mix_info.rs:903	max	no-overlap	file				
+crates/spyres-star/src/mix/mix_info.rs:1394	max	no-overlap	file				
+crates/spyres-star/src/mix/mix_info.rs:1406	min	order-undetermined	file	star/private/mix_info.f90:1440	__mix_info_MOD_get_convection_sigmas+0x3ff	unknown,load	
+crates/spyres-star/src/mix/mix_info.rs:1506	min	no-overlap	file				
+crates/spyres-star/src/mix/mix_info.rs:1550	max	no-overlap	file				
+crates/spyres-star/src/mix/mix_info.rs:1699	min	no-overlap	file				
+crates/spyres-star/src/mix/mix_info.rs:1711	min	ambiguous-statement	file				
+crates/spyres-star/src/mix/mix_info.rs:1713	max	ambiguous-statement	file				
+crates/spyres-star/src/mix/mixing_micro.rs:170	clamp	ambiguous-statement	fn				
+crates/spyres-star/src/mix/mixing_micro.rs:171	clamp	clamp	fn	star/private/star_utils.f90:2042			
+crates/spyres-star/src/mix/mixing_micro.rs:172	clamp	clamp	fn	star/private/star_utils.f90:2042			
+crates/spyres-star/src/mix/predictive_mix.rs:167	max	no-overlap	file				
+crates/spyres-star/src/mix/predictive_mix.rs:543	clamp	clamp	file	star/private/predictive_mix.f90:662			
+crates/spyres-star/src/mix/predictive_mix.rs:544	clamp	clamp	file	star/private/predictive_mix.f90:662			
+crates/spyres-star/src/pulse/bvp.rs:128	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:137	min	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:138	min	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:168	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:289	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:363	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:422	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:426	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:427	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:461	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:461	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:473	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:474	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:491	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:492	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:502	max	no-citation					
+crates/spyres-star/src/pulse/bvp.rs:503	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:52	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:52	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:97	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:107	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:126	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:156	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:199	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:201	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:212	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:224	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:232	clamp	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:232	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:259	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:266	clamp	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:422	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:422	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:424	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:426	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:428	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:476	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:476	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:479	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:480	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:497	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:498	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:498	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:572	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:573	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:574	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:577	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:579	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:580	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:581	max	no-citation					
+crates/spyres-star/src/pulse/bvp_recon.rs:582	max	no-citation					
+crates/spyres-star/src/pulse/fgong.rs:495	clamp	clamp	file	star/private/pulse_fgong.f90:322			
+crates/spyres-star/src/pulse/fgong.rs:496	clamp	clamp	file	star/private/pulse_fgong.f90:322			
+crates/spyres-star/src/pulse/fgong.rs:497	clamp	clamp	file	star/private/pulse_fgong.f90:322			
+crates/spyres-star/src/pulse/fgong.rs:566	max	op-count-mismatch	file	star/private/atm_support.f90:1209			
+crates/spyres-star/src/pulse/fgong.rs:567	max	op-count-mismatch	file	star/private/atm_support.f90:1209			
+crates/spyres-star/src/pulse/modes.rs:37	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:37	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:37	min	no-citation					
+crates/spyres-star/src/pulse/modes.rs:40	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:40	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:40	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:43	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:83	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:83	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:83	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:85	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:86	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:87	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:88	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:189	min	no-citation					
+crates/spyres-star/src/pulse/modes.rs:244	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:245	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:270	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:271	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:273	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:274	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:280	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:282	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:283	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:286	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:297	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:301	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:301	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:302	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:302	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:323	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:324	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:326	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:327	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:341	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:347	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:348	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:360	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:376	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:390	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:391	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:391	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:392	clamp	no-citation					
+crates/spyres-star/src/pulse/modes.rs:394	clamp	no-citation					
+crates/spyres-star/src/pulse/modes.rs:406	clamp	no-citation					
+crates/spyres-star/src/pulse/modes.rs:429	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:438	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:439	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:442	clamp	no-citation					
+crates/spyres-star/src/pulse/modes.rs:511	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:532	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:534	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:539	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:542	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:549	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:556	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:557	max	no-citation					
+crates/spyres-star/src/pulse/modes.rs:559	max	no-citation					
+crates/spyres-star/src/pulse/pulse.rs:46	max	no-citation					
+crates/spyres-star/src/pulse/pulse.rs:47	min	no-citation					
+crates/spyres-star/src/pulse/pulse.rs:48	max	no-citation					
+crates/spyres-star/src/pulse/pulse.rs:54	max	no-citation					
+crates/spyres-star/src/pulse/pulse.rs:64	max	no-citation					
+crates/spyres-star/src/pulse/pulse.rs:67	max	no-citation					
+crates/spyres-star/src/pulse/pulse.rs:69	max	no-citation					
+crates/spyres-star/src/pulse/pulse.rs:70	max	no-citation					
+crates/spyres-star/src/pulse/pulse.rs:77	max	no-citation					
+crates/spyres-star/src/pulse/saio.rs:250	clamp	citation-without-minmax					
+crates/spyres-star/src/pulse/saio.rs:253	clamp	citation-without-minmax					
+crates/spyres-star/src/pulse/stella.rs:182	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:186	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:208	clamp	no-citation					
+crates/spyres-star/src/pulse/stella.rs:209	clamp	no-citation					
+crates/spyres-star/src/pulse/stella.rs:220	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:221	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:223	clamp	no-citation					
+crates/spyres-star/src/pulse/stella.rs:224	clamp	no-citation					
+crates/spyres-star/src/pulse/stella.rs:247	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:286	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:289	clamp	no-citation					
+crates/spyres-star/src/pulse/stella.rs:290	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:291	clamp	no-citation					
+crates/spyres-star/src/pulse/stella.rs:295	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:344	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:344	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:346	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:352	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:382	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:398	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:399	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:400	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:400	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:402	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:403	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:404	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:406	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:406	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:407	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:423	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:439	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:440	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:448	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:451	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:464	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:598	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:599	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:600	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:604	clamp	no-citation					
+crates/spyres-star/src/pulse/stella.rs:609	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:617	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:630	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:641	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:644	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:646	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:653	max	no-citation					
+crates/spyres-star/src/pulse/stella.rs:654	clamp	no-citation					
+crates/spyres-star/src/pulse/utils.rs:294	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:294	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:298	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:299	min	no-citation					
+crates/spyres-star/src/pulse/utils.rs:311	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:318	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:323	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:326	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:340	clamp	no-citation					
+crates/spyres-star/src/pulse/utils.rs:374	clamp	no-citation					
+crates/spyres-star/src/pulse/utils.rs:381	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:382	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:383	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:412	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:414	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:414	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:417	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:417	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:419	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:419	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:440	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:448	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:478	max	citation-without-minmax					
+crates/spyres-star/src/pulse/utils.rs:546	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:547	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:583	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:588	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:591	max	no-citation					
+crates/spyres-star/src/pulse/utils.rs:597	max	no-citation					
+crates/spyres-star/src/rotation/mix.rs:40	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix.rs:181	max	order-undetermined	file	star/private/mix_info.f90:1697	__mix_info_MOD_update_rotation_mixing_info+0x901	unknown,load	
+crates/spyres-star/src/rotation/mix_info.rs:372	max	compare-branch	file	star/private/rotation_mix_info.f90:522			
+crates/spyres-star/src/rotation/mix_info.rs:388	min	op-count-mismatch	file	star/private/rotation_mix_info.f90:533			
+crates/spyres-star/src/rotation/mix_info.rs:396	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:461	max	compare-branch	file	star/private/rotation_mix_info.f90:596			
+crates/spyres-star/src/rotation/mix_info.rs:471	max	arg-mismatch	file	star/private/rotation_mix_info.f90:603	setup.6+0x34f2	computed,unknown	
+crates/spyres-star/src/rotation/mix_info.rs:471	min	arg-mismatch	file	star/private/rotation_mix_info.f90:603	setup.6+0x34ee	computed,unknown	
+crates/spyres-star/src/rotation/mix_info.rs:489	max	determined	file	star/private/rotation_mix_info.f90:617	setup.6+0x37f0	computed,const	yes
+crates/spyres-star/src/rotation/mix_info.rs:669	min	stmt-matched-by-several-sites	file	star/private/rotation_mix_info.f90:766			
+crates/spyres-star/src/rotation/mix_info.rs:671	min	stmt-matched-by-several-sites	file	star/private/rotation_mix_info.f90:768			
+crates/spyres-star/src/rotation/mix_info.rs:702	min	stmt-matched-by-several-sites	file	star/private/rotation_mix_info.f90:766			
+crates/spyres-star/src/rotation/mix_info.rs:705	min	stmt-matched-by-several-sites	file	star/private/rotation_mix_info.f90:768			
+crates/spyres-star/src/rotation/mix_info.rs:740	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:743	max	determined	file	star/private/rotation_mix_info.f90:875	set_d_ssi.3+0x4cc	computed,unknown	yes
+crates/spyres-star/src/rotation/mix_info.rs:746	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:748	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:749	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:753	max	order-undetermined	file	star/private/rotation_mix_info.f90:884	set_d_ssi.3+0x62e;set_d_ssi.3+0x65d	unknown,load;computed,const	
+crates/spyres-star/src/rotation/mix_info.rs:753	max	order-undetermined	file	star/private/rotation_mix_info.f90:884	set_d_ssi.3+0x62e;set_d_ssi.3+0x65d	unknown,load;computed,const	
+crates/spyres-star/src/rotation/mix_info.rs:755	min	stmt-matched-by-several-sites	file	star/private/rotation_mix_info.f90:768			
+crates/spyres-star/src/rotation/mix_info.rs:789	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:792	max	determined	file	star/private/rotation_mix_info.f90:950	__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x10b2	computed,unknown	yes
+crates/spyres-star/src/rotation/mix_info.rs:795	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:797	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:797	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:798	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:800	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:841	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:844	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:853	max	determined	file	star/private/rotation_mix_info.f90:1053	set_d_gsf.1+0x89a	computed,unknown	yes
+crates/spyres-star/src/rotation/mix_info.rs:858	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:861	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:864	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:864	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:865	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:867	min	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:1038	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:1048	max	no-overlap	file				
+crates/spyres-star/src/rotation/mix_info.rs:1102	max	compare-branch	file	star/private/rotation_mix_info.f90:1310			
+crates/spyres-star/src/rotation/mix_info.rs:1114	min	order-undetermined	file	star/private/rotation_mix_info.f90:1316	__rotation_mix_info_MOD_set_st.isra.0+0xcc7	unknown,unknown	
+crates/spyres-star/src/rotation/mix_info.rs:1199	max	order-undetermined	file	star/private/rotation_mix_info.f90:217	__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x22f9;__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x230b	computed,computed;computed,computed	
+crates/spyres-star/src/rotation/mix_info.rs:1199	min	determined	file	star/private/rotation_mix_info.f90:217	__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x2302	unknown,load	yes
+crates/spyres-star/src/rotation/mix_info.rs:1200	max	order-undetermined	file	star/private/rotation_mix_info.f90:217	__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x22f9;__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x230b	computed,computed;computed,computed	
+crates/spyres-star/src/rotation/mix_info.rs:1202	max	order-undetermined	file	star/private/rotation_mix_info.f90:219	__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x2327;__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x233a	computed,computed;computed,computed	
+crates/spyres-star/src/rotation/mix_info.rs:1204	min	determined	file	star/private/rotation_mix_info.f90:219	__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x2330	unknown,load	yes
+crates/spyres-star/src/rotation/mix_info.rs:1204	max	order-undetermined	file	star/private/rotation_mix_info.f90:219	__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x2327;__rotation_mix_info_MOD_set_rotation_mixing_info._omp_fn.0+0x233a	computed,computed;computed,computed	
+crates/spyres-star/src/rotation/omega_mix.rs:594	max	determined	file	star/private/solve_omega_mix.f90:514	__solve_omega_mix_MOD_do_solve_omega_mix+0xa14;__solve_omega_mix_MOD_do_solve_omega_mix+0xa4e	computed,unknown;computed,unknown	yes
+crates/spyres-star/src/rotation/omega_mix.rs:594	max	arg-mismatch	file	star/private/solve_omega_mix.f90:514	__solve_omega_mix_MOD_do_solve_omega_mix+0xa14;__solve_omega_mix_MOD_do_solve_omega_mix+0xa4e	computed,unknown;computed,unknown	yes
+crates/spyres-star/src/rsp/../unit_tests/inline/rsp_driver.rs:44	clamp	test-code					
+crates/spyres-star/src/rsp/../unit_tests/inline/rsp_driver.rs:45	clamp	test-code					
+crates/spyres-star/src/rsp/../unit_tests/inline/rsp_driver.rs:46	clamp	test-code					
+crates/spyres-star/src/rsp/driver.rs:51	min	no-overlap	file				
+crates/spyres-star/src/rsp/driver.rs:112	min	ambiguous-statement	fn				
+crates/spyres-star/src/rsp/driver.rs:115	min	no-overlap	fn				
+crates/spyres-star/src/rsp/driver.rs:118	min	no-overlap	fn				
+crates/spyres-star/src/rsp/driver.rs:268	clamp	clamp	fn	star/private/star_utils.f90:2042			
+crates/spyres-star/src/rsp/driver.rs:269	clamp	clamp	fn	star/private/star_utils.f90:2042			
+crates/spyres-star/src/rsp/driver.rs:271	clamp	clamp	fn	star/private/star_utils.f90:2042			
+crates/spyres-star/src/rsp/driver.rs:412	min	op-count-mismatch	file	star/private/init.f90:1052			
+crates/spyres-star/src/rsp/driver.rs:415	min	no-overlap	file				
+crates/spyres-star/src/rsp/driver.rs:421	min	op-count-mismatch	file	star/private/init.f90:1052			
+crates/spyres-star/src/rsp/driver.rs:424	min	no-overlap	file				
+crates/spyres-star/src/rsp/driver.rs:460	min	compare-branch	fn	star/private/init.f90:1052			
+crates/spyres-star/src/rsp/driver.rs:615	min	no-overlap	file				
+crates/spyres-star/src/rsp/driver.rs:617	min	no-overlap	file				
+crates/spyres-star/src/rsp/driver.rs:621	min	no-overlap	file				
+crates/spyres-star/src/rsp/eos_inv.rs:114	max	no-overlap	file				
+crates/spyres-star/src/rsp/eos_inv.rs:344	max	no-overlap	file				
+crates/spyres-star/src/rsp/eos_inv.rs:345	max	no-overlap	file				
+crates/spyres-star/src/rsp/eos_kap.rs:238	clamp	ambiguous-statement	file				
+crates/spyres-star/src/rsp/eos_kap.rs:239	clamp	ambiguous-statement	file				
+crates/spyres-star/src/rsp/eos_kap.rs:240	max	ambiguous-statement	file				
+crates/spyres-star/src/rsp/eos_kap.rs:284	clamp	ambiguous-statement	file				
+crates/spyres-star/src/rsp/eos_kap.rs:307	max	order-undetermined	file	star/private/adjust_xyz.f90:1203	__adjust_xyz_MOD_get_xa_for_standard_metals+0x946;__adjust_xyz_MOD_get_xa_for_standard_metals+0x165d	computed,const;unknown,load	
+crates/spyres-star/src/rsp/eos_kap.rs:480	max	determined	file	star/private/rsp_eval_eos_and_kap.f90:247	__rsp_eval_eos_and_kap_MOD_eval1_mesa_eos_and_kap+0x2d4	computed,const	yes
+crates/spyres-star/src/rsp/grid.rs:398	max	no-citation					
+crates/spyres-star/src/rsp/grid.rs:436	max	no-citation					
+crates/spyres-star/src/rsp/grid.rs:526	max	no-citation					
+crates/spyres-star/src/rsp/hyd.rs:275	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:294	max	stmt-matched-by-several-sites	file	star/private/star_utils.f90:1203			
+crates/spyres-star/src/rsp/hyd.rs:338	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:338	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:621	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:621	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:621	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:621	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:659	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:660	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:661	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:663	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:684	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd.rs:686	max	no-overlap	file				
+crates/spyres-star/src/rsp/hyd_work.rs:158	max	no-citation					
+crates/spyres-star/src/rsp/lina.rs:425	max	citation-without-minmax					
+crates/spyres-star/src/rsp/relax_env.rs:436	max	citation-without-minmax					
+crates/spyres-star/src/rsp/relax_env.rs:436	max	citation-without-minmax					
+crates/spyres-star/src/rsp/relax_env.rs:436	max	citation-without-minmax					
+crates/spyres-star/src/rsp/relax_env.rs:450	max	citation-without-minmax					
+crates/spyres-star/src/rsp/relax_env.rs:451	max	citation-without-minmax					
+crates/spyres-star/src/rsp/relax_env.rs:453	max	citation-without-minmax					
+crates/spyres-star/src/rsp/rsp2.rs:167	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:167	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:197	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:197	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:226	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:228	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:229	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:230	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:236	clamp	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:307	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:309	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:310	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:311	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:313	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:316	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:326	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:329	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:329	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:374	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:375	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:379	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:380	max	no-citation					
+crates/spyres-star/src/rsp/rsp2.rs:380	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_ad.rs:23	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_ad.rs:221	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_ad.rs:362	max	citation-without-minmax					
+crates/spyres-star/src/rsp/rsp2_ad.rs:367	max	citation-without-minmax					
+crates/spyres-star/src/rsp/rsp2_ad.rs:474	max	citation-without-minmax					
+crates/spyres-star/src/rsp/rsp2_ad.rs:495	max	citation-without-minmax					
+crates/spyres-star/src/rsp/rsp2_ad.rs:518	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_ad.rs:522	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_ad.rs:525	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_ad.rs:557	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_ad.rs:564	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_ad.rs:585	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_ad.rs:599	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:32	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:114	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:118	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:121	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:134	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:137	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:150	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:160	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:185	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:202	max	no-citation					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:235	max	citation-without-minmax					
+crates/spyres-star/src/rsp/rsp2_eqns.rs:243	max	citation-without-minmax					
+crates/spyres-star/src/rsp/rsp2_remesh.rs:40	max	no-overlap	file				
+crates/spyres-star/src/rsp/rsp2_remesh.rs:41	max	no-overlap	file				
+crates/spyres-star/src/rsp/rsp2_remesh.rs:120	max	no-overlap	file				
+crates/spyres-star/src/rsp/rsp2_remesh.rs:164	max	determined	file	star/private/hydro_rsp2_support.f90:71	__hydro_rsp2_support_MOD_remesh_for_rsp2+0x1041	unknown,load	yes
+crates/spyres-star/src/rsp/rsp2_remesh.rs:192	max	no-overlap	file				
+crates/spyres-star/src/rsp/rsp2_remesh.rs:233	max	no-overlap	file				
+crates/spyres-star/src/rsp/stah.rs:123	max	citation-without-minmax					
+crates/spyres-star/src/rsp/stah.rs:239	max	no-citation					
+crates/spyres-star/src/rsp/stah.rs:392	max	citation-without-minmax					
+crates/spyres-star/src/rsp/state_io.rs:141	max	no-citation					
+crates/spyres-star/src/rsp/state_io.rs:162	max	no-citation					
+crates/spyres-star/src/rsp/state_io.rs:163	max	no-citation					
+crates/spyres-star/src/rsp/state_io.rs:166	max	no-citation					
+crates/spyres-star/src/rsp/stats.rs:178	max	no-overlap	file				
+crates/spyres-star/src/solver/henyey.rs:181	min	order-undetermined	file	star/private/star_solver.f90:395	do_solver_work.32+0xe2f	unknown,const	
+crates/spyres-star/src/solver/henyey.rs:188	max	order-undetermined	file	star/private/star_solver.f90:409	do_solver_work.32+0xeb6	unknown,unknown	
+crates/spyres-star/src/solver/henyey.rs:190	max	order-undetermined	file	star/private/star_solver.f90:411	do_solver_work.32+0xebf	unknown,unknown	
+crates/spyres-star/src/solver/henyey.rs:192	min	order-undetermined	file	star/private/star_solver.f90:413	do_solver_work.32+0xec9	computed,computed	
+crates/spyres-star/src/solver/henyey.rs:359	max	call-parse-failed	fn	star/private/star_solver.f90:931	do_solver_work.32+0x1a29;do_solver_work.32+0x1a2d	computed,unknown;computed,unknown	
+crates/spyres-star/src/solver/henyey.rs:359	max	call-parse-failed	fn	star/private/star_solver.f90:931	do_solver_work.32+0x1a29;do_solver_work.32+0x1a2d	computed,unknown;computed,unknown	
+crates/spyres-star/src/solver/henyey.rs:1058	min	no-overlap	fn				
+crates/spyres-star/src/solver/henyey.rs:1059	min	no-overlap	fn				
+crates/spyres-star/src/solver/henyey.rs:1119	min	no-overlap	fn				
+crates/spyres-star/src/solver/henyey.rs:1132	max	no-overlap	fn				
+crates/spyres-star/src/solver/henyey.rs:1137	max	no-overlap	fn				
+crates/spyres-star/src/solver/henyey.rs:1139	min	no-overlap	fn				
+crates/spyres-star/src/solver/henyey.rs:1233	min	op-count-mismatch	fn	star/private/star_solver.f90:931			
+crates/spyres-star/src/solver/henyey.rs:1247	max	no-overlap	fn				
+crates/spyres-star/src/solver/henyey.rs:1283	max	stmt-matched-by-several-sites	fn	star/private/star_solver.f90:851			
+crates/spyres-star/src/solver/henyey.rs:1312	max	stmt-matched-by-several-sites	fn	star/private/star_solver.f90:851			
+crates/spyres-star/src/solver/henyey.rs:1319	max	order-undetermined	fn	star/private/star_solver.f90:860	do_solver_work.32+0x19ba	computed,computed	
+crates/spyres-star/src/solver/henyey.rs:1469	min	no-overlap	fn				
+crates/spyres-star/src/solver/henyey.rs:1470	min	no-overlap	fn				
+crates/spyres-star/src/solver/henyey.rs:1559	min	no-overlap	fn				
+crates/spyres-star/src/solver/norms.rs:346	max	citation-without-minmax					
+crates/spyres-star/src/solver/norms.rs:458	max	no-citation					
+crates/spyres-star/src/solver/norms.rs:492	max	no-citation					
+crates/spyres-star/src/solver/norms.rs:517	max	no-citation					
+crates/spyres-star/src/solver/support.rs:168	min	order-undetermined	file	star/private/solver_support.f90:652	__solver_support_MOD_bdomain+0x414	unknown,load	
+crates/spyres-star/src/solver/support.rs:177	max	stmt-matched-by-several-sites	file	star/private/solver_support.f90:705			
+crates/spyres-star/src/solver/support.rs:216	max	stmt-matched-by-several-sites	file	star/private/solver_support.f90:705			
+crates/spyres-star/src/solver/support.rs:237	max	compare-branch	file	star/private/solver_support.f90:785			
+crates/spyres-star/src/solver/support.rs:383	min	ambiguous-statement	fn				
+crates/spyres-star/src/solver/support.rs:529	clamp	no-overlap	fn				
+crates/spyres-star/src/solver/support.rs:828	max	ambiguous-statement	file				
+crates/spyres-star/src/solver/support.rs:837	max	ambiguous-statement	file				
+crates/spyres-star/src/solver/support.rs:838	max	ambiguous-statement	file				
+crates/spyres-star/src/state/core_boundaries.rs:213	min	arg-mismatch	file	star/private/report.f90:1331	__report_MOD_get_info_at_q+0x451	unknown,const	
+crates/spyres-star/src/state/core_boundaries.rs:240	clamp	clamp	file	star/private/report.f90:1331			
+crates/spyres-star/src/state/core_boundaries.rs:243	min	no-overlap	file				
+crates/spyres-star/src/state/core_boundaries.rs:243	min	no-overlap	file				
+crates/spyres-star/src/state/core_boundaries.rs:244	max	no-overlap	file				
+crates/spyres-star/src/state/core_boundaries.rs:244	max	no-overlap	file				
+crates/spyres-star/src/state/core_boundaries.rs:254	min	no-overlap	fn				
+crates/spyres-star/src/state/core_boundaries.rs:254	max	no-overlap	fn				
+crates/spyres-star/src/state/core_boundaries.rs:281	min	no-overlap	fn				
+crates/spyres-star/src/unit_tests/core_ad.rs:82	max	test-code					
+crates/spyres-star/src/unit_tests/core_ad.rs:187	max	test-code					
+crates/spyres-star/src/unit_tests/core_ad.rs:187	max	test-code					
+crates/spyres-star/src/unit_tests/core_ad.rs:318	max	test-code					
+crates/spyres-star/src/unit_tests/core_mesh_winds.rs:44	max	test-code					
+crates/spyres-star/src/unit_tests/evolve_termination.rs:40	max	test-code					
+crates/spyres-star/src/unit_tests/evolve_timestep_checks.rs:214	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:50	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:76	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:96	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:120	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:140	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:189	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:214	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:275	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:279	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:283	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:434	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:461	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:475	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:509	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_energy_chem.rs:563	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_hydro.rs:108	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_hydro.rs:151	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_hydro.rs:189	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_hydro.rs:200	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_hydro.rs:214	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_tdc_solver.rs:28	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_tdc_solver.rs:233	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_tdc_solver.rs:379	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity1_tdc_solver.rs:390	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:65	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:156	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:185	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:209	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:231	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:256	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:270	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:527	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:567	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:574	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:582	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:866	max	test-code					
+crates/spyres-star/src/unit_tests/fidelity2.rs:891	max	test-code					
+crates/spyres-star/src/unit_tests/hydro_brunt_surf.rs:275	min	test-code					
+crates/spyres-star/src/unit_tests/hydro_brunt_surf.rs:275	max	test-code					
+crates/spyres-star/src/unit_tests/hydro_energy.rs:46	max	test-code					
+crates/spyres-star/src/unit_tests/hydro_rti.rs:93	max	test-code					
+crates/spyres-star/src/unit_tests/hydro_rti.rs:141	max	test-code					
+crates/spyres-star/src/unit_tests/hydro_rti.rs:179	max	test-code					
+crates/spyres-star/src/unit_tests/hydro_rti.rs:294	min	test-code					
+crates/spyres-star/src/unit_tests/hydro_rti.rs:325	max	test-code					
+crates/spyres-star/src/unit_tests/hydro_rti.rs:355	max	test-code					
+crates/spyres-star/src/unit_tests/phase3_pulse_stella.rs:223	min	test-code					
+crates/spyres-star/src/unit_tests/phase3_pulse_stella.rs:271	max	test-code					
+crates/spyres-star/src/unit_tests/rotation_refresh.rs:355	max	test-code					
+crates/spyres-star/src/unit_tests/rotation_refresh.rs:356	min	test-code					
+crates/spyres-star/src/winds/driver.rs:50	max	no-overlap	file				
+crates/spyres-star/src/winds/driver.rs:51	max	no-overlap	file				
+crates/spyres-star/src/winds/driver.rs:52	max	no-overlap	file				
+crates/spyres-star/src/winds/driver.rs:57	max	no-overlap	file				
+crates/spyres-star/src/winds/driver.rs:459	min	determined	fn	star/private/winds.f90:181	__winds_MOD_do_set_mdot.isra.0+0x6eb	const,computed	yes
+crates/spyres-star/src/winds/driver.rs:602	min	order-undetermined	file	star/private/winds.f90:436	__winds_MOD_do_set_mdot.isra.0+0xbb3	computed,computed	
+crates/spyres-star/src/winds/driver.rs:625	min	compare-branch	file	star/private/winds.f90:463			
+crates/spyres-star/src/winds/mdot_redo.rs:216	max	no-overlap	file				
+crates/spyres-star/src/winds/mdot_redo.rs:222	max	no-overlap	file				
+crates/spyres-star/src/winds/mdot_redo.rs:230	max	no-overlap	file				
+crates/spyres-star/src/winds/mdot_redo.rs:234	max	no-overlap	file				
+crates/spyres-star/src/winds/mdot_redo.rs:239	min	compare-branch	file	star/private/evolve.f90:842			
+crates/spyres-star/src/winds/mdot_redo.rs:350	min	compare-branch	file	star/private/evolve.f90:1043			
+crates/spyres-star/tests/controls_io/hist_prof_152.rs:49	max	test-code					
+crates/spyres-star/tests/controls_io/pulse_fgong_atm.rs:275	clamp	test-code					
+crates/spyres-star/tests/controls_io/pulse_fgong_atm.rs:324	max	test-code					
+crates/spyres-star/tests/controls_io/pulse_fgong_atm.rs:336	max	test-code					
+crates/spyres-star/tests/controls_io/pulse_fgong_atm.rs:352	max	test-code					
+crates/spyres-star/tests/controls_io/pulse_fgong_atm.rs:365	max	test-code					
+crates/spyres-star/tests/evolve_timestep/energy_accounting_151.rs:37	max	test-code					
+crates/spyres-star/tests/evolve_timestep/evolve_driver_618.rs:151	max	test-code					
+crates/spyres-star/tests/evolve_timestep/evolve_fidelity2.rs:26	max	test-code					
+crates/spyres-star/tests/evolve_timestep/evolve_fidelity2.rs:211	max	test-code					
+crates/spyres-star/tests/evolve_timestep/evolve_fidelity2.rs:247	max	test-code					
+crates/spyres-star/tests/evolve_timestep/evolve_fidelity2.rs:448	min	test-code					
+crates/spyres-star/tests/evolve_timestep/evolve_fidelity2.rs:493	max	test-code					
+crates/spyres-star/tests/evolve_timestep/evolve_fidelity2.rs:493	min	test-code					
+crates/spyres-star/tests/evolve_timestep/evolve_fidelity2.rs:493	max	test-code					
+crates/spyres-star/tests/evolve_timestep/newton_retry_semantics_152.rs:908	min	test-code					
+crates/spyres-star/tests/evolve_timestep/timestep_slots_616.rs:562	max	test-code					
+crates/spyres-star/tests/evolve_timestep/timestep_slots_616.rs:570	max	test-code					
+crates/spyres-star/tests/evolve_timestep/timestep_term_152.rs:563	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_riem_152.rs:45	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_riem_152.rs:884	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:79	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:83	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:84	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:90	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:133	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:170	min	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:351	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:366	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:540	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:542	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:547	max	test-code					
+crates/spyres-star/tests/hydro_solver/hydro_solver.rs:663	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_norms_and_burn.rs:70	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_norms_and_burn.rs:74	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_norms_and_burn.rs:75	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_norms_and_burn.rs:82	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_norms_and_burn.rs:113	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_norms_and_burn.rs:144	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_parity_oracles.rs:280	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_parity_oracles.rs:284	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_parity_oracles.rs:285	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_parity_oracles.rs:292	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_rti_152.rs:673	max	test-code					
+crates/spyres-star/tests/hydro_solver/solver_rti_152.rs:839	min	test-code					
+crates/spyres-star/tests/init_relax/relax_inlist_integration.rs:77	max	test-code					
+crates/spyres-star/tests/init_relax/relax_inlist_integration.rs:77	max	test-code					
+crates/spyres-star/tests/mesh_mass/conv_core_cpm_mesh.rs:115	min	test-code					
+crates/spyres-star/tests/mesh_mass/conv_core_cpm_mesh.rs:145	max	test-code					
+crates/spyres-star/tests/mesh_mass/conv_core_cpm_mesh.rs:303	min	test-code					
+crates/spyres-star/tests/mesh_mass/mass_mdot_153.rs:61	max	test-code					
+crates/spyres-star/tests/mesh_mass/mass_mdot_153.rs:692	min	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_adjust_omega_153.rs:107	max	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_planner_153.rs:198	max	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_planner_153.rs:607	max	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_planner_153.rs:1067	max	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_split_153.rs:112	max	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_split_153.rs:224	max	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_split_153.rs:372	max	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_split_153.rs:379	min	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_split_153.rs:379	max	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_split_153.rs:390	max	test-code					
+crates/spyres-star/tests/mesh_mass/mesh_split_153.rs:763	max	test-code					
+crates/spyres-star/tests/mesh_mass/remove_center.rs:653	max	test-code					
+crates/spyres-star/tests/mesh_mass/remove_fallback.rs:72	max	test-code					
+crates/spyres-star/tests/micro/approx21_516_parity.rs:278	max	test-code					
+crates/spyres-star/tests/micro/approx21_516_parity.rs:438	max	test-code					
+crates/spyres-star/tests/micro/approx21_516_parity.rs:462	max	test-code					
+crates/spyres-star/tests/micro/approx21_516_parity.rs:633	max	test-code					
+crates/spyres-star/tests/micro/approx21_direct_export.rs:378	max	test-code					
+crates/spyres-star/tests/micro/approx21_direct_export.rs:613	max	test-code					
+crates/spyres-star/tests/micro/approx21_direct_export.rs:616	max	test-code					
+crates/spyres-star/tests/micro/approx21_direct_export.rs:638	max	test-code					
+crates/spyres-star/tests/micro/approx21_direct_export.rs:750	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:72	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:86	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:342	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:366	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:390	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:414	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:645	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:666	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:687	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:817	max	test-code					
+crates/spyres-star/tests/micro/atm_irradiated_w1.rs:836	max	test-code					
+crates/spyres-star/tests/micro/colors_solar_oracle.rs:253	max	test-code					
+crates/spyres-star/tests/micro/colors_solar_oracle.rs:255	clamp	test-code					
+crates/spyres-star/tests/micro/colors_solar_oracle.rs:255	clamp	test-code					
+crates/spyres-star/tests/micro/colors_solar_oracle.rs:255	clamp	test-code					
+crates/spyres-star/tests/micro/colors_solar_oracle.rs:568	clamp	test-code					
+crates/spyres-star/tests/micro/colors_solar_oracle.rs:569	clamp	test-code					
+crates/spyres-star/tests/micro/colors_solar_oracle.rs:570	clamp	test-code					
+crates/spyres-star/tests/micro/kap_aux_parity.rs:313	max	test-code					
+crates/spyres-star/tests/micro/kap_aux_parity.rs:344	max	test-code					
+crates/spyres-star/tests/micro/micro_161_parity.rs:652	max	test-code					
+crates/spyres-star/tests/micro/micro_sbm_161.rs:206	max	test-code					
+crates/spyres-star/tests/mix_diffusion/diffusion_156_parity.rs:493	max	test-code					
+crates/spyres-star/tests/mix_diffusion/diffusion_156_parity.rs:566	max	test-code					
+crates/spyres-star/tests/mix_diffusion/diffusion_156_parity.rs:572	max	test-code					
+crates/spyres-star/tests/mix_diffusion/diffusion_156_parity.rs:766	max	test-code					
+crates/spyres-star/tests/mix_diffusion/diffusion_156_parity.rs:785	max	test-code					
+crates/spyres-star/tests/mix_diffusion/diffusion_156_parity.rs:850	max	test-code					
+crates/spyres-star/tests/mix_diffusion/diffusion_phase_sep_156.rs:127	max	test-code					
+crates/spyres-star/tests/mix_diffusion/diffusion_phase_sep_156.rs:127	max	test-code					
+crates/spyres-star/tests/mix_diffusion/elem_diff_156.rs:45	max	test-code					
+crates/spyres-star/tests/mix_diffusion/elem_diff_156.rs:45	max	test-code					
+crates/spyres-star/tests/mix_diffusion/elem_diff_156.rs:414	max	test-code					
+crates/spyres-star/tests/mix_diffusion/elem_diff_156.rs:522	max	test-code					
+crates/spyres-star/tests/mix_diffusion/elem_diff_156.rs:1011	max	test-code					
+crates/spyres-star/tests/mix_diffusion/elem_diff_156.rs:1012	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mix_mltpp_157.rs:119	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mix_mltpp_157.rs:374	min	test-code					
+crates/spyres-star/tests/mix_diffusion/mix_mltpp_157.rs:382	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mix_mltpp_157.rs:633	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mixing_boundaries_155.rs:73	min	test-code					
+crates/spyres-star/tests/mix_diffusion/mixing_boundaries_155.rs:198	min	test-code					
+crates/spyres-star/tests/mix_diffusion/mixing_boundaries_155.rs:227	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mixing_boundaries_155.rs:232	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mixing_boundaries_155.rs:274	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mixing_boundaries_155.rs:516	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mixing_boundaries_155.rs:522	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mixing_boundaries_155.rs:722	max	test-code					
+crates/spyres-star/tests/mix_diffusion/mixing_boundaries_155.rs:723	max	test-code					
+crates/spyres-star/tests/mix_diffusion/overshoot_mix_157.rs:111	min	test-code					
+crates/spyres-star/tests/mix_diffusion/overshoot_mix_157.rs:111	min	test-code					
+crates/spyres-star/tests/mix_diffusion/overshoot_mix_157.rs:535	max	test-code					
+crates/spyres-star/tests/mix_diffusion/star_mix_misc_157.rs:37	max	test-code					
+crates/spyres-star/tests/mix_diffusion/star_mix_misc_157.rs:96	min	test-code					
+crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs:88	min	test-code					
+crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs:91	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs:317	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs:592	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs:664	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs:673	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs:733	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs:792	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs:1100	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/other_overshoot_hook.rs:274	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/other_overshoot_hook.rs:277	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/other_overshoot_hook.rs:280	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/rotation_158.rs:420	min	test-code					
+crates/spyres-star/tests/rotation_winds_extras/w_div_wc.rs:319	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/w_div_wc.rs:319	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/winds_159_v2.rs:313	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/winds_159_v2.rs:314	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/winds_159_v2.rs:315	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/winds_mass_stops_159.rs:68	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/winds_mass_stops_159.rs:681	max	test-code					
+crates/spyres-star/tests/rotation_winds_extras/winds_mass_stops_159.rs:936	max	test-code					
+crates/spyres-star/tests/rsp/pulse_rsp2_162_upstream_derived.rs:163	max	test-code					
+crates/spyres-star/tests/rsp/pulse_rsp2_162_upstream_derived.rs:350	max	test-code					
+crates/spyres-star/tests/rsp/rsp2.rs:141	max	test-code					
+crates/spyres-star/tests/rsp/rsp2.rs:239	max	test-code					
+crates/spyres-star/tests/rsp/rsp2.rs:248	max	test-code					
+crates/spyres-star/tests/rsp/rsp2.rs:327	max	test-code					
+crates/spyres-star/tests/rsp/rsp2.rs:327	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:238	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:241	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:243	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:245	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:247	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:248	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:250	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:252	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:254	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:257	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:263	max	test-code					
+crates/spyres-star/tests/rsp/rsp_build_lina.rs:268	max	test-code					
+crates/spyres-star/tests/rsp/rsp_crossing.rs:204	max	test-code					
+crates/spyres-star/tests/rsp/rsp_eqns_162_upstream_derived.rs:165	max	test-code					
+crates/spyres-star/tests/rsp/rsp_eqns_162_upstream_derived.rs:288	max	test-code					
+crates/spyres-star/tests/rsp/rsp_eqns_162_upstream_derived.rs:289	max	test-code					
+crates/spyres-star/tests/rsp/rsp_eqns_162_upstream_derived.rs:291	max	test-code					
+crates/spyres-star/tests/rsp/rsp_eqns_162_upstream_derived.rs:292	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:206	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:207	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:209	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:210	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:211	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:212	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:214	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:216	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:218	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:221	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:223	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:366	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:389	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:406	max	test-code					
+crates/spyres-star/tests/rsp/rsp_hyd_step.rs:407	max	test-code					
+crates/spyres-star/tests/rsp/rsp_io_eos.rs:55	max	test-code					
+crates/spyres-star/tests/rsp/rsp_io_eos.rs:112	max	test-code					
+crates/spyres-star/tests/rsp/rsp_io_eos.rs:116	max	test-code					
+crates/spyres-star/tests/rsp/rsp_io_eos.rs:121	max	test-code					
+crates/spyres-star/tests/rsp/rsp_io_eos.rs:125	max	test-code					
+crates/spyres-star/tests/rsp/rsp_io_eos.rs:129	max	test-code					
+crates/spyres-star/tests/rsp/rsp_io_eos.rs:248	max	test-code					
+crates/spyres-star/tests/rsp/rsp_io_eos.rs:263	max	test-code					
+crates/spyres-star/tests/rsp/rsp_parity.rs:123	max	test-code					
+crates/spyres-star/tests/rsp/rsp_parity.rs:124	max	test-code					
+crates/spyres-star/tests/rsp/rsp_parity.rs:125	max	test-code					
+crates/spyres-testing/src/compare.rs:44	max	no-citation					
+crates/spyres-testing/src/compare.rs:46	max	no-citation					
+crates/spyres-testing/src/compare.rs:47	max	no-citation					
+crates/spyres-testing/src/compare.rs:115	max	no-citation					
+crates/spyres-testing/src/compare.rs:116	max	no-citation					
+crates/spyres-turb/src/semiconvection.rs:149	min	citation-without-minmax					
+crates/spyres-turb/src/thermohaline.rs:154	max	no-citation					
+crates/spyres-turb/src/unit_tests/inline/tdc_dual.rs:68	max	test-code					
+crates/spyres-turb/src/unit_tests/inline/tdc_dual.rs:80	max	test-code					
+crates/spyres-turb/tests/turb/tdc_hex_oracle.rs:285	max	test-code					
+crates/spyres-turb/tests/turb/tdc_hex_oracle.rs:332	max	test-code					
+crates/spyres-turb/tests/turb/tdc_hex_oracle.rs:339	max	test-code					
+crates/spyres-turb/tests/turb/tdc_hex_oracle.rs:345	max	test-code					

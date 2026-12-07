@@ -863,8 +863,8 @@ impl<'a> RadBvp<'a> {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for `alpha_grv /= 1`, quasi-adiabatic
-    /// eigenfunctions and the paths of the components.
+    /// [`GyreError::Unported`] for quasi-adiabatic eigenfunctions and the
+    /// paths of the components.
     pub fn new(
         cx: &'a Context<'a>,
         gr: &Grid,
@@ -872,12 +872,9 @@ impl<'a> RadBvp<'a> {
         nm_p: &NumPar,
         os_p: &OscPar,
     ) -> Result<Self, GyreError> {
-        if os_p.alpha_grv != 1.0 {
-            return Err(GyreError::Unported {
-                what: "radial problem with alpha_grv /= 1",
-                at: "rad/rad_bvp_m.fypp:102-104",
-            });
-        }
+        // `alpha_grv /= 1` only triggers `@:WARN` (stderr text, then
+        // continues) upstream (rad_bvp_m.fypp:102-104); the text is not
+        // printed here, as for the other `@:WARN` sites.
         let bd = RadBound::new(cx, os_p)?;
         let mut df = Vec::with_capacity(gr.n() - 1);
         for j in 0..gr.n() - 1 {

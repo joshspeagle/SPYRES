@@ -753,7 +753,9 @@ pub fn get_rotation_sigmas(
 
     for k in 0..nz {
         model.aux.am_sig_j[k] = am_sig_j[k];
-        model.aux.am_sig_omega[k] = (am_sig[k] - am_sig_j[k]).max(0.0);
+        // MESA 26.4.1 object __hydro_rotation_MOD_get_rotation_sigmas+0x251: `maxsd` operand order (#1301).
+        model.aux.am_sig_omega[k] =
+            spyres_math::f_max_mesa(am_sig[k] - am_sig_j[k], 0.0);
     }
 }
 

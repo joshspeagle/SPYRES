@@ -1456,6 +1456,8 @@ pub struct NadBvp<'a> {
     pub gr: Grid,
     bd: NadBound,
     df: Vec<NadDiff>,
+    /// `tr`, the stencilled variables transformation.
+    pub tr: NadTrans,
     /// The system matrix.
     pub sm: BlockSysmtx<Cplx>,
     factored: bool,
@@ -1505,12 +1507,14 @@ impl<'a> NadBvp<'a> {
         let sm =
             BlockSysmtx::new(gr.n() - 1, N_E, NadBound::N_I, NadBound::N_O);
         // bp%tr = nad_trans_t(...); call bp%tr%stencil(gr%pt)
-        NadTrans::new(md_p, os_p)?.stencil(cx, &gr.pt)?;
+        let mut tr = NadTrans::new(md_p, os_p)?;
+        tr.stencil(cx, &gr.pt)?;
         Ok(Self {
             cx,
             gr: gr.clone(),
             bd,
             df,
+            tr,
             sm,
             factored: false,
             md_p: md_p.clone(),
@@ -1584,8 +1588,8 @@ impl<'a> NadBvp<'a> {
 }
 
 /// `wave_t(bp, st, id)` for the nonadiabatic BVP (`wave_t_hom_` and
-/// `wave_t_y_`, `nad_bvp_m.fypp:133-229`). The `SET` variables need no
-/// transformation back (`nad_trans_m.fypp:287-333`).
+/// `wave_t_y_`, `nad_bvp_m.fypp:133-229`), including the variables
+/// transformation back to GYRE's canonical form (`nad_trans_m.fypp:287-333`).
 ///
 /// # Errors
 ///
@@ -1598,7 +1602,18 @@ pub fn nad_wave_hom<'a>(
 ) -> Result<Wave<'a>, GyreError> {
     bp.build(omega, true, tap)?;
     bp.factor()?;
-    let y = bp.soln_vec_hom()?;
+    let mut y = bp.soln_vec_hom()?;
+    // Convert to canonical form (nad_bvp_m.fypp:150-153)
+    for j in 0..bp.n() {
+        let yj = bp.tr.trans_vars(
+            bp.cx,
+            std::array::from_fn(|r| y[6 * j + r]),
+            j,
+            omega,
+            false,
+        )?;
+        y[6 * j..6 * j + 6].copy_from_slice(&yj);
+    }
     let discrim = bp.det()?;
     Wave::new(
         omega, y, discrim, bp.cx, &bp.gr, &bp.md_p, &bp.nm_p, &bp.os_p, id,

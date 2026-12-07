@@ -214,7 +214,8 @@ pub fn eval_l2_mass_loss_fraction(
     let t_max = pow(FOUR_TWENTYSEVENTHS / (c1 * c1 * c2), ONE_NINTH);
     for i in 0..N_THE {
         let the = the_grid[i];
-        let t_left = 0.1 * ((the * the) / c2).min(t_max);
+        // MESA 26.4.1 object __binary_disk_MOD_eval_l2_mass_loss_fraction+0x5c5: `minsd` operand order (#1301).
+        let t_left = 0.1 * spyres_math::f_min_mesa((the * the) / c2, t_max);
         let f1_left = f1_the_t_fl2(the, t_left, 0.0, c1, c2);
         let t_mid = bisect_rel(t_left, t_max, f1_left, TOL, |t| {
             f1_the_t_fl2(the, t, 0.0, c1, c2)

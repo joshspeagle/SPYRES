@@ -12,6 +12,7 @@ use crate::constants::GyreConstants;
 use crate::context::Context;
 use crate::ext_real::ExtR;
 use crate::fcomplex::Cplx;
+use crate::forum::{maxval, minval};
 use crate::grid::Grid;
 use crate::grid_refine::refine_grid;
 use crate::mode::Mode;
@@ -310,22 +311,7 @@ impl GyreMesa {
             refine_grid(&mut gr, &cx, &omega_re, &gr_p, &os_p)?;
             tap.grid_scan(&gr, &omega_re);
             let (omega_min, omega_max) = if nm_p.restrict_roots {
-                (
-                    omega_re.iter().copied().fold(f64::MAX, |a, b| {
-                        if b < a {
-                            b
-                        } else {
-                            a
-                        }
-                    }),
-                    omega_re.iter().copied().fold(-f64::MAX, |a, b| {
-                        if b > a {
-                            b
-                        } else {
-                            a
-                        }
-                    }),
-                )
+                (minval(&omega_re), maxval(&omega_re))
             } else {
                 (-f64::MAX, f64::MAX)
             };

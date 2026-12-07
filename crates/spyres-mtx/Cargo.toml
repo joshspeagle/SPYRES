@@ -10,10 +10,10 @@ description = "Dense, banded, sparse, and block-tridiagonal linear algebra"
 [dependencies]
 spyres-autodiff = { path = "../spyres-autodiff" }
 spyres-math = { path = "../spyres-math" }
-spyres-utils = { path = "../spyres-utils" }
 rayon.workspace = true
 
 [dev-dependencies]
+spyres-utils = { path = "../spyres-utils" }
 proptest = "1.4"
 
 [lints]
