@@ -207,3 +207,35 @@ first = 297
 last = 307
 category = "stub"
 reason = "Legacy placeholder band-luminosity stub returning -99.0_dp and ierr = 0; superseded by SED synthetic flux routines."
+
+[[na]]
+upstream_path = "colors/private/colors_ctrls_io.f90"
+routine = "write_namelist"
+first = 169
+last = 189
+category = "fortran_io"
+reason = "Writes the colors controls to a Fortran namelist file; the crate holds typed ColorsControls."
+
+[[na]]
+upstream_path = "colors/private/colors_ctrls_io.f90"
+routine = "set_controls_for_writing"
+first = 191
+last = 205
+category = "fortran_global"
+reason = "Copies rq fields into Fortran module-global namelist variables before namelist I/O; unnecessary on typed ColorsControls."
+
+[[na]]
+upstream_path = "colors/private/colors_ctrls_io.f90"
+routine = "get_colors_controls"
+first = 207
+last = 248
+category = "fortran_io"
+reason = "Reads one control as text through a scratch-file namelist write; the crate uses typed ColorsControls fields."
+
+[[na]]
+upstream_path = "colors/private/colors_ctrls_io.f90"
+routine = "set_colors_controls"
+first = 250
+last = 269
+category = "fortran_io"
+reason = "Sets one control from text through an internal-file namelist read; the crate uses typed ColorsControls fields."

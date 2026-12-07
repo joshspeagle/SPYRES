@@ -285,3 +285,21 @@ routines = [
   "rates/private/weaklib_tables.f90::setup_for_bicubic_interpolations",
   "rates/private/weaklib_tables.f90::setup_weaklib_table",
 ]
+
+[[tests]]
+path = "crates/spyres-rates/tests/reaclib_input.rs"
+language = "rust"
+module = "rates"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaclib_extract_oracle.tsv (librates.a rates_init on a 578-record REACLIB excerpt, #1301)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaclib_extract_oracle.tsv"
+recipe = "benchmarks/fortran_mesa/rates_oracles/Makefile"
+precision = "exact"
+routines = [
+  "rates/private/reaclib_input.f90::do_extract_rates",
+  "rates/private/reaclib_input.f90::do_read_reaclib",
+  "rates/private/reaclib_input.f90::extract_rates_from_reaclib",
+  "rates/private/reaclib_input.f90::neutrino_Q",
+]

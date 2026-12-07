@@ -546,3 +546,43 @@ first = 442
 last = 528
 category = "fortran_io"
 reason = "Reads one reaction group of Suzuki2016.h5 into a suzuki_rate_table; the crate loads the bundled binary table."
+
+[[na]]
+upstream_path = "rates/public/rates_lib.f90"
+routine = "rates_init"
+first = 34
+last = 96
+category = "fortran_global"
+reason = "Opens the reaction list, REACLIB and weak-rate files, sets the cache directory and module flags, and calls the loaders in order; the crate loads its bundled catalog and parses reactions.list with read_reaction_parameters."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "init_rates_info"
+first = 1242
+last = 1269
+category = "fortran_global"
+reason = "Sequences init1_rates_info, start_rates_def_init, read_reaction_parameters, finish_rates_def_init and do_rates_init on module state; the crate calls the mapped pieces directly."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "init1_rates_info"
+first = 1272
+last = 1289
+category = "fortran_global"
+reason = "Allocates raw_rates_records and reaction_Name and zeroes the table flags; the crate holds the catalog as immutable data."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "finish_rates_def_init"
+first = 29
+last = 62
+category = "fortran_global"
+reason = "Builds the all-nuclide set and calls do_extract_rates on module state; the call is do_extract_rates with the catalog's nuclide set (tests/reaclib_input.rs)."
+
+[[na]]
+upstream_path = "rates/private/rates_initialize.f90"
+routine = "do_rates_init"
+first = 1413
+last = 1420
+category = "fortran_global"
+reason = "Calls mazurek_init and returns its ierr."

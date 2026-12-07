@@ -44,6 +44,7 @@ pub mod ratelib;
 pub mod ratelib_unwired;
 pub mod rates_api;
 pub mod raw_rates;
+pub mod reaclib_input;
 pub mod reaction_parameters;
 pub mod screen;
 pub mod screen_chugunov;
