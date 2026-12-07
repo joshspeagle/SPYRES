@@ -693,7 +693,8 @@ pub fn load_atm_table(
         }
         // Upstream `atm/private/table_atm.f90:636` (`table_atm.o:0x3864`: `minsd src, dst`
         // keeps `teff_tmp` as `src` on NaN/-0.0 equality).
-        let bound_t = f_min_mesa(summary.teff_bound[i], teff_tmp[idx_1based - 1]);
+        let bound_t =
+            f_min_mesa(summary.teff_bound[i], teff_tmp[idx_1based - 1]);
         summary.teff_bound[i] = bound_t;
         info.teff_bound[i] = bound_t;
     }
