@@ -242,7 +242,10 @@ pub fn zgeequ(
     let bignum = 1.0 / smlnum;
     for j in 1..=n {
         for i in 1..=m {
-            r[i - 1] = fmax(r[i - 1], cabs1(a[ix(i, j, lda)]));
+            // MAX(R(I), CABS1(A(I,J))): the SDK object compiles it with
+            // CABS1 as the `maxsd` destination (`zgeequ.o` +0x1ea), i.e.
+            // CABS1 > R(I) ? CABS1 : R(I).
+            r[i - 1] = fmax(cabs1(a[ix(i, j, lda)]), r[i - 1]);
         }
     }
     let mut rcmin = bignum;
@@ -289,7 +292,10 @@ pub fn zgeequ(
         for cj in &mut c {
             *cj = 1.0 / fmin(fmax(*cj, smlnum), bignum);
         }
-        colcnd = fmax(rcmin, smlnum) / fmin(rcmax, bignum);
+        // MAX(RCMIN, SMLNUM) here compiles with SMLNUM as the destination
+        // (`zgeequ.o` +0x514), unlike ROWCND (+0x313); the other sites of
+        // ZGEEQU, ZGESVX and ZGERFS use the standard order (SDK objects).
+        colcnd = fmax(smlnum, rcmin) / fmin(rcmax, bignum);
     }
     (r, c, rowcnd, colcnd, amax, 0)
 }
@@ -344,12 +350,15 @@ pub fn zlaqge(
     }
 }
 
-/// `ZLANTR` (`SRC/zlantr.f`) for `NORM = 'M'` (max abs).
+/// `ZLANTR` (`SRC/zlantr.f:181-219`) for `NORM = 'M'` (max abs) only. The
+/// other norms (`'O'`/`'1'` at line 220, `'I'` at 257, `'F'`/`'E'` at 310)
+/// are not ported because `ZGESVX` calls `ZLANTR` with `'M'` alone, so the
+/// norm is not an argument. Always returns `Ok`; the `Result` keeps the
+/// signature of the other routines in this module.
 ///
 /// # Errors
 ///
-/// [`LapackError::UnportedPath`] for the other norms (lines 220-343, never
-/// reached by `ZGESVX`).
+/// None.
 pub fn zlantr_max(
     uplo: u8,
     diag: u8,
@@ -716,7 +725,14 @@ pub fn zgesvx(
     let equil = lsame(fact, b'E');
     let notran = lsame(trans, b'N');
     if !nofact && !equil {
-        return Err(unported("ZGESVX", "404-405, 426-428"));
+        if !lsame(fact, b'F') {
+            // zgesvx.f:404-405: INFO = -1.
+            return Err(LapackError::IllegalArgument {
+                routine: "ZGESVX",
+                info: -1,
+            });
+        }
+        return Err(unported("ZGESVX", "426-428"));
     }
     if !notran && !lsame(trans, b'T') && !lsame(trans, b'C') {
         return Err(LapackError::IllegalArgument {
