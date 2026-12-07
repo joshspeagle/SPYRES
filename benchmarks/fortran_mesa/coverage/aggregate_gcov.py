@@ -34,7 +34,7 @@ from spyres.testing.inventory import (  # noqa: E402
     routine_inventory,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 TSV_HEADER = (
     "file\troutine\troutine_key\tmodule\tcoverage_status\tlines\t"
     "lines_executed\tpct_executed\tcases_count\tcases"
@@ -63,6 +63,20 @@ def sha256_file(path: pathlib.Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def list_relative_files(root: pathlib.Path) -> set[str]:
+    """Return POSIX relative paths of regular files beneath ``root``."""
+    if not root.is_dir():
+        return set()
+    rel_files: set[str] = set()
+    for dirpath, _dirnames, filenames in os.walk(root):
+        dir_p = pathlib.Path(dirpath)
+        for fname in filenames:
+            fpath = dir_p / fname
+            if fpath.is_file():
+                rel_files.add(fpath.relative_to(root).as_posix())
+    return rel_files
 
 
 def _line_sort_key(val: int | str) -> _LINE_SORT_TYPE:
@@ -404,6 +418,14 @@ def _find_include_enclosing_spans(
     return spans
 
 
+def _is_compiler_helper_name(raw_name: str) -> bool:
+    """Return True for gfortran compiler-generated copy/final helpers."""
+    disp = raw_name.split("_MOD_", 1)[1] if "_MOD_" in raw_name else raw_name
+    return raw_name.startswith(("__copy_", "__final_")) or disp.startswith(
+        ("__copy_", "__final_")
+    )
+
+
 def _map_forum_file(
     rel: str,
     fe: dict[str, Any],
@@ -416,12 +438,12 @@ def _map_forum_file(
     disp_to_raws: dict[str, set[str]] = collections.defaultdict(set)
     for fn in funcs:
         raw_fn = str(fn.get("name", "")).strip()
-        if raw_fn:
+        if raw_fn and not _is_compiler_helper_name(raw_fn):
             disp = raw_fn.split("_MOD_", 1)[1] if "_MOD_" in raw_fn else raw_fn
             disp_to_raws[disp].add(raw_fn)
     for ln_entry in fe.get("lines", []):
         raw_fn = str(ln_entry.get("function_name", "")).strip()
-        if raw_fn:
+        if raw_fn and not _is_compiler_helper_name(raw_fn):
             disp = raw_fn.split("_MOD_", 1)[1] if "_MOD_" in raw_fn else raw_fn
             disp_to_raws[disp].add(raw_fn)
 
@@ -436,7 +458,7 @@ def _map_forum_file(
     span_fallbacks: list[tuple[int, int, str]] = []
     for fn in funcs:
         raw_fn = str(fn.get("name", "")).strip()
-        if not raw_fn:
+        if not raw_fn or _is_compiler_helper_name(raw_fn):
             continue
         disp_name, func_id = _func_ids(raw_fn)
         r_key = f"{rel}:{func_id}"
@@ -466,6 +488,8 @@ def _map_forum_file(
                 if s <= ln_no <= e
             ]
             raw_fn = min(hits)[2] if hits else "<module>"
+        if _is_compiler_helper_name(raw_fn):
+            continue
         disp_name, func_id = _func_ids(raw_fn)
         r_key = f"{rel}:{func_id}"
         forum_meta.setdefault(
@@ -863,6 +887,7 @@ def aggregate_parsed_cases(
     all_inventory: bool = False,
     allow_incomplete: bool = False,
     overlay_dir: pathlib.Path | None = None,
+    caches_dir: pathlib.Path | None = None,
     manifest_path: pathlib.Path | None = None,
     repo_root: pathlib.Path = REPO_ROOT,
 ) -> dict[str, Any]:
@@ -941,6 +966,16 @@ def aggregate_parsed_cases(
     cases_by_status: dict[str, list[str]] = collections.defaultdict(list)
     seen_expected: set[str] = set()
     unexpected_cases: list[str] = []
+    caches_dirs: set[str] = set()
+    cold_cache_cases: list[str] = []
+    warm_cache_cases_count = 0
+    cold_overlay_data_caches: dict[str, list[str]] = collections.defaultdict(
+        list
+    )
+    ok_created_caches: set[str] = set()
+    ok_created_ov_caches: dict[str, set[str]] = collections.defaultdict(set)
+    non_ok_cache_creators: dict[str, dict[str, Any]] = {}
+    cases_missing_cache_provenance: list[str] = []
 
     case_files = sorted(
         p for p in parsed_dir.glob("*.json") if not p.name.startswith("_")
@@ -951,10 +986,27 @@ def aggregate_parsed_cases(
         if data.get("schema_version") != SCHEMA_VERSION or not (
             _provenance_matches(data.get("provenance"), expected_prov)
         ):
+            if case_id in expected_ids:
+                seen_expected.add(case_id)
             cases_by_status["stale"].append(case_id)
             continue
 
         status = str(data.get("status", "unknown"))
+        raw_c_created = data.get("caches_dir_files_created")
+        c_created: list[str] | None = (
+            sorted({str(x) for x in raw_c_created if isinstance(x, str) and x})
+            if isinstance(raw_c_created, list)
+            else None
+        )
+        raw_ov_created = data.get("overlay_cache_files_created")
+        ov_created: dict[str, list[str]] | None = None
+        if isinstance(raw_ov_created, dict):
+            ov_created = {
+                str(k): sorted({str(x) for x in v if isinstance(x, str) and x})
+                for k, v in raw_ov_created.items()
+                if isinstance(v, list)
+            }
+
         if case_id not in expected_ids:
             unexpected_cases.append(case_id)
             continue
@@ -962,7 +1014,36 @@ def aggregate_parsed_cases(
         seen_expected.add(case_id)
         cases_by_status[status].append(case_id)
         if status != "ok":
+            ov_nonempty = {k: v for k, v in (ov_created or {}).items() if v}
+            if (c_created and len(c_created) > 0) or ov_nonempty:
+                non_ok_cache_creators[case_id] = {
+                    "caches_dir": c_created or [],
+                    "overlay": ov_nonempty,
+                }
             continue
+
+        cdir = str(data.get("caches_dir", "")).strip()
+        if cdir:
+            caches_dirs.add(cdir)
+        started_empty = data.get("caches_dir_started_empty")
+        if started_empty is True:
+            cold_cache_cases.append(case_id)
+        elif started_empty is False:
+            warm_cache_cases_count += 1
+        ov_caches = data.get("overlay_data_caches_started_empty")
+        if isinstance(ov_caches, dict):
+            for sub_name, sub_empty in ov_caches.items():
+                if sub_empty is True:
+                    cold_overlay_data_caches[str(sub_name)].append(case_id)
+
+        if c_created is None or ov_created is None:
+            cases_missing_cache_provenance.append(case_id)
+        else:
+            ok_created_caches.update(c_created)
+            for sub_name, created_files in ov_created.items():
+                ok_created_ov_caches[sub_name].update(created_files)
+
+        compiled_files.update(str(f) for f in data.get("compiled_files", ()))
 
         for r_key, rec in data.get("routines", {}).items():
             if r_key not in mapper.routines_by_key:
@@ -999,22 +1080,120 @@ def aggregate_parsed_cases(
     for st_key in cases_by_status:
         cases_by_status[st_key].sort()
     unexpected_cases.sort()
+    cold_cache_cases.sort()
+    sorted_caches_dirs = sorted(caches_dirs)
+    cold_ov_map = {
+        k: sorted(v) for k, v in sorted(cold_overlay_data_caches.items())
+    }
 
     ok_cases = cases_by_status.get("ok", [])
     non_ok_counts = {
         k: len(v) for k, v in cases_by_status.items() if k != "ok" and v
     }
+    cases_missing_cache_provenance.sort()
+    sorted_non_ok_creators = dict(sorted(non_ok_cache_creators.items()))
+
+    caches_dir_consistent = bool(ok_cases) and len(sorted_caches_dirs) == 1
+    if (
+        caches_dir is not None
+        and caches_dir_consistent
+        and str(caches_dir.resolve()) != sorted_caches_dirs[0]
+    ):
+        caches_dir_consistent = False
+
+    eff_caches_dir: pathlib.Path | None = None
+    if caches_dir is not None:
+        eff_caches_dir = caches_dir.resolve()
+    elif caches_dir_consistent:
+        eff_caches_dir = pathlib.Path(sorted_caches_dirs[0])
+
+    live_caches_checked = eff_caches_dir is not None and eff_caches_dir.is_dir()
+    unattributed_cache_files: list[str] = (
+        sorted(list_relative_files(eff_caches_dir) - ok_created_caches)
+        if live_caches_checked and eff_caches_dir is not None
+        else []
+    )
+
+    prov_overlay_str = str(expected_prov.get("overlay_dir", "")).strip()
+    eff_overlay_dir: pathlib.Path | None = None
+    if overlay_dir is not None:
+        eff_overlay_dir = overlay_dir.resolve()
+    elif prov_overlay_str:
+        eff_overlay_dir = pathlib.Path(prov_overlay_str)
+
+    isolated_ov_subdirs: list[str] = []
+    if eff_overlay_dir is not None:
+        bsum_path = eff_overlay_dir / "gcov_build_summary.json"
+        if bsum_path.is_file():
+            try:
+                bsum = json.loads(bsum_path.read_text(encoding="utf-8"))
+                raw_iso = bsum.get("isolated_data_caches")
+                if isinstance(raw_iso, list):
+                    isolated_ov_subdirs = sorted(
+                        {str(x) for x in raw_iso if isinstance(x, str) and x}
+                    )
+            except (OSError, json.JSONDecodeError):
+                isolated_ov_subdirs = []
+
+    live_overlay_caches_checked = (
+        eff_overlay_dir is not None
+        and bool(isolated_ov_subdirs)
+        and "eosPC_support_data" in isolated_ov_subdirs
+        and all(
+            (eff_overlay_dir / "data" / sub / "cache").is_dir()
+            for sub in isolated_ov_subdirs
+        )
+    )
+    unattributed_ov_cache_files: dict[str, list[str]] = {}
+    if live_overlay_caches_checked and eff_overlay_dir is not None:
+        for sub in isolated_ov_subdirs:
+            live_ov_files = list_relative_files(
+                eff_overlay_dir / "data" / sub / "cache"
+            )
+            unattr = sorted(
+                live_ov_files - ok_created_ov_caches.get(sub, set())
+            )
+            if unattr:
+                unattributed_ov_cache_files[sub] = unattr
+
+    expected_ov_cold = (
+        tuple(isolated_ov_subdirs)
+        if isolated_ov_subdirs
+        else ("eosPC_support_data", "kap_data")
+    )
+    cold_cache_covered = bool(cold_cache_cases) and all(
+        bool(cold_ov_map.get(sub)) for sub in expected_ov_cold
+    )
+    cache_provenance_clean = (
+        live_caches_checked
+        and live_overlay_caches_checked
+        and not cases_missing_cache_provenance
+        and not sorted_non_ok_creators
+        and not unattributed_cache_files
+        and not unattributed_ov_cache_files
+    )
     complete = (
         len(ok_cases) == len(expected_ids)
         and not non_ok_counts
         and not unexpected_cases
+        and caches_dir_consistent
+        and cold_cache_covered
+        and cache_provenance_clean
     )
 
     if not complete and not allow_incomplete:
         raise RuntimeError(
             "Incomplete or tainted coverage sweep; refusing to emit TSV "
             f"(ok={len(ok_cases)}/{len(expected_ids)}, "
-            f"non_ok={non_ok_counts}, unexpected={len(unexpected_cases)}). "
+            f"non_ok={non_ok_counts}, unexpected={len(unexpected_cases)}, "
+            f"caches_dir_consistent={caches_dir_consistent}, "
+            f"cold_cache_covered={cold_cache_covered}, "
+            f"cache_provenance_clean={cache_provenance_clean}, "
+            f"live_caches_checked={live_caches_checked}, "
+            f"live_overlay_caches_checked={live_overlay_caches_checked}, "
+            f"non_ok_cache_creators={sorted(sorted_non_ok_creators)}, "
+            f"unattributed_caches={len(unattributed_cache_files)}, "
+            f"unattributed_ov_caches={len(unattributed_ov_cache_files)}). "
             "Pass --allow-incomplete for partial reports."
         )
 
@@ -1157,6 +1336,19 @@ def aggregate_parsed_cases(
         "cases_parsed": len(ok_cases),
         "cases_by_status": dict(sorted(cases_by_status.items())),
         "unexpected_cases": unexpected_cases,
+        "caches_dirs": sorted_caches_dirs,
+        "caches_dir_consistent": caches_dir_consistent,
+        "cold_cache_cases": cold_cache_cases,
+        "warm_cache_cases_count": warm_cache_cases_count,
+        "cold_overlay_data_cache_cases": cold_ov_map,
+        "cold_cache_covered": cold_cache_covered,
+        "live_caches_checked": live_caches_checked,
+        "live_overlay_caches_checked": live_overlay_caches_checked,
+        "cases_missing_cache_provenance": cases_missing_cache_provenance,
+        "non_ok_cache_creators": sorted_non_ok_creators,
+        "unattributed_cache_files": unattributed_cache_files,
+        "unattributed_overlay_cache_files": unattributed_ov_cache_files,
+        "cache_provenance_clean": cache_provenance_clean,
         "rows_written": len(rows_out) - 1,
         "rows_by_coverage_status": dict(sorted(status_counts.items())),
         "routines_executed": routines_exec,
@@ -1184,6 +1376,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--catalog", type=pathlib.Path, default=None)
     ap.add_argument(
         "--overlay-dir", type=pathlib.Path, default=_env_path("GCOV_OVERLAY")
+    )
+    ap.add_argument(
+        "--caches-dir",
+        type=pathlib.Path,
+        default=_env_path("MESA_CACHES_DIR"),
+        help="Optional live MESA_CACHES_DIR for end-state cache attribution.",
     )
     ap.add_argument("--manifest", type=pathlib.Path, default=DEFAULT_MANIFEST)
     ap.add_argument("--repo-root", type=pathlib.Path, default=REPO_ROOT)
@@ -1224,6 +1422,7 @@ def main(argv: list[str] | None = None) -> int:
         all_inventory=ns.all_inventory,
         allow_incomplete=ns.allow_incomplete,
         overlay_dir=ns.overlay_dir,
+        caches_dir=ns.caches_dir,
         manifest_path=ns.manifest,
         repo_root=ns.repo_root,
     )

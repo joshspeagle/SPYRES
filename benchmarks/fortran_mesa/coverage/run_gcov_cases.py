@@ -444,6 +444,68 @@ def collect_gcda_pairs(
     return pairs
 
 
+def collect_case_gcov_pairs(
+    case_work: pathlib.Path,
+    gcda_dir: pathlib.Path,
+) -> tuple[
+    list[tuple[pathlib.Path, pathlib.Path]],
+    list[tuple[pathlib.Path, pathlib.Path | None]],
+]:
+    """Return runtime ``gcda`` pairs plus all case ``.gcno`` pairs."""
+    gcda_pairs = collect_gcda_pairs(gcda_dir) if gcda_dir.is_dir() else []
+    all_pairs: list[tuple[pathlib.Path, pathlib.Path | None]] = []
+    seen_gcnos: set[pathlib.Path] = set()
+    for gcno, gcda in gcda_pairs:
+        seen_gcnos.add(gcno.resolve())
+        all_pairs.append((gcno, gcda))
+    if case_work.is_dir():
+        for gcno in sorted(case_work.rglob("*.gcno")):
+            resolved = gcno.resolve()
+            if resolved not in seen_gcnos:
+                seen_gcnos.add(resolved)
+                all_pairs.append((gcno, None))
+    return gcda_pairs, all_pairs
+
+
+def validate_overlay_data_caches(overlay_dir: pathlib.Path) -> list[str]:
+    """Ensure ``overlay_dir/data`` isolates hard-wired cache subdirectories."""
+    data_dir = overlay_dir / "data"
+    if not data_dir.is_dir() or data_dir.is_symlink():
+        raise RuntimeError(
+            f"Overlay data directory must be a real directory: {data_dir}"
+        )
+    summary_path = overlay_dir / "gcov_build_summary.json"
+    if not summary_path.is_file():
+        raise FileNotFoundError(
+            f"Overlay lacks gcov_build_summary.json: {summary_path}"
+        )
+    summary_doc = json.loads(summary_path.read_text(encoding="utf-8"))
+    isolated = summary_doc.get("isolated_data_caches")
+    if not isinstance(isolated, list) or not isolated:
+        raise RuntimeError(
+            f"Overlay {overlay_dir} lacks isolated_data_caches in "
+            "gcov_build_summary.json; rebuild overlay first"
+        )
+    subs = [str(s) for s in isolated]
+    for req in ("eosPC_support_data", "kap_data"):
+        if req not in subs:
+            raise RuntimeError(
+                f"Overlay {overlay_dir} missing isolated cache dir for {req}"
+            )
+    for sub in subs:
+        sub_dir = data_dir / sub
+        cache_dir = sub_dir / "cache"
+        if not sub_dir.is_dir() or sub_dir.is_symlink():
+            raise RuntimeError(
+                f"Overlay data subdir must be a real directory: {sub_dir}"
+            )
+        if not cache_dir.is_dir() or cache_dir.is_symlink():
+            raise RuntimeError(
+                f"Overlay data cache must be a real directory: {cache_dir}"
+            )
+    return sorted(subs)
+
+
 def load_timings(
     timings_path: pathlib.Path | None,
 ) -> dict[tuple[str, str], float]:
@@ -662,6 +724,10 @@ def run_single_case(
     overwrite: bool,
     parse_only: bool,
     cleanup_work: bool,
+    isolated_data_caches: list[str] | tuple[str, ...] = (),
+    catalog_routine_keys: frozenset[str] = frozenset(),
+    catalog_forum_keys: frozenset[str] = frozenset(),
+    catalog_frag_keys: frozenset[str] = frozenset(),
     terminations_ref: dict[tuple[str, str], dict[str, Any]] | None = None,
     pristine_snapshot: dict[str, tuple[int, int, int]] | None = None,
 ) -> dict[str, Any]:
@@ -684,16 +750,26 @@ def run_single_case(
     rss_killed = False
     error_msg: str | None = None
     cleanup_root: pathlib.Path | None = None
-    pairs: list[tuple[pathlib.Path, pathlib.Path]] = []
+    gcda_pairs: list[tuple[pathlib.Path, pathlib.Path]] = []
+    all_gcov_pairs: list[tuple[pathlib.Path, pathlib.Path | None]] = []
+    compiled_files: list[str] = []
     compact_routines: dict[str, dict[str, Any]] = {}
     compact_forum: dict[str, dict[str, Any]] = {}
     compact_frags: dict[str, dict[str, Any]] = {}
     compact_zero_inc: dict[str, dict[str, Any]] = {}
     unresolved_overlay_files: list[str] = []
+    routines_exec_count = 0
+    forum_exec_count = 0
+    frags_exec_count = 0
     lines_executed = 0
     dek_inc_exec = 0
     fypp_exec = 0
     out_text = ""
+    overlay_caches_empty: dict[str, bool] = {}
+    caches_before: set[str] = set()
+    ov_caches_before: dict[str, set[str]] = {}
+    caches_dir_files_created: list[str] = []
+    overlay_cache_files_created: dict[str, list[str]] = {}
 
     if parse_only:
         if not out_json.is_file():
@@ -710,14 +786,41 @@ def run_single_case(
         wall_s = float(prev.get("wall_s", 0.0))
         peak_rss_kb = round(float(prev.get("peak_rss_mb", 0.0)) * 1024.0)
         rn_rc = prev_rc
-        if caches_dir_started_empty is None:
-            prev_ce = prev.get("caches_dir_started_empty")
-            caches_dir_started_empty = (
-                bool(prev_ce) if isinstance(prev_ce, bool) else None
+        prev_ce = prev.get("caches_dir_started_empty")
+        if caches_dir_started_empty is None and isinstance(prev_ce, bool):
+            caches_dir_started_empty = prev_ce
+        prev_ov_caches = prev.get("overlay_data_caches_started_empty")
+        if isinstance(prev_ov_caches, dict):
+            overlay_caches_empty = {
+                str(k): bool(v) for k, v in prev_ov_caches.items()
+            }
+        prev_c_created = prev.get("caches_dir_files_created")
+        if isinstance(prev_c_created, list):
+            caches_dir_files_created = sorted(
+                {str(x) for x in prev_c_created if isinstance(x, str) and x}
             )
+        prev_ov_created = prev.get("overlay_cache_files_created")
+        if isinstance(prev_ov_created, dict):
+            overlay_cache_files_created = {
+                str(k): sorted({str(x) for x in v if isinstance(x, str) and x})
+                for k, v in prev_ov_created.items()
+                if isinstance(v, list)
+            }
         case_work = resolve_existing_case_work(work_dir, suite, case, slug)
         gcda_dir = case_work / "gcda"
     else:
+        caches_dir.mkdir(parents=True, exist_ok=True)
+        caches_before = aggregate_gcov.list_relative_files(caches_dir)
+        caches_dir_started_empty = not caches_before
+        ov_caches_before = {
+            sub: aggregate_gcov.list_relative_files(
+                overlay_dir / "data" / sub / "cache"
+            )
+            for sub in sorted(isolated_data_caches)
+        }
+        overlay_caches_empty = {
+            sub: not files for sub, files in ov_caches_before.items()
+        }
         src_case = mesa_dir / suite / "test_suite" / case
         if not src_case.is_dir():
             raise FileNotFoundError(
@@ -823,25 +926,27 @@ def run_single_case(
                 f"{leaked_overlay[:5]}"
             )
 
-        if gcda_dir.is_dir():
-            pairs = collect_gcda_pairs(gcda_dir)
-        if pairs:
-            docs = aggregate_gcov.run_gcov_staged(
-                [(no, da) for no, da in pairs], gcov_bin
-            )
+        gcda_pairs, all_gcov_pairs = collect_case_gcov_pairs(
+            case_work, gcda_dir
+        )
+        if all_gcov_pairs and gcda_pairs:
+            docs = aggregate_gcov.run_gcov_staged(all_gcov_pairs, gcov_bin)
             mapped = aggregate_gcov.extract_gcov_coverage(
                 docs, mapper, overlay_dir, case_work
             )
+            compiled_files = list(mapped["compiled_files"])
             unresolved_overlay_files = mapped["unresolved_overlay_files"]
             for r_key, rec in mapped["routines"].items():
                 hits = rec["hit_lines"]
-                if not hits:
+                if not hits and r_key in catalog_routine_keys:
                     continue
-                lines_executed += len(hits)
-                if rec["file"].endswith((".dek", ".inc", ".incl")):
-                    dek_inc_exec += 1
-                elif rec["file"].endswith((".fypp", ".fpp")):
-                    fypp_exec += 1
+                if hits:
+                    routines_exec_count += 1
+                    lines_executed += len(hits)
+                    if rec["file"].endswith((".dek", ".inc", ".incl")):
+                        dek_inc_exec += 1
+                    elif rec["file"].endswith((".fypp", ".fpp")):
+                        fypp_exec += 1
                 compact_routines[r_key] = {
                     "file": rec["file"],
                     "routine": rec["routine"],
@@ -852,11 +957,13 @@ def run_single_case(
 
             for r_key, rec in mapped["forum_routines"].items():
                 hits = rec["hit_lines"]
-                if not hits:
+                if not hits and r_key in catalog_forum_keys:
                     continue
-                lines_executed += len(hits)
-                if rec["file"].endswith((".fypp", ".fpp")):
-                    fypp_exec += 1
+                if hits:
+                    forum_exec_count += 1
+                    lines_executed += len(hits)
+                    if rec["file"].endswith((".fypp", ".fpp")):
+                        fypp_exec += 1
                 compact_forum[r_key] = {
                     "file": rec["file"],
                     "routine": rec["routine"],
@@ -869,10 +976,12 @@ def run_single_case(
 
             for f_key, rec in mapped["included_fragments"].items():
                 hits = rec["hit_lines"]
-                if not hits:
+                if not hits and f_key in catalog_frag_keys:
                     continue
-                lines_executed += len(hits)
-                dek_inc_exec += 1
+                if hits:
+                    frags_exec_count += 1
+                    lines_executed += len(hits)
+                    dek_inc_exec += 1
                 compact_frags[f_key] = {
                     "file": rec["file"],
                     "routine": rec["routine"],
@@ -894,7 +1003,7 @@ def run_single_case(
                         "hit_lines": rec["hit_lines"],
                         "host_files": rec["host_files"],
                     }
-        elif error_msg is None:
+        elif not gcda_pairs and error_msg is None:
             error_msg = f"Zero .gcda files produced in {gcda_dir}"
 
         out_txt_path = case_work / "out.txt"
@@ -904,6 +1013,19 @@ def run_single_case(
             else ""
         )
     finally:
+        if not parse_only:
+            caches_dir_files_created = sorted(
+                aggregate_gcov.list_relative_files(caches_dir) - caches_before
+            )
+            overlay_cache_files_created = {
+                sub: sorted(
+                    aggregate_gcov.list_relative_files(
+                        overlay_dir / "data" / sub / "cache"
+                    )
+                    - ov_caches_before.get(sub, set())
+                )
+                for sub in sorted(isolated_data_caches)
+            }
         if (
             cleanup_work
             and not parse_only
@@ -929,7 +1051,7 @@ def run_single_case(
             error_msg = f"./rn exited with code {rn_rc}"
     elif "this test was intentionally skipped" in out_text.lower():
         status = "skipped_upstream"
-    elif not pairs:
+    elif not gcda_pairs:
         status = "no_gcda"
 
     ref_matched: bool | None = None
@@ -950,6 +1072,9 @@ def run_single_case(
         "provenance": provenance,
         "caches_dir": str(caches_dir.resolve()),
         "caches_dir_started_empty": caches_dir_started_empty,
+        "overlay_data_caches_started_empty": overlay_caches_empty,
+        "caches_dir_files_created": caches_dir_files_created,
+        "overlay_cache_files_created": overlay_cache_files_created,
         "case_id": case_id,
         "suite": suite,
         "case": case,
@@ -967,10 +1092,11 @@ def run_single_case(
         "steps": telem["steps"],
         "retries": telem["retries"],
         "ref_matched": ref_matched,
-        "gcda_count": len(pairs),
-        "routines_executed": len(compact_routines),
-        "forum_routines_executed": len(compact_forum),
-        "included_fragments_executed": len(compact_frags),
+        "gcda_count": len(gcda_pairs),
+        "compiled_files": compiled_files,
+        "routines_executed": routines_exec_count,
+        "forum_routines_executed": forum_exec_count,
+        "included_fragments_executed": frags_exec_count,
         "lines_executed": lines_executed,
         "dek_inc_routines_executed": dek_inc_exec,
         "fypp_routines_executed": fypp_exec,
@@ -993,10 +1119,13 @@ def run_single_case(
         for k, v in payload.items()
         if k
         not in (
+            "compiled_files",
             "routines",
             "forum_routines",
             "included_fragments",
             "zero_routine_includes",
+            "caches_dir_files_created",
+            "overlay_cache_files_created",
         )
     }
 
@@ -1121,6 +1250,10 @@ def main(argv: list[str] | None = None) -> int:
         for spec in targets:
             validate_case_data_bundles(spec)
 
+    isolated_data_caches: list[str] = []
+    if not ns.parse_only:
+        isolated_data_caches = validate_overlay_data_caches(ns.overlay_dir)
+
     terminations_ref = load_terminations_reference(
         ns.terminations_toml, ns.exceptions_toml
     )
@@ -1133,14 +1266,14 @@ def main(argv: list[str] | None = None) -> int:
     catalog_path = ns.parsed_dir / "_overlay_gcno_catalog.json"
     if ns.rebuild_catalog or not catalog_path.is_file():
         print(f"Building overlay .gcno catalog at {catalog_path}...")
-        cat_summary = aggregate_gcov.build_overlay_catalog(
+        cat_doc = aggregate_gcov.build_overlay_catalog(
             ns.overlay_dir, catalog_path, mapper, gcov_bin, verify_sources=True
         )
         print(
-            f"Catalog ready: gcno={cat_summary['gcno_count']} "
-            f"routines={cat_summary['routines_count']} "
-            f"forum={cat_summary['forum_routines_count']} "
-            f"frags={cat_summary['included_fragments_count']}"
+            f"Catalog ready: gcno={cat_doc['gcno_count']} "
+            f"routines={cat_doc['routines_count']} "
+            f"forum={cat_doc['forum_routines_count']} "
+            f"frags={cat_doc['included_fragments_count']}"
         )
     else:
         cat_doc = json.loads(catalog_path.read_text(encoding="utf-8"))
@@ -1156,8 +1289,11 @@ def main(argv: list[str] | None = None) -> int:
                 "re-run with --rebuild-catalog"
             )
 
+    catalog_routine_keys = frozenset(cat_doc.get("routines", {}).keys())
+    catalog_forum_keys = frozenset(cat_doc.get("forum_routines", {}).keys())
+    catalog_frag_keys = frozenset(cat_doc.get("included_fragments", {}).keys())
+
     ns.caches_dir.mkdir(parents=True, exist_ok=True)
-    caches_started_empty = not any(ns.caches_dir.iterdir())
     pristine_snapshot = (
         None if ns.parse_only else snapshot_directory_tree(ns.mesa_dir)
     )
@@ -1184,10 +1320,13 @@ def main(argv: list[str] | None = None) -> int:
                             for k, v in existing.items()
                             if k
                             not in (
+                                "compiled_files",
                                 "routines",
                                 "forum_routines",
                                 "included_fragments",
                                 "zero_routine_includes",
+                                "caches_dir_files_created",
+                                "overlay_cache_files_created",
                             )
                         }
                     )
@@ -1203,6 +1342,16 @@ def main(argv: list[str] | None = None) -> int:
             f"=== Running gcov case {case_id} "
             f"(timeout={eff_timeout}s, max_rss={eff_rss_gb:.1f}GiB) ==="
         )
+        pre_caches: set[str] = set()
+        pre_ov: dict[str, set[str]] = {}
+        if not ns.parse_only:
+            pre_caches = aggregate_gcov.list_relative_files(ns.caches_dir)
+            pre_ov = {
+                sub: aggregate_gcov.list_relative_files(
+                    ns.overlay_dir / "data" / sub / "cache"
+                )
+                for sub in sorted(isolated_data_caches)
+            }
         try:
             res = run_single_case(
                 spec,
@@ -1211,7 +1360,7 @@ def main(argv: list[str] | None = None) -> int:
                 work_dir=ns.work_dir,
                 parsed_dir=ns.parsed_dir,
                 caches_dir=ns.caches_dir,
-                caches_dir_started_empty=caches_started_empty,
+                caches_dir_started_empty=None,
                 provenance=provenance,
                 mapper=mapper,
                 gcov_bin=gcov_bin,
@@ -1222,6 +1371,10 @@ def main(argv: list[str] | None = None) -> int:
                 overwrite=ns.overwrite or ns.skip_existing,
                 parse_only=ns.parse_only,
                 cleanup_work=ns.cleanup_work,
+                isolated_data_caches=isolated_data_caches,
+                catalog_routine_keys=catalog_routine_keys,
+                catalog_forum_keys=catalog_forum_keys,
+                catalog_frag_keys=catalog_frag_keys,
                 terminations_ref=terminations_ref,
                 pristine_snapshot=pristine_snapshot,
             )
@@ -1232,9 +1385,41 @@ def main(argv: list[str] | None = None) -> int:
                 or "Pristine MESA_DIR modified" in err_str
             ):
                 raise
+            c_created = (
+                sorted(
+                    aggregate_gcov.list_relative_files(ns.caches_dir)
+                    - pre_caches
+                )
+                if not ns.parse_only
+                else []
+            )
+            ov_created = (
+                {
+                    sub: sorted(
+                        aggregate_gcov.list_relative_files(
+                            ns.overlay_dir / "data" / sub / "cache"
+                        )
+                        - pre_ov.get(sub, set())
+                    )
+                    for sub in sorted(isolated_data_caches)
+                }
+                if not ns.parse_only
+                else {}
+            )
             res = {
                 "schema_version": aggregate_gcov.SCHEMA_VERSION,
                 "provenance": provenance,
+                "caches_dir": str(ns.caches_dir.resolve()),
+                "caches_dir_started_empty": (
+                    not pre_caches if not ns.parse_only else None
+                ),
+                "overlay_data_caches_started_empty": (
+                    {sub: not files for sub, files in pre_ov.items()}
+                    if not ns.parse_only
+                    else {}
+                ),
+                "caches_dir_files_created": c_created,
+                "overlay_cache_files_created": ov_created,
                 "case_id": case_id,
                 "suite": spec.suite,
                 "case": spec.case,
@@ -1264,6 +1449,7 @@ def main(argv: list[str] | None = None) -> int:
             all_inventory=ns.all_inventory,
             allow_incomplete=ns.allow_incomplete,
             overlay_dir=ns.overlay_dir,
+            caches_dir=ns.caches_dir,
             manifest_path=ns.manifest,
             repo_root=REPO_ROOT,
         )

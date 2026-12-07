@@ -172,6 +172,28 @@ for entry in "$MESA_DIR"/*; do
         help|each_package_do|release|touch)
             cp -a "$entry" "$OVERLAY_DIR/$name"
             ;;
+        data)
+            mkdir -p "$OVERLAY_DIR/data"
+            python3 - "$entry" "$OVERLAY_DIR/data" <<'PY'
+import os
+import pathlib
+import sys
+
+src_data = pathlib.Path(sys.argv[1])
+dst_data = pathlib.Path(sys.argv[2])
+for item in sorted(src_data.iterdir()):
+    if item.is_dir() and (item / "cache").exists():
+        dst_sub = dst_data / item.name
+        dst_sub.mkdir(parents=True, exist_ok=True)
+        (dst_sub / "cache").mkdir(exist_ok=True)
+        for child in sorted(item.iterdir()):
+            if child.name == "cache":
+                continue
+            os.symlink(child, dst_sub / child.name)
+    else:
+        os.symlink(item, dst_data / item.name)
+PY
+            ;;
         *)
             ln -s "$entry" "$OVERLAY_DIR/$name"
             ;;
@@ -443,6 +465,24 @@ if sha_mismatches:
         f"ERROR: overlay sources diverge from routine_inventory.json: {sha_mismatches[:10]}"
     )
 
+data_dir = ov / "data"
+if not data_dir.is_dir() or data_dir.is_symlink():
+    raise SystemExit(f"ERROR: overlay data directory must be a real dir: {data_dir}")
+isolated_data_caches = []
+for sub in sorted(data_dir.iterdir()):
+    if sub.is_dir() and not sub.is_symlink() and (sub / "cache").exists():
+        cache_dir = sub / "cache"
+        if not cache_dir.is_dir() or cache_dir.is_symlink():
+            raise SystemExit(f"ERROR: overlay data cache must be a real dir: {cache_dir}")
+        if any(cache_dir.iterdir()):
+            raise SystemExit(f"ERROR: overlay data cache not empty after build: {cache_dir}")
+        isolated_data_caches.append(sub.name)
+for required_cache_sub in ("eosPC_support_data", "kap_data"):
+    if required_cache_sub not in isolated_data_caches:
+        raise SystemExit(
+            f"ERROR: missing isolated data cache dir for {required_cache_sub} in {isolated_data_caches}"
+        )
+
 summary = {
     "build_s": build_s,
     "libs_count": len(libs),
@@ -453,6 +493,7 @@ summary = {
     "overlay_dir_real": str(ov.resolve()),
     "inventory_sha256": sha256(inv_path),
     "source_files_sha256_checked": checked_sources,
+    "isolated_data_caches": isolated_data_caches,
     "pristine_sha256_before": before_map,
     "pristine_sha256_after": after_map,
     "pristine_unchanged": True,
