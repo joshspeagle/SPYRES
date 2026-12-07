@@ -45,6 +45,8 @@ import hashlib
 import json
 import os
 import pathlib
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -130,6 +132,10 @@ def _data_rows(path: pathlib.Path) -> list[str]:
     ]
 
 
+SEED_CACHES: list[str] = []
+"""Data dirs whose private cache is seeded from the pristine ``MESA_DIR``."""
+
+
 def private_tree(
     overlay: pathlib.Path, dest: pathlib.Path, skip: str | None = None
 ) -> pathlib.Path:
@@ -138,9 +144,16 @@ def private_tree(
     Several readers write tables into ``data/*/cache`` whatever
     ``MESA_CACHES_DIR`` says (``kap`` writes ``kR_Z*.bin``, eosPC writes
     ``EXCOR7.bin``). Each ``data/<x>`` here links every overlay entry but
-    ``cache``, which is a private empty directory, so the shared overlay is
-    never written. ``skip`` leaves one top-level entry for the caller.
+    ``cache``, which is a private directory (empty, or a copy of the pristine
+    tree's cache for the names in ``SEED_CACHES``: the reference oracles were
+    written with those tables present, and some drivers stop early without
+    them), so the shared overlay is never written. ``skip`` leaves one
+    top-level entry for the caller.
     """
+    # MESA reads some data files through ``character(len=256)`` names, and a
+    # longer path is silently truncated: keep ``--work-dir`` short.
+    if len(str(dest.resolve())) > 100:
+        raise SystemExit(f"work path too long (> 100 chars): {dest}")
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
@@ -157,6 +170,11 @@ def private_tree(
         for inner in ent.iterdir():
             if inner.name == "cache":
                 (sub / "cache").mkdir()
+                pristine = os.environ.get("MESA_DIR", "").strip()
+                if ent.name in SEED_CACHES and pristine:
+                    src = pathlib.Path(pristine) / "data" / ent.name / "cache"
+                    if src.is_dir():
+                        shutil.copytree(src, sub / "cache", dirs_exist_ok=True)
             else:
                 (sub / inner.name).symlink_to(inner)
     return dest
@@ -182,41 +200,76 @@ def check_links(root: pathlib.Path, overlay: pathlib.Path) -> None:
                 raise SystemExit(f"link {path} resolves into overlay: {real}")
 
 
-def run_driver(
-    reference: str,
+def _generate_lines(src: pathlib.Path, make_args: list[str]) -> list[str]:
+    """Return the shell lines ``make -n generate`` would run, in order."""
+    proc = subprocess.run(
+        ["make", "-n", "-C", str(src), *make_args, "generate"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    joined = proc.stdout.replace("\\\n", " ")
+    return [
+        ln
+        for ln in joined.splitlines()
+        if ln.strip() and not ln.startswith(("make", "mkdir"))
+    ]
+
+
+def run_driver_dir(
+    ddir: pathlib.Path,
+    refs: list[str],
     overlay: pathlib.Path,
     work: pathlib.Path,
     mapper: aggregate_gcov.InventoryMapper,
-) -> dict[str, Any]:
-    """Run one oracle driver under coverage; return per-routine hit lines."""
-    ddir = driver_dir(reference)
-    if ddir is None:
-        raise SystemExit(f"{reference}: no Makefile driver beside reference")
+) -> dict[str, dict[str, Any]]:
+    """Run a driver directory under coverage; return hits per reference.
+
+    The Makefile's own ``generate`` commands run one by one in a private copy
+    of the directory, each with its own ``GCOV_PREFIX``. A reference gets the
+    hits of the commands that name its file, so a Makefile with several
+    drivers (``rates_oracles``) does not credit one driver's coverage to
+    another driver's rows.
+    """
     sdk = os.environ["MESASDK_ROOT"]
     stem = ddir.name
-    # Some drivers open files relative to ``build/``: run a private copy so
-    # the repository tree is never written.
     src = work / stem / "src"
     if src.exists():
         shutil.rmtree(src)
     shutil.copytree(ddir, src, ignore=shutil.ignore_patterns("build"))
-    out = work / stem / "out.tsv"
-    gcda = pathlib.Path(os.environ["GCOV_PREFIX"]) / stem
-    gcda.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, GCOV_PREFIX=str(gcda), GCOV_PREFIX_STRIP="0")
+    # Makefiles may reach committed fixtures through ``../../../crates/...``
+    # (the copy sits three levels below ``work.parent``, as the directory
+    # sits three below the repository root).
+    crates = work.parent / "crates"
+    if not crates.exists():
+        crates.symlink_to(REPO_ROOT / "crates")
     mesa = private_tree(overlay, work / stem / "mesa")
+    env = dict(os.environ, GCOV_PREFIX_STRIP="0")
     env.update(MESA_DIR=str(mesa), MESASDK_ROOT=sdk)
-    cmd = [
-        "make",
-        "-C",
-        str(src),
-        f"MESA_DIR={mesa}",
-        f"OUT={out}",
-        f"FC={sdk}/bin/gfortran --coverage",
-        "generate",
-    ]
+    make_args = [f"MESA_DIR={mesa}", f"FC={sdk}/bin/gfortran --coverage"]
     before = overlay_cache_files(overlay)
-    subprocess.run(cmd, env=env, check=True)
+    has_generate = re.search(
+        r"^generate\s*:", (src / "Makefile").read_text(), re.MULTILINE
+    )
+    if has_generate:
+        subprocess.run(
+            ["make", "-C", str(src), *make_args, "all"], env=env, check=True
+        )
+        lines = _generate_lines(src, make_args)
+    else:
+        # ``all`` builds and runs the driver (autodiff_* Makefiles): one
+        # command, credited to every reference of the directory.
+        lines = ["make -C . " + " ".join(shlex.quote(a) for a in make_args)]
+    gcda_root = pathlib.Path(os.environ["GCOV_PREFIX"]) / stem
+    for i, line in enumerate(lines):
+        gcda = gcda_root / str(i)
+        gcda.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            ["bash", "-c", line],
+            cwd=src,
+            env=dict(env, GCOV_PREFIX=str(gcda)),
+            check=True,
+        )
     after = overlay_cache_files(overlay)
     if after != before:
         changed = sorted(set(after) ^ set(before))
@@ -226,22 +279,38 @@ def run_driver(
     check_links(work / stem, overlay)
     if list(overlay.rglob("*.gcda")):
         raise SystemExit(f"{stem}: .gcda leaked into the overlay")
-    got, want = _data_rows(out), _data_rows(REPO_ROOT / reference)
-    if len(got) != len(want):
-        raise SystemExit(f"{stem}: instrumented row count differs: {reference}")
-    # --coverage can change optimiser choices that -fno-sign-zero leaves open
-    # (a -0.0 versus +0.0 result); such rows still call the same routines.
-    differing = [
-        i + 1 for i, (a, b) in enumerate(zip(got, want, strict=True)) if a != b
-    ]
-    hits = collect_hits(gcda, overlay, mapper)
-    return {
-        "reference": reference,
-        "reference_sha256": sha256_file(REPO_ROOT / reference),
-        "rows": len(want),
-        "rows_differing_under_coverage": differing,
-        "routines": hits,
-    }
+    out: dict[str, dict[str, Any]] = {}
+    for ref in refs:
+        name = pathlib.PurePosixPath(ref).name
+        idx = [
+            i for i, ln in enumerate(lines) if name in ln or not has_generate
+        ]
+        if not idx:
+            raise SystemExit(f"{ref}: no generate command names {name}")
+        got, want = _data_rows(src / name), _data_rows(REPO_ROOT / ref)
+        if len(got) != len(want):
+            raise SystemExit(f"{stem}: instrumented row count differs: {ref}")
+        # --coverage can change optimiser choices that -fno-sign-zero leaves
+        # open (a -0.0 versus +0.0 result); such rows call the same routines.
+        differing = [
+            i + 1
+            for i, (a, b) in enumerate(zip(got, want, strict=True))
+            if a != b
+        ]
+        hits: dict[str, set[str]] = collections.defaultdict(set)
+        for i in idx:
+            for k, v in collect_hits(
+                gcda_root / str(i), overlay, mapper
+            ).items():
+                hits[k] |= set(v)
+        out[ref] = {
+            "reference": ref,
+            "reference_sha256": sha256_file(REPO_ROOT / ref),
+            "rows": len(want),
+            "rows_differing_under_coverage": differing,
+            "routines": {k: sorted(v) for k, v in hits.items()},
+        }
+    return out
 
 
 def collect_hits(
@@ -413,6 +482,12 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("module")
         p.add_argument("--work-dir", type=pathlib.Path, required=True)
     sub.choices["run"].add_argument(
+        "--seed-cache",
+        action="append",
+        default=[],
+        help="data dir (e.g. rates_data) whose cache is copied from MESA_DIR",
+    )
+    sub.choices["run"].add_argument(
         "--overlay", type=pathlib.Path, required=True
     )
     for name in ("report", "check"):
@@ -426,20 +501,29 @@ def main(argv: list[str] | None = None) -> int:
         mesa = os.environ.get("MESA_DIR", "").strip()
         check_safety(ns.overlay, pathlib.Path(mesa) if mesa else None)
         mapper = aggregate_gcov.InventoryMapper(REPO_ROOT)
-        hits_dir.mkdir(parents=True, exist_ok=True)
+        SEED_CACHES.extend(ns.seed_cache)
+        if hits_dir.exists():
+            shutil.rmtree(hits_dir)
+        hits_dir.mkdir(parents=True)
         refs = sorted({e["reference"] for e in exact_entries(ns.module)})
+        by_dir: dict[pathlib.Path, list[str]] = collections.defaultdict(list)
         for ref in refs:
             if ref.startswith(MODULE_HEX_PREFIX):
                 res = run_module_test(ref, ns.overlay, work / ns.module, mapper)
                 name = ref[len(MODULE_HEX_PREFIX) :].split("/", 1)[0] + "_test"
+                (hits_dir / f"{name}.json").write_text(json.dumps(res))
+                print(f"ran {ref}: {len(res['routines'])} routines hit")
             elif (ddir := driver_dir(ref)) is not None:
-                res = run_driver(ref, ns.overlay, work / ns.module, mapper)
-                name = ddir.name
+                by_dir[ddir].append(ref)
             else:
                 print(f"no driver (fail closed): {ref}")
-                continue
-            (hits_dir / f"{name}.json").write_text(json.dumps(res))
-            print(f"ran {ref}: {len(res['routines'])} routines hit")
+        for ddir, drefs in by_dir.items():
+            for ref, res in run_driver_dir(
+                ddir, drefs, ns.overlay, work / ns.module, mapper
+            ).items():
+                name = pathlib.PurePosixPath(ref).stem
+                (hits_dir / f"{name}.json").write_text(json.dumps(res))
+                print(f"ran {ref}: {len(res['routines'])} routines hit")
         return 0
     census = load_census(ns.census_dir)
     text = build_report(ns.module, census, hits_dir)

@@ -384,6 +384,10 @@ def build_table(
         [f for f in files if f["module"] in port_manifest.CORE_ENGINE_MODULES]
     )
     engine["modules"] = sorted(port_manifest.CORE_ENGINE_MODULES)
+    reach_have = {
+        c["module"].split("__")[0]
+        for c in _oracle_reach.census_summary(repo_root)
+    }
     return {
         "header": {
             "generator": GENERATOR,
@@ -391,6 +395,16 @@ def build_table(
             "upstream_commit": manifest.upstream_commit,
             "evidence_levels": list(LEVELS),
             "reach_census": _oracle_reach.census_summary(repo_root),
+            "reach_modules": {
+                m: {
+                    "report": m in reach_have,
+                    "exact": v["routines_oracle_exact"],
+                    "unreached": v["routines_oracle_exact_unreached"],
+                }
+                for m, v in sorted(modules.items())
+                if v["routines_oracle_exact"]
+                or v["routines_oracle_exact_unreached"]
+            },
             "reach_demoted": len(demoted),
             "reach_demoted_by_reason": {
                 r: sum(1 for v in demoted.values() if v == r)
@@ -552,6 +566,18 @@ _BACKLOG_HEAD = [
 ]
 
 
+def _reach_rows(head: dict[str, Any]) -> list[str]:
+    cases: dict[str, int] = {}
+    for c in head["reach_census"]:
+        mod = c["module"].split("__")[0]
+        cases[mod] = max(cases.get(mod, 0), c["cases"])
+    return [
+        f"| {m} | {'yes' if v['report'] else 'no'} | "
+        f"{cases.get(m, 0) or '-'} | {v['exact']:,} | {v['unreached']:,} |"
+        for m, v in head["reach_modules"].items()
+    ]
+
+
 def render_markdown(table: dict[str, Any]) -> str:
     """Render the routine-level port table as Markdown."""
     head = table["header"]
@@ -600,6 +626,13 @@ def render_markdown(table: dict[str, Any]) -> str:
         "verified by `spyres.testing.inventory._oracle_provenance` "
         "(#563); claims that fail a check are reported by "
         "`python scripts/dashboard/build_routine_table.py` and do not count.",
+        "* `oracle exact unreached` (#1520): the routine has a verified "
+        "exact oracle entry, but no reach report shows that its rows execute "
+        "every line the 106-case gcov census says the cases execute in it. "
+        "That is, it is credited by an oracle whose reach is unmeasured "
+        "(its module has no report, or the source has no Fortran driver) or "
+        "incomplete (some case-taken lines are unreached), or the report is "
+        "stale. It is not counted as `oracle exact`.",
         "* `exercised` (reached by a strict-pass history case) is not derived.",
         "",
         f"{head['files_not_in_inventory']} manifest files are not in the "
@@ -656,6 +689,20 @@ def render_markdown(table: dict[str, Any]) -> str:
         "line-weighted figures count only the own lines of routines that "
         "carry the named evidence. Neither is a statement about agreement "
         "with MESA.",
+        "",
+        "## Oracle reach gate (#1520)",
+        "",
+        "Modules with exact oracle entries. `Report` says whether "
+        "`benchmarks/dashboard/reach/<module>.toml` exists; without one, "
+        "every exact entry of the module is unreached by construction. "
+        "Reports are produced by "
+        "`benchmarks/fortran_mesa/coverage/oracle_reach.py` against the "
+        "census named in the table.",
+        "",
+        "| Module | Report | Census cases | Oracle exact | "
+        "Exact credit, reach unmeasured or incomplete |",
+        "| :--- | :--- | ---: | ---: | ---: |",
+        *_reach_rows(head),
         "",
         "## Per module",
         "",

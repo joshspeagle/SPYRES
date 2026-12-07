@@ -102,3 +102,22 @@ def test_table_counts_demoted_routines_as_exact_unreached(
     assert row["routines_oracle_exact_unreached"] == 1
     assert row["ceiling"] == "ported_unchecked"
     assert t["engine"]["routines_oracle_exact_unreached"] == 1
+
+
+def test_markdown_states_which_modules_have_a_reach_report(
+    tmp_path: pathlib.Path,
+) -> None:
+    """The generated page lists each credited module and its report state."""
+    manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
+    t = routine_table.build_table(
+        manifest,
+        inv,
+        tmp_path,
+        oracle_ids=({ID1, ID2}, set()),
+        gaps=[],
+        reach_demoted={ID2: "unreached"},
+    )
+    md = routine_table.render_markdown(t)
+    assert "## Oracle reach gate (#1520)" in md
+    assert "| star | no | - | 1 | 1 |" in md
+    assert "reach is unmeasured" in md

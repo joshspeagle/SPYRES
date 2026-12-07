@@ -1112,7 +1112,8 @@ def render_module_scorecard_markdown(repo_root: pathlib.Path) -> str:
             f"{all_m.routines_unmapped:,}",
         ),
         _summary_row(
-            "Routines With Oracle Provenance (`exact` / `print`)",
+            "Routines With Oracle Provenance (`exact` / `print`; `unreached`: "
+            "credited by an oracle whose reach is unmeasured or incomplete)",
             (
                 f"{core.routines_oracle_exact:,} / "
                 f"{core.routines_oracle_print:,}"

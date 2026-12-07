@@ -9,8 +9,8 @@
 schema_version = 1
 
 [census]
-cases = 61
-case_set_sha256 = "e49c046504652e14f29bc3243dff747784ba867ef8f24f3466a21b3145662bbc"
+cases = 62
+case_set_sha256 = "75bdbc027b0263fc80c0b61674d7aa502be99ec56548093bf54bb00011acd9de"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv"
