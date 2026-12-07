@@ -1955,6 +1955,214 @@ c  case 18: el=2.0, ivarf=3
       sv(1)=sigv
       sv(2)=ivarf
       call orec(iout,'VF_S',sv,2)
+c  case 19: el=1.d-6, ivarf=1 (above the single-precision threshold)
+      p(1)=0.02385923832915536d0
+      p(2)=0.49127728499732104d0
+      p(3)=0.726526931698333d0
+      p(4)=-0.17076022831823318d0
+      p(5)=-0.15952312238962219d0
+      p(6)=1.0233739408028253d0
+      p(7)=0.0976672231324408d0
+      p(8)=0.34998976642752033d0
+      p(9)=0.1817174565161367d0
+      p(10)=0.2933724824993497d0
+      p(11)=0.0595054168731601d0
+      p(12)=-0.07355378771305743d0
+      do n=1,nv
+        nf=n-1
+        xx=p(1)*nf+p(2)*p(1)*p(1)*nf*nf
+        if(n.eq.1) xx=0.d0
+        xv(n)=xx
+        yv(1,n)=p(3)+p(4)*xx+p(5)*xx*xx
+        yv(2,n)=p(6)+p(7)*xx
+        yv(3,n)=p(8)+p(9)*xx
+        av(1,n)=1.d0+p(10)*xx
+        av(2,n)=0.8d0+p(11)*xx
+        av(3,n)=0.6d0+0.05d0*nf
+        av(4,n)=-0.4d0+p(12)*xx
+        av(5,n)=0.9d0+0.3d0*xx*xx
+        do j=6,9
+          av(j,n)=0.d0
+        end do
+        av(10,n)=1.d0
+      end do
+      call orec(iout,'VF_X',xv,nv)
+      call orec(iout,'VF_Y',yv,3*nv)
+      call orec(iout,'VF_AA',av,10*nv)
+      el=1.d-6
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=1
+      npvarf=0
+      kvarfc=2
+      sig=2.5d0
+      sv(1)=el
+      sv(2)=ivarf
+      call orec(iout,'VF_IN',sv,2)
+      call varfrq(xv,yv,dv,av,sig,3,10,nv,1,sigv)
+      sv(1)=sigv
+      sv(2)=ivarf
+      call orec(iout,'VF_S',sv,2)
+c  case 20: el=1.d-6, ivarf=3
+      p(1)=0.02385923832915536d0
+      p(2)=0.49127728499732104d0
+      p(3)=0.726526931698333d0
+      p(4)=-0.17076022831823318d0
+      p(5)=-0.15952312238962219d0
+      p(6)=1.0233739408028253d0
+      p(7)=0.0976672231324408d0
+      p(8)=0.34998976642752033d0
+      p(9)=0.1817174565161367d0
+      p(10)=0.2933724824993497d0
+      p(11)=0.0595054168731601d0
+      p(12)=-0.07355378771305743d0
+      do n=1,nv
+        nf=n-1
+        xx=p(1)*nf+p(2)*p(1)*p(1)*nf*nf
+        if(n.eq.1) xx=0.d0
+        xv(n)=xx
+        yv(1,n)=p(3)+p(4)*xx+p(5)*xx*xx
+        yv(2,n)=p(6)+p(7)*xx
+        yv(3,n)=p(8)+p(9)*xx
+        av(1,n)=1.d0+p(10)*xx
+        av(2,n)=0.8d0+p(11)*xx
+        av(3,n)=0.6d0+0.05d0*nf
+        av(4,n)=-0.4d0+p(12)*xx
+        av(5,n)=0.9d0+0.3d0*xx*xx
+        do j=6,9
+          av(j,n)=0.d0
+        end do
+        av(10,n)=1.d0
+      end do
+      call orec(iout,'VF_X',xv,nv)
+      call orec(iout,'VF_Y',yv,3*nv)
+      call orec(iout,'VF_AA',av,10*nv)
+      el=1.d-6
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=3
+      npvarf=0
+      kvarfc=2
+      sig=2.5d0
+      sv(1)=el
+      sv(2)=ivarf
+      call orec(iout,'VF_IN',sv,2)
+      call varfrq(xv,yv,dv,av,sig,3,10,nv,1,sigv)
+      sv(1)=sigv
+      sv(2)=ivarf
+      call orec(iout,'VF_S',sv,2)
+c  case 21: el=0, aa(3,1) just above 0.1d0
+      p(1)=0.02385923832915536d0
+      p(2)=0.49127728499732104d0
+      p(3)=0.726526931698333d0
+      p(4)=-0.17076022831823318d0
+      p(5)=-0.15952312238962219d0
+      p(6)=1.0233739408028253d0
+      p(7)=0.0976672231324408d0
+      p(8)=0.34998976642752033d0
+      p(9)=0.1817174565161367d0
+      p(10)=0.2933724824993497d0
+      p(11)=0.0595054168731601d0
+      p(12)=-0.07355378771305743d0
+      do n=1,nv
+        nf=n-1
+        xx=p(1)*nf+p(2)*p(1)*p(1)*nf*nf
+        if(n.eq.1) xx=0.d0
+        xv(n)=xx
+        yv(1,n)=p(3)+p(4)*xx+p(5)*xx*xx
+        yv(2,n)=p(6)+p(7)*xx
+        yv(3,n)=p(8)+p(9)*xx
+        av(1,n)=1.d0+p(10)*xx
+        av(2,n)=0.8d0+p(11)*xx
+        av(3,n)=0.6d0+0.05d0*nf
+        av(4,n)=-0.4d0+p(12)*xx
+        av(5,n)=0.9d0+0.3d0*xx*xx
+        do j=6,9
+          av(j,n)=0.d0
+        end do
+        av(10,n)=1.d0
+      end do
+      do n=1,nv
+        av(3,n)=0.5d0
+      end do
+      av(3,1)=0.1000000001d0
+      call orec(iout,'VF_X',xv,nv)
+      call orec(iout,'VF_Y',yv,3*nv)
+      call orec(iout,'VF_AA',av,10*nv)
+      el=0.d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=1
+      npvarf=0
+      kvarfc=2
+      sig=2.5d0
+      sv(1)=el
+      sv(2)=ivarf
+      call orec(iout,'VF_IN',sv,2)
+      call varfrq(xv,yv,dv,av,sig,3,10,nv,1,sigv)
+      sv(1)=sigv
+      sv(2)=ivarf
+      call orec(iout,'VF_S',sv,2)
+c  case 22: el=0, dgm1 just above 1.d-10
+      p(1)=0.02385923832915536d0
+      p(2)=0.49127728499732104d0
+      p(3)=0.726526931698333d0
+      p(4)=-0.17076022831823318d0
+      p(5)=-0.15952312238962219d0
+      p(6)=1.0233739408028253d0
+      p(7)=0.0976672231324408d0
+      p(8)=0.34998976642752033d0
+      p(9)=0.1817174565161367d0
+      p(10)=0.2933724824993497d0
+      p(11)=0.0595054168731601d0
+      p(12)=-0.07355378771305743d0
+      do n=1,nv
+        nf=n-1
+        xx=p(1)*nf+p(2)*p(1)*p(1)*nf*nf
+        if(n.eq.1) xx=0.d0
+        xv(n)=xx
+        yv(1,n)=p(3)+p(4)*xx+p(5)*xx*xx
+        yv(2,n)=p(6)+p(7)*xx
+        yv(3,n)=p(8)+p(9)*xx
+        av(1,n)=1.d0+p(10)*xx
+        av(2,n)=0.8d0+p(11)*xx
+        av(3,n)=0.6d0+0.05d0*nf
+        av(4,n)=-0.4d0+p(12)*xx
+        av(5,n)=0.9d0+0.3d0*xx*xx
+        do j=6,9
+          av(j,n)=0.d0
+        end do
+        av(10,n)=1.d0
+      end do
+      do n=2,nv
+        av(3,n)=1.000000006d-10*xv(n)
+      end do
+      av(3,1)=0.5d0
+      call orec(iout,'VF_X',xv,nv)
+      call orec(iout,'VF_Y',yv,3*nv)
+      call orec(iout,'VF_AA',av,10*nv)
+      el=0.d0
+      ell=el*(el+1.d0)
+      els=sqrt(ell)
+      alb=1.d0
+      el1=el-1.d0
+      ivarf=1
+      npvarf=0
+      kvarfc=2
+      sig=2.5d0
+      sv(1)=el
+      sv(2)=ivarf
+      call orec(iout,'VF_IN',sv,2)
+      call varfrq(xv,yv,dv,av,sig,3,10,nv,1,sigv)
+      sv(1)=sigv
+      sv(2)=ivarf
+      call orec(iout,'VF_S',sv,2)
       return
       end
 c
@@ -2604,6 +2812,81 @@ c  rotation kernels: x**2., q**2. and freq**2. are pow calls (-O0 build)
       call orec(iout,'D1',d1,nn)
       call orec(iout,'D1AS',d1as,nn)
       el=3.0d0
+      do n=1,nn
+        xg(n)=dble(n-1)/dble(nn-1)
+        do j=1,10
+          aa(j,n)=0.d0
+        end do
+      end do
+      y(1,1)=0.3058790480088452d0
+      y(2,1)=0.2221657934083891d0
+      aa(1,1)=0.6426498641241829d0
+      aa(5,1)=0.7524794237638787d0
+      omg(1)=0.10414301370526392d0
+      y(1,2)=0.6854220075118997d0
+      y(2,2)=1.0712880670296046d0
+      aa(1,2)=0.8597585580114546d0
+      aa(5,2)=1.1014626227250988d0
+      omg(2)=0.10031106796479351d0
+      y(1,3)=1.2310797165011056d0
+      y(2,3)=0.4850844531615441d0
+      aa(1,3)=0.844625535471507d0
+      aa(5,3)=1.3463708610500298d0
+      omg(3)=0.10956372142161452d0
+      y(1,4)=1.279096210325122d0
+      y(2,4)=0.488109287815149d0
+      aa(1,4)=1.1484365549452331d0
+      aa(5,4)=0.5901868434996412d0
+      omg(4)=0.10734908334872266d0
+      y(1,5)=0.8835690072174847d0
+      y(2,5)=0.7359522913689553d0
+      aa(1,5)=1.3080093197369607d0
+      aa(5,5)=0.7632218401292722d0
+      omg(5)=0.1095297003330231d0
+      y(1,6)=1.1861455399955665d0
+      y(2,6)=1.1717050333199917d0
+      aa(1,6)=1.347261143716137d0
+      aa(5,6)=1.459617410053915d0
+      omg(6)=0.10974942939509913d0
+      y(1,7)=0.9386199214104294d0
+      y(2,7)=0.8182060301781562d0
+      aa(1,7)=0.7016357367581324d0
+      aa(5,7)=1.1603347086423441d0
+      omg(7)=0.10075090179803134d0
+      y(1,8)=0.6512831163046435d0
+      y(2,8)=0.6339116557531392d0
+      aa(1,8)=0.9426481802038178d0
+      aa(5,8)=1.1506085730711808d0
+      omg(8)=0.10457865655914449d0
+      y(1,9)=0.43842479841047316d0
+      y(2,9)=0.3813489179051603d0
+      aa(1,9)=1.3623433312105735d0
+      aa(5,9)=1.3853141609001012d0
+      omg(9)=0.10453989238725168d0
+      y(1,10)=0.5669203124395499d0
+      y(2,10)=0.9151527660574188d0
+      aa(1,10)=1.1845806600388789d0
+      aa(5,10)=1.230397435351526d0
+      omg(10)=0.10145301973387254d0
+      y(1,11)=0.4209405639992562d0
+      y(2,11)=0.8801368322179264d0
+      aa(1,11)=0.6194130130254063d0
+      aa(5,11)=0.8116946432481408d0
+      omg(11)=0.10613179717393473d0
+      y(1,12)=0.9055533321098101d0
+      y(2,12)=1.1608718773824673d0
+      aa(1,12)=1.3085543655345997d0
+      aa(5,12)=1.1196218445417525d0
+      omg(12)=0.10301397218373964d0
+      rin(1)=el
+      call orec(iout,'D1_IN',rin,1)
+      call orec(iout,'D1_Y',y,2*nn)
+      call orec(iout,'D1_A',aa,10*nn)
+      call orec(iout,'D1_O',omg,nn)
+      call delta1(xg,y,d1,d1as,aa,omg,2.2d0,2,10,nn,el)
+      call orec(iout,'D1',d1,nn)
+      call orec(iout,'D1AS',d1as,nn)
+      el=1.d-6
       do n=1,nn
         xg(n)=dble(n-1)/dble(nn-1)
         do j=1,10
