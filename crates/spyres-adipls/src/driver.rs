@@ -337,9 +337,11 @@ impl AdiplsSolver {
             nfit_isize = new_nf;
         }
         if nfit_isize < 1 || usize::try_from(nfit_isize).is_err() {
+            // `xfit1=x(nfit)` (adipls.c.d.f:1696) reads `x(nfit)` with
+            // `nfit < 1`; undefined upstream (deferred issue #1464).
             return Err(AdiplsError::InvalidModel {
                 message: format!(
-                    "adipls could not place fitting point nfit={nfit_isize} for xfit={}",
+                    "adipls could not place fitting point nfit={nfit_isize} for xfit={} (x(nfit) is outside the model; deferred issue #1464)",
                     cincnt.xfit
                 ),
             });
@@ -396,22 +398,19 @@ impl AdiplsSolver {
                 && cincnt.iriche == 1
             {
                 if nfit >= nn {
+                    // `nfit=nfit+1` (adipls.c.d.f:1742) then `xfit1=x(nfit)`
+                    // (:1745) reads `x(nn+1)`: inside `common /xarra/
+                    // x(nnmax)` (setups_adi.c.d.f:26) but past this model,
+                    // so zero or an earlier model's mesh (the recycled
+                    // memory class, #796). No case depends on it, so it is
+                    // an explicit error (deferred issue #1464).
                     return Err(AdiplsError::InvalidModel {
                         message: format!(
-                            "adipls fitting point nfit={nfit} exceeds mesh nn={nn} after Richardson parity shift"
+                            "adipls fitting point nfit={nfit} exceeds mesh nn={nn} after Richardson parity shift (x(nfit) is past the model, upstream reads unset or recycled memory; deferred issue #1464)"
                         ),
                     });
                 }
                 nfit += 1;
-            }
-            let nd_limit = if rhs.data[6] >= 0.0_f64 { nn - 1 } else { nn };
-            if nfit < nibc || nfit > nd_limit {
-                return Err(AdiplsError::InvalidModel {
-                    message: format!(
-                        "adipls fitting point nfit={nfit} out of valid range [{nibc}, {nd_limit}] (nn={nn}, xfit={})",
-                        cincnt.xfit
-                    ),
-                });
             }
             let xfit1 = x[nfit - 1];
             csummm.set_f64(14, xfit1)?;
@@ -457,9 +456,7 @@ impl AdiplsSolver {
                                 itrsig, nsig, sigp, dfsig, sgtrw1, sgtrw2,
                                 &mut icry,
                             )?;
-                            if icry == -1 {
-                                break;
-                            } else if icry == -2 {
+                            if icry == -2 {
                                 return Err(AdiplsError::Solver {
                                     routine: "adipls",
                                     message: String::from(

@@ -1330,14 +1330,17 @@ pub fn adirhs(
 ///
 /// `mdintg = 1` calls `lininh`, `2` calls `eiginh` (returning its `icl`),
 /// `4` calls `eigin4`, which is an empty subroutine (`geninh.d.f:52-60`), and
-/// `5` calls `lininh4`. `mdintg = 3` stops upstream (`geninh.d.f:36-38`).
+/// `5` calls `lininh4`. `mdintg = 3` stops upstream (`geninh.d.f:41-42`).
+/// The computed `go to` at `geninh.d.f:30` has no branch for a value outside
+/// `1..=5`, so control falls through to label 10 (`geninh.d.f:32-34`) and
+/// `lininh` runs, as for `mdintg = 1`.
 /// `common/modfac/ ntld` is never assigned in ADIPLS, so `lininh` reads the
 /// static zero value (#1399); `r21` is assigned at `lininh.new.d.f:242`.
 ///
 /// # Errors
-/// [`AdiplsError::UnsupportedControl`] for `mdintg = 3` or outside `1..=5`
-/// (upstream's computed `go to` has no branch there) or a negative `isn`
-/// with `lininh`/`eiginh`; otherwise errors of [`lininh4`] / [`adirhs`].
+/// [`AdiplsError::UnsupportedControl`] for `mdintg = 3`; an
+/// [`AdiplsError::Solver`] where `lininh`, `eiginh` or [`lininh4`] would step
+/// outside the mesh; otherwise errors of [`adirhs`].
 #[allow(clippy::too_many_arguments)]
 pub fn geninh(
     x: &[f64],
@@ -1362,9 +1365,7 @@ pub fn geninh(
         message: format!("geninh: {m} (mdintg={mdintg})"),
     };
     match mdintg {
-        1 | 2 => {
-            let isn_u =
-                usize::try_from(isn).map_err(|_| bad("negative isn"))?;
+        2 | 1 | i32::MIN..=0 | 6..=i32::MAX => {
             let mut err: Option<AdiplsError> = None;
             // Adapter from the flat `fd(ifd, .)` of upstream's callers to `adirhs`.
             let mut call = |xv: f64,
@@ -1394,44 +1395,46 @@ pub fn geninh(
                     Err(e) => err = Some(e),
                 }
             };
-            let xs = &x[x_start..];
-            let ys = &mut y[y_start * iy..];
-            let iclcn = if mdintg == 1 {
-                // `ntld` below is the unset common value, read as zero (#1399).
-                let mut r21 = 0.0_f64;
-                crate::gensr_ode::lininh(
-                    xs,
-                    ys,
-                    |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, ii),
-                    ii,
-                    iy,
-                    ig,
-                    isn_u,
-                    nd1,
-                    nn,
-                    &mut r21,
-                    0,
-                );
-                0
-            } else {
+            let iclcn = if mdintg == 2 {
                 crate::gensr_ode::eiginh(
-                    xs,
-                    ys,
+                    x,
+                    x_start,
+                    y,
+                    y_start,
                     |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, 2),
                     ii,
                     iy,
                     ig,
-                    isn_u,
+                    isn,
                     nd1,
                     nn,
-                )
+                )?
+            } else {
+                // `ntld` below is the unset common value, read as zero (#1399).
+                let mut r21 = 0.0_f64;
+                crate::gensr_ode::lininh(
+                    x,
+                    x_start,
+                    y,
+                    y_start,
+                    |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, ii),
+                    ii,
+                    iy,
+                    ig,
+                    isn,
+                    nd1,
+                    nn,
+                    &mut r21,
+                    0,
+                )?;
+                0
             };
             match err {
                 Some(e) => Err(e),
                 None => Ok(iclcn),
             }
         }
-        3 => Err(bad("upstream stops (geninh.d.f:36-38)")),
+        3 => Err(bad("upstream stops (geninh.d.f:41-42)")),
         4 => Ok(0),
         5 => {
             lininh4(
@@ -1451,7 +1454,6 @@ pub fn geninh(
             )?;
             Ok(0)
         }
-        _ => Err(bad("no branch for this value (geninh.d.f:28)")),
     }
 }
 
