@@ -33,6 +33,45 @@ module = "adipls"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-adipls/tests/adipls/fitting_point_oracle.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 ADIPLS fitting-point reset after truncation, csummm(10:14) and modes from libadipls.a (benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/, #1489)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_A.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_B.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_D.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_E.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests]]
 path = "crates/spyres-adipls/tests/adipls/gensr_ode.rs"
 language = "rust"
 module = "adipls"
