@@ -5,7 +5,7 @@
 //! Each function is a line-for-line translation of the upstream procedure
 //! named in its documentation; operator overloads carry the upstream
 //! procedure name in their documentation. The dual number is
-//! [`AutoDiffRealStarOrder1`]; `real(dp)` is `f64`.
+//! `AutoDiffRealStarOrder1`; `real(dp)` is `f64`.
 
 use std::ops::{Add, Div, Mul, Sub};
 

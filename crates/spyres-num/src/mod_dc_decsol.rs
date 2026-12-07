@@ -8,7 +8,7 @@
 //! Fortran) between the dense, banded, mass-matrix, second-order,
 //! sparse and block-tridiagonal variants. Arrays are flat column-major
 //! slices addressed with the 1-based `(i, j)` of the Fortran through
-//! [`ix`], with leading dimensions `ldjac`, `ldmas` and `lde1`. The
+//! `ix`, with leading dimensions `ldjac`, `ldmas` and `lde1`. The
 //! `lrd`/`rpar_decsol`, `lid`/`ipar_decsol` and `lcd`/`cpar_decsol` work
 //! arrays of the Fortran interfaces belong to the solver object that
 //! implements the traits below, so they are not arguments here.
