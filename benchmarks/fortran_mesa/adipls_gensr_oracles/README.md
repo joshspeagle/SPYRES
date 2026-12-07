@@ -30,3 +30,9 @@ Upstream compares and assigns default-real literals (`el.le.1.e-6`, `aa(3,1).gt.
 ## Inhomogeneous-term rows
 
 `rhssw` calls `adirhs` with `anres != 0` at points where glibc and crlibm `pow(t, anres)` differ (`adirhs.c.d.f:150`). `adipls_solver_oracle.f` cases 63-66 plus the existing `0 < data(7) < 1`, `ii = 4` cases also run `shtint` with `mdintg = 1` after `setbcs` (three `geninh` regions, `shtint.c.d.f:150` for `t**anres`), recorded as `SHT` and `SHY`. Reverting either `pow` to crlibm fails a row.
+
+## srdist family rows
+
+`srdsw` runs `rseta4` (`iresa4 = 10`) and `resdsc` (both `ndisc` branches) on nine models, each searched so that exactly one `log` site gives a glibc value different from crlibm (one model per site, output bits changed by that site alone). `srdsx` adds happy-path rows for `tstaml`, `resexp` (both expansions), `stcvzb` (point inserted, point too close, no edge, and rows with the edge test exactly at single-precision `1.e-4` and between the single and double `0.99*x(ncb1)+0.01*x(ncb)`), `testcg`, `cont_ccore`, `test_mono`, `cont_rcore` (both `icase`, with and without a discontinuity limit) and `rescale_mesh`; a `resdsc` model puts `x(n)-x(n-1)` between the single and double `1.e-5*x(n)`.
+
+Not covered: the deferred-issue error paths of `stcvzb`, `cont_ccore` and `test_mono` (#1369, #1370, #1371), and the single-precision `1.e-10` in `resexp` (`an(5,n)-3.d0 .gt. 1.e-10`), which cannot be observed because `an(5,n) - 3` lies on the `2**-51` grid and the single and double thresholds fall between the same two grid points. `rescale_mesh` is called with `nout = 4` and `istdpr = 98`: with either not positive upstream evaluates `mod(n-1,nd)` with `nd = 0` (no short-circuit), which traps at `-O0`, so the port returns an explicit error citing the deferred issue (`rescale_mesh_without_print_stride_returns_explicit_error`, #1479).

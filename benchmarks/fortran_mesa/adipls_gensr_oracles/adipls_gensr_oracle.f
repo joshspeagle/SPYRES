@@ -1035,6 +1035,8 @@ c  varfrq: x**el, x**(-1-el) and epsufl**(1/(1+el)), el > 1
       call varsw(iout)
       call rotsw(iout)
       call rhssw(iout)
+      call srdsw(iout)
+      call srdsx(iout)
       return
       end
 c
@@ -3136,5 +3138,865 @@ c  adirhs: t**anres inhomogeneous terms (adirhs.c.d.f:150)
         rout(16+i)=finh(i)
       end do
       call orec(iout,'RA',rout,24)
+      return
+      end
+c  srdist family: log sites in rseta4 and resdsc (glibc vs crlibm)
+      subroutine srdsw(iout)
+      implicit double precision(a-h,o-z)
+      parameter(nn=12)
+      dimension x(nn),aa(5,nn),data(8),xm(nn),rm(nn)
+      dimension a5m(nn),a2m(nn),nsdisc(2,1)
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdou=6
+      istdpr=0
+      xm(1)=0.10226035337308159d0
+      xm(2)=0.20217852466389963d0
+      xm(3)=0.2820755808282577d0
+      xm(4)=0.35445672140016277d0
+      xm(5)=0.4534856319529832d0
+      xm(6)=0.5502083033898922d0
+      xm(7)=0.6281148457519702d0
+      xm(8)=0.6988565058197336d0
+      xm(9)=0.7754338337531331d0
+      xm(10)=0.8481486464185499d0
+      xm(11)=0.942291436578517d0
+      xm(12)=1.0d0
+      rm(1)=1.2703345191696565d0
+      rm(2)=1.013477003870691d0
+      rm(3)=1.0213867400835175d0
+      rm(4)=0.6227661141209031d0
+      rm(5)=0.46034991978065215d0
+      rm(6)=0.3210455500094871d0
+      rm(7)=0.2269694149309574d0
+      rm(8)=0.1874080890438327d0
+      rm(9)=0.10626515218288621d0
+      rm(10)=0.08872338492811624d0
+      rm(11)=0.05648274518762791d0
+      rm(12)=0.06154724580918762d0
+      a5m(1)=1.1919917205353219d0
+      a5m(2)=0.6462316955076565d0
+      a5m(3)=1.2451040272384999d0
+      a5m(4)=0.7377067370829148d0
+      a5m(5)=0.9912565984988069d0
+      a5m(6)=1.2593412639595258d0
+      a5m(7)=0.7893499102604351d0
+      a5m(8)=0.8837597410881071d0
+      a5m(9)=0.6508060243055406d0
+      a5m(10)=0.8563202416332071d0
+      a5m(11)=0.6174519497480806d0
+      a5m(12)=0.7674432102555456d0
+      a2m(1)=0.2317927536235384d0
+      a2m(2)=0.5824607809832507d0
+      a2m(3)=0.44618277772433584d0
+      a2m(4)=0.3395494945233766d0
+      a2m(5)=0.40787578394089535d0
+      a2m(6)=0.8874761272036442d0
+      a2m(7)=0.44862629635553125d0
+      a2m(8)=0.8126381766849471d0
+      a2m(9)=0.25144609453142347d0
+      a2m(10)=0.740509619485364d0
+      a2m(11)=0.5765685477612663d0
+      a2m(12)=0.26200223794091665d0
+      do n=1,nn
+        x(n)=xm(n)
+        aa(1,n)=rm(n)
+        aa(2,n)=a2m(n)
+        aa(3,n)=1.d0
+        aa(4,n)=0.3d0+0.01d0*dble(n)
+        aa(5,n)=a5m(n)
+      end do
+      do n=1,8
+        data(n)=0.d0
+      end do
+      nsdisc(1,1)=6
+      nsdisc(2,1)=7
+      call orec(iout,'SD_X',x,nn)
+      call orec(iout,'SD_AA',aa,5*nn)
+      call rseta4(x,aa,nn,data,5,10)
+      call orec(iout,'SD_OA',aa,5*nn)
+      xm(1)=0.07722754049211103d0
+      xm(2)=0.14916339635211984d0
+      xm(3)=0.2636386682491053d0
+      xm(4)=0.3096289594023725d0
+      xm(5)=0.37188272679611645d0
+      xm(6)=0.4840660620060888d0
+      xm(7)=0.5784214481876219d0
+      xm(8)=0.6805982597433392d0
+      xm(9)=0.7230222390829641d0
+      xm(10)=0.8184143944342119d0
+      xm(11)=0.8943093238717716d0
+      xm(12)=1.0d0
+      rm(1)=1.0161892944026245d0
+      rm(2)=0.8648797196101883d0
+      rm(3)=0.8055847521729289d0
+      rm(4)=0.5621354412374299d0
+      rm(5)=0.43369873080027094d0
+      rm(6)=0.31215338309648416d0
+      rm(7)=0.2255218951620116d0
+      rm(8)=0.12609443581221688d0
+      rm(9)=0.1699275930272364d0
+      rm(10)=0.07822698966911516d0
+      rm(11)=0.06604868624477316d0
+      rm(12)=0.04026888372596926d0
+      a5m(1)=0.8541266914519065d0
+      a5m(2)=1.0343028768323244d0
+      a5m(3)=0.892620406766684d0
+      a5m(4)=1.1292961311633056d0
+      a5m(5)=1.3315276670090153d0
+      a5m(6)=1.3004105954834717d0
+      a5m(7)=1.286101940567829d0
+      a5m(8)=1.4434490712923496d0
+      a5m(9)=0.8729797480462496d0
+      a5m(10)=1.4351864537590506d0
+      a5m(11)=1.2017684449327364d0
+      a5m(12)=1.0613520471145574d0
+      a2m(1)=1.143015991025263d0
+      a2m(2)=0.9196462923838047d0
+      a2m(3)=0.4711434832666334d0
+      a2m(4)=0.8675544260881345d0
+      a2m(5)=0.5868248860605496d0
+      a2m(6)=0.8297524763268243d0
+      a2m(7)=0.48424431424006725d0
+      a2m(8)=1.1119289300720256d0
+      a2m(9)=0.25993756209154123d0
+      a2m(10)=0.9754165462907218d0
+      a2m(11)=0.3469439461806239d0
+      a2m(12)=0.4769668932747739d0
+      do n=1,nn
+        x(n)=xm(n)
+        aa(1,n)=rm(n)
+        aa(2,n)=a2m(n)
+        aa(3,n)=1.d0
+        aa(4,n)=0.3d0+0.01d0*dble(n)
+        aa(5,n)=a5m(n)
+      end do
+      do n=1,8
+        data(n)=0.d0
+      end do
+      nsdisc(1,1)=6
+      nsdisc(2,1)=7
+      call orec(iout,'SD_X',x,nn)
+      call orec(iout,'SD_AA',aa,5*nn)
+      call resdsc(x,aa,nn,data,nsdisc,1,5,1)
+      call orec(iout,'SD_OD1',aa,5*nn)
+      xm(1)=0.042081299548660786d0
+      xm(2)=0.1364803311512545d0
+      xm(3)=0.1838724630981927d0
+      xm(4)=0.2544422582331822d0
+      xm(5)=0.3522673571912792d0
+      xm(6)=0.40488797971595375d0
+      xm(7)=0.4983494542475864d0
+      xm(8)=0.6145663709612599d0
+      xm(9)=0.6813733183480022d0
+      xm(10)=0.7844380539161899d0
+      xm(11)=0.9024820426309861d0
+      xm(12)=1.0d0
+      rm(1)=1.623515552718891d0
+      rm(2)=0.9226633128667623d0
+      rm(3)=0.8155958019776074d0
+      rm(4)=0.4815907357445077d0
+      rm(5)=0.34588246024735136d0
+      rm(6)=0.24755223052528022d0
+      rm(7)=0.24087761345768385d0
+      rm(8)=0.2015370789128858d0
+      rm(9)=0.11727356814799504d0
+      rm(10)=0.08813334168335507d0
+      rm(11)=0.06324674131743145d0
+      rm(12)=0.06732960386535011d0
+      a5m(1)=1.2600173523051583d0
+      a5m(2)=1.4571698151337564d0
+      a5m(3)=1.1589506917450088d0
+      a5m(4)=0.6747886797990403d0
+      a5m(5)=1.0203701679749553d0
+      a5m(6)=0.999930869540977d0
+      a5m(7)=1.1485002470560792d0
+      a5m(8)=0.9528210857905969d0
+      a5m(9)=0.8970533057893924d0
+      a5m(10)=1.0433433235266318d0
+      a5m(11)=1.0213256853649249d0
+      a5m(12)=0.807906036690991d0
+      a2m(1)=1.1815269157992967d0
+      a2m(2)=0.8185429071643591d0
+      a2m(3)=1.1036645933779596d0
+      a2m(4)=0.7076295334157479d0
+      a2m(5)=1.0714984436252464d0
+      a2m(6)=0.4802237365623531d0
+      a2m(7)=0.5015761663760825d0
+      a2m(8)=1.1042544295590728d0
+      a2m(9)=0.844721768513246d0
+      a2m(10)=0.6955705771197964d0
+      a2m(11)=1.1728460467918904d0
+      a2m(12)=0.480435164099185d0
+      do n=1,nn
+        x(n)=xm(n)
+        aa(1,n)=rm(n)
+        aa(2,n)=a2m(n)
+        aa(3,n)=1.d0
+        aa(4,n)=0.3d0+0.01d0*dble(n)
+        aa(5,n)=a5m(n)
+      end do
+      do n=1,8
+        data(n)=0.d0
+      end do
+      nsdisc(1,1)=6
+      nsdisc(2,1)=7
+      call orec(iout,'SD_X',x,nn)
+      call orec(iout,'SD_AA',aa,5*nn)
+      call resdsc(x,aa,nn,data,nsdisc,1,5,1)
+      call orec(iout,'SD_OD1',aa,5*nn)
+      xm(1)=0.051180826421342106d0
+      xm(2)=0.10801243346171183d0
+      xm(3)=0.1846517675149581d0
+      xm(4)=0.23959421554115543d0
+      xm(5)=0.33858435541228293d0
+      xm(6)=0.40845368869002024d0
+      xm(7)=0.4609576396142896d0
+      xm(8)=0.5621646100093902d0
+      xm(9)=0.6604318724422231d0
+      xm(10)=0.7979621047775585d0
+      xm(11)=0.9345803868281568d0
+      xm(12)=1.0d0
+      rm(1)=1.6276822876804073d0
+      rm(2)=1.2094724104484467d0
+      rm(3)=0.5674871146662491d0
+      rm(4)=0.7325935862013954d0
+      rm(5)=0.3927713072780152d0
+      rm(6)=0.4130167247500491d0
+      rm(7)=0.3042068126640233d0
+      rm(8)=0.13593465246416872d0
+      rm(9)=0.12564910258475767d0
+      rm(10)=0.07498675017567367d0
+      rm(11)=0.06341943212206849d0
+      rm(12)=0.0544067305447833d0
+      a5m(1)=0.7674376744100554d0
+      a5m(2)=0.8251642489310961d0
+      a5m(3)=0.6329144787454877d0
+      a5m(4)=0.6131272929234932d0
+      a5m(5)=1.4980863835607854d0
+      a5m(6)=0.6189606773382327d0
+      a5m(7)=1.4646761330928317d0
+      a5m(8)=1.3733665356524294d0
+      a5m(9)=0.9595916746064642d0
+      a5m(10)=0.5734416419171776d0
+      a5m(11)=0.5335708145641789d0
+      a5m(12)=1.0818733555144495d0
+      a2m(1)=1.0179626728525932d0
+      a2m(2)=1.0789643166434237d0
+      a2m(3)=0.7270217055986539d0
+      a2m(4)=0.8962924043101428d0
+      a2m(5)=1.1427113216506388d0
+      a2m(6)=0.8501183135904549d0
+      a2m(7)=1.0843543286966046d0
+      a2m(8)=1.1981228204522267d0
+      a2m(9)=0.5546393671277734d0
+      a2m(10)=0.5103260089502515d0
+      a2m(11)=0.6176907301375292d0
+      a2m(12)=0.5337166015025867d0
+      do n=1,nn
+        x(n)=xm(n)
+        aa(1,n)=rm(n)
+        aa(2,n)=a2m(n)
+        aa(3,n)=1.d0
+        aa(4,n)=0.3d0+0.01d0*dble(n)
+        aa(5,n)=a5m(n)
+      end do
+      do n=1,8
+        data(n)=0.d0
+      end do
+      nsdisc(1,1)=6
+      nsdisc(2,1)=7
+      call orec(iout,'SD_X',x,nn)
+      call orec(iout,'SD_AA',aa,5*nn)
+      call resdsc(x,aa,nn,data,nsdisc,1,5,1)
+      call orec(iout,'SD_OD1',aa,5*nn)
+      xm(1)=0.049585352113980664d0
+      xm(2)=0.15735633227061752d0
+      xm(3)=0.2286297751055268d0
+      xm(4)=0.35047299348496164d0
+      xm(5)=0.47747449276652326d0
+      xm(6)=0.548987446979758d0
+      xm(7)=0.6141541540175391d0
+      xm(8)=0.7072790747260532d0
+      xm(9)=0.762859707487034d0
+      xm(10)=0.8330922282537664d0
+      xm(11)=0.9327082913763677d0
+      xm(12)=1.0d0
+      rm(1)=1.1423435652016958d0
+      rm(2)=0.8443618826383461d0
+      rm(3)=0.6252548638973088d0
+      rm(4)=0.6455419421055183d0
+      rm(5)=0.5057762052554857d0
+      rm(6)=0.30905682044030247d0
+      rm(7)=0.2328413204461904d0
+      rm(8)=0.12756451638414068d0
+      rm(9)=0.1399980377007962d0
+      rm(10)=0.11191786049811626d0
+      rm(11)=0.08804980517625684d0
+      rm(12)=0.03967607753628358d0
+      a5m(1)=0.8551081570871211d0
+      a5m(2)=0.6337528390714806d0
+      a5m(3)=0.8754525839505176d0
+      a5m(4)=0.6783584168189684d0
+      a5m(5)=0.7623117561062591d0
+      a5m(6)=1.1899716351357073d0
+      a5m(7)=0.9364510173471846d0
+      a5m(8)=0.8996134122469995d0
+      a5m(9)=1.2417259986311109d0
+      a5m(10)=1.0376447551401076d0
+      a5m(11)=0.8702214647016959d0
+      a5m(12)=0.7642602116323924d0
+      a2m(1)=1.0807687913424908d0
+      a2m(2)=0.9585504314899471d0
+      a2m(3)=0.5794282449397266d0
+      a2m(4)=0.9806649216248049d0
+      a2m(5)=0.342804061507975d0
+      a2m(6)=0.6146965143101104d0
+      a2m(7)=0.40745139328405483d0
+      a2m(8)=0.43189833995371657d0
+      a2m(9)=0.5468162885354781d0
+      a2m(10)=0.5463249320428096d0
+      a2m(11)=0.4550229996416398d0
+      a2m(12)=0.36669665752805175d0
+      do n=1,nn
+        x(n)=xm(n)
+        aa(1,n)=rm(n)
+        aa(2,n)=a2m(n)
+        aa(3,n)=1.d0
+        aa(4,n)=0.3d0+0.01d0*dble(n)
+        aa(5,n)=a5m(n)
+      end do
+      do n=1,8
+        data(n)=0.d0
+      end do
+      nsdisc(1,1)=6
+      nsdisc(2,1)=7
+      call orec(iout,'SD_X',x,nn)
+      call orec(iout,'SD_AA',aa,5*nn)
+      call resdsc(x,aa,nn,data,nsdisc,1,5,1)
+      call orec(iout,'SD_OD1',aa,5*nn)
+      xm(1)=0.1212328487731131d0
+      xm(2)=0.24289837030933387d0
+      xm(3)=0.3362221938535703d0
+      xm(4)=0.4191542655054081d0
+      xm(5)=0.4886827643809358d0
+      xm(6)=0.5963899658300097d0
+      xm(7)=0.6568459725789983d0
+      xm(8)=0.7085634133830319d0
+      xm(9)=0.7528833327713137d0
+      xm(10)=0.8211190518219365d0
+      xm(11)=0.8758689298858755d0
+      xm(12)=1.0d0
+      rm(1)=1.0644165105131413d0
+      rm(2)=1.202224267880173d0
+      rm(3)=0.6796263982943452d0
+      rm(4)=0.5513015000043966d0
+      rm(5)=0.39813441093759405d0
+      rm(6)=0.2564401314311171d0
+      rm(7)=0.24307806047881006d0
+      rm(8)=0.1581455418622342d0
+      rm(9)=0.133337285649803d0
+      rm(10)=0.08384538749647279d0
+      rm(11)=0.06923876133135945d0
+      rm(12)=0.04250436832867307d0
+      a5m(1)=0.8465413585637577d0
+      a5m(2)=0.9482842023531658d0
+      a5m(3)=1.2834995664980986d0
+      a5m(4)=0.667684520352608d0
+      a5m(5)=1.014624335812098d0
+      a5m(6)=1.1906247548885065d0
+      a5m(7)=1.3153450281630004d0
+      a5m(8)=1.4712119313459688d0
+      a5m(9)=0.929636788892263d0
+      a5m(10)=1.0901720797642334d0
+      a5m(11)=0.6465362770576598d0
+      a5m(12)=1.015396467344842d0
+      a2m(1)=0.6312153213326772d0
+      a2m(2)=1.0565285146355452d0
+      a2m(3)=1.1070772755989782d0
+      a2m(4)=0.4552439793860869d0
+      a2m(5)=1.1337411357839255d0
+      a2m(6)=0.9157220315934138d0
+      a2m(7)=0.5693880895946075d0
+      a2m(8)=0.7016285063731746d0
+      a2m(9)=0.7547278909561981d0
+      a2m(10)=0.4394329448413821d0
+      a2m(11)=0.6904561392812658d0
+      a2m(12)=0.5460900304636145d0
+      do n=1,nn
+        x(n)=xm(n)
+        aa(1,n)=rm(n)
+        aa(2,n)=a2m(n)
+        aa(3,n)=1.d0
+        aa(4,n)=0.3d0+0.01d0*dble(n)
+        aa(5,n)=a5m(n)
+      end do
+      do n=1,8
+        data(n)=0.d0
+      end do
+      nsdisc(1,1)=6
+      nsdisc(2,1)=7
+      call orec(iout,'SD_X',x,nn)
+      call orec(iout,'SD_AA',aa,5*nn)
+      call resdsc(x,aa,nn,data,nsdisc,1,5,0)
+      call orec(iout,'SD_OD0',aa,5*nn)
+      xm(1)=0.09422321462807944d0
+      xm(2)=0.20249448776573672d0
+      xm(3)=0.32372915558708876d0
+      xm(4)=0.40655501170062325d0
+      xm(5)=0.4512857714778949d0
+      xm(6)=0.5026458569447287d0
+      xm(7)=0.6027817146349478d0
+      xm(8)=0.6490657904775784d0
+      xm(9)=0.7673917138903055d0
+      xm(10)=0.8181077137414267d0
+      xm(11)=0.8944120961829767d0
+      xm(12)=1.0d0
+      rm(1)=1.8406010364546472d0
+      rm(2)=0.8117204375881396d0
+      rm(3)=0.8204984011699861d0
+      rm(4)=0.6654785948644694d0
+      rm(5)=0.3561552637536666d0
+      rm(6)=0.32062135125382124d0
+      rm(7)=0.29869700231513563d0
+      rm(8)=0.14302537993377198d0
+      rm(9)=0.10369826904802884d0
+      rm(10)=0.1254012306896565d0
+      rm(11)=0.085056251900306d0
+      rm(12)=0.06795740987170792d0
+      a5m(1)=0.9664996462091696d0
+      a5m(2)=1.4401097166628585d0
+      a5m(3)=0.7470688648117949d0
+      a5m(4)=1.155760525217313d0
+      a5m(5)=0.9789131900362574d0
+      a5m(6)=0.9937189818018991d0
+      a5m(7)=1.2858503233954504d0
+      a5m(8)=1.2804587813999397d0
+      a5m(9)=1.007078388494302d0
+      a5m(10)=1.0774362262082673d0
+      a5m(11)=1.3530698644056334d0
+      a5m(12)=0.6214489993546334d0
+      a2m(1)=0.3320476030662733d0
+      a2m(2)=0.8785050324239978d0
+      a2m(3)=0.7664318676211641d0
+      a2m(4)=0.870548559577905d0
+      a2m(5)=0.6816509944138165d0
+      a2m(6)=0.3977608215422432d0
+      a2m(7)=0.6178092187398563d0
+      a2m(8)=0.47826774706189995d0
+      a2m(9)=0.6986787617065806d0
+      a2m(10)=0.8721760320885896d0
+      a2m(11)=0.590222612671544d0
+      a2m(12)=0.5765562631147578d0
+      do n=1,nn
+        x(n)=xm(n)
+        aa(1,n)=rm(n)
+        aa(2,n)=a2m(n)
+        aa(3,n)=1.d0
+        aa(4,n)=0.3d0+0.01d0*dble(n)
+        aa(5,n)=a5m(n)
+      end do
+      do n=1,8
+        data(n)=0.d0
+      end do
+      nsdisc(1,1)=6
+      nsdisc(2,1)=7
+      call orec(iout,'SD_X',x,nn)
+      call orec(iout,'SD_AA',aa,5*nn)
+      call resdsc(x,aa,nn,data,nsdisc,1,5,0)
+      call orec(iout,'SD_OD0',aa,5*nn)
+      xm(1)=0.08061453646526055d0
+      xm(2)=0.20145374771988256d0
+      xm(3)=0.25324765192961296d0
+      xm(4)=0.3029649974213208d0
+      xm(5)=0.399484239012832d0
+      xm(6)=0.5192059327718831d0
+      xm(7)=0.5663876789899873d0
+      xm(8)=0.6196651315915463d0
+      xm(9)=0.6878621319068203d0
+      xm(10)=0.7560639870979572d0
+      xm(11)=0.8814413586045308d0
+      xm(12)=1.0d0
+      rm(1)=1.7648697263585d0
+      rm(2)=1.267689897698966d0
+      rm(3)=0.8472183911871128d0
+      rm(4)=0.5275604683307559d0
+      rm(5)=0.5276359984050357d0
+      rm(6)=0.2579405512928173d0
+      rm(7)=0.2079009018690471d0
+      rm(8)=0.2019105552391016d0
+      rm(9)=0.12566962762613976d0
+      rm(10)=0.09400318359167861d0
+      rm(11)=0.05930496034211764d0
+      rm(12)=0.06527127659771503d0
+      a5m(1)=0.9311638472035231d0
+      a5m(2)=1.2116341018427992d0
+      a5m(3)=1.468105158964446d0
+      a5m(4)=1.4650341980943242d0
+      a5m(5)=0.6980200790453682d0
+      a5m(6)=0.7163989984753727d0
+      a5m(7)=1.3054913926660086d0
+      a5m(8)=0.9409014970964574d0
+      a5m(9)=0.8796302418195733d0
+      a5m(10)=1.3205838881843275d0
+      a5m(11)=0.9614628895793583d0
+      a5m(12)=1.3964086437211924d0
+      a2m(1)=1.1194224881459205d0
+      a2m(2)=0.5185735424095448d0
+      a2m(3)=0.8705994258445944d0
+      a2m(4)=0.46211244464248763d0
+      a2m(5)=0.6249740622631488d0
+      a2m(6)=0.2201838899850171d0
+      a2m(7)=0.2956790836478505d0
+      a2m(8)=0.6232723544296614d0
+      a2m(9)=0.6066672582312436d0
+      a2m(10)=0.6563753835563662d0
+      a2m(11)=0.6846533849255008d0
+      a2m(12)=0.9693649867115379d0
+      do n=1,nn
+        x(n)=xm(n)
+        aa(1,n)=rm(n)
+        aa(2,n)=a2m(n)
+        aa(3,n)=1.d0
+        aa(4,n)=0.3d0+0.01d0*dble(n)
+        aa(5,n)=a5m(n)
+      end do
+      do n=1,8
+        data(n)=0.d0
+      end do
+      nsdisc(1,1)=6
+      nsdisc(2,1)=7
+      call orec(iout,'SD_X',x,nn)
+      call orec(iout,'SD_AA',aa,5*nn)
+      call resdsc(x,aa,nn,data,nsdisc,1,5,0)
+      call orec(iout,'SD_OD0',aa,5*nn)
+      xm(1)=0.09325345850451784d0
+      xm(2)=0.19966323358773017d0
+      xm(3)=0.2950089134846143d0
+      xm(4)=0.39345228366426577d0
+      xm(5)=0.4967222926530695d0
+      xm(6)=0.582808927904207d0
+      xm(7)=0.6737554740922221d0
+      xm(8)=0.7296775661277469d0
+      xm(9)=0.8022070127515495d0
+      xm(10)=0.8657550257564679d0
+      xm(11)=0.9321039606195866d0
+      xm(12)=1.0d0
+      rm(1)=1.8243477724622097d0
+      rm(2)=1.3986698065456984d0
+      rm(3)=0.9678478430646479d0
+      rm(4)=0.6360668154434419d0
+      rm(5)=0.5362631603534899d0
+      rm(6)=0.27369084962371865d0
+      rm(7)=0.1890831363274773d0
+      rm(8)=0.20189363872419241d0
+      rm(9)=0.09225782395844724d0
+      rm(10)=0.0882107543981812d0
+      rm(11)=0.06112705380465741d0
+      rm(12)=0.04424618500789633d0
+      a5m(1)=0.9300413276424069d0
+      a5m(2)=0.6383724974518354d0
+      a5m(3)=1.1899657145900489d0
+      a5m(4)=0.6358355320360102d0
+      a5m(5)=0.6789714944894203d0
+      a5m(6)=0.7148779226248912d0
+      a5m(7)=0.7212696046518259d0
+      a5m(8)=0.6766666496422029d0
+      a5m(9)=0.9259403944266349d0
+      a5m(10)=1.3275628777196489d0
+      a5m(11)=1.3388960768542746d0
+      a5m(12)=1.27773451374639d0
+      a2m(1)=0.396512197962638d0
+      a2m(2)=1.0046993808832565d0
+      a2m(3)=1.139942877932536d0
+      a2m(4)=0.3806011525362239d0
+      a2m(5)=0.985859904050318d0
+      a2m(6)=1.127033571873253d0
+      a2m(7)=0.8291770499715176d0
+      a2m(8)=0.49880178347123844d0
+      a2m(9)=0.23508348642083127d0
+      a2m(10)=1.0557964750759328d0
+      a2m(11)=1.0874403198204037d0
+      a2m(12)=0.5844788528128317d0
+      do n=1,nn
+        x(n)=xm(n)
+        aa(1,n)=rm(n)
+        aa(2,n)=a2m(n)
+        aa(3,n)=1.d0
+        aa(4,n)=0.3d0+0.01d0*dble(n)
+        aa(5,n)=a5m(n)
+      end do
+      do n=1,8
+        data(n)=0.d0
+      end do
+      nsdisc(1,1)=6
+      nsdisc(2,1)=7
+      call orec(iout,'SD_X',x,nn)
+      call orec(iout,'SD_AA',aa,5*nn)
+      call resdsc(x,aa,nn,data,nsdisc,1,5,0)
+      call orec(iout,'SD_OD0',aa,5*nn)
+      return
+      end
+c  srdist family: remaining happy-path rows (no libm sites; every row
+c  read by exact bits)
+      subroutine srmod(nh,x,aa,ma4)
+      implicit double precision(a-h,o-z)
+      dimension x(*),aa(5,*)
+      do n=1,nh
+        x(n)=0.02d0*dble(n-1)+0.0015d0*dble(n-1)**2
+        aa(1,n)=1.2d0*exp(-2.5d0*x(n))
+        aa(2,n)=0.4d0+1.3d0*x(n)
+        aa(3,n)=1.6d0+0.1d0*x(n)
+        if(ma4.eq.1) then
+          aa(4,n)=1.d-6+6.d0*x(n)**3
+        else if(ma4.eq.2) then
+          aa(4,n)=0.5d0*(1.d0-x(n)/0.15d0)
+        else if(ma4.eq.3) then
+          aa(4,n)=-0.2d0-x(n)
+        else
+          aa(4,n)=0.3d0*x(n)*x(n)+0.01d0*dble(n)
+        end if
+        aa(5,n)=0.8d0+9.d0*x(n)*x(n)
+      end do
+      return
+      end
+      subroutine srdsx(iout)
+      implicit double precision(a-h,o-z)
+      parameter(nmx=40)
+      dimension x(nmx),aa(5,nmx),xn(nmx),an(5,nmx),data(8),xsi(nmx)
+      dimension ww(12,nmx),ninter(2,3),nnew(2,3),nsdisc(2,3),sc(8)
+      common/cstdio/ istdin, istdou, istdpr, istder
+      istdou=6
+      istdpr=0
+      open(99,file='/dev/null')
+      open(98,file='/dev/null')
+c tstaml
+      call srmod(12,x,aa,0)
+      x(5)=0.d0
+      x(9)=0.d0
+      call orec(iout,'SX_TST_IN',x,12)
+      call tstaml(x,aa,12,5)
+      call orec(iout,'SX_TST_OUT',x,12)
+c resexp, both expansions
+      do ioldex=1,2
+        call srmod(12,x,aa,0)
+        data(1)=1.989d33
+        data(2)=6.957d10
+        data(3)=0.7d0
+        data(4)=0.1d0
+        data(5)=0.35d0
+        data(6)=0.12d0
+        data(7)=0.d0
+        data(8)=0.d0
+        do n=1,14
+          xn(n)=0.0013d0*dble(n)**2
+          do i=1,5
+            an(i,n)=dble(i)*0.5d0+dble(n)
+          end do
+        end do
+        an(5,13)=4.2d0
+        an(5,14)=3.d0
+        call orec(iout,'SX_RX_X',x,12)
+        call orec(iout,'SX_RX_AA',aa,60)
+        call orec(iout,'SX_RX_XN',xn,14)
+        call orec(iout,'SX_RX_DAT',data,8)
+        call resexp(x,aa,12,5,xn,an,14,5,data,3-ioldex)
+        call orec(iout,'SX_RX_OUT',an,70)
+      end do
+c stcvzb: insertion, too close (no point), no edge
+      do icase=1,6
+        nn=12
+        if(icase.eq.1) call srmod(nn,x,aa,2)
+        if(icase.eq.2) then
+          call srmod(nn,x,aa,2)
+          do n=1,nn
+            aa(4,n)=1.d-3*dble(nn-n)
+          end do
+          aa(4,8)=5.d-4
+          aa(4,9)=-1.d-3
+          aa(4,7)=6.d-4
+        end if
+        if(icase.eq.3) call srmod(nn,x,aa,3)
+c  a4(n) exactly the single-precision 1.e-4 (stcvzb: 1.e-4 literal)
+        if(icase.eq.4) then
+          call srmod(nn,x,aa,2)
+          do n=1,nn
+            aa(4,n)=-1.d-3
+          end do
+          do n=1,6
+            aa(4,n)=0.01d0
+          end do
+          aa(4,7)=1.5d-4
+          aa(4,8)=9.999999747378752d-5
+        end if
+c  xcb between the double and single-precision 0.99*x(ncb1)+0.01*x(ncb)
+        if(icase.ge.5) then
+          call srmod(nn,x,aa,2)
+          do n=1,nn
+            aa(4,n)=-1.d-3
+          end do
+          do n=1,5
+            aa(4,n)=0.01d0
+          end do
+          aa(4,6)=2.d-3
+          aa(4,7)=1.5d-4
+          x(8)=0.17698935298913096d0
+          if(icase.eq.6) x(8)=0.17698935128444834d0
+        end if
+        call orec(iout,'SX_CV_X',x,12)
+        call orec(iout,'SX_CV_AA',aa,60)
+        call stcvzb(x,aa,data,nn,5,ncb1)
+        sc(1)=nn
+        sc(2)=ncb1
+        call orec(iout,'SX_CV_SC',sc,2)
+        call orec(iout,'SX_CV_XO',x,nn)
+        call orec(iout,'SX_CV_AO',aa,5*nn)
+      end do
+c testcg: cg reset, cg unchanged
+      call srmod(12,x,aa,0)
+      call orec(iout,'SX_CG_X',x,12)
+      call orec(iout,'SX_CG_AA',aa,60)
+      do icase=1,2
+        cg=1.d6
+        if(icase.eq.2) cg=1.d-3
+        call testcg(x,aa,5,12,0.4d0,cg)
+        call orec(iout,'SX_CG_OUT',cg,1)
+      end do
+c resdsc: x(n)-x(n-1) between the single and double 1.e-5*x(n)
+      call srmod(12,x,aa,0)
+      x(4)=0.10399896000001041d0
+      x(9)=0.21350213499997867d0
+      call orec(iout,'SX_DS_X',x,12)
+      call orec(iout,'SX_DS_AA',aa,60)
+      do nd=1,0,-1
+        call srmod(12,xn,an,0)
+        do n=1,12
+          do i=1,5
+            an(i,n)=aa(i,n)
+          end do
+        end do
+        nsdisc(1,1)=6
+        nsdisc(2,1)=7
+        call resdsc(x,an,12,data,nsdisc,1,5,nd)
+        if(nd.eq.1) call orec(iout,'SX_DS_O1',an,60)
+        if(nd.eq.0) call orec(iout,'SX_DS_O0',an,60)
+      end do
+c cont_ccore: adda4 = 0, no convective core, convective core
+      do icase=1,3
+        call srmod(12,x,aa,1)
+        adda4=0.d0
+        if(icase.ge.2) adda4=0.8d0
+        if(icase.eq.2) aa(4,2)=1.d0
+        call orec(iout,'SX_CC_X',x,12)
+        call orec(iout,'SX_CC_AA',aa,60)
+        hcore=-9.d0
+        nxc=-9
+        call cont_ccore(adda4,2.5d0,x,aa,12,5,hcore,nxc)
+        sc(1)=hcore
+        sc(2)=nxc
+        call orec(iout,'SX_CC_OUT',sc,2)
+      end do
+c test_mono: monotonic, one dip, dip that never recovers
+      do icase=1,3
+        nh=12
+        call srmod(nh,x,aa,0)
+        do n=1,nh
+          xsi(n)=3.d0*x(n)+x(n)**2
+          xn(n)=3.d0+2.d0*x(n)
+        end do
+        if(icase.ge.2) then
+          xsi(6)=xsi(4)-0.01d0
+          xsi(7)=xsi(5)-0.02d0
+        end if
+        if(icase.eq.3) then
+          do n=8,nh
+            xsi(n)=xsi(5)-0.03d0
+          end do
+        end if
+        call orec(iout,'SX_TM_X',x,12)
+        call orec(iout,'SX_TM_XN',xn,12)
+        call orec(iout,'SX_TM_IN',xsi,12)
+        call test_mono(x,xn,xsi,nh)
+        call orec(iout,'SX_TM_OUT',xsi,12)
+      end do
+c cont_rcore: icase 1 adds points; icase 2 resets xsi (n1 .gt. 2 and
+c n1 = 2, with a discontinuity limit), early return on xsi1 .ge. xsilim
+      do ic=1,6
+        nh=12
+        call srmod(nh,x,aa,4)
+        do n=1,nh
+          xsi(n)=2.5d0*x(n)+9.d0*x(n)**2
+        end do
+        do n=nh+1,nmx
+          x(n)=0.d0
+          xsi(n)=0.d0
+          do i=1,5
+            aa(i,n)=0.d0
+          end do
+        end do
+        ninter(1,1)=1
+        ninter(2,1)=9
+        nnew(1,1)=1
+        nnew(2,1)=1
+        icase=2
+        kdisc=0
+        sig1=0.5d0
+        if(ic.eq.1) then
+          icase=1
+          sig1=0.02d0
+        else if(ic.eq.2) then
+          icase=1
+          sig1=0.25d0
+        else if(ic.eq.3) then
+          sig1=0.25d0
+        else if(ic.eq.4) then
+          sig1=0.02d0
+        else if(ic.eq.5) then
+          kdisc=1
+          sig1=0.25d0
+        else
+          sig1=0.25d0
+          do n=1,nh
+            xsi(n)=150.d0*x(n)
+          end do
+        end if
+        call orec(iout,'SX_RC_X',x,12)
+        call orec(iout,'SX_RC_AA',aa,60)
+        call orec(iout,'SX_RC_XSI',xsi,12)
+        ix=3
+        call cont_rcore(x,aa,nh,5,ix,sig1,xsi,ninter,nnew,kdisc,icase)
+        sc(1)=nh
+        call orec(iout,'SX_RC_NH',sc,1)
+        call orec(iout,'SX_RC_XO',x,nh)
+        call orec(iout,'SX_RC_AO',aa,5*nh)
+        call orec(iout,'SX_RC_XSIO',xsi,nh)
+      end do
+c rescale_mesh: no discontinuity and with one
+      istdpr=98
+c  nout must be positive: upstream evaluates mod(n-1,nd) with nd = 0
+c  otherwise (no short-circuit), which traps
+      do icase=1,2
+        nh=12
+        call srmod(nh,x,aa,0)
+        do n=1,nh
+          do i=1,12
+            ww(i,n)=0.d0
+          end do
+          ww(2,n)=0.3d0+x(n)
+          ww(4,n)=1.d0+2.d0*x(n)**2+0.5d0*sin(9.d0*x(n))
+          ww(5,n)=0.1d0+x(n)
+        end do
+        kdisc=0
+        if(icase.eq.2) then
+          kdisc=1
+          nsdisc(1,1)=6
+          nsdisc(2,1)=7
+        end if
+        call orec(iout,'SX_RM_X',x,12)
+        call orec(iout,'SX_RM_WW',ww,144)
+        call rescale_mesh(x,ww,nh,1.d0,0.3d0,0.2d0,0.4d0,12,xn,kdisc,
+     *    nsdisc,4,1,0)
+        call orec(iout,'SX_RM_WO',ww,144)
+        call orec(iout,'SX_RM_XN',xn,12)
+      end do
       return
       end
