@@ -898,6 +898,7 @@ dependencies = [
  "spyres-eos",
  "spyres-replay",
  "spyres-star",
+ "spyres-turb",
 ]
 
 [[package]]

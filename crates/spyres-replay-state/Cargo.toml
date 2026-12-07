@@ -11,6 +11,7 @@ description = "Replays per-cell MESA 26.4.1 star routines from captured star sta
 spyres-eos = { path = "../spyres-eos" }
 spyres-replay = { path = "../spyres-replay" }
 spyres-star = { path = "../spyres-star" }
+spyres-turb = { path = "../spyres-turb" }
 
 [lints]
 workspace = true
