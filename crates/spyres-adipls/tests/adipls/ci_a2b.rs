@@ -536,6 +536,8 @@ fn test_setobs_st_setssm_and_sigout_windows_and_loud_errors() {
         ..RhsDat::default()
     };
     let rot = RotDat::default();
+    let nrkint_default = spyres_adipls::NrkintState::default();
+    let csexpc_default = spyres_adipls::Csexpc::default();
     let bcs = BcsDat::default();
     let mut y = vec![0.0_f64; 8 * 31];
     for (n, &xn) in x.iter().enumerate() {
@@ -568,6 +570,8 @@ fn test_setobs_st_setssm_and_sigout_windows_and_loud_errors() {
             aa: &aa,
             rhs: &rhs,
             rot: &rot,
+            nrkint: &nrkint_default,
+            csexpc: &csexpc_default,
             bcs: &bcs,
             cincnt: &cincnt,
             cprcns: &cprcns,
@@ -581,7 +585,12 @@ fn test_setobs_st_setssm_and_sigout_windows_and_loud_errors() {
     assert_eq!(state.ssm_records, [] as [spyres_adipls::SetssmOutput; 0]);
     assert_eq!(obs_tap.events.len(), 2); // KINER + VARFRQ ran before window filter
 
-    // `irotkr > 0` fails loudly when mode passes windowing
+    // `irotkr > 0` runs `rotker` when the mode passes windowing
+    // Nonradial degree: `rotker` returns early for `el < 1.e-6` and
+    // `irotkr <= 20` (`rotker.c.d.f:71`).
+    let mut rhs_nr = rhs;
+    rhs_nr.el = 2.0_f64;
+    rhs_nr.ell = 6.0_f64;
     state.out.irotkr = 11;
     let mut obs_rot = TapRecorder::new();
     let mut args_rot = SigoutArgs {
@@ -602,23 +611,99 @@ fn test_setobs_st_setssm_and_sigout_windows_and_loud_errors() {
         isolcv: 1,
         isigcv: 1,
         aa: &aa,
-        rhs: &rhs,
+        rhs: &rhs_nr,
         rot: &rot,
+        nrkint: &nrkint_default,
+        csexpc: &csexpc_default,
         bcs: &bcs,
         cincnt: &cincnt,
         cprcns: &cprcns,
         csummm: &mut cs_win,
         observer: &mut obs_rot,
     };
-    let err_rot = sigout(&mut args_rot, &mut state)
-        .expect_err("irotkr > 0 must fail loudly (#147)");
-    assert!(matches!(
-        err_rot,
-        AdiplsError::UnsupportedControl {
-            control: "irotkr",
-            ..
-        }
-    ));
+    sigout(&mut args_rot, &mut state).expect("irotkr = 11 runs rotker");
+    assert_eq!(state.rotker_records.len(), 1);
+    assert_eq!(state.rotker_records[0].nn, 31);
+    assert!(state.crot_split.beta.is_finite() && state.crot_split.beta > 0.0);
+    // `cs(36) = beta` is stored in the grand summary by `rotker`.
+    assert_eq!(
+        cs_win.get_f64(36).unwrap().to_bits(),
+        state.crot_split.beta.to_bits()
+    );
+    // `igm1kr = 1` runs `gm1ker` and keeps its `idsgkr` record.
+    state.out.irotkr = 0;
+    state.out.igm1kr = 1;
+    let mut obs_gk = TapRecorder::new();
+    let mut args_gk = SigoutArgs {
+        sig: 10.0_f64,
+        x: &x,
+        y: &mut y,
+        iy: 8,
+        ii: 2,
+        nw1: 1,
+        nibc: 2,
+        nn: 31,
+        nnw: 31,
+        mdintg: 5,
+        nev1: 2,
+        nfit: 15,
+        istsb1: 1,
+        iord: 1,
+        isolcv: 1,
+        isigcv: 1,
+        aa: &aa,
+        rhs: &rhs_nr,
+        rot: &rot,
+        nrkint: &nrkint_default,
+        csexpc: &csexpc_default,
+        bcs: &bcs,
+        cincnt: &cincnt,
+        cprcns: &cprcns,
+        csummm: &mut cs_win,
+        observer: &mut obs_gk,
+    };
+    sigout(&mut args_gk, &mut state).expect("igm1kr = 1 runs gm1ker");
+    assert_eq!(state.gm1ker_records.len(), 1);
+
+    // `itssol = 1` tests the solution with `rhsnrm` (`sigout.c.d.f:99-113`).
+    // Without a preceding `nrkint` call the mesh of `common/cnrkrh/` is
+    // unset, so `rhsnrm` evaluates `adirhs` at `n = 0` (aliased storage).
+    state.out.igm1kr = 0;
+    state.itssol = 1;
+    let mut obs_ts = TapRecorder::new();
+    let mut args_ts = SigoutArgs {
+        sig: 10.0_f64,
+        x: &x,
+        y: &mut y,
+        iy: 8,
+        ii: 2,
+        nw1: 1,
+        nibc: 2,
+        nn: 31,
+        nnw: 31,
+        mdintg: 5,
+        nev1: 2,
+        nfit: 15,
+        istsb1: 1,
+        iord: 1,
+        isolcv: 1,
+        isigcv: 1,
+        aa: &aa,
+        rhs: &rhs_nr,
+        rot: &rot,
+        nrkint: &nrkint_default,
+        csexpc: &csexpc_default,
+        bcs: &bcs,
+        cincnt: &cincnt,
+        cprcns: &cprcns,
+        csummm: &mut cs_win,
+        observer: &mut obs_ts,
+    };
+    // Upstream runs on: `aa(., 0)` is the defined storage `anres, perfac,
+    // data(1:8)` of `common/rhsdat/` (#1487), so the call completes.
+    sigout(&mut args_ts, &mut state).expect(
+        "itssol = 1 without nrkint evaluates adirhs on aliased aa(., 0)",
+    );
 }
 
 #[test]

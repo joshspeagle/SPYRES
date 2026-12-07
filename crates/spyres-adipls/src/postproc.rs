@@ -16,6 +16,10 @@ use std::borrow::Cow;
 
 use spyres_const::PI4;
 
+use crate::adipls_kernels::{gm1ker, Gm1kerOutput};
+use crate::adipls_misc::nrtssl;
+use crate::adipls_nrkint::{rhsnrm, RhsnrmMesh};
+use crate::adipls_rotation::rotker;
 use crate::error::AdiplsError;
 use crate::gensr::{
     aramax, derive, derivk, lir, notwin, notwni, vinta_checked, vintk,
@@ -694,6 +698,20 @@ fn vintk_rows_3(
     }
 }
 
+/// Record `write(idsrkr) cs, nn, (x(n), rotker(n), n=1,nn)` of `rotker`
+/// (`rotker.c.d.f`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RotkerRecord {
+    /// Grand summary `cs(1:50)` with `cs(36) = beta`.
+    pub cs: [f64; 50],
+    /// Number of points `nn`.
+    pub nn: usize,
+    /// Mesh `x(1:nn)`.
+    pub x: Vec<f64>,
+    /// Rotational kernel.
+    pub kernel: Vec<f64>,
+}
+
 /// Rotational splitting quantities matching `common/crot_split/`
 /// (`adipls/adipack.c/adipls/setobs_st.c.d.f:54`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -946,6 +964,10 @@ pub struct SigoutState {
     pub varfrq_cache: VarfrqCache,
     /// Rotational splitting buffer (`common/crot_split/`).
     pub crot_split: CrotSplit,
+    /// Records written to `idsrkr` by `rotker`.
+    pub rotker_records: Vec<RotkerRecord>,
+    /// Records written to `idsgkr` by `gm1ker`.
+    pub gm1ker_records: Vec<Gm1kerOutput>,
     /// Mode observation buffer (`common/cobs_param/`).
     pub obs_state: ObsStState,
     /// Short-summary model-change state (`setssm`).
@@ -990,6 +1012,8 @@ impl SigoutState {
             },
             varfrq_cache: VarfrqCache::default(),
             crot_split: CrotSplit::default(),
+            rotker_records: Vec::new(),
+            gm1ker_records: Vec::new(),
             obs_state: ObsStState::default(),
             ssm_state: SetssmState::default(),
             ssm_records: Vec::new(),
@@ -1096,9 +1120,8 @@ impl SigoutHandler for DefaultSigoutHandler {
 ///
 /// # Errors
 /// Returns:
-/// - [`AdiplsError::UnsupportedControl`] if unported paths `itssol == 1`,
-///   `irotkr > 0`, `igm1kr == 1`, or disk eigenfunction write (`nfmode`/`nfmscn`)
-///   are requested.
+/// - [`AdiplsError::UnsupportedControl`] if the disk eigenfunction write
+///   (`nfmode`/`nfmscn`) is requested.
 /// - [`AdiplsError`] from [`kiner_with_observer`], [`varfrq_with_observer`],
 ///   [`setssm`], [`setobs_st`], or `spcout_adi`.
 #[allow(clippy::too_many_lines, clippy::float_cmp, clippy::similar_names)]
@@ -1142,12 +1165,61 @@ pub fn sigout(
     }
 
     if state.itssol == 1 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "itssol",
-            message: String::from(
-                "sigout with itssol=1 (nrtssl NRKM check) is unported in Package A2b",
-            ),
-        });
+        // `sigout.c.d.f:99-113`: test the solution with the `nrkint` right-hand
+        // side. `el1` and `anres` of `common/rhsdat/` are set to zero here and
+        // rewritten before their next use (`sigint`, `shtint`, `rhsnrm`), so
+        // the callback works on a copy. The tables `nrtssl` prints are not
+        // reproduced.
+        let mut rhs_t = *args.rhs;
+        rhs_t.el1 = 0.0_f64;
+        rhs_t.anres = 0.0_f64;
+        let mesh = RhsnrmMesh {
+            nibcc: args.nrkint.nibcc,
+            nev1c: args.nrkint.nev1c,
+            nfitc: args.nrkint.nfitc,
+            nev11: args.nrkint.nev11,
+            nev12: args.nrkint.nev12,
+            nfit11: args.nrkint.nfit11,
+            nfit12: args.nrkint.nfit12,
+            iasnc: args.nrkint.iasnc,
+        };
+        let ii = args.ii;
+        let mut rhs_err: Option<AdiplsError> = None;
+        let _ = nrtssl(
+            &args.x[args.nibc - 1..],
+            &args.y[(args.nibc - 1) * args.iy..],
+            &[],
+            &[],
+            &[],
+            |xv, yv, _zk, _ap, _aq, f, fd, _h, _hd, ia, n, _mode| {
+                if rhs_err.is_none() {
+                    if let Err(e) = rhsnrm(
+                        &mesh,
+                        xv,
+                        yv,
+                        f,
+                        fd,
+                        ia,
+                        n,
+                        ii,
+                        &mut rhs_t,
+                        args.aa,
+                        args.rot,
+                        args.cincnt,
+                        args.csexpc,
+                    ) {
+                        rhs_err = Some(e);
+                    }
+                }
+            },
+            ii,
+            0,
+            args.nn - args.nibc,
+            args.iy,
+        );
+        if let Some(e) = rhs_err {
+            return Err(e);
+        }
     }
 
     if args.cincnt.iplneq == 1 {
@@ -1335,22 +1407,79 @@ pub fn sigout(
     ics[6] = args.cincnt.iekinr;
     args.csummm.set_icsumm(ics);
 
-    if state.out.irotkr > 0 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "irotkr",
-            message: format!(
-                "sigout with irotkr={} (rotker) is unported in Package A2b",
-                state.out.irotkr
-            ),
-        });
-    }
-    if state.out.igm1kr == 1 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "igm1kr",
-            message: String::from(
-                "sigout with igm1kr=1 (gm1ker) is unported in Package A2b",
-            ),
-        });
+    if state.out.irotkr > 0 || state.out.igm1kr == 1 {
+        // Kernels see the model from `nw1` on, `aa(1:5, .)` only; the
+        // rotation rates are not shifted (`common/comgrp/`, zero where never
+        // set) and `csumma` is the grand summary (`sigout.c.d.f:315-322`).
+        let ia = 5_usize;
+        let nnw = args.nnw;
+        let mut aa_flat = vec![0.0_f64; ia * args.nn];
+        for i in 1..=ia {
+            let row = args.aa.row(i)?;
+            for n in 0..args.nn {
+                aa_flat[n * ia + i - 1] = row[n];
+            }
+        }
+        let aa_w = &aa_flat[(args.nw1 - 1) * ia..];
+        let x_w = &args.x[args.nw1 - 1..];
+        let y_w = &args.y[(args.nw1 - 1) * args.iy..];
+        let mut cs = [0.0_f64; 50];
+        for (i, c) in cs.iter_mut().enumerate() {
+            *c = args.csummm.get_f64(i + 1)?;
+        }
+        if state.out.irotkr > 0 {
+            let mut omgrtp = args.rot.omgrtp.clone();
+            if omgrtp.len() < nnw {
+                omgrtp.resize(nnw, 0.0_f64);
+            }
+            let out = rotker(
+                &cs,
+                x_w,
+                y_w,
+                aa_w,
+                &omgrtp,
+                args.rhs.el,
+                args.sig,
+                args.iy,
+                ia,
+                nnw,
+                state.out.irotkr,
+                state.crot_split.beta,
+            )?;
+            state.crot_split.beta = out.beta;
+            state.crot_split.split[..3].copy_from_slice(&out.split);
+            for (i, c) in out.cs.iter().enumerate() {
+                args.csummm.set_f64(i + 1, *c)?;
+                cs[i] = *c;
+            }
+            if out.record_written {
+                state.rotker_records.push(RotkerRecord {
+                    cs: out.cs,
+                    nn: nnw,
+                    x: x_w[..nnw].to_vec(),
+                    kernel: out.kernel,
+                });
+            }
+        }
+        if state.out.igm1kr == 1 {
+            let rec = gm1ker(
+                x_w,
+                y_w,
+                aa_w,
+                args.sig,
+                args.iy,
+                ia,
+                nnw,
+                args.rhs.el,
+                args.rhs.ell,
+                args.rhs.els,
+                args.cprcns.epsufl,
+                args.cprcns.eprufl,
+                &cs,
+                &mut state.varcon,
+            )?;
+            state.gm1ker_records.push(rec);
+        }
     }
     if ((state.out.nfmode >= 1 && args.isolcv != -1) || state.nfmscn == 1)
         && state.nscfil(state.dsn.idsefn)
