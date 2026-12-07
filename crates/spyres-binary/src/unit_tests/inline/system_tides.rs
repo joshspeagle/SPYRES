@@ -77,9 +77,19 @@ fn test_sync_spin_orbit_torque_uses_model_dt_and_start_baselines() {
     let period = 1.0 * SECDAY;
     let omega_orb = 2.0 * PI / period;
     let mut star = rotating_zams_star(1.0, 0.8 * omega_orb);
+    // Populate opacity and optical depth so eval_surf_avg_rotation_info
+    // integrates past surf_avg_tau_min instead of dividing 0/0.
+    spyres_star::micro::micro::do_kap(&mut star).expect("do_kap");
+    spyres_star::io::report::set_phot_info(&mut star);
     let m_start = star.mstar;
     let r_start = star_photosphere_radius_cm(&star).expect("r_start");
     let om_surf_start = eval_surf_avg_rotation_info(&star).omega;
+    assert!(
+        om_surf_start.is_finite()
+            && (om_surf_start - 0.8 * omega_orb).abs() <= 1.0e-6 * omega_orb,
+        "expected om_surf_start~={:.16e}, got {om_surf_start:.16e}",
+        0.8 * omega_orb
+    );
     let m_comp = 0.8 * MSUN;
     let osep = 5.1 * RSUN;
     let ecc = 0.2;
