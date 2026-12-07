@@ -12,4 +12,5 @@ mod gensr_ode;
 mod gensr_oracle;
 mod kiner_oracle;
 mod modes_parity;
+mod solver_oracle;
 mod taps_parity;

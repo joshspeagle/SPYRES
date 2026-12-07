@@ -392,8 +392,9 @@ pub(crate) fn eval_profile_scalar_with_extras(
         "log_dr" => MesaCellValue::Float(safe_log10(dr)),
         "dlogR" => MesaCellValue::Float(
             (if k + 1 == nz {
+                // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0xba19: operand order per `maxsd`/`minsd` (#1301).
                 model.ln_r[k]
-                    - spyres_math::log(f_max_mesa(1.0, model.r_center))
+                    - spyres_math::log(f_max_mesa(model.r_center, 1.0))
             } else {
                 model.ln_r[k] - model.ln_r[k + 1]
             }) / LN10,
@@ -727,6 +728,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
         }
         "brunt_N" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0x17e7: operand order per `maxsd`/`minsd` (#1301).
                 f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
             } else {
                 0.0
@@ -734,6 +736,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
         }
         "brunt_frequency" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0x1a49: operand order per `maxsd`/`minsd` (#1301).
                 (SECDAY / TWO_PI) * f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
             } else {
                 0.0
@@ -741,6 +744,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
         }
         "log_brunt_nu" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0x17e7: operand order per `maxsd`/`minsd` (#1301).
                 safe_log10(
                     (1.0e6 / TWO_PI)
                         * f_max_mesa(0.0, model.brunt_n2[k]).sqrt(),

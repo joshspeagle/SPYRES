@@ -212,7 +212,11 @@ pub fn check_adjust_net(
     let mut new_species = 0_usize;
     let mut have_new_isos = false;
     let log10_max_x = |i: usize| -> f64 {
-        spyres_math::log10(f64::max(1.0e-199, max_x_for_species[i]))
+        // MESA 26.4.1 object __adjust_net_MOD_check_adjust_net+0x1900: operand order per `maxsd`/`minsd` (#1301).
+        spyres_math::log10(spyres_math::f_max_mesa(
+            1.0e-199,
+            max_x_for_species[i],
+        ))
     };
     for z in 0..=MAX_EL_Z {
         if min_n[z] < 0 || max_n[z] < min_n[z] {

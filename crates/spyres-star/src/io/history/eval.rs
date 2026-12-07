@@ -553,7 +553,8 @@ fn eval_scalar_column(
         ),
         "surf_num_c12_div_num_o16" => MesaCellValue::Float(
             (16.0 / 12.0) * surface_avg_x_by_name(model, "c12")
-                / f_max_mesa(1.0e-99, surface_avg_x_by_name(model, "o16")),
+                // MESA 26.4.1 object __history_MOD_history_getval.constprop.0.isra.0+0x58db: operand order per `maxsd`/`minsd` (#1301).
+                / f_max_mesa(surface_avg_x_by_name(model, "o16"), 1.0e-99),
         ),
         "conv_mx1_top" => MesaCellValue::Float(ctx.mix.conv_mx_q[0]),
         "conv_mx1_bot" => MesaCellValue::Float(ctx.mix.conv_mx_q[1]),
@@ -2448,7 +2449,11 @@ pub(super) fn eval_colors_for_model(
             write_csv,
         )
         .map_err(|e| match e {
-            ColorsError::IoError { .. } => StarError::IoError(e.to_string()),
+            ColorsError::IoError { .. }
+            | ColorsError::HistoryEvalFailed { is_io: true, .. }
+            | ColorsError::SyntheticCsvIo { .. } => {
+                StarError::IoError(e.to_string())
+            }
             other => StarError::InvalidInput(other.to_string()),
         })
 }

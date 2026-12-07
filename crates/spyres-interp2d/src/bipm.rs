@@ -11,8 +11,7 @@
 
 use crate::spline1d::splinck_db;
 use crate::Interp2dError;
-use spyres_interp1d::{interp_pm, interp_value};
-use spyres_utils::is_bad;
+use spyres_interp1d::{interp_pm, interp_value, Interp1dError};
 
 /// Constructs 2D piecewise-monotonic cubic spline coefficients along the `x`
 /// axis for each `y` slice (`interp_mkbipm_db`).
@@ -25,7 +24,8 @@ use spyres_utils::is_bad;
 /// # Errors
 ///
 /// Returns [`Interp2dError`] if `nx < 4`, `ny < 4`, `x` or `y` is not strictly
-/// ascending, or `z` has mismatched length or non-finite values.
+/// ascending, or `z` has mismatched length. Non-finite `z` values propagate via
+/// IEEE-754 arithmetic matching `interp_2d/private/bipm_db.f90:28-49` (`#1211`).
 pub fn interp_mkbipm_db(
     x: &[f64],
     y: &[f64],
@@ -53,9 +53,6 @@ pub fn interp_mkbipm_db(
             actual: z.len(),
         });
     }
-    if z.iter().any(|&v| is_bad(v)) {
-        return Err(Interp2dError::NonFiniteInput);
-    }
     splinck_db(x, 1.0e-3, "x")?;
     splinck_db(y, 1.0e-3, "y")?;
 
@@ -66,8 +63,16 @@ pub fn interp_mkbipm_db(
         for ix in 0..nx {
             x_vals[ix] = z[ix * ny + iy];
         }
-        let c_x =
-            interp_pm(x, &x_vals).map_err(|_| Interp2dError::NonFiniteInput)?;
+        let c_x = interp_pm(x, &x_vals).map_err(|err| match err {
+            Interp1dError::NonMonotonicGrid { .. } => {
+                Interp2dError::NonAscendingGrid { axis: "x" }
+            }
+            _ => Interp2dError::InsufficientPoints {
+                axis: "x",
+                min_points: 4,
+                actual: nx,
+            },
+        })?;
         for ix in 0..nx {
             coeffs[ix * ny + iy] = c_x[ix];
         }
@@ -81,8 +86,11 @@ pub fn interp_mkbipm_db(
 ///
 /// # Errors
 ///
-/// Returns [`Interp2dError`] if `(xget, yget)` lies outside the grid or inputs
-/// are invalid.
+/// Returns [`Interp2dError`] if `(xget, yget)` is non-finite or outside
+/// `[x[0], x[nx - 1]) x [y[0], y[ny - 1])` (`OutOfRange`, matching
+/// `num/public/num_binary_search.dek:57-88` and `bipm_db.f90:77-86`), or if
+/// grid/coefficient shapes are invalid. Non-finite `coeffs` entries propagate
+/// via IEEE-754 arithmetic (`#1211`).
 pub fn interp_evbipm_db(
     xget: f64,
     yget: f64,
@@ -112,18 +120,15 @@ pub fn interp_evbipm_db(
             actual: coeffs.len(),
         });
     }
-    if is_bad(xget) || is_bad(yget) {
-        return Err(Interp2dError::NonFiniteInput);
-    }
     splinck_db(x, 1.0e-3, "x")?;
     splinck_db(y, 1.0e-3, "y")?;
-    if xget < x[0] || xget >= x[nx - 1] {
+    if !(xget >= x[0] && xget < x[nx - 1]) {
         return Err(Interp2dError::OutOfRange {
             axis: "x",
             value: xget,
         });
     }
-    if yget < y[0] || yget >= y[ny - 1] {
+    if !(yget >= y[0] && yget < y[ny - 1]) {
         return Err(Interp2dError::OutOfRange {
             axis: "y",
             value: yget,
@@ -156,8 +161,15 @@ pub fn interp_evbipm_db(
         ff[k] = c[0] + dx * (c[1] + dx * (c[2] + dx * c[3]));
     }
 
-    let y_coeffs =
-        interp_pm(&ys, &ff).map_err(|_| Interp2dError::NonFiniteInput)?;
-    interp_value(&ys, &y_coeffs, yget)
-        .map_err(|_| Interp2dError::NonFiniteInput)
+    let map_pm_err = |err: Interp1dError| match err {
+        Interp1dError::NonMonotonicGrid { .. } => {
+            Interp2dError::NonAscendingGrid { axis: "y" }
+        }
+        _ => Interp2dError::OutOfRange {
+            axis: "y",
+            value: yget,
+        },
+    };
+    let y_coeffs = interp_pm(&ys, &ff).map_err(map_pm_err)?;
+    interp_value(&ys, &y_coeffs, yget).map_err(map_pm_err)
 }

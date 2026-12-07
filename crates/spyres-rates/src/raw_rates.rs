@@ -344,6 +344,42 @@ pub fn eval_reaction_raw_with_overrides<S: std::hash::BuildHasher>(
     overrides: &HashMap<String, Arc<RateTable1D>, S>,
     reverse_name: Option<&str>,
 ) -> Result<f64, RatesError> {
+    eval_reaction_raw_with_table_policy(
+        cat,
+        info,
+        temp,
+        tf,
+        true,
+        overrides,
+        reverse_name,
+    )
+}
+
+/// Evaluates `set_raw_rate` with both special rate overrides and the MESA
+/// `rate_list.txt` replacement rule (`rates/private/rates_initialize.f90:536-552`
+/// and `rates/private/raw_rates.f90:84-118,748-771`).
+///
+/// When `use_default_rate_tables` is `false` (a case-local `rate_list.txt`
+/// replaced the default table list), any `op_code == 1` reaction omitted from
+/// `overrides` (and not reverse-derived via `reverse_name`) has
+/// `use_rate_table = false` upstream and falls through to `do_default` REACLIB
+/// evaluation. If the reaction is absent from REACLIB (e.g., `r_al26-1_to_al26-2`,
+/// `r_al26-2_to_al26-1`, `r1..r9`), upstream `do_jina_reaclib` shadows `ierr` and
+/// returns uninitialized stack memory (`rates/private/raw_rates.f90:1083-1093`);
+/// SPYRES returns [`RatesError::UnknownReaction`] (`#169`, `#896`, `#1300`).
+///
+/// # Errors
+/// Returns [`RatesError`] when table evaluation fails, detailed balance is
+/// requested from a reverse-only table, or the fallback REACLIB lookup fails.
+pub fn eval_reaction_raw_with_table_policy<S: std::hash::BuildHasher>(
+    cat: &RatesCatalog,
+    info: &ReactionInfo,
+    temp: f64,
+    tf: &TFactors,
+    use_default_rate_tables: bool,
+    overrides: &HashMap<String, Arc<RateTable1D>, S>,
+    reverse_name: Option<&str>,
+) -> Result<f64, RatesError> {
     if let Some(tbl) = overrides.get(&info.name) {
         return Ok(tbl.eval(temp)?.0);
     }
@@ -374,7 +410,32 @@ pub fn eval_reaction_raw_with_overrides<S: std::hash::BuildHasher>(
             return Ok(inv_lambda * fr_table);
         }
     }
+    if !use_default_rate_tables && info.op_code == 1 {
+        return eval_reaclib_with_cat(cat, &info.name, tf.t9, false)
+            .map(|(f, _, _, _)| f)
+            .map_err(|_| {
+                RatesError::UnknownReaction(format!(
+                    "unlisted default table reaction '{}' under local rate_list.txt is absent from REACLIB; upstream do_jina_reaclib (rates/private/raw_rates.f90:1083-1093) shadows ierr and returns uninitialized stack memory (#169, #896, #1300)",
+                    info.name
+                ))
+            });
+    }
     eval_reaction_raw(cat, info, temp, tf)
+}
+
+#[inline]
+pub(crate) fn check_valid_rate_pair(
+    info: &ReactionInfo,
+    fr: f64,
+    rr: f64,
+) -> Result<(), RatesError> {
+    if fr < 0.0 || rr < 0.0 || fr == MISSING_VALUE || rr == MISSING_VALUE {
+        return Err(RatesError::InvalidTableData(format!(
+            "invalid or missing raw rate for '{}' (op_code {}): fr={fr}, rr={rr}",
+            info.name, info.op_code
+        )));
+    }
+    Ok(())
 }
 
 /// Evaluates `set_raw_rate` for a [`ReactionInfo`] entry given [`RatesCatalog`]
@@ -383,7 +444,7 @@ pub fn eval_reaction_raw_with_overrides<S: std::hash::BuildHasher>(
 /// # Errors
 /// Returns [`RatesError::UnknownReaction`] if a required REACLIB handle, rate
 /// table, or `op_code` is missing/unsupported, or [`RatesError::InvalidTableData`]
-/// if rate-table interpolation fails.
+/// if rate-table interpolation fails or `eval_raw_rate` rejects negative/`MISSING_VALUE` outputs.
 pub fn eval_reaction_raw(
     cat: &RatesCatalog,
     info: &ReactionInfo,
@@ -402,31 +463,25 @@ pub fn eval_reaction_raw(
         2 => Ok(-1.0),
         3..=28 => {
             let (fr, rr) = eval_analytic_rate(info.op_code, tf);
-            if fr < 0.0
-                || rr < 0.0
-                || fr == MISSING_VALUE
-                || rr == MISSING_VALUE
-            {
-                return Err(RatesError::InvalidTableData(format!(
-                    "invalid or missing raw rate for '{}' (op_code {}): fr={fr}, rr={rr}",
-                    info.name, info.op_code
-                )));
-            }
+            check_valid_rate_pair(info, fr, rr)?;
             Ok(if info.is_reverse { rr } else { fr })
         }
         29 => {
-            let (f, _, r, _) =
+            let (fr, _, rr, _) =
                 eval_reaclib_with_cat(cat, &info.target_handle, tf.t9, true)?;
-            Ok(if info.is_reverse { r } else { f })
+            check_valid_rate_pair(info, fr, rr)?;
+            Ok(if info.is_reverse { rr } else { fr })
         }
         30 => {
             let (fr1, _, _, _) =
                 eval_reaclib_with_cat(cat, "r_fe54_ag_ni58", tf.t9, true)?;
             let (_, _, fr2, _) =
                 eval_reaclib_with_cat(cat, "r_ni57_na_fe54", tf.t9, true)?;
-            let (fr3, _, _, _) =
+            let (fr3, _, rr3, _) =
                 eval_reaclib_with_cat(cat, "r_fe54_ap_co57", tf.t9, true)?;
-            Ok(fr1 + fr2 + fr3)
+            let fr = fr1 + fr2 + fr3;
+            check_valid_rate_pair(info, fr, rr3)?;
+            Ok(fr)
         }
         31 => {
             let (f1, _, r1, _) = eval_reaclib_with_cat(
@@ -437,7 +492,10 @@ pub fn eval_reaction_raw(
             )?;
             let (f2, _, r2, _) =
                 eval_reaclib_with_cat(cat, "r_o16_o16_to_h1_p31", tf.t9, true)?;
-            Ok(if info.is_reverse { r1 + r2 } else { f1 + f2 })
+            let fr = f1 + f2;
+            let rr = r1 + r2;
+            check_valid_rate_pair(info, fr, rr)?;
+            Ok(if info.is_reverse { rr } else { fr })
         }
         other => Err(RatesError::UnknownReaction(format!(
             "{} (unsupported raw rate op_code {other})",

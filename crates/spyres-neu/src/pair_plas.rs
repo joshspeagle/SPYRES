@@ -243,7 +243,8 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
         let arg = 4.5 * xnum + 0.9;
         let p_b1 = 0.3 * exp(-powi(arg, 2));
         let p_b2 = -p_b1 * 2.0 * arg * 4.5;
-        let c_val = (xden - 1.6 + 1.25 * xnum).min(0.0);
+        // MESA 26.4.1 object __mod_neu_MOD_plas_neu+0x642: `minsd` operand order (#1301).
+        let c_val = spyres_math::f_min_mesa(xden - 1.6 + 1.25 * xnum, 0.0);
         let (dumdt, dumdd, dumda, dumdz) = if c_val == 0.0 {
             (0.0, 0.0, 0.0, 0.0)
         } else {

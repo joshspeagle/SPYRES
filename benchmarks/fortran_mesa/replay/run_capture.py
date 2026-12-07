@@ -315,6 +315,12 @@ def main() -> None:
     )
     parser.add_argument("--state-snap-skip", type=int, default=0)
     parser.add_argument(
+        "--state-only",
+        default=None,
+        help="Comma list of wrapped routines that record (e.g. "
+        "SWITCH_TO_RADIATIVE); the others in the overlay stay silent.",
+    )
+    parser.add_argument(
         "--omp-threads",
         type=int,
         default=None,
@@ -350,6 +356,8 @@ def main() -> None:
     if args.state_snap:
         extra_env[f"{state_patch.MARKER}_SNAP"] = str(args.state_snap)
         extra_env[f"{state_patch.MARKER}_SNAP_SKIP"] = str(args.state_snap_skip)
+    if args.state_only:
+        extra_env[f"{state_patch.MARKER}_ONLY"] = args.state_only.upper()
     meta = run_stepdumps.build_meta(mesa_dir, env)
     work = scratch / "cases"
     work.mkdir(parents=True, exist_ok=True)

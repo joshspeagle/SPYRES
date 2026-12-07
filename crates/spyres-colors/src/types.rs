@@ -14,6 +14,7 @@ pub trait RealScalar:
     Copy
     + Clone
     + Debug
+    + core::ops::Neg<Output = Self>
     + Add<Output = Self>
     + Sub<Output = Self>
     + Mul<Output = Self>
@@ -163,6 +164,27 @@ pub enum ColorsError {
         /// Detailed validation message.
         detail: String,
     },
+    /// Synthetic SED CSV write failed; carries MESA's `huge(1.0_dp)` fallback
+    /// return value alongside path and OS error (`synthetic.f90:84-88`, `#1156`).
+    SyntheticCsvIo {
+        /// Fallback magnitude (`f64::MAX`) returned by MESA on CSV open failure.
+        fallback_mag: f64,
+        /// Path that failed to open or write.
+        path: String,
+        /// Underlying OS/I/O error description.
+        detail: String,
+    },
+    /// History evaluation encountered an error (`ierr = 1`) such as
+    /// `t_eff < 0` or CSV write failure while still populating fallback
+    /// history outputs (`colors_history.f90:140-144`, `#1156`).
+    HistoryEvalFailed {
+        /// Populated history values (filter magnitudes set to `-1.0`).
+        output: Box<crate::loader::ColorsEvalOutput>,
+        /// Whether the failure originated from CSV filesystem I/O.
+        is_io: bool,
+        /// Human-readable reason.
+        reason: String,
+    },
 }
 
 impl core::fmt::Display for ColorsError {
@@ -197,6 +219,12 @@ impl core::fmt::Display for ColorsError {
             }
             Self::InvalidControl { name, detail } => {
                 write!(f, "invalid '&colors::{name}': {detail}")
+            }
+            Self::SyntheticCsvIo { path, detail, .. } => {
+                write!(f, "colors SED CSV I/O error at '{path}': {detail}")
+            }
+            Self::HistoryEvalFailed { reason, .. } => {
+                write!(f, "colors history evaluation failed: {reason}")
             }
         }
     }
