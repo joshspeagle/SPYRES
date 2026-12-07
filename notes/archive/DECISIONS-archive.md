@@ -235,3 +235,13 @@ Entries moved out of [`../DECISIONS.md`](../DECISIONS.md) because they are super
 - **Alternatives Rejected**:
   - *Reading MESA's cache*: a second input path that could go stale.
   - *Writing it*: a 1.36 GB side effect in the data or bundle directory.
+
+---
+
+## DECISIONS #98: An Unknown `op_mono_method` Is Rejected When the Inlist Is Read, Not Only Where Upstream Dispatches on It (`#286`)
+
+- **Date**: 2026-11-30 (lane A)
+- **Decision**: `&controls::op_mono_method` must be `'hu'` or `'mombarg'` when the inlist is read; any other value is an `InvalidInput` error then. Upstream copies the string unchecked and stops with "Invalid argument for op_mono_method." only where it dispatches on it (`star/private/kap_support.f90:442-444`, `star/private/diffusion_procs.f90:1160-1162`), which happens only when OP mono is active.
+- **Why**: an unknown option string must fail loudly (`#147`). The only runs that differ are ones with an invalid method and OP mono inactive, which MESA runs and FlexMESA rejects; no test case sets an invalid method, and in every run that reaches the dispatch both stop.
+- **Alternatives Rejected**:
+  - *Store the string and error only at the dispatch points*: matches upstream's timing exactly, but leaves a typo in an inactive control silently accepted.

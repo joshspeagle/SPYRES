@@ -52,7 +52,7 @@ fn remesh_for_rsp2_initial_setvars_preserves_upstream_skipped_fields() {
     let half_cgrav = 0.5 * spyres_const::STANDARD_CGRAV;
     model.cgrav[..nz].fill(half_cgrav);
     model.eps_nuc[k] = 1234.5;
-    model.non_nuc_neu[k] = 7.75e-3;
+    model.non_nuc_neu[k] = -7.75e-3;
     model.aux.irradiation_heat[k] = 42.25;
     model.omega[k] = 1.25e-4;
     model.aux.i_rot[k] = 3.5e18;
@@ -87,7 +87,12 @@ fn remesh_for_rsp2_initial_setvars_preserves_upstream_skipped_fields() {
     assert!(format!("{err}").contains("T_anchor"), "{err}");
 
     assert_eq!(model.eps_nuc[k].to_bits(), 1234.5_f64.to_bits());
-    assert_eq!(model.non_nuc_neu[k].to_bits(), 7.75e-3_f64.to_bits());
+    // Upstream `remesh_for_RSP2` passes `skip_neu = .true., skip_kap = .false.`
+    // (`hydro_rsp2_support.f90:104-105`), and `do1_neu_kap` ignores `skip_neu`
+    // whenever `!skip_kap` (`star/private/micro.f90:104-105, 221-236`), so
+    // `non_nuc_neu` is re-evaluated rather than preserving the negative sentinel.
+    assert_ne!(model.non_nuc_neu[k].to_bits(), (-7.75e-3_f64).to_bits());
+    assert!(model.non_nuc_neu[k] >= 0.0);
     assert_eq!(model.cgrav[k].to_bits(), half_cgrav.to_bits());
     assert_eq!(model.aux.irradiation_heat[k].to_bits(), 42.25_f64.to_bits());
     assert_eq!(model.omega[k].to_bits(), 1.25e-4_f64.to_bits());

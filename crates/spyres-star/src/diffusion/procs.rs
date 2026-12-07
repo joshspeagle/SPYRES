@@ -1166,9 +1166,9 @@ pub fn setup_struct_info(
     }
 
     // `diffusion_procs.f90:1141-1163`: `calc_g_rad_mombarg` (not ported,
-    // #286) or `calc_g_rad_hu`. An unknown `op_mono_method` is rejected when
-    // the inlist is read.
-    match op_mono.op_mono_method {
+    // #286) or `calc_g_rad_hu`. An unknown `op_mono_method` fails at dispatch
+    // (`diffusion_procs.f90:1160-1163`, `#1199`).
+    match op_mono.method()? {
         crate::controls::op_mono::OpMonoMethod::Mombarg => Err(
             crate::micro::op_mono::calc_g_rad_not_ported(op_mono, kmax + 1),
         ),

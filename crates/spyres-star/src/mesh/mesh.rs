@@ -354,13 +354,8 @@ impl StarModel {
         } else {
             let dq_m1 = self.dq[k - 1];
             let dq_00 = self.dq[k];
-            let denom = dq_m1 + dq_00;
-            if denom > 0.0 {
-                let alfa = dq_m1 / denom;
-                (alfa, 1.0 - alfa)
-            } else {
-                (0.5, 0.5)
-            }
+            let alfa = dq_m1 / (dq_m1 + dq_00);
+            (alfa, 1.0 - alfa)
         }
     }
 

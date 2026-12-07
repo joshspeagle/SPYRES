@@ -157,8 +157,6 @@ pub struct StarControls {
     /// Lower clamp on Rosseland opacity (`opacity_min`, `<= 0` disables; `-1.0` default).
     #[serde(default = "default_neg_one")]
     pub opacity_min: f64,
-    /// Minimum temperature for thermal neutrino evaluation ($\mathrm{K}$).
-    pub min_t_for_neu: f64,
     /// Thermal neutrino multiplicative factor (`1.0`).
     pub non_nuc_neu_factor: f64,
     /// Maximum $\log_{10}(T/\mathrm{K})$ above which network $T$ is clipped (`max_logT_for_net`).
@@ -244,8 +242,6 @@ pub struct StarControls {
     /// `star/defaults/controls.defaults:712`).
     #[serde(default)]
     pub fgong_zero_a_inside_r: f64,
-    /// Whether to use the $\nabla \ln \mu_X$ form for Brunt $B$.
-    pub use_brunt_gradmux_form: bool,
     /// Energy equation form (`EnergyEqnOption::Dedt` default).
     pub energy_eqn_option: EnergyEqnOption,
     /// Use the `eps_grav` form of the energy equation while relaxing
