@@ -15,7 +15,8 @@ use spyres_adipls::{
     ADIPLS_DEFAULT_EPSUFL, IVARMD,
 };
 use spyres_adipls::{
-    cont_rcore, reset_nfit_after_truncation, rhsnrm, stcvzb, RhsnrmMesh,
+    cont_rcore, delta2, reset_nfit_after_truncation, rhsnrm, stcvzb,
+    Delta2State, RhsnrmMesh,
 };
 use spyres_const::STANDARD_CGRAV;
 use spyres_math::{cos, sin};
@@ -1025,6 +1026,107 @@ impl SigoutHandler for ModeCollector {
             .push((args.iord, args.sig, args.isolcv, args.isigcv));
         Ok(())
     }
+}
+
+/// Handler standing in for `sigout`: records the `f3int` state it is given
+/// and leaves a different one behind by running `delta2` on it, the way
+/// `rotker` does upstream (`delta2.d.f:21`, `#1320`).
+#[derive(Default)]
+struct F3intProbe {
+    installed: Vec<Delta2State>,
+    current: Option<Delta2State>,
+}
+
+impl SigoutHandler for F3intProbe {
+    fn on_sigout(
+        &mut self,
+        _args: &mut SigoutArgs<'_>,
+    ) -> Result<(), AdiplsError> {
+        Ok(())
+    }
+
+    fn install_delta2(&mut self, state: Delta2State) {
+        self.installed.push(state.clone());
+        self.current = Some(state);
+    }
+
+    #[allow(clippy::items_after_statements, clippy::cast_precision_loss)]
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        const NN: usize = 6;
+        let mut state = self.current.take()?;
+        let x: Vec<f64> = (0..NN).map(|n| 0.2 * (n as f64 + 1.0)).collect();
+        let y: Vec<f64> = (0..2 * NN).map(|k| 0.3 + 0.1 * k as f64).collect();
+        let aa: Vec<f64> = (0..5 * NN).map(|k| 1.0 + 0.05 * k as f64).collect();
+        let om = vec![0.7_f64; NN];
+        let mut cs = [0.0_f64; 50];
+        cs[1] = 1.989e33;
+        cs[2] = 6.96e10;
+        cs[19] = 2.2;
+        let _ =
+            delta2(&cs, 0.7, &x, &y, &y, &aa, &om, 2, 5, NN, 2.0, &mut state);
+        Some(state)
+    }
+}
+
+#[test]
+fn delta2_f3int_carries_from_one_adipls_call_to_the_next() {
+    // Upstream's `f3int` is process-wide static (`delta2.d.f:21`, `#1320`),
+    // so the second `adipls` call of one solver must see what the first left.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let mut probe = F3intProbe::default();
+    for _ in 0..3 {
+        let mut recorder = TapRecorder::new();
+        solver
+            .run_call_with_hooks(
+                &controls,
+                &x,
+                &aa,
+                data,
+                &mut recorder,
+                &mut probe,
+            )
+            .unwrap();
+    }
+    assert_eq!(probe.installed.len(), 3);
+    assert_eq!(probe.installed[0], Delta2State::default());
+    assert_ne!(probe.installed[1], probe.installed[0]);
+    assert_ne!(probe.installed[2], probe.installed[1]);
+
+    // A second solver starts from zeros: the state belongs to the solver.
+    let other = AdiplsSolver::new(input);
+    let mut probe2 = F3intProbe::default();
+    let mut recorder = TapRecorder::new();
+    other
+        .run_call_with_hooks(
+            &controls,
+            &x,
+            &aa,
+            data,
+            &mut recorder,
+            &mut probe2,
+        )
+        .unwrap();
+    assert_eq!(probe2.installed[0], Delta2State::default());
 }
 
 #[test]

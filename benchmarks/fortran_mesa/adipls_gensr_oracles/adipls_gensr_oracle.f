@@ -392,6 +392,30 @@ c with x(1) > 0 and then x(1) = 0 (nc = 1 and nc = 2, :2234-2237)
       call tcase(iout,'TR7',xt,yt,yrt,aag,10,1,2.d0,0.1d0)
       call tcase(iout,'TR8',xt,yt,yrt,aag,10,2,0.d0,0.1d0)
       call isweep(iout)
+c lir with -0 mesh values at four adjacent points: the linear path
+c (lir.d.f:83 label 21) sums two -0 products and stores +0 over the -0;
+c the cubic path (label 18) starts its sum at +0, so it gives +0 anyway
+      do i=5,12
+        yi(i)=-zr
+      end do
+      call orec(iout,'LZ_Y',yi,24)
+      do ic=1,2
+        z=0.5d0*(zi(4)+zi(5))
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        if(ic.eq.1) then
+          call lir1(z,zi,yo,yi,2,2,8,1,inter)
+        else
+          call lir(z,zi,yo,yi,2,2,8,1,inter)
+        end if
+        scq(1)=z
+        scq(2)=1
+        scq(3)=8
+        scq(4)=inter
+        scq(5)=ic
+        call orec(iout,'LZ_C',scq,5)
+        call orec(iout,'LZ_O',yo,2)
+      end do
       close(iout)
       end
 c
@@ -7876,6 +7900,36 @@ c  equal end points.
         sc(5)=im
         call orec(iout,'LU_C',sc,5)
         call orec(iout,'LU_O',yo,2)
+      end do
+c  lirt with -0 mesh values: cubic on the ten-point mesh (label 18
+c  starts its sum at +0) and linear on a three-point mesh (label 21 sums
+c  two -0 products); both store +0, as does z on a mesh point
+      zr0=0.d0
+      do ic=1,3
+        if(ic.eq.2) then
+          nt=3
+          zi(1)=0.1d0
+          zi(2)=0.4d0
+          zi(3)=0.9d0
+        end if
+        do i=1,2*nt
+          yi(i)=-zr0
+        end do
+        z=0.5d0*(zi(4)+zi(5))
+        if(ic.eq.2) z=0.25d0
+        if(ic.eq.3) z=zi(2)
+        call orec(iout,'LW_Z',zi,nt)
+        call orec(iout,'LW_Y',yi,2*nt)
+        yo(1)=-5.d0
+        yo(2)=-6.d0
+        call lirt(z,zi,yo,yi,2,2,nt,1,inter)
+        sc(1)=z
+        sc(2)=1
+        sc(3)=nt
+        sc(4)=inter
+        sc(5)=ic
+        call orec(iout,'LW_C',sc,5)
+        call orec(iout,'LW_O',yo,2)
       end do
 c  set_rotation: rotation rate read from a file named on unit istdin
       do n=1,8

@@ -236,6 +236,26 @@ fn leq_aramax_vinta_danorm_lir_match_mesa_libadipls_bit_for_bit(rec: &Rec) {
             &rec["LV_C"][k][3..4],
         );
     }
+
+    // -0 mesh values: the linear path (lir.d.f label 21) stores +0 over a
+    // -0 sum; the cubic path (label 18) starts its sum at +0 and gives +0
+    let yz = fv(rec, "LZ_Y");
+    assert_eq!(rec["LZ_C"].len(), 2);
+    for k in 0..2 {
+        let c = row(rec, "LZ_C", k);
+        let mut yo = [-5.0_f64, -6.0];
+        let inter = if k == 0 {
+            lir1(c[0], &zi, &mut yo, &yz, 2, 2, 8, 1, &mut st)
+        } else {
+            lir(c[0], &zi, &mut yo, &yz, 2, 2, 8, 1, &mut st)
+        };
+        same(&format!("lir -0 mesh {k}"), &yo, &rec["LZ_O"][k]);
+        same(
+            &format!("lir -0 mesh inter {k}"),
+            &[f64::from(inter)],
+            &rec["LZ_C"][k][3..4],
+        );
+    }
 }
 
 fn derivk_and_vintk_match_mesa_libadipls_bit_for_bit(rec: &Rec) {
@@ -1203,6 +1223,33 @@ fn small_solver_routines_match_mesa_libadipls(rec: &Rec) {
             &format!("lirt err-exit {k} inter"),
             &[f64::from(inter)],
             &rec["LU_C"][k][3..4],
+        );
+    }
+
+    // -0 mesh values: lirt's cubic (label 18), linear (label 21) and
+    // on-mesh (label 6) paths
+    assert_eq!(rec["LW_C"].len(), 3);
+    for k in 0..3 {
+        let c = row(rec, "LW_C", k);
+        let mesh = row(rec, "LW_Z", k);
+        let yv = row(rec, "LW_Y", k);
+        let mut yo = [-5.0_f64, -6.0];
+        let inter = lirt(
+            c[0],
+            &mesh,
+            &mut yo,
+            &yv,
+            2,
+            2,
+            c[2] as usize,
+            c[1] as i32,
+            &mut st,
+        );
+        same(&format!("lirt -0 mesh {k} y"), &yo, &rec["LW_O"][k]);
+        same(
+            &format!("lirt -0 mesh {k} inter"),
+            &[f64::from(inter)],
+            &rec["LW_C"][k][3..4],
         );
     }
 

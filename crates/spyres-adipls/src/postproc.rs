@@ -964,7 +964,8 @@ pub struct SigoutState {
     pub varfrq_cache: VarfrqCache,
     /// Rotational splitting buffer (`common/crot_split/`).
     pub crot_split: CrotSplit,
-    /// Static `f3int` of `delta2` (`#1320`).
+    /// Static `f3int` of `delta2` (`#1320`), installed by the solver before
+    /// each call and taken back after it.
     pub delta2_state: Delta2State,
     /// Records written to `idsrkr` by `rotker`.
     pub rotker_records: Vec<RotkerRecord>,
@@ -1109,6 +1110,14 @@ impl SigoutHandler for DefaultSigoutHandler {
         args: &mut SigoutArgs<'_>,
     ) -> Result<(), AdiplsError> {
         sigout(args, &mut self.state)
+    }
+
+    fn install_delta2(&mut self, state: Delta2State) {
+        self.state.delta2_state = state;
+    }
+
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        Some(std::mem::take(&mut self.state.delta2_state))
     }
 }
 
