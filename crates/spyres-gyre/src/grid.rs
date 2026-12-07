@@ -56,13 +56,10 @@ impl Grid {
     /// `grid_t(gr_base, x_i, x_o)` (`grid_t_nest_`, `grid_m.fypp:125-165`).
     #[must_use]
     pub fn nest(gr_base: &Self, x_i: f64, x_o: f64) -> Self {
-        // MAX and MIN as the reference object compiles them
-        // (`grid_m.o` `grid_t_nest_` at `.text+0x7b2` `maxsd` and `+0x7ea`
-        // `minsd`, the base grid's value as source): the base value wins
-        // ties and NaN.
-        let (xb_i, xb_o) = (gr_base.x_i(), gr_base.x_o());
-        let x_i_ = if x_i > xb_i { x_i } else { xb_i };
-        let x_o_ = if x_o < xb_o { x_o } else { xb_o };
+        // MAX and MIN with the base grid value as the maxsd/minsd source
+        // (`grid_m.o` `grid_t_nest_` +0x7b2, +0x7ea).
+        let x_i_ = fmax(x_i, gr_base.x_i());
+        let x_o_ = fmin(x_o, gr_base.x_o());
         let pt_i = gr_base.pt_x(x_i_, false);
         let pt_o = gr_base.pt_x(x_o_, true);
         let mut pt = vec![pt_i];
@@ -208,25 +205,32 @@ impl Grid {
     }
 }
 
-/// Fortran `MAX(a, b)` for two reals as gfortran 15 compiles it at `-O2`
-/// (`a > b ? a : b` with the first argument kept on ties and NaN `b`).
+/// Fortran `MAX(a, b)` for two reals as the reference GYRE objects compile it
+/// (`maxsd` with `b` as the source operand: `a > b ? a : b`, so `b` wins ties,
+/// signed zeros and NaN in either argument). Read from `wave_m.o`
+/// (`wave_t_`, `x_ref`), `context_m.o` (`eps_*`), `freq_context_m.o`
+/// (`freq_scale_context_`), `mesa_file_m.o` (`init_mesa_model`),
+/// `evol_model_m.o` (`delta_g`), `ext_real_m.o` (`max_`) and
+/// `tidal_coeff_m.o` (`hansen_x`); `root_m.o` (`expand_bracket_c_`) and
+/// `deriv_m.o` (`deriv_r_`) use the other operand order and are handled at
+/// their sites.
 #[must_use]
 #[inline]
 pub fn fmax(a: f64, b: f64) -> f64 {
-    if b > a || a.is_nan() {
-        b
-    } else {
+    if a > b {
         a
+    } else {
+        b
     }
 }
 
-/// Fortran `MIN(a, b)` (counterpart of [`fmax`]).
+/// Fortran `MIN(a, b)` (`minsd`, `a < b ? a : b`; counterpart of [`fmax`]).
 #[must_use]
 #[inline]
 pub fn fmin(a: f64, b: f64) -> f64 {
-    if b < a || a.is_nan() {
-        b
-    } else {
+    if a < b {
         a
+    } else {
+        b
     }
 }
