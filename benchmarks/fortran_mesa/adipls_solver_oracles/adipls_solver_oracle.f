@@ -1,0 +1,344 @@
+c SPDX-License-Identifier: GPL-3.0-or-later
+c
+c adipls solver oracle driver (Issue #1301, #171).
+c
+c Links MESA 26.4.1's built libadipls.a and calls the library's own
+c setbcs on a table of cases, writing the inputs ("IN") and every
+c output ("OUT") as IEEE-754 binary64 hex records "<tag> <n> <hex>...".
+c Integers are written as binary64 values.
+c
+      subroutine orec(iout,tag,a,n)
+      implicit double precision(a-h,o-z)
+      character*(*) tag
+      dimension a(n)
+      write(iout,'(a,1x,i4)',advance='no') tag, n
+      do i=1,n
+        write(iout,'(1x,z16.16)',advance='no') a(i)
+      end do
+      write(iout,'(a)') ''
+      return
+      end
+c
+c
+      program adipls_solver_oracle
+      implicit double precision(a-h,o-z)
+      parameter(nn=12,iy=8,ncase=25)
+      dimension x(nn),y(iy,nn+1),inp(60),rin(60),rout(400),cf(20)
+      dimension cs(ncase,13)
+      common/rhsdat/ el,ell,alb,els,el1,sig,anres,perfac,data(8),
+     *  aa(10,nn)
+      common/bcsdat/ fctsbc, fcttbc, istsbc, ibotbc
+      common/cincnt/ xmnevn,xfit, fcnorm, eps, epssol, dsigmx, fsig,
+     *  dsigre,icow,iturpr,iplneq,iriche,nnwwin, moddet, itmax, irsevn,
+     *  nftmax,irsord,iekinr,itsord,imissl,imjssl,imstsl
+      common/cnrkbc/ cbc(4,4),cavc(4,4),cavs(4,4),isngbt,isngsf,ibcnrk,
+     *  nnq1,nnq2,idgnrk,ibotb1
+      common/csexpc/ y11, y13, y21, y23, y31, y33, y41, y43,
+     *  yt11, yt13, yt21, yt23, yt31, yt33, yt41, yt43,
+     *  yt241, yt243, ytt41, ytt43
+      common/cdgsbr/ kdgbcs
+      common/cstdio/ istdin, istdou, istdpr, istder
+      dimension csr(50), cl(13), sgo(4)
+      common/cprcns/ epsprc,epsufl,epsofl,eprufl
+      common/ccgrav/ cgrav
+      common/cwindw/ eltrw1, eltrw2, sgtrw1, sgtrw2
+      common/cmdtst/ iordtr,icaswn, sigwn1, sigwn2, frqwn1, frqwn2,
+     *  iorwn1, iorwn2, frlwn1, frlwn2
+      character*256 out_path
+c case table: el nibc ibotbc istnrk ig ii icncbc istsb1 data7 anres
+c             icow aamode isig
+      data (cs(1,j),j=1,13)/2.d0,2,0,0,1,4,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(2,j),j=1,13)/2.d0,2,0,0,2,2,2,0,-1.d0,0.d0,0,0,0/
+      data (cs(3,j),j=1,13)/0.d0,2,0,0,1,2,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(4,j),j=1,13)/0.d0,2,0,1,1,2,1,0,-1.d0,0.d0,1,0,0/
+      data (cs(5,j),j=1,13)/3.d0,2,0,1,1,4,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(6,j),j=1,13)/1.d0,2,0,1,1,2,1,0,-1.d0,0.d0,0,0,0/
+      data (cs(7,j),j=1,13)/2.d0,5,0,0,1,4,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(8,j),j=1,13)/2.d0,5,1,0,1,4,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(9,j),j=1,13)/2.d0,5,2,0,1,4,1,0,-1.d0,0.d0,0,0,0/
+      data (cs(10,j),j=1,13)/2.d0,5,3,1,1,2,1,0,-1.d0,0.d0,0,0,0/
+      data (cs(11,j),j=1,13)/0.d0,5,0,0,1,2,1,1,-1.d0,0.d0,0,0,0/
+      data (cs(12,j),j=1,13)/2.d0,5,0,0,1,4,1,1,-1.d0,0.d0,0,1,0/
+      data (cs(13,j),j=1,13)/0.d0,5,2,0,1,2,1,0,-1.d0,0.d0,0,0,0/
+      data (cs(14,j),j=1,13)/2.d0,2,0,0,1,4,1,1,1.5d0,0.d0,0,0,0/
+      data (cs(15,j),j=1,13)/2.d0,2,0,0,2,4,1,1,1.5d0,1.d0,0,0,0/
+      data (cs(16,j),j=1,13)/2.d0,2,0,0,1,4,1,1,0.d0,0.d0,0,0,0/
+      data (cs(17,j),j=1,13)/0.d0,2,0,0,1,2,1,1,1.5d0,0.d0,0,0,0/
+      data (cs(18,j),j=1,13)/0.d0,2,0,0,1,2,1,1,0.d0,0.d0,0,0,0/
+      data (cs(19,j),j=1,13)/2.d0,2,0,1,1,4,1,1,1.5d0,0.d0,0,0,0/
+      data (cs(20,j),j=1,13)/2.d0,2,0,1,1,2,1,1,1.5d0,0.d0,0,0,0/
+      data (cs(21,j),j=1,13)/0.d0,2,0,1,1,2,1,1,1.5d0,0.d0,0,0,0/
+      data (cs(22,j),j=1,13)/2.d0,2,0,0,1,4,1,9,-1.d0,0.d0,0,0,0/
+      data (cs(23,j),j=1,13)/2.d0,2,0,0,1,4,1,1,-1.d0,0.d0,0,2,0/
+      data (cs(24,j),j=1,13)/0.d0,2,0,0,1,2,1,0,-1.d0,0.d0,0,0,0/
+      data (cs(25,j),j=1,13)/2.d0,5,0,0,2,4,2,1,-1.d0,0.d0,1,0,1/
+      istdpr=0
+      istdou=0
+      call get_command_argument(1, out_path)
+      iout=20
+      open(iout, file=trim(out_path), status='replace')
+      write(iout,'(a)') '# MESA r26.4.1 ADIPLS solver oracle output'//
+     *  ' (linked libadipls.a, #1301)'
+      do ic=1,ncase
+        el=cs(ic,1)
+        nibc=nint(cs(ic,2))
+        ibotbc=nint(cs(ic,3))
+        istnrk=nint(cs(ic,4))
+        ig=nint(cs(ic,5))
+        ii=nint(cs(ic,6))
+        icncbc=nint(cs(ic,7))
+        istsb1=nint(cs(ic,8))
+        an7=cs(ic,9)
+        anres=cs(ic,10)
+        icow=nint(cs(ic,11))
+        iamode=nint(cs(ic,12))
+        isig=nint(cs(ic,13))
+        ell=el*(el+1.d0)
+        els=sqrt(ell)
+        alb=0.6d0
+        el1=el-1.d0
+        sig=2.5d0
+        perfac=0.d0
+        fctsbc=0.3d0
+        fcttbc=0.4d0
+        istsbc=1
+        do j=1,8
+          data(j)=0.d0
+        end do
+        data(1)=1.d33
+        data(2)=7.d10
+        data(3)=1.d0
+        data(5)=0.35d0
+        data(6)=0.9d0
+        data(7)=an7
+        do n=1,nn
+          x(n)=dble(n-1)/dble(nn-1)
+          xx=x(n)
+          aa(1,n)=1.d0+xx*xx
+          aa(2,n)=0.5d0+0.2d0*xx
+          aa(3,n)=1.6d0+0.01d0*xx
+          aa(4,n)=0.3d0-0.2d0*xx
+          aa(5,n)=3.d0-2.5d0*xx*xx
+          aa(6,n)=1.d0
+          aa(7,n)=0.d0
+          aa(8,n)=0.d0
+          aa(9,n)=0.d0
+          aa(10,n)=1.d0+0.1d0*xx
+        end do
+        if(iamode.eq.1) then
+          do n=1,nn
+            aa(4,n)=20.d0
+          end do
+        else if(iamode.eq.2) then
+          aa(1,nn)=100.d0
+          aa(2,nn)=3.d0
+        end if
+        do j=1,iy
+          do n=1,nn+1
+            y(j,n)=0.d0
+          end do
+        end do
+        do i=1,4
+          do j=1,4
+            cbc(i,j)=0.d0
+            cavc(i,j)=0.d0
+            cavs(i,j)=0.d0
+          end do
+        end do
+        isngbt=0
+        isngsf=0
+        ibotb1=0
+        y11=0.d0
+        y13=0.d0
+        y21=0.d0
+        y23=0.d0
+        y31=0.d0
+        y33=0.d0
+        y41=0.d0
+        y43=0.d0
+        yt11=0.d0
+        yt13=0.d0
+        yt21=0.d0
+        yt23=0.d0
+        yt31=0.d0
+        yt33=0.d0
+        yt41=0.d0
+        yt43=0.d0
+        yt241=0.d0
+        yt243=0.d0
+        ytt41=0.d0
+        ytt43=0.d0
+        kdgbcs=0
+        nd=0
+        ny=0
+c inputs record: el ell alb els sig anres data(1:8) nibc ibotbc istnrk
+c ig ii icncbc istsb1 icow fctsbc fcttbc isig  (25 values)
+        rin(1)=el
+        rin(2)=ell
+        rin(3)=alb
+        rin(4)=els
+        rin(5)=sig
+        rin(6)=anres
+        do j=1,8
+          rin(6+j)=data(j)
+        end do
+        rin(15)=nibc
+        rin(16)=ibotbc
+        rin(17)=istnrk
+        rin(18)=ig
+        rin(19)=ii
+        rin(20)=icncbc
+        rin(21)=istsb1
+        rin(22)=icow
+        rin(23)=fctsbc
+        rin(24)=fcttbc
+        rin(25)=isig
+        call orec(iout,'IN',rin,25)
+        call orec(iout,'AA',aa,10*nn)
+        call setbcs(x,y,iy,nn,nibc,icncbc,istsb1,ii,ig,nd,ny,isig,
+     *    istnrk)
+        call orec(iout,'Y',y,iy*(nn+1))
+        rout(1)=nd
+        rout(2)=ny
+        rout(3)=istsb1
+        rout(4)=kdgbcs
+        rout(5)=ibotbc
+        rout(6)=isngbt
+        rout(7)=isngsf
+        rout(8)=ibotb1
+        call orec(iout,'S',rout,8)
+        call orec(iout,'CBC',cbc,16)
+        call orec(iout,'CAVC',cavc,16)
+        call orec(iout,'CAVS',cavs,16)
+        cf(1)=y11
+        cf(2)=y13
+        cf(3)=y21
+        cf(4)=y23
+        cf(5)=y31
+        cf(6)=y33
+        cf(7)=y41
+        cf(8)=y43
+        cf(9)=yt11
+        cf(10)=yt13
+        cf(11)=yt21
+        cf(12)=yt23
+        cf(13)=yt31
+        cf(14)=yt33
+        cf(15)=yt41
+        cf(16)=yt43
+        cf(17)=yt241
+        cf(18)=yt243
+        cf(19)=ytt41
+        cf(20)=ytt43
+        call orec(iout,'CSX',cf,20)
+      end do
+c signew: summary file on unit 30, sequential calls
+      epsprc=1.d-13
+      epsufl=1.d-37
+      epsofl=1.d0/epsufl
+      eprufl=sqrt(epsufl)
+      cgrav=6.67428d-8
+      data(1)=1.989d33
+      data(2)=6.957d10
+      open(30,file='signew_summary.bin',form='unformatted',
+     *  status='replace')
+      nrec=8
+      do ir=1,nrec
+        do j=1,50
+          csr(j)=0.d0
+        end do
+        csr(2)=2.d0
+        csr(25)=1.d0
+        if(ir.eq.1) then
+          csr(2)=0.5d0
+        else if(ir.le.4) then
+          csr(18)=0.d0
+          csr(19)=dble(ir-1)
+          csr(20)=1.1d0*(ir-1)+0.2d0*(ir-1)**2
+        else if(ir.le.7) then
+          csr(18)=1.d0
+          csr(19)=dble(ir-4)
+          csr(20)=1.7d0*(ir-4)+0.1d0*(ir-4)**2
+        else
+          csr(18)=2.d0
+          csr(19)=2.d0
+          csr(20)=3.3d0
+        end if
+        csr(27)=0.001d0*ir
+        call orec(iout,'SREC',csr,50)
+        write(30) csr
+      end do
+      close(30)
+      open(30,file='signew_summary.bin',form='unformatted',
+     *  status='old')
+      sgtrw1=0.d0
+      sgtrw2=100.d0
+      eltrw1=-1.d0
+      eltrw2=10.d0
+      iordtr=-99
+c call table: itrsig nsig iselct inomde el sgtrw2
+      do icl=1,14
+        itrsig=2
+        iselct=1
+        el=0.d0
+        sgtrw2=100.d0
+        if(icl.eq.1) then
+          inomde=3
+        else if(icl.eq.2) then
+          inomde=5
+        else if(icl.eq.3) then
+          inomde=2
+        else if(icl.eq.4) then
+          inomde=20
+        else if(icl.eq.5) then
+          itrsig=3
+          el=1.d0
+          inomde=2
+        else if(icl.eq.6) then
+          itrsig=3
+          el=2.d0
+          inomde=7
+        else if(icl.le.9) then
+          iselct=-1
+          inomde=0
+        else if(icl.eq.10) then
+          inomde=3
+          sgtrw2=2.d0
+        else if(icl.eq.11) then
+          itrsig=3
+          el=0.d0
+          inomde=1
+        else if(icl.eq.12) then
+          itrsig=4
+          inomde=3
+        else if(icl.eq.13) then
+          itrsig=2
+          inomde=1
+        else
+          itrsig=3
+          el=1.d0
+          inomde=3
+        end if
+        cl(1)=itrsig
+        cl(2)=1
+        cl(3)=iselct
+        cl(4)=inomde
+        cl(5)=0.d0
+        cl(6)=0.d0
+        cl(7)=30
+        cl(8)=el
+        cl(9)=sgtrw1
+        cl(10)=sgtrw2
+        cl(11)=eltrw1
+        cl(12)=eltrw2
+        call orec(iout,'SCALL',cl,12)
+        sgo(1)=signew(itrsig,1,iselct,inomde,0.d0,0.d0,30,el,icry)
+        if(icry.ne.1) sgo(1)=0.d0
+        sgo(2)=icry
+        sgo(3)=el
+        sgo(4)=iordtr
+        call orec(iout,'SOUT',sgo,4)
+      end do
+      close(30,status='delete')
+      close(iout)
+      end

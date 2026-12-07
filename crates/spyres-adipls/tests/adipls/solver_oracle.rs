@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Bit-for-bit replay of MESA `26.4.1` ADIPLS solver-path oracle runs
+//! (`benchmarks/fortran_mesa/adipls_solver_oracles/`, driver linked against
+//! MESA's compiled `libadipls.a`; `#1301`, `#171`) for `setbcs`.
+
+#![allow(
+    clippy::many_single_char_names,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::similar_names,
+    clippy::cast_sign_loss,
+    clippy::too_many_lines
+)]
+use spyres_adipls::{
+    parse_adipls_pruned_in, setbcs, signew_full, AmdlAa, BcsDat, Cincnt,
+    Cnrkbc, Csexpc, FrqRecord, FrqStream, RhsDat, SignewCommon, SignewState,
+};
+
+const ORACLE_HEX: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/adipls_solver_oracles/mesa_26_4_1_adipls_solver.hex"
+));
+
+/// One `<tag> <n> <hex>...` record.
+fn records() -> Vec<(String, Vec<f64>)> {
+    ORACLE_HEX
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .map(|line| {
+            let mut it = line.split_whitespace();
+            let tag = it.next().expect("tag").to_string();
+            let n: usize = it.next().expect("count").parse().expect("count");
+            let vals: Vec<f64> = it
+                .map(|w| {
+                    f64::from_bits(u64::from_str_radix(w, 16).expect("hex"))
+                })
+                .collect();
+            assert_eq!(vals.len(), n, "{tag}");
+            (tag, vals)
+        })
+        .collect()
+}
+
+fn same(label: &str, got: &[f64], want: &[f64]) {
+    assert_eq!(got.len(), want.len(), "{label} length");
+    for (n, (g, w)) in got.iter().zip(want).enumerate() {
+        assert_eq!(g.to_bits(), w.to_bits(), "{label}[{n}]");
+    }
+}
+
+fn flat(m: &[[f64; 4]; 4]) -> Vec<f64> {
+    // Fortran column-major (i, j) -> j * 4 + i.
+    let mut v = vec![0.0_f64; 16];
+    for i in 0..4 {
+        for j in 0..4 {
+            v[j * 4 + i] = m[i][j];
+        }
+    }
+    v
+}
+
+#[test]
+fn setbcs_matches_mesa_libadipls_bit_for_bit() {
+    const NN: usize = 12;
+    const IY: usize = 8;
+    let recs: Vec<(String, Vec<f64>)> = records()
+        .into_iter()
+        .filter(|(t, _)| !matches!(t.as_str(), "SREC" | "SCALL" | "SOUT"))
+        .collect();
+    assert_eq!(recs.len(), 25 * 8);
+    let mut k = 0;
+    let mut ncase = 0;
+    while k < recs.len() {
+        let (tin, r) = (&recs[k].0, &recs[k].1);
+        assert_eq!(tin, "IN");
+        let aa_flat = &recs[k + 1].1;
+        let (el, ell, alb, els, sig, anres) =
+            (r[0], r[1], r[2], r[3], r[4], r[5]);
+        let mut data = [0.0_f64; 8];
+        data.copy_from_slice(&r[6..14]);
+        let nibc = r[14] as usize;
+        let ibotbc = r[15] as i32;
+        let istnrk = r[16] as i32;
+        let ig = r[17] as usize;
+        let ii = r[18] as usize;
+        let icncbc = r[19] as i32;
+        let mut istsb1 = r[20] as i32;
+        let icow = r[21] as i32;
+        let (fctsbc, fcttbc) = (r[22], r[23]);
+        let x: Vec<f64> = (1..=NN)
+            .map(|n| {
+                f64::from(u8::try_from(n - 1).unwrap())
+                    / f64::from(u8::try_from(NN - 1).unwrap())
+            })
+            .collect();
+        let mut aa = AmdlAa::new_unset(NN);
+        for row in 1..=10 {
+            let vals: Vec<f64> =
+                (0..NN).map(|n| aa_flat[n * 10 + row - 1]).collect();
+            aa.set_row(row, vals).unwrap();
+        }
+        let rhs = RhsDat {
+            el,
+            ell,
+            alb,
+            els,
+            el1: el - 1.0,
+            sig,
+            anres,
+            perfac: 0.0,
+            data,
+        };
+        let mut bcs = BcsDat {
+            fctsbc,
+            fcttbc,
+            istsbc: 1,
+            ibotbc,
+        };
+        let input =
+            parse_adipls_pruned_in(crate::core_171::BASE_PRUNED_IN).unwrap();
+        let mut cincnt = Cincnt::from_input(&input);
+        cincnt.icow = icow;
+        let mut csexpc = Csexpc::default();
+        let mut cnrkbc = Cnrkbc::default();
+        let mut kdgbcs = 0_i32;
+        let mut y = vec![0.0_f64; IY * (NN + 1)];
+        let (mut nd, mut ny) = (0_usize, 0_usize);
+        setbcs(
+            &x,
+            &mut y,
+            IY,
+            NN,
+            nibc,
+            icncbc,
+            &mut istsb1,
+            ii,
+            ig,
+            &mut nd,
+            &mut ny,
+            istnrk,
+            &aa,
+            &rhs,
+            &mut bcs,
+            &cincnt,
+            &mut csexpc,
+            &mut cnrkbc,
+            &mut kdgbcs,
+        )
+        .unwrap();
+        let tag = format!("case {}", ncase + 1);
+        same(&format!("{tag} y"), &y, &recs[k + 2].1);
+        let s = [
+            nd as f64,
+            ny as f64,
+            f64::from(istsb1),
+            f64::from(kdgbcs),
+            f64::from(bcs.ibotbc),
+            f64::from(cnrkbc.isngbt),
+            f64::from(cnrkbc.isngsf),
+            f64::from(cnrkbc.ibotb1),
+        ];
+        same(&format!("{tag} scalars"), &s, &recs[k + 3].1);
+        same(&format!("{tag} cbc"), &flat(&cnrkbc.cbc), &recs[k + 4].1);
+        same(&format!("{tag} cavc"), &flat(&cnrkbc.cavc), &recs[k + 5].1);
+        same(&format!("{tag} cavs"), &flat(&cnrkbc.cavs), &recs[k + 6].1);
+        let c = &csexpc;
+        let cs = [
+            c.y11, c.y13, c.y21, c.y23, c.y31, c.y33, c.y41, c.y43, c.yt11,
+            c.yt13, c.yt21, c.yt23, c.yt31, c.yt33, c.yt41, c.yt43, c.yt241,
+            c.yt243, c.ytt41, c.ytt43,
+        ];
+        same(&format!("{tag} csexpc"), &cs, &recs[k + 7].1);
+        k += 8;
+        ncase += 1;
+    }
+    assert_eq!(ncase, 25);
+}
+
+#[test]
+fn signew_summary_file_modes_match_mesa_libadipls_bit_for_bit() {
+    let recs = records();
+    let mut stream = FrqStream::default();
+    for (t, v) in recs.iter().filter(|(t, _)| t == "SREC") {
+        assert_eq!(t, "SREC");
+        stream.records.push(FrqRecord::Doubles(v.clone()));
+    }
+    assert_eq!(stream.records.len(), 8);
+    let calls: Vec<&Vec<f64>> = recs
+        .iter()
+        .filter(|(t, _)| t == "SCALL")
+        .map(|(_, v)| v)
+        .collect();
+    let outs: Vec<&Vec<f64>> = recs
+        .iter()
+        .filter(|(t, _)| t == "SOUT")
+        .map(|(_, v)| v)
+        .collect();
+    assert_eq!(calls.len(), 14);
+    assert_eq!(outs.len(), 14);
+    let mut st = SignewState::default();
+    let mut iordtr = -99_i64;
+    for (k, (c, o)) in calls.iter().zip(outs.iter()).enumerate() {
+        let cm = SignewCommon {
+            epsprc: 1.0e-13,
+            epsofl: 1.0 / 1.0e-37_f64,
+            cgrav: 6.674_28e-8,
+            data1: 1.989e33,
+            data2: 6.957e10,
+            eltrw: (c[10], c[11]),
+            sgtrw: (c[8], c[9]),
+        };
+        let mut el = c[7];
+        let out = signew_full(
+            c[0] as i32,
+            c[1] as i32,
+            c[2] as i32,
+            c[3] as i64,
+            c[4],
+            c[5],
+            c[6] as i64,
+            &mut el,
+            &cm,
+            &mut st,
+            &mut stream,
+            &mut iordtr,
+        )
+        .unwrap();
+        let sig = if out.icry == 1 { out.sig.unwrap() } else { 0.0 };
+        let got = [sig, f64::from(out.icry), el, iordtr as f64];
+        same(&format!("signew call {}", k + 1), &got, o);
+    }
+}

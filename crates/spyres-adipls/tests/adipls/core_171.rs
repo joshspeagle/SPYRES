@@ -10,7 +10,7 @@ use spyres_adipls::{
 use spyres_const::STANDARD_CGRAV;
 use spyres_math::sin;
 
-const BASE_PRUNED_IN: &str = "\
+pub(crate) const BASE_PRUNED_IN: &str = "\
 2  'amdl.mesa'
 4  '0'
 9  'ttt.adipls.prt'

@@ -637,9 +637,26 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
     }
     let mut icry = 0_i32;
     let mut rec = TapRecorder::new();
+    let mut ds1m = ds1;
     mchsol(
-        &mut y, 8, 1, 3, 4, 2, 2, &mut is, &mut js, 1, 0, &mut err1, &ds1,
-        &mut icry, &mut rec,
+        &mut y,
+        8,
+        1,
+        3,
+        4,
+        2,
+        2,
+        &mut is,
+        &mut js,
+        1,
+        0,
+        &mut err1,
+        &mut ds1m,
+        &AmdlAa::new_unset(3),
+        0.0,
+        1.0,
+        &mut icry,
+        &mut rec,
     )
     .expect("mchsol");
     assert_eq!(icry, 0);
@@ -830,38 +847,6 @@ fn test_147_unsupported_controls_fail_loudly() {
         err_sgn,
         AdiplsError::UnsupportedControl {
             control: "itrsig",
-            ..
-        }
-    ));
-
-    // 3. `mchsol` moddet == 1
-    let mut imissl = 1;
-    let mut imjssl = 1;
-    let err_mch = mchsol(
-        &mut y,
-        8,
-        1,
-        101,
-        4,
-        2,
-        50,
-        &mut imissl,
-        &mut imjssl,
-        1,
-        1,
-        &mut det,
-        &[
-            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-            0.0, 0.0, 1.0,
-        ],
-        &mut icry,
-        &mut obs,
-    )
-    .expect_err("mchsol moddet=1 must fail loudly (#147)");
-    assert!(matches!(
-        err_mch,
-        AdiplsError::UnsupportedControl {
-            control: "moddet",
             ..
         }
     ));

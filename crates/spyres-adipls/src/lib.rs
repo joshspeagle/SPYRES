@@ -44,6 +44,7 @@ pub mod adipls_nrkm;
 pub mod adipls_rdfrqr;
 pub mod adipls_readml;
 pub mod adipls_rotation;
+pub mod adipls_signew;
 pub mod adipls_srdist;
 pub mod controls;
 pub mod driver;
@@ -80,6 +81,7 @@ pub use adipls_rotation::{
     bckdbh, bckdbsph, delta1, delta2, delta3, oms2_single, rhskdbh, rhskdbsph,
     rotker, sph, uhx, RotkerOutput,
 };
+pub use adipls_signew::{signew_full, SignewCommon, SignewOutput, SignewState};
 pub use adipls_srdist::{
     cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
     test_mono, testcg, tstaml,

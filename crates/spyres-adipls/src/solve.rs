@@ -453,7 +453,10 @@ pub fn mchsol(
     imstsl: i32,
     moddet: i32,
     det: &mut f64,
-    ds1: &[f64; 16],
+    ds1: &mut [f64; 16],
+    aa: &AmdlAa,
+    alb: f64,
+    els: f64,
     icry: &mut i32,
     observer: &mut impl AdiplsTapObserver,
 ) -> Result<(), AdiplsError> {
@@ -484,12 +487,13 @@ pub fn mchsol(
             return Ok(());
         }
         if moddet == 1 {
-            return Err(AdiplsError::UnsupportedControl {
-                control: "moddet",
-                message: String::from(
-                    "mchsol with moddet=1 (anldet) is unported in Package A2a",
-                ),
-            });
+            // mchsol.n.d.f:50; anldet reads only aa(1,nfit) and aa(5,nfit).
+            let mut aa_col = vec![0.0_f64; nfit * 10];
+            aa_col[(nfit - 1) * 10] = aa.row(1)?[nfit - 1];
+            aa_col[(nfit - 1) * 10 + 4] = aa.row(5)?[nfit - 1];
+            crate::adipls_misc::anldet(
+                ds1, &mut c, y, iy, &aa_col, 10, nn, nfit, alb, els,
+            );
         }
         for n in nw1..=nfit {
             let base = (n - 1) * iy;
@@ -1220,7 +1224,10 @@ pub fn sigitc(
             imstsl,
             moddet,
             &mut det,
-            &ds1,
+            &mut ds1,
+            aa,
+            ctx.rhs.alb,
+            ctx.rhs.els,
             icry,
             observer,
         )?;
