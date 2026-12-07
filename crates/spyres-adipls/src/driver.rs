@@ -12,6 +12,7 @@ use spyres_math::powi_f90;
 
 use crate::adipls_misc::trnmod;
 use crate::adipls_rdfrqr::FrqStream;
+use crate::adipls_rotation::Delta2State;
 use crate::adipls_signew::{signew_full, SignewCommon, SignewState};
 use crate::controls::AdiplsControlState;
 use crate::error::AdiplsError;
@@ -21,7 +22,7 @@ use crate::parser::AdiplsInput;
 use crate::postproc::{DefaultSigoutHandler, SetssmOutput};
 use crate::rhs::{
     res_adimod, setups_adi, sp_radial_eps, AdiplsSetupState, BcsDat, Cincnt,
-    Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, XlmultCache,
+    Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, SetbcsSaved, XlmultCache,
 };
 use crate::solve::{signew, sigscn, sigsol};
 use crate::tap::{
@@ -67,6 +68,9 @@ struct TrialData {
     /// Order of the trial mode last selected (`iordtr` of `common/cmdtst/`,
     /// `signew.n.d.f:235,260`), which outlives an `adipls` call.
     iordtr: i64,
+    /// Static `f3int` of `delta2` (`delta2.d.f:21`, `#1320`), carried from
+    /// one `adipls` call to the next.
+    delta2: Delta2State,
 }
 
 /// Fitting point reset after truncation (`adipls.c.d.f:1684-1690`):
@@ -111,16 +115,36 @@ impl Clone for AdiplsSolver {
 }
 
 impl AdiplsSolver {
-    /// Record the `sigma**2` an `itrsig = 1` or scan `signew` step returns:
-    /// upstream has one saved `sign` for all callers (`signew.n.d.f:97`), and
-    /// a later trial-dataset call at `inomde == ninit` returns it
-    /// (`:243-265`). Calls on one solver must be serialised.
-    fn note_sign(&self, v: f64) {
-        self.trial
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .signew
-            .sign = v;
+    /// [`signew`] for `itrsig = 1` and the scan steps, then record the
+    /// `sign` it saved: upstream has one `save`d `sign` for all callers
+    /// (`signew.n.d.f:68,97`), and a later trial-dataset call at
+    /// `inomde == ninit` returns it (`:243-265`). The value is recorded
+    /// before an error is returned, since upstream stores it before the
+    /// window test. Calls on one solver must be serialised.
+    fn signew_saving(
+        &self,
+        nsig: i32,
+        sigp: f64,
+        dfsig: f64,
+        sgtrw1: f64,
+        sgtrw2: f64,
+        icry: &mut i32,
+    ) -> Result<f64, AdiplsError> {
+        let mut saved = None;
+        let out = signew(nsig, sigp, dfsig, sgtrw1, sgtrw2, icry, &mut saved);
+        self.note_sign(saved);
+        out
+    }
+
+    /// Store the `sign` a [`signew`] call saved (if it saved one).
+    fn note_sign(&self, saved: Option<f64>) {
+        if let Some(v) = saved {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .signew
+                .sign = v;
+        }
     }
 
     /// Construct a new [`AdiplsSolver`] from a parsed [`AdiplsInput`],
@@ -235,13 +259,50 @@ impl AdiplsSolver {
     /// # Errors
     /// Propagates any [`AdiplsError`] from model setup, `#479` unset row reads,
     /// unsupported controls (`#147`), or solver execution.
+    pub fn run_call_with_hooks(
+        &self,
+        controls: &AdiplsControlState,
+        x_arg: &[f64],
+        aa_arg: &AmdlAa,
+        data_arg: [f64; 8],
+        observer: &mut impl AdiplsTapObserver,
+        sigout: &mut impl SigoutHandler,
+    ) -> Result<AdiplsCallResult, AdiplsError> {
+        // `delta2`'s `f3int` is static, so each call starts from what the
+        // previous call on this solver left (`delta2.d.f:21`, `#1320`). The
+        // mutex is not held during the call because `note_sign` locks it.
+        let f3 = std::mem::take(
+            &mut self
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delta2,
+        );
+        if let Some(unused) = sigout.install_delta2(f3) {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delta2 = unused;
+        }
+        let out = self.run_call_inner(
+            controls, x_arg, aa_arg, data_arg, observer, sigout,
+        );
+        if let Some(f3) = sigout.take_delta2() {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delta2 = f3;
+        }
+        out
+    }
+
     #[allow(
         clippy::too_many_lines,
         clippy::similar_names,
         clippy::float_cmp,
         clippy::cast_precision_loss
     )]
-    pub fn run_call_with_hooks(
+    fn run_call_inner(
         &self,
         controls: &AdiplsControlState,
         x_arg: &[f64],
@@ -471,6 +532,7 @@ impl AdiplsSolver {
         let mut csexpc = Csexpc::default();
         let mut cnrkbc = Cnrkbc::default();
         let mut kdgbcs = 0_i32;
+        let mut setbcs_saved = SetbcsSaved::default();
         let mut xlmult_cache = XlmultCache::default();
         let mut order_state = crate::solve::OrderState::default();
         let mut sigsol_state = crate::solve::SigsolState::default();
@@ -660,11 +722,10 @@ impl AdiplsSolver {
                                     break;
                                 }
                             } else {
-                                sig = signew(
+                                sig = self.signew_saving(
                                     nsig, sigp, dfsig, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
-                                self.note_sign(sig);
                                 if icry == -2 {
                                     return Err(AdiplsError::Solver {
                                         routine: "adipls",
@@ -701,6 +762,7 @@ impl AdiplsSolver {
                             cnrkbc: &mut cnrkbc,
                             cprcns: &cprcns,
                             kdgbcs: &mut kdgbcs,
+                            setbcs_saved: &mut setbcs_saved,
                             cgrav,
                             order_state: &mut order_state,
                             sigsol_state: &mut sigsol_state,
@@ -788,7 +850,8 @@ impl AdiplsSolver {
                             };
                             sigout.on_sigout(&mut args)?;
                         } else {
-                            sigscn(
+                            let mut scan_sign = None;
+                            let scan = sigscn(
                                 sigs1,
                                 sigs2,
                                 &mut iscan,
@@ -813,7 +876,12 @@ impl AdiplsSolver {
                                 &mut ctx,
                                 observer,
                                 sigout,
-                            )?;
+                                &mut scan_sign,
+                            );
+                            // The scan's last `signew` saved its `sign`
+                            // (`sigscn.c.d.f:177`), also on error.
+                            self.note_sign(scan_sign);
+                            scan?;
                             if icry < 0 {
                                 return Err(AdiplsError::Solver {
                                     routine: "adipls",
@@ -840,18 +908,16 @@ impl AdiplsSolver {
                         rot.em += dems;
                         if iscan > 1 {
                             if dfsig1 != 0.0_f64 {
-                                sigs1 = signew(
+                                sigs1 = self.signew_saving(
                                     nsig1, sigs1, dfsig1, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
-                                self.note_sign(sigs1);
                             }
                             if dfsig2 != 0.0_f64 {
-                                sigs2 = signew(
+                                sigs2 = self.signew_saving(
                                     nsig2, sigs2, dfsig2, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
-                                self.note_sign(sigs2);
                             }
                         }
                         continue;
@@ -865,16 +931,14 @@ impl AdiplsSolver {
                 el += dels;
                 if iscan > 1 {
                     if dfsig1 != 0.0_f64 {
-                        sigs1 = signew(
+                        sigs1 = self.signew_saving(
                             nsig1, sigs1, dfsig1, sgtrw1, sgtrw2, &mut icry,
                         )?;
-                        self.note_sign(sigs1);
                     }
                     if dfsig2 != 0.0_f64 {
-                        sigs2 = signew(
+                        sigs2 = self.signew_saving(
                             nsig2, sigs2, dfsig2, sgtrw1, sgtrw2, &mut icry,
                         )?;
-                        self.note_sign(sigs2);
                     }
                 }
                 continue;
@@ -895,5 +959,65 @@ impl AdiplsSolver {
             ssm_records: Vec::new(),
             modes: AdiModeStore::new(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PRUNED_IN: &str = "\
+2  'amdl.mesa'
+4  '0'
+9  'ttt.adipls.prt'
+11 'agsm.mesa'
+15 '0'
+-1 ''
+mod.osc.cst.int.out
+,,,,,,,
+,,1,,,,,,,,,,,,,,,,,,,,
+   0,3,0,1,,,,,,,
+    1,  220,   ,    1,10,,,,,,,,
+,2,100,1000,,,,,,,,,,,,
+,,,,,,,,,,,,,,,,
+6.67430e-8
+,,0,,
+1,,,,,,,,,,,,,,,
+5,0,0.99,,,,,,,,,,,,,,
+,,,,,-1,,,,,,,,,,,,,,
+9,10,,20,1,,,,,,,,
+1,,,,,,,,,,,,,,,
+0,,,,6,,,,,,
+,,,,,-5000,100,,,,,,,,,,,,,,,,,,,,,,,,
+";
+
+    /// `signew` stores its `save`d `sign` before the window test
+    /// (`signew.n.d.f:97`, `:128`), so the solver records it even when the
+    /// step then fails.
+    #[test]
+    fn sign_is_stored_when_the_signew_step_errors() {
+        let input = crate::parse_adipls_pruned_in(PRUNED_IN).unwrap();
+        let solver = AdiplsSolver::new(input);
+        let stored = || {
+            solver
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .signew
+                .sign
+        };
+        let before = stored();
+        let mut icry = 0;
+        // nsig = 1: sign = sigp + dfsig = 1.5, outside the window [10, 20].
+        let out = solver.signew_saving(1, 1.0, 0.5, 10.0, 20.0, &mut icry);
+        assert!(out.is_err());
+        assert_eq!(icry, -1);
+        assert_eq!(stored().to_bits(), 1.5_f64.to_bits());
+        assert_ne!(before.to_bits(), 1.5_f64.to_bits());
+        // An out-of-range nsig returns before assigning `sign`
+        // (`signew.n.d.f:116-123`): the stored value stays.
+        let out = solver.signew_saving(9, 7.0, 0.5, 10.0, 20.0, &mut icry);
+        assert!(out.is_err());
+        assert_eq!(stored().to_bits(), 1.5_f64.to_bits());
     }
 }
