@@ -1655,3 +1655,93 @@ first = 301
 last = 318
 category = "dead_code"
 reason = "Lane-Emden solver used only by the polytrope models of the standalone gyre executable."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/string_m.fypp"
+routine = "parse_value_${suffix}$_"
+parent = ""
+first = 139
+last = 170
+category = "dead_code"
+reason = "No GYRE routine calls parse_value; it is the list-directed string reader of a utility interface."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/string_m.fypp"
+routine = "parse_values_${suffix}$_"
+parent = ""
+first = 174
+last = 213
+category = "dead_code"
+reason = "No GYRE routine calls parse_values; it is the list-directed string reader of a utility interface."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/string_m.fypp"
+routine = "parse_values_a_"
+parent = ""
+first = 219
+last = 271
+category = "dead_code"
+reason = "No GYRE routine calls parse_values; it is the list-directed string reader of a utility interface."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/string_m.fypp"
+routine = "join_fmts"
+parent = ""
+first = 275
+last = 313
+category = "fortran_io"
+reason = "Builds Fortran format strings for the text output writers; gyre_mesa_m returns modes through user_sub."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/string_m.fypp"
+routine = "sprint"
+parent = ""
+first = 317
+last = 347
+category = "fortran_io"
+reason = "Formats an integer into a Fortran format string for the text output writers (called by join_fmts)."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/string_m.fypp"
+routine = "subst"
+parent = ""
+first = 351
+last = 373
+category = "fortran_io"
+reason = "Substitutes mode numbers into output file names (detail_m); gyre_mesa_m writes no files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/string_m.fypp"
+routine = "rjust"
+parent = ""
+first = 377
+last = 391
+category = "fortran_io"
+reason = "Right-justifies column names for the text output writers; gyre_mesa_m writes no files."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/util_m.fypp"
+routine = "form_header"
+parent = ""
+first = 72
+last = 104
+category = "terminal_output"
+reason = "Formats the headers the standalone gyre front ends print; gyre_mesa_m prints none."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/util_m.fypp"
+routine = "elem_group_name"
+parent = ""
+first = 219
+last = 263
+category = "fortran_io"
+reason = "Names HDF5 array-element groups for the contour-map dump of the standalone front end."
+
+[[na]]
+upstream_path = "gyre/gyre/src/common/freq_m.fypp"
+routine = "freq_scale_parfaitd_model_"
+parent = ""
+first = 135
+last = 158
+category = "dead_code"
+reason = "Frequency scale of the analytic PARFAITD model; no MESA run builds one."

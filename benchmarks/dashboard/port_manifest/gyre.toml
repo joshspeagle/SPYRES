@@ -143,9 +143,9 @@ upstream_lines = 188
 upstream_sha256 = "13d3d84a7acb520feb0d06b637a046ade9e4d718f747d9e7dc9b33bdbd0846ee"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/constants.rs", "crates/spyres-gyre/src/mesa.rs"]
-routine_map_partial = ["set_constant_c_", "set_constant_r_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Physical/GYRE_DIR constant setters in constants.rs (delegated from mesa.rs::set_constant and set_constant_str); read_constants is unported (GyreConstants::new folds forum/const_m defaults)."
+notes = "Mass port (#1301), chunk 2: read_constants takes the input text and the GYRE_DIR environment value; set_constant_r_ and set_constant_c_ are delegated from mesa.rs."
 [files.routine_map]
+"read_constants" = "crates/spyres-gyre/src/constants.rs::GyreConstants::read_constants"
 "set_constant_c_" = "crates/spyres-gyre/src/constants.rs::set_char"
 "set_constant_r_" = "crates/spyres-gyre/src/constants.rs::set_real"
 
@@ -156,11 +156,12 @@ upstream_lines = 248
 upstream_sha256 = "63fb4f2bc3b99274f7c7704bdcfa0d4438a2b5de0d29785be4bb0348e7ea47fc"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/context.rs"]
-routine_map_partial = ["freq_scale_context_", "freq_shift_context_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). freq_scale supports ACOUSTIC_DELTA/GRAVITY_DELTA/UPPER_DELTA/LOWER_DELTA; ROSSBY_I/ROSSBY_O/ACOUSTIC_CUTOFF/GRAVITY_CUTOFF and COROT_I/COROT_O (freq_shift returns 0 for INERTIAL only and Unported for COROT_*) are unported."
+notes = "Mass port (#1301), chunk 2: freq_scale and freq_shift of Context, including ROSSBY_I/ROSSBY_O, the cutoff scales and COROT_I/COROT_O (upstream evaluates COROT_O at pt_i, freq_context_m.fypp:169, which is reproduced); eval_cutoff_freqs prints its one-time rotation warning."
 [files.routine_map]
-"freq_scale_context_" = "crates/spyres-gyre/src/context.rs::freq_scale"
-"freq_shift_context_" = "crates/spyres-gyre/src/context.rs::freq_shift"
+"eval_cutoff_freqs" = "crates/spyres-gyre/src/context.rs::Context::eval_cutoff_freqs"
+"freq_scale_context_" = "crates/spyres-gyre/src/context.rs::Context::freq_scale"
+"freq_scale_evol_context_" = "crates/spyres-gyre/src/context.rs::Context::freq_scale"
+"freq_shift_context_" = "crates/spyres-gyre/src/context.rs::Context::freq_shift"
 
 [[files]]
 upstream_path = "gyre/gyre/src/common/freq_m.fypp"
@@ -168,21 +169,23 @@ module = "gyre"
 upstream_lines = 160
 upstream_sha256 = "f6ba267eef8c082958418daae8772355e222210a2988657e3bc008b7a0b688f4"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/context.rs"]
-routine_map_partial = ["freq_scale_", "freq_scale_evol_model_", "freq_scale_model_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Model-level HZ/UHZ/RAD_PER_SEC/CYC_PER_DAY/NONE/CRITICAL scaling in Context::freq_scale; freq_scale_parfaitd_model_ is unported."
+spyres_files = ["crates/spyres-gyre/src/freq.rs", "crates/spyres-gyre/src/context.rs"]
+notes = "Mass port (#1301), chunk 2: model-level frequency scales in freq.rs; freq_scale_parfaitd_model_ is declared not applicable (no MESA run builds a PARFAITD model)."
 [files.routine_map]
-"freq_scale_" = "crates/spyres-gyre/src/context.rs::freq_scale"
-"freq_scale_evol_model_" = "crates/spyres-gyre/src/context.rs::freq_scale"
-"freq_scale_model_" = "crates/spyres-gyre/src/context.rs::freq_scale"
+"freq_scale_" = "crates/spyres-gyre/src/freq.rs::freq_scale_"
+"freq_scale_evol_model_" = "crates/spyres-gyre/src/freq.rs::freq_scale_evol_model_"
+"freq_scale_model_" = "crates/spyres-gyre/src/freq.rs::freq_scale_model_"
 
 [[files]]
 upstream_path = "gyre/gyre/src/common/status_m.fypp"
 module = "gyre"
 upstream_lines = 71
 upstream_sha256 = "98090b36dbad7233841eb2d236f304e0c4689e340436efaa1f8ed406041a859b"
-status = "absent"
-notes = "not ported (#170)"
+status = "partial"
+spyres_files = ["crates/spyres-gyre/src/status.rs"]
+notes = "Mass port (#1301), chunk 2: status codes and stat_str."
+[files.routine_map]
+"stat_str" = "crates/spyres-gyre/src/status.rs::stat_str"
 
 [[files]]
 upstream_path = "gyre/gyre/src/common/string_m.fypp"
@@ -190,11 +193,10 @@ module = "gyre"
 upstream_lines = 393
 upstream_sha256 = "f4334c372b4170c6df53330727265de57577df2fbd7096f60e53be59d4524e07"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/par.rs"]
-routine_map_partial = ["split_list"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Comma-delimited tag-list splitting ported for select_par_v; remaining 7 string utilities are unported."
+spyres_files = ["crates/spyres-gyre/src/strings.rs"]
+notes = "Mass port (#1301), chunk 2: split_list only; the parse_value(s), join_fmts, sprint, subst and rjust routines serve GYRE output writers and are declared not applicable."
 [files.routine_map]
-"split_list" = "crates/spyres-gyre/src/par.rs::split_list"
+"split_list" = "crates/spyres-gyre/src/strings.rs::split_list"
 
 [[files]]
 upstream_path = "gyre/gyre/src/common/util_m.fypp"
@@ -203,8 +205,7 @@ upstream_lines = 265
 upstream_sha256 = "f044c06885f9da5d95588c0b96c81f3d9122c6479036352b389acacad097f504"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-routine_map_partial = ["select_par_${S}$_1_", "select_par_${S}$_v_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). Parameter tag selection (last-wins and matching vector) for 5/6 types; orbit_par_t (or) is unported. Logging/header helpers (form_header, set_log_level, check_log_level, elem_group_name) are unported."
+notes = "Mass port (#1301), chunk 2: select_par for the six parameter types (orbit_par_t is not applicable); form_header and elem_group_name are declared not applicable."
 [files.routine_map]
 "select_par_${S}$_1_" = "crates/spyres-gyre/src/par.rs::select_par_1"
 "select_par_${S}$_v_" = "crates/spyres-gyre/src/par.rs::select_par_v"
@@ -224,18 +225,23 @@ upstream_lines = 571
 upstream_sha256 = "cc633a8baea015a3cdf159437b1aec168bbfc208f28e32835eacd3bf4f757b9d"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/context.rs"]
-routine_map_partial = ["${N}$_${S}$_", "Omega_rot", "context_t_", "l_e_c_", "l_e_r_", "lambda_c_", "lambda_r_", "omega_c_c_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Context supports NULL Coriolis, MODEL Omega_rot_source, MODEL deps_source, and complex_lambda=.FALSE.; omega_c_c_ omits optional use_omega_r, and UNIFORM/FILE sources, complex_lambda=.TRUE., set_Omega_rot, and file deps readers return Unported or are omitted; model/point_i/point_o are pub fields."
+notes = "Mass port (#1301), chunk 2: Context supports NULL Coriolis (TAR returns Unported), MODEL and UNIFORM Omega_rot sources, MODEL and FILE (WOLF) deps sources and complex_lambda. The state-free lambda_c, l_e_c, eps_rho_c and eps_t_c are conveniences for callers that hold no state."
 [files.routine_map]
-"${N}$_${S}$_" = "crates/spyres-gyre/src/context.rs::eps_rho_c+eps_t_c"
-"Omega_rot" = "crates/spyres-gyre/src/context.rs::omega_rot"
-"context_t_" = "crates/spyres-gyre/src/context.rs::new"
-"l_e_c_" = "crates/spyres-gyre/src/context.rs::l_e_c"
-"l_e_r_" = "crates/spyres-gyre/src/context.rs::l_e_r"
-"lambda_c_" = "crates/spyres-gyre/src/context.rs::lambda_c"
-"lambda_r_" = "crates/spyres-gyre/src/context.rs::lambda_r"
-"omega_c_c_" = "crates/spyres-gyre/src/context.rs::omega_c_c"
-"omega_c_r_" = "crates/spyres-gyre/src/context.rs::omega_c_r"
+"${N}$_${S}$_" = "crates/spyres-gyre/src/context.rs::Context::eps_rho_r+Context::eps_t_r+Context::eps_rho_c_st+Context::eps_t_c_st+Context::eps_rho_c+Context::eps_t_c"
+"Omega_rot" = "crates/spyres-gyre/src/context.rs::Context::omega_rot"
+"context_t_" = "crates/spyres-gyre/src/context.rs::Context::new"
+"l_e_c_" = "crates/spyres-gyre/src/context.rs::Context::l_e_c_st+Context::l_e_c"
+"l_e_r_" = "crates/spyres-gyre/src/context.rs::Context::l_e_r"
+"lambda_c_" = "crates/spyres-gyre/src/context.rs::Context::lambda_c_st+Context::lambda_c"
+"lambda_r_" = "crates/spyres-gyre/src/context.rs::Context::lambda_r"
+"model" = "crates/spyres-gyre/src/context.rs::Context::model"
+"omega_c_c_" = "crates/spyres-gyre/src/context.rs::Context::omega_c_c+Context::omega_c_c_use_omega_r"
+"omega_c_r_" = "crates/spyres-gyre/src/context.rs::Context::omega_c_r"
+"point_i" = "crates/spyres-gyre/src/context.rs::Context::point_i"
+"point_o" = "crates/spyres-gyre/src/context.rs::Context::point_o"
+"read_deps_" = "crates/spyres-gyre/src/context.rs::read_deps_"
+"read_deps_wolf_" = "crates/spyres-gyre/src/context.rs::read_deps_wolf_"
+"set_Omega_rot" = "crates/spyres-gyre/src/context.rs::Context::set_omega_rot"
 
 [[files]]
 upstream_path = "gyre/gyre/src/context/state_m.fypp"
@@ -813,14 +819,17 @@ upstream_lines = 484
 upstream_sha256 = "f3bfb4b6e2f0f7b7779bf449198bc854ebfe0dce76c36ab54699a2c62d7d285e"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mesa.rs"]
-routine_map_partial = ["get_modes", "get_modes::process_mode_ad", "get_modes::process_mode_nad", "init", "set_model"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). MESA GYRE interface: init (from input namelist string), set_model (via EvolModel::from_mesa), and get_modes/get_modes_tapped for ad_search='BRACKET' (l==0 reduce_order -> RadBvp; else -> AdBvp) and nad_search='AD' (prox_search -> NadBvp). final, get_par, set_par, read_model, and nad_search='MINMOD'/'CONTOUR' are unported. Public USE_GYRE=NO dummy stub gyre/public/gyre_mesa_m_stub.f90 is excluded."
+routine_map_partial = ["get_modes"]
+notes = "Mass port (#1301), chunk 2: init, get_par, set_par (upstream guards the osc_par copy with PRESENT(model_par), gyre_mesa_m.fypp:152 and 186, reproduced), read_model (from file contents) and set_model; get_modes supports nad_search AD only (MINMOD and CONTOUR are unported). Public USE_GYRE=NO dummy stub gyre/public/gyre_mesa_m_stub.f90 is excluded."
 [files.routine_map]
 "get_modes" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::get_modes+GyreMesa::get_modes_tapped+run_ad_bracket"
 "get_modes::process_mode_ad" = "crates/spyres-gyre/src/mesa.rs::run_ad_bracket+mode_ints"
 "get_modes::process_mode_nad" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::get_modes_tapped+mode_ints"
+"get_par" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::get_par"
 "init" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::init"
+"read_model" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::read_model"
 "set_model" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::set_model"
+"set_par" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::set_par"
 
 [[files]]
 upstream_path = "gyre/gyre/src/math/cheb_fit_m.fypp"
@@ -1402,8 +1411,7 @@ upstream_lines = 165
 upstream_sha256 = "22986dc68c7f7ffddcc8a30a734361a44d8eed60df8c755e3d219fa499b1ddfa"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-routine_map_partial = ["read_grid_par"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). &grid namelist parsing via namelist.rs::parse_groups + read_all/GridPar::set."
+notes = "Mass port (#1301), chunk 2: &grid group read through namelist.rs::parse_groups and GridPar::set; every object, default and length matches the upstream namelist. Unrelated groups are parsed too, where Fortran skips them."
 [files.routine_map]
 "read_grid_par" = "crates/spyres-gyre/src/par.rs::read_all+GridPar::set+parse"
 
@@ -1414,8 +1422,7 @@ upstream_lines = 117
 upstream_sha256 = "0d3a42fefb4d30883350e813a3bb50c394a6c6b598a19de39af9e3efaa94d290"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-routine_map_partial = ["read_mode_par"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). &mode namelist parsing via namelist.rs::parse_groups + read_all/ModePar::set."
+notes = "Mass port (#1301), chunk 2: &mode group read through namelist.rs::parse_groups and ModePar::set; every object, default and length matches the upstream namelist. Unrelated groups are parsed too, where Fortran skips them."
 [files.routine_map]
 "read_mode_par" = "crates/spyres-gyre/src/par.rs::read_all+ModePar::set+parse"
 
@@ -1426,8 +1433,7 @@ upstream_lines = 192
 upstream_sha256 = "9cc59111d4a512907f208b1ecd41e6937ee99d766e6630404307e21f0fcd04dc"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-routine_map_partial = ["read_model_par"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). &model namelist parsing (enforces single &model group)."
+notes = "Mass port (#1301), chunk 2: &model group read through namelist.rs::parse_groups and ModelPar::set; every object, default and length matches the upstream namelist. Unrelated groups are parsed too, where Fortran skips them."
 [files.routine_map]
 "read_model_par" = "crates/spyres-gyre/src/par.rs::read_all+ModelPar::set+parse"
 
@@ -1438,8 +1444,7 @@ upstream_lines = 146
 upstream_sha256 = "5d40b85927eccd8d4093d2a4025cffe9ffa3d2eee6fd16d1ce5f1da76fbbea82"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-routine_map_partial = ["read_num_par"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). &num namelist parsing via namelist.rs::parse_groups + read_all/NumPar::set."
+notes = "Mass port (#1301), chunk 2: &num group read through namelist.rs::parse_groups and NumPar::set; every object, default and length matches the upstream namelist. Unrelated groups are parsed too, where Fortran skips them."
 [files.routine_map]
 "read_num_par" = "crates/spyres-gyre/src/par.rs::read_all+NumPar::set+parse"
 
@@ -1458,8 +1463,7 @@ upstream_lines = 223
 upstream_sha256 = "4ca60111459b48e6de436c8cfce6872e6cc60356131ae86e9c9308a08965a0fb"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-routine_map_partial = ["read_osc_par"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). &osc namelist parsing via namelist.rs::parse_groups + read_all/OscPar::set."
+notes = "Mass port (#1301), chunk 2: &osc group read through namelist.rs::parse_groups and OscPar::set; every object, default and length matches the upstream namelist. Unrelated groups are parsed too, where Fortran skips them."
 [files.routine_map]
 "read_osc_par" = "crates/spyres-gyre/src/par.rs::read_all+OscPar::set+parse"
 
@@ -1478,8 +1482,7 @@ upstream_lines = 128
 upstream_sha256 = "38dee9e57121e35d351a418fc468eb9792547433282ab95afb108ae247b17f98"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-routine_map_partial = ["read_rot_par"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). &rot namelist parsing via namelist.rs::parse_groups + read_all/RotPar::set."
+notes = "Mass port (#1301), chunk 2: &rot group read through namelist.rs::parse_groups and RotPar::set; every object, default and length matches the upstream namelist. Unrelated groups are parsed too, where Fortran skips them."
 [files.routine_map]
 "read_rot_par" = "crates/spyres-gyre/src/par.rs::read_all+RotPar::set+parse"
 
@@ -1490,8 +1493,7 @@ upstream_lines = 151
 upstream_sha256 = "123783ec74542b512b0d5668a5415e03e5abe9871796f53c9bac71e80582d899"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
-routine_map_partial = ["read_scan_par"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). &scan namelist parsing (including freq_min_units/freq_max_units fallback in parse)."
+notes = "Mass port (#1301), chunk 2: &scan group read through namelist.rs::parse_groups and ScanPar::set; every object, default and length matches the upstream namelist. Unrelated groups are parsed too, where Fortran skips them."
 [files.routine_map]
 "read_scan_par" = "crates/spyres-gyre/src/par.rs::read_all+ScanPar::set+parse"
 
@@ -1614,13 +1616,12 @@ module = "gyre"
 upstream_lines = 123
 upstream_sha256 = "61ccf2332e52693c2df206b5726631bff520b6f3465dfaca32f28ff8befd4330"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/context.rs"]
-routine_map_partial = ["null_rot_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for both rt and ct null-rotation methods via Context::{new,lambda_r,lambda_c,l_e_r,l_e_c,rt_lambda,rt_l_e} in context.rs."
+spyres_files = ["crates/spyres-gyre/src/rot.rs"]
+notes = "Mass port (#1301), chunk 2: rt and ct instantiations through the Scalar trait."
 [files.routine_map]
-"l_e_${S}$_" = "crates/spyres-gyre/src/context.rs::rt_l_e"
-"lambda_${S}$_" = "crates/spyres-gyre/src/context.rs::rt_lambda"
-"null_rot_${S}$_" = "crates/spyres-gyre/src/context.rs::new"
+"l_e_${S}$_" = "crates/spyres-gyre/src/rot.rs::NullRot::l_e"
+"lambda_${S}$_" = "crates/spyres-gyre/src/rot.rs::NullRot::lambda"
+"null_rot_${S}$_" = "crates/spyres-gyre/src/rot.rs::NullRot::new"
 
 [[files]]
 upstream_path = "gyre/gyre/src/rot/rot_factory_m.fypp"
@@ -1628,11 +1629,11 @@ module = "gyre"
 upstream_lines = 85
 upstream_sha256 = "29de8d7c9a2c5668bed7dadac448ef835e585acac42ef64f94301e1b2e52c5e6"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/context.rs"]
+spyres_files = ["crates/spyres-gyre/src/rot.rs"]
 routine_map_partial = ["rot_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). coriolis_method='NULL' handled in Context::new; TAR/other methods return Unported."
+notes = "Mass port (#1301), chunk 2: NULL is built; TAR returns Unported because tar_rot_m needs tar_fit_m (HDF5 fit tables)."
 [files.routine_map]
-"rot_${S}$_" = "crates/spyres-gyre/src/context.rs::new"
+"rot_${S}$_" = "crates/spyres-gyre/src/rot.rs::RotModel::new"
 
 [[files]]
 upstream_path = "gyre/gyre/src/rot/rot_m.fypp"

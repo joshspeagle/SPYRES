@@ -619,14 +619,14 @@ fn extract_data_v1_20_(point_data: &[Vec<f64>]) -> Result<MesaData, GyreError> {
 /// A Fortran record reader for the list-directed `read(unit, *)` calls of
 /// `read_mesa_model`: items are whitespace- or comma-separated and a read
 /// continues onto following records until satisfied.
-struct ListReader<'a> {
+pub(crate) struct ListReader<'a> {
     lines: Vec<&'a str>,
     /// Next record to read.
     pos: usize,
 }
 
 impl<'a> ListReader<'a> {
-    fn new(text: &'a str) -> Self {
+    pub(crate) fn new(text: &'a str) -> Self {
         Self {
             lines: text.lines().collect(),
             pos: 0,
@@ -634,7 +634,10 @@ impl<'a> ListReader<'a> {
     }
 
     /// `read(unit, *) item_1, ..., item_n`: consumes whole records.
-    fn read_items(&mut self, n: usize) -> Result<Vec<&'a str>, GyreError> {
+    pub(crate) fn read_items(
+        &mut self,
+        n: usize,
+    ) -> Result<Vec<&'a str>, GyreError> {
         let mut items = Vec::with_capacity(n);
         while items.len() < n {
             let Some(line) = self.lines.get(self.pos) else {
@@ -654,6 +657,17 @@ impl<'a> ListReader<'a> {
     /// (The record read last is the final one consumed.)
     fn backspace(&mut self) {
         self.pos -= 1;
+    }
+
+    /// `read(unit, *)` with no items: skips one record.
+    pub(crate) fn skip_record(&mut self) {
+        self.pos += 1;
+    }
+
+    /// The number of records left (the `count_loop` of
+    /// `read(unit, *, END=100)`).
+    pub(crate) fn records_left(&self) -> usize {
+        self.lines.len().saturating_sub(self.pos)
     }
 }
 

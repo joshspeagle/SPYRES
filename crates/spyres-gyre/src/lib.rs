@@ -61,6 +61,8 @@
 )]
 
 pub mod ad;
+pub mod atmos;
+pub mod atmos_cutoff;
 pub mod constants;
 pub mod context;
 pub mod crmath;
@@ -68,6 +70,7 @@ pub mod ext_complex;
 pub mod ext_real;
 pub mod fcomplex;
 pub mod forum;
+pub mod freq;
 pub mod grid;
 pub mod grid_refine;
 pub mod integ;
@@ -86,7 +89,10 @@ pub mod powi;
 pub mod prox;
 pub mod rad;
 pub mod scalar;
+pub mod rot;
 pub mod search;
+pub mod status;
+pub mod strings;
 pub mod sysmtx;
 
 #[cfg(test)]
