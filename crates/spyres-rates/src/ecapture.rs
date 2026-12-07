@@ -82,7 +82,7 @@ impl SpecialWeakRates {
     ///
     /// # Errors
     /// As [`Self::eval_reaction`], and also when the Coulomb options would
-    /// read the unset context (`DECISIONS #43`).
+    /// read the unset context (`#169`, `#894`).
     pub fn eval_reaction_unset_coulomb(
         &self,
         lhs: &str,
@@ -190,9 +190,8 @@ fn eval_ecapture_reaction(
         _ => {
             // Upstream sets neither case and then reads `Ie_ad` / `Je_ad`
             // (`eval_ecapture.f90:243-248`): unset for the first reaction, and
-            // the previous reaction's values after that (subroutine locals,
-            // `DECISIONS #83` territory). No shipped transitions file reaches
-            // this, so it is an explicit error (`DECISIONS #43`).
+            // the previous reaction's values after that (#169). No shipped
+            // transitions file reaches this, so it is an explicit error (#169).
             return Err(RatesError::InvalidTableData(format!(
                 "ecapture: '{lhs_name} -> {rhs_name}' changes Z by \
                  {rxn_type}, not +-1; MESA 26.4.1 reads uninitialised \
@@ -247,7 +246,7 @@ fn eval_ecapture_reaction(
     // (`eval_coulomb.f90:51-61`, `:76-90`). A caller that never fills its
     // `Coulomb_Info` (`eval1_weak_rate`, `net/private/net_derivs.f90:1597,
     // 1641-1642`) passes `None`: reading it would read unset memory upstream,
-    // so that path is an error (`DECISIONS #43`, deferred `#894`).
+    // so that path is an error (`#169`, deferred `#894`).
     let unset_cc = CoulombInfo::zero();
     let cc = match cc {
         Some(cc) => cc,

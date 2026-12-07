@@ -46,12 +46,14 @@ use spyres_rates::{
     eval_reaclib_handle, eval_reaclib_inverse_ratio, eval_reaclib_inverse_term,
     eval_reaclib_terms, eval_reaclib_terms_with_mode, eval_reaction_raw,
     eval_reaction_raw_with_overrides, eval_vs_coulomb,
-    eval_vs_coulomb_with_derivs, eval_weak_reaction_pair, screen5_init_az_info,
+    eval_vs_coulomb_with_derivs, eval_weak_reaction_info,
+    eval_weak_reaction_pair, is_weak_reaction, screen5_init_az_info,
     screen_chugunov, screen_extended, screen_pair, screen_salpeter,
     set_raw_rate, set_raw_rates, try_bilinear_interp_2d, try_eval_suzuki_one,
-    try_eval_weak_reaction_with_table, try_eval_weaklib_one, CoulombMuiOption,
-    CoulombVsOption, EcaptureTables, RateTable1D, RatesCatalog, ScreenInfo,
-    ScreeningMode, SpecialWeakRates, TFactors,
+    try_eval_weak_reaction_with_table, try_eval_weaklib_one, ActiveWeakTables,
+    CoulombMuiOption, CoulombVsOption, EcaptureTables, RateTable1D,
+    RatesCatalog, ReactionInfo, ScreenInfo, ScreeningMode, SpecialWeakRates,
+    TFactors, DEFAULT_REACLIB_MIN_T9,
 };
 
 fn oracles_dir() -> PathBuf {
@@ -428,7 +430,7 @@ fn load_tsv_rows(filename: &str, expected_count: usize) -> Vec<OracleRow> {
 }
 
 fn load_extended_oracles() -> Vec<OracleRow> {
-    load_tsv_rows("mesa_26_4_1_rates_extended_oracles.tsv", 2392)
+    load_tsv_rows("mesa_26_4_1_rates_extended_oracles.tsv", 2450)
 }
 
 fn assert_zero_ulp(row: &OracleRow, got: f64) {
@@ -628,16 +630,40 @@ fn test_extended_coulomb_and_option_oracles_match_zero_ulp() {
                                 CoulombVsOption::Itoh2002 => 2.0,
                             }
                         }
-                        "screen" => {
-                            let arg = if name == "blank" { "" } else { name };
-                            match ScreeningMode::from_name(arg)
-                                .expect("screen mode")
-                            {
+                        "screen" | "screen_case" => {
+                            let arg = match name {
+                                "blank" => "",
+                                "trail_no_screening" => "No_Screening  ",
+                                "trail_chugunov" => "chugunov  ",
+                                other => other,
+                            };
+                            let via_mesa = ScreeningMode::from_mesa_option(arg)
+                                .expect("mesa screen mode");
+                            if kind == "screen" {
+                                assert_eq!(
+                                    ScreeningMode::from_name(arg)
+                                        .expect("screen mode"),
+                                    via_mesa
+                                );
+                            }
+                            match via_mesa {
                                 ScreeningMode::NoScreening => 0.0,
                                 ScreeningMode::Salpeter => 3.0,
                                 ScreeningMode::Extended => 2.0,
                                 ScreeningMode::Chugunov => 4.0,
                             }
+                        }
+                        "screen_err" => {
+                            let arg = if name == "lead_extended" {
+                                "  extended"
+                            } else {
+                                name
+                            };
+                            assert!(
+                                ScreeningMode::from_mesa_option(arg).is_err(),
+                                "expected rejection for '{arg}'"
+                            );
+                            1.0
                         }
                         other => panic!("unexpected option kind {other}"),
                     };
@@ -1094,6 +1120,9 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
             set_raw_rates(&irs_all, tf_batch.temp, &tf_batch).expect("batch");
         assert_eq!(batch_vals.len(), 316);
 
+        let active_weak = ActiveWeakTables::default_builtin();
+        let mut consumed_added = 0usize;
+
         for row in &rows {
             let x = row.inputs;
             match row.section.as_str() {
@@ -1384,8 +1413,78 @@ fn test_extended_reaclib_raw_rates_and_weak_oracles_match_zero_ulp() {
                     let got = pick_weak9(ev, &row.out_name);
                     assert_zero_ulp(row, got);
                 }
+                "reaclib_w_edge" => {
+                    let (_, handle) =
+                        row.label.split_once(':').expect("reaclib_w_edge lbl");
+                    let (_, terms) =
+                        cat.reaclib_terms(handle).expect("reaclib_terms w");
+                    let (lam, dlam, rlam, drlam) = eval_reaclib_terms(
+                        terms,
+                        x[0],
+                        DEFAULT_REACLIB_MIN_T9,
+                        false,
+                    );
+                    let got = match row.out_name.as_str() {
+                        "lambda" => lam,
+                        "dlambda" => dlam,
+                        "rlambda" => rlam,
+                        "drlambda" => drlam,
+                        other => {
+                            panic!("unexpected reaclib_w_edge col {other}")
+                        }
+                    };
+                    assert_zero_ulp(row, got);
+                    consumed_added += 1;
+                }
+                "is_weak_reaction" => {
+                    let ir = cat
+                        .reaction_id_by_name(&row.label)
+                        .expect("is_weak reaction id");
+                    let rxn =
+                        cat.reaction_by_id(ir).expect("is_weak reaction info");
+                    let got = if is_weak_reaction(rxn) {
+                        1.0_f64
+                    } else {
+                        0.0_f64
+                    };
+                    assert_eq!(
+                        got.to_bits(),
+                        if ReactionInfo::is_weak_reaction(rxn) {
+                            1.0_f64
+                        } else {
+                            0.0_f64
+                        }
+                        .to_bits()
+                    );
+                    assert_zero_ulp(row, got);
+                    consumed_added += 1;
+                }
+                "weak_info_eval" => {
+                    let (pair_s, rxn_name) =
+                        row.label.split_once(':').expect("weak_info_eval lbl");
+                    let (lhs, rhs) = pair_s.split_once('_').expect("pair");
+                    let ir = cat
+                        .reaction_id_by_name(rxn_name)
+                        .expect("weak_info_eval reaction id");
+                    let rxn =
+                        cat.reaction_by_id(ir).expect("weak_info_eval rxn");
+                    let ev = eval_weak_reaction_info(
+                        &active_weak,
+                        lhs,
+                        rhs,
+                        Some(rxn),
+                        x[0],
+                        x[1],
+                        false,
+                    )
+                    .expect("eval_weak_reaction_info");
+                    let got = pick_weak9(ev, &row.out_name);
+                    assert_zero_ulp(row, got);
+                    consumed_added += 1;
+                }
                 _ => {}
             }
         }
+        assert_eq!(consumed_added, 51, "all new rates sections consumed");
     });
 }

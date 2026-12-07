@@ -3,11 +3,31 @@
 //! `S13_r_be7_wk_li7.h5`, and `Suzuki2016.h5`) ported from
 //! `rates/private/eval_weak.f90`, `weaklib_tables.f90`, and `suzuki_tables.f90`.
 
+use spyres_chem::NuclideCatalog;
 use spyres_const::LN10;
 use spyres_utils::is_bad;
 
 use crate::loader::{RatesCatalog, SuzukiTable, WeakTable};
-use crate::types::{RatesError, WeakRateEval};
+use crate::types::{RatesError, ReactionInfo, WeakRateEval};
+use crate::user_tables::ActiveWeakTables;
+
+const T9_WEAKLIB_FULL_OFF: f64 = 0.01;
+const T9_WEAKLIB_FULL_ON: f64 = 0.02;
+const WEAKLIB_BLEND_HI_Z: usize = 26;
+const T9_WEAKLIB_FULL_OFF_HI_Z: f64 = 0.063;
+const T9_WEAKLIB_FULL_ON_HI_Z: f64 = 0.073;
+
+#[inline]
+fn weaklib_blend_factor(t9: f64, t9_off: f64, t9_on: f64) -> (f64, f64) {
+    if t9 >= t9_on {
+        (1.0, 0.0)
+    } else if t9 > t9_off {
+        let span = t9_on - t9_off;
+        ((t9 - t9_off) / span, t9 / span)
+    } else {
+        (0.0, 0.0)
+    }
+}
 
 #[inline]
 fn clamp_table_axis(x: f64, lo: f64, hi: f64) -> f64 {
@@ -480,6 +500,106 @@ pub fn try_eval_weak_reaction_with_table(
              (eval_weak.f90:237)"
         )));
     }
+    Ok(ev)
+}
+
+/// Evaluates weak reaction rate and thermal/neutrino energetics for
+/// `(lhs_name, rhs_name)` against `active_tables`, applying upstream's
+/// `weak_lowT_rate` fallback and low-temperature blending when `rxn` is
+/// supplied (`eval_weak_reaction_info` / `do_eval_weak_reaction_info`,
+/// `rates/public/rates_lib.f90:729-768`, `rates/private/eval_weak.f90:32-123`).
+///
+/// When `(lhs_name, rhs_name)` is absent from `active_tables` (such as
+/// `be7 -> li7` when a local `weak_rate_list.txt` omits it, `#897`) and `rxn`
+/// supplies a positive `weak_lowt_rate`, `lambda` falls back to
+/// `rxn.weak_lowt_rate` with zero derivatives, `Q`, and `Qneu`
+/// (`eval_weak.f90:106-109,188-199`).
+///
+/// Matches `rates_lib.f90:760` under the default `do_ecapture = false`.
+///
+/// # Errors
+/// Returns [`RatesError::InvalidTableData`] if `log10(ye_rho)` is non-finite,
+/// table axes/cells are invalid, `Qneu` is non-finite, or (`use_suzuki = false`)
+/// weaklib's final channel (`lneutrino`) is non-finite.
+pub fn eval_weak_reaction_info(
+    active_tables: &ActiveWeakTables,
+    lhs_name: &str,
+    rhs_name: &str,
+    rxn: Option<&ReactionInfo>,
+    t9_in: f64,
+    ye_rho: f64,
+    use_suzuki: bool,
+) -> Result<WeakRateEval, RatesError> {
+    let l_ye_rho_raw = spyres_math::log10(ye_rho);
+    if is_bad(l_ye_rho_raw) {
+        return Err(RatesError::InvalidTableData(format!(
+            "non-finite log10(ye_rho)={l_ye_rho_raw} for '{lhs_name} -> {rhs_name}' \
+             (ye_rho={ye_rho})"
+        )));
+    }
+    let (mut ev, has_weaklib) = if let Some(wtab) =
+        active_tables.try_weak_by_pair(lhs_name, rhs_name)
+    {
+        (
+            try_eval_weak_reaction_with_table(
+                wtab, lhs_name, rhs_name, t9_in, ye_rho, use_suzuki,
+            )?,
+            true,
+        )
+    } else {
+        (
+            WeakRateEval {
+                lambda: 0.0,
+                dlambda_dln_t: 0.0,
+                dlambda_dln_rho: 0.0,
+                q: 0.0,
+                dq_dln_t: 0.0,
+                dq_dln_rho: 0.0,
+                qneu: 0.0,
+                dqneu_dln_t: 0.0,
+                dqneu_dln_rho: 0.0,
+            },
+            false,
+        )
+    };
+
+    if let Some(rxn) = rxn {
+        let cid = rxn.weak_isos[0];
+        let low_t = rxn.weak_lowt_rate;
+        if cid > 0 && low_t > 0.0 {
+            if has_weaklib {
+                let z = NuclideCatalog::builtin_ref()
+                    .get_by_id(usize::from(cid))
+                    .map_or(0, |iso| iso.z);
+                let (a, b, da_dln_t) = if z >= WEAKLIB_BLEND_HI_Z {
+                    let (alfa, da) = weaklib_blend_factor(
+                        t9_in,
+                        T9_WEAKLIB_FULL_OFF_HI_Z,
+                        T9_WEAKLIB_FULL_ON_HI_Z,
+                    );
+                    (alfa, 1.0 - alfa, da)
+                } else {
+                    let (alfa, da) = weaklib_blend_factor(
+                        t9_in,
+                        T9_WEAKLIB_FULL_OFF,
+                        T9_WEAKLIB_FULL_ON,
+                    );
+                    (alfa, 1.0 - alfa, da)
+                };
+                ev.lambda = a * ev.lambda + b * low_t;
+                // `eval_weak.f90:112-119` computes `(lambda - weak_lowT_rate)`
+                // using the just-updated `lambda(i)`.
+                ev.dlambda_dln_t =
+                    a * ev.dlambda_dln_t + da_dln_t * (ev.lambda - low_t);
+                ev.dlambda_dln_rho *= a;
+            } else {
+                ev.lambda = low_t;
+                ev.dlambda_dln_t = 0.0;
+                ev.dlambda_dln_rho = 0.0;
+            }
+        }
+    }
+
     Ok(ev)
 }
 

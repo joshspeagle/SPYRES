@@ -92,7 +92,7 @@ pub fn screen5_init_az_info(
     let zhat2 = spyres_math::pow(z12, 5.0 / 12.0)
         - spyres_math::pow(z1, 5.0 / 12.0)
         - spyres_math::pow(z2, 5.0 / 12.0);
-    // `screen5.f90:65` (`screen5.o:0x9bc`: `maxsd .LC27(1e-99),%xmm0`, `DECISIONS #108`).
+    // `screen5.f90:65` (`screen5.o:0x9bc`: `maxsd .LC27(1e-99),%xmm0`, #1244).
     let lzav =
         (5.0 / 3.0) * spyres_math::log(f_max_mesa(z1 * z2 / z12, 1.0e-99));
     let aznut =
@@ -267,7 +267,7 @@ pub fn screen_extended(
         }
     }
 
-    // `screen5.f90:377` (`screen5.o:0x6a9` `minsd 300.0,%xmm1`, `0x6bd` `maxsd 0.0,%xmm1`, `DECISIONS #108`).
+    // `screen5.f90:377` (`screen5.o:0x6a9` `minsd 300.0,%xmm1`, `0x6bd` `maxsd 0.0,%xmm1`, #1244).
     h12 = f_max_mesa(f_min_mesa(h12, 300.0), 0.0);
     let scor = spyres_math::exp(h12);
     let (dscor_dt, dscor_dd) = if h12 == 300.0 {
