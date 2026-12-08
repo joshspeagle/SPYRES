@@ -204,3 +204,145 @@ fn unset_ii_min_is_an_explicit_error() {
     .unwrap_err();
     assert!(matches!(err, StencilFailure::Unset(_)), "{err:?}");
 }
+
+/// A 4x4 stencil on a regular lattice around $(\log T, \log\rho) =
+/// (5.15, -5.25)$, as a successful `compute_kappa` stores it.
+fn lattice_kappa(lkap_ross_cell: f64) -> ComputedKappa {
+    let mut log_t_grid: Grid4 = [[0.0; 4]; 4];
+    let mut log_rho_grid: Grid4 = [[0.0; 4]; 4];
+    let mut lkap_ross: Grid4 = [[0.0; 4]; 4];
+    let steps = [0.0, 1.0, 2.0, 3.0];
+    for (ii, i) in steps.iter().enumerate() {
+        for (jj, j) in steps.iter().enumerate() {
+            log_t_grid[ii][jj] = 5.0 + 0.1 * i;
+            log_rho_grid[ii][jj] = -6.0 + 0.5 * j;
+            lkap_ross[ii][jj] = 0.3 + 0.1 * i + 0.05 * j;
+        }
+    }
+    ComputedKappa {
+        kappa: CellKappa {
+            lkap_ross_cell,
+            dlnkap_rad_dlnt: 0.5,
+            dlnkap_rad_dlnrho: 0.25,
+        },
+        log_t_grid,
+        log_rho_grid,
+        lkap_ross,
+    }
+}
+
+fn cannot_find_points() -> OpMonoError {
+    OpMonoError::Ierr(1, String::from("Cannot find points for interpolation"))
+}
+
+/// Which failures of `call_compute_kappa_mombarg` the caller retries
+/// (`kap/public/kap_lib.f90:816-850`). A failed `compute_kappa` (`:818-826`)
+/// is the explicit `#906` error, because upstream stores `fk_old`,
+/// `logT_cntr_old` and `logRho_cntr_old` on failure and that store is not
+/// ported. A failed `compute_kappa_fast` (`:834-839`) and a bad value from
+/// the electron conduction (`kap/private/kap_eval.f90:751-781`) leave
+/// upstream's state defined and come back as `ierr`, which `get_kap` retries.
+/// `interpolate_kappa` sets `ierr = 0` and has no failure path
+/// (`kap/private/op_eval_mombarg.f90:1157`); its branch is reached here and
+/// returns `ierr = 0`.
+#[test]
+fn compute_branch_failure_is_906_and_other_failures_return_ierr() {
+    let cfg = KapConfig::default();
+    let fk_pcg = [1.0 / 17.0; NEL];
+    let mut fk = fk_pcg;
+    fk[0] *= 2.0;
+    let state = MombargKap::new();
+    {
+        let mut p = state.pcg.write().unwrap();
+        p.fk_pcg = fk_pcg;
+        p.lkap_ross_pcg = Some(Arc::new(vec![0.0]));
+    }
+    let (log_t, log_rho, zbar) = (5.15, -5.25, 1.0);
+    let no_fast =
+        |_: &[f64; NEL], _: &[f64]| -> Result<CellKappa, OpMonoError> {
+            panic!("the fast branch is not taken when fk differs from fk_pcg")
+        };
+
+    // Compute branch: `compute_kappa` gives ierr = 1.
+    let err = state
+        .call_with_kernels(
+            &cfg,
+            1,
+            &fk,
+            log_t,
+            log_rho,
+            zbar,
+            |_| Err(cannot_find_points()),
+            no_fast,
+        )
+        .unwrap_err();
+    match err {
+        OpMonoError::Unset(msg) => {
+            assert!(msg.contains("#906"), "{msg}");
+            assert!(msg.contains("kap/public/kap_lib.f90:818-826"), "{msg}");
+        }
+        other => panic!("expected the #906 error, got {other:?}"),
+    }
+
+    // Compute branch that succeeds, then the interpolation branch at the
+    // same cell, mixture and point.
+    let r = state
+        .call_with_kernels(
+            &cfg,
+            2,
+            &fk,
+            log_t,
+            log_rho,
+            zbar,
+            |_| Ok(lattice_kappa(0.4)),
+            no_fast,
+        )
+        .unwrap();
+    assert_eq!((r.branch, r.ierr), (MombargBranch::Compute, 0));
+    let r = state
+        .call_with_kernels(
+            &cfg,
+            2,
+            &fk,
+            log_t,
+            log_rho,
+            zbar,
+            |_| panic!("the cell cache is current: no compute_kappa"),
+            no_fast,
+        )
+        .unwrap();
+    assert_eq!((r.branch, r.ierr), (MombargBranch::Interpolate, 0));
+
+    // Electron conduction: a non-finite radiative opacity makes `kap` bad,
+    // so `combine_rad_with_conduction` returns ierr = -1 with the state
+    // defined.
+    assert!(cfg.include_electron_conduction);
+    let r = state
+        .call_with_kernels(
+            &cfg,
+            3,
+            &fk,
+            log_t,
+            log_rho,
+            zbar,
+            |_| Ok(lattice_kappa(f64::NAN)),
+            no_fast,
+        )
+        .unwrap();
+    assert_eq!((r.branch, r.ierr), (MombargBranch::Compute, -1));
+
+    // Fast branch: `fk == fk_pcg`, and `compute_kappa_fast` gives ierr = 1.
+    let err = state
+        .call_with_kernels(
+            &cfg,
+            4,
+            &fk_pcg,
+            log_t,
+            log_rho,
+            zbar,
+            |_| panic!("the compute branch is not taken when fk == fk_pcg"),
+            |_, _| Err(cannot_find_points()),
+        )
+        .unwrap_err();
+    assert!(matches!(err, OpMonoError::Ierr(1, _)), "{err:?}");
+}

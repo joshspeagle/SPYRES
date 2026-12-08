@@ -613,3 +613,41 @@ fn test_1011_run_stage_redo_latches_report_flags_and_profile_cadence() {
     assert_eq!(idx_3.entries.len(), 3);
     assert_eq!(idx_3.entries[2].priority, 2);
 }
+
+/// `fixed_gradr_for_rest_of_solver_iters` set during one solve survives into
+/// a later solve when no clearing `set_vars` runs in between, as in a second
+/// `implicit_mdot_loop` pass with `need_to_setvars` false or a second solve
+/// in `struct_burn_mix`. Upstream's only clear is
+/// `star/private/hydro_vars.f90:568-570`, under `.not. skip_mixing_info`, and
+/// the solver's `set_vars` passes `skip_mixing_info = .true.`
+/// (`star/private/solver_support.f90:835`), so `solve_henyey_step` must not
+/// clear it (#1516). The flags are set by hand where a previous solve's
+/// `star/private/turb_info.f90:58` would have set them; with the default
+/// controls the solve neither reads nor sets them.
+#[test]
+fn fixed_gradr_sticky_set_in_one_solve_survives_the_next_solve() {
+    let controls = StarControls {
+        initial_mass: 1.0,
+        zbase: 0.02,
+        ..StarControls::default()
+    };
+    let mut model = load_zams_model(controls, StarJobControls::default())
+        .expect("1 Msun ZAMS");
+    assert!(!model.controls.mix_wind.make_gradr_sticky_in_solver_iters);
+    model.dt = 1.0e3 * SECYER;
+    set_hydro_vars(&mut model, false, false).expect("init hydro");
+    model.save_start_values().expect("save_start_values");
+    crate::evolve::support::record_start_of_step_energy_integrals(&mut model);
+    let nz = model.nz;
+    model.aux.fixed_gradr_sticky.resize(nz, false);
+    let marked = [1, nz / 2, nz - 2];
+    for k in marked {
+        model.aux.fixed_gradr_sticky[k] = true;
+    }
+    // Converged or not, the solve must leave the flags as it found them.
+    let _ = solve_henyey_step(&mut model, false, true);
+    assert_eq!(model.aux.fixed_gradr_sticky.len(), nz);
+    for (k, &flag) in model.aux.fixed_gradr_sticky.iter().enumerate() {
+        assert_eq!(flag, marked.contains(&k), "cell {k}");
+    }
+}
