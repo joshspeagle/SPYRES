@@ -10,7 +10,6 @@
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::cognitive_complexity,
-    clippy::disallowed_methods,
     clippy::explicit_into_iter_loop,
     clippy::float_cmp,
     clippy::items_after_statements,
@@ -133,6 +132,7 @@ use spyres_binary::work::run_binary_extras::{
 use spyres_const::{
     MixingType, LSUN, MSUN, RSUN, SECDAY, SECYER, STANDARD_CGRAV,
 };
+use spyres_math::{log, powi};
 use spyres_star::io::report::PhotosphereInfo;
 use spyres_star::{
     load_zams_model, MesaCellValue, StarControls, StarJobControls, StarModel,
@@ -488,13 +488,13 @@ fn build_profile_star_from_tsv(
         s.q[k] = s.m[k] / m_tot;
         s.xq[k] = 1.0 - s.q[k];
         s.r[k] = get_f(tsv, "r");
-        s.ln_r[k] = s.r[k].ln();
+        s.ln_r[k] = log(s.r[k]);
         s.rho[k] = get_f(tsv, "rho");
-        s.lnd[k] = s.rho[k].ln();
+        s.lnd[k] = log(s.rho[k]);
         s.t[k] = get_f(tsv, "t");
-        s.ln_t[k] = s.t[k].ln();
+        s.ln_t[k] = log(s.t[k]);
         s.peos[k] = get_f(tsv, "peos");
-        s.ln_peos[k] = s.peos[k].ln();
+        s.ln_peos[k] = log(s.peos[k]);
         s.mu[k] = get_f(tsv, "mu");
         s.gamma1[k] = get_f(tsv, "gamma1");
         s.gradr[k] = get_f(tsv, "gradr");
@@ -506,7 +506,7 @@ fn build_profile_star_from_tsv(
         s.lum[k] = get_f(tsv, "l");
         s.cp[k] = get_f(tsv, "cp");
         s.energy[k] = get_f(tsv, "energy");
-        s.ln_e[k] = s.energy[k].ln();
+        s.ln_e[k] = log(s.energy[k]);
         s.entropy[k] = get_f(tsv, "entropy");
         s.opacity[k] = get_f(tsv, "opacity");
         s.cv[k] = 1.2e8;
@@ -619,14 +619,14 @@ fn populate_custom_profile(
         s.q[k] = m_k / m_tot;
         s.xq[k] = 1.0 - s.q[k];
         s.r[k] = r_k;
-        s.ln_r[k] = r_k.ln();
+        s.ln_r[k] = log(r_k);
         s.lum[k] = l_phot_lsun * LSUN;
-        s.rho[k] = rho_surf * 10.0_f64.powi(2 * (k as i32));
-        s.lnd[k] = s.rho[k].ln();
-        s.t[k] = t_surf * 3.0_f64.powi(k as i32);
-        s.ln_t[k] = s.t[k].ln();
-        s.peos[k] = peos_surf * 10.0_f64.powi(2 * (k as i32));
-        s.ln_peos[k] = s.peos[k].ln();
+        s.rho[k] = rho_surf * powi(10.0, 2 * (k as i32));
+        s.lnd[k] = log(s.rho[k]);
+        s.t[k] = t_surf * powi(3.0, k as i32);
+        s.ln_t[k] = log(s.t[k]);
+        s.peos[k] = peos_surf * powi(10.0, 2 * (k as i32));
+        s.ln_peos[k] = log(s.peos[k]);
         s.mu[k] = mu_surf;
         s.gamma1[k] = 5.0 / 3.0;
         s.cp[k] = 2.0e8;
@@ -634,7 +634,7 @@ fn populate_custom_profile(
         s.csound[k] = (s.gamma1[k] * s.peos[k] / s.rho[k]).sqrt();
         s.opacity[k] = 0.34;
         s.energy[k] = 1.5 * s.peos[k] / s.rho[k];
-        s.ln_e[k] = s.energy[k].ln();
+        s.ln_e[k] = log(s.energy[k]);
         s.entropy[k] = 1.0e8;
         s.grada[k] = 0.40;
         if conv_env && k < 3 {
@@ -1284,7 +1284,7 @@ fn verify_mdot_stateful(
         let mut d_star = s1_conv.clone();
         let a_star = s2_rad.clone();
         d_star.r[0] = r1;
-        d_star.ln_r[0] = r1.ln();
+        d_star.ln_r[0] = log(r1);
         if let Some(ref mut p) = d_star.photosphere {
             p.r_cm = r1;
             p.r_rsun = r1 / RSUN;
