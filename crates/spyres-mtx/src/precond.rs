@@ -2,8 +2,10 @@
 //! Band and block-tridiagonal matrix preconditioners
 //! (`mtx/private/pre_conditioners.f90`).
 
-use crate::block_tridiag::check_blocks;
+use crate::block_tridiag::check_block_slices_allow_empty;
 use crate::MtxError;
+use spyres_autodiff::f_max_mesa;
+use spyres_math::{f_add_mesa, f_div_mesa};
 
 /// Computes row preconditioner factors for a banded matrix stored in left-aligned
 /// band-major format `(ku + kl + 1, n)`, matching upstream
@@ -16,10 +18,12 @@ use crate::MtxError;
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] if `n == 0` or the band buffer size
+/// Returns [`MtxError::InvalidParameter`] if the band buffer size
 /// overflows, or [`MtxError::DimensionMismatch`] if `bands` or
 /// `pre_conditioner` lengths do not match `(ku + kl + 1) * n` and `n`.
-/// Non-finite values follow IEEE-754 propagation (`pre_conditioners.f90:98-134`).
+/// Non-finite values follow `pre_conditioners.o` (`maxsd (%rdx), %xmm0`:
+/// `f_max_mesa(pre_conditioner[i], abs(entry))`, leaving previous finite
+/// value unchanged on `NaN`).
 pub fn compute_band_preconditioner(
     n: usize,
     kl: usize,
@@ -27,11 +31,6 @@ pub fn compute_band_preconditioner(
     bands: &[f64],
     pre_conditioner: &mut [f64],
 ) -> Result<(), MtxError> {
-    if n == 0 {
-        return Err(MtxError::InvalidParameter(
-            "n must be >= 1 in compute_band_preconditioner",
-        ));
-    }
     let n_bands = ku
         .checked_add(kl)
         .and_then(|s| s.checked_add(1))
@@ -56,14 +55,16 @@ pub fn compute_band_preconditioner(
             .enumerate()
             .take(n.saturating_sub(d))
         {
-            *pc_i = pc_i.max(bands[row_off + i].abs());
+            // pre_conditioners.o:0x113 (`maxsd (%rdx), %xmm0`, dst=abs, src=pc)
+            *pc_i = f_max_mesa(bands[row_off + i].abs(), *pc_i);
         }
     }
 
     // Diagonal band (entry A[i, i]).
     let diag_off = ku * n;
     for (i, pc_i) in pre_conditioner.iter_mut().enumerate() {
-        *pc_i = pc_i.max(bands[diag_off + i].abs());
+        // pre_conditioners.o:0x192 (`maxsd (%rdx), %xmm0`, dst=abs, src=pc)
+        *pc_i = f_max_mesa(bands[diag_off + i].abs(), *pc_i);
     }
 
     // Lower bands (subdiagonal d = l + 1, entry A[col + d, col]).
@@ -72,8 +73,9 @@ pub fn compute_band_preconditioner(
         let row_off = (ku + d) * n;
         for col in 0..n.saturating_sub(d) {
             let row = col + d;
+            // pre_conditioners.o:0x212 (`maxsd (%rdx), %xmm0`, dst=abs, src=pc)
             pre_conditioner[row] =
-                pre_conditioner[row].max(bands[row_off + col].abs());
+                f_max_mesa(bands[row_off + col].abs(), pre_conditioner[row]);
         }
     }
 
@@ -100,7 +102,7 @@ pub fn compute_block_preconditioner(
     ublk: &[f64],
     pre_conditioner: &mut [f64],
 ) -> Result<(), MtxError> {
-    let blk_sz = check_blocks(nvar, nz, lblk, dblk, ublk)?;
+    let blk_sz = check_block_slices_allow_empty(nvar, nz, lblk, dblk, ublk)?;
     if pre_conditioner.len() != nz * nvar {
         return Err(MtxError::DimensionMismatch(
             "pre_conditioner length must equal nz * nvar",
@@ -114,22 +116,24 @@ pub fn compute_block_preconditioner(
             let row_off = blk_off + k * nvar;
             // `pre_conditioner(k,j) = pre_conditioner(k,j) + sum(abs(...))`
             // for `dblk`, then `ublk`, then `lblk`
-            // (`mtx/private/pre_conditioners.f90:31-44`): each `sum` is its
-            // own left-to-right reduction, added to the running value (#662).
+            // (`mtx/private/pre_conditioners.f90:31-44`,
+            // `pre_conditioners.o:0x9af-0xade`): each `sum` is its own
+            // left-to-right reduction and preserves SSE2 `addsd` operand
+            // order under `--profile ci` (#662).
             let row_sum = |blk: &[f64]| -> f64 {
                 let mut s = 0.0_f64;
                 for m in 0..nvar {
-                    s += blk[row_off + m].abs();
+                    s = f_add_mesa(s, blk[row_off + m].abs());
                 }
                 s
             };
             let mut p = 0.0_f64;
-            p += row_sum(dblk);
+            p = f_add_mesa(row_sum(dblk), p);
             if j + 1 < nz {
-                p += row_sum(ublk);
+                p = f_add_mesa(p, row_sum(ublk));
             }
             if j > 0 {
-                p += row_sum(lblk);
+                p = f_add_mesa(row_sum(lblk), p);
             }
             pre_conditioner[j * nvar + k] = p;
         }
@@ -144,9 +148,10 @@ pub fn compute_block_preconditioner(
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`] on mismatched lengths, or
-/// [`MtxError::SingularMatrix`] if any entry of `right_pre_conditioner` is `0`.
-/// Non-finite values follow IEEE-754 propagation.
+/// Returns [`MtxError::DimensionMismatch`] on mismatched block or preconditioner
+/// lengths, or [`MtxError::InvalidParameter`] on dimension overflow. Zero
+/// `right_pre_conditioner` and non-finite entries follow IEEE-754 division
+/// (`mtx/private/pre_conditioners.f90:74,77,81`).
 pub fn compute_block_left_preconditioner(
     nvar: usize,
     nz: usize,
@@ -156,19 +161,12 @@ pub fn compute_block_left_preconditioner(
     right_pre_conditioner: &[f64],
     pre_conditioner: &mut [f64],
 ) -> Result<(), MtxError> {
-    let blk_sz = check_blocks(nvar, nz, lblk, dblk, ublk)?;
+    let blk_sz = check_block_slices_allow_empty(nvar, nz, lblk, dblk, ublk)?;
     let n_eq = nz * nvar;
     if right_pre_conditioner.len() != n_eq || pre_conditioner.len() != n_eq {
         return Err(MtxError::DimensionMismatch(
             "preconditioner lengths must equal nz * nvar",
         ));
-    }
-    if let Some((idx, _)) = right_pre_conditioner
-        .iter()
-        .enumerate()
-        .find(|&(_, &v)| v == 0.0)
-    {
-        return Err(MtxError::SingularMatrix(idx));
     }
 
     pre_conditioner.fill(0.0);
@@ -177,18 +175,35 @@ pub fn compute_block_left_preconditioner(
         for k in 0..nvar {
             let mut sum = 0.0_f64;
             for k2 in 0..nvar {
-                sum += (dblk[j_blk + k2 * nvar + k]
-                    / right_pre_conditioner[j * nvar + k2])
-                    .abs();
+                // `pre_conditioners.o:0x564-0x5a7`: `divsd` + `abs` + `addsd`
+                // with `sum` as destination operand.
+                sum = f_add_mesa(
+                    sum,
+                    f_div_mesa(
+                        dblk[j_blk + k2 * nvar + k],
+                        right_pre_conditioner[j * nvar + k2],
+                    )
+                    .abs(),
+                );
                 if j + 1 < nz {
-                    sum += (lblk[(j + 1) * blk_sz + k2 * nvar + k]
-                        / right_pre_conditioner[(j + 1) * nvar + k2])
-                        .abs();
+                    sum = f_add_mesa(
+                        sum,
+                        f_div_mesa(
+                            lblk[(j + 1) * blk_sz + k2 * nvar + k],
+                            right_pre_conditioner[(j + 1) * nvar + k2],
+                        )
+                        .abs(),
+                    );
                 }
                 if j > 0 {
-                    sum += (ublk[(j - 1) * blk_sz + k2 * nvar + k]
-                        / right_pre_conditioner[(j - 1) * nvar + k2])
-                        .abs();
+                    sum = f_add_mesa(
+                        sum,
+                        f_div_mesa(
+                            ublk[(j - 1) * blk_sz + k2 * nvar + k],
+                            right_pre_conditioner[(j - 1) * nvar + k2],
+                        )
+                        .abs(),
+                    );
                 }
             }
             pre_conditioner[j * nvar + k] = sum;
