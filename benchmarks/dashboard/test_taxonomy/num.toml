@@ -235,9 +235,6 @@ routines = [
   "num/public/num_lib.f90::qsort",
   "num/public/num_safe_root.dek::look_for_brackets",
   "num/public/num_safe_root.dek::safe_root_with_brackets",
-  "num/public/num_safe_root.dek::safe_root_without_brackets",
-  "num/public/num_safe_root_x.dek::look_for_brackets",
-  "num/public/num_safe_root_x.dek::safe_root_with_brackets",
 ]
 
 [[tests]]
@@ -436,7 +433,6 @@ routines = [
   "num/public/num_rose2.dek::rose2",
   "num/public/num_safe_root.dek::safe_root",
   "num/public/num_safe_root.dek::safe_root_with_guess",
-  "num/public/num_safe_root_x.dek::safe_root_with_guess",
   "num/public/num_simplex.dek::NM_simplex",
   "num/public/num_simplex.dek::simplex_info_str",
 ]
