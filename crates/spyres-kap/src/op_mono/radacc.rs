@@ -344,7 +344,7 @@ pub struct Rd {
 ///
 /// `ff` is zeroed over its whole extent (`:145`), filled for `k <= ntot`
 /// (`:169-171`) and scaled by `fac(n)` over the whole extent (`:173-177`;
-/// deferred `#921`), so past `ntot` it is zero; [`super::hu::ff`] gives the
+/// deferred `#921`), so past `ntot` it is zero; `hu::ff` gives the
 /// filled points.
 #[allow(clippy::too_many_arguments, clippy::cast_precision_loss)]
 pub fn rd(
