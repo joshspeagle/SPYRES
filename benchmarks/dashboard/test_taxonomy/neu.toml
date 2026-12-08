@@ -56,6 +56,33 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-neu/tests/neu/neu_r2_oracles.rs"
+language = "rust"
+module = "neu"
+kind = "oracle"
+provenance = "MESA 26.4.1 neu Round-2 Z16.16 IEEE-754 hex oracles covering all 13 applicable routines (benchmarks/fortran_mesa/neu_r2_oracles/, CRMATH, #1560)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/neu_r2_oracles/mesa_26_4_1_neu_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/neu_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "neu/private/mod_neu.f90::brem_neu",
+  "neu/private/mod_neu.f90::brem_neu_liquid_metal",
+  "neu/private/mod_neu.f90::brem_neu_weak_degen",
+  "neu/private/mod_neu.f90::ifermi12",
+  "neu/private/mod_neu.f90::neutrinos",
+  "neu/private/mod_neu.f90::neutrinos::store",
+  "neu/private/mod_neu.f90::pair_neu",
+  "neu/private/mod_neu.f90::phot_neu",
+  "neu/private/mod_neu.f90::plas_neu",
+  "neu/private/mod_neu.f90::reco_neu",
+  "neu/private/mod_neu.f90::set_inputs",
+  "neu/private/mod_neu.f90::zfermim12",
+  "neu/public/neu_lib.f90::neu_get",
+]
+
+[[tests]]
 path = "tests/physics/test_neu.py"
 language = "python"
 module = "neu"
