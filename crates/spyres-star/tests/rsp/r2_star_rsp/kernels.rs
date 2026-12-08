@@ -20,8 +20,15 @@ use spyres_star::{StarControls, StarJobControls, StarModel};
 
 use super::{fi, fk, Oracle};
 
-const _ORACLE_REF: &str =
-    "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv";
+const ORACLE_TSV: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/star_rsp_r2_oracles/",
+    "mesa_26_4_1_star_rsp_r2_oracles.tsv"
+));
+
+fn check_0ulp(o: &mut Oracle, case: &str, field: &str, got: f64) {
+    o.check_bits(case, field, got.to_bits());
+}
 
 fn new_model(nz: usize, rsp_cfg: RspConfig) -> StarModel {
     let cat = NuclideCatalog::builtin_ref();
@@ -102,7 +109,7 @@ fn run_one(o: &mut Oracle, c: &str) {
         dc.turn_off_time_weighting();
     }
 
-    o.check(c, "P4", dc.p4);
+    check_0ulp(o, c, "P4", dc.p4);
     o.check(c, "P43", dc.p43);
     o.check(c, "G", dc.g);
     o.check(c, "SIG", dc.sig);
@@ -435,4 +442,11 @@ pub(crate) fn run(o: &mut Oracle) {
     for c in o.case_ids("rk_") {
         run_one(o, &c);
     }
+}
+
+#[test]
+fn kernels_r2_rows_match_mesa_26_4_1_at_zero_ulp() {
+    let mut o = Oracle::load_from(ORACLE_TSV);
+    run(&mut o);
+    o.finish_slice();
 }

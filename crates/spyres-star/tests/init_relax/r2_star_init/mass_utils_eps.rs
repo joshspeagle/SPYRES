@@ -18,12 +18,16 @@ use spyres_star::{
     StarJobControls,
 };
 
-const _: &str = include_str!(concat!(
+const ORACLE_TSV: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../benchmarks/fortran_mesa/star_init_r2_oracles/mesa_26_4_1_star_init_r2_oracles.tsv"
 ));
 
-use super::{from_hex_f64, from_hex_qp, rows_with_prefix};
+use super::{from_hex_f64, from_hex_qp};
+
+fn rows_with_prefix(prefix: &str) -> Vec<Vec<&'static str>> {
+    super::rows_with_prefix_in(ORACLE_TSV, prefix)
+}
 
 fn q_e27() -> Quad {
     let e9 = Quad::from_i64(1_000_000_000);

@@ -30,10 +30,10 @@ use spyres_star::io::history::{
     star_get_history_output, IncrementalHistoryWriter, MesaCellValue,
 };
 use spyres_star::io::history_extra::{
-    add_history_columns, apsidal_constant, do1, do1_color, do1_history_spec,
-    do1_nuclide, do1_rate as do1_hist_rate, do1_rates_category, do_abundances,
-    do_rate as do_hist_rate, get_int_k_r_dr, insert_spec, set_history_columns,
-    BC_OFFSET, RAW_RATE_OFFSET,
+    self, add_history_columns, apsidal_constant, do1, do1_color,
+    do1_history_spec, do1_nuclide, do1_rates_category, do_abundances,
+    get_int_k_r_dr, insert_spec, set_history_columns, BC_OFFSET,
+    RAW_RATE_OFFSET,
 };
 use spyres_star::io::log_reader::read_profiles_info;
 use spyres_star::io::model_io::{read_mod_str, write_mod_string};
@@ -44,8 +44,7 @@ use spyres_star::io::profile::{
     ProfilesIndex,
 };
 use spyres_star::io::profile_getval_extra::{
-    do1_profile_spec, do1_rate as do1_prof_rate,
-    do_get_data_for_profile_columns,
+    self, do1_profile_spec, do_get_data_for_profile_columns,
     do_get_data_for_profile_columns_with_extras,
     do_get_num_standard_profile_columns, get_brunt_n_div_r_integral,
     get_dlog_eps_dlogp, get_dlogx_dlogp, get_k_r_integral, get_l_vel,
@@ -597,12 +596,11 @@ const HISTORY_SPEC_CASES: &[&str] = &[
     "hspec_bad_tok",
 ];
 
-fn check_history_specs_and_list(
+fn check_history_single_specs(
     tab: &OracleTable,
     net: &NetGeneralInfo,
     hreg: &spyres_star::io::star_history_def::HistoryColumnRegistry,
-    guard: &TempDirGuard,
-) -> StarModel {
+) {
     for &cid in HISTORY_SPEC_CASES {
         let input = get_row(tab, "hist_spec", cid, "in", "tok").val.clone();
         let exp_ierr = get_i64(tab, "hist_spec", cid, "out", "ierr");
@@ -623,12 +621,28 @@ fn check_history_specs_and_list(
     assert!(do1_nuclide(10000, "h1").is_ok());
     assert!(do1_rates_category(20000, "pp").is_ok());
     assert!(do1_color(BC_OFFSET, "V", None).is_err());
-    assert!(do1_hist_rate(net, RAW_RATE_OFFSET, "rpp_to_he3").is_ok());
+    assert_eq!(
+        i64::try_from(
+            history_extra::do1_rate(net, RAW_RATE_OFFSET, "rpp_to_he3")
+                .expect("do1_rate")
+        )
+        .expect("spec"),
+        get_i64(tab, "hist_spec", "hspec_raw_rate_sp", "out", "spec")
+    );
     let mut dummy_toks = "center h1".split_whitespace();
     let first_t = dummy_toks.next().expect("tok");
     assert!(
         do1(first_t, &mut dummy_toks, "center", 10000, do1_nuclide).is_some()
     );
+}
+
+fn check_history_specs_and_list(
+    tab: &OracleTable,
+    net: &NetGeneralInfo,
+    hreg: &spyres_star::io::star_history_def::HistoryColumnRegistry,
+    guard: &TempDirGuard,
+) -> StarModel {
+    check_history_single_specs(tab, net, hreg);
 
     let inc_path = guard.root.join("inc_history.list");
     let main_path = guard.root.join("main_history.list");
@@ -685,14 +699,14 @@ fn check_history_specs_and_list(
     insert_spec(1, &mut manual_specs);
     do_abundances(&snap.chem_id, 10000, &mut manual_specs);
     let mut rate_pairs = Vec::new();
-    do_hist_rate(
+    history_extra::do_rate(
         net,
         net.reactions.len(),
         RAW_RATE_OFFSET,
         "raw_rate_",
         &mut rate_pairs,
     )
-    .expect("do_hist_rate");
+    .expect("do_rate");
     add_history_columns(
         main_path.to_str().expect("utf8 path"),
         Some(&guard.root),
@@ -746,7 +760,18 @@ fn check_profile_specs_and_ids(tab: &OracleTable, net: &NetGeneralInfo) {
             assert!(res.is_err(), "expected error for {cid}");
         }
     }
-    assert!(do1_prof_rate(net, PROF_RAW_RATE_OFFSET, "rpp_to_he3").is_ok());
+    assert_eq!(
+        i64::try_from(
+            profile_getval_extra::do1_rate(
+                net,
+                PROF_RAW_RATE_OFFSET,
+                "rpp_to_he3"
+            )
+            .expect("do1_rate")
+        )
+        .expect("spec"),
+        get_i64(tab, "prof_spec", "pspec_raw_rate", "out", "spec")
+    );
     let extra_names = ["my_custom_prof_1", "my_custom_prof_2"];
     assert_eq!(
         i64::try_from(get_profile_id("zone", net, &extra_names).expect("zone"))
@@ -864,6 +889,22 @@ fn r2_star_io_defs_specs() {
     let guard = TempDirGuard::new("defs");
     let snap = check_history_specs_and_list(&tab, &net, &hreg, &guard);
     check_profile_specs_and_list(&tab, &net, &snap, &guard);
+    let sm = star_get_history_output(&snap, "star_mass")
+        .expect("defs_specs star_mass");
+    assert_bits_eq(
+        "defs_specs star_mass",
+        sm,
+        get_f64(&tab, "hist_eval", "ms_16", "out", "val:star_mass"),
+    );
+    let pid_m = get_profile_id("mass", &net, &[]).expect("defs_specs mass id");
+    let pm =
+        get_profile_val(&snap, pid_m, 1, &ProfileEvalExtras::default(), &[])
+            .expect("defs_specs mass z1");
+    assert_bits_eq(
+        "defs_specs prof mass z1",
+        pm,
+        get_f64(&tab, "prof_eval", "ms_16", "out", "mass:z1"),
+    );
 }
 
 fn check_report_cores_and_at_q(

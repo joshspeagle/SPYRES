@@ -11,8 +11,15 @@ use spyres_star::pulse::utils::{
 
 use super::{fi, fk, Oracle};
 
-const _ORACLE_REF: &str =
-    "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv";
+const ORACLE_TSV: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/star_rsp_r2_oracles/",
+    "mesa_26_4_1_star_rsp_r2_oracles.tsv"
+));
+
+fn check_0ulp(o: &mut Oracle, case: &str, field: &str, got: f64) {
+    o.check_bits(case, field, got.to_bits());
+}
 
 fn base_gyre_input<'a>() -> GyreDataInput<'a> {
     GyreDataInput {
@@ -132,7 +139,7 @@ fn run_eval_face_case(o: &mut Oracle, cid: &str) {
             o.check(cid, &fk("v_both", k), got_both);
         } else {
             let got = eval_face_strict(&dq, &v, k, k_a, k_b).unwrap();
-            o.check(cid, &fk("v_face", k), got);
+            check_0ulp(o, cid, &fk("v_face", k), got);
         }
     }
 }
@@ -315,4 +322,11 @@ pub(crate) fn run(o: &mut Oracle) {
             panic!("unhandled pu_ case id: {cid}");
         }
     }
+}
+
+#[test]
+fn pulse_utils_r2_rows_match_mesa_26_4_1_at_zero_ulp() {
+    let mut o = Oracle::load_from(ORACLE_TSV);
+    run(&mut o);
+    o.finish_slice();
 }

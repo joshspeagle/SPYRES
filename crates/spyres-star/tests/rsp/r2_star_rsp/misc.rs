@@ -10,8 +10,15 @@ use spyres_star::{StarControls, StarJobControls, StarModel};
 
 use super::{fi, fk, Oracle};
 
-const _ORACLE_REF: &str =
-    "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv";
+const ORACLE_TSV: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/star_rsp_r2_oracles/",
+    "mesa_26_4_1_star_rsp_r2_oracles.tsv"
+));
+
+fn check_0ulp(o: &mut Oracle, case: &str, field: &str, got: f64) {
+    o.check_bits(case, field, got.to_bits());
+}
 
 fn run_psurf(o: &mut Oracle, c: &str) {
     let fixed = o.input_int(c, "RSP_fixed_Psurf") != 0;
@@ -44,7 +51,7 @@ fn run_psurf(o: &mut Oracle, c: &str) {
 
     let p_surf = get_psurf(&model, &chem).expect("get_psurf");
     o.check_int(c, "ierr", 0);
-    o.check(c, "P_surf", p_surf);
+    check_0ulp(o, c, "P_surf", p_surf);
 }
 
 fn run_sort(o: &mut Oracle, c: &str) {
@@ -71,4 +78,11 @@ pub(crate) fn run(o: &mut Oracle) {
     for c in o.case_ids("so_") {
         run_sort(o, &c);
     }
+}
+
+#[test]
+fn misc_r2_rows_match_mesa_26_4_1_at_zero_ulp() {
+    let mut o = Oracle::load_from(ORACLE_TSV);
+    run(&mut o);
+    o.finish_slice();
 }

@@ -21,8 +21,15 @@ use spyres_star::{StarControls, StarJobControls, StarModel};
 
 use super::{fk, Oracle};
 
-const _ORACLE_REF: &str =
-    "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv";
+const ORACLE_TSV: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/star_rsp_r2_oracles/",
+    "mesa_26_4_1_star_rsp_r2_oracles.tsv"
+));
+
+fn check_0ulp(o: &mut Oracle, case: &str, field: &str, got: f64) {
+    o.check_bits(case, field, got.to_bits());
+}
 
 #[allow(clippy::too_many_lines)]
 fn build_rsp2_model(o: &mut Oracle) -> StarModel {
@@ -283,7 +290,8 @@ pub(crate) fn run(o: &mut Oracle) {
     rsp2_adjust_vars_before_call_solver(&mut model);
     for k1 in 1..=nz {
         let k0 = k1 - 1;
-        o.check(
+        check_0ulp(
+            o,
             "rsp2_adjust_w",
             &fk("w", k1),
             model.aux.rsp.et_rsp[k0].sqrt(),
@@ -297,4 +305,11 @@ pub(crate) fn run(o: &mut Oracle) {
             "save_start_values w_start({k0}) mismatch"
         );
     }
+}
+
+#[test]
+fn rsp2_r2_rows_match_mesa_26_4_1_at_zero_ulp() {
+    let mut o = Oracle::load_from(ORACLE_TSV);
+    run(&mut o);
+    o.finish_slice();
 }

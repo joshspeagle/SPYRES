@@ -16,11 +16,6 @@ pub mod mesh_plan_func;
 pub mod remove_shells;
 pub mod set_flags_relax;
 
-pub const STAR_INIT_R2_ORACLE: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../benchmarks/fortran_mesa/star_init_r2_oracles/mesa_26_4_1_star_init_r2_oracles.tsv"
-));
-
 pub fn from_hex_f64(tok: &str) -> f64 {
     let bits = u64::from_str_radix(tok.trim(), 16)
         .unwrap_or_else(|e| panic!("invalid f64 hex '{tok}': {e}"));
@@ -39,9 +34,11 @@ pub fn from_hex_qp(tok: &str) -> Quad {
     Quad::from_bits(bits)
 }
 
-pub fn rows_with_prefix(prefix: &str) -> Vec<Vec<&'static str>> {
-    STAR_INIT_R2_ORACLE
-        .lines()
+pub fn rows_with_prefix_in(
+    tsv: &'static str,
+    prefix: &str,
+) -> Vec<Vec<&'static str>> {
+    tsv.lines()
         .filter(|ln| !ln.is_empty() && !ln.starts_with('#'))
         .filter_map(|ln| {
             let cols: Vec<&'static str> = ln.split('\t').collect();

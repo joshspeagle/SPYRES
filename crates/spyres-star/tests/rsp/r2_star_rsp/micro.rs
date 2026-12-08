@@ -25,8 +25,15 @@ use spyres_star::{get_or_load_net, StarControls, StarJobControls, StarModel};
 
 use super::{fi, fk, Oracle};
 
-const _ORACLE_REF: &str =
-    "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv";
+const ORACLE_TSV: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/star_rsp_r2_oracles/",
+    "mesa_26_4_1_star_rsp_r2_oracles.tsv"
+));
+
+fn check_0ulp(o: &mut Oracle, case: &str, field: &str, got: f64) {
+    o.check_bits(case, field, got.to_bits());
+}
 
 fn make_o18_model(nz: usize, rsp_cfg: RspConfig) -> (StarModel, RspChemCache) {
     let net = get_or_load_net("o18_and_ne22.net", None).expect("o18_and_ne22");
@@ -78,7 +85,7 @@ fn run_init_chem(o: &mut Oracle, c: &str) {
             ..RspConfig::default()
         },
     );
-    o.check(c, "X", chem.x);
+    check_0ulp(o, c, "X", chem.x);
     o.check(c, "Y", chem.y);
     o.check(c, "Z", chem.z);
     o.check(c, "abar", chem.abar);
@@ -343,4 +350,11 @@ pub(crate) fn run(o: &mut Oracle) {
     run_micro_pt(o, "micro_pt_he_ion", 2);
     run_micro_pt(o, "micro_pt_deep", 3);
     run_6zone_hyd(o, "hyd_6zone_eqns");
+}
+
+#[test]
+fn micro_r2_rows_match_mesa_26_4_1_at_zero_ulp() {
+    let mut o = Oracle::load_from(ORACLE_TSV);
+    run(&mut o);
+    o.finish_slice();
 }

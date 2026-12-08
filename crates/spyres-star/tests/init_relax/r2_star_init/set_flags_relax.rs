@@ -35,12 +35,16 @@ use spyres_star::{
     StarControls, StarError, StarJobControls, StarModel,
 };
 
-const _: &str = include_str!(concat!(
+const ORACLE_TSV: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../benchmarks/fortran_mesa/star_init_r2_oracles/mesa_26_4_1_star_init_r2_oracles.tsv"
 ));
 
-use super::{from_hex_f64, rows_with_prefix};
+use super::from_hex_f64;
+
+fn rows_with_prefix(prefix: &str) -> Vec<Vec<&'static str>> {
+    super::rows_with_prefix_in(ORACLE_TSV, prefix)
+}
 
 fn load_zams_1msun_with_vars() -> StarModel {
     let mut model = load_zams_model(
