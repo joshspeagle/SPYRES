@@ -160,7 +160,20 @@ pub fn trapezoidal_integration<T: RealScalar>(
     let mut sum = T::zero();
     for i in 0..(n - 1) {
         let dx = T::from_f64(x[i + 1] - x[i]);
-        sum = sum + half * dx * (y[i + 1] + y[i]);
+        let next_sum = sum + half * dx * (y[i + 1] + y[i]);
+        sum = if !sum.val().is_nan()
+            && !x[i].is_nan()
+            && !x[i + 1].is_nan()
+            && !y[i].val().is_nan()
+            && !y[i + 1].val().is_nan()
+            && next_sum.val().is_nan()
+        {
+            // `colors/private/colors_utils.f90:70` (`#1148`): degenerate
+            // `0.0 * +-Inf` or `Inf - Inf` yields x86 SSE2 `-qNaN`.
+            T::from_f64(MESA_X86_RUNTIME_NAN)
+        } else {
+            next_sum
+        };
     }
     Ok(sum)
 }
