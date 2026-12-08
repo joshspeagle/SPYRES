@@ -14,3 +14,4 @@ mod mesa_26_4_1_vectors;
 mod quad;
 mod routing_governance;
 mod sse_minmax_vectors;
+mod x86_nan_rule;

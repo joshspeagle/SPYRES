@@ -136,3 +136,9 @@ path = "tests/unit/test_numerics_mode.py"
 language = "python"
 module = "math"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-math/tests/math/x86_nan_rule.rs"
+language = "rust"
+module = "math"
+kind = "invariant"

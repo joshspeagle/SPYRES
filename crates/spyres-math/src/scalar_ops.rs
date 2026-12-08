@@ -5,11 +5,14 @@
 
 use spyres_const::LN10;
 
+use crate::crlibm;
 use crate::fast_ops;
 use crate::glibc;
 use crate::mode::{is_strict, numerics_mode};
 use crate::pre_z::pre_z;
-use crate::sse_ops::f_max_mesa;
+use crate::sse_ops::{
+    f_add_mesa, f_div_mesa, f_max_mesa, f_mul_mesa, X86_DEFAULT_NAN,
+};
 
 /// Upstream MESA `MATH_BACKEND` constant (`math/public/math_lib_crmath.f90:34`).
 pub const MATH_BACKEND: &str = "CRMATH";
@@ -32,18 +35,27 @@ const LN10_CRMATH: f64 = f64::from_bits(0x4002_6bb1_bbb5_5515);
 /// Calls `crlibm_init()`, ensures `numerics_mode` is initialized, and
 /// populates the integer power lookup table `pre_z()`.
 pub fn math_init() {
-    let _ = spyres_crlibm_sys::crlibm_init();
+    let _ = crlibm::crlibm_init();
     let _ = numerics_mode();
     let _ = pre_z(1);
 }
 
 /// Evaluate `a * b + c` as two separate roundings in `NumericsMode::Strict`
 /// and via hardware/software `f64::mul_add` in `NumericsMode::Fast` (`#165`).
+///
+/// In strict mode a NaN created from non-NaN arguments (`0 * Inf`,
+/// `Inf - Inf`) is the `x86_64` default NaN `0xFFF8_0000_0000_0000` on every
+/// machine (`#165`).
 #[must_use]
 #[inline]
 pub fn fma(a: f64, b: f64, c: f64) -> f64 {
     if is_strict() {
-        a * b + c
+        let r = a * b + c;
+        if r.is_nan() && !(a.is_nan() || b.is_nan() || c.is_nan()) {
+            f64::from_bits(X86_DEFAULT_NAN)
+        } else {
+            r
+        }
     } else {
         fast_ops::mul_add(a, b, c)
     }
@@ -100,7 +112,7 @@ pub fn safe_log10(x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn log_strict(x: f64) -> f64 {
-    spyres_crlibm_sys::log_rz(x)
+    crlibm::log_rz(x)
 }
 
 /// Compute the natural logarithm $\ln(x)$ (`math/public/math_lib_crmath.f90:65`,
@@ -121,7 +133,7 @@ pub fn log(x: f64) -> f64 {
 #[inline]
 pub fn log10(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::log10_rz(x)
+        crlibm::log10_rz(x)
     } else {
         fast_ops::log10(x)
     }
@@ -133,7 +145,7 @@ pub fn log10(x: f64) -> f64 {
 #[inline]
 pub fn log1p(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::log1p_rz(x)
+        crlibm::log1p_rz(x)
     } else {
         fast_ops::ln_1p(x)
     }
@@ -145,7 +157,7 @@ pub fn log1p(x: f64) -> f64 {
 #[inline]
 pub fn log2(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::log2_rz(x)
+        crlibm::log2_rz(x)
     } else {
         fast_ops::log2(x)
     }
@@ -157,7 +169,7 @@ pub fn log2(x: f64) -> f64 {
 #[inline]
 pub fn exp(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::exp_rd(x)
+        crlibm::exp_rd(x)
     } else {
         fast_ops::exp(x)
     }
@@ -169,7 +181,7 @@ pub fn exp(x: f64) -> f64 {
 #[inline]
 pub fn expm1(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::expm1_rz(x)
+        crlibm::expm1_rz(x)
     } else {
         fast_ops::exp_m1(x)
     }
@@ -199,7 +211,7 @@ pub fn exp10(x: f64) -> f64 {
                 exp10_x
             }
         } else {
-            spyres_crlibm_sys::exp_rd(x * LN10_CRMATH)
+            crlibm::exp_rd(x * LN10_CRMATH)
         }
     } else {
         fast_ops::exp(x * LN10)
@@ -209,6 +221,12 @@ pub fn exp10(x: f64) -> f64 {
 /// Compute the Euclidean hypotenuse $\sqrt{x^{2} + y^{2}}$ matching `CRMATH`'s
 /// `hypot_r_r_dp_` (`crmath_r_dp.f90:187-202`) in `NumericsMode::Strict` and
 /// `f64::hypot` in `NumericsMode::Fast`.
+///
+/// Strict mode follows the reference object's operand order
+/// (`crmath_r_dp.o`, `hypot_r_r_dp_+0x26..0x3a` and `+0x4c..0x60`): `divsd`
+/// with the numerator in the destination, `r * r + 1`, and `mulsd` with the
+/// larger magnitude in the destination, so `|x| == |y| == Inf` gives
+/// `Inf / Inf`, the `x86_64` default NaN (`#165`).
 #[must_use]
 #[inline]
 pub fn hypot(x: f64, y: f64) -> f64 {
@@ -216,13 +234,13 @@ pub fn hypot(x: f64, y: f64) -> f64 {
         let ax = x.abs();
         let ay = y.abs();
         if ax > ay {
-            let r = y / x;
-            ax * (1.0_f64 + r * r).sqrt()
+            let r = f_div_mesa(y, x);
+            f_mul_mesa(ax, f_add_mesa(r * r, 1.0_f64).sqrt())
         } else if ay == 0.0_f64 {
             0.0_f64
         } else {
-            let r = x / y;
-            ay * (1.0_f64 + r * r).sqrt()
+            let r = f_div_mesa(x, y);
+            f_mul_mesa(ay, f_add_mesa(r * r, 1.0_f64).sqrt())
         }
     } else {
         fast_ops::hypot(x, y)
@@ -251,7 +269,11 @@ pub fn pow_strict(x: f64, y: f64) -> f64 {
             pow_x
         }
     } else {
-        spyres_crlibm_sys::exp_rd(spyres_crlibm_sys::log_rz(x) * y)
+        // `mulsd 0x8(%rsp),%xmm0` with `log(x)` in the destination
+        // (`math_lib_crmath.o`, `pow_r_+0xd4`): `log(1) * ±Inf` and a NaN
+        // from `log_rz` of a negative `x` give the `x86_64` default NaN
+        // (`#165`).
+        crlibm::exp_rd(f_mul_mesa(crlibm::log_rz(x), y))
     }
 }
 
@@ -453,7 +475,7 @@ pub fn pow8(x: f64) -> f64 {
 #[inline]
 pub fn intrinsic_log(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::log_rn(x)
+        crlibm::log_rn(x)
     } else {
         fast_ops::ln(x)
     }
@@ -499,7 +521,7 @@ pub fn libm_log10(x: f64) -> f64 {
 #[inline]
 pub fn intrinsic_log10(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::log10_rn(x)
+        crlibm::log10_rn(x)
     } else {
         fast_ops::log10(x)
     }
@@ -696,7 +718,7 @@ pub fn libm_cpow(x: (f64, f64), c: (f64, f64)) -> (f64, f64) {
 #[inline]
 pub fn intrinsic_exp(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::exp_rn(x)
+        crlibm::exp_rn(x)
     } else {
         fast_ops::exp(x)
     }
@@ -711,7 +733,7 @@ pub fn intrinsic_exp(x: f64) -> f64 {
 #[inline]
 pub fn intrinsic_pow(x: f64, y: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::pow_rn(x, y)
+        crlibm::pow_rn(x, y)
     } else {
         fast_ops::powf(x, y)
     }

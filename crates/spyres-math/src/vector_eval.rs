@@ -13,17 +13,15 @@ use crate::{
     sinpi, tan, tanh, tanpi, with_numerics_mode, NumericsMode,
 };
 
-/// Canonicalize `NaN` bit patterns to IEEE-754 positive quiet `NaN`
-/// (`0x7ff8_0000_0000_0000`) while preserving all 64 bits (including `-0.0` vs
-/// `+0.0`) on every non-`NaN` output.
+/// All 64 bits of a strict-mode output, NaN sign and payload included.
+///
+/// Strict mode gives every NaN the bits MESA `26.4.1` produces on `x86_64`,
+/// on every machine (`#165`), so the cross-machine digest compares NaN bits
+/// exactly; earlier versions mapped every NaN to `0x7ff8_0000_0000_0000`.
 #[must_use]
 #[inline]
 pub fn canonical_strict_bits(val: f64) -> u64 {
-    if val.is_nan() {
-        0x7ff8_0000_0000_0000_u64
-    } else {
-        val.to_bits()
-    }
+    val.to_bits()
 }
 
 /// Evaluate a named unary `[unary:<section>]` reference vector under the
