@@ -9,7 +9,6 @@
 use core::cmp::Ordering;
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
-
 use crate::order3::AutoDiffReal2VarOrder3;
 
 /// Convert a scalar `f64` constant into a third-order hyperdual number.
