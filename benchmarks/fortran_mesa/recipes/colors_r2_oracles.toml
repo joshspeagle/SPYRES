@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 wide colors oracle recipe (#1558).
+
+schema_version = 1
+
+[recipe]
+id = "colors_r2_oracles"
+kind = "driver"
+description = "Wide MESA 26.4.1 colors IEEE-754 hex oracles across Kurucz2003all, compact 1D/3D cube and file-stencil fixtures, Johnson/Gaia/multi-band filters, Vega/AB/ST systems, Hermite/Linear/KNN methods, ES14.6 CSV emission, inlist setup, and IEEE edge inputs."
+modules = ["colors"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -fopenmp -ffree-form -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/colors_r2_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/colors_r2_oracles/Makefile",
+  "benchmarks/fortran_mesa/colors_r2_oracles/gen_colors_oracles_r2.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = [
+  "benchmarks/fortran_mesa/colors_r2_oracles/mesa_26_4_1_colors_r2_oracles.tsv",
+]
+
+[recipe.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

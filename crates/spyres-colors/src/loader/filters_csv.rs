@@ -378,11 +378,21 @@ pub(super) fn write_sed_csv(
 }
 
 fn push_fortran_es14_6(out: &mut String, val: f64) {
-    if !val.is_finite() {
-        let _ = write!(out, "{val:>14}");
+    // Match MESA gfortran `-fno-sign-zero` + `ES14.6` (`synthetic.f90:101`).
+    if val.is_nan() {
+        out.push_str("           NaN");
         return;
     }
-    let raw = format!("{val:.6E}");
+    if val.is_infinite() {
+        if val.is_sign_negative() {
+            out.push_str("     -Infinity");
+        } else {
+            out.push_str("      Infinity");
+        }
+        return;
+    }
+    let clean = if val == 0.0 { 0.0 } else { val };
+    let raw = format!("{clean:.6E}");
     if let Some((mant, exp_str)) = raw.split_once('E') {
         let exp: i32 = exp_str.parse().unwrap_or(0);
         let sign = if exp < 0 { '-' } else { '+' };
@@ -390,7 +400,8 @@ fn push_fortran_es14_6(out: &mut String, val: f64) {
         let formatted = if abs_exp < 100 {
             format!("{mant}E{sign}{abs_exp:02}")
         } else {
-            format!("{mant}E{sign}{abs_exp}")
+            // Fixed `ES14.6` 2-digit exponent width omits 'E' for |exp| >= 100.
+            format!("{mant}{sign}{abs_exp}")
         };
         let _ = write!(out, "{formatted:>14}");
     } else {
