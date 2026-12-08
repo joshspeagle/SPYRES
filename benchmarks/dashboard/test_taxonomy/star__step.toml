@@ -292,3 +292,79 @@ path = "crates/spyres-star/tests/rotation_winds_extras/winds_mass_stops_159.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/r2_star_step.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv (#1574)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/star_step_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/do_one_utils.f90::do_check_limits",
+  "star/private/diffusion_procs.f90::fix_negative_masses",
+  "star/private/diffusion_procs.f90::fix_single_point_extremes",
+  "star/private/diffusion_procs.f90::fix_species_conservation",
+  "star/private/diffusion_procs.f90::fixup",
+  "star/private/diffusion_procs.f90::get_limit_coeffs",
+  "star/private/diffusion_procs.f90::set_new_xa",
+  "star/private/element_diffusion.f90::finish_element_diffusion",
+  "star/private/evolve.f90::set_age",
+  "star/private/gravity_darkening.f90::gravity_darkening_L_coeff",
+  "star/private/gravity_darkening.f90::gravity_darkening_Teff_coeff",
+  "star/private/hydro_rotation.f90::A",
+  "star/private/hydro_rotation.f90::C",
+  "star/private/hydro_rotation.f90::compute_j_fluxes_and_extra_jdot",
+  "star/private/hydro_rotation.f90::eval_fp_ft",
+  "star/private/hydro_rotation.f90::eval_i_rot",
+  "star/private/hydro_rotation.f90::get1_am_sig",
+  "star/private/hydro_rotation.f90::get_rotation_sigmas",
+  "star/private/hydro_rotation.f90::re_from_rpsi_factor",
+  "star/private/hydro_rotation.f90::rpsi_from_re_factor",
+  "star/private/hydro_rotation.f90::set1_i_rot",
+  "star/private/hydro_rotation.f90::set_i_rot",
+  "star/private/hydro_rotation.f90::set_i_rot_from_omega_and_j_rot",
+  "star/private/hydro_rotation.f90::set_j_rot",
+  "star/private/hydro_rotation.f90::set_omega",
+  "star/private/hydro_rotation.f90::set_rotation_info",
+  "star/private/hydro_rotation.f90::set_surf_avg_rotation_info",
+  "star/private/hydro_rotation.f90::set_uniform_omega",
+  "star/private/hydro_rotation.f90::sigmoid",
+  "star/private/hydro_rotation.f90::update1_i_rot_from_xh",
+  "star/private/hydro_rotation.f90::use_xh_to_update_i_rot",
+  "star/private/hydro_rotation.f90::use_xh_to_update_i_rot_and_j_rot",
+  "star/private/hydro_rotation.f90::w_div_w_roche_jrot",
+  "star/private/hydro_rotation.f90::w_div_w_roche_omega",
+  "star/private/mix_info.f90::close_convection_gaps",
+  "star/private/mix_info.f90::close_semiconvection_gaps",
+  "star/private/mix_info.f90::close_thermohaline_gaps",
+  "star/private/mix_info.f90::do_mix_envelope",
+  "star/private/mix_info.f90::get_convection_sigmas",
+  "star/private/mix_info.f90::set_cz_bdy_mass",
+  "star/private/mix_info.f90::set_cz_boundary_info",
+  "star/private/mix_info.f90::set_dxdt_mix",
+  "star/private/mix_info.f90::set_mixing_info",
+  "star/private/mix_info.f90::set_use_gradr",
+  "star/private/mix_info.f90::update_rotation_mixing_info",
+  "star/private/overshoot.f90::add_overshooting",
+  "star/private/overshoot_exp.f90::eval_overshoot_exp",
+  "star/private/overshoot_step.f90::eval_overshoot_step",
+  "star/private/overshoot_utils.f90::eval_conv_bdy_Hp",
+  "star/private/overshoot_utils.f90::eval_conv_bdy_k",
+  "star/private/overshoot_utils.f90::eval_conv_bdy_r",
+  "star/private/overshoot_utils.f90::eval_over_bdy_params",
+  "star/private/rotation_mix_info.f90::set_rotation_mixing_info",
+  "star/private/timestep.f90::eval_varcontrol",
+  "star/private/timestep.f90::filter_dt_next::limiter",
+  "star/private/timestep.f90::timestep_controller",
+  "star/private/turb_info.f90::set_gradT_excess_alpha",
+  "star/private/winds.f90::do_set_mdot",
+  "star/private/winds.f90::do_set_mdot::eval_Vink_wind",
+  "star/private/winds.f90::do_set_mdot::eval_highT_Dutch",
+  "star/private/winds.f90::eval_rlo_wind",
+  "star/private/winds.f90::eval_super_eddington_wind",
+]
