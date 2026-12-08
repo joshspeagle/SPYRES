@@ -141,6 +141,21 @@ pub fn do_chunk_band_to_row_sparse(
     Ok(())
 }
 
+/// Converts `f64` to IEEE `binary128` matching `libgcc`'s `__extenddftf2`
+/// (`mtx_support.o:0x4447`), preserving NaN sign bit and 52-bit payload.
+fn f64_to_quad_mesa(val: f64) -> Quad {
+    if val.is_nan() {
+        let bits = val.to_bits();
+        let sign = u128::from(bits >> 63) << 127;
+        let exp = 0x7FFF_u128 << 112;
+        let qnan = 1_u128 << 111;
+        let payload = u128::from(bits & ((1_u64 << 52) - 1)) << (112 - 52);
+        Quad::from_bits(sign | exp | qnan | payload)
+    } else {
+        Quad::from_f64(val)
+    }
+}
+
 /// Converts a row-major `n x ndim` matrix `a` (`a[i * ndim + j]`) into 0-based
 /// compressed-column sparse storage with IEEE-754 `binary128` (`Quad`) values,
 /// matching `do_dense_to_col_sparse_0_based_qp`
@@ -186,7 +201,7 @@ pub fn do_dense_to_col_sparse_0_based_qp(
             if nz >= nzmax {
                 return Err(MtxError::CapacityExceeded(j + 1));
             }
-            values[nz] = Quad::from_f64(val);
+            values[nz] = f64_to_quad_mesa(val);
             rowind[nz] = i;
             nz += 1;
         }
