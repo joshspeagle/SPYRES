@@ -5,7 +5,8 @@
 Implements Items 15 and 16 of `#165` and the uncapped campaign extension (#144):
 1. Evaluates all `474,062` MESA `26.4.1` reference inputs in
    `benchmarks/fortran_mesa/math_hex_vectors/mesa_26_4_1_math_vectors.txt`
-   under `NumericsMode::Strict` and records the canonicalized `SHA-256` digest.
+   under `NumericsMode::Strict` and records the `SHA-256` digest of every
+   output bit, NaN sign and payload included.
 2. Runs uncapped `strict` evolutions for `star/1.3M_ms_high_Z` and
    `binary/jdot_gr_check` in isolated `1`-thread and `4`-thread subprocesses
    (`RAYON_NUM_THREADS`, `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS`,

@@ -4,6 +4,7 @@
 
 use std::sync::OnceLock;
 
+use crate::crlibm;
 use crate::{pow2, pow_strict};
 
 /// Upper bound of `pre_z(1:1000)` (`math/public/math_def.f90:26`).
@@ -96,7 +97,7 @@ fn build_pre_z_table() -> Box<[PrecompInt; MAX_PRECOMP_INTS]> {
         let z6 = z5 * z;
         let z7 = z6 * z;
         let z8 = z7 * z;
-        let logz = spyres_crlibm_sys::log_rz(z);
+        let logz = crlibm::log_rz(z);
         let sqlogz = pow2(logz);
         let logz_3_2 = pow_strict(logz, 3.0 / 2.0);
 

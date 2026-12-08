@@ -4,8 +4,12 @@
 
 use spyres_const::PI;
 
+use crate::crlibm;
 use crate::fast_ops;
 use crate::mode::is_strict;
+use crate::sse_ops::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+};
 
 /// `PI_DP` exact IEEE-754 bit pattern (`0x4009_21fb_5444_2d18`).
 const PI_HI: f64 = f64::from_bits(0x4009_21fb_5444_2d18);
@@ -34,7 +38,7 @@ fn two_sum(lhs: f64, rhs: f64) -> (f64, f64) {
 #[inline]
 pub fn cos(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::cos_rz(x)
+        crlibm::cos_rz(x)
     } else {
         fast_ops::cos(x)
     }
@@ -46,7 +50,7 @@ pub fn cos(x: f64) -> f64 {
 #[inline]
 pub fn sin(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::sin_rz(x)
+        crlibm::sin_rz(x)
     } else {
         fast_ops::sin(x)
     }
@@ -57,10 +61,7 @@ pub fn sin(x: f64) -> f64 {
 #[inline]
 pub fn sin_cos(x: f64) -> (f64, f64) {
     if is_strict() {
-        (
-            spyres_crlibm_sys::sin_rz(x),
-            spyres_crlibm_sys::cos_rz(x),
-        )
+        (crlibm::sin_rz(x), crlibm::cos_rz(x))
     } else {
         fast_ops::sin_cos(x)
     }
@@ -72,7 +73,7 @@ pub fn sin_cos(x: f64) -> (f64, f64) {
 #[inline]
 pub fn tan(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::tan_rz(x)
+        crlibm::tan_rz(x)
     } else {
         fast_ops::tan(x)
     }
@@ -84,7 +85,7 @@ pub fn tan(x: f64) -> f64 {
 #[inline]
 pub fn cospi(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::cospi_rz(x)
+        crlibm::cospi_rz(x)
     } else {
         fast_ops::cos(x * PI)
     }
@@ -96,7 +97,7 @@ pub fn cospi(x: f64) -> f64 {
 #[inline]
 pub fn sinpi(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::sinpi_rz(x)
+        crlibm::sinpi_rz(x)
     } else {
         fast_ops::sin(x * PI)
     }
@@ -108,7 +109,7 @@ pub fn sinpi(x: f64) -> f64 {
 #[inline]
 pub fn tanpi(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::tanpi_rz(x)
+        crlibm::tanpi_rz(x)
     } else {
         fast_ops::tan(x * PI)
     }
@@ -120,7 +121,7 @@ pub fn tanpi(x: f64) -> f64 {
 #[inline]
 pub fn acos(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::acos_rd(x)
+        crlibm::acos_rd(x)
     } else {
         fast_ops::acos(x)
     }
@@ -132,7 +133,7 @@ pub fn acos(x: f64) -> f64 {
 #[inline]
 pub fn asin(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::asin_rz(x)
+        crlibm::asin_rz(x)
     } else {
         fast_ops::asin(x)
     }
@@ -144,7 +145,7 @@ pub fn asin(x: f64) -> f64 {
 #[inline]
 pub fn atan(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::atan_rz(x)
+        crlibm::atan_rz(x)
     } else {
         fast_ops::atan(x)
     }
@@ -200,7 +201,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     let ay = y.abs();
     let ax = x.abs();
     let mag_ang = if ax >= ay {
-        let ang = spyres_crlibm_sys::atan_rn(ay / ax);
+        let ang = crlibm::atan_rn(ay / ax);
         if x_neg {
             let (sum, err) = two_sum(PI_HI, -ang);
             sum + (err + PI_LO)
@@ -208,7 +209,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
             ang
         }
     } else {
-        let ang = spyres_crlibm_sys::atan_rn(ax / ay);
+        let ang = crlibm::atan_rn(ax / ay);
         let (sum, err) = if x_neg {
             two_sum(HALFPI_HI, ang)
         } else {
@@ -229,7 +230,7 @@ pub fn atan2(y: f64, x: f64) -> f64 {
 #[inline]
 pub fn acospi(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::acospi_rd(x)
+        crlibm::acospi_rd(x)
     } else {
         fast_ops::acos(x) / PI
     }
@@ -241,7 +242,7 @@ pub fn acospi(x: f64) -> f64 {
 #[inline]
 pub fn asinpi(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::asinpi_rz(x)
+        crlibm::asinpi_rz(x)
     } else {
         fast_ops::asin(x) / PI
     }
@@ -253,7 +254,7 @@ pub fn asinpi(x: f64) -> f64 {
 #[inline]
 pub fn atanpi(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::atanpi_rz(x)
+        crlibm::atanpi_rz(x)
     } else {
         fast_ops::atan(x) / PI
     }
@@ -265,7 +266,7 @@ pub fn atanpi(x: f64) -> f64 {
 #[inline]
 pub fn cosh(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::cosh_rz(x)
+        crlibm::cosh_rz(x)
     } else {
         fast_ops::cosh(x)
     }
@@ -277,7 +278,7 @@ pub fn cosh(x: f64) -> f64 {
 #[inline]
 pub fn sinh(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::sinh_rz(x)
+        crlibm::sinh_rz(x)
     } else {
         fast_ops::sinh(x)
     }
@@ -289,12 +290,15 @@ pub fn sinh(x: f64) -> f64 {
 /// Note: `CRMATH 1.2` evaluates `tanh(x) = sinh_rz(x) / cosh_rz(x)`. Because
 /// `sinh_rz` and `cosh_rz` clamp finite overflow to `±f64::MAX`, finite
 /// `|x| > 710.48` yields `±1.0`, whereas `x = ±Inf` evaluates `±Inf / +Inf = NaN`.
-/// `Strict` mode reproduces this upstream behaviour verbatim (`#197`).
+/// `Strict` mode reproduces this upstream behaviour verbatim (`#197`), with
+/// the `x86_64` NaN bits (`0xFFF8_0000_0000_0000`): the reference object
+/// divides with `divsd %xmm1,%xmm0`, `sinh` in the destination
+/// (`crmath_r_dp.o`, `tanh_r_dp_+0x2c`; `#165`).
 #[must_use]
 #[inline]
 pub fn tanh(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::sinh_rz(x) / spyres_crlibm_sys::cosh_rz(x)
+        f_div_mesa(crlibm::sinh_rz(x), crlibm::cosh_rz(x))
     } else {
         fast_ops::tanh(x)
     }
@@ -302,13 +306,22 @@ pub fn tanh(x: f64) -> f64 {
 
 /// Compute $\operatorname{arcosh}(x)$ (`math/public/math_lib_crmath.f90:98`,
 /// `crmath_r_dp.f90:375-381`).
+///
+/// Strict mode follows the reference object (`crmath_r_dp.o`,
+/// `acosh_r_dp_+0x19..0x2d`): `sqrtsd` of `x - 1` and `1 + x`, their product
+/// with `sqrt(x - 1)` in the destination, then `+ x`. A square root of a
+/// negative argument (`x < 1`) gives the `x86_64` default NaN (`#165`).
 #[must_use]
 #[inline]
 pub fn acosh(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::log_rz(
-            x + (x - 1.0_f64).sqrt() * (x + 1.0_f64).sqrt(),
-        )
+        crlibm::log_rz(f_add_mesa(
+            f_mul_mesa(
+                f_sqrt_mesa(f_sub_mesa(x, 1.0_f64)),
+                f_sqrt_mesa(f_add_mesa(1.0_f64, x)),
+            ),
+            x,
+        ))
     } else {
         fast_ops::acosh(x)
     }
@@ -316,11 +329,16 @@ pub fn acosh(x: f64) -> f64 {
 
 /// Compute $\operatorname{arsinh}(x)$ (`math/public/math_lib_crmath.f90:99`,
 /// `crmath_r_dp.f90:385-391`).
+///
+/// Strict mode follows the reference object (`crmath_r_dp.o`,
+/// `asinh_r_dp_+0x11..0x21`): `x * x + 1`, `sqrtsd`, then `addsd` with the
+/// square root in the destination, so `x = -Inf` gives `Inf + -Inf`, the
+/// `x86_64` default NaN (`#165`).
 #[must_use]
 #[inline]
 pub fn asinh(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::log_rz(x + (1.0_f64 + x * x).sqrt())
+        crlibm::log_rz(f_add_mesa(f_sqrt_mesa(f_add_mesa(x * x, 1.0_f64)), x))
     } else {
         fast_ops::asinh(x)
     }
@@ -328,11 +346,18 @@ pub fn asinh(x: f64) -> f64 {
 
 /// Compute $\operatorname{artanh}(x)$ (`math/public/math_lib_crmath.f90:100`,
 /// `crmath_r_dp.f90:395-401`).
+///
+/// Strict mode follows the reference object (`crmath_r_dp.o`,
+/// `atanh_r_dp_+0x15..0x21`): `x + 1` divided by `1 - x`, so `x = ±Inf` gives
+/// `±Inf / ∓Inf`, the `x86_64` default NaN (`#165`).
 #[must_use]
 #[inline]
 pub fn atanh(x: f64) -> f64 {
     if is_strict() {
-        spyres_crlibm_sys::log_rz((1.0_f64 + x) / (1.0_f64 - x)) / 2.0_f64
+        crlibm::log_rz(f_div_mesa(
+            f_add_mesa(x, 1.0_f64),
+            f_sub_mesa(1.0_f64, x),
+        )) / 2.0_f64
     } else {
         fast_ops::atanh(x)
     }

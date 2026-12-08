@@ -52,9 +52,11 @@ const IMPLICIT: u128 = 1_u128 << FRAC_BITS;
 const SIGN_MASK: u128 = 1_u128 << 127;
 /// Bits of positive infinity.
 const INF_BITS: u128 = (EXP_MAX as u128) << FRAC_BITS;
+/// Quiet NaN bit (most-significant fraction bit of `binary128`).
+const QUIET_BIT: u128 = 1_u128 << (FRAC_BITS - 1);
 /// Bits of the default quiet NaN that `libgcc` returns for invalid operations
 /// on `x86_64` (sign set, quiet bit set, zero payload).
-const DEFAULT_NAN_BITS: u128 = SIGN_MASK | INF_BITS | (1_u128 << (FRAC_BITS - 1));
+const DEFAULT_NAN_BITS: u128 = SIGN_MASK | INF_BITS | QUIET_BIT;
 /// Position of the leading significand bit in the working format used by
 /// [`round_pack`]: 113 significand bits followed by 3 guard bits.
 const WORK_TOP: u32 = FRAC_BITS + 3;
@@ -240,7 +242,8 @@ impl Quad {
     }
 
     /// Converts an `f64` exactly (Fortran `real(x, kind=qp)`, `libgcc`
-    /// `__extenddftf2`). A NaN converts to [`Quad::NAN`].
+    /// `__extenddftf2`). A NaN preserves its sign and shifted 52-bit fraction
+    /// with the quiet bit set.
     #[must_use]
     pub fn from_f64(x: f64) -> Self {
         let bits = x.to_bits();
@@ -251,7 +254,12 @@ impl Quad {
             return if frac == 0 {
                 Self(sign_bits | INF_BITS)
             } else {
-                Self::NAN
+                Self(
+                    sign_bits
+                        | INF_BITS
+                        | QUIET_BIT
+                        | (u128::from(frac) << (FRAC_BITS - 52)),
+                )
             };
         }
         if biased == 0 {
@@ -300,7 +308,20 @@ impl Quad {
     #[must_use]
     pub fn to_f64(self) -> f64 {
         let p = match self.classify() {
-            Class::Nan => return f64::NAN,
+            Class::Nan => {
+                let sign_bits = if (self.0 & SIGN_MASK) != 0 {
+                    1_u64 << 63
+                } else {
+                    0
+                };
+                let payload = ((self.0 & FRAC_MASK) >> (FRAC_BITS - 52)) as u64;
+                return f64::from_bits(
+                    sign_bits
+                        | (0x7ff_u64 << 52)
+                        | 0x0008_0000_0000_0000
+                        | payload,
+                );
+            }
             Class::Inf(s) => {
                 return if s { f64::NEG_INFINITY } else { f64::INFINITY }
             }
@@ -332,14 +353,9 @@ impl Quad {
     }
 
     /// Integer power by repeated multiplication, following `libgcc`
-    /// `__powitf2`, which `gfortran` calls for `x**n` with a `real(qp)` base
-    /// and an integer exponent that is not a small compile-time constant.
-    ///
-    /// The products are formed in the order of binary exponentiation from the
-    /// least significant bit of `|n|`, and a negative exponent takes the
-    /// reciprocal of the result at the end. For `n = 2` and `n = 3` this is
-    /// `x * x` and `x * (x * x)`, the same values `gfortran` produces when it
-    /// expands a constant exponent in line.
+    /// `__powitf2` (`1 / x**|n|` when `n < 0`; note `gfortran` lowers
+    /// `real(qp) ** integer` at runtime to `_gfortran_pow_r16_i4`, implemented
+    /// in [`Quad::powi_f90`]).
     #[must_use]
     pub fn powi(self, n: i32) -> Self {
         let mut m = n.unsigned_abs();
@@ -360,6 +376,31 @@ impl Quad {
         } else {
             y
         }
+    }
+
+    /// Integer power matching `gfortran` runtime `real(qp) ** integer`
+    /// (`libgfortran`'s `_gfortran_pow_r16_i4`), which inverts negative
+    /// exponents upfront (`x = 1.0 / x`) and initializes `pow = 1.0` so
+    /// odd powers multiply `1.0 * x` (quieting signaling NaNs even for `n = 1`).
+    #[must_use]
+    pub fn powi_f90(self, n: i32) -> Self {
+        if n == 0 {
+            return Self::ONE;
+        }
+        let mut m = n.unsigned_abs();
+        let mut x = if n < 0 { Self::ONE / self } else { self };
+        let mut pow = Self::ONE;
+        loop {
+            if (m & 1) != 0 {
+                pow *= x;
+            }
+            m >>= 1;
+            if m == 0 {
+                break;
+            }
+            x *= x;
+        }
+        pow
     }
 }
 
@@ -417,11 +458,46 @@ fn add_finite(a: Parts, b: Parts) -> Quad {
     }
 }
 
+/// Quiet an IEEE-754 `binary128` NaN, keeping its sign and payload (`libgcc`
+/// `soft-fp` `_FP_NAN` quieting on `x86_64`).
+#[inline]
+const fn quiet_nan(x: Quad) -> Quad {
+    Quad(x.0 | QUIET_BIT)
+}
+
+/// Select the propagated NaN matching `libgcc` soft-fp `_FP_CHOOSENAN`
+/// (`__addtf3`, `__subtf3`, `__multf3`, `__divtf3` on `x86_64`): a single NaN
+/// is quieted, while two NaNs compare raw 112-bit fractions before quieting
+/// (so any qNaN outranks any sNaN) and break exact payload ties to `a` when
+/// `first_on_tie` is `true` (`+`, `*`) or `b` when `false` (`-`, `/`).
+#[inline]
+fn choose_nan(a: Quad, b: Quad, first_on_tie: bool) -> Quad {
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => {
+            let fa = a.0 & FRAC_MASK;
+            let fb = b.0 & FRAC_MASK;
+            let winner = if fa > fb {
+                a
+            } else if fb > fa {
+                b
+            } else if first_on_tie {
+                a
+            } else {
+                b
+            };
+            quiet_nan(winner)
+        }
+        (true, false) => quiet_nan(a),
+        (false, true) => quiet_nan(b),
+        (false, false) => unreachable!(),
+    }
+}
+
 impl Add for Quad {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
         match (self.classify(), rhs.classify()) {
-            (Class::Nan, _) | (_, Class::Nan) => Self::NAN,
+            (Class::Nan, _) | (_, Class::Nan) => choose_nan(self, rhs, true),
             (Class::Inf(sa), Class::Inf(sb)) => {
                 if sa == sb {
                     self
@@ -447,8 +523,8 @@ impl Sub for Quad {
     type Output = Self;
     #[inline]
     fn sub(self, rhs: Self) -> Self {
-        if rhs.is_nan() {
-            Self::NAN
+        if self.is_nan() || rhs.is_nan() {
+            choose_nan(self, rhs, false)
         } else {
             self + (-rhs)
         }
@@ -476,9 +552,8 @@ impl Mul for Quad {
         let sign = self.is_sign_negative() != rhs.is_sign_negative();
         let sign_bits = if sign { SIGN_MASK } else { 0 };
         match (self.classify(), rhs.classify()) {
-            (Class::Nan, _)
-            | (_, Class::Nan)
-            | (Class::Inf(_), Class::Zero(_))
+            (Class::Nan, _) | (_, Class::Nan) => choose_nan(self, rhs, true),
+            (Class::Inf(_), Class::Zero(_))
             | (Class::Zero(_), Class::Inf(_)) => Self::NAN,
             (Class::Inf(_), _) | (_, Class::Inf(_)) => {
                 Self(sign_bits | INF_BITS)
@@ -513,7 +588,12 @@ fn div_sig(a: u128, b: u128) -> u128 {
     const BASE: u64 = 1 << 32;
     debug_assert!(a >> FRAC_BITS == 1 && b >> FRAC_BITS == 1);
     let v = b << 15;
-    let vn = [v as u32, (v >> 32) as u32, (v >> 64) as u32, (v >> 96) as u32];
+    let vn = [
+        v as u32,
+        (v >> 32) as u32,
+        (v >> 64) as u32,
+        (v >> 96) as u32,
+    ];
     // Numerator `a * 2^115 * 2^15 = (a << 2) * 2^128`: the low four limbs
     // are zero and the high four hold `a << 2` (at most 115 bits, below `v`).
     let hi = a << 2;
@@ -575,9 +655,8 @@ impl Div for Quad {
         let sign = self.is_sign_negative() != rhs.is_sign_negative();
         let sign_bits = if sign { SIGN_MASK } else { 0 };
         match (self.classify(), rhs.classify()) {
-            (Class::Nan, _)
-            | (_, Class::Nan)
-            | (Class::Inf(_), Class::Inf(_))
+            (Class::Nan, _) | (_, Class::Nan) => choose_nan(self, rhs, false),
+            (Class::Inf(_), Class::Inf(_))
             | (Class::Zero(_), Class::Zero(_)) => Self::NAN,
             (Class::Inf(_), _) | (_, Class::Zero(_)) => {
                 Self(sign_bits | INF_BITS)

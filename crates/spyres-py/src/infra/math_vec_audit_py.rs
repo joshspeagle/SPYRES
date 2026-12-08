@@ -124,8 +124,8 @@ fn signed_ulp_diff(strict_val: f64, fast_val: f64) -> u64 {
 }
 
 /// Evaluates all inputs in `vec_path` under `NumericsMode::Strict` and returns
-/// `(vector_count, sha256_hex)` over canonicalized `(section, output_u64_be)`
-/// records (`#165` Item 15).
+/// `(vector_count, sha256_hex)` over `(section, output_u64_be)` records, NaN
+/// bits included (`#165` Item 15).
 #[pyfunction]
 pub fn strict_math_vectors_sha256(
     py: Python<'_>,
