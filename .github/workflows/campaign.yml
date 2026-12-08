@@ -453,8 +453,12 @@ jobs:
           cargo test -p spyres-eos --release --no-fail-fast \
             -- --ignored \
             2>&1 | tee "$LOG_DIR/eos_ignored.log"
+          cargo test -p spyres-atm -p spyres-ionization --release --no-fail-fast \
+            -- --ignored \
+            2>&1 | tee "$LOG_DIR/micro_ignored.log"
           cargo run -p spyres-bench --release --bin run_rust_benchmarks \
             2>&1 | tee "$LOG_DIR/rust_benchmarks.md"
+          bench_rc=$?
           # --no-fail-fast: without it cargo stops at the first test binary
           # with a failure and the remaining campaigns are never run.
           cargo test -p spyres-binary -p spyres-astero \
@@ -474,12 +478,17 @@ jobs:
             --live-github \
             --require-all-rust-ignores-executed \
             --cargo-ignored-log "$LOG_DIR/eos_ignored.log" \
+            --cargo-ignored-log "$LOG_DIR/micro_ignored.log" \
             --cargo-ignored-log "$LOG_DIR/campaign_ignored.log" \
             --cargo-ignored-log "$LOG_DIR/kap_ignored.log" \
             --cargo-ignored-log "$LOG_DIR/star_ignored.log" \
             --markdown-out "$LOG_DIR/ignored_gate.md" \
             --json-out "$LOG_DIR/ignored_gate.json" \
             --stale-gap-status 3 || rc=$?
+          if [ "${bench_rc:-0}" -ne 0 ]; then
+            echo "::error::run_rust_benchmarks exited with status $bench_rc"
+            exit "$bench_rc"
+          fi
           # Status 3: the only finding is ignored tests that now pass, an
           # improvement that asks for a ledger update (#682).
           if [ "${rc:-0}" -eq 3 ]; then

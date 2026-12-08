@@ -176,7 +176,7 @@ fn mombarg_opacity_matches_mesa_26_4_1_bit_for_bit() {
     let (mut fk_same, mut fk_total) = (0, 0);
     let (mut grid_same, mut grid_total) = (0, 0);
     let mut tally: HashMap<char, Tally> = HashMap::new();
-    let mut ierr1 = (0, 0);
+    let (mut ierr1_retry, mut ierr1_compute_unset, mut ierr1_total) = (0, 0, 0);
     let mut mismatches: Vec<String> = Vec::new();
     let mut n_grid = 0;
     let mut n_call = 0;
@@ -236,15 +236,28 @@ fn mombarg_opacity_matches_mesa_26_4_1_bit_for_bit() {
                 );
                 let tl = tally.entry(r.branch).or_default();
                 if r.ierr == 1 {
-                    ierr1.1 += 1;
-                    // Both fail with ierr = 1 (upstream then reads kap
-                    // unset, #906): counted as "both fail", not identical.
-                    if matches!(out, Err(OpMonoError::Ierr(1, _))) {
-                        ierr1.0 += 1;
-                    } else if mismatches.len() < 20 {
-                        mismatches.push(format!(
-                            "call {n_call} k {k}: MESA ierr = 1 (#906), SPYRES {out:?}"
-                        ));
+                    ierr1_total += 1;
+                    // Compute-branch ierr=1 returns an explicit #906 error
+                    // because the partial fk_old/cntr_old state store on
+                    // failure is not ported (kap/public/kap_lib.f90:818-826).
+                    // Interpolation/fast/conduction failures return Ierr(1).
+                    match out {
+                        Err(OpMonoError::Ierr(1, _)) => ierr1_retry += 1,
+                        Err(OpMonoError::Unset(ref msg))
+                            if msg.contains("#906")
+                                && msg.contains(
+                                    "compute_kappa returned ierr = 1",
+                                ) =>
+                        {
+                            ierr1_compute_unset += 1;
+                        }
+                        other => {
+                            if mismatches.len() < 20 {
+                                mismatches.push(format!(
+                                    "call {n_call} k {k}: MESA ierr = 1 (#906), SPYRES {other:?}"
+                                ));
+                            }
+                        }
                     }
                     continue;
                 }
@@ -346,11 +359,12 @@ fn mombarg_opacity_matches_mesa_26_4_1_bit_for_bit() {
         );
     }
     eprintln!(
-        "ierr = 1 (no stencil; get_kap then reads kap unset, #906): {}/{} \
-         both fail (SPYRES ierr = 1, MESA ierr = 1); stencils needing a retry: \
-         {retries}; difficult points: {difficult}; outputs left unset \
-         upstream (ierr = -1), not compared: {unset_skipped}",
-        ierr1.0, ierr1.1
+        "ierr = 1 (no stencil; get_kap then reads kap unset, #906): \
+         {ierr1_retry} retry Ierr(1) + {ierr1_compute_unset} explicit \
+         compute_kappa #906 errors = {}/{ierr1_total} both fail; stencils \
+         needing a retry: {retries}; difficult points: {difficult}; outputs \
+         left unset upstream (ierr = -1), not compared: {unset_skipped}",
+        ierr1_retry + ierr1_compute_unset
     );
     for m in &mismatches {
         eprintln!("MISMATCH {m}");

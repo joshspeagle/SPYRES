@@ -27,7 +27,7 @@ use spyres_colors::{
 };
 use spyres_const::RSUN;
 use spyres_ionization::{
-    eval_ionization, Fe56He4Table, IonTableGrid, NUM_ION_VALS,
+    eval_ionization, Fe56He4Table, IonError, IonTableGrid, NUM_ION_VALS,
 };
 
 use crate::kernels_micro::bench_zone_fn;
@@ -126,6 +126,44 @@ pub fn bench_chem_comp(
     rec
 }
 
+/// Fallible version of [`bench_ion_fe56`] that returns an explicit
+/// [`IonError`] when a zone query hits an upstream-undefined condition
+/// (such as `#1410` exact interior-knot lookups on `Fe56He4Table`) instead of
+/// panicking.
+///
+/// # Errors
+/// Returns [`IonError`] if any zone coordinate `(log10_ne, log10_t)` fails
+/// `Fe56He4Table::eval_full` validation (for example `#1410` interior-knot
+/// queries on non-uniform axes).
+pub fn try_bench_ion_fe56(
+    nz: usize,
+    n_warmup: usize,
+    n_repeats: usize,
+) -> Result<BenchRecord, IonError> {
+    let denom = (nz.saturating_sub(1)).max(1) as f64;
+    let lne: Vec<f64> =
+        (0..nz).map(|k| 24.5 + 5.5 * (k as f64) / denom).collect();
+    let lt: Vec<f64> =
+        (0..nz).map(|k| 6.2 + 1.6 * (k as f64) / denom).collect();
+    let tbl = Fe56He4Table::builtin();
+
+    for k in 0..nz {
+        let _ = tbl.eval_full(lne[k], lt[k])?;
+    }
+
+    Ok(bench_zone_fn::<3, _, _>(
+        "ion_fe56",
+        nz,
+        n_warmup,
+        n_repeats,
+        |k| {
+            let ev = tbl.eval_full(lne[k], lt[k]).expect("valid Fe56 query");
+            [ev.f, ev.df_dx, ev.df_dy]
+        },
+        |k| tbl.eval_val_grad_prevalidated(lne[k], lt[k]),
+    ))
+}
+
 /// Benchmarks Potekhin ${}^{56}\mathrm{Fe}$-in-${}^4\mathrm{He}$ effective
 /// charge and partial derivative evaluation (`ion_fe56`) across Stages 0..3.
 ///
@@ -138,24 +176,7 @@ pub fn bench_ion_fe56(
     n_warmup: usize,
     n_repeats: usize,
 ) -> BenchRecord {
-    let denom = (nz.saturating_sub(1)).max(1) as f64;
-    let lne: Vec<f64> =
-        (0..nz).map(|k| 24.5 + 5.5 * (k as f64) / denom).collect();
-    let lt: Vec<f64> =
-        (0..nz).map(|k| 6.2 + 1.6 * (k as f64) / denom).collect();
-    let tbl = Fe56He4Table::builtin();
-
-    bench_zone_fn::<3, _, _>(
-        "ion_fe56",
-        nz,
-        n_warmup,
-        n_repeats,
-        |k| {
-            let ev = tbl.eval_full(lne[k], lt[k]).expect("valid Fe56 query");
-            [ev.f, ev.df_dx, ev.df_dy]
-        },
-        |k| tbl.eval_val_grad_prevalidated(lne[k], lt[k]),
-    )
+    try_bench_ion_fe56(nz, n_warmup, n_repeats).expect("valid Fe56 query")
 }
 
 /// Benchmarks 4D `(Z, X, log10_rho, log10_T)` trilinear-over-bicubic

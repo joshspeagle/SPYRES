@@ -273,7 +273,6 @@ fn test_kap_parity_1250_all_212_oracles() {
 }
 
 #[test]
-#[ignore = "#1410: MESA reads an unset hint at exact interior knots; result depends on stack residue (measured)"]
 fn test_kap_parity_1250_all_212_oracles_interior_knot_rows() {
     check_kap_parity_1250_rows(true);
 }
@@ -1063,32 +1062,65 @@ fn check_kap_parity_1250_rows(knot_rows: bool) {
             ("aesopus_z_nan", f64::NAN, 0.7, 0.003, 0.001, 0.005),
         ];
         let ae_hits_knot = aesopus_lookup_hits_unset_hint(&ka, -9.0, 3.5);
+        if knot_rows {
+            assert!(
+                ae_hits_knot,
+                "expected AESOPUS lookup (-9.0, 3.5) to hit #1410 interior knot"
+            );
+        }
+        let assert_1410_err =
+            |cid: &str,
+             res: Result<(f64, f64, f64), KapError>,
+             checked: &mut usize,
+             seen: &mut HashSet<String>| {
+                let want_code = tbl
+                    .errs
+                    .get(cid)
+                    .unwrap_or_else(|| panic!("missing oracle ERR ({cid})"))
+                    .0;
+                assert_eq!(want_code, 0, "{cid}: expected oracle err 0");
+                match res {
+                Err(KapError::NumericalFailure(msg))
+                    if msg.contains("interp_evbicub_db passes the unset locals i, j") => {}
+                other => panic!(
+                    "{cid}: expected #1410 NumericalFailure(unset i, j), got {other:?}"
+                ),
+            }
+                *checked += oracle_rows_for(&tbl, cid);
+                seen.insert(cid.to_string());
+            };
         for &(cid, zref, x, xc, xn, xo) in ae_full {
+            let res =
+                aesopus_get_with_data(&ka, zref, x, xc, xn, xo, -9.0, 3.5);
             if ae_hits_knot != knot_rows {
                 other_rows += oracle_rows_for(&tbl, cid);
                 continue;
             }
-            let (k, dr, dt) = unwrap_ok_oracle(
-                &tbl,
-                &mut checked,
-                &mut seen,
-                cid,
-                aesopus_get_with_data(&ka, zref, x, xc, xn, xo, -9.0, 3.5),
-            );
+            if knot_rows {
+                assert_1410_err(cid, res, &mut checked, &mut seen);
+                continue;
+            }
+            let (k, dr, dt) =
+                unwrap_ok_oracle(&tbl, &mut checked, &mut seen, cid, res);
             assert_bits_eq(&tbl, &mut checked, &mut seen, cid, "kap", k);
             assert_bits_eq(&tbl, &mut checked, &mut seen, cid, "dlnd", dr);
             assert_bits_eq(&tbl, &mut checked, &mut seen, cid, "dlnt", dt);
         }
 
-        if ae_hits_knot == knot_rows {
+        let res_zhi = aesopus_get_with_data(
+            &ka, 0.5, 0.7, 0.003, 0.001, 0.005, -9.0, 3.5,
+        );
+        if ae_hits_knot != knot_rows {
+            other_rows += oracle_rows_for(&tbl, "aesopus_z_hi");
+        } else if knot_rows {
+            assert_1410_err("aesopus_z_hi", res_zhi, &mut checked, &mut seen);
+        } else {
             let (k, _, _) = unwrap_ok_oracle(
                 &tbl,
                 &mut checked,
                 &mut seen,
                 "aesopus_z_hi",
-                aesopus_get_with_data(
-                    &ka, 0.5, 0.7, 0.003, 0.001, 0.005, -9.0, 3.5,
-                ),
+                res_zhi,
             );
             assert_bits_eq(
                 &tbl,
@@ -1098,8 +1130,6 @@ fn check_kap_parity_1250_rows(knot_rows: bool) {
                 "kap",
                 k,
             );
-        } else {
-            other_rows += oracle_rows_for(&tbl, "aesopus_z_hi");
         }
 
         check_err_oracle(

@@ -301,6 +301,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_nightly_ignored_workflow.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/dashboard_docs/test_no_decision_citations.py"
 language = "python"
 module = "tooling"
