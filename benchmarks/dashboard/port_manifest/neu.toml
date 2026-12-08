@@ -16,7 +16,7 @@ upstream_lines = 1715
 upstream_sha256 = "fb50de57b05940aa105f1dd5d4da0c5cf48f59beec2d744b2f33dbd335f2bf47"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-neu/src/brem.rs", "crates/spyres-neu/src/inputs.rs", "crates/spyres-neu/src/lib.rs", "crates/spyres-neu/src/pair_plas.rs", "crates/spyres-neu/src/phot.rs", "crates/spyres-neu/src/reco.rs"]
-notes = "12/12 routines mapped (ifermi12, zfermim12, set_inputs, phot_neu, brem_neu_weak_degen, brem_neu_liquid_metal, brem_neu, reco_neu, plas_neu, pair_neu, neutrinos, neutrinos::store). lib.rs::neu_get matches mod_neu.f90:223-448 cutoff-before-validation order, unvalidated abar/zbar/log10_Tlim, post-kernel is_bad(snu) guard, and verbatim #1194 dummy checks at :240,:266 when T or Rho is omitted above cutoff."
+notes = "12/12 routines mapped (ifermi12, zfermim12, set_inputs, phot_neu, brem_neu_weak_degen, brem_neu_liquid_metal, brem_neu, reco_neu, plas_neu, pair_neu, neutrinos, neutrinos::store). Covered 0-ULP by MESA 26.4.1 Round-2 Z16.16 oracles (#1560), with verbatim SSE2 NaN/rounding parity fixes in inputs.rs, phot.rs, pair_plas.rs, and brem.rs matching mod_neu.f90:499-1715. lib.rs::neu_get matches mod_neu.f90:223-448 cutoff-before-validation order, unvalidated abar/zbar/log10_Tlim, post-kernel is_bad(snu) guard, and verbatim #1194 dummy checks at :240,:266 when T or Rho is omitted above cutoff."
 [files.routine_map]
 "brem_neu" = "crates/spyres-neu/src/brem.rs::brem_neu"
 "brem_neu_liquid_metal" = "crates/spyres-neu/src/brem.rs::brem_neu_liquid_metal+eval_liq_fourier"

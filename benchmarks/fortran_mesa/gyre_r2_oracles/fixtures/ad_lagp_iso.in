@@ -1,0 +1,34 @@
+&model
+   add_center = .FALSE.
+/
+&mode
+   l = 1
+   m = 1
+/
+&osc
+   nonadiabatic = .TRUE.
+   variables_set = 'LAGP'
+   inner_bound = 'ZERO_H'
+   outer_bound = 'ISOTHERMAL'
+/
+&rot
+   Omega_rot_source = 'UNIFORM'
+   Omega_rot = 0.1
+   Omega_rot_units = 'CYC_PER_DAY'
+/
+&num
+   diff_scheme = 'MAGNUS_GL4'
+/
+&scan
+   grid_type = 'LINEAR'
+   freq_min = 1.0
+   freq_max = 4.0
+   freq_min_units = 'ACOUSTIC_DELTA'
+   freq_max_units = 'ACOUSTIC_DELTA'
+   n_freq = 25
+/
+&grid
+   w_osc = 10
+   w_exp = 2
+   w_ctr = 10
+/

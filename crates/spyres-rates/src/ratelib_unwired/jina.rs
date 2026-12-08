@@ -5,7 +5,7 @@
 use spyres_chem::{NuclideCatalog, NuclideEntry};
 
 use crate::ratelib::eval_analytic_rate;
-use crate::raw_rates::eval_reaclib_handle;
+use crate::raw_rates::{eval_reaclib_forward_handle, eval_reaclib_handle};
 use crate::tfactors::TFactors;
 use crate::types::RatesError;
 
@@ -198,7 +198,7 @@ fn long_form(
 
 /// Builds a canonical MESA REACLIB reaction handle matching
 /// `get1_reaction_handle` (`rates/private/reaclib_support.f90:411-763`).
-pub(crate) fn get1_reaction_handle(
+pub fn get1_reaction_handle(
     ins: &[&str],
     outs: &[&str],
     reverse: bool,
@@ -317,19 +317,24 @@ pub(crate) fn format_reaclib_handle(
     get1_reaction_handle(ins, outs, false, '-')
 }
 
+/// Evaluates a single-direction strong JINA REACLIB rate by species lists
+/// (`rates/private/ratelib.f90`, `try1_reaclib_*`).
 #[inline]
-fn try1_reaclib(
+pub fn try1_reaclib(
     ins: &[&str],
     outs: &[&str],
     tf: &TFactors,
 ) -> Result<(f64, f64), RatesError> {
     let handle = format_reaclib_handle(ins, outs)?;
-    let (fr, _, rr, _) = eval_reaclib_handle(&handle, tf.t9, true)?;
+    let (fr, _, rr, _) = eval_reaclib_forward_handle(&handle, tf.t9, true)?;
     Ok((fr, rr))
 }
 
+/// Evaluates a JINA REACLIB rate and reverse rate by species lists with reverse
+/// fallback (excluding `(1, 4)` per `rates/private/ratelib.f90:3722-3725`,
+/// `jina_reaclib_*`).
 #[inline]
-fn eval_jina_reaclib(
+pub fn eval_jina_reaclib(
     ins: &[&str],
     outs: &[&str],
     tf: &TFactors,
@@ -337,7 +342,25 @@ fn eval_jina_reaclib(
     if let Ok(pair) = try1_reaclib(ins, outs, tf) {
         return Ok(pair);
     }
+    if ins.len() == 1 && outs.len() == 4 {
+        return Err(RatesError::UnknownReaction(
+            format_reaclib_handle(ins, outs).unwrap_or_default(),
+        ));
+    }
     let (rr, fr) = try1_reaclib(outs, ins, tf)?;
+    Ok((fr, rr))
+}
+
+/// Evaluates a canonical strong reaction rate and reverse rate by species lists
+/// (`rates/private/ratelib.f90:4108-4157`, `reaclib_rate` and
+/// `reaclib_rate_for_handle`).
+pub fn reaclib_rate(
+    ins: &[&str],
+    outs: &[&str],
+    t9: f64,
+) -> Result<(f64, f64), RatesError> {
+    let handle = format_reaclib_handle(ins, outs)?;
+    let (fr, _, rr, _) = eval_reaclib_forward_handle(&handle, t9, true)?;
     Ok((fr, rr))
 }
 
@@ -662,6 +685,12 @@ pub fn rate_ga63pg_jina(tf: &TFactors) -> Result<(f64, f64), RatesError> {
 /// (`rates/private/ratelib.f90:3438-3443`, `rate_fe52ag_jina`).
 pub fn rate_fe52ag_jina(tf: &TFactors) -> Result<(f64, f64), RatesError> {
     eval_jina_reaclib(&["he4", "fe52"], &["ni56"], tf)
+}
+
+/// Evaluates `fe54(a,g)ni58` via JINA REACLIB
+/// (`rates/private/ratelib.f90:3446-3451`, `rate_fe54ag_jina`).
+pub fn rate_fe54ag_jina(tf: &TFactors) -> Result<(f64, f64), RatesError> {
+    eval_jina_reaclib(&["he4", "fe54"], &["ni58"], tf)
 }
 
 /// Evaluates `fe56(p,g)co57` via JINA REACLIB

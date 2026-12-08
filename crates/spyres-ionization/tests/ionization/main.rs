@@ -7,6 +7,7 @@ use spyres_math::{with_numerics_mode, NumericsMode};
 
 mod ion_loaders;
 mod mesa_26_4_1_oracles;
+mod mesa_26_4_1_r2_oracles;
 
 #[test]
 fn test_fe56_he4_strict_bit_exact_hex() {

@@ -18,7 +18,9 @@ use super::bicub_db::{do_mkbicub_db, fvbicub_db, herm2xy_db, mkspline_db};
 use super::bicub_sg::{do_mkbicub, fvbicub, herm2xy};
 use super::bipm::{do_evbipm, do_mkbipm};
 use super::renka::{do_cs2grd, do_cs2val, do_cshep2};
-use super::{hint_matters, Real, UndefinedUpstream};
+use super::{
+    hint_matters, nan_hits_int, nan_int_error, Real, UndefinedUpstream,
+};
 
 /// `interp_rgbi3p_db` / `interp_rgbi3p_sg` (`interp_2d_lib_db.f90:6-13`,
 /// `interp_2d_lib_sg.f90:59-128`). Returns `ierr`.
@@ -199,6 +201,9 @@ pub fn interp_evbicub_db(
     ict: &[i32],
     fval: &mut [f64],
 ) -> Result<i32, UndefinedUpstream> {
+    if nan_hits_int(xget, yget, ilinx, iliny) {
+        return Err(nan_int_error());
+    }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ierr) =
         herm2xy_db(xget, yget, x, nx, y, ny, ilinx, iliny, 0, 0);
     if ierr != 0 {
@@ -247,6 +252,9 @@ pub fn interp_evbicub_sg(
     ict: &[i32],
     fval: &mut [f32],
 ) -> Result<i32, UndefinedUpstream> {
+    if nan_hits_int(xget, yget, ilinx, iliny) {
+        return Err(nan_int_error());
+    }
     let (i, j, xparam, yparam, hx, hxi, hy, hyi, ierr) =
         herm2xy(xget, yget, x, nx, y, ny, ilinx, iliny, 0, 0);
     if ierr != 0 {

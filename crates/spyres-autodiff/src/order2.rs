@@ -7,8 +7,6 @@
 //! derivatives $(\partial_{1}, \partial_{2}, \partial_{11}, \partial_{12},
 //! \partial_{22})$ in a single forward pass.
 
-
-
 /// Two-variable second-order forward-mode hyperdual number.
 ///
 /// Stores the primal value `val`, first partial derivatives `d1val1` and
@@ -130,7 +128,9 @@ impl AutoDiffReal2VarOrder2 {
         z_d1x_d1y: f64,
         z_d2y: f64,
     ) -> Self {
-        crate::order2_gen::make_binary_operator(self, other, z_val, z_d1x, z_d1y, z_d2x, z_d1x_d1y, z_d2y)
+        crate::order2_gen::make_binary_operator(
+            self, other, z_val, z_d1x, z_d1y, z_d2x, z_d1x_d1y, z_d2y,
+        )
     }
 
     /// Propagate a scalar derivative kernel `(f(x), f'(x), f''(x))` through
@@ -158,25 +158,25 @@ impl AutoDiffReal2VarOrder2 {
         Self::new(self.d1val2, self.d1val1_d1val2, self.d2val2, 0.0, 0.0, 0.0)
     }
 
-    unary_method!(sign, sign_self,
-        "Compute $\\operatorname{sgn}(x)$."
-    );
+    unary_method!(sign, sign_self, "Compute $\\operatorname{sgn}(x)$.");
     unary_method!(abs, abs_self, "Compute $|x|$.");
     unary_method!(sqrt, sqrt_self, "Compute $\\sqrt{x}$.");
-    unary_method!(safe_sqrt, safe_sqrt_self,
-        "Compute $\\sqrt{\\max(x, 0)}$."
-    );
+    unary_method!(safe_sqrt, safe_sqrt_self, "Compute $\\sqrt{\\max(x, 0)}$.");
     unary_method!(exp, exp_self, "Compute $\\exp(x)$.");
     unary_method!(expm1, expm1_self, "Compute $e^{x} - 1$.");
     unary_method!(exp10, exp10_self, "Compute $10^{x}$.");
     unary_method!(powm1, powm1_self, "Compute $x^{-1}$.");
     unary_method!(log, log_self, "Compute $\\ln(x)$.");
-    unary_method!(safe_log, safe_log_self,
+    unary_method!(
+        safe_log,
+        safe_log_self,
         "Compute $\\operatorname{safe\\_log}(x)$."
     );
     unary_method!(log1p, log1p_self, "Compute $\\ln(1 + x)$.");
     unary_method!(log10, log10_self, "Compute $\\log_{10}(x)$.");
-    unary_method!(safe_log10, safe_log10_self,
+    unary_method!(
+        safe_log10,
+        safe_log10_self,
         "Compute $\\operatorname{safe\\_log10}(x)$."
     );
     unary_method!(log2, log2_self, "Compute $\\log_{2}(x)$.");
@@ -192,22 +192,10 @@ impl AutoDiffReal2VarOrder2 {
     unary_method!(asin, asin_self, "Compute $\\arcsin(x)$.");
     unary_method!(acos, acos_self, "Compute $\\arccos(x)$.");
     unary_method!(atan, atan_self, "Compute $\\arctan(x)$.");
-    unary_method!(asinpi, asinpi_self,
-        "Compute $\\arcsin(x) / \\pi$."
-    );
-    unary_method!(acospi, acospi_self,
-        "Compute $\\arccos(x) / \\pi$."
-    );
-    unary_method!(atanpi, atanpi_self,
-        "Compute $\\arctan(x) / \\pi$."
-    );
-    unary_method!(asinh, asinh_self,
-        "Compute $\\operatorname{arsinh}(x)$."
-    );
-    unary_method!(acosh, acosh_self,
-        "Compute $\\operatorname{arcosh}(x)$."
-    );
-    unary_method!(atanh, atanh_self,
-        "Compute $\\operatorname{artanh}(x)$."
-    );
+    unary_method!(asinpi, asinpi_self, "Compute $\\arcsin(x) / \\pi$.");
+    unary_method!(acospi, acospi_self, "Compute $\\arccos(x) / \\pi$.");
+    unary_method!(atanpi, atanpi_self, "Compute $\\arctan(x) / \\pi$.");
+    unary_method!(asinh, asinh_self, "Compute $\\operatorname{arsinh}(x)$.");
+    unary_method!(acosh, acosh_self, "Compute $\\operatorname{arcosh}(x)$.");
+    unary_method!(atanh, atanh_self, "Compute $\\operatorname{artanh}(x)$.");
 }

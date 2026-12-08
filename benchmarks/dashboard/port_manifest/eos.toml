@@ -276,9 +276,9 @@ notes = "All 28 routines mapped as full: level-0 `other_eos_component`/`other_eo
 "Locate_logQ" = "crates/spyres-eos/src/tables_4d/spline.rs::locate_log_q"
 "Locate_logT" = "crates/spyres-eos/src/tables_4d/spline.rs::locate_log_t"
 "Test_one_eosDT_component" = "crates/spyres-eos/src/blend_dt.rs::try_test_one_eosdt_component+test_one_eosdt_component"
-"combine_for_eosdt" = "crates/spyres-eos/src/blend_dt.rs::combine_level_skippable+combine_two_eos_components"
-"do_safe_get_Rho_T" = "crates/spyres-eos/src/inverse.rs::do_safe_get_rho_t"
-"do_safe_get_Rho_T::f" = "crates/spyres-eos/src/inverse.rs::eval_other_residual+do_safe_get_rho_t"
+"combine_for_eosdt" = "crates/spyres-eos/src/blend_dt.rs::combine_level_skippable+combine_two_eos_components+eos_dt_get_with_hooks"
+"do_safe_get_Rho_T" = "crates/spyres-eos/src/inverse.rs::do_safe_get_rho_t+eos_dt_get_rho+eos_dt_get_t"
+"do_safe_get_Rho_T::f" = "crates/spyres-eos/src/inverse.rs::eval_other_residual+do_safe_get_rho_t+eos_dt_get_rho+eos_dt_get_t"
 "get1_for_eosdt" = "crates/spyres-eos/src/tables_4d/mod.rs::eval_eosdt_table_from_weights+eval_eosdt_table_from_weights_full_dxa+eval_free_eos+eval_opal_scvh_eos"
 "get_FreeEOS_for_eosdt" = "crates/spyres-eos/src/tables_4d/mod.rs::eval_free_eos+eval_eosdt_table_from_weights+eval_eosdt_table_from_weights_full_dxa"
 "get_HELM_alfa" = "crates/spyres-eos/src/blend_dt.rs::get_helm_alfa"
@@ -304,7 +304,7 @@ upstream_lines = 643
 upstream_sha256 = "e371d86185a52baef36b8160aa9c796990ddee99abf26fe6d7ee147ed1c9df0b"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/tables_4d/load_unwired.rs", "crates/spyres-eos/src/tables_4d/spline.rs", "crates/spyres-eos/src/tables_4d/table_io.rs", "crates/spyres-eos/src/tables_4d/table_set.rs"]
-notes = "All 12 routines mapped as full (`get_eosdt_table_filenames` supports custom prefixes/suffixes and cache paths, `EosDtXzTable::load1_eosdt_table` wires `check_for_error_in_eosdt_data`, `request_user_to_reinstall` `(X, Z)` checks, `try_read_eos_cache`/`write_eos_cache`, `make_xeos_interpolation_data`, `check_xeos_interpolation_data`, and `load1_eosdt_table_failed`, propagating corrupt-cache read and cache write/move errors cleanly, and `EosDtTableSet::load_single_eosdt_table_by_id` wires `load_single_eosdt_do_read`)."
+notes = "All 12 routines mapped as full (`get_eosdt_table_filenames` supports custom prefixes/suffixes and cache paths, `EosDtXzTable::load1_eosdt_table` wires `check_for_error_in_eosdt_data`, `request_user_to_reinstall` `(X, Z)` checks, `try_read_eos_cache`/`write_eos_cache`, `make_xeos_interpolation_data`, `check_xeos_interpolation_data`, and `load1_eosdt_table_failed`, propagating corrupt-cache read and cache write/move errors cleanly, and `EosDtTableSet::load_single_eosdt_table_by_id` wires `load_single_eosdt_do_read`). 11/12 oracle_exact in `parity_r2_oracles.rs`; `request_user_to_reinstall` excluded as unconditional 0-arg `mesa_error` abort (`eosdt_load_tables.f90:51-64`); upstream `load_single_eosDT_table_by_id` missing `ierr=0` on cached fast paths (`eosdt_load_tables.f90:97,100`) recorded as deferred bug."
 [files.routine_map]
 "Get_eosDT_Table_Filenames" = "crates/spyres-eos/src/tables_4d/table_set.rs::get_eosdt_table_filenames+eosdt_relative_data_path+eosdt_table_stem+eosdt_table_stem_with_controls"
 "Get_eosDT_Table_Filenames::setstr" = "crates/spyres-eos/src/tables_4d/table_set.rs::format_xz_str"
@@ -343,7 +343,7 @@ spyres_files = ["crates/spyres-eos/src/pc/mod.rs"]
 notes = "4/4 routines mapped as full (`get_pc_alfa`, `do1_into`, `get_pc_results_into` raising `EosError::Fatal` matching `mesa_error` on `is_bad(i_lnS)`, and `get_pc_for_eosdt_into` / `get_pc_for_eosdt_into_2ch` clearing latent/frac slots and returning `skip = false`, alongside unguarded `eval_pc_eos*`)."
 [files.routine_map]
 "Get_PC_Results" = "crates/spyres-eos/src/pc/mod.rs::get_pc_results_into+eval_pc_eos_from_weights"
-"Get_PC_Results::do1" = "crates/spyres-eos/src/pc/mod.rs::do1_into+eval_pc_eos_from_weights"
+"Get_PC_Results::do1" = "crates/spyres-eos/src/pc/mod.rs::do1_into+eval_pc_eos_from_weights+get_pc_results_into"
 "Get_PC_alfa" = "crates/spyres-eos/src/pc/mod.rs::get_pc_alfa"
 "get_PC_for_eosdt" = "crates/spyres-eos/src/pc/mod.rs::get_pc_for_eosdt_into+eval_pc_eos+eval_pc_eos_from_weights"
 
@@ -357,10 +357,10 @@ spyres_files = ["crates/spyres-eos/src/eos_pt.rs"]
 notes = "8/8 routines mapped as full (`get_eos_pt_results*`, `get_pt_results_using_dt*`, `compute_pt_partials`, `get_pt_args`, `do_safe_get_pgas_t*`, `pt_get_f_df*`, `eos_pt_get_pgas*`, and `eos_pt_get_t*` reproduce `X/Z` fuzz clamping, `(Pgas, T)` optional linear args, caller bracket reuse, `other_eos` hooks, and partials verbatim)."
 [files.routine_map]
 "Get_PT_Results_using_DT" = "crates/spyres-eos/src/eos_pt.rs::get_pt_results_using_dt+get_pt_results_using_dt_with_hooks+eos_pt_get+eos_pt_get_with_linear"
-"Get_PT_Results_using_DT::do_partials" = "crates/spyres-eos/src/eos_pt.rs::compute_pt_partials"
+"Get_PT_Results_using_DT::do_partials" = "crates/spyres-eos/src/eos_pt.rs::compute_pt_partials+get_pt_results_using_dt"
 "Get_eosPT_Results" = "crates/spyres-eos/src/eos_pt.rs::get_eos_pt_results+get_eos_pt_results_with_hooks+eos_pt_get+eos_pt_get_with_linear"
 "do_safe_get_Pgas_T" = "crates/spyres-eos/src/eos_pt.rs::do_safe_get_pgas_t+do_safe_get_pgas_t_with_hooks"
-"do_safe_get_Pgas_T::get_f_df" = "crates/spyres-eos/src/eos_pt.rs::pt_get_f_df+pt_get_f_df_with_hooks"
+"do_safe_get_Pgas_T::get_f_df" = "crates/spyres-eos/src/eos_pt.rs::pt_get_f_df+pt_get_f_df_with_hooks+do_safe_get_pgas_t"
 "get_PT_args" = "crates/spyres-eos/src/eos_pt.rs::get_pt_args"
 "get_Pgas" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get_pgas+eos_pt_get_pgas_with_bounds+eos_pt_get_pgas_with_hooks"
 "get_T" = "crates/spyres-eos/src/eos_pt.rs::eos_pt_get_t+eos_pt_get_t_with_bounds+eos_pt_get_t_with_hooks"
@@ -372,13 +372,13 @@ upstream_lines = 1199
 upstream_sha256 = "d7a024dae11023f49eef5765e90d5ed2cf4a187b18c6ad052d9c13e7ced6fedb"
 status = "partial"
 spyres_files = ["crates/spyres-eos/src/gauss_fermi.rs"]
-notes = "5/11 routines mapped as full (`dfermi`, `fdfunc1`, `fdfunc2`, `dqleg020`, `dqlag020`), matching upstream MESA 26.4.1 quadrature order and constants identically; 6 commented-out quadrature orders (`dqleg010`, `dqleg040`, `dqleg080`, `dqlag010`, `dqlag040`, `dqlag080`) declared `dead_code` N/A in `port_status_na/eos.toml`."
+notes = "5/5 applicable routines mapped as full (`dfermi`, `fdfunc1`, `fdfunc2`, `dqleg020`, `dqlag020`), matching upstream MESA 26.4.1 quadrature order and constants identically at 0 ULP; 6 commented-out quadrature orders (`dqleg010`, `dqleg040`, `dqleg080`, `dqlag010`, `dqlag040`, `dqlag080`) declared `dead_code` N/A in `port_status_na/eos.toml`."
 [files.routine_map]
 "dfermi" = "crates/spyres-eos/src/gauss_fermi.rs::dfermi"
-"dqlag020" = "crates/spyres-eos/src/gauss_fermi.rs::dqlag020"
-"dqleg020" = "crates/spyres-eos/src/gauss_fermi.rs::dqleg020"
-"fdfunc1" = "crates/spyres-eos/src/gauss_fermi.rs::fdfunc1"
-"fdfunc2" = "crates/spyres-eos/src/gauss_fermi.rs::fdfunc2"
+"dqlag020" = "crates/spyres-eos/src/gauss_fermi.rs::dqlag020+dfermi"
+"dqleg020" = "crates/spyres-eos/src/gauss_fermi.rs::dqleg020+dfermi"
+"fdfunc1" = "crates/spyres-eos/src/gauss_fermi.rs::fdfunc1+dfermi"
+"fdfunc2" = "crates/spyres-eos/src/gauss_fermi.rs::fdfunc2+dfermi"
 
 [[files]]
 upstream_path = "eos/private/helm.f90"
@@ -534,12 +534,12 @@ upstream_lines = 206
 upstream_sha256 = "76a4990a5a4df6953231c86ae5688dec1a97f0537841a1cbd1c870040eb88aa2"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/ideal.rs"]
-notes = "4/4 routines mapped as full (`ideal_eos_into`, `get_ideal_eos_results_into`, and `get_ideal_for_eosdt_into` reproduce upstream inout/skip/d_dxa zeroing verbatim alongside unguarded `eval_ideal_eos*`; `get_ideal_alfa` documents upstream uninitialized `ierr` per `#169`/`#1273`)."
+notes = "4/4 routines mapped as full (`ideal_eos_into`, `get_ideal_eos_results_into`, and `get_ideal_for_eosdt_into` reproduce upstream inout/skip/d_dxa zeroing verbatim alongside unguarded `eval_ideal_eos*`; 3/4 oracle_exact in `parity_1254_oracles.rs` + `parity_r2_oracles.rs`; `get_ideal_alfa` excluded `#1273`, tracks `#169` due to upstream uninitialized `intent(out) ierr`)."
 [files.routine_map]
 "get_ideal_alfa" = "crates/spyres-eos/src/ideal.rs::get_ideal_alfa"
 "get_ideal_eos_results" = "crates/spyres-eos/src/ideal.rs::get_ideal_eos_results_into+eval_ideal_eos+eval_ideal_eos_from_weights"
 "get_ideal_for_eosdt" = "crates/spyres-eos/src/ideal.rs::get_ideal_for_eosdt_into+eval_ideal_eos_from_weights"
-"ideal_eos" = "crates/spyres-eos/src/ideal.rs::ideal_eos_into+eval_ideal_eos_from_weights"
+"ideal_eos" = "crates/spyres-eos/src/ideal.rs::ideal_eos_into+eval_ideal_eos_from_weights+get_ideal_eos_results_into"
 
 [[files]]
 upstream_path = "eos/private/ion_offset.f90"
@@ -637,7 +637,7 @@ notes = "7/7 routines mapped as full: EXCOR7/extrapolate_free_energy/ocp_free_en
 "extrapolate_free_energy" = "crates/spyres-eos/src/skye/coulomb.rs::extrapolate_free_energy"
 "linear_mixing_entropy" = "crates/spyres-eos/src/skye/coulomb.rs::nonideal_corrections"
 "nonideal_corrections" = "crates/spyres-eos/src/skye/coulomb.rs::nonideal_corrections"
-"nonideal_corrections_phase" = "crates/spyres-eos/src/skye/coulomb.rs::nonideal_corrections_phase"
+"nonideal_corrections_phase" = "crates/spyres-eos/src/skye/coulomb.rs::nonideal_corrections_phase+nonideal_corrections"
 "ocp_free_energy" = "crates/spyres-eos/src/skye/coulomb.rs::ocp_free_energy"
 
 [[files]]
@@ -661,7 +661,7 @@ upstream_path = "eos/private/skye_coulomb_solid.f90"
 module = "eos"
 upstream_lines = 348
 upstream_sha256 = "5dc6ee129dfbd684fe281310f62ac40209ba230c7b90f6cc9bf56e2f3f3d419e"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-eos/src/skye/coulomb_solid.rs"]
 notes = "8/8 routines mapped as full (`deltaG_Ogata93`, `deltaG_PC13`, `ocp_solid_anharmonic_free_energy`, `ocp_solid_harmonic_free_energy`, `ocp_solid_screening_free_energy_correction`, `safe_exp`, `safe_tanh`, `solid_mixing_rule_correction`), with exact `skye_coulomb_solid.o:0x52f,0x698,0x6af` `f_max_mesa`/`f_min_mesa` operand orders, unary-minus precedence, and `checked_pre_z_f64` (`#43`, `#1259`/`#1242`)."
 [files.routine_map]

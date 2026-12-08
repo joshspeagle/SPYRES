@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1560, Round-2 neu coverage).
+
+schema_version = 1
+
+[recipe]
+id = "neu_r2_oracles"
+kind = "driver"
+description = "Wide MESA 26.4.1 Z16.16 IEEE-754 hex grid oracles covering all 13 applicable routines of neu (ifermi12, zfermim12, set_inputs, pair_neu, plas_neu, phot_neu, brem_neu_weak_degen, brem_neu_liquid_metal, brem_neu, reco_neu, neutrinos, neutrinos::store, neu_get)."
+modules = ["neu"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-form -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/neu_r2_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/neu_r2_oracles/Makefile",
+  "benchmarks/fortran_mesa/neu_r2_oracles/gen_neu_r2_oracles.f90",
+]
+commands = [
+  'make MESA_DIR="${MESA_DIR}" MESASDK_ROOT="${MESASDK_ROOT}" all generate clean',
+]
+outputs = ["benchmarks/fortran_mesa/neu_r2_oracles/mesa_26_4_1_neu_r2_oracles.tsv"]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

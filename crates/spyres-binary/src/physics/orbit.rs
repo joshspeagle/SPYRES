@@ -145,23 +145,27 @@ pub fn build_anomaly_grid(
     for i in 0..n {
         let theta = 2.0 * PI * (i as f64) / (n as f64);
         theta_co.push(theta);
-        let mut t_norm = (2.0
-            * spyres_math::atan(sqrt_factor * spyres_math::tan(0.5 * theta))
+        let t_norm = (2.0
+            * spyres_math::atan(sqrt_factor * spyres_math::tan(theta / 2.0))
             - e_sqrt_1me2 * spyres_math::sin(theta)
                 / (1.0 + e * spyres_math::cos(theta)))
             / 2.0
             / PI;
-        // For theta in (pi, 2*pi), atan(sqrt_factor * tan(theta/2)) < 0
-        // (and at theta = pi, tan(pi/2) -> -inf in IEEE-754 float64), so
-        // adding 1.0 whenever `t_norm < 0.0` (or `i > n / 2` in 1-based even-n
-        // Fortran `binary_evolve.f90:129-131`) maps `t_norm` monotonically
-        // onto `[0, 1)` for both even and odd `anomaly_steps`.
-        if t_norm < -1.0e-15 {
-            t_norm += 1.0;
-        } else if t_norm < 0.0 {
-            t_norm = 0.0;
-        }
         time_co.push(t_norm);
+    }
+    if n.is_multiple_of(2) {
+        let mid_twice = time_co[n / 2] * 2.0;
+        for t in &mut time_co[(n / 2 + 1)..n] {
+            *t += mid_twice;
+        }
+    } else {
+        for t in &mut time_co {
+            if *t < -1.0e-15 {
+                *t += 1.0;
+            } else if *t < 0.0 {
+                *t = 0.0;
+            }
+        }
     }
     (theta_co, time_co)
 }

@@ -40,11 +40,20 @@ reason = "Rust PC uses the MESA 26.4.1 EXCOR7 bicubic spline table (eos/private/
 [[test_gaps]]
 kind = "python_xfail"
 file = "tests/physics/test_bench.py"
+test_name = "test_wave3b_atm_table_n4_interior_knot_unset_hint"
+issue = "#1410"
+role = "benchmark"
+expect_fail_when_run = true
+reason = "bench_atm_table(4) evaluates teff=6000.0 K, an exact interior knot on ATM_TABLE_PHOTOSPHERE's non-uniform teff axis where upstream interp_evbicub_db reads unset locals i, j (interp_2d_lib_db.f90:165; bicub_db.f:2140,2160)."
+
+[[test_gaps]]
+kind = "python_xfail"
+file = "tests/physics/test_bench.py"
 test_name = "test_wave3b_atm_table_stages_agree"
 issue = "#295"
 role = "physics_gap"
 expect_fail_when_run = true
-reason = "Rust table_atm uses MESA 26.4.1 interp_2d/private/bicub_db.f implicit f32 fvbicub_db basis scalars in strict mode (#420, #161), whereas the frozen JAX twin keeps pure f64 basis scalars per #169; measured cross-stage max_rel_err is 6.897e-8 (N=4) and 4.705e-6 (N=8) against 5.0e-12."
+reason = "Rust table_atm uses MESA 26.4.1 interp_2d/private/bicub_db.f implicit f32 fvbicub_db basis scalars in strict mode (#420, #161), whereas the frozen JAX twin keeps pure f64 basis scalars per #169; measured cross-stage max_rel_err is 4.705e-6 (N=8) against 5.0e-12."
 
 [[test_gaps]]
 kind = "python_xfail"
@@ -84,6 +93,15 @@ reason = "Rust interp_evbicub_db in strict mode now reproduces MESA 26.4.1 fvbic
 
 [[test_gaps]]
 kind = "python_xfail"
+file = "tests/physics/test_interp_2d.py"
+test_name = "test_prop_interp2d_bicubic_reproduces_biquadratic_and_derivatives"
+issue = "#680"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "Upstream fvbicub_db basis is single precision (#680; interp_2d/private/bicub_db.f:24,1371-1698); exact biquadratic polynomials differ by ~1.7e-9 (measured 1.673e-9 at a02=1.0, xq=0, yq=0 against rtol=1e-11, atol=1e-11). The removed fast-mode f64 basis satisfied this bound; strict mode follows upstream (#1301)."
+
+[[test_gaps]]
+kind = "python_xfail"
 file = "tests/physics/test_ionization.py"
 test_name = "test_fe56_in_he4_golden_rust_vs_jax"
 issue = "#295"
@@ -102,6 +120,15 @@ reason = "Rust Fe56He4Table uses MESA 26.4.1 fvbicub_db implicit f32 basis scala
 
 [[test_gaps]]
 kind = "python_xfail"
+file = "tests/physics/test_ionization_oracles.py"
+test_name = "test_mesa_26_4_1_ionization_oracles_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (interp_2d_lib_db.f90:165, bicub_db.f:2140,2160; #1410). Holds the FE56 interior-knot oracle rows while the companion test consumes every other row."
+
+[[test_gaps]]
+kind = "python_xfail"
 file = "tests/physics/test_kap_wave3b2.py"
 test_name = "test_rust_strict_vs_jax_backend_consistency_across_all_regimes"
 issue = "#295"
@@ -117,6 +144,15 @@ issue = "#295"
 role = "physics_gap"
 expect_fail_when_run = true
 reason = "Rust AESOPUS evaluates MESA 26.4.1 interp_2d/private/bicub_db.f implicit f32 fvbicub_db basis scalars in strict mode (#433, #161), whereas the frozen JAX twin keeps pure f64 basis scalars per #169; measured max rel diff is 1.713e-8 against rtol=1e-12, atol=1e-12."
+
+[[test_gaps]]
+kind = "python_xfail"
+file = "tests/physics/test_net_atm_wave3b4.py"
+test_name = "test_atm_table_custom_vjp_finite_differences_at_z_node"
+issue = "#680"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "Upstream fvbicub_db basis is single precision (#680; interp_2d/private/bicub_db.f:24,1371-1698), so atm_eval_table analytic partials differ from central finite differences by 0.336% on dlnP/dL at Z=0.0179 vs rtol=1e-6; the removed fast-mode f64 basis fork previously hid this."
 
 [[test_gaps]]
 kind = "python_xfail"
@@ -278,6 +314,46 @@ reason = "Long-running uncapped astero simplex campaign tracked under #162 and #
 
 [[test_gaps]]
 kind = "rust_ignore"
+crate = "spyres-atm"
+file = "crates/spyres-atm/tests/atm/atm_161_parity.rs"
+test_name = "test_get_table_values_clamping_and_z_slices_parity"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-atm"
+file = "crates/spyres-atm/tests/atm/atm_161_parity.rs"
+test_name = "test_table_and_e2_edge_inputs_match_mesa_26_4_1"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-atm"
+file = "crates/spyres-atm/tests/atm/mesa_26_4_1_oracles.rs"
+test_name = "test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-atm"
+file = "crates/spyres-atm/tests/atm_numerics_mode_test/main.rs"
+test_name = "test_eval_table_fast_mode_partials_match_centered_finite_differences"
+issue = "#680"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "Upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured: benchmarks/fortran_mesa/fvbicub_fd_probe). The removed fast-mode f64 basis satisfied the finite-difference bound; strict mode now follows upstream."
+
+[[test_gaps]]
+kind = "rust_ignore"
 crate = "spyres-binary"
 file = "crates/spyres-binary/tests/tier5_coupled_suite/main.rs"
 test_name = "test_uncapped_double_bh_campaign"
@@ -345,6 +421,36 @@ issue = "#160"
 role = "campaign"
 expect_fail_when_run = false
 reason = "Long-running uncapped wind-fed BH-HMXB binary campaign tracked under #160 and scheduled campaign CI."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-ionization"
+file = "crates/spyres-ionization/tests/ion_numerics_mode_test/ion_161_mode.rs"
+test_name = "test_fe56_he4_methods_fast_arm_matches_finite_differences"
+issue = "#680"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "Upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured: benchmarks/fortran_mesa/fvbicub_fd_probe). The removed fast-mode f64 basis satisfied the finite-difference bound; strict mode now follows upstream."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-ionization"
+file = "crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"
+test_name = "mesa_26_4_1_ionization_0_ulp_all_oracles_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-kap"
+file = "crates/spyres-kap/tests/kap/kap_parity_1250.rs"
+test_name = "test_kap_parity_1250_all_212_oracles_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
 
 [[test_gaps]]
 kind = "rust_ignore"

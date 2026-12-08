@@ -37,6 +37,37 @@ fn nuclide_aion(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Populates molar abundances $Y_i = X_i / A_i$ clamped to $[0, 1]$ per
+/// `set_molar_abundances` (`net/private/net_eval.f90:757-799`).
+///
+/// # Errors
+/// Returns [`NetError::IntegrationError`] when `x.len() != g.num_isos` or
+/// `NetError::InvalidReactionOrIso` if an isotope ID is absent from the nuclide
+/// catalog.
+pub fn set_molar_abundances(
+    g: &NetGeneralInfo,
+    w: &mut NetWorkState,
+    x: &[f64],
+) -> Result<(), NetError> {
+    if x.len() != g.num_isos {
+        return Err(NetError::IntegrationError(format!(
+            "expected {} mass fractions, got {}",
+            g.num_isos,
+            x.len()
+        )));
+    }
+    let nuclides = NuclideCatalog::builtin_ref();
+    for (i, &cid) in g.chem_id.iter().enumerate() {
+        let a = nuclide_aion(nuclides, cid)?;
+        // Emulate `libnet.a` `net_eval.o` (`net_eval.f90:779`:
+        // `min(1d0, max(n% x(i), 0d0)) / chem_isos% Z_plus_N(ci)`), whose
+        // disassembly is `maxsd (%x), %xmm0(=0.0)` then `minsd %xmm2(=1.0), %xmm0`
+        // (`NaN -> 1.0`, `-0.0 -> -0.0`; `#1148`).
+        w.y[i] = f_min_mesa(f_max_mesa(0.0, x[i]), 1.0) / a;
+    }
+    Ok(())
+}
+
 fn eval_net_setup(
     g: &NetGeneralInfo,
     w: &mut NetWorkState,
@@ -56,25 +87,10 @@ fn eval_net_setup(
     weak_rate_factor: f64,
     use_suzuki: bool,
 ) -> Result<(), NetError> {
-    if x.len() != g.num_isos {
-        return Err(NetError::IntegrationError(format!(
-            "expected {} mass fractions, got {}",
-            g.num_isos,
-            x.len()
-        )));
-    }
+    set_molar_abundances(g, w, x)?;
     if *log_t < RATTAB_TLO {
         *log_t = RATTAB_TLO;
         *temp = RATTAB_TEMP_LO;
-    }
-    let nuclides = NuclideCatalog::builtin_ref();
-    for (i, &cid) in g.chem_id.iter().enumerate() {
-        let a = nuclide_aion(nuclides, cid)?;
-        // Emulate `libnet.a` `net_eval.o` (`net_eval.f90:779`:
-        // `min(1d0, max(n% x(i), 0d0)) / chem_isos% Z_plus_N(ci)`), whose
-        // disassembly is `maxsd (%x), %xmm0(=0.0)` then `minsd %xmm2(=1.0), %xmm0`
-        // (`NaN -> 1.0`, `-0.0 -> -0.0`; `#1148`).
-        w.y[i] = f_min_mesa(f_max_mesa(0.0, x[i]), 1.0) / a;
     }
     if g.num_wk_reactions > 0 {
         get_weaklib_rates(

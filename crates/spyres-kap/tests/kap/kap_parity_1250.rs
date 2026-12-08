@@ -17,6 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use spyres_interp2d::exact::hint_matters;
 use spyres_kap::loader::kap_tables;
 use spyres_kap::spline::{
     get_output_string, locate_log, locate_log_r, locate_log_t,
@@ -228,11 +229,62 @@ fn base_cfg() -> KapConfig {
     }
 }
 
+/// Number of oracle rows (`NUM`, `STR`, `ERR`) recorded for one case id.
+fn oracle_rows_for(tbl: &OracleTable, cid: &str) -> usize {
+    tbl.nums.keys().filter(|(c, _)| c == cid).count()
+        + usize::from(tbl.strs.contains_key(cid))
+        + usize::from(tbl.errs.contains_key(cid))
+}
+
+/// Whether the AESOPUS bicubic lookup at `(log_rho, log_t)` depends on the
+/// unset `herm2xy_db` hint (#1410): the query passes the range check and
+/// equals an interior knot of a non-uniform axis (`bicub_db.f:2140,2160`).
+/// Axes and uniformity flags come from the loaded table.
+fn aesopus_lookup_hits_unset_hint(
+    ka: &spyres_kap::loader::AesopusData,
+    log_rho: f64,
+    log_t: f64,
+) -> bool {
+    let log_r = log_rho - 3.0 * log_t + 18.0;
+    let in_range = log_r >= ka.log_rs[0]
+        && log_r <= ka.log_rs[ka.log_rs.len() - 1]
+        && log_t >= ka.log_ts[0]
+        && log_t <= ka.log_ts[ka.log_ts.len() - 1];
+    if !in_range {
+        return false;
+    }
+    let set = ka
+        .ts
+        .iter()
+        .find(|zs| !zs.slices.is_empty())
+        .expect("an embedded AESOPUS Z set");
+    let (_, ilinx, iliny) = set.slices[0]
+        .spline_data(&ka.log_rs, &ka.log_ts)
+        .expect("AESOPUS spline data");
+    let nr = i32::try_from(ka.log_rs.len()).expect("nr fits");
+    let nt = i32::try_from(ka.log_ts.len()).expect("nt fits");
+    hint_matters(&ka.log_rs, nr, log_r, i32::from(*ilinx))
+        || hint_matters(&ka.log_ts, nt, log_t, i32::from(*iliny))
+}
+
 #[test]
 fn test_kap_parity_1250_all_212_oracles() {
+    check_kap_parity_1250_rows(false);
+}
+
+#[test]
+#[ignore = "#1410: MESA reads an unset hint at exact interior knots; result depends on stack residue (measured)"]
+fn test_kap_parity_1250_all_212_oracles_interior_knot_rows() {
+    check_kap_parity_1250_rows(true);
+}
+
+/// Checks the oracle rows whose queries do (`knot_rows`) or do not hit an
+/// interior knot, and asserts that the two partitions together are all rows.
+fn check_kap_parity_1250_rows(knot_rows: bool) {
     with_numerics_mode(NumericsMode::Strict, || {
         let tbl = load_oracle_table();
         let mut checked = 0_usize;
+        let mut other_rows = 0_usize;
         let mut seen = HashSet::new();
 
         // 1. `get_output_string` (10 STR rows)
@@ -1010,7 +1062,12 @@ fn test_kap_parity_1250_all_212_oracles() {
             ("aesopus_xc0_xo0", 0.014, 0.7, 0.0, 0.001, 0.0),
             ("aesopus_z_nan", f64::NAN, 0.7, 0.003, 0.001, 0.005),
         ];
+        let ae_hits_knot = aesopus_lookup_hits_unset_hint(&ka, -9.0, 3.5);
         for &(cid, zref, x, xc, xn, xo) in ae_full {
+            if ae_hits_knot != knot_rows {
+                other_rows += oracle_rows_for(&tbl, cid);
+                continue;
+            }
             let (k, dr, dt) = unwrap_ok_oracle(
                 &tbl,
                 &mut checked,
@@ -1023,16 +1080,27 @@ fn test_kap_parity_1250_all_212_oracles() {
             assert_bits_eq(&tbl, &mut checked, &mut seen, cid, "dlnt", dt);
         }
 
-        let (k, _, _) = unwrap_ok_oracle(
-            &tbl,
-            &mut checked,
-            &mut seen,
-            "aesopus_z_hi",
-            aesopus_get_with_data(
-                &ka, 0.5, 0.7, 0.003, 0.001, 0.005, -9.0, 3.5,
-            ),
-        );
-        assert_bits_eq(&tbl, &mut checked, &mut seen, "aesopus_z_hi", "kap", k);
+        if ae_hits_knot == knot_rows {
+            let (k, _, _) = unwrap_ok_oracle(
+                &tbl,
+                &mut checked,
+                &mut seen,
+                "aesopus_z_hi",
+                aesopus_get_with_data(
+                    &ka, 0.5, 0.7, 0.003, 0.001, 0.005, -9.0, 3.5,
+                ),
+            );
+            assert_bits_eq(
+                &tbl,
+                &mut checked,
+                &mut seen,
+                "aesopus_z_hi",
+                "kap",
+                k,
+            );
+        } else {
+            other_rows += oracle_rows_for(&tbl, "aesopus_z_hi");
+        }
 
         check_err_oracle(
             &tbl,
@@ -1495,8 +1563,9 @@ fn test_kap_parity_1250_all_212_oracles() {
         );
 
         assert_eq!(
-            checked, tbl.total_rows,
-            "all {} rows of mesa_26_4_1_kap_parity_1250_oracles.tsv must be verified (seen {})",
+            checked + other_rows,
+            tbl.total_rows,
+            "the knot and non-knot partitions must cover all {} rows of mesa_26_4_1_kap_parity_1250_oracles.tsv (seen {})",
             tbl.total_rows,
             seen.len()
         );

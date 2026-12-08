@@ -378,8 +378,7 @@ fn test_interp1d_module_hex_zero_ulp() {
         let a = interp_4pt_pm(
             &[x6[1], x6[2], x6[3], x6[4]],
             &[y6[1], y6[2], y6[3], y6[4]],
-        )
-        .unwrap();
+        );
         let dx4 = (x6[3] - x6[2]) / 2.0;
         let res4 = y6[2] + dx4 * (a[0] + dx4 * (a[1] + dx4 * a[2]));
         let exact4 = sin(x6[2] + dx4);

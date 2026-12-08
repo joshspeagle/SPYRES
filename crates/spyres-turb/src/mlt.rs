@@ -165,11 +165,11 @@ pub fn set_mlt<T: TurbScalar>(
                     * inp.grav
                     * inp.lambda.pow2()
                     * inp.rho
-                    * ((q * inp.rho).div_ad(T::from_f64(2.0) * inp.p)).sqrt())
+                    * ((q * inp.rho).div_ad(inp.p.real_mul(2.0))).sqrt())
                 .div_real(9.0);
-                let rad_cond = (T::from_f64(4.0 / 3.0 * CRAD * CLIGHT)
-                    * inp.t.pow3())
-                .div_ad(inp.opacity * inp.rho);
+                let rad_cond =
+                    (inp.t.pow3().real_mul(4.0 / 3.0 * CRAD * CLIGHT))
+                        .div_ad(inp.opacity * inp.rho);
                 (a0_c, conv_cond.div_ad(rad_cond))
             }
             MltOption::Henyey
@@ -190,17 +190,17 @@ pub fn set_mlt<T: TurbScalar>(
                 };
                 let omega = inp.lambda * inp.rho * inp.opacity;
                 let ff4_omega2_plus_1 =
-                    T::from_f64(ff4).div_ad(omega.pow2()) + one;
-                let a0_h = T::from_f64((3.0 / 16.0) * ff2 * ff3)
-                    .div_ad(ff4_omega2_plus_1);
-                let a_1 = T::from_f64(4.0)
-                    * inp.cp
-                    * (T::from_f64(ff1) * inp.p * q * inp.rho).sqrt();
-                let a_2 = T::from_f64(params.mixing_length_alpha)
-                    * omega
-                    * ff4_omega2_plus_1;
-                let a_num = a_1 * a_2;
-                let a_den = T::from_f64(ff3 * CRAD * CLIGHT) * inp.t.pow3();
+                    omega.pow2().real_div(ff4).add_real(1.0);
+                let a0_h = ff4_omega2_plus_1.real_div((3.0 / 16.0) * ff2 * ff3);
+                let a_1 = inp
+                    .cp
+                    .real_mul(4.0)
+                    .mul_ad((inp.p.real_mul(ff1) * q * inp.rho).sqrt());
+                let a_2 = omega
+                    .real_mul(params.mixing_length_alpha)
+                    .mul_ad(ff4_omega2_plus_1);
+                let a_num = a_1.mul_ad(a_2);
+                let a_den = inp.t.pow3().real_mul(ff3 * CRAD * CLIGHT);
                 (a0_h, a_num.div_ad(a_den))
             }
         };
@@ -210,22 +210,22 @@ pub fn set_mlt<T: TurbScalar>(
         // Solve cubic efficiency equation:
         // a0 * Gamma^3 + Gamma^2 + Gamma - a0 * B^3 = 0, with delta = a0 * B^3.
         let b_cubed = (a_val.pow2().div_ad(a0)) * (inp.gradr - inp.gradl);
-        let delta = a0 * b_cubed;
-        let f = T::from_f64(-2.0)
-            + T::from_f64(9.0) * a0
-            + T::from_f64(27.0) * a0 * a0 * delta;
+        let delta = a0.mul_ad(b_cubed);
+        let f = (a0.real_mul(9.0))
+            .real_add(-2.0)
+            .add_ad((a0.real_mul(27.0) * a0).mul_ad(delta));
         let f0 = if f.val() > 1.0e100 {
             f
         } else {
-            let term = T::from_f64(-1.0) + T::from_f64(3.0) * a0;
-            let f0_sq = f.pow2() + T::from_f64(4.0) * term * term * term;
+            let term = (a0.real_mul(3.0)).real_add(-1.0);
+            let f0_sq = f.pow2().add_ad(term.real_mul(4.0) * term * term);
             if f0_sq.val() <= 0.0 {
                 f
             } else {
                 f0_sq.sqrt()
             }
         };
-        let f1_arg = f + f0;
+        let f1_arg = f.add_ad(f0);
         // Bare `return` in `turb/private/mlt.f90:140` before any output is
         // written; caller baseline is `turb_support.f90:283-288`.
         if f1_arg.val() <= 0.0 {
@@ -239,10 +239,11 @@ pub fn set_mlt<T: TurbScalar>(
             });
         }
         let f1 = f1_arg.powf(ONE_THIRD);
-        let f2 = (T::from_f64(2.0 * TWO_13) * (one - T::from_f64(3.0) * a0))
-            .div_ad(f1);
-        let gamma_val = (T::from_f64(FOUR_13) * f1 + f2 - T::from_f64(2.0))
-            .div_ad(T::from_f64(6.0) * a0);
+        let f2 =
+            (a0.real_mul(3.0).real_sub(1.0).real_mul(2.0 * TWO_13)).div_ad(f1);
+        let gamma_val = (f1.real_mul(FOUR_13).add_ad(f2))
+            .sub_real(2.0)
+            .div_ad(a0.real_mul(6.0));
         // Bare `return` in `turb/private/mlt.f90:145` after `Gamma` was
         // assigned at line 143; remaining outputs keep caller baseline.
         if gamma_val.val() <= 0.0 {
@@ -256,17 +257,17 @@ pub fn set_mlt<T: TurbScalar>(
             });
         }
 
-        let mut vc = (T::from_f64(params.mixing_length_alpha)
-            * ((q * inp.p).div_ad(T::from_f64(8.0) * inp.rho)).sqrt()
-            * gamma_val)
-            .div_ad(a_val);
+        let mut vc = ((((q * inp.p).div_ad(inp.rho.real_mul(8.0)))
+            .sqrt()
+            .real_mul(params.mixing_length_alpha))
+        .mul_ad(gamma_val))
+        .div_ad(a_val);
         if vc.val() > params.max_conv_vel {
             vc = vc.with_val(params.max_conv_vel);
         }
         // `D = conv_vel*Lambda/3d0` (`turb/private/mlt.f90:153`).
-        let d_val = (vc * inp.lambda).div_real(3.0);
-        let zeta_val =
-            (T::from_f64(3.0) * gamma_val.log() - b_cubed.log()).exp();
+        let d_val = (vc.mul_ad(inp.lambda)).div_real(3.0);
+        let zeta_val = (gamma_val.log().real_mul(3.0) - b_cubed.log()).exp();
         (gamma_val, zeta_val, vc, d_val)
     } else {
         (T::from_f64(-1.0e99), zero, zero, zero)
@@ -289,7 +290,7 @@ pub fn set_mlt<T: TurbScalar>(
         zeta = one;
     }
 
-    let grad_t = (one - zeta) * inp.gradr + zeta * inp.gradl;
+    let grad_t = zeta.real_sub(1.0) * inp.gradr + zeta * inp.gradl;
     let y_face = grad_t - inp.gradl;
     let mixing_type = if y_face.val() > 0.0 {
         MixingType::ConvectiveMixing

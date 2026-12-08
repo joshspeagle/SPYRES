@@ -35,7 +35,16 @@ test_name = "test_wave3b_atm_table_stages_agree"
 issue = "#295"
 role = "physics_gap"
 expect_fail_when_run = true
-reason = "Rust table_atm uses MESA 26.4.1 interp_2d/private/bicub_db.f implicit f32 fvbicub_db basis scalars in strict mode (#420, #161), whereas the frozen JAX twin keeps pure f64 basis scalars per #169; measured cross-stage max_rel_err is 6.897e-8 (N=4) and 4.705e-6 (N=8) against 5.0e-12."
+reason = "Rust table_atm uses MESA 26.4.1 interp_2d/private/bicub_db.f implicit f32 fvbicub_db basis scalars in strict mode (#420, #161), whereas the frozen JAX twin keeps pure f64 basis scalars per #169; measured cross-stage max_rel_err is 4.705e-6 (N=8) against 5.0e-12."
+
+[[test_gaps]]
+kind = "python_xfail"
+file = "tests/physics/test_bench.py"
+test_name = "test_wave3b_atm_table_n4_interior_knot_unset_hint"
+issue = "#1410"
+role = "benchmark"
+expect_fail_when_run = true
+reason = "bench_atm_table(4) evaluates teff=6000.0 K, an exact interior knot on ATM_TABLE_PHOTOSPHERE's non-uniform teff axis where upstream interp_evbicub_db reads unset locals i, j (interp_2d_lib_db.f90:165; bicub_db.f:2140,2160)."
 
 [[test_gaps]]
 kind = "python_xfail"

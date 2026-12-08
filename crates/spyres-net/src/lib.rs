@@ -50,7 +50,7 @@ pub mod approx21_special;
 pub mod burn;
 pub mod burn_const_density;
 pub mod burn_const_p;
-pub(crate) mod burn_stepper;
+pub mod burn_stepper;
 pub mod derivs;
 pub mod derivs_paired;
 pub mod derivs_support;

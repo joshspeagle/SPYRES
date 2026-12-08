@@ -222,14 +222,22 @@ use coef::*;
 
 /// Scalar controls `do_dop853` hands to `dp86co`.
 #[derive(Clone, Copy, Debug)]
-struct Dp86Params {
-    nmax: i32,
-    uround: f64,
-    nstiff: i32,
-    safe: f64,
-    beta: f64,
-    fac1: f64,
-    fac2: f64,
+#[doc(hidden)]
+pub struct Dp86Params {
+    /// Maximum step count (`nmax`).
+    pub nmax: i32,
+    /// Rounding unit (`uround`).
+    pub uround: f64,
+    /// Stiffness check cadence (`nstiff`).
+    pub nstiff: i32,
+    /// Safety factor (`safe`).
+    pub safe: f64,
+    /// Step-size stabilization parameter (`beta`).
+    pub beta: f64,
+    /// Step-size shrink factor bound (`fac1`).
+    pub fac1: f64,
+    /// Step-size growth factor bound (`fac2`).
+    pub fac2: f64,
 }
 
 /// `do_dop853` (`mod_dop853.f:25-214`). Integrates `y' = f(x, y)` from `x`
@@ -419,8 +427,13 @@ pub fn do_dop853(
 /// `h`, then `8*nrd` coefficients), `icomp` the components kept for dense
 /// output, and `stats` `(nfcn, nstep, naccpt, nrejct)`. `meth` (`iwork(2)`)
 /// is not used by upstream's loop. Returns `idid`.
+///
+/// # Errors
+///
+/// Propagates `hinit` `fcn` evaluation failures (`#169`).
+#[doc(hidden)]
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn dp86co(
+pub fn dp86co(
     n: usize,
     fcn: &mut Fcn<'_>,
     x: &mut f64,
@@ -883,7 +896,7 @@ fn contd8_interp(i: i32, x: f64, rwork: &[f64], iwork: &[i32]) -> (f64, i32) {
 /// local), so the value is meaningless then; the caller turns that into an
 /// error (`#169`).
 #[allow(clippy::too_many_arguments)]
-fn hinit(
+pub fn hinit(
     n: usize,
     fcn: &mut Fcn<'_>,
     x: f64,

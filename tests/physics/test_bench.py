@@ -217,15 +217,46 @@ def test_wave3a_eos_pc_stages_agree() -> None:
 
 def test_wave3b_four_stage_benchmarks_match_snapshots() -> None:
     """Wave 3b workloads agree across Stages 0..3 and match snapshots."""
-    records = bench.run_all_wave3b_benchmarks(
-        zone_counts=(4, 8), n_warmup=1, n_repeats=3
+    n4_records = (
+        bench.bench_eos_4d(4, n_warmup=1, n_repeats=3),
+        bench.bench_kap_fixed(4, n_warmup=1, n_repeats=3),
+        bench.bench_rates_screen(4, n_warmup=1, n_repeats=3),
+        bench.bench_net_eval(4, n_warmup=1, n_repeats=3),
     )
-    _assert_records_match_snapshots(
-        records,
-        _WAVE3B_REGRESSION_SNAPSHOTS_N8,
-        max_stage_rel_err=5.0e-12,
-        stage_check_elsewhere=frozenset({"atm_table"}),
+    for rec in n4_records:
+        assert rec.max_rel_err <= 5.0e-12, (
+            f"workload {rec.workload} (N={rec.n_zones}) "
+            f"cross-stage rel_err {rec.max_rel_err:.3e} > 5.0e-12"
+        )
+        assert rec.stage0.median_us > 0.0
+        assert rec.stage1.median_us > 0.0
+        assert rec.stage2.median_us > 0.0
+        assert rec.stage3.median_us > 0.0
+        assert math.isfinite(rec.checksum)
+
+    records_n8 = bench.run_all_wave3b_benchmarks(
+        zone_counts=(8,), n_warmup=1, n_repeats=3
     )
+    assert len(records_n8) == len(_WAVE3B_REGRESSION_SNAPSHOTS_N8)
+    for rec, (exp_name, exp_sum) in zip(
+        records_n8, _WAVE3B_REGRESSION_SNAPSHOTS_N8, strict=True
+    ):
+        if rec.workload != "atm_table":
+            assert rec.max_rel_err <= 5.0e-12, (
+                f"workload {rec.workload} (N={rec.n_zones}) "
+                f"cross-stage rel_err {rec.max_rel_err:.3e} > 5.0e-12"
+            )
+        assert rec.stage0.median_us > 0.0
+        assert rec.stage1.median_us > 0.0
+        assert rec.stage2.median_us > 0.0
+        assert rec.stage3.median_us > 0.0
+        assert math.isfinite(rec.checksum)
+        assert rec.workload == exp_name
+        rel_err = abs(rec.checksum - exp_sum) / abs(exp_sum)
+        assert rel_err <= 1.0e-12, (
+            f"workload {rec.workload} (N=8) snapshot {rec.checksum:.15e} "
+            f"!= {exp_sum:.15e} (rel {rel_err:.3e})"
+        )
 
 
 @pytest.mark.xfail(
@@ -234,15 +265,29 @@ def test_wave3b_four_stage_benchmarks_match_snapshots() -> None:
         "#295: Rust table_atm uses MESA 26.4.1 interp_2d/private/bicub_db.f "
         "implicit f32 fvbicub_db basis scalars in strict mode (#420, #161), "
         "whereas the frozen JAX twin keeps pure f64 basis scalars per "
-        "#169; measured cross-stage max_rel_err is 6.897e-8 (N=4) "
-        "and 4.705e-6 (N=8) against 5.0e-12."
+        "#169; measured cross-stage max_rel_err is 4.705e-6 (N=8) "
+        "against 5.0e-12."
     ),
 )
 def test_wave3b_atm_table_stages_agree() -> None:
-    """The `atm_table` workload agrees across Stages 0..3 to 5.0e-12."""
-    for n_zones in (4, 8):
-        rec = bench.bench_atm_table(n_zones, n_warmup=1, n_repeats=3)
-        assert rec.max_rel_err <= 5.0e-12, (
-            f"workload {rec.workload} (N={rec.n_zones}) "
-            f"cross-stage rel_err {rec.max_rel_err:.3e} > 5.0e-12"
-        )
+    """The `atm_table` N=8 workload agrees across Stages 0..3 to 5.0e-12."""
+    rec = bench.bench_atm_table(8, n_warmup=1, n_repeats=3)
+    assert rec.max_rel_err <= 5.0e-12, (
+        f"workload {rec.workload} (N={rec.n_zones}) "
+        f"cross-stage rel_err {rec.max_rel_err:.3e} > 5.0e-12"
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "#1410: bench_atm_table(4) evaluates teff=6000.0 K, an exact interior "
+        "knot on ATM_TABLE_PHOTOSPHERE's non-uniform teff axis where "
+        "upstream interp_evbicub_db reads unset locals i, j "
+        "(interp_2d_lib_db.f90:165; bicub_db.f:2140,2160)."
+    ),
+)
+def test_wave3b_atm_table_n4_interior_knot_unset_hint() -> None:
+    """`atm_table` at N=4 avoids undefined unset-hint interior-knot queries."""
+    rec = bench.bench_atm_table(4, n_warmup=1, n_repeats=3)
+    assert rec.max_rel_err <= 5.0e-12
