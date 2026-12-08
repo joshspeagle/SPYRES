@@ -44,7 +44,8 @@ pub fn potekhin_table() -> Result<&'static PotekhinTable, KapError> {
         .map_err(Clone::clone)
 }
 
-fn init_potekhin() -> Result<PotekhinTable, KapError> {
+/// Parse and fit the embedded Potekhin `condtabl.data` table (`init_potekhin` in `condint.f90`).
+pub fn init_potekhin() -> Result<PotekhinTable, KapError> {
     parse_condtabl_str(CONDTABL_STR)
 }
 
@@ -113,7 +114,9 @@ pub(crate) fn parse_condtabl_str(
     })
 }
 
-fn eval_potekhin_z_slice(
+/// Evaluate one metallicity slice of the Potekhin table (`get1` in `condint.f90`).
+#[must_use]
+pub fn eval_potekhin_z_slice(
     tbl: &PotekhinTable,
     iz: usize,
     log_rho: f64,

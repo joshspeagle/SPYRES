@@ -1123,7 +1123,8 @@ pub fn read_namelist(
     read_controls_file(state, handle, &mut nml, inlist, 1)
 }
 
-fn store_controls(
+/// Port of `store_controls` (`kap/private/kap_ctrls_io.f90:227-392`).
+pub fn store_controls(
     state: &mut KapDefState,
     handle: usize,
     nml: &KapNamelist,

@@ -59,8 +59,10 @@ pub fn aesopus_get_with_data(
     Ok((kap, dlnkap_dln_rho, dlnkap_dln_t))
 }
 
+/// Interpolate AESOPUS opacity across reference metallicity `Zref`
+/// (`AESOPUS_interp` in `kap/private/kap_aesopus.f90`).
 #[allow(clippy::too_many_arguments)]
-fn aesopus_interp(
+pub fn aesopus_interp(
     ka: &AesopusData,
     zref: f64,
     x: f64,
@@ -131,8 +133,10 @@ fn aesopus_interp(
     Ok(res)
 }
 
+/// Interpolate AESOPUS opacity at a fixed `Zref` index
+/// (`AESOPUS_interp_fixedZref` in `kap/private/kap_aesopus.f90`).
 #[allow(clippy::too_many_arguments)]
-fn aesopus_interp_fixed_zref(
+pub fn aesopus_interp_fixed_zref(
     ka: &AesopusData,
     iz: usize,
     x: f64,
@@ -186,7 +190,9 @@ fn aesopus_interp_fixed_zref(
     Ok(res)
 }
 
-fn clipped_linear_weights(
+/// Compute clipped piecewise-linear interpolation index and weights
+/// (`clipped_linear_weights` in `kap/private/kap_aesopus.f90`).
+pub fn clipped_linear_weights(
     val: f64,
     vec: &[f64],
 ) -> Result<(usize, [f64; 2]), KapError> {
@@ -216,8 +222,10 @@ fn clipped_linear_weights(
     Ok((loc, [w1, w2]))
 }
 
+/// Evaluate bicubic AESOPUS opacity at `(logR, logT)`
+/// (`AESOPUS_interp_RT` in `kap/private/kap_aesopus.f90`).
 #[allow(clippy::too_many_arguments)]
-fn aesopus_interp_rt(
+pub fn aesopus_interp_rt(
     ka: &AesopusData,
     ts: &AesopusZSet,
     ix: usize,
@@ -245,8 +253,10 @@ fn aesopus_interp_rt(
     )
 }
 
+/// Evaluate prevalidated PSPLINE bicubic coefficients for low-$T$ tables
+/// (`AESOPUS_interp_RT` / `kapCN_interp_RT`).
 #[allow(clippy::too_many_arguments)]
-fn eval_evbicub_kap(
+pub fn eval_evbicub_kap(
     xget: f64,
     yget: f64,
     x: &[f64],
@@ -296,18 +306,16 @@ pub fn kapcn_get(
 /// Check whether `(logR, logT)` lies outside the `kapCN` table domain
 /// (`outside_R_and_T_bounds` in `kap/private/kapcn.f90:310-315`).
 #[must_use]
-pub(crate) fn outside_r_and_t_bounds(
-    kcn: &KapCnData,
-    log_r: f64,
-    log_t: f64,
-) -> bool {
+pub fn outside_r_and_t_bounds(kcn: &KapCnData, log_r: f64, log_t: f64) -> bool {
     log_r < kcn.log_rs[0]
         || log_r > kcn.log_rs[kcn.log_rs.len() - 1]
         || log_t < kcn.log_ts[0]
         || log_t > kcn.log_ts[kcn.log_ts.len() - 1]
 }
 
-fn kapcn_interp(
+/// Interpolate `kapCN` opacity across `(Z, X, fC, fN, logR, logT)`
+/// (`kapCN_interp` in `kap/private/kapcn.f90`).
+pub fn kapcn_interp(
     kcn: &KapCnData,
     z: f64,
     x: f64,
@@ -350,7 +358,10 @@ fn kapcn_interp(
     Ok(result)
 }
 
-fn lagrange_3pt_weights(a: &[f64; 3], x: f64) -> [f64; 3] {
+/// Compute 3-point Lagrange interpolation weights
+/// (`interp` in `kap/private/kapcn.f90`).
+#[must_use]
+pub fn lagrange_3pt_weights(a: &[f64; 3], x: f64) -> [f64; 3] {
     let mut b = [1.0_f64; 3];
     for i in 0..3 {
         for j in 0..3 {
@@ -362,7 +373,9 @@ fn lagrange_3pt_weights(a: &[f64; 3], x: f64) -> [f64; 3] {
     b
 }
 
-fn kapcn_interp_fixed_z(
+/// Interpolate `kapCN` opacity at fixed metallicity index `iz`
+/// (`kapCN_interp_fixedZ` in `kap/private/kapcn.f90`).
+pub fn kapcn_interp_fixed_z(
     kcn: &KapCnData,
     iz: usize,
     x: f64,
