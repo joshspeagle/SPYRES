@@ -6,9 +6,7 @@ use std::sync::OnceLock;
 
 use spyres_chem::NuclideCatalog;
 use spyres_const::{CLIGHT, CRAD, FOUR_PI, LN10, L_SUN, M_SUN, PI, R_SUN};
-use spyres_interp2d::{
-    interp_evbicub_db, interp_mkbicub_db, BicubicBc,
-};
+use spyres_interp2d::{interp_evbicub_db, interp_mkbicub_db, BicubicBc};
 pub use spyres_math::safe_log10;
 
 use crate::controls::StarError;
