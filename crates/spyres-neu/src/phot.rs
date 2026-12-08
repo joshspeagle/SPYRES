@@ -16,10 +16,12 @@
 //! Uses Chebyshev multiple-angle recurrences for $\sin(k \omega \tau)$ and
 //! $\cos(k \omega \tau)$ ($k = 1, \dots, 5$, $\omega = 5\pi/3$).
 
-use crate::inputs::{TFAC3, TFAC4};
+use crate::inputs::{f_neg_bits, TFAC3, TFAC4};
 use crate::{NeuInputs, NeuRate};
 use spyres_const::{ILN10, LN10, PI};
-use spyres_math::{cos, exp, pow, sin};
+use spyres_math::{
+    cos, exp, f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa, pow, sin,
+};
 
 /// Angular frequency $\omega_1 = 5\pi / 3$ (`fac1` in `mod_neu.f90`).
 const FAC1: f64 = 5.0 * PI / 3.0;
@@ -226,17 +228,24 @@ pub fn phot_neu(input: &NeuInputs) -> NeuRate {
     let xdenda = dz3 * input.zetada;
     let xdendz = dz3 * input.zetadz;
 
-    let inv_xden = 1.0 / xden;
-    let fphot = xnum * inv_xden;
-    let fphotdt = (xnumdt - fphot * xdendt) * inv_xden;
-    let fphotdd = (xnumdd - fphot * xdendd) * inv_xden;
-    let fphotda = (xnumda - fphot * xdenda) * inv_xden;
-    let fphotdz = (xnumdz - fphot * xdendz) * inv_xden;
+    let inv_xden = f_div_mesa(1.0, xden);
+    let fphot = f_mul_mesa(xnum, inv_xden);
+    let fphotdt =
+        f_mul_mesa(f_sub_mesa(xnumdt, f_mul_mesa(xdendt, fphot)), inv_xden);
+    let fphotdd =
+        f_mul_mesa(f_sub_mesa(xnumdd, f_mul_mesa(xdendd, fphot)), inv_xden);
+    let fphotda =
+        f_mul_mesa(f_sub_mesa(xnumda, f_mul_mesa(xdenda, fphot)), inv_xden);
+    let fphotdz =
+        f_mul_mesa(f_sub_mesa(xnumdz, f_mul_mesa(xdendz, fphot)), inv_xden);
 
     // Itoh et al. (1996) equation 3.3: q_phot
     let q_a0 = 1.0 + 2.045 * input.xl;
     let q_xnum = 0.666 * pow(q_a0, -2.066);
-    let q_xnumdt = -2.066 * q_xnum / q_a0 * 2.045 * input.xldt;
+    let q_xnumdt_pos = f_mul_mesa(
+        f_mul_mesa(f_div_mesa(f_mul_mesa(q_xnum, 2.066), q_a0), 2.045),
+        input.xldt,
+    );
 
     let q_dum = 1.875e8 * input.xl + 1.653e8 * input.xl2 + 8.499e8 * input.xl3
         - 1.604e8 * input.xl4;
@@ -246,43 +255,69 @@ pub fn phot_neu(input: &NeuInputs) -> NeuRate {
 
     let inv_qdum = 1.0 / q_dum;
     let q_xden = 1.0 + input.rm * inv_qdum;
-    let q_xdendt = -input.rm * inv_qdum * inv_qdum * q_dumdt;
+    let q_xdendt_pos = f_mul_mesa(
+        q_dumdt,
+        f_mul_mesa(f_mul_mesa(input.rm, inv_qdum), inv_qdum),
+    );
     let q_xdendd = input.rmdd * inv_qdum;
     let q_xdenda = input.rmda * inv_qdum;
     let q_xdendz = input.rmdz * inv_qdum;
 
-    let inv_qxden = 1.0 / q_xden;
-    let qphot = q_xnum * inv_qxden;
-    let qphotdt = (q_xnumdt - qphot * q_xdendt) * inv_qxden;
-    let neg_qp = -qphot * inv_qxden;
-    let qphotdd = neg_qp * q_xdendd;
-    let qphotda = neg_qp * q_xdenda;
-    let qphotdz = neg_qp * q_xdendz;
+    // Preserve `mod_neu.f90:785-815` (`libneu.a(mod_neu.o):3ee4-405e`) unary-minus
+    // `xorpd` sign flips and SSE2 `addsd`/`mulsd` DST operand order for NaNs.
+    let inv_qxden = f_div_mesa(1.0, q_xden);
+    let qphot = f_mul_mesa(q_xnum, inv_qxden);
+    let qphotdt = f_mul_mesa(
+        f_sub_mesa(f_mul_mesa(q_xdendt_pos, qphot), q_xnumdt_pos),
+        inv_qxden,
+    );
+    let neg_qp = f_neg_bits(f_mul_mesa(inv_qxden, qphot));
+    let qphotdd = f_mul_mesa(q_xdendd, neg_qp);
+    let qphotda = f_mul_mesa(q_xdenda, neg_qp);
+    let qphotdz = f_mul_mesa(q_xdendz, neg_qp);
 
     // Itoh et al. (1996) equation 3.2: combine xl^5, rm, fphot, and qphot
-    let s0 = input.xl5 * fphot;
-    let s0dt = 5.0 * input.xl4 * input.xldt * fphot + input.xl5 * fphotdt;
-    let s0dd = input.xl5 * fphotdd;
-    let s0da = input.xl5 * fphotda;
-    let s0dz = input.xl5 * fphotdz;
+    let s0 = f_mul_mesa(input.xl5, fphot);
+    let s0dt = f_add_mesa(
+        f_mul_mesa(f_mul_mesa(f_mul_mesa(5.0, input.xl4), input.xldt), fphot),
+        f_mul_mesa(fphotdt, input.xl5),
+    );
+    let s0dd = f_mul_mesa(fphotdd, input.xl5);
+    let s0da = f_mul_mesa(fphotda, input.xl5);
+    let s0dz = f_mul_mesa(input.xl5, fphotdz);
 
-    let s1 = input.rm * s0;
-    let s1dt = input.rm * s0dt;
-    let s1dd = input.rm * s0dd + input.rmdd * s0;
-    let s1da = input.rm * s0da + input.rmda * s0;
-    let s1dz = input.rm * s0dz + input.rmdz * s0;
+    let s1 = f_mul_mesa(input.rm, s0);
+    let s1dt = f_mul_mesa(s0dt, input.rm);
+    let s1dd =
+        f_add_mesa(f_mul_mesa(s0dd, input.rm), f_mul_mesa(input.rmdd, s0));
+    let s1da =
+        f_add_mesa(f_mul_mesa(s0da, input.rm), f_mul_mesa(input.rmda, s0));
+    let s1dz =
+        f_add_mesa(f_mul_mesa(s0dz, input.rm), f_mul_mesa(s0, input.rmdz));
 
-    let w1 = TFAC4 * (1.0 - TFAC3 * qphot);
+    let w1 = f_mul_mesa(f_sub_mesa(1.0, f_mul_mesa(TFAC3, qphot)), TFAC4);
     let w2 = -TFAC4 * TFAC3;
-    let sphot = w1 * s1;
+    let sphot = f_mul_mesa(s1, w1);
     if sphot <= 0.0 {
         return NeuRate::ZERO;
     }
     NeuRate {
         val: sphot,
-        d_t: w1 * s1dt + w2 * qphotdt * s1,
-        d_rho: w1 * s1dd + w2 * qphotdd * s1,
-        d_abar: w1 * s1da + w2 * qphotda * s1,
-        d_zbar: w1 * s1dz + w2 * qphotdz * s1,
+        d_t: f_add_mesa(
+            f_mul_mesa(f_mul_mesa(qphotdt, w2), s1),
+            f_mul_mesa(s1dt, w1),
+        ),
+        d_rho: f_add_mesa(
+            f_mul_mesa(s1dd, w1),
+            f_mul_mesa(f_mul_mesa(qphotdd, w2), s1),
+        ),
+        d_abar: f_add_mesa(
+            f_mul_mesa(s1da, w1),
+            f_mul_mesa(f_mul_mesa(qphotda, w2), s1),
+        ),
+        d_zbar: f_add_mesa(
+            f_mul_mesa(s1dz, w1),
+            f_mul_mesa(f_mul_mesa(qphotdz, w2), s1),
+        ),
     }
 }
