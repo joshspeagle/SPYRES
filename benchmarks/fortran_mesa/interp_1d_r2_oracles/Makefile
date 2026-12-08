@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build and run the MESA 26.4.1 interp_1d Round-2 IEEE-754 hex oracle generator (#1588).
+#
+# Prerequisites:
+#   - `MESASDK_ROOT` initialized (`source $MESASDK_ROOT/bin/mesasdk_init.sh`)
+#   - `MESA_DIR` pointing to a built MESA release 26.4.1 tree
+
+FC = gfortran
+ORACLE_FFLAGS ?= -march=x86-64 -mtune=generic -mfpmath=sse -O2 -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -fopenmp -ffree-form -ffree-line-length-none
+
+ifeq ($(strip $(MESA_DIR)),)
+$(error MESA_DIR must be set to a built MESA 26.4.1 checkout)
+endif
+
+MESA_INCS := -I$(MESA_DIR)/include -I$(MESA_DIR)/interp_1d/make -I$(MESASDK_ROOT)/include
+MESA_LIBS := $(MESA_DIR)/lib/libinterp_1d.a $(MESA_DIR)/lib/libauto_diff.a \
+	$(MESA_DIR)/lib/libmath.a $(MESA_DIR)/lib/libutils.a \
+	$(MESA_DIR)/lib/libconst.a \
+	$(shell mesasdk_crmath_link) $(shell mesasdk_crlibm_link)
+SDK_VER := $(shell mesasdk_version 2>/dev/null || echo unknown)
+
+BUILD_DIR ?= build
+BIN := $(BUILD_DIR)/gen_interp_1d_r2_oracles
+OUT ?= mesa_26_4_1_interp_1d_r2_oracles.tsv
+SCRATCH_CACHES := $(CURDIR)/$(BUILD_DIR)/caches
+
+.PHONY: all generate clean
+
+all: $(BIN)
+
+$(BIN): gen_interp_1d_r2_oracles.f90
+	@python3 -c 'import pathlib; pathlib.Path("$(BUILD_DIR)").mkdir(parents=True, exist_ok=True)'
+	$(FC) $(ORACLE_FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_interp_1d_r2_oracles.f90 $(MESA_LIBS) -o $@
+
+generate: $(BIN)
+	@python3 -c 'import pathlib; pathlib.Path("$(SCRATCH_CACHES)").mkdir(parents=True, exist_ok=True)'
+	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_TEMP_CACHES_DISABLE=1 \
+	MESA_CACHES_DIR="$(SCRATCH_CACHES)" \
+	MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" \
+	ORACLE_FFLAGS="$(ORACLE_FFLAGS)" $(BIN) "$(OUT)"
+
+clean:
+	@python3 -c 'import shutil; shutil.rmtree("$(BUILD_DIR)", ignore_errors=True)'
