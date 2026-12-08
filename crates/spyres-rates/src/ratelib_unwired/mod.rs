@@ -54,6 +54,24 @@ pub(crate) use crate::ratelib::{rnacre, rnacre_rev};
 pub(crate) const LOW_T9_CUTOFF: f64 = 1.0e-3;
 pub(crate) const FIVE_SIXTHS: f64 = 5.0 / 6.0;
 
+#[inline]
+pub(crate) const fn f_neg_mesa(x: f64) -> f64 {
+    f64::from_bits(x.to_bits() ^ 0x8000_0000_0000_0000)
+}
+
+#[inline]
+pub(crate) fn rev_exp_mesa(
+    term: f64,
+    pre: f64,
+    pos_arg: f64,
+    t9_inv: f64,
+) -> f64 {
+    let exp_val =
+        spyres_math::exp(f_neg_mesa(spyres_math::f_mul_mesa(pos_arg, t9_inv)));
+    let rev = spyres_math::f_mul_mesa(exp_val, pre);
+    spyres_math::f_mul_mesa(rev, term)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

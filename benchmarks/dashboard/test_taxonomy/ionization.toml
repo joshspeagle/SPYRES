@@ -55,6 +55,51 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-ionization/tests/ionization/mesa_26_4_1_r2_oracles.rs"
+language = "rust"
+module = "ionization"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/ionization_r2_oracles/mesa_26_4_1_ionization_r2_oracles.tsv (libionization.a + CRMATH wide-grid/loader/cache/edge, #1559)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/ionization_r2_oracles/mesa_26_4_1_ionization_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/ionization_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "ionization/private/ion_tables_eval.f90::Do_ion_Interpolations",
+  "ionization/private/ion_tables_eval.f90::Get_ion_Results",
+  "ionization/private/ion_tables_eval.f90::Get_ion_XTable_Results",
+  "ionization/private/ion_tables_eval.f90::Get_ion_ZResults",
+  "ionization/private/ion_tables_eval.f90::Get_ion_ZResults::do_interp2",
+  "ionization/private/ion_tables_eval.f90::Get_ion_for_X",
+  "ionization/private/ion_tables_eval.f90::Locate_logQ",
+  "ionization/private/ion_tables_eval.f90::Locate_logT",
+  "ionization/private/ion_tables_load.f90::Get_ion_Table_Filenames",
+  "ionization/private/ion_tables_load.f90::Get_ion_Table_Filenames::setstr",
+  "ionization/private/ion_tables_load.f90::Init_ion_tables",
+  "ionization/private/ion_tables_load.f90::Load1_ion_Table",
+  "ionization/private/ion_tables_load.f90::Load1_ion_Table::Check_ion_Interpolation_Data",
+  "ionization/private/ion_tables_load.f90::Load1_ion_Table::failed",
+  "ionization/private/ion_tables_load.f90::Load_ion_Table",
+  "ionization/private/ion_tables_load.f90::Load_ion_Table::do_read",
+  "ionization/private/ion_tables_load.f90::Load_ion_Table::read_one",
+  "ionization/private/ion_tables_load.f90::Make_ion_Interpolation_Data",
+  "ionization/private/ion_tables_load.f90::Read_ion_Cache",
+  "ionization/private/ion_tables_load.f90::check_for_error_in_ion_data",
+  "ionization/private/ion_tables_load.f90::ion_read_sizes",
+  "ionization/private/mod_ionization.f90::charge_of_Fe56_in_He4",
+  "ionization/private/mod_ionization.f90::chi_effective",
+  "ionization/private/mod_ionization.f90::chi_info",
+  "ionization/private/mod_ionization.f90::create_interpolants",
+  "ionization/private/mod_ionization.f90::do_load",
+  "ionization/private/mod_ionization.f90::do_load::load_table_summary",
+  "ionization/private/mod_ionization.f90::do_load::openfile",
+  "ionization/public/ionization_lib.f90::eval_charge_of_Fe56_in_He4",
+  "ionization/public/ionization_lib.f90::eval_ionization",
+  "ionization/public/ionization_lib.f90::ionization_init",
+]
+
+[[tests]]
 path = "tests/physics/test_ionization.py"
 language = "python"
 module = "ionization"
