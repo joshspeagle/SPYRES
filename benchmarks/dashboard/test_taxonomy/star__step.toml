@@ -294,7 +294,7 @@ module = "star"
 kind = "invariant"
 
 [[tests]]
-path = "crates/spyres-star/tests/r2_star_step.rs"
+path = "crates/spyres-star/tests/evolve_timestep/r2_star_step.rs"
 language = "rust"
 module = "star"
 kind = "oracle"
