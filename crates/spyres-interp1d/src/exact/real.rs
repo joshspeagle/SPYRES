@@ -43,8 +43,9 @@ pub trait Real:
     /// `abs(x)`.
     #[must_use]
     fn abs(self) -> Self;
-    /// `sign(1d0, x)` / `sign(1.0, x)` / `dsign(1d0, x)`: magnitude 1 with the
-    /// sign bit of `x` (so `-0` and negative NaN give `-1`).
+    /// `sign(1d0, x)` / `sign(1.0, x)` / `dsign(1d0, x)` under gfortran
+    /// `-fno-sign-zero`: `0.0` and `-0.0` both yield `+1`, while nonzero and
+    /// negative NaN yield `copysign(1.0, x)`.
     #[must_use]
     fn sign1(self) -> Self;
     /// `min(a, b)` as `if (a < b) a else b` (the `minsd` order, `b` on a
@@ -92,7 +93,13 @@ impl Real for f64 {
     }
     #[inline]
     fn sign1(self) -> Self {
-        f64::copysign(1.0, self)
+        // MESA compiles with -fno-sign-zero, so gfortran SIGN(1d0, -0d0) returns +1.0
+        // (e.g. interp_1d/private/interp_1d_misc.f90:613).
+        if self == 0.0 {
+            1.0
+        } else {
+            f64::copysign(1.0, self)
+        }
     }
 }
 
@@ -122,6 +129,12 @@ impl Real for f32 {
     }
     #[inline]
     fn sign1(self) -> Self {
-        f32::copysign(1.0, self)
+        // MESA compiles with -fno-sign-zero, so gfortran SIGN(1.0, -0.0) returns +1.0
+        // (e.g. interp_1d/private/interp_1d_pm_sg.f90:284,295).
+        if self == 0.0 {
+            1.0
+        } else {
+            f32::copysign(1.0, self)
+        }
     }
 }

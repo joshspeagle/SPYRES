@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1575, tracks #1100).
+
+schema_version = 1
+
+[recipe]
+id = "star_rsp_r2_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for star/private/{rsp_def,rsp_eval_eos_and_kap,rsp_step,rsp,rsp_relax_env,rsp_lina,hydro_rsp2,pulse*}."
+modules = ["star"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/star_rsp_r2_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/star_rsp_r2_oracles/Makefile",
+  "benchmarks/fortran_mesa/star_rsp_r2_oracles/gen_star_rsp_r2_oracles.f90",
+  "benchmarks/fortran_mesa/star_rsp_r2_oracles/step_eqns_cases.inc",
+  "benchmarks/fortran_mesa/star_rsp_r2_oracles/micro_cases.inc",
+  "benchmarks/fortran_mesa/star_rsp_r2_oracles/rsp2_cases.inc",
+  "benchmarks/fortran_mesa/star_rsp_r2_oracles/pulse_cases.inc",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = [
+  "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv",
+]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

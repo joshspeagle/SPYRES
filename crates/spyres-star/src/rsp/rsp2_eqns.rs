@@ -91,16 +91,17 @@ pub fn eval_rsp2_hp_face_zone(model: &StarModel, k: usize) -> f64 {
         let rho_face = alfa * d_00 + beta * model.rho[k - 1];
         let area = PI4 * spyres_math::pow2(r_00);
         let dlnp = model.ln_peos[k - 1] - model.ln_peos[k];
-        return -model.dm_bar[k] / (area * rho_face * dlnp);
+        return -model.dm_bar[k] * (1.0 / (area * rho_face * dlnp));
     }
     let peos_div_rho = if k == 0 {
-        peos_00 / d_00
+        peos_00 * (1.0 / d_00)
     } else {
         let (alfa, beta) = rsp2_face_weights(model, k);
-        alfa * (peos_00 / d_00) + beta * (model.peos[k - 1] / model.rho[k - 1])
+        (alfa * peos_00) * (1.0 / d_00)
+            + (beta * model.peos[k - 1]) * (1.0 / model.rho[k - 1])
     };
     let gm = model.cgrav[k] * model.m[k];
-    r_00 * r_00 * peos_div_rho / gm
+    (r_00 * r_00) * peos_div_rho * (1.0 / gm)
 }
 
 /// Populates all `RSP2` face and cell arrays on `model.aux.rsp` (`set_RSP2_vars`
@@ -132,7 +133,7 @@ pub fn eval_rsp2_profile_equations(
     for (k, slot) in equ_hp.iter_mut().enumerate() {
         let hp_exp = eval_rsp2_hp_face_ad(model, k).val;
         let hp_act = model.aux.rsp.hp_face[k];
-        *slot = (hp_exp - hp_act) / f_max_mesa(hp_exp, hp_act);
+        *slot = (hp_exp - hp_act) * (1.0 / f_max_mesa(hp_exp, hp_act));
     }
     for (k, slot) in equ_etrb.iter_mut().enumerate() {
         let w = model.aux.rsp.et_rsp[k].sqrt();
