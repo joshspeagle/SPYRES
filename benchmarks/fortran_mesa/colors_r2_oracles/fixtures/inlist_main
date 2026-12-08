@@ -1,0 +1,9 @@
+&colors
+   use_colors = .true.
+   instrument = './fixtures/filters_multi'
+   stellar_atm = './fixtures/grid_432'
+   vega_sed = './fixtures/vega_flam_mini.csv'
+   mag_system = 'Vega'
+   read_extra_colors_inlist(1) = .true.
+   extra_colors_inlist_name(1) = './fixtures/inlist_extra1'
+/

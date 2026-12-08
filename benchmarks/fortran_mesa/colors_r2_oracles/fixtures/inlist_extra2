@@ -1,0 +1,5 @@
+&colors
+   mag_system = 'ST'
+   z_over_x_ref = 2.25d-2
+   make_csv = .false.
+/
