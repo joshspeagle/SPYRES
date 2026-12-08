@@ -115,6 +115,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_mesa_overlay_inputs.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/dashboard_docs/test_case_status_history.py"
 language = "python"
 module = "tooling"
