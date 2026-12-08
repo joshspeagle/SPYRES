@@ -110,8 +110,8 @@ fn rsp2_eqns_eval_hp_face_zone_uses_pow2_area() {
     let dlnp = model.ln_peos[0] - model.ln_peos[1];
     let area_pow2 = PI4 * pow2(r_face);
     let area_naive = (PI4 * r_face) * r_face;
-    let expected = -model.dm_bar[1] / (area_pow2 * rho_face * dlnp);
-    let naive = -model.dm_bar[1] / (area_naive * rho_face * dlnp);
+    let expected = -model.dm_bar[1] * (1.0 / (area_pow2 * rho_face * dlnp));
+    let naive = -model.dm_bar[1] * (1.0 / (area_naive * rho_face * dlnp));
     assert_ne!(expected.to_bits(), naive.to_bits());
     assert_eq!(hp_actual.to_bits(), expected.to_bits());
 }
