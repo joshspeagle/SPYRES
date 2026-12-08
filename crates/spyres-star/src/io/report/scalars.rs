@@ -946,6 +946,7 @@ pub fn eval_astero_report_scalars(
     }
     let star_mass = model.mstar / M_SUN;
     let o = &model.controls.output;
+    let teff_phot = phot.black_body_t;
     let delta_nu = if !o.get_delta_nu_from_scaled_solar {
         if acoustic_r > 0.0 {
             1.0e6 / (2.0 * acoustic_r)
@@ -955,7 +956,7 @@ pub fn eval_astero_report_scalars(
     } else if phot.l_lsun > 0.0 && o.astero_teff_sun > 0.0 {
         o.delta_nu_sun
             * star_mass.max(0.0).sqrt()
-            * spyres_math::pow3(model.teff / o.astero_teff_sun)
+            * spyres_math::pow3(teff_phot / o.astero_teff_sun)
             / spyres_math::pow(phot.l_lsun, 0.75)
     } else {
         0.0
@@ -964,9 +965,7 @@ pub fn eval_astero_report_scalars(
         o.nu_max_sun * star_mass
             / (phot.r_rsun
                 * phot.r_rsun
-                * (model.teff.max(0.0) / o.astero_teff_sun)
-                    .sqrt()
-                    .max(1.0e-99))
+                * (teff_phot.max(0.0) / o.astero_teff_sun).sqrt().max(1.0e-99))
     } else {
         0.0
     };

@@ -274,6 +274,7 @@ pub(super) const SUPPORTED_SCALAR_COLUMNS: &[&str] = &[
     "total_angular_momentum",
     "log_total_angular_momentum",
     "species",
+    "Tsurf_factor",
     "tau_factor",
     "tau_surface",
     "log_tau_center",

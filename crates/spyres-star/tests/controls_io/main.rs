@@ -15,5 +15,6 @@ mod pulse_export_tap_491;
 mod pulse_fgong_atm;
 mod pulse_gyre_data_g3b;
 mod pulse_write_491;
+mod r2_star_io;
 mod read_controls;
 mod star_controls_inlist_147;
