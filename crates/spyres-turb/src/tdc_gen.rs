@@ -34,7 +34,10 @@
 
 use std::array;
 
-use spyres_autodiff::{f_abs, f_max_mesa, f_min_mesa, f_sqrt, heaviside, sgn};
+use spyres_autodiff::{
+    f_abs, f_add_mesa, f_max_mesa, f_min_mesa, f_neg_bits, f_sqrt, heaviside,
+    sgn,
+};
 use spyres_const::{LN10, PI};
 use spyres_math::{
     acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, log, log1p,
@@ -222,7 +225,12 @@ impl<const N: usize> AutoDiffRealTdc<N> {
 /// `make_unary_operator` in the upstream module.
 #[inline]
 #[must_use]
-pub fn make_unary_operator<const N: usize>(x: AutoDiffRealTdc<N>, z_val: f64, z_d1x: f64, z_d2x: f64) -> AutoDiffRealTdc<N> {
+pub fn make_unary_operator<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    z_val: f64,
+    z_d1x: f64,
+    z_d2x: f64,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -230,16 +238,27 @@ pub fn make_unary_operator<const N: usize>(x: AutoDiffRealTdc<N>, z_val: f64, z_
         d1val1_d1_array: [0.0; N],
     };
     unary.val = z_val;
-    unary.d1val1 = x.d1val1*z_d1x;
-    unary.d1_array = array::from_fn(|i| x.d1_array[i]*z_d1x);
-    unary.d1val1_d1_array = array::from_fn(|i| x.d1_array[i]*x.d1val1*z_d2x + x.d1val1_d1_array[i]*z_d1x);
+    unary.d1val1 = x.d1val1 * z_d1x;
+    unary.d1_array = array::from_fn(|i| x.d1_array[i] * z_d1x);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        x.d1_array[i] * x.d1val1 * z_d2x + x.d1val1_d1_array[i] * z_d1x
+    });
     unary
 }
 
 /// `make_binary_operator` in the upstream module.
 #[inline]
 #[must_use]
-pub fn make_binary_operator<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>, z_val: f64, z_d1x: f64, z_d1y: f64, z_d2x: f64, z_d1x_d1y: f64, z_d2y: f64) -> AutoDiffRealTdc<N> {
+pub fn make_binary_operator<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+    z_val: f64,
+    z_d1x: f64,
+    z_d1y: f64,
+    z_d2x: f64,
+    z_d1x_d1y: f64,
+    z_d2y: f64,
+) -> AutoDiffRealTdc<N> {
     let mut binary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -247,9 +266,17 @@ pub fn make_binary_operator<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRe
         d1val1_d1_array: [0.0; N],
     };
     binary.val = z_val;
-    binary.d1val1 = x.d1val1*z_d1x + y.d1val1*z_d1y;
-    binary.d1_array = array::from_fn(|i| x.d1_array[i]*z_d1x + y.d1_array[i]*z_d1y);
-    binary.d1val1_d1_array = array::from_fn(|i| x.d1_array[i]*x.d1val1*z_d2x + x.d1_array[i]*y.d1val1*z_d1x_d1y  + x.d1val1*y.d1_array[i]*z_d1x_d1y + x.d1val1_d1_array[i]*z_d1x  + y.d1_array[i]*y.d1val1*z_d2y + y.d1val1_d1_array[i]*z_d1y);
+    binary.d1val1 = x.d1val1 * z_d1x + y.d1val1 * z_d1y;
+    binary.d1_array =
+        array::from_fn(|i| x.d1_array[i] * z_d1x + y.d1_array[i] * z_d1y);
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        x.d1_array[i] * x.d1val1 * z_d2x
+            + x.d1_array[i] * y.d1val1 * z_d1x_d1y
+            + x.d1val1 * y.d1_array[i] * z_d1x_d1y
+            + x.d1val1_d1_array[i] * z_d1x
+            + y.d1_array[i] * y.d1val1 * z_d2y
+            + y.d1val1_d1_array[i] * z_d1y
+    });
     binary
 }
 
@@ -273,26 +300,34 @@ pub fn sign_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
 /// `safe_sqrt_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn safe_sqrt_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn safe_sqrt_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = f_sqrt(x.val*heaviside(x.val));
-    let q1 = 0.5*q0*powm1(x.val);
+    let q0 = f_sqrt(x.val * heaviside(x.val));
+    let q1 = 0.5 * q0 * powm1(x.val);
     unary.val = q0;
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| 0.25*q0*(2.0*x.d1val1_d1_array[i]*x.val - x.d1_array[i]*x.d1val1)*powm1(pow2(x.val)));
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        0.25 * q0
+            * (2.0 * x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
+            * powm1(pow2(x.val))
+    });
     unary
 }
 
 /// `unary_minus_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn unary_minus_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn unary_minus_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -318,9 +353,11 @@ pub fn exp_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = exp(x.val);
     unary.val = q0;
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*(x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * (x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+    });
     unary
 }
 
@@ -336,9 +373,11 @@ pub fn expm1_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = exp(x.val);
     unary.val = expm1(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*(x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * (x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+    });
     unary
 }
 
@@ -354,11 +393,13 @@ pub fn exp10_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = pow(10.0, x.val);
     let q1 = LN10;
-    let q2 = q0*q1;
+    let q2 = q0 * q1;
     unary.val = q0;
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q2*(q1*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]));
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q2 * (q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+    });
     unary
 }
 
@@ -374,9 +415,12 @@ pub fn powm1_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = powm1(pow2(x.val));
     unary.val = powm1(x.val);
-    unary.d1val1 = -q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (2.0*x.d1_array[i]*x.d1val1 - x.d1val1_d1_array[i]*x.val)*powm1(pow3(x.val)));
+    unary.d1val1 = f_neg_bits(q0 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q0 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (2.0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i] * x.val)
+            * powm1(pow3(x.val))
+    });
     unary
 }
 
@@ -392,9 +436,12 @@ pub fn log_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = powm1(x.val);
     unary.val = log(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (-x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*powm1(pow2(x.val)));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
+            * powm1(pow2(x.val))
+    });
     unary
 }
 
@@ -411,16 +458,20 @@ pub fn log1p_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = x.val + 1.0;
     let q1 = powm1(q0);
     unary.val = log1p(x.val);
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (q0*x.d1val1_d1_array[i] - x.d1_array[i]*x.d1val1)*powm1(pow2(q0)));
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (q0 * x.d1val1_d1_array[i] - x.d1_array[i] * x.d1val1) * powm1(pow2(q0))
+    });
     unary
 }
 
 /// `safe_log_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn safe_log_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn safe_log_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -429,9 +480,12 @@ pub fn safe_log_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N
     };
     let q0 = powm1(x.val);
     unary.val = safe_log(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (-x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*powm1(pow2(x.val)));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
+            * powm1(pow2(x.val))
+    });
     unary
 }
 
@@ -446,18 +500,23 @@ pub fn log10_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1val1_d1_array: [0.0; N],
     };
     let q0 = powm1(LN10);
-    let q1 = q0*powm1(x.val);
-    unary.val = q0*log(x.val);
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*(-x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*powm1(pow2(x.val)));
+    let q1 = q0 * powm1(x.val);
+    unary.val = q0 * log(x.val);
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
+            * powm1(pow2(x.val))
+    });
     unary
 }
 
 /// `safe_log10_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn safe_log10_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn safe_log10_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -465,11 +524,14 @@ pub fn safe_log10_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc
         d1val1_d1_array: [0.0; N],
     };
     let q0 = powm1(LN10);
-    let q1 = q0*powm1(x.val);
-    unary.val = q0*safe_log(x.val);
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*(-x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*powm1(pow2(x.val)));
+    let q1 = q0 * powm1(x.val);
+    unary.val = q0 * safe_log(x.val);
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
+            * powm1(pow2(x.val))
+    });
     unary
 }
 
@@ -484,11 +546,14 @@ pub fn log2_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1val1_d1_array: [0.0; N],
     };
     let q0 = powm1(log(2.0));
-    let q1 = q0*powm1(x.val);
-    unary.val = q0*log(x.val);
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*(-x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*powm1(pow2(x.val)));
+    let q1 = q0 * powm1(x.val);
+    unary.val = q0 * log(x.val);
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
+            * powm1(pow2(x.val))
+    });
     unary
 }
 
@@ -505,9 +570,11 @@ pub fn sin_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = sin(x.val);
     let q1 = cos(x.val);
     unary.val = q0;
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| -q0*x.d1_array[i]*x.d1val1 + q1*x.d1val1_d1_array[i]);
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q1 * x.d1val1_d1_array[i] - q0 * x.d1_array[i] * x.d1val1
+    });
     unary
 }
 
@@ -524,9 +591,11 @@ pub fn cos_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = cos(x.val);
     let q1 = sin(x.val);
     unary.val = q0;
-    unary.d1val1 = -q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| -q0*x.d1_array[i]*x.d1val1 - q1*x.d1val1_d1_array[i]);
+    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_neg_bits(q0 * x.d1_array[i] * x.d1val1) - q1 * x.d1val1_d1_array[i]
+    });
     unary
 }
 
@@ -543,9 +612,12 @@ pub fn tan_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = tan(x.val);
     let q1 = pow2(q0) + 1.0;
     unary.val = q0;
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (2.0*q0*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i])*powm1(pow2(cos(x.val))));
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (2.0 * q0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+            * powm1(pow2(cos(x.val)))
+    });
     unary
 }
 
@@ -559,14 +631,16 @@ pub fn sinpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = PI*x.val;
+    let q0 = PI * x.val;
     let q1 = sin(q0);
     let q2 = cos(q0);
-    let q3 = PI*q2;
+    let q3 = PI * q2;
     unary.val = q1;
-    unary.d1val1 = q3*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q3*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| PI*(-PI*q1*x.d1_array[i]*x.d1val1 + q2*x.d1val1_d1_array[i]));
+    unary.d1val1 = q3 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q3 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        PI * (q2 * x.d1val1_d1_array[i] - PI * q1 * x.d1_array[i] * x.d1val1)
+    });
     unary
 }
 
@@ -580,14 +654,19 @@ pub fn cospi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = PI*x.val;
+    let q0 = PI * x.val;
     let q1 = cos(q0);
     let q2 = sin(q0);
-    let q3 = PI*q2;
+    let q3 = PI * q2;
     unary.val = q1;
-    unary.d1val1 = -q3*x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q3*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| -PI*(PI*q1*x.d1_array[i]*x.d1val1 + q2*x.d1val1_d1_array[i]));
+    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q3 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_neg_bits(
+            PI * (PI * q1 * x.d1_array[i] * x.d1val1
+                + q2 * x.d1val1_d1_array[i]),
+        )
+    });
     unary
 }
 
@@ -601,13 +680,16 @@ pub fn tanpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = PI*x.val;
+    let q0 = PI * x.val;
     let q1 = tan(q0);
-    let q2 = PI*(pow2(q1) + 1.0);
+    let q2 = PI * (pow2(q1) + 1.0);
     unary.val = q1;
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| PI*(2.0*PI*q1*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i])*powm1(pow2(cos(q0))));
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        PI * (2.0 * PI * q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+            * powm1(pow2(cos(q0)))
+    });
     unary
 }
 
@@ -624,9 +706,11 @@ pub fn sinh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = sinh(x.val);
     let q1 = cosh(x.val);
     unary.val = q0;
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1_array[i]*x.d1val1 + q1*x.d1val1_d1_array[i]);
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * x.d1_array[i] * x.d1val1 + q1 * x.d1val1_d1_array[i]
+    });
     unary
 }
 
@@ -643,9 +727,11 @@ pub fn cosh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = cosh(x.val);
     let q1 = sinh(x.val);
     unary.val = q0;
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1_array[i]*x.d1val1 + q1*x.d1val1_d1_array[i]);
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * x.d1_array[i] * x.d1val1 + q1 * x.d1val1_d1_array[i]
+    });
     unary
 }
 
@@ -662,9 +748,14 @@ pub fn tanh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = tanh(x.val);
     let q1 = pow2(q0) - 1.0;
     unary.val = q0;
-    unary.d1val1 = -q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| -(2.0*q0*x.d1_array[i]*x.d1val1 - x.d1val1_d1_array[i])*powm1(pow2(cosh(x.val))));
+    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_neg_bits(
+            (2.0 * q0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i])
+                * powm1(pow2(cosh(x.val))),
+        )
+    });
     unary
 }
 
@@ -681,9 +772,12 @@ pub fn asin_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = 1.0 - pow2(x.val);
     let q1 = powm1(f_sqrt(q0));
     unary.val = asin(x.val);
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (q0*x.d1val1_d1_array[i] + x.d1_array[i]*x.d1val1*x.val)*powm1(pow3(f_sqrt(q0))));
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (q0 * x.d1val1_d1_array[i] + x.d1_array[i] * x.d1val1 * x.val)
+            * powm1(pow3(f_sqrt(q0)))
+    });
     unary
 }
 
@@ -701,9 +795,15 @@ pub fn acos_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q1 = 1.0 - q0;
     let q2 = powm1(f_sqrt(q1));
     unary.val = acos(x.val);
-    unary.d1val1 = -q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| -(x.d1_array[i]*x.d1val1*x.val - x.d1val1_d1_array[i]*(q0 - 1.0))*powm1(pow3(f_sqrt(q1))));
+    unary.d1val1 = f_neg_bits(q2 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q2 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_neg_bits(
+            (x.d1_array[i] * x.d1val1 * x.val
+                - x.d1val1_d1_array[i] * (q0 - 1.0))
+                * powm1(pow3(f_sqrt(q1))),
+        )
+    });
     unary
 }
 
@@ -720,16 +820,21 @@ pub fn atan_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = pow2(x.val) + 1.0;
     let q1 = powm1(q0);
     unary.val = atan(x.val);
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (-2.0*x.d1_array[i]*x.d1val1*x.val + q0*x.d1val1_d1_array[i])*powm1(pow2(q0)));
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (q0 * x.d1val1_d1_array[i] - 2.0 * x.d1_array[i] * x.d1val1 * x.val)
+            * powm1(pow2(q0))
+    });
     unary
 }
 
 /// `asinpi_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn asinpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn asinpi_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -738,18 +843,23 @@ pub fn asinpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> 
     };
     let q0 = powm1(PI);
     let q1 = 1.0 - pow2(x.val);
-    let q2 = q0*powm1(f_sqrt(q1));
-    unary.val = q0*asin(x.val);
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*(q1*x.d1val1_d1_array[i] + x.d1_array[i]*x.d1val1*x.val)*powm1(pow3(f_sqrt(q1))));
+    let q2 = q0 * powm1(f_sqrt(q1));
+    unary.val = q0 * asin(x.val);
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * (q1 * x.d1val1_d1_array[i] + x.d1_array[i] * x.d1val1 * x.val)
+            * powm1(pow3(f_sqrt(q1)))
+    });
     unary
 }
 
 /// `acospi_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn acospi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn acospi_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -759,18 +869,26 @@ pub fn acospi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> 
     let q0 = powm1(PI);
     let q1 = pow2(x.val);
     let q2 = 1.0 - q1;
-    let q3 = q0*powm1(f_sqrt(q2));
-    unary.val = q0*acos(x.val);
-    unary.d1val1 = -q3*x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q3*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| -q0*(x.d1_array[i]*x.d1val1*x.val - x.d1val1_d1_array[i]*(q1 - 1.0))*powm1(pow3(f_sqrt(q2))));
+    let q3 = q0 * powm1(f_sqrt(q2));
+    unary.val = q0 * acos(x.val);
+    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q3 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_neg_bits(
+            q0 * (x.d1_array[i] * x.d1val1 * x.val
+                - x.d1val1_d1_array[i] * (q1 - 1.0))
+                * powm1(pow3(f_sqrt(q2))),
+        )
+    });
     unary
 }
 
 /// `atanpi_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn atanpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn atanpi_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -778,12 +896,16 @@ pub fn atanpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> 
         d1val1_d1_array: [0.0; N],
     };
     let q0 = pow2(x.val);
-    let q1 = PI*q0;
+    let q1 = PI * q0;
     let q2 = powm1(PI + q1);
-    unary.val = powm1(PI)*atan(x.val);
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (-2.0*x.d1_array[i]*x.d1val1*x.val + q0*x.d1val1_d1_array[i] + x.d1val1_d1_array[i])  * powm1(2.0*q1 + PI*pow4(x.val) + PI));
+    unary.val = powm1(PI) * atan(x.val);
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (q0 * x.d1val1_d1_array[i] - 2.0 * x.d1_array[i] * x.d1val1 * x.val
+            + x.d1val1_d1_array[i])
+            * powm1(2.0 * q1 + PI * pow4(x.val) + PI)
+    });
     unary
 }
 
@@ -800,9 +922,12 @@ pub fn asinh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = pow2(x.val) + 1.0;
     let q1 = powm1(f_sqrt(q0));
     unary.val = asinh(x.val);
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (q0*x.d1val1_d1_array[i] - x.d1_array[i]*x.d1val1*x.val)*powm1(pow3(f_sqrt(q0))));
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (q0 * x.d1val1_d1_array[i] - x.d1_array[i] * x.d1val1 * x.val)
+            * powm1(pow3(f_sqrt(q0)))
+    });
     unary
 }
 
@@ -819,9 +944,12 @@ pub fn acosh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = pow2(x.val) - 1.0;
     let q1 = powm1(f_sqrt(q0));
     unary.val = acosh(x.val);
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (q0*x.d1val1_d1_array[i] - x.d1_array[i]*x.d1val1*x.val)*powm1(pow3(f_sqrt(q0))));
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (q0 * x.d1val1_d1_array[i] - x.d1_array[i] * x.d1val1 * x.val)
+            * powm1(pow3(f_sqrt(q0)))
+    });
     unary
 }
 
@@ -838,9 +966,12 @@ pub fn atanh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = pow2(x.val) - 1.0;
     let q1 = powm1(q0);
     unary.val = atanh(x.val);
-    unary.d1val1 = -q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| (2.0*x.d1_array[i]*x.d1val1*x.val - q0*x.d1val1_d1_array[i])*powm1(pow2(q0)));
+    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        (2.0 * x.d1_array[i] * x.d1val1 * x.val - q0 * x.d1val1_d1_array[i])
+            * powm1(pow2(q0))
+    });
     unary
 }
 
@@ -855,11 +986,14 @@ pub fn sqrt_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1val1_d1_array: [0.0; N],
     };
     let q0 = f_sqrt(x.val);
-    let q1 = 0.5*powm1(q0);
+    let q1 = 0.5 * powm1(q0);
     unary.val = q0;
-    unary.d1val1 = q1*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| 0.25*(2.0*x.d1val1_d1_array[i]*x.val - x.d1_array[i]*x.d1val1)*powm1(pow3(f_sqrt(x.val))));
+    unary.d1val1 = q1 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        0.25 * (2.0 * x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
+            * powm1(pow3(f_sqrt(x.val)))
+    });
     unary
 }
 
@@ -873,11 +1007,13 @@ pub fn pow2_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = 2.0*x.val;
+    let q0 = 2.0 * x.val;
     unary.val = pow2(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| 2.0*x.d1_array[i]*x.d1val1 + q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        2.0 * x.d1_array[i] * x.d1val1 + q0 * x.d1val1_d1_array[i]
+    });
     unary
 }
 
@@ -891,11 +1027,14 @@ pub fn pow3_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = 3.0*pow2(x.val);
+    let q0 = 3.0 * pow2(x.val);
     unary.val = pow3(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| 3.0*x.val*(2.0*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        3.0 * x.val
+            * (2.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
+    });
     unary
 }
 
@@ -909,11 +1048,14 @@ pub fn pow4_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = 4.0*pow3(x.val);
+    let q0 = 4.0 * pow3(x.val);
     unary.val = pow4(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| 4.0*(3.0*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*pow2(x.val));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        4.0 * (3.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
+            * pow2(x.val)
+    });
     unary
 }
 
@@ -927,11 +1069,14 @@ pub fn pow5_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = 5.0*pow4(x.val);
+    let q0 = 5.0 * pow4(x.val);
     unary.val = pow5(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| 5.0*(4.0*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*pow3(x.val));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        5.0 * (4.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
+            * pow3(x.val)
+    });
     unary
 }
 
@@ -945,11 +1090,14 @@ pub fn pow6_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = 6.0*pow5(x.val);
+    let q0 = 6.0 * pow5(x.val);
     unary.val = pow6(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| 6.0*(5.0*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*pow4(x.val));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        6.0 * (5.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
+            * pow4(x.val)
+    });
     unary
 }
 
@@ -963,11 +1111,14 @@ pub fn pow7_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = 7.0*pow6(x.val);
+    let q0 = 7.0 * pow6(x.val);
     unary.val = pow7(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| 7.0*(6.0*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*pow5(x.val));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        7.0 * (6.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
+            * pow5(x.val)
+    });
     unary
 }
 
@@ -981,11 +1132,14 @@ pub fn pow8_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = 8.0*pow7(x.val);
+    let q0 = 8.0 * pow7(x.val);
     unary.val = pow8(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| 8.0*(7.0*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]*x.val)*pow6(x.val));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        8.0 * (7.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
+            * pow6(x.val)
+    });
     unary
 }
 
@@ -1001,16 +1155,19 @@ pub fn abs_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = sgn(x.val);
     unary.val = f_abs(x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `add_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn add_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn add_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut binary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1020,14 +1177,18 @@ pub fn add_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) ->
     binary.val = x.val + y.val;
     binary.d1val1 = x.d1val1 + y.d1val1;
     binary.d1_array = array::from_fn(|i| x.d1_array[i] + y.d1_array[i]);
-    binary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] + y.d1val1_d1_array[i]);
+    binary.d1val1_d1_array =
+        array::from_fn(|i| x.d1val1_d1_array[i] + y.d1val1_d1_array[i]);
     binary
 }
 
 /// `add_self_real` in the upstream module.
 #[inline]
 #[must_use]
-pub fn add_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffRealTdc<N> {
+pub fn add_self_real<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1044,7 +1205,10 @@ pub fn add_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffR
 /// `add_real_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn add_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn add_real_self<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1061,7 +1225,10 @@ pub fn add_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffR
 /// `add_self_int` in the upstream module.
 #[inline]
 #[must_use]
-pub fn add_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRealTdc<N> {
+pub fn add_self_int<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1079,7 +1246,10 @@ pub fn add_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRe
 /// `add_int_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn add_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn add_int_self<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1097,7 +1267,10 @@ pub fn add_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRe
 /// `sub_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn sub_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn sub_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut binary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1107,14 +1280,18 @@ pub fn sub_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) ->
     binary.val = x.val - y.val;
     binary.d1val1 = x.d1val1 - y.d1val1;
     binary.d1_array = array::from_fn(|i| x.d1_array[i] - y.d1_array[i]);
-    binary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] - y.d1val1_d1_array[i]);
+    binary.d1val1_d1_array =
+        array::from_fn(|i| x.d1val1_d1_array[i] - y.d1val1_d1_array[i]);
     binary
 }
 
 /// `sub_self_real` in the upstream module.
 #[inline]
 #[must_use]
-pub fn sub_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffRealTdc<N> {
+pub fn sub_self_real<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1131,14 +1308,17 @@ pub fn sub_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffR
 /// `sub_real_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn sub_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn sub_real_self<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    unary.val = -x.val + z;
+    unary.val = z - x.val;
     unary.d1val1 = -x.d1val1;
     unary.d1_array = array::from_fn(|i| -x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| -x.d1val1_d1_array[i]);
@@ -1148,7 +1328,10 @@ pub fn sub_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffR
 /// `sub_self_int` in the upstream module.
 #[inline]
 #[must_use]
-pub fn sub_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRealTdc<N> {
+pub fn sub_self_int<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1166,7 +1349,10 @@ pub fn sub_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRe
 /// `sub_int_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn sub_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn sub_int_self<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1174,7 +1360,7 @@ pub fn sub_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRe
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    unary.val = -x.val + y_dp;
+    unary.val = y_dp - x.val;
     unary.d1val1 = -x.d1val1;
     unary.d1_array = array::from_fn(|i| -x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| -x.d1val1_d1_array[i]);
@@ -1184,58 +1370,76 @@ pub fn sub_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRe
 /// `mul_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn mul_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn mul_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut binary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    binary.val = x.val*y.val;
-    binary.d1val1 = x.d1val1*y.val + x.val*y.d1val1;
-    binary.d1_array = array::from_fn(|i| x.d1_array[i]*y.val + x.val*y.d1_array[i]);
-    binary.d1val1_d1_array = array::from_fn(|i| x.d1_array[i]*y.d1val1 + x.d1val1*y.d1_array[i]  + x.d1val1_d1_array[i]*y.val + x.val*y.d1val1_d1_array[i]);
+    binary.val = x.val * y.val;
+    binary.d1val1 = x.d1val1 * y.val + x.val * y.d1val1;
+    binary.d1_array =
+        array::from_fn(|i| x.d1_array[i] * y.val + x.val * y.d1_array[i]);
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        x.d1_array[i] * y.d1val1
+            + x.d1val1 * y.d1_array[i]
+            + x.d1val1_d1_array[i] * y.val
+            + x.val * y.d1val1_d1_array[i]
+    });
     binary
 }
 
 /// `mul_self_real` in the upstream module.
 #[inline]
 #[must_use]
-pub fn mul_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffRealTdc<N> {
+pub fn mul_self_real<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    unary.val = x.val*y;
-    unary.d1val1 = x.d1val1*y;
-    unary.d1_array = array::from_fn(|i| x.d1_array[i]*y);
-    unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]*y);
+    unary.val = x.val * y;
+    unary.d1val1 = x.d1val1 * y;
+    unary.d1_array = array::from_fn(|i| x.d1_array[i] * y);
+    unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * y);
     unary
 }
 
 /// `mul_real_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn mul_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn mul_real_self<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    unary.val = x.val*z;
-    unary.d1val1 = x.d1val1*z;
-    unary.d1_array = array::from_fn(|i| x.d1_array[i]*z);
-    unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]*z);
+    unary.val = x.val * z;
+    unary.d1val1 = x.d1val1 * z;
+    unary.d1_array = array::from_fn(|i| x.d1_array[i] * z);
+    unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * z);
     unary
 }
 
 /// `mul_self_int` in the upstream module.
 #[inline]
 #[must_use]
-pub fn mul_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRealTdc<N> {
+pub fn mul_self_int<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1243,17 +1447,20 @@ pub fn mul_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRe
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(y);
-    unary.val = x.val*y_dp;
-    unary.d1val1 = x.d1val1*y_dp;
-    unary.d1_array = array::from_fn(|i| x.d1_array[i]*y_dp);
-    unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]*y_dp);
+    unary.val = x.val * y_dp;
+    unary.d1val1 = x.d1val1 * y_dp;
+    unary.d1_array = array::from_fn(|i| x.d1_array[i] * y_dp);
+    unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * y_dp);
     unary
 }
 
 /// `mul_int_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn mul_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn mul_int_self<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1261,17 +1468,20 @@ pub fn mul_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRe
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    unary.val = x.val*y_dp;
-    unary.d1val1 = x.d1val1*y_dp;
-    unary.d1_array = array::from_fn(|i| x.d1_array[i]*y_dp);
-    unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]*y_dp);
+    unary.val = x.val * y_dp;
+    unary.d1val1 = x.d1val1 * y_dp;
+    unary.d1_array = array::from_fn(|i| x.d1_array[i] * y_dp);
+    unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * y_dp);
     unary
 }
 
 /// `div_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn div_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn div_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut binary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1280,18 +1490,30 @@ pub fn div_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) ->
     };
     let q0 = pow2(y.val);
     let q1 = powm1(q0);
-    let q2 = x.val*y.d1val1;
-    binary.val = x.val*powm1(y.val);
-    binary.d1val1 = q1*(-q2 + x.d1val1*y.val);
-    binary.d1_array = array::from_fn(|i| q1*(x.d1_array[i]*y.val - x.val*y.d1_array[i]));
-    binary.d1val1_d1_array = array::from_fn(|i| (2.0*q2*y.d1_array[i] + q0*x.d1val1_d1_array[i]  - y.val*(x.d1_array[i]*y.d1val1 + x.d1val1*y.d1_array[i]  + x.val*y.d1val1_d1_array[i]))*powm1(pow3(y.val)));
+    let q2 = x.val * y.d1val1;
+    binary.val = x.val * powm1(y.val);
+    binary.d1val1 = q1 * (x.d1val1 * y.val - q2);
+    binary.d1_array = array::from_fn(|i| {
+        q1 * (x.d1_array[i] * y.val - x.val * y.d1_array[i])
+    });
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        (2.0 * q2 * y.d1_array[i] + q0 * x.d1val1_d1_array[i]
+            - y.val
+                * (x.d1_array[i] * y.d1val1
+                    + x.d1val1 * y.d1_array[i]
+                    + x.val * y.d1val1_d1_array[i]))
+            * powm1(pow3(y.val))
+    });
     binary
 }
 
 /// `div_self_real` in the upstream module.
 #[inline]
 #[must_use]
-pub fn div_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffRealTdc<N> {
+pub fn div_self_real<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1299,35 +1521,44 @@ pub fn div_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffR
         d1val1_d1_array: [0.0; N],
     };
     let q0 = powm1(y);
-    unary.val = q0*x.val;
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.val = q0 * x.val;
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `div_real_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn div_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn div_real_self<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = z*powm1(pow2(x.val));
-    unary.val = z*powm1(x.val);
-    unary.d1val1 = -q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| z*(2.0*x.d1_array[i]*x.d1val1 - x.d1val1_d1_array[i]*x.val)*powm1(pow3(x.val)));
+    let q0 = z * powm1(pow2(x.val));
+    unary.val = z * powm1(x.val);
+    unary.d1val1 = f_neg_bits(q0 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q0 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        z * (2.0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i] * x.val)
+            * powm1(pow3(x.val))
+    });
     unary
 }
 
 /// `div_self_int` in the upstream module.
 #[inline]
 #[must_use]
-pub fn div_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRealTdc<N> {
+pub fn div_self_int<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1336,17 +1567,20 @@ pub fn div_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRe
     };
     let y_dp = f64::from(y);
     let q0 = powm1(y_dp);
-    unary.val = q0*x.val;
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.val = q0 * x.val;
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `div_int_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn div_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn div_int_self<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1354,18 +1588,24 @@ pub fn div_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRe
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    let q0 = y_dp*powm1(pow2(x.val));
-    unary.val = y_dp*powm1(x.val);
-    unary.d1val1 = -q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| y_dp*(2.0*x.d1_array[i]*x.d1val1 - x.d1val1_d1_array[i]*x.val)*powm1(pow3(x.val)));
+    let q0 = y_dp * powm1(pow2(x.val));
+    unary.val = y_dp * powm1(x.val);
+    unary.d1val1 = f_neg_bits(q0 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q0 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        y_dp * (2.0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i] * x.val)
+            * powm1(pow3(x.val))
+    });
     unary
 }
 
 /// `pow_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn pow_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn pow_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut binary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1373,41 +1613,60 @@ pub fn pow_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) ->
         d1val1_d1_array: [0.0; N],
     };
     let q0 = pow(x.val, y.val - 1.0);
-    let q1 = x.d1val1*y.val;
+    let q1 = x.d1val1 * y.val;
     let q2 = log(x.val);
-    let q3 = q2*x.val;
-    let q4 = q1 + q3*y.d1val1;
-    let q5: [f64; N] = array::from_fn(|i| q3*y.d1_array[i] + x.d1_array[i]*y.val);
+    let q3 = q2 * x.val;
+    let q4 = q1 + q3 * y.d1val1;
+    let q5: [f64; N] =
+        array::from_fn(|i| q3 * y.d1_array[i] + x.d1_array[i] * y.val);
     binary.val = pow(x.val, y.val);
-    binary.d1val1 = q0*q4;
-    binary.d1_array = array::from_fn(|i| q0*q5[i]);
-    binary.d1val1_d1_array = array::from_fn(|i| (-q1*x.d1_array[i] + q2*y.d1val1_d1_array[i]*pow2(x.val)  + q4*q5[i] + x.val*(x.d1_array[i]*y.d1val1 + x.d1val1*y.d1_array[i]  + x.d1val1_d1_array[i]*y.val))*pow(x.val, 3.0 + y.val)*powm1(pow5(x.val)));
+    binary.d1val1 = q0 * q4;
+    binary.d1_array = array::from_fn(|i| q0 * q5[i]);
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        (q2 * y.d1val1_d1_array[i] * pow2(x.val) - q1 * x.d1_array[i]
+            + q4 * q5[i]
+            + x.val
+                * (x.d1_array[i] * y.d1val1
+                    + x.d1val1 * y.d1_array[i]
+                    + x.d1val1_d1_array[i] * y.val))
+            * pow(x.val, 3.0 + y.val)
+            * powm1(pow5(x.val))
+    });
     binary
 }
 
 /// `pow_self_real` in the upstream module.
 #[inline]
 #[must_use]
-pub fn pow_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffRealTdc<N> {
+pub fn pow_self_real<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = y*pow(x.val, y - 1.0);
-    let q1: [f64; N] = array::from_fn(|i| x.d1_array[i]*x.d1val1);
+    let q0 = y * pow(x.val, y - 1.0);
+    let q1: [f64; N] = array::from_fn(|i| x.d1_array[i] * x.d1val1);
     unary.val = pow(x.val, y);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| y*(q1[i]*y - q1[i] + x.d1val1_d1_array[i]*x.val)*pow(x.val, -2.0 + y));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        y * (q1[i] * y - q1[i] + x.d1val1_d1_array[i] * x.val)
+            * pow(x.val, y - 2.0)
+    });
     unary
 }
 
 /// `pow_real_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn pow_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn pow_real_self<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1416,18 +1675,23 @@ pub fn pow_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffR
     };
     let q0 = pow(z, x.val);
     let q1 = log(z);
-    let q2 = q0*q1;
+    let q2 = q0 * q1;
     unary.val = q0;
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q2*(q1*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]));
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q2 * (q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+    });
     unary
 }
 
 /// `pow_self_int` in the upstream module.
 #[inline]
 #[must_use]
-pub fn pow_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRealTdc<N> {
+pub fn pow_self_int<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1435,19 +1699,25 @@ pub fn pow_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRe
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(y);
-    let q0 = y_dp*pow(x.val, y_dp - 1.0);
-    let q1: [f64; N] = array::from_fn(|i| x.d1_array[i]*x.d1val1);
+    let q0 = y_dp * pow(x.val, y_dp - 1.0);
+    let q1: [f64; N] = array::from_fn(|i| x.d1_array[i] * x.d1val1);
     unary.val = pow(x.val, y_dp);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| y_dp*(q1[i]*y_dp - q1[i] + x.d1val1_d1_array[i]*x.val)*pow(x.val, -2.0 + y_dp));
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        y_dp * (q1[i] * y_dp - q1[i] + x.d1val1_d1_array[i] * x.val)
+            * pow(x.val, y_dp - 2.0)
+    });
     unary
 }
 
 /// `pow_int_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn pow_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn pow_int_self<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1457,18 +1727,23 @@ pub fn pow_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRe
     let y_dp = f64::from(z);
     let q0 = pow(y_dp, x.val);
     let q1 = log(y_dp);
-    let q2 = q0*q1;
+    let q2 = q0 * q1;
     unary.val = q0;
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q2*(q1*x.d1_array[i]*x.d1val1 + x.d1val1_d1_array[i]));
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q2 * (q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+    });
     unary
 }
 
 /// `max_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn max_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn max_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut binary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1476,18 +1751,24 @@ pub fn max_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) ->
         d1val1_d1_array: [0.0; N],
     };
     let q0 = heaviside(x.val - y.val);
-    let q1 = heaviside(-x.val + y.val);
+    let q1 = heaviside(y.val - x.val);
     binary.val = f_max_mesa(x.val, y.val);
-    binary.d1val1 = q0*x.d1val1 + q1*y.d1val1;
-    binary.d1_array = array::from_fn(|i| q0*x.d1_array[i] + q1*y.d1_array[i]);
-    binary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i] + q1*y.d1val1_d1_array[i]);
+    binary.d1val1 = q0 * x.d1val1 + q1 * y.d1val1;
+    binary.d1_array =
+        array::from_fn(|i| q0 * x.d1_array[i] + q1 * y.d1_array[i]);
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * x.d1val1_d1_array[i] + q1 * y.d1val1_d1_array[i]
+    });
     binary
 }
 
 /// `max_self_real` in the upstream module.
 #[inline]
 #[must_use]
-pub fn max_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffRealTdc<N> {
+pub fn max_self_real<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1496,16 +1777,19 @@ pub fn max_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffR
     };
     let q0 = heaviside(x.val - y);
     unary.val = f_max_mesa(x.val, y);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `max_real_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn max_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn max_real_self<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1514,16 +1798,19 @@ pub fn max_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffR
     };
     let q0 = heaviside(x.val - z);
     unary.val = f_max_mesa(x.val, z);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `max_self_int` in the upstream module.
 #[inline]
 #[must_use]
-pub fn max_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRealTdc<N> {
+pub fn max_self_int<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1533,16 +1820,19 @@ pub fn max_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRe
     let y_dp = f64::from(y);
     let q0 = heaviside(x.val - y_dp);
     unary.val = f_max_mesa(x.val, y_dp);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `max_int_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn max_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn max_int_self<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1552,71 +1842,86 @@ pub fn max_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRe
     let y_dp = f64::from(z);
     let q0 = heaviside(x.val - y_dp);
     unary.val = f_max_mesa(x.val, y_dp);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `min_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn min_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn min_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut binary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(-x.val + y.val);
+    let q0 = heaviside(y.val - x.val);
     let q1 = heaviside(x.val - y.val);
     binary.val = f_min_mesa(y.val, x.val);
-    binary.d1val1 = q0*x.d1val1 + q1*y.d1val1;
-    binary.d1_array = array::from_fn(|i| q0*x.d1_array[i] + q1*y.d1_array[i]);
-    binary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i] + q1*y.d1val1_d1_array[i]);
+    binary.d1val1 = q0 * x.d1val1 + q1 * y.d1val1;
+    binary.d1_array =
+        array::from_fn(|i| q0 * x.d1_array[i] + q1 * y.d1_array[i]);
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * x.d1val1_d1_array[i] + q1 * y.d1val1_d1_array[i]
+    });
     binary
 }
 
 /// `min_self_real` in the upstream module.
 #[inline]
 #[must_use]
-pub fn min_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffRealTdc<N> {
+pub fn min_self_real<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(-x.val + y);
+    let q0 = heaviside(y - x.val);
     unary.val = f_min_mesa(y, x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `min_real_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn min_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn min_real_self<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(-x.val + z);
+    let q0 = heaviside(z - x.val);
     unary.val = f_min_mesa(z, x.val);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `min_self_int` in the upstream module.
 #[inline]
 #[must_use]
-pub fn min_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRealTdc<N> {
+pub fn min_self_int<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1624,18 +1929,21 @@ pub fn min_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRe
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(y);
-    let q0 = heaviside(-x.val + y_dp);
+    let q0 = heaviside(y_dp - x.val);
     unary.val = f_min_mesa(x.val, y_dp);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `min_int_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn min_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn min_int_self<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1643,18 +1951,21 @@ pub fn min_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRe
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    let q0 = heaviside(-x.val + y_dp);
+    let q0 = heaviside(y_dp - x.val);
     unary.val = f_min_mesa(x.val, y_dp);
-    unary.d1val1 = q0*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0*x.d1val1_d1_array[i]);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
     unary
 }
 
 /// `dim_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn dim_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn dim_self<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut binary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1662,18 +1973,28 @@ pub fn dim_self<const N: usize>(x: AutoDiffRealTdc<N>, y: AutoDiffRealTdc<N>) ->
         d1val1_d1_array: [0.0; N],
     };
     let q0 = x.val - y.val;
-    let q1 = 0.5*sgn(q0);
-    binary.val = -0.5*y.val + 0.5*x.val + 0.5*f_abs(q0);
-    binary.d1val1 = -0.5*y.d1val1 + 0.5*x.d1val1 + q1*(x.d1val1 - y.d1val1);
-    binary.d1_array = array::from_fn(|i| -0.5*y.d1_array[i] + 0.5*x.d1_array[i] + q1*(x.d1_array[i] - y.d1_array[i]));
-    binary.d1val1_d1_array = array::from_fn(|i| -0.5*y.d1val1_d1_array[i]  + 0.5*x.d1val1_d1_array[i]  + q1*(x.d1val1_d1_array[i] - y.d1val1_d1_array[i]));
+    let q1 = 0.5 * sgn(q0);
+    binary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * x.val - 0.5 * y.val);
+    binary.d1val1 =
+        0.5 * x.d1val1 - 0.5 * y.d1val1 + q1 * (x.d1val1 - y.d1val1);
+    binary.d1_array = array::from_fn(|i| {
+        0.5 * x.d1_array[i] - 0.5 * y.d1_array[i]
+            + q1 * (x.d1_array[i] - y.d1_array[i])
+    });
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        0.5 * x.d1val1_d1_array[i] - 0.5 * y.d1val1_d1_array[i]
+            + q1 * (x.d1val1_d1_array[i] - y.d1val1_d1_array[i])
+    });
     binary
 }
 
 /// `dim_self_real` in the upstream module.
 #[inline]
 #[must_use]
-pub fn dim_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffRealTdc<N> {
+pub fn dim_self_real<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1682,19 +2003,22 @@ pub fn dim_self_real<const N: usize>(x: AutoDiffRealTdc<N>, y: f64) -> AutoDiffR
     };
     let q0 = x.val - y;
     let q1 = sgn(q0);
-    let q2 = 0.5*q1 + 0.5;
-    let q3: [f64; N] = array::from_fn(|i| 0.5*x.d1val1_d1_array[i]);
-    unary.val = -0.5*y + 0.5*x.val + 0.5*f_abs(q0);
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q1*q3[i] + q3[i]);
+    let q2 = 0.5 * q1 + 0.5;
+    let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
+    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * x.val - 0.5 * y);
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] + q3[i]);
     unary
 }
 
 /// `dim_real_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn dim_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn dim_real_self<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1703,19 +2027,22 @@ pub fn dim_real_self<const N: usize>(z: f64, x: AutoDiffRealTdc<N>) -> AutoDiffR
     };
     let q0 = x.val - z;
     let q1 = sgn(q0);
-    let q2 = -0.5 + 0.5*q1;
-    let q3: [f64; N] = array::from_fn(|i| 0.5*x.d1val1_d1_array[i]);
-    unary.val = -0.5*x.val + 0.5*z + 0.5*f_abs(q0);
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q1*q3[i] - q3[i]);
+    let q2 = 0.5 * q1 - 0.5;
+    let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
+    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * z - 0.5 * x.val);
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] - q3[i]);
     unary
 }
 
 /// `dim_self_int` in the upstream module.
 #[inline]
 #[must_use]
-pub fn dim_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRealTdc<N> {
+pub fn dim_self_int<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1725,19 +2052,22 @@ pub fn dim_self_int<const N: usize>(x: AutoDiffRealTdc<N>, y: i32) -> AutoDiffRe
     let y_dp = f64::from(y);
     let q0 = x.val - y_dp;
     let q1 = sgn(q0);
-    let q2 = 0.5*q1 + 0.5;
-    let q3: [f64; N] = array::from_fn(|i| 0.5*x.d1val1_d1_array[i]);
-    unary.val = -0.5*y_dp + 0.5*x.val + 0.5*f_abs(q0);
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q1*q3[i] + q3[i]);
+    let q2 = 0.5 * q1 + 0.5;
+    let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
+    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * x.val - 0.5 * y_dp);
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] + q3[i]);
     unary
 }
 
 /// `dim_int_self` in the upstream module.
 #[inline]
 #[must_use]
-pub fn dim_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn dim_int_self<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -1747,19 +2077,21 @@ pub fn dim_int_self<const N: usize>(z: i32, x: AutoDiffRealTdc<N>) -> AutoDiffRe
     let y_dp = f64::from(z);
     let q0 = x.val - y_dp;
     let q1 = sgn(q0);
-    let q2 = -0.5 + 0.5*q1;
-    let q3: [f64; N] = array::from_fn(|i| 0.5*x.d1val1_d1_array[i]);
-    unary.val = -0.5*x.val + 0.5*y_dp + 0.5*f_abs(q0);
-    unary.d1val1 = q2*x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2*x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q1*q3[i] - q3[i]);
+    let q2 = 0.5 * q1 - 0.5;
+    let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
+    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * y_dp - 0.5 * x.val);
+    unary.d1val1 = q2 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] - q3[i]);
     unary
 }
 
 /// `differentiate_auto_diff_real_tdc_1` in the upstream module.
 #[inline]
 #[must_use]
-pub fn differentiate_auto_diff_real_tdc_1<const N: usize>(this: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+pub fn differentiate_auto_diff_real_tdc_1<const N: usize>(
+    this: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
     let mut derivative = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,

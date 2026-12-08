@@ -20,7 +20,9 @@
 use std::array;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use spyres_autodiff::{f_max_mesa, f_min_mesa, heaviside, DualOrder1};
+use spyres_autodiff::{
+    f_max_mesa, f_min_mesa, f_neg_bits, heaviside, DualOrder1,
+};
 use spyres_math::{
     atan, cos, cosh, exp, log, pow, pow2, pow3, pow4, tan, tanh,
 };
@@ -302,7 +304,7 @@ impl<const N: usize> Div for AutoDiffRealTdc<N> {
         let inv_y3 = powm1(pow3(y.val));
         Self {
             val: x.val * powm1(y.val),
-            d1val1: q1 * (-q2 + x.d1val1 * y.val),
+            d1val1: q1 * (x.d1val1 * y.val - q2),
             d1_array: array::from_fn(|i| {
                 q1 * (x.d1_array[i] * y.val - x.val * y.d1_array[i])
             }),
@@ -466,7 +468,8 @@ impl<const N: usize> TurbScalar for AutoDiffRealTdc<N> {
             d1val1: q0 * x.d1val1,
             d1_array: array::from_fn(|i| q0 * x.d1_array[i]),
             d1val1_d1_array: array::from_fn(|i| {
-                (-x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val) * inv
+                // `auto_diff_real_tdc_module.f90:739`: GCC lowers `-a + b` as `subpd` (`b - a`).
+                (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1) * inv
             }),
         }
     }
@@ -540,13 +543,17 @@ impl<const N: usize> TurbScalar for AutoDiffRealTdc<N> {
         let q0 = tanh(x.val);
         let q1 = pow2(q0) - 1.0;
         let inv = powm1(pow2(cosh(x.val)));
+        // `auto_diff_real_tdc_module.f90:927-929`: unary `-` regroups over `*`.
         Self {
             val: q0,
-            d1val1: -q1 * x.d1val1,
-            d1_array: array::from_fn(|i| -q1 * x.d1_array[i]),
+            d1val1: f_neg_bits(q1 * x.d1val1),
+            d1_array: array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i])),
             d1val1_d1_array: array::from_fn(|i| {
-                -(2.0 * q0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i])
-                    * inv
+                f_neg_bits(
+                    (2.0 * q0 * x.d1_array[i] * x.d1val1
+                        - x.d1val1_d1_array[i])
+                        * inv,
+                )
             }),
         }
     }
@@ -579,8 +586,9 @@ impl<const N: usize> TurbScalar for AutoDiffRealTdc<N> {
             d1val1: q1 * x.d1val1,
             d1_array: array::from_fn(|i| q1 * x.d1_array[i]),
             d1val1_d1_array: array::from_fn(|i| {
-                (-2.0 * x.d1_array[i] * x.d1val1 * x.val
-                    + q0 * x.d1val1_d1_array[i])
+                // `auto_diff_real_tdc_module.f90:970`: GCC lowers `-a + b` as `subpd` (`b - a`).
+                (q0 * x.d1val1_d1_array[i]
+                    - 2.0 * x.d1_array[i] * x.d1val1 * x.val)
                     * inv
             }),
         }
