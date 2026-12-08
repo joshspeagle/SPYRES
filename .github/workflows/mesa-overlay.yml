@@ -386,6 +386,7 @@ jobs:
             --work-dir "$MESA_CI_ROOT/gcov-work" \
             --parsed-dir "$OUT_DIR/parsed" \
             --caches-dir "$MESA_CI_ROOT/mesa-caches" \
+            --stage-steps-json benchmarks/history_harness/mesa_stage_steps.json \
             --cases "$SUITE/$CASE" \
             --timeout-sec "$TIMEOUT_SEC" --timeout-mult 0 \
             --max-timeout-sec "$TIMEOUT_SEC" \
@@ -395,22 +396,30 @@ jobs:
           mkdir -p "$OUT_DIR/logs"
           find "$MESA_CI_ROOT/gcov-work" -maxdepth 4 \( -name out.txt -o -name mk.log \) \
             -exec cp --parents {} "$OUT_DIR/logs/" \;
-          python - "$OUT_DIR/parsed/${SUITE}__${CASE}.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          FAIL_REF=0
+          python - "$OUT_DIR/parsed/${SUITE}__${CASE}.json" >> "$GITHUB_STEP_SUMMARY" <<'PY' || FAIL_REF=1
           import json, sys
           print(f"## gcov {sys.argv[1].rsplit('/', 1)[-1]}\n")
           try:
               d = json.load(open(sys.argv[1]))
           except OSError as exc:
               print(f"No per-case JSON: {exc}")
-              raise SystemExit(0)
+              raise SystemExit(1)
           keys = ("status", "termination_code", "steps", "stage_steps",
                   "ref_matched", "routines_executed", "lines_executed",
                   "wall_s", "peak_rss_mb", "error")
           for k in keys:
               if k in d:
                   print(f"- `{k}`: {d[k]}")
+          if d.get("status") != "ok" or d.get("ref_matched") is not True:
+              print(f"::error::gcov verification failed (status={d.get('status')!r}, ref_matched={d.get('ref_matched')!r})", file=sys.stderr)
+              raise SystemExit(1)
           PY
           echo "$STATUS" > "$OUT_DIR/exit_status.txt"
+          if [ "$STATUS" -eq 0 ] && [ "$FAIL_REF" -ne 0 ]; then
+            STATUS=1
+            echo "$STATUS" > "$OUT_DIR/exit_status.txt"
+          fi
           exit "$STATUS"
 
       - name: Run the case (capture)

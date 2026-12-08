@@ -34,6 +34,8 @@ if str(COVERAGE_DIR) not in sys.path:
 
 import aggregate_gcov  # noqa: E402
 
+from spyres.testing.harness import regenerated_inputs  # noqa: E402
+
 REPO_ROOT = aggregate_gcov.REPO_ROOT
 DEFAULT_MANIFEST = REPO_ROOT / "benchmarks/history_harness/case_manifest.toml"
 DEFAULT_TIMINGS = REPO_ROOT / "benchmarks/history_harness/case_timings.toml"
@@ -42,6 +44,9 @@ DEFAULT_TERMINATIONS = (
 )
 DEFAULT_EXCEPTIONS = (
     REPO_ROOT / "benchmarks/history_harness/mesa_termination_exceptions.toml"
+)
+DEFAULT_STAGE_STEPS = (
+    REPO_ROOT / "benchmarks/history_harness/mesa_stage_steps.json"
 )
 DEFAULT_MAX_RSS_GB = 5.5
 DEFAULT_MAX_TIMEOUT_SEC = 14400
@@ -59,6 +64,7 @@ _NUM_STARS_RE = re.compile(r"^ num_stars\s+(\d+)\s*$", re.M)
 _BINARY_PHOTO_RE = re.compile(
     r"^\s*save \S*\bb_[^,\s]+.*\bfor model\s+(\d+)\s*$", re.M
 )
+_STEP_ROW_RE = re.compile(r"^\s+(\d+)\s+\d+\.\d+", re.M)
 
 
 def _env_path(var_name: str) -> pathlib.Path | None:
@@ -76,6 +82,7 @@ class CaseSpec:
     max_rss_gb: float
     data_bundles: tuple[str, ...]
     mesa_wall_sec: float | None
+    regenerated_inputs: tuple[regenerated_inputs.RegeneratedInput, ...] = ()
 
 
 def tree_rss_kb(root_pid: int) -> int:
@@ -314,6 +321,11 @@ def parse_mesa_telemetry(out_text: str, suite: str = "star") -> dict[str, Any]:
                 stage_steps = raw_steps[:n_stars]
                 stage_codes = [*codes[: n_stars - 1], last_code]
 
+    if not stage_steps:
+        step_hits = _STEP_ROW_RE.findall(out_text)
+        if step_hits:
+            stage_steps = [int(step_hits[-1])]
+
     non_empty_codes = [c for c in stage_codes if c]
     term_code = (
         stage_codes[-1]
@@ -375,12 +387,37 @@ def load_terminations_reference(
     return ref
 
 
+def load_stage_steps_reference(
+    stage_steps_path: pathlib.Path,
+) -> dict[tuple[str, str], list[int]]:
+    """Load MESA reference per-stage step counts from JSON ledger."""
+    if not stage_steps_path.is_file():
+        raise FileNotFoundError(
+            f"Missing MESA reference stage steps ledger: {stage_steps_path}"
+        )
+    raw = json.loads(stage_steps_path.read_text(encoding="utf-8"))
+    cases = raw.get("cases")
+    if not isinstance(cases, dict):
+        raise ValueError(
+            f"Malformed stage steps ledger (missing cases dict): "
+            f"{stage_steps_path}"
+        )
+    out: dict[tuple[str, str], list[int]] = {}
+    for cid, entry in cases.items():
+        if "/" not in cid or not isinstance(entry, dict):
+            continue
+        suite, case = cid.split("/", 1)
+        out[(suite, case)] = [int(s) for s in entry.get("stage_steps", ())]
+    return out
+
+
 def check_reference_match(
     suite: str,
     case: str,
     out_text: str,
     telem: dict[str, Any],
     ref_entry: dict[str, Any] | None,
+    stage_steps_ref: list[int] | None = None,
 ) -> tuple[bool, str | None]:
     """Verify run stage steps, codes, and exception messages vs MESA 26.4.1."""
     if ref_entry is None:
@@ -403,12 +440,19 @@ def check_reference_match(
 
     want_steps = [int(s) for s in ref_entry.get("stage_steps", ())]
     got_steps = [int(s) for s in telem.get("stage_steps", ())]
-    steps_only_flag = bool(ref_entry.get("steps_from_case_result_only", False))
-    if not (steps_only_flag and not got_steps) and got_steps != want_steps:
+    if not got_steps or got_steps != want_steps:
         return (
             False,
             f"stage_steps mismatch: got {got_steps!r}, expected {want_steps!r}",
         )
+    if stage_steps_ref is not None:
+        want_json_steps = [int(s) for s in stage_steps_ref]
+        if got_steps != want_json_steps:
+            return (
+                False,
+                f"mesa_stage_steps.json mismatch: got {got_steps!r}, "
+                f"expected {want_json_steps!r}",
+            )
 
     exc_kind = str(ref_entry.get("exception_kind", ""))
     for ev in ref_entry.get("evidence", ()):
@@ -625,6 +669,9 @@ def load_manifest_cases(
         else:
             rss_limit = DEFAULT_MAX_RSS_GB
         bundles = tuple(str(b) for b in c.get("data_bundles", ()))
+        regen = regenerated_inputs.parse_regenerated_inputs(
+            c.get("regenerated_inputs"), f"{suite}/{case}"
+        )
         all_specs.append(
             CaseSpec(
                 suite=suite,
@@ -632,6 +679,7 @@ def load_manifest_cases(
                 max_rss_gb=rss_limit,
                 data_bundles=bundles,
                 mesa_wall_sec=timings_map.get((suite, case)),
+                regenerated_inputs=regen,
             )
         )
 
@@ -729,6 +777,7 @@ def run_single_case(
     catalog_forum_keys: frozenset[str] = frozenset(),
     catalog_frag_keys: frozenset[str] = frozenset(),
     terminations_ref: dict[tuple[str, str], dict[str, Any]] | None = None,
+    stage_steps_ref: dict[tuple[str, str], list[int]] | None = None,
     pristine_snapshot: dict[str, tuple[int, int, int]] | None = None,
 ) -> dict[str, Any]:
     """Build (if needed), execute, and parse gcov coverage for one case."""
@@ -826,6 +875,9 @@ def run_single_case(
             raise FileNotFoundError(
                 f"Missing pristine test_suite case: {src_case}"
             )
+        src_case = regenerated_inputs.stage_case_dir(
+            suite, src_case, spec.regenerated_inputs, REPO_ROOT
+        )
         case_work, cleanup_root = stage_case_work(
             src_case,
             suite,
@@ -1056,13 +1108,24 @@ def run_single_case(
 
     ref_matched: bool | None = None
     if status == "ok" and terminations_ref is not None:
-        ref_matched, ref_reason = check_reference_match(
-            suite,
-            case,
-            out_text,
-            telem,
-            terminations_ref.get((suite, case)),
-        )
+        stage_entry: list[int] | None = None
+        if stage_steps_ref is not None:
+            stage_entry = stage_steps_ref.get((suite, case))
+            if stage_entry is None:
+                ref_matched = False
+                ref_reason = (
+                    f"Missing MESA reference stage steps entry for "
+                    f"{suite}/{case}"
+                )
+        if ref_matched is None:
+            ref_matched, ref_reason = check_reference_match(
+                suite,
+                case,
+                out_text,
+                telem,
+                terminations_ref.get((suite, case)),
+                stage_steps_ref=stage_entry,
+            )
         if not ref_matched:
             status = "ref_mismatch"
             error_msg = ref_reason
@@ -1144,6 +1207,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "--exceptions-toml", type=pathlib.Path, default=DEFAULT_EXCEPTIONS
+    )
+    ap.add_argument(
+        "--stage-steps-json", type=pathlib.Path, default=DEFAULT_STAGE_STEPS
     )
     ap.add_argument(
         "--mesa-dir", type=pathlib.Path, default=_env_path("MESA_DIR")
@@ -1257,6 +1323,7 @@ def main(argv: list[str] | None = None) -> int:
     terminations_ref = load_terminations_reference(
         ns.terminations_toml, ns.exceptions_toml
     )
+    stage_steps_ref = load_stage_steps_reference(ns.stage_steps_json)
     mapper = aggregate_gcov.InventoryMapper(REPO_ROOT)
     gcov_bin = aggregate_gcov.find_gcov_bin()
     provenance = aggregate_gcov.compute_overlay_provenance(
@@ -1376,6 +1443,7 @@ def main(argv: list[str] | None = None) -> int:
                 catalog_forum_keys=catalog_forum_keys,
                 catalog_frag_keys=catalog_frag_keys,
                 terminations_ref=terminations_ref,
+                stage_steps_ref=stage_steps_ref,
                 pristine_snapshot=pristine_snapshot,
             )
         except Exception as exc:
