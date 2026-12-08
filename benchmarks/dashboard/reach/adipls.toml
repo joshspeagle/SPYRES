@@ -15,8 +15,8 @@
 schema_version = 1
 
 [census]
-cases = 66
-case_set_sha256 = "ceadbc9827ad6f24ef54e9d3f2130f7fa8fff888e620f94a40eb80a5ed634160"
+cases = 103
+case_set_sha256 = "7c8c0c776027ccfa08117b6f1d07e7ef3302830673d750e5f3f68c5c9beb2d41"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"

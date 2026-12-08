@@ -15,8 +15,8 @@
 schema_version = 1
 
 [census]
-cases = 66
-case_set_sha256 = "ceadbc9827ad6f24ef54e9d3f2130f7fa8fff888e620f94a40eb80a5ed634160"
+cases = 103
+case_set_sha256 = "7c8c0c776027ccfa08117b6f1d07e7ef3302830673d750e5f3f68c5c9beb2d41"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/eos_pgas_ion_oracles/mesa_26_4_1_eos_pgas_ion_oracles.tsv"
@@ -130,9 +130,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_alpha_rti_eqns.f90::do1_dalpha_RTI_dt_eqn"
-case_taken_count = 0
-unreached_count = 0
-unreached = []
+case_taken_count = 69
+unreached_count = 1
+unreached = [113]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 unmeasured_sources = []
 
@@ -170,9 +170,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_energy.f90::get1_energy_eqn::setup_RTI_diffusion"
-case_taken_count = 7
-unreached_count = 0
-unreached = []
+case_taken_count = 24
+unreached_count = 4
+unreached = [336, 337, 343, 344]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 unmeasured_sources = []
 
@@ -202,7 +202,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_energy.f90::get1_energy_eqn::setup_eps_grav"
-case_taken_count = 11
+case_taken_count = 13
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
@@ -218,9 +218,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_eqns.f90::PT_eqns_surf"
-case_taken_count = 30
-unreached_count = 1
-unreached = [786]
+case_taken_count = 35
+unreached_count = 5
+unreached = [754, 759, 767, 786, 793]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 unmeasured_sources = []
 
@@ -258,7 +258,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_eqns.f90::eval_equ_for_solver"
-case_taken_count = 38
+case_taken_count = 40
 unreached_count = 1
 unreached = [118]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
@@ -274,7 +274,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_momentum.f90::expected_non_HSE_term"
-case_taken_count = 27
+case_taken_count = 30
 unreached_count = 2
 unreached = [411, 412]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
@@ -306,7 +306,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_momentum.f90::get1_momentum_eqn::setup_d_mlt_Pturb"
-case_taken_count = 5
+case_taken_count = 8
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
@@ -330,15 +330,15 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_riemann.f90::do1_dudt_eqn::setup_diffusion_source"
-case_taken_count = 0
-unreached_count = 0
-unreached = []
+case_taken_count = 22
+unreached_count = 16
+unreached = [260, 261, 262, 263, 264, 266, 268, 269, 270, 271, 272, 274, 276, 277, 278, 279]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_riemann.f90::do1_dudt_eqn::setup_gravity_source"
-case_taken_count = 0
+case_taken_count = 14
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
@@ -346,7 +346,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_riemann.f90::do1_dudt_eqn::setup_momentum_flux"
-case_taken_count = 0
+case_taken_count = 8
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
@@ -354,15 +354,15 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_riemann.f90::do1_uface_and_Pface"
-case_taken_count = 0
-unreached_count = 0
-unreached = []
+case_taken_count = 63
+unreached_count = 9
+unreached = [390, 398, 428, 429, 430, 431, 432, 446, 447]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_riemann.f90::do_uface_and_Pface"
-case_taken_count = 0
+case_taken_count = 4
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
@@ -370,23 +370,23 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_riemann.f90::get_G"
-case_taken_count = 0
-unreached_count = 0
-unreached = []
+case_taken_count = 6
+unreached_count = 1
+unreached = [313]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_temperature.f90::do1_dlnT_dm_eqn"
-case_taken_count = 24
-unreached_count = 0
-unreached = []
+case_taken_count = 26
+unreached_count = 2
+unreached = [267, 268]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "star/private/hydro_temperature.f90::do1_gradT_eqn"
-case_taken_count = 0
+case_taken_count = 1
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
@@ -410,17 +410,17 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/mix_info.f90::set_RTI_mixing_info"
-case_taken_count = 0
-unreached_count = 0
-unreached = []
+case_taken_count = 56
+unreached_count = 2
+unreached = [2045, 2046]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "star/private/mix_info.f90::set_dPdr_dRhodr_info"
-case_taken_count = 0
-unreached_count = 0
-unreached = []
+case_taken_count = 37
+unreached_count = 4
+unreached = [2188, 2189, 2191, 2192]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
 unmeasured_sources = []
 
@@ -434,9 +434,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/solver_support.f90::check1_chem"
-case_taken_count = 23
-unreached_count = 5
-unreached = [1405, 1406, 1410, 1472, 1473]
+case_taken_count = 34
+unreached_count = 9
+unreached = [1405, 1406, 1410, 1413, 1414, 1415, 1417, 1472, 1473]
 sources = ["benchmarks/fortran_mesa/solver_oracles/mesa_26_4_1_solver_oracles.tsv"]
 unmeasured_sources = []
 
@@ -458,17 +458,17 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/solver_support.f90::set_vars_for_solver"
-case_taken_count = 68
-unreached_count = 3
-unreached = [1099, 1100, 1107]
+case_taken_count = 71
+unreached_count = 6
+unreached = [869, 1003, 1030, 1099, 1100, 1107]
 sources = ["benchmarks/fortran_mesa/solver_oracles/mesa_26_4_1_solver_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "star/private/solver_support.f90::set_vars_for_solver::set1"
-case_taken_count = 69
-unreached_count = 23
-unreached = [1147, 1152, 1153, 1154, 1168, 1172, 1173, 1174, 1231, 1232, 1233, 1277, 1278, 1281, 1284, 1330, 1331, 1335, 1336, 1341, 1342, 1346, 1347]
+case_taken_count = 80
+unreached_count = 34
+unreached = [1147, 1152, 1153, 1154, 1168, 1172, 1173, 1174, 1231, 1232, 1233, 1245, 1246, 1247, 1259, 1260, 1261, 1270, 1277, 1278, 1281, 1284, 1330, 1331, 1335, 1336, 1341, 1342, 1346, 1347, 1353, 1354, 1360, 1361]
 sources = ["benchmarks/fortran_mesa/solver_oracles/mesa_26_4_1_solver_oracles.tsv"]
 unmeasured_sources = []
 

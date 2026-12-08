@@ -54,6 +54,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+from collections.abc import Sequence
 from typing import Any
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -254,7 +255,7 @@ def _generate_lines(src: pathlib.Path, make_args: list[str]) -> list[str]:
     return [
         ln
         for ln in joined.splitlines()
-        if ln.strip() and not ln.startswith(("make", "mkdir"))
+        if ln.strip() and not ln.startswith(("make:", "make["))
     ]
 
 
@@ -432,30 +433,112 @@ def case_set_sha256(ids: list[str]) -> str:
     return hashlib.sha256("\n".join(sorted(ids)).encode()).hexdigest()
 
 
-def load_census(census_dir: pathlib.Path) -> dict[str, Any]:
-    """Union the ``hit_lines`` of every finished case of the census.
+def _case_provenance(doc: dict[str, Any]) -> dict[str, str]:
+    """Return sanitized provenance tags for one parsed census case."""
+    prov = doc.get("provenance") or {}
+    overlay = str(prov.get("overlay_dir", ""))
+    env_raw = str(prov.get("environment", ""))
+    if "/mnt/mesa-ci/" in overlay or env_raw == "hosted":
+        env = "hosted"
+    elif overlay or env_raw == "local":
+        env = "local"
+    else:
+        env = "unknown"
+    started_empty = doc.get("caches_dir_started_empty")
+    if started_empty is True:
+        cache = "cold"
+    elif started_empty is False:
+        cache = "warm"
+    else:
+        cache = "unknown"
+    sha = str(prov.get("build_summary_sha256") or "unknown")
+    return {
+        "environment": env,
+        "cache": cache,
+        "build_summary_sha256": sha,
+    }
 
-    Only ``status == "ok"`` runs count. Returns ``cases`` (their number),
-    ``ids``, ``sha`` (hash of the sorted ids) and ``taken`` (routine key to
-    the set of executed lines).
+
+def load_census(
+    census_dir: pathlib.Path | Sequence[pathlib.Path],
+) -> dict[str, Any]:
+    """Union the ``hit_lines`` of every finished case across census dirs.
+
+    Only ``status == "ok"`` runs count. Multiple directories (such as local
+    and hosted sweeps) are merged by case id without single-build filtering,
+    preferring cold-cache runs over warm-cache runs when a case appears in
+    more than one directory.
     """
+    dirs = (
+        [pathlib.Path(census_dir)]
+        if isinstance(census_dir, (str, pathlib.Path))
+        else [pathlib.Path(d) for d in census_dir]
+    )
+    chosen: dict[str, tuple[dict[str, str], dict[str, Any]]] = {}
+    for root in dirs:
+        for f in sorted(root.glob("*.json")):
+            if f.name.startswith("_"):
+                continue
+            d = json.loads(f.read_text())
+            if d.get("status") != "ok":
+                continue
+            cid = d["case_id"]
+            prov = _case_provenance(d)
+            prev = chosen.get(cid)
+            if prev is None or (
+                prev[0]["cache"] != "cold" and prov["cache"] == "cold"
+            ):
+                chosen[cid] = (prov, d["routines"])
     taken: dict[str, set[str]] = collections.defaultdict(set)
-    ids: list[str] = []
-    for f in sorted(census_dir.glob("*.json")):
-        if f.name.startswith("_"):
-            continue
-        d = json.loads(f.read_text())
-        if d.get("status") != "ok":
-            continue
-        ids.append(d["case_id"])
-        for k, v in d["routines"].items():
+    case_provenance: list[dict[str, str]] = []
+    counts: collections.Counter[tuple[str, str, str]] = collections.Counter()
+    ids = sorted(chosen)
+    for cid in ids:
+        prov, routines = chosen[cid]
+        case_provenance.append({"id": cid, **prov})
+        counts[
+            (
+                prov["environment"],
+                prov["cache"],
+                prov["build_summary_sha256"],
+            )
+        ] += 1
+        for k, v in routines.items():
             taken[k] |= set(map(str, v["hit_lines"]))
+    provenance_counts = [
+        {
+            "environment": env,
+            "cache": cache,
+            "build_summary_sha256": bsha,
+            "cases": n,
+        }
+        for (env, cache, bsha), n in sorted(counts.items())
+    ]
     return {
         "cases": len(ids),
-        "ids": sorted(ids),
+        "ids": ids,
         "sha": case_set_sha256(ids),
         "taken": taken,
+        "case_provenance": case_provenance,
+        "provenance_counts": provenance_counts,
     }
+
+
+def format_provenance_summary(census: dict[str, Any]) -> str:
+    """Return a concise summary of case counts per provenance bucket."""
+    buckets = census.get("provenance_counts") or []
+    if not buckets:
+        return f"census provenance: {census['cases']} cases (untagged)"
+    parts = [
+        f"{b['cases']} {b['environment']}/{b['cache']}"
+        f"({b['build_summary_sha256'][:12]})"
+        for b in buckets
+    ]
+    return (
+        "census provenance: "
+        + ", ".join(parts)
+        + "; warm runs may undercount cache-building routines"
+    )
 
 
 def census_toml(census: dict[str, Any], target: list[str]) -> str:
@@ -463,23 +546,50 @@ def census_toml(census: dict[str, Any], target: list[str]) -> str:
     extra = sorted(set(census["ids"]) - set(target))
     if extra:
         raise SystemExit(f"census cases not in the case manifest: {extra[:3]}")
-    return "\n".join(
-        [
-            "# SPDX-License-Identifier: GPL-3.0-or-later",
-            "# Census the reach reports were judged against: generated by",
-            "# benchmarks/fortran_mesa/coverage/oracle_reach.py census.",
-            "# target: every case of the case manifest. measured: finished",
-            "# gcov runs. Exact credit needs measured == target.",
-            "",
-            "schema_version = 1",
-            "",
-            "[census]",
-            f"target = {json.dumps(target)}",
-            f"measured = {json.dumps(census['ids'])}",
-            f'measured_sha256 = "{census["sha"]}"',
+    lines = [
+        "# SPDX-License-Identifier: GPL-3.0-or-later",
+        "# Census the reach reports were judged against: generated by",
+        "# benchmarks/fortran_mesa/coverage/oracle_reach.py census.",
+        "# target: every case of the case manifest. measured: finished",
+        "# gcov runs. Exact credit needs measured == target.",
+        "",
+        "schema_version = 1",
+        "",
+        "[census]",
+        f"target = {json.dumps(target)}",
+        f"measured = {json.dumps(census['ids'])}",
+        f'measured_sha256 = "{census["sha"]}"',
+        "",
+    ]
+    for p in census.get("provenance_counts") or []:
+        lines += [
+            "[[provenance]]",
+            f'environment = "{p["environment"]}"',
+            f'cache = "{p["cache"]}"',
+            f'build_summary_sha256 = "{p["build_summary_sha256"]}"',
+            f"cases = {p['cases']}",
             "",
         ]
-    )
+    for c in census.get("case_provenance") or []:
+        lines += [
+            "[[case]]",
+            f'id = "{c["id"]}"',
+            f'environment = "{c["environment"]}"',
+            f'cache = "{c["cache"]}"',
+            f'build_summary_sha256 = "{c["build_summary_sha256"]}"',
+            "",
+        ]
+    text = "\n".join(lines)
+    for row in (census.get("provenance_counts") or []) + (
+        census.get("case_provenance") or []
+    ):
+        for key in ("environment", "cache", "build_summary_sha256"):
+            val = row[key]
+            if not re.fullmatch(r"[0-9a-zA-Z_.-]+", val):
+                raise SystemExit(
+                    f"census.toml invalid provenance {key}: {val!r}"
+                )
+    return text
 
 
 def _key(routine_id: str) -> str:
@@ -609,14 +719,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     for name in ("report", "check"):
         sub.choices[name].add_argument(
-            "--census-dir", type=pathlib.Path, required=True
+            "--census-dir",
+            action="append",
+            type=pathlib.Path,
+            required=True,
         )
     pc = sub.add_parser("census")
-    pc.add_argument("--census-dir", type=pathlib.Path, required=True)
+    pc.add_argument(
+        "--census-dir",
+        action="append",
+        type=pathlib.Path,
+        required=True,
+    )
     pc.add_argument("--check", action="store_true")
     ns = ap.parse_args(argv)
     if ns.cmd == "census":
-        text = census_toml(load_census(ns.census_dir), case_target())
+        census = load_census(ns.census_dir)
+        print(format_provenance_summary(census))
+        text = census_toml(census, case_target())
         path = REACH_DIR / "census.toml"
         if ns.check:
             same = path.is_file() and path.read_text(encoding="utf-8") == text
@@ -660,6 +780,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"ran {ref}: {len(res['routines'])} routines hit")
         return 0
     census = load_census(ns.census_dir)
+    print(format_provenance_summary(census))
     text = build_report(
         ns.module, census, hits_dir, aggregate_gcov.InventoryMapper(REPO_ROOT)
     )

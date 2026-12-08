@@ -415,6 +415,7 @@ def build_table(
             "reach_target_cases": len(census["target"]),
             "reach_measured_cases": len(census["measured"]),
             "reach_missing_cases": census["missing"],
+            "reach_census_provenance": census.get("provenance", []),
             "reach_modules": {
                 m: {
                     "report": m in reach_have,
@@ -738,6 +739,20 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"Census: {head['reach_measured_cases']} of "
         f"{head['reach_target_cases']} target cases finished "
         "(`benchmarks/dashboard/reach/census.toml`).",
+        *(
+            [
+                "",
+                "Census provenance: "
+                + ", ".join(
+                    f"{p['cases']} {p['environment']}/{p['cache']} "
+                    f"(`{p['build_summary_sha256'][:12]}`)"
+                    for p in head["reach_census_provenance"]
+                )
+                + "; warm-cache runs may undercount cache-building routines.",
+            ]
+            if head.get("reach_census_provenance")
+            else []
+        ),
         "",
         "| Module | Report | Report census cases | Oracle exact (rows) | "
         "Demoted (rows) | Missing | Stale | Unmeasured | Unreached | "
