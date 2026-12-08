@@ -548,4 +548,65 @@ impl ParsedNetDef {
         self.active_reactions.insert(rname.to_string(), info);
         Ok(())
     }
+
+    /// Constructs a [`ParsedNetDef`] from finished handle isotope and
+    /// reaction ID tables (`net_setup_tables` / `alloc_net_general_info`,
+    /// `net/private/net_initialize.f90:174-223`).
+    pub(crate) fn from_ids(
+        chem_ids: &[usize],
+        reaction_ids: &[usize],
+    ) -> Result<Self, NetError> {
+        let cats = spyres_rates::RatesCatalog::builtin();
+        let mut def = Self {
+            net_filename: String::new(),
+            active_isos: chem_ids.iter().copied().collect(),
+            active_reactions: HashMap::new(),
+            reverse_pairs: Vec::new(),
+            doing_approx21: false,
+            add_co56_to_approx21: false,
+            approx21_ye_iso: 0,
+            fe56ec_n_neut: 0,
+            next_dynamic_id: 317,
+        };
+        for &rid in reaction_ids {
+            let rxn = cats
+                .reaction_by_id(rid)
+                .map_err(|e| NetError::InvalidReactionOrIso(e.to_string()))?;
+            def.add_reaction_by_name(&rxn.name)?;
+        }
+        Ok(def)
+    }
+
+    /// Constructs a [`ParsedNetDef`] from explicit isotope and reaction names,
+    /// synthesizing any reaction handles not already in the built-in catalog.
+    pub fn from_iso_and_reaction_names(
+        iso_names: &[&str],
+        reaction_names: &[&str],
+    ) -> Result<Self, NetError> {
+        let nuclides = spyres_chem::NuclideCatalog::builtin_ref();
+        let mut def = Self {
+            net_filename: String::new(),
+            active_isos: HashSet::new(),
+            active_reactions: HashMap::new(),
+            reverse_pairs: Vec::new(),
+            doing_approx21: false,
+            add_co56_to_approx21: false,
+            approx21_ye_iso: 0,
+            fe56ec_n_neut: 0,
+            next_dynamic_id: 317,
+        };
+        for iso_name in iso_names {
+            let cid =
+                nuclides.get_nuclide_index(iso_name).ok_or_else(|| {
+                    NetError::InvalidReactionOrIso(format!(
+                        "unknown isotope {iso_name}"
+                    ))
+                })?;
+            def.active_isos.insert(cid);
+        }
+        for rname in reaction_names {
+            def.add_reaction_by_name(rname)?;
+        }
+        Ok(def)
+    }
 }

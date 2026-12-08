@@ -317,12 +317,8 @@ ROUTINE_COUNTERPART_HINTS: dict[str, dict[str, str]] = {
         "neu_get": "crates/spyres-neu/src/lib.rs::neu_get",
     },
     "interp_2d/private/bipm_db.f90": {
-        "do_mkbipm_db": (
-            "crates/spyres-interp2d/src/bipm.rs::interp_mkbipm_db"
-        ),
-        "do_evbipm_db": (
-            "crates/spyres-interp2d/src/bipm.rs::interp_evbipm_db"
-        ),
+        "do_mkbipm_db": "crates/spyres-interp2d/src/api.rs::interp_mkbipm_db",
+        "do_evbipm_db": "crates/spyres-interp2d/src/api.rs::interp_evbipm_db",
     },
 }
 

@@ -295,6 +295,17 @@ impl NetWorkState {
         self.direct_d_dxdt_dx.fill(f64::NAN);
     }
 
+    /// Zeroes molar accumulation buffers and selects the molar output branch
+    /// so direct callers of `get_derivs`, `do_in_out`, and `do_in_out_neu` can
+    /// read [`Self::outputs`] without first running `eval_net`.
+    pub fn zero_molar_scratch(&mut self) {
+        self.eps_nuc_categories = [0.0; NUM_CATEGORIES];
+        self.eps_neu_total = 0.0;
+        self.d_eps_nuc_dy.fill(0.0);
+        self.d_dydt_dy.fill(0.0);
+        self.last_eval_direct_cgs = Some(false);
+    }
+
     pub(crate) fn set_eval_branch(&mut self, direct_cgs: bool) {
         self.last_eval_direct_cgs = Some(direct_cgs);
     }

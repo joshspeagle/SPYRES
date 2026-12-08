@@ -10,9 +10,9 @@ repository.workspace = true
 [dependencies]
 spyres-interp1d = { path = "../spyres-interp1d" }
 spyres-math = { path = "../spyres-math" }
-spyres-utils = { path = "../spyres-utils" }
 
 [dev-dependencies]
+spyres-utils = { path = "../spyres-utils" }
 spyres-testing = { path = "../spyres-testing" }
 proptest = "1.5"
 

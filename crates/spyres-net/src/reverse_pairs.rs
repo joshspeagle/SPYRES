@@ -109,3 +109,17 @@ pub(crate) fn build_reverse_id_map(
     }
     rev_map
 }
+
+/// Returns the hardwired reverse partner reaction name for `name`, if any
+/// (`check_for_hardwired_pairs` in `net/private/net_initialize.f90:1358-1390`).
+pub(crate) fn hardwired_partner_name(name: &str) -> Option<&'static str> {
+    HARDWIRED_REVERSE_PAIRS.iter().find_map(|&(s1, s2)| {
+        if s1 == name {
+            Some(s2)
+        } else if s2 == name {
+            Some(s1)
+        } else {
+            None
+        }
+    })
+}

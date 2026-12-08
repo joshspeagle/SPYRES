@@ -16,7 +16,7 @@ use spyres_rates::{RatesCatalog, NUM_BUNDLED_REACTIONS};
 
 use crate::derivs_support::{do_clean1, do_clean_up_fractions};
 use crate::net_bundle::SPECIAL_CASE_REACTIONS;
-use crate::parser::builtin_net_files;
+use crate::parser::{builtin_net_files, ParsedNetDef};
 use crate::types::{
     NetError, NetGeneralInfo, APPROX21_CO56_NUM_MESA_REACTIONS,
     APPROX21_CO56_NUM_REACTIONS, APPROX21_NUM_MESA_REACTIONS,
@@ -458,6 +458,25 @@ impl NetHandle {
         self.chem_id = chem_id;
         self.reaction_id = reaction_id;
         self.net_has_been_defined = true;
+        Ok(())
+    }
+
+    /// Allocates and compiles the full [`NetGeneralInfo`] tables from the
+    /// handle's finalized isotope and reaction sets (`net_setup_tables`,
+    /// `net/public/net_lib.f90:329-355`).
+    pub fn setup_tables(&mut self) -> Result<(), NetError> {
+        if !self.in_use || !self.net_has_been_defined {
+            return Err(NetError::ParseError(
+                "must call finish_def before setup_tables".to_string(),
+            ));
+        }
+        let parsed = ParsedNetDef::from_ids(&self.chem_id, &self.reaction_id)?;
+        let mut g = NetGeneralInfo::from_parsed(parsed)?;
+        g.fe56ec_fake_factor = self.fe56ec_fake_factor;
+        g.min_t_for_fe56ec_fake_factor = self.min_t_for_fe56ec_fake_factor;
+        g.log_tcut_lo = self.log_tcut_lo;
+        g.log_tcut_lim = self.log_tcut_lim;
+        self.info = Some(g);
         Ok(())
     }
 
