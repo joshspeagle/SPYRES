@@ -359,6 +359,11 @@ impl AsteroAdipls {
         self.stored_model.as_ref()
     }
 
+    #[doc(hidden)]
+    pub fn set_stored_model(&mut self, stored: StoreAmdlOutput) {
+        self.stored_model = Some(stored);
+    }
+
     /// Convert `model` into an ADIPLS AMDL buffer via `pulse_fgong` ->
     /// `fgong_amdl` -> `store_amdl` and cache it (`store_model_for_adipls` in
     /// `astero/private/adipls_support.f90:217-327`).
