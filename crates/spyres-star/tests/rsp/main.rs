@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod pulse_rsp2_162_upstream_derived;
+mod r2_star_rsp;
 mod rsp2;
 mod rsp_1177_oracle;
 mod rsp_build_lina;

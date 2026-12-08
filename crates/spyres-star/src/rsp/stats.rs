@@ -10,10 +10,9 @@ use crate::controls::StarError;
 use crate::rsp::def::RspDerivedConsts;
 use crate::state::model::StarModel;
 
-pub(crate) fn gather_pulse_statistics(
-    model: &mut StarModel,
-    dc: &RspDerivedConsts,
-) {
+/// Updates surface luminosity extrema and cycle statistics at the end of a
+/// nonlinear `RSP` step (`gather_pulse_statistics` in `star/private/rsp.f90:765-795`).
+pub fn gather_pulse_statistics(model: &mut StarModel, dc: &RspDerivedConsts) {
     let l_sun_ratio = model.lum[0] / dc.sunl;
     if l_sun_ratio > model.aux.rsp.lmax {
         model.aux.rsp.lmax = l_sun_ratio;
@@ -50,7 +49,12 @@ pub(crate) fn gather_pulse_statistics(
     }
 }
 
-fn check_cycle_completed(model: &mut StarModel, dc: &RspDerivedConsts) -> bool {
+/// Detects downward $v_1 = 0$ photospheric cycle crossings
+/// (`check_cycle_completed` in `star/private/rsp.f90:963-1028`).
+pub fn check_cycle_completed(
+    model: &mut StarModel,
+    dc: &RspDerivedConsts,
+) -> bool {
     let tet = model.aux.rsp.time_sec;
     let un = model.v[0];
     model.aux.rsp.un = un;
@@ -106,7 +110,9 @@ fn check_cycle_completed(model: &mut StarModel, dc: &RspDerivedConsts) -> bool {
     }
 }
 
-pub(crate) fn get_grpdv(model: &mut StarModel, dc: &RspDerivedConsts) {
+/// Computes the running cycle $P\,\mathrm{d}V$ growth rate `grpdv`
+/// (`get_GRPDV` in `star/private/rsp.f90:798-815`).
+pub fn get_grpdv(model: &mut StarModel, dc: &RspDerivedConsts) {
     let nzn = model.nz;
     let dt = model.dt;
     let mut pdvwork = 0.0_f64;
@@ -131,7 +137,13 @@ pub(crate) fn get_grpdv(model: &mut StarModel, dc: &RspDerivedConsts) {
     model.aux.rsp.grpdv = if grpdv.is_finite() { grpdv } else { 0.0 };
 }
 
-pub(crate) fn calculate_work_integrals(
+/// Accumulates and resets cycle $P\,\mathrm{d}V$ work integrals and optionally
+/// writes the `work` output file (`calculate_work_integrals` in
+/// `star/private/rsp.f90:860-941`).
+///
+/// # Errors
+/// Returns [`StarError::IoError`] if writing `work_filename` fails.
+pub fn calculate_work_integrals(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     log_dir: Option<&Path>,

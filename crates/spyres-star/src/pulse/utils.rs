@@ -175,11 +175,13 @@ pub fn eval_center_rho(model: &StarModel, k_b: usize) -> f64 {
 /// (`star/private/pulse_utils.f90:42-133`), including
 /// `max_number_of_double_points > 0` capping via `spyres_num::qsort_index`.
 ///
+/// Returns `(k_a, k_b)` 1-based segment index vectors of shape `(n_sg,)`.
+///
 /// # Errors
 ///
 /// Returns [`GyreDataError::Upstream`] if `add_double_points_to_pulse_data`
 /// is enabled on a model with fewer than 2 zones.
-pub(crate) fn set_segment_indices_strict(
+pub fn set_segment_indices_strict(
     s: &GyreDataInput<'_>,
     include_last_face: bool,
 ) -> Result<(Vec<usize>, Vec<usize>), GyreDataError> {
@@ -263,13 +265,14 @@ pub(crate) fn interp_val_to_pt_strict(
 }
 
 /// 1-based `eval_face(dq, v, k, k_a, k_b, v_lo, v_hi)`
-/// (`star/private/pulse_utils.f90:136-189`).
+/// (`star/private/pulse_utils.f90:136-189`), where `dq` and `v` have shape
+/// `(nz,)` (dimensionless mass fractions and arbitrary units).
 ///
 /// # Errors
 ///
 /// Returns [`GyreDataError::Upstream`] if `k_b < k_a`, `k` is out of
 /// `k_a..=k_b + 1`, or cubic interpolation fails.
-pub(crate) fn eval_face_opt(
+pub fn eval_face_opt(
     dq: &[f64],
     v: &[f64],
     k: usize,
@@ -322,8 +325,14 @@ pub(crate) fn eval_face_opt(
 }
 
 /// 1-based `eval_face(dq, v, k, k_a, k_b)` with no limits
-/// (`star/private/pulse_utils.f90:136-189`).
-pub(crate) fn eval_face_strict(
+/// (`star/private/pulse_utils.f90:136-189`), where `dq` and `v` have shape
+/// `(nz,)`.
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] if `k_b < k_a`, `k` is out of
+/// `k_a..=k_b + 1`, or cubic interpolation fails.
+pub fn eval_face_strict(
     dq: &[f64],
     v: &[f64],
     k: usize,
@@ -334,15 +343,16 @@ pub(crate) fn eval_face_strict(
 }
 
 /// 1-based `eval_face_X(s, i, k, k_a, k_b)`
-/// (`star/private/pulse_utils.f90:192-245`), where `xa` is stored row-major as
-/// `xa[(zone_1based - 1) * species + (i_1based - 1)]` and `i_1based == 0`
-/// represents an absent species (`0.0`).
+/// (`star/private/pulse_utils.f90:192-245`), where `xa` has shape
+/// `(nz * species,)` stored row-major as
+/// `xa[(zone_1based - 1) * species + (i_1based - 1)]`, `dq` has shape `(nz,)`,
+/// and `i_1based == 0` represents an absent species (`0.0`).
 ///
 /// # Errors
 ///
 /// Returns [`GyreDataError::Upstream`] on invalid segment bounds or
 /// out-of-bounds `k`.
-pub(crate) fn eval_face_x(
+pub fn eval_face_x(
     xa: &[f64],
     species: usize,
     i_1based: usize,
@@ -396,14 +406,14 @@ pub(crate) fn eval_face_x(
     Ok(limit(x_face, 0.0, 1.0))
 }
 
-/// 1-based `eval_face_A_ast(s, k, k_a, k_b)`
+/// 1-based `eval_face_A_ast(s, k, k_a, k_b)` (dimensionless)
 /// (`star/private/pulse_utils.f90:248-298`).
 ///
 /// # Errors
 ///
 /// Returns [`GyreDataError::Upstream`] on invalid segment bounds,
 /// out-of-bounds `k`, or when `calculate_Brunt_N2` is false.
-pub(crate) fn eval_face_a_ast_strict(
+pub fn eval_face_a_ast_strict(
     s: &GyreDataInput<'_>,
     k: usize,
     k_a: usize,
@@ -440,14 +450,14 @@ pub(crate) fn eval_face_a_ast_strict(
     })
 }
 
-/// 1-based `eval_face_rho(s, k, k_a, k_b)`
+/// 1-based `eval_face_rho(s, k, k_a, k_b)` ($\mathrm{g\,cm^{-3}}$)
 /// (`star/private/pulse_utils.f90:301-351`).
 ///
 /// # Errors
 ///
 /// Returns [`GyreDataError::Upstream`] on invalid segment bounds or
 /// out-of-bounds `k`.
-pub(crate) fn eval_face_rho_strict(
+pub fn eval_face_rho_strict(
     s: &GyreDataInput<'_>,
     k: usize,
     k_a: usize,
@@ -494,12 +504,13 @@ pub(crate) fn limit(v: f64, lo: f64, hi: f64) -> f64 {
 }
 
 /// 1-based `eval_center(r, v, k_a, k_b, v_lo, v_hi)`
-/// (`star/private/pulse_utils.f90:354-404`).
+/// (`star/private/pulse_utils.f90:354-404`), where `r` ($\mathrm{cm}$) and `v`
+/// have shape `(nz,)`.
 ///
 /// # Errors
 ///
 /// Returns [`GyreDataError::Upstream`] if `k_b < k_a`.
-pub(crate) fn eval_center_opt(
+pub fn eval_center_opt(
     r: &[f64],
     v: &[f64],
     k_a: usize,
@@ -531,8 +542,13 @@ pub(crate) fn eval_center_opt(
 }
 
 /// 1-based `eval_center(r, v, k_a, k_b)` with no limits
-/// (`star/private/pulse_utils.f90:354-404`).
-pub(crate) fn eval_center_strict(
+/// (`star/private/pulse_utils.f90:354-404`), where `r` ($\mathrm{cm}$) and `v`
+/// have shape `(nz,)`.
+///
+/// # Errors
+///
+/// Returns [`GyreDataError::Upstream`] if `k_b < k_a`.
+pub fn eval_center_strict(
     r: &[f64],
     v: &[f64],
     k_a: usize,
@@ -541,14 +557,15 @@ pub(crate) fn eval_center_strict(
     eval_center_opt(r, v, k_a, k_b, None, None)
 }
 
-/// 1-based `eval_center_X(s, i, k_a, k_b)`
-/// (`star/private/pulse_utils.f90:407-460`), where `i_1based == 0` returns
-/// `0.0`.
+/// 1-based `eval_center_X(s, i, k_a, k_b)` (dimensionless mass fraction)
+/// (`star/private/pulse_utils.f90:407-460`), where `xa` has shape
+/// `(nz * species,)`, `rmid` ($\mathrm{cm}$) has shape `(nz,)`, and
+/// `i_1based == 0` returns `0.0`.
 ///
 /// # Errors
 ///
 /// Returns [`GyreDataError::Upstream`] if `i_1based >= 1` and `k_b < k_a`.
-pub(crate) fn eval_center_x(
+pub fn eval_center_x(
     xa: &[f64],
     species: usize,
     i_1based: usize,
@@ -578,22 +595,24 @@ pub(crate) fn eval_center_x(
     Ok(limit(x_center, 0.0, 1.0))
 }
 
-/// 1-based `eval_center_rho(s, k_b)`
+/// 1-based `eval_center_rho(s, k_b)` ($\mathrm{g\,cm^{-3}}$)
 /// (`star/private/pulse_utils.f90:463-482`).
-pub(crate) fn eval_center_rho_strict(s: &GyreDataInput<'_>, k_b: usize) -> f64 {
+#[must_use]
+pub fn eval_center_rho_strict(s: &GyreDataInput<'_>, k_b: usize) -> f64 {
     let r_1 = s.rmid[k_b - 1];
     let rho_1 = s.rho[k_b - 1];
     let m_1 = s.m[k_b - 1] - 0.5 * s.dm[k_b - 1];
     3.0 * (5.0 * m_1 / (PI * r_1 * r_1 * r_1) - 4.0 * rho_1) / 8.0
 }
 
-/// 1-based `eval_center_d2(r, v, k_a, k_b)`
-/// (`star/private/pulse_utils.f90:485-523`).
+/// 1-based `eval_center_d2(r, v, k_a, k_b)` ($\mathrm{cm^{-2}}$ times units of
+/// `v`) (`star/private/pulse_utils.f90:485-523`), where `r` ($\mathrm{cm}$) and
+/// `v` have shape `(nz,)`.
 ///
 /// # Errors
 ///
 /// Returns [`GyreDataError::Upstream`] if `k_b < k_a`.
-pub(crate) fn eval_center_d2_strict(
+pub fn eval_center_d2_strict(
     r: &[f64],
     v: &[f64],
     k_a: usize,

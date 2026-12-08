@@ -534,7 +534,8 @@ const LD_LLL: usize = 4 * MAX_RSP_NZN;
 /// `SORT(N, RA, RB, ISORT)` (`star/private/rsp_lina.f90:1213-1267`): heapsort of `ra`
 /// into ascending order, carrying `rb` along. Returns `ISORT`, the 1-based
 /// original index of each sorted entry.
-fn sort_lina(ra: &mut [f64], rb: &mut [f64]) -> Vec<usize> {
+#[must_use]
+pub fn sort_lina(ra: &mut [f64], rb: &mut [f64]) -> Vec<usize> {
     let n = ra.len();
     let mut isort: Vec<usize> = (1..=n).collect();
     if n == 0 {

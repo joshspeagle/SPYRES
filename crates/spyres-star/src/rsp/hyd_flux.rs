@@ -12,16 +12,32 @@ use crate::state::model::StarModel;
 
 /// Face turbulent kinetic-energy luminosity $L_t$ and analytical partials.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct RspLtOut {
+pub struct RspLtOut {
+    /// Face turbulent luminosity $L_t$ ($\mathrm{erg\,s^{-1}}$).
     pub lt_00: f64,
+    /// Analytical partial $\partial L_t / \partial r_{00}$.
     pub dlt_dr_00: f64,
+    /// Analytical partial $\partial L_t / \partial r_{\mathrm{in}}$.
     pub dlt_dr_in: f64,
+    /// Analytical partial $\partial L_t / \partial r_{\mathrm{out}}$.
     pub dlt_dr_out: f64,
+    /// Analytical partial $\partial L_t / \partial V_{00}$ (computed but not
+    /// read by the upstream callers).
+    pub dlt_dvol_00: f64,
+    /// Analytical partial $\partial L_t / \partial V_{\mathrm{out}}$ (computed
+    /// but not read by the upstream callers).
+    pub dlt_dvol_out: f64,
+    /// Analytical partial $\partial L_t / \partial T_{00}$.
     pub dlt_dt_00: f64,
+    /// Analytical partial $\partial L_t / \partial T_{\mathrm{out}}$.
     pub dlt_dt_out: f64,
+    /// Analytical partial $\partial L_t / \partial e_{r,00}$.
     pub dlt_der_00: f64,
+    /// Analytical partial $\partial L_t / \partial e_{r,\mathrm{out}}$.
     pub dlt_der_out: f64,
+    /// Analytical partial $\partial L_t / \partial w_{00}$.
     pub dlt_dw_00: f64,
+    /// Analytical partial $\partial L_t / \partial w_{\mathrm{out}}$.
     pub dlt_dw_out: f64,
 }
 
@@ -55,30 +71,46 @@ pub struct RspLcOut {
 }
 
 /// Face Stellingwerf radiative flux $F_r$ (`T_form_of_calc_Fr`) and partials.
+///
+/// The upstream seventh output `dFr_dVol_00` is omitted: it is left
+/// unassigned on the `i < 1`, `i == NZN`, and early-return paths and is never
+/// read by the upstream caller (`star/private/rsp_step.f90:3781, 3810-3812`).
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct RspFrTOut {
+pub struct RspFrTOut {
+    /// Face radiative flux $F_r$ ($\mathrm{erg\,cm^{-2}\,s^{-1}}$).
     pub fr_00: f64,
+    /// Analytical partial $\partial F_r / \partial r_{\mathrm{out}}$.
     pub dfr_dr_out: f64,
+    /// Analytical partial $\partial F_r / \partial r_{\mathrm{in}}$.
     pub dfr_dr_in: f64,
+    /// Analytical partial $\partial F_r / \partial r_{00}$.
     pub dfr_dr_00: f64,
+    /// Analytical partial $\partial F_r / \partial T_{\mathrm{out}}$.
     pub dfr_dt_out: f64,
+    /// Analytical partial $\partial F_r / \partial T_{00}$.
     pub dfr_dt_00: f64,
 }
 
 /// Time-weighted combined pressure `XP` (`rsp_calc_XP`) and partials.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct RspXpOut {
+pub struct RspXpOut {
+    /// Time-weighted combined pressure $P_{\mathrm{tot,tw}}$ ($\mathrm{dyn\,cm^{-2}}$).
     pub xp: f64,
+    /// Analytical partial $\partial \mathrm{XP} / \partial T_{00}$.
     pub d_xp_dt_00: f64,
+    /// Analytical partial $\partial \mathrm{XP} / \partial e_{r,00}$.
     pub d_xp_der_00: f64,
+    /// Analytical partial $\partial \mathrm{XP} / \partial w_{00}$.
     pub d_xp_dw_00: f64,
+    /// Analytical partial $\partial \mathrm{XP} / \partial r_{\mathrm{in}}$.
     pub d_xp_dr_in: f64,
+    /// Analytical partial $\partial \mathrm{XP} / \partial r_{00}$.
     pub d_xp_dr_00: f64,
 }
 
 /// Evaluates turbulent luminosity $L_t$ at face `i` (`0..=nzn`)
 /// (`calc_Lt` in `star/private/rsp_step.f90:2137-2215`).
-pub(crate) fn calc_lt(
+pub fn calc_lt(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &RspHydWork,
@@ -117,6 +149,11 @@ pub(crate) fn calc_lt(
 
     let tem1 = lt_00 / hp;
     let tem2 = lt_00 / pom2 * hp;
+    // `star/private/rsp_step.f90:2182-2185`.
+    let d_pom2_dvol_00 =
+        wk.dhp_dvol_00[i] * rho2_face - hp / spyres_math::pow3(v0);
+    let d_pom2_dvol_out =
+        wk.dhp_dvol_out[i] * rho2_face - hp / spyres_math::pow3(vo);
     let tem_w = pom * pom2 * 3.0 / model.dm_bar[k0];
 
     RspLtOut {
@@ -129,6 +166,8 @@ pub(crate) fn calc_lt(
             + tem1 * wk.dhp_dr_in[i],
         dlt_dr_out: -tem2 / spyres_math::pow3(vo) * wk.dvol_dr_00[i + 1]
             + tem1 * wk.dhp_dr_out[i],
+        dlt_dvol_00: pom * pom3 * d_pom2_dvol_00,
+        dlt_dvol_out: pom * pom3 * d_pom2_dvol_out,
         dlt_dt_00: tem1 * wk.dhp_dt_00[i],
         dlt_dt_out: tem1 * wk.dhp_dt_out[i],
         dlt_der_00: tem1 * wk.dhp_der_00[i],
@@ -209,7 +248,7 @@ pub fn calc_lc(
 /// Evaluates Stellingwerf (1975) temperature-form radiative flux $F_r$
 /// (`T_form_of_calc_Fr` in `star/private/rsp_step.f90:3690-3792`).
 #[must_use]
-pub(crate) fn t_form_of_calc_fr(
+pub fn t_form_of_calc_fr(
     model: &StarModel,
     dc: &RspDerivedConsts,
     wk: &RspHydWork,
@@ -273,7 +312,7 @@ pub(crate) fn t_form_of_calc_fr(
 /// Evaluates time-weighted combined pressure `XP` at Smolec index `i` (`1..=nzn + 1`)
 /// (`rsp_calc_XP` in `star/private/rsp_step.f90:2498-2582`).
 #[must_use]
-pub(crate) fn rsp_calc_xp(
+pub fn rsp_calc_xp(
     model: &StarModel,
     dc: &RspDerivedConsts,
     wk: &RspHydWork,

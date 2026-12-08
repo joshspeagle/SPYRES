@@ -386,7 +386,7 @@ fn store_eos_cell(
     Ok(model.csound[k])
 }
 
-fn eval1_kap_with_eos(
+pub(crate) fn eval1_kap_with_eos(
     model: &mut StarModel,
     chem: &RspChemCache,
     cell_k: Option<usize>,
@@ -449,17 +449,46 @@ pub fn eval1_mesa_eos_and_kap(
     let rho = 1.0 / vol;
     let log_rho = spyres_math::log10(rho);
     let log_t = spyres_math::log10(t);
-    let dlnd_dv = -rho;
     let eos = chem.eval_eos_dt(model, rho, log_rho, t, log_t)?;
     let csnd_stored = match cell_k.filter(|&idx| idx < model.nz) {
         Some(k) => Some(store_eos_cell(model, chem, k, rho, t, &eos)?),
         None => None,
     };
+    assemble_rsp_eos_kap_out(
+        model,
+        chem,
+        cell_k,
+        skip_kap,
+        rho,
+        log_rho,
+        t,
+        log_t,
+        vol,
+        &eos,
+        csnd_stored,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn assemble_rsp_eos_kap_out(
+    model: &mut StarModel,
+    chem: &RspChemCache,
+    cell_k: Option<usize>,
+    skip_kap: bool,
+    rho: f64,
+    log_rho: f64,
+    t: f64,
+    log_t: f64,
+    vol: f64,
+    eos: &EosEvalOutput,
+    csnd_stored: Option<f64>,
+) -> Result<RspEosKapOut, StarError> {
+    let dlnd_dv = -rho;
     let (op, opv, opt) = if skip_kap {
         (0.0, 0.0, 0.0)
     } else {
         eval1_kap_with_eos(
-            model, chem, cell_k, vol, log_rho, dlnd_dv, t, log_t, &eos,
+            model, chem, cell_k, vol, log_rho, dlnd_dv, t, log_t, eos,
         )?
     };
 

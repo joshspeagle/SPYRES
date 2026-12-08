@@ -24,7 +24,7 @@ pub mod rsp2_eqns;
 pub mod rsp2_remesh;
 pub mod stah;
 pub(crate) mod state_io;
-pub(crate) mod stats;
+pub mod stats;
 pub mod turb_partials;
 pub mod unwired;
 pub mod zone_micro;

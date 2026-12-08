@@ -26,22 +26,38 @@ pub struct RspHydWork {
     pub d_pg_dr_00: Vec<f64>,
     /// Gas pressure radial derivative $\partial P_{\mathrm{gas}} / \partial r_{\mathrm{in}}$ (`i = 1..=nzn`).
     pub d_pg_dr_in: Vec<f64>,
-    pub(crate) d_egas_dvol: Vec<f64>,
-    pub(crate) d_egas_dt: Vec<f64>,
-    pub(crate) d_egas_dr_00: Vec<f64>,
-    pub(crate) d_egas_dr_in: Vec<f64>,
-    pub(crate) dcp_dvol: Vec<f64>,
-    pub(crate) dcp_dt: Vec<f64>,
-    pub(crate) dcp_dr_00: Vec<f64>,
-    pub(crate) dcp_dr_in: Vec<f64>,
-    pub(crate) dqq_dvol: Vec<f64>,
-    pub(crate) dqq_dt: Vec<f64>,
-    pub(crate) dqq_dr_00: Vec<f64>,
-    pub(crate) dqq_dr_in: Vec<f64>,
-    pub(crate) dk_dvol: Vec<f64>,
-    pub(crate) dk_dt: Vec<f64>,
-    pub(crate) dk_dr_00: Vec<f64>,
-    pub(crate) dk_dr_in: Vec<f64>,
+    /// Partial of the specific gas energy $e_{\mathrm{gas}}$ with respect to $V$ (`i = 1..=nzn`).
+    pub d_egas_dvol: Vec<f64>,
+    /// Partial of the specific gas energy $e_{\mathrm{gas}}$ with respect to $T$ (`i = 1..=nzn`).
+    pub d_egas_dt: Vec<f64>,
+    /// Partial of the specific gas energy $e_{\mathrm{gas}}$ with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub d_egas_dr_00: Vec<f64>,
+    /// Partial of the specific gas energy $e_{\mathrm{gas}}$ with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub d_egas_dr_in: Vec<f64>,
+    /// Partial of the specific heat $c_P$ with respect to $V$ (`i = 1..=nzn`).
+    pub dcp_dvol: Vec<f64>,
+    /// Partial of the specific heat $c_P$ with respect to $T$ (`i = 1..=nzn`).
+    pub dcp_dt: Vec<f64>,
+    /// Partial of the specific heat $c_P$ with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dcp_dr_00: Vec<f64>,
+    /// Partial of the specific heat $c_P$ with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dcp_dr_in: Vec<f64>,
+    /// Partial of the thermal expansion coefficient $Q$ with respect to $V$ (`i = 1..=nzn`).
+    pub dqq_dvol: Vec<f64>,
+    /// Partial of the thermal expansion coefficient $Q$ with respect to $T$ (`i = 1..=nzn`).
+    pub dqq_dt: Vec<f64>,
+    /// Partial of the thermal expansion coefficient $Q$ with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dqq_dr_00: Vec<f64>,
+    /// Partial of the thermal expansion coefficient $Q$ with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dqq_dr_in: Vec<f64>,
+    /// Partial of the Rosseland opacity $\kappa$ with respect to $V$ (`i = 1..=nzn`).
+    pub dk_dvol: Vec<f64>,
+    /// Partial of the Rosseland opacity $\kappa$ with respect to $T$ (`i = 1..=nzn`).
+    pub dk_dt: Vec<f64>,
+    /// Partial of the Rosseland opacity $\kappa$ with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dk_dr_00: Vec<f64>,
+    /// Partial of the Rosseland opacity $\kappa$ with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dk_dr_in: Vec<f64>,
     /// Radiation pressure derivative $\partial P_{\mathrm{rad}} / \partial e_r$ (`i = 1..=nzn`).
     pub d_pr_der: Vec<f64>,
     /// Radiation pressure derivative $\partial P_{\mathrm{rad}} / \partial V$ (`i = 1..=nzn`).
@@ -68,15 +84,24 @@ pub struct RspHydWork {
     pub dhp_der_00: Vec<f64>,
     /// Face pressure scale height derivative $\partial H_p / \partial e_{r,\mathrm{out}}$ (`i = 1..=nzn`).
     pub dhp_der_out: Vec<f64>,
-    pub(crate) dy_dr_00: Vec<f64>,
-    pub(crate) dy_dr_in: Vec<f64>,
-    pub(crate) dy_dr_out: Vec<f64>,
-    pub(crate) dy_dvol_00: Vec<f64>,
-    pub(crate) dy_dvol_out: Vec<f64>,
-    pub(crate) dy_dt_00: Vec<f64>,
-    pub(crate) dy_dt_out: Vec<f64>,
-    pub(crate) dy_der_00: Vec<f64>,
-    pub(crate) dy_der_out: Vec<f64>,
+    /// Partial of the face superadiabatic product $Y$ with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dy_dr_00: Vec<f64>,
+    /// Partial of the face superadiabatic product $Y$ with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dy_dr_in: Vec<f64>,
+    /// Partial of the face superadiabatic product $Y$ with respect to $r$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dy_dr_out: Vec<f64>,
+    /// Partial of the face superadiabatic product $Y$ with respect to $V$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dy_dvol_00: Vec<f64>,
+    /// Partial of the face superadiabatic product $Y$ with respect to $V$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dy_dvol_out: Vec<f64>,
+    /// Partial of the face superadiabatic product $Y$ with respect to $T$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dy_dt_00: Vec<f64>,
+    /// Partial of the face superadiabatic product $Y$ with respect to $T$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dy_dt_out: Vec<f64>,
+    /// Partial of the face superadiabatic product $Y$ with respect to $e_r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dy_der_00: Vec<f64>,
+    /// Partial of the face superadiabatic product $Y$ with respect to $e_r$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dy_der_out: Vec<f64>,
     /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial r_{00}$ (`i = 1..=nzn`).
     pub dpii_dr_00: Vec<f64>,
     /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial r_{\mathrm{in}}$ (`i = 1..=nzn`).
@@ -95,57 +120,108 @@ pub struct RspHydWork {
     pub dpii_der_00: Vec<f64>,
     /// Turbulent flux source $\Pi$ derivative $\partial \Pi / \partial e_{r,\mathrm{out}}$ (`i = 1..=nzn`).
     pub dpii_der_out: Vec<f64>,
-    pub(crate) d_pvsc_dvol: Vec<f64>,
-    pub(crate) d_pvsc_dt: Vec<f64>,
-    pub(crate) d_pvsc_der: Vec<f64>,
-    pub(crate) d_pvsc_dr_in: Vec<f64>,
-    pub(crate) d_pvsc_dr_00: Vec<f64>,
-    pub(crate) dptrb_dvol_00: Vec<f64>,
-    pub(crate) dptrb_dw_00: Vec<f64>,
-    pub(crate) dptrb_dr_00: Vec<f64>,
-    pub(crate) dptrb_dr_in: Vec<f64>,
-    pub(crate) dchi_dvol_out: Vec<f64>,
-    pub(crate) dchi_dvol_00: Vec<f64>,
-    pub(crate) dchi_dvol_in: Vec<f64>,
-    pub(crate) dchi_dt_out: Vec<f64>,
-    pub(crate) dchi_dt_00: Vec<f64>,
-    pub(crate) dchi_dt_in: Vec<f64>,
-    pub(crate) dchi_der_out: Vec<f64>,
-    pub(crate) dchi_der_00: Vec<f64>,
-    pub(crate) dchi_der_in: Vec<f64>,
-    pub(crate) dchi_dw_00: Vec<f64>,
-    pub(crate) dchi_dr_out: Vec<f64>,
-    pub(crate) dchi_dr_00: Vec<f64>,
-    pub(crate) dchi_dr_in: Vec<f64>,
-    pub(crate) dchi_dr_in2: Vec<f64>,
-    pub(crate) deq_dvol_out: Vec<f64>,
-    pub(crate) deq_dvol_00: Vec<f64>,
-    pub(crate) deq_dvol_in: Vec<f64>,
-    pub(crate) deq_dr_out: Vec<f64>,
-    pub(crate) deq_dr_00: Vec<f64>,
-    pub(crate) deq_dr_in: Vec<f64>,
-    pub(crate) deq_dr_in2: Vec<f64>,
-    pub(crate) deq_dt_out: Vec<f64>,
-    pub(crate) deq_dt_00: Vec<f64>,
-    pub(crate) deq_dt_in: Vec<f64>,
-    pub(crate) deq_der_out: Vec<f64>,
-    pub(crate) deq_der_00: Vec<f64>,
-    pub(crate) deq_der_in: Vec<f64>,
-    pub(crate) deq_dw_00: Vec<f64>,
-    pub(crate) dc_dr_00: Vec<f64>,
-    pub(crate) dc_dr_out: Vec<f64>,
-    pub(crate) dc_dr_in: Vec<f64>,
-    pub(crate) dc_dr_in2: Vec<f64>,
-    pub(crate) dc_dvol_00: Vec<f64>,
-    pub(crate) dc_dvol_out: Vec<f64>,
-    pub(crate) dc_dvol_in: Vec<f64>,
-    pub(crate) dc_dt_00: Vec<f64>,
-    pub(crate) dc_dt_out: Vec<f64>,
-    pub(crate) dc_dt_in: Vec<f64>,
-    pub(crate) dc_der_00: Vec<f64>,
-    pub(crate) dc_der_out: Vec<f64>,
-    pub(crate) dc_der_in: Vec<f64>,
-    pub(crate) dc_dw_00: Vec<f64>,
+    /// Partial of the artificial-viscosity pressure $P_{\mathrm{vsc}}$ with respect to $V$ (`i = 1..=nzn`).
+    pub d_pvsc_dvol: Vec<f64>,
+    /// Partial of the artificial-viscosity pressure $P_{\mathrm{vsc}}$ with respect to $T$ (`i = 1..=nzn`).
+    pub d_pvsc_dt: Vec<f64>,
+    /// Partial of the artificial-viscosity pressure $P_{\mathrm{vsc}}$ with respect to $e_r$ (`i = 1..=nzn`).
+    pub d_pvsc_der: Vec<f64>,
+    /// Partial of the artificial-viscosity pressure $P_{\mathrm{vsc}}$ with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub d_pvsc_dr_in: Vec<f64>,
+    /// Partial of the artificial-viscosity pressure $P_{\mathrm{vsc}}$ with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub d_pvsc_dr_00: Vec<f64>,
+    /// Partial of the turbulent pressure $P_{\mathrm{trb}}$ with respect to $V$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dptrb_dvol_00: Vec<f64>,
+    /// Partial of the turbulent pressure $P_{\mathrm{trb}}$ with respect to $w$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dptrb_dw_00: Vec<f64>,
+    /// Partial of the turbulent pressure $P_{\mathrm{trb}}$ with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dptrb_dr_00: Vec<f64>,
+    /// Partial of the turbulent pressure $P_{\mathrm{trb}}$ with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dptrb_dr_in: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $V$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dchi_dvol_out: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $V$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dchi_dvol_00: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $V$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dchi_dvol_in: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $T$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dchi_dt_out: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $T$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dchi_dt_00: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $T$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dchi_dt_in: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $e_r$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dchi_der_out: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $e_r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dchi_der_00: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $e_r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dchi_der_in: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $w$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dchi_dw_00: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $r$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dchi_dr_out: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dchi_dr_00: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dchi_dr_in: Vec<f64>,
+    /// Partial of the eddy viscosity $\chi$ with respect to $r$ at the `in2` neighbour (`i = 1..=nzn`).
+    pub dchi_dr_in2: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $V$ at the `out` neighbour (`i = 1..=nzn`).
+    pub deq_dvol_out: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $V$ at the `00` neighbour (`i = 1..=nzn`).
+    pub deq_dvol_00: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $V$ at the `in` neighbour (`i = 1..=nzn`).
+    pub deq_dvol_in: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $r$ at the `out` neighbour (`i = 1..=nzn`).
+    pub deq_dr_out: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub deq_dr_00: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub deq_dr_in: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $r$ at the `in2` neighbour (`i = 1..=nzn`).
+    pub deq_dr_in2: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $T$ at the `out` neighbour (`i = 1..=nzn`).
+    pub deq_dt_out: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $T$ at the `00` neighbour (`i = 1..=nzn`).
+    pub deq_dt_00: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $T$ at the `in` neighbour (`i = 1..=nzn`).
+    pub deq_dt_in: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $e_r$ at the `out` neighbour (`i = 1..=nzn`).
+    pub deq_der_out: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $e_r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub deq_der_00: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $e_r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub deq_der_in: Vec<f64>,
+    /// Partial of the shear dissipation $E_q$ with respect to $w$ at the `00` neighbour (`i = 1..=nzn`).
+    pub deq_dw_00: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dc_dr_00: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $r$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dc_dr_out: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dc_dr_in: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $r$ at the `in2` neighbour (`i = 1..=nzn`).
+    pub dc_dr_in2: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $V$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dc_dvol_00: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $V$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dc_dvol_out: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $V$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dc_dvol_in: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $T$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dc_dt_00: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $T$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dc_dt_out: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $T$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dc_dt_in: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $e_r$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dc_der_00: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $e_r$ at the `out` neighbour (`i = 1..=nzn`).
+    pub dc_der_out: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $e_r$ at the `in` neighbour (`i = 1..=nzn`).
+    pub dc_der_in: Vec<f64>,
+    /// Partial of the turbulent coupling `COUPL` with respect to $w$ at the `00` neighbour (`i = 1..=nzn`).
+    pub dc_dw_00: Vec<f64>,
 }
 
 impl RspHydWork {

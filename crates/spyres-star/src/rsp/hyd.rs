@@ -298,7 +298,9 @@ fn get_phot_l_and_r(model: &StarModel) -> (f64, f64) {
     (f_max_mesa(1.0, model.l_center), model.r_center)
 }
 
-fn set_f_edd(model: &mut StarModel) {
+/// Sets the Eddington factor $f_{\mathrm{Edd}} = 1/3$ and surface Eddington factor
+/// $g_{\mathrm{Edd}} = 0.5$ (`set_f_Edd` in `star/private/rsp_step.f90:633-640`).
+pub fn set_f_edd(model: &mut StarModel) {
     let nz = model.nz;
     model.aux.rsp.g_edd = 0.5;
     model.aux.rsp.f_edd_rsp[..nz].fill(F_EDD_ISOTROPIC);
@@ -348,7 +350,10 @@ fn set_1st_iter_r_using_v_start(model: &mut StarModel) {
     }
 }
 
-fn save_start_vars(model: &mut StarModel, wk: &RspHydWork) {
+/// Snapshots current zone and face fields into `*_start` arrays at the
+/// beginning of a nonlinear step (`save_start_vars` in
+/// `star/private/rsp_step.f90:643-667`).
+pub fn save_start_vars(model: &mut StarModel, wk: &RspHydWork) {
     for i in 1..=wk.nzn {
         let k0 = wk.nzn - i;
         let rsp = &mut model.aux.rsp;

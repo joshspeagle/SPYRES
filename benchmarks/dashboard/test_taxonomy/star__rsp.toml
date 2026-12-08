@@ -109,3 +109,203 @@ path = "crates/spyres-star/tests/rsp/rsp_step_cadence.rs"
 language = "rust"
 module = "star"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/rsp/r2_star_rsp.rs"
+language = "rust"
+module = "star"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-star/tests/rsp/r2_star_rsp/kernels.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv (#1575, tracks #1100)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/star_rsp_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/rsp_def.f90::init_def",
+  "star/private/rsp_def.f90::turn_off_time_weighting",
+  "star/private/rsp_step.f90::T_form_of_calc_Fr",
+  "star/private/rsp_step.f90::calc_Chi",
+  "star/private/rsp_step.f90::calc_Eq",
+  "star/private/rsp_step.f90::calc_Fr",
+  "star/private/rsp_step.f90::calc_Hp_face",
+  "star/private/rsp_step.f90::calc_Lc",
+  "star/private/rsp_step.f90::calc_Lt",
+  "star/private/rsp_step.f90::calc_PII_face",
+  "star/private/rsp_step.f90::calc_Prad",
+  "star/private/rsp_step.f90::calc_Pturb",
+  "star/private/rsp_step.f90::calc_Pvsc",
+  "star/private/rsp_step.f90::calc_Y_face",
+  "star/private/rsp_step.f90::calc_source_sink",
+  "star/private/rsp_step.f90::do1_specific_volume",
+  "star/private/rsp_step.f90::rsp_calc_XP",
+  "star/private/rsp_step.f90::save_start_vars",
+  "star/private/rsp_step.f90::set_f_Edd",
+]
+
+[[tests]]
+path = "crates/spyres-star/tests/rsp/r2_star_rsp/micro.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv (#1575, tracks #1100)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/star_rsp_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/rsp_def.f90::set_star_vars",
+  "star/private/rsp_eval_eos_and_kap.f90::eval1_gamma_PT_getRho",
+  "star/private/rsp_eval_eos_and_kap.f90::eval1_mesa_Rho_given_PT",
+  "star/private/rsp_eval_eos_and_kap.f90::eval1_mesa_T_given_DP",
+  "star/private/rsp_eval_eos_and_kap.f90::eval1_mesa_eosDE_and_kap",
+  "star/private/rsp_eval_eos_and_kap.f90::eval1_mesa_eosDEgas_and_kap",
+  "star/private/rsp_eval_eos_and_kap.f90::eval1_mesa_eos_and_kap",
+  "star/private/rsp_eval_eos_and_kap.f90::eval_mesa_eos_and_kap",
+  "star/private/rsp_eval_eos_and_kap.f90::init_for_rsp_eos_and_kap",
+  "star/private/rsp_eval_eos_and_kap.f90::set_Rho_for_new_Pgas",
+  "star/private/rsp_eval_eos_and_kap.f90::set_T_for_new_Pgas",
+  "star/private/rsp_eval_eos_and_kap.f90::set_T_for_new_egas",
+  "star/private/rsp_eval_eos_and_kap.f90::set_T_for_new_energy",
+  "star/private/rsp_lina.f90::mesa_eos_kap",
+  "star/private/rsp_relax_env.f90::EOP",
+  "star/private/rsp_step.f90::HYD",
+  "star/private/rsp_step.f90::calc_cell_equations::get_Lt",
+  "star/private/rsp_step.f90::calc_cell_equations::inner_boundary_eqn",
+  "star/private/rsp_step.f90::calc_equations",
+  "star/private/rsp_step.f90::calc_face_equations",
+  "star/private/rsp_step.f90::eval_eqns",
+  "star/private/rsp_step.f90::get_Psurf",
+  "star/private/rsp_step.f90::init_HYD",
+]
+
+[[tests]]
+path = "crates/spyres-star/tests/rsp/r2_star_rsp/misc.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv (#1575, tracks #1100)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/star_rsp_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/rsp_lina.f90::SORT",
+]
+
+[[tests]]
+path = "crates/spyres-star/tests/rsp/r2_star_rsp/pulse.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv (#1575, tracks #1100)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/star_rsp_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/pulse.f90::export_pulse_data",
+  "star/private/pulse.f90::get_pulse_data",
+  "star/private/pulse.f90::write_pulse_data",
+  "star/private/pulse_cafein.f90::get_cafein_data",
+  "star/private/pulse_cafein.f90::write_cafein_data",
+  "star/private/pulse_fgong.f90::get_fgong_data",
+  "star/private/pulse_fgong.f90::get_fgong_data::store_point_data_ctr",
+  "star/private/pulse_fgong.f90::get_fgong_data::store_point_data_env",
+  "star/private/pulse_fgong.f90::write_fgong_data",
+  "star/private/pulse_gr1d.f90::get_gr1d_data",
+  "star/private/pulse_gsm.f90::write_gsm_data",
+  "star/private/pulse_gyre.f90::get_gyre_data",
+  "star/private/pulse_gyre.f90::write_gyre_data",
+  "star/private/pulse_osc.f90::get_osc_data",
+  "star/private/pulse_osc.f90::get_osc_data::store_point_data_ctr",
+  "star/private/pulse_osc.f90::get_osc_data::store_point_data_env",
+  "star/private/pulse_osc.f90::write_osc_data",
+  "star/private/pulse_saio.f90::get_saio_data",
+  "star/private/pulse_saio.f90::write_saio_data",
+]
+
+[[tests]]
+path = "crates/spyres-star/tests/rsp/r2_star_rsp/pulse_utils.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv (#1575, tracks #1100)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/star_rsp_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/pulse_utils.f90::eval_center",
+  "star/private/pulse_utils.f90::eval_center_X",
+  "star/private/pulse_utils.f90::eval_center_d2",
+  "star/private/pulse_utils.f90::eval_center_rho",
+  "star/private/pulse_utils.f90::eval_face",
+  "star/private/pulse_utils.f90::eval_face_A_ast",
+  "star/private/pulse_utils.f90::eval_face_X",
+  "star/private/pulse_utils.f90::eval_face_rho",
+  "star/private/pulse_utils.f90::set_segment_indices",
+]
+
+[[tests]]
+path = "crates/spyres-star/tests/rsp/r2_star_rsp/rsp2.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv (#1575, tracks #1100)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/star_rsp_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/hydro_rsp2.f90::Hp_face_for_rsp2_eqn",
+  "star/private/hydro_rsp2.f90::Hp_face_for_rsp2_val",
+  "star/private/hydro_rsp2.f90::RSP2_adjust_vars_before_call_solver",
+  "star/private/hydro_rsp2.f90::compute_L_face",
+  "star/private/hydro_rsp2.f90::compute_L_terms",
+  "star/private/hydro_rsp2.f90::compute_Uq_face",
+  "star/private/hydro_rsp2.f90::do1_rsp2_Hp_eqn",
+  "star/private/hydro_rsp2.f90::do1_rsp2_L_eqn",
+  "star/private/hydro_rsp2.f90::do1_turbulent_energy_eqn",
+  "star/private/hydro_rsp2.f90::do1_turbulent_energy_eqn::setup_Ptrb_dV_ad",
+  "star/private/hydro_rsp2.f90::do1_turbulent_energy_eqn::setup_d_turbulent_energy",
+  "star/private/hydro_rsp2.f90::do1_turbulent_energy_eqn::setup_dt_C_ad",
+  "star/private/hydro_rsp2.f90::do1_turbulent_energy_eqn::setup_dt_Eq_ad",
+  "star/private/hydro_rsp2.f90::do1_turbulent_energy_eqn::setup_dt_dLt_dm_ad",
+  "star/private/hydro_rsp2.f90::set_RSP2_vars",
+  "star/private/hydro_rsp2.f90::set_etrb_start_vars",
+]
+
+[[tests]]
+path = "crates/spyres-star/tests/rsp/r2_star_rsp/step_eqns.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv (#1575, tracks #1100)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/star_rsp_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "star/private/rsp.f90::rsp_total_energy_integrals",
+  "star/private/rsp_def.f90::check_R",
+  "star/private/rsp_def.f90::check_for_T_or_P_inversions",
+  "star/private/rsp_def.f90::copy_from_xh_to_rsp",
+  "star/private/rsp_def.f90::copy_results",
+  "star/private/rsp_def.f90::finish_after_build_model",
+  "star/private/rsp_def.f90::turn_on_time_weighting",
+  "star/private/rsp_step.f90::calculate_energies",
+  "star/private/rsp_step.f90::rsp_set_Teff",
+]

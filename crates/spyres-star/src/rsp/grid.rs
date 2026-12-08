@@ -650,5 +650,4 @@ pub fn finish_after_build_model(model: &mut StarModel) {
         model.aux.rsp.erad_rsp[k] = erad;
         model.prad[k] = model.aux.rsp.f_edd_rsp[k] * erad / vol;
     }
-    model.pack_xh();
 }
