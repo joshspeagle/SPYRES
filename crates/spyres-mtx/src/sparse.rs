@@ -31,8 +31,8 @@ fn dense_to_compressed_impl(
     include_diag: bool,
     base: usize,
 ) -> Result<usize, MtxError> {
-    if n == 0 || ndim < n {
-        return Err(MtxError::InvalidParameter("n must be >= 1 and ndim >= n"));
+    if ndim < n {
+        return Err(MtxError::InvalidParameter("ndim must be >= n"));
     }
     if a.len() < n * ndim
         || ptr.len() < n + 1
@@ -81,8 +81,8 @@ fn compressed_to_dense_impl(
     is_row_major: bool,
     base: usize,
 ) -> Result<(), MtxError> {
-    if n == 0 || ndim < n {
-        return Err(MtxError::InvalidParameter("n must be >= 1 and ndim >= n"));
+    if ndim < n {
+        return Err(MtxError::InvalidParameter("ndim must be >= n"));
     }
     if a.len() < n * ndim
         || ptr.len() < n + 1

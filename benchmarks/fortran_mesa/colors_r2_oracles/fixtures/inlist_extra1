@@ -1,0 +1,6 @@
+&colors
+   mag_system = 'AB'
+   distance = 6.1714d19
+   read_extra_colors_inlist(2) = .true.
+   extra_colors_inlist_name(2) = './fixtures/inlist_extra2'
+/

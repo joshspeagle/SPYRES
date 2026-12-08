@@ -22,9 +22,10 @@ use crate::dense_ops::{
 };
 use crate::MtxError;
 
-/// Validates common block-tridiagonal dimensions `(nvar, nz)` and slice lengths
-/// for `lblk`, `dblk`, and `ublk`.
-pub(crate) fn check_blocks(
+/// Validates block-tridiagonal slice lengths for `(nz, nvar)`, allowing
+/// `nvar == 0` or `nz == 0` with matching empty buffers
+/// (`mtx/private/pre_conditioners.f90:23-87`, `mtx/private/mtx_support.f90:609-650,746-779`).
+pub(crate) fn check_block_slices_allow_empty(
     nvar: usize,
     nz: usize,
     lblk: &[f64],
@@ -41,12 +42,28 @@ pub(crate) fn check_blocks(
             "nz * nvar * nvar overflows usize in block-tridiagonal",
         ));
     };
-    if nvar == 0
-        || nz == 0
-        || lblk.len() != total_blk
+    if lblk.len() != total_blk
         || dblk.len() != total_blk
         || ublk.len() != total_blk
     {
+        return Err(MtxError::DimensionMismatch(
+            "slice lengths do not match (nz, nvar) for block-tridiagonal",
+        ));
+    }
+    Ok(blk_sz)
+}
+
+/// Validates common non-empty block-tridiagonal dimensions `(nvar, nz)` and
+/// slice lengths for `lblk`, `dblk`, and `ublk`.
+pub(crate) fn check_blocks(
+    nvar: usize,
+    nz: usize,
+    lblk: &[f64],
+    dblk: &[f64],
+    ublk: &[f64],
+) -> Result<usize, MtxError> {
+    let blk_sz = check_block_slices_allow_empty(nvar, nz, lblk, dblk, ublk)?;
+    if nvar == 0 || nz == 0 {
         return Err(MtxError::DimensionMismatch(
             "slice lengths do not match (nz, nvar) for block-tridiagonal",
         ));
@@ -245,7 +262,7 @@ pub fn block_dble_mv(
     vec_b: &[f64],
     prod: &mut [f64],
 ) -> Result<(), MtxError> {
-    let blk_sz = check_blocks(nvar, nz, lblk, dblk, ublk)?;
+    let blk_sz = check_block_slices_allow_empty(nvar, nz, lblk, dblk, ublk)?;
     if vec_b.len() != nz * nvar || prod.len() != nz * nvar {
         return Err(MtxError::DimensionMismatch(
             "vec_b or prod length mismatch in block_dble_mv",
@@ -294,7 +311,7 @@ pub fn block_multiply_xa(
     vec_x: &[f64],
     out_b: &mut [f64],
 ) -> Result<(), MtxError> {
-    let blk_sz = check_blocks(nvar, nz, lblk, dblk, ublk)?;
+    let blk_sz = check_block_slices_allow_empty(nvar, nz, lblk, dblk, ublk)?;
     if vec_x.len() != nz * nvar || out_b.len() != nz * nvar {
         return Err(MtxError::DimensionMismatch(
             "vec_x or out_b length mismatch in block_multiply_xa",
@@ -321,13 +338,27 @@ pub fn block_multiply_xa(
     Ok(())
 }
 
+/// Accumulates $y \leftarrow y + B x$ matching BLAS `dgemv('N', ...)` in
+/// `do_LU_factored_block_dble_mv` (`mtx/private/mtx_support.f90:643,646`),
+/// without skipping `x[j] == 0.0` so `0.0 * Inf`/`NaN` propagates `NaN`.
+#[inline]
+fn add_block_mv_dgemv(blk: &[f64], x: &[f64], y: &mut [f64]) {
+    let nvar = y.len();
+    for (j, &tmp) in x.iter().enumerate().take(nvar) {
+        for (i, y_i) in y.iter_mut().enumerate() {
+            *y_i += tmp * blk[i * nvar + j];
+        }
+    }
+}
+
 /// Evaluates $y = A b$ when each diagonal block `dblk[k]` has been LU-factored
 /// with pivot indices `ipiv[k * nvar..(k + 1) * nvar]` (matching upstream
-/// `do_LU_factored_block_dble_mv`).
+/// `do_LU_factored_block_dble_mv`, `mtx/private/mtx_support.f90:629-650`).
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::DimensionMismatch`] on invalid slice sizes.
+/// Returns [`MtxError::DimensionMismatch`] on invalid slice sizes or
+/// [`MtxError::InvalidParameter`] on dimension overflow.
 #[allow(clippy::too_many_arguments)]
 pub fn lu_factored_block_dble_mv(
     nvar: usize,
@@ -339,7 +370,7 @@ pub fn lu_factored_block_dble_mv(
     vec_b: &[f64],
     prod: &mut [f64],
 ) -> Result<(), MtxError> {
-    let blk_sz = check_blocks(nvar, nz, lblk, dblk, ublk)?;
+    let blk_sz = check_block_slices_allow_empty(nvar, nz, lblk, dblk, ublk)?;
     if ipiv.len() != nz * nvar
         || vec_b.len() != nz * nvar
         || prod.len() != nz * nvar
@@ -356,11 +387,11 @@ pub fn lu_factored_block_dble_mv(
         lu_factored_square_mv(nvar, &dblk[b_s.clone()], ipiv_k, b_k, p_k)?;
         if k > 0 {
             let b_km1 = &vec_b[(k - 1) * nvar..k * nvar];
-            add_block_mv(&lblk[b_s.clone()], b_km1, p_k);
+            add_block_mv_dgemv(&lblk[b_s.clone()], b_km1, p_k);
         }
         if k + 1 < nz {
             let b_kp1 = &vec_b[(k + 1) * nvar..(k + 2) * nvar];
-            add_block_mv(&ublk[b_s], b_kp1, p_k);
+            add_block_mv_dgemv(&ublk[b_s], b_kp1, p_k);
         }
     }
     Ok(())

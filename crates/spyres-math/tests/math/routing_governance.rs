@@ -300,3 +300,38 @@ fn test_numerics_mode_is_switched_only_in_dedicated_test_binaries() {
          test binary (issue #210): {offenders:?}"
     );
 }
+
+/// Every strict-mode `crlibm` call goes through `src/crlibm.rs`, which gives a
+/// NaN created by `crlibm` the `x86_64` bits on every machine (`#165`).
+#[test]
+fn test_crlibm_is_called_only_through_the_x86_nan_wrappers() {
+    let crates_root = workspace_root().join("crates");
+    let mut files = Vec::new();
+    collect_rs_files(&crates_root, &mut files);
+    let mut offenders: Vec<String> = Vec::new();
+    for path in files {
+        let rel = path
+            .strip_prefix(&crates_root)
+            .expect("under crates/")
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.starts_with("spyres-crlibm-sys/")
+            || rel == "spyres-math/src/crlibm.rs"
+            || rel == "spyres-math/tests/math/routing_governance.rs"
+        {
+            continue;
+        }
+        let text = fs::read_to_string(&path).expect("read source file");
+        for (idx, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            if code.contains("spyres_crlibm_sys::") {
+                offenders.push(format!("{rel}:{}", idx + 1));
+            }
+        }
+    }
+    assert!(
+        offenders.is_empty(),
+        "direct `spyres_crlibm_sys` calls bypass the x86 NaN wrappers in \
+         spyres-math/src/crlibm.rs (#165): {offenders:?}"
+    );
+}

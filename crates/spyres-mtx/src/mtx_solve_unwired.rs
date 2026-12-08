@@ -18,6 +18,7 @@
 use crate::my_lapack95_unwired::maxloc_abs_col;
 use crate::MtxError;
 use spyres_autodiff::f_max_mesa;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 #[inline]
 const fn col_idx(row_1based: usize, col_1based: usize, ld: usize) -> usize {
@@ -439,28 +440,46 @@ pub fn qrdcmp(
             c[k - 1] = 0.0;
             d[k - 1] = 0.0;
         } else {
-            let dum = 1.0 / scale;
+            let dum = f_div_mesa(1.0, scale);
             for i in k..=n {
-                a[col_idx(i, k, n)] *= dum;
+                let idx = col_idx(i, k, n);
+                a[idx] = f_mul_mesa(a[idx], dum);
             }
             let mut sum = 0.0_f64;
             for i in k..=n {
-                let v = a[col_idx(i, k, n)];
-                sum += v * v;
+                let val = a[col_idx(i, k, n)];
+                sum = f_add_mesa(sum, f_mul_mesa(val, val));
             }
-            let sigma = sum.sqrt().copysign(a[col_idx(k, k, n)]);
-            a[col_idx(k, k, n)] += sigma;
-            c[k - 1] = sigma * a[col_idx(k, k, n)];
-            d[k - 1] = -scale * sigma;
+            // `libnet.a:net_burn_support.o:0x5a0..0x6e3` clears sign bit when
+            // `a(k,k) == 0.0` (including `-0.0` via `ucomisd`), else copies sign.
+            let a_kk = a[col_idx(k, k, n)];
+            let sq = sum.sqrt();
+            let sigma = if a_kk == 0.0 {
+                sq.abs()
+            } else {
+                sq.copysign(a_kk)
+            };
+            let new_akk = f_add_mesa(a_kk, sigma);
+            a[col_idx(k, k, n)] = new_akk;
+            // `net_burn_support.o:0x5c4..0x5d8` computes `mulsd %xmm6, %xmm1`
+            // (`scale * sigma`) then `xorpd` sign flip (`#1528`, aarch64-safe).
+            c[k - 1] = f_mul_mesa(new_akk, sigma);
+            d[k - 1] = f64::from_bits(
+                f_mul_mesa(scale, sigma).to_bits() ^ (1_u64 << 63),
+            );
             for j in (k + 1)..=n {
                 let mut proj = 0.0_f64;
                 for i in k..=n {
-                    proj += a[col_idx(i, k, n)] * a[col_idx(i, j, n)];
+                    proj = f_add_mesa(
+                        proj,
+                        f_mul_mesa(a[col_idx(i, k, n)], a[col_idx(i, j, n)]),
+                    );
                 }
-                let tau = proj / c[k - 1];
+                let tau = f_div_mesa(proj, c[k - 1]);
                 for i in k..=n {
                     let house = a[col_idx(i, k, n)];
-                    a[col_idx(i, j, n)] -= tau * house;
+                    let idx_ij = col_idx(i, j, n);
+                    a[idx_ij] = f_sub_mesa(a[idx_ij], f_mul_mesa(house, tau));
                 }
             }
         }

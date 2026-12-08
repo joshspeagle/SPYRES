@@ -110,8 +110,108 @@ pub fn str_to_vector(input: &str) -> Result<Vec<f64>, ParseFloatError> {
     input.split_whitespace().map(str_to_double).collect()
 }
 
+const TEN_16: u64 = 10_000_000_000_000_000;
+const TEN_17: u64 = 100_000_000_000_000_000;
+const POW5_27: u64 = 7_450_580_596_923_828_125;
+
+/// Fixed-capacity little-endian base-$2^{64}$ unsigned integer with `1,408`
+/// bits of capacity — sufficient for exact binary64-to-decimal conversion up to
+/// `2^-1074` (`5^340` < `800` bits plus shift headroom) without heap allocation.
+#[derive(Clone, Copy)]
+struct BigUint {
+    limbs: [u64; 22],
+}
+
+impl BigUint {
+    const fn from_u64(v: u64) -> Self {
+        let mut limbs = [0_u64; 22];
+        limbs[0] = v;
+        Self { limbs }
+    }
+
+    fn mul_u64(&mut self, rhs: u64) {
+        let rhs = u128::from(rhs);
+        let mask = u128::from(u64::MAX);
+        let mut carry = 0_u128;
+        for limb in &mut self.limbs {
+            let prod = u128::from(*limb) * rhs + carry;
+            *limb = u64::try_from(prod & mask).unwrap_or(0);
+            carry = prod >> 64;
+        }
+        debug_assert_eq!(carry, 0);
+    }
+
+    fn mul_pow5(&mut self, mut exp: u32) {
+        while exp >= 27 {
+            self.mul_u64(POW5_27);
+            exp -= 27;
+        }
+        if exp > 0 {
+            self.mul_u64(5_u64.pow(exp));
+        }
+    }
+
+    fn shl(&mut self, bits: u32) {
+        if bits == 0 {
+            return;
+        }
+        let words = usize::try_from(bits / 64).unwrap_or(0);
+        let rem = bits % 64;
+        for i in (0..self.limbs.len()).rev() {
+            let hi = if i >= words {
+                self.limbs[i - words] << rem
+            } else {
+                0
+            };
+            let lo = if rem != 0 && i > words {
+                self.limbs[i - words - 1] >> (64 - rem)
+            } else {
+                0
+            };
+            self.limbs[i] = hi | lo;
+        }
+    }
+
+    fn shr1(&mut self) {
+        let mut carry = 0_u64;
+        for limb in self.limbs.iter_mut().rev() {
+            let next_carry = (*limb & 1) << 63;
+            *limb = (*limb >> 1) | carry;
+            carry = next_carry;
+        }
+    }
+
+    fn sub_assign(&mut self, rhs: &Self) {
+        let mut borrow = 0_u64;
+        for (a, b) in self.limbs.iter_mut().zip(rhs.limbs.iter()) {
+            let (d1, b1) = a.overflowing_sub(*b);
+            let (d2, b2) = d1.overflowing_sub(borrow);
+            *a = d2;
+            borrow = u64::from(b1 || b2);
+        }
+        debug_assert_eq!(borrow, 0);
+    }
+
+    fn cmp_val(&self, rhs: &Self) -> core::cmp::Ordering {
+        for (a, b) in self.limbs.iter().rev().zip(rhs.limbs.iter().rev()) {
+            match a.cmp(b) {
+                core::cmp::Ordering::Equal => {}
+                ord => return ord,
+            }
+        }
+        core::cmp::Ordering::Equal
+    }
+}
+
+fn scaled_copy(base: &BigUint, factor: u64) -> BigUint {
+    let mut out = *base;
+    out.mul_u64(factor);
+    out
+}
+
 /// Format an `f64` into MESA's 26-character `1PD26.16` string representation
-/// (`math/private/math_io.f90:95-105`).
+/// (`math/private/math_io.f90:95-105`), matching `gfortran` `-fno-sign-zero`
+/// (`utils/makefile_header:132`) and `ROUND='COMPATIBLE'` (half away from zero).
 #[must_use]
 pub fn double_to_str(x: f64) -> String {
     if x.is_nan() {
@@ -125,25 +225,82 @@ pub fn double_to_str(x: f64) -> String {
         };
         return format!("{tok:>26}");
     }
-    let sign_prefix = if x.is_sign_negative() { '-' } else { ' ' };
-    let abs_x = x.abs();
-    if abs_x == 0.0 {
-        return format!("   {sign_prefix}0.0000000000000000D+00");
+    if x == 0.0 {
+        // MESA compiles with `-fno-sign-zero` (`utils/makefile_header:132`), so
+        // `-0.0` formats identically to `+0.0`.
+        return "    0.0000000000000000D+00".to_owned();
     }
-    let sci = format!("{abs_x:.16e}");
-    let (mant, exp_str) = sci.split_once('e').unwrap_or((&sci, "0"));
-    let exp_val: i32 = exp_str.parse().unwrap_or(0);
-    let exp_sign = if exp_val < 0 { '-' } else { '+' };
-    let exp_abs = exp_val.unsigned_abs();
+    let sign_prefix = if x.is_sign_negative() { '-' } else { ' ' };
+    let bits = x.abs().to_bits();
+    let biased = i32::try_from(bits >> 52).unwrap_or(0);
+    let frac = bits & ((1_u64 << 52) - 1);
+    let (mut mant, mut e2) = if biased == 0 {
+        (frac, -1074_i32)
+    } else {
+        ((1_u64 << 52) | frac, biased - 1075)
+    };
+    let tz = mant.trailing_zeros();
+    mant >>= tz;
+    e2 += i32::try_from(tz).unwrap_or(0);
+
+    let top_bit = i32::try_from(mant.ilog2()).unwrap_or(0) + e2;
+    let mut k = (top_bit * 1233) >> 12;
+    let p5 = 16 - k;
+    let p2 = e2 + p5;
+    let mut num = BigUint::from_u64(mant);
+    let mut den = BigUint::from_u64(1);
+    if p5 >= 0 {
+        num.mul_pow5(p5.unsigned_abs());
+    } else {
+        den.mul_pow5(p5.unsigned_abs());
+    }
+    if p2 >= 0 {
+        num.shl(p2.unsigned_abs());
+    } else {
+        den.shl(p2.unsigned_abs());
+    }
+
+    while num.cmp_val(&scaled_copy(&den, TEN_16)) == core::cmp::Ordering::Less {
+        num.mul_u64(10);
+        k -= 1;
+    }
+    while num.cmp_val(&scaled_copy(&den, TEN_17)) != core::cmp::Ordering::Less {
+        den.mul_u64(10);
+        k += 1;
+    }
+
+    let mut rem = num;
+    let mut cur = den;
+    cur.shl(56);
+    let mut q = 0_u64;
+    for bit in (0..57_u32).rev() {
+        if rem.cmp_val(&cur) != core::cmp::Ordering::Less {
+            rem.sub_assign(&cur);
+            q |= 1_u64 << bit;
+        }
+        cur.shr1();
+    }
+
+    rem.shl(1);
+    if rem.cmp_val(&den) != core::cmp::Ordering::Less {
+        q += 1;
+        if q == TEN_17 {
+            q = TEN_16;
+            k += 1;
+        }
+    }
+
+    let digits = format!("{q:017}");
+    let (lead, rest) = digits.split_at(1);
+    let exp_sign = if k < 0 { '-' } else { '+' };
+    let exp_abs = k.unsigned_abs();
     let mut out = String::with_capacity(26);
     if exp_abs >= 100 {
-        let _ = write!(out, "   {sign_prefix}{mant}{exp_sign}{exp_abs:03}");
+        let _ =
+            write!(out, "   {sign_prefix}{lead}.{rest}{exp_sign}{exp_abs:03}");
     } else {
-        let _ = write!(out, "   {sign_prefix}{mant}D{exp_sign}{exp_abs:02}");
+        let _ =
+            write!(out, "   {sign_prefix}{lead}.{rest}D{exp_sign}{exp_abs:02}");
     }
-    if out.len() == 26 {
-        out
-    } else {
-        format!("{:>26}", out.trim_start())
-    }
+    out
 }

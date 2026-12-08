@@ -35,6 +35,7 @@
 
 #![forbid(unsafe_code)]
 
+mod crlibm;
 mod fast_ops;
 pub mod glibc;
 mod glibc_exp_pow_data;
@@ -68,7 +69,8 @@ pub use scalar_ops::{
     SAFE_LOG_FLOOR,
 };
 pub use sse_ops::{
-    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sub_mesa,
+    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sqrt_mesa,
+    f_sub_mesa,
 };
 pub use trig::{
     acos, acosh, acospi, asin, asinh, asinpi, atan, atan2, atanh, atanpi, cos,

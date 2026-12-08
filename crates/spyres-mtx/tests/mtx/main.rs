@@ -10,3 +10,4 @@ mod lina_dgeev_oracle;
 mod mtx_161_parity;
 mod mtx_core;
 mod mtx_module_hex;
+mod mtx_r2_oracle;

@@ -15,11 +15,10 @@ use spyres_math::vector_eval::{
     eval_unary_section,
 };
 use spyres_math::{
-    atan, atan2, cos, double_to_str, exp, expm1, fma, intrinsic_pow, log,
-    log10, log1p, math_init, numerics_mode, pow, powi, powi_f90, powi_strict,
-    pre_z, sin, sin_cos, str_to_double, str_to_vector, tanh, try_powi,
-    try_powi_strict, with_numerics_mode, NumericsMode, MATH_BACKEND,
-    MAX_PRECOMP_INTS,
+    atan, atan2, cos, double_to_str, exp, fma, intrinsic_pow, log, log10,
+    math_init, numerics_mode, pow, powi, powi_f90, powi_strict, pre_z, sin,
+    sin_cos, str_to_double, str_to_vector, tanh, try_powi, try_powi_strict,
+    with_numerics_mode, NumericsMode, MATH_BACKEND, MAX_PRECOMP_INTS,
 };
 
 fn repo_root() -> PathBuf {
@@ -29,22 +28,6 @@ fn repo_root() -> PathBuf {
         .parent()
         .expect("repo root")
         .to_path_buf()
-}
-
-/// Documented NaN rule (`#165` Item 14):
-/// - Non-NaN expected outputs require all 64 IEEE-754 bits (`to_bits()`) to
-///   match identically (including `+0.0` vs `-0.0`).
-/// - Expected NaN outputs require the actual output to be an IEEE-754 quiet NaN
-///   (`actual.is_nan()` with quiet bit `0x0008_0000_0000_0000` set).
-#[inline]
-fn bits_match_with_nan_rule(actual_bits: u64, expected_bits: u64) -> bool {
-    let expected_val = f64::from_bits(expected_bits);
-    if expected_val.is_nan() {
-        let actual_val = f64::from_bits(actual_bits);
-        actual_val.is_nan() && (actual_bits & 0x0008_0000_0000_0000) != 0
-    } else {
-        actual_bits == expected_bits
-    }
 }
 
 fn eval_unary_named(name: &str, x: f64) -> f64 {
@@ -196,7 +179,7 @@ fn test_mesa_26_4_1_hex_reference_vectors_match_bit_for_bit_in_strict_mode() {
                     let out = eval_unary_named(&current_name, x);
                     let act_bits = out.to_bits();
                     if is_platform_intrinsic_section(&current_name) {
-                        if bits_match_with_nan_rule(act_bits, exp_bits) {
+                        if act_bits == exp_bits {
                             *nearest_matches
                                 .entry(current_name.clone())
                                 .or_insert(0) += 1;
@@ -212,17 +195,14 @@ fn test_mesa_26_4_1_hex_reference_vectors_match_bit_for_bit_in_strict_mode() {
                         }
                         let trunc_out =
                             eval_rz_counterpart(&current_name, x, 0.0);
-                        if bits_match_with_nan_rule(
-                            trunc_out.to_bits(),
-                            exp_bits,
-                        ) {
+                        if trunc_out.to_bits() == exp_bits {
                             *trunc_matches
                                 .entry(current_name.clone())
                                 .or_insert(0) += 1;
                         }
                     } else {
                         assert!(
-                            bits_match_with_nan_rule(act_bits, exp_bits),
+                            act_bits == exp_bits,
                             "bit mismatch in unary `{current_name}` at line {}: \
                              in={in_bits:016X} expected={exp_bits:016X} \
                              actual={act_bits:016X}",
@@ -247,7 +227,7 @@ fn test_mesa_26_4_1_hex_reference_vectors_match_bit_for_bit_in_strict_mode() {
                     let out = eval_binary_f64_named(&current_name, a, b);
                     let act_bits = out.to_bits();
                     if is_platform_intrinsic_section(&current_name) {
-                        if bits_match_with_nan_rule(act_bits, exp_bits) {
+                        if act_bits == exp_bits {
                             *nearest_matches
                                 .entry(current_name.clone())
                                 .or_insert(0) += 1;
@@ -263,17 +243,14 @@ fn test_mesa_26_4_1_hex_reference_vectors_match_bit_for_bit_in_strict_mode() {
                         }
                         let trunc_out =
                             eval_rz_counterpart(&current_name, a, b);
-                        if bits_match_with_nan_rule(
-                            trunc_out.to_bits(),
-                            exp_bits,
-                        ) {
+                        if trunc_out.to_bits() == exp_bits {
                             *trunc_matches
                                 .entry(current_name.clone())
                                 .or_insert(0) += 1;
                         }
                     } else {
                         assert!(
-                            bits_match_with_nan_rule(act_bits, exp_bits),
+                            act_bits == exp_bits,
                             "bit mismatch in binary_f64 `{current_name}` at line {}: \
                              a={a_bits:016X} b={b_bits:016X} \
                              expected={exp_bits:016X} actual={act_bits:016X}",
@@ -300,7 +277,7 @@ fn test_mesa_26_4_1_hex_reference_vectors_match_bit_for_bit_in_strict_mode() {
                     );
                     let act_bits = out.to_bits();
                     assert!(
-                        bits_match_with_nan_rule(act_bits, exp_bits),
+                        act_bits == exp_bits,
                         "bit mismatch in binary_i32 `{current_name}` at line {}: \
                          a={a_bits:016X} n={exp_i32} expected={exp_bits:016X} \
                          actual={act_bits:016X}",
@@ -334,14 +311,17 @@ fn test_mesa_26_4_1_hex_reference_vectors_match_bit_for_bit_in_strict_mode() {
         // transcription for the `dlog`, `dlog10`, `intrinsic_log10`,
         // `intrinsic_exp` and `intrinsic_pow` sections (`#198`;
         // `crlibm` RN matched 10,067, 10,051, 10,043, 10,067 and 10,291).
+        // Every count compares exact bits, NaN sign and payload included
+        // (`#165`): the reference glibc `log10` returns `0x7FF8...` for a
+        // negative argument, where `CRMATH` `log10_rz` returns `0xFFF8...`.
         for (sec, exp_total, expected_trunc, expected_nearest) in [
             ("dlog", 10_067_usize, 6_233_usize, 10_067_usize),
-            ("dlog10", 10_067, 6_326, 10_067),
-            ("intrinsic_log10", 10_067, 6_186, 10_067),
+            ("dlog10", 10_067, 3_747, 10_067),
+            ("intrinsic_log10", 10_067, 3_711, 10_067),
             ("intrinsic_exp", 10_067, 5_091, 10_067),
             ("atan2", 10_121, 7_011, 9_455),
             ("datan2", 10_121, 6_985, 9_473),
-            ("intrinsic_pow", 10_294, 4_248, 10_294),
+            ("intrinsic_pow", 10_294, 4_244, 10_294),
         ] {
             assert_eq!(counts[sec], exp_total, "{sec} total count");
             assert_eq!(
@@ -565,16 +545,8 @@ fn test_strict_vs_fast_mode_dispatch_fma_pow_edge_cases_and_pre_z() {
         assert!(tanh(f64::NEG_INFINITY).is_nan());
     });
 
-    with_numerics_mode(NumericsMode::Fast, || {
-        assert_eq!(numerics_mode(), NumericsMode::Fast);
-        assert!(try_powi(-1.0, i32::MIN).is_err());
-        assert_eq!(fma(a, b, -1.0), -(eps * eps));
-        assert_eq!((tanh(750.0) - 1.0).abs(), 0.0);
-        assert!((log1p(1.0e-16) - 1.0e-16).abs() < 1.0e-30);
-        assert!((expm1(1.0e-16) - 1.0e-16).abs() < 1.0e-30);
-    });
-
-    // Mode restored to Strict after `with_numerics_mode`.
+    // `NumericsMode::Fast` checks live in `tests/math_numerics_mode_test.rs`
+    // (`#210`) so `tests/math` never flips process-wide mode in parallel.
     assert_eq!(numerics_mode(), NumericsMode::Strict);
 
     // Check `pre_z(1..=1000)` and `double_to_str`.
@@ -638,7 +610,7 @@ fn test_mesa_26_4_1_powi_extended_oracles_match_bit_for_bit() {
                 ("try_powi_strict", out_try_strict),
             ] {
                 assert!(
-                    bits_match_with_nan_rule(got.to_bits(), exp_bits),
+                    got.to_bits() == exp_bits,
                     "{case_id} ({label}): x={x_bits:016X} iy={iy} \
                      expected={exp_bits:016X} got={:016X}",
                     got.to_bits()
@@ -685,9 +657,10 @@ fn test_intrinsic_pow_exact_rn_undecided_midpoint_pairs_never_return_sentinel()
 
 #[test]
 fn test_math_io_double_to_str_str_to_double_and_sin_cos() {
-    // Exact MESA SDK 26.6.1 `1PD26.16` formatting and bit-exact round-trip (`#165` R4).
+    // Exact MESA SDK 26.6.1 `1PD26.16` formatting (`-fno-sign-zero` +
+    // `ROUND='COMPATIBLE'`) and bit-exact round-trip (`#165` R4).
     assert_eq!(double_to_str(0.0), "    0.0000000000000000D+00");
-    assert_eq!(double_to_str(-0.0), "   -0.0000000000000000D+00");
+    assert_eq!(double_to_str(-0.0), "    0.0000000000000000D+00");
     assert_eq!(double_to_str(0.1), "    1.0000000000000001D-01");
     assert_eq!(double_to_str(0.73), "    7.2999999999999998D-01");
     assert_eq!(double_to_str(1.0e-105), "    9.9999999999999997-106");
@@ -709,7 +682,6 @@ fn test_math_io_double_to_str_str_to_double_and_sin_cos() {
 
     for x in [
         0.0_f64,
-        -0.0_f64,
         0.1,
         0.73,
         std::f64::consts::PI,
@@ -731,6 +703,10 @@ fn test_math_io_double_to_str_str_to_double_and_sin_cos() {
             "round-trip bit mismatch on {x:?} via {s:?}"
         );
     }
+    assert_eq!(
+        str_to_double(&double_to_str(-0.0)).unwrap().to_bits(),
+        0.0_f64.to_bits()
+    );
     assert!(str_to_double(&double_to_str(f64::NAN)).unwrap().is_nan());
 
     let vec_in = format!(

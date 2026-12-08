@@ -263,6 +263,10 @@ pub fn dgbsvx_block_tridiagonal(
     // DGBSVX_wrapper.f90:184-187
     let mut row_pc = vec![0.0_f64; n];
     compute_block_preconditioner(nvar, nz, lblk, dblk, ublk, &mut row_pc)?;
+    if let Some((idx, _)) = row_pc.iter().enumerate().find(|&(_, &v)| v == 0.0)
+    {
+        return Err(MtxError::SingularMatrix(idx));
+    }
     let mut col_pc = vec![0.0_f64; n];
     compute_block_left_preconditioner(
         nvar,

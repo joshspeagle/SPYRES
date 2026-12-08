@@ -17,7 +17,7 @@
 
 const QUIET_BIT: u64 = 0x0008_0000_0000_0000;
 /// The x86 SSE default NaN produced by an invalid operation.
-const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
+pub(crate) const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
 
 /// Fortran `Max(dst, src)` compiled to `maxsd src, dst` (result in `dst`).
 #[inline]
@@ -105,9 +105,24 @@ pub fn f_div_mesa(dst: f64, src: f64) -> f64 {
     sse_arith(dst, src, |a, b| a / b)
 }
 
+/// Fortran `sqrt(x)` compiled to `sqrtsd`: a NaN `x` is returned quieted, a
+/// negative non-zero `x` gives the x86 default NaN, selected explicitly so
+/// aarch64 matches (`#165`), and `-0.0` stays `-0.0` (IEEE-754 `squareRoot`).
+#[inline]
+#[must_use]
+pub fn f_sqrt_mesa(x: f64) -> f64 {
+    if x.is_nan() {
+        f64::from_bits(x.to_bits() | QUIET_BIT)
+    } else if x < 0.0 {
+        f64::from_bits(X86_DEFAULT_NAN)
+    } else {
+        x.sqrt()
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{f_div_mesa, f_mul_mesa, f_sub_mesa};
+    use super::{f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa};
 
     const POS: u64 = 0x7FF8_0000_0000_0000;
     const NEG: u64 = 0xFFF8_0000_0000_0000;
@@ -127,5 +142,17 @@ mod tests {
         assert_eq!(f_mul_mesa(0.0, f64::INFINITY).to_bits(), NEG);
         assert_eq!(f_sub_mesa(f64::INFINITY, f64::INFINITY).to_bits(), NEG);
         assert_eq!(f_mul_mesa(2.0, 3.0), 6.0);
+    }
+
+    #[test]
+    fn sqrt_of_a_negative_gives_the_x86_default_nan() {
+        assert_eq!(f_sqrt_mesa(-1.0).to_bits(), NEG);
+        assert_eq!(f_sqrt_mesa(f64::NEG_INFINITY).to_bits(), NEG);
+        assert_eq!(f_sqrt_mesa(-0.0).to_bits(), (-0.0_f64).to_bits());
+        assert_eq!(
+            f_sqrt_mesa(f64::from_bits(0x7FF4_0000_0000_0001)).to_bits(),
+            0x7FFC_0000_0000_0001
+        );
+        assert_eq!(f_sqrt_mesa(4.0), 2.0);
     }
 }

@@ -285,7 +285,8 @@ pub fn write_block_tridiagonal_text(
     let blk_sz =
         crate::block_tridiag::check_blocks(nvar, nz, lblk, dblk, ublk)?;
     let mut out = String::new();
-    let _ = writeln!(out, "{nvar} {nz}");
+    // Upstream `write(iounit, *) nvar, nblk` (`mtx/private/mtx_support.f90:1070`).
+    let _ = writeln!(out, "{nvar:12}{nz:12}");
     for k in 0..nz {
         if k > 0 {
             write_one_hb_block(
@@ -311,7 +312,9 @@ pub fn write_block_tridiagonal_text(
 }
 
 /// Serializes a single $N_{\mathrm{var}} \times N_{\mathrm{var}}$ block `blk`
-/// into `out` in Harwell-Boeing `RUA` format with retained diagonal entries.
+/// into `out` in Harwell-Boeing `RUA` format with retained diagonal entries,
+/// matching `write1_sparse_block` -> `write_hbcode1`
+/// (`mtx/private/mtx_support.f90:1086-1096`).
 fn write_one_hb_block(
     out: &mut String,
     nvar: usize,
@@ -330,36 +333,9 @@ fn write_one_hb_block(
         &mut rowind,
         &mut values,
     )?;
-    let ptrcrd = (nvar + 1) / 10 + 1;
-    let indcrd = nnz / 12 + 1;
-    let valcrd = nnz / 5 + 1;
-    let totcrd = 3 + ptrcrd + indcrd + valcrd;
-    let zero_val = 0usize;
-    let _ = writeln!(out);
-    let _ = writeln!(
-        out,
-        "{totcrd:14}{ptrcrd:14}{indcrd:14}{valcrd:14}{zero_val:14}"
-    );
-    let _ =
-        writeln!(out, "RUA           {nvar:14}{nvar:14}{nnz:14}{zero_val:14}");
-    let _ = writeln!(out, "(10I8)          (12I6)          (5E27.16)");
-    for chunk in colptr.chunks(10) {
-        for &c in chunk {
-            let _ = write!(out, "{c:8}");
-        }
-        let _ = writeln!(out);
-    }
-    for chunk in rowind[..nnz].chunks(12) {
-        for &r in chunk {
-            let _ = write!(out, "{r:6}");
-        }
-        let _ = writeln!(out);
-    }
-    for chunk in values[..nnz].chunks(5) {
-        for &v in chunk {
-            let _ = write!(out, "{v:27.16E}");
-        }
-        let _ = writeln!(out);
-    }
+    let hb = crate::mtx_support_unwired::write_hbcode1(
+        nvar, nvar, nnz, &values, &rowind, &colptr,
+    )?;
+    out.push_str(&hb);
     Ok(())
 }
