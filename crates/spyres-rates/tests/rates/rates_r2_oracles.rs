@@ -1070,6 +1070,10 @@ fn test_rates_r2_grid_and_edge_oracles_bit_exact() {
                 }
                 "assign_wt" => {
                     assert_eq!(f.len(), 4, "line {line_no}: assign_wt");
+                    assert!(
+                        cat.reaclib_terms(tag).is_ok(),
+                        "line {line_no}: reaclib_index({tag}) missing"
+                    );
                     let ch = parse_i32(f[0], "ch");
                     let mut sp = [0_i32; 6];
                     for (j, name) in f[1].split(',').enumerate() {

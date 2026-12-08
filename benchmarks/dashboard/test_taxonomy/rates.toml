@@ -27,7 +27,6 @@ routines = [
   "rates/public/rates_lib.f90::get_raw_rate",
   "rates/public/rates_lib.f90::rates_reaction_id",
   "rates/public/rates_lib.f90::screen_pair",
-  "rates/public/rates_lib.f90::screening_option",
 ]
 
 [[tests.oracles]]
@@ -168,7 +167,6 @@ routines = [
   "rates/public/rates_def.f90::do_get_weak_info_list_id",
   "rates/public/rates_def.f90::do_get_weak_rate_id",
   "rates/public/rates_def.f90::get_rates_reaction_id",
-  "rates/public/rates_def.f90::reaclib_index",
   "rates/public/rates_lib.f90::coulomb_set_context",
   "rates/public/rates_lib.f90::eval_FL_epsnuc_3alf",
   "rates/public/rates_lib.f90::eval_ecapnuc_rate",
@@ -488,6 +486,7 @@ routines = [
   "rates/public/rates_def.f90::do_start_rates_def_init",
   "rates/public/rates_def.f90::get_num_reaction_inputs",
   "rates/public/rates_def.f90::get_num_reaction_outputs",
+  "rates/public/rates_def.f90::reaclib_index",
   "rates/public/rates_def.f90::set_rattab_range",
   "rates/public/rates_lib.f90::create_reaction_handle",
   "rates/public/rates_lib.f90::eval_ecapnuc_rate",
@@ -495,12 +494,10 @@ routines = [
   "rates/public/rates_lib.f90::eval_n14_electron_capture_rate",
   "rates/public/rates_lib.f90::eval_num_reaction_inputs",
   "rates/public/rates_lib.f90::eval_num_reaction_outputs",
-  "rates/public/rates_lib.f90::eval_tfactors",
   "rates/public/rates_lib.f90::get_raw_rate",
   "rates/public/rates_lib.f90::get_raw_rates",
   "rates/public/rates_lib.f90::rates_eval_reaclib_21",
   "rates/public/rates_lib.f90::rates_eval_reaclib_22",
-  "rates/public/rates_lib.f90::rates_reaction_id",
   "rates/public/rates_lib.f90::rates_two_to_one_coeffs_for_reverse_factor",
   "rates/public/rates_lib.f90::rates_two_to_one_reverse_factor",
   "rates/public/rates_lib.f90::rates_two_to_two_coeffs_for_reverse_factor",

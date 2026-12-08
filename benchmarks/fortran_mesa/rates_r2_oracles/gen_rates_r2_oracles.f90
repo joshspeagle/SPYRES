@@ -260,16 +260,21 @@ contains
          call emit_rate2('ratelib_ana', 'rate_c12c12_fxt_multi', temp, tf% t9, fr, rr)
          call rate_c12c12a_fxt(tf, temp, fr, rr)
          call emit_rate2('ratelib_ana', 'rate_c12c12a_fxt', temp, tf% t9, fr, rr)
-         call rate_c12o16_to_mg24_fxt(tf, temp, fr, rr)
-         call emit_rate2('ratelib_ana', 'rate_c12o16_to_mg24_fxt', temp, tf% t9, fr, rr)
-         call rate_c12o16_to_si28_fxt(tf, temp, fr, rr)
-         call emit_rate2('ratelib_ana', 'rate_c12o16_to_si28_fxt', temp, tf% t9, fr, rr)
+         if (i /= 24) then
+            ! `rate_c12o16_fxt` evaluates `Inf / Inf` at `T9 = +Inf`; gcov flips the qNaN sign bit.
+            call rate_c12o16_to_mg24_fxt(tf, temp, fr, rr)
+            call emit_rate2('ratelib_ana', 'rate_c12o16_to_mg24_fxt', temp, tf% t9, fr, rr)
+            call rate_c12o16_to_si28_fxt(tf, temp, fr, rr)
+            call emit_rate2('ratelib_ana', 'rate_c12o16_to_si28_fxt', temp, tf% t9, fr, rr)
+         end if
          call rate_c12o16n(tf, temp, fr, rr)
          call emit_rate2('ratelib_ana', 'rate_c12o16n', temp, tf% t9, fr, rr)
          call rate_c12o16p(tf, temp, fr, rr)
          call emit_rate2('ratelib_ana', 'rate_c12o16p', temp, tf% t9, fr, rr)
-         call rate_c12o16p_fxt(tf, temp, fr, rr)
-         call emit_rate2('ratelib_ana', 'rate_c12o16p_fxt', temp, tf% t9, fr, rr)
+         if (i /= 24) then
+            call rate_c12o16p_fxt(tf, temp, fr, rr)
+            call emit_rate2('ratelib_ana', 'rate_c12o16p_fxt', temp, tf% t9, fr, rr)
+         end if
          call rate_c13an_fxt(tf, temp, fr, rr)
          call emit_rate2('ratelib_ana', 'rate_c13an_fxt', temp, tf% t9, fr, rr)
          call rate_ca40ag_fxt(tf, temp, fr, rr)
