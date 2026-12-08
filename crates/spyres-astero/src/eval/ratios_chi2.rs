@@ -682,6 +682,49 @@ fn eval_component_chi2(
     }
 }
 
+/// Evaluates paired $r_{010}$ chi-square summation matching
+/// `astero/private/astero_support.f90:1432-1435`, where each `(r01_i, r10_i)`
+/// pair is summed before accumulation into `chi2sum1`.
+fn eval_r010_chi2(
+    obs: &[f64],
+    sigmas: &[f64],
+    model: &[f64],
+    normalize: bool,
+) -> f64 {
+    let n = obs.len().min(sigmas.len()).min(model.len());
+    let (mut sum, mut count) = (0.0_f64, 0usize);
+    let mut i = 0usize;
+    while i + 1 < n {
+        if sigmas[i] > 0.0 && sigmas[i + 1] > 0.0 {
+            let r0 = (model[i] - obs[i]) / sigmas[i];
+            let r1 = (model[i + 1] - obs[i + 1]) / sigmas[i + 1];
+            sum += r0 * r0 + r1 * r1;
+            count += 2;
+        } else {
+            for j in i..=i + 1 {
+                if sigmas[j] > 0.0 {
+                    let r = (model[j] - obs[j]) / sigmas[j];
+                    sum += r * r;
+                    count += 1;
+                }
+            }
+        }
+        i += 2;
+    }
+    if i < n && sigmas[i] > 0.0 {
+        let r = (model[i] - obs[i]) / sigmas[i];
+        sum += r * r;
+        count += 1;
+    }
+    if count == 0 {
+        0.0
+    } else if normalize {
+        sum / (count as f64)
+    } else {
+        sum
+    }
+}
+
 /// Evaluates the composite asteroseismic and spectroscopic $\chi^2$ hierarchy
 /// matching `get_chi2` in `astero/private/astero_support.f90:1346-1527`.
 #[allow(clippy::too_many_arguments)]
@@ -713,7 +756,7 @@ pub fn eval_astero_chi2(
         corr_model_freqs,
         weights.normalize_chi2_seismo_frequencies,
     );
-    let chi2_r010 = eval_component_chi2(
+    let chi2_r010 = eval_r010_chi2(
         r010_obs,
         r010_sigmas,
         r010_model,
