@@ -1,0 +1,33 @@
+&model
+   interp_type = 'CUBIC'
+   deriv_type = 'FINDIFF'
+   constrain_derivs = .FALSE.
+/
+&mode
+   l = 0
+/
+&osc
+   nonadiabatic = .TRUE.
+   variables_set = 'LAGP'
+   outer_bound = 'ISOTHERMAL'
+   conv_scheme = 'FROZEN_PESNELL_4'
+   inertia_norm = 'HORIZ'
+/
+&rot
+/
+&num
+   diff_scheme = 'MAGNUS_GL4'
+/
+&scan
+   grid_type = 'LINEAR'
+   freq_min = 1.5
+   freq_max = 4.0
+   freq_min_units = 'ACOUSTIC_DELTA'
+   freq_max_units = 'ACOUSTIC_DELTA'
+   n_freq = 15
+/
+&grid
+   w_osc = 10
+   w_exp = 2
+   w_ctr = 10
+/

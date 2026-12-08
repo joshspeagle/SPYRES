@@ -72,7 +72,8 @@ pub(crate) struct SavedAccretorTrial {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum TrialDecision {
+#[doc(hidden)]
+pub enum TrialDecision {
     KeepGoing,
     Redo,
     Retry,
@@ -81,7 +82,8 @@ pub(crate) enum TrialDecision {
 
 /// Precedence combiner matching `worst_result` in `run_binary_support.f90:836-857`
 /// (`Terminate > Retry > Redo > KeepGoing`).
-pub(crate) fn combine_worst_result(
+#[doc(hidden)]
+pub fn combine_worst_result(
     a: TrialDecision,
     b: TrialDecision,
 ) -> TrialDecision {
@@ -124,7 +126,8 @@ impl StepGenSnaps<'_> {
 impl BinarySystem {
     /// Checks `accretor_overflow_terminate`, `terminate_if_initial_overflow`,
     /// and `terminate_if_L2_overflow` (`binary/private/binary_evolve.f90:455-489`).
-    pub(crate) fn eval_binary_overflow_termination(&self) -> Option<String> {
+    #[doc(hidden)]
+    pub fn eval_binary_overflow_termination(&self) -> Option<String> {
         let two_like = self.point_mass_i == 0 || self.model_twins_flag;
         if two_like
             && self.rl_relative_gap[1] >= 0.0
@@ -823,7 +826,8 @@ impl BinarySystem {
         })
     }
 
-    pub(crate) fn finish_accepted_step(
+    #[doc(hidden)]
+    pub fn finish_accepted_step(
         &mut self,
         mtransfer_rate_old: f64,
         extras: &mut dyn BinaryExtras,

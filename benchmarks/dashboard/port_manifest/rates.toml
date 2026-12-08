@@ -121,160 +121,25 @@ upstream_sha256 = "0a2fee330c11988740fb2f7a903942e5d1311300dcf3c2c4ea2351fed74a9
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/ratelib.rs", "crates/spyres-rates/src/ratelib_unwired/mod.rs", "crates/spyres-rates/src/ratelib_unwired/light_and_cno.rs", "crates/spyres-rates/src/ratelib_unwired/heavy_fxt.rs", "crates/spyres-rates/src/ratelib_unwired/jina.rs", "crates/spyres-rates/src/ratelib_unwired/weak_and_utils.rs", "crates/spyres-chem/src/elements.rs", "crates/spyres-rates/src/ecapnuc.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/tfactors.rs"]
 routine_map_partial = [
-  "do_reaclib",
-  "fowthrsh",
-  "jina_reaclib_1_1",
-  "jina_reaclib_1_2",
-  "jina_reaclib_1_3",
   "jina_reaclib_1_4",
-  "jina_reaclib_2_1",
-  "jina_reaclib_2_2",
-  "jina_reaclib_2_3",
-  "jina_reaclib_2_4",
-  "jina_reaclib_3_1",
-  "jina_reaclib_3_2",
-  "jina_reaclib_4_2",
-  "mazurek",
-  "mazurek_init",
-  "n14_electron_capture_rate",
-  "rate_al27pg_c96",
-  "rate_ar36ag_fxt",
-  "rate_ar36ag_jina",
-  "rate_ar36ap_fxt",
-  "rate_b8_wk_he4_he4_jina",
-  "rate_be7em_jina",
-  "rate_be7pg_jina",
-  "rate_c12ag_fxt",
-  "rate_c12ag_kunz",
-  "rate_c12c12_fxt",
-  "rate_c12c12_fxt_basic",
-  "rate_c12c12a_fxt",
-  "rate_c12c12a_jina",
-  "rate_c12c12npa",
-  "rate_c12c12p_jina",
-  "rate_c12o16_jina",
-  "rate_c12o16_to_mg24_fxt",
-  "rate_c12o16_to_si28_fxt",
-  "rate_c12o16n",
-  "rate_c12o16npa",
-  "rate_c12o16p",
-  "rate_c12o16p_fxt",
-  "rate_c12pg_jina",
-  "rate_c13an_fxt",
-  "rate_c13an_jina",
-  "rate_c13pg_jina",
-  "rate_ca40ag_fxt",
-  "rate_ca40ag_jina",
-  "rate_ca40ap_fxt",
-  "rate_cl35pg_fxt",
-  "rate_co53pg_jina",
-  "rate_co54pg_jina",
-  "rate_co55pg_fxt",
-  "rate_cr48ag_fxt",
-  "rate_cr48ag_jina",
-  "rate_cr48ap_fxt",
-  "rate_dpg_jina",
-  "rate_f17ap_jina",
-  "rate_f18pa_jina",
-  "rate_f18pa_wk82",
-  "rate_f19ap_cf88",
-  "rate_f19ap_jina",
-  "rate_f19pa_jina",
-  "rate_fe52ag_fxt",
-  "rate_fe52ag_jina",
-  "rate_fe52ap_fxt",
-  "rate_fe52ng_fxt",
-  "rate_fe53ng_fxt",
-  "rate_fe54ag_jina",
-  "rate_fe54pg_fxt",
-  "rate_fe56pg_jina",
-  "rate_ga62pg_jina",
-  "rate_ga63pg_jina",
-  "rate_he3he3_jina",
-  "rate_he3he4_jina",
-  "rate_hep_jina",
-  "rate_k39pg_fxt",
-  "rate_li7pa_jina",
-  "rate_mg24ag_fxt",
-  "rate_mg24ag_jina",
-  "rate_mg24ap_fxt",
-  "rate_mn51pg_fxt",
-  "rate_n13ap_jina",
-  "rate_n13pg_jina",
-  "rate_n14pg_fxt",
-  "rate_n14pg_jina",
-  "rate_ne18ap_fxt",
-  "rate_ne19pg_fxt",
-  "rate_ne20ag_jina",
-  "rate_ne20pg_jina",
-  "rate_ne22ag_jina",
-  "rate_ne22pg_jina",
-  "rate_o14ag_jina",
-  "rate_o14ap_fxt",
-  "rate_o14ap_jina",
-  "rate_o15ag_fxt",
-  "rate_o15ag_jina",
-  "rate_o16ag_jina",
-  "rate_o16o16_fxt",
-  "rate_o16o16a",
-  "rate_o16o16a_fxt",
-  "rate_o16o16npad",
-  "rate_o16o16p_fxt",
-  "rate_o16pg_jina",
-  "rate_o17pa_jina",
-  "rate_o18ag_jina",
-  "rate_o18pa_jina",
-  "rate_o18pg_jina",
-  "rate_p31pg_fxt",
-  "rate_pep_jina",
-  "rate_pp_fxt",
-  "rate_pp_jina",
-  "rate_s32ag_fxt",
-  "rate_s32ag_jina",
-  "rate_s32ap_fxt",
-  "rate_sc43pg_fxt",
-  "rate_si28ag_fxt",
-  "rate_si28ag_jina",
-  "rate_si28ap_fxt",
-  "rate_ti44ag_fxt",
-  "rate_ti44ag_jina",
-  "rate_ti44ap_fxt",
-  "rate_tripalf_fxt",
-  "rate_tripalf_nacre",
-  "rate_tripalf_reaclib",
-  "rate_v44pg_jina",
-  "rate_v45pg_jina",
-  "rate_v47pg_fxt",
-  "reaclib_rate",
-  "try1_reaclib_1_1",
-  "try1_reaclib_1_2",
-  "try1_reaclib_1_3",
-  "try1_reaclib_1_4",
-  "try1_reaclib_2_1",
-  "try1_reaclib_2_2",
-  "try1_reaclib_2_3",
-  "try1_reaclib_2_4",
-  "try1_reaclib_3_1",
-  "try1_reaclib_3_2",
-  "try1_reaclib_4_2",
 ]
-notes = "M12 PR-a1 + #1198/#1262: 83 full, 136 partial, 1 N/A, 0 unmapped (jina_reaclib_*/try1_reaclib_*/reaclib_rate/rate_c12c12npa/rate_o16o16_fxt/rate_fe54ag_jina plus 110 unwired ratelib_unwired routines remain partial)."
+notes = "M12 PR-a1 + #1198/#1262 + #1524 (R2-A): 218 full, 1 partial, 1 N/A, 0 unmapped (all 135 newly oracle-tested ratelib/ratelib_unwired/jina/try1/mazurek/do_reaclib/fowthrsh routines verified 0-ULP in rates_r2_oracles; jina_reaclib_1_4 kept partial because REACLIB has zero chapter-11 forward entries and upstream errors on ierr /= 0)."
 [files.routine_map]
 "do_reaclib" = "crates/spyres-rates/src/ratelib_unwired/weak_and_utils.rs::do_reaclib"
 "ecapnuc" = "crates/spyres-rates/src/ecapnuc.rs::eval_ecapnuc_rate"
 "fowthrsh" = "crates/spyres-rates/src/ratelib_unwired/light_and_cno.rs::fowthrsh"
 "get_partition_fcn_indx" = "crates/spyres-chem/src/elements.rs::get_partition_fcn_indx"
-"jina_reaclib_1_1" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_1_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_1_3" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_1_4" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_2_1" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_2_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_2_3" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_2_4" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_3_1" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_3_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"jina_reaclib_4_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
+"jina_reaclib_1_1" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_1_2" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_1_3" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_1_4" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_2_1" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_2_2" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_2_3" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_2_4" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_3_1" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_3_2" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
+"jina_reaclib_4_2" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::eval_jina_reaclib"
 "mazurek" = "crates/spyres-rates/src/ratelib_unwired/weak_and_utils.rs::mazurek"
 "mazurek_init" = "crates/spyres-rates/src/ratelib_unwired/weak_and_utils.rs::mazurek_init"
 "n14_electron_capture_rate" = "crates/spyres-rates/src/ratelib_unwired/weak_and_utils.rs::n14_electron_capture_rate"
@@ -302,7 +167,7 @@ notes = "M12 PR-a1 + #1198/#1262: 83 full, 136 partial, 1 N/A, 0 unmapped (jina_
 "rate_c12c12_fxt_multi" = "crates/spyres-rates/src/ratelib.rs::rate_c12c12_fxt_multi+eval_analytic_rate"
 "rate_c12c12a_fxt" = "crates/spyres-rates/src/ratelib_unwired/light_and_cno.rs::rate_c12c12a_fxt"
 "rate_c12c12a_jina" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::rate_c12c12a_jina"
-"rate_c12c12npa" = "crates/spyres-rates/src/ratelib.rs::rate_c12c12_fxt_multi"
+"rate_c12c12npa" = "crates/spyres-rates/src/ratelib_unwired/light_and_cno.rs::rate_c12c12npa"
 "rate_c12c12p_jina" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::rate_c12c12p_jina"
 "rate_c12o16_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_c12o16_fxt+eval_analytic_rate"
 "rate_c12o16_jina" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::rate_c12o16_jina"
@@ -355,7 +220,7 @@ notes = "M12 PR-a1 + #1198/#1262: 83 full, 136 partial, 1 N/A, 0 unmapped (jina_
 "rate_fe53ng_fxt" = "crates/spyres-rates/src/ratelib_unwired/heavy_fxt.rs::rate_fe53ng_fxt"
 "rate_fe53ng_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_fe54a_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"rate_fe54ag_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
+"rate_fe54ag_jina" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::rate_fe54ag_jina"
 "rate_fe54an_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_fe54ap_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_fe54ng_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
@@ -414,7 +279,7 @@ notes = "M12 PR-a1 + #1198/#1262: 83 full, 136 partial, 1 N/A, 0 unmapped (jina_
 "rate_o15ag_jina" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::rate_o15ag_jina"
 "rate_o16ag_jina" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::rate_o16ag_jina"
 "rate_o16ag_nacre" = "crates/spyres-rates/src/ratelib.rs::rate_o16ag_nacre+eval_analytic_rate"
-"rate_o16o16_fxt" = "crates/spyres-rates/src/ratelib.rs::rate_o16o16g_fxt"
+"rate_o16o16_fxt" = "crates/spyres-rates/src/ratelib_unwired/light_and_cno.rs::rate_o16o16_fxt"
 "rate_o16o16_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
 "rate_o16o16a" = "crates/spyres-rates/src/ratelib_unwired/light_and_cno.rs::rate_o16o16a"
 "rate_o16o16a_fxt" = "crates/spyres-rates/src/ratelib_unwired/light_and_cno.rs::rate_o16o16a_fxt"
@@ -461,24 +326,24 @@ notes = "M12 PR-a1 + #1198/#1262: 83 full, 136 partial, 1 N/A, 0 unmapped (jina_
 "rate_v45pg_jina" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::rate_v45pg_jina"
 "rate_v47pg_fxt" = "crates/spyres-rates/src/ratelib_unwired/heavy_fxt.rs::rate_v47pg_fxt"
 "rate_v47pg_jina" = "crates/spyres-rates/src/raw_rates.rs::eval_reaction_raw"
-"reaclib_rate" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
+"reaclib_rate" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::reaclib_rate"
 "reaclib_rate_and_dlnT" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat+eval_reaclib_handle"
 "reaclib_rate_and_dlnT_for_handle" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat+eval_reaclib_handle"
 "reaclib_rate_for_handle" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat+eval_reaclib_handle"
 "rnacre" = "crates/spyres-rates/src/ratelib.rs::rnacre+eval_analytic_rate"
 "rnacre_rev" = "crates/spyres-rates/src/ratelib.rs::rnacre_rev+eval_analytic_rate"
 "tfactors" = "crates/spyres-rates/src/tfactors.rs::TFactors::from_log_t"
-"try1_reaclib_1_1" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_1_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_1_3" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_1_4" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_2_1" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_2_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_2_3" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_2_4" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_3_1" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_3_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
-"try1_reaclib_4_2" = "crates/spyres-rates/src/raw_rates.rs::eval_reaclib_with_cat"
+"try1_reaclib_1_1" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_1_2" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_1_3" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_1_4" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_2_1" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_2_2" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_2_3" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_2_4" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_3_1" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_3_2" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
+"try1_reaclib_4_2" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::try1_reaclib"
 
 [[files]]
 upstream_path = "rates/private/rates_initialize.f90"
@@ -661,41 +526,26 @@ upstream_sha256 = "15db7aba384fc82c221f57902b68a0e5d2b67ae0ef70cb4f16cb629c553f8
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/reaclib.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-rates/src/ratelib_unwired/jina.rs", "crates/spyres-rates/src/rates_api.rs"]
 routine_map_partial = [
-  "assign_weights",
-  "assign_weights::set_weight",
   "compute_rev_ratio",
   "do_parse_reaction_handle",
   "do_parse_reaction_handle::nxt",
-  "get1_reaction_handle",
-  "get1_reaction_handle::do_n_to_m",
-  "get1_reaction_handle::long_form",
-  "get1_reaction_handle::one_one",
-  "get1_reaction_handle::one_two",
-  "get1_reaction_handle::sort",
-  "get1_reaction_handle::switch_if_necessary",
-  "get1_reaction_handle::two_one",
-  "get1_reaction_handle::two_two",
   "get_reaction_handle",
-  "get_reverse_reaction_handle",
-  "reaction_handle",
-  "reverse_reaction_handle",
-  "set_up_network_information",
 ]
-notes = "M12 PR-a1 + B0-fast-rates-net (#1169): 0 full, 13 partial, 0 N/A, 6 unmapped (reaction_handle/get1_reaction_handle handle builders in ratelib_unwired::jina)."
+notes = "M12 PR-a1 + B0-fast-rates-net (#1169) + #1524 (R2-A): 15 full (assign_weights, set_weight, get1_reaction_handle + helpers, reaction_handle, reverse_reaction_handle, get_reverse_reaction_handle, set_up_network_information), 4 partial (2 spyres-net parse_handle, compute_rev_ratio unverified directly, get_reaction_handle uncalled by TSV)."
 [files.routine_map]
 "compute_rev_ratio" = "crates/spyres-rates/src/loader/reaclib.rs::compute_reaclib_rev_coeffs"
 "do_parse_reaction_handle" = "crates/spyres-net/src/reaction_synth.rs::parse_reaction_handle"
 "do_parse_reaction_handle::nxt" = "crates/spyres-net/src/reaction_synth.rs::parse_reaction_handle"
 "get1_reaction_handle" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::get1_reaction_handle"
 "get1_reaction_handle::do_n_to_m" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::get1_reaction_handle"
-"get1_reaction_handle::long_form" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::long_form"
-"get1_reaction_handle::one_one" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::one_one"
-"get1_reaction_handle::one_two" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::one_two"
-"get1_reaction_handle::sort" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::sort_species"
-"get1_reaction_handle::switch_if_necessary" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::switch_if_necessary"
-"get1_reaction_handle::two_one" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::two_one"
-"get1_reaction_handle::two_two" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::two_two"
-"reaction_handle" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::format_reaclib_handle"
+"get1_reaction_handle::long_form" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::get1_reaction_handle+long_form"
+"get1_reaction_handle::one_one" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::get1_reaction_handle+one_one"
+"get1_reaction_handle::one_two" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::get1_reaction_handle+one_two"
+"get1_reaction_handle::sort" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::get1_reaction_handle+sort_species"
+"get1_reaction_handle::switch_if_necessary" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::get1_reaction_handle+switch_if_necessary"
+"get1_reaction_handle::two_one" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::get1_reaction_handle+two_one"
+"get1_reaction_handle::two_two" = "crates/spyres-rates/src/ratelib_unwired/jina.rs::get1_reaction_handle+two_two"
+"reaction_handle" = "crates/spyres-rates/src/rates_api.rs::reaction_handle"
 "assign_weights" = "crates/spyres-rates/src/rates_api.rs::assign_weights"
 "get_reaction_handle" = "crates/spyres-rates/src/rates_api.rs::get_reaction_handle"
 "get_reverse_reaction_handle" = "crates/spyres-rates/src/rates_api.rs::get_reverse_reaction_handle"
@@ -760,8 +610,7 @@ upstream_lines = 85
 upstream_sha256 = "612fc481533b3c59047a5a272d0613dd0705549d453307d5c1cafb8ce6f6f701"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/user_tables.rs"]
-routine_map_partial = ["parse_weak_rate_name", "parse_weak_rate_name::nxt"]
-notes = "Audited under #1169 and #1198 (#895): 0 full, 2 partial, 0 N/A, 0 unmapped (trims trailing spaces and validates lhs/rhs against NuclideCatalog::builtin_ref; parts.next().is_some() still rejects extra tokens after 3rd underscore)."
+notes = "Audited under #1169, #1198 (#895), and #1524 (R2-A): 2 full, 0 partial, 0 N/A, 0 unmapped (parse_weak_rate_name drops extra-token check past 3rd underscore and matches weak_support.f90:26-82 at 0 ULP)."
 [files.routine_map]
 "parse_weak_rate_name" = "crates/spyres-rates/src/user_tables.rs::parse_weak_rate_name"
 "parse_weak_rate_name::nxt" = "crates/spyres-rates/src/user_tables.rs::parse_weak_rate_name"
@@ -798,14 +647,10 @@ status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/rates_api.rs"]
 routine_map_partial = [
   "create_skip_warnings_dict",
-  "do_start_rates_def_init",
-  "get_num_reaction_inputs",
-  "get_num_reaction_outputs",
   "reaclib_reverse",
-  "set_rattab_range",
   "start_rates_def_init",
 ]
-notes = "Audited under PR-B (#1198/#1262): 4 full, 0 partial, 13 N/A, 7 unmapped."
+notes = "Audited under PR-B (#1198/#1262) + #1524 (R2-A): 8 full (including do_start_rates_def_init, set_rattab_range, get_num_reaction_inputs, get_num_reaction_outputs verified 0-ULP in rates_r2_oracles), 3 partial (create_skip_warnings_dict omits disk open, start_rates_def_init omits dict init, reaclib_reverse dict lookup missing)."
 [files.routine_map]
 "do_get_weak_info_list_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::weak_info_by_ids"
 "do_get_weak_rate_id" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::weak_by_pair"
@@ -829,11 +674,6 @@ spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/scree
 routine_map_partial = [
   "add_reaction_for_handle",
   "add_reaction_from_reaclib",
-  "create_reaction_handle",
-  "eval_mazurek_rate",
-  "eval_n14_electron_capture_rate",
-  "eval_num_reaction_inputs",
-  "eval_num_reaction_outputs",
   "eval_using_rate_tables",
   "eval_weak_reaction_info",
   "extract_reaclib_rates",
@@ -842,23 +682,13 @@ routine_map_partial = [
   "make_rate_tables",
   "rates_eval_reaclib_21",
   "rates_eval_reaclib_22",
-  "rates_two_to_one_coeffs_for_reverse_factor",
-  "rates_two_to_one_reverse_factor",
-  "rates_two_to_two_coeffs_for_reverse_factor",
-  "rates_two_to_two_reverse_factor",
-  "rates_warning_init",
-  "reaclib_create_ec_handle",
-  "reaclib_create_handle",
-  "reaclib_create_reverse_handle",
-  "reaclib_create_wk_handle",
   "reaclib_parse_handle",
   "read_rate_from_file",
   "read_rates_from_files",
   "read_raw_rates_records",
   "screen_init_AZ_info",
-  "screening_option_str",
 ]
-notes = "Audited under #1198/#1262 (#745, #897): 21 full, 12 partial, 2 N/A, 20 unmapped (is_weak_reaction and screening_option_str completed in spyres-rates/src/types.rs; screening_option MESA rules on from_mesa_option)."
+notes = "Audited under #1198/#1262 (#745, #897) + #1524 (R2-A): 36 full (15 promoted via rates_r2_oracles: handle builders, mazurek/n14_ec, num_reaction_io, reverse_factor 2to1/2to2, rates_warning_init, screening_option_str), 15 partial (7 spyres-net, rates_eval_reaclib_21/22 caller-supplied REACLIB, raw/weak/table I/O)."
 [files.routine_map]
 "add_reaction_for_handle" = "crates/spyres-net/src/parser.rs::ParsedNetDef::add_reaction_by_name"
 "add_reaction_from_reaclib" = "crates/spyres-net/src/parser.rs::ParsedNetDef::add_reaction_by_name"

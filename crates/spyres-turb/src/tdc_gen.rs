@@ -33,16 +33,16 @@
 )]
 
 use std::array;
+use std::ops::{Add, Div, Mul, Sub};
 
 use spyres_autodiff::{
-    f_abs, f_add_mesa, f_max_mesa, f_min_mesa, f_neg_bits, f_sqrt, heaviside,
-    sgn,
+    f_abs, f_max_mesa, f_min_mesa, f_neg_bits, f_sqrt, heaviside, sgn,
 };
 use spyres_const::{LN10, PI};
 use spyres_math::{
-    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, log, log1p,
-    pow, pow2, pow3, pow4, pow5, pow6, pow7, pow8, powm1, safe_log, sin, sinh,
-    tan, tanh,
+    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, f_add_mesa,
+    f_mul_mesa, f_sub_mesa, log, log1p, pow, pow2, pow3, pow4, pow5, pow6,
+    pow7, pow8, powm1, safe_log, sin, sinh, tan, tanh,
 };
 
 use crate::tdc_dual::AutoDiffRealTdc;
@@ -353,10 +353,16 @@ pub fn exp_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = exp(x.val);
     unary.val = q0;
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1 = f_mul_mesa(x.d1val1, q0);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(x.d1_array[i], q0));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        q0 * (x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+        f_mul_mesa(
+            f_add_mesa(
+                f_mul_mesa(x.d1_array[i], x.d1val1),
+                x.d1val1_d1_array[i],
+            ),
+            q0,
+        )
     });
     unary
 }
@@ -746,15 +752,21 @@ pub fn tanh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1val1_d1_array: [0.0; N],
     };
     let q0 = tanh(x.val);
-    let q1 = pow2(q0) - 1.0;
+    let q1 = f_sub_mesa(pow2(q0), 1.0);
+    let q2 = f_mul_mesa(2.0, q0);
+    let inv_cosh2 = powm1(pow2(cosh(x.val)));
     unary.val = q0;
-    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
+    unary.d1val1 = f_neg_bits(f_mul_mesa(x.d1val1, q1));
+    unary.d1_array =
+        array::from_fn(|i| f_neg_bits(f_mul_mesa(x.d1_array[i], q1)));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(
-            (2.0 * q0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i])
-                * powm1(pow2(cosh(x.val))),
-        )
+        f_neg_bits(f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(f_mul_mesa(x.d1_array[i], q2), x.d1val1),
+                x.d1val1_d1_array[i],
+            ),
+            inv_cosh2,
+        ))
     });
     unary
 }
@@ -2103,4 +2115,84 @@ pub fn differentiate_auto_diff_real_tdc_1<const N: usize>(
     derivative.d1_array = array::from_fn(|i| this.d1val1_d1_array[i]);
     derivative.d1val1_d1_array = array::from_fn(|_i| 0.0);
     derivative
+}
+
+impl<const N: usize> Add<f64> for AutoDiffRealTdc<N> {
+    type Output = Self;
+
+    /// `add_self_real` (`#1459`).
+    #[inline]
+    fn add(self, y: f64) -> Self {
+        add_self_real(self, y)
+    }
+}
+
+impl<const N: usize> Add<AutoDiffRealTdc<N>> for f64 {
+    type Output = AutoDiffRealTdc<N>;
+
+    /// `add_real_self` (`#1459`).
+    #[inline]
+    fn add(self, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+        add_real_self(self, x)
+    }
+}
+
+impl<const N: usize> Sub<f64> for AutoDiffRealTdc<N> {
+    type Output = Self;
+
+    /// `sub_self_real` (`#1459`).
+    #[inline]
+    fn sub(self, y: f64) -> Self {
+        sub_self_real(self, y)
+    }
+}
+
+impl<const N: usize> Sub<AutoDiffRealTdc<N>> for f64 {
+    type Output = AutoDiffRealTdc<N>;
+
+    /// `sub_real_self` (`#1459`).
+    #[inline]
+    fn sub(self, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+        sub_real_self(self, x)
+    }
+}
+
+impl<const N: usize> Mul<f64> for AutoDiffRealTdc<N> {
+    type Output = Self;
+
+    /// `mul_self_real` (`#1459`).
+    #[inline]
+    fn mul(self, y: f64) -> Self {
+        mul_self_real(self, y)
+    }
+}
+
+impl<const N: usize> Mul<AutoDiffRealTdc<N>> for f64 {
+    type Output = AutoDiffRealTdc<N>;
+
+    /// `mul_real_self` (`#1459`).
+    #[inline]
+    fn mul(self, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+        mul_real_self(self, x)
+    }
+}
+
+impl<const N: usize> Div<f64> for AutoDiffRealTdc<N> {
+    type Output = Self;
+
+    /// `div_self_real` (`#1459`).
+    #[inline]
+    fn div(self, y: f64) -> Self {
+        div_self_real(self, y)
+    }
+}
+
+impl<const N: usize> Div<AutoDiffRealTdc<N>> for f64 {
+    type Output = AutoDiffRealTdc<N>;
+
+    /// `div_real_self` (`#1459`).
+    #[inline]
+    fn div(self, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+        div_real_self(self, x)
+    }
 }

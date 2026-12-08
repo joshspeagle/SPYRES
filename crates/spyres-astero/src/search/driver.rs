@@ -237,7 +237,8 @@ pub(crate) fn apply_params_to_bundle(
 
 /// Clears best-sample accumulators (`zero_best_info`,
 /// `astero/private/astero_run_support.f90:1105-1124`).
-pub(crate) fn zero_best_info(sample: &mut AsteroSampleResult) {
+#[doc(hidden)]
+pub fn zero_best_info(sample: &mut AsteroSampleResult) {
     sample.chi2 = 0.0;
     sample.chi2_seismo = 0.0;
     sample.chi2_spectro = 0.0;

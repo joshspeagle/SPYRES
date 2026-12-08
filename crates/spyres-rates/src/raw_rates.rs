@@ -318,6 +318,32 @@ pub fn eval_reaclib_handle(
     eval_reaclib_with_cat(RatesCatalog::builtin(), handle, t9, check_e_flag)
 }
 
+/// Evaluates a built-in REACLIB rate only when `handle` matches a forward
+/// REACLIB entry (`is_rev == false`), matching upstream
+/// `do_reaclib_indices_for_reaction` (`rates/private/reaclib_eval.f90:239-267`)
+/// used by `try1_reaclib_*` and `reaclib_rate`.
+///
+/// # Errors
+/// Returns [`RatesError::UnknownReaction`] if `handle` is missing or only
+/// registered as a reverse handle.
+pub fn eval_reaclib_forward_handle(
+    handle: &str,
+    t9: f64,
+    check_e_flag: bool,
+) -> Result<(f64, f64, f64, f64), RatesError> {
+    let cat = RatesCatalog::builtin();
+    let (is_rev, terms) = cat.reaclib_terms(handle)?;
+    if is_rev {
+        return Err(RatesError::UnknownReaction(handle.to_string()));
+    }
+    Ok(eval_reaclib_terms(
+        terms,
+        t9,
+        DEFAULT_REACLIB_MIN_T9,
+        check_e_flag,
+    ))
+}
+
 /// Evaluates `set_raw_rate` for a [`ReactionInfo`] entry given [`RatesCatalog`],
 /// [`TFactors`], and optional file-based special rate overrides
 /// (`set_raw_rate`, `eval_table`, and `eval_table_reverse` in

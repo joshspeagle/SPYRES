@@ -1,0 +1,9 @@
+&constants
+   G_GRAVITY = 6.67430D-8
+   C_LIGHT = 2.99792458D10
+   A_RADIATION = 7.56573325D-15
+   M_SUN = 1.98840987D33
+   R_SUN = 6.957D10
+   L_SUN = 3.828D33
+   GYRE_DIR = 'gyre_dir_fixture'
+/

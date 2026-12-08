@@ -60,7 +60,8 @@ impl BinarySystem {
         (comp_star, scalars)
     }
 
-    pub(crate) fn capture_snapshot(&self) -> BinaryStepSnapshot {
+    #[doc(hidden)]
+    pub fn capture_snapshot(&self) -> BinaryStepSnapshot {
         let (comp_star, scalars) = self.snapshot_parts();
         BinaryStepSnapshot::capture(&self.donor, comp_star, scalars)
     }
