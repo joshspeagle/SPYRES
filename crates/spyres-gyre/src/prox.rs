@@ -7,12 +7,13 @@
 //! Mixed `ext_ct`/real operands go through `ext_ct(r)` as upstream's
 //! `op_*_cx_r_` and `op_*_r_cx_` do (`ext/ext_complex_m.fypp:473-571`).
 
+use crate::context::StateC;
 use crate::crmath::abs_c;
 use crate::ext_complex::ExtC;
 use crate::ext_real::ExtR;
 use crate::fcomplex::Cplx;
 use crate::mode::Mode;
-use crate::nad::{nad_wave_hom, NadBvp};
+use crate::nad::{nad_wave_hom_st, NadBvp};
 use crate::par::NumPar;
 use crate::rad::GyreTap;
 use crate::search::Stat;
@@ -29,10 +30,30 @@ pub fn eval_discrim_c(
     omega: Cplx,
     tap: &mut dyn GyreTap,
 ) -> Result<ExtC, GyreError> {
-    bp.build(omega, false, tap)?;
+    eval_discrim_st(
+        bp,
+        &StateC {
+            omega,
+            omega_r: omega.re,
+        },
+        tap,
+    )
+}
+
+/// [`eval_discrim_c`] with the full state `st`.
+///
+/// # Errors
+///
+/// BVP errors.
+pub fn eval_discrim_st(
+    bp: &mut NadBvp<'_>,
+    st: &StateC,
+    tap: &mut dyn GyreTap,
+) -> Result<ExtC, GyreError> {
+    bp.build_st(st, false, tap)?;
     bp.factor()?;
     let d = bp.det()?;
-    tap.discrim_c(omega, d);
+    tap.discrim_c(st.omega, d);
     Ok(d)
 }
 
@@ -254,9 +275,9 @@ pub fn prox_search<'a>(
         let mut n_iter_def = 0;
         // omega_r = real(0.5_RD*(omega_in_a(i) + omega_in_b(i)))
         let omega_r = Cplx::real_mul(0.5, omega_in_a[i] + omega_in_b[i]).re;
-        let _ = omega_r; // state_ct%omega_r: read only by FILE eps sources
-        let discrim_a = eval_discrim_c(bp, omega_in_a[i], tap)?;
-        let discrim_b = eval_discrim_c(bp, omega_in_b[i], tap)?;
+        let st_for = |omega: Cplx| StateC { omega, omega_r };
+        let discrim_a = eval_discrim_st(bp, &st_for(omega_in_a[i]), tap)?;
+        let discrim_b = eval_discrim_st(bp, &st_for(omega_in_b[i]), tap)?;
         let mut z_a = ExtC::from_cplx(omega_in_a[i]);
         let mut z_b = ExtC::from_cplx(omega_in_b[i]);
         let mut f_z_a = discrim_a;
@@ -270,7 +291,7 @@ pub fn prox_search<'a>(
          -> Result<(ExtC, Stat), GyreError> {
             let omega = z.to_cplx();
             if omega.re >= omega_min && omega.re <= omega_max {
-                let mut d = eval_discrim_c(bp, omega, tap)?;
+                let mut d = eval_discrim_st(bp, &st_for(omega), tap)?;
                 if let Some(def) = deflate {
                     // PRODUCT(omega/(omega - omega_def))
                     let mut p = Cplx::new(1.0, 0.0);
@@ -346,7 +367,7 @@ pub fn prox_search<'a>(
         let z_root = br.z_b;
         let n_iter = br.n_iter;
 
-        let wv = nad_wave_hom(bp, z_root.to_cplx(), id_in[i], tap)?;
+        let wv = nad_wave_hom_st(bp, &st_for(z_root.to_cplx()), id_in[i], tap)?;
         let md = Mode::new(wv)?;
         let chi =
             md.wave.discrim.abs() / ExtR::max(discrim_a.abs(), discrim_b.abs());

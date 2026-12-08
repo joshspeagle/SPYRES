@@ -532,7 +532,8 @@ impl BinarySystem {
     /// Dispatches `get_jdot` (`binary/private/binary_jdot.f90:33-93`) for a
     /// live binary step with `use_other_jdot_*` and `use_other_extra_jdot` hooks.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn get_jdot_for_step(
+    #[doc(hidden)]
+    pub fn get_jdot_for_step(
         &mut self,
         extras: &mut dyn BinaryExtras,
         m_d_new: f64,

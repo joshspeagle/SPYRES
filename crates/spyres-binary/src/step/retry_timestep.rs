@@ -428,7 +428,8 @@ impl BinarySystem {
     /// evolved stars' `dt_next` at the binary limit, records
     /// `dt_why_str_binary` (`dt_why_str(Tlim_binary)`), sets `why_tlim` /
     /// `why_tlim_neg_x`, and applies `dt_reduction_factor_for_j` when flagged.
-    pub(crate) fn set_star_timesteps(&mut self) {
+    #[doc(hidden)]
+    pub fn set_star_timesteps(&mut self) {
         let mut dt_min = 1.0e99_f64;
         if self.donor.dt_next < dt_min {
             dt_min = self.donor.dt_next;

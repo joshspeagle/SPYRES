@@ -37,7 +37,7 @@ pub fn interpolate_l0_inertia(
         // `astero_support.f90:706-707`: `inertia = 0; if (nl(0) == 0) return`.
         return 0.0;
     }
-    if n == 1 || freq <= l0_freqs[0] {
+    if freq <= l0_freqs[0] {
         return l0_inertias[0];
     }
     if freq >= l0_freqs[n - 1] {
@@ -51,7 +51,8 @@ pub fn interpolate_l0_inertia(
             return alfa * l0_inertias[i] + beta * l0_inertias[i - 1];
         }
     }
-    l0_inertias[n - 1]
+    // `astero_support.f90:706`: `inertia = 0` when `freq` is NaN and misses all comparisons.
+    0.0
 }
 
 /// Public wrapper matching `astero_interpolate_l0_inertia`
@@ -561,7 +562,8 @@ pub(crate) fn eval_kjeldsen_corr_with_solar(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn eval_kjeldsen_corr_with_solar_and_all_obs(
+#[doc(hidden)]
+pub fn eval_kjeldsen_corr_with_solar_and_all_obs(
     l0_obs_freqs: &[f64],
     l0_model_freqs: &[f64],
     l0_inertias: &[f64],
@@ -867,8 +869,7 @@ pub fn power_law_dual(
     freq: f64,
     numax: f64,
 ) -> DualOrder1<2> {
-    let ratio = DualOrder1::<2>::constant(freq / numax);
-    a_ad * ratio.pow(b_ad)
+    a_ad * b_ad.rpow(freq / numax)
 }
 
 /// Evaluates `power_law(freq, freq_ref, a, b)` returning `(val, d/da, d/db)`
@@ -896,9 +897,8 @@ pub fn sonoi_dual(
     freq: f64,
     numax: f64,
 ) -> DualOrder1<2> {
-    let ratio = DualOrder1::<2>::constant(freq / numax);
     let one = DualOrder1::<2>::constant(1.0);
-    a_ad * numax * (one - one / (one + ratio.pow(b_ad)))
+    a_ad * numax * (one - one / (one + b_ad.rpow(freq / numax)))
 }
 
 /// Evaluates `sonoi(freq, freq_ref, a, b)` returning `(val, d/da, d/db)`

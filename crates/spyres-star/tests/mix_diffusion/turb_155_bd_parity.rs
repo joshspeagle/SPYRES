@@ -503,11 +503,11 @@ fn test_semiconvection_langer85_0_ulp_scalar_and_ad() {
         assert_dual1_mesa("sc_langer85", "D", out_l85.d);
 
         // Edge case: alpha_sc = 0 and gradr == gradL (0/0 => NaN diffusivity)
-        // must return Ok with NaN D so the caller's !is_finite() guard resets.
-        // Departure: MESA 26.4.1 does not take the `D%val <= 0` early return
-        // for NaN and reports `mixing_type = 3` (semiconvective) with NaN
-        // `conv_vel` (case `sc_langer85_alpha0_gradr_eq_gradl` of the TSV);
-        // SPYRES returns `NoMixing` here.
+        // matches MESA 26.4.1 verbatim (`turb/private/semiconvection.f90:81`):
+        // Fortran `if (D%val <= 0) return` is false for NaN, so it proceeds
+        // and sets `SemiconvectiveMixing` with NaN `D` and `conv_vel` while
+        // assigning `gradT` / `Y_face` (case `sc_langer85_alpha0_gradr_eq_gradl`
+        // of the TSV; star callers reset `!is_finite()` `D` downstream).
         let inputs_eq_sc = SemiconvectionInputs {
             gradr: gradl,
             ..inputs_ad
@@ -518,9 +518,22 @@ fn test_semiconvection_langer85_0_ulp_scalar_and_ad() {
         };
         let out_alpha0 = set_semiconvection(&params_alpha0, &inputs_eq_sc)
             .expect("sc alpha_sc=0 eq must not Err");
-        assert_eq!(out_alpha0.mixing_type, MixingType::NoMixing);
+        assert_eq!(out_alpha0.mixing_type, MixingType::SemiconvectiveMixing);
+        assert_dual1_mesa(
+            "sc_langer85_alpha0_gradr_eq_gradl",
+            "gradT",
+            out_alpha0.grad_t,
+        );
+        assert_dual1_mesa(
+            "sc_langer85_alpha0_gradr_eq_gradl",
+            "Y_face",
+            out_alpha0.y_face,
+        );
         assert!(out_alpha0.d.val.is_nan());
         assert!(mesa("sc_langer85_alpha0_gradr_eq_gradl", "D", "val").is_nan());
+        assert!(out_alpha0.conv_vel.val.is_nan());
+        assert!(mesa("sc_langer85_alpha0_gradr_eq_gradl", "conv_vel", "val")
+            .is_nan());
     });
 }
 

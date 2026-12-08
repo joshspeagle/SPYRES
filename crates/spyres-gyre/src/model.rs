@@ -985,7 +985,8 @@ impl EvolModel {
     }
 
     /// `T(pt)` (`evol_model_m.fypp:596-610`); `x**0.25` is the intrinsic
-    /// real power.
+    /// real power, which `evol_model_m.o` (`__evol_model_m_MOD_t`) compiles
+    /// to a tail call of the host libm `pow` (glibc 2.39), not CRMATH.
     ///
     /// # Errors
     ///
@@ -993,7 +994,10 @@ impl EvolModel {
     pub fn t(&self, pt: Point, k: &GyreConstants) -> Result<f64, GyreError> {
         let beta_rad = self.coeff(idx::BETA_RAD, pt)?;
         let p = self.p(pt, k)?;
-        Ok(spyres_math::pow(3.0 * beta_rad * p / k.a_radiation, 0.25))
+        Ok(spyres_math::libm_pow(
+            3.0 * beta_rad * p / k.a_radiation,
+            0.25,
+        ))
     }
 
     /// `is_vacuum(pt)` (`evol_model_m.fypp:634-650`).
