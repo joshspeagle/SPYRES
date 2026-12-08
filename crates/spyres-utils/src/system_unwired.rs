@@ -46,10 +46,11 @@ pub fn is_dir(folder: &str) -> bool {
 
 /// Create `folder` and any missing parent directories
 /// (`mkdir_p` in `utils/private/utils_system.f90:77-82`,
-/// `utils/private/utils_c_system.c:57-91`).
+/// `utils/private/utils_c_system.c:45-91`).
 ///
-/// Returns `0` on success (or if `folder` is already a directory) and `-1` if
-/// `folder` exceeds `4095` bytes or directory creation fails.
+/// Returns `0` on success (or if `folder` already exists — `c_mkdir` treats
+/// `errno == EEXIST` as success at `utils/private/utils_c_system.c:46-52`) and
+/// `-1` if `folder` is empty, `>= 4096` bytes, or directory creation fails.
 #[must_use]
 pub fn mkdir_p(folder: &str) -> i32 {
     if is_dir(folder) {
@@ -59,10 +60,10 @@ pub fn mkdir_p(folder: &str) -> i32 {
     if path.is_empty() || path.len() >= PATHLEN {
         return -1;
     }
-    if fs::create_dir_all(path).is_ok() {
-        SUCCESS
-    } else {
-        -1
+    match fs::create_dir_all(path) {
+        Ok(()) => SUCCESS,
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => SUCCESS,
+        Err(_) => -1,
     }
 }
 
