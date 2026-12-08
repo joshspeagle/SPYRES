@@ -258,6 +258,7 @@ dict_step	direct_ins	8	ins	F	0	80	6E6F64655F38
 dict_step	direct_ins	9	ins	T	0	999	6E6F64655F34
 dict_enter_hash	direct_ins	8	12
 dict_hashed	direct_ins	T	999	6E6F64655F34
+dict_unhashed	wrap_def	T	333	777261705F6B31
 idict_hash	ihk_1	1	0	0	1
 idict_hash	ihk_2	1	0	1	1
 idict_hash	ihk_3	1	1	0	1
@@ -481,6 +482,7 @@ idict_step	direct_ins	8	ins	F	0	24	-8	88
 idict_step	direct_ins	9	ins	T	0	12	-4	888
 idict_enter_hash	direct_ins	8	24
 idict_hashed	direct_ins	T	12	-4	888
+idict_unhashed	wrap_def	T	7	14	333
 nan_sp_pred	sp_1	00000000	F	F	F	F	F	F
 nan_sp_pred	sp_2	80000000	F	F	F	F	F	F
 nan_sp_pred	sp_3	00000001	F	F	F	F	F	F

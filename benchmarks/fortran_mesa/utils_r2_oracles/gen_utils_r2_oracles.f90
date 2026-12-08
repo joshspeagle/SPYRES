@@ -310,6 +310,16 @@ contains
       write(u, '(A,A,A,A,L1,A,I0,A,A)') &
          'dict_hashed', char(9), 'direct_ins', char(9), ierr == 0, char(9), val, char(9), trim(khex)
       call do_integer_dict_free(d)
+
+      nullify(d)
+      call integer_dict_define(d, 'wrap_k1', 111, ierr)
+      call integer_dict_define(d, 'wrap_k2', 222, ierr)
+      call integer_dict_define(d, 'wrap_k1', 333, ierr)
+      call do_integer_dict_lookup(d, 'wrap_k1', val, ierr)
+      call bytes_to_hex('wrap_k1', khex)
+      write(u, '(A,A,A,A,L1,A,I0,A,A)') &
+         'dict_unhashed', char(9), 'wrap_def', char(9), ierr == 0, char(9), val, char(9), trim(khex)
+      call do_integer_dict_free(d)
    end subroutine emit_dict_avl_suite
 
    subroutine run_dict_case(u, cid, ins_keys, nins, probe_keys, nprobe)
@@ -472,6 +482,15 @@ contains
       call do_integer_idict_lookup(id, 12, -4, val, ierr)
       write(u, '(A,A,A,A,L1,A,I0,A,I0,A,I0)') &
          'idict_hashed', char(9), 'direct_ins', char(9), ierr == 0, char(9), 12, char(9), -4, char(9), val
+      call do_integer_idict_free(id)
+      nullify(id)
+
+      call integer_idict_define(id, 7, 14, 111, ierr)
+      call integer_idict_define(id, 8, 16, 222, ierr)
+      call integer_idict_define(id, 7, 14, 333, ierr)
+      call do_integer_idict_lookup(id, 7, 14, val, ierr)
+      write(u, '(A,A,A,A,L1,A,I0,A,I0,A,I0)') &
+         'idict_unhashed', char(9), 'wrap_def', char(9), ierr == 0, char(9), 7, char(9), 14, char(9), val
       call do_integer_idict_free(id)
       nullify(id)
    end subroutine emit_idict_avl_suite

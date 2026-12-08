@@ -332,6 +332,14 @@ fn dispatch_dict_cases(cases: &BTreeMap<String, DictCase>) {
             }
         } else if cid == "direct_ins" {
             verify_dict_direct_case(case);
+        } else if cid == "wrap_def" {
+            let mut idict = IntegerDict::new();
+            idict.define("wrap_k1", 111);
+            idict.define("wrap_k2", 222);
+            idict.define("wrap_k1", 333);
+            for &(exp_found, exp_val, ref key) in &case.unhashed {
+                assert_eq!(idict.lookup(key), exp_found.then_some(exp_val));
+            }
         } else {
             verify_dict_rot_case(cid, case);
         }
@@ -654,6 +662,14 @@ fn dispatch_idict_cases(cases: &BTreeMap<String, IdictCase>) {
             }
         } else if cid == "direct_ins" {
             verify_idict_direct_case(case);
+        } else if cid == "wrap_def" {
+            let mut idict = IntegerIdict::new();
+            idict.define(7, 14, 111);
+            idict.define(8, 16, 222);
+            idict.define(7, 14, 333);
+            for &(exp_found, k1, k2, exp_val) in &case.unhashed {
+                assert_eq!(idict.lookup(k1, k2), exp_found.then_some(exp_val));
+            }
         } else {
             verify_idict_rot_case(cid, case);
         }
@@ -1380,7 +1396,7 @@ fn test_mesa_26_4_1_utils_r2_oracles_exact() {
         .lines()
         .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
         .collect();
-    assert_eq!(rows.len(), 996, "expected exact 996 oracle data rows");
+    assert_eq!(rows.len(), 998, "expected exact 998 oracle data rows");
     let mut consumed = vec![false; rows.len()];
 
     verify_dict_suite(&rows, &mut consumed);

@@ -48,10 +48,10 @@ $(BIN): gen_utils_r2_oracles.f90
 	$(FC) $(ORACLE_FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_utils_r2_oracles.f90 $(MESA_LIBS) -o $@
 
 generate: $(BIN)
-	@mkdir -p $(BUILD_DIR)/fs_sandbox $(BUILD_DIR)/sdk_fake/bin $(BUILD_DIR)/sdk_quoted/bin
-	@printf '#!/bin/sh\n# 2\n# 3\n# 4\necho "x86_64-linux-26.6.1"\n' > $(BUILD_DIR)/sdk_fake/bin/mesasdk_version
-	@printf '#!/bin/sh\n# 2\n# 3\n# 4\necho "  x86-64""linux""-26.6.1  "\n' > $(BUILD_DIR)/sdk_quoted/bin/mesasdk_version
 	@bash -c 'set -e; \
+	  mkdir -p $(BUILD_DIR)/fs_sandbox $(BUILD_DIR)/sdk_fake/bin $(BUILD_DIR)/sdk_quoted/bin; \
+	  printf "%s\n" "#!/bin/sh" "# 2" "# 3" "# 4" "echo \"x86_64-linux-26.6.1\"" > $(BUILD_DIR)/sdk_fake/bin/mesasdk_version; \
+	  printf "%s\n" "#!/bin/sh" "# 2" "# 3" "# 4" "echo \"  x86-64\"\"linux\"\"-26.6.1  \"" > $(BUILD_DIR)/sdk_quoted/bin/mesasdk_version; \
 	  OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" $(BIN) main "$(OUT)"; \
 	  env -u MESASDK_VERSION -u MESASDK_ROOT $(BIN) sdk sdk_missing_both "$(OUT)"; \
 	  env -u MESASDK_ROOT MESASDK_VERSION="env_fallback_ver" $(BIN) sdk sdk_env_only "$(OUT)"; \
