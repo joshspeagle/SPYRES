@@ -1291,7 +1291,7 @@ fn set_no_mixing_face(
 
 /// Evaluates implicit superadiabaticity reduction (`set_superad_reduction` in
 /// `star/private/turb_support.f90:448-509`).
-pub(crate) fn eval_superad_reduction(
+pub fn eval_superad_reduction(
     mw: &crate::controls::mix_wind::MixWindControls,
     t_f: StarAdOrder1,
     p_f: StarAdOrder1,
@@ -1725,9 +1725,9 @@ pub(crate) fn set_scale_height(model: &mut StarModel) {
 ///
 /// # Errors
 /// Returns [`StarError`] if an installed `other_cgrav` hook is combined with
-/// `rotation_flag` or `RSP_flag` (see [`check_other_cgrav_step_call_points`]),
+/// `rotation_flag` or `RSP_flag` (see `check_other_cgrav_step_call_points`),
 /// or if the hook fails.
-fn set_cgrav(model: &mut StarModel) -> Result<(), StarError> {
+pub fn set_cgrav(model: &mut StarModel) -> Result<(), StarError> {
     if model.controls.use_other_cgrav {
         check_other_cgrav_step_call_points(model)?;
         if let Some(hook) = model.aux.other_cgrav.clone() {
@@ -1929,7 +1929,7 @@ pub fn set_final_vars(model: &mut StarModel) -> Result<(), StarError> {
 ///
 /// # Errors
 /// Returns the [`StarError`] of [`set_hydro_vars`] or `other_momentum`.
-pub(crate) fn set_vars(model: &mut StarModel) -> Result<(), StarError> {
+pub fn set_vars(model: &mut StarModel) -> Result<(), StarError> {
     update_vars_with_skips(
         model,
         SetHydroVarsSkips {
@@ -2150,11 +2150,8 @@ pub(crate) fn set_hydro_vars_with_skips(
         crate::hydro::eqns::check_start_of_step_arrays(model)?;
         crate::rsp::rsp2_ad::update_rsp2_vars_ad(model);
     }
-    // `set_vars` does not evaluate `eps_grav`; the energy equation does
-    // (`star/private/hydro_vars.f90`, `star/private/hydro_energy.f90:389-418`).
-    if model.controls.u_flag {
-        crate::hydro::riemann_ad::do_uface_and_pface(model)?;
-    }
+    // `set_vars` does not evaluate `eps_grav` (`hydro_energy.f90:389-418`) or
+    // `do_uface_and_Pface` (`hydro_eqns.f90:86`, `eval_equ_for_solver`).
     Ok(())
 }
 

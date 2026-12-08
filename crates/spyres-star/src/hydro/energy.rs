@@ -153,15 +153,57 @@ pub fn setup_dl_dm(model: &StarModel, k: usize) -> StarAdOrder1 {
     (lum_00 - lum_p1) / model.dm[k]
 }
 
+/// Resolves `(dE_dRho_for_partials, Cv_for_partials)` for zone `k`: prefers
+/// the latched EOS stores populated by `store_eos_for_cell`
+/// (`star/private/micro.f90:499-500`) so `s% dE_dRho_for_partials(k) * s% rho(k)`
+/// and `s% Cv_for_partials(k) * s% T(k)` track updated `rho`/`T` when
+/// `eval_equations` runs with `need_to_setvars == false`, while returning `0.0`
+/// if `eos_d_dlnd`/`eos_d_dlnt` were zeroed (e.g. frozen microphysics tests)
+/// and falling back to `eos_d_dlnd[k][I_LN_E] * e / rho` for synthetic
+/// unit-test models that omit `aux.de_drho_for_partials` /
+/// `aux.cv_for_partials`.
+#[must_use]
+pub(crate) fn resolved_e_partials(
+    model: &StarModel,
+    k: usize,
+    e: f64,
+) -> (f64, f64) {
+    let d_lne_dlnd = model.eos_d_dlnd[k][I_LN_E];
+    let de_drho = if d_lne_dlnd == 0.0 {
+        0.0
+    } else {
+        model
+            .aux
+            .de_drho_for_partials
+            .get(k)
+            .copied()
+            .filter(|&v| v != 0.0)
+            .unwrap_or_else(|| d_lne_dlnd * e / model.rho[k])
+    };
+    let d_lne_dlnt = model.eos_d_dlnt[k][I_LN_E];
+    let cv = if d_lne_dlnt == 0.0 {
+        0.0
+    } else {
+        model
+            .aux
+            .cv_for_partials
+            .get(k)
+            .copied()
+            .filter(|&v| v != 0.0)
+            .unwrap_or_else(|| d_lne_dlnt * e / model.t[k])
+    };
+    (de_drho, cv)
+}
+
 /// `wrap_e_00` (`star/private/auto_diff_support.f90:528-536`): `energy(k)`
 /// with `lnd` and `lnT` partials `dE_dRho_for_partials*rho` and
 /// `Cv_for_partials*T`, where `dE_dRho_for_partials = d_dlnd(i_lnE)*energy/rho`
 /// and `Cv_for_partials = d_dlnT(i_lnE)*energy/T`
 /// (`star/private/micro.f90:499-500`).
-fn wrap_e_cell_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn wrap_e_cell_00(model: &StarModel, k: usize) -> StarAdOrder1 {
     let e = model.energy[k];
-    let de_drho_for_partials = model.eos_d_dlnd[k][I_LN_E] * e / model.rho[k];
-    let cv_for_partials = model.eos_d_dlnt[k][I_LN_E] * e / model.t[k];
+    let (de_drho_for_partials, cv_for_partials) =
+        resolved_e_partials(model, k, e);
     let mut out = StarAdOrder1::constant(e);
     out.d1[I_LND_00] = de_drho_for_partials * model.rho[k];
     out.d1[I_LNT_00] = cv_for_partials * model.t[k];
@@ -501,8 +543,8 @@ pub fn eps_grav_form(model: &StarModel) -> bool {
 /// `Cv_for_partials = d_dlnT(i_lnE)*energy/T` (`star/private/micro.f90:499-500`).
 fn setup_de_dt(model: &StarModel, k: usize, dt: f64) -> StarAdOrder1 {
     let e = model.energy[k];
-    let de_drho_for_partials = model.eos_d_dlnd[k][I_LN_E] * e / model.rho[k];
-    let cv_for_partials = model.eos_d_dlnt[k][I_LN_E] * e / model.t[k];
+    let (de_drho_for_partials, cv_for_partials) =
+        resolved_e_partials(model, k, e);
     let mut de_dt = StarAdOrder1::constant((e - model.energy_start[k]) / dt);
     de_dt.d1[I_LND_00] = de_drho_for_partials * model.rho[k] / dt;
     de_dt.d1[I_LNT_00] = cv_for_partials * model.t[k] / dt;
@@ -562,7 +604,7 @@ pub fn fdotv_drag_energy_value(model: &StarModel, k: usize) -> f64 {
 /// Checks a single composition Jacobian contribution in `get1_energy_eqn`
 /// (`check_dequ` in `star/private/hydro_energy.f90:534-548` with
 /// `checking = .true.` at `:476`).
-fn check_dequ(
+pub fn check_dequ(
     model: &StarModel,
     k: usize,
     dequ: f64,

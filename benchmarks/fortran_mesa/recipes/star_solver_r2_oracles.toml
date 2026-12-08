@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1573).
+
+schema_version = 1
+
+[recipe]
+id = "star_solver_r2_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for star__solver (auto_diff_support, atm_support, brunt, eos_support, ionization_potentials, kap_support, micro, mod_typical_charge, net, neu, tdc_hydro, tdc_hydro_support, hydro_vars, turb_support, hydro_*, star_bcyclic, solver_support, star_solver)."
+modules = ["star"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/star_solver_r2_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/star_solver_r2_oracles/Makefile",
+  "benchmarks/fortran_mesa/star_solver_r2_oracles/gen_star_solver_r2_oracles.f90",
+  "benchmarks/fortran_mesa/star_solver_r2_oracles/README.md",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESA_DIR:+${MESASDK_ROOT}}\" all generate clean",
+]
+outputs = [
+  "benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv",
+]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

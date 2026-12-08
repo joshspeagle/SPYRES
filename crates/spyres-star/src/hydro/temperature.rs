@@ -209,7 +209,7 @@ fn try_do1_gradt_eqn(
 /// Evaluates the radiation-pressure gradient temperature equation with optional
 /// Levermore & Pomraning (1981) flux limiting at interior face `k >= 1`
 /// (`do1_alt_dlnT_dm_eqn` in `star/private/hydro_temperature.f90:37-155`).
-fn try_do1_alt_dlnt_dm_eqn(
+pub fn try_do1_alt_dlnt_dm_eqn(
     model: &StarModel,
     k: usize,
     sys: &mut HenyeySystem,

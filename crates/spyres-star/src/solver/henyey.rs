@@ -57,7 +57,7 @@ const TOL_MSG: [&str; 15] = [
 /// Builds the active failure description matching `get_message`
 /// (`star/private/star_solver.f90:173-187, 678-690`).
 #[allow(clippy::too_many_arguments)]
-fn get_message(
+pub fn get_message(
     correction_norm: f64,
     tol_cn: f64,
     max_abs_correction: f64,
@@ -90,7 +90,7 @@ fn get_message(
 
 /// Records `model.retry_message` when unset and returns the `oops` diagnostic
 /// (`star/private/star_solver.f90:701-709`).
-fn oops(model: &mut StarModel, msg: &str) -> String {
+pub fn oops(model: &mut StarModel, msg: &str) -> String {
     let full_msg = format!("{} -- give up", msg.trim());
     if model.retry_message.trim().is_empty() {
         model.retry_message = format!("{full_msg} in solver");
@@ -102,7 +102,7 @@ fn oops(model: &mut StarModel, msg: &str) -> String {
 /// `other_after_solver_setmatrix` (`do_equations` in
 /// `star/private/star_solver.f90:712-719`, `eval_equations` in
 /// `star/private/solver_support.f90:141-163`).
-fn do_solver_equations(
+pub fn do_solver_equations(
     model: &mut StarModel,
     include_chem: bool,
     sys: &mut HenyeySystem,
@@ -256,8 +256,10 @@ fn build_xh_start_buffer(model: &StarModel) -> Vec<f64> {
     buf
 }
 
+/// Computes `0.5 * sum(equ^2)` matching `eval_f` (`star/private/star_solver.f90:1901-1909`).
+#[must_use]
 #[inline]
-fn eval_f(nvar: usize, nz: usize, equ: &[f64]) -> f64 {
+pub fn eval_f(nvar: usize, nz: usize, equ: &[f64]) -> f64 {
     let mut sum_sq = 0.0_f64;
     for k in 0..nz {
         let base = k * nvar;
@@ -273,7 +275,7 @@ fn eval_f(nvar: usize, nz: usize, equ: &[f64]) -> f64 {
 /// per-variable radial dot products matching `eval_slope`
 /// (`star/private/star_solver.f90:1911-1919`).
 #[inline]
-fn eval_slope(nvar: usize, nz: usize, grad_f: &[f64], soln: &[f64]) -> f64 {
+pub fn eval_slope(nvar: usize, nz: usize, grad_f: &[f64], soln: &[f64]) -> f64 {
     let mut slope = 0.0_f64;
     for i in 0..nvar {
         let mut dot_i = 0.0_f64;
@@ -313,7 +315,7 @@ fn eval_slope(nvar: usize, nz: usize, grad_f: &[f64], soln: &[f64]) -> f64 {
 ///     The next trial coefficient,
 ///     `max(tmplam, alam_factor * alam, min_corr_coeff)`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn next_line_search_alam(
+pub fn next_line_search_alam(
     first_time: bool,
     slope: f64,
     f: f64,
@@ -359,8 +361,10 @@ pub(crate) fn next_line_search_alam(
     f_max_mesa(f_max_mesa(alam * alam_factor, min_corr_coeff), tmplam)
 }
 
+/// Applies damped step `coeff * x_scale * soln` to `solver_dx` (`apply_coeff` in
+/// `star/private/star_solver.f90:944-969`).
 #[inline]
-fn apply_coeff(
+pub fn apply_coeff(
     nvar: usize,
     nz: usize,
     dxsave: &[f64],
