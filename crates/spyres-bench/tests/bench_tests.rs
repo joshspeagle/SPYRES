@@ -10,7 +10,7 @@ use spyres_bench::{
     run_all_chem_colors_benchmarks, run_all_eos_benchmarks,
     run_all_kap_net_atm_benchmarks, run_all_micro_solver_benchmarks,
     run_all_pulse_binary_astero_benchmarks, run_all_star_benchmarks,
-    BenchRecord,
+    try_bench_atm_table, try_bench_ion_fe56, BenchRecord,
 };
 
 /// `SPYRES` regression snapshots for $N_{\mathrm{zones}} = 8$ across all six
@@ -244,4 +244,30 @@ fn test_pulse_binary_astero_four_stage_benchmarks_match_snapshots() {
         &records,
         &PULSE_BINARY_ASTERO_REGRESSION_SNAPSHOTS_N8,
     );
+}
+
+#[test]
+fn test_fallible_bench_returns_explicit_error_on_interior_knots_1410() {
+    let err_ion = try_bench_ion_fe56(1024, 1, 1)
+        .expect_err("ion_fe56(1024) hits #1410 interior knot");
+    assert!(
+        err_ion
+            .to_string()
+            .contains("interp_evbicub_db passes the unset locals i, j"),
+        "unexpected ion_fe56(1024) error: {err_ion}"
+    );
+
+    for nz in [4, 1024] {
+        let err_atm = try_bench_atm_table(nz, 1, 1)
+            .expect_err("atm_table hits #1410 teff=6000 interior knot");
+        assert!(
+            err_atm
+                .to_string()
+                .contains("interp_evbicub_db passes the unset locals i, j"),
+            "unexpected atm_table({nz}) error: {err_atm}"
+        );
+    }
+
+    assert!(try_bench_ion_fe56(128, 1, 1).is_ok());
+    assert!(try_bench_atm_table(128, 1, 1).is_ok());
 }

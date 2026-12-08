@@ -26,7 +26,7 @@
 //!    $T_{\mathrm{eff}} \in [5200, 6400]\,\mathrm{K}$ at $M = M_\odot$ and
 //!    $Z = 0.0179$.
 
-use spyres_atm::{eval_table, ATM_TABLE_PHOTOSPHERE};
+use spyres_atm::{eval_table, AtmError, ATM_TABLE_PHOTOSPHERE};
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_const::{CLIGHT, CRAD, MSUN, PI, RSUN, STANDARD_CGRAV};
 use spyres_eos::{
@@ -382,14 +382,19 @@ pub fn bench_net_eval(
     rec
 }
 
-/// Benchmarks `ATM_TABLE_PHOTOSPHERE` surface boundary conditions (`atm_table`)
-/// across Stages 0..3 for `nz` radial zones.
-#[must_use]
-pub fn bench_atm_table(
+/// Fallible version of [`bench_atm_table`] that returns an explicit
+/// [`AtmError`] when any zone query hits an upstream-undefined condition
+/// (such as `#1410` exact interior-knot lookups on `ATM_TABLE_PHOTOSPHERE`)
+/// instead of panicking.
+///
+/// # Errors
+/// Returns [`AtmError`] if any zone fails `eval_table` (for example `#1410`
+/// interior-knot queries on non-uniform axes).
+pub fn try_bench_atm_table(
     nz: usize,
     n_warmup: usize,
     n_repeats: usize,
-) -> BenchRecord {
+) -> Result<BenchRecord, AtmError> {
     let denom = (nz.saturating_sub(1)).max(1) as f64;
     let mut l_vec = Vec::with_capacity(nz);
     let mut r_vec = Vec::with_capacity(nz);
@@ -404,6 +409,19 @@ pub fn bench_atm_table(
         r_vec.push(r);
         m_vec.push(MSUN);
         teff_vec.push(teff);
+    }
+
+    for k in 0..nz {
+        let _ = eval_table(
+            l_vec[k],
+            r_vec[k],
+            m_vec[k],
+            STANDARD_CGRAV,
+            ATM_TABLE_PHOTOSPHERE,
+            0.0179,
+            false,
+            teff_vec[k],
+        )?;
     }
 
     let eval_k = |k: usize| -> [f64; 8] {
@@ -429,7 +447,6 @@ pub fn bench_atm_table(
             out.dln_p_dln_m,
         ]
     };
-    let _ = eval_k(0);
 
     let mut rec = bench_zone_fn::<8, _, _>(
         "atm_table",
@@ -440,7 +457,18 @@ pub fn bench_atm_table(
         eval_k,
     );
     rec.checksum = (0..nz).map(|k| eval_k(k)[4]).sum();
-    rec
+    Ok(rec)
+}
+
+/// Benchmarks `ATM_TABLE_PHOTOSPHERE` surface boundary conditions (`atm_table`)
+/// across Stages 0..3 for `nz` radial zones.
+#[must_use]
+pub fn bench_atm_table(
+    nz: usize,
+    n_warmup: usize,
+    n_repeats: usize,
+) -> BenchRecord {
+    try_bench_atm_table(nz, n_warmup, n_repeats).expect("valid eval_table")
 }
 
 /// Runs all five opacity, reaction-rate, network, and atmosphere benchmark

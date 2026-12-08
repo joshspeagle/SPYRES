@@ -52,7 +52,7 @@ use spyres_math::{cospi, exp10, sinpi};
 
 pub use kernels_chem_colors::{
     bench_chem_comp, bench_colors_sed, bench_ion_4d, bench_ion_fe56,
-    run_all_chem_colors_benchmarks,
+    run_all_chem_colors_benchmarks, try_bench_ion_fe56,
 };
 pub use kernels_eos::{
     bench_eos_helm, bench_eos_ideal, bench_eos_pc, bench_eos_skye,
@@ -60,7 +60,7 @@ pub use kernels_eos::{
 };
 pub use kernels_kap_net_atm::{
     bench_atm_table, bench_eos_4d, bench_kap_fixed, bench_net_eval,
-    bench_rates_screen, run_all_kap_net_atm_benchmarks,
+    bench_rates_screen, run_all_kap_net_atm_benchmarks, try_bench_atm_table,
 };
 pub use kernels_micro::{bench_autodiff, bench_interp2d, bench_neu};
 pub use kernels_pulse_binary_astero::{
