@@ -9,6 +9,7 @@ use crate::fast_ops;
 use crate::glibc;
 use crate::mode::{is_strict, numerics_mode};
 use crate::pre_z::pre_z;
+use crate::sse_ops::f_max_mesa;
 
 /// Upstream MESA `MATH_BACKEND` constant (`math/public/math_lib_crmath.f90:34`).
 pub const MATH_BACKEND: &str = "CRMATH";
@@ -49,11 +50,17 @@ pub fn fma(a: f64, b: f64, c: f64) -> f64 {
 }
 
 /// Compute the domain-safe square root $\sqrt{\max(x, 0)}$ matching
-/// `math/public/math_lib_crmath.f90:118-125`.
+/// `math/public/math_lib_crmath.f90:118-125` (`gfortran` compiles
+/// `max(x, 0._dp)` to `maxsd (%rdi), %xmm0` before `sqrtsd`, keeping `-0.0`
+/// and quieting any NaN operand).
 #[must_use]
 #[inline]
 pub fn safe_sqrt(x: f64) -> f64 {
-    (if x < 0.0 { 0.0 } else { x }).sqrt()
+    if x.is_nan() {
+        f64::from_bits(x.to_bits() | 0x0008_0000_0000_0000)
+    } else {
+        f_max_mesa(0.0, x).sqrt()
+    }
 }
 
 /// Compute the domain-safe natural logarithm $\ln(\max(10^{-99}, x))$ matching
@@ -64,11 +71,7 @@ pub fn safe_log(x: f64) -> f64 {
     if !x.is_finite() {
         return SAFE_LOG_BAD_RETURN;
     }
-    log(if x < SAFE_LOG_FLOOR {
-        SAFE_LOG_FLOOR
-    } else {
-        x
-    })
+    log(f_max_mesa(x, SAFE_LOG_FLOOR))
 }
 
 /// Compute the domain-safe base-10 logarithm $\log_{10}(\max(10^{-99}, x))$
@@ -88,11 +91,7 @@ pub fn safe_log10(x: f64) -> f64 {
     if !x.is_finite() {
         return SAFE_LOG_BAD_RETURN;
     }
-    log10(if x < SAFE_LOG_FLOOR {
-        SAFE_LOG_FLOOR
-    } else {
-        x
-    })
+    log10(f_max_mesa(x, SAFE_LOG_FLOOR))
 }
 
 /// Evaluate `log_rz` unconditionally on the `Strict` (`CRMATH`) backend
@@ -285,6 +284,12 @@ pub fn try_powi_strict(x: f64, iy: i32) -> Result<f64, String> {
     }
     if x == 0.0_f64 {
         return Ok(0.0_f64);
+    }
+    // Under MESA's `-O2`, `pow_x = 1._dp; do i = 1, ABS(iy): pow_x = pow_x * x`
+    // (`math/public/math_lib_crmath.f90:207-211`) peels the first odd factor as
+    // `pow_x = x` without `1.0 * x`, preserving signaling NaNs when `iy == 1`.
+    if iy == 1 {
+        return Ok(x);
     }
     let n = iy.unsigned_abs();
     let mut pow_x = 1.0_f64;

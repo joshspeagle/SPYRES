@@ -8,7 +8,7 @@ upstream_lines = 107
 upstream_sha256 = "29c81a39cd4fe4aa2770b3dcc8c47b6cc8ffb6f91e5dab7e5b1dcf4beca98691"
 status = "partial"
 spyres_files = ["crates/spyres-math/src/io.rs"]
-notes = "All 3 math_io formatting and parsing routines ported in io.rs."
+notes = "All 3 math_io formatting and parsing routines ported in io.rs and 0-ULP/exact oracle-verified in mesa_26_4_1_math_r2_oracles.tsv (including -fno-sign-zero and ROUND='COMPATIBLE' half-away-from-zero formatting); stays partial due to upstream unguarded empty/whitespace slice in math/private/math_io.f90:52-68 where Rust returns Ok(vec![])."
 
 [files.routine_map]
 "str_to_vector" = "crates/spyres-math/src/io.rs::str_to_vector"
@@ -22,7 +22,7 @@ upstream_lines = 143
 upstream_sha256 = "4308473cdc8fc41a06b2900495ef46dcd55949fd88c5d305591ddad364ace361"
 status = "partial"
 spyres_files = ["crates/spyres-math/src/scalar_ops.rs"]
-notes = "All 8 small integer power routines ported in scalar_ops.rs."
+notes = "All 8 small integer power routines ported in scalar_ops.rs and 0-ULP oracle-verified across finite, zero, subnormal, infinity, and NaN edges in mesa_26_4_1_math_r2_oracles.tsv; kept partial because generic Fortran interface aliases (powm1..pow8) are not inventory procedures."
 
 [files.routine_map]
 "powm1_" = "crates/spyres-math/src/scalar_ops.rs::powm1"
@@ -50,7 +50,7 @@ upstream_lines = 261
 upstream_sha256 = "bea7ce7d5bf7053f81707a653f9b14fa36687e0ffd2f7b288a5d95411d1c6a53"
 status = "partial"
 spyres_files = ["crates/spyres-math/src/scalar_ops.rs"]
-notes = "CRMATH scalar math ported in scalar_ops.rs; pow_i_ uses O(1) +/-1 handling and IEEE fixed-point/sign-alternation exit across |iy|<=i32::MAX (try_powi/try_powi_strict reject i32::MIN where Fortran ABS(iy) is signed overflow UB, #169); compared against MESA 26.4.1 IEEE-754 hex oracles in mesa_26_4_1_math_vectors.txt and mesa_26_4_1_powi_oracles.tsv (including |iy| > 2200 up to +/-i32::MAX); status = \"partial\" because i32::MIN ABS(iy) is deferred (#169) and generic Fortran interface dispatchers are not inventory procedures."
+notes = "CRMATH scalar math ported in scalar_ops.rs (`safe_sqrt`, `safe_log`, `safe_log10` match SSE2 maxsd operand rules and `pow_i_` handles `iy == 1` unrolling on sNaN); compared against MESA 26.4.1 IEEE-754 hex oracles in mesa_26_4_1_math_vectors.txt, mesa_26_4_1_powi_oracles.tsv (up to +/-i32::MAX), and mesa_26_4_1_math_r2_oracles.tsv; status = \"partial\" because i32::MIN ABS(iy) is deferred (#169) and generic Fortran interface dispatchers are not inventory procedures."
 
 [files.routine_map]
 "math_init" = "crates/spyres-math/src/scalar_ops.rs::math_init"
@@ -95,7 +95,7 @@ upstream_lines = 52
 upstream_sha256 = "c0bd4e24452e1ce9a53496c1fbfa8eae9908765463f8959226b57f6dc84772ce"
 status = "partial"
 spyres_files = ["crates/spyres-math/src/pre_z.rs"]
-notes = "precompute_some_zs ported as build_pre_z_table in pre_z.rs."
+notes = "precompute_some_zs ported via build_pre_z_table / pre_z in pre_z.rs and all 1..=1000 entries (33 fields each) 0-ULP oracle-verified in mesa_26_4_1_math_r2_oracles.tsv; status stays partial per unchanged source guard."
 
 [files.routine_map]
-"precompute_some_zs" = "crates/spyres-math/src/pre_z.rs::build_pre_z_table"
+"precompute_some_zs" = "crates/spyres-math/src/pre_z.rs::pre_z"
