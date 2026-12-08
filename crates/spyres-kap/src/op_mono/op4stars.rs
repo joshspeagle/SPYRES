@@ -1104,7 +1104,7 @@ fn read_radacc(
 /// `UMIN` and `UMAX` here are host-associated with `op_def`'s module
 /// variables (IMESH declares neither), so IMESH sets them, to the values
 /// `op_dload` has just given them (`op_load.f:176-177`).
-fn imesh(d: &mut Op4Stars) -> Result<(), OpMonoError> {
+pub fn imesh(d: &mut Op4Stars) -> Result<(), OpMonoError> {
     let ntot = usize::try_from(d.ntotv).unwrap_or(0);
     d.umin = d.umesh[0];
     d.umax = d.umesh[ntot - 1];
@@ -1166,9 +1166,14 @@ fn imesh(d: &mut Op4Stars) -> Result<(), OpMonoError> {
 }
 
 impl Op4Stars {
-    /// Every array allocated and zero, as the allocation at `op_load.f:72-76`
-    /// and static storage leave them.
-    fn zeroed(path: &Path) -> Self {
+    /// Construct an allocated zeroed [`Op4Stars`] with custom `yy2` and `nx`/`yx` lengths
+    /// (for lightweight non-bundle OP tests without allocating 1.35 GB).
+    #[must_use]
+    pub fn with_table_sizes(
+        path: &Path,
+        yy2_len: usize,
+        nx_len: usize,
+    ) -> Self {
         Self {
             path: path.to_path_buf(),
             ntotv: 0,
@@ -1204,10 +1209,16 @@ impl Op4Stars {
             kp2: vec![0; N3],
             kp3: vec![0; N3],
             npp: vec![0; N3],
-            yy2: vec![0.0; YY2_LEN],
-            nx: vec![0; NX_LEN],
-            yx: vec![0.0; NX_LEN],
+            yy2: vec![0.0; yy2_len],
+            nx: vec![0; nx_len],
+            yx: vec![0.0; nx_len],
         }
+    }
+
+    /// Every array allocated and zero, as the allocation at `op_load.f:72-76`
+    /// and static storage leave them.
+    fn zeroed(path: &Path) -> Self {
+        Self::with_table_sizes(path, YY2_LEN, NX_LEN)
     }
 }
 

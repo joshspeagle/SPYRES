@@ -1,0 +1,7 @@
+&kap
+  cubic_interpolation_in_Z = .true.
+  kap_ctrl(2) = -0.5d0
+  kap_integer_ctrl(3) = -4
+  kap_logical_ctrl(2) = .true.
+  kap_character_ctrl(2) = 'beta'
+/

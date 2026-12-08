@@ -234,21 +234,22 @@ fn unset_deferred(msg: &str, issue: &str) -> OpMonoError {
 }
 
 /// What `abund` of `op_radacc` returns (`op_radacc.f90:39-91`).
-struct AbundRad {
-    flmu: f32,
+pub struct AbundRad {
+    /// $\log_{10} \mu_{\mathrm{cgs}}$.
+    pub flmu: f32,
     /// `kzz(1:kk)`: 1-based mixture index of each selected element.
-    kzz: Vec<usize>,
+    pub kzz: Vec<usize>,
     /// `am1(1:kk)`: atomic mass of each selected element.
-    am1: Vec<f32>,
+    pub am1: Vec<f32>,
     /// `fmu1(1:kk)`, computed for Fortran parity (`abund`, `op_radacc.f90:82-87`);
     /// not used by radiative accelerations.
-    _fmu1: Vec<f32>,
+    pub(crate) _fmu1: Vec<f32>,
     /// `nkz(1:nel)`: 1-based OP element index of each mixture element.
-    nkz: [usize; IPE],
+    pub nkz: [usize; IPE],
 }
 
 /// `abund` (`kap/private/op_radacc.f90:39-91`).
-fn abund(
+pub fn abund(
     nel: usize,
     izz: &[i32; IPE],
     iz1: &[i32],
@@ -326,15 +327,15 @@ fn abund(
 }
 
 /// What `rd` of `op_radacc` leaves for `mix` and `ross`.
-struct Rd {
+pub struct Rd {
     /// `kp2` offset into `yy2` of `ff(:, n, i, j)`, as `[slot][n]`, with
     /// `slot = i + 4 j` (0-based).
-    off: Vec<Vec<usize>>,
+    pub off: Vec<Vec<usize>>,
     /// `rr(1:28, n, i, j)` as `[slot][m][n]`.
-    rr: Vec<[[f32; IPE]; 28]>,
+    pub rr: Vec<[[f32; IPE]; 28]>,
     /// `ta(1:ntot, k2, i, j)` as `[k2][slot][l]`; zero where `rd` does not
     /// write (`ta = 0.`, `:149`).
-    ta: Vec<Vec<Vec<f32>>>,
+    pub ta: Vec<Vec<Vec<f32>>>,
 }
 
 /// `rd` (`kap/private/op_radacc.f90:94-208`): the cross-section offsets,
@@ -346,7 +347,7 @@ struct Rd {
 /// deferred `#921`), so past `ntot` it is zero; [`super::hu::ff`] gives the
 /// filled points.
 #[allow(clippy::too_many_arguments, clippy::cast_precision_loss)]
-fn rd(
+pub fn rd(
     d: &Op4Stars,
     kk: usize,
     kzz: &[usize],
@@ -476,7 +477,7 @@ fn rd(
 /// `mix` (`kap/private/op_radacc.f90:210-231`): `rs(n, i, j) =
 /// dot_product(ff(n, 1:nel, i, j), fa(1:nel))` and the same for `rion`, as
 /// sequential `f32` sums from zero. Returns `rion` as `[slot][m]`.
-fn mix(
+pub fn mix(
     ntot: usize,
     nel: usize,
     fa: &[f32; IPE],
@@ -509,7 +510,8 @@ fn mix(
 /// `ross` (`kap/private/op_radacc.f90:233-272`): `rossl(i, j)` and
 /// `gaml(i, j, k2)`, as `[i][j]` and `[k2][i][j]`.
 #[allow(clippy::cast_possible_truncation)]
-fn ross(
+#[must_use]
+pub fn ross(
     kk: usize,
     flmu: f32,
     dv: f32,
@@ -551,7 +553,8 @@ fn ross(
 }
 
 /// `interp` (`kap/private/op_radacc.f90:274-308`): `g` and `f(1:kk)`.
-fn interp(
+#[must_use]
+pub fn interp(
     kk: usize,
     rossl: &[[f32; 4]; 4],
     gaml: &[[[f32; 4]; 4]],
