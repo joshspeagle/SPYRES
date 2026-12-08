@@ -326,9 +326,13 @@ impl ser::Serializer for NmlValueSerializer {
 
     fn serialize_bool(self, v: bool) -> Result<Self::Ok, Self::Error> {
         let s = if v { ".true." } else { ".false." };
+        // `get_star_job` / `get_control` (`star/private/star_job_ctrls_io.f90:
+        // 1711-1726`) return the gfortran namelist-written form, which spells
+        // logicals `T` / `F`.
+        let get = if v { "T" } else { "F" };
         Ok(Some(NmlCollected::One(NmlValue::Scalar {
             nml: String::from(s),
-            get: String::from(s),
+            get: String::from(get),
         })))
     }
 
@@ -649,7 +653,8 @@ fn format_control_value_pair(val: &ControlValue) -> (String, String) {
     match val {
         ControlValue::Logical(b) => {
             let s = if *b { ".true." } else { ".false." };
-            (String::from(s), String::from(s))
+            let get = if *b { "T" } else { "F" };
+            (String::from(s), String::from(get))
         }
         ControlValue::Integer(i) => {
             let s = i.to_string();
