@@ -345,3 +345,211 @@ def test_link_into_an_overlay_cache_is_refused(tmp_path: pathlib.Path) -> None:
     (run / "EXCOR7.bin").unlink()
     (run / "EXCOR7.bin").symlink_to(tmp_path / "private.bin")
     tool.check_links(run, overlay)
+
+
+def _prov_case(
+    path: pathlib.Path,
+    cid: str,
+    *,
+    overlay_dir: str,
+    cold: bool,
+    build_sha: str,
+    lines: list[int],
+) -> None:
+    body = {
+        "case_id": cid,
+        "status": "ok",
+        "caches_dir_started_empty": cold,
+        "provenance": {
+            "overlay_dir": overlay_dir,
+            "build_summary_sha256": build_sha,
+        },
+        "routines": {"f.f90:r": {"hit_lines": lines}},
+    }
+    path.write_text(json.dumps(body), encoding="utf-8")
+
+
+def test_load_census_merges_mixed_provenance_and_prefers_cold(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Mixed local/hosted dirs merge, prefer cold on overlap, no paths leak."""
+    tool = _tool()
+    hosted = tmp_path / "hosted"
+    local = tmp_path / "local"
+    hosted.mkdir()
+    local.mkdir()
+    _prov_case(
+        hosted / "a.json",
+        "s/a",
+        overlay_dir="/mnt/mesa-ci/gcov-overlay",
+        cold=True,
+        build_sha="hostedsha1234",
+        lines=[1, 2],
+    )
+    _prov_case(
+        local / "a.json",
+        "s/a",
+        overlay_dir="/tmp/mesa-gcov-overlay",
+        cold=False,
+        build_sha="localsha5678",
+        lines=[9],
+    )
+    _prov_case(
+        local / "b.json",
+        "s/b",
+        overlay_dir="/tmp/mesa-gcov-overlay",
+        cold=False,
+        build_sha="localsha5678",
+        lines=[3],
+    )
+    cen = tool.load_census([local, hosted])
+    assert cen["ids"] == ["s/a", "s/b"]
+    assert cen["taken"]["f.f90:r"] == {"1", "2", "3"}
+    assert cen["provenance_counts"] == [
+        {
+            "environment": "hosted",
+            "cache": "cold",
+            "build_summary_sha256": "hostedsha1234",
+            "cases": 1,
+        },
+        {
+            "environment": "local",
+            "cache": "warm",
+            "build_summary_sha256": "localsha5678",
+            "cases": 1,
+        },
+    ]
+    summary = tool.format_provenance_summary(cen)
+    assert "1 hosted/cold(hostedsha123)" in summary
+    assert "1 local/warm(localsha5678)" in summary
+
+    toml_text = tool.census_toml(cen, ["s/a", "s/b", "s/c"])
+    assert "/mnt/" not in toml_text and "/tmp/" not in toml_text
+    parsed = tomllib.loads(toml_text)
+    assert parsed["provenance"] == cen["provenance_counts"]
+    assert parsed["case"] == [
+        {
+            "id": "s/a",
+            "environment": "hosted",
+            "cache": "cold",
+            "build_summary_sha256": "hostedsha1234",
+        },
+        {
+            "id": "s/b",
+            "environment": "local",
+            "cache": "warm",
+            "build_summary_sha256": "localsha5678",
+        },
+    ]
+
+    repo = tmp_path / "repo"
+    (repo / _oracle_reach.REACH_RELDIR).mkdir(parents=True)
+    (repo / _oracle_reach.CENSUS_RELPATH).write_text(
+        toml_text, encoding="utf-8"
+    )
+    loaded = _oracle_reach.load_census(repo)
+    assert loaded["missing"] == ["s/c"]
+    assert loaded["provenance"] == cen["provenance_counts"]
+
+
+def test_generate_lines_preserves_mkdir_setup_and_strips_make_banner(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """_generate_lines keeps mkdir setup steps while dropping make banners."""
+    tool = _tool()
+    sample = "\n".join(
+        [
+            "make[1]: Entering directory '/tmp/src'",
+            "mkdir -p build/scratch_mesa/chem_data",
+            "build/gen_chem_oracles mesa_26_4_1_chem_oracles.tsv build/scratch",
+            "make: Leaving directory '/tmp/src'",
+        ]
+    )
+    monkeypatch.setattr(
+        tool.subprocess,
+        "run",
+        lambda *_a, **_kw: types.SimpleNamespace(stdout=sample),
+    )
+    lines = tool._generate_lines(tmp_path, ["MESA_DIR=/x"])
+    assert lines == [
+        "mkdir -p build/scratch_mesa/chem_data",
+        "build/gen_chem_oracles mesa_26_4_1_chem_oracles.tsv build/scratch",
+    ]
+
+
+def test_shared_routine_across_two_module_reports_merges_reach(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Two reach reports for one id merge sources and intersect unreached."""
+    _write_census(tmp_path)
+    ref1 = tmp_path / REF
+    ref2 = tmp_path / "benchmarks/fortran_mesa/eos/ref2.tsv"
+    ref1.parent.mkdir(parents=True, exist_ok=True)
+    ref2.parent.mkdir(parents=True, exist_ok=True)
+    ref1.write_text("r1\n", encoding="utf-8")
+    ref2.write_text("r2\n", encoding="utf-8")
+    d1 = hashlib.sha256(ref1.read_bytes()).hexdigest()
+    d2 = hashlib.sha256(ref2.read_bytes()).hexdigest()
+    rdir = tmp_path / _oracle_reach.REACH_RELDIR
+    (rdir / "m1.toml").write_text(
+        "\n".join(
+            [
+                "schema_version = 1",
+                "[census]",
+                "cases = 2",
+                f'case_set_sha256 = "{CENSUS_SHA}"',
+                "[[source]]",
+                f'reference = "{REF}"',
+                f'reference_sha256 = "{d1}"',
+                "[[routine]]",
+                f'id = "{ID1}"',
+                "case_taken_count = 3",
+                "unreached_count = 1",
+                "unreached = [10]",
+                f'sources = ["{REF}"]',
+                "unmeasured_sources = []",
+                "[[routine]]",
+                f'id = "{ID2}"',
+                "case_taken_count = 2",
+                "unreached_count = 1",
+                "unreached = [20]",
+                f'sources = ["{REF}"]',
+                "unmeasured_sources = []",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (rdir / "m2.toml").write_text(
+        "\n".join(
+            [
+                "schema_version = 1",
+                "[census]",
+                "cases = 2",
+                f'case_set_sha256 = "{CENSUS_SHA}"',
+                "[[source]]",
+                'reference = "benchmarks/fortran_mesa/eos/ref2.tsv"',
+                f'reference_sha256 = "{d2}"',
+                "[[routine]]",
+                f'id = "{ID1}"',
+                "case_taken_count = 3",
+                "unreached_count = 1",
+                "unreached = [11]",
+                'sources = ["benchmarks/fortran_mesa/eos/ref2.tsv"]',
+                "unmeasured_sources = []",
+                "[[routine]]",
+                f'id = "{ID2}"',
+                "case_taken_count = 2",
+                "unreached_count = 1",
+                "unreached = [20]",
+                'sources = ["benchmarks/fortran_mesa/eos/ref2.tsv"]',
+                "unmeasured_sources = []",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    refs_map = {
+        ID1: {REF, "benchmarks/fortran_mesa/eos/ref2.tsv"},
+        ID2: {REF, "benchmarks/fortran_mesa/eos/ref2.tsv"},
+    }
+    dem = _oracle_reach.demotions(tmp_path, {ID1, ID2}, lambda: refs_map)
+    assert dem == {ID2: "unreached"}

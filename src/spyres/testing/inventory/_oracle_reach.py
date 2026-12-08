@@ -75,11 +75,12 @@ def load_census(repo_root: pathlib.Path) -> dict[str, Any]:
             "measured": [],
             "measured_sha256": "",
             "missing": [],
+            "provenance": [],
         }
-    data: dict[str, Any] = tomllib.loads(path.read_text(encoding="utf-8"))[
-        "census"
-    ]
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    data: dict[str, Any] = dict(raw["census"])
     data["missing"] = sorted(set(data["target"]) - set(data["measured"]))
+    data["provenance"] = list(raw.get("provenance", ()))
     return data
 
 
@@ -112,46 +113,54 @@ def demotions(
         but the census it was judged against does not yet cover every case
         of the target set; the id is provisional until it does).
     """
-    entries: dict[str, dict[str, Any]] = {}
-    entry_census: dict[str, str] = {}
-    source_sha: dict[str, str] = {}
+    entries: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    source_shas: dict[str, set[str]] = {}
     for rep in load_reports(repo_root):
         for src in rep.get("source", []):
-            source_sha[src["reference"]] = src["reference_sha256"]
+            source_shas.setdefault(src["reference"], set()).add(
+                src["reference_sha256"]
+            )
+        csha = rep["census"]["case_set_sha256"]
         for ent in rep.get("routine", []):
-            entries[ent["id"]] = ent
-            entry_census[ent["id"]] = rep["census"]["case_set_sha256"]
+            entries.setdefault(ent["id"], []).append((csha, ent))
     census = load_census(repo_root)
     complete = census_complete(census)
     out: dict[str, str] = {}
     refs = exact_refs() if entries else {}
     for rid in sorted(exact_ids):
-        ent = entries.get(rid)
-        if ent is None:
+        items = entries.get(rid)
+        if not items:
             out[rid] = "missing"
             continue
-        measured = set(ent["sources"])
-        listed = measured | set(ent["unmeasured_sources"])
+        measured = set().union(*(e["sources"] for _, e in items))
+        unmeasured = set().union(*(e["unmeasured_sources"] for _, e in items))
+        listed = measured | unmeasured
         stale = listed != refs.get(rid, set())
-        stale = stale or entry_census[rid] != census["measured_sha256"]
+        stale = stale or any(
+            csha != census["measured_sha256"] for csha, _ in items
+        )
         for ref in measured:
             if ":" in ref:  # bundle member: pinned by the MESA tag, no file
                 continue
             path = repo_root / ref
             stale = stale or (
-                not path.is_file() or _sha(path) != source_sha.get(ref)
+                not path.is_file() or source_shas.get(ref) != {_sha(path)}
             )
         if stale:
             out[rid] = "stale"
         elif not measured:
             out[rid] = "unmeasured"
-        elif (
-            ent["unreached_count"] != len(ent["unreached"])
-            or ent["unreached_count"]
-        ):
-            out[rid] = "unreached"
-        elif not complete:
-            out[rid] = "census_incomplete"
+        else:
+            bad_count = any(
+                e["unreached_count"] != len(e["unreached"]) for _, e in items
+            )
+            unreached = set.intersection(
+                *(set(e["unreached"]) for _, e in items)
+            )
+            if bad_count or unreached:
+                out[rid] = "unreached"
+            elif not complete:
+                out[rid] = "census_incomplete"
     return out
 
 

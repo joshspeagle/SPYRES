@@ -15,8 +15,8 @@
 schema_version = 1
 
 [census]
-cases = 66
-case_set_sha256 = "ceadbc9827ad6f24ef54e9d3f2130f7fa8fff888e620f94a40eb80a5ed634160"
+cases = 103
+case_set_sha256 = "7c8c0c776027ccfa08117b6f1d07e7ef3302830673d750e5f3f68c5c9beb2d41"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_oracles.tsv"
@@ -37,6 +37,12 @@ rows = 64
 rows_differing_under_coverage = []
 
 [[source]]
+reference = "benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"
+reference_sha256 = "54cf6fd652bae1a0d31b8f52a39ba345ae13832942244dd9ef3145d05bfd5164"
+rows = 71076
+rows_differing_under_coverage = []
+
+[[source]]
 reference = "benchmarks/fortran_mesa/turb_mix_oracles/mesa_26_4_1_turb_mix_oracles.tsv"
 reference_sha256 = "df6b7da66b821816b65284d8274925bc10a60d871a83ac98a1055159d15ffb1b"
 rows = 68
@@ -49,27 +55,411 @@ rows = 2305
 rows_differing_under_coverage = []
 
 [[routine]]
-id = "star/private/diffusion_support.f90::get_matrix_coeffs"
-case_taken_count = 55
+id = "star/private/diffusion_procs.f90::fix_negative_masses"
+case_taken_count = 32
+unreached_count = 6
+unreached = [251, 252, 261, 262, 263, 265]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/diffusion_procs.f90::fix_single_point_extremes"
+case_taken_count = 33
 unreached_count = 0
 unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/diffusion_procs.f90::fix_species_conservation"
+case_taken_count = 23
+unreached_count = 4
+unreached = [352, 353, 354, 355]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/diffusion_procs.f90::fixup"
+case_taken_count = 29
+unreached_count = 5
+unreached = [84, 85, 86, 89, 90]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/diffusion_procs.f90::get_limit_coeffs"
+case_taken_count = 18
+unreached_count = 1
+unreached = [1032]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/diffusion_procs.f90::set_new_xa"
+case_taken_count = 12
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/diffusion_support.f90::get_matrix_coeffs"
+case_taken_count = 60
+unreached_count = 5
+unreached = [215, 216, 218, 219, 222]
 sources = ["benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/do_one_utils.f90::do_check_limits"
+case_taken_count = 256
+unreached_count = 54
+unreached = [592, 593, 594, 609, 610, 612, 613, 623, 624, 626, 627, 676, 683, 715, 779, 799, 800, 801, 802, 803, 828, 833, 860, 883, 915, 924, 960, 1007, 1035, 1047, 1051, 1063, 1071, 1099, 1102, 1104, 1105, 1106, 1108, 1109, 1174, 1175, 1176, 1178, 1261, 1296, 1297, 1298, 1299, 1308, 1309, 1310, 1314, 1315]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/element_diffusion.f90::finish_element_diffusion"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/evolve.f90::set_age"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/gravity_darkening.f90::gravity_darkening_L_coeff"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/gravity_darkening.f90::gravity_darkening_Teff_coeff"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::A"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::C"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::compute_j_fluxes_and_extra_jdot"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::eval_fp_ft"
+case_taken_count = 26
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::eval_i_rot"
+case_taken_count = 22
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::get1_am_sig"
+case_taken_count = 32
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::get_rotation_sigmas"
+case_taken_count = 13
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::re_from_rpsi_factor"
+case_taken_count = 2
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::rpsi_from_re_factor"
+case_taken_count = 2
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::set1_i_rot"
+case_taken_count = 8
+unreached_count = 2
+unreached = [330, 331]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::set_i_rot"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::set_i_rot_from_omega_and_j_rot"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::set_j_rot"
+case_taken_count = 2
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::set_omega"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::set_rotation_info"
+case_taken_count = 8
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::set_surf_avg_rotation_info"
+case_taken_count = 101
+unreached_count = 81
+unreached = [617, 618, 623, 624, 625, 626, 628, 629, 630, 631, 632, 633, 634, 635, 637, 645, 646, 647, 648, 649, 653, 654, 655, 656, 657, 660, 661, 663, 664, 665, 666, 667, 668, 669, 670, 671, 672, 673, 674, 676, 678, 681, 682, 683, 685, 693, 694, 695, 696, 697, 701, 702, 703, 704, 705, 707, 708, 710, 711, 713, 714, 715, 716, 717, 718, 719, 720, 721, 722, 723, 724, 728, 729, 730, 731, 732, 733, 734, 735, 736, 737]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::set_uniform_omega"
+case_taken_count = 36
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::sigmoid"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::update1_i_rot_from_xh"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::use_xh_to_update_i_rot"
+case_taken_count = 4
+unreached_count = 1
+unreached = [380]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::use_xh_to_update_i_rot_and_j_rot"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::w_div_w_roche_jrot"
+case_taken_count = 41
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_rotation.f90::w_div_w_roche_omega"
+case_taken_count = 25
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::close_convection_gaps"
+case_taken_count = 5
+unreached_count = 1
+unreached = [1083]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::close_semiconvection_gaps"
+case_taken_count = 5
+unreached_count = 1
+unreached = [1105]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::close_thermohaline_gaps"
+case_taken_count = 5
+unreached_count = 1
+unreached = [1094]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::do_mix_envelope"
+case_taken_count = 19
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::get_convection_sigmas"
+case_taken_count = 68
+unreached_count = 3
+unreached = [1465, 1466, 1467]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::set_cz_bdy_mass"
+case_taken_count = 23
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::set_cz_boundary_info"
+case_taken_count = 18
+unreached_count = 3
+unreached = [454, 455, 460]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::set_dxdt_mix"
+case_taken_count = 30
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::set_mixing_info"
+case_taken_count = 137
+unreached_count = 21
+unreached = [83, 84, 85, 86, 125, 126, 127, 128, 129, 244, 245, 246, 289, 290, 292, 293, 294, 295, 296, 299, 382]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mix_info.f90::set_use_gradr"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "star/private/mix_info.f90::update_rotation_mixing_info"
 case_taken_count = 61
-unreached_count = 61
-unreached = [1561, 1569, 1570, 1571, 1572, 1573, 1574, 1575, 1576, 1577, 1579, 1583, 1584, 1586, 1587, 1593, 1594, 1597, 1598, 1600, 1601, 1602, 1604, 1606, 1614, 1622, 1623, 1633, 1635, 1638, 1640, 1641, 1642, 1643, 1644, 1645, 1646, 1648, 1669, 1670, 1671, 1672, 1673, 1674, 1675, 1683, 1685, 1690, 1691, 1695, 1697, 1699, 1701, 1702, 1711, 1713, 1716, 1717, 1726, 1727, 1736]
-sources = []
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
 unmeasured_sources = ["benchmarks/fortran_mesa/rotmix_oracles/mesa_26_4_1_rotmix_20M_model2.txt"]
+
+[[routine]]
+id = "star/private/overshoot.f90::add_overshooting"
+case_taken_count = 71
+unreached_count = 18
+unreached = [105, 107, 129, 178, 259, 261, 263, 266, 268, 269, 276, 277, 278, 280, 282, 283, 284, 285]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/overshoot_exp.f90::eval_overshoot_exp"
+case_taken_count = 43
+unreached_count = 5
+unreached = [124, 125, 126, 138, 153]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/overshoot_step.f90::eval_overshoot_step"
+case_taken_count = 39
+unreached_count = 5
+unreached = [112, 113, 114, 128, 145]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
 
 [[routine]]
 id = "star/private/overshoot_utils.f90::eval_conv_bdy_Hp"
 case_taken_count = 34
-unreached_count = 13
-unreached = [180, 182, 183, 185, 190, 193, 197, 199, 202, 207, 212, 216, 219]
-sources = ["benchmarks/fortran_mesa/overshoot_cb_oracles/mesa_26_4_1_overshoot_cb_oracles.tsv"]
+unreached_count = 4
+unreached = [185, 190, 202, 207]
+sources = ["benchmarks/fortran_mesa/overshoot_cb_oracles/mesa_26_4_1_overshoot_cb_oracles.tsv", "benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/overshoot_utils.f90::eval_conv_bdy_k"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -77,7 +467,15 @@ id = "star/private/overshoot_utils.f90::eval_conv_bdy_r"
 case_taken_count = 8
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/overshoot_cb_oracles/mesa_26_4_1_overshoot_cb_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/overshoot_cb_oracles/mesa_26_4_1_overshoot_cb_oracles.tsv", "benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/overshoot_utils.f90::eval_over_bdy_params"
+case_taken_count = 35
+unreached_count = 1
+unreached = [362]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -97,6 +495,14 @@ sources = ["benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_orac
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/rotation_mix_info.f90::set_rotation_mixing_info"
+case_taken_count = 60
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/solve_omega_mix.f90::do_solve_omega_mix"
 case_taken_count = 90
 unreached_count = 1
@@ -105,11 +511,59 @@ sources = ["benchmarks/fortran_mesa/omega_mix_oracles/mesa_26_4_1_omega_mix_orac
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/timestep.f90::eval_varcontrol"
+case_taken_count = 30
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/timestep.f90::filter_dt_next::limiter"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/timestep.f90::timestep_controller"
+case_taken_count = 14
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/turb_info.f90::set_gradT_excess_alpha"
+case_taken_count = 55
+unreached_count = 9
+unreached = [473, 475, 476, 482, 483, 485, 486, 491, 493]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/winds.f90::do_set_mdot"
-case_taken_count = 89
+case_taken_count = 91
 unreached_count = 1
 unreached = [224]
-sources = ["benchmarks/fortran_mesa/winds_oracles/mesa_26_4_1_winds_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv", "benchmarks/fortran_mesa/winds_oracles/mesa_26_4_1_winds_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/winds.f90::do_set_mdot::eval_Vink_wind"
+case_taken_count = 21
+unreached_count = 11
+unreached = [504, 507, 508, 509, 511, 514, 518, 535, 536, 543, 544]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/winds.f90::do_set_mdot::eval_highT_Dutch"
+case_taken_count = 5
+unreached_count = 1
+unreached = [568]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -117,20 +571,20 @@ id = "star/private/winds.f90::eval_rlo_wind"
 case_taken_count = 6
 unreached_count = 0
 unreached = []
-sources = ["benchmarks/fortran_mesa/winds_oracles/mesa_26_4_1_winds_oracles.tsv"]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv", "benchmarks/fortran_mesa/winds_oracles/mesa_26_4_1_winds_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "star/private/winds.f90::eval_super_eddington_wind"
-case_taken_count = 5
-unreached_count = 0
-unreached = []
-sources = ["benchmarks/fortran_mesa/winds_oracles/mesa_26_4_1_winds_oracles.tsv"]
+case_taken_count = 13
+unreached_count = 2
+unreached = [655, 656]
+sources = ["benchmarks/fortran_mesa/star_step_r2_oracles/mesa_26_4_1_star_step_r2_oracles.tsv", "benchmarks/fortran_mesa/winds_oracles/mesa_26_4_1_winds_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "turb/private/semiconvection.f90::calc_semiconvection"
-case_taken_count = 11
+case_taken_count = 37
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/turb_mix_oracles/mesa_26_4_1_turb_mix_oracles.tsv"]
