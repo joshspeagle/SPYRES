@@ -1,0 +1,29 @@
+&model
+/
+&mode
+   l = 1
+   m = 1
+/
+&osc
+   nonadiabatic = .TRUE.
+   variables_set = 'JCD'
+   outer_bound = 'UNNO'
+/
+&rot
+/
+&num
+   diff_scheme = 'COLLOC_GL6'
+/
+&scan
+   grid_type = 'INVERSE'
+   freq_min = 0.05
+   freq_max = 0.15
+   freq_min_units = 'GRAVITY_DELTA'
+   freq_max_units = 'GRAVITY_DELTA'
+   n_freq = 15
+/
+&grid
+   w_osc = 10
+   w_exp = 2
+   w_ctr = 10
+/
