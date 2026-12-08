@@ -281,26 +281,11 @@ pub fn elect11b(
     })
 }
 
-/// Evaluate `SOMMERF` (`eos/private/pc_eos.f90:1707-1770`) and `SUBFERMJ`
-/// (`eos/private/pc_eos.f90:1772-1816`).
-///
-/// # Errors
-/// Returns [`EosError::InvalidState`] if `chi < 0.5`, `temr <= 0`, or
-/// `cmu1 <= 0` (`eos/private/pc_eos.f90:1732-1733`, `:1787`).
-pub fn sommerf(
-    temr: AutoDiffReal2VarOrder1,
-    chi: AutoDiffReal2VarOrder1,
-) -> Result<Blin9Output, EosError> {
-    let cmu1 = chi * temr;
-    if chi.val < 0.5 || temr.val <= 0.0 || cmu1.val <= 0.0 {
-        return Err(EosError::InvalidState {
-            context: "sommerf",
-            detail: format!(
-                "invalid Sommerfeld regime (chi={}, temr={}, cmu1={})",
-                chi.val, temr.val, cmu1.val
-            ),
-        });
-    }
+/// Evaluates the 16 degenerate Fermi-Dirac Sommerfeld sub-moments
+/// `CJ00..CJ05` from `cmu1 = chi * temr` (`eos/private/pc_eos.f90:1800-1855`).
+#[inline]
+#[must_use]
+pub fn subfermj(cmu1: AutoDiffReal2VarOrder1) -> [AutoDiffReal2VarOrder1; 16] {
     let cmu = cmu1 + 1.0;
     let x0 = (cmu1 * (cmu1 + 2.0)).sqrt();
     let x3 = x0.pow3();
@@ -328,6 +313,33 @@ pub fn sommerf(
     let cj24 = cmu1.pow2() / x5
         * (6.0 * cmu1.pow3() + 30.0 * cmu1.pow2() + 45.0 * cmu1 + 15.0);
     let cj05 = (-12.0 * cmu1.pow2() - 24.0 * cmu1 - 15.0) / (x5 * x0.pow2());
+    [
+        cj00, cj10, cj20, cj01, cj11, cj21, cj02, cj12, cj22, cj03, cj13, cj23,
+        cj04, cj14, cj24, cj05,
+    ]
+}
+
+/// Evaluate `SOMMERF(TEMR, CHI)` (`eos/private/pc_eos.f90:1709-1790`).
+///
+/// # Errors
+/// Returns [`EosError::InvalidState`] if `chi < 0.5`, `temr <= 0`, or
+/// `cmu1 <= 0` (`eos/private/pc_eos.f90:1732-1733`, `:1787`).
+pub fn sommerf(
+    temr: AutoDiffReal2VarOrder1,
+    chi: AutoDiffReal2VarOrder1,
+) -> Result<Blin9Output, EosError> {
+    let cmu1 = chi * temr;
+    if chi.val < 0.5 || temr.val <= 0.0 || cmu1.val <= 0.0 {
+        return Err(EosError::InvalidState {
+            context: "sommerf",
+            detail: format!(
+                "invalid Sommerfeld regime (chi={}, temr={}, cmu1={})",
+                chi.val, temr.val, cmu1.val
+            ),
+        });
+    }
+    let [cj00, cj10, cj20, cj01, cj11, cj21, cj02, cj12, cj22, cj03, cj13, cj23, cj04, cj14, cj24, cj05] =
+        subfermj(cmu1);
 
     let pit26 = (PI * temr).pow2() / 6.0;
     let cn0 = (0.5 / temr).sqrt() / temr;

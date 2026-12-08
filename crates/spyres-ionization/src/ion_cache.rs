@@ -12,7 +12,7 @@ use spyres_utils::is_bad;
 use spyres_utils::resolve_spyres_data_dir;
 
 use crate::ion_ascii::{ion_table_filename, IonAsciiHeader};
-use crate::ion_table_load::{IonTableGrid, ION_HEADER_TINY, ION_MIN_VERSION};
+use crate::ion_table_load::{IonTableGrid, ION_MIN_VERSION};
 use crate::{
     IonError, ION_XS, ION_ZS, NUM_ION_VALS, NUM_ION_XS, NUM_ION_XS_FOR_Z,
     NUM_ION_ZS,
@@ -559,11 +559,17 @@ fn read_le_f64(bytes: &[u8], pos: &mut usize) -> Result<f64, IonError> {
     Ok(f64::from_le_bytes(b))
 }
 
+// Upstream `Read_ion_Cache` (`ionization/private/ion_tables_load.f90:485`)
+// declares `real(dp), parameter :: tiny = 1d-6` in double precision, unlike
+// `Load1_ion_Table` (`ionization/private/ion_tables_load.f90:236`), which uses
+// single-precision `real, parameter :: tiny = 1e-6`.
+const READ_CACHE_TINY: f64 = 1.0e-6;
+
 /// Reads an upstream MESA gfortran sequential unformatted per-table cache
 /// (`.bin`, `Read_ion_Cache` in `ionization/private/ion_tables_load.f90:474-554`).
 ///
 /// Validates header record metadata (`version`, `num_logQs`, `num_logTs`, `X`,
-/// `Z`, and grid bounds within [`ION_HEADER_TINY`]) before decoding the
+/// `Z`, and grid bounds within `READ_CACHE_TINY` = `1.0e-6`) before decoding the
 /// Fortran column-major `tbl(1:4, 1:28, 1:num_logQs, 1:num_logTs)` spline
 /// array into per-variable `[v][(iQ * num_log_ts + jT) * 4 + c]` layout.
 ///
@@ -616,14 +622,14 @@ pub fn read_ion_cache(
     if reference.version != ver_in
         || ref_nq != nq_in
         || ref_nt != nt_in
-        || (x - x_in).abs() > ION_HEADER_TINY
-        || (z - z_in).abs() > ION_HEADER_TINY
-        || (reference.log_t_min - lt_min_in).abs() > ION_HEADER_TINY
-        || (reference.log_t_max - lt_max_in).abs() > ION_HEADER_TINY
-        || (reference.del_log_t - dt_in).abs() > ION_HEADER_TINY
-        || (reference.log_q_min - lq_min_in).abs() > ION_HEADER_TINY
-        || (reference.log_q_max - lq_max_in).abs() > ION_HEADER_TINY
-        || (reference.del_log_q - dq_in).abs() > ION_HEADER_TINY
+        || (x - x_in).abs() > READ_CACHE_TINY
+        || (z - z_in).abs() > READ_CACHE_TINY
+        || (reference.log_t_min - lt_min_in).abs() > READ_CACHE_TINY
+        || (reference.log_t_max - lt_max_in).abs() > READ_CACHE_TINY
+        || (reference.del_log_t - dt_in).abs() > READ_CACHE_TINY
+        || (reference.log_q_min - lq_min_in).abs() > READ_CACHE_TINY
+        || (reference.log_q_max - lq_max_in).abs() > READ_CACHE_TINY
+        || (reference.del_log_q - dq_in).abs() > READ_CACHE_TINY
     {
         return Err(IonError::Io(format!(
             "{}: Fortran cache header mismatch",
