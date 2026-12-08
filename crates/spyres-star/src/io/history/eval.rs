@@ -493,6 +493,14 @@ fn eval_scalar_column(
         "log_total_angular_momentum" => {
             MesaCellValue::Float(safe_log10(ctx.total_angular_momentum))
         }
+        // `h_Tsurf_factor` (`star/private/history.f90:1487-1488`).
+        "Tsurf_factor" => MesaCellValue::Float(
+            if model.aux.step_hist.force_tsurf_factor > 0.0 {
+                model.aux.step_hist.force_tsurf_factor
+            } else {
+                1.0
+            },
+        ),
         "tau_factor" => MesaCellValue::Float(model.controls.tau_factor),
         "tau_surface" | "surface_optical_depth" => {
             MesaCellValue::Float(model.controls.tau_factor * model.tau_base)
