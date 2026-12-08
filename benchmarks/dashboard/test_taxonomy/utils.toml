@@ -71,6 +71,105 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-utils/tests/utils/utils_r2.rs"
+language = "rust"
+module = "utils"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/utils_r2_oracles/mesa_26_4_1_utils_r2_oracles.tsv (libutils.a utils_dict/utils_idict AVL rotations+APHash, utils_nan_{sp,dp,qp} 0D-4D, token, split_line, strip, Str{Up,Low}Case, switch_str, remove_underbars, utils_system, file/error helpers, get_mesasdk_version, utils_OMP_*)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/utils_r2_oracles/mesa_26_4_1_utils_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/utils_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "utils/private/utils_dict.f90::dict_hashkey",
+  "utils/private/utils_dict.f90::do_enter_hash",
+  "utils/private/utils_dict.f90::do_get_dict_entries",
+  "utils/private/utils_dict.f90::do_integer_dict_create_hash",
+  "utils/private/utils_dict.f90::do_integer_dict_define",
+  "utils/private/utils_dict.f90::do_integer_dict_lookup",
+  "utils/private/utils_dict.f90::do_integer_dict_map",
+  "utils/private/utils_dict.f90::find_key_entry",
+  "utils/private/utils_dict.f90::insert_node",
+  "utils/private/utils_dict.f90::insert_node::double_rotate_with_left",
+  "utils/private/utils_dict.f90::insert_node::double_rotate_with_right",
+  "utils/private/utils_dict.f90::insert_node::height_of_left_branch",
+  "utils/private/utils_dict.f90::insert_node::height_of_right_branch",
+  "utils/private/utils_dict.f90::insert_node::single_rotate_with_left",
+  "utils/private/utils_dict.f90::insert_node::single_rotate_with_right",
+  "utils/private/utils_dict.f90::size_integer_dict",
+  "utils/private/utils_idict.f90::do_enter_hash",
+  "utils/private/utils_idict.f90::do_get_idict_entries",
+  "utils/private/utils_idict.f90::do_integer_idict_create_hash",
+  "utils/private/utils_idict.f90::do_integer_idict_define",
+  "utils/private/utils_idict.f90::do_integer_idict_lookup",
+  "utils/private/utils_idict.f90::do_integer_idict_map",
+  "utils/private/utils_idict.f90::find_key1_key2_entry",
+  "utils/private/utils_idict.f90::idict_hashkey",
+  "utils/private/utils_idict.f90::insert_node",
+  "utils/private/utils_idict.f90::insert_node::double_rotate_with_left",
+  "utils/private/utils_idict.f90::insert_node::double_rotate_with_right",
+  "utils/private/utils_idict.f90::insert_node::height_of_left_branch",
+  "utils/private/utils_idict.f90::insert_node::height_of_right_branch",
+  "utils/private/utils_idict.f90::insert_node::single_rotate_with_left",
+  "utils/private/utils_idict.f90::insert_node::single_rotate_with_right",
+  "utils/private/utils_idict.f90::size_integer_idict",
+  "utils/private/utils_nan_dp.f90::is_bad_dp",
+  "utils/private/utils_nan_dp.f90::is_inf_dp",
+  "utils/private/utils_nan_dp.f90::is_nan_dp",
+  "utils/private/utils_nan_dp.f90::set_nan_dp_0d",
+  "utils/private/utils_nan_dp.f90::set_nan_dp_1d",
+  "utils/private/utils_nan_dp.f90::set_nan_dp_2d",
+  "utils/private/utils_nan_dp.f90::set_nan_dp_3d",
+  "utils/private/utils_nan_dp.f90::set_nan_dp_4d",
+  "utils/private/utils_nan_qp.f90::is_bad_qp",
+  "utils/private/utils_nan_qp.f90::is_inf_qp",
+  "utils/private/utils_nan_qp.f90::is_nan_qp",
+  "utils/private/utils_nan_qp.f90::set_nan_qp_0d",
+  "utils/private/utils_nan_qp.f90::set_nan_qp_1d",
+  "utils/private/utils_nan_qp.f90::set_nan_qp_2d",
+  "utils/private/utils_nan_qp.f90::set_nan_qp_3d",
+  "utils/private/utils_nan_qp.f90::set_nan_qp_4d",
+  "utils/private/utils_nan_sp.f90::is_bad_sp",
+  "utils/private/utils_nan_sp.f90::is_inf_sp",
+  "utils/private/utils_nan_sp.f90::is_nan_sp",
+  "utils/private/utils_nan_sp.f90::set_nan_sp_0d",
+  "utils/private/utils_nan_sp.f90::set_nan_sp_1d",
+  "utils/private/utils_nan_sp.f90::set_nan_sp_2d",
+  "utils/private/utils_nan_sp.f90::set_nan_sp_3d",
+  "utils/private/utils_nan_sp.f90::set_nan_sp_4d",
+  "utils/private/utils_system.f90::cp",
+  "utils/private/utils_system.f90::f_c_string",
+  "utils/private/utils_system.f90::is_dir",
+  "utils/private/utils_system.f90::mkdir_p",
+  "utils/private/utils_system.f90::mv",
+  "utils/public/utils_lib.f90::StrLowCase",
+  "utils/public/utils_lib.f90::StrUpCase",
+  "utils/public/utils_lib.f90::cp_file",
+  "utils/public/utils_lib.f90::cp_file::error",
+  "utils/public/utils_lib.f90::fill_with_NaNs",
+  "utils/public/utils_lib.f90::fill_with_NaNs_2D",
+  "utils/public/utils_lib.f90::fill_with_NaNs_3D",
+  "utils/public/utils_lib.f90::fill_with_NaNs_4D",
+  "utils/public/utils_lib.f90::folder_exists",
+  "utils/public/utils_lib.f90::get_mesasdk_version",
+  "utils/public/utils_lib.f90::is_bad_num",
+  "utils/public/utils_lib.f90::is_bad_quad",
+  "utils/public/utils_lib.f90::is_bad_real",
+  "utils/public/utils_lib.f90::mkdir",
+  "utils/public/utils_lib.f90::mv",
+  "utils/public/utils_lib.f90::mv::error",
+  "utils/public/utils_lib.f90::remove_underbars",
+  "utils/public/utils_lib.f90::set_to_NaN",
+  "utils/public/utils_lib.f90::split_line",
+  "utils/public/utils_lib.f90::strip",
+  "utils/public/utils_lib.f90::switch_str",
+  "utils/public/utils_lib.f90::token",
+  "utils/public/utils_lib.f90::utils_OMP_GET_MAX_THREADS",
+  "utils/public/utils_lib.f90::utils_OMP_SET_NUM_THREADS",
+]
+
+[[tests]]
 path = "tests/unit/test_data.py"
 language = "python"
 module = "utils"
