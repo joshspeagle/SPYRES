@@ -14,8 +14,10 @@ const KMAXX: usize = 7;
 const STIFBS_IMAX: usize = KMAXX + 1;
 const NSEQ: [usize; STIFBS_IMAX + 1] = [0, 2, 6, 10, 14, 22, 34, 50, 70];
 
+/// Workspace state preserved across consecutive calls to [`stifbs`] and
+/// [`netint`] (`net/private/net_burn_support.f90:33-634`).
 #[derive(Debug, Clone)]
-struct StifbsState {
+pub struct StifbsState {
     a: [f64; STIFBS_IMAX + 1],
     alf: [[f64; KMAXX + 1]; KMAXX + 1],
     epsold: f64,
@@ -76,8 +78,15 @@ impl StifbsState {
     }
 }
 
+/// Drives a stiff Bader-Deuflhard semi-implicit midpoint ODE integration over
+/// $[t_{\mathrm{start}}, t_{\mathrm{end}}]$ (`netint` in
+/// `net/private/net_burn_support.f90:33-184`).
+///
+/// # Errors
+/// Returns [`NetError`] if `derivs`/`jakob` fail, step size drops below
+/// `stpmin`, or `max_steps` is exceeded.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn netint<W, D, J>(
+pub fn netint<W, D, J>(
     start: f64,
     stptry: f64,
     stpmin: f64,
@@ -118,8 +127,13 @@ where
     )
 }
 
+/// Drives [`netint`] with an explicit substep completion hook
+/// (`net/private/net_burn_support.f90:33-184`).
+///
+/// # Errors
+/// Returns [`NetError`] if any callback or integrator invariant fails.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn netint_with_hook<W, D, J, H>(
+pub fn netint_with_hook<W, D, J, H>(
     start: f64,
     stptry: f64,
     stpmin: f64,
@@ -191,8 +205,13 @@ where
     )))
 }
 
+/// Executes one adaptive semi-implicit Bulirsch-Stoer step using Richardson
+/// extrapolation (`stifbs` in `net/private/net_burn_support.f90:187-407`).
+///
+/// # Errors
+/// Returns [`NetError`] if step size underflows (`x + h == x`) or a callback fails.
 #[allow(clippy::too_many_arguments)]
-fn stifbs<W, D, J>(
+pub fn stifbs<W, D, J>(
     y: &mut [f64],
     dydx: &[f64],
     nvar: usize,
@@ -320,8 +339,13 @@ where
             let mut errmax = TINY;
             if k != 1 {
                 for i in 0..nvar {
-                    errmax =
-                        f_max_mesa(errmax, (state.yerr[i] / yscal[i]).abs());
+                    // Use Fortran `if (dum >= errmax)` comparison rather than
+                    // `f_max_mesa` so `NaN` error ratios do not overwrite `errmax`
+                    // (`net/private/net_burn_support.f90:332-337`).
+                    let dum = (state.yerr[i] / yscal[i]).abs();
+                    if dum >= errmax {
+                        errmax = dum;
+                    }
                 }
                 errmax /= eps;
                 km = k - 1;
@@ -391,8 +415,13 @@ where
     }
 }
 
+/// Evaluates one semi-implicit midpoint sequence of `nstep` substeps
+/// (`simpr` in `net/private/net_burn_support.f90:410-574`).
+///
+/// # Errors
+/// Returns [`NetError`] if dense LU factorization/solve or `derivs` fails.
 #[allow(clippy::too_many_arguments)]
-fn simpr<W, D>(
+pub fn simpr<W, D>(
     y: &[f64],
     dydx: &[f64],
     nvar: usize,
@@ -463,8 +492,13 @@ where
     Ok(())
 }
 
+/// Evaluates polynomial Richardson extrapolation at stage `iest`
+/// (`net_pzextr` in `net/private/net_burn_support.f90:577-634`).
+///
+/// # Errors
+/// Returns [`NetError`] if `iest` is outside `1..=13`.
 #[allow(clippy::too_many_arguments)]
-fn net_pzextr(
+pub fn net_pzextr(
     iest: usize,
     xest: f64,
     yest: &[f64],

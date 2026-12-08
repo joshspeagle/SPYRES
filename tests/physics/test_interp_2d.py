@@ -270,6 +270,16 @@ def test_upstream_mesa_interp2d_akima_matches_golden_table() -> None:
     )
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "Upstream fvbicub_db basis is single precision (#680; "
+        "interp_2d/private/bicub_db.f:24,1371-1698); exact biquadratic "
+        "polynomials differ by ~1.7e-9 (measured 1.673e-9 at a02=1.0, xq=0, "
+        "yq=0 against rtol=1e-11, atol=1e-11). The removed fast-mode f64 "
+        "basis satisfied this bound; strict mode follows upstream (#1301)."
+    ),
+)
 @hypothesis.settings(max_examples=25, deadline=None)
 @hypothesis.given(
     a00=st.floats(-5.0, 5.0),

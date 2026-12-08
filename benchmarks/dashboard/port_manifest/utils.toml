@@ -160,7 +160,7 @@ upstream_lines = 137
 upstream_sha256 = "1d386911bc280949905deae0afab348fb5448aaa3e3544f3f55d797a4d46c44a"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-utils/src/system_unwired.rs"]
-notes = "Unwired safe Rust std::fs filesystem and C-string utilities matching utils_system/utils_c_system."
+notes = "Unwired safe Rust std::fs filesystem and C-string utilities matching utils_system/utils_c_system; mkdir_p matches c_mkdir EEXIST semantics on existing regular files (#1530)."
 
 [files.routine_map]
 "cp" = "crates/spyres-utils/src/system_unwired.rs::cp"
@@ -186,7 +186,7 @@ upstream_sha256 = "9742046fd3b90c4dfc0ba7828837b2251e04378ead77b1da56a79dee7d223
 status = "partial"
 spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/tokenize.rs", "crates/spyres-utils/src/unwired.rs"]
 routine_map_partial = ["append_data", "append_data_filter_badnums", "append_line", "get_compiler_version", "utils_OMP_GET_THREAD_NUM"]
-notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 unwired public wrappers in unwired.rs; integer_{dict,idict}_create_hash and get_{dict,idict}_entries match upstream AVL descending order, 4*count APHash, and empty-dict Err (#1109); remove_underbars strips trailing ASCII spaces via trim_end_matches(' ') matching Fortran len_trim (#1119); split_line transcribes upstream logic verbatim and returns Err on out-of-bounds line(k:k) access (#169, #681); append_*/get_compiler_version/utils_OMP_GET_THREAD_NUM omit Fortran format_str or runtime OpenMP/compiler macros (kept partial per RULES §5)."
+notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 unwired public wrappers in unwired.rs; integer_{dict,idict}_create_hash and get_{dict,idict}_entries match upstream AVL descending order, 4*count APHash, and empty-dict Err (#1109); remove_underbars strips trailing ASCII spaces via trim_end_matches(' ') matching Fortran len_trim (#1119); split_line transcribes upstream logic verbatim and returns Err on out-of-bounds line(k:k) access (#169, #681); get_mesasdk_version, strip, switch_str, and utils_OMP_{GET_MAX,SET_NUM}_THREADS matched bit-exact against Round-2 MESA 26.4.1 oracles (#1530); append_*/get_compiler_version/utils_OMP_GET_THREAD_NUM omit Fortran format_str or runtime OpenMP/compiler macros (kept partial per RULES §5)."
 
 [files.routine_map]
 "StrLowCase" = "crates/spyres-utils/src/unwired.rs::str_low_case"

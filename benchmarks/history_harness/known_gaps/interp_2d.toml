@@ -9,3 +9,12 @@ issue = "#295"
 role = "physics_gap"
 expect_fail_when_run = true
 reason = "Rust interp_evbicub_db in strict mode now reproduces MESA 26.4.1 fvbicub_db implicit-REAL (f32) basis scalars (interp_2d/private/bicub_db.f:24,1371-1698; #672, #680), whereas jax.grad/jax.hessian differentiate the frozen pure-f64 JAX twin; measured diffs at (0.1, 0.2) are df_dx rel=2.112e-8 (abs=1.736e-8), df_dy rel=7.129e-9 (abs=4.157e-10), d2f_dx2 rel=3.211e-8 (abs=1.826e-8), d2f_dy2 rel=3.313e-8 (abs=4.680e-9), d2f_dxdy rel=1.844e-8 (abs=1.001e-8) against rtol=1e-13, atol=1e-14."
+
+[[test_gaps]]
+kind = "python_xfail"
+file = "tests/physics/test_interp_2d.py"
+test_name = "test_prop_interp2d_bicubic_reproduces_biquadratic_and_derivatives"
+issue = "#680"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "Upstream fvbicub_db basis is single precision (#680; interp_2d/private/bicub_db.f:24,1371-1698); exact biquadratic polynomials differ by ~1.7e-9 (measured 1.673e-9 at a02=1.0, xq=0, yq=0 against rtol=1e-11, atol=1e-11). The removed fast-mode f64 basis satisfied this bound; strict mode follows upstream (#1301)."

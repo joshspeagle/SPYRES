@@ -22,6 +22,16 @@ reason = "Rust AESOPUS evaluates MESA 26.4.1 interp_2d/private/bicub_db.f implic
 [[test_gaps]]
 kind = "rust_ignore"
 crate = "spyres-kap"
+file = "crates/spyres-kap/tests/kap/kap_parity_1250.rs"
+test_name = "test_kap_parity_1250_all_212_oracles_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-kap"
 file = "crates/spyres-kap/tests/kap/op_mono_hu_kap_286.rs"
 test_name = "hu_kap_matches_mesa_26_4_1_bit_for_bit"
 issue = "#286"

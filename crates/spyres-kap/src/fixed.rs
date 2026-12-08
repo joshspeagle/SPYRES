@@ -92,7 +92,9 @@ pub fn get1_kap_fixed_metal_results(
     }
 }
 
-fn get_kap_for_x_z_cubic(
+/// Evaluate fixed-metal opacity with cubic interpolation in $Z$
+/// (`Get_Kap_for_Z_cubic` in `kap/private/kap_eval_fixed.f90`).
+pub fn get_kap_for_x_z_cubic(
     cfg: &KapConfig,
     z_tables: &[KapZTable],
     iz: usize,
@@ -131,7 +133,9 @@ fn get_kap_for_x_z_cubic(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn get_kap_for_x_z_linear(
+/// Evaluate fixed-metal opacity with linear interpolation in $Z$
+/// (`Get_Kap_for_Z_linear` in `kap/private/kap_eval_fixed.f90`).
+pub fn get_kap_for_x_z_linear(
     cfg: &KapConfig,
     z_tables: &[KapZTable],
     iz: usize,
@@ -155,7 +159,9 @@ fn get_kap_for_x_z_linear(
     ))
 }
 
-fn get_kap_for_x(
+/// Evaluate fixed-metal opacity at a fixed metallicity slice across $X$
+/// (`Get_Kap_for_X` in `kap/private/kap_eval_fixed.f90`).
+pub fn get_kap_for_x(
     cfg: &KapConfig,
     zt: &KapZTable,
     x: f64,
@@ -261,7 +267,9 @@ fn get_kap_for_x(
     ))
 }
 
-fn get_kap_for_log_rho_log_t(
+/// Evaluate one fixed-metal `(X, Z)` table at `(logRho, logT)`
+/// (`Get_Kap_for_logRho_logT` in `kap/private/kap_eval_fixed.f90`).
+pub fn get_kap_for_log_rho_log_t(
     xt: &KapXTable,
     log_rho: f64,
     log_t_in: f64,

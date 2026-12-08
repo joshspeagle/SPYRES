@@ -6,12 +6,14 @@
 //! ($N = 4$), and `auto_diff_real_star_order1` ($N = 33$) into a single
 //! zero-allocation stack-allocated type.
 
-use crate::support::{f_max_mesa, f_min_mesa};
+use crate::support::{
+    f_add_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_neg_bits,
+};
 use spyres_const::{LN10, PI};
 use spyres_math::{
-    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, log, log1p,
-    pow, pow2, pow3, pow4, pow5, pow6, pow7, pow8, powm1, safe_log, sin, sinh,
-    tan, tanh,
+    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, f_sub_mesa,
+    log, log1p, pow, pow2, pow3, pow4, pow5, pow6, pow7, pow8, powm1, safe_log,
+    sin, sinh, tan, tanh,
 };
 
 /// First-order forward-mode dual number with `N` partial derivatives.
@@ -155,6 +157,23 @@ impl<const N: usize> DualOrder1<N> {
         Self { val, d1 }
     }
 
+    /// Derivative of the form `-factor * dx` (two/four vars) or `-(dx * factor)`
+    /// (one/15/star vars), matching Fortran unary minus precedence (`-(a * b)`).
+    #[inline]
+    fn neg_scaled(self, val: f64, factor: f64) -> Self {
+        let mut d1 = [0.0; N];
+        if Self::FACTORED {
+            for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+                *slot = f_neg_bits(f_mul_mesa(factor, dx));
+            }
+        } else {
+            for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+                *slot = f_neg_bits(f_mul_mesa(dx, factor));
+            }
+        }
+        Self { val, d1 }
+    }
+
     /// `sign_self`: $\operatorname{sgn}(x)$ with zero derivatives.
     #[must_use]
     #[inline]
@@ -212,11 +231,12 @@ impl<const N: usize> DualOrder1<N> {
         self.scaled(q0, q0, LN10)
     }
 
-    /// `powm1_self`: value `powm1(x)`, derivative `-dx*powm1(pow2(x))`.
+    /// `powm1_self`: value `powm1(x)`, derivative `-(dx*powm1(pow2(x)))`
+    /// (`auto_diff_real_1var_order1_module.f90:682-687`, `2var:705-713`).
     #[must_use]
     #[inline]
     pub fn powm1(self) -> Self {
-        self.make_unary_operator(powm1(self.val), -powm1(pow2(self.val)))
+        self.neg_scaled(powm1(self.val), powm1(pow2(self.val)))
     }
 
     /// `log_self`: value `log(x)`, derivative `dx*powm1(x)`.
@@ -277,19 +297,27 @@ impl<const N: usize> DualOrder1<N> {
         self.make_unary_operator(sin(self.val), cos(self.val))
     }
 
-    /// `cos_self`: value `cos(x)`, derivative `-dx*sin(x)`.
+    /// `cos_self`: value `cos(x)`, derivative `-(dx*sin(x))`
+    /// (`auto_diff_real_1var_order1_module.f90:744-749`, `2var:791-799`).
     #[must_use]
     #[inline]
     pub fn cos(self) -> Self {
-        self.make_unary_operator(cos(self.val), -sin(self.val))
+        self.neg_scaled(cos(self.val), sin(self.val))
     }
 
-    /// `tan_self`: `q0 = tan(x)`, derivative `dx*(pow2(q0) + 1)`.
+    /// `tan_self`: `q0 = tan(x)`, derivative `dx*(pow2(q0) + 1)`
+    /// (`auto_diff_real_1var_order1_module.f90:751-758`), or
+    /// `dx*powm1(pow2(cos(x)))` for `N == 15`
+    /// (`auto_diff_real_15var_order1_module.f90:630-635`).
     #[must_use]
     #[inline]
     pub fn tan(self) -> Self {
         let q0 = tan(self.val);
-        self.make_unary_operator(q0, pow2(q0) + 1.0)
+        if N == 15 {
+            self.make_unary_operator(q0, powm1(pow2(cos(self.val))))
+        } else {
+            self.make_unary_operator(q0, pow2(q0) + 1.0)
+        }
     }
 
     /// `sinpi_self`: `q0 = pi*x`, value `sin(q0)`, derivative
@@ -302,12 +330,22 @@ impl<const N: usize> DualOrder1<N> {
     }
 
     /// `cospi_self`: `q0 = pi*x`, value `cos(q0)`, derivative
-    /// `-pi*dx*sin(q0)`.
+    /// `-(pi*dx*sin(q0))` (`auto_diff_real_1var_order1_module.f90:769-776`,
+    /// `2var:825-835`).
     #[must_use]
     #[inline]
     pub fn cospi(self) -> Self {
         let q0 = PI * self.val;
-        self.scaled(cos(q0), -PI, sin(q0))
+        if Self::FACTORED {
+            self.neg_scaled(cos(q0), PI * sin(q0))
+        } else {
+            let s = sin(q0);
+            let mut d1 = [0.0; N];
+            for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+                *slot = f_neg_bits((PI * dx) * s);
+            }
+            Self { val: cos(q0), d1 }
+        }
     }
 
     /// `tanpi_self`: `q0 = tan(pi*x)`, derivative `pi*dx*(pow2(q0) + 1)`.
@@ -332,12 +370,19 @@ impl<const N: usize> DualOrder1<N> {
         self.make_unary_operator(cosh(self.val), sinh(self.val))
     }
 
-    /// `tanh_self`: `q0 = tanh(x)`, derivative `-dx*(pow2(q0) - 1)`.
+    /// `tanh_self`: `q0 = tanh(x)`, derivative `-dx*(pow2(q0) - 1)`
+    /// (`auto_diff_real_1var_order1_module.f90:801-808`, `2var:869-879`), or
+    /// `dx*powm1(pow2(cosh(x)))` for `N == 15`
+    /// (`auto_diff_real_15var_order1_module.f90:651-656`).
     #[must_use]
     #[inline]
     pub fn tanh(self) -> Self {
         let q0 = tanh(self.val);
-        self.make_unary_operator(q0, -(pow2(q0) - 1.0))
+        if N == 15 {
+            self.make_unary_operator(q0, powm1(pow2(cosh(self.val))))
+        } else {
+            self.neg_scaled(q0, pow2(q0) - 1.0)
+        }
     }
 
     /// `asin_self`: derivative `dx*powm1(sqrt(1 - pow2(x)))`.
@@ -348,12 +393,13 @@ impl<const N: usize> DualOrder1<N> {
         self.make_unary_operator(asin(self.val), q0)
     }
 
-    /// `acos_self`: derivative `-dx*powm1(sqrt(1 - pow2(x)))`.
+    /// `acos_self`: derivative `-(dx*powm1(sqrt(1 - pow2(x))))`
+    /// (`auto_diff_real_1var_order1_module.f90:817-822`, `2var:891-899`).
     #[must_use]
     #[inline]
     pub fn acos(self) -> Self {
         let q0 = powm1((1.0 - pow2(self.val)).sqrt());
-        self.make_unary_operator(acos(self.val), -q0)
+        self.neg_scaled(acos(self.val), q0)
     }
 
     /// `atan_self`: derivative `dx*powm1(pow2(x) + 1)`.
@@ -374,13 +420,25 @@ impl<const N: usize> DualOrder1<N> {
     }
 
     /// `acospi_self`: `q0 = powm1(pi)`, value `q0*acos(x)`, derivative
-    /// `-q0*dx*powm1(sqrt(1 - pow2(x)))`.
+    /// `-(q0*dx*powm1(sqrt(1 - pow2(x))))`
+    /// (`auto_diff_real_1var_order1_module.f90:840-847`, `2var:923-933`).
     #[must_use]
     #[inline]
     pub fn acospi(self) -> Self {
         let q0 = powm1(PI);
         let b = powm1((1.0 - pow2(self.val)).sqrt());
-        self.scaled(q0 * acos(self.val), -q0, b)
+        if Self::FACTORED {
+            self.neg_scaled(q0 * acos(self.val), q0 * b)
+        } else {
+            let mut d1 = [0.0; N];
+            for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+                *slot = f_neg_bits((q0 * dx) * b);
+            }
+            Self {
+                val: q0 * acos(self.val),
+                d1,
+            }
+        }
     }
 
     /// `atanpi_self`: value `powm1(pi)*atan(x)`, derivative
@@ -410,11 +468,12 @@ impl<const N: usize> DualOrder1<N> {
         self.make_unary_operator(acosh(self.val), q0)
     }
 
-    /// `atanh_self`: derivative `-dx*powm1(pow2(x) - 1)`.
+    /// `atanh_self`: derivative `-(dx*powm1(pow2(x) - 1))`
+    /// (`auto_diff_real_1var_order1_module.f90:870-875`, `2var:965-973`).
     #[must_use]
     #[inline]
     pub fn atanh(self) -> Self {
-        self.make_unary_operator(atanh(self.val), -powm1(pow2(self.val) - 1.0))
+        self.neg_scaled(atanh(self.val), powm1(pow2(self.val) - 1.0))
     }
 
     /// `pow2_self`: derivative `2*dx*x`.
@@ -466,30 +525,39 @@ impl<const N: usize> DualOrder1<N> {
         self.scaled(pow8(self.val), 8.0, pow7(self.val))
     }
 
-    /// `pow_self`: $x^{y}$ for a dual exponent.
+    /// `pow_self`: $x^{y}$ for a dual exponent (`1var:1122`, `2var:1273`,
+    /// `15var:940-948`).
     ///
-    /// The array and one-variable types evaluate
+    /// The one- and star-variable types evaluate
     /// `(dx*y + x*dy*log(x))*pow(x, y - 1)`; the two- and four-variable types
     /// evaluate `q0*(q1*dy + dx*y)` with `q0 = pow(x, y - 1)` and
-    /// `q1 = x*log(x)`.
+    /// `q1 = x*log(x)`; the 15-variable type evaluates `q0 = pow(x, y)` and
+    /// `q0*(dx*y*powm1(x) + dy*log(x))`.
     #[must_use]
     #[inline]
     pub fn pow(self, other: Self) -> Self {
         let x = self.val;
         let y = other.val;
-        let q0 = pow(x, y - 1.0);
         let lnx = log(x);
         let mut d1 = [0.0; N];
+        if N == 15 {
+            let q0 = pow(x, y);
+            let inv_x = powm1(x);
+            for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&other.d1)
+            {
+                *slot = q0 * (dx * y * inv_x + dy * lnx);
+            }
+            return Self { val: q0, d1 };
+        }
+        let q0 = pow(x, y - 1.0);
         if Self::FACTORED {
             let q1 = x * lnx;
-            for ((slot, &dx), &dy) in
-                d1.iter_mut().zip(&self.d1).zip(&other.d1)
+            for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&other.d1)
             {
                 *slot = q0 * (q1 * dy + dx * y);
             }
         } else {
-            for ((slot, &dx), &dy) in
-                d1.iter_mut().zip(&self.d1).zip(&other.d1)
+            for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&other.d1)
             {
                 *slot = (dx * y + x * dy * lnx) * q0;
             }
@@ -527,7 +595,12 @@ impl<const N: usize> DualOrder1<N> {
     pub fn max(self, other: Self) -> Self {
         let q0 = heaviside(self.val - other.val);
         let q1 = heaviside(-self.val + other.val);
-        self.make_binary_operator(other, f_max_mesa(self.val, other.val), q0, q1)
+        self.make_binary_operator(
+            other,
+            f_max_mesa(self.val, other.val),
+            q0,
+            q1,
+        )
     }
 
     /// `max_self_real`: derivative `dx*Heaviside(x - y)`
@@ -535,7 +608,10 @@ impl<const N: usize> DualOrder1<N> {
     #[must_use]
     #[inline]
     pub fn max_scalar(self, c: f64) -> Self {
-        self.make_unary_operator(f_max_mesa(self.val, c), heaviside(self.val - c))
+        self.make_unary_operator(
+            f_max_mesa(self.val, c),
+            heaviside(self.val - c),
+        )
     }
 
     /// `max_real_self(z, x)`: derivative `dx*Heaviside(x - z)`
@@ -589,7 +665,8 @@ impl<const N: usize> DualOrder1<N> {
     }
 
     /// `dim_self`: `q0 = x - y`, value `-0.5*y + 0.5*x + 0.5*Abs(q0)`,
-    /// derivative `-0.5*dy + 0.5*dx + 0.5*(dx - dy)*sgn(q0)`.
+    /// derivative `-0.5*dy + 0.5*dx + 0.5*(dx - dy)*sgn(q0)`
+    /// (`auto_diff_real_1var_order1_module.f90:1258-1266`).
     #[must_use]
     #[inline]
     pub fn dim(self, other: Self) -> Self {
@@ -599,21 +676,27 @@ impl<const N: usize> DualOrder1<N> {
         for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&other.d1) {
             *slot = -0.5 * dy + 0.5 * dx + 0.5 * (dx - dy) * s;
         }
-        Self {
-            val: -0.5 * other.val + 0.5 * self.val + 0.5 * q0.abs(),
-            d1,
-        }
+        let sum = if matches!(N, 1 | 2 | 4) {
+            f_add_mesa(
+                0.5 * q0.abs(),
+                f_sub_mesa(0.5 * self.val, 0.5 * other.val),
+            )
+        } else {
+            f_add_mesa(
+                f_sub_mesa(0.5 * self.val, 0.5 * other.val),
+                0.5 * q0.abs(),
+            )
+        };
+        Self { val: sum, d1 }
     }
 
-    /// `dim_real_self`: `q0 = x - z`, value `-0.5*x + 0.5*z + 0.5*Abs(q0)`.
-    /// The one-variable, 15-variable and star types evaluate the derivative
-    /// as `0.5*dx*(sgn(q0) - 1)`; the two- and four-variable types evaluate
-    /// `q1 = -0.5 + 0.5*sgn(q0)` once and then `q1*dx`.
+    /// `dim_real_self`: `q0 = x - z`, value `-0.5*x + 0.5*z + 0.5*Abs(q0)`
+    /// (`auto_diff_real_1var_order1_module.f90:1278-1286`, `2var:1486-1497`).
     #[must_use]
     #[inline]
     pub fn dim_real_self(z: f64, x: Self) -> Self {
         let q0 = x.val - z;
-        let val = -0.5 * x.val + 0.5 * z + 0.5 * q0.abs();
+        let val = f_add_mesa(f_sub_mesa(0.5 * z, 0.5 * x.val), 0.5 * q0.abs());
         if Self::FACTORED {
             let q1 = -0.5 + 0.5 * sgn(q0);
             let mut d1 = [0.0; N];
@@ -624,6 +707,34 @@ impl<const N: usize> DualOrder1<N> {
         } else {
             x.scaled(val, 0.5, sgn(q0) - 1.0)
         }
+    }
+
+    /// `add_real_self`: scalar-dual sum $z + x$.
+    #[must_use]
+    #[inline]
+    pub fn add_real_self(z: f64, x: Self) -> Self {
+        z + x
+    }
+
+    /// `sub_real_self`: scalar-dual difference $z - x$.
+    #[must_use]
+    #[inline]
+    pub fn sub_real_self(z: f64, x: Self) -> Self {
+        z - x
+    }
+
+    /// `mul_real_self`: scalar-dual product $z \cdot x$.
+    #[must_use]
+    #[inline]
+    pub fn mul_real_self(z: f64, x: Self) -> Self {
+        z * x
+    }
+
+    /// `div_real_self`: scalar-dual quotient $z / x$.
+    #[must_use]
+    #[inline]
+    pub fn div_real_self(z: f64, x: Self) -> Self {
+        z / x
     }
 
     /// `differentiate_<type>_<k>` (`k` from 1): the value is `d1[k - 1]` and
@@ -639,13 +750,14 @@ impl<const N: usize> DualOrder1<N> {
     }
 
     /// `dim_self_real`: `q0 = x - y`, value `-0.5*y + 0.5*x + 0.5*Abs(q0)`,
-    /// derivative `0.5*dx*(sgn(q0) + 1)`.
+    /// derivative `0.5*dx*(sgn(q0) + 1)`
+    /// (`auto_diff_real_1var_order1_module.f90:1268-1276`).
     #[must_use]
     #[inline]
     pub fn dim_scalar(self, c: f64) -> Self {
         let q0 = self.val - c;
         self.scaled(
-            -0.5 * c + 0.5 * self.val + 0.5 * q0.abs(),
+            f_add_mesa(f_sub_mesa(0.5 * self.val, 0.5 * c), 0.5 * q0.abs()),
             0.5,
             sgn(q0) + 1.0,
         )

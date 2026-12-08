@@ -221,6 +221,7 @@ pub fn bcspevxy_db(
 ) -> (i32, i32, f64, f64, i32) {
     let mut zxget: f64 = 0.0_f64;
     let mut zyget: f64 = 0.0_f64;
+    // Deferred bug #1407: implicit-REAL locals (bicub_db.f, dead code in MESA).
     let mut zxtol: f32 = 0.0_f32;
     let mut zytol: f32 = 0.0_f32;
     let mut nxm: i32 = 0;
@@ -368,6 +369,7 @@ pub fn bcspevfn_db(
     let mut iaval: i32 = 0;
     let mut i: i32 = 0;
     let mut j: i32 = 0;
+    // Deferred bug #1407: implicit-REAL locals (bicub_db.f, dead code in MESA).
     let mut dx: f32 = 0.0_f32;
     let mut dy: f32 = 0.0_f32;
     let ix_fval = move |a: i32, b: i32| (a - 1 + ivd * (b - 1)) as usize;

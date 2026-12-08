@@ -33,17 +33,11 @@
 )]
 
 use std::array;
-
-#[inline]
-fn f_neg_bits(x: f64) -> f64 {
-    std::hint::black_box(f64::from_bits(
-        std::hint::black_box(x).to_bits() ^ (1_u64 << 63),
-    ))
-}
-
 use std::ops::{Add, Div, Mul, Sub};
 
-use spyres_autodiff::{f_abs, f_max_mesa, f_min_mesa, f_sqrt, heaviside, sgn};
+use spyres_autodiff::{
+    f_abs, f_max_mesa, f_min_mesa, f_neg_bits, f_sqrt, heaviside, sgn,
+};
 use spyres_const::{LN10, PI};
 use spyres_math::{
     acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, f_add_mesa,
@@ -517,7 +511,7 @@ pub fn log10_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1 = q1 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
-        q0 * (-x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
+        q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow2(x.val))
     });
     unary
@@ -541,7 +535,7 @@ pub fn safe_log10_self<const N: usize>(
     unary.d1val1 = q1 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
-        q0 * (-x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
+        q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow2(x.val))
     });
     unary
@@ -563,7 +557,7 @@ pub fn log2_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1 = q1 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
-        q0 * (-x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
+        q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow2(x.val))
     });
     unary
@@ -585,7 +579,7 @@ pub fn sin_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1 = q1 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
-        -q0 * x.d1_array[i] * x.d1val1 + q1 * x.d1val1_d1_array[i]
+        q1 * x.d1val1_d1_array[i] - q0 * x.d1_array[i] * x.d1val1
     });
     unary
 }
@@ -603,10 +597,10 @@ pub fn cos_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = cos(x.val);
     let q1 = sin(x.val);
     unary.val = q0;
-    unary.d1val1 = -q1 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q1 * x.d1_array[i]);
+    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        -q0 * x.d1_array[i] * x.d1val1 - q1 * x.d1val1_d1_array[i]
+        f_neg_bits(q0 * x.d1_array[i] * x.d1val1) - q1 * x.d1val1_d1_array[i]
     });
     unary
 }
@@ -651,7 +645,7 @@ pub fn sinpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1 = q3 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q3 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
-        PI * (-PI * q1 * x.d1_array[i] * x.d1val1 + q2 * x.d1val1_d1_array[i])
+        PI * (q2 * x.d1val1_d1_array[i] - PI * q1 * x.d1_array[i] * x.d1val1)
     });
     unary
 }
@@ -671,10 +665,13 @@ pub fn cospi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q2 = sin(q0);
     let q3 = PI * q2;
     unary.val = q1;
-    unary.d1val1 = -q3 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q3 * x.d1_array[i]);
+    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q3 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        -PI * (PI * q1 * x.d1_array[i] * x.d1val1 + q2 * x.d1val1_d1_array[i])
+        f_neg_bits(
+            PI * (PI * q1 * x.d1_array[i] * x.d1val1
+                + q2 * x.d1val1_d1_array[i]),
+        )
     });
     unary
 }
@@ -810,11 +807,14 @@ pub fn acos_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q1 = 1.0 - q0;
     let q2 = powm1(f_sqrt(q1));
     unary.val = acos(x.val);
-    unary.d1val1 = -q2 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q2 * x.d1_array[i]);
+    unary.d1val1 = f_neg_bits(q2 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q2 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        -(x.d1_array[i] * x.d1val1 * x.val - x.d1val1_d1_array[i] * (q0 - 1.0))
-            * powm1(pow3(f_sqrt(q1)))
+        f_neg_bits(
+            (x.d1_array[i] * x.d1val1 * x.val
+                - x.d1val1_d1_array[i] * (q0 - 1.0))
+                * powm1(pow3(f_sqrt(q1))),
+        )
     });
     unary
 }
@@ -883,12 +883,14 @@ pub fn acospi_self<const N: usize>(
     let q2 = 1.0 - q1;
     let q3 = q0 * powm1(f_sqrt(q2));
     unary.val = q0 * acos(x.val);
-    unary.d1val1 = -q3 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q3 * x.d1_array[i]);
+    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q3 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        -q0 * (x.d1_array[i] * x.d1val1 * x.val
-            - x.d1val1_d1_array[i] * (q1 - 1.0))
-            * powm1(pow3(f_sqrt(q2)))
+        f_neg_bits(
+            q0 * (x.d1_array[i] * x.d1val1 * x.val
+                - x.d1val1_d1_array[i] * (q1 - 1.0))
+                * powm1(pow3(f_sqrt(q2))),
+        )
     });
     unary
 }
@@ -912,8 +914,7 @@ pub fn atanpi_self<const N: usize>(
     unary.d1val1 = q2 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
-        (-2.0 * x.d1_array[i] * x.d1val1 * x.val
-            + q0 * x.d1val1_d1_array[i]
+        (q0 * x.d1val1_d1_array[i] - 2.0 * x.d1_array[i] * x.d1val1 * x.val
             + x.d1val1_d1_array[i])
             * powm1(2.0 * q1 + PI * pow4(x.val) + PI)
     });
@@ -977,8 +978,8 @@ pub fn atanh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = pow2(x.val) - 1.0;
     let q1 = powm1(q0);
     unary.val = atanh(x.val);
-    unary.d1val1 = -q1 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| -q1 * x.d1_array[i]);
+    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
         (2.0 * x.d1_array[i] * x.d1val1 * x.val - q0 * x.d1val1_d1_array[i])
             * powm1(pow2(q0))
@@ -1634,8 +1635,7 @@ pub fn pow_self<const N: usize>(
     binary.d1val1 = q0 * q4;
     binary.d1_array = array::from_fn(|i| q0 * q5[i]);
     binary.d1val1_d1_array = array::from_fn(|i| {
-        (-q1 * x.d1_array[i]
-            + q2 * y.d1val1_d1_array[i] * pow2(x.val)
+        (q2 * y.d1val1_d1_array[i] * pow2(x.val) - q1 * x.d1_array[i]
             + q4 * q5[i]
             + x.val
                 * (x.d1_array[i] * y.d1val1
@@ -1667,7 +1667,7 @@ pub fn pow_self_real<const N: usize>(
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
         y * (q1[i] * y - q1[i] + x.d1val1_d1_array[i] * x.val)
-            * pow(x.val, -2.0 + y)
+            * pow(x.val, y - 2.0)
     });
     unary
 }
@@ -1718,7 +1718,7 @@ pub fn pow_self_int<const N: usize>(
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
         y_dp * (q1[i] * y_dp - q1[i] + x.d1val1_d1_array[i] * x.val)
-            * pow(x.val, -2.0 + y_dp)
+            * pow(x.val, y_dp - 2.0)
     });
     unary
 }
@@ -1763,7 +1763,7 @@ pub fn max_self<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let q0 = heaviside(x.val - y.val);
-    let q1 = heaviside(-x.val + y.val);
+    let q1 = heaviside(y.val - x.val);
     binary.val = f_max_mesa(x.val, y.val);
     binary.d1val1 = q0 * x.d1val1 + q1 * y.d1val1;
     binary.d1_array =
@@ -1873,7 +1873,7 @@ pub fn min_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(-x.val + y.val);
+    let q0 = heaviside(y.val - x.val);
     let q1 = heaviside(x.val - y.val);
     binary.val = f_min_mesa(y.val, x.val);
     binary.d1val1 = q0 * x.d1val1 + q1 * y.d1val1;
@@ -1898,7 +1898,7 @@ pub fn min_self_real<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(-x.val + y);
+    let q0 = heaviside(y - x.val);
     unary.val = f_min_mesa(y, x.val);
     unary.d1val1 = q0 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
@@ -1919,7 +1919,7 @@ pub fn min_real_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(-x.val + z);
+    let q0 = heaviside(z - x.val);
     unary.val = f_min_mesa(z, x.val);
     unary.d1val1 = q0 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
@@ -1941,7 +1941,7 @@ pub fn min_self_int<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(y);
-    let q0 = heaviside(-x.val + y_dp);
+    let q0 = heaviside(y_dp - x.val);
     unary.val = f_min_mesa(x.val, y_dp);
     unary.d1val1 = q0 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
@@ -1963,7 +1963,7 @@ pub fn min_int_self<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    let q0 = heaviside(-x.val + y_dp);
+    let q0 = heaviside(y_dp - x.val);
     unary.val = f_min_mesa(x.val, y_dp);
     unary.d1val1 = q0 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
@@ -1986,17 +1986,15 @@ pub fn dim_self<const N: usize>(
     };
     let q0 = x.val - y.val;
     let q1 = 0.5 * sgn(q0);
-    binary.val = -0.5 * y.val + 0.5 * x.val + 0.5 * f_abs(q0);
+    binary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * x.val - 0.5 * y.val);
     binary.d1val1 =
-        -0.5 * y.d1val1 + 0.5 * x.d1val1 + q1 * (x.d1val1 - y.d1val1);
+        0.5 * x.d1val1 - 0.5 * y.d1val1 + q1 * (x.d1val1 - y.d1val1);
     binary.d1_array = array::from_fn(|i| {
-        -0.5 * y.d1_array[i]
-            + 0.5 * x.d1_array[i]
+        0.5 * x.d1_array[i] - 0.5 * y.d1_array[i]
             + q1 * (x.d1_array[i] - y.d1_array[i])
     });
     binary.d1val1_d1_array = array::from_fn(|i| {
-        -0.5 * y.d1val1_d1_array[i]
-            + 0.5 * x.d1val1_d1_array[i]
+        0.5 * x.d1val1_d1_array[i] - 0.5 * y.d1val1_d1_array[i]
             + q1 * (x.d1val1_d1_array[i] - y.d1val1_d1_array[i])
     });
     binary
@@ -2019,7 +2017,7 @@ pub fn dim_self_real<const N: usize>(
     let q1 = sgn(q0);
     let q2 = 0.5 * q1 + 0.5;
     let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
-    unary.val = -0.5 * y + 0.5 * x.val + 0.5 * f_abs(q0);
+    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * x.val - 0.5 * y);
     unary.d1val1 = q2 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] + q3[i]);
@@ -2041,9 +2039,9 @@ pub fn dim_real_self<const N: usize>(
     };
     let q0 = x.val - z;
     let q1 = sgn(q0);
-    let q2 = -0.5 + 0.5 * q1;
+    let q2 = 0.5 * q1 - 0.5;
     let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
-    unary.val = -0.5 * x.val + 0.5 * z + 0.5 * f_abs(q0);
+    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * z - 0.5 * x.val);
     unary.d1val1 = q2 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] - q3[i]);
@@ -2068,7 +2066,7 @@ pub fn dim_self_int<const N: usize>(
     let q1 = sgn(q0);
     let q2 = 0.5 * q1 + 0.5;
     let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
-    unary.val = -0.5 * y_dp + 0.5 * x.val + 0.5 * f_abs(q0);
+    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * x.val - 0.5 * y_dp);
     unary.d1val1 = q2 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] + q3[i]);
@@ -2091,9 +2089,9 @@ pub fn dim_int_self<const N: usize>(
     let y_dp = f64::from(z);
     let q0 = x.val - y_dp;
     let q1 = sgn(q0);
-    let q2 = -0.5 + 0.5 * q1;
+    let q2 = 0.5 * q1 - 0.5;
     let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
-    unary.val = -0.5 * x.val + 0.5 * y_dp + 0.5 * f_abs(q0);
+    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * y_dp - 0.5 * x.val);
     unary.d1val1 = q2 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] - q3[i]);
