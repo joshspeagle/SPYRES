@@ -73,7 +73,7 @@ upstream_path = "num/private/mod_brent.f90"
 module = "num"
 upstream_lines = 707
 upstream_sha256 = "0d840b4586e73c9522906f78c96a00d3c9a5e975fd2ae2d0f18dcb107342296f"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-num/src/mod_brent.rs", "crates/spyres-num/src/brent.rs"]
 notes = "eval_global_min and eval_local_min ported verbatim in mod_brent.rs (machep, max_tries countdown, ierr = -1 on exhaustion) and eval_brent_safe_zero in brent.rs; 3/3 routines verified bit-exact across brent_safe_zero_oracle and num_module_hex."
 
@@ -127,7 +127,7 @@ upstream_path = "num/private/mod_integrate.f90"
 module = "num"
 upstream_lines = 114
 upstream_sha256 = "565d13064576bb37f64df9e4c99de969ec0fae580cf9bcbe41bfe7de1a255a27"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
 notes = "integrator and simp38 ported verbatim in num_lib_port.rs with separate atol/rtol and max_steps countdown; 2/2 routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
@@ -295,7 +295,7 @@ upstream_path = "num/private/mod_solout_root.f90"
 module = "num"
 upstream_lines = 248
 upstream_sha256 = "033229e299eeeedbfebc334da9e1af3839a44f59cd1279862cb0c88f5256f3e7"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-num/src/solout_root.rs"]
 notes = "do_solout_root (with contained eval_xm and get_y inlined) and do_solout_brackets in solout_root.rs; 4/4 routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
@@ -468,7 +468,7 @@ upstream_path = "num/public/num_brent.dek"
 module = "num"
 upstream_lines = 225
 upstream_sha256 = "a1d39b96715ee851ef7eb8db2a38c8520cc1f488f965c1ed66ea2e2a66e51157"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-num/src/mod_brent.rs", "crates/spyres-num/src/brent.rs"]
 notes = "brent_global_min and brent_local_min forward to eval_global_min and eval_local_min in mod_brent.rs; brent_safe_zero forwards to eval_brent_safe_zero in brent.rs (#1114); 3/3 routines verified bit-exact across brent_safe_zero_oracle and num_module_hex."
 
@@ -495,7 +495,7 @@ upstream_path = "num/public/num_dfridr.dek"
 module = "num"
 upstream_lines = 55
 upstream_sha256 = "84bb49c36d580e72d38b2b9b6cb77a284fddc9b5f0672745044e36e36d11e0b8"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
 notes = "dfridr ported verbatim in num_lib_port.rs with ntab = 20, con = sqrt(2), and con2 = 2; 1/1 routine verified bit-exact in num_lib_nan_oracle."
 
@@ -826,7 +826,7 @@ upstream_path = "num/public/num_simplex.dek"
 module = "num"
 upstream_lines = 146
 upstream_sha256 = "a09fc1d8d0dd38b74c17c46a170ef8b34bb4914d64a83d0cf74d54c7794cdb8e"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-num/src/mod_simplex.rs"]
 notes = "NM_simplex forwards to do_simplex in mod_simplex.rs, simplex_info_str returns label/ierr (-1 on unknown code), and simplex_op_code is SimplexOp::from_info_str (#1121); 3/3 routines verified bit-exact across num_r2_oracles and simplex_op_code_oracle."
 
