@@ -47,6 +47,20 @@ python benchmarks/fortran_mesa/replay/run_capture.py \
 
 Add `--reuse-overlay` to run more cases against an overlay already built under `--scratch`, and `--first-model N` to start the window at model number `N` (earlier stages then run to completion first). The step-dump patch stops MESA once `--models` models have been solved, which bounds each run; the capture window itself is left open up to that stop, so it also holds the sweeps made while setting up the loaded model and the first step.
 
+On GitHub-hosted runners, `.github/workflows/mesa-overlay.yml` with
+`mode=capture` runs `run_capture.py` on each case (one job per case, at most
+16; `models`, `first_model`, `window_models`, `zones`, `families` and
+`probes` map to the options above), replays the capture through
+`spyres-replay` and uploads `<case>.replay`, `<case>.stepdump` and the replay
+report. It reuses the MESA build of an earlier `mode=build` run named by
+`build_run_id`. Cases that link the pulse-tap objects (`astero`,
+`gyre_in_mesa_*`, `rsp_gyre`) are refused there.
+
+```bash
+gh workflow run mesa-overlay.yml -f mode=capture -f build_run_id=<run id> \
+  -f cases="star/tzo star/conserve_angular_momentum" -f models=2
+```
+
 Replay:
 
 ```bash
