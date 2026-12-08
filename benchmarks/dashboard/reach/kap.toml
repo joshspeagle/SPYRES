@@ -4,13 +4,19 @@
 # Unit: source lines (branches inside one line are not separated).
 # case_taken: lines the gcov census cases executed in the routine.
 # unreached: case-taken lines no measured oracle source executes.
-# Sources without a Fortran driver reach nothing (fail closed).
+# Reach is lines executed, not lines whose output a row compares: a
+# module-test or driver line counts when it runs, whether or not a
+# compared value depends on it.
+# Sources with no Fortran driver, or with rows that differ under
+# coverage, reach nothing (fail closed). A routine with no
+# case-taken lines has nothing to reach: it keeps credit if some
+# source is measured.
 
 schema_version = 1
 
 [census]
-cases = 59
-case_set_sha256 = "e2c04abfe136ebe3d597364507b33f0cd11945f304ddb7d0ff318aea3111dfd6"
+cases = 66
+case_set_sha256 = "ceadbc9827ad6f24ef54e9d3f2130f7fa8fff888e620f94a40eb80a5ed634160"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv"

@@ -22,6 +22,9 @@ Steps:
 ``check``
     Regenerates the report in memory and fails when the committed file
     differs, for example because the census has grown.
+``census``
+    Writes ``benchmarks/dashboard/reach/census.toml`` (target case ids from
+    the case manifest, finished ids, their hash); ``--check`` compares.
 
 Overlay safety (enforced by ``run``, which refuses otherwise):
 ``MESA_CACHES_DIR`` and ``GCOV_PREFIX`` must be set and resolve outside the
@@ -60,6 +63,8 @@ sys.path.insert(0, str(HERE))
 
 import aggregate_gcov  # noqa: E402
 import run_gcov_cases  # noqa: E402
+
+from spyres.testing.inventory import routine_gate  # noqa: E402
 
 TAXONOMY_DIR = REPO_ROOT / "benchmarks/dashboard/test_taxonomy"
 REACH_DIR = REPO_ROOT / "benchmarks/dashboard/reach"
@@ -113,9 +118,57 @@ def overlay_cache_files(overlay: pathlib.Path) -> list[str]:
     return sorted(out)
 
 
-def check_safety(overlay: pathlib.Path, mesa_dir: pathlib.Path | None) -> None:
-    """Refuse to run unless caches and gcda output sit outside the overlay."""
+def overlay_build_files(overlay: pathlib.Path) -> list[str]:
+    """Snapshot ``lib/`` and every ``<module>/make`` of the overlay.
+
+    These are linked into each private tree, so a Makefile that rebuilds a
+    library or writes ``.mod`` or ``.o`` files there would change the shared
+    overlay; entries are ``<path> <size> <mtime_ns>``.
+    """
+    out = []
+    dirs = [overlay / "lib", *sorted(overlay.glob("*/make"))]
+    for d in dirs:
+        for dirpath, _dirs, files in os.walk(d):
+            for name in files:
+                p = pathlib.Path(dirpath) / name
+                st = p.stat()
+                out.append(
+                    f"{p.relative_to(overlay)} {st.st_size} {st.st_mtime_ns}"
+                )
+    return sorted(out)
+
+
+def check_unchanged(
+    overlay: pathlib.Path,
+    before_caches: list[str],
+    before_build: list[str],
+    label: str,
+) -> None:
+    """Fail when a run changed the overlay's caches, libraries or objects."""
+    for what, was, now in (
+        ("caches", before_caches, overlay_cache_files(overlay)),
+        ("lib/ or */make", before_build, overlay_build_files(overlay)),
+    ):
+        if now != was:
+            changed = sorted(set(now) ^ set(was))
+            raise SystemExit(
+                f"{label}: run changed overlay {what}: {changed[:3]}"
+            )
+    if list(overlay.rglob("*.gcda")):
+        raise SystemExit(f"{label}: .gcda leaked into the overlay")
+
+
+def check_safety(
+    overlay: pathlib.Path,
+    mesa_dir: pathlib.Path | None,
+    work_dir: pathlib.Path | None = None,
+) -> None:
+    """Refuse to run unless caches, gcda output and work sit outside MESA."""
     roots = [overlay] + ([mesa_dir] if mesa_dir else [])
+    if work_dir is not None and not _outside(work_dir, *roots):
+        raise SystemExit(
+            f"refusing to run: --work-dir {work_dir} is inside MESA"
+        )
     for var in ("MESA_CACHES_DIR", "GCOV_PREFIX"):
         val = os.environ.get(var, "").strip()
         if not val:
@@ -132,10 +185,6 @@ def _data_rows(path: pathlib.Path) -> list[str]:
     ]
 
 
-SEED_CACHES: list[str] = []
-"""Data dirs whose private cache is seeded from the pristine ``MESA_DIR``."""
-
-
 def private_tree(
     overlay: pathlib.Path, dest: pathlib.Path, skip: str | None = None
 ) -> pathlib.Path:
@@ -144,11 +193,9 @@ def private_tree(
     Several readers write tables into ``data/*/cache`` whatever
     ``MESA_CACHES_DIR`` says (``kap`` writes ``kR_Z*.bin``, eosPC writes
     ``EXCOR7.bin``). Each ``data/<x>`` here links every overlay entry but
-    ``cache``, which is a private directory (empty, or a copy of the pristine
-    tree's cache for the names in ``SEED_CACHES``: the reference oracles were
-    written with those tables present, and some drivers stop early without
-    them), so the shared overlay is never written. ``skip`` leaves one
-    top-level entry for the caller.
+    ``cache``, which is a private empty directory, so the shared overlay's
+    caches are never written. ``skip`` leaves one top-level entry for the
+    caller.
     """
     # MESA reads some data files through ``character(len=256)`` names, and a
     # longer path is silently truncated: keep ``--work-dir`` short.
@@ -170,11 +217,6 @@ def private_tree(
         for inner in ent.iterdir():
             if inner.name == "cache":
                 (sub / "cache").mkdir()
-                pristine = os.environ.get("MESA_DIR", "").strip()
-                if ent.name in SEED_CACHES and pristine:
-                    src = pathlib.Path(pristine) / "data" / ent.name / "cache"
-                    if src.is_dir():
-                        shutil.copytree(src, sub / "cache", dirs_exist_ok=True)
             else:
                 (sub / inner.name).symlink_to(inner)
     return dest
@@ -248,6 +290,7 @@ def run_driver_dir(
     env.update(MESA_DIR=str(mesa), MESASDK_ROOT=sdk)
     make_args = [f"MESA_DIR={mesa}", f"FC={sdk}/bin/gfortran --coverage"]
     before = overlay_cache_files(overlay)
+    before_build = overlay_build_files(overlay)
     has_generate = re.search(
         r"^generate\s*:", (src / "Makefile").read_text(), re.MULTILINE
     )
@@ -270,15 +313,8 @@ def run_driver_dir(
             env=dict(env, GCOV_PREFIX=str(gcda)),
             check=True,
         )
-    after = overlay_cache_files(overlay)
-    if after != before:
-        changed = sorted(set(after) ^ set(before))
-        raise SystemExit(
-            f"{stem}: driver changed overlay caches: {changed[:3]}"
-        )
+    check_unchanged(overlay, before, before_build, stem)
     check_links(work / stem, overlay)
-    if list(overlay.rglob("*.gcda")):
-        raise SystemExit(f"{stem}: .gcda leaked into the overlay")
     out: dict[str, dict[str, Any]] = {}
     for ref in refs:
         name = pathlib.PurePosixPath(ref).name
@@ -367,15 +403,11 @@ def run_module_test(
     env.update(OMP_NUM_THREADS="1", MESASDK_ROOT=os.environ["MESASDK_ROOT"])
     env.pop("MESA_DIR", None)
     before = overlay_cache_files(overlay)
+    before_build = overlay_build_files(overlay)
     subprocess.run(["make", "-C", str(tdir / "make")], env=env, check=True)
     subprocess.run(["bash", "./rn"], cwd=tdir, env=env, check=True)
-    after = overlay_cache_files(overlay)
-    if after != before:
-        changed = sorted(set(after) ^ set(before))
-        raise SystemExit(f"{mod}: test changed overlay caches: {changed[:3]}")
+    check_unchanged(overlay, before, before_build, mod)
     check_links(tree.parent, overlay)
-    if list(overlay.rglob("*.gcda")):
-        raise SystemExit(f"{mod}: .gcda leaked into the overlay")
     return {
         "reference": reference,
         "reference_sha256": "bundle-member",
@@ -385,8 +417,28 @@ def run_module_test(
     }
 
 
+def case_target(repo_root: pathlib.Path = REPO_ROOT) -> list[str]:
+    """Return the sorted ``suite/case`` ids of the case manifest."""
+    raw = tomllib.loads(
+        (repo_root / "benchmarks/history_harness/case_manifest.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    return sorted(f"{c['suite']}/{c['case']}" for c in raw["cases"])
+
+
+def case_set_sha256(ids: list[str]) -> str:
+    """Return the hash recorded for a set of case ids."""
+    return hashlib.sha256("\n".join(sorted(ids)).encode()).hexdigest()
+
+
 def load_census(census_dir: pathlib.Path) -> dict[str, Any]:
-    """Union the ``hit_lines`` of every finished case of the census."""
+    """Union the ``hit_lines`` of every finished case of the census.
+
+    Only ``status == "ok"`` runs count. Returns ``cases`` (their number),
+    ``ids``, ``sha`` (hash of the sorted ids) and ``taken`` (routine key to
+    the set of executed lines).
+    """
     taken: dict[str, set[str]] = collections.defaultdict(set)
     ids: list[str] = []
     for f in sorted(census_dir.glob("*.json")):
@@ -398,12 +450,62 @@ def load_census(census_dir: pathlib.Path) -> dict[str, Any]:
         ids.append(d["case_id"])
         for k, v in d["routines"].items():
             taken[k] |= set(map(str, v["hit_lines"]))
-    digest = hashlib.sha256("\n".join(sorted(ids)).encode()).hexdigest()
-    return {"cases": len(ids), "sha": digest, "taken": taken}
+    return {
+        "cases": len(ids),
+        "ids": sorted(ids),
+        "sha": case_set_sha256(ids),
+        "taken": taken,
+    }
+
+
+def census_toml(census: dict[str, Any], target: list[str]) -> str:
+    """Return the text of ``reach/census.toml`` (case ids, no paths)."""
+    extra = sorted(set(census["ids"]) - set(target))
+    if extra:
+        raise SystemExit(f"census cases not in the case manifest: {extra[:3]}")
+    return "\n".join(
+        [
+            "# SPDX-License-Identifier: GPL-3.0-or-later",
+            "# Census the reach reports were judged against: generated by",
+            "# benchmarks/fortran_mesa/coverage/oracle_reach.py census.",
+            "# target: every case of the case manifest. measured: finished",
+            "# gcov runs. Exact credit needs measured == target.",
+            "",
+            "schema_version = 1",
+            "",
+            "[census]",
+            f"target = {json.dumps(target)}",
+            f"measured = {json.dumps(census['ids'])}",
+            f'measured_sha256 = "{census["sha"]}"',
+            "",
+        ]
+    )
 
 
 def _key(routine_id: str) -> str:
     return routine_id.replace("::", ":", 1)
+
+
+def resolve_key(routine_id: str, mapper: aggregate_gcov.InventoryMapper) -> str:
+    """Return the census key of a taxonomy routine id, or refuse.
+
+    The taxonomy may name a contained procedure by its bare name; the census
+    uses ``file:parent::name`` (or ``@line`` for duplicates). Resolve through
+    the same ``routine_gate`` matching the routine table uses. An id that
+    does not name exactly one routine is an error, never an empty set.
+    """
+    path, _, name = routine_id.partition("::")
+    rec = mapper.files.get(path)
+    if rec is None:
+        raise SystemExit(f"{routine_id}: file not in the routine inventory")
+    rows = rec["routines"]
+    hits = routine_gate.match_routines(name, rows)
+    if len(hits) != 1:
+        raise SystemExit(f"{routine_id}: matches {len(hits)} routines")
+    key = f"{path}:{aggregate_gcov.canonical_routine_id(hits[0], rows)}"
+    if key not in mapper.routines_by_key:
+        raise SystemExit(f"{routine_id}: no census key {key}")
+    return key
 
 
 def _lines(vals: list[str]) -> list[Any]:
@@ -412,21 +514,36 @@ def _lines(vals: list[str]) -> list[Any]:
 
 
 def build_report(
-    module: str, census: dict[str, Any], hits_dir: pathlib.Path
+    module: str,
+    census: dict[str, Any],
+    hits_dir: pathlib.Path,
+    mapper: aggregate_gcov.InventoryMapper,
 ) -> str:
-    """Return the ``reach/<module>.toml`` text."""
+    """Return the ``reach/<module>.toml`` text.
+
+    Raises:
+        SystemExit: On an empty census, a taxonomy id that names no single
+            routine, or a hits directory with no usable source.
+    """
+    if census["cases"] == 0:
+        raise SystemExit("refusing to report: the census has no finished case")
     ents = exact_entries(module)
     stored = {
         p.stem: json.loads(p.read_text())
         for p in sorted(hits_dir.glob("*.json"))
     }
     by_ref = {s["reference"]: s for s in stored.values()}
+    # A source whose rows changed under coverage has no reach: the lines it
+    # ran are not the lines the committed rows exercised.
+    usable = {
+        r for r, s in by_ref.items() if not s["rows_differing_under_coverage"]
+    }
     per: dict[str, dict[str, Any]] = {}
     for e in ents:
         for r in e["routines"]:
             rec = per.setdefault(r, {"with": set(), "without": set()})
             ref = e["reference"]
-            (rec["with"] if ref in by_ref else rec["without"]).add(ref)
+            (rec["with"] if ref in usable else rec["without"]).add(ref)
     lines = [
         "# SPDX-License-Identifier: GPL-3.0-or-later",
         f"# Oracle reach report for {module}: generated by",
@@ -434,7 +551,13 @@ def build_report(
         "# Unit: source lines (branches inside one line are not separated).",
         "# case_taken: lines the gcov census cases executed in the routine.",
         "# unreached: case-taken lines no measured oracle source executes.",
-        "# Sources without a Fortran driver reach nothing (fail closed).",
+        "# Reach is lines executed, not lines whose output a row compares: a",
+        "# module-test or driver line counts when it runs, whether or not a",
+        "# compared value depends on it.",
+        "# Sources with no Fortran driver, or with rows that differ under",
+        "# coverage, reach nothing (fail closed). A routine with no",
+        "# case-taken lines has nothing to reach: it keeps credit if some",
+        "# source is measured.",
         "",
         f"schema_version = {SCHEMA_VERSION}",
         "",
@@ -443,18 +566,18 @@ def build_report(
         f'case_set_sha256 = "{census["sha"]}"',
         "",
     ]
-    for ref, s in sorted(by_ref.items()):
+    for ref, src in sorted(by_ref.items()):
         lines += [
             "[[source]]",
             f'reference = "{ref}"',
-            f'reference_sha256 = "{s["reference_sha256"]}"',
-            f"rows = {s['rows']}",
+            f'reference_sha256 = "{src["reference_sha256"]}"',
+            f"rows = {src['rows']}",
             "rows_differing_under_coverage = "
-            f"{json.dumps(s['rows_differing_under_coverage'])}",
+            f"{json.dumps(src['rows_differing_under_coverage'])}",
             "",
         ]
     for rid in sorted(per):
-        key = _key(rid)
+        key = resolve_key(rid, mapper)
         taken = census["taken"].get(key, set())
         reached: set[str] = set()
         for ref in per[rid]["with"]:
@@ -482,26 +605,37 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("module")
         p.add_argument("--work-dir", type=pathlib.Path, required=True)
     sub.choices["run"].add_argument(
-        "--seed-cache",
-        action="append",
-        default=[],
-        help="data dir (e.g. rates_data) whose cache is copied from MESA_DIR",
-    )
-    sub.choices["run"].add_argument(
         "--overlay", type=pathlib.Path, required=True
     )
     for name in ("report", "check"):
         sub.choices[name].add_argument(
             "--census-dir", type=pathlib.Path, required=True
         )
+    pc = sub.add_parser("census")
+    pc.add_argument("--census-dir", type=pathlib.Path, required=True)
+    pc.add_argument("--check", action="store_true")
     ns = ap.parse_args(argv)
+    if ns.cmd == "census":
+        text = census_toml(load_census(ns.census_dir), case_target())
+        path = REACH_DIR / "census.toml"
+        if ns.check:
+            same = path.is_file() and path.read_text(encoding="utf-8") == text
+            print("census.toml is " + ("current" if same else "stale"))
+            return 0 if same else 1
+        REACH_DIR.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        print(f"wrote {path.name}")
+        return 0
     work: pathlib.Path = ns.work_dir
     hits_dir = work / ns.module / "hits"
     if ns.cmd == "run":
         mesa = os.environ.get("MESA_DIR", "").strip()
-        check_safety(ns.overlay, pathlib.Path(mesa) if mesa else None)
+        check_safety(
+            ns.overlay,
+            pathlib.Path(mesa) if mesa else None,
+            ns.work_dir.resolve(),
+        )
         mapper = aggregate_gcov.InventoryMapper(REPO_ROOT)
-        SEED_CACHES.extend(ns.seed_cache)
         if hits_dir.exists():
             shutil.rmtree(hits_dir)
         hits_dir.mkdir(parents=True)
@@ -526,7 +660,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"ran {ref}: {len(res['routines'])} routines hit")
         return 0
     census = load_census(ns.census_dir)
-    text = build_report(ns.module, census, hits_dir)
+    text = build_report(
+        ns.module, census, hits_dir, aggregate_gcov.InventoryMapper(REPO_ROOT)
+    )
     if ns.cmd == "check":
         have = (REACH_DIR / f"{ns.module}.toml").read_text(encoding="utf-8")
         if have != text:

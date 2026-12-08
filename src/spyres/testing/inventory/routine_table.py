@@ -388,6 +388,23 @@ def build_table(
         c["module"].split("__")[0]
         for c in _oracle_reach.census_summary(repo_root)
     }
+    census = _oracle_reach.load_census(repo_root)
+    zero_taken = _oracle_reach.zero_taken_ids(repo_root)
+    by_id: dict[str, dict[str, int]] = {}
+    for rid in sorted(exact_ids):
+        rec = by_id.setdefault(
+            rid.split("/", 1)[0],
+            dict.fromkeys(
+                (*_oracle_reach.REASONS, "credited", "zero_taken"), 0
+            ),
+        )
+        reason = demoted.get(rid)
+        if reason:
+            rec[reason] += 1
+        else:
+            rec["credited"] += 1
+        if reason in (None, "census_incomplete"):
+            rec["zero_taken"] += rid in zero_taken
     return {
         "header": {
             "generator": GENERATOR,
@@ -395,11 +412,15 @@ def build_table(
             "upstream_commit": manifest.upstream_commit,
             "evidence_levels": list(LEVELS),
             "reach_census": _oracle_reach.census_summary(repo_root),
+            "reach_target_cases": len(census["target"]),
+            "reach_measured_cases": len(census["measured"]),
+            "reach_missing_cases": census["missing"],
             "reach_modules": {
                 m: {
                     "report": m in reach_have,
                     "exact": v["routines_oracle_exact"],
                     "unreached": v["routines_oracle_exact_unreached"],
+                    "ids": by_id.get(m, {}),
                 }
                 for m, v in sorted(modules.items())
                 if v["routines_oracle_exact"]
@@ -571,11 +592,21 @@ def _reach_rows(head: dict[str, Any]) -> list[str]:
     for c in head["reach_census"]:
         mod = c["module"].split("__")[0]
         cases[mod] = max(cases.get(mod, 0), c["cases"])
-    return [
-        f"| {m} | {'yes' if v['report'] else 'no'} | "
-        f"{cases.get(m, 0) or '-'} | {v['exact']:,} | {v['unreached']:,} |"
-        for m, v in head["reach_modules"].items()
-    ]
+    rows = []
+    for m, v in head["reach_modules"].items():
+        ids = v["ids"] or dict.fromkeys(
+            ("missing", "stale", "unmeasured", "unreached"), 0
+        )
+        rows.append(
+            f"| {m} | {'yes' if v['report'] else 'no'} | "
+            f"{cases.get(m, 0) or '-'} | {v['exact']:,} | "
+            f"{v['unreached']:,} | {ids.get('missing', 0):,} | "
+            f"{ids.get('stale', 0):,} | {ids.get('unmeasured', 0):,} | "
+            f"{ids.get('unreached', 0):,} | "
+            f"{ids.get('census_incomplete', 0):,} | "
+            f"{ids.get('zero_taken', 0):,} |"
+        )
+    return rows
 
 
 def render_markdown(table: dict[str, Any]) -> str:
@@ -693,15 +724,26 @@ def render_markdown(table: dict[str, Any]) -> str:
         "## Oracle reach gate (#1520)",
         "",
         "Modules with exact oracle entries. `Report` says whether "
-        "`benchmarks/dashboard/reach/<module>.toml` exists; without one, "
-        "every exact entry of the module is unreached by construction. "
-        "Reports are produced by "
-        "`benchmarks/fortran_mesa/coverage/oracle_reach.py` against the "
-        "census named in the table.",
+        "`benchmarks/dashboard/reach/<module>.toml` exists. The gate "
+        "demotes an exact routine id (counted by id, so the right-hand "
+        "columns need not sum to the table counts) as `missing` (no "
+        "report entry), `stale`, `unmeasured` (no oracle source with "
+        "measured reach), `unreached` (case-taken lines no source reaches), "
+        "or `census incomplete` (provisional: judged against fewer than "
+        "all target cases). A routine with no case-taken lines keeps "
+        "credit if a measured source exists; the last column counts those "
+        "(credited or provisional). "
+        "Reach is lines executed, not lines whose output a row compares.",
         "",
-        "| Module | Report | Census cases | Oracle exact | "
-        "Exact credit, reach unmeasured or incomplete |",
-        "| :--- | :--- | ---: | ---: | ---: |",
+        f"Census: {head['reach_measured_cases']} of "
+        f"{head['reach_target_cases']} target cases finished "
+        "(`benchmarks/dashboard/reach/census.toml`).",
+        "",
+        "| Module | Report | Report census cases | Oracle exact (rows) | "
+        "Demoted (rows) | Missing | Stale | Unmeasured | Unreached | "
+        "Census incomplete (provisional) | Credited, no case-taken lines |",
+        "| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: "
+        "| ---: | ---: |",
         *_reach_rows(head),
         "",
         "## Per module",

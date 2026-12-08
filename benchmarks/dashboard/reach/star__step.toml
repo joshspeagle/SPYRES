@@ -4,13 +4,19 @@
 # Unit: source lines (branches inside one line are not separated).
 # case_taken: lines the gcov census cases executed in the routine.
 # unreached: case-taken lines no measured oracle source executes.
-# Sources without a Fortran driver reach nothing (fail closed).
+# Reach is lines executed, not lines whose output a row compares: a
+# module-test or driver line counts when it runs, whether or not a
+# compared value depends on it.
+# Sources with no Fortran driver, or with rows that differ under
+# coverage, reach nothing (fail closed). A routine with no
+# case-taken lines has nothing to reach: it keeps credit if some
+# source is measured.
 
 schema_version = 1
 
 [census]
-cases = 62
-case_set_sha256 = "75bdbc027b0263fc80c0b61674d7aa502be99ec56548093bf54bb00011acd9de"
+cases = 66
+case_set_sha256 = "ceadbc9827ad6f24ef54e9d3f2130f7fa8fff888e620f94a40eb80a5ed634160"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/diffusion_oracles/mesa_26_4_1_diffusion_oracles.tsv"
@@ -52,9 +58,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/mix_info.f90::update_rotation_mixing_info"
-case_taken_count = 59
-unreached_count = 59
-unreached = [1561, 1569, 1570, 1571, 1572, 1573, 1574, 1575, 1576, 1577, 1579, 1583, 1584, 1586, 1587, 1593, 1594, 1597, 1598, 1600, 1601, 1602, 1604, 1606, 1614, 1622, 1633, 1635, 1638, 1640, 1641, 1642, 1643, 1644, 1645, 1646, 1648, 1669, 1670, 1671, 1672, 1673, 1674, 1675, 1683, 1685, 1690, 1691, 1695, 1697, 1699, 1701, 1711, 1713, 1716, 1717, 1726, 1727, 1736]
+case_taken_count = 61
+unreached_count = 61
+unreached = [1561, 1569, 1570, 1571, 1572, 1573, 1574, 1575, 1576, 1577, 1579, 1583, 1584, 1586, 1587, 1593, 1594, 1597, 1598, 1600, 1601, 1602, 1604, 1606, 1614, 1622, 1623, 1633, 1635, 1638, 1640, 1641, 1642, 1643, 1644, 1645, 1646, 1648, 1669, 1670, 1671, 1672, 1673, 1674, 1675, 1683, 1685, 1690, 1691, 1695, 1697, 1699, 1701, 1702, 1711, 1713, 1716, 1717, 1726, 1727, 1736]
 sources = []
 unmeasured_sources = ["benchmarks/fortran_mesa/rotmix_oracles/mesa_26_4_1_rotmix_20M_model2.txt"]
 
@@ -100,9 +106,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/winds.f90::do_set_mdot"
-case_taken_count = 83
-unreached_count = 0
-unreached = []
+case_taken_count = 89
+unreached_count = 1
+unreached = [224]
 sources = ["benchmarks/fortran_mesa/winds_oracles/mesa_26_4_1_winds_oracles.tsv"]
 unmeasured_sources = []
 

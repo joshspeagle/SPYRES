@@ -4,13 +4,19 @@
 # Unit: source lines (branches inside one line are not separated).
 # case_taken: lines the gcov census cases executed in the routine.
 # unreached: case-taken lines no measured oracle source executes.
-# Sources without a Fortran driver reach nothing (fail closed).
+# Reach is lines executed, not lines whose output a row compares: a
+# module-test or driver line counts when it runs, whether or not a
+# compared value depends on it.
+# Sources with no Fortran driver, or with rows that differ under
+# coverage, reach nothing (fail closed). A routine with no
+# case-taken lines has nothing to reach: it keeps credit if some
+# source is measured.
 
 schema_version = 1
 
 [census]
-cases = 62
-case_set_sha256 = "75bdbc027b0263fc80c0b61674d7aa502be99ec56548093bf54bb00011acd9de"
+cases = 66
+case_set_sha256 = "ceadbc9827ad6f24ef54e9d3f2130f7fa8fff888e620f94a40eb80a5ed634160"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_extended_oracles.tsv"
@@ -156,7 +162,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/eval_weak.f90::do_eval_weaklib_reaction_info"
-case_taken_count = 62
+case_taken_count = 64
 unreached_count = 1
 unreached = [227]
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_extended_oracles.tsv", "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_oracles.tsv"]
@@ -196,9 +202,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/ratelib.f90::ecapnuc"
-case_taken_count = 0
-unreached_count = 0
-unreached = []
+case_taken_count = 78
+unreached_count = 1
+unreached = [4526]
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_extended_oracles.tsv"]
 unmeasured_sources = []
 
@@ -292,7 +298,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/ratelib.f90::rate_c12o16_fxt"
-case_taken_count = 0
+case_taken_count = 16
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_extended_oracles.tsv"]
@@ -740,7 +746,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/ratelib.f90::rate_png_fxt"
-case_taken_count = 0
+case_taken_count = 8
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_extended_oracles.tsv"]
@@ -852,7 +858,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::check_reaction_categories"
-case_taken_count = 0
+case_taken_count = 6
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -860,7 +866,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::check_reaction_info"
-case_taken_count = 0
+case_taken_count = 6
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -868,7 +874,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::check_std_reaction_Qs"
-case_taken_count = 0
+case_taken_count = 6
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -876,7 +882,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::check_std_reaction_neuQs"
-case_taken_count = 0
+case_taken_count = 6
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -884,7 +890,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::missing_dbl"
-case_taken_count = 0
+case_taken_count = 4
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -892,7 +898,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_Q"
-case_taken_count = 0
+case_taken_count = 5
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -900,7 +906,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_Qneu"
-case_taken_count = 0
+case_taken_count = 3
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -908,7 +914,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_category_id"
-case_taken_count = 0
+case_taken_count = 5
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -916,7 +922,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_dbl"
-case_taken_count = 0
+case_taken_count = 6
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -924,7 +930,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_inputs"
-case_taken_count = 0
+case_taken_count = 14
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -932,7 +938,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_int"
-case_taken_count = 0
+case_taken_count = 5
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -940,7 +946,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_iso"
-case_taken_count = 0
+case_taken_count = 4
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -948,7 +954,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_outputs"
-case_taken_count = 0
+case_taken_count = 13
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -956,7 +962,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_reaction_Info"
-case_taken_count = 0
+case_taken_count = 9
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -972,7 +978,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_screening_info"
-case_taken_count = 0
+case_taken_count = 7
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -980,7 +986,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_weak_info"
-case_taken_count = 0
+case_taken_count = 8
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -988,7 +994,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_ye_rho_exponent1"
-case_taken_count = 0
+case_taken_count = 4
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -996,7 +1002,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/rates_initialize.f90::read_ye_rho_exponent2"
-case_taken_count = 0
+case_taken_count = 6
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv"]
@@ -1076,9 +1082,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/raw_rates.f90::set_raw_rate"
-case_taken_count = 104
-unreached_count = 90
-unreached = [69, 87, 89, 90, 94, 95, 99, 101, 102, 121, 124, 130, 146, 149, 168, 171, 174, 178, 181, 185, 188, 191, 194, 197, 200, 203, 206, 209, 212, 215, 218, 221, 224, 227, 230, 233, 236, 239, 242, 245, 248, 251, 254, 257, 260, 263, 278, 281, 287, 290, 335, 485, 488, 491, 494, 500, 506, 509, 512, 518, 521, 524, 527, 530, 536, 542, 548, 551, 554, 557, 560, 602, 608, 611, 617, 629, 665, 668, 689, 692, 698, 704, 719, 722, 725, 734, 737, 740, 743, 746]
+case_taken_count = 111
+unreached_count = 97
+unreached = [69, 87, 89, 90, 94, 95, 99, 101, 102, 121, 124, 130, 140, 146, 149, 168, 171, 174, 178, 181, 185, 188, 191, 194, 197, 200, 203, 206, 209, 212, 215, 218, 221, 224, 227, 230, 233, 236, 239, 242, 245, 248, 251, 254, 257, 260, 263, 278, 281, 287, 290, 335, 485, 488, 491, 494, 500, 506, 509, 512, 518, 521, 524, 527, 530, 536, 542, 548, 551, 554, 557, 560, 566, 572, 602, 608, 611, 617, 629, 638, 665, 668, 689, 692, 698, 701, 704, 719, 722, 725, 728, 731, 734, 737, 740, 743, 746]
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_oracles.tsv"]
 unmeasured_sources = []
 
@@ -1212,9 +1218,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/private/screen_chugunov.f90::eval_screen_chugunov"
-case_taken_count = 126
-unreached_count = 1
-unreached = [180]
+case_taken_count = 134
+unreached_count = 9
+unreached = [180, 182, 183, 185, 186, 188, 190, 192, 193]
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_extended_oracles.tsv"]
 unmeasured_sources = []
 
@@ -1348,7 +1354,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "rates/public/rates_lib.f90::eval_ecapnuc_rate"
-case_taken_count = 1
+case_taken_count = 4
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_extended_oracles.tsv"]

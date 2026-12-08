@@ -350,6 +350,8 @@ class ScorecardSnapshot:
     coverage_python_overall: tuple[int, int, float]
     open_parity_total: int
     open_parity_unassigned: int
+    reach_reports: tuple[tuple[str, int], ...] = ()
+    reach_target_cases: int = 0
 
 
 def _pct(num: int, den: int) -> float:
@@ -773,6 +775,19 @@ def _load_routine_table_and_provenance(
     return table, op
 
 
+def _reach_reports(header: dict[str, Any]) -> tuple[tuple[str, int], ...]:
+    """Return ``(module, census cases)`` for each module with a reach report.
+
+    ``star__*`` fragments are one module. A module with several reports
+    shows the smallest census among them.
+    """
+    cases: dict[str, int] = {}
+    for c in header.get("reach_census", []):
+        mod = str(c["module"]).split("__")[0]
+        cases[mod] = min(cases.get(mod, 10**9), _as_int(c["cases"]))
+    return tuple(sorted(cases.items()))
+
+
 def collect_scorecard_snapshot(
     repo_root: pathlib.Path,
 ) -> ScorecardSnapshot:
@@ -910,6 +925,8 @@ def collect_scorecard_snapshot(
         known_case_gaps=known_case_count,
         known_test_gaps=known_test_count,
         test_gaps_by_role=by_role,
+        reach_reports=_reach_reports(header),
+        reach_target_cases=_as_int(header.get("reach_target_cases", 0)),
         coverage_run_date=cov_date,
         coverage_commit=cov_commit,
         coverage_rust_overall=rs_overall,
@@ -952,12 +969,16 @@ def _fmt_label(label: str, *, bold: bool = False) -> str:
     return f"**{label}**" if bold else f"`{label}`"
 
 
+def _unreached_note(count: int) -> str:
+    """Return the ``(+N unreached)`` suffix, empty when nothing is demoted."""
+    return f" (+{count:,} unreached)" if count else ""
+
+
 def _format_routine_row(row: ModuleScorecardRow, *, bold: bool = False) -> str:
     oracle_pair = (
         f"{row.routines_oracle_exact:,} / {row.routines_oracle_print:,}"
     )
-    if row.routines_oracle_exact_unreached:
-        oracle_pair += f" (+{row.routines_oracle_exact_unreached:,} unreached)"
+    oracle_pair += _unreached_note(row.routines_oracle_exact_unreached)
     if bold:
         oracle_pair = f"**{oracle_pair}**"
     def_cell = _fmt_deferred_cell(
@@ -1117,13 +1138,27 @@ def render_module_scorecard_markdown(repo_root: pathlib.Path) -> str:
             (
                 f"{core.routines_oracle_exact:,} / "
                 f"{core.routines_oracle_print:,}"
-                f" (+{core.routines_oracle_exact_unreached:,} unreached)"
+                + _unreached_note(core.routines_oracle_exact_unreached)
             ),
             (
                 f"{all_m.routines_oracle_exact:,} / "
                 f"{all_m.routines_oracle_print:,}"
-                f" (+{all_m.routines_oracle_exact_unreached:,} unreached)"
+                + _unreached_note(all_m.routines_oracle_exact_unreached)
             ),
+        ),
+        _summary_row(
+            f"Oracle Reach Reports (#1520; module, census cases of {snap.reach_target_cases})",
+            ", ".join(
+                f"{m} ({n}/{snap.reach_target_cases})"
+                for m, n in snap.reach_reports
+                if m in port_manifest.CORE_ENGINE_MODULES
+            )
+            or "none",
+            ", ".join(
+                f"{m} ({n}/{snap.reach_target_cases})"
+                for m, n in snap.reach_reports
+            )
+            or "none",
         ),
         _summary_row(
             "Full Routines (% excl. N/A and Deferred)",

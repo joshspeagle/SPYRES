@@ -125,3 +125,25 @@ python benchmarks/fortran_mesa/coverage/aggregate_gcov.py \
 
 Coverage builds measure reachability only; IEEE bit-exact oracle dumps always
 use uninstrumented pristine MESA `26.4.1` builds.
+
+## Oracle reach reports (`#1520`)
+
+`oracle_reach.py` measures which census-taken lines of each routine the
+exact-oracle sources execute, and writes
+`benchmarks/dashboard/reach/<module>.toml`. Subcommands:
+
+* `run <module>`: run each Fortran driver (or MESA module test) under
+  `--coverage` in a private copy of the MESA tree (needs `MESA_CACHES_DIR`
+  and `GCOV_PREFIX` outside the overlay, a work directory of at most 100
+  characters outside the overlay, and the overlay's caches, `lib/` and
+  `*/make` unchanged afterwards);
+* `report <module>`: combine the hits with the census;
+* `census`: write `reach/census.toml` (target case ids from the case
+  manifest, finished ids, hash); `check` and `census --check` compare with
+  the committed files.
+
+Reach counts lines executed, not lines whose output a row compares. A module
+test credits every line the tester runs. A source whose rows differ under
+coverage, or with no Fortran driver, reaches nothing. The routine table gate
+(`_oracle_reach.py`) demotes ids that are missing, stale, unmeasured,
+unreached, or judged against an incomplete census.

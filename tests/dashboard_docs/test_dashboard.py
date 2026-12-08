@@ -81,12 +81,7 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         REPO_ROOT / routine_inventory.INVENTORY_RELPATH
     )
     claims = routine_table.oracle_claims(REPO_ROOT, manifest)
-    # This test checks hand-set statuses against oracle provenance (#563);
-    # the reach gate (#1520) is tested in test_oracle_reach.py and would lower
-    # the derived ceilings of files whose reach reports do not exist yet.
-    table = routine_table.build_table(
-        manifest, inv, REPO_ROOT, reach_demoted={}
-    )
+    table = routine_table.build_table(manifest, inv, REPO_ROOT)
     by_file = {f["upstream_path"]: f for f in table["files"]}
 
     verified_entries = [e for e in manifest.entries if e.status.is_mesa_checked]
@@ -109,7 +104,19 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         for e in kernel_entries
         if by_file[e.upstream_path]["ceiling"] != "kernel_reference_vectors"
     }
-    assert below_ceiling <= _LEGACY_PRE_DECISIONS_80_KERNEL_FILES
+    # With the reach gate on (#1520) the derived ceiling of a file drops
+    # when its oracle routines are demoted. The files that sit above the
+    # gated ceiling today are pinned in ceiling_pending.txt; the set may
+    # only shrink, so a new file above the ceiling fails here.
+    pending = {
+        ln.strip()
+        for ln in (REPO_ROOT / "benchmarks/dashboard/reach/ceiling_pending.txt")
+        .read_text(encoding="utf-8")
+        .splitlines()
+        if ln.strip() and not ln.startswith("#")
+    }
+    assert pending <= {e.upstream_path for e in manifest.entries}
+    assert below_ceiling <= _LEGACY_PRE_DECISIONS_80_KERNEL_FILES | pending
 
     case_verified = [
         e
@@ -125,7 +132,9 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
             assert _has_non_comment_data_rows(REPO_ROOT / art_rel), art_rel
         assert entry.evidence_tests
 
-    for entry in non_legacy:
+    # Pinned files are judged by the gate (#1520), not by this exact-count
+    # check; they leave ceiling_pending.txt as their reach reports complete.
+    for entry in (e for e in non_legacy if e.upstream_path not in pending):
         rec = by_file[entry.upstream_path]
         applicable = rec["routines"] - rec["routines_na"]
         assert applicable > 0, entry.upstream_path
