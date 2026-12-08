@@ -164,7 +164,7 @@ upstream_lines = 556
 upstream_sha256 = "de20e1099cc59f51b625f2e1595e939982ff7b735f5478440d8913cb99305fcb"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/ion_ascii.rs", "crates/spyres-ionization/src/ion_cache.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs"]
-notes = "14/14 routines ported verbatim across ion_ascii.rs, ion_cache.rs, and ion_table_load.rs (0 unmapped, 0 partial): init_ion_tables, ion_read_sizes, request_user_to_reinstall, check_for_error_in_ion_data, load_ion_table, do_read_ion_tables, read_one_ion_table, load1_ion_table, check_ion_interpolation_data, load1_ion_failed, get_ion_table_filenames, build_table_splines, and gfortran sequential unformatted per-table .bin read_ion_cache + write_ion_cache alongside built-in FMION001 / FMCENV01 runtime cache (Refs #1155, #1277)."
+notes = "14/14 routines ported verbatim across ion_ascii.rs, ion_cache.rs, and ion_table_load.rs (13/14 exact 0-ULP oracled; request_user_to_reinstall is an unconditional stdout+stop mesa_error exit stub with no outputs): read_ion_cache uses 1d-6 double threshold (ion_tables_load.f90:485), load1_ion_table writes header (h.x, h.z) to .bin cache (ion_tables_load.f90:351-353), load1_ion_failed is pub and tested against truncated ASCII blocks, and Check_ion_Interpolation_Data zeros NaN/Inf post-fit. Kept at ported_unchecked pending reach/ionization.toml (#1521)."
 [files.routine_map]
 "Get_ion_Table_Filenames" = "crates/spyres-ionization/src/ion_ascii.rs::get_ion_table_filenames+ion_table_filename"
 "Get_ion_Table_Filenames::setstr" = "crates/spyres-ionization/src/ion_ascii.rs::format_ion_stem+ion_table_filename"
@@ -188,7 +188,7 @@ upstream_lines = 237
 upstream_sha256 = "d05067183770c22dadb4b2e35d4726607d3e4b813c55375eed3ae95bb8e0b2b8"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/fe56_he4_data_a.rs", "crates/spyres-ionization/src/fe56_he4_data_b.rs", "crates/spyres-ionization/src/fe56_he4_data_c.rs", "crates/spyres-ionization/src/typical_charge.rs"]
-notes = "7/7 non-N/A routines full with 0-ULP libionization.a hex/edge oracle parity (do_init_ionization in port_status_na/ionization.toml); Fe56He4Table::from_data_dir, load_fe56_he4_table_summary, and open_fe56_he4_file load upstream 105x30 data_dir tables cleanly alongside compiled builtin table, and chi_effective matches minsd operand order; Fe56He4Table::eval rejects OOB/NaN (#43, #169, #1242, #1285)."
+notes = "7/7 non-N/A routines full with 0-ULP libionization.a hex/edge oracle parity (do_init_ionization in port_status_na/ionization.toml); Fe56He4Table::from_data_dir, load_fe56_he4_table_summary, and open_fe56_he4_file load upstream 105x30 data_dir tables cleanly alongside compiled builtin table, chi_info matches mod_ionization.f90:218-227 x86 NaN propagation order, chi_effective matches minsd operand order, and Fe56He4Table::eval rejects OOB/NaN (#43, #169, #1242, #1285). Kept at ported_unchecked pending reach/ionization.toml (#1521)."
 [files.routine_map]
 "charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::Fe56He4Table::eval+eval_charge_of_fe56_in_he4"
 "chi_effective" = "crates/spyres-ionization/src/typical_charge.rs::chi_effective"
@@ -214,7 +214,7 @@ upstream_lines = 92
 upstream_sha256 = "546d4b0d1347d993e72a943026177d011e1591d8c978fdef224d3a64acfbf531"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/fe56_he4.rs", "crates/spyres-ionization/src/ion_table.rs", "crates/spyres-ionization/src/ion_table_load.rs", "crates/spyres-ionization/src/lib.rs", "crates/spyres-ionization/src/unwired_api.rs"]
-notes = "4/4 non-N/A routines full (create_ion_table_files stop stub N/A in port_status_na/ionization.toml; 0 unmapped, 0 partial): eval_ionization and eval_charge_of_Fe56_in_He4 match Strict 0-ULP oracles (#169 / #43 on OOB #1285 / NaN #1242), ionization_init supports arbitrary (file_prefix, z1_suffix, cache_dir, use_cache) loading, and create_table_plot_files forwards in unwired_api.rs (Refs #1154, #1155, #1277)."
+notes = "4/4 non-N/A routines full (create_ion_table_files stop stub N/A in port_status_na/ionization.toml; create_table_plot_files forwards only to N/A ion_table_plot::do_create_table_plot_files so excluded from exact numeric oracles): eval_ionization, eval_charge_of_Fe56_in_He4, and ionization_init match Strict 0-ULP MESA 26.4.1 oracles across real Z1_suffix='', synthetic _CO_0/_CO_1/custom prefixes, cold/warm .bin caching, and IEEE edges (#1559). Kept at ported_unchecked pending reach/ionization.toml (#1521)."
 [files.routine_map]
 "create_table_plot_files" = "crates/spyres-ionization/src/unwired_api.rs::create_table_plot_files"
 "eval_charge_of_Fe56_in_He4" = "crates/spyres-ionization/src/fe56_he4.rs::eval_charge_of_fe56_in_he4"

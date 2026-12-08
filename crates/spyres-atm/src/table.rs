@@ -15,7 +15,7 @@ use crate::utils::radiation_pressure;
 use spyres_autodiff::f_min_mesa;
 use spyres_const::LN10;
 use spyres_interp1d::{interp_pm, interp_value};
-use spyres_interp2d::interp_evbicub_prevalidated_db;
+use spyres_interp2d::interp_evbicub_db;
 use spyres_math::safe_log10;
 use spyres_utils::is_bad;
 use std::path::Path;
@@ -191,7 +191,7 @@ pub fn get_table_values_from(
             let mut d_dteff = [0.0_f64; 4];
 
             for (k, iz) in ((zlo - 1)..zhi).enumerate() {
-                let ev = interp_evbicub_prevalidated_db(
+                let ev = interp_evbicub_db(
                     new_logg,
                     new_teff,
                     &ai.logg_array,

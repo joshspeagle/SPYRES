@@ -390,9 +390,9 @@ pub(crate) fn parse_kapcn_fixed_f(
     parse_f64_str(&normalized, path, label)
 }
 
-pub(crate) fn build_kapcn_section_bytes(
-    kap_dir: &Path,
-) -> Result<Vec<u8>, KapError> {
+/// Build packed `kapCN` section bytes (`read_kapCN_tables` /
+/// `read_one_kapCN_table` in `kap/private/kapcn.f90`).
+pub fn build_kapcn_section_bytes(kap_dir: &Path) -> Result<Vec<u8>, KapError> {
     let fcn_path = kap_dir.join("kR_Z_fCN.data");
     let fcn_text = fs::read_to_string(&fcn_path).map_err(|e| {
         KapError::TableIo(format!("failed to read {}: {e}", fcn_path.display()))

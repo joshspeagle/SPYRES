@@ -51,7 +51,23 @@ pub fn f_sqrt(x: f64) -> f64 {
     x.sqrt()
 }
 
-pub use spyres_math::{f_add_mesa, f_max_mesa, f_min_mesa};
+/// Bitwise IEEE-754 negation (`xorpd` on the sign bit), preventing LLVM from
+/// hoisting unary `-` across multiplication (`-(a * b)` vs `(-a) * b`).
+#[inline]
+#[must_use]
+pub fn f_neg_bits(x: f64) -> f64 {
+    if x.is_nan() {
+        f64::from_bits(
+            x.to_bits() ^ core::hint::black_box(0x8000_0000_0000_0000_u64),
+        )
+    } else {
+        -x
+    }
+}
+
+pub use spyres_math::{
+    f_add_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sub_mesa,
+};
 
 /// Fortran `Max(a, b)` for `order2_gen`/`order3_gen` (`maxsd dst=a, src=b`).
 #[inline]

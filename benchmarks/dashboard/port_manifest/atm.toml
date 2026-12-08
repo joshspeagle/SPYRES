@@ -120,9 +120,9 @@ spyres_files = ["crates/spyres-atm/src/t_tau_uniform.rs", "crates/spyres-atm/src
 notes = "All 6 uniform-opacity T(tau) routines ported verbatim in t_tau_uniform.rs using dopri5_atm.rs (an adapter over the verbatim do_dopri5 of spyres-num); eval_data and eval_T_tau_uniform match upstream 0-ULP, and build_T_tau_uniform* implement build_t_tau_uniform + build_t_tau_uniform_with_kap (with kap_proc signature), remove invented upfront get_T_tau_base validation, and run online build_solout returning partial outward-in profiles on irtrn=-1 (#1274 irtrn=0 handled explicitly; Refs #1101, #1159)."
 [files.routine_map]
 "build_T_tau_uniform" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform+build_t_tau_uniform_with_kap"
-"build_T_tau_uniform::build_data" = "crates/spyres-atm/src/t_tau_uniform.rs::UniformBuildCtx::build_data"
-"build_T_tau_uniform::build_fcn" = "crates/spyres-atm/src/t_tau_uniform.rs::UniformBuildCtx::build_fcn"
-"build_T_tau_uniform::build_solout" = "crates/spyres-atm/src/t_tau_uniform.rs::UniformBuildCtx::build_solout"
+"build_T_tau_uniform::build_data" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform+UniformBuildCtx::build_data"
+"build_T_tau_uniform::build_fcn" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform+UniformBuildCtx::build_fcn"
+"build_T_tau_uniform::build_solout" = "crates/spyres-atm/src/t_tau_uniform.rs::build_t_tau_uniform+UniformBuildCtx::build_solout"
 "eval_T_tau_uniform" = "crates/spyres-atm/src/t_tau_uniform.rs::eval_t_tau_uniform"
 "eval_data" = "crates/spyres-atm/src/t_tau_uniform.rs::eval_t_tau_uniform+eval_uniform_data"
 
@@ -136,13 +136,13 @@ spyres_files = ["crates/spyres-atm/src/t_tau_varying.rs", "crates/spyres-atm/src
 notes = "All 8 active routines ported verbatim in t_tau_varying.rs using dopri5_atm.rs (an adapter over the verbatim do_dopri5 of spyres-num) (eval_data_try::eval_solout is N/A with IOUT=0); removes upfront get_T_tau_base check, implements online build_solout returning partial outward-in profiles on irtrn=-1 (#1274), and preserves mod_dopri5.f step-halving on stage errors, NaN error rejection, and lout=0 stiffness monitoring (Refs #1101, #1159)."
 [files.routine_map]
 "build_T_tau_varying" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying"
-"build_T_tau_varying::build_data" = "crates/spyres-atm/src/t_tau_varying.rs::VaryingBuildCtx::build_data"
-"build_T_tau_varying::build_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::VaryingBuildCtx::build_fcn"
-"build_T_tau_varying::build_solout" = "crates/spyres-atm/src/t_tau_varying.rs::VaryingBuildCtx::build_solout"
+"build_T_tau_varying::build_data" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying+VaryingBuildCtx::build_data"
+"build_T_tau_varying::build_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying+VaryingBuildCtx::build_fcn"
+"build_T_tau_varying::build_solout" = "crates/spyres-atm/src/t_tau_varying.rs::build_t_tau_varying+VaryingBuildCtx::build_solout"
 "eval_T_tau_varying" = "crates/spyres-atm/src/t_tau_varying.rs::eval_t_tau_varying"
-"eval_data" = "crates/spyres-atm/src/t_tau_varying.rs::eval_varying_data"
-"eval_data_try" = "crates/spyres-atm/src/t_tau_varying.rs::eval_varying_data_try"
-"eval_data_try::eval_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::VaryingEvalCtx::eval_fcn"
+"eval_data" = "crates/spyres-atm/src/t_tau_varying.rs::eval_t_tau_varying+eval_varying_data"
+"eval_data_try" = "crates/spyres-atm/src/t_tau_varying.rs::eval_t_tau_varying+eval_varying_data_try"
+"eval_data_try::eval_fcn" = "crates/spyres-atm/src/t_tau_varying.rs::eval_t_tau_varying+VaryingEvalCtx::eval_fcn"
 
 [[files]]
 upstream_path = "atm/private/atm_table.f90"

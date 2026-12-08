@@ -22,8 +22,11 @@ pub(crate) fn add_terms(q: &mut Quad, terms: &[Quad]) {
     }
 }
 
+/// Evaluates the fake Fe56 electron-capture threshold factor
+/// (`eval_fe56ec_fake_factor` in `net/private/net_approx21.f90:3328-3336`).
 #[inline]
-fn eval_fe56ec_fake_factor(
+#[must_use]
+pub fn eval_fe56ec_fake_factor(
     fe56ec_fake_factor_in: f64,
     min_t_for_fe56ec_fake_factor: f64,
     temp: f64,

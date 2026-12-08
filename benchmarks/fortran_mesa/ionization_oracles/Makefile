@@ -47,7 +47,7 @@ $(BIN): gen_ionization_oracles.f90
 	$(FC) $(FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_ionization_oracles.f90 $(MESA_LIBS) -o $@
 
 generate: $(BIN)
-	@mkdir -p $(SCRATCH_DATA)/ionization_data
+	@python3 -c "import pathlib; pathlib.Path('$(SCRATCH_DATA)/ionization_data').mkdir(parents=True, exist_ok=True)"
 	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_TEMP_CACHES_DISABLE=1 \
 	MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" ORACLE_FFLAGS="$(FFLAGS)" \
 	$(BIN) "$(OUT)" "$(SCRATCH_DATA)"

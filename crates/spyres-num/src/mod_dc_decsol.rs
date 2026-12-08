@@ -16,8 +16,9 @@
 //! `slvseu.dek` is not included by `mod_dc_decsol.f` (it is not compiled
 //! upstream), so it is declared not applicable in the port manifest.
 
-use crate::mod_newton::{fmax, Decsol, DecsolBlk};
+use crate::mod_newton::{Decsol, DecsolBlk};
 use crate::NumError;
+use spyres_math::f_max_mesa;
 use spyres_mtx::{find_loc_in_sparse, SparseFormat};
 
 /// `decsols` of `mtx/public/mtx_decsols.dek`: sparse real factor/solve.
@@ -1005,7 +1006,7 @@ pub fn estrad<S: Decsol + Decsols>(
         let t = cont[i] / scal[i];
         *err += t * t;
     }
-    *err = fmax((*err / n as f64).sqrt(), 1.0e-10);
+    *err = f_max_mesa((*err / n as f64).sqrt(), 1.0e-10);
     if *err < 1.0 {
         return ier;
     }
@@ -1040,7 +1041,7 @@ pub fn estrad<S: Decsol + Decsols>(
             let t = cont[i] / scal[i];
             *err += t * t;
         }
-        *err = fmax((*err / sc.nerror as f64).sqrt(), 1.0e-10);
+        *err = f_max_mesa((*err / sc.nerror as f64).sqrt(), 1.0e-10);
     }
     ier
 }

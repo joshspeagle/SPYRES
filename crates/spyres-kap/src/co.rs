@@ -152,7 +152,9 @@ pub fn get1_kap_co_results(
     ))
 }
 
-fn get_kap_for_co_x(
+/// Evaluate C/O-enhanced opacity in $(X)$ at fixed $Z_{\mathrm{base}}$
+/// (`Get_Kap_for_CO_X` in `kap/private/kap_eval_co.f90`).
+pub fn get_kap_for_co_x(
     cfg: &KapConfig,
     zt: &KapCoZTable,
     dxc: f64,
@@ -248,7 +250,9 @@ fn get_kap_for_co_x(
     ))
 }
 
-fn get_kap_for_dxco(
+/// Evaluate C/O-enhanced opacity in $(\delta X_{\mathrm{C}}, \delta X_{\mathrm{O}})$
+/// (`Get_Kap_for_dXCO` in `kap/private/kap_eval_co.f90`).
+pub fn get_kap_for_dxco(
     xt: &KapCoXTable,
     dxc_in: f64,
     dxo_in: f64,

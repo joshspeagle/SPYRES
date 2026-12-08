@@ -115,9 +115,102 @@ def join_statements(body: str) -> list[str]:
     ]
 
 
+def _regroup_fortran_unary_minus(expr: str) -> str:
+    """Regroup Fortran unary minus over multiplication/division: ``-a*b`` -> ``-(a*b)``."""
+    token_re = re.compile(
+        r"\s*(?:"
+        r"(\d+\.\d*(?:[eEdD][+-]?\d+)?(?:_dp)?|\d+[eEdD][+-]?\d+(?:_dp)?|\d+)"
+        r"|([A-Za-z_][\w.]*(?:\[[^\]]*\])?)"
+        r"|(\*\*|[+\-*/(),])"
+        r")"
+    )
+    tokens: list[str] = []
+    pos = 0
+    while pos < len(expr):
+        if expr[pos].isspace():
+            pos += 1
+            continue
+        m = token_re.match(expr, pos)
+        if not m:
+            return expr
+        tokens.append(m.group(1) or m.group(2) or m.group(3))
+        pos = m.end()
+
+    idx = 0
+
+    def parse_expr() -> str:
+        nonlocal idx
+        lead = ""
+        if idx < len(tokens) and tokens[idx] in ("+", "-"):
+            lead = tokens[idx]
+            idx += 1
+        first, is_mul = parse_mul()
+        if lead == "-":
+            if idx < len(tokens) and tokens[idx] == "+":
+                idx += 1
+                rhs, _ = parse_mul()
+                res = f"{rhs} - {first}"
+            else:
+                res = f"f_neg_bits({first})" if is_mul else f"-{first}"
+        else:
+            res = first
+        while idx < len(tokens) and tokens[idx] in ("+", "-"):
+            op = tokens[idx]
+            idx += 1
+            rhs, _ = parse_mul()
+            res = f"{res} {op} {rhs}"
+        return res
+
+    def parse_mul() -> tuple[str, bool]:
+        nonlocal idx
+        res = parse_primary()
+        is_mul = False
+        while idx < len(tokens) and tokens[idx] in ("*", "/"):
+            op = tokens[idx]
+            idx += 1
+            rhs = parse_primary()
+            res = f"{res} {op} {rhs}"
+            is_mul = True
+        return res, is_mul
+
+    def parse_primary() -> str:
+        nonlocal idx
+        if idx >= len(tokens):
+            raise ValueError(f"unexpected end in expr: {expr}")
+        tok = tokens[idx]
+        if tok == "(":
+            idx += 1
+            inner = parse_expr()
+            if idx >= len(tokens) or tokens[idx] != ")":
+                raise ValueError(f"unmatched '(' in expr: {expr}")
+            idx += 1
+            return f"({inner})"
+        idx += 1
+        if idx < len(tokens) and tokens[idx] == "(":
+            idx += 1
+            args: list[str] = []
+            if idx < len(tokens) and tokens[idx] != ")":
+                while True:
+                    args.append(parse_expr())
+                    if idx < len(tokens) and tokens[idx] == ",":
+                        idx += 1
+                        continue
+                    break
+            if idx >= len(tokens) or tokens[idx] != ")":
+                raise ValueError(f"unmatched call '(' in expr: {expr}")
+            idx += 1
+            return f"{tok}({', '.join(args)})"
+        return tok
+
+    out = parse_expr()
+    if idx != len(tokens):
+        raise ValueError(f"trailing tokens {tokens[idx:]} in expr: {expr}")
+    return out
+
+
 def translate_expr(expr: str) -> str:
     """Translate one Fortran expression to Rust, keeping its structure."""
-    out = expr.replace("%", ".")
+    out = _regroup_fortran_unary_minus(expr.replace("%", "."))
 
     def float_sub(m: re.Match[str]) -> str:
         lit = m.group(1).replace("d", "e").replace("D", "e")
@@ -137,6 +230,55 @@ def translate_expr(expr: str) -> str:
     return out
 
 
+def _dim_val_expr(
+    name: str, lhs: str, rhs_rust: str, result: str, abs_first: bool
+) -> str:
+    """Wrap `dim_*` primal sum in `f_add_mesa` matching gfortran `addsd` DST."""
+    if (
+        name in {"dim_self", "dim_self_real", "dim_real_self", "dim_self_int", "dim_int_self"}
+        and lhs == f"{result}%val"
+        and rhs_rust.endswith(" + 0.5 * f_abs(q0)")
+    ):
+        diff = rhs_rust.removesuffix(" + 0.5 * f_abs(q0)")
+        if abs_first:
+            return f"f_add_mesa(0.5 * f_abs(q0), {diff})"
+        return f"f_add_mesa({diff}, 0.5 * f_abs(q0))"
+    return rhs_rust
+
+
+def _order3_nan_order_expr(
+    rust_type: str, name: str, lhs: str, rhs_rust: str
+) -> str:
+    """Apply `auto_diff_real_2var_order3_module.o` `addsd`/`mulsd` DST order."""
+    if rust_type != "AutoDiffReal2VarOrder3":
+        return rhs_rust
+    overrides = {
+        ("atan_self", "unary%d1val1_d2val2"): (
+            "f_mul_mesa("
+            "f_add_mesa(f_neg_bits(4.0 * q10 * x.d1val2 * x.val)"
+            " - q14 * (q1 * (q11 + q17) - q11 * q16), q3 * x.d1val1_d2val2), q12)"
+        ),
+        ("tanh_self", "unary%d3val1"): (
+            "f_mul_mesa("
+            "f_add_mesa("
+            "f_add_mesa("
+            "f_sub_mesa(f_neg_bits(2.0 * q9), 6.0 * q10 * x.d2val1),"
+            " q11 * q9),"
+            " x.d3val1),"
+            " q3)"
+        ),
+        ("cospi_self", "unary%d2val1_d1val2"): (
+            "PI * (f_add_mesa(f_neg_bits(q10 * q8) - q2 * x.d2val1_d1val2,"
+            " q4 * q9 * x.d1val2) - q6 * x.d2val1)"
+        ),
+        ("cospi_self", "unary%d3val2"): (
+            "PI * f_add_mesa(f_neg_bits(3.0 * PI * q11 * x.d1val2)"
+            " - q2 * x.d3val2, q9 * pow3(x.d1val2))"
+        ),
+    }
+    return overrides.get((name, lhs), rhs_rust)
+
+
 def translate_routine(name: str, args: list[str], result: str, body: str,
                      decls: dict[str, str], rust_type: str) -> str:
     params = []
@@ -149,15 +291,17 @@ def translate_routine(name: str, args: list[str], result: str, body: str,
         f"/// `{name}` in the upstream module.",
         "#[inline]",
         "#[must_use]",
-        f"pub(crate) fn {name}({', '.join(params)}) -> {rust_type} {{",
+        f"pub fn {name}({', '.join(params)}) -> {rust_type} {{",
         f"    let mut {result} = {rust_type}::default();",
     ]
+    abs_first = rust_type == "AutoDiffReal2VarOrder2" and name == "dim_self"
     for stmt in join_statements(body):
         m = re.match(r"^([\w%]+)\s*=\s*(.*)$", stmt)
         if not m:
             raise ValueError(f"{name}: cannot translate statement: {stmt}")
         lhs, rhs = m.group(1), m.group(2)
-        rhs_rust = translate_expr(rhs)
+        rhs_rust = _dim_val_expr(name, lhs, translate_expr(rhs), result, abs_first)
+        rhs_rust = _order3_nan_order_expr(rust_type, name, lhs, rhs_rust)
         if "%" in lhs:
             lines.append(f"    {lhs.replace('%', '.')} = {rhs_rust};")
         else:
@@ -210,7 +354,11 @@ def translate_module(
         "    sin, sinh, tan, tanh,",
         "};",
         "",
-        f"use crate::support::{{f_abs, f_max, f_min, f_sqrt, heaviside, sgn}};",
+        (
+            "use crate::support::{f_abs, f_add_mesa, f_max, f_min, f_mul_mesa, f_neg_bits, f_sqrt, f_sub_mesa, heaviside, sgn};"
+            if rust_type == "AutoDiffReal2VarOrder3"
+            else "use crate::support::{f_abs, f_add_mesa, f_max, f_min, f_neg_bits, f_sqrt, heaviside, sgn};"
+        ),
         f"use crate::{rust_type};",
     ]
     n = 0
@@ -588,6 +736,7 @@ def translate_tdc_routine(
             lines.append(f"    let {lhs} = f64::from({rhs.strip()});")
             continue
         rexpr = _tdc_expr(rhs, arrays, False)
+        rexpr = _dim_val_expr(name, lhs, rexpr, result, True)
         if swapped_minmax_stmt(rexpr, minmax_swapped):
             rexpr = swapped_minmax_stmt(rexpr, minmax_swapped)
         if "%" in lhs:
@@ -650,7 +799,7 @@ def translate_tdc_module(src: str, module: str, tag: str, cmd: str) -> tuple[str
         "",
         "use std::array;",
         "",
-        "use spyres_autodiff::{f_abs, f_max_mesa, f_min_mesa, f_sqrt, heaviside, sgn};",
+        "use spyres_autodiff::{f_abs, f_add_mesa, f_max_mesa, f_min_mesa, f_neg_bits, f_sqrt, heaviside, sgn};",
         "use spyres_const::{LN10, PI};",
         "use spyres_math::{",
         "    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, log, log1p,",

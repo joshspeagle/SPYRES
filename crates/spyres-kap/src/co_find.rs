@@ -37,7 +37,8 @@ fn lerp_co_pair(
 
 /// Linearly interpolate between two $(\delta X_{\mathrm{C}}, \delta X_{\mathrm{O}})$ tables
 /// to target $\delta X_{\mathrm{O}}$ lookup coordinate (`Get_Kap_at_dXO` in `kap_eval_co.f90`).
-pub(crate) fn get_kap_at_dxo(
+#[must_use]
+pub fn get_kap_at_dxo(
     dxo_l: f64,
     dxc_a_l: f64,
     dxo_a_l: f64,
@@ -58,7 +59,8 @@ pub(crate) fn get_kap_at_dxo(
 
 /// Linearly interpolate between two $(\delta X_{\mathrm{C}}, \delta X_{\mathrm{O}})$ tables
 /// to target $\delta X_{\mathrm{C}}$ lookup coordinate (`Get_Kap_at_dXC` in `kap_eval_co.f90`).
-pub(crate) fn get_kap_at_dxc(
+#[must_use]
+pub fn get_kap_at_dxc(
     dxc_l: f64,
     dxc_a_l: f64,
     dxo_a_l: f64,
@@ -79,7 +81,7 @@ pub(crate) fn get_kap_at_dxc(
 
 /// Locate up to 4 bounding $(\delta X_{\mathrm{C}}, \delta X_{\mathrm{O}})$ sub-tables
 /// (`Find_CO_Tables` in `kap/private/kap_eval_co.f90`).
-pub(crate) fn find_co_tables(
+pub fn find_co_tables(
     xt: &KapCoXTable,
     dxco_max: f64,
     dxc: f64,
@@ -332,7 +334,7 @@ pub(crate) fn find_co_tables(
 
 /// Evaluate a single 1-based $(\delta X_{\mathrm{C}}, \delta X_{\mathrm{O}})$ sub-table at
 /// $(\log_{10} \rho, \log_{10} T)$ (`Get_CO_Kap_for_logRho_logT` in `kap/private/kap_eval_co.f90`).
-pub(crate) fn get_co_kap_for_log_rho_log_t(
+pub fn get_co_kap_for_log_rho_log_t(
     xt: &KapCoXTable,
     ico_1based: i32,
     log_rho: f64,

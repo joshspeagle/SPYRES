@@ -7,7 +7,7 @@ use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_const::{CLIGHT, CRAD, M_SUN, PI, PI4};
 use spyres_eos::I_LN_PGAS;
-use spyres_interp1d::remesh::interp_4_to_1;
+use spyres_interp1d::interp_4_to_1;
 use spyres_math::{exp, pow2, pow3, safe_log10};
 
 use crate::controls::StarError;

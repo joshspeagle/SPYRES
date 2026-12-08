@@ -7,7 +7,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
-use spyres_math::{exp10, log10};
+use spyres_math::exp10;
 use spyres_utils::is_bad;
 
 use crate::pc::excor_table::{
@@ -21,14 +21,12 @@ fn format_1pd26_16(val: f64) -> String {
         return format!("{:>26}", "0.0000000000000000D+00");
     }
     let abs_v = val.abs();
-    let exp10_i = log10(abs_v).floor() as i32;
-    let scale = exp10((-exp10_i) as f64);
-    let mut mant = abs_v * scale;
-    if mant >= 10.0 {
-        mant /= 10.0;
-    }
+    let s = format!("{abs_v:.16e}");
+    let (mant_str, exp_str) =
+        s.split_once('e').expect("scientific format contains e");
+    let exp_i: i32 = exp_str.parse().expect("valid decimal exponent");
     let sign = if val.is_sign_negative() { "-" } else { "" };
-    format!("{:>26}", format!("{sign}{mant:.16}D{exp10_i:+03}"))
+    format!("{:>26}", format!("{sign}{mant_str}D{exp_i:+03}"))
 }
 
 /// Formats and writes an `EXCOR7.data` ASCII table covering

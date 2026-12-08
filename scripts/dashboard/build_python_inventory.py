@@ -107,8 +107,8 @@ EXPLICIT_PY_TO_RUST: dict[tuple[str, str], tuple[str, str]] = {
         "eval_frequency_ratios_r02",
     ),
     ("src/spyres/bench/bicub_fast.py", "locate_uniform_cell_jax"): (
-        "crates/spyres-interp2d/src/bicub_eval.rs",
-        "herm2xy_prevalidated_db",
+        "crates/spyres-interp2d/src/exact/bicub_db.rs",
+        "herm2xy_db",
     ),
     ("src/spyres/bench/bicub_fast.py", "eval_bicub_point_jax"): (
         "crates/spyres-bench/src/bicub_fast.rs",
@@ -197,16 +197,12 @@ EXPLICIT_PY_TO_RUST: dict[tuple[str, str], tuple[str, str]] = {
         "crates/spyres-eos/src/free_energy.rs",
         "pack_for_export",
     ),
-    ("src/spyres/interp_1d/pm.py", "validate_1d_grid"): (
-        "crates/spyres-interp1d/src/lib.rs",
-        "validate_grid_and_widths",
-    ),
     ("src/spyres/interp_2d/renka790.py", "cs2hes_db"): (
-        "crates/spyres-interp2d/src/renka790.rs",
-        "Cshep2Interpolant::eval_hess",
+        "crates/spyres-interp2d/src/exact/renka.rs",
+        "cs2hes",
     ),
     ("src/spyres/interp_2d/spline1d.py", "interp_mkspline_db"): (
-        "crates/spyres-interp2d/src/spline1d.rs",
+        "crates/spyres-interp2d/src/exact/bicub_db.rs",
         "mkspline_db",
     ),
     ("src/spyres/ionization/tables.py", "IonizationResult"): (
@@ -226,15 +222,15 @@ EXPLICIT_PY_TO_RUST: dict[tuple[str, str], tuple[str, str]] = {
         "kapcn_get",
     ),
     ("src/spyres/kap/jax_interp.py", "interp_evbicub_jax"): (
-        "crates/spyres-interp2d/src/bicub_eval.rs",
-        "interp_evbicub_prevalidated_db",
+        "crates/spyres-interp2d/src/api.rs",
+        "interp_evbicub_db",
     ),
     ("src/spyres/kap/jax_interp.py", "interp_pm_1d_jax"): (
-        "crates/spyres-interp1d/src/pm.rs",
+        "crates/spyres-interp1d/src/api.rs",
         "interp_pm",
     ),
     ("src/spyres/kap/jax_interp.py", "interp_pm_4pt_with_partials_jax"): (
-        "crates/spyres-interp1d/src/pm.rs",
+        "crates/spyres-interp1d/src/api.rs",
         "interp_4pt_pm",
     ),
     ("src/spyres/kap/jax_interp.py", "eval_fixed_metal_jax"): (

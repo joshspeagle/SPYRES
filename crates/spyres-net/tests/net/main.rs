@@ -13,6 +13,7 @@ mod net_golden;
 mod net_hex_oracle;
 mod net_jacobian;
 mod net_module_hex;
+mod net_r2_oracles;
 mod other_screening_hook;
 mod special_reactions;
 mod weak_lowt_161;

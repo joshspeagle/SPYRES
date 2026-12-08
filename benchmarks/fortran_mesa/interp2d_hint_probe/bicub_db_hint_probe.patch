@@ -1,0 +1,60 @@
+--- a/interp_2d/private/bicub_db.f
++++ b/interp_2d/private/bicub_db.f
+@@ -20,11 +20,34 @@
+       module bicub_db
+ 
+       use const_def, only: dp
++      integer, parameter :: hint_max = 20000
++      integer :: hint_n = 0
++      integer :: hint_force_i = -999, hint_force_j = -999
++      integer :: hint_rec_i(hint_max), hint_rec_j(hint_max)
++      integer :: hint_rec_nx(hint_max), hint_rec_ny(hint_max)
++      integer :: hint_rec_lx(hint_max), hint_rec_ly(hint_max)
++      real(8) :: hint_rec_x(hint_max), hint_rec_y(hint_max)
+ 
+       !implicit none
+ 
+ 
+       contains
++      subroutine hint_dump_db()
++      integer :: k, u
++      u = 97
++      open(unit=u,file='MARKER_HERM2XY_HINTS.tsv',status='replace')
++      write(u,'(a)') 'k'//char(9)//'i_in'//char(9)//'j_in'//char(9)//
++     &  'nx'//char(9)//'ny'//char(9)//'ilinx'//char(9)//'iliny'//
++     &  char(9)//'xget'//char(9)//'yget'
++      do k=1,min(hint_n,hint_max)
++         write(u,'(i0,6(a,i0),2(a,es24.16))') k,
++     &    char(9),hint_rec_i(k),char(9),hint_rec_j(k),
++     &    char(9),hint_rec_nx(k),char(9),hint_rec_ny(k),
++     &    char(9),hint_rec_lx(k),char(9),hint_rec_ly(k),
++     &    char(9),hint_rec_x(k),char(9),hint_rec_y(k)
++      end do
++      close(u)
++      end subroutine hint_dump_db
+ 
+ !        from PSPLINE by Doug McCune (version as of February, 2004)
+ 
+@@ -2084,6 +2107,22 @@
+ 
+ 
+       ier=0
++      if (hint_force_j /= -999) then
++         i = hint_force_i
++         j = hint_force_j
++      end if
++      if (hint_n < hint_max) then
++         hint_n = hint_n + 1
++         hint_rec_i(hint_n) = i
++         hint_rec_j(hint_n) = j
++         hint_rec_nx(hint_n) = nx
++         hint_rec_ny(hint_n) = ny
++         hint_rec_lx(hint_n) = ilinx
++         hint_rec_ly(hint_n) = iliny
++         hint_rec_x(hint_n) = xget
++         hint_rec_y(hint_n) = yget
++         if (hint_n == hint_max) call hint_dump_db()
++      end if
+ 
+ !  range check
+ 
