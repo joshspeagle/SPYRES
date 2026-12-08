@@ -435,10 +435,247 @@ impl AsteroSearchControls {
         let _ = writeln!(out, "   adipls_nprtkr = {}", self.adipls_nprtkr);
         let _ = writeln!(out, "   adipls_igm1kr = {}", self.adipls_igm1kr);
         let _ = writeln!(out, "   adipls_npgmkr = {}", self.adipls_npgmkr);
+        let _ =
+            writeln!(out, "   add_atmosphere = {}", fb(self.add_atmosphere));
+        let _ = writeln!(
+            out,
+            "   keep_surface_point = {}",
+            fb(self.keep_surface_point)
+        );
+        let _ = writeln!(
+            out,
+            "   add_center_point = {}",
+            fb(self.add_center_point)
+        );
+        let _ = writeln!(
+            out,
+            "   do_redistribute_mesh = {}",
+            fb(self.do_redistribute_mesh)
+        );
+        let _ =
+            writeln!(out, "   nu_lower_factor = {:.16e}", self.nu_lower_factor);
+        let _ =
+            writeln!(out, "   nu_upper_factor = {:.16e}", self.nu_upper_factor);
+        let _ = writeln!(
+            out,
+            "   include_age_in_chi2_spectro = {}",
+            fb(self.include_age_in_chi2_spectro)
+        );
+        let _ = writeln!(out, "   age_target = {:.16e}", self.age_target);
+        let _ = writeln!(out, "   age_sigma = {:.16e}", self.age_sigma);
+        let _ = writeln!(
+            out,
+            "   num_smaller_steps_before_age_target = {}",
+            self.num_smaller_steps_before_age_target
+        );
+        let _ = writeln!(
+            out,
+            "   dt_for_smaller_steps_before_age_target = {:.16e}",
+            self.dt_for_smaller_steps_before_age_target
+        );
+        let _ = writeln!(
+            out,
+            "   eval_chi2_at_target_age_only = {}",
+            fb(self.eval_chi2_at_target_age_only)
+        );
+        let _ = writeln!(
+            out,
+            "   min_age_for_chi2 = {:.16e}",
+            self.min_age_for_chi2.unwrap_or(-1.0)
+        );
+        let _ = writeln!(
+            out,
+            "   max_age_for_chi2 = {:.16e}",
+            self.max_age_for_chi2.unwrap_or(-1.0)
+        );
+        let _ = writeln!(out, "   min_age_limit = {:.16e}", self.min_age_limit);
+        let _ = writeln!(
+            out,
+            "   Lnuc_div_L_limit = {:.16e}",
+            self.lnuc_div_l_limit
+        );
+        let _ = writeln!(
+            out,
+            "   sigmas_coeff_for_delta_nu_limit = {:.16e}",
+            self.sigmas_coeff_for_delta_nu_limit
+        );
+        let _ =
+            writeln!(out, "   f0_ov_div_f_ov = {:.16e}", self.f0_ov_div_f_ov);
+        let _ = writeln!(
+            out,
+            "   chi2_spectroscopic_limit = {:.16e}",
+            self.chi2_spectroscopic_limit
+        );
+        let _ = writeln!(
+            out,
+            "   chi2_radial_limit = {:.16e}",
+            self.chi2_radial_limit
+        );
+        let _ = writeln!(
+            out,
+            "   chi2_delta_nu_limit = {:.16e}",
+            self.chi2_delta_nu_limit
+        );
+        let _ = writeln!(
+            out,
+            "   max_yrs_dt_when_cold = {:.16e}",
+            self.max_yrs_dt_when_cold
+        );
+        let _ = writeln!(
+            out,
+            "   max_yrs_dt_when_warm = {:.16e}",
+            self.max_yrs_dt_when_warm
+        );
+        let _ = writeln!(
+            out,
+            "   max_yrs_dt_when_hot = {:.16e}",
+            self.max_yrs_dt_when_hot
+        );
+        let _ = writeln!(
+            out,
+            "   max_yrs_dt_chi2_small_limit = {:.16e}",
+            self.max_yrs_dt_chi2_small_limit
+        );
+        let _ = writeln!(
+            out,
+            "   chi2_limit_for_small_timesteps = {:.16e}",
+            self.chi2_limit_for_small_timesteps
+        );
+        let _ = writeln!(
+            out,
+            "   max_yrs_dt_chi2_smaller_limit = {:.16e}",
+            self.max_yrs_dt_chi2_smaller_limit
+        );
+        let _ = writeln!(
+            out,
+            "   chi2_limit_for_smaller_timesteps = {:.16e}",
+            self.chi2_limit_for_smaller_timesteps
+        );
+        let _ = writeln!(
+            out,
+            "   max_yrs_dt_chi2_smallest_limit = {:.16e}",
+            self.max_yrs_dt_chi2_smallest_limit
+        );
+        let _ = writeln!(
+            out,
+            "   chi2_limit_for_smallest_timesteps = {:.16e}",
+            self.chi2_limit_for_smallest_timesteps
+        );
+        let _ = writeln!(
+            out,
+            "   chi2_search_limit1 = {:.16e}",
+            self.chi2_search_limit1
+        );
+        let _ = writeln!(
+            out,
+            "   chi2_search_limit2 = {:.16e}",
+            self.chi2_search_limit2
+        );
+        let _ = writeln!(
+            out,
+            "   limit_num_chi2_too_big = {}",
+            self.limit_num_chi2_too_big
+        );
+        let _ = writeln!(
+            out,
+            "   chi2_relative_increase_limit = {:.16e}",
+            self.chi2_relative_increase_limit
+        );
+        let _ = writeln!(
+            out,
+            "   avg_age_sigma_limit = {:.16e}",
+            self.avg_age_sigma_limit
+        );
+        let _ = writeln!(
+            out,
+            "   avg_model_number_sigma_limit = {:.16e}",
+            self.avg_model_number_sigma_limit
+        );
+        let _ = writeln!(
+            out,
+            "   min_num_samples_for_avg = {}",
+            self.min_num_samples_for_avg
+        );
+        let _ = writeln!(
+            out,
+            "   max_num_samples_for_avg = {}",
+            self.max_num_samples_for_avg
+        );
+        let _ =
+            writeln!(out, "   Y_depends_on_Z = {}", fb(self.y_depends_on_z));
+        let _ = writeln!(out, "   Y0 = {:.16e}", self.y0);
+        let _ = writeln!(out, "   dYdZ = {:.16e}", self.dydz);
+        let _ = writeln!(
+            out,
+            "   simplex_output_filename = {}",
+            fq(&self.simplex_output_filename)
+        );
+        let _ = writeln!(out, "   simplex_itermax = {}", self.simplex_itermax);
+        let _ = writeln!(
+            out,
+            "   simplex_fcn_calls_max = {}",
+            self.simplex_fcn_calls_max
+        );
+        let _ = writeln!(out, "   simplex_seed = {}", self.simplex_seed);
         let _ = writeln!(out, "   simplex_alpha = {:.16e}", self.simplex_alpha);
         let _ = writeln!(out, "   simplex_beta = {:.16e}", self.simplex_beta);
         let _ = writeln!(out, "   simplex_gamma = {:.16e}", self.simplex_gamma);
         let _ = writeln!(out, "   simplex_delta = {:.16e}", self.simplex_delta);
+        let _ = writeln!(
+            out,
+            "   simplex_enforce_bounds = {}",
+            fb(self.simplex_enforce_bounds)
+        );
+        let _ = writeln!(
+            out,
+            "   simplex_adaptive_random_search = {}",
+            fb(self.simplex_adaptive_random_search)
+        );
+        let _ =
+            writeln!(out, "   simplex_x_atol = {:.16e}", self.simplex_x_atol);
+        let _ =
+            writeln!(out, "   simplex_x_rtol = {:.16e}", self.simplex_x_rtol);
+        let _ = writeln!(
+            out,
+            "   simplex_chi2_tol = {:.16e}",
+            self.simplex_chi2_tol
+        );
+        let _ = writeln!(
+            out,
+            "   simplex_centroid_weight_power = {:.16e}",
+            self.simplex_centroid_weight_power
+        );
+        let _ = writeln!(
+            out,
+            "   newuoa_output_filename = {}",
+            fq(&self.newuoa_output_filename)
+        );
+        let _ =
+            writeln!(out, "   newuoa_rhoend = {:.16e}", self.newuoa_rho_end);
+        let _ = writeln!(
+            out,
+            "   bobyqa_output_filename = {}",
+            fq(&self.bobyqa_output_filename)
+        );
+        let _ =
+            writeln!(out, "   bobyqa_rhoend = {:.16e}", self.bobyqa_rho_end);
+        let _ = writeln!(
+            out,
+            "   scan_grid_output_filename = {}",
+            fq(&self.scan_grid_output_filename)
+        );
+        let _ = writeln!(
+            out,
+            "   filename_for_parameters = {}",
+            fq(&self.filename_for_parameters)
+        );
+        let _ =
+            writeln!(out, "   max_num_from_file = {}", self.max_num_from_file);
+        let _ = writeln!(
+            out,
+            "   from_file_output_filename = {}",
+            fq(&self.from_file_output_filename)
+        );
         let _ = writeln!(
             out,
             "   restart_simplex_from_file = {}",
@@ -514,21 +751,48 @@ impl AsteroSearchControls {
                 "   iscan_factor({l}) = {:.16e}",
                 self.iscan_factor[l]
             );
+            for (i, &ft) in self.freq_target[l].iter().enumerate() {
+                let idx = i + 1;
+                let _ = writeln!(out, "   freq_target({l},{idx}) = {ft:.16e}");
+            }
+            for (i, &fs) in self.freq_sigma[l].iter().enumerate() {
+                let idx = i + 1;
+                let _ = writeln!(out, "   freq_sigma({l},{idx}) = {fs:.16e}");
+            }
+        }
+        for (i, &ord) in self.l0_n_obs.iter().enumerate() {
+            let idx = i + 1;
+            let _ = writeln!(out, "   l0_n_obs({idx}) = {ord:.16e}");
+        }
+        for i in 0..5 {
+            let idx = i + 1;
+            let _ = writeln!(
+                out,
+                "   read_extra_astero_search_inlist({idx}) = {}",
+                fb(self.read_extra_astero_search_inlist[i])
+            );
+            let _ = writeln!(
+                out,
+                "   extra_astero_search_inlist_name({idx}) = {}",
+                fq(&self.extra_astero_search_inlist_name[i])
+            );
         }
         out.push_str("/ ! end of astero_search_controls namelist\n");
         out
     }
 
-    /// Writes the `&astero_search_controls` namelist dump when `save_controls`
-    /// is enabled (`astero_run_support.f90:133-135`, `astero_def.f90:911-940`).
-    pub fn write_controls_if_requested(
+    /// Writes `&astero_search_controls` to `filename_in` under `out_root`,
+    /// defaulting blank filenames to `'astero_search_controls.out'`
+    /// (`write_astero_search_controls`, `astero/public/astero_def.f90:911-940`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::IoError`] if creating the parent directory or writing fails.
+    pub fn write_astero_search_controls(
         &self,
         out_root: &Path,
+        filename_in: &str,
     ) -> Result<(), StarError> {
-        if !self.save_controls {
-            return Ok(());
-        }
-        let fname = self.save_controls_filename.trim();
+        let fname = filename_in.trim();
         let rel = if fname.is_empty() {
             "astero_search_controls.out"
         } else {
@@ -549,5 +813,20 @@ impl AsteroSearchControls {
                 path.display()
             ))
         })
+    }
+
+    /// Writes the `&astero_search_controls` namelist dump when `save_controls`
+    /// is enabled (`astero_run_support.f90:133-135`, `astero_def.f90:911-940`).
+    pub fn write_controls_if_requested(
+        &self,
+        out_root: &Path,
+    ) -> Result<(), StarError> {
+        if !self.save_controls {
+            return Ok(());
+        }
+        self.write_astero_search_controls(
+            out_root,
+            &self.save_controls_filename,
+        )
     }
 }

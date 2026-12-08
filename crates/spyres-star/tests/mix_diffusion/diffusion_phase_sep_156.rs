@@ -26,7 +26,9 @@ use spyres_star::diffusion::diffusion::{
 use spyres_star::diffusion::element::{
     do_element_diffusion_step, finish_element_diffusion,
 };
-use spyres_star::diffusion::paquette_coeffs::paquette_coefficients;
+use spyres_star::diffusion::paquette_coeffs::{
+    initialise_collision_integrals, paquette_coefficients,
+};
 use spyres_star::diffusion::phase_separation::{
     blouin_delta_xne, blouin_delta_xo, do_phase_separation_step,
 };
@@ -149,6 +151,7 @@ fn assert_bits_eq(label: &str, got: f64, want: f64) {
 
 #[test]
 fn test_paquette_coefficients_match_mesa_26_4_1_oracles() {
+    initialise_collision_integrals();
     let oracles = load_oracles();
     let nn = 5_usize;
     let can1 = [1.00794_f64, 4.002602, 12.011, 15.9994, ME / AMU];

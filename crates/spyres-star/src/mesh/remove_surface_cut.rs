@@ -1,58 +1,144 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The surface removal that relaxes to a trimmed model, at MESA `26.4.1`:
-//! `do_relax_to_star_cut` (`star/private/remove_shells.f90:1156-1404`), reached
-//! from `do_remove_surface` when `remove_surface_by_relax_to_star_cut` is set
-//! (`remove_shells.f90:1024-1035`) and from `star_relax_to_star_cut`
-//! (`star/public/star_lib.f90:2540-2550`).
+//! `do_remove_surface` (`star/private/remove_shells.f90:996-1151`),
+//! `do_remove_surface_at_cell_k` (`star/private/remove_shells.f90:729-740`),
+//! and `do_relax_to_star_cut` (`star/private/remove_shells.f90:1156-1404`).
 //!
-//! The routine saves the composition and entropy profiles of the cells from
-//! `k_remove` inward, loads a ZAMS model of the mass interior to that cell on
-//! `basic.net`, restores the net, and relaxes the new model onto the saved
-//! profiles with `do_relax_composition` and `do_relax_entropy`.
+//! When `remove_surface_by_relax_to_star_cut` is false, `do_remove_surface`
+//! computes `tau_eff`, prunes the outer shells with `do_prune_mesh_surface`,
+//! updates `tau_factor` under `use_momentum_outer_bc`, and finishes the model
+//! load. When `remove_surface_by_relax_to_star_cut` is true, it saves the
+//! composition and entropy profiles of the cells from `k_remove` inward, loads
+//! a ZAMS model of the mass interior to that cell on `basic.net`, restores the
+//! net, and relaxes the new model onto the saved profiles with
+//! `do_relax_composition` and `do_relax_entropy`.
 
 use std::path::Path;
 
-use spyres_const::{AVO, KERG, M_SUN};
+use spyres_const::{AVO, BOLTZ_SIGMA, CLIGHT, KERG, M_SUN, PI, PI4};
 
 use crate::controls::StarError;
-use crate::init::load_model::prepare_new_model_for_relax;
+use crate::init::load_model::{finish_load_model, prepare_new_model_for_relax};
 use crate::init::relax_comp::CompositionProfile;
 use crate::init::relax_entropy::{do_relax_entropy, RelaxEntropyTarget};
 use crate::init::relax_mass_comp::do_relax_composition;
 use crate::init::zams::{load_zams_model_from_catalog, ZamsCatalog};
 use crate::inlist::runner::StarExtras;
+use crate::mesh::remap::do_prune_mesh_surface;
 use crate::micro::micro::change_model_network_with_adjust;
 use crate::state::model::StarModel;
 
 /// Net that the ZAMS model is loaded on (`remove_shells.f90:1303`).
 const ZAMS_NET: &str = "basic.net";
 
+/// `tau_eff` (`star/private/star_utils.f90:1750-1768`): optical depth at 0-based
+/// cell `k` that gives the local pressure as `P_atm` if placed at the surface.
+fn eval_tau_eff(model: &StarModel, k: usize) -> f64 {
+    if k == 0 {
+        return model.tau[0];
+    }
+    if model.cgrav[k] <= 0.0 {
+        return 0.0;
+    }
+    let peos = (model.dq[k - 1] * model.peos[k]
+        + model.dq[k] * model.peos[k - 1])
+        / (model.dq[k - 1] + model.dq[k]);
+    let g = model.cgrav[k] * model.m_grav[k] / (model.r[k] * model.r[k]);
+    let pextra_factor = model.controls.pextra_factor;
+    model.opacity[k]
+        * (peos / g
+            - pextra_factor * (model.lum[k] / model.m_grav[k])
+                / (6.0 * PI * CLIGHT * model.cgrav[k]))
+}
+
+/// Mesh-pruning branch of `do_remove_surface`
+/// (`star/private/remove_shells.f90:1037-1151`).
+fn do_remove_surface_prune(
+    model: &mut StarModel,
+    surface_k: usize,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
+    let nz_old = model.nz;
+    let skip = surface_k - 1;
+    if skip < 1 || skip >= nz_old {
+        return Ok(());
+    }
+    if model.tau.len() < nz_old
+        || model.cgrav.len() < nz_old
+        || model.dq.len() < nz_old
+        || model.peos.len() < nz_old
+        || model.m_grav.len() < nz_old
+        || model.r.len() < nz_old
+        || model.opacity.len() < nz_old
+        || model.lum.len() < nz_old
+        || model.rmid.len() < nz_old
+        || model.t.len() < nz_old
+    {
+        return Err(StarError::InvalidInput(String::from(
+            "do_remove_surface: model arrays are shorter than nz",
+        )));
+    }
+    if skip + 1 >= nz_old {
+        // Upstream indexes `s% L(2 + skip)` = `L(nz_old + 1)` without checking
+        // `skip == nz_old - 1` (`star/private/remove_shells.f90:1041,1052`;
+        // #169, #1392).
+        return Err(StarError::InvalidInput(format!(
+            "do_remove_surface: k_remove = {surface_k} == nz ({nz_old}) reads L(nz+1) out of bounds (star/private/remove_shells.f90:1052; #169, #1392)"
+        )));
+    }
+
+    let tau_surf_new = eval_tau_eff(model, skip);
+    let tau_factor_new =
+        model.controls.tau_factor * tau_surf_new / model.tau[0];
+
+    let rmid = model.rmid[skip];
+    let lmid = 0.5 * (model.lum[skip] + model.lum[skip + 1]);
+    let t_surf = model.t[skip];
+    // Upstream stores `Tsurf_factor` and `force_Tsurf_factor` here and
+    // `force_tau_factor` under `use_momentum_outer_bc`
+    // (`star/private/remove_shells.f90:1124-1135`); those fields are not yet
+    // exposed on `StarModel` / `StarControls`.
+    let _tsurf_factor = if lmid > 0.0 {
+        let t_black_body =
+            spyres_math::pow(lmid / (PI4 * rmid * rmid * BOLTZ_SIGMA), 0.25);
+        t_surf / t_black_body
+    } else {
+        1.0
+    };
+
+    let nz_new = nz_old - skip;
+    do_prune_mesh_surface(model, nz_new)?;
+
+    if model.controls.use_momentum_outer_bc {
+        model.controls.tau_factor = tau_factor_new;
+    }
+
+    model.aux.need_to_setvars = true;
+    finish_load_model(model, extras)
+}
+
 /// `do_remove_surface_at_cell_k` (`star/private/remove_shells.f90:729-740`),
 /// the routine behind `star_remove_surface_at_cell_k`, followed by
-/// `do_remove_surface` (`remove_shells.f90:996-1035`): removes the cells
-/// outside `k_remove` (1-based; the cell `k_remove` becomes the outermost).
+/// `do_remove_surface` (`star/private/remove_shells.f90:996-1151`): removes
+/// cells outside `k_remove` (1-based; the cell `k_remove` becomes outermost).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] when `remove_surface_by_relax_to_star_cut`
-/// is not set, because only the relaxing removal is ported (`#153` tracks the
-/// mesh-pruning removal), and the errors of [`do_relax_to_star_cut`].
+/// Returns [`StarError::InvalidInput`] on out-of-range/incomplete model arrays
+/// or `k_remove == nz` (`#169`, `#1392`) in mesh-pruning mode, when `r_center != 0`
+/// in relax-to-cut mode, or propagates errors from [`do_prune_mesh_surface`],
+/// `finish_load_model`, or [`do_relax_to_star_cut`].
 pub fn remove_surface_at_cell_k(
     model: &mut StarModel,
     k_remove: usize,
     search_dir: Option<&Path>,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    // `if (k <= 1) return` (`remove_shells.f90:738`), and
+    // `if (k <= 1) return` (`star/private/remove_shells.f90:738`), and
     // `surface_k == 1` in `do_remove_surface` (`remove_shells.f90:1012-1015`).
     if k_remove <= 1 {
         return Ok(());
     }
     if !model.job.remove_surface_by_relax_to_star_cut {
-        return Err(StarError::InvalidInput(String::from(
-            "do_remove_surface without remove_surface_by_relax_to_star_cut \
-             (do_prune_mesh_surface, star/private/remove_shells.f90:1037-1149) \
-             is not ported (#153)",
-        )));
+        return do_remove_surface_prune(model, k_remove, extras);
     }
     // `remove_shells.f90:1024-1030`: upstream sets `ierr = -1` and stops.
     if model.r_center != 0.0 {
@@ -270,6 +356,25 @@ pub fn do_relax_to_star_cut(
     // (`set_starting_star_data`, `star/private/init.f90:500, 739`), not by
     // `load_zams_model`, so the run's count carries across the cut.
     new.num_retries = model.num_retries;
+    // `s% have_initial_energy_integrals` and `total_*_initial` are initialized
+    // only in `alloc_star_data` (`star/private/init.f90:361`), not by
+    // `load_zams_model`, so upstream preserves the captured initial total energy
+    // across `do_relax_to_star_cut` (`star/private/evolve.f90:441-452`, #867;
+    // component `total_*_initial` breakdowns are not yet stored separately).
+    new.aux.step_hist.have_initial_energy_integrals =
+        model.aux.step_hist.have_initial_energy_integrals;
+    new.aux.step_hist.total_energy_initial =
+        model.aux.step_hist.total_energy_initial;
+    // Counters and atmosphere base initialized in `alloc_star_data` /
+    // `set_starting_star_data` (`star/private/init.f90:341, 364, 501-508,
+    // 741-747`) also survive `load_zams_model` (#856).
+    new.tau_base = model.tau_base;
+    new.aux.mesh_call_number = model.aux.mesh_call_number;
+    new.aux.step_hist.timestep_hold = model.aux.step_hist.timestep_hold;
+    new.aux.step_hist.model_number_for_last_retry =
+        model.aux.step_hist.model_number_for_last_retry;
+    new.aux.num_hydro_merges = model.aux.num_hydro_merges;
+    new.aux.num_hydro_splits = model.aux.num_hydro_splits;
     // `dt_next` stays unless it is not positive, and `model_builder` then
     // limits it by `max_years_for_timestep` (`init.f90:1018-1022, 1068-1069`).
     if model.dt_next > 0.0 {

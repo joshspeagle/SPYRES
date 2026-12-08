@@ -9,10 +9,14 @@ use spyres_adipls::{
     setbcs, setlog, setups_adi, shtint, signew, sigscn, stevft, store, takata,
     vinta, vintk, xlmult, zero, AdiStatusLogEntry, AdiplsControlState,
     AdiplsError, AdiplsSolver, AdiplsTapEvent, AmdlAa, BcsDat, Cincnt, Cnrkbc,
-    Cprcns, Csexpc, Csummm, DerivkCache, LirState, NoopTapObserver, RhsDat,
-    RotDat, SignwPgState, SigoutArgs, SigoutHandler, SolverContext,
-    TapRecorder, VintkCache, XlmultCache, ADIPLS_DEFAULT_EPSPRC,
-    ADIPLS_DEFAULT_EPSUFL, IVARMD,
+    Cprcns, Csexpc, Csummm, DerivkCache, FrqRecord, FrqStream, LirState,
+    NoopTapObserver, RhsDat, RotDat, SetbcsSaved, SignwPgState, SigoutArgs,
+    SigoutHandler, SolverContext, TapRecorder, VintkCache, XlmultCache,
+    ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL, IVARMD,
+};
+use spyres_adipls::{
+    cont_rcore, delta2, reset_nfit_after_truncation, rhsnrm, stcvzb,
+    Delta2State, RhsnrmMesh,
 };
 use spyres_const::STANDARD_CGRAV;
 use spyres_math::{cos, sin};
@@ -571,6 +575,7 @@ fn test_479_unset_amdl_row6_errors_and_res_adimod_adirhs_setbcs() {
         &mut csexpc_mut,
         &mut cnrkbc,
         &mut kdgbcs,
+        &mut SetbcsSaved::default(),
     )
     .expect("setbcs radial");
     assert_eq!(nd, x.len() - 1);
@@ -759,17 +764,39 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
 
     // `signew` exact arithmetic and window bounds + `setlog`
     let mut cry = 0_i32;
+    let mut saved = None;
     assert!(
-        (signew(1, 1, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 4.5_f64).abs()
+        (signew(1, 4.0, 0.5, 0.0, 10.0, &mut cry, &mut saved).unwrap()
+            - 4.5_f64)
+            .abs()
             < 1.0e-14_f64
     );
     assert_eq!(cry, 1);
+    assert_eq!(saved.map(f64::to_bits), Some(4.5_f64.to_bits()));
     assert!(
-        (signew(1, 2, 4.0, 0.5, 0.0, 10.0, &mut cry).unwrap() - 6.25_f64).abs()
+        (signew(2, 4.0, 0.5, 0.0, 10.0, &mut cry, &mut saved).unwrap()
+            - 6.25_f64)
+            .abs()
             < 1.0e-14_f64
     );
-    let _ = signew(1, 1, 9.8, 0.5, 0.0, 10.0, &mut cry).unwrap();
+    // Outside the window `signew` leaves its value unset (icry = -1,
+    // signew.n.d.f:128-135): explicit error (#1465).
+    let err = signew(1, 9.8, 0.5, 0.0, 10.0, &mut cry, &mut saved)
+        .expect_err("signew outside the window has no defined value");
+    assert!(matches!(
+        err,
+        AdiplsError::Solver {
+            routine: "signew",
+            ..
+        }
+    ));
     assert_eq!(cry, -1);
+    // `sign` is saved before the window test (signew.n.d.f:97-134).
+    assert_eq!(saved.map(f64::to_bits), Some(10.3_f64.to_bits()));
+    let mut kept = Some(1.0_f64);
+    signew(9, 4.0, 0.5, 0.0, 10.0, &mut cry, &mut kept)
+        .expect_err("nsig out of range");
+    assert_eq!(kept, Some(1.0_f64), "out-of-range nsig leaves sign alone");
 
     let mut slog: Vec<AdiStatusLogEntry> = Vec::new();
     setlog(
@@ -835,7 +862,7 @@ fn test_147_unsupported_controls_fail_loudly() {
     let mut istsb1 = 1_i32;
     let mut obs = NoopTapObserver;
 
-    // 1. `geninh` mdintg = 3 stops upstream (`geninh.d.f:36-38`)
+    // 1. `geninh` mdintg = 3 stops upstream (`geninh.d.f:41-42`)
     let err_gen = geninh(
         &x, &mut y, 2, 8, 1, 1, 2, 10, 1, 1, 3, &aa, &rhs, &rot, &cincnt,
         &csexpc,
@@ -845,18 +872,6 @@ fn test_147_unsupported_controls_fail_loudly() {
         err_gen,
         AdiplsError::UnsupportedControl {
             control: "mdintg",
-            ..
-        }
-    ));
-
-    // 2. `signew` |itrsig| >= 2
-    let mut cry_s = 0_i32;
-    let err_sgn = signew(2, 1, 5.0, 0.1, 0.0, 10.0, &mut cry_s)
-        .expect_err("signew itrsig=2 must fail loudly (#147)");
-    assert!(matches!(
-        err_sgn,
-        AdiplsError::UnsupportedControl {
-            control: "itrsig",
             ..
         }
     ));
@@ -872,6 +887,7 @@ fn test_147_unsupported_controls_fail_loudly() {
             cnrkbc: &mut cnrkbc,
             cprcns: &cprcns,
             kdgbcs: &mut kdgbcs,
+            setbcs_saved: &mut SetbcsSaved::default(),
             cgrav: STANDARD_CGRAV,
             order_state: &mut order_state,
             sigsol_state: &mut sigsol_state,
@@ -921,6 +937,7 @@ fn test_147_unsupported_controls_fail_loudly() {
             &mut ctx,
             &mut obs,
             &mut noop_out,
+            &mut None,
         )
         .expect_err("sigscn bad nsig must fail loudly (#147)");
         assert!(matches!(
@@ -932,20 +949,65 @@ fn test_147_unsupported_controls_fail_loudly() {
         ));
     }
 
-    // 5. `AdiplsSolver::run_call` with `xtrnct > 0`
-    let mut bad_input = input.clone();
-    bad_input.mod_ctrl.xtrnct = 0.1;
-    let controls = AdiplsControlState::from_input(&bad_input);
-    let err_trn = AdiplsSolver::new(bad_input)
+    // 5. `AdiplsSolver::run_call` with `xtrnct > 0` truncates through
+    // `trnmod` (`adipls.c.d.f:1622-1627`): the first retained point is the
+    // first with `x >= xtrnct` and the inner boundary condition moves there.
+    let mut trn_input = input.clone();
+    trn_input.mod_ctrl.xtrnct = 0.1;
+    let controls = AdiplsControlState::from_input(&trn_input);
+    let res_trn = AdiplsSolver::new(trn_input)
         .run_call(&controls, &x, &aa, data)
-        .expect_err("xtrnct > 0 must fail loudly (#147)");
-    assert!(matches!(
-        err_trn,
-        AdiplsError::UnsupportedControl {
-            control: "xtrnct/ntrnsf",
-            ..
-        }
-    ));
+        .expect("xtrnct > 0 runs through trnmod");
+    let n_trn = x.iter().position(|&xn| xn >= 0.1).unwrap() + 1;
+    assert_eq!(res_trn.nw1, n_trn);
+    assert_eq!(res_trn.nibc, n_trn);
+    assert!(n_trn > 1);
+
+    // 5a. `xtrnct` past the last mesh point with `iriche = 1` leaves a mesh
+    // of one point; the run ends in an explicit error (here from `lininh4`,
+    // #1463) rather than reading outside the mesh. `nibc > nn` itself
+    // (`trnmod` moving the truncation point to `nn + 1`, where `setbcs`
+    // reads `aa(., nibc)`, `setbcs.n.d.f:175-177`) is rejected by the
+    // driver (#1483).
+    let mut past_input = input.clone();
+    past_input.mod_ctrl.xtrnct = 2.0;
+    past_input.int_ctrl.iriche = 1;
+    let controls = AdiplsControlState::from_input(&past_input);
+    AdiplsSolver::new(past_input)
+        .run_call(&controls, &x, &aa, data)
+        .expect_err("xtrnct past the surface must fail loudly");
+
+    // 5b. `itrsig = 4` reads the trial frequency from the short summary on
+    // unit `itrds` (`signew.n.d.f`, `adipls.c.d.f:1835-1842`): the unit must
+    // be provided, and the mode on it sets `el` and `sigma**2`.
+    {
+        let mut ctl = AdiplsControlState::from_input(&input);
+        ctl.cadi_param.itrsig = 4;
+        ctl.cadi_param.istsig = 1;
+        ctl.cadi_param.iscan = 0;
+        ctl.cadi_param.inomd1 = 1;
+        let err_ids = AdiplsSolver::new(input.clone())
+            .run_call(&ctl, &x, &aa, data)
+            .expect_err("itrsig=4 needs the trial dataset");
+        assert!(matches!(
+            err_ids,
+            AdiplsError::UnsupportedControl {
+                control: "itrsig",
+                ..
+            }
+        ));
+        let ids = i64::from(input.osc.itrds);
+        let end_of_file = FrqStream {
+            records: vec![FrqRecord::Doubles(vec![
+                2.0, 1.0, 4.5, 0.0, 0.0, 0.0, 0.0,
+            ])],
+            pos: 0,
+        };
+        let solver = AdiplsSolver::new(input.clone())
+            .with_trial_stream(ids, end_of_file);
+        let res = solver.run_call(&ctl, &x, &aa, data);
+        assert!(res.is_ok(), "{res:?}");
+    }
 
     // 6. `AdiplsSolver::run_call` with invalid `istsig >= 2` + `itrsig == 0`
     let controls_ist = AdiplsControlState::from_input(&input);
@@ -979,6 +1041,194 @@ impl SigoutHandler for ModeCollector {
             .push((args.iord, args.sig, args.isolcv, args.isigcv));
         Ok(())
     }
+
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
+        Some(state)
+    }
+
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        None
+    }
+
+    fn install_saved(
+        &mut self,
+        saved: spyres_adipls::HandlerSaved,
+    ) -> Option<spyres_adipls::HandlerSaved> {
+        Some(saved)
+    }
+
+    fn take_saved(&mut self) -> Option<spyres_adipls::HandlerSaved> {
+        None
+    }
+}
+
+/// Handler standing in for `sigout`: records the `f3int` state it is given
+/// and leaves a different one behind by running `delta2` on it, the way
+/// `rotker` does upstream (`delta2.d.f:21`, `#1320`).
+#[derive(Default)]
+struct F3intProbe {
+    installed: Vec<Delta2State>,
+    current: Option<Delta2State>,
+}
+
+impl SigoutHandler for F3intProbe {
+    fn on_sigout(
+        &mut self,
+        _args: &mut SigoutArgs<'_>,
+    ) -> Result<(), AdiplsError> {
+        Ok(())
+    }
+
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
+        self.installed.push(state.clone());
+        self.current = Some(state);
+        None
+    }
+
+    fn install_saved(
+        &mut self,
+        saved: spyres_adipls::HandlerSaved,
+    ) -> Option<spyres_adipls::HandlerSaved> {
+        Some(saved)
+    }
+
+    fn take_saved(&mut self) -> Option<spyres_adipls::HandlerSaved> {
+        None
+    }
+
+    #[allow(clippy::items_after_statements, clippy::cast_precision_loss)]
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        const NN: usize = 6;
+        let mut state = self.current.take()?;
+        let x: Vec<f64> = (0..NN).map(|n| 0.2 * (n as f64 + 1.0)).collect();
+        let y: Vec<f64> = (0..2 * NN).map(|k| 0.3 + 0.1 * k as f64).collect();
+        let aa: Vec<f64> = (0..5 * NN).map(|k| 1.0 + 0.05 * k as f64).collect();
+        let om = vec![0.7_f64; NN];
+        let mut cs = [0.0_f64; 50];
+        cs[1] = 1.989e33;
+        cs[2] = 6.96e10;
+        cs[19] = 2.2;
+        let _ =
+            delta2(&cs, 0.7, &x, &y, &y, &aa, &om, 2, 5, NN, 2.0, &mut state);
+        Some(state)
+    }
+}
+
+#[test]
+fn delta2_f3int_carries_from_one_adipls_call_to_the_next() {
+    // Upstream's `f3int` is process-wide static (`delta2.d.f:21`, `#1320`),
+    // so the second `adipls` call of one solver must see what the first left.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let mut probe = F3intProbe::default();
+    for _ in 0..3 {
+        let mut recorder = TapRecorder::new();
+        solver
+            .run_call_with_hooks(
+                &controls,
+                &x,
+                &aa,
+                data,
+                &mut recorder,
+                &mut probe,
+            )
+            .unwrap();
+    }
+    assert_eq!(probe.installed.len(), 3);
+    assert_eq!(probe.installed[0], Delta2State::default());
+    assert_ne!(probe.installed[1], probe.installed[0]);
+    assert_ne!(probe.installed[2], probe.installed[1]);
+
+    // A second solver starts from zeros: the state belongs to the solver.
+    let other = AdiplsSolver::new(input);
+    let mut probe2 = F3intProbe::default();
+    let mut recorder = TapRecorder::new();
+    other
+        .run_call_with_hooks(
+            &controls,
+            &x,
+            &aa,
+            data,
+            &mut recorder,
+            &mut probe2,
+        )
+        .unwrap();
+    assert_eq!(probe2.installed[0], Delta2State::default());
+}
+
+fn call<H: SigoutHandler>(
+    solver: &AdiplsSolver,
+    controls: &AdiplsControlState,
+    model: (&[f64], &AmdlAa, [f64; 8]),
+    h: &mut H,
+) {
+    let mut recorder = TapRecorder::new();
+    solver
+        .run_call_with_hooks(
+            controls,
+            model.0,
+            model.1,
+            model.2,
+            &mut recorder,
+            h,
+        )
+        .unwrap();
+}
+
+#[test]
+fn delta2_f3int_survives_a_call_through_a_handler_that_ignores_it() {
+    // A handler that hands the state straight back (`NoopSigoutHandler`)
+    // must not make the solver lose it: the
+    // call after it sees what the call before it left.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let mut probe = F3intProbe::default();
+    let mut noop = spyres_adipls::NoopSigoutHandler;
+    let model = (x.as_slice(), &aa, data);
+    call(&solver, &controls, model, &mut probe);
+    call(&solver, &controls, model, &mut noop);
+    call(&solver, &controls, model, &mut probe);
+    assert_eq!(probe.installed.len(), 2);
+    assert_eq!(probe.installed[0], Delta2State::default());
+    assert_ne!(probe.installed[1], Delta2State::default());
 }
 
 #[test]
@@ -1103,20 +1353,16 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     let err_hi = solver_hi
         .run_call(&ctrl_hi, &x, &aa, data)
         .expect_err("xfit > 1 on singular-surface model must fail loudly");
-    assert!(matches!(err_hi, AdiplsError::InvalidModel { .. }));
+    assert!(matches!(
+        err_hi,
+        AdiplsError::Solver {
+            routine: "shtint",
+            ..
+        }
+    ));
 
-    // 2. Full model (`x[0] == 0.0`, `nibc = 2`) with `0 < xfit <= x[1]` (`nfit = 1 < nibc`).
-    let mut input_lo = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
-    input_lo.int_ctrl.xfit = 1.0e-4_f64;
-    let solver_lo = AdiplsSolver::new(input_lo);
-    let ctrl_lo = AdiplsControlState::from_input(solver_lo.input());
-    let err_lo = solver_lo
-        .run_call(&ctrl_lo, &x, &aa, data)
-        .expect_err("nfit < nibc must fail loudly before shtint");
-    assert!(matches!(err_lo, AdiplsError::InvalidModel { .. }));
-
-    // 3. `mdintg = 1, iriche = 1` with `nfit == nn` and odd `nfit - nibc` must fail loudly instead of indexing `x[nn]`;
-    //    on a non-singular model with `nfit == nn` (`nd_limit == nn`), it reaches `mdintg=1` unsupported error cleanly.
+    // 2. `mdintg = 1, iriche = 1` with `nfit == nn` and odd `nfit - nibc` must fail loudly instead of indexing `x[nn]`;
+    //    on a non-singular model with `nfit == nn`, `lininh` is called with `nn = 1`, which upstream never leaves (explicit error).
     let mut input_iriche = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
     input_iriche.int_ctrl.mdintg = 1;
     input_iriche.int_ctrl.iriche = 1;
@@ -1132,13 +1378,11 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     data_nonsing[6] = -1.0_f64;
     let err_mdintg = solver_iriche
         .run_call(&ctrl_iriche, &x, &aa, data_nonsing)
-        .expect_err(
-            "mdintg = 1 with valid nfit == nd_limit must fail loudly cleanly",
-        );
+        .expect_err("mdintg = 1 with nfit == nn integrates one point");
     assert!(matches!(
         err_mdintg,
-        AdiplsError::UnsupportedControl {
-            control: "mdintg",
+        AdiplsError::Solver {
+            routine: "lininh",
             ..
         }
     ));
@@ -1184,4 +1428,466 @@ fn test_adipls_bounds_guards_return_errors_on_edge_nfit_and_small_nn() {
     assert!(
         rsnfit(&x_short, 2, 5, &mut nfit, &mut xfit1, &mut nftcnt, 1).is_err()
     );
+}
+
+#[test]
+fn test_adipls_one_point_radial_xfit_minus_one_reads_x0_and_is_an_error() {
+    // nn = 1, x(1) /= 0, radial, xfit = -1: `nfit = 0.5*nn = 0`
+    // (adipls.c.d.f:1736), no parity shift without iriche = 1 (:1741), and
+    // `xfit1 = x(0)` (:1745) is undefined (#1483).
+    let (data, _, _) = build_polytrope_n3_amdl(401);
+    let x_one = [0.5_f64];
+    let mut aa_one = AmdlAa::new_unset(1);
+    for row in 1..=5 {
+        aa_one.set_row(row, vec![1.0_f64]).unwrap();
+    }
+    let mut input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    input.int_ctrl.xfit = -1.0_f64;
+    input.int_ctrl.iriche = 0;
+    let solver = AdiplsSolver::new(input);
+    let ctrl = AdiplsControlState::from_input(solver.input());
+    let mut data_ns = data;
+    data_ns[6] = -1.0_f64;
+    let err = solver
+        .run_call(&ctrl, &x_one, &aa_one, data_ns)
+        .expect_err("nfit = 0 must be an explicit error");
+    match err {
+        AdiplsError::InvalidModel { message } => {
+            assert!(message.contains("nfit=0"), "{message}");
+            assert!(message.contains("#1483"), "{message}");
+        }
+        other => panic!("expected InvalidModel, got {other:?}"),
+    }
+}
+
+#[test]
+fn test_stcvzb_undefined_reads_return_cited_errors() {
+    // aa(4, nn + 1) is read at the last point (srdist.c.d.f:1534, #1369).
+    let mut x = vec![0.0_f64, 0.5, 1.0];
+    let mut aa = vec![0.0_f64; 15];
+    for n in 1..=3 {
+        aa[(n - 1) * 5 + 3] = 1.0;
+    }
+    let (mut nn, mut ncb1) = (3_usize, 0_usize);
+    let err = stcvzb(&mut x, &mut aa, &mut nn, 5, &mut ncb1)
+        .expect_err("aa(4, nn + 1) read");
+    assert!(format!("{err:?}").contains("#1369"), "{err:?}");
+
+    // The added point is written past the declared arrays
+    // (srdist.c.d.f:1568-1570, #1486).
+    let mut x = vec![0.0_f64, 0.3, 0.6, 1.0];
+    let mut aa = vec![0.0_f64; 20];
+    aa[5 + 3] = 1.0; // aa(4, 2)
+    let mut nn = 4_usize;
+    let err = stcvzb(&mut x, &mut aa, &mut nn, 5, &mut ncb1)
+        .expect_err("no room for the added point");
+    assert!(format!("{err:?}").contains("#1486"), "{err:?}");
+}
+
+#[test]
+fn test_cont_rcore_writes_past_the_arrays_return_a_cited_error() {
+    // The two added points are written past the declared arrays
+    // (srdist.c.d.f:1866-1880, #1486): x1 = 0.25 <= 0.5*x(2) and icase = 1.
+    let mut x = vec![0.0_f64, 0.5, 0.8, 1.0];
+    let mut aa = vec![0.0_f64; 20];
+    for n in 1..=4 {
+        aa[(n - 1) * 5] = 1.0;
+        aa[(n - 1) * 5 + 3] = 1.0;
+    }
+    let mut xsi = vec![0.0_f64; 4];
+    let mut nh = 4_usize;
+    let err = cont_rcore(
+        &mut x,
+        &mut aa,
+        &mut nh,
+        5,
+        3,
+        0.5,
+        &mut xsi,
+        &[1, 9],
+        0,
+        1,
+    )
+    .expect_err("no room for two added points");
+    assert!(format!("{err:?}").contains("#1486"), "{err:?}");
+}
+
+#[test]
+fn test_adipls_frfit_reset_uses_single_precision_fraction() {
+    // `nfit <= nibc` resets `nfit = nw1-1+frfit*(nn+1-nw1)` with
+    // `frfit = nfit/float(nn)` in single precision, truncated toward zero
+    // (adipls.c.d.f:1684-1690). For xfit = 1e-4 only x(1) lies below xfit,
+    // so nfit = 1 and nw1 = 1: the new nfit is trunc(frfit*nn).
+    // float(1)/float(101) times 101 evaluates to 0.99999998 (nfit = 0, so
+    // `xfit1=x(nfit)` at :1696 is outside the model, #1464), while
+    // float(1)/float(401) times 401 is 1.00000003 (nfit = 1).
+    let run = |nn: usize| {
+        let (data, x, aa) = build_polytrope_n3_amdl(nn);
+        let mut input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+        input.int_ctrl.xfit = 1.0e-4_f64;
+        let solver = AdiplsSolver::new(input);
+        let ctrl = AdiplsControlState::from_input(solver.input());
+        solver.run_call(&ctrl, &x, &aa, data)
+    };
+    let err = run(101).expect_err("nfit = 0 reads x(0): explicit error");
+    match err {
+        AdiplsError::InvalidModel { message } => {
+            assert!(message.contains("nfit=0"), "{message}");
+            assert!(message.contains("#1464"), "{message}");
+        }
+        other => panic!("unexpected error {other:?}"),
+    }
+    if let Err(AdiplsError::InvalidModel { message }) = run(401) {
+        assert!(!message.contains("#1464"), "{message}");
+    }
+}
+
+#[test]
+fn test_nfit_reset_truncates_the_whole_sum_once() {
+    // adipls.c.d.f:1689-1690: `nfit = nw1-1+frfit*(nn+1-nw1)` is converted to
+    // an integer after the addition. With nfit = -1, nw1 = 5, nn = 100:
+    // frfit = -0.01 (single), the sum is 4 - 0.96 = 3.04, so nfit = 3
+    // (truncating the product first would give 4). Expected values are the
+    // formula evaluated by hand from the cited lines, not a MESA row.
+    assert_eq!(reset_nfit_after_truncation(-1, 100, 5), 3);
+    // nw1 = 1 (no truncation): nfit = trunc(-0.01 * 100) = -0.99999.. -> 0.
+    assert_eq!(reset_nfit_after_truncation(-1, 100, 1), 0);
+    // nfit >= 0: product and sum truncate alike.
+    assert_eq!(reset_nfit_after_truncation(1, 401, 1), 1);
+    assert_eq!(reset_nfit_after_truncation(3, 100, 5), 6); // 4 + 2.88
+}
+
+#[test]
+fn test_setbcs_one_point_singular_surface_reads_x0_and_is_an_error() {
+    // setbcs.n.d.f:508,514,518: `nd = nn-1 = 0`, then `x(nd)` and `aa(5,nd)`
+    // lie before the arrays (#1483).
+    let (mut data, _, _) = build_polytrope_n3_amdl(401);
+    data[6] = 1.5_f64;
+    let x_one = [0.5_f64];
+    let mut aa_one = AmdlAa::new_unset(1);
+    for row in 1..=10 {
+        aa_one.set_row(row, vec![1.0_f64]).unwrap();
+    }
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let cincnt = Cincnt::from_input(&input);
+    let rhs = RhsDat {
+        el: 2.0_f64,
+        ell: 6.0_f64,
+        alb: 1.0_f64,
+        els: 6.0_f64.sqrt(),
+        el1: 1.0_f64,
+        sig: 10.0_f64,
+        anres: 0.0_f64,
+        perfac: 1.0_f64,
+        data,
+    };
+    let mut bcs = BcsDat {
+        fctsbc: 0.3_f64,
+        fcttbc: 0.4_f64,
+        istsbc: 1,
+        ibotbc: 0,
+    };
+    let mut y = vec![0.0_f64; 8 * 3];
+    let (mut nd, mut ny, mut istsb1, mut kdgbcs) = (0_usize, 0_usize, 1, 0_i32);
+    let mut csexpc = Csexpc::default();
+    let mut cnrkbc = Cnrkbc::default();
+    let err = setbcs(
+        &x_one,
+        &mut y,
+        8,
+        1,
+        1,
+        1,
+        &mut istsb1,
+        4,
+        1,
+        &mut nd,
+        &mut ny,
+        0,
+        &aa_one,
+        &rhs,
+        &mut bcs,
+        &cincnt,
+        &mut csexpc,
+        &mut cnrkbc,
+        &mut kdgbcs,
+        &mut SetbcsSaved::default(),
+    )
+    .expect_err("nn = 1 with a singular surface reads before x and aa");
+    assert!(format!("{err:?}").contains("#1483"), "{err:?}");
+}
+
+#[test]
+fn test_rhsnrm_at_n_zero_uses_the_aliased_rhsdat_storage() {
+    // #1487: with the `cnrkrh` mesh still zero, `n = 0` and `aa(., 0)` of
+    // `common/rhsdat/` is `anres, perfac, data(1:8)`. rhsnrm must give what
+    // adirhs gives on a one-point model holding exactly those ten values.
+    let (data, x, aa) = build_polytrope_n3_amdl(101);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let cincnt = Cincnt::from_input(&input);
+    let mut rhs = RhsDat {
+        el: 2.0_f64,
+        ell: 6.0_f64,
+        alb: 1.0_f64,
+        els: 0.0_f64,
+        el1: 0.0_f64,
+        sig: 10.0_f64,
+        anres: 0.25_f64,
+        perfac: 1.5_f64,
+        data,
+    };
+    let rot = RotDat::default();
+    let csexpc = Csexpc::default();
+    let mesh = RhsnrmMesh {
+        nibcc: 0,
+        nev1c: 0,
+        nfitc: 0,
+        nev11: 0,
+        nev12: 0,
+        nfit11: 0,
+        nfit12: 0,
+        iasnc: 0,
+    };
+    let mut alias = AmdlAa::new_unset(1);
+    let mut vals = vec![rhs.anres, rhs.perfac];
+    vals.extend_from_slice(&rhs.data);
+    for (i, v) in vals.iter().enumerate() {
+        alias.set_row(i + 1, vec![*v]).unwrap();
+    }
+    let (mut fd_ref, mut finh) = ([[0.0_f64; 4]; 4], [0.0_f64; 8]);
+    let mut rhs_ref = rhs;
+    rhs_ref.el1 = 0.0;
+    adirhs(
+        0.3,
+        &mut fd_ref,
+        &mut finh,
+        1,
+        &alias,
+        &rhs_ref,
+        &rot,
+        &cincnt,
+        &csexpc,
+    )
+    .unwrap();
+    let (mut f, mut fd) = (vec![0.0_f64; 4], vec![0.0_f64; 16]);
+    let y = [0.3_f64, -0.7, 1.1, 0.4];
+    rhsnrm(
+        &mesh, 0.3, &y, &mut f, &mut fd, 4, 1, 4, &mut rhs, &aa, &rot, &cincnt,
+        &csexpc,
+    )
+    .expect("n = 0 runs on the aliased storage");
+    for j in 0..4 {
+        for i in 0..4 {
+            assert_eq!(fd[j * 4 + i].to_bits(), fd_ref[i][j].to_bits());
+        }
+    }
+    let _ = &x;
+}
+
+#[test]
+fn test_geninh_mdintg_outside_one_to_five_falls_through_to_lininh() {
+    // `go to (10,20,30,40,50), mdintg` with an out-of-range index continues
+    // at the next statement, label 10 = `lininh` (geninh.d.f:30-32).
+    let (data, x, aa) = build_polytrope_n3_amdl(101);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let cincnt = Cincnt::from_input(&input);
+    let rhs = RhsDat {
+        el: 0.0_f64,
+        ell: 0.0_f64,
+        alb: 1.0_f64,
+        els: 0.0_f64,
+        el1: 0.0_f64,
+        sig: 10.0_f64,
+        anres: 0.0_f64,
+        perfac: 1.0_f64,
+        data,
+    };
+    let rot = RotDat::default();
+    let csexpc = Csexpc::default();
+    let run = |mdintg: i32| {
+        let mut y = vec![0.0_f64; 8 * x.len()];
+        y[8 * 10] = 1.0_f64;
+        y[8 * 10 + 1] = 0.5_f64;
+        let icls = geninh(
+            &x, &mut y, 2, 8, 1, 1, 11, 20, 10, 10, mdintg, &aa, &rhs, &rot,
+            &cincnt, &csexpc,
+        )
+        .unwrap();
+        (icls, y)
+    };
+    let (i1, y1) = run(1);
+    assert!(y1[8 * 29] != 0.0_f64);
+    for mdintg in [0, 6, -3] {
+        let (i, y) = run(mdintg);
+        assert_eq!(i, i1, "mdintg={mdintg}");
+        for (n, (a, b)) in y.iter().zip(&y1).enumerate() {
+            assert_eq!(a.to_bits(), b.to_bits(), "mdintg={mdintg} y[{n}]");
+        }
+    }
+    // mdintg = 2 takes `eiginh` instead (geninh.d.f:30, label 20).
+    let (_, y2) = run(2);
+    assert!(y2[8 * 29] != 0.0_f64);
+}
+
+/// The `call:` section of a solver's debug text: the `save`d solver state.
+fn call_saved_text(solver: &AdiplsSolver) -> String {
+    let text = format!("{solver:?}");
+    let start = text.find("call: CallSaved").unwrap();
+    let end = text.find("handler: HandlerSaved").unwrap();
+    text[start..end].to_string()
+}
+
+#[test]
+fn solver_save_state_outlives_a_call_and_belongs_to_the_solver() {
+    // `order`, `sigsol`, `nrkint`, `signw_pg`, `xlmult` and the `setbcs`
+    // commons are `save`d or in common blocks (`order.d.f:64`,
+    // `sigsol.c.d.f:65`, `nrkint.c.d.f:68`, `sigscn.c.d.f:459`,
+    // `xlmult.d.f:25-29`, `setbcs.n.d.f:80-84`), so a call starts from what
+    // the previous one left on the same solver and from defaults on a new one.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let fresh_text = call_saved_text(&solver);
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let model = (x.as_slice(), &aa, data);
+    let mut noop = spyres_adipls::NoopSigoutHandler;
+    call(&solver, &controls, model, &mut noop);
+    let after_first = call_saved_text(&solver);
+    assert_ne!(after_first, fresh_text);
+    call(&solver, &controls, model, &mut noop);
+    assert_ne!(call_saved_text(&solver), fresh_text);
+
+    let other = AdiplsSolver::new(input.clone());
+    assert_eq!(call_saved_text(&other), fresh_text);
+}
+
+/// Handler that runs the real post-processing and records the `save`d state
+/// ([`HandlerSaved`]) it is given at the start of each call.
+struct SavedProbe {
+    inner: spyres_adipls::DefaultSigoutHandler,
+    installed: Vec<(spyres_adipls::SetssmState, LirState)>,
+}
+
+impl SigoutHandler for SavedProbe {
+    fn on_sigout(
+        &mut self,
+        args: &mut SigoutArgs<'_>,
+    ) -> Result<(), AdiplsError> {
+        self.inner.on_sigout(args)
+    }
+
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
+        self.inner.install_delta2(state)
+    }
+
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        self.inner.take_delta2()
+    }
+
+    fn install_saved(
+        &mut self,
+        saved: spyres_adipls::HandlerSaved,
+    ) -> Option<spyres_adipls::HandlerSaved> {
+        self.installed.push((saved.ssm_state, saved.lir_state));
+        self.inner.install_saved(saved)
+    }
+
+    fn take_saved(&mut self) -> Option<spyres_adipls::HandlerSaved> {
+        self.inner.take_saved()
+    }
+}
+
+#[test]
+fn setssm_and_lir_state_carry_between_calls_through_a_fresh_handler() {
+    // `csmodp` of `setssm` and the cursor `n` of `lir` are `save`d
+    // (`setssm.n.d.f:23-24`, `lir.d.f:41`); the handler is built for each
+    // call in the astero path, so the solver carries them.
+    let (data, x, aa) = build_polytrope_n3_amdl(401);
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let solver = AdiplsSolver::new(input.clone());
+    let mut controls = AdiplsControlState::from_input(&input);
+    set_adipls_controls(
+        &mut controls,
+        1,
+        0,
+        1.0,
+        1.0,
+        1,
+        80,
+        4.0,
+        60.0,
+        0.0,
+        2,
+        0,
+        0,
+        0,
+        0,
+    );
+    let model = (x.as_slice(), &aa, data);
+    let mut records = Vec::new();
+    for _ in 0..2 {
+        let mut probe = SavedProbe {
+            inner: spyres_adipls::DefaultSigoutHandler::new(
+                &input, 0, 0, 0, 0, 0, 20_000,
+            ),
+            installed: Vec::new(),
+        };
+        let mut recorder = TapRecorder::new();
+        solver
+            .run_call_with_hooks(
+                &controls,
+                model.0,
+                model.1,
+                model.2,
+                &mut recorder,
+                &mut probe,
+            )
+            .unwrap();
+        records.push((probe.installed, probe.inner.state.ssm_records));
+    }
+    let defaults = (spyres_adipls::SetssmState::default(), LirState::default());
+    assert_eq!(records[0].0, vec![defaults]);
+    assert_ne!(records[1].0[0].0, defaults.0);
+    // The model record is written once: the second call sees `csmodp`.
+    assert_eq!(records[0].1[0].irmod, 1);
+    assert_eq!(records[1].1[0].irmod, 0);
+}
+
+#[test]
+fn only_ivarf_of_varcon_is_installed_into_the_next_call() {
+    // `kvarfc = kvarf` is set again for every model input
+    // (`adipls.c.d.f:1598`); only `ivarf` persists in `common/varcon/`.
+    let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
+    let mut handler =
+        spyres_adipls::DefaultSigoutHandler::new(&input, 0, 0, 0, 0, 0, 20_000);
+    let fresh = handler.state.varcon;
+    let saved = spyres_adipls::HandlerSaved {
+        varcon: Some(spyres_adipls::Varcon {
+            ivarf: 3,
+            npvarf: fresh.npvarf + 7,
+            kvarfc: fresh.kvarfc + 1,
+        }),
+        ..Default::default()
+    };
+    assert!(handler.install_saved(saved).is_none());
+    assert_eq!(handler.state.varcon.ivarf, 3);
+    assert_eq!(handler.state.varcon.kvarfc, fresh.kvarfc);
+    assert_eq!(handler.state.varcon.npvarf, fresh.npvarf);
 }

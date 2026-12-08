@@ -96,7 +96,12 @@ fn test_do_neu_includes_reco_channel_stores_unscaled_sources_and_rejects_hook()
     assert_eq!(model.non_nuc_neu[k], 0.0);
     assert_eq!(model.aux.nonnucneu_channels[k], [0.0; 5]);
 
+    // `star/private/neu.f90:67-70`: `non_nuc_neu_factor <= 0` clears before
+    // checking `use_other_neu`, whereas positive factor reaches `use_other_neu`.
     model.controls.use_other_neu = true;
+    do_neu(&mut model).expect("factor=0 clears even when use_other_neu=true");
+
+    model.controls.non_nuc_neu_factor = 1.0;
     let err = do_neu(&mut model).expect_err("use_other_neu must fail loudly");
     assert!(matches!(err, StarError::InvalidInput(_)));
 }
@@ -529,4 +534,70 @@ fn test_op_split_burn_csound_start_reset_and_latch() {
         model.aux.csound_start[kc].to_bits(),
         post_burn_ref.csound[kc].to_bits()
     );
+}
+
+#[test]
+fn test_m4_b3_neu_net_stop_for_bad_nums_and_get_xyz_nan_parity() {
+    let mut model =
+        load_zams_model(zams_controls(), StarJobControls::default())
+            .expect("load ZAMS");
+    set_basic_vars(&mut model).expect("set_basic_vars");
+    do_eos(&mut model).expect("do_eos");
+
+    // 1. `do_neu_for_cell` aborts fatally when `stop_for_bad_nums = true`
+    //    and `non_nuc_neu` overflows (`star/private/neu.f90:120-123`).
+    let mut m_neu_fatal = model.clone();
+    m_neu_fatal.t[0] = 5.0e8;
+    m_neu_fatal.ln_t[0] = spyres_math::log(5.0e8);
+    m_neu_fatal.rho[0] = 1.0e5;
+    m_neu_fatal.lnd[0] = spyres_math::log(1.0e5);
+    m_neu_fatal.controls.non_nuc_neu_factor = f64::MAX;
+    m_neu_fatal.controls.stop_for_bad_nums = true;
+    let err_neu_fatal =
+        do_neu(&mut m_neu_fatal).expect_err("overflow neu must abort");
+    assert!(!err_neu_fatal.is_retriable());
+    assert!(matches!(err_neu_fatal, StarError::InvalidInput(_)));
+
+    let mut m_neu_retry = model.clone();
+    m_neu_retry.t[0] = 5.0e8;
+    m_neu_retry.ln_t[0] = spyres_math::log(5.0e8);
+    m_neu_retry.rho[0] = 1.0e5;
+    m_neu_retry.lnd[0] = spyres_math::log(1.0e5);
+    m_neu_retry.controls.non_nuc_neu_factor = f64::MAX;
+    m_neu_retry.controls.stop_for_bad_nums = false;
+    let err_neu_retry = do_neu(&mut m_neu_retry)
+        .expect_err("overflow neu without stop retries");
+    assert!(err_neu_retry.is_retriable());
+
+    // 2. `do1_net` aborts fatally when `stop_for_bad_nums = true` and scaled
+    //    `eps_nuc` overflows (`star/private/net.f90:381-390`).
+    let mut burn_fatal = model.clone();
+    let net_info = resolve_model_net(&burn_fatal).expect("resolve_model_net");
+    burn_fatal.controls.eps_nuc_factor = f64::MAX;
+    burn_fatal.controls.stop_for_bad_nums = true;
+    let burn_fatal_err = do_net(&mut burn_fatal, &net_info, false)
+        .expect_err("overflow eps_nuc must abort fatally");
+    assert!(!burn_fatal_err.is_retriable());
+    assert!(matches!(burn_fatal_err, StarError::InvalidInput(_)));
+
+    let mut burn_retry = model.clone();
+    burn_retry.controls.eps_nuc_factor = f64::MAX;
+    burn_retry.controls.stop_for_bad_nums = false;
+    let burn_retry_err = do_net(&mut burn_retry, &net_info, false)
+        .expect_err("overflow eps_nuc without stop_for_bad_nums retries");
+    assert!(burn_retry_err.is_retriable());
+
+    // 3. `get_kap` (`get_XYZ` via `star_utils.o:b5bb..b638`) turns `NaN` in
+    //    `xh` into `0.0` rather than preserving `NaN` from `.clamp(0.0, 1.0)`.
+    let mut m_kap = model;
+    let i_h1 = m_kap
+        .iso_names
+        .iter()
+        .position(|n| n == "h1")
+        .expect("h1 index");
+    m_kap.controls.use_simple_es_for_kap = true;
+    m_kap.xa[i_h1] = f64::NAN;
+    do_kap(&mut m_kap)
+        .expect("get_XYZ clamps NaN xh to 0 matching star_utils.o");
+    assert_eq!(m_kap.opacity[0], 0.2);
 }

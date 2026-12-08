@@ -443,6 +443,7 @@ impl InlistBundle {
                 conv_premix_fix_pgas,
                 conv_premix_dump_snapshots,
                 make_gradr_sticky_in_solver_iters,
+                zero_when_allocate,
                 set_min_d_mix,
                 set_min_d_mix_below_tmax,
                 set_min_d_mix_in_h_he,

@@ -60,3 +60,29 @@ fn test_set_rsp_xyz_from_surface_matches_upstream_get_xyz() {
         Err(crate::StarError::InvalidInput(_))
     ));
 }
+
+#[test]
+fn test_set_rsp_xyz_from_surface_nan_uses_mesa_max_min_operand_order() {
+    let net = get_or_load_net("o18_and_ne22.net", None).expect("o18_and_ne22");
+    let ctrl = StarControls {
+        rsp_flag: true,
+        rsp_x: 0.73,
+        rsp_z: 0.007,
+        ..StarControls::default()
+    };
+    let mut model = StarModel::new(
+        1,
+        net.chem_id.clone(),
+        StarJobControls::default(),
+        ctrl,
+    );
+    let mut xa =
+        compute_standard_metals_xa(&net.chem_id, 0.73, 0.007, -1.0, 6, true)
+            .expect("xa");
+    // `star_utils.f90:2037-2042`: `max(0d0, X)` then `min(1d0, ...)` turns NaN to 0.0.
+    xa.fill(f64::NAN);
+    model.xa.copy_from_slice(&xa);
+    set_rsp_xyz_from_surface(&mut model).expect("set_rsp_xyz NaN");
+    assert_eq!(model.controls.rsp_x.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(model.controls.rsp_z.to_bits(), 1.0_f64.to_bits());
+}

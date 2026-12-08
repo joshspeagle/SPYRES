@@ -12,9 +12,9 @@
     clippy::too_many_lines
 )]
 use spyres_adipls::{
-    mchcf1, mchcff, order, parse_adipls_pruned_in, setbcs, signew_full, stevft,
-    AmdlAa, BcsDat, Cincnt, Cnrkbc, Csexpc, FrqRecord, FrqStream, OrderState,
-    RhsDat, SignewCommon, SignewState,
+    mchcf1, mchcff, order, parse_adipls_pruned_in, setbcs, shtint, signew_full,
+    stevft, AmdlAa, BcsDat, Cincnt, Cnrkbc, Csexpc, FrqRecord, FrqStream,
+    OrderState, RhsDat, SetbcsSaved, SignewCommon, SignewState,
 };
 
 const ORACLE_HEX: &str = include_str!(concat!(
@@ -83,10 +83,15 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
                     | "TIN"
                     | "TAA"
                     | "TOUT"
+                    | "SHT"
+                    | "SHY"
             )
         })
         .collect();
-    assert_eq!(recs.len(), 25 * 8);
+    assert_eq!(recs.len(), 76 * 8);
+    // The driver calls `setbcs` for every case in one process, so its
+    // `save`d locals run on from case to case (`setbcs.n.d.f:95`).
+    let mut setbcs_saved = SetbcsSaved::default();
     let mut k = 0;
     let mut ncase = 0;
     while k < recs.len() {
@@ -164,6 +169,7 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
             &mut csexpc,
             &mut cnrkbc,
             &mut kdgbcs,
+            &mut setbcs_saved,
         )
         .unwrap();
         let tag = format!("case {}", ncase + 1);
@@ -192,7 +198,157 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
         k += 8;
         ncase += 1;
     }
-    assert_eq!(ncase, 25);
+    assert_eq!(ncase, 76);
+}
+
+/// `shtint` with `mdintg = 1` after `setbcs`, for cases with
+/// `0 < data(7) < 1` and `ii = 4`: `y4` loses its `t**anres` term, a glibc
+/// `pow` call (`shtint.c.d.f:150`), through three `geninh` regions.
+#[test]
+fn shtint_matches_mesa_libadipls_bit_for_bit() {
+    const NN: usize = 12;
+    const IY: usize = 8;
+    let all = records();
+    let mut nsht = 0;
+    let mut k = 0;
+    while k < all.len() {
+        if all[k].0 != "IN" {
+            k += 1;
+            continue;
+        }
+        let r = &all[k].1;
+        let aa_flat = &all[k + 1].1;
+        let has_sht = all[k + 1..]
+            .iter()
+            .take_while(|(t, _)| t != "IN")
+            .any(|(t, _)| t == "SHT");
+        k += 1;
+        if !has_sht {
+            continue;
+        }
+        let (el, ell, alb, els, sig, anres) =
+            (r[0], r[1], r[2], r[3], r[4], r[5]);
+        let mut data = [0.0_f64; 8];
+        data.copy_from_slice(&r[6..14]);
+        let nibc = r[14] as usize;
+        let ibotbc = r[15] as i32;
+        let istnrk = r[16] as i32;
+        let ig = r[17] as usize;
+        let ii = r[18] as usize;
+        let icncbc = r[19] as i32;
+        let mut istsb1 = r[20] as i32;
+        let icow = r[21] as i32;
+        let (fctsbc, fcttbc) = (r[22], r[23]);
+        let x: Vec<f64> = (1..=NN)
+            .map(|n| {
+                f64::from(u8::try_from(n - 1).unwrap())
+                    / f64::from(u8::try_from(NN - 1).unwrap())
+            })
+            .collect();
+        let mut aa = AmdlAa::new_unset(NN);
+        for row in 1..=10 {
+            let vals: Vec<f64> =
+                (0..NN).map(|n| aa_flat[n * 10 + row - 1]).collect();
+            aa.set_row(row, vals).unwrap();
+        }
+        let mut rhs = RhsDat {
+            el,
+            ell,
+            alb,
+            els,
+            el1: el - 1.0,
+            sig,
+            anres,
+            perfac: 0.0,
+            data,
+        };
+        let mut bcs = BcsDat {
+            fctsbc,
+            fcttbc,
+            istsbc: 1,
+            ibotbc,
+        };
+        let input =
+            parse_adipls_pruned_in(crate::core_171::BASE_PRUNED_IN).unwrap();
+        let mut cincnt = Cincnt::from_input(&input);
+        cincnt.icow = icow;
+        let mut csexpc = Csexpc::default();
+        let mut cnrkbc = Cnrkbc::default();
+        let mut kdgbcs = 0_i32;
+        let mut setbcs_saved = SetbcsSaved::default();
+        let mut y = vec![0.0_f64; IY * (NN + 1)];
+        let (mut nd, mut ny) = (0_usize, 0_usize);
+        setbcs(
+            &x,
+            &mut y,
+            IY,
+            NN,
+            nibc,
+            icncbc,
+            &mut istsb1,
+            ii,
+            ig,
+            &mut nd,
+            &mut ny,
+            istnrk,
+            &aa,
+            &rhs,
+            &mut bcs,
+            &cincnt,
+            &mut csexpc,
+            &mut cnrkbc,
+            &mut kdgbcs,
+            &mut setbcs_saved,
+        )
+        .unwrap();
+        let (mut nrkint_state, mut sigsol_state) = (
+            spyres_adipls::NrkintState::default(),
+            spyres_adipls::SigsolState::default(),
+        );
+        let mut xcache = spyres_adipls::XlmultCache::default();
+        let mut order_state = OrderState::default();
+        let mut pg_state = spyres_adipls::SignwPgState::default();
+        let mut csummm = spyres_adipls::Csummm::zeroed();
+        let mut slog = Vec::new();
+        let mut rot = spyres_adipls::RotDat::default();
+        let cprcns = spyres_adipls::Cprcns::default();
+        let mut ctx = spyres_adipls::SolverContext {
+            rhs: &mut rhs,
+            rot: &mut rot,
+            bcs: &mut bcs,
+            cincnt: &mut cincnt,
+            csexpc: &mut csexpc,
+            cnrkbc: &mut cnrkbc,
+            cprcns: &cprcns,
+            kdgbcs: &mut kdgbcs,
+            setbcs_saved: &mut setbcs_saved,
+            cgrav: spyres_const::STANDARD_CGRAV,
+            order_state: &mut order_state,
+            sigsol_state: &mut sigsol_state,
+            nrkint_state: &mut nrkint_state,
+            xlmult_cache: &mut xcache,
+            signw_pg_state: &mut pg_state,
+            csummm: &mut csummm,
+            iordtr: 0,
+            status_log: &mut slog,
+        };
+        let (mut det, mut ddsol) = (0.0_f64, 7.0_f64);
+        let mut ds1 = [0.0_f64; 16];
+        let (mut iord, mut icry) = (0_i32, 0_i32);
+        shtint(
+            &x, &mut y, IY, 1, nibc, NN, 4, nd, ny, 1, ii, ig, 7, 1, &mut det,
+            &mut ddsol, &mut ds1, &mut iord, &mut icry, &aa, &mut ctx,
+        )
+        .unwrap();
+        let sht = &all[k..].iter().find(|(t, _)| t == "SHT").unwrap().1;
+        let shy = &all[k..].iter().find(|(t, _)| t == "SHY").unwrap().1;
+        let mut got = vec![det, ddsol, f64::from(iord), f64::from(icry)];
+        got.extend_from_slice(&ds1);
+        same(&format!("shtint {nsht} scalars"), &got, sht);
+        same(&format!("shtint {nsht} y"), &y, shy);
+        nsht += 1;
+    }
+    assert_eq!(nsht, 9);
 }
 
 #[test]
@@ -214,8 +370,8 @@ fn signew_summary_file_modes_match_mesa_libadipls_bit_for_bit() {
         .filter(|(t, _)| t == "SOUT")
         .map(|(_, v)| v)
         .collect();
-    assert_eq!(calls.len(), 14);
-    assert_eq!(outs.len(), 14);
+    assert_eq!(calls.len(), 28);
+    assert_eq!(outs.len(), 28);
     let mut st = SignewState::default();
     let mut iordtr = -99_i64;
     for (k, (c, o)) in calls.iter().zip(outs.iter()).enumerate() {
@@ -303,6 +459,8 @@ fn mchcff_matches_mesa_libadipls_bit_for_bit() {
     };
     let (ins, cis, outs) = (of("MIN"), of("MCI"), of("MOUT"));
     assert_eq!(ins.len(), 36);
+    assert_eq!(cis.len(), 36);
+    assert_eq!(outs.len(), 36);
     for k in 0..ins.len() {
         let mut ds = [0.0_f64; 16];
         ds.copy_from_slice(ins[k]);
@@ -338,7 +496,10 @@ fn stevft_matches_mesa_libadipls_bit_for_bit() {
             .collect()
     };
     let (txs, tins, taas, touts) = (of("TX"), of("TIN"), of("TAA"), of("TOUT"));
-    assert_eq!(txs.len(), 24);
+    assert_eq!(txs.len(), 30);
+    assert_eq!(tins.len(), 30);
+    assert_eq!(taas.len(), 30);
+    assert_eq!(touts.len(), 30);
     let input =
         parse_adipls_pruned_in(crate::core_171::BASE_PRUNED_IN).unwrap();
     for k in 0..txs.len() {

@@ -959,11 +959,16 @@ impl MombargKap {
     /// (1-based) with mixture `fk`, at $(\log T, \log\rho)$.
     ///
     /// # Errors
-    /// - [`OpMonoError::Ierr`] where upstream returns a nonzero `ierr` before
-    ///   setting `kap` (`ierr = 1` from the stencil search, or an error of
-    ///   the electron conduction), so the caller would read `kap` unset;
+    /// - [`OpMonoError::Ierr`] where upstream returns a nonzero `ierr` with
+    ///   its state defined and before setting `kap`: `ierr = 1` from the
+    ///   stencil search of `compute_kappa_fast`, or an error of the electron
+    ///   conduction (`kap/private/kap_eval.f90:731-735`). The caller retries.
+    ///   `interpolate_kappa` sets `ierr = 0` and has no failure path
+    ///   (`kap/private/op_eval_mombarg.f90:1157`);
     /// - [`OpMonoError::Unset`] for `k` outside `1..=3000`, an unset `ii_min`,
-    ///   or the fast branch before any grid was computed;
+    ///   the fast branch before any grid was computed, or a failed
+    ///   `compute_kappa`, whose store of the cell cache on failure is not
+    ///   ported (`#906`);
     /// - [`OpMonoError::Stop`] where upstream stops.
     #[allow(clippy::too_many_arguments)]
     pub fn call_compute_kappa_mombarg(
@@ -975,6 +980,44 @@ impl MombargKap {
         log_t_cntr: f64,
         log_rho_cntr: f64,
         zbar: f64,
+    ) -> Result<MombargKapResult, OpMonoError> {
+        self.call_with_kernels(
+            cfg,
+            k,
+            fk,
+            log_t_cntr,
+            log_rho_cntr,
+            zbar,
+            |fk| compute_kappa(grid, k, fk, log_t_cntr, log_rho_cntr),
+            |fk_pcg, lkap| {
+                compute_kappa_fast(
+                    grid,
+                    k,
+                    fk_pcg,
+                    log_t_cntr,
+                    log_rho_cntr,
+                    lkap,
+                )
+            },
+        )
+    }
+
+    /// The body of [`Self::call_compute_kappa_mombarg`], with its two grid
+    /// kernels passed in: `compute` is [`compute_kappa`] of the mixture and
+    /// `fast` is [`compute_kappa_fast`] of `fk_pcg` on `lkap_ross_pcg`. Tests
+    /// pass kernels that fail, so each branch's failure can be checked
+    /// without a master grid.
+    #[allow(clippy::too_many_arguments)]
+    fn call_with_kernels(
+        &self,
+        cfg: &KapConfig,
+        k: usize,
+        fk: &[f64; NEL],
+        log_t_cntr: f64,
+        log_rho_cntr: f64,
+        zbar: f64,
+        compute: impl FnOnce(&[f64; NEL]) -> Result<ComputedKappa, OpMonoError>,
+        fast: impl FnOnce(&[f64; NEL], &[f64]) -> Result<CellKappa, OpMonoError>,
     ) -> Result<MombargKapResult, OpMonoError> {
         let cell_slot = &self.cells[cell_index(k)?];
         let (fk_pcg, lkap_pcg) = {
@@ -1000,10 +1043,21 @@ impl MombargKap {
                 || (log_rho_cntr - cell.log_rho_cntr_old).abs() > 0.1
             {
                 // `:818-826`. Upstream stores `fk_old`, `logT_cntr_old` and
-                // `logRho_cntr_old` even when `compute_kappa` fails (#906);
-                // the failure is returned before the store here, and the
-                // caller stops (#169, #906).
-                let c = compute_kappa(grid, k, fk, log_t_cntr, log_rho_cntr)?;
+                // `logRho_cntr_old` and copies the grid sections out even
+                // when `compute_kappa` fails, so a later call near this cell
+                // interpolates on those grids (#906). That store is not
+                // ported, and the caller would retry, so a failure here is
+                // an explicit error and not an `Ierr` the caller retries.
+                // The module arrays are `.data` holding `7FF4000000000000`
+                // (`objvar_probe.py` on `kap_lib.o`: `fk_old`,
+                // `logT_cntr_old`, `logRho_cntr_old`, `logT_grid_old`,
+                // `logRho_grid_old`, `lkap_grid_old`).
+                let c = compute(fk).map_err(|e| match e {
+                        OpMonoError::Ierr(code, msg) => OpMonoError::Unset(format!(
+                            "call_compute_kappa_mombarg (kap/public/kap_lib.f90:818-826) at k = {k}: compute_kappa returned ierr = {code} ({msg}); upstream still stores fk_old, logT_cntr_old and logRho_cntr_old, which a later call near this cell reads (#906)"
+                        )),
+                        other => other,
+                    })?;
                 cell.log_t_grid = c.log_t_grid;
                 cell.log_rho_grid = c.log_rho_grid;
                 cell.lkap_grid = c.lkap_ross;
@@ -1031,14 +1085,7 @@ impl MombargKap {
                      (#169, #910)"
                 ))
             })?;
-            let c = compute_kappa_fast(
-                grid,
-                k,
-                &fk_pcg,
-                log_t_cntr,
-                log_rho_cntr,
-                &lkap,
-            )?;
+            let c = fast(&fk_pcg, &lkap)?;
             (c, MombargBranch::Fast)
         };
         drop(cell);

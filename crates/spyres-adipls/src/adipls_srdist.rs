@@ -20,10 +20,9 @@
     clippy::too_many_lines
 )]
 
-use spyres_math::intrinsic_log;
-
 use crate::error::AdiplsError;
 use crate::gensr::{derive, vinta};
+use spyres_math::libm_log;
 
 /// Single-precision `0.3` promoted to double (`srdist.c.d.f:1448`).
 const SP_0P3: f64 = 0.3_f32 as f64;
@@ -96,7 +95,7 @@ pub fn rseta4(
     let iw = 5_usize;
     let mut w = vec![0.0_f64; iw * nn];
     for n in 1..=nn {
-        w[(n - 1) * iw] = intrinsic_log(aa[at(1, n)] * aa[at(5, n)]);
+        w[(n - 1) * iw] = libm_log(aa[at(1, n)] * aa[at(5, n)]);
     }
     let w1 = w.clone();
     derive(x, &w1, &mut w[1..], nn, iw, iw, 1, 1);
@@ -179,7 +178,7 @@ pub fn resexp(
 /// Insert a mesh point at the lower edge of the convective envelope
 /// (`stcvzb`, `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:1501-1600`).
 ///
-/// `x` and `aa(iaa, .)` must have room for `nn + 1` points. On return `nn`
+/// On return `nn`
 /// is the new number of points and `ncb1` the index of the boundary point
 /// (zero when no edge is found).
 ///
@@ -187,8 +186,11 @@ pub fn resexp(
 ///
 /// [`AdiplsError::Solver`] when the scan reaches `n = nn` with
 /// `aa(4, nn) >= 1.e-4`, where upstream reads `aa(4, nn + 1)`
-/// (`srdist.c.d.f:1534`), and when the arrays have no room for the added
-/// point.
+/// (`srdist.c.d.f:1534`), and when `x` or `aa` has no room for the added
+/// point: upstream declares `xn(nnmax)` (`srdist.c.d.f:46`) and
+/// `x(nnmax)`, `aa(iaa,nnmax)` (`redistrb.c.d.f:72`), reads `nn` from input
+/// unchecked and writes `x(nn+1)`, `aa(i,nn+1)` (`:1568-1570`), which is
+/// undefined (#1486).
 pub fn stcvzb(
     x: &mut [f64],
     aa: &mut [f64],
@@ -234,7 +236,9 @@ pub fn stcvzb(
         if x.len() < nn0 + 1 || aa.len() < nn0 * iaa + iaa {
             return Err(AdiplsError::Solver {
                 routine: "stcvzb",
-                message: "no room for the added point (srdist.c.d.f:1562-1568)"
+                message: "no room for the added point; upstream writes past \
+                          its declared arrays (srdist.c.d.f:1568-1570, \
+                          #1486)"
                     .to_string(),
             });
         }
@@ -303,11 +307,11 @@ pub fn resdsc(
                     dlrhp = dlrh;
                 }
                 dlrh = 2.0_f64
-                    * intrinsic_log(
+                    * libm_log(
                         aa[at(1, n)] * aa[at(5, n)]
                             / (aa[at(1, n - 1)] * aa[at(5, n - 1)]),
                     )
-                    / intrinsic_log(x[n - 1] / x[n - 2])
+                    / libm_log(x[n - 1] / x[n - 2])
                     - dlrhp;
                 let mut aa4new = -aa[at(2, n)] - dlrh;
                 if x[n - 1] - x[n - 2] < SP_1E_M5 * x[n - 1] {
@@ -324,11 +328,11 @@ pub fn resdsc(
                     dlrhp = dlrh;
                 }
                 dlrh = 2.0_f64
-                    * intrinsic_log(
+                    * libm_log(
                         aa[at(1, n)] * aa[at(5, n)]
                             / (aa[at(1, n + 1)] * aa[at(5, n + 1)]),
                     )
-                    / intrinsic_log(x[n - 1] / x[n])
+                    / libm_log(x[n - 1] / x[n])
                     - dlrhp;
                 let mut aa4new = -aa[at(2, n)] - dlrh;
                 if x[n] - x[n - 1] < SP_1E_M5 * x[n - 1] {
@@ -339,9 +343,9 @@ pub fn resdsc(
             }
         } else {
             // srdist.c.d.f:1697-1712
-            dlrh = intrinsic_log(
+            dlrh = libm_log(
                 aa[at(1, n1)] * aa[at(5, n1)] / (aa[at(1, n2)] * aa[at(5, n2)]),
-            ) / intrinsic_log(x[n1 - 1] / x[n2 - 1]);
+            ) / libm_log(x[n1 - 1] / x[n2 - 1]);
             for n in n1..=n2 {
                 let mut aa4new = -aa[at(2, n)] - dlrh;
                 if x[n - 1] - x[n - 2] < SP_1E_M5 * x[n - 1] {
@@ -349,9 +353,9 @@ pub fn resdsc(
                 }
                 aa[at(4, n)] = aa4new;
             }
-            dlrh = intrinsic_log(
+            dlrh = libm_log(
                 aa[at(1, n4)] * aa[at(5, n4)] / (aa[at(1, n3)] * aa[at(5, n3)]),
-            ) / intrinsic_log(x[n4 - 1] / x[n3 - 1]);
+            ) / libm_log(x[n4 - 1] / x[n3 - 1]);
             let mut n = n4;
             while n >= n3 {
                 let mut aa4new = -aa[at(2, n)] - dlrh;
@@ -454,16 +458,12 @@ pub fn cont_ccore(
 /// Monotonicity repair of `xsi` (`test_mono`,
 /// `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:1952-2014`).
 ///
-/// # Errors
-///
-/// [`AdiplsError::Solver`] when the first violation is at `n = 3`, where
-/// upstream reads the unset `xsi1(2)` (`srdist.c.d.f:1994`).
-pub fn test_mono(
-    x: &[f64],
-    xn: &[f64],
-    xsi: &mut [f64],
-    nh: usize,
-) -> Result<(), AdiplsError> {
+/// Upstream's `xsi1(nnmax)` is 160000 bytes, so gfortran keeps it in static
+/// zeroed `.bss` (`xsi1.146` in `srdist.c.d.f`'s object). No statement writes
+/// `xsi1(1:2)`, so the `xsi1(2)` read at `srdist.c.d.f:1994` (first
+/// violation at `n = 3`) is always `0.0`, and every other cell read is
+/// written earlier in the same call (#1371).
+pub fn test_mono(x: &[f64], xn: &[f64], xsi: &mut [f64], nh: usize) {
     let mut xsi1 = vec![0.0_f64; nh + 1];
     let mut n = 2_usize;
     let mut dxsi = 0.0_f64;
@@ -477,15 +477,6 @@ pub fn test_mono(
                     nf = n1;
                     break;
                 }
-            }
-            // Deferred #1371: xsi1(2) is unset upstream.
-            if ns < 3 {
-                return Err(AdiplsError::Solver {
-                    routine: "test_mono",
-                    message:
-                        "xsi1(2) is read before it is set (srdist.c.d.f:1994, deferred #1371)"
-                            .to_string(),
-                });
             }
             for n1 in (ns + 1)..=nf {
                 xsi1[n1 - 1] = xsi1[n1 - 2]
@@ -503,19 +494,20 @@ pub fn test_mono(
         }
     }
     xsi[2..nh].copy_from_slice(&xsi1[2..nh]);
-    Ok(())
 }
 
 /// Search for the inner edge of the radiative-core region and reset `xsi`
 /// (`cont_rcore`, `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:1826-1951`).
 ///
-/// `x` and `aa(iaa, .)` must have room for `nh + 2` points. `ninter(2, .)`
-/// is flat column-major.
+/// `ninter(2, .)` is flat column-major.
 ///
 /// # Errors
 ///
-/// [`AdiplsError::Solver`] when the arrays have no room for the two added
-/// points.
+/// [`AdiplsError::Solver`] when `x` or `aa` has no room for the two added
+/// points: upstream writes `x(nh+2)`, `aa(i,nh+2)` (`srdist.c.d.f:1866-1880`)
+/// into arrays declared `x(nnmax)`, `aa(iaa,nnmax)` (`redistrb.c.d.f:72`)
+/// with `nh` read from the model file unchecked, which is undefined
+/// (#1486).
 pub fn cont_rcore(
     x: &mut [f64],
     aa: &mut [f64],
@@ -551,9 +543,10 @@ pub fn cont_rcore(
         if x.len() < *nh + 2 || aa.len() < (*nh + 2) * iaa {
             return Err(AdiplsError::Solver {
                 routine: "cont_rcore",
-                message:
-                    "no room for the two added points (srdist.c.d.f:1873-1878)"
-                        .to_string(),
+                message: "no room for the two added points; upstream writes \
+                          past its declared arrays (srdist.c.d.f:1866-1880, \
+                          #1486)"
+                    .to_string(),
             });
         }
         let mut n = *nh;
@@ -605,8 +598,17 @@ pub fn cont_rcore(
 /// (`rescale_mesh`, `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:2015-2102`).
 ///
 /// `ww(iww, nh)` is the work array (rows 1 to 12 used) and `xn(nh)`
-/// receives the new mesh function; the `write(99, ...)` diagnostics are not
-/// reproduced.
+/// receives the new mesh function; the `write(99, ...)` and `istdpr`
+/// diagnostics are not reproduced. `nout` and `istdpr` are the upstream
+/// argument and `common/cstdio/` unit that set the print stride `nd`.
+///
+/// # Errors
+///
+/// [`AdiplsError::Solver`] when `nout <= 0` or `istdpr <= 0`: upstream then
+/// sets `nd = 0` and evaluates `mod(n-1, nd)` in the loop without
+/// short-circuit (`srdist.c.d.f:2090`), an integer division by zero that is
+/// undefined (#1479).
+#[allow(clippy::too_many_arguments)]
 pub fn rescale_mesh(
     x: &[f64],
     ww: &mut [f64],
@@ -619,7 +621,9 @@ pub fn rescale_mesh(
     xn: &mut [f64],
     kdisc: usize,
     nsdisc: &[usize],
-) {
+    nout: i32,
+    istdpr: i32,
+) -> Result<(), AdiplsError> {
     let _ = cg;
     let at = |i: usize, n: usize| (n - 1) * iww + i - 1;
     let w0 = ww.to_vec();
@@ -648,10 +652,19 @@ pub fn rescale_mesh(
     let crda = accrmn * ww[at(10, nh)] / ww[at(12, nh)];
     let crx = cx * ww[at(10, nh)];
     let cxx = crx * crx;
+    // srdist.c.d.f:2081-2087 sets nd = 0 unless nout > 0 and istdpr > 0.
+    if !(nout > 0 && istdpr > 0) && nh >= 1 {
+        return Err(AdiplsError::Solver {
+            routine: "rescale_mesh",
+            message: "mod(n-1,nd) is evaluated with nd = 0 (srdist.c.d.f:2090, #1479)"
+                .to_string(),
+        });
+    }
     for n in 1..=nh {
         let dxsi = ww[at(5, n)];
         let phra = cra * cra * ww[at(2, n)];
         let phrda = crda * crda * ww[at(9, n)] * ww[at(9, n)];
         xn[n - 1] = (dxsi * dxsi + phra + phrda + cxx).sqrt();
     }
+    Ok(())
 }

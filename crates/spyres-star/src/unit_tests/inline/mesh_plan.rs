@@ -128,3 +128,48 @@ fn test_split1_non_merger_and_from_merger_split_coordinates() {
     assert_eq!(st_merg.dq_new[2].to_bits(), 0.15_f64.to_bits());
     assert_eq!(st_merg.dq_new[3].to_bits(), (0.15_f64 + 0.15_f64).to_bits());
 }
+
+#[test]
+fn test_do_mesh_plan_rejects_zero_max_num_subcells_without_clamp() {
+    let dq_old_0 = [0.25, 0.25, 0.25, 0.25];
+    let xq_old_0 = [0.0, 0.25, 0.50, 0.75];
+    let mut model = StarModel::new(
+        dq_old_0.len(),
+        vec![2, 7],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    model.r = vec![4.0e10, 3.0e10, 2.0e10, 1.0e10];
+    model.ln_r = model.r.iter().map(|&r| spyres_math::log(r)).collect();
+    model.csound = vec![1.0e7; 4];
+    model.gradr = vec![0.1; 4];
+    model.grada = vec![0.4; 4];
+    let mw = MixWindControls {
+        max_num_subcells: 0,
+        ..MixWindControls::default()
+    };
+    let fcns = MeshFunctionData {
+        names: vec![String::from("xa_h1")],
+        is_xa_function: vec![true],
+        is_logt_function: vec![false],
+        vals: vec![0.0, 1.0, 2.0, 3.0],
+    };
+    let err = do_mesh_plan(
+        &model,
+        &mw,
+        &xq_old_0,
+        &dq_old_0,
+        1.0e-3,
+        0.5,
+        1.0e-3,
+        2.5,
+        &[false; 4],
+        &fcns,
+        &[0.5; 4],
+        0.5,
+        0.5,
+        0.0,
+    )
+    .expect_err("max_num_subcells = 0 must not clamp to 1");
+    assert!(matches!(err, StarError::InvalidInput(_)), "got {err:?}");
+}

@@ -2,6 +2,7 @@
 //! Static Kuhfuss/Smolec envelope relaxation (`RELAX_ENV` in
 //! `star/private/rsp_relax_env.f90:127-1333`).
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::{CRAD, PI};
 use spyres_mtx::{dgbtrf, dgbtrs};
 
@@ -433,7 +434,11 @@ pub fn relax_env(
                     / (grid.r[i] - grid.r[i - 1]))
                     / dxh;
                 let xxt = (rhs[iw] / grid.t[i]).abs() / dxh;
-                ezh = 1.0 / (1.0 / ezh).max(xxr).max(xxt).max(xxc);
+                ezh = 1.0
+                    / f_max_mesa(
+                        f_max_mesa(xxr, 1.0 / ezh),
+                        f_max_mesa(xxt, xxc),
+                    );
             }
 
             let (mut dxxr, mut dxxt, mut dxxc) = (0.0_f64, 0.0_f64, 0.0_f64);
@@ -447,10 +452,10 @@ pub fn relax_env(
                 if grid.et[i] <= 0.0 {
                     grid.et[i] = efl02 * 1.0e-4 * rng.next_f64();
                 }
-                dxxr = dxxr.max((rhs[ir] / grid.r[i]).abs());
-                dxxt = dxxt.max((rhs[iw] / grid.t[i]).abs());
+                dxxr = f_max_mesa(dxxr, (rhs[ir] / grid.r[i]).abs());
+                dxxt = f_max_mesa(dxxt, (rhs[iw] / grid.t[i]).abs());
                 if grid.et[i] > 1.0e-20 * efl02 {
-                    dxxc = dxxc.max((rhs[ic] / grid.et[i]).abs());
+                    dxxc = f_max_mesa(dxxc, (rhs[ic] / grid.et[i]).abs());
                 }
             }
 

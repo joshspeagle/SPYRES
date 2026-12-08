@@ -5,6 +5,8 @@
 //! `gold2` solver tolerance schedules (`star/private/solver_support.f90` and
 //! `star/private/struct_burn_mix.f90`).
 
+use spyres_autodiff::f_max_mesa;
+
 use crate::state::model::StarModel;
 
 /// Three-iteration monotonic correction-growth tracker (`sizeB` in
@@ -336,15 +338,8 @@ pub fn compute_model_correction_norms_in_solver(
                 if !c.rsp2_flag || !c.include_w_in_correction_limits {
                     continue;
                 }
-                let w_k = model
-                    .aux
-                    .rsp
-                    .et_rsp
-                    .get(k)
-                    .copied()
-                    .unwrap_or(0.0)
-                    .max(0.0)
-                    .sqrt();
+                let et = model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0);
+                let w_k = (if et < 0.0 { 0.0 } else { et }).sqrt();
                 if w_k.abs() < 1.0 {
                     0.0
                 } else {
@@ -455,7 +450,12 @@ pub fn active_correction_tolerances(model: &StarModel) -> (f64, f64) {
     } else {
         c.tol_max_correction
     };
-    let max_t = model.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // `struct_burn_mix.o:290a`: `maxsd %xmm0, %xmm1` (`dst = elem`, `src = acc`).
+    let max_t = model
+        .ln_t
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc));
     let t_max = if max_t.is_finite() {
         spyres_math::exp(max_t)
     } else {
@@ -488,8 +488,11 @@ pub fn active_gold_level(model: &StarModel) -> u8 {
             c.max_t_for_gold_tolerances
         };
         if max_t_lim > 0.0 {
-            let max_lnt =
-                model.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let max_lnt = model
+                .ln_t
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc));
             if max_lnt.is_finite() && spyres_math::exp(max_lnt) > max_t_lim {
                 return 0;
             }
@@ -513,8 +516,11 @@ pub fn active_gold_level(model: &StarModel) -> u8 {
             && mnum > c.steps_before_use_gold_tolerances + init_offset);
     if gold1_on {
         if c.max_t_for_gold_tolerances > 0.0 {
-            let max_lnt =
-                model.ln_t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let max_lnt = model
+                .ln_t
+                .iter()
+                .copied()
+                .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc));
             if max_lnt.is_finite()
                 && spyres_math::exp(max_lnt) > c.max_t_for_gold_tolerances
             {

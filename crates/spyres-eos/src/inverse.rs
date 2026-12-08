@@ -7,10 +7,12 @@
 //! and `eval_brent_safe_zero` (`num/private/mod_brent.f90`).
 
 use crate::blend_dt::{
-    eos_dt_get_from_weights_with_tables, extract_species_weights, EosConfig,
+    eos_dt_get_from_weights_with_tables_and_hooks, extract_species_weights,
+    EosConfig,
 };
 use crate::cms::CmsTableSet;
 use crate::helm::HelmTable;
+use crate::other::OtherEosHooks;
 use crate::tables_4d::EosDtTableSet;
 use crate::types::{
     EosError, EosEvalOutput, I_CV, I_LN_E, I_LN_PGAS, NUM_EOS_BASIC_RESULTS,
@@ -263,7 +265,7 @@ where
 
 /// Core 1D Newton + Brent solver matching `do_safe_get_Rho_T` in `eosdt_eval.f90`.
 #[allow(clippy::too_many_arguments)]
-fn do_safe_get_rho_t(
+fn do_safe_get_rho_t<'a, 'b>(
     ht: &HelmTable,
     chem_id: &[usize],
     xa: &[f64],
@@ -278,6 +280,9 @@ fn do_safe_get_rho_t(
     x_override: Option<f64>,
     z_override: Option<f64>,
     cfg: &EosConfig,
+    use_other_eos_component: bool,
+    use_other_eos_results: bool,
+    mut other: Option<&'a mut (dyn OtherEosHooks + 'b)>,
 ) -> Result<EosInverseOutput, EosError> {
     if which_other < WHICH_OTHER_LOG_PTOT
         || which_other >= NUM_EOS_BASIC_RESULTS as isize
@@ -319,9 +324,28 @@ fn do_safe_get_rho_t(
         } else {
             (the_other_val, the_other_log, exp10(x), x)
         };
-        let out = eos_dt_get_from_weights_with_tables(
-            ht, dt_tables, cms_tables, xh, xz, rho, log_rho, t, log_t,
-            comp.abar, comp.zbar, xa, &z_int, &azion, &acmi, &a_baryon, cfg,
+        let out = eos_dt_get_from_weights_with_tables_and_hooks(
+            ht,
+            dt_tables,
+            cms_tables,
+            xh,
+            xz,
+            rho,
+            log_rho,
+            t,
+            log_t,
+            comp.abar,
+            comp.zbar,
+            Some(chem_id),
+            xa,
+            &z_int,
+            &azion,
+            &acmi,
+            &a_baryon,
+            cfg,
+            use_other_eos_component,
+            use_other_eos_results,
+            other.as_deref_mut(),
         )?;
         if is_bad(out.res[I_CV]) {
             return Err(EosError::InvalidState {
@@ -350,11 +374,15 @@ fn do_safe_get_rho_t(
     let mut have_x3 = false;
 
     for i in 1..=newt_imax {
-        let Ok((y, dydx)) = eval_f(x) else {
-            break;
+        let (y, dydx) = match eval_f(x) {
+            Ok(v) => v,
+            Err(e @ EosError::Fatal { .. }) => return Err(e),
+            Err(_) => break,
         };
         let absy = y.abs();
-        if absy < yacc.max(dydx.abs() * xacc) {
+        // `num/private/mod_root.f90:102`, `mod_root.o:0x43e` (`maxsd xmm1, [rax]`):
+        // `abs(dydx)*epsx` in dst (`xmm1`) vs `epsy` in src (`[rax]`).
+        if absy < spyres_autodiff::f_max_mesa(dydx.abs() * xacc, yacc) {
             return Ok(EosInverseOutput {
                 log10_result: x,
                 linear_result: exp10(x),
@@ -435,12 +463,15 @@ pub fn eos_dt_get_rho(
         None,
         None,
         cfg,
+        false,
+        false,
+        None,
     )
 }
 
 /// Internal `eosDT_get_Rho` entry with clamped $(X, Z)$ overrides for `Get_eosPT_Results`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn eos_dt_get_rho_with_xz(
+pub(crate) fn eos_dt_get_rho_with_xz_and_hooks<'a, 'b>(
     ht: &HelmTable,
     chem_id: &[usize],
     xa: &[f64],
@@ -454,6 +485,9 @@ pub(crate) fn eos_dt_get_rho_with_xz(
     other_tol: f64,
     max_iter: usize,
     cfg: &EosConfig,
+    use_other_eos_component: bool,
+    use_other_eos_results: bool,
+    other: Option<&'a mut (dyn OtherEosHooks + 'b)>,
 ) -> Result<EosInverseOutput, EosError> {
     do_safe_get_rho_t(
         ht,
@@ -470,6 +504,47 @@ pub(crate) fn eos_dt_get_rho_with_xz(
         Some(x),
         Some(z),
         cfg,
+        use_other_eos_component,
+        use_other_eos_results,
+        other,
+    )
+}
+
+/// Internal `eosDT_get_Rho` entry with clamped $(X, Z)$ overrides for `Get_eosPT_Results`.
+#[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
+pub(crate) fn eos_dt_get_rho_with_xz(
+    ht: &HelmTable,
+    chem_id: &[usize],
+    xa: &[f64],
+    x: f64,
+    z: f64,
+    log_t: f64,
+    which_other: isize,
+    other_value: f64,
+    log_rho_guess: f64,
+    log_rho_tol: f64,
+    other_tol: f64,
+    max_iter: usize,
+    cfg: &EosConfig,
+) -> Result<EosInverseOutput, EosError> {
+    eos_dt_get_rho_with_xz_and_hooks(
+        ht,
+        chem_id,
+        xa,
+        x,
+        z,
+        log_t,
+        which_other,
+        other_value,
+        log_rho_guess,
+        log_rho_tol,
+        other_tol,
+        max_iter,
+        cfg,
+        false,
+        false,
+        None,
     )
 }
 
@@ -503,5 +578,8 @@ pub fn eos_dt_get_t(
         None,
         None,
         cfg,
+        false,
+        false,
+        None,
     )
 }

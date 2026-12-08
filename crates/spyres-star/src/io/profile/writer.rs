@@ -6,19 +6,21 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use spyres_chem::category_name;
 use spyres_const::{L_SUN, M_SUN, R_SUN, SECYER};
 
 use super::columns::ProfileColumnSpec;
-use super::eval::{eval_profile_scalar, species_mass_msun, ProfilePrefixCache};
+use super::eval::{species_mass_msun, ProfileEvalExtras, ProfilePrefixCache};
+use crate::controls::output::OutputControls;
 use crate::controls::StarError;
 use crate::io::history::{validate_extra_header_items, MesaCellValue};
+use crate::io::profile_getval_extra::{
+    build_expanded_profile_layout, eval_profile_spec_cell,
+};
 use crate::io::report::{
     center_avg_x_by_name, center_value, format_mesa_dbl,
-    format_mesa_header_str, format_mesa_int, iso_slot_for_chem_id,
-    push_mesa_6line_header, safe_log10, write_mesa_dbl_width,
-    write_mesa_int_width, StepReportContext, MESA_REF_VERSION_NUMBER,
-    STAR_LOG_COL_WIDTH,
+    format_mesa_header_str, format_mesa_int, push_mesa_6line_header,
+    write_mesa_dbl_width, write_mesa_int_width, StepReportContext,
+    MESA_REF_VERSION_NUMBER, STAR_LOG_COL_WIDTH,
 };
 use crate::state::model::StarModel;
 
@@ -98,6 +100,43 @@ pub fn format_star_profile_text_with_extras(
     Ok(out)
 }
 
+fn push_hdr_str<'a>(
+    hdr: &mut Vec<(&'a str, String)>,
+    label: &'a str,
+    val: &str,
+) {
+    hdr.push((label, format_mesa_header_str(val)));
+}
+
+fn push_hdr_int<'a>(
+    hdr: &mut Vec<(&'a str, String)>,
+    label: &'a str,
+    val: i64,
+) {
+    hdr.push((label, format_mesa_int(val)));
+}
+
+fn push_hdr_val<'a>(
+    hdr: &mut Vec<(&'a str, String)>,
+    label: &'a str,
+    val: f64,
+    stop_for_bad_nums: bool,
+) -> Result<(), StarError> {
+    let checked = if val.is_finite() {
+        val
+    } else {
+        if stop_for_bad_nums {
+            return Err(StarError::InvalidInput(format!(
+                "bad value for {label}: {val} \
+                 (star/private/profile.f90:768-771)"
+            )));
+        }
+        0.0
+    };
+    hdr.push((label, format_mesa_dbl(checked)));
+    Ok(())
+}
+
 pub(crate) fn format_star_profile_parts_with_extras_impl(
     model: &StarModel,
     specs: &[ProfileColumnSpec],
@@ -105,43 +144,89 @@ pub(crate) fn format_star_profile_parts_with_extras_impl(
     extra_header_items: &[(String, f64)],
     extra_cols: &[(String, Vec<f64>)],
 ) -> Result<(String, String), StarError> {
+    format_star_profile_parts_with_eval_extras_impl(
+        model,
+        specs,
+        ctx,
+        extra_header_items,
+        extra_cols,
+        &ProfileEvalExtras::default(),
+    )
+}
+
+/// Formats profile header and body strings with caller-supplied [`ProfileEvalExtras`]
+/// (`do_profile_info` in `star/private/profile.f90:358-941`).
+pub fn format_star_profile_text_with_eval_extras(
+    model: &StarModel,
+    specs: &[ProfileColumnSpec],
+    extra_header_items: &[(String, f64)],
+    extra_cols: &[(String, Vec<f64>)],
+    eval_extras: &ProfileEvalExtras<'_>,
+) -> Result<String, StarError> {
+    validate_extra_profile_inputs(model.nz, extra_header_items, extra_cols)?;
+    let ctx = StepReportContext::compute_checked(model)?;
+    let (hdr, body) = format_star_profile_parts_with_eval_extras_impl(
+        model,
+        specs,
+        &ctx,
+        extra_header_items,
+        extra_cols,
+        eval_extras,
+    )?;
+    let mut out = String::with_capacity(hdr.len() + body.len());
+    out.push_str(&hdr);
+    out.push_str(&body);
+    Ok(out)
+}
+
+pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
+    model: &StarModel,
+    specs: &[ProfileColumnSpec],
+    ctx: &StepReportContext,
+    extra_header_items: &[(String, f64)],
+    extra_cols: &[(String, Vec<f64>)],
+    eval_extras: &ProfileEvalExtras<'_>,
+) -> Result<(String, String), StarError> {
     let nz = model.nz;
     let o = &model.controls.output;
+    let stop_bad = model.controls.stop_for_bad_nums;
     let star_mass = model.mstar / M_SUN;
     let star_mdot = model.mstar_dot / (M_SUN / SECYER);
-    let star_age = if model.model_number == 0 {
-        0.0
-    } else {
-        model.star_age
-    };
 
     // 1. Header items (`profile.f90:520-589`).
     let mut hdr: Vec<(&str, String)> = Vec::with_capacity(56);
-    hdr.push(("model_number", format_mesa_int(model.model_number as i64)));
-    hdr.push(("num_zones", format_mesa_int(nz as i64)));
-    hdr.push(("initial_mass", format_mesa_dbl(model.controls.initial_mass)));
-    hdr.push(("initial_z", format_mesa_dbl(model.controls.initial_z)));
-    hdr.push(("star_age", format_mesa_dbl(star_age)));
-    hdr.push(("time_step", format_mesa_dbl(model.dt / SECYER)));
+    push_hdr_int(&mut hdr, "model_number", model.model_number as i64);
+    push_hdr_int(&mut hdr, "num_zones", nz as i64);
+    push_hdr_val(
+        &mut hdr,
+        "initial_mass",
+        model.controls.initial_mass,
+        stop_bad,
+    )?;
+    push_hdr_val(&mut hdr, "initial_z", model.controls.initial_z, stop_bad)?;
+    push_hdr_val(&mut hdr, "star_age", model.star_age, stop_bad)?;
+    push_hdr_val(&mut hdr, "time_step", model.dt / SECYER, stop_bad)?;
     if model.m_center != 0.0 {
-        hdr.push(("M_center", format_mesa_dbl(model.m_center)));
+        push_hdr_val(&mut hdr, "M_center", model.m_center, stop_bad)?;
     }
     if model.v_center != 0.0 {
-        hdr.push(("v_center", format_mesa_dbl(model.v_center)));
+        push_hdr_val(&mut hdr, "v_center", model.v_center, stop_bad)?;
     }
     if model.r_center != 0.0 {
-        hdr.push(("R_center", format_mesa_dbl(model.r_center)));
+        push_hdr_val(&mut hdr, "R_center", model.r_center, stop_bad)?;
     }
     if model.l_center != 0.0 {
-        hdr.push(("L_center", format_mesa_dbl(model.l_center)));
+        push_hdr_val(&mut hdr, "L_center", model.l_center, stop_bad)?;
     }
-    hdr.push(("Teff", format_mesa_dbl(model.teff)));
-    hdr.push(("photosphere_L", format_mesa_dbl(ctx.phot.l_lsun)));
-    hdr.push(("photosphere_r", format_mesa_dbl(ctx.phot.r_rsun)));
-    hdr.push((
+    push_hdr_val(&mut hdr, "Teff", model.teff, stop_bad)?;
+    push_hdr_val(&mut hdr, "photosphere_L", ctx.phot.l_lsun, stop_bad)?;
+    push_hdr_val(&mut hdr, "photosphere_r", ctx.phot.r_rsun, stop_bad)?;
+    push_hdr_val(
+        &mut hdr,
         "center_eta",
-        format_mesa_dbl(center_value(model, &model.eta)?),
-    ));
+        center_value(model, &model.eta)?,
+        stop_bad,
+    )?;
     for (label, iso) in [
         ("center_h1", "h1"),
         ("center_he3", "he3"),
@@ -151,10 +236,15 @@ pub(crate) fn format_star_profile_parts_with_extras_impl(
         ("center_o16", "o16"),
         ("center_ne20", "ne20"),
     ] {
-        hdr.push((label, format_mesa_dbl(center_avg_x_by_name(model, iso)?)));
+        push_hdr_val(
+            &mut hdr,
+            label,
+            center_avg_x_by_name(model, iso)?,
+            stop_bad,
+        )?;
     }
-    hdr.push(("star_mass", format_mesa_dbl(star_mass)));
-    hdr.push(("star_mdot", format_mesa_dbl(star_mdot)));
+    push_hdr_val(&mut hdr, "star_mass", star_mass, stop_bad)?;
+    push_hdr_val(&mut hdr, "star_mdot", star_mdot, stop_bad)?;
     for (label, iso) in [
         ("star_mass_h1", "h1"),
         ("star_mass_he3", "he3"),
@@ -164,83 +254,67 @@ pub(crate) fn format_star_profile_parts_with_extras_impl(
         ("star_mass_o16", "o16"),
         ("star_mass_ne20", "ne20"),
     ] {
-        hdr.push((label, format_mesa_dbl(species_mass_msun(model, iso))));
+        push_hdr_val(&mut hdr, label, species_mass_msun(model, iso), stop_bad)?;
     }
-    hdr.push(("he_core_mass", format_mesa_dbl(ctx.cores.he_core_mass)));
-    hdr.push(("co_core_mass", format_mesa_dbl(ctx.cores.co_core_mass)));
-    hdr.push(("fe_core_mass", format_mesa_dbl(ctx.cores.fe_core_mass)));
-    hdr.push((
+    push_hdr_val(&mut hdr, "he_core_mass", ctx.cores.he_core_mass, stop_bad)?;
+    push_hdr_val(&mut hdr, "co_core_mass", ctx.cores.co_core_mass, stop_bad)?;
+    push_hdr_val(&mut hdr, "fe_core_mass", ctx.cores.fe_core_mass, stop_bad)?;
+    push_hdr_val(
+        &mut hdr,
         "neutron_rich_core_mass",
-        format_mesa_dbl(ctx.cores.neutron_rich_core_mass),
-    ));
-    hdr.push(("dynamic_time", format_mesa_dbl(ctx.dynamic_timescale_s)));
-    hdr.push(("kh_timescale", format_mesa_dbl(ctx.kh_timescale_yr)));
-    hdr.push(("nuc_timescale", format_mesa_dbl(ctx.nuc_timescale_yr)));
-    hdr.push(("power_nuc_burn", format_mesa_dbl(ctx.powers.power_nuc_burn)));
-    hdr.push(("power_h_burn", format_mesa_dbl(ctx.powers.power_h_burn)));
-    hdr.push(("power_he_burn", format_mesa_dbl(ctx.powers.power_he_burn)));
-    hdr.push(("power_neu", format_mesa_dbl(ctx.powers.power_neutrinos)));
-    hdr.push(("burn_min1", format_mesa_dbl(o.burn_min1)));
-    hdr.push(("burn_min2", format_mesa_dbl(o.burn_min2)));
+        ctx.cores.neutron_rich_core_mass,
+        stop_bad,
+    )?;
+    push_hdr_val(&mut hdr, "dynamic_time", ctx.dynamic_timescale_s, stop_bad)?;
+    push_hdr_val(&mut hdr, "kh_timescale", ctx.kh_timescale_yr, stop_bad)?;
+    push_hdr_val(&mut hdr, "nuc_timescale", ctx.nuc_timescale_yr, stop_bad)?;
+    push_hdr_val(
+        &mut hdr,
+        "power_nuc_burn",
+        ctx.powers.power_nuc_burn,
+        stop_bad,
+    )?;
+    push_hdr_val(&mut hdr, "power_h_burn", ctx.powers.power_h_burn, stop_bad)?;
+    push_hdr_val(
+        &mut hdr,
+        "power_he_burn",
+        ctx.powers.power_he_burn,
+        stop_bad,
+    )?;
+    push_hdr_val(&mut hdr, "power_neu", ctx.powers.power_neutrinos, stop_bad)?;
+    push_hdr_val(&mut hdr, "burn_min1", o.burn_min1, stop_bad)?;
+    push_hdr_val(&mut hdr, "burn_min2", o.burn_min2, stop_bad)?;
     // `s% time` (`star/private/profile.f90:574`).
-    hdr.push(("time_seconds", format_mesa_dbl(model.time_sec)));
-    hdr.push((
-        "version_number",
-        format_mesa_header_str(MESA_REF_VERSION_NUMBER),
-    ));
+    push_hdr_val(&mut hdr, "time_seconds", model.time_sec, stop_bad)?;
+    push_hdr_str(&mut hdr, "version_number", MESA_REF_VERSION_NUMBER);
     if o.profile_header_include_sys_details {
-        hdr.push(("compiler", format_mesa_header_str("rustc")));
-        hdr.push(("build", format_mesa_header_str("spyres")));
-        hdr.push(("MESA_SDK_version", format_mesa_header_str("spyres-0.1")));
-        hdr.push((
+        push_hdr_str(&mut hdr, "compiler", "rustc");
+        push_hdr_str(&mut hdr, "build", "spyres");
+        push_hdr_str(&mut hdr, "MESA_SDK_version", "spyres-0.1");
+        push_hdr_str(
+            &mut hdr,
             "math_backend",
-            format_mesa_header_str(spyres_math::numerics_mode().as_str()),
-        ));
-        hdr.push(("date", format_mesa_header_str("20260401")));
+            spyres_math::numerics_mode().as_str(),
+        );
+        push_hdr_str(&mut hdr, "date", "20260401");
     }
-    hdr.push(("msun", format_mesa_dbl(M_SUN)));
-    hdr.push(("rsun", format_mesa_dbl(R_SUN)));
-    hdr.push(("lsun", format_mesa_dbl(L_SUN)));
+    push_hdr_val(&mut hdr, "msun", M_SUN, stop_bad)?;
+    push_hdr_val(&mut hdr, "rsun", R_SUN, stop_bad)?;
+    push_hdr_val(&mut hdr, "lsun", L_SUN, stop_bad)?;
     for (name, val) in extra_header_items {
-        hdr.push((name.trim(), format_mesa_dbl(*val)));
+        push_hdr_val(&mut hdr, name.trim(), *val, stop_bad)?;
     }
 
-    // 2. Expand column names (`profile.f90:633-656`) and pre-resolve nuclide slots.
-    let mut col_names_owned: Vec<String> = Vec::new();
-    let mut spec_slots: Vec<Option<usize>> = Vec::with_capacity(specs.len());
-    for sp in specs {
-        match sp {
-            ProfileColumnSpec::Scalar(name) => {
-                col_names_owned.push((*name).to_owned());
-                spec_slots.push(None);
-            }
-            ProfileColumnSpec::AddAbundances => {
-                for iso in &model.iso_names {
-                    col_names_owned.push(iso.clone());
-                }
-                spec_slots.push(None);
-            }
-            ProfileColumnSpec::AddLogAbundances => {
-                for iso in &model.iso_names {
-                    col_names_owned.push(format!("log_{iso}"));
-                }
-                spec_slots.push(None);
-            }
-            ProfileColumnSpec::Nuclide(cid, iso) => {
-                col_names_owned.push(iso.clone());
-                spec_slots.push(iso_slot_for_chem_id(model, *cid));
-            }
-            ProfileColumnSpec::LogNuclide(cid, iso) => {
-                col_names_owned.push(format!("log_{iso}"));
-                spec_slots.push(iso_slot_for_chem_id(model, *cid));
-            }
-            ProfileColumnSpec::CategoryEps(cid) => {
-                col_names_owned
-                    .push(category_name(*cid).unwrap_or("unknown").to_owned());
-                spec_slots.push(None);
-            }
-        }
-    }
+    // 2. Expand column names (`star/private/profile.f90:633-656`) and pre-resolve slots.
+    let prefixes = ProfilePrefixCache::build(model, ctx, specs);
+    let layout = build_expanded_profile_layout(
+        model,
+        ctx,
+        &prefixes,
+        specs,
+        eval_extras,
+    );
+    let mut col_names_owned = layout.names;
     for (name, _) in extra_cols {
         col_names_owned.push(name.trim().to_owned());
     }
@@ -255,7 +329,6 @@ pub(crate) fn format_star_profile_parts_with_extras_impl(
     } else {
         nz
     };
-    let prefixes = ProfilePrefixCache::build(model, ctx, specs);
     let mut body = String::with_capacity(n_rows * col_refs.len() * 41);
 
     for row_idx in 0..n_rows {
@@ -267,62 +340,30 @@ pub(crate) fn format_star_profile_parts_with_extras_impl(
         } else {
             row_idx
         };
-        for (sp, &slot) in specs.iter().zip(&spec_slots) {
-            match sp {
-                ProfileColumnSpec::Scalar(name) => {
-                    // `kap_frac_*` of a cell `get_kap` left unset (#907).
-                    crate::micro::op_mono::check_kap_frac_column(
-                        name, model, kk,
-                    )?;
-                    match eval_profile_scalar(name, model, ctx, &prefixes, kk) {
-                        MesaCellValue::Int(v) => {
-                            write_mesa_int_width(
-                                &mut body,
-                                v,
-                                STAR_LOG_COL_WIDTH,
-                            );
-                        }
-                        MesaCellValue::Float(v) => {
-                            write_mesa_dbl_width(
-                                &mut body,
-                                v,
-                                STAR_LOG_COL_WIDTH,
-                            );
-                        }
+        for (sp, &slot) in specs.iter().zip(&layout.spec_slots) {
+            eval_profile_spec_cell(
+                sp,
+                slot,
+                model,
+                ctx,
+                &prefixes,
+                kk,
+                eval_extras,
+                |cell| match cell {
+                    MesaCellValue::Int(v) => {
+                        write_mesa_int_width(&mut body, v, STAR_LOG_COL_WIDTH);
                     }
-                }
-                ProfileColumnSpec::AddAbundances => {
-                    for &x in model.cell_xa(kk) {
-                        write_mesa_dbl_width(&mut body, x, STAR_LOG_COL_WIDTH);
-                    }
-                }
-                ProfileColumnSpec::AddLogAbundances => {
-                    for &x in model.cell_xa(kk) {
+                    MesaCellValue::Float(v) => {
+                        // `if (is_bad(val)) val = 1d99` (`star/private/profile.f90:890`).
+                        let clean = if v.is_finite() { v } else { 1.0e99 };
                         write_mesa_dbl_width(
                             &mut body,
-                            safe_log10(x),
+                            clean,
                             STAR_LOG_COL_WIDTH,
                         );
                     }
-                }
-                ProfileColumnSpec::Nuclide(_, _) => {
-                    let v = slot.map_or(0.0, |j| model.cell_xa(kk)[j]);
-                    write_mesa_dbl_width(&mut body, v, STAR_LOG_COL_WIDTH);
-                }
-                ProfileColumnSpec::LogNuclide(_, _) => {
-                    let v = slot
-                        .map_or(-99.0, |j| safe_log10(model.cell_xa(kk)[j]));
-                    write_mesa_dbl_width(&mut body, v, STAR_LOG_COL_WIDTH);
-                }
-                ProfileColumnSpec::CategoryEps(cid) => {
-                    let v = model
-                        .aux
-                        .eps_nuc_categories
-                        .get(kk)
-                        .map_or(0.0, |c| c[cid - 1]);
-                    write_mesa_dbl_width(&mut body, v, STAR_LOG_COL_WIDTH);
-                }
-            }
+                },
+            )?;
         }
         for (_, vals) in extra_cols {
             let v = vals.get(kk).copied().unwrap_or(f64::NAN);
@@ -372,6 +413,71 @@ impl ProfilesIndex {
         out
     }
 
+    /// Writes `self` to `path` in MESA `profiles.index` format
+    /// (`write_profiles_list` in `star/private/profile.f90:1024-1049`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::IoError`] if writing `path` fails.
+    pub fn write_profiles_list(&self, path: &Path) -> Result<(), StarError> {
+        fs::write(path, self.format_text()).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to write {}: {e}",
+                path.display()
+            ))
+        })
+    }
+
+    /// Evicts entries at or after `model_number` and, if at capacity
+    /// `max_num_mods`, removes the lowest-priority (oldest on tie) entry
+    /// (`make_room_for_profile_info` in `star/private/profile.f90:1080-1135`).
+    pub fn make_room_for_profile_info(
+        &mut self,
+        model_number: usize,
+        max_num_mods: usize,
+    ) {
+        self.entries.retain(|e| {
+            e.model_number < model_number && e.profile_number <= max_num_mods
+        });
+        if self.entries.len() >= max_num_mods && max_num_mods > 0 {
+            let mut drop_idx = 0_usize;
+            for i in 1..self.entries.len() {
+                let cur = self.entries[i];
+                let best = self.entries[drop_idx];
+                if cur.priority < best.priority
+                    || (cur.priority == best.priority
+                        && cur.model_number < best.model_number)
+                {
+                    drop_idx = i;
+                }
+            }
+            self.entries.remove(drop_idx);
+        }
+    }
+
+    /// Selects the lowest free `1..=max_num_mods` profile slot
+    /// (`pick_model_profile_number` in `star/private/profile.f90:1052-1077`).
+    ///
+    /// # Errors
+    /// Returns [`StarError::InvalidInput`] if `max_num_mods == 0` or every
+    /// `1..=max_num_mods` slot is occupied.
+    pub fn pick_model_profile_number(
+        &self,
+        max_num_mods: usize,
+    ) -> Result<usize, StarError> {
+        let mut in_use = vec![false; max_num_mods + 1];
+        for e in &self.entries {
+            if e.profile_number <= max_num_mods {
+                in_use[e.profile_number] = true;
+            }
+        }
+        (1..=max_num_mods).find(|&n| !in_use[n]).ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "model_profile_number == 0, cannot happen? \
+                 (star/private/profile.f90:1072-1075)",
+            ))
+        })
+    }
+
     /// Saves a radial profile for `model` into `log_dir` with `priority`,
     /// writing `profileN.data` **before** updating `profiles.index` so an
     /// interrupted write never corrupts the index (`profile.f90:999-1010`).
@@ -419,6 +525,33 @@ impl ProfilesIndex {
         extra_header_items: &[(String, f64)],
         extra_cols: &[(String, Vec<f64>)],
     ) -> Result<PathBuf, StarError> {
+        self.save_profile_with_ctx_and_eval_extras(
+            model,
+            specs,
+            ctx,
+            log_dir,
+            priority,
+            extra_header_items,
+            extra_cols,
+            &ProfileEvalExtras::default(),
+        )
+    }
+
+    /// Saves a radial profile reusing `ctx`, custom extra headers/columns, and
+    /// [`ProfileEvalExtras`] (`do_save_profiles` and `write_profile_info` in
+    /// `star/private/profile.f90:339-355, 944-1021`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_profile_with_ctx_and_eval_extras(
+        &mut self,
+        model: &StarModel,
+        specs: &[ProfileColumnSpec],
+        ctx: &StepReportContext,
+        log_dir: &Path,
+        priority: i32,
+        extra_header_items: &[(String, f64)],
+        extra_cols: &[(String, Vec<f64>)],
+        eval_extras: &ProfileEvalExtras<'_>,
+    ) -> Result<PathBuf, StarError> {
         validate_extra_profile_inputs(
             model.nz,
             extra_header_items,
@@ -434,80 +567,22 @@ impl ProfilesIndex {
         let max_mods = if o.max_num_profile_models < 0 {
             model.model_number.max(self.entries.len() + 1).max(1)
         } else {
-            o.max_num_profile_models.max(1) as usize
+            o.max_num_profile_models as usize
         };
 
-        // `make_room_for_profile_info` (`profile.f90:1080-1135`).
-        self.entries.retain(|e| {
-            e.model_number < model.model_number && e.profile_number <= max_mods
-        });
-        if self.entries.len() >= max_mods {
-            let mut drop_idx = 0_usize;
-            for i in 1..self.entries.len() {
-                let cur = self.entries[i];
-                let best = self.entries[drop_idx];
-                if cur.priority < best.priority
-                    || (cur.priority == best.priority
-                        && cur.model_number < best.model_number)
-                {
-                    drop_idx = i;
-                }
-            }
-            self.entries.remove(drop_idx);
-        }
+        self.make_room_for_profile_info(model.model_number, max_mods);
+        let prof_num = self.pick_model_profile_number(max_mods)?;
 
-        // `pick_model_profile_number` (`profile.f90:1052-1077`).
-        let mut in_use = vec![false; max_mods + 1];
-        for e in &self.entries {
-            if e.profile_number <= max_mods {
-                in_use[e.profile_number] = true;
-            }
-        }
-        let prof_num = (1..=max_mods)
-            .find(|&n| !in_use[n])
-            .unwrap_or(self.entries.len() + 1);
-
-        let prof_filename = format!(
-            "{}{}{}",
-            o.profile_data_prefix.trim(),
-            prof_num,
-            o.profile_data_suffix.trim()
-        );
-        let prof_path = log_dir.join(&prof_filename);
-        let (hdr_text, body_text) = format_star_profile_parts_with_extras_impl(
+        let prof_path = get_model_profile_filename(log_dir, o, prof_num);
+        write_profile_info(
             model,
             specs,
             ctx,
+            &prof_path,
             extra_header_items,
             extra_cols,
+            eval_extras,
         )?;
-        let hdr_suffix = o.profile_data_header_suffix.trim();
-        if hdr_suffix.is_empty() {
-            let mut full =
-                String::with_capacity(hdr_text.len() + body_text.len());
-            full.push_str(&hdr_text);
-            full.push_str(&body_text);
-            fs::write(&prof_path, full).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to write profile {}: {e}",
-                    prof_path.display()
-                ))
-            })?;
-        } else {
-            let hdr_path = log_dir.join(format!("{prof_filename}{hdr_suffix}"));
-            fs::write(&hdr_path, hdr_text).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to write profile header {}: {e}",
-                    hdr_path.display()
-                ))
-            })?;
-            fs::write(&prof_path, body_text).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to write profile {}: {e}",
-                    prof_path.display()
-                ))
-            })?;
-        }
         write_pulse_data_sidecar(model, &prof_path)?;
 
         self.entries.push(ProfilesIndexEntry {
@@ -516,14 +591,125 @@ impl ProfilesIndex {
             profile_number: prof_num,
         });
         let index_path = log_dir.join(o.profiles_index_name.trim());
-        fs::write(&index_path, self.format_text()).map_err(|e| {
-            StarError::IoError(format!(
-                "failed to write {}: {e}",
-                index_path.display()
-            ))
-        })?;
+        self.write_profiles_list(&index_path)?;
         Ok(prof_path)
     }
+
+    /// Reloads `profiles.index` from disk (`read_profiles_info`), makes room,
+    /// picks a profile slot, writes the profile, and updates `profiles.index`
+    /// (`do_save_profiles` in `star/private/profile.f90:944-1021`).
+    ///
+    /// Returns `Ok(None)` immediately when `write_profiles_flag` is `false`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn do_save_profiles(
+        &mut self,
+        model: &StarModel,
+        specs: &[ProfileColumnSpec],
+        ctx: &StepReportContext,
+        log_dir: &Path,
+        extra_header_items: &[(String, f64)],
+        extra_cols: &[(String, Vec<f64>)],
+        eval_extras: &ProfileEvalExtras<'_>,
+    ) -> Result<Option<PathBuf>, StarError> {
+        let o = &model.controls.output;
+        if !o.write_profiles_flag {
+            return Ok(None);
+        }
+        let max_mods = if o.max_num_profile_models < 0 {
+            model.model_number.max(self.entries.len() + 1).max(1)
+        } else {
+            o.max_num_profile_models as usize
+        };
+        let index_path = log_dir.join(o.profiles_index_name.trim());
+        *self =
+            crate::io::log_reader::read_profiles_info(&index_path, max_mods);
+        let priority = model.aux.step_hist.save_profiles_model_priority;
+        let path = self.save_profile_with_ctx_and_eval_extras(
+            model,
+            specs,
+            ctx,
+            log_dir,
+            priority,
+            extra_header_items,
+            extra_cols,
+            eval_extras,
+        )?;
+        Ok(Some(path))
+    }
+}
+
+/// Resolves the output path for profile slot `prof_num` inside `log_dir`
+/// (`get_model_profile_filename` in `star/private/profile.f90:1163-1184`).
+#[must_use]
+pub fn get_model_profile_filename(
+    log_dir: &Path,
+    o: &OutputControls,
+    prof_num: usize,
+) -> PathBuf {
+    log_dir.join(format!(
+        "{}{}{}",
+        o.profile_data_prefix.trim(),
+        prof_num,
+        o.profile_data_suffix.trim()
+    ))
+}
+
+/// Writes `profileN.data` (and optional separate `profile_data_header_suffix`
+/// header file) to disk (`write_profile_info` in
+/// `star/private/profile.f90:339-355, 613-620`).
+///
+/// # Errors
+/// Returns [`StarError`] if formatting fails or writing either file fails.
+pub fn write_profile_info(
+    model: &StarModel,
+    specs: &[ProfileColumnSpec],
+    ctx: &StepReportContext,
+    prof_path: &Path,
+    extra_header_items: &[(String, f64)],
+    extra_cols: &[(String, Vec<f64>)],
+    eval_extras: &ProfileEvalExtras<'_>,
+) -> Result<(), StarError> {
+    let o = &model.controls.output;
+    let (hdr_text, body_text) =
+        format_star_profile_parts_with_eval_extras_impl(
+            model,
+            specs,
+            ctx,
+            extra_header_items,
+            extra_cols,
+            eval_extras,
+        )?;
+    let hdr_suffix = o.profile_data_header_suffix.trim();
+    if hdr_suffix.is_empty() {
+        let mut full = String::with_capacity(hdr_text.len() + body_text.len());
+        full.push_str(&hdr_text);
+        full.push_str(&body_text);
+        fs::write(prof_path, full).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to write profile {}: {e}",
+                prof_path.display()
+            ))
+        })?;
+    } else {
+        let fname = prof_path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("profile.data");
+        let hdr_path = prof_path.with_file_name(format!("{fname}{hdr_suffix}"));
+        fs::write(&hdr_path, hdr_text).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to write profile header {}: {e}",
+                hdr_path.display()
+            ))
+        })?;
+        fs::write(prof_path, body_text).map_err(|e| {
+            StarError::IoError(format!(
+                "failed to write profile {}: {e}",
+                prof_path.display()
+            ))
+        })?;
+    }
+    Ok(())
 }
 
 /// Writes `<profile_path>.<pulse_data_format>` alongside a saved profile when

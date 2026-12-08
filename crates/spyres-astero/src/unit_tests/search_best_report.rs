@@ -175,4 +175,18 @@ fn format_show_best_report_matches_mesa_0pe_and_r02_indexing() {
             && !split_r02.contains("0.0928821665"),
         "expected split report to read r02 from module ratios source in:\n{split_r02}"
     );
+
+    // `show_best_r010_ratios_info` still writes its headers when `ratios_n == 0`
+    // and `show_best` uses exact equality `chi2_seismo_fraction == 1.0`
+    // (`astero_def.f90:1380-1391,1476-1485`).
+    ctrl.weights.chi2_seismo_r_010_fraction = 0.25;
+    ctrl.weights.chi2_seismo_r_02_fraction = 0.0;
+    ctrl.weights.chi2_seismo_fraction = 1.0;
+    s.ratios_n = 0;
+    let empty_r010 = format_show_best_report(&ctrl, &s).expect("r010 header");
+    assert!(
+        empty_r010.contains("r01 l=0 n") || empty_r010.contains("   r01 l=0 n")
+    );
+    assert!(empty_r010.contains("chi^2 seismo"));
+    assert!(!empty_r010.contains("chi^2 combined"));
 }

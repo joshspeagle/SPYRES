@@ -11,14 +11,13 @@
 //! - [`xlmult`] (`adipls/adipack.c/adipls/xlmult.d.f`) and [`sclasl`]
 //!   (`adipls/adipack.c/adipls/sclasl.c.d.f`)
 
-use spyres_math::{intrinsic_exp, intrinsic_log, intrinsic_pow};
-
 use crate::error::AdiplsError;
 use crate::gensr::lininh4;
 use crate::model::{AmdlAa, IAA_ARG};
 use crate::parser::{
     AdiplsInput, ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL,
 };
+use spyres_math::{libm_exp, libm_log, libm_pow};
 
 /// Maximum number of mesh points configured by [`setups_adi`] (`nnmax` in
 /// `adipls.c.d.incl:4`).
@@ -307,6 +306,33 @@ pub struct Csexpc {
     pub ytt43: f64,
 }
 
+/// Locals of `setbcs` that upstream keeps between calls (`save`,
+/// `setbcs.n.d.f:95`; `.bss`, so zero before the first call). The surface and
+/// centre branches leave some of them unset, so a call reads what an earlier
+/// call wrote (`setbcs.n.d.f:163-220`, `:456-502`, `:631-657`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SetbcsSaved {
+    /// Boundary coefficients `c11`, `c13`, `c21`, `c23`, `c31`, `c33`,
+    /// `c41`, `c43`.
+    pub c11: f64,
+    /// See `c11`.
+    pub c13: f64,
+    /// See `c11`.
+    pub c21: f64,
+    /// See `c11`.
+    pub c23: f64,
+    /// See `c11`.
+    pub c31: f64,
+    /// See `c11`.
+    pub c33: f64,
+    /// See `c11`.
+    pub c41: f64,
+    /// See `c11`.
+    pub c43: f64,
+    /// Surface velocity exponent `us`.
+    pub us: f64,
+}
+
 /// NRKM boundary coefficients matching `common/cnrkbc/`
 /// (`adipls/adipack.c/adipls/setbcs.n.d.f:80-81`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -370,7 +396,9 @@ pub struct ResAdimodOutput {
 ///
 /// # Errors
 /// Returns:
-/// - [`AdiplsError::InvalidModel`] if array lengths are inconsistent or
+/// - [`AdiplsError::Solver`] if `nn_in = 0` or `ivar_in` exceeds `iaa`
+///   (#1483).
+/// - [`AdiplsError::InvalidModel`] if
 ///   subsampling with stride `in_step > 1` fails the `n1 == nn_in` check.
 /// - [`AdiplsError::ConversionOverflow`] if `data_in[7] + 0.1_f32` cannot be
 ///   converted to `i32`.
@@ -389,22 +417,33 @@ pub fn res_adimod(
     isprtp: i32,
     omgrtp: &mut [f64],
 ) -> Result<ResAdimodOutput, AdiplsError> {
-    if nn_in == 0 || x_in.len() < nn_in || aa_in.nn() < nn_in {
-        return Err(AdiplsError::InvalidModel {
-            message: format!(
-                "res_adimod dimension mismatch: nn_in={nn_in}, x_in={}, aa_in.nn()={}",
-                x_in.len(),
-                aa_in.nn()
-            ),
+    // `res_adimod.c.d.f:55` reads `x_in(1)` of an empty model (with `iggt`
+    // the earlier read is `aa_in(6, nn_in)`, `:46,48`) (#1483). Rows
+    // `i > iaa` of the copies at `:85,92,105,132,146` alias the next column by
+    // storage sequence and only the last column spills past `nn`; the path is
+    // unreachable because `IVARMD < IAA_ARG`. The slice lengths are the
+    // caller's dimension contract (`nn_in` is `x_in.len()` in the driver).
+    if nn_in == 0 {
+        return Err(AdiplsError::Solver {
+            routine: "res_adimod",
+            message: "nn_in = 0 reads x_in(1) of an empty model (res_adimod.c.d.f:55, #1483)"
+                .to_string(),
         });
     }
     if ivar_in > IAA_ARG {
-        return Err(AdiplsError::InvalidModel {
+        return Err(AdiplsError::Solver {
+            routine: "res_adimod",
             message: format!(
-                "res_adimod ivar_in={ivar_in} exceeds iaa={IAA_ARG}"
+                "ivar_in = {ivar_in} copies rows past aa(iaa = {IAA_ARG}, n) on the last column (res_adimod.c.d.f:85,92,105,132,146, #1483)"
             ),
         });
     }
+    debug_assert!(
+        x_in.len() >= nn_in && aa_in.nn() >= nn_in,
+        "res_adimod: x_in({}) and aa_in({}) must cover nn_in = {nn_in}",
+        x_in.len(),
+        aa_in.nn()
+    );
 
     let data = data_in;
     let d8_shifted = data_in[7] + f64::from(0.1_f32);
@@ -556,7 +595,7 @@ fn res_adimod_undefined(nn_in: usize, nn: isize) -> AdiplsError {
         message: format!(
             "nn_in = {nn_in} gives nn = {nn}: upstream then reads or writes \
              outside x_in, aa_in or x (res_adimod.c.d.f:42-125); behaviour \
-             is undefined, deferred issue pending"
+             is undefined, deferred issue #1437"
         ),
     }
 }
@@ -599,6 +638,7 @@ pub fn setbcs(
     csexpc: &mut Csexpc,
     cnrkbc: &mut Cnrkbc,
     kdgbcs: &mut i32,
+    saved: &mut SetbcsSaved,
 ) -> Result<(), AdiplsError> {
     const AC11: f64 = 1.0_f64;
     const AC31: f64 = 0.0_f64;
@@ -690,42 +730,46 @@ pub fn setbcs(
             let c1 = (p2 * (el + 2.0_f64) - ec * a2) * x2;
             let c2 = ell * (p2 - (el + 3.0_f64) * bc * a2 / sig) * x2;
 
-            let c11 = 1.0_f64 + c1 * f2;
-            let c13 = -c1;
-            let c21 = el + 1.0_f64 + c2 * f2;
-            let c23 = -c2;
-            let c31 = -3.0_f64 * alb * (a2 + (el + 1.0_f64) * p2 / ec) * x2;
+            saved.c11 = 1.0_f64 + c1 * f2;
+            saved.c13 = -c1;
+            saved.c21 = el + 1.0_f64 + c2 * f2;
+            saved.c23 = -c2;
+            saved.c31 = -3.0_f64 * alb * (a2 + (el + 1.0_f64) * p2 / ec) * x2;
             let c3 = 3.0_f64
                 * (0.4_f64 * (el - 1.0_f64) * rh2 + a2 + (1.0_f64 - alb) * p2)
                 * x2;
-            let c33 = 1.0_f64 + c3;
-            let c41 = el * c31;
-            let c43 = el - 2.0_f64 + el * c3;
+            saved.c33 = 1.0_f64 + c3;
+            saved.c41 = el * saved.c31;
+            saved.c43 = el - 2.0_f64 + el * c3;
 
             if istnrk == 1 {
                 cnrkbc.isngbt = 1;
                 if ii == 2 {
-                    cnrkbc.cbc[0][0] = c21;
-                    cnrkbc.cbc[0][1] = -c11;
-                    cnrkbc.cavc[0][0] = 1.0_f64 / c11;
-                    cnrkbc.cavc[1][0] = (el + 1.0_f64) / c11;
+                    cnrkbc.cbc[0][0] = saved.c21;
+                    cnrkbc.cbc[0][1] = -saved.c11;
+                    cnrkbc.cavc[0][0] = 1.0_f64 / saved.c11;
+                    cnrkbc.cavc[1][0] = (el + 1.0_f64) / saved.c11;
                 } else {
-                    let delta = c11 * c33 - c31 * c13;
+                    let delta = saved.c11 * saved.c33 - saved.c31 * saved.c13;
                     cnrkbc.cbc[0][1] = -delta;
-                    cnrkbc.cbc[0][0] = c21 * c33 - c23 * c31;
-                    cnrkbc.cbc[0][2] = c23 * c11 - c21 * c13;
+                    cnrkbc.cbc[0][0] =
+                        saved.c21 * saved.c33 - saved.c23 * saved.c31;
+                    cnrkbc.cbc[0][2] =
+                        saved.c23 * saved.c11 - saved.c21 * saved.c13;
                     cnrkbc.cbc[1][3] = -delta;
-                    cnrkbc.cbc[1][0] = c41 * c33 - c43 * c31;
-                    cnrkbc.cbc[1][2] = c43 * c11 - c41 * c13;
+                    cnrkbc.cbc[1][0] =
+                        saved.c41 * saved.c33 - saved.c43 * saved.c31;
+                    cnrkbc.cbc[1][2] =
+                        saved.c43 * saved.c11 - saved.c41 * saved.c13;
 
-                    cnrkbc.cavc[0][0] = c33 / delta;
-                    cnrkbc.cavc[0][2] = -c13 / delta;
-                    cnrkbc.cavc[1][0] = (el + 1.0_f64) * c33 / delta;
-                    cnrkbc.cavc[1][2] = -(el + 1.0_f64) * c13 / delta;
-                    cnrkbc.cavc[2][0] = -c31 / delta;
-                    cnrkbc.cavc[2][2] = c11 / delta;
-                    cnrkbc.cavc[3][0] = -(el - 2.0_f64) * c31 / delta;
-                    cnrkbc.cavc[3][2] = (el - 2.0_f64) * c11 / delta;
+                    cnrkbc.cavc[0][0] = saved.c33 / delta;
+                    cnrkbc.cavc[0][2] = -saved.c13 / delta;
+                    cnrkbc.cavc[1][0] = (el + 1.0_f64) * saved.c33 / delta;
+                    cnrkbc.cavc[1][2] = -(el + 1.0_f64) * saved.c13 / delta;
+                    cnrkbc.cavc[2][0] = -saved.c31 / delta;
+                    cnrkbc.cavc[2][2] = saved.c11 / delta;
+                    cnrkbc.cavc[3][0] = -(el - 2.0_f64) * saved.c31 / delta;
+                    cnrkbc.cavc[3][2] = (el - 2.0_f64) * saved.c11 / delta;
                 }
             } else {
                 let mut a10 = AC11;
@@ -733,11 +777,11 @@ pub fn setbcs(
                 let mut k = 1_usize;
                 while k <= kex {
                     let k0 = k - 1;
-                    y[iy + k0] = c11 * a10 + c13 * a30;
-                    y[iy + k0 + 1] = c21 * a10 + c23 * a30;
+                    y[iy + k0] = saved.c11 * a10 + saved.c13 * a30;
+                    y[iy + k0 + 1] = saved.c21 * a10 + saved.c23 * a30;
                     if ii != 2 {
-                        y[iy + k0 + 2] = c31 * a10 + c33 * a30;
-                        y[iy + k0 + 3] = c41 * a10 + c43 * a30;
+                        y[iy + k0 + 2] = saved.c31 * a10 + saved.c33 * a30;
+                        y[iy + k0 + 3] = saved.c41 * a10 + saved.c43 * a30;
                     }
                     y[k0] = a10;
                     y[k0 + 1] = (el + 1.0_f64) * a10;
@@ -751,7 +795,7 @@ pub fn setbcs(
                 }
 
                 if icncbc == 2 && el != 1.0_f64 {
-                    let xl1 = intrinsic_pow(x1, el - 1.0_f64);
+                    let xl1 = libm_pow(x1, el - 1.0_f64);
                     let mut k = 1_usize;
                     while k <= kex {
                         for i1 in (k - 1..).take(ii) {
@@ -773,35 +817,42 @@ pub fn setbcs(
             *kdgbcs -= 1;
         }
         let nibc0 = nibc - 1;
-        let (c11, c21) = if bcs.ibotbc == 1 {
-            (1.0_f64 - bcs.fcttbc, bcs.fcttbc)
+        // The chain has no `else` (`setbcs.n.d.f:163-220`): for any other
+        // `ibotbc`, `saved.c11` and `saved.c21` keep what an earlier call left (`save`,
+        // `setbcs.n.d.f:95`; `.bss`, so zero before the first call).
+        if bcs.ibotbc == 1 {
+            saved.c21 = bcs.fcttbc;
+            saved.c11 = 1.0_f64 - bcs.fcttbc;
         } else if bcs.ibotbc == 0 {
             let qxs = aa.get(1, nibc0)? / sig;
             let ak1 = 1.0_f64 - aa.get(2, nibc0)? / (qxs * ell);
             let ak2 = 1.0_f64 - qxs * aa.get(4, nibc0)?;
             let akr = ak1 * ak2;
             if akr > 0.0_f64 {
-                (1.0_f64, (ell * akr).sqrt() / ak1)
+                saved.c11 = 1.0_f64;
+                saved.c21 = (ell * akr).sqrt() / ak1;
             } else {
+                saved.c21 = bcs.fcttbc;
+                saved.c11 = 1.0_f64 - bcs.fcttbc;
                 cnrkbc.ibotb1 = 1;
                 *kdgbcs -= 2;
-                (1.0_f64 - bcs.fcttbc, bcs.fcttbc)
             }
         } else if bcs.ibotbc == 2 {
-            let c11 = if radial {
+            saved.c11 = if radial {
                 -sig * aa.get(2, nibc0)? / (x[nibc0] * aa.get(1, nibc0)?)
             } else {
                 1.0_f64 - sig * aa.get(2, nibc0)? / (ell * aa.get(1, nibc0)?)
             };
-            (c11, 2.0_f64 - aa.get(2, nibc0)?)
-        } else {
-            let c11 = if radial {
+            saved.c21 = 2.0_f64 - aa.get(2, nibc0)?;
+        } else if bcs.ibotbc == 3 {
+            saved.c11 = if radial {
                 -sig * aa.get(2, nibc0)? / (x[nibc0] * aa.get(1, nibc0)?)
             } else {
                 1.0_f64 - sig * aa.get(2, nibc0)? / (ell * aa.get(1, nibc0)?)
             };
-            (c11, 3.0_f64 - aa.get(2, nibc0)?)
-        };
+            saved.c21 = 3.0_f64 - aa.get(2, nibc0)?;
+        }
+        let (c11, c21) = (saved.c11, saved.c21);
 
         if istnrk == 1 {
             cnrkbc.cbc[0][0] = c21;
@@ -815,21 +866,19 @@ pub fn setbcs(
     // Surface boundary conditions (`setbcs.n.d.f:404-763`).
     let an = data[6];
     let mut ny1 = 0_usize;
-    let mut us = 0.0_f64;
-
-    let (c11, c13, c21, c23, c31, c33, c41, c43): (
-        f64,
-        f64,
-        f64,
-        f64,
-        f64,
-        f64,
-        f64,
-        f64,
-    );
 
     if singsf {
         // Singular surface (`setbcs.n.d.f:508-657`).
+        if nn < 2 {
+            // `nd = nn-1 = 0`, then `x(nd)` and `aa(5,nd)` are read before
+            // the arrays (`setbcs.n.d.f:508,514,518`): undefined upstream
+            // (#1483).
+            return Err(AdiplsError::InvalidModel {
+                message: format!(
+                    "setbcs with a singular surface and nn={nn} reads x(0) and aa(5,0) (setbcs.n.d.f:508,514,518, #1483)"
+                ),
+            });
+        }
         *nd = nn - 1;
         *ny = *nd + 1;
         ny1 = *nd + 2;
@@ -838,11 +887,11 @@ pub fn setbcs(
         let as_val = an - ang;
         let dt = 1.0_f64 - x[nd0];
 
-        let u01 = aa.get(5, nd0)? / intrinsic_pow(dt, an);
+        let u01 = aa.get(5, nd0)? / libm_pow(dt, an);
         let u02 = u01 / (1.0_f64 - (3.0_f64 - an) * dt);
         let corr = (8.0_f64 / ((an + 1.0_f64) * (an + 2.0_f64)))
             * u02
-            * intrinsic_pow(dt, an + 1.0_f64)
+            * libm_pow(dt, an + 1.0_f64)
             / (1.0_f64 - (3.0_f64 - an) * dt);
         let u0 = 2.0_f64 * u02 / (1.0_f64 + (1.0_f64 + corr).sqrt());
 
@@ -850,37 +899,33 @@ pub fn setbcs(
             // Radial singular surface (`setbcs.n.d.f:631-657`).
             csexpc.y11 = (2.0_f64 * gm1 - 4.0_f64 - sig) / gm1;
             csexpc.yt11 = 0.0_f64;
-            c11 = 1.0_f64 + csexpc.y11 * dt;
+            saved.c11 = 1.0_f64 + csexpc.y11 * dt;
             csexpc.y13 = 0.0_f64;
             csexpc.yt13 = 0.0_f64;
-            c13 = 0.0_f64;
+            saved.c13 = 0.0_f64;
 
             if an <= f64::from(1.0e-10_f32) {
                 csexpc.y21 = -(3.0_f64
                     + 4.0_f64 / gm1
                     + sig * (1.0_f64 + 1.0_f64 / gm1))
                     / sig;
-                c21 = 1.0_f64 / sig + csexpc.y21 * dt;
+                saved.c21 = 1.0_f64 / sig + csexpc.y21 * dt;
                 csexpc.yt21 = 0.0_f64;
             } else {
                 csexpc.y21 = (4.0_f64 * as_val - sig * (ang + 1.0_f64))
                     / ((an + 1.0_f64) * sig);
                 csexpc.yt21 = u0 / (sig * (an + 1.0_f64));
-                c21 = 1.0_f64 / sig
+                saved.c21 = 1.0_f64 / sig
                     + csexpc.y21 * dt
-                    + csexpc.yt21 * intrinsic_pow(dt, an + 1.0_f64);
+                    + csexpc.yt21 * libm_pow(dt, an + 1.0_f64);
             }
             csexpc.y23 = 0.0_f64;
             csexpc.yt23 = 0.0_f64;
-            c23 = 0.0_f64;
-            c31 = 0.0_f64;
-            c33 = 0.0_f64;
-            c41 = 0.0_f64;
-            c43 = 0.0_f64;
+            saved.c23 = 0.0_f64;
         } else if an > f64::from(1.0e-10_f32) {
-            let dt_an = intrinsic_pow(dt, an);
-            let dt_an1 = intrinsic_pow(dt, an + 1.0_f64);
-            let dt_2an1 = intrinsic_pow(dt, 2.0_f64 * an + 1.0_f64);
+            let dt_an = libm_pow(dt, an);
+            let dt_an1 = libm_pow(dt, an + 1.0_f64);
+            let dt_2an1 = libm_pow(dt, 2.0_f64 * an + 1.0_f64);
 
             csexpc.y11 = -1.0_f64
                 - ((els - 3.0_f64) * (1.0_f64 + as_val)
@@ -888,12 +933,12 @@ pub fn setbcs(
                     / (an + 1.0_f64);
             csexpc.yt11 =
                 (1.0_f64 - alb) * u0 / (gm1 * (2.0_f64 * an + 1.0_f64));
-            c11 = 1.0_f64 + csexpc.y11 * dt + csexpc.yt11 * dt_an1;
+            saved.c11 = 1.0_f64 + csexpc.y11 * dt + csexpc.yt11 * dt_an1;
 
             csexpc.y13 = ((1.0_f64 + as_val) * els + (el + 1.0_f64) * ang)
                 / (an + 1.0_f64);
             csexpc.yt13 = 0.0_f64;
-            c13 = csexpc.y13 * dt;
+            saved.c13 = csexpc.y13 * dt;
 
             csexpc.y21 = -els
                 + (els * as_val * (6.0_f64 - els)
@@ -901,22 +946,22 @@ pub fn setbcs(
                     / (an + 1.0_f64);
             csexpc.yt21 = (1.0_f64 - alb) * els * u0 * as_val
                 / ((an + 1.0_f64) * (2.0_f64 * an + 1.0_f64));
-            c21 = els + csexpc.y21 * dt + csexpc.yt21 * dt_an1;
+            saved.c21 = els + csexpc.y21 * dt + csexpc.yt21 * dt_an1;
 
             csexpc.y23 = els
                 * (1.0_f64
                     + (as_val * (els - 3.0_f64 - el)
                         - 2.0_f64 * (1.0_f64 + ang))
                         / (an + 1.0_f64));
-            c23 = -els + csexpc.y23 * dt;
+            saved.c23 = -els + csexpc.y23 * dt;
 
             csexpc.y31 = 0.0_f64;
             csexpc.yt31 = -alb * u0 / (an + 1.0_f64);
-            c31 = csexpc.yt31 * dt_an1;
+            saved.c31 = csexpc.yt31 * dt_an1;
 
             csexpc.y33 = el - 1.0_f64;
             csexpc.yt33 = u0 / (an + 1.0_f64);
-            c33 = 1.0_f64 + csexpc.y33 * dt + csexpc.yt33 * dt_an1;
+            saved.c33 = 1.0_f64 + csexpc.y33 * dt + csexpc.yt33 * dt_an1;
 
             csexpc.y41 = 0.0_f64;
             csexpc.yt41 = u0 * alb;
@@ -925,7 +970,7 @@ pub fn setbcs(
                     - (as_val + (1.0_f64 - alb) * ang) * csexpc.y31
                     + alb * (an * (an - 2.0_f64) - 2.0_f64 - 3.0_f64 * ang))
                 / (1.0_f64 + an);
-            let denom_sq = intrinsic_pow(2.0_f64 * an + 1.0_f64, 2.0_f64);
+            let denom_sq = libm_pow(2.0_f64 * an + 1.0_f64, 2.0_f64);
             csexpc.ytt41 = u0
                 * u0
                 * alb
@@ -934,7 +979,7 @@ pub fn setbcs(
                         - 2.0_f64 * (an + 1.0_f64) / gm1)
                     / gm1
                     + (an + 4.0_f64) / ((an + 1.0_f64) * (an + 2.0_f64)));
-            c41 = if anres == 0.0_f64 {
+            saved.c41 = if anres == 0.0_f64 {
                 csexpc.yt41 * dt_an
                     + csexpc.yt241 * dt_an1
                     + csexpc.ytt41 * dt_2an1
@@ -952,7 +997,7 @@ pub fn setbcs(
                 / (1.0_f64 + an);
             csexpc.ytt43 =
                 -u0 * u0 * (an + 4.0_f64) / ((an + 1.0_f64) * (an + 2.0_f64));
-            c43 = if anres == 0.0_f64 {
+            saved.c43 = if anres == 0.0_f64 {
                 -el + csexpc.y43 * dt
                     + csexpc.yt43 * dt_an
                     + csexpc.yt243 * dt_an1
@@ -962,7 +1007,7 @@ pub fn setbcs(
                     + csexpc.yt243 * dt_an1
                     + csexpc.ytt43 * dt_2an1
             };
-            us = 0.0_f64;
+            saved.us = 0.0_f64;
         } else {
             csexpc.y11 =
                 els * (ang - 1.0_f64) - ang * (4.0_f64 + sig) + 2.0_f64;
@@ -978,15 +1023,15 @@ pub fn setbcs(
             csexpc.y43 = -(6.0_f64 + el * (el + 5.0_f64))
                 + 3.0_f64 * ang * (-csexpc.y13 + csexpc.y23 / els + csexpc.y33);
 
-            c11 = 1.0_f64 + csexpc.y11 * dt;
-            c13 = csexpc.y13 * dt;
-            c21 = els + csexpc.y21 * dt;
-            c23 = -els + csexpc.y23 * dt;
-            c31 = csexpc.y31 * dt;
-            c33 = 1.0_f64 + csexpc.y33 * dt;
-            c41 = 3.0_f64 + csexpc.y41 * dt;
-            c43 = -(3.0_f64 + el) + csexpc.y43 * dt;
-            us = 3.0_f64;
+            saved.c11 = 1.0_f64 + csexpc.y11 * dt;
+            saved.c13 = csexpc.y13 * dt;
+            saved.c21 = els + csexpc.y21 * dt;
+            saved.c23 = -els + csexpc.y23 * dt;
+            saved.c31 = csexpc.y31 * dt;
+            saved.c33 = 1.0_f64 + csexpc.y33 * dt;
+            saved.c41 = 3.0_f64 + csexpc.y41 * dt;
+            saved.c43 = -(3.0_f64 + el) + csexpc.y43 * dt;
+            saved.us = 3.0_f64;
         }
     } else {
         *nd = nn;
@@ -1021,42 +1066,38 @@ pub fn setbcs(
         }
 
         if *istsb1 == 9 {
-            c11 = 0.0_f64;
-            c13 = 0.0_f64;
-            c21 = 1.0_f64;
-            c23 = 0.0_f64;
-            c31 = 0.0_f64;
-            c33 = 1.0_f64;
-            c41 = 0.0_f64;
-            c43 = -el - aa.get(5, nn0)?;
+            saved.c11 = 0.0_f64;
+            saved.c13 = 0.0_f64;
+            saved.c21 = 1.0_f64;
+            saved.c23 = 0.0_f64;
+            saved.c31 = 0.0_f64;
+            saved.c33 = 1.0_f64;
+            saved.c41 = 0.0_f64;
+            saved.c43 = -el - aa.get(5, nn0)?;
         } else if radial {
-            c11 = 1.0_f64;
-            c13 = 0.0_f64;
-            c23 = 0.0_f64;
-            c31 = 0.0_f64;
-            c33 = 0.0_f64;
-            c41 = 0.0_f64;
-            c43 = 0.0_f64;
-            c21 = if *istsb1 == 1 {
+            saved.c11 = 1.0_f64;
+            saved.c13 = 0.0_f64;
+            saved.c23 = 0.0_f64;
+            saved.c21 = if *istsb1 == 1 {
                 x[nn0] * c21_iso / sigx_iso
             } else {
                 fctsb1 * aa.get(1, nn0)? * x[nn0] / sig
             };
         } else {
-            c11 = 1.0_f64;
-            c13 = 0.0_f64;
-            c31 = 0.0_f64;
-            c33 = 1.0_f64;
-            c41 = aa.get(5, nn0)?;
-            c43 = -el - c41;
+            saved.c11 = 1.0_f64;
+            saved.c13 = 0.0_f64;
+            saved.c31 = 0.0_f64;
+            saved.c33 = 1.0_f64;
+            saved.c41 = aa.get(5, nn0)?;
+            saved.c43 = -el - saved.c41;
             if *istsb1 == 1 {
-                c21 = elsx_iso * c21_iso;
-                c23 = -elsx_iso
+                saved.c21 = elsx_iso * c21_iso;
+                saved.c23 = -elsx_iso
                     * (1.0_f64 - (el + 1.0_f64 - elsx_iso) / (vg_iso + a_iso));
             } else {
                 let etat = els * aa.get(1, nn0)?;
-                c21 = fctsb1 * etat;
-                c23 = -aa.get(10, nn0)? * etat;
+                saved.c21 = fctsb1 * etat;
+                saved.c23 = -aa.get(10, nn0)? * etat;
             }
         }
     }
@@ -1066,36 +1107,38 @@ pub fn setbcs(
             cnrkbc.isngsf = 1;
         }
         if ii == 2 {
-            cnrkbc.cbc[2][0] = c21;
-            cnrkbc.cbc[2][1] = -c11;
+            cnrkbc.cbc[2][0] = saved.c21;
+            cnrkbc.cbc[2][1] = -saved.c11;
             if cnrkbc.isngsf == 0 {
                 return Ok(());
             }
-            cnrkbc.cavs[0][0] = 1.0_f64 / c11;
+            cnrkbc.cavs[0][0] = 1.0_f64 / saved.c11;
             cnrkbc.cavs[1][0] = if radial {
-                1.0_f64 / (sig * c11)
+                1.0_f64 / (sig * saved.c11)
             } else {
-                els / c11
+                els / saved.c11
             };
         } else {
-            let delta = c11 * c33 - c31 * c13;
+            let delta = saved.c11 * saved.c33 - saved.c31 * saved.c13;
             cnrkbc.cbc[2][1] = -delta;
-            cnrkbc.cbc[2][0] = c21 * c33 - c23 * c31;
-            cnrkbc.cbc[2][2] = c23 * c11 - c21 * c13;
+            cnrkbc.cbc[2][0] = saved.c21 * saved.c33 - saved.c23 * saved.c31;
+            cnrkbc.cbc[2][2] = saved.c23 * saved.c11 - saved.c21 * saved.c13;
             cnrkbc.cbc[3][3] = -delta;
-            cnrkbc.cbc[3][0] = c41 * c33 - c43 * c31;
-            cnrkbc.cbc[3][2] = c43 * c11 - c41 * c13;
+            cnrkbc.cbc[3][0] = saved.c41 * saved.c33 - saved.c43 * saved.c31;
+            cnrkbc.cbc[3][2] = saved.c43 * saved.c11 - saved.c41 * saved.c13;
             if cnrkbc.isngsf == 0 {
                 return Ok(());
             }
-            cnrkbc.cavs[0][0] = c33 / delta;
-            cnrkbc.cavs[0][2] = -c13 / delta;
-            cnrkbc.cavs[1][0] = els * (c31 + c33) / delta;
-            cnrkbc.cavs[1][2] = -els * (c11 + c13) / delta;
-            cnrkbc.cavs[2][0] = -c31 / delta;
-            cnrkbc.cavs[2][2] = c11 / delta;
-            cnrkbc.cavs[3][0] = (us * c33 + (el + us) * c31) / delta;
-            cnrkbc.cavs[3][2] = -(us * c13 + (el + us) * c11) / delta;
+            cnrkbc.cavs[0][0] = saved.c33 / delta;
+            cnrkbc.cavs[0][2] = -saved.c13 / delta;
+            cnrkbc.cavs[1][0] = els * (saved.c31 + saved.c33) / delta;
+            cnrkbc.cavs[1][2] = -els * (saved.c11 + saved.c13) / delta;
+            cnrkbc.cavs[2][0] = -saved.c31 / delta;
+            cnrkbc.cavs[2][2] = saved.c11 / delta;
+            cnrkbc.cavs[3][0] =
+                (saved.us * saved.c33 + (el + saved.us) * saved.c31) / delta;
+            cnrkbc.cavs[3][2] =
+                -(saved.us * saved.c13 + (el + saved.us) * saved.c11) / delta;
         }
         return Ok(());
     }
@@ -1108,11 +1151,11 @@ pub fn setbcs(
     let mut k = 1_usize;
     while k <= kex {
         let k0 = k - 1;
-        y[ny0 * iy + k0] = a10 * c11 + a30 * c13;
-        y[ny0 * iy + k0 + 1] = a10 * c21 + a30 * c23;
+        y[ny0 * iy + k0] = a10 * saved.c11 + a30 * saved.c13;
+        y[ny0 * iy + k0 + 1] = a10 * saved.c21 + a30 * saved.c23;
         if ii != 2 {
-            y[ny0 * iy + k0 + 2] = a10 * c31 + a30 * c33;
-            y[ny0 * iy + k0 + 3] = a10 * c41 + a30 * c43;
+            y[ny0 * iy + k0 + 2] = a10 * saved.c31 + a30 * saved.c33;
+            y[ny0 * iy + k0 + 3] = a10 * saved.c41 + a30 * saved.c43;
         }
         if an >= 0.0_f64 {
             y[ny1_0 * iy + k0] = a10;
@@ -1120,7 +1163,7 @@ pub fn setbcs(
                 if radial { a10 / sig } else { els * (a10 - a30) };
             if ii != 2 {
                 y[ny1_0 * iy + k0 + 2] = a30;
-                y[ny1_0 * iy + k0 + 3] = us * a10 - (el + us) * a30;
+                y[ny1_0 * iy + k0 + 3] = saved.us * a10 - (el + saved.us) * a30;
             }
         }
         a30 = AS32;
@@ -1297,7 +1340,7 @@ pub fn adirhs(
         finh[7] = 0.0_f64;
     } else {
         let t = 1.0_f64 - x;
-        let tn = intrinsic_pow(t, anres);
+        let tn = libm_pow(t, anres);
         finh[2] = xi * csexpc.yt41 * tn;
         finh[3] = (fd[3][3] + anres / t) * csexpc.yt41 * tn;
         finh[6] = xi * csexpc.yt43 * tn;
@@ -1330,14 +1373,17 @@ pub fn adirhs(
 ///
 /// `mdintg = 1` calls `lininh`, `2` calls `eiginh` (returning its `icl`),
 /// `4` calls `eigin4`, which is an empty subroutine (`geninh.d.f:52-60`), and
-/// `5` calls `lininh4`. `mdintg = 3` stops upstream (`geninh.d.f:36-38`).
+/// `5` calls `lininh4`. `mdintg = 3` stops upstream (`geninh.d.f:41-42`).
+/// The computed `go to` at `geninh.d.f:30` has no branch for a value outside
+/// `1..=5`, so control falls through to label 10 (`geninh.d.f:32-34`) and
+/// `lininh` runs, as for `mdintg = 1`.
 /// `common/modfac/ ntld` is never assigned in ADIPLS, so `lininh` reads the
 /// static zero value (#1399); `r21` is assigned at `lininh.new.d.f:242`.
 ///
 /// # Errors
-/// [`AdiplsError::UnsupportedControl`] for `mdintg = 3` or outside `1..=5`
-/// (upstream's computed `go to` has no branch there) or a negative `isn`
-/// with `lininh`/`eiginh`; otherwise errors of [`lininh4`] / [`adirhs`].
+/// [`AdiplsError::UnsupportedControl`] for `mdintg = 3`; an
+/// [`AdiplsError::Solver`] where `lininh`, `eiginh` or [`lininh4`] would step
+/// outside the mesh; otherwise errors of [`adirhs`].
 #[allow(clippy::too_many_arguments)]
 pub fn geninh(
     x: &[f64],
@@ -1362,9 +1408,7 @@ pub fn geninh(
         message: format!("geninh: {m} (mdintg={mdintg})"),
     };
     match mdintg {
-        1 | 2 => {
-            let isn_u =
-                usize::try_from(isn).map_err(|_| bad("negative isn"))?;
+        2 | 1 | i32::MIN..=0 | 6..=i32::MAX => {
             let mut err: Option<AdiplsError> = None;
             // Adapter from the flat `fd(ifd, .)` of upstream's callers to `adirhs`.
             let mut call = |xv: f64,
@@ -1394,44 +1438,46 @@ pub fn geninh(
                     Err(e) => err = Some(e),
                 }
             };
-            let xs = &x[x_start..];
-            let ys = &mut y[y_start * iy..];
-            let iclcn = if mdintg == 1 {
-                // `ntld` below is the unset common value, read as zero (#1399).
-                let mut r21 = 0.0_f64;
-                crate::gensr_ode::lininh(
-                    xs,
-                    ys,
-                    |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, ii),
-                    ii,
-                    iy,
-                    ig,
-                    isn_u,
-                    nd1,
-                    nn,
-                    &mut r21,
-                    0,
-                );
-                0
-            } else {
+            let iclcn = if mdintg == 2 {
                 crate::gensr_ode::eiginh(
-                    xs,
-                    ys,
+                    x,
+                    x_start,
+                    y,
+                    y_start,
                     |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, 2),
                     ii,
                     iy,
                     ig,
-                    isn_u,
+                    isn,
                     nd1,
                     nn,
-                )
+                )?
+            } else {
+                // `ntld` below is the unset common value, read as zero (#1399).
+                let mut r21 = 0.0_f64;
+                crate::gensr_ode::lininh(
+                    x,
+                    x_start,
+                    y,
+                    y_start,
+                    |xv, fd, finh, ifd, nd| call(xv, fd, finh, ifd, nd, ii),
+                    ii,
+                    iy,
+                    ig,
+                    isn,
+                    nd1,
+                    nn,
+                    &mut r21,
+                    0,
+                )?;
+                0
             };
             match err {
                 Some(e) => Err(e),
                 None => Ok(iclcn),
             }
         }
-        3 => Err(bad("upstream stops (geninh.d.f:36-38)")),
+        3 => Err(bad("upstream stops (geninh.d.f:41-42)")),
         4 => Ok(0),
         5 => {
             lininh4(
@@ -1451,7 +1497,6 @@ pub fn geninh(
             )?;
             Ok(0)
         }
-        _ => Err(bad("no branch for this value (geninh.d.f:28)")),
     }
 }
 
@@ -1482,7 +1527,7 @@ pub fn danorm(a: &[f64], n: usize, eprufl: f64) -> f64 {
 
 /// Evaluate `y * x**el` with overflow/sign guards and single-call caching,
 /// matching `xlmult` (`adipls/adipack.c/adipls/xlmult.d.f:1-124`) and routing `pow`/`log`/`exp`
-/// through `spyres_math::intrinsic_*` (`#171`).
+/// through `spyres_math::libm_*` (`#171`).
 ///
 /// Returns `(value, ierr)`.
 pub fn xlmult(
@@ -1535,7 +1580,7 @@ pub fn xlmult(
 
     if icxm == 0 {
         if !samex {
-            cache.axl = intrinsic_pow(ax, el);
+            cache.axl = libm_pow(ax, el);
         }
         let xlm = f64::from(isx) * y * cache.axl;
         return (xlm, ierr);
@@ -1548,13 +1593,13 @@ pub fn xlmult(
         y
     };
     if !samex {
-        cache.axl = el * intrinsic_log(ax);
+        cache.axl = el * libm_log(ax);
     }
-    let xml = intrinsic_log(ay) + cache.axl;
+    let xml = libm_log(ay) + cache.axl;
     if xml.abs() > ALIMLN {
         return (0.0_f64, 1);
     }
-    let xlm = f64::from(isx) * intrinsic_exp(xml);
+    let xlm = f64::from(isx) * libm_exp(xml);
     (xlm, ierr)
 }
 
@@ -1578,7 +1623,7 @@ pub fn sclasl(
     let xev1 = x[nev1 - 1];
     if iplneq == 1 {
         for n in nw1..=nev1 {
-            let yy = intrinsic_exp(el * (x[n - 1] - xev1));
+            let yy = libm_exp(el * (x[n - 1] - xev1));
             let base = (n - 1) * iy;
             for i in 0..ii {
                 y[base + i] *= yy;

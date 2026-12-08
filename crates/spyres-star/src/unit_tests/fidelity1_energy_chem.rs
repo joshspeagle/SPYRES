@@ -536,6 +536,7 @@ fn test_hydrostatic_eps_grav_residual_includes_skip_p_work() {
     model.controls.energy_eqn_option = EnergyEqnOption::EpsGrav;
     for j in 0..model.nz {
         model.ln_r_start[j] = model.ln_r[j] - 1.0e-4;
+        model.aux.r_start[j] = spyres_math::exp(model.ln_r_start[j]);
     }
     let nvar = model.layout.nvar(false);
     let i_equ = model.layout.i_dlne_dt;

@@ -281,6 +281,18 @@ pub fn readml(
             }
             for n in 2..=nnr {
                 let n1 = n + nshift;
+                // `readml.n.d.f:183-188` (labels 21-22) and `:189-197` (label 25) copy column `nnr + 1`
+                // when `nshift = 1`: it is past the record just read, so
+                // upstream copies stale `common/worksp/` into `x(nnr)` and
+                // `aa(.,nnr)`, beyond the reduced `nn`. Not reproducible;
+                // the cell is left as the caller had it
+                // (#1493). Upstream reads that cell at adipls.c.d.f:1745
+                // after the parity shift; the driver errors on that path
+                // (#1464), and a measured reproduction of #1464 must
+                // reproduce this copy as well.
+                if n1 > nnr {
+                    continue;
+                }
                 x[n - 1] = a1(1, n1);
                 for i in 1..=ivar {
                     aa[aai(i, n)] = a1(i + 1, n1);
@@ -289,6 +301,10 @@ pub fn readml(
         } else {
             for n in 1..=nnr {
                 let n1 = if n == 1 { 1 } else { n + nshift };
+                // See the note on the central-point loop above.
+                if n1 > nnr {
+                    continue;
+                }
                 x[n - 1] = a1(1, n1);
                 for i in 1..=ivar {
                     aa[aai(i, n)] = a1(i + 1, n1);

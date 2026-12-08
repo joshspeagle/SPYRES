@@ -4,7 +4,9 @@
 //! polynomial fits `rpsi_from_re_factor`, `re_from_rpsi_factor`, `A`, `B`, `C`,
 //! and `sigmoid`) matching `star/private/hydro_rotation.f90:51-226, 874-920`.
 
-use spyres_autodiff::{AutoDiffReal1VarOrder1, AutoDiffReal2VarOrder1};
+use spyres_autodiff::{
+    f_max_mesa, f_min_mesa, AutoDiffReal1VarOrder1, AutoDiffReal2VarOrder1,
+};
 use spyres_const::{FOUR_PI, ONE_SIXTH, ONE_THIRD, TWO_THIRDS};
 
 use crate::state::model::StarModel;
@@ -322,8 +324,8 @@ pub fn eval_fp_ft(r: f64, w_div_w_crit_roche: f64) -> (f64, f64, f64, f64) {
     let w4 = spyres_math::pow4(w);
     let w6 = spyres_math::pow6(w);
     let (fp, ft) = eval_fp_ft_single_dual(w);
-    let r_equatorial = (r * re_from_rpsi_factor(w2, w4, w6)).max(r);
-    let r_polar = (r_equatorial / (1.0 + 0.5 * w2)).min(r);
+    let r_equatorial = f_max_mesa(r, r * re_from_rpsi_factor(w2, w4, w6));
+    let r_polar = f_min_mesa(r_equatorial / (1.0 + 0.5 * w2), r);
     (fp.val, ft.val, r_polar, r_equatorial)
 }
 
@@ -591,11 +593,8 @@ pub fn w_div_wc_residual(model: &StarModel, k: usize) -> StarAdOrder1 {
     let jr_lim1 = dimless_jrot_of_w(model.controls.mix_wind.w_div_wcrit_max);
     let jr_lim2 = dimless_jrot_of_w(model.controls.mix_wind.w_div_wcrit_max2);
 
-    // `w_d_wc00 = wrap_w_div_wc_00(s, k)` (`auto_diff_support.f90:1313-1320`).
-    let w = StarAdOrder1::variable(
-        model.aux.w_div_wc.get(k).copied().unwrap_or(0.0),
-        I_W_DIV_WC_00,
-    );
+    // `w_d_wc00 = wrap_w_div_wc_00(s, k)` (`star/private/auto_diff_support.f90:1313-1320`).
+    let w = StarAdOrder1::variable(model.aux.w_div_wc[k], I_W_DIV_WC_00);
     let w4 = w.pow4();
     let w6 = w.pow6();
     let w_log_term = (1.0 - w.powf(LOG_TERM_POWER)).log();
@@ -697,11 +696,11 @@ pub fn get1_am_sig(
         nz2 = nz - 1;
     }
     for k in nzlo..nz2 {
-        let am_nu_e00 = am_nu[k].max(0.0);
-        let am_nu_ep1 = am_nu[k + 1].max(0.0);
+        let am_nu_e00 = f_max_mesa(am_nu[k], 0.0);
+        let am_nu_ep1 = f_max_mesa(0.0, am_nu[k + 1]);
         // Meynet, Maeder, & Mowlavi, A&A 416, 1023-1036, 2004, eqn 51 with f = 1/2.
         let d_val = 2.0 * (am_nu_e00 * am_nu_ep1)
-            / (am_nu_e00 + am_nu_ep1).max(1.0e-99);
+            / f_max_mesa(am_nu_e00 + am_nu_ep1, 1.0e-99);
         let r = 0.5 * (model.r[k] + model.r[k + 1]);
         let s1 = FOUR_PI * r * r * model.rho[k];
         am_sig[k] = s1 * s1 * d_val / model.dm[k];
@@ -709,7 +708,7 @@ pub fn get1_am_sig(
 
     for k in nzlo..nzhi {
         let dmbar = if k + 1 < nz {
-            xmstar * model.dq[k].min(model.dq[k + 1])
+            xmstar * f_min_mesa(model.dq[k], model.dq[k + 1])
         } else {
             xmstar * model.dq[k]
         };
@@ -753,9 +752,7 @@ pub fn get_rotation_sigmas(
 
     for k in 0..nz {
         model.aux.am_sig_j[k] = am_sig_j[k];
-        // MESA 26.4.1 object __hydro_rotation_MOD_get_rotation_sigmas+0x251: `maxsd` operand order (#1301).
-        model.aux.am_sig_omega[k] =
-            spyres_math::f_max_mesa(am_sig[k] - am_sig_j[k], 0.0);
+        model.aux.am_sig_omega[k] = f_max_mesa(am_sig[k] - am_sig_j[k], 0.0);
     }
 }
 

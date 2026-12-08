@@ -206,6 +206,15 @@ impl PyStarModel {
         }
         if nz != self.inner.nz {
             self.inner.resize_zones(nz);
+            // A zone-count change replaces the previous mesh's cells, so mark
+            // `set_basic_vars` start latches unset
+            // (`star/private/star_utils.f90:1568-1582`,
+            // `star/private/hydro_vars.f90:720-744`) rather than retaining
+            // truncated outer-zone values across a resample.
+            self.inner.aux.rho_start.fill(-1.0e99);
+            self.inner.aux.r_start.fill(-1.0e99);
+            self.inner.aux.rmid_start.fill(-1.0e99);
+            self.inner.aux.csound_start.fill(-1.0e99);
         }
         self.inner.lnd.copy_from_slice(lnd_s);
         self.inner.ln_t.copy_from_slice(lnt_s);

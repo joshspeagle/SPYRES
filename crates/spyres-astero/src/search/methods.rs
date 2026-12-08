@@ -9,7 +9,11 @@ use crate::eval::sample::AsteroSampleResult;
 use crate::inlist::controls::{
     AsteroParamSet, AsteroSearchControls, AsteroSearchParam,
 };
-use crate::search::powell_grid::{try_bobyqa_minimize, try_newuoa_minimize};
+use crate::search::best_report::param_slot_value;
+use crate::search::powell_grid::{
+    try_bobyqa_mesa_unit_bounds, try_newuoa_minimize,
+};
+use crate::search::run_support_unwired::simplex_inverse;
 use crate::search::simplex::try_simplex_minimize_with_config_and_op;
 
 /// Grid points of `do_scan_grid` in upstream's visiting order
@@ -100,43 +104,38 @@ pub(crate) fn set_param_slot(p: &mut AsteroParamSet, name: &str, value: f64) {
     }
 }
 
-pub(crate) fn active_search_params(
+pub(crate) fn checked_active_search_params(
     ctrl: &AsteroSearchControls,
-) -> Vec<(usize, AsteroSearchParam)> {
-    let all = [
-        ctrl.mass,
-        ctrl.y,
-        ctrl.feh_param,
-        ctrl.alpha,
-        ctrl.f_ov,
-        ctrl.my_param[0],
-        ctrl.my_param[1],
-        ctrl.my_param[2],
-    ];
-    all.into_iter()
-        .enumerate()
-        .filter(|(_, p)| p.vary && p.max > p.min)
-        .collect()
+) -> Result<Vec<(usize, String, AsteroSearchParam)>, StarError> {
+    let mut out = Vec::new();
+    for (i, raw) in ctrl.param_names.iter().enumerate() {
+        let name = raw.trim();
+        let p = ctrl.indexed_params[i];
+        if !name.is_empty() && p.vary {
+            if p.min >= p.max {
+                return Err(StarError::InvalidInput(format!(
+                    "min_param >= max_param for '{}' slot {}: min={}, max={} \
+                     (astero/private/astero_run_support.f90:658-662,834-838)",
+                    name,
+                    i + 1,
+                    p.min,
+                    p.max
+                )));
+            }
+            out.push((i, String::from(name), p));
+        }
+    }
+    Ok(out)
 }
 
 fn apply_varied_slice(
     ctrl: &AsteroSearchControls,
-    active: &[(usize, AsteroSearchParam)],
+    active: &[(usize, String, AsteroSearchParam)],
     vals: &[f64],
 ) -> AsteroParamSet {
     let mut p = ctrl.first_params();
-    for (&(idx, _), &v) in active.iter().zip(vals.iter()) {
-        match idx {
-            0 => p.initial_mass = v,
-            1 => p.initial_y = v,
-            2 => p.initial_feh = v,
-            3 => p.alpha = v,
-            4 => p.f_ov = v,
-            5 => p.my_param1 = v,
-            6 => p.my_param2 = v,
-            7 => p.my_param3 = v,
-            _ => {}
-        }
+    for ((_, name, _), &v) in active.iter().zip(vals.iter()) {
+        set_param_slot(&mut p, name, v);
     }
     p
 }
@@ -145,7 +144,7 @@ pub(crate) fn extract_simplex_restart(
     ctrl: &AsteroSearchControls,
     samples: &[AsteroSampleResult],
 ) -> Result<(Vec<AsteroSampleResult>, Vec<Vec<f64>>, Vec<f64>), StarError> {
-    let active = active_search_params(ctrl);
+    let active = checked_active_search_params(ctrl)?;
     let nvar = active.len();
     if nvar == 0 {
         return Err(StarError::InvalidInput(String::from(
@@ -170,16 +169,9 @@ pub(crate) fn extract_simplex_restart(
         f_vals.push(s.chi2);
         let row: Vec<f64> = active
             .iter()
-            .map(|&(p_idx, _)| match p_idx {
-                0 => s.params.initial_mass,
-                1 => s.params.initial_y,
-                2 => s.params.initial_feh,
-                3 => s.params.alpha,
-                4 => s.params.f_ov,
-                5 => s.params.my_param1,
-                6 => s.params.my_param2,
-                7 => s.params.my_param3,
-                _ => 0.0,
+            .map(|(_, name, p)| {
+                let phys = param_slot_value(&s.params, name).unwrap_or(0.0);
+                simplex_inverse(phys, p.first, p.min, p.max)
             })
             .collect();
         vertices.push(row);
@@ -200,16 +192,16 @@ pub(crate) fn run_simplex_driver(
         Option<SimplexOp>,
     ) -> Result<f64, StarError>,
 ) -> Result<(), StarError> {
-    let active = active_search_params(ctrl);
+    let active = checked_active_search_params(ctrl)?;
     if active.is_empty() {
         let _ = eval_fn(ctrl.first_params(), None)?;
         return Ok(());
     }
-    let x_first: Vec<f64> = active.iter().map(|(_, p)| p.first).collect();
-    let x_lower: Vec<f64> = active.iter().map(|(_, p)| p.min).collect();
-    let x_upper: Vec<f64> = active.iter().map(|(_, p)| p.max).collect();
-    let max_iters = ctrl.simplex_itermax.max(1);
-    let max_evals = ctrl.simplex_fcn_calls_max.max(1);
+    let x_first: Vec<f64> = active.iter().map(|(_, _, p)| p.first).collect();
+    let x_lower: Vec<f64> = active.iter().map(|(_, _, p)| p.min).collect();
+    let x_upper: Vec<f64> = active.iter().map(|(_, _, p)| p.max).collect();
+    let max_iters = ctrl.simplex_itermax;
+    let max_evals = ctrl.simplex_fcn_calls_max;
     let _ = try_simplex_minimize_with_config_and_op(
         &x_first,
         &x_lower,
@@ -238,33 +230,34 @@ pub(crate) fn run_powell_driver(
     bounded: bool,
     eval_fn: &mut impl FnMut(AsteroParamSet) -> Result<f64, StarError>,
 ) -> Result<(), StarError> {
-    let active = active_search_params(ctrl);
+    let active = checked_active_search_params(ctrl)?;
     if active.is_empty() {
         let _ = eval_fn(ctrl.first_params())?;
         return Ok(());
     }
-    let x_first: Vec<f64> = active.iter().map(|(_, p)| p.first).collect();
-    let x_lower: Vec<f64> = active.iter().map(|(_, p)| p.min).collect();
-    let x_upper: Vec<f64> = active.iter().map(|(_, p)| p.max).collect();
+    let x_first: Vec<f64> = active.iter().map(|(_, _, p)| p.first).collect();
+    let x_lower: Vec<f64> = active.iter().map(|(_, _, p)| p.min).collect();
+    let x_upper: Vec<f64> = active.iter().map(|(_, _, p)| p.max).collect();
+    // `do_bobyqa_or_newuoa` (`astero/private/astero_run_support.f90:684`):
+    // `rhobeg = 0.45d0`, `maxfun = 1000` (smoke runs may cap `max_calls`).
+    let rhobeg = 0.45_f64;
     if bounded {
-        let max_calls = ctrl.bobyqa_max_fcn_calls.max(1);
-        let _ = try_bobyqa_minimize(
+        let _ = try_bobyqa_mesa_unit_bounds(
             &x_first,
             &x_lower,
             &x_upper,
-            max_calls,
-            ctrl.bobyqa_rho_beg,
+            ctrl.bobyqa_max_fcn_calls,
+            rhobeg,
             ctrl.bobyqa_rho_end,
             |x| eval_fn(apply_varied_slice(ctrl, &active, x)),
         )?;
     } else {
-        let max_calls = ctrl.newuoa_max_fcn_calls.max(1);
         let _ = try_newuoa_minimize(
             &x_first,
             &x_lower,
             &x_upper,
-            max_calls,
-            ctrl.newuoa_rho_beg,
+            ctrl.newuoa_max_fcn_calls,
+            rhobeg,
             ctrl.newuoa_rho_end,
             |x| eval_fn(apply_varied_slice(ctrl, &active, x)),
         )?;

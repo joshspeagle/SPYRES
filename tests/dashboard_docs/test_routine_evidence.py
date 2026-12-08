@@ -93,7 +93,12 @@ def test_oracle_level_needs_a_listed_routine_id_and_a_mapped_target(
     manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
     ids = {"star/private/x.f90::One", "star/private/x.f90::Unmapped"}
     t = routine_table.build_table(
-        manifest, inv, tmp_path, oracle_ids=(ids, set()), gaps=[]
+        manifest,
+        inv,
+        tmp_path,
+        oracle_ids=(ids, set()),
+        gaps=[],
+        reach_demoted={},
     )
     row = _row(t)
     assert (row["routines_full"], row["routines_oracle_exact"]) == (2, 1)
@@ -118,7 +123,12 @@ def test_print_precision_evidence_does_not_raise_the_ceiling(
     )
     assert row["ceiling"] == "ported_unchecked"
     t = routine_table.build_table(
-        manifest, inv, tmp_path, oracle_ids=(both, both), gaps=[]
+        manifest,
+        inv,
+        tmp_path,
+        oracle_ids=(both, both),
+        gaps=[],
+        reach_demoted={},
     )
     row = _row(t)
     assert (row["routines_oracle_exact"], row["routines_oracle_print"]) == (
@@ -135,7 +145,12 @@ def test_oracle_level_ignores_unmapped_routines(
     manifest, inv = _mini(tmp_path, S.PARTIAL, ("One",))
     ids = {"star/private/x.f90::Two"}
     t = routine_table.build_table(
-        manifest, inv, tmp_path, oracle_ids=(ids, set()), gaps=[]
+        manifest,
+        inv,
+        tmp_path,
+        oracle_ids=(ids, set()),
+        gaps=[],
+        reach_demoted={},
     )
     assert _row(t)["routines_oracle_exact"] == 0
     assert _row(t)["ceiling"] == "partial"
@@ -317,7 +332,12 @@ def test_table_credits_only_the_qualified_contained_procedure(
     manifest = _dup_manifest(tmp_path, ("outer_a::check", "solo"))
     ids = {"star/private/x.f90::outer_a::check"}
     t = routine_table.build_table(
-        manifest, _dup_inventory(), tmp_path, oracle_ids=(ids, set()), gaps=[]
+        manifest,
+        _dup_inventory(),
+        tmp_path,
+        oracle_ids=(ids, set()),
+        gaps=[],
+        reach_demoted={},
     )
     row = _row(t)
     assert (row["routines_full"], row["routines_oracle_exact"]) == (2, 1)
@@ -448,7 +468,12 @@ def test_partial_routine_blocks_the_raise_and_gets_no_oracle_credit(
     manifest = _nest_manifest(tmp_path, keys, ("tail",))
     ids = {"star/private/x.f90::tail"}
     t = routine_table.build_table(
-        manifest, _nest_inventory(), tmp_path, oracle_ids=(ids, set()), gaps=[]
+        manifest,
+        _nest_inventory(),
+        tmp_path,
+        oracle_ids=(ids, set()),
+        gaps=[],
+        reach_demoted={},
     )
     assert _row(t)["routines_oracle_exact"] == 0
     assert t["ceiling"]["raise_candidates"] == []
@@ -537,6 +562,41 @@ def test_na_file_is_read_with_its_schema(tmp_path: pathlib.Path) -> None:
     )
     (got,) = routine_na.load_na(path)
     assert (got.key(), got.first, got.last) == ("p::r", 3, 9)
+
+    path.write_text(
+        '[[na]]\nupstream_path = "b.f"\nroutine = ""\nparent = ""\n'
+        'first = 10\nlast = 20\ncategory = "offline_builder"\n'
+        'reason = "unnamed blockdata"\n',
+        encoding="utf-8",
+    )
+    (unnamed,) = routine_na.load_na(path)
+    assert (unnamed.routine, unnamed.key(), unnamed.first, unnamed.last) == (
+        "",
+        "",
+        10,
+        20,
+    )
+    routines = [["r1", "subroutine", "", 1, 9], ["", "blockdata", "", 10, 20]]
+    assert routine_na.na_row_ids([unnamed], "b.f", routines) == {
+        id(routines[1])
+    }
+
+    path.write_text(
+        '[[na]]\nupstream_path = "b.f"\nroutine = ""\n'
+        'category = "offline_builder"\nreason = "missing span"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"first.*last"):
+        routine_na.load_na(path)
+
+    path.write_text(
+        '[[na]]\nupstream_path = "a.f90"\ncategory = "stub"\n'
+        'reason = "missing routine"\n',
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="routine"):
+        routine_na.load_na(path)
+
     path.write_text('[[na]]\nroutine = "r"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="upstream_path"):
         routine_na.load_na(path)

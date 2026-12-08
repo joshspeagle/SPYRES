@@ -97,7 +97,7 @@ impl RspHydBand {
 }
 
 /// Evaluates all `5 * NZN + 1` nonlinear `HYD` equations and Jacobian rows
-/// (`eval_eqns` in `rsp_step.f90:744-754, 2585-2697`).
+/// (`eval_eqns` in `star/private/rsp_step.f90:744-754, 2585-2697`).
 pub fn eval_eqns(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -154,7 +154,7 @@ pub fn eval_eqns(
 }
 
 /// Packs `HD` into row-major LAPACK band layout and solves `HD * DX = HR`
-/// (`solve_for_corrections` in `rsp_step.f90:785-942`).
+/// (`solve_for_corrections` in `star/private/rsp_step.f90:785-942`).
 pub fn solve_for_corrections(band: &mut RspHydBand) -> Result<(), StarError> {
     let n = band.n;
     let kl = 2 * NV;

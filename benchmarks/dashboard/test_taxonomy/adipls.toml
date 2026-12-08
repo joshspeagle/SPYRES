@@ -6,7 +6,7 @@ path = "crates/spyres-adipls/tests/adipls/captures_parity.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "MESA 26.4.1 Package A0 ADIPLS captures archive (SPYRES_ADIPLS_CAPTURES; 0-ULP when present, #171)"
+provenance = "MESA 26.4.1 Package A0 ADIPLS captures archive (SPYRES_ADIPLS_CAPTURES, bundle mesa_adipls_captures; derives the ADIPLS controls of 2,165 calls and checks them against MESA at 0 ULP, and decodes the 27,361 modes MESA wrote through spcout_adi; no mode is computed there, the computed-mode check is the modes_parity replay; fails when missing under SPYRES_REQUIRE_ZERO_SKIPS; the FGONG rebuild of the stored models is tracked in #171)"
 
 [[tests]]
 path = "crates/spyres-adipls/tests/adipls/ci_a1.rs"
@@ -31,6 +31,100 @@ path = "crates/spyres-adipls/tests/adipls/core_171.rs"
 language = "rust"
 module = "adipls"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/state_carry_oracle.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 ADIPLS values carried between adipls calls (icow, ibotbc, ivarf, itsord, iturpr), two- to four-call sequences from libadipls.a in one process (benchmarks/fortran_mesa/adipls_oracles/data/state_carry/, #1504); row N (nfmode) is MESA data checked against the explicit unported sigout error (#171), not replayed, so it carries no oracle credit"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_X.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_V.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_S.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_T.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/state_carry/oracle_I.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/fitting_point_oracle.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 ADIPLS fitting-point reset after truncation, csummm(10:14) and modes from libadipls.a (benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/, #1489)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_A.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_B.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_D.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_E.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/oracle_T.tsv"
+recipe = "benchmarks/fortran_mesa/adipls_oracles/README.md"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
 
 [[tests]]
 path = "crates/spyres-adipls/tests/adipls/gensr_ode.rs"
@@ -58,7 +152,7 @@ path = "crates/spyres-adipls/tests/adipls/modes_parity.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv (MESA 26.4.1 Package A2b, #171)"
+provenance = "benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv with the stored models in data/tap_inputs/ (MESA 26.4.1 Package A2b, #171, #1508); the 2,165-call replay reads the mesa_adipls_captures bundle and fails when it is missing under SPYRES_REQUIRE_ZERO_SKIPS"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv"
@@ -105,7 +199,7 @@ path = "crates/spyres-adipls/tests/adipls/taps_parity.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "MESA 26.4.1 Package A0 ADIPLS boundary tap vectors (SPYRES_ADIPLS_CAPTURES; #171)"
+provenance = "benchmarks/fortran_mesa/adipls_oracles/data/*.taps.tsv, MESA 26.4.1 Package A0 ADIPLS boundary tap vectors, with the stored models in data/tap_inputs/ (#171, #1508)"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_oracles/data/astero__astero_adipls__c000001.taps.tsv"
@@ -168,6 +262,67 @@ routines = [
   "adipls/adipack.c/gensr/derivk.new.d.f::derivk",
   "adipls/adipack.c/gensr/vintk.new.d.f::vintk",
   "adipls/adipack.c/gensr/lininh4.d.f::lininh4",
+  "adipls/adipack.c/gensr/lininh.new.d.f::lininh",
+  "adipls/adipack.c/gensr/eiginh.d.f::eiginh",
+  "adipls/adipack.c/gensr/eiginh.d.f::ieigst",
+  "adipls/adipack.c/gensr/eiginh.d.f::iclcon",
+  "adipls/adipack.c/gensr/rnmean.d.f::rnmean",
+  "adipls/adipack.c/adipls/xlmult.d.f::xlmult",
+  "adipls/adipack.c/adipls/sclasl.c.d.f::sclasl",
+  "adipls/adipack.c/adipls/varfrq.n.d.f::varfrq",
+  "adipls/adipack.c/adipls/gravpo.n.d.f::gravpo",
+  "adipls/adipack.c/adipls/adipls.c.d.f::testri",
+  "adipls/adipack.c/adipls/uhx.d.f::rhskdbh",
+  "adipls/adipack.c/adipls/sph.d.f::rhskdbsph",
+  "adipls/adipack.c/adipls/delta1.d.f::delta1",
+  "adipls/adipack.c/adipls/adirhs.c.d.f::adirhs",
+  "adipls/adipack.c/adiajobs/sr/rseta4.c.d.f::rseta4",
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::resexp",
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::stcvzb",
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::tstaml",
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::resdsc",
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::testcg",
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::cont_ccore",
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::cont_rcore",
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::test_mono",
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::rescale_mesh",
+  "adipls/adipack.c/adipls/delta2.d.f::delta2",
+  "adipls/adipack.c/adipls/delta3.d.f::delta3",
+  "adipls/adipack.c/adipls/gm1ker.n.d.f::gm1ker",
+  "adipls/adipack.c/adipls/uhx.d.f::uhx",
+  "adipls/adipack.c/adipls/uhx.d.f::bckdbh",
+  "adipls/adipack.c/adipls/sph.d.f::sph",
+  "adipls/adipack.c/adipls/sph.d.f::bckdbsph",
+  "adipls/adipack.c/gensr/nrk.d.f::nrk",
+  "adipls/adipack.c/adipls/nrkm.d.f::nrkm",
+  "adipls/adipack.c/adipls/nrkm.d.f::nrkme",
+  "adipls/adipack.c/adipls/nrkint.c.d.f::nrkint",
+  "adipls/adipack.c/adipls/nrkint.c.d.f::bcnrk",
+  "adipls/adipack.c/adipls/nrkint.c.d.f::rhsnrm",
+  "adipls/adipack.c/adipls/nrkint.c.d.f::bcnrm",
+  "adipls/adipack.c/gensr/zero.d.f::zero",
+  "adipls/adipack.c/gensr/store.d.f::store",
+  "adipls/adipack.c/gensr/notwin.d.f::notwin",
+  "adipls/adipack.c/gensr/notwni.f::notwni",
+  "adipls/adipack.c/gensr/length.f::length",
+  "adipls/adipack.c/gensr/strcompr.f::strcompr",
+  "adipls/adipack.c/gensr/intgpt.d.f::intgpt",
+  "adipls/adipack.c/gensr/leq.d.f::leqsd",
+  "adipls/adipack.c/adipls/setups_adi.c.d.f::leqdet",
+  "adipls/adipack.c/adipls/setups_adi.c.d.f::setups_adi",
+  "adipls/adipack.c/adipls/anldet.d.f::anldet",
+  "adipls/adipack.c/adipls/trnmod.n.d.f::trnmod",
+  "adipls/adipack.c/adipls/rsnfit.n.d.f::rsnfit",
+  "adipls/adipack.c/adipls/sigscn.c.d.f::signw_pg",
+  "adipls/adipack.c/adipls/rotker.c.d.f::rotker",
+  "adipls/adipack.c/gensr/eiginh.d.f::egenv2",
+  "adipls/adipack.c/gensr/lirt.d.f::lirt",
+  "adipls/adipack.c/adipls/set_rotation.c.d.f::set_rotation",
+  "adipls/adipack.c/adipls/setssm.n.d.f::setssm",
+  "adipls/adipack.c/adipls/nrtssl.d.f::nrtssl",
+  "adipls/adipack.c/adipls/rdfrqr.d.f::rdfrqr",
+  "adipls/adipack.c/adipls/readml.n.d.f::readml",
+  "adipls/adipack.c/gensr/nrk.d.f::nrke",
 ]
 
 [[tests]]
@@ -183,6 +338,7 @@ recipe = "benchmarks/fortran_mesa/adipls_solver_oracles/Makefile"
 precision = "exact"
 routines = [
   "adipls/adipack.c/adipls/setbcs.n.d.f::setbcs",
+  "adipls/adipack.c/adipls/shtint.c.d.f::shtint",
   "adipls/adipack.c/adipls/signew.n.d.f::signew",
   "adipls/adipack.c/adipls/order.d.f::order",
   "adipls/adipack.c/adipls/mchcff.d.f::mchcff",

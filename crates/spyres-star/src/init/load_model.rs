@@ -73,18 +73,42 @@ pub(super) fn load_saved_mod(
     read_mod_str_with_dir(&text, controls, job, Some(case_dir))
 }
 
+/// Clears nuclear energy generation rates and abundance derivatives before
+/// `set_vars` (`reset_epsnuc_vectors`, `star/private/star_utils.f90:1544-1560`).
+fn reset_epsnuc_vectors(model: &mut StarModel) {
+    model.eps_nuc.fill(0.0);
+    model
+        .aux
+        .eps_nuc_categories
+        .fill([0.0; spyres_chem::NUM_CATEGORIES]);
+    model.dxdt_nuc.fill(0.0);
+    model.eps_nuc_neu_total.fill(0.0);
+}
+
+/// Runs `do_brunt_b`, `do_brunt_n2`, and `do_report` scalars while
+/// `doing_finish_load_model = true` (`read_model.f90:184-203`), always
+/// clearing the flag before returning.
+fn finish_load_model_brunt_and_report(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    if model.controls.calculate_brunt_b {
+        crate::hydro::brunt_surf::do_brunt_b(model)?;
+    }
+    if model.controls.calculate_brunt_n2 {
+        crate::hydro::brunt_surf::do_brunt_n2(model)?;
+    }
+    crate::evolve::support::do_report_age(model);
+    crate::io::report::set_phot_info(model);
+    crate::io::report::do_report_entropy(model)
+}
+
 /// `finish_load_model` (`star/private/read_model.f90:69-205`) for a model
 /// read from a `.mod` file (`restart = .false.`).
 ///
 /// Mesh quantities (`set_qs`, `set_m_and_dm`, `set_m_grav_and_grav`,
 /// `set_dm_bar`) come from `sync_mesh_and_pack`, and the scratch/aux vectors
-/// at `read_model.f90:133-145, 157-159` are reset explicitly below before
+/// at `read_model.f90:88, 98, 133-147, 157-159` are reset explicitly before
 /// `set_vars` so both fresh loads and `do_remove_center` start cleanly.
-/// Upstream's `s% total_angular_momentum` (`:170`) and most of `do_report`
-/// (`:198`) are derived quantities that SPYRES evaluates on demand from the
-/// model arrays (`report_utils`); the part of `do_report` that sets stored
-/// state, `star_age = time/secyer` (`star/private/report.f90:215-223`), runs
-/// at the end ([`crate::evolve::support::do_report_age`]).
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] on paths whose callees are not ported
@@ -104,7 +128,9 @@ pub(crate) fn finish_load_model(
         )));
     }
     model.layout = VarLayout::from_controls(model.species, &model.controls);
+    model.brunt_b.fill(0.0);
     model.sync_mesh_and_pack()?;
+    reset_epsnuc_vectors(model);
 
     // `read_model.f90:102-129`.
     if model.controls.rotation_flag {
@@ -186,21 +212,18 @@ pub(crate) fn finish_load_model(
     }
     model.aux.doing_finish_load_model = false;
 
-    // `read_model.f90:184-199`, again with `doing_finish_load_model`, which
-    // nothing in the Brunt-Vaisala update reads.
-    if model.controls.calculate_brunt_b {
-        crate::hydro::brunt_surf::do_brunt_b(model)?;
+    // `read_model.f90:174`.
+    if model.controls.rotation_flag {
+        model.aux.step_hist.total_angular_momentum =
+            Some(crate::hydro::rotation::total_angular_momentum(model));
     }
-    if model.controls.calculate_brunt_n2 {
-        crate::hydro::brunt_surf::do_brunt_n2(model)?;
-    }
-    // `call do_report(s, ierr)` (`read_model.f90:198`), which sets `s% Teff`
-    // in `set_phot_info` (`star/private/report.f90:327`) and converts
-    // `s% entropy` to `k_B/baryon` (`star/private/report.f90:278`).
-    crate::evolve::support::do_report_age(model);
-    crate::io::report::set_phot_info(model);
-    crate::io::report::do_report_entropy(model)?;
-    Ok(())
+
+    // `read_model.f90:184-203`: `doing_finish_load_model = .true.` across
+    // `do_brunt_B`, `do_brunt_N2`, and `do_report`.
+    model.aux.doing_finish_load_model = true;
+    let post_res = finish_load_model_brunt_and_report(model);
+    model.aux.doing_finish_load_model = false;
+    post_res
 }
 
 /// Brings a newly built model into the state the step loop starts from, so
@@ -335,6 +358,54 @@ pub(super) fn do_relax_initial_entropy(
     do_relax_entropy(model, job.max_steps_to_relax_entropy, target, extras)
 }
 
+/// Saved atmosphere controls held across
+/// `setup_for_relax_after_create_pre_ms_model` and
+/// `done_relax_after_create_pre_ms_model` (`star/private/init.f90:1126-1142`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SavedPreMsAtm {
+    pub(crate) atm_option: AtmOption,
+    pub(crate) atm_t_tau_relation: AtmTTauRelation,
+    pub(crate) atm_t_tau_opacity: AtmTTauOpacity,
+    pub(crate) pextra_factor: f64,
+}
+
+/// Saves `atm_option`, `atm_T_tau_relation`, `atm_T_tau_opacity`, and
+/// `Pextra_factor` and switches to the `T_tau`/`Eddington`/`fixed`/`2.0`
+/// pre-MS relaxation atmosphere
+/// (`model_builder::setup_for_relax_after_create_pre_ms_model`,
+/// `star/private/init.f90:1126-1135`).
+pub(crate) fn setup_for_relax_after_create_pre_ms_model(
+    model: &mut StarModel,
+) -> SavedPreMsAtm {
+    let c = &mut model.controls;
+    let saved = SavedPreMsAtm {
+        atm_option: c.atm_option,
+        atm_t_tau_relation: c.atm_t_tau_relation,
+        atm_t_tau_opacity: c.atm_t_tau_opacity,
+        pextra_factor: c.pextra_factor,
+    };
+    c.atm_option = AtmOption::TTau;
+    c.atm_t_tau_relation = AtmTTauRelation::Eddington;
+    c.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
+    c.pextra_factor = 2.0;
+    saved
+}
+
+/// Restores `atm_option`, `atm_T_tau_relation`, `atm_T_tau_opacity`, and
+/// `Pextra_factor` after pre-MS relaxation
+/// (`model_builder::done_relax_after_create_pre_ms_model`,
+/// `star/private/init.f90:1137-1142`).
+pub(crate) fn done_relax_after_create_pre_ms_model(
+    model: &mut StarModel,
+    saved: SavedPreMsAtm,
+) {
+    let c = &mut model.controls;
+    c.atm_option = saved.atm_option;
+    c.atm_t_tau_relation = saved.atm_t_tau_relation;
+    c.atm_t_tau_opacity = saved.atm_t_tau_opacity;
+    c.pextra_factor = saved.pextra_factor;
+}
+
 /// The relaxes `model_builder` applies to a new pre-main-sequence model
 /// (`star/private/init.f90:1077-1109`), with the atmosphere set by
 /// `setup_for_relax_after_create_pre_ms_model` and restored by
@@ -343,17 +414,7 @@ pub(super) fn relax_after_create_pre_ms_model(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    let c = &mut model.controls;
-    let saved_atm = (
-        c.atm_option,
-        c.atm_t_tau_relation,
-        c.atm_t_tau_opacity,
-        c.pextra_factor,
-    );
-    c.atm_option = AtmOption::TTau;
-    c.atm_t_tau_relation = AtmTTauRelation::Eddington;
-    c.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
-    c.pextra_factor = 2.0;
+    let saved_atm = setup_for_relax_after_create_pre_ms_model(model);
 
     // `lg_max_abs_mdot = -1000` picks the default rate by mass
     // (`star/private/init.f90:874`).
@@ -376,12 +437,43 @@ pub(super) fn relax_after_create_pre_ms_model(
         do_relax_to_radiative_core(model, extras)?;
     }
 
-    let c = &mut model.controls;
-    (
-        c.atm_option,
-        c.atm_t_tau_relation,
-        c.atm_t_tau_opacity,
-        c.pextra_factor,
-    ) = saved_atm;
+    done_relax_after_create_pre_ms_model(model, saved_atm);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_and_done_relax_after_create_pre_ms_model_round_trip_atm() {
+        let mut model = StarModel::new(
+            10,
+            vec![1, 2],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        model.controls.atm_option = AtmOption::Table;
+        model.controls.atm_t_tau_relation = AtmTTauRelation::KrishnaSwamy;
+        model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+        model.controls.pextra_factor = 1.25;
+
+        let saved = setup_for_relax_after_create_pre_ms_model(&mut model);
+        assert_eq!(model.controls.atm_option, AtmOption::TTau);
+        assert_eq!(
+            model.controls.atm_t_tau_relation,
+            AtmTTauRelation::Eddington
+        );
+        assert_eq!(model.controls.atm_t_tau_opacity, AtmTTauOpacity::Fixed);
+        assert_eq!(model.controls.pextra_factor, 2.0);
+
+        done_relax_after_create_pre_ms_model(&mut model, saved);
+        assert_eq!(model.controls.atm_option, AtmOption::Table);
+        assert_eq!(
+            model.controls.atm_t_tau_relation,
+            AtmTTauRelation::KrishnaSwamy
+        );
+        assert_eq!(model.controls.atm_t_tau_opacity, AtmTTauOpacity::Iterated);
+        assert_eq!(model.controls.pextra_factor, 1.25);
+    }
 }

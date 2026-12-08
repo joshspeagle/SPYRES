@@ -3,4 +3,5 @@
 
 pub mod columns;
 pub mod eval;
+pub mod query;
 pub mod writer;

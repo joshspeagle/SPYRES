@@ -6,9 +6,10 @@
 
 use crate::access::{
     get_ad, get_ad_split, get_ad_val, get_arr, get_cell, get_cell_bool,
-    get_stride, get_stride_t, real, set_ad, set_ad_split, set_ad_val, set_arr,
-    set_bool, set_cell, set_cell_bool, set_f64, set_int, set_stride,
-    set_stride_t, to_i64, AdVisitor,
+    get_cell_int, get_dv_dt_index, get_index, get_mixing_code, get_stride,
+    get_stride_t, real, set_ad, set_ad_split, set_ad_val, set_arr, set_bool,
+    set_cell, set_cell_bool, set_cell_int, set_dv_dt_index, set_f64, set_index,
+    set_int, set_mixing_code, set_stride, set_stride_t, to_i64, AdVisitor,
 };
 use crate::{FieldMap, POISON};
 use spyres_replay::record::Value;
@@ -144,6 +145,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); get_cell(&m.cv[..], k) },
     },
     FieldMap {
+        mesa: "Cv_for_partials",
+        rust: "aux.cv_for_partials",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.cv_for_partials[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.cv_for_partials[..], k) },
+    },
+    FieldMap {
         mesa: "d_dxdt_nuc_dx",
         rust: "d_dxdt_nuc_dx^T",
         how: "transposed",
@@ -163,6 +171,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "renamed",
         set: |m, k, v| { let _ = k; set_arr(&mut m.eos_d_dlnt[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_arr(&m.eos_d_dlnt[..], k) },
+    },
+    FieldMap {
+        mesa: "d_eos_dxa",
+        rust: "aux.d_eos_dxa",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_stride(&mut m.aux.d_eos_dxa, m.nz, k, v) },
+        get: |m, k, n| { let _ = (k, n); get_stride(&m.aux.d_eos_dxa[..], k, n) },
     },
     FieldMap {
         mesa: "d_eps_grav_dx",
@@ -228,11 +243,39 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); Value::Real(m.eos_res[k][11]) },
     },
     FieldMap {
+        mesa: "dE_dRho_for_partials",
+        rust: "aux.de_drho_for_partials",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.de_drho_for_partials[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.de_drho_for_partials[..], k) },
+    },
+    FieldMap {
+        mesa: "dedt",
+        rust: "aux.dedt",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dedt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dedt[..], k) },
+    },
+    FieldMap {
         mesa: "dedt_eqn_r_scale",
         rust: "controls.dedt_eqn_r_scale",
         how: "name",
         set: |m, k, v| { let _ = k; set_f64(&mut m.controls.dedt_eqn_r_scale, v) },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dedt_eqn_r_scale) },
+    },
+    FieldMap {
+        mesa: "dkedt",
+        rust: "aux.dkedt",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dkedt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dkedt[..], k) },
+    },
+    FieldMap {
+        mesa: "dL_dm",
+        rust: "aux.dl_dm",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dl_dm[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dl_dm[..], k) },
     },
     FieldMap {
         mesa: "dlnddt_RTI_diffusion_factor",
@@ -354,6 +397,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.aux.doing_relax) },
     },
     FieldMap {
+        mesa: "dpedt",
+        rust: "aux.dpedt",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dpedt[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dpedt[..], k) },
+    },
+    FieldMap {
         mesa: "dq",
         rust: "dq",
         how: "name",
@@ -366,6 +416,20 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_f64(&mut m.controls.drag_coefficient, v) },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.drag_coefficient) },
+    },
+    FieldMap {
+        mesa: "dS_dRho_for_partials",
+        rust: "aux.ds_drho_for_partials",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.ds_drho_for_partials[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.ds_drho_for_partials[..], k) },
+    },
+    FieldMap {
+        mesa: "dS_dT_for_partials",
+        rust: "aux.ds_dt_for_partials",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.ds_dt_for_partials[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.ds_dt_for_partials[..], k) },
     },
     FieldMap {
         mesa: "dt",
@@ -389,11 +453,25 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.dudt_rti_diffusion_factor) },
     },
     FieldMap {
+        mesa: "dvc_dt_TDC",
+        rust: "aux.mixing.dvc_dt_tdc",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.dvc_dt_tdc[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.dvc_dt_tdc[..], k) },
+    },
+    FieldMap {
         mesa: "dvdt_drag",
         rust: "aux.dvdt_drag",
         how: "name",
         set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dvdt_drag[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dvdt_drag[..], k) },
+    },
+    FieldMap {
+        mesa: "dwork_dm",
+        rust: "aux.dwork_dm",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.dwork_dm[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.dwork_dm[..], k) },
     },
     FieldMap {
         mesa: "dxdt_nuc",
@@ -450,6 +528,20 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_cell(&mut m.energy[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_cell(&m.energy[..], k) },
+    },
+    FieldMap {
+        mesa: "energy_others",
+        rust: "aux.energy_others",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.energy_others[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.energy_others[..], k) },
+    },
+    FieldMap {
+        mesa: "energy_sources",
+        rust: "aux.energy_sources",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.energy_sources[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.energy_sources[..], k) },
     },
     FieldMap {
         mesa: "energy_start",
@@ -527,6 +619,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_ad(&mut m.eps_grav_ad[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_ad(&m.eps_grav_ad[..], k) },
+    },
+    FieldMap {
+        mesa: "eps_grav_composition_term",
+        rust: "aux.eps_grav_composition_term",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.eps_grav_composition_term[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.eps_grav_composition_term[..], k) },
     },
     FieldMap {
         mesa: "eps_grav_factor",
@@ -632,6 +731,20 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "renamed",
         set: |m, k, v| { let _ = k; set_cell_bool(&mut m.aux.fixed_gradr_sticky[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_cell_bool(&m.aux.fixed_gradr_sticky[..], k) },
+    },
+    FieldMap {
+        mesa: "flux_limit_lambda",
+        rust: "aux.flux_limit_lambda",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.flux_limit_lambda[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.flux_limit_lambda[..], k) },
+    },
+    FieldMap {
+        mesa: "flux_limit_R",
+        rust: "aux.flux_limit_r",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.flux_limit_r[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.flux_limit_r[..], k) },
     },
     FieldMap {
         mesa: "fp_rot",
@@ -861,57 +974,57 @@ pub static FIELD_MAP: &[FieldMap] = &[
         mesa: "i_dlnd_dt",
         rust: "layout.i_dlnd_dt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_dlnd_dt, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_dlnd_dt)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_dlnd_dt, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_dlnd_dt) },
     },
     FieldMap {
         mesa: "i_dlnE_dt",
         rust: "layout.i_dlne_dt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_dlne_dt, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_dlne_dt)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_dlne_dt, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_dlne_dt) },
     },
     FieldMap {
         mesa: "i_dv_dt",
         rust: "layout.i_dv_dt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_dv_dt, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_dv_dt)) },
+        set: |m, k, v| { let _ = k; set_dv_dt_index(&mut m.layout.i_dv_dt, v) },
+        get: |m, k, n| { let _ = (k, n); get_dv_dt_index(m.layout.i_dv_dt, m.layout.i_u) },
     },
     FieldMap {
         mesa: "i_equL",
         rust: "layout.i_equ_l",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_equ_l, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_equ_l)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_equ_l, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_equ_l) },
     },
     FieldMap {
         mesa: "i_lnd",
         rust: "layout.i_lnd",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lnd, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lnd)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_lnd, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_lnd) },
     },
     FieldMap {
         mesa: "i_lnR",
         rust: "layout.i_lnr",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lnr, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lnr)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_lnr, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_lnr) },
     },
     FieldMap {
         mesa: "i_lnT",
         rust: "layout.i_lnt",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lnt, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lnt)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_lnt, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_lnt) },
     },
     FieldMap {
         mesa: "i_lum",
         rust: "layout.i_lum",
         how: "name",
-        set: |m, k, v| { let _ = k; set_int(&mut m.layout.i_lum, v) },
-        get: |m, k, n| { let _ = (k, n); Value::Int(to_i64(m.layout.i_lum)) },
+        set: |m, k, v| { let _ = k; set_index(&mut m.layout.i_lum, v) },
+        get: |m, k, n| { let _ = (k, n); get_index(m.layout.i_lum) },
     },
     FieldMap {
         mesa: "include_composition_in_eps_grav",
@@ -989,6 +1102,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_f64(&mut m.controls.l_theta_for_velocity_time_centering, v) },
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.l_theta_for_velocity_time_centering) },
+    },
+    FieldMap {
+        mesa: "Lambda_ad",
+        rust: "aux.mixing.lambda_ad",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_ad(&mut m.aux.mixing.lambda_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.aux.mixing.lambda_ad[..], k) },
     },
     FieldMap {
         mesa: "latent_ddlnRho",
@@ -1250,6 +1370,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); Value::Real(m.controls.mixing_length_alpha) },
     },
     FieldMap {
+        mesa: "mixing_type",
+        rust: "mixing_type#code",
+        how: "code",
+        set: |m, k, v| { let _ = k; set_mixing_code(&mut m.mixing_type[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_mixing_code(&m.mixing_type[..], k) },
+    },
+    FieldMap {
         mesa: "mlt_cdc",
         rust: "mlt_cdc",
         how: "name",
@@ -1304,6 +1431,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_cell(&mut m.aux.mixing.mlt_mixing_length[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.mlt_mixing_length[..], k) },
+    },
+    FieldMap {
+        mesa: "mlt_mixing_type",
+        rust: "aux.mixing.mlt_mixing_type#code",
+        how: "code",
+        set: |m, k, v| { let _ = k; set_mixing_code(&mut m.aux.mixing.mlt_mixing_type[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_mixing_code(&m.aux.mixing.mlt_mixing_type[..], k) },
     },
     FieldMap {
         mesa: "mlt_Pturb_factor",
@@ -1549,6 +1683,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_cell(&mut m.q[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_cell(&m.q[..], k) },
+    },
+    FieldMap {
+        mesa: "QQ",
+        rust: "aux.qq",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.qq[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.qq[..], k) },
     },
     FieldMap {
         mesa: "r",
@@ -1808,6 +1949,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_bool(&mut m.controls.tdc_include_eturb_in_energy_equation, v) },
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.tdc_include_eturb_in_energy_equation) },
+    },
+    FieldMap {
+        mesa: "tdc_num_iters",
+        rust: "aux.mixing.tdc_num_iters",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell_int(&mut m.aux.mixing.tdc_num_iters[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell_int(&m.aux.mixing.tdc_num_iters[..], k) },
     },
     FieldMap {
         mesa: "thermohaline_coeff",
@@ -2097,6 +2245,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.mixing.y_face[..], k) },
     },
     FieldMap {
+        mesa: "Y_face_ad",
+        rust: "aux.mixing.y_face_ad",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_ad(&mut m.aux.mixing.y_face_ad[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.aux.mixing.y_face_ad[..], k) },
+    },
+    FieldMap {
         mesa: "ye",
         rust: "ye",
         how: "name",
@@ -2138,38 +2293,22 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("Chi", "no Rust field of this name"),
     ("Chi_ad", "no Rust field of this name"),
     ("csound_face", "no Rust field of this name"),
-    ("Cv_for_partials", "not stored per cell (SPYRES keeps d lnE/d lnT in ln_e_ad, a different quantity)"),
     ("d_dxdt_mix_dx00", "not stored; formed from sig inside do1_chem_eqns (hydro/eqns.rs)"),
     ("d_dxdt_mix_dxm1", "not stored; formed from sig inside do1_chem_eqns (hydro/eqns.rs)"),
     ("d_dxdt_mix_dxp1", "not stored; formed from sig inside do1_chem_eqns (hydro/eqns.rs)"),
     ("d_dxdt_nuc_dRho", "SPYRES stores d_dxdt_nuc_dlnd (times rho, micro/net.rs); the chem binding converts"),
     ("d_dxdt_nuc_dT", "SPYRES stores d_dxdt_nuc_dlnt (times T, micro/net.rs); the chem binding converts"),
-    ("d_eos_dxa", "not stored (SPYRES keeps only the derived dlnE/dlnPeos_dxa_for_partials)"),
     ("d_vc_dv", "no Rust field of this name"),
     ("dblk", "no Rust field of this name"),
-    ("dE_dRho_for_partials", "not stored per cell (SPYRES keeps d lnE/d lnd in ln_e_ad, a different quantity)"),
-    ("dedt", "no Rust field of this name"),
     ("detrbdt", "no Rust field of this name"),
-    ("dkedt", "no Rust field of this name"),
-    ("dL_dm", "no Rust field of this name"),
     ("dominant_iso_for_thermohaline", "no Rust field of this name"),
-    ("dpedt", "no Rust field of this name"),
-    ("dS_dRho_for_partials", "not stored per cell (SPYRES keeps d lnS/d lnd in ln_s_ad, a different quantity)"),
-    ("dS_dT_for_partials", "not stored per cell (SPYRES keeps d lnS/d lnT in ln_s_ad, a different quantity)"),
-    ("dvc_dt_TDC", "no Rust field of this name"),
-    ("dwork_dm", "no Rust field of this name"),
     ("dxdt_mix", "not stored; SPYRES forms the mixing rate from sig and xa inside do1_chem_eqns (hydro/eqns.rs)"),
-    ("energy_others", "no Rust field of this name"),
-    ("energy_sources", "no Rust field of this name"),
     ("eos_handle", "handle; the EOS configuration comes from the CONFIG EOS record"),
-    ("eps_grav_composition_term", "no Rust field of this name"),
     ("eps_grav_form_for_energy_eqn", "no Rust field of this name"),
     ("Eq", "no Rust field of this name"),
     ("equ", "no Rust field of this name"),
     ("extra_pressure", "no Rust field of this name"),
     ("fix_Pgas", "no control; star_do_eos_for_cell has no fix_Pgas branch"),
-    ("flux_limit_lambda", "no Rust field of this name"),
-    ("flux_limit_R", "no Rust field of this name"),
     ("i_dlnR_dt", "no Rust field of this name"),
     ("i_du_dt", "no Rust field of this name"),
     ("i_Hp", "no Rust field of this name"),
@@ -2181,13 +2320,10 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("id", "star handle id"),
     ("include_mlt_in_velocity_time_centering", "no Rust field of this name"),
     ("include_mlt_Pturb_in_thermodynamic_gradients", "no Rust field of this name"),
-    ("Lambda_ad", "no Rust field of this name"),
     ("lblk", "no Rust field of this name"),
     ("m_grav_start", "no Rust field of this name"),
     ("mass_correction_start", "no Rust field of this name"),
-    ("mixing_type", "no Rust field of this name"),
     ("mlt_Gamma_ad", "no Rust field of this name"),
-    ("mlt_mixing_type", "no Rust field of this name"),
     ("MLT_option", "no Rust field of this name"),
     ("net_iso", "no Rust field of this name"),
     ("Peos_face_start", "no Rust field of this name"),
@@ -2196,7 +2332,6 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("Pvsc_zsh", "no Rust field of this name"),
     ("q_for_v_drag_full_off", "no Rust field of this name"),
     ("q_for_v_drag_full_on", "no Rust field of this name"),
-    ("QQ", "not stored per cell"),
     ("retry_message", "no Rust field of this name"),
     ("RSP2_alfap", "no Rust field of this name"),
     ("RSP2_Lsurf_factor", "no Rust field of this name"),
@@ -2214,7 +2349,6 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation", "no Rust field of this name"),
     ("TDC_hydro_use_mass_interp_face_values", "no Rust field of this name"),
     ("TDC_num_innermost_cells_forced_nonturbulent", "type mismatch with controls.mix_wind.tdc_num_innermost_cells_forced_nonturbulent"),
-    ("tdc_num_iters", "no Rust field of this name"),
     ("TDC_num_outermost_cells_forced_nonturbulent", "type mismatch with controls.mix_wind.tdc_num_outermost_cells_forced_nonturbulent"),
     ("TDC_use_density_form_for_eddy_viscosity", "no Rust field of this name"),
     ("thermohaline_option", "no Rust field of this name"),
@@ -2231,7 +2365,6 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("w", "no Rust field of this name"),
     ("x_scale", "no Rust field of this name"),
     ("xh_old", "no Rust field of this name"),
-    ("Y_face_ad", "no Rust field of this name"),
 ];
 
 /// Fills every `f64` storage reachable from `StarModel` with [`POISON`].
@@ -2260,7 +2393,9 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.crystal_core_boundary_mass = POISON;
     m.aux.csound_start.fill(POISON);
     m.aux.cumulative_energy_error = POISON;
+    m.aux.cv_for_partials.fill(POISON);
     m.aux.cv_start.fill(POISON);
+    m.aux.d_eos_dxa.fill(POISON);
     m.aux.d_eps_grav_dx.fill(POISON);
     m.aux.d_extra_heat_dlnd.fill(POISON);
     m.aux.d_extra_heat_dlnt.fill(POISON);
@@ -2275,17 +2410,25 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.d_ft_rot_dlnr.fill(POISON);
     m.aux.d_ft_rot_dw_div_wc.fill(POISON);
     m.aux.d_i_rot_dlnr.fill(POISON);
+    m.aux.de_drho_for_partials.fill(POISON);
     m.aux.de_drho_start.fill(POISON);
+    m.aux.dedt.fill(POISON);
     m.aux.dedt_rti.fill(POISON);
     m.aux.diffusion_d_self.fill(POISON);
     m.aux.diffusion_dx.fill(POISON);
+    m.aux.dkedt.fill(POISON);
+    m.aux.dl_dm.fill(POISON);
     m.aux.dln_e_dxa_for_partials.fill(POISON);
     m.aux.dln_peos_dxa_for_partials.fill(POISON);
     m.aux.dpdr_drhodr_info.fill(POISON);
     m.aux.dpdr_info.fill(POISON);
+    m.aux.dpedt.fill(POISON);
     m.aux.drhodr_info.fill(POISON);
+    m.aux.ds_drho_for_partials.fill(POISON);
+    m.aux.ds_dt_for_partials.fill(POISON);
     m.aux.dudt_rti.fill(POISON);
     m.aux.dvdt_drag.fill(POISON);
+    m.aux.dwork_dm.fill(POISON);
     m.aux.dxh_alpha_rti.fill(POISON);
     m.aux.dxh_lnd.fill(POISON);
     m.aux.dxh_lnr.fill(POISON);
@@ -2294,8 +2437,11 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.dxh_v.fill(POISON);
     m.aux.e_field.fill(POISON);
     m.aux.edv.fill(POISON);
+    m.aux.energy_others.fill(POISON);
+    m.aux.energy_sources.fill(POISON);
     m.aux.eos_frac_pc.fill(POISON);
     m.aux.eps_diffusion.fill(POISON);
+    m.aux.eps_grav_composition_term.fill(POISON);
     m.aux.eps_mdot_old.fill(POISON);
     for x in &mut m.aux.eps_nuc_categories {
         x.fill(POISON);
@@ -2321,6 +2467,8 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.extra_jdot.fill(POISON);
     m.aux.extra_omegadot.fill(POISON);
     m.aux.fdotv_drag_energy.fill(POISON);
+    m.aux.flux_limit_lambda.fill(POISON);
+    m.aux.flux_limit_r.fill(POISON);
     m.aux.fp_rot.fill(POISON);
     m.aux.ft_rot.fill(POISON);
     m.aux.g_field_element_diffusion.fill(POISON);
@@ -2352,6 +2500,7 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.mixing.cz_bot_mass.fill(POISON);
     m.aux.mixing.cz_top_mass.fill(POISON);
     m.aux.mixing.d_mix_non_rotation.fill(POISON);
+    m.aux.mixing.dvc_dt_tdc.fill(POISON);
     m.aux.mixing.grada_face.fill(POISON);
     for x in &mut m.aux.mixing.grada_face_ad {
         x.val = POISON;
@@ -2366,6 +2515,10 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.mixing.gradt_excess_min_beta = POISON;
     m.aux.mixing.gradt_sub_grada.fill(POISON);
     m.aux.mixing.l_conv.fill(POISON);
+    for x in &mut m.aux.mixing.lambda_ad {
+        x.val = POISON;
+        x.d1.fill(POISON);
+    }
     m.aux.mixing.mix_bdy_q.fill(POISON);
     m.aux.mixing.mlt_gradt.fill(POISON);
     m.aux.mixing.mlt_mixing_length.fill(POISON);
@@ -2374,6 +2527,10 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.mixing.superad_reduction_factor.fill(POISON);
     m.aux.mixing.unsmoothed_brunt_b.fill(POISON);
     m.aux.mixing.y_face.fill(POISON);
+    for x in &mut m.aux.mixing.y_face_ad {
+        x.val = POISON;
+        x.d1.fill(POISON);
+    }
     m.aux.mlt_vc_old.fill(POISON);
     m.aux.non_epsnuc_energy_change_from_split_burn = POISON;
     for x in &mut m.aux.nonnucneu_channels {
@@ -2388,6 +2545,7 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.p_face_start.fill(POISON);
     m.aux.phase_sep_mixing_mass = POISON;
     m.aux.pvsc_start.fill(POISON);
+    m.aux.qq.fill(POISON);
     m.aux.r_start.fill(POISON);
     m.aux.rho_start.fill(POISON);
     m.aux.rmid_start.fill(POISON);
@@ -2506,6 +2664,7 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.st_start.prev_mesh_d_st_start.fill(POISON);
     m.aux.st_start.prev_mesh_dq.fill(POISON);
     m.aux.st_start.prev_mesh_nu_st_start.fill(POISON);
+    m.aux.step_hist.astero_revised_max_yr_dt = POISON;
     m.aux.step_hist.cumulative_energy_error_old = POISON;
     m.aux.step_hist.cumulative_extra_heating = POISON;
     m.aux.step_hist.dt_next_unclipped = POISON;
@@ -2514,6 +2673,9 @@ pub fn poison_all(m: &mut StarModel) {
         .energy_change_from_do_adjust_mass_and_calculate_eps_mdot = POISON;
     m.aux.step_hist.error_in_energy_conservation = POISON;
     m.aux.step_hist.explicit_mstar_dot = POISON;
+    m.aux.step_hist.force_opacity_factor = POISON;
+    m.aux.step_hist.force_tau_factor = POISON;
+    m.aux.step_hist.force_tsurf_factor = POISON;
     m.aux.step_hist.l_phot = POISON;
     m.aux.step_hist.l_phot_old = POISON;
     m.aux.step_hist.l_surf_old = POISON;
@@ -3796,7 +3958,9 @@ pub fn visit_reals(
         "aux.cumulative_energy_error",
         std::slice::from_ref(&m.aux.cumulative_energy_error),
     );
+    f("aux.cv_for_partials", &m.aux.cv_for_partials);
     f("aux.cv_start", &m.aux.cv_start);
+    f("aux.d_eos_dxa", &m.aux.d_eos_dxa);
     f("aux.d_eps_grav_dx", &m.aux.d_eps_grav_dx);
     f("aux.d_extra_heat_dlnd", &m.aux.d_extra_heat_dlnd);
     f("aux.d_extra_heat_dlnt", &m.aux.d_extra_heat_dlnt);
@@ -3820,10 +3984,14 @@ pub fn visit_reals(
     f("aux.d_ft_rot_dlnr", &m.aux.d_ft_rot_dlnr);
     f("aux.d_ft_rot_dw_div_wc", &m.aux.d_ft_rot_dw_div_wc);
     f("aux.d_i_rot_dlnr", &m.aux.d_i_rot_dlnr);
+    f("aux.de_drho_for_partials", &m.aux.de_drho_for_partials);
     f("aux.de_drho_start", &m.aux.de_drho_start);
+    f("aux.dedt", &m.aux.dedt);
     f("aux.dedt_rti", &m.aux.dedt_rti);
     f("aux.diffusion_d_self", &m.aux.diffusion_d_self);
     f("aux.diffusion_dx", &m.aux.diffusion_dx);
+    f("aux.dkedt", &m.aux.dkedt);
+    f("aux.dl_dm", &m.aux.dl_dm);
     f("aux.dln_e_dxa_for_partials", &m.aux.dln_e_dxa_for_partials);
     f(
         "aux.dln_peos_dxa_for_partials",
@@ -3831,9 +3999,13 @@ pub fn visit_reals(
     );
     f("aux.dpdr_drhodr_info", &m.aux.dpdr_drhodr_info);
     f("aux.dpdr_info", &m.aux.dpdr_info);
+    f("aux.dpedt", &m.aux.dpedt);
     f("aux.drhodr_info", &m.aux.drhodr_info);
+    f("aux.ds_drho_for_partials", &m.aux.ds_drho_for_partials);
+    f("aux.ds_dt_for_partials", &m.aux.ds_dt_for_partials);
     f("aux.dudt_rti", &m.aux.dudt_rti);
     f("aux.dvdt_drag", &m.aux.dvdt_drag);
+    f("aux.dwork_dm", &m.aux.dwork_dm);
     f("aux.dxh_alpha_rti", &m.aux.dxh_alpha_rti);
     f("aux.dxh_lnd", &m.aux.dxh_lnd);
     f("aux.dxh_lnr", &m.aux.dxh_lnr);
@@ -3842,8 +4014,14 @@ pub fn visit_reals(
     f("aux.dxh_v", &m.aux.dxh_v);
     f("aux.e_field", &m.aux.e_field);
     f("aux.edv", &m.aux.edv);
+    f("aux.energy_others", &m.aux.energy_others);
+    f("aux.energy_sources", &m.aux.energy_sources);
     f("aux.eos_frac_pc", &m.aux.eos_frac_pc);
     f("aux.eps_diffusion", &m.aux.eps_diffusion);
+    f(
+        "aux.eps_grav_composition_term",
+        &m.aux.eps_grav_composition_term,
+    );
     f("aux.eps_mdot_old", &m.aux.eps_mdot_old);
     f(
         "aux.eps_nuc_categories",
@@ -3868,6 +4046,8 @@ pub fn visit_reals(
     f("aux.extra_jdot", &m.aux.extra_jdot);
     f("aux.extra_omegadot", &m.aux.extra_omegadot);
     f("aux.fdotv_drag_energy", &m.aux.fdotv_drag_energy);
+    f("aux.flux_limit_lambda", &m.aux.flux_limit_lambda);
+    f("aux.flux_limit_r", &m.aux.flux_limit_r);
     f("aux.fp_rot", &m.aux.fp_rot);
     f("aux.ft_rot", &m.aux.ft_rot);
     f(
@@ -3924,6 +4104,7 @@ pub fn visit_reals(
         "aux.mixing.d_mix_non_rotation",
         &m.aux.mixing.d_mix_non_rotation,
     );
+    f("aux.mixing.dvc_dt_tdc", &m.aux.mixing.dvc_dt_tdc);
     f("aux.mixing.grada_face", &m.aux.mixing.grada_face);
     for (i, x) in m.aux.mixing.grada_face_ad.iter().enumerate() {
         f_ad("aux.mixing.grada_face_ad", i, x.val, &x.d1);
@@ -3955,6 +4136,9 @@ pub fn visit_reals(
     );
     f("aux.mixing.gradt_sub_grada", &m.aux.mixing.gradt_sub_grada);
     f("aux.mixing.l_conv", &m.aux.mixing.l_conv);
+    for (i, x) in m.aux.mixing.lambda_ad.iter().enumerate() {
+        f_ad("aux.mixing.lambda_ad", i, x.val, &x.d1);
+    }
     f("aux.mixing.mix_bdy_q", &m.aux.mixing.mix_bdy_q);
     f("aux.mixing.mlt_gradt", &m.aux.mixing.mlt_gradt);
     f(
@@ -3975,6 +4159,9 @@ pub fn visit_reals(
         &m.aux.mixing.unsmoothed_brunt_b,
     );
     f("aux.mixing.y_face", &m.aux.mixing.y_face);
+    for (i, x) in m.aux.mixing.y_face_ad.iter().enumerate() {
+        f_ad("aux.mixing.y_face_ad", i, x.val, &x.d1);
+    }
     f("aux.mlt_vc_old", &m.aux.mlt_vc_old);
     f(
         "aux.non_epsnuc_energy_change_from_split_burn",
@@ -3998,6 +4185,7 @@ pub fn visit_reals(
         std::slice::from_ref(&m.aux.phase_sep_mixing_mass),
     );
     f("aux.pvsc_start", &m.aux.pvsc_start);
+    f("aux.qq", &m.aux.qq);
     f("aux.r_start", &m.aux.r_start);
     f("aux.rho_start", &m.aux.rho_start);
     f("aux.rmid_start", &m.aux.rmid_start);
@@ -4165,6 +4353,10 @@ pub fn visit_reals(
         &m.aux.st_start.prev_mesh_nu_st_start,
     );
     f(
+        "aux.step_hist.astero_revised_max_yr_dt",
+        std::slice::from_ref(&m.aux.step_hist.astero_revised_max_yr_dt),
+    );
+    f(
         "aux.step_hist.cumulative_energy_error_old",
         std::slice::from_ref(&m.aux.step_hist.cumulative_energy_error_old),
     );
@@ -4184,6 +4376,18 @@ pub fn visit_reals(
     f(
         "aux.step_hist.explicit_mstar_dot",
         std::slice::from_ref(&m.aux.step_hist.explicit_mstar_dot),
+    );
+    f(
+        "aux.step_hist.force_opacity_factor",
+        std::slice::from_ref(&m.aux.step_hist.force_opacity_factor),
+    );
+    f(
+        "aux.step_hist.force_tau_factor",
+        std::slice::from_ref(&m.aux.step_hist.force_tau_factor),
+    );
+    f(
+        "aux.step_hist.force_tsurf_factor",
+        std::slice::from_ref(&m.aux.step_hist.force_tsurf_factor),
     );
     f(
         "aux.step_hist.l_phot",
@@ -8561,7 +8765,9 @@ pub fn visit_reals_mut(
         "aux.cumulative_energy_error",
         std::slice::from_mut(&mut m.aux.cumulative_energy_error),
     );
+    f("aux.cv_for_partials", &mut m.aux.cv_for_partials[..]);
     f("aux.cv_start", &mut m.aux.cv_start[..]);
+    f("aux.d_eos_dxa", &mut m.aux.d_eos_dxa[..]);
     f("aux.d_eps_grav_dx", &mut m.aux.d_eps_grav_dx[..]);
     f("aux.d_extra_heat_dlnd", &mut m.aux.d_extra_heat_dlnd[..]);
     f("aux.d_extra_heat_dlnt", &mut m.aux.d_extra_heat_dlnt[..]);
@@ -8594,10 +8800,17 @@ pub fn visit_reals_mut(
     f("aux.d_ft_rot_dlnr", &mut m.aux.d_ft_rot_dlnr[..]);
     f("aux.d_ft_rot_dw_div_wc", &mut m.aux.d_ft_rot_dw_div_wc[..]);
     f("aux.d_i_rot_dlnr", &mut m.aux.d_i_rot_dlnr[..]);
+    f(
+        "aux.de_drho_for_partials",
+        &mut m.aux.de_drho_for_partials[..],
+    );
     f("aux.de_drho_start", &mut m.aux.de_drho_start[..]);
+    f("aux.dedt", &mut m.aux.dedt[..]);
     f("aux.dedt_rti", &mut m.aux.dedt_rti[..]);
     f("aux.diffusion_d_self", &mut m.aux.diffusion_d_self[..]);
     f("aux.diffusion_dx", &mut m.aux.diffusion_dx[..]);
+    f("aux.dkedt", &mut m.aux.dkedt[..]);
+    f("aux.dl_dm", &mut m.aux.dl_dm[..]);
     f(
         "aux.dln_e_dxa_for_partials",
         &mut m.aux.dln_e_dxa_for_partials[..],
@@ -8608,9 +8821,16 @@ pub fn visit_reals_mut(
     );
     f("aux.dpdr_drhodr_info", &mut m.aux.dpdr_drhodr_info[..]);
     f("aux.dpdr_info", &mut m.aux.dpdr_info[..]);
+    f("aux.dpedt", &mut m.aux.dpedt[..]);
     f("aux.drhodr_info", &mut m.aux.drhodr_info[..]);
+    f(
+        "aux.ds_drho_for_partials",
+        &mut m.aux.ds_drho_for_partials[..],
+    );
+    f("aux.ds_dt_for_partials", &mut m.aux.ds_dt_for_partials[..]);
     f("aux.dudt_rti", &mut m.aux.dudt_rti[..]);
     f("aux.dvdt_drag", &mut m.aux.dvdt_drag[..]);
+    f("aux.dwork_dm", &mut m.aux.dwork_dm[..]);
     f("aux.dxh_alpha_rti", &mut m.aux.dxh_alpha_rti[..]);
     f("aux.dxh_lnd", &mut m.aux.dxh_lnd[..]);
     f("aux.dxh_lnr", &mut m.aux.dxh_lnr[..]);
@@ -8619,8 +8839,14 @@ pub fn visit_reals_mut(
     f("aux.dxh_v", &mut m.aux.dxh_v[..]);
     f("aux.e_field", &mut m.aux.e_field[..]);
     f("aux.edv", &mut m.aux.edv[..]);
+    f("aux.energy_others", &mut m.aux.energy_others[..]);
+    f("aux.energy_sources", &mut m.aux.energy_sources[..]);
     f("aux.eos_frac_pc", &mut m.aux.eos_frac_pc[..]);
     f("aux.eps_diffusion", &mut m.aux.eps_diffusion[..]);
+    f(
+        "aux.eps_grav_composition_term",
+        &mut m.aux.eps_grav_composition_term[..],
+    );
     f("aux.eps_mdot_old", &mut m.aux.eps_mdot_old[..]);
     f(
         "aux.eps_nuc_categories",
@@ -8651,6 +8877,8 @@ pub fn visit_reals_mut(
     f("aux.extra_jdot", &mut m.aux.extra_jdot[..]);
     f("aux.extra_omegadot", &mut m.aux.extra_omegadot[..]);
     f("aux.fdotv_drag_energy", &mut m.aux.fdotv_drag_energy[..]);
+    f("aux.flux_limit_lambda", &mut m.aux.flux_limit_lambda[..]);
+    f("aux.flux_limit_r", &mut m.aux.flux_limit_r[..]);
     f("aux.fp_rot", &mut m.aux.fp_rot[..]);
     f("aux.ft_rot", &mut m.aux.ft_rot[..]);
     f(
@@ -8710,6 +8938,7 @@ pub fn visit_reals_mut(
         "aux.mixing.d_mix_non_rotation",
         &mut m.aux.mixing.d_mix_non_rotation[..],
     );
+    f("aux.mixing.dvc_dt_tdc", &mut m.aux.mixing.dvc_dt_tdc[..]);
     f("aux.mixing.grada_face", &mut m.aux.mixing.grada_face[..]);
     for x in &mut m.aux.mixing.grada_face_ad {
         f_ad("aux.mixing.grada_face_ad", x);
@@ -8747,6 +8976,9 @@ pub fn visit_reals_mut(
         &mut m.aux.mixing.gradt_sub_grada[..],
     );
     f("aux.mixing.l_conv", &mut m.aux.mixing.l_conv[..]);
+    for x in &mut m.aux.mixing.lambda_ad {
+        f_ad("aux.mixing.lambda_ad", x);
+    }
     f("aux.mixing.mix_bdy_q", &mut m.aux.mixing.mix_bdy_q[..]);
     f("aux.mixing.mlt_gradt", &mut m.aux.mixing.mlt_gradt[..]);
     f(
@@ -8767,6 +8999,9 @@ pub fn visit_reals_mut(
         &mut m.aux.mixing.unsmoothed_brunt_b[..],
     );
     f("aux.mixing.y_face", &mut m.aux.mixing.y_face[..]);
+    for x in &mut m.aux.mixing.y_face_ad {
+        f_ad("aux.mixing.y_face_ad", x);
+    }
     f("aux.mlt_vc_old", &mut m.aux.mlt_vc_old[..]);
     f(
         "aux.non_epsnuc_energy_change_from_split_burn",
@@ -8792,6 +9027,7 @@ pub fn visit_reals_mut(
         std::slice::from_mut(&mut m.aux.phase_sep_mixing_mass),
     );
     f("aux.pvsc_start", &mut m.aux.pvsc_start[..]);
+    f("aux.qq", &mut m.aux.qq[..]);
     f("aux.r_start", &mut m.aux.r_start[..]);
     f("aux.rho_start", &mut m.aux.rho_start[..]);
     f("aux.rmid_start", &mut m.aux.rmid_start[..]);
@@ -9004,6 +9240,10 @@ pub fn visit_reals_mut(
         &mut m.aux.st_start.prev_mesh_nu_st_start[..],
     );
     f(
+        "aux.step_hist.astero_revised_max_yr_dt",
+        std::slice::from_mut(&mut m.aux.step_hist.astero_revised_max_yr_dt),
+    );
+    f(
         "aux.step_hist.cumulative_energy_error_old",
         std::slice::from_mut(&mut m.aux.step_hist.cumulative_energy_error_old),
     );
@@ -9023,6 +9263,18 @@ pub fn visit_reals_mut(
     f(
         "aux.step_hist.explicit_mstar_dot",
         std::slice::from_mut(&mut m.aux.step_hist.explicit_mstar_dot),
+    );
+    f(
+        "aux.step_hist.force_opacity_factor",
+        std::slice::from_mut(&mut m.aux.step_hist.force_opacity_factor),
+    );
+    f(
+        "aux.step_hist.force_tau_factor",
+        std::slice::from_mut(&mut m.aux.step_hist.force_tau_factor),
+    );
+    f(
+        "aux.step_hist.force_tsurf_factor",
+        std::slice::from_mut(&mut m.aux.step_hist.force_tsurf_factor),
     );
     f(
         "aux.step_hist.l_phot",

@@ -53,3 +53,47 @@ fn test_copy_from_xh_to_rsp_updates_rmid_vol_and_prad() {
             .to_bits()
     );
 }
+
+#[test]
+fn test_finish_after_build_model_and_copy_results_match_unguarded_upstream() {
+    use crate::rsp::grid::{
+        copy_results, finish_after_build_model, set_star_vars_rsp,
+    };
+
+    let mut ctrl = StarControls {
+        rsp_flag: true,
+        ..StarControls::default()
+    };
+    ctrl.rsp.nz = 2;
+    let mut model =
+        StarModel::new(2, vec![1], StarJobControls::default(), ctrl);
+    model.t = vec![6.0e3, 0.0];
+    model.r = vec![1.2e11, 1.1e11];
+    model.r_center = 1.0e11;
+    model.dm = vec![1.0e28, 1.0e28];
+    model.aux.rsp.vol_rsp = vec![1.0e5, 0.0];
+    model.aux.rsp.f_edd_rsp = vec![F_EDD_ISOTROPIC, F_EDD_ISOTROPIC];
+
+    finish_after_build_model(&mut model);
+    assert!(model.prad[0].is_finite() && model.prad[0] > 0.0);
+    // `star/private/rsp_def.f90:447`: divides by Vol(k) unconditionally (0/0 -> NaN).
+    assert!(model.prad[1].is_nan());
+
+    model.rho = vec![1.0e-6, 1.0e-6];
+    model.aux.rsp.et_rsp = vec![-1.0, 4.0];
+    model.aux.rsp.fr_rsp = vec![1.0e5, 1.0e5];
+    model.aux.rsp.erad_rsp = vec![1.0e10, 1.0e10];
+    let dc = RspDerivedConsts::from_config(&model.controls.rsp, 2);
+    copy_results(&mut model, &dc);
+    // `star/private/rsp_def.f90:799`: `sqrt(-1.0)` propagates NaN without clamping.
+    assert!(model.aux.rsp.et_rsp[0].is_nan());
+    assert_eq!(model.aux.rsp.et_rsp[1].to_bits(), 4.0_f64.to_bits());
+
+    // `star/private/rsp_def.f90:524-527`: divides `dm / sum_dm` without guard.
+    model.dq = vec![0.5, 0.5];
+    model.xmstar = 1.0;
+    model.dm = vec![0.0, 0.0];
+    set_star_vars_rsp(&mut model, &dc).expect("set_star_vars_rsp NaN dq");
+    assert_eq!(model.xmstar.to_bits(), 0.0_f64.to_bits());
+    assert!(model.dq[0].is_nan());
+}

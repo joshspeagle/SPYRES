@@ -13,7 +13,7 @@
 //! - `test_binary_search_increasing_and_decreasing_matches_upstream`:
 //!   0-based and 1-based binary search with hint probing.
 //! - `test_qsort_index_orders_values_monotonically`: index permutation sort.
-//! - `test_find0_and_find0_quadratic_match_upstream_golden_roots`: linear and
+//! - `smoke_find0_and_find0_quadratic_roots_within_tolerance`: linear and
 //!   quadratic root interpolation against `test_find0_quadratic`.
 //! - `test_find_max_quadratic_matches_upstream_verbatim`:
 //!   quadratic maximum and `ierr` checks against `num/public/num_lib.f90:558-578`.
@@ -40,15 +40,16 @@
 
 use proptest::prelude::*;
 use spyres_autodiff::DualOrder1;
+use spyres_num::num_lib_port::{find0_quadratic, two_piece_linear_coeffs};
 use spyres_num::{
-    binary_search, binary_search_1based, bobyqa, brent_global_min,
-    brent_local_min, brent_safe_zero, dfridr, find0, find0_quadratic,
-    find_max_quadratic, glomin, i4_uniform, integrate, linear_interp,
-    local_min, look_for_brackets, neumaier_sum, newuoa, nm_simplex,
-    perm_uniform, qsort_index, r8_uniform_01, safe_root_dual,
-    safe_root_with_brackets, safe_root_with_guess, safe_root_without_brackets,
-    two_piece_linear_coeffs, two_sum, NumError, SimplexConfig,
+    binary_search, binary_search_1based, bobyqa_port, brent_global_min,
+    brent_local_min, brent_safe_zero, dfridr, find0, find_max_quadratic,
+    glomin, i4_uniform, integrate, linear_interp, local_min, look_for_brackets,
+    neumaier_sum, newuoa, perm_uniform, qsort_index, r8_uniform_01,
+    safe_root_dual, safe_root_with_brackets, safe_root_with_guess,
+    safe_root_without_brackets, two_sum, NumError,
 };
+use spyres_num::{do_simplex, SimplexSetup};
 
 /// Verifies that [`two_sum`] and [`neumaier_sum`] recover low-order bits lost
 /// by naive floating-point addition.
@@ -105,14 +106,16 @@ fn test_binary_search_increasing_and_decreasing_matches_upstream() {
     assert_eq!(binary_search(&dec, f64::NAN, None), None);
 
     assert!((linear_interp(0.0, 1.0, 2.0, 5.0, 0.5) - 2.0).abs() <= 1e-15);
-    let (a, b, c) = two_piece_linear_coeffs(0.5, 0.0, 1.0, 2.0).unwrap();
+    let ((a, b, c), ierr) =
+        two_piece_linear_coeffs(0.5, 0.0, 1.0, 2.0).unwrap();
+    assert_eq!(ierr, 0);
     assert!((a - 0.5).abs() <= 1e-15 && (b - 0.5).abs() <= 1e-15 && c == 0.0);
 }
 
 /// `two_piece_linear_coeffs` follows `num/public/num_lib.f90:580-613`: the
 /// far-node weight is computed first and the near node takes `1 - weight`,
 /// queries outside the grid take the endpoint coefficients, a non-monotonic
-/// grid is an error, and NaN (left unset upstream) is an error (`#550`).
+/// grid sets `ierr = -1`, and NaN (left unset upstream) is an error (`#550`).
 #[test]
 fn two_piece_linear_coeffs_follows_upstream_weight_order_and_endpoint_branches()
 {
@@ -121,34 +124,35 @@ fn two_piece_linear_coeffs_follows_upstream_weight_order_and_endpoint_branches()
     let a1 = (x - x0) / (x1 - x0);
     assert_eq!(
         two_piece_linear_coeffs(x, x0, x1, x2).unwrap(),
-        (1.0 - a1, a1, 0.0)
+        ((1.0 - a1, a1, 0.0), 0)
     );
     // Upper segment: a2 = (x - x1)/(x2 - x1), a1 = 1 - a2.
     let a2 = (1.3 - x1) / (x2 - x1);
     assert_eq!(
         two_piece_linear_coeffs(1.3, x0, x1, x2).unwrap(),
-        (0.0, 1.0 - a2, a2)
+        ((0.0, 1.0 - a2, a2), 0)
     );
     // Endpoints and beyond take the endpoint coefficients.
     assert_eq!(
         two_piece_linear_coeffs(-5.0, x0, x1, x2).unwrap(),
-        (1.0, 0.0, 0.0)
+        ((1.0, 0.0, 0.0), 0)
     );
     assert_eq!(
         two_piece_linear_coeffs(9.0, x0, x1, x2).unwrap(),
-        (0.0, 0.0, 1.0)
+        ((0.0, 0.0, 1.0), 0)
     );
     // Descending grid mirrors the ascending branches.
     assert_eq!(
         two_piece_linear_coeffs(9.0, x2, x1, x0).unwrap(),
-        (1.0, 0.0, 0.0)
+        ((1.0, 0.0, 0.0), 0)
     );
     let d1 = (1.3 - x2) / (x1 - x2);
     assert_eq!(
         two_piece_linear_coeffs(1.3, x2, x1, x0).unwrap(),
-        (1.0 - d1, d1, 0.0)
+        ((1.0 - d1, d1, 0.0), 0)
     );
-    assert!(two_piece_linear_coeffs(0.5, 0.0, 2.0, 1.0).is_err());
+    // Non-monotonic grid: `ierr = -1` (`num_lib.f90:610-612`).
+    assert_eq!(two_piece_linear_coeffs(0.5, 0.0, 2.0, 1.0).unwrap().1, -1);
     assert!(two_piece_linear_coeffs(f64::NAN, x0, x1, x2).is_err());
 }
 
@@ -162,26 +166,25 @@ fn test_qsort_index_orders_values_monotonically() {
     }
 }
 
-/// Verifies [`find0`] and [`find0_quadratic`] against upstream
-/// `test_find0_quadratic` (`(x - 3)(x - 8)` in `test_num.f90`).
+/// Smoke test (tolerances, not MESA evidence): [`find0`] and
+/// [`find0_quadratic`] on `test_find0_quadratic`'s `(x - 3)(x - 8)`
+/// (`test_num.f90`). The exact rows are in `find0_oracle.rs` and
+/// `num_lib_nan_oracle.rs`.
 #[test]
-fn test_find0_and_find0_quadratic_match_upstream_golden_roots() {
+fn smoke_find0_and_find0_quadratic_roots_within_tolerance() {
     let x0 = find0(0.0, -2.0, 4.0, 6.0);
     assert!((x0 - 1.0).abs() <= 1e-15);
 
     let g = |x: f64| (x - 3.0) * (x - 8.0);
     // Ascending abscissas bracketing x = 3
-    let (r1, y1) =
-        find0_quadratic(1.0, g(1.0), 2.0, g(2.0), 4.0, g(4.0)).unwrap();
-    assert!((r1 - 3.0).abs() <= 1e-14 && y1.abs() <= 1e-14);
+    let (r1, ierr1) = find0_quadratic(1.0, g(1.0), 2.0, g(2.0), 4.0, g(4.0));
+    assert!((r1 - 3.0).abs() <= 1e-14 && g(r1).abs() <= 1e-13 && ierr1 == 0);
     // Descending abscissas bracketing x = 3
-    let (r2, y2) =
-        find0_quadratic(4.0, g(4.0), 2.0, g(2.0), 1.0, g(1.0)).unwrap();
-    assert!((r2 - 3.0).abs() <= 1e-14 && y2.abs() <= 1e-14);
+    let (r2, ierr2) = find0_quadratic(4.0, g(4.0), 2.0, g(2.0), 1.0, g(1.0));
+    assert!((r2 - 3.0).abs() <= 1e-14 && g(r2).abs() <= 1e-13 && ierr2 == 0);
     // Exact knot root at x3 = 8
-    let (r3, y3) =
-        find0_quadratic(6.0, g(6.0), 7.0, g(7.0), 8.0, g(8.0)).unwrap();
-    assert!((r3 - 8.0).abs() <= 1e-14 && y3.abs() <= 1e-14);
+    let (r3, ierr3) = find0_quadratic(6.0, g(6.0), 7.0, g(7.0), 8.0, g(8.0));
+    assert!((r3 - 8.0).abs() <= 1e-14 && g(r3).abs() <= 1e-13 && ierr3 == 0);
 }
 
 /// Tests [`find_max_quadratic`] against `num/public/num_lib.f90:558-578`
@@ -424,7 +427,102 @@ fn test_safe_root_dual_matches_implicit_function_theorem_derivatives() {
     assert!((root_dual.d1[1] - exact_dp1).abs() <= 1e-12);
 }
 
-/// Verifies [`nm_simplex`] on the 2D Rosenbrock banana function and checks
+/// Settings of one `NM_simplex` run in `num/test/src/test_simplex.f90`
+/// (`test1_simplex`): `x_atol = x_rtol = x_tol`, `iter_max = 1000`.
+#[derive(Clone, Copy)]
+struct NmCfg {
+    iter_max: i32,
+    max_evals: usize,
+    x_tol: f64,
+    enforce_bounds: bool,
+    adaptive_random_search: bool,
+    seed: i32,
+    centroid_weight_power: f64,
+}
+
+impl Default for NmCfg {
+    fn default() -> Self {
+        Self {
+            iter_max: 1000,
+            max_evals: 10_000,
+            x_tol: 1e-10,
+            enforce_bounds: false,
+            adaptive_random_search: false,
+            seed: 1_074_698_122,
+            centroid_weight_power: 0.0,
+        }
+    }
+}
+
+struct NmRes {
+    x_min: Vec<f64>,
+    f_min: f64,
+    num_iters: i32,
+}
+
+/// Runs `do_simplex` as `test1_simplex` does and returns `x_final` and
+/// `f_final`; `f_final` is unset upstream when `ierr /= 0`, an error here.
+fn nm_run<F: FnMut(&[f64]) -> Result<f64, NumError>>(
+    n: usize,
+    x_lower: &[f64],
+    x_upper: &[f64],
+    x_first: &[f64],
+    cfg: &NmCfg,
+    mut f: F,
+) -> Result<NmRes, NumError> {
+    let setup = SimplexSetup {
+        n,
+        x_lower,
+        x_upper,
+        x_first,
+        start_from_given_simplex_and_f: false,
+        x_atol: cfg.x_tol,
+        x_rtol: cfg.x_tol,
+        iter_max: cfg.iter_max,
+        fcn_calls_max: i32::try_from(cfg.max_evals).expect("fits"),
+        centroid_weight_power: cfg.centroid_weight_power,
+        enforce_bounds: cfg.enforce_bounds,
+        adaptive_random_search: cfg.adaptive_random_search,
+        alpha: 1.0,
+        beta: 2.0,
+        gamma: 0.5,
+        delta: 0.5,
+    };
+    let mut x_final = vec![0.0_f64; n];
+    let mut simplex = vec![0.0_f64; n * (n + 1)];
+    let mut fv = vec![0.0_f64; n + 1];
+    let mut seed = cfg.seed;
+    let mut err: Option<NumError> = None;
+    let mut fcn = |_n: usize, x: &[f64], _op: i32, ierr: &mut i32| -> f64 {
+        *ierr = 0;
+        match f(&x[..n]) {
+            Ok(v) => v,
+            Err(e) => {
+                err = Some(e);
+                *ierr = -1;
+                1.0e99
+            }
+        }
+    };
+    let res = do_simplex(
+        &setup,
+        &mut x_final,
+        &mut simplex,
+        &mut fv,
+        &mut seed,
+        &mut fcn,
+    )?;
+    if let Some(e) = err {
+        return Err(e);
+    }
+    Ok(NmRes {
+        x_min: x_final,
+        f_min: res.f_final()?,
+        num_iters: res.num_iters,
+    })
+}
+
+/// Verifies `do_simplex` on the 2D Rosenbrock banana function and checks
 /// [`r8_uniform_01`], [`i4_uniform`], and [`perm_uniform`].
 #[test]
 fn test_nm_simplex_and_park_miller_prng_match_upstream_oracles() {
@@ -433,24 +531,22 @@ fn test_nm_simplex_and_park_miller_prng_match_upstream_oracles() {
     assert!((0.0..1.0).contains(&u));
     let k = i4_uniform(1, 10, &mut seed).expect("nonzero seed");
     assert!((1..=10).contains(&k));
-    let mut p = perm_uniform(6, &mut seed).expect("nonzero seed");
+    let mut p = [0_i32; 6];
+    perm_uniform(6, 1, &mut seed, &mut p).expect("nonzero seed");
     p.sort_unstable();
-    assert_eq!(p, vec![1, 2, 3, 4, 5, 6]);
+    assert_eq!(p, [1, 2, 3, 4, 5, 6]);
 
     // Minimize 2D Rosenbrock banana f(x, y) = (1 - x)^2 + 100*(y - x^2)^2
-    let cfg = SimplexConfig {
+    let cfg = NmCfg {
         max_evals: 2_000,
-        x_tol: 1e-10,
-        f_tol: 1e-14,
-        ..SimplexConfig::default()
+        ..NmCfg::default()
     };
-    let res =
-        nm_simplex(2, &[-2.0, -2.0], &[2.0, 2.0], &[-0.5, 0.8], &cfg, |x| {
-            let t1 = 1.0 - x[0];
-            let t2 = x[1] - x[0] * x[0];
-            Ok(t1 * t1 + 100.0 * t2 * t2)
-        })
-        .unwrap();
+    let res = nm_run(2, &[-2.0, -2.0], &[2.0, 2.0], &[-0.5, 0.8], &cfg, |x| {
+        let t1 = 1.0 - x[0];
+        let t2 = x[1] - x[0] * x[0];
+        Ok(t1 * t1 + 100.0 * t2 * t2)
+    })
+    .unwrap();
     assert!((res.x_min[0] - 1.0).abs() <= 1e-4);
     assert!((res.x_min[1] - 1.0).abs() <= 1e-4);
     assert!(res.f_min <= 1e-8);
@@ -506,7 +602,7 @@ fn test_newuoa_and_bobyqa_match_upstream_chebyquad_suite() {
         let mut x_bob = x0.clone();
         let xl = vec![-1.0_f64; n];
         let xu = vec![1.0_f64; n];
-        let res_bob = bobyqa(
+        let res_bob = bobyqa_port(
             n, npt, &mut x_bob, &xl, &xu, rhobeg, 1e-6, 5_000, 1e99, chebyquad,
         )
         .unwrap();
@@ -518,26 +614,23 @@ fn test_newuoa_and_bobyqa_match_upstream_chebyquad_suite() {
     }
 }
 
-/// Verifies [`nm_simplex`] on all 6 benchmark functions (`FR4`, `ER`, `WD`,
+/// Verifies `do_simplex` on all 6 benchmark functions (`FR4`, `ER`, `WD`,
 /// `BLE`, `PS`, `TR`) from `num/test/src/test_simplex.f90` (`num/test/test_output:131-149`).
 #[test]
 #[allow(clippy::too_many_lines)]
 fn test_nm_simplex_matches_all_six_upstream_benchmarks() {
-    let base = SimplexConfig {
-        max_evals: 10_000,
-        x_tol: 1e-10,
-        f_tol: 1e-14,
+    let base = NmCfg {
         enforce_bounds: true,
         adaptive_random_search: true,
         seed: 1_074_698_122,
         centroid_weight_power: 1.0,
-        ..SimplexConfig::default()
+        ..NmCfg::default()
     };
-    let fr4_cfg = SimplexConfig {
+    let fr4_cfg = NmCfg {
         enforce_bounds: false,
         ..base
     };
-    let r_fr4 = nm_simplex(
+    let r_fr4 = nm_run(
         4,
         &[-2.0; 4],
         &[6.0; 4],
@@ -557,7 +650,7 @@ fn test_nm_simplex_matches_all_six_upstream_benchmarks() {
     .unwrap();
     assert!(r_fr4.f_min < 1e-10);
 
-    let r_er = nm_simplex(4, &[-2.0; 4], &[5.0; 4], &[3.0; 4], &base, |x| {
+    let r_er = nm_run(4, &[-2.0; 4], &[5.0; 4], &[3.0; 4], &base, |x| {
         Ok((0..3)
             .map(|i| {
                 100.0 * spyres_math::pow2(x[i + 1] - x[i] * x[i])
@@ -568,7 +661,7 @@ fn test_nm_simplex_matches_all_six_upstream_benchmarks() {
     .unwrap();
     assert!(r_er.f_min < 1e-10);
 
-    let r_wd = nm_simplex(
+    let r_wd = nm_run(
         4,
         &[-4.0, -2.0, -4.0, -2.0],
         &[2.0; 4],
@@ -586,7 +679,7 @@ fn test_nm_simplex_matches_all_six_upstream_benchmarks() {
     .unwrap();
     assert!(r_wd.f_min < 1e-10);
 
-    let r_ble = nm_simplex(4, &[-2.0; 4], &[5.0; 4], &[3.0; 4], &base, |x| {
+    let r_ble = nm_run(4, &[-2.0; 4], &[5.0; 4], &[3.0; 4], &base, |x| {
         Ok((0..2)
             .map(|i| {
                 let (u, v) = (x[2 * i], x[2 * i + 1]);
@@ -599,7 +692,7 @@ fn test_nm_simplex_matches_all_six_upstream_benchmarks() {
     .unwrap();
     assert!(r_ble.f_min < 1e-10);
 
-    let r_ps = nm_simplex(
+    let r_ps = nm_run(
         4,
         &[-1.0; 4],
         &[3.0; 4],
@@ -615,7 +708,7 @@ fn test_nm_simplex_matches_all_six_upstream_benchmarks() {
     .unwrap();
     assert!(r_ps.f_min < 1e-10);
 
-    let r_tr = nm_simplex(4, &[-0.1; 4], &[0.1; 4], &[0.01; 4], &base, |x| {
+    let r_tr = nm_run(4, &[-0.1; 4], &[0.1; 4], &[0.01; 4], &base, |x| {
         let sc: f64 = x.iter().map(|&v| spyres_math::cos(v)).sum();
         Ok((0..4)
             .map(|i| {
@@ -719,28 +812,26 @@ fn test_brent_all_ten_minimization_and_five_root_functions() {
     }
 }
 
-/// Verifies `nm_simplex` honors `max_iters` separately from `max_evals`
+/// Verifies `do_simplex` honors `iter_max` separately from `fcn_calls_max`
 /// (`mod_simplex.f90:127`) and leaves `x_first` unclamped when
 /// `enforce_bounds == false` (`mod_simplex.f90:218-236`).
 #[test]
 fn test_nm_simplex_respects_max_iters_and_unclamped_initial_vertex() {
     let mut visited: Vec<[f64; 2]> = Vec::new();
-    let cfg = SimplexConfig {
-        max_iters: 2,
+    let cfg = NmCfg {
+        iter_max: 2,
         max_evals: 5,
-        x_tol: 1e-10,
-        f_tol: 0.0,
         enforce_bounds: false,
-        ..SimplexConfig::default()
+        ..NmCfg::default()
     };
     let res =
-        nm_simplex(2, &[1.24, 1.50], &[1.32, 1.90], &[1.00, 1.70], &cfg, |x| {
+        nm_run(2, &[1.24, 1.50], &[1.32, 1.90], &[1.00, 1.70], &cfg, |x| {
             visited.push([x[0], x[1]]);
             let d0 = x[0] - 0.98;
             let d1 = x[1] - 1.80;
             Ok(d0 * d0 + d1 * d1)
         })
-        .expect("nm_simplex succeeds");
+        .expect("do_simplex succeeds");
     // Initial simplex vertices match mod_simplex.f90:218-236 without clamping:
     // x_first = (1.00, 1.70), +0.25*(1.32-1.24)=+0.02, +0.25*(1.90-1.50)=+0.10.
     assert!((visited[0][0] - 1.00).abs() < 1e-15);

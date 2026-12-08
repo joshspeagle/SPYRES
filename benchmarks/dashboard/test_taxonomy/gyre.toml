@@ -340,3 +340,10 @@ language = "rust"
 module = "gyre"
 kind = "oracle"
 provenance = "crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_zgesvx_vectors.tsv & benchmarks/fortran_mesa/gyre_zgesvx_vectors/ (#1301)"
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/signed_zero_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "crates/spyres-gyre/tests/data/mesa_26_4_1_gyre_signed_zero_rows.tsv & benchmarks/fortran_mesa/gyre_signed_zero_oracle/ (#1301)"

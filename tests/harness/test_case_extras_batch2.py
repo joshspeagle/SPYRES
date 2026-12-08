@@ -963,7 +963,7 @@ class _ScalarFloatAdjustMdotExtras:
     def other_adjust_mdot(
         self, state: dict[str, Any], current_mdot: float
     ) -> float:
-        mdot_new = float(current_mdot) + 3.0e17
+        mdot_new = float(current_mdot) + 1.5e15
         _AMJ_STEP_OBS.append({"expected_mdot": mdot_new})
         return mdot_new
 

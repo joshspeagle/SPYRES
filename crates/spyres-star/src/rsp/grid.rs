@@ -194,8 +194,8 @@ impl<'de> serde::Deserialize<'de> for MesaRanmar {
 }
 
 /// Evaluates `q4 = q1*(q2**3 - q3**3)` in `real(qp)`, converted to `real(dp)`
-/// on assignment (`rsp_step.f90:762-771`; the same expression in
-/// `rsp_def.f90:572-580, 845-851`), which removes thin-shell cancellation.
+/// on assignment (`star/private/rsp_step.f90:762-771`; the same expression in
+/// `star/private/rsp_def.f90:572-580, 845-851`), which removes thin-shell cancellation.
 /// `q2**3` is two `real(qp)` multiplications, as in [`Quad::powi`].
 #[must_use]
 pub(crate) fn vol_shell_qp(t1: f64, r_out: f64, r_in: f64) -> f64 {
@@ -205,7 +205,7 @@ pub(crate) fn vol_shell_qp(t1: f64, r_out: f64, r_in: f64) -> f64 {
     (q1 * (q2.powi(3) - q3.powi(3))).to_f64()
 }
 
-/// 1-based center-to-surface (`1..=nzn`) Smolec envelope arrays (`rsp_build.f90:70-76`).
+/// 1-based center-to-surface (`1..=nzn`) Smolec envelope arrays (`star/private/rsp_build.f90:70-76`).
 #[derive(Debug, Clone)]
 pub struct RspEnvGrid {
     /// Active zone count `NZN` (may decrease if `T_inner` is reached early).
@@ -307,7 +307,7 @@ pub struct RspTotalEosKap {
     pub opt: f64,
 }
 
-/// Evaluates combined gas + radiation EOS and opacity (`mesa_eos_kap` in `rsp_lina.f90:1170-1204`).
+/// Evaluates combined gas + radiation EOS and opacity (`mesa_eos_kap` in `star/private/rsp_lina.f90:1170-1204`).
 pub fn mesa_eos_kap(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -337,7 +337,7 @@ pub fn mesa_eos_kap(
     })
 }
 
-/// Solves $P(T, V) = P_{\mathrm{target}}$ for specific volume $V = 1/\rho$ (`EOP` in `rsp_relax_env.f90:36-124`).
+/// Solves $P(T, V) = P_{\mathrm{target}}$ for specific volume $V = 1/\rho$ (`EOP` in `star/private/rsp_relax_env.f90:36-124`).
 pub fn eop(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -345,7 +345,7 @@ pub fn eop(
     t: f64,
     p: f64,
 ) -> Result<(f64, RspTotalEosKap), StarError> {
-    if !(p > 0.0 && p.is_finite() && t > 0.0 && t.is_finite()) {
+    if p <= 0.0 {
         return Err(StarError::MicrophysicsError(format!(
             "EOP non-positive (T, P) = ({t}, {p})"
         )));
@@ -363,7 +363,7 @@ pub fn eop(
         let out = mesa_eos_kap(model, chem, 0, nzn, t, vol)?;
         let f2 = out.p / p - 1.0;
         vol -= f2 * p / out.dpv;
-        if !vol.is_finite() || vol <= 0.0 {
+        if !vol.is_finite() {
             return Err(StarError::ConvergenceFailure(format!(
                 "EOP bad V={vol} at T={t}, P={p}"
             )));
@@ -378,7 +378,7 @@ pub fn eop(
 }
 
 /// Synchronizes `StarModel` and rounds `(M, DM, DM_BAR, R, Vol, T, Et)` through
-/// `lnR`, `lnT`, `lnd`, and `dq` prior to `do_LINA` (`cleanup_for_LINA` in `rsp_def.f90:719-782`).
+/// `lnR`, `lnT`, `lnd`, and `dq` prior to `do_LINA` (`cleanup_for_LINA` in `star/private/rsp_def.f90:719-782`).
 pub fn cleanup_for_lina(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -395,7 +395,7 @@ pub fn cleanup_for_lina(
         model.dq[k] = grid.dm[i] / model.xmstar;
         model.r[k] = grid.r[i];
         model.t[k] = grid.t[i];
-        model.aux.rsp.et_rsp[k] = spyres_math::pow2(grid.et[i].max(0.0).sqrt());
+        model.aux.rsp.et_rsp[k] = spyres_math::pow2(grid.et[i].sqrt());
         model.peos[k] = grid.p[i];
         model.prad[k] = CRAD * spyres_math::powi_f90(model.t[k], 4) / 3.0;
         model.pgas[k] = model.peos[k] - model.prad[k];
@@ -433,7 +433,7 @@ pub fn copy_results(model: &mut StarModel, dc: &RspDerivedConsts) {
     let nzn = model.nz;
     for i in 1..=nzn {
         let k = nzn - i;
-        let w = model.aux.rsp.et_rsp[k].max(0.0).sqrt();
+        let w = model.aux.rsp.et_rsp[k].sqrt();
         model.aux.rsp.et_rsp[k] = w * w;
         model.ln_r[k] = spyres_math::log(model.r[k]);
         model.r[k] = spyres_math::exp(model.ln_r[k]);
@@ -523,7 +523,7 @@ pub fn finish_build_rsp_model(
         let rho = 1.0 / grid.vol[i];
         model.lnd[k] = spyres_math::log(rho);
         model.rho[k] = spyres_math::exp(model.lnd[k]);
-        let w = grid.et[i].max(0.0).sqrt();
+        let w = grid.et[i].sqrt();
         model.aux.rsp.et_rsp[k] = w * w;
         model.aux.rsp.fr_rsp[k] =
             grid.lr[i] / (4.0 * PI * spyres_math::pow2(model.r[k]));
@@ -587,7 +587,7 @@ pub fn copy_from_xh_to_rsp(model: &mut StarModel, dc: &RspDerivedConsts) {
 }
 
 /// Synchronizes mass coordinates, `lnR`/`lnT`/`lnd` rounding, `vol_rsp`, and
-/// `prad` prior to `init_hyd` (`set_star_vars` in `rsp_def.f90:520-586`).
+/// `prad` prior to `init_hyd` (`set_star_vars` in `star/private/rsp_def.f90:520-586`).
 pub fn set_star_vars_rsp(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
@@ -597,12 +597,10 @@ pub fn set_star_vars_rsp(
         model.aux.rsp.resize(nzn);
     }
     let sum_dm: f64 = model.dm[..nzn].iter().sum();
-    if sum_dm > 0.0 {
-        for k in 0..nzn {
-            model.dq[k] = model.dm[k] / sum_dm;
-        }
-        model.xmstar = sum_dm;
+    for k in 0..nzn {
+        model.dq[k] = model.dm[k] / sum_dm;
     }
+    model.xmstar = sum_dm;
     model.normalize_dqs()?;
     model.set_qs();
     model.set_xqs();
@@ -650,9 +648,7 @@ pub fn finish_after_build_model(model: &mut StarModel) {
         let vol = model.aux.rsp.vol_rsp[k];
         let erad = CRAD * spyres_math::powi_f90(model.t[k], 4) * vol;
         model.aux.rsp.erad_rsp[k] = erad;
-        if vol > 0.0 {
-            model.prad[k] = model.aux.rsp.f_edd_rsp[k] * erad / vol;
-        }
+        model.prad[k] = model.aux.rsp.f_edd_rsp[k] * erad / vol;
     }
     model.pack_xh();
 }

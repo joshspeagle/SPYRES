@@ -2,6 +2,7 @@
 //! Binary companion irradiation heating (`binary/private/binary_irradiation.f90:33-60`,
 //! `star/private/star_utils.f90:1849-1866`).
 
+use spyres_autodiff::f_min_mesa;
 use spyres_const::{LSUN, PI};
 use spyres_star::{cached_photosphere_info, StarError, StarModel};
 
@@ -22,7 +23,7 @@ pub(crate) fn refresh_star_irradiation_heat(star: &mut StarModel) {
         return;
     }
     let r0 = star.r[0];
-    let xmstar = (star.mstar - star.m_center).max(1.0e-99);
+    let xmstar = star.mstar - star.m_center;
     let irradiation_dq = (4.0 * PI) * r0 * r0 * sigma_max / xmstar;
     let eps = 0.25 * f_irr / sigma_max;
     for k in 0..nz {
@@ -48,16 +49,18 @@ impl BinarySystem {
     /// the stellar accretor's `photosphere` cache is empty.
     pub fn adjust_irradiation(&mut self) -> Result<(), StarError> {
         let col_depth = self.controls.col_depth_for_eps_extra;
-        if col_depth <= 0.0 || self.separation <= 0.0 {
+        if col_depth <= 0.0 {
             return Ok(());
         }
         let f_irr = if self.controls.accretion_powered_irradiation {
             let lx = self.last_mdot.accretion_luminosity;
             // `binary/private/binary_irradiation.f90:44`:
-            // `4*pi*pow2(b% separation)`.
-            self.controls
-                .max_f_irr
-                .min(lx / (4.0 * PI * spyres_math::pow2(self.separation)))
+            // `4*pi*pow2(b% separation)`, `binary_irradiation.o:0x9c`
+            // (`minsd 0x8(%rsp), %xmm1`): flux in `%xmm1` (DST), `max_F_irr` in SRC.
+            f_min_mesa(
+                lx / (4.0 * PI * spyres_math::pow2(self.separation)),
+                self.controls.max_f_irr,
+            )
         } else if self.controls.use_accretor_luminosity_for_irrad {
             let Some(s_acc) = (match &self.companion {
                 BinaryCompanion::Star(s2) => Some(&**s2),
@@ -69,10 +72,12 @@ impl BinarySystem {
             // `(b% s_accretor% L_phot)*Lsun`.
             let lx = cached_photosphere_info(s_acc)?.l_lsun * LSUN;
             // `binary/private/binary_irradiation.f90:52`:
-            // `4*pi*pow2(b% separation)`.
-            self.controls
-                .max_f_irr
-                .min(lx / (4.0 * PI * spyres_math::pow2(self.separation)))
+            // `4*pi*pow2(b% separation)`, `binary_irradiation.o:0xff`
+            // (`minsd 0x8(%rsp), %xmm1`): flux in `%xmm1` (DST), `max_F_irr` in SRC.
+            f_min_mesa(
+                lx / (4.0 * PI * spyres_math::pow2(self.separation)),
+                self.controls.max_f_irr,
+            )
         } else {
             if self.controls.irrad_flux_at_std_distance <= 0.0 {
                 return Ok(());

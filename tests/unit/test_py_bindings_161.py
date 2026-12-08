@@ -63,14 +63,24 @@ def test_interp_evbicub_batch_nonuniform_consistency_and_guards() -> None:
         with pytest.raises(ValueError):
             _rust.interp_evbicub_batch(qx, qy, x, y, c_flat, False)
 
+    # Upstream `fvbicub_db` (`interp_2d/private/bicub_db.f:1458-1695`) has no
+    # finiteness guard on `coeffs` and propagates NaNs via IEEE-754 (#1211):
+    # slot `coeffs[0]` (`f`) feeds `[f, fx, fy, fxy]` (`[0, 1, 2, 5]`), while
+    # `fxx`/`fyy` (`[3, 4]`) read only derivative slots `1..3`.
     bad_c = c_flat.copy()
     bad_c[0] = math.nan
-    with pytest.raises(ValueError, match="non-finite"):
-        _rust.interp_evbicub_batch(xq[:1], yq[:1], x, y, bad_c, False)
+    batch_bad_c = _rust.interp_evbicub_batch(xq[:1], yq[:1], x, y, bad_c, False)
+    ev_bad_c = _rust.interp_evbicub_db(
+        float(xq[0]), float(yq[0]), x, y, ilinx, iliny, bad_c
+    )
+    assert np.array_equal(batch_bad_c[0], ev_bad_c, equal_nan=True)
+    assert np.all(np.isnan(batch_bad_c[0, [0, 1, 2, 5]]))
+    assert np.all(np.isfinite(batch_bad_c[0, [3, 4]]))
 
     # Non-finite data/boundary slices propagate via IEEE-754 (#1211), while
-    # grid axes follow `splinck_db` (`bicub_db.f:3086-3093`, passing NaN/Inf
-    # through fit while rejecting non-finite axes at evaluation `#43`, `#1242`).
+    # `splinck_db` (`bicub_db.f:3086-3093`) passes NaN interior knots through
+    # fit and `herm2xy_db` (`bicub_db.f:2092-2124`) range-checks only `x(1)`
+    # and `x(nx)`, propagating interior NaN knots as NaN outputs (`Ok`).
     z_nan = z.copy()
     z_nan[2, 1] = math.nan
     c_nan_r, _, _ = _rust.interp_mkbicub_db(
@@ -89,29 +99,31 @@ def test_interp_evbicub_batch_nonuniform_consistency_and_guards() -> None:
     assert np.isnan(c_badx_r[0, 0, 1])
     c_badx_py, _, _ = interp_2d.interp_mkbicub_db(bad_x, y, z, backend="rust")
     assert np.isnan(c_badx_py[0, 0, 1])
-    with pytest.raises(ValueError):
-        _rust.interp_evbicub_db(
-            float(xq[0]),
-            float(yq[0]),
-            bad_x,
-            y,
-            ilx_bad,
-            ily_bad,
-            c_flat,
-        )
-    with pytest.raises(ValueError):
-        interp_2d.interp_evbicub_db(
-            float(xq[0]),
-            float(yq[0]),
-            bad_x,
-            y,
-            ilx_bad,
-            ily_bad,
-            coeffs,
-            backend="rust",
-        )
-    with pytest.raises(ValueError):
-        _rust.interp_evbicub_batch(xq[:1], yq[:1], bad_x, y, c_flat, False)
+    ev_badx_r = _rust.interp_evbicub_db(
+        float(xq[0]),
+        float(yq[0]),
+        bad_x,
+        y,
+        ilx_bad,
+        ily_bad,
+        c_flat,
+    )
+    assert np.all(np.isnan(ev_badx_r))
+    ev_badx_py = interp_2d.interp_evbicub_db(
+        float(xq[0]),
+        float(yq[0]),
+        bad_x,
+        y,
+        ilx_bad,
+        ily_bad,
+        coeffs,
+        backend="rust",
+    )
+    assert math.isnan(float(ev_badx_py.f))
+    batch_badx = _rust.interp_evbicub_batch(
+        xq[:1], yq[:1], bad_x, y, c_flat, False
+    )
+    assert np.all(np.isnan(batch_badx))
 
 
 def test_chem_boundary_length_and_finiteness_guards() -> None:

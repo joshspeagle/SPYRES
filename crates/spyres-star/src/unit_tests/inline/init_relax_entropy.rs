@@ -40,9 +40,16 @@ fn target_clamps_outside_knots_and_reproduces_knot_values() {
 }
 
 #[test]
-fn target_rejects_non_monotonic_knots() {
+fn target_rejects_duplicate_knots_matching_mesa_interp_pm() {
+    // Upstream `store_rpar` (`star/private/relax.f90:788-807`) passes `xq`
+    // directly to `interp_pm`, where `mk_pmquad` (`interp_1d_pm.f90:265-272`)
+    // rejects zero interval width `h(i) == 0` (`ierr = -1`) without checking
+    // sign reversals across distinct knots.
     assert!(
-        RelaxEntropyTarget::new(&[0.0, 1.0, 0.5], &[1.0, 2.0, 3.0]).is_err()
+        RelaxEntropyTarget::new(&[0.0, 0.5, 0.5], &[1.0, 2.0, 3.0]).is_err()
+    );
+    assert!(
+        RelaxEntropyTarget::new(&[0.0, 1.0, 0.5], &[1.0, 2.0, 3.0]).is_ok()
     );
 }
 
@@ -221,4 +228,35 @@ fn relax_entropy_heats_toward_target_and_restores_state() {
     assert!(model.aux.relax_entropy.is_none());
     let err1 = mean_relative_error(&model, &target_copy);
     assert!(err1 < err0, "entropy moved away: {err0} -> {err1}");
+}
+
+#[test]
+fn relax_entropy_empty_dq_guard_and_nan_dt_cap_order() {
+    let (mut model, target) = zams_and_scaled_target(1.0);
+    // `relax.o:0x11a65`: `minsd %xmm2[dt_next], %xmm0[max_dt*secyer]`.
+    assert!(super::f_min_mesa(1.0e-2 * SECYER, f64::NAN).is_nan());
+    assert_eq!(
+        super::f_min_mesa(f64::NAN, 5.0).to_bits(),
+        5.0_f64.to_bits()
+    );
+
+    // Remeshed `nz` resizes and zeroes derivative arrays cleanly.
+    let new_nz = model.nz + 1;
+    model.aux.d_extra_heat_dlnd = vec![9.0; model.nz - 1];
+    model.aux.d_extra_heat_dlnt = vec![9.0; model.nz - 1];
+    model.dq.push(0.0);
+    model.ln_s.push(model.ln_s[model.nz - 1]);
+    model.ln_e.push(model.ln_e[model.nz - 1]);
+    model.nz = new_nz;
+    target.apply_other_energy(&mut model).expect("resized nz");
+    assert_eq!(model.aux.d_extra_heat_dlnd.len(), new_nz);
+    assert!(model.aux.d_extra_heat_dlnd.iter().all(|&x| x == 0.0));
+    assert_eq!(model.aux.d_extra_heat_dlnt.len(), new_nz);
+    assert!(model.aux.d_extra_heat_dlnt.iter().all(|&x| x == 0.0));
+
+    // Empty `nz`/`dq` returns `#1433` error instead of panicking on `dq[0]`.
+    model.nz = 0;
+    model.dq.clear();
+    let err = target.apply_other_energy(&mut model).unwrap_err();
+    assert!(err.to_string().contains("#1433"));
 }

@@ -563,6 +563,7 @@ version = "0.1.0"
 dependencies = [
  "spyres-const",
  "spyres-math",
+ "spyres-utils",
 ]
 
 [[package]]
@@ -591,6 +592,7 @@ dependencies = [
  "spyres-interp2d",
  "spyres-kap",
  "spyres-math",
+ "spyres-num",
  "spyres-utils",
 ]
 
@@ -642,6 +644,7 @@ dependencies = [
  "serde",
  "spyres-autodiff",
  "spyres-const",
+ "spyres-interp1d",
  "spyres-math",
  "spyres-num",
  "spyres-schema",
@@ -888,6 +891,7 @@ version = "0.1.0"
 dependencies = [
  "spyres-autodiff",
  "spyres-eos",
+ "spyres-kap",
  "spyres-turb",
 ]
 

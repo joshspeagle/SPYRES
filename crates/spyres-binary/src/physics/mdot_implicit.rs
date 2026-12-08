@@ -4,8 +4,9 @@
 //! root-finding solvers (`check_implicit_rlo` and `pick_mdot_for_implicit_rlo`
 //! in `binary/private/binary_mdot.f90:36-425`).
 
+use spyres_autodiff::f_min_mesa;
 use spyres_const::{MSUN, SECYER};
-use spyres_math::{pow, pow2};
+use spyres_math::pow;
 use spyres_star::StarError;
 
 use crate::inlist::controls::BinaryInlistControls;
@@ -17,8 +18,9 @@ pub(crate) fn mesa_find0(xx1: f64, yy1: f64, xx2: f64, yy2: f64) -> f64 {
     spyres_num::find0(xx1, yy1, xx2, yy2)
 }
 
-/// Three-point quadratic root finder matching `find0_quadratic` in
-/// `num/public/num_lib.f90:536-556` without dimensional CGS slope cutoffs.
+/// `find0_quadratic` (`num/public/num_lib.f90:536-556`) through the verbatim
+/// port in `spyres-num`; `None` when upstream sets `ierr /= 0`
+/// (`binary_mdot.f90:355-363` then falls back to `find0`).
 #[inline]
 pub(crate) fn mesa_find0_quadratic(
     xx1: f64,
@@ -28,37 +30,9 @@ pub(crate) fn mesa_find0_quadratic(
     xx3: f64,
     yy3: f64,
 ) -> Option<f64> {
-    let xx1_2 = pow2(xx1);
-    let xx2_2 = pow2(xx2);
-    let xx3_2 = pow2(xx3);
-    let term1 =
-        xx3_2 * (-yy1 + yy2) + xx2_2 * (yy1 - yy3) + xx1_2 * (-yy2 + yy3);
-    let lin = xx3 * (-yy1 + yy2) + xx2 * (yy1 - yy3) + xx1 * (-yy2 + yy3);
-    let c_term = xx1 * xx3 * (-xx1 + xx3) * yy2
-        + xx2_2 * (xx3 * yy1 - xx1 * yy3)
-        + xx2 * (-xx3_2 * yy1 + xx1_2 * yy3);
-    let s2 = pow2(term1) - 4.0 * lin * c_term;
-    if !s2.is_finite() || s2 < 0.0 {
-        return None;
-    }
-    let b = s2.sqrt();
-    let a = xx3_2 * (yy1 - yy2) + xx1_2 * (yy2 - yy3) + xx2_2 * (-yy1 + yy3);
-    let denom =
-        2.0 * (xx3 * (yy1 - yy2) + xx1 * (yy2 - yy3) + xx2 * (-yy1 + yy3));
-    if denom == 0.0 {
-        return None;
-    }
-    let hi = xx1.max(xx2).max(xx3);
-    let lo = xx1.min(xx2).min(xx3);
-    let mut x = (a + b) / denom;
-    if x > hi {
-        x = (a - b) / denom;
-    }
-    if !x.is_finite() || x < lo || x > hi {
-        None
-    } else {
-        Some(x)
-    }
+    let (x, ierr) =
+        spyres_num::num_lib_port::find0_quadratic(xx1, yy1, xx2, yy2, xx3, yy3);
+    (ierr == 0).then_some(x)
 }
 
 /// Root-finding mode corresponding to `&binary_controls::solver_type`
@@ -892,10 +866,13 @@ impl ImplicitMdotSolver {
         }
 
         // `binary_mdot.f90:264-275`: accept when bracket width is below `tiny_factor`.
+        // `binary_mdot.o:0x3bff` (`minpd %xmm1, %xmm0`): `|mdot_hi|` in `%xmm0` (DST),
+        // `|mdot_lo|` in `%xmm1` (SRC).
         if self.have_hi
             && self.have_lo
             && (self.mdot_hi - self.mdot_lo).abs()
-                < self.tiny_factor * self.mdot_hi.abs().min(self.mdot_lo.abs())
+                < self.tiny_factor
+                    * f_min_mesa(self.mdot_hi.abs(), self.mdot_lo.abs())
         {
             self.emit_progress_row(
                 ctx,
@@ -918,9 +895,13 @@ impl ImplicitMdotSolver {
                 n % self.num_tries_for_increase_change_factor == 0
             })
         {
-            self.change_factor = self
-                .max_change_factor
-                .min(self.change_factor_increase * self.change_factor);
+            // `binary_mdot.o:0x3f87` (`minsd 0x24b8(%rbx), %xmm0`):
+            // `change_factor_increase * change_factor` in `%xmm0` (DST),
+            // `max_change_factor` in `0x24b8(%rbx)` (SRC).
+            self.change_factor = f_min_mesa(
+                self.change_factor_increase * self.change_factor,
+                self.max_change_factor,
+            );
         }
 
         self.emit_progress_row(

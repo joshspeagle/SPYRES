@@ -352,3 +352,215 @@ fn eval_constraint_values_preserves_prior_only_on_unused_unset_rcz() {
     let mut extras = make_extras(&ctrl, &mut hooks, &root);
     assert!(extras.eval_constraint_values(&model).is_err());
 }
+
+#[test]
+fn extras_nu_max_guard_after_get_chi2_just_call_my_extras_and_save_mode() {
+    struct AfterChi2Hook {
+        fail_after: bool,
+        after_calls: usize,
+        set_param_calls: usize,
+        check_calls: usize,
+        finish_calls: usize,
+    }
+    impl AsteroCaseHooks for AfterChi2Hook {
+        fn set_param(
+            &mut self,
+            _bundle: &mut InlistBundle,
+            _ctrl: &AsteroSearchControls,
+            _name: &str,
+            _val: f64,
+        ) -> Result<(), StarError> {
+            self.set_param_calls += 1;
+            Ok(())
+        }
+        fn set_constraint_value(
+            &mut self,
+            model: &StarModel,
+            _ctrl: &AsteroSearchControls,
+            name: &str,
+        ) -> Result<f64, StarError> {
+            match name {
+                "Teff" => Ok(model.teff),
+                _ => Ok(0.0),
+            }
+        }
+        fn use_other_after_get_chi2(&self) -> bool {
+            true
+        }
+        fn other_after_get_chi2(
+            &mut self,
+            _model: &StarModel,
+            _chi2: f64,
+        ) -> Result<(), StarError> {
+            self.after_calls += 1;
+            if self.fail_after {
+                Err(StarError::InvalidInput(String::from("abort after chi2")))
+            } else {
+                Ok(())
+            }
+        }
+        fn extras_check_model(
+            &mut self,
+            _model: &mut StarModel,
+        ) -> ExtrasDirective {
+            self.check_calls += 1;
+            ExtrasDirective::KeepGoing
+        }
+        fn extras_finish_step(
+            &mut self,
+            _model: &mut StarModel,
+        ) -> ExtrasDirective {
+            self.finish_calls += 1;
+            ExtrasDirective::KeepGoing
+        }
+    }
+
+    let mut model = zams_model();
+    model.model_number = 5;
+    model.star_age = 1.0e8;
+    let root = std::env::temp_dir();
+
+    // 1. Missing `nu_max` or `nu_max_sigma` when `chi2_seismo_nu_max_fraction > 0`.
+    let mut nu_ctrl = AsteroSearchControls {
+        min_age_limit: 0.0,
+        lnuc_div_l_limit: 0.0,
+        ..AsteroSearchControls::default()
+    };
+    nu_ctrl.constraint_names[0] = String::from("Teff");
+    nu_ctrl.indexed_constraints[0] = SpectroConstraint {
+        include: true,
+        target: 5777.0,
+        sigma: 65.0,
+        sigmas_coeff: 0.0,
+    };
+    nu_ctrl.weights.chi2_seismo_nu_max_fraction = 0.5;
+    nu_ctrl.nu_max = 0.0;
+    let mut hooks = ScriptedHooks {
+        rcz_result: Ok(0.71),
+        calls: 0,
+    };
+    let mut extras = make_extras(&nu_ctrl, &mut hooks, &root);
+    assert!(matches!(
+        extras.extras_check_model(&mut model),
+        ExtrasDirective::Terminate(ref m) if m == "must supply nu_max"
+    ));
+    nu_ctrl.nu_max = 2500.0;
+    nu_ctrl.nu_max_sigma = 0.0;
+    let mut extras_sig = make_extras(&nu_ctrl, &mut hooks, &root);
+    assert!(matches!(
+        extras_sig.extras_check_model(&mut model),
+        ExtrasDirective::Terminate(ref m) if m == "must supply nu_max_sigma"
+    ));
+
+    // 2. `other_after_get_chi2` hook called after `get_chi2` when `chi2_seismo_fraction > 0`.
+    let mut hook_ctrl = AsteroSearchControls {
+        min_age_limit: 0.0,
+        lnuc_div_l_limit: 0.0,
+        chi2_spectroscopic_limit: 1.0e99,
+        chi2_delta_nu_limit: 1.0e99,
+        ..AsteroSearchControls::default()
+    };
+    hook_ctrl.constraint_names[0] = String::from("Teff");
+    hook_ctrl.indexed_constraints[0] = nu_ctrl.indexed_constraints[0];
+    hook_ctrl.weights.chi2_seismo_fraction = 0.5;
+    let mut after_hook = AfterChi2Hook {
+        fail_after: true,
+        after_calls: 0,
+        set_param_calls: 0,
+        check_calls: 0,
+        finish_calls: 0,
+    };
+    let mut after_extras = AsteroTrackExtras {
+        ctrl: &hook_ctrl,
+        hooks: Some(&mut after_hook),
+        after_evolve_termination: None,
+        params: hook_ctrl.first_params(),
+        sample_number: 1,
+        case_dir: &root,
+        output_root: &root,
+        best_sample: None,
+        best_model: None,
+        averages: SampleAverages::NONE,
+        bad_count: 0,
+        astero_using_revised_max_yr_dt: false,
+        astero_revised_max_yr_dt: 1.0e8,
+        astero_max_dt_next: 1.0e99,
+        constraint_values: [0.0; MAX_CONSTRAINTS],
+        checked_model_number: None,
+        eval_error: None,
+        just_call_my_extras: false,
+        current_chi2: 0.0,
+        current_delta_nu_model: 0.0,
+        current_surf_coef1: 0.0,
+        current_surf_coef2: 0.0,
+        module_ratios: None,
+    };
+    let dir = after_extras.extras_check_model(&mut model);
+    let finish_dir = after_extras.extras_finish_step(&mut model);
+    assert!(
+        matches!(dir, ExtrasDirective::Terminate(ref m) if m == "other_after_get_chi2")
+    );
+    assert!(matches!(finish_dir, ExtrasDirective::KeepGoing));
+    assert_eq!(after_hook.after_calls, 1);
+    assert_eq!(after_hook.check_calls, 1);
+    assert_eq!(after_hook.finish_calls, 1);
+
+    // 3. `astero_just_call_my_extras_check_model` skips `set_param` and `do_astero_extras_check_model`,
+    // yet still triggers `get_all_el_info` when `model_number == save_mode_model_number`.
+    let j_in = std::env::temp_dir()
+        .join(format!("spyres_just_call_{}.inlist", std::process::id()));
+    std::fs::write(
+        &j_in,
+        "&star_job\n  astero_just_call_my_extras_check_model = .true.\n/\n",
+    )
+    .expect("write temp inlist");
+    let mut bundle = InlistBundle::from_file(&j_in).expect("bundle");
+    let _ = std::fs::remove_file(&j_in);
+    let mut param_ctrl = AsteroSearchControls::default();
+    param_ctrl.param_names[0] = String::from("initial_mass");
+    crate::search::driver::apply_params_to_bundle(
+        &mut bundle,
+        &param_ctrl,
+        &param_ctrl.first_params(),
+        Some(&mut after_hook),
+    )
+    .expect("just_call_my_extras skips set_param");
+    assert_eq!(after_hook.set_param_calls, 0);
+
+    let mut save_ctrl = AsteroSearchControls {
+        oscillation_code: String::from("adipls"),
+        nl: [1, 0, 0, 0],
+        save_mode_model_number: 5,
+        ..AsteroSearchControls::default()
+    };
+    save_ctrl.freq_target[0] = vec![2500.0];
+    let mut missing_case = AsteroTrackExtras {
+        ctrl: &save_ctrl,
+        hooks: None,
+        after_evolve_termination: None,
+        params: save_ctrl.first_params(),
+        sample_number: 1,
+        case_dir: Path::new("nonexistent_astero_mode_save_dir"),
+        output_root: Path::new("nonexistent_astero_mode_save_dir"),
+        best_sample: None,
+        best_model: None,
+        averages: SampleAverages::NONE,
+        bad_count: 0,
+        astero_using_revised_max_yr_dt: false,
+        astero_revised_max_yr_dt: 1.0e8,
+        astero_max_dt_next: 1.0e99,
+        constraint_values: [0.0; MAX_CONSTRAINTS],
+        checked_model_number: None,
+        eval_error: None,
+        just_call_my_extras: true,
+        current_chi2: 0.0,
+        current_delta_nu_model: 0.0,
+        current_surf_coef1: 0.0,
+        current_surf_coef2: 0.0,
+        module_ratios: None,
+    };
+    let save_dir = missing_case.extras_check_model(&mut model);
+    assert!(
+        matches!(save_dir, ExtrasDirective::Terminate(ref m) if m == "AsteroModeSaveError")
+    );
+}

@@ -1,41 +1,112 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Radial `profileN.data` scalar evaluation (`star/private/profile_getval.f90`).
 
+use spyres_autodiff::f_max_mesa;
+use spyres_chem::NuclideCatalog;
 use spyres_const::{
-    MixingType, BOLTZ_SIGMA, FOUR_PI, LN10, L_SUN, M_SUN, R_SUN, SECDAY, TWO_PI,
+    MixingType, AMU, AVO, BOLTZ_SIGMA, CLIGHT, FOUR_PI, FOUR_THIRDS_PI, KERG,
+    LN10, L_SUN, M_SUN, QE, R_SUN, SECDAY, SECYER, SQRT_2_DIV_3, TWO_PI,
 };
 use spyres_eos::{
     I_DE_DRHO, I_FRAC_CMS, I_FRAC_FREE_EOS, I_FRAC_HELM, I_FRAC_IDEAL,
-    I_FRAC_OPAL_SCVH, I_FRAC_PC, I_FRAC_SKYE,
+    I_FRAC_OPAL_SCVH, I_FRAC_PC, I_FRAC_SKYE, I_LN_PGAS, I_PHASE,
 };
+use spyres_net::types::NetGeneralInfo;
 
 use super::columns::ProfileColumnSpec;
+use crate::hydro::cell_energy::{cell_specific_ke, cell_specific_pe};
+use crate::hydro::temperature::eval_alt_dlnt_dm_flux_limiter;
 use crate::io::history::MesaCellValue;
+use crate::io::profile_getval_extra::{
+    am_nu_factor_at, cooling_time_scale, eps_nuc_time_scale,
+    get_brunt_n_div_r_integral, get_dlog_eps_dlogp, get_dlogx_dlogp, get_etrb,
+    get_k_r_integral, get_l_vel, get_ladv, get_lconv, get_lrad,
+    get_rho_face_val, get_w, if_rot, qhse_time_scale, tau_eff,
+};
 use crate::io::report::{
     csound_face_at, equatorial_and_polar_r_cm, eval_astero_report_scalars,
     eval_cell_entropy_kerg, eval_upstream_omega_crit, get_ledd,
     get_lrad_div_ledd, resolve_iso_slot, safe_log10, StepReportContext,
 };
 use crate::mesh::eps_mdot::eval_cell_specific_total_energy;
+use crate::pulse::gyre_data::interp_val_to_pt_slices;
+use crate::rsp::eos_kap::effective_opacity_factor;
 use crate::state::model::StarModel;
+
+/// Optional solver/network/extra-array inputs for `eval_profile_scalar_with_extras`
+/// and [`crate::io::profile_getval_extra::do_get_data_for_profile_columns_with_extras`]
+/// covering upstream `star_info` transient fields not stored directly on [`StarModel`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ProfileEvalExtras<'a> {
+    /// Extra numbered `profile_extra(k, 1..=100)` column slices (`len = nz` each).
+    pub profile_extra: &'a [&'a [f64]],
+    /// Optional column names for `profile_extra(1..=100)` (`profile_extra_name`).
+    pub profile_extra_names: &'a [&'a str],
+    /// Active nuclear reaction network metadata (`net_handle` -> `NetGeneralInfo`).
+    pub net: Option<&'a NetGeneralInfo>,
+    /// Cell-major `[k * num_reactions + r]` unscreened reaction rates (`raw_rate`).
+    pub raw_rate: Option<&'a [f64]>,
+    /// Cell-major `[k * num_reactions + r]` screened reaction rates (`screened_rate`).
+    pub screened_rate: Option<&'a [f64]>,
+    /// Cell-major `[k * num_reactions + r]` reaction energy rates (`eps_nuc_rate`).
+    pub eps_nuc_rate: Option<&'a [f64]>,
+    /// Cell-major `[k * num_reactions + r]` reaction neutrino loss rates (`eps_neu_rate`).
+    pub eps_neu_rate: Option<&'a [f64]>,
+    /// Cell-major `[k * species + j]` extra element-diffusion multipliers (`extra_diffusion_factor`).
+    pub extra_diffusion_factor: Option<&'a [f64]>,
+    /// Per-cell opacity factor override (`extra_opacity_factor(k)`).
+    pub extra_opacity_factor: Option<&'a [f64]>,
+    /// Per-cell OP monochromatic opacity blend fraction (`kap_frac_op_mono(k)`).
+    pub kap_frac_op_mono: Option<&'a [f64]>,
+    /// Per-cell $\chi_\rho$ used for partials (`chiRho_for_partials(k)`).
+    pub chi_rho_for_partials: Option<&'a [f64]>,
+    /// Per-cell $\chi_T$ used for partials (`chiT_for_partials(k)`).
+    pub chi_t_for_partials: Option<&'a [f64]>,
+    /// Per-cell composition $\epsilon_{\mathrm{grav}}$ contribution (`eps_grav_composition_term(k)`).
+    pub eps_grav_composition_term: Option<&'a [f64]>,
+    /// Per-cell TDC time derivative $\mathrm{d}v_c/\mathrm{d}t$ (`dvc_dt_TDC(k)`).
+    pub dvc_dt_tdc: Option<&'a [f64]>,
+    /// Per-cell TDC Newton iteration count (`tdc_num_iters(k)`).
+    pub tdc_num_iters: Option<&'a [i64]>,
+    /// Per-cell $(\mathrm{d}W/\mathrm{d}t)/\mathrm{d}m$ (`dwork_dm(k)`).
+    pub dwork_dm: Option<&'a [f64]>,
+    /// Per-cell max absolute abundance correction (`max_abs_xa_corr(k)`).
+    pub max_abs_xa_corr: Option<&'a [f64]>,
+    /// Per-cell start-of-step mean molecular weight (`mu_start(k)`).
+    pub mu_start: Option<&'a [f64]>,
+    /// Per-cell EOS phase indicator (`phase(k)`).
+    pub eos_phase: Option<&'a [f64]>,
+    /// Start-of-phase-2 total energy in erg (`total_energy_start`).
+    pub total_energy_start: Option<f64>,
+    /// Optional binary Roche potential values (`psi_roche`, erg/g).
+    pub roche_potential: Option<&'a [f64]>,
+}
 
 /// Signed base-10 logarithm `sign(1d0, val) * log10(max(1d0, abs(val)))`
 /// (`star/private/profile_getval.f90:468, 476, 480, 483`).
 #[inline]
 fn signed_log(val: f64) -> f64 {
     let sgn = if val.is_sign_negative() { -1.0 } else { 1.0 };
-    sgn * spyres_math::log10(val.abs().max(1.0))
+    sgn * spyres_math::log10(f_max_mesa(1.0, val.abs()))
 }
 
 pub(crate) struct ProfilePrefixCache {
     dm_prefix: Vec<f64>,
     dq_prefix: Vec<f64>,
+    ergs_error_prefix: Vec<f64>,
+    thermal_time_num_prefix: Vec<f64>,
+    j_rot_dm_suffix: Vec<f64>,
+    extra_heat_dm_suffix: Vec<f64>,
     acoustic_depth: Vec<f64>,
     acoustic_radius: Vec<f64>,
     photosphere_acoustic_r: f64,
+    nu_max: f64,
+    cno_slots: [Option<usize>; 3],
+    h_he_slots: [Option<usize>; 2],
 }
 
 impl ProfilePrefixCache {
+    #[allow(clippy::too_many_lines)]
     pub(crate) fn build(
         model: &StarModel,
         ctx: &StepReportContext,
@@ -44,13 +115,34 @@ impl ProfilePrefixCache {
         let nz = model.nz;
         let mut need_dm = false;
         let mut need_dq = false;
+        let mut need_ergs_int = false;
+        let mut need_therm_surf = false;
+        let mut need_j_rot_in = false;
+        let mut need_extra_l = false;
         let mut need_ac = false;
         let mut need_phot_ac_r = false;
+        let mut need_nu_max = false;
         for sp in specs {
             if let ProfileColumnSpec::Scalar(n) = sp {
                 match *n {
                     "xm" | "logxm" => need_dm = true,
-                    "xq" | "logxq" => need_dq = true,
+                    "xq" | "logxq" | "log_column_depth" => need_dq = true,
+                    "ergs_error_integral" | "ergs_rel_error_integral" => {
+                        need_ergs_int = true;
+                    }
+                    "thermal_time_to_surface"
+                    | "log_thermal_time_to_surface" => {
+                        need_therm_surf = true;
+                    }
+                    "log_J_inside" | "log_J_div_M53" => {
+                        need_j_rot_in = true;
+                    }
+                    "extra_L" | "log_extra_L" => need_extra_l = true,
+                    "brunt_N2_sub_omega2"
+                    | "sl2_sub_omega2"
+                    | "k_r_integral" => {
+                        need_nu_max = true;
+                    }
                     "acoustic_depth"
                     | "log_acoustic_depth"
                     | "acoustic_radius"
@@ -85,6 +177,51 @@ impl ProfilePrefixCache {
         } else {
             Vec::new()
         };
+        let ergs_error_prefix = if need_ergs_int {
+            let mut v = Vec::with_capacity(nz);
+            let mut acc = 0.0;
+            for k in 0..nz {
+                acc += model.aux.ergs_error.get(k).copied().unwrap_or(0.0);
+                v.push(acc);
+            }
+            v
+        } else {
+            Vec::new()
+        };
+        let thermal_time_num_prefix = if need_therm_surf {
+            let mut v = Vec::with_capacity(nz);
+            let mut acc = 0.0;
+            for k in 0..nz {
+                acc += model.dm[k] * model.cp[k] * model.t[k];
+                v.push(acc);
+            }
+            v
+        } else {
+            Vec::new()
+        };
+        let j_rot_dm_suffix = if need_j_rot_in && model.controls.rotation_flag {
+            let mut v = vec![0.0; nz];
+            let mut acc = 0.0;
+            for k in (0..nz).rev() {
+                acc += model.j_rot.get(k).copied().unwrap_or(0.0) * model.dm[k];
+                v[k] = acc;
+            }
+            v
+        } else {
+            Vec::new()
+        };
+        let extra_heat_dm_suffix = if need_extra_l {
+            let mut v = vec![0.0; nz];
+            let mut acc = 0.0;
+            for k in (0..nz).rev() {
+                acc += model.dm[k]
+                    * model.aux.extra_heat.get(k).copied().unwrap_or(0.0);
+                v[k] = acc;
+            }
+            v
+        } else {
+            Vec::new()
+        };
         let (acoustic_depth, acoustic_radius) = if need_ac {
             let dr_cs: Vec<f64> = (0..nz)
                 .map(|j| {
@@ -93,7 +230,7 @@ impl ProfilePrefixCache {
                     } else {
                         model.r[j] - model.r[j + 1]
                     };
-                    dr / model.csound[j].max(1.0e-99)
+                    dr / model.csound[j]
                 })
                 .collect();
             let mut ad = Vec::with_capacity(nz);
@@ -112,21 +249,41 @@ impl ProfilePrefixCache {
         } else {
             (Vec::new(), Vec::new())
         };
-        let photosphere_acoustic_r = if need_phot_ac_r {
-            eval_astero_report_scalars(model, &ctx.phot).0
+        let (photosphere_acoustic_r, nu_max) = if need_phot_ac_r || need_nu_max
+        {
+            let astero = eval_astero_report_scalars(model, &ctx.phot);
+            (astero.0, astero.2)
         } else {
-            0.0
+            (0.0, 0.0)
         };
+        let cno_slots = [
+            resolve_iso_slot(model, "c12").ok().and_then(|(_, s)| s),
+            resolve_iso_slot(model, "n14").ok().and_then(|(_, s)| s),
+            resolve_iso_slot(model, "o16").ok().and_then(|(_, s)| s),
+        ];
+        let h_he_slots = [
+            resolve_iso_slot(model, "h1").ok().and_then(|(_, s)| s),
+            resolve_iso_slot(model, "he4").ok().and_then(|(_, s)| s),
+        ];
         Self {
             dm_prefix,
             dq_prefix,
+            ergs_error_prefix,
+            thermal_time_num_prefix,
+            j_rot_dm_suffix,
+            extra_heat_dm_suffix,
             acoustic_depth,
             acoustic_radius,
             photosphere_acoustic_r,
+            nu_max,
+            cno_slots,
+            h_he_slots,
         }
     }
 }
 
+/// Evaluates one scalar profile column at zero-based zone `k` using default
+/// [`ProfileEvalExtras`] (`getval_for_profile` in `star/private/profile_getval.f90:263-2464`).
 #[allow(clippy::too_many_lines)]
 pub(crate) fn eval_profile_scalar(
     name: &'static str,
@@ -135,8 +292,29 @@ pub(crate) fn eval_profile_scalar(
     prefixes: &ProfilePrefixCache,
     k: usize,
 ) -> MesaCellValue {
+    eval_profile_scalar_with_extras(
+        name,
+        model,
+        ctx,
+        prefixes,
+        k,
+        &ProfileEvalExtras::default(),
+    )
+}
+
+/// Evaluates one scalar profile column at zero-based zone `k` with optional
+/// [`ProfileEvalExtras`] (`getval_for_profile` in `star/private/profile_getval.f90:263-2464`).
+#[allow(clippy::too_many_lines)]
+pub(crate) fn eval_profile_scalar_with_extras(
+    name: &'static str,
+    model: &StarModel,
+    ctx: &StepReportContext,
+    prefixes: &ProfilePrefixCache,
+    k: usize,
+    extras: &ProfileEvalExtras<'_>,
+) -> MesaCellValue {
     let nz = model.nz;
-    let r_surf = model.r[0].max(1.0e-99);
+    let r_surf = model.r[0];
     let dr = if k + 1 == nz {
         model.r[k] - model.r_center
     } else {
@@ -181,7 +359,7 @@ pub(crate) fn eval_profile_scalar(
         "dm_bar" => MesaCellValue::Float(model.dm_bar[k]),
         "m_grav" => MesaCellValue::Float(model.m_grav[k] / M_SUN),
         "m_grav_div_m_baryonic" => {
-            MesaCellValue::Float(model.m_grav[k] / model.m[k].max(1.0e-99))
+            MesaCellValue::Float(model.m_grav[k] / model.m[k])
         }
         "mass_correction_factor" => {
             MesaCellValue::Float(model.aux.mass_correction[k])
@@ -194,7 +372,7 @@ pub(crate) fn eval_profile_scalar(
         "dq_ratio" => MesaCellValue::Float(if k == 0 || k + 1 == nz {
             1.0
         } else {
-            model.dq[k - 1] / model.dq[k].max(1.0e-99)
+            model.dq[k - 1] / model.dq[k]
         }),
         "xm" => MesaCellValue::Float(prefixes.dm_prefix[k] / M_SUN),
         "logxm" => {
@@ -216,10 +394,7 @@ pub(crate) fn eval_profile_scalar(
             (if k + 1 == nz {
                 // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0xba19: operand order per `maxsd`/`minsd` (#1301).
                 model.ln_r[k]
-                    - spyres_math::log(spyres_math::f_max_mesa(
-                        model.r_center,
-                        1.0,
-                    ))
+                    - spyres_math::log(f_max_mesa(model.r_center, 1.0))
             } else {
                 model.ln_r[k] - model.ln_r[k + 1]
             }) / LN10,
@@ -234,13 +409,12 @@ pub(crate) fn eval_profile_scalar(
             safe_log10(spyres_math::exp(model.ln_t_surf_ad.val))
         } else {
             (model.dq[k - 1] * model.ln_t[k] + model.dq[k] * model.ln_t[k - 1])
-                / (model.dq[k - 1] + model.dq[k]).max(1.0e-99)
+                / (model.dq[k - 1] + model.dq[k])
                 / LN10
         }),
+        // `p_logT_bb` (`star/private/profile_getval.f90:880-882`).
         "logT_bb" => MesaCellValue::Float(safe_log10(spyres_math::pow(
-            model.lum[k].max(0.0)
-                / (FOUR_PI * model.r[k] * model.r[k] * BOLTZ_SIGMA)
-                    .max(1.0e-99),
+            model.lum[k] / (FOUR_PI * model.r[k] * model.r[k] * BOLTZ_SIGMA),
             0.25,
         ))),
         "density" | "rho" => MesaCellValue::Float(model.rho[k]),
@@ -251,13 +425,11 @@ pub(crate) fn eval_profile_scalar(
         "pressure" => MesaCellValue::Float(model.peos[k]),
         "logP" => MesaCellValue::Float(model.ln_peos[k] / LN10),
         "pgas_div_ptotal" | "pgas_div_p" => {
-            MesaCellValue::Float(model.pgas[k] / model.peos[k].max(1.0e-99))
+            MesaCellValue::Float(model.pgas[k] / model.peos[k])
         }
-        "prad_div_pgas" => {
-            MesaCellValue::Float(model.prad[k] / model.pgas[k].max(1.0e-99))
-        }
+        "prad_div_pgas" => MesaCellValue::Float(model.prad[k] / model.pgas[k]),
 
-        "energy" => MesaCellValue::Float(model.energy[k]),
+        "energy" | "cell_specific_IE" => MesaCellValue::Float(model.energy[k]),
         "logE" => MesaCellValue::Float(model.ln_e[k] / LN10),
         "entropy" => MesaCellValue::Float(eval_cell_entropy_kerg(model, k)),
         "logS" => MesaCellValue::Float(model.ln_s[k] / LN10),
@@ -281,16 +453,14 @@ pub(crate) fn eval_profile_scalar(
         "csound" => MesaCellValue::Float(model.csound[k]),
         "csound_face" | "cs_at_cell_bdy" => MesaCellValue::Float(cs_f),
         "log_csound" => MesaCellValue::Float(safe_log10(model.csound[k])),
-        "dr_div_cs" => MesaCellValue::Float(dr / model.csound[k].max(1.0e-99)),
+        "dr_div_cs" => MesaCellValue::Float(dr / model.csound[k]),
         "log_dr_div_cs" => {
-            MesaCellValue::Float(safe_log10(dr / model.csound[k].max(1.0e-99)))
+            MesaCellValue::Float(safe_log10(dr / model.csound[k]))
         }
-        "dt_cs_div_dr" => {
-            MesaCellValue::Float(model.dt * model.csound[k] / dr.max(1.0e-99))
+        "dt_cs_div_dr" => MesaCellValue::Float(model.dt * model.csound[k] / dr),
+        "log_dt_cs_div_dr" => {
+            MesaCellValue::Float(safe_log10(model.dt * model.csound[k] / dr))
         }
-        "log_dt_cs_div_dr" => MesaCellValue::Float(safe_log10(
-            model.dt * model.csound[k] / dr.max(1.0e-99),
-        )),
 
         "x" | "x_mass_fraction_H" => MesaCellValue::Float(model.xh_mass[k]),
         "log_x" => MesaCellValue::Float(safe_log10(model.xh_mass[k])),
@@ -299,11 +469,12 @@ pub(crate) fn eval_profile_scalar(
         "z" | "z_mass_fraction_metals" => MesaCellValue::Float(model.z_mass[k]),
         "log_z" => MesaCellValue::Float(safe_log10(model.z_mass[k])),
 
-        "luminosity" => MesaCellValue::Float(model.lum[k] / L_SUN),
+        "luminosity" | "L" => MesaCellValue::Float(model.lum[k] / L_SUN),
         // `p_logL` in `star/private/profile_getval.f90:485-486`: `safe_log10(max(1d-12, s% L(k)/Lsun))`.
-        "logL" => MesaCellValue::Float(safe_log10(
-            (model.lum[k] / L_SUN).max(1.0e-12),
-        )),
+        "logL" => MesaCellValue::Float(safe_log10(f_max_mesa(
+            1.0e-12,
+            model.lum[k] / L_SUN,
+        ))),
         "lum_erg_s" => MesaCellValue::Float(model.lum[k]),
         "log_abs_lum_erg_s" => {
             MesaCellValue::Float(safe_log10(model.lum[k].abs()))
@@ -464,9 +635,7 @@ pub(crate) fn eval_profile_scalar(
         ),
         "conv_vel" => MesaCellValue::Float(model.conv_vel[k]),
         "log_conv_vel" => MesaCellValue::Float(safe_log10(model.conv_vel[k])),
-        "conv_vel_div_csound" => {
-            MesaCellValue::Float(model.conv_vel[k] / cs_f.max(1.0e-99))
-        }
+        "conv_vel_div_csound" => MesaCellValue::Float(model.conv_vel[k] / cs_f),
         "log_D_mix" => MesaCellValue::Float(safe_log10(model.d_mix[k])),
         "log_mlt_D_mix" => MesaCellValue::Float(safe_log10(model.mlt_d[k])),
         "log_mlt_Gamma" => MesaCellValue::Float(safe_log10(model.mlt_gamma[k])),
@@ -539,20 +708,19 @@ pub(crate) fn eval_profile_scalar(
         }
         "brunt_A" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                model.brunt_n2[k] * model.r[k] / model.grav[k].max(1.0e-99)
+                model.brunt_n2[k] * model.r[k] / model.grav[k]
             } else {
                 0.0
             })
         }
         "brunt_N2_dimensionless" | "brunt_N_dimensionless" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
-                let omega_dyn2 = (3.0 * model.cgrav[0] * model.m_grav[0]
-                    / spyres_math::pow3(model.r[0].max(1.0e-99)))
-                .max(1.0e-99);
+                let omega_dyn2 = 3.0 * model.cgrav[0] * model.m_grav[0]
+                    / spyres_math::pow3(model.r[0]);
                 if name == "brunt_N2_dimensionless" {
                     model.brunt_n2[k] / omega_dyn2
                 } else {
-                    (model.brunt_n2[k].max(0.0) / omega_dyn2).sqrt()
+                    (f_max_mesa(0.0, model.brunt_n2[k]) / omega_dyn2).sqrt()
                 }
             } else {
                 0.0
@@ -561,7 +729,7 @@ pub(crate) fn eval_profile_scalar(
         "brunt_N" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
                 // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0x17e7: operand order per `maxsd`/`minsd` (#1301).
-                spyres_math::f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
+                f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
             } else {
                 0.0
             })
@@ -569,8 +737,7 @@ pub(crate) fn eval_profile_scalar(
         "brunt_frequency" => {
             MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
                 // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0x1a49: operand order per `maxsd`/`minsd` (#1301).
-                (SECDAY / TWO_PI)
-                    * spyres_math::f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
+                (SECDAY / TWO_PI) * f_max_mesa(0.0, model.brunt_n2[k]).sqrt()
             } else {
                 0.0
             })
@@ -580,8 +747,7 @@ pub(crate) fn eval_profile_scalar(
                 // MESA 26.4.1 object __profile_getval_MOD_getval_for_profile+0x17e7: operand order per `maxsd`/`minsd` (#1301).
                 safe_log10(
                     (1.0e6 / TWO_PI)
-                        * spyres_math::f_max_mesa(0.0, model.brunt_n2[k])
-                            .sqrt(),
+                        * f_max_mesa(0.0, model.brunt_n2[k]).sqrt(),
                 )
             } else {
                 0.0
@@ -596,11 +762,9 @@ pub(crate) fn eval_profile_scalar(
                 1.0
             })
         }
-        "lamb_S" => MesaCellValue::Float(
-            2.0_f64.sqrt() * cs_f / model.r[k].max(1.0e-99),
-        ),
+        "lamb_S" => MesaCellValue::Float(2.0_f64.sqrt() * cs_f / model.r[k]),
         "lamb_S2" => {
-            let s = 2.0_f64.sqrt() * cs_f / model.r[k].max(1.0e-99);
+            let s = 2.0_f64.sqrt() * cs_f / model.r[k];
             MesaCellValue::Float(s * s)
         }
         "log_lamb_Sl1" | "log_lamb_Sl2" | "log_lamb_Sl3" | "log_lamb_Sl10" => {
@@ -610,8 +774,8 @@ pub(crate) fn eval_profile_scalar(
                 "log_lamb_Sl3" => 12.0_f64,
                 _ => 110.0_f64,
             };
-            let nu_lamb_uhz = (1.0e6 / TWO_PI) * l_factor.sqrt() * cs_f
-                / model.r[k].max(1.0e-99);
+            let nu_lamb_uhz =
+                (1.0e6 / TWO_PI) * l_factor.sqrt() * cs_f / model.r[k];
             MesaCellValue::Float(safe_log10(nu_lamb_uhz))
         }
         "grav" => MesaCellValue::Float(model.grav[k]),
@@ -629,9 +793,7 @@ pub(crate) fn eval_profile_scalar(
         } else {
             0.0
         }),
-        "v_div_csound" | "v_div_cs" => {
-            MesaCellValue::Float(v_k / cs_f.max(1.0e-99))
-        }
+        "v_div_csound" | "v_div_cs" => MesaCellValue::Float(v_k / cs_f),
         "v_div_r" => {
             let vf = if model.controls.u_flag {
                 model.aux.u_face_ad[k].val
@@ -640,14 +802,11 @@ pub(crate) fn eval_profile_scalar(
             } else {
                 0.0
             };
-            MesaCellValue::Float(vf / model.r[k].max(1.0e-99))
+            MesaCellValue::Float(vf / model.r[k])
         }
-        // `p_v_div_vesc` (`u(k)`) vs `p_v_div_v_escape` (`u_face_ad(k)%val`) (`profile_getval.f90:967-980`).
+        // `p_v_div_vesc` (`u(k)`) vs `p_v_div_v_escape` (`u_face_ad(k)%val`) (`star/private/profile_getval.f90:967-980`).
         "v_div_vesc" => {
-            let vesc = (2.0 * model.cgrav[k] * model.m[k]
-                / model.r[k].max(1.0e-99))
-            .max(0.0)
-            .sqrt();
+            let vesc = (2.0 * model.cgrav[k] * model.m[k] / model.r[k]).sqrt();
             MesaCellValue::Float(if vesc > 0.0 { v_k / vesc } else { 0.0 })
         }
         "v_div_v_escape" => {
@@ -658,10 +817,7 @@ pub(crate) fn eval_profile_scalar(
             } else {
                 0.0
             };
-            let vesc = (2.0 * model.cgrav[k] * model.m[k]
-                / model.r[k].max(1.0e-99))
-            .max(0.0)
-            .sqrt();
+            let vesc = (2.0 * model.cgrav[k] * model.m[k] / model.r[k]).sqrt();
             MesaCellValue::Float(if vesc > 0.0 { vf / vesc } else { 0.0 })
         }
 
@@ -698,13 +854,14 @@ pub(crate) fn eval_profile_scalar(
         } else {
             0.0
         }),
-        "log_j_rot" => {
-            MesaCellValue::Float(safe_log10(if model.controls.rotation_flag {
-                model.j_rot[k].abs()
-            } else {
-                0.0
-            }))
-        }
+        // `p_log_j_rot` (`star/private/profile_getval.f90:1435-1436, 2433-2446`, `#690`):
+        // signed `if_rot(s% j_rot, k)` passed to `safe_log10` without `abs`.
+        "log_j_rot" => MesaCellValue::Float(safe_log10(if_rot(
+            model,
+            &model.j_rot,
+            k,
+            0.0,
+        ))),
         "i_rot" => MesaCellValue::Float(if model.controls.rotation_flag {
             model.aux.i_rot[k]
         } else {
@@ -880,8 +1037,8 @@ pub(crate) fn eval_profile_scalar(
         // `p_log_L_div_Ledd` vs `p_log_Lrad_div_Ledd` (`profile_getval.f90:456-457, 491-492`).
         "log_L_div_Ledd" => {
             let ledd = get_ledd(model, k);
-            let ratio = if ledd > 0.0 { model.lum[k] / ledd } else { 0.0 };
-            MesaCellValue::Float(safe_log10(ratio.max(1.0e-12)))
+            let ratio = model.lum[k] / ledd;
+            MesaCellValue::Float(safe_log10(f_max_mesa(1.0e-12, ratio)))
         }
         "log_Lrad_div_Ledd" => {
             MesaCellValue::Float(safe_log10(get_lrad_div_ledd(model, k)))
@@ -951,6 +1108,1680 @@ pub(crate) fn eval_profile_scalar(
             } else {
                 0.0
             })
+        }
+
+        // `p_L`, `p_lum_*`, `p_log_L*` (`star/private/profile_getval.f90:402-455`).
+        "lum_adv" => MesaCellValue::Float(get_ladv(model, k)),
+        "lum_plus_lum_adv" => {
+            MesaCellValue::Float(model.lum[k] + get_ladv(model, k))
+        }
+        "lum_rad" => MesaCellValue::Float(get_lrad(model, k) / L_SUN),
+        "lum_conv" => MesaCellValue::Float(get_lconv(model, k) / L_SUN),
+        "lum_conv_MLT" => {
+            MesaCellValue::Float(model.aux.mixing.l_conv[k] / L_SUN)
+        }
+        "lum_rad_div_L_Edd_sub_fourPrad_div_PchiT" => MesaCellValue::Float(
+            get_lrad_div_ledd(model, k)
+                - 4.0 * model.prad[k] / (model.peos[k] * model.chi_t[k]),
+        ),
+        "lum_rad_div_L_Edd" => {
+            MesaCellValue::Float(get_lrad_div_ledd(model, k))
+        }
+        "lum_conv_div_lum_Edd" => {
+            let l_rad = get_lrad(model, k);
+            let l_edd = get_ledd(model, k);
+            MesaCellValue::Float((model.lum[k] - l_rad) / l_edd)
+        }
+        "lum_conv_div_lum_rad" => {
+            let l_rad = get_lrad(model, k);
+            MesaCellValue::Float((model.lum[k] - l_rad) / l_rad)
+        }
+        "lum_rad_div_L" => {
+            let l_rad = get_lrad(model, k);
+            MesaCellValue::Float(l_rad / f_max_mesa(model.lum[k], 1.0))
+        }
+        "lum_conv_div_L" => {
+            let l_rad = get_lrad(model, k);
+            MesaCellValue::Float(
+                (model.lum[k] - l_rad) / f_max_mesa(model.lum[k], 1.0),
+            )
+        }
+        "log_Lrad" => {
+            MesaCellValue::Float(safe_log10(get_lrad(model, k) / L_SUN))
+        }
+        "log_Lconv" => MesaCellValue::Float(safe_log10(
+            (model.lum[k] - get_lrad(model, k)) / L_SUN,
+        )),
+        "log_Lconv_div_L" => MesaCellValue::Float(safe_log10(
+            (model.lum[k] - get_lrad(model, k)) / model.lum[k],
+        )),
+        "log_Lrad_div_L" => {
+            MesaCellValue::Float(safe_log10(get_lrad(model, k) / model.lum[k]))
+        }
+        "log_conv_L_div_L" => MesaCellValue::Float(if model.lum[k] > 0.0 {
+            safe_log10(get_lconv(model, k) / model.lum[k])
+        } else {
+            0.0
+        }),
+        "conv_L_div_L" => MesaCellValue::Float(if model.lum[k] > 0.0 {
+            get_lconv(model, k) / model.lum[k]
+        } else {
+            0.0
+        }),
+        "r_div_g" => MesaCellValue::Float(model.r[k] / model.grav[k]),
+        "g_div_r" => MesaCellValue::Float(model.grav[k] / model.r[k]),
+        "eps_nuc_minus_non_nuc_neu" => {
+            MesaCellValue::Float(model.eps_nuc[k] - model.non_nuc_neu[k])
+        }
+        "lum_div_Ledd" => {
+            MesaCellValue::Float(model.lum[k] / get_ledd(model, k))
+        }
+        "log_abs_v" => MesaCellValue::Float(if model.controls.u_flag {
+            safe_log10(model.u[k].abs())
+        } else if model.controls.v_flag {
+            safe_log10(model.v[k].abs())
+        } else {
+            0.0
+        }),
+        "superad_reduction_factor" => MesaCellValue::Float(
+            model
+                .aux
+                .mixing
+                .superad_reduction_factor
+                .get(k)
+                .copied()
+                .unwrap_or(0.0),
+        ),
+        "gradT_excess_effect" => MesaCellValue::Float(
+            model
+                .aux
+                .mixing
+                .gradt_excess_effect
+                .get(k)
+                .copied()
+                .unwrap_or(0.0),
+        ),
+        "psi_roche" => MesaCellValue::Float(
+            extras
+                .roche_potential
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or(-99.0),
+        ),
+        "prad_div_pgas_div_L_div_Ledd" => MesaCellValue::Float(
+            (model.prad[k] / model.pgas[k])
+                / f_max_mesa(model.lum[k] / get_ledd(model, k), 1.0e-12),
+        ),
+        "m_div_r" => MesaCellValue::Float(model.m[k] / model.r[k]),
+        "dmbar_m_div_r" => {
+            MesaCellValue::Float(model.dm_bar[k] * model.m[k] / model.r[k])
+        }
+        "log_dmbar_m_div_r" => MesaCellValue::Float(safe_log10(
+            model.dm_bar[k] * model.m[k] / model.r[k],
+        )),
+        "log_xr" => {
+            MesaCellValue::Float(safe_log10((model.r[0] - model.r[k]) / R_SUN))
+        }
+        "log_xr_cm" | "log_radial_depth" => {
+            MesaCellValue::Float(safe_log10(model.r[0] - model.r[k]))
+        }
+        "log_xr_div_R" => MesaCellValue::Float(safe_log10(
+            (model.r[0] - model.r[k]) / model.r[0],
+        )),
+        "log_column_depth" => MesaCellValue::Float(safe_log10(
+            model.xmstar * prefixes.dq_prefix[k]
+                / (FOUR_PI * model.r[k] * model.r[k]),
+        )),
+        "dRstar_div_dr" => {
+            let rp1 = if k + 1 < nz {
+                model.r[k + 1]
+            } else {
+                model.r_center
+            };
+            MesaCellValue::Float(
+                (model.r[0] - model.r_center) / (model.r[k] - rp1),
+            )
+        }
+        "dr_div_R" => MesaCellValue::Float(dr / model.r[0]),
+        "log_dr_div_R" => MesaCellValue::Float(safe_log10(dr / model.r[0])),
+        "dr_div_rmid" => MesaCellValue::Float(dr / model.rmid[k]),
+        "log_dr_div_rmid" => {
+            MesaCellValue::Float(safe_log10(dr / model.rmid[k]))
+        }
+        "cell_internal_energy_fraction" | "cell_ie_div_star_ie" => {
+            MesaCellValue::Float(
+                model.energy[k] * model.dm[k]
+                    / model.aux.step_hist.total_internal_energy_end,
+            )
+        }
+        "cell_internal_energy_fraction_start" => MesaCellValue::Float(
+            model.energy_start[k] * model.dm[k]
+                / model.aux.total_internal_energy_start.unwrap_or(0.0),
+        ),
+        "log_rel_E_err" => {
+            let e_start = extras
+                .total_energy_start
+                .unwrap_or(model.aux.step_hist.total_energy_old);
+            let err_k = model.aux.ergs_error.get(k).copied().unwrap_or(0.0);
+            MesaCellValue::Float(safe_log10((err_k / e_start).abs()))
+        }
+        "ergs_error_integral" => {
+            MesaCellValue::Float(prefixes.ergs_error_prefix[k])
+        }
+        "ergs_rel_error_integral" => {
+            let e_end = model.aux.step_hist.total_energy_end;
+            MesaCellValue::Float(if e_end == 0.0 {
+                0.0
+            } else {
+                prefixes.ergs_error_prefix[k] / e_end
+            })
+        }
+        "t_rad" => MesaCellValue::Float(
+            1.0 / (CLIGHT * model.opacity[k] * model.rho[k]),
+        ),
+        "log_t_rad" => MesaCellValue::Float(spyres_math::log10(
+            1.0 / (CLIGHT * model.opacity[k] * model.rho[k]),
+        )),
+        "dr_div_cs_yr" => MesaCellValue::Float(dr / model.csound[k] / SECYER),
+        "log_dr_div_cs_yr" => {
+            MesaCellValue::Float(safe_log10(dr / model.csound[k] / SECYER))
+        }
+        // Note: upstream `p_log_cell_collapse_time` (`star/private/profile_getval.f90:799-810`)
+        // omits `safe_log10`; match verbatim.
+        "cell_collapse_time" | "log_cell_collapse_time" => {
+            let mut val = 0.0;
+            if model.controls.v_flag {
+                let (rp1, vp1) = if k + 1 == nz {
+                    (model.r_center, model.v_center)
+                } else {
+                    (model.r[k + 1], model.v[k + 1])
+                };
+                if vp1 > model.v[k] {
+                    val = (model.r[k] - rp1) / (vp1 - model.v[k]);
+                }
+            }
+            MesaCellValue::Float(val)
+        }
+        "compression_gradient" => {
+            let val = if nz < 2 {
+                0.0
+            } else if k == 0 {
+                model.aux.rho_start[0]
+                    * ((1.0 / model.rho[0] - 1.0 / model.aux.rho_start[0])
+                        - (1.0 / model.rho[1] - 1.0 / model.aux.rho_start[1]))
+            } else {
+                model.aux.rho_start[k - 1]
+                    * ((1.0 / model.rho[k - 1]
+                        - 1.0 / model.aux.rho_start[k - 1])
+                        - (1.0 / model.rho[k] - 1.0 / model.aux.rho_start[k]))
+            };
+            MesaCellValue::Float(val)
+        }
+        "tau_eff" => MesaCellValue::Float(tau_eff(model, k)),
+        "tau_eff_div_tau" => {
+            MesaCellValue::Float(tau_eff(model, k) / model.tau[k])
+        }
+        "extra_opacity_factor" => MesaCellValue::Float(
+            extras
+                .extra_opacity_factor
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or_else(|| {
+                    effective_opacity_factor(
+                        &model.controls,
+                        model.ln_t[k] / LN10,
+                    )
+                }),
+        ),
+        "log_kap_times_factor" => {
+            let factor = extras
+                .extra_opacity_factor
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or_else(|| {
+                    effective_opacity_factor(
+                        &model.controls,
+                        model.ln_t[k] / LN10,
+                    )
+                });
+            MesaCellValue::Float(safe_log10(model.opacity[k] * factor))
+        }
+        "kap_frac_op_mono" => MesaCellValue::Float(
+            extras
+                .kap_frac_op_mono
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or(0.0),
+        ),
+        "logT_face_div_logT_bb" => {
+            let num = if k == 0 {
+                safe_log10(model.teff)
+            } else {
+                (model.dq[k - 1] * model.ln_t[k]
+                    + model.dq[k] * model.ln_t[k - 1])
+                    / (model.dq[k - 1] + model.dq[k])
+                    / LN10
+            };
+            let den = safe_log10(spyres_math::pow(
+                model.lum[k]
+                    / (FOUR_PI * model.r[k] * model.r[k] * BOLTZ_SIGMA),
+                0.25,
+            ));
+            MesaCellValue::Float(num / den)
+        }
+        "thermal_time_to_surface" => {
+            MesaCellValue::Float(if model.lum[0] > 0.0 {
+                prefixes.thermal_time_num_prefix[k] / model.lum[0]
+            } else {
+                0.0
+            })
+        }
+        "log_thermal_time_to_surface" => {
+            MesaCellValue::Float(if model.lum[0] > 0.0 {
+                safe_log10(prefixes.thermal_time_num_prefix[k] / model.lum[0])
+            } else {
+                0.0
+            })
+        }
+        "log_CpT" => MesaCellValue::Float(safe_log10(model.cp[k] * model.t[k])),
+        "log_CpT_absMdot_div_L" => MesaCellValue::Float(safe_log10(
+            model.cp[k] * model.t[k] * model.mstar_dot.abs()
+                / f_max_mesa(model.lum[k], 1.0e-99),
+        )),
+        "rho_times_r3" => MesaCellValue::Float(
+            get_rho_face_val(model, k) * model.r[k] * model.r[k] * model.r[k],
+        ),
+        "log_rho_times_r3" => MesaCellValue::Float(safe_log10(
+            get_rho_face_val(model, k) * model.r[k] * model.r[k] * model.r[k],
+        )),
+        "v_times_t_div_r" => MesaCellValue::Float(if model.controls.u_flag {
+            model.aux.u_face_ad[k].val * model.time_sec / model.r[k]
+        } else if model.controls.v_flag {
+            model.v[k] * model.time_sec / model.r[k]
+        } else {
+            0.0
+        }),
+        "log_c_div_tau" => {
+            MesaCellValue::Float(safe_log10(CLIGHT / model.tau[k]))
+        }
+        "log_v_escape" => MesaCellValue::Float(safe_log10(
+            (2.0 * model.cgrav[k] * model.m[k] / model.r[k]).sqrt(),
+        )),
+        "log_J_div_M53" => {
+            MesaCellValue::Float(if model.controls.rotation_flag {
+                safe_log10(
+                    prefixes.j_rot_dm_suffix[k] * 1.0e-50
+                        / spyres_math::pow(model.m[k] / M_SUN, 5.0 / 3.0),
+                )
+            } else {
+                -99.0
+            })
+        }
+        "shear" => MesaCellValue::Float(if_rot(
+            model,
+            &model.aux.rotmix.omega_shear,
+            k,
+            0.0,
+        )),
+        "log_abs_shear" => {
+            MesaCellValue::Float(if model.controls.rotation_flag {
+                safe_log10(
+                    model.aux.rotmix.omega_shear.get(k).copied().unwrap_or(0.0),
+                )
+            } else {
+                -99.0
+            })
+        }
+        "log_abs_dlnR_domega" => {
+            MesaCellValue::Float(if model.controls.rotation_flag {
+                -safe_log10(
+                    model.aux.rotmix.omega_shear.get(k).copied().unwrap_or(0.0),
+                )
+            } else {
+                -99.0
+            })
+        }
+        "ft_rot_div_fp_rot" => {
+            MesaCellValue::Float(if model.controls.rotation_flag {
+                model.aux.ft_rot[k] / model.aux.fp_rot[k]
+            } else {
+                1.0
+            })
+        }
+        "w_div_w_crit_roche" | "w_div_w_crit_roche2" => {
+            MesaCellValue::Float(if_rot(model, &model.aux.w_div_wc, k, 0.0))
+        }
+        "log_am_nu_rot" | "am_log_nu_rot" => MesaCellValue::Float(safe_log10(
+            if_rot(model, &model.aux.am_nu_rot, k, 0.0),
+        )),
+        "log_am_nu_non_rot" | "am_log_nu_non_rot" => MesaCellValue::Float(
+            safe_log10(if_rot(model, &model.aux.am_nu_non_rot, k, 0.0)),
+        ),
+        "eps_phase_separation" => MesaCellValue::Float(
+            if model.controls.do_phase_separation
+                && model.controls.do_phase_separation_heating
+            {
+                model.aux.eps_phase_separation[k]
+            } else {
+                0.0
+            },
+        ),
+        "eps_WD_sedimentation" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                model.aux.eps_wd_sedimentation[k]
+            } else {
+                0.0
+            })
+        }
+        "log_eps_WD_sedimentation" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                safe_log10(model.aux.eps_wd_sedimentation[k])
+            } else {
+                0.0
+            })
+        }
+        "eps_diffusion" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                model.aux.eps_diffusion[k]
+            } else {
+                0.0
+            })
+        }
+        "log_eps_diffusion" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                safe_log10(model.aux.eps_diffusion[k])
+            } else {
+                0.0
+            })
+        }
+        "e_field" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                model.aux.e_field.get(k).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            })
+        }
+        "log_e_field" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                safe_log10(model.aux.e_field.get(k).copied().unwrap_or(0.0))
+            } else {
+                0.0
+            })
+        }
+        "g_field_element_diffusion" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                model
+                    .aux
+                    .g_field_element_diffusion
+                    .get(k)
+                    .copied()
+                    .unwrap_or(0.0)
+            } else {
+                0.0
+            })
+        }
+        "log_g_field_element_diffusion" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                safe_log10(
+                    model
+                        .aux
+                        .g_field_element_diffusion
+                        .get(k)
+                        .copied()
+                        .unwrap_or(0.0),
+                )
+            } else {
+                0.0
+            })
+        }
+        "eE_div_mg_element_diffusion" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                let gf = model
+                    .aux
+                    .g_field_element_diffusion
+                    .get(k)
+                    .copied()
+                    .unwrap_or(0.0);
+                if gf == 0.0 {
+                    0.0
+                } else {
+                    let ef = model.aux.e_field.get(k).copied().unwrap_or(0.0);
+                    QE * ef / (AMU * gf)
+                }
+            } else {
+                0.0
+            })
+        }
+        "log_eE_div_mg_element_diffusion" => {
+            MesaCellValue::Float(if model.controls.do_element_diffusion {
+                let ef = model.aux.e_field.get(k).copied().unwrap_or(0.0);
+                let gf = model
+                    .aux
+                    .g_field_element_diffusion
+                    .get(k)
+                    .copied()
+                    .unwrap_or(0.0);
+                safe_log10(QE * ef / (AMU * gf))
+            } else {
+                0.0
+            })
+        }
+        "richardson_number" => MesaCellValue::Float(if_rot(
+            model,
+            &model.aux.rotmix.richardson_number,
+            k,
+            0.0,
+        )),
+        "am_domega_dlnR" => MesaCellValue::Float(if_rot(
+            model,
+            &model.aux.rotmix.domega_dlnr,
+            k,
+            0.0,
+        )),
+        "am_log_sig" | "am_log_sig_omega" => MesaCellValue::Float(safe_log10(
+            if_rot(model, &model.aux.am_sig_omega, k, 0.0),
+        )),
+        "am_log_sig_j" => MesaCellValue::Float(safe_log10(if_rot(
+            model,
+            &model.aux.am_sig_j,
+            k,
+            0.0,
+        ))),
+        "am_log_nu_omega" => MesaCellValue::Float(safe_log10(if_rot(
+            model,
+            &model.aux.am_nu_omega,
+            k,
+            0.0,
+        ))),
+        "am_log_nu_j" => MesaCellValue::Float(safe_log10(if_rot(
+            model,
+            &model.aux.am_nu_j,
+            k,
+            0.0,
+        ))),
+        "am_log_D_visc" | "am_log_D_DSI" | "am_log_D_SH" | "am_log_D_SSI"
+        | "am_log_D_ES" | "am_log_D_GSF" | "am_log_D_ST" | "am_log_nu_ST" => {
+            let mw = &model.controls.mix_wind;
+            let rm = &model.aux.rotmix;
+            let (am_f, d_f, arr): (f64, f64, &[f64]) = match name {
+                "am_log_D_visc" => {
+                    (mw.am_nu_visc_factor, mw.d_visc_factor, &rm.d_visc)
+                }
+                "am_log_D_DSI" => {
+                    (mw.am_nu_dsi_factor, mw.d_dsi_factor, &rm.d_dsi)
+                }
+                "am_log_D_SH" => (mw.am_nu_sh_factor, mw.d_sh_factor, &rm.d_sh),
+                "am_log_D_SSI" => {
+                    (mw.am_nu_ssi_factor, mw.d_ssi_factor, &rm.d_ssi)
+                }
+                "am_log_D_ES" => (mw.am_nu_es_factor, mw.d_es_factor, &rm.d_es),
+                "am_log_D_GSF" => {
+                    (mw.am_nu_gsf_factor, mw.d_gsf_factor, &rm.d_gsf)
+                }
+                "am_log_D_ST" => (mw.am_nu_st_factor, mw.d_st_factor, &rm.d_st),
+                _ => (mw.am_nu_st_factor, mw.d_st_factor, &rm.nu_st),
+            };
+            let f = if am_f >= 0.0 { am_f } else { d_f };
+            let nu_fac = am_nu_factor_at(model, k);
+            MesaCellValue::Float(safe_log10(
+                nu_fac * f * if_rot(model, arr, k, 0.0),
+            ))
+        }
+        "dynamo_log_B_r" => MesaCellValue::Float(safe_log10(if_rot(
+            model,
+            &model.aux.rotmix.dynamo_b_r,
+            k,
+            0.0,
+        ))),
+        "dynamo_log_B_phi" => MesaCellValue::Float(safe_log10(if_rot(
+            model,
+            &model.aux.rotmix.dynamo_b_phi,
+            k,
+            0.0,
+        ))),
+        "grada_face" => MesaCellValue::Float(model.aux.mixing.grada_face[k]),
+        "gradr_div_grada" => MesaCellValue::Float(
+            model.gradr[k] / model.aux.mixing.grada_face[k],
+        ),
+        "QQ" => MesaCellValue::Float(
+            model.aux.rsp.qq_rsp.get(k).copied().unwrap_or(0.0),
+        ),
+        "eos_phase" => MesaCellValue::Float(
+            extras
+                .eos_phase
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or(model.eos_res[k][I_PHASE]),
+        ),
+        "latent_ddlnT" => MesaCellValue::Float(
+            model.aux.latent_ddlnt.get(k).copied().unwrap_or(0.0),
+        ),
+        "latent_ddlnRho" => MesaCellValue::Float(
+            model.aux.latent_ddlnrho.get(k).copied().unwrap_or(0.0),
+        ),
+        "chiRho_for_partials" => MesaCellValue::Float(
+            extras
+                .chi_rho_for_partials
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or_else(|| {
+                    model.pgas[k] * model.eos_d_dlnd[k][I_LN_PGAS]
+                        / model.peos[k]
+                }),
+        ),
+        "chiT_for_partials" => MesaCellValue::Float(
+            extras
+                .chi_t_for_partials
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or_else(|| {
+                    (model.pgas[k] * model.eos_d_dlnt[k][I_LN_PGAS]
+                        + 4.0 * model.prad[k])
+                        / model.peos[k]
+                }),
+        ),
+        "rel_diff_chiRho_for_partials" => {
+            let chi_rho_p = extras
+                .chi_rho_for_partials
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or_else(|| {
+                    model.pgas[k] * model.eos_d_dlnd[k][I_LN_PGAS]
+                        / model.peos[k]
+                });
+            MesaCellValue::Float(
+                (chi_rho_p - model.chi_rho[k]) / model.chi_rho[k],
+            )
+        }
+        "rel_diff_chiT_for_partials" => {
+            let chi_t_p = extras
+                .chi_t_for_partials
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or_else(|| {
+                    (model.pgas[k] * model.eos_d_dlnt[k][I_LN_PGAS]
+                        + 4.0 * model.prad[k])
+                        / model.peos[k]
+                });
+            MesaCellValue::Float((chi_t_p - model.chi_t[k]) / model.chi_t[k])
+        }
+        "dkap_dlnrho_face" => MesaCellValue::Float(
+            interp_val_to_pt_slices(
+                &model.d_opacity_dlnd[..nz],
+                k + 1,
+                nz,
+                &model.dq[..nz],
+            )
+            .unwrap_or(0.0),
+        ),
+        "dkap_dlnT_face" => MesaCellValue::Float(
+            interp_val_to_pt_slices(
+                &model.d_opacity_dlnt[..nz],
+                k + 1,
+                nz,
+                &model.dq[..nz],
+            )
+            .unwrap_or(0.0),
+        ),
+        "eps_nuc_start" => MesaCellValue::Float(
+            model.eps_nuc_start.get(k).copied().unwrap_or(0.0),
+        ),
+        "signed_log_eps_nuc" => {
+            MesaCellValue::Float(signed_log(model.eps_nuc[k]))
+        }
+        "d_epsnuc_dlnd" => MesaCellValue::Float(model.d_epsnuc_dlnd[k]),
+        "d_epsnuc_dlnT" => MesaCellValue::Float(model.d_epsnuc_dlnt[k]),
+        "d_lnepsnuc_dlnd" => MesaCellValue::Float(
+            model.d_epsnuc_dlnd[k] / f_max_mesa(model.eps_nuc[k].abs(), 1.0),
+        ),
+        "d_lnepsnuc_dlnT" => MesaCellValue::Float(
+            model.d_epsnuc_dlnt[k] / f_max_mesa(model.eps_nuc[k].abs(), 1.0),
+        ),
+        "deps_dlnd_face" => MesaCellValue::Float(
+            interp_val_to_pt_slices(
+                &model.d_epsnuc_dlnd[..nz],
+                k + 1,
+                nz,
+                &model.dq[..nz],
+            )
+            .unwrap_or(0.0),
+        ),
+        "deps_dlnT_face" => MesaCellValue::Float(
+            interp_val_to_pt_slices(
+                &model.d_epsnuc_dlnt[..nz],
+                k + 1,
+                nz,
+                &model.dq[..nz],
+            )
+            .unwrap_or(0.0),
+        ),
+        "log_irradiation_heat" => MesaCellValue::Float(safe_log10(
+            model.aux.irradiation_heat.get(k).copied().unwrap_or(0.0),
+        )),
+        "extra_L" => {
+            MesaCellValue::Float(prefixes.extra_heat_dm_suffix[k] / L_SUN)
+        }
+        "log_extra_L" => MesaCellValue::Float(safe_log10(
+            prefixes.extra_heat_dm_suffix[k] / L_SUN,
+        )),
+        "extra_jdot" => MesaCellValue::Float(
+            model.aux.extra_jdot.get(k).copied().unwrap_or(0.0),
+        ),
+        "extra_omegadot" => MesaCellValue::Float(
+            model.aux.extra_omegadot.get(k).copied().unwrap_or(0.0),
+        ),
+        "extra_grav" => MesaCellValue::Float(
+            model.aux.extra_grav.get(k).map_or(0.0, |a| a.val),
+        ),
+        "alpha_mlt" => MesaCellValue::Float(
+            model.aux.mixing.alpha_mlt.get(k).copied().unwrap_or(0.0),
+        ),
+        "div_v" => MesaCellValue::Float(if model.controls.v_flag {
+            let (vp1, ap1) = if k + 1 == nz {
+                (model.v_center, FOUR_PI * model.r_center * model.r_center)
+            } else {
+                (model.v[k + 1], FOUR_PI * model.r[k + 1] * model.r[k + 1])
+            };
+            (FOUR_PI * model.r[k] * model.r[k] * model.v[k] - ap1 * vp1)
+                * model.rho[k]
+                / model.dm[k]
+        } else {
+            0.0
+        }),
+        "d_v_div_r_dm" | "d_v_div_r_dr" => {
+            let mut val = 0.0;
+            if model.controls.v_flag {
+                let (vp1, rp1) = if k + 1 == nz {
+                    (model.v_center, model.r_center)
+                } else {
+                    (model.v[k + 1], model.r[k + 1])
+                };
+                if rp1 > 0.0 {
+                    let diff_dm =
+                        (model.v[k] / model.r[k] - vp1 / rp1) / model.dm[k];
+                    val = if name == "d_v_div_r_dr" {
+                        FOUR_PI
+                            * model.rmid[k]
+                            * model.rmid[k]
+                            * model.rho[k]
+                            * diff_dm
+                    } else {
+                        diff_dm
+                    };
+                }
+            }
+            MesaCellValue::Float(val)
+        }
+        "dvdt_grav" => MesaCellValue::Float(
+            -model.cgrav[k] * model.m[k] / (model.r[k] * model.r[k]),
+        ),
+        "grav_eff" => {
+            let fp_int =
+                (if_rot(model, &model.aux.fp_rot, k, 1.0) as i64) as f64;
+            let g_eff = fp_int * model.cgrav[k] * model.m[k]
+                / (model.r[k] * model.r[k]);
+            let dxh_v = model.aux.dxh_v.get(k).copied().unwrap_or(0.0);
+            MesaCellValue::Float(dxh_v / model.dt / g_eff)
+        }
+        "dvdt_dPdm" => MesaCellValue::Float(if k > 0 {
+            -FOUR_PI
+                * model.r[k]
+                * model.r[k]
+                * (model.peos[k - 1] - model.peos[k])
+                / model.dm_bar[k]
+        } else {
+            0.0
+        }),
+        "du" => MesaCellValue::Float(if model.controls.u_flag {
+            if k + 1 == nz {
+                model.u[k]
+            } else {
+                model.u[k] - model.u[k + 1]
+            }
+        } else {
+            0.0
+        }),
+        "P_face" => MesaCellValue::Float(if model.controls.u_flag {
+            model.aux.p_face_ad[k].val
+        } else {
+            0.0
+        }),
+        "log_P_face" => MesaCellValue::Float(if model.controls.u_flag {
+            safe_log10(model.aux.p_face_ad[k].val)
+        } else {
+            0.0
+        }),
+        "dlnP_dlnR" => MesaCellValue::Float(if k > 0 {
+            spyres_math::log(
+                model.aux.p_face_ad[k - 1].val / model.aux.p_face_ad[k].val,
+            ) / (model.ln_r[k - 1] - model.ln_r[k])
+        } else {
+            0.0
+        }),
+        "dlnRho_dlnR" => MesaCellValue::Float(if k > 0 {
+            spyres_math::log(
+                get_rho_face_val(model, k - 1) / get_rho_face_val(model, k),
+            ) / (model.ln_r[k - 1] - model.ln_r[k])
+        } else {
+            0.0
+        }),
+        "gradP_div_rho" => MesaCellValue::Float(if k > 0 {
+            FOUR_PI
+                * model.r[k]
+                * model.r[k]
+                * (model.peos[k - 1] - model.peos[k])
+                / model.dm_bar[k]
+        } else {
+            0.0
+        }),
+        "dPdr_div_grav" => MesaCellValue::Float(
+            if k > 0
+                && k + 1 < nz
+                && model.cgrav[k] > 0.0
+                && model.controls.rti_flag
+            {
+                model.aux.dpdr_info[k] / get_rho_face_val(model, k)
+            } else {
+                0.0
+            },
+        ),
+        "log_abs_eps_grav_dm_div_L" => MesaCellValue::Float(safe_log10(
+            model.eps_grav_ad[k].val.abs() * model.dm[k]
+                / f_max_mesa(model.lum[k].abs(), 1.0),
+        )),
+        "eps_grav_composition_term" => MesaCellValue::Float(
+            if model.controls.include_composition_in_eps_grav {
+                extras
+                    .eps_grav_composition_term
+                    .and_then(|v| v.get(k).copied())
+                    .unwrap_or(0.0)
+            } else {
+                0.0
+            },
+        ),
+        "log_xm_div_delta_m" => {
+            let dm_step = (model.dt * model.mstar_dot).abs();
+            MesaCellValue::Float(if dm_step > 0.0 {
+                safe_log10((model.m[0] - model.m[k]) / dm_step)
+            } else {
+                0.0
+            })
+        }
+        "xm_div_delta_m" => {
+            let dm_step = (model.dt * model.mstar_dot).abs();
+            MesaCellValue::Float(if dm_step > 0.0 {
+                (model.m[0] - model.m[k]) / dm_step
+            } else {
+                0.0
+            })
+        }
+        "env_eps_grav" => MesaCellValue::Float(
+            -model.aux.mixing.gradt_sub_grada[k]
+                * model.grav[k]
+                * model.mstar_dot
+                * model.cp[k]
+                * model.t[k]
+                / (FOUR_PI * model.r[k] * model.r[k] * model.peos[k]),
+        ),
+        "mlt_Zeta" => {
+            let dg = model.gradr[k] - model.aux.mixing.grada_face[k];
+            MesaCellValue::Float(if dg.abs() > 1.0e-20 {
+                (model.gradr[k] - model.gradt[k]) / dg
+            } else {
+                0.0
+            })
+        }
+        "mlt_Gamma" => MesaCellValue::Float(model.mlt_gamma[k]),
+        "mlt_Pturb" => {
+            let mut val = 0.0;
+            if model.controls.mlt_pturb_factor > 0.0
+                && model.aux.okay_to_set_mlt_vc
+                && model.aux.mlt_vc_old.get(k).copied().unwrap_or(0.0) > 0.0
+            {
+                val = model.controls.mlt_pturb_factor
+                    * spyres_math::pow2(model.mlt_vc[k])
+                    * get_rho_face_val(model, k)
+                    / 3.0;
+            }
+            MesaCellValue::Float(val)
+        }
+        "gradT_sub_a" => MesaCellValue::Float(
+            model.gradt[k] - model.aux.mixing.grada_face[k],
+        ),
+        "gradT_rel_err" => MesaCellValue::Float(if k > 0 {
+            let v = (model.ln_t[k - 1] - model.ln_t[k])
+                / (model.ln_peos[k - 1] - model.ln_peos[k]);
+            (model.gradt[k] - v) / model.gradt[k]
+        } else {
+            0.0
+        }),
+        "gradr_sub_gradT" => {
+            MesaCellValue::Float(model.gradr[k] - model.gradt[k])
+        }
+        "gradT_sub_gradr" => {
+            MesaCellValue::Float(model.gradt[k] - model.gradr[k])
+        }
+        "gradT_div_gradr" => {
+            MesaCellValue::Float(if model.gradr[k].abs() < 1.0e-99 {
+                1.0
+            } else {
+                model.gradt[k] / model.gradr[k]
+            })
+        }
+        "log_gradT_div_gradr" => {
+            MesaCellValue::Float(if model.gradr[k].abs() < 1.0e-99 {
+                0.0
+            } else {
+                safe_log10(model.gradt[k] / model.gradr[k])
+            })
+        }
+        "mlt_vc" => MesaCellValue::Float(model.mlt_vc[k]),
+        "log_mlt_vc" => MesaCellValue::Float(safe_log10(model.mlt_vc[k])),
+        "conv_vel_div_mlt_vc" => {
+            MesaCellValue::Float(if model.mlt_vc[k] > 0.0 {
+                model.conv_vel[k] / model.mlt_vc[k]
+            } else {
+                0.0
+            })
+        }
+        "mlt_D" => MesaCellValue::Float(model.mlt_d[k]),
+        "mlt_gradT" => MesaCellValue::Float(model.aux.mixing.mlt_gradt[k]),
+        "mlt_Y_face" => MesaCellValue::Float(model.aux.mixing.y_face[k]),
+        "mlt_log_abs_Y" => {
+            MesaCellValue::Float(safe_log10(model.aux.mixing.y_face[k].abs()))
+        }
+        "tdc_num_iters" => MesaCellValue::Int(
+            extras
+                .tdc_num_iters
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or(0),
+        ),
+        "dvc_dt_TDC_div_g" => {
+            let dvc = extras
+                .dvc_dt_tdc
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or(0.0);
+            MesaCellValue::Float(dvc / model.grav[k])
+        }
+        "delta_r" => MesaCellValue::Float(model.r[k] - model.aux.r_start[k]),
+        "delta_L" => MesaCellValue::Float(model.lum[k] - model.lum_start[k]),
+        "delta_cell_vol" => {
+            let (rp1, rp1_start) = if k + 1 == nz {
+                (model.r_center, model.r_center_old)
+            } else {
+                (model.r[k + 1], model.aux.r_start[k + 1])
+            };
+            let r00 = model.r[k];
+            let r00_start = model.aux.r_start[k];
+            let dr3 = r00 * r00 * r00 - rp1 * rp1 * rp1;
+            let dr3_start = r00_start * r00_start * r00_start
+                - rp1_start * rp1_start * rp1_start;
+            MesaCellValue::Float(FOUR_THIRDS_PI * (dr3 - dr3_start))
+        }
+        "delta_entropy" => MesaCellValue::Float(
+            model.entropy[k]
+                - spyres_math::exp(model.ln_s_start[k]) / (AVO * KERG),
+        ),
+        "delta_T" => MesaCellValue::Float(
+            model.t[k] - spyres_math::exp(model.ln_t_start[k]),
+        ),
+        "delta_rho" => MesaCellValue::Float(
+            model.rho[k] - spyres_math::exp(model.lnd_start[k]),
+        ),
+        "delta_eps_nuc" => {
+            MesaCellValue::Float(model.eps_nuc[k] - model.eps_nuc_start[k])
+        }
+        "delta_mu" => MesaCellValue::Float(
+            extras
+                .mu_start
+                .and_then(|v| v.get(k).copied())
+                .map_or(0.0, |ms| model.mu[k] - ms),
+        ),
+        "log_D_leftover" => MesaCellValue::Float(
+            if model.mixing_type[k] == MixingType::LeftoverConvectiveMixing {
+                safe_log10(d_non_rot)
+            } else {
+                -99.0
+            },
+        ),
+        "log_D_anon" => MesaCellValue::Float(
+            if model.mixing_type[k] == MixingType::AnonymousMixing {
+                safe_log10(d_non_rot)
+            } else {
+                -99.0
+            },
+        ),
+        "log_D_mix_non_rotation" => MesaCellValue::Float(safe_log10(d_non_rot)),
+        "log_D_mix_rotation" => {
+            MesaCellValue::Float(safe_log10(model.d_mix[k] - d_non_rot))
+        }
+        "log_D_omega" => {
+            MesaCellValue::Float(if model.controls.rotation_flag {
+                safe_log10(model.aux.rotmix.d_omega[k])
+            } else {
+                0.0
+            })
+        }
+        "source_plus_alpha_RTI" => {
+            MesaCellValue::Float(if model.controls.rti_flag {
+                model.aux.source_plus_alpha_rti[k]
+            } else {
+                0.0
+            })
+        }
+        "source_minus_alpha_RTI" => {
+            MesaCellValue::Float(if model.controls.rti_flag {
+                model.aux.source_minus_alpha_rti[k]
+            } else {
+                0.0
+            })
+        }
+        "log_source_RTI" => MesaCellValue::Float(if model.controls.rti_flag {
+            safe_log10(model.aux.source_plus_alpha_rti[k])
+        } else {
+            0.0
+        }),
+        "log_etamid_RTI" => MesaCellValue::Float(if model.controls.rti_flag {
+            safe_log10(model.aux.etamid_rti[k])
+        } else {
+            0.0
+        }),
+        "log_sigmid_RTI" => MesaCellValue::Float(if model.controls.rti_flag {
+            safe_log10(model.aux.sigmid_rti[k])
+        } else {
+            0.0
+        }),
+        "log_sig_raw_mix" => {
+            MesaCellValue::Float(safe_log10(model.aux.mixing.sig_raw[k]))
+        }
+        "burn_avg_epsnuc" => {
+            MesaCellValue::Float(if model.controls.op_split_burn {
+                model.aux.burn_avg_epsnuc[k]
+            } else {
+                0.0
+            })
+        }
+        "log_burn_avg_epsnuc" => {
+            MesaCellValue::Float(if model.controls.op_split_burn {
+                safe_log10(model.aux.burn_avg_epsnuc[k].abs())
+            } else {
+                0.0
+            })
+        }
+        "burn_num_iters" => {
+            MesaCellValue::Int(if model.controls.op_split_burn {
+                model.aux.burn_num_iters.get(k).copied().unwrap_or(0) as i64
+            } else {
+                0
+            })
+        }
+        "dt_times_conv_vel_div_mixing_length" => MesaCellValue::Float(
+            model.dt * model.conv_vel[k]
+                / model.aux.mixing.mlt_mixing_length[k],
+        ),
+        "log_dt_times_conv_vel_div_mixing_length" => {
+            MesaCellValue::Float(safe_log10(
+                model.dt * model.conv_vel[k]
+                    / model.aux.mixing.mlt_mixing_length[k],
+            ))
+        }
+        "conv_vel_div_L_vel" => MesaCellValue::Float(
+            model.conv_vel[k]
+                / f_max_mesa(1.0, get_l_vel(model, k + 1).unwrap_or(0.0)),
+        ),
+        "log_cp_T_div_t_sound" => {
+            let t_sound = model.peos[k]
+                / (model.rho[k] * model.grav[k])
+                / model.csound[k];
+            MesaCellValue::Float(safe_log10(model.cp[k] * model.t[k] / t_sound))
+        }
+        "log_t_thermal" => MesaCellValue::Float(safe_log10(
+            model.cp[k] * model.t[k] * (model.m[0] - model.m[k]) / model.lum[k],
+        )),
+        "log_t_sound" => MesaCellValue::Float(safe_log10(
+            model.peos[k] / (model.rho[k] * model.grav[k]) / model.csound[k],
+        )),
+        "cno_div_z" => {
+            let xa = model.cell_xa(k);
+            let x_slot = |s: Option<usize>| s.map_or(0.0, |j| xa[j]);
+            let cno = x_slot(prefixes.cno_slots[0])
+                + x_slot(prefixes.cno_slots[1])
+                + x_slot(prefixes.cno_slots[2]);
+            let z = 1.0
+                - (x_slot(prefixes.h_he_slots[0])
+                    + x_slot(prefixes.h_he_slots[1]));
+            MesaCellValue::Float(if z > 1.0e-50 { cno / z } else { 0.0 })
+        }
+        "dE" => MesaCellValue::Float(model.energy[k] - model.energy_start[k]),
+        "dv" => MesaCellValue::Float(if !model.controls.v_flag {
+            0.0
+        } else if k + 1 < nz {
+            model.v[k + 1] - model.v[k]
+        } else {
+            -model.v[k]
+        }),
+        "dr_ratio" => MesaCellValue::Float(if k == 0 || k + 1 == nz {
+            1.0
+        } else {
+            (model.r[k - 1] - model.r[k]) / (model.r[k] - model.r[k + 1])
+        }),
+        "dt_dv_div_dr" => MesaCellValue::Float(if !model.controls.v_flag {
+            0.0
+        } else if k + 1 < nz {
+            model.dt * (model.v[k + 1] - model.v[k])
+                / (model.r[k] - model.r[k + 1])
+        } else {
+            -model.dt * model.v[k] / model.r[k]
+        }),
+        "dlog_h1_dlogP" | "dlog_he3_dlogP" | "dlog_he4_dlogP"
+        | "dlog_c12_dlogP" | "dlog_c13_dlogP" | "dlog_n14_dlogP"
+        | "dlog_o16_dlogP" | "dlog_ne20_dlogP" | "dlog_mg24_dlogP"
+        | "dlog_si28_dlogP" => {
+            let iso = &name[5..name.len() - 6];
+            let cid = NuclideCatalog::builtin_ref()
+                .get_nuclide_index(iso)
+                .unwrap_or(0);
+            MesaCellValue::Float(
+                get_dlogx_dlogp(model, cid, k + 1).unwrap_or(0.0),
+            )
+        }
+        "dlog_pp_dlogP" | "dlog_cno_dlogP" | "dlog_3alf_dlogP"
+        | "dlog_burn_c_dlogP" | "dlog_burn_n_dlogP" | "dlog_burn_o_dlogP"
+        | "dlog_burn_ne_dlogP" | "dlog_burn_na_dlogP"
+        | "dlog_burn_mg_dlogP" | "dlog_cc_dlogP" | "dlog_co_dlogP"
+        | "dlog_oo_dlogP" | "dlog_burn_si_dlogP" | "dlog_burn_s_dlogP"
+        | "dlog_burn_ar_dlogP" | "dlog_burn_ca_dlogP"
+        | "dlog_burn_ti_dlogP" | "dlog_burn_cr_dlogP"
+        | "dlog_burn_fe_dlogP" | "dlog_pnhe4_dlogP" | "dlog_photo_dlogP"
+        | "dlog_other_dlogP" => {
+            let cat_key = match &name[5..name.len() - 6] {
+                "3alf" => "tri_alpha",
+                other => other,
+            };
+            let cat_id = spyres_chem::category_id(cat_key);
+            MesaCellValue::Float(
+                get_dlog_eps_dlogp(model, cat_id, k + 1).unwrap_or(0.0),
+            )
+        }
+        "total_energy_sign" => {
+            let e = eval_cell_specific_total_energy(model, k) * model.dm[k];
+            MesaCellValue::Int(if e > 0.0 {
+                1
+            } else if e < 0.0 {
+                -1
+            } else {
+                0
+            })
+        }
+        "dwork_dm" => MesaCellValue::Float(
+            extras
+                .dwork_dm
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or(0.0),
+        ),
+        "Ptrb" => MesaCellValue::Float(if model.controls.rsp2_flag {
+            get_etrb(model, k) * model.rho[k]
+        } else if model.controls.rsp_flag {
+            model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0) * model.rho[k]
+        } else {
+            0.0
+        }),
+        "log_Ptrb" => MesaCellValue::Float(if model.controls.rsp2_flag {
+            safe_log10(get_etrb(model, k) * model.rho[k])
+        } else if model.controls.rsp_flag {
+            safe_log10(
+                model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0)
+                    * model.rho[k],
+            )
+        } else {
+            0.0
+        }),
+        "w" => MesaCellValue::Float(if model.controls.rsp2_flag {
+            get_w(model, k)
+        } else if model.controls.rsp_flag {
+            let et = model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0);
+            f_max_mesa(0.0, et).sqrt()
+        } else {
+            model.mlt_vc[k] / SQRT_2_DIV_3
+        }),
+        "log_w" => {
+            MesaCellValue::Float(safe_log10(if model.controls.rsp2_flag {
+                get_w(model, k)
+            } else if model.controls.rsp_flag {
+                let et = model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0);
+                f_max_mesa(0.0, et).sqrt()
+            } else {
+                model.mlt_vc[k] / SQRT_2_DIV_3
+            }))
+        }
+        "etrb" => MesaCellValue::Float(if model.controls.rsp2_flag {
+            get_etrb(model, k)
+        } else if model.controls.rsp_flag {
+            model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        }),
+        "log_etrb" => MesaCellValue::Float(if model.controls.rsp2_flag {
+            safe_log10(get_etrb(model, k))
+        } else if model.controls.rsp_flag {
+            safe_log10(model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0))
+        } else {
+            0.0
+        }),
+        "Pvsc" => MesaCellValue::Float(
+            if model.controls.use_pvsc_art_visc || model.controls.rsp_flag {
+                model.aux.rsp.pvsc_rsp.get(k).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            },
+        ),
+        "Hp_face" => MesaCellValue::Float(
+            if model.controls.rsp_flag || model.controls.rsp2_flag {
+                model.aux.rsp.hp_face.get(k).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            },
+        ),
+        "Y_face" => MesaCellValue::Float(
+            if model.controls.rsp_flag || model.controls.rsp2_flag {
+                model.aux.rsp.y_face_rsp.get(k).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            },
+        ),
+        "PII_face" => MesaCellValue::Float(
+            if model.controls.rsp_flag || model.controls.rsp2_flag {
+                model.aux.rsp.pii_rsp.get(k).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            },
+        ),
+        "Chi" => MesaCellValue::Float(
+            model.aux.rsp.chi_rsp.get(k).copied().unwrap_or(0.0),
+        ),
+        "COUPL" => MesaCellValue::Float(
+            model.aux.rsp.coupl_rsp.get(k).copied().unwrap_or(0.0),
+        ),
+        "SOURCE" => MesaCellValue::Float(
+            model.aux.rsp.source_rsp.get(k).copied().unwrap_or(0.0),
+        ),
+        "DAMP" => MesaCellValue::Float(
+            model.aux.rsp.damp_rsp.get(k).copied().unwrap_or(0.0),
+        ),
+        "DAMPR" => MesaCellValue::Float(
+            model.aux.rsp.dampr_rsp.get(k).copied().unwrap_or(0.0),
+        ),
+        "Eq" => MesaCellValue::Float(
+            model.aux.rsp.eq_rsp.get(k).copied().unwrap_or(0.0),
+        ),
+        "Uq" => MesaCellValue::Float(
+            model.aux.rsp.uq_rsp.get(k).copied().unwrap_or(0.0),
+        ),
+        "Lr" => MesaCellValue::Float(get_lrad(model, k)),
+        "Lr_div_L" => MesaCellValue::Float(get_lrad(model, k) / model.lum[k]),
+        "Lc" => MesaCellValue::Float(get_lconv(model, k)),
+        "Lc_div_L" => MesaCellValue::Float(get_lconv(model, k) / model.lum[k]),
+        "Lt" => MesaCellValue::Float(
+            if model.controls.rsp_flag || model.controls.rsp2_flag {
+                model.aux.rsp.lt_rsp.get(k).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            },
+        ),
+        "Lt_div_L" => MesaCellValue::Float(
+            if model.controls.rsp_flag || model.controls.rsp2_flag {
+                model.aux.rsp.lt_rsp.get(k).copied().unwrap_or(0.0)
+                    / model.lum[k]
+            } else {
+                0.0
+            },
+        ),
+        "rsp_logEt" => MesaCellValue::Float(if model.controls.rsp_flag {
+            safe_log10(model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0))
+        } else {
+            0.0
+        }),
+        "rsp_erad" => MesaCellValue::Float(if model.controls.rsp_flag {
+            model.aux.rsp.erad_rsp.get(k).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        }),
+        "rsp_log_erad" => MesaCellValue::Float(if model.controls.rsp_flag {
+            safe_log10(model.aux.rsp.erad_rsp.get(k).copied().unwrap_or(0.0))
+        } else {
+            0.0
+        }),
+        "rsp_Lr" => MesaCellValue::Float(if model.controls.rsp_flag {
+            model.aux.rsp.fr_rsp.get(k).copied().unwrap_or(0.0)
+                * FOUR_PI
+                * model.r[k]
+                * model.r[k]
+        } else {
+            0.0
+        }),
+        "rsp_Lc" => {
+            let idx = if k == 0 && nz > 1 { 1 } else { k };
+            MesaCellValue::Float(if model.controls.rsp_flag {
+                model.aux.rsp.lc_rsp.get(idx).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            })
+        }
+        "rsp_Lt" => {
+            let idx = if k == 0 && nz > 1 { 1 } else { k };
+            MesaCellValue::Float(if model.controls.rsp_flag {
+                model.aux.rsp.lt_rsp.get(idx).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            })
+        }
+        "rsp_src" => MesaCellValue::Float(if model.controls.rsp_flag {
+            model.aux.rsp.source_rsp.get(k).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        }),
+        "rsp_sink" => MesaCellValue::Float(if model.controls.rsp_flag {
+            model.aux.rsp.damp_rsp.get(k).copied().unwrap_or(0.0)
+                + model.aux.rsp.dampr_rsp.get(k).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        }),
+        "rsp_damp" => MesaCellValue::Float(if model.controls.rsp_flag {
+            model.aux.rsp.damp_rsp.get(k).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        }),
+        "rsp_dampR" => MesaCellValue::Float(if model.controls.rsp_flag {
+            model.aux.rsp.dampr_rsp.get(k).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        }),
+        "rsp_Chi" => MesaCellValue::Float(if model.controls.rsp_flag {
+            model.aux.rsp.chi_rsp.get(k).copied().unwrap_or(0.0)
+        } else {
+            0.0
+        }),
+        "rsp_heat_exchange_timescale" => {
+            MesaCellValue::Float(if model.controls.rsp_flag {
+                1.0 / (CLIGHT * model.opacity[k] * model.rho[k])
+            } else {
+                0.0
+            })
+        }
+        "rsp_log_dt_div_heat_exchange_timescale" => {
+            MesaCellValue::Float(if model.controls.rsp_flag {
+                safe_log10(model.dt * CLIGHT * model.opacity[k] * model.rho[k])
+            } else {
+                0.0
+            })
+        }
+        "rsp_log_heat_exchange_timescale" => {
+            MesaCellValue::Float(if model.controls.rsp_flag {
+                safe_log10(1.0 / (CLIGHT * model.opacity[k] * model.rho[k]))
+            } else {
+                0.0
+            })
+        }
+        "rsp_gradT" => MesaCellValue::Float(if model.controls.rsp_flag {
+            if k > 0 {
+                model.aux.rsp.y_face_rsp.get(k).copied().unwrap_or(0.0)
+                    + 0.5 * (model.grada[k - 1] + model.grada[k])
+            } else if nz > 1 {
+                model.aux.rsp.y_face_rsp.get(1).copied().unwrap_or(0.0)
+                    + 0.5 * (model.grada[0] + model.grada[1])
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        }),
+        "d_u_div_rmid" => {
+            MesaCellValue::Float(if model.controls.u_flag && k > 0 {
+                model.u[k - 1] / model.rmid[k - 1] - model.u[k] / model.rmid[k]
+            } else {
+                0.0
+            })
+        }
+        "d_u_div_rmid_start" => {
+            MesaCellValue::Float(if model.controls.u_flag && k > 0 {
+                model.u[k - 1] / model.aux.rmid_start[k - 1]
+                    - model.u[k] / model.aux.rmid_start[k]
+            } else {
+                0.0
+            })
+        }
+        "log_cell_specific_IE" => {
+            MesaCellValue::Float(safe_log10(model.energy[k]))
+        }
+        "log_cell_ie_div_star_ie" => MesaCellValue::Float(safe_log10(
+            model.energy[k] * model.dm[k]
+                / model.aux.step_hist.total_internal_energy_end,
+        )),
+        "cell_specific_PE" => MesaCellValue::Float(cell_specific_pe(model, k)),
+        "cell_specific_KE" => MesaCellValue::Float(cell_specific_ke(model, k)),
+        "cell_IE_div_IE_plus_KE" => MesaCellValue::Float(
+            model.energy[k] / (model.energy[k] + cell_specific_ke(model, k)),
+        ),
+        "cell_KE_div_IE_plus_KE" => {
+            let ke = cell_specific_ke(model, k);
+            MesaCellValue::Float(ke / (model.energy[k] + ke))
+        }
+        "log_L_div_CpTMdot" => {
+            let star_mdot = model.mstar_dot / (M_SUN / SECYER);
+            MesaCellValue::Float(if star_mdot == 0.0 {
+                0.0
+            } else {
+                safe_log10(
+                    model.lum[k]
+                        / (model.cp[k]
+                            * model.t[k]
+                            * star_mdot.abs()
+                            * (M_SUN / SECYER)),
+                )
+            })
+        }
+        "log_mdot_cs" => MesaCellValue::Float(safe_log10(
+            FOUR_PI * model.r[k] * model.r[k] * model.csound[k] * model.rho[k]
+                / (M_SUN / SECYER),
+        )),
+        "log_mdot_v" => MesaCellValue::Float(if model.controls.u_flag {
+            safe_log10(
+                FOUR_PI
+                    * model.r[k]
+                    * model.r[k]
+                    * model.aux.u_face_ad[k].val
+                    * model.rho[k]
+                    / (M_SUN / SECYER),
+            )
+        } else if model.controls.v_flag {
+            safe_log10(
+                FOUR_PI * model.r[k] * model.r[k] * model.v[k] * model.rho[k]
+                    / (M_SUN / SECYER),
+            )
+        } else {
+            0.0
+        }),
+        "grad_density" => MesaCellValue::Float(
+            model.aux.rotmix.grad_density.get(k).copied().unwrap_or(0.0),
+        ),
+        "grad_temperature" => MesaCellValue::Float(
+            model
+                .aux
+                .rotmix
+                .grad_temperature
+                .get(k)
+                .copied()
+                .unwrap_or(0.0),
+        ),
+        "grada_sub_gradr" => MesaCellValue::Float(
+            model.aux.mixing.grada_face[k] - model.gradr[k],
+        ),
+        "gradL_sub_gradr" => {
+            MesaCellValue::Float(model.gradl[k] - model.gradr[k])
+        }
+        "sch_stable" => {
+            MesaCellValue::Float(if model.grada[k] > model.gradr[k] {
+                1.0
+            } else {
+                0.0
+            })
+        }
+        "ledoux_stable" => {
+            MesaCellValue::Float(if model.gradl[k] > model.gradr[k] {
+                1.0
+            } else {
+                0.0
+            })
+        }
+        "dominant_isoA_for_thermohaline" => {
+            let cid = model
+                .aux
+                .mixing
+                .dominant_iso_for_thermohaline
+                .get(k)
+                .copied()
+                .unwrap_or(0);
+            let a = NuclideCatalog::builtin_ref()
+                .get_by_id(cid)
+                .map_or(0, |n| n.z_plus_n as i64);
+            MesaCellValue::Int(a)
+        }
+        "dominant_isoZ_for_thermohaline" => {
+            let cid = model
+                .aux
+                .mixing
+                .dominant_iso_for_thermohaline
+                .get(k)
+                .copied()
+                .unwrap_or(0);
+            let z = NuclideCatalog::builtin_ref()
+                .get_by_id(cid)
+                .map_or(0, |n| n.z as i64);
+            MesaCellValue::Int(z)
+        }
+        "gradL_composition_term" => MesaCellValue::Float(
+            model
+                .aux
+                .mixing
+                .gradl_composition_term
+                .get(k)
+                .copied()
+                .unwrap_or(0.0),
+        ),
+        "log_brunt_B" => MesaCellValue::Float(spyres_math::log10(f_max_mesa(
+            model.brunt_b[k],
+            1.0e-99,
+        ))),
+        "brunt_nonB" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                -model.aux.mixing.gradt_sub_grada[k]
+            } else {
+                0.0
+            })
+        }
+        "log_brunt_nonB" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                spyres_math::log10(f_max_mesa(
+                    -model.aux.mixing.gradt_sub_grada[k],
+                    1.0e-99,
+                ))
+            } else {
+                0.0
+            })
+        }
+        "log_brunt_N2_composition_term" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                safe_log10(model.aux.brunt_n2_composition_term[k])
+            } else {
+                0.0
+            })
+        }
+        "log_brunt_N2_structure_term" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                safe_log10(
+                    model.brunt_n2[k] - model.aux.brunt_n2_composition_term[k],
+                )
+            } else {
+                0.0
+            })
+        }
+        "brunt_A_div_x2" => {
+            let x = model.r[k] / model.r[0];
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                model.brunt_n2[k] * model.r[k] / model.grav[k] / x / x
+            } else {
+                0.0
+            })
+        }
+        "log_brunt_N2_dimensionless" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                let omega_dyn2 = 3.0 * model.cgrav[0] * model.m_grav[0]
+                    / spyres_math::pow3(model.r[0]);
+                safe_log10(model.brunt_n2[k] / omega_dyn2)
+            } else {
+                0.0
+            })
+        }
+        "log_brunt_N" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                safe_log10(f_max_mesa(0.0, model.brunt_n2[k]).sqrt())
+            } else {
+                0.0
+            })
+        }
+        "log_brunt_N2" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                safe_log10(model.brunt_n2[k])
+            } else {
+                0.0
+            })
+        }
+        "brunt_nu" => {
+            let n2 = if model.controls.calculate_brunt_n2 {
+                model.brunt_n2[k]
+            } else {
+                0.0
+            };
+            MesaCellValue::Float((1.0e6 / TWO_PI) * f_max_mesa(n2, 0.0).sqrt())
+        }
+        "lamb_Sl1" | "lamb_Sl2" | "lamb_Sl3" | "lamb_Sl10" => {
+            let l_factor = match name {
+                "lamb_Sl1" => 2.0_f64,
+                "lamb_Sl2" => 6.0_f64,
+                "lamb_Sl3" => 12.0_f64,
+                _ => 110.0_f64,
+            };
+            MesaCellValue::Float(
+                (1.0e6 / TWO_PI) * l_factor.sqrt() * cs_f / model.r[k],
+            )
+        }
+        "brunt_N_div_r_integral" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                get_brunt_n_div_r_integral(model, k + 1).unwrap_or(0.0)
+            } else {
+                0.0
+            })
+        }
+        "brunt_N2_sub_omega2" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                let d = model.brunt_n2[k]
+                    - spyres_math::pow2(TWO_PI * prefixes.nu_max / 1.0e6);
+                if d > 0.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            })
+        }
+        "sl2_sub_omega2" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                let d = 2.0 * spyres_math::pow2(cs_f / model.r[k])
+                    - spyres_math::pow2(TWO_PI * prefixes.nu_max / 1.0e6);
+                if d >= 0.0 {
+                    1.0
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            })
+        }
+        "k_r_integral" => {
+            MesaCellValue::Float(if model.controls.calculate_brunt_n2 {
+                get_k_r_integral(model, k + 1, 1, prefixes.nu_max, 1.0)
+                    .unwrap_or(0.0)
+            } else {
+                0.0
+            })
+        }
+        "logR_kap" => MesaCellValue::Float(
+            model.lnd[k] / LN10 - 3.0 * model.ln_t[k] / LN10 + 18.0,
+        ),
+        "logW" => MesaCellValue::Float(
+            model.ln_pgas[k] / LN10 - 4.0 * model.ln_t[k] / LN10,
+        ),
+        "logV" => MesaCellValue::Float(
+            model.lnd[k] / LN10 - 0.7 * model.ln_e[k] / LN10 + 20.0,
+        ),
+        "dlnX_dr" => {
+            let klo = k.saturating_sub(1);
+            let khi = (k + 1).min(nz - 1);
+            let ratio = f_max_mesa(
+                f_max_mesa(model.xh_mass[klo], 1.0e-99)
+                    / f_max_mesa(model.xh_mass[khi], 1.0e-99),
+                1.0e-99,
+            );
+            MesaCellValue::Float(
+                spyres_math::log(ratio) / (model.rmid[klo] - model.rmid[khi]),
+            )
+        }
+        "dlnY_dr" => {
+            let klo = k.saturating_sub(1);
+            let khi = (k + 1).min(nz - 1);
+            let ratio = f_max_mesa(
+                f_max_mesa(model.yhe_mass[klo], 1.0e-99)
+                    / f_max_mesa(model.yhe_mass[khi], 1.0e-99),
+                1.0e-99,
+            );
+            MesaCellValue::Float(
+                spyres_math::log(ratio) / (model.rmid[klo] - model.rmid[khi]),
+            )
+        }
+        "dlnRho_dr" => {
+            let klo = k.saturating_sub(1);
+            let khi = (k + 1).min(nz - 1);
+            MesaCellValue::Float(
+                (model.lnd[klo] - model.lnd[khi])
+                    / (model.rmid[klo] - model.rmid[khi]),
+            )
+        }
+        "zFe" | "log_zFe" => {
+            let cat = NuclideCatalog::builtin_ref();
+            let xa = model.cell_xa(k);
+            let mut sum = 0.0;
+            for (j, &cid) in model.chem_id.iter().enumerate() {
+                if cat.get_by_id(cid).is_some_and(|n| n.z >= 24) {
+                    sum += xa[j];
+                }
+            }
+            MesaCellValue::Float(if name == "log_zFe" {
+                safe_log10(sum)
+            } else {
+                sum
+            })
+        }
+        "max_abs_xa_corr" => MesaCellValue::Float(
+            extras
+                .max_abs_xa_corr
+                .and_then(|v| v.get(k).copied())
+                .unwrap_or(0.0),
+        ),
+        "tau_conv" => MesaCellValue::Float(
+            crate::io::report::eval_conv_time_scale_zone(model, k + 1),
+        ),
+        "dt_div_tau_conv" => MesaCellValue::Float(
+            model.dt
+                / f_max_mesa(
+                    1.0e-20,
+                    crate::io::report::eval_conv_time_scale_zone(model, k + 1),
+                ),
+        ),
+        "log_dt_div_tau_conv" => MesaCellValue::Float(safe_log10(
+            model.dt
+                / f_max_mesa(
+                    1.0e-20,
+                    crate::io::report::eval_conv_time_scale_zone(model, k + 1),
+                ),
+        )),
+        "tau_qhse" => MesaCellValue::Float(qhse_time_scale(model, k)),
+        "tau_epsnuc" => MesaCellValue::Float(eps_nuc_time_scale(model, k)),
+        "tau_cool" => MesaCellValue::Float(cooling_time_scale(model, k)),
+        "flux_limit_R" => {
+            if model.controls.use_dprad_dm_form_of_t_gradient_eqn && k > 0 {
+                MesaCellValue::Float(eval_alt_dlnt_dm_flux_limiter(model, k).0)
+            } else {
+                MesaCellValue::Float(0.0)
+            }
+        }
+        "flux_limit_lambda" => {
+            if model.controls.use_dprad_dm_form_of_t_gradient_eqn && k > 0 {
+                MesaCellValue::Float(eval_alt_dlnt_dm_flux_limiter(model, k).1)
+            } else {
+                MesaCellValue::Float(1.0)
+            }
         }
 
         // `p_rsp_*` scalar columns (`star/private/profile_getval.f90:1924-2020`).

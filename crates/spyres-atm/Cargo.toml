@@ -15,6 +15,7 @@ spyres-eos = { path = "../spyres-eos" }
 spyres-interp1d = { path = "../spyres-interp1d" }
 spyres-interp2d = { path = "../spyres-interp2d" }
 spyres-math = { path = "../spyres-math" }
+spyres-num = { path = "../spyres-num" }
 spyres-utils = { path = "../spyres-utils" }
 
 [dev-dependencies]

@@ -19,7 +19,7 @@
 //! it is `#[ignore]`d and declared in `benchmarks/history_harness/
 //! known_gaps.toml` under `#286`. Run it with
 //! `MESA_OP_MONO_MASTER_GRID=<OP_mono_master_grid_MESA_emesh.txt> cargo test
-//! --release -p spyres-star --test op_mono_get_kap_286_test -- --ignored
+//! --release -p spyres-star --test micro get_kap_mombarg -- --ignored
 //! --nocapture`; it fails when the variable is unset.
 
 use std::collections::HashMap;
@@ -212,10 +212,10 @@ fn get_kap_mombarg_matches_mesa_26_4_1_bit_for_bit() {
                         rc.ierr == 0 && v.map(f64::to_bits) == rc.out
                     }
                     ("ierr", None) => rc.ierr == 1,
-                    // Where SPYRES stops on an unset kap_op (#906), MESA's
-                    // -finit-real=snan makes it a NaN and get_kap returns
-                    // ierr = 1. Those rows are counted as "both fail", never
-                    // as identical (identical is reserved for matching values).
+                    // A compute_kappa failure is an explicit error (#906: the
+                    // fk_old store on failure is not ported); MESA's ierr = 1
+                    // is checked here. Other mombarg failures retry and are
+                    // compared in the "ierr" arm (#1491).
                     (kind, None) if kind.contains("#906") => rc.ierr == 1,
                     _ => true,
                 };

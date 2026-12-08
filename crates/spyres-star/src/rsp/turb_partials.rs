@@ -127,7 +127,8 @@ impl RspTurbPartials {
     }
 
     /// Evaluates all convective, turbulent, pressure, and eddy-viscosity terms
-    /// and partials across `1..=nzn` (`rsp_relax_env.f90:568-988` and `rsp_lina.f90:257-674`).
+    /// and partials across `1..=nzn` (`star/private/rsp_relax_env.f90:568-988` and
+    /// `star/private/rsp_lina.f90:257-674`).
     #[allow(clippy::too_many_lines)]
     pub fn evaluate(
         &mut self,
@@ -203,7 +204,7 @@ impl RspTurbPartials {
             let qc_ip1 = mc.qqs[i + 1] / mc.cps[i + 1];
             let pom = 0.5 * (qc_i + qc_ip1);
             let pom2 = 0.5 * (mc.p[i + 1] - mc.p[i]);
-            // `star/private/{rsp_lina.f90:289, rsp_relax_env.f90:599}` call `dlog` (#198).
+            // `star/private/rsp_lina.f90:289` and `star/private/rsp_relax_env.f90:599` call `dlog` (#198).
             let igr1 = pom * (mc.p[i + 1] - mc.p[i])
                 - (spyres_math::libm_log(grid.t[i + 1])
                     - spyres_math::libm_log(grid.t[i]));
@@ -309,11 +310,7 @@ impl RspTurbPartials {
             let dsrc_dt_in = tem1
                 * (dpii_dt_00[i - 1] / grid.hp_face[i - 1]
                     + temm * hp.dt_00[i - 1]);
-            let dsrc_dw_00 = if grid.et[i] == 0.0 {
-                0.0
-            } else {
-                pom * pom2 * 0.5 / grid.et[i].sqrt()
-            };
+            let dsrc_dw_00 = pom * pom2 * 0.5 / grid.et[i].sqrt();
 
             let tem2 = pom * pom3;
             dsrc_dt_00 += tem2 / mc.cps[i]
@@ -329,7 +326,7 @@ impl RspTurbPartials {
                 * (mc.qqs[i] * mc.dp_dr_in[i] + mc.p[i] * mc.dqq_dr_in[i]
                     - mc.p[i] * mc.qqs[i] / mc.cps[i] * mc.dcp_dr_in[i]);
 
-            // `star/private/{rsp_lina.f90:419, rsp_relax_env.f90:737}` evaluate `**1.5d0` (#198).
+            // `star/private/rsp_lina.f90:419` and `star/private/rsp_relax_env.f90:737` evaluate `**1.5d0` (#198).
             let pom_d = (dc.cede / alfa)
                 * (spyres_math::libm_pow(grid.et[i], 1.5)
                     - spyres_math::libm_pow(efl02, 1.5));
@@ -505,7 +502,7 @@ impl RspTurbPartials {
                     * 0.5
                     * (1.0 / spyres_math::pow2(grid.vol[i])
                         + 1.0 / spyres_math::pow2(grid.vol[i + 1]));
-                // `star/private/{rsp_lina.f90:554, rsp_relax_env.f90:877}` evaluate `**1.5d0` (#198).
+                // `star/private/rsp_lina.f90:554` and `star/private/rsp_relax_env.f90:877` evaluate `**1.5d0` (#198).
                 let pt3 = (spyres_math::libm_pow(grid.et[i + 1], 1.5)
                     - spyres_math::libm_pow(grid.et[i], 1.5))
                     / grid.dm_bar[i];

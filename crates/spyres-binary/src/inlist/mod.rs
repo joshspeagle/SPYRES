@@ -3,4 +3,5 @@
 
 pub mod controls;
 pub mod inventory;
+pub mod namelist_io;
 pub mod parser;

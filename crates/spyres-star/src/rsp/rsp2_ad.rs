@@ -4,6 +4,7 @@
 //! `do1_rsp2_L_eqn`, `do1_rsp2_Hp_eqn`, and `do1_turbulent_energy_eqn` in
 //! `star/private/hydro_rsp2.f90:67-1172`).
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::{BOLTZ_SIGMA, CLIGHT, CRAD, PI, PI4, SQRT_2_DIV_3};
 use spyres_eos::{I_CHI_RHO, I_CHI_T, I_CP, I_GRAD_AD, I_LN_E};
 
@@ -18,9 +19,25 @@ use crate::state::star_ad::{
     I_LNR_P1, I_LNT_00, I_LNT_M1, I_L_00, I_V_00, I_V_P1, I_W_00, I_W_M1,
 };
 
+/// Evaluates `gfortran`'s `maxval(s% L_start(1:s% nz))` lowering
+/// (`hydro_rsp2.o:0x7c17-0x7c94`): skips leading `-huge`/`NaN` elements, then
+/// folds with `maxsd %xmm0(=acc), %xmm1(=elem)` (`f_max_mesa(elem, acc)`).
+#[must_use]
+pub(super) fn maxval_mesa_f64(vals: &[f64]) -> f64 {
+    let Some(first_idx) = vals.iter().position(|&v| v >= f64::NEG_INFINITY)
+    else {
+        return f64::NAN;
+    };
+    let mut acc = vals[first_idx];
+    for &v in &vals[first_idx + 1..] {
+        acc = f_max_mesa(v, acc);
+    }
+    acc
+}
+
 #[inline]
 pub(crate) fn wrap_w(model: &StarModel, k: usize, slot: usize) -> StarAdOrder1 {
-    let w = model.aux.rsp.et_rsp[k].max(0.0).sqrt();
+    let w = model.aux.rsp.et_rsp[k].sqrt();
     if model.layout.i_w.is_some() {
         StarAdOrder1::variable(w, slot)
     } else {
@@ -124,7 +141,7 @@ pub fn eval_rsp2_ptrb_cell_ad(
     }
 }
 
-/// Evaluates `Hp_face_for_rsp2_eqn` (`hydro_rsp2.f90:230-285`) with 24-slot partials.
+/// Evaluates `Hp_face_for_rsp2_eqn` (`star/private/hydro_rsp2.f90:230-285`) with 24-slot partials.
 #[must_use]
 pub fn eval_rsp2_hp_face_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
     let r_00 = StarAdOrder1::variable(model.ln_r[k], I_LNR_00).exp();
@@ -137,10 +154,8 @@ pub fn eval_rsp2_hp_face_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
         let rho_face = d_00 * alfa + d_m1 * beta;
         let area = r_00 * r_00 * PI4;
         let dlnp = model.ln_peos_ad[k - 1].shift_m1() - model.ln_peos_ad[k];
-        if dlnp.val != 0.0 {
-            return StarAdOrder1::constant(-model.dm_bar[k])
-                / (area * rho_face * dlnp);
-        }
+        return StarAdOrder1::constant(-model.dm_bar[k])
+            / (area * rho_face * dlnp);
     }
 
     let peos_div_rho = if k == 0 {
@@ -152,7 +167,7 @@ pub fn eval_rsp2_hp_face_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
         (peos_00 / d_00) * alfa + (peos_m1 / d_m1) * beta
     };
     let gm = model.cgrav[k] * model.m[k];
-    r_00 * r_00 * peos_div_rho * (1.0 / gm)
+    r_00 * r_00 * peos_div_rho / gm
 }
 
 pub(crate) struct Rsp2AdWork {
@@ -215,11 +230,9 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
             let hp_00 = wrap_hp(model, k, I_HP_00);
             let inv_rho_sum =
                 StarAdOrder1::ONE / d_00 + StarAdOrder1::ONE / d_m1;
-            let y2 = r_00
-                * r_00
-                * hp_00
-                * (2.0 * PI4 / model.dm_bar[k].max(1.0e-99))
-                / inv_rho_sum;
+            let y2 = (PI4 * r_00 * r_00) * hp_00 * 2.0
+                / inv_rho_sum
+                / model.dm_bar[k];
             y1 * y2
         } else {
             let ga_00 = wrap_eos_00(model, k, model.grada[k], I_GRAD_AD);
@@ -228,14 +241,8 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
             let grad_ad_f = ga_00 * alfa + ga_m1 * beta;
             let dlnt = lnt_m1 - lnt_00;
             let dlnp = model.ln_peos_ad[k - 1].shift_m1() - model.ln_peos_ad[k];
-            let dlnt_dlnp = if dlnp.val == 0.0 {
-                StarAdOrder1::ZERO
-            } else {
-                dlnt / dlnp
-            };
-            let alt_y = if !dlnt_dlnp.val.is_finite() {
-                StarAdOrder1::ZERO
-            } else if model.controls.use_ledoux_criterion
+            let dlnt_dlnp = dlnt / dlnp;
+            if model.controls.use_ledoux_criterion
                 && model.controls.calculate_brunt_b
             {
                 let gl_comp = model
@@ -248,21 +255,16 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
                 dlnt_dlnp - (grad_ad_f + gl_comp)
             } else {
                 dlnt_dlnp - grad_ad_f
-            };
-            if alt_y.val.is_finite() {
-                alt_y
-            } else {
-                StarAdOrder1::ZERO
             }
         };
         model.aux.rsp.y_face_rsp[k] = y_face.val;
         if k + 1 < nz {
             let cp_face = cp_00 * alfa + cp_m1 * beta;
             let alfas_alfa = X_ALFAS * alpha;
-            let pii_raw = (cp_face * alfas_alfa) * y_face;
+            let pii_raw = alfas_alfa * cp_face * y_face;
             let pii = if y_face.val > 0.0 && rsp2.use_tdc_enthalpy_flux_limiter
             {
-                // Upstream `compute_PII_face` (`hydro_rsp2.f90:567`, #178)
+                // Upstream `compute_PII_face` (`star/private/hydro_rsp2.f90:567`, #178)
                 // averages `Cp` into `T_face` instead of `T`.
                 let t_face = cp_00 * alfa + cp_m1 * beta;
                 let rho_face = d_00 * alfa + d_m1 * beta;
@@ -272,8 +274,7 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
                     wrap_eos_m1(model, k - 1, model.ln_e[k - 1], I_LN_E).exp();
                 let e_face = e_00 * alfa + e_m1 * beta;
                 let h_face = e_face + peos_face / rho_face;
-                let x_ad = (((cp_face * t_face / h_face) * alfas_alfa)
-                    * y_face)
+                let x_ad = (cp_face * t_face / h_face) * alfas_alfa * y_face
                     / SQRT_2_DIV_3;
                 if x_ad.val.abs() >= 0.95 {
                     let (fl_v, dfl) = rsp2_flux_limiter(x_ad.val);
@@ -327,12 +328,12 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
         } else {
             StarAdOrder1::constant(model.v_center)
         };
-        let dv_div_r = v_00 / r_00
-            - if r_p1.val > 0.0 {
-                v_p1 / r_p1
-            } else {
-                StarAdOrder1::ZERO
-            };
+        let r_p1_safe = if r_p1.val == 0.0 {
+            StarAdOrder1::ONE
+        } else {
+            r_p1
+        };
+        let dv_div_r = v_00 / r_00 - v_p1 / r_p1_safe;
         let dv_div_r_tc = if model.controls.using_velocity_time_centering
             && model.controls.v_flag
         {
@@ -343,28 +344,24 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
                 let r_s1 = spyres_math::exp(model.ln_r_start[k + 1]);
                 ((v_p1 + v_s1) * 0.5, (r_p1 + r_s1) * 0.5)
             } else {
-                (
-                    StarAdOrder1::constant(model.v_center),
-                    StarAdOrder1::constant(model.r_center),
-                )
+                (StarAdOrder1::ZERO, StarAdOrder1::constant(model.r_center))
             };
-            let in_term = if r_tc_p1.val > 0.0 {
-                v_tc_p1 / r_tc_p1
+            let r_tc_p1_safe = if r_tc_p1.val == 0.0 {
+                StarAdOrder1::ONE
             } else {
-                StarAdOrder1::ZERO
+                r_tc_p1
             };
-            v_tc_00 / r_tc_00 - in_term
+            v_tc_00 / r_tc_00 - v_tc_p1 / r_tc_p1_safe
         } else {
             dv_div_r
         };
         let hp_cell = wrap_hp_cell(model, k);
-        let f_chi =
-            (16.0 / 3.0) * PI * (rsp2.alfam * alpha) / model.dm[k].max(1.0e-99);
+        let f_chi = (16.0 / 3.0) * PI * (rsp2.alfam * alpha) / model.dm[k];
         let r_00_3 = r_00 * r_00 * r_00;
         let r_p1_3 = r_p1 * r_p1 * r_p1;
         let r6 = (r_00_3 * r_00_3 + r_p1_3 * r_p1_3) * 0.5;
         let chi = d_00 * d_00 * r6 * dv_div_r * hp_cell * w_00 * f_chi;
-        let eq = chi * dv_div_r_tc * (PI4 / model.dm[k].max(1.0e-99));
+        let eq = chi * dv_div_r_tc * (PI4 / model.dm[k]);
         chi_ad[k] = chi;
         model.aux.eq_ad[k] = eq;
 
@@ -471,7 +468,7 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
                 let rho2_f = d_00 * d_00 * alfa + d_m1 * d_m1 * beta;
                 let hp_00 = wrap_hp(model, k, I_HP_00);
                 let detrb = w_m1 * w_m1 - w_00 * w_00;
-                let c_lt = -(alpha * rsp2.alfat) / model.dm_bar[k].max(1.0e-99);
+                let c_lt = -(alpha * rsp2.alfat) / model.dm_bar[k];
                 lt_ad[k] =
                     (area * area * rho2_f) * (hp_00 * w_f * detrb) * c_lt;
             }
@@ -492,7 +489,7 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
             } else {
                 r_00
             };
-            (chi_m1 - chi_ad[k]) / r_tc * (PI4 / model.dm_bar[k].max(1.0e-99))
+            (chi_m1 - chi_ad[k]) / r_tc * (PI4 / model.dm_bar[k])
         };
     }
 
@@ -505,24 +502,24 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
 }
 
 /// Evaluates all `RSP2` cell and face AD variables (`Eq_ad`, `Uq_ad`, and
-/// `model.aux.rsp.*`) during `set_hydro_vars` (`hydro_rsp2.f90:67-111`).
+/// `model.aux.rsp.*`) during `set_hydro_vars` (`star/private/hydro_rsp2.f90:67-111`).
 pub fn update_rsp2_vars_ad(model: &mut StarModel) {
     let _ = build_rsp2_ad_work(model);
 }
 
 /// Assembles `do1_rsp2_L_eqn`, `do1_rsp2_Hp_eqn`, and `do1_turbulent_energy_eqn`
-/// into `sys` across all zones `0..nz` (`hydro_rsp2.f90:114-417`).
+/// into `sys` across all zones `0..nz` (`star/private/hydro_rsp2.f90:114-417`).
 pub fn eval_and_save_rsp2_eqns(model: &mut StarModel, sys: &mut HenyeySystem) {
     let work = build_rsp2_ad_work(model);
     let nz = model.nz;
-    let l_start_max = model.lum_start.iter().copied().fold(0.0_f64, f64::max);
-    let l_scale = if l_start_max > 0.0 {
-        l_start_max
+    let l_start_max = maxval_mesa_f64(&model.lum_start);
+    let raw_scale = 1.0 / l_start_max;
+    let inv_l_scale = if raw_scale.is_finite() {
+        raw_scale
     } else {
-        model.lum.first().copied().unwrap_or(1.0).abs().max(1.0)
+        f64::NAN
     };
-    let inv_l_scale = 1.0 / l_scale;
-    let dt = model.dt.max(1.0e-30);
+    let dt = model.dt;
     let k_l_start = usize::from(!model.controls.rsp2.use_l_eqn_at_surface);
 
     for k in k_l_start..nz {
@@ -536,11 +533,7 @@ pub fn eval_and_save_rsp2_eqns(model: &mut StarModel, sys: &mut HenyeySystem) {
         for k in 0..nz {
             let hp_exp = eval_rsp2_hp_face_ad(model, k);
             let hp_act = wrap_hp(model, k, I_HP_00);
-            let denom = if hp_exp.val >= hp_act.val {
-                hp_exp
-            } else {
-                hp_act
-            };
+            let denom = hp_exp.max(hp_act);
             let resid_hp = (hp_exp - hp_act) / denom;
             sys.save_eqn_residual(&model.layout, k, i_equ_hp, &resid_hp);
         }
@@ -552,16 +545,13 @@ pub fn eval_and_save_rsp2_eqns(model: &mut StarModel, sys: &mut HenyeySystem) {
             let resid_w = if !model.controls.rsp2_flag {
                 w_00 - model.aux.rsp.w_start[k]
             } else if is_nonturbulent_cell(model, k) {
-                let cs_s = model.aux.rsp.csound_start_rsp[k];
-                let cs =
-                    (if cs_s > 0.0 { cs_s } else { model.csound[k] }).max(1.0);
-                w_00 * (1.0 / cs)
+                w_00 * (1.0 / model.csound[k])
             } else {
                 let d_et =
                     w_00 * w_00 - spyres_math::pow2(model.aux.rsp.w_start[k]);
                 let ptrb_ad = eval_rsp2_ptrb_cell_ad(model, k, false);
                 let d_00 = StarAdOrder1::variable(model.lnd[k], I_LND_00).exp();
-                let rho_s = spyres_math::exp(model.lnd_start[k]).max(1.0e-99);
+                let rho_s = spyres_math::exp(model.lnd_start[k]);
                 let ptrb_dv =
                     ptrb_ad * (StarAdOrder1::ONE / d_00 - 1.0 / rho_s);
 
@@ -581,24 +571,13 @@ pub fn eval_and_save_rsp2_eqns(model: &mut StarModel, sys: &mut HenyeySystem) {
                 } else {
                     StarAdOrder1::ZERO
                 };
-                let dt_dlt_dm =
-                    (lt_00 - lt_p1) * (dt / model.dm[k].max(1.0e-99));
+                let dt_dlt_dm = (lt_00 - lt_p1) * (dt / model.dm[k]);
                 let esum = d_et + ptrb_dv + dt_dlt_dm
                     - work.coupl[k] * dt
                     - model.aux.eq_ad[k] * dt;
-                let scal_div_dt = if model.dt > 0.0
-                    && model.aux.total_internal_energy_start.is_some()
-                {
+                let scal_div_dt =
                     crate::hydro::energy::set_energy_eqn_scal(model, k)
-                        .unwrap_or(0.0)
-                        / model.dt
-                } else {
-                    let e_s = model.energy_start[k];
-                    let e_start =
-                        (if e_s > 0.0 { e_s } else { model.energy[k] })
-                            .max(1.0);
-                    (if k == 0 { 1.0e-6 } else { 1.0 }) / e_start
-                };
+                        .map_or(f64::NAN, |scal| scal / model.dt);
                 esum * scal_div_dt
             };
             sys.save_eqn_residual(&model.layout, k, i_etrb, &resid_w);

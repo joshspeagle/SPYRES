@@ -2,22 +2,30 @@
 //! Single-step `history.data` scalar and nuclide row evaluation
 //! (`star/private/history.f90`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_colors::{ColorsContext, ColorsError, ColorsEvalOutput};
-use spyres_const::{FOUR_PI, LN10, L_SUN, M_SUN, PI, R_SUN, SECDAY, SECYER};
+use spyres_const::{
+    CLIGHT, FOUR_PI, LN10, L_SUN, M_SUN, PI, R_SUN, SECDAY, SECYER,
+};
+use spyres_eos::I_LN_PGAS;
 
 use super::parser::parse_star_history_columns;
 use super::specs::{HistoryColumnSpec, HistoryIsoQuery, MesaCellValue};
 use crate::controls::StarError;
+use crate::evolve::core_masses::{
+    eval_core_infall_and_rebound_cms, get_ejecta_mass, get_remnant_mass,
+};
+use crate::io::history_extra::{apsidal_constant, get_int_k_r_dr};
 use crate::io::report::{
     center_avg_x_by_name, center_avg_x_slot, center_value, center_value_by,
     csound_face_at, equatorial_and_polar_r_cm, eval_astero_report_scalars,
     eval_cell_entropy_kerg, eval_center_omega_div_omega_crit,
     eval_conv_time_scales, eval_csound_at, eval_history_burning_regions,
     eval_history_mixing_regions, eval_ledd_erg_s, eval_shock_info,
-    eval_surface_w_div_w_kep, get_lrad_div_ledd, gravity_darkening_l_coeff,
-    gravity_darkening_teff_coeff, iso_slot_for_chem_id, resolve_iso_slot,
-    safe_log10, star_avg_x_slot, surface_avg_x_by_name, surface_avg_x_slot,
-    StepReportContext,
+    eval_surface_w_div_w_kep, eval_upstream_omega_crit, get_lrad_div_ledd,
+    gravity_darkening_l_coeff, gravity_darkening_teff_coeff,
+    iso_slot_for_chem_id, resolve_iso_slot, safe_log10, star_avg_x_slot,
+    surface_avg_x_by_name, surface_avg_x_slot, StepReportContext,
 };
 use crate::state::core_boundaries::CoreBoundaryInfo;
 use crate::state::model::StarModel;
@@ -29,51 +37,95 @@ fn eval_core_bdy_prop(bdy: &CoreBoundaryInfo, suffix: &str) -> MesaCellValue {
         "lgRho" => MesaCellValue::Float(bdy.lg_rho),
         "L" => MesaCellValue::Float(bdy.lum_lsun),
         "v" => MesaCellValue::Float(bdy.vel_cms),
+        "omega" => MesaCellValue::Float(bdy.omega),
+        "omega_div_omega_crit" => {
+            MesaCellValue::Float(bdy.omega_div_omega_crit)
+        }
         _ => MesaCellValue::Int(bdy.kbdy_1based as i64),
     }
 }
 
-fn eval_ejecta_mass_g(model: &StarModel) -> f64 {
-    if (!model.controls.u_flag && !model.controls.v_flag) || model.nz == 0 {
-        return 0.0;
-    }
-    let mut v_div_vesc_prev = 0.0_f64;
-    for k in 0..model.nz {
-        let v = if model.controls.u_flag {
-            if k == 0 {
-                model.u[0]
-            } else {
-                0.5 * (model.u[k - 1] + model.u[k])
-            }
-        } else {
-            model.v[k]
+/// Evaluates `cz_*` and `cz_top_*` scalars for the largest convective mixing
+/// region (`star/private/history.f90:2438-2704`).
+fn eval_largest_cz_prop(
+    model: &StarModel,
+    ctx: &StepReportContext,
+    is_top: bool,
+    suffix: &str,
+) -> MesaCellValue {
+    let nz = model.nz;
+    let region_k =
+        ctx.mix
+            .largest_conv_top_bot
+            .map(|(top, bot)| if is_top { top } else { bot });
+    let Some(k) = region_k else {
+        let missing_val = match suffix {
+            "log_xmass" | "log_xmsun" => -99.0,
+            _ => 0.0,
         };
-        let vesc = (2.0 * model.cgrav[k].max(0.0) * model.m[k].max(0.0)
-            / model.r[k].max(1.0e-99))
-        .sqrt()
-        .max(1.0e-99);
-        let v_div_vesc = v / vesc;
-        if v_div_vesc < 1.0 {
-            if k == 0 {
-                return 0.0;
+        return MesaCellValue::Float(missing_val);
+    };
+    let sum_dq_above =
+        || -> f64 { model.dq.get(..k).map_or(0.0, |s| s.iter().sum()) };
+    let v = match suffix {
+        "log_xmass" => safe_log10(model.xmstar * sum_dq_above()),
+        "log_xmsun" => safe_log10(model.xmstar * sum_dq_above() / M_SUN),
+        "xm" => model.xmstar * sum_dq_above() / M_SUN,
+        "logT" => model.ln_t[k] / LN10,
+        "logRho" => model.lnd[k] / LN10,
+        "logP" => model.ln_peos[k] / LN10,
+        "log_column_depth" => safe_log10(
+            model.xmstar * sum_dq_above() / (FOUR_PI * model.r[k] * model.r[k]),
+        ),
+        "log_radial_depth" => safe_log10(model.r[0] - model.r[k]),
+        "luminosity" => model.lum[k] / L_SUN,
+        "log_tau" => safe_log10(model.tau[k]),
+        "opacity" => model.opacity[k],
+        "log_eps_nuc" => safe_log10(model.eps_nuc[k]),
+        "t_heat" => {
+            if model.eps_nuc[k] <= 0.0 {
+                1.0e99
+            } else {
+                model.cp[k] * model.t[k] / model.eps_nuc[k]
             }
-            let dm = spyres_num::find0(
-                0.0,
-                v_div_vesc_prev - 1.0,
-                model.dm[k - 1],
-                v_div_vesc - 1.0,
-            )
-            .max(0.0);
-            let outer_sum: f64 = if k >= 2 {
-                model.dm[..=(k - 2)].iter().sum()
+        }
+        "eta" => model.eta[k],
+        "csound" => model.csound[k],
+        "scale_height" => model.scale_height.get(k).copied().unwrap_or(0.0),
+        "grav" => model.grav[k],
+        "zone_logdq" => safe_log10(model.dq[k]),
+        "omega" => {
+            if model.controls.rotation_flag {
+                model.omega[k]
             } else {
                 0.0
-            };
-            return outer_sum + dm;
+            }
         }
-        v_div_vesc_prev = v_div_vesc;
-    }
-    0.0
+        "omega_div_omega_crit" => {
+            if model.controls.rotation_flag {
+                model.omega[k] / eval_upstream_omega_crit(model, k)
+            } else {
+                0.0
+            }
+        }
+        "bot_mass" => {
+            if k + 1 == nz {
+                model.m_center / M_SUN
+            } else {
+                model.m[k] / M_SUN
+            }
+        }
+        "bot_radius" => {
+            if k + 1 == nz {
+                model.r_center / R_SUN
+            } else {
+                model.r.get(k).copied().unwrap_or(0.0) / R_SUN
+            }
+        }
+        "radius" => model.r.get(k).copied().unwrap_or(0.0) / R_SUN,
+        _ => model.m[k] / M_SUN,
+    };
+    MesaCellValue::Float(v)
 }
 
 /// `set_abs_du_div_cs` (`star/private/star_utils.f90:1268-1325`): the
@@ -94,7 +146,7 @@ pub(crate) fn set_abs_du_div_cs(model: &mut StarModel) {
         csound[lo..=hi]
             .iter()
             .copied()
-            .fold(f64::NEG_INFINITY, f64::max)
+            .fold(f64::NEG_INFINITY, f_max_mesa)
     };
     let smooth = |d: &mut [f64]| {
         // `do j = 1,3; do k=2,nz-1; abs_du_div_cs(k) =
@@ -119,8 +171,10 @@ pub(crate) fn set_abs_du_div_cs(model: &mut StarModel) {
     } else if model.controls.u_flag {
         let us = &model.u_start;
         for k in 1..nz - 1 {
-            let abs_du =
-                (us[k] - us[k + 1]).abs().max((us[k] - us[k - 1]).abs());
+            let abs_du = f_max_mesa(
+                (us[k] - us[k + 1]).abs(),
+                (us[k] - us[k - 1]).abs(),
+            );
             let cs = cs_window(&model.csound, k);
             aux.abs_du_plus_cs[k] = abs_du + cs;
             aux.abs_du_div_cs[k] = abs_du / cs;
@@ -158,8 +212,8 @@ pub(crate) fn eval_min_dr_div_cs(model: &StarModel) -> (f64, i64) {
         .ts_stop
         .check_remnant_only_for_dt_div_min_dr_div_cs_limit
     {
-        // `get_remnant_mass` (`star_utils.f90:1918-1921`).
-        model.m[0] - eval_ejecta_mass_g(model)
+        // `get_remnant_mass` (`star/private/star_utils.f90:1918-1921`).
+        get_remnant_mass(model)
     } else {
         model.m[0]
     };
@@ -296,8 +350,21 @@ fn eval_scalar_column(
         "total_num_solver_iterations" => {
             MesaCellValue::Int(model.total_num_solver_iterations as i64)
         }
+        "total_num_solver_calls_made" => {
+            MesaCellValue::Int(model.total_num_solver_calls as i64)
+        }
+        "avg_num_solver_iters" => MesaCellValue::Float(
+            (model.total_num_solver_iterations as f64)
+                / (model.total_num_solver_calls as f64),
+        ),
         "num_solver_iterations" | "num_iters" => {
             MesaCellValue::Int(sh.last_solver_iterations as i64)
+        }
+        "num_hydro_merges" => {
+            MesaCellValue::Int(model.aux.num_hydro_merges as i64)
+        }
+        "num_hydro_splits" => {
+            MesaCellValue::Int(model.aux.num_hydro_splits as i64)
         }
         "burn_solver_maxsteps" => {
             MesaCellValue::Int(if model.controls.op_split_burn {
@@ -377,18 +444,34 @@ fn eval_scalar_column(
         "v_center_kms" => MesaCellValue::Float(model.v_center * 1.0e-5),
         "infall_div_cs" => {
             MesaCellValue::Float(if model.v_center < 0.0 && nz > 0 {
-                -model.v_center / model.csound[nz - 1].max(1.0e-99)
+                -model.v_center / model.csound[nz - 1]
             } else {
                 0.0
             })
         }
 
-        "mdot_timescale" => {
-            MesaCellValue::Float(star_mass / star_mdot.abs().max(1.0e-99))
-        }
-        "kh_div_mdot_timescales" => MesaCellValue::Float(
-            ctx.kh_timescale_yr / (star_mass / star_mdot.abs().max(1.0e-99)),
+        "mdot_timescale" => MesaCellValue::Float(
+            star_mass / f_max_mesa(1.0e-99, star_mdot.abs()),
         ),
+        "kh_div_mdot_timescales" => MesaCellValue::Float(
+            ctx.kh_timescale_yr
+                / (star_mass / f_max_mesa(1.0e-99, star_mdot.abs())),
+        ),
+        // `star/private/history.f90:1469-1472`.
+        "dlnR_dlnM" => {
+            if nz > 0
+                && star_mdot.abs() > 1.0e-99
+                && !model.ln_r_start.is_empty()
+            {
+                let dlnm = (model.mstar - model.mstar_old)
+                    / (0.5 * (model.mstar + model.mstar_old));
+                MesaCellValue::Float(
+                    (model.ln_r[0] - model.ln_r_start[0]) / dlnm,
+                )
+            } else {
+                MesaCellValue::Float(0.0)
+            }
+        }
         "star_gravitational_mass" => MesaCellValue::Float(
             model.m_grav.first().copied().unwrap_or(0.0) / M_SUN,
         ),
@@ -442,36 +525,9 @@ fn eval_scalar_column(
         } else {
             0.0
         }),
-        "gamma1_min" => {
-            // `set_min_gamma1` in `star/private/report.f90:35-51`.
-            let o = &model.controls.output;
-            let mut min_g1 = 1.0e99_f64;
-            for k in (0..nz).rev() {
-                if model.q[k] > o.gamma1_limit_max_q {
-                    break;
-                }
-                let vesc = if model.r[k] > 0.0 {
-                    (2.0 * model.cgrav[k] * model.m[k] / model.r[k])
-                        .max(0.0)
-                        .sqrt()
-                } else {
-                    0.0
-                };
-                if model.controls.u_flag {
-                    if model.u[k] > vesc * o.gamma1_limit_max_v_div_vesc {
-                        break;
-                    }
-                } else if model.controls.v_flag
-                    && model.v[k] > vesc * o.gamma1_limit_max_v_div_vesc
-                {
-                    break;
-                }
-                if model.gamma1[k] < min_g1 {
-                    min_g1 = model.gamma1[k];
-                }
-            }
-            MesaCellValue::Float(min_g1)
-        }
+        "gamma1_min" => MesaCellValue::Float(
+            crate::evolve::core_masses::eval_min_gamma1(model),
+        ),
         "logQ_max" => MesaCellValue::Float(if nz > 0 {
             (0..nz)
                 .map(|k| {
@@ -498,7 +554,7 @@ fn eval_scalar_column(
         "surf_num_c12_div_num_o16" => MesaCellValue::Float(
             (16.0 / 12.0) * surface_avg_x_by_name(model, "c12")
                 // MESA 26.4.1 object __history_MOD_history_getval.constprop.0.isra.0+0x58db: operand order per `maxsd`/`minsd` (#1301).
-                / spyres_math::f_max_mesa(surface_avg_x_by_name(model, "o16"), 1.0e-99),
+                / f_max_mesa(surface_avg_x_by_name(model, "o16"), 1.0e-99),
         ),
         "conv_mx1_top" => MesaCellValue::Float(ctx.mix.conv_mx_q[0]),
         "conv_mx1_bot" => MesaCellValue::Float(ctx.mix.conv_mx_q[1]),
@@ -685,12 +741,18 @@ fn eval_scalar_column(
         "photosphere_log_column_density" => MesaCellValue::Float(safe_log10(
             ctx.phot.column_density.unwrap_or(f64::NAN),
         )),
+        "one_div_yphot" => MesaCellValue::Float(
+            1.0 / ctx.phot.column_density.unwrap_or(f64::NAN),
+        ),
+        "log_one_div_yphot" => MesaCellValue::Float(safe_log10(
+            1.0 / ctx.phot.column_density.unwrap_or(f64::NAN),
+        )),
         "photosphere_v_km_s" | "v_phot_km_s" => {
             // `s% photosphere_v / 1d5` (`star/private/history.f90:1740`).
             MesaCellValue::Float(ctx.phot.v_cm_s / 1.0e5)
         }
         "photosphere_v_div_cs" => {
-            MesaCellValue::Float(ctx.phot.v_cm_s / ctx.phot.csound.max(1.0e-99))
+            MesaCellValue::Float(ctx.phot.v_cm_s / ctx.phot.csound)
         }
 
         "min_opacity" => MesaCellValue::Float(if nz > 0 {
@@ -740,6 +802,20 @@ fn eval_scalar_column(
                 .map(|k| model.dm[k] * eval_cell_entropy_kerg(model, k))
                 .sum(),
         ),
+        "log_mesh_adjust_IE_conservation" => MesaCellValue::Float(safe_log10(
+            model.aux.mesh_adjust_ie_conservation,
+        )),
+        "log_mesh_adjust_PE_conservation" => MesaCellValue::Float(safe_log10(
+            model.aux.mesh_adjust_pe_conservation,
+        )),
+        "log_mesh_adjust_KE_conservation" => MesaCellValue::Float(safe_log10(
+            model.aux.mesh_adjust_ke_conservation,
+        )),
+        "total_IE_div_IE_plus_KE" | "tot_IE_div_IE_plus_KE" => {
+            MesaCellValue::Float(
+                ctx.energies_erg.0 / (ctx.energies_erg.0 + ctx.energies_erg.2),
+            )
+        }
         "total_internal_energy_after_adjust_mass" => {
             MesaCellValue::Float(sh.total_internal_energy_after_adjust_mass)
         }
@@ -874,7 +950,7 @@ fn eval_scalar_column(
 
         "avg_abs_v_div_cs" => MesaCellValue::Float(if has_vel && nz > 0 {
             (0..nz)
-                .map(|k| vel_slice[k].abs() / model.csound[k].max(1.0e-99))
+                .map(|k| vel_slice[k].abs() / model.csound[k])
                 .sum::<f64>()
                 / (nz as f64)
         } else {
@@ -883,7 +959,7 @@ fn eval_scalar_column(
         "log_avg_abs_v_div_cs" => MesaCellValue::Float(if has_vel && nz > 0 {
             safe_log10(
                 (0..nz)
-                    .map(|k| vel_slice[k].abs() / model.csound[k].max(1.0e-99))
+                    .map(|k| vel_slice[k].abs() / model.csound[k])
                     .sum::<f64>()
                     / (nz as f64),
             )
@@ -892,16 +968,16 @@ fn eval_scalar_column(
         }),
         "max_abs_v_div_cs" => MesaCellValue::Float(if has_vel && nz > 0 {
             (0..nz)
-                .map(|k| vel_slice[k].abs() / model.csound[k].max(1.0e-99))
-                .fold(0.0, f64::max)
+                .map(|k| vel_slice[k].abs() / model.csound[k])
+                .fold(f64::NEG_INFINITY, f_max_mesa)
         } else {
             0.0
         }),
         "log_max_abs_v_div_cs" => MesaCellValue::Float(if has_vel && nz > 0 {
             safe_log10(
                 (0..nz)
-                    .map(|k| vel_slice[k].abs() / model.csound[k].max(1.0e-99))
-                    .fold(0.0, f64::max),
+                    .map(|k| vel_slice[k].abs() / model.csound[k])
+                    .fold(f64::NEG_INFINITY, f_max_mesa),
             )
         } else {
             0.0
@@ -920,13 +996,19 @@ fn eval_scalar_column(
             0.0
         }),
         "max_abs_v" => MesaCellValue::Float(if has_vel && nz > 0 {
-            vel_slice[..nz].iter().map(|v| v.abs()).fold(0.0, f64::max)
+            vel_slice[..nz]
+                .iter()
+                .map(|v| v.abs())
+                .fold(f64::NEG_INFINITY, f_max_mesa)
         } else {
             0.0
         }),
         "log_max_abs_v" => MesaCellValue::Float(if has_vel && nz > 0 {
             safe_log10(
-                vel_slice[..nz].iter().map(|v| v.abs()).fold(0.0, f64::max),
+                vel_slice[..nz]
+                    .iter()
+                    .map(|v| v.abs())
+                    .fold(f64::NEG_INFINITY, f_max_mesa),
             )
         } else {
             0.0
@@ -947,8 +1029,8 @@ fn eval_scalar_column(
         "u_div_csound_max" => {
             MesaCellValue::Float(if model.controls.u_flag && nz > 0 {
                 (0..nz)
-                    .map(|k| model.u[k].abs() / model.csound[k].max(1.0e-99))
-                    .fold(0.0, f64::max)
+                    .map(|k| model.u[k].abs() / model.csound[k])
+                    .fold(f64::NEG_INFINITY, f_max_mesa)
             } else {
                 0.0
             })
@@ -960,18 +1042,14 @@ fn eval_scalar_column(
                 0.0
             })
         }
-        "surf_escape_v" => MesaCellValue::Float(if nz > 0 && r_surf_cm > 0.0 {
-            (2.0 * model.cgrav[0] * model.m[0] / r_surf_cm)
-                .max(0.0)
-                .sqrt()
+        "surf_escape_v" => MesaCellValue::Float(if nz > 0 {
+            (2.0 * model.cgrav[0] * model.m[0] / r_surf_cm).sqrt()
         } else {
             0.0
         }),
         "v_surf_div_escape_v" | "v_div_vesc" => {
-            let vesc = if nz > 0 && r_surf_cm > 0.0 {
-                (2.0 * model.cgrav[0] * model.m[0] / r_surf_cm)
-                    .max(0.0)
-                    .sqrt()
+            let vesc = if nz > 0 {
+                (2.0 * model.cgrav[0] * model.m[0] / r_surf_cm).sqrt()
             } else {
                 0.0
             };
@@ -982,15 +1060,13 @@ fn eval_scalar_column(
         // Deferred upstream bug (#265): `star/private/history.f90:1956-1957`
         // computes `v_surf / (R_phot_Rsun / kh_timescale_yr)` in mixed units
         // (`cm/s * yr / Rsun`); reproduced verbatim until #169 decides.
-        "v_surf_div_v_kh" => MesaCellValue::Float(if ctx.phot.r_rsun > 0.0 {
-            v_surf / (ctx.phot.r_rsun / ctx.kh_timescale_yr.max(1.0e-99))
-        } else {
-            0.0
-        }),
+        "v_surf_div_v_kh" => MesaCellValue::Float(
+            v_surf / (ctx.phot.r_rsun / ctx.kh_timescale_yr),
+        ),
         "v_div_csound_max" => MesaCellValue::Float(if has_vel && nz > 0 {
             (0..nz)
                 .map(|k| vel_slice[k].abs() / csound_face_at(model, k))
-                .fold(0.0, f64::max)
+                .fold(f64::NEG_INFINITY, f_max_mesa)
         } else {
             0.0
         }),
@@ -1033,11 +1109,38 @@ fn eval_scalar_column(
                 0.0
             })
         }
-        "max_L_rad_div_Ledd" => MesaCellValue::Float(
-            (0..nz)
-                .map(|k| get_lrad_div_ledd(model, k))
-                .fold(0.0, f64::max),
-        ),
+        "remnant_M" => MesaCellValue::Float(get_remnant_mass(model) / M_SUN),
+        "ejecta_M" => MesaCellValue::Float(get_ejecta_mass(model) / M_SUN),
+        "max_L_rad_div_Ledd" => {
+            let mut v = 0.0_f64;
+            for k in 0..nz {
+                let tmp = get_lrad_div_ledd(model, k);
+                if tmp > v {
+                    v = tmp;
+                }
+            }
+            MesaCellValue::Float(v)
+        }
+        "max_L_rad_div_Ledd_div_phi_Joss" => {
+            if model.eos_d_dlnt.len() < nz {
+                return Err(StarError::InvalidInput(format!(
+                    "max_L_rad_div_Ledd_div_phi_Joss: eos_d_dlnt length {} < nz ({nz}) (star/private/history.f90:2004-2009)",
+                    model.eos_d_dlnt.len(),
+                )));
+            }
+            let mut v = 0.0_f64;
+            for k in 0..nz {
+                let tmp = get_lrad_div_ledd(model, k);
+                let phi_joss = 1.0
+                    / (1.0
+                        + (model.pgas[k] / (4.0 * model.prad[k]))
+                            * model.eos_d_dlnt[k][I_LN_PGAS]);
+                if tmp / phi_joss > v {
+                    v = tmp / phi_joss;
+                }
+            }
+            MesaCellValue::Float(v)
+        }
 
         "i_rot_total" => {
             MesaCellValue::Float(if model.controls.rotation_flag {
@@ -1081,10 +1184,18 @@ fn eval_scalar_column(
                 0.0
             }))
         }
+        "kh_mdot_limit" => {
+            MesaCellValue::Float(if model.controls.rotation_flag {
+                model.controls.mix_wind.rotational_mdot_kh_fac * star_mass
+                    / ctx.kh_timescale_yr
+            } else {
+                0.0
+            })
+        }
         "surf_r_equatorial_div_r_polar" => {
             MesaCellValue::Float(if model.controls.rotation_flag && nz > 0 {
                 let (re, rp) = equatorial_and_polar_r_cm(model, 0);
-                re / rp.max(1.0e-99)
+                re / rp
             } else {
                 1.0
             })
@@ -1092,7 +1203,7 @@ fn eval_scalar_column(
         "surf_r_equatorial_div_r" => {
             MesaCellValue::Float(if model.controls.rotation_flag && nz > 0 {
                 let (re, _) = equatorial_and_polar_r_cm(model, 0);
-                re / r_surf_cm.max(1.0e-99)
+                re / r_surf_cm
             } else {
                 1.0
             })
@@ -1100,7 +1211,7 @@ fn eval_scalar_column(
         "surf_r_polar_div_r" => {
             MesaCellValue::Float(if model.controls.rotation_flag && nz > 0 {
                 let (_, rp) = equatorial_and_polar_r_cm(model, 0);
-                rp / r_surf_cm.max(1.0e-99)
+                rp / r_surf_cm
             } else {
                 1.0
             })
@@ -1109,7 +1220,8 @@ fn eval_scalar_column(
         "v_wind_Km_per_s" => {
             let denom = FOUR_PI * ctx.phot.r_rsun * R_SUN * model.tau_base;
             MesaCellValue::Float(if nz > 0 && denom > 0.0 {
-                1.0e-5 * model.opacity[0] * (-model.mstar_dot).max(0.0) / denom
+                1.0e-5 * model.opacity[0] * f_max_mesa(0.0, -model.mstar_dot)
+                    / denom
             } else {
                 0.0
             })
@@ -1146,8 +1258,8 @@ fn eval_scalar_column(
 
         "min_Pgas_div_P" => MesaCellValue::Float(if nz > 0 {
             (0..nz)
-                .map(|k| model.pgas[k] / model.peos[k].max(1.0e-99))
-                .fold(1.0, f64::min)
+                .map(|k| model.pgas[k] / model.peos[k])
+                .fold(f64::INFINITY, f_min_mesa)
         } else {
             1.0
         }),
@@ -1222,8 +1334,8 @@ fn eval_scalar_column(
                 let r = model.r[k0 + 1]
                     + (model.r[k0] - model.r[k0 + 1])
                         * (target_m - model.m[k0 + 1])
-                        / model.dm[k0].max(1.0e-99);
-                MesaCellValue::Float(2.5 / (r / 1.0e8).max(1.0e-99))
+                        / model.dm[k0];
+                MesaCellValue::Float(2.5 / (r / 1.0e8))
             } else {
                 MesaCellValue::Float(0.0)
             }
@@ -1278,12 +1390,14 @@ fn eval_scalar_column(
         "h_rich_layer_mass" | "envelope_mass" => {
             MesaCellValue::Float(star_mass - ctx.cores.he_core_mass)
         }
-        "he_rich_layer_mass" => MesaCellValue::Float(
-            (ctx.cores.he_core_mass - ctx.cores.co_core_mass).max(0.0),
-        ),
-        "co_rich_layer_mass" => MesaCellValue::Float(
-            (ctx.cores.co_core_mass - ctx.cores.he_core_mass).max(0.0),
-        ),
+        "he_rich_layer_mass" => MesaCellValue::Float(f_max_mesa(
+            0.0,
+            ctx.cores.he_core_mass - ctx.cores.co_core_mass,
+        )),
+        "co_rich_layer_mass" => MesaCellValue::Float(f_max_mesa(
+            0.0,
+            ctx.cores.co_core_mass - ctx.cores.he_core_mass,
+        )),
         "envelope_fraction_left" => MesaCellValue::Float(
             if model.controls.initial_mass > ctx.cores.he_core_mass {
                 (star_mass - ctx.cores.he_core_mass)
@@ -1310,30 +1424,40 @@ fn eval_scalar_column(
         | "he_core_lgRho"
         | "he_core_L"
         | "he_core_v"
+        | "he_core_omega"
+        | "he_core_omega_div_omega_crit"
         | "he_core_k"
         | "co_core_radius"
         | "co_core_lgT"
         | "co_core_lgRho"
         | "co_core_L"
         | "co_core_v"
+        | "co_core_omega"
+        | "co_core_omega_div_omega_crit"
         | "co_core_k"
         | "one_core_radius"
         | "one_core_lgT"
         | "one_core_lgRho"
         | "one_core_L"
         | "one_core_v"
+        | "one_core_omega"
+        | "one_core_omega_div_omega_crit"
         | "one_core_k"
         | "fe_core_radius"
         | "fe_core_lgT"
         | "fe_core_lgRho"
         | "fe_core_L"
         | "fe_core_v"
+        | "fe_core_omega"
+        | "fe_core_omega_div_omega_crit"
         | "fe_core_k"
         | "neutron_rich_core_radius"
         | "neutron_rich_core_lgT"
         | "neutron_rich_core_lgRho"
         | "neutron_rich_core_L"
         | "neutron_rich_core_v"
+        | "neutron_rich_core_omega"
+        | "neutron_rich_core_omega_div_omega_crit"
         | "neutron_rich_core_k" => {
             let (bdy, suffix) =
                 if let Some(s) = name.strip_prefix("neutron_rich_core_") {
@@ -1464,10 +1588,34 @@ fn eval_scalar_column(
             }
         }
 
+        "diffusion_time_H_He_bdy" => {
+            MesaCellValue::Float(if let Some(k) = ctx.cores.he_core_k {
+                (model.tau[k] - model.controls.tau_factor * model.tau_base)
+                    * model.r[k]
+                    / CLIGHT
+            } else {
+                0.0
+            })
+        }
+        "temperature_H_He_bdy" => {
+            MesaCellValue::Float(if let Some(k) = ctx.cores.he_core_k {
+                model.t[k]
+            } else {
+                0.0
+            })
+        }
+
+        "min_dr_div_cs_k" => MesaCellValue::Int(eval_min_dr_div_cs(model).1),
         "min_dr_div_cs" => MesaCellValue::Float(eval_min_dr_div_cs(model).0),
         "log_min_dr_div_cs" => {
             MesaCellValue::Float(safe_log10(eval_min_dr_div_cs(model).0))
         }
+        "min_dr_div_cs_yr" => {
+            MesaCellValue::Float(eval_min_dr_div_cs(model).0 / SECYER)
+        }
+        "log_min_dr_div_cs_yr" => MesaCellValue::Float(safe_log10(
+            eval_min_dr_div_cs(model).0 / SECYER,
+        )),
         "dt_div_min_dr_div_cs" => {
             let (mdr, mk) = eval_min_dr_div_cs(model);
             MesaCellValue::Float(if mk <= 0 { 1.0e99 } else { model.dt / mdr })
@@ -1487,68 +1635,81 @@ fn eval_scalar_column(
             MesaCellValue::Float(model.dt / eval_min_cell_collapse_time(model))
         }
 
-        "cz_bot_mass" => {
-            MesaCellValue::Float(match ctx.mix.largest_conv_top_bot {
-                Some((_, bot)) if bot + 1 == nz => model.m_center / M_SUN,
-                Some((_, bot)) => model.m[bot] / M_SUN,
-                None => 0.0,
-            })
-        }
-        // `star/private/history.f90:2545-2553` (solar radii).
+        "cz_bot_mass" => eval_largest_cz_prop(model, ctx, false, "bot_mass"),
         "cz_bot_radius" => {
-            MesaCellValue::Float(match ctx.mix.largest_conv_top_bot {
-                Some((_, bot)) if bot + 1 == nz => model.r_center / R_SUN,
-                Some((_, bot)) => model.r[bot] / R_SUN,
-                None => 0.0,
-            })
+            eval_largest_cz_prop(model, ctx, false, "bot_radius")
         }
-        // `star/private/history.f90:2459-2465`.
-        "cz_log_xmsun" => {
-            MesaCellValue::Float(match ctx.mix.largest_conv_top_bot {
-                Some((_, bot)) => {
-                    let sum_dq: f64 =
-                        model.dq.get(..bot).map_or(0.0, |s| s.iter().sum());
-                    safe_log10(model.xmstar * sum_dq / M_SUN)
-                }
-                None => -99.0,
-            })
+        "cz_log_xmass" => eval_largest_cz_prop(model, ctx, false, "log_xmass"),
+        "cz_log_xmsun" => eval_largest_cz_prop(model, ctx, false, "log_xmsun"),
+        "cz_xm" => eval_largest_cz_prop(model, ctx, false, "xm"),
+        "cz_logT" => eval_largest_cz_prop(model, ctx, false, "logT"),
+        "cz_logRho" => eval_largest_cz_prop(model, ctx, false, "logRho"),
+        "cz_logP" => eval_largest_cz_prop(model, ctx, false, "logP"),
+        "cz_log_column_depth" => {
+            eval_largest_cz_prop(model, ctx, false, "log_column_depth")
         }
-        // `star/private/history.f90:2535-2539` (cm).
+        "cz_log_radial_depth" => {
+            eval_largest_cz_prop(model, ctx, false, "log_radial_depth")
+        }
+        "cz_luminosity" => {
+            eval_largest_cz_prop(model, ctx, false, "luminosity")
+        }
+        "cz_log_tau" => eval_largest_cz_prop(model, ctx, false, "log_tau"),
+        "cz_opacity" => eval_largest_cz_prop(model, ctx, false, "opacity"),
+        "cz_log_eps_nuc" => {
+            eval_largest_cz_prop(model, ctx, false, "log_eps_nuc")
+        }
+        "cz_t_heat" => eval_largest_cz_prop(model, ctx, false, "t_heat"),
+        "cz_eta" => eval_largest_cz_prop(model, ctx, false, "eta"),
+        "cz_csound" => eval_largest_cz_prop(model, ctx, false, "csound"),
         "cz_scale_height" => {
-            MesaCellValue::Float(match ctx.mix.largest_conv_top_bot {
-                Some((_, bot)) => {
-                    model.scale_height.get(bot).copied().unwrap_or(0.0)
-                }
-                None => 0.0,
-            })
+            eval_largest_cz_prop(model, ctx, false, "scale_height")
         }
-        // `star/private/history.f90:2671-2675` (solar radii).
-        "cz_top_radius" => {
-            MesaCellValue::Float(match ctx.mix.largest_conv_top_bot {
-                Some((top, _)) => {
-                    model.r.get(top).copied().unwrap_or(0.0) / R_SUN
-                }
-                None => 0.0,
-            })
+        "cz_grav" => eval_largest_cz_prop(model, ctx, false, "grav"),
+        "cz_omega" => eval_largest_cz_prop(model, ctx, false, "omega"),
+        "cz_omega_div_omega_crit" => {
+            eval_largest_cz_prop(model, ctx, false, "omega_div_omega_crit")
         }
-        // `star/private/history.f90:2661-2665` (cm).
+        "cz_mass" => eval_largest_cz_prop(model, ctx, false, "mass"),
+        "cz_top_mass" => eval_largest_cz_prop(model, ctx, true, "mass"),
+        "cz_top_log_xmass" => {
+            eval_largest_cz_prop(model, ctx, true, "log_xmass")
+        }
+        "cz_top_log_xmsun" => {
+            eval_largest_cz_prop(model, ctx, true, "log_xmsun")
+        }
+        "cz_top_xm" => eval_largest_cz_prop(model, ctx, true, "xm"),
+        "cz_top_logT" => eval_largest_cz_prop(model, ctx, true, "logT"),
+        "cz_top_logRho" => eval_largest_cz_prop(model, ctx, true, "logRho"),
+        "cz_top_logP" => eval_largest_cz_prop(model, ctx, true, "logP"),
+        "cz_top_log_column_depth" => {
+            eval_largest_cz_prop(model, ctx, true, "log_column_depth")
+        }
+        "cz_top_log_radial_depth" => {
+            eval_largest_cz_prop(model, ctx, true, "log_radial_depth")
+        }
+        "cz_top_luminosity" => {
+            eval_largest_cz_prop(model, ctx, true, "luminosity")
+        }
+        "cz_top_log_tau" => eval_largest_cz_prop(model, ctx, true, "log_tau"),
+        "cz_top_opacity" => eval_largest_cz_prop(model, ctx, true, "opacity"),
+        "cz_top_log_eps_nuc" => {
+            eval_largest_cz_prop(model, ctx, true, "log_eps_nuc")
+        }
+        "cz_top_t_heat" => eval_largest_cz_prop(model, ctx, true, "t_heat"),
+        "cz_top_eta" => eval_largest_cz_prop(model, ctx, true, "eta"),
+        "cz_top_csound" => eval_largest_cz_prop(model, ctx, true, "csound"),
         "cz_top_scale_height" => {
-            MesaCellValue::Float(match ctx.mix.largest_conv_top_bot {
-                Some((top, _)) => {
-                    model.scale_height.get(top).copied().unwrap_or(0.0)
-                }
-                None => 0.0,
-            })
+            eval_largest_cz_prop(model, ctx, true, "scale_height")
         }
-        "cz_mass" => MesaCellValue::Float(match ctx.mix.largest_conv_top_bot {
-            Some((_, bot)) => model.m[bot] / M_SUN,
-            None => 0.0,
-        }),
-        "cz_top_mass" => {
-            MesaCellValue::Float(match ctx.mix.largest_conv_top_bot {
-                Some((top, _)) => model.m[top] / M_SUN,
-                None => 0.0,
-            })
+        "cz_top_grav" => eval_largest_cz_prop(model, ctx, true, "grav"),
+        "cz_top_radius" => eval_largest_cz_prop(model, ctx, true, "radius"),
+        "cz_top_zone_logdq" => {
+            eval_largest_cz_prop(model, ctx, true, "zone_logdq")
+        }
+        "cz_top_omega" => eval_largest_cz_prop(model, ctx, true, "omega"),
+        "cz_top_omega_div_omega_crit" => {
+            eval_largest_cz_prop(model, ctx, true, "omega_div_omega_crit")
         }
         "cz_zone" => MesaCellValue::Int(
             ctx.mix
@@ -1619,8 +1780,15 @@ fn eval_scalar_column(
             MesaCellValue::Float(v)
         }
 
-        "delta_nu" | "delta_Pg" | "log_delta_Pg" | "nu_max"
-        | "acoustic_radius" | "acoustic_cutoff" => {
+        "delta_nu"
+        | "delta_Pg"
+        | "log_delta_Pg"
+        | "nu_max"
+        | "acoustic_radius"
+        | "acoustic_cutoff"
+        | "nu_max_3_4th_div_delta_nu"
+        | "gs_per_delta_nu"
+        | "ng_for_nu_max" => {
             let (ac_r, dnu, nmax, dpg) =
                 *astero_cache.get_or_insert_with(|| {
                     eval_astero_report_scalars(model, &ctx.phot)
@@ -1637,16 +1805,76 @@ fn eval_scalar_column(
                         0.0
                     })
                 }
-                _ => MesaCellValue::Float(if nz > 0 && model.peos[0] > 0.0 {
+                // `star/private/history.f90:2758-2772`.
+                "nu_max_3_4th_div_delta_nu" => MesaCellValue::Float(
+                    spyres_math::pow(nmax, 0.75) / (1.0e6 / (2.0 * ac_r)),
+                ),
+                "gs_per_delta_nu" => MesaCellValue::Float(
+                    if model.controls.calculate_brunt_n2
+                        && nmax > 0.0
+                        && dpg >= 0.0
+                    {
+                        let dnu_ac = 1.0e6 / (2.0 * ac_r);
+                        1.0e6 * dnu_ac / (nmax * nmax * dpg)
+                    } else {
+                        0.0
+                    },
+                ),
+                "ng_for_nu_max" => MesaCellValue::Float(
+                    if model.controls.calculate_brunt_n2
+                        && nmax > 0.0
+                        && dpg >= 0.0
+                    {
+                        1.0e6 / (nmax * dpg)
+                    } else {
+                        0.0
+                    },
+                ),
+                _ => MesaCellValue::Float(if nz > 0 {
                     (0.25e6 / spyres_const::PI)
                         * g_surf
                         * (model.gamma1[0] * model.rho[0] / model.peos[0])
-                            .max(0.0)
                             .sqrt()
                 } else {
                     0.0
                 }),
             }
+        }
+        // `star/private/history.f90:2774-2791, 3086-3182`.
+        "int_k_r_dr_nu_max_Sl1"
+        | "int_k_r_dr_2pt0_nu_max_Sl1"
+        | "int_k_r_dr_0pt5_nu_max_Sl1"
+        | "int_k_r_dr_nu_max_Sl2"
+        | "int_k_r_dr_2pt0_nu_max_Sl2"
+        | "int_k_r_dr_0pt5_nu_max_Sl2"
+        | "int_k_r_dr_nu_max_Sl3"
+        | "int_k_r_dr_2pt0_nu_max_Sl3"
+        | "int_k_r_dr_0pt5_nu_max_Sl3" => {
+            if model.controls.calculate_brunt_n2 {
+                let (_, _, nmax, _) = *astero_cache.get_or_insert_with(|| {
+                    eval_astero_report_scalars(model, &ctx.phot)
+                });
+                let (el, nu_factor) = match name {
+                    "int_k_r_dr_nu_max_Sl1" => (1, 1.0),
+                    "int_k_r_dr_2pt0_nu_max_Sl1" => (1, 2.0),
+                    "int_k_r_dr_0pt5_nu_max_Sl1" => (1, 0.5),
+                    "int_k_r_dr_nu_max_Sl2" => (2, 1.0),
+                    "int_k_r_dr_2pt0_nu_max_Sl2" => (2, 2.0),
+                    "int_k_r_dr_0pt5_nu_max_Sl2" => (2, 0.5),
+                    "int_k_r_dr_nu_max_Sl3" => (3, 1.0),
+                    "int_k_r_dr_2pt0_nu_max_Sl3" => (3, 2.0),
+                    _ => (3, 0.5),
+                };
+                MesaCellValue::Float(get_int_k_r_dr(
+                    model, el, nmax, nu_factor,
+                )?)
+            } else {
+                MesaCellValue::Float(0.0)
+            }
+        }
+        // `star/private/history.f90:2930-2931, 3185-3206`.
+        "apsidal_constant_k2" => {
+            MesaCellValue::Float(apsidal_constant(model, 2)?)
         }
 
         "rsp_DeltaR" => MesaCellValue::Float(if model.controls.rsp_flag {
@@ -1684,8 +1912,10 @@ fn eval_scalar_column(
             0
         }),
 
+        // `star/private/history.f90:2938-2939` (`history.o:0x34ea`).
         "H_rich" => MesaCellValue::Float(
-            star_mass - ctx.cores.he_core_mass.max(ctx.cores.co_core_mass),
+            star_mass
+                - f_max_mesa(ctx.cores.he_core_mass, ctx.cores.co_core_mass),
         ),
         "H_cntr" => MesaCellValue::Float(center_avg_x_by_name(model, "h1")?),
         "He_cntr" => MesaCellValue::Float(
@@ -1703,14 +1933,11 @@ fn eval_scalar_column(
         "gam_cntr" => {
             MesaCellValue::Float(if nz > 0 { model.gam[nz - 1] } else { 0.0 })
         }
-        // `star/private/evolve.f90:1173-1174` & `history.f90:1875-1880`.
+        // `star/private/evolve.f90:1173-1174` & `star/private/history.f90:1875-1880`.
         "virial_thm_P_avg" | "virial_thm_rel_err" => {
             let virial = if sh.virial_thm_p_avg == 0.0 {
                 (0..nz)
-                    .map(|k| {
-                        3.0 * model.dm[k] * model.peos[k]
-                            / model.rho[k].max(1.0e-99)
-                    })
+                    .map(|k| 3.0 * model.dm[k] * model.peos[k] / model.rho[k])
                     .sum()
             } else {
                 sh.virial_thm_p_avg
@@ -1727,7 +1954,7 @@ fn eval_scalar_column(
             })
         }
         // `set_conv_time_scales` in `star/private/star_utils.f90:3706-3751`
-        // and `history.f90:2276-2287`.
+        // and `star/private/history.f90:2276-2287`.
         "max_tau_conv"
         | "min_tau_conv"
         | "log_max_tau_conv"
@@ -1754,14 +1981,14 @@ fn eval_scalar_column(
                 }),
             }
         }
-        // `star/private/report.f90:378-441` and `history.f90:2130-2133` (km/s).
-        "fe_core_infall" | "non_fe_core_infall" => {
-            let (fe_infall_cms, non_fe_infall_cms) =
-                eval_core_infall_speeds_cms(model, ctx, has_vel, vel_slice);
-            MesaCellValue::Float(if name == "fe_core_infall" {
-                fe_infall_cms * 1.0e-5
-            } else {
-                non_fe_infall_cms * 1.0e-5
+        // `star/private/report.f90:378-441` and `star/private/history.f90:2130-2135` (km/s).
+        "fe_core_infall" | "non_fe_core_infall" | "non_fe_core_rebound" => {
+            let (fe_infall_cms, non_fe_infall_cms, non_fe_rebound_cms) =
+                eval_core_infall_and_rebound_cms(model, &ctx.cores);
+            MesaCellValue::Float(match name {
+                "fe_core_infall" => fe_infall_cms * 1.0e-5,
+                "non_fe_core_infall" => non_fe_infall_cms * 1.0e-5,
+                _ => non_fe_rebound_cms * 1.0e-5,
             })
         }
         // `star/private/history.f90:1991-1996`.
@@ -1815,7 +2042,22 @@ fn eval_scalar_column(
         } else {
             0.0
         }),
-        // `star/private/history.f90:2814-2815` (1-based `k_below_just_added`).
+        // `star/private/history.f90:2809-2815` (1-based `k_below_just_added`).
+        "k_below_just_added" => {
+            MesaCellValue::Int(model.k_below_just_added as i64)
+        }
+        "q_below_just_added" => {
+            if nz == 0
+                || model.k_below_just_added == 0
+                || model.k_below_just_added > nz
+            {
+                return Err(StarError::InvalidInput(format!(
+                    "q_below_just_added: k_below_just_added={} out of range 1..={nz} (star/private/history.f90:2812-2813)",
+                    model.k_below_just_added,
+                )));
+            }
+            MesaCellValue::Float(model.q[model.k_below_just_added - 1])
+        }
         "logxq_below_just_added" => MesaCellValue::Float(if nz > 0 {
             let n_above = model.k_below_just_added.saturating_sub(1).min(nz);
             let sum_dq: f64 = model.dq[..n_above].iter().sum();
@@ -1826,20 +2068,29 @@ fn eval_scalar_column(
         // `star/private/history.f90:2336-2370`,
         // `star/private/star_utils.f90:1328-1485`, and
         // `star_data/public/star_data_step_work.inc:781`.
-        "shock_mass" | "shock_q" | "shock_radius" | "shock_velocity"
-        | "shock_csound" | "shock_lgT" | "shock_lgRho" | "shock_lgP"
+        "shock_mass" | "shock_mass_gm" | "shock_q" | "shock_radius"
+        | "shock_radius_cm" | "shock_velocity" | "shock_csound"
+        | "shock_v_div_cs" | "shock_lgT" | "shock_lgRho" | "shock_lgP"
         | "shock_gamma1" | "shock_entropy" | "shock_tau" | "shock_k"
         | "shock_pre_lgRho" => {
             let info = eval_shock_info(model);
             if name == "shock_k" {
                 MesaCellValue::Int(info.k_1based as i64)
+            } else if name == "shock_v_div_cs" {
+                MesaCellValue::Float(if info.csound_cms > 0.0 {
+                    info.velocity_cms / info.csound_cms
+                } else {
+                    0.0
+                })
             } else if info.k_1based == 0 {
                 MesaCellValue::Float(0.0)
             } else {
                 MesaCellValue::Float(match name {
                     "shock_mass" => info.mass_msun,
+                    "shock_mass_gm" => info.mass_msun * M_SUN,
                     "shock_q" => info.q,
                     "shock_radius" => info.radius_rsun,
+                    "shock_radius_cm" => info.radius_rsun * R_SUN,
                     "shock_velocity" => info.velocity_cms,
                     "shock_csound" => info.csound_cms,
                     "shock_lgT" => info.lg_t,
@@ -1861,75 +2112,6 @@ fn eval_scalar_column(
             "validated history scalar column {other:?} missing evaluator arm"
         ),
     })
-}
-
-/// Evaluates `(fe_core_infall, non_fe_core_infall)` in $\mathrm{cm\,s^{-1}}$
-/// matching `star/private/report.f90:378-441`.
-fn eval_core_infall_speeds_cms(
-    model: &StarModel,
-    ctx: &StepReportContext,
-    has_vel: bool,
-    vel_slice: &[f64],
-) -> (f64, f64) {
-    let nz = model.nz;
-    if !has_vel || nz < 2 || vel_slice.len() < nz {
-        return (0.0, 0.0);
-    }
-    let ts = &model.controls.ts_stop;
-    let k_min = (0..nz)
-        .min_by(|&a, &b| vel_slice[a].total_cmp(&vel_slice[b]))
-        .unwrap_or(0);
-    let mut fe_infall = 0.0;
-    if ctx.cores.fe_core_mass > 0.0 {
-        let mut mass_sum = 0.0;
-        let mut k = nz - 1;
-        while k > 0 {
-            if model.m[k] > M_SUN * ctx.cores.fe_core_mass {
-                break;
-            }
-            if -vel_slice[k] > fe_infall {
-                mass_sum += model.dm[k];
-            }
-            k -= 1;
-        }
-        let k_fe = k;
-        if mass_sum > ts.fe_core_infall_mass * M_SUN {
-            if model.controls.output.report_max_infall_inside_fe_core {
-                let min_v = if model.controls.v_flag && model.v.len() >= nz {
-                    model.v[k_fe..nz]
-                        .iter()
-                        .copied()
-                        .fold(f64::INFINITY, f64::min)
-                } else {
-                    0.0
-                };
-                fe_infall = -min_v;
-            } else {
-                fe_infall = -vel_slice[k_min];
-            }
-        }
-    }
-    let mut non_fe_infall = 0.0;
-    if ctx.cores.he_core_mass > 0.0 {
-        let mut mass_sum = 0.0;
-        for k in 0..nz {
-            if model.m[k] > M_SUN * ctx.cores.he_core_mass {
-                continue;
-            }
-            if model.m[k] < M_SUN * ctx.cores.fe_core_mass {
-                break;
-            }
-            if -vel_slice[k] > non_fe_infall {
-                mass_sum += model.dm[k];
-            }
-        }
-        if mass_sum > ts.non_fe_core_infall_mass * M_SUN
-            && model.m[k_min] <= ctx.cores.he_core_mass * M_SUN
-        {
-            non_fe_infall = -vel_slice[k_min];
-        }
-    }
-    (fe_infall, non_fe_infall)
 }
 
 /// `star_get_history_output` (`star/public/star_lib.f90:3019-3047`): the
@@ -1972,10 +2154,11 @@ pub fn evaluate_star_history_row(
 /// Evaluates all `specs` for `model` reusing a precomputed [`StepReportContext`].
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] when `photosphere_column_density` or
-/// `photosphere_log_column_density` is requested while `tau_factor >= 1`:
-/// upstream reads `ysum` without setting it there
-/// (`star/private/star_utils.f90:1155-1158`, `star/private/history.f90:1735-1738`).
+/// Returns [`StarError::InvalidInput`] when `photosphere_column_density`,
+/// `photosphere_log_column_density`, `one_div_yphot`, or `log_one_div_yphot`
+/// is requested while `tau_factor >= 1`: upstream reads `ysum` without setting
+/// it there (`star/private/star_utils.f90:1155-1158`,
+/// `star/private/history.f90:1735-1738, 1746-1749`).
 pub fn evaluate_star_history_row_with_ctx(
     model: &StarModel,
     specs: &[HistoryColumnSpec],
@@ -1984,13 +2167,15 @@ pub fn evaluate_star_history_row_with_ctx(
     for sp in specs {
         if let HistoryColumnSpec::Scalar(
             name @ ("photosphere_column_density"
-            | "photosphere_log_column_density"),
+            | "photosphere_log_column_density"
+            | "one_div_yphot"
+            | "log_one_div_yphot"),
         ) = *sp
         {
             if ctx.phot.column_density.is_none() {
                 // Upstream reads `ysum` unset when `tau_factor >= 1` (#467).
                 return Err(StarError::InvalidInput(format!(
-                    "history column '{name}' is undefined when tau_factor >= 1: upstream never sets ysum (star_utils.f90:1155-1158, #467)"
+                    "history column '{name}' is undefined when tau_factor >= 1: upstream never sets ysum (star/private/star_utils.f90:1155-1158, #467)"
                 )));
             }
         }
@@ -2177,7 +2362,7 @@ pub fn evaluate_star_history_row_with_ctx(
         .collect::<Result<Vec<_>, StarError>>()
 }
 
-fn eval_photosphere_xz(
+pub(crate) fn eval_photosphere_xz(
     model: &StarModel,
     ctx: &StepReportContext,
 ) -> Result<(f64, f64), StarError> {
@@ -2217,11 +2402,10 @@ fn eval_photosphere_xz(
     }
     // Reproduces `get_XYZ` (`star/private/star_utils.f90:2029-2043`), which
     // populates `s% X(k)` and `s% Z(k)` read at `star/private/history.f90:285`:
-    // `X` and `Y` clamp to `[0, 1]` before `Z = min(1, max(0, 1 - (X + Y)))`
-    // (`#1036`).
-    let x = x.clamp(0.0, 1.0);
-    let y = y.clamp(0.0, 1.0);
-    let z = (1.0 - (x + y)).clamp(0.0, 1.0);
+    // `maxsd 0` then `minsd 1` (`star_utils.o:0xb5bb,0xb5c3`, `#1036`).
+    let x = f_min_mesa(f_max_mesa(x, 0.0), 1.0);
+    let y = f_min_mesa(f_max_mesa(y, 0.0), 1.0);
+    let z = f_min_mesa(f_max_mesa(1.0 - (x + y), 0.0), 1.0);
     Ok((x, z))
 }
 

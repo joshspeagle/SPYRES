@@ -4,20 +4,28 @@
 //! (`res_adipar`, `adipls/adipack.c/adipls/res_adipar.c.d.f:1-91`)
 //! (`#171`, Packages A2a and A2b).
 
+use std::collections::BTreeMap;
+use std::sync::{Mutex, PoisonError};
+
 use spyres_const::PI;
 use spyres_math::powi_f90;
 
+use crate::adipls_misc::trnmod;
+use crate::adipls_nrkint::NrkintState;
+use crate::adipls_rdfrqr::FrqStream;
+use crate::adipls_rotation::Delta2State;
+use crate::adipls_signew::{signew_full, SignewCommon, SignewState};
 use crate::controls::AdiplsControlState;
 use crate::error::AdiplsError;
 use crate::model::{AmdlAa, IVARMD};
 use crate::output::{AdiModeStore, Csummm, ObsSt};
 use crate::parser::AdiplsInput;
-use crate::postproc::{DefaultSigoutHandler, SetssmOutput};
+use crate::postproc::{DefaultSigoutHandler, HandlerSaved, SetssmOutput};
 use crate::rhs::{
     res_adimod, setups_adi, sp_radial_eps, AdiplsSetupState, BcsDat, Cincnt,
-    Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, XlmultCache,
+    Cnrkbc, Cprcns, Csexpc, RhsDat, RotDat, SetbcsSaved, XlmultCache,
 };
-use crate::solve::{signew, sigscn, sigsol};
+use crate::solve::{signew, sigscn, sigsol, OrderState, SigsolState};
 use crate::tap::{
     AdiStatusLogEntry, AdiplsTapEvent, AdiplsTapObserver, NoopTapObserver,
     SignwPgState, SigoutArgs, SigoutHandler, SolverContext,
@@ -50,24 +58,211 @@ pub struct AdiplsCallResult {
     pub modes: AdiModeStore,
 }
 
+/// Trial-frequency datasets and the `save`d state of `signew` and `rdfrqr`
+/// (`signew.n.d.f:68`, `rdfrqr.d.f`), which survive between `adipls` calls.
+#[derive(Debug, Clone, Default)]
+struct TrialData {
+    /// Summary files by Fortran unit (`ids` of `signew`).
+    streams: BTreeMap<i64, FrqStream>,
+    /// Values `signew` keeps between calls.
+    signew: SignewState,
+    /// Order of the trial mode last selected (`iordtr` of `common/cmdtst/`,
+    /// `signew.n.d.f:235,260`), which outlives an `adipls` call.
+    iordtr: i64,
+    /// Static `f3int` of `delta2` (`delta2.d.f:21`, `#1320`), carried from
+    /// one `adipls` call to the next.
+    delta2: Delta2State,
+    /// `save`d state of the solver routines (see [`CallSaved`]).
+    call: CallSaved,
+    /// `save`d state of the post-processing routines, held for a handler that
+    /// does not keep it.
+    handler: HandlerSaved,
+}
+
+/// The `save`d (or common-block) state of the solver routines that outlives
+/// an `adipls` call, each with its upstream declaration. A value one call
+/// leaves is what the next call starts from.
+#[derive(Debug, Clone, Default)]
+struct CallSaved {
+    /// `irsor1` of `order` (`order.d.f:64`).
+    order: OrderState,
+    /// Locals of `sigsol` (`sigsol.c.d.f:65`).
+    sigsol: SigsolState,
+    /// Locals and commons of `nrkint` (`nrkint.c.d.f:66-68`).
+    nrkint: NrkintState,
+    /// `beta`, `gamma`, `bsigc` of `signw_pg` (`sigscn.c.d.f:459`).
+    signw_pg: SignwPgState,
+    /// `xp`, `elp`, `axl`, `icxp` of `xlmult` (`xlmult.d.f:25-29`).
+    xlmult: XlmultCache,
+    /// `common/csexpc/`, set by `setbcs` only on some branches
+    /// (`setbcs.n.d.f:82-84`).
+    csexpc: Csexpc,
+    /// `common/cnrkbc/` (`setbcs.n.d.f:80-81`).
+    cnrkbc: Cnrkbc,
+    /// Saved locals of `setbcs` (`setbcs.n.d.f:95`).
+    setbcs: SetbcsSaved,
+    /// Control values `adipls` changes during a call (see [`CtlSaved`]);
+    /// `None` until the first call, which starts from the parsed input.
+    ctl: Option<CtlSaved>,
+}
+
+/// Control values of `adipls` that the call itself changes. `adipls` has a
+/// blanket `save` (`adipls.c.d.f:104`) and a call after the first skips the
+/// parameter read (`:489`, `init_paramset`), so what one call leaves is what
+/// the next starts from, apart from the values `res_adipar` restores from the
+/// common blocks (`:1268-1273`, `res_adipar.c.d.f:66-89`):
+/// - `itsord` reset to 0 when `|itrsig| < 2` (`:1305-1308`), `eps` raised to
+///   `1.1*epsprc` (`:1315-1316`), `iriche` cleared for `mdintg` 2, 4, 5
+///   (`:1322-1325`), `icow = 2` for a truncated or plane-parallel model
+///   (`:1731-1736` region), and `iturpr` set by `res_adimod`
+///   (`common/cincnt/`);
+/// - the 2/4 toggle of `mdintg` (`:1741-1760` region);
+/// - `nfmode = mod(nfmode, 10)` (`:1342-1343`), so `nfmod1` is 0 on every
+///   call after the first;
+/// - `ibotbc = 1` set by `setbcs` for radial modes of a truncated model
+///   (`setbcs.n.d.f:155-157`, `common/bcsdat/`);
+/// - the azimuthal order `em` (`common/rotdat/`).
+#[derive(Debug, Clone)]
+struct CtlSaved {
+    cincnt: Cincnt,
+    bcs: BcsDat,
+    rot: RotDat,
+    mdintg: i32,
+    nfmode: i32,
+}
+
+impl CtlSaved {
+    /// The values after the parameter read of the first call.
+    fn from_input(input: &AdiplsInput) -> Self {
+        Self {
+            cincnt: Cincnt::from_input(input),
+            bcs: BcsDat {
+                fctsbc: input.int_ctrl.fctsbc,
+                fcttbc: input.int_ctrl.fcttbc,
+                istsbc: input.int_ctrl.istsbc,
+                ibotbc: input.int_ctrl.ibotbc,
+            },
+            rot: RotDat {
+                em: input.rot.em,
+                irotsl: input.rot.irotsl,
+                isprtp: 0,
+                omgrtp: Vec::new(),
+            },
+            mdintg: input.int_ctrl.mdintg,
+            nfmode: input.out.nfmode,
+        }
+    }
+}
+
+/// Fitting point reset after truncation (`adipls.c.d.f:1684-1690`):
+/// `frfit=nfit/float(nn)` in single precision, then
+/// `nfit=nw1-1+frfit*(nn+1-nw1)` evaluated in double and truncated once
+/// toward zero. `nfit` is `-1` when no mesh point lies below `xfit`.
+#[must_use]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+pub fn reset_nfit_after_truncation(
+    nfit: isize,
+    nn: usize,
+    nw1: usize,
+) -> isize {
+    let frfit = f64::from((nfit as f32) / (nn as f32));
+    (f64::from(i32::try_from(nw1 - 1).unwrap_or(0))
+        + frfit * f64::from(i32::try_from(nn + 1 - nw1).unwrap_or(0)))
+        as isize
+}
+
 /// Pure-Rust reentrant ADIPLS solver driver initialized from parsed
 /// `adipls.c.pruned.in` configuration.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct AdiplsSolver {
     input: AdiplsInput,
     setup: AdiplsSetupState,
+    trial: Mutex<TrialData>,
+}
+
+impl Clone for AdiplsSolver {
+    fn clone(&self) -> Self {
+        Self {
+            input: self.input.clone(),
+            setup: self.setup,
+            trial: Mutex::new(
+                self.trial
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone(),
+            ),
+        }
+    }
 }
 
 impl AdiplsSolver {
+    /// [`signew`] for `itrsig = 1` and the scan steps, then record the
+    /// `sign` it saved: upstream has one `save`d `sign` for all callers
+    /// (`signew.n.d.f:68,97`), and a later trial-dataset call at
+    /// `inomde == ninit` returns it (`:243-265`). The value is recorded
+    /// before an error is returned, since upstream stores it before the
+    /// window test. Calls on one solver must be serialised.
+    fn signew_saving(
+        &self,
+        nsig: i32,
+        sigp: f64,
+        dfsig: f64,
+        sgtrw1: f64,
+        sgtrw2: f64,
+        icry: &mut i32,
+    ) -> Result<f64, AdiplsError> {
+        let mut saved = None;
+        let out = signew(nsig, sigp, dfsig, sgtrw1, sgtrw2, icry, &mut saved);
+        self.note_sign(saved);
+        out
+    }
+
+    /// `nfmode` as the next call sees it: the parsed value before the first
+    /// call, then `mod(nfmode, 10)` (`adipls.c.d.f:1342-1343`).
+    #[must_use]
+    pub fn current_nfmode(&self) -> i32 {
+        self.trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .call
+            .ctl
+            .as_ref()
+            .map_or(self.input.out.nfmode, |c| c.nfmode)
+    }
+
+    /// Store the `sign` a [`signew`] call saved (if it saved one).
+    fn note_sign(&self, saved: Option<f64>) {
+        if let Some(v) = saved {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .signew
+                .sign = v;
+        }
+    }
+
     /// Construct a new [`AdiplsSolver`] from a parsed [`AdiplsInput`],
     /// matching `setups_adi` and the initial parameter-reading call to
     /// `adipls(1, ...)` (`adipls.c.d.f:493-1233`).
     #[must_use]
-    pub const fn new(input: AdiplsInput) -> Self {
+    pub fn new(input: AdiplsInput) -> Self {
         Self {
             input,
             setup: setups_adi(),
+            trial: Mutex::new(TrialData::default()),
         }
+    }
+
+    /// Provide the trial-frequency summary file that upstream reads from
+    /// Fortran unit `ids` when `|itrsig| >= 2` (`itrds`, `signew.n.d.f`).
+    #[must_use]
+    pub fn with_trial_stream(self, ids: i64, stream: FrqStream) -> Self {
+        self.trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .streams
+            .insert(ids, stream);
+        self
     }
 
     /// Return the workspace setup constants initialized by `setups_adi`.
@@ -119,8 +314,9 @@ impl AdiplsSolver {
         if iscan > 1 && itrsig > 1 {
             itrsig = 1;
         }
-        let nfmod1 = self.input.out.nfmode / 10;
-        let nfmode_lo = self.input.out.nfmode % 10;
+        let nfmode_now = self.current_nfmode();
+        let nfmod1 = nfmode_now / 10;
+        let nfmode_lo = nfmode_now % 10;
         let nfmscn = i32::from(
             (iscan > 1 && itrsig != 1 && nfmode_lo > 0)
                 || (self.input.int_ctrl.itmax == 0 && nfmod1 == 1),
@@ -158,7 +354,6 @@ impl AdiplsSolver {
     /// # Errors
     /// Propagates any [`AdiplsError`] from model setup, `#479` unset row reads,
     /// unsupported controls (`#147`), or solver execution.
-    #[allow(clippy::too_many_lines, clippy::similar_names, clippy::float_cmp)]
     pub fn run_call_with_hooks(
         &self,
         controls: &AdiplsControlState,
@@ -168,29 +363,123 @@ impl AdiplsSolver {
         observer: &mut impl AdiplsTapObserver,
         sigout: &mut impl SigoutHandler,
     ) -> Result<AdiplsCallResult, AdiplsError> {
+        // `delta2`'s `f3int` is static, so each call starts from what the
+        // previous call on this solver left (`delta2.d.f:21`, `#1320`). The
+        // mutex is not held during the call because `note_sign` locks it.
+        let f3 = std::mem::take(
+            &mut self
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delta2,
+        );
+        if let Some(unused) = sigout.install_delta2(f3) {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delta2 = unused;
+        }
+        // The same holds for the solver routines' `save`d state and for the
+        // post-processing state (`HandlerSaved`).
+        let mut call_saved = std::mem::take(
+            &mut self
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .call,
+        );
+        let handler_saved = std::mem::take(
+            &mut self
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .handler,
+        );
+        if let Some(unused) = sigout.install_saved(handler_saved) {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .handler = unused;
+        }
+        let out = self.run_call_inner(
+            controls,
+            x_arg,
+            aa_arg,
+            data_arg,
+            observer,
+            sigout,
+            &mut call_saved,
+        );
+        self.trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .call = call_saved;
+        if let Some(saved) = sigout.take_saved() {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .handler = saved;
+        }
+        if let Some(f3) = sigout.take_delta2() {
+            self.trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .delta2 = f3;
+        }
+        out
+    }
+
+    /// One `adipls` call. The control values the call changes outlive it
+    /// ([`CtlSaved`]), also when it ends in an error.
+    #[allow(clippy::too_many_arguments)]
+    fn run_call_inner(
+        &self,
+        controls: &AdiplsControlState,
+        x_arg: &[f64],
+        aa_arg: &AmdlAa,
+        data_arg: [f64; 8],
+        observer: &mut impl AdiplsTapObserver,
+        sigout: &mut impl SigoutHandler,
+        saved: &mut CallSaved,
+    ) -> Result<AdiplsCallResult, AdiplsError> {
+        let mut ctl = saved
+            .ctl
+            .take()
+            .unwrap_or_else(|| CtlSaved::from_input(&self.input));
+        let out = self.run_call_body(
+            controls, x_arg, aa_arg, data_arg, observer, sigout, saved,
+            &mut ctl,
+        );
+        saved.ctl = Some(ctl);
+        out
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        clippy::similar_names,
+        clippy::float_cmp,
+        clippy::cast_precision_loss
+    )]
+    fn run_call_body(
+        &self,
+        controls: &AdiplsControlState,
+        x_arg: &[f64],
+        aa_arg: &AmdlAa,
+        data_arg: [f64; 8],
+        observer: &mut impl AdiplsTapObserver,
+        sigout: &mut impl SigoutHandler,
+        saved: &mut CallSaved,
+        ctl: &mut CtlSaved,
+    ) -> Result<AdiplsCallResult, AdiplsError> {
         observer.on_tap(AdiplsTapEvent::Enter);
 
         let cprcns = Cprcns::default();
-        let mut cincnt = Cincnt::from_input(&self.input);
-        let mut bcs = BcsDat {
-            fctsbc: self.input.int_ctrl.fctsbc,
-            fcttbc: self.input.int_ctrl.fcttbc,
-            istsbc: self.input.int_ctrl.istsbc,
-            ibotbc: self.input.int_ctrl.ibotbc,
-        };
-        let mut rot = RotDat {
-            em: self.input.rot.em,
-            irotsl: self.input.rot.irotsl,
-            isprtp: 0,
-            omgrtp: Vec::new(),
-        };
         let mut rhs = RhsDat {
             alb: self.input.int_ctrl.alb,
             ..RhsDat::default()
         };
 
-        let mut mdintg = self.input.int_ctrl.mdintg;
-        let mut nfmode = self.input.out.nfmode;
         let cgrav = self.input.cst.cgrav;
         let nsem = self.input.rot.nsem;
         let ems1 = self.input.rot.ems1;
@@ -205,6 +494,13 @@ impl AdiplsSolver {
         let sig1 = controls.cadr_param.sig1;
         let sig2 = controls.cadr_param.sig2;
         let dfsig = controls.cadr_param.dfsig;
+        let eltrw1 = controls.cadr_param.eltrw1;
+        let eltrw2 = controls.cadr_param.eltrw2;
+        let mut iordtr = self
+            .trial
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iordtr;
         let sgtrw1 = controls.cadr_param.sgtrw1;
         let sgtrw2 = controls.cadr_param.sgtrw2;
 
@@ -214,7 +510,7 @@ impl AdiplsSolver {
         let mut itrsig = controls.cadi_param.itrsig;
         let mut nsig = controls.cadi_param.nsig;
         let istsig = controls.cadi_param.istsig;
-        cincnt.inomd1 = controls.cadi_param.inomd1;
+        ctl.cincnt.inomd1 = controls.cadi_param.inomd1;
         let mut iscan = controls.cadi_param.iscan;
 
         // Parameter consistency adjustments (`adipls.c.d.f:1278-1328`).
@@ -232,25 +528,27 @@ impl AdiplsSolver {
                 ),
             });
         }
-        if cincnt.itsord == 1 && itrsig.abs() < 2 {
-            cincnt.itsord = 0;
+        if ctl.cincnt.itsord == 1 && itrsig.abs() < 2 {
+            ctl.cincnt.itsord = 0;
         }
-        if cincnt.eps <= cprcns.epsprc {
-            cincnt.eps = 1.1_f64 * cprcns.epsprc;
+        if ctl.cincnt.eps <= cprcns.epsprc {
+            ctl.cincnt.eps = 1.1_f64 * cprcns.epsprc;
         }
-        if (mdintg == 2 || mdintg == 4 || mdintg == 5) && cincnt.iriche == 1 {
-            cincnt.iriche = 0;
+        if (ctl.mdintg == 2 || ctl.mdintg == 4 || ctl.mdintg == 5)
+            && ctl.cincnt.iriche == 1
+        {
+            ctl.cincnt.iriche = 0;
         }
 
-        let nfmod1 = nfmode / 10;
-        nfmode %= 10;
+        let nfmod1 = ctl.nfmode / 10;
+        ctl.nfmode %= 10;
         let nfmscn = i32::from(
-            (iscan > 1 && itrsig != 1 && nfmode > 0)
-                || (cincnt.itmax == 0 && nfmod1 == 1),
+            (iscan > 1 && itrsig != 1 && ctl.nfmode > 0)
+                || (ctl.cincnt.itmax == 0 && nfmod1 == 1),
         );
 
         let itrsga = itrsig.abs();
-        cincnt.fsig0 = cincnt.fsig;
+        ctl.cincnt.fsig0 = ctl.cincnt.fsig;
 
         // `i_inout == 0`: reset input model via `res_adimod` (`adipls.c.d.f:1538-1546`).
         let nn_in = x_arg.len();
@@ -261,12 +559,12 @@ impl AdiplsSolver {
             nn_in,
             IVARMD,
             self.input.mod_ctrl.in_step,
-            cincnt.iriche,
-            &mut cincnt.iturpr,
-            rot.isprtp,
-            &mut rot.omgrtp,
+            ctl.cincnt.iriche,
+            &mut ctl.cincnt.iturpr,
+            ctl.rot.isprtp,
+            &mut ctl.rot.omgrtp,
         )?;
-        cincnt.iturpr = mod_out.iturpr;
+        ctl.cincnt.iturpr = mod_out.iturpr;
         let x = mod_out.x;
         let aa = mod_out.aa;
         rhs.data = mod_out.data;
@@ -275,28 +573,54 @@ impl AdiplsSolver {
         rhs.perfac = (PI / 30.0_f64)
             * (powi_f90(rhs.data[1], 3) / (rhs.data[0] * cgrav)).sqrt();
 
-        if self.input.mod_ctrl.xtrnct > 0.0_f64
+        // Model truncation (`adipls.c.d.f:1622-1651`).
+        let nn0_i32 = i32::try_from(nn0).map_err(|_| {
+            AdiplsError::ConversionOverflow {
+                field: "nn0",
+                value: f64::from(u32::try_from(nn0).unwrap_or(u32::MAX)),
+            }
+        })?;
+        let (nw1, nibc, fulmod, xtrnc1, nn) = if self.input.mod_ctrl.xtrnct
+            > 0.0_f64
             || self.input.mod_ctrl.ntrnsf >= 1
         {
-            return Err(AdiplsError::UnsupportedControl {
-                control: "xtrnct/ntrnsf",
-                message: String::from(
-                    "model truncation (trnmod) is unported in Package A2a",
-                ),
-            });
-        }
-
-        let nw1 = 1_usize;
-        let (nibc, fulmod, xtrnc1) = if x[0] == 0.0_f64 {
-            (2_usize, true, 0.0_f64)
+            let t = trnmod(
+                &x,
+                nn0_i32,
+                self.input.mod_ctrl.xtrnct,
+                self.input.mod_ctrl.ntrnsf,
+                rhs.data[6],
+                ctl.cincnt.iriche,
+                nn0_i32,
+            );
+            let idx = |field: &'static str, v: i32| {
+                usize::try_from(v).map_err(|_| {
+                    AdiplsError::ConversionOverflow {
+                        field,
+                        value: f64::from(v),
+                    }
+                })
+            };
+            (
+                idx("nw1", t.nw1)?,
+                idx("nibc", t.nibc)?,
+                t.fulmod,
+                t.xtrnc1,
+                idx("nn", t.nn)?,
+            )
+        } else if x[0] == 0.0_f64 {
+            (1_usize, 2_usize, true, 0.0_f64, nn0)
         } else {
-            (1_usize, false, x[0])
+            (1_usize, 1_usize, false, x[0], nn0)
         };
-        let nn = nn0;
-        if nn < 2 {
+        if nn == 0 {
+            // `aa(2, nn)` and `aa(5, nn)` are read at nn = 0
+            // (`adipls.c.d.f:1658-1659`), before any degree is chosen
+            // (#1483).
             return Err(AdiplsError::InvalidModel {
                 message: format!(
-                    "adipls requires at least 2 mesh points, got nn={nn}"
+                    "adipls with nn={nn} reads outside the model \
+                     (adipls.c.d.f:1658-1659, #1483)"
                 ),
             });
         }
@@ -312,35 +636,28 @@ impl AdiplsSolver {
         csummm.set_icsumm(ics);
 
         // Fitting point (`adipls.c.d.f:1669-1696`).
-        let mut nfit_isize = if cincnt.xfit == -1.0_f64 {
+        let mut nfit_isize = if ctl.cincnt.xfit == -1.0_f64 {
             isize::try_from(nn).unwrap_or(1)
         } else {
             let mut nf = -1_isize;
             for (idx, &xn) in x.iter().take(nn).enumerate() {
-                if xn < cincnt.xfit {
+                if xn < ctl.cincnt.xfit {
                     nf = isize::try_from(idx + 1).unwrap_or(-1);
                 }
             }
             nf
         };
 
-        if nfit_isize <= isize::try_from(nibc).unwrap_or(1) && mdintg != 3 {
-            #[allow(clippy::cast_precision_loss)]
-            let frfit = f64::from((nfit_isize as f32) / (nn as f32));
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_precision_loss
-            )]
-            let new_nf = (isize::try_from(nw1).unwrap_or(1) - 1)
-                + (frfit * f64::from(i32::try_from(nn + 1 - nw1).unwrap_or(0)))
-                    as isize;
-            nfit_isize = new_nf;
+        if nfit_isize <= isize::try_from(nibc).unwrap_or(1) && ctl.mdintg != 3 {
+            nfit_isize = reset_nfit_after_truncation(nfit_isize, nn, nw1);
         }
         if nfit_isize < 1 || usize::try_from(nfit_isize).is_err() {
+            // `xfit1=x(nfit)` (adipls.c.d.f:1696) reads `x(nfit)` with
+            // `nfit < 1`; undefined upstream (deferred issue #1464).
             return Err(AdiplsError::InvalidModel {
                 message: format!(
-                    "adipls could not place fitting point nfit={nfit_isize} for xfit={}",
-                    cincnt.xfit
+                    "adipls could not place fitting point nfit={nfit_isize} for xfit={} (x(nfit) is outside the model; deferred issue #1464)",
+                    ctl.cincnt.xfit
                 ),
             });
         }
@@ -360,14 +677,18 @@ impl AdiplsSolver {
 
         let iy = 8_usize;
         let mut y = vec![0.0_f64; iy * (nn + 2)];
-        let mut csexpc = Csexpc::default();
-        let mut cnrkbc = Cnrkbc::default();
+        let CallSaved {
+            order: order_state,
+            sigsol: sigsol_state,
+            nrkint: nrkint_state,
+            signw_pg: signw_pg_state,
+            xlmult: xlmult_cache,
+            csexpc,
+            cnrkbc,
+            setbcs: setbcs_saved,
+            ctl: _,
+        } = saved;
         let mut kdgbcs = 0_i32;
-        let mut xlmult_cache = XlmultCache::default();
-        let mut order_state = crate::solve::OrderState::default();
-        let mut sigsol_state = crate::solve::SigsolState::default();
-        let mut nrkint_state = crate::adipls_nrkint::NrkintState::default();
-        let mut signw_pg_state = SignwPgState::default();
         let mut status_log = Vec::new();
         #[allow(clippy::cast_possible_wrap)]
         let mut nev1 = nibc as i64;
@@ -382,7 +703,7 @@ impl AdiplsSolver {
         // Outer degree loop (`20` in `adipls.c.d.f:1723-2008`).
         loop {
             let radial = el <= sp_radial_eps();
-            if radial && cincnt.xfit == -1.0_f64 {
+            if radial && ctl.cincnt.xfit == -1.0_f64 {
                 #[allow(
                     clippy::cast_possible_truncation,
                     clippy::cast_precision_loss,
@@ -393,23 +714,31 @@ impl AdiplsSolver {
                 }
             }
             if (nfit.cast_signed() - nibc.cast_signed()).rem_euclid(2) != 0
-                && cincnt.iriche == 1
+                && ctl.cincnt.iriche == 1
             {
                 if nfit >= nn {
+                    // `nfit=nfit+1` (adipls.c.d.f:1742) then `xfit1=x(nfit)`
+                    // (:1745) reads `x(nn+1)`: inside `common /xarra/
+                    // x(nnmax)` (setups_adi.c.d.f:26) but past this model,
+                    // so zero or an earlier model's mesh (the recycled
+                    // memory class, #796). No case depends on it, so it is
+                    // an explicit error (deferred issue #1464).
                     return Err(AdiplsError::InvalidModel {
                         message: format!(
-                            "adipls fitting point nfit={nfit} exceeds mesh nn={nn} after Richardson parity shift"
+                            "adipls fitting point nfit={nfit} exceeds mesh nn={nn} after Richardson parity shift (x(nfit) is past the model, upstream reads unset or recycled memory; deferred issue #1464)"
                         ),
                     });
                 }
                 nfit += 1;
             }
-            let nd_limit = if rhs.data[6] >= 0.0_f64 { nn - 1 } else { nn };
-            if nfit < nibc || nfit > nd_limit {
+            if nfit == 0 {
+                // `nfit = 0.5*nn` truncates to 0 for nn = 1 (`:1736`), the
+                // parity shift at `:1741` needs `iriche = 1`, and `:1745`
+                // then reads `xfit1 = x(0)`, before `common /xarra/ x(1)`:
+                // undefined upstream (#1483).
                 return Err(AdiplsError::InvalidModel {
-                    message: format!(
-                        "adipls fitting point nfit={nfit} out of valid range [{nibc}, {nd_limit}] (nn={nn}, xfit={})",
-                        cincnt.xfit
+                    message: String::from(
+                        "adipls fitting point nfit=0 reads x(0) (adipls.c.d.f:1736,1745, #1483)",
                     ),
                 });
             }
@@ -417,28 +746,45 @@ impl AdiplsSolver {
             csummm.set_f64(14, xfit1)?;
 
             let nonrad = !radial || nsel > 1;
-            if (cincnt.iplneq == 1 || (nonrad && !fulmod))
-                && cincnt.icow != 2
-                && cincnt.icow != 3
+            if (ctl.cincnt.iplneq == 1 || (nonrad && !fulmod))
+                && ctl.cincnt.icow != 2
+                && ctl.cincnt.icow != 3
             {
-                cincnt.icow = 2;
+                ctl.cincnt.icow = 2;
             }
-            if mdintg == 2 && !radial && cincnt.icow != 2 {
-                mdintg = 4;
-            } else if mdintg == 4 && (radial || cincnt.icow == 2) {
-                mdintg = 2;
+            if ctl.mdintg == 2 && !radial && ctl.cincnt.icow != 2 {
+                ctl.mdintg = 4;
+            } else if ctl.mdintg == 4 && (radial || ctl.cincnt.icow == 2) {
+                ctl.mdintg = 2;
             }
 
-            if !(radial && cincnt.iplneq == 1) {
+            if !(radial && ctl.cincnt.iplneq == 1) {
+                if nibc > nn {
+                    // `setbcs` reads `aa(., nibc)` and `x(nibc)`
+                    // (`setbcs.n.d.f:175-177,191,203,231-232`), and `x(2)`
+                    // for a one-point model with `x(1) = 0` (`:246`): past
+                    // the mesh when `nibc > nn` (a truncation point past the
+                    // surface from `trnmod`, or `nn = 1`, `nibc = 2`). Only
+                    // reached when a mode is attempted; the radial
+                    // `iplneq = 1` case skips this block and reads nothing
+                    // (#1483). The one-point singular-surface model is
+                    // rejected in `setbcs`.
+                    return Err(AdiplsError::InvalidModel {
+                        message: format!(
+                            "adipls with nn={nn}, nibc={nibc} reads outside the model \
+                             (setbcs.n.d.f:175-177,246, #1483)"
+                        ),
+                    });
+                }
                 let mut nem = 0_i32;
-                if rot.irotsl == 1 && nsem != 0 {
-                    rot.em = if nsem == -1 { -el } else { ems1 };
+                if ctl.rot.irotsl == 1 && nsem != 0 {
+                    ctl.rot.em = if nsem == -1 { -el } else { ems1 };
                     nem = 1;
                 }
 
                 // Azimuthal order loop (`25` in `adipls.c.d.f:1797-1985`).
                 loop {
-                    if rot.irotsl == 1 && rot.em > el {
+                    if ctl.rot.irotsl == 1 && ctl.rot.em > el {
                         break;
                     }
 
@@ -453,19 +799,92 @@ impl AdiplsSolver {
                             && (itrsig >= 2 || (itrsig == 1 && jstsig >= 2))
                         {
                             let sigp = sig;
-                            sig = signew(
-                                itrsig, nsig, sigp, dfsig, sgtrw1, sgtrw2,
-                                &mut icry,
-                            )?;
-                            if icry == -1 {
-                                break;
-                            } else if icry == -2 {
-                                return Err(AdiplsError::Solver {
-                                    routine: "adipls",
-                                    message: String::from(
-                                        "signew exceeded mode limit (icry=-2)",
-                                    ),
-                                });
+                            if itrsga >= 2 {
+                                // `adipls.c.d.f:1835-1842`: `iselct = 1`,
+                                // `inomde = inomd1 + jstsig - 1`, `ids = itrds`.
+                                let mut guard = self
+                                    .trial
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner);
+                                let trial = &mut *guard;
+                                let ids = i64::from(self.input.osc.itrds);
+                                let Some(stream) = trial.streams.get_mut(&ids)
+                                else {
+                                    return Err(AdiplsError::UnsupportedControl {
+                                        control: "itrsig",
+                                        message: format!(
+                                            "itrsig={itrsig} reads trial frequencies from unit {ids}, which was not provided (AdiplsSolver::with_trial_stream)"
+                                        ),
+                                    });
+                                };
+                                let cm = SignewCommon {
+                                    epsprc: cprcns.epsprc,
+                                    epsofl: cprcns.epsofl,
+                                    cgrav,
+                                    data1: rhs.data[0],
+                                    data2: rhs.data[1],
+                                    eltrw: (eltrw1, eltrw2),
+                                    sgtrw: (sgtrw1, sgtrw2),
+                                };
+                                let out = signew_full(
+                                    itrsig,
+                                    nsig,
+                                    1,
+                                    i64::from(ctl.cincnt.inomd1 + jstsig - 1),
+                                    sigp,
+                                    dfsig,
+                                    ids,
+                                    &mut el,
+                                    &cm,
+                                    &mut trial.signew,
+                                    stream,
+                                    &mut iordtr,
+                                )?;
+                                trial.iordtr = iordtr;
+                                icry = out.icry;
+                                if icry == -2 {
+                                    return Err(AdiplsError::Solver {
+                                        routine: "adipls",
+                                        message: String::from(
+                                            "signew exceeded mode limit (icry=-2)",
+                                        ),
+                                    });
+                                }
+                                if icry == -3 {
+                                    // The `if` chain at `adipls.c.d.f:1838-1842`
+                                    // has no arm for `icry = -3` (end of the
+                                    // trial dataset), so upstream continues with
+                                    // the unset function value (#1488).
+                                    return Err(AdiplsError::Solver {
+                                        routine: "adipls",
+                                        message: String::from(
+                                            "signew reached the end of the trial dataset (icry=-3); upstream continues with an unset sigma**2 (adipls.c.d.f:1838-1842, #1488)",
+                                        ),
+                                    });
+                                }
+                                if let Some(v) = out.sig {
+                                    sig = v;
+                                } else {
+                                    // icry = -1: `go to 75`.
+                                    if jstsig < istsig && itrsga >= 1 {
+                                        jstsig += 1;
+                                        continue;
+                                    }
+                                    break;
+                                }
+                            } else {
+                                sig = self.signew_saving(
+                                    nsig, sigp, dfsig, sgtrw1, sgtrw2,
+                                    &mut icry,
+                                )?;
+                                if icry == -2 {
+                                    return Err(AdiplsError::Solver {
+                                        routine: "adipls",
+                                        message: String::from(
+                                            "signew exceeded mode limit (icry=-2)",
+                                        ),
+                                    });
+                                }
                             }
                         }
 
@@ -474,34 +893,40 @@ impl AdiplsSolver {
                         }
 
                         rhs.el = el;
-                        rhs.ell = if cincnt.iplneq == 1 {
+                        rhs.ell = if ctl.cincnt.iplneq == 1 {
                             el * el
                         } else {
                             el * (el + 1.0_f64)
                         };
-                        let mut istsb1 = bcs.istsbc;
+                        let mut istsb1 = ctl.bcs.istsbc;
 
-                        if cincnt.iriche == 1 {
-                            sig -= cincnt.dsigre;
+                        if ctl.cincnt.iriche == 1 {
+                            sig -= ctl.cincnt.dsigre;
                         }
 
                         let mut ctx = SolverContext {
                             rhs: &mut rhs,
-                            rot: &mut rot,
-                            bcs: &mut bcs,
-                            cincnt: &mut cincnt,
-                            csexpc: &mut csexpc,
-                            cnrkbc: &mut cnrkbc,
+                            rot: &mut ctl.rot,
+                            bcs: &mut ctl.bcs,
+                            cincnt: &mut ctl.cincnt,
+                            csexpc,
+                            cnrkbc,
                             cprcns: &cprcns,
                             kdgbcs: &mut kdgbcs,
+                            setbcs_saved,
                             cgrav,
-                            order_state: &mut order_state,
-                            sigsol_state: &mut sigsol_state,
-                            nrkint_state: &mut nrkint_state,
-                            xlmult_cache: &mut xlmult_cache,
-                            signw_pg_state: &mut signw_pg_state,
+                            order_state,
+                            sigsol_state,
+                            nrkint_state,
+                            xlmult_cache,
+                            signw_pg_state,
                             csummm: &mut csummm,
-                            iordtr: 0,
+                            iordtr: i32::try_from(iordtr).map_err(|_| {
+                                AdiplsError::ConversionOverflow {
+                                    field: "iordtr",
+                                    value: iordtr as f64,
+                                }
+                            })?,
                             status_log: &mut status_log,
                         };
 
@@ -519,7 +944,7 @@ impl AdiplsSolver {
                                 nibc,
                                 nn,
                                 nnw,
-                                mdintg,
+                                ctl.mdintg,
                                 &mut nev1,
                                 &mut nfit,
                                 &mut istsb1,
@@ -556,7 +981,7 @@ impl AdiplsSolver {
                                 nibc,
                                 nn,
                                 nnw,
-                                mdintg,
+                                mdintg: ctl.mdintg,
                                 nev1,
                                 nfit,
                                 istsb1,
@@ -566,6 +991,8 @@ impl AdiplsSolver {
                                 aa: &aa,
                                 rhs: ctx.rhs,
                                 rot: ctx.rot,
+                                nrkint: &*ctx.nrkint_state,
+                                csexpc: &*ctx.csexpc,
                                 bcs: ctx.bcs,
                                 cincnt: ctx.cincnt,
                                 cprcns: ctx.cprcns,
@@ -574,7 +1001,8 @@ impl AdiplsSolver {
                             };
                             sigout.on_sigout(&mut args)?;
                         } else {
-                            sigscn(
+                            let mut scan_sign = None;
+                            let scan = sigscn(
                                 sigs1,
                                 sigs2,
                                 &mut iscan,
@@ -587,7 +1015,7 @@ impl AdiplsSolver {
                                 nibc,
                                 nn,
                                 nnw,
-                                mdintg,
+                                ctl.mdintg,
                                 &mut nev1,
                                 &mut nfit,
                                 &mut istsb1,
@@ -599,7 +1027,12 @@ impl AdiplsSolver {
                                 &mut ctx,
                                 observer,
                                 sigout,
-                            )?;
+                                &mut scan_sign,
+                            );
+                            // The scan's last `signew` saved its `sign`
+                            // (`sigscn.c.d.f:177`), also on error.
+                            self.note_sign(scan_sign);
+                            scan?;
                             if icry < 0 {
                                 return Err(AdiplsError::Solver {
                                     routine: "adipls",
@@ -617,23 +1050,23 @@ impl AdiplsSolver {
                         break;
                     }
 
-                    if rot.irotsl == 1
+                    if ctl.rot.irotsl == 1
                         && nsem != 0
                         && (nsem == -1 || nem < nsem)
-                        && rot.em <= el - dems + 1.0e-10_f64
+                        && ctl.rot.em <= el - dems + 1.0e-10_f64
                     {
                         nem += 1;
-                        rot.em += dems;
+                        ctl.rot.em += dems;
                         if iscan > 1 {
                             if dfsig1 != 0.0_f64 {
-                                sigs1 = signew(
-                                    1, nsig1, sigs1, dfsig1, sgtrw1, sgtrw2,
+                                sigs1 = self.signew_saving(
+                                    nsig1, sigs1, dfsig1, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
                             }
                             if dfsig2 != 0.0_f64 {
-                                sigs2 = signew(
-                                    1, nsig2, sigs2, dfsig2, sgtrw1, sgtrw2,
+                                sigs2 = self.signew_saving(
+                                    nsig2, sigs2, dfsig2, sgtrw1, sgtrw2,
                                     &mut icry,
                                 )?;
                             }
@@ -649,13 +1082,13 @@ impl AdiplsSolver {
                 el += dels;
                 if iscan > 1 {
                     if dfsig1 != 0.0_f64 {
-                        sigs1 = signew(
-                            1, nsig1, sigs1, dfsig1, sgtrw1, sgtrw2, &mut icry,
+                        sigs1 = self.signew_saving(
+                            nsig1, sigs1, dfsig1, sgtrw1, sgtrw2, &mut icry,
                         )?;
                     }
                     if dfsig2 != 0.0_f64 {
-                        sigs2 = signew(
-                            1, nsig2, sigs2, dfsig2, sgtrw1, sgtrw2, &mut icry,
+                        sigs2 = self.signew_saving(
+                            nsig2, sigs2, dfsig2, sgtrw1, sgtrw2, &mut icry,
                         )?;
                     }
                 }
@@ -677,5 +1110,65 @@ impl AdiplsSolver {
             ssm_records: Vec::new(),
             modes: AdiModeStore::new(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PRUNED_IN: &str = "\
+2  'amdl.mesa'
+4  '0'
+9  'ttt.adipls.prt'
+11 'agsm.mesa'
+15 '0'
+-1 ''
+mod.osc.cst.int.out
+,,,,,,,
+,,1,,,,,,,,,,,,,,,,,,,,
+   0,3,0,1,,,,,,,
+    1,  220,   ,    1,10,,,,,,,,
+,2,100,1000,,,,,,,,,,,,
+,,,,,,,,,,,,,,,,
+6.67430e-8
+,,0,,
+1,,,,,,,,,,,,,,,
+5,0,0.99,,,,,,,,,,,,,,
+,,,,,-1,,,,,,,,,,,,,,
+9,10,,20,1,,,,,,,,
+1,,,,,,,,,,,,,,,
+0,,,,6,,,,,,
+,,,,,-5000,100,,,,,,,,,,,,,,,,,,,,,,,,
+";
+
+    /// `signew` stores its `save`d `sign` before the window test
+    /// (`signew.n.d.f:97`, `:128`), so the solver records it even when the
+    /// step then fails.
+    #[test]
+    fn sign_is_stored_when_the_signew_step_errors() {
+        let input = crate::parse_adipls_pruned_in(PRUNED_IN).unwrap();
+        let solver = AdiplsSolver::new(input);
+        let stored = || {
+            solver
+                .trial
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .signew
+                .sign
+        };
+        let before = stored();
+        let mut icry = 0;
+        // nsig = 1: sign = sigp + dfsig = 1.5, outside the window [10, 20].
+        let out = solver.signew_saving(1, 1.0, 0.5, 10.0, 20.0, &mut icry);
+        assert!(out.is_err());
+        assert_eq!(icry, -1);
+        assert_eq!(stored().to_bits(), 1.5_f64.to_bits());
+        assert_ne!(before.to_bits(), 1.5_f64.to_bits());
+        // An out-of-range nsig returns before assigning `sign`
+        // (`signew.n.d.f:116-123`): the stored value stays.
+        let out = solver.signew_saving(9, 7.0, 0.5, 10.0, 20.0, &mut icry);
+        assert!(out.is_err());
+        assert_eq!(stored().to_bits(), 1.5_f64.to_bits());
     }
 }

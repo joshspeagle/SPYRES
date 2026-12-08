@@ -7,9 +7,8 @@
 
 use spyres_const::{FOUR_PI, LN10};
 
-use crate::hydro::energy::{
-    eval_face_area_time_centered_ad, eval_pvsc_cell_ad, pvsc_start_after_get,
-};
+use crate::hydro::energy::{eval_pvsc_cell_ad, pvsc_start_after_get};
+use crate::hydro::momentum::get_area_info_opt_time_center_with_tc;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
     StarAdExt, StarAdOrder1, I_LND_00, I_LND_M1, I_LNR_00, I_LNR_P1, I_V_00,
@@ -26,11 +25,27 @@ pub fn eval_cell_dpe_dt_ad(
     k: usize,
     dt: f64,
 ) -> StarAdOrder1 {
-    let rates = crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt);
+    dpe_dt_ad(&crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt))
+}
+
+/// `dpe_dt_ad` from one `get_dke_dt_dpe_dt` result
+/// (`star/private/hydro_energy.f90:455-458`).
+#[must_use]
+pub fn dpe_dt_ad(rates: &crate::hydro::cell_energy::DkeDpeDt) -> StarAdOrder1 {
     let mut dpe_dt_ad = StarAdOrder1::constant(rates.dpe_dt);
     dpe_dt_ad.d1[I_LNR_00] = rates.d_dpedt_dlnr00;
     dpe_dt_ad.d1[I_LNR_P1] = rates.d_dpedt_dlnrp1;
     dpe_dt_ad
+}
+
+/// `dke_dt_ad` from one `get_dke_dt_dpe_dt` result
+/// (`star/private/hydro_energy.f90:450-453`).
+#[must_use]
+pub fn dke_dt_ad(rates: &crate::hydro::cell_energy::DkeDpeDt) -> StarAdOrder1 {
+    let mut dke_dt_ad = StarAdOrder1::constant(rates.dke_dt);
+    dke_dt_ad.d1[I_V_00] = rates.d_dkedt_dv00;
+    dke_dt_ad.d1[I_V_P1] = rates.d_dkedt_dvp1;
+    dke_dt_ad
 }
 
 /// Evaluates the kinetic energy rate $de_K/dt$ in
@@ -40,11 +55,7 @@ pub fn eval_cell_dpe_dt_ad(
 /// [`crate::hydro::cell_energy::get_dke_dt_dpe_dt`].
 #[must_use]
 pub fn eval_dke_dt_ad(model: &StarModel, k: usize, dt: f64) -> StarAdOrder1 {
-    let rates = crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt);
-    let mut dke_dt_ad = StarAdOrder1::constant(rates.dke_dt);
-    dke_dt_ad.d1[I_V_00] = rates.d_dkedt_dv00;
-    dke_dt_ad.d1[I_V_P1] = rates.d_dkedt_dvp1;
-    dke_dt_ad
+    dke_dt_ad(&crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt))
 }
 
 /// `v_flag` name for [`eval_dke_dt_ad`], kept for existing callers.
@@ -73,9 +84,7 @@ pub fn eval1_a_times_v_face_v_flag_ad(
             FOUR_PI * spyres_math::pow2(model.r_center) * model.v_center,
         );
     }
-    let lnr_f = StarAdOrder1::variable(model.ln_r[f_idx], I_LNR_00);
-    let lnr_s_f = model.ln_r_start[f_idx];
-    let area_f = eval_face_area_time_centered_ad(lnr_f, lnr_s_f, vel_tc);
+    let area_f = get_area_info_opt_time_center_with_tc(model, f_idx, vel_tc).0;
     let vc_f = if model.controls.v_flag {
         let v_f = StarAdOrder1::variable(model.v[f_idx], I_V_00);
         if vel_tc {
@@ -94,10 +103,10 @@ pub fn eval1_a_times_v_face_v_flag_ad(
     } else {
         // `u_face_ad%val = (s% r(k) - s% r_start(k))/s% dt` with
         // `d1Array(i_lnR_00) = s% r(k)/s% dt`, both halved first when time
-        // centering (`star/private/hydro_energy.f90:810-816`).
+        // centering (`star/private/hydro_energy.f90:811-817`).
         let dt = model.dt;
         let r_f = model.r[f_idx];
-        let rs_f = spyres_math::exp(lnr_s_f);
+        let rs_f = model.aux.r_start[f_idx];
         let mut u_face = StarAdOrder1::ZERO;
         if vel_tc {
             u_face.val = 0.5 * (r_f - rs_f) / dt;
@@ -111,14 +120,9 @@ pub fn eval1_a_times_v_face_v_flag_ad(
     area_f * vc_f
 }
 
-/// `s% dlnPeos_dxa_for_partials(j, cell)` (0 when the partials are not set).
+/// `s% dlnPeos_dxa_for_partials(j, cell)` (`star/private/hydro_energy.f90:695,699,704,866`).
 fn dlnp_dxa(model: &StarModel, cell: usize, j: usize) -> f64 {
-    model
-        .aux
-        .dln_peos_dxa_for_partials
-        .get(cell * model.species + j)
-        .copied()
-        .unwrap_or(0.0)
+    model.aux.dln_peos_dxa_for_partials[cell * model.species + j]
 }
 
 /// Evaluates face mechanical power $W_f = A_f v_{c,f} P_{\mathrm{face},f}$ in
@@ -386,8 +390,8 @@ pub fn eval_simple_pdv_mlt_pturb_ad(
     if !time_center {
         return mlt_pturb;
     }
-    let rho_start_m1 = spyres_math::exp(model.lnd_start[k - 1]);
-    let rho_start_00 = spyres_math::exp(model.lnd_start[k]);
+    let rho_start_m1 = model.aux.rho_start[k - 1];
+    let rho_start_00 = model.aux.rho_start[k];
     let mlt_pturb_start = coef * (rho_start_m1 + rho_start_00) / 6.0;
     mlt_pturb * alfa + mlt_pturb_start * (1.0 - alfa)
 }

@@ -2,6 +2,8 @@
 //! Lossless zone-vector accessors, resize helpers, and `.photo` scalar
 //! serialization for [`RspState`] (`star/private/rsp_def.f90:240-620`).
 
+use spyres_autodiff::f_max_mesa;
+
 use crate::rsp::def::{RspState, F_EDD_ISOTROPIC};
 
 impl RspState {
@@ -138,7 +140,7 @@ impl RspState {
         }
         self.lina_periods = [s[0], s[1], s[2]];
         self.lina_growth_rates = [s[3], s[4], s[5]];
-        self.num_periods = s[6].max(0.0) as usize;
+        self.num_periods = f_max_mesa(s[6], 0.0) as usize;
         (self.period, self.period_lin, self.rsp_dt) = (s[7], s[8], s[9]);
         (self.delta_r, self.delta_mag, self.grpdv) = (s[10], s[11], s[12]);
         (self.grekm, self.grekm_avg_abs, self.psurf_from_atm) =
@@ -159,11 +161,11 @@ impl RspState {
         (self.time_sec, self.time_old_sec) = (s[42], s[43]);
         self.first = s[44] as i32;
         self.inside = s[45] as i32;
-        self.id_step = s[46].max(0.0) as usize;
-        self.min_k_for_turbulent_flux = s[47].max(0.0) as usize;
+        self.id_step = f_max_mesa(s[46], 0.0) as usize;
+        self.min_k_for_turbulent_flux = f_max_mesa(s[47], 0.0) as usize;
         self.have_set_velocities = s[48] != 0.0;
         self.just_set_velocities = s[49] != 0.0;
-        self.iwork = s[50].max(0.0) as usize;
+        self.iwork = f_max_mesa(s[50], 0.0) as usize;
         self.rng.unpack(&s[52..155]);
     }
 }

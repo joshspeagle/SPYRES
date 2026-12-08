@@ -56,6 +56,11 @@ pub struct EvolveStepReport {
     pub varcontrol: f64,
     /// Whether the step converged within tolerances.
     pub converged: bool,
+    /// `true` when `extras_check_model` kept returning `retry` until
+    /// `retry_limit` ran out (`star/private/evolve.f90:2214-2217`): the
+    /// step is kept and the loop ends with no termination code, which is
+    /// not a termination by `extras_check_model`.
+    pub retry_limit_exhausted: bool,
 }
 
 /// Prepared single-attempt state returned by [`star_evolve_step_part1`] and
@@ -177,10 +182,13 @@ pub fn restore_from_old(model: &mut StarModel) -> Result<(), StarError> {
         .alpha_rti_xh
         .clone_from(&model.aux.alpha_rti_xh_old);
     model.aux.alpha_rti.clear();
-    model
-        .aux
-        .alpha_rti
-        .extend(model.aux.alpha_rti_xh.iter().map(|&x| x.max(0.0)));
+    model.aux.alpha_rti.extend(
+        model
+            .aux
+            .alpha_rti_xh
+            .iter()
+            .map(|&x| spyres_autodiff::f_max_mesa(x, 0.0)),
+    );
     model.mlt_vc.clone_from(&model.aux.mlt_vc_old);
     model.conv_vel.clone_from(&model.aux.mlt_vc_old);
     model.aux.okay_to_set_mlt_vc = false;
@@ -227,11 +235,17 @@ pub fn restore_from_old(model: &mut StarModel) -> Result<(), StarError> {
     if model.controls.rotation_flag {
         crate::hydro::rotation::use_xh_to_update_i_rot(model);
         for k in 0..model.nz {
-            // Upstream stops on a bad omega only with `stop_for_bad_nums`
-            // (`evolve_support.f90:211-216`), which defaults to `.false.`
-            // (`star/defaults/controls.defaults`) and is not a supported
-            // control here, so the value is kept as computed.
-            model.omega[k] = model.j_rot[k] / model.aux.i_rot[k];
+            // `star/private/evolve_support.f90:211-216`: stop on a bad or
+            // huge (`|omega| > 1e50`) omega when `stop_for_bad_nums` is on.
+            let omega_k = model.j_rot[k] / model.aux.i_rot[k];
+            if model.controls.stop_for_bad_nums
+                && (!omega_k.is_finite() || omega_k.abs() > 1.0e50)
+            {
+                return Err(StarError::InvalidInput(format!(
+                    "set_current_to_old: bad omega[{k}] = {omega_k}"
+                )));
+            }
+            model.omega[k] = omega_k;
         }
         // `star/private/evolve_support.f90:219`.
         model.aux.step_hist.total_angular_momentum =
@@ -921,6 +935,10 @@ pub fn star_pick_next_timestep_after_step(
             model_number: model.model_number,
             reason,
         }),
+        TimestepAction::TerminateBlank => Err(StarError::Terminated {
+            model_number: model.model_number,
+            reason: String::new(),
+        }),
     }
 }
 
@@ -1522,7 +1540,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             if model.controls.ts_stop.max_timestep_hi_t_limit > 0.0
                 && model.controls.max_years_for_timestep
                     != model.controls.ts_stop.hi_t_max_years_for_timestep
-                && model.t.iter().copied().fold(0.0_f64, f64::max)
+                && super::timestep::maxval_mesa(&model.t[..model.nz])
                     >= model.controls.ts_stop.max_timestep_hi_t_limit
             {
                 model.controls.max_years_for_timestep =
@@ -1561,6 +1579,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
         }
 
         let mut ts_retry_reason: Option<String> = None;
+        // `extras_check_model` returned `retry` (`run_star_support.f90:212`):
+        // the step finished and `result_reason` stays normal.
+        let mut extras_check_retry = false;
         let mut requested_redo = false;
 
         if let Ok(ref rep) = attempt {
@@ -1755,6 +1776,27 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                     Some(reason),
                                 ));
                             }
+                            ExtrasDirective::TerminateBlank => {
+                                model.aux.step_hist.termination_code =
+                                    Some(String::new());
+                                let (varcontrol, picked_dt_next) =
+                                    pick_dt_next_for_terminate(model, extras)?;
+                                return Ok((
+                                    finalize_accepted_step(
+                                        model,
+                                        rep,
+                                        varcontrol,
+                                        picked_dt_next,
+                                        dt_try,
+                                        rsp2_e_old,
+                                        retries,
+                                        num_splits,
+                                        num_merges,
+                                        clear_first_model,
+                                    ),
+                                    Some(String::new()),
+                                ));
+                            }
                             ExtrasDirective::Error(msg) => {
                                 abandon_step(
                                     model,
@@ -1768,6 +1810,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                 requested_redo = true;
                             }
                             ExtrasDirective::Retry => {
+                                extras_check_retry = true;
                                 ts_retry_reason = Some(String::from(
                                     "extras_check_model retry",
                                 ));
@@ -1876,6 +1919,20 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                             reason,
                                         });
                                     }
+                                    TimestepAction::TerminateBlank => {
+                                        abandon_step(
+                                            model,
+                                            pre_remesh_model.take(),
+                                            saved,
+                                            dt_prev,
+                                        )?;
+                                        model.aux.step_hist.termination_code =
+                                            Some(String::new());
+                                        return Err(StarError::Terminated {
+                                            model_number: target_mod,
+                                            reason: String::new(),
+                                        });
+                                    }
                                 }
                             }
                         }
@@ -1958,6 +2015,56 @@ pub(crate) fn star_evolve_step_outcome_checked(
                     model.controls.output.report_ierr,
                     err,
                 );
+            }
+            // `prepare_to_retry` returns `terminate` without a termination
+            // code (`evolve.f90:2214-2217`) and leaves `result_reason` as the
+            // failed try set it. Solver, timestep, mesh and ierr retries set
+            // a non-normal reason, so the stage ends at once. A normal
+            // reason (`prepare_for_new_try` reset it, `:2007, :2016`) makes
+            // `do_evolve_one_step` run `terminate_normal_evolve_loop`
+            // (`run_star_support.f90:254-258`) on the state the failed try
+            // left. `extras_check_model` retrying (`run_star_support.f90:212`)
+            // leaves a finished step, which is kept like a terminating
+            // `extras_check_model`.
+            if model.aux.step_hist.result_reason == ResultReason::Normal
+                && matches!(checks, StepChecks::RunStage)
+            {
+                match &attempt {
+                    Ok(rep) if extras_check_retry => {
+                        let mut step_rep = finalize_accepted_step(
+                            model,
+                            rep,
+                            0.0,
+                            None,
+                            dt_try,
+                            rsp2_e_old,
+                            retries,
+                            num_splits,
+                            num_merges,
+                            clear_first_model,
+                        );
+                        step_rep.retry_limit_exhausted = true;
+                        return Ok((step_rep, Some(String::new())));
+                    }
+                    _ => {
+                        abandon_step(
+                            model,
+                            pre_remesh_model.take(),
+                            saved,
+                            dt_prev,
+                        )?;
+                        // The `R_center < 0` retry (`evolve.f90:575`) and
+                        // the implicit wind retry end here with a normal
+                        // reason: `terminate_normal_evolve_loop` would write
+                        // history and profile from the half-finished try,
+                        // which is not reproduced (#1482).
+                        return Err(StarError::ConvergenceFailure(format!(
+                            "retry_limit exhausted with result_reason \
+                             normal ({why}); upstream's final writes from \
+                             the failed try are not reproduced (#1482)"
+                        )));
+                    }
+                }
             }
             abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
             return Err(StarError::StepFailure(Box::new(
@@ -2123,6 +2230,7 @@ fn build_exhausted_step_failure(
             retries,
             retry_reason: why,
             detail,
+            retry_limit_exhausted: true,
         },
         Err(StarError::StepFailure(mut info)) => {
             info.model_number = target_mod;
@@ -2130,6 +2238,7 @@ fn build_exhausted_step_failure(
             info.dt = next_dt;
             info.retry_reason = why;
             info.detail = detail;
+            info.retry_limit_exhausted = true;
             *info
         }
         Err(_) => StepFailureInfo {
@@ -2142,11 +2251,12 @@ fn build_exhausted_step_failure(
             max_residual: 0.0,
             correction_norm: 0.0,
             max_correction: 0.0,
-            dt: dt_try.min(next_dt),
+            dt: spyres_autodiff::f_min_mesa(dt_try, next_dt),
             iterations: 0,
             retries,
             retry_reason: why,
             detail,
+            retry_limit_exhausted: true,
         },
     }
 }
@@ -2270,7 +2380,7 @@ fn apply_max_timestep_hi_t_limit(model: &mut StarModel) {
     if model.controls.ts_stop.max_timestep_hi_t_limit > 0.0
         && model.controls.max_years_for_timestep
             != model.controls.ts_stop.hi_t_max_years_for_timestep
-        && model.t.iter().copied().fold(0.0_f64, f64::max)
+        && super::timestep::maxval_mesa(&model.t[..model.nz])
             >= model.controls.ts_stop.max_timestep_hi_t_limit
     {
         model.controls.max_years_for_timestep =
@@ -2463,6 +2573,10 @@ fn do_evolve_one_step_rsp(
             match extras.extras_check_model(model) {
                 ExtrasDirective::KeepGoing => None,
                 ExtrasDirective::Terminate(reason) => Some(reason),
+                ExtrasDirective::TerminateBlank => {
+                    model.aux.step_hist.termination_code = Some(String::new());
+                    Some(String::new())
+                }
                 ExtrasDirective::Error(msg) => {
                     return Err(StarError::ConvergenceFailure(msg));
                 }
@@ -2511,6 +2625,7 @@ fn do_evolve_one_step_rsp(
             num_merges: 0,
             varcontrol: 0.0,
             converged: true,
+            retry_limit_exhausted: false,
         },
         check_term,
     ))
@@ -2697,8 +2812,8 @@ fn ensure_no_unported_evolve_controls(
 /// `m(k) = M_center + q(k)*xmstar` and `dm(k) = dq(k)*xmstar` and leaves
 /// `m_grav` alone, so this does not call [`StarModel::set_m_and_dm`], which
 /// also sets `m_grav`. Its bad-`dm` check stops only with
-/// `stop_for_bad_nums`, which defaults to `.false.`
-/// (`star/defaults/controls.defaults`) and is not a supported control here.
+/// `stop_for_bad_nums`, whereas this helper is kept infallible (`()`) to match
+/// callers that invoke it unconditionally.
 /// `set_qs` does not renormalize `dq`
 /// (`do_normalize_dqs_as_part_of_set_qs = .false.`, `star_utils.f90:725`).
 /// On a retry or redo, `set_current_to_old` has already recomputed these
@@ -3000,6 +3115,7 @@ fn finalize_accepted_step(
         num_merges,
         varcontrol,
         converged: true,
+        retry_limit_exhausted: false,
     }
 }
 
@@ -3090,14 +3206,19 @@ fn update_rsp2_cycle_stats(model: &mut StarModel, dt_try: f64) {
         model.aux.rsp.rmax = r_surf;
         model.aux.rsp.rmin = r_surf;
     } else {
-        model.aux.rsp.rmax = model.aux.rsp.rmax.max(r_surf);
-        model.aux.rsp.rmin = model.aux.rsp.rmin.min(r_surf);
+        model.aux.rsp.rmax =
+            spyres_autodiff::f_max_mesa(model.aux.rsp.rmax, r_surf);
+        model.aux.rsp.rmin =
+            spyres_autodiff::f_min_mesa(model.aux.rsp.rmin, r_surf);
     }
     if model.controls.v_flag {
         let v_beg = model.v_start[0];
         let v_end = model.v[0];
         if v_end <= 0.0 && v_beg >= 0.0 && (v_beg - v_end).abs() > 0.0 {
-            let frac = (v_beg / (v_beg - v_end)).clamp(0.0, 1.0);
+            let frac = spyres_autodiff::f_max_mesa(
+                spyres_autodiff::f_min_mesa(v_beg / (v_beg - v_end), 1.0),
+                0.0,
+            );
             let t_cross = model.aux.rsp.time_old_sec + frac * dt_try;
             if model.aux.rsp.tt1 > 0.0 {
                 let p_new = t_cross - model.aux.rsp.tt1;

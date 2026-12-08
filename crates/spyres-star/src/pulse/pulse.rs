@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Pulsation-data text export for `GYRE`, `FGONG` and `OSC`
-//! (`export_pulse_data`, `star/private/pulse.f90`), from the faithful
-//! producers [`crate::pulse::gyre_data::get_gyre_data`],
-//! [`crate::pulse::fgong::get_fgong_data`] and
-//! [`crate::pulse::osc::get_osc_data`] and the writers in
-//! [`crate::pulse::write`] (#491), plus the $T(\tau)$ atmosphere of the
-//! in-house pulsation grid ([`build_pulse_atmosphere_points`]).
+//! Pulsation-data export dispatch (`export_pulse_data`, `get_pulse_data`,
+//! `write_pulse_data`, `star/private/pulse.f90:42-183`) and the $T(\tau)$
+//! atmosphere of the in-house pulsation grid ([`build_pulse_atmosphere_points`]).
+
+use std::path::Path;
 
 use spyres_const::PI4;
 
+use crate::pulse::cafein::{get_cafein_data, write_cafein_data};
 use crate::pulse::fgong::{get_fgong_data, PulseDataInput};
+use crate::pulse::gr1d::get_gr1d_data_strict;
+use crate::pulse::gsm::encode_gsm_hdf5;
 use crate::pulse::gyre_data::{star_get_pulse_data_gyre, GyreDataError};
 use crate::pulse::osc::get_osc_data;
+use crate::pulse::saio::{get_saio_data_strict, write_saio_data};
 use crate::pulse::utils::make_pulse_point_on_segment;
 pub use crate::pulse::utils::{
     build_pulse_points, build_pulse_points_with_options, eval_center_d2,
@@ -96,16 +98,264 @@ pub fn build_pulse_atmosphere_points(
     atm
 }
 
+/// In-memory pulsation data returned by [`get_pulse_data`]
+/// (`star/private/pulse.f90:89-147`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum PulseDataset {
+    /// `CAFEIN` 13-element global and 35-column point arrays.
+    Cafein {
+        /// Dimensionless global parameters.
+        global: [f64; 13],
+        /// Dimensionless point rows (center-to-surface).
+        point: Vec<[f64; 35]>,
+    },
+    /// `FGONG` 15-element global and 40-column point arrays.
+    Fgong {
+        /// Global constants.
+        global: Vec<f64>,
+        /// Point rows (surface-to-center).
+        point: Vec<Vec<f64>>,
+    },
+    /// `OSC` 15-element global and 36-column point arrays.
+    Osc {
+        /// Global constants.
+        global: Vec<f64>,
+        /// Point rows (surface-to-center).
+        point: Vec<Vec<f64>>,
+    },
+    /// `GYRE` or `GSM` 3-element global and 18/19-column point arrays.
+    Gyre {
+        /// `[M, R, L]` global parameters.
+        global: Vec<f64>,
+        /// Point rows (center-to-surface).
+        point: Vec<Vec<f64>>,
+    },
+    /// `SAIO` 4-element global and 20-column point arrays.
+    Saio {
+        /// `[M, log10(L/Lsun), log10(R/Rsun), age]` global parameters.
+        global: Vec<f64>,
+        /// Point rows (center-to-surface).
+        point: Vec<[f64; 20]>,
+    },
+    /// `GR1D` empty global and 7-column point arrays.
+    Gr1d {
+        /// Empty global vector per MESA `star/private/pulse_gr1d.f90:62`.
+        global: Vec<f64>,
+        /// Point rows (center-to-surface).
+        point: Vec<[f64; 7]>,
+    },
+}
+
+/// Serialized output emitted by [`write_pulse_data`]
+/// (`star/private/pulse.f90:150-183`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PulseSerialized {
+    /// ASCII formatted formats (`cafein`, `fgong`, `osc`, `gyre`, `saio`, empty `gr1d`).
+    Text(String),
+    /// Binary HDF5 file bytes (`gsm`).
+    Binary(Vec<u8>),
+}
+
+/// Fetches pulsation arrays (`get_pulse_data`, `star/private/pulse.f90:89-147`)
+/// across all seven MESA formats (`cafein`, `fgong`, `osc`, `gyre`, `gsm`,
+/// `saio`, `gr1d`, case-insensitive).
+///
+/// Matches upstream dispatch (`'gsm'` -> `get_gyre_data`). Upstream user hook
+/// controls `use_other_get_pulse_data` and `use_other_edit_pulse_data`
+/// (`star/private/pulse.f90:96-114`) are currently unported.
+///
+/// # Errors
+/// Returns [`PulseWriteError`] on an unrecognized `data_format` or any error
+/// from the underlying producer.
+pub fn get_pulse_data(
+    model: &StarModel,
+    data_format: &str,
+    add_center_point: bool,
+    keep_surface_point: bool,
+    add_atmosphere: bool,
+) -> Result<PulseDataset, PulseWriteError> {
+    let get_err = |e: GyreDataError| PulseWriteError::Upstream(e.to_string());
+    match data_format
+        .trim_end_matches(' ')
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "cafein" => {
+            let (global, point) = get_cafein_data(
+                model,
+                add_center_point,
+                keep_surface_point,
+                add_atmosphere,
+            )
+            .map_err(|e| PulseWriteError::Upstream(e.to_string()))?;
+            Ok(PulseDataset::Cafein { global, point })
+        }
+        "fgong" => {
+            let input = PulseDataInput::from_model(model).map_err(get_err)?;
+            let (global, point) = get_fgong_data(
+                &input,
+                add_center_point,
+                keep_surface_point,
+                add_atmosphere,
+            )
+            .map_err(get_err)?;
+            Ok(PulseDataset::Fgong { global, point })
+        }
+        "osc" => {
+            let input = PulseDataInput::from_model(model).map_err(get_err)?;
+            let (global, point) = get_osc_data(
+                &input,
+                add_center_point,
+                keep_surface_point,
+                add_atmosphere,
+            )
+            .map_err(get_err)?;
+            Ok(PulseDataset::Osc { global, point })
+        }
+        "gyre" | "gsm" => {
+            let (global, point) = star_get_pulse_data_gyre(
+                model,
+                add_center_point,
+                keep_surface_point,
+                add_atmosphere,
+            )
+            .map_err(get_err)?;
+            Ok(PulseDataset::Gyre { global, point })
+        }
+        "saio" => {
+            let (global, point) = get_saio_data_strict(
+                model,
+                keep_surface_point,
+                add_atmosphere,
+            )?;
+            Ok(PulseDataset::Saio { global, point })
+        }
+        "gr1d" => {
+            let (global, point) = get_gr1d_data_strict(model)?;
+            Ok(PulseDataset::Gr1d { global, point })
+        }
+        _ => Err(PulseWriteError::Upstream(format!(
+            "unknown format in get_pulse_data: {}",
+            data_format.trim()
+        ))),
+    }
+}
+
+/// Serializes pulsation arrays (`write_pulse_data`,
+/// `star/private/pulse.f90:150-183`).
+///
+/// Preserves MESA `26.4.1`'s upstream dispatch bug on `'gr1d'`
+/// (`star/private/pulse.f90:174-175`), which calls `write_saio_data` and therefore fails on
+/// out-of-bounds `point_data(8:20, :)` whenever `point_data` is non-empty
+/// (`#169`, deferred `#723`).
+///
+/// # Errors
+/// Returns [`PulseWriteError`] on an unrecognized `data_format`, dataset/format
+/// mismatch, `'gr1d'` OOB `#169` read, or writer validation error.
+pub fn write_pulse_data(
+    model: &StarModel,
+    data_format: &str,
+    data: &PulseDataset,
+) -> Result<PulseSerialized, PulseWriteError> {
+    let c = &model.controls;
+    let fmt = data_format.trim_end_matches(' ').to_ascii_lowercase();
+    match (fmt.as_str(), data) {
+        ("cafein", PulseDataset::Cafein { global, point }) => {
+            Ok(PulseSerialized::Text(write_cafein_data(global, point)))
+        }
+        ("fgong", PulseDataset::Fgong { global, point }) => write_fgong_data(
+            global,
+            point,
+            &default_fgong_header(),
+            c.fgong_ivers,
+        )
+        .map(PulseSerialized::Text),
+        ("osc", PulseDataset::Osc { global, point }) => write_osc_data(
+            global,
+            point,
+            MESA_VERSION_NUMBER,
+            &c.format_for_osc_data,
+        )
+        .map(PulseSerialized::Text),
+        ("gyre", PulseDataset::Gyre { global, point }) => {
+            write_gyre_data(global, point, c.gyre_data_schema)
+                .map(PulseSerialized::Text)
+        }
+        ("gsm", PulseDataset::Gyre { global, point }) => {
+            encode_gsm_hdf5(global, point, c.gyre_data_schema)
+                .map(PulseSerialized::Binary)
+        }
+        ("saio", PulseDataset::Saio { global, point }) => {
+            Ok(PulseSerialized::Text(write_saio_data(global, point)))
+        }
+        ("gr1d", PulseDataset::Gr1d { global, point }) => {
+            if !point.is_empty() {
+                return Err(PulseWriteError::Upstream(String::from(
+                    "write_pulse_data('gr1d'): dispatches to write_saio_data which reads \
+                     out-of-bounds point_data(8:20, :) \
+                     (star/private/pulse.f90:174-175, star/private/pulse_saio.f90:335; #169)",
+                )));
+            }
+            Ok(PulseSerialized::Text(write_saio_data(global, &[])))
+        }
+        _ if !matches!(
+            fmt.as_str(),
+            "cafein" | "fgong" | "osc" | "gyre" | "gsm" | "saio" | "gr1d"
+        ) =>
+        {
+            Err(PulseWriteError::Upstream(format!(
+                "unknown format in write_pulse_data: {}",
+                data_format.trim()
+            )))
+        }
+        _ => Err(PulseWriteError::Upstream(format!(
+            "write_pulse_data: dataset variant does not match format '{fmt}'"
+        ))),
+    }
+}
+
+/// Writes pulsation data for `data_format` to `filename`
+/// (`export_pulse_data`, `star/private/pulse.f90:42-86`).
+///
+/// # Errors
+/// Propagates errors from [`get_pulse_data`], [`write_pulse_data`], or file
+/// creation.
+pub fn export_pulse_data(
+    model: &StarModel,
+    data_format: &str,
+    filename: &Path,
+    add_center_point: bool,
+    keep_surface_point: bool,
+    add_atmosphere: bool,
+) -> Result<(), PulseWriteError> {
+    let data = get_pulse_data(
+        model,
+        data_format,
+        add_center_point,
+        keep_surface_point,
+        add_atmosphere,
+    )?;
+    let bytes = match write_pulse_data(model, data_format, &data)? {
+        PulseSerialized::Text(s) => s.into_bytes(),
+        PulseSerialized::Binary(b) => b,
+    };
+    std::fs::write(filename, bytes).map_err(|e| {
+        PulseWriteError::Upstream(format!(
+            "export_pulse_data: failed writing '{}': {e}",
+            filename.display()
+        ))
+    })
+}
+
 /// `star_export_pulse_data(id, data_format, filename, add_center_point,
 /// keep_surface_point, add_atmosphere, ierr)` for the text formats `GYRE`,
 /// `FGONG` and `OSC` (`export_pulse_data`, `star/private/pulse.f90:43-86`):
 /// `get_pulse_data` then `write_pulse_data`, returning the file text.
-/// `use_other_export_pulse_data` is not supported.
 ///
 /// # Errors
 ///
-/// [`PulseWriteError`] for an unknown format, a producer error
-/// ([`GyreDataError`]) or a writer error.
+/// [`PulseWriteError`] for an unknown/non-text format, a producer error,
+/// or a writer error.
 pub fn export_pulse_data_text(
     model: &StarModel,
     data_format: &str,
@@ -113,44 +363,26 @@ pub fn export_pulse_data_text(
     keep_surface_point: bool,
     add_atmosphere: bool,
 ) -> Result<String, PulseWriteError> {
-    let get_err = |e: GyreDataError| PulseWriteError::Upstream(e.to_string());
-    let c = &model.controls;
     match data_format.trim().to_ascii_uppercase().as_str() {
-        "GYRE" => {
-            let (g, pd) = star_get_pulse_data_gyre(
-                model,
-                add_center_point,
-                keep_surface_point,
-                add_atmosphere,
-            )
-            .map_err(get_err)?;
-            write_gyre_data(&g, &pd, c.gyre_data_schema)
+        "GYRE" | "FGONG" | "OSC" => {}
+        other => {
+            return Err(PulseWriteError::Unsupported(format!(
+                "data_format '{other}' (text formats GYRE, FGONG, OSC)"
+            )));
         }
-        "FGONG" => {
-            let input = PulseDataInput::from_model(model).map_err(get_err)?;
-            let (g, pd) = get_fgong_data(
-                &input,
-                add_center_point,
-                keep_surface_point,
-                add_atmosphere,
-            )
-            .map_err(get_err)?;
-            write_fgong_data(&g, &pd, &default_fgong_header(), c.fgong_ivers)
-        }
-        "OSC" => {
-            let input = PulseDataInput::from_model(model).map_err(get_err)?;
-            let (g, pd) = get_osc_data(
-                &input,
-                add_center_point,
-                keep_surface_point,
-                add_atmosphere,
-            )
-            .map_err(get_err)?;
-            write_osc_data(&g, &pd, MESA_VERSION_NUMBER, &c.format_for_osc_data)
-        }
-        other => Err(PulseWriteError::Unsupported(format!(
-            "data_format '{other}' (text formats GYRE, FGONG, OSC)"
-        ))),
+    }
+    let data = get_pulse_data(
+        model,
+        data_format,
+        add_center_point,
+        keep_surface_point,
+        add_atmosphere,
+    )?;
+    match write_pulse_data(model, data_format, &data)? {
+        PulseSerialized::Text(s) => Ok(s),
+        PulseSerialized::Binary(_) => Err(PulseWriteError::Unsupported(
+            String::from("binary pulse format not valid for text output"),
+        )),
     }
 }
 

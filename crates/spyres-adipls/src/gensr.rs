@@ -275,7 +275,17 @@ where
     ) -> Result<(), AdiplsError>,
 {
     if nn <= 1 {
-        return Ok(());
+        // `nc.eq.nn` (lininh4.d.f:253) is tested only after `nc=nc+1`
+        // (:122), so `nn = 1` never returns and the integration runs past
+        // the arrays; undefined upstream (deferred issue #1463).
+        return Err(AdiplsError::Solver {
+            routine: "lininh4",
+            message: format!(
+                "nn = {nn} <= 1: upstream never reaches its exit test and \
+                 steps past x and y (lininh4.d.f:122, :253); behaviour is \
+                 undefined, deferred issue #1463"
+            ),
+        });
     }
 
     let mut fd = [[0.0_f64; 4]; 4];
@@ -935,7 +945,11 @@ pub fn lir1(
     lir_impl(z, zi, y, yi, ii, id, nt, l, true, state)
 }
 
-#[allow(clippy::too_many_arguments, clippy::many_single_char_names)]
+#[allow(
+    clippy::too_many_arguments,
+    clippy::many_single_char_names,
+    clippy::too_many_lines
+)]
 fn lir_impl(
     z: f64,
     zi: &[f64],
@@ -948,47 +962,70 @@ fn lir_impl(
     linear_only: bool,
     state: &mut LirState,
 ) -> i32 {
+    // lir.d.f:52-54 (label 101)
     if nt < 2 {
         return -1;
     }
     let il = linear_only || nt < 4;
     let mut inter = 1_i32;
+    let nt_i = isize::try_from(nt).unwrap_or(isize::MAX);
     let diff = zi[nt - 1] - zi[0];
-    if diff == 0.0_f64 {
-        return -1;
-    }
 
-    // 1-based position `n` as in `lir.d.f:63-72`.
+    // 1-based position `n` as in `lir.d.f:63-65`.
     let mut n = state.last_n - 1;
     if l <= 1 || n < 1 {
         n = 1;
     }
 
+    // Scan of labels 2-5 (lir.d.f:68-73): the arithmetic IF on `diff` is
+    // inside the loop, after the `n > j` test, so an equal-ends mesh only
+    // errors once the scan has a point to test, and the reassigned `n` is
+    // what the next call starts from (label 102).
     let mut on_mesh = false;
-    while n <= isize::try_from(nt).unwrap_or(isize::MAX) {
-        let nu = usize::try_from(n - 1).unwrap_or(0);
-        let cmp = zi[nu] - z;
-        if cmp == 0.0_f64 {
+    loop {
+        if n > nt_i {
+            inter = 0; // label 8
+            break;
+        }
+        let t = zi[usize::try_from(n - 1).unwrap_or(0)] - z;
+        if diff < 0.0_f64 {
+            if t < 0.0_f64 {
+                break; // label 9
+            } else if t == 0.0_f64 {
+                on_mesh = true;
+                break;
+            }
+            n += 1;
+        } else if diff == 0.0_f64 {
+            state.last_n = n;
+            return -1;
+        } else if t < 0.0_f64 {
+            n += 1;
+        } else if t == 0.0_f64 {
             on_mesh = true;
             break;
+        } else {
+            break; // label 9
         }
-        if (diff > 0.0_f64 && cmp > 0.0_f64)
-            || (diff < 0.0_f64 && cmp < 0.0_f64)
-        {
-            break;
-        }
-        n += 1;
     }
 
     if on_mesh {
+        // label 6, with the `y(i).eq.0` store of lir.d.f:83 that turns -0
+        // into +0
         let nu = usize::try_from(n - 1).unwrap_or(0);
         let j = nu * id;
-        y[..ii].copy_from_slice(&yi[j..(ii + j)]);
+        for i in 0..ii {
+            y[i] = yi[j + i];
+            if y[i] == 0.0_f64 {
+                y[i] = 0.0_f64;
+            }
+        }
         state.last_n = n;
         return inter;
     }
 
-    if n > isize::try_from(nt).unwrap_or(isize::MAX) || n <= 1 {
+    // label 9
+    if n <= 1 {
         inter = 0;
     }
 
@@ -1007,6 +1044,9 @@ fn lir_impl(
         let m = (nu - 2) * id;
         for i in 0..ii {
             y[i] = y1 * yi[m + i] + y2 * yi[j + i];
+            if y[i] == 0.0_f64 {
+                y[i] = 0.0_f64;
+            }
         }
         n = isize::try_from(nu).unwrap_or(n);
     } else {
@@ -1049,6 +1089,9 @@ fn lir_impl(
                 yy += aj * yi[base + j * id + i];
             }
             y[i] = yy;
+            if y[i] == 0.0_f64 {
+                y[i] = 0.0_f64;
+            }
         }
     }
 

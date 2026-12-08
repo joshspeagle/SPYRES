@@ -87,6 +87,22 @@ fn vec_arg<'r>(r: &'r Record, name: &str) -> Result<&'r [f64], String> {
     }
 }
 
+/// A vector argument of exactly `n` entries, or of at least `n` with
+/// `at_least`.
+fn vec_len<'r>(
+    r: &'r Record,
+    name: &str,
+    n: usize,
+    at_least: bool,
+) -> Result<&'r [f64], String> {
+    let v = vec_arg(r, name)?;
+    if v.len() == n || (at_least && v.len() > n) {
+        Ok(v)
+    } else {
+        Err(format!("{name}: {} entries, expected {n}", v.len()))
+    }
+}
+
 fn opt_real(r: &Record, name: &str) -> Result<Option<f64>, String> {
     match r.value(name) {
         None | Some(Value::Missing) => Ok(None),
@@ -196,12 +212,16 @@ fn flags_from_indices(m: &mut StarModel, r: &Record) -> Result<(), String> {
 }
 
 /// Side of MESA's square `(n, n)` block slice of a record entry.
-fn block_side(v: &[f64]) -> Result<usize, String> {
+/// Side of a square MESA block of at least `nvar` rows.
+fn block_side(v: &[f64], nvar: usize) -> Result<usize, String> {
     let n = v.len().isqrt();
-    if n * n == v.len() {
+    if n * n == v.len() && n >= nvar {
         Ok(n)
     } else {
-        Err(format!("block of {} entries is not square", v.len()))
+        Err(format!(
+            "block of {} entries is not square with side >= {nvar}",
+            v.len()
+        ))
     }
 }
 
@@ -238,14 +258,14 @@ fn henyey_from_entry(
     ];
     for (name, at) in cells {
         let Some(at) = at else { continue };
-        let xs = vec_arg(rec, name)?;
+        let xs = vec_len(rec, name, nvar, true)?;
         sys.x_scale[at * nvar..(at + 1) * nvar].copy_from_slice(&xs[..nvar]);
     }
-    let equ = vec_arg(rec, "equ")?;
+    let equ = vec_len(rec, "equ", nvar, true)?;
     sys.equ[k * nvar..(k + 1) * nvar].copy_from_slice(&equ[..nvar]);
     for name in ["lblk", "dblk", "ublk"] {
         let mesa = vec_arg(rec, name)?;
-        let side = block_side(mesa)?;
+        let side = block_side(mesa, nvar)?;
         let blk = match name {
             "lblk" => &mut sys.lblk,
             "dblk" => &mut sys.dblk,
@@ -268,7 +288,7 @@ fn henyey_outputs(
     r: &Record,
 ) -> Result<Outputs, String> {
     let nvar = sys.nvar;
-    let mut equ = vec_arg(r, "equ")?.to_vec();
+    let mut equ = vec_len(r, "equ", nvar, true)?.to_vec();
     equ[..nvar].copy_from_slice(&sys.equ[k * nvar..(k + 1) * nvar]);
     let mut out = vec![("equ", Value::Vec(equ))];
     for (name, blk) in [
@@ -277,7 +297,7 @@ fn henyey_outputs(
         ("ublk", &sys.ublk),
     ] {
         let mut mesa = vec_arg(r, name)?.to_vec();
-        let side = block_side(&mesa)?;
+        let side = block_side(&mesa, nvar)?;
         for i in 0..nvar {
             for j in 0..nvar {
                 mesa[i + j * side] = blk[k * nvar * nvar + i * nvar + j];
@@ -294,7 +314,7 @@ fn henyey_outputs(
 /// `fill_d_eps_grav_dx_cell`), in the sweep's order.
 fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     use spyres_star::hydro::eps_grav::{
-        eval_eps_grav_cell, fill_d_eps_grav_dx_cell,
+        eval_eps_grav_cell_terms, fill_d_eps_grav_dx_cell,
     };
     if m.dt <= 0.0 {
         return Err(format!("non-positive dt ({})", m.dt));
@@ -304,7 +324,7 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     }
     let species = m.species;
     let inc_comp = m.controls.include_composition_in_eps_grav && species > 0;
-    let (ad, used_std) = eval_eps_grav_cell(
+    let (ad, used_std, comp) = eval_eps_grav_cell_terms(
         m,
         k,
         m.controls.gamma_ln_s_eps_grav_full_on,
@@ -315,6 +335,12 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
     *m.eps_grav_ad
         .get_mut(k)
         .ok_or("eps_grav_ad shorter than nz")? = ad;
+    if let Some(c) = comp {
+        *m.aux
+            .eps_grav_composition_term
+            .get_mut(k)
+            .ok_or("eps_grav_composition_term shorter than nz")? = c;
+    }
     if let Some(d) = m.aux.d_eps_grav_dx.get_mut(k * species..(k + 1) * species)
     {
         d.fill(0.0);
@@ -327,7 +353,8 @@ fn eps_grav_cell(m: &mut StarModel, k: usize) -> Result<(), String> {
 
 /// `do1_energy_eqn(s, k, do_chem, nvar, ierr)`: the live per-cell body of
 /// `assemble_henyey_system` (`hydro/eqns.rs`), which also stores
-/// `ergs_error(k)` and `FdotV_drag_energy(k)`. MESA evaluates `eps_grav`
+/// `ergs_error(k)`, `FdotV_drag_energy(k)` and the energy terms (`dedt`,
+/// `dL_dm`, ...). MESA evaluates `eps_grav`
 /// inside the equation (`setup_eps_grav`, `hydro_energy.f90:406-410`),
 /// SPYRES in the earlier `eval_eps_grav` sweep; the binding runs that
 /// sweep's step for cell `k` first, so both start from the same state.
@@ -341,13 +368,19 @@ fn do1_energy_eqn(
     if spyres_star::hydro::energy::eps_grav_form(m) {
         eps_grav_cell(m, k)?;
     }
-    let ergs = spyres_star::hydro::energy::do1_energy_eqn_with_ergs_error(
-        m, k, do_chem, &mut sys,
-    )
-    .map_err(|e| e.to_string())?;
+    let mut stores = spyres_star::hydro::energy::EnergyEqnStores::default();
+    let res = spyres_star::hydro::energy::do1_energy_eqn_stored(
+        m,
+        k,
+        do_chem,
+        &mut sys,
+        &mut stores,
+    );
+    stores.store(m, k);
+    let ergs_error = res.map_err(|e| e.to_string())?;
     let drag = spyres_star::hydro::energy::fdotv_drag_energy_value(m, k);
     for (v, x) in [
-        (&mut m.aux.ergs_error, ergs),
+        (&mut m.aux.ergs_error, ergs_error),
         (&mut m.aux.fdotv_drag_energy, drag),
     ] {
         *v.get_mut(k).ok_or("aux array shorter than nz")? = x;
@@ -404,6 +437,9 @@ fn do1_dlnt_dm_eqn(
         return Err("RSP2_flag: SPYRES has no per-cell counterpart".into());
     }
     let mut sys = henyey_from_entry(m, k, r)?;
+    // The flux limiter is stored before the equation, as
+    // hydro/eqns.rs assemble_henyey_system does (hydro_temperature.f90:111-127).
+    spyres_star::hydro::temperature::store_flux_limit_record(m, k);
     spyres_star::hydro::temperature::try_do1_temperature_eqn(m, k, &mut sys)
         .map_err(|e| e.to_string())?;
     henyey_outputs(&sys, k, r)
@@ -499,10 +535,24 @@ fn store_eos(
     let dd = vec_arg(r, "arg_d_dlnd")?;
     let dt = vec_arg(r, "arg_d_dlnt")?;
     let dxa = vec_arg(r, "arg_d_dxa")?;
+    if dxa.len() % 2 != 0 {
+        return Err(format!("arg_d_dxa: odd length {}", dxa.len()));
+    }
     let mut out = EosEvalOutput::zeros(dxa.len() / 2);
-    out.res.copy_from_slice(res);
-    out.d_dlnd.copy_from_slice(dd);
-    out.d_dln_t.copy_from_slice(dt);
+    for (name, src, dst) in [
+        ("arg_res", res, &mut out.res[..]),
+        ("arg_d_dlnd", dd, &mut out.d_dlnd[..]),
+        ("arg_d_dlnt", dt, &mut out.d_dln_t[..]),
+    ] {
+        if src.len() != dst.len() {
+            return Err(format!(
+                "{name}: {} entries, expected {}",
+                src.len(),
+                dst.len()
+            ));
+        }
+        dst.copy_from_slice(src);
+    }
     for (j, pair) in dxa.as_chunks::<2>().0.iter().enumerate() {
         out.d_dxa[j] = *pair;
     }
@@ -560,7 +610,12 @@ fn calc_ptot(
             ))
         }
     };
-    Ok(vec![("ptot_ad", ad(&x))])
+    // `d_Ptot_dxa(j)` (star_utils.f90:3404-3407); MESA's dummy has
+    // `species` entries.
+    let d_dxa = (0..m.species)
+        .map(|j| spyres_star::hydro::momentum::d_ptot_dxa(m, k, j))
+        .collect();
+    Ok(vec![("ptot_ad", ad(&x)), ("d_ptot_dxa", Value::Vec(d_dxa))])
 }
 
 /// `do_eos_for_cell(s, k, ierr)`: the per-cell steps the live sweep
@@ -593,8 +648,25 @@ fn do_eos_for_cell(
             &m.eos_config,
         )
         .map_err(|e| e.to_string())?;
+    // `get_eos` fills `d_eos_dxa` before `store_eos_for_cell` (`micro.f90:357-361`).
+    micro::store_d_eos_dxa(m, k, &out);
     micro::store_eos_for_cell(m, k, &out).map_err(|e| e.to_string())?;
     Ok(Vec::new())
+}
+
+/// Exit fields of a routine left out of the comparison on purpose, as
+/// `(family, field, reason)`. A written exit field that is neither
+/// compared nor listed here makes the call partial, never identical.
+/// Empty: no field has been judged safe to leave out.
+pub static EXCLUDED: &[(&str, &str, &str)] = &[];
+
+/// Reason exit field `name` of family `fam` is left out on purpose.
+#[must_use]
+pub fn excluded(fam: &str, name: &str) -> Option<&'static str> {
+    EXCLUDED
+        .iter()
+        .find(|(f, n, _)| *f == fam && *n == name)
+        .map(|(_, _, why)| *why)
 }
 
 /// Binding of family `fam` (`DO_EOS_FOR_CELL`, ...).
@@ -666,13 +738,13 @@ pub fn get(fam: &str) -> Option<Binding> {
                 ("d_dpedt_dlnrp1", Value::Real(x.d_dpedt_dlnrp1)),
             ])
         }),
-        // Live: hydro/momentum.rs (other_ad only; accel_ad, uq_ad and
-        // other are not returned). Upstream stores dvdt_drag(k) here
+        // Live: hydro/momentum.rs expected_non_hse_terms, the body of the
+        // momentum equation's term. Upstream stores dvdt_drag(k) here
         // (hydro_momentum.f90:400,427); the live store follows the momentum
         // equation in hydro/eqns.rs assemble_henyey_system (not under
         // u_flag), so the binding runs it after the call in the same way.
         "EXPECTED_NON_HSE_TERM" => model(|m, k, _| {
-            let x = hydro::momentum::expected_non_hse_term(m, k);
+            let x = hydro::momentum::expected_non_hse_terms(m, k);
             if !m.controls.u_flag {
                 let drag = hydro::momentum::dvdt_drag_value(m, k);
                 *m.aux
@@ -680,7 +752,12 @@ pub fn get(fam: &str) -> Option<Binding> {
                     .get_mut(k)
                     .ok_or("aux array shorter than nz")? = drag;
             }
-            Ok(vec![("other_ad", ad(&x))])
+            Ok(vec![
+                ("other_ad", ad(&x.other_ad)),
+                ("accel_ad", ad(&x.accel_ad)),
+                ("uq_ad", ad(&x.uq_ad)),
+                ("other", Value::Real(x.other_ad.val)),
+            ])
         }),
         // Live: hydro/temperature.rs do1_dlnT_dm_eqn.
         "EVAL_DLNPDM_QHSE" => model(|m, k, _| {

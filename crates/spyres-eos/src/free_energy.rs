@@ -165,14 +165,16 @@ pub fn compute_derived_quantities(
     }
 }
 
-/// Assemble the 26-channel MESA [`EosEvalOutput`] from free-energy components
-/// (`pack_for_export` in `skye_thermodynamics.f90`).
+/// In-place `pack_for_export` (`eos/private/skye_thermodynamics.f90:122-237`),
+/// mutating only the 19 thermodynamic and crystallization channels
+/// (`I_LN_S..=I_LATENT_DDLNRHO`) inside `out` while preserving blend fraction
+/// slots `19..26` and `d_dxa` (leaving `out` untouched on `Err`).
 ///
 /// # Errors
 /// Returns [`EosError::InvalidState`] if total entropy $S < 0$, total internal
 /// energy $E < 0$, or gas pressure $P_{\mathrm{gas}} < 0$.
 #[allow(clippy::too_many_arguments)]
-pub fn pack_for_export(
+pub fn pack_for_export_into(
     f_ideal_ion: AutoDiffReal2VarOrder3,
     f_coul: AutoDiffReal2VarOrder3,
     _f_rad: AutoDiffReal2VarOrder3,
@@ -186,8 +188,8 @@ pub fn pack_for_export(
     phase: AutoDiffReal2VarOrder3,
     latent_ddlnt: AutoDiffReal2VarOrder3,
     latent_ddlnrho: AutoDiffReal2VarOrder3,
-    species: usize,
-) -> Result<EosEvalOutput, EosError> {
+    out: &mut EosEvalOutput,
+) -> Result<(), EosError> {
     let f_gas = f_ideal_ion + f_coul + f_ele;
     let (sgas, egas, pgas) = thermodynamics_from_free_energy(f_gas, temp, dens);
 
@@ -219,7 +221,6 @@ pub fn pack_for_export(
         .log();
 
     let d = compute_derived_quantities(temp, dens, s, e, p);
-    let mut out = EosEvalOutput::zeros(species);
     let t_val = temp.val;
     let rho_val = dens.val;
     let channels: [(usize, AutoDiffReal2VarOrder3); 19] = [
@@ -249,5 +250,115 @@ pub fn pack_for_export(
         out.d_dlnd[idx] = q.d1val2 * rho_val;
     }
 
+    Ok(())
+}
+
+/// Assemble the 26-channel MESA [`EosEvalOutput`] from free-energy components
+/// (`pack_for_export` in `eos/private/skye_thermodynamics.f90:122-237`).
+///
+/// # Errors
+/// Returns [`EosError::InvalidState`] if total entropy $S < 0$, total internal
+/// energy $E < 0$, or gas pressure $P_{\mathrm{gas}} < 0$.
+#[allow(clippy::too_many_arguments)]
+pub fn pack_for_export(
+    f_ideal_ion: AutoDiffReal2VarOrder3,
+    f_coul: AutoDiffReal2VarOrder3,
+    f_rad: AutoDiffReal2VarOrder3,
+    f_ele: AutoDiffReal2VarOrder3,
+    temp: AutoDiffReal2VarOrder3,
+    dens: AutoDiffReal2VarOrder3,
+    xnefer: AutoDiffReal2VarOrder3,
+    etaele: AutoDiffReal2VarOrder3,
+    abar: f64,
+    zbar: f64,
+    phase: AutoDiffReal2VarOrder3,
+    latent_ddlnt: AutoDiffReal2VarOrder3,
+    latent_ddlnrho: AutoDiffReal2VarOrder3,
+    species: usize,
+) -> Result<EosEvalOutput, EosError> {
+    let mut out = EosEvalOutput::zeros(species);
+    pack_for_export_into(
+        f_ideal_ion,
+        f_coul,
+        f_rad,
+        f_ele,
+        temp,
+        dens,
+        xnefer,
+        etaele,
+        abar,
+        zbar,
+        phase,
+        latent_ddlnt,
+        latent_ddlnrho,
+        &mut out,
+    )?;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pack_for_export, pack_for_export_into};
+    use crate::types::{EosEvalOutput, I_FRAC_HELM, I_FRAC_SKYE};
+    use spyres_autodiff::AutoDiffReal2VarOrder3;
+
+    #[test]
+    fn test_pack_for_export_into_preserves_unwritten_slots() {
+        let mut out = EosEvalOutput::zeros(2);
+        out.res[I_FRAC_HELM] = 0.25;
+        out.res[I_FRAC_SKYE] = 0.75;
+        out.d_dlnd[I_FRAC_SKYE] = 1.5;
+        out.d_dln_t[I_FRAC_SKYE] = -2.5;
+        out.d_dxa[0] = [0.1, 0.2];
+        out.d_dxa[1] = [0.3, 0.4];
+
+        let z3 = AutoDiffReal2VarOrder3::constant(0.0);
+        let temp = AutoDiffReal2VarOrder3::var1(1.0e7);
+        let dens = AutoDiffReal2VarOrder3::var2(1.0e2);
+        let f_ideal =
+            super::compute_f_ideal_ion(temp, dens, 12.0, &[12.0], &[1.0]);
+        let xne = AutoDiffReal2VarOrder3::constant(1.0e25);
+        pack_for_export_into(
+            f_ideal,
+            z3,
+            z3,
+            z3,
+            temp,
+            dens,
+            xne,
+            AutoDiffReal2VarOrder3::constant(1.0),
+            12.0,
+            6.0,
+            z3,
+            z3,
+            z3,
+            &mut out,
+        )
+        .expect("pack_for_export_into");
+        assert_eq!(out.res[I_FRAC_HELM], 0.25);
+        assert_eq!(out.res[I_FRAC_SKYE], 0.75);
+        assert_eq!(out.d_dlnd[I_FRAC_SKYE], 1.5);
+        assert_eq!(out.d_dln_t[I_FRAC_SKYE], -2.5);
+        assert_eq!(out.d_dxa[0], [0.1, 0.2]);
+        assert_eq!(out.d_dxa[1], [0.3, 0.4]);
+
+        let owned = pack_for_export(
+            f_ideal,
+            z3,
+            z3,
+            z3,
+            temp,
+            dens,
+            xne,
+            AutoDiffReal2VarOrder3::constant(1.0),
+            12.0,
+            6.0,
+            z3,
+            z3,
+            z3,
+            0,
+        )
+        .expect("pack_for_export");
+        assert_eq!(&out.res[..19], &owned.res[..19]);
+    }
 }

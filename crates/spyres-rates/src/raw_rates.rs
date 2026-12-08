@@ -365,8 +365,14 @@ pub fn eval_reaction_raw_with_overrides<S: std::hash::BuildHasher>(
 /// `use_rate_table = false` upstream and falls through to `do_default` REACLIB
 /// evaluation. If the reaction is absent from REACLIB (e.g., `r_al26-1_to_al26-2`,
 /// `r_al26-2_to_al26-1`, `r1..r9`), upstream `do_jina_reaclib` shadows `ierr` and
-/// returns uninitialized stack memory (`rates/private/raw_rates.f90:1083-1093`);
-/// SPYRES returns [`RatesError::UnknownReaction`] (`#169`, `#896`, `#1300`).
+/// leaves `lambda` unset and reports success (`rates/private/raw_rates.f90:
+/// 1083-1093`, `:770`). This is not a `-finit-real=snan` read: in the
+/// reference object `raw_rates.o`, `do_default` is inlined into
+/// `set_raw_rate`, `lambda` sits at `0x28(%rsp)` and nothing stores to that
+/// slot on the default path (the only `7FF4000000000000` store goes to
+/// `rr`, the `eval_table` argument), so MESA returns whatever an earlier call
+/// left there. With no defined value to reproduce, SPYRES returns
+/// [`RatesError::UnknownReaction`] (`#169`, `#896`, `#1300`).
 ///
 /// # Errors
 /// Returns [`RatesError`] when table evaluation fails, detailed balance is

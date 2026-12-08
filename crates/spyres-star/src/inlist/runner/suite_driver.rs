@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use super::extras_traits::{DefaultStarExtras, StarExtras};
 use super::helpers::{
-    termination_code_string_okay, CaseRunReport, StageRunReport,
+    termination_code_string_okay_opt, CaseRunReport, StageRunReport,
     StarLogsOptions,
 };
 use super::stage_stepper::run_inlist_stage_with_logs_inner;
@@ -279,9 +279,9 @@ pub fn run_test_suite_case_with_extras(
                 // checks `required_termination_code_string`
                 // (`star/job/run_star_support.f90:828-842`).
                 let stage_term_ok = o.forced_stop
-                    || termination_code_string_okay(
+                    || termination_code_string_okay_opt(
                         &model.job.required_termination_code_string,
-                        &rep.termination_code,
+                        rep.termination_code_opt(),
                     );
                 if !stage_term_ok {
                     all_required_terminations_ok = false;
@@ -364,9 +364,10 @@ pub fn run_test_suite_case_with_extras(
                     InitModelOutcome::Model(m) => *m,
                     InitModelOutcome::Terminate(reason) => {
                         terminated_in_init = true;
-                        if !termination_code_string_okay(
+                        let has_code = !reason.trim().is_empty();
+                        if !termination_code_string_okay_opt(
                             &bundle.job.required_termination_code_string,
-                            &reason,
+                            has_code.then_some(reason.as_str()),
                         ) {
                             all_required_terminations_ok = false;
                         }
@@ -376,6 +377,7 @@ pub fn run_test_suite_case_with_extras(
                             total_newton_iterations: 0,
                             total_retries: 0,
                             termination_code: reason,
+                            has_termination_code: has_code,
                             runtime_sec: t0.elapsed().as_secs_f64(),
                             final_history: HistoryRow::default(),
                             history_rows: Vec::new(),
@@ -408,9 +410,9 @@ pub fn run_test_suite_case_with_extras(
                 let stage_abnormal = model.aux.step_hist.result_reason
                     != crate::state::aux_hooks::ResultReason::Normal;
                 abnormal_termination = stage_abnormal;
-                let stage_term_ok = termination_code_string_okay(
+                let stage_term_ok = termination_code_string_okay_opt(
                     &model.job.required_termination_code_string,
-                    &rep.termination_code,
+                    rep.termination_code_opt(),
                 );
                 if !stage_term_ok {
                     all_required_terminations_ok = false;
@@ -484,8 +486,10 @@ pub fn run_test_suite_case_with_extras(
         || String::from("no_stages_executed"),
         |s| s.termination_code.clone(),
     );
+    let last_has_code =
+        stage_reports.last().is_some_and(|s| s.has_termination_code);
     let reached_terminal_stop = (last_stage_terminated_by_extras
-        || !termination_code.is_empty())
+        || last_has_code)
         && termination_code != "max_steps_cap"
         && termination_code != "no_stages_executed"
         && !abnormal_termination;

@@ -271,15 +271,16 @@ impl GyreMesa {
         user_sub: &mut dyn FnMut(&Mode<'_>) -> Result<i32, GyreError>,
         tap: &mut dyn GyreTap,
     ) -> Result<(), GyreError> {
+        // gyre_mesa_m.fypp:280 then :284: the model assertion comes first
+        let ml = self
+            .model
+            .as_ref()
+            .ok_or(GyreError::Assert("No model provided"))?;
         if self.constants.gyre_dir.is_empty() {
             return Err(GyreError::Assert(
                 "The GYRE_DIR environment variable is not set",
             ));
         }
-        let ml = self
-            .model
-            .as_ref()
-            .ok_or(GyreError::Assert("no model has been set"))?;
         let k = &self.constants;
         let pars = &self.pars;
         for (i, md_p) in pars.mode.iter().enumerate() {

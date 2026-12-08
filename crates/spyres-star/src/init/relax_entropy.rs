@@ -11,6 +11,7 @@
 //! mixing and diffusion off, so the entropy profile approaches the target on
 //! the timescale $\tau$ (`timescale_for_relax_entropy`).
 
+use spyres_autodiff::f_min_mesa;
 use spyres_const::SECYER;
 use spyres_interp1d::{interp_pm, interp_values, CubicCoeffs};
 
@@ -68,6 +69,13 @@ impl RelaxEntropyTarget {
     ) -> Result<Vec<f64>, StarError> {
         let nz = model.nz;
         let dq = &model.dq;
+        if nz == 0 || dq.len() < nz {
+            return Err(StarError::InvalidInput(format!(
+                "relax_entropy: dq length {} < nz {} (star/private/relax.f90:899,935; #169, #1433)",
+                dq.len(),
+                nz
+            )));
+        }
         let mut xq = Vec::with_capacity(nz);
         // `xq(1) = dq(1)/2`, `xq(k) = xq(k-1) + (dq(k) + dq(k-1))/2`
         // (`relax.f90:927-930`).
@@ -98,8 +106,23 @@ impl RelaxEntropyTarget {
         let vals = self.at_cell_centers(model)?;
         let timescale = model.job.timescale_for_relax_entropy;
         let nz = model.nz;
+        if model.ln_s.len() < nz || model.ln_e.len() < nz {
+            return Err(StarError::InvalidInput(format!(
+                "entropy_relax_other_energy: short lnS ({}) / lnE ({}) for nz={} \
+                 (star/private/relax.f90:941-944; #169, #1433)",
+                model.ln_s.len(),
+                model.ln_e.len(),
+                nz
+            )));
+        }
         if model.aux.extra_heat.len() != nz {
             model.aux.extra_heat.resize(nz, 0.0);
+        }
+        if model.aux.d_extra_heat_dlnd.len() != nz {
+            model.aux.d_extra_heat_dlnd.resize(nz, 0.0);
+        }
+        if model.aux.d_extra_heat_dlnt.len() != nz {
+            model.aux.d_extra_heat_dlnt.resize(nz, 0.0);
         }
         model.aux.d_extra_heat_dlnd.fill(0.0);
         model.aux.d_extra_heat_dlnt.fill(0.0);
@@ -267,7 +290,8 @@ pub(crate) fn do_relax_entropy(
     let max_years_for_timestep = c.max_years_for_timestep;
     let max_dt = model.job.max_dt_for_relax_entropy;
     c.max_years_for_timestep = max_dt;
-    model.dt_next = model.dt_next.min(max_dt * SECYER);
+    // `star/make/relax.o:0x11a65`: `minsd %xmm2[dt_next], %xmm0[max_dt*secyer]`.
+    model.dt_next = f_min_mesa(max_dt * SECYER, model.dt_next);
     let use_other_energy = c.use_other_energy;
     c.use_other_energy = true;
     // `s% other_energy => entropy_relax_other_energy`

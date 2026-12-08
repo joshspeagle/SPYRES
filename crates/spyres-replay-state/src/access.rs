@@ -7,6 +7,17 @@ use spyres_star::state::star_ad::{
     StarAdExt, StarAdOrder1, I_LND_00, I_LNT_00, MESA_LANE, NUM_STAR_AD_VARS,
 };
 
+/// Prefix of a setter error for an integer the Rust type cannot hold (out
+/// of range, or not a code the Rust enum has): the one setter error the
+/// replay may read as a value MESA had not set before the call.
+pub const NOT_REPRESENTABLE: &str = "not representable: ";
+
+/// Whether a setter error is [`NOT_REPRESENTABLE`].
+#[must_use]
+pub fn is_not_representable(e: &str) -> bool {
+    e.starts_with(NOT_REPRESENTABLE)
+}
+
 /// The real held by `v`.
 ///
 /// # Errors
@@ -35,6 +46,31 @@ pub fn set_cell(vec: &mut [f64], k: usize, v: &Value) -> Result<(), String> {
     *vec.get_mut(k)
         .ok_or_else(|| format!("cell {k} outside length {n}"))? = x;
     Ok(())
+}
+
+/// Sets `vec[k]` of an integer column.
+///
+/// # Errors
+/// Returns a message for a non-integer value or an index out of range, or
+/// a [`NOT_REPRESENTABLE`] one for an integer an `i32` cannot hold.
+pub fn set_cell_int(
+    vec: &mut [i32],
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let n = vec.len();
+    set_int(
+        vec.get_mut(k)
+            .ok_or_else(|| format!("cell {k} outside length {n}"))?,
+        v,
+    )
+}
+
+/// `vec[k]` of an integer column, or [`Value::Missing`] when out of range.
+#[must_use]
+pub fn get_cell_int(vec: &[i32], k: usize) -> Value {
+    vec.get(k)
+        .map_or(Value::Missing, |x| Value::Int(i64::from(*x)))
 }
 
 /// `vec[k]`, or [`Value::Missing`] when out of range.
@@ -190,16 +226,97 @@ pub fn get_cell_bool(vec: &[bool], k: usize) -> Value {
 /// Sets an integer scalar of any width.
 ///
 /// # Errors
-/// Returns a message for a non-integer value or one the type cannot hold.
+/// Returns a message for a non-integer value, or a [`NOT_REPRESENTABLE`]
+/// one for an integer the type cannot hold.
 pub fn set_int<T: TryFrom<i64>>(x: &mut T, v: &Value) -> Result<(), String> {
     match v {
         Value::Int(i) => {
             *x = T::try_from(*i)
-                .map_err(|_| format!("integer {i} does not fit"))?;
+                .map_err(|_| format!("{NOT_REPRESENTABLE}integer {i}"))?;
             Ok(())
         }
         other => Err(format!("expected an integer, found {other:?}")),
     }
+}
+
+/// Sets a 0-based SPYRES variable or equation slot from MESA's 1-based
+/// index (`VarLayout` slots are 0-based, MESA's `i_*` 1-based).
+///
+/// # Errors
+/// Returns a message for a non-integer value or an index below 1.
+pub fn set_index(x: &mut usize, v: &Value) -> Result<(), String> {
+    match v {
+        Value::Int(i) => {
+            *x = usize::try_from(*i)
+                .ok()
+                .and_then(|i| i.checked_sub(1))
+                .ok_or_else(|| format!("index {i} is not a 1-based slot"))?;
+            Ok(())
+        }
+        other => Err(format!("expected an integer, found {other:?}")),
+    }
+}
+
+/// Sets SPYRES's momentum-equation slot from MESA's `i_dv_dt`. With
+/// `u_flag` MESA keeps the momentum equation in `i_du_dt` and stores `0`
+/// in `i_dv_dt` (`star/private/alloc.f90:2372-2386`), while SPYRES keeps it
+/// in `i_dv_dt` either way: a `0` leaves the slot alone (the binding's
+/// layout check compares `i_du_dt` with it).
+///
+/// # Errors
+/// Returns a message for a non-integer value or a negative index.
+pub fn set_dv_dt_index(x: &mut usize, v: &Value) -> Result<(), String> {
+    if matches!(v, Value::Int(0)) {
+        return Ok(());
+    }
+    set_index(x, v)
+}
+
+/// MESA's `i_dv_dt` for SPYRES's momentum-equation slot `x`: `0` with
+/// `u_flag` (`u_flag` is `i_u` holding a slot), else the 1-based slot.
+#[must_use]
+pub fn get_dv_dt_index(x: usize, i_u: Option<usize>) -> Value {
+    if i_u.is_some() {
+        Value::Int(0)
+    } else {
+        get_index(x)
+    }
+}
+
+/// A 0-based SPYRES slot as MESA's 1-based index.
+#[must_use]
+pub fn get_index(x: usize) -> Value {
+    Value::Int(to_i64(x).saturating_add(1))
+}
+
+/// Sets cell `k` of a `MixingType` column from MESA's integer code
+/// (`const_def.f90` `no_mixing` = 0, ...).
+///
+/// # Errors
+/// Returns a message for a non-integer value or a cell beyond the column,
+/// or a [`NOT_REPRESENTABLE`] one for a code `MixingType` does not have.
+pub fn set_mixing_code(
+    vec: &mut [spyres_turb::MixingType],
+    k: usize,
+    v: &Value,
+) -> Result<(), String> {
+    let Value::Int(code) = v else {
+        return Err(format!("expected an integer, found {v:?}"));
+    };
+    let t = i32::try_from(*code)
+        .ok()
+        .and_then(spyres_turb::MixingType::from_code)
+        .ok_or_else(|| format!("{NOT_REPRESENTABLE}mixing type {code}"))?;
+    *vec.get_mut(k)
+        .ok_or_else(|| format!("cell {k} beyond the column"))? = t;
+    Ok(())
+}
+
+/// Cell `k` of a `MixingType` column as MESA's integer code.
+#[must_use]
+pub fn get_mixing_code(vec: &[spyres_turb::MixingType], k: usize) -> Value {
+    vec.get(k)
+        .map_or(Value::Missing, |t| Value::Int(i64::from(t.code())))
 }
 
 /// Visitor of auto-diff storage: path, element, value and lanes.

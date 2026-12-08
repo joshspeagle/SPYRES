@@ -295,7 +295,39 @@ def _check_eval_ionization(
         _mark_case(consumed, err_out, cid)
 
 
-def _check_chi_and_fe56(rows: list[_OracleRow], consumed: list[bool]) -> None:
+def _hint_matters(xs: np.ndarray, xq: float, is_uniform: bool) -> bool:
+    if is_uniform:
+        return False
+    return bool(np.isnan(xq) or np.any(xs[1:-1] == xq))
+
+
+def _fe56_knot_row_indices(rows: list[_OracleRow]) -> set[int]:
+    fe_load = _group_by_case(rows, "FE56_LOAD")["builtin"]
+    lne_arr, lt_arr, _ = _rust.py_ion_fe56_he4_grid()
+    lne_np = np.asarray(lne_arr, dtype=np.float64)
+    lt_np = np.asarray(lt_arr, dtype=np.float64)
+    ilinx = fe_load["ny"].ierr == 1
+    iliny = fe_load["iliny"].ierr == 1
+    fe_in = _group_by_case(rows, "FE56_IN")
+    fe_out = _group_by_case(rows, "FE56_OUT")
+    knot_idxs: set[int] = set()
+    for cid, inp in fe_in.items():
+        lne = _row_f64(inp["log10_ne"])
+        lt = _row_f64(inp["log10_t"])
+        if _hint_matters(lne_np, lne, ilinx) or _hint_matters(lt_np, lt, iliny):
+            for r in inp.values():
+                knot_idxs.add(r.idx)
+            for r in fe_out[cid].values():
+                knot_idxs.add(r.idx)
+    return knot_idxs
+
+
+def _check_chi_and_fe56(
+    rows: list[_OracleRow],
+    consumed: list[bool],
+    *,
+    knot_rows: bool = False,
+) -> None:
     ci_in = _group_by_case(rows, "CHI_INFO_IN")
     ci_out = _group_by_case(rows, "CHI_INFO_OUT")
     for cid, inp in ci_in.items():
@@ -360,9 +392,13 @@ def _check_chi_and_fe56(rows: list[_OracleRow], consumed: list[bool]) -> None:
         _mark_case(consumed, ce_in, cid)
         _mark_case(consumed, ce_out, cid)
 
+    knot_idxs = _fe56_knot_row_indices(rows)
     fe_in = _group_by_case(rows, "FE56_IN")
     fe_out = _group_by_case(rows, "FE56_OUT")
     for cid, inp in fe_in.items():
+        is_knot = any(r.idx in knot_idxs for r in inp.values())
+        if is_knot != knot_rows:
+            continue
         lne = _row_f64(inp["log10_ne"])
         lt = _row_f64(inp["log10_t"])
         out = fe_out[cid]
@@ -388,17 +424,20 @@ def _check_chi_and_fe56(rows: list[_OracleRow], consumed: list[bool]) -> None:
 
 
 def test_mesa_26_4_1_ionization_oracles_uint64_parity() -> None:
-    """Assert 100% oracle TSV consumption and exact uint64 bits in Python."""
+    """Assert non-knot oracle TSV consumption and exact uint64 bits."""
     rows = _load_oracle_rows()
     consumed = [False] * len(rows)
+    knot_idxs = _fe56_knot_row_indices(rows)
+    assert knot_idxs, "expected at least one FE56 interior-knot row"
 
     with spyres.numerics_mode_context("strict"):
         _check_grid_and_fe56_load(rows, consumed)
         _check_eval_ionization(rows, consumed)
-        _check_chi_and_fe56(rows, consumed)
+        _check_chi_and_fe56(rows, consumed, knot_rows=False)
 
         rust_src = _RUST_ORACLE_RS.read_text(encoding="utf-8")
-        assert "unconsumed.is_empty()" in rust_src
+        assert "expected_unconsumed" in rust_src
+        assert "unconsumed.len()," in rust_src
         for kind in _RUST_ONLY_KINDS:
             assert f'"{kind}"' in rust_src, (
                 f"Rust oracle harness must explicitly handle {kind}"
@@ -409,9 +448,25 @@ def test_mesa_26_4_1_ionization_oracles_uint64_parity() -> None:
                 # 0 ULP in crates/spyres-ionization/tests/ionization/.
                 consumed[r.idx] = True
 
-    unconsumed = [
-        f"{r.kind} {r.case_id} {r.slot}"
-        for r, ok in zip(rows, consumed, strict=True)
-        if not ok
-    ]
-    assert not unconsumed, f"Unconsumed oracle rows: {unconsumed[:10]}"
+    unconsumed_idxs = {
+        r.idx for r, ok in zip(rows, consumed, strict=True) if not ok
+    }
+    assert unconsumed_idxs == knot_idxs, (
+        "Non-knot/knot partition mismatch on ionization oracle TSV"
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "#1410: MESA reads an unset hint at exact interior knots; result "
+        "depends on stack residue (interp_2d_lib_db.f90:165, bicub_db.f:2140,"
+        "2160). Companion test runs all other oracle rows."
+    ),
+)
+def test_mesa_26_4_1_ionization_oracles_interior_knot_rows() -> None:
+    """Verify FE56 interior-knot rows fail closed until #1410 resolves."""
+    rows = _load_oracle_rows()
+    consumed = [False] * len(rows)
+    with spyres.numerics_mode_context("strict"):
+        _check_chi_and_fe56(rows, consumed, knot_rows=True)

@@ -891,3 +891,56 @@ def test_gate_accepts_real_case_report_payload_with_ci_flags(
         )
         == 0
     )
+
+
+def test_issue_states_read_known_gaps_issues_and_missing_issue_still_fails(
+    tmp_path: pathlib.Path,
+) -> None:
+    """An issue only in `known_gaps_issues` resolves; an absent one fails."""
+    repo = _write_fake_repo(tmp_path, issue_states={161: "open"})
+    snap_path = repo / gap_markers.DEFAULT_GITHUB_SNAPSHOT_REL
+    snap = json.loads(snap_path.read_text(encoding="utf-8"))
+    # 153 is cited by the ledger but is in no tracker list.
+    assert 153 not in gap_markers.load_issue_states(repo)
+    res_absent = known_gaps_gate.verify_known_gaps_gate(repo)
+    assert not res_absent.ok
+
+    snap["known_gaps_issues"] = [{"number": 153, "state": "open"}]
+    snap_path.write_text(json.dumps(snap), encoding="utf-8")
+    assert gap_markers.load_issue_states(repo)[153] == "open"
+    assert known_gaps_gate.verify_known_gaps_gate(repo).ok
+
+    snap["known_gaps_issues"] = [{"number": 153, "state": "closed"}]
+    snap_path.write_text(json.dumps(snap), encoding="utf-8")
+    res_closed = known_gaps_gate.verify_known_gaps_gate(repo)
+    assert not res_closed.ok
+    assert len(res_closed.closed_issue_violations) == 1
+
+
+def _snapshot_with(repo: pathlib.Path, **extra: object) -> None:
+    path = repo / gap_markers.DEFAULT_GITHUB_SNAPSHOT_REL
+    snap = json.loads(path.read_text(encoding="utf-8"))
+    snap.update(extra)
+    path.write_text(json.dumps(snap), encoding="utf-8")
+
+
+def test_issue_states_reject_conflicting_states_and_malformed_entries(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Two states for one issue and malformed lists raise clear errors."""
+    repo = _write_fake_repo(tmp_path, issue_states={161: "open", 153: "open"})
+    _snapshot_with(repo, known_gaps_issues=[{"number": 161, "state": "closed"}])
+    with pytest.raises(ValueError, match="#161 two states"):
+        gap_markers.load_issue_states(repo)
+    for bad, text in (
+        (None, "must be a list"),
+        ({"number": 1}, "must be a list"),
+        ([{"number": 153}], "must be a list"),
+        ([{"number": "153", "state": "open"}], "not an integer"),
+        ([{"number": 153.9, "state": "open"}], "not an integer"),
+        ([{"number": True, "state": "open"}], "not an integer"),
+        ([{"number": 153, "state": None}], "not a string"),
+    ):
+        _snapshot_with(repo, known_gaps_issues=bad)
+        with pytest.raises(ValueError, match=text):
+            gap_markers.load_issue_states(repo)

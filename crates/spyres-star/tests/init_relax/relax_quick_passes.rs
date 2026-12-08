@@ -586,6 +586,116 @@ fn test_extras_empty_termination_code_passes_and_saves_models() {
     assert_eq!(mis_rep.termination_code, "extras_check_model");
 }
 
+#[test]
+fn test_extras_blank_runtime_termination_code_is_distinct_from_unset() {
+    struct BlankCodeExtras;
+    impl StarExtras for BlankCodeExtras {
+        fn extras_finish_step(
+            &mut self,
+            _m: &mut StarModel,
+        ) -> ExtrasDirective {
+            ExtrasDirective::TerminateBlank
+        }
+    }
+
+    // With only slot 1 set, slots 2..=9 remain blank so Fortran `==` matches
+    // blank `termination_code_str` (`star/job/run_star_support.f90:836-840`).
+    let dir_partial = std::env::temp_dir().join(format!(
+        "spyres_blank_term_code_partial_{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir_partial);
+    fs::create_dir_all(&dir_partial).expect("create temp dir");
+    fs::write(
+        dir_partial.join("inlist"),
+        "&star_job\n\
+           required_termination_code_string(1) = 'max_age'\n\
+         /\n\
+         &kap\n\
+           zbase = 0.02d0\n\
+         /\n\
+         &controls\n\
+           initial_mass = 1.0d0\n\
+           max_model_number = 5\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let mut extras_partial = BlankCodeExtras;
+    let rep_partial =
+        spyres_star::inlist::runner::run_test_suite_case_with_extras(
+            &dir_partial,
+            false,
+            None,
+            false,
+            spyres_star::inlist::runner::StarLogsOptions::default(),
+            spyres_star::InlistLoadOptions::default(),
+            &mut extras_partial,
+        )
+        .expect("blank runtime termination code runs stage");
+    assert!(
+        rep_partial.passed,
+        "blank t_xtra code matches blank slots 2..=9: {rep_partial:?}"
+    );
+    assert_eq!(rep_partial.termination_code, "");
+    assert!(rep_partial.stages[0].has_termination_code);
+    let _ = fs::remove_dir_all(&dir_partial);
+
+    // When all 9 slots are non-blank, blank `termination_code_str` (unlike
+    // unset `s% termination_code == 0`) fails and withholds `save_model_when_terminate`.
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_blank_term_code_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let mut all9 = String::new();
+    for i in 1..=9 {
+        use std::fmt::Write as _;
+        let _ = writeln!(
+            all9,
+            "  required_termination_code_string({i}) = 'max_age'"
+        );
+    }
+    fs::write(
+        dir.join("inlist"),
+        format!(
+            "&star_job\n\
+             {all9}\
+               save_model_when_terminate = .true.\n\
+               save_model_filename = 'blank_end.mod'\n\
+             /\n\
+             &kap\n\
+               zbase = 0.02d0\n\
+             /\n\
+             &controls\n\
+               initial_mass = 1.0d0\n\
+               max_model_number = 5\n\
+             /\n"
+        ),
+    )
+    .expect("write inlist");
+    let mut extras = BlankCodeExtras;
+    let rep = spyres_star::inlist::runner::run_test_suite_case_with_extras(
+        &dir,
+        false,
+        None,
+        false,
+        spyres_star::inlist::runner::StarLogsOptions::default(),
+        spyres_star::InlistLoadOptions::default(),
+        &mut extras,
+    )
+    .expect("blank runtime termination code runs stage");
+    assert!(
+        !rep.passed,
+        "blank t_xtra code must not pass when all 9 slots are non-blank: {rep:?}"
+    );
+    assert_eq!(rep.termination_code, "");
+    assert!(rep.stages[0].has_termination_code);
+    assert!(
+        !dir.join("blank_end.mod").exists(),
+        "save_model_when_terminate must be withheld on blank t_xtra mismatch"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// Regression check confirming `AtmTTauOpacity::Varying` surface BC
 /// (`hydro_brunt_surf.rs:557` `log10(pgas) * LN10`) evaluates cleanly.
 #[test]

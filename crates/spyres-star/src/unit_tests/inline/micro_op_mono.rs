@@ -156,32 +156,13 @@ fn mombarg_outside_3p5_to_8_is_an_explicit_error() {
     );
 }
 
-/// `kap_fracs` that `get_kap` left unset at beta = 1 make any
-/// `kap_frac_*` output column an explicit error (#907); other columns and
-/// cells with set fractions are unaffected.
+/// `kap_fracs` that `get_kap` leaves unset at beta = 1 are the unset local,
+/// `7FF4000000000000` (#907, #1491).
 #[test]
-fn unset_kap_fracs_error_only_where_an_output_column_reads_them() {
-    let mut model = StarModel::new(
-        3,
-        vec![1],
-        crate::StarJobControls::default(),
-        crate::StarControls::default(),
-    );
-    model.aux.kap_frac[0] = [0.0, 1.0, 0.0, 0.0];
-    model.aux.kap_frac[1] = kap_fracs_unset();
-    for name in KAP_FRAC_COLUMNS {
-        check_kap_frac_column(name, &model, 0).unwrap();
-        let err = check_kap_frac_column(name, &model, 1)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("#907"), "{err}");
-        assert!(err.contains(name), "{err}");
-    }
-    check_kap_frac_column("opacity", &model, 1).unwrap();
-    check_kap_frac_column("logT", &model, 1).unwrap();
-    // A NaN that is not the marker is not taken for it.
-    assert!(!is_kap_frac_unset(f64::NAN));
-    assert!(kap_fracs_unset().iter().all(|&x| is_kap_frac_unset(x)));
+fn unset_kap_fracs_are_the_snan_local() {
+    assert!(kap_fracs_unset()
+        .iter()
+        .all(|x| x.to_bits() == 0x7FF4_0000_0000_0000));
 }
 
 #[test]
@@ -340,4 +321,137 @@ fn unknown_op_mono_method_skips_inactive_paths_and_errors_at_dispatch() {
         grad_err.contains("Invalid argument for op_mono_method."),
         "{grad_err}"
     );
+}
+
+#[test]
+fn cache_filename_bypasses_missing_data_path_and_surfaces_loader_errors() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_op_mono_cache_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    // Missing cache + blank data path errors loudly naming both controls.
+    let missing_cache = dir.join("missing.cache");
+    let c_missing = OpMonoControls {
+        op_mono_data_path: String::new(),
+        op_mono_data_cache_filename: missing_cache
+            .to_string_lossy()
+            .into_owned(),
+        ..OpMonoControls::default()
+    };
+    let msg_missing = load_op_mono_data(&c_missing, "site")
+        .map(|_| ())
+        .unwrap_err()
+        .to_string();
+    assert!(msg_missing.contains("op_mono_data_path"), "{msg_missing}");
+    assert!(
+        msg_missing.contains("op_mono_data_cache_filename"),
+        "{msg_missing}"
+    );
+    assert!(
+        !msg_missing.contains("does not read the cache"),
+        "{msg_missing}"
+    );
+
+    // Existing unreadable/corrupt cache bypasses blank `op_mono_data_path`
+    // and fails loudly inside `load_op_mono_data_with_cache` (`#1207`).
+    let bad_cache = dir.join("corrupt.cache");
+    std::fs::write(&bad_cache, b"bad_cache_bytes").unwrap();
+    let c_corrupt = OpMonoControls {
+        op_mono_data_path: String::new(),
+        op_mono_data_cache_filename: bad_cache.to_string_lossy().into_owned(),
+        ..OpMonoControls::default()
+    };
+    let msg_corrupt = load_op_mono_data(&c_corrupt, "site")
+        .map(|_| ())
+        .unwrap_err()
+        .to_string();
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(msg_corrupt.contains("load_op_mono_data"), "{msg_corrupt}");
+    assert!(
+        !msg_corrupt.contains("op_mono_data_path is blank"),
+        "{msg_corrupt}"
+    );
+}
+
+/// A failed OP call leaves `kap_op` at the `-finit-real=snan` value: with
+/// `ierr /= 0` the fraction is zeroed and `is_bad(kap_op)` gives a retry
+/// (`star/private/kap_support.f90:447-461`, #906, #1491); with `ierr == 0` and a fraction
+/// of 1 `get_kap` copies the unset local out unchanged (`:453-456`).
+#[test]
+fn unset_kap_op_retries_or_is_copied_with_exact_bits() {
+    let unset = f64::from_bits(0x7FF4_0000_0000_0000);
+    let beta = |v: f64| Ad2::constant(v);
+    let fail = op_mono_tail(3, 6.0, -5.0, beta(0.5), 1, unset, unset, unset);
+    assert!(matches!(fail, Err(StarError::MicrophysicsError(_))));
+    let fail = op_mono_tail(3, 6.0, -5.0, beta(1.0), 7, unset, unset, unset);
+    assert!(matches!(fail, Err(StarError::MicrophysicsError(_))));
+    match op_mono_tail(3, 6.0, -5.0, beta(1.0), 0, unset, unset, unset) {
+        Ok(OpMonoKap::OpMono {
+            kap,
+            dlnkap_dlnd,
+            dlnkap_dlnt,
+        }) => {
+            for v in [kap, dlnkap_dlnd, dlnkap_dlnt] {
+                assert_eq!(v.to_bits(), 0x7FF4_0000_0000_0000);
+            }
+        }
+        other => panic!("expected the copied OP mono triple, got {other:?}"),
+    }
+}
+
+/// The mombarg failure arm of `get_kap` retries for every blend fraction and
+/// never reads a value other than `7FF4000000000000` for `kap_op`: with any
+/// other unset value (1.0, say) `ierr /= 0` would zero `beta` and the
+/// standard opacity would be returned instead (`star/private/kap_support.f90:446-466`,
+/// #1491).
+#[test]
+fn mombarg_failure_arm_retries_for_every_blend_fraction() {
+    for b in [0.25, 0.5, 1.0] {
+        for ierr in [1, 7, -1] {
+            let r = mombarg_ierr_retry(3, 6.0, -5.0, Ad2::constant(b), ierr);
+            assert!(
+                matches!(r, Err(StarError::MicrophysicsError(_))),
+                "beta {b} ierr {ierr}: {r:?}"
+            );
+        }
+    }
+}
+
+/// `get_kap`'s dispatch of a failed `call_compute_kappa_mombarg`: the
+/// `#906` error of a failed `compute_kappa` stays an explicit error, and the
+/// `ierr` of `compute_kappa_fast` (`1`) or of the electron conduction (`-1`)
+/// is a retry (`star/private/kap_support.f90:446-466`, #906, #1491).
+#[test]
+fn mombarg_compute_failure_errors_and_other_ierr_retries() {
+    let beta = Ad2::constant(0.5);
+    let r = mombarg_failure(
+        3,
+        6.0,
+        -5.0,
+        beta,
+        OpMonoError::Unset(String::from(
+            "call_compute_kappa_mombarg (kap/public/kap_lib.f90:818-826) \
+             at k = 3: compute_kappa returned ierr = 1 (#906)",
+        )),
+    );
+    match r {
+        Err(StarError::InvalidInput(msg)) => {
+            assert!(msg.contains("#906"), "{msg}");
+        }
+        other => panic!("expected the #906 error, got {other:?}"),
+    }
+    for ierr in [1, -1] {
+        let r = mombarg_failure(
+            3,
+            6.0,
+            -5.0,
+            beta,
+            OpMonoError::Ierr(ierr, String::from("fast branch or conduction")),
+        );
+        assert!(
+            matches!(r, Err(StarError::MicrophysicsError(_))),
+            "ierr {ierr}: {r:?}"
+        );
+    }
 }

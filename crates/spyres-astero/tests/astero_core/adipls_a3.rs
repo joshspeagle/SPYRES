@@ -128,8 +128,41 @@ fn test_adipls_init_validation_and_redistrb_startup_parsing() {
 
     // Standard init succeeds and parses adipls.c.pruned.in without redistrb.
     let driver = AsteroAdipls::init(&dir.path, &ctrl).expect("init adipls");
-    assert!((driver.input().cst.cgrav - 6.67430e-8).abs() <= 1.0e-20);
+    assert_eq!(driver.input().cst.cgrav.to_bits(), 6.67430e-8_f64.to_bits());
     assert!(driver.redistrb_input().is_none());
+
+    // One solver per case directory for a run (upstream's `setup_adipls`
+    // runs once, `astero_run_support.f90:120`): the next model's driver gets
+    // the same solver and so its `save`d state.
+    let again = AsteroAdipls::init(&dir.path, &ctrl).expect("init again");
+    assert!(std::ptr::eq(driver.solver(), again.solver()));
+    // A changed file inside the run is not read: the second parameter read is
+    // skipped upstream (`adipls.c.d.f:489`), so input and state stay.
+    dir.write_file(
+        "adipls.c.pruned.in",
+        &ADIPLS_PRUNED_IN.replace("6.67430e-8", "6.67430e-9"),
+    );
+    let reread = AsteroAdipls::init(&dir.path, &ctrl).expect("init reread");
+    assert!(std::ptr::eq(driver.solver(), reread.solver()));
+    assert_eq!(reread.input().cst.cgrav.to_bits(), 6.67430e-8_f64.to_bits());
+    assert_eq!(
+        reread.controls().cadr_param.to_array(),
+        driver.controls().cadr_param.to_array()
+    );
+    // A new run (a new process upstream) reads the file and starts fresh.
+    AsteroAdipls::begin_run(&dir.path);
+    let next_run = AsteroAdipls::init(&dir.path, &ctrl).expect("init next run");
+    assert!(!std::ptr::eq(driver.solver(), next_run.solver()));
+    assert_eq!(
+        next_run.input().cst.cgrav.to_bits(),
+        6.67430e-9_f64.to_bits()
+    );
+    // Within the new run the solver is shared again, and a second run of
+    // the same file starts from fresh state (not the first run's).
+    let same_run = AsteroAdipls::init(&dir.path, &ctrl).expect("init same run");
+    assert!(std::ptr::eq(next_run.solver(), same_run.solver()));
+    dir.write_file("adipls.c.pruned.in", ADIPLS_PRUNED_IN);
+    AsteroAdipls::begin_run(&dir.path);
 
     // Startup with do_redistribute_mesh = true requires redistrb.c.pruned.in.
     assert!(matches!(
@@ -619,4 +652,171 @@ fn test_adipls_get_one_el_info_requires_cache_and_reads_cached_r_rsun() {
     for (a, b) in modes_after.iter().zip(modes_before.iter()) {
         assert_eq!(a.cyclic_freq.to_bits(), b.cyclic_freq.to_bits());
     }
+}
+
+#[test]
+fn test_run_adipls_set_controls_unconditional_save_targets_and_mode_hook() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+
+    static HOOK_COUNT: AtomicUsize = AtomicUsize::new(0);
+    static HOOK_FAIL: AtomicBool = AtomicBool::new(false);
+
+    #[allow(clippy::too_many_arguments)]
+    fn mode_info_cb(
+        _el: i32,
+        _order: i32,
+        _em: i32,
+        _freq: f64,
+        _inertia: f64,
+        _x: &[f64],
+        _y: &[f64],
+        _nn: usize,
+        _iy: usize,
+    ) -> Result<(), StarError> {
+        HOOK_COUNT.fetch_add(1, Ordering::Relaxed);
+        if HOOK_FAIL.load(Ordering::Relaxed) {
+            Err(StarError::InvalidInput(String::from("mode info abort")))
+        } else {
+            Ok(())
+        }
+    }
+
+    let dir = TempCaseDir::new("run_adipls_hooks");
+    dir.write_file("adipls.c.pruned.in", ADIPLS_PRUNED_IN);
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.oscillation_code = String::from("adipls");
+    ctrl.add_atmosphere = false;
+    ctrl.add_center_point = true;
+    ctrl.keep_surface_point = false;
+
+    let mut driver = AsteroAdipls::init(&dir.path, &ctrl).expect("init");
+    let mut model = load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            calculate_brunt_n2: true,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams");
+    set_hydro_vars(&mut model, false, true).expect("set_hydro_vars");
+    spyres_star::io::report::set_phot_info(&mut model);
+    model.model_number = 3;
+
+    // 1. `run_adipls(first_time=true)` resets cached model and returns empty.
+    driver
+        .store_model(&model, false, false)
+        .expect("store_model");
+    assert!(driver.stored_model().is_some());
+    let first = driver
+        .run_adipls(&model, true, false, true, false, false, false)
+        .expect("first_time run_adipls");
+    assert_eq!(first.len(), 0);
+    assert!(driver.stored_model().is_none());
+
+    // 2. `set_adipls_controls` + `run_adipls(first_time=false)` drives ADIPLS.
+    let r_cm = RSUN * eval_photosphere_info(&model).r_rsun;
+    let m_g = model.m_grav[0];
+    let sig_fac =
+        spyres_adipls::sig_fac_adipls_support(r_cm, STANDARD_CGRAV, m_g);
+    let sig1 = spyres_adipls::sig_from_nu_uhz(sig_fac, 1000.0);
+    let sig2 = spyres_adipls::sig_from_nu_uhz(sig_fac, 3500.0);
+    driver.set_adipls_controls(
+        0, 0, 0.0, 1.0, 1, 80, sig1, sig2, 0.01, 2, 0, 0, 0, 0,
+    );
+    assert_eq!(driver.controls().cadi_param.iscan, 80);
+
+    HOOK_COUNT.store(0, Ordering::Relaxed);
+    HOOK_FAIL.store(false, Ordering::Relaxed);
+    driver.set_other_adipls_mode_info(true, Some(mode_info_cb));
+    let sol_modes = driver
+        .run_adipls(&model, false, true, true, false, false, false)
+        .expect("run_adipls solver");
+    assert_ne!(sol_modes.len(), 0);
+    assert!(HOOK_COUNT.load(Ordering::Relaxed) >= sol_modes.len());
+
+    // 3. Hook error propagates cleanly.
+    HOOK_FAIL.store(true, Ordering::Relaxed);
+    let hook_err = driver
+        .run_adipls(&model, false, false, true, false, false, false)
+        .expect_err("hook error must propagate");
+    assert!(hook_err.to_string().contains("mode info abort"));
+    driver.set_other_adipls_mode_info(false, None);
+
+    // 4. `do_adipls_get_one_el_info_full` unconditionally overwrites save targets
+    // even with `save_mode_info = false`.
+    let target_order = sol_modes[0].order;
+    ctrl.save_mode_model_number = 3;
+    let mut driver2 = AsteroAdipls::init(&dir.path, &ctrl).expect("init 2");
+    let _ = driver2
+        .do_adipls_get_one_el_info_with_save(
+            &model,
+            0,
+            1000.0,
+            3500.0,
+            80,
+            r_cm,
+            STANDARD_CGRAV,
+            m_g,
+            135.0,
+            false,
+            false,
+            true,
+            false,
+            target_order,
+            "outputs/uncond_save.data",
+            0,
+            1.0,
+        )
+        .expect("unconditional save target overwrite");
+    assert!(dir.path.join("outputs/uncond_save.data").is_file());
+}
+
+/// The `handler:` section of a solver's debug text: the `save`d state of the
+/// post-processing routines (`varfrq`, `setssm`, `lir`, `varcon`).
+fn handler_saved_text(solver: &spyres_adipls::AdiplsSolver) -> String {
+    let text = format!("{solver:?}");
+    let start = text.find("handler: HandlerSaved").expect("handler section");
+    text[start..].to_string()
+}
+
+#[test]
+fn test_adipls_post_processing_state_is_carried_between_calls_and_reset_per_run(
+) {
+    let dir = TempCaseDir::new("carry");
+    dir.write_file("adipls.c.pruned.in", ADIPLS_PRUNED_IN);
+    let mut ctrl = AsteroSearchControls::default();
+    ctrl.oscillation_code = String::from("adipls");
+    ctrl.add_atmosphere = false;
+    ctrl.add_center_point = true;
+    ctrl.keep_surface_point = false;
+    let model = hydrated_solar_zams();
+
+    AsteroAdipls::begin_run(&dir.path);
+    let mut first = AsteroAdipls::init(&dir.path, &ctrl).expect("init");
+    let fresh = handler_saved_text(first.solver());
+    assert!(fresh.contains("varcon: None"), "{fresh}");
+    first
+        .get_one_el_info(&model, 0, 1000.0, 3500.0, 120, 135.0, true)
+        .expect("l=0 call");
+    // The production handler (`AdiplsModeSaveSigoutHandler`) hands the
+    // `varfrq` cache, `setssm` state and `varcon` back to the solver.
+    let after_first = handler_saved_text(first.solver());
+    assert_ne!(after_first, fresh);
+    assert!(after_first.contains("varcon: Some"), "{after_first}");
+
+    // The driver of the next model shares the solver and its state.
+    let mut second = AsteroAdipls::init(&dir.path, &ctrl).expect("init 2");
+    assert!(std::ptr::eq(first.solver(), second.solver()));
+    second
+        .get_one_el_info(&model, 0, 1000.0, 3500.0, 120, 135.0, true)
+        .expect("second call");
+    assert!(handler_saved_text(second.solver()).contains("varcon: Some"));
+
+    // A new run starts from fresh state, not from this run's.
+    AsteroAdipls::begin_run(&dir.path);
+    let third = AsteroAdipls::init(&dir.path, &ctrl).expect("init 3");
+    assert!(!std::ptr::eq(first.solver(), third.solver()));
+    assert_eq!(handler_saved_text(third.solver()), fresh);
+    AsteroAdipls::begin_run(&dir.path);
 }

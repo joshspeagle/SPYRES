@@ -35,10 +35,9 @@
     clippy::type_complexity
 )]
 
-use spyres_math::intrinsic_log10;
-
 use crate::error::AdiplsError;
 use crate::gensr::leqsd;
+use spyres_math::libm_log10;
 
 /// Single-precision `1.0e-10` promoted to double (`nrkm.d.f:743` and
 /// `nrkm.d.f:778`).
@@ -54,6 +53,10 @@ const PHI_LEN: usize = 10;
 pub struct NrkmState {
     /// Workspace size in use (`nrkwsp`, called `nnww` elsewhere). Zero means
     /// the size is not checked; `nrkm` then stores the size it needed.
+    /// Upstream tests `nrkwsp.gt.0` (`nrkm.d.f:368,547,612`), so a negative
+    /// value set through `nnww` is also "unset" there and is overwritten
+    /// with `nrkwsa`; `usize` cannot hold it, which is unobservable with the
+    /// default `nnww = 0`.
     pub nrkwsp: usize,
     /// Contraction-factor flag (`ncfac`); never set in ADIPLS, so zero.
     pub ncfac: i32,
@@ -272,18 +275,65 @@ pub fn nrkm(
     v: &mut [i64],
     state: &mut NrkmState,
 ) -> Result<(), AdiplsError> {
-    let lay = Lay::new(dims.ii, dims.kk, dims.nr, dims.ki);
-    let mut w = vec![0.0_f64; lay.lp];
-    let lp1 = lay.lp + 1;
+    let mut w = vec![0.0_f64; nrkme_workspace_len(&dims)];
     nrkme(
-        x, y, zk, ap, aq, rhs, bc, dims, ucy, ea, det, v, state, &mut w, lay,
-        lp1,
+        x, y, zk, ap, aq, rhs, bc, dims, ucy, ea, det, v, state, &mut w,
     )
 }
 
-/// Core of [`nrkm`] (`nrkme`, `adipls/adipack.c/adipls/nrkm.d.f:122-892`).
+/// Length of the workspace `w` that [`nrkme`] needs for `dims` (`lp - 1` of
+/// `adipls/adipack.c/adipls/nrkm.d.f:103`).
+#[must_use]
+pub fn nrkme_workspace_len(dims: &NrkmDims) -> usize {
+    Lay::new(dims.ii, dims.kk, dims.nr, dims.ki).lp
+}
+
+/// Core of [`nrkm`] (`nrkme`, `adipls/adipack.c/adipls/nrkm.d.f:122-892`),
+/// which `nrkm` calls after laying out its workspace `w` from `dims`
+/// (`nrkm.d.f:92-121`).
+///
+/// # Errors
+///
+/// As [`nrkm`], and [`AdiplsError::Solver`] when `w` is shorter than
+/// [`nrkme_workspace_len`].
 #[allow(clippy::too_many_arguments)]
-fn nrkme(
+pub fn nrkme(
+    x: &[f64],
+    y: &mut [f64],
+    zk: &mut [f64],
+    ap: &[f64],
+    aq: &[f64],
+    rhs: &mut NrkmRhs<'_>,
+    bc: &mut NrkmBc<'_>,
+    dims: NrkmDims,
+    ucy: f64,
+    ea: &mut [f64],
+    det: &mut f64,
+    v: &mut [i64],
+    st: &mut NrkmState,
+    w: &mut [f64],
+) -> Result<(), AdiplsError> {
+    let lay = Lay::new(dims.ii, dims.kk, dims.nr, dims.ki);
+    if w.len() < lay.lp {
+        return Err(AdiplsError::Solver {
+            routine: "nrkme",
+            message: format!(
+                "workspace of {} values is shorter than the {} the layout needs (nrkm.d.f:103)",
+                w.len(),
+                lay.lp
+            ),
+        });
+    }
+    let lp = lay.lp + 1;
+    nrkme_core(
+        x, y, zk, ap, aq, rhs, bc, dims, ucy, ea, det, v, st, w, lay, lp,
+    )
+}
+
+/// Body of [`nrkme`]; `lay`, `w` and `lp` are the layout, the workspace and
+/// its length plus one, as `nrkm` passes them.
+#[allow(clippy::too_many_arguments)]
+fn nrkme_core(
     x: &[f64],
     y: &mut [f64],
     zk: &mut [f64],
@@ -507,7 +557,7 @@ fn nrkme(
                 fail(v, st, ipn);
                 return Ok(());
             }
-            *det = intrinsic_log10(err);
+            *det = libm_log10(err);
         } else {
             *det = 0.0;
         }
@@ -678,7 +728,7 @@ fn nrkme(
                 st.lpmax = ipn;
                 return Ok(());
             }
-            *det += intrinsic_log10(err);
+            *det += libm_log10(err);
             // nrkm.d.f:537-547
             for nu in ka1..=ik1 {
                 for i in 1..=ii {
@@ -727,7 +777,7 @@ fn nrkme(
     }
     // nrkm.d.f:619-671
     if ka == ik {
-        *det += intrinsic_log10(err);
+        *det += libm_log10(err);
     } else {
         for i in 1..=ikmax2 {
             for j in 1..=ikmax2 {
@@ -792,7 +842,7 @@ fn nrkme(
             st.lpmax = ipn;
             return Ok(());
         }
-        *det += intrinsic_log10(err);
+        *det += libm_log10(err);
     }
     let gi = lay.gd(ik1, ik1);
     w[gi] = -1.0;

@@ -39,9 +39,11 @@
 
 pub mod history;
 pub mod inlist;
+pub mod other;
 pub mod physics;
 pub mod step;
 pub mod system;
+pub mod work;
 
 pub use history::columns::{
     default_binary_history_specs, parse_binary_history_columns,

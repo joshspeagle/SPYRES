@@ -6,6 +6,7 @@
 //! optically thick overflow, eccentric phase-integrated Ritter/Kolb overflow,
 //! and the Arras potential-expansion scheme (`binary/private/binary_mdot.f90`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{KERG, MP, ONE_THIRD, PI, STANDARD_CGRAV};
 use spyres_math::{exp, log10, pow, pow2, pow3, pow6};
 
@@ -74,7 +75,13 @@ fn ritter_mdot_thin_kernel(
     let hp = p_surf / (grav * rho_surf);
     let v_th = (KERG * t_surf / (MP * mu_surf)).sqrt();
     let q = m_accretor / m_donor;
-    let q1 = q.clamp(0.5, 10.0);
+    // `binary_mdot.o:0xa81..0xa85` (`maxsd %xmm3(q), %xmm0(0.5)` then `minsd 10.0, %xmm0`)
+    // vs `binary_mdot.o:0x21f3..0x2209` (`maxsd %xmm2(q), %xmm7(0.5)` then `minsd %xmm7, %xmm0(10.0)`).
+    let q1 = if eccentric_order {
+        f_min_mesa(f_max_mesa(0.5, q), 10.0)
+    } else {
+        f_min_mesa(10.0, f_max_mesa(0.5, q))
+    };
     let f1 = 1.23 + 0.5 * log10(q1);
     let c = 2.0 * PI / exp(0.5);
     let mdot0 = if eccentric_order {
@@ -89,7 +96,8 @@ fn ritter_mdot_thin_kernel(
             * f1
     };
 
-    let q2 = q.clamp(0.04, 20.0);
+    // `binary_mdot.o:0xbb5..0xbc0` & `0x2273..0x227b` (`maxsd 0.04, q` then `minsd 20.0, ...`).
+    let q2 = f_min_mesa(f_max_mesa(q, 0.04), 20.0);
     let log_q2 = log10(q2);
     let gamma_q = if q2 < 1.0 {
         // `binary/private/binary_mdot.f90:710, 865`:
@@ -245,7 +253,8 @@ pub fn eval_kolb_mdot_thick(
         * (p_profile[index_r + 1] - p_profile[index_r]);
     integral += f3_last * v_th_last * d_p;
 
-    let q_temp = (m_accretor / m_donor).clamp(0.5, 10.0);
+    // `binary_mdot.o:0x1979..0x1981` (`maxsd 0.5, q` then `minsd 10.0, ...`).
+    let q_temp = f_min_mesa(f_max_mesa(m_accretor / m_donor, 0.5), 10.0);
     let f1 = 1.23 + 0.5 * log10(q_temp);
     // `-2.0D0*pi*F1*rl_d*rl_d*rl_d/(standard_cgrav*m)*mdot_thick`, left to
     // right (`binary_mdot.f90:760`).
@@ -492,13 +501,10 @@ pub fn eval_edot_enhancement_isotropic(
     is_kolb_scheme: bool,
     anomaly_steps: usize,
 ) -> Result<f64, StarError> {
-    if eccentricity <= 0.0 || (m_donor + m_accretor) <= 0.0 {
-        return Ok(0.0);
-    }
     let (theta_co, time_co) = build_anomaly_grid(anomaly_steps, eccentricity);
     let n = theta_co.len();
     let one_m_e2 = 1.0 - eccentricity * eccentricity;
-    let m_tot = (m_donor + m_accretor).max(1.0);
+    let m_tot = m_donor + m_accretor;
     // `binary/private/binary_edot.f90:216` & `binary/private/binary_mdot.f90:913`:
     // `get_info_for_kolb_eccentric` adds thick overflow to `mdot_donor_theta` only when
     // photospheric `b% r(b% d_i) >= b% rl(b% d_i) * (1 - e^2) / (1 + e)`.

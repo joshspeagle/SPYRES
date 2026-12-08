@@ -618,10 +618,12 @@ fn test_eval_sample_unnamed_constraint_and_adipls_alt_and_mode_save() {
     assert!(mode_txt.contains("xi_r/R"));
     assert!(mode_txt.contains("freq (microHz)"));
 
-    // Verify `adipls_irotkr = 1` propagates cleanly into `spyres-adipls`.
+    // `adipls_irotkr = 1` runs `rotker` after each mode (`sigout.c.d.f:315-322`):
+    // it computes the rotational kernel and writes it to the kernel unit
+    // (kept inside the driver), and leaves the eigenfrequencies untouched.
     let mut rot_ctrl = ctrl.clone();
     rot_ctrl.adipls_irotkr = 1;
-    let rot_err = eval_model_astero_sample(
+    let rot_sample = eval_model_astero_sample(
         &model,
         &rot_ctrl,
         &[0.0; MAX_CONSTRAINTS],
@@ -629,8 +631,22 @@ fn test_eval_sample_unnamed_constraint_and_adipls_alt_and_mode_save() {
         1,
         &tmp.path,
     )
-    .expect_err("irotkr = 1 must propagate into adipls");
-    assert!(rot_err.to_string().contains("irotkr"));
+    .expect("irotkr = 1 runs rotker");
+    for l in 0..4 {
+        assert_eq!(
+            rot_sample.model_freqs[l].len(),
+            sample.model_freqs[l].len()
+        );
+        for (a, b) in
+            rot_sample.model_freqs[l].iter().zip(&sample.model_freqs[l])
+        {
+            assert_eq!(
+                a.to_bits(),
+                b.to_bits(),
+                "irotkr must not move l = {l} frequencies"
+            );
+        }
+    }
 
     // Verify AsteroGyre writes both per-model FGONG and GYRE files via store_model.
     tmp.write("gyre.in", MINIMAL_GYRE_IN);

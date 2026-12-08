@@ -156,7 +156,8 @@ fn test_gravity_darkening_table_matches_upstream_data_bit_for_bit() {
     }
     assert!(rows.next().is_none(), "unexpected trailing rows in table");
 
-    // Verify domain clamping and NaN guards matching `gravity_darkening.f90:124-132`.
+    // Verify domain clamping including NaN/Inf via `f_min_mesa`/`f_max_mesa`
+    // matching `star/private/gravity_darkening.f90:124-132`.
     assert!(
         (gravity_darkening_l_coeff(-0.5, -0.3) - 1.0).abs() <= 1.0e-15,
         "negative omega must clamp to 0 without abs()"
@@ -191,8 +192,30 @@ fn test_gravity_darkening_table_matches_upstream_data_bit_for_bit() {
         .abs()
             <= 1.0e-14
     );
-    assert_eq!(gravity_darkening_l_coeff(f64::NAN, 0.0), 1.0);
-    assert_eq!(gravity_darkening_teff_coeff(0.5, f64::INFINITY), 1.0);
+    assert_eq!(
+        gravity_darkening_l_coeff(f64::NAN, 0.5),
+        gravity_darkening_l_coeff(0.0, 0.5)
+    );
+    assert_eq!(
+        gravity_darkening_teff_coeff(0.5, f64::NAN),
+        gravity_darkening_teff_coeff(0.5, 0.0)
+    );
+    assert_eq!(
+        gravity_darkening_l_coeff(f64::INFINITY, 0.5),
+        gravity_darkening_l_coeff(1.0, 0.5)
+    );
+    assert_eq!(
+        gravity_darkening_teff_coeff(0.5, f64::INFINITY),
+        gravity_darkening_teff_coeff(0.5, 0.5 * PI)
+    );
+    assert_eq!(
+        gravity_darkening_l_coeff(f64::NEG_INFINITY, 0.5),
+        gravity_darkening_l_coeff(0.0, 0.5)
+    );
+    assert_eq!(
+        gravity_darkening_teff_coeff(0.5, f64::NEG_INFINITY),
+        gravity_darkening_teff_coeff(0.5, 0.0)
+    );
 }
 
 #[test]

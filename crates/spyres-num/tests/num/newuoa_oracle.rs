@@ -34,6 +34,14 @@ const QUAD_RHOEND1: &str = include_str!(concat!(
     "/../../benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_quad_rhoend1.hex"
 ));
 const QUAD_RHOEND1EM6: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_quad_rhoend1em6.hex"));
+const QUAD_NAN: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_quad_nan.hex"
+));
+const QUAD_NAN_8: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_quad_nan_8.hex"
+));
 const BIGDEN_CASES: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_bigden.hex"
@@ -162,9 +170,30 @@ fn quad_f(x: &[f64]) -> f64 {
 /// Runs [`newuoa_with_workspace`] on an oracle run and asserts the whole `CALFUN` sequence
 /// and the returned `X` match MESA bit for bit. Returns the call count.
 fn replay(text: &str, objective: fn(&[f64]) -> f64) -> usize {
+    let (k, diffs) = replay_with_nan(text, objective, &[]);
+    assert!(diffs.is_empty(), "differences from MESA's bits: {diffs:?}");
+    k
+}
+
+/// One word that differs from MESA's: `(key, MESA bits, Rust bits)`.
+type Diff = (String, String, String);
+
+/// [`replay`] where the objective value of each listed (1-based) `CALFUN`
+/// call is the quiet NaN `0x7FF8000000000000`, as the driver's `quad_nan` run
+/// does. Every word is compared by its bits; words that differ are returned
+/// instead of failing, so the caller can match them against a named list.
+/// The objective answers with MESA's recorded value (its NaN bits are MESA's
+/// own), and wherever `X` has no NaN and the call is not a NaN call the
+/// computed objective must equal the record exactly.
+fn replay_with_nan(
+    text: &str,
+    objective: fn(&[f64]) -> f64,
+    nan_calls: &[usize],
+) -> (usize, Vec<Diff>) {
     let run = parse_run(text);
     let mut x = run.x0.clone();
     let mut k = 0usize;
+    let mut diffs: Vec<Diff> = Vec::new();
     // The driver's workspace is `W(10000)` (`newuoa_oracle.f90`).
     let mut w = vec![0.0_f64; 10_000];
     let res: NewuoaResult = newuoa_with_workspace(
@@ -177,26 +206,46 @@ fn replay(text: &str, objective: fn(&[f64]) -> f64) -> usize {
         &mut w,
         run.max_valid_value,
         |xs| {
-            let f = objective(xs);
             assert!(
                 k < run.calls.len(),
                 "more CALFUN calls than MESA's {}",
                 run.calls.len()
             );
             let (want_x, want_f) = &run.calls[k];
-            let got_x: Vec<u64> = xs.iter().map(|v| v.to_bits()).collect();
-            assert_eq!(&got_x, want_x, "X of CALFUN call {}", k + 1);
-            assert_eq!(f.to_bits(), *want_f, "F of CALFUN call {}", k + 1);
+            for (i, (g, wd)) in xs.iter().zip(want_x).enumerate() {
+                if g.to_bits() != *wd {
+                    diffs.push((
+                        format!("CALL {} X{}", k + 1, i + 1),
+                        format!("{wd:016X}"),
+                        format!("{:016X}", g.to_bits()),
+                    ));
+                }
+            }
+            if !nan_calls.contains(&(k + 1)) && xs.iter().all(|v| !v.is_nan()) {
+                assert_eq!(
+                    objective(xs).to_bits(),
+                    *want_f,
+                    "F of CALFUN call {}",
+                    k + 1
+                );
+            }
             k += 1;
-            Ok(f)
+            Ok(f64::from_bits(*want_f))
         },
     )
     .expect("newuoa");
     assert_eq!(k, run.calls.len(), "number of CALFUN calls");
     assert_eq!(res.num_evals, run.calls.len(), "NF at the return");
-    let got: Vec<u64> = x.iter().map(|v| v.to_bits()).collect();
-    assert_eq!(got, run.xout, "returned X");
-    k
+    for (i, (g, wd)) in x.iter().zip(&run.xout).enumerate() {
+        if g.to_bits() != *wd {
+            diffs.push((
+                format!("XOUT X{}", i + 1),
+                format!("{wd:016X}"),
+                format!("{:016X}", g.to_bits()),
+            ));
+        }
+    }
+    (k, diffs)
 }
 
 #[test]
@@ -217,6 +266,365 @@ fn newuoa_chebyquad_n6_npt13_matches_mesa_calfun_sequence_bit_for_bit() {
 #[test]
 fn newuoa_chebyquad_n4_npt6_matches_mesa_calfun_sequence_bit_for_bit() {
     assert_eq!(replay(CHEBYQUAD_N4_NPT6, chebyquad), 77);
+}
+
+/// Checks the differing words against a known list. The expected words are
+/// those of the x86 reference build, so the equality is asserted on `x86_64`
+/// release builds only (the CI profile): LLVM picks the operand order of a
+/// NaN-producing `+`, `-`, `*` or `/` per optimisation level, so a dev build
+/// differs in more words (`#1474`). Elsewhere the NaN bits Rust computes are
+/// not the subject of this test.
+fn assert_nan_bit_diffs(
+    got: &[(&str, &str, &str)],
+    known: &[(&str, &str, &str)],
+) {
+    if cfg!(target_arch = "x86_64") && !cfg!(debug_assertions) {
+        assert_eq!(got, known, "words that differ from MESA's bits");
+    } else {
+        // Elsewhere only the NaN bits may differ: a finite difference, or a
+        // NaN against a number, is a defect on every target.
+        for (key, mesa, rust) in got {
+            let both_nan = [mesa, rust].iter().all(|h| {
+                f64::from_bits(u64::from_str_radix(h, 16).expect("hex word"))
+                    .is_nan()
+            });
+            assert!(both_nan, "{key}: MESA {mesa} against Rust {rust}");
+        }
+    }
+}
+
+/// Words whose only difference from MESA is the sign or payload of an
+/// arithmetic NaN: `(key, MESA bits, Rust bits)`. The NaN a `+`, `-`, `*` or
+/// `/` makes from NaN operands depends on the machine operand order of that
+/// instruction on x86, which Rust does not fix. The list must equal the
+/// differing words exactly, so fixing a site (a `f_*_mesa` helper per
+/// operation, from the object) makes the test fail until its entries are
+/// removed. Tracked by #1474: the instruction behind the first difference (call 11)
+/// is not localised, and the entries assume the x86 default NaN.
+const KNOWN_NAN_BIT_DIFFS: &[(&str, &str, &str)] = &[
+    ("CALL 11 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 13 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 13 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 13 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 15 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 15 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 15 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 16 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 16 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 16 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 17 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 17 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 17 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 18 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 18 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 18 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 19 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 19 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 19 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 20 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 20 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 20 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 21 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 21 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 21 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 22 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 22 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 22 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 23 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 23 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 23 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 24 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 24 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 24 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 25 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 25 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 25 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 26 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 26 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 26 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 27 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 27 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 27 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 28 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 28 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 28 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 29 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 29 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 29 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 30 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 30 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 30 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 31 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 31 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 31 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 32 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 32 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 32 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 33 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 33 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 33 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 34 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 34 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 34 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 35 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 35 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 35 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 36 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 36 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 36 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 37 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 37 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 37 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 38 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 38 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 38 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 39 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 39 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 39 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 40 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 40 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 40 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 41 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 41 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 41 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 42 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 42 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 42 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 43 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 43 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 43 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 44 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 44 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 44 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 45 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 45 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 45 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 46 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 46 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 46 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 47 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 47 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 47 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 48 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 48 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 48 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 49 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 49 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 49 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 50 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 50 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 50 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 51 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 51 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 51 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 52 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 52 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 52 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 53 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 53 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 53 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 54 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 54 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 54 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 55 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 55 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 55 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 56 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 56 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 56 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 57 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 57 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 57 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 58 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 58 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 58 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 59 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 59 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 59 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 60 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 60 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 60 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("XOUT X1", "FFF8000000000000", "7FF8000000000000"),
+    ("XOUT X2", "FFF8000000000000", "7FF8000000000000"),
+    ("XOUT X3", "FFF8000000000000", "7FF8000000000000"),
+];
+
+#[test]
+fn newuoa_nan_objective_values_match_mesa_calfun_sequence_except_listed_nan_bits(
+) {
+    let (calls, diffs) = replay_with_nan(QUAD_NAN, quad_f, &[10, 16]);
+    assert_eq!(calls, 60);
+    let got: Vec<(&str, &str, &str)> = diffs
+        .iter()
+        .map(|(k, m, r)| (k.as_str(), m.as_str(), r.as_str()))
+        .collect();
+    assert_nan_bit_diffs(&got, KNOWN_NAN_BIT_DIFFS);
+}
+
+/// Words of the single-NaN run (`quad_nan_8`) that differ from MESA only in
+/// the sign of an arithmetic NaN, as [`KNOWN_NAN_BIT_DIFFS`].
+const KNOWN_NAN_8_BIT_DIFFS: &[(&str, &str, &str)] = &[
+    ("CALL 11 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 11 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 11 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 13 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 13 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 13 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 14 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 14 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 14 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 15 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 15 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 15 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 16 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 16 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 16 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 17 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 17 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 17 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 18 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 18 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 18 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 19 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 19 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 19 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 20 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 20 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 20 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 21 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 21 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 21 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 22 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 22 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 22 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 23 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 23 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 23 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 24 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 24 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 24 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 25 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 25 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 25 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 26 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 26 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 26 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 27 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 27 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 27 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 28 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 28 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 28 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 29 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 29 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 29 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 30 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 30 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 30 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 31 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 31 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 31 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 32 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 32 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 32 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 33 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 33 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 33 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 34 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 34 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 34 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 35 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 35 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 35 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 36 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 36 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 36 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 37 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 37 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 37 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 38 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 38 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 38 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 39 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 39 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 39 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 40 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 40 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 40 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 41 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 41 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 41 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 42 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 42 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 42 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 43 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 43 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 43 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 44 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 44 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 44 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 45 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 45 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 45 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 46 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 46 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 46 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 47 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 47 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 47 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 48 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 48 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 48 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 49 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 49 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 49 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 50 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 50 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 50 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 51 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 51 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 51 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 52 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 52 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 52 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 53 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 53 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 53 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 54 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 54 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 54 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 55 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 55 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 55 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 56 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 56 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 56 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 57 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 57 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 57 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 58 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 58 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 58 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 59 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 59 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 59 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 60 X1", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 60 X2", "FFF8000000000000", "7FF8000000000000"),
+    ("CALL 60 X3", "FFF8000000000000", "7FF8000000000000"),
+    ("XOUT X1", "FFF8000000000000", "7FF8000000000000"),
+    ("XOUT X2", "FFF8000000000000", "7FF8000000000000"),
+    ("XOUT X3", "FFF8000000000000", "7FF8000000000000"),
+];
+
+#[test]
+fn newuoa_single_nan_objective_keeps_the_next_trial_point_finite_like_mesa() {
+    let (calls, diffs) = replay_with_nan(QUAD_NAN_8, quad_f, &[9]);
+    assert_eq!(calls, 60);
+    let got: Vec<(&str, &str, &str)> = diffs
+        .iter()
+        .map(|(k, m, r)| (k.as_str(), m.as_str(), r.as_str()))
+        .collect();
+    assert_nan_bit_diffs(&got, KNOWN_NAN_8_BIT_DIFFS);
 }
 
 #[test]

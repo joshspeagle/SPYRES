@@ -165,10 +165,10 @@ message = "Terminate because accretor (r-rl)/rl > accretor_overflow_terminate"
 [[exceptions]]
 suite = "astero"
 case = "example_astero"
-manifest = "xtra1"
+manifest = "good chi^2"
 kind = "after_evolve_code"
-source = "astero/test_suite/example_astero/src/run_star_extras.f90:214"
-source_text = "s% termination_code = t_xtra1"
+source = "astero/test_suite/example_astero/src/run_star_extras.f90:213"
+source_text = "termination_code_str(t_xtra1) = 'good chi^2'"
 message = "chi square within limit"
 
 [[exceptions]]

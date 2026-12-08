@@ -15,8 +15,11 @@
 use std::borrow::Cow;
 
 use spyres_const::PI4;
-use spyres_math::intrinsic_pow;
 
+use crate::adipls_kernels::{gm1ker, Gm1kerOutput};
+use crate::adipls_misc::nrtssl;
+use crate::adipls_nrkint::{rhsnrm, RhsnrmMesh};
+use crate::adipls_rotation::{rotker, Delta2State};
 use crate::error::AdiplsError;
 use crate::gensr::{
     aramax, derive, derivk, lir, notwin, notwni, vinta_checked, vintk,
@@ -32,6 +35,7 @@ use crate::tap::{
     AdiplsTapEvent, AdiplsTapObserver, NoopTapObserver, SigoutArgs,
     SigoutHandler,
 };
+use spyres_math::libm_pow;
 
 /// Variational integration controls matching `common/varcon/`
 /// (`adipls/adipack.c/adipls/adipls.c.d.f:62`,
@@ -106,11 +110,12 @@ pub struct KinerOutput {
 /// `ynorm`, matching `kiner` (`adipls/adipack.c/adipls/kiner.n.d.f:1-85`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn == 0`, input slices are
-/// too short, or upstream leaves `wrk(2, nn)` or `SAVE` `yi(1:2)` unset on
-/// a `vinta` early exit or `lir` `-1` return (`#1191`, `#169`), or
-/// propagates [`AdiplsError::UnsetAmdlRow`] /
-/// [`AdiplsError::InvalidAmdlIndex`] from `aa`.
+/// Returns [`AdiplsError::Solver`] when `nn == 0` (`kiner.n.d.f:83`, #1483),
+/// [`AdiplsError::InvalidModel`] when upstream leaves `wrk(2, nn)` or `SAVE`
+/// `yi(1:2)` unset on a `vinta` early exit or `lir` `-1` return (`#1191`,
+/// `#169`), or propagates [`AdiplsError::UnsetAmdlRow`] /
+/// [`AdiplsError::InvalidAmdlIndex`] from `aa`. Slice lengths are the
+/// caller's contract and are not checked.
 #[allow(clippy::too_many_arguments)]
 pub fn kiner(
     x: &[f64],
@@ -131,10 +136,15 @@ pub fn kiner(
 /// matching `kiner` (`adipls/adipack.c/adipls/kiner.n.d.f:1-85`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn == 0`, input slices are
-/// too short, or upstream leaves `wrk(2, nn)` or `SAVE` `yi(1:2)` unset on
-/// a `vinta` early exit or `lir` `-1` return (`#1191`, `#169`), or
-/// propagates [`AdiplsError`] from `aa`.
+/// Returns [`AdiplsError::Solver`] when `nn == 0` (`kiner.n.d.f:83`, #1483),
+/// [`AdiplsError::InvalidModel`] when upstream leaves `wrk(2, nn)` or `SAVE`
+/// `yi(1:2)` unset on a `vinta` early exit or `lir` `-1` return (`#1191`,
+/// `#169`), or propagates [`AdiplsError`] from `aa`. Slice lengths are the
+/// caller's contract and are not checked.
+///
+/// # Panics
+///
+/// When `y` is shorter than `(nn - 1) * iy + 2` (caller contract).
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn kiner_with_observer(
     x: &[f64],
@@ -148,21 +158,60 @@ pub fn kiner_with_observer(
     eprufl: f64,
     observer: &mut (impl AdiplsTapObserver + ?Sized),
 ) -> Result<KinerOutput, AdiplsError> {
-    if nn == 0
-        || iy < 2
-        || x.len() < nn
-        || aa.nn() < nn
-        || y.len() < (nn - 1) * iy + 2
-    {
-        return Err(AdiplsError::InvalidModel {
-            message: format!(
-                "kiner dimension mismatch: nn={nn}, x.len()={}, aa.nn()={}, y.len()={}",
-                x.len(),
-                aa.nn(),
-                y.len()
-            ),
+    kiner_with_state(
+        x,
+        y,
+        aa,
+        el,
+        iy,
+        nn,
+        iplneq,
+        iekinr,
+        eprufl,
+        &mut LirState::default(),
+        observer,
+    )
+}
+
+/// [`kiner_with_observer`] with the scan cursor of its `lir` call supplied by
+/// the caller, which upstream keeps between calls (`lir.d.f:41`).
+///
+/// # Errors
+/// As [`kiner_with_observer`].
+///
+/// # Panics
+/// As [`kiner_with_observer`].
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn kiner_with_state(
+    x: &[f64],
+    y: &[f64],
+    aa: &AmdlAa,
+    el: f64,
+    iy: usize,
+    nn: usize,
+    iplneq: i32,
+    iekinr: i32,
+    eprufl: f64,
+    lir_state: &mut LirState,
+    observer: &mut (impl AdiplsTapObserver + ?Sized),
+) -> Result<KinerOutput, AdiplsError> {
+    // `kiner.n.d.f:83` reads `wrk(2, nn)` before `common/worksp/` is set when
+    // `nn = 0` (#1483); `:73` tests `y1`, which is `save`d and so unset only
+    // on the first call. The slice lengths below are the caller's
+    // dimension contract (`y(iy, nn)`, `aa(ia, nn)`).
+    if nn == 0 {
+        return Err(AdiplsError::Solver {
+            routine: "kiner",
+            message:
+                "nn = 0 reads wrk(2,0) outside worksp (kiner.n.d.f:83, #1483)"
+                    .to_string(),
         });
     }
+    assert!(
+        y.len() >= (nn - 1) * iy + 2,
+        "kiner: y({}) must cover nn = {nn}, iy = {iy}",
+        y.len()
+    );
 
     let mut wrk1 = vec![0.0_f64; nn];
     let mut wrk2 = vec![0.0_f64; nn];
@@ -187,8 +236,7 @@ pub fn kiner_with_observer(
 
     let ynorm = if iekinr == 1 {
         let mut yi = [0.0_f64; 2];
-        let mut lir_state = LirState::default();
-        let inter = lir(1.0_f64, x, &mut yi, y, 2, iy, nn, 1, &mut lir_state);
+        let inter = lir(1.0_f64, x, &mut yi, y, 2, iy, nn, 1, lir_state);
         if inter < 0 {
             // `kiner.n.d.f:25, 76-82`, `lir.d.f:51, 60, 68, 101-102` (`#1191`,
             // `#169`): `lir` returns `-1` without setting `yi(1:2)`,
@@ -286,14 +334,15 @@ fn compute_kiner_integrand(
 /// Compute variational squared dimensionless frequency `sigv`, matching
 /// `varfrq` (`adipls/adipack.c/adipls/varfrq.n.d.f:1-427`).
 ///
-/// Routes non-integer powers through [`spyres_math::intrinsic_pow`] per
+/// Routes non-integer powers through [`spyres_math::libm_pow`] per
 /// `#171` and preserves all single-precision literal thresholds in
 /// `adipls_sp_literals_reached.tsv`.
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn < 2` or array lengths are
-/// inconsistent, [`AdiplsError::UnsupportedControl`] if `ivarf` is not in
-/// `1..=3` in the nonradial branch, or propagates [`AdiplsError`] from `aa`.
+/// Returns [`AdiplsError::Solver`] when `nn < 2` (`varfrq.n.d.f:76,81`,
+/// #1483), [`AdiplsError::UnsupportedControl`] if `ivarf` is not in `1..=3`
+/// in the nonradial branch, or propagates [`AdiplsError`] from `aa`. Slice
+/// lengths are the caller's contract and are not checked.
 #[allow(clippy::too_many_arguments)]
 pub fn varfrq(
     x: &[f64],
@@ -321,9 +370,14 @@ pub fn varfrq(
 /// (`adipls/adipack.c/adipls/varfrq.n.d.f:1-427`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidModel`] when `nn < 2` or array lengths are
-/// inconsistent, [`AdiplsError::UnsupportedControl`] if `ivarf` is not in
-/// `1..=3` in the nonradial branch, or propagates [`AdiplsError`] from `aa`.
+/// Returns [`AdiplsError::Solver`] when `nn < 2` (`varfrq.n.d.f:76,81`,
+/// #1483), [`AdiplsError::UnsupportedControl`] if `ivarf` is not in `1..=3`
+/// in the nonradial branch, or propagates [`AdiplsError`] from `aa`. Slice
+/// lengths are the caller's contract and are not checked.
+///
+/// # Panics
+///
+/// When `y` is shorter than `(nn - 1) * iy + 2` (caller contract).
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -345,37 +399,36 @@ pub fn varfrq_with_observer(
     cache: &mut VarfrqCache,
     observer: &mut (impl AdiplsTapObserver + ?Sized),
 ) -> Result<f64, AdiplsError> {
-    if nn < 2
-        || iy < 2
-        || x.len() < nn
-        || aa.nn() < nn
-        || y.len() < (nn - 1) * iy + 2
-    {
-        return Err(AdiplsError::InvalidModel {
-            message: format!(
-                "varfrq dimension mismatch: nn={nn}, x.len()={}, aa.nn()={}, y.len()={}",
-                x.len(),
-                aa.nn(),
-                y.len()
-            ),
+    // `varfrq.n.d.f:76,81` read `x(nn/2)` (x(0) for nn = 1) on every call, and
+    // `:169` reads `wrk(2, nn-1)` when `an > 0` (`:168`) (#1483). The slice lengths are the caller's
+    // dimension contract (`y(iy, nn)`, `aa(ia, nn)`).
+    if nn < 2 {
+        return Err(AdiplsError::Solver {
+            routine: "varfrq",
+            message: "nn < 2 reads x(nn/2) outside the mesh (varfrq.n.d.f:76,81, #1483)"
+                .to_string(),
         });
     }
+    assert!(
+        y.len() >= (nn - 1) * iy + 2,
+        "varfrq: y({}) must cover nn = {nn}, iy = {iy}",
+        y.len()
+    );
 
     let el = rhs.el;
     let ell = rhs.ell;
     let els = rhs.els;
 
-    if (el >= sp_radial_eps() || varcon.ivarf == 2)
-        && (iy < 3 || y.len() < (nn - 1) * iy + 3)
-    {
-        return Err(AdiplsError::InvalidModel {
-            message: format!(
-                "varfrq nonradial/ivarf=2 requires iy >= 3 and y.len() >= {}, got iy={iy}, y.len()={}",
-                (nn - 1) * iy + 3,
-                y.len()
-            ),
-        });
-    }
+    // Upstream reads `y(3, n)` when `el > 1e-6` or `ivarf = 2`
+    // (`varfrq.n.d.f:124,238`). With `iy = 2` that element is `y(1, n+1)` by
+    // storage sequence, which the flat indexing below reproduces; the caller
+    // passes `iy >= 3` and `y.len() >= (nn-1)*iy + 3` (the solver's `iy` is 4).
+    assert!(
+        !(el >= sp_radial_eps() || varcon.ivarf == 2)
+            || y.len() >= (nn - 1) * iy + 3,
+        "varfrq: y({}) must hold y(3, nn) for iy = {iy}, nn = {nn}",
+        y.len()
+    );
 
     if varcon.kvarfc == 1 || varcon.kvarfc > 3 {
         varcon.kvarfc = 2;
@@ -503,7 +556,7 @@ pub fn varfrq_with_observer(
         }
     } else {
         // Nonradial variational integral (`varfrq.n.d.f:101-255`).
-        let xlim = intrinsic_pow(cprcns.epsufl, 1.0_f64 / (1.0_f64 + el));
+        let xlim = libm_pow(cprcns.epsufl, 1.0_f64 / (1.0_f64 + el));
 
         for n in 1..nn {
             let xx = x[n];
@@ -528,14 +581,14 @@ pub fn varfrq_with_observer(
                         return Err(AdiplsError::UnsupportedControl {
                             control: "ivarf",
                             message: format!(
-                                "varfrq ivarf={other} not allowed"
+                                "varfrq ivarf={other} not allowed (the upstream `stop`, varfrq.n.d.f:131-134)"
                             ),
                         });
                     }
                 };
                 let d2 = d1 - ((a2[n] + a4[n]) * y1n) / xx;
                 let qxu = ((a1[n] * a5[n]) * xx) * xx;
-                wrk[2][n] = (d2 * intrinsic_pow(xx, el)) * qxu;
+                wrk[2][n] = (d2 * libm_pow(xx, el)) * qxu;
                 wrk[3][n] = d1;
                 wrk[4][n] = d2;
                 wrk[5][n] = qxu;
@@ -595,7 +648,7 @@ pub fn varfrq_with_observer(
                 }
                 wrk[5][n] = qxu * (z1 * z1 + (z2 * z2) * elli);
                 if n > 0 {
-                    xl1 = intrinsic_pow(xx, -1.0_f64 - el);
+                    xl1 = libm_pow(xx, -1.0_f64 - el);
                 }
                 wrk[6][n] = ((wrk[1][n] * wrk[4][n]) * xl1) * qxu;
                 if n > 0 {
@@ -679,6 +732,20 @@ fn vintk_rows_3(
         dst[1][n] = y_buf[base + 1];
         dst[2][n] = y_buf[base + 2];
     }
+}
+
+/// Record `write(idsrkr) cs, nn, (x(n), rotker(n), n=1,nn)` of `rotker`
+/// (`rotker.c.d.f`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct RotkerRecord {
+    /// Grand summary `cs(1:50)` with `cs(36) = beta`.
+    pub cs: [f64; 50],
+    /// Number of points `nn`.
+    pub nn: usize,
+    /// Mesh `x(1:nn)`.
+    pub x: Vec<f64>,
+    /// Rotational kernel.
+    pub kernel: Vec<f64>,
 }
 
 /// Rotational splitting quantities matching `common/crot_split/`
@@ -910,6 +977,33 @@ pub fn setssm(
     })
 }
 
+/// The `save`d state of the post-processing routines that outlives an
+/// `adipls` call: the `varfrq` mesh cache (`varfrq.n.d.f:56-59`), `csmodp` of
+/// `setssm` (`setssm.n.d.f:23-24`) and the scan cursor `n` of `lir`
+/// (`lir.d.f:41`) that `kiner` uses. A handler built for each call gets the
+/// state of the previous call through
+/// [`SigoutHandler::install_saved`] and
+/// gives it back through
+/// [`take_saved`](crate::SigoutHandler::take_saved).
+#[derive(Debug, Clone, Default)]
+pub struct HandlerSaved {
+    /// `varfrq` cache.
+    pub varfrq_cache: VarfrqCache,
+    /// `setssm` model-change tracker.
+    pub ssm_state: SetssmState,
+    /// `lir` scan cursor used by `kiner`. `kiner` calls `lir` with
+    /// `l = 1`, which resets the cursor to its start (`lir.d.f`), so the
+    /// saved value is never read on that path and has no observable effect;
+    /// it is carried for completeness.
+    pub lir_state: LirState,
+    /// `common/varcon/` as `varfrq` leaves it (`ivarf` set to 1 for
+    /// nonradial modes, `varfrq.n.d.f:72`); `None` until a call has run,
+    /// which starts from the parsed input. Only `ivarf` is installed into
+    /// the next call: `kvarfc` is set from `kvarf` again for every model
+    /// input (`adipls.c.d.f:1598`).
+    pub varcon: Option<Varcon>,
+}
+
 /// Mode post-processing state carried across modes within one
 /// [`AdiplsSolver`](crate::driver::AdiplsSolver) call (`sigout` + `varfrq` +
 /// `setssm` + `setobs_st` + `spcout_adi`).
@@ -933,10 +1027,19 @@ pub struct SigoutState {
     pub varfrq_cache: VarfrqCache,
     /// Rotational splitting buffer (`common/crot_split/`).
     pub crot_split: CrotSplit,
+    /// Static `f3int` of `delta2` (`#1320`), installed by the solver before
+    /// each call and taken back after it.
+    pub delta2_state: Delta2State,
+    /// Records written to `idsrkr` by `rotker`.
+    pub rotker_records: Vec<RotkerRecord>,
+    /// Records written to `idsgkr` by `gm1ker`.
+    pub gm1ker_records: Vec<Gm1kerOutput>,
     /// Mode observation buffer (`common/cobs_param/`).
     pub obs_state: ObsStState,
     /// Short-summary model-change state (`setssm`).
     pub ssm_state: SetssmState,
+    /// Scan cursor of the `lir` call in `kiner` (`lir.d.f:41`).
+    pub lir_state: LirState,
     /// Short-summary records emitted via [`setssm`].
     pub ssm_records: Vec<SetssmOutput>,
     /// Final mode records populated via [`spcout_adi`](crate::output::spcout_adi).
@@ -977,8 +1080,12 @@ impl SigoutState {
             },
             varfrq_cache: VarfrqCache::default(),
             crot_split: CrotSplit::default(),
+            delta2_state: Delta2State::default(),
+            rotker_records: Vec::new(),
+            gm1ker_records: Vec::new(),
             obs_state: ObsStState::default(),
             ssm_state: SetssmState::default(),
+            lir_state: LirState::default(),
             ssm_records: Vec::new(),
             mode_store: AdiModeStore::new(),
         }
@@ -1070,6 +1177,36 @@ impl SigoutHandler for DefaultSigoutHandler {
     ) -> Result<(), AdiplsError> {
         sigout(args, &mut self.state)
     }
+
+    fn install_delta2(&mut self, state: Delta2State) -> Option<Delta2State> {
+        self.state.delta2_state = state;
+        None
+    }
+
+    fn take_delta2(&mut self) -> Option<Delta2State> {
+        Some(std::mem::take(&mut self.state.delta2_state))
+    }
+
+    fn install_saved(&mut self, saved: HandlerSaved) -> Option<HandlerSaved> {
+        self.state.varfrq_cache = saved.varfrq_cache;
+        self.state.ssm_state = saved.ssm_state;
+        self.state.lir_state = saved.lir_state;
+        // Only `ivarf` persists: `kvarfc = kvarf` is reset for every model
+        // input (`adipls.c.d.f:1598`, also `:1526-1529`).
+        if let Some(varcon) = saved.varcon {
+            self.state.varcon.ivarf = varcon.ivarf;
+        }
+        None
+    }
+
+    fn take_saved(&mut self) -> Option<HandlerSaved> {
+        Some(HandlerSaved {
+            varfrq_cache: std::mem::take(&mut self.state.varfrq_cache),
+            ssm_state: self.state.ssm_state,
+            lir_state: self.state.lir_state,
+            varcon: Some(self.state.varcon),
+        })
+    }
 }
 
 /// Post-process one solved (or scanned) adiabatic oscillation mode:
@@ -1083,9 +1220,8 @@ impl SigoutHandler for DefaultSigoutHandler {
 ///
 /// # Errors
 /// Returns:
-/// - [`AdiplsError::UnsupportedControl`] if unported paths `itssol == 1`,
-///   `irotkr > 0`, `igm1kr == 1`, or disk eigenfunction write (`nfmode`/`nfmscn`)
-///   are requested.
+/// - [`AdiplsError::UnsupportedControl`] if the disk eigenfunction write
+///   (`nfmode`/`nfmscn`) is requested.
 /// - [`AdiplsError`] from [`kiner_with_observer`], [`varfrq_with_observer`],
 ///   [`setssm`], [`setobs_st`], or `spcout_adi`.
 #[allow(clippy::too_many_lines, clippy::float_cmp, clippy::similar_names)]
@@ -1129,12 +1265,61 @@ pub fn sigout(
     }
 
     if state.itssol == 1 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "itssol",
-            message: String::from(
-                "sigout with itssol=1 (nrtssl NRKM check) is unported in Package A2b",
-            ),
-        });
+        // `sigout.c.d.f:99-113`: test the solution with the `nrkint` right-hand
+        // side. `el1` and `anres` of `common/rhsdat/` are set to zero here and
+        // rewritten before their next use (`sigint`, `shtint`, `rhsnrm`), so
+        // the callback works on a copy. The tables `nrtssl` prints are not
+        // reproduced.
+        let mut rhs_t = *args.rhs;
+        rhs_t.el1 = 0.0_f64;
+        rhs_t.anres = 0.0_f64;
+        let mesh = RhsnrmMesh {
+            nibcc: args.nrkint.nibcc,
+            nev1c: args.nrkint.nev1c,
+            nfitc: args.nrkint.nfitc,
+            nev11: args.nrkint.nev11,
+            nev12: args.nrkint.nev12,
+            nfit11: args.nrkint.nfit11,
+            nfit12: args.nrkint.nfit12,
+            iasnc: args.nrkint.iasnc,
+        };
+        let ii = args.ii;
+        let mut rhs_err: Option<AdiplsError> = None;
+        let _ = nrtssl(
+            &args.x[args.nibc - 1..],
+            &args.y[(args.nibc - 1) * args.iy..],
+            &[],
+            &[],
+            &[],
+            |xv, yv, _zk, _ap, _aq, f, fd, _h, _hd, ia, n, _mode| {
+                if rhs_err.is_none() {
+                    if let Err(e) = rhsnrm(
+                        &mesh,
+                        xv,
+                        yv,
+                        f,
+                        fd,
+                        ia,
+                        n,
+                        ii,
+                        &mut rhs_t,
+                        args.aa,
+                        args.rot,
+                        args.cincnt,
+                        args.csexpc,
+                    ) {
+                        rhs_err = Some(e);
+                    }
+                }
+            },
+            ii,
+            0,
+            args.nn - args.nibc,
+            args.iy,
+        );
+        if let Some(e) = rhs_err {
+            return Err(e);
+        }
     }
 
     if args.cincnt.iplneq == 1 {
@@ -1207,7 +1392,7 @@ pub fn sigout(
     let x_nw1 = &args.x[args.nw1 - 1..args.nw1 - 1 + args.nnw];
     let y_nw1 = &args.y[nw1_off..];
 
-    let kiner_out = kiner_with_observer(
+    let kiner_out = kiner_with_state(
         x_nw1,
         y_nw1,
         aa_nw1.as_ref(),
@@ -1217,6 +1402,7 @@ pub fn sigout(
         args.cincnt.iplneq,
         args.cincnt.iekinr,
         args.cprcns.eprufl,
+        &mut state.lir_state,
         args.observer,
     )?;
     args.csummm.set_f64(24, kiner_out.ekin)?;
@@ -1322,22 +1508,80 @@ pub fn sigout(
     ics[6] = args.cincnt.iekinr;
     args.csummm.set_icsumm(ics);
 
-    if state.out.irotkr > 0 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "irotkr",
-            message: format!(
-                "sigout with irotkr={} (rotker) is unported in Package A2b",
-                state.out.irotkr
-            ),
-        });
-    }
-    if state.out.igm1kr == 1 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "igm1kr",
-            message: String::from(
-                "sigout with igm1kr=1 (gm1ker) is unported in Package A2b",
-            ),
-        });
+    if state.out.irotkr > 0 || state.out.igm1kr == 1 {
+        // Kernels see the model from `nw1` on, `aa(1:5, .)` only; the
+        // rotation rates are not shifted (`common/comgrp/`, zero where never
+        // set) and `csumma` is the grand summary (`sigout.c.d.f:315-322`).
+        let ia = 5_usize;
+        let nnw = args.nnw;
+        let mut aa_flat = vec![0.0_f64; ia * args.nn];
+        for i in 1..=ia {
+            let row = args.aa.row(i)?;
+            for n in 0..args.nn {
+                aa_flat[n * ia + i - 1] = row[n];
+            }
+        }
+        let aa_w = &aa_flat[(args.nw1 - 1) * ia..];
+        let x_w = &args.x[args.nw1 - 1..];
+        let y_w = &args.y[(args.nw1 - 1) * args.iy..];
+        let mut cs = [0.0_f64; 50];
+        for (i, c) in cs.iter_mut().enumerate() {
+            *c = args.csummm.get_f64(i + 1)?;
+        }
+        if state.out.irotkr > 0 {
+            let mut omgrtp = args.rot.omgrtp.clone();
+            if omgrtp.len() < nnw {
+                omgrtp.resize(nnw, 0.0_f64);
+            }
+            let out = rotker(
+                &cs,
+                x_w,
+                y_w,
+                aa_w,
+                &omgrtp,
+                args.rhs.el,
+                args.sig,
+                args.iy,
+                ia,
+                nnw,
+                state.out.irotkr,
+                state.crot_split.beta,
+                &mut state.delta2_state,
+            )?;
+            state.crot_split.beta = out.beta;
+            state.crot_split.split[..3].copy_from_slice(&out.split);
+            for (i, c) in out.cs.iter().enumerate() {
+                args.csummm.set_f64(i + 1, *c)?;
+                cs[i] = *c;
+            }
+            if out.record_written {
+                state.rotker_records.push(RotkerRecord {
+                    cs: out.cs,
+                    nn: nnw,
+                    x: x_w[..nnw].to_vec(),
+                    kernel: out.kernel,
+                });
+            }
+        }
+        if state.out.igm1kr == 1 {
+            let rec = gm1ker(
+                x_w,
+                y_w,
+                aa_w,
+                args.sig,
+                args.iy,
+                ia,
+                nnw,
+                args.rhs.el,
+                args.rhs.ell,
+                args.rhs.els,
+                args.cprcns.epsufl,
+                args.cprcns.eprufl,
+                &cs,
+                &mut state.varcon,
+            )?;
+            state.gm1ker_records.push(rec);
+        }
     }
     if ((state.out.nfmode >= 1 && args.isolcv != -1) || state.nfmscn == 1)
         && state.nscfil(state.dsn.idsefn)

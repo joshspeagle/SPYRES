@@ -52,7 +52,7 @@ pub struct NrkintState {
     /// Row of `y1` used to normalize (`icnorm`).
     pub icnorm: usize,
     /// Normalization point in the reduced mesh (`ncnor1`).
-    pub ncnor1: usize,
+    pub ncnor1: i64,
     /// Mesh case (`imcase`).
     pub imcase: i32,
     /// `nibc` of the initialising call (`nibcc`).
@@ -191,6 +191,33 @@ pub fn rhsnrm(
         mesh.nev1c + (n1i - mesh.nev12) * mesh.iasnc
     } else {
         mesh.nfitc + (n1i - mesh.nfit12) * mesh.iasnc
+    };
+    // `rhsnrm` is called from `sigout` (`itssol = 1`, `sigout.c.d.f:111`)
+    // without a preceding `nrkint`, when the mesh of `common/cnrkrh/` is still
+    // zero and `n = 0` (#1487). `aa(., 0)` of `common/rhsdat/` is the storage
+    // before `aa(., 1)`: `anres, perfac, data(1:8)`, all defined, so upstream
+    // runs on with those values. `xin(0)` lies before `common/xarra/` but
+    // feeds only the diagnostic print at `nrkint.c.d.f:680`, which is not
+    // reproduced. Any other `n < 1` is a mesh never set by `nrkint`.
+    let alias_aa;
+    let (aa, n) = if n == 0 {
+        let mut one = AmdlAa::new_unset(1);
+        let mut vals = vec![rhsdat.anres, rhsdat.perfac];
+        vals.extend_from_slice(&rhsdat.data);
+        for (i, v) in vals.iter().enumerate() {
+            one.set_row(i + 1, vec![*v])?;
+        }
+        alias_aa = one;
+        (&alias_aa, 1)
+    } else if n < 1 {
+        return Err(AdiplsError::Solver {
+            routine: "rhsnrm",
+            message: format!(
+                "model index n = {n} < 0: the mesh of common/cnrkrh/ holds values never set by nrkint (nrkint.c.d.f:656-662, #1487)"
+            ),
+        });
+    } else {
+        (aa, n)
     };
     // nrkint.c.d.f:666-676
     if n1i <= mesh.nev11 {
@@ -479,7 +506,7 @@ pub fn nrkint(
         } else {
             (ncnorm - nfit) / iasn + st.nfit12
         };
-        st.ncnor1 = ncnor1 as usize;
+        st.ncnor1 = ncnor1;
         // nrkint.c.d.f:185-194
         st.nns1 = (st.nns - st.nfitc) / iasn + st.nfit12;
         if st.ibcnrk == 0 {
@@ -642,8 +669,22 @@ pub fn nrkint(
         let mut det = 0.0_f64;
         let mut snrm = 0.0_f64;
         let (nbc, icbc) = if ibcnrk == 1 { (nns1, 3) } else { (1, 1) };
+        // `y1(i, ncnor1)` is read at `nrkint.c.d.f:342-344`. With `ncnorm`
+        // past `nev1c` and `nfit` past `ncnorm` (or `ncnorm` past the
+        // reduced mesh) the index lies outside `y1`, so upstream reads other
+        // `common/worksp/` memory (#1495).
+        if st.ncnor1 < 1 || st.ncnor1 > st.nns1 {
+            return Err(AdiplsError::Solver {
+                routine: "nrkint",
+                message: format!(
+                    "normalization point ncnor1 = {} lies outside the reduced mesh 1..={} (nrkint.c.d.f:177-183, :342-344, #1495)",
+                    st.ncnor1, st.nns1
+                ),
+            });
+        }
+        let ncnor1 = st.ncnor1 as usize;
         for i in 1..=ii {
-            snrm += st.y1[y1at(i, st.ncnor1)] * st.y1[y1at(i, st.ncnor1)];
+            snrm += st.y1[y1at(i, ncnor1)] * st.y1[y1at(i, ncnor1)];
             det += cbc[icbc - 1][i - 1] * st.y1[y1at(i, nbc)];
         }
         out.det = det / snrm.sqrt();

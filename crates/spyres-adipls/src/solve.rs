@@ -19,7 +19,7 @@
 //! - [`sigscn`] (`adipls/adipack.c/adipls/sigscn.c.d.f`)
 //! - [`setlog`] (`adipls/adipack.c/adipls/adipls.c.d.f:2095-2205`)
 
-use spyres_math::{intrinsic_pow, powi_f90};
+use spyres_math::{libm_pow, powi_f90};
 
 use crate::error::AdiplsError;
 use crate::gensr::{leq, notwin};
@@ -94,7 +94,7 @@ pub fn shtint(
             message: format!(
                 "indices nibc={nibc}, nev1={nev1}, nfit={nfit}, nd={nd}, \
                  ny={ny} read outside x and y (shtint.c.d.f:102, :140); \
-                 upstream behaviour is undefined, deferred issue pending"
+                 upstream behaviour is undefined, deferred issue #1420"
             ),
         });
     }
@@ -210,7 +210,7 @@ pub fn shtint(
             let n1 = nd + 1 - n;
             let n2 = ny + 1 - n;
             let t = 1.0_f64 - x[n1 - 1];
-            let tn = intrinsic_pow(t, ctx.rhs.anres);
+            let tn = libm_pow(t, ctx.rhs.anres);
             let y_col = (n2 - 1) * iy;
             y[y_col + 3] += ctx.csexpc.yt41 * tn;
             y[y_col + 7] += ctx.csexpc.yt43 * tn;
@@ -271,8 +271,8 @@ pub fn shtint(
 /// Emits [`AdiplsTapEvent::Det`] on exit.
 ///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] if `mdintg == 3` (`nrkint` is
-/// unported/unreached) or propagates errors from [`setbcs`] / [`shtint`].
+/// Propagates errors from [`setbcs`], [`shtint`] and, for `mdintg == 3`,
+/// [`nrkint`](crate::adipls_nrkint::nrkint).
 #[allow(
     clippy::too_many_arguments,
     clippy::cast_possible_truncation,
@@ -324,8 +324,26 @@ pub fn sigint(
     let mut nd = 0_usize;
     let mut ny = 0_usize;
     setbcs(
-        x, y, iy, nn, nibc, icncbc, istsb1, ii, ig, &mut nd, &mut ny, istnrk,
-        aa, ctx.rhs, ctx.bcs, ctx.cincnt, ctx.csexpc, ctx.cnrkbc, ctx.kdgbcs,
+        x,
+        y,
+        iy,
+        nn,
+        nibc,
+        icncbc,
+        istsb1,
+        ii,
+        ig,
+        &mut nd,
+        &mut ny,
+        istnrk,
+        aa,
+        ctx.rhs,
+        ctx.bcs,
+        ctx.cincnt,
+        ctx.csexpc,
+        ctx.cnrkbc,
+        ctx.kdgbcs,
+        ctx.setbcs_saved,
     )?;
     ctx.rhs.anres = 0.0_f64;
 
@@ -520,9 +538,11 @@ pub fn mchcff(
 ///
 /// Emits [`AdiplsTapEvent::Match`] on normal completion.
 ///
+/// For `moddet == 1` the determinant is analysed by
+/// [`anldet`](crate::adipls_misc::anldet) (`mchsol.n.d.f:94`).
+///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] if `moddet == 1` (`anldet` is
-/// unported in Package A2a).
+/// Propagates errors from `mchcff` and `aa` row reads.
 #[allow(clippy::too_many_arguments, clippy::similar_names)]
 pub fn mchsol(
     y: &mut [f64],
@@ -867,9 +887,9 @@ pub fn takata(
     })
 }
 
-/// Local `save`d storage of `order` (`order.d.f:11`): `irsor1` keeps its
+/// Local `save`d storage of `order` (`order.d.f:64`): `irsor1` keeps its
 /// value between calls, and label 25 reads it when `mdintg == 2` skips the
-/// assignment (`order.d.f:23-28`, `:114`).
+/// assignment (`order.d.f:88-93`, label 25 at `:236-238`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OrderState {
     /// `irsor1` of the previous call (zero before the first).
@@ -890,7 +910,7 @@ fn order_past_end(what: &str, lines: &str, issue: &str) -> AdiplsError {
 /// classification, matching `order` (`adipls/adipack.c/adipls/order.d.f:1-293`).
 ///
 /// `y` is column-major `(iy, nn+1)`. `iprint == -1` skips the whole
-/// classification (`order.d.f:10`); the diagnostic prints are omitted.
+/// classification (`order.d.f:70`); the diagnostic prints are omitted.
 ///
 /// # Errors
 /// Propagates [`AdiplsError`] from [`takata`], and returns an error where the
@@ -921,7 +941,7 @@ pub fn order(
     eprufl: f64,
     cgrav: f64,
 ) -> Result<(), AdiplsError> {
-    // order.d.f:10-11: iprint == -1 goes to label 30, which only prints.
+    // order.d.f:70: iprint == -1 goes to label 30, which only prints.
     if iprint == -1 {
         return Ok(());
     }
@@ -939,18 +959,18 @@ pub fn order(
             irsord
         };
         let irsor1 = st.irsor1;
-        // order.d.f:35-36; the `max` operand order follows the reference
+        // order.d.f:101; the `max` operand order follows the reference
         // object's `maxsd` (|y(1,nn)| is the destination).
         let last = nn
             .checked_sub(1)
-            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?;
+            .ok_or_else(|| order_past_end("phxmin", "101", "#1418"))?;
         let a1 = y
             .get(last * iy)
-            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?
+            .ok_or_else(|| order_past_end("phxmin", "101", "#1418"))?
             .abs();
         let a3 = y
             .get(last * iy + 2)
-            .ok_or_else(|| order_past_end("phxmin", "101", "pending"))?
+            .ok_or_else(|| order_past_end("phxmin", "101", "#1418"))?
             .abs();
         let phxmin = eprufl * if a1 > a3 { a1 } else { a3 };
 
@@ -986,7 +1006,7 @@ pub fn order(
             let mut phy2 = c[1];
             let mut iordp = i32::from(phx2 * phy2 < 0.0_f64 && irsor1 <= 10);
             let mut iordg = 0_i32;
-            // order.d.f:99: `ns` itself advances, so a second case starts
+            // order.d.f:181: `ns` itself advances, so a second case starts
             // one step further on.
             ns += iasn;
             let mut n = ns;
@@ -1016,7 +1036,7 @@ pub fn order(
         }
         *iord = iordst[0];
     }
-    // Label 25 (order.d.f:132-136) uses the saved `irsor1`.
+    // Label 25 (order.d.f:236-238) uses the saved `irsor1`.
     let irsor1 = st.irsor1;
     if (1..=10).contains(&irsor1)
         && el == 1.0_f64
@@ -1028,33 +1048,30 @@ pub fn order(
     Ok(())
 }
 
-/// Step trial squared frequency $\sigma^2$, matching `signew`
-/// (`adipls/adipack.c/adipls/signew.n.d.f:1-371`) for `itrsig == 1` (`|itrsig| >= 2` external
-/// summary files fail loudly).
+/// Step trial squared frequency $\sigma^2$ from the previous value
+/// (`signew` for `itrsig = 1`, `adipls/adipack.c/adipls/signew.n.d.f:92-141`).
+/// The modes that read trial frequencies from a summary file
+/// (`|itrsig| >= 2`) are [`signew_full`](crate::adipls_signew::signew_full).
+///
+/// `sign_saved` receives the value upstream stores in its `save`d `sign`
+/// (`signew.n.d.f:68,92-141`) before the window test, so a later call that
+/// returns the saved `sign` sees it (`:243-265`); it is left untouched when
+/// `nsig` is out of range, as upstream returns before assigning `sign`.
 ///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] if `|itrsig| >= 2`.
+/// Returns [`AdiplsError::Solver`] when upstream leaves its function value
+/// unset (`icry = -1`, see `signew_unset_error`).
 #[allow(clippy::similar_names)]
 pub fn signew(
-    itrsig: i32,
     nsig: i32,
     sigp: f64,
     dfsig: f64,
     sgtrw1: f64,
     sgtrw2: f64,
     icry: &mut i32,
+    sign_saved: &mut Option<f64>,
 ) -> Result<f64, AdiplsError> {
-    let itrsga = itrsig.abs();
     *icry = 1;
-
-    if itrsga != 1 {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "itrsig",
-            message: format!(
-                "signew external dataset trial mode itrsig={itrsig} is unported in Package A2a"
-            ),
-        });
-    }
 
     let sign = if nsig == 1 {
         sigp + dfsig
@@ -1069,14 +1086,30 @@ pub fn signew(
         isig * s * s
     } else {
         *icry = -1;
-        return Ok(sigp);
+        return Err(signew_unset_error());
     };
+    *sign_saved = Some(sign);
 
     if notwin(sgtrw1, sgtrw2, sign) {
         *icry = -1;
-        Ok(sigp)
+        Err(signew_unset_error())
     } else {
         Ok(sign)
+    }
+}
+
+/// `signew` leaves its function value unset when it sets `icry = -1`
+/// (`signew.n.d.f:119-135`: `nsig` out of range or `sigma**2` outside the
+/// window); every caller assigns and then uses it (`adipls.c.d.f:1837`,
+/// `:1976`, `:1980`, `:1999`, `:2003`; `sigscn.c.d.f:177`). The value
+/// is undefined upstream (deferred issues #1465 and #1421).
+fn signew_unset_error() -> AdiplsError {
+    AdiplsError::Solver {
+        routine: "signew",
+        message: "signew returned an unset value with icry = -1 \
+                  (signew.n.d.f:119-135); upstream behaviour is undefined, \
+                  deferred issues #1465, #1421"
+            .to_string(),
     }
 }
 
@@ -1439,7 +1472,7 @@ pub fn setlog(
     });
 }
 
-/// Values `sigsol` keeps between calls (`save`, `sigsol.c.d.f:25`): the
+/// Values `sigsol` keeps between calls (`save`, `sigsol.c.d.f:65`): the
 /// retry counters of the Richardson loop, and the stored solution `yri`
 /// (`common/yyyyri/`). Upstream sets `i_dsigremax = 3` only when a call
 /// ends, so the first call starts with both counters at zero.
@@ -1464,10 +1497,16 @@ pub struct SigsolState {
     pub iord2: i32,
 }
 
-fn aa_flat10(aa: &AmdlAa) -> Result<Vec<f64>, AdiplsError> {
+/// Copies the `aa` rows that upstream reads into a flat `(10, nn)` array; the
+/// other rows stay zero and are never read. Rows 6 to 9 are unset after
+/// `store_amdl` (#479), so only the rows the callee uses may be requested:
+/// `gravpo` reads 1, 2, 4, 5 and 10 (`gravpo.n.d.f:94-95`, `:127`, `:162`,
+/// `:172`; the row 1 to 5 `write(81,...)` at `:183` is a diagnostic, omitted)
+/// and `testri` reads 1 and 5 (`adipls.c.d.f:2246`, `:2261`).
+fn aa_flat10(aa: &AmdlAa, rows: &[usize]) -> Result<Vec<f64>, AdiplsError> {
     let nn = aa.nn();
     let mut out = vec![0.0_f64; 10 * nn];
-    for r in 1..=10_usize {
+    for &r in rows {
         let row = aa.row(r)?;
         for n in 0..nn {
             out[n * 10 + r - 1] = row[n];
@@ -1534,7 +1573,7 @@ pub fn sigsol(
     let mut ddsig = 0.0_f64;
     let mut ddsol = 0.0_f64;
     let mut sigc = 0.0_f64;
-    // `save`d locals (`sigsol.c.d.f:25`): they start from the previous
+    // `save`d locals (`sigsol.c.d.f:65`): they start from the previous
     // call's values and are written back after label 90.
     let mut dsig = ctx.sigsol_state.dsig;
     let (mut sigrc1, mut sigrc2) = (0.0_f64, 0.0_f64);
@@ -1551,7 +1590,7 @@ pub fn sigsol(
     // corrected third component, `aa` is passed from its first zone).
     macro_rules! gravpo_call {
         ($iasn:expr, $icry:expr) => {{
-            let aaf = aa_flat10(aa)?;
+            let aaf = aa_flat10(aa, &[1, 2, 4, 5, 10])?;
             let off = (nw1 - 1) * iy;
             let yin = y[off..].to_vec();
             let out = crate::adipls_kernels::gravpo(
@@ -1692,7 +1731,7 @@ pub fn sigsol(
                         message: format!(
                             "nev1 = {} <= 0 gives x(nwor1) outside the mesh \
                              (sigsol.c.d.f:199-203); upstream behaviour is undefined, \
-                             deferred issue pending",
+                             deferred issue #1438",
                             *nev1
                         ),
                     },
@@ -1808,7 +1847,7 @@ pub fn sigsol(
                 }
                 order_call!(&mut iord2);
                 if iord1 != iord2 && ctx.cincnt.itsord != -1 {
-                    let aaf = aa_flat10(aa)?;
+                    let aaf = aa_flat10(aa, &[1, 5])?;
                     let o = crate::adipls_misc::testri(
                         &x[nw1 - 1..],
                         &y[(nw1 - 1) * iy..],
@@ -1952,7 +1991,8 @@ pub fn sigsol(
 /// # Errors
 /// Returns [`AdiplsError::UnsupportedControl`] if `nsig` is outside `1..=4` or
 /// propagates errors from [`stevft`], [`sigint`], [`signew`], [`sigsol`], and
-/// `sigout_handler`.
+/// `sigout_handler`. `sign_saved` carries the value `signew` last saved
+/// (`sigscn.c.d.f:177`) back to the caller.
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
@@ -1984,6 +2024,7 @@ pub fn sigscn(
     ctx: &mut SolverContext<'_>,
     observer: &mut impl AdiplsTapObserver,
     sigout: &mut impl SigoutHandler,
+    sign_saved: &mut Option<f64>,
 ) -> Result<(), AdiplsError> {
     let iscan_orig = *iscan;
     let nsig_orig = *nsig;
@@ -2069,21 +2110,10 @@ pub fn sigscn(
             sig = if *nsig == 4 {
                 signw_pg(sig1, sig2, *iscan, isig, icry, ctx.signw_pg_state)
             } else {
-                let v = signew(1, *nsig, sigp, dsigs, sgtrw1, sgtrw2, icry)?;
-                if *icry < 0 {
-                    // signew leaves its function value unset when the new
-                    // sigma**2 is outside the window (signew.n.d.f:128-135),
-                    // and sigscn.c.d.f:177, :191 then use it (#1421).
-                    return Err(AdiplsError::Solver {
-                        routine: "sigscn",
-                        message: "signew returned an unset value outside \
-                                  the sigma**2 window (signew.n.d.f:128-135, \
-                                  sigscn.c.d.f:177, :191); upstream behaviour \
-                                  is undefined, deferred issue #1421"
-                            .to_string(),
-                    });
-                }
-                v
+                // `signew` errors itself when its value is unset
+                // (`icry = -1`, signew.n.d.f:128-135; used at
+                // sigscn.c.d.f:177; #1421, #1465).
+                signew(*nsig, sigp, dsigs, sgtrw1, sgtrw2, icry, sign_saved)?
             };
         }
 
@@ -2324,6 +2354,8 @@ pub fn sigscn(
                     aa,
                     rhs: ctx.rhs,
                     rot: ctx.rot,
+                    nrkint: &*ctx.nrkint_state,
+                    csexpc: &*ctx.csexpc,
                     bcs: ctx.bcs,
                     cincnt: ctx.cincnt,
                     cprcns: ctx.cprcns,
@@ -2357,6 +2389,8 @@ pub fn sigscn(
                 aa,
                 rhs: ctx.rhs,
                 rot: ctx.rot,
+                nrkint: &*ctx.nrkint_state,
+                csexpc: &*ctx.csexpc,
                 bcs: ctx.bcs,
                 cincnt: ctx.cincnt,
                 cprcns: ctx.cprcns,

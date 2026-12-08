@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::SECYER;
 use spyres_star::controls::StarError;
 use spyres_star::inlist::runner::{ExtrasDirective, StarExtras};
@@ -114,9 +115,10 @@ impl SampleAverages {
             mn2 += m * m;
         }
         let nf = n as f64;
-        let age_sigma = ((age2 - age * age / nf) / (nf - 1.0)).max(0.0).sqrt();
+        let age_sigma =
+            f_max_mesa((age2 - age * age / nf) / (nf - 1.0), 0.0).sqrt();
         let model_number_sigma =
-            ((mn2 - mn * mn / nf) / (nf - 1.0)).max(0.0).sqrt();
+            f_max_mesa((mn2 - mn * mn / nf) / (nf - 1.0), 0.0).sqrt();
         Self {
             age: age / nf,
             age_sigma,
@@ -187,7 +189,8 @@ impl AsteroTrackExtras<'_, '_> {
             } else if n_rem <= j {
                 let prev_max_years = cur_max;
                 let dt_sm = self.ctrl.dt_for_smaller_steps_before_age_target;
-                let i = (remaining_years / dt_sm + 1.0e-6).floor().max(0.0);
+                let i = ((remaining_years / dt_sm + 1.0e-6).floor() as isize)
+                    .max(0) as f64;
                 model.controls.max_years_for_timestep =
                     if (i + 1.0e-9) * dt_sm < remaining_years {
                         remaining_years / (i + 1.0)
@@ -460,10 +463,18 @@ impl AsteroTrackExtras<'_, '_> {
         ExtrasDirective::Error(msg)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     fn run_check_model_core(
         &mut self,
         model: &mut StarModel,
     ) -> ExtrasDirective {
+        self.run_check_model_core_tracked(model).0
+    }
+
+    fn run_check_model_core_tracked(
+        &mut self,
+        model: &mut StarModel,
+    ) -> (ExtrasDirective, bool) {
         // `do_astero_extras_check_model`
         // (`astero/private/extras_support.f90:56-669`), in upstream's order.
         // `:73-76`: reset chi2 and delta_nu_model each step; `surf_coef1/2`
@@ -475,7 +486,7 @@ impl AsteroTrackExtras<'_, '_> {
             || self.ctrl.include_age_in_chi2_spectro;
         if checking_age {
             if let Err(dir) = self.apply_checking_age_dt_limit(model) {
-                return dir;
+                return (dir, false);
             }
         } else {
             // `:147-150`: every model starts "cold"; the limits below raise
@@ -485,7 +496,7 @@ impl AsteroTrackExtras<'_, '_> {
                 .min_age_for_chi2
                 .is_some_and(|m| model.star_age < m)
             {
-                return ExtrasDirective::KeepGoing;
+                return (ExtrasDirective::KeepGoing, false);
             }
             model.controls.max_years_for_timestep =
                 self.ctrl.max_yrs_dt_when_cold;
@@ -497,13 +508,13 @@ impl AsteroTrackExtras<'_, '_> {
                 .is_some_and(|m| model.star_age < m)
         {
             // `:152`.
-            return ExtrasDirective::KeepGoing;
+            return (ExtrasDirective::KeepGoing, false);
         }
         if self.ctrl.eval_chi2_at_target_age_only
             && model.star_age < self.ctrl.age_target
         {
             // `:153`.
-            return ExtrasDirective::KeepGoing;
+            return (ExtrasDirective::KeepGoing, false);
         }
 
         // `:155-156,172-175`: `delta_nu_model = s% delta_nu` and
@@ -512,7 +523,7 @@ impl AsteroTrackExtras<'_, '_> {
         // `extras_check_model` at `star/job/run_star_support.f90:211-212`).
         let phot = match cached_photosphere_info(model) {
             Ok(p) => p,
-            Err(e) => return self.record_eval_error(e),
+            Err(e) => return (self.record_eval_error(e), false),
         };
         let (_, report_delta_nu, _, _) =
             eval_astero_report_scalars(model, &phot);
@@ -522,15 +533,18 @@ impl AsteroTrackExtras<'_, '_> {
             Ok(p) => p,
             Err(e) => {
                 self.eval_error = Some(e);
-                return ExtrasDirective::Terminate(String::from(
-                    "AsteroPowerCategoriesError",
-                ));
+                return (
+                    ExtrasDirective::Terminate(String::from(
+                        "AsteroPowerCategoriesError",
+                    )),
+                    false,
+                );
             }
         };
         if powers.power_nuc_burn < phot.l_lsun * self.ctrl.lnuc_div_l_limit
             || model.star_age < self.ctrl.min_age_limit
         {
-            return ExtrasDirective::KeepGoing;
+            return (ExtrasDirective::KeepGoing, false);
         }
 
         if !checking_age {
@@ -539,17 +553,23 @@ impl AsteroTrackExtras<'_, '_> {
             let age_limit = self.averages.age
                 + self.ctrl.avg_age_sigma_limit * self.averages.age_sigma;
             if model.star_age > age_limit {
-                return ExtrasDirective::Terminate(String::from(
-                    "star age > limit from top samples",
-                ));
+                return (
+                    ExtrasDirective::Terminate(String::from(
+                        "star age > limit from top samples",
+                    )),
+                    false,
+                );
             }
             let model_limit = self.averages.model_number
                 + self.ctrl.avg_model_number_sigma_limit
                     * self.averages.model_number_sigma;
             if (model.model_number as f64) > model_limit {
-                return ExtrasDirective::Terminate(String::from(
-                    "model number > limit from top samples",
-                ));
+                return (
+                    ExtrasDirective::Terminate(String::from(
+                        "model number > limit from top samples",
+                    )),
+                    false,
+                );
             }
         }
 
@@ -558,24 +578,49 @@ impl AsteroTrackExtras<'_, '_> {
             Ok(v) => v,
             Err(e) => {
                 self.eval_error = Some(e);
-                return ExtrasDirective::Terminate(String::from(
-                    "AsteroConstraintError",
-                ));
+                return (
+                    ExtrasDirective::Terminate(String::from(
+                        "AsteroConstraintError",
+                    )),
+                    false,
+                );
             }
         };
         let (chi2_sp, chi2_dnu, dnu_uhz) =
             match eval_spectro_and_delta_nu_chi2(model, self.ctrl, &values) {
                 Ok(res) => res,
-                Err(e) => return self.record_eval_error(e),
+                Err(e) => return (self.record_eval_error(e), false),
             };
         if let Some(reason) = self.check_limits(dnu_uhz, &values) {
-            return ExtrasDirective::Terminate(reason);
+            return (ExtrasDirective::Terminate(reason), false);
         }
         // `:214-225`: a bad `chi2_spectro` terminates the track.
         if !chi2_sp.is_finite() {
-            return ExtrasDirective::Terminate(String::from(
-                "bad chi2_spectro",
-            ));
+            return (
+                ExtrasDirective::Terminate(String::from("bad chi2_spectro")),
+                false,
+            );
+        }
+
+        // `:245-259`: missing `nu_max` or `nu_max_sigma` when
+        // `chi2_seismo_nu_max_fraction > 0` terminates the track.
+        if self.ctrl.weights.chi2_seismo_nu_max_fraction > 0.0 {
+            if self.ctrl.nu_max <= 0.0 {
+                return (
+                    ExtrasDirective::Terminate(String::from(
+                        "must supply nu_max",
+                    )),
+                    false,
+                );
+            }
+            if self.ctrl.nu_max_sigma <= 0.0 {
+                return (
+                    ExtrasDirective::Terminate(String::from(
+                        "must supply nu_max_sigma",
+                    )),
+                    false,
+                );
+            }
         }
 
         // `chi2_seismo_fraction <= 0` (`:266-280`): no frequencies are
@@ -584,7 +629,7 @@ impl AsteroTrackExtras<'_, '_> {
         if self.ctrl.weights.chi2_seismo_fraction <= 0.0 {
             let sample = match self.eval_sample(model, &values) {
                 Ok(s) => s,
-                Err(dir) => return dir,
+                Err(dir) => return (dir, false),
             };
             self.current_delta_nu_model = sample.delta_nu_uhz;
             if sample.chi2 < FAILED_TRACK_CHI2 {
@@ -597,23 +642,26 @@ impl AsteroTrackExtras<'_, '_> {
                 self.output_root,
             ) {
                 self.eval_error = Some(e);
-                return ExtrasDirective::Terminate(String::from(
-                    "AsteroModeSaveError",
-                ));
+                return (
+                    ExtrasDirective::Terminate(String::from(
+                        "AsteroModeSaveError",
+                    )),
+                    true,
+                );
             }
             let directive = self.save_best_and_final_checks(model, &sample);
             if sample.chi2 < self.ctrl.chi2_radial_limit && !checking_age {
                 model.controls.max_years_for_timestep =
                     self.ctrl.max_yrs_dt_when_warm;
             }
-            return directive;
+            return (directive, true);
         }
 
         // `:282-296`: a bad model counts towards `limit_num_chi2_too_big`.
         if chi2_sp > self.ctrl.chi2_spectroscopic_limit
             || chi2_dnu > self.ctrl.chi2_delta_nu_limit
         {
-            return self.check_too_many_bad();
+            return (self.check_too_many_bad(), false);
         }
 
         // `:299-322`: passing the spectroscopic and `delta_nu` limits makes
@@ -626,7 +674,7 @@ impl AsteroTrackExtras<'_, '_> {
             ] {
                 model.controls.max_years_for_timestep = max_yrs;
                 if model.dt > max_yrs * SECYER {
-                    return Self::redo_with_max_years(model, max_yrs);
+                    return (Self::redo_with_max_years(model, max_yrs), false);
                 }
             }
         }
@@ -638,9 +686,10 @@ impl AsteroTrackExtras<'_, '_> {
         // `get_one_el_info(0)` + `get_freq_corr` (`:357,377,558`) still
         // update `delta_nu_model` and `surf_coef1/2` even if `chi2_radial`
         // exceeds the radial limit or `l=1..3` matching fails.
+        let scanned_modes = self.ctrl.nl.iter().sum::<usize>() > 0;
         let sample = match self.eval_sample(model, &values) {
             Ok(s) => s,
-            Err(dir) => return dir,
+            Err(dir) => return (dir, scanned_modes),
         };
         self.current_delta_nu_model = sample.delta_nu_uhz;
         if sample.freq_corr_applied {
@@ -659,9 +708,25 @@ impl AsteroTrackExtras<'_, '_> {
             }
         }
         if sample.chi2 >= FAILED_TRACK_CHI2 {
-            return self.check_too_many_bad();
+            return (self.check_too_many_bad(), scanned_modes);
         }
         self.current_chi2 = sample.chi2;
+
+        // `:436-443`: invoke optional `other_after_get_chi2` hook after
+        // `get_chi2`.
+        if let Some(hook) = self.hooks.as_deref_mut() {
+            if hook.use_other_after_get_chi2() {
+                if let Err(e) = hook.other_after_get_chi2(model, sample.chi2) {
+                    self.eval_error = Some(e);
+                    return (
+                        ExtrasDirective::Terminate(String::from(
+                            "other_after_get_chi2",
+                        )),
+                        scanned_modes,
+                    );
+                }
+            }
+        }
 
         // `:445-479`: smaller timesteps as chi^2 falls.
         if !checking_age {
@@ -682,20 +747,75 @@ impl AsteroTrackExtras<'_, '_> {
                 if sample.chi2 <= chi2_limit {
                     model.controls.max_years_for_timestep = max_yrs;
                     if model.dt > max_yrs * SECYER {
-                        return Self::redo_with_max_years(model, max_yrs);
+                        return (
+                            Self::redo_with_max_years(model, max_yrs),
+                            scanned_modes,
+                        );
                     }
                     break;
                 }
             }
         }
 
-        self.save_best_and_final_checks(model, &sample)
+        (
+            self.save_best_and_final_checks(model, &sample),
+            scanned_modes,
+        )
     }
 }
 
 impl StarExtras for AsteroTrackExtras<'_, '_> {
     fn extras_check_model(&mut self, model: &mut StarModel) -> ExtrasDirective {
-        let dir = self.run_check_model_core(model);
+        // `astero_extras_check_model` (`astero/private/extras_support.f90:898-913`).
+        let (mut dir, already_scanned) = if self.just_call_my_extras {
+            let other = self
+                .hooks
+                .as_deref_mut()
+                .map_or(ExtrasDirective::KeepGoing, |h| {
+                    h.extras_check_model(model)
+                });
+            (other, false)
+        } else {
+            let other = self
+                .hooks
+                .as_deref_mut()
+                .map_or(ExtrasDirective::KeepGoing, |h| {
+                    h.extras_check_model(model)
+                });
+            let (base_dir, scanned) = self.run_check_model_core_tracked(model);
+            let rank = |d: &ExtrasDirective| -> u8 {
+                match d {
+                    ExtrasDirective::KeepGoing => 0,
+                    ExtrasDirective::Redo => 1,
+                    ExtrasDirective::Retry => 2,
+                    ExtrasDirective::Terminate(_)
+                    | ExtrasDirective::TerminateBlank
+                    | ExtrasDirective::Error(_) => 3,
+                }
+            };
+            let merged = if rank(&other) > rank(&base_dir) {
+                other
+            } else {
+                base_dir
+            };
+            (merged, scanned)
+        };
+        if !already_scanned
+            && model.model_number.cast_signed()
+                == self.ctrl.save_mode_model_number
+        {
+            if let Err(e) = scan_and_save_mode_at_number(
+                model,
+                self.ctrl,
+                self.case_dir,
+                self.output_root,
+            ) {
+                self.eval_error = Some(e);
+                dir = ExtrasDirective::Terminate(String::from(
+                    "AsteroModeSaveError",
+                ));
+            }
+        }
         self.checked_model_number = if matches!(dir, ExtrasDirective::Redo) {
             None
         } else {
@@ -705,8 +825,16 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
     }
 
     fn extras_finish_step(&mut self, model: &mut StarModel) -> ExtrasDirective {
-        model.dt_next = model.dt_next.min(self.astero_max_dt_next);
-        ExtrasDirective::KeepGoing
+        // `astero_extras_finish_step` (`astero/private/extras_support.f90:917-936`,
+        // `extras_support.o:6ce-6db`: `minsd 0x0(%rip), %xmm0`).
+        let dir = self
+            .hooks
+            .as_deref_mut()
+            .map_or(ExtrasDirective::KeepGoing, |h| {
+                h.extras_finish_step(model)
+            });
+        model.dt_next = f_min_mesa(model.dt_next, self.astero_max_dt_next);
+        dir
     }
 
     fn extra_history_columns(&self, _model: &StarModel) -> Vec<(String, f64)> {
@@ -780,13 +908,7 @@ impl StarExtras for AsteroTrackExtras<'_, '_> {
                 &results_dir,
                 self.sample_number,
             )? {
-                let trimmed = code.trim();
-                if trimmed.is_empty() {
-                    return Err(StarError::InvalidInput(String::from(
-                        "astero extras_after_evolve returned empty \
-                         termination code",
-                    )));
-                }
+                let trimmed = code.trim_end();
                 self.after_evolve_termination = Some(trimmed.to_string());
             }
         }

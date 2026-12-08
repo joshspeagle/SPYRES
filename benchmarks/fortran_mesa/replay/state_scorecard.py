@@ -6,9 +6,14 @@ Runs the ``spyres-replay-state`` binary on every committed sample of real
 MESA 26.4.1 state records (``crates/spyres-replay-state/tests/data/
 *_state_sample.replay``, in name order) with ``--scorecard`` and writes
 the tab-separated result: one line per wrapped routine and sample with
-the calls replayed, the calls identical to MESA's exit record, the Rust
-errors, the unpaired records, the fields compared and differing, and the
-first mismatch (``unbound`` for a routine without a SPYRES counterpart).
+the calls replayed; the calls identical to MESA's exit record (every
+written field compared and equal), partial (compared fields equal, but a
+written field has no counterpart), differing, and failed on both sides;
+the Rust errors, the unpaired records, the fields compared and differing,
+the written fields not compared, the entry cells whose integer the Rust
+type cannot hold (started as the marker), and the first mismatch
+(``unbound`` for
+a routine without a SPYRES counterpart).
 The label of a sample is its file name without ``_state_sample.replay``.
 
 The committed output is ``state_scorecard.tsv`` beside this script;
@@ -74,7 +79,8 @@ def scorecard(binary: str | None, directory: pathlib.Path) -> str:
         tsv = pathlib.Path(tmp) / "scorecard.tsv"
         for path in found:
             label = path.name.removesuffix(SUFFIX)
-            # Status 1 means some call differs: a result, not a failure.
+            # Status 1 means some call is not identical: a result, not a
+            # failure.
             run = subprocess.run(
                 [
                     *replay_command(binary),

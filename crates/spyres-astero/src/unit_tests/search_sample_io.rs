@@ -198,9 +198,45 @@ fn write_and_read_search_results_table_preserves_step_type_and_ratios() {
     ctrl_nol1.freq_target[1].clear();
     ctrl_nol1.freq_sigma[1].clear();
     let nol1_path = dir.join("nol1_results.data");
-    write_search_results_table(&nol1_path, &ctrl_nol1, &[s1], None)
-        .expect("nl1 == 0 table");
+    write_search_results_table(
+        &nol1_path,
+        &ctrl_nol1,
+        std::slice::from_ref(&s1),
+        None,
+    )
+    .expect("nl1 == 0 table");
     let nol1_txt = std::fs::read_to_string(&nol1_path).expect("read nol1");
     assert!(nol1_txt.contains("NaN"));
+
+    let saved_path = dir.join("saved_results.data");
+    crate::save_sample_results_to_file(
+        &saved_path,
+        &ctrl_nol1,
+        std::slice::from_ref(&s1),
+        4,
+    )
+    .expect("save_sample_results_to_file");
+    let saved_txt = std::fs::read_to_string(&saved_path).expect("read saved");
+    assert!(!nol1_txt.contains("   total"));
+    assert!(saved_txt.contains("   total"));
+
+    // Verify `show_all_sample_results(..., stdout_only = true)` omits seismo cols
+    // (`if (iounit == 6) return`, `astero_def.f90:1209`), and invalid int errors.
+    let stdout_tbl = crate::search::sample_io::show_all_sample_results(
+        &ctrl_nol1,
+        &[s1],
+        Some(0),
+        true,
+    )
+    .expect("stdout_only");
+    assert!(!stdout_tbl.contains("   total"));
+    let full_row = nol1_txt.lines().last().expect("full row");
+    let stdout_row = stdout_tbl.lines().last().expect("stdout row");
+    assert!(full_row.contains("initial"));
+    assert!(!stdout_row.contains("initial"));
+    assert!(
+        stdout_row.split_whitespace().count()
+            < full_row.split_whitespace().count()
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

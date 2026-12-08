@@ -3,6 +3,7 @@
 //! ($r_{01}, r_{10}, r_{02}$), and composite asteroseismic + spectroscopic
 //! $\chi^2$ evaluation (`astero/private/astero_support.f90:148-587, 1346-1527`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_star::controls::StarError;
 
 /// Matches observed target frequencies `obs_freqs` of spherical degree $l$ to
@@ -491,7 +492,7 @@ pub fn eval_frequency_ratios_r02_with_dnu(
             continue;
         };
         let d02 = l0_freqs[i0] - l2_freqs[j];
-        let dnu1 = (l1_freqs[i1] - l1_freqs[i1 - 1]).max(1.0e-30);
+        let dnu1 = l1_freqs[i1] - l1_freqs[i1 - 1];
         r02.push(d02 / dnu1);
         let s_num =
             spyres_math::pow2(l0_sigmas[i0]) + spyres_math::pow2(l2_sigmas[j]);
@@ -734,25 +735,28 @@ pub fn eval_astero_chi2(
     } else {
         0.0
     };
+    let clamp_01_mesa = |v: f64| f_min_mesa(f_max_mesa(v, 0.0), 1.0);
+    // `extras_support.f90:158-170`, `extras_support.o:22e9-2329`:
+    // `maxsd %xmm2(=0.0), dst; minsd 1.0(%rip), dst`.
+    let f_r010 = clamp_01_mesa(weights.chi2_seismo_r_010_fraction);
+    let f_r02 = clamp_01_mesa(weights.chi2_seismo_r_02_fraction);
+    let f_dnu = clamp_01_mesa(weights.chi2_seismo_delta_nu_fraction);
+    let f_numax = clamp_01_mesa(weights.chi2_seismo_nu_max_fraction);
     let f_freq = weights.chi2_seismo_freq_fraction.unwrap_or_else(|| {
-        (1.0 - (weights.chi2_seismo_r_010_fraction
-            + weights.chi2_seismo_r_02_fraction
-            + weights.chi2_seismo_delta_nu_fraction
-            + weights.chi2_seismo_nu_max_fraction))
-            .clamp(0.0, 1.0)
+        clamp_01_mesa(1.0 - (f_r010 + f_r02 + f_dnu + f_numax))
     });
-    let chi2_seismo = weights.chi2_seismo_r_010_fraction * chi2_r010
-        + weights.chi2_seismo_r_02_fraction * chi2_r02
+    let chi2_seismo = f_r010 * chi2_r010
+        + f_r02 * chi2_r02
         + f_freq * chi2_freq
-        + weights.chi2_seismo_delta_nu_fraction * chi2_dnu
-        + weights.chi2_seismo_nu_max_fraction * chi2_numax;
+        + f_dnu * chi2_dnu
+        + f_numax * chi2_numax;
     let chi2_spectro = eval_component_chi2(
         spectro_obs,
         spectro_sigmas,
         spectro_model,
         weights.normalize_chi2_spectro,
     );
-    let f_seis = weights.chi2_seismo_fraction.clamp(0.0, 1.0);
+    let f_seis = weights.chi2_seismo_fraction;
     let chi2_total = f_seis * chi2_seismo + (1.0 - f_seis) * chi2_spectro;
     (
         chi2_total,

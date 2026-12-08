@@ -4,6 +4,7 @@
 //! diffusion coupling factors ($\sigma_k$), and conservative species mixing
 //! rates (`star/private/mix_info.f90`).
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_chem::NuclideCatalog;
 use spyres_const::{MixingType, CRAD, FOUR_PI, LN10, M_SUN, SQRT_2_DIV_3};
 
@@ -16,12 +17,12 @@ const CAT_PP: usize = 0;
 const CAT_CNO: usize = 1;
 const CAT_3ALF: usize = 2;
 
-/// Upstream `controls_dev.defaults:44-45` RSP2 mixing-type luminosity ratios.
+/// Upstream `star/defaults/controls_dev.defaults:44-45` RSP2 mixing-type luminosity ratios.
 const RSP2_MIN_LT_DIV_L_FOR_OVERSHOOTING_MIXING_TYPE: f64 = 1.0e-4;
 const RSP2_MIN_LC_DIV_L_FOR_CONVECTIVE_MIXING_TYPE: f64 = 1.0e-4;
 
 /// Computes the face-interpolated density $\rho_{\mathrm{face},k}$ at interior
-/// face $k \in \{1, \dots, \mathrm{nz}-1\}$ (`mix_info.f90:118-119`).
+/// face $k \in \{1, \dots, \mathrm{nz}-1\}$ (`star/private/mix_info.f90:118-119`).
 #[must_use]
 #[inline]
 pub fn face_density(model: &StarModel, k: usize) -> f64 {
@@ -31,14 +32,14 @@ pub fn face_density(model: &StarModel, k: usize) -> f64 {
         model.rho[0]
     } else {
         // `rho_face = (s% dq(k-1)*s% rho(k) + s% dq(k)*s% rho(k-1))/
-        // (s% dq(k-1) + s% dq(k))` (`mix_info.f90:118-119`).
+        // (s% dq(k-1) + s% dq(k))` (`star/private/mix_info.f90:118-119`).
         (model.dq[k - 1] * model.rho[k] + model.dq[k] * model.rho[k - 1])
             / (model.dq[k - 1] + model.dq[k])
     }
 }
 
 /// Computes the geometric factor $(4\pi r_k^2 \rho_{\mathrm{face},k})^2$ at
-/// face $k$ (`cdc_factor` in `mix_info.f90:116-122`).
+/// face $k$ (`cdc_factor` in `star/private/mix_info.f90:116-122`).
 #[must_use]
 #[inline]
 pub fn cdc_factor(model: &StarModel, k: usize) -> f64 {
@@ -65,26 +66,26 @@ pub fn set_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
 /// Runs the complete MESA `26.4.1` `set_mixing_info` pipeline
 /// (`star/private/mix_info.f90:48-425`):
 /// 1. When `RTI_flag` is set, calls `set_rti_mixing_info` and
-///    `set_dpdr_drhodr_info` (`mix_info.f90:79-84`).
+///    `set_dpdr_drhodr_info` (`star/private/mix_info.f90:82-87`).
 /// 2. Copies `mlt_mixing_type`, `mlt_D`, `mlt_cdc`, `mlt_vc` into
 ///    `mixing_type`, `d_mix`, `cdc`, `conv_vel` (or evaluates the `RSP_flag` /
-///    `RSP2_flag` branches at `mix_info.f90:120-149`).
+///    `RSP2_flag` branches at `star/private/mix_info.f90:124-153`).
 /// 3. Runs the 7 glitch-cleanup passes when `remove_mixing_glitches` and not
 ///    `RSP2_or_RSP`.
 /// 4. Runs `do_mix_envelope` (`T_mix_limit`).
 /// 5. Runs `set_cz_boundary_info`, `locate_convection_boundaries`,
 ///    `add_predictive_mixing`, re-runs `locate_convection_boundaries`, runs
 ///    `locate_mixing_boundaries`, runs `add_overshooting`, and calls
-///    `add_rti_turbulence` (`mix_info.f90:230-231, 2373-2436`).
+///    `add_rti_turbulence` (`star/private/mix_info.f90:230-231, 2373-2436`).
 /// 6. Updates `set_cz_bdy_mass` unless `skip_set_cz_bdy_mass || RSP2_or_RSP`
-///    (`mix_info.f90:236-239`, `hydro_vars.f90:81`).
+///    (`star/private/mix_info.f90:236-239`, `star/private/hydro_vars.f90:81`).
 /// 7. Applies `min_D_mix`, `min_D_mix_below_Tmax`, `min_D_mix_in_H_He`.
 /// 8. Saves `d_mix_non_rotation` and adds rotational mixing if enabled.
 /// 9. Applies `D_mix_zero_region_*`, H/He and H/C crossover zeroing.
 /// 10. Updates `conv_vel` from `d_mix` and sets surface plotting values.
 ///
-/// Upstream also calls `other_after_set_mixing_info` (`mix_info.f90:233-234`)
-/// and `other_D_mix` when `use_other_D_mix` (`:275-278`); neither hook is
+/// Upstream also calls `other_after_set_mixing_info` (`star/private/mix_info.f90:233-234`)
+/// and `other_D_mix` when `use_other_D_mix` (`:276-279`); neither hook is
 /// ported (`use_other_D_mix` is rejected as an unsupported control during
 /// strict inlist validation, and no MESA `26.4.1` test case installs
 /// `other_after_set_mixing_info`).
@@ -154,14 +155,14 @@ pub fn set_mixing_info_with_skip(
             } else {
                 let alfa = model.dq[k - 1] / (model.dq[k - 1] + model.dq[k]);
                 let beta = 1.0 - alfa;
-                let w_k = model.aux.rsp.et_rsp[k].max(0.0).sqrt();
-                let w_km1 = model.aux.rsp.et_rsp[k - 1].max(0.0).sqrt();
+                let w_k = f_max_mesa(model.aux.rsp.et_rsp[k], 0.0).sqrt();
+                let w_km1 = f_max_mesa(model.aux.rsp.et_rsp[k - 1], 0.0).sqrt();
                 SQRT_2_DIV_3 * (alfa * w_k + beta * w_km1)
             };
             model.conv_vel[k] = cv;
             model.d_mix[k] = cv * alpha * model.aux.rsp.hp_face[k] / 3.0;
             model.aux.mixing.cdc[k] = cdc_fac[k] * model.d_mix[k];
-            let l_val = 1.0e-99_f64.max(model.lum[k].abs());
+            let l_val = f_max_mesa(model.lum[k].abs(), 1.0e-99);
             if model.aux.rsp.lt_rsp[k].abs()
                 > l_val * RSP2_MIN_LT_DIV_L_FOR_OVERSHOOTING_MIXING_TYPE
             {
@@ -203,7 +204,7 @@ pub fn set_mixing_info_with_skip(
     check_d_mix_finite(model, "after add_predictive_mixing")?;
 
     // Re-locate convection boundaries after `add_predictive_mixing`, then
-    // locate all mixing boundaries and apply overshooting (`mix_info.f90:213-226`).
+    // locate all mixing boundaries and apply overshooting (`star/private/mix_info.f90:213-226`).
     if !model.controls.rsp_flag {
         locate_convection_boundaries_in_place(model, &eps_h, &eps_he, &eps_z);
         locate_mixing_boundaries_in_place(model);
@@ -256,8 +257,8 @@ pub fn set_mixing_info_with_skip(
 
     apply_d_mix_zero_regions(model);
 
-    // Final `conv_vel` update from `D_mix` and mixing length (`mix_info.f90:364-376`).
-    // `if (s% alpha_mlt(k)*s% scale_height(k) > 0)` (`mix_info.f90:365`).
+    // Final `conv_vel` update from `D_mix` and mixing length (`star/private/mix_info.f90:364-376`).
+    // `if (s% alpha_mlt(k)*s% scale_height(k) > 0)` (`star/private/mix_info.f90:365`).
     for k in 1..nz {
         let lam = model.aux.mixing.alpha_mlt[k] * model.scale_height[k];
         if lam > 0.0 {
@@ -315,7 +316,7 @@ pub fn clean_mixing_glitches(
 }
 
 /// Applies the 7 MESA `26.4.1` mixing glitch cleanup passes parameterized by
-/// `model.controls.mix_wind` (`mix_info.f90:157-180,969-1341`).
+/// `model.controls.mix_wind` (`star/private/mix_info.f90:157-180,969-1341`).
 pub fn clean_mixing_glitches_from_controls(model: &mut StarModel) {
     if model.nz < 3 {
         return;
@@ -324,12 +325,8 @@ pub fn clean_mixing_glitches_from_controls(model: &mut StarModel) {
     let mw = model.controls.mix_wind.clone();
     remove_tiny_mixing(model, mw.clip_d_limit);
     remove_mixing_singletons(model, mw.okay_to_remove_mixing_singleton);
-    close_gaps(model, MixingType::ConvectiveMixing, mw.min_convective_gap);
-    close_gaps(
-        model,
-        MixingType::ThermohalineMixing,
-        mw.min_thermohaline_gap,
-    );
+    close_convection_gaps(model);
+    close_thermohaline_gaps(model);
     if mw.min_thermohaline_dropout > 0.0 {
         remove_thermohaline_dropouts(
             model,
@@ -337,11 +334,7 @@ pub fn clean_mixing_glitches_from_controls(model: &mut StarModel) {
             mw.max_dropout_gradl_sub_grada,
         );
     }
-    close_gaps(
-        model,
-        MixingType::SemiconvectiveMixing,
-        mw.min_semiconvection_gap,
-    );
+    close_semiconvection_gaps(model);
     if mw.remove_embedded_semiconvection {
         remove_embedded_semiconvection_zones(model);
     }
@@ -366,9 +359,6 @@ fn sync_cdc_if_zero(model: &mut StarModel) {
 fn remove_tiny_mixing(model: &mut StarModel, tiny: f64) {
     // Verbatim `star/private/mix_info.f90:984-992`: does not alter `gradT`
     // or `mlt_*`.
-    if tiny <= 0.0 {
-        return;
-    }
     for k in 0..model.nz {
         if model.d_mix[k] < tiny {
             model.aux.mixing.cdc[k] = 0.0;
@@ -396,7 +386,7 @@ fn remove_mixing_singletons(model: &mut StarModel, remove_conv: bool) {
                 );
                 model.d_mix[k] = cdc_k / denom;
                 // `conv_vel(k) = 3*D_mix(k)/lambda` with no guard on
-                // `lambda` (`mix_info.f90:1020-1022`).
+                // `lambda` (`star/private/mix_info.f90:1020-1022`).
                 let lambda = model.aux.mixing.alpha_mlt[k]
                     * (model.scale_height[k - 1] + model.scale_height[k + 1])
                     / 2.0;
@@ -419,7 +409,7 @@ fn remove_mixing_singletons(model: &mut StarModel, remove_conv: bool) {
         }
     }
 
-    // Surface singleton (`mix_info.f90:1038-1055`).
+    // Surface singleton (`star/private/mix_info.f90:1038-1055`).
     if model.aux.mixing.cdc[0] == 0.0 {
         if model.aux.mixing.cdc[1] != 0.0 {
             model.aux.mixing.cdc[0] = model.aux.mixing.cdc[1];
@@ -435,7 +425,7 @@ fn remove_mixing_singletons(model: &mut StarModel, remove_conv: bool) {
         model.mixing_type[0] = MixingType::NoMixing;
     }
 
-    // Center singleton (`mix_info.f90:1057-1074`).
+    // Center singleton (`star/private/mix_info.f90:1057-1074`).
     let last = nz - 1;
     if model.aux.mixing.cdc[last] == 0.0 {
         if model.aux.mixing.cdc[last - 1] != 0.0 {
@@ -451,6 +441,30 @@ fn remove_mixing_singletons(model: &mut StarModel, remove_conv: bool) {
         model.conv_vel[last] = 0.0;
         model.mixing_type[last] = MixingType::NoMixing;
     }
+}
+
+/// Closes narrow radiative gaps separating convective regions using
+/// `model.controls.mix_wind.min_convective_gap`
+/// (`close_convection_gaps` in `star/private/mix_info.f90:1079-1087`).
+pub fn close_convection_gaps(model: &mut StarModel) {
+    let min_gap = model.controls.mix_wind.min_convective_gap;
+    close_gaps(model, MixingType::ConvectiveMixing, min_gap);
+}
+
+/// Closes narrow radiative gaps separating thermohaline regions using
+/// `model.controls.mix_wind.min_thermohaline_gap`
+/// (`close_thermohaline_gaps` in `star/private/mix_info.f90:1090-1098`).
+pub fn close_thermohaline_gaps(model: &mut StarModel) {
+    let min_gap = model.controls.mix_wind.min_thermohaline_gap;
+    close_gaps(model, MixingType::ThermohalineMixing, min_gap);
+}
+
+/// Closes narrow radiative gaps separating semiconvective regions using
+/// `model.controls.mix_wind.min_semiconvection_gap`
+/// (`close_semiconvection_gaps` in `star/private/mix_info.f90:1101-1109`).
+pub fn close_semiconvection_gaps(model: &mut StarModel) {
+    let min_gap = model.controls.mix_wind.min_semiconvection_gap;
+    close_gaps(model, MixingType::SemiconvectiveMixing, min_gap);
 }
 
 fn close_gaps(model: &mut StarModel, mix_type: MixingType, min_gap: f64) {
@@ -514,7 +528,7 @@ fn remove_thermohaline_dropouts(
     if nz < 4 {
         return;
     }
-    // `s% grada_face(k)` (`mix_info.f90:1203, 1232-1233`).
+    // `s% grada_face(k)` (`star/private/mix_info.f90:1203, 1232-1233`).
     let grada_at =
         |m: &StarModel, idx: usize| -> f64 { m.aux.mixing.grada_face[idx] };
 
@@ -748,7 +762,7 @@ pub fn set_cz_boundary_info(model: &mut StarModel) -> Result<(), StarError> {
             || mt1 == MixingType::SemiconvectiveMixing
         {
             // `dg0 = s% grada_face(k-1) - s% gradr(k-1)`,
-            // `dg1 = s% grada_face(k) - s% gradr(k)` (`mix_info.f90:454-455`).
+            // `dg1 = s% grada_face(k) - s% gradr(k)` (`star/private/mix_info.f90:454-455`).
             let gf = &model.aux.mixing.grada_face;
             (gf[k - 1] - model.gradr[k - 1], gf[k] - model.gradr[k])
         } else {
@@ -801,7 +815,7 @@ pub fn set_cz_bdy_mass(model: &mut StarModel) {
             } else if model.mixing_type[k] == MixingType::ConvectiveMixing {
                 // `star/private/mix_info.f90:505-510`: stop adding regions once
                 // `n_conv_regions == max_num_mixing_regions` (`100`,
-                // `star_data_def.inc:359`), while still entering `in_conv` so
+                // `star_data/public/star_data_def.inc:359`), while still entering `in_conv` so
                 // later tops (`:499`) and `mstar` (`:515`) overwrite entry 99.
                 if model.aux.mixing.cz_bot_mass.len() < MAX_NUM_MIXING_REGIONS {
                     let bot_m = model.m_center
@@ -897,10 +911,14 @@ fn end_of_convective_region(
     let hp = (bot_hp + top_hp) / 2.0;
 
     let min_hp = model.controls.mix_wind.prune_bad_cz_min_hp_height;
-    if min_hp > 0.0 && hp > 0.0 && dr / hp < min_hp {
+    if dr / hp < min_hp && min_hp > 0.0 {
         let mut max_eps = f64::NEG_INFINITY;
         for kk in k..=k_bot {
-            max_eps = max_eps.max(eps_h[kk] + eps_he[kk] + eps_z[kk]);
+            // `mix_info.o:3158` (`maxsd %xmm1(=max_eps), %xmm0(=eps_tot)`).
+            max_eps = spyres_autodiff::f_max_mesa(
+                eps_h[kk] + eps_he[kk] + eps_z[kk],
+                max_eps,
+            );
         }
         let min_eps = spyres_math::exp10(
             model.controls.mix_wind.prune_bad_cz_min_log_eps_nuc,
@@ -940,7 +958,7 @@ fn end_of_convective_region(
     model.aux.mixing.burn_z_conv_region.push(false);
     let i = model.aux.mixing.conv_bdy_loc.len() - 1;
 
-    // Classify burning over `k..=min(nz-1, k_bot+1)` (`mix_info.f90:703-736`).
+    // Classify burning over `k..=min(nz-1, k_bot+1)` (`star/private/mix_info.f90:703-736`).
     let mut max_log_t = -1.0e99_f64;
     let mut max_x = 0.0_f64;
     let mut max_y = 0.0_f64;
@@ -1079,7 +1097,7 @@ fn end_of_mixing_region(model: &mut StarModel, k: usize, k_bot: usize) {
 
 /// Enforces `min_D_mix` across qualifying mass zones when `set_min_D_mix` is
 /// enabled and central $Y_e \ge \mathrm{min\_center\_Ye\_for\_min\_D\_mix}$
-/// (`mix_info.f90:241-249`).
+/// (`star/private/mix_info.f90:241-249`).
 pub fn apply_min_d_mix_floor(model: &mut StarModel) {
     let mw = &model.controls.mix_wind;
     let d_min = model.controls.min_d_mix;
@@ -1253,7 +1271,7 @@ fn extract_burn_eps(
 /// `star/private/mix_info.f90:2373-2436`).
 ///
 /// Reads `RTI_D_mix_floor` from the controls. The mass taper and the floor's
-/// lower mass use the upstream `controls.defaults:3127-3128, 8597` defaults
+/// lower mass use the upstream `star/defaults/controls.defaults:3127-3128, 8597` defaults
 /// (`max_M_RTI_factors_full_on = 1e99`, `min_M_RTI_factors_full_off = 1e99`,
 /// `RTI_min_m_for_D_mix_floor = 0`); those three are not yet controls.
 fn add_rti_turbulence(model: &mut StarModel) -> Result<(), StarError> {
@@ -1279,7 +1297,8 @@ fn add_rti_turbulence(model: &mut StarModel) -> Result<(), StarError> {
             )));
         }
         // `if (D < s% RTI_D_mix_floor .and. s% m(k) >= min_m)`
-        // (`mix_info.f90:2412-2413`) with `min_m = 0`.
+        // `if (D < s% RTI_D_mix_floor .and. s% m(k) >= min_m)`
+        // (`star/private/mix_info.f90:2412-2413`) with `min_m = 0`.
         if d < model.controls.rti_d_mix_floor && model.m[k] >= 0.0 {
             d = model.controls.rti_d_mix_floor;
         }
@@ -1304,7 +1323,7 @@ fn add_rti_turbulence(model: &mut StarModel) -> Result<(), StarError> {
                     * (model.m_center + model.xmstar * q_face)
                     / (r_face * r_face))
         };
-        // `vc = 3*D/(s% alpha_mlt(k)*Hp)` (`mix_info.f90:2430`).
+        // `vc = 3*D/(s% alpha_mlt(k)*Hp)` (`star/private/mix_info.f90:2430`).
         let vc = 3.0 * d / (model.aux.mixing.alpha_mlt[k] * hp);
         model.aux.mixing.cdc[k] = cdc;
         model.d_mix[k] = d;
@@ -1351,7 +1370,7 @@ pub fn locate_convection_boundaries(
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] where upstream calls `mesa_error` on
-/// inconsistent mixing-boundary flags (`mix_info.f90:1474, 1482, 1488`).
+/// inconsistent mixing-boundary flags (`star/private/mix_info.f90:1474, 1482, 1488`).
 pub fn compute_convection_sigmas(
     model: &mut StarModel,
     dt: f64,
@@ -1366,11 +1385,6 @@ pub fn compute_convection_sigmas(
         model.aux.mixing.resize(nz);
     }
     model.sig[0] = 0.0;
-    model.aux.mixing.sig_raw.fill(0.0);
-    if mix_factor <= 0.0 {
-        model.sig.fill(0.0);
-        return Ok(());
-    }
 
     let xmstar = model.xmstar;
     for k in 1..nz {
@@ -1388,10 +1402,27 @@ pub fn compute_convection_sigmas(
         let cdcterm = mix_factor * cdc;
         let dmavg = xmstar * (model.dq[k] + model.dq[k - 1]) / 2.0;
         let sig_k = cdcterm / dmavg;
-        model.sig[k] = if sig_k.is_finite() { sig_k } else { 1.0e99 };
+        if sig_k.is_finite() {
+            model.sig[k] = sig_k;
+        } else {
+            if model.controls.stop_for_bad_nums {
+                return Err(StarError::MicrophysicsError(format!(
+                    "get_convection_sigmas: bad sig at face {k}: {sig_k}"
+                )));
+            }
+            model.sig[k] = 1.0e99;
+        }
     }
 
-    let max_sig = model.sig.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    // Match `star/private/mix_info.f90:1434-1435` (`maxval(sig(1:nz))`);
+    // gfortran `mix_info.o:0xa1ea` issues `maxsd %xmm0, %xmm1` (`acc` = src,
+    // `sig[k]` = dst), matching `f_max_mesa(sig_k, acc)`.
+    let max_sig = model.sig[..nz]
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, |acc, sig_k| {
+            spyres_autodiff::f_max_mesa(sig_k, acc)
+        });
     if max_sig < 1.0 {
         return Ok(());
     }
@@ -1401,23 +1432,24 @@ pub fn compute_convection_sigmas(
         if model.sig[k] == 0.0 {
             continue;
         }
-        if dt > 0.0 && sig_term_limit > 0.0 {
-            let siglim = if k > 0 {
-                sig_term_limit * xmstar * model.dq[k].min(model.dq[k - 1]) / dt
-            } else {
-                sig_term_limit * xmstar * model.dq[k] / dt
-            };
-            if model.sig[k] > siglim {
-                model.sig[k] = siglim;
-            }
+        let siglim = if k > 0 {
+            // `mix_info.o:a25f` (`minsd dq(k-1), dq(k)`).
+            let dq_min =
+                spyres_autodiff::f_min_mesa(model.dq[k], model.dq[k - 1]);
+            sig_term_limit * xmstar * dq_min / dt
+        } else {
+            sig_term_limit * xmstar * model.dq[k] / dt
+        };
+        if model.sig[k] > siglim {
+            model.sig[k] = siglim;
         }
     }
 
-    // High-Tc convective-boundary sigma tapering (`mix_info.f90:1447-1555`).
+    // High-Tc convective-boundary sigma tapering (`star/private/mix_info.f90:1447-1555`).
     let mw = &model.controls.mix_wind;
     let tc = model.t[nz - 1];
     let full_off = mw.tcenter_max_for_sig_min_factor_full_off;
-    if tc <= full_off || dt <= 0.0 {
+    if tc <= full_off {
         return Ok(());
     }
     let full_on = mw.tcenter_min_for_sig_min_factor_full_on;
@@ -1431,7 +1463,7 @@ pub fn compute_convection_sigmas(
         return Ok(());
     }
 
-    // Boundaries run from centre to surface (`mix_info.f90:1460-1491`).
+    // Boundaries run from centre to surface (`star/private/mix_info.f90:1460-1491`).
     // Upstream aborts on inconsistent boundary flags; needing a boundary past
     // the last one, which upstream would read out of bounds, is the same error.
     let bad = |which: u8| {
@@ -1439,6 +1471,9 @@ pub fn compute_convection_sigmas(
             "get_convection_sigmas: bad mix bdy info {which}"
         ))
     };
+    if model.aux.mixing.top_mix_bdy.len() < n_bdy {
+        return Err(bad(1));
+    }
     let (mut kbot, mut qbot, mut bdy) = if model.aux.mixing.top_mix_bdy[0] {
         (nz - 1, 0.0_f64, 0_usize)
     } else {
@@ -1502,8 +1537,11 @@ fn taper_sig_region(
         if siglim == 0.0 {
             continue;
         }
+        // `mix_info.o:28cb` (`minsd q(k)-qbot, qtop-q(k)`).
         let delta_m_to_bdy =
-            (model.q[k] - qbot).min(qtop - model.q[k]) * model.xmstar / M_SUN;
+            spyres_autodiff::f_min_mesa(qtop - model.q[k], model.q[k] - qbot)
+                * model.xmstar
+                / M_SUN;
         if delta_m_to_bdy >= max_delta_m_to_bdy {
             continue;
         }
@@ -1538,7 +1576,7 @@ fn taper_sig_region(
 }
 
 /// Evaluates the explicit mass-conserving diffusive species mixing rate
-/// $(dX_{j,k}/dt)_{\mathrm{mix}}$ (`set_dxdt_mix` in `mix_info.f90:2303-2364`).
+/// $(dX_{j,k}/dt)_{\mathrm{mix}}$ (`set_dxdt_mix` in `star/private/mix_info.f90:2308-2369`).
 ///
 /// Returns a flat array of length `nz * species` in zone-major layout.
 #[must_use]
@@ -1547,22 +1585,24 @@ pub fn eval_dxdt_mix(model: &StarModel) -> Vec<f64> {
     let species = model.species;
     let mut dxdt_mix = vec![0.0; nz * species];
     for k in 0..nz {
-        let dm_k = model.dm[k].max(1.0e-99);
+        let dm_k = model.dm[k];
         let sig_00 = if k > 0 { model.sig[k] } else { 0.0 };
         let sig_p1 = if k + 1 < nz { model.sig[k + 1] } else { 0.0 };
         for j in 0..species {
             let x_00 = model.xa[k * species + j];
-            let flux_in = if k > 0 {
-                sig_00 * (model.xa[(k - 1) * species + j] - x_00)
+            let flux00 = if k > 0 {
+                let xm1 = model.xa[(k - 1) * species + j];
+                -sig_00 * (xm1 - x_00)
             } else {
                 0.0
             };
-            let flux_out = if k + 1 < nz {
-                sig_p1 * (x_00 - model.xa[(k + 1) * species + j])
+            let fluxp1 = if k + 1 < nz {
+                let xp1 = model.xa[(k + 1) * species + j];
+                -sig_p1 * (x_00 - xp1)
             } else {
                 0.0
             };
-            dxdt_mix[k * species + j] = (flux_in - flux_out) / dm_k;
+            dxdt_mix[k * species + j] = (fluxp1 - flux00) / dm_k;
         }
     }
     dxdt_mix
@@ -1574,7 +1614,7 @@ pub fn eval_dxdt_mix(model: &StarModel) -> Vec<f64> {
 ///
 /// Returns `0.0` if `k >= model.nz`, `model.nz < 2` (index safety; upstream
 /// reads out of bounds there) or `model.cgrav[k] <= 0.0`
-/// (`star_utils.f90:2123-2126`). A vanishing `dm_bar`, `cgrav` or `m_grav`
+/// (`star/private/star_utils.f90:2123-2126`). A vanishing `dm_bar`, `cgrav` or `m_grav`
 /// at the shifted face gives the same non-finite quotient as upstream.
 #[must_use]
 pub fn eval_lrad_div_ledd(model: &StarModel, k: usize) -> f64 {
@@ -1696,7 +1736,7 @@ pub fn set_gradt_excess_alpha(model: &mut StarModel) {
             }
         }
     }
-    lambda = lambda.min(1.0);
+    lambda = f_min_mesa(lambda, 1.0);
     model.aux.mixing.gradt_excess_max_lambda = lambda;
 
     let lambda1 = mw.gradt_excess_lambda1;
@@ -1708,9 +1748,9 @@ pub fn set_gradt_excess_alpha(model: &mut StarModel) {
             + mw.gradt_excess_age_fraction * alpha_old;
         if mw.gradt_excess_max_change > 0.0 {
             if smoothed > alpha_old {
-                smoothed.min(alpha_old + mw.gradt_excess_max_change)
+                f_min_mesa(smoothed, alpha_old + mw.gradt_excess_max_change)
             } else {
-                smoothed.max(alpha_old - mw.gradt_excess_max_change)
+                f_max_mesa(smoothed, alpha_old - mw.gradt_excess_max_change)
             }
         } else {
             smoothed

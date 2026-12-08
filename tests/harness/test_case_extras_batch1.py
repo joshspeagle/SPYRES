@@ -730,13 +730,16 @@ def test_adapter_runs_finish_step_surface_cut_request_through_engine(
     `remove_surface_at_cell_k`; from any other hook it is an error.
 
     `k <= 1` (here 1, 0 and -3) is upstream's no-op
-    (`star/private/remove_shells.f90:738`). `k = 2` on a case
-    without `remove_surface_by_relax_to_star_cut` reaches the unported
-    mesh-pruning removal and fails loudly (`#153`), which an adapter that
-    ignored the key would not do.
+    (`star/private/remove_shells.f90:738`). `k = 2` on a case without
+    `remove_surface_by_relax_to_star_cut` calls `do_remove_surface`
+    (`star/private/remove_shells.f90:739,996-1151`), pruning `skip = 1`
+    outer shell via `do_prune_mesh_surface` and lowering `nz` and
+    `star_mass` relative to the `k = 1` no-op (`#153`), which an adapter
+    that ignored the key would not do.
     """
     case_dir = runner_paths.resolve_case_dir("star", "accreted_material_j")
     prefix = "tests.harness.test_case_extras_batch1:"
+    no_cut: dict[str, dict[str, Any]] = {}
     for name in (
         "_cut_k1_factory",
         "_cut_k0_factory",
@@ -751,15 +754,23 @@ def test_adapter_runs_finish_step_surface_cut_request_through_engine(
             extras_factory=prefix + name,
         )
         assert rep["total_steps"] == 1
-    with pytest.raises(Exception, match="star_remove_surface_at_cell_k"):
-        harness_runner.run_trace_inprocess(
-            "star",
-            case_dir,
-            tmp_path / "k2",
-            max_steps=1,
-            allow_unsupported_controls=True,
-            extras_factory=prefix + "_cut_k2_factory",
-        )
+        no_cut[name] = rep["stages"][0]
+    k1_stage = no_cut["_cut_k1_factory"]
+    for name in ("_cut_k0_factory", "_cut_negative_k_factory"):
+        assert no_cut[name]["num_zones"] == k1_stage["num_zones"]
+        assert no_cut[name]["star_mass"] == k1_stage["star_mass"]
+    rep_k2 = harness_runner.run_trace_inprocess(
+        "star",
+        case_dir,
+        tmp_path / "k2",
+        max_steps=1,
+        allow_unsupported_controls=True,
+        extras_factory=prefix + "_cut_k2_factory",
+    )
+    assert rep_k2["total_steps"] == 1
+    k2_stage = rep_k2["stages"][0]
+    assert int(k2_stage["num_zones"]) == int(k1_stage["num_zones"]) - 1
+    assert float(k2_stage["star_mass"]) < float(k1_stage["star_mass"])
     with pytest.raises(Exception, match="only executed from extras_finish"):
         harness_runner.run_trace_inprocess(
             "star",
@@ -1107,22 +1118,6 @@ def test_star_directive_custom_termination_code_and_validation(
             {
                 "action": "terminate",
                 "termination_code_slot": "t_xtra1",
-                "termination_code_str": "",
-            },
-            "empty or whitespace-only",
-        ),
-        (
-            {
-                "action": "terminate",
-                "termination_code_slot": "t_xtra1",
-                "termination_code_str": "   ",
-            },
-            "empty or whitespace-only",
-        ),
-        (
-            {
-                "action": "terminate",
-                "termination_code_slot": "t_xtra1",
                 "termination_code_str": 123,
             },
             "expected str",
@@ -1134,6 +1129,96 @@ def test_star_directive_custom_termination_code_and_validation(
                 str(tmp_path / "out_bad"),
                 extras=_ReturnDirectiveProbe(bad_res),
             )
+
+    for blank_str in ("", "   "):
+        rep_blank = _rust.trace_star_case(
+            str(case_dir),
+            str(tmp_path / "out_blank"),
+            extras=_ReturnDirectiveProbe(
+                {
+                    "action": "terminate",
+                    "termination_code_slot": "t_xtra1",
+                    "termination_code_str": blank_str,
+                }
+            ),
+        )
+        assert rep_blank["passed"] is True
+        assert rep_blank["termination_code"] == ""
+
+    req_case = tmp_path / "req_term_blank_matches_default_slots"
+    req_case.mkdir()
+    (req_case / "inlist").write_text(
+        "&star_job\n"
+        "  required_termination_code_string(1) = 'max_age'\n"
+        "/\n"
+        "&kap\n"
+        "  Zbase = 0.02\n"
+        "/\n"
+        "&controls\n"
+        "  initial_mass = 1.0\n"
+        "  max_model_number = 5\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    rep_set_blank = _rust.trace_star_case(
+        str(req_case),
+        str(tmp_path / "out_set_blank"),
+        extras=_ReturnDirectiveProbe(
+            {
+                "action": "terminate",
+                "termination_code_slot": "t_xtra1",
+                "termination_code_str": "",
+            }
+        ),
+    )
+    assert rep_set_blank["passed"] is True
+    assert rep_set_blank["termination_code"] == ""
+
+    rep_leading_space = _rust.trace_star_case(
+        str(req_case),
+        str(tmp_path / "out_leading_space"),
+        extras=_ReturnDirectiveProbe(
+            {
+                "action": "terminate",
+                "termination_code_slot": "t_xtra1",
+                "termination_code_str": "  max_age",
+            }
+        ),
+    )
+    assert rep_leading_space["passed"] is False
+
+    req_all9 = tmp_path / "req_term_all_nine_non_blank"
+    req_all9.mkdir()
+    all9_lines = "\n".join(
+        f"  required_termination_code_string({i}) = 'max_age'"
+        for i in range(1, 10)
+    )
+    (req_all9 / "inlist").write_text(
+        "&star_job\n"
+        f"{all9_lines}\n"
+        "/\n"
+        "&kap\n"
+        "  Zbase = 0.02\n"
+        "/\n"
+        "&controls\n"
+        "  initial_mass = 1.0\n"
+        "  max_model_number = 5\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    rep_all9_blank = _rust.trace_star_case(
+        str(req_all9),
+        str(tmp_path / "out_all9_blank"),
+        extras=_ReturnDirectiveProbe(
+            {
+                "action": "terminate",
+                "termination_code_slot": "t_xtra1",
+                "termination_code_str": "",
+            }
+        ),
+    )
+    assert rep_all9_blank["passed"] is False
+    assert rep_all9_blank["termination_code"] == ""
 
     dt_case_dir = tmp_path / "dt_limit_term_slot"
     dt_case_dir.mkdir()

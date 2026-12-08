@@ -19,6 +19,12 @@ pub const QNAN_64: u64 = 0x7ff8_0000_0000_0001;
 /// `SNAN_64` signaling `f64` `NaN` bit pattern (`utils/private/utils_nan_dp.f90:33`).
 pub const SNAN_64: u64 = 0x7ff0_0000_0000_0001;
 
+/// Value of an unset local `real(dp)` in MESA 26.4.1, built with
+/// `-finit-real=snan` (`utils/makefile_header:132`): `7FF4000000000000`
+/// (`#1491`). Distinct from [`SNAN_64`], which is what `utils_nan_dp.f90`
+/// constructs by hand.
+pub const UNSET_LOCAL_REAL_64: u64 = 0x7ff4_0000_0000_0000;
+
 const FRAC_MASK_64: u64 = (1_u64 << FRAC_BITS_64) - 1;
 const EXPN_MASK_64: u64 = (1_u64 << EXPN_BITS_64) - 1;
 

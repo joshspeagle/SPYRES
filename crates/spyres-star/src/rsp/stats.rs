@@ -175,7 +175,7 @@ pub(crate) fn calculate_work_integrals(
                         buf,
                         "{:3} {:7.4} {:16.10e} {:16.10e} {:16.10e} {:16.10e}",
                         i,
-                        spyres_math::log10(dm_ext.max(1.0e-99)),
+                        spyres_math::log10(dm_ext),
                         rsp.work[idx] / ekd,
                         rsp.workq[idx] / ekd,
                         rsp.workt[idx] / ekd,

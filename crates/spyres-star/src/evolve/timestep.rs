@@ -28,6 +28,9 @@ pub enum TimestepAction {
     Retry(String),
     /// Fatal timestep configuration or unrecoverable $\Delta t$ collapse.
     Terminate(String),
+    /// Terminate with a blank runtime `termination_code_str(t_xtraN)`
+    /// (`s% termination_code /= 0`, `#1205`).
+    TerminateBlank,
 }
 
 /// Dominant constraint determining the next proposed timestep
@@ -304,6 +307,36 @@ pub fn h211_limtr(
     )
 }
 
+/// Evaluates Fortran `maxval(vals)` semantics (`-f64::MAX` seed/fallback,
+/// skipping initial elements `NaN` or `< -f64::MAX`, then folding with
+/// `f_max_mesa(x, acc)` in element order to match `maxsd %xmm_acc, %xmm_elem`).
+#[must_use]
+pub(crate) fn maxval_mesa(vals: &[f64]) -> f64 {
+    let mut iter = vals.iter().copied();
+    for first in iter.by_ref() {
+        if first >= -f64::MAX {
+            return iter
+                .fold(first, |acc, x| spyres_autodiff::f_max_mesa(x, acc));
+        }
+    }
+    -f64::MAX
+}
+
+/// Evaluates Fortran `minval(vals)` semantics (`f64::MAX` seed/fallback,
+/// skipping initial elements `NaN` or `> f64::MAX`, then folding with
+/// `f_min_mesa(x, acc)` in element order to match `minsd %xmm_acc, %xmm_elem`).
+#[must_use]
+pub(crate) fn minval_mesa(vals: &[f64]) -> f64 {
+    let mut iter = vals.iter().copied();
+    for first in iter.by_ref() {
+        if first <= f64::MAX {
+            return iter
+                .fold(first, |acc, x| spyres_autodiff::f_min_mesa(x, acc));
+        }
+    }
+    f64::MAX
+}
+
 /// Evaluates the Söderlind & Wang (2006) H211PI digital control timestep
 /// multiplier $f_{\mathrm{dt}} = \Delta t_{n+1} / \Delta t_n$ (`filter_dt_next`
 /// in `timestep.f90:2362-2427`).
@@ -327,10 +360,10 @@ pub fn eval_h211_factor(
     let hit_min = min_timestep_factor > 0.0 && raw_factor < min_timestep_factor;
     let mut clamped = raw_factor;
     if max_timestep_factor > 0.0 {
-        clamped = clamped.min(max_timestep_factor);
+        clamped = spyres_autodiff::f_min_mesa(clamped, max_timestep_factor);
     }
     if min_timestep_factor > 0.0 {
-        clamped = clamped.max(min_timestep_factor);
+        clamped = spyres_autodiff::f_max_mesa(clamped, min_timestep_factor);
     }
     (clamped, hit_max, hit_min)
 }
@@ -356,13 +389,7 @@ pub fn pick_next_timestep(
     // The `check_dX_nuc_drop` port (`timestep.f90:2100-2241`). This helper
     // reports ratios only, so the hard-limit retry that belongs to
     // `timestep_controller` is not applied here.
-    let log_max_t = model
-        .ln_t
-        .iter()
-        .take(model.nz)
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max)
-        / spyres_const::LN10;
+    let log_max_t = maxval_mesa(&model.ln_t[..model.nz]) / spyres_const::LN10;
     let ratio_burn = crate::evolve::timestep_checks::check_dx_nuc_drop_full(
         model, true, log_max_t,
     )

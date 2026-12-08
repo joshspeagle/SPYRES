@@ -917,6 +917,7 @@ fn verify_temperature_and_rsp_lsurf(cases: &HashMap<String, OracleCase>) {
         m.gradt_ad[k] = load_ad_from_case(c_in, &format!("gradT_ad_{k}"));
         m.gradr_ad[k] = load_ad_from_case(c_in, &format!("gradr_ad_{k}"));
         m.ln_r_start[k] = m.ln_r[k];
+        m.aux.r_start[k] = m.r[k];
     }
     let i_l = m.layout.i_equ_l;
     let x_scale = vec![1.0; nz * nv];
@@ -1067,7 +1068,8 @@ fn verify_momentum_vflag_and_drag(cases: &HashMap<String, OracleCase>) {
     let c_mv = &cases["mom_vflag"];
     let (mut mv, xv, mut ctrl_v) = load_mom_vflag_snapshot(cases);
     let mut sys_v = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv.clone());
-    do1_momentum_eqn(&mv, 1, &mut sys_v);
+    do1_momentum_eqn(&mut mv, 1, &mut sys_v);
+    assert_case_out_bits(c_mv, "dvdt_drag_1", mv.aux.dvdt_drag[1]);
     assert_zone_row_oracle(c_mv, &sys_v, 1, mv.layout.i_dv_dt);
     let ptot_mom = calc_ptot_ad_tw(&mv, 1, false);
     let ptot_skip_mlt = calc_ptot_cell_ad(&mv, 1, false, true);
@@ -1080,9 +1082,13 @@ fn verify_momentum_vflag_and_drag(cases: &HashMap<String, OracleCase>) {
     assemble_henyey_system(&mut mv, false, &mut sys_asm)
         .expect("assemble mom_vflag");
     assert_case_out_bits(c_mv, "dvdt_drag_1", mv.aux.dvdt_drag[1]);
-    do1_momentum_eqn(&mv, 2, &mut sys_v);
+    do1_momentum_eqn(&mut mv, 2, &mut sys_v);
     let c_lf = &cases["mom_vflag_local_false"];
-    assert_case_out_bits(c_lf, "dvdt_drag_2", dvdt_drag_value(&mv, 2));
+    assert_case_out_bits(c_lf, "dvdt_drag_2", mv.aux.dvdt_drag[2]);
+    assert_eq!(
+        mv.aux.dvdt_drag[2].to_bits(),
+        dvdt_drag_value(&mv, 2).to_bits()
+    );
     assert_zone_row_oracle(c_lf, &sys_v, 2, mv.layout.i_dv_dt);
 
     // #933: surface momentum BC fixed Psurf updates dvdt_drag[0]
@@ -1614,7 +1620,7 @@ fn test_wave2_hydro_validation_guards_and_clean_deferrals() {
     // #720: missing ln_t_old returns explicit InvalidInput instead of silent fallback
     m.ln_t_old.clear();
     let mut sys = HenyeySystem::new(m.nz, m.layout.nvar(false), x_scale);
-    let err_lnt = try_do1_momentum_eqn(&m, 1, &mut sys)
+    let err_lnt = try_do1_momentum_eqn(&mut m, 1, &mut sys)
         .expect_err("short ln_t_old must error");
     assert!(matches!(err_lnt, StarError::InvalidInput(_)));
 
@@ -1724,7 +1730,7 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
     mv.controls.stop_for_bad_nums = false;
     mv.m_grav[1] = f64::NAN;
     let mut sys_mv = HenyeySystem::new(mv.nz, mv.layout.nvar(false), xv);
-    let err_mv = try_do1_momentum_eqn(&mv, 1, &mut sys_mv)
+    let err_mv = try_do1_momentum_eqn(&mut mv, 1, &mut sys_mv)
         .expect_err("momentum bad residual is unconditionally fatal");
     assert!(!err_mv.is_retriable());
 
@@ -1764,6 +1770,7 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
         mt.gradt_ad[k] = load_ad_from_case(c_in, &format!("gradT_ad_{k}"));
         mt.gradr_ad[k] = load_ad_from_case(c_in, &format!("gradr_ad_{k}"));
         mt.ln_r_start[k] = mt.ln_r[k];
+        mt.aux.r_start[k] = mt.r[k];
     }
     let xt = vec![1.0; nz_t * nv_t];
 

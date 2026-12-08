@@ -8,15 +8,24 @@
 
 use spyres_chem::NuclideCatalog;
 use spyres_const::{AVO, KERG, LN10};
+use spyres_eos::eos_def_init::eos_def_init;
 use spyres_eos::helm::{
-    eval_ideal_ions, HELM_SIFAC, H_GAM1, H_GAM3, H_PTOT, H_VALID,
+    do_convert_helm_results, eval_ideal_ions, HELM_SIFAC, H_GAM1, H_GAM3,
+    H_PTOT, H_VALID,
 };
+use spyres_eos::other::OtherEosHooks;
 use spyres_eos::{
-    eos_dt_get, eos_gamma_de_get, eos_pt_get_with_linear, get_cms_alfa,
-    get_opal_scvh_alfa_and_partials, helmeos2, CmsConfig, EosConfig, EosError,
+    eos_convert_helm_results, eos_dt_get, eos_dt_get_from_controls,
+    eos_gamma_de_get, eos_pt_get_pgas, eos_pt_get_pgas_with_bounds,
+    eos_pt_get_t, eos_pt_get_t_with_bounds, eos_pt_get_with_linear,
+    eval_eosdt_table_from_weights_full_dxa, get1_eosdt_results, get_cms_alfa,
+    get_opal_scvh_alfa_and_partials, helmeos2, helmeos2_eval,
+    try_test_one_eosdt_component, CmsConfig, EosComponent, EosConfig,
+    EosControlsState, EosDtTableKind, EosDtTableSet, EosError, EosEvalOutput,
     HelmConfig, HelmTable, OpalScvhConfig, I_CHI_RHO, I_CHI_T, I_CP, I_CV,
-    I_ETA, I_FRAC_IDEAL, I_GAMMA1, I_GAMMA3, I_GRAD_AD, I_LN_E, I_LN_FREE_E,
-    I_LN_PGAS, I_LN_S, I_MU,
+    I_ETA, I_FRAC_FREE_EOS, I_FRAC_HELM, I_FRAC_IDEAL, I_FRAC_OPAL_SCVH,
+    I_GAMMA1, I_GAMMA3, I_GRAD_AD, I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S,
+    I_MU, NUM_EOS_BASIC_RESULTS,
 };
 use spyres_math::{exp, log, log10, pow};
 
@@ -57,7 +66,7 @@ fn test_gamma_de_matches_eosde_eval_fraction_log_e_and_entropy_guard() {
         assert_eq!(out.res[I_ETA], 0.0);
     }
 
-    // Negative/non-finite `entropy` clamps to `1e-99` (`eosde_eval.f90:65`).
+    // Negative/non-finite `entropy` clamps to `1e-99` (`eos/private/eosde_eval.f90:65`).
     let expected_ln_floor = log(1.0e-99_f64).to_bits();
     let neg_s = eos_gamma_de_get(abar, zbar, 1.0e100, 1.0e10, gamma);
     assert_eq!(neg_s.res[I_LN_S].to_bits(), expected_ln_floor);
@@ -180,7 +189,7 @@ fn test_cms_trapezoid_strict_boundaries_no_nan_and_ignores_z() {
     assert_eq!(dt_step, 0.0);
 
     // 3. Strict `<` boundary behavior at `x == min_all` and `x == max_all`,
-    //    plus `Z`-independence matching `eoscms_eval.f90:68-148`.
+    //    plus `Z`-independence matching `eos/private/eoscms_eval.f90:68-148`.
     let ramp_cfg = CmsConfig {
         max_z_for_all_cms: 0.02,
         max_z_for_any_cms: 0.04,
@@ -216,7 +225,7 @@ fn test_opal_scvh_z_blend_matches_eosdt_eval_1450_multiplicative_zfactor() {
     assert_eq!(dr0, 0.0);
     assert!((dt0 - 10.0).abs() < 1.0e-13);
 
-    // Upstream `eosdt_eval.f90:1450-1456` scales `alfa` by `zfactor = 0.5`.
+    // Upstream `eos/private/eosdt_eval.f90:1450-1456` scales `alfa` by `zfactor = 0.5`.
     let (az, drz, dtz) =
         get_opal_scvh_alfa_and_partials(&cfg, 7.55, 0.0, 0.0375)
             .expect("valid OPAL alfa at Z=0.0375");
@@ -334,4 +343,379 @@ fn test_eos_dt_and_eos_pt_reject_non_positive_or_non_finite_state() {
         .expect_err("invalid eos_pt_get_with_linear input must error");
         assert!(matches!(err, EosError::InvalidState { .. }));
     }
+}
+
+struct TestOtherHooks {
+    frac: f64,
+    bump_results: bool,
+}
+
+impl OtherEosHooks for TestOtherHooks {
+    fn other_eos_frac(
+        &mut self,
+        _chem_id: &[usize],
+        _xa: &[f64],
+        _rho: f64,
+        _log10_rho: f64,
+        _t: f64,
+        _log10_t: f64,
+    ) -> Result<(f64, f64, f64), EosError> {
+        Ok((self.frac, 0.0, 0.0))
+    }
+
+    fn other_eos_component(
+        &mut self,
+        _chem_id: &[usize],
+        xa: &[f64],
+        _rho: f64,
+        _log10_rho: f64,
+        _t: f64,
+        _log10_t: f64,
+        out: &mut EosEvalOutput,
+    ) -> Result<(), EosError> {
+        *out = EosEvalOutput::zeros(xa.len());
+        out.res[I_LN_PGAS] = 42.0;
+        out.res[I_FRAC_HELM] = 1.0;
+        Ok(())
+    }
+
+    fn other_eos_results(
+        &mut self,
+        _chem_id: &[usize],
+        _xa: &[f64],
+        _rho: f64,
+        _log10_rho: f64,
+        _t: f64,
+        _log10_t: f64,
+        out: &mut EosEvalOutput,
+    ) -> Result<(), EosError> {
+        if self.bump_results {
+            out.res[I_ETA] += 1.25;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn test_level0_hooks_from_controls_and_component_skip() {
+    let ht = HelmTable::builtin().expect("builtin HELM table");
+    let catalog = NuclideCatalog::builtin_ref();
+    let chem_id = [
+        catalog.get_by_name("h1").expect("h1").chem_id,
+        catalog.get_by_name("he4").expect("he4").chem_id,
+    ];
+    let xa = [0.7, 0.3];
+    let rho = 1.0e-3;
+    let t = 1.0e5;
+
+    let mut controls = EosControlsState {
+        use_other_eos_component: true,
+        use_other_eos_results: true,
+        ..EosControlsState::default()
+    };
+
+    let base = eos_dt_get(ht, rho, t, &chem_id, &xa, &controls.config)
+        .expect("baseline eos_dt_get");
+
+    let mut hooks_full = TestOtherHooks {
+        frac: 1.0,
+        bump_results: true,
+    };
+    let pure_other = eos_dt_get_from_controls(
+        ht,
+        rho,
+        log10(rho),
+        t,
+        log10(t),
+        &chem_id,
+        &xa,
+        &controls,
+        Some(&mut hooks_full),
+    )
+    .expect("pure level0");
+    assert_eq!(pure_other.res[I_LN_PGAS], 42.0);
+    assert_eq!(pure_other.res[I_FRAC_HELM], 0.0);
+    assert_eq!(pure_other.res[I_ETA], 1.25);
+
+    controls.use_other_eos_component = false;
+    let mut hooks_res_only = TestOtherHooks {
+        frac: 0.5,
+        bump_results: true,
+    };
+    let res_hooked = eos_dt_get_from_controls(
+        ht,
+        rho,
+        log10(rho),
+        t,
+        log10(t),
+        &chem_id,
+        &xa,
+        &controls,
+        Some(&mut hooks_res_only),
+    )
+    .expect("use_other_eos_results only");
+    assert!((res_hooked.res[I_ETA] - (base.res[I_ETA] + 1.25)).abs() < 1e-15);
+
+    // Out-of-table HELM returns Err(OffTable) (ierr=1) from
+    // try_test_one_eosdt_component, while eos_dt_get converts it to skip and
+    // falls back cleanly to Ideal under okay_to_convert_ierr_to_skip.
+    let z_int = [1usize, 2usize];
+    let azion = [1.0, 2.0];
+    let acmi = [1.007_825, 4.002_603];
+    let a_baryon = [1.0, 4.0];
+    let helm_err = try_test_one_eosdt_component(
+        ht,
+        EosComponent::Helm,
+        0.0,
+        0.7,
+        1.29,
+        1.10,
+        &xa,
+        &z_int,
+        &azion,
+        &acmi,
+        &a_baryon,
+        None,
+        Some(-20.0),
+        None,
+        Some(2.0),
+        &EosConfig::default(),
+    )
+    .expect_err("out-of-table HELM returns ierr=1 (OffTable)");
+    assert!(matches!(helm_err, EosError::OffTable { .. }));
+    let fallback_ideal =
+        eos_dt_get(ht, 1.0e-20, 1.0e2, &chem_id, &xa, &EosConfig::default())
+            .expect("eos_dt_get must fall back cleanly to Ideal");
+    assert_eq!(fallback_ideal.res[I_FRAC_IDEAL], 1.0);
+
+    // load_single_eosdt_table_by_id tracks EosDefState loaded flags on success.
+    let mut def_state = eos_def_init();
+    assert!(!def_state.eosdt_xz_loaded[0][0]);
+    let dt_tables = EosDtTableSet::builtin();
+    let _tbl = dt_tables
+        .load_single_eosdt_table_by_id(
+            &mut def_state,
+            EosDtTableKind::OpalScvh,
+            1,
+            1,
+        )
+        .expect("load_single_eosdt_table_by_id must succeed");
+    assert!(def_state.eosdt_xz_loaded[0][0]);
+}
+
+#[test]
+fn test_eval_eosdt_table_full_dxa() {
+    let dt_tables = EosDtTableSet::builtin();
+    let z_int = [1usize, 2usize, 6usize];
+
+    for (kind, frac_idx) in [
+        (EosDtTableKind::OpalScvh, I_FRAC_OPAL_SCVH),
+        (EosDtTableKind::FreeEos, I_FRAC_FREE_EOS),
+    ] {
+        let (out, d_dx, d_dz) = get1_eosdt_results(
+            dt_tables, kind, 0.02, 0.68, -2.0, 6.0, false, 1.0e-6,
+        )
+        .expect("get1_eosdt_results");
+        let (res, dlnd, dlnt, dxa_full) =
+            eval_eosdt_table_from_weights_full_dxa(
+                dt_tables, kind, 0.02, 0.68, -2.0, 6.0, &z_int, false, 1.0e-6,
+            )
+            .expect("eval_eosdt_table_from_weights_full_dxa");
+        assert_eq!(res[frac_idx], 1.0);
+        assert_eq!(&res[0..16], &out.res[0..16]);
+        assert_eq!(&dlnd[0..16], &out.d_dlnd[0..16]);
+        assert_eq!(&dlnt[0..16], &out.d_dln_t[0..16]);
+        assert_eq!(dxa_full[0], d_dx);
+        assert_eq!(dxa_full[1], [0.0; NUM_EOS_BASIC_RESULTS]);
+        assert_eq!(dxa_full[2], d_dz);
+    }
+}
+
+#[test]
+fn test_pt_bounds_and_helm_wrappers() {
+    let ht = HelmTable::builtin().expect("builtin HELM table");
+    let catalog = NuclideCatalog::builtin_ref();
+    let chem_id = [
+        catalog.get_by_name("h1").expect("h1").chem_id,
+        catalog.get_by_name("he4").expect("he4").chem_id,
+        catalog.get_by_name("c12").expect("c12").chem_id,
+    ];
+    let xa = [0.68, 0.30, 0.02];
+
+    let cfg = EosConfig::default();
+    let log_pgas = 12.0;
+    let target_lne = 32.0;
+    let inv_t = eos_pt_get_t(
+        ht, &chem_id, &xa, log_pgas, I_LN_E, target_lne, 5.2, 1.0e-8, 1.0e-8,
+        30, &cfg,
+    )
+    .expect("eos_pt_get_t");
+    let inv_t_b = eos_pt_get_t_with_bounds(
+        ht,
+        &chem_id,
+        &xa,
+        log_pgas,
+        I_LN_E,
+        target_lne,
+        5.2,
+        Some(inv_t.log10_result - 0.5),
+        Some(inv_t.log10_result + 0.5),
+        None,
+        None,
+        1.0e-8,
+        1.0e-8,
+        30,
+        &cfg,
+    )
+    .expect("eos_pt_get_t_with_bounds");
+    assert!((inv_t_b.log10_result - inv_t.log10_result).abs() < 1.0e-8);
+
+    let inv_p = eos_pt_get_pgas(
+        ht,
+        &chem_id,
+        &xa,
+        inv_t.log10_result,
+        I_LN_E,
+        target_lne,
+        log_pgas + 0.2,
+        1.0e-8,
+        1.0e-8,
+        30,
+        &cfg,
+    )
+    .expect("eos_pt_get_pgas");
+    let inv_p_b = eos_pt_get_pgas_with_bounds(
+        ht,
+        &chem_id,
+        &xa,
+        inv_t.log10_result,
+        I_LN_E,
+        target_lne,
+        log_pgas + 0.2,
+        Some(log_pgas - 0.5),
+        Some(log_pgas + 0.5),
+        None,
+        None,
+        1.0e-8,
+        1.0e-8,
+        30,
+        &cfg,
+    )
+    .expect("eos_pt_get_pgas_with_bounds");
+    assert!((inv_p_b.log10_result - inv_p.log10_result).abs() < 1.0e-8);
+
+    let helm_cfg = HelmConfig::default();
+    let (h1, off1) =
+        helmeos2(ht, 1.0e7, 7.0, 1.0e3, 3.0, 1.29, 1.10, &helm_cfg).unwrap();
+    let (h2, off2) =
+        helmeos2_eval(ht, 1.0e7, 7.0, 1.0e3, 3.0, 1.29, 1.10, &helm_cfg)
+            .unwrap();
+    assert_eq!(off1, off2);
+    assert_eq!(h1, h2);
+    let c1 = do_convert_helm_results(1.29, 1.10, 1.0e3, 1.0e7, &h1);
+    let c2 = eos_convert_helm_results(
+        &h1, 0.02, 0.70, 1.29, 1.10, 1.0e3, 1.0e7, false,
+    );
+    assert_eq!(c1, c2);
+}
+
+#[test]
+fn test_pr_b2_cms_skye_and_pt_into_wrappers() {
+    let ht = HelmTable::builtin().expect("builtin HELM table");
+    let cms_tables = spyres_eos::CmsTableSet::builtin();
+    let cms_cfg = CmsConfig::default();
+    let z_int = [1_usize, 2_usize];
+    let mut res = [99.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut dt = [88.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut dr = [77.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dxa = vec![[55.0_f64; NUM_EOS_BASIC_RESULTS]; 2];
+    let skip_cms = spyres_eos::get_cms_for_eosdt_full_dxa(
+        cms_tables, &cms_cfg, 0.70, 1.0e-3, -3.0, 1.0e5, 5.0, &z_int, &mut res,
+        &mut dr, &mut dt, &mut d_dxa,
+    )
+    .expect("get_cms_for_eosdt_full_dxa");
+    assert!(!skip_cms);
+    assert_eq!(res[spyres_eos::I_FRAC_CMS], 1.0);
+    assert_eq!(res[spyres_eos::I_FRAC_HELM], 0.0);
+    assert_eq!(res[spyres_eos::I_PHASE], 0.0);
+    assert_eq!(res[spyres_eos::I_LATENT_DDLNRHO], 0.0);
+    assert_ne!(d_dxa[0][I_LN_PGAS], 0.0);
+    assert!(d_dxa[1].iter().all(|&v| v == 0.0));
+
+    let skye_cfg = spyres_eos::SkyeConfig::default();
+    let xa = [0.5_f64, 0.5_f64];
+    let z = [6_usize, 8_usize];
+    let acmi = [12.0_f64, 16.0_f64];
+    let mut skye_out = EosEvalOutput::zeros(2);
+    skye_out.res[I_FRAC_HELM] = 0.25;
+    spyres_eos::skye_eos_into(
+        &skye_cfg,
+        ht,
+        1.0e7,
+        1.0e5,
+        13.714_285_7,
+        6.857_142_8,
+        &xa,
+        &z,
+        &acmi,
+        &acmi,
+        &mut skye_out,
+    )
+    .expect("skye_eos_into");
+    assert_eq!(skye_out.res[I_FRAC_HELM], 0.25);
+
+    let skip_skye = spyres_eos::get_skye_for_eosdt_into(
+        &skye_cfg,
+        ht,
+        1.0e7,
+        1.0e5,
+        13.714_285_7,
+        6.857_142_8,
+        &xa,
+        &z,
+        &acmi,
+        &acmi,
+        &mut skye_out,
+    )
+    .expect("get_skye_for_eosdt_into");
+    assert!(!skip_skye);
+    assert_eq!(skye_out.res[spyres_eos::I_FRAC_SKYE], 1.0);
+    assert_eq!(skye_out.res[I_FRAC_HELM], 0.0);
+
+    let cfg = EosConfig::default();
+    let pt = spyres_eos::get_eos_pt_results(
+        ht,
+        &[2_usize, 5_usize],
+        &[0.70, 0.30],
+        None,
+        Some(12.0),
+        None,
+        Some(6.0),
+        &cfg,
+    )
+    .expect("get_eos_pt_results");
+    assert!(pt.rho.is_finite() && pt.dln_rho_dln_pgas_const_t.is_finite());
+
+    let inv_t = spyres_eos::eos_pt_get_t_with_hooks(
+        ht,
+        &[2_usize, 5_usize],
+        &[0.70, 0.30],
+        12.0,
+        I_LN_E,
+        pt.eos.res[I_LN_E],
+        6.1,
+        None,
+        None,
+        None,
+        None,
+        1.0e-8,
+        1.0e-8,
+        30,
+        &cfg,
+        false,
+        false,
+        None,
+    )
+    .expect("eos_pt_get_t_with_hooks");
+    assert!((inv_t.log10_result - 6.0).abs() < 1.0e-8);
 }

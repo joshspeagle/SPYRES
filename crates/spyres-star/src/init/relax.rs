@@ -57,6 +57,7 @@ pub fn set_uniform_initial_composition(
     for k in 0..model.nz {
         model.cell_xa_mut(k).copy_from_slice(&xa);
     }
+    model.aux.need_to_setvars = true;
     Ok(())
 }
 

@@ -19,6 +19,121 @@ use crate::step::trial::TrialDecision;
 use crate::system::snapshot::BinaryStepSnapshot;
 use crate::system::system::{BinaryCompanion, BinarySystem};
 
+/// Upstream `delta_priority` and `phase_priority` (`star/private/do_one_utils.f90:38-39`).
+const DELTA_PROFILE_PRIORITY: i32 = 1;
+const PHASE_PROFILE_PRIORITY: i32 = 2;
+
+/// Per-star history/profile report flags latched across `Redo`/`Retry` tries
+/// inside `step_loop` (`star/private/do_one_utils.f90:1495-1542`, `#1048`).
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct StarLatchedReportFlags {
+    pub(crate) need_to_update_history_now: bool,
+    pub(crate) need_to_save_profiles_now: bool,
+    pub(crate) save_profiles_model_priority: i32,
+}
+
+impl StarLatchedReportFlags {
+    /// Initializes step-entry report flags matching `prepare_for_new_step`
+    /// (`star/private/evolve.f90:1941-1942`,
+    /// `crates/spyres-star/src/evolve/evolve.rs:352-358`).
+    pub(crate) fn for_new_step(star: &StarModel) -> Self {
+        Self {
+            need_to_update_history_now: star.doing_first_model_of_run,
+            need_to_save_profiles_now: false,
+            save_profiles_model_priority: DELTA_PROFILE_PRIORITY,
+        }
+    }
+
+    /// OR-merges any report flags already set on `star` during step tries
+    /// into `self`, preserving `#1048` latching across `Redo`/`Retry` tries.
+    pub(crate) fn merge_from_star(&mut self, star: &StarModel) {
+        self.need_to_update_history_now |=
+            star.aux.step_hist.need_to_update_history_now;
+        if star.aux.step_hist.need_to_save_profiles_now {
+            self.need_to_save_profiles_now = true;
+            self.save_profiles_model_priority = self
+                .save_profiles_model_priority
+                .max(star.aux.step_hist.save_profiles_model_priority);
+        }
+    }
+
+    pub(crate) fn apply_to(self, star: &mut StarModel) {
+        star.aux.step_hist.need_to_update_history_now =
+            self.need_to_update_history_now;
+        star.aux.step_hist.need_to_save_profiles_now =
+            self.need_to_save_profiles_now;
+        star.aux.step_hist.save_profiles_model_priority =
+            self.save_profiles_model_priority;
+    }
+}
+
+/// Evaluates `get_history_info` + `do_one_check_model` profile latching after
+/// `do_check_limits` (`star/private/do_one_utils.f90:507-536, 1501-1540`,
+/// replicated from `spyres-star/src/evolve/evolve.rs` for `#1048`).
+fn latch_report_flags_after_limit_outcome(
+    model: &mut StarModel,
+    outcome: &LimitCheckOutcome,
+    was_first_model: bool,
+    flags: &mut StarLatchedReportFlags,
+) {
+    let mnum = model.model_number;
+    let mut must_do_profile = !matches!(outcome, LimitCheckOutcome::KeepGoing);
+    let mut profile_priority = if must_do_profile {
+        PHASE_PROFILE_PRIORITY
+    } else {
+        DELTA_PROFILE_PRIORITY
+    };
+    let hist_int = model
+        .aux
+        .step_hist
+        .history_interval_override
+        .unwrap_or(model.controls.output.history_interval);
+    let write_history =
+        hist_int > 0 && (must_do_profile || mnum.is_multiple_of(hist_int));
+    let write_terminal =
+        usize::try_from(model.controls.output.terminal_interval)
+            .ok()
+            .filter(|&term_int| term_int > 0)
+            .is_some_and(|term_int| {
+                must_do_profile || mnum.is_multiple_of(term_int)
+            });
+    let logged = write_history || write_terminal;
+    if !logged {
+        return;
+    }
+    if write_terminal && model.controls.output.num_trace_history_values > 0 {
+        model.controls.output.need_to_set_history_names_etc = false;
+    }
+    if write_history {
+        flags.need_to_update_history_now = true;
+    }
+
+    let o = &model.controls.output;
+
+    if o.write_profiles_flag {
+        let match_prof_model = o.profile_model >= 0
+            && isize::try_from(mnum).is_ok_and(|m| m == o.profile_model);
+        let periodic_prof = match_prof_model
+            || (o.profile_interval > 0
+                && (was_first_model
+                    || mnum.is_multiple_of(o.profile_interval)));
+        if periodic_prof {
+            must_do_profile = true;
+            let phase_match = match_prof_model
+                || was_first_model
+                || (o.priority_profile_interval > 0
+                    && mnum.is_multiple_of(o.priority_profile_interval));
+            if phase_match {
+                profile_priority = PHASE_PROFILE_PRIORITY;
+            }
+        }
+        if must_do_profile {
+            flags.need_to_save_profiles_now = true;
+            flags.save_profiles_model_priority = profile_priority;
+        }
+    }
+}
+
 pub(crate) enum StarTimestepsResult {
     KeepGoing,
     Retry { is_dmdot_hard: bool },
@@ -352,65 +467,86 @@ impl BinarySystem {
         }
     }
 
-    /// Evaluates `star_check_model` (`do_check_limits`) on the donor and, if
-    /// still `keep_going`, on the companion star, propagating `Terminate`,
-    /// `Retry`, `Redo` (with halved `dt_new` and `redo_limit`), and fatal
-    /// errors verbatim (`binary/private/run_binary_support.f90:523-535`).
-    ///
-    /// `stale_s_star` is set to the upstream star (1 or 2) that the driver's
-    /// `s` points to after that loop (#842). Upstream checks star 1 first and
-    /// calls `star_ptr` (`:531`) only while `result == keep_going`, so `s`
-    /// stays on star 1 when its check fails and moves to star 2 otherwise.
-    /// When star 2 is the donor and its check fails, star 1 is not checked
-    /// here, and `s` is taken to be star 2, its value when star 1 passes
-    /// (the check-order departure, #850).
-    ///
-    /// History/profile report-flag latching across binary `Redo`/`Retry`
-    /// tries (`star_check_model` calling `do_one_check_model` at
-    /// `run_binary_support.f90:533`) is deferred separately under `#1048`.
+    /// Evaluates `star_check_model` (`do_one_check_model` -> `do_check_limits`)
+    /// on active stars in upstream `[1, 2]` order (`run_binary_support.f90:522-535`,
+    /// `#850`), updating `stale_s_star` only while `result == KeepGoing` and
+    /// latching `need_to_update_history_now` / `need_to_save_profiles_now` across
+    /// binary `Redo`/`Retry` tries (`#1048`).
     pub(crate) fn eval_star_stopping_limits(
         &mut self,
         star_was_first_model: [bool; 2],
         stale_s_star: &mut usize,
+        latched_reports: &mut [StarLatchedReportFlags; 2],
     ) -> Result<(TrialDecision, Option<f64>, Option<usize>), StarError> {
-        let donor_i = self.donor_i;
-        let donor_first = star_was_first_model[donor_i - 1];
-        *stale_s_star = donor_i;
-        match do_check_limits(&mut self.donor, None, donor_first)? {
-            LimitCheckOutcome::KeepGoing => {}
-            LimitCheckOutcome::Terminate { code, .. } => {
-                self.donor.aux.step_hist.termination_code = Some(code.clone());
-                return Ok((TrialDecision::Terminate(code), None, None));
+        let mut decision = TrialDecision::KeepGoing;
+        let mut dt_req = None;
+        let mut lim_req = None;
+
+        for idx in 1..=2_usize {
+            if self.point_mass_i == idx {
+                continue;
             }
-            LimitCheckOutcome::Retry { .. } => {
-                return Ok((TrialDecision::Retry, None, None));
+            if decision != TrialDecision::KeepGoing {
+                break;
             }
-            LimitCheckOutcome::Redo { dt_new, .. } => {
-                let lim = self.donor.controls.ts_stop.redo_limit;
-                return Ok((TrialDecision::Redo, Some(dt_new), Some(lim)));
-            }
-        }
-        if let BinaryCompanion::Star(ref mut s2) = self.companion {
-            let acc_i = 3 - donor_i;
-            let acc_first = star_was_first_model[acc_i - 1];
-            *stale_s_star = acc_i;
-            match do_check_limits(s2, None, acc_first)? {
+            let was_first = star_was_first_model[idx - 1];
+            *stale_s_star = idx;
+            let Some(star) = self.star_mut(idx) else {
+                continue;
+            };
+            let outcome = do_check_limits(star, None, was_first)?;
+            latched_reports[idx - 1].merge_from_star(star);
+            latch_report_flags_after_limit_outcome(
+                star,
+                &outcome,
+                was_first,
+                &mut latched_reports[idx - 1],
+            );
+            latched_reports[idx - 1].apply_to(star);
+            match outcome {
                 LimitCheckOutcome::KeepGoing => {}
                 LimitCheckOutcome::Terminate { code, .. } => {
-                    s2.aux.step_hist.termination_code = Some(code.clone());
-                    return Ok((TrialDecision::Terminate(code), None, None));
+                    star.aux.step_hist.termination_code = Some(code.clone());
+                    decision = TrialDecision::Terminate(code);
                 }
                 LimitCheckOutcome::Retry { .. } => {
-                    return Ok((TrialDecision::Retry, None, None));
+                    decision = TrialDecision::Retry;
                 }
                 LimitCheckOutcome::Redo { dt_new, .. } => {
-                    let lim = s2.controls.ts_stop.redo_limit;
-                    return Ok((TrialDecision::Redo, Some(dt_new), Some(lim)));
+                    let lim = star.controls.ts_stop.redo_limit;
+                    dt_req = Some(dt_new);
+                    lim_req = Some(lim);
+                    decision = TrialDecision::Redo;
                 }
             }
-            *stale_s_star = 2;
         }
-        Ok((TrialDecision::KeepGoing, None, None))
+        Ok((decision, dt_req, lim_req))
+    }
+
+    pub(crate) fn apply_latched_report_flags(
+        &mut self,
+        latched_reports: &[StarLatchedReportFlags; 2],
+    ) {
+        for idx in 1..=2_usize {
+            if let Some(star) = self.star_mut(idx) {
+                latched_reports[idx - 1].apply_to(star);
+            }
+        }
+    }
+
+    pub(crate) fn latched_report_flags_for_new_step(
+        &self,
+    ) -> [StarLatchedReportFlags; 2] {
+        [
+            self.star_ref(1).map_or_else(
+                StarLatchedReportFlags::default,
+                StarLatchedReportFlags::for_new_step,
+            ),
+            self.star_ref(2).map_or_else(
+                StarLatchedReportFlags::default,
+                StarLatchedReportFlags::for_new_step,
+            ),
+        ]
     }
 
     /// Upstream star (1 or 2) that the driver's per-star loops leave `s` on:

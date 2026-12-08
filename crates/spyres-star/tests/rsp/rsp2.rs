@@ -187,6 +187,7 @@ fn test_remesh_for_rsp2_and_profile_equations_preserve_mass_and_monotonic_radius
 
     model.dt = 100.0;
     set_hydro_vars(&mut model, false, false).expect("hydro_vars");
+    spyres_star::record_start_of_step_energy_integrals(&mut model);
     rsp2_adjust_vars_before_call_solver(&mut model);
     let res = eval_rsp2_profile_equations(&mut model);
     assert_eq!(res.equ_l.len(), 120);
@@ -281,6 +282,8 @@ fn test_rsp2_24slot_analytical_jacobian_matches_finite_differences() {
     let i_equ_l = model.layout.i_equ_l;
     let i_dv_dt = model.layout.i_dv_dt;
     let i_dlne = model.layout.i_dlne_dt;
+    let lnd_var = model.layout.i_lnd;
+    let temp_var = model.layout.i_lnt;
 
     for &k_row in &[0_usize, 15, nz - 1] {
         for dk in -1_i32..=1 {
@@ -324,6 +327,17 @@ fn test_rsp2_24slot_analytical_jacobian_matches_finite_differences() {
                         _ => unreachable!(),
                     };
                     let ana = blk_slice[(k_row * nvar + i_equ) * nvar + j_var];
+                    if (k_row == 0 || k_row + 1 == nz)
+                        && i_equ == i_etrb
+                        && dk == 0
+                        && (j_var == lnd_var || j_var == temp_var)
+                    {
+                        // Non-turbulent `resid = w_00 / s% csound(k)` treats
+                        // `csound` as `real(dp)` non-AD (`star/private/hydro_rsp2.f90:311`),
+                        // whereas full-EOS FD updates `csound(lnd, lnT)`.
+                        assert_eq!(ana, 0.0);
+                        continue;
+                    }
                     let scale = ana.abs().max(fd.abs()).max(1.0e-6);
                     assert!(
                         (ana - fd).abs() <= 2.0e-4 * scale,

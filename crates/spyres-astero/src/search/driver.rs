@@ -25,8 +25,8 @@ use crate::search::best_report::{
     format_show_best_report, write_best_sample_file,
 };
 use crate::search::methods::{
-    build_scan_grid_params, extract_simplex_restart, run_powell_driver,
-    run_simplex_driver,
+    build_scan_grid_params, checked_active_search_params,
+    extract_simplex_restart, run_powell_driver, run_simplex_driver,
 };
 use crate::search::sample_io::{
     read_samples_from_file, write_search_results_table,
@@ -141,6 +141,45 @@ pub trait AsteroCaseHooks {
         let _ = (ctrl, results_dir, next_sample_number);
         self.extras_after_evolve(model, best_chi2)
     }
+
+    /// Whether `other_after_get_chi2` is enabled for this run
+    /// (`use_other_after_get_chi2`, `astero/private/extras_support.f90:436`).
+    fn use_other_after_get_chi2(&self) -> bool {
+        false
+    }
+
+    /// Optional `other_after_get_chi2` hook called immediately after
+    /// `get_chi2` returns (`astero/private/extras_support.f90:436-443`).
+    ///
+    /// Returning `Err(_)` mirrors `ierr /= 0` and terminates the track.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when the user hook fails (`ierr /= 0`).
+    fn other_after_get_chi2(
+        &mut self,
+        _model: &StarModel,
+        _chi2: f64,
+    ) -> Result<(), StarError> {
+        Ok(())
+    }
+
+    /// Optional per-step `extras_check_model` hook called alongside
+    /// `do_astero_extras_check_model` (`astero/private/extras_support.f90:898-908`).
+    fn extras_check_model(
+        &mut self,
+        _model: &mut StarModel,
+    ) -> spyres_star::inlist::runner::ExtrasDirective {
+        spyres_star::inlist::runner::ExtrasDirective::KeepGoing
+    }
+
+    /// Optional per-step `extras_finish_step` hook invoked inside
+    /// `astero_extras_finish_step` (`astero/private/extras_support.f90:932`).
+    fn extras_finish_step(
+        &mut self,
+        _model: &mut StarModel,
+    ) -> spyres_star::inlist::runner::ExtrasDirective {
+        spyres_star::inlist::runner::ExtrasDirective::KeepGoing
+    }
 }
 
 /// Value of the search parameter named `name` in `params`, by the slot the
@@ -159,12 +198,18 @@ fn param_value(params: &AsteroParamSet, name: &str) -> Option<f64> {
     })
 }
 
-fn apply_params_to_bundle(
+pub(crate) fn apply_params_to_bundle(
     bundle: &mut InlistBundle,
     ctrl: &AsteroSearchControls,
     params: &AsteroParamSet,
     mut set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<(), StarError> {
+    // `astero_extras_controls` returns immediately after hook registration when
+    // `astero_just_call_my_extras_check_model` is true
+    // (`astero/private/extras_support.f90:969`).
+    if bundle.job.astero_just_call_my_extras_check_model {
+        return Ok(());
+    }
     // `astero_extras_controls` calls the case's `set_param` for every named
     // parameter in index order (`astero/private/extras_support.f90:974-988`).
     for raw in &ctrl.param_names {
@@ -190,6 +235,33 @@ fn apply_params_to_bundle(
     Ok(())
 }
 
+/// Clears best-sample accumulators (`zero_best_info`,
+/// `astero/private/astero_run_support.f90:1105-1124`).
+pub(crate) fn zero_best_info(sample: &mut AsteroSampleResult) {
+    sample.chi2 = 0.0;
+    sample.chi2_seismo = 0.0;
+    sample.chi2_spectro = 0.0;
+    sample.chi2_radial = 0.0;
+    sample.chi2_r010 = 0.0;
+    sample.chi2_r02 = 0.0;
+    sample.age_yr = 0.0;
+    sample.constraint_values = [0.0; MAX_CONSTRAINTS];
+    sample.delta_nu_uhz = 0.0;
+    sample.nu_max_uhz = 0.0;
+    sample.surf_coef1 = 0.0;
+    sample.surf_coef2 = 0.0;
+    sample.model_number = 0;
+    for l in 0..4 {
+        sample.model_orders[l].clear();
+        sample.model_freqs[l].clear();
+        sample.model_freqs_corr[l].clear();
+        sample.model_inertias[l].clear();
+    }
+    sample.model_r01.clear();
+    sample.model_r10.clear();
+    sample.model_r02.clear();
+}
+
 /// Builds a zeroed failed-track sample sentinel with `chi2 = 1.0e99`
 /// matching upstream `zero_best_info` and `simplex_f = 1d99` when a track
 /// finishes without accepting any model (`astero_run_support.f90:241-246,749-753`).
@@ -204,7 +276,7 @@ pub(crate) fn failed_sample_result(
         params,
         model_number: model.model_number,
         age_yr: model.star_age,
-        teff: model.teff.max(1.0),
+        teff: model.teff,
         logg: hr.log_g,
         log_l: hr.log_l,
         log_r: hr.log_r,
@@ -253,6 +325,12 @@ pub(crate) fn failed_sample_result(
 /// Evolves one stellar track for `params`, optionally streaming `LOGS/history.data`,
 /// with the case's `set_param` hook ([`AsteroCaseHooks`]) (`eval1`,
 /// `astero/private/astero_run_support.f90:230-256`).
+///
+/// This does not start an ADIPLS run: the `save`d ADIPLS state of `case_dir`
+/// is whatever earlier tracks left, as for the later tracks of one upstream
+/// process. A caller that wants a fresh process calls
+/// `AsteroAdipls::begin_run(case_dir)` first, as
+/// `run_star_astero_with_case_hooks` does.
 ///
 /// # Errors
 /// Returns [`StarError`] when a named search parameter has no hook, the hook
@@ -363,6 +441,7 @@ fn run_track(
         return Err(err);
     }
     if let Some(code) = extras.after_evolve_termination.take() {
+        stage.has_termination_code = true;
         stage.termination_code = code;
     }
     let results_dir = output_root.join(&ctrl.astero_results_directory);
@@ -477,6 +556,12 @@ pub fn run_star_astero_with_case_hooks(
     inlist_opts: InlistLoadOptions,
     mut set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<AsteroSearchReport, StarError> {
+    // One astero run is one upstream process: the `save`d state of ADIPLS
+    // starts fresh (`astero_run_support.f90:117-124`) and is shared by every
+    // track of this search.
+    if ctrl.oscillation_code.trim().eq_ignore_ascii_case("adipls") {
+        crate::pulse::adipls_support::AsteroAdipls::begin_run(case_dir);
+    }
     let base_bundle = InlistBundle::from_file_in_case_dir_with_options(
         case_dir,
         entry_inlist,
@@ -498,13 +583,12 @@ pub fn run_star_astero_with_case_hooks(
         // NEWUOA needs MAXFUN >= NPT: with fewer calls upstream returns X
         // from an unset XOPT (`mod_newuoa.f:432-436, 691`, Deferred bug #755),
         // so the bounded smoke run allows exactly the NPT = 2n+1 initial
-        // interpolation points (n as `try_newuoa_minimize` pads it).
-        let n_newuoa =
-            crate::search::methods::active_search_params(&smoke_ctrl).len();
+        // interpolation points.
+        let n_newuoa = checked_active_search_params(&smoke_ctrl)?.len();
         (
             smoke_ctrl.newuoa_max_fcn_calls,
             smoke_ctrl.bobyqa_max_fcn_calls,
-        ) = (2 * n_newuoa.max(2) + 1, 2);
+        ) = (2 * n_newuoa + 1, 2 * n_newuoa + 1);
         &smoke_ctrl
     } else {
         ctrl
@@ -562,7 +646,14 @@ pub fn run_star_astero_with_case_hooks(
         initial_simplex = Some((verts, f_vals));
     }
 
-    let is_powell = st == "newuoa" || st == "bobyqa";
+    let force_first = base_bundle.job.astero_just_call_my_extras_check_model;
+    let effective_st = if force_first {
+        "use_first_values"
+    } else {
+        st.as_str()
+    };
+    let is_powell =
+        !force_first && (effective_st == "newuoa" || effective_st == "bobyqa");
     let (mut last_termination, mut last_model) = (String::new(), None);
     let mut track_stages: Vec<StageRunReport> = Vec::new();
     // Measured emulation (#169, #796, #1058; [Parity] #1058): upstream
@@ -679,21 +770,27 @@ pub fn run_star_astero_with_case_hooks(
                     "failed to find chi^2 on 1st try; must give 'first' values that yield a chi^2 result",
                 )));
             }
-            // Upstream `eval1` / `simplex_f` (`astero_run_support.f90:241-246,749-753`):
-            // unaccepted uncapped tracks return `1d99` without incrementing
-            // `sample_number` or writing sample files. Bounded smoke runs still
-            // record the sentinel entry so smoke diagnostics report a track.
+            // Upstream `eval1` / `simplex_f` (`astero_run_support.f90:241-246,
+            // 510-526,749-753`): uncapped failed tracks in `scan_grid` zero
+            // best fields, assign `best_chi2 = 999999d0`, and call
+            // `save_best_for_sample`; bounded smoke runs also push the sentinel
+            // entry so smoke diagnostics report a track.
             if max_steps_per_stage.is_some() {
                 if best_termination.is_none() {
                     best_termination = Some(stage_term);
                 }
+                samples.push(sample);
+            } else if effective_st == "scan_grid" {
+                zero_best_info(&mut sample);
+                sample.chi2 = 999_999.0;
+                sample.sample_number = next_sample_num;
                 samples.push(sample);
             }
             Ok(FAILED_TRACK_CHI2)
         }
     };
 
-    let results_fname = match st.as_str() {
+    let results_fname = match effective_st {
         "from_file" => {
             for p in active_ctrl
                 .read_parameters_from_file(case_dir)?
@@ -723,10 +820,12 @@ pub fn run_star_astero_with_case_hooks(
             &active_ctrl.simplex_output_filename
         }
         "newuoa" | "bobyqa" => {
-            run_powell_driver(active_ctrl, st == "bobyqa", &mut |p| {
-                eval_param_set(p, None)
-            })?;
-            if st == "bobyqa" {
+            run_powell_driver(
+                active_ctrl,
+                effective_st == "bobyqa",
+                &mut |p| eval_param_set(p, None),
+            )?;
+            if effective_st == "bobyqa" {
                 &active_ctrl.bobyqa_output_filename
             } else {
                 &active_ctrl.newuoa_output_filename

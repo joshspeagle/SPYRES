@@ -15,6 +15,7 @@
 //! Arithmetic follows upstream's order of operations term by term; every
 //! transcendental call goes through `spyres_math`.
 
+use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{
     BOLTZM, BOLTZ_SIGMA, FOUR_THIRDS_PI, MP, PI, PI4, SECYER, STANDARD_CGRAV,
     TWO_THIRDS,
@@ -189,9 +190,9 @@ fn ps_errfunc(
     cs.taug.push(1.0e20);
     cs.lg.push(0.0);
 
-    // First point off center (`create_initial_model.f90:302-319`).
-    // MESA 26.4.1 object __create_initial_model_MOD_pserrfunc.isra.0+0x168: operand order per `maxsd`/`minsd` (#1301).
-    let r1 = 1.0e-2 * ctx.r_try * spyres_math::f_min_mesa(ctx.eps, 0.1);
+    // First point off center (`star/private/create_initial_model.f90:299`,
+    // `star/make/create_initial_model.o:0x658`: `minsd 0.1d0, eps`).
+    let r1 = 1.0e-2 * ctx.r_try * f_min_mesa(ctx.eps, 0.1);
     let m1 = FOUR_THIRDS_PI * rhoc * r1 * r1 * r1;
     let mut p = pc - TWO_THIRDS * PI * g * rhoc * rhoc * r1 * r1;
     let intdm_t1 = m1 * tc;
@@ -206,11 +207,15 @@ fn ps_errfunc(
     cs.taug.push(1.0e20);
     cs.lg.push(0.0);
 
-    // Fourth-order Runge-Kutta steps in P (`create_initial_model.f90:321-363`).
+    // Fourth-order Runge-Kutta steps in P (`star/private/create_initial_model.f90:323`,
+    // `star/make/create_initial_model.o:0x86c,0x870`: `minsd |y1/dy1|, |y0/dy0|` then `minsd p`).
     loop {
         let dydp = derivs(ctx, p, s, &y)?;
         let d_p = -(ctx.eps
-            * p.min((y[0] / dydp[0]).abs()).min((y[1] / dydp[1]).abs()));
+            * f_min_mesa(
+                f_min_mesa((y[0] / dydp[0]).abs(), (y[1] / dydp[1]).abs()),
+                p,
+            ));
 
         let dy1 = scale3(&dydp, d_p);
         let dydp = derivs(ctx, p + d_p / 2.0, s, &axpy_scaled(&y, &dy1, 2.0))?;
@@ -350,9 +355,10 @@ pub fn build_initial_model_with_configs(
     kap_cfg: KapConfig,
     search_dir: Option<&std::path::Path>,
 ) -> Result<StarModel, StarError> {
-    // `create_star` (`init.f90:893`).
+    // `create_star` (`star/private/init.f90:894`, `star/make/init.o:0x804,0x80c`).
     if controls.initial_y < 0.0 {
-        controls.initial_y = (0.24 + 2.0 * controls.initial_z).clamp(0.0, 1.0);
+        controls.initial_y =
+            f_max_mesa(f_min_mesa(0.24 + 2.0 * controls.initial_z, 1.0), 0.0);
     }
     // `model_builder` resets these before building (`init.f90:935-939`).
     controls.v_flag = false;
@@ -399,15 +405,12 @@ pub fn build_initial_model_with_configs(
         )));
     }
 
-    // Composition (`create_initial_model.f90:120-146`).
+    // Composition (`star/private/create_initial_model.f90:121`,
+    // `star/make/create_initial_model.o:0x165a,0x1662`).
     let initial_z = controls.initial_z;
     let initial_y = controls.initial_y;
-    // MESA 26.4.1 object __create_initial_model_MOD_build_initial_model+0x17a
-    // (`minsd`) and +0x182 (`maxsd`): operand order (#1301).
-    let initial_h1 = spyres_math::f_max_mesa(
-        spyres_math::f_min_mesa(1.0 - (initial_z + initial_y), 1.0),
-        0.0,
-    );
+    let initial_h1 =
+        f_max_mesa(f_min_mesa(1.0 - (initial_z + initial_y), 1.0), 0.0);
     let initial_h2 = 0.0;
     let xsol_he3 = spyres_chem::chem_xsol("he3");
     let xsol_he4 = spyres_chem::chem_xsol("he4");
@@ -492,7 +495,10 @@ pub fn build_initial_model_with_configs(
         let d_pc = -(minv11 * e0[0] + minv12 * e0[1]);
         let d_s = -(minv21 * e0[0] + minv22 * e0[1]);
 
-        let safefac = 1.0 + 10.0 * (d_pc / pc0).abs().max((d_s / s0).abs());
+        // `star/make/create_initial_model.o:0x1d29-0x1d31`: `maxpd` selects
+        // `|dPc/Pc0|` on low lane and `|dS/S0|` on high lane -> `maxsd src=|dPc/Pc0|, dst=|dS/S0|`.
+        let safefac =
+            1.0 + 10.0 * f_max_mesa((d_s / s0).abs(), (d_pc / pc0).abs());
         pc0 += d_pc / safefac;
         s0 += d_s / safefac;
         itry += 1;
@@ -538,11 +544,9 @@ pub fn build_initial_model_with_configs(
     model.star_age = 0.0;
     let mut dt_next = 1.0e-5 * SECYER;
     if model.controls.max_years_for_timestep > 0.0 {
-        // MESA 26.4.1 object __init_MOD_model_builder+0x395: operand order per `maxsd`/`minsd` (#1301).
-        dt_next = spyres_math::f_min_mesa(
-            SECYER * model.controls.max_years_for_timestep,
-            dt_next,
-        );
+        // `star/private/init.f90:1053`, `star/make/init.o:0x8f0` (`minsd dt_next, secyer*max_years`).
+        dt_next =
+            f_min_mesa(SECYER * model.controls.max_years_for_timestep, dt_next);
     }
     (model.dt, model.dt_next, model.dt_old) = (dt_next, dt_next, 0.0);
 

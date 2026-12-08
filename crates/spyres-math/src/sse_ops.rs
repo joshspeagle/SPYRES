@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Fortran `max`, `min` and `+` as the MESA `26.4.1` reference build's
+//! Fortran `max`, `min`, `+`, `-`, `*` and `/` as the MESA `26.4.1` reference build's
 //! gfortran `-O2` code evaluates them with the SSE2 scalar instructions
-//! `maxsd`, `minsd` and `addsd` (`#1148`, `#1176`, `#1250`, `#1301`).
+//! `maxsd`, `minsd`, `addsd`, `subsd`, `mulsd` and `divsd` (`#1148`, `#1176`, `#1250`, `#1301`).
 //!
 //! Each helper takes the instruction's operands in order: `dst` is the first
 //! (destination) operand and `src` the second. Intel SDM Vol. 2 (`MAXSD`,
@@ -61,5 +61,71 @@ pub fn f_add_mesa(dst: f64, src: f64) -> f64 {
         } else {
             sum
         }
+    }
+}
+
+/// Applies an SSE2 scalar arithmetic instruction `op dst, src` (result in
+/// `dst`) with its NaN rules: a NaN `dst` wins, else a NaN `src`, quieted; an
+/// invalid operation on non-NaN operands gives the x86 default NaN, selected
+/// explicitly so aarch64 matches (`#165`).
+#[inline]
+fn sse_arith(dst: f64, src: f64, op: fn(f64, f64) -> f64) -> f64 {
+    if dst.is_nan() {
+        f64::from_bits(dst.to_bits() | QUIET_BIT)
+    } else if src.is_nan() {
+        f64::from_bits(src.to_bits() | QUIET_BIT)
+    } else {
+        let r = op(dst, src);
+        if r.is_nan() {
+            f64::from_bits(X86_DEFAULT_NAN)
+        } else {
+            r
+        }
+    }
+}
+
+/// Fortran `dst - src` compiled to `subsd src, dst` (result in `dst`).
+#[inline]
+#[must_use]
+pub fn f_sub_mesa(dst: f64, src: f64) -> f64 {
+    sse_arith(dst, src, |a, b| a - b)
+}
+
+/// Fortran `dst * src` compiled to `mulsd src, dst` (result in `dst`).
+#[inline]
+#[must_use]
+pub fn f_mul_mesa(dst: f64, src: f64) -> f64 {
+    sse_arith(dst, src, |a, b| a * b)
+}
+
+/// Fortran `dst / src` compiled to `divsd src, dst` (result in `dst`).
+#[inline]
+#[must_use]
+pub fn f_div_mesa(dst: f64, src: f64) -> f64 {
+    sse_arith(dst, src, |a, b| a / b)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{f_div_mesa, f_mul_mesa, f_sub_mesa};
+
+    const POS: u64 = 0x7FF8_0000_0000_0000;
+    const NEG: u64 = 0xFFF8_0000_0000_0000;
+
+    #[test]
+    fn nan_operand_rules_follow_the_destination_first() {
+        let (p, n) = (f64::from_bits(POS), f64::from_bits(NEG));
+        assert_eq!(f_sub_mesa(p, n).to_bits(), POS);
+        assert_eq!(f_sub_mesa(n, p).to_bits(), NEG);
+        assert_eq!(f_mul_mesa(1.0, n).to_bits(), NEG);
+        assert_eq!(f_div_mesa(p, 2.0).to_bits(), POS);
+    }
+
+    #[test]
+    fn invalid_operations_give_the_x86_default_nan() {
+        assert_eq!(f_div_mesa(0.0, 0.0).to_bits(), NEG);
+        assert_eq!(f_mul_mesa(0.0, f64::INFINITY).to_bits(), NEG);
+        assert_eq!(f_sub_mesa(f64::INFINITY, f64::INFINITY).to_bits(), NEG);
+        assert_eq!(f_mul_mesa(2.0, 3.0), 6.0);
     }
 }

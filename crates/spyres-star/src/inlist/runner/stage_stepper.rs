@@ -8,7 +8,7 @@ use super::extras_traits::{
 };
 use super::helpers::{
     record_logs_step_with_extras, rel_run_e_err_exceeds_warn_limit,
-    termination_code_string_okay, virial_thm_rel_err_exceeds_warn_limit,
+    termination_code_string_okay_opt, virial_thm_rel_err_exceeds_warn_limit,
     write_mod_to_path, write_photo_to_case_dir, write_pulse_data_to_case_dir,
     StageCounters, StageRunReport,
 };
@@ -80,6 +80,7 @@ pub(crate) struct StageStepper<'a> {
     total_retries: usize,
     history_rows: Vec<HistoryRow>,
     termination_code: String,
+    termination_code_is_set: bool,
     terminated_by_extras: bool,
     last_default_photo_model: Option<usize>,
     termination_saves_done: bool,
@@ -109,6 +110,10 @@ impl<'a> StageStepper<'a> {
             )?;
         }
         install_star_aux_hooks(extras, model);
+        crate::inlist::runner::check_if_want_to_stop_warnings(
+            model,
+            Some(&bundle.case_dir),
+        );
         let t0 = Instant::now();
 
         // `star/job/run_star_support.f90:2014-2019`: positive/zero
@@ -145,6 +150,7 @@ impl<'a> StageStepper<'a> {
             total_retries: 0,
             history_rows: Vec::new(),
             termination_code: String::from("max_steps_cap"),
+            termination_code_is_set: true,
             terminated_by_extras: false,
             last_default_photo_model: None,
             termination_saves_done: false,
@@ -162,6 +168,7 @@ impl<'a> StageStepper<'a> {
                     } else {
                         ResultReason::Normal
                     };
+                stepper.termination_code_is_set = !code.trim().is_empty();
                 stepper.termination_code = code;
             }
             let is_normal_term =
@@ -196,6 +203,11 @@ impl<'a> StageStepper<'a> {
         &self.termination_code
     }
 
+    fn set_termination_code(&mut self, code: String, is_set: bool) {
+        self.termination_code = code;
+        self.termination_code_is_set = is_set;
+    }
+
     fn stop(&mut self) -> bool {
         self.done = true;
         true
@@ -222,7 +234,10 @@ impl<'a> StageStepper<'a> {
         // Step dump with a selected stage: stop once its window is done.
         if crate::io::stepdump::stop_after_window() {
             model.aux.step_hist.result_reason = ResultReason::Normal;
-            self.termination_code = String::from("stepdump_window_done");
+            self.set_termination_code(
+                String::from("stepdump_window_done"),
+                true,
+            );
             return Ok(self.stop());
         }
         model.aux.step_hist.result_reason = ResultReason::Normal;
@@ -259,7 +274,13 @@ impl<'a> StageStepper<'a> {
         }
         match extras.extras_start_step(model) {
             ExtrasDirective::Terminate(reason) => {
-                self.termination_code = reason;
+                let is_set = !reason.trim().is_empty();
+                self.set_termination_code(reason, is_set);
+                self.terminated_by_extras = true;
+                return Ok(self.stop());
+            }
+            ExtrasDirective::TerminateBlank => {
+                self.set_termination_code(String::new(), true);
                 self.terminated_by_extras = true;
                 return Ok(self.stop());
             }
@@ -306,7 +327,40 @@ impl<'a> StageStepper<'a> {
             ) {
                 Ok(pair) => pair,
                 Err(StarError::Terminated { reason, .. }) => {
-                    self.termination_code = reason;
+                    let is_set = !reason.trim().is_empty()
+                        || model.aux.step_hist.termination_code.is_some();
+                    self.set_termination_code(reason, is_set);
+                    return Ok(self.stop());
+                }
+                // `prepare_to_retry` returns `terminate` once `retry_cnt`
+                // passes `retry_limit` and sets no `termination_code`
+                // (`star/private/evolve.f90:2214-2217`; the `dt` floor branch
+                // at `:2240-2246` does set one). `do_evolve_one_step` then
+                // leaves `step_loop` with `continue_evolve_loop = .false.`
+                // (`star/job/run_star_support.f90:230-233`), runs
+                // `after_step_loop` with `result = terminate`, which only
+                // calls `extras_finish_step` once more and discards its
+                // result (`:734-737`), and returns with `ierr = 0`.
+                // `terminate_normal_evolve_loop` (final history row via
+                // `star_finish_step`, profile, termination photo and model,
+                // `do_saves`; `:768-845`) runs only when `result_reason` is
+                // still normal (`:254-258`). It is normal after
+                // `prepare_for_new_try` (`evolve.f90:2007, 2016`) unless the
+                // failed try set another reason: solver, timestep, mesh and
+                // ierr retries do (`struct_burn_mix.f90:600`,
+                // `timestep.f90:47`, `adjust_mesh.f90`), so for them this arm
+                // ends the stage with no writes. The retries that leave it
+                // normal are `extras_check_model` returning `retry`
+                // (`run_star_support.f90:212`), which `star_evolve_step`
+                // turns into a normal terminate with the finished step (the
+                // `Ok` arm above), and the `R_center < 0` retry
+                // (`evolve.f90:575`), which is an error (#1482).
+                // `run1_star` then calls `after_evolve_loop` (`:118`). Read
+                // from the Fortran, not measured on a MESA run.
+                Err(StarError::StepFailure(info))
+                    if info.retry_limit_exhausted =>
+                {
+                    self.set_termination_code(String::new(), false);
                     return Ok(self.stop());
                 }
                 Err(e) => return Err(e),
@@ -343,12 +397,16 @@ impl<'a> StageStepper<'a> {
 
         let mut will_terminate = false;
         if let Some(code) = in_step_termination {
-            self.termination_code = code;
+            self.set_termination_code(code, true);
             will_terminate = true;
         } else if let Some(code) = check_term_opt {
-            self.termination_code = code;
+            let is_set = !code.trim().is_empty()
+                || model.aux.step_hist.termination_code.is_some();
+            self.set_termination_code(code, is_set);
             will_terminate = true;
-            self.terminated_by_extras = true;
+            // A retry exhaustion ends with no termination code and is not a
+            // termination by `extras_check_model` (`evolve.f90:2214-2217`).
+            self.terminated_by_extras = !step_rep.retry_limit_exhausted;
         }
         match finish_dir {
             ExtrasDirective::Error(msg) => {
@@ -361,7 +419,15 @@ impl<'a> StageStepper<'a> {
             }
             ExtrasDirective::Terminate(reason) => {
                 if !will_terminate {
-                    self.termination_code = reason;
+                    let is_set = !reason.trim().is_empty();
+                    self.set_termination_code(reason, is_set);
+                    will_terminate = true;
+                    self.terminated_by_extras = true;
+                }
+            }
+            ExtrasDirective::TerminateBlank => {
+                if !will_terminate {
+                    self.set_termination_code(String::new(), true);
                     will_terminate = true;
                     self.terminated_by_extras = true;
                 }
@@ -498,7 +564,7 @@ impl<'a> StageStepper<'a> {
         extras: &mut dyn StarExtras,
     ) -> Result<(StageRunReport, bool), StarError> {
         model.aux.step_hist.result_reason = ResultReason::ForcedStop;
-        self.termination_code = String::from("forced_stop");
+        self.set_termination_code(String::from("forced_stop"), true);
         self.finish_inner(model, extras, false)
     }
 
@@ -526,9 +592,10 @@ impl<'a> StageStepper<'a> {
         self.termination_saves_done = true;
         let bundle = self.bundle;
         let termination_code = self.termination_code.as_str();
-        let term_str_ok = termination_code_string_okay(
+        let term_opt = self.termination_code_is_set.then_some(termination_code);
+        let term_str_ok = termination_code_string_okay_opt(
             &model.job.required_termination_code_string,
-            termination_code,
+            term_opt,
         );
 
         // Termination photo save (`star/job/run_star_support.f90:789-790,823,1276-1281`).
@@ -620,6 +687,7 @@ impl<'a> StageStepper<'a> {
             total_retries,
             history_rows,
             termination_code,
+            termination_code_is_set,
             terminated_by_extras,
             ..
         } = self;
@@ -633,6 +701,7 @@ impl<'a> StageStepper<'a> {
                 total_newton_iterations,
                 total_retries,
                 termination_code,
+                has_termination_code: termination_code_is_set,
                 runtime_sec: t0.elapsed().as_secs_f64(),
                 final_history,
                 history_rows,

@@ -105,6 +105,8 @@ def kind_of(rtype: str) -> str | None:
         return "vec"
     if t == "Vec<bool>":
         return "vecbool"
+    if t == "Vec<i32>":
+        return "vecint"
     if re.fullmatch(r"Vec<\[f64;\w+(::\w+)*\]>", t):
         return "vecarr"
     if t in ("Vec<StarAdOrder1>",):
@@ -122,6 +124,10 @@ ACCESS_HELPERS = (
     "get_arr",
     "get_cell",
     "get_cell_bool",
+    "get_cell_int",
+    "get_dv_dt_index",
+    "get_index",
+    "get_mixing_code",
     "get_stride",
     "get_stride_t",
     "real",
@@ -132,8 +138,12 @@ ACCESS_HELPERS = (
     "set_bool",
     "set_cell",
     "set_cell_bool",
+    "set_cell_int",
+    "set_dv_dt_index",
     "set_f64",
+    "set_index",
     "set_int",
+    "set_mixing_code",
     "set_stride",
     "set_stride_t",
 )
@@ -161,7 +171,7 @@ def compatible(entry: dict[str, Any], kind: str) -> bool:
     if ty == "l":
         return kind == ("vecbool" if entry.get("kind") == "cell" else "bool")
     if ty == "i":
-        return kind == "int"
+        return kind == ("vecint" if entry.get("kind") == "cell" else "int")
     if ty == "a":
         return kind in ("vecad", "vec") and entry.get("kind") == "cell"
     return False
@@ -190,6 +200,11 @@ def accessor(entry: dict[str, Any], path: str, kind: str) -> tuple[str, str]:
             f"set_cell_bool(&mut {p}[..], k, v)",
             f"get_cell_bool(&{p}[..], k)",
         )
+    if kind == "vecint" and ty == "i" and cell:
+        return (
+            f"set_cell_int(&mut {p}[..], k, v)",
+            f"get_cell_int(&{p}[..], k)",
+        )
     if kind == "f64":
         return f"set_f64(&mut {p}, v)", f"Value::Real({p})"
     if kind == "optf64":
@@ -200,6 +215,18 @@ def accessor(entry: dict[str, Any], path: str, kind: str) -> tuple[str, str]:
         )
     if kind == "bool":
         return f"set_bool(&mut {p}, v)", f"Value::Logical({p})"
+    if kind == "int" and path == "layout.i_dv_dt":
+        # With ``u_flag`` MESA stores 0 in ``i_dv_dt`` and keeps the
+        # momentum equation in ``i_du_dt`` (``alloc.f90:2372-2386``);
+        # SPYRES keeps it in ``i_dv_dt`` either way.
+        return (
+            f"set_dv_dt_index(&mut {p}, v)",
+            f"get_dv_dt_index({p}, m.layout.i_u)",
+        )
+    if kind == "int" and path.startswith("layout.i_"):
+        # MESA's variable and equation indices are 1-based, the slots of
+        # SPYRES's ``VarLayout`` 0-based.
+        return f"set_index(&mut {p}, v)", f"get_index({p})"
     if kind == "int":
         return f"set_int(&mut {p}, v)", f"Value::Int(to_i64({p}))"
     raise ValueError(f"{entry['name']}: no accessor for {kind}")
@@ -214,8 +241,21 @@ def override_accessor(
     ``val+d_dlnd+d_dlnT`` (an auto-diff field SPYRES keeps as a value and
     its two cell-``k`` partials in three ``Vec<f64>``) or ``path^T`` (a
     square per-cell block SPYRES keeps row-major, transposed from MESA's
-    column-major ``(n, n, nz)`` slice).
+    column-major ``(n, n, nz)`` slice) or ``path#code`` (a per-cell
+    ``MixingType`` column holding MESA's integer mixing codes).
     """
+    m = re.fullmatch(r"([\w.]+)#code", target)
+    if m:  # Vec<MixingType> per cell, MESA's integer code
+        p = f"m.{m.group(1)}"
+        if entry["type"] != "i":
+            raise SystemExit(
+                f"override {entry['name']}: {target} needs an integer field"
+            )
+        return (
+            f"set_mixing_code(&mut {p}[..], k, v)",
+            f"get_mixing_code(&{p}[..], k)",
+            "code",
+        )
     m = re.fullmatch(r"([\w.]+)\^T", target)
     if m:
         p = f"m.{m.group(1)}"

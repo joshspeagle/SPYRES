@@ -32,7 +32,8 @@ fn length_returns_last_non_blank_position() {
 fn strcompr_removes_blanks() {
     assert_eq!(strcompr(" a b  c ").unwrap(), "abc");
     assert_eq!(strcompr("   ").unwrap(), "");
-    assert!(strcompr(&"x".repeat(81)).is_err());
+    let err = strcompr(&"x".repeat(81)).expect_err("81 characters overflow s1");
+    assert!(format!("{err:?}").contains("#1484"), "{err:?}");
 }
 
 #[test]
@@ -81,7 +82,9 @@ fn eiginh_integrates_rotation_with_one_classification_zero() {
     y[0] = 1.0;
     let icls = eiginh(
         &x,
+        0,
         &mut y,
+        0,
         |_x, aa, _finh, iaa, _nd| {
             // aa(1,2) = 1, aa(2,1) = -1
             aa[iaa] = 1.0;
@@ -95,7 +98,8 @@ fn eiginh_integrates_rotation_with_one_classification_zero() {
         1,
         1,
         nn,
-    );
+    )
+    .unwrap();
     let xe = x[nn - 1];
     assert!((y[2 * (nn - 1)] - cos(xe)).abs() < 1.0e-10);
     assert!((y[2 * (nn - 1) + 1] + sin(xe)).abs() < 1.0e-10);
@@ -113,7 +117,9 @@ fn lininh_second_order_integration_is_finite_and_close() {
     let mut r21 = 0.0;
     lininh(
         &x,
+        0,
         &mut y,
+        0,
         |_x, fd, finh, _ifd, _nd| {
             fd[0] = 1.0;
             finh[0] = 0.0;
@@ -126,7 +132,8 @@ fn lininh_second_order_integration_is_finite_and_close() {
         nn,
         &mut r21,
         0,
-    );
+    )
+    .unwrap();
     let exact = intrinsic_exp(x[nn - 1]);
     assert!(y[nn - 1].is_finite());
     assert!((y[nn - 1] - exact).abs() < 1.0e-4 * exact);
@@ -447,13 +454,13 @@ fn test_mono_repairs_non_monotonic_xsi_and_rseta4_is_identity_without_reset() {
     let x = [0.0_f64, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
     let xn = [1.0_f64; 7];
     let mut xsi = [0.0_f64, 0.1, 0.2, 0.3, 0.25, 0.5, 0.6];
-    test_mono(&x, &xn, &mut xsi, 7).unwrap();
+    test_mono(&x, &xn, &mut xsi, 7);
     // violation at n=5: xsi1(5)=xsi1(4)+0.5*0.1*2 uses xsi1(4)=xsi(4)
     assert_eq!(xsi[0], 0.0);
     assert!(xsi[4] > xsi[3]);
     // monotonic input is unchanged
     let mut xsi2 = [0.0_f64, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
-    test_mono(&x, &xn, &mut xsi2, 7).unwrap();
+    test_mono(&x, &xn, &mut xsi2, 7);
     assert_eq!(xsi2[2..], [0.2, 0.3, 0.4, 0.5, 0.6]);
     // rseta4 with A4/x^2 constant leaves aa unchanged
     let xx = [0.0_f64, 0.1, 0.2, 0.3, 0.4, 0.5];

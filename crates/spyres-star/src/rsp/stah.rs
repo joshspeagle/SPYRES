@@ -11,7 +11,7 @@ use crate::rsp::eos_kap::{get_surf_p_t_kap, RspChemCache};
 use crate::rsp::grid::{eop, mesa_eos_kap, RspEnvGrid};
 use crate::state::model::StarModel;
 
-/// Initial outer zone mass $\Delta m_N$ and growth ratio $H$ (`ZNVAR` in `rsp_build.f90:839-919`).
+/// Initial outer zone mass $\Delta m_N$ and growth ratio $H$ (`ZNVAR` in `star/private/rsp_build.f90:839-919`).
 pub fn znvar(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -47,7 +47,7 @@ pub fn znvar(
         }
         let d_res_dlnv =
             out.dpv * v + g_m_dtau_div_r2 * (out.opv * v) / (kap * kap);
-        // `rsp_build.f90:906,910` binds `log`/`exp` to `math_lib` via `use rsp_def`.
+        // `star/private/rsp_build.f90:906,910` binds `log`/`exp` to `math_lib` via `use rsp_def`.
         v = spyres_math::exp(spyres_math::log(v) - residual / d_res_dlnv);
     }
     Ok((h, 4.0 * PI * spyres_math::pow2(r) * dtau / kap))
@@ -120,7 +120,6 @@ impl StahStepVars {
             * (self.t_0 * self.p_0 * self.qq_0 / self.cp_0
                 + self.t_1 * self.p_1 * self.qq_1 / self.cp_1)
             * 0.5)
-            .max(0.0)
             .sqrt();
         let pii = ff * self.w_0 * gpf;
         self.lc_0 = dc.p4
@@ -162,8 +161,8 @@ impl StahStepVars {
     }
 }
 
-/// Integrates the static `RSP` envelope (`STAH` in `rsp_build.f90:301-836`)
-/// and initializes zone $e_t = w^2$ (`rsp_build.f90:151-167`).
+/// Integrates the static `RSP` envelope (`STAH` in `star/private/rsp_build.f90:301-836`)
+/// and initializes zone $e_t = w^2$ (`star/private/rsp_build.f90:151-167`).
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn stah(
     model: &mut StarModel,
@@ -235,8 +234,7 @@ pub fn stah(
 
         'zone: loop {
             s.r_1 = spyres_math::pow(
-                (spyres_math::pow3(s.r_1) - 3.0 * s.v_0 * s.dm_0 / dc.p4)
-                    .max(0.0),
+                spyres_math::pow3(s.r_1) - 3.0 * s.v_0 * s.dm_0 / dc.p4,
                 1.0 / 3.0,
             );
             n -= 1;
@@ -389,7 +387,7 @@ pub fn stah(
         let et_i = (spyres_math::pow2(w_face[i]) * grid.dm[i]
             + spyres_math::pow2(w_face[i - 1]) * grid.dm[i - 1])
             / (grid.dm[i] + grid.dm[i - 1]);
-        grid.et[i] = et_i.max(efl02);
+        grid.et[i] = if et_i <= efl02 { efl02 } else { et_i };
     }
     Ok(grid)
 }
@@ -427,7 +425,7 @@ fn solve_stah_zone_t(
     n: usize,
     l: f64,
 ) -> Result<bool, StarError> {
-    // `rsp_build.f90:668` evaluates `**0.25d0` via `libm` (#198), whereas
+    // `star/private/rsp_build.f90:668` evaluates `**0.25d0` via `libm` (#198), whereas
     // `log`/`exp` at `:655,669-670,691` bind to `math_lib` via `use rsp_def`.
     let tmax = 0.99 * spyres_math::libm_pow(3.0 * s.p_0 / CRAD, 0.25);
     let lnt_min = spyres_math::log(s.t_1);
@@ -530,9 +528,12 @@ fn solve_stah_zone_t(
         if f2.abs() < 1.0e-10 || f2 == f1 {
             return Ok(true);
         }
-        // Matches upstream `rsp_build.f90:772` (`D = F2*(T4_0-T4_0)/(F2-F1)`),
+        // Matches upstream `star/private/rsp_build.f90:772` (`D = F2*(T4_0-T4_0)/(F2-F1)`),
         // preserving exact outer-anchor and inner-scale bisection parity.
-        d = 0.0;
+        #[allow(clippy::eq_op)]
+        {
+            d = f2 * (s.t4_0 - s.t4_0) / (f2 - f1);
+        }
         f1 = f2;
     }
     Ok(false)
