@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1572).
+
+schema_version = 1
+
+[recipe]
+id = "gyre_r2_oracles"
+kind = "driver"
+description = "IEEE-754 hex oracles for GYRE 8.1 MESA 26.4.1 models, modes, and standalone library kernels."
+modules = ["gyre"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-Wno-uninitialized -fno-range-check -fprotect-parens -fno-sign-zero -finit-real=snan -fopenmp -O2 -ffp-contract=off -ffree-form -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/gyre_r2_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/gyre_r2_oracles/Makefile",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/gen_gyre_r2_oracles.f90",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/cases.tsv",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/make_fixtures.py",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ad_dziem_g2.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ad_dziem_o.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ad_lagp_iso.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ad_seg_mix.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ad_unno_nad.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/astero.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/astero.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/bcep.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/bcep.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/constants.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/envelope.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/envelope.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/fff.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/fff.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ms.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ms.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ms_seg.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ms_v001.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ms_v019.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/ms_v120.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/nad_jcd_mirk.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/rad_lagp_iso.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/rad_mix_mirk.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/rad_seg_gl6.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/rad_unno_nad.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/rsg.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/rsg.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/rsp.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/rsp.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/spb.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/spb.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/spb_seg.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/wd.gyre",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/wd.in",
+  "benchmarks/fortran_mesa/gyre_r2_oracles/fixtures/wolf_deps.dat",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = [
+  "benchmarks/fortran_mesa/gyre_r2_oracles/mesa_26_4_1_gyre_r2_oracles.tsv",
+]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

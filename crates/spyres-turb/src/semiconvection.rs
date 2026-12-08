@@ -13,6 +13,7 @@
 
 use std::str::FromStr;
 
+use spyres_autodiff::f_min_mesa;
 use spyres_const::{MixingType, CLIGHT, CRAD, PI};
 
 use crate::{TurbError, TurbOutput, TurbResult, TurbScalar};
@@ -112,18 +113,17 @@ pub fn set_semiconvection<T: TurbScalar>(
     inp: &SemiconvectionInputs<T>,
 ) -> TurbResult<TurbOutput<T>> {
     let zero = T::from_f64(0.0);
-    let rad_cond = (T::from_f64(4.0 / 3.0 * CRAD * CLIGHT) * inp.t.pow3())
+    let rad_cond = (inp.t.pow3().real_mul(4.0 / 3.0 * CRAD * CLIGHT))
         .div_ad(inp.opacity * inp.rho);
-    let d = ((T::from_f64(params.alpha_semiconvection) * rad_cond)
-        .div_ad(T::from_f64(6.0) * inp.cp * inp.rho)
+    let d = ((rad_cond.real_mul(params.alpha_semiconvection))
+        .div_ad(inp.cp.real_mul(6.0) * inp.rho)
         * (inp.gradr - inp.grada))
         .div_ad(inp.gradl - inp.gradr);
 
-    // `if (D%val <= 0) return` (`turb/private/semiconvection.f90:81`):
-    // `D` is `intent(out)`, so the caller receives `d` even on early return,
-    // and `turb_support.f90:422` treats `NaN` or `D < remove_small_D_limit`
-    // identically by falling back to `no_mixing`.
-    if d.val().is_nan() || d.val() <= 0.0 {
+    // Verbatim `if (D%val <= 0) return` (`turb/private/semiconvection.f90:81`):
+    // `NaN <= 0` is false in Fortran, so `NaN` falls through to compute
+    // `conv_vel` and `gradT` / `mixing_type`.
+    if d.val() <= 0.0 {
         return Ok(TurbOutput {
             gamma: zero,
             grad_t: zero,
@@ -134,7 +134,7 @@ pub fn set_semiconvection<T: TurbScalar>(
         });
     }
 
-    let conv_vel = (T::from_f64(3.0) * d).div_ad(inp.lambda);
+    let conv_vel = (d.real_mul(3.0)).div_ad(inp.lambda);
     match params.option {
         SemiconvectionOption::Langer85GradTIsGradr => {
             let grad_t = inp.gradr;
@@ -149,37 +149,45 @@ pub fn set_semiconvection<T: TurbScalar>(
             })
         }
         SemiconvectionOption::Langer85 => {
-            let alpha = params.alpha_semiconvection.min(1.0);
-            let alpha_t = T::from_f64(alpha);
-            let bc = T::from_f64(32.0)
-                - T::from_f64(24.0) * inp.beta
-                - inp.beta * inp.beta;
-            let lg =
-                (T::from_f64(16.0 * PI * CLIGHT * params.m * params.cgrav)
-                    * inp.pr)
-                    .div_ad(inp.p * inp.opacity);
-            let a0 = T::from_f64(alpha * params.gradl_composition_term) * lg;
-            let a1 = T::from_f64(-2.0) * bc * inp.l;
-            let a2 = T::from_f64(2.0 * alpha) * bc * inp.grada * lg;
-            let a3 = T::from_f64(-2.0) * bc * inp.gradl * lg;
-            let a4 = T::from_f64(32.0) * a0;
-            let a5 = T::from_f64(-36.0) * inp.beta * a0;
-            let a6 = T::from_f64(9.0) * inp.beta * inp.beta * a0;
-            let a = a1 + a2 + a3 + a4 + a5 + a6;
-            let b1 = T::from_f64(32.0) - T::from_f64(36.0) * inp.beta
-                + T::from_f64(9.0) * inp.beta * inp.beta;
-            let b2 = b1 * a0;
-            let b3 = T::from_f64(-2.0) * inp.gradl * inp.l
-                + alpha_t * inp.grada * inp.grada * lg;
-            let b4 = (-(alpha_t * inp.grada) + inp.gradl) * lg;
-            let b5 = -b2 + T::from_f64(2.0) * bc * (inp.l + b4);
-            let b6 = b2 * inp.grada + bc * b3;
-            let b7 = T::from_f64(-4.0 * (alpha - 2.0)) * bc * lg * b6;
-            let b = b7 + b5 * b5;
-            let div = T::from_f64(2.0 * (alpha - 2.0)) * bc * lg;
+            // `turb/private/semiconvection.f90:97`: `min(1d0, alpha_semiconvection)`
+            // compiles as `minsd .LC6 (1.0), %xmm0 (alpha_semiconvection)`.
+            let alpha = f_min_mesa(params.alpha_semiconvection, 1.0);
+            let bc = (inp.beta.real_mul(24.0))
+                .real_sub(32.0)
+                .sub_ad(inp.beta.mul_ad(inp.beta));
+            let lg = (inp
+                .pr
+                .real_mul(16.0 * PI * CLIGHT * params.m * params.cgrav))
+            .div_ad(inp.p.mul_ad(inp.opacity));
+            let a0 = lg.real_mul(alpha * params.gradl_composition_term);
+            let a1 = (bc.real_mul(2.0).mul_ad(inp.l)).neg_ad();
+            let a2 = bc.real_mul(2.0 * alpha).mul_ad(inp.grada).mul_ad(lg);
+            let a3 = (bc.real_mul(2.0).mul_ad(inp.gradl).mul_ad(lg)).neg_ad();
+            let a4 = a0.real_mul(32.0);
+            let a5 = (a0.mul_ad(inp.beta.real_mul(36.0))).neg_ad();
+            let a6 = (inp.beta.real_mul(9.0).mul_ad(inp.beta)).mul_ad(a0);
+            let a = a1.add_ad(a2).add_ad(a3).add_ad(a4).add_ad(a5).add_ad(a6);
+            let b1 = (inp.beta.real_mul(36.0))
+                .real_sub(32.0)
+                .add_ad(inp.beta.real_mul(9.0).mul_ad(inp.beta));
+            let b2 = b1.mul_ad(a0);
+            let b3 = (inp.gradl.real_mul(2.0).mul_ad(inp.l))
+                .neg_ad()
+                .add_ad(inp.grada.real_mul(alpha).mul_ad(inp.grada).mul_ad(lg));
+            let b4 = (inp.grada.real_mul(alpha).neg_ad().add_ad(inp.gradl))
+                .mul_ad(lg);
+            let b5 = b2
+                .neg_ad()
+                .add_ad(bc.real_mul(2.0).mul_ad(inp.l.add_ad(b4)));
+            let b6 = b2.mul_ad(inp.grada).add_ad(bc.mul_ad(b3));
+            let b7 = (bc.real_mul(4.0 * (alpha - 2.0)).mul_ad(lg))
+                .mul_ad(b6)
+                .neg_ad();
+            let b = b7.add_ad(b5.mul_ad(b5));
+            let div = bc.real_mul(2.0 * (alpha - 2.0)).mul_ad(lg);
             let bsq = b.sqrt();
-            let grad_t = (a + bsq).div_ad(div);
-            let y_face = grad_t - inp.grada;
+            let grad_t = (a.add_ad(bsq)).div_ad(div);
+            let y_face = grad_t.sub_ad(inp.grada);
             Ok(TurbOutput {
                 gamma: zero,
                 grad_t,

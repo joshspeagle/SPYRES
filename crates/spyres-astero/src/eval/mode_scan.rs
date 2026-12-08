@@ -20,7 +20,8 @@ use crate::pulse::adipls_support::AsteroAdipls;
 use crate::pulse::gyre_support::{AsteroGyre, OscResult};
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn eval_alt_surface_corr(
+#[doc(hidden)]
+pub fn eval_alt_surface_corr(
     ctrl: &AsteroSearchControls,
     model_freqs: &[Vec<f64>; 4],
     model_inertias: &[Vec<f64>; 4],
@@ -326,7 +327,8 @@ pub fn astero_get_one_el_info(
     ))
 }
 
-pub(crate) fn match_osc_results_with_alt(
+#[doc(hidden)]
+pub fn match_osc_results_with_alt(
     targets: &[f64],
     modes: &[OscResult],
     l: usize,
@@ -409,7 +411,8 @@ pub(crate) fn eval_radial_chi2(
     }
 }
 
-pub(crate) struct SurfaceCorrOutput {
+#[doc(hidden)]
+pub struct SurfaceCorrOutput {
     pub corrected: Vec<f64>,
     pub a_div_r: f64,
     pub correction_r: f64,
@@ -418,7 +421,8 @@ pub(crate) struct SurfaceCorrOutput {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn apply_surface_corr(
+#[doc(hidden)]
+pub fn apply_surface_corr(
     ctrl: &AsteroSearchControls,
     mod_l0: &[f64],
     in_l0: &[f64],

@@ -71,8 +71,6 @@ fn ritter_mdot_thin_kernel(
     is_kolb_scheme: bool,
     eccentric_order: bool,
 ) -> f64 {
-    let grav = STANDARD_CGRAV * m_donor / pow2(r_donor);
-    let hp = p_surf / (grav * rho_surf);
     let v_th = (KERG * t_surf / (MP * mu_surf)).sqrt();
     let q = m_accretor / m_donor;
     // `binary_mdot.o:0xa81..0xa85` (`maxsd %xmm3(q), %xmm0(0.5)` then `minsd 10.0, %xmm0`)
@@ -96,6 +94,30 @@ fn ritter_mdot_thin_kernel(
             * f1
     };
 
+    let hr = eval_ritter_h(m_donor, m_accretor, r_donor, rho_surf, p_surf);
+    let ritter_exponent = (r_donor - rl_donor) / hr;
+
+    if is_kolb_scheme && ritter_exponent > 0.0 {
+        -mdot0
+    } else {
+        -mdot0 * exp(ritter_exponent)
+    }
+}
+
+/// Evaluates the Ritter pressure scale height ratio $H_R = H_P / \gamma(q)$ (`b% ritter_h`, cm)
+/// (`binary/private/binary_mdot.f90:704-714, 859-869`).
+#[doc(hidden)]
+#[must_use]
+pub fn eval_ritter_h(
+    m_donor: f64,
+    m_accretor: f64,
+    r_donor: f64,
+    rho_surf: f64,
+    p_surf: f64,
+) -> f64 {
+    let grav = STANDARD_CGRAV * m_donor / pow2(r_donor);
+    let hp = p_surf / (grav * rho_surf);
+    let q = m_accretor / m_donor;
     // `binary_mdot.o:0xbb5..0xbc0` & `0x2273..0x227b` (`maxsd 0.04, q` then `minsd 20.0, ...`).
     let q2 = f_min_mesa(f_max_mesa(q, 0.04), 20.0);
     let log_q2 = log10(q2);
@@ -108,14 +130,7 @@ fn ritter_mdot_thin_kernel(
         // `pow2(log10(q_temp))` grouping.
         0.954 + 0.039 * log_q2 + 0.114 * pow2(log_q2)
     };
-    let hr = hp / gamma_q;
-    let ritter_exponent = (r_donor - rl_donor) / hr;
-
-    if is_kolb_scheme && ritter_exponent > 0.0 {
-        -mdot0
-    } else {
-        -mdot0 * exp(ritter_exponent)
-    }
+    hp / gamma_q
 }
 
 /// Evaluates the phase-averaged Ritter (1988) optically thin mass transfer rate
@@ -452,11 +467,48 @@ pub fn eval_arras_mdot_thin(
     t_surf: f64,
     mu_surf: f64,
 ) -> f64 {
-    let q = m_accretor / m_donor;
-    let v_th = (KERG * t_surf / (MP * mu_surf)).sqrt();
     let omega = (STANDARD_CGRAV * (m_donor + m_accretor)
         / (separation * separation * separation))
         .sqrt();
+    eval_arras_mdot_thin_with_omega(
+        m_donor, m_accretor, separation, omega, r_donor, rho_surf, t_surf,
+        mu_surf,
+    )
+}
+
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn eval_arras_mdot_thin_with_period(
+    m_donor: f64,
+    m_accretor: f64,
+    separation: f64,
+    period_sec: f64,
+    r_donor: f64,
+    rho_surf: f64,
+    t_surf: f64,
+    mu_surf: f64,
+) -> f64 {
+    let omega = 2.0 * PI / period_sec;
+    eval_arras_mdot_thin_with_omega(
+        m_donor, m_accretor, separation, omega, r_donor, rho_surf, t_surf,
+        mu_surf,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_arras_mdot_thin_with_omega(
+    m_donor: f64,
+    m_accretor: f64,
+    separation: f64,
+    omega: f64,
+    r_donor: f64,
+    rho_surf: f64,
+    t_surf: f64,
+    mu_surf: f64,
+) -> f64 {
+    let q = m_accretor / m_donor;
+    let v_th = (KERG * t_surf / (MP * mu_surf)).sqrt();
     let q13 = pow(q, ONE_THIRD);
     let asl = 4.0 + 4.16 / (-0.96 + q13 + 1.0 / q13);
     let v_om = v_th / omega;
@@ -464,7 +516,9 @@ pub fn eval_arras_mdot_thin(
     let area = 2.0 * PI * pow2(v_om) / (asl * (asl - 1.0)).sqrt();
 
     let mfac1 = 1.0 + q;
-    let mfac2 = 1.0 + 5.0 * q + 13.0 * q * q;
+    let mfac2 = 1.0
+        + 5.0 * m_accretor / m_donor
+        + 13.0 * m_accretor * m_accretor / (m_donor * m_donor);
     let eval_phi = |rv: f64| {
         let rfac = rv / separation;
         // `binary/private/binary_mdot.f90:819, 822`: `pow3`/`pow6` grouping.

@@ -68,8 +68,8 @@ pub use fe56_he4_data_a::{
 pub use ion_ascii::{
     build_table_splines, check_for_error_in_ion_data,
     check_ion_interpolation_data, get_ion_table_filenames, ion_read_sizes,
-    ion_table_filename, load1_ion_table, request_user_to_reinstall,
-    IonAsciiHeader,
+    ion_table_filename, load1_ion_failed, load1_ion_table,
+    request_user_to_reinstall, IonAsciiHeader,
 };
 pub use ion_cache::read_ion_cache;
 pub use ion_table::eval_ionization;

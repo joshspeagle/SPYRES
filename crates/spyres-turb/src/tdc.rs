@@ -132,16 +132,15 @@ pub fn set_tdc<T: TdcLift>(
     params: &TdcParams,
     inp: &TdcInputs<T>,
 ) -> TurbResult<TdcOutput<T>> {
-    let l = (T::from_f64(64.0 * PI * BOLTZ_SIGMA)
-        * inp.t.pow4()
+    let l = ((inp.t.pow4().real_mul(64.0 * PI * BOLTZ_SIGMA))
         * inp.grav
         * inp.r.pow2()
         * inp.gradr)
-        .div_ad(T::from_f64(3.0) * inp.p * inp.opacity);
+        .div_ad(inp.p.real_mul(3.0) * inp.opacity);
 
     // Upstream `turb/public/turb.f90:141-145` always calls `set_MLT('Cox', ...)`
     // before packing `TdcInfo`.
-    let lambda = T::from_f64(params.mixing_length_alpha) * inp.scale_height;
+    let lambda = inp.scale_height.real_mul(params.mixing_length_alpha);
     let mlt_params = MltParams {
         option: MltOption::Cox,
         mixing_length_alpha: params.mixing_length_alpha,
@@ -165,18 +164,19 @@ pub fn set_tdc<T: TdcLift>(
     };
     let gamma = set_mlt(&mlt_params, &mlt_inp)?.gamma;
 
-    // Left to right, as `turb/public/turb.f90:158` is written.
-    let c0 =
-        T::from_f64(params.tdc_alpha_c * params.mixing_length_alpha * X_ALFAS)
-            * inp.rho
-            * inp.t
-            * inp.cp
-            * T::from_f64(4.0)
-            * T::from_f64(PI)
-            * inp.r.pow2();
-    let l0 = (T::from_f64(
-        (16.0 * PI * CRAD * CLIGHT / 3.0) * params.cgrav * params.m,
-    ) * inp.t.pow4())
+    // Left to right, as `turb/public/turb.f90:160` is written.
+    let c0 = (inp
+        .rho
+        .real_mul(params.tdc_alpha_c * params.mixing_length_alpha * X_ALFAS)
+        * inp.t
+        * inp.cp)
+        .mul_real(4.0)
+        .mul_real(PI)
+        * inp.r.pow2();
+    let l0 = (inp
+        .t
+        .pow4()
+        .real_mul((16.0 * PI * CRAD * CLIGHT / 3.0) * params.cgrav * params.m))
     .div_ad(inp.p * inp.opacity);
     let a0 = T::from_f64(params.conv_vel_start / SQRT_2_DIV_3);
     let h = inp.energy + inp.p.div_ad(inp.rho);
@@ -213,32 +213,33 @@ pub fn set_tdc<T: TdcLift>(
 
     if conv_vel.val() > params.max_conv_vel {
         conv_vel = T::from_f64(params.max_conv_vel);
-        let one = T::from_f64(1.0);
         let num = info.l - info.l0 * info.gradl;
         y_face = if params.include_mlt_corr_to_tdc {
             // `turb/public/turb.f90:187-191`, left to right.
             num.div_ad(
                 info.l0
-                    + info.c0
-                        * T::from_f64(SQRT_2_DIV_3)
-                        * T::from_f64(params.max_conv_vel)
-                        * (info.gamma.div_ad(one + info.gamma)),
+                    + info
+                        .c0
+                        .mul_real(SQRT_2_DIV_3)
+                        .mul_real(params.max_conv_vel)
+                        * info.gamma.div_ad(info.gamma.real_add(1.0)),
             )
         } else {
             num.div_ad(
                 info.l0
-                    + info.c0
-                        * T::from_f64(SQRT_2_DIV_3)
-                        * T::from_f64(params.max_conv_vel),
+                    + info
+                        .c0
+                        .mul_real(SQRT_2_DIV_3)
+                        .mul_real(params.max_conv_vel),
             )
         };
     }
 
     let grad_t = y_face + inp.gradl;
     // `turb/public/turb.f90:196`: `conv_vel*scale_height*mixing_length_alpha/3d0`.
-    let d =
-        (conv_vel * inp.scale_height * T::from_f64(params.mixing_length_alpha))
-            .div_real(3.0);
+    let d = (conv_vel * inp.scale_height)
+        .mul_real(params.mixing_length_alpha)
+        .div_real(3.0);
     let mixing_type = if conv_vel.val() > 0.0 {
         MixingType::ConvectiveMixing
     } else {
@@ -260,7 +261,8 @@ pub fn set_tdc<T: TdcLift>(
 
 /// Solves for `(conv_vel, Y_face, num_iters)` (`get_TDC_solution` in
 /// `tdc.f90`).
-fn get_tdc_solution<T: TdcLift>(
+#[doc(hidden)]
+pub fn get_tdc_solution<T: TdcLift>(
     info: &TdcInfo<T>,
     scale: f64,
     zlb: f64,
@@ -340,6 +342,6 @@ fn get_tdc_solution<T: TdcLift>(
     };
 
     let (_, af) = compute_q(info, y_sol);
-    let conv_vel = T::from_f64(SQRT_2_DIV_3) * af;
+    let conv_vel = af.real_mul(SQRT_2_DIV_3);
     Ok((conv_vel, y_sol, num_iters))
 }
