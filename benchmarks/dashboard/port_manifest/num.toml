@@ -6,9 +6,11 @@ upstream_path = "num/private/decomc.dek"
 module = "num"
 upstream_lines = 429
 upstream_sha256 = "2ba79be3c5b29c651a7300c7fd3079b50b0b7aff0a1aee17b8615e372c61f74e"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "decomc and decsolc_done in mod_dc_decsol.rs over the Decsolc and Decsolcs traits; the lcd/cpar_decsol work arrays belong to the solver; no oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "decomc and decsolc_done in mod_dc_decsol.rs over the Decsolc and Decsolcs traits (lcd/cpar_decsol work arrays belong to the solver); 2/2 routines verified bit-exact (0-ULP) against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "decomc" = "crates/spyres-num/src/mod_dc_decsol.rs::decomc"
@@ -19,9 +21,11 @@ upstream_path = "num/private/decomr.dek"
 module = "num"
 upstream_lines = 349
 upstream_sha256 = "2af9ad49aa0cbf5b81332565b9f83c1c566609b1727ff45b8fa61c23fb4585d5"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "decomr in mod_dc_decsol.rs over the Decsol, Decsols and DecsolBlk traits; the two if (.false.) debug blocks are not ported; calhes and iphes are unused upstream; no oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "decomr in mod_dc_decsol.rs over the Decsol, Decsols and DecsolBlk traits (if (.false.) debug blocks not ported; calhes and iphes unused upstream); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "decomr" = "crates/spyres-num/src/mod_dc_decsol.rs::decomr"
@@ -31,9 +35,11 @@ upstream_path = "num/private/decsol_done.dek"
 module = "num"
 upstream_lines = 138
 upstream_sha256 = "8febf0be558a4feb67dd976d180ba65140b22d4d4cb8a52ae9b59c750aa6b4ea"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "decsol_done in mod_dc_decsol.rs (iop 2 dispatch, labels 13 and 15 free with n as upstream); no oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "decsol_done in mod_dc_decsol.rs (iop 2 dispatch, labels 13 and 15 free with n as upstream); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "decsol_done" = "crates/spyres-num/src/mod_dc_decsol.rs::decsol_done"
@@ -43,9 +49,11 @@ upstream_path = "num/private/estrad.dek"
 module = "num"
 upstream_lines = 332
 upstream_sha256 = "0adb37d95a33401f85705c16a65b9b54bf81fe0699095c640d30dac8744978db"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "estrad in mod_dc_decsol.rs; reproduces the ijob 9 solve of z1 instead of cont and the refinement dispatch that rejects ijob 8 (see PR); fcn is a closure owning rpar and ipar; no oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "estrad in mod_dc_decsol.rs (reproduces ijob 9 solve of z1, rejects ijob 8, and uses f_max_mesa for IEEE-754 maxsd NaN operand order); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "estrad" = "crates/spyres-num/src/mod_dc_decsol.rs::estrad"
@@ -55,9 +63,11 @@ upstream_path = "num/private/mod_bobyqa.f"
 module = "num"
 upstream_lines = 2243
 upstream_sha256 = "fe535f20c8fd23d0066236359bd0cbbcda297c3270a2000a059d526f133f5c4a"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_bobyqa.rs"]
-notes = "Verbatim port of Powell's BOBYQA (do_BOBYQA, BOBYQB, ALTMOV, PRELIM, RESCUE, TRSBOX, UPDATE) in mod_bobyqa.rs over one flat W array as upstream; BOBYQB's NTRITS>0 block reads ZMAT column NPTM+1 because MESA's loop closes early (reproduced). The astero powell_grid driver calls bobyqa_port; the stand-in bobyqa.rs is deleted. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "Verbatim port of Powell's BOBYQA (do_BOBYQA, BOBYQB, ALTMOV, PRELIM, RESCUE, TRSBOX, UPDATE) in mod_bobyqa.rs over one flat W array (f_max_mesa/f_min_mesa match x86_64 maxsd/minsd NaN/signed-zero operand order, NTRITS>0 reads ZMAT column NPTM+1 as upstream); 7/7 routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "ALTMOV" = "crates/spyres-num/src/mod_bobyqa.rs::altmov"
@@ -73,9 +83,11 @@ upstream_path = "num/private/mod_brent.f90"
 module = "num"
 upstream_lines = 707
 upstream_sha256 = "0d840b4586e73c9522906f78c96a00d3c9a5e975fd2ae2d0f18dcb107342296f"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_brent.rs", "crates/spyres-num/src/brent.rs"]
-notes = "eval_global_min and eval_local_min are ported verbatim in mod_brent.rs, with machep, the max_tries countdown and ierr = -1 on exhaustion; eval_brent_safe_zero is in brent.rs. The stand-ins brent_global_min and brent_local_min in brent.rs are untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/brent_oracles/mesa_26_4_1_brent_safe_zero.hex"]
+evidence_tests = ["crates/spyres-num/tests/num/brent_safe_zero_oracle.rs", "crates/spyres-num/tests/num/num_module_hex.rs"]
+notes = "eval_global_min and eval_local_min ported verbatim in mod_brent.rs (machep, max_tries countdown, ierr = -1 on exhaustion) and eval_brent_safe_zero in brent.rs; 3/3 routines verified bit-exact across brent_safe_zero_oracle and num_module_hex."
 
 [files.routine_map]
 "eval_brent_safe_zero" = "crates/spyres-num/src/brent.rs::eval_brent_safe_zero"
@@ -96,9 +108,11 @@ upstream_path = "num/private/mod_dop853.f"
 module = "num"
 upstream_lines = 836
 upstream_sha256 = "2aa4b218c8db615f34f630d9758f14a9986bee05c2dd0e70261e1f2d57605b3d"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_dop853.rs"]
-notes = "do_dop853, dp86co and hinit are ported verbatim in mod_dop853.rs (solout, stiffness test, vector itol and dense output included; an fcn failure inside hinit is an explicit error, #169) and contd8 in dense_output.rs, which reproduces upstream's implicitly single-precision conpar. The stand-ins dop853.rs and rk.rs are untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "do_dop853, dp86co and hinit ported verbatim in mod_dop853.rs (including dense output truncation semantics in contd8/dense_output.rs; fcn failure inside hinit is an explicit error per #169); 4/4 routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "contd8" = "crates/spyres-num/src/dense_output.rs::contd8"
@@ -111,9 +125,11 @@ upstream_path = "num/private/mod_dopri5.f"
 module = "num"
 upstream_lines = 645
 upstream_sha256 = "1ee7c9cb42217441028fa8dbea2600d39ef3536a64c0f8f7684fd3ddcc6d99b5"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_dopri5.rs"]
-notes = "do_dopri5, dopcor, hinit and contd5 are ported verbatim in mod_dopri5.rs and cdopri in dense_output.rs; iwork(2) of 2 or 3, the dense store the storage check misses and an fcn failure inside hinit (its result is unset upstream) are explicit errors (#169). The stand-in rk.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "do_dopri5, dopcor, hinit and contd5 ported verbatim in mod_dopri5.rs and cdopri in dense_output.rs (iwork(2) of 2 or 3, dense storage check, and hinit fcn errors explicit per #169); 5/5 routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "cdopri" = "crates/spyres-num/src/dense_output.rs::cdopri"
@@ -127,9 +143,11 @@ upstream_path = "num/private/mod_integrate.f90"
 module = "num"
 upstream_lines = 114
 upstream_sha256 = "565d13064576bb37f64df9e4c99de969ec0fae580cf9bcbe41bfe7de1a255a27"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
-notes = "integrator and simp38 ported verbatim in num_lib_port.rs, with separate atol and rtol, the max_steps countdown and upstream's unset result on the error returns read as 0. The stand-in quadrature.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "integrator and simp38 ported verbatim in num_lib_port.rs with separate atol/rtol and max_steps countdown; 2/2 routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "integrator" = "crates/spyres-num/src/num_lib_port.rs::integrator"
@@ -142,7 +160,7 @@ upstream_lines = 1536
 upstream_sha256 = "cf5de4c774368d2acb2e614767eb6dad818ebfcc3c31510ff11510e5cb2f00a7"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/mod_newton.rs"]
-notes = "Verbatim port in mod_newton.rs with work/iwork layout, three matrix types and overlay_AF; set_param_defaults and pointers are inlined into do_newton; bad_isize, bad_size, bad_size_dble and bad_sizes are never called upstream (N/A). The stand-in newton.rs is a departure kept until its callers move (see issue 1301). Uses 1-based work/iwork indices from num_def; no oracle yet."
+notes = "Verbatim port in mod_newton.rs (work/iwork layout, three matrix types, overlay_AF; bad_isize/bad_size/bad_size_dble/bad_sizes are N/A; stand-in newton.rs retained per #1301). 5/20 routines (do_newton, set_param_defaults, pointers, do_newton_wrapper, get_newton_work_sizes) verified bit-exact in num_r2_oracles; remaining 15 do_newton::* CONTAINS sub-procedures are internal Ctx helper methods not directly callable as standalone Rust exports."
 
 [files.routine_map]
 "do_newton" = "crates/spyres-num/src/mod_newton.rs::do_newton"
@@ -171,9 +189,11 @@ upstream_path = "num/private/mod_newuoa.f"
 module = "num"
 upstream_lines = 1583
 upstream_sha256 = "a3058f944be98d7f4595b79f8b2b5ec9e008cc5b9271b615f364bebf655a0226"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/newuoa.rs"]
-notes = "line-by-line transcription (package G2); CALFUN sequences of six MESA runs and BIGDEN unit cases match bit for bit (crates/spyres-num/tests/newuoa_oracle_test.rs, benchmarks/fortran_mesa/newuoa/)"
+evidence_artifacts = ["benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_bigden.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_chebyquad_n2.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_chebyquad_n4.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_chebyquad_n4_npt6.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_chebyquad_n6.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_quad_rhoend1.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_quad_rhoend1em6.hex", "benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/newuoa_oracle.rs", "crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "Line-by-line transcription in newuoa.rs; 6/6 routines verified bit-exact across newuoa_oracle (do_NEWUOA, BIGDEN across 6 MESA runs and unit cases) and num_r2_oracles (NEWUOB, BIGLAG, TRSAPP, UPDATE with f_max_mesa/f_min_mesa IEEE-754 parity)."
 
 [files.routine_map]
 "BIGDEN" = "crates/spyres-num/src/newuoa.rs::bigden"
@@ -190,7 +210,7 @@ upstream_lines = 160
 upstream_sha256 = "b72abf53588d0d54b038f2b5879abb7f8881dba020ab8a4fbe4d3614d3566822"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/qsort.rs"]
-notes = "sortp_string, sortp_string_index and sortp_dp with their contained init/swap/rshift/less_than, over the verbatim qsort_inline template in qsort.rs; indices are 1-based i32 as upstream; no oracle yet."
+notes = "sortp_string, sortp_string_index and sortp_dp with contained init/swap/rshift/less_than over qsort_inline in qsort.rs (1-based i32 indices). 3/15 routines verified bit-exact across simplex_oracles and num_r2_oracles; 12 internal init/swap/rshift/less_than sub-procedures are inlined trait/closure hooks not separately exported."
 
 [files.routine_map]
 "sortp_dp" = "crates/spyres-num/src/qsort.rs::sortp_dp"
@@ -216,7 +236,7 @@ upstream_lines = 376
 upstream_sha256 = "5bae0dd70ed8ea755d450f7fc4bb1130715c32be5402127b26ff67e446e32a7d"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/num_lib_port.rs", "crates/spyres-num/src/mod_random.rs"]
-notes = "i4_uniform (single-precision arithmetic, nint, seed update) and perm_uniform ported verbatim in num_lib_port.rs; a zero seed, where upstream stops, is an explicit error (#660). r8_uniform_01 and get_seed are in mod_random.rs; get_seed takes the date_and_time values array from the caller instead of reading the clock, so it is a pure function. i4_uniform, perm_uniform and r8_uniform_01 are checked against MESA rows in benchmarks/fortran_mesa/simplex_oracles."
+notes = "i4_uniform, perm_uniform (num_lib_port.rs; zero seed explicit error #660) and r8_uniform_01 (mod_random.rs) are 3/4 bit-exact across simplex_oracles/num_module_hex; get_seed takes caller date_and_time values array and is excluded from oracle claims until tested against MESA date_and_time inputs."
 
 [files.routine_map]
 "get_seed" = "crates/spyres-num/src/mod_random.rs::get_seed"
@@ -245,9 +265,11 @@ upstream_path = "num/private/mod_rosenbrock.f"
 module = "num"
 upstream_lines = 1862
 upstream_sha256 = "a60e6ce7270ed30523b33fbdc4d627c4665d4d7f4daa6488281c0b5f3917525f"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/dense_output.rs", "crates/spyres-num/src/mod_rosenbrock.rs", "crates/spyres-num/src/ros_coeffs.rs"]
-notes = "do_rodas, roscor (all of its ijob paths, the dense output of contro3 and contro4 and the block-tridiagonal and sparse branches) and the seven do_ros* wrappers are ported verbatim in mod_rosenbrock.rs, with calculate_work_sizes; the user procedures are the trait RosProcs and the argument lists are grouped in RodasSetup and RodasBlk. The ak store has room for ns_max stages as upstream, so the banded finite-difference Jacobian reads ak(:,3) inside the allocation for two-stage methods. null_mas is N/A. contro3 and contro4 are in dense_output.rs and the seven *_coeffs routines in ros_coeffs.rs. The stand-in rosenbrock.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "do_rodas, roscor, calculate_work_sizes and the seven do_ros* wrappers in mod_rosenbrock.rs, contro3/contro4 in dense_output.rs, and *_coeffs in ros_coeffs.rs (null_mas is N/A; matches gfortran finite-diff/step arithmetic); 19/19 applicable routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "calculate_work_sizes" = "crates/spyres-num/src/mod_rosenbrock.rs::calculate_work_sizes"
@@ -295,9 +317,11 @@ upstream_path = "num/private/mod_solout_root.f90"
 module = "num"
 upstream_lines = 248
 upstream_sha256 = "033229e299eeeedbfebc334da9e1af3839a44f59cd1279862cb0c88f5256f3e7"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/solout_root.rs"]
-notes = "do_solout_root with its contained eval_xm and get_y inlined, and do_solout_brackets, in solout_root.rs; no oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "do_solout_root (with contained eval_xm and get_y inlined) and do_solout_brackets in solout_root.rs; 4/4 routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "do_solout_brackets" = "crates/spyres-num/src/solout_root.rs::do_solout_brackets"
@@ -327,9 +351,11 @@ upstream_path = "num/private/slvrad.dek"
 module = "num"
 upstream_lines = 335
 upstream_sha256 = "521895fa818c77ea1b4bcf36c4d21b4b85f580629c4e7b285f6ab53fc85000dd"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "slvrad in mod_dc_decsol.rs with the shared second-order back substitution (labels 48 and 45 and 49) as slvrad_second_order; no oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "slvrad in mod_dc_decsol.rs with second-order back substitution helper slvrad_second_order; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "slvrad" = "crates/spyres-num/src/mod_dc_decsol.rs::slvrad"
@@ -339,9 +365,11 @@ upstream_path = "num/private/slvrod.dek"
 module = "num"
 upstream_lines = 395
 upstream_sha256 = "748020257c4b6ccd44a2bc552beb9d804f1cd6a7660da1dc77f431b73462e7cf"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_dc_decsol.rs"]
-notes = "slvrod in mod_dc_decsol.rs; the second-order ijob values and nvar*nz /= n are mesa_error and stop upstream and panic here; the unreachable refinement code after the block return is not ported; no oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "slvrod in mod_dc_decsol.rs (ijob second-order paths and nvar*nz /= n panic as upstream mesa_error); 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "slvrod" = "crates/spyres-num/src/mod_dc_decsol.rs::slvrod"
@@ -359,9 +387,11 @@ upstream_path = "num/public/accurate_sum.f90"
 module = "num"
 upstream_lines = 285
 upstream_sha256 = "b7e88113362ad35056b9c5c0d69aef4d8f1a325da700e458245951a08e1cdb8e"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/accurate_sum.rs"]
-notes = "Neumaier AccurateReal arithmetic in accurate_sum.rs, including the reverse-operand Quad helpers (add/mult/lt/gt/set_num); set_acc_acc is N/A; no oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "Neumaier AccurateReal arithmetic in accurate_sum.rs (set_acc_acc is N/A; local libgcc _FP_CHOOSENAN soft-fp Quad propagation and gfortran -O2 ordering); 20/20 applicable routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "acc_greater_than_num" = "crates/spyres-num/src/accurate_sum.rs::AccurateReal::gt"
@@ -390,9 +420,11 @@ upstream_path = "num/public/accurate_sum_auto_diff_star_order1.f90"
 module = "num"
 upstream_lines = 325
 upstream_sha256 = "16cceb812f4372c7fbb1e50689b1a1fed885826d3e17c9d7b5c43ba447a26c39"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/accurate_sum_order1.rs"]
-notes = "Neumaier compensated AccurateAdr arithmetic in accurate_sum_order1.rs; set_acc_acc is N/A. mult_acc_rdp reproduces an upstream bug (it multiplies by op1 itself, not op2) per the verbatim-first rule; no oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "Neumaier compensated AccurateAdr arithmetic in accurate_sum_order1.rs (set_acc_acc is N/A; mult_acc_rdp reproduces upstream self-square bug and div_rdp_acc matches div_real_self operand/sign order); 24/24 applicable routines verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "acc_greater_than_adr" = "crates/spyres-num/src/accurate_sum_order1.rs::AccurateAdr::acc_greater_than_adr"
@@ -436,7 +468,7 @@ upstream_lines = 259
 upstream_sha256 = "aa04c7f457f5bd9d36fe9f2de62ed3d97707d86ae7a91313e9222de786644b03"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/search.rs"]
-notes = "f64 binary_search_1based matches num_binary_search.dek verbatim (#1117), with a 0-based Option wrapper binary_search; single- and quad-precision variants share the generic body; no oracle yet."
+notes = "binary_search (f64, #1117) and binary_search_sg (f32) verified bit-exact in num_module_hex and num_r2_oracles (2/3 routines); binary_search_qp (Quad overload) excluded for Round 2-A (no TSV row emitted yet)."
 
 [files.routine_map]
 "binary_search" = "crates/spyres-num/src/search.rs::binary_search+binary_search_1based"
@@ -448,9 +480,11 @@ upstream_path = "num/public/num_bobyqa.dek"
 module = "num"
 upstream_lines = 106
 upstream_sha256 = "e2e4b4b81f6d1321d4c5145ca94d28697d37a3b52e5e243ec717deb3c8f4a79c"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_bobyqa.rs"]
-notes = "bobyqa forwards to do_BOBYQA; bobyqa_port allocates the documented workspace length."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "bobyqa forwards to do_BOBYQA; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "bobyqa" = "crates/spyres-num/src/mod_bobyqa.rs::bobyqa_port"
@@ -468,9 +502,11 @@ upstream_path = "num/public/num_brent.dek"
 module = "num"
 upstream_lines = 225
 upstream_sha256 = "a1d39b96715ee851ef7eb8db2a38c8520cc1f488f965c1ed66ea2e2a66e51157"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_brent.rs", "crates/spyres-num/src/brent.rs"]
-notes = "brent_global_min and brent_local_min forward to eval_global_min and eval_local_min in mod_brent.rs; brent_safe_zero forwards to eval_brent_safe_zero in brent.rs (#1114). No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/brent_oracles/mesa_26_4_1_brent_safe_zero.hex"]
+evidence_tests = ["crates/spyres-num/tests/num/brent_safe_zero_oracle.rs", "crates/spyres-num/tests/num/num_module_hex.rs"]
+notes = "brent_global_min and brent_local_min forward to eval_global_min and eval_local_min in mod_brent.rs; brent_safe_zero forwards to eval_brent_safe_zero in brent.rs (#1114); 3/3 routines verified bit-exact across brent_safe_zero_oracle and num_module_hex."
 
 [files.routine_map]
 "brent_global_min" = "crates/spyres-num/src/mod_brent.rs::brent_global_min"
@@ -495,9 +531,11 @@ upstream_path = "num/public/num_dfridr.dek"
 module = "num"
 upstream_lines = 55
 upstream_sha256 = "84bb49c36d580e72d38b2b9b6cb77a284fddc9b5f0672745044e36e36d11e0b8"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/num_lib_port.rs"]
-notes = "dfridr ported verbatim in num_lib_port.rs with ntab = 20 and con = sqrt(2) and con2 = 2. The stand-in quadrature.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_lib_nan_oracles/mesa_26_4_1_num_lib_nan.hex"]
+evidence_tests = ["crates/spyres-num/tests/num/num_lib_nan_oracle.rs"]
+notes = "dfridr ported verbatim in num_lib_port.rs with ntab = 20, con = sqrt(2), and con2 = 2; 1/1 routine verified bit-exact in num_lib_nan_oracle."
 
 [files.routine_map]
 "dfridr" = "crates/spyres-num/src/num_lib_port.rs::dfridr"
@@ -515,9 +553,11 @@ upstream_path = "num/public/num_dop853.dek"
 module = "num"
 upstream_lines = 183
 upstream_sha256 = "3351fbcb0a451772ca3977253817f8c75acd6cad8aa42759890f1905d59c3ecd"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_dop853.rs"]
-notes = "dop853 forwards to do_dop853 in mod_dop853.rs; dop853_work_sizes is N/A."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "dop853 forwards to do_dop853 in mod_dop853.rs (dop853_work_sizes is N/A); 1/1 applicable routine verified bit-exact across num_r2_oracles and num_module_hex."
 
 [files.routine_map]
 "dop853" = "crates/spyres-num/src/mod_dop853.rs::dop853"
@@ -527,9 +567,11 @@ upstream_path = "num/public/num_dopri5.dek"
 module = "num"
 upstream_lines = 183
 upstream_sha256 = "0ab3c564de0080b174cbd3fa4aa290a383fe96b831416f31bed2db7bb49d927e"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_dopri5.rs"]
-notes = "dopri5 forwards to do_dopri5 in mod_dopri5.rs; dopri5_work_sizes is N/A."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "dopri5 forwards to do_dopri5 in mod_dopri5.rs (dopri5_work_sizes is N/A); 1/1 applicable routine verified bit-exact across num_r2_oracles and num_module_hex."
 
 [files.routine_map]
 "dopri5" = "crates/spyres-num/src/mod_dopri5.rs::dopri5"
@@ -565,7 +607,7 @@ upstream_lines = 357
 upstream_sha256 = "297bdf59dc787d1bcda8b75ee39192c3e733b78de590e84b554db22d49fd0e0f"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
-notes = "isolve dispatches on which_solver to the seven Rosenbrock entries in mod_rosenbrock.rs with ifcn = 0 and idfx = 0 and gives idid = -7 for an unknown solver; isolve_name is in num_def.rs and isolve_work_sizes is N/A (it only sizes Fortran arrays through the N/A *_work_sizes). The inlined block-tridiagonal path in spyres-star diffusion is untouched. No oracle yet."
+notes = "isolve dispatches on which_solver to the seven Rosenbrock entries in mod_rosenbrock.rs (idid=-7 on unknown solver; isolve_work_sizes N/A) and is verified bit-exact in num_r2_oracles (1/2 routines); isolve_name in num_def.rs has no oracle row yet."
 
 [files.routine_map]
 "isolve" = "crates/spyres-num/src/mod_rosenbrock.rs::isolve"
@@ -594,7 +636,7 @@ upstream_lines = 626
 upstream_sha256 = "f64e090c1f634cdd3eaabe42bf797727dd62f5feb51d12fee473d3d05d234672"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/quadrature.rs", "crates/spyres-num/src/search.rs", "crates/spyres-num/src/mod_random.rs", "crates/spyres-num/src/num_lib_port.rs"]
-notes = "find0_quadratic, get_i4_uniform, get_perm_uniform, integrate, linear_interp and two_piece_linear_coeffs are ported verbatim in num_lib_port.rs (a NaN x in two_piece_linear_coeffs leaves the weights unset upstream and is an explicit error, #696 and #169); the other search, interpolation, sorting and PRNG routines are in search.rs, mod_random.rs and qsort.rs; 8 null_* stubs are N/A. No oracle yet."
+notes = "8/13 applicable routines verified bit-exact (find0, integrate, qsort in simplex_oracles/num_module_hex; find0_quadratic, find_max_quadratic in num_lib_nan_oracle; linear_interp, two_piece_linear_coeffs, qsort_string_index in num_r2_oracles; 8 null_* stubs are N/A; NaN x in two_piece_linear_coeffs is explicit error #696/#169). Excluded 5: qsort_strings, get_dp_uniform_01 (num_r2_oracles called mod_random::r8_uniform_01 directly), get_i4_uniform, get_perm_uniform, get_seed_for_random."
 
 [files.routine_map]
 "find0" = "crates/spyres-num/src/search.rs::find0"
@@ -626,7 +668,7 @@ upstream_lines = 322
 upstream_sha256 = "8d664f8a2d7278b09bfe35b8d92cbd5cacd82c294a8e14c43d355a3487f94f65"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/mod_newton.rs"]
-notes = "newton forwards to do_newton_wrapper (mod_newton.rs); the 13 default_* procedures are the default trait methods of NewtonProcs; no oracle yet."
+notes = "newton forwards to do_newton_wrapper and 13 default_* procedures map to NewtonProcs defaults; 10/14 routines verified bit-exact in num_r2_oracles. Excluded 4 default callbacks not directly exercised in TSV: default_set_xscale, default_enter_setmatrix, default_exit_setmatrix, default_failed_in_setmatrix."
 
 [files.routine_map]
 "default_Bdomain" = "crates/spyres-num/src/mod_newton.rs::default_bdomain"
@@ -649,9 +691,11 @@ upstream_path = "num/public/num_newuoa.dek"
 module = "num"
 upstream_lines = 64
 upstream_sha256 = "6a6eea132002e97549e672457f84f82b42b12efdec97b68a634fcc125d84e32d"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/newuoa.rs"]
-notes = "newuoa wrapper (package G2): newuoa allocates the documented W length, newuoa_with_workspace takes the caller's W"
+evidence_artifacts = ["benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_chebyquad_n2.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_chebyquad_n4.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_chebyquad_n4_npt6.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_chebyquad_n6.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_quad_rhoend1.hex", "benchmarks/fortran_mesa/newuoa/mesa_26_4_1_newuoa_quad_rhoend1em6.hex"]
+evidence_tests = ["crates/spyres-num/tests/num/newuoa_oracle.rs"]
+notes = "newuoa wrapper (newuoa allocates documented W length, newuoa_with_workspace takes caller W); 1/1 routine verified bit-exact across 6 MESA runs in newuoa_oracle."
 
 [files.routine_map]
 "newuoa" = "crates/spyres-num/src/newuoa.rs::newuoa+newuoa_with_workspace"
@@ -701,9 +745,11 @@ upstream_path = "num/public/num_rodas3.dek"
 module = "num"
 upstream_lines = 347
 upstream_sha256 = "fc7105f91451aa236a7bd99b1aaf1c1a7927ffa2135747927c61ab9247b1eaad"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
-notes = "rodas3 forwards to do_rodas3 in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "rodas3 forwards to do_rodas3 in mod_rosenbrock.rs with grouped argument structs; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "rodas3" = "crates/spyres-num/src/mod_rosenbrock.rs::rodas3"
@@ -713,9 +759,11 @@ upstream_path = "num/public/num_rodas4.dek"
 module = "num"
 upstream_lines = 344
 upstream_sha256 = "27079a11481dfaf07d56b5e991e0b0af290924c66450d9f11baa00db65aadecb"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
-notes = "rodas4 forwards to do_rodas4 in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "rodas4 forwards to do_rodas4 in mod_rosenbrock.rs with grouped argument structs; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "rodas4" = "crates/spyres-num/src/mod_rosenbrock.rs::rodas4"
@@ -725,9 +773,11 @@ upstream_path = "num/public/num_rodasp.dek"
 module = "num"
 upstream_lines = 347
 upstream_sha256 = "678cdb0886def6ea57ad7a766056d0548b726570f9c77c2ca67768679b634b51"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
-notes = "rodasp forwards to do_rodasp in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "rodasp forwards to do_rodasp in mod_rosenbrock.rs with grouped argument structs; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "rodasp" = "crates/spyres-num/src/mod_rosenbrock.rs::rodasp"
@@ -745,9 +795,11 @@ upstream_path = "num/public/num_ros2.dek"
 module = "num"
 upstream_lines = 341
 upstream_sha256 = "8ac4b284bf85e0f049d6d349b3eaa0d90e8edae6a760d06b615a47f20609a5be"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
-notes = "ros2 forwards to do_ros2 in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "ros2 forwards to do_ros2 in mod_rosenbrock.rs with grouped argument structs; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "ros2" = "crates/spyres-num/src/mod_rosenbrock.rs::ros2"
@@ -757,9 +809,11 @@ upstream_path = "num/public/num_ros3p.dek"
 module = "num"
 upstream_lines = 347
 upstream_sha256 = "e4608f2086d52e1ef0fc25166c22450e082a61e051e3b32d0b209374645bd063"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
-notes = "ros3p forwards to do_ros3p in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "ros3p forwards to do_ros3p in mod_rosenbrock.rs with grouped argument structs; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "ros3p" = "crates/spyres-num/src/mod_rosenbrock.rs::ros3p"
@@ -769,9 +823,11 @@ upstream_path = "num/public/num_ros3pl.dek"
 module = "num"
 upstream_lines = 347
 upstream_sha256 = "d462c915f715308eac90efd6dfe2ac7b7e5a6369eed8e23b78e548d1b9435f41"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
-notes = "ros3pl forwards to do_ros3pl in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "ros3pl forwards to do_ros3pl in mod_rosenbrock.rs with grouped argument structs; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "ros3pl" = "crates/spyres-num/src/mod_rosenbrock.rs::ros3pl"
@@ -781,9 +837,11 @@ upstream_path = "num/public/num_rose2.dek"
 module = "num"
 upstream_lines = 344
 upstream_sha256 = "f067f72e4b4008bb3f8a6d2f359afbb8c7c08687f9f8e452dabb0af1ce9b74f8"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_rosenbrock.rs"]
-notes = "rose2 forwards to do_rose2 in mod_rosenbrock.rs with the argument lists grouped; the stand-in rosenbrock.rs is untouched. No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs"]
+notes = "rose2 forwards to do_rose2 in mod_rosenbrock.rs with grouped argument structs; 1/1 routine verified bit-exact against MESA 26.4.1 num_r2_oracles."
 
 [files.routine_map]
 "rose2" = "crates/spyres-num/src/mod_rosenbrock.rs::rose2"
@@ -826,9 +884,11 @@ upstream_path = "num/public/num_simplex.dek"
 module = "num"
 upstream_lines = 146
 upstream_sha256 = "a09fc1d8d0dd38b74c17c46a170ef8b34bb4914d64a83d0cf74d54c7794cdb8e"
-status = "partial"
+status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-num/src/mod_simplex.rs"]
-notes = "NM_simplex forwards to do_simplex in mod_simplex.rs and simplex_info_str returns the label and ierr (-1 for an unknown code); simplex_op_code is SimplexOp::from_info_str in mod_simplex.rs (#1121). No oracle yet."
+evidence_artifacts = ["benchmarks/fortran_mesa/num_r2_oracles/mesa_26_4_1_num_r2_oracles.tsv", "benchmarks/fortran_mesa/simplex_op_code_oracles/mesa_26_4_1_simplex_op_code.hex"]
+evidence_tests = ["crates/spyres-num/tests/num/num_r2_oracles.rs", "crates/spyres-num/tests/num/simplex_op_code_oracle.rs"]
+notes = "NM_simplex forwards to do_simplex in mod_simplex.rs, simplex_info_str returns label/ierr (-1 on unknown code), and simplex_op_code is SimplexOp::from_info_str (#1121); 3/3 routines verified bit-exact across num_r2_oracles and simplex_op_code_oracle."
 
 [files.routine_map]
 "NM_simplex" = "crates/spyres-num/src/mod_simplex.rs::nm_simplex_entry"

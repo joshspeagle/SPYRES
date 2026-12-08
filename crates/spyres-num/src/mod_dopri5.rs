@@ -24,14 +24,22 @@ use spyres_math::{pow, pow2};
 
 /// Scalar controls `do_dopri5` hands to `dopcor`.
 #[derive(Clone, Copy, Debug)]
-struct DopcorParams {
-    nmax: i32,
-    uround: f64,
-    nstiff: i32,
-    safe: f64,
-    beta: f64,
-    fac1: f64,
-    fac2: f64,
+#[doc(hidden)]
+pub struct DopcorParams {
+    /// Maximum step count (`nmax`).
+    pub nmax: i32,
+    /// Rounding unit (`uround`).
+    pub uround: f64,
+    /// Stiffness check cadence (`nstiff`).
+    pub nstiff: i32,
+    /// Safety factor (`safe`).
+    pub safe: f64,
+    /// Step-size stabilization parameter (`beta`).
+    pub beta: f64,
+    /// Step-size shrink factor bound (`fac1`).
+    pub fac1: f64,
+    /// Step-size growth factor bound (`fac2`).
+    pub fac2: f64,
 }
 
 /// `contd5` (`mod_dopri5.f:547-587`): the dense-output approximation to the
@@ -245,8 +253,13 @@ pub fn do_dopri5(
 
 /// `dopcor` (`mod_dopri5.f:202-543`): the DOPRI5 integration loop. `v` holds
 /// `y1, k1..k6, ysti`; `stats` is `(nfcn, nstep, naccpt, nrejct)`.
+///
+/// # Errors
+///
+/// Propagates `hinit` `fcn` evaluation failures (`#169`).
+#[doc(hidden)]
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-fn dopcor(
+pub fn dopcor(
     n: usize,
     fcn: &mut Fcn<'_>,
     x: &mut f64,
@@ -555,7 +568,7 @@ fn dopcor(
 /// `(h, ierr)`; the value is meaningless when `fcn` fails, as upstream
 /// returns it unset, and the caller turns that into an error (`#169`).
 #[allow(clippy::too_many_arguments)]
-fn hinit(
+pub fn hinit(
     n: usize,
     fcn: &mut Fcn<'_>,
     x: f64,
