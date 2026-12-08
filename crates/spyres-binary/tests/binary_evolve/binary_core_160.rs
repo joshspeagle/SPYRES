@@ -453,15 +453,23 @@ fn test_orbit_kepler_roche_and_anomaly_grid_mesa_order() {
         assert_eq!(t_co[0], 0.0);
         let sqrt_f = ((1.0 - e) / (1.0 + e)).sqrt();
         let e_sq = e * (1.0 - e * e).sqrt();
+        let raw_t = |idx: usize| {
+            let th = theta[idx];
+            (2.0 * atan(sqrt_f * tan(th / 2.0))
+                - e_sq * sin(th) / (1.0 + e * cos(th)))
+                / 2.0
+                / PI
+        };
+        let mid_twice = if n % 2 == 0 { raw_t(n / 2) * 2.0 } else { 1.0 };
         for i in 1..n {
             assert!(theta[i] > theta[i - 1] && theta[i] < 2.0 * PI);
             assert!(t_co[i] > t_co[i - 1] && t_co[i] < 1.0);
-            let th = theta[i];
-            let mut raw = (2.0 * atan(sqrt_f * tan(0.5 * th))
-                - e_sq * sin(th) / (1.0 + e * cos(th)))
-                / 2.0
-                / PI;
-            if raw < -1.0e-15 {
+            let mut raw = raw_t(i);
+            if n % 2 == 0 {
+                if i > n / 2 {
+                    raw += mid_twice;
+                }
+            } else if raw < -1.0e-15 {
                 raw += 1.0;
             } else if raw < 0.0 {
                 raw = 0.0;
