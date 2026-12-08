@@ -44,6 +44,45 @@ module = "math"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-math/tests/math/math_r2_oracles.rs"
+language = "rust"
+module = "math"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/math_r2_oracles/mesa_26_4_1_math_r2_oracles.tsv (MESA 26.4.1 CRMATH, math_pown, pre_z, math_io, and libgcc real(qp) IEEE-754 hex)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/math_r2_oracles/mesa_26_4_1_math_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/math_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "math/private/math_io.f90::str_to_vector",
+  "math/private/math_io.f90::str_to_double",
+  "math/private/math_io.f90::double_to_str",
+  "math/private/math_pown.f90::powm1_",
+  "math/private/math_pown.f90::pow2_",
+  "math/private/math_pown.f90::pow3_",
+  "math/private/math_pown.f90::pow4_",
+  "math/private/math_pown.f90::pow5_",
+  "math/private/math_pown.f90::pow6_",
+  "math/private/math_pown.f90::pow7_",
+  "math/private/math_pown.f90::pow8_",
+  "math/public/math_lib_crmath.f90::math_init",
+  "math/public/math_lib_crmath.f90::safe_sqrt_",
+  "math/public/math_lib_crmath.f90::safe_log_",
+  "math/public/math_lib_crmath.f90::safe_log10_",
+  "math/public/math_lib_crmath.f90::exp10_",
+  "math/public/math_lib_crmath.f90::pow_i_",
+  "math/public/math_lib_crmath.f90::pow_r_",
+  "math/public/precompute_zs.inc::precompute_some_zs",
+]
+
+[[tests]]
+path = "crates/spyres-math/tests/math_numerics_mode_test.rs"
+language = "rust"
+module = "math"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-math/tests/math/mesa_26_4_1_vectors.rs"
 language = "rust"
 module = "math"

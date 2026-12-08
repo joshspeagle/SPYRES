@@ -15,11 +15,10 @@ use spyres_math::vector_eval::{
     eval_unary_section,
 };
 use spyres_math::{
-    atan, atan2, cos, double_to_str, exp, expm1, fma, intrinsic_pow, log,
-    log10, log1p, math_init, numerics_mode, pow, powi, powi_f90, powi_strict,
-    pre_z, sin, sin_cos, str_to_double, str_to_vector, tanh, try_powi,
-    try_powi_strict, with_numerics_mode, NumericsMode, MATH_BACKEND,
-    MAX_PRECOMP_INTS,
+    atan, atan2, cos, double_to_str, exp, fma, intrinsic_pow, log, log10,
+    math_init, numerics_mode, pow, powi, powi_f90, powi_strict, pre_z, sin,
+    sin_cos, str_to_double, str_to_vector, tanh, try_powi, try_powi_strict,
+    with_numerics_mode, NumericsMode, MATH_BACKEND, MAX_PRECOMP_INTS,
 };
 
 fn repo_root() -> PathBuf {
@@ -565,16 +564,8 @@ fn test_strict_vs_fast_mode_dispatch_fma_pow_edge_cases_and_pre_z() {
         assert!(tanh(f64::NEG_INFINITY).is_nan());
     });
 
-    with_numerics_mode(NumericsMode::Fast, || {
-        assert_eq!(numerics_mode(), NumericsMode::Fast);
-        assert!(try_powi(-1.0, i32::MIN).is_err());
-        assert_eq!(fma(a, b, -1.0), -(eps * eps));
-        assert_eq!((tanh(750.0) - 1.0).abs(), 0.0);
-        assert!((log1p(1.0e-16) - 1.0e-16).abs() < 1.0e-30);
-        assert!((expm1(1.0e-16) - 1.0e-16).abs() < 1.0e-30);
-    });
-
-    // Mode restored to Strict after `with_numerics_mode`.
+    // `NumericsMode::Fast` checks live in `tests/math_numerics_mode_test.rs`
+    // (`#210`) so `tests/math` never flips process-wide mode in parallel.
     assert_eq!(numerics_mode(), NumericsMode::Strict);
 
     // Check `pre_z(1..=1000)` and `double_to_str`.
@@ -685,9 +676,10 @@ fn test_intrinsic_pow_exact_rn_undecided_midpoint_pairs_never_return_sentinel()
 
 #[test]
 fn test_math_io_double_to_str_str_to_double_and_sin_cos() {
-    // Exact MESA SDK 26.6.1 `1PD26.16` formatting and bit-exact round-trip (`#165` R4).
+    // Exact MESA SDK 26.6.1 `1PD26.16` formatting (`-fno-sign-zero` +
+    // `ROUND='COMPATIBLE'`) and bit-exact round-trip (`#165` R4).
     assert_eq!(double_to_str(0.0), "    0.0000000000000000D+00");
-    assert_eq!(double_to_str(-0.0), "   -0.0000000000000000D+00");
+    assert_eq!(double_to_str(-0.0), "    0.0000000000000000D+00");
     assert_eq!(double_to_str(0.1), "    1.0000000000000001D-01");
     assert_eq!(double_to_str(0.73), "    7.2999999999999998D-01");
     assert_eq!(double_to_str(1.0e-105), "    9.9999999999999997-106");
@@ -709,7 +701,6 @@ fn test_math_io_double_to_str_str_to_double_and_sin_cos() {
 
     for x in [
         0.0_f64,
-        -0.0_f64,
         0.1,
         0.73,
         std::f64::consts::PI,
@@ -731,6 +722,10 @@ fn test_math_io_double_to_str_str_to_double_and_sin_cos() {
             "round-trip bit mismatch on {x:?} via {s:?}"
         );
     }
+    assert_eq!(
+        str_to_double(&double_to_str(-0.0)).unwrap().to_bits(),
+        0.0_f64.to_bits()
+    );
     assert!(str_to_double(&double_to_str(f64::NAN)).unwrap().is_nan());
 
     let vec_in = format!(

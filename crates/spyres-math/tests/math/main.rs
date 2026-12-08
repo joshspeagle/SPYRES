@@ -9,6 +9,7 @@ mod glibc_hypot_vectors;
 mod glibc_log_vectors;
 mod glibc_trig_vectors;
 mod math_core;
+mod math_r2_oracles;
 mod mesa_26_4_1_vectors;
 mod quad;
 mod routing_governance;
