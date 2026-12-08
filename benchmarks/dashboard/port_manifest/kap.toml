@@ -6,11 +6,9 @@ upstream_path = "kap/other/other_compton_opacity.f90"
 module = "kap"
 upstream_lines = 62
 upstream_sha256 = "afd24187aef4d1eb2bab2b167e2c67f5cab319d36977bdaf5f97e046f9367665"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/other_opacity.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "null_other_compton_opacity ported verbatim in other_opacity.rs (stdout diagnostic + ierr = -1 with NaN unset intent(out) contract, #169); 1/1 routine full with 0-ULP libkap.a oracle parity (#1526)."
+notes = "null_other_compton_opacity ported verbatim in other_opacity.rs (stdout diagnostic + ierr = -1 with NaN unset intent(out) contract, #169); 1/1 routine full with 0-ULP libkap.a oracle parity in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census)."
 [files.routine_map]
 "null_other_compton_opacity" = "crates/spyres-kap/src/other_opacity.rs::null_other_compton_opacity"
 
@@ -19,11 +17,9 @@ upstream_path = "kap/other/other_elect_cond_opacity.f90"
 module = "kap"
 upstream_lines = 59
 upstream_sha256 = "9c2b4e4758635d16901d8e0408aa34e28764e8a207456f8cf5f006cb4c9373fa"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/other_opacity.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "null_other_elect_cond_opacity ported verbatim in other_opacity.rs (stdout diagnostic + ierr = -1 with NaN unset intent(out) contract, #169); 1/1 routine full with 0-ULP libkap.a oracle parity (#1526)."
+notes = "null_other_elect_cond_opacity ported verbatim in other_opacity.rs (stdout diagnostic + ierr = -1 with NaN unset intent(out) contract, #169); 1/1 routine full with 0-ULP libkap.a oracle parity in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census)."
 [files.routine_map]
 "null_other_elect_cond_opacity" = "crates/spyres-kap/src/other_opacity.rs::null_other_elect_cond_opacity"
 
@@ -32,11 +28,9 @@ upstream_path = "kap/other/other_radiative_opacity.f90"
 module = "kap"
 upstream_lines = 66
 upstream_sha256 = "8d10a8893b22781420104dbc2ec9c5d9a79348b673ba5cb22f83a8cf06fb6d33"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/other_opacity.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "null_other_radiative_opacity ported verbatim in other_opacity.rs (stdout diagnostic + ierr = -1 with NaN unset intent(out) contract, #169); 1/1 routine full with 0-ULP libkap.a oracle parity (#1526)."
+notes = "null_other_radiative_opacity ported verbatim in other_opacity.rs (stdout diagnostic + ierr = -1 with NaN unset intent(out) contract, #169); 1/1 routine full with 0-ULP libkap.a oracle parity in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census)."
 [files.routine_map]
 "null_other_radiative_opacity" = "crates/spyres-kap/src/other_opacity.rs::null_other_radiative_opacity"
 
@@ -164,11 +158,9 @@ upstream_path = "kap/private/cubic_interpolator.f90"
 module = "kap"
 upstream_lines = 185
 upstream_sha256 = "91f835e6748c4129893142e875df756a5d76356eaff5388891a7f8ea322fe297"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/cubic_interpolator.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "OP mombarg 4x4 bicubic solver ported via Interpolator; 5/5 routines full with 0-ULP libkap.a oracle parity (#1526); add_point retains explicit 17th-point OOB guard (#169, #1351) and solve_matrix/evaluate/evaluate_deriv return typed OpMonoError::Stop matching upstream stops (#286)."
+notes = "OP mombarg 4x4 bicubic solver ported via Interpolator; 5/5 routines full with 0-ULP libkap.a oracle parity in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census); add_point retains explicit 17th-point OOB guard (#169, #1351) and solve_matrix/evaluate/evaluate_deriv return typed OpMonoError::Stop matching upstream stops (#286)."
 [files.routine_map]
 "add_point" = "crates/spyres-kap/src/op_mono/cubic_interpolator.rs::Interpolator::add_point"
 "evaluate" = "crates/spyres-kap/src/op_mono/cubic_interpolator.rs::Interpolator::evaluate"
@@ -181,17 +173,9 @@ upstream_path = "kap/private/kap_aesopus.f90"
 module = "kap"
 upstream_lines = 608
 upstream_sha256 = "4704f516b5af1dfaa020a735e3596302c4fa0fb56b4ab44b2d777f676d36ff71"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/aesopus_h5.rs", "crates/spyres-kap/src/low_t.rs"]
-evidence_artifacts = [
-  "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv",
-  "benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv",
-]
-evidence_tests = [
-  "crates/spyres-kap/tests/kap/kap_parity_1250.rs",
-  "crates/spyres-kap/tests/kap/kap_r2_oracles.rs",
-]
-notes = "8/8 applicable routines full with 0-ULP libkap.a oracle parity (#1250, #1526): AESOPUS HDF5 reader accepts IEEE NaN/Inf scalars, 1D axes, and f32 opacities with zero monotonicity rejection matching kap_aesopus.f90:120-292 (#702, #1195); clipped_linear_weights removes silent fallback (#702, #1252) and AESOPUS_interp_RT guards herm2xy_db int(NaN) (#169, #1242); kap_aesopus_shutdown is fortran_mem N/A; Tracked by #1242, #1252, and #1526."
+notes = "8/8 applicable routines full with 0-ULP libkap.a oracle parity (#1250, #1526; held at ported_unchecked pending full #1520 reach census): AESOPUS HDF5 reader accepts IEEE NaN/Inf scalars, 1D axes, and f32 opacities with zero monotonicity rejection matching kap_aesopus.f90:120-292 (#702, #1195); clipped_linear_weights removes silent fallback (#702, #1252) and AESOPUS_interp_RT guards herm2xy_db int(NaN) (#169, #1242); kap_aesopus_shutdown is fortran_mem N/A; Tracked by #1242, #1252, and #1526."
 [files.routine_map]
 "AESOPUS_get" = "crates/spyres-kap/src/low_t.rs::aesopus_get+aesopus_get_with_data"
 "AESOPUS_interp" = "crates/spyres-kap/src/low_t.rs::aesopus_interp"
@@ -207,11 +191,9 @@ upstream_path = "kap/private/kap_ctrls_io.f90"
 module = "kap"
 upstream_lines = 527
 upstream_sha256 = "5fdec2f58ad1c46ed2d437a3c4f98f4df46f65a3b19bd1b3e046fe0c3b62fe37"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/controls_io.rs", "crates/spyres-kap/src/types.rs", "crates/spyres-star/src/inlist/populate_micro.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "8/8 routines full with 0-ULP libkap.a oracle parity (#1526): set_default_controls, read_namelist, read_controls_file, store_controls (sharing validate_kap_type2_bounds with populate_micro::populate_kap_section), write_namelist, set_controls_for_writing, get_kap_controls, and set_kap_controls ported verbatim."
+notes = "8/8 routines full with 0-ULP libkap.a oracle parity in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census): set_default_controls, read_namelist, read_controls_file, store_controls (sharing validate_kap_type2_bounds with populate_micro::populate_kap_section), write_namelist, set_controls_for_writing, get_kap_controls, and set_kap_controls ported verbatim."
 [files.routine_map]
 "get_kap_controls" = "crates/spyres-kap/src/controls_io.rs::get_kap_controls"
 "read_controls_file" = "crates/spyres-kap/src/controls_io.rs::read_controls_file"
@@ -227,17 +209,9 @@ upstream_path = "kap/private/kap_eval.f90"
 module = "kap"
 upstream_lines = 874
 upstream_sha256 = "c7ddba42f54f7b6fa32969b1e7b802fd76d013ec920613bc52bdcbddf9340d93"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/blend.rs", "crates/spyres-kap/src/compton.rs", "crates/spyres-kap/src/controls_io.rs", "crates/spyres-kap/src/eval.rs"]
-evidence_artifacts = [
-  "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv",
-  "benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv",
-]
-evidence_tests = [
-  "crates/spyres-kap/tests/kap/kap_parity_1250.rs",
-  "crates/spyres-kap/tests/kap/kap_r2_oracles.rs",
-]
-notes = "All 6/6 kap_eval routines full with 0-ULP libkap.a oracle parity across kap_parity_1250, kap_regimes_sample.replay (#1506), and kap_r2_oracles BLEND_HT/get_kap_highT_Results (#1250, #1526); KapHooks impl on controls_io::KapHandle dispatches other_{elect_cond,compton,radiative}_opacity (defaulting to null_other_*_opacity), f_max_mesa/f_min_mesa/f_add_mesa match kap_eval.o disassembly (#1148), NaN parity (#1215), is_bad (#700, #924), direct IEEE fC/fN (#1164); zbase < 0 returns KapError::InvalidComposition."
+notes = "All 6/6 kap_eval routines full with 0-ULP libkap.a oracle parity across kap_parity_1250, kap_regimes_sample.replay (#1506), and kap_r2_oracles BLEND_HT/get_kap_highT_Results (#1250, #1526; held at ported_unchecked pending full #1520 reach census); KapHooks impl on controls_io::KapHandle dispatches other_{elect_cond,compton,radiative}_opacity (defaulting to null_other_*_opacity), f_max_mesa/f_min_mesa/f_add_mesa match kap_eval.o disassembly (#1148), NaN parity (#1215), is_bad (#700, #924), direct IEEE fC/fN (#1164); zbase < 0 returns KapError::InvalidComposition."
 [files.routine_map]
 "Compton_Opacity" = "crates/spyres-kap/src/compton.rs::compton_opacity"
 "combine_rad_with_conduction" = "crates/spyres-kap/src/eval.rs::combine_rad_with_conduction+combine_rad_with_conduction_with_hooks"
@@ -251,17 +225,9 @@ upstream_path = "kap/private/kap_eval_co.f90"
 module = "kap"
 upstream_lines = 1241
 upstream_sha256 = "0b2f6a93e7f822709cae496511f0686c0ecb75e7e76afa1ab4d66451275dfc39"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/co.rs", "crates/spyres-kap/src/co_find.rs"]
-evidence_artifacts = [
-  "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv",
-  "benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv",
-]
-evidence_tests = [
-  "crates/spyres-kap/tests/kap/kap_parity_1250.rs",
-  "crates/spyres-kap/tests/kap/kap_r2_oracles.rs",
-]
-notes = "All 17/17 kap_eval_co routines full with 0-ULP libkap.a oracle parity across kap_parity_1250 and 1,188 kap_r2_oracles CO rows (#1250, #1526); CO X/dXCO/lerp_co_pair (+/-inf equality #1164), f_max_mesa(dXC/dXO, 0), num_CO_tables < 1, matches_exact error, and is_bad(logK) (#703) match upstream; #169 OOB guards remain on NaN Zbase/dXC/dXO (#1252) and Find_CO_Tables 1-based co_tables indexing (#1352)."
+notes = "All 17/17 kap_eval_co routines full with 0-ULP libkap.a oracle parity across kap_parity_1250 and 1,188 kap_r2_oracles CO rows (#1250, #1526; held at ported_unchecked pending full #1520 reach census); CO X/dXCO/lerp_co_pair (+/-inf equality #1164), f_max_mesa(dXC/dXO, 0), num_CO_tables < 1, matches_exact error, and is_bad(logK) (#703) match upstream; #169 OOB guards remain on NaN Zbase/dXC/dXO (#1252) and Find_CO_Tables 1-based co_tables indexing (#1352)."
 [files.routine_map]
 "Find_CO_Tables" = "crates/spyres-kap/src/co_find.rs::find_co_tables"
 "Find_CO_Tables::matches_table" = "crates/spyres-kap/src/co_find.rs::find_co_tables"
@@ -286,17 +252,9 @@ upstream_path = "kap/private/kap_eval_fixed.f90"
 module = "kap"
 upstream_lines = 762
 upstream_sha256 = "d7b85d22a82e28595b56e8030e38f4f7934842a576dee5b7403c399322149e8a"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/fixed.rs"]
-evidence_artifacts = [
-  "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv",
-  "benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv",
-]
-evidence_tests = [
-  "crates/spyres-kap/tests/kap/kap_parity_1250.rs",
-  "crates/spyres-kap/tests/kap/kap_r2_oracles.rs",
-]
-notes = "All 9/9 kap_eval_fixed routines full with 0-ULP libkap.a oracle parity across kap_parity_1250 and kap_r2_oracles FIXED rows (#1250, #1526); Get1_kap_fixed_metal_Results (with :71-76 and :117-120 ascending Z checks), Get_Kap_for_X* (with :366-371, :381-391, :408-411 checks; X < 0 || X > 1 and NaN X reaches largest-X table), Get_Kap_for_Z*, and Get_Kap_for_logRho_logT match upstream; Get1_kap_fixed_metal_Results keeps #169 OOB guard on NaN Z (kap_eval_fixed.f90:104-109, #1252)."
+notes = "All 9/9 kap_eval_fixed routines full with 0-ULP libkap.a oracle parity across kap_parity_1250 and kap_r2_oracles FIXED rows (#1250, #1526; held at ported_unchecked pending full #1520 reach census); Get1_kap_fixed_metal_Results (with :71-76 and :117-120 ascending Z checks), Get_Kap_for_X* (with :366-371, :381-391, :408-411 checks; X < 0 || X > 1 and NaN X reaches largest-X table), Get_Kap_for_Z*, and Get_Kap_for_logRho_logT match upstream; Get1_kap_fixed_metal_Results keeps #169 OOB guard on NaN Z (kap_eval_fixed.f90:104-109, #1252)."
 [files.routine_map]
 "Get1_kap_fixed_metal_Results" = "crates/spyres-kap/src/fixed.rs::get1_kap_fixed_metal_results"
 "Get_Kap_for_X" = "crates/spyres-kap/src/fixed.rs::get_kap_for_x"
@@ -313,17 +271,9 @@ upstream_path = "kap/private/kap_eval_support.f90"
 module = "kap"
 upstream_lines = 311
 upstream_sha256 = "f0196024c55e5c86683c5f8e0226c74e8aefcf1c70e2d4720b8df98624fe05cc"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/spline.rs"]
-evidence_artifacts = [
-  "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv",
-  "benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv",
-]
-evidence_tests = [
-  "crates/spyres-kap/tests/kap/kap_parity_1250.rs",
-  "crates/spyres-kap/tests/kap/kap_r2_oracles.rs",
-]
-notes = "All 4/4 kap_eval_support routines full with 0-ULP libkap.a oracle parity across kap_parity_1250 and kap_r2_oracles DO_INTERP rows (#1250, #1266, #1526); locate_log accepts -Inf/+Inf bounds and endpoint NaNs clamped by maxsd/minsd, removes silent num_logs-2 clamp (#701), and retains #169 int(NaN) index guard (#1242)."
+notes = "All 4/4 kap_eval_support routines full with 0-ULP libkap.a oracle parity across kap_parity_1250 and kap_r2_oracles DO_INTERP rows (#1250, #1266, #1526; held at ported_unchecked pending full #1520 reach census); locate_log accepts -Inf/+Inf bounds and endpoint NaNs clamped by maxsd/minsd, removes silent num_logs-2 clamp (#701), and retains #169 int(NaN) index guard (#1242)."
 [files.routine_map]
 "do_kap_interpolations" = "crates/spyres-kap/src/spline.rs::do_kap_interpolations"
 "locate_log" = "crates/spyres-kap/src/spline.rs::locate_log"
@@ -335,17 +285,9 @@ upstream_path = "kap/private/kapcn.f90"
 module = "kap"
 upstream_lines = 441
 upstream_sha256 = "c47f439e387bae7a5d16f90272394a96aafa3babcc84af05104533e3c0b04b1f"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/low_t.rs"]
-evidence_artifacts = [
-  "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv",
-  "benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv",
-]
-evidence_tests = [
-  "crates/spyres-kap/tests/kap/kap_parity_1250.rs",
-  "crates/spyres-kap/tests/kap/kap_r2_oracles.rs",
-]
-notes = "All 9/9 applicable kapcn routines full with 0-ULP libkap.a oracle parity across kap_parity_1250 and kap_r2_oracles KAPCN rows (#1250, #1526): fixed-width (f7.5,11f9.1) and (5x,17f7.3)/(f5.3,17f7.3) parsing (#1234), outside_r_and_t_bounds, lagrange_3pt_weights, kapcn_interp_fixed_z #169 OutOfBounds guard (#1265), kapcn_interp_rt int(NaN) guard (#169, #1242), unzeroed kapCN splines (#1195), FMKAP001 i16 storage bounds (#1241); kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
+notes = "All 9/9 applicable kapcn routines full with 0-ULP libkap.a oracle parity across kap_parity_1250 and kap_r2_oracles KAPCN rows (#1250, #1526; held at ported_unchecked pending full #1520 reach census): fixed-width (f7.5,11f9.1) and (5x,17f7.3)/(f5.3,17f7.3) parsing (#1234), outside_r_and_t_bounds, lagrange_3pt_weights, kapcn_interp_fixed_z #169 OutOfBounds guard (#1265), kapcn_interp_rt int(NaN) guard (#169, #1242), unzeroed kapCN splines (#1195), FMKAP001 i16 storage bounds (#1241); kapCN_shutdown is fortran_mem N/A; Tracked by #1164."
 [files.routine_map]
 "kapCN_get" = "crates/spyres-kap/src/low_t.rs::kapcn_get"
 "kapCN_init" = "crates/spyres-kap/src/loader.rs::kap_tables"
@@ -362,11 +304,9 @@ upstream_path = "kap/private/load_co_kap.f90"
 module = "kap"
 upstream_lines = 913
 upstream_sha256 = "8511974e1ba86bb40181d62c069119b0f3348f54b9dec800ca1a5e8cd9e8505e"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/cache_write.rs", "crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs", "crates/spyres-kap/src/loader_parse.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "All 15/15 CO loader, lookup, interpolation, and binary cache routines full with 0-ULP libkap.a oracle parity across kap_r2_oracles LOAD_CO/DX_LOOKUP rows (#1526); retains #169 bounds checks (#1387) and FMKAP001 i16 storage-container bounds (#1241)."
+notes = "All 15/15 CO loader, lookup, interpolation, and binary cache routines full with 0-ULP libkap.a oracle parity across kap_r2_oracles LOAD_CO/DX_LOOKUP rows (#1526; held at ported_unchecked pending full #1520 reach census); retains #169 bounds checks (#1387) and FMKAP001 i16 storage-container bounds (#1241)."
 [files.routine_map]
 "Create_fname" = "crates/spyres-kap/src/loader_ascii.rs::create_co_fname"
 "Get_CO_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::get_co_filenames"
@@ -389,11 +329,9 @@ upstream_path = "kap/private/load_kap.f90"
 module = "kap"
 upstream_lines = 765
 upstream_sha256 = "45e9ba95785f895f6f38e7e5193ef5d4d7d1411c6bffd9210e95e301f2cfd73e"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/cache_write.rs", "crates/spyres-kap/src/loader.rs", "crates/spyres-kap/src/loader_ascii.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "All 12/12 fixed-metal and low-T loader, filename, interpolation, and binary cache routines full with 0-ULP libkap.a oracle parity across kap_r2_oracles LOAD_FIX rows (#1526); retains #169 bounds checks (#1387) and FMKAP001 i16 storage-container bounds (#1241)."
+notes = "All 12/12 fixed-metal and low-T loader, filename, interpolation, and binary cache routines full with 0-ULP libkap.a oracle parity across kap_r2_oracles LOAD_FIX rows (#1526; held at ported_unchecked pending full #1520 reach census); retains #169 bounds checks (#1387) and FMKAP001 i16 storage-container bounds (#1241)."
 [files.routine_map]
 "Get_Filenames" = "crates/spyres-kap/src/loader_ascii.rs::get_filenames"
 "Make_Interpolation_Data" = "crates/spyres-kap/src/loader.rs::fit_kap_spline"
@@ -413,11 +351,9 @@ upstream_path = "kap/private/op_common.f"
 module = "kap"
 upstream_lines = 312
 upstream_sha256 = "74e8da94715c8e698af9f33c08acf4eef5e72101988463e2c9882d2ae3bc6c2f"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "All 9/9 op_common routines full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526); findne mirrors libkap.a SIMD maxps/minps NaN semantics (#922), xindex/yindex specialize i3=2, and unset/out-of-range array accesses return OpMonoError::Unset (#169, #1386); Tracked by #286 for multi-GB external bundle E2E."
+notes = "All 9/9 op_common routines full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census); findne mirrors libkap.a SIMD maxps/minps NaN semantics (#922), xindex/yindex specialize i3=2, and unset/out-of-range array accesses return OpMonoError::Unset (#169, #1386); Tracked by #286 for multi-GB external bundle E2E."
 [files.routine_map]
 "findne" = "crates/spyres-kap/src/op_mono/hu.rs::findne"
 "findux" = "crates/spyres-kap/src/op_mono/hu.rs::findux"
@@ -442,11 +378,9 @@ upstream_path = "kap/private/op_ev.f90"
 module = "kap"
 upstream_lines = 229
 upstream_sha256 = "6b327809ea571c18421e9239a3c59cb8417df5747d98981058543d21f8704f8a"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "All 5/5 op_ev routines full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526); rd and mix combine over 0..ntot, interp specializes i3=2, and unset/missing-element indices return OpMonoError::Unset (#169, #923, #1386); Tracked by #286 for multi-GB external bundle E2E."
+notes = "All 5/5 op_ev routines full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census); rd and mix combine over 0..ntot, interp specializes i3=2, and unset/missing-element indices return OpMonoError::Unset (#169, #923, #1386); Tracked by #286 for multi-GB external bundle E2E."
 [files.routine_map]
 "abund" = "crates/spyres-kap/src/op_mono/hu.rs::abund"
 "interp" = "crates/spyres-kap/src/op_mono/hu.rs::interp"
@@ -459,11 +393,9 @@ upstream_path = "kap/private/op_eval.f90"
 module = "kap"
 upstream_lines = 534
 upstream_sha256 = "19616f56cd1cb89bec1483fa820d6843f42ff31313b4686cdd088efbea6c7b0f"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/hu.rs", "crates/spyres-kap/src/op_mono/op_osc.rs", "crates/spyres-kap/src/op_mono/radacc.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "All 3/3 op_eval entrypoints full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526) with explicit #169 bounds guards (#922, #930, #1386); Tracked by #286 for multi-GB external bundle E2E."
+notes = "All 3/3 op_eval entrypoints full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census) with explicit #169 bounds guards (#922, #930, #1386); Tracked by #286 for multi-GB external bundle E2E."
 [files.routine_map]
 "eval_alt_op" = "crates/spyres-kap/src/op_mono/op_osc.rs::eval_alt_op"
 "eval_op_ev" = "crates/spyres-kap/src/op_mono/hu.rs::eval_op_ev"
@@ -522,11 +454,9 @@ upstream_path = "kap/private/op_osc.f"
 module = "kap"
 upstream_lines = 846
 upstream_sha256 = "39493dc23304d280cb9e60af408585032460e6c480cab7c8e3e9fa026bc41ce4"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/op_osc.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "All 23/23 op_osc routines full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526); bounds/unset guards match #169, #921, #922, #1315; Tracked by #286 for multi-GB external bundle E2E."
+notes = "All 23/23 op_osc routines full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census); bounds/unset guards match #169, #921, #922, #1315; Tracked by #286 for multi-GB external bundle E2E."
 [files.routine_map]
 "DERIV" = "crates/spyres-kap/src/op_mono/op_osc.rs::deriv"
 "GET" = "crates/spyres-kap/src/op_mono/op_osc.rs::get"
@@ -557,11 +487,9 @@ upstream_path = "kap/private/op_radacc.f90"
 module = "kap"
 upstream_lines = 310
 upstream_sha256 = "4f94569eb1a5de46bd4fc92b9870828c57810f54fb8baaa9e6f5ca5bd441fc6c"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/op_mono/radacc.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-kap/tests/kap/kap_r2_oracles.rs"]
-notes = "All 5/5 op_radacc routines full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526) with #169 element/grid bounds guards returning OpMonoError (#930, #931, #1386); Tracked by #286 for multi-GB external bundle E2E."
+notes = "All 5/5 op_radacc routines full with 0-ULP libkap.a oracle parity on synthetic op_def grid in kap_r2_oracles (#1526; held at ported_unchecked pending full #1520 reach census) with #169 element/grid bounds guards returning OpMonoError (#930, #931, #1386); Tracked by #286 for multi-GB external bundle E2E."
 [files.routine_map]
 "abund" = "crates/spyres-kap/src/op_mono/radacc.rs::abund"
 "interp" = "crates/spyres-kap/src/op_mono/radacc.rs::interp"
@@ -574,17 +502,9 @@ upstream_path = "kap/public/kap_def.f90"
 module = "kap"
 upstream_lines = 834
 upstream_sha256 = "c4271ed5c4fd16b01cf1570b190b54a1ad2ebad32c8d2dd0538b993b3b309651"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-kap/src/controls_io.rs", "crates/spyres-kap/src/spline.rs"]
-evidence_artifacts = [
-  "benchmarks/fortran_mesa/kap_parity_1250_oracles/mesa_26_4_1_kap_parity_1250_oracles.tsv",
-  "benchmarks/fortran_mesa/kap_r2_oracles/mesa_26_4_1_kap_r2_oracles.tsv",
-]
-evidence_tests = [
-  "crates/spyres-kap/tests/kap/kap_parity_1250.rs",
-  "crates/spyres-kap/tests/kap/kap_r2_oracles.rs",
-]
-notes = "2/2 applicable routines full with 0-ULP libkap.a oracle parity (#1163, #1250, #1526): get_output_string (kap_parity_1250) and kap_def_init (kap_r2_oracles); handle allocators and table deallocators are fortran_mem N/A."
+notes = "2/2 applicable routines full with 0-ULP libkap.a oracle parity (#1163, #1250, #1526; held at ported_unchecked pending full #1520 reach census): get_output_string (kap_parity_1250) and kap_def_init (kap_r2_oracles); handle allocators and table deallocators are fortran_mem N/A."
 [files.routine_map]
 "get_output_string" = "crates/spyres-kap/src/spline.rs::get_output_string"
 "kap_def_init" = "crates/spyres-kap/src/controls_io.rs::kap_def_init"

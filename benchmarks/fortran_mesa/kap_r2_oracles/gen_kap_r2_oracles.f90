@@ -676,11 +676,12 @@ contains
       call kapCN_init(.false., ie)
       if (ie /= 0) stop 'kapCN_init failed'
 
-      zs = [0.0_dp, 0.001_dp, 0.014_dp, 0.04_dp, 0.20_dp]
+      zs = [0.0_dp, 0.001_dp, 0.01_dp, 0.014_dp, 0.20_dp]
       xs = [0.30_dp, 0.50_dp, 0.70_dp, 0.90_dp]
       fcs = [0.5_dp, 1.0_dp, 3.0_dp, 15.0_dp]
       fns = [0.5_dp, 1.0_dp, 2.0_dp, 6.0_dp]
-      lrs = [-6.5_dp, -3.5_dp, 0.5_dp, 10.0_dp]
+      ! logRho values yielding logR = [-6.0, -3.5, -0.5] at lts(1:3), plus out-of-bounds index 4
+      lrs = [-14.25_dp, -11.15_dp, -7.55_dp, 10.0_dp]
       lts = [3.25_dp, 3.45_dp, 3.65_dp, 3.90_dp]
 
       do iz = 1, size(zs)
