@@ -21,6 +21,7 @@
 
 use std::str::FromStr;
 
+use spyres_autodiff::f_max_mesa;
 use spyres_const::{MixingType, AMU, BOLTZM, CLIGHT, CRAD, ONE_THIRD, PI, QE};
 use spyres_math::{exp, log, pow, pow2, pow3, pow4};
 use spyres_mtx::lapack::lu::dgesvx;
@@ -155,7 +156,8 @@ pub fn get_d_thermohaline(
     xh1: f64,
     thermohaline_coeff: f64,
 ) -> f64 {
-    let dgrad = (grada - gradr).max(1.0e-40);
+    // `turb/private/thermohaline.f90:62`: `max(1d-40, grada - gradr)` (`maxsd`).
+    let dgrad = f_max_mesa(grada - gradr, 1.0e-40);
     let k_therm = 4.0 * CRAD * CLIGHT * pow3(t) / (3.0 * opacity * rho);
     let d_raw = match option {
         ThermohalineOption::Kippenhahn => {
@@ -215,7 +217,7 @@ pub fn set_thermohaline<T: TurbScalar>(
         gamma: T::from_f64(0.0),
         grad_t: inp.gradr,
         y_face: inp.gradr - inp.grada,
-        conv_vel: (T::from_f64(3.0) * d).div_ad(inp.lambda),
+        conv_vel: d.real_mul(3.0).div_ad(inp.lambda),
         d,
         mixing_type: MixingType::ThermohalineMixing,
     })
@@ -224,7 +226,9 @@ pub fn set_thermohaline<T: TurbScalar>(
 /// Computes thermal diffusivity `kt`, molecular diffusivity `kmu`, and total
 /// viscosity `vis` (`get_diff_coeffs` in `thermohaline.f90`, Proffitt & Michaud
 /// 1993).
-fn get_diff_coeffs(
+#[doc(hidden)]
+#[must_use]
+pub fn get_diff_coeffs(
     k_therm: f64,
     cp: f64,
     rho: f64,
@@ -279,7 +283,9 @@ fn get_diff_coeffs(
 /// \lambda_{\max})$ via [`nr_solve`]. If the initial solve fails or returns
 /// $\lambda_{\max} < 0$, retries up to 200 times with perturbed $(\mathrm{Pr},
 /// R_0)$ before relaxing back to the target parameters.
-fn numu(r0: f64, r_th: f64, prandtl: f64, diffratio: f64) -> f64 {
+#[doc(hidden)]
+#[must_use]
+pub fn numu(r0: f64, r_th: f64, prandtl: f64, diffratio: f64) -> f64 {
     let (maxl_est, lambda_est) =
         analytical_estimate_th(r_th, prandtl, diffratio);
     let mut vars = [maxl_est, lambda_est];
@@ -310,7 +316,9 @@ fn numu(r0: f64, r_th: f64, prandtl: f64, diffratio: f64) -> f64 {
 
 /// Analytical starting guess $(l_{\max}, \lambda_{\max})$ from Brown et al.
 /// (2013) Appendix B (`analytical_estimate_th` in `thermohaline.f90`).
-fn analytical_estimate_th(
+#[doc(hidden)]
+#[must_use]
+pub fn analytical_estimate_th(
     r_th: f64,
     prandtl: f64,
     diffratio: f64,
@@ -355,7 +363,13 @@ fn analytical_estimate_th(
 /// matching upstream `ierr /= 0`. Iterates up to 20 steps to Euclidean step
 /// norm $\le 10^{-13}$, aborting and restoring the initial guess if the step
 /// norm grows after iteration 5.
-fn nr_solve(xrk: &mut [f64; 2], prandtl: f64, diffratio: f64, r0: f64) -> bool {
+#[doc(hidden)]
+pub fn nr_solve(
+    xrk: &mut [f64; 2],
+    prandtl: f64,
+    diffratio: f64,
+    r0: f64,
+) -> bool {
     const ACY: f64 = 1.0e-13;
     const NITER: usize = 20;
     let sav = *xrk;
@@ -398,7 +412,9 @@ fn nr_solve(xrk: &mut [f64; 2], prandtl: f64, diffratio: f64, r0: f64) -> bool {
 ///
 /// Here `myx[0]` is the horizontal finger wavenumber $l$ and `myx[1]` is the
 /// fastest-growing mode growth rate $\lambda$.
-fn thermohaline_rhs(
+#[doc(hidden)]
+#[must_use]
+pub fn thermohaline_rhs(
     myx: [f64; 2],
     prandtl: f64,
     diffratio: f64,

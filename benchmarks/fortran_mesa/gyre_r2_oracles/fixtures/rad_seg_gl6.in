@@ -1,0 +1,31 @@
+&model
+/
+&mode
+   l = 0
+/
+&osc
+   nonadiabatic = .FALSE.
+   variables_set = 'DZIEM'
+   inner_bound = 'REGULAR'
+   outer_bound = 'DZIEM'
+   time_factor = 'OSC'
+   inertia_norm = 'RADIAL'
+/
+&rot
+/
+&num
+   diff_scheme = 'COLLOC_GL6'
+/
+&scan
+   grid_type = 'LINEAR'
+   freq_min = 0.5
+   freq_max = 8.0
+   freq_min_units = 'ACOUSTIC_DELTA'
+   freq_max_units = 'ACOUSTIC_DELTA'
+   n_freq = 50
+/
+&grid
+   w_osc = 10
+   w_exp = 2
+   w_ctr = 10
+/

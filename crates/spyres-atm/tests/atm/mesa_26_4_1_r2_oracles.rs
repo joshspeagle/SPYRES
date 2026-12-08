@@ -19,14 +19,15 @@ use spyres_atm::{
     eval_table, eval_teff_g, get_t_tau_base, get_table_alfa_beta,
     get_table_base, get_table_values, get_table_values_from, load_atm_table,
     load_table_summary, table_atm_init, AtmEosCallbackResult, AtmError,
-    AtmKapCallbackResult, AtmTableInfo, ATM_TABLE_PHOTOSPHERE,
+    AtmKapCallbackResult, AtmTableInfo, AtmTables, ATM_TABLE_PHOTOSPHERE,
     ATM_TABLE_TAU_100, NUM_RESULTS_FOR_BUILD_ATM,
 };
 use spyres_eos::{
     I_CHI_RHO, I_CHI_T, I_CP, I_CV, I_ETA, I_GAMMA1, I_GAMMA3, I_GRAD_AD,
     I_LN_E, I_LN_FREE_E, I_LN_PGAS, I_LN_S, I_MU, NUM_EOS_BASIC_RESULTS,
 };
-use spyres_math::{exp, log, pow, with_numerics_mode, NumericsMode};
+use spyres_interp2d::exact::hint_matters;
+use spyres_math::{exp, log, log10, pow, with_numerics_mode, NumericsMode};
 
 const ATM_R2_ORACLES: &str = include_str!(
     "../../../../benchmarks/fortran_mesa/atm_r2_oracles/mesa_26_4_1_atm_r2_oracles.tsv"
@@ -116,6 +117,28 @@ fn parse_rows() -> Vec<OracleRow> {
     }
     assert!(!rows.is_empty());
     rows
+}
+
+fn table_lookup_hits_unset_hint(id: i32, logg: f64, teff: f64) -> bool {
+    let ai = AtmTables::builtin().get_info(id).expect("table info");
+    let ng = i32::try_from(ai.ng).expect("ng fits");
+    let nt = i32::try_from(ai.nt).expect("nt fits");
+    hint_matters(&ai.logg_array, ng, logg, i32::from(ai.iling))
+        || hint_matters(&ai.teff_array, nt, teff, i32::from(ai.ilint))
+}
+
+fn eval_table_hits_unset_hint(
+    l: f64,
+    r: f64,
+    m: f64,
+    cgrav: f64,
+    id: i32,
+    teff: f64,
+) -> bool {
+    if l <= 0.0 || r <= 0.0 || m <= 0.0 {
+        return false;
+    }
+    table_lookup_hits_unset_hint(id, log10(cgrav * m / (r * r)), teff)
 }
 
 fn assert_bits_exact(label: &str, actual: f64, expected: f64) {
@@ -560,6 +583,7 @@ fn test_all_mesa_26_4_1_atm_r2_oracles_0_ulp() {
         }
 
         // 3. AtmTables::builtin() metadata/splines + get_table_values + atm_table
+        let mut guarded_1410_rows: usize = 0;
         for r in &rows {
             match r.kind.as_str() {
                 "TBL_BASE" => {
@@ -650,39 +674,55 @@ fn test_all_mesa_26_4_1_atm_r2_oracles_0_ulp() {
                     } else {
                         r.k1
                     };
-                    let (pg, dpg_t, dpg_g, t, dt_t, dt_g) =
-                        get_table_values(tid, r.vals[0], r.vals[1], r.vals[2])
+                    if table_lookup_hits_unset_hint(tid, r.vals[1], r.vals[2]) {
+                        let err = get_table_values(
+                            tid, r.vals[0], r.vals[1], r.vals[2],
+                        )
+                        .expect_err("expected #1410 interior-knot UB error");
+                        assert!(
+                            err.to_string()
+                                .contains("undefined upstream behaviour"),
+                            "row {} unexpected #1410 error: {err}",
+                            r.idx
+                        );
+                        guarded_1410_rows += 1;
+                    } else {
+                        let (pg, dpg_t, dpg_g, t, dt_t, dt_g) =
+                            get_table_values(
+                                tid, r.vals[0], r.vals[1], r.vals[2],
+                            )
                             .expect("get_table_values");
-                    assert_bits_exact(
-                        &format!("row {} GTV pg", r.idx),
-                        pg,
-                        r.vals[3],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} GTV dpg_t", r.idx),
-                        dpg_t,
-                        r.vals[4],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} GTV dpg_g", r.idx),
-                        dpg_g,
-                        r.vals[5],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} GTV t", r.idx),
-                        t,
-                        r.vals[6],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} GTV dt_t", r.idx),
-                        dt_t,
-                        r.vals[7],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} GTV dt_g", r.idx),
-                        dt_g,
-                        r.vals[8],
-                    );
+                        assert_bits_exact(
+                            &format!("row {} GTV pg", r.idx),
+                            pg,
+                            r.vals[3],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} GTV dpg_t", r.idx),
+                            dpg_t,
+                            r.vals[4],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} GTV dpg_g", r.idx),
+                            dpg_g,
+                            r.vals[5],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} GTV t", r.idx),
+                            t,
+                            r.vals[6],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} GTV dt_t", r.idx),
+                            dt_t,
+                            r.vals[7],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} GTV dt_g", r.idx),
+                            dt_g,
+                            r.vals[8],
+                        );
+                    }
                     consumed.insert(r.idx);
                 }
                 "GTV_BAD_ID" => {
@@ -730,67 +770,95 @@ fn test_all_mesa_26_4_1_atm_r2_oracles_0_ulp() {
                         r.k1
                     };
                     let skip = r.kind == "EVAL_TBL" && r.k2 == 2;
-                    let out = eval_table(
+                    if eval_table_hits_unset_hint(
                         r.vals[0],
                         r.vals[1],
                         r.vals[2],
                         spyres_const::STANDARD_CGRAV,
                         tid,
-                        0.02,
-                        skip,
                         r.vals[3],
-                    )
-                    .expect("eval_table");
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL ln_t", r.idx),
-                        out.ln_t,
-                        r.vals[4],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL dln_t_dl", r.idx),
-                        out.dln_t_dl,
-                        r.vals[5],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL dln_t_dln_r", r.idx),
-                        out.dln_t_dln_r,
-                        r.vals[6],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL dln_t_dln_m", r.idx),
-                        out.dln_t_dln_m,
-                        r.vals[7],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL dln_t_dln_kap", r.idx),
-                        out.dln_t_dln_kap,
-                        r.vals[8],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL ln_p", r.idx),
-                        out.ln_p,
-                        r.vals[9],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL dln_p_dl", r.idx),
-                        out.dln_p_dl,
-                        r.vals[10],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL dln_p_dln_r", r.idx),
-                        out.dln_p_dln_r,
-                        r.vals[11],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL dln_p_dln_m", r.idx),
-                        out.dln_p_dln_m,
-                        r.vals[12],
-                    );
-                    assert_bits_exact(
-                        &format!("row {} EVAL_TBL dln_p_dln_kap", r.idx),
-                        out.dln_p_dln_kap,
-                        r.vals[13],
-                    );
+                    ) {
+                        let err = eval_table(
+                            r.vals[0],
+                            r.vals[1],
+                            r.vals[2],
+                            spyres_const::STANDARD_CGRAV,
+                            tid,
+                            0.02,
+                            skip,
+                            r.vals[3],
+                        )
+                        .expect_err("expected #1410 interior-knot UB error");
+                        assert!(
+                            err.to_string()
+                                .contains("undefined upstream behaviour"),
+                            "row {} unexpected #1410 error: {err}",
+                            r.idx
+                        );
+                        guarded_1410_rows += 1;
+                    } else {
+                        let out = eval_table(
+                            r.vals[0],
+                            r.vals[1],
+                            r.vals[2],
+                            spyres_const::STANDARD_CGRAV,
+                            tid,
+                            0.02,
+                            skip,
+                            r.vals[3],
+                        )
+                        .expect("eval_table");
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL ln_t", r.idx),
+                            out.ln_t,
+                            r.vals[4],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL dln_t_dl", r.idx),
+                            out.dln_t_dl,
+                            r.vals[5],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL dln_t_dln_r", r.idx),
+                            out.dln_t_dln_r,
+                            r.vals[6],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL dln_t_dln_m", r.idx),
+                            out.dln_t_dln_m,
+                            r.vals[7],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL dln_t_dln_kap", r.idx),
+                            out.dln_t_dln_kap,
+                            r.vals[8],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL ln_p", r.idx),
+                            out.ln_p,
+                            r.vals[9],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL dln_p_dl", r.idx),
+                            out.dln_p_dl,
+                            r.vals[10],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL dln_p_dln_r", r.idx),
+                            out.dln_p_dln_r,
+                            r.vals[11],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL dln_p_dln_m", r.idx),
+                            out.dln_p_dln_m,
+                            r.vals[12],
+                        );
+                        assert_bits_exact(
+                            &format!("row {} EVAL_TBL dln_p_dln_kap", r.idx),
+                            out.dln_p_dln_kap,
+                            r.vals[13],
+                        );
+                    }
                     consumed.insert(r.idx);
                 }
                 "EVAL_TBL_ERR" => {
@@ -810,6 +878,10 @@ fn test_all_mesa_26_4_1_atm_r2_oracles_0_ulp() {
                 _ => {}
             }
         }
+        assert!(
+            guarded_1410_rows > 0,
+            "expected at least one #1410 interior-knot row"
+        );
 
         // 4. T(tau) uniform eval + build (including npts > 100 realloc & solout stop)
         let mut i = 0;

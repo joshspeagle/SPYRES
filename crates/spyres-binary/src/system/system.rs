@@ -258,3 +258,12 @@ pub struct BinarySystem {
     #[serde(skip, default)]
     pub(crate) tide_sync_scratch: BinaryTorqueScratch,
 }
+
+impl BinarySystem {
+    /// Reads the latest `[t_sync_1, t_sync_2]` values written by [`BinarySpinOrbitTorqueHook`].
+    #[doc(hidden)]
+    #[must_use]
+    pub fn read_tide_sync_scratch(&self) -> [f64; 2] {
+        self.tide_sync_scratch.load()
+    }
+}

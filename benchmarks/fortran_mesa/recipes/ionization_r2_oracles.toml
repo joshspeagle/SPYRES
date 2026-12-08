@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 R2 wide-grid, loader, cache, and IEEE edge oracle recipe (#1559, #1100).
+
+schema_version = 1
+
+[recipe]
+id = "ionization_r2_oracles"
+kind = "driver"
+description = "Wide-grid, loader/cache/init (Init_ion_tables, ion_read_sizes, Load_ion_Table, Load1_ion_Table, Read_ion_Cache, Check_ion_Interpolation_Data, ionization_init), and IEEE-754 edge oracle vectors from libionization.a."
+modules = ["ionization"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-form -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/ionization_r2_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/ionization_r2_oracles/Makefile",
+  "benchmarks/fortran_mesa/ionization_r2_oracles/gen_ionization_r2_oracles.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = ["benchmarks/fortran_mesa/ionization_r2_oracles/mesa_26_4_1_ionization_r2_oracles.tsv"]
+
+[recipe.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

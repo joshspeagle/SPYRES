@@ -35,6 +35,13 @@ fn c(r: f64) -> Cplx {
     Cplx::from_real(r)
 }
 
+fn state_c(omega: Cplx) -> StateC {
+    StateC {
+        omega,
+        omega_r: omega.re,
+    }
+}
+
 fn ix(i: usize, j: usize) -> usize {
     (i - 1) + N_E * (j - 1)
 }
@@ -130,15 +137,15 @@ impl NadTrans {
 
     /// `omega_c` and `lambda` at stencil point `i` (head of `G_jcd_`,
     /// `H_jcd_`, `dH_jcd_`).
-    fn jcd_scales(
+    fn jcd_scales_st(
         &self,
         cx: &Context<'_>,
         i: usize,
-        omega: Cplx,
+        st: &StateC,
     ) -> Result<(Cplx, Cplx), GyreError> {
         let omega_rot = cx.omega_rot(self.pt[i])?;
-        let omega_c = cx.omega_c_c(omega_rot, omega);
-        let lambda = cx.lambda_c(omega_rot)?;
+        let omega_c = cx.omega_c_c(omega_rot, st.omega);
+        let lambda = cx.lambda_c_st(omega_rot, st);
         Ok((omega_c, lambda))
     }
 
@@ -153,9 +160,23 @@ impl NadTrans {
         i: usize,
         omega: Cplx,
     ) -> Result<[Cplx; 36], GyreError> {
+        self.g_st(cx, i, &state_c(omega))
+    }
+
+    /// [`Self::g`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::g`].
+    pub fn g_st(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        st: &StateC,
+    ) -> Result<[Cplx; 36], GyreError> {
         match self.set {
             NadTransSet::Dziem => Ok(Self::g_dziem()),
-            NadTransSet::Jcd => self.g_jcd(cx, i, omega),
+            NadTransSet::Jcd => self.g_jcd(cx, i, st),
             NadTransSet::Lagp => Ok(self.g_lagp(i)),
             NadTransSet::Gyre => Err(GyreError::Abort("invalid set")),
         }
@@ -179,10 +200,10 @@ impl NadTrans {
         &self,
         cx: &Context<'_>,
         i: usize,
-        omega: Cplx,
+        st: &StateC,
     ) -> Result<[Cplx; 36], GyreError> {
         let [_, _, u, _, c_1, _] = self.coeff[i];
-        let (omega_c, lambda) = self.jcd_scales(cx, i, omega)?;
+        let (omega_c, lambda) = self.jcd_scales_st(cx, i, st)?;
         // c_1*omega_c**2
         let c1oc2 = Cplx::real_mul(c_1, omega_c.powi2());
         let g22 = if self.l != 0 {
@@ -227,9 +248,23 @@ impl NadTrans {
         i: usize,
         omega: Cplx,
     ) -> Result<[Cplx; 36], GyreError> {
+        self.h_st(cx, i, &state_c(omega))
+    }
+
+    /// [`Self::h`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::h`].
+    pub fn h_st(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        st: &StateC,
+    ) -> Result<[Cplx; 36], GyreError> {
         match self.set {
             NadTransSet::Dziem => Ok(Self::h_dziem()),
-            NadTransSet::Jcd => self.h_jcd(cx, i, omega),
+            NadTransSet::Jcd => self.h_jcd(cx, i, st),
             NadTransSet::Lagp => Ok(self.h_lagp(i)),
             NadTransSet::Gyre => Err(GyreError::Abort("invalid set")),
         }
@@ -253,10 +288,10 @@ impl NadTrans {
         &self,
         cx: &Context<'_>,
         i: usize,
-        omega: Cplx,
+        st: &StateC,
     ) -> Result<[Cplx; 36], GyreError> {
         let [_, _, u, _, c_1, _] = self.coeff[i];
-        let (omega_c, lambda) = self.jcd_scales(cx, i, omega)?;
+        let (omega_c, lambda) = self.jcd_scales_st(cx, i, st)?;
         // c_1*omega_c**2
         let c1oc2 = Cplx::real_mul(c_1, omega_c.powi2());
         let h22 = if self.l != 0 { c1oc2 / lambda } else { c1oc2 };
@@ -297,9 +332,23 @@ impl NadTrans {
         i: usize,
         omega: Cplx,
     ) -> Result<[Cplx; 36], GyreError> {
+        self.dh_st(cx, i, &state_c(omega))
+    }
+
+    /// [`Self::dh`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::dh`].
+    pub fn dh_st(
+        &self,
+        cx: &Context<'_>,
+        i: usize,
+        st: &StateC,
+    ) -> Result<[Cplx; 36], GyreError> {
         match self.set {
             NadTransSet::Gyre | NadTransSet::Dziem => Ok([c(0.0); 36]),
-            NadTransSet::Jcd => self.dh_jcd(cx, i, omega),
+            NadTransSet::Jcd => self.dh_jcd(cx, i, st),
             NadTransSet::Lagp => Ok(self.dh_lagp(i)),
         }
     }
@@ -309,10 +358,10 @@ impl NadTrans {
         &self,
         cx: &Context<'_>,
         i: usize,
-        omega: Cplx,
+        st: &StateC,
     ) -> Result<[Cplx; 36], GyreError> {
         let [_, _, u, du, c_1, dc_1] = self.coeff[i];
-        let (omega_c, lambda) = self.jcd_scales(cx, i, omega)?;
+        let (omega_c, lambda) = self.jcd_scales_st(cx, i, st)?;
         // c_1*dc_1*omega_c**2: (c_1*dc_1) real, then real*complex
         let t = Cplx::real_mul(c_1 * dc_1, omega_c.powi2());
         let d22 = if self.l != 0 { t / lambda } else { t };
@@ -341,15 +390,31 @@ impl NadTrans {
         omega: Cplx,
         from: bool,
     ) -> Result<[Cplx; 36], GyreError> {
+        self.trans_eqns_dir_st(cx, xa, i, &state_c(omega), from)
+    }
+
+    /// [`Self::trans_eqns_dir`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::trans_eqns_dir`].
+    pub fn trans_eqns_dir_st(
+        &self,
+        cx: &Context<'_>,
+        xa: &[Cplx; 36],
+        i: usize,
+        st: &StateC,
+        from: bool,
+    ) -> Result<[Cplx; 36], GyreError> {
         if !from {
             return Err(GyreError::Abort("not currently supported"));
         }
         if self.set == NadTransSet::Gyre {
             return Ok(*xa);
         }
-        let g = self.g(cx, i, omega)?;
-        let h = self.h(cx, i, omega)?;
-        let dh = self.dh(cx, i, omega)?;
+        let g = self.g_st(cx, i, st)?;
+        let h = self.h_st(cx, i, st)?;
+        let dh = self.dh_st(cx, i, st)?;
         let xah = matmul_cc(xa, &h, N_E, N_E, N_E)?;
         let mut t = [c(0.0); 36];
         for k in 0..36 {
@@ -390,13 +455,30 @@ impl NadTrans {
         omega: Cplx,
         from: bool,
     ) -> Result<Vec<Cplx>, GyreError> {
+        self.trans_cond_st(cx, cm, rows, i, &state_c(omega), from)
+    }
+
+    /// [`Self::trans_cond`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::trans_cond`].
+    pub fn trans_cond_st(
+        &self,
+        cx: &Context<'_>,
+        cm: &[Cplx],
+        rows: usize,
+        i: usize,
+        st: &StateC,
+        from: bool,
+    ) -> Result<Vec<Cplx>, GyreError> {
         if self.set == NadTransSet::Gyre {
             return Ok(cm.to_vec());
         }
         let m = if from {
-            self.h(cx, i, omega)?
+            self.h_st(cx, i, st)?
         } else {
-            self.g(cx, i, omega)?
+            self.g_st(cx, i, st)?
         };
         Ok(matmul_cc(cm, &m, rows, N_E, N_E)?)
     }
@@ -415,13 +497,29 @@ impl NadTrans {
         omega: Cplx,
         from: bool,
     ) -> Result<[Cplx; 6], GyreError> {
+        self.trans_vars_st(cx, y, i, &state_c(omega), from)
+    }
+
+    /// [`Self::trans_vars`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::trans_vars`].
+    pub fn trans_vars_st(
+        &self,
+        cx: &Context<'_>,
+        y: [Cplx; 6],
+        i: usize,
+        st: &StateC,
+        from: bool,
+    ) -> Result<[Cplx; 6], GyreError> {
         if self.set == NadTransSet::Gyre {
             return Ok(y);
         }
         let m = if from {
-            self.g(cx, i, omega)?
+            self.g_st(cx, i, st)?
         } else {
-            self.h(cx, i, omega)?
+            self.h_st(cx, i, st)?
         };
         let r = matvec_c(&m, &y, N_E, N_E);
         Ok(std::array::from_fn(|k| r[k]))
@@ -718,8 +816,8 @@ impl NadEqns {
         let omega_rot_i = cx.omega_rot(cx.pt_i)?;
         let omega_c = cx.omega_c_c(omega_rot, omega);
         let i_omega_c = Cplx::new(0.0, 1.0) * sqrt_c(c(alpha_omg)) * omega_c;
-        let lambda = cx.lambda_c(omega_rot)?;
-        let l_i = cx.l_e_c(omega_rot_i)?;
+        let lambda = cx.lambda_c_st(omega_rot, st);
+        let l_i = cx.l_e_c_st(omega_rot_i, st);
         let oc2 = omega_c.powi2();
         // c_1*alpha_omg*omega_c**2, written out each time upstream
         let c1ao2 = c(c_1 * alpha_omg) * oc2;
@@ -1045,6 +1143,20 @@ impl NadBound {
         cx: &Context<'_>,
         omega: Cplx,
     ) -> Result<([Cplx; 18], [Cplx; 3]), GyreError> {
+        self.build_i_st(cx, &state_c(omega))
+    }
+
+    /// [`Self::build_i`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// Context errors.
+    pub fn build_i_st(
+        &self,
+        cx: &Context<'_>,
+        st: &StateC,
+    ) -> Result<([Cplx; 18], [Cplx; 3]), GyreError> {
+        let omega = st.omega;
         let alpha_grv = self.alpha_grv;
         let mut b = [c(0.0); 18];
         match self.inner {
@@ -1052,7 +1164,7 @@ impl NadBound {
                 let c_1 = self.coeff[0][J_C_1];
                 let omega_rot = cx.omega_rot(self.pt[0])?;
                 let omega_c = cx.omega_c_c(omega_rot, omega);
-                let l_i = cx.l_e_c(omega_rot)?;
+                let l_i = cx.l_e_c_st(omega_rot, st);
                 b[bx(1, 1)] = c(c_1 * self.alpha_omg) * omega_c.powi2();
                 b[bx(1, 2)] = -l_i;
                 b[bx(1, 3)] = c(alpha_grv) * (-l_i);
@@ -1113,7 +1225,7 @@ impl NadBound {
                 b[bx(3, 6)] = c(0.0);
             }
         }
-        let r = self.tr.trans_cond(cx, &b, 3, 0, omega, true)?;
+        let r = self.tr.trans_cond_st(cx, &b, 3, 0, st, true)?;
         Ok((std::array::from_fn(|k| r[k]), [c(1.0); 3]))
     }
 
@@ -1128,6 +1240,20 @@ impl NadBound {
         cx: &Context<'_>,
         omega: Cplx,
     ) -> Result<([Cplx; 18], [Cplx; 3]), GyreError> {
+        self.build_o_st(cx, &state_c(omega))
+    }
+
+    /// [`Self::build_o`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// Context errors.
+    pub fn build_o_st(
+        &self,
+        cx: &Context<'_>,
+        st: &StateC,
+    ) -> Result<([Cplx; 18], [Cplx; 3]), GyreError> {
+        let omega = st.omega;
         let [v, a_s, u, c_1, gamma_1, nabla_ad, c_thn, _] = self.coeff[1];
         let (alpha_grv, alpha_gbc, alpha_rht, alpha_omg) = (
             self.alpha_grv,
@@ -1138,7 +1264,7 @@ impl NadBound {
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_c(omega_rot, omega);
         let i_omega_c = Cplx::new(0.0, 1.0) * sqrt_c(c(alpha_omg)) * omega_c;
-        let l_e = cx.l_e_c(omega_rot)?;
+        let l_e = cx.l_e_c_st(omega_rot, st);
         let f_rht = c(1.0) - c(0.25 * alpha_rht) * i_omega_c * c(c_thn);
         let mut b = [c(0.0); 18];
         // Rows 2 and 3 are common to every outer type
@@ -1172,7 +1298,7 @@ impl NadBound {
             }
             NadOuterBound::Dziem => {
                 // build_dziem_o_
-                let lambda = cx.lambda_c(omega_rot)?;
+                let lambda = cx.lambda_c_st(omega_rot, st);
                 b[bx(1, 1)] = c(1.0) + (lambda / c1ao2 - c(4.0) - c1ao2) / c(v);
                 b[bx(1, 2)] = c(-1.0);
                 b[bx(1, 3)] =
@@ -1184,7 +1310,7 @@ impl NadBound {
             }
             NadOuterBound::Isothrm | NadOuterBound::Unno => {
                 // build_decomp_o_
-                let lambda = cx.lambda_c(omega_rot)?;
+                let lambda = cx.lambda_c_st(omega_rot, st);
                 let a_11 = c(v / gamma_1 - 3.0);
                 let a_12 = lambda / c1ao2 - c(v / gamma_1);
                 let a_13 = c(alpha_grv) * (lambda / c1ao2);
@@ -1227,7 +1353,7 @@ impl NadBound {
             }
             NadOuterBound::Jcd => {
                 // build_jcd_o_
-                let lambda = cx.lambda_c(omega_rot)?;
+                let lambda = cx.lambda_c_st(omega_rot, st);
                 let chi = atmos_chi_c(
                     v,
                     a_s,
@@ -1251,7 +1377,7 @@ impl NadBound {
                 common(&mut b);
             }
         }
-        let r = self.tr.trans_cond(cx, &b, 3, 1, omega, true)?;
+        let r = self.tr.trans_cond_st(cx, &b, 3, 1, st, true)?;
         Ok((std::array::from_fn(|k| r[k]), [c(1.0); 3]))
     }
 }
@@ -1312,6 +1438,19 @@ impl NadMatch {
         cx: &Context<'_>,
         omega: Cplx,
     ) -> Result<([Cplx; 36], [Cplx; 36], ExtC), GyreError> {
+        self.build_st(cx, &state_c(omega))
+    }
+
+    /// [`Self::build`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// Context or matrix multiplication errors from the transformation.
+    pub fn build_st(
+        &self,
+        cx: &Context<'_>,
+        st: &StateC,
+    ) -> Result<([Cplx; 36], [Cplx; 36], ExtC), GyreError> {
         let mut e_l = [c(0.0); 36];
         let mut e_r = [c(0.0); 36];
         e_l[ix(1, 1)] = c(-1.0);
@@ -1336,8 +1475,8 @@ impl NadMatch {
         e_r[ix(5, 5)] = c(1.0);
         e_r[ix(6, 6)] = c(1.0);
         // Apply the variables transformation
-        let e_l = self.tr.trans_cond(cx, &e_l, N_E, 0, omega, true)?;
-        let e_r = self.tr.trans_cond(cx, &e_r, N_E, 1, omega, true)?;
+        let e_l = self.tr.trans_cond_st(cx, &e_l, N_E, 0, st, true)?;
+        let e_r = self.tr.trans_cond_st(cx, &e_r, N_E, 1, st, true)?;
         Ok((
             std::array::from_fn(|k| e_l[k]),
             std::array::from_fn(|k| e_r[k]),
@@ -1368,7 +1507,7 @@ pub struct NadDiff {
 }
 
 impl Eqns<Cplx> for NadEqns {
-    type State = Cplx;
+    type State = StateC;
 
     fn n_e(&self) -> usize {
         N_E
@@ -1386,18 +1525,18 @@ impl Eqns<Cplx> for NadEqns {
         &self,
         cx: &Context<'_>,
         i: usize,
-        st: Cplx,
+        st: StateC,
     ) -> Result<Vec<Cplx>, GyreError> {
-        Ok(NadEqns::a(self, cx, i, st)?.to_vec())
+        Ok(NadEqns::a_st(self, cx, i, &st)?.to_vec())
     }
 
     fn xa(
         &self,
         cx: &Context<'_>,
         i: usize,
-        st: Cplx,
+        st: StateC,
     ) -> Result<Vec<Cplx>, GyreError> {
-        Ok(NadEqns::xa(self, cx, i, st)?.to_vec())
+        Ok(NadEqns::xa_st(self, cx, i, &st)?.to_vec())
     }
 }
 
@@ -1463,6 +1602,19 @@ impl NadDiff {
         cx: &Context<'_>,
         omega: Cplx,
     ) -> Result<([Cplx; 36], [Cplx; 36], ExtC), GyreError> {
+        self.build_st(cx, &state_c(omega))
+    }
+
+    /// [`Self::build`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// Context, eigendecomposition, and model errors.
+    pub fn build_st(
+        &self,
+        cx: &Context<'_>,
+        st: &StateC,
+    ) -> Result<([Cplx; 36], [Cplx; 36], ExtC), GyreError> {
         let NadDiffKind::Diff {
             df,
             mid_eq,
@@ -1473,14 +1625,14 @@ impl NadDiff {
             let NadDiffKind::Match(mt) = &self.kind else {
                 unreachable!("two variants")
             };
-            return mt.build(cx, omega);
+            return mt.build_st(cx, st);
         };
-        let (e_l, e_r, mut scl) = df.build::<Cplx>(cx, omega)?;
+        let (e_l, e_r, mut scl) = df.build::<Cplx>(cx, *st)?;
         // Apply regularization corrections
         if df.is_magnus() {
             // Rescale by the uncoupled eigenvalues, in order to help the root
             // finder (MAGNUS_EIGVAL_MASK = [.FALSE.,.FALSE.,.TRUE.])
-            let a = mid_eq.a(cx, 0, omega)?;
+            let a = mid_eq.a_st(cx, 0, st)?;
             let _lambda1 = sqrt_c(a[ix(2, 1)] * a[ix(1, 2)]);
             let _lambda2 = sqrt_c(a[ix(4, 3)] * a[ix(3, 4)]);
             let lambda3 = sqrt_c(a[ix(6, 5)] * a[ix(5, 6)]);
@@ -1493,7 +1645,7 @@ impl NadDiff {
             let arg = -sum.mul_real(*dx);
             scl = scl.times(ExtC::from_cplx(arg).exp());
         } else if df.is_colloc() {
-            let omega_c = cx.omega_c_c(*omega_rot, omega);
+            let omega_c = cx.omega_c_c(*omega_rot, st.omega);
             scl = scl.divide(ExtC::from_cplx(sqrt_c(omega_c)));
         }
         Ok((
@@ -1597,13 +1749,28 @@ impl<'a> NadBvp<'a> {
         mode_build: bool,
         tap: &mut dyn GyreTap,
     ) -> Result<(), GyreError> {
-        let (b_i, scl_i) = self.bd.build_i(self.cx, omega)?;
+        self.build_st(&state_c(omega), mode_build, tap)
+    }
+
+    /// [`Self::build`] with the full state `st`.
+    ///
+    /// # Errors
+    ///
+    /// Component errors.
+    pub fn build_st(
+        &mut self,
+        st: &StateC,
+        mode_build: bool,
+        tap: &mut dyn GyreTap,
+    ) -> Result<(), GyreError> {
+        let omega = st.omega;
+        let (b_i, scl_i) = self.bd.build_i_st(self.cx, st)?;
         self.sm.set_b_i(&b_i, &scl_i);
-        let (b_o, scl_o) = self.bd.build_o(self.cx, omega)?;
+        let (b_o, scl_o) = self.bd.build_o_st(self.cx, st)?;
         self.sm.set_b_o(&b_o, &scl_o);
         tap.build_c(self.n(), mode_build, omega, &b_i, &b_o);
         for j in 0..self.n() - 1 {
-            let (e_l, e_r, scl) = self.df[j].build(self.cx, omega)?;
+            let (e_l, e_r, scl) = self.df[j].build_st(self.cx, st)?;
             self.sm.set_e(j, &e_l, &e_r, scl);
             tap.block_c(j + 1, &e_l, &e_r, scl);
         }
@@ -1657,22 +1824,37 @@ pub fn nad_wave_hom<'a>(
     id: i32,
     tap: &mut dyn GyreTap,
 ) -> Result<Wave<'a>, GyreError> {
-    bp.build(omega, true, tap)?;
+    nad_wave_hom_st(bp, &state_c(omega), id, tap)
+}
+
+/// [`nad_wave_hom`] with the full state `st` (preserving `st.omega_r` across
+/// proximity searches).
+///
+/// # Errors
+///
+/// Component errors.
+pub fn nad_wave_hom_st<'a>(
+    bp: &mut NadBvp<'a>,
+    st: &StateC,
+    id: i32,
+    tap: &mut dyn GyreTap,
+) -> Result<Wave<'a>, GyreError> {
+    bp.build_st(st, true, tap)?;
     bp.factor()?;
     let mut y = bp.soln_vec_hom()?;
     // Convert to canonical form (nad_bvp_m.fypp:150-153)
     for j in 0..bp.n() {
-        let yj = bp.tr.trans_vars(
+        let yj = bp.tr.trans_vars_st(
             bp.cx,
             std::array::from_fn(|r| y[6 * j + r]),
             j,
-            omega,
+            st,
             false,
         )?;
         y[6 * j..6 * j + 6].copy_from_slice(&yj);
     }
     let discrim = bp.det()?;
-    Wave::new(
-        omega, y, discrim, bp.cx, &bp.gr, &bp.md_p, &bp.nm_p, &bp.os_p, id,
+    Wave::new_with_state(
+        *st, false, y, discrim, bp.cx, &bp.gr, &bp.md_p, &bp.nm_p, &bp.os_p, id,
     )
 }

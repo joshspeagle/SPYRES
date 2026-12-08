@@ -1,0 +1,35 @@
+&model
+/
+&mode
+   l = 1
+   m = 1
+/
+&osc
+   nonadiabatic = .FALSE.
+   variables_set = 'MIX'
+   inner_bound = 'REGULAR'
+   outer_bound = 'GAMMA1'
+   time_factor = 'EXP'
+/
+&rot
+   Omega_rot_source = 'UNIFORM'
+   Omega_rot = 0.15
+   Omega_rot_units = 'CRITICAL'
+   complex_lambda = .TRUE.
+/
+&num
+   diff_scheme = 'MAGNUS_GL6'
+/
+&scan
+   grid_type = 'INVERSE'
+   freq_min = 0.05
+   freq_max = 0.15
+   freq_min_units = 'GRAVITY_DELTA'
+   freq_max_units = 'GRAVITY_DELTA'
+   n_freq = 15
+/
+&grid
+   w_osc = 10
+   w_exp = 2
+   w_ctr = 10
+/
