@@ -20,7 +20,7 @@ use crate::step::trial::{
     TrialDecision,
 };
 use crate::system::rlof::{
-    blend_explicit_mdot, eval_scheme_explicit_mdot_with_steps,
+    blend_explicit_mdot, eval_scheme_explicit_mdot_with_period,
 };
 use crate::system::star_attempt::sync_vars_for_new_step_star;
 use crate::system::system::{BinaryCompanion, BinarySystem};
@@ -496,12 +496,13 @@ impl BinarySystem {
                                 0.0
                             } else {
                                 let m_exp =
-                                    eval_scheme_explicit_mdot_with_steps(
+                                    eval_scheme_explicit_mdot_with_period(
                                         &self.controls.mdot_scheme,
                                         &self.donor,
                                         self.accretor_mass_g(),
                                         self.rl[0],
                                         self.separation,
+                                        self.period,
                                         self.eccentricity,
                                         self.controls.anomaly_steps,
                                     )?;
@@ -1043,12 +1044,13 @@ impl BinarySystem {
                 {
                     0.0
                 } else {
-                    eval_scheme_explicit_mdot_with_steps(
+                    eval_scheme_explicit_mdot_with_period(
                         &self.controls.mdot_scheme,
                         &self.donor,
                         m_a,
                         self.rl[0],
                         self.separation,
+                        self.period,
                         self.eccentricity,
                         self.controls.anomaly_steps,
                     )?

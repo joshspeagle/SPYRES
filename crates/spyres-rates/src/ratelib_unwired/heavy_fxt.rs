@@ -4,10 +4,11 @@
 
 use spyres_autodiff::f_min_mesa;
 use spyres_const::{ONE_THIRD, TWO_THIRDS};
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 use crate::tfactors::TFactors;
 
-use super::LOW_T9_CUTOFF;
+use super::{f_neg_mesa, rev_exp_mesa, LOW_T9_CUTOFF};
 
 #[derive(Clone, Copy)]
 enum FxtRevMode {
@@ -41,20 +42,28 @@ fn eval_fxt_cubic(tf: &TFactors, p: FxtCubicParams) -> (f64, f64) {
     let z2 = z * z;
     let z3 = z2 * z;
     let aa = 1.0 + p.c1 * z + p.c2 * z2 + p.c3 * z3;
-    let term = p.pre * tf.t9i23 * spyres_math::exp(p.e_arg * tf.t9i13 * aa);
-    let exp_rev = spyres_math::exp(p.rev_arg * tf.t9i);
+    let term = f_mul_mesa(
+        p.pre * tf.t9i23,
+        spyres_math::exp(f_neg_mesa(f_mul_mesa(
+            aa,
+            f_mul_mesa(-p.e_arg, tf.t9i13),
+        ))),
+    );
     match p.rev_mode {
-        FxtRevMode::FwdWithT932 => {
-            let rev = p.rev_pre * tf.t932 * exp_rev;
-            (term, rev * term)
-        }
+        FxtRevMode::FwdWithT932 => (
+            term,
+            rev_exp_mesa(
+                term,
+                f_mul_mesa(p.rev_pre, tf.t932),
+                -p.rev_arg,
+                tf.t9i,
+            ),
+        ),
         FxtRevMode::FwdNoT932 => {
-            let rev = p.rev_pre * exp_rev;
-            (term, rev * term)
+            (term, rev_exp_mesa(term, p.rev_pre, -p.rev_arg, tf.t9i))
         }
         FxtRevMode::RevNoT932 => {
-            let rev = p.rev_pre * exp_rev;
-            (rev * term, term)
+            (rev_exp_mesa(term, p.rev_pre, -p.rev_arg, tf.t9i), term)
         }
     }
 }
@@ -77,8 +86,7 @@ pub fn rate_mg24ag_fxt(tf: &TFactors) -> (f64, f64) {
     let hh = 1.0 + gg;
     let hhi = 1.0 / hh;
     let term = (aa + bb + cc + dd + ee + ff) * hhi;
-    let rev = 6.27e10 * tf.t932 * spyres_math::exp(-115.862 * tf.t9i);
-    (term, rev * term)
+    (term, rev_exp_mesa(term, 6.27e10 * tf.t932, 115.862, tf.t9i))
 }
 
 /// Evaluates `mg24(a,p)al27` forward and reverse rates
@@ -108,8 +116,7 @@ pub fn rate_mg24ap_fxt(tf: &TFactors) -> (f64, f64) {
     let ff = TWO_THIRDS * spyres_math::exp(-11.773 * tf.t9i);
     let gg = 1.0 + ee + ff;
     let term = (term1 + term2) / gg;
-    let rev = 1.81 * spyres_math::exp(-18.572 * tf.t9i);
-    (rev * term, term)
+    (rev_exp_mesa(term, 1.81, 18.572, tf.t9i), term)
 }
 
 /// Evaluates `al27(p,g)si28` Champagne (1996) fit forward and reverse rates
@@ -119,7 +126,10 @@ pub fn rate_al27pg_c96(tf: &TFactors) -> (f64, f64) {
     if tf.t9 < LOW_T9_CUTOFF {
         return (0.0, 0.0);
     }
-    let aa = 1.32e9 * tf.t9i23 * spyres_math::exp(-23.26 * tf.t9i13);
+    let aa = f_mul_mesa(
+        spyres_math::exp(f_neg_mesa(f_mul_mesa(23.26, tf.t9i13))),
+        1.32e9 * tf.t9i23,
+    );
     let bb = 3.22e-10 * tf.t9i32 * spyres_math::exp(-0.836 * tf.t9i) * 0.17;
     let cc = 1.74 * tf.t9i32 * spyres_math::exp(-2.269 * tf.t9i);
     let dd = 9.92 * tf.t9i32 * spyres_math::exp(-2.492 * tf.t9i);
@@ -128,9 +138,14 @@ pub fn rate_al27pg_c96(tf: &TFactors) -> (f64, f64) {
     let gg = 1.77e4
         * spyres_math::pow(tf.t9, 0.53)
         * spyres_math::exp(-4.588 * tf.t9i);
-    let term = aa + bb + cc + dd + ee + ff + gg;
-    let rev = 1.13e11 * tf.t932 * spyres_math::exp(-134.434 * tf.t9i);
-    (term, rev * term)
+    let term = f_add_mesa(
+        f_add_mesa(
+            f_add_mesa(f_add_mesa(f_add_mesa(f_add_mesa(aa, bb), cc), dd), ee),
+            ff,
+        ),
+        gg,
+    );
+    (term, rev_exp_mesa(term, 1.13e11 * tf.t932, 134.434, tf.t9i))
 }
 
 /// Evaluates `si28(a,g)s32` forward and reverse rates
@@ -238,9 +253,9 @@ pub fn rate_cl35pg_fxt(tf: &TFactors) -> (f64, f64) {
         return (0.0, 0.0);
     }
     let aa = 1.0 + 1.761e-1 * tf.t9 - 1.322e-2 * tf.t92 + 5.245e-4 * tf.t93;
-    let term = 4.48e16 * tf.t9i23 * spyres_math::exp(-29.483 * tf.t9i13 * aa);
-    let rev = 7.568e10 * tf.t932 * spyres_math::exp(-98.722 * tf.t9i);
-    (term, rev * term)
+    let exp_arg = f_neg_mesa(f_mul_mesa(f_mul_mesa(29.483, tf.t9i13), aa));
+    let term = f_mul_mesa(4.48e16 * tf.t9i23, spyres_math::exp(exp_arg));
+    (term, rev_exp_mesa(term, 7.568e10 * tf.t932, 98.722, tf.t9i))
 }
 
 /// Evaluates `ar36(a,g)ca40` forward and reverse rates
@@ -517,9 +532,11 @@ pub fn rate_fe52ng_fxt(tf: &TFactors) -> (f64, f64) {
         return (0.0, 0.0);
     }
     let tq2 = tf.t9 - 0.348;
-    let term = 9.604e5 * spyres_math::exp(-0.0626 * tq2);
-    let rev = 2.43e9 * tf.t932 * spyres_math::exp(-123.951 * tf.t9i);
-    (term, rev * term)
+    let term = f_mul_mesa(
+        9.604e5,
+        spyres_math::exp(f_neg_mesa(f_mul_mesa(0.0626, tq2))),
+    );
+    (term, rev_exp_mesa(term, 2.43e9 * tf.t932, 123.951, tf.t9i))
 }
 
 /// Evaluates `fe53(n,g)fe54` forward and reverse rates
@@ -533,8 +550,7 @@ pub fn rate_fe53ng_fxt(tf: &TFactors) -> (f64, f64) {
     let tq10 = spyres_math::pow(tq1, 0.10);
     let tq2 = tf.t9 - 0.348;
     let term = 1.817e6 * tq10 * spyres_math::exp(-0.06319 * tq2);
-    let rev = 1.56e11 * tf.t932 * spyres_math::exp(-155.284 * tf.t9i);
-    (term, rev * term)
+    (term, rev_exp_mesa(term, 1.56e11 * tf.t932, 155.284, tf.t9i))
 }
 
 /// Evaluates `fe54(p,g)co55` forward and reverse rates

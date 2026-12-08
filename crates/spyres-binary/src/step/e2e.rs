@@ -86,7 +86,8 @@ fn resolve_zams_catalog(
 
 /// Synchronizes per-star photo output controls to binary ownership
 /// (`binary_controls` in `binary/private/run_binary_support.f90:878-881`).
-pub(crate) fn apply_binary_controls_to_star(
+#[doc(hidden)]
+pub fn apply_binary_controls_to_star(
     model: &mut StarModel,
     photo_digits: usize,
 ) {

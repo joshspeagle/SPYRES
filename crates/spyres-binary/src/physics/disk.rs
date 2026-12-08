@@ -49,7 +49,8 @@ fn f1_the_t_fl2(the: f64, t: f64, fl2: f64, c1: f64, c2: f64) -> f64 {
 }
 
 #[inline]
-fn kap_kramers(rho: f64, t: f64) -> f64 {
+#[doc(hidden)]
+pub fn kap_kramers(rho: f64, t: f64) -> f64 {
     0.34 + 3.0e24 * rho * pow(t, -3.5)
 }
 
