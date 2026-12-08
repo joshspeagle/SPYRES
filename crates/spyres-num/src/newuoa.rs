@@ -204,20 +204,34 @@ where
 
 /// 0-based offsets into `W` of the arrays `do_newuoa` passes to `NEWUOB`.
 #[derive(Clone, Copy)]
-struct Layout {
-    xbase: usize,
-    xopt: usize,
-    xnew: usize,
-    xpt: usize,
-    fval: usize,
-    gq: usize,
-    hq: usize,
-    pq: usize,
-    bmat: usize,
-    zmat: usize,
-    d: usize,
-    vlag: usize,
-    w: usize,
+#[doc(hidden)]
+pub struct Layout {
+    /// Offset of `XBASE`.
+    pub xbase: usize,
+    /// Offset of `XOPT`.
+    pub xopt: usize,
+    /// Offset of `XNEW`.
+    pub xnew: usize,
+    /// Offset of `XPT`.
+    pub xpt: usize,
+    /// Offset of `FVAL`.
+    pub fval: usize,
+    /// Offset of `GQ`.
+    pub gq: usize,
+    /// Offset of `HQ`.
+    pub hq: usize,
+    /// Offset of `PQ`.
+    pub pq: usize,
+    /// Offset of `BMAT`.
+    pub bmat: usize,
+    /// Offset of `ZMAT`.
+    pub zmat: usize,
+    /// Offset of `D`.
+    pub d: usize,
+    /// Offset of `VLAG`.
+    pub vlag: usize,
+    /// Offset of `W`.
+    pub w: usize,
 }
 
 /// Returns an error when upstream would touch `W` past element `end`
@@ -251,7 +265,13 @@ enum Lb {
 }
 
 /// `NEWUOB` (`mod_newuoa.f:81-701`). Returns `(F, NF)` at the return.
-fn newuob<F>(
+///
+/// # Errors
+///
+/// Propagates objective or workspace-size errors.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn newuob<F>(
     n: usize,
     npt: usize,
     x: &mut [f64],
@@ -1397,7 +1417,8 @@ pub fn bigden(
 /// `BIGLAG` (`mod_newuoa.f:1059-1247`): step `D` of length `DELTA` from
 /// `XOPT` that attempts to maximize the modulus of the `KNEW`-th Lagrange
 /// function. Returns `ALPHA`, the `KNEW`-th diagonal element of `H`.
-fn biglag(
+#[allow(clippy::too_many_arguments)]
+pub fn biglag(
     n: usize,
     npt: usize,
     w: &mut [f64],
@@ -1612,7 +1633,8 @@ enum Lt {
 /// `TRSAPP` (`mod_newuoa.f:1249-1467`): truncated conjugate-gradient trial
 /// step `STEP` within the trust region, followed by 2D refinements on the
 /// boundary. Returns `CRVMIN`.
-fn trsapp(
+#[allow(clippy::too_many_arguments)]
+pub fn trsapp(
     n: usize,
     npt: usize,
     w: &mut [f64],
@@ -1884,7 +1906,8 @@ fn trsapp(
 /// `UPDATE` (`mod_newuoa.f:1469-1581`): updates `BMAT`, `ZMAT` and `IDZ` so
 /// that the `KNEW`-th interpolation point can be moved. `VLAG` holds
 /// `Theta*Wcheck + e_b` on entry; `W(1:NDIM)` is working space.
-fn update(
+#[allow(clippy::too_many_arguments)]
+pub fn update(
     n: usize,
     npt: usize,
     w: &mut [f64],
