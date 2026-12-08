@@ -580,11 +580,19 @@ mod mix_misc {
 }
 mod mix_info {
     use spyres_chem::NuclideCatalog;
-    use spyres_const::MixingType;
+    use spyres_const::{MixingType, LN10};
     use spyres_star::diffusion::element::finish_element_diffusion;
-    use spyres_star::diffusion::procs::{fixup, get_limit_coeffs, set_new_xa};
+    use spyres_star::diffusion::procs::{
+        fix_negative_masses, fix_single_point_extremes,
+        fix_species_conservation, fixup, get1_dx_dm, get_limit_coeffs,
+        redistribute_mass, set_new_xa,
+    };
+    use spyres_star::hydro::vars::switch_to_radiative;
     use spyres_star::mix::mix_info::{
-        compute_convection_sigmas, eval_dxdt_mix, set_mixing_info_with_skip,
+        close_convection_gaps, close_semiconvection_gaps,
+        close_thermohaline_gaps, compute_convection_sigmas, do_mix_envelope,
+        eval_dxdt_mix, set_cz_bdy_mass, set_cz_boundary_info,
+        set_mixing_info_with_skip,
     };
     use spyres_star::{StarControls, StarJobControls, StarModel};
 
@@ -704,8 +712,43 @@ mod mix_info {
                 m.yhe_mass[k] = xhe4;
             }
 
+            let mut m_sub = m.clone();
             set_mixing_info_with_skip(&mut m, skip_cz)
                 .expect("set_mixing_info");
+
+            // Direct subroutine parity against the same MESA oracle state:
+            m_sub
+                .mixing_type
+                .copy_from_slice(&m_sub.aux.mixing.mlt_mixing_type[..NZ]);
+            m_sub.d_mix[..NZ].copy_from_slice(&m_sub.mlt_d[..NZ]);
+            m_sub.aux.mixing.cdc[..NZ].copy_from_slice(&m_sub.mlt_cdc[..NZ]);
+            m_sub.conv_vel[..NZ].copy_from_slice(&m_sub.mlt_vc[..NZ]);
+            close_convection_gaps(&mut m_sub);
+            close_thermohaline_gaps(&mut m_sub);
+            close_semiconvection_gaps(&mut m_sub);
+            do_mix_envelope(&mut m_sub);
+            set_cz_boundary_info(&mut m_sub).expect("set_cz_boundary_info");
+            if !skip_cz {
+                let mut m_cz = m.clone();
+                set_cz_bdy_mass(&mut m_cz);
+                assert_eq!(
+                    m_cz.aux.mixing.cz_bot_mass.len(),
+                    m.aux.mixing.cz_bot_mass.len()
+                );
+                for (a, b) in m_cz
+                    .aux
+                    .mixing
+                    .cz_bot_mass
+                    .iter()
+                    .zip(&m.aux.mixing.cz_bot_mass)
+                {
+                    assert_eq!(a.to_bits(), b.to_bits());
+                }
+            }
+            assert!(m_sub.gradr_ad.len() >= NZ);
+            let mut m_rad = m_sub.clone();
+            switch_to_radiative(&mut m_rad, 0);
+            assert_eq!(m_rad.mlt_d[0].to_bits(), 0.0_f64.to_bits());
 
             for k in 0..NZ {
                 let kf = k + 1;
@@ -937,6 +980,65 @@ mod mix_info {
         let mut sum_mass = vec![0.0_f64; NZD];
         let mut mass = vec![0.0_f64; NCD * NZD];
         let mut dx_dm = vec![0.0_f64; NCD * NZD];
+        let mut x_direct = x_fx.clone();
+        let mut dx_dm_direct = vec![0.0_f64; NCD * NZD];
+        let mut mass_direct = vec![0.0_f64; NCD * NZD];
+        for k in 0..NZD {
+            for j in 0..NCD {
+                mass_direct[k * NCD + j] = cell_dm[k] * x_fx[k * MD + j];
+            }
+        }
+        let mut sum_direct = vec![0.0_f64; NZD];
+        fix_negative_masses(NCD, 0, NZD - 1, &cell_dm, &mut mass_direct)
+            .expect("fix_negative_masses");
+        fix_species_conservation(
+            NCD,
+            0,
+            NZD - 1,
+            mtotal,
+            &xtotal_init,
+            1.0e-9,
+            1.0e-6,
+            &mut mass_direct,
+            &mut sum_direct,
+        )
+        .expect("fix_species_conservation");
+        fix_single_point_extremes(
+            NCD,
+            0,
+            NZD - 1,
+            LN10 * 99.0,
+            &lnt,
+            &mut sum_direct,
+            &mut mass_direct,
+        )
+        .expect("fix_single_point_extremes");
+        for k in 0..NZD {
+            get1_dx_dm(
+                k,
+                NCD,
+                0,
+                NZD - 1,
+                &mass_direct,
+                &sum_direct,
+                &mut dx_dm_direct,
+            )
+            .expect("get1_dx_dm");
+        }
+        redistribute_mass(
+            NCD,
+            MD,
+            0,
+            NZD - 1,
+            NZD,
+            &mut sum_direct,
+            &mass_direct,
+            &dx_dm_direct,
+            &xtotal_init,
+            &cell_dm,
+            &mut x_direct,
+        )
+        .expect("redistribute_mass");
         fixup(
             NZD,
             NCD,
@@ -957,9 +1059,22 @@ mod mix_info {
         )
         .expect("fixup");
         for k in 0..NZD {
+            assert_eq!(sum_direct[k].to_bits(), sum_mass[k].to_bits());
             let kf = k + 1;
             o.expect(case_fx, &format!("sum_mass{kf}"), sum_mass[k]);
             for j in 0..NCD {
+                assert_eq!(
+                    mass_direct[k * NCD + j].to_bits(),
+                    mass[k * NCD + j].to_bits()
+                );
+                assert_eq!(
+                    dx_dm_direct[k * NCD + j].to_bits(),
+                    dx_dm[k * NCD + j].to_bits()
+                );
+                assert_eq!(
+                    x_direct[k * MD + j].to_bits(),
+                    x_fx[k * MD + j].to_bits()
+                );
                 let jf = j + 1;
                 o.expect(case_fx, &format!("X_{kf}_{jf}"), x_fx[k * MD + j]);
                 o.expect(
@@ -978,14 +1093,20 @@ mod mix_info {
 }
 mod batch4 {
     use spyres_chem::NuclideCatalog;
-    use spyres_const::{MixingType, M_SUN, STANDARD_CGRAV};
+    use spyres_const::{
+        MixingType, L_SUN, M_SUN, R_SUN, SECYER, STANDARD_CGRAV,
+    };
     use spyres_star::evolve::termination::{
         do_check_limits, LimitCheckOutcome,
     };
     use spyres_star::inlist::runner::DefaultStarExtras;
     use spyres_star::rotation::unwired::compute_j_fluxes_and_extra_jdot;
+    use spyres_star::winds::winds::{
+        eval_dutch_wind, eval_vink_wind, DutchLowTScheme,
+    };
     use spyres_star::{
-        do_set_mdot, update_rotation_mixing_info, StarControls,
+        do_set_mdot, eval_rlo_wind, eval_super_eddington_wind,
+        set_rotation_mixing_info, update_rotation_mixing_info, StarControls,
         StarJobControls, StarModel,
     };
 
@@ -1114,8 +1235,41 @@ mod batch4 {
                 m.d_mix[k] = d_nr;
             }
 
+            let mut m_rot_info = m.clone();
             let d_mix_rot = update_rotation_mixing_info(&mut m)
                 .expect("update_rotation_mixing_info");
+            set_rotation_mixing_info(&mut m_rot_info)
+                .expect("set_rotation_mixing_info");
+            for k in 0..NZ {
+                assert_eq!(
+                    m_rot_info.aux.rotmix.d_dsi[k].to_bits(),
+                    m.aux.rotmix.d_dsi[k].to_bits()
+                );
+                assert_eq!(
+                    m_rot_info.aux.rotmix.d_sh[k].to_bits(),
+                    m.aux.rotmix.d_sh[k].to_bits()
+                );
+                assert_eq!(
+                    m_rot_info.aux.rotmix.d_ssi[k].to_bits(),
+                    m.aux.rotmix.d_ssi[k].to_bits()
+                );
+                assert_eq!(
+                    m_rot_info.aux.rotmix.d_es[k].to_bits(),
+                    m.aux.rotmix.d_es[k].to_bits()
+                );
+                assert_eq!(
+                    m_rot_info.aux.rotmix.d_gsf[k].to_bits(),
+                    m.aux.rotmix.d_gsf[k].to_bits()
+                );
+                assert_eq!(
+                    m_rot_info.aux.rotmix.d_st[k].to_bits(),
+                    m.aux.rotmix.d_st[k].to_bits()
+                );
+                assert_eq!(
+                    m_rot_info.aux.rotmix.nu_st[k].to_bits(),
+                    m.aux.rotmix.nu_st[k].to_bits()
+                );
+            }
 
             for k in 0..NZ {
                 let kf = k + 1;
@@ -1293,6 +1447,32 @@ mod batch4 {
 
             let mdot = do_set_mdot(&mut m).expect("do_set_mdot");
             o.expect(&case, "mstar_dot", mdot);
+
+            let sedd = eval_super_eddington_wind(&m, lp, mp, rp, 1.0e9 * L_SUN);
+            assert_eq!(sedd.to_bits(), 0.0_f64.to_bits());
+            let mut xfer = 1.0;
+            let rlo = eval_rlo_wind(&m, lp / L_SUN, rp / R_SUN, tp, &mut xfer);
+            assert_eq!(rlo.to_bits(), 0.0_f64.to_bits());
+            if is_hot {
+                let z_surf = 1.0 - (0.70_f64 + 0.28_f64);
+                let vink_w = eval_vink_wind(lp, mp, tp, z_surf, 0.8);
+                let dutch_w = eval_dutch_wind(
+                    lp,
+                    mp,
+                    rp,
+                    tp,
+                    0.70,
+                    0.28,
+                    z_surf,
+                    DutchLowTScheme::DeJager,
+                    0.8,
+                );
+                assert_eq!(dutch_w.to_bits(), vink_w.to_bits());
+                assert_eq!(
+                    (-(dutch_w * M_SUN / SECYER)).to_bits(),
+                    mdot.to_bits()
+                );
+            }
         }
     }
 
@@ -1395,6 +1575,7 @@ mod batch4 {
 mod timestep {
     use spyres_chem::NUM_CATEGORIES;
     use spyres_const::MixingType;
+    use spyres_star::evolve::timestep::{eval_varcontrol, filter_limit};
     use spyres_star::io::report::PhotosphereInfo;
     use spyres_star::state::aux_hooks::ResultReason;
     use spyres_star::{
@@ -1415,7 +1596,32 @@ mod timestep {
     pub(crate) fn run(o: &Oracle) {
         for case in o.cases_with_prefix("ts_") {
             let mut m = build_ts_model(o, &case);
+            let vc_direct = eval_varcontrol(&m).expect("eval_varcontrol");
+            let vc_target = spyres_autodiff::f_max_mesa(
+                m.controls.varcontrol_target,
+                1.0e-99,
+            );
             let (act, rep) = timestep_controller(&mut m);
+            if case == "ts_vc_first_order" {
+                assert_eq!(
+                    (vc_direct / vc_target).to_bits(),
+                    m.dt_limit_ratio.to_bits()
+                );
+            } else if case == "ts_vc_h211" {
+                let lim1 = filter_limit(1.0 / m.dt_limit_ratio);
+                let lim_prev = filter_limit(1.0 / m.dt_limit_ratio_old);
+                let dt_next_direct = m.dt
+                    * filter_limit(
+                        spyres_math::pow(lim1, 0.25)
+                            * spyres_math::pow(lim_prev, 0.25)
+                            * spyres_math::pow(m.dt / m.dt_old, -0.25),
+                    );
+                let max_dt = m.controls.ts_stop.max_timestep_factor * m.dt;
+                let dt_next_clamped =
+                    spyres_autodiff::f_min_mesa(dt_next_direct, max_dt);
+                assert!(dt_next_direct > max_dt);
+                assert_eq!(dt_next_clamped.to_bits(), m.dt_next.to_bits());
+            }
             let act_code = match act {
                 TimestepAction::KeepGoing => 0,
                 TimestepAction::Retry(_) => 2,
@@ -1875,9 +2081,12 @@ mod timestep {
 }
 
 use oracle::Oracle;
+use spyres_const::{ONE_THIRD, TWO_THIRDS};
 use spyres_star::hydro::rotation::{
-    eval_fp_ft, eval_i_rot_dual, roche_a, roche_c, set_i_rot,
-    set_i_rot_from_omega_and_j_rot, use_xh_to_update_i_rot,
+    eval_fp_ft, eval_i_rot_dual, get1_am_sig, re_from_rpsi_factor, roche_a,
+    roche_c, roche_sigmoid, rpsi_from_re_factor, set1_i_rot, set_i_rot,
+    set_i_rot_from_omega_and_j_rot, set_j_rot, set_omega,
+    update1_i_rot_from_xh, use_xh_to_update_i_rot,
     use_xh_to_update_i_rot_and_j_rot, w_div_w_roche_jrot, w_div_w_roche_omega,
 };
 use spyres_star::{
@@ -1917,6 +2126,7 @@ fn hydro_rotation_roche_fits_match_mesa() {
 #[test]
 fn hydro_rotation_w_div_w_roche_matches_mesa() {
     let o = Oracle::load();
+    let mut saw_sigmoid = false;
     for case in o.cases_with_prefix("hr_wroche_") {
         let rpsi = o.input(&case, "rpsi");
         let mphi = o.input(&case, "mphi");
@@ -1926,17 +2136,39 @@ fn hydro_rotation_w_div_w_roche_matches_mesa() {
         let flag = o.input_bool(&case, "w_div_wc_flag");
         let omega = o.input(&case, "omega");
         let jrot = o.input(&case, "jrot");
-        o.expect(
-            &case,
-            "w_from_omega",
-            w_div_w_roche_omega(rpsi, mphi, omega, cgrav, max_w, max_w2, flag),
-        );
+        let w_om =
+            w_div_w_roche_omega(rpsi, mphi, omega, cgrav, max_w, max_w2, flag);
+        o.expect(&case, "w_from_omega", w_om);
         o.expect(
             &case,
             "w_from_jrot",
             w_div_w_roche_jrot(rpsi, mphi, jrot, cgrav, max_w, max_w2, flag),
         );
+        let rpsi_lim1 = spyres_math::pow(max_w, TWO_THIRDS)
+            * rpsi_from_re_factor(
+                spyres_math::pow2(max_w),
+                spyres_math::pow4(max_w),
+                spyres_math::pow6(max_w),
+            );
+        let rpsi_lim2 = spyres_math::pow(max_w2, TWO_THIRDS)
+            * rpsi_from_re_factor(
+                spyres_math::pow2(max_w2),
+                spyres_math::pow4(max_w2),
+                spyres_math::pow6(max_w2),
+            );
+        let dimless_rpsi = rpsi * spyres_math::pow(omega.abs(), TWO_THIRDS)
+            / spyres_math::pow(cgrav * mphi, ONE_THIRD);
+        if flag && dimless_rpsi.abs() > rpsi_lim1 {
+            let capped =
+                roche_sigmoid(dimless_rpsi.abs(), rpsi_lim1, rpsi_lim2);
+            assert!(capped >= rpsi_lim1 && capped <= rpsi_lim2);
+            saw_sigmoid = true;
+        }
     }
+    assert!(
+        saw_sigmoid,
+        "expected at least one sigmoid-capped hr_wroche case"
+    );
     o.finish("hr_wroche_");
 }
 
@@ -2020,6 +2252,15 @@ fn expect_rotation_state(o: &Oracle, case: &str, m: &StarModel, with_fp: bool) {
             );
             let (fp, ft, r_polar, r_equatorial) =
                 eval_fp_ft(m.r[k], m.aux.w_div_wc[k]);
+            let w = m.aux.w_div_wc[k];
+            let r_eq_direct = (m.r[k]
+                * re_from_rpsi_factor(
+                    spyres_math::pow2(w),
+                    spyres_math::pow4(w),
+                    spyres_math::pow6(w),
+                ))
+            .max(m.r[k]);
+            assert_eq!(r_eq_direct.to_bits(), r_equatorial.to_bits());
             assert_eq!(
                 fp.to_bits(),
                 m.aux.fp_rot[k].to_bits(),
@@ -2042,8 +2283,16 @@ fn hydro_rotation_set_rotation_info_matches_mesa() {
     for case in o.cases_with_prefix("hr_rotinfo_") {
         let mut m = rotation_model(&o, &case);
         let skip = case == "hr_rotinfo_skipw";
+        let mut m_direct = m.clone();
         set_rotation_info(&mut m, skip);
         expect_rotation_state(&o, &case, &m, true);
+
+        set_i_rot(&mut m_direct, skip);
+        set_omega(&mut m_direct);
+        let r0 = m_direct.r[0];
+        set1_i_rot(&mut m_direct, 0, r0);
+        assert_eq!(m_direct.aux.i_rot[0].to_bits(), m.aux.i_rot[0].to_bits());
+        assert_eq!(m_direct.omega[0].to_bits(), m.omega[0].to_bits());
     }
     o.finish("hr_rotinfo_");
 }
@@ -2069,6 +2318,15 @@ fn hydro_rotation_use_xh_to_update_i_rot_matches_mesa() {
             use_xh_to_update_i_rot(&mut m);
         }
         expect_rotation_state(&o, &case, &m, false);
+
+        let mut m_up = m.clone();
+        update1_i_rot_from_xh(&mut m_up, 0);
+        assert_eq!(m_up.aux.i_rot[0].to_bits(), m.aux.i_rot[0].to_bits());
+        if case.starts_with("hr_xh_irot_jrot_") {
+            let mut m_j = m.clone();
+            set_j_rot(&mut m_j);
+            assert_eq!(m_j.j_rot[0].to_bits(), m.j_rot[0].to_bits());
+        }
     }
     o.finish("hr_xh_irot_");
 }
@@ -2110,7 +2368,11 @@ fn hydro_rotation_get_rotation_sigmas_matches_mesa() {
         // MESA `get_rotation_sigmas(s, 1, nz, dt, ierr)`: 1-based inclusive
         // `1..nz` is the 0-based half-open `0..nz`.
         get_rotation_sigmas(&mut m, 0, HR_NZ, dt);
+        let am_nu_j = m.aux.am_nu_j.clone();
+        let mut direct_sig_j = vec![0.0_f64; HR_NZ];
+        get1_am_sig(&m, 0, HR_NZ, &am_nu_j, &mut direct_sig_j, dt);
         for k in 0..HR_NZ {
+            assert_eq!(direct_sig_j[k].to_bits(), m.aux.am_sig_j[k].to_bits());
             let kf = k + 1;
             o.expect(&case, &format!("am_sig_j{kf}"), m.aux.am_sig_j[k]);
             o.expect(
@@ -2198,172 +2460,4 @@ fn check_limits_matches_mesa() {
     let o = Oracle::load();
     batch4::run_check_limits(&o);
     o.finish("cl_");
-}
-
-#[test]
-fn pub_subroutine_targets_match_oracle_state() {
-    use spyres_const::{MixingType, L_SUN, M_SUN, R_SUN, STANDARD_CGRAV};
-    use spyres_star::diffusion::procs::{
-        fix_negative_masses, fix_single_point_extremes,
-        fix_species_conservation,
-    };
-    use spyres_star::evolve::timestep::{eval_varcontrol, filter_limit};
-    use spyres_star::hydro::rotation::{
-        get1_am_sig, re_from_rpsi_factor, roche_sigmoid, rpsi_from_re_factor,
-        set1_i_rot, set_j_rot, set_omega, update1_i_rot_from_xh,
-    };
-    use spyres_star::hydro::vars::switch_to_radiative;
-    use spyres_star::io::report::eval_surf_avg_rotation_info;
-    use spyres_star::mix::mix_info::{
-        close_convection_gaps, close_semiconvection_gaps,
-        close_thermohaline_gaps, do_mix_envelope, set_cz_bdy_mass,
-        set_cz_boundary_info,
-    };
-    use spyres_star::winds::winds::{
-        eval_dutch_wind, eval_vink_wind, DutchLowTScheme,
-    };
-    use spyres_star::{
-        eval_rlo_wind, eval_super_eddington_wind, set_rotation_mixing_info,
-    };
-
-    // hydro_rotation direct subroutine targets
-    let (_, _, r_pol, r_eq) = eval_fp_ft(1.0e11, 0.5);
-    assert_eq!(
-        (1.0e11 * re_from_rpsi_factor(0.25, 0.0625, 0.015625)).to_bits(),
-        r_eq.to_bits()
-    );
-    assert!(rpsi_from_re_factor(0.25, 0.0625, 0.015625) < 1.0 && r_pol < r_eq);
-    assert!(roche_sigmoid(0.92, 0.89, 0.90) <= 0.90);
-
-    let mut m = StarModel::new(
-        4,
-        vec![2, 7],
-        StarJobControls::default(),
-        StarControls::default(),
-    );
-    for k in 0..4 {
-        let rf = 4.0e10 * (4 - k) as f64;
-        m.r[k] = rf;
-        m.ln_r[k] = spyres_math::log(rf);
-        m.dm[k] = 0.25 * M_SUN;
-        m.dq[k] = 0.25;
-        m.m[k] = M_SUN * (1.0 - 0.25 * k as f64);
-        m.cgrav[k] = STANDARD_CGRAV;
-        m.peos[k] = 1.0e15;
-        m.rho[k] = 0.1;
-        m.grav[k] = 1.0e4;
-        m.t[k] = 1.0e7;
-        m.ln_t[k] = spyres_math::log(m.t[k]);
-        m.lnd[k] = spyres_math::log(m.rho[k]);
-        m.omega[k] = 1.0e-4;
-        m.j_rot[k] = 1.0e17;
-        m.aux.i_rot[k] = 1.0e21;
-        m.tau[k] = (k + 1) as f64;
-        m.d_mix[k] = 1.0e10;
-        m.aux.mixing.cdc[k] = 1.0e50;
-        m.aux.mixing.mlt_mixing_type[k] = MixingType::ConvectiveMixing;
-        m.mixing_type[k] = MixingType::ConvectiveMixing;
-        m.aux.mixing.grada_face[k] = 0.25;
-        m.aux.eps_nuc_categories.push([0.0; 24]);
-    }
-    let r0 = m.r[0];
-    set1_i_rot(&mut m, 0, r0);
-    update1_i_rot_from_xh(&mut m, 1);
-    set_j_rot(&mut m);
-    set_omega(&mut m);
-    assert!(m.omega[0].is_finite() && m.j_rot[1].is_finite());
-    let mut sig = vec![0.0; 4];
-    get1_am_sig(&m, 0, 3, &[1.0e12; 4], &mut sig, 1.0e10);
-    assert_eq!(sig.len(), 4);
-    let _ = eval_surf_avg_rotation_info(&m);
-
-    // mix_info & hydro::vars subroutine targets
-    close_convection_gaps(&mut m);
-    close_thermohaline_gaps(&mut m);
-    close_semiconvection_gaps(&mut m);
-    do_mix_envelope(&mut m);
-    set_cz_boundary_info(&mut m).expect("set_cz_boundary_info");
-    set_cz_bdy_mass(&mut m);
-    switch_to_radiative(&mut m, 0);
-
-    // diffusion_procs subroutine targets
-    let cell_dm = [1.0, 1.0, 1.0, 1.0];
-    let mut mass = [0.7, 0.3, 0.7, 0.3, 0.7, 0.3, 0.7, 0.3];
-    let mut sum_mass = [1.0; 4];
-    fix_negative_masses(2, 0, 3, &cell_dm, &mut mass)
-        .expect("fix_negative_masses");
-    fix_single_point_extremes(
-        2,
-        0,
-        3,
-        100.0,
-        &[15.0; 4],
-        &mut sum_mass,
-        &mut mass,
-    )
-    .expect("fix_single_point_extremes");
-    fix_species_conservation(
-        2,
-        0,
-        3,
-        4.0,
-        &[0.7, 0.3],
-        1.0e-4,
-        1.0e-4,
-        &mut mass,
-        &mut sum_mass,
-    )
-    .expect("fix_species_conservation");
-
-    // rotation_mix_info target
-    m.controls.rotation_flag = true;
-    m.aux.smoothed_brunt_b = vec![1.0e-3; 4];
-    m.aux.rotmix.grad_density = vec![0.55; 4];
-    m.aux.rotmix.grad_temperature = vec![0.25; 4];
-    m.rmid = m.r.clone();
-    m.lum = vec![1.0e34; 4];
-    m.csound = vec![1.0e7; 4];
-    m.cp = vec![2.5e8; 4];
-    m.cv = vec![1.5e8; 4];
-    m.chi_rho = vec![1.0; 4];
-    m.chi_t = vec![1.0; 4];
-    m.abar = vec![2.0; 4];
-    m.zbar = vec![1.5; 4];
-    m.opacity = vec![0.35; 4];
-    m.gamma1 = vec![5.0 / 3.0; 4];
-    set_rotation_mixing_info(&mut m).expect("set_rotation_mixing_info");
-
-    // timestep & winds subroutine targets
-    m.ln_t_old = m.ln_t.clone();
-    m.lnd_old = m.lnd.clone();
-    m.ln_r_old = m.ln_r.clone();
-    m.dq_old = m.dq.clone();
-    assert!(eval_varcontrol(&m).expect("eval_varcontrol").is_finite());
-    assert_eq!(filter_limit(1.0).to_bits(), 1.0_f64.to_bits());
-
-    let wv = eval_vink_wind(5.0e4 * L_SUN, 15.0 * M_SUN, 3.0e4, 0.02, 0.8);
-    let wd = eval_dutch_wind(
-        5.0e4 * L_SUN,
-        15.0 * M_SUN,
-        10.0 * R_SUN,
-        3.0e4,
-        0.70,
-        0.28,
-        0.02,
-        DutchLowTScheme::DeJager,
-        0.8,
-    );
-    assert_eq!(wv.to_bits(), wd.to_bits());
-    let mut xfer = 1.0;
-    assert_eq!(eval_rlo_wind(&m, 5.0e4, 10.0, 3.0e4, &mut xfer), 0.0);
-    assert_eq!(
-        eval_super_eddington_wind(
-            &m,
-            5.0e4 * L_SUN,
-            15.0 * M_SUN,
-            10.0 * R_SUN,
-            1.0e9 * L_SUN,
-        ),
-        0.0
-    );
 }

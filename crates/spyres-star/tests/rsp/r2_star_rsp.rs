@@ -57,10 +57,10 @@ pub(crate) fn fi(name: &str, i: usize) -> String {
 }
 
 impl Oracle {
-    fn load() -> Self {
+    pub(crate) fn load_from(tsv: &str) -> Self {
         let mut rows = Vec::new();
         let mut index = HashMap::new();
-        for raw in ORACLE_TSV.lines() {
+        for raw in tsv.lines() {
             if raw.is_empty()
                 || raw.starts_with('#')
                 || raw.starts_with("case_id")
@@ -110,6 +110,10 @@ impl Oracle {
             consumed,
             failures: Vec::new(),
         }
+    }
+
+    fn load() -> Self {
+        Self::load_from(ORACLE_TSV)
     }
 
     /// Case ids starting with `prefix`, in order of first appearance.
@@ -170,19 +174,29 @@ impl Oracle {
         )
     }
 
-    /// Compare a real `out` row bit for bit.
-    pub(crate) fn check(&mut self, case: &str, field: &str, got: f64) {
+    /// Compare a bit pattern with a real `out` row bit for bit.
+    pub(crate) fn check_bits(
+        &mut self,
+        case: &str,
+        field: &str,
+        got_bits: u64,
+    ) {
         let idx = self.take(case, "out", field);
         let want = self.rows[idx]
             .bits
             .unwrap_or_else(|| panic!("{case} {field} is not a real"));
-        if got.to_bits() != want {
+        if got_bits != want {
             self.failures.push(format!(
-                "{case} {field}: got {got:e} ({:#018x}) want {:e} ({want:#018x})",
-                got.to_bits(),
+                "{case} {field}: got {:e} ({got_bits:#018x}) want {:e} ({want:#018x})",
+                f64::from_bits(got_bits),
                 f64::from_bits(want)
             ));
         }
+    }
+
+    /// Compare a real `out` row bit for bit.
+    pub(crate) fn check(&mut self, case: &str, field: &str, got: f64) {
+        self.check_bits(case, field, got.to_bits());
     }
 
     /// Compare an integer `out` row.
@@ -212,14 +226,7 @@ impl Oracle {
         }
     }
 
-    fn finish(self) {
-        let unconsumed: Vec<String> = self
-            .rows
-            .iter()
-            .zip(&self.consumed)
-            .filter(|(_, c)| !**c)
-            .map(|(r, _)| format!("{} {} {}", r.case, r.role, r.field))
-            .collect();
+    fn assert_no_failures(&self) {
         let n_fail = self.failures.len();
         let mut report = String::new();
         for f in self.failures.iter().take(MAX_REPORTED_FAILURES) {
@@ -231,6 +238,21 @@ impl Oracle {
             "{n_fail} of {} oracle rows differ from MESA 26.4.1:\n{report}",
             self.rows.len()
         );
+    }
+
+    pub(crate) fn finish_slice(self) {
+        self.assert_no_failures();
+    }
+
+    fn finish(self) {
+        let unconsumed: Vec<String> = self
+            .rows
+            .iter()
+            .zip(&self.consumed)
+            .filter(|(_, c)| !**c)
+            .map(|(r, _)| format!("{} {} {}", r.case, r.role, r.field))
+            .collect();
+        self.assert_no_failures();
         assert!(
             unconsumed.is_empty(),
             "{} of {} oracle rows were not consumed, first: {:?}",

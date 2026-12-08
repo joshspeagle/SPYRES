@@ -24,8 +24,15 @@ use spyres_star::{get_or_load_net, StarControls, StarJobControls, StarModel};
 
 use super::{fk, Oracle};
 
-const _ORACLE_REF: &str =
-    "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv";
+const ORACLE_TSV: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/star_rsp_r2_oracles/",
+    "mesa_26_4_1_star_rsp_r2_oracles.tsv"
+));
+
+fn check_0ulp(o: &mut Oracle, case: &str, field: &str, got: f64) {
+    o.check_bits(case, field, got.to_bits());
+}
 
 fn p_fij(name: &str, i: usize, j: usize) -> String {
     format!("{name}({i},{j})")
@@ -280,7 +287,7 @@ fn check_pulse_case(
     o.check_int(cid, "nr", i64::try_from(nr).expect("nr"));
     o.check_int(cid, "nc", i64::try_from(nc).expect("nc"));
     for (ii, &val) in g.iter().enumerate() {
-        o.check(cid, &fk("g", ii + 1), val);
+        check_0ulp(o, cid, &fk("g", ii + 1), val);
     }
     for (jj, row) in p.iter().enumerate() {
         for (ii, &val) in row.iter().enumerate() {
@@ -383,4 +390,11 @@ pub(crate) fn run(o: &mut Oracle) {
         true,
     );
     check_pulse_case(o, "pulse_gr1d_nz1", &model, "gr1d", false, false, false);
+}
+
+#[test]
+fn pulse_r2_rows_match_mesa_26_4_1_at_zero_ulp() {
+    let mut o = Oracle::load_from(ORACLE_TSV);
+    run(&mut o);
+    o.finish_slice();
 }

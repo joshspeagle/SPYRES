@@ -19,8 +19,15 @@ use spyres_star::{StarControls, StarJobControls, StarModel};
 
 use super::{fi, fk, Oracle};
 
-const _ORACLE_REF: &str =
-    "benchmarks/fortran_mesa/star_rsp_r2_oracles/mesa_26_4_1_star_rsp_r2_oracles.tsv";
+const ORACLE_TSV: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../benchmarks/fortran_mesa/star_rsp_r2_oracles/",
+    "mesa_26_4_1_star_rsp_r2_oracles.tsv"
+));
+
+fn check_0ulp(o: &mut Oracle, case: &str, field: &str, got: f64) {
+    o.check_bits(case, field, got.to_bits());
+}
 
 fn run_fr_d_prad(o: &mut Oracle, c: &str) {
     let nzn = usize::try_from(o.input_int(c, "nzn")).expect("nzn");
@@ -73,7 +80,7 @@ fn run_fr_d_prad(o: &mut Oracle, c: &str) {
 
     for i in 0..=nzn {
         let out = calc_fr(&model, &dc, &wk, i);
-        o.check(c, &fi("Fr_00", i), out.fr_00);
+        check_0ulp(o, c, &fi("Fr_00", i), out.fr_00);
         o.check(c, &fi("dFr_dr_out", i), out.dfr_dr_out);
         o.check(c, &fi("dFr_dr_00", i), out.dfr_dr_00);
         o.check(c, &fi("dFr_dr_in", i), out.dfr_dr_in);
@@ -227,4 +234,11 @@ pub(crate) fn run(o: &mut Oracle) {
     for cid in o.case_ids("energy_teff_") {
         run_energy_teff_def(o, &cid);
     }
+}
+
+#[test]
+fn step_eqns_r2_rows_match_mesa_26_4_1_at_zero_ulp() {
+    let mut o = Oracle::load_from(ORACLE_TSV);
+    run(&mut o);
+    o.finish_slice();
 }

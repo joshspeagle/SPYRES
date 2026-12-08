@@ -331,7 +331,6 @@ routines = [
   "star/private/hydro_rotation.f90::set_j_rot",
   "star/private/hydro_rotation.f90::set_omega",
   "star/private/hydro_rotation.f90::set_rotation_info",
-  "star/private/hydro_rotation.f90::set_surf_avg_rotation_info",
   "star/private/hydro_rotation.f90::set_uniform_omega",
   "star/private/hydro_rotation.f90::sigmoid",
   "star/private/hydro_rotation.f90::update1_i_rot_from_xh",
