@@ -44,7 +44,7 @@ fn eval_bicub_prevalidated(
     } else {
         y_query
     };
-    let ev = spyres_interp2d::interp_evbicub_prevalidated_db(
+    let ev = spyres_interp2d::interp_evbicub_db(
         xq, yq, x_grid, y_grid, true, true, coeffs,
     )
     .expect("valid prevalidated uniform bicubic grid and finite query");
@@ -206,24 +206,30 @@ fn interp_evbicub_batch<'py>(
             "interp_evbicub_batch requires nx >= 4 and ny >= 4",
         ));
     }
-    let ilinx = spyres_interp2d::splinck_db(xs, 1.0e-3, "x")
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
-    let iliny = spyres_interp2d::splinck_db(ys, 1.0e-3, "y")
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let (ilinx, _) = spyres_interp2d::exact::bicub_db::splinck_db(
+        xs,
+        i32::try_from(xs.len())
+            .map_err(|_| PyValueError::new_err("x too long"))?,
+        1.0e-3,
+    );
+    let (iliny, _) = spyres_interp2d::exact::bicub_db::splinck_db(
+        ys,
+        i32::try_from(ys.len())
+            .map_err(|_| PyValueError::new_err("y too long"))?,
+        1.0e-3,
+    );
+    let (ilinx, iliny) = (ilinx == 1, iliny == 1);
     let coeffs = slice_to_coeffs4(cf)?;
     if coeffs.len() != xs.len().saturating_mul(ys.len()) {
         return Err(PyValueError::new_err(
             "coeffs_flat length must equal nx * ny * 4",
         ));
     }
-    if coeffs.iter().any(|c| c.iter().any(|&v| !v.is_finite())) {
-        return Err(PyValueError::new_err(
-            "coeffs_flat contains non-finite value",
-        ));
-    }
     for (&qx, &qy) in xq.iter().zip(yq) {
-        spyres_interp2d::herm2xy_prevalidated_db(qx, qy, xs, ys, ilinx, iliny)
-            .map_err(|e| PyValueError::new_err(e.to_string()))?;
+        spyres_interp2d::interp_evbicub_db(
+            qx, qy, xs, ys, ilinx, iliny, coeffs,
+        )
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
     }
     let (xqv, yqv, xsv, ysv, cfv) = (
         xq.to_vec(),
@@ -238,7 +244,7 @@ fn interp_evbicub_batch<'py>(
         })
     } else {
         eval_batch_2d(py, xqv.len(), parallel, 64, move |k| {
-            match spyres_interp2d::interp_evbicub_prevalidated_db(
+            match spyres_interp2d::interp_evbicub_db(
                 xqv[k], yqv[k], &xsv, &ysv, ilinx, iliny, &cfv,
             ) {
                 Ok(v) => {

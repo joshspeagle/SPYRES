@@ -62,6 +62,7 @@ pub fn zonfind(x: &[f32], nx: i32, zxget: f32, i: i32) -> i32 {
 /// `bcspeval` (`bicub_sg.f:37-150`): passes the literals `0, 0` for `i`, `j`
 /// of `bcspevxy` (`bicub_sg.f:142-143`), which assigns to them, so the call
 /// writes to a constant. Undefined upstream: explicit error.
+// Deferred bug #1409: literal 0, 0 passed for assigned indices.
 pub fn bcspeval() -> Result<i32, UndefinedUpstream> {
     Err(UndefinedUpstream(
         "bcspeval passes literal 0, 0 for the cell indices that bcspevxy          assigns (bicub_sg.f:142-143)",
@@ -1249,6 +1250,7 @@ pub fn fvbicub(
     ny: i32,
 ) {
     let mut v: i32 = 0;
+    // Deferred bug #1406: `z36th` is declared integer upstream (bicub_sg.f:978).
     let mut z36th: i32 = 0;
     let mut iadr: i32 = 0;
     let mut i: i32 = 0;

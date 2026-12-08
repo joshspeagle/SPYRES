@@ -307,15 +307,17 @@ def test_distinct_fixed_co_aesopus_and_kapcn_tables_no_aliasing() -> None:
     assert abs(float(co_a09[0]) - float(co_gn93[0])) > 1e-4
     assert abs(float(co_a09[0]) - float(co_gs98[0])) > 1e-4
 
-    # Verify AESOPUS across multiple Zref sets and (X, XC, XN, XO) slices
+    # Verify AESOPUS across multiple Zref sets and (X, XC, XN, XO) slices.
+    # Off-knot (log_rho=-8.43, log_t=3.53): exact interior knot (-8.5, 3.5)
+    # hits unset herm2xy_db hint (#1410; covered by kap_parity_1250.rs).
     aes_z008 = kap.kap_get_aesopus(
-        0.008, 0.60, 0.002, 0.001, 0.004, -8.5, 3.5, backend="rust"
+        0.008, 0.60, 0.002, 0.001, 0.004, -8.43, 3.53, backend="rust"
     )
     aes_z020 = kap.kap_get_aesopus(
-        0.020, 0.60, 0.005, 0.002, 0.009, -8.5, 3.5, backend="rust"
+        0.020, 0.60, 0.005, 0.002, 0.009, -8.43, 3.53, backend="rust"
     )
     aes_z040 = kap.kap_get_aesopus(
-        0.040, 0.75, 0.012, 0.004, 0.015, -8.5, 3.5, backend="rust"
+        0.040, 0.75, 0.012, 0.004, 0.015, -8.43, 3.53, backend="rust"
     )
     k020 = float(aes_z020[0])
     assert abs(float(aes_z008[0]) - k020) / k020 > 1e-2

@@ -449,11 +449,19 @@ fn test_scalar_profile_parsers_and_eos_modes() {
                 < 1.0e-13
         );
     }
+    // Upstream `store_rpar` (`star/private/relax.f90:1044-1063`) calls
+    // `interp_pm` -> `mk_pmquad` (`interp_1d/private/interp_1d_pm.f90:265-272`),
+    // which errors on `h(i) == 0` (duplicate knots) without checking sign flips.
+    assert!(RelaxScalarInterpolant::from_slices(
+        &[0.1, 0.5, 0.5],
+        &[1.0, 2.0, 3.0],
+    )
+    .is_err());
     assert!(RelaxScalarInterpolant::from_slices(
         &[0.1, 0.5, 0.2],
         &[1.0, 2.0, 3.0],
     )
-    .is_err());
+    .is_ok());
 }
 
 fn build_stepped_prems_1m_model() -> StarModel {

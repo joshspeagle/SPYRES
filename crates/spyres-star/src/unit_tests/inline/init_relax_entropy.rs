@@ -40,9 +40,16 @@ fn target_clamps_outside_knots_and_reproduces_knot_values() {
 }
 
 #[test]
-fn target_rejects_non_monotonic_knots() {
+fn target_rejects_duplicate_knots_matching_mesa_interp_pm() {
+    // Upstream `store_rpar` (`star/private/relax.f90:788-807`) passes `xq`
+    // directly to `interp_pm`, where `mk_pmquad` (`interp_1d_pm.f90:265-272`)
+    // rejects zero interval width `h(i) == 0` (`ierr = -1`) without checking
+    // sign reversals across distinct knots.
     assert!(
-        RelaxEntropyTarget::new(&[0.0, 1.0, 0.5], &[1.0, 2.0, 3.0]).is_err()
+        RelaxEntropyTarget::new(&[0.0, 0.5, 0.5], &[1.0, 2.0, 3.0]).is_err()
+    );
+    assert!(
+        RelaxEntropyTarget::new(&[0.0, 1.0, 0.5], &[1.0, 2.0, 3.0]).is_ok()
     );
 }
 

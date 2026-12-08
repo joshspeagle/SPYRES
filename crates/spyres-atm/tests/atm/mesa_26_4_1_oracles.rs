@@ -31,15 +31,16 @@ use spyres_atm::{
     eval_t_tau_varying, eval_table, eval_table_atm, eval_teff_g,
     get_t_tau_base, get_t_tau_id, get_table_alfa_beta, get_table_base,
     get_table_id, get_table_values, radiation_pressure, AtmEosCallbackResult,
-    AtmError, AtmKapCallbackResult, AtmTTauOpacity, ATM_DELTA_R, ATM_GRADR,
-    ATM_LND, ATM_LNP, ATM_LNT, ATM_TABLE_PHOTOSPHERE, ATM_TABLE_TAU_100,
-    ATM_TAU, ATM_T_TAU_EDDINGTON,
+    AtmError, AtmKapCallbackResult, AtmTTauOpacity, AtmTables, ATM_DELTA_R,
+    ATM_GRADR, ATM_LND, ATM_LNP, ATM_LNT, ATM_TABLE_PHOTOSPHERE,
+    ATM_TABLE_TAU_100, ATM_TAU, ATM_T_TAU_EDDINGTON,
 };
 use spyres_chem::NuclideCatalog;
 use spyres_const::{LN10, LSUN, MSUN, RSUN, STANDARD_CGRAV};
 use spyres_eos::{
     eos_pt_get_with_linear, EosConfig, HelmTable, I_ETA, I_LN_FREE_E,
 };
+use spyres_interp2d::exact::hint_matters;
 use spyres_kap::{kap_get, KapConfig, KapLowTOption};
 use spyres_math::{exp, log10, with_numerics_mode, NumericsMode};
 
@@ -239,8 +240,62 @@ fn test_atm_oracles_bundle_records_mesa_26_4_1_provenance_and_hygiene() {
     }
 }
 
-#[test]
-fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
+/// Whether `get_table_values(id, z, logg, teff)` evaluates a bicubic cell
+/// lookup that depends on the unset `herm2xy_db` hint (#1410): the (clipped)
+/// query equals an interior knot of a non-uniform axis of the table it hits
+/// (`bicub_db.f:2140,2160`). Axes and uniformity flags come from the loaded table.
+fn table_lookup_hits_unset_hint(id: i32, logg: f64, teff: f64) -> bool {
+    let ai = AtmTables::builtin().get_info(id).expect("table info");
+    let ng = i32::try_from(ai.ng).expect("ng fits");
+    let nt = i32::try_from(ai.nt).expect("nt fits");
+    hint_matters(&ai.logg_array, ng, logg, i32::from(ai.iling))
+        || hint_matters(&ai.teff_array, nt, teff, i32::from(ai.ilint))
+}
+
+/// The same for `eval_table(l, r, m, cgrav, id, z, _, teff)`, which forms
+/// `logg = log10(cgrav * m / r^2)` after its `L, R, M > 0` check.
+fn eval_table_hits_unset_hint(
+    l: f64,
+    r: f64,
+    m: f64,
+    cgrav: f64,
+    id: i32,
+    teff: f64,
+) -> bool {
+    if l <= 0.0 || r <= 0.0 || m <= 0.0 {
+        return false;
+    }
+    table_lookup_hits_unset_hint(id, log10(cgrav * m / (r * r)), teff)
+}
+
+/// Whether an oracle group queries an interior knot (see above); derived
+/// from the loaded table axes, never from a hand list.
+fn group_hits_interior_knot(section: &str, label: &str, v: [f64; 5]) -> bool {
+    match section {
+        "gtv" => table_lookup_hits_unset_hint(v[0].round() as i32, v[2], v[3]),
+        "table" => eval_table_hits_unset_hint(
+            v[0],
+            v[1],
+            v[2],
+            STANDARD_CGRAV,
+            get_table_id(label).expect("get_table_id"),
+            v[4],
+        ),
+        "table_blend" => eval_table_hits_unset_hint(
+            v[0],
+            v[1],
+            v[2],
+            STANDARD_CGRAV,
+            get_table_id("WD_tau_25").expect("get_table_id"),
+            atm_teff(v[0], v[1]),
+        ),
+        _ => false,
+    }
+}
+
+/// Checks the atm oracle rows whose queries do (`knot_rows`) or do not hit an
+/// interior knot, and asserts that the two partitions together are all 525 rows.
+fn check_atm_oracle_rows(knot_rows: bool) {
     let path = oracles_dir().join("mesa_26_4_1_atm_oracles.tsv");
     let text = fs::read_to_string(&path).expect("read atm oracle TSV");
 
@@ -273,15 +328,25 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
     }
     assert_eq!(row_count, 525, "expected 525 atm oracle rows");
     let mut consumed_rows = 0_usize;
+    let mut other_rows = 0_usize;
 
     with_numerics_mode(NumericsMode::Strict, || {
         for (key, outs) in &groups {
-            consumed_rows += outs.len();
             let v1 = f64::from_bits(key.in_bits[0]);
             let v2 = f64::from_bits(key.in_bits[1]);
             let v3 = f64::from_bits(key.in_bits[2]);
             let v4 = f64::from_bits(key.in_bits[3]);
             let v5 = f64::from_bits(key.in_bits[4]);
+            let is_knot = group_hits_interior_knot(
+                key.section.as_str(),
+                key.label.as_str(),
+                [v1, v2, v3, v4, v5],
+            );
+            if is_knot != knot_rows {
+                other_rows += outs.len();
+                continue;
+            }
+            consumed_rows += outs.len();
 
             match key.section.as_str() {
                 "t_tau_rel" => {
@@ -978,9 +1043,22 @@ fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
         }
     });
     assert_eq!(
-        consumed_rows, row_count,
-        "all 525 atm oracle rows must be consumed"
+        consumed_rows + other_rows,
+        row_count,
+        "the knot and non-knot partitions must cover all 525 atm oracle rows"
     );
+}
+
+#[test]
+fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode() {
+    check_atm_oracle_rows(false);
+}
+
+#[test]
+#[ignore = "#1410: MESA reads an unset hint at exact interior knots; result depends on stack residue (measured)"]
+fn test_all_525_mesa_26_4_1_atm_oracles_match_in_strict_mode_interior_knot_rows(
+) {
+    check_atm_oracle_rows(true);
 }
 
 #[test]
