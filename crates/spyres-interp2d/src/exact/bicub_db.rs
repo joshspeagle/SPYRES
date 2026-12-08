@@ -3648,15 +3648,12 @@ pub fn bcspline_db(
                         wk[(iawk + inxo + 1 - 1) as usize] = 0.0e0_f64; // L1045
                         wk[(iawk + inxo + 2 - 1) as usize] = 0.0e0_f64; // L1046
                         {
-                            let (lo_s1051, hi_s1051) =
-                                wk.split_at_mut((iawk - 1) as usize);
+                            // interp_2d/private/bicub_db.f:1051: ia5w = iawk + 4*inx > iawk.
+                            let (lo_s1051, hi_s1051) = wk
+                                [(iawk - 1) as usize..]
+                                .split_at_mut((ia5w - iawk) as usize);
                             v_spline_db(
-                                ibcxmin,
-                                ibcxmax,
-                                inx,
-                                x,
-                                &mut hi_s1051[..],
-                                &mut lo_s1051[(ia5w - 1) as usize..],
+                                ibcxmin, ibcxmax, inx, x, lo_s1051, hi_s1051,
                             ); // L1051
                         }
                         {
