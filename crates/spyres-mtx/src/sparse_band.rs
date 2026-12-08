@@ -97,7 +97,7 @@ fn compressed_to_band_impl(
     values: &[f64],
     is_row_major: bool,
 ) -> Result<(), MtxError> {
-    if n == 0 || ml + mu + 1 > n || ldab < ml + mu + 1 {
+    if n > 0 && ldab < ml + mu + 1 {
         return Err(MtxError::InvalidParameter("invalid band dimensions"));
     }
     if ab.len() < ldab * n
@@ -108,6 +108,9 @@ fn compressed_to_band_impl(
         return Err(MtxError::DimensionMismatch("buffer too small"));
     }
     ab[..(ldab * n)].fill(0.0);
+    if n == 0 {
+        return Ok(());
+    }
     let diag_row = ldab - 1 - ml;
     for outer in 0..n {
         let start = ptr[outer]
@@ -383,10 +386,7 @@ pub fn find_loc_in_sparse(
     let outer_0 = outer
         .checked_sub(base)
         .ok_or(MtxError::InvalidParameter("row/col index < base"))?;
-    let inner_0 = inner
-        .checked_sub(base)
-        .ok_or(MtxError::InvalidParameter("row/col index < base"))?;
-    if outer_0 >= n || inner_0 >= n {
+    if outer_0 >= n {
         return Err(MtxError::InvalidParameter("row/col index out of bounds"));
     }
     let start = ia[outer_0]
@@ -395,13 +395,23 @@ pub fn find_loc_in_sparse(
     let end = ia[outer_0 + 1]
         .checked_sub(base)
         .ok_or(MtxError::InvalidParameter("ia pointer < base"))?;
-    if end > nz || start > end {
+    if start > end {
+        // Upstream `do k = ia(outer), ia(outer+1)-1` (`mtx_formats.dek:251,297,321`)
+        // runs 0 iterations when start > end without touching `ja`.
+        return Ok(None);
+    }
+    if end > nz {
         return Err(MtxError::InvalidParameter("ia pointer out of bounds"));
     }
     if let Some(h) = hint {
-        if let Some(next_0) = h.checked_add(1).map(|v| v.saturating_sub(base)) {
-            if next_0 >= start && next_0 < end && ja[next_0] == inner {
-                return Ok(Some(next_0 + base));
+        // Upstream checks `if (hint > 0)` (`mtx_formats.dek:243,289,313`).
+        if h > 0 {
+            if let Some(next_0) =
+                h.checked_add(1).map(|v| v.saturating_sub(base))
+            {
+                if next_0 >= start && next_0 < end && ja[next_0] == inner {
+                    return Ok(Some(next_0 + base));
+                }
             }
         }
     }
