@@ -57,6 +57,45 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-turb/tests/turb/turb_r2_oracle.rs"
+language = "rust"
+module = "turb"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/turb_r2_oracles/mesa_26_4_1_turb_r2_oracles.tsv (#1556)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/turb_r2_oracles/mesa_26_4_1_turb_r2_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/turb_r2_oracles.toml"
+precision = "exact"
+routines = [
+  "turb/private/mlt.f90::calc_MLT",
+  "turb/private/semiconvection.f90::calc_semiconvection",
+  "turb/private/tdc.f90::bracket_plus_Newton_search",
+  "turb/private/tdc.f90::get_TDC_solution",
+  "turb/private/tdc_support.f90::Af_bisection_search",
+  "turb/private/tdc_support.f90::Q_bisection_search",
+  "turb/private/tdc_support.f90::compute_Q",
+  "turb/private/tdc_support.f90::convert",
+  "turb/private/tdc_support.f90::dQdZ_bisection_search",
+  "turb/private/tdc_support.f90::eval_Af",
+  "turb/private/tdc_support.f90::eval_xis",
+  "turb/private/tdc_support.f90::flux_limiter_function",
+  "turb/private/tdc_support.f90::safe_tanh",
+  "turb/private/tdc_support.f90::set_Y",
+  "turb/private/tdc_support.f90::unconvert",
+  "turb/private/thermohaline.f90::NR",
+  "turb/private/thermohaline.f90::analytical_estimate_th",
+  "turb/private/thermohaline.f90::get_D_thermohaline",
+  "turb/private/thermohaline.f90::get_diff_coeffs",
+  "turb/private/thermohaline.f90::numu",
+  "turb/private/thermohaline.f90::thermohaline_rhs",
+  "turb/public/turb.f90::set_MLT",
+  "turb/public/turb.f90::set_TDC",
+  "turb/public/turb.f90::set_semiconvection",
+  "turb/public/turb.f90::set_thermohaline",
+]
+
+[[tests]]
 path = "tests/physics/test_turb.py"
 language = "python"
 module = "turb"

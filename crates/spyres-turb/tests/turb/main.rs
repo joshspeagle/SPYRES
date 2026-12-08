@@ -9,3 +9,4 @@ mod turb_161;
 mod turb_autodiff_and_mixing;
 mod turb_core;
 mod turb_module_hex;
+mod turb_r2_oracle;

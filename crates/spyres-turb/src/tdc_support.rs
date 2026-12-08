@@ -241,11 +241,9 @@ pub fn flux_limiter_function<T: TurbScalar>(x: T) -> T {
     } else if x.val() >= X1 {
         T::from_f64(1.0)
     } else {
-        let s = (x - T::from_f64(X0)).div_real(X1 - X0);
-        let p = s.pow3()
-            * (T::from_f64(10.0)
-                + s * (T::from_f64(-15.0) + T::from_f64(6.0) * s));
-        x + (T::from_f64(1.0) - x) * p
+        let s = x.sub_real(X0).div_real(X1 - X0);
+        let p = s.pow3() * (s * s.real_mul(6.0).real_add(-15.0)).real_add(10.0);
+        x + x.real_sub(1.0) * p
     }
 }
 
@@ -266,9 +264,9 @@ pub fn eval_xis<T: TurbScalar>(info: &TdcInfo<T>, y: T) -> (T, T, T) {
             None => (info.cp * info.t).div_ad(info.h),
         };
         let x = (cp_t_div_h
-            * T::from_f64(info.mixing_length_alpha)
-            * T::from_f64(info.tdc_alpha_s)
-            * T::from_f64(X_ALFAS)
+            .mul_real(info.mixing_length_alpha)
+            .mul_real(info.tdc_alpha_s)
+            .mul_real(X_ALFAS)
             * y)
             .div_real(SQRT_2_DIV_3);
         let fl = flux_limiter_function(x);
@@ -279,12 +277,11 @@ pub fn eval_xis<T: TurbScalar>(info: &TdcInfo<T>, y: T) -> (T, T, T) {
 
     let s0_pref = match star {
         Some(st) => st.s0_pref,
-        None => {
-            (T::from_f64(info.tdc_alpha_s * X_ALFAS * info.mixing_length_alpha)
-                * info.cp
-                * info.t)
-                .div_ad(info.hp)
-        }
+        None => (info
+            .cp
+            .real_mul(info.tdc_alpha_s * X_ALFAS * info.mixing_length_alpha)
+            * info.t)
+            .div_ad(info.hp),
     } * info.grada;
     let s0 = if info.use_tdc_enthalpy_flux_limiter {
         s0_pref * (scale * y) + info.eq_div_w
@@ -296,17 +293,15 @@ pub fn eval_xis<T: TurbScalar>(info: &TdcInfo<T>, y: T) -> (T, T, T) {
         (st.d0, st.dr0)
     } else {
         // Upstream divides by the product `mixing_length_alpha*Hp`.
-        let alpha_hp = T::from_f64(info.mixing_length_alpha) * info.hp;
-        let d0 = T::from_f64(info.tdc_alpha_d * X_CEDE).div_ad(alpha_hp);
-        let gammar_div_alfa =
-            T::from_f64(info.tdc_alpha_r * x_gammar).div_ad(alpha_hp);
-        let dr0 = (T::from_f64(4.0 * BOLTZ_SIGMA)
-            * gammar_div_alfa.pow2()
+        let alpha_hp = info.hp.real_mul(info.mixing_length_alpha);
+        let d0 = alpha_hp.real_div(info.tdc_alpha_d * X_CEDE);
+        let gammar_div_alfa = alpha_hp.real_div(info.tdc_alpha_r * x_gammar);
+        let dr0 = (gammar_div_alfa.pow2().real_mul(4.0 * BOLTZ_SIGMA)
             * info.t.pow3())
         .div_ad(info.rho.pow2() * info.cp * info.kap);
         (d0, dr0)
     };
-    let pt0 = T::from_f64(info.tdc_alpha_pt * X_ALFAP) * info.rho;
+    let pt0 = info.rho.real_mul(info.tdc_alpha_pt * X_ALFAP);
     let dv_dt = info.dv.div_real(info.dt);
 
     (s0, -(dr0 + pt0 * dv_dt), -d0)
@@ -317,13 +312,13 @@ pub fn eval_xis<T: TurbScalar>(info: &TdcInfo<T>, y: T) -> (T, T, T) {
 /// `tdc_support.f90`).
 #[must_use]
 pub fn eval_af<T: TurbScalar>(dt: f64, a0: T, xi0: T, xi1: T, xi2: T) -> T {
-    let j2 = xi1.pow2() - T::from_f64(4.0) * xi0 * xi2;
+    let j2 = xi1.pow2() - xi0.real_mul(4.0) * xi2;
     if j2.val() > 0.0 {
         let j = j2.abs().sqrt();
-        let jt4 = T::from_f64(0.25 * dt) * j;
+        let jt4 = j.real_mul(0.25 * dt);
         let th = safe_tanh(jt4);
-        let num = th * (T::from_f64(2.0) * xi0 + a0 * xi1) + a0 * j;
-        let den = th * (xi1 + T::from_f64(2.0) * a0 * xi2) - j;
+        let num = th * (xi0.real_mul(2.0) + a0 * xi1) + a0 * j;
+        let den = th * (xi1 + a0.real_mul(2.0) * xi2) - j;
         let af = num.div_ad(den);
         if af.val() < 0.0 {
             -af
@@ -332,21 +327,21 @@ pub fn eval_af<T: TurbScalar>(dt: f64, a0: T, xi0: T, xi1: T, xi2: T) -> T {
         }
     } else if j2.val() < 0.0 {
         let j = j2.abs().sqrt();
-        let jt4 = T::from_f64(0.25 * dt) * j;
-        let y_for_atan = xi1 + T::from_f64(2.0) * a0 * xi2;
+        let jt4 = j.real_mul(0.25 * dt);
+        let y_for_atan = xi1 + a0.real_mul(2.0) * xi2;
         let atan_y = y_for_atan.div_ad(j).atan();
         let mut root = xi1.div_ad(j).atan() - atan_y;
         if root.val() > PI {
-            root = root - T::from_f64(PI);
+            root = root.sub_real(PI);
         } else if root.val() < -PI {
-            root = root + T::from_f64(2.0 * PI);
+            root = root.add_real(2.0 * PI);
         } else if root.val() < 0.0 {
-            root = root + T::from_f64(PI);
+            root = root.add_real(PI);
         }
 
         if jt4.val() < root.val() {
             let num = -xi1 + j * (jt4 + atan_y).tan();
-            let den = T::from_f64(2.0) * xi2;
+            let den = xi2.real_mul(2.0);
             num.div_ad(den)
         } else {
             T::from_f64(0.0)
@@ -362,7 +357,7 @@ pub fn eval_af<T: TurbScalar>(dt: f64, a0: T, xi0: T, xi1: T, xi2: T) -> T {
 #[must_use]
 pub fn compute_q<T: TurbScalar>(info: &TdcInfo<T>, y: T) -> (T, T) {
     let y_env = if y.val() > 0.0 && info.include_mlt_corr_to_tdc {
-        y * info.gamma.div_ad(T::from_f64(1.0) + info.gamma)
+        y * info.gamma.div_ad(info.gamma.real_add(1.0))
     } else {
         y
     };
