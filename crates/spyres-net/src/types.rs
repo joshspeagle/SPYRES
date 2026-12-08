@@ -122,8 +122,8 @@ pub enum ReaclibKind {
     GeneralTwoOne = 8,
     /// General $2 \leftrightarrow 2$ stoichiometric pair (`general_two_two_kind = 9`).
     GeneralTwoTwo = 9,
-    /// Unpaired or reverse partner reaction (`other_kind = 10`).
-    Other = 10,
+    /// Unpaired or reverse partner reaction (`other_kind = 0`).
+    Other = 0,
 }
 
 /// Broad nuclear reaction kind (`net_def.f90` lines 47-50).

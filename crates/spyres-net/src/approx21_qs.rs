@@ -460,8 +460,13 @@ pub(crate) fn try_get_qs_rfe56ec_with_tables(
     resolve_q_pair_by_name(g, rxn_name, reaction_qs, reaction_neu_qs)
 }
 
-pub(crate) fn get_qs_rfe56ec(
-    g: &NetGeneralInfo,
-) -> Result<(f64, f64), NetError> {
+/// Resolves `(Qtotal_rfe56ec, Qneu_rfe56ec)` from the standard global
+/// `std_reaction_Qs` / `std_reaction_neuQs` tables by upstream reaction
+/// identifier (`get_Qs_rfe56ec` in `net/private/net_eval.f90:513-552`).
+///
+/// # Errors
+/// Returns [`NetError::MissingReaction`] if the target EC/fake reaction cannot
+/// be found in [`RatesCatalog`].
+pub fn get_qs_rfe56ec(g: &NetGeneralInfo) -> Result<(f64, f64), NetError> {
     try_get_qs_rfe56ec_with_tables(g, &[], &[])
 }
