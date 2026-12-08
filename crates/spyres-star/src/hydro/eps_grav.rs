@@ -81,8 +81,8 @@ fn eval_eps_grav_composition_term(
     let d_e_with_xa_start_dlnt = eos_xa_start.d_dln_t[I_LN_E] * e_with_xa_start;
 
     // `star/private/micro.f90:499-500` and `star/private/eps_grav.f90:322-324`.
-    let de_drho_for_partials = model.eos_d_dlnd[k][I_LN_E] * e / rho;
-    let cv_for_partials = model.eos_d_dlnt[k][I_LN_E] * e / t;
+    let (de_drho_for_partials, cv_for_partials) =
+        crate::hydro::energy::resolved_e_partials(model, k, e);
     let mut de = e - e_with_xa_start;
     let mut d_de_dlnd = de_drho_for_partials * rho - d_e_with_xa_start_dlnd;
     let mut d_de_dlnt = cv_for_partials * t - d_e_with_xa_start_dlnt;

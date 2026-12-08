@@ -6,6 +6,7 @@
 mod hydro_parity_oracles;
 mod hydro_riem_152;
 mod hydro_solver;
+mod r2_star_solver;
 mod rti_shock_mod_load;
 mod set_u_flag;
 mod set_v_flag_579;

@@ -115,7 +115,7 @@ fn r_start(model: &StarModel, k: usize) -> f64 {
 }
 
 /// `wrap_r_m1` (`star/private/auto_diff_support.f90:911-920`).
-fn wrap_r_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn wrap_r_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
     let mut out = StarAdOrder1::ZERO;
     if k > 0 {
         out.val = model.r[k - 1];
@@ -125,7 +125,7 @@ fn wrap_r_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `wrap_r_00` (`star/private/auto_diff_support.f90:922-929`).
-fn wrap_r_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn wrap_r_00(model: &StarModel, k: usize) -> StarAdOrder1 {
     let mut out = StarAdOrder1::ZERO;
     out.val = model.r[k];
     out.d1[I_LNR_00] = model.r[k];
@@ -133,7 +133,7 @@ fn wrap_r_00(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `wrap_r_p1` (`star/private/auto_diff_support.f90:931-942`).
-fn wrap_r_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn wrap_r_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
     let mut out = StarAdOrder1::ZERO;
     if k + 1 < model.nz {
         out.val = model.r[k + 1];
@@ -144,13 +144,25 @@ fn wrap_r_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
     out
 }
 
-/// `wrap_v_00` for `v_flag` (`star/private/auto_diff_support.f90:1090-1101`).
-fn wrap_v_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+/// `wrap_v_00` (`star/private/auto_diff_support.f90:1090-1101`): returns
+/// `wrap_u_face_00` when `u_flag` is set, otherwise `v(k)`.
+pub fn wrap_v_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+    if model.controls.u_flag {
+        return model.aux.u_face_ad[k];
+    }
     StarAdOrder1::variable(model.v[k], I_V_00)
 }
 
-/// `wrap_v_m1` for `v_flag` (`star/private/auto_diff_support.f90:1075-1088`).
-fn wrap_v_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+/// `wrap_v_m1` (`star/private/auto_diff_support.f90:1075-1088`): returns
+/// `wrap_u_face_m1` when `u_flag` is set, otherwise `v(k - 1)`.
+pub fn wrap_v_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+    if model.controls.u_flag {
+        return if k > 0 {
+            model.aux.u_face_ad[k - 1].shift_m1()
+        } else {
+            StarAdOrder1::ZERO
+        };
+    }
     if k > 0 {
         StarAdOrder1::variable(model.v[k - 1], I_V_M1)
     } else {
@@ -158,8 +170,16 @@ fn wrap_v_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
     }
 }
 
-/// `wrap_v_p1` for `v_flag` (`star/private/auto_diff_support.f90:1103-1119`).
-fn wrap_v_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
+/// `wrap_v_p1` (`star/private/auto_diff_support.f90:1103-1119`): returns
+/// `wrap_u_face_p1` when `u_flag` is set, otherwise `v(k + 1)` or `v_center`.
+pub fn wrap_v_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
+    if model.controls.u_flag {
+        return if k + 1 < model.nz {
+            model.aux.u_face_ad[k + 1].shift_p1()
+        } else {
+            StarAdOrder1::ZERO
+        };
+    }
     if k + 1 < model.nz {
         StarAdOrder1::variable(model.v[k + 1], I_V_P1)
     } else {
@@ -168,12 +188,12 @@ fn wrap_v_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `wrap_u_00` (`star/private/auto_diff_support.f90:1215-1222`).
-fn wrap_u_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn wrap_u_00(model: &StarModel, k: usize) -> StarAdOrder1 {
     StarAdOrder1::variable(model.u[k], I_V_00)
 }
 
 /// `wrap_u_m1` (`star/private/auto_diff_support.f90:1204-1213`).
-fn wrap_u_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn wrap_u_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
     if k > 0 {
         StarAdOrder1::variable(model.u[k - 1], I_V_M1)
     } else {
@@ -182,7 +202,7 @@ fn wrap_u_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `wrap_opt_time_center_r_m1` (`auto_diff_support.f90:1121-1129`).
-fn otc_r_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn otc_r_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
     let r_tc = wrap_r_m1(model, k);
     if time_centered(model) && k > 0 {
         0.5 * (r_tc + r_start(model, k - 1))
@@ -192,7 +212,7 @@ fn otc_r_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `wrap_opt_time_center_r_00` (`auto_diff_support.f90:1131-1138`).
-fn otc_r_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn otc_r_00(model: &StarModel, k: usize) -> StarAdOrder1 {
     let r_tc = wrap_r_00(model, k);
     if time_centered(model) {
         0.5 * (r_tc + r_start(model, k))
@@ -202,7 +222,7 @@ fn otc_r_00(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `wrap_opt_time_center_r_p1` (`auto_diff_support.f90:1140-1152`).
-fn otc_r_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn otc_r_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
     let r_tc = wrap_r_p1(model, k);
     if !time_centered(model) {
         r_tc
@@ -213,45 +233,60 @@ fn otc_r_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
     }
 }
 
-/// `wrap_opt_time_center_v_m1` for `v_flag` (`auto_diff_support.f90:1154-1169`).
-fn otc_v_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+/// `wrap_opt_time_center_v_m1` (`auto_diff_support.f90:1154-1169`).
+pub fn otc_v_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
     if k == 0 {
         return StarAdOrder1::ZERO;
     }
     let v_tc = wrap_v_m1(model, k);
     if time_centered(model) {
-        0.5 * (v_tc + model.v_start[k - 1])
+        let start = if model.controls.v_flag {
+            model.v_start[k - 1]
+        } else {
+            model.aux.u_face_start[k - 1]
+        };
+        0.5 * (v_tc + start)
     } else {
         v_tc
     }
 }
 
-/// `wrap_opt_time_center_v_00` for `v_flag` (`auto_diff_support.f90:1171-1185`).
-fn otc_v_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+/// `wrap_opt_time_center_v_00` (`auto_diff_support.f90:1171-1185`).
+pub fn otc_v_00(model: &StarModel, k: usize) -> StarAdOrder1 {
     let v_tc = wrap_v_00(model, k);
     if time_centered(model) {
-        0.5 * (v_tc + model.v_start[k])
+        let start = if model.controls.v_flag {
+            model.v_start[k]
+        } else {
+            model.aux.u_face_start[k]
+        };
+        0.5 * (v_tc + start)
     } else {
         v_tc
     }
 }
 
-/// `wrap_opt_time_center_v_p1` for `v_flag` (`auto_diff_support.f90:1187-1202`):
+/// `wrap_opt_time_center_v_p1` (`auto_diff_support.f90:1187-1202`):
 /// zero at the innermost cell, not `v_center`.
-fn otc_v_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn otc_v_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
     if k + 1 == model.nz {
         return StarAdOrder1::ZERO;
     }
     let v_tc = wrap_v_p1(model, k);
     if time_centered(model) {
-        0.5 * (v_tc + model.v_start[k + 1])
+        let start = if model.controls.v_flag {
+            model.v_start[k + 1]
+        } else {
+            model.aux.u_face_start[k + 1]
+        };
+        0.5 * (v_tc + start)
     } else {
         v_tc
     }
 }
 
 /// `wrap_opt_time_center_u_m1` (`auto_diff_support.f90:1238-1247`).
-fn otc_u_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn otc_u_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
     if k == 0 {
         return StarAdOrder1::ZERO;
     }
@@ -264,7 +299,7 @@ fn otc_u_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `wrap_opt_time_center_u_00` (`auto_diff_support.f90:1249-1256`).
-fn otc_u_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn otc_u_00(model: &StarModel, k: usize) -> StarAdOrder1 {
     let v_tc = wrap_u_00(model, k);
     if time_centered(model) {
         0.5 * (v_tc + model.u_start[k])
@@ -335,7 +370,9 @@ pub(crate) fn get_scale_height_face(
 /// `Hp_cell_for_Chi` (`:120-148` returns before its other branch). Upstream
 /// tests `k+1 < s% nz` with 1-based `k`, so the cell next to the innermost
 /// has no `p1` term; that is reproduced.
-fn wrap_hp_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
+/// Cell-centered scale height `Hp_cell` (`wrap_Hp_cell` in `star/private/tdc_hydro.f90:366-380`).
+#[must_use]
+pub fn wrap_hp_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
     let hp0 = get_scale_height_face(model, k);
     let hp1 = if k + 2 < model.nz {
         get_scale_height_face(model, k + 1).shift_p1()
@@ -346,7 +383,7 @@ fn wrap_hp_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `compute_d_v_div_r` for `v_flag` (`star/private/tdc_hydro.f90:449-473`).
-fn compute_d_v_div_r(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn compute_d_v_div_r(model: &StarModel, k: usize) -> StarAdOrder1 {
     let v_00 = wrap_v_00(model, k);
     let v_p1 = wrap_v_p1(model, k);
     let r_00 = wrap_r_00(model, k);
@@ -358,7 +395,7 @@ fn compute_d_v_div_r(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `compute_d_v_div_r_face` (`star/private/tdc_hydro.f90:578-616`).
-fn compute_d_v_div_r_face(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn compute_d_v_div_r_face(model: &StarModel, k: usize) -> StarAdOrder1 {
     let (v_00, v_m1, mut r_00, mut r_m1) = if model.controls.v_flag {
         (
             0.5 * (wrap_v_00(model, k) + wrap_v_p1(model, k)),
@@ -385,7 +422,7 @@ fn compute_d_v_div_r_face(model: &StarModel, k: usize) -> StarAdOrder1 {
 
 /// `compute_d_v_div_r_opt_time_center_face`
 /// (`star/private/tdc_hydro.f90:618-656`).
-fn compute_d_v_div_r_opt_time_center_face(
+pub fn compute_d_v_div_r_opt_time_center_face(
     model: &StarModel,
     k: usize,
 ) -> StarAdOrder1 {
@@ -432,7 +469,7 @@ fn dmbar(model: &StarModel, k: usize) -> f64 {
 /// `compute_Chi_cell` for `v_flag` (`star/private/tdc_hydro.f90:150-231`):
 /// cell eddy-viscosity energy in $\mathrm{erg}$. Upstream stores nothing
 /// here.
-fn compute_chi_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn compute_chi_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
     let alfam_alfa = alfam_alfa(model);
     if alfam_alfa == 0.0
         || in_forced_outer(model, k)
@@ -461,7 +498,7 @@ fn compute_chi_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
 /// eddy-viscosity energy divided by the convective velocity,
 /// $\mathrm{erg\,s\,cm^{-1}}$. Also returns `Chi_face*w_00`, which upstream
 /// stores in `s% Chi_ad(k)` (and its value in `s% Chi(k)`).
-fn compute_chi_div_w_face(
+pub fn compute_chi_div_w_face(
     model: &StarModel,
     k: usize,
 ) -> (StarAdOrder1, StarAdOrder1) {
@@ -593,9 +630,7 @@ fn get_scale_height_face_val(model: &StarModel, k: usize) -> f64 {
 /// `Chi`, `Eq`, `Eq_ad` and `Uq`. The equations do not read them for TDC
 /// (they call the `compute_*` routines directly); `Chi_ad` has no store in
 /// this port and is not kept.
-pub(crate) fn set_viscosity_vars_tdc(
-    model: &mut StarModel,
-) -> Result<(), StarError> {
+pub fn set_viscosity_vars_tdc(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
     model.aux.rsp.resize(nz);
     if model.aux.eq_ad.len() != nz {

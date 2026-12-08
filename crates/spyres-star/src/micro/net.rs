@@ -254,15 +254,63 @@ pub fn do_net(
     crate::controls::output::report_result_ierr(report, res)
 }
 
-fn do_net_inner(
+/// Internal variant of [`do_net`] that also captures unmultiplied
+/// $(\partial \dot{X}_j / \partial \rho, \partial \dot{X}_j / \partial T)$
+/// (already scaled by `dxdt_nuc_factor` and `clipped_t` matching upstream
+/// `s% d_dxdt_nuc_drho` / `s% d_dxdt_nuc_dT`) when `raw` is `Some`.
+pub(crate) fn do_net_with_raw(
     model: &mut StarModel,
     net_info: &NetGeneralInfo,
     skip_jacobian: bool,
+    raw: Option<(&mut Vec<f64>, &mut Vec<f64>)>,
+) -> Result<(), StarError> {
+    if let Some((zone, log_t)) = high_temp_rate_warning_zone(model) {
+        eprintln!(
+            "WARNING: high temperature for rates (zone {}, logT = {:.6} >= {:.6}); rates have been truncated",
+            zone + 1,
+            log_t,
+            model.controls.output.max_safe_logt_for_rates
+        );
+    }
+    let report = model.controls.output.report_ierr;
+    let res = do_net_inner_with_raw(model, net_info, skip_jacobian, raw);
+    crate::controls::output::report_result_ierr(report, res)
+}
+
+/// Evaluates reaction network rates and composition derivatives across all zones
+/// (`do_net` / `do1_net` in `star/private/net.f90:39-436`).
+///
+/// # Errors
+/// Returns [`StarError`] if rate-factor lookup or network evaluation fails.
+pub fn do_net_inner(
+    model: &mut StarModel,
+    net_info: &NetGeneralInfo,
+    skip_jacobian: bool,
+) -> Result<(), StarError> {
+    do_net_inner_with_raw(model, net_info, skip_jacobian, None)
+}
+
+fn do_net_inner_with_raw(
+    model: &mut StarModel,
+    net_info: &NetGeneralInfo,
+    skip_jacobian: bool,
+    mut raw: Option<(&mut Vec<f64>, &mut Vec<f64>)>,
 ) -> Result<(), StarError> {
     let nz = model.nz;
     let species = model.species;
     if nz == 0 || species == 0 {
         return Ok(());
+    }
+    if let Some((ref mut raw_drho, ref mut raw_dt)) = raw {
+        if skip_jacobian {
+            raw_drho.clear();
+            raw_dt.clear();
+        } else {
+            raw_drho.resize(nz * species, 0.0);
+            raw_drho.fill(0.0);
+            raw_dt.resize(nz * species, 0.0);
+            raw_dt.fill(0.0);
+        }
     }
     if model.aux.eps_nuc_categories.len() != nz {
         model
@@ -359,7 +407,9 @@ fn do_net_inner(
                 dxdt_k: &mut [f64],
                 ddxdt_d_k: &mut [f64],
                 ddxdt_t_k: &mut [f64],
-                ddxdt_x_k: &mut [f64]|
+                ddxdt_x_k: &mut [f64],
+                raw_drho_k: &mut [f64],
+                raw_dt_k: &mut [f64]|
      -> Result<(), StarError> {
         if doing_split {
             let t_start_k = lnt_start_slice
@@ -536,16 +586,24 @@ fn do_net_inner(
                             if dxdt_fac != 1.0 {
                                 d_rho *= dxdt_fac;
                             }
+                            if !raw_drho_k.is_empty() {
+                                raw_drho_k[i] = d_rho;
+                            }
                             ddxdt_d_k[i] = d_rho * rho_k;
-                            ddxdt_t_k[i] = if clipped_t {
+                            let d_t_scaled = if clipped_t {
                                 0.0
                             } else {
                                 let mut d_t = d_dxdt_dt[i];
                                 if dxdt_fac != 1.0 {
                                     d_t *= dxdt_fac;
                                 }
-                                d_t * t_k
+                                d_t
                             };
+                            if !raw_dt_k.is_empty() {
+                                raw_dt_k[i] = d_t_scaled;
+                            }
+                            ddxdt_t_k[i] =
+                                if clipped_t { 0.0 } else { d_t_scaled * t_k };
                             let row_off = i * species;
                             for j in 0..species {
                                 let mut jac = d_dxdt_dx[row_off + j];
@@ -599,8 +657,11 @@ fn do_net_inner(
                             if dxdt_fac != 1.0 {
                                 d_rho *= dxdt_fac;
                             }
+                            if !raw_drho_k.is_empty() {
+                                raw_drho_k[i] = d_rho;
+                            }
                             ddxdt_d_k[i] = d_rho * rho_k;
-                            ddxdt_t_k[i] = if clipped_t {
+                            let d_t_scaled = if clipped_t {
                                 0.0
                             } else {
                                 let mut d_t =
@@ -608,8 +669,13 @@ fn do_net_inner(
                                 if dxdt_fac != 1.0 {
                                     d_t *= dxdt_fac;
                                 }
-                                d_t * t_k
+                                d_t
                             };
+                            if !raw_dt_k.is_empty() {
+                                raw_dt_k[i] = d_t_scaled;
+                            }
+                            ddxdt_t_k[i] =
+                                if clipped_t { 0.0 } else { d_t_scaled * t_k };
                             let row_off = i * species;
                             for j in 0..species {
                                 let mut jac =
@@ -635,7 +701,23 @@ fn do_net_inner(
         .is_some_and(|h| !h.0.parallel_safe())
     {
         let s2 = species * species;
+        let (raw_drho_slice, raw_dt_slice) = match raw {
+            Some((r_d, r_t)) if !skip_jacobian => {
+                (r_d.as_mut_slice(), r_t.as_mut_slice())
+            }
+            _ => (&mut [][..], &mut [][..]),
+        };
         for k in 0..nz {
+            let rd_k = if raw_drho_slice.is_empty() {
+                &mut [][..]
+            } else {
+                &mut raw_drho_slice[k * species..(k + 1) * species]
+            };
+            let rt_k = if raw_dt_slice.is_empty() {
+                &mut [][..]
+            } else {
+                &mut raw_dt_slice[k * species..(k + 1) * species]
+            };
             cell(
                 k,
                 &mut eps_nuc[k],
@@ -648,10 +730,21 @@ fn do_net_inner(
                 &mut d_dxdt_dlnd[k * species..(k + 1) * species],
                 &mut d_dxdt_dlnt[k * species..(k + 1) * species],
                 &mut d_dxdt_dx[k * s2..(k + 1) * s2],
+                rd_k,
+                rt_k,
             )?;
         }
         return Ok(());
     }
+
+    let raw_iter = match raw {
+        Some((r_d, r_t)) if !skip_jacobian => rayon::iter::Either::Left(
+            r_d.par_chunks_mut(species).zip(r_t.par_chunks_mut(species)),
+        ),
+        _ => rayon::iter::Either::Right(
+            (0..nz).into_par_iter().map(|_| (&mut [][..], &mut [][..])),
+        ),
+    };
 
     (
         eps_nuc.par_iter_mut(),
@@ -664,10 +757,11 @@ fn do_net_inner(
         d_dxdt_dlnd.par_chunks_mut(species),
         d_dxdt_dlnt.par_chunks_mut(species),
         d_dxdt_dx.par_chunks_mut(species * species),
+        raw_iter,
     )
         .into_par_iter()
         .enumerate()
-        .try_for_each(|(k, (a, b, c, d, e, f, g, h, i, j))| {
-            cell(k, a, b, c, d, e, f, g, h, i, j)
+        .try_for_each(|(k, (a, b, c, d, e, f, g, h, i, j, (rd, rt)))| {
+            cell(k, a, b, c, d, e, f, g, h, i, j, rd, rt)
         })
 }

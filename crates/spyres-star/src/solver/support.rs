@@ -74,7 +74,9 @@ pub fn current_sum_xa_hard_limit(model: &StarModel) -> f64 {
     }
 }
 
-fn clip_so_non_negative(
+/// Clips a negative-trending variable step to `min_val`
+/// (`Bdomain::clip_so_non_negative` in `star/private/solver_support.f90:715-728`).
+pub fn clip_so_non_negative(
     nz: usize,
     nvar: usize,
     nvar_hydro: usize,

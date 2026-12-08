@@ -249,9 +249,12 @@ pub fn do_brunt_n2(model: &mut StarModel) -> Result<(), StarError> {
 /// # Errors
 /// Returns [`StarError::MicrophysicsError`] for an unknown $T(\tau)$ relation
 /// or atmosphere table.
-pub(crate) fn get_atm_tau_base(
-    controls: &StarControls,
-) -> Result<f64, StarError> {
+/// Returns `tau_base` for the configured `atm_option`
+/// (`get_atm_tau_base` in `star/private/atm_support.f90:150-215`).
+///
+/// # Errors
+/// Returns [`StarError`] if the table/relation lookup fails.
+pub fn get_atm_tau_base(controls: &StarControls) -> Result<f64, StarError> {
     match controls.atm_option {
         AtmOption::TTau => get_t_tau_base(controls.atm_t_tau_relation.id())
             .map_err(|e| {
@@ -403,10 +406,7 @@ fn set_surf_diagnostic_ad(model: &mut StarModel) {
 /// values other than `'T_tau'`, `'table'` and `'irradiated_grey'` cannot be
 /// set (the `fixed_*` options are not ported, and the deprecated options stop
 /// in `get_legacy`, `star/private/atm_support.f90:891-998`).
-pub(crate) fn get_surf_pt(
-    model: &mut StarModel,
-    teff: f64,
-) -> Result<(), StarError> {
+pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
     // `L_surf = s% L(1)`, `R_surf = s% r(1)` and `s% m(1)`, unclamped
     // (`star/private/hydro_vars.f90:817-821, 962-966`).
     let l_surf = model.lum[0];
@@ -504,7 +504,7 @@ pub(crate) fn get_surf_pt(
 /// when `alfa /= 0` with an unrecognized `atm_off_table_option`
 /// (`atm_support.f90:629-633`), and [`StarError::MicrophysicsError`] for
 /// `L < 0` or a failing table or `T_tau` evaluation.
-fn get_table(
+pub fn get_table(
     model: &mut StarModel,
     l: f64,
     r: f64,
@@ -663,7 +663,11 @@ fn atm_callback_chem(model: &StarModel) -> Result<RspChemCache, StarError> {
     Ok(chem)
 }
 
-pub(crate) fn atm_eos_proc(
+/// Atmosphere EOS inversion callback matching `eos_proc` in `star/private/atm_support.f90:1176-1237`.
+///
+/// # Errors
+/// Returns [`AtmError`] if density inversion fails.
+pub fn atm_eos_proc(
     ht: &HelmTable,
     chem: &RspChemCache,
     eos_config: &EosConfig,
@@ -718,7 +722,11 @@ fn other_kap_error() -> StarError {
     )))
 }
 
-fn atm_kap_proc(
+/// Atmosphere opacity callback matching `kap_proc` in `star/private/atm_support.f90:1240-1287`.
+///
+/// # Errors
+/// Returns [`AtmError`] if `use_other_kap` is set or opacity lookup fails.
+pub fn atm_kap_proc(
     controls: &StarControls,
     kap_config: &KapConfig,
     chem: &RspChemCache,
@@ -833,7 +841,9 @@ fn unused_kap_proc(
 /// `model.controls.tau_factor` (`get_atm_tau_base` and `get_irradiated` in
 /// `star/private/atm_support.f90:201-204, 736-888`, `atm/private/atm_irradiated.f90:35-332`,
 /// and `star/private/hydro_eqns.f90:922-966`).
-fn eval_irradiated_surf(model: &mut StarModel) -> Result<SurfPt, StarError> {
+pub fn eval_irradiated_surf(
+    model: &mut StarModel,
+) -> Result<SurfPt, StarError> {
     let c = &model.controls;
     let t_eq = c.atm_irradiated_t_eq;
     let p_surf = c.atm_irradiated_p_surf;
@@ -999,7 +1009,7 @@ fn eval_irradiated_surf(model: &mut StarModel) -> Result<SurfPt, StarError> {
 /// opacity prescriptions (`get_T_tau`, `eos_proc`, and `kap_proc` in
 /// `star/private/atm_support.f90:218-392, 1176-1287`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn eval_grey_t_tau_surf(
+pub fn eval_grey_t_tau_surf(
     model: &StarModel,
     tau_surf: f64,
     l_surf: f64,

@@ -14,9 +14,9 @@ use spyres_rates::ScreeningMode;
 
 use crate::controls::StarError;
 use crate::micro::micro::{
-    do_eos, do_net, do_neu, eval_kap_all_cells, resolve_model_net,
-    set_basic_vars_with,
+    do_eos, do_neu, eval_kap_all_cells, resolve_model_net, set_basic_vars_with,
 };
+use crate::micro::net::do_net_with_raw;
 use crate::state::model::StarModel;
 use crate::state::star_ad::StarAdOrder1;
 
@@ -401,6 +401,8 @@ struct CachedMicroOutputs {
     dxdt_nuc: Vec<f64>,
     d_dxdt_nuc_dlnd: Vec<f64>,
     d_dxdt_nuc_dlnt: Vec<f64>,
+    d_dxdt_nuc_drho: Vec<f64>,
+    d_dxdt_nuc_dt: Vec<f64>,
     d_dxdt_nuc_dx: Vec<f64>,
 }
 
@@ -519,6 +521,10 @@ impl CachedMicroOutputs {
             self.d_dxdt_nuc_dlnd.shrink_to_fit();
             self.d_dxdt_nuc_dlnt.clear();
             self.d_dxdt_nuc_dlnt.shrink_to_fit();
+            self.d_dxdt_nuc_drho.clear();
+            self.d_dxdt_nuc_drho.shrink_to_fit();
+            self.d_dxdt_nuc_dt.clear();
+            self.d_dxdt_nuc_dt.shrink_to_fit();
             self.d_dxdt_nuc_dx.clear();
             self.d_dxdt_nuc_dx.shrink_to_fit();
         }
@@ -705,14 +711,39 @@ impl Clone for MicrophysicsCache {
     }
 }
 
+/// Evaluates raw microphysics without consulting the per-thread cache
+/// (`set_micro_vars` in `star/private/micro.f90:84-238`).
+///
+/// # Errors
+/// Returns [`StarError`] if any microphysics call fails.
 #[inline]
-pub(crate) fn eval_raw_microphysics(
+pub fn eval_raw_microphysics(
     model: &mut StarModel,
     skip_net: bool,
     skip_net_jacobian: bool,
     fix_xa: bool,
     skip_kap: bool,
     skip_neu: bool,
+) -> Result<(), StarError> {
+    eval_raw_microphysics_with_net_raw(
+        model,
+        skip_net,
+        skip_net_jacobian,
+        fix_xa,
+        skip_kap,
+        skip_neu,
+        None,
+    )
+}
+
+fn eval_raw_microphysics_with_net_raw(
+    model: &mut StarModel,
+    skip_net: bool,
+    skip_net_jacobian: bool,
+    fix_xa: bool,
+    skip_kap: bool,
+    skip_neu: bool,
+    raw_net: Option<(&mut Vec<f64>, &mut Vec<f64>)>,
 ) -> Result<(), StarError> {
     // `set_micro_vars` order (`star/private/micro.f90:84-193, 221-236`):
     // `do_eos`, the `csound_start < 0` latch, face values (`rho_face`,
@@ -736,7 +767,7 @@ pub(crate) fn eval_raw_microphysics(
     }
     if !skip_net {
         let net_info = resolve_model_net(model)?;
-        do_net(model, &net_info, skip_net_jacobian)?;
+        do_net_with_raw(model, &net_info, skip_net_jacobian, raw_net)?;
     }
     Ok(())
 }
@@ -746,6 +777,55 @@ impl MicrophysicsCache {
     pub fn clear(&mut self) {
         self.slots = [None, None];
         self.mru = 0;
+    }
+
+    /// Resolves $(\partial\dot{X}_j/\partial\ln\rho,\ \partial\dot{X}_j/\partial\ln T)$
+    /// using current `model.rho[k]` / `model.t[k]` against the cached
+    /// unmultiplied `d_dxdt_nuc_drho` / `d_dxdt_nuc_dT` when thermodynamic state
+    /// was unpacked (`unpack_xh`) without re-running `set_hydro_vars`
+    /// (`star/private/hydro_chem_eqns.f90:167-171`).
+    #[must_use]
+    pub(crate) fn chem_nuc_dlnd_dlnt(
+        &self,
+        model: &StarModel,
+        k: usize,
+        j: usize,
+    ) -> (f64, f64) {
+        let kj = k * model.species + j;
+        let dlnd_default = model.d_dxdt_nuc_dlnd[kj];
+        let dlnt_default = model.d_dxdt_nuc_dlnt[kj];
+        if model.controls.op_split_burn
+            && model.aux.doing_struct_burn_mix
+            && model.ln_t_start.get(k).copied().is_some_and(|lnts| {
+                spyres_math::exp(lnts) >= model.controls.op_split_burn_min_t
+            })
+        {
+            return (dlnd_default, dlnt_default);
+        }
+        let Some(entry) = self.slots[self.mru.min(1)].as_ref() else {
+            return (dlnd_default, dlnt_default);
+        };
+        if !entry.out.has_net_jac
+            || entry.key.nz != model.nz
+            || entry.key.species != model.species
+            || entry.out.d_dxdt_nuc_drho.len() != model.nz * model.species
+            || entry.out.d_dxdt_nuc_dt.len() != model.nz * model.species
+            || entry.out.d_dxdt_nuc_dlnd.get(kj).copied() != Some(dlnd_default)
+            || entry.out.d_dxdt_nuc_dlnt.get(kj).copied() != Some(dlnt_default)
+        {
+            return (dlnd_default, dlnt_default);
+        }
+        let dlnd = if model.lnd[k].to_bits() == entry.key.lnd[k].to_bits() {
+            dlnd_default
+        } else {
+            entry.out.d_dxdt_nuc_drho[kj] * model.rho[k]
+        };
+        let dlnt = if model.ln_t[k].to_bits() == entry.key.ln_t[k].to_bits() {
+            dlnt_default
+        } else {
+            entry.out.d_dxdt_nuc_dt[kj] * model.t[k]
+        };
+        (dlnd, dlnt)
     }
 
     fn eval_or_restore_inner(
@@ -793,20 +873,41 @@ impl MicrophysicsCache {
             crate::micro::micro::latch_csound_start(model);
             model.micro_cache_misses += 1;
             let net_info = resolve_model_net(model)?;
-            do_net(model, &net_info, skip_net_jacobian)?;
+            let mut raw_drho = Vec::new();
+            let mut raw_dt = Vec::new();
+            let track_raw = !skip_net_jacobian
+                && model.nz * model.species * model.species
+                    <= MAX_CACHED_NET_JAC_ELEMS;
+            do_net_with_raw(
+                model,
+                &net_info,
+                skip_net_jacobian,
+                track_raw.then_some((&mut raw_drho, &mut raw_dt)),
+            )?;
             entry.out.capture_net(model, !skip_net_jacobian);
+            if entry.out.has_net_jac {
+                entry.out.d_dxdt_nuc_drho = raw_drho;
+                entry.out.d_dxdt_nuc_dt = raw_dt;
+            }
             self.mru = idx;
             return Ok(());
         }
 
         model.micro_cache_misses += 1;
-        eval_raw_microphysics(
+        let mut raw_drho = Vec::new();
+        let mut raw_dt = Vec::new();
+        let track_raw = !skip_net
+            && !skip_net_jacobian
+            && model.nz * model.species * model.species
+                <= MAX_CACHED_NET_JAC_ELEMS;
+        eval_raw_microphysics_with_net_raw(
             model,
             skip_net,
             skip_net_jacobian,
             fix_xa,
             false,
             false,
+            track_raw.then_some((&mut raw_drho, &mut raw_dt)),
         )?;
 
         let target_slot = if self.slots[0].is_none() {
@@ -826,6 +927,10 @@ impl MicrophysicsCache {
             entry.out.has_net_jac = false;
         } else {
             entry.out.capture_net(model, !skip_net_jacobian);
+            if entry.out.has_net_jac {
+                entry.out.d_dxdt_nuc_drho = raw_drho;
+                entry.out.d_dxdt_nuc_dt = raw_dt;
+            }
         }
         self.mru = target_slot;
         Ok(())
@@ -834,7 +939,7 @@ impl MicrophysicsCache {
     /// Evaluates or restores `set_basic_vars`, `do_eos`, `do_kap`, optional
     /// `do_neu`, and optional `do_net` while updating `micro_cache_hits` /
     /// `micro_cache_misses`.
-    pub(crate) fn eval_or_restore(
+    pub fn eval_or_restore(
         model: &mut StarModel,
         skip_net: bool,
         skip_net_jacobian: bool,
