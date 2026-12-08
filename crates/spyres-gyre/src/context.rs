@@ -19,7 +19,7 @@ use crate::model::{idx, EvolModel, ListReader};
 use crate::par::{ModePar, OscPar, RotPar};
 use crate::rot::RotModel;
 use crate::GyreError;
-use spyres_math::{f_max_mesa, f_min_mesa};
+use spyres_math::{f_div_mesa, f_max_mesa, f_min_mesa};
 
 /// `state_rt` (`state_m.fypp:30-32`).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -426,10 +426,22 @@ impl<'a> Context<'a> {
                 // minsd dg,dp (freq_context_m.o freq_scale_context_+0x25d)
                 Ok(1.0 / (twopi * f_min_mesa(dp, dg)))
             }
-            "ROSSBY_I" => Ok(-(f64::from(self.l * (self.l + 1))
-                / (2.0 * f64::from(self.m) * self.omega_rot(self.pt_i)?))),
-            "ROSSBY_O" => Ok(-(f64::from(self.l * (self.l + 1))
-                / (2.0 * f64::from(self.m) * self.omega_rot(self.pt_o)?))),
+            // `-l*(l+1)/(2*m*Omega_rot)` parses as `-(l*(l+1)/(...))`:
+            // freq_context_m.o freq_scale_context_+0x89c..0x8a0 divides and
+            // then flips the sign bit (xorpd), so the l = 0, m = 0 quotient
+            // 0/0 (default NaN, sign set) comes out as +NaN. The negation is
+            // done on the bits so the compiler cannot move it into the
+            // dividend (#1572).
+            // `f_div_mesa` matches x86 `divsd` (0/0 -> -NaN) and keeps LLVM
+            // from folding `neg_bits` into the dividend (#1572).
+            "ROSSBY_I" => Ok(neg_bits(f_div_mesa(
+                f64::from(self.l * (self.l + 1)),
+                2.0 * f64::from(self.m) * self.omega_rot(self.pt_i)?,
+            ))),
+            "ROSSBY_O" => Ok(neg_bits(f_div_mesa(
+                f64::from(self.l * (self.l + 1)),
+                2.0 * f64::from(self.m) * self.omega_rot(self.pt_o)?,
+            ))),
             // freq_scale_evol_context_ (freq_context_m.fypp:115-142)
             "ACOUSTIC_CUTOFF" => {
                 let (_, hi) = self.eval_cutoff_freqs(self.pt_o)?;
@@ -501,6 +513,12 @@ impl<'a> Context<'a> {
 ///
 /// [`GyreError::Abort`] for an invalid `deps_file_format` or an unreadable
 /// file; interpolation errors.
+/// Unary minus as gfortran emits it (`xorpd` with the sign mask): flips the
+/// sign bit of every value, NaN included.
+fn neg_bits(x: f64) -> f64 {
+    f64::from_bits(x.to_bits() ^ 0x8000_0000_0000_0000)
+}
+
 fn read_deps_(
     ml: &EvolModel,
     os_p: &OscPar,

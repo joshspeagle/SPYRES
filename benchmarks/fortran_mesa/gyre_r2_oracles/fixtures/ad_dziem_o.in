@@ -1,0 +1,28 @@
+&model
+/
+&mode
+   l = 1
+/
+&osc
+   nonadiabatic = .FALSE.
+   variables_set = 'GYRE'
+   outer_bound = 'DZIEM'
+/
+&rot
+/
+&num
+   diff_scheme = 'TRAPZ'
+/
+&scan
+   grid_type = 'INVERSE'
+   freq_min = 0.05
+   freq_max = 0.15
+   freq_min_units = 'GRAVITY_DELTA'
+   freq_max_units = 'GRAVITY_DELTA'
+   n_freq = 15
+/
+&grid
+   w_osc = 10
+   w_exp = 2
+   w_ctr = 10
+/
