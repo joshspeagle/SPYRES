@@ -6,6 +6,7 @@
 mod model_load_burn_powers;
 mod multi_stars_job;
 mod pre_ms_build_422;
+mod r2_star_init;
 mod relax_154_parity;
 mod relax_comp_parity;
 mod relax_inlist_integration;

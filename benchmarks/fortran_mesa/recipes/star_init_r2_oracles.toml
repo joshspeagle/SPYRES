@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1590 Round-2 star__init parity).
+
+schema_version = 1
+
+[recipe]
+id = "star_init_r2_oracles"
+kind = "driver"
+description = "Round-2 star__init IEEE-754 hex oracles covering mass_utils, eps_mdot, adjust_mass, mesh_functions, adjust_mesh_support, mesh_plan, adjust_mesh, mesh_adjust, adjust_mesh_split_merge, create_initial_model, pre_ms_model, init_model, init, adjust_xyz, adjust_net, remove_shells, set_flags, relax, and run_star_support."
+modules = ["star"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-form -ffree-line-length-none -finit-real=snan"
+workdir = "benchmarks/fortran_mesa/star_init_r2_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/star_init_r2_oracles/Makefile",
+  "benchmarks/fortran_mesa/star_init_r2_oracles/gen_star_init_r2_oracles.f90",
+  "benchmarks/fortran_mesa/star_init_r2_oracles/mass_utils_eps_cases.inc",
+  "benchmarks/fortran_mesa/star_init_r2_oracles/mesh_cases.inc",
+  "benchmarks/fortran_mesa/star_init_r2_oracles/init_models_cases.inc",
+  "benchmarks/fortran_mesa/star_init_r2_oracles/adjust_xyz_net_cases.inc",
+  "benchmarks/fortran_mesa/star_init_r2_oracles/remove_shells_cases.inc",
+  "benchmarks/fortran_mesa/star_init_r2_oracles/set_flags_cases.inc",
+  "benchmarks/fortran_mesa/star_init_r2_oracles/relax_support_cases.inc",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = ["benchmarks/fortran_mesa/star_init_r2_oracles/mesa_26_4_1_star_init_r2_oracles.tsv"]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
