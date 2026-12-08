@@ -23,7 +23,8 @@ use crate::eval::sample::AsteroSampleResult;
 use crate::inlist::controls::{AsteroParamSet, AsteroSearchControls};
 
 /// Formats `show_best` diagnostic summary matching `astero/public/astero_def.f90:1338-1503`.
-pub(crate) fn format_show_best_report(
+#[doc(hidden)]
+pub fn format_show_best_report(
     ctrl: &AsteroSearchControls,
     s: &AsteroSampleResult,
 ) -> Result<String, StarError> {
@@ -31,7 +32,8 @@ pub(crate) fn format_show_best_report(
 }
 
 /// Formats `show_best_el_info` (`astero/public/astero_def.f90:1338-1368`).
-pub(crate) fn show_best_el_info(
+#[doc(hidden)]
+pub fn show_best_el_info(
     out: &mut String,
     ctrl: &AsteroSearchControls,
     s: &AsteroSampleResult,
@@ -77,7 +79,8 @@ pub(crate) fn show_best_el_info(
 }
 
 /// Formats `show_best_r010_ratios_info` (`astero/public/astero_def.f90:1371-1400`).
-pub(crate) fn show_best_r010_ratios_info(
+#[doc(hidden)]
+pub fn show_best_r010_ratios_info(
     out: &mut String,
     ctrl: &AsteroSearchControls,
     s: &AsteroSampleResult,
@@ -138,7 +141,8 @@ pub(crate) fn show_best_r010_ratios_info(
 }
 
 /// Formats `show_best_r02_ratios_info` (`astero/public/astero_def.f90:1403-1420`).
-pub(crate) fn show_best_r02_ratios_info(
+#[doc(hidden)]
+pub fn show_best_r02_ratios_info(
     out: &mut String,
     ctrl: &AsteroSearchControls,
     s: &AsteroSampleResult,
@@ -209,7 +213,8 @@ fn show_best_write1(buf: &mut String, label: &str, x: f64) {
 /// (`:1403-1420`) from `ratios_source`, which mirrors upstream's un-restored
 /// module `model_order` / `model_ratios_*` state (`set_current_from_best` is
 /// never called before `show_best` at `astero_run_support.f90:250-253`).
-pub(crate) fn format_show_best_report_with_ratios(
+#[doc(hidden)]
+pub fn format_show_best_report_with_ratios(
     ctrl: &AsteroSearchControls,
     s: &AsteroSampleResult,
     ratios_source: &AsteroSampleResult,
@@ -317,7 +322,8 @@ pub(crate) fn format_show_best_report_with_ratios(
     Ok(out)
 }
 
-pub(crate) fn write_best_sample_file(
+#[doc(hidden)]
+pub fn write_best_sample_file(
     out_dir: &Path,
     ctrl: &AsteroSearchControls,
     s: &AsteroSampleResult,

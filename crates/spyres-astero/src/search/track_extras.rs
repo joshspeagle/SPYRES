@@ -73,20 +73,21 @@ pub(crate) struct AsteroTrackExtras<'a, 'h> {
 /// tracks evaluated so far (`set_sample_averages`,
 /// `astero/private/astero_run_support.f90:1045-1102`).
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct SampleAverages {
+#[doc(hidden)]
+pub struct SampleAverages {
     /// `avg_age_top_samples` (yr).
-    pub(crate) age: f64,
+    pub age: f64,
     /// `avg_age_sigma` (yr).
-    pub(crate) age_sigma: f64,
+    pub age_sigma: f64,
     /// `avg_model_number_top_samples`.
-    pub(crate) model_number: f64,
+    pub model_number: f64,
     /// `avg_model_number_sigma`.
-    pub(crate) model_number_sigma: f64,
+    pub model_number_sigma: f64,
 }
 
 impl SampleAverages {
     /// Too few samples for averages: every limit is `1d99` (`:1053-1058`).
-    pub(crate) const NONE: Self = Self {
+    pub const NONE: Self = Self {
         age: 1.0e99,
         age_sigma: 1.0e99,
         model_number: 1.0e99,
@@ -94,7 +95,8 @@ impl SampleAverages {
     };
 
     /// `set_sample_averages` over `samples` in evaluation order.
-    pub(crate) fn from_samples(
+    #[doc(hidden)]
+    pub fn from_samples(
         samples: &[AsteroSampleResult],
         ctrl: &AsteroSearchControls,
     ) -> Self {

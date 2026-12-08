@@ -507,7 +507,8 @@ fn eval_star_k_div_t_with_state(
     }
 }
 
-pub(crate) fn eval_star_k_div_t(
+#[doc(hidden)]
+pub fn eval_star_k_div_t(
     star: &StarModel,
     m_star: f64,
     prescription: &str,

@@ -49,7 +49,12 @@ pub(crate) fn rnacre(
 
 #[inline]
 pub(crate) fn rnacre_rev(tf: &TFactors, a0: f64, a1: f64) -> f64 {
-    a0 * tf.t932 * spyres_math::exp(-a1 * tf.t9i)
+    spyres_math::f_mul_mesa(
+        spyres_math::exp(crate::ratelib_unwired::f_neg_mesa(
+            spyres_math::f_mul_mesa(a1, tf.t9i),
+        )),
+        a0 * tf.t932,
+    )
 }
 
 /// Evaluates an analytical `ratelib.f90` subroutine (`op_code` in `3..=28`)
@@ -147,55 +152,16 @@ fn rate_c12ag_nacre(tf: &TFactors) -> (f64, f64) {
     (term, rev * term)
 }
 
+/// Evaluates the multi-channel `c12 + c12` Timmes rate (`rates/private/ratelib.f90:1026-1035`).
 #[inline]
-fn rate_c12c12_fxt_multi(tf: &TFactors) -> (f64, f64) {
-    if tf.t9 < LOW_T9_CUTOFF {
-        return (0.0, 0.0);
-    }
-    let t9a = tf.t9 / (1.0 + 0.0396 * tf.t9);
-    let t9a13 = spyres_math::pow(t9a, ONE_THIRD);
-    let t9a56 = spyres_math::pow(t9a, FIVE_SIXTHS);
-    let aa = 4.27e26
-        * t9a56
-        * tf.t9i32
-        * spyres_math::exp(-84.165 / t9a13 - 2.12e-3 * tf.t93);
-    let b24n = if tf.t9 >= 1.5 {
-        let bb = 0.055 * spyres_math::exp(0.976 - 0.789 * tf.t9);
-        0.055 - bb
-    } else {
-        let bb = 1.0 + 0.0789 * tf.t9 + 7.74 * tf.t92;
-        let cc = 0.766 * tf.t9i3;
-        0.859 * spyres_math::exp(-bb * cc)
-    };
-    let (b24p, b24a) = if tf.t9 > 3.0 {
-        let bp = ONE_THIRD * (1.0 - b24n);
-        (bp, 2.0 * bp)
-    } else {
-        let bp = 0.5 * (1.0 - b24n);
-        (bp, bp)
-    };
-    let fr1 = aa * b24n;
-    let rev1 = if tf.t9 > 0.1 {
-        3.93 * spyres_math::exp(30.16100515 * tf.t9i)
-    } else {
-        0.0
-    };
-    let rr1 = rev1 * fr1;
-    let fr2 = aa * b24p;
-    let rev2 = if tf.t9 > 0.1 {
-        3.93 * spyres_math::exp(-25.98325915 * tf.t9i)
-    } else {
-        0.0
-    };
-    let rr2 = rev2 * fr2;
-    let fr3 = aa * b24a;
-    let rev3 = if tf.t9 > 0.1 {
-        2.42 * spyres_math::exp(-53.576110995 * tf.t9i)
-    } else {
-        0.0
-    };
-    let rr3 = rev3 * fr3;
-    (fr3 + fr1 + fr2, rr3 + rr1 + rr2)
+#[must_use]
+pub fn rate_c12c12_fxt_multi(tf: &TFactors) -> (f64, f64) {
+    let ((fr1, rr1), (fr2, rr2), (fr3, rr3)) =
+        crate::ratelib_unwired::light_and_cno::rate_c12c12npa(tf);
+    (
+        spyres_math::f_add_mesa(spyres_math::f_add_mesa(fr3, fr1), fr2),
+        spyres_math::f_add_mesa(spyres_math::f_add_mesa(rr3, rr1), rr2),
+    )
 }
 
 #[inline]
@@ -508,19 +474,16 @@ fn rate_o16ag_nacre(tf: &TFactors) -> (f64, f64) {
     (term, rev * term)
 }
 
+/// Evaluates `o16 + o16 -> n + s31` (10% Timmes branch, `rates/private/ratelib.f90:1761-1775`).
 #[inline]
-fn rate_o16o16g_fxt(tf: &TFactors) -> (f64, f64) {
+#[must_use]
+pub fn rate_o16o16g_fxt(tf: &TFactors) -> (f64, f64) {
     if tf.t9 < LOW_T9_CUTOFF {
         return (0.0, 0.0);
     }
     // `rates/private/ratelib.f90:1761-1775`: `term = ...; fr = term * 0.10d0`
-    let term = 7.10e36
-        * tf.t9i23
-        * spyres_math::exp(
-            -135.93 * tf.t9i13 - 0.629 * tf.t923 - 0.445 * tf.t943
-                + 0.0103 * tf.t9 * tf.t9,
-        );
-    (term * 0.10, 0.0)
+    let term = crate::ratelib_unwired::light_and_cno::eval_o16o16_fxt_base(tf);
+    (spyres_math::f_mul_mesa(term, 0.10), 0.0)
 }
 
 #[inline]

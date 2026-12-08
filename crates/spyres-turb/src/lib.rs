@@ -45,8 +45,10 @@ pub mod semiconvection;
 pub mod tdc;
 pub mod tdc_dual;
 pub mod tdc_gen;
-pub(crate) mod tdc_search;
-pub(crate) mod tdc_support;
+#[doc(hidden)]
+pub mod tdc_search;
+#[doc(hidden)]
+pub mod tdc_support;
 pub mod thermohaline;
 
 use std::error::Error;
@@ -55,6 +57,14 @@ use std::ops::{Add, Div, Mul, Neg, Sub};
 
 use spyres_autodiff::DualOrder1;
 pub use spyres_const::MixingType;
+use spyres_math::{f_add_mesa, f_mul_mesa, f_sub_mesa, pow2, powm1};
+
+#[inline]
+fn f_neg_bits(x: f64) -> f64 {
+    std::hint::black_box(f64::from_bits(
+        std::hint::black_box(x).to_bits() ^ (1_u64 << 63),
+    ))
+}
 
 pub use mlt::{set_mlt, MltInputs, MltOption, MltParams};
 pub use semiconvection::{
@@ -177,6 +187,30 @@ pub trait TurbScalar:
     #[must_use]
     fn div_ad(self, rhs: Self) -> Self;
 
+    /// Evaluates `self + rhs` (`add_self_real`).
+    #[must_use]
+    fn add_real(self, rhs: f64) -> Self;
+
+    /// Evaluates `lhs + self` (`add_real_self`).
+    #[must_use]
+    fn real_add(self, lhs: f64) -> Self;
+
+    /// Evaluates `self - rhs` (`sub_self_real`).
+    #[must_use]
+    fn sub_real(self, rhs: f64) -> Self;
+
+    /// Evaluates `lhs - self` (`sub_real_self`).
+    #[must_use]
+    fn real_sub(self, lhs: f64) -> Self;
+
+    /// Evaluates `self * rhs` (`mul_self_real`).
+    #[must_use]
+    fn mul_real(self, rhs: f64) -> Self;
+
+    /// Evaluates `lhs * self` (`mul_real_self`).
+    #[must_use]
+    fn real_mul(self, lhs: f64) -> Self;
+
     /// Divides by the real constant `c` as upstream `div_self_real` does
     /// (`auto_diff/private/auto_diff_real_star_order1_module.f90:1078-1084`):
     /// value and every derivative multiplied by `powm1(c)`. Dividing by
@@ -184,6 +218,11 @@ pub trait TurbScalar:
     /// round differently.
     #[must_use]
     fn div_real(self, c: f64) -> Self;
+
+    /// Evaluates `lhs / self` as upstream `div_real_self` does
+    /// (`lhs * powm1(self)` without promoting `lhs` to a dual operand).
+    #[must_use]
+    fn real_div(self, lhs: f64) -> Self;
 
     /// Evaluates $|x|$.
     #[must_use]
@@ -229,6 +268,34 @@ pub trait TurbScalar:
     #[must_use]
     fn atan(self) -> Self;
 
+    /// Evaluates `self + rhs` with upstream `add_self` NaN operand ordering.
+    #[must_use]
+    #[inline]
+    fn add_ad(self, rhs: Self) -> Self {
+        self + rhs
+    }
+
+    /// Evaluates `self - rhs` with upstream `sub_self` NaN operand ordering.
+    #[must_use]
+    #[inline]
+    fn sub_ad(self, rhs: Self) -> Self {
+        self - rhs
+    }
+
+    /// Evaluates `self * rhs` with upstream `mul_self` NaN operand ordering.
+    #[must_use]
+    #[inline]
+    fn mul_ad(self, rhs: Self) -> Self {
+        self * rhs
+    }
+
+    /// Evaluates `-self` preserving quiet-`NaN` sign bits (`f_neg_bits`).
+    #[must_use]
+    #[inline]
+    fn neg_ad(self) -> Self {
+        -self
+    }
+
     /// Evaluates the `eval_xis` subexpressions that upstream computes in the
     /// structure (`auto_diff_real_star_order1`) type before `convert` lifts
     /// them (`turb/private/tdc_support.f90:537-557`).
@@ -257,8 +324,43 @@ impl TurbScalar for f64 {
     }
 
     #[inline]
+    fn add_real(self, rhs: f64) -> Self {
+        self + rhs
+    }
+
+    #[inline]
+    fn real_add(self, lhs: f64) -> Self {
+        self + lhs
+    }
+
+    #[inline]
+    fn sub_real(self, rhs: f64) -> Self {
+        self - rhs
+    }
+
+    #[inline]
+    fn real_sub(self, lhs: f64) -> Self {
+        lhs - self
+    }
+
+    #[inline]
+    fn mul_real(self, rhs: f64) -> Self {
+        self * rhs
+    }
+
+    #[inline]
+    fn real_mul(self, lhs: f64) -> Self {
+        self * lhs
+    }
+
+    #[inline]
     fn div_real(self, c: f64) -> Self {
         (1.0 / c) * self
+    }
+
+    #[inline]
+    fn real_div(self, lhs: f64) -> Self {
+        lhs * (1.0 / self)
     }
 
     #[inline]
@@ -334,14 +436,138 @@ impl<const N: usize> TurbScalar for DualOrder1<N> {
     }
 
     #[inline]
+    fn add_ad(self, rhs: Self) -> Self {
+        if matches!(N, 2 | 4 | 15) {
+            return self + rhs;
+        }
+        // `auto_diff_real_star_order1_module.o` `add_self`: scalar `val` puts
+        // `rhs.val` in DST (`addsd x%val, y%val`) while SIMD `d1Array` puts
+        // `self.d1` in DST (`addpd y%d1, x%d1`).
+        Self {
+            val: f_add_mesa(rhs.val, self.val),
+            d1: std::array::from_fn(|i| f_add_mesa(self.d1[i], rhs.d1[i])),
+        }
+    }
+
+    #[inline]
+    fn sub_ad(self, rhs: Self) -> Self {
+        if matches!(N, 2 | 4 | 15) {
+            return self - rhs;
+        }
+        // `auto_diff_real_star_order1_module.o` `sub_self`: `self` in DST
+        // for both `val` (`subsd`) and `d1Array` (`subpd`).
+        Self {
+            val: f_sub_mesa(self.val, rhs.val),
+            d1: std::array::from_fn(|i| f_sub_mesa(self.d1[i], rhs.d1[i])),
+        }
+    }
+
+    #[inline]
+    fn mul_ad(self, rhs: Self) -> Self {
+        if matches!(N, 2 | 4 | 15) {
+            return self * rhs;
+        }
+        // `auto_diff_real_star_order1_module.o` `mul_self`: `self` in DST for
+        // `val` and `dx*y + dy*x`.
+        Self {
+            val: f_mul_mesa(self.val, rhs.val),
+            d1: std::array::from_fn(|i| {
+                f_add_mesa(
+                    f_mul_mesa(self.d1[i], rhs.val),
+                    f_mul_mesa(rhs.d1[i], self.val),
+                )
+            }),
+        }
+    }
+
+    #[inline]
+    fn neg_ad(self) -> Self {
+        Self {
+            val: f_neg_bits(self.val),
+            d1: std::array::from_fn(|i| f_neg_bits(self.d1[i])),
+        }
+    }
+
+    #[inline]
     fn div_ad(self, rhs: Self) -> Self {
-        self / rhs
+        if matches!(N, 2 | 4 | 15) {
+            return self / rhs;
+        }
+        // `auto_diff_real_star_order1_module.o` `div_self` (`libauto_diff.a`):
+        // preserves `x` DST operand order `(dx*y - dy*x) * powm1(pow2(y))`.
+        let q0 = powm1(pow2(rhs.val));
+        let d1 = std::array::from_fn(|i| {
+            f_mul_mesa(
+                f_sub_mesa(
+                    f_mul_mesa(self.d1[i], rhs.val),
+                    f_mul_mesa(rhs.d1[i], self.val),
+                ),
+                q0,
+            )
+        });
+        Self {
+            val: f_mul_mesa(self.val, powm1(rhs.val)),
+            d1,
+        }
+    }
+
+    #[inline]
+    fn add_real(self, rhs: f64) -> Self {
+        self + rhs
+    }
+
+    #[inline]
+    fn real_add(self, lhs: f64) -> Self {
+        lhs + self
+    }
+
+    #[inline]
+    fn sub_real(self, rhs: f64) -> Self {
+        self - rhs
+    }
+
+    #[inline]
+    fn real_sub(self, lhs: f64) -> Self {
+        Self {
+            val: f_sub_mesa(lhs, self.val),
+            d1: std::array::from_fn(|i| f_neg_bits(self.d1[i])),
+        }
+    }
+
+    #[inline]
+    fn mul_real(self, rhs: f64) -> Self {
+        self * rhs
+    }
+
+    #[inline]
+    fn real_mul(self, lhs: f64) -> Self {
+        lhs * self
     }
 
     #[inline]
     fn div_real(self, c: f64) -> Self {
-        // `Div<f64>` multiplies the value and partials by `1/c`.
-        self / c
+        let q0 = powm1(c);
+        Self {
+            val: f_mul_mesa(q0, self.val),
+            d1: std::array::from_fn(|i| f_mul_mesa(q0, self.d1[i])),
+        }
+    }
+
+    #[inline]
+    fn real_div(self, lhs: f64) -> Self {
+        if matches!(N, 2 | 4) {
+            return lhs / self;
+        }
+        // `auto_diff_real_star_order1_module.o` `div_real_self` (`libauto_diff.a`):
+        // `-(dx * z * powm1(pow2(x)))` via trailing `xorpd` sign flip.
+        let inv_x2 = powm1(pow2(self.val));
+        let d1 = std::array::from_fn(|i| {
+            f_neg_bits(f_mul_mesa(f_mul_mesa(self.d1[i], lhs), inv_x2))
+        });
+        Self {
+            val: f_mul_mesa(lhs, powm1(self.val)),
+            d1,
+        }
     }
 
     #[inline]

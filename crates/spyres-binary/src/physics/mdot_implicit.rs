@@ -288,10 +288,14 @@ pub struct ImplicitMdotSolver {
     pub report_progress: bool,
     /// Constant additive step size $\Delta\dot{M} = \dot{M}_{\mathrm{tr,0}}(1 - f_c)$ (`fixed_delta_mdot`).
     pub fixed_delta_mdot: f64,
-    have_lo: bool,
-    have_hi: bool,
-    mdot_lo: f64,
-    mdot_hi: f64,
+    #[doc(hidden)]
+    pub have_lo: bool,
+    #[doc(hidden)]
+    pub have_hi: bool,
+    #[doc(hidden)]
+    pub mdot_lo: f64,
+    #[doc(hidden)]
+    pub mdot_hi: f64,
     f_lo: f64,
     f_hi: f64,
     /// Whether `f_lo` / `f_hi` have been assigned in this run; upstream

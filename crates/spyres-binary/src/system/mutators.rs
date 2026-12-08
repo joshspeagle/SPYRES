@@ -579,7 +579,8 @@ impl BinarySystem {
     /// Returns [`StarError::InvalidInput`] if a donor switch is triggered while
     /// `point_mass_i != 0` (preventing null-companion dereference, `#169`), or
     /// propagates [`StarError`] from refreshing tidal hooks after swapping.
-    pub(crate) fn set_donor_star(
+    #[doc(hidden)]
+    pub fn set_donor_star(
         &mut self,
         solver: Option<&mut ImplicitMdotSolver>,
     ) -> Result<bool, StarError> {

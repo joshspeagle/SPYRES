@@ -122,8 +122,11 @@ pub fn ocp_solid_harmonic_free_energy(
     f - 3.0 * tpt.log() + 1.5 * gami.log() + 1.323515
 }
 
+/// Clamped `exp(x)` preventing exponential overflow/underflow in solid screening
+/// (`eos/private/skye_coulomb_solid.f90:31,216-220`).
 #[inline]
-fn safe_exp(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
+#[must_use]
+pub fn safe_exp(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     AutoDiffReal2VarOrder3::max_real_self(
         -100.0,
         AutoDiffReal2VarOrder3::min_real_self(100.0, x),
@@ -131,8 +134,11 @@ fn safe_exp(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     .exp()
 }
 
+/// Clamped `tanh(x)` preventing overflow/underflow in solid-liquid switching
+/// (`eos/private/skye_coulomb_solid.f90:32,222-226`).
 #[inline]
-fn safe_tanh(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
+#[must_use]
+pub fn safe_tanh(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     AutoDiffReal2VarOrder3::max_real_self(
         -100.0,
         AutoDiffReal2VarOrder3::min_real_self(100.0, x),

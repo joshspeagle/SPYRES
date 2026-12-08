@@ -485,9 +485,8 @@ impl BinarySystem {
 
     /// Captures the start-of-step `b% m`, `b% r`, and prior `s% omega_avg_surf`
     /// snapshots (`binary_evolve.f90:92-97, 275-296`, `report.f90:211`).
-    pub(crate) fn refresh_binary_star_baselines(
-        &mut self,
-    ) -> Result<(), StarError> {
+    #[doc(hidden)]
+    pub fn refresh_binary_star_baselines(&mut self) -> Result<(), StarError> {
         let masses = self.star_masses_g();
         for idx in 1..=2 {
             let slot = idx - 1;
