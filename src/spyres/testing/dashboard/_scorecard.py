@@ -1147,7 +1147,7 @@ def render_module_scorecard_markdown(repo_root: pathlib.Path) -> str:
             ),
         ),
         _summary_row(
-            f"Oracle Reach Reports (#1520; module, census cases of {snap.reach_target_cases})",
+            "Oracle Reach Reports (#1520; module, census cases / target)",
             ", ".join(
                 f"{m} ({n}/{snap.reach_target_cases})"
                 for m, n in snap.reach_reports
