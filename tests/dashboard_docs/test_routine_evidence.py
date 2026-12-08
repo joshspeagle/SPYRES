@@ -93,7 +93,12 @@ def test_oracle_level_needs_a_listed_routine_id_and_a_mapped_target(
     manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
     ids = {"star/private/x.f90::One", "star/private/x.f90::Unmapped"}
     t = routine_table.build_table(
-        manifest, inv, tmp_path, oracle_ids=(ids, set()), gaps=[]
+        manifest,
+        inv,
+        tmp_path,
+        oracle_ids=(ids, set()),
+        gaps=[],
+        reach_demoted={},
     )
     row = _row(t)
     assert (row["routines_full"], row["routines_oracle_exact"]) == (2, 1)
@@ -118,7 +123,12 @@ def test_print_precision_evidence_does_not_raise_the_ceiling(
     )
     assert row["ceiling"] == "ported_unchecked"
     t = routine_table.build_table(
-        manifest, inv, tmp_path, oracle_ids=(both, both), gaps=[]
+        manifest,
+        inv,
+        tmp_path,
+        oracle_ids=(both, both),
+        gaps=[],
+        reach_demoted={},
     )
     row = _row(t)
     assert (row["routines_oracle_exact"], row["routines_oracle_print"]) == (
@@ -135,7 +145,12 @@ def test_oracle_level_ignores_unmapped_routines(
     manifest, inv = _mini(tmp_path, S.PARTIAL, ("One",))
     ids = {"star/private/x.f90::Two"}
     t = routine_table.build_table(
-        manifest, inv, tmp_path, oracle_ids=(ids, set()), gaps=[]
+        manifest,
+        inv,
+        tmp_path,
+        oracle_ids=(ids, set()),
+        gaps=[],
+        reach_demoted={},
     )
     assert _row(t)["routines_oracle_exact"] == 0
     assert _row(t)["ceiling"] == "partial"
@@ -317,7 +332,12 @@ def test_table_credits_only_the_qualified_contained_procedure(
     manifest = _dup_manifest(tmp_path, ("outer_a::check", "solo"))
     ids = {"star/private/x.f90::outer_a::check"}
     t = routine_table.build_table(
-        manifest, _dup_inventory(), tmp_path, oracle_ids=(ids, set()), gaps=[]
+        manifest,
+        _dup_inventory(),
+        tmp_path,
+        oracle_ids=(ids, set()),
+        gaps=[],
+        reach_demoted={},
     )
     row = _row(t)
     assert (row["routines_full"], row["routines_oracle_exact"]) == (2, 1)
@@ -448,7 +468,12 @@ def test_partial_routine_blocks_the_raise_and_gets_no_oracle_credit(
     manifest = _nest_manifest(tmp_path, keys, ("tail",))
     ids = {"star/private/x.f90::tail"}
     t = routine_table.build_table(
-        manifest, _nest_inventory(), tmp_path, oracle_ids=(ids, set()), gaps=[]
+        manifest,
+        _nest_inventory(),
+        tmp_path,
+        oracle_ids=(ids, set()),
+        gaps=[],
+        reach_demoted={},
     )
     assert _row(t)["routines_oracle_exact"] == 0
     assert t["ceiling"]["raise_candidates"] == []
