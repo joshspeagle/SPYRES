@@ -5,6 +5,7 @@
 use crate::block_tridiag::check_block_slices_allow_empty;
 use crate::MtxError;
 use spyres_autodiff::f_max_mesa;
+use spyres_math::{f_add_mesa, f_div_mesa};
 
 /// Computes row preconditioner factors for a banded matrix stored in left-aligned
 /// band-major format `(ku + kl + 1, n)`, matching upstream
@@ -115,22 +116,24 @@ pub fn compute_block_preconditioner(
             let row_off = blk_off + k * nvar;
             // `pre_conditioner(k,j) = pre_conditioner(k,j) + sum(abs(...))`
             // for `dblk`, then `ublk`, then `lblk`
-            // (`mtx/private/pre_conditioners.f90:31-44`): each `sum` is its
-            // own left-to-right reduction, added to the running value (#662).
+            // (`mtx/private/pre_conditioners.f90:31-44`,
+            // `pre_conditioners.o:0x9af-0xade`): each `sum` is its own
+            // left-to-right reduction and preserves SSE2 `addsd` operand
+            // order under `--profile ci` (#662).
             let row_sum = |blk: &[f64]| -> f64 {
                 let mut s = 0.0_f64;
                 for m in 0..nvar {
-                    s += blk[row_off + m].abs();
+                    s = f_add_mesa(s, blk[row_off + m].abs());
                 }
                 s
             };
             let mut p = 0.0_f64;
-            p += row_sum(dblk);
+            p = f_add_mesa(row_sum(dblk), p);
             if j + 1 < nz {
-                p += row_sum(ublk);
+                p = f_add_mesa(p, row_sum(ublk));
             }
             if j > 0 {
-                p += row_sum(lblk);
+                p = f_add_mesa(row_sum(lblk), p);
             }
             pre_conditioner[j * nvar + k] = p;
         }
@@ -172,18 +175,35 @@ pub fn compute_block_left_preconditioner(
         for k in 0..nvar {
             let mut sum = 0.0_f64;
             for k2 in 0..nvar {
-                sum += (dblk[j_blk + k2 * nvar + k]
-                    / right_pre_conditioner[j * nvar + k2])
-                    .abs();
+                // `pre_conditioners.o:0x564-0x5a7`: `divsd` + `abs` + `addsd`
+                // with `sum` as destination operand.
+                sum = f_add_mesa(
+                    sum,
+                    f_div_mesa(
+                        dblk[j_blk + k2 * nvar + k],
+                        right_pre_conditioner[j * nvar + k2],
+                    )
+                    .abs(),
+                );
                 if j + 1 < nz {
-                    sum += (lblk[(j + 1) * blk_sz + k2 * nvar + k]
-                        / right_pre_conditioner[(j + 1) * nvar + k2])
-                        .abs();
+                    sum = f_add_mesa(
+                        sum,
+                        f_div_mesa(
+                            lblk[(j + 1) * blk_sz + k2 * nvar + k],
+                            right_pre_conditioner[(j + 1) * nvar + k2],
+                        )
+                        .abs(),
+                    );
                 }
                 if j > 0 {
-                    sum += (ublk[(j - 1) * blk_sz + k2 * nvar + k]
-                        / right_pre_conditioner[(j - 1) * nvar + k2])
-                        .abs();
+                    sum = f_add_mesa(
+                        sum,
+                        f_div_mesa(
+                            ublk[(j - 1) * blk_sz + k2 * nvar + k],
+                            right_pre_conditioner[(j - 1) * nvar + k2],
+                        )
+                        .abs(),
+                    );
                 }
             }
             pre_conditioner[j * nvar + k] = sum;
