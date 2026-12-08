@@ -38,6 +38,24 @@ fn data_rows() -> Vec<Vec<&'static str>> {
         .collect()
 }
 
+/// Documented NaN rule (`#165` Item 14):
+/// - Identical 64-bit IEEE-754 patterns always pass.
+/// - Otherwise, non-NaN expected outputs fail, and expected NaN outputs require
+///   an IEEE-754 quiet NaN (`actual.is_nan()` with quiet bit `0x0008_...` set).
+#[inline]
+fn bits_match_with_nan_rule(actual_bits: u64, expected_bits: u64) -> bool {
+    if actual_bits == expected_bits {
+        return true;
+    }
+    let expected_val = f64::from_bits(expected_bits);
+    if expected_val.is_nan() {
+        let actual_val = f64::from_bits(actual_bits);
+        actual_val.is_nan() && (actual_bits & 0x0008_0000_0000_0000) != 0
+    } else {
+        false
+    }
+}
+
 fn check_crmath_and_pown(rows: &[Vec<&str>]) -> usize {
     math_init();
     let mut consumed = 0_usize;
@@ -64,9 +82,8 @@ fn check_crmath_and_pown(rows: &[Vec<&str>]) -> usize {
                     "POW8" => pow8(x),
                     _ => unreachable!(),
                 };
-                assert_eq!(
-                    got.to_bits(),
-                    want,
+                assert!(
+                    bits_match_with_nan_rule(got.to_bits(), want),
                     "row {row_no} ({} x={}): got {:#018x}, want {:#018x}",
                     cols[0],
                     cols[1],
@@ -81,9 +98,8 @@ fn check_crmath_and_pown(rows: &[Vec<&str>]) -> usize {
                 let y = f64::from_bits(parse_hex64(cols[2]));
                 let want = parse_hex64(cols[3]);
                 let got = pow(x, y);
-                assert_eq!(
-                    got.to_bits(),
-                    want,
+                assert!(
+                    bits_match_with_nan_rule(got.to_bits(), want),
                     "row {row_no} POW_R ({}, {}): got {:#018x}, want {:#018x}",
                     cols[1],
                     cols[2],
@@ -100,9 +116,8 @@ fn check_crmath_and_pown(rows: &[Vec<&str>]) -> usize {
                     .unwrap_or_else(|e| panic!("row {row_no} iy: {e}"));
                 let want = parse_hex64(cols[3]);
                 let got = powi(x, iy);
-                assert_eq!(
-                    got.to_bits(),
-                    want,
+                assert!(
+                    bits_match_with_nan_rule(got.to_bits(), want),
                     "row {row_no} POW_I ({}, {}): got {:#018x}, want {:#018x}",
                     cols[1],
                     iy,
@@ -141,9 +156,8 @@ fn check_pre_z_table(rows: &[Vec<&str>]) -> usize {
         ];
         for (field_idx, val) in got.into_iter().enumerate() {
             let want = parse_hex64(cols[2 + field_idx]);
-            assert_eq!(
-                val.to_bits(),
-                want,
+            assert!(
+                bits_match_with_nan_rule(val.to_bits(), want),
                 "PRE_Z z={z} field[{field_idx}]: got {:#018x}, want {:#018x}",
                 val.to_bits(),
                 want
@@ -186,9 +200,8 @@ fn check_math_io(rows: &[Vec<&str>]) -> usize {
                     let got = res.unwrap_or_else(|e| {
                         panic!("row {row_no} str_to_double({tok:?}) err: {e}")
                     });
-                    assert_eq!(
-                        got.to_bits(),
-                        want,
+                    assert!(
+                        bits_match_with_nan_rule(got.to_bits(), want),
                         "row {row_no} MATH_IO_DBL {tok:?}: got {:#018x}, want {:#018x}",
                         got.to_bits(),
                         want
@@ -219,9 +232,8 @@ fn check_math_io(rows: &[Vec<&str>]) -> usize {
                     assert_eq!(cols.len(), 4 + n, "row {row_no} col count");
                     for (k, v) in got.iter().enumerate() {
                         let want = parse_hex64(cols[4 + k]);
-                        assert_eq!(
-                            v.to_bits(),
-                            want,
+                        assert!(
+                            bits_match_with_nan_rule(v.to_bits(), want),
                             "row {row_no} MATH_IO_VEC[{k}] {line:?}: got {:#018x}, want {:#018x}",
                             v.to_bits(),
                             want
@@ -347,9 +359,8 @@ fn check_quad_conv_and_powi(rows: &[Vec<&str>]) -> usize {
                 let q = Quad::from_bits(parse_hex128(cols[1]));
                 let want = parse_hex64(cols[2]);
                 let got = q.to_f64();
-                assert_eq!(
-                    got.to_bits(),
-                    want,
+                assert!(
+                    bits_match_with_nan_rule(got.to_bits(), want),
                     "row {row_no} QUAD_Q2D ({}): got {:#018x}, want {:#018x}",
                     cols[1],
                     got.to_bits(),
