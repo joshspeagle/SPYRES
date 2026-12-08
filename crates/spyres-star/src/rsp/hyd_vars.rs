@@ -203,7 +203,10 @@ pub fn calc_hp_face(model: &mut StarModel, wk: &mut RspHydWork, i: usize) {
     }
 }
 
-fn calc_y_face(
+/// Evaluates the face superadiabatic gradient product $Y = Y_1 Y_2$ and its
+/// nine analytical partials at face `i` (`1..=nzn`) (`calc_Y_face` in
+/// `star/private/rsp_step.f90:1231-1385`).
+pub fn calc_y_face(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
@@ -297,7 +300,10 @@ fn calc_y_face(
     }
 }
 
-fn calc_pii_face(
+/// Evaluates the face turbulent source coefficient $\Pi$ and its nine
+/// analytical partials at face `i` (`1..=nzn`) (`calc_PII_face` in
+/// `star/private/rsp_step.f90:1388-1439`).
+pub fn calc_pii_face(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
@@ -340,7 +346,10 @@ fn calc_pii_face(
     }
 }
 
-fn calc_pvsc(
+/// Evaluates the zone artificial-viscosity pressure $P_{\mathrm{vsc}}$
+/// ($\mathrm{dyn\,cm^{-2}}$) and its five analytical partials at zone `i`
+/// (`1..=nzn`) (`calc_Pvsc` in `star/private/rsp_step.f90:1442-1529`).
+pub fn calc_pvsc(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
@@ -403,7 +412,10 @@ fn calc_pvsc(
         - dc.cq * spyres_math::pow2(dv) * wk.dvol_dr_00[i] / (v * v);
 }
 
-fn check_omega(
+/// Replaces a first-iteration turbulent speed $w$ below `EFL0` with the
+/// stationary source/damping root at zone `i` (`check_omega` in
+/// `star/private/rsp_step.f90:1532-1575`).
+pub fn check_omega(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
@@ -454,7 +466,10 @@ fn check_omega(
     }
 }
 
-fn calc_pturb(
+/// Evaluates the zone turbulent pressure $P_{\mathrm{trb}}$
+/// ($\mathrm{dyn\,cm^{-2}}$) and its four analytical partials at zone `i`
+/// (`1..=nzn`) (`calc_Pturb` in `star/private/rsp_step.f90:1578-1610`).
+pub fn calc_pturb(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,

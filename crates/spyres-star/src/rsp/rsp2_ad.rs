@@ -152,7 +152,7 @@ pub fn eval_rsp2_hp_face_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
         let (alfa, beta) = rsp2_face_weights(model, k);
         let d_m1 = StarAdOrder1::variable(model.lnd[k - 1], I_LND_M1).exp();
         let rho_face = d_00 * alfa + d_m1 * beta;
-        let area = r_00 * r_00 * PI4;
+        let area = PI4 * r_00.pow2();
         let dlnp = model.ln_peos_ad[k - 1].shift_m1() - model.ln_peos_ad[k];
         return StarAdOrder1::constant(-model.dm_bar[k])
             / (area * rho_face * dlnp);
@@ -164,10 +164,10 @@ pub fn eval_rsp2_hp_face_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
         let (alfa, beta) = rsp2_face_weights(model, k);
         let d_m1 = StarAdOrder1::variable(model.lnd[k - 1], I_LND_M1).exp();
         let peos_m1 = wrap_peos_cell(model, k - 1, true);
-        (peos_00 / d_00) * alfa + (peos_m1 / d_m1) * beta
+        (peos_00 * alfa) / d_00 + (peos_m1 * beta) / d_m1
     };
     let gm = model.cgrav[k] * model.m[k];
-    r_00 * r_00 * peos_div_rho / gm
+    r_00.pow2() * peos_div_rho / gm
 }
 
 pub(crate) struct Rsp2AdWork {
@@ -224,13 +224,13 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
                 wrap_eos_m1(model, k - 1, model.chi_rho[k - 1], I_CHI_RHO);
             let qq_00 = ct_00 / (d_00 * t_00 * cr_00);
             let qq_m1 = ct_m1 / (d_m1 * t_m1 * cr_m1);
-            let qq_div_cp = (qq_00 / cp_00) * alfa + (qq_m1 / cp_m1) * beta;
+            let qq_div_cp = qq_00 * alfa / cp_00 + qq_m1 * beta / cp_m1;
             let y1 = qq_div_cp * (peos_m1 - peos_00) - (lnt_m1 - lnt_00);
             let r_00 = StarAdOrder1::variable(model.ln_r[k], I_LNR_00).exp();
             let hp_00 = wrap_hp(model, k, I_HP_00);
             let inv_rho_sum =
                 StarAdOrder1::ONE / d_00 + StarAdOrder1::ONE / d_m1;
-            let y2 = (PI4 * r_00 * r_00) * hp_00 * 2.0
+            let y2 = (PI4 * r_00.pow2()) * hp_00 * 2.0
                 / inv_rho_sum
                 / model.dm_bar[k];
             y1 * y2
@@ -356,12 +356,12 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
             dv_div_r
         };
         let hp_cell = wrap_hp_cell(model, k);
-        let f_chi = (16.0 / 3.0) * PI * (rsp2.alfam * alpha) / model.dm[k];
-        let r_00_3 = r_00 * r_00 * r_00;
-        let r_p1_3 = r_p1 * r_p1 * r_p1;
-        let r6 = (r_00_3 * r_00_3 + r_p1_3 * r_p1_3) * 0.5;
-        let chi = d_00 * d_00 * r6 * dv_div_r * hp_cell * w_00 * f_chi;
-        let eq = chi * dv_div_r_tc * (PI4 / model.dm[k]);
+        let f_chi = ((16.0 / 3.0) * PI) * (rsp2.alfam * alpha / model.dm[k]);
+        let r_00_3 = r_00.pow3();
+        let r_p1_3 = r_p1.pow3();
+        let r6 = (r_00_3.pow2() + r_p1_3.pow2()) * 0.5;
+        let chi = f_chi * d_00.pow2() * r6 * dv_div_r * hp_cell * w_00;
+        let eq = PI4 * chi * dv_div_r_tc / model.dm[k];
         chi_ad[k] = chi;
         model.aux.eq_ad[k] = eq;
 
@@ -414,7 +414,7 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
     let mut lt_ad = vec![StarAdOrder1::ZERO; nz];
     for k in 0..nz {
         let r_00 = StarAdOrder1::variable(model.ln_r[k], I_LNR_00).exp();
-        let area = r_00 * r_00 * PI4;
+        let area = PI4 * r_00.pow2();
         let t_00 = StarAdOrder1::variable(model.ln_t[k], I_LNT_00).exp();
         let t4_00 = t_00.pow4();
         lr_ad[k] = if k == 0 {
@@ -449,7 +449,7 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
                     }
                 }
             }
-            ((diff * (-CRAD * CLIGHT / 3.0)) * (area * area)) / model.dm_bar[k]
+            ((-CRAD * CLIGHT / 3.0) * diff * area.pow2()) / model.dm_bar[k]
         };
         model.aux.rsp.fr_rsp[k] = (lr_ad[k] / area).val;
 
@@ -461,16 +461,22 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
                 StarAdOrder1::variable(model.ln_t[k - 1], I_LNT_M1).exp();
             let w_00 = wrap_w(model, k, I_W_00);
             let w_m1 = wrap_w(model, k - 1, I_W_M1);
-            let t_rho_f = t_00 * d_00 * alfa + t_m1 * d_m1 * beta;
+            let t_rho_f = (t_00 * alfa) * d_00 + (t_m1 * beta) * d_m1;
             let w_f = w_00 * alfa + w_m1 * beta;
-            lc_ad[k] = area * t_rho_f * pii_ad[k] * w_f * (X_ALFAC / X_ALFAS);
+            let lc_div_w = area * (X_ALFAC / X_ALFAS) * t_rho_f * pii_ad[k];
+            lc_ad[k] = w_f * lc_div_w;
             if alpha * rsp2.alfat != 0.0 {
-                let rho2_f = d_00 * d_00 * alfa + d_m1 * d_m1 * beta;
+                let area2 = area.pow2();
+                let rho2_f = d_00.pow2() * alfa + d_m1.pow2() * beta;
                 let hp_00 = wrap_hp(model, k, I_HP_00);
-                let detrb = w_m1 * w_m1 - w_00 * w_00;
-                let c_lt = -(alpha * rsp2.alfat) / model.dm_bar[k];
-                lt_ad[k] =
-                    (area * area * rho2_f) * (hp_00 * w_f * detrb) * c_lt;
+                let detrb = w_m1.pow2() - w_00.pow2();
+                lt_ad[k] = (-(alpha * rsp2.alfat))
+                    * area2
+                    * rho2_f
+                    * hp_00
+                    * w_f
+                    * detrb
+                    / model.dm_bar[k];
             }
         }
         model.aux.rsp.lc_rsp[k] = lc_ad[k].val;
@@ -489,7 +495,7 @@ pub(crate) fn build_rsp2_ad_work(model: &mut StarModel) -> Rsp2AdWork {
             } else {
                 r_00
             };
-            (chi_m1 - chi_ad[k]) / r_tc * (PI4 / model.dm_bar[k])
+            PI4 * (chi_m1 - chi_ad[k]) / (r_tc * model.dm_bar[k])
         };
     }
 

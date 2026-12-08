@@ -33,6 +33,7 @@ const I_R_DR_IN2: usize = 1;
 const I_R_DT_IN: usize = 2;
 const I_R_DW_IN: usize = 3;
 const I_R_DER_IN: usize = 4;
+const I_R_DFR_IN: usize = 5;
 const I_R_DR_IN: usize = I_R_DR_IN2 + NV;
 const I_R_DR_00: usize = I_R_DR_IN + NV;
 const I_R_DR_OUT: usize = I_R_DR_00 + NV;
@@ -46,6 +47,7 @@ const I_R_DW_OUT2: usize = I_R_DW_OUT + NV;
 const I_R_DER_00: usize = I_R_DER_IN + NV;
 const I_R_DER_OUT: usize = I_R_DER_00 + NV;
 const I_R_DER_OUT2: usize = I_R_DER_OUT + NV;
+const I_R_DFR_00: usize = I_R_DFR_IN + NV;
 
 const I_FR_DFR_00: usize = 1 + 2 * NV;
 const I_FR_DR_IN: usize = 2 + NV;
@@ -287,6 +289,7 @@ fn acceleration_eqn(
     band.hr[ir] = -residual;
 
     let h = &mut band.hd[ir];
+    h[I_R_DFR_00] = -0.0;
     h[I_R_DT_IN] = -d_uq_dt_in;
     h[I_R_DT_00] = a_dm * (-xp_00.d_xp_dt_00) - d_uq_dt_00;
     h[I_R_DT_OUT] = a_dm * xp_out.d_xp_dt_00 - d_uq_dt_out;

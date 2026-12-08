@@ -11,14 +11,14 @@ use spyres_atm::{
 use spyres_autodiff::f_max_mesa;
 use spyres_const::{AVO, CRAD, KERG, LN10, STANDARD_CGRAV};
 use spyres_eos::{
-    eos_dt_get_rho, eos_dt_get_t, I_ETA, I_LN_E, I_LN_FREE_E, I_LN_PGAS,
-    WHICH_OTHER_EGAS, WHICH_OTHER_LOG_PTOT,
+    eos_dt_get_rho, eos_dt_get_t, EosInverseOutput, I_ETA, I_LN_E, I_LN_FREE_E,
+    I_LN_PGAS, WHICH_OTHER_EGAS, WHICH_OTHER_LOG_PTOT,
 };
 use spyres_kap::get_kap_results;
 
 use crate::controls::StarError;
 use crate::rsp::eos_kap::{
-    effective_opacity_factor, eval1_mesa_eos_and_kap, RspChemCache,
+    assemble_rsp_eos_kap_out, effective_opacity_factor, RspChemCache,
     RspEosKapOut,
 };
 use crate::state::model::StarModel;
@@ -117,6 +117,44 @@ fn log_t_guess_from_cell(model: &StarModel, cell_k: usize) -> f64 {
     spyres_math::log10(t_guess)
 }
 
+/// Stores `logT` into `ln_t`/`t`/`xh` and evaluates opacity + `RspEosKapOut`
+/// directly from `inv.eos` (`star/private/rsp_eval_eos_and_kap.f90:376-459, 516-590`).
+fn finish_de_cell_eos_and_kap(
+    model: &mut StarModel,
+    chem: &RspChemCache,
+    cell_k: usize,
+    skip_kap: bool,
+    rho: f64,
+    log_rho: f64,
+    vol: f64,
+    inv: &EosInverseOutput,
+) -> Result<(f64, RspEosKapOut), StarError> {
+    let log_t = inv.log10_result;
+    model.ln_t[cell_k] = log_t * LN10;
+    let t = spyres_math::exp(model.ln_t[cell_k]);
+    model.t[cell_k] = t;
+    model.store_cell_lnt_in_xh(cell_k)?;
+    model.abar[cell_k] = chem.abar;
+    model.zbar[cell_k] = chem.zbar;
+    model.z53bar[cell_k] = chem.z53bar;
+    crate::micro::micro::store_eos_for_cell(model, cell_k, &inv.eos)?;
+    let csnd = model.csound[cell_k];
+    let out = assemble_rsp_eos_kap_out(
+        model,
+        chem,
+        Some(cell_k),
+        skip_kap,
+        rho,
+        log_rho,
+        t,
+        log_t,
+        vol,
+        &inv.eos,
+        Some(csnd),
+    )?;
+    Ok((t, out))
+}
+
 /// Solves $e_{\mathrm{gas}}(1/V, T) = e_{\mathrm{gas}}$ for $T$ and evaluates
 /// `RSP` EOS + opacity (`eval1_mesa_eosDEgas_and_kap`,
 /// `star/private/rsp_eval_eos_and_kap.f90:325-460`).
@@ -129,29 +167,29 @@ pub fn eval1_mesa_eos_degas_and_kap(
     vol: f64,
 ) -> Result<(f64, RspEosKapOut), StarError> {
     let rho = 1.0 / vol;
+    let log_rho = spyres_math::log10(rho);
     model.rho[cell_k] = rho;
-    model.lnd[cell_k] = spyres_math::log10(rho) * LN10;
+    model.lnd[cell_k] = log_rho * LN10;
     model.store_cell_lnd_in_xh(cell_k)?;
     let inv = eos_dt_get_t(
         crate::micro::micro::builtin_helm_table()?,
         &chem.chem_id,
         &chem.xa,
-        spyres_math::log10(rho),
+        log_rho,
         WHICH_OTHER_EGAS,
         egas,
         log_t_guess_from_cell(model, cell_k),
         1.0e-11,
-        egas.abs() * 1.0e-11,
+        egas * 1.0e-11,
         100,
         &model.eos_config,
     )
     .map_err(|e| {
         StarError::MicrophysicsError(format!("eval1_mesa_eos_degas: {e}"))
     })?;
-    let t = inv.linear_result;
-    let out =
-        eval1_mesa_eos_and_kap(model, chem, Some(cell_k), skip_kap, t, vol)?;
-    Ok((t, out))
+    finish_de_cell_eos_and_kap(
+        model, chem, cell_k, skip_kap, rho, log_rho, vol, &inv,
+    )
 }
 
 /// Solves $e(1/V, T) = e$ for $T$ and evaluates `RSP` EOS + opacity
@@ -165,16 +203,17 @@ pub fn eval1_mesa_eos_de_and_kap(
     vol: f64,
 ) -> Result<(f64, RspEosKapOut), StarError> {
     let rho = 1.0 / vol;
+    let log_rho = spyres_math::log10(rho);
     model.rho[cell_k] = rho;
-    model.lnd[cell_k] = spyres_math::log10(rho) * LN10;
+    model.lnd[cell_k] = log_rho * LN10;
     model.store_cell_lnd_in_xh(cell_k)?;
     let inv = eos_dt_get_t(
         crate::micro::micro::builtin_helm_table()?,
         &chem.chem_id,
         &chem.xa,
-        spyres_math::log10(rho),
+        log_rho,
         I_LN_E as isize,
-        spyres_math::log(energy),
+        spyres_math::log10(energy) * LN10,
         log_t_guess_from_cell(model, cell_k),
         1.0e-11,
         1.0e-11 * LN10,
@@ -184,10 +223,9 @@ pub fn eval1_mesa_eos_de_and_kap(
     .map_err(|e| {
         StarError::MicrophysicsError(format!("eval1_mesa_eos_de: {e}"))
     })?;
-    let t = inv.linear_result;
-    let out =
-        eval1_mesa_eos_and_kap(model, chem, Some(cell_k), skip_kap, t, vol)?;
-    Ok((t, out))
+    finish_de_cell_eos_and_kap(
+        model, chem, cell_k, skip_kap, rho, log_rho, vol, &inv,
+    )
 }
 
 /// Updates cell `k`'s `rho`, `lnd`, and `vol_rsp` to match `model.pgas[k]` at fixed `T`
