@@ -467,3 +467,9 @@ path = "tests/harness/test_window_planner.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
+
+[[tests]]
+path = "tests/harness/test_run_gcov_cases.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
