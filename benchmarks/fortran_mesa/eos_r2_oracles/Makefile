@@ -41,29 +41,7 @@ $(BIN): gen_eos_r2_oracles.f90
 	$(FC) $(ORACLE_FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_eos_r2_oracles.f90 $(MESA_LIBS) -o $@
 
 generate: $(BIN)
-	@$(PYTHON) -c 'import shutil; [shutil.rmtree(p, ignore_errors=True) for p in ("$(SCRATCH_MESA)", "$(SCRATCH_CACHES)", "$(SCRATCH_IO)")]'
-	@mkdir -p $(SCRATCH_MESA)/data/eosDT_data/cache $(SCRATCH_MESA)/data/eosPC_support_data/cache $(SCRATCH_CACHES) $(SCRATCH_IO)
-	@for p in "$(MESA_DIR)"/data/*; do \
-		base=$$(basename "$$p"); \
-		if [ "$$base" != "eosDT_data" ] && [ "$$base" != "eosPC_support_data" ] && [ "$$base" != "data" ]; then \
-			ln -s "$$p" "$(SCRATCH_MESA)/data/$$base"; \
-		fi; \
-	done
-	@for p in "$(MESA_DIR)"/data/eosDT_data/*; do \
-		base=$$(basename "$$p"); \
-		if [ "$$base" != "cache" ]; then \
-			ln -s "$$p" "$(SCRATCH_MESA)/data/eosDT_data/$$base"; \
-		fi; \
-	done
-	@for p in "$(MESA_DIR)"/data/eosPC_support_data/*; do \
-		base=$$(basename "$$p"); \
-		if [ "$$base" != "cache" ]; then \
-			ln -s "$$p" "$(SCRATCH_MESA)/data/eosPC_support_data/$$base"; \
-		fi; \
-	done
-	@if [ -f "$(MESA_DIR)/data/eosPC_support_data/cache/EXCOR7.bin" ]; then \
-		cp -p "$(MESA_DIR)/data/eosPC_support_data/cache/EXCOR7.bin" "$(SCRATCH_MESA)/data/eosPC_support_data/cache/EXCOR7.bin"; \
-	fi
+	@$(PYTHON) -c 'import os, pathlib, shutil; mdir = pathlib.Path("$(MESA_DIR)") / "data"; root = pathlib.Path("$(SCRATCH_MESA)") / "data"; [shutil.rmtree(p, ignore_errors=True) for p in ("$(SCRATCH_MESA)", "$(SCRATCH_CACHES)", "$(SCRATCH_IO)")]; (root / "eosDT_data" / "cache").mkdir(parents=True, exist_ok=True); (root / "eosPC_support_data" / "cache").mkdir(parents=True, exist_ok=True); pathlib.Path("$(SCRATCH_CACHES)").mkdir(parents=True, exist_ok=True); pathlib.Path("$(SCRATCH_IO)").mkdir(parents=True, exist_ok=True); [os.symlink(p, root / p.name) for p in mdir.iterdir() if p.name not in ("eosDT_data", "eosPC_support_data", "data")]; [os.symlink(p, root / "eosDT_data" / p.name) for p in (mdir / "eosDT_data").iterdir() if p.name != "cache"]; [os.symlink(p, root / "eosPC_support_data" / p.name) for p in (mdir / "eosPC_support_data").iterdir() if p.name != "cache"]; ex = mdir / "eosPC_support_data" / "cache" / "EXCOR7.bin"; ex.is_file() and shutil.copy2(ex, root / "eosPC_support_data" / "cache" / "EXCOR7.bin")'
 	OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MESA_TEMP_CACHES_DISABLE=1 \
 	MESA_DIR="$(abspath $(SCRATCH_MESA))" \
 	MESA_CACHES_DIR="$(abspath $(SCRATCH_CACHES))" \
