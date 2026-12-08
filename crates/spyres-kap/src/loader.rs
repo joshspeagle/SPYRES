@@ -91,7 +91,9 @@ pub fn check_interpolation_data(coeffs: &mut [[f64; 4]]) {
 pub(crate) type SplineCell =
     OnceLock<Result<(Vec<[f64; 4]>, bool, bool), KapError>>;
 
-pub(crate) fn fit_kap_spline(
+/// Fit 2D bicubic spline coefficients (`Make_Interpolation_Data` /
+/// `Make_CO_Interpolation_Data` in `kap/private/load_kap.f90` / `load_co_kap.f90`).
+pub fn fit_kap_spline(
     log_rs: &[f64],
     log_ts: &[f64],
     vals: &[f64],

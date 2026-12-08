@@ -95,7 +95,7 @@ impl Interpolator {
     /// # Errors
     /// [`OpMonoError::Stop`] where upstream stops: fewer than 16 points, or
     /// `dgesv` returning `info /= 0`.
-    fn solve_matrix(&mut self) -> Result<(), OpMonoError> {
+    pub fn solve_matrix(&mut self) -> Result<(), OpMonoError> {
         if self.points_added != NUM_POINTS {
             return Err(OpMonoError::Stop(String::from(
                 "Need 16 points for cubic interpolation \
@@ -135,6 +135,12 @@ impl Interpolator {
         self.solved = true;
         self.solution = vector_copy;
         Ok(())
+    }
+
+    /// Return the solved polynomial coefficients (`cubic_interpolator.f90:36`).
+    #[must_use]
+    pub const fn solution(&self) -> &[f64; NUM_POINTS] {
+        &self.solution
     }
 
     /// `evaluate` (`cubic_interpolator.f90:104-126`):
