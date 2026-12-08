@@ -17,7 +17,6 @@ use crate::io::report::set_phot_info;
 use crate::micro::micro::builtin_helm_table;
 use crate::micro::op_mono::check_get_kap_op_mono;
 use crate::rsp::eos_kap::{effective_opacity_factor, RspChemCache};
-use crate::rsp::rsp2_eqns::get_scale_height_face_val;
 use crate::solver::auto_diff_unwired::{
     shift_m1_33, wrap_dxh_lnd, wrap_u_face_00, wrap_u_face_p1, I33_LND_00,
     I33_LND_M1, I33_LNR_00, I33_LNR_P1, I33_V_00, I33_V_P1,
@@ -788,21 +787,20 @@ pub fn set_hp_face2(
     k: usize,
     use_mass_interp_face_values: bool,
 ) -> Result<(), StarError> {
+    let _ = use_mass_interp_face_values;
     let r_00 = model.r[k];
-    let d_00 = model.rho[k];
-    let peos_00 = model.peos[k];
-    let peos_div_rho = if k == 0 {
-        peos_00 / d_00
+    // `star/private/star_utils.f90:4033`: `auto_diff` `operator(/)(real, ad)`
+    // computes `(cgrav * m_grav) * (1.0 / (r * r))`.
+    let grav = (model.cgrav[k] * model.m_grav[k]) * (1.0 / (r_00 * r_00));
+    let hp = if k == 0 {
+        model.peos[0] / (grav * model.rho[0])
     } else {
-        let d_m1 = model.rho[k - 1];
-        let peos_m1 = model.peos[k - 1];
-        let (alfa, beta) =
-            tdc_alfa_beta_face_weights(model, k, use_mass_interp_face_values)?;
-        alfa * peos_00 / d_00 + beta * peos_m1 / d_m1
+        let (alfa, beta) = model.get_face_weights(k);
+        let peos_face = beta * model.peos[k - 1] + alfa * model.peos[k];
+        let rho_face = beta * model.rho[k - 1] + alfa * model.rho[k];
+        peos_face / (grav * rho_face)
     };
-    let _hp_face_local =
-        spyres_math::pow2(r_00) * peos_div_rho / (model.cgrav[k] * model.m[k]);
-    model.aux.rsp.hp_face[k] = get_scale_height_face_val(model, k);
+    model.aux.rsp.hp_face[k] = hp;
     Ok(())
 }
 

@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1591 Round-2 star__io parity).
+
+schema_version = 1
+
+[recipe]
+id = "star_io_r2_oracles"
+kind = "driver"
+description = "Round-2 star__io IEEE-754 hex and exact oracles covering star_history_def, star_profile_def, history_specs, report, history, profile, profile_getval, read_model, write_model, ctrls_io, and star_job_ctrls_io."
+modules = ["star"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-form -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/star_io_r2_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/star_io_r2_oracles/Makefile",
+  "benchmarks/fortran_mesa/star_io_r2_oracles/gen_star_io_r2_oracles.f90",
+  "benchmarks/fortran_mesa/star_io_r2_oracles/star_io_defs_specs.inc",
+  "benchmarks/fortran_mesa/star_io_r2_oracles/star_io_report.inc",
+  "benchmarks/fortran_mesa/star_io_r2_oracles/star_io_history_profile.inc",
+  "benchmarks/fortran_mesa/star_io_r2_oracles/star_io_model_ctrls.inc",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = [
+  "benchmarks/fortran_mesa/star_io_r2_oracles/mesa_26_4_1_star_io_r2_oracles.tsv",
+]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"
+MESA_TEMP_CACHES_DISABLE = "1"

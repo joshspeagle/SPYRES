@@ -801,6 +801,135 @@ pub fn change_model_network(
     change_model_network_with_adjust(model, new_net_name, search_dir, true)
 }
 
+/// Updates `model.job.net_name` to `new_net_name` and calls [`set_net`]
+/// (`do_micro_change_net` in `star/private/net.f90:578-586`).
+///
+/// # Errors
+/// Propagates [`set_net`] errors.
+pub fn do_micro_change_net(
+    model: &mut StarModel,
+    new_net_name: &str,
+    search_dir: Option<&Path>,
+) -> Result<(), StarError> {
+    model.job.net_name = new_net_name.trim().to_string();
+    set_net(model, new_net_name, search_dir)
+}
+
+/// Reloads the reaction network named in `model.job.net_name` without altering
+/// existing mass fractions (`set_net` / `net_tables` in
+/// `star/private/net.f90:589-691, 714`, where the `new_net_name` argument only
+/// annotates `ih1`/`ihe4` errors and `read_net_file` reads `s% net_name`).
+///
+/// # Errors
+/// Returns [`StarError`] if the network cannot be loaded or contains no species.
+pub fn set_net(
+    model: &mut StarModel,
+    new_net_name: &str,
+    search_dir: Option<&Path>,
+) -> Result<(), StarError> {
+    let trimmed = model.job.net_name.trim().to_string();
+    let net_info = get_or_load_net(&trimmed, search_dir)?;
+    let new_chem_id = net_info.chem_id.clone();
+    let new_species = new_chem_id.len();
+    if new_species == 0 {
+        return Err(StarError::InvalidInput(format!(
+            "empty species list in network '{new_net_name}'"
+        )));
+    }
+    let nz = model.nz;
+    let old_species = model.species;
+    let catalog = NuclideCatalog::builtin_ref();
+    let mut new_iso_names = Vec::with_capacity(new_species);
+    let mut new_net_iso = vec![None; 7857];
+    for (j_new, &cid) in new_chem_id.iter().enumerate() {
+        let entry = catalog.get_by_id(cid);
+        let name =
+            entry.map_or_else(|| format!("iso_{cid}"), |n| n.name.clone());
+        new_iso_names.push(name);
+        if cid < new_net_iso.len() {
+            new_net_iso[cid] = Some(j_new);
+        }
+    }
+
+    let remap_keep_raw = |src: &[f64]| -> Vec<f64> {
+        let mut out = vec![0.0_f64; nz * new_species];
+        if src.len() != nz * old_species {
+            return out;
+        }
+        for k in 0..nz {
+            let old_row = &src[k * old_species..(k + 1) * old_species];
+            let new_row = &mut out[k * new_species..(k + 1) * new_species];
+            for (j, &cid) in new_chem_id.iter().enumerate() {
+                if let Some(Some(i_old)) = model.net_iso.get(cid) {
+                    new_row[j] = old_row[*i_old];
+                }
+            }
+        }
+        out
+    };
+
+    let new_xa = remap_keep_raw(&model.xa);
+    let new_xa_start = remap_keep_raw(&model.xa_start);
+    let new_xa_old = remap_keep_raw(&model.xa_old);
+    apply_network_metadata(
+        model,
+        &trimmed,
+        new_species,
+        new_chem_id,
+        new_iso_names,
+        new_net_iso,
+        new_xa,
+        new_xa_start,
+        new_xa_old,
+    );
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_network_metadata(
+    model: &mut StarModel,
+    trimmed_net_name: &str,
+    new_species: usize,
+    new_chem_id: Vec<usize>,
+    new_iso_names: Vec<String>,
+    new_net_iso: Vec<Option<usize>>,
+    new_xa: Vec<f64>,
+    new_xa_start: Vec<f64>,
+    new_xa_old: Vec<f64>,
+) {
+    let nz = model.nz;
+    model.job.net_name = trimmed_net_name.to_string();
+    model.species = new_species;
+    model.chem_id = new_chem_id;
+    model.iso_names = new_iso_names;
+    model.net_iso = new_net_iso;
+    model.layout = VarLayout::from_controls(new_species, &model.controls);
+    model.xa = new_xa;
+    model.xa_start = new_xa_start;
+    model.xa_old = new_xa_old;
+    // `star/private/adjust_xyz.f90:116-120`: reset reaction/composition
+    // derivatives and invalidate cached microphysics before the next set_vars.
+    model.d_epsnuc_dx.resize(nz * new_species, 0.0);
+    model.d_epsnuc_dx.fill(0.0);
+    model.dxdt_nuc.resize(nz * new_species, 0.0);
+    model.dxdt_nuc.fill(0.0);
+    model.d_dxdt_nuc_dlnd.resize(nz * new_species, 0.0);
+    model.d_dxdt_nuc_dlnd.fill(0.0);
+    model.d_dxdt_nuc_dlnt.resize(nz * new_species, 0.0);
+    model.d_dxdt_nuc_dlnt.fill(0.0);
+    model
+        .d_dxdt_nuc_dx
+        .resize(nz * new_species * new_species, 0.0);
+    model.d_dxdt_nuc_dx.fill(0.0);
+    model.aux.resize(nz, new_species);
+    model.aux.d_eps_grav_dx.fill(0.0);
+    model.aux.dln_e_dxa_for_partials.fill(0.0);
+    model.aux.dln_peos_dxa_for_partials.fill(0.0);
+    model.aux.micro_cache.clear();
+    // `star/private/adjust_xyz.f90:159` & `star/private/net.f90:687`.
+    model.aux.need_to_setvars = true;
+}
+
 /// [`change_model_network`] with an explicit `adjust_abundances_for_new_isos`
 /// (`change_net(id, adjust_abundances_for_new_isos, new_net_name, ierr)`,
 /// `star/private/adjust_xyz.f90:51-59`): when `false`, isotopes absent from
@@ -905,36 +1034,18 @@ pub fn change_model_network_with_adjust(
         new_xa.clone()
     };
 
-    model.job.net_name = trimmed.to_string();
-    model.species = new_species;
-    model.chem_id = new_chem_id;
-    model.iso_names = new_iso_names;
-    model.net_iso = new_net_iso;
-    model.layout = VarLayout::from_controls(new_species, &model.controls);
-    model.xa.clone_from(&new_xa);
-    model.xa_start = new_xa;
-    model.xa_old = new_xa_old;
-    // `star/private/adjust_xyz.f90:116-120`: reset reaction/composition
-    // derivatives and invalidate cached microphysics before the next set_vars.
-    model.d_epsnuc_dx.resize(nz * new_species, 0.0);
-    model.d_epsnuc_dx.fill(0.0);
-    model.dxdt_nuc.resize(nz * new_species, 0.0);
-    model.dxdt_nuc.fill(0.0);
-    model.d_dxdt_nuc_dlnd.resize(nz * new_species, 0.0);
-    model.d_dxdt_nuc_dlnd.fill(0.0);
-    model.d_dxdt_nuc_dlnt.resize(nz * new_species, 0.0);
-    model.d_dxdt_nuc_dlnt.fill(0.0);
-    model
-        .d_dxdt_nuc_dx
-        .resize(nz * new_species * new_species, 0.0);
-    model.d_dxdt_nuc_dx.fill(0.0);
-    model.aux.resize(nz, new_species);
-    model.aux.d_eps_grav_dx.fill(0.0);
-    model.aux.dln_e_dxa_for_partials.fill(0.0);
-    model.aux.dln_peos_dxa_for_partials.fill(0.0);
-    model.aux.micro_cache.clear();
-    // `star/private/adjust_xyz.f90:159` & `star/private/net.f90:687`.
-    model.aux.need_to_setvars = true;
+    let new_xa_start = new_xa.clone();
+    apply_network_metadata(
+        model,
+        trimmed,
+        new_species,
+        new_chem_id,
+        new_iso_names,
+        new_net_iso,
+        new_xa,
+        new_xa_start,
+        new_xa_old,
+    );
     Ok(())
 }
 
@@ -1930,7 +2041,12 @@ pub fn do_neu(model: &mut StarModel) -> Result<(), StarError> {
     crate::controls::output::report_result_ierr(report, res)
 }
 
-fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
+/// Evaluates thermal neutrino energy loss rates and partials across all zones
+/// (`do_neu_for_cell` / `do_clear_neu_for_cell` in `star/private/neu.f90:49-127`).
+///
+/// # Errors
+/// Returns [`StarError`] if `use_other_neu` lacks a hook or `neu_get` fails.
+pub fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
     if model.aux.nonnucneu_channels.len() != nz {
         model.aux.nonnucneu_channels.resize(nz, [0.0; 5]);
@@ -2206,7 +2322,7 @@ pub fn check_tau_with_report_ierr(model: &StarModel) -> Result<(), StarError> {
 /// Returns [`StarError::InvalidInput`] if `use_other_kap` is active without a
 /// hook, or [`StarError::MicrophysicsError`] if composition or opacity
 /// evaluation fails.
-pub(crate) fn eval_kap_for_range(
+pub fn eval_kap_for_range(
     model: &mut StarModel,
     k_lo: usize,
     k_hi: usize,

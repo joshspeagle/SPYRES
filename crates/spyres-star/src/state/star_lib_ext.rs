@@ -1403,7 +1403,7 @@ mod tests {
         assert_eq!(
             star_get_star_job_namelist(&m, "pgstar_flag")
                 .expect("get star_job"),
-            ".true."
+            "T"
         );
         star_set_star_job_namelist(&mut m, "pgstar_flag", ".false.")
             .expect("reset star_job");

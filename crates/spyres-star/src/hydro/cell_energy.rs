@@ -225,7 +225,7 @@ pub fn cell_specific_rotational_energy(model: &StarModel, k: usize) -> f64 {
 /// Returns the `RSP2` cell specific turbulent energy $w_k^2$ in
 /// $\mathrm{erg\,g^{-1}}$ (`pow2(s% w(k))` in `star/private/star_utils.f90:2408, 2491`).
 #[must_use]
-pub(crate) fn cell_rsp2_eturb(model: &StarModel, k: usize) -> f64 {
+pub fn cell_rsp2_eturb(model: &StarModel, k: usize) -> f64 {
     if model.layout.i_w.is_some() {
         model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0)
     } else {

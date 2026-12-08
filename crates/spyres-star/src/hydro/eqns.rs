@@ -488,7 +488,7 @@ pub fn get_pt_bc_ad(model: &StarModel) -> SurfBcAd {
 
 /// `wrap(x, val, ...)` with only the `lnd_00`, `lnT_00`, `lnR_00` and `L_00`
 /// partials set, as `get_PT_bc_ad` calls it.
-fn wrap_surf_bc(
+pub fn wrap_surf_bc(
     val: f64,
     dlnd00: f64,
     dlnt00: f64,
@@ -517,7 +517,7 @@ fn max_one_ad(x: StarAdOrder1) -> StarAdOrder1 {
 /// `dv/dt` momentum equation otherwise, both with the surface pressure of
 /// the outer boundary condition in force
 /// ([`eval_surf_momentum_bc_pressure_ad`]).
-fn set_momentum_bc(
+pub fn set_momentum_bc(
     model: &mut StarModel,
     sys: &mut HenyeySystem,
 ) -> Result<(), StarError> {
@@ -545,7 +545,7 @@ fn set_momentum_bc(
 
 /// `set_compression_BC` (`star/private/hydro_eqns.f90:1084-1099`): the
 /// gradient of compression vanishes, which fixes the density of cell 1.
-fn set_compression_bc(
+pub fn set_compression_bc(
     model: &StarModel,
     sys: &mut HenyeySystem,
 ) -> Result<(), StarError> {
@@ -569,7 +569,7 @@ fn set_compression_bc(
 }
 
 /// `set_fixed_vsurf_outer_BC` (`star/private/hydro_eqns.f90:1102-1121`).
-fn set_fixed_vsurf_outer_bc(
+pub fn set_fixed_vsurf_outer_bc(
     model: &StarModel,
     sys: &mut HenyeySystem,
 ) -> Result<(), StarError> {
@@ -824,19 +824,21 @@ pub fn try_do1_chem_eqns(
                     dequ,
                 );
             }
+            let (d_nuc_dlnd, d_nuc_dlnt) =
+                model.aux.micro_cache.chem_nuc_dlnd_dlnt(model, k, j);
             sys.add_partial(
                 k,
                 i_equ,
                 k,
                 model.layout.i_lnd,
-                model.d_dxdt_nuc_dlnd[kj] / eqn_scale,
+                d_nuc_dlnd / eqn_scale,
             );
             sys.add_partial(
                 k,
                 i_equ,
                 k,
                 model.layout.i_lnt,
-                model.d_dxdt_nuc_dlnt[kj] / eqn_scale,
+                d_nuc_dlnt / eqn_scale,
             );
         }
 

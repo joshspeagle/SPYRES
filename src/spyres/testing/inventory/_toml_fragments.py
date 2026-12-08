@@ -152,6 +152,7 @@ STAR_UPSTREAM_SUBAREA: dict[str, frozenset[str]] = {
 }
 
 STAR_TEST_DIR_TO_SUBAREA: dict[str, str] = {
+    "core": "star",
     "hydro_solver": "star__solver",
     "micro": "star__solver",
     "init_relax": "star__init",
