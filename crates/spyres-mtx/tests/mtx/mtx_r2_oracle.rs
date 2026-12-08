@@ -68,7 +68,8 @@ use spyres_mtx::{
     SparseFormat,
 };
 use spyres_mtx::{
-    lu_factored_square_mm, lu_factored_square_mv, multiply_xa_plus_c,
+    lu_factored_square_mm, lu_factored_square_mv, multiply_xa,
+    multiply_xa_plus_c,
 };
 
 const MTX_R2_ORACLES_TSV: &str = include_str!(
@@ -500,6 +501,15 @@ fn check_band_dense_ops(r: &Row) -> Result<(), String> {
                 check_u64_slice(&ctx, &vals[s0..s0 + cnt], &want_bits)?;
             }
             Ok(())
+        }
+        "do_multiply_xa" | "multiply_xa" => {
+            let m = p[0];
+            let a_rm = cm_to_rm_dense(m, m, &in_v[..m * m]);
+            let x = &in_v[m * m..];
+            let mut out = vec![0.0_f64; m];
+            multiply_xa(m, &a_rm, x, &mut out)
+                .map_err(|e| format!("{ctx}: {e:?}"))?;
+            check_u64_slice(&ctx, &out, &want_bits)
         }
         "do_multiply_xa_plus_c" => {
             let m = p[0];
@@ -1695,6 +1705,8 @@ fn is_band_dense_ops_routine(name: &str) -> bool {
             | "band_to_row_sparse"
             | "band_to_row_sparse_with_diag"
             | "do_chunk_band_to_row_sparse"
+            | "do_multiply_xa"
+            | "multiply_xa"
             | "do_multiply_xa_plus_c"
             | "do_LU_factored_square_mv"
             | "do_LU_factored_square_mm"
@@ -1894,7 +1906,7 @@ fn bcyclic_and_decsol_unwired_match_mesa_26_4_1_bit_for_bit() {
 #[test]
 fn all_mtx_r2_oracle_tsv_rows_are_consumed() {
     let rows = parse_rows();
-    assert_eq!(rows.len(), 415, "unexpected TSV row count");
+    assert_eq!(rows.len(), 425, "unexpected TSV row count");
     for r in &rows {
         let name = r.routine.as_str();
         let covered = is_band_dense_ops_routine(name)

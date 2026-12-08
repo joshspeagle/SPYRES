@@ -124,11 +124,9 @@ upstream_path = "mtx/private/pre_conditioners.f90"
 module = "mtx"
 upstream_lines = 136
 upstream_sha256 = "6a2158f33887b6c20340bde7920b1e1ade79b78a3d2c5650a4230b1579f123ba"
-status = "kernel_reference_vectors"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-mtx/src/precond.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/mtx_r2_oracles/mesa_26_4_1_mtx_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-mtx/tests/mtx/mtx_r2_oracle.rs"]
-notes = "3/3 routines mapped as full (`precond.rs::compute_band_preconditioner`, `compute_block_preconditioner` preserving `#662` per-block reduction order, `compute_block_left_preconditioner`) and verified bit-for-bit against MESA 26.4.1 in `mtx_r2_oracle.rs` (`#1141`, `#1528`): allow empty `n == 0`/`nvar == 0`/`nz == 0`, use `f_max_mesa` matching `pre_conditioners.o` `maxsd` on NaN/signed-zero, and propagate IEEE zero division in `compute_block_left_preconditioner`."
+notes = "3/3 routines mapped as full (`precond.rs::compute_band_preconditioner`, `compute_block_preconditioner` preserving `#662` per-block reduction order, `compute_block_left_preconditioner`) and verified bit-for-bit against MESA 26.4.1 in `mtx_r2_oracle.rs` (`#1141`, `#1528`): allow empty `n == 0`/`nvar == 0`/`nz == 0`, use `f_max_mesa` matching `pre_conditioners.o` `maxsd` on NaN/signed-zero, and propagate IEEE zero division in `compute_block_left_preconditioner`. Kept at `ported_unchecked` pending `#1521` `reach/mtx.toml` census update."
 [files.routine_map]
 "compute_band_preconditioner" = "crates/spyres-mtx/src/precond.rs::compute_band_preconditioner"
 "compute_block_left_preconditioner" = "crates/spyres-mtx/src/precond.rs::compute_block_left_preconditioner"
@@ -152,11 +150,9 @@ upstream_path = "mtx/public/mtx_dble_decsol.dek"
 module = "mtx"
 upstream_lines = 264
 upstream_sha256 = "8e3786e5ab32d21eb590615791e413843f873f25d13c9038c2e03921f0711e77"
-status = "kernel_reference_vectors"
+status = "partial"
 spyres_files = ["crates/spyres-mtx/src/mtx_decsol_unwired.rs", "crates/spyres-mtx/src/zlapack_unwired.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/mtx_r2_oracles/mesa_26_4_1_mtx_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-mtx/tests/mtx/mtx_r2_oracle.rs"]
-notes = "8/8 routines ported unwired as full and verified bit-for-bit against MESA 26.4.1 in `mtx_r2_oracle.rs` (#1528) via `mtx_decsol_unwired.rs::{lapack_decsol, lapack_work_sizes, lapack_zwork_sizes, lapack_decsolc, lapack_decc, lapack_decbc, lapack_solc, lapack_solbc}` backed by `lapack::lu::{dgetrf, dgetrs}`, column-major `dgbtrf_col`/`dgbtrs_col_notrans` (via `band_lapack::{dgbtrf::dgbtrf_blocked, dtbsv::dtbsv}`), and `zlapack_unwired::{zgetrf, zgetrs, zgbtrf, zgbtrs}`; enforces pre-slice `lcd` and pivot bounds checks (`#1342`, `#169`)."
+notes = "8/8 routines ported unwired as full and verified bit-for-bit against MESA 26.4.1 in `mtx_r2_oracle.rs` (#1528) via `mtx_decsol_unwired.rs::{lapack_decsol, lapack_work_sizes, lapack_zwork_sizes, lapack_decsolc, lapack_decc, lapack_decbc, lapack_solc, lapack_solbc}` backed by `lapack::lu::{dgetrf, dgetrs}`, column-major `dgbtrf_col`/`dgbtrs_col_notrans` (via `band_lapack::{dgbtrf::dgbtrf_blocked, dtbsv::dtbsv}`), and `zlapack_unwired::{zgetrf, zgetrs, zgbtrf, zgbtrs}`; enforces pre-slice `lcd` and pivot bounds checks (`#1342`, `#169`). Kept at `ported_unchecked` pending `#1521` `reach/mtx.toml` census update."
 [files.routine_map]
 "lapack_decbc" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::lapack_decbc"
 "lapack_decc" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::lapack_decc"
@@ -276,11 +272,9 @@ upstream_path = "mtx/public/mtx_jac.dek"
 module = "mtx"
 upstream_lines = 137
 upstream_sha256 = "0712a2ab71f9c63a0eea2d28261614b1508c933952ada59f473b305e732d7b5b"
-status = "kernel_reference_vectors"
+status = "partial"
 spyres_files = ["crates/spyres-mtx/src/mtx_decsol_unwired.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/mtx_r2_oracles/mesa_26_4_1_mtx_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-mtx/tests/mtx/mtx_r2_oracle.rs"]
-notes = "2/3 mapped as full and verified bit-for-bit against MESA 26.4.1 in `mtx_r2_oracle.rs` (#1528) via `mtx_decsol_unwired.rs::{copy_all_to_3point_jacobian, copy_one_to_3point_jacobian}` with active-loop band row and zone-slice bounds checks (`#1342`, `#169`); `write_3point_jacobian_info` diagnostic file writer is declared N/A in `port_status_na/mtx.toml`; 0 unmapped."
+notes = "2/3 mapped as full and verified bit-for-bit against MESA 26.4.1 in `mtx_r2_oracle.rs` (#1528) via `mtx_decsol_unwired.rs::{copy_all_to_3point_jacobian, copy_one_to_3point_jacobian}` with active-loop band row and zone-slice bounds checks (`#1342`, `#169`); `write_3point_jacobian_info` diagnostic file writer is declared N/A in `port_status_na/mtx.toml`; 0 unmapped. Kept at `ported_unchecked` pending `#1521` `reach/mtx.toml` census update."
 [files.routine_map]
 "copy_all_to_3point_jacobian" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::copy_all_to_3point_jacobian"
 "copy_one_to_3point_jacobian" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::copy_one_to_3point_jacobian"
@@ -403,11 +397,9 @@ upstream_path = "mtx/public/mtx_tridiag_decsol.dek"
 module = "mtx"
 upstream_lines = 19
 upstream_sha256 = "1f3746e43aeb881e259d82be695d3eedece8b252958d8be53dfe0b17b0744b8a"
-status = "kernel_reference_vectors"
+status = "partial"
 spyres_files = ["crates/spyres-mtx/src/mtx_decsol_unwired.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/mtx_r2_oracles/mesa_26_4_1_mtx_r2_oracles.tsv"]
-evidence_tests = ["crates/spyres-mtx/tests/mtx/mtx_r2_oracle.rs"]
-notes = "2/2 routines ported unwired as full and verified bit-for-bit against MESA 26.4.1 in `mtx_r2_oracle.rs` (#1528) via `mtx_decsol_unwired.rs::{tridiag_work_sizes, tridiag_zwork_sizes}`."
+notes = "2/2 routines ported unwired as full and verified bit-for-bit against MESA 26.4.1 in `mtx_r2_oracle.rs` (#1528) via `mtx_decsol_unwired.rs::{tridiag_work_sizes, tridiag_zwork_sizes}`. Kept at `ported_unchecked` pending `#1521` `reach/mtx.toml` census update."
 [files.routine_map]
 "tridiag_work_sizes" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::tridiag_work_sizes"
 "tridiag_zwork_sizes" = "crates/spyres-mtx/src/mtx_decsol_unwired.rs::tridiag_zwork_sizes"

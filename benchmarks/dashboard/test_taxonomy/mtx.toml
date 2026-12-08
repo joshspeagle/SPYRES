@@ -86,15 +86,8 @@ provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 mtx IEEE-754 hex ou
 reference = "mesa_module_hex:mtx/exact_tested_values.tsv"
 precision = "exact"
 routines = [
-  "mtx/private/mtx_support.f90::do_multiply_xa",
   "mtx/private/my_lapack95.f90::my_getf2",
   "mtx/private/my_lapack95.f90::my_getrs",
-  "mtx/public/mtx_lapack95.dek::my_getf2_95",
-  "mtx/public/mtx_lapack95.dek::my_getrs_95",
-  "mtx/public/mtx_lib.f90::multiply_xa",
-  "mtx/public/mtx_solve_routines.inc::my_getf2",
-  "mtx/public/mtx_solve_routines.inc::my_getrs",
-  "mtx/public/mtx_solve_routines.inc::my_getrs1",
 ]
 
 [[tests]]
@@ -132,6 +125,7 @@ routines = [
   "mtx/private/mtx_support.f90::do_dense_to_column_sparse",
   "mtx/private/mtx_support.f90::do_dense_to_row_sparse",
   "mtx/private/mtx_support.f90::do_dense_to_row_sparse_0_based",
+  "mtx/private/mtx_support.f90::do_multiply_xa",
   "mtx/private/mtx_support.f90::do_multiply_xa_plus_c",
   "mtx/private/mtx_support.f90::do_row_sparse_to_band",
   "mtx/private/mtx_support.f90::do_row_sparse_to_dense",
@@ -204,6 +198,7 @@ routines = [
   "mtx/public/mtx_lib.f90::mtx_read_block_tridiagonal",
   "mtx/public/mtx_lib.f90::mtx_write_block_tridiagonal",
   "mtx/public/mtx_lib.f90::mtx_write_hbcode1",
+  "mtx/public/mtx_lib.f90::multiply_xa",
   "mtx/public/mtx_solve_routines.inc::my_getf2_n4",
   "mtx/public/mtx_solve_routines.inc::my_getf2_n5",
   "mtx/public/mtx_solve_routines.inc::my_getf2_no_pivot",

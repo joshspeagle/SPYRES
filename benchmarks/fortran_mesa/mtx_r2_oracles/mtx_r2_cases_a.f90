@@ -245,6 +245,12 @@ contains
             end do
          end do
          p_a = reshape(a, [m*m]); p_x = x; p_c = cvec; p_b = 0.0_dp
+         call do_multiply_xa(m, p_a, p_x, p_b)
+         call write_row_dp('do_multiply_xa', cid, 0, [m], empty_i, [p_a, p_x], empty_i, p_b)
+         p_b = 0.0_dp
+         call multiply_xa(m, p_a, p_x, p_b)
+         call write_row_dp('multiply_xa', cid, 0, [m], empty_i, [p_a, p_x], empty_i, p_b)
+         p_b = 0.0_dp
          call do_multiply_xa_plus_c(m, p_a, p_x, p_c, p_b)
          call write_row_dp('do_multiply_xa_plus_c', cid, 0, [m], empty_i, [p_a, p_x, p_c], empty_i, p_b)
 
