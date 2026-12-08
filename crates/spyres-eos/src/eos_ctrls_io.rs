@@ -313,6 +313,41 @@ fn fmt_str(s: &str) -> String {
     format!("\"{s}\"")
 }
 
+/// Formats an `f64` using `libgfortran`'s `G0.17` / `-fno-sign-zero` namelist
+/// representation so `write_namelist` and `get_eos_controls` match Fortran I/O.
+fn fmt_f64(val: f64) -> String {
+    if val.is_nan() {
+        return String::from("NaN");
+    }
+    if val.is_infinite() {
+        return String::from(if val.is_sign_negative() {
+            "-Infinity"
+        } else {
+            "+Infinity"
+        });
+    }
+    if val == 0.0 {
+        return String::from("0.0000000000000000");
+    }
+    let sign = if val.is_sign_negative() { "-" } else { "" };
+    let abs_v = val.abs();
+    let s = format!("{abs_v:.16e}");
+    let (mant, exp_s) =
+        s.split_once('e').expect("scientific format contains e");
+    let exp_i: i32 = exp_s.parse().expect("valid exponent");
+    let mut digits = String::with_capacity(17);
+    digits.push_str(&mant[..1]);
+    digits.push_str(&mant[2..]);
+    if exp_i == -1 {
+        format!("{sign}0.{digits}")
+    } else if (0..=16).contains(&exp_i) {
+        let split = (exp_i + 1) as usize;
+        format!("{sign}{}.{}", &digits[..split], &digits[split..])
+    } else {
+        format!("{sign}{}.{}E{exp_i:+04}", &digits[..1], &digits[1..])
+    }
+}
+
 fn format_eos_namelist(buf: &EosNamelistBuffer) -> String {
     let s = &buf.state;
     let c = &s.config;
@@ -322,132 +357,78 @@ fn format_eos_namelist(buf: &EosNamelistBuffer) -> String {
     };
 
     kv("use_FreeEOS", fmt_bool(c.use_free_eos));
-    kv("Z_all_HELM", &format!("{}", c.opal_scvh.z_all_helm));
-    kv("logT_all_HELM", &format!("{}", c.opal_scvh.log_t_all_helm));
+    kv("Z_all_HELM", &fmt_f64(c.opal_scvh.z_all_helm));
+    kv("logT_all_HELM", &fmt_f64(c.opal_scvh.log_t_all_helm));
     kv(
         "logT_low_all_HELM",
-        &format!("{}", c.opal_scvh.log_t_low_all_helm),
+        &fmt_f64(c.opal_scvh.log_t_low_all_helm),
     );
-    kv(
-        "coulomb_temp_cut_HELM",
-        &format!("{}", c.helm.coulomb_temp_cut),
-    );
-    kv(
-        "coulomb_den_cut_HELM",
-        &format!("{}", c.helm.coulomb_den_cut),
-    );
+    kv("coulomb_temp_cut_HELM", &fmt_f64(c.helm.coulomb_temp_cut));
+    kv("coulomb_den_cut_HELM", &fmt_f64(c.helm.coulomb_den_cut));
     kv("use_OPAL_SCVH", fmt_bool(c.use_opal_scvh));
     kv(
         "logT_low_all_SCVH",
-        &format!("{}", c.opal_scvh.log_t_low_all_scvh),
+        &fmt_f64(c.opal_scvh.log_t_low_all_scvh),
     );
-    kv("logT_all_OPAL", &format!("{}", c.opal_scvh.log_t_all_opal));
+    kv("logT_all_OPAL", &fmt_f64(c.opal_scvh.log_t_all_opal));
     kv(
         "logRho1_OPAL_SCVH_limit",
-        &format!("{}", c.opal_scvh.log_rho1_opal_scvh_limit),
+        &fmt_f64(c.opal_scvh.log_rho1_opal_scvh_limit),
     );
     kv(
         "logRho2_OPAL_SCVH_limit",
-        &format!("{}", c.opal_scvh.log_rho2_opal_scvh_limit),
+        &fmt_f64(c.opal_scvh.log_rho2_opal_scvh_limit),
     );
     kv(
         "logRho_min_OPAL_SCVH_limit",
-        &format!("{}", c.opal_scvh.log_rho_min_opal_scvh_limit),
+        &fmt_f64(c.opal_scvh.log_rho_min_opal_scvh_limit),
     );
     kv(
         "logQ_max_OPAL_SCVH",
-        &format!("{}", c.opal_scvh.log_q_max_opal_scvh),
+        &fmt_f64(c.opal_scvh.log_q_max_opal_scvh),
     );
     kv(
         "logQ_min_OPAL_SCVH",
-        &format!("{}", c.opal_scvh.log_q_min_opal_scvh),
+        &fmt_f64(c.opal_scvh.log_q_min_opal_scvh),
     );
-    kv("Z_all_OPAL", &format!("{}", c.opal_scvh.z_all_opal));
+    kv("Z_all_OPAL", &fmt_f64(c.opal_scvh.z_all_opal));
 
-    kv(
-        "logQ_max_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_q_max_hi),
-    );
-    kv(
-        "logQ_max_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_q_max_lo),
-    );
-    kv(
-        "logQ_min_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_q_min_hi),
-    );
-    kv(
-        "logQ_min_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_q_min_lo),
-    );
-    kv(
-        "logRho_min_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_rho_min_hi),
-    );
-    kv(
-        "logRho_min_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_rho_min_lo),
-    );
-    kv(
-        "logRho_max_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_rho_max_hi),
-    );
-    kv(
-        "logRho_max_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_rho_max_lo),
-    );
-    kv(
-        "logT_min_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_t_min_hi),
-    );
-    kv(
-        "logT_min_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_t_min_lo),
-    );
-    kv(
-        "logT_max_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_t_max_hi),
-    );
-    kv(
-        "logT_max_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_t_max_lo),
-    );
+    kv("logQ_max_FreeEOS_hi", &fmt_f64(c.free_eos.log_q_max_hi));
+    kv("logQ_max_FreeEOS_lo", &fmt_f64(c.free_eos.log_q_max_lo));
+    kv("logQ_min_FreeEOS_hi", &fmt_f64(c.free_eos.log_q_min_hi));
+    kv("logQ_min_FreeEOS_lo", &fmt_f64(c.free_eos.log_q_min_lo));
+    kv("logRho_min_FreeEOS_hi", &fmt_f64(c.free_eos.log_rho_min_hi));
+    kv("logRho_min_FreeEOS_lo", &fmt_f64(c.free_eos.log_rho_min_lo));
+    kv("logRho_max_FreeEOS_hi", &fmt_f64(c.free_eos.log_rho_max_hi));
+    kv("logRho_max_FreeEOS_lo", &fmt_f64(c.free_eos.log_rho_max_lo));
+    kv("logT_min_FreeEOS_hi", &fmt_f64(c.free_eos.log_t_min_hi));
+    kv("logT_min_FreeEOS_lo", &fmt_f64(c.free_eos.log_t_min_lo));
+    kv("logT_max_FreeEOS_hi", &fmt_f64(c.free_eos.log_t_max_hi));
+    kv("logT_max_FreeEOS_lo", &fmt_f64(c.free_eos.log_t_max_lo));
     kv(
         "logQ_cut_FreeEOS_lo_Z_max",
-        &format!("{}", c.free_eos.log_q_cut_lo_z_max),
+        &fmt_f64(c.free_eos.log_q_cut_lo_z_max),
     );
     kv(
         "logQ_cut_lo_Z_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_q_cut_lo_z_hi),
+        &fmt_f64(c.free_eos.log_q_cut_lo_z_hi),
     );
     kv(
         "logQ_cut_lo_Z_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_q_cut_lo_z_lo),
+        &fmt_f64(c.free_eos.log_q_cut_lo_z_lo),
     );
     kv(
         "logQ_cut_hi_Z_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_q_cut_hi_z_hi),
+        &fmt_f64(c.free_eos.log_q_cut_hi_z_hi),
     );
     kv(
         "logQ_cut_hi_Z_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_q_cut_hi_z_lo),
+        &fmt_f64(c.free_eos.log_q_cut_hi_z_lo),
     );
-    kv(
-        "logRho_cut_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_rho_cut_hi),
-    );
-    kv(
-        "logRho_cut_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_rho_cut_lo),
-    );
-    kv(
-        "logT_cut_FreeEOS_hi",
-        &format!("{}", c.free_eos.log_t_cut_hi),
-    );
-    kv(
-        "logT_cut_FreeEOS_lo",
-        &format!("{}", c.free_eos.log_t_cut_lo),
-    );
+    kv("logRho_cut_FreeEOS_hi", &fmt_f64(c.free_eos.log_rho_cut_hi));
+    kv("logRho_cut_FreeEOS_lo", &fmt_f64(c.free_eos.log_rho_cut_lo));
+    kv("logT_cut_FreeEOS_hi", &fmt_f64(c.free_eos.log_t_cut_hi));
+    kv("logT_cut_FreeEOS_lo", &fmt_f64(c.free_eos.log_t_cut_lo));
     for (idx, val) in s.suffix_for_free_eos_z.iter().enumerate() {
         kv(&format!("suffix_for_FreeEOS_Z({})", idx + 1), &fmt_str(val));
     }
@@ -461,93 +442,63 @@ fn format_eos_namelist(buf: &EosNamelistBuffer) -> String {
         "CMS_fixed_composition_index",
         &format!("{}", c.cms.fixed_composition_index),
     );
-    kv("max_Z_for_any_CMS", &format!("{}", c.cms.max_z_for_any_cms));
-    kv("max_Z_for_all_CMS", &format!("{}", c.cms.max_z_for_all_cms));
-    kv(
-        "logQ_max_for_any_CMS",
-        &format!("{}", c.cms.logq_max_for_any_cms),
-    );
-    kv(
-        "logQ_max_for_all_CMS",
-        &format!("{}", c.cms.logq_max_for_all_cms),
-    );
-    kv(
-        "logQ_min_for_any_CMS",
-        &format!("{}", c.cms.logq_min_for_any_cms),
-    );
-    kv(
-        "logQ_min_for_all_CMS",
-        &format!("{}", c.cms.logq_min_for_all_cms),
-    );
+    kv("max_Z_for_any_CMS", &fmt_f64(c.cms.max_z_for_any_cms));
+    kv("max_Z_for_all_CMS", &fmt_f64(c.cms.max_z_for_all_cms));
+    kv("logQ_max_for_any_CMS", &fmt_f64(c.cms.logq_max_for_any_cms));
+    kv("logQ_max_for_all_CMS", &fmt_f64(c.cms.logq_max_for_all_cms));
+    kv("logQ_min_for_any_CMS", &fmt_f64(c.cms.logq_min_for_any_cms));
+    kv("logQ_min_for_all_CMS", &fmt_f64(c.cms.logq_min_for_all_cms));
     kv(
         "logRho_max_for_all_CMS",
-        &format!("{}", c.cms.logrho_max_for_all_cms),
+        &fmt_f64(c.cms.logrho_max_for_all_cms),
     );
     kv(
         "logRho_max_for_any_CMS",
-        &format!("{}", c.cms.logrho_max_for_any_cms),
+        &fmt_f64(c.cms.logrho_max_for_any_cms),
     );
     kv(
         "logRho_min_for_all_CMS",
-        &format!("{}", c.cms.logrho_min_for_all_cms),
+        &fmt_f64(c.cms.logrho_min_for_all_cms),
     );
     kv(
         "logRho_min_for_any_CMS",
-        &format!("{}", c.cms.logrho_min_for_any_cms),
+        &fmt_f64(c.cms.logrho_min_for_any_cms),
     );
-    kv(
-        "logT_max_for_all_CMS",
-        &format!("{}", c.cms.logt_max_for_all_cms),
-    );
-    kv(
-        "logT_max_for_any_CMS",
-        &format!("{}", c.cms.logt_max_for_any_cms),
-    );
-    kv(
-        "logT_min_for_all_CMS",
-        &format!("{}", c.cms.logt_min_for_all_cms),
-    );
-    kv(
-        "logT_min_for_any_CMS",
-        &format!("{}", c.cms.logt_min_for_any_cms),
-    );
+    kv("logT_max_for_all_CMS", &fmt_f64(c.cms.logt_max_for_all_cms));
+    kv("logT_max_for_any_CMS", &fmt_f64(c.cms.logt_max_for_any_cms));
+    kv("logT_min_for_all_CMS", &fmt_f64(c.cms.logt_min_for_all_cms));
+    kv("logT_min_for_any_CMS", &fmt_f64(c.cms.logt_min_for_any_cms));
     kv(
         "logT_max_for_all_CMS_pure_He",
-        &format!("{}", c.cms.logt_max_for_all_cms_pure_he),
+        &fmt_f64(c.cms.logt_max_for_all_cms_pure_he),
     );
     kv(
         "logT_max_for_any_CMS_pure_He",
-        &format!("{}", c.cms.logt_max_for_any_cms_pure_he),
+        &fmt_f64(c.cms.logt_max_for_any_cms_pure_he),
     );
 
     kv("use_PC", fmt_bool(c.use_pc));
     kv(
         "mass_fraction_limit_for_PC",
-        &format!("{}", c.pc.mass_fraction_limit_for_pc),
+        &fmt_f64(c.pc.mass_fraction_limit_for_pc),
     );
-    kv("logRho1_PC_limit", &format!("{}", c.pc.log_rho1_pc_limit));
-    kv("logRho2_PC_limit", &format!("{}", c.pc.log_rho2_pc_limit));
+    kv("logRho1_PC_limit", &fmt_f64(c.pc.log_rho1_pc_limit));
+    kv("logRho2_PC_limit", &fmt_f64(c.pc.log_rho2_pc_limit));
     kv(
         "PC_use_Gamma_limit_instead_of_T",
         fmt_bool(c.pc.pc_use_gamma_limit_instead_of_t),
     );
-    kv("logT1_PC_limit", &format!("{}", c.pc.log_t1_pc_limit));
-    kv("logT2_PC_limit", &format!("{}", c.pc.log_t2_pc_limit));
-    kv(
-        "log_Gamma_e_all_HELM",
-        &format!("{}", c.pc.log_gamma_e_all_helm),
-    );
-    kv(
-        "log_Gamma_e_all_PC",
-        &format!("{}", c.pc.log_gamma_e_all_pc),
-    );
+    kv("logT1_PC_limit", &fmt_f64(c.pc.log_t1_pc_limit));
+    kv("logT2_PC_limit", &fmt_f64(c.pc.log_t2_pc_limit));
+    kv("log_Gamma_e_all_HELM", &fmt_f64(c.pc.log_gamma_e_all_helm));
+    kv("log_Gamma_e_all_PC", &fmt_f64(c.pc.log_gamma_e_all_pc));
     kv(
         "PC_Gamma_start_crystal",
-        &format!("{}", c.pc.pc_gamma_start_crystal),
+        &fmt_f64(c.pc.pc_gamma_start_crystal),
     );
     kv(
         "PC_Gamma_full_crystal",
-        &format!("{}", c.pc.pc_gamma_full_crystal),
+        &fmt_f64(c.pc.pc_gamma_full_crystal),
     );
 
     kv("use_Skye", fmt_bool(c.use_skye));
@@ -557,15 +508,15 @@ fn format_eos_namelist(buf: &EosNamelistBuffer) -> String {
     );
     kv(
         "mass_fraction_limit_for_Skye",
-        &format!("{}", c.skye.mass_fraction_limit_for_skye),
+        &fmt_f64(c.skye.mass_fraction_limit_for_skye),
     );
     kv(
         "Skye_min_gamma_for_solid",
-        &format!("{}", c.skye.skye_min_gamma_for_solid),
+        &fmt_f64(c.skye.skye_min_gamma_for_solid),
     );
     kv(
         "Skye_max_gamma_for_liquid",
-        &format!("{}", c.skye.skye_max_gamma_for_liquid),
+        &fmt_f64(c.skye.skye_max_gamma_for_liquid),
     );
     let rule = match c.skye.skye_solid_mixing_rule {
         SkyeSolidMixingRule::Ogata => "Ogata",
@@ -578,19 +529,19 @@ fn format_eos_namelist(buf: &EosNamelistBuffer) -> String {
     );
     kv(
         "logRho_min_for_any_Skye",
-        &format!("{}", c.skye.log_rho_min_for_any_skye),
+        &fmt_f64(c.skye.log_rho_min_for_any_skye),
     );
     kv(
         "logRho_min_for_all_Skye",
-        &format!("{}", c.skye.log_rho_min_for_all_skye),
+        &fmt_f64(c.skye.log_rho_min_for_all_skye),
     );
     kv(
         "logT_min_for_any_Skye",
-        &format!("{}", c.skye.log_t_min_for_any_skye),
+        &fmt_f64(c.skye.log_t_min_for_any_skye),
     );
     kv(
         "logT_min_for_all_Skye",
-        &format!("{}", c.skye.log_t_min_for_all_skye),
+        &fmt_f64(c.skye.log_t_min_for_all_skye),
     );
 
     kv("include_radiation", fmt_bool(c.helm.include_radiation));
@@ -608,21 +559,21 @@ fn format_eos_namelist(buf: &EosNamelistBuffer) -> String {
         "okay_to_convert_ierr_to_skip",
         fmt_bool(c.okay_to_convert_ierr_to_skip),
     );
-    kv("tiny_fuzz", &format!("{}", c.free_eos.tiny_fuzz));
+    kv("tiny_fuzz", &fmt_f64(c.free_eos.tiny_fuzz));
     kv(
         "use_other_eos_component",
         fmt_bool(s.use_other_eos_component),
     );
     kv("use_other_eos_results", fmt_bool(s.use_other_eos_results));
     kv("dbg", fmt_bool(s.dbg));
-    kv("logT_lo", &format!("{}", s.log_t_lo));
-    kv("logT_hi", &format!("{}", s.log_t_hi));
-    kv("logRho_lo", &format!("{}", s.log_rho_lo));
-    kv("logRho_hi", &format!("{}", s.log_rho_hi));
-    kv("X_lo", &format!("{}", s.x_lo));
-    kv("X_hi", &format!("{}", s.x_hi));
-    kv("Z_lo", &format!("{}", s.z_lo));
-    kv("Z_hi", &format!("{}", s.z_hi));
+    kv("logT_lo", &fmt_f64(s.log_t_lo));
+    kv("logT_hi", &fmt_f64(s.log_t_hi));
+    kv("logRho_lo", &fmt_f64(s.log_rho_lo));
+    kv("logRho_hi", &fmt_f64(s.log_rho_hi));
+    kv("X_lo", &fmt_f64(s.x_lo));
+    kv("X_hi", &fmt_f64(s.x_hi));
+    kv("Z_lo", &fmt_f64(s.z_lo));
+    kv("Z_hi", &fmt_f64(s.z_hi));
 
     for i in 0..MAX_EXTRA_EOS_INLISTS {
         kv(
@@ -635,10 +586,7 @@ fn format_eos_namelist(buf: &EosNamelistBuffer) -> String {
         );
     }
     for i in 0..10 {
-        kv(
-            &format!("eos_ctrl({})", i + 1),
-            &format!("{}", c.eos_ctrl[i]),
-        );
+        kv(&format!("eos_ctrl({})", i + 1), &fmt_f64(c.eos_ctrl[i]));
         kv(
             &format!("eos_integer_ctrl({})", i + 1),
             &format!("{}", c.eos_integer_ctrl[i]),

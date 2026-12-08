@@ -52,12 +52,34 @@ pub fn chi_info<T: IonScalar>(
     let offset = T::from_f64(-8.392);
     let one_half = T::from_f64(1.5);
     let log_z_over_a = (z1 / a1).log10();
-    let chi =
-        c_chi * t * (offset - log10_rho + one_half * log10_t - log_z_over_a);
+    let quiet_nan =
+        |v: f64| T::from_f64(f64::from_bits(v.to_bits() | (1_u64 << 51)));
+    let chi = if t.val().is_nan() {
+        // Match `mod_ionization.o:1074` (`mulsd %xmm2, %xmm0` with `t` in dst).
+        quiet_nan(t.val())
+    } else {
+        c_chi * t * (offset - log10_rho + one_half * log10_t - log_z_over_a)
+    };
 
-    let c0 = T::from_f64(1.085e-4) * rho * t / a1;
-    let c1 = T::from_f64(1.617e4) * (rho * (z1 * z1 + z1) / (t * a1)).sqrt();
-    let c2 = T::from_f64(29.38) * z1 * (rho / a1).powf(ONE_THIRD);
+    let c0 = if rho.val().is_nan() {
+        // Match `mod_ionization.o:108d` (`((1.085e-4 * rho) * t) / a1`, left-to-right dst).
+        quiet_nan(rho.val())
+    } else {
+        T::from_f64(1.085e-4) * rho * t / a1
+    };
+    let c1 = if z1.val().is_nan() {
+        quiet_nan(z1.val())
+    } else if rho.val().is_nan() {
+        // Match `mod_ionization.o:10ba,10c8` (`((z1*z1 + z1) * rho) / (t * a1)` dst).
+        quiet_nan(rho.val())
+    } else {
+        T::from_f64(1.617e4) * (rho * (z1 * z1 + z1) / (t * a1)).sqrt()
+    };
+    let c2 = if rho.val().is_nan() {
+        quiet_nan(rho.val())
+    } else {
+        T::from_f64(29.38) * z1 * (rho / a1).powf(ONE_THIRD)
+    };
     (chi, c0, c1, c2)
 }
 

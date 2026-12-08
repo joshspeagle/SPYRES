@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1523).
+
+schema_version = 1
+
+[recipe]
+id = "auto_diff_r2_oracles"
+kind = "driver"
+description = "Round-2 #1523 IEEE-754 Z16.16 hex oracles covering all auto_diff derived types (1var/2var/4var/15var/star order1, 2var order2/order3, tdc) and support_functions across regular, partial, edge, NaN/Inf, integer, and comparison grids."
+modules = ["auto_diff"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -fopenmp -ffree-form -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/auto_diff_r2_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/auto_diff_r2_oracles/Makefile",
+  "benchmarks/fortran_mesa/auto_diff_r2_oracles/auto_diff_r2_common.f90",
+  "benchmarks/fortran_mesa/auto_diff_r2_oracles/gen_auto_diff_r2_oracles.f90",
+  "benchmarks/fortran_mesa/auto_diff_r2_oracles/gen_auto_diff_tdc_r2_oracles.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = [
+  "benchmarks/fortran_mesa/auto_diff_r2_oracles/mesa_26_4_1_auto_diff_r2_oracles.tsv",
+  "benchmarks/fortran_mesa/auto_diff_r2_oracles/mesa_26_4_1_auto_diff_tdc_r2_oracles.tsv",
+]
+
+[recipe.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

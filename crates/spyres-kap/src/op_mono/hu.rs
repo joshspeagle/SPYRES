@@ -378,7 +378,7 @@ pub(crate) fn f_min_mesa_f32(dst: f32, src: f32) -> f32 {
 
 /// `eval_op_ev` (`kap/private/op_eval.f90:257-391`).
 #[allow(clippy::many_single_char_names, clippy::similar_names)]
-fn eval_op_ev(
+pub fn eval_op_ev(
     d: &Op4Stars,
     args: &OpMonoArgs,
     fltp: f64,
@@ -493,17 +493,19 @@ fn eval_op_ev(
 }
 
 /// What `abund` returns (`kap/private/op_ev.f90:39-81`).
-pub(super) struct Abund {
-    pub(super) flmu: f32,
+pub struct Abund {
+    /// $\log_{10} \mu_{\mathrm{cgs}}$.
+    pub flmu: f32,
     /// `fmu1(1:nrad)`, computed for Fortran parity (`abund`, `op_ev.f90:71-76`);
     /// used only by radiative accelerations.
-    _fmu1: [f32; NRAD],
+    #[allow(clippy::pub_underscore_fields)]
+    pub _fmu1: [f32; NRAD],
     /// `nkz(k)`: 1-based OP element index of mixture element `k`.
-    pub(super) nkz: [usize; IPE],
+    pub nkz: [usize; IPE],
 }
 
 /// `abund` (`kap/private/op_ev.f90:39-81`).
-pub(super) fn abund(
+pub fn abund(
     nel: usize,
     izz: &[i32; IPE],
     fa: &[f32; IPE],
@@ -552,8 +554,9 @@ pub(super) fn abund(
 
 /// `xindex` (`kap/private/op_common.f:8-37`) for `i3 = 2`; `None` is
 /// `ierr = 102`.
+#[must_use]
 #[allow(clippy::cast_possible_truncation)]
-pub(super) fn xindex(flt: f32) -> Option<([i32; 4], f32, [i32; 4])> {
+pub fn xindex(flt: f32) -> Option<([i32; 4], f32, [i32; 4])> {
     if flt < 3.5 || flt > 8.0 {
         return None;
     }
@@ -587,7 +590,7 @@ pub(super) fn js_je(
 }
 
 /// `jrange` (`kap/private/op_common.f:40-53`).
-pub(super) fn jrange(ih: &[i32; 4]) -> Result<(i32, i32), OpMonoError> {
+pub fn jrange(ih: &[i32; 4]) -> Result<(i32, i32), OpMonoError> {
     let mut jhmin = 0;
     let mut jhmax = 1000;
     for &h in ih {
@@ -600,7 +603,8 @@ pub(super) fn jrange(ih: &[i32; 4]) -> Result<(i32, i32), OpMonoError> {
 /// `fint` (`kap/private/op_common.f:205-216`) and the statement function `P`
 /// of `solve` (`op_load.f:482-486`): a cubic through `u` at `R = -3, -1, 1,
 /// 3`.
-pub(super) fn fint(u: &[f32; 4], r: f32) -> f32 {
+#[must_use]
+pub fn fint(u: &[f32; 4], r: f32) -> f32 {
     let [u1, u2, u3, u4] = *u;
     let c = -(3.0_f32 * (u3 - u2)) + (u4 - u1);
     let b = (-(3.0_f32 * (u2 + u3)) + 3.0_f32 * (u4 + u1)) + r * c;
@@ -610,7 +614,8 @@ pub(super) fn fint(u: &[f32; 4], r: f32) -> f32 {
 
 /// `fintp` (`kap/private/op_common.f:218-228`) and the statement function
 /// `PP` of `solve` (`op_load.f:488-491`): the derivative of [`fint`].
-pub(super) fn fintp(u: &[f32; 4], r: f32) -> f32 {
+#[must_use]
+pub fn fintp(u: &[f32; 4], r: f32) -> f32 {
     let [u1, u2, u3, u4] = *u;
     let c = -(3.0_f32 * (u3 - u2)) + (u4 - u1);
     let b = (-(3.0_f32 * (u2 + u3)) + 3.0_f32 * (u4 + u1)) + (3.0_f32 * r) * c;
@@ -620,7 +625,8 @@ pub(super) fn fintp(u: &[f32; 4], r: f32) -> f32 {
 /// `solve` (`kap/private/op_load.f:475-514`): the `z` with `P(z) = v`, and
 /// `uz = PP` at the last iterate before the final step; `None` is
 /// `ierr = 10`.
-pub(super) fn solve(u: &[f32; 4], v: f32) -> Option<(f32, f32)> {
+#[must_use]
+pub fn solve(u: &[f32; 4], v: f32) -> Option<(f32, f32)> {
     let mut z = (2.0_f32 * v - u[2] - u[1]) / (u[2] - u[1]);
     for _ in 0..10 {
         let uz = fintp(u, z);
@@ -635,14 +641,17 @@ pub(super) fn solve(u: &[f32; 4], v: f32) -> Option<(f32, f32)> {
 
 /// What `findne` returns (`kap/private/op_common.f:56-163`).
 #[allow(dead_code)]
-pub(crate) struct Findne {
-    pub(crate) flne: f32,
-    pub(crate) uy: f32,
-    pub(crate) epa: f32,
+pub struct Findne {
+    /// Interpolated $\log_{10} n_e$.
+    pub flne: f32,
+    /// Derivative $0.25\,(\partial \log_{10}\rho / \partial \log_{10} n_e)_T$.
+    pub uy: f32,
+    /// Free electrons per atom.
+    pub epa: f32,
     /// `flr(i, j)` as `flr[i-1][j-1]`.
-    pub(crate) flr: [[f32; 4]; 4],
+    pub flr: [[f32; 4]; 4],
     /// `jhmax` after `findne` lowered it (`intent(inout)`).
-    pub(crate) jhmax: i32,
+    pub jhmax: i32,
 }
 
 pub(super) fn jh_slot(jh: i32) -> Option<usize> {
@@ -682,7 +691,7 @@ pub(super) fn jnn_of(
 
 /// `findne` (`kap/private/op_common.f:56-163`).
 #[allow(clippy::too_many_arguments, dead_code)]
-pub(crate) fn findne(
+pub fn findne(
     d: &Op4Stars,
     ilab: &[i32; 4],
     fa: &[f32; IPE],
@@ -852,7 +861,8 @@ pub(crate) fn findne(
 
 /// `yindex` (`kap/private/op_common.f:166-184`).
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-pub(super) fn yindex(jhmin: i32, jhmax: i32, flne: f32) -> ([i32; 4], f32) {
+#[must_use]
+pub fn yindex(jhmin: i32, jhmax: i32, flne: f32) -> ([i32; 4], f32) {
     let y = 4.0_f32 * flne / 2.0_f32;
     let mut j = y as i32;
     j = j.max(jhmin + 2);
@@ -866,7 +876,8 @@ pub(super) fn yindex(jhmin: i32, jhmax: i32, flne: f32) -> ([i32; 4], f32) {
 }
 
 /// `findux` (`kap/private/op_common.f:187-202`).
-pub(super) fn findux(flr: &[[f32; 4]; 4], xi: f32, eta: f32) -> f32 {
+#[must_use]
+pub fn findux(flr: &[[f32; 4]; 4], xi: f32, eta: f32) -> f32 {
     let mut uxj = [0.0_f32; 4];
     for j in 0..4 {
         let u = [flr[0][j], flr[1][j], flr[2][j], flr[3][j]];
@@ -888,7 +899,7 @@ pub(super) fn findux(flr: &[[f32; 4]; 4], xi: f32, eta: f32) -> f32 {
 ///
 /// Returns `rion` as `[(i, j)][m]` with `(i, j)` at `i + 4 j` (0-based).
 #[allow(clippy::too_many_arguments)]
-fn rd_mix(
+pub fn rd_mix(
     d: &Op4Stars,
     nel: usize,
     nkz: &[usize; IPE],
@@ -1001,7 +1012,7 @@ pub(super) fn ft_fne(ih: i32, jh: i32) -> (f32, f32) {
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss
 )]
-pub(super) fn scatt(
+pub fn scatt(
     ih: &[i32; 4],
     jh: &[i32; 4],
     rion: &[[f32; 28]],
@@ -1058,7 +1069,7 @@ pub(super) fn scatt(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss
 )]
-pub(super) fn brckr(
+pub fn brckr(
     t: f32,
     fne: f32,
     rion: &[f32; 28],
@@ -1110,7 +1121,8 @@ pub(super) fn brckr(
 }
 
 /// `FUNS` (`kap/private/op_load.f:584-600`).
-fn funs(a: f32) -> f32 {
+#[must_use]
+pub fn funs(a: f32) -> f32 {
     if a <= 0.001_f32 {
         1.0_f32
     } else if a <= 0.01_f32 {
@@ -1134,7 +1146,8 @@ fn funs(a: f32) -> f32 {
 
 /// `FMH` (`kap/private/op_load.f:602-618`).
 #[allow(clippy::cast_possible_truncation)]
-fn fmh(w: f32) -> f32 {
+#[must_use]
+pub fn fmh(w: f32) -> f32 {
     if w <= 2.718_282_f32 {
         w * (1.0_f32
             + w * (-0.707_054_5_f32
@@ -1173,7 +1186,7 @@ const FDETA_D: [f32; 11] = [
 /// `FDETA` (`kap/private/op_load.f:620-674`): the Fermi-Dirac `eta` for
 /// `X = N_e/P_e`.
 #[allow(clippy::cast_possible_truncation)]
-fn fdeta(x: f32) -> Result<f32, OpMonoError> {
+pub fn fdeta(x: f32) -> Result<f32, OpMonoError> {
     let a = x * 0.886_226_93_f32;
     if x < 1.0_f32 {
         let v = x;
@@ -1220,7 +1233,8 @@ fn fdeta(x: f32) -> Result<f32, OpMonoError> {
 
 /// `FDF1F2` (`kap/private/op_load.f:676-705`): `F(-1/2)` and `F(+1/2)`.
 #[allow(clippy::cast_possible_truncation)]
-fn fdf1f2(eta: f32) -> (f32, f32) {
+#[must_use]
+pub fn fdf1f2(eta: f32) -> (f32, f32) {
     if eta <= 1.0_f32 {
         let x = exp(f64::from(eta)) as f32;
         let f1 = x
@@ -1264,7 +1278,7 @@ fn fdf1f2(eta: f32) -> (f32, f32) {
 /// (`kap/private/op_load.f:708-764`): the Debye screening correction, added
 /// to `rs`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn screen1(
+pub fn screen1(
     d: &Op4Stars,
     ih: &[i32; 4],
     jh: &[i32; 4],
@@ -1305,7 +1319,7 @@ const TWOPI: f32 = 6.283_185;
     clippy::cast_precision_loss,
     clippy::similar_names
 )]
-pub(super) fn screen2(
+pub fn screen2(
     d: &Op4Stars,
     ft: f32,
     fne: f32,
@@ -1401,7 +1415,8 @@ const LOG10_BOHR_RADIUS_SQR: f32 = -16.552_80_f64 as f32;
 /// `ross` (`kap/private/op_ev.f90:145-171`): `rossl(i, j)`, the log10
 /// Rosseland mean in cgs, as `[i][j]`.
 #[allow(clippy::cast_possible_truncation)]
-fn ross(flmu: f32, dv: f32, ntot: usize, rs: &[f32]) -> [[f32; 4]; 4] {
+#[must_use]
+pub fn ross(flmu: f32, dv: f32, ntot: usize, rs: &[f32]) -> [[f32; 4]; 4] {
     let mut rossl = [[0.0_f32; 4]; 4];
     for i in 0..4 {
         for j in 0..4 {
@@ -1421,7 +1436,8 @@ fn ross(flmu: f32, dv: f32, ntot: usize, rs: &[f32]) -> [[f32; 4]; 4] {
 
 /// `interp` (`kap/private/op_ev.f90:205-227`): `(g, gx, gy)`.
 #[allow(clippy::cast_possible_truncation)]
-fn interp(
+#[must_use]
+pub fn interp(
     rossl: &[[f32; 4]; 4],
     xi: f32,
     eta: f32,

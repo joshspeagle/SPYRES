@@ -7,5 +7,6 @@ mod ecapture_hex;
 mod mesa_26_4_1_oracles;
 mod rates_161_upstream_derived;
 mod rates_golden;
+mod rates_r2_oracles;
 mod reaclib_handle_coverage;
 mod special_weak_rates;

@@ -364,7 +364,8 @@ pub fn excor7_table_point(rs: f64, game: f64) -> [f64; NVALS_EXCOR7] {
 /// Locates the 0-based cell index and cell bounds `(v0, v_clamped, v1)`
 /// matching upstream `Locate_lnRS` / `Locate_lnGAME` (`eos/private/pc_support.f90:386-437`).
 #[inline]
-fn locate_axis(
+#[must_use]
+pub fn locate_axis(
     mut val: f64,
     n: usize,
     v_min: f64,

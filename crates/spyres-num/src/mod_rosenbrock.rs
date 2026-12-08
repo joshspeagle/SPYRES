@@ -334,67 +334,121 @@ fn to_usize(v: i32, what: &'static str) -> Result<usize, NumError> {
 
 /// Parameters `do_rodas` passes to `roscor` beyond the arrays.
 #[allow(clippy::struct_excessive_bools)]
-struct RosParams {
-    ns: usize,
-    n: usize,
-    hmax: f64,
-    uround: f64,
-    ijob: i32,
-    fac1: f64,
-    fac2: f64,
-    safe: f64,
-    autnms: bool,
-    implct: bool,
-    banded: bool,
-    pred: bool,
-    ldjac: usize,
-    lde: usize,
-    ldmas: usize,
-    mljac: usize,
-    mujac: usize,
-    mlmas: usize,
-    mumas: usize,
-    m1: usize,
-    m2: usize,
-    nm1: usize,
-    nerror: usize,
-    nmax: i32,
-    itol: i32,
-    y_min: f64,
-    y_max: f64,
-    ijac: i32,
-    nzmax: usize,
-    isparse: SparseFormat,
-    idfx: i32,
-    iout: i32,
+#[doc(hidden)]
+pub struct RosParams {
+    /// Number of stages (`ns`).
+    pub ns: usize,
+    /// System dimension (`n`).
+    pub n: usize,
+    /// Maximal step size (`hmax`).
+    pub hmax: f64,
+    /// Machine rounding unit (`uround`).
+    pub uround: f64,
+    /// Linear-solver structure selector (`ijob`).
+    pub ijob: i32,
+    /// Step-size shrink bound (`fac1`).
+    pub fac1: f64,
+    /// Step-size growth bound (`fac2`).
+    pub fac2: f64,
+    /// Safety factor (`safe`).
+    pub safe: f64,
+    /// Autonomous ODE flag.
+    pub autnms: bool,
+    /// Implicit mass-matrix flag.
+    pub implct: bool,
+    /// Banded Jacobian flag.
+    pub banded: bool,
+    /// Predictive step controller flag (`pred`).
+    pub pred: bool,
+    /// Leading dimension of `fjac`.
+    pub ldjac: usize,
+    /// Leading dimension of `e1`.
+    pub lde: usize,
+    /// Leading dimension of `fmas`.
+    pub ldmas: usize,
+    /// Lower Jacobian bandwidth.
+    pub mljac: usize,
+    /// Upper Jacobian bandwidth.
+    pub mujac: usize,
+    /// Lower mass bandwidth.
+    pub mlmas: usize,
+    /// Upper mass bandwidth.
+    pub mumas: usize,
+    /// First-order auxiliary partition dimension (`m1`).
+    pub m1: usize,
+    /// Second-order block size (`m2`).
+    pub m2: usize,
+    /// Reduced differential dimension (`nm1`).
+    pub nm1: usize,
+    /// Error-estimator component count (`nerror`).
+    pub nerror: usize,
+    /// Maximal step limit (`nmax`).
+    pub nmax: i32,
+    /// Tolerance mode (`itol`).
+    pub itol: i32,
+    /// Lower solution bound (`y_min`).
+    pub y_min: f64,
+    /// Upper solution bound (`y_max`).
+    pub y_max: f64,
+    /// Jacobian callback selector (`ijac`).
+    pub ijac: i32,
+    /// Sparse nonzeros (`nzmax`).
+    pub nzmax: usize,
+    /// Sparse matrix format.
+    pub isparse: SparseFormat,
+    /// Explicit time-derivative callback selector (`idfx`).
+    pub idfx: i32,
+    /// Dense-output callback selector (`iout`).
+    pub iout: i32,
 }
 
 /// The step statistics `iwork(14:20)`.
 #[derive(Debug, Default, Clone, Copy)]
-struct RosStats {
-    nfcn: i32,
-    njac: i32,
-    nstep: i32,
-    naccpt: i32,
-    nrejct: i32,
-    ndec: i32,
-    nsol: i32,
+#[doc(hidden)]
+pub struct RosStats {
+    /// Function evaluations.
+    pub nfcn: i32,
+    /// Jacobian evaluations.
+    pub njac: i32,
+    /// Attempted steps.
+    pub nstep: i32,
+    /// Accepted steps.
+    pub naccpt: i32,
+    /// Rejected steps.
+    pub nrejct: i32,
+    /// LU decompositions.
+    pub ndec: i32,
+    /// Linear solves.
+    pub nsol: i32,
 }
 
 /// Work arrays of `roscor`, all slices of `work` and `iwork`.
-struct RosArrays<'a> {
-    ynew: &'a mut [f64],
-    dy1: &'a mut [f64],
-    dy: &'a mut [f64],
-    ak1: &'a mut [f64],
-    fx: &'a mut [f64],
-    rwork: &'a mut [f64],
-    fjac: &'a mut [f64],
-    fmas: &'a mut [f64],
-    e1: &'a mut [f64],
-    ip: &'a mut [i32],
-    sparse_jac: &'a mut [f64],
-    sa: &'a mut [f64],
+#[doc(hidden)]
+pub struct RosArrays<'a> {
+    /// Trial state (`ynew`).
+    pub ynew: &'a mut [f64],
+    /// First right-hand-side scratch (`dy1`).
+    pub dy1: &'a mut [f64],
+    /// Residual / increment vector (`dy`).
+    pub dy: &'a mut [f64],
+    /// Stage increments (`ak1`).
+    pub ak1: &'a mut [f64],
+    /// Time-derivative scratch (`fx`).
+    pub fx: &'a mut [f64],
+    /// Dense-output history (`rwork`).
+    pub rwork: &'a mut [f64],
+    /// Jacobian storage (`fjac`).
+    pub fjac: &'a mut [f64],
+    /// Mass-matrix storage (`fmas`).
+    pub fmas: &'a mut [f64],
+    /// Factored matrix storage (`e1`).
+    pub e1: &'a mut [f64],
+    /// Pivot array (`ip`).
+    pub ip: &'a mut [i32],
+    /// Sparse Jacobian values (`sparse_jac`).
+    pub sparse_jac: &'a mut [f64],
+    /// Sparse factored matrix values (`sa`).
+    pub sa: &'a mut [f64],
 }
 
 /// Labels of the `GOTO` graph of `roscor`.
@@ -696,12 +750,18 @@ pub fn do_rodas<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
 /// `roscor` (`mod_rosenbrock.f:606-1199`): the Rosenbrock integration loop
 /// with step-size control, optional dense output and the matrix
 /// decomposition through [`decomr`].
+/// `roscor` (`mod_rosenbrock.f:606-1199`): core Rosenbrock integration loop.
+///
+/// # Errors
+///
+/// Propagates stage coefficient or solver/sparse indexing errors.
+#[doc(hidden)]
 #[allow(
     clippy::too_many_arguments,
     clippy::too_many_lines,
     clippy::cognitive_complexity
 )]
-fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
+pub fn roscor<P: RosProcs, S: Decsol + Decsols + DecsolBlk>(
     p: &RosParams,
     contro: Contro,
     coeffs: Coeffs,

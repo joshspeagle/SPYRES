@@ -470,10 +470,14 @@ fn test_fe56_he4_from_grid_leaves_non_finite_unzeroed() {
     assert!(tbl.coeffs[2 * 4 + 1][0].is_nan());
     assert!(tbl.coeffs[0][3].is_nan());
 
-    // `splinck_db` matches `bicub_db.f:3086-3093` (passing NaN axis at fit),
-    // while `Fe56He4Table::eval` rejects non-finite axis at eval (`#43`, `#1242`).
+    // `splinck_db` matches `bicub_db.f:3086-3093` (passing NaN axis at fit).
+    // `herm2xy_db` range-checks only `x(1)` and `x(nx)` (`bicub_db.f:2092-2124`)
+    // and MESA has no finiteness check on interior knots, so the evaluation
+    // returns `Ok` (here carrying the NaN datum through); the former
+    // `Fe56He4Table::eval` guard against a non-finite axis (`#43`) was a
+    // departure and is removed.
     let bad_grid = vec![10.0, f64::NAN, 12.0, 13.0];
     let bad_tbl = Fe56He4Table::from_grid(bad_grid, log_t, &z_flat)
         .expect("from_grid allows NaN axis via splinck_db");
-    assert!(matches!(bad_tbl.eval(11.5, 5.5), Err(IonError::Interp(_))));
+    assert!(bad_tbl.eval(11.5, 5.5).is_ok());
 }

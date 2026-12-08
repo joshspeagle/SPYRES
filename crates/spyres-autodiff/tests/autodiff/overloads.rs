@@ -10,7 +10,8 @@
 #![allow(clippy::float_cmp)]
 
 use spyres_autodiff::{
-    f_max_mesa, f_min_mesa, AutoDiffReal2VarOrder2, AutoDiffReal2VarOrder3, DualOrder1,
+    f_max_mesa, f_min_mesa, AutoDiffReal2VarOrder2, AutoDiffReal2VarOrder3,
+    DualOrder1,
 };
 
 /// `sgn` of `support_functions.f90:48-57`, written out for the test.
@@ -65,14 +66,27 @@ fn check_order1<const N: usize>() {
             let first = N != 2 && N != 4;
             let cases = [
                 (x.max_self_int(y), x.max_scalar(r)),
-                (DualOrder1::max_int_self(y, x), DualOrder1::max_real_self(r, x)),
+                (
+                    DualOrder1::max_int_self(y, x),
+                    DualOrder1::max_real_self(r, x),
+                ),
                 (x.min_self_int(y), x.min_scalar(r)),
-                (DualOrder1::min_int_self(y, x), DualOrder1::min_real_self(r, x)),
+                (
+                    DualOrder1::min_int_self(y, x),
+                    DualOrder1::min_real_self(r, x),
+                ),
             ];
             for (k, (int_v, real_v)) in cases.iter().enumerate() {
-                assert_eq!(int_v.d1.map(f64::to_bits), real_v.d1.map(f64::to_bits));
+                assert_eq!(
+                    int_v.d1.map(f64::to_bits),
+                    real_v.d1.map(f64::to_bits)
+                );
                 let (a, b) = if first { (r, x.val) } else { (x.val, r) };
-                let want = if k < 2 { f_max_mesa(a, b) } else { f_min_mesa(a, b) };
+                let want = if k < 2 {
+                    f_max_mesa(a, b)
+                } else {
+                    f_min_mesa(a, b)
+                };
                 assert_eq!(int_v.val.to_bits(), want.to_bits(), "N={N} k={k}");
             }
             assert_eq!(bits1(x.dim_self_int(y)), bits1(x.dim_scalar(r)));

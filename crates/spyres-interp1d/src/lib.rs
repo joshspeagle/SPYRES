@@ -27,28 +27,18 @@
     clippy::similar_names
 )]
 
-pub mod eval;
+pub mod api;
 pub mod exact;
-pub mod mp;
-pub mod pm;
-pub mod remesh;
 
 use std::error::Error;
 use std::fmt;
 
-pub use eval::{
-    integrate_values, interp_value, interp_value_and_slope, interp_values,
-    interp_values_and_slopes,
-};
-pub use mp::{
-    interp_m3, interp_m3a, interp_m3b, interp_m3q, median, minmod, minmod4,
-};
-pub use pm::{
-    interp_4pt_pm, interp_pm, interp_pm_autodiff, interp_pm_slopes_only,
-};
-pub use remesh::{
-    interp_3_to_1, interp_3_to_2, interp_4_to_1, interp_values_autodiff,
-    interpolate_vector, interpolate_vector_pm, interpolate_vector_pm_autodiff,
+pub use api::{
+    integrate_values, interp_3_to_1, interp_3_to_2, interp_4_to_1,
+    interp_4pt_pm, interp_m3, interp_m3a, interp_m3b, interp_m3q, interp_pm,
+    interp_pm_slopes_only, interp_value, interp_value_and_slope,
+    interp_values, interp_values_and_slopes, interpolate_vector,
+    interpolate_vector_pm, interpolate_vector_pm_autodiff,
 };
 
 /// Work array multiplier for Steffen (1990) piecewise-monotonic splines in
@@ -75,111 +65,25 @@ pub enum MpLimiter {
     SuperBee = 3,
 }
 
-/// Error returned by 1D spline construction, evaluation, or integration.
-#[derive(Debug, Clone, PartialEq)]
+/// Error returned by the 1D entry points: upstream's own nonzero `ierr`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Interp1dError {
-    /// Input arrays `x` and `y` (or `coeffs`) have different lengths.
-    LengthMismatch {
-        /// Length of the knot abscissa slice.
-        x_len: usize,
-        /// Length of the data or coefficient slice.
-        y_len: usize,
+    /// A routine returned `ierr != 0` (`interp_1d_pm.f90`, `interp_1d_mp.f90`,
+    /// `interp_1d_misc.f90`).
+    Upstream {
+        /// The `ierr` upstream returned.
+        ierr: i32,
     },
-    /// Fewer knots were provided than required by the interpolation routine.
-    InsufficientPoints {
-        /// Minimum required number of points.
-        min_points: usize,
-        /// Provided number of points.
-        actual: usize,
-    },
-    /// Input array contains `NaN` or $\pm\infty$.
-    NonFiniteInput,
-    /// Knot abscissas are not strictly monotonic (duplicate or reversed step).
-    NonMonotonicGrid {
-        /// Zero-based interval index where monotonicity was violated.
-        index: usize,
-    },
-    /// Integration query point lies outside the knot domain `[x[0], x[n - 1]]`
-    /// or violates the grid ordering.
-    IntegrationDomainError,
 }
 
 impl fmt::Display for Interp1dError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::LengthMismatch { x_len, y_len } => write!(
-                f,
-                "x length ({x_len}) does not match y/coeffs length ({y_len})"
-            ),
-            Self::InsufficientPoints { min_points, actual } => write!(
-                f,
-                "interpolation requires at least {min_points} points, \
-                 got {actual}"
-            ),
-            Self::NonFiniteInput => {
-                write!(f, "interpolation input contains NaN or infinity")
+            Self::Upstream { ierr } => {
+                write!(f, "interp_1d routine returned ierr = {ierr}")
             }
-            Self::NonMonotonicGrid { index } => write!(
-                f,
-                "knot grid is not strictly monotonic at interval index {index}"
-            ),
-            Self::IntegrationDomainError => write!(
-                f,
-                "integration points must lie within knot range and follow \
-                 knot order"
-            ),
         }
     }
 }
 
 impl Error for Interp1dError {}
-
-/// Validates that `x` and `y` have matching length `>= min_points` and that
-/// finite `x` steps are strictly monotonic (increasing or decreasing),
-/// propagating non-finite `y` and non-zero `x` differences via IEEE-754
-/// arithmetic (`#1211`).
-///
-/// The sign-reversal monotonicity check and `NaN` carve-out depart from
-/// upstream (`interp_1d/private/interp_1d_pm.f90:92-99` checks only
-/// `h(i) == 0`); tightening or removing this guard is deferred to follow-up.
-///
-/// # Errors
-///
-/// Returns [`Interp1dError`] if lengths mismatch, `x.len() < min_points`, or
-/// any interval has zero width or finite sign reversal (`NonMonotonicGrid`).
-pub fn validate_grid_and_widths(
-    x: &[f64],
-    y: &[f64],
-    min_points: usize,
-) -> Result<Vec<f64>, Interp1dError> {
-    if x.len() != y.len() {
-        return Err(Interp1dError::LengthMismatch {
-            x_len: x.len(),
-            y_len: y.len(),
-        });
-    }
-    let n = x.len();
-    if n < min_points {
-        return Err(Interp1dError::InsufficientPoints {
-            min_points,
-            actual: n,
-        });
-    }
-    let mut h = Vec::with_capacity(n - 1);
-    let h0 = x[1] - x[0];
-    if h0 == 0.0 {
-        return Err(Interp1dError::NonMonotonicGrid { index: 0 });
-    }
-    let increasing = h0 > 0.0;
-    h.push(h0);
-    for i in 1..(n - 1) {
-        let hi = x[i + 1] - x[i];
-        if hi == 0.0
-            || (!h0.is_nan() && !hi.is_nan() && (hi > 0.0) != increasing)
-        {
-            return Err(Interp1dError::NonMonotonicGrid { index: i });
-        }
-        h.push(hi);
-    }
-    Ok(h)
-}

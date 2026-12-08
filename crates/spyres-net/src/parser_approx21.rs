@@ -57,7 +57,13 @@ impl ParsedNetDef {
         Ok(())
     }
 
-    pub(crate) fn mark_approx21(&mut self) -> Result<(), NetError> {
+    /// Marks hardwired `approx21` isotopes and reactions on `self`
+    /// (`mark_approx21` / `mark_approx21_isos` / `mark_approx21_reactions` in
+    /// `net/private/net_approx21.f90:2698-2978`).
+    ///
+    /// # Errors
+    /// Returns [`NetError`] if an `approx21` isotope or reaction lookup fails.
+    pub fn mark_approx21(&mut self) -> Result<(), NetError> {
         let nuclides = NuclideCatalog::builtin_ref();
         let ye_name = &nuclides
             .get_by_id(self.approx21_ye_iso)

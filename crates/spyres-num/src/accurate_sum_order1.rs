@@ -104,11 +104,24 @@ impl AccurateAdr {
     }
 
     /// `div_rdp_acc` (`:189-196`): `op1 / self` for `real(dp)` `op1`.
+    ///
+    /// Upstream `auto_diff/private/auto_diff_real_star_order1_module.f90:1092`
+    /// writes `-x%d1Array(1:33)*z*powm1(pow2(x%val))`, which GCC evaluates as
+    /// `-(dx * z * powm1(pow2(x%val)))` (`xorpd` after multiplication).
     #[inline]
     #[must_use]
     pub fn div_rdp_acc(self, op1: f64) -> Self {
+        let x = self.value();
+        let inv_x2 = spyres_math::powm1(spyres_math::pow2(x.val));
+        let mut d1 = [0.0; 33];
+        for (slot, &dx) in d1.iter_mut().zip(&x.d1) {
+            *slot = -spyres_math::f_mul_mesa(dx * op1, inv_x2);
+        }
         Self {
-            sum: op1 / self.value(),
+            sum: Adr::new(
+                spyres_math::f_mul_mesa(op1, spyres_math::powm1(x.val)),
+                d1,
+            ),
             compensator: Adr::constant(0.0),
         }
     }

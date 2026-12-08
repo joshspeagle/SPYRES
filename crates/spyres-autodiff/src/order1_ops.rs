@@ -7,10 +7,14 @@
 //! (`Neg`, `Add`, `Sub`, `Mul`, `Div`) propagate exact first-order partial
 //! derivatives for both dual-dual and dual-scalar operands.
 
+use core::array;
 use core::cmp::Ordering;
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
+use spyres_math::{f_sub_mesa, pow2, powm1};
+
 use crate::order1::DualOrder1;
+use crate::support::{f_mul_mesa, f_neg_bits};
 
 /// Default initialization produces the zero constant with zero partials.
 impl<const N: usize> Default for DualOrder1<N> {
@@ -56,12 +60,16 @@ impl<const N: usize> PartialOrd<f64> for DualOrder1<N> {
     }
 }
 
-/// Unary negation $-x$ negating both `val` and all partial derivatives `d1`.
+/// Unary negation $-x$ negating both `val` and all partial derivatives `d1`
+/// (`auto_diff_real_1var_order1_module.f90:650-655`).
 impl<const N: usize> Neg for DualOrder1<N> {
     type Output = Self;
     #[inline]
     fn neg(self) -> Self::Output {
-        self.make_unary_operator(-self.val, -1.0)
+        Self {
+            val: -self.val,
+            d1: array::from_fn(|i| -self.d1[i]),
+        }
     }
 }
 
@@ -116,13 +124,16 @@ impl<const N: usize> Sub<f64> for DualOrder1<N> {
     }
 }
 
-/// Scalar-dual subtraction $c - x$ negating `d1`.
+/// Scalar-dual subtraction $c - x$ (`auto_diff_real_star_order1_module.f90:997-1003`,
+/// compiled to `subsd x%val, z` at `auto_diff_real_star_order1_module.o:0x19d6`).
 impl<const N: usize> Sub<DualOrder1<N>> for f64 {
     type Output = DualOrder1<N>;
     #[inline]
-    #[allow(clippy::suspicious_arithmetic_impl)]
     fn sub(self, rhs: DualOrder1<N>) -> Self::Output {
-        (-rhs) + self
+        DualOrder1 {
+            val: f_sub_mesa(self, rhs.val),
+            d1: array::from_fn(|i| -rhs.d1[i]),
+        }
     }
 }
 
@@ -154,60 +165,81 @@ impl<const N: usize> Mul<DualOrder1<N>> for f64 {
     }
 }
 
-/// Dual-dual division $x / y$ via the quotient rule.
+/// Dual-dual division $x / y$ via the quotient rule
+/// (`auto_diff_real_1var_order1_module.f90:1074-1080`, `2var:1214-1223`,
+/// `4var:1346-1357`, `15var:890-898`).
 impl<const N: usize> Div for DualOrder1<N> {
     type Output = Self;
     #[inline]
     #[allow(clippy::suspicious_arithmetic_impl)]
     fn div(self, rhs: Self) -> Self::Output {
-        // `div_self`: value `x*powm1(y)`, derivative
-        // `(dx*y - x*dy)*powm1(pow2(y))`. The two- and four-variable types
-        // write the same product with the factors exchanged.
-        let q0 = 1.0 / (rhs.val * rhs.val);
         let mut d1 = [0.0; N];
-        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-            *slot = (dx * rhs.val - self.val * dy) * q0;
+        if N == 15 {
+            let q0 = powm1(rhs.val);
+            let inv_y2 = powm1(pow2(rhs.val));
+            for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+                *slot = q0 * dx - self.val * dy * inv_y2;
+            }
+            return Self {
+                val: q0 * self.val,
+                d1,
+            };
+        }
+        let q0 = powm1(pow2(rhs.val));
+        if N == 2 || N == 4 {
+            for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+                *slot = f_mul_mesa(q0, dx * rhs.val - self.val * dy);
+            }
+        } else {
+            for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+                *slot = f_mul_mesa(dx * rhs.val - self.val * dy, q0);
+            }
         }
         Self {
-            val: self.val * (1.0 / rhs.val),
+            val: self.val * powm1(rhs.val),
             d1,
         }
     }
 }
 
-/// Dual-scalar division $x / c$ scaling `val` and `d1` by $1 / c$.
+/// Dual-scalar division $x / c$ scaling `val` and `d1` by `powm1(c)`
+/// (`auto_diff_real_1var_order1_module.f90:1086-1090`, `2var:1225-1234`,
+/// `4var:1359-1370`, `star:1077-1085`).
 impl<const N: usize> Div<f64> for DualOrder1<N> {
     type Output = Self;
     #[inline]
     #[allow(clippy::suspicious_arithmetic_impl)]
     fn div(self, rhs: f64) -> Self::Output {
-        self * (1.0 / rhs)
+        let q0 = powm1(rhs);
+        Self {
+            val: q0 * self.val,
+            d1: array::from_fn(|i| q0 * self.d1[i]),
+        }
     }
 }
 
-/// Scalar-dual division $c / y = c y^{-1}$.
+/// Scalar-dual division $c / y = c y^{-1}$
+/// (`auto_diff_real_1var_order1_module.f90:1092-1098`, `2var:1236-1245`).
 impl<const N: usize> Div<DualOrder1<N>> for f64 {
     type Output = DualOrder1<N>;
     #[inline]
     #[allow(clippy::suspicious_arithmetic_impl)]
     fn div(self, rhs: DualOrder1<N>) -> Self::Output {
-        // `div_real_self`: value `z*powm1(x)`. The array and one-variable
-        // types evaluate `-dx*z*powm1(pow2(x))`; the two- and four-variable
-        // types evaluate `q0 = z*powm1(pow2(x))` and then `-q0*dx`.
-        let inv_x2 = 1.0 / (rhs.val * rhs.val);
+        // Fortran unary `-` regroups over `*`: `-a*b` is `-(a*b)`.
+        let inv_x2 = powm1(pow2(rhs.val));
         let mut d1 = [0.0; N];
         if N == 2 || N == 4 {
             let q0 = self * inv_x2;
             for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
-                *slot = -q0 * dx;
+                *slot = f_neg_bits(q0 * dx);
             }
         } else {
             for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
-                *slot = -dx * self * inv_x2;
+                *slot = f_neg_bits((dx * self) * inv_x2);
             }
         }
         DualOrder1 {
-            val: self * (1.0 / rhs.val),
+            val: self * powm1(rhs.val),
             d1,
         }
     }

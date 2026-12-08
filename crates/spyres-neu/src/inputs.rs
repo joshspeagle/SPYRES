@@ -13,7 +13,16 @@
 //! `phot`, `brem`, `reco`).
 
 use spyres_const::{NUM_NEU_FAM, ONE_THIRD, WEINBERG_THETA};
-use spyres_math::pow;
+use spyres_math::{f_mul_mesa, pow};
+
+/// IEEE-754 sign-bit flip matching gfortran's `xorpd` for unary minus (`-x`),
+/// preventing LLVM from folding unary negation into a constant factor or
+/// dropping NaN sign flips.
+#[inline]
+#[must_use]
+pub(crate) fn f_neg_bits(x: f64) -> f64 {
+    f64::from_bits(x.to_bits() ^ 0x8000_0000_0000_0000)
+}
 
 /// Minimum temperature ($T_{\min} = 10^7\,\mathrm{K}$) below which thermal
 /// neutrino losses vanish identically (`Tmin_neu` in `neu_def.f90`).
@@ -189,17 +198,19 @@ impl NeuInputs {
         let xlm4 = xlm1 * xlm3;
         let rm = den * ye;
         let rmdd = ye;
-        let rmda = -rm * abari;
+        // Match gfortran unary-minus grouping and SSE2 `mulsd` DST order in
+        // `neu/private/mod_neu.f90:499,507-511` (`libneu.a(mod_neu.o):4a5e,4ae0`).
+        let rmda = f_neg_bits(f_mul_mesa(abari, rm));
         let rmdz = den * abari;
         let rmi = 1.0 / rm;
         let a0 = rm * 1.0e-9;
         let a1 = pow(a0, ONE_THIRD);
         let zeta = a1 * xlm1;
-        let zetadt = -a1 * xlm2 * xldt;
-        let a2 = ONE_THIRD * a1 * rmi * xlm1;
-        let zetadd = a2 * rmdd;
-        let zetada = a2 * rmda;
-        let zetadz = a2 * rmdz;
+        let zetadt = f_neg_bits(f_mul_mesa(f_mul_mesa(xlm2, a1), xldt));
+        let a2 = f_mul_mesa(f_mul_mesa(f_mul_mesa(ONE_THIRD, a1), rmi), xlm1);
+        let zetadd = f_mul_mesa(rmdd, a2);
+        let zetada = f_mul_mesa(rmda, a2);
+        let zetadz = f_mul_mesa(rmdz, a2);
         let zeta2 = zeta * zeta;
         let zeta3 = zeta2 * zeta;
         Self {

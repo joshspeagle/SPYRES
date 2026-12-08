@@ -1024,6 +1024,7 @@ fn test_eval_t_tau_varying_retry_and_dispatch() {
 }
 
 #[test]
+#[ignore = "#1410: MESA reads an unset hint at exact interior knots; result depends on stack residue (measured)"]
 fn test_get_table_values_clamping_and_z_slices_parity() {
     with_numerics_mode(NumericsMode::Strict, || {
         let z_slices: [(u64, u64, u64, u64); 4] = [
@@ -1422,6 +1423,7 @@ fn test_e2_clamped_slopes_and_t_tau_dq_dtau_parity() {
 }
 
 #[test]
+#[ignore = "#1410: MESA reads an unset hint at exact interior knots; result depends on stack residue (measured)"]
 fn test_table_and_e2_edge_inputs_match_mesa_26_4_1() {
     let teff = atm_teff(L_SUN_TEST, R_SUN_TEST);
     assert!(matches!(

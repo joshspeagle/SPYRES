@@ -383,7 +383,9 @@ pub fn get_ion_table_filenames(
     )
 }
 
-fn load1_ion_failed(
+/// Format a `Load1_ion_Table::failed` ASCII parsing failure (`ionization/private/ion_tables_load.f90:385-394`).
+#[must_use]
+pub fn load1_ion_failed(
     path: &Path,
     step: &str,
     line_number: usize,
@@ -533,8 +535,9 @@ pub fn load1_ion_table(
 
     if use_cache {
         if let Some(cp) = cache_path {
-            // Upstream writes cache only when writable (`if (ios == 0)`).
-            let _ = write_ion_cache(x, z, reference, cp, &tbl);
+            // Upstream `Load1_ion_Table` (`ionization/private/ion_tables_load.f90:351-353`)
+            // writes `X_in, Z_in` parsed from the ASCII header alongside `reference` grid metadata.
+            let _ = write_ion_cache(h.x, h.z, reference, cp, &tbl);
         }
     }
     Ok(tbl)

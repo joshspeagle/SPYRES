@@ -32,7 +32,7 @@ use spyres_interp2d::exact::lib_api::{
 use spyres_interp2d::exact::Real;
 use spyres_math::{cos, exp, sin, with_numerics_mode, NumericsMode};
 
-use super::interp2d_module_hex::{
+use super::hex_support::{
     load_module_hex_rows, resolve_module_hex_tsv, HexRow,
 };
 
