@@ -10,21 +10,20 @@
 //! The Newton update `Z + (-Q / dQdZ)` then carries structure partials forward
 //! from one iterate to the next (`turb/private/tdc.f90:253-345`).
 //!
-//! Each operation below evaluates the formula of the upstream routine of the
-//! same name. Where upstream has a separate routine for a real operand
-//! (`mul_self_real`, `div_self_real`, ...), generic code here promotes the real
-//! with [`TurbScalar::from_f64`] and uses the routine for two dual operands, so
-//! the value is the same and a partial can differ from upstream's in the last
-//! place.
+//! Each operation delegates directly to the corresponding generated
+//! `auto_diff_real_tdc` kernel in [`crate::tdc_gen`] (including distinct
+//! `*_self_real` and `*_real_self` overloads for real operands, `#1459`).
 
 use std::array;
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use spyres_autodiff::{f_max_mesa, f_min_mesa, heaviside, DualOrder1};
-use spyres_math::{
-    atan, cos, cosh, exp, log, pow, pow2, pow3, pow4, tan, tanh,
-};
+#[doc(hidden)]
+pub use spyres_autodiff::DualOrder1;
+use spyres_autodiff::{f_max_mesa, f_min_mesa, heaviside};
+#[cfg(test)]
+use spyres_math::{atan, exp, log, pow, pow2, pow3, pow4, tan, tanh};
 
+use crate::tdc_gen;
 use crate::tdc_support::TdcInfo;
 use crate::TurbScalar;
 
@@ -230,25 +229,13 @@ impl<const N: usize> TdcLift for DualOrder1<N> {
     }
 }
 
-/// `powm1` of `math_lib`: the reciprocal.
-#[inline]
-fn powm1(x: f64) -> f64 {
-    1.0 / x
-}
-
 impl<const N: usize> Add for AutoDiffRealTdc<N> {
     type Output = Self;
 
     /// `add_self`.
+    #[inline]
     fn add(self, y: Self) -> Self {
-        Self {
-            val: self.val + y.val,
-            d1val1: self.d1val1 + y.d1val1,
-            d1_array: array::from_fn(|i| self.d1_array[i] + y.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                self.d1val1_d1_array[i] + y.d1val1_d1_array[i]
-            }),
-        }
+        tdc_gen::add_self(self, y)
     }
 }
 
@@ -256,15 +243,9 @@ impl<const N: usize> Sub for AutoDiffRealTdc<N> {
     type Output = Self;
 
     /// `sub_self`.
+    #[inline]
     fn sub(self, y: Self) -> Self {
-        Self {
-            val: self.val - y.val,
-            d1val1: self.d1val1 - y.d1val1,
-            d1_array: array::from_fn(|i| self.d1_array[i] - y.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                self.d1val1_d1_array[i] - y.d1val1_d1_array[i]
-            }),
-        }
+        tdc_gen::sub_self(self, y)
     }
 }
 
@@ -272,21 +253,9 @@ impl<const N: usize> Mul for AutoDiffRealTdc<N> {
     type Output = Self;
 
     /// `mul_self`.
+    #[inline]
     fn mul(self, y: Self) -> Self {
-        let x = self;
-        Self {
-            val: x.val * y.val,
-            d1val1: x.d1val1 * y.val + x.val * y.d1val1,
-            d1_array: array::from_fn(|i| {
-                x.d1_array[i] * y.val + x.val * y.d1_array[i]
-            }),
-            d1val1_d1_array: array::from_fn(|i| {
-                x.d1_array[i] * y.d1val1
-                    + x.d1val1 * y.d1_array[i]
-                    + x.d1val1_d1_array[i] * y.val
-                    + x.val * y.d1val1_d1_array[i]
-            }),
-        }
+        tdc_gen::mul_self(self, y)
     }
 }
 
@@ -294,27 +263,9 @@ impl<const N: usize> Div for AutoDiffRealTdc<N> {
     type Output = Self;
 
     /// `div_self`.
+    #[inline]
     fn div(self, y: Self) -> Self {
-        let x = self;
-        let q0 = pow2(y.val);
-        let q1 = powm1(q0);
-        let q2 = x.val * y.d1val1;
-        let inv_y3 = powm1(pow3(y.val));
-        Self {
-            val: x.val * powm1(y.val),
-            d1val1: q1 * (-q2 + x.d1val1 * y.val),
-            d1_array: array::from_fn(|i| {
-                q1 * (x.d1_array[i] * y.val - x.val * y.d1_array[i])
-            }),
-            d1val1_d1_array: array::from_fn(|i| {
-                (2.0 * q2 * y.d1_array[i] + q0 * x.d1val1_d1_array[i]
-                    - y.val
-                        * (x.d1_array[i] * y.d1val1
-                            + x.d1val1 * y.d1_array[i]
-                            + x.val * y.d1val1_d1_array[i]))
-                    * inv_y3
-            }),
-        }
+        tdc_gen::div_self(self, y)
     }
 }
 
@@ -322,30 +273,57 @@ impl<const N: usize> Neg for AutoDiffRealTdc<N> {
     type Output = Self;
 
     /// `unary_minus_self`.
+    #[inline]
     fn neg(self) -> Self {
-        Self {
-            val: -self.val,
-            d1val1: -self.d1val1,
-            d1_array: array::from_fn(|i| -self.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| -self.d1val1_d1_array[i]),
-        }
+        tdc_gen::unary_minus_self(self)
     }
 }
 
 impl<const N: usize> TurbScalar for AutoDiffRealTdc<N> {
+    #[inline]
     fn div_ad(self, rhs: Self) -> Self {
-        self / rhs
+        tdc_gen::div_self(self, rhs)
+    }
+
+    #[inline]
+    fn add_real(self, rhs: f64) -> Self {
+        tdc_gen::add_self_real(self, rhs)
+    }
+
+    #[inline]
+    fn real_add(self, lhs: f64) -> Self {
+        tdc_gen::add_real_self(lhs, self)
+    }
+
+    #[inline]
+    fn sub_real(self, rhs: f64) -> Self {
+        tdc_gen::sub_self_real(self, rhs)
+    }
+
+    #[inline]
+    fn real_sub(self, lhs: f64) -> Self {
+        tdc_gen::sub_real_self(lhs, self)
+    }
+
+    #[inline]
+    fn mul_real(self, rhs: f64) -> Self {
+        tdc_gen::mul_self_real(self, rhs)
+    }
+
+    #[inline]
+    fn real_mul(self, lhs: f64) -> Self {
+        tdc_gen::mul_real_self(lhs, self)
     }
 
     /// `div_self_real` (`auto_diff/private/auto_diff_real_tdc_module.f90:1342-1352`).
+    #[inline]
     fn div_real(self, c: f64) -> Self {
-        let q0 = powm1(c);
-        Self {
-            val: q0 * self.val,
-            d1val1: q0 * self.d1val1,
-            d1_array: array::from_fn(|i| q0 * self.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| q0 * self.d1val1_d1_array[i]),
-        }
+        tdc_gen::div_self_real(self, c)
+    }
+
+    #[inline]
+    fn real_div(self, lhs: f64) -> Self {
+        tdc_gen::div_real_self(lhs, self)
     }
 
     /// Evaluates the structure-type subexpressions of `eval_xis`
@@ -406,184 +384,69 @@ impl<const N: usize> TurbScalar for AutoDiffRealTdc<N> {
     }
 
     /// `abs_self`.
+    #[inline]
     fn abs(self) -> Self {
-        let x = self;
-        // `sgn` of `auto_diff/private/support_functions.f90:48-57`.
-        let q0 = if x.val < 0.0 {
-            -1.0
-        } else if x.val == 0.0 {
-            0.0
-        } else {
-            1.0
-        };
-        Self {
-            val: x.val.abs(),
-            d1val1: q0 * x.d1val1,
-            d1_array: array::from_fn(|i| q0 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| q0 * x.d1val1_d1_array[i]),
-        }
+        tdc_gen::abs_self(self)
     }
 
     /// `sqrt_self`.
+    #[inline]
     fn sqrt(self) -> Self {
-        let x = self;
-        let q0 = x.val.sqrt();
-        let q1 = 0.5 * powm1(q0);
-        let inv = powm1(pow3(x.val.sqrt()));
-        Self {
-            val: q0,
-            d1val1: q1 * x.d1val1,
-            d1_array: array::from_fn(|i| q1 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                0.25 * (2.0 * x.d1val1_d1_array[i] * x.val
-                    - x.d1_array[i] * x.d1val1)
-                    * inv
-            }),
-        }
+        tdc_gen::sqrt_self(self)
     }
 
     /// `exp_self`.
+    #[inline]
     fn exp(self) -> Self {
-        let x = self;
-        let q0 = exp(x.val);
-        Self {
-            val: q0,
-            d1val1: q0 * x.d1val1,
-            d1_array: array::from_fn(|i| q0 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                q0 * (x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
-            }),
-        }
+        tdc_gen::exp_self(self)
     }
 
     /// `log_self`.
+    #[inline]
     fn log(self) -> Self {
-        let x = self;
-        let q0 = powm1(x.val);
-        let inv = powm1(pow2(x.val));
-        Self {
-            val: log(x.val),
-            d1val1: q0 * x.d1val1,
-            d1_array: array::from_fn(|i| q0 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                (-x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val) * inv
-            }),
-        }
+        tdc_gen::log_self(self)
     }
 
     /// `pow_self_real`.
+    #[inline]
     fn powf(self, y: f64) -> Self {
-        let x = self;
-        let q0 = y * pow(x.val, y - 1.0);
-        let tail = pow(x.val, -2.0 + y);
-        Self {
-            val: pow(x.val, y),
-            d1val1: q0 * x.d1val1,
-            d1_array: array::from_fn(|i| q0 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                let q1 = x.d1_array[i] * x.d1val1;
-                y * (q1 * y - q1 + x.d1val1_d1_array[i] * x.val) * tail
-            }),
-        }
+        tdc_gen::pow_self_real(self, y)
     }
 
     /// `pow2_self`.
+    #[inline]
     fn pow2(self) -> Self {
-        let x = self;
-        let q0 = 2.0 * x.val;
-        Self {
-            val: pow2(x.val),
-            d1val1: q0 * x.d1val1,
-            d1_array: array::from_fn(|i| q0 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                2.0 * x.d1_array[i] * x.d1val1 + q0 * x.d1val1_d1_array[i]
-            }),
-        }
+        tdc_gen::pow2_self(self)
     }
 
     /// `pow3_self`.
+    #[inline]
     fn pow3(self) -> Self {
-        let x = self;
-        let q0 = 3.0 * pow2(x.val);
-        Self {
-            val: pow3(x.val),
-            d1val1: q0 * x.d1val1,
-            d1_array: array::from_fn(|i| q0 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                3.0 * x.val
-                    * (2.0 * x.d1_array[i] * x.d1val1
-                        + x.d1val1_d1_array[i] * x.val)
-            }),
-        }
+        tdc_gen::pow3_self(self)
     }
 
     /// `pow4_self`.
+    #[inline]
     fn pow4(self) -> Self {
-        let x = self;
-        let q0 = 4.0 * pow3(x.val);
-        let sq = pow2(x.val);
-        Self {
-            val: pow4(x.val),
-            d1val1: q0 * x.d1val1,
-            d1_array: array::from_fn(|i| q0 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                4.0 * (3.0 * x.d1_array[i] * x.d1val1
-                    + x.d1val1_d1_array[i] * x.val)
-                    * sq
-            }),
-        }
+        tdc_gen::pow4_self(self)
     }
 
     /// `tanh_self`.
+    #[inline]
     fn tanh(self) -> Self {
-        let x = self;
-        let q0 = tanh(x.val);
-        let q1 = pow2(q0) - 1.0;
-        let inv = powm1(pow2(cosh(x.val)));
-        Self {
-            val: q0,
-            d1val1: -q1 * x.d1val1,
-            d1_array: array::from_fn(|i| -q1 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                -(2.0 * q0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i])
-                    * inv
-            }),
-        }
+        tdc_gen::tanh_self(self)
     }
 
     /// `tan_self`.
+    #[inline]
     fn tan(self) -> Self {
-        let x = self;
-        let q0 = tan(x.val);
-        let q1 = pow2(q0) + 1.0;
-        let inv = powm1(pow2(cos(x.val)));
-        Self {
-            val: q0,
-            d1val1: q1 * x.d1val1,
-            d1_array: array::from_fn(|i| q1 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                (2.0 * q0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
-                    * inv
-            }),
-        }
+        tdc_gen::tan_self(self)
     }
 
     /// `atan_self`.
+    #[inline]
     fn atan(self) -> Self {
-        let x = self;
-        let q0 = pow2(x.val) + 1.0;
-        let q1 = powm1(q0);
-        let inv = powm1(pow2(q0));
-        Self {
-            val: atan(x.val),
-            d1val1: q1 * x.d1val1,
-            d1_array: array::from_fn(|i| q1 * x.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| {
-                (-2.0 * x.d1_array[i] * x.d1val1 * x.val
-                    + q0 * x.d1val1_d1_array[i])
-                    * inv
-            }),
-        }
+        tdc_gen::atan_self(self)
     }
 }
 

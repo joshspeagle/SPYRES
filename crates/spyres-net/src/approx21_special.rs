@@ -14,12 +14,10 @@ use crate::types::{
     NetError, APPROX21_CO56_NUM_MESA_REACTIONS, APPROX21_NUM_MESA_REACTIONS,
 };
 
-pub(crate) use crate::approx21_qs::{
-    get_qs_rfe56ec, try_get_qs_rfe56ec_with_tables,
-};
+pub(crate) use crate::approx21_qs::try_get_qs_rfe56ec_with_tables;
 pub use crate::approx21_qs::{
-    global_approx21_qs, std_reaction_qs_tables, try_global_approx21_qs,
-    Approx21ReactionQs,
+    get_qs_rfe56ec, global_approx21_qs, std_reaction_qs_tables,
+    try_global_approx21_qs, Approx21ReactionQs,
 };
 
 /// Evaluates `approx21_special_reactions` (`net/private/net_approx21.f90` lines 352–923).

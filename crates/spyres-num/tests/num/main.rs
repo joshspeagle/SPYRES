@@ -11,6 +11,7 @@ mod newuoa_oracle;
 mod num_core;
 mod num_lib_nan_oracle;
 mod num_module_hex;
+mod num_r2_oracles;
 mod ode_benchmarks;
 mod ode_newton;
 mod simplex_op_code_oracle;

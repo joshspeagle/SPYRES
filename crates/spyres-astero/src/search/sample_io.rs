@@ -83,9 +83,8 @@ fn fmt_dbl_field(v: f64, fmt: &str) -> String {
 
 /// Indices sorting `samples` by ascending `chi2`
 /// (`set_sample_index_by_chi2`, `astero/public/astero_def.f90:1029-1037`).
-pub(crate) fn set_sample_index_by_chi2(
-    samples: &[AsteroSampleResult],
-) -> Vec<usize> {
+#[doc(hidden)]
+pub fn set_sample_index_by_chi2(samples: &[AsteroSampleResult]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..samples.len()).collect();
     order.sort_by(|&a, &b| samples[a].chi2.total_cmp(&samples[b].chi2));
     order
@@ -160,7 +159,8 @@ pub(crate) fn write_search_results_table(
 }
 
 /// Formats `show_sample_header` (`astero/public/astero_def.f90:1040-1158`).
-pub(crate) fn show_sample_header(
+#[doc(hidden)]
+pub fn show_sample_header(
     buf: &mut String,
     ctrl: &AsteroSearchControls,
     obs_ratios_n: usize,
@@ -241,7 +241,8 @@ pub(crate) fn show_sample_header(
 /// Formats one row matching `show1_sample_results`
 /// (`astero/public/astero_def.f90:1161-1261`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn show1_sample_results(
+#[doc(hidden)]
+pub fn show1_sample_results(
     buf: &mut String,
     ctrl: &AsteroSearchControls,
     s: &AsteroSampleResult,
@@ -354,7 +355,8 @@ pub(crate) fn show1_sample_results(
 
 /// Formats `show_all_sample_results`
 /// (`astero/public/astero_def.f90:1264-1335`).
-pub(crate) fn show_all_sample_results(
+#[doc(hidden)]
+pub fn show_all_sample_results(
     ctrl: &AsteroSearchControls,
     samples: &[AsteroSampleResult],
     total_grid_points: Option<usize>,
@@ -454,7 +456,8 @@ pub(crate) fn show_all_sample_results(
 
 /// Reads MESA-format sample results from file for `restart_scan_grid_from_file`
 /// and `restart_simplex_from_file` (`astero/public/astero_def.f90:1506-1708`).
-pub(crate) fn read_samples_from_file(
+#[doc(hidden)]
+pub fn read_samples_from_file(
     path: &Path,
     ctrl: &AsteroSearchControls,
 ) -> Result<Vec<AsteroSampleResult>, StarError> {

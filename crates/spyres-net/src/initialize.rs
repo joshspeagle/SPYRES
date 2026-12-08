@@ -14,7 +14,7 @@ use crate::rate_cache::{
     build_rate_tables_with_overrides, compute_net_identity_id,
 };
 use crate::reaction_synth::mesa_reaction_qtotal;
-use crate::reverse_pairs::build_reverse_id_map;
+use crate::reverse_pairs::{build_reverse_id_map, hardwired_partner_name};
 use crate::screen::try_init_screening_tables;
 use crate::types::{
     NetError, NetGeneralInfo, ReaclibKind, ReactionKind, ScreenPairParams,
@@ -33,6 +33,7 @@ pub(crate) fn is_weak_reaction(rxn: &ReactionInfo) -> bool {
 fn classify_reaclib_kinds(
     reactions: &[ReactionInfo],
     rev_map: &HashMap<usize, usize>,
+    extra_pairs: &[(String, String)],
 ) -> Result<(Vec<ReaclibKind>, Vec<usize>), NetError> {
     let nuclides = NuclideCatalog::builtin_ref();
     let req_u16 = |name: &str| {
@@ -45,6 +46,7 @@ fn classify_reaclib_kinds(
     let ih1 = req_u16("h1")?;
     let ihe4 = req_u16("he4")?;
 
+    let cats = RatesCatalog::builtin();
     let n = reactions.len();
     let mut kinds = vec![ReaclibKind::Other; n];
     let mut rev_ids = vec![0_usize; n];
@@ -55,6 +57,25 @@ fn classify_reaclib_kinds(
             continue;
         }
         let Some(&r_ir) = rev_map.get(&ir) else {
+            // Upstream populates `reverse_id(i) = reverse_reaction_id(ir)` before
+            // checking whether the partner reaction is present in the net
+            // (`net/private/net_initialize.f90:1454-1462`).
+            let partner = hardwired_partner_name(&rxn.name).or_else(|| {
+                extra_pairs.iter().find_map(|(s1, s2)| {
+                    if s1 == &rxn.name {
+                        Some(s2.as_str())
+                    } else if s2 == &rxn.name {
+                        Some(s1.as_str())
+                    } else {
+                        None
+                    }
+                })
+            });
+            if let Some(p_name) = partner {
+                if let Some(p_id) = cats.reaction_id_by_name(p_name) {
+                    rev_ids[i] = p_id;
+                }
+            }
             continue;
         };
         rev_ids[i] = r_ir;
@@ -276,7 +297,11 @@ impl NetGeneralInfo {
         let num_reactions = reactions.len();
         let rev_map = build_reverse_id_map(&reactions, &parsed.reverse_pairs);
         let (mut reaction_reaclib_kind, mut reverse_id_for_kind_ne_other) =
-            classify_reaclib_kinds(&reactions, &rev_map)?;
+            classify_reaclib_kinds(
+                &reactions,
+                &rev_map,
+                &parsed.reverse_pairs,
+            )?;
         let mut reaction_id: Vec<usize> =
             reactions.iter().map(|r| r.id).collect();
         let mut rtab: HashMap<usize, usize> = reaction_id
@@ -285,7 +310,7 @@ impl NetGeneralInfo {
             .map(|(i, &ir)| (ir, i + 1))
             .collect();
 
-        // Group by kind = 1..=9 (`other_kind = 10` goes last)
+        // Group by kind = 1..=9 (`other_kind = 0` goes last)
         let mut i = 0_usize;
         'kind_loop: for kind_code in 1..=9_u8 {
             while i < num_reactions

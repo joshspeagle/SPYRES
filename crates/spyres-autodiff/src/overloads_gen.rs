@@ -247,7 +247,11 @@ impl<const N: usize> DualOrder1<N> {
     pub fn max_self_int(self, y: i32) -> Self {
         let c = f64::from(y);
         let mut r = self.max_scalar(c);
-        r.val = if N != 2 && N != 4 { f_max_mesa(c, self.val) } else { f_max_mesa(self.val, c) };
+        r.val = if N != 2 && N != 4 {
+            f_max_mesa(c, self.val)
+        } else {
+            f_max_mesa(self.val, c)
+        };
         r
     }
     /// `max_int_self`: the `max_real_self` routine after `y_dp = int`.
@@ -255,7 +259,11 @@ impl<const N: usize> DualOrder1<N> {
     pub fn max_int_self(z: i32, x: Self) -> Self {
         let c = f64::from(z);
         let mut r = Self::max_real_self(c, x);
-        r.val = if N != 2 && N != 4 { f_max_mesa(c, x.val) } else { f_max_mesa(x.val, c) };
+        r.val = if N != 2 && N != 4 {
+            f_max_mesa(c, x.val)
+        } else {
+            f_max_mesa(x.val, c)
+        };
         r
     }
     /// `min_self_int`: the `min_self_real` routine after `y_dp = int`.
@@ -263,7 +271,11 @@ impl<const N: usize> DualOrder1<N> {
     pub fn min_self_int(self, y: i32) -> Self {
         let c = f64::from(y);
         let mut r = self.min_scalar(c);
-        r.val = if N != 2 && N != 4 { f_min_mesa(c, self.val) } else { f_min_mesa(self.val, c) };
+        r.val = if N != 2 && N != 4 {
+            f_min_mesa(c, self.val)
+        } else {
+            f_min_mesa(self.val, c)
+        };
         r
     }
     /// `min_int_self`: the `min_real_self` routine after `y_dp = int`.
@@ -271,7 +283,11 @@ impl<const N: usize> DualOrder1<N> {
     pub fn min_int_self(z: i32, x: Self) -> Self {
         let c = f64::from(z);
         let mut r = Self::min_real_self(c, x);
-        r.val = if N != 2 && N != 4 { f_min_mesa(c, x.val) } else { f_min_mesa(x.val, c) };
+        r.val = if N != 2 && N != 4 {
+            f_min_mesa(c, x.val)
+        } else {
+            f_min_mesa(x.val, c)
+        };
         r
     }
     /// `dim_self_int`: the `dim_self_real` routine after `y_dp = int`.
@@ -504,7 +520,11 @@ impl AutoDiffReal2VarOrder2 {
     pub fn max_self_int(self, y: i32) -> Self {
         let c = f64::from(y);
         let mut r = self.max_scalar(c);
-        r.val = if false { f_max_mesa(c, self.val) } else { f_max_mesa(self.val, c) };
+        r.val = if false {
+            f_max_mesa(c, self.val)
+        } else {
+            f_max_mesa(self.val, c)
+        };
         r
     }
     /// `max_int_self`: the `max_real_self` routine after `y_dp = int`.
@@ -512,7 +532,11 @@ impl AutoDiffReal2VarOrder2 {
     pub fn max_int_self(z: i32, x: Self) -> Self {
         let c = f64::from(z);
         let mut r = Self::max_real_self(c, x);
-        r.val = if false { f_max_mesa(c, x.val) } else { f_max_mesa(x.val, c) };
+        r.val = if false {
+            f_max_mesa(c, x.val)
+        } else {
+            f_max_mesa(x.val, c)
+        };
         r
     }
     /// `min_self_int`: the `min_self_real` routine after `y_dp = int`.
@@ -520,7 +544,11 @@ impl AutoDiffReal2VarOrder2 {
     pub fn min_self_int(self, y: i32) -> Self {
         let c = f64::from(y);
         let mut r = self.min_scalar(c);
-        r.val = if false { f_min_mesa(c, self.val) } else { f_min_mesa(self.val, c) };
+        r.val = if false {
+            f_min_mesa(c, self.val)
+        } else {
+            f_min_mesa(self.val, c)
+        };
         r
     }
     /// `min_int_self`: the `min_real_self` routine after `y_dp = int`.
@@ -528,7 +556,11 @@ impl AutoDiffReal2VarOrder2 {
     pub fn min_int_self(z: i32, x: Self) -> Self {
         let c = f64::from(z);
         let mut r = Self::min_real_self(c, x);
-        r.val = if false { f_min_mesa(c, x.val) } else { f_min_mesa(x.val, c) };
+        r.val = if false {
+            f_min_mesa(c, x.val)
+        } else {
+            f_min_mesa(x.val, c)
+        };
         r
     }
     /// `dim_self_int`: the `dim_self_real` routine after `y_dp = int`.
@@ -761,7 +793,11 @@ impl AutoDiffReal2VarOrder3 {
     pub fn max_self_int(self, y: i32) -> Self {
         let c = f64::from(y);
         let mut r = self.max_scalar(c);
-        r.val = if false { f_max_mesa(c, self.val) } else { f_max_mesa(self.val, c) };
+        r.val = if false {
+            f_max_mesa(c, self.val)
+        } else {
+            f_max_mesa(self.val, c)
+        };
         r
     }
     /// `max_int_self`: the `max_real_self` routine after `y_dp = int`.
@@ -769,7 +805,11 @@ impl AutoDiffReal2VarOrder3 {
     pub fn max_int_self(z: i32, x: Self) -> Self {
         let c = f64::from(z);
         let mut r = Self::max_real_self(c, x);
-        r.val = if false { f_max_mesa(c, x.val) } else { f_max_mesa(x.val, c) };
+        r.val = if false {
+            f_max_mesa(c, x.val)
+        } else {
+            f_max_mesa(x.val, c)
+        };
         r
     }
     /// `min_self_int`: the `min_self_real` routine after `y_dp = int`.
@@ -777,7 +817,11 @@ impl AutoDiffReal2VarOrder3 {
     pub fn min_self_int(self, y: i32) -> Self {
         let c = f64::from(y);
         let mut r = self.min_scalar(c);
-        r.val = if false { f_min_mesa(c, self.val) } else { f_min_mesa(self.val, c) };
+        r.val = if false {
+            f_min_mesa(c, self.val)
+        } else {
+            f_min_mesa(self.val, c)
+        };
         r
     }
     /// `min_int_self`: the `min_real_self` routine after `y_dp = int`.
@@ -785,7 +829,11 @@ impl AutoDiffReal2VarOrder3 {
     pub fn min_int_self(z: i32, x: Self) -> Self {
         let c = f64::from(z);
         let mut r = Self::min_real_self(c, x);
-        r.val = if false { f_min_mesa(c, x.val) } else { f_min_mesa(x.val, c) };
+        r.val = if false {
+            f_min_mesa(c, x.val)
+        } else {
+            f_min_mesa(x.val, c)
+        };
         r
     }
     /// `dim_self_int`: the `dim_self_real` routine after `y_dp = int`.

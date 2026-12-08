@@ -19,6 +19,7 @@ use crate::system_unwired::{cp, is_dir, mkdir_p, mv as sys_mv};
 const STRLEN: usize = 256;
 
 static OMP_MAX_THREADS_CACHE: AtomicI32 = AtomicI32::new(-1);
+static OMP_ACTIVE_THREADS: AtomicI32 = AtomicI32::new(0);
 
 /// Current OpenMP-equivalent thread index (`utils_OMP_GET_THREAD_NUM` in
 /// `utils/public/utils_lib.f90:35-38`).
@@ -28,31 +29,48 @@ pub const fn utils_omp_get_thread_num() -> i32 {
 }
 
 /// Cached maximum thread count matching `utils_OMP_GET_MAX_THREADS`
-/// (`utils/public/utils_lib.f90:41-44`, `utils/private/utils_openmp.f90:38-43`).
+/// (`utils/public/utils_lib.f90:41-44`, `utils/private/utils_openmp.f90:29-43`).
+///
+/// Matches upstream's one-shot cache (`if (omp_max_threads < 0)`): the first
+/// call caches the active OpenMP thread count (set via
+/// [`utils_omp_set_num_threads`], `OMP_NUM_THREADS`, or hardware parallelism),
+/// and later [`utils_omp_set_num_threads`] calls do not overwrite the cached
+/// `omp_max_threads` value.
 #[must_use]
 pub fn utils_omp_get_max_threads() -> i32 {
     let cached = OMP_MAX_THREADS_CACHE.load(Ordering::Relaxed);
     if cached >= 0 {
         return cached;
     }
-    let detected = std::env::var("OMP_NUM_THREADS")
-        .ok()
-        .and_then(|s| s.trim().parse::<i32>().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or_else(|| {
-            std::thread::available_parallelism()
-                .ok()
-                .and_then(|n| i32::try_from(n.get()).ok())
-                .unwrap_or(1)
-        });
+    let active = OMP_ACTIVE_THREADS.load(Ordering::Relaxed);
+    let detected = if active > 0 {
+        active
+    } else {
+        std::env::var("OMP_NUM_THREADS")
+            .ok()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .ok()
+                    .and_then(|n| i32::try_from(n.get()).ok())
+                    .unwrap_or(1)
+            })
+    };
     OMP_MAX_THREADS_CACHE.store(detected, Ordering::Relaxed);
     detected
 }
 
-/// Set the cached OpenMP-equivalent thread count (`utils_OMP_SET_NUM_THREADS`
-/// in `utils/public/utils_lib.f90:47-51`).
+/// Set the OpenMP-equivalent runtime thread count (`utils_OMP_SET_NUM_THREADS`
+/// in `utils/public/utils_lib.f90:47-51`, `utils/private/utils_openmp.f90:45-49`).
+///
+/// Mirrors `eval_OMP_SET_NUM_THREADS`: forwards positive thread counts to the
+/// runtime setting without invalidating [`utils_omp_get_max_threads`]'s cached
+/// `omp_max_threads` once initialized.
 pub fn utils_omp_set_num_threads(threads: i32) {
-    OMP_MAX_THREADS_CACHE.store(threads, Ordering::Relaxed);
+    if threads > 0 {
+        OMP_ACTIVE_THREADS.store(threads, Ordering::Relaxed);
+    }
 }
 
 /// Return `(compiler_name, compiler_version_name)` matching
@@ -65,35 +83,39 @@ pub fn get_compiler_version() -> (String, String) {
 /// Read the MESA SDK version string from `MESASDK_VERSION` / `MESASDK_ROOT`
 /// matching `get_mesasdk_version` (`utils/public/utils_lib.f90:82-120`).
 ///
-/// Upstream checks `MESASDK_VERSION` first, returning `"unknown"` if the
-/// environment lookup fails (`ierr /= 0`), and otherwise reads line 5 (column 6
-/// onward) of `$MESASDK_ROOT/bin/mesasdk_version` and strips `"` characters.
+/// Upstream checks `MESASDK_VERSION` first; under gfortran (`ierr /= 0` when
+/// unset), `get_environment_variable` overwrites the initial `'unknown'`
+/// value with blanks (`""`). When `MESASDK_VERSION` is set, missing or empty
+/// `MESASDK_ROOT` (or an unreadable version script) preserves that fallback
+/// string; otherwise line 5 (column 6 onward) of
+/// `$MESASDK_ROOT/bin/mesasdk_version` is read and stripped of `"` characters.
 #[must_use]
 pub fn get_mesasdk_version() -> String {
-    let version = "unknown".to_owned();
-    if std::env::var("MESASDK_VERSION").is_err() {
-        return version;
-    }
+    let Ok(env_version) = std::env::var("MESASDK_VERSION") else {
+        return String::new();
+    };
+    let fallback = env_version.trim_end_matches(' ').to_owned();
     let Ok(mesasdk_root) = std::env::var("MESASDK_ROOT") else {
-        return version;
+        return fallback;
     };
     let root_trim = mesasdk_root.trim_end_matches(' ');
     if root_trim.is_empty() {
-        return version;
+        return fallback;
     }
     let filename = format!("{root_trim}/bin/mesasdk_version");
     let Ok(contents) = fs::read_to_string(filename) else {
-        return version;
+        return fallback;
     };
     let Some(line5) = contents.lines().nth(4) else {
-        return version;
+        return fallback;
     };
     let raw = line5.get(5..).unwrap_or("");
     strip(raw, "\"")
 }
 
 /// Remove every character in `set` from `string` preserving character order
-/// (`strip` in `utils/public/utils_lib.f90:123-139`).
+/// and trimming trailing ASCII spaces (`trim` semantics of Fortran fixed-width
+/// `strip` in `utils/public/utils_lib.f90:123-139`).
 #[must_use]
 pub fn strip(string: &str, set: &str) -> String {
     let mut out = String::with_capacity(string.len());
@@ -102,7 +124,7 @@ pub fn strip(string: &str, set: &str) -> String {
             out.push(ch);
         }
     }
-    out
+    out.trim_end_matches(' ').to_owned()
 }
 
 /// Walk every entry of `dict` in AVL tree order via `fcn`
@@ -302,15 +324,18 @@ pub fn append_data_filter_badnums(
     Ok(())
 }
 
-/// Select `str1` when `flag` is `true` else `str2`, trimming trailing spaces
-/// and truncating to `STRLEN = 256` bytes
-/// (`switch_str` in `utils/public/utils_lib.f90:1087-1102`).
+/// Select `str1` when `flag` is `true` else `str2`, truncating to
+/// `STRLEN = 256` bytes and trimming trailing ASCII spaces to match Fortran
+/// `character(len=strlen)` assignment (`switch_str` in
+/// `utils/public/utils_lib.f90:1087-1102`).
 #[must_use]
 pub fn switch_str(str1: &str, str2: &str, flag: bool) -> String {
     let chosen = if flag { str1 } else { str2 };
     let trimmed = chosen.trim_end_matches(' ').as_bytes();
     let cut = &trimmed[..trimmed.len().min(STRLEN)];
-    String::from_utf8_lossy(cut).into_owned()
+    String::from_utf8_lossy(cut)
+        .trim_end_matches(' ')
+        .to_owned()
 }
 
 /// Return `true` when `real(sp)` scalar `x` is `NaN` or `+-Inf`

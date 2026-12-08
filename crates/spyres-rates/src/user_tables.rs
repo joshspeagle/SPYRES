@@ -125,14 +125,15 @@ pub fn resolve_rate_table_file(
 
 /// Parses a weak rate name `r_<lhs>_wk_<rhs>` or `r_<lhs>_wk-minus_<rhs>`
 /// (`parse_weak_rate_name`, `rates/private/weak_support.f90:26-82`).
-fn parse_weak_rate_name(name: &str) -> Option<(String, String)> {
+#[must_use]
+pub fn parse_weak_rate_name(name: &str) -> Option<(String, String)> {
     let trimmed = name.trim_end_matches(' ');
     let rest = trimmed.strip_prefix("r_")?;
     let mut parts = rest.split('_');
     let lhs = parts.next()?;
     let mid = parts.next()?;
     let rhs = parts.next()?;
-    if parts.next().is_some() || !(mid == "wk" || mid == "wk-minus") {
+    if !(mid == "wk" || mid == "wk-minus") {
         return None;
     }
     let nuclides = NuclideCatalog::builtin_ref();

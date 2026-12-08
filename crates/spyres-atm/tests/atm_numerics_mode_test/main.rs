@@ -10,6 +10,7 @@ use spyres_const::{LSUN, MSUN, RSUN, STANDARD_CGRAV};
 use spyres_math::{log, with_numerics_mode, NumericsMode};
 
 #[test]
+#[ignore = "#680: upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured, benchmarks/fortran_mesa/fvbicub_fd_probe)"]
 fn test_eval_table_fast_mode_partials_match_centered_finite_differences() {
     let cgrav = STANDARD_CGRAV;
     let m = MSUN;

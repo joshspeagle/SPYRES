@@ -171,6 +171,7 @@ impl std::error::Error for UndefinedUpstream {}
 #[must_use]
 pub fn zonfind_impl<T: Real>(x: &[T], nx: i32, zxget: T, i: i32) -> i32 {
     let at = |k: i32| x[(k - 1) as usize];
+    // Deferred bug #1408: the fall-through sets `ij`, not `i` (bicub_db.f:3452).
     let nxm = nx - 1;
     let (mut i1, mut i2);
     'to10: {
@@ -240,4 +241,24 @@ pub fn zonfind_impl<T: Real>(x: &[T], nx: i32, zxget: T, i: i32) -> i32 {
 #[allow(clippy::eq_op)]
 pub fn hint_matters<T: Real>(x: &[T], nx: i32, xget: T, ilin: i32) -> bool {
     ilin != 1 && (xget != xget || (1..nx - 1).any(|k| x[k as usize] == xget))
+}
+
+/// Whether a `NaN` query reaches `INT(NaN)` in `herm2xy` on a uniform axis
+/// (`bicub_db.f:2132,2152`, `bicub_sg.f` at the same statements): `NaN` passes
+/// the range checks, then `INT` yields `-2147483648` and `x(i)` is read out of
+/// bounds, which is undefined upstream.
+#[must_use]
+#[allow(clippy::eq_op)]
+pub fn nan_hits_int<T: Real>(xget: T, yget: T, ilinx: i32, iliny: i32) -> bool {
+    (ilinx == 1 && xget != xget) || (iliny == 1 && yget != yget)
+}
+
+/// The explicit error for [`nan_hits_int`] (#1242: measured as SIGSEGV with
+/// the `kapcn_logr_nan` probe).
+#[must_use]
+pub fn nan_int_error() -> UndefinedUpstream {
+    UndefinedUpstream(
+        "a NaN query on a uniform axis reaches INT(NaN) in herm2xy \
+         (bicub_db.f:2132,2152), which indexes x or y at -2147483648 (#1242)",
+    )
 }

@@ -18,3 +18,32 @@ issue = "#295"
 role = "physics_gap"
 expect_fail_when_run = true
 reason = "Rust Fe56He4Table uses MESA 26.4.1 fvbicub_db implicit f32 basis scalars (interp_2d/private/bicub_db.f:1371-1575; #413), whereas the frozen JAX twin keeps f64 basis scalars; measured max_rel_err is 5.969e-8 on value and 4.434e-5 on derivatives."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-ionization"
+file = "crates/spyres-ionization/tests/ion_numerics_mode_test/ion_161_mode.rs"
+test_name = "test_fe56_he4_methods_fast_arm_matches_finite_differences"
+issue = "#680"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "Upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured: benchmarks/fortran_mesa/fvbicub_fd_probe). The removed fast-mode f64 basis satisfied the finite-difference bound; strict mode now follows upstream."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-ionization"
+file = "crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"
+test_name = "mesa_26_4_1_ionization_0_ulp_all_oracles_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
+
+[[test_gaps]]
+kind = "python_xfail"
+file = "tests/physics/test_ionization_oracles.py"
+test_name = "test_mesa_26_4_1_ionization_oracles_interior_knot_rows"
+issue = "#1410"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (interp_2d_lib_db.f90:165, bicub_db.f:2140,2160; #1410). Holds the FE56 interior-knot oracle rows while the companion test consumes every other row."

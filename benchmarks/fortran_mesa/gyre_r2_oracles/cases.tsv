@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GYRE R2 oracle configurations (#1572): one per line,
+#   name  model  gyre_in  l_list  eig_modes  eig_npts  probe_npts  cutoff
+# l_list '-' = model rows only (no get_modes call).
+bcep          bcep.gyre      bcep.in          0      2  8  10  0
+envelope      envelope.gyre  envelope.in      0      2  8  10  0
+ms            ms.gyre        ms.in            0      2  8  10  0
+rsg           rsg.gyre       rsg.in           0      2  8  10  0
+spb           spb.gyre       spb.in           1      2  8  10  0
+wd            wd.gyre        wd.in            1      2  8  10  0
+rsp           rsp.gyre       rsp.in           0      3  8  10  0
+astero        astero.gyre    astero.in        0:1:2  1  8  10  1
+fff           fff.gyre       fff.in           0:1:2  1  8  10  1
+rad_seg_gl6   ms_seg.gyre    rad_seg_gl6.in   0      1  6   6  0
+rad_lagp_iso  ms.gyre        rad_lagp_iso.in  0      1  6   6  1
+rad_unno_nad  ms_v120.gyre   rad_unno_nad.in  0      1  6   6  1
+rad_mix_mirk  ms.gyre        rad_mix_mirk.in  0      1  6   6  1
+ad_seg_mix    spb_seg.gyre   ad_seg_mix.in    1      1  6   6  0
+ad_dziem_g2   envelope.gyre  ad_dziem_g2.in   1      1  6   6  0
+ad_lagp_iso   envelope.gyre  ad_lagp_iso.in   1      1  6   6  1
+ad_unno_nad   spb_seg.gyre   ad_unno_nad.in   1      1  6   6  1
+nad_jcd_mirk  spb.gyre       nad_jcd_mirk.in  1      1  6   6  1
+ad_dziem_o    spb.gyre       ad_dziem_o.in    1      1  6   6  0
+ms_v019       ms_v019.gyre   ms.in            -      0  0   6  0
+ms_v001       ms_v001.gyre   ms.in            -      0  0   6  0

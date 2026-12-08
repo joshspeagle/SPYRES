@@ -1,0 +1,31 @@
+&model
+   add_center = .FALSE.
+/
+&mode
+   l = 1
+   m = -1
+/
+&osc
+   nonadiabatic = .FALSE.
+   variables_set = 'DZIEM'
+   inner_bound = 'ZERO_R'
+   outer_bound = 'GAMMA2'
+/
+&rot
+/
+&num
+   diff_scheme = 'MIRK'
+/
+&scan
+   grid_type = 'LINEAR'
+   freq_min = 1.0
+   freq_max = 4.0
+   freq_min_units = 'ACOUSTIC_DELTA'
+   freq_max_units = 'ACOUSTIC_DELTA'
+   n_freq = 25
+/
+&grid
+   w_osc = 10
+   w_exp = 2
+   w_ctr = 10
+/

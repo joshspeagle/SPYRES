@@ -23,6 +23,7 @@
 )]
 
 use crate::NumError;
+use spyres_math::{f_max_mesa, f_min_mesa};
 
 /// Result of [`do_bobyqa`].
 #[derive(Debug, Clone)]
@@ -39,41 +40,52 @@ pub struct DoBobyqaResult {
 /// 0-based offsets into `W` of the arrays `do_BOBYQA` passes to `BOBYQB`
 /// (`mod_bobyqa.f:71-86`).
 #[derive(Clone, Copy)]
-struct Layout {
-    xbase: usize,
-    xpt: usize,
-    fval: usize,
-    xopt: usize,
-    gopt: usize,
-    hq: usize,
-    pq: usize,
-    bmat: usize,
-    zmat: usize,
-    sl: usize,
-    su: usize,
-    xnew: usize,
-    xalt: usize,
-    d: usize,
-    vlag: usize,
-    w: usize,
+#[doc(hidden)]
+pub struct Layout {
+    /// Offset of `XBASE`.
+    pub xbase: usize,
+    /// Offset of `XPT`.
+    pub xpt: usize,
+    /// Offset of `FVAL`.
+    pub fval: usize,
+    /// Offset of `XOPT`.
+    pub xopt: usize,
+    /// Offset of `GOPT`.
+    pub gopt: usize,
+    /// Offset of `HQ`.
+    pub hq: usize,
+    /// Offset of `PQ`.
+    pub pq: usize,
+    /// Offset of `BMAT`.
+    pub bmat: usize,
+    /// Offset of `ZMAT`.
+    pub zmat: usize,
+    /// Offset of `SL`.
+    pub sl: usize,
+    /// Offset of `SU`.
+    pub su: usize,
+    /// Offset of `XNEW`.
+    pub xnew: usize,
+    /// Offset of `XALT`.
+    pub xalt: usize,
+    /// Offset of `D`.
+    pub d: usize,
+    /// Offset of `VLAG`.
+    pub vlag: usize,
+    /// Offset of `W`.
+    pub w: usize,
 }
 
-/// Fortran `DMAX1(A, B)` as gfortran evaluates it.
+/// Fortran `DMAX1(A, B)` compiled to SSE `maxsd src=B, dst=A` (`mod_bobyqa.o`).
+#[inline]
 fn dmax1(a: f64, b: f64) -> f64 {
-    if b > a || a.is_nan() {
-        b
-    } else {
-        a
-    }
+    f_max_mesa(a, b)
 }
 
-/// Fortran `DMIN1(A, B)` as gfortran evaluates it.
+/// Fortran `DMIN1(A, B)` compiled to SSE `minsd src=B, dst=A` (`mod_bobyqa.o`).
+#[inline]
 fn dmin1(a: f64, b: f64) -> f64 {
-    if b < a || a.is_nan() {
-        b
-    } else {
-        a
-    }
+    f_min_mesa(a, b)
 }
 
 fn need_w(w: &[f64], end: usize) -> Result<(), NumError> {
@@ -272,7 +284,13 @@ enum Lb {
 }
 
 /// `BOBYQB` (`mod_bobyqa.f:140-888`). Returns `(F, NF)` at the return.
-fn bobyqb<F>(
+///
+/// # Errors
+///
+/// Propagates objective or workspace errors.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn bobyqb<F>(
     n: usize,
     npt: usize,
     x: &mut [f64],
@@ -1063,7 +1081,13 @@ where
 /// `ALTMOV` (`mod_bobyqa.f:891-1185`). `glag`, `hcol` and `ww` are 0-based
 /// offsets in `w` of `GLAG(N)`, `HCOL(NPT)` and `W(2N)`. Returns
 /// `(ALPHA, CAUCHY)`; `XNEW` and `XALT` are written in place.
-fn altmov(
+///
+/// # Errors
+///
+/// Returns an error if workspace bounds are insufficient.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn altmov(
     n: usize,
     npt: usize,
     w: &mut [f64],
@@ -1332,7 +1356,13 @@ fn altmov(
 }
 
 /// `PRELIM` (`mod_bobyqa.f:1188-1350`). Returns `(NF, KOPT)`.
-fn prelim<F>(
+///
+/// # Errors
+///
+/// Propagates objective errors.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn prelim<F>(
     n: usize,
     npt: usize,
     x: &mut [f64],
@@ -1503,7 +1533,13 @@ enum Rl {
 /// `RESCUE` (`mod_bobyqa.f:1353-1769`). `ptsaux` (2 by N), `ptsid` (NPT) and
 /// `wr` (the first NDIM+NPT elements) are 0-based offsets in `w`. Returns
 /// `(NF, KOPT)`; `NF` is `-1` when `MAXFUN` prevents further progress.
-fn rescue<F>(
+///
+/// # Errors
+///
+/// Propagates objective or workspace errors.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn rescue<F>(
     n: usize,
     npt: usize,
     xl: &[f64],
@@ -1907,7 +1943,13 @@ enum Tl {
 /// `TRSBOX` (`mod_bobyqa.f:1772-2163`). `gnew`, `xbdi`, `s`, `hs` and
 /// `hred` are 0-based offsets in `w` of the N-vectors of the same names.
 /// Returns `(DSQ, CRVMIN)`; `XNEW` and `D` are written in place.
-fn trsbox(
+///
+/// # Errors
+///
+/// Returns an error if workspace bounds are insufficient.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn trsbox(
     n: usize,
     npt: usize,
     w: &mut [f64],
@@ -2329,7 +2371,13 @@ fn trsbox(
 
 /// `UPDATE` (`mod_bobyqa.f:2166-2241`). `wr` is the 0-based offset in `w`
 /// of its working array `W(NDIM)`; `VLAG` is `o.vlag`.
-fn update(
+///
+/// # Errors
+///
+/// Returns an error if workspace bounds are insufficient.
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn update(
     n: usize,
     npt: usize,
     w: &mut [f64],

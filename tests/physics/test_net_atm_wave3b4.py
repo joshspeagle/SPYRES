@@ -157,12 +157,28 @@ def test_atm_table_and_custom_vjp_match_golden_and_finite_differences() -> None:
         float(grad_lnp[2]) * m_val, out.dln_p_dln_m, rtol=1e-12
     )
 
-    # Central finite-difference check at Z = 0.0179 (exact GN93 Z-grid node)
-    # under `fast` mode (`f64` basis terms, exact cubic calculus; `strict` mode
-    # mirrors MESA's `f32` `fvbicub_db` basis terms).
+
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        "#680: Upstream MESA 26.4.1 fvbicub_db uses single-precision basis "
+        "terms (interp_2d/private/bicub_db.f:24,1371-1698), so atm_eval_table "
+        "analytic partials differ from central FD (measured 0.336% rel diff "
+        "on dlnP/dL at Z=0.0179 vs rtol=1e-6); fast f64 fork removed (#1301)."
+    ),
+)
+def test_atm_table_custom_vjp_finite_differences_at_z_node() -> None:
+    """Verify `eval_table_jax` central FD at GN93 Z-grid node (`#680`)."""
+    l_val = constants.LSUN
+    r_val = constants.RSUN
+    m_val = constants.MSUN
+    cgrav = constants.STANDARD_CGRAV
+    l_j = jnp.asarray(l_val, dtype=jnp.float64)
+    r_j = jnp.asarray(r_val, dtype=jnp.float64)
+    m_j = jnp.asarray(m_val, dtype=jnp.float64)
     z_node = 0.0179
     eps = 1.0e-5
-    with spyres.numerics_mode_context("fast"):
+    with spyres.numerics_mode_context("strict"):
         grad_lnt_z = jax.grad(
             lambda lv, rv, mv: atm.eval_table_jax(
                 lv, rv, mv, cgrav, atm.ATM_TABLE_PHOTOSPHERE, z_node

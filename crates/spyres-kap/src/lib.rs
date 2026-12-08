@@ -47,7 +47,7 @@ pub mod aesopus_h5;
 pub mod blend;
 pub mod cache_write;
 pub mod co;
-pub(crate) mod co_find;
+pub mod co_find;
 pub mod compton;
 pub mod conduction;
 pub mod controls_io;

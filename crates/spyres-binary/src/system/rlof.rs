@@ -15,8 +15,9 @@ use crate::physics::edd_wind::{
     eval_point_mass_edd_and_retention,
 };
 use crate::physics::mdot::{
-    eval_arras_mdot_thin, eval_kolb_mdot_eccentric_photosphere,
-    eval_kolb_mdot_thick_photosphere, eval_ritter_mdot_eccentric,
+    eval_arras_mdot_thin, eval_arras_mdot_thin_with_period,
+    eval_kolb_mdot_eccentric_photosphere, eval_kolb_mdot_thick_photosphere,
+    eval_ritter_mdot_eccentric,
 };
 use crate::step::extras::{BinaryExtras, DefaultBinaryExtras};
 use crate::system::jdot::star_photosphere_radius_cm;
@@ -454,6 +455,53 @@ pub fn eval_scheme_explicit_mdot_with_steps(
     eccentricity: f64,
     anomaly_steps: usize,
 ) -> Result<f64, StarError> {
+    eval_scheme_explicit_mdot_inner(
+        scheme,
+        donor,
+        m_accretor,
+        rl_donor,
+        separation,
+        None,
+        eccentricity,
+        anomaly_steps,
+    )
+}
+
+#[doc(hidden)]
+#[allow(clippy::too_many_arguments)]
+pub fn eval_scheme_explicit_mdot_with_period(
+    scheme: &str,
+    donor: &StarModel,
+    m_accretor: f64,
+    rl_donor: f64,
+    separation: f64,
+    period_sec: f64,
+    eccentricity: f64,
+    anomaly_steps: usize,
+) -> Result<f64, StarError> {
+    eval_scheme_explicit_mdot_inner(
+        scheme,
+        donor,
+        m_accretor,
+        rl_donor,
+        separation,
+        Some(period_sec),
+        eccentricity,
+        anomaly_steps,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn eval_scheme_explicit_mdot_inner(
+    scheme: &str,
+    donor: &StarModel,
+    m_accretor: f64,
+    rl_donor: f64,
+    separation: f64,
+    period_sec: Option<f64>,
+    eccentricity: f64,
+    anomaly_steps: usize,
+) -> Result<f64, StarError> {
     if donor.nz == 0 {
         return Ok(0.0);
     }
@@ -466,7 +514,14 @@ pub fn eval_scheme_explicit_mdot_with_steps(
     let (rho0, p0, t0, mu0) =
         (donor.rho[0], donor.peos[0], donor.t[0], donor.mu[0]);
     let mdot = if scheme.eq_ignore_ascii_case("Arras") {
-        eval_arras_mdot_thin(m_d, m_accretor, separation, r_d, rho0, t0, mu0)
+        match period_sec {
+            Some(p) => eval_arras_mdot_thin_with_period(
+                m_d, m_accretor, separation, p, r_d, rho0, t0, mu0,
+            ),
+            None => eval_arras_mdot_thin(
+                m_d, m_accretor, separation, r_d, rho0, t0, mu0,
+            ),
+        }
     } else if scheme.eq_ignore_ascii_case("Kolb") {
         let thin = eval_ritter_mdot_eccentric(
             m_d,
