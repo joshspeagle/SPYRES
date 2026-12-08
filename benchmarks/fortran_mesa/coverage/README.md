@@ -123,5 +123,51 @@ python benchmarks/fortran_mesa/coverage/aggregate_gcov.py \
   --out "$GCOV_PARSED/r0_gcov_by_routine.tsv"
 ```
 
+## Hosted runs
+
+`.github/workflows/mesa-overlay.yml` runs the same scripts on GitHub-hosted
+runners, one job per case (at most 16 per dispatch). A `build` dispatch
+downloads the SDK and MESA `26.4.1` from Zenodo (SHA-256 pinned in the
+workflow), runs MESA's `./install`, builds the overlay with
+`build_gcov_overlay.sh`, and keeps the result as a 30-day artifact; later
+dispatches name that run with `build_run_id`:
+
+```bash
+gh workflow run mesa-overlay.yml -f mode=build
+gh workflow run mesa-overlay.yml -f mode=gcov -f build_run_id=<run id> \
+  -f cases="star/1.3M_ms_high_Z star/timing"
+```
+
+Each case job runs `run_gcov_cases.py` with its own empty
+`$MESA_CACHES_DIR` and uploads `<suite>__<case>.json`,
+`_overlay_gcno_catalog.json` and the run logs. A case run cold executes the
+routines that build MESA's binary caches, which a run in a warm local sweep
+skips, so its JSON can hold more lines than one from a local sweep that
+shared a caches directory. `aggregate_gcov.py` merges only JSONs whose
+provenance matches one overlay build, so merge the JSONs of dispatches that
+share a `build_run_id`, and do not mix them with local runs.
+
 Coverage builds measure reachability only; IEEE bit-exact oracle dumps always
 use uninstrumented pristine MESA `26.4.1` builds.
+
+## Oracle reach reports (`#1520`)
+
+`oracle_reach.py` measures which census-taken lines of each routine the
+exact-oracle sources execute, and writes
+`benchmarks/dashboard/reach/<module>.toml`. Subcommands:
+
+* `run <module>`: run each Fortran driver (or MESA module test) under
+  `--coverage` in a private copy of the MESA tree (needs `MESA_CACHES_DIR`
+  and `GCOV_PREFIX` outside the overlay, a work directory of at most 100
+  characters outside the overlay, and the overlay's caches, `lib/` and
+  `*/make` unchanged afterwards);
+* `report <module>`: combine the hits with the census;
+* `census`: write `reach/census.toml` (target case ids from the case
+  manifest, finished ids, hash); `check` and `census --check` compare with
+  the committed files.
+
+Reach counts lines executed, not lines whose output a row compares. A module
+test credits every line the tester runs. A source whose rows differ under
+coverage, or with no Fortran driver, reaches nothing. The routine table gate
+(`_oracle_reach.py`) demotes ids that are missing, stale, unmeasured,
+unreached, or judged against an incomplete census.

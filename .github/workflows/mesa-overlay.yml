@@ -1,0 +1,494 @@
+name: MESA Overlay
+
+# Builds MESA 26.4.1 with MESA SDK x86_64-linux-26.6.1 on a hosted runner and
+# runs upstream test cases against an instrumented overlay, one job per case,
+# so coverage censuses and record/replay captures do not need a local MESA
+# build. The workflow file must exist on the default branch for a dispatch to
+# be accepted; dispatch with `--ref <branch>` to run another branch's scripts.
+#
+#   gh workflow run mesa-overlay.yml -f mode=build
+#   gh workflow run mesa-overlay.yml -f mode=gcov \
+#     -f cases="star/1.3M_ms_high_Z star/timing" -f build_run_id=<run id>
+#   gh workflow run mesa-overlay.yml -f mode=capture \
+#     -f cases="star/tzo" -f models=2 -f build_run_id=<run id>
+#
+# Modes:
+#   build    Download the SDK and MESA from Zenodo (SHA-256 pinned below),
+#            run MESA's ./install, build the gcov overlay with
+#            benchmarks/fortran_mesa/coverage/build_gcov_overlay.sh, and
+#            upload the result as the `mesa-26.4.1-build` artifact. Every
+#            other mode builds it too unless `build_run_id` names an earlier
+#            run whose artifact is still kept (30 days).
+#   gcov     benchmarks/fortran_mesa/coverage/run_gcov_cases.py on each case
+#            with a cold MESA_CACHES_DIR; uploads the per-case JSON, the
+#            overlay's gcno catalog and the run logs. Per-case JSONs from one
+#            build artifact share their provenance, so aggregate_gcov.py can
+#            merge them; JSONs from different builds cannot be merged.
+#   capture  benchmarks/fortran_mesa/replay/run_capture.py on each case
+#            (overlay built in the job from the pristine tree of the
+#            artifact); uploads <case>.replay and <case>.stepdump and the
+#            report of `spyres-replay` on the capture.
+#
+# The build is passed between jobs as an artifact, not through the Actions
+# cache: the pristine tree without its regenerable EOS tables, the SDK and
+# the overlay come to about 3.2 GB compressed, and the repository's caches
+# already fill the 10 GB cache limit. The EOS tables left out
+# (data/eosFreeEOS_data, data/eosDT_data) are unpacked again in each job by
+# MESA's own eos/build_FreeEOS_data_and_export and eos/build_DT_data_and_export
+# and checked against SHA-256 sums recorded by the build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "build, gcov or capture"
+        required: true
+        type: choice
+        default: gcov
+        options:
+          - build
+          - gcov
+          - capture
+      cases:
+        description: >-
+          Space-separated suite/case list from the case manifest (at most 16;
+          empty for mode=build), for example "star/1.3M_ms_high_Z star/timing"
+        required: false
+        type: string
+        default: ""
+      build_run_id:
+        description: >-
+          Id of an earlier run of this workflow whose mesa-26.4.1-build
+          artifact to use (empty: build in this run)
+        required: false
+        type: string
+        default: ""
+      timeout_sec:
+        description: >-
+          Per-case run limit in seconds; empty uses run_gcov_cases.py's rule
+          (max(1800, 6 x MESA wall time), at most 14400) for gcov and 1800
+          for capture
+        required: false
+        type: string
+        default: ""
+      max_rss_gb:
+        description: >-
+          gcov only: per-case memory cap in GiB (--max-rss-gb); the local
+          census used 8
+        required: false
+        type: string
+        default: "8"
+      models:
+        description: "capture only: solved models per star (--models)"
+        required: false
+        type: string
+        default: "2"
+      first_model:
+        description: "capture only: first model number captured (--first-model)"
+        required: false
+        type: string
+        default: ""
+      window_models:
+        description: "capture only: --window-models, for RSP cases"
+        required: false
+        type: string
+        default: ""
+      zones:
+        description: "capture only: zone filter (--zones), for example 1,5,10-20"
+        required: false
+        type: string
+        default: ""
+      families:
+        description: "capture only: comma-separated probe families (--families)"
+        required: false
+        type: string
+        default: ""
+      probes:
+        description: >-
+          capture only: probes manifest under benchmarks/fortran_mesa/replay/
+          (empty: run_capture.py's default probes.toml)
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+  # download-artifact reads the build artifact of `build_run_id`.
+  actions: read
+
+concurrency:
+  group: mesa-overlay-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.build_run_id }}-${{ inputs.cases }}-${{ inputs.models }}-${{ inputs.first_model }}-${{ inputs.families }}-${{ inputs.zones }}
+  cancel-in-progress: false
+
+env:
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "4"
+  JAX_PLATFORMS: "cpu"
+  # Fixed absolute location on the runner's large scratch disk: the overlay
+  # holds absolute links into the pristine tree and the .gcno files hold
+  # absolute source paths, so every job unpacks the build at the same path.
+  MESA_CI_ROOT: /mnt/mesa-ci
+  MESA_ZIP_URL: https://zenodo.org/records/19722306/files/mesa-26.04.1.zip?download=1
+  MESA_ZIP_SHA256: fae38375f2e8f66f812f63d451076e2fd803f7c99111d6f944b0b0ed9d1ff142
+  MESASDK_URL: https://zenodo.org/records/20598423/files/mesasdk-x86_64-linux-26.6.1.tar.gz?download=1
+  MESASDK_SHA256: 3495cdd3a79d490619f458b590c11bb4d71acb802c99bc6ae27e339299063ab6
+  BUILD_ARTIFACT: mesa-26.4.1-build
+
+jobs:
+  plan:
+    name: Validate Inputs and Plan Jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      build_run_id: ${{ steps.plan.outputs.build_run_id }}
+      has_cases: ${{ steps.plan.outputs.has_cases }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      capture_args: ${{ steps.plan.outputs.capture_args }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Validate inputs against the case manifest
+        id: plan
+        env:
+          MODE: ${{ inputs.mode }}
+          CASES: ${{ inputs.cases }}
+          BUILD_RUN_ID: ${{ inputs.build_run_id }}
+          TIMEOUT_SEC: ${{ inputs.timeout_sec }}
+          MAX_RSS_GB: ${{ inputs.max_rss_gb }}
+          MODELS: ${{ inputs.models }}
+          FIRST_MODEL: ${{ inputs.first_model }}
+          WINDOW_MODELS: ${{ inputs.window_models }}
+          ZONES: ${{ inputs.zones }}
+          FAMILIES: ${{ inputs.families }}
+          PROBES: ${{ inputs.probes }}
+        run: python scripts/ci/mesa_overlay_inputs.py plan --github-output "$GITHUB_OUTPUT"
+
+  mesa-build:
+    name: Build MESA 26.4.1 and the gcov Overlay
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Prepare the build directory and system packages
+        run: bash scripts/ci/mesa_overlay_runner.sh prepare 35
+
+      - name: Download and verify the MESA SDK and MESA 26.4.1
+        run: |
+          set -euo pipefail
+          DL="$MESA_CI_ROOT/downloads"
+          mkdir -p "$DL"
+          curl -L --fail --retry 5 --retry-delay 30 -o "$DL/mesasdk.tar.gz" "$MESASDK_URL"
+          curl -L --fail --retry 5 --retry-delay 30 -o "$DL/mesa.zip" "$MESA_ZIP_URL"
+          echo "$MESASDK_SHA256  $DL/mesasdk.tar.gz" | sha256sum -c -
+          echo "$MESA_ZIP_SHA256  $DL/mesa.zip" | sha256sum -c -
+          mkdir -p "$MESA_CI_ROOT/mesasdk"
+          tar -xzf "$DL/mesasdk.tar.gz" -C "$MESA_CI_ROOT/mesasdk" --strip-components=1
+          unzip -q "$DL/mesa.zip" -d "$MESA_CI_ROOT"
+          rm -f "$DL/mesasdk.tar.gz" "$DL/mesa.zip"
+          rmdir "$DL"
+          test -d "$MESA_CI_ROOT/mesa-26.04.1/star"
+          df -h "$MESA_CI_ROOT"
+
+      - name: Run MESA's ./install
+        run: |
+          set -euo pipefail
+          export MESASDK_ROOT="$MESA_CI_ROOT/mesasdk"
+          export MESA_DIR="$MESA_CI_ROOT/mesa-26.04.1"
+          export NPROCS=4
+          unset DISPLAY || true
+          set +u
+          # shellcheck disable=SC1091
+          source "$MESASDK_ROOT/bin/mesasdk_init.sh"
+          set -u
+          cd "$MESA_DIR"
+          start=$(date +%s)
+          ./install
+          echo "install_s=$(( $(date +%s) - start ))"
+          n_libs=$(find lib -maxdepth 1 -name 'lib*.a' | wc -l)
+          echo "static archives in lib/: $n_libs"
+          test "$n_libs" -eq 26
+          df -h "$MESA_CI_ROOT"
+
+      - name: Build the gcov overlay
+        run: |
+          set -euo pipefail
+          export MESASDK_ROOT="$MESA_CI_ROOT/mesasdk"
+          export MESA_DIR="$MESA_CI_ROOT/mesa-26.04.1"
+          export GCOV_OVERLAY="$MESA_CI_ROOT/gcov-overlay"
+          export GCOV_BUILD_JOBS=4
+          bash benchmarks/fortran_mesa/coverage/build_gcov_overlay.sh
+
+      - name: Pack the build
+        run: bash scripts/ci/mesa_overlay_runner.sh pack "$RUNNER_TEMP/mesa-build"
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.BUILD_ARTIFACT }}
+          retention-days: 30
+          compression-level: 0
+          if-no-files-found: error
+          path: ${{ runner.temp }}/mesa-build/
+
+  tools:
+    name: Build Release Wheel and spyres-replay
+    needs: plan
+    if: inputs.mode == 'capture'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up toolchain
+        uses: ./.github/actions/setup-spyres
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          install-python-pkg: "false"
+          fetch-args: "status"
+          rust-cache-key: mesa-overlay
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Build a non-editable release wheel and spyres-replay
+        run: |
+          python -m pip install --upgrade pip "maturin==1.16.0"
+          MATURIN_PEP517_ARGS="--profile=release" \
+            python -m pip wheel --no-build-isolation --no-deps -w dist .
+          cargo build --release -p spyres-replay
+          mkdir -p tools
+          cp dist/*.whl target/release/spyres-replay tools/
+
+      - name: Upload tools
+        uses: actions/upload-artifact@v7
+        with:
+          name: mesa-overlay-tools
+          retention-days: 3
+          if-no-files-found: error
+          path: tools/
+
+  case:
+    name: ${{ inputs.mode }} ${{ matrix.suite }}/${{ matrix.case }}
+    needs: [plan, mesa-build, tools]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success'
+      && needs.plan.outputs.has_cases == 'true'
+      && (needs.mesa-build.result == 'success' || needs.mesa-build.result == 'skipped')
+      && (needs.tools.result == 'success' || needs.tools.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ matrix.job_minutes }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      SUITE: ${{ matrix.suite }}
+      CASE: ${{ matrix.case }}
+      TIMEOUT_SEC: ${{ matrix.timeout_sec }}
+      MAX_RSS_GB: ${{ matrix.max_rss_gb }}
+      MESASDK_ROOT: /mnt/mesa-ci/mesasdk
+      MESA_DIR: /mnt/mesa-ci/mesa-26.04.1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Prepare the work directory and system packages
+        run: |
+          bash scripts/ci/mesa_overlay_runner.sh prepare 30
+          echo "OUT_DIR=$RUNNER_TEMP/mesa-overlay" >> "$GITHUB_ENV"
+
+      - name: Download the build
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.BUILD_ARTIFACT }}
+          path: /mnt/mesa-ci/pack
+          run-id: ${{ needs.plan.outputs.build_run_id || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Unpack the build and MESA's EOS tables
+        run: bash scripts/ci/mesa_overlay_runner.sh unpack "$MESA_CI_ROOT/pack"
+
+      - name: Install Python dependencies (gcov)
+        if: inputs.mode == 'gcov'
+        run: |
+          python -m pip install --upgrade pip
+          python -c 'import tomllib; print("\n".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]))' > "$RUNNER_TEMP/requirements.txt"
+          python -m pip install -r "$RUNNER_TEMP/requirements.txt"
+
+      - name: Download tools (capture)
+        if: inputs.mode == 'capture'
+        uses: actions/download-artifact@v8
+        with:
+          name: mesa-overlay-tools
+          path: ${{ runner.temp }}/tools
+
+      # run_capture.py imports the step-dump runner, which puts the
+      # checkout's src/ first on sys.path; the compiled extension of the
+      # wheel (built from this commit) is copied next to it.
+      - name: Install SPYRES from the wheel (capture)
+        if: inputs.mode == 'capture'
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install "$RUNNER_TEMP"/tools/*.whl
+          SO=$(cd "$RUNNER_TEMP" && python -c 'import spyres._rust as r; print(r.__file__)')
+          cp "$SO" src/spyres/
+          chmod +x "$RUNNER_TEMP/tools/spyres-replay"
+
+      - name: Fetch the on-demand data bundles of the case
+        if: matrix.data_bundles != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+          BUNDLES: ${{ matrix.data_bundles }}
+        run: |
+          set -euo pipefail
+          DEST="$MESA_CI_ROOT/on-demand"
+          ARGS=()
+          for b in $BUNDLES; do ARGS+=(--bundle "$b"); done
+          python3 src/spyres/data/fetch.py fetch "${ARGS[@]}" --dest "$DEST"
+          PYTHONPATH=src python -c 'import sys; from spyres.data import fetch; [print(f"{k}={v}") for k, v in fetch.bundle_environment(sys.argv[1]).items()]' "$DEST" >> "$GITHUB_ENV"
+
+      - name: Run the case (gcov)
+        if: inputs.mode == 'gcov'
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          STATUS=0
+          python benchmarks/fortran_mesa/coverage/run_gcov_cases.py \
+            --mesa-dir "$MESA_DIR" \
+            --overlay-dir "$MESA_CI_ROOT/gcov-overlay" \
+            --work-dir "$MESA_CI_ROOT/gcov-work" \
+            --parsed-dir "$OUT_DIR/parsed" \
+            --caches-dir "$MESA_CI_ROOT/mesa-caches" \
+            --cases "$SUITE/$CASE" \
+            --timeout-sec "$TIMEOUT_SEC" --timeout-mult 0 \
+            --max-timeout-sec "$TIMEOUT_SEC" \
+            --max-rss-gb "$MAX_RSS_GB" \
+            > "$OUT_DIR/run.log" 2>&1 || STATUS=$?
+          tail -n 40 "$OUT_DIR/run.log"
+          mkdir -p "$OUT_DIR/logs"
+          find "$MESA_CI_ROOT/gcov-work" -maxdepth 4 \( -name out.txt -o -name mk.log \) \
+            -exec cp --parents {} "$OUT_DIR/logs/" \;
+          python - "$OUT_DIR/parsed/${SUITE}__${CASE}.json" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          print(f"## gcov {sys.argv[1].rsplit('/', 1)[-1]}\n")
+          try:
+              d = json.load(open(sys.argv[1]))
+          except OSError as exc:
+              print(f"No per-case JSON: {exc}")
+              raise SystemExit(0)
+          keys = ("status", "termination_code", "steps", "stage_steps",
+                  "ref_matched", "routines_executed", "lines_executed",
+                  "wall_s", "peak_rss_mb", "error")
+          for k in keys:
+              if k in d:
+                  print(f"- `{k}`: {d[k]}")
+          PY
+          echo "$STATUS" > "$OUT_DIR/exit_status.txt"
+          exit "$STATUS"
+
+      - name: Run the case (capture)
+        if: inputs.mode == 'capture'
+        env:
+          CAPTURE_ARGS: ${{ needs.plan.outputs.capture_args }}
+          PROBES: ${{ inputs.probes }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          export LIBRARY_PATH=/usr/lib/x86_64-linux-gnu
+          mapfile -t EXTRA < <(jq -r '.[]' <<< "$CAPTURE_ARGS")
+          python benchmarks/fortran_mesa/replay/run_capture.py \
+            --mesa-dir "$MESA_DIR" --mesasdk-root "$MESASDK_ROOT" \
+            --scratch "$MESA_CI_ROOT/capture-scratch" \
+            --out "$OUT_DIR/capture" \
+            --timeout-sec "$TIMEOUT_SEC" \
+            "${EXTRA[@]}" \
+            --cases "$SUITE/$CASE" 2>&1 | tee "$OUT_DIR/run.log"
+          REPLAY="$OUT_DIR/capture/$SUITE/$CASE.replay"
+          {
+            echo "## capture $SUITE/$CASE"
+            echo ""
+            echo '```'
+            tail -n 3 "$OUT_DIR/run.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -s "$REPLAY" ] || ! grep -qv '^#' "$REPLAY"; then
+            echo "::error::no capture records for $SUITE/$CASE"
+            exit 1
+          fi
+
+      - name: Restore SPYRES data bundles (capture)
+        if: inputs.mode == 'capture'
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/spyres
+          key: spyres-data-v1-${{ hashFiles('src/spyres/data/bundles.toml') }}
+
+      # The capture is the product of this job; a difference from SPYRES is
+      # a finding, reported in the summary and kept with the capture, not a
+      # job failure.
+      - name: Replay the capture through spyres-replay (capture)
+        if: inputs.mode == 'capture'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SPYRES_DATA_URL: ${{ github.repository_owner == 'joshspeagle' && format('https://github.com/{0}/releases/download/data-v1', github.repository) || '' }}
+          PROBES: ${{ inputs.probes }}
+        run: |
+          set -euo pipefail
+          python3 src/spyres/data/fetch.py fetch --quiet
+          PROBE_ARGS=()
+          if [ -n "$PROBES" ]; then PROBE_ARGS=(--probes "$PROBES"); fi
+          RSTATUS=0
+          SPYRES_DATA_DIR="$HOME/.cache/spyres/data" \
+            "$RUNNER_TEMP/tools/spyres-replay" "${PROBE_ARGS[@]}" \
+            "$OUT_DIR/capture/$SUITE/$CASE.replay" \
+            > "$OUT_DIR/replay_report.txt" 2>&1 || RSTATUS=$?
+          echo "$RSTATUS" > "$OUT_DIR/replay_exit_status.txt"
+          case "$RSTATUS" in
+            0) VERDICT="every call replays identically" ;;
+            1) VERDICT="some calls differ or could not be replayed" ;;
+            *) VERDICT="malformed capture or unsupported schema (exit $RSTATUS)" ;;
+          esac
+          {
+            echo ""
+            echo "spyres-replay: $VERDICT."
+            echo ""
+            echo '```'
+            head -n 60 "$OUT_DIR/replay_report.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload case outputs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: mesa-overlay-${{ inputs.mode }}-${{ matrix.id }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/mesa-overlay/
