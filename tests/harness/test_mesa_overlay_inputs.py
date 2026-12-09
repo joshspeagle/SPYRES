@@ -46,7 +46,9 @@ def test_gcov_timeout_follows_run_gcov_cases_rule() -> None:
         wall = walls.get((row["suite"], row["case"]))
         want = 1800 if wall is None else max(1800, int(6.0 * wall))
         assert row["timeout_sec"] == min(14400, want)
-        assert row["job_minutes"] == min(330, -(-row["timeout_sec"] // 60) + 45)
+        assert row["job_minutes"] == min(
+            moi.MAX_JOB_MIN, -(-row["timeout_sec"] // 60) + moi.HEADROOM_MIN
+        )
     assert out["build"] == "true"
     assert out["capture_args"] == "[]"
 
@@ -133,7 +135,7 @@ def test_capture_refuses_cases_that_link_pulse_taps(case: str) -> None:
         {"BUILD_RUN_ID": "0"},
         {"TIMEOUT_SEC": "0"},
         {"TIMEOUT_SEC": "x"},
-        {"TIMEOUT_SEC": "17101"},
+        {"TIMEOUT_SEC": str(moi.MAX_TIMEOUT_SEC + 1)},
         {"MAX_RSS_GB": "nan"},
         {"MAX_RSS_GB": "16"},
         {"MAX_RSS_GB": "x"},
