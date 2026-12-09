@@ -574,6 +574,16 @@ fn do_set_mdot_with_phot(
             r1,
             v_div_v_crit_avg_surf,
         );
+        // `star/private/winds.f90:294-297`: `if (is_bad(s% rotational_mdot_boost))`
+        // aborts when `stop_for_bad_nums`.
+        if !model.aux.step_hist.rotational_mdot_boost_old.is_finite()
+            && model.controls.stop_for_bad_nums
+        {
+            return Err(StarError::ConvergenceFailure(format!(
+                "do_set_mdot: non-finite rotational_mdot_boost at model {} (star/private/winds.f90:294-297)",
+                model.model_number
+            )));
+        }
     }
 
     model.aux.step_hist.explicit_mstar_dot = model.mstar_dot;
