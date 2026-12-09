@@ -35,8 +35,8 @@
 use std::array;
 
 use spyres_autodiff::{
-    f_abs, f_add_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_neg_bits, f_sqrt,
-    f_sub_mesa, heaviside, sgn,
+    arrays_have_nan, f_abs, f_add_mesa, f_max_mesa, f_min_mesa, f_mul_mesa,
+    f_neg_bits, f_sqrt, f_sub_mesa, heaviside, sgn,
 };
 use spyres_const::{LN10, PI};
 use spyres_math::{
@@ -243,11 +243,11 @@ pub fn make_unary_operator<const N: usize>(
     unary.d1val1_d1_array = array::from_fn(|i| {
         x.d1_array[i] * x.d1val1 * z_d2x + x.d1val1_d1_array[i] * z_d1x
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return make_unary_operator_nan(x, z_val, z_d1x, z_d2x);
     }
     unary
@@ -311,11 +311,11 @@ pub fn make_binary_operator<const N: usize>(
             + y.d1_array[i] * y.d1val1 * z_d2y
             + y.d1val1_d1_array[i] * z_d1y
     });
-    let mut nan_acc = binary.val + binary.d1val1;
-    for idx in 0..N {
-        nan_acc += binary.d1_array[idx] + binary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
         return make_binary_operator_nan(
             x, y, z_val, z_d1x, z_d1y, z_d2x, z_d1x_d1y, z_d2y,
         );
@@ -466,11 +466,11 @@ pub fn exp_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q0 * (x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return exp_self_nan(x);
     }
     unary
@@ -519,11 +519,11 @@ pub fn expm1_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q0 * (x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return expm1_self_nan(x);
     }
     unary
@@ -574,11 +574,11 @@ pub fn exp10_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q2 * (q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
     });
-    let mut nan_acc = unary.val + unary.d1val1 + x.val;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return exp10_self_nan(x);
     }
     unary
@@ -624,17 +624,17 @@ pub fn powm1_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = powm1(pow2(x.val));
     unary.val = powm1(x.val);
-    unary.d1val1 = f_neg_bits(q0 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q0 * x.d1_array[i]));
+    unary.d1val1 = -(q0 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q0 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
         (2.0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i] * x.val)
             * powm1(pow3(x.val))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return powm1_self_nan(x);
     }
     unary
@@ -685,11 +685,11 @@ pub fn log_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow2(x.val))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return log_self_nan(x);
     }
     unary
@@ -739,11 +739,11 @@ pub fn log1p_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         (q0 * x.d1val1_d1_array[i] - x.d1_array[i] * x.d1val1) * powm1(pow2(q0))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return log1p_self_nan(x);
     }
     unary
@@ -823,11 +823,11 @@ pub fn log10_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow2(x.val))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return log10_self_nan(x);
     }
     unary
@@ -914,11 +914,11 @@ pub fn log2_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow2(x.val))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return log2_self_nan(x);
     }
     unary
@@ -972,11 +972,11 @@ pub fn sin_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q1 * x.d1val1_d1_array[i] - q0 * x.d1_array[i] * x.d1val1
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return sin_self_nan(x);
     }
     unary
@@ -1019,16 +1019,16 @@ pub fn cos_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = cos(x.val);
     let q1 = sin(x.val);
     unary.val = q0;
-    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
+    unary.d1val1 = -(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q1 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(q0 * x.d1_array[i] * x.d1val1) - q1 * x.d1val1_d1_array[i]
+        -(q0 * x.d1_array[i] * x.d1val1) - q1 * x.d1val1_d1_array[i]
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return cos_self_nan(x);
     }
     unary
@@ -1078,11 +1078,11 @@ pub fn tan_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         (2.0 * q0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
             * powm1(pow2(cos(x.val)))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return tan_self_nan(x);
     }
     unary
@@ -1138,11 +1138,11 @@ pub fn sinpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         PI * (q2 * x.d1val1_d1_array[i] - PI * q1 * x.d1_array[i] * x.d1val1)
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return sinpi_self_nan(x);
     }
     unary
@@ -1195,19 +1195,16 @@ pub fn cospi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q2 = sin(q0);
     let q3 = PI * q2;
     unary.val = q1;
-    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q3 * x.d1_array[i]));
+    unary.d1val1 = -(q3 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q3 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(
-            PI * (PI * q1 * x.d1_array[i] * x.d1val1
-                + q2 * x.d1val1_d1_array[i]),
-        )
+        -(PI * (PI * q1 * x.d1_array[i] * x.d1val1 + q2 * x.d1val1_d1_array[i]))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return cospi_self_nan(x);
     }
     unary
@@ -1266,11 +1263,11 @@ pub fn tanpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         PI * (2.0 * PI * q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
             * powm1(pow2(cos(q0)))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return tanpi_self_nan(x);
     }
     unary
@@ -1331,11 +1328,11 @@ pub fn sinh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q0 * x.d1_array[i] * x.d1val1 + q1 * x.d1val1_d1_array[i]
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return sinh_self_nan(x);
     }
     unary
@@ -1383,11 +1380,11 @@ pub fn cosh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q0 * x.d1_array[i] * x.d1val1 + q1 * x.d1val1_d1_array[i]
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return cosh_self_nan(x);
     }
     unary
@@ -1430,19 +1427,17 @@ pub fn tanh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = tanh(x.val);
     let q1 = pow2(q0) - 1.0;
     unary.val = q0;
-    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
+    unary.d1val1 = -(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q1 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(
-            (2.0 * q0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i])
-                * powm1(pow2(cosh(x.val))),
-        )
+        -((2.0 * q0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i])
+            * powm1(pow2(cosh(x.val))))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return tanh_self_nan(x);
     }
     unary
@@ -1498,11 +1493,11 @@ pub fn asin_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         (q0 * x.d1val1_d1_array[i] + x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow3(f_sqrt(q0)))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return asin_self_nan(x);
     }
     unary
@@ -1549,20 +1544,18 @@ pub fn acos_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q1 = 1.0 - q0;
     let q2 = powm1(f_sqrt(q1));
     unary.val = acos(x.val);
-    unary.d1val1 = f_neg_bits(q2 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q2 * x.d1_array[i]));
+    unary.d1val1 = -(q2 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q2 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(
-            (x.d1_array[i] * x.d1val1 * x.val
-                - x.d1val1_d1_array[i] * (q0 - 1.0))
-                * powm1(pow3(f_sqrt(q1))),
-        )
+        -((x.d1_array[i] * x.d1val1 * x.val
+            - x.d1val1_d1_array[i] * (q0 - 1.0))
+            * powm1(pow3(f_sqrt(q1))))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return acos_self_nan(x);
     }
     unary
@@ -1616,11 +1609,11 @@ pub fn atan_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         (q0 * x.d1val1_d1_array[i] - 2.0 * x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow2(q0))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return atan_self_nan(x);
     }
     unary
@@ -1678,11 +1671,11 @@ pub fn asinpi_self<const N: usize>(
         q0 * (q1 * x.d1val1_d1_array[i] + x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow3(f_sqrt(q1)))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return asinpi_self_nan(x);
     }
     unary
@@ -1738,20 +1731,18 @@ pub fn acospi_self<const N: usize>(
     let q2 = 1.0 - q1;
     let q3 = q0 * powm1(f_sqrt(q2));
     unary.val = q0 * acos(x.val);
-    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q3 * x.d1_array[i]));
+    unary.d1val1 = -(q3 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q3 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(
-            q0 * (x.d1_array[i] * x.d1val1 * x.val
-                - x.d1val1_d1_array[i] * (q1 - 1.0))
-                * powm1(pow3(f_sqrt(q2))),
-        )
+        -(q0 * (x.d1_array[i] * x.d1val1 * x.val
+            - x.d1val1_d1_array[i] * (q1 - 1.0))
+            * powm1(pow3(f_sqrt(q2))))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return acospi_self_nan(x);
     }
     unary
@@ -1815,11 +1806,11 @@ pub fn atanpi_self<const N: usize>(
             + x.d1val1_d1_array[i])
             * powm1(2.0 * q1 + PI * pow4(x.val) + PI)
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return atanpi_self_nan(x);
     }
     unary
@@ -1883,11 +1874,11 @@ pub fn asinh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         (q0 * x.d1val1_d1_array[i] - x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow3(f_sqrt(q0)))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return asinh_self_nan(x);
     }
     unary
@@ -1939,11 +1930,11 @@ pub fn acosh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         (q0 * x.d1val1_d1_array[i] - x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow3(f_sqrt(q0)))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return acosh_self_nan(x);
     }
     unary
@@ -1989,17 +1980,17 @@ pub fn atanh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = pow2(x.val) - 1.0;
     let q1 = powm1(q0);
     unary.val = atanh(x.val);
-    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
+    unary.d1val1 = -(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q1 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
         (2.0 * x.d1_array[i] * x.d1val1 * x.val - q0 * x.d1val1_d1_array[i])
             * powm1(pow2(q0))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return atanh_self_nan(x);
     }
     unary
@@ -2055,11 +2046,11 @@ pub fn sqrt_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         0.25 * (2.0 * x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow3(f_sqrt(x.val)))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return sqrt_self_nan(x);
     }
     unary
@@ -2112,11 +2103,11 @@ pub fn pow2_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         2.0 * x.d1_array[i] * x.d1val1 + q0 * x.d1val1_d1_array[i]
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow2_self_nan(x);
     }
     unary
@@ -2163,11 +2154,11 @@ pub fn pow3_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         3.0 * x.val
             * (2.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow3_self_nan(x);
     }
     unary
@@ -2217,11 +2208,11 @@ pub fn pow4_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         4.0 * (3.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow2(x.val)
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow4_self_nan(x);
     }
     unary
@@ -2274,11 +2265,11 @@ pub fn pow5_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         5.0 * (4.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow3(x.val)
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow5_self_nan(x);
     }
     unary
@@ -2331,11 +2322,11 @@ pub fn pow6_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         6.0 * (5.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow4(x.val)
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow6_self_nan(x);
     }
     unary
@@ -2388,11 +2379,11 @@ pub fn pow7_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         7.0 * (6.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow5(x.val)
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow7_self_nan(x);
     }
     unary
@@ -2445,11 +2436,11 @@ pub fn pow8_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         8.0 * (7.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow6(x.val)
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow8_self_nan(x);
     }
     unary
@@ -2496,6 +2487,31 @@ pub fn abs_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = sgn(x.val);
     unary.val = f_abs(x.val);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return abs_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `abs_self`.
+#[cold]
+#[inline(never)]
+fn abs_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = sgn(x.val);
+    unary.val = f_abs(x.val);
     unary.d1val1 = f_mul_mesa(q0, x.d1val1);
     unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
     unary.d1val1_d1_array =
@@ -2521,11 +2537,11 @@ pub fn add_self<const N: usize>(
     binary.d1_array = array::from_fn(|i| x.d1_array[i] + y.d1_array[i]);
     binary.d1val1_d1_array =
         array::from_fn(|i| x.d1val1_d1_array[i] + y.d1val1_d1_array[i]);
-    let mut nan_acc = binary.val + binary.d1val1;
-    for idx in 0..N {
-        nan_acc += binary.d1_array[idx] + binary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
         return add_self_nan(x, y);
     }
     binary
@@ -2654,11 +2670,11 @@ pub fn sub_self<const N: usize>(
     binary.d1_array = array::from_fn(|i| x.d1_array[i] - y.d1_array[i]);
     binary.d1val1_d1_array =
         array::from_fn(|i| x.d1val1_d1_array[i] - y.d1val1_d1_array[i]);
-    let mut nan_acc = binary.val + binary.d1val1;
-    for idx in 0..N {
-        nan_acc += binary.d1_array[idx] + binary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
         return sub_self_nan(x, y);
     }
     binary
@@ -2792,11 +2808,11 @@ pub fn mul_self<const N: usize>(
             + x.d1val1_d1_array[i] * y.val
             + x.val * y.d1val1_d1_array[i]
     });
-    let mut nan_acc = binary.val + binary.d1val1;
-    for idx in 0..N {
-        nan_acc += binary.d1_array[idx] + binary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
         return mul_self_nan(x, y);
     }
     binary
@@ -2856,11 +2872,11 @@ pub fn mul_self_real<const N: usize>(
     unary.d1val1 = x.d1val1 * y;
     unary.d1_array = array::from_fn(|i| x.d1_array[i] * y);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * y);
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return mul_self_real_nan(x, y);
     }
     unary
@@ -2904,11 +2920,11 @@ pub fn mul_real_self<const N: usize>(
     unary.d1val1 = x.d1val1 * z;
     unary.d1_array = array::from_fn(|i| x.d1_array[i] * z);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * z);
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return mul_real_self_nan(z, x);
     }
     unary
@@ -2953,11 +2969,11 @@ pub fn mul_self_int<const N: usize>(
     unary.d1val1 = x.d1val1 * y_dp;
     unary.d1_array = array::from_fn(|i| x.d1_array[i] * y_dp);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * y_dp);
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return mul_self_int_nan(x, y);
     }
     unary
@@ -3003,11 +3019,11 @@ pub fn mul_int_self<const N: usize>(
     unary.d1val1 = x.d1val1 * y_dp;
     unary.d1_array = array::from_fn(|i| x.d1_array[i] * y_dp);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * y_dp);
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return mul_int_self_nan(z, x);
     }
     unary
@@ -3064,11 +3080,11 @@ pub fn div_self<const N: usize>(
                     + x.val * y.d1val1_d1_array[i]))
             * powm1(pow3(y.val))
     });
-    let mut nan_acc = binary.val + binary.d1val1;
-    for idx in 0..N {
-        nan_acc += binary.d1_array[idx] + binary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
         return div_self_nan(x, y);
     }
     binary
@@ -3143,11 +3159,11 @@ pub fn div_self_real<const N: usize>(
     unary.d1val1 = q0 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return div_self_real_nan(x, y);
     }
     unary
@@ -3190,17 +3206,17 @@ pub fn div_real_self<const N: usize>(
     };
     let q0 = z * powm1(pow2(x.val));
     unary.val = z * powm1(x.val);
-    unary.d1val1 = f_neg_bits(q0 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q0 * x.d1_array[i]));
+    unary.d1val1 = -(q0 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q0 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
         z * (2.0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i] * x.val)
             * powm1(pow3(x.val))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return div_real_self_nan(z, x);
     }
     unary
@@ -3258,11 +3274,11 @@ pub fn div_self_int<const N: usize>(
     unary.d1val1 = q0 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return div_self_int_nan(x, y);
     }
     unary
@@ -3307,17 +3323,17 @@ pub fn div_int_self<const N: usize>(
     let y_dp = f64::from(z);
     let q0 = y_dp * powm1(pow2(x.val));
     unary.val = y_dp * powm1(x.val);
-    unary.d1val1 = f_neg_bits(q0 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q0 * x.d1_array[i]));
+    unary.d1val1 = -(q0 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q0 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
         y_dp * (2.0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i] * x.val)
             * powm1(pow3(x.val))
     });
-    let mut nan_acc = unary.val + unary.d1val1;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return div_int_self_nan(z, x);
     }
     unary
@@ -3390,11 +3406,11 @@ pub fn pow_self<const N: usize>(
             * pow(x.val, 3.0 + y.val)
             * powm1(pow5(x.val))
     });
-    let mut nan_acc = binary.val + binary.d1val1 + x.val + y.val;
-    for idx in 0..N {
-        nan_acc += binary.d1_array[idx] + binary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        binary.val + binary.d1val1 + x.val + y.val,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
         return pow_self_nan(x, y);
     }
     binary
@@ -3482,11 +3498,11 @@ pub fn pow_self_real<const N: usize>(
         y * (q1[i] * y - q1[i] + x.d1val1_d1_array[i] * x.val)
             * pow(x.val, y - 2.0)
     });
-    let mut nan_acc = unary.val + unary.d1val1 + x.val + y;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val + y,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow_self_real_nan(x, y);
     }
     unary
@@ -3547,11 +3563,11 @@ pub fn pow_real_self<const N: usize>(
     unary.d1val1_d1_array = array::from_fn(|i| {
         q2 * (q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
     });
-    let mut nan_acc = unary.val + unary.d1val1 + z + x.val;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + z + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow_real_self_nan(z, x);
     }
     unary
@@ -3611,11 +3627,11 @@ pub fn pow_self_int<const N: usize>(
         y_dp * (q1[i] * y_dp - q1[i] + x.d1val1_d1_array[i] * x.val)
             * pow(x.val, y_dp - 2.0)
     });
-    let mut nan_acc = unary.val + unary.d1val1 + x.val;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow_self_int_nan(x, y);
     }
     unary
@@ -3678,11 +3694,11 @@ pub fn pow_int_self<const N: usize>(
     unary.d1val1_d1_array = array::from_fn(|i| {
         q2 * (q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
     });
-    let mut nan_acc = unary.val + unary.d1val1 + x.val;
-    for idx in 0..N {
-        nan_acc += unary.d1_array[idx] + unary.d1val1_d1_array[idx];
-    }
-    if nan_acc.is_nan() {
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
         return pow_int_self_nan(z, x);
     }
     unary

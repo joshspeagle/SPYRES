@@ -55,18 +55,11 @@ use std::error::Error;
 use std::fmt::{self, Debug, Display};
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
-use spyres_autodiff::DualOrder1;
+use spyres_autodiff::{array_has_nan, f_neg_bits, DualOrder1};
 pub use spyres_const::MixingType;
 use spyres_math::{
     f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa, pow2, powm1,
 };
-
-#[inline]
-fn f_neg_bits(x: f64) -> f64 {
-    std::hint::black_box(f64::from_bits(
-        std::hint::black_box(x).to_bits() ^ (1_u64 << 63),
-    ))
-}
 
 pub use mlt::{set_mlt, MltInputs, MltOption, MltParams};
 pub use semiconvection::{
@@ -462,13 +455,15 @@ impl<const N: usize> TurbScalar for DualOrder1<N> {
         if matches!(N, 2 | 4 | 15) {
             return self + rhs;
         }
-        // `auto_diff_real_star_order1_module.o` `add_self`: scalar `val` puts
-        // `rhs.val` in DST (`addsd x%val, y%val`) while SIMD `d1Array` puts
-        // `self.d1` in DST (`addpd y%d1, x%d1`).
-        Self {
-            val: f_add_mesa(rhs.val, self.val),
-            d1: std::array::from_fn(|i| f_add_mesa(self.d1[i], rhs.d1[i])),
+        let val = rhs.val + self.val;
+        let mut d1 = [0.0; N];
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+            *slot = dx + dy;
         }
+        if array_has_nan(val, &d1) {
+            return dual_add_ad_nan(self, rhs);
+        }
+        Self { val, d1 }
     }
 
     #[inline]
@@ -476,12 +471,15 @@ impl<const N: usize> TurbScalar for DualOrder1<N> {
         if matches!(N, 2 | 4 | 15) {
             return self - rhs;
         }
-        // `auto_diff_real_star_order1_module.o` `sub_self`: `self` in DST
-        // for both `val` (`subsd`) and `d1Array` (`subpd`).
-        Self {
-            val: f_sub_mesa(self.val, rhs.val),
-            d1: std::array::from_fn(|i| f_sub_mesa(self.d1[i], rhs.d1[i])),
+        let val = self.val - rhs.val;
+        let mut d1 = [0.0; N];
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+            *slot = dx - dy;
         }
+        if array_has_nan(val, &d1) {
+            return dual_sub_ad_nan(self, rhs);
+        }
+        Self { val, d1 }
     }
 
     #[inline]
@@ -489,25 +487,28 @@ impl<const N: usize> TurbScalar for DualOrder1<N> {
         if matches!(N, 2 | 4 | 15) {
             return self * rhs;
         }
-        // `auto_diff_real_star_order1_module.o` `mul_self`: `self` in DST for
-        // `val` and `dx*y + dy*x`.
-        Self {
-            val: f_mul_mesa(self.val, rhs.val),
-            d1: std::array::from_fn(|i| {
-                f_add_mesa(
-                    f_mul_mesa(self.d1[i], rhs.val),
-                    f_mul_mesa(rhs.d1[i], self.val),
-                )
-            }),
+        let val = self.val * rhs.val;
+        let mut d1 = [0.0; N];
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+            *slot = dx * rhs.val + dy * self.val;
         }
+        if array_has_nan(val, &d1) {
+            return dual_mul_ad_nan(self, rhs);
+        }
+        Self { val, d1 }
     }
 
     #[inline]
     fn neg_ad(self) -> Self {
-        Self {
-            val: f_neg_bits(self.val),
-            d1: std::array::from_fn(|i| f_neg_bits(self.d1[i])),
+        let val = -self.val;
+        let mut d1 = [0.0; N];
+        for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+            *slot = -dx;
         }
+        if array_has_nan(val, &d1) {
+            return dual_neg_ad_nan(self);
+        }
+        Self { val, d1 }
     }
 
     #[inline]
@@ -515,22 +516,16 @@ impl<const N: usize> TurbScalar for DualOrder1<N> {
         if matches!(N, 2 | 4 | 15) {
             return self / rhs;
         }
-        // `auto_diff_real_star_order1_module.o` `div_self` (`libauto_diff.a`):
-        // preserves `x` DST operand order `(dx*y - dy*x) * powm1(pow2(y))`.
         let q0 = powm1(pow2(rhs.val));
-        let d1 = std::array::from_fn(|i| {
-            f_mul_mesa(
-                f_sub_mesa(
-                    f_mul_mesa(self.d1[i], rhs.val),
-                    f_mul_mesa(rhs.d1[i], self.val),
-                ),
-                q0,
-            )
-        });
-        Self {
-            val: f_mul_mesa(self.val, powm1(rhs.val)),
-            d1,
+        let val = self.val * powm1(rhs.val);
+        let mut d1 = [0.0; N];
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+            *slot = (dx * rhs.val - dy * self.val) * q0;
         }
+        if array_has_nan(val, &d1) {
+            return dual_div_ad_nan(self, rhs);
+        }
+        Self { val, d1 }
     }
 
     #[inline]
@@ -550,10 +545,15 @@ impl<const N: usize> TurbScalar for DualOrder1<N> {
 
     #[inline]
     fn real_sub(self, lhs: f64) -> Self {
-        Self {
-            val: f_sub_mesa(lhs, self.val),
-            d1: std::array::from_fn(|i| f_neg_bits(self.d1[i])),
+        let val = lhs - self.val;
+        let mut d1 = [0.0; N];
+        for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+            *slot = -dx;
         }
+        if array_has_nan(val, &d1) {
+            return dual_real_sub_nan(self, lhs);
+        }
+        Self { val, d1 }
     }
 
     #[inline]
@@ -569,10 +569,15 @@ impl<const N: usize> TurbScalar for DualOrder1<N> {
     #[inline]
     fn div_real(self, c: f64) -> Self {
         let q0 = powm1(c);
-        Self {
-            val: f_mul_mesa(q0, self.val),
-            d1: std::array::from_fn(|i| f_mul_mesa(q0, self.d1[i])),
+        let val = q0 * self.val;
+        let mut d1 = [0.0; N];
+        for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+            *slot = q0 * dx;
         }
+        if array_has_nan(val, &d1) {
+            return dual_div_real_nan(self, c);
+        }
+        Self { val, d1 }
     }
 
     #[inline]
@@ -580,16 +585,16 @@ impl<const N: usize> TurbScalar for DualOrder1<N> {
         if matches!(N, 2 | 4) {
             return lhs / self;
         }
-        // `auto_diff_real_star_order1_module.o` `div_real_self` (`libauto_diff.a`):
-        // `-(dx * z * powm1(pow2(x)))` via trailing `xorpd` sign flip.
         let inv_x2 = powm1(pow2(self.val));
-        let d1 = std::array::from_fn(|i| {
-            f_neg_bits(f_mul_mesa(f_mul_mesa(self.d1[i], lhs), inv_x2))
-        });
-        Self {
-            val: f_mul_mesa(lhs, powm1(self.val)),
-            d1,
+        let val = lhs * powm1(self.val);
+        let mut d1 = [0.0; N];
+        for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+            *slot = -((dx * lhs) * inv_x2);
         }
+        if array_has_nan(val, &d1) {
+            return dual_real_div_nan(self, lhs);
+        }
+        Self { val, d1 }
     }
 
     #[inline]
@@ -656,6 +661,130 @@ impl<const N: usize> TurbScalar for DualOrder1<N> {
     #[inline]
     fn atan(self) -> Self {
         Self::atan(self)
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn dual_add_ad_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: DualOrder1<N>,
+) -> DualOrder1<N> {
+    // `auto_diff_real_star_order1_module.o` `add_self`: scalar `val` puts
+    // `rhs.val` in DST (`addsd x%val, y%val`) while SIMD `d1Array` puts
+    // `lhs.d1` in DST (`addpd y%d1, x%d1`).
+    DualOrder1 {
+        val: f_add_mesa(rhs.val, lhs.val),
+        d1: std::array::from_fn(|i| f_add_mesa(lhs.d1[i], rhs.d1[i])),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn dual_sub_ad_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: DualOrder1<N>,
+) -> DualOrder1<N> {
+    // `auto_diff_real_star_order1_module.o` `sub_self`: `lhs` in DST
+    // for both `val` (`subsd`) and `d1Array` (`subpd`).
+    DualOrder1 {
+        val: f_sub_mesa(lhs.val, rhs.val),
+        d1: std::array::from_fn(|i| f_sub_mesa(lhs.d1[i], rhs.d1[i])),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn dual_mul_ad_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: DualOrder1<N>,
+) -> DualOrder1<N> {
+    // `auto_diff_real_star_order1_module.o` `mul_self`: `lhs` in DST for
+    // `val` and `dx*y + dy*x`.
+    DualOrder1 {
+        val: f_mul_mesa(lhs.val, rhs.val),
+        d1: std::array::from_fn(|i| {
+            f_add_mesa(
+                f_mul_mesa(lhs.d1[i], rhs.val),
+                f_mul_mesa(rhs.d1[i], lhs.val),
+            )
+        }),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn dual_neg_ad_nan<const N: usize>(x: DualOrder1<N>) -> DualOrder1<N> {
+    DualOrder1 {
+        val: f_neg_bits(x.val),
+        d1: std::array::from_fn(|i| f_neg_bits(x.d1[i])),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn dual_div_ad_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: DualOrder1<N>,
+) -> DualOrder1<N> {
+    // `auto_diff_real_star_order1_module.o` `div_self` (`libauto_diff.a`):
+    // preserves `x` DST operand order `(dx*y - dy*x) * powm1(pow2(y))`.
+    let q0 = powm1(pow2(rhs.val));
+    let d1 = std::array::from_fn(|i| {
+        f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(lhs.d1[i], rhs.val),
+                f_mul_mesa(rhs.d1[i], lhs.val),
+            ),
+            q0,
+        )
+    });
+    DualOrder1 {
+        val: f_mul_mesa(lhs.val, powm1(rhs.val)),
+        d1,
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn dual_real_sub_nan<const N: usize>(
+    x: DualOrder1<N>,
+    lhs: f64,
+) -> DualOrder1<N> {
+    DualOrder1 {
+        val: f_sub_mesa(lhs, x.val),
+        d1: std::array::from_fn(|i| f_neg_bits(x.d1[i])),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn dual_div_real_nan<const N: usize>(
+    x: DualOrder1<N>,
+    c: f64,
+) -> DualOrder1<N> {
+    let q0 = powm1(c);
+    DualOrder1 {
+        val: f_mul_mesa(q0, x.val),
+        d1: std::array::from_fn(|i| f_mul_mesa(q0, x.d1[i])),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn dual_real_div_nan<const N: usize>(
+    x: DualOrder1<N>,
+    lhs: f64,
+) -> DualOrder1<N> {
+    // `auto_diff_real_star_order1_module.o` `div_real_self` (`libauto_diff.a`):
+    // `-(dx * z * powm1(pow2(x)))` via trailing `xorpd` sign flip.
+    let inv_x2 = powm1(pow2(x.val));
+    let d1 = std::array::from_fn(|i| {
+        f_neg_bits(f_mul_mesa(f_mul_mesa(x.d1[i], lhs), inv_x2))
+    });
+    DualOrder1 {
+        val: f_mul_mesa(lhs, powm1(x.val)),
+        d1,
     }
 }
 

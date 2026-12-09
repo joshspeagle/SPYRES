@@ -14,7 +14,7 @@ use core::ops::{Add, Div, Mul, Neg, Sub};
 use spyres_math::{f_add_mesa, f_sub_mesa, pow2, powm1};
 
 use crate::order1::DualOrder1;
-use crate::support::{f_mul_mesa, f_neg_bits};
+use crate::support::{array_has_nan, f_mul_mesa, f_neg_bits};
 
 /// Default initialization produces the zero constant with zero partials.
 impl<const N: usize> Default for DualOrder1<N> {
@@ -79,14 +79,11 @@ impl<const N: usize> Add for DualOrder1<N> {
     #[inline]
     fn add(self, rhs: Self) -> Self::Output {
         let val = self.val + rhs.val;
-        let mut nan_acc = val;
         let mut d1 = [0.0; N];
         for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-            let v = dx + dy;
-            *slot = v;
-            nan_acc += v;
+            *slot = dx + dy;
         }
-        if nan_acc.is_nan() {
+        if array_has_nan(val, &d1) {
             return add_dual_nan(self, rhs);
         }
         Self { val, d1 }
@@ -129,14 +126,11 @@ impl<const N: usize> Sub for DualOrder1<N> {
     #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
         let val = self.val - rhs.val;
-        let mut nan_acc = val;
         let mut d1 = [0.0; N];
         for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-            let v = dx - dy;
-            *slot = v;
-            nan_acc += v;
+            *slot = dx - dy;
         }
-        if nan_acc.is_nan() {
+        if array_has_nan(val, &d1) {
             return sub_dual_nan(self, rhs);
         }
         Self { val, d1 }
@@ -184,14 +178,11 @@ impl<const N: usize> Mul for DualOrder1<N> {
     #[inline]
     fn mul(self, rhs: Self) -> Self::Output {
         let val = self.val * rhs.val;
-        let mut nan_acc = val;
         let mut d1 = [0.0; N];
         for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-            let v = dx * rhs.val + dy * self.val;
-            *slot = v;
-            nan_acc += v;
+            *slot = dx * rhs.val + dy * self.val;
         }
-        if nan_acc.is_nan() {
+        if array_has_nan(val, &d1) {
             return mul_dual_nan(self, rhs);
         }
         Self { val, d1 }
@@ -218,14 +209,11 @@ impl<const N: usize> Mul<f64> for DualOrder1<N> {
     #[inline]
     fn mul(self, rhs: f64) -> Self::Output {
         let val = self.val * rhs;
-        let mut nan_acc = val;
         let mut d1 = [0.0; N];
         for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
-            let v = dx * rhs;
-            *slot = v;
-            nan_acc += v;
+            *slot = dx * rhs;
         }
-        if nan_acc.is_nan() {
+        if array_has_nan(val, &d1) {
             return mul_scalar_nan(self, rhs);
         }
         Self { val, d1 }
@@ -263,26 +251,20 @@ impl<const N: usize> Div for DualOrder1<N> {
             let q0 = powm1(rhs.val);
             let inv_y2 = powm1(pow2(rhs.val));
             let val = q0 * self.val;
-            let mut nan_acc = val;
             for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-                let v = (q0 * dx) - ((self.val * dy) * inv_y2);
-                *slot = v;
-                nan_acc += v;
+                *slot = (q0 * dx) - ((self.val * dy) * inv_y2);
             }
-            if nan_acc.is_nan() {
+            if array_has_nan(val, &d1) {
                 return div_dual_nan(self, rhs);
             }
             return Self { val, d1 };
         }
         let q0 = powm1(pow2(rhs.val));
         let val = self.val * powm1(rhs.val);
-        let mut nan_acc = val;
         for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-            let v = q0 * (dx * rhs.val - self.val * dy);
-            *slot = v;
-            nan_acc += v;
+            *slot = q0 * (dx * rhs.val - self.val * dy);
         }
-        if nan_acc.is_nan() {
+        if array_has_nan(val, &d1) {
             return div_dual_nan(self, rhs);
         }
         Self { val, d1 }
@@ -342,14 +324,11 @@ impl<const N: usize> Div<f64> for DualOrder1<N> {
     fn div(self, rhs: f64) -> Self::Output {
         let q0 = powm1(rhs);
         let val = q0 * self.val;
-        let mut nan_acc = val;
         let mut d1 = [0.0; N];
         for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
-            let v = q0 * dx;
-            *slot = v;
-            nan_acc += v;
+            *slot = q0 * dx;
         }
-        if nan_acc.is_nan() {
+        if array_has_nan(val, &d1) {
             return div_scalar_nan(self, rhs);
         }
         Self { val, d1 }
@@ -379,23 +358,18 @@ impl<const N: usize> Div<DualOrder1<N>> for f64 {
         // Fortran unary `-` regroups over `*`: `-a*b` is `-(a*b)`.
         let inv_x2 = powm1(pow2(rhs.val));
         let val = self * powm1(rhs.val);
-        let mut nan_acc = val;
         let mut d1 = [0.0; N];
         if N == 2 || N == 4 {
             let q0 = self * inv_x2;
             for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
-                let v = f_neg_bits(q0 * dx);
-                *slot = v;
-                nan_acc += v;
+                *slot = -(q0 * dx);
             }
         } else {
             for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
-                let v = f_neg_bits((dx * self) * inv_x2);
-                *slot = v;
-                nan_acc += v;
+                *slot = -((dx * self) * inv_x2);
             }
         }
-        if nan_acc.is_nan() {
+        if array_has_nan(val, &d1) {
             return scalar_div_dual_nan(self, rhs);
         }
         DualOrder1 { val, d1 }

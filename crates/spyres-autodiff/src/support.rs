@@ -52,18 +52,83 @@ pub fn f_sqrt(x: f64) -> f64 {
     spyres_math::f_sqrt_mesa(x)
 }
 
+#[cold]
+#[inline(never)]
+fn neg_nan_bits(x: f64) -> f64 {
+    f64::from_bits(
+        x.to_bits() ^ core::hint::black_box(0x8000_0000_0000_0000_u64),
+    )
+}
+
 /// Bitwise IEEE-754 negation (`xorpd` on the sign bit), preventing LLVM from
 /// hoisting unary `-` across multiplication (`-(a * b)` vs `(-a) * b`).
 #[inline]
 #[must_use]
 pub fn f_neg_bits(x: f64) -> f64 {
     if x.is_nan() {
-        f64::from_bits(
-            x.to_bits() ^ core::hint::black_box(0x8000_0000_0000_0000_u64),
-        )
+        neg_nan_bits(x)
     } else {
         -x
     }
+}
+
+/// Returns `true` if `init` or any element of `arr` is `NaN`.
+///
+/// Uses a two-lane reduction when `N > 4` so LLVM lowers the sum directly
+/// to packed SSE2 `addpd` instructions without a serial dependency chain.
+#[inline]
+#[must_use]
+pub fn array_has_nan<const N: usize>(init: f64, arr: &[f64; N]) -> bool {
+    if N <= 4 {
+        let mut s = init;
+        for &x in arr {
+            s += x;
+        }
+        return s.is_nan();
+    }
+    let mut s0 = init;
+    let mut s1 = 0.0_f64;
+    let (chunks, rem) = arr.as_chunks::<2>();
+    for &[a0, a1] in chunks {
+        s0 += a0;
+        s1 += a1;
+    }
+    for &x in rem {
+        s0 += x;
+    }
+    (s0 + s1).is_nan()
+}
+
+/// Returns `true` if `init` or any element of `a` or `b` is `NaN`.
+///
+/// Uses a single two-lane reduction over paired slices when `N > 4` so
+/// LLVM emits packed `addpd` checks with one exit branch.
+#[inline]
+#[must_use]
+pub fn arrays_have_nan<const N: usize>(
+    init: f64,
+    a: &[f64; N],
+    b: &[f64; N],
+) -> bool {
+    if N <= 4 {
+        let mut s = init;
+        for (&xa, &xb) in a.iter().zip(b) {
+            s += xa + xb;
+        }
+        return s.is_nan();
+    }
+    let mut s0 = init;
+    let mut s1 = 0.0_f64;
+    let (ca, ra) = a.as_chunks::<2>();
+    let (cb, rb) = b.as_chunks::<2>();
+    for (&[a0, a1], &[b0, b1]) in ca.iter().zip(cb) {
+        s0 += a0 + b0;
+        s1 += a1 + b1;
+    }
+    for (&xa, &xb) in ra.iter().zip(rb) {
+        s0 += xa + xb;
+    }
+    (s0 + s1).is_nan()
 }
 
 pub use spyres_math::{

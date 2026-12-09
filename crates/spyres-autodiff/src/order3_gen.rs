@@ -877,8 +877,8 @@ pub fn powm1_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     let q11 = 4.0 * q6;
     let q12 = 6.0 * x.d1val2;
     unary.val = powm1(x.val);
-    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
-    unary.d1val2 = f_neg_bits(q1 * x.d1val2);
+    unary.d1val1 = -(q1 * x.d1val1);
+    unary.d1val2 = -(q1 * x.d1val2);
     unary.d2val1 = q2 * (2.0 * q4 - q3);
     unary.d1val1_d1val2 = q2 * (q5 * x.d1val2 - q6);
     unary.d2val2 = q2 * (2.0 * q9 + q8);
@@ -889,8 +889,7 @@ pub fn powm1_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
             - q12 * q4);
     unary.d1val1_d2val2 =
         q10 * (q11 * x.d1val2 - q0 * x.d1val1_d2val2 - q5 * (3.0 * q9 + q8));
-    unary.d3val2 =
-        q10 * (f_neg_bits(6.0 * pow3(x.d1val2)) - q0 * x.d3val2 + q12 * q7);
+    unary.d3val2 = q10 * (-(6.0 * pow3(x.d1val2)) - q0 * x.d3val2 + q12 * q7);
     if (unary.val
         + unary.d1val1
         + unary.d1val2
@@ -1675,19 +1674,17 @@ pub fn cos_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     let q7 = 2.0 * x.d1val1_d1val2;
     let q8 = q0 * x.d2val2;
     unary.val = q0;
-    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
+    unary.d1val1 = -(q1 * x.d1val1);
     unary.d1val2 = -q2;
-    unary.d2val1 = f_neg_bits(q0 * q3) - q1 * x.d2val1;
-    unary.d1val1_d1val2 = f_neg_bits(q1 * x.d1val1_d1val2) - q4 * x.d1val1;
-    unary.d2val2 = f_neg_bits(q0 * q5) - q1 * x.d2val2;
-    unary.d3val1 =
-        f_neg_bits(3.0 * q6 * x.d2val1) - q1 * x.d3val1 + q1 * pow3(x.d1val1);
+    unary.d2val1 = -(q0 * q3) - q1 * x.d2val1;
+    unary.d1val1_d1val2 = -(q1 * x.d1val1_d1val2) - q4 * x.d1val1;
+    unary.d2val2 = -(q0 * q5) - q1 * x.d2val2;
+    unary.d3val1 = -(3.0 * q6 * x.d2val1) - q1 * x.d3val1 + q1 * pow3(x.d1val1);
     unary.d2val1_d1val2 =
         q2 * q3 - q1 * x.d2val1_d1val2 - q4 * x.d2val1 - q6 * q7;
     unary.d1val1_d2val2 =
-        f_neg_bits(q1 * x.d1val1_d2val2) - q4 * q7 + x.d1val1 * (q1 * q5 - q8);
-    unary.d3val2 =
-        f_neg_bits(3.0 * q8 * x.d1val2) - q1 * x.d3val2 + q1 * pow3(x.d1val2);
+        -(q1 * x.d1val1_d2val2) - q4 * q7 + x.d1val1 * (q1 * q5 - q8);
+    unary.d3val2 = -(3.0 * q8 * x.d1val2) - q1 * x.d3val2 + q1 * pow3(x.d1val2);
     if (unary.val
         + unary.d1val1
         + unary.d1val2
@@ -1931,10 +1928,8 @@ pub fn sinpi_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
             - q10 * q8
             - q4 * q9 * x.d1val2
             - q6 * x.d2val1);
-    unary.d1val1_d2val2 = f_neg_bits(
-        PI * (PI * x.d1val1 * (q11 + q3 * q7) + q10 * q6
-            - q2 * x.d1val1_d2val2),
-    );
+    unary.d1val1_d2val2 = -(PI
+        * (PI * x.d1val1 * (q11 + q3 * q7) + q10 * q6 - q2 * x.d1val1_d2val2));
     unary.d3val2 =
         PI * (q2 * x.d3val2 - 3.0 * PI * q11 * x.d1val2 - q9 * pow3(x.d1val2));
     if (unary.val
@@ -2053,25 +2048,20 @@ pub fn cospi_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     let q10 = 2.0 * x.d1val1_d1val2;
     let q11 = q1 * x.d2val2;
     unary.val = q1;
-    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
-    unary.d1val2 = f_neg_bits(q3 * x.d1val2);
-    unary.d2val1 = f_neg_bits(PI * (q2 * x.d2val1 + q4 * q5));
-    unary.d1val1_d1val2 =
-        f_neg_bits(PI * (q2 * x.d1val1_d1val2 + q6 * x.d1val1));
-    unary.d2val2 = f_neg_bits(PI * (q2 * x.d2val2 + q5 * q7));
-    unary.d3val1 = PI
-        * (f_neg_bits(3.0 * q8 * x.d2val1) - q2 * x.d3val1
-            + q9 * pow3(x.d1val1));
+    unary.d1val1 = -(q3 * x.d1val1);
+    unary.d1val2 = -(q3 * x.d1val2);
+    unary.d2val1 = -(PI * (q2 * x.d2val1 + q4 * q5));
+    unary.d1val1_d1val2 = -(PI * (q2 * x.d1val1_d1val2 + q6 * x.d1val1));
+    unary.d2val2 = -(PI * (q2 * x.d2val2 + q5 * q7));
+    unary.d3val1 =
+        PI * (-(3.0 * q8 * x.d2val1) - q2 * x.d3val1 + q9 * pow3(x.d1val1));
     unary.d2val1_d1val2 = PI
-        * (f_neg_bits(q10 * q8) - q2 * x.d2val1_d1val2 + q4 * q9 * x.d1val2
+        * (-(q10 * q8) - q2 * x.d2val1_d1val2 + q4 * q9 * x.d1val2
             - q6 * x.d2val1);
-    unary.d1val1_d2val2 = f_neg_bits(
-        PI * (q10 * q6 - PI * x.d1val1 * (q3 * q7 - q11)
-            + q2 * x.d1val1_d2val2),
-    );
+    unary.d1val1_d2val2 = -(PI
+        * (q10 * q6 - PI * x.d1val1 * (q3 * q7 - q11) + q2 * x.d1val1_d2val2));
     unary.d3val2 = PI
-        * (f_neg_bits(3.0 * PI * q11 * x.d1val2) - q2 * x.d3val2
-            + q9 * pow3(x.d1val2));
+        * (-(3.0 * PI * q11 * x.d1val2) - q2 * x.d3val2 + q9 * pow3(x.d1val2));
     if (unary.val
         + unary.d1val1
         + unary.d1val2
@@ -2537,22 +2527,20 @@ pub fn tanh_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     let q14 = q0 * x.d1val2;
     let q15 = pow3(x.d1val2);
     unary.val = q0;
-    unary.d1val1 = f_neg_bits(q2 * x.d1val1);
-    unary.d1val2 = f_neg_bits(q2 * x.d1val2);
-    unary.d2val1 = f_neg_bits(q3 * q6);
-    unary.d1val1_d1val2 = f_neg_bits(q3 * (q7 * x.d1val1 - x.d1val1_d1val2));
-    unary.d2val2 = f_neg_bits(q3 * (q5 * q8 - x.d2val2));
-    unary.d3val1 = q3
-        * (f_neg_bits(2.0 * q9) - 6.0 * q10 * x.d2val1 + q11 * q9 + x.d3val1);
-    unary.d2val1_d1val2 = f_neg_bits(
-        q3 * (2.0 * q3 * q4 * x.d1val2 + q10 * q12 - q6 * q7 - x.d2val1_d1val2),
-    );
-    unary.d1val1_d2val2 = f_neg_bits(
-        q3 * (2.0 * q13 - q11 * q13 + q12 * q14 + q5 * x.d1val1 * x.d2val2
-            - x.d1val1_d2val2),
-    );
-    unary.d3val2 = q3
-        * (f_neg_bits(2.0 * q15) - 6.0 * q14 * x.d2val2 + q11 * q15 + x.d3val2);
+    unary.d1val1 = -(q2 * x.d1val1);
+    unary.d1val2 = -(q2 * x.d1val2);
+    unary.d2val1 = -(q3 * q6);
+    unary.d1val1_d1val2 = -(q3 * (q7 * x.d1val1 - x.d1val1_d1val2));
+    unary.d2val2 = -(q3 * (q5 * q8 - x.d2val2));
+    unary.d3val1 =
+        q3 * (-(2.0 * q9) - 6.0 * q10 * x.d2val1 + q11 * q9 + x.d3val1);
+    unary.d2val1_d1val2 = -(q3
+        * (2.0 * q3 * q4 * x.d1val2 + q10 * q12 - q6 * q7 - x.d2val1_d1val2));
+    unary.d1val1_d2val2 = -(q3
+        * (2.0 * q13 - q11 * q13 + q12 * q14 + q5 * x.d1val1 * x.d2val2
+            - x.d1val1_d2val2));
+    unary.d3val2 =
+        q3 * (-(2.0 * q15) - 6.0 * q14 * x.d2val2 + q11 * q15 + x.d3val2);
     if (unary.val
         + unary.d1val1
         + unary.d1val2
@@ -2687,7 +2675,7 @@ pub fn asin_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
         * (q10 * pow3(x.d1val1) + q11 * x.d3val1
             - q12 * (3.0 * x.d2val1 * x.val + q4));
     unary.d2val1_d1val2 = (q1 * q6 * x.d1val2 * x.val
-        + q5 * (f_neg_bits(2.0 * q0 * q4 * x.d1val2) - q11 * x.d2val1_d1val2
+        + q5 * (-(2.0 * q0 * q4 * x.d1val2) - q11 * x.d2val1_d1val2
             + q12 * (q13 + q7)))
         * powm1(pow7(f_sqrt(q1)));
     unary.d1val1_d2val2 = q9
@@ -2828,10 +2816,10 @@ pub fn acos_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     let q16 = 2.0 * x.val;
     let q17 = x.d2val2 * x.val;
     unary.val = acos(x.val);
-    unary.d1val1 = f_neg_bits(q2 * x.d1val1);
-    unary.d1val2 = f_neg_bits(q2 * x.d1val2);
+    unary.d1val1 = -(q2 * x.d1val1);
+    unary.d1val2 = -(q2 * x.d1val2);
     unary.d2val1 = q3 * (q7 - q5);
-    unary.d1val1_d1val2 = f_neg_bits(q3 * (q8 * x.val - q9));
+    unary.d1val1_d1val2 = -(q3 * (q8 * x.val - q9));
     unary.d2val2 = q3 * (q6 * x.d2val2 - q10 * x.val);
     unary.d3val1 = q11
         * (q12 * x.d3val1
@@ -3006,7 +2994,7 @@ pub fn atan_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
             + q3 * x.d2val1_d1val2
             + q6 * x.d1val2 * (q7 - q8));
     unary.d1val1_d2val2 = q12
-        * (f_neg_bits(4.0 * q10 * x.d1val2 * x.val)
+        * (-(4.0 * q10 * x.d1val2 * x.val)
             - q14 * (q1 * (q11 + q17) - q11 * q16)
             + q3 * x.d1val1_d2val2);
     unary.d3val2 = q12
@@ -3338,17 +3326,17 @@ pub fn acospi_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     let q19 = pow3(x.val);
     let q20 = x.d2val2 * x.val;
     unary.val = q0 * acos(x.val);
-    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
-    unary.d1val2 = f_neg_bits(q3 * x.d1val2);
+    unary.d1val1 = -(q3 * x.d1val1);
+    unary.d1val2 = -(q3 * x.d1val2);
     unary.d2val1 = q6 * (q5 * x.d2val1 - q4 * x.val);
-    unary.d1val1_d1val2 = f_neg_bits(q6 * (q7 * x.d1val1 - q8));
+    unary.d1val1_d1val2 = -(q6 * (q7 * x.d1val1 - q8));
     unary.d2val2 = q6 * (q5 * x.d2val2 - q9 * x.val);
     unary.d3val1 = q14
         * (q10 * x.d3val1
             - q12 * pow3(x.d1val1)
             - q13 * x.d1val1 * (3.0 * x.d2val1 * x.val + q4));
     unary.d2val1_d1val2 = q3
-        * (f_neg_bits(q15 * x.d2val1_d1val2) - q16 * q18
+        * (-(q15 * x.d2val1_d1val2) - q16 * q18
             + q16 * x.d2val1_d1val2
             + q17 * q19
             - q17 * x.val
@@ -4080,8 +4068,8 @@ pub fn atanh_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     let q16 = 4.0 * q0;
     let q17 = x.d2val2 * x.val;
     unary.val = atanh(x.val);
-    unary.d1val1 = f_neg_bits(q2 * x.d1val1);
-    unary.d1val2 = f_neg_bits(q2 * x.d1val2);
+    unary.d1val1 = -(q2 * x.d1val1);
+    unary.d1val2 = -(q2 * x.d1val2);
     unary.d2val1 = q4 * q7;
     unary.d1val1_d1val2 = q4 * (q6 * q8 - q9);
     unary.d2val2 = q4 * (q10 * q6 - q1 * x.d2val2);
@@ -5121,6 +5109,40 @@ pub fn abs_self(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
     let mut unary = AutoDiffReal2VarOrder3::default();
     let q0 = sgn(x.val);
     unary.val = f_abs(x.val);
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1val2 = q0 * x.d1val2;
+    unary.d2val1 = q0 * x.d2val1;
+    unary.d1val1_d1val2 = q0 * x.d1val1_d1val2;
+    unary.d2val2 = q0 * x.d2val2;
+    unary.d3val1 = q0 * x.d3val1;
+    unary.d2val1_d1val2 = q0 * x.d2val1_d1val2;
+    unary.d1val1_d2val2 = q0 * x.d1val1_d2val2;
+    unary.d3val2 = q0 * x.d3val2;
+    if (unary.val
+        + unary.d1val1
+        + unary.d1val2
+        + unary.d2val1
+        + unary.d1val1_d1val2
+        + unary.d2val2
+        + unary.d3val1
+        + unary.d2val1_d1val2
+        + unary.d1val1_d2val2
+        + unary.d3val2
+        + x.val)
+        .is_nan()
+    {
+        return abs_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `abs_self`.
+#[cold]
+#[inline(never)]
+fn abs_self_nan(x: AutoDiffReal2VarOrder3) -> AutoDiffReal2VarOrder3 {
+    let mut unary = AutoDiffReal2VarOrder3::default();
+    let q0 = sgn(x.val);
+    unary.val = f_abs(x.val);
     unary.d1val1 = f_mul_mesa(q0, x.d1val1);
     unary.d1val2 = f_mul_mesa(q0, x.d1val2);
     unary.d2val1 = f_mul_mesa(q0, x.d2val1);
@@ -5950,8 +5972,8 @@ pub fn div_real_self(
     let q11 = 4.0 * q6;
     let q12 = 6.0 * x.d1val2;
     unary.val = z * powm1(x.val);
-    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
-    unary.d1val2 = f_neg_bits(q1 * x.d1val2);
+    unary.d1val1 = -(q1 * x.d1val1);
+    unary.d1val2 = -(q1 * x.d1val2);
     unary.d2val1 = q4 * (2.0 * q3 - q2);
     unary.d1val1_d1val2 = q4 * (q5 * x.d1val2 - q6);
     unary.d2val2 = q4 * (2.0 * q9 + q8);
@@ -5960,11 +5982,9 @@ pub fn div_real_self(
     unary.d2val1_d1val2 = q10
         * (2.0 * q2 * x.d1val2 - q0 * x.d2val1_d1val2 + q11 * x.d1val1
             - q12 * q3);
-    unary.d1val1_d2val2 = f_neg_bits(
-        q10 * (q0 * x.d1val1_d2val2 - q11 * x.d1val2 + q5 * (3.0 * q9 + q8)),
-    );
-    unary.d3val2 =
-        q10 * (f_neg_bits(6.0 * pow3(x.d1val2)) - q0 * x.d3val2 + q12 * q7);
+    unary.d1val1_d2val2 =
+        -(q10 * (q0 * x.d1val1_d2val2 - q11 * x.d1val2 + q5 * (3.0 * q9 + q8)));
+    unary.d3val2 = q10 * (-(6.0 * pow3(x.d1val2)) - q0 * x.d3val2 + q12 * q7);
     if (unary.val
         + unary.d1val1
         + unary.d1val2

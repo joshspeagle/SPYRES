@@ -19,7 +19,7 @@ use std::ops::{Add, Div, Mul, Neg, Sub};
 
 #[doc(hidden)]
 pub use spyres_autodiff::DualOrder1;
-use spyres_autodiff::{f_max_mesa, f_min_mesa, heaviside};
+use spyres_autodiff::{arrays_have_nan, f_max_mesa, f_min_mesa, heaviside};
 #[cfg(test)]
 use spyres_math::{atan, exp, log, pow, pow2, pow3, pow4, tan, tanh};
 use spyres_math::{f_add_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa};
@@ -65,36 +65,36 @@ impl<const N: usize> AutoDiffRealTdc<N> {
 
     #[inline]
     fn scale_derivs(self, q: f64, val: f64) -> Self {
+        let d1val1 = q * self.d1val1;
+        let d1_array = array::from_fn(|i| q * self.d1_array[i]);
+        let d1val1_d1_array = array::from_fn(|i| q * self.d1val1_d1_array[i]);
+        if arrays_have_nan(val + d1val1, &d1_array, &d1val1_d1_array) {
+            return scale_derivs_nan(self, q, val);
+        }
         Self {
             val,
-            d1val1: f_mul_mesa(q, self.d1val1),
-            d1_array: array::from_fn(|i| f_mul_mesa(q, self.d1_array[i])),
-            d1val1_d1_array: array::from_fn(|i| {
-                f_mul_mesa(q, self.d1val1_d1_array[i])
-            }),
+            d1val1,
+            d1_array,
+            d1val1_d1_array,
         }
     }
 
     #[inline]
     fn combine_derivs(self, other: Self, val: f64, q0: f64, q1: f64) -> Self {
+        let d1val1 = q0 * self.d1val1 + q1 * other.d1val1;
+        let d1_array =
+            array::from_fn(|i| q0 * self.d1_array[i] + q1 * other.d1_array[i]);
+        let d1val1_d1_array = array::from_fn(|i| {
+            q0 * self.d1val1_d1_array[i] + q1 * other.d1val1_d1_array[i]
+        });
+        if arrays_have_nan(val + d1val1, &d1_array, &d1val1_d1_array) {
+            return combine_derivs_nan(self, other, val, q0, q1);
+        }
         Self {
             val,
-            d1val1: f_add_mesa(
-                f_mul_mesa(q0, self.d1val1),
-                f_mul_mesa(q1, other.d1val1),
-            ),
-            d1_array: array::from_fn(|i| {
-                f_add_mesa(
-                    f_mul_mesa(q0, self.d1_array[i]),
-                    f_mul_mesa(q1, other.d1_array[i]),
-                )
-            }),
-            d1val1_d1_array: array::from_fn(|i| {
-                f_add_mesa(
-                    f_mul_mesa(q0, self.d1val1_d1_array[i]),
-                    f_mul_mesa(q1, other.d1val1_d1_array[i]),
-                )
-            }),
+            d1val1,
+            d1_array,
+            d1val1_d1_array,
         }
     }
 
@@ -465,6 +465,53 @@ impl<const N: usize> TurbScalar for AutoDiffRealTdc<N> {
     #[inline]
     fn atan(self) -> Self {
         tdc_gen::atan_self(self)
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn scale_derivs_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    q: f64,
+    val: f64,
+) -> AutoDiffRealTdc<N> {
+    AutoDiffRealTdc {
+        val,
+        d1val1: f_mul_mesa(q, x.d1val1),
+        d1_array: array::from_fn(|i| f_mul_mesa(q, x.d1_array[i])),
+        d1val1_d1_array: array::from_fn(|i| {
+            f_mul_mesa(q, x.d1val1_d1_array[i])
+        }),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn combine_derivs_nan<const N: usize>(
+    lhs: AutoDiffRealTdc<N>,
+    rhs: AutoDiffRealTdc<N>,
+    val: f64,
+    q0: f64,
+    q1: f64,
+) -> AutoDiffRealTdc<N> {
+    AutoDiffRealTdc {
+        val,
+        d1val1: f_add_mesa(
+            f_mul_mesa(q0, lhs.d1val1),
+            f_mul_mesa(q1, rhs.d1val1),
+        ),
+        d1_array: array::from_fn(|i| {
+            f_add_mesa(
+                f_mul_mesa(q0, lhs.d1_array[i]),
+                f_mul_mesa(q1, rhs.d1_array[i]),
+            )
+        }),
+        d1val1_d1_array: array::from_fn(|i| {
+            f_add_mesa(
+                f_mul_mesa(q0, lhs.d1val1_d1_array[i]),
+                f_mul_mesa(q1, rhs.d1val1_d1_array[i]),
+            )
+        }),
     }
 }
 
