@@ -298,6 +298,15 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional custom `other_j_for_adjust_J_lost` handle installed onto
+    /// `model.aux.other_j_for_adjust_j_lost`
+    /// (`star/private/adjust_mass.f90:1497-1506`).
+    fn other_j_for_adjust_j_lost_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherJForAdjustJLostHandle> {
+        None
+    }
+
     /// Optional custom mixing-length parameter profile
     /// $\alpha_{\mathrm{MLT}}(k)$ installed onto `model.aux.other_alpha_mlt`
     /// (`other_alpha_mlt`, `star/private/hydro_vars.f90:572-579`).
@@ -414,6 +423,9 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     }
     if let Some(handle) = extras.other_cgrav_handle() {
         model.aux.other_cgrav = Some(handle);
+    }
+    if let Some(handle) = extras.other_j_for_adjust_j_lost_handle() {
+        model.aux.other_j_for_adjust_j_lost = Some(handle);
     }
     if let Some(handle) = extras.other_alpha_mlt_handle() {
         model.aux.other_alpha_mlt = Some(handle);
