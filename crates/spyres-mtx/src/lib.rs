@@ -25,14 +25,17 @@
 pub mod band;
 pub mod band_lapack;
 pub mod bcyclic;
+pub mod bcyclic_mesa;
 pub mod block_io;
 pub mod block_tridiag;
 pub mod dense;
 mod dense_ops;
 pub mod dgbsvx;
 pub mod equil;
+pub mod fortran_io;
 pub mod lapack;
 pub mod mtx_decsol_unwired;
+pub mod mtx_rcond;
 pub mod mtx_solve_unwired;
 pub mod mtx_support_unwired;
 pub mod my_lapack95_unwired;
@@ -91,8 +94,9 @@ pub use sparse::{
 };
 pub use sparse_band::{
     band_to_col_sparse_with_diag, band_to_column_sparse, band_to_row_sparse,
-    band_to_row_sparse_with_diag, column_sparse_to_band, find_loc_in_sparse,
-    row_sparse_to_band,
+    band_to_row_sparse_with_diag, column_sparse_to_band,
+    find_loc_in_column_0_based_fortran, find_loc_in_sparse,
+    find_loc_in_sparse_fortran, row_sparse_to_band,
 };
 
 use std::fmt;
@@ -142,43 +146,62 @@ pub enum MatrixType {
     BlockTridiagDble = 3,
 }
 
-/// Parses a solver option name into a [`DecsolOption`] variant.
+/// `decsol_option(which_decsol_option, ierr)` (`mtx/public/mtx_lib.f90:295-313`).
 ///
-/// # Errors
+/// Upstream copies the name into `character(len=64) :: option`
+/// (`mtx/public/mtx_lib.f90:299,301`), which truncates past 64 characters
+/// and pads with blanks, then compares it with `'lapack'` and
+/// `'bcyclic_dble'` (`:303-307`); Fortran character comparison pads the
+/// shorter operand with blanks, so trailing blanks are ignored and leading
+/// blanks are not. Only those two names are recognized; anything else
+/// returns `decsol_option = -1` with `ierr = -1` (`:309-311`).
 ///
-/// Returns [`MtxError::InvalidParameter`] if `name` is not recognized.
-pub fn decsol_option(name: &str) -> Result<DecsolOption, MtxError> {
-    match name.trim() {
-        "lapack" => Ok(DecsolOption::Lapack),
-        "block_thomas_dble" => Ok(DecsolOption::BlockThomasDble),
-        "block_thomas_refine" => Ok(DecsolOption::BlockThomasRefine),
-        "bcyclic_dble" => Ok(DecsolOption::BcyclicDble),
-        _ => Err(MtxError::InvalidParameter(
-            "unrecognized decsol option name",
-        )),
+/// Returns `(decsol_option, ierr)`.
+#[must_use]
+pub fn decsol_option(which_decsol_option: &str) -> (i32, i32) {
+    let bytes = which_decsol_option.as_bytes();
+    // mtx/public/mtx_lib.f90:301: assignment to character(len=64).
+    let option = &bytes[..bytes.len().min(64)];
+    let mut len = option.len();
+    while len > 0 && option[len - 1] == b' ' {
+        len -= 1;
+    }
+    let option = &option[..len];
+    if option == b"lapack" {
+        // mtx/public/mtx_lib.f90:303-304
+        (DecsolOption::Lapack as i32, 0)
+    } else if option == b"bcyclic_dble" {
+        // mtx/public/mtx_lib.f90:306-307
+        (DecsolOption::BcyclicDble as i32, 0)
+    } else {
+        // mtx/public/mtx_lib.f90:309-311
+        (-1, -1)
     }
 }
 
-/// Returns the canonical solver option string for `option`.
+/// `decsol_option_str(which_decsol_option, decsol_option, ierr)`
+/// (`mtx/public/mtx_lib.f90:315-332`).
+///
+/// Returns `("lapack", 0)` for `lapack = 1`, `("bcyclic_dble", 0)` for
+/// `bcyclic_dble = 5`, and `("", -1)` for any other integer (`:327-329`).
 #[must_use]
-pub const fn decsol_option_str(option: DecsolOption) -> &'static str {
-    match option {
-        DecsolOption::Lapack => "lapack",
-        DecsolOption::BlockThomasDble => "block_thomas_dble",
-        DecsolOption::BlockThomasRefine => "block_thomas_refine",
-        DecsolOption::BcyclicDble => "bcyclic_dble",
+pub const fn decsol_option_str(
+    which_decsol_option: i32,
+) -> (&'static str, i32) {
+    if which_decsol_option == DecsolOption::Lapack as i32 {
+        ("lapack", 0)
+    } else if which_decsol_option == DecsolOption::BcyclicDble as i32 {
+        ("bcyclic_dble", 0)
+    } else {
+        ("", -1)
     }
 }
 
-/// Returns `true` if `option` operates on block-tridiagonal matrices.
+/// `is_block_tridiagonal_decsol(which_decsol_option)`
+/// (`mtx/public/mtx_lib.f90:334-338`): `which_decsol_option == bcyclic_dble`.
 #[must_use]
-pub const fn is_block_tridiagonal_decsol(option: DecsolOption) -> bool {
-    matches!(
-        option,
-        DecsolOption::BlockThomasDble
-            | DecsolOption::BlockThomasRefine
-            | DecsolOption::BcyclicDble
-    )
+pub const fn is_block_tridiagonal_decsol(which_decsol_option: i32) -> bool {
+    which_decsol_option == DecsolOption::BcyclicDble as i32
 }
 
 /// Error conditions returned by `spyres-mtx` linear algebra routines.

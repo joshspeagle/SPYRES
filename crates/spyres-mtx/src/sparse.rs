@@ -215,19 +215,27 @@ pub fn row_sparse_to_dense(
     compressed_to_dense_impl(n, ndim, a, nz, rowptr, colind, values, true, 1)
 }
 
-/// Upstream `do_row_sparse_0_based_to_dense`
-/// (`mtx/private/mtx_support.f90:428-447`) declares `rowptr(0:n)`,
-/// `colind(0:nz-1)`, `values(nz)`, and `a(ndim, n)`, zeroes `a`, and loops
-/// `do i = 1, n; do k = rowptr(i), rowptr(i + 1) - 1`. For `n = 0` the loop is
-/// empty, so the result is a zeroed `a` with `ierr = 0`. For `n >= 1` the
-/// first iteration reads `rowptr(n + 1)` out of bounds at `i = n` (and
-/// indexes 1-based `values` and `a` with 0-based `k` and `colind(k)`), which
-/// has no defined behaviour (deferred upstream bug `#674`, `#169`).
+/// `row_sparse_0_based_to_dense(n, ndim, a, nz, rowptr, colind, values,
+/// ierr)` (`mtx/public/mtx_formats.dek:122-131`), which calls
+/// `do_row_sparse_0_based_to_dense` (`mtx/private/mtx_support.f90:428-447`).
+/// Returns `ierr`.
+///
+/// Upstream declares `rowptr(0:n)` and `colind(0:nz-1)` but `values(nz)` and
+/// `a(ndim,n)` 1-based, zeroes `a` (`:436`) and runs
+/// `do i = 1, n; do k = rowptr(i), rowptr(i+1)-1` (`:437-438`) with
+/// `j = colind(k)`, `ierr = i` and return when `j > n` (`:439-443`), else
+/// `a(i,j) = values(k)` (`:444`). `rowptr(i)` is `rowptr[i]` of the
+/// `n + 1` actual entries, `colind(k)` is `colind[k]` and `values(k)` is
+/// `values[k - 1]`; `a(i,j)` is `a[(i-1)*ndim + (j-1)]` (this crate's dense
+/// layout). Those reads are performed in upstream's order; the first one
+/// that falls outside its array, which always happens at the latest at
+/// `rowptr(n+1)` for `i = n` unless a `j > n` return comes first, has no
+/// defined behaviour (deferred upstream bug `#674`, `#169`).
 ///
 /// # Errors
 ///
-/// Returns [`MtxError::InvalidParameter`] for every `n >= 1` (upstream reads
-/// `rowptr(n + 1)`, `#674`); `n = 0` returns `Ok(())` with `a` zeroed.
+/// [`MtxError::InvalidParameter`] at the first out-of-bounds read or write
+/// upstream (`#674`).
 pub fn row_sparse_0_based_to_dense(
     n: usize,
     ndim: usize,
@@ -236,22 +244,37 @@ pub fn row_sparse_0_based_to_dense(
     rowptr: &[usize],
     colind: &[usize],
     values: &[f64],
-) -> Result<(), MtxError> {
-    let _ = (nz, rowptr, colind, values);
-    // `a = 0` (`mtx_support.f90:436`) over `a(ndim, n)`; empty when n = 0.
+) -> Result<i32, MtxError> {
+    const OOB: MtxError = MtxError::InvalidParameter(
+        "row_sparse_0_based_to_dense reads or writes out of bounds upstream \
+         (mtx/private/mtx_support.f90:428-447; deferred bug #674)",
+    );
+    // mtx/private/mtx_support.f90:435-436: ierr = 0, a = 0 over a(ndim, n).
     let len = ndim.saturating_mul(n).min(a.len());
     a[..len].fill(0.0);
-    if n == 0 {
-        return Ok(());
+    // mtx/private/mtx_support.f90:437-446
+    for i in 1..=n {
+        let lo = *rowptr.get(i).ok_or(OOB)?;
+        let hi = *rowptr.get(i + 1).ok_or(OOB)?;
+        for k in lo..hi {
+            if k >= nz || k >= colind.len() {
+                return Err(OOB);
+            }
+            let j = colind[k];
+            if j > n {
+                return Ok(i32::try_from(i).unwrap_or(i32::MAX));
+            }
+            if j == 0 || k == 0 || k > values.len() || i > ndim {
+                return Err(OOB);
+            }
+            let idx = (i - 1) * ndim + (j - 1);
+            if idx >= a.len() {
+                return Err(OOB);
+            }
+            a[idx] = values[k - 1];
+        }
     }
-    // Deferred upstream bug #674 (#169): upstream
-    // `mtx/private/mtx_support.f90:428-447` reads `rowptr(n+1)` outside
-    // `rowptr(0:n)` for every `n >= 1` and indexes `values(nz)` and
-    // `a(ndim, n)` with 0-based `k` and `colind(k)`.
-    Err(MtxError::InvalidParameter(
-        "row_sparse_0_based_to_dense reads out of bounds upstream \
-         (mtx/private/mtx_support.f90:428-447; deferred bug #674)",
-    ))
+    Ok(0)
 }
 
 /// Converts a dense matrix `a` into 1-based CSC format.

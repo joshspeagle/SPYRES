@@ -387,7 +387,18 @@ pub fn nr_solve(
         let mut b = [f[0], f[1]];
         let mut x = [0.0_f64; 2];
         let Ok(out) = dgesvx(
-            b'E', b'N', 2, 1, &mut a, &mut af, &mut ipiv, &mut b, &mut x,
+            b'E',
+            b'N',
+            2,
+            1,
+            &mut a,
+            &mut af,
+            &mut ipiv,
+            b'N',
+            &[],
+            &[],
+            &mut b,
+            &mut x,
         ) else {
             return false;
         };

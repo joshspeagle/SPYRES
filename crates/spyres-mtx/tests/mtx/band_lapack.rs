@@ -121,13 +121,12 @@ fn dlangb_empty_and_nan_and_unsupported_norms() {
     assert!(dlangb(b'1', 3, 1, 1, &ab, 3, &mut work).unwrap().is_nan());
     assert!(dlangb(b'I', 3, 1, 1, &ab, 3, &mut work).unwrap().is_nan());
     let ab = dlangb_matrix();
-    assert_eq!(
-        dlangb(b'F', 3, 1, 1, &ab, 3, &mut work),
-        Err(LapackError::UnportedPath {
-            routine: "DLANGB",
-            lines: "203-214"
-        })
-    );
+    // 'F' runs DLASSQ over the band columns (dlangb.f:203-214); for this
+    // small matrix it agrees with the plain sum of squares to rounding.
+    let f = dlangb(b'F', 3, 1, 1, &ab, 3, &mut work).unwrap();
+    let e = dlangb(b'E', 3, 1, 1, &ab, 3, &mut work).unwrap();
+    assert_eq!(f.to_bits(), e.to_bits());
+    assert!(f.is_finite() && f > 0.0);
     assert_eq!(
         dlangb(b'Z', 3, 1, 1, &ab, 3, &mut work),
         Err(LapackError::IllegalArgument {
@@ -757,12 +756,11 @@ fn dlantb_empty_nan_and_unsupported_norms() {
     assert!(dlantb(b'M', b'U', b'N', 3, 1, &u, 2, &mut work)
         .unwrap()
         .is_nan());
+    let f = dlantb(b'F', b'U', b'N', 3, 1, &upper3(), 2, &mut work).unwrap();
+    assert!(f.is_finite() && f > 0.0);
     assert_eq!(
         dlantb(b'F', b'U', b'N', 3, 1, &upper3(), 2, &mut work),
-        Err(LapackError::UnportedPath {
-            routine: "DLANTB",
-            lines: "308-351"
-        })
+        Ok(f)
     );
     assert_eq!(
         dlantb(b'Z', b'U', b'N', 3, 1, &upper3(), 2, &mut work),
@@ -896,7 +894,7 @@ fn dgbsvx_fact_n_solves_a_pivoted_system_exactly_and_estimates_rcond() {
     // test), so rcond = (1/5)/8. rpvgrw = max|A| / max|U| = 6/6 = 1.
     let ab = pivoted_2x2_ab();
     let s = dgbsvx_fact_n(b'N', 2, 1, 1, &ab, 3, &[1.0, 6.0]).unwrap();
-    assert_eq!(s.x, [3.0, -1.0]);
+    assert_eq!(s.x.as_deref().unwrap(), [3.0, -1.0]);
     assert_eq!(s.rcond, (1.0 / 5.0) / 8.0);
     assert_eq!(s.rpvgrw, 1.0);
     assert_eq!(s.berr, 0.0);
@@ -909,7 +907,7 @@ fn dgbsvx_fact_n_transposed_uses_the_infinity_norm() {
     // A^T x = [9,14] has x = [1,2]; ||A||_inf = 10, ||inv(A)||_inf = 4.
     let ab = pivoted_2x2_ab();
     let s = dgbsvx_fact_n(b'T', 2, 1, 1, &ab, 3, &[9.0, 14.0]).unwrap();
-    assert_eq!(s.x, [1.0, 2.0]);
+    assert_eq!(s.x.as_deref().unwrap(), [1.0, 2.0]);
     assert_eq!(s.rcond, (1.0 / 4.0) / 10.0);
     assert_eq!(s.info, 0);
 }
@@ -921,31 +919,35 @@ fn dgbsvx_fact_n_reports_info_n_plus_1_when_rcond_is_below_eps() {
     let s = dgbsvx_fact_n(b'N', 2, 0, 0, &ab, 1, &[1.0, 1.0e-17]).unwrap();
     assert!(s.rcond < dlamch::EPS, "{}", s.rcond);
     assert_eq!(s.info, 3);
-    assert_eq!(s.x, [1.0, 1.0], "X is computed even when INFO = N + 1");
+    assert_eq!(
+        s.x.as_deref().unwrap(),
+        [1.0, 1.0],
+        "X is computed even when INFO = N + 1"
+    );
 }
 
 #[test]
-fn dgbsvx_fact_n_exactly_singular_matrix_is_an_error() {
-    // A = [[1,2],[2,4]]: the second pivot is exactly zero (INFO = 2).
+fn dgbsvx_fact_n_exactly_singular_matrix_returns_info_j_and_no_x() {
+    // A = [[1,2],[2,4]]: the second pivot is exactly zero. DGBSVX returns
+    // INFO = 2, RCOND = 0 and leaves X unset (dgbsvx.f:546-567).
     let ab = band(
         3,
         2,
         0.0,
         &[(2, 1, 1.0), (3, 1, 2.0), (1, 2, 2.0), (2, 2, 4.0)],
     );
-    assert_eq!(
-        dgbsvx_fact_n(b'N', 2, 1, 1, &ab, 3, &[1.0, 1.0]),
-        Err(MtxError::SingularMatrix(1))
-    );
+    let s = dgbsvx_fact_n(b'N', 2, 1, 1, &ab, 3, &[1.0, 1.0]).unwrap();
+    assert_eq!(s.info, 2);
+    assert_eq!(s.rcond.to_bits(), 0);
+    assert!(s.x.is_none());
 }
 
 #[test]
 fn dgbsvx_fact_n_rejects_bad_shapes() {
     let ab = pivoted_2x2_ab();
-    assert!(matches!(
-        dgbsvx_fact_n(b'N', 0, 1, 1, &ab, 3, &[]),
-        Err(MtxError::InvalidParameter(_))
-    ));
+    // N = 0 is a quick return with RCOND = 1 (dgbsvx.f:542-632).
+    let s0 = dgbsvx_fact_n(b'N', 0, 1, 1, &ab, 3, &[]).unwrap();
+    assert_eq!((s0.info, s0.rcond), (0, 1.0));
     assert!(matches!(
         dgbsvx_fact_n(b'N', 2, 1, 1, &ab, 2, &[1.0, 1.0]),
         Err(MtxError::InvalidParameter(_))
@@ -975,6 +977,7 @@ fn tridiagonal_blocks() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 
 #[test]
 fn block_wrapper_returns_ierr_zero_and_the_solution_for_a_good_system() {
+    crate::enter_dump_dir();
     let (l, d, u) = tridiagonal_blocks();
     // x = [1,2,3]: b = [4+2, 2+10+3, 6+18] = [6,15,24].
     let s =
@@ -988,6 +991,7 @@ fn block_wrapper_returns_ierr_zero_and_the_solution_for_a_good_system() {
 
 #[test]
 fn block_wrapper_sets_ierr_n_plus_1_when_rcond_is_below_1e_minus_10() {
+    crate::enter_dump_dir();
     // A = [[1,1],[1,1+1e-12]] (nvar = 1, nz = 2): nonsingular but
     // rcond is about 1e-13 < 1d-10 (DGBSVX_wrapper.f90:252-276): ierr = N + 1 = 3
     // and x is still returned.
@@ -1002,22 +1006,25 @@ fn block_wrapper_sets_ierr_n_plus_1_when_rcond_is_below_1e_minus_10() {
 }
 
 #[test]
-fn block_wrapper_exactly_singular_system_is_an_error_not_an_unset_x() {
-    // A = [[1,1],[1,1]]: DGBTRF finds a zero pivot; upstream leaves x_flat
-    // unset (DGBSVX_wrapper.f90:287), here an explicit error.
+fn block_wrapper_exactly_singular_system_returns_quiet_nan_from_snan_x() {
+    crate::enter_dump_dir();
+    // A = [[1,1],[1,1]]: DGBTRF finds a zero pivot and DGBSVX leaves
+    // x_flat at its -finit-real=snan fill; x = x_flat / left_pc is the
+    // quietened NaN and ierr = N + 1 (DGBSVX_wrapper.f90:252-290).
     let l = vec![0.0, 1.0];
     let d = vec![1.0, 1.0];
     let u = vec![1.0, 0.0];
-    assert!(matches!(
-        dgbsvx_block_tridiagonal(1, 2, &l, &d, &u, &[1.0, 1.0]),
-        Err(MtxError::SingularMatrix(_))
-    ));
+    let s = dgbsvx_block_tridiagonal(1, 2, &l, &d, &u, &[1.0, 1.0]).unwrap();
+    assert_eq!(s.ierr, 3);
+    assert_eq!(s.rcond.to_bits(), 0);
+    assert!(s.x.iter().all(|v| v.to_bits() == 0x7FFC_0000_0000_0000));
 }
 
 // ------------------------------------------------- DGBSVX banded wrapper #695
 
 #[test]
 fn banded_wrapper_with_kl_at_least_two_returns_the_695_error() {
+    crate::enter_dump_dir();
     // bands for n = 4, ku = 1, kl = 2 (shape (ku+kl+1, n) = 4 x 4).
     let bands = [1.0_f64; 16];
     for kl in [2_usize, 3] {
@@ -1041,6 +1048,7 @@ fn banded_wrapper_with_kl_at_least_two_returns_the_695_error() {
 
 #[test]
 fn banded_wrapper_with_kl_one_matches_a_direct_solve() {
+    crate::enter_dump_dir();
     // Tridiagonal [[4,-1,0],[-1,5,-1],[0,-1,6]] (ku = kl = 1), n = 3, bands
     // are upper / diagonal / lower rows aligned on the column index.
     let bands = [
@@ -1195,7 +1203,12 @@ fn blocked_case(kl: usize, ku: usize, swaps: &[(usize, usize)]) {
     }
     for (tr, b) in [(b'N', &bn), (b'T', &bt)] {
         let s = dgbsvx_fact_n(tr, n, kl, ku, &abc, ldc, b).unwrap();
-        assert_eq!(s.x, x, "dgbsvx trans={}", tr as char);
+        assert_eq!(
+            s.x.as_deref().unwrap(),
+            x.as_slice(),
+            "dgbsvx trans={}",
+            tr as char
+        );
         assert_eq!(s.berr, 0.0);
         let info = if s.rcond < dlamch::EPS { n + 1 } else { 0 };
         assert_eq!(s.info, info);
@@ -1293,7 +1306,7 @@ fn dgbsvx_transposed_u_step_gives_exact_x_and_hand_ferr() {
         ],
     );
     let s = dgbsvx_fact_n(b'T', 3, 0, 2, &abc, 3, &[1.0, 0.0, 1.0]).unwrap();
-    assert_eq!(s.x, [1.0, -e, e]);
+    assert_eq!(s.x.as_deref().unwrap(), [1.0, -e, e]);
     assert_eq!(s.berr, 0.0);
     assert_eq!(s.ferr, 8.0 * dlamch::EPS);
 }
@@ -1332,7 +1345,7 @@ fn dgbtrs_transposed_l_step_accumulates_the_dgemv_sum_before_subtracting() {
         ],
     );
     let s = dgbsvx_fact_n(b'T', 3, 2, 0, &abc, 3, &[1.0, 2.0, P2M59]).unwrap();
-    assert_eq!(s.x, [0.0, 2.0, P2M59]);
+    assert_eq!(s.x.as_deref().unwrap(), [0.0, 2.0, P2M59]);
     assert_eq!(s.berr, 0.0);
     assert!(s.ferr >= P2M61 && s.ferr < 64.0 * dlamch::EPS, "{}", s.ferr);
 }

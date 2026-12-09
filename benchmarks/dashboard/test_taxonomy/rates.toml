@@ -210,7 +210,6 @@ tolerance = "5e-6"
 routines = [
   "rates/private/ratelib.f90::tfactors",
   "rates/private/raw_rates.f90::set_raw_rates",
-  "rates/private/weaklib_tables.f90::interpolate_weaklib_table",
   "rates/public/rates_lib.f90::eval_tfactors",
   "rates/public/rates_lib.f90::get_raw_rates",
   "rates/public/rates_lib.f90::rates_reaction_id",
@@ -282,6 +281,7 @@ recipe = "benchmarks/fortran_mesa/rates_oracles/Makefile"
 precision = "exact"
 routines = [
   "rates/private/weaklib_tables.f90::do_bicubic_interpolations",
+  "rates/private/weaklib_tables.f90::interpolate_weaklib_table",
   "rates/private/weaklib_tables.f90::setup_for_bicubic_interpolations",
   "rates/private/weaklib_tables.f90::setup_weaklib_table",
 ]

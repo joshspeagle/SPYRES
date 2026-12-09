@@ -39,7 +39,7 @@ BUILD_DIR ?= build
 BIN := $(BUILD_DIR)/gen_mtx_r2_oracles
 OUT ?= mesa_26_4_1_mtx_r2_oracles.tsv
 OUT_ABS := $(abspath $(OUT))
-OBJS := $(BUILD_DIR)/mtx_solve_inc_mod.o $(BUILD_DIR)/mtx_r2_io.o $(BUILD_DIR)/mtx_r2_cases_a.o $(BUILD_DIR)/mtx_r2_cases_b.o
+OBJS := $(BUILD_DIR)/mtx_solve_inc_mod.o $(BUILD_DIR)/mtx_r2_io.o $(BUILD_DIR)/mtx_r2_cases_a.o $(BUILD_DIR)/mtx_r2_cases_b.o $(BUILD_DIR)/mtx_r2_cases_c.o
 
 .PHONY: all generate clean
 
@@ -58,6 +58,10 @@ $(BUILD_DIR)/mtx_r2_cases_a.o: mtx_r2_cases_a.f90 $(BUILD_DIR)/mtx_r2_io.o
 	$(FC) $(FFLAGS) $(MESA_INCS) -I$(BUILD_DIR) -J$(BUILD_DIR) -c $< -o $@
 
 $(BUILD_DIR)/mtx_r2_cases_b.o: mtx_r2_cases_b.f90 $(BUILD_DIR)/mtx_r2_io.o $(BUILD_DIR)/mtx_r2_cases_a.o $(BUILD_DIR)/mtx_solve_inc_mod.o
+	@mkdir -p $(BUILD_DIR)
+	$(FC) $(FFLAGS) $(MESA_INCS) -I$(BUILD_DIR) -J$(BUILD_DIR) -c $< -o $@
+
+$(BUILD_DIR)/mtx_r2_cases_c.o: mtx_r2_cases_c.f90 $(BUILD_DIR)/mtx_r2_io.o $(BUILD_DIR)/mtx_r2_cases_a.o $(BUILD_DIR)/mtx_solve_inc_mod.o
 	@mkdir -p $(BUILD_DIR)
 	$(FC) $(FFLAGS) $(MESA_INCS) -I$(BUILD_DIR) -J$(BUILD_DIR) -c $< -o $@
 

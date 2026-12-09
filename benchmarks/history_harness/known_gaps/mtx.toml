@@ -1,0 +1,10 @@
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-mtx"
+file = "crates/spyres-mtx/tests/mtx/mtx_r2_oracle.rs"
+test_name = "bcyclic_zero_pivot_nan_sign_matches_mesa_26_4_1"
+issue = "#1621"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "Oracle row bcyclic_solve bcf_3 (zero pivot) yields 0xFFF8000000000000 where MESA 26.4.1 writes 0x7FF8000000000000; MESA's operand order at the NaN-creating operation in bcyclic/my_lapack95 is not yet reproduced."
+

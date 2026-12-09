@@ -334,7 +334,18 @@ impl Scalar for f64 {
         let mut ipiv = vec![0usize; n];
         let mut x = vec![0.0_f64; n * nrhs];
         let o = lu::dgesvx(
-            b'E', b'N', n, nrhs, &mut a_, &mut af, &mut ipiv, &mut b_, &mut x,
+            b'E',
+            b'N',
+            n,
+            nrhs,
+            &mut a_,
+            &mut af,
+            &mut ipiv,
+            b'N',
+            &[],
+            &[],
+            &mut b_,
+            &mut x,
         )?;
         if o.info != 0 {
             return Err(GyreError::LapackInfo {
