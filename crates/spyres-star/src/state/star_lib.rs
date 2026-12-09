@@ -64,40 +64,89 @@ pub fn star_normalize_dqs(model: &mut StarModel) -> Result<(), StarError> {
     model.normalize_dqs()
 }
 
-/// `star_set_qs` (`star/public/star_lib.f90:2370-2381`).
-pub fn star_set_qs(model: &mut StarModel) {
-    model.set_qs();
-}
-
-/// `star_set_m_and_dm` (`star/public/star_lib.f90:2384-2393`).
-pub fn star_set_m_and_dm(model: &mut StarModel) {
-    model.set_m_and_dm();
-}
-
-/// `star_set_dm_bar` (`star/public/star_lib.f90:2396-2405`).
-pub fn star_set_dm_bar(model: &mut StarModel) {
-    model.set_dm_bar();
-}
-
-/// `change_to_xa_for_accretion` (`star/public/star_lib.f90:1038-1044`,
-/// `do_change_to_xa_for_accretion` in `star/private/adjust_xyz.f90:950-987`)
-/// for the 0-based cells `k_lo..=k_hi`.
+/// `star_set_qs(id, s% nz, s% q, s% dq, ierr)`
+/// (`star/public/star_lib.f90:2370-2381`, `set_qs` in
+/// `star/private/star_utils.f90:712-752`) on the model's own `q` and `dq`.
 ///
 /// # Errors
-/// Returns [`StarError`] from `get_xa_for_accretion`.
+/// As [`crate::state::star_utils_mesh::set_qs`].
+pub fn star_set_qs(model: &mut StarModel) -> Result<(), StarError> {
+    let nz = model.nz;
+    let mut q = std::mem::take(&mut model.q);
+    let mut dq = std::mem::take(&mut model.dq);
+    let res = crate::state::star_utils_mesh::set_qs(model, nz, &mut q, &mut dq);
+    model.q = q;
+    model.dq = dq;
+    res
+}
+
+/// `star_set_m_and_dm` (`star/public/star_lib.f90:2384-2393`, `set_m_and_dm`
+/// in `star/private/star_utils.f90:635-648`).
+pub fn star_set_m_and_dm(model: &mut StarModel) {
+    crate::state::star_utils_mesh::set_m_and_dm(model);
+}
+
+/// `star_set_dm_bar` (`star/public/star_lib.f90:2396-2405`):
+/// `set_dm_bar(s, s% nz, s% dm, s% dm_bar)`.
+///
+/// # Errors
+/// As [`crate::state::star_utils_mesh::set_dm_bar`].
+pub fn star_set_dm_bar(model: &mut StarModel) -> Result<(), StarError> {
+    let nz = model.nz;
+    let mut dm_bar = std::mem::take(&mut model.dm_bar);
+    let res =
+        crate::state::star_utils_mesh::set_dm_bar(model, nz, &model.dm, &mut dm_bar);
+    model.dm_bar = dm_bar;
+    res
+}
+
+/// `star_set_xqs(nz, xq, dq, ierr)` (`star/public/star_lib.f90:2048-2055`).
+///
+/// # Errors
+/// As [`crate::state::star_utils_mesh::set_xqs`].
+pub fn star_set_xqs(
+    nz: usize,
+    xq: &mut [f64],
+    dq: &mut [f64],
+) -> Result<(), StarError> {
+    crate::state::star_utils_mesh::set_xqs(nz, xq, dq)
+}
+
+/// `change_to_xa_for_accretion(id, nzlo, nzhi, ierr)`
+/// (`star/public/star_lib.f90:1038-1044`, `do_change_to_xa_for_accretion`
+/// in `star/private/adjust_xyz.f90:950-988`) with upstream's 1-based
+/// `nzlo_in`, `nzhi_in`: `nzlo < 1` becomes 1 and `nzhi < 1` becomes `nz`;
+/// cells `nzlo..min(nz,nzhi)` get the accretion composition (the surface
+/// composition when `accrete_same_as_surface`).
+///
+/// # Errors
+/// Returns [`StarError`] from `get_xa_for_accretion`, after setting
+/// `retry_message` as upstream does (`adjust_xyz.f90:974-979`).
 pub fn change_to_xa_for_accretion(
     model: &mut StarModel,
-    k_lo: usize,
-    k_hi: usize,
+    nzlo_in: i64,
+    nzhi_in: i64,
 ) -> Result<(), StarError> {
-    let xa = crate::mesh::accretion_xa::get_xa_for_accretion(model)?;
-    if model.nz == 0 {
-        model.aux.need_to_setvars = true;
-        return Ok(());
-    }
-    let hi = k_hi.min(model.nz - 1);
-    for k in k_lo..=hi {
-        model.cell_xa_mut(k).copy_from_slice(&xa);
+    let nz = i64::try_from(model.nz).unwrap_or(i64::MAX);
+    let nzlo = if nzlo_in < 1 { 1 } else { nzlo_in };
+    let nzhi = if nzhi_in < 1 { nz } else { nzhi_in };
+    // `get_xa_for_accretion` returns the surface row when
+    // `accrete_same_as_surface` (`adjust_xyz.f90:968-972`).
+    let xa = match crate::mesh::accretion_xa::get_xa_for_accretion(model) {
+        Ok(xa) => xa,
+        Err(e) => {
+            model.retry_message = String::from(
+                "get_xa_for_accretion failed in change_to_xa_for_accretion",
+            );
+            return Err(e);
+        }
+    };
+    let hi = nz.min(nzhi);
+    let mut k = nzlo;
+    while k <= hi {
+        let k0 = usize::try_from(k - 1).unwrap_or(usize::MAX);
+        model.cell_xa_mut(k0).copy_from_slice(&xa);
+        k += 1;
     }
     model.aux.need_to_setvars = true;
     Ok(())
@@ -347,5 +396,262 @@ pub fn star_relax_uniform_omega(
         num_steps_to_relax_rotation,
         relax_omega_max_yrs_dt,
         extras,
+    )
+}
+
+/// Cells `1..nz` of upstream's whole-star calls as a 0-based inclusive
+/// range; `nz = 0` gives the empty range `(1, 0)`.
+fn whole_star(model: &StarModel) -> (usize, usize) {
+    if model.nz == 0 {
+        (1, 0)
+    } else {
+        (0, model.nz - 1)
+    }
+}
+
+/// `s% net_iso(iso)` for chem id `iso`: the 0-based species index, or `None`
+/// when the species is not in the net (`net_iso = 0`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] for a chem id outside `net_iso`
+/// (a read past the array upstream, `#169`).
+fn net_iso_of(model: &StarModel, iso: usize) -> Result<Option<usize>, StarError> {
+    model.net_iso.get(iso).copied().ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "net_iso({iso}) is outside net_iso (len {}); upstream reads \
+             past the array (#169)",
+            model.net_iso.len()
+        ))
+    })
+}
+
+/// `get_current_y` (`star/public/star_lib.f90:1812-1823`): the
+/// mass-weighted helium mass fraction of the whole star.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::eval_current_y`].
+pub fn get_current_y(model: &StarModel) -> Result<f64, StarError> {
+    let (lo, hi) = whole_star(model);
+    crate::init::relax_comp::eval_current_y(model, lo, hi)
+}
+
+/// `get_current_y_in_section` (`star/public/star_lib.f90:1826-1838`) for
+/// the 0-based cells `nzlo..=nzhi`.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::eval_current_y`].
+pub fn get_current_y_in_section(
+    model: &StarModel,
+    nzlo: usize,
+    nzhi: usize,
+) -> Result<f64, StarError> {
+    crate::init::relax_comp::eval_current_y(model, nzlo, nzhi)
+}
+
+/// `get_current_y_at_point` (`star/public/star_lib.f90:1841-1853`) at the
+/// 0-based cell `k`.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::eval_current_y`].
+pub fn get_current_y_at_point(
+    model: &StarModel,
+    k: usize,
+) -> Result<f64, StarError> {
+    crate::init::relax_comp::eval_current_y(model, k, k)
+}
+
+/// `get_current_z` (`star/public/star_lib.f90:1856-1867`): the mass-weighted
+/// metal mass fraction of the whole star.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::eval_current_z`].
+pub fn get_current_z(model: &StarModel) -> Result<f64, StarError> {
+    let (lo, hi) = whole_star(model);
+    crate::init::relax_comp::eval_current_z(model, lo, hi)
+}
+
+/// `get_current_z_in_section` (`star/public/star_lib.f90:1870-1882`) for
+/// the 0-based cells `nzlo..=nzhi`.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::eval_current_z`].
+pub fn get_current_z_in_section(
+    model: &StarModel,
+    nzlo: usize,
+    nzhi: usize,
+) -> Result<f64, StarError> {
+    crate::init::relax_comp::eval_current_z(model, nzlo, nzhi)
+}
+
+/// `get_current_z_at_point` (`star/public/star_lib.f90:1885-1897`) at the
+/// 0-based cell `k`.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::eval_current_z`].
+pub fn get_current_z_at_point(
+    model: &StarModel,
+    k: usize,
+) -> Result<f64, StarError> {
+    crate::init::relax_comp::eval_current_z(model, k, k)
+}
+
+/// `get_current_abundance` (`star/public/star_lib.f90:1900-1914`): the
+/// mass-weighted mass fraction of chem id `iso` over the whole star, `0`
+/// when it is not in the net.
+///
+/// # Errors
+/// As [`current_abundance_in_section`].
+pub fn get_current_abundance(
+    model: &StarModel,
+    iso: usize,
+) -> Result<f64, StarError> {
+    let (lo, hi) = whole_star(model);
+    current_abundance_in_section(model, iso, lo, hi)
+}
+
+/// `current_abundance_in_section` (`star/public/star_lib.f90:1917-1932`)
+/// for chem id `iso` over the 0-based cells `nzlo..=nzhi`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] for a chem id outside `net_iso` and
+/// the errors of [`crate::init::relax_comp::eval_current_abundance`].
+pub fn current_abundance_in_section(
+    model: &StarModel,
+    iso: usize,
+    nzlo: usize,
+    nzhi: usize,
+) -> Result<f64, StarError> {
+    let j = net_iso_of(model, iso)?;
+    crate::init::relax_comp::eval_current_abundance(model, j, nzlo, nzhi)
+}
+
+/// `current_abundance_at_point` (`star/public/star_lib.f90:1935-1943`) for
+/// chem id `iso` at the 0-based cell `k`.
+///
+/// # Errors
+/// As [`current_abundance_in_section`].
+pub fn current_abundance_at_point(
+    model: &StarModel,
+    iso: usize,
+    k: usize,
+) -> Result<f64, StarError> {
+    current_abundance_in_section(model, iso, k, k)
+}
+
+/// `star_set_abundance_ratio` (`star/public/star_lib.f90:1047-1057`):
+/// `set_abundance_ratio` for chem ids `i1`, `i2` over the whole star.
+///
+/// # Errors
+/// As [`set_abundance_ratio_in_section`].
+pub fn star_set_abundance_ratio(
+    model: &mut StarModel,
+    i1: usize,
+    i2: usize,
+    ratio: f64,
+) -> Result<(), StarError> {
+    let (lo, hi) = whole_star(model);
+    set_abundance_ratio_in_section(model, i1, i2, ratio, lo, hi)
+}
+
+/// `set_abundance_ratio_in_section` (`star/public/star_lib.f90:1060-1068`,
+/// `set_abundance_ratio` in `star/private/adjust_xyz.f90:684-713`) for chem
+/// ids `i1`, `i2` over the 0-based cells `nzlo..=nzhi`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] for a chem id outside `net_iso` and
+/// the errors of [`crate::init::relax_comp::set_abundance_ratio`].
+pub fn set_abundance_ratio_in_section(
+    model: &mut StarModel,
+    i1: usize,
+    i2: usize,
+    ratio: f64,
+    nzlo: usize,
+    nzhi: usize,
+) -> Result<(), StarError> {
+    let j1 = net_iso_of(model, i1)?;
+    let j2 = net_iso_of(model, i2)?;
+    crate::init::relax_comp::set_abundance_ratio(
+        model, j1, j2, ratio, nzlo, nzhi,
+    )
+}
+
+/// `star_set_y` (`star/public/star_lib.f90:1079-1090`): `set_y` over the
+/// whole star.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::set_y`].
+pub fn star_set_y(model: &mut StarModel, y: f64) -> Result<(), StarError> {
+    let (lo, hi) = whole_star(model);
+    crate::init::relax_comp::set_y(model, y, lo, hi)
+}
+
+/// `set_y_in_section` (`star/public/star_lib.f90:1093-1104`) for the 0-based
+/// cells `nzlo..=nzhi`.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::set_y`].
+pub fn set_y_in_section(
+    model: &mut StarModel,
+    y: f64,
+    nzlo: usize,
+    nzhi: usize,
+) -> Result<(), StarError> {
+    crate::init::relax_comp::set_y(model, y, nzlo, nzhi)
+}
+
+/// `star_set_z` (`star/public/star_lib.f90:1107-1119`): `set_z` over the
+/// whole star.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::set_z`].
+pub fn star_set_z(model: &mut StarModel, new_z: f64) -> Result<(), StarError> {
+    let (lo, hi) = whole_star(model);
+    crate::init::relax_comp::set_z(model, new_z, lo, hi)
+}
+
+/// `set_z_in_section` (`star/public/star_lib.f90:1122-1136`) for the 0-based
+/// cells `nzlo..=nzhi`.
+///
+/// # Errors
+/// As [`crate::init::relax_comp::set_z`].
+pub fn set_z_in_section(
+    model: &mut StarModel,
+    new_z: f64,
+    nzlo: usize,
+    nzhi: usize,
+) -> Result<(), StarError> {
+    crate::init::relax_comp::set_z(model, new_z, nzlo, nzhi)
+}
+
+/// `star_xa_for_standard_metals(s, species, chem_id, net_iso, h1, h2, he3,
+/// he4, which_zfracs, dump_missing_metals_into_heaviest, xa, ierr)`
+/// (`star/public/star_lib.f90:1960-1974`, `get_xa_for_standard_metals` in
+/// `star/private/adjust_xyz.f90:991-1093`): the mass fractions (`len =
+/// chem_id.len()`) for the given hydrogen and helium and the metal mixture
+/// `which_zfracs`, with the custom `z_fraction_*` controls of `model`. The
+/// net index of each species is its position in `chem_id`.
+///
+/// # Errors
+/// As `get_xa_for_standard_metals` (`ierr = -1` outcomes).
+#[allow(clippy::too_many_arguments)]
+pub fn star_xa_for_standard_metals(
+    model: &StarModel,
+    chem_id: &[usize],
+    h1: f64,
+    h2: f64,
+    he3: f64,
+    he4: f64,
+    which_zfracs: i32,
+    dump_missing_metals_into_heaviest: bool,
+) -> Result<Vec<f64>, StarError> {
+    crate::mesh::accretion_xa::standard_metals_xa(
+        chem_id,
+        &model.controls.mix_wind,
+        h1,
+        h2,
+        he3,
+        he4,
+        which_zfracs,
+        dump_missing_metals_into_heaviest,
     )
 }

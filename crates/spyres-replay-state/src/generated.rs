@@ -1048,6 +1048,20 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_mlt_corr_to_tdc) },
     },
     FieldMap {
+        mesa: "include_mlt_in_velocity_time_centering",
+        rust: "controls.include_mlt_in_velocity_time_centering",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_mlt_in_velocity_time_centering, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_mlt_in_velocity_time_centering) },
+    },
+    FieldMap {
+        mesa: "include_mlt_Pturb_in_thermodynamic_gradients",
+        rust: "controls.include_mlt_pturb_in_thermodynamic_gradients",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.include_mlt_pturb_in_thermodynamic_gradients, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.include_mlt_pturb_in_thermodynamic_gradients) },
+    },
+    FieldMap {
         mesa: "include_P_in_velocity_time_centering",
         rust: "controls.include_p_in_velocity_time_centering",
         how: "name",
@@ -1242,6 +1256,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_cell(&mut m.m_grav[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_cell(&m.m_grav[..], k) },
+    },
+    FieldMap {
+        mesa: "m_grav_start",
+        rust: "aux.m_grav_start",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.m_grav_start[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.m_grav_start[..], k) },
     },
     FieldMap {
         mesa: "make_gradr_sticky_in_solver_iters",
@@ -2098,6 +2119,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_pvsc_art_visc) },
     },
     FieldMap {
+        mesa: "use_rsp_form_of_scale_height",
+        rust: "controls.use_rsp_form_of_scale_height",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_rsp_form_of_scale_height, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_rsp_form_of_scale_height) },
+    },
+    FieldMap {
         mesa: "use_RSP_L_eqn_outer_BC",
         rust: "controls.use_rsp_l_eqn_outer_bc",
         how: "name",
@@ -2159,6 +2187,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         how: "name",
         set: |m, k, v| { let _ = k; set_cell(&mut m.v_start[..], k, v) },
         get: |m, k, n| { let _ = (k, n); get_cell(&m.v_start[..], k) },
+    },
+    FieldMap {
+        mesa: "vc",
+        rust: "aux.vc",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_cell(&mut m.aux.vc[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_cell(&m.aux.vc[..], k) },
     },
     FieldMap {
         mesa: "velocity_logT_lower_bound",
@@ -2318,10 +2353,7 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("i_w", "no Rust field of this name"),
     ("i_w_div_wc", "no Rust field of this name"),
     ("id", "star handle id"),
-    ("include_mlt_in_velocity_time_centering", "no Rust field of this name"),
-    ("include_mlt_Pturb_in_thermodynamic_gradients", "no Rust field of this name"),
     ("lblk", "no Rust field of this name"),
-    ("m_grav_start", "no Rust field of this name"),
     ("mass_correction_start", "no Rust field of this name"),
     ("mlt_Gamma_ad", "no Rust field of this name"),
     ("MLT_option", "no Rust field of this name"),
@@ -2358,10 +2390,8 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("Uq", "no Rust field of this name"),
     ("use_other_mlt_results", "no Rust field of this name"),
     ("use_other_pressure", "no Rust field of this name"),
-    ("use_rsp_form_of_scale_height", "no Rust field of this name"),
     ("v_drag", "no Rust field of this name"),
     ("v_drag_factor", "no Rust field of this name"),
-    ("vc", "no Rust field of this name"),
     ("w", "no Rust field of this name"),
     ("x_scale", "no Rust field of this name"),
     ("xh_old", "no Rust field of this name"),
@@ -2485,6 +2515,7 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.latent_ddlnrho_start.fill(POISON);
     m.aux.latent_ddlnt.fill(POISON);
     m.aux.latent_ddlnt_start.fill(POISON);
+    m.aux.m_grav_start.fill(POISON);
     m.aux.mass_correction.fill(POISON);
     m.aux.mesh_adjust_eturb_conservation = POISON;
     m.aux.mesh_adjust_ie_conservation = POISON;
@@ -2739,6 +2770,7 @@ pub fn poison_all(m: &mut StarModel) {
         x.d1.fill(POISON);
     }
     m.aux.v_rad.fill(POISON);
+    m.aux.vc.fill(POISON);
     m.aux.w_div_wc.fill(POISON);
     m.aux.xa_removed.fill(POISON);
     m.brunt_b.fill(POISON);
@@ -4065,6 +4097,7 @@ pub fn visit_reals(
     f("aux.latent_ddlnrho_start", &m.aux.latent_ddlnrho_start);
     f("aux.latent_ddlnt", &m.aux.latent_ddlnt);
     f("aux.latent_ddlnt_start", &m.aux.latent_ddlnt_start);
+    f("aux.m_grav_start", &m.aux.m_grav_start);
     f("aux.mass_correction", &m.aux.mass_correction);
     f(
         "aux.mesh_adjust_eturb_conservation",
@@ -4608,6 +4641,7 @@ pub fn visit_reals(
         f_ad("aux.uq_ad", i, x.val, &x.d1);
     }
     f("aux.v_rad", &m.aux.v_rad);
+    f("aux.vc", &m.aux.vc);
     f("aux.w_div_wc", &m.aux.w_div_wc);
     f("aux.xa_removed", &m.aux.xa_removed);
     f("brunt_b", &m.brunt_b);
@@ -8899,6 +8933,7 @@ pub fn visit_reals_mut(
     );
     f("aux.latent_ddlnt", &mut m.aux.latent_ddlnt[..]);
     f("aux.latent_ddlnt_start", &mut m.aux.latent_ddlnt_start[..]);
+    f("aux.m_grav_start", &mut m.aux.m_grav_start[..]);
     f("aux.mass_correction", &mut m.aux.mass_correction[..]);
     f(
         "aux.mesh_adjust_eturb_conservation",
@@ -9509,6 +9544,7 @@ pub fn visit_reals_mut(
         f_ad("aux.uq_ad", x);
     }
     f("aux.v_rad", &mut m.aux.v_rad[..]);
+    f("aux.vc", &mut m.aux.vc[..]);
     f("aux.w_div_wc", &mut m.aux.w_div_wc[..]);
     f("aux.xa_removed", &mut m.aux.xa_removed[..]);
     f("brunt_b", &mut m.brunt_b[..]);

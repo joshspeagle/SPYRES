@@ -208,10 +208,8 @@ fn test_center_value_and_avg_x_reject_mismatches_and_unknown_nuclide() {
         center_value_by(&model, 1, |k| k as f64),
         Err(StarError::InvalidInput(_))
     ));
-    assert!(matches!(
-        center_value_by(&model, 3, |k| k as f64),
-        Err(StarError::InvalidInput(_))
-    ));
+    // A longer array is read only over `nz` cells, as upstream's `p(:)`.
+    assert!(center_value_by(&model, 3, |k| k as f64).is_ok());
     assert!(matches!(
         center_value(&model, &[1.0]),
         Err(StarError::InvalidInput(_))

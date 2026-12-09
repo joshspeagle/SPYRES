@@ -1612,13 +1612,16 @@ pub fn eval_dxdt_mix(model: &StarModel) -> Vec<f64> {
 /// $L_{\mathrm{rad},k} / L_{\mathrm{Edd},k}$ at face `k`
 /// (`get_Lrad_div_Ledd` in `star/private/star_utils.f90:2118-2137`).
 ///
-/// Returns `0.0` if `k >= model.nz`, `model.nz < 2` (index safety; upstream
-/// reads out of bounds there) or `model.cgrav[k] <= 0.0`
+/// Returns `0.0` if `model.cgrav[k] <= 0.0`
 /// (`star/private/star_utils.f90:2123-2126`). A vanishing `dm_bar`, `cgrav` or `m_grav`
 /// at the shifted face gives the same non-finite quotient as upstream.
+///
+/// # Panics
+/// When face `k` (or face 2 for the surface) is outside the arrays, where
+/// upstream reads past them.
 #[must_use]
 pub fn eval_lrad_div_ledd(model: &StarModel, k: usize) -> f64 {
-    if k >= model.nz || model.nz < 2 || model.cgrav[k] <= 0.0 {
+    if model.cgrav[k] <= 0.0 {
         return 0.0;
     }
     let j = if k == 0 { 1 } else { k };

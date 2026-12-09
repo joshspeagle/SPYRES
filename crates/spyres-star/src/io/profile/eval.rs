@@ -2750,20 +2750,20 @@ pub(crate) fn eval_profile_scalar_with_extras(
                 .unwrap_or(0.0),
         ),
         "tau_conv" => MesaCellValue::Float(
-            crate::io::report::eval_conv_time_scale_zone(model, k + 1),
+            crate::io::report::eval_conv_time_scale_zone(model, k),
         ),
         "dt_div_tau_conv" => MesaCellValue::Float(
             model.dt
                 / f_max_mesa(
                     1.0e-20,
-                    crate::io::report::eval_conv_time_scale_zone(model, k + 1),
+                    crate::io::report::eval_conv_time_scale_zone(model, k),
                 ),
         ),
         "log_dt_div_tau_conv" => MesaCellValue::Float(safe_log10(
             model.dt
                 / f_max_mesa(
                     1.0e-20,
-                    crate::io::report::eval_conv_time_scale_zone(model, k + 1),
+                    crate::io::report::eval_conv_time_scale_zone(model, k),
                 ),
         )),
         "tau_qhse" => MesaCellValue::Float(qhse_time_scale(model, k)),

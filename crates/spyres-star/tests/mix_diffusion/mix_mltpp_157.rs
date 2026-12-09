@@ -123,7 +123,6 @@ fn configure_beta_lambda(
 #[test]
 fn test_eval_lrad_div_ledd_exact_edge_and_formula() {
     let mut model = make_mltpp_model(4, &["h1", "he4"]);
-    assert_eq!(eval_lrad_div_ledd(&model, 4).to_bits(), 0.0_f64.to_bits());
 
     // Face k = 0 uses shifted index j = 1 (`star_utils.f90:2127-2128`).
     let f0 = eval_lrad_div_ledd(&model, 0);
@@ -149,9 +148,13 @@ fn test_eval_lrad_div_ledd_exact_edge_and_formula() {
     model.cgrav[2] = -1.0;
     assert_eq!(eval_lrad_div_ledd(&model, 2).to_bits(), 0.0_f64.to_bits());
 
-    // nz < 2 returns 0.0 cleanly without out-of-bounds indexing.
+    // With nz = 1 the surface face reads face 2, past the arrays
+    // (`star_utils.f90:2127-2131`): a panic, not a value.
     let single = make_mltpp_model(1, &["h1"]);
-    assert_eq!(eval_lrad_div_ledd(&single, 0).to_bits(), 0.0_f64.to_bits());
+    let stops = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        eval_lrad_div_ledd(&single, 0)
+    }));
+    assert!(stops.is_err());
 }
 
 #[test]

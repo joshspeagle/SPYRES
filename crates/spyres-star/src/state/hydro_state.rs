@@ -265,6 +265,15 @@ pub struct HydroAuxState {
     /// (`star/private/hydro_vars.f90:744`). Length `nz`.
     #[serde(default)]
     pub r_start: Vec<f64>,
+    /// Start-of-step gravitational mass $m_{\mathrm{grav,start},k}$ in g
+    /// (`m_grav_start`), set from `m_grav` in `save_start_values`
+    /// (`star/private/struct_burn_mix.f90:329`). Length `nz`.
+    #[serde(default)]
+    pub m_grav_start: Vec<f64>,
+    /// Face velocity of the work term `vc` in cm s^-1, set by `set_rv_info`
+    /// (`star/private/star_utils.f90:2972-2985`). Length `nz`.
+    #[serde(default)]
+    pub vc: Vec<f64>,
     /// Start-of-step volumetric cell mid-radius $r_{\mathrm{mid,start},k}$ in cm
     /// (`rmid_start`), reset to `-1.0e99` in `reset_starting_vectors`
     /// (`star/private/star_utils.f90:1570`) and latched when
@@ -703,6 +712,8 @@ impl HydroAuxState {
             dxh_u: vec![0.0; nz],
             dxh_alpha_rti: vec![0.0; nz],
             rho_start: vec![-1.0e99; nz],
+            m_grav_start: vec![0.0; nz],
+            vc: vec![0.0; nz],
             r_start: vec![-1.0e99; nz],
             rmid_start: vec![-1.0e99; nz],
             dudt_rti: vec![0.0; nz],
@@ -913,6 +924,8 @@ impl HydroAuxState {
         self.p_face_start.resize(nz, -1.0);
         self.rho_start.resize(nz, -1.0e99);
         self.r_start.resize(nz, -1.0e99);
+        self.m_grav_start.resize(nz, 0.0);
+        self.vc.resize(nz, 0.0);
         self.rmid_start.resize(nz, -1.0e99);
         self.pvsc_start.resize(nz, PVSC_START_UNSET);
         for v in [

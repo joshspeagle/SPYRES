@@ -32,11 +32,11 @@ pub struct NonPositiveRho {
 ///
 /// The loop runs from the centre outward in upstream's order
 /// (`star/private/star_utils.f90:617-630`): `rL` is the previous face
-/// radius, starting at `R_center`, `rR = exp(lnR(k))`,
+/// radius, starting at `R_center`, `rR = exp(xh(i_lnR,k))`,
 /// `dV = four_thirds_pi*(rR*rR*rR - rL*rL*rL)`, and `lnd(k) = log(dm(k)/dV)`.
 ///
 /// Args:
-///     model: Star model whose `ln_r` (`ln(r/cm)`, `len = nz`), `dm` (g,
+///     model: Star model whose `xh` `lnR` slots (`ln(r/cm)`, `nz` cells), `dm` (g,
 ///         `len = nz`) and `r_center` (cm) are read, and whose `lnd`
 ///         (`ln(rho / g cm^-3)`, `len = nz`) and the `lnd` slot of `xh` are
 ///         overwritten.
@@ -55,10 +55,15 @@ pub fn use_xh_to_set_rho_to_dm_div_dv(
     let nz = model.nz;
     let nvar = model.layout.nvar_hydro;
     let i_lnd = model.layout.i_lnd;
+    let i_lnr = model.layout.i_lnr;
+    // `if (i_lnd == 0 .or. i_lnR == 0) return` (`star_utils.f90:614`):
+    // `set_var_info` always numbers `lnd` and `lnR` first
+    // (`star/private/alloc.f90:2313-2315`), so the test never returns.
     let mut r_r = model.r_center;
     for k in (0..nz).rev() {
         let r_l = r_r;
-        r_r = spyres_math::exp(model.ln_r[k]);
+        // `rR = get_r_from_xh(s,k)` (`star_utils.f90:619`).
+        r_r = spyres_math::exp(model.xh[k * nvar + i_lnr]);
         let dm = model.dm[k];
         let dv = FOUR_THIRDS_PI * (r_r * r_r * r_r - r_l * r_l * r_l);
         let rho = dm / dv;

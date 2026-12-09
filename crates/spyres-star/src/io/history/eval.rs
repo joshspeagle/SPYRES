@@ -274,29 +274,50 @@ pub(crate) fn eval_min_dr_div_cs(model: &StarModel) -> (f64, i64) {
     (min_dr_div_cs, min_k_1based)
 }
 
+/// `eval_min_cell_collapse_time(s, 2, nz, min_k, ierr)` as the history
+/// columns call it (`star/private/history.f90:2407-2409`).
 pub(crate) fn eval_min_cell_collapse_time(model: &StarModel) -> f64 {
-    if !model.controls.v_flag || model.nz < 2 {
-        return 1.0e99;
-    }
+    eval_min_cell_collapse_time_range(model, 2, model.nz).0
+}
+
+/// `eval_min_cell_collapse_time(s, k_lo, k_hi, min_collapse_k, ierr)`
+/// (`star/private/star_utils.f90:1799-1835`) over the 1-based cells
+/// `k_hi` down to `k_lo`: the shortest time for a cell to collapse,
+/// `(r00 - rp1)/(vp1 - v00)`, and its 1-based cell (`-1` when none). Returns
+/// `(1d99, -1)` without `v_flag` and `(-1, -1)` at the first cell whose
+/// radius is not above the one below it (upstream's early return before its
+/// unreachable `mesa_error`).
+pub fn eval_min_cell_collapse_time_range(
+    model: &StarModel,
+    k_lo: usize,
+    k_hi: usize,
+) -> (f64, i64) {
     let mut rp1 = model.r_center;
     let mut vp1 = model.v_center;
-    let mut best = 1.0e99;
-    for k in (1..model.nz).rev() {
-        let r00 = model.r[k];
-        let v00 = model.v[k];
+    let mut min_collapse_time = 1.0e99;
+    let mut min_collapse_k: i64 = -1;
+    if !model.controls.v_flag {
+        return (min_collapse_time, min_collapse_k);
+    }
+    let mut k = k_hi;
+    while k >= k_lo && k >= 1 {
+        let v00 = model.v[k - 1];
+        let r00 = model.r[k - 1];
         if r00 <= rp1 {
-            return -1.0;
+            return (-1.0, -1);
         }
         if vp1 > v00 {
-            let t = (r00 - rp1) / (vp1 - v00);
-            if t < best {
-                best = t;
+            let time = (r00 - rp1) / (vp1 - v00);
+            if time < min_collapse_time {
+                min_collapse_time = time;
+                min_collapse_k = i64::try_from(k).unwrap_or(i64::MAX);
             }
         }
         rp1 = r00;
         vp1 = v00;
+        k -= 1;
     }
-    best
+    (min_collapse_time, min_collapse_k)
 }
 
 #[allow(clippy::too_many_lines)]

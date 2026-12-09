@@ -215,7 +215,7 @@ fn adjust_xyz_composition_and_mixing_0ulp() {
     model.controls.accretion_he4 = 0.25999;
     model.controls.mix_wind.accretion_zfracs = 3;
 
-    change_to_xa_for_accretion(&mut model, 0, 4)
+    change_to_xa_for_accretion(&mut model, 1, 5)
         .expect("change_to_xa_for_accretion");
     assert_xa_row_0ulp(
         model.cell_xa(0),

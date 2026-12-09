@@ -101,9 +101,9 @@ pub(crate) fn eval_energy_integrals_kernel(
             cell_total += cell1;
             total_turbulent_energy += cell1;
         } else if tdc_turb {
-            let vc_00 = model.mlt_vc.get(k).copied().unwrap_or(0.0);
+            let vc_00 = model.mlt_vc[k];
             let tdc_eturb_cell = if k + 1 < nz {
-                let vc_p1 = model.mlt_vc.get(k + 1).copied().unwrap_or(0.0);
+                let vc_p1 = model.mlt_vc[k + 1];
                 0.75 * (spyres_math::pow2(vc_00) + spyres_math::pow2(vc_p1))
             } else {
                 0.75 * spyres_math::pow2(vc_00)
@@ -114,7 +114,7 @@ pub(crate) fn eval_energy_integrals_kernel(
         }
 
         if model.controls.rsp_flag {
-            cell1 = dm * model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0);
+            cell1 = dm * model.aux.rsp.et_rsp[k];
             cell_total += cell1;
             total_turbulent_energy += cell1;
         }
@@ -805,16 +805,20 @@ pub fn eval_lum_by_category_erg_s(
 ) -> Vec<[f64; spyres_chem::NUM_CATEGORIES]> {
     let nz = model.nz;
     let mut out = vec![[0.0_f64; spyres_chem::NUM_CATEGORIES]; nz];
-    if nz == 0 {
-        return out;
-    }
     let mut running = [0.0_f64; spyres_chem::NUM_CATEGORIES];
     for k in (0..nz).rev() {
         let dm_k = model.dm[k];
-        if let Some(cats) = model.aux.eps_nuc_categories.get(k) {
-            for (c, &val) in cats.iter().enumerate() {
-                running[c] += dm_k * val;
-            }
+        for (c, &val) in model.aux.eps_nuc_categories[k].iter().enumerate() {
+            running[c] += dm_k * val;
+            // `is_bad(L_burn_by_category(j))` stops the run only with
+            // `stop_for_bad_nums` (`star/private/star_utils.f90:4125-4128`).
+            assert!(
+                running[c].is_finite() || !model.controls.stop_for_bad_nums,
+                "mesa_error: set_luminosity_by_category category {} at k = {} \
+                 (star/private/star_utils.f90:4127)",
+                c + 1,
+                k + 1
+            );
         }
         out[k] = running;
     }

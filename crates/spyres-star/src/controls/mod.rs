@@ -546,6 +546,29 @@ pub struct StarControls {
     pub max_logt_for_include_p_and_l_in_velocity_time_centering: f64,
     /// Use $P\,d(1/\rho)/dt$ form of work when time-centering velocity (`use_P_d_1_div_rho_form_of_work_when_time_centering_velocity`).
     pub use_p_d_1_div_rho_form_of_work_when_time_centering_velocity: bool,
+    /// Include the MLT turbulent pressure in the face adiabatic gradient
+    /// (`include_mlt_Pturb_in_thermodynamic_gradients`, `.false.` default,
+    /// `star/defaults/controls_dev.defaults:212`; read by `get_grada_face`,
+    /// `star/private/star_utils.f90:3953`). Not yet accepted from an inlist:
+    /// the live MLT face evaluation does not read it.
+    pub include_mlt_pturb_in_thermodynamic_gradients: bool,
+    /// Time-center `L` in the face radiative gradient
+    /// (`include_mlt_in_velocity_time_centering`, `.false.` default,
+    /// `star/defaults/controls_dev.defaults:224`; read by `get_gradr_face`,
+    /// `star/private/star_utils.f90:3974`). Not yet accepted from an inlist.
+    pub include_mlt_in_velocity_time_centering: bool,
+    /// RSP form of the face pressure scale height
+    /// (`use_rsp_form_of_scale_height`, `.false.` default,
+    /// `star/defaults/controls.defaults:2409`; read by
+    /// `get_scale_height_face` and `get_scale_height_face_val`,
+    /// `star/private/star_utils.f90:4002, 4027`). Not yet accepted from an
+    /// inlist.
+    pub use_rsp_form_of_scale_height: bool,
+    /// Renormalise `dq` inside `set_qs`
+    /// (`do_normalize_dqs_as_part_of_set_qs`, `.false.` default,
+    /// `star/defaults/controls.defaults:8993`; read by `set_qs`,
+    /// `star/private/star_utils.f90:724`). Not yet accepted from an inlist.
+    pub do_normalize_dqs_as_part_of_set_qs: bool,
     /// Minimum temperature (K) for operator-split burning (`op_split_burn_min_T`, `2e9` default).
     pub op_split_burn_min_t: f64,
     /// Relative tolerance for 1-zone operator-split burning (`op_split_burn_eps`, `1e-5` default).

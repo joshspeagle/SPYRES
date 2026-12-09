@@ -12,6 +12,7 @@
 
 use spyres_math::Quad;
 
+use crate::controls::StarError;
 use crate::state::model::StarModel;
 
 /// `qhalf = 0.5d0` assigned to a `real(qp)` variable.
@@ -25,14 +26,42 @@ fn qhalf() -> Quad {
 #[inline]
 fn mbar_qp(model: &StarModel, k: usize) -> Quad {
     if model.controls.use_mass_corrections {
-        Quad::from(model.aux.mass_correction.get(k).copied().unwrap_or(1.0))
+        Quad::from(model.aux.mass_correction[k])
     } else {
         Quad::ONE
     }
 }
 
+/// `Mbar` of `cell_start_specific_PE_qp` (`star_utils.f90:2295-2299`):
+/// `mass_correction_start(k)` when `use_mass_corrections`, otherwise
+/// `1.0_qp`.
+///
+/// MESA `26.4.1` allocates `mass_correction_start`
+/// (`star/private/alloc.f90:641`) and never assigns it. With
+/// `zero_when_allocate` the allocation fills it with zeros
+/// (`alloc.f90:1460, 1468`); otherwise the value is whatever the
+/// allocation left, which has no defined value (`#169`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when `use_mass_corrections` is set
+/// and `zero_when_allocate` is not.
+fn mbar_start_qp(model: &StarModel) -> Result<Quad, StarError> {
+    if !model.controls.use_mass_corrections {
+        return Ok(Quad::ONE);
+    }
+    if model.controls.mix_wind.zero_when_allocate {
+        return Ok(Quad::ZERO);
+    }
+    Err(StarError::InvalidInput(String::from(
+        "cell_start_specific_PE_qp reads mass_correction_start, which MESA \
+         26.4.1 allocates (star/private/alloc.f90:641) and never sets; \
+         without zero_when_allocate it has no defined value \
+         (star/private/star_utils.f90:2296; #169)",
+    )))
+}
+
 /// Result of [`specific_pe_qp`].
-pub(crate) struct CellPe {
+pub struct CellPe {
     /// `cell_specific_PE_qp` before any conversion to `real(dp)`.
     pub pe: Quad,
     /// `d_dlnR00` (`real(dp)`).
@@ -73,7 +102,7 @@ pub(crate) fn specific_pe_qp(
 }
 
 /// Result of [`specific_ke_qp`].
-pub(crate) struct CellKe {
+pub struct CellKe {
     /// `cell_specific_KE_qp` before any conversion to `real(dp)`.
     pub ke: Quad,
     /// `d_dv00` (`real(dp)`).
@@ -128,33 +157,49 @@ pub(crate) fn specific_ke_qp(mbar: Quad, vel: KeVelocity) -> CellKe {
     }
 }
 
-/// Inner-face `(G, m_grav, r)` for cell `k` at the current radii
-/// (`star_utils.f90:2244-2252`).
-fn inner_face_now(model: &StarModel, k: usize, r_p1: f64) -> (f64, f64, f64) {
+/// Inner-face `(G, m_grav, r)` of cell `k` (`star_utils.f90:2244-2252`,
+/// `:2302-2310`): the centre values for the innermost cell, the values at
+/// face `k+1` otherwise.
+fn inner_face(
+    model: &StarModel,
+    k: usize,
+    m_grav: &[f64],
+    r: &[f64],
+) -> (f64, f64, f64) {
     let nz = model.nz;
     if k + 1 == nz {
         (model.cgrav[nz - 1], model.m_center, model.r_center)
     } else {
-        (model.cgrav[k + 1], model.m_grav[k + 1], r_p1)
+        (model.cgrav[k + 1], m_grav[k + 1], r[k + 1])
     }
 }
 
-/// `cell_specific_PE_qp` for cell `k` from the model's current `r`.
-pub(crate) fn cell_specific_pe_qp(model: &StarModel, k: usize) -> CellPe {
-    let r_p1 = if k + 1 < model.nz {
-        model.r[k + 1]
-    } else {
-        0.0
-    };
-    specific_pe_qp(
+/// `cell_specific_PE_qp` (`star/private/star_utils.f90:2232-2277`) for cell
+/// `k` from the model's current `r` and `m_grav`.
+///
+/// # Panics
+/// When the result is NaN or infinite, where upstream stops with
+/// `mesa_error(__FILE__,__LINE__,'cell_specific_PE')`
+/// (`star_utils.f90:2271-2276`).
+#[must_use]
+pub fn cell_specific_pe_qp(model: &StarModel, k: usize) -> CellPe {
+    let out = specific_pe_qp(
         mbar_qp(model, k),
-        inner_face_now(model, k, r_p1),
+        inner_face(model, k, &model.m_grav, &model.r),
         (model.cgrav[k], model.m_grav[k], model.r[k]),
-    )
+    );
+    assert!(
+        out.pe.is_finite(),
+        "mesa_error: cell_specific_PE at k = {} (star/private/star_utils.f90:2275)",
+        k + 1
+    );
+    out
 }
 
-/// `cell_specific_KE_qp` for cell `k` from the model's current velocities.
-pub(crate) fn cell_specific_ke_qp(model: &StarModel, k: usize) -> CellKe {
+/// `cell_specific_KE_qp` (`star/private/star_utils.f90:2184-2221`) for cell
+/// `k` from the model's current velocities.
+#[must_use]
+pub fn cell_specific_ke_qp(model: &StarModel, k: usize) -> CellKe {
     let vel = if model.controls.u_flag {
         KeVelocity::Cell(model.u[k])
     } else if model.controls.v_flag {
@@ -177,45 +222,134 @@ pub(crate) fn cell_specific_ke_qp(model: &StarModel, k: usize) -> CellKe {
     specific_ke_qp(mbar_qp(model, k), vel)
 }
 
-/// `cell_specific_PE` (`star/private/star_utils.f90:2224-2230`): the
+/// `cell_start_specific_KE_qp` (`star/private/star_utils.f90:2147-2173`):
+/// the start-of-step `<v**2>` kinetic energy of cell `k`, with
+/// `mass_correction(k)` (not its start value) as `Mbar`.
+#[must_use]
+pub fn cell_start_specific_ke_qp(model: &StarModel, k: usize) -> Quad {
+    let vel = if model.controls.u_flag {
+        KeVelocity::Cell(model.u_start[k])
+    } else if model.controls.v_flag {
+        let v1 = if k + 1 < model.nz {
+            model.v_start[k + 1]
+        } else {
+            model.v_center
+        };
+        KeVelocity::Faces {
+            v0: model.v_start[k],
+            v1,
+            dv2_dvp1: 0.0,
+        }
+    } else {
+        KeVelocity::None
+    };
+    specific_ke_qp(mbar_qp(model, k), vel).ke
+}
+
+/// `cell_start_specific_KE` (`star/private/star_utils.f90:2140-2144`): the
 /// `real(qp)` value converted to `real(dp)`.
 #[must_use]
+pub fn cell_start_specific_ke(model: &StarModel, k: usize) -> f64 {
+    cell_start_specific_ke_qp(model, k).to_f64()
+}
+
+/// `cell_start_specific_PE_qp` (`star/private/star_utils.f90:2287-2325`), a
+/// `real(dp)` function with `real(qp)` locals: the start-of-step potential
+/// energy of cell `k` from `r_start`, `m_grav_start` and
+/// `mass_correction_start`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when `use_mass_corrections` makes it
+/// read the never-set `mass_correction_start` (see [`mbar_start_qp`]).
+///
+/// # Panics
+/// When the result is NaN or infinite, where upstream stops with
+/// `mesa_error` (`star_utils.f90:2319-2324`).
+pub fn cell_start_specific_pe_qp(
+    model: &StarModel,
+    k: usize,
+) -> Result<f64, StarError> {
+    let mbar = mbar_start_qp(model)?;
+    let pe = specific_pe_qp(
+        mbar,
+        inner_face(model, k, &model.aux.m_grav_start, &model.aux.r_start),
+        (
+            model.cgrav[k],
+            model.aux.m_grav_start[k],
+            model.aux.r_start[k],
+        ),
+    )
+    .pe
+    .to_f64();
+    assert!(
+        pe.is_finite(),
+        "mesa_error: cell_start_specific_PE_qp at k = {} (star/private/star_utils.f90:2323)",
+        k + 1
+    );
+    Ok(pe)
+}
+
+/// `cell_start_specific_PE` (`star/private/star_utils.f90:2280-2284`).
+///
+/// # Errors
+/// As [`cell_start_specific_pe_qp`].
+pub fn cell_start_specific_pe(
+    model: &StarModel,
+    k: usize,
+) -> Result<f64, StarError> {
+    cell_start_specific_pe_qp(model, k)
+}
+
+/// `cell_specific_PE` (`star/private/star_utils.f90:2224-2229`): the
+/// `real(qp)` value converted to `real(dp)`. [`cell_specific_pe_partials`]
+/// also returns the `d_dlnR00` and `d_dlnRp1` outputs.
+///
+/// # Panics
+/// As [`cell_specific_pe_qp`].
+#[must_use]
 pub fn cell_specific_pe(model: &StarModel, k: usize) -> f64 {
-    if k >= model.nz {
-        return 0.0;
-    }
     cell_specific_pe_qp(model, k).pe.to_f64()
 }
 
+/// `cell_specific_PE(s,k,d_dlnR00,d_dlnRp1)`
+/// (`star/private/star_utils.f90:2224-2229`): `(PE, d_dlnR00, d_dlnRp1)` in
+/// $\mathrm{erg\,g^{-1}}$.
+///
+/// # Panics
+/// As [`cell_specific_pe_qp`].
+#[must_use]
+pub fn cell_specific_pe_partials(model: &StarModel, k: usize) -> (f64, f64, f64) {
+    let out = cell_specific_pe_qp(model, k);
+    (out.pe.to_f64(), out.d_dlnr00, out.d_dlnrp1)
+}
+
 /// `cell_specific_KE` (`star/private/star_utils.f90:2176-2181`): the
-/// `real(qp)` value converted to `real(dp)`.
+/// `real(qp)` value converted to `real(dp)`. [`cell_specific_ke_partials`]
+/// also returns the `d_dv00` and `d_dvp1` outputs.
 #[must_use]
 pub fn cell_specific_ke(model: &StarModel, k: usize) -> f64 {
-    if k >= model.nz {
-        return 0.0;
-    }
     cell_specific_ke_qp(model, k).ke.to_f64()
 }
 
+/// `cell_specific_KE(s,k,d_dv00,d_dvp1)`
+/// (`star/private/star_utils.f90:2176-2181`): `(KE, d_dv00, d_dvp1)`.
+#[must_use]
+pub fn cell_specific_ke_partials(model: &StarModel, k: usize) -> (f64, f64, f64) {
+    let out = cell_specific_ke_qp(model, k);
+    (out.ke.to_f64(), out.d_dv00, out.d_dvp1)
+}
+
 /// `cell_specific_rotational_energy` (`star/private/star_utils.f90:2328-2339`):
-/// face average `0.5 * (e_p1 + e_00)` with `e = i_rot * omega * omega` in
+/// face average `0.5 * (e_p1 + e_00)` with `e = i_rot%val * omega * omega` in
 /// $\mathrm{erg\,g^{-1}}$.
 ///
 /// Reproduces MESA `26.4.1` verbatim, including the absence of an extra `0.5`
 /// factor inside `e_00` and `e_p1`.
 #[must_use]
 pub fn cell_specific_rotational_energy(model: &StarModel, k: usize) -> f64 {
-    let nz = model.nz;
-    if k >= nz {
-        return 0.0;
-    }
-    let i_00 = model.aux.i_rot.get(k).copied().unwrap_or(0.0);
-    let w_00 = model.omega.get(k).copied().unwrap_or(0.0);
-    let e_00 = i_00 * w_00 * w_00;
-    let e_p1 = if k + 1 < nz {
-        let i_p1 = model.aux.i_rot.get(k + 1).copied().unwrap_or(0.0);
-        let w_p1 = model.omega.get(k + 1).copied().unwrap_or(0.0);
-        i_p1 * w_p1 * w_p1
+    let e_00 = model.aux.i_rot[k] * model.omega[k] * model.omega[k];
+    let e_p1 = if k + 1 < model.nz {
+        model.aux.i_rot[k + 1] * model.omega[k + 1] * model.omega[k + 1]
     } else {
         0.0
     };
@@ -238,11 +372,11 @@ pub fn cell_rsp2_eturb(model: &StarModel, k: usize) -> f64 {
 /// internal, radial kinetic (when `v_flag || u_flag`), gravitational potential,
 /// rotational (when `rotation_flag && include_rotation_in_total_energy`),
 /// `RSP2` (`w^2`), and `RSP` (`RSP_Et`) contributions in upstream order.
+///
+/// # Panics
+/// As [`cell_specific_pe_qp`].
 #[must_use]
 pub fn cell_specific_total_energy(model: &StarModel, k: usize) -> f64 {
-    if k >= model.nz {
-        return 0.0;
-    }
     let mut cell_total = model.energy[k];
     if model.controls.v_flag || model.controls.u_flag {
         cell_total += cell_specific_ke(model, k);
@@ -257,7 +391,7 @@ pub fn cell_specific_total_energy(model: &StarModel, k: usize) -> f64 {
         cell_total += cell_rsp2_eturb(model, k);
     }
     if model.controls.rsp_flag {
-        cell_total += model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0);
+        cell_total += model.aux.rsp.et_rsp[k];
     }
     cell_total
 }
@@ -281,89 +415,39 @@ pub struct DkeDpeDt {
     pub d_dpedt_dlnrp1: f64,
 }
 
-/// `get_dke_dt_dpe_dt` (`star/private/star_utils.f90:2341-2370`).
+/// `get_dke_dt_dpe_dt` (`star/private/star_utils.f90:2342-2370`).
 ///
 /// `PE_start`, `PE_new`, `KE_start` and `KE_new` are `real(dp)` upstream, so
 /// each `real(qp)` energy is converted to `f64` before the difference is
 /// taken, and the difference and the division by `dt` are in `f64`.
 ///
-/// Radii are taken as `exp(lnR)` and `exp(lnR_start)`, which is how
-/// `s% r(k)` and `s% r_start(k)` are defined. The start-of-step potential
-/// energy uses the current `m_grav` and `mass_correction`, because the model
-/// does not store `m_grav_start` or `mass_correction_start`; these differ
-/// from upstream only when `use_mass_corrections` is set. Upstream's
-/// `cell_start_specific_KE_qp` itself uses `mass_correction(k)`, not the
-/// start value (`star_utils.f90:2154`).
-#[must_use]
-pub fn get_dke_dt_dpe_dt(model: &StarModel, k: usize, dt: f64) -> DkeDpeDt {
-    let nz = model.nz;
-    let mbar = mbar_qp(model, k);
-    let has_p1 = k + 1 < nz;
-
-    // Potential energy.
-    let ln_r_start = |j: usize| model.ln_r_start[j];
-    let r_start_p1 = if has_p1 {
-        spyres_math::exp(ln_r_start(k + 1))
-    } else {
-        0.0
-    };
-    let pe_start = specific_pe_qp(
-        mbar,
-        inner_face_now(model, k, r_start_p1),
-        (
-            model.cgrav[k],
-            model.m_grav[k],
-            spyres_math::exp(ln_r_start(k)),
-        ),
-    )
-    .pe
-    .to_f64();
-    let r_p1 = if has_p1 {
-        spyres_math::exp(model.ln_r[k + 1])
-    } else {
-        0.0
-    };
-    let pe_new = specific_pe_qp(
-        mbar,
-        inner_face_now(model, k, r_p1),
-        (
-            model.cgrav[k],
-            model.m_grav[k],
-            spyres_math::exp(model.ln_r[k]),
-        ),
-    );
-    let q1 = pe_new.pe.to_f64() - pe_start;
+/// # Errors
+/// As [`cell_start_specific_pe_qp`].
+pub fn get_dke_dt_dpe_dt(
+    model: &StarModel,
+    k: usize,
+    dt: f64,
+) -> Result<DkeDpeDt, StarError> {
+    // Rate of change in specific PE (`star_utils.f90:2357-2363`).
+    let pe_start = cell_start_specific_pe_qp(model, k)?;
+    let pe_new_qp = cell_specific_pe_qp(model, k);
+    let pe_new = pe_new_qp.pe.to_f64();
+    let q1 = pe_new - pe_start;
     let dpe_dt = q1 / dt;
-
-    // Kinetic energy.
-    let v_start =
-        |j: usize| model.v_start.get(j).copied().unwrap_or(model.v[j]);
-    let ke_start_vel = if model.controls.u_flag {
-        KeVelocity::Cell(model.u_start.get(k).copied().unwrap_or(model.u[k]))
-    } else if model.controls.v_flag {
-        KeVelocity::Faces {
-            v0: v_start(k),
-            v1: if has_p1 {
-                v_start(k + 1)
-            } else {
-                model.v_center
-            },
-            dv2_dvp1: 0.0,
-        }
-    } else {
-        KeVelocity::None
-    };
-    let ke_start = specific_ke_qp(mbar, ke_start_vel).ke.to_f64();
-    let ke_new = cell_specific_ke_qp(model, k);
-    let q1 = ke_new.ke.to_f64() - ke_start;
+    let d_dpedt_dlnr00 = pe_new_qp.d_dlnr00 / dt;
+    let d_dpedt_dlnrp1 = pe_new_qp.d_dlnrp1 / dt;
+    // Rate of change in specific KE (`star_utils.f90:2364-2369`).
+    let ke_start = cell_start_specific_ke_qp(model, k).to_f64();
+    let ke_new_qp = cell_specific_ke_qp(model, k);
+    let ke_new = ke_new_qp.ke.to_f64();
+    let q1 = ke_new - ke_start;
     let dke_dt = q1 / dt;
-
-    DkeDpeDt {
+    Ok(DkeDpeDt {
         dke_dt,
-        d_dkedt_dv00: ke_new.d_dv00 / dt,
-        d_dkedt_dvp1: ke_new.d_dvp1 / dt,
+        d_dkedt_dv00: ke_new_qp.d_dv00 / dt,
+        d_dkedt_dvp1: ke_new_qp.d_dvp1 / dt,
         dpe_dt,
-        d_dpedt_dlnr00: pe_new.d_dlnr00 / dt,
-        d_dpedt_dlnrp1: pe_new.d_dlnrp1 / dt,
-    }
+        d_dpedt_dlnr00,
+        d_dpedt_dlnrp1,
+    })
 }

@@ -435,6 +435,8 @@ fn populate_start_vars(m: &mut StarModel) {
     m.aux.rho_start = m.rho.clone();
     m.ln_t_start = m.ln_t.clone();
     m.aux.r_start = m.r.clone();
+    // `s%m_grav_start(k) = s%m_grav(k)` (`gen_star_solver_r2_oracles.f90:367`).
+    m.aux.m_grav_start = m.m_grav.clone();
     m.aux.rmid_start = m.rmid.clone();
     if m.controls.v_flag {
         m.v_start = m.v.clone();

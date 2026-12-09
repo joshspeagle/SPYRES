@@ -214,7 +214,8 @@ fn test_riemann_u_flag_center_work_uses_pow2_rcenter_grouping() {
     model.v_center = v_w;
     model.peos_start = vec![p_in; nz];
 
-    let rates = eval_u_flag_total_energy_rates_ad(&model, kc, 1.0);
+    let rates = eval_u_flag_total_energy_rates_ad(&model, kc, 1.0)
+        .expect("defined");
     let expected = -(FOUR_PI * pow2(r_w) * p_in * v_w);
     let legacy = -(FOUR_PI * r_w * r_w * p_in * v_w);
     assert_ne!(expected.to_bits(), legacy.to_bits());

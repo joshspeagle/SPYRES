@@ -13,32 +13,29 @@ use crate::io::photo_io::try_write_photo_bytes;
 use crate::state::model::StarModel;
 
 /// Formats the restart `.photo` leaf filename for `model_number` and
-/// `photo_digits`, matching `get_name_for_restart_file` and
-/// `get_string_for_model_number('x', n, num_digits, num)`
-/// (`star/private/star_utils.f90:329-351`).
+/// `photo_digits`: `get_name_for_restart_file`
+/// (`star/private/star_utils.f90:329-351`, `star/private/evolve_support.f90:262`),
+/// see [`crate::state::star_utils_misc::get_string_for_model_number`].
 ///
-/// Wraps `val = model_number % 10^photo_digits`. When `val == 0` (such as
-/// `model_number == 1000` with `photo_digits == 3`), returns the full
-/// `model_number` without the `'x'` prefix; otherwise returns `'x'` followed
-/// by `val` zero-padded to `photo_digits` digits.
-#[must_use]
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when `model_number` or
+/// `photo_digits` is not a default integer, or `10**photo_digits`
+/// overflows (`#169`).
 pub fn photo_restart_filename(
     model_number: usize,
     photo_digits: usize,
-) -> String {
-    let digits = photo_digits.max(1);
-    let modulus = u32::try_from(digits)
-        .ok()
-        .and_then(|d| 10_u128.checked_pow(d));
-    let val = match modulus {
-        Some(m) => (model_number as u128) % m,
-        None => model_number as u128,
-    };
-    if val == 0 {
-        model_number.to_string()
-    } else {
-        format!("x{val:0digits$}")
-    }
+) -> Result<String, StarError> {
+    let n = i32::try_from(model_number).map_err(|_| {
+        StarError::InvalidInput(format!(
+            "model_number {model_number} is not a default integer"
+        ))
+    })?;
+    let d = i32::try_from(photo_digits).map_err(|_| {
+        StarError::InvalidInput(format!(
+            "photo_digits {photo_digits} is not a default integer"
+        ))
+    })?;
+    crate::state::star_utils_misc::get_name_for_restart_file(n, d)
 }
 
 /// Number of `required_termination_code_string` slots in MESA
@@ -227,7 +224,7 @@ pub(super) fn write_photo_to_case_dir(
         let leaf = photo_restart_filename(
             model.model_number,
             model.controls.output.photo_digits,
-        );
+        )?;
         dir_path.join(leaf)
     } else {
         let target = case_dir.join(trimmed_explicit);

@@ -5,7 +5,7 @@
 use std::sync::OnceLock;
 
 use spyres_chem::NuclideCatalog;
-use spyres_const::{CLIGHT, CRAD, FOUR_PI, LN10, L_SUN, M_SUN, PI, R_SUN};
+use spyres_const::{CLIGHT, FOUR_PI, LN10, L_SUN, M_SUN, PI, R_SUN};
 use spyres_interp2d::{interp_evbicub_db, interp_mkbicub_db, BicubicBc};
 pub use spyres_math::safe_log10;
 
@@ -20,13 +20,14 @@ fn center_dq_weighted_avg(
     n: usize,
     mut dx_for_zone: impl FnMut(usize, f64) -> f64,
 ) -> Result<f64, StarError> {
-    if n != model.nz {
+    if n < model.nz {
         return Err(StarError::InvalidInput(format!(
-            "center_value_by: input length {n} != model.nz ({})",
+            "center_value_by: input length {n} < model.nz ({}); upstream \
+             reads past the array (#169)",
             model.nz
         )));
     }
-    if model.dq.len() != model.nz {
+    if model.dq.len() < model.nz {
         return Err(StarError::InvalidInput(format!(
             "center_value_by: dq length {} != model.nz ({})",
             model.dq.len(),
@@ -55,8 +56,8 @@ fn center_dq_weighted_avg(
 /// `star/private/star_utils.f90:1210-1229`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `n != model.nz` or
-/// `model.dq.len() != model.nz`.
+/// Returns [`StarError::InvalidInput`] if `n < model.nz` or
+/// `model.dq.len() < model.nz` (reads past the arrays upstream, `#169`).
 pub fn center_value_by(
     model: &StarModel,
     n: usize,
@@ -90,8 +91,8 @@ pub fn eval_center_omega_div_omega_crit(
 /// `star/private/star_utils.f90:1210-1229`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `p.len() != model.nz` or
-/// `model.dq.len() != model.nz`.
+/// Returns [`StarError::InvalidInput`] if `p.len() < model.nz` or
+/// `model.dq.len() < model.nz` (reads past the arrays upstream, `#169`).
 pub fn center_value(model: &StarModel, p: &[f64]) -> Result<f64, StarError> {
     center_value_by(model, p.len(), |k| p[k])
 }
@@ -144,7 +145,7 @@ pub fn center_avg_x_slot(
         )));
     }
     let expected_xa = model.nz.saturating_mul(model.species);
-    if model.xa.len() != expected_xa {
+    if model.xa.len() < expected_xa {
         return Err(StarError::InvalidInput(format!(
             "center_avg_x_slot: xa length {} != nz ({}) * species ({})",
             model.xa.len(),
@@ -156,31 +157,28 @@ pub fn center_avg_x_slot(
 }
 
 /// Surface `dq`-weighted mass fraction of active species slot `j` over
-/// `surface_avg_abundance_dq` (`surface_avg_x` in `star/private/star_utils.f90:3611-3629`).
+/// `surface_avg_abundance_dq` (`surface_avg_x` in
+/// `star/private/star_utils.f90:3611-3629`): `0` for a species not in the
+/// net, else `sum_x/sum_dq` (`0/0` for `nz = 0`, as upstream).
+///
+/// # Panics
+/// For a slot outside `xa`, where upstream reads past the array.
 #[must_use]
 pub fn surface_avg_x_slot(model: &StarModel, slot: Option<usize>) -> f64 {
-    let Some(j) = slot.filter(|&j| j < model.species) else {
+    let Some(j) = slot else {
         return 0.0;
     };
-    if model.nz == 0 {
-        return 0.0;
-    }
     let target = model.controls.output.surface_avg_abundance_dq;
     let mut sum_x = 0.0;
     let mut sum_dq = 0.0;
     for k in 0..model.nz {
-        let dq = model.dq[k];
-        sum_x += model.cell_xa(k)[j] * dq;
-        sum_dq += dq;
+        sum_x += model.cell_xa(k)[j] * model.dq[k];
+        sum_dq += model.dq[k];
         if sum_dq >= target {
             break;
         }
     }
-    if sum_dq > 0.0 {
-        sum_x / sum_dq
-    } else {
-        model.cell_xa(0)[j]
-    }
+    sum_x / sum_dq
 }
 
 /// Envelope-averaged mass fraction of active species slot `j`
@@ -317,57 +315,53 @@ pub fn equatorial_and_polar_r_cm(model: &StarModel, k: usize) -> (f64, f64) {
 }
 
 /// Local face Eddington luminosity `get_Ledd(s, k)` in $\mathrm{erg\,s^{-1}}$
-/// (`star/private/star_utils.f90:2063-2075`, `0`-based `k`).
+/// (`star/private/star_utils.f90:2063-2075`, `0`-based `k`): face 2 for the
+/// surface, `pi4*clight*cgrav(j)*m_grav(j)/kap_face` with the four-point
+/// `interp_val_to_pt` opacity.
+///
+/// # Panics
+/// When `interp_4_to_1` fails, where upstream stops with `mesa_error`
+/// (`star_utils.f90:808`), and when face `j` is outside the arrays.
 #[must_use]
 pub fn get_ledd(model: &StarModel, k: usize) -> f64 {
-    if model.nz < 2 || k >= model.nz {
-        return 0.0;
-    }
     let j = if k == 0 { 1 } else { k };
-    // `kap_face = interp_val_to_pt(s% opacity,j,s% nz,s% dq,'get_Ledd')`
-    // (`star_utils.f90:2073`), four-point; upstream stops if it fails.
     let nz = model.nz;
-    let kap_face = crate::pulse::gyre_data::interp_val_to_pt_slices(
+    let kap_face = match crate::pulse::gyre_data::interp_val_to_pt_slices(
         &model.opacity[..nz],
         j + 1,
         nz,
         &model.dq[..nz],
-    )
-    .unwrap_or(f64::NAN);
+    ) {
+        Ok(v) => v,
+        Err(e) => panic!(
+            "mesa_error: interp_val_to_pt in get_Ledd: {e} \
+             (star/private/star_utils.f90:808)"
+        ),
+    };
     FOUR_PI * CLIGHT * model.cgrav[j] * model.m_grav[j] / kap_face
 }
 
 /// Local radiative-to-Eddington luminosity ratio `get_Lrad_div_Ledd(s, k)`
-/// (`star/private/star_utils.f90:2080-2114`, `0`-based `k`).
+/// (`star/private/star_utils.f90:2118-2137`, `0`-based `k`); see
+/// [`crate::mix::mix_info::eval_lrad_div_ledd`].
 #[must_use]
 pub fn get_lrad_div_ledd(model: &StarModel, k: usize) -> f64 {
-    if model.nz < 2 || k >= model.nz || model.cgrav[k] <= 0.0 {
-        return 0.0;
-    }
-    let j = if k == 0 { 1 } else { k };
-    let del_m = model.dm_bar[j];
-    let denom = FOUR_PI * model.cgrav[j] * model.m_grav[j];
-    if del_m <= 0.0 || denom <= 0.0 {
-        return 0.0;
-    }
-    let del_t4 =
-        spyres_math::pow4(model.t[j - 1]) - spyres_math::pow4(model.t[j]);
-    let area = FOUR_PI * model.r[j] * model.r[j];
-    -(area * area * CRAD * (del_t4 / del_m) / 3.0) / denom
+    crate::mix::mix_info::eval_lrad_div_ledd(model, k)
 }
 
 /// Local critical angular velocity `omega_crit(s, k)` in $\mathrm{rad\,s^{-1}}$
-/// based on `star/private/star_utils.f90:2752-2774` (`0`-based `k`).
+/// (`star/private/star_utils.f90:2752-2774`, `0`-based `k`):
+/// `sqrt(gamma_factor*cgrav*m_grav/pow3(rmid))` with
+/// `gamma_factor = 1 - min(Lrad_div_Ledd, 0.9999)` and, with rotation, the
+/// volume-centred equatorial radius of the cell.
 ///
-/// Retains pre-existing `k >= nz`, `rmid <= 0.0`, and `.max(0.0).sqrt()`
-/// guards tracked in `#1051`.
+/// The equatorial radii come from [`equatorial_and_polar_r_cm`], which
+/// re-evaluates `eval_fp_ft`'s `r_equatorial` from the current `r` and
+/// `w_div_wc` instead of reading the values `set_rotation_info` stored
+/// (`star/private/hydro_rotation.f90:556-570`).
 #[must_use]
 pub fn eval_upstream_omega_crit(model: &StarModel, k: usize) -> f64 {
     let nz = model.nz;
-    // `#1051`: pre-existing out-of-bounds guard not in `omega_crit`.
-    if k >= nz {
-        return 0.0;
-    }
     let rmid = if model.controls.rotation_flag {
         let r_eq0 = equatorial_and_polar_r_cm(model, k).0;
         let r003 = r_eq0 * r_eq0 * r_eq0;
@@ -381,50 +375,32 @@ pub fn eval_upstream_omega_crit(model: &StarModel, k: usize) -> f64 {
     } else {
         model.rmid[k]
     };
-    // `#1051`: pre-existing non-upstream zero-radius guard.
-    if rmid <= 0.0 {
-        return 0.0;
-    }
+    // `Ledd = pi4*clight*cgrav(k)*m_grav(k)/opacity(k)` (`star_utils.f90:2770`)
+    // is assigned and never read.
     let lrad_div_ledd = get_lrad_div_ledd(model, k);
     // MESA 26.4.1 object __star_utils_MOD_omega_crit+0x15b: operand order per `maxsd`/`minsd` (#1301).
     let gamma_factor = 1.0 - spyres_math::f_min_mesa(lrad_div_ledd, 0.9999);
-    // `#1051`: pre-existing non-upstream `.max(0.0)` clamp before `sqrt`.
-    (gamma_factor * model.cgrav[k] * model.m_grav[k] / (rmid * rmid * rmid))
-        .max(0.0)
+    (gamma_factor * model.cgrav[k] * model.m_grav[k] / spyres_math::pow3(rmid))
         .sqrt()
 }
 
 /// Local Brunt-based convective timescale `conv_time_scale(s, k_in)` in seconds
-/// (`star/private/star_utils.f90:3700-3728`, `0`-based `k_in`).
+/// (`star/private/star_utils.f90:3700-3728`, `0`-based `k_in`, so
+/// `k = max(2,k_in)` is `max(1, k_in)` here): `0` unless
+/// `calculate_Brunt_B`, else `1/sqrt(abs(brunt_N2))` when `abs(brunt_B) > 0`.
 #[must_use]
 pub fn eval_conv_time_scale_zone(model: &StarModel, k_in: usize) -> f64 {
-    let nz = model.nz;
-    // Parity: #1053 tracks pre-existing early-return guards below
-    // (`star/private/star_utils.f90:3700-3727` has none of these checks).
-    if !model.controls.calculate_brunt_b || nz < 2 || k_in >= nz {
+    if !model.controls.calculate_brunt_b {
         return 0.0;
     }
     let k = k_in.max(1);
     let brunt_b = model.brunt_b[k];
-    // Parity: #1053 (`star_utils.f90:3723` checks `abs(brunt_B) > 0` after `f`).
-    if brunt_b.abs() <= 0.0 {
-        return 0.0;
-    }
-    let denom_dq = model.dq[k - 1] + model.dq[k];
-    // Parity: #1053 (non-upstream `denom_dq <= 0` guard).
-    if denom_dq <= 0.0 {
-        return 0.0;
-    }
-    let alfa = model.dq[k - 1] / denom_dq;
+    let alfa = model.dq[k - 1] / (model.dq[k - 1] + model.dq[k]);
     let beta = 1.0 - alfa;
     let rho_face = alfa * model.rho[k] + beta * model.rho[k - 1];
     let peos_face = alfa * model.peos[k] + beta * model.peos[k - 1];
     let chit_face = alfa * model.chi_t[k] + beta * model.chi_t[k - 1];
     let chirho_face = alfa * model.chi_rho[k] + beta * model.chi_rho[k - 1];
-    // Parity: #1053 (non-upstream `peos_face <= 0 || chirho_face == 0` guard).
-    if peos_face <= 0.0 || chirho_face == 0.0 {
-        return 0.0;
-    }
     // Left-to-right `pow2(s% grav(k))*rho_face/Peos_face*chiT_face/chiRho_face`
     // (`star/private/star_utils.f90:3717`).
     let f = model.grav[k] * model.grav[k] * rho_face / peos_face * chit_face
@@ -432,16 +408,14 @@ pub fn eval_conv_time_scale_zone(model: &StarModel, k_in: usize) -> f64 {
     let dlnp = model.ln_peos[k - 1] - model.ln_peos[k];
     let dlnt = model.ln_t[k - 1] - model.ln_t[k];
     let grada_face = alfa * model.grada[k] + beta * model.grada[k - 1];
-    let gradt_actual = if dlnp.abs() < 1.0e-20 {
-        0.0
-    } else {
-        dlnt / dlnp
-    };
+    // `safe_div_val(s, dlnT, dlnP)` (`star_utils.f90:3721`).
+    let gradt_actual =
+        crate::state::star_utils_face::safe_div_val(dlnt, dlnp, None);
     let brunt_n2 = f * (brunt_b - (gradt_actual - grada_face));
-    if brunt_n2 == 0.0 {
-        0.0
-    } else {
+    if brunt_b.abs() > 0.0 {
         1.0 / brunt_n2.abs().sqrt()
+    } else {
+        0.0
     }
 }
 
@@ -454,10 +428,11 @@ pub fn eval_conv_time_scales(model: &StarModel) -> (f64, f64) {
     let mut min_tau = 1.0e99_f64;
     let mut max_tau = 0.0_f64;
     for k in 0..nz {
-        let x_k = model.xh_mass.get(k).copied().unwrap_or(0.0);
-        if x_k > ts.max_x_for_conv_timescale
-            || x_k < ts.min_x_for_conv_timescale
-        {
+        let x_k = model.xh_mass[k];
+        if x_k > ts.max_x_for_conv_timescale {
+            continue;
+        }
+        if x_k < ts.min_x_for_conv_timescale {
             continue;
         }
         if model.q[k] > ts.max_q_for_conv_timescale {
@@ -492,12 +467,19 @@ pub fn eval_conv_time_scales(model: &StarModel) -> (f64, f64) {
 #[must_use]
 pub fn eval_ledd_erg_s(model: &StarModel) -> f64 {
     let nz = model.nz;
-    if nz == 0 || model.cgrav[0] <= 0.0 {
+    if model.cgrav[0] <= 0.0 {
         return 0.0;
     }
-    // `get_dtau1 = s% dm(1)*kap/(pi4*s% rmid(1)*s% rmid(1))` (`:855`).
-    let dtau1 = model.dm[0] * model.opacity[0]
-        / (FOUR_PI * model.rmid[0] * model.rmid[0]);
+    // `dtau1 = get_dtau1(s, ierr); if (ierr /= 0) return` with
+    // `eval_Ledd = 0` (`star_utils.f90:1779-1782`); `get_dtau1` stops with
+    // `mesa_error` when `report_ierr` (`:866`).
+    let Ok(dtau1) = crate::micro::micro::get_dtau1(model) else {
+        assert!(
+            !model.controls.output.report_ierr,
+            "mesa_error: get_dtau1 (star/private/star_utils.f90:866)"
+        );
+        return 0.0;
+    };
     let mut dtau = dtau1;
     let mut tau = model.controls.tau_factor * model.tau_base;
     let surf_avg_tau = model.controls.output.surf_avg_tau;
@@ -564,23 +546,6 @@ pub struct PhotosphereInfo {
 #[must_use]
 pub fn eval_photosphere_info(model: &StarModel) -> PhotosphereInfo {
     let nz = model.nz;
-    if nz == 0 {
-        return PhotosphereInfo {
-            r_cm: 0.0,
-            l_erg: 0.0,
-            r_rsun: 0.0,
-            m_msun: 0.0,
-            v_cm_s: 0.0,
-            l_lsun: 0.0,
-            t_phot: model.teff,
-            black_body_t: model.teff,
-            csound: 0.0,
-            opacity: 0.0,
-            logg: -99.0,
-            column_density: None,
-            cell_k_1based: 1,
-        };
-    }
     let mut r = model.r[0];
     let mut m = model.m[0];
     let mut v = if model.controls.u_flag {
@@ -590,7 +555,9 @@ pub fn eval_photosphere_info(model: &StarModel) -> PhotosphereInfo {
     } else {
         0.0
     };
-    let mut l_erg = model.lum[0].max(1.0);
+    // `max(1d0, ...)`: every `max` here compiles to `maxsd` with `1d0` as
+    // destination (`__star_utils_MOD_get_phot_info+0x150, +0x4ef, +0x7cb`).
+    let mut l_erg = spyres_math::f_max_mesa(1.0, model.lum[0]);
     let mut t_phot = model.t[0];
     let mut cs = model.csound[0];
     let mut kap = model.opacity[0];
@@ -637,7 +604,7 @@ pub fn eval_photosphere_info(model: &StarModel) -> PhotosphereInfo {
                 }
                 // Reproduces `star/private/star_utils.f90:1186-1189` verbatim
                 // (surface `L` and surface `cgrav`; `#182` under `#169`).
-                l_erg = model.lum[0].max(1.0);
+                l_erg = spyres_math::f_max_mesa(1.0, model.lum[0]);
                 logg = safe_log10(model.cgrav[0] * m / (r * r));
                 k_phot_0 = k;
                 cs = model.csound[k_phot_0];
@@ -654,7 +621,7 @@ pub fn eval_photosphere_info(model: &StarModel) -> PhotosphereInfo {
             m = model.m_center;
             v = model.v_center;
             t_phot = model.t[k_phot_0];
-            l_erg = model.l_center.max(1.0);
+            l_erg = spyres_math::f_max_mesa(1.0, model.l_center);
             cs = model.csound[k_phot_0];
             kap = model.opacity[k_phot_0];
             logg = safe_log10(model.cgrav[k_phot_0] * m / (r * r));
@@ -710,11 +677,24 @@ pub fn eval_photosphere_info(model: &StarModel) -> PhotosphereInfo {
 /// Direct model builders that skip `finish_load_model` keep `l_phot = 0.0`
 /// until step 1's `prepare_for_new_step`, matching `check_delta_HR` skipping on
 /// `L_phot <= 0` (`star/private/timestep.f90:1997-1998`).
+///
+/// `L_surf = L(1)/Lsun` and `log_surface_luminosity` (`:1118-1120`) are not
+/// stored: their readers evaluate them from `L(1)`.
+///
+/// # Panics
+/// When `L(1)` or `L(1)/Lsun` is NaN or infinite, where upstream stops with
+/// `mesa_error` (`star/private/star_utils.f90:1112-1124`).
 pub fn set_phot_info(model: &mut StarModel) -> f64 {
     let info = eval_photosphere_info(model);
     model.teff = info.black_body_t;
     model.aux.step_hist.l_phot = info.l_lsun;
     model.photosphere = Some(info);
+    let luminosity = model.lum[0];
+    assert!(
+        luminosity.is_finite() && (luminosity / L_SUN).is_finite(),
+        "mesa_error: set_phot_info L(1) = {luminosity} \
+         (star/private/star_utils.f90:1115, 1123)"
+    );
     info.black_body_t
 }
 

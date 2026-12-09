@@ -9,6 +9,7 @@ use spyres_const::{FOUR_PI, LN10};
 
 use crate::hydro::energy::{eval_pvsc_cell_ad, pvsc_start_after_get};
 use crate::hydro::momentum::get_area_info_opt_time_center_with_tc;
+use crate::controls::StarError;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
     StarAdExt, StarAdOrder1, I_LND_00, I_LND_M1, I_LNR_00, I_LNR_P1, I_V_00,
@@ -19,13 +20,17 @@ use crate::state::star_ad::{
 /// $de_{\mathrm{pot}}/dt$ in $\mathrm{erg\,g^{-1}\,s^{-1}}$ for cell `k` as
 /// `dpe_dt_ad` (`setup_de_dt_and_friends`, `star/private/hydro_energy.f90:455-458`),
 /// with the value and partials from [`crate::hydro::cell_energy::get_dke_dt_dpe_dt`].
-#[must_use]
+///
+/// # Errors
+/// As [`crate::hydro::cell_energy::get_dke_dt_dpe_dt`].
 pub fn eval_cell_dpe_dt_ad(
     model: &StarModel,
     k: usize,
     dt: f64,
-) -> StarAdOrder1 {
-    dpe_dt_ad(&crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt))
+) -> Result<StarAdOrder1, StarError> {
+    Ok(dpe_dt_ad(&crate::hydro::cell_energy::get_dke_dt_dpe_dt(
+        model, k, dt,
+    )?))
 }
 
 /// `dpe_dt_ad` from one `get_dke_dt_dpe_dt` result
@@ -53,18 +58,28 @@ pub fn dke_dt_ad(rates: &crate::hydro::cell_energy::DkeDpeDt) -> StarAdOrder1 {
 /// (`setup_de_dt_and_friends`, `star/private/hydro_energy.f90:450-453`), for
 /// either `v_flag` or `u_flag`, with the value and partials from
 /// [`crate::hydro::cell_energy::get_dke_dt_dpe_dt`].
-#[must_use]
-pub fn eval_dke_dt_ad(model: &StarModel, k: usize, dt: f64) -> StarAdOrder1 {
-    dke_dt_ad(&crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt))
+///
+/// # Errors
+/// As [`crate::hydro::cell_energy::get_dke_dt_dpe_dt`].
+pub fn eval_dke_dt_ad(
+    model: &StarModel,
+    k: usize,
+    dt: f64,
+) -> Result<StarAdOrder1, StarError> {
+    Ok(dke_dt_ad(&crate::hydro::cell_energy::get_dke_dt_dpe_dt(
+        model, k, dt,
+    )?))
 }
 
 /// `v_flag` name for [`eval_dke_dt_ad`], kept for existing callers.
-#[must_use]
+///
+/// # Errors
+/// As [`crate::hydro::cell_energy::get_dke_dt_dpe_dt`].
 pub fn eval_v_flag_dke_dt_ad(
     model: &StarModel,
     k: usize,
     dt: f64,
-) -> StarAdOrder1 {
+) -> Result<StarAdOrder1, StarError> {
     eval_dke_dt_ad(model, k, dt)
 }
 
