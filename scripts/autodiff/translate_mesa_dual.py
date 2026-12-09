@@ -230,6 +230,101 @@ def translate_expr(expr: str) -> str:
     return out
 
 
+def _wrap_strict_mesa_ops(expr_rust: str) -> str:
+    """Wrap binary `+`, `-`, `*`, `/` in `f_{add,sub,mul,div}_mesa(lhs, rhs)`."""
+    token_re = re.compile(
+        r"\s*(?:"
+        r"(\d+\.\d*(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+|\d+)"
+        r"|([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?:\[[^\]]*\])?)"
+        r"|([+\-*/(),])"
+        r")"
+    )
+    tokens: list[str] = []
+    pos = 0
+    while pos < len(expr_rust):
+        if expr_rust[pos].isspace():
+            pos += 1
+            continue
+        m = token_re.match(expr_rust, pos)
+        if not m:
+            raise ValueError(f"cannot tokenize Rust expr: {expr_rust[pos:]}")
+        tokens.append(m.group(1) or m.group(2) or m.group(3))
+        pos = m.end()
+
+    idx = 0
+    op_fn = {
+        "+": "f_add_mesa",
+        "-": "f_sub_mesa",
+        "*": "f_mul_mesa",
+        "/": "f_div_mesa",
+    }
+
+    def parse_expr() -> str:
+        nonlocal idx
+        res = parse_mul()
+        while idx < len(tokens) and tokens[idx] in ("+", "-"):
+            op = tokens[idx]
+            idx += 1
+            rhs = parse_mul()
+            res = f"{op_fn[op]}({res}, {rhs})"
+        return res
+
+    def parse_mul() -> str:
+        nonlocal idx
+        res = parse_unary()
+        while idx < len(tokens) and tokens[idx] in ("*", "/"):
+            op = tokens[idx]
+            idx += 1
+            rhs = parse_unary()
+            res = f"{op_fn[op]}({res}, {rhs})"
+        return res
+
+    def parse_unary() -> str:
+        nonlocal idx
+        if idx < len(tokens) and tokens[idx] == "+":
+            idx += 1
+            return parse_unary()
+        if idx < len(tokens) and tokens[idx] == "-":
+            idx += 1
+            sub = parse_unary()
+            return f"-({sub})" if sub.startswith("-") else f"-{sub}"
+        return parse_primary()
+
+    def parse_primary() -> str:
+        nonlocal idx
+        if idx >= len(tokens):
+            raise ValueError(f"unexpected end in Rust expr: {expr_rust}")
+        tok = tokens[idx]
+        if tok == "(":
+            idx += 1
+            inner = parse_expr()
+            if idx >= len(tokens) or tokens[idx] != ")":
+                raise ValueError(f"unmatched '(' in Rust expr: {expr_rust}")
+            idx += 1
+            return f"({inner})" if inner.startswith("-") else inner
+        idx += 1
+        if idx < len(tokens) and tokens[idx] == "(":
+            idx += 1
+            args: list[str] = []
+            if idx < len(tokens) and tokens[idx] != ")":
+                while True:
+                    args.append(parse_expr())
+                    if idx < len(tokens) and tokens[idx] == ",":
+                        idx += 1
+                        continue
+                    break
+            if idx >= len(tokens) or tokens[idx] != ")":
+                raise ValueError(f"unmatched call '(' in Rust expr: {expr_rust}")
+            idx += 1
+            return f"{tok}({', '.join(args)})"
+        return tok
+
+    out = parse_expr()
+    if idx != len(tokens):
+        raise ValueError(f"trailing tokens {tokens[idx:]} in Rust expr: {expr_rust}")
+    return out
+
+
 def _dim_val_expr(
     name: str, lhs: str, rhs_rust: str, result: str, abs_first: bool
 ) -> str:
@@ -275,6 +370,49 @@ def _order3_nan_order_expr(
             "PI * f_add_mesa(f_neg_bits(3.0 * PI * q11 * x.d1val2)"
             " - q2 * x.d3val2, q9 * pow3(x.d1val2))"
         ),
+        ("cospi_self", "unary%d3val1"): (
+            "PI * f_add_mesa(q9 * pow3(x.d1val1),"
+            " f_neg_bits(3.0 * q8 * x.d2val1) - q2 * x.d3val1)"
+        ),
+        ("cos_self", "unary%d3val1"): (
+            "f_add_mesa(q1 * pow3(x.d1val1),"
+            " f_neg_bits(3.0 * q6 * x.d2val1) - q1 * x.d3val1)"
+        ),
+        ("cos_self", "unary%d1val1_d2val2"): (
+            "f_add_mesa(x.d1val1 * (q1 * q5 - q8),"
+            " f_neg_bits(q1 * x.d1val1_d2val2) - q4 * q7)"
+        ),
+        ("cos_self", "unary%d3val2"): (
+            "f_add_mesa(q1 * pow3(x.d1val2),"
+            " f_neg_bits(3.0 * q8 * x.d1val2) - q1 * x.d3val2)"
+        ),
+        ("make_binary_operator", "binary%d3val1"): (
+            "f_add_mesa(z_d3y * pow3(y.d1val1),"
+            " 3.0 * q16 * x.d1val1 + 3.0 * q17 * y.d1val1 + q11 * q12 + q12 * q14"
+            " + q13 * q15 + q13 * q2 + x.d3val1 * z_d1x + y.d3val1 * z_d1y"
+            " + z_d3x * pow3(x.d1val1))"
+        ),
+        ("make_binary_operator", "binary%d2val1_d1val2"): (
+            "f_add_mesa(q6 * y.d2val1,"
+            " q0 * x.d1val2 * z_d3x + q1 * y.d1val2 * z_d3y + q11 * q18 + q14 * q18"
+            " + q15 * q19 + q16 * x.d1val2 + q17 * y.d1val2 + q20 * q21 + q20 * q22"
+            " + q3 * y.d1val1_d1val2 + q4 * x.d2val1 + q5 * x.d2val1)"
+            " + q7 * y.d2val1 + x.d2val1_d1val2 * z_d1x + y.d2val1_d1val2 * z_d1y"
+        ),
+        ("make_binary_operator", "binary%d1val1_d2val2"): (
+            "f_add_mesa(q9 * y.d1val1 * z_d3y,"
+            " 2.0 * q21 * x.d1val1 * y.d1val2 + 2.0 * q22 * x.d1val2 * y.d1val1"
+            " + q10 * x.d1val1_d1val2 + q11 * x.d2val2 + q14 * x.d2val2 + q15 * y.d2val2"
+            " + q18 * q4 + q19 * q6 + q19 * q7 + q2 * y.d2val2 + q23 * x.d1val1"
+            " + q24 * y.d1val1 + q8 * x.d1val1 * z_d3x"
+            " + x.d1val1_d2val2 * z_d1x + y.d1val1_d2val2 * z_d1y)"
+        ),
+        ("make_binary_operator", "binary%d3val2"): (
+            "f_add_mesa(z_d3y * pow3(y.d1val2),"
+            " 3.0 * q23 * x.d1val2 + 3.0 * q24 * y.d1val2 + q25 * q4 + q25 * q5"
+            " + q26 * q6 + q26 * q7 + x.d3val2 * z_d1x + y.d3val2 * z_d1y"
+            " + z_d3x * pow3(x.d1val2))"
+        ),
     }
     return overrides.get((name, lhs), rhs_rust)
 
@@ -302,6 +440,7 @@ def translate_routine(name: str, args: list[str], result: str, body: str,
         lhs, rhs = m.group(1), m.group(2)
         rhs_rust = _dim_val_expr(name, lhs, translate_expr(rhs), result, abs_first)
         rhs_rust = _order3_nan_order_expr(rust_type, name, lhs, rhs_rust)
+        rhs_rust = _wrap_strict_mesa_ops(rhs_rust)
         if "%" in lhs:
             lines.append(f"    {lhs.replace('%', '.')} = {rhs_rust};")
         else:
@@ -322,6 +461,26 @@ def translate_module(
         src,
         re.S,
     )
+    parts_body: list[str] = []
+    n = 0
+    for name, arglist, result, body in routines:
+        if name.startswith(SKIP_PREFIXES) or name.endswith("_int") or "_int_" in name:
+            continue
+        args = [a.strip() for a in arglist.split(",") if a.strip()]
+        decls: dict[str, str] = {}
+        for d in re.findall(r"^\s*(type\(\w+\)|real\(dp\)), intent\(in\) :: (.*)$", body, re.M):
+            kind = "dual" if d[0].startswith("type") else "real"
+            for v in d[1].split(","):
+                decls[v.strip()] = kind
+        parts_body.append("")
+        parts_body.append(translate_routine(name, args, result, body, decls, rust_type))
+        n += 1
+    body_text = "\n".join(parts_body)
+    support_syms = ["f_abs", "f_max", "f_min", "f_neg_bits", "f_sqrt", "heaviside", "sgn"]
+    for sym in ("f_add_mesa", "f_div_mesa", "f_mul_mesa", "f_sub_mesa"):
+        if re.search(rf"\b{sym}\(", body_text):
+            support_syms.append(sym)
+    support_syms.sort()
     parts = [
         "// SPDX-License-Identifier: GPL-3.0-or-later",
         f"//! Generated from MESA `{tag}` `auto_diff/private/{module}_module.f90`",
@@ -354,26 +513,10 @@ def translate_module(
         "    sin, sinh, tan, tanh,",
         "};",
         "",
-        (
-            "use crate::support::{f_abs, f_add_mesa, f_max, f_min, f_mul_mesa, f_neg_bits, f_sqrt, f_sub_mesa, heaviside, sgn};"
-            if rust_type == "AutoDiffReal2VarOrder3"
-            else "use crate::support::{f_abs, f_add_mesa, f_max, f_min, f_neg_bits, f_sqrt, heaviside, sgn};"
-        ),
+        f"use crate::support::{{{', '.join(support_syms)}}};",
         f"use crate::{rust_type};",
     ]
-    n = 0
-    for name, arglist, result, body in routines:
-        if name.startswith(SKIP_PREFIXES) or name.endswith("_int") or "_int_" in name:
-            continue
-        args = [a.strip() for a in arglist.split(",") if a.strip()]
-        decls: dict[str, str] = {}
-        for d in re.findall(r"^\s*(type\(\w+\)|real\(dp\)), intent\(in\) :: (.*)$", body, re.M):
-            kind = "dual" if d[0].startswith("type") else "real"
-            for v in d[1].split(","):
-                decls[v.strip()] = kind
-        parts.append("")
-        parts.append(translate_routine(name, args, result, body, decls, rust_type))
-        n += 1
+    parts.append(body_text)
     parts.append("")
     return "\n".join(parts), n
 
@@ -686,6 +829,24 @@ def _tdc_expr(expr: str, arrays: set[str], elementwise: bool) -> str:
     return re.sub(r"\bf_min\(", "f_min_mesa(", out)
 
 
+def _tdc_nan_order_expr(name: str, lhs: str, rexpr: str) -> str:
+    """Apply `auto_diff_real_tdc_module.o` `mulsd`/`mulpd` DST order."""
+    overrides = {
+        ("exp_self", "unary%d1val1"): "x.d1val1 * q0",
+        ("exp_self", "unary%d1Array"): "x.d1_array[i] * q0",
+        ("exp_self", "unary%d1val1_d1Array"): (
+            "(x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i]) * q0"
+        ),
+        ("tanh_self", "unary%d1val1"): "f_neg_bits(x.d1val1 * q1)",
+        ("tanh_self", "unary%d1Array"): "f_neg_bits(x.d1_array[i] * q1)",
+        ("tanh_self", "unary%d1val1_d1Array"): (
+            "f_neg_bits((x.d1_array[i] * (2.0 * q0) * x.d1val1"
+            " - x.d1val1_d1_array[i]) * powm1(pow2(cosh(x.val))))"
+        ),
+    }
+    return overrides.get((name, lhs), rexpr)
+
+
 def translate_tdc_routine(
     name: str, args: list[str], result: str, body: str, minmax_swapped: bool
 ) -> str:
@@ -720,7 +881,8 @@ def translate_tdc_routine(
         lhs, rhs = m.group(1), m.group(2)
         if lhs.endswith("(1:33)") or lhs.endswith(("%d1Array", "%d1val1_d1Array")):
             base = lhs.removesuffix("(1:33)")
-            rexpr = _tdc_expr(rhs, arrays, True)
+            rexpr = _tdc_nan_order_expr(name, base, _tdc_expr(rhs, arrays, True))
+            rexpr = _wrap_strict_mesa_ops(rexpr)
             if "%" in base:
                 comp = {
                     f"{result}%d1Array": "d1_array",
@@ -739,6 +901,8 @@ def translate_tdc_routine(
         rexpr = _dim_val_expr(name, lhs, rexpr, result, True)
         if swapped_minmax_stmt(rexpr, minmax_swapped):
             rexpr = swapped_minmax_stmt(rexpr, minmax_swapped)
+        rexpr = _tdc_nan_order_expr(name, lhs, rexpr)
+        rexpr = _wrap_strict_mesa_ops(rexpr)
         if "%" in lhs:
             lines.append(f"    {lhs.replace('%', '.')} = {rexpr};")
         else:
@@ -762,6 +926,20 @@ def translate_tdc_module(src: str, module: str, tag: str, cmd: str) -> tuple[str
         raise ValueError(f"{module}: unexpected components {comps}")
     status = check_int_variants(src)
     check_compare_assign(src, module)
+    tdc_routines: list[str] = []
+    n = 0
+    for name, arglist, result, body in re.findall(ROUTINE_RE, src, re.S):
+        if name.startswith(("equal_", "neq_", "greater_", "less_", "leq_", "geq_")):
+            continue
+        args = [a.strip() for a in arglist.split(",") if a.strip()]
+        tdc_routines += ["", translate_tdc_routine(name, args, result, body, name in TDC_SWAPPED_MIN)]
+        n += 1
+    tdc_body = "\n".join(tdc_routines)
+    ad_syms = ["f_abs", "f_max_mesa", "f_min_mesa", "f_neg_bits", "f_sqrt", "heaviside", "sgn"]
+    for sym in ("f_add_mesa", "f_div_mesa", "f_mul_mesa", "f_sub_mesa"):
+        if re.search(rf"\b{sym}\(", tdc_body):
+            ad_syms.append(sym)
+    ad_syms.sort()
     parts = [
         "// SPDX-License-Identifier: GPL-3.0-or-later",
         f"//! Generated from MESA `{tag}` `auto_diff/private/{module}_module.f90` by",
@@ -799,7 +977,7 @@ def translate_tdc_module(src: str, module: str, tag: str, cmd: str) -> tuple[str
         "",
         "use std::array;",
         "",
-        "use spyres_autodiff::{f_abs, f_add_mesa, f_max_mesa, f_min_mesa, f_neg_bits, f_sqrt, heaviside, sgn};",
+        f"use spyres_autodiff::{{{', '.join(ad_syms)}}};",
         "use spyres_const::{LN10, PI};",
         "use spyres_math::{",
         "    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, log, log1p,",
@@ -836,13 +1014,7 @@ def translate_tdc_module(src: str, module: str, tag: str, cmd: str) -> tuple[str
         ):
             parts += [f"    /// `{up}_{tail}`.", "    #[must_use]", f"    pub fn {up}_{tail}({sig}) -> bool {{", f"        {expr}", "    }"]
     parts.append("}")
-    n = 0
-    for name, arglist, result, body in re.findall(ROUTINE_RE, src, re.S):
-        if name.startswith(("equal_", "neq_", "greater_", "less_", "leq_", "geq_")):
-            continue
-        args = [a.strip() for a in arglist.split(",") if a.strip()]
-        parts += ["", translate_tdc_routine(name, args, result, body, name in TDC_SWAPPED_MIN)]
-        n += 1
+    parts.append(tdc_body)
     parts.append("")
     return "\n".join(parts), n
 

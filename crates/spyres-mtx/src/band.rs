@@ -17,6 +17,7 @@
 //!   matching upstream MESA/LAPACK behavior.
 
 use crate::MtxError;
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 /// Converts a row-major dense $N \times N$ matrix `a` (row stride `ndim >= n`)
 /// into band storage `ab` of shape `(ldab, n)` with `ldab >= ml + mu + 1`.
@@ -164,7 +165,7 @@ pub fn band_multiply_xa(
         let mut sum = 0.0;
         for i in i_min..=i_max {
             let row = if i >= j { ku + (i - j) } else { ku - (j - i) };
-            sum += x[i] * ab[row * n + j];
+            sum = f_add_mesa(sum, f_mul_mesa(x[i], ab[row * n + j]));
         }
         b[j] = sum;
     }

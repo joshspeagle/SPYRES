@@ -22,6 +22,7 @@ pub use spyres_autodiff::DualOrder1;
 use spyres_autodiff::{f_max_mesa, f_min_mesa, heaviside};
 #[cfg(test)]
 use spyres_math::{atan, exp, log, pow, pow2, pow3, pow4, tan, tanh};
+use spyres_math::{f_add_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa};
 
 use crate::tdc_gen;
 use crate::tdc_support::TdcInfo;
@@ -66,9 +67,11 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     fn scale_derivs(self, q: f64, val: f64) -> Self {
         Self {
             val,
-            d1val1: q * self.d1val1,
-            d1_array: array::from_fn(|i| q * self.d1_array[i]),
-            d1val1_d1_array: array::from_fn(|i| q * self.d1val1_d1_array[i]),
+            d1val1: f_mul_mesa(q, self.d1val1),
+            d1_array: array::from_fn(|i| f_mul_mesa(q, self.d1_array[i])),
+            d1val1_d1_array: array::from_fn(|i| {
+                f_mul_mesa(q, self.d1val1_d1_array[i])
+            }),
         }
     }
 
@@ -76,12 +79,21 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     fn combine_derivs(self, other: Self, val: f64, q0: f64, q1: f64) -> Self {
         Self {
             val,
-            d1val1: q0 * self.d1val1 + q1 * other.d1val1,
+            d1val1: f_add_mesa(
+                f_mul_mesa(q0, self.d1val1),
+                f_mul_mesa(q1, other.d1val1),
+            ),
             d1_array: array::from_fn(|i| {
-                q0 * self.d1_array[i] + q1 * other.d1_array[i]
+                f_add_mesa(
+                    f_mul_mesa(q0, self.d1_array[i]),
+                    f_mul_mesa(q1, other.d1_array[i]),
+                )
             }),
             d1val1_d1_array: array::from_fn(|i| {
-                q0 * self.d1val1_d1_array[i] + q1 * other.d1val1_d1_array[i]
+                f_add_mesa(
+                    f_mul_mesa(q0, self.d1val1_d1_array[i]),
+                    f_mul_mesa(q1, other.d1val1_d1_array[i]),
+                )
             }),
         }
     }
@@ -91,8 +103,8 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     #[must_use]
     #[inline]
     pub fn max(self, other: Self) -> Self {
-        let q0 = heaviside(self.val - other.val);
-        let q1 = heaviside(-self.val + other.val);
+        let q0 = heaviside(f_sub_mesa(self.val, other.val));
+        let q1 = heaviside(f_add_mesa(-self.val, other.val));
         self.combine_derivs(other, f_max_mesa(self.val, other.val), q0, q1)
     }
 
@@ -102,7 +114,10 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     #[must_use]
     #[inline]
     pub fn max_scalar(self, c: f64) -> Self {
-        self.scale_derivs(heaviside(self.val - c), f_max_mesa(self.val, c))
+        self.scale_derivs(
+            heaviside(f_sub_mesa(self.val, c)),
+            f_max_mesa(self.val, c),
+        )
     }
 
     /// `max_real_self(z, x)`
@@ -111,7 +126,7 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     #[must_use]
     #[inline]
     pub fn max_real_self(z: f64, x: Self) -> Self {
-        x.scale_derivs(heaviside(x.val - z), f_max_mesa(x.val, z))
+        x.scale_derivs(heaviside(f_sub_mesa(x.val, z)), f_max_mesa(x.val, z))
     }
 
     /// `min_self` (`auto_diff/private/auto_diff_real_tdc_module.f90:1548-1560`,
@@ -122,8 +137,8 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     #[must_use]
     #[inline]
     pub fn min(self, other: Self) -> Self {
-        let q0 = heaviside(-self.val + other.val);
-        let q1 = heaviside(self.val - other.val);
+        let q0 = heaviside(f_add_mesa(-self.val, other.val));
+        let q1 = heaviside(f_sub_mesa(self.val, other.val));
         self.combine_derivs(other, f_min_mesa(other.val, self.val), q0, q1)
     }
 
@@ -136,7 +151,10 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     #[must_use]
     #[inline]
     pub fn min_scalar(self, c: f64) -> Self {
-        self.scale_derivs(heaviside(-self.val + c), f_min_mesa(c, self.val))
+        self.scale_derivs(
+            heaviside(f_add_mesa(-self.val, c)),
+            f_min_mesa(c, self.val),
+        )
     }
 
     /// `min_real_self(z, x)`
@@ -148,7 +166,7 @@ impl<const N: usize> AutoDiffRealTdc<N> {
     #[must_use]
     #[inline]
     pub fn min_real_self(z: f64, x: Self) -> Self {
-        x.scale_derivs(heaviside(-x.val + z), f_min_mesa(z, x.val))
+        x.scale_derivs(heaviside(f_add_mesa(-x.val, z)), f_min_mesa(z, x.val))
     }
 }
 
@@ -348,7 +366,7 @@ impl<const N: usize> TurbScalar for AutoDiffRealTdc<N> {
             star(info.hp),
             star(info.h),
         );
-        let x_gammar = 2.0 * 3.0_f64.sqrt();
+        let x_gammar = f_mul_mesa(2.0, f_sqrt_mesa(3.0));
         let alpha_hp = info.mixing_length_alpha * hp;
         let gammar_div_alfa = (info.tdc_alpha_r * x_gammar) / alpha_hp;
         let s0_pref =

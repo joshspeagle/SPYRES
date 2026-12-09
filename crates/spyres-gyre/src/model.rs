@@ -946,7 +946,10 @@ impl EvolModel {
             let ci = self.interp_for(i, pt)?;
             let f = ci.eval_f(x)?;
             let df_dx = ci.eval_df_dx(x)?;
-            Ok(x * df_dx / f)
+            Ok(spyres_math::f_div_mesa(
+                spyres_math::f_mul_mesa(x, df_dx),
+                f,
+            ))
         }
     }
 

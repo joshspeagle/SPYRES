@@ -546,11 +546,17 @@ pub fn rate_fe53ng_fxt(tf: &TFactors) -> (f64, f64) {
     if tf.t9 < LOW_T9_CUTOFF {
         return (0.0, 0.0);
     }
-    let tq1 = tf.t9 / 0.348;
+    let tq1 = spyres_math::f_div_mesa(tf.t9, 0.348);
     let tq10 = spyres_math::pow(tq1, 0.10);
-    let tq2 = tf.t9 - 0.348;
-    let term = 1.817e6 * tq10 * spyres_math::exp(-0.06319 * tq2);
-    (term, rev_exp_mesa(term, 1.56e11 * tf.t932, 155.284, tf.t9i))
+    let tq2 = spyres_math::f_sub_mesa(tf.t9, 0.348);
+    let term = spyres_math::f_mul_mesa(
+        spyres_math::f_mul_mesa(1.817e6, tq10),
+        spyres_math::exp(f_neg_mesa(spyres_math::f_mul_mesa(0.06319, tq2))),
+    );
+    (
+        term,
+        rev_exp_mesa(term, f_mul_mesa(1.56e11, tf.t932), 155.284, tf.t9i),
+    )
 }
 
 /// Evaluates `fe54(p,g)co55` forward and reverse rates

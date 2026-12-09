@@ -114,11 +114,11 @@ pub fn set_semiconvection<T: TurbScalar>(
 ) -> TurbResult<TurbOutput<T>> {
     let zero = T::from_f64(0.0);
     let rad_cond = (inp.t.pow3().real_mul(4.0 / 3.0 * CRAD * CLIGHT))
-        .div_ad(inp.opacity * inp.rho);
+        .div_ad(inp.opacity.mul_ad(inp.rho));
     let d = ((rad_cond.real_mul(params.alpha_semiconvection))
-        .div_ad(inp.cp.real_mul(6.0) * inp.rho)
-        * (inp.gradr - inp.grada))
-        .div_ad(inp.gradl - inp.gradr);
+        .div_ad(inp.cp.real_mul(6.0).mul_ad(inp.rho))
+        .mul_ad(inp.gradr.sub_ad(inp.grada)))
+    .div_ad(inp.gradl.sub_ad(inp.gradr));
 
     // Verbatim `if (D%val <= 0) return` (`turb/private/semiconvection.f90:81`):
     // `NaN <= 0` is false in Fortran, so `NaN` falls through to compute
@@ -138,7 +138,7 @@ pub fn set_semiconvection<T: TurbScalar>(
     match params.option {
         SemiconvectionOption::Langer85GradTIsGradr => {
             let grad_t = inp.gradr;
-            let y_face = grad_t - inp.grada;
+            let y_face = grad_t.sub_ad(inp.grada);
             Ok(TurbOutput {
                 gamma: zero,
                 grad_t,

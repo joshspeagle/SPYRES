@@ -44,11 +44,12 @@ pub fn f_abs(x: f64) -> f64 {
     x.abs()
 }
 
-/// Fortran `sqrt` of a real (IEEE correctly rounded).
+/// Fortran `sqrt` of a real (`x86_64` `sqrtsd` bit-exact NaN semantics).
+/// Matches `auto_diff/private/auto_diff_real_*_module.f90` compiled on `x86_64`.
 #[inline]
 #[must_use]
 pub fn f_sqrt(x: f64) -> f64 {
-    x.sqrt()
+    spyres_math::f_sqrt_mesa(x)
 }
 
 /// Bitwise IEEE-754 negation (`xorpd` on the sign bit), preventing LLVM from
@@ -66,7 +67,8 @@ pub fn f_neg_bits(x: f64) -> f64 {
 }
 
 pub use spyres_math::{
-    f_add_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sub_mesa,
+    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sqrt_mesa,
+    f_sub_mesa,
 };
 
 /// Fortran `Max(a, b)` for `order2_gen`/`order3_gen` (`maxsd dst=a, src=b`).

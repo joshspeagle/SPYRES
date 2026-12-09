@@ -77,6 +77,6 @@ fn r02_model_skips_zero_sigma_and_fills_nan() {
     let l2 = [190.0, 290.0];
     let (r02, _) = eval_r02_model_with_indices(&l0, &l1, &l2, 0, 0, &obs)
         .expect("all indices inside the model modes");
-    assert!(r02[0].is_nan(), "got {}", r02[0]);
+    assert_eq!(r02[0].to_bits(), f64::NAN.to_bits(), "got {}", r02[0]);
     assert!((r02[1] - 0.1).abs() <= 1.0e-12, "got {}", r02[1]);
 }

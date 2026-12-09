@@ -34,7 +34,7 @@ fn signed_magnitude(bits: u64) -> i128 {
 
 fn ulp_distance(actual: f64, expected: f64) -> u64 {
     if actual.is_nan() || expected.is_nan() {
-        return if actual.is_nan() && expected.is_nan() {
+        return if actual.to_bits() == expected.to_bits() {
             0
         } else {
             u64::MAX

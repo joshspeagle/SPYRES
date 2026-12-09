@@ -11,7 +11,7 @@ use core::array;
 use core::cmp::Ordering;
 use core::ops::{Add, Div, Mul, Neg, Sub};
 
-use spyres_math::{f_sub_mesa, pow2, powm1};
+use spyres_math::{f_add_mesa, f_sub_mesa, pow2, powm1};
 
 use crate::order1::DualOrder1;
 use crate::support::{f_mul_mesa, f_neg_bits};
@@ -78,7 +78,7 @@ impl<const N: usize> Add for DualOrder1<N> {
     type Output = Self;
     #[inline]
     fn add(self, rhs: Self) -> Self::Output {
-        self.make_binary_operator(rhs, self.val + rhs.val, 1.0, 1.0)
+        self.make_binary_operator(rhs, f_add_mesa(self.val, rhs.val), 1.0, 1.0)
     }
 }
 
@@ -88,7 +88,7 @@ impl<const N: usize> Add<f64> for DualOrder1<N> {
     #[inline]
     fn add(self, rhs: f64) -> Self::Output {
         Self {
-            val: self.val + rhs,
+            val: f_add_mesa(self.val, rhs),
             d1: self.d1,
         }
     }
@@ -108,7 +108,7 @@ impl<const N: usize> Sub for DualOrder1<N> {
     type Output = Self;
     #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
-        self.make_binary_operator(rhs, self.val - rhs.val, 1.0, -1.0)
+        self.make_binary_operator(rhs, f_sub_mesa(self.val, rhs.val), 1.0, -1.0)
     }
 }
 
@@ -118,7 +118,7 @@ impl<const N: usize> Sub<f64> for DualOrder1<N> {
     #[inline]
     fn sub(self, rhs: f64) -> Self::Output {
         Self {
-            val: self.val - rhs,
+            val: f_sub_mesa(self.val, rhs),
             d1: self.d1,
         }
     }
@@ -143,7 +143,12 @@ impl<const N: usize> Mul for DualOrder1<N> {
     type Output = Self;
     #[inline]
     fn mul(self, rhs: Self) -> Self::Output {
-        self.make_binary_operator(rhs, self.val * rhs.val, rhs.val, self.val)
+        self.make_binary_operator(
+            rhs,
+            f_mul_mesa(self.val, rhs.val),
+            rhs.val,
+            self.val,
+        )
     }
 }
 
@@ -152,7 +157,7 @@ impl<const N: usize> Mul<f64> for DualOrder1<N> {
     type Output = Self;
     #[inline]
     fn mul(self, rhs: f64) -> Self::Output {
-        self.make_unary_operator(self.val * rhs, rhs)
+        self.make_unary_operator(f_mul_mesa(self.val, rhs), rhs)
     }
 }
 
@@ -178,25 +183,40 @@ impl<const N: usize> Div for DualOrder1<N> {
             let q0 = powm1(rhs.val);
             let inv_y2 = powm1(pow2(rhs.val));
             for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-                *slot = q0 * dx - self.val * dy * inv_y2;
+                *slot = f_sub_mesa(
+                    f_mul_mesa(q0, dx),
+                    f_mul_mesa(f_mul_mesa(self.val, dy), inv_y2),
+                );
             }
             return Self {
-                val: q0 * self.val,
+                val: f_mul_mesa(q0, self.val),
                 d1,
             };
         }
         let q0 = powm1(pow2(rhs.val));
         if N == 2 || N == 4 {
             for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-                *slot = f_mul_mesa(q0, dx * rhs.val - self.val * dy);
+                *slot = f_mul_mesa(
+                    q0,
+                    f_sub_mesa(
+                        f_mul_mesa(dx, rhs.val),
+                        f_mul_mesa(self.val, dy),
+                    ),
+                );
             }
         } else {
             for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-                *slot = f_mul_mesa(dx * rhs.val - self.val * dy, q0);
+                *slot = f_mul_mesa(
+                    f_sub_mesa(
+                        f_mul_mesa(dx, rhs.val),
+                        f_mul_mesa(self.val, dy),
+                    ),
+                    q0,
+                );
             }
         }
         Self {
-            val: self.val * powm1(rhs.val),
+            val: f_mul_mesa(self.val, powm1(rhs.val)),
             d1,
         }
     }
@@ -212,8 +232,8 @@ impl<const N: usize> Div<f64> for DualOrder1<N> {
     fn div(self, rhs: f64) -> Self::Output {
         let q0 = powm1(rhs);
         Self {
-            val: q0 * self.val,
-            d1: array::from_fn(|i| q0 * self.d1[i]),
+            val: f_mul_mesa(q0, self.val),
+            d1: array::from_fn(|i| f_mul_mesa(q0, self.d1[i])),
         }
     }
 }
@@ -229,17 +249,17 @@ impl<const N: usize> Div<DualOrder1<N>> for f64 {
         let inv_x2 = powm1(pow2(rhs.val));
         let mut d1 = [0.0; N];
         if N == 2 || N == 4 {
-            let q0 = self * inv_x2;
+            let q0 = f_mul_mesa(self, inv_x2);
             for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
-                *slot = f_neg_bits(q0 * dx);
+                *slot = f_neg_bits(f_mul_mesa(q0, dx));
             }
         } else {
             for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
-                *slot = f_neg_bits((dx * self) * inv_x2);
+                *slot = f_neg_bits(f_mul_mesa(f_mul_mesa(dx, self), inv_x2));
             }
         }
         DualOrder1 {
-            val: self * powm1(rhs.val),
+            val: f_mul_mesa(self, powm1(rhs.val)),
             d1,
         }
     }

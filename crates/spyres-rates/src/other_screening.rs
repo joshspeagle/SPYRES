@@ -123,8 +123,14 @@ impl ScreenInfo {
         let z1pt58bar = abar * qq;
         let zbar13 = spyres_math::pow(zbar, 1.0 / 3.0);
 
-        let pp = (rr * tempi * (z2bar + zbar)).sqrt();
-        let qq = 0.5 / pp * (z2bar + zbar);
+        let pp = spyres_math::f_sqrt_mesa(spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(rr, tempi),
+            spyres_math::f_add_mesa(z2bar, zbar),
+        ));
+        let qq = spyres_math::f_mul_mesa(
+            spyres_math::f_div_mesa(0.5, pp),
+            spyres_math::f_add_mesa(z2bar, zbar),
+        );
         let dppdt = qq * rr * dtempi;
         let dppdd = qq * ytot * tempi;
 

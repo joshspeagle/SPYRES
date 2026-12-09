@@ -21,6 +21,7 @@
 //! - [`lir`] and [`lir1`] (`adipls/adipack.c/gensr/lir.d.f`)
 
 use crate::error::AdiplsError;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa};
 
 /// Zero the first `nn` elements of `a`, matching `zero` (`adipls/adipack.c/gensr/zero.d.f:1-23`).
 pub fn zero(a: &mut [f64], nn: usize) {
@@ -90,9 +91,9 @@ pub fn leq(
         if m == 0 {
             return err;
         }
-        let ai = 1.0_f64 / err;
+        let ai = f_div_mesa(1.0_f64, err);
         for col in 0..m {
-            b[col * ib] *= ai;
+            b[col * ib] = f_mul_mesa(b[col * ib], ai);
         }
         return err;
     }
@@ -110,11 +111,11 @@ pub fn leq(
             return 0.0_f64;
         }
         for col in 0..n {
-            a[col * ia + i] /= r;
+            a[col * ia + i] = f_div_mesa(a[col * ia + i], r);
         }
         if m > 0 {
             for col in 0..m {
-                b[col * ib + i] /= r;
+                b[col * ib + i] = f_div_mesa(b[col * ib + i], r);
             }
         }
         detsc *= r;
@@ -765,8 +766,20 @@ pub(crate) fn vinta_checked(
         wc = a[k3];
         let j2 = j3 + ird;
         j3 = j2 + ird;
-        y[j2] = vsimf + bh * wa + bh1 * wb + bh2 * wc;
-        vsimf = vsimf + ah * wa + ah1 * wb + ah2 * wc;
+        y[j2] = f_add_mesa(
+            f_mul_mesa(bh2, wc),
+            f_add_mesa(
+                f_add_mesa(f_mul_mesa(bh, wa), vsimf),
+                f_mul_mesa(bh1, wb),
+            ),
+        );
+        vsimf = f_add_mesa(
+            f_mul_mesa(ah2, wc),
+            f_add_mesa(
+                f_add_mesa(f_mul_mesa(ah, wa), vsimf),
+                f_mul_mesa(ah1, wb),
+            ),
+        );
         y[j3] = vsimf;
     }
 
@@ -780,16 +793,17 @@ pub(crate) fn vinta_checked(
     if r * hn <= 0.0_f64 || r * hn1 <= 0.0_f64 {
         return false;
     }
-    let wa_h = hn + hn1;
-    let wd = hn1 / hn;
-    let ah = -hn1 * hn1 * wd / wa_h;
-    vsimf += ah * wb;
-    let wb_h = 3.0_f64 * hn + hn1;
-    let ah1 = wd * wb_h;
-    let ah2 = hn1 * (wb_h + hn1) / wa_h;
+    let wa_h = f_add_mesa(hn, hn1);
+    let wd = f_div_mesa(hn1, hn);
+    let ah = f_div_mesa(f_mul_mesa(f_mul_mesa(-hn1, hn1), wd), wa_h);
+    vsimf = f_add_mesa(f_mul_mesa(ah, wb), vsimf);
+    let wb_h = f_add_mesa(f_mul_mesa(3.0_f64, hn), hn1);
+    let ah1 = f_mul_mesa(wd, wb_h);
+    let ah2 = f_div_mesa(f_mul_mesa(hn1, f_add_mesa(wb_h, hn1)), wa_h);
     let wa = wc;
     let wb = a[k3 + is];
-    vsimf = vsimf + ah1 * wa + ah2 * wb;
+    vsimf =
+        f_add_mesa(f_mul_mesa(ah2, wb), f_add_mesa(f_mul_mesa(ah1, wa), vsimf));
     y[j3 + ird] = vsimf;
     true
 }

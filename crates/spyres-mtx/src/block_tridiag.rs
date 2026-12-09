@@ -21,6 +21,7 @@ use crate::dense_ops::{
     lu_factored_square_mv, multiply_xa, multiply_xa_plus_c,
 };
 use crate::MtxError;
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 /// Validates block-tridiagonal slice lengths for `(nz, nvar)`, allowing
 /// `nvar == 0` or `nz == 0` with matching empty buffers
@@ -346,7 +347,7 @@ fn add_block_mv_dgemv(blk: &[f64], x: &[f64], y: &mut [f64]) {
     let nvar = y.len();
     for (j, &tmp) in x.iter().enumerate().take(nvar) {
         for (i, y_i) in y.iter_mut().enumerate() {
-            *y_i += tmp * blk[i * nvar + j];
+            *y_i = f_add_mesa(*y_i, f_mul_mesa(tmp, blk[i * nvar + j]));
         }
     }
 }

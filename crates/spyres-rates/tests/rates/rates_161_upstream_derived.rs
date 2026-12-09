@@ -17,8 +17,12 @@ const fn f64h(bits: u64) -> f64 {
 }
 
 fn ulp_diff(a: f64, b: f64) -> u64 {
-    if a.is_nan() && b.is_nan() {
-        return 0;
+    if a.is_nan() || b.is_nan() {
+        return if a.to_bits() == b.to_bits() {
+            0
+        } else {
+            u64::MAX
+        };
     }
     if a.to_bits() == b.to_bits() || (a + 0.0).to_bits() == (b + 0.0).to_bits()
     {

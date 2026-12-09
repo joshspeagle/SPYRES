@@ -9,7 +9,8 @@ use crate::loader::kap_tables;
 use crate::low_t::{aesopus_get_with_data, kapcn_get};
 use crate::types::{KapConfig, KapError, KapLowTOption};
 use spyres_autodiff::{
-    f_add_mesa, f_max_mesa, f_min_mesa, AutoDiffReal2VarOrder1,
+    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa,
+    AutoDiffReal2VarOrder1,
 };
 use spyres_const::LN10;
 use spyres_math::{exp10, log10};
@@ -287,8 +288,8 @@ pub fn get_kap_low_t_results(
             // `kap/private/kap_eval.f90:439-440`: evaluate directly in IEEE-754
             // floating point so `0/0 -> NaN` and `±x/0 -> ±Inf` flow into
             // `kapCN_get`'s x86 `minsd`/`maxsd` bounds verbatim (#1164).
-            let fc = xc / (KAP_CN_ZC * zbase);
-            let fn_val = xn / (KAP_CN_ZN * zbase);
+            let fc = f_div_mesa(xc, f_mul_mesa(KAP_CN_ZC, zbase));
+            let fn_val = f_div_mesa(xn, f_mul_mesa(KAP_CN_ZN, zbase));
             kapcn_get(zbase, x, fc, fn_val, log_rho, log_t)
         }
         KapLowTOption::Aesopus => {

@@ -12,6 +12,7 @@
 //! pivot order $k = n - 1 \dots 0$.
 
 use crate::MtxError;
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 /// Evaluates $b = x^{\top} A$ (row-vector times matrix) matching upstream
 /// `multiply_xa`.
@@ -33,7 +34,7 @@ pub fn multiply_xa(
     for j in 0..n {
         let mut sum = 0.0;
         for i in 0..n {
-            sum += vec_x[i] * a_mat[i * n + j];
+            sum = f_add_mesa(sum, f_mul_mesa(vec_x[i], a_mat[i * n + j]));
         }
         out_b[j] = sum;
     }
@@ -57,7 +58,7 @@ pub fn multiply_xa_plus_c(
     }
     multiply_xa(n, a_mat, vec_x, out_b)?;
     for j in 0..n {
-        out_b[j] += vec_c[j];
+        out_b[j] = f_add_mesa(out_b[j], vec_c[j]);
     }
     Ok(())
 }
@@ -88,14 +89,14 @@ pub fn lu_factored_square_mv(
     for i in 0..n {
         let mut sum = 0.0;
         for j in i..n {
-            sum += lu[i * n + j] * vec_x[j];
+            sum = f_add_mesa(sum, f_mul_mesa(lu[i * n + j], vec_x[j]));
         }
         u_x[i] = sum;
     }
     for i in 0..n {
         let mut sum = u_x[i];
         for j in 0..i {
-            sum += lu[i * n + j] * u_x[j];
+            sum = f_add_mesa(sum, f_mul_mesa(lu[i * n + j], u_x[j]));
         }
         out_y[i] = sum;
     }
@@ -140,7 +141,10 @@ pub fn lu_factored_square_mm(
         for j in 0..n {
             let mut sum = 0.0;
             for k in i..n {
-                sum += lu[i * n + k] * mat_b[k * n + j];
+                sum = f_add_mesa(
+                    sum,
+                    f_mul_mesa(lu[i * n + k], mat_b[k * n + j]),
+                );
             }
             u_b[i * n + j] = sum;
         }
@@ -149,7 +153,8 @@ pub fn lu_factored_square_mm(
         for j in 0..n {
             let mut sum = u_b[i * n + j];
             for k in 0..i {
-                sum += lu[i * n + k] * u_b[k * n + j];
+                sum =
+                    f_add_mesa(sum, f_mul_mesa(lu[i * n + k], u_b[k * n + j]));
             }
             out_c[i * n + j] = sum;
         }

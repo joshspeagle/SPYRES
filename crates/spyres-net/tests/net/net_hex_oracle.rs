@@ -80,15 +80,17 @@ fn signed_magnitude(bits: u64) -> i128 {
 }
 
 fn ulp_distance(actual: f64, expected: f64) -> u64 {
+    let actual_bits = actual.to_bits();
+    let expected_bits = expected.to_bits();
     if actual.is_nan() || expected.is_nan() {
-        return if actual.is_nan() && expected.is_nan() {
+        return if actual_bits == expected_bits {
             0
         } else {
             u64::MAX
         };
     }
-    let a = signed_magnitude(actual.to_bits());
-    let b = signed_magnitude(expected.to_bits());
+    let a = signed_magnitude(actual_bits);
+    let b = signed_magnitude(expected_bits);
     u64::try_from((a - b).unsigned_abs()).unwrap_or(u64::MAX)
 }
 

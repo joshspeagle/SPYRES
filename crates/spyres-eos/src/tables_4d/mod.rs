@@ -33,6 +33,7 @@ use crate::types::{
     NUM_EOS_BASIC_RESULTS, NUM_EOS_FRAC_RESULTS,
 };
 use spyres_chem::{get_composition_info, NuclideCatalog};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 use spyres_utils::is_bad;
 
 #[inline]
@@ -140,9 +141,10 @@ pub fn get1_eosdt_for_x(
 
         let x1 = xs[ix_1based - 2];
         let x2 = xs[ix_1based - 1];
-        let alfa = (x - x2) / (x1 - x2);
-        let beta = 1.0 - alfa;
-        let dalfa_dx = 1.0 / (x1 - x2);
+        let denom = f_sub_mesa(x1, x2);
+        let alfa = f_div_mesa(f_sub_mesa(x, x2), denom);
+        let beta = f_sub_mesa(1.0, alfa);
+        let dalfa_dx = f_div_mesa(1.0, denom);
         let dbeta_dx = -dalfa_dx;
 
         let mut res = [0.0_f64; NUM_EOS_BASIC_RESULTS];
@@ -151,10 +153,16 @@ pub fn get1_eosdt_for_x(
         let mut d_dx = [0.0_f64; NUM_EOS_BASIC_RESULTS];
 
         for j in 0..NUM_EOS_TABLE_VALS {
-            res[j] = alfa * r1[j] + beta * r2[j];
-            d_dlnd[j] = alfa * d1[j] + beta * d2[j];
-            d_dln_t[j] = alfa * t1[j] + beta * t2[j];
-            d_dx[j] = dalfa_dx * r1[j] + dbeta_dx * r2[j];
+            res[j] =
+                f_add_mesa(f_mul_mesa(alfa, r1[j]), f_mul_mesa(beta, r2[j]));
+            d_dlnd[j] =
+                f_add_mesa(f_mul_mesa(alfa, d1[j]), f_mul_mesa(beta, d2[j]));
+            d_dln_t[j] =
+                f_add_mesa(f_mul_mesa(alfa, t1[j]), f_mul_mesa(beta, t2[j]));
+            d_dx[j] = f_add_mesa(
+                f_mul_mesa(dalfa_dx, r1[j]),
+                f_mul_mesa(dbeta_dx, r2[j]),
+            );
         }
         if is_bad(d_dx[0]) {
             return Err(EosError::InvalidState {
@@ -231,27 +239,70 @@ pub fn get1_eosdt_for_x(
     let mut d_dx = [0.0_f64; NUM_EOS_BASIC_RESULTS];
 
     if ix_hi - ix_lo == 2 {
-        let denom = 2.0 * dx * dx;
+        let denom = f_mul_mesa(f_mul_mesa(2.0, dx), dx);
         let c = [
-            (2.0 * dx * dx - 3.0 * dx * del_x + del_x * del_x) / denom,
-            2.0 * (2.0 * dx - del_x) * del_x / denom,
-            del_x * (del_x - dx) / denom,
+            f_div_mesa(
+                f_add_mesa(
+                    f_sub_mesa(
+                        f_mul_mesa(f_mul_mesa(2.0, dx), dx),
+                        f_mul_mesa(f_mul_mesa(3.0, dx), del_x),
+                    ),
+                    f_mul_mesa(del_x, del_x),
+                ),
+                denom,
+            ),
+            f_div_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(2.0, f_sub_mesa(f_mul_mesa(2.0, dx), del_x)),
+                    del_x,
+                ),
+                denom,
+            ),
+            f_div_mesa(f_mul_mesa(del_x, f_sub_mesa(del_x, dx)), denom),
         ];
         let dcdx = [
-            (-3.0 * dx + 2.0 * del_x) / denom,
-            2.0 * (2.0 * dx - 2.0 * del_x) / denom,
-            (2.0 * del_x - dx) / denom,
+            f_div_mesa(
+                f_add_mesa(f_mul_mesa(-3.0, dx), f_mul_mesa(2.0, del_x)),
+                denom,
+            ),
+            f_div_mesa(
+                f_mul_mesa(
+                    2.0,
+                    f_sub_mesa(f_mul_mesa(2.0, dx), f_mul_mesa(2.0, del_x)),
+                ),
+                denom,
+            ),
+            f_div_mesa(f_sub_mesa(f_mul_mesa(2.0, del_x), dx), denom),
         ];
         for j in 0..NUM_EOS_TABLE_VALS {
-            res[j] =
-                c[0] * r_outs[0][j] + c[1] * r_outs[1][j] + c[2] * r_outs[2][j];
-            d_dlnd[j] =
-                c[0] * d_outs[0][j] + c[1] * d_outs[1][j] + c[2] * d_outs[2][j];
-            d_dln_t[j] =
-                c[0] * t_outs[0][j] + c[1] * t_outs[1][j] + c[2] * t_outs[2][j];
-            d_dx[j] = dcdx[0] * r_outs[0][j]
-                + dcdx[1] * r_outs[1][j]
-                + dcdx[2] * r_outs[2][j];
+            res[j] = f_add_mesa(
+                f_add_mesa(
+                    f_mul_mesa(c[0], r_outs[0][j]),
+                    f_mul_mesa(c[1], r_outs[1][j]),
+                ),
+                f_mul_mesa(c[2], r_outs[2][j]),
+            );
+            d_dlnd[j] = f_add_mesa(
+                f_add_mesa(
+                    f_mul_mesa(c[0], d_outs[0][j]),
+                    f_mul_mesa(c[1], d_outs[1][j]),
+                ),
+                f_mul_mesa(c[2], d_outs[2][j]),
+            );
+            d_dln_t[j] = f_add_mesa(
+                f_add_mesa(
+                    f_mul_mesa(c[0], t_outs[0][j]),
+                    f_mul_mesa(c[1], t_outs[1][j]),
+                ),
+                f_mul_mesa(c[2], t_outs[2][j]),
+            );
+            d_dx[j] = f_add_mesa(
+                f_add_mesa(
+                    f_mul_mesa(dcdx[0], r_outs[0][j]),
+                    f_mul_mesa(dcdx[1], r_outs[1][j]),
+                ),
+                f_mul_mesa(dcdx[2], r_outs[2][j]),
+            );
         }
         if is_bad(d_dx[0]) {
             return Err(EosError::InvalidState {

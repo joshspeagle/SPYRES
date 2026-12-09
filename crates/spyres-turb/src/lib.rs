@@ -57,7 +57,9 @@ use std::ops::{Add, Div, Mul, Neg, Sub};
 
 use spyres_autodiff::DualOrder1;
 pub use spyres_const::MixingType;
-use spyres_math::{f_add_mesa, f_mul_mesa, f_sub_mesa, pow2, powm1};
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa, pow2, powm1,
+};
 
 #[inline]
 fn f_neg_bits(x: f64) -> f64 {
@@ -319,48 +321,68 @@ impl TurbScalar for f64 {
     }
 
     #[inline]
+    fn add_ad(self, rhs: Self) -> Self {
+        f_add_mesa(self, rhs)
+    }
+
+    #[inline]
+    fn sub_ad(self, rhs: Self) -> Self {
+        f_sub_mesa(self, rhs)
+    }
+
+    #[inline]
+    fn mul_ad(self, rhs: Self) -> Self {
+        f_mul_mesa(self, rhs)
+    }
+
+    #[inline]
+    fn neg_ad(self) -> Self {
+        f_neg_bits(self)
+    }
+
+    #[inline]
     fn div_ad(self, rhs: Self) -> Self {
-        self * (1.0 / rhs)
+        f_mul_mesa(self, f_div_mesa(1.0, rhs))
     }
 
     #[inline]
     fn add_real(self, rhs: f64) -> Self {
-        self + rhs
+        f_add_mesa(self, rhs)
     }
 
     #[inline]
     fn real_add(self, lhs: f64) -> Self {
-        self + lhs
+        f_add_mesa(self, lhs)
     }
 
     #[inline]
     fn sub_real(self, rhs: f64) -> Self {
-        self - rhs
+        f_sub_mesa(self, rhs)
     }
 
     #[inline]
     fn real_sub(self, lhs: f64) -> Self {
-        lhs - self
+        f_sub_mesa(lhs, self)
     }
 
     #[inline]
     fn mul_real(self, rhs: f64) -> Self {
-        self * rhs
+        f_mul_mesa(self, rhs)
     }
 
     #[inline]
     fn real_mul(self, lhs: f64) -> Self {
-        self * lhs
+        f_mul_mesa(self, lhs)
     }
 
     #[inline]
     fn div_real(self, c: f64) -> Self {
-        (1.0 / c) * self
+        f_mul_mesa(f_div_mesa(1.0, c), self)
     }
 
     #[inline]
     fn real_div(self, lhs: f64) -> Self {
-        lhs * (1.0 / self)
+        f_mul_mesa(lhs, f_div_mesa(1.0, self))
     }
 
     #[inline]
@@ -380,7 +402,7 @@ impl TurbScalar for f64 {
 
     #[inline]
     fn sqrt(self) -> Self {
-        f64::sqrt(self)
+        f_sqrt_mesa(self)
     }
 
     #[inline]

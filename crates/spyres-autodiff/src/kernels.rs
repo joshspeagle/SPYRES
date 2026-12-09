@@ -10,9 +10,9 @@
 use spyres_const::{ILN10, LN10, LN2, PI, PI2};
 use spyres_math::{
     acos, acosh, asin, asinh, atan, atanh, cos, cosh, cospi, exp, exp10, expm1,
-    log, log10, log1p, log2, pow, pow2, pow3, pow4, pow5, pow6, powm1,
-    safe_log, safe_log10, sgn, sin, sinh, sinpi, tan, tanh, tanpi,
-    SAFE_LOG_FLOOR,
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa, log, log10,
+    log1p, log2, pow, pow2, pow3, pow4, pow5, pow6, powm1, safe_log,
+    safe_log10, sgn, sin, sinh, sinpi, tan, tanh, tanpi, SAFE_LOG_FLOOR,
 };
 
 /// Return `(f(x), f'(x), f''(x))` for $\operatorname{sign}(x)$ with zero
@@ -35,9 +35,9 @@ pub fn unary_abs(x: f64) -> (f64, f64, f64) {
 #[must_use]
 #[inline]
 pub fn unary_sqrt(x: f64) -> (f64, f64, f64) {
-    let q0 = x.sqrt();
-    let d1 = 0.5 / q0;
-    let d2 = -0.25 / (x * q0);
+    let q0 = f_sqrt_mesa(x);
+    let d1 = f_div_mesa(0.5, q0);
+    let d2 = f_div_mesa(-0.25, f_mul_mesa(x, q0));
     (q0, d1, d2)
 }
 
@@ -50,7 +50,8 @@ pub fn unary_sqrt(x: f64) -> (f64, f64, f64) {
 #[inline]
 pub fn unary_safe_sqrt(x: f64) -> (f64, f64, f64) {
     if x.is_nan() {
-        (f64::NAN, f64::NAN, f64::NAN)
+        let q = f_sqrt_mesa(x);
+        (q, q, q)
     } else if x <= 0.0 {
         (0.0, 0.0, 0.0)
     } else {
@@ -91,7 +92,7 @@ pub fn unary_exp10(x: f64) -> (f64, f64, f64) {
 pub fn unary_powm1(x: f64) -> (f64, f64, f64) {
     let inv = powm1(x);
     let inv2 = pow2(inv);
-    (inv, -inv2, 2.0 * inv2 * inv)
+    (inv, -inv2, f_mul_mesa(f_mul_mesa(2.0, inv2), inv))
 }
 
 /// Return `(f(x), f'(x), f''(x))` for the natural logarithm $\ln(x)$.
@@ -123,7 +124,7 @@ pub fn unary_safe_log(x: f64) -> (f64, f64, f64) {
 #[must_use]
 #[inline]
 pub fn unary_log1p(x: f64) -> (f64, f64, f64) {
-    let inv = powm1(1.0 + x);
+    let inv = powm1(f_add_mesa(1.0, x));
     (log1p(x), inv, -pow2(inv))
 }
 
@@ -132,7 +133,11 @@ pub fn unary_log1p(x: f64) -> (f64, f64, f64) {
 #[inline]
 pub fn unary_log10(x: f64) -> (f64, f64, f64) {
     let inv_x = powm1(x);
-    (log10(x), ILN10 * inv_x, -ILN10 * pow2(inv_x))
+    (
+        log10(x),
+        f_mul_mesa(ILN10, inv_x),
+        f_mul_mesa(-ILN10, pow2(inv_x)),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for $\operatorname{safe\_log10}(x)$ with
@@ -143,7 +148,11 @@ pub fn unary_safe_log10(x: f64) -> (f64, f64, f64) {
     let val = safe_log10(x);
     if x.is_finite() && x > SAFE_LOG_FLOOR {
         let inv_x = powm1(x);
-        (val, ILN10 * inv_x, -ILN10 * pow2(inv_x))
+        (
+            val,
+            f_mul_mesa(ILN10, inv_x),
+            f_mul_mesa(-ILN10, pow2(inv_x)),
+        )
     } else {
         (val, 0.0, 0.0)
     }
@@ -155,7 +164,11 @@ pub fn unary_safe_log10(x: f64) -> (f64, f64, f64) {
 pub fn unary_log2(x: f64) -> (f64, f64, f64) {
     let inv_ln2 = powm1(LN2);
     let inv_x = powm1(x);
-    (log2(x), inv_ln2 * inv_x, -inv_ln2 * pow2(inv_x))
+    (
+        log2(x),
+        f_mul_mesa(inv_ln2, inv_x),
+        f_mul_mesa(-inv_ln2, pow2(inv_x)),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for $\sin(x)$ with $x$ in radians.
@@ -182,8 +195,8 @@ pub fn unary_cos(x: f64) -> (f64, f64, f64) {
 #[inline]
 pub fn unary_tan(x: f64) -> (f64, f64, f64) {
     let t = tan(x);
-    let sec2 = pow2(t) + 1.0;
-    (t, sec2, 2.0 * t * sec2)
+    let sec2 = f_add_mesa(pow2(t), 1.0);
+    (t, sec2, f_mul_mesa(f_mul_mesa(2.0, t), sec2))
 }
 
 /// Return `(f(x), f'(x), f''(x))` for half-turn sine $\sin(\pi x)$.
@@ -209,8 +222,12 @@ pub fn unary_cospi(x: f64) -> (f64, f64, f64) {
 #[inline]
 pub fn unary_tanpi(x: f64) -> (f64, f64, f64) {
     let t = tanpi(x);
-    let sec2 = pow2(t) + 1.0;
-    (t, PI * sec2, 2.0 * PI2 * t * sec2)
+    let sec2 = f_add_mesa(pow2(t), 1.0);
+    (
+        t,
+        f_mul_mesa(PI, sec2),
+        f_mul_mesa(f_mul_mesa(2.0 * PI2, t), sec2),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for hyperbolic sine $\sinh(x)$.
@@ -236,34 +253,46 @@ pub fn unary_cosh(x: f64) -> (f64, f64, f64) {
 #[inline]
 pub fn unary_tanh(x: f64) -> (f64, f64, f64) {
     let th = tanh(x);
-    let sech2 = 1.0 - pow2(th);
-    (th, sech2, -2.0 * th * sech2)
+    let sech2 = f_sub_mesa(1.0, pow2(th));
+    (th, sech2, f_mul_mesa(f_mul_mesa(-2.0, th), sech2))
 }
 
 /// Return `(f(x), f'(x), f''(x))` for inverse sine $\arcsin(x)$ in radians.
 #[must_use]
 #[inline]
 pub fn unary_asin(x: f64) -> (f64, f64, f64) {
-    let q1 = 1.0 - pow2(x);
-    let sq = q1.sqrt();
-    (asin(x), 1.0 / sq, x / (q1 * sq))
+    let q1 = f_sub_mesa(1.0, pow2(x));
+    let sq = f_sqrt_mesa(q1);
+    (
+        asin(x),
+        f_div_mesa(1.0, sq),
+        f_div_mesa(x, f_mul_mesa(q1, sq)),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for inverse cosine $\arccos(x)$ in radians.
 #[must_use]
 #[inline]
 pub fn unary_acos(x: f64) -> (f64, f64, f64) {
-    let q1 = 1.0 - pow2(x);
-    let sq = q1.sqrt();
-    (acos(x), -1.0 / sq, -x / (q1 * sq))
+    let q1 = f_sub_mesa(1.0, pow2(x));
+    let sq = f_sqrt_mesa(q1);
+    (
+        acos(x),
+        f_div_mesa(-1.0, sq),
+        f_div_mesa(-x, f_mul_mesa(q1, sq)),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for inverse tangent $\arctan(x)$ in radians.
 #[must_use]
 #[inline]
 pub fn unary_atan(x: f64) -> (f64, f64, f64) {
-    let q0 = 1.0 + pow2(x);
-    (atan(x), 1.0 / q0, -2.0 * x / pow2(q0))
+    let q0 = f_add_mesa(1.0, pow2(x));
+    (
+        atan(x),
+        f_div_mesa(1.0, q0),
+        f_div_mesa(f_mul_mesa(-2.0, x), pow2(q0)),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for half-turn inverse sine $\arcsin(x) /
@@ -273,7 +302,11 @@ pub fn unary_atan(x: f64) -> (f64, f64, f64) {
 pub fn unary_asinpi(x: f64) -> (f64, f64, f64) {
     let (v, d1, d2) = unary_asin(x);
     let inv_pi = powm1(PI);
-    (v / PI, d1 * inv_pi, d2 * inv_pi)
+    (
+        f_div_mesa(v, PI),
+        f_mul_mesa(d1, inv_pi),
+        f_mul_mesa(d2, inv_pi),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for half-turn inverse cosine $\arccos(x) /
@@ -283,7 +316,11 @@ pub fn unary_asinpi(x: f64) -> (f64, f64, f64) {
 pub fn unary_acospi(x: f64) -> (f64, f64, f64) {
     let (v, d1, d2) = unary_acos(x);
     let inv_pi = powm1(PI);
-    (v / PI, d1 * inv_pi, d2 * inv_pi)
+    (
+        f_div_mesa(v, PI),
+        f_mul_mesa(d1, inv_pi),
+        f_mul_mesa(d2, inv_pi),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for half-turn inverse tangent $\arctan(x) /
@@ -293,7 +330,11 @@ pub fn unary_acospi(x: f64) -> (f64, f64, f64) {
 pub fn unary_atanpi(x: f64) -> (f64, f64, f64) {
     let (v, d1, d2) = unary_atan(x);
     let inv_pi = powm1(PI);
-    (v / PI, d1 * inv_pi, d2 * inv_pi)
+    (
+        f_div_mesa(v, PI),
+        f_mul_mesa(d1, inv_pi),
+        f_mul_mesa(d2, inv_pi),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for inverse hyperbolic sine
@@ -301,9 +342,13 @@ pub fn unary_atanpi(x: f64) -> (f64, f64, f64) {
 #[must_use]
 #[inline]
 pub fn unary_asinh(x: f64) -> (f64, f64, f64) {
-    let q0 = pow2(x) + 1.0;
-    let sq = q0.sqrt();
-    (asinh(x), 1.0 / sq, -x / (q0 * sq))
+    let q0 = f_add_mesa(pow2(x), 1.0);
+    let sq = f_sqrt_mesa(q0);
+    (
+        asinh(x),
+        f_div_mesa(1.0, sq),
+        f_div_mesa(-x, f_mul_mesa(q0, sq)),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for inverse hyperbolic cosine
@@ -311,9 +356,13 @@ pub fn unary_asinh(x: f64) -> (f64, f64, f64) {
 #[must_use]
 #[inline]
 pub fn unary_acosh(x: f64) -> (f64, f64, f64) {
-    let q0 = pow2(x) - 1.0;
-    let sq = q0.sqrt();
-    (acosh(x), 1.0 / sq, -x / (q0 * sq))
+    let q0 = f_sub_mesa(pow2(x), 1.0);
+    let sq = f_sqrt_mesa(q0);
+    (
+        acosh(x),
+        f_div_mesa(1.0, sq),
+        f_div_mesa(-x, f_mul_mesa(q0, sq)),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for inverse hyperbolic tangent
@@ -321,8 +370,12 @@ pub fn unary_acosh(x: f64) -> (f64, f64, f64) {
 #[must_use]
 #[inline]
 pub fn unary_atanh(x: f64) -> (f64, f64, f64) {
-    let q0 = 1.0 - pow2(x);
-    (atanh(x), 1.0 / q0, 2.0 * x / pow2(q0))
+    let q0 = f_sub_mesa(1.0, pow2(x));
+    (
+        atanh(x),
+        f_div_mesa(1.0, q0),
+        f_div_mesa(f_mul_mesa(2.0, x), pow2(q0)),
+    )
 }
 
 /// Return `(f(x), f'(x), f''(x))` for integer powers $x^{2}$ through $x^{8}$.

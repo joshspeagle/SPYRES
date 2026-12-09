@@ -294,7 +294,7 @@ pub fn rate_c12c12npa(tf: &TFactors) -> ((f64, f64), (f64, f64), (f64, f64)) {
         return ((0.0, 0.0), (0.0, 0.0), (0.0, 0.0));
     }
     let aa = 1.0 + 0.0396 * tf.t9;
-    let t9a = tf.t9 / aa;
+    let t9a = spyres_math::f_div_mesa(tf.t9, aa);
     let t9a13 = spyres_math::pow(t9a, ONE_THIRD);
     let t9a56 = spyres_math::pow(t9a, FIVE_SIXTHS);
     let rate_tot = 4.27e26
@@ -636,7 +636,10 @@ pub fn rate_o16o16npad(
 
     let ezro = 3.9 * tf.t923;
     let dlt = 1.34 * spyres_math::pow(tf.t9, FIVE_SIXTHS);
-    let xxt = 2.0 * (2.406 - ezro) / dlt;
+    let xxt = spyres_math::f_div_mesa(
+        spyres_math::f_mul_mesa(2.0, spyres_math::f_sub_mesa(2.406, ezro)),
+        dlt,
+    );
     let thrs = fowthrsh(xxt);
     let b32d = 0.05 * thrs;
     let b32n = 0.1;
@@ -740,7 +743,16 @@ pub fn rate_ne18ap_fxt(tf: &TFactors) -> (f64, f64) {
     let cc = tf.t923 * bb;
     let dd = spyres_math::pow(aa, ONE_THIRD);
     let ee = tf.t9i13 * dd;
-    let term = C1 * spyres_math::exp(C3 - C4 * ee) / cc;
+    let term = spyres_math::f_div_mesa(
+        spyres_math::f_mul_mesa(
+            C1,
+            spyres_math::exp(spyres_math::f_sub_mesa(
+                C3,
+                spyres_math::f_mul_mesa(C4, ee),
+            )),
+        ),
+        cc,
+    );
     (term, 0.0)
 }
 

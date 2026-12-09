@@ -113,12 +113,12 @@ pub fn resolve_path(path: &str, mesa_dir: Option<&Path>) -> PathBuf {
 /// into observed flux at distance $d$ (`colors_utils.f90:36-47`).
 #[must_use]
 pub fn dilute_flux<T: RealScalar>(surface_flux: &[T], r: T, d: T) -> Vec<T> {
-    let ratio = r / d;
-    let scale = ratio * ratio;
+    let ratio = r.div_strict(d);
+    let scale = ratio.mul_strict(ratio);
     surface_flux
         .iter()
         .map(|&f| {
-            let out = f * scale;
+            let out = f.mul_strict(scale);
             // `colors_utils.f90:46` (`#1148`): `0 * Inf` generates
             // x86 SSE2 `-qNaN` (`0xFFF8_0000_0000_0000`).
             if !f.val().is_nan() && !scale.val().is_nan() && out.val().is_nan()
@@ -654,21 +654,30 @@ pub fn compute_interp_radius_lookup(
     {
         let mut d = 0.0_f64;
         if use_t {
-            let grid_t = (lt - t_min) / t_range;
-            let dt = norm_t - grid_t;
-            d += dt * dt;
+            let grid_t = spyres_math::f_div_mesa(
+                spyres_math::f_sub_mesa(lt, t_min),
+                t_range,
+            );
+            let dt = spyres_math::f_sub_mesa(norm_t, grid_t);
+            d = spyres_math::f_add_mesa(d, spyres_math::f_mul_mesa(dt, dt));
         }
         if use_g {
-            let grid_g = (lg - g_min) / g_range;
-            let dg = norm_g - grid_g;
-            d += dg * dg;
+            let grid_g = spyres_math::f_div_mesa(
+                spyres_math::f_sub_mesa(lg, g_min),
+                g_range,
+            );
+            let dg = spyres_math::f_sub_mesa(norm_g, grid_g);
+            d = spyres_math::f_add_mesa(d, spyres_math::f_mul_mesa(dg, dg));
         }
         if use_m {
-            let grid_m = (lm - m_min) / m_range;
-            let dm = norm_m - grid_m;
-            d += dm * dm;
+            let grid_m = spyres_math::f_div_mesa(
+                spyres_math::f_sub_mesa(lm, m_min),
+                m_range,
+            );
+            let dm = spyres_math::f_sub_mesa(norm_m, grid_m);
+            d = spyres_math::f_add_mesa(d, spyres_math::f_mul_mesa(dm, dm));
         }
-        let dist = d.sqrt();
+        let dist = spyres_math::f_sqrt_mesa(d);
         if dist < d_min {
             d_min = dist;
         }

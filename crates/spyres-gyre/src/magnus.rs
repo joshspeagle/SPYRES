@@ -70,9 +70,18 @@ fn cplx_div_neg(c: Cplx, qp: Cplx) -> Cplx {
 #[must_use]
 pub fn eigen_decompose_2_r(a: &[f64; 4]) -> ([Cplx; 2], [Cplx; 4], [Cplx; 4]) {
     let c = Cplx::from_real;
-    let b = -a[0] - a[3];
-    let c_det = a[0] * a[3] - a[2] * a[1];
-    let s = sqrt_c(Cplx::new(b * b - 4.0 * c_det, 0.0));
+    let b = spyres_math::f_sub_mesa(-a[0], a[3]);
+    let c_det = spyres_math::f_sub_mesa(
+        spyres_math::f_mul_mesa(a[0], a[3]),
+        spyres_math::f_mul_mesa(a[2], a[1]),
+    );
+    let s = sqrt_c(Cplx::new(
+        spyres_math::f_sub_mesa(
+            spyres_math::f_mul_mesa(b, b),
+            spyres_math::f_mul_mesa(4.0, c_det),
+        ),
+        0.0,
+    ));
     // q = -0.5_RD*(...) is -(0.5*(...)): the widened product, then the sign
     // flip (xorpd .LC1 after the mulsd chain, linalg_m.o eigen_decompose_r_
     // +0x1181..0x11c8)
