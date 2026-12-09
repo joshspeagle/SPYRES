@@ -15,6 +15,7 @@ use crate::mode::{rad_wave_hom, Mode, Wave};
 use crate::model::idx;
 use crate::par::{ModePar, NumPar, OscPar, ScanPar};
 use crate::rad::{GyreTap, RadBvp};
+use crate::util::{log_on, FLine, ListReader, SystemClock};
 use crate::GyreError;
 
 /// `bracket_search_m`'s `integer, save :: id_m = 0`
@@ -35,18 +36,21 @@ pub fn build_scan(
     if sc_p.is_empty() {
         return Err(GyreError::Assert("empty scan_par_t"));
     }
+    let any_axis = sc_p.iter().any(|s| s.axis == axis);
+    if log_on("INFO") && any_axis {
+        FLine::new()
+            .a("Building frequency grid (")
+            .a(axis.trim_end())
+            .a(" axis)")
+            .write();
+    }
     let mut omega: Vec<f64> = Vec::new();
     for s in sc_p {
         if axis != s.axis {
             continue;
         }
         match s.grid_type.as_str() {
-            "FILE" => {
-                return Err(GyreError::Unported {
-                    what: "scan grid_type = 'FILE'",
-                    at: "search/scan_m.fypp:81-82",
-                })
-            }
+            "FILE" => build_scan_file(cx, s, &mut omega)?,
             _ => build_scan_grid(cx, s, &mut omega)?,
         }
     }
@@ -57,7 +61,43 @@ pub fn build_scan(
             .filter_map(|&i| usize::try_from(i - 1).ok().map(|k| omega[k]))
             .collect();
     }
+    if log_on("INFO") && any_axis {
+        // `write(OUTPUT_UNIT, *)`: an empty list-directed record.
+        FLine::new().write();
+    }
     Ok(omega)
+}
+
+/// `build_scan_file_(cx, md_p, os_p, sc_p, omega)`
+/// (`search/scan_m.fypp:220-281`): one list-directed real per record of
+/// `sc_p%file`, converted with `freq_units` and `freq_frame`.
+fn build_scan_file(
+    cx: &Context<'_>,
+    sc_p: &ScanPar,
+    omega: &mut Vec<f64>,
+) -> Result<(), GyreError> {
+    let mut f = ListReader::open(&sc_p.file)?;
+    let n_freq = f.n_records();
+    f.rewind();
+    let mut freq = Vec::with_capacity(n_freq);
+    for _ in 0..n_freq {
+        freq.push(f.read_real()?);
+    }
+    // omega_i = freq/freq_scale(...) - freq_shift(...)
+    let scale = cx.freq_scale(&sc_p.freq_units)?;
+    let shift = cx.freq_shift(&sc_p.freq_frame)?;
+    omega.extend(freq.iter().map(|&v| v / scale - shift));
+    if log_on("INFO") {
+        FLine::new()
+            .x(3)
+            .a("added scan from file : ")
+            .a(sc_p.file.trim_end())
+            .a(" (")
+            .i0(i32::try_from(n_freq).unwrap_or(i32::MAX))
+            .a(")")
+            .write();
+    }
+    Ok(())
 }
 
 /// `build_scan_grid_` (`scan_m.fypp:107-216`).
@@ -70,11 +110,33 @@ fn build_scan_grid(
         - cx.freq_shift(&sc_p.freq_frame)?;
     let omega_i_max = sc_p.freq_max / cx.freq_scale(&sc_p.freq_max_units)?
         - cx.freq_shift(&sc_p.freq_frame)?;
+    let ignoring = |why: &str| {
+        if log_on("INFO") {
+            FLine::new()
+                .x(3)
+                .a("ignoring scan interval :")
+                .e(omega_i_min, 11, 4)
+                .a(" -> ")
+                .e(omega_i_max, 11, 4)
+                .a(why)
+                .write();
+        }
+    };
     if sc_p.n_freq < 1 {
+        ignoring(" (n_freq < 1)");
         return Ok(());
     } else if sc_p.n_freq == 1 {
         if omega_i_max == omega_i_min {
             omega.push(omega_i_min);
+            if log_on("INFO") {
+                FLine::new()
+                    .x(3)
+                    .a("added scan point : ")
+                    .e(omega_i_min, 11, 4)
+                    .write();
+            }
+        } else {
+            ignoring(" (n_freq == 1)");
         }
         return Ok(());
     }
@@ -98,8 +160,24 @@ fn build_scan_grid(
             };
             omega.push(omega_g - cx.freq_shift(&sc_p.grid_frame)?);
         }
+        if log_on("INFO") {
+            FLine::new()
+                .x(3)
+                .a("added scan interval : ")
+                .e(omega_i_min, 11, 4)
+                .a(" -> ")
+                .e(omega_i_max, 11, 4)
+                .a(" (")
+                .i0(nf)
+                .a(" points, ")
+                .a(sc_p.grid_type.trim_end())
+                .a(")")
+                .write();
+        }
+    } else {
+        // Format 120 (`search/scan_m.fypp:199`) with the leading items only.
+        ignoring(" (inverted)");
     }
-    // else: upstream only logs that the scan is empty.
     Ok(())
 }
 
@@ -270,6 +348,18 @@ pub enum Stat {
     OmegaDomain,
     /// `STAT_ITER_MAX`.
     IterMax,
+}
+
+impl Stat {
+    /// `stat_str(stat)` (`common/status_m.fypp`).
+    #[must_use]
+    pub fn str(self) -> &'static str {
+        crate::status::stat_str(match self {
+            Self::Ok => crate::status::STAT_OK,
+            Self::OmegaDomain => crate::status::STAT_OMEGA_DOMAIN,
+            Self::IterMax => crate::status::STAT_ITER_MAX,
+        })
+    }
 }
 
 trait BrentScalar: Copy {
@@ -640,12 +730,35 @@ pub fn bracket_search<'a, B: RealBvp<'a>>(
     tap: &mut dyn GyreTap,
     process_mode: &mut dyn FnMut(&Mode<'a>, i32, ExtR) -> Result<(), GyreError>,
 ) -> Result<(), GyreError> {
-    // find_brackets_
+    // find_brackets_ (`search/bracket_search_m.fypp:238-318`)
+    if log_on("INFO") {
+        FLine::new().a("Evaluating discriminant").write();
+    }
+    let clock = SystemClock::start();
     let mut discrim = Vec::with_capacity(omega.len());
     for &w in omega {
         let d = eval_discrim(bp, w, tap)?;
+        if log_on("DEBUG") {
+            FLine::new()
+                .x(2)
+                .e(w, 24, 16)
+                .x(2)
+                .f(d.f, 19, 16)
+                .x(2)
+                .iw(d.e, 7)
+                .write();
+        }
         // discrim = scale(ext_rt(FRACTION(d)), EXPONENT(d))
         discrim.push(ExtR::from_real(d.f).scale(d.e));
+    }
+    if log_on("INFO") {
+        FLine::new()
+            .x(2)
+            .a("Time elapsed :")
+            .f(clock.elapsed(), 10, 3)
+            .x(1)
+            .a("s")
+            .write_slash();
     }
     let zero = ExtR::from_real(0.0);
     let mut i_brack = Vec::new();
@@ -654,6 +767,26 @@ pub fn bracket_search<'a, B: RealBvp<'a>>(
             i_brack.push(i);
         }
     }
+    // bracket_search (`search/bracket_search_m.fypp:100-163`)
+    if log_on("INFO") {
+        FLine::new().a("Root Solving").write();
+        let mut h = FLine::new();
+        for (t, w) in [
+            ("l", 3),
+            ("m", 4),
+            ("n_pg", 7),
+            ("n_p", 6),
+            ("n_g", 6),
+            ("Re(omega)", 15),
+            ("Im(omega)", 15),
+            ("chi", 10),
+            ("n_iter", 6),
+        ] {
+            h = h.x(1).aw(t, w);
+        }
+        h.write();
+    }
+    let clock = SystemClock::start();
     for &i in &i_brack {
         let x_a = ExtR::from_real(omega[i]);
         let x_b = ExtR::from_real(omega[i + 1]);
@@ -681,6 +814,30 @@ pub fn bracket_search<'a, B: RealBvp<'a>>(
         };
         if stat != Stat::Ok {
             // report_stat_(stat, 'solve'); cycle mode_loop
+            // (`search/bracket_search_m.fypp:203-232`)
+            if log_on("WARN") {
+                FLine::new()
+                    .a("Failed during ")
+                    .a("solve")
+                    .a(" : ")
+                    .a(stat.str())
+                    .write();
+            }
+            if log_on("INFO") {
+                FLine::new().x(3).a("n_iter  :").x(1).i0(n_iter).write();
+                FLine::new()
+                    .x(3)
+                    .a("omega_a :")
+                    .x(1)
+                    .e(omega[i], 24, 16)
+                    .write();
+                FLine::new()
+                    .x(3)
+                    .a("omega_b :")
+                    .x(1)
+                    .e(omega[i + 1], 24, 16)
+                    .write();
+            }
             continue;
         }
         // id_m = id_m + 1
@@ -690,6 +847,16 @@ pub fn bracket_search<'a, B: RealBvp<'a>>(
         let chi = md.wave.discrim.abs()
             / ExtR::max(discrim[i].abs(), discrim[i + 1].abs());
         process_mode(&md, n_iter, chi)?;
+    }
+    if log_on("INFO") {
+        FLine::new()
+            .x(2)
+            .a("Time elapsed :")
+            .x(1)
+            .f(clock.elapsed(), 10, 3)
+            .x(1)
+            .a("s")
+            .write_slash();
     }
     Ok(())
 }

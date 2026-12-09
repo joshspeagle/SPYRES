@@ -23,9 +23,15 @@ pub struct MathConstants {
 }
 
 impl MathConstants {
-    /// Evaluate the constants in `init_math`'s order.
+    /// Evaluate the constants in `init_math`'s order
+    /// (`math/crmath/math_m.fypp:93-106`).
+    ///
+    /// `call crmath_init()` (`math_m.fypp:95`) is CRMATH's `crlibm_init`,
+    /// reached through [`spyres_math::math_init`], which also performs the
+    /// crate's idempotent MESA `math_init` steps.
     #[must_use]
     pub fn init() -> Self {
+        spyres_math::math_init();
         let pi = spyres_math::acos(-1.0);
         let twopi = 2.0 * pi;
         let halfpi = 0.5 * pi;

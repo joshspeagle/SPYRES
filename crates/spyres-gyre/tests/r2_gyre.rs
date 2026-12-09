@@ -1216,10 +1216,11 @@ fn generate_kernels() -> Vec<String> {
     let mut vt2 = [0.0; 4];
     let svd_r =
         svd::dgesvd(2, 2, &mut a2_s, &mut u2, &mut vt2, 10).expect("dgesvd");
-    let (vh_r, info_r) =
-        f64::sing_decompose_vh(2, &mut a2_vh).expect("sing_decompose_vh r");
-    assert_eq!(info_r, svd_r.info);
-    assert_eq!(vh_r, vt2);
+    let sd_r = f64::sing_decompose(2, &mut a2_vh).expect("sing_decompose r");
+    assert_eq!(svd_r.info, 0);
+    assert_eq!(sd_r.v_h, vt2);
+    assert_eq!(sd_r.u, u2);
+    assert_eq!(sd_r.sigma, svd_r.s);
     for v in svd_r.s {
         r.r(Ok(v));
     }
@@ -1240,10 +1241,11 @@ fn generate_kernels() -> Vec<String> {
     let mut vtc2 = [Cplx::new(0.0, 0.0); 4];
     let svd_c =
         zsvd::zgesvd(2, 2, &mut ac2_s, &mut uc2, &mut vtc2, 6).expect("zgesvd");
-    let (vh_c, info_c) =
-        Cplx::sing_decompose_vh(2, &mut ac2_vh).expect("sing_decompose_vh c");
-    assert_eq!(info_c, svd_c.info);
-    assert_eq!(vh_c, vtc2);
+    let sd_c = Cplx::sing_decompose(2, &mut ac2_vh).expect("sing_decompose c");
+    assert_eq!(svd_c.info, 0);
+    assert_eq!(sd_c.v_h, vtc2);
+    assert_eq!(sd_c.u, uc2);
+    assert_eq!(sd_c.sigma, svd_c.s);
     for v in svd_c.s {
         r.r(Ok(v));
     }

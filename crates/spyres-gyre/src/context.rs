@@ -499,8 +499,10 @@ impl<'a> Context<'a> {
         };
         let out = eval_atmos_cutoff_freqs(v, a_s, c_1, gamma_1, lambda)?;
         if !CUTOFF_WARNED.swap(true, Ordering::Relaxed) {
-            println!(
-                "WARNING: cutoff frequencies do not account for rotation effects"
+            crate::warn::warn(
+                "gyre/gyre/src/common/freq_context_m.fypp",
+                238,
+                "WARNING: cutoff frequencies do not account for rotation effects",
             );
         }
         Ok(out)
