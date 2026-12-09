@@ -287,9 +287,11 @@ fn test_do_adjust_mass_step_and_eps_mdot_conserve_accreted_species_and_angular_m
         .zip(&dm_before)
         .map(|(a, b)| a - b)
         .collect();
+    let d_dm: Vec<spyres_math::Quad> =
+        d_dm.iter().map(|&v| spyres_math::Quad::from(v)).collect();
     let flux = find_mass_flux(&d_dm);
-    assert!(rel_err(flux[0], dm_total) < 1.0e-11);
-    assert_eq!(flux[model.nz], 0.0);
+    assert!(rel_err(flux[0].to_f64(), dm_total) < 1.0e-11);
+    assert_eq!(flux[model.nz].to_f64(), 0.0);
 
     assert!(model.eps_mdot.iter().all(|v| v.is_finite()));
     assert!(model.eps_mdot.iter().any(|&v| v.abs() > 0.0));

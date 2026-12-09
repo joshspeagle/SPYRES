@@ -323,6 +323,12 @@ pub struct HydroAuxState {
     pub k_const_mass: usize,
     /// Rayleigh-Taylor instability face kinematic diffusivity $\eta_{\mathrm{RTI},k}$ (`eta_RTI`).
     pub eta_rti: Vec<f64>,
+    /// Surface hydrogen mass fraction stored by the last `do_report`
+    /// (`s% surface_h1 = surface_avg_x(s,h1)`, `star/private/report.f90:260`),
+    /// read by `set_RTI_mixing_info` (`star/private/mix_info.f90:2010`).
+    /// `None` before the first report, when upstream's `surface_h1` is unset.
+    #[serde(default)]
+    pub report_surface_h1: Option<f64>,
     /// Rayleigh-Taylor instability cell kinematic diffusivity $\eta_{\mathrm{mid,RTI},k}$ (`etamid_RTI`).
     pub etamid_rti: Vec<f64>,
     /// Rayleigh-Taylor instability Lagrangian diffusion coefficient $\sigma_{\mathrm{RTI},k}$ (`sig_RTI`).
@@ -457,6 +463,38 @@ pub struct HydroAuxState {
     /// `star/private/kap_support.f90:481-487`).
     #[serde(skip)]
     pub other_kap_get: Option<crate::micro::other_hooks::OtherKapGetHandle>,
+    /// Optional `other_accreting_state` hook
+    /// (`star/private/eps_mdot.f90:571-574`); `None` is
+    /// `null_other_accreting_state`.
+    #[serde(skip)]
+    pub other_accreting_state:
+        Option<crate::mesh::eps_mdot::OtherAccretingStateHandle>,
+    /// Optional `other_close_gaps` hook (`star/private/mix_info.f90:1082-1105`).
+    /// Upstream installs no default (`other_close_gaps => null()`,
+    /// `star_data/public/star_data_procedures.inc:131-132`).
+    #[serde(skip)]
+    pub other_close_gaps: Option<crate::state::aux_hooks::OtherCloseGapsHandle>,
+    /// Optional `other_D_mix` hook (`star/private/mix_info.f90:276-279`);
+    /// `None` is `null_other_D_mix`.
+    #[serde(skip)]
+    pub other_d_mix: Option<StarModelHookHandle>,
+    /// Optional `other_after_set_mixing_info` hook
+    /// (`star/private/mix_info.f90:233-234`); `None` is
+    /// `default_other_after_set_mixing_info`.
+    #[serde(skip)]
+    pub other_after_set_mixing_info: Option<StarModelHookHandle>,
+    /// Optional `other_brunt` hook (`star/private/brunt.f90:59-60`); `None`
+    /// is `default_other_brunt`.
+    #[serde(skip)]
+    pub other_brunt: Option<StarModelHookHandle>,
+    /// Optional `other_brunt_smoothing` hook (`star/private/brunt.f90:85-86`);
+    /// `None` is `null_other_brunt_smoothing`.
+    #[serde(skip)]
+    pub other_brunt_smoothing: Option<StarModelHookHandle>,
+    /// Optional custom neutrino-loss hook (`other_neu`,
+    /// `star/private/neu.f90:78-83`); `None` is `null_other_neu`.
+    #[serde(skip)]
+    pub other_neu: Option<crate::micro::other_hooks::OtherNeuHandle>,
     /// Optional `set_op_mono_factors` routine (`s% set_op_mono_factors`,
     /// `star/private/net.f90:676-683`); `None` is
     /// `default_set_op_mono_factors` (`:779-787`).
@@ -720,6 +758,7 @@ impl HydroAuxState {
             k_below_const_q: 1,
             k_const_mass: 0,
             eta_rti: vec![0.0; nz],
+            report_surface_h1: None,
             etamid_rti: vec![0.0; nz],
             sig_rti: vec![0.0; nz],
             sigmid_rti: vec![0.0; nz],
@@ -768,6 +807,13 @@ impl HydroAuxState {
             other_alpha_mlt: None,
             other_screening: None,
             other_kap_get: None,
+            other_neu: None,
+            other_brunt: None,
+            other_close_gaps: None,
+            other_accreting_state: None,
+            other_d_mix: None,
+            other_after_set_mixing_info: None,
+            other_brunt_smoothing: None,
             set_op_mono_factors: None,
             op_mono_factors: None,
             other_surface_pt: None,

@@ -165,10 +165,10 @@ upstream_path = "star/private/brunt.f90"
 module = "star"
 upstream_lines = 335
 upstream_sha256 = "95520f5f1b4a0d740f56a60a890e82fef0ed4efc1460605454fda9e46ba3d218"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/mix/mixing_state.rs"]
-routine_map_partial = ["do_brunt_B"]
-notes = "Updated for #1275 (#685) and Mass-Port M4: verbatim `do_brunt_B_MHM_form` (`star/private/brunt.f90:184-228`), `get_brunt_B` (stores `brunt_B[k]` before `is_bad` error; `star/private/brunt.f90:306,314-331`), `do_brunt_N2` (`pow2(grav)` with `brunt_N2_composition_term` and unconditional `fatal_bad_num_error` matching `star/private/brunt.f90:160-168`), and `do_brunt_B::smooth_brunt_B` via `mix::mixing_state::threshold_smoothing` (`star/private/brunt.f90:96-104`); `do_brunt_B` stays partial only because `use_other_brunt` and `use_other_brunt_smoothing` hooks remain unported (`star/private/brunt.f90:59-64,85-92`)."
+routine_map_partial = []
+notes = "P8: do_brunt_B complete; use_other_brunt (default default_other_brunt) replaces do_brunt_B_MHM_form, unsmoothed bad values are a fatal mesa_error, and use_other_brunt_smoothing runs after smooth_brunt_B (star/private/brunt.f90:59-92)."
 [files.routine_map]
 "do_brunt_B" = "crates/spyres-star/src/hydro/brunt_surf.rs::do_brunt_b"
 "do_brunt_B::smooth_brunt_B" = "crates/spyres-star/src/hydro/brunt_surf.rs::do_brunt_b"
@@ -465,10 +465,10 @@ upstream_path = "star/private/neu.f90"
 module = "star"
 upstream_lines = 129
 upstream_sha256 = "eb389c0cdac158edafcd55c2528fbd83ab1a4435208ad08570d5e549ca5b2883"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/micro/micro.rs"]
-routine_map_partial = ["do_neu_for_cell"]
-notes = "Updated for Mass-Port M4: do_clear_neu_for_cell promoted verbatim (non_nuc_neu_factor <= 0 clears before use_other_neu check per `star/private/neu.f90:67-70`); do_neu_for_cell scales `(d_rho * factor) * rho` when `factor != 1` and aborts fatally on `stop_for_bad_nums` (`star/private/neu.f90:106-125`), remaining partial only because `use_other_neu` hook is unported."
+routine_map_partial = []
+notes = "P8: do_neu_for_cell complete; use_other_neu calls the installed other_neu hook or the default null_other_neu (= neu_get, star/other/other_neu.f90:30-52; star/private/neu.f90:78-88)."
 [files.routine_map]
 "do_clear_neu_for_cell" = "crates/spyres-star/src/micro/micro.rs::do_neu+do_neu_inner"
 "do_neu_for_cell" = "crates/spyres-star/src/micro/micro.rs::do_neu+do_neu_inner"

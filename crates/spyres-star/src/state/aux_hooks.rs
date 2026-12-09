@@ -956,3 +956,52 @@ impl std::fmt::Debug for OtherSolverMonitorHandle {
         f.write_str("OtherSolverMonitorHandle(..)")
     }
 }
+
+/// Callback trait for `other_close_gaps(id, mix_type, min_gap, ierr)`, which
+/// `close_convection_gaps`, `close_thermohaline_gaps` and
+/// `close_semiconvection_gaps` call in place of `close_gaps` when
+/// `use_other_close_gaps` is set (`star/private/mix_info.f90:1079-1109`).
+pub trait OtherCloseGapsHook: Send + Sync {
+    /// Closes gaps of `mix_type` narrower than `min_gap` pressure scale
+    /// heights.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] if the hook fails (`ierr /= 0`).
+    fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        mix_type: spyres_const::MixingType,
+        min_gap: f64,
+    ) -> Result<(), crate::controls::StarError>;
+}
+
+/// Cloneable reference-counted handle wrapping an [`OtherCloseGapsHook`].
+#[derive(Clone)]
+pub struct OtherCloseGapsHandle(pub std::sync::Arc<dyn OtherCloseGapsHook>);
+
+impl OtherCloseGapsHandle {
+    /// Wraps an [`OtherCloseGapsHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherCloseGapsHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+
+    /// Invokes the underlying hook.
+    ///
+    /// # Errors
+    /// Propagates any [`crate::controls::StarError`] returned by the hook.
+    pub fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        mix_type: spyres_const::MixingType,
+        min_gap: f64,
+    ) -> Result<(), crate::controls::StarError> {
+        self.0.call(model, mix_type, min_gap)
+    }
+}
+
+impl std::fmt::Debug for OtherCloseGapsHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherCloseGapsHandle(..)")
+    }
+}

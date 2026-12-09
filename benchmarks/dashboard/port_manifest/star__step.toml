@@ -266,8 +266,8 @@ upstream_lines = 2438
 upstream_sha256 = "99b856783b44304e0d739ee3adbb065537f266a116a188ae3480b2415a4908a0"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/rti.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/mix/unwired.rs", "crates/spyres-star/src/rotation/mix.rs", "crates/spyres-star/src/rotation/rotation.rs"]
-routine_map_partial = ["add_RTI_turbulence", "close_convection_gaps", "close_semiconvection_gaps", "close_thermohaline_gaps", "get_RTI_sigmas", "set_RTI_mixing_info", "set_dPdr_dRhodr_info", "set_mixing_info", "update_rotation_mixing_info"]
-notes = "M5 PR-b8 converts RSP2 L_val/et_rsp (mix/mix_info.rs:157-164), d_mix_non_rotation/min_am_nu_non_rot (rotation/mix.rs:40,181), and AmNuRot mixing rate (rotation/mix_info.rs:1509 per mix_info.o:0x6681,0x81cf,0xcac7) to f_min_mesa/f_max_mesa and clears update_rotation_mixing_info::set_am_nu_rot verbatim (10 -> 9 partial). Remaining 9: #231 hooks omitted (set_mixing_info, close_{convection,thermohaline,semiconvection}_gaps), missing RTI controls/taper (add_RTI_turbulence), excluded hydro/rti.rs (3), and update_rotation_mixing_info (omitted stop_for_bad_nums/lazy cache fallback)."
+routine_map_partial = ["update_rotation_mixing_info"]
+notes = "P8: set_mixing_info carries upstream's check/ierr flow (only a bad D_mix at the final failed() test errors unless stop_for_bad_nums), calls other_after_set_mixing_info and other_D_mix, and close_*_gaps call other_close_gaps (explicit error when none is installed: null pointer upstream, #169). add_RTI_turbulence has the M_RTI taper, RTI_min_m_for_D_mix_floor and the ierr/cycle bad-D path; set_RTI_mixing_info reads s% surface_h1 from the last do_report (#742); get_RTI_sigmas has the stop_for_bad_nums mesa_error; set_dPdr_dRhodr_info errors for nz < 2 (#169). update_rotation_mixing_info stays partial (open PR #1614)."
 [files.routine_map]
 "add_RTI_turbulence" = "crates/spyres-star/src/mix/mix_info.rs::add_rti_turbulence"
 "close_convection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::close_convection_gaps"
@@ -432,10 +432,10 @@ upstream_lines = 669
 upstream_sha256 = "054f71eeabf92c11334548346743c2c2b75aeaabd1b5c723103d4a053c0f9b87"
 status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-star/src/rotation/omega_mix.rs"]
-routine_map_partial = ["do_solve_omega_mix"]
+routine_map_partial = []
 evidence_artifacts = ["benchmarks/fortran_mesa/omega_mix_oracles/mesa_26_4_1_omega_mix_oracles.tsv"]
 evidence_tests = ["crates/spyres-star/tests/rotation_winds_extras/omega_mix_158.rs"]
-notes = "M5 PR-b8 converted min_mixing_timescale floors to f_max_mesa per solve_omega_mix.o:0xac4,0xafe; #158 checked 12 MESA 26.4.1 hex oracle regimes at 0 ULP. P8 removed the invented zero/non-finite pivot guards and the unreachable 'matrix solve failed' retry from solve_tridiag (star/private/solve_omega_mix.f90:415-431 never sets ierr). do_solve_omega_mix stays partial (Err vs keep_going/mesa_error paths, recalc_mixing_info_each_substep, binary_other_torque*)."
+notes = "P8: do_solve_omega_mix complete: other_torque/binary_other_torque failures return keep_going (star/private/solve_omega_mix.f90:81-97), bad omega before/after the solve is a fatal mesa_error (:110-123, 276-288), the invented non-finite-sigma terminate is removed (get_rotation_sigmas never sets ierr), implicit-torque Jacobian terms and the conservation-check exemption follow use_other_torque_implicit and binary_other_torque only (:294-295, 645), and nz = 1 is an explicit error (omega(2) read, #169)."
 [files.routine_map]
 "do_solve_omega_mix" = "crates/spyres-star/src/rotation/omega_mix.rs::do_solve_omega_mix_with_extras"
 "do_solve_omega_mix::create_matrix_and_rhs" = "crates/spyres-star/src/rotation/omega_mix.rs::create_matrix_and_rhs"
@@ -565,8 +565,8 @@ upstream_lines = 608
 upstream_sha256 = "74af2ec21c22460ccb041c904a54e9a0f228187a677b0c423875347e0ef4d5ed"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/mix/unwired.rs", "crates/spyres-star/src/state/star_lib.rs"]
-routine_map_partial = ["check_for_redo_MLT", "check_for_redo_MLT::end_of_convective_region", "check_for_redo_MLT::redo1_mlt", "do1_mlt_2", "do1_mlt_2::set_no_mixing", "do1_mlt_2::store_results", "set_mlt_vars", "switch_to_radiative"]
-notes = "M5 PR-b8 converted set_gradt_excess_alpha min/max to f_min_mesa/f_max_mesa per turb_info.o:0xc1c,0xdcf,0xe64. P8 cleared set_gradT_excess_alpha, adjust_gradT_excess and adjust_gradT_fraction: the silent nz/species == 0, k >= nz and get_Lrad_div_Ledd(k >= nz, nz < 2) early returns are now explicit errors for the out-of-bounds reads upstream would make (star/private/turb_info.f90:446, star/private/star_utils.f90:2127-2136; #169), and every in-range branch is line-for-line upstream. hydro/vars.rs (8) stay partial pending a line-by-line review."
+routine_map_partial = ["do1_mlt_2", "do1_mlt_2::set_no_mixing", "do1_mlt_2::store_results", "set_mlt_vars"]
+notes = "M5 PR-b8 converted set_gradt_excess_alpha min/max to f_min_mesa/f_max_mesa per turb_info.o:0xc1c,0xdcf,0xe64. P8 cleared set_gradT_excess_alpha, adjust_gradT_excess and adjust_gradT_fraction: the silent nz/species == 0, k >= nz and get_Lrad_div_Ledd(k >= nz, nz < 2) early returns are now explicit errors for the out-of-bounds reads upstream would make (star/private/turb_info.f90:446, star/private/star_utils.f90:2127-2136; #169), and every in-range branch is line-for-line upstream. hydro/vars.rs (8) stay partial pending a line-by-line review. P8 batch 2 cleared check_for_redo_MLT (+end_of_convective_region, redo1_mlt: every face of a region is redone and failures aggregated, NaN dr follows upstream's dr >= mixing_length test) and switch_to_radiative. do1_mlt_2 (+set_no_mixing, store_results) and set_mlt_vars stay partial: Pturb in get_grada_face/Get_results, use_rsp_form_of_scale_height, include_mlt_in_velocity_time_centering, use_other_mlt_results and MLT_option none are not ported, and set_mlt_vars reads the OpenMP-private sticky flag on early-return faces (undefined upstream, SPYRES uses .false.)."
 [files.routine_map]
 "adjust_gradT_excess" = "crates/spyres-star/src/mix/mix_info.rs::adjust_gradt_excess"
 "adjust_gradT_fraction" = "crates/spyres-star/src/mix/mix_info.rs::adjust_gradt_fraction"

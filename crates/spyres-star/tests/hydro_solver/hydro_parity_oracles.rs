@@ -1667,12 +1667,14 @@ fn test_wave2_hydro_validation_guards_and_clean_deferrals() {
         .expect_err("short v under !u_flag must error");
     assert!(matches!(err_v, StarError::InvalidInput(_)));
 
-    // #742: RTI_C_X_factor != 0 stays cleanly deferred on surface_h1
+    // RTI_C_X_factor != 0 before the first do_report reads an unset
+    // s% surface_h1 (star/private/mix_info.f90:2010, report.f90:260; #169).
     m_rti.v = vec![0.0; 4];
     m_rti.controls.rti_c_x_factor = 0.1;
-    let err_742 = set_rti_mixing_info(&mut m_rti)
-        .expect_err("RTI_C_X_factor != 0 cleanly deferred (#742)");
-    assert!(err_742.to_string().contains("#742"));
+    m_rti.aux.report_surface_h1 = None;
+    let err_h1 = set_rti_mixing_info(&mut m_rti)
+        .expect_err("RTI_C_X_factor != 0 before the first report");
+    assert!(err_h1.to_string().contains("surface_h1"));
 }
 
 #[test]

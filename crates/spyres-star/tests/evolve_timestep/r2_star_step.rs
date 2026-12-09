@@ -723,9 +723,9 @@ mod mix_info {
             m_sub.d_mix[..NZ].copy_from_slice(&m_sub.mlt_d[..NZ]);
             m_sub.aux.mixing.cdc[..NZ].copy_from_slice(&m_sub.mlt_cdc[..NZ]);
             m_sub.conv_vel[..NZ].copy_from_slice(&m_sub.mlt_vc[..NZ]);
-            close_convection_gaps(&mut m_sub);
-            close_thermohaline_gaps(&mut m_sub);
-            close_semiconvection_gaps(&mut m_sub);
+            close_convection_gaps(&mut m_sub).expect("close gaps");
+            close_thermohaline_gaps(&mut m_sub).expect("close gaps");
+            close_semiconvection_gaps(&mut m_sub).expect("close gaps");
             do_mix_envelope(&mut m_sub);
             set_cz_boundary_info(&mut m_sub).expect("set_cz_boundary_info");
             if !skip_cz {

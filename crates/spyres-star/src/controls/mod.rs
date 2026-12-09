@@ -507,6 +507,16 @@ pub struct StarControls {
     pub use_other_neu: bool,
     /// Enable custom `other_kap` hook (`use_other_kap`).
     pub use_other_kap: bool,
+    /// Enable custom `other_accreting_state` hook (`use_other_accreting_state`).
+    pub use_other_accreting_state: bool,
+    /// Enable custom `other_close_gaps` hook (`use_other_close_gaps`).
+    pub use_other_close_gaps: bool,
+    /// Enable custom `other_d_mix` hook (`use_other_d_mix`).
+    pub use_other_d_mix: bool,
+    /// Enable custom `other_brunt_smoothing` hook (`use_other_brunt_smoothing`).
+    pub use_other_brunt_smoothing: bool,
+    /// Enable custom `other_brunt` hook (`use_other_brunt`).
+    pub use_other_brunt: bool,
     /// Enable the custom `other_screening` hook (`use_other_screening`,
     /// `star/private/net.f90:79-82`).
     pub use_other_screening: bool,
@@ -648,6 +658,12 @@ pub struct StarControls {
     /// Floor on the RTI contribution to `D_mix` (`RTI_D_mix_floor`,
     /// `controls.defaults:8596`).
     pub rti_d_mix_floor: f64,
+    /// Minimum mass (Msun) for the `RTI_D_mix_floor` (`RTI_min_m_for_D_mix_floor`, `controls.defaults:8597`).
+    pub rti_min_m_for_d_mix_floor: f64,
+    /// Mass (Msun) at or above which the RTI factors are fully off (`min_M_RTI_factors_full_off`, `controls.defaults:3128`).
+    pub min_m_rti_factors_full_off: f64,
+    /// Mass (Msun) at or below which the RTI factors are fully on (`max_M_RTI_factors_full_on`, `controls.defaults:3127`).
+    pub max_m_rti_factors_full_on: f64,
     /// Hydrogen-dependent `RTI_C` factor (`RTI_C_X_factor`,
     /// `controls.defaults:8588`).
     pub rti_c_x_factor: f64,

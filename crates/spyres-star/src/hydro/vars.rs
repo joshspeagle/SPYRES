@@ -92,6 +92,12 @@ pub(crate) fn rotation_info_refreshed(
 /// applies `make_gradr_sticky_in_solver_iters` after solver iteration 3
 /// (`set_mlt_vars` in `star/private/turb_info.f90:40-67`).
 ///
+/// Upstream reads the OpenMP-private `make_gradr_sticky_in_solver_iters`
+/// also for faces whose `do1_mlt_2` left through `set_no_mixing` before
+/// assigning it (`turb_info.f90:138-200`), so it holds whatever that thread
+/// last stored; SPYRES uses `false` for those faces (deferred-issue draft,
+/// not yet measured against the reference build).
+///
 /// # Errors
 /// Returns [`StarError::MicrophysicsError`] if any face MLT/TDC evaluation fails.
 pub(crate) fn set_mlt_vars_range(
@@ -111,17 +117,24 @@ pub(crate) fn set_mlt_vars_range(
     }
     // `s% solver_iter > 3` (`star/private/turb_info.f90:56`).
     let solver_iter = model.aux.solver_iter;
+    // `star/private/turb_info.f90:52-63`: every face is evaluated, a failing
+    // face only sets `ierr`, and the sticky update reads the
+    // `make_gradr_sticky_in_solver_iters` that `do1_mlt_2` set before failing.
+    let mut first_err = None;
     for k in k_lo..=k_hi {
-        let make_sticky = do1_mlt_2(model, k, None, None)?;
+        let (make_sticky, res) = do1_mlt_2_with_sticky(model, k, None, None);
         if make_sticky && solver_iter > 3 {
             check_fixed_gradr_defined(model, "turb_info.f90:57")?;
+            if !model.aux.fixed_gradr_sticky[k] {
+                model.aux.fixed_gradr_sticky[k] =
+                    model.aux.mixing.mlt_mixing_type[k] == MixingType::NoMixing;
+            }
         }
-        if make_sticky && solver_iter > 3 && !model.aux.fixed_gradr_sticky[k] {
-            model.aux.fixed_gradr_sticky[k] =
-                model.aux.mixing.mlt_mixing_type[k] == MixingType::NoMixing;
+        if let Err(e) = res {
+            first_err.get_or_insert(e);
         }
     }
-    Ok(())
+    first_err.map_or(Ok(()), Err)
 }
 
 /// Updates Lagrangian mass-diffusion coefficients `model.sig` from `model.d_mix`
@@ -143,9 +156,6 @@ pub fn update_sig_from_d_mix(model: &mut StarModel) -> Result<(), StarError> {
 /// Switches face `k` to radiative transport for MLT variables
 /// (`switch_to_radiative` in `star/private/turb_info.f90:389-399`).
 pub fn switch_to_radiative(model: &mut StarModel, k: usize) {
-    if k >= model.nz {
-        return;
-    }
     model.aux.mixing.mlt_mixing_type[k] = MixingType::NoMixing;
     model.aux.mixing.mlt_mixing_length[k] = 0.0;
     model.mlt_d[k] = 0.0;
@@ -281,6 +291,44 @@ pub fn do1_mlt_2(
     mixing_length_alpha_in: Option<f64>,
     gradl_composition_term_in: Option<f64>,
 ) -> Result<bool, StarError> {
+    let (sticky, res) = do1_mlt_2_with_sticky(
+        model,
+        k,
+        mixing_length_alpha_in,
+        gradl_composition_term_in,
+    );
+    res.map(|()| sticky)
+}
+
+/// [`do1_mlt_2`] returning its `make_gradr_sticky_in_solver_iters` output
+/// beside the result, as `set_mlt_vars` reads it whether or not the call
+/// failed (`star/private/turb_info.f90:54-62`). Faces that leave through
+/// `set_no_mixing` before `turb_info.f90:213` never assign the argument
+/// upstream; they report `false` here (see [`set_mlt_vars_range`]).
+pub(crate) fn do1_mlt_2_with_sticky(
+    model: &mut StarModel,
+    k: usize,
+    mixing_length_alpha_in: Option<f64>,
+    gradl_composition_term_in: Option<f64>,
+) -> (bool, Result<(), StarError>) {
+    let mut sticky = false;
+    let res = do1_mlt_2_impl(
+        model,
+        k,
+        mixing_length_alpha_in,
+        gradl_composition_term_in,
+        &mut sticky,
+    );
+    (sticky, res)
+}
+
+fn do1_mlt_2_impl(
+    model: &mut StarModel,
+    k: usize,
+    mixing_length_alpha_in: Option<f64>,
+    gradl_composition_term_in: Option<f64>,
+    sticky_out: &mut bool,
+) -> Result<(), StarError> {
     let nz = model.nz;
     if k >= nz {
         return Err(StarError::MicrophysicsError(format!(
@@ -397,7 +445,7 @@ pub fn do1_mlt_2(
             mixing_length_alpha,
             MixingType::NoMixing,
         );
-        return Ok(false);
+        return Ok(());
     }
 
     let crystal_pad = mw.min_dq * model.m[0] * 0.5;
@@ -418,7 +466,7 @@ pub fn do1_mlt_2(
             mixing_length_alpha,
             MixingType::Crystallized,
         );
-        return Ok(false);
+        return Ok(());
     }
 
     if model.m[k] <= m_mix {
@@ -431,7 +479,7 @@ pub fn do1_mlt_2(
             mixing_length_alpha,
             MixingType::PhaseSeparationMixing,
         );
-        return Ok(false);
+        return Ok(());
     }
 
     let lnt_start_k = model
@@ -450,7 +498,7 @@ pub fn do1_mlt_2(
             mixing_length_alpha,
             MixingType::NoMixing,
         );
-        return Ok(false);
+        return Ok(());
     }
 
     if mw.no_mlt_below_shock && (model.controls.u_flag || model.controls.v_flag)
@@ -473,7 +521,7 @@ pub fn do1_mlt_2(
                         mixing_length_alpha,
                         MixingType::NoMixing,
                     );
-                    return Ok(false);
+                    return Ok(());
                 }
             }
         }
@@ -516,7 +564,7 @@ pub fn do1_mlt_2(
                     mixing_length_alpha,
                     MixingType::NoMixing,
                 );
-                return Ok(false);
+                return Ok(());
             }
         }
     }
@@ -541,6 +589,7 @@ pub fn do1_mlt_2(
         make_gradr_sticky = max_lnt_start / LN10
             >= mw.min_logt_for_make_gradr_sticky_in_solver_iters;
     }
+    *sticky_out = make_gradr_sticky;
     // `star/private/turb_info.f90:220`: no solver-iteration test here.
     if make_gradr_sticky {
         check_fixed_gradr_defined(model, "turb_info.f90:220")?;
@@ -555,7 +604,7 @@ pub fn do1_mlt_2(
             mixing_length_alpha,
             MixingType::NoMixing,
         );
-        return Ok(make_gradr_sticky);
+        return Ok(());
     }
 
     let tap_on = crate::io::replay_tap::active(model);
@@ -1075,7 +1124,7 @@ pub fn do1_mlt_2(
             model.lum[k] * (1.0 - model.gradt[k] / model.gradr[k]);
     }
 
-    Ok(make_gradr_sticky)
+    Ok(())
 }
 
 /// Stores `s% Eq_ad(k) = Eq_face*w_00` and `s% Eq(k)`, the output side
@@ -1384,11 +1433,16 @@ pub use crate::mix::mix_info::set_gradt_excess_alpha;
 /// Returns [`StarError::MicrophysicsError`] if `do1_mlt_2` fails on re-evaluation.
 pub fn check_for_redo_mlt(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
-    if nz < 2 || !model.controls.redo_conv_for_dr_lt_mixing_length {
+    // The redo in `end_of_convective_region` is the routine's only effect and
+    // needs `redo_conv_for_dr_lt_mixing_length` (`turb_info.f90:578-579`).
+    if nz == 0 || !model.controls.redo_conv_for_dr_lt_mixing_length {
         return Ok(());
     }
     if model.aux.mixing.mlt_mixing_type.len() != nz {
-        return Ok(());
+        return Err(StarError::InvalidInput(format!(
+            "check_for_redo_MLT: mlt_mixing_type has {} entries for nz = {nz}",
+            model.aux.mixing.mlt_mixing_type.len()
+        )));
     }
     let mut in_conv = model.aux.mixing.mlt_mixing_type[nz - 1]
         == MixingType::ConvectiveMixing;
@@ -1433,11 +1487,21 @@ fn redo_convective_region(
     let alpha_k = model.aux.mixing.alpha_mlt[k_top];
     // `turb_info.o:0x7d`: `minsd 0x8(%r10), %xmm0` (`dst = top_hp`, `src = bot_hp`).
     if dr < alpha_k * f_min_mesa(top_hp, bot_hp) {
+        // `redo1_mlt` (`turb_info.f90:590-603`) for every `kk`; a failure only
+        // sets `ierr` (`:582-584`).
+        let mut first_err = None;
         for kk in k_top..=k_bot {
-            if dr < model.aux.mixing.mlt_mixing_length[kk] {
-                let new_alpha = dr / model.scale_height[kk];
-                let _ = do1_mlt_2(model, kk, Some(new_alpha), None)?;
+            // `if (dr >= s% mlt_mixing_length(k)) return` (`:598`).
+            if dr >= model.aux.mixing.mlt_mixing_length[kk] {
+                continue;
             }
+            let new_alpha = dr / model.scale_height[kk];
+            if let Err(e) = do1_mlt_2(model, kk, Some(new_alpha), None) {
+                first_err.get_or_insert(e);
+            }
+        }
+        if let Some(e) = first_err {
+            return Err(e);
         }
     }
     Ok(())

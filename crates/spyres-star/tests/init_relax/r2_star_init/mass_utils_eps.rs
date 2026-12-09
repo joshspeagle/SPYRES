@@ -229,7 +229,7 @@ fn adjust_mass_and_eps_mdot_0ulp() {
             .expect("energy before");
         let _e_eval = eval_total_energy_profile(&model).expect("eval energy");
         let _dm = compute_delta_m(&mut model, dt).expect("compute_delta_m");
-        let _flux_probe = find_mass_flux(&vec![0.0; model.nz]);
+        let _flux_probe = find_mass_flux(&vec![Quad::ZERO; model.nz]);
         let _ = (M_SUN, SECYER);
 
         do_adjust_mass_step(&mut model, dt).expect("do_adjust_mass_step");

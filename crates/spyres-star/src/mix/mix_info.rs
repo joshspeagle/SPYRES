@@ -84,11 +84,15 @@ pub fn set_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
 /// 9. Applies `D_mix_zero_region_*`, H/He and H/C crossover zeroing.
 /// 10. Updates `conv_vel` from `d_mix` and sets surface plotting values.
 ///
-/// Upstream also calls `other_after_set_mixing_info` (`star/private/mix_info.f90:233-234`)
-/// and `other_D_mix` when `use_other_D_mix` (`:276-279`); neither hook is
-/// ported (`use_other_D_mix` is rejected as an unsupported control during
-/// strict inlist validation, and no MESA `26.4.1` test case installs
-/// `other_after_set_mixing_info`).
+/// `other_after_set_mixing_info` runs after `add_RTI_turbulence` and
+/// `other_D_mix` (when `use_other_D_mix`) after the `min_D_mix` floors
+/// (`star/private/mix_info.f90:233-234, 276-279`).
+///
+/// The `check` calls (`:399-423`) set `ierr = -1` on a bad `D_mix` without
+/// returning; the next routine that resets `ierr` clears it, so only a bad
+/// value still present at the `failed('set_mixing_info')` test after
+/// `check('final')` (`:384-385`) is an error, unless `stop_for_bad_nums`
+/// makes the first bad value a fatal `mesa_error`.
 ///
 /// # Errors
 /// Returns [`StarError`] if required RSP2, RTI, or nuclear-burn arrays are
@@ -181,13 +185,17 @@ pub fn set_mixing_info_with_skip(
         model.conv_vel[..nz].copy_from_slice(&model.mlt_vc[..nz]);
     }
 
-    check_d_mix_finite(model, "after get mlt_D")?;
+    // Upstream `ierr` as set by `check` (`star/private/mix_info.f90:399-423`)
+    // and reset to 0 by every routine called below.
+    let mut ierr_bad = false;
+    check_d_mix(model, "after get mlt_D", &mut ierr_bad)?;
 
     if model.controls.remove_mixing_glitches && !rsp2_or_rsp {
-        clean_mixing_glitches_from_controls(model);
+        clean_mixing_glitches_from_controls(model)?;
+        ierr_bad = false;
     }
 
-    check_d_mix_finite(model, "after remove_mixing_glitches")?;
+    check_d_mix(model, "after get remove_mixing_glitches", &mut ierr_bad)?;
 
     do_mix_envelope(model);
 
@@ -195,13 +203,14 @@ pub fn set_mixing_info_with_skip(
 
     if !model.controls.rsp_flag {
         set_cz_boundary_info(model)?;
+        ierr_bad = false;
         locate_convection_boundaries_in_place(model, &eps_h, &eps_he, &eps_z);
 
         // Predictive mixing (`star/private/predictive_mix.f90`).
         let _ = crate::mix::predictive_mix::add_predictive_mixing(model)?;
     }
 
-    check_d_mix_finite(model, "after add_predictive_mixing")?;
+    check_d_mix(model, "after add_predictive_mixing", &mut ierr_bad)?;
 
     // Re-locate convection boundaries after `add_predictive_mixing`, then
     // locate all mixing boundaries and apply overshooting (`star/private/mix_info.f90:213-226`).
@@ -209,11 +218,20 @@ pub fn set_mixing_info_with_skip(
         locate_convection_boundaries_in_place(model, &eps_h, &eps_he, &eps_z);
         locate_mixing_boundaries_in_place(model);
         crate::mix::overshoot::add_overshooting(model)?;
+        ierr_bad = false;
     }
 
-    check_d_mix_finite(model, "after add_overshooting")?;
+    check_d_mix(model, "after add_overshooting", &mut ierr_bad)?;
 
     add_rti_turbulence(model)?;
+    ierr_bad = false;
+
+    // `star/private/mix_info.f90:233-234`: called unconditionally; the default
+    // `default_other_after_set_mixing_info` only sets `ierr = 0`
+    // (`star/other/other_after_set_mixing_info.f90`).
+    if let Some(hook) = model.aux.other_after_set_mixing_info.clone() {
+        hook.apply(model)?;
+    }
 
     if !(skip_set_cz_bdy_mass || rsp2_or_rsp) {
         set_cz_bdy_mass(model);
@@ -223,13 +241,22 @@ pub fn set_mixing_info_with_skip(
     apply_min_d_mix_below_tmax(model);
     apply_min_d_mix_in_h_he(model);
 
+    // `star/private/mix_info.f90:276-279`; the default `null_other_D_mix` only
+    // sets `ierr = 0` (`star/other/other_d_mix.f90`).
+    if model.controls.use_other_d_mix {
+        if let Some(hook) = model.aux.other_d_mix.clone() {
+            hook.apply(model)?;
+        }
+        ierr_bad = false;
+    }
+
     model
         .aux
         .mixing
         .d_mix_non_rotation
         .copy_from_slice(&model.d_mix[..nz]);
 
-    check_d_mix_finite(model, "before rotation_flag")?;
+    check_d_mix(model, "before rotation_flag", &mut ierr_bad)?;
 
     // Verbatim `star/private/mix_info.f90:287-301`: gate on `rotation_flag`,
     // clip `D_mix < 1e-10` and refresh `cdc`, then mark `RotationMixing` iff
@@ -237,6 +264,7 @@ pub fn set_mixing_info_with_skip(
     if model.controls.rotation_flag {
         let d_mix_rotation =
             crate::rotation::mix::update_rotation_mixing_info(model)?;
+        ierr_bad = false;
         for k in 1..nz {
             if model.d_mix[k] < 1.0e-10 {
                 model.d_mix[k] = 0.0;
@@ -253,7 +281,7 @@ pub fn set_mixing_info_with_skip(
         }
     }
 
-    check_d_mix_finite(model, "after update_rotation_mixing_info")?;
+    check_d_mix(model, "after update_rotation_mixing_info", &mut ierr_bad)?;
 
     apply_d_mix_zero_regions(model);
 
@@ -273,18 +301,40 @@ pub fn set_mixing_info_with_skip(
         model.conv_vel[0] = 0.0;
     }
 
-    check_d_mix_finite(model, "final")?;
+    check_d_mix(model, "final", &mut ierr_bad)?;
+    // `if (failed('set_mixing_info')) return` (`star/private/mix_info.f90:385`).
+    if ierr_bad {
+        return Err(StarError::MicrophysicsError(String::from(
+            "set_mixing_info failed in call to set_mixing_info: bad D_mix \
+             (star/private/mix_info.f90:384-385, 399-423)",
+        )));
+    }
     model.aux.mixing.have_mixing_info = true;
     Ok(())
 }
 
-fn check_d_mix_finite(model: &StarModel, stage: &str) -> Result<(), StarError> {
+/// `check(str)` inside `set_mixing_info` (`star/private/mix_info.f90:399-423`):
+/// a bad `D_mix(k)` sets `ierr = -1` (`*ierr_bad = true`) without returning,
+/// and is a fatal `mesa_error` when `stop_for_bad_nums`.
+fn check_d_mix(
+    model: &StarModel,
+    stage: &str,
+    ierr_bad: &mut bool,
+) -> Result<(), StarError> {
     for k in 0..model.nz {
-        if !model.d_mix[k].is_finite() {
-            return Err(StarError::MicrophysicsError(format!(
-                "set_mixing_info ({stage}): non-finite D_mix at face {k}: {}",
-                model.d_mix[k]
-            )));
+        if spyres_utils::is_bad(model.d_mix[k]) {
+            *ierr_bad = true;
+            if model.controls.stop_for_bad_nums {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "set mixing info",
+                    format_args!(
+                        "{stage} mixing_type, D_mix {} {} {}",
+                        k + 1,
+                        model.mixing_type[k].code(),
+                        model.d_mix[k]
+                    ),
+                ));
+            }
         }
     }
     Ok(())
@@ -317,27 +367,37 @@ pub fn clean_mixing_glitches(
 
 /// Applies the 7 MESA `26.4.1` mixing glitch cleanup passes parameterized by
 /// `model.controls.mix_wind` (`star/private/mix_info.f90:157-180,969-1341`).
-pub fn clean_mixing_glitches_from_controls(model: &mut StarModel) {
-    if model.nz < 3 {
-        return;
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] for `nz < 2`, where
+/// `remove_mixing_singletons` reads `cdc(2)` past the array
+/// (`star/private/mix_info.f90:1038-1055`, undefined upstream), or the error
+/// of an `other_close_gaps` call.
+pub fn clean_mixing_glitches_from_controls(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    if model.nz < 2 {
+        return Err(StarError::InvalidInput(format!(
+            "remove_mixing_singletons reads cdc(2) with nz = {} \
+             (star/private/mix_info.f90:1038-1055; undefined upstream, #169)",
+            model.nz
+        )));
     }
-    sync_cdc_if_zero(model);
     let mw = model.controls.mix_wind.clone();
     remove_tiny_mixing(model, mw.clip_d_limit);
     remove_mixing_singletons(model, mw.okay_to_remove_mixing_singleton);
-    close_convection_gaps(model);
-    close_thermohaline_gaps(model);
-    if mw.min_thermohaline_dropout > 0.0 {
-        remove_thermohaline_dropouts(
-            model,
-            mw.min_thermohaline_dropout,
-            mw.max_dropout_gradl_sub_grada,
-        );
-    }
-    close_semiconvection_gaps(model);
+    close_convection_gaps(model)?;
+    close_thermohaline_gaps(model)?;
+    remove_thermohaline_dropouts(
+        model,
+        mw.min_thermohaline_dropout,
+        mw.max_dropout_gradl_sub_grada,
+    );
+    close_semiconvection_gaps(model)?;
     if mw.remove_embedded_semiconvection {
         remove_embedded_semiconvection_zones(model);
     }
+    Ok(())
 }
 
 fn sync_cdc_if_zero(model: &mut StarModel) {
@@ -446,25 +506,66 @@ fn remove_mixing_singletons(model: &mut StarModel, remove_conv: bool) {
 /// Closes narrow radiative gaps separating convective regions using
 /// `model.controls.mix_wind.min_convective_gap`
 /// (`close_convection_gaps` in `star/private/mix_info.f90:1079-1087`).
-pub fn close_convection_gaps(model: &mut StarModel) {
+///
+/// # Errors
+/// See [`close_gaps_or_hook`].
+pub fn close_convection_gaps(model: &mut StarModel) -> Result<(), StarError> {
     let min_gap = model.controls.mix_wind.min_convective_gap;
-    close_gaps(model, MixingType::ConvectiveMixing, min_gap);
+    close_gaps_or_hook(model, MixingType::ConvectiveMixing, min_gap)
 }
 
 /// Closes narrow radiative gaps separating thermohaline regions using
 /// `model.controls.mix_wind.min_thermohaline_gap`
 /// (`close_thermohaline_gaps` in `star/private/mix_info.f90:1090-1098`).
-pub fn close_thermohaline_gaps(model: &mut StarModel) {
+///
+/// # Errors
+/// See [`close_gaps_or_hook`].
+pub fn close_thermohaline_gaps(model: &mut StarModel) -> Result<(), StarError> {
     let min_gap = model.controls.mix_wind.min_thermohaline_gap;
-    close_gaps(model, MixingType::ThermohalineMixing, min_gap);
+    close_gaps_or_hook(model, MixingType::ThermohalineMixing, min_gap)
 }
 
 /// Closes narrow radiative gaps separating semiconvective regions using
 /// `model.controls.mix_wind.min_semiconvection_gap`
 /// (`close_semiconvection_gaps` in `star/private/mix_info.f90:1101-1109`).
-pub fn close_semiconvection_gaps(model: &mut StarModel) {
+///
+/// # Errors
+/// See [`close_gaps_or_hook`].
+pub fn close_semiconvection_gaps(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
     let min_gap = model.controls.mix_wind.min_semiconvection_gap;
-    close_gaps(model, MixingType::SemiconvectiveMixing, min_gap);
+    close_gaps_or_hook(model, MixingType::SemiconvectiveMixing, min_gap)
+}
+
+/// `if (s% use_other_close_gaps) call s% other_close_gaps(...) else call
+/// close_gaps(...)` (`star/private/mix_info.f90:1082-1086, 1093-1097,
+/// 1104-1108`).
+///
+/// # Errors
+/// Returns the hook's error, or [`StarError::InvalidInput`] when
+/// `use_other_close_gaps` is set with no hook installed: upstream's
+/// `other_close_gaps` pointer is `null()` by default
+/// (`star_data/public/star_data_procedures.inc:131-132`; `init.f90` installs
+/// no default), so the call is undefined (#169).
+fn close_gaps_or_hook(
+    model: &mut StarModel,
+    mix_type: MixingType,
+    min_gap: f64,
+) -> Result<(), StarError> {
+    if model.controls.use_other_close_gaps {
+        let Some(hook) = model.aux.other_close_gaps.clone() else {
+            return Err(StarError::InvalidInput(String::from(
+                "use_other_close_gaps = .true. with no other_close_gaps \
+                 installed: upstream calls a null procedure pointer \
+                 (star/private/mix_info.f90:1083; \
+                 star_data/public/star_data_procedures.inc:131-132; #169)",
+            )));
+        };
+        return hook.call(model, mix_type, min_gap);
+    }
+    close_gaps(model, mix_type, min_gap);
+    Ok(())
 }
 
 fn close_gaps(model: &mut StarModel, mix_type: MixingType, min_gap: f64) {
@@ -1275,6 +1376,7 @@ fn extract_burn_eps(
 /// (`max_M_RTI_factors_full_on = 1e99`, `min_M_RTI_factors_full_off = 1e99`,
 /// `RTI_min_m_for_D_mix_floor = 0`); those three are not yet controls.
 fn add_rti_turbulence(model: &mut StarModel) -> Result<(), StarError> {
+    // `add_RTI_turbulence` (`star/private/mix_info.f90:2373-2436`).
     if !model.controls.rti_flag {
         return Ok(());
     }
@@ -1289,17 +1391,36 @@ fn add_rti_turbulence(model: &mut StarModel) -> Result<(), StarError> {
             model.aux.eta_rti.len()
         )));
     }
+    // `star/private/mix_info.f90:2392-2395`.
+    let lg_coeff = spyres_math::log10(coeff);
+    let full_off = model.controls.min_m_rti_factors_full_off * M_SUN;
+    let full_on = model.controls.max_m_rti_factors_full_on * M_SUN;
+    let min_m = model.controls.rti_min_m_for_d_mix_floor * M_SUN;
+    let mut ierr_bad = false;
     for k in 1..nz {
-        let mut d = model.aux.eta_rti[k] * coeff;
-        if !d.is_finite() {
-            return Err(StarError::MicrophysicsError(format!(
-                "add_rti_turbulence: non-finite eta_RTI at face {k}: {d}"
-            )));
+        // `:2397-2404`: full on at or below `full_on`, tapered in
+        // `log10(coeff)` up to `full_off`, coefficient 1 above.
+        let mut d = model.aux.eta_rti[k];
+        if model.m[k] <= full_on {
+            d *= coeff;
+        } else if model.m[k] < full_off {
+            d *= spyres_math::exp10(
+                lg_coeff * (full_off - model.m[k]) / (full_off - full_on),
+            );
         }
-        // `if (D < s% RTI_D_mix_floor .and. s% m(k) >= min_m)`
-        // `if (D < s% RTI_D_mix_floor .and. s% m(k) >= min_m)`
-        // (`star/private/mix_info.f90:2412-2413`) with `min_m = 0`.
-        if d < model.controls.rti_d_mix_floor && model.m[k] >= 0.0 {
+        // `:2405-2410`: report, `ierr = -1` and `cycle`.
+        if spyres_utils::is_bad(d) {
+            if model.controls.stop_for_bad_nums {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "add_RTI_turbulence",
+                    format_args!("eta_RTI {} {d}", k + 1),
+                ));
+            }
+            ierr_bad = true;
+            continue;
+        }
+        // `:2411-2412`.
+        if d < model.controls.rti_d_mix_floor && model.m[k] >= min_m {
             d = model.controls.rti_d_mix_floor;
         }
         if d > model.d_mix[k] {
@@ -1312,10 +1433,11 @@ fn add_rti_turbulence(model: &mut StarModel) -> Result<(), StarError> {
         let p_face = alfa * model.peos[k] + beta * model.peos[k - 1];
         let r_face = model.r[k];
         let q_face = model.q[k];
-        let f = FOUR_PI * r_face * r_face * rho_face;
-        let cdc = f * f * d;
+        // `cdc = pow2(pi4*s% r(k)*s% r(k)*rho_face)*D` (`:2423`).
+        let cdc =
+            spyres_math::pow2(FOUR_PI * model.r[k] * model.r[k] * rho_face) * d;
         let hp = if model.cgrav[k] <= 0.0 {
-            r_face
+            model.r[k]
         } else {
             p_face
                 / (rho_face
@@ -1328,6 +1450,12 @@ fn add_rti_turbulence(model: &mut StarModel) -> Result<(), StarError> {
         model.aux.mixing.cdc[k] = cdc;
         model.d_mix[k] = d;
         model.conv_vel[k] = vc;
+    }
+    if ierr_bad {
+        return Err(StarError::MicrophysicsError(String::from(
+            "set_mixing_info failed in call to add_RTI_turbulence: bad eta_RTI \
+             (star/private/mix_info.f90:2405-2410)",
+        )));
     }
     Ok(())
 }

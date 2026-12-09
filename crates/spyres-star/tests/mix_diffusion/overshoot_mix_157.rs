@@ -892,10 +892,9 @@ fn test_omega_mix_guards_torques_quad_conservation_and_standalone() {
     m1.cgrav[0] = STANDARD_CGRAV;
     m1.controls.rotation_flag = true;
     m1.controls.mix_wind.simple_i_rot_flag = true;
-    assert_eq!(
-        do_solve_omega_mix(&mut m1, 1.0e5).expect("nz=1"),
-        OmegaMixOutcome::KeepGoing
-    );
+    // `nz == 1` reads `omega(2)` (`star/private/solve_omega_mix.f90:235`,
+    // undefined upstream): an explicit error (#169).
+    assert!(do_solve_omega_mix(&mut m1, 1.0e5).is_err(), "nz=1");
 
     let mut m_base = zams_4m();
     apply_uniform_rotation(&mut m_base, 1.0e-5);
@@ -906,12 +905,13 @@ fn test_omega_mix_guards_torques_quad_conservation_and_standalone() {
     );
     assert_eq!(m_base.omega, omega_snap);
 
-    // 2. Bad omega (`> 1e50` or `NaN`) fails validation cleanly.
+    // 2. Bad omega (`> 1e50` or `NaN`) before the solve is a fatal
+    //    `mesa_error` (`star/private/solve_omega_mix.f90:110-123`).
     let mut m_bad = m_base.clone();
     m_bad.j_rot[3] = 1.0e75;
     assert!(matches!(
         do_solve_omega_mix(&mut m_bad, 1.0e3),
-        Err(StarError::ConvergenceFailure(_))
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("mesa_error")
     ));
 
     // 3. Explicit `other_torque` wrong length returns `InvalidInput`, and

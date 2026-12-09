@@ -135,11 +135,10 @@ fn mass_utils_quad_difference_pass_fractions_and_integrate_conserved() {
             .zip(&old_raw)
             .map(|(n, o)| n - o)
             .collect();
-        let flux_f64 = find_mass_flux(&change);
+        let change: Vec<Quad> = change.iter().map(|&v| Quad::from(v)).collect();
+        let flux_qp = find_mass_flux(&change);
         let mut flux = zero_slot(nz + 1);
-        for k in 1..=nz + 1 {
-            flux[k] = Quad::from(flux_f64[k - 1]);
-        }
+        flux[1..=nz + 1].copy_from_slice(&flux_qp);
 
         let delta_m = Quad::from(delta_m_val);
         let pf = prepare_pass_fraction(
@@ -635,6 +634,70 @@ fn eps_mdot_early_return_clears_step_hist_and_sets_need_to_setvars() {
     do_adjust_mass_step(&mut step_fac0, SECYER).expect("factor 0");
     assert!(step_fac0.aux.need_to_setvars);
     assert!(step_fac0.eps_mdot.iter().all(|&v| v == 0.0));
+}
+
+/// Fixed accretion state for `other_accreting_state`.
+struct FixedAccretingState;
+
+impl spyres_star::mesh::eps_mdot::OtherAccretingStateHook
+    for FixedAccretingState
+{
+    fn call(
+        &self,
+        _model: &spyres_star::StarModel,
+    ) -> Result<(f64, f64, f64), spyres_star::controls::StarError> {
+        Ok((2.0e13, 3.0e5, 1.5e-7))
+    }
+}
+
+#[test]
+fn calculate_eps_mdot_other_accreting_state_sets_surface_face_values() {
+    // `star/private/eps_mdot.f90:571-574` and `:603`:
+    // `mdot_acoustic_surface = delta_m * p_bar(1) / rho_bar(1) / dt`.
+    let dt = 1.0e5_f64;
+    let run = |hook: Option<
+        spyres_star::mesh::eps_mdot::OtherAccretingStateHandle,
+    >| {
+        let mut model = zams_model(2.0);
+        let nz = model.nz;
+        let record = AdjustMassRecord {
+            dm_before: model.dm[..nz].to_vec(),
+            total_energy_profile_before:
+                total_energy_profile_before_adjust_mass(&model)
+                    .expect("e_before"),
+            outer_frac_sub1: 0.0,
+            mid_frac_sub1: 0.0,
+            inner_frac_sub1: 0.0,
+            k_below_const_q: 5,
+            k_const_mass: 10,
+        };
+        model.mstar_dot = 1.0e-5 * M_SUN / SECYER;
+        model.controls.use_other_accreting_state = true;
+        model.aux.other_accreting_state = hook;
+        let surf =
+            calculate_eps_mdot(&mut model, &record, dt).expect("eps_mdot");
+        (
+            surf,
+            model.aux.step_hist.surface_cell_specific_total_energy_old,
+        )
+    };
+    let delta_m = 1.0e-5 * M_SUN / SECYER * dt;
+    let (surf, e_old) = run(Some(
+        spyres_star::mesh::eps_mdot::OtherAccretingStateHandle::new(
+            FixedAccretingState,
+        ),
+    ));
+    assert_eq!(e_old.to_bits(), 2.0e13f64.to_bits());
+    assert_eq!(
+        surf.mdot_acoustic_surface.to_bits(),
+        (delta_m * 3.0e5 / 1.5e-7 / dt).to_bits()
+    );
+    // Default `null_other_accreting_state` returns zeros
+    // (`star/other/other_accreting_state.f90`), so `p_bar(1)/rho_bar(1)` is
+    // `0/0`.
+    let (surf0, e0) = run(None);
+    assert_eq!(e0.to_bits(), 0);
+    assert!(surf0.mdot_acoustic_surface.is_nan());
 }
 
 #[test]

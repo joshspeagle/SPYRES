@@ -49,6 +49,60 @@ pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
         model.aux.mixing.unsmoothed_brunt_b.fill(f64::NAN);
         return Ok(());
     }
+    // `star/private/brunt.f90:59-73`: `other_brunt` (default
+    // `default_other_brunt`, `star/other/other_brunt.f90:30-39`, installed at
+    // `star/private/init.f90`) replaces `do_brunt_B_MHM_form`.
+    if model.controls.use_other_brunt {
+        match model.aux.other_brunt.clone() {
+            Some(hook) => hook.apply(model)?,
+            None => crate::state::star_other_a::default_other_brunt(model)?,
+        }
+    } else {
+        do_brunt_b_mhm_form(model)?;
+    }
+
+    // `brunt.f90:75-81`: save unsmoothed values only after the call above
+    // succeeds (`if (ierr /= 0) return`); a bad value is a fatal
+    // `mesa_error`.
+    for k in 0..nz {
+        let v = model.brunt_b[k];
+        model.aux.mixing.unsmoothed_brunt_b[k] = v;
+        if spyres_utils::is_bad(v) {
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error in brunt: unsmoothed_brunt_B({}) = {v} \
+                 (star/private/brunt.f90:77-80)",
+                k + 1
+            )));
+        }
+    }
+
+    // `brunt.f90:83-84` (`smooth_brunt_B`, `:96-104`).
+    let ns = model.controls.mix_wind.num_cells_for_smooth_brunt_b;
+    if ns > 0 {
+        let thresh = model.controls.mix_wind.threshold_for_smooth_brunt_b;
+        let mut work = vec![0.0_f64; nz];
+        crate::mix::mixing_state::threshold_smoothing(
+            &mut model.brunt_b[..nz],
+            thresh,
+            ns,
+            false,
+            &mut work,
+        );
+    }
+    // `brunt.f90:85-92`: `other_brunt_smoothing` (default
+    // `null_other_brunt_smoothing`, a no-op).
+    if model.controls.use_other_brunt_smoothing {
+        if let Some(hook) = model.aux.other_brunt_smoothing.clone() {
+            hook.apply(model)?;
+        }
+    }
+    Ok(())
+}
+
+/// `do_brunt_B_MHM_form` (`star/private/brunt.f90:184-228`): `get_brunt_B` at
+/// every face, with `brunt_B(1) = 0`.
+fn do_brunt_b_mhm_form(model: &mut StarModel) -> Result<(), StarError> {
+    let nz = model.nz;
     model.brunt_b[0] = 0.0;
 
     let species = model.species;
@@ -138,26 +192,6 @@ pub fn do_brunt_b(model: &mut StarModel) -> Result<(), StarError> {
         }
     }
 
-    // `brunt.f90:75-81`: save unsmoothed values only after `do_brunt_B_MHM_form`
-    // succeeds (`if (ierr /= 0) return`).
-    model
-        .aux
-        .mixing
-        .unsmoothed_brunt_b
-        .copy_from_slice(&model.brunt_b[..nz]);
-
-    let ns = model.controls.mix_wind.num_cells_for_smooth_brunt_b;
-    if ns > 0 {
-        let thresh = model.controls.mix_wind.threshold_for_smooth_brunt_b;
-        let mut work = vec![0.0_f64; nz];
-        crate::mix::mixing_state::threshold_smoothing(
-            &mut model.brunt_b[..nz],
-            thresh,
-            ns,
-            false,
-            &mut work,
-        );
-    }
     Ok(())
 }
 

@@ -1062,7 +1062,8 @@ pub fn eval_cell_entropy_kerg(model: &StarModel, k: usize) -> f64 {
 }
 
 /// Report-unit entropy update of `do_report` (`report.f90:278-284`:
-/// `s% entropy(k) = exp(s% lnS(k))/(avo*kerg)`).
+/// `s% entropy(k) = exp(s% lnS(k))/(avo*kerg)`), and the `surface_h1` store
+/// (`report.f90:260`) that `set_RTI_mixing_info` reads.
 ///
 /// Updates `model.entropy[..nz]` in place without modifying `need_to_setvars`,
 /// matching upstream `evolve.f90:1774` / `report.f90:278`. Subsequent pre-solve
@@ -1095,5 +1096,9 @@ pub fn do_report_entropy(model: &mut StarModel) -> Result<(), StarError> {
         }
         model.entropy[k] = s_kerg;
     }
+    // `s% surface_h1 = surface_avg_x(s,h1)` (`star/private/report.f90:260`),
+    // read by `set_RTI_mixing_info` (`star/private/mix_info.f90:2010`).
+    model.aux.report_surface_h1 =
+        Some(crate::io::report::surface_avg_x_by_name(model, "h1"));
     Ok(())
 }
