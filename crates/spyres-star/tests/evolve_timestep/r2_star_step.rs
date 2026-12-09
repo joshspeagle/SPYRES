@@ -556,7 +556,7 @@ mod mix_misc {
             m.aux.mixing.gradt_excess_min_beta = -1.0;
             m.aux.mixing.gradt_excess_max_lambda = -1.0;
             let _ = (M_SUN, STANDARD_CGRAV);
-            set_gradt_excess_alpha(&mut m);
+            set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
             o.expect(&case, "alpha", m.aux.mixing.gradt_excess_alpha);
             o.expect(&case, "min_beta", m.aux.mixing.gradt_excess_min_beta);
             o.expect(&case, "max_lambda", m.aux.mixing.gradt_excess_max_lambda);

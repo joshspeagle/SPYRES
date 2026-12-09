@@ -144,8 +144,8 @@ pub fn eval_super_eddington_wind(
     if leff <= prev_ledd {
         return 0.0;
     }
-    let cgrav = model.cgrav.first().copied().unwrap_or(STANDARD_CGRAV);
-    let vesc2 = 2.0 * cgrav * m1 / r1;
+    // `star/private/winds.f90:651`
+    let vesc2 = 2.0 * model.cgrav[0] * m1 / r1;
     c.super_eddington_scaling_factor * (leff - prev_ledd) / (0.5 * vesc2)
 }
 
@@ -172,12 +172,11 @@ pub fn eval_rlo_wind(
     }
     let mut scale_height = mw.rlo_wind_scale_height;
     if scale_height <= 0.0 {
-        let cgrav = model.cgrav.first().copied().unwrap_or(STANDARD_CGRAV);
-        let p0 = model.peos.first().copied().unwrap_or(0.0);
-        let m0 = model.m.first().copied().unwrap_or(model.mstar);
-        let rho0 = model.rho.first().copied().unwrap_or(1.0);
-        let r0 = model.r.first().copied().unwrap_or(1.0);
-        scale_height = p0 / (cgrav * m0 * rho0 / (r0 * r0)) / R_SUN;
+        // `star/private/winds.f90:676-678`
+        scale_height = model.peos[0]
+            / (model.cgrav[0] * model.m[0] * model.rho[0]
+                / (model.r[0] * model.r[0]))
+            / R_SUN;
     }
     let roche_lobe_radius = mw.rlo_wind_roche_lobe_radius;
     let ratio = r_rsun / roche_lobe_radius;
@@ -211,6 +210,12 @@ pub fn do_set_mdot(model: &mut StarModel) -> Result<f64, StarError> {
     do_set_mdot_with_extras(model, &DefaultStarExtras)
 }
 
+/// `do_set_mdot::eval_wind_for_scheme` (`star/private/winds.f90:314-406`):
+/// returns the scheme's wind `w` in $M_\odot\,\mathrm{yr}^{-1}$.
+///
+/// `scheme` names are compared with Fortran string equality (case-sensitive,
+/// trailing blanks ignored). An unregistered `other_wind` hook runs upstream's
+/// default `null_other_wind` (`w = 0`, `star/other/other_wind.f90:35-48`).
 #[allow(clippy::too_many_arguments)]
 fn eval_wind_for_scheme(
     model: &StarModel,
@@ -225,53 +230,40 @@ fn eval_wind_for_scheme(
     z_surf: f64,
     cgrav: f64,
 ) -> Result<f64, StarError> {
-    // Match `star/private/winds.f90:319-406`: `use_other` overrides scheme-name
-    // matching so `use_other_wind = true` allows custom descriptive scheme strings
-    // (such as `'Kudritzki'` or `'Grafener'`) without rejecting them.
-    let use_other = model.controls.use_other_wind
-        || scheme_name.trim().eq_ignore_ascii_case("other");
-    let scheme = if use_other {
-        WindScheme::Other
-    } else {
-        let parsed = WindScheme::parse_name(scheme_name).ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "unknown name for wind scheme : {scheme_name}"
-            ))
-        })?;
-        if parsed == WindScheme::None {
-            return Ok(0.0);
-        }
-        parsed
-    };
-    let reimers_base = 4.0e-13 * (l1 * r1 / m1) / (L_SUN * R_SUN / M_SUN);
-    if reimers_base <= 0.0 || !reimers_base.is_finite() {
+    let scheme_name = scheme_name.trim_end_matches(' ');
+    // `star/private/winds.f90:319-321`
+    let use_other = model.controls.use_other_wind || scheme_name == "other";
+    if !use_other && scheme_name.is_empty() {
+        return Ok(0.0);
+    }
+    // `star/private/winds.f90:323-330`
+    let wind = 4.0e-13 * (l1 * r1 / m1) / (L_SUN * R_SUN / M_SUN);
+    if wind <= 0.0 || !wind.is_finite() {
         return Err(StarError::InvalidInput(format!(
-            "bad value for wind: {reimers_base} (L1={l1}, R1={r1}, M1={m1})"
+            "bad value for wind : {wind} {l1} {r1} {m1} \
+             (star/private/winds.f90:324-330)"
         )));
     }
+    // `star/private/winds.f90:331-341` (X, Y, Z set by the caller as
+    // `surface_h1`, `surface_he4` and `Zbase` or `1 - (X + Y)`).
     if use_other {
-        // Explicit fail-loudly contract (#147/#148): upstream MESA initializes
-        // `s% other_wind => null_other_wind` (`star/private/init.f90:599`,
-        // `star/other/other_wind.f90:35-48`), returning `w = 0`, whereas
-        // SPYRES rejects missing `other_wind` hooks loudly.
-        return extras.other_wind(model, l1, m1, r1, t1)?.ok_or_else(|| {
-            StarError::InvalidInput(String::from(
-                "use_other_wind / scheme='other' requires an other_wind hook",
-            ))
-        });
+        // `star/private/winds.f90:343-345`; the default hook is
+        // `null_other_wind` (`w = 0`).
+        return Ok(extras.other_wind(model, l1, m1, r1, t1)?.unwrap_or(0.0));
     }
-    // Validate `Dutch_wind_lowT_scheme` lazily only when `'Dutch'` is active
-    // (`star/private/winds.f90:576-593`).
+    let scheme = WindScheme::parse_name(scheme_name).ok_or_else(|| {
+        // `star/private/winds.f90:399-403`
+        StarError::InvalidInput(format!(
+            "unknown name for wind scheme : {scheme_name}"
+        ))
+    })?;
+    // `star/private/winds.f90:576-591`: an unknown `Dutch_wind_lowT_scheme`
+    // prints a message and gives `w = 0`.
     let dutch_low = if scheme == WindScheme::Dutch {
         DutchLowTScheme::parse_name(
             &model.controls.mix_wind.dutch_wind_lowt_scheme,
         )
-        .ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "unknown Dutch_wind_lowT_scheme '{}'",
-                model.controls.mix_wind.dutch_wind_lowt_scheme
-            ))
-        })?
+        .unwrap_or(DutchLowTScheme::Unknown)
     } else {
         DutchLowTScheme::DeJager
     };
@@ -597,7 +589,12 @@ fn apply_rotation_enhancement(
     }
 
     let mut wind_mdot = -model.mstar_dot;
-    let kh_timescale = 0.75 * cgrav * m1 * m1 / (r1 * l1);
+    // `eval_kh_timescale` (`star/private/star_utils.f90:2890-2897`).
+    let kh_timescale = if l1 <= 0.0 {
+        0.0
+    } else {
+        0.75 * cgrav * m1 * m1 / (r1 * l1)
+    };
     let wind_mdot_lim = f_min_mesa(
         mw.rotational_mdot_kh_fac * m1 / kh_timescale,
         wind_mdot * mw.rotational_mdot_boost_fac,
