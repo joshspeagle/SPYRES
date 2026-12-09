@@ -102,19 +102,28 @@ pub fn chi_effective<T: IonScalar>(
     let branch_b = c2 * ((z2 / z1).powf(TWO_THIRDS) + T::from_f64(0.6));
     // Matches `mod_ionization.o:fa5` (`minsd branch_a, branch_b` = `f_min_mesa(branch_b, branch_a)`):
     // propagates `branch_a` on NaN or ties, swallowing `branch_b = NaN` (#1148).
+    // The inlined copy in `star/make/mod_typical_charge.o` (26.4.1) makes the
+    // same choice (`minsd 0x8(%rsp),%xmm0` at `0x267`, `branch_b` in dst).
     let dep = if branch_b.val() < branch_a.val() {
         branch_b
     } else {
         branch_a
     };
-    dep + (term1 + chi)
+    // `star/private/mod_typical_charge.f90:81-82`, left to right:
+    // `(chi + c0/z2**3) + min(...)`; the object adds `c0/z2**3 + chi`
+    // (`0x27e`) and then the `min` (`0x284`), both with the sum in dst.
+    (term1 + chi) + dep
 }
 
 /// Compute the whole-number typical ionic charge $Z_{\mathrm{typ}} \in
 /// [1, Z_{\max}]$ for an ion of atomic number `izmax` in a background plasma of
 /// mean nucleon number `a1` and mean background charge `z1 = a1 * free_e`.
 ///
-/// Matches `get_typical_charge` in `star/private/mod_typical_charge.f90`:
+/// Matches `get_typical_charge` (`star/private/mod_typical_charge.f90:85-109`),
+/// which gfortran inlines with `chi_info` and `chi_effective` into
+/// `eval_typical_charge` in `star/make/mod_typical_charge.o`; the operand
+/// order of every operation there matches [`chi_info`] and
+/// [`chi_effective`]:
 /// - Never returns `0.0`; returns `izmax as f64` directly when `izmax > 30` or
 ///   `izmax <= 1`.
 /// - Loops `i = 1 .. izmax - 1`, evaluating `chi_effective(..., z2 = i + 1)`
@@ -149,12 +158,14 @@ pub fn get_typical_charge(
     z_full
 }
 
-/// Evaluate `eval_typical_charge` for a 1-based `chem_id` (`cid`), mean
+/// Evaluate `eval_typical_charge` (`star/private/mod_typical_charge.f90:55-65`)
+/// for a 1-based `chem_id` (`cid`), mean
 /// atomic weight `abar`, and free electrons per nucleon `free_e`
 /// (`z1 = abar * free_e`).
 ///
 /// # Errors
-/// Returns [`IonError::InvalidInput`] if `cid` is not in `catalog`.
+/// Returns [`IonError::InvalidInput`] if `cid` is not in `catalog`
+/// (upstream reads `chem_isos% Z(cid)` out of bounds, undefined, `#169`).
 #[allow(clippy::too_many_arguments)]
 pub fn eval_typical_charge(
     catalog: &NuclideCatalog,
