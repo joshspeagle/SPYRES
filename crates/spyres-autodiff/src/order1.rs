@@ -95,6 +95,22 @@ impl<const N: usize> DualOrder1<N> {
     #[inline]
     pub fn make_unary_operator(self, z_val: f64, z_d1x: f64) -> Self {
         let mut d1 = [0.0; N];
+        let mut nan_acc = 0.0;
+        for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+            let v = dx * z_d1x;
+            *slot = v;
+            nan_acc += v;
+        }
+        if nan_acc.is_nan() {
+            return self.make_unary_operator_nan(z_val, z_d1x);
+        }
+        Self { val: z_val, d1 }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn make_unary_operator_nan(self, z_val: f64, z_d1x: f64) -> Self {
+        let mut d1 = [0.0; N];
         for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
             *slot = f_mul_mesa(dx, z_d1x);
         }
@@ -106,6 +122,29 @@ impl<const N: usize> DualOrder1<N> {
     #[inline]
     #[allow(clippy::similar_names)]
     pub fn make_binary_operator(
+        self,
+        other: Self,
+        z_val: f64,
+        z_d1x: f64,
+        z_d1y: f64,
+    ) -> Self {
+        let mut d1 = [0.0; N];
+        let mut nan_acc = 0.0;
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&other.d1) {
+            let v = dx * z_d1x + dy * z_d1y;
+            *slot = v;
+            nan_acc += v;
+        }
+        if nan_acc.is_nan() {
+            return self.make_binary_operator_nan(other, z_val, z_d1x, z_d1y);
+        }
+        Self { val: z_val, d1 }
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::similar_names)]
+    fn make_binary_operator_nan(
         self,
         other: Self,
         z_val: f64,
@@ -144,6 +183,31 @@ impl<const N: usize> DualOrder1<N> {
     #[inline]
     fn scaled(self, val: f64, a: f64, b: f64) -> Self {
         let mut d1 = [0.0; N];
+        let mut nan_acc = 0.0;
+        if Self::FACTORED {
+            let q = a * b;
+            for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+                let v = q * dx;
+                *slot = v;
+                nan_acc += v;
+            }
+        } else {
+            for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+                let v = (a * dx) * b;
+                *slot = v;
+                nan_acc += v;
+            }
+        }
+        if nan_acc.is_nan() {
+            return self.scaled_nan(val, a, b);
+        }
+        Self { val, d1 }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn scaled_nan(self, val: f64, a: f64, b: f64) -> Self {
+        let mut d1 = [0.0; N];
         if Self::FACTORED {
             let q = f_mul_mesa(a, b);
             for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
@@ -161,6 +225,22 @@ impl<const N: usize> DualOrder1<N> {
     /// (one/15/star vars), matching Fortran unary minus precedence (`-(a * b)`).
     #[inline]
     fn neg_scaled(self, val: f64, factor: f64) -> Self {
+        let mut d1 = [0.0; N];
+        let mut nan_acc = 0.0;
+        for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+            let v = f_neg_bits(factor * dx);
+            *slot = v;
+            nan_acc += v;
+        }
+        if nan_acc.is_nan() {
+            return self.neg_scaled_nan(val, factor);
+        }
+        Self { val, d1 }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn neg_scaled_nan(self, val: f64, factor: f64) -> Self {
         let mut d1 = [0.0; N];
         if Self::FACTORED {
             for (slot, &dx) in d1.iter_mut().zip(&self.d1) {

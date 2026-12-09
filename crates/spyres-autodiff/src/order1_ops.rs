@@ -78,8 +78,28 @@ impl<const N: usize> Add for DualOrder1<N> {
     type Output = Self;
     #[inline]
     fn add(self, rhs: Self) -> Self::Output {
-        self.make_binary_operator(rhs, f_add_mesa(self.val, rhs.val), 1.0, 1.0)
+        let val = self.val + rhs.val;
+        let mut nan_acc = val;
+        let mut d1 = [0.0; N];
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+            let v = dx + dy;
+            *slot = v;
+            nan_acc += v;
+        }
+        if nan_acc.is_nan() {
+            return add_dual_nan(self, rhs);
+        }
+        Self { val, d1 }
     }
+}
+
+#[cold]
+#[inline(never)]
+fn add_dual_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: DualOrder1<N>,
+) -> DualOrder1<N> {
+    lhs.make_binary_operator(rhs, f_add_mesa(lhs.val, rhs.val), 1.0, 1.0)
 }
 
 /// Dual-scalar addition $x + c$ shifting `val` while preserving `d1`.
@@ -108,8 +128,28 @@ impl<const N: usize> Sub for DualOrder1<N> {
     type Output = Self;
     #[inline]
     fn sub(self, rhs: Self) -> Self::Output {
-        self.make_binary_operator(rhs, f_sub_mesa(self.val, rhs.val), 1.0, -1.0)
+        let val = self.val - rhs.val;
+        let mut nan_acc = val;
+        let mut d1 = [0.0; N];
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+            let v = dx - dy;
+            *slot = v;
+            nan_acc += v;
+        }
+        if nan_acc.is_nan() {
+            return sub_dual_nan(self, rhs);
+        }
+        Self { val, d1 }
     }
+}
+
+#[cold]
+#[inline(never)]
+fn sub_dual_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: DualOrder1<N>,
+) -> DualOrder1<N> {
+    lhs.make_binary_operator(rhs, f_sub_mesa(lhs.val, rhs.val), 1.0, -1.0)
 }
 
 /// Dual-scalar subtraction $x - c$ shifting `val` while preserving `d1`.
@@ -143,13 +183,33 @@ impl<const N: usize> Mul for DualOrder1<N> {
     type Output = Self;
     #[inline]
     fn mul(self, rhs: Self) -> Self::Output {
-        self.make_binary_operator(
-            rhs,
-            f_mul_mesa(self.val, rhs.val),
-            rhs.val,
-            self.val,
-        )
+        let val = self.val * rhs.val;
+        let mut nan_acc = val;
+        let mut d1 = [0.0; N];
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+            let v = dx * rhs.val + dy * self.val;
+            *slot = v;
+            nan_acc += v;
+        }
+        if nan_acc.is_nan() {
+            return mul_dual_nan(self, rhs);
+        }
+        Self { val, d1 }
     }
+}
+
+#[cold]
+#[inline(never)]
+fn mul_dual_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: DualOrder1<N>,
+) -> DualOrder1<N> {
+    lhs.make_binary_operator(
+        rhs,
+        f_mul_mesa(lhs.val, rhs.val),
+        rhs.val,
+        lhs.val,
+    )
 }
 
 /// Dual-scalar multiplication $c x$ scaling both `val` and `d1` by `c`.
@@ -157,8 +217,28 @@ impl<const N: usize> Mul<f64> for DualOrder1<N> {
     type Output = Self;
     #[inline]
     fn mul(self, rhs: f64) -> Self::Output {
-        self.make_unary_operator(f_mul_mesa(self.val, rhs), rhs)
+        let val = self.val * rhs;
+        let mut nan_acc = val;
+        let mut d1 = [0.0; N];
+        for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+            let v = dx * rhs;
+            *slot = v;
+            nan_acc += v;
+        }
+        if nan_acc.is_nan() {
+            return mul_scalar_nan(self, rhs);
+        }
+        Self { val, d1 }
     }
+}
+
+#[cold]
+#[inline(never)]
+fn mul_scalar_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: f64,
+) -> DualOrder1<N> {
+    lhs.make_unary_operator(f_mul_mesa(lhs.val, rhs), rhs)
 }
 
 /// Scalar-dual multiplication $c x$ scaling both `val` and `d1` by `c`.
@@ -182,43 +262,73 @@ impl<const N: usize> Div for DualOrder1<N> {
         if N == 15 {
             let q0 = powm1(rhs.val);
             let inv_y2 = powm1(pow2(rhs.val));
+            let val = q0 * self.val;
+            let mut nan_acc = val;
             for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-                *slot = f_sub_mesa(
-                    f_mul_mesa(q0, dx),
-                    f_mul_mesa(f_mul_mesa(self.val, dy), inv_y2),
-                );
+                let v = (q0 * dx) - ((self.val * dy) * inv_y2);
+                *slot = v;
+                nan_acc += v;
             }
-            return Self {
-                val: f_mul_mesa(q0, self.val),
-                d1,
-            };
+            if nan_acc.is_nan() {
+                return div_dual_nan(self, rhs);
+            }
+            return Self { val, d1 };
         }
         let q0 = powm1(pow2(rhs.val));
-        if N == 2 || N == 4 {
-            for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-                *slot = f_mul_mesa(
-                    q0,
-                    f_sub_mesa(
-                        f_mul_mesa(dx, rhs.val),
-                        f_mul_mesa(self.val, dy),
-                    ),
-                );
-            }
-        } else {
-            for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
-                *slot = f_mul_mesa(
-                    f_sub_mesa(
-                        f_mul_mesa(dx, rhs.val),
-                        f_mul_mesa(self.val, dy),
-                    ),
-                    q0,
-                );
-            }
+        let val = self.val * powm1(rhs.val);
+        let mut nan_acc = val;
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&self.d1).zip(&rhs.d1) {
+            let v = q0 * (dx * rhs.val - self.val * dy);
+            *slot = v;
+            nan_acc += v;
         }
-        Self {
-            val: f_mul_mesa(self.val, powm1(rhs.val)),
+        if nan_acc.is_nan() {
+            return div_dual_nan(self, rhs);
+        }
+        Self { val, d1 }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn div_dual_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: DualOrder1<N>,
+) -> DualOrder1<N> {
+    let mut d1 = [0.0; N];
+    if N == 15 {
+        let q0 = powm1(rhs.val);
+        let inv_y2 = powm1(pow2(rhs.val));
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&lhs.d1).zip(&rhs.d1) {
+            *slot = f_sub_mesa(
+                f_mul_mesa(q0, dx),
+                f_mul_mesa(f_mul_mesa(lhs.val, dy), inv_y2),
+            );
+        }
+        return DualOrder1 {
+            val: f_mul_mesa(q0, lhs.val),
             d1,
+        };
+    }
+    let q0 = powm1(pow2(rhs.val));
+    if N == 2 || N == 4 {
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&lhs.d1).zip(&rhs.d1) {
+            *slot = f_mul_mesa(
+                q0,
+                f_sub_mesa(f_mul_mesa(dx, rhs.val), f_mul_mesa(lhs.val, dy)),
+            );
         }
+    } else {
+        for ((slot, &dx), &dy) in d1.iter_mut().zip(&lhs.d1).zip(&rhs.d1) {
+            *slot = f_mul_mesa(
+                f_sub_mesa(f_mul_mesa(dx, rhs.val), f_mul_mesa(lhs.val, dy)),
+                q0,
+            );
+        }
+    }
+    DualOrder1 {
+        val: f_mul_mesa(lhs.val, powm1(rhs.val)),
+        d1,
     }
 }
 
@@ -231,10 +341,31 @@ impl<const N: usize> Div<f64> for DualOrder1<N> {
     #[allow(clippy::suspicious_arithmetic_impl)]
     fn div(self, rhs: f64) -> Self::Output {
         let q0 = powm1(rhs);
-        Self {
-            val: f_mul_mesa(q0, self.val),
-            d1: array::from_fn(|i| f_mul_mesa(q0, self.d1[i])),
+        let val = q0 * self.val;
+        let mut nan_acc = val;
+        let mut d1 = [0.0; N];
+        for (slot, &dx) in d1.iter_mut().zip(&self.d1) {
+            let v = q0 * dx;
+            *slot = v;
+            nan_acc += v;
         }
+        if nan_acc.is_nan() {
+            return div_scalar_nan(self, rhs);
+        }
+        Self { val, d1 }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn div_scalar_nan<const N: usize>(
+    lhs: DualOrder1<N>,
+    rhs: f64,
+) -> DualOrder1<N> {
+    let q0 = powm1(rhs);
+    DualOrder1 {
+        val: f_mul_mesa(q0, lhs.val),
+        d1: array::from_fn(|i| f_mul_mesa(q0, lhs.d1[i])),
     }
 }
 
@@ -247,20 +378,50 @@ impl<const N: usize> Div<DualOrder1<N>> for f64 {
     fn div(self, rhs: DualOrder1<N>) -> Self::Output {
         // Fortran unary `-` regroups over `*`: `-a*b` is `-(a*b)`.
         let inv_x2 = powm1(pow2(rhs.val));
+        let val = self * powm1(rhs.val);
+        let mut nan_acc = val;
         let mut d1 = [0.0; N];
         if N == 2 || N == 4 {
-            let q0 = f_mul_mesa(self, inv_x2);
+            let q0 = self * inv_x2;
             for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
-                *slot = f_neg_bits(f_mul_mesa(q0, dx));
+                let v = f_neg_bits(q0 * dx);
+                *slot = v;
+                nan_acc += v;
             }
         } else {
             for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
-                *slot = f_neg_bits(f_mul_mesa(f_mul_mesa(dx, self), inv_x2));
+                let v = f_neg_bits((dx * self) * inv_x2);
+                *slot = v;
+                nan_acc += v;
             }
         }
-        DualOrder1 {
-            val: f_mul_mesa(self, powm1(rhs.val)),
-            d1,
+        if nan_acc.is_nan() {
+            return scalar_div_dual_nan(self, rhs);
         }
+        DualOrder1 { val, d1 }
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn scalar_div_dual_nan<const N: usize>(
+    lhs: f64,
+    rhs: DualOrder1<N>,
+) -> DualOrder1<N> {
+    let inv_x2 = powm1(pow2(rhs.val));
+    let mut d1 = [0.0; N];
+    if N == 2 || N == 4 {
+        let q0 = f_mul_mesa(lhs, inv_x2);
+        for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
+            *slot = f_neg_bits(f_mul_mesa(q0, dx));
+        }
+    } else {
+        for (slot, &dx) in d1.iter_mut().zip(&rhs.d1) {
+            *slot = f_neg_bits(f_mul_mesa(f_mul_mesa(dx, lhs), inv_x2));
+        }
+    }
+    DualOrder1 {
+        val: f_mul_mesa(lhs, powm1(rhs.val)),
+        d1,
     }
 }

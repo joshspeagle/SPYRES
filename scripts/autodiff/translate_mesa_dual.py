@@ -417,6 +417,68 @@ def _order3_nan_order_expr(
     return overrides.get((name, lhs), rhs_rust)
 
 
+_NON_POW_SWALLOW_RE = re.compile(
+    r"\b(f_max|f_min|f_max_mesa|f_min_mesa|heaviside|sgn|safe_log)\b"
+)
+_POW_RE = re.compile(r"\bpow\b")
+_POW_SAFE_ROUTINES = {
+    "exp10_self",
+    "pow_self",
+    "pow_self_real",
+    "pow_real_self",
+    "pow_self_int",
+    "pow_int_self",
+}
+_STRICT_OP_RE = re.compile(r"\bf_(?:add|sub|mul|div)_mesa\(")
+
+
+def _has_nan_swallowing_call(name: str, exprs: list[str]) -> bool:
+    """Return True if any expression calls an op that can swallow an input NaN."""
+    if any(_NON_POW_SWALLOW_RE.search(e) for e in exprs):
+        return True
+    if name not in _POW_SAFE_ROUTINES and any(_POW_RE.search(e) for e in exprs):
+        return True
+    return False
+
+
+def _all_temps_used(stmts: list[tuple[str, str]], result: str) -> bool:
+    """Return True if no result component is overwritten and every temp is read."""
+    seen_fields: set[str] = set()
+    for i, (lhs, _) in enumerate(stmts):
+        if "%" in lhs:
+            if not lhs.startswith(f"{result}%"):
+                return False
+            if lhs in seen_fields:
+                return False
+            seen_fields.add(lhs)
+        else:
+            pat = re.compile(rf"\b{re.escape(lhs)}\b")
+            if not any(pat.search(rhs_j) for _, rhs_j in stmts[i + 1 :]):
+                return False
+    return True
+
+
+def _order_field_sum(result: str, rust_type: str) -> str | None:
+    if rust_type == "AutoDiffReal2VarOrder2":
+        fields = ("val", "d1val1", "d1val2", "d2val1", "d1val1_d1val2", "d2val2")
+        return " + ".join(f"{result}.{f}" for f in fields)
+    if rust_type == "AutoDiffReal2VarOrder3":
+        fields = (
+            "val",
+            "d1val1",
+            "d1val2",
+            "d2val1",
+            "d1val1_d1val2",
+            "d2val2",
+            "d3val1",
+            "d2val1_d1val2",
+            "d1val1_d2val2",
+            "d3val2",
+        )
+        return " + ".join(f"{result}.{f}" for f in fields)
+    return None
+
+
 def translate_routine(name: str, args: list[str], result: str, body: str,
                      decls: dict[str, str], rust_type: str) -> str:
     params = []
@@ -425,29 +487,79 @@ def translate_routine(name: str, args: list[str], result: str, body: str,
         if kind is None:
             raise ValueError(f"{name}: no declaration for argument {a}")
         params.append(f"{a}: {rust_type if kind == 'dual' else 'f64'}")
-    lines = [
-        f"/// `{name}` in the upstream module.",
-        "#[inline]",
-        "#[must_use]",
-        f"pub fn {name}({', '.join(params)}) -> {rust_type} {{",
-        f"    let mut {result} = {rust_type}::default();",
-    ]
+    sig_params = ", ".join(params)
     abs_first = rust_type == "AutoDiffReal2VarOrder2" and name == "dim_self"
+
+    raw_fast_stmts: list[tuple[str, str]] = []
+    fast_lines: list[str] = []
+    strict_lines: list[str] = []
     for stmt in join_statements(body):
         m = re.match(r"^([\w%]+)\s*=\s*(.*)$", stmt)
         if not m:
             raise ValueError(f"{name}: cannot translate statement: {stmt}")
         lhs, rhs = m.group(1), m.group(2)
-        rhs_rust = _dim_val_expr(name, lhs, translate_expr(rhs), result, abs_first)
-        rhs_rust = _order3_nan_order_expr(rust_type, name, lhs, rhs_rust)
-        rhs_rust = _wrap_strict_mesa_ops(rhs_rust)
+        fast_rhs = translate_expr(rhs)
+        raw_fast_stmts.append((lhs, fast_rhs))
+        strict_rhs = _dim_val_expr(name, lhs, fast_rhs, result, abs_first)
+        strict_rhs = _order3_nan_order_expr(rust_type, name, lhs, strict_rhs)
+        strict_rhs = _wrap_strict_mesa_ops(strict_rhs)
         if "%" in lhs:
-            lines.append(f"    {lhs.replace('%', '.')} = {rhs_rust};")
+            field = lhs.replace("%", ".")
+            fast_lines.append(f"    {field} = {fast_rhs};")
+            strict_lines.append(f"    {field} = {strict_rhs};")
         else:
-            lines.append(f"    let {lhs} = {rhs_rust};")
-    lines.append(f"    {result}")
-    lines.append("}")
-    return "\n".join(lines)
+            fast_lines.append(f"    let {lhs} = {fast_rhs};")
+            strict_lines.append(f"    let {lhs} = {strict_rhs};")
+
+    strict_op_count = sum(len(_STRICT_OP_RE.findall(l)) for l in strict_lines)
+    nan_sum_expr = _order_field_sum(result, rust_type)
+    if nan_sum_expr is not None and name in _POW_SAFE_ROUTINES:
+        input_exprs = [f"{a}.val" if decls[a] == "dual" else a for a in args]
+        nan_sum_expr = f"{nan_sum_expr} + {' + '.join(input_exprs)}"
+    use_fast_path = (
+        nan_sum_expr is not None
+        and strict_op_count >= 2
+        and not _has_nan_swallowing_call(name, [r for _, r in raw_fast_stmts])
+        and _all_temps_used(raw_fast_stmts, result)
+    )
+    if not use_fast_path:
+        lines = [
+            f"/// `{name}` in the upstream module.",
+            "#[inline]",
+            "#[must_use]",
+            f"pub fn {name}({sig_params}) -> {rust_type} {{",
+            f"    let mut {result} = {rust_type}::default();",
+            *strict_lines,
+            f"    {result}",
+            "}",
+        ]
+        return "\n".join(lines)
+
+    arg_names = ", ".join(args)
+    fast_fn = [
+        f"/// `{name}` in the upstream module.",
+        "#[inline]",
+        "#[must_use]",
+        f"pub fn {name}({sig_params}) -> {rust_type} {{",
+        f"    let mut {result} = {rust_type}::default();",
+        *fast_lines,
+        f"    if ({nan_sum_expr}).is_nan() {{",
+        f"        return {name}_nan({arg_names});",
+        "    }",
+        f"    {result}",
+        "}",
+    ]
+    nan_fn = [
+        f"/// Cold SSE2 NaN fallback for `{name}`.",
+        "#[cold]",
+        "#[inline(never)]",
+        f"fn {name}_nan({sig_params}) -> {rust_type} {{",
+        f"    let mut {result} = {rust_type}::default();",
+        *strict_lines,
+        f"    {result}",
+        "}",
+    ]
+    return "\n".join(fast_fn + [""] + nan_fn)
 
 
 def translate_module(
@@ -862,11 +974,7 @@ def translate_tdc_routine(
         arrays.add(a)
     rust_ty = {"dual": TDC_TYPE, "real": "f64", "int": "i32"}
     params = ", ".join(f"{a}: {rust_ty[decls[a]]}" for a in args)
-    lines = [
-        f"/// `{name}` in the upstream module.",
-        "#[inline]",
-        "#[must_use]",
-        f"pub fn {name}<const N: usize>({params}) -> {TDC_TYPE} {{",
+    init_block = [
         f"    let mut {result} = AutoDiffRealTdc::<N> {{",
         "        val: 0.0,",
         "        d1val1: 0.0,",
@@ -874,6 +982,9 @@ def translate_tdc_routine(
         "        d1val1_d1_array: [0.0; N],",
         "    };",
     ]
+    raw_fast_stmts: list[tuple[str, str]] = []
+    fast_lines: list[str] = []
+    strict_lines: list[str] = []
     for stmt in join_statements(body):
         m = re.match(r"^([\w%]+(?:\(1:33\))?)\s*=\s*(.*)$", stmt)
         if not m:
@@ -881,34 +992,109 @@ def translate_tdc_routine(
         lhs, rhs = m.group(1), m.group(2)
         if lhs.endswith("(1:33)") or lhs.endswith(("%d1Array", "%d1val1_d1Array")):
             base = lhs.removesuffix("(1:33)")
-            rexpr = _tdc_nan_order_expr(name, base, _tdc_expr(rhs, arrays, True))
-            rexpr = _wrap_strict_mesa_ops(rexpr)
+            fast_rexpr = _tdc_expr(rhs, arrays, True)
+            raw_fast_stmts.append((base, fast_rexpr))
+            strict_rexpr = _tdc_nan_order_expr(name, base, fast_rexpr)
+            strict_rexpr = _wrap_strict_mesa_ops(strict_rexpr)
             if "%" in base:
                 comp = {
                     f"{result}%d1Array": "d1_array",
                     f"{result}%d1val1_d1Array": "d1val1_d1_array",
                 }[base]
-                var = "i" if "[i]" in rexpr else "_i"
-                lines.append(f"    {result}.{comp} = array::from_fn(|{var}| {rexpr});")
+                fast_var = "i" if "[i]" in fast_rexpr else "_i"
+                strict_var = "i" if "[i]" in strict_rexpr else "_i"
+                fast_lines.append(
+                    f"    {result}.{comp} = array::from_fn(|{fast_var}| {fast_rexpr});"
+                )
+                strict_lines.append(
+                    f"    {result}.{comp} = array::from_fn(|{strict_var}| {strict_rexpr});"
+                )
             else:
-                var = "i" if "[i]" in rexpr else "_i"
-                lines.append(f"    let {base}: [f64; N] = array::from_fn(|{var}| {rexpr});")
+                fast_var = "i" if "[i]" in fast_rexpr else "_i"
+                strict_var = "i" if "[i]" in strict_rexpr else "_i"
+                fast_lines.append(
+                    f"    let {base}: [f64; N] = array::from_fn(|{fast_var}| {fast_rexpr});"
+                )
+                strict_lines.append(
+                    f"    let {base}: [f64; N] = array::from_fn(|{strict_var}| {strict_rexpr});"
+                )
             continue
         if decls.get(rhs.strip()) == "int" and lhs == "y_dp":
-            lines.append(f"    let {lhs} = f64::from({rhs.strip()});")
+            conv_line = f"    let {lhs} = f64::from({rhs.strip()});"
+            raw_fast_stmts.append((lhs, rhs.strip()))
+            fast_lines.append(conv_line)
+            strict_lines.append(conv_line)
             continue
-        rexpr = _tdc_expr(rhs, arrays, False)
-        rexpr = _dim_val_expr(name, lhs, rexpr, result, True)
-        if swapped_minmax_stmt(rexpr, minmax_swapped):
-            rexpr = swapped_minmax_stmt(rexpr, minmax_swapped)
-        rexpr = _tdc_nan_order_expr(name, lhs, rexpr)
-        rexpr = _wrap_strict_mesa_ops(rexpr)
+        fast_rexpr = _tdc_expr(rhs, arrays, False)
+        raw_fast_stmts.append((lhs, fast_rexpr))
+        strict_rexpr = _dim_val_expr(name, lhs, fast_rexpr, result, True)
+        if swapped_minmax_stmt(strict_rexpr, minmax_swapped):
+            strict_rexpr = swapped_minmax_stmt(strict_rexpr, minmax_swapped)
+        strict_rexpr = _tdc_nan_order_expr(name, lhs, strict_rexpr)
+        strict_rexpr = _wrap_strict_mesa_ops(strict_rexpr)
         if "%" in lhs:
-            lines.append(f"    {lhs.replace('%', '.')} = {rexpr};")
+            field = lhs.replace("%", ".")
+            fast_lines.append(f"    {field} = {fast_rexpr};")
+            strict_lines.append(f"    {field} = {strict_rexpr};")
         else:
-            lines.append(f"    let {lhs} = {rexpr};")
-    lines += [f"    {result}", "}"]
-    return "\n".join(lines)
+            fast_lines.append(f"    let {lhs} = {fast_rexpr};")
+            strict_lines.append(f"    let {lhs} = {strict_rexpr};")
+
+    strict_op_count = sum(len(_STRICT_OP_RE.findall(l)) for l in strict_lines)
+    use_fast_path = (
+        strict_op_count >= 2
+        and not _has_nan_swallowing_call(name, [r for _, r in raw_fast_stmts])
+        and _all_temps_used(raw_fast_stmts, result)
+    )
+    if not use_fast_path:
+        lines = [
+            f"/// `{name}` in the upstream module.",
+            "#[inline]",
+            "#[must_use]",
+            f"pub fn {name}<const N: usize>({params}) -> {TDC_TYPE} {{",
+            *init_block,
+            *strict_lines,
+            f"    {result}",
+            "}",
+        ]
+        return "\n".join(lines)
+
+    arg_names = ", ".join(args)
+    acc_terms = [f"{result}.val", f"{result}.d1val1"]
+    if name in _POW_SAFE_ROUTINES:
+        acc_terms.extend(
+            f"{a}.val" if decls[a] == "dual" else a
+            for a in args
+            if decls[a] != "int"
+        )
+    fast_fn = [
+        f"/// `{name}` in the upstream module.",
+        "#[inline]",
+        "#[must_use]",
+        f"pub fn {name}<const N: usize>({params}) -> {TDC_TYPE} {{",
+        *init_block,
+        *fast_lines,
+        f"    let mut nan_acc = {' + '.join(acc_terms)};",
+        "    for idx in 0..N {",
+        f"        nan_acc += {result}.d1_array[idx] + {result}.d1val1_d1_array[idx];",
+        "    }",
+        "    if nan_acc.is_nan() {",
+        f"        return {name}_nan({arg_names});",
+        "    }",
+        f"    {result}",
+        "}",
+    ]
+    nan_fn = [
+        f"/// Cold SSE2 NaN fallback for `{name}`.",
+        "#[cold]",
+        "#[inline(never)]",
+        f"fn {name}_nan<const N: usize>({params}) -> {TDC_TYPE} {{",
+        *init_block,
+        *strict_lines,
+        f"    {result}",
+        "}",
+    ]
+    return "\n".join(fast_fn + [""] + nan_fn)
 
 
 def swapped_minmax_stmt(rexpr: str, swapped: bool) -> str | None:
