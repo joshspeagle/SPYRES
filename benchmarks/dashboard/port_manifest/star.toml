@@ -183,9 +183,9 @@ upstream_path = "star/other/other_alpha_mlt.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "3d50b2679d731cd5cdabcf2e70d17beead4827dfd32eafee1ad8041440693e79"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/vars.rs"]
-notes = "default_other_alpha_mlt transcribed in hydro/vars.rs (star/other/other_alpha_mlt.f90:30-39): alpha_mlt(:) = mixing_length_alpha over the whole array."
+notes = "default_other_alpha_mlt transcribed in hydro/vars.rs (star/other/other_alpha_mlt.f90:30-39): alpha_mlt(:) = mixing_length_alpha over the whole array. Read line by line and found complete (P6 batch 1), so it is no longer in routine_map_partial; the status stays partial until a test exercising it is added with a change to the implementing file."
 [files.routine_map]
 "default_other_alpha_mlt" = "crates/spyres-star/src/hydro/vars.rs::default_other_alpha_mlt"
 
@@ -266,9 +266,9 @@ upstream_path = "star/other/other_cgrav.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "2e28960037636c639705c6d5daf9a575e93cb3accaaeba3f5a591fde93678f4d"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/vars.rs"]
-notes = "default_other_cgrav transcribed in hydro/vars.rs (star/other/other_cgrav.f90:33-43): cgrav(:) = standard_cgrav over the whole array."
+notes = "default_other_cgrav transcribed in hydro/vars.rs (star/other/other_cgrav.f90:33-43): cgrav(:) = standard_cgrav over the whole array. Read line by line and found complete (P6 batch 1), so it is no longer in routine_map_partial; the status stays partial until a test exercising it is added with a change to the implementing file."
 [files.routine_map]
 "default_other_cgrav" = "crates/spyres-star/src/hydro/vars.rs::default_other_cgrav"
 
