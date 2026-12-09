@@ -259,6 +259,51 @@ pub struct StepHistoryScalars {
     /// `timestep.f90:378`, `struct_burn_mix.f90:550, 587, 601`).
     #[serde(default = "default_dt_why_counts")]
     pub dt_why_retry_count: Vec<usize>,
+    /// Timestep-limit culprit indices written by `check_dX`,
+    /// `check_dX_nuc_drop` and `check_lgL_nuc_cat_change`
+    /// (`star_data_step_work.inc:925-940,1014-1015`).
+    #[serde(default)]
+    pub tlim_diag: TlimDiagnostics,
+}
+
+/// Upstream 1-based culprit indices (species `j`, cell `k`, category) that
+/// the timestep checks store for the terminal summary
+/// (`star/private/do_one_utils.f90:390-409`). Values are kept exactly as
+/// upstream integers, so `-1` and `0` sentinels are preserved.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub struct TlimDiagnostics {
+    /// `s% Tlim_dX_species`.
+    pub tlim_dx_species: i32,
+    /// `s% Tlim_dX_cell`.
+    pub tlim_dx_cell: i32,
+    /// `s% Tlim_dX_div_X_species`.
+    pub tlim_dx_div_x_species: i32,
+    /// `s% Tlim_dX_div_X_cell`.
+    pub tlim_dx_div_x_cell: i32,
+    /// `s% Tlim_dXnuc_drop_species`.
+    pub tlim_dxnuc_drop_species: i32,
+    /// `s% Tlim_dXnuc_drop_cell`.
+    pub tlim_dxnuc_drop_cell: i32,
+    /// `s% dX_nuc_drop_max_j`.
+    pub dx_nuc_drop_max_j: i32,
+    /// `s% dX_nuc_drop_max_k`.
+    pub dx_nuc_drop_max_k: i32,
+    /// `s% Tlim_dlgL_nuc_category`.
+    pub tlim_dlgl_nuc_category: i32,
+    /// `s% Tlim_dlgL_nuc_cell`.
+    pub tlim_dlgl_nuc_cell: i32,
+    /// `s% Tlim_dt_div_min_dr_div_cs_cell`, written by `min_dr_div_cs`
+    /// (`star/private/timestep.f90:2083`).
+    pub tlim_dt_div_min_dr_div_cs_cell: i32,
 }
 
 const fn default_neg_one() -> f64 {
@@ -357,6 +402,7 @@ impl Default for StepHistoryScalars {
             dt_next_unclipped: -1.0,
             dt_why_count: default_dt_why_counts(),
             dt_why_retry_count: default_dt_why_counts(),
+            tlim_diag: TlimDiagnostics::default(),
         }
     }
 }
