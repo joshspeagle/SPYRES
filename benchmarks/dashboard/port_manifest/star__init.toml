@@ -77,10 +77,9 @@ upstream_path = "star/private/adjust_mesh.f90"
 module = "star"
 upstream_lines = 700
 upstream_sha256 = "32f17e8edbb32fb4c697e60e5d3a94a62b3833a3b90879010423959fe8c5c504"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/mesh/adjust.rs", "crates/spyres-star/src/mesh/remap.rs"]
-notes = "Verbatim remesh driver (#153, #624, M2-b5): set_types_of_new_cells and remesh::get_num_gvals cleared partial; remesh retains #250 immutable &StarModel guard in try_plan_standard_mesh and delegates to do_mesh_adjust; f_min_mesa/f_max_mesa operand orders matched to adjust_mesh.o and mesh_plan.o"
-routine_map_partial = ["remesh"]
+notes = "Verbatim remesh driver (#153, #624, M2-b5, P7): set_types_of_new_cells and get_num_gvals ported; remesh zeroes mesh_adjust_{KE,IE,PE}_conservation before its early returns and never zeroes Eturb (adjust_mesh.f90:78-80); the J_tot1/J_tot2 mismatch keeps the remeshed model (local ierr, remesh = keep_going, :490-505); the dq(nz) fix-up sums left to right from 0 with no invented sum(dq) check (:242-261, 354-369); bad xq_new before do_mesh_adjust leaves unwritten resized arrays upstream (:387-397) and is an explicit error (#169); the first call uses the unclamped mesh_max_allowed_ratio (#250 reproduced); f_min_mesa/f_max_mesa operand orders matched to adjust_mesh.o and mesh_plan.o"
 [files.routine_map]
 "remesh" = "crates/spyres-star/src/mesh/adjust.rs::do_adjust_mesh+do_adjust_mesh_for_step+do_adjust_mesh_with+try_plan_standard_mesh+try_plan_standard_mesh_with_cleaned_xa+suppressed_by_evolve_guards+plan_mesh+eval_effective_mesh_delta_coeff+eval_mesh_gval+effective_mix_wind_controls"
 "remesh::get_num_gvals" = "crates/spyres-star/src/mesh/adjust.rs::try_plan_standard_mesh_with_cleaned_xa"
@@ -93,8 +92,8 @@ upstream_lines = 1461
 upstream_sha256 = "6417841843978a7ec9244eab70047b9e8406b00664cf6feff4cf5bf45de1f8bf"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/mesh_helpers_extra.rs", "crates/spyres-star/src/mesh/split_merge.rs"]
-notes = "All 21 runtime routines mapped (#153, #624, M2-b5): get_cell_energies and split1_non_negative cleared partial; removed invented .max(0.0) in do_merge and converted f64 max/clamp to adjust_mesh_split_merge.o operand orders; remaining 12 retain #242, #796, #1416, len guards, or solve_cell_lnt_for_energy departures"
-routine_map_partial = ["amr", "amr::merge1", "amr::split1", "biggest_smallest", "biggest_smallest::check_merge_limits", "do_merge", "do_split", "emergency_merge", "emergency_split", "remesh_split_merge", "revise_star_radius", "update_xh_eos_and_kap"]
+notes = "All 21 runtime routines mapped (#153, #624, M2-b5): get_cell_energies and split1_non_negative cleared partial; removed invented .max(0.0) in do_merge and converted f64 max/clamp to adjust_mesh_split_merge.o operand orders; remaining 12 retain #242, #796, #1416, len guards, or solve_cell_lnt_for_energy departures; P7: revise_star_radius read complete and update_xh_eos_and_kap dV guard removed"
+routine_map_partial = ["amr", "amr::merge1", "amr::split1", "biggest_smallest", "biggest_smallest::check_merge_limits", "do_merge", "do_split", "emergency_merge", "emergency_split", "remesh_split_merge"]
 [files.routine_map]
 "amr" = "crates/spyres-star/src/mesh/split_merge.rs::remesh_split_merge_with"
 "amr::merge1" = "crates/spyres-star/src/mesh/split_merge.rs::remesh_split_merge_with"
