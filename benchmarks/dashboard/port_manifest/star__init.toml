@@ -144,7 +144,7 @@ upstream_path = "star/private/adjust_net.f90"
 module = "star"
 upstream_lines = 249
 upstream_sha256 = "cd3b6f38db03b0be4a62f0940cf36e1092ea97f7b40347db20aaf5915c75bf80"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/micro/adjust_net.rs"]
 notes = "Verbatim Heger adaptive net (#466): check_adjust_net and include_iso ported line by line; f_max_mesa operand order matching adjust_net.o (0x36a maxval, 0x1940/0x2031 1e-199 floor) and trailing-blank comparison; sets using_revised_net_name/revised_net_name as upstream (their photo round trip belongs to photo_io)."
 [files.routine_map]
