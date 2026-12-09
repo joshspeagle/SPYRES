@@ -11,6 +11,7 @@ use spyres_star::{
 };
 
 use crate::inlist::controls::BinaryInlistControls;
+use crate::physics::ce::BinaryCeState;
 use crate::physics::edd_wind::bh_initial_equatorial_mass;
 use crate::physics::orbit::{
     eval_j_orb, period_from_separation, separation_from_period,
@@ -26,6 +27,7 @@ use crate::system::system::{
 };
 use crate::system::tides::{
     apply_initial_orbit_sync, BinarySpinOrbitTorqueHook,
+    BinaryTidesOtherHandle,
 };
 
 pub(crate) fn prep_and_settle_binary_star(
@@ -383,9 +385,6 @@ impl BinarySystem {
         // `s% mstar / Msun`, whereas a point mass reads `b% m1` / `b% m2`
         // directly in solar masses without multiplying and dividing by `Msun`
         // (which shifts values like `1.4` by 1 ULP to `1.3999999999999997`).
-        // When `point_mass_i == 2` and `model_twins_flag` is requested,
-        // `initial_mass(2) = initial_mass(1)` (`binary_evolve.f90:81-86`); fail
-        // explicitly because `model_twins_flag` is not yet ported.
         let init_mass_1 = if point_mass_i == 1 {
             controls.m1_msun
         } else if donor_i == 1 {
@@ -394,13 +393,11 @@ impl BinarySystem {
             m_a / MSUN
         };
         let init_mass_2 = if point_mass_i == 2 {
-            if controls.model_twins_requested() {
-                return Err(StarError::InvalidInput(String::from(
-                    "model_twins_flag = true with point_mass_i == 2 \
-                     (binary_evolve.f90:81-86) is not ported in \
-                     spyres-binary",
-                )));
-            }
+            // `binary_evolve.f90:81-86` reads `b% model_twins_flag`, which is
+            // still `.false.` here: `binary_info` is static storage and
+            // `set_model_twins_flag` runs later, in
+            // `do_binary_job_controls_after`
+            // (`binary/private/run_binary_support.f90:349, 919-922`).
             controls.m2_msun
         } else if donor_i == 2 {
             donor.mstar / MSUN
@@ -467,6 +464,8 @@ impl BinarySystem {
             star_b_r_cm: [0.0; 2],
             star_b_omega_avg_surf: [0.0; 2],
             tide_sync_scratch: BinaryTorqueScratch::default(),
+            other_tides: BinaryTidesOtherHandle::default(),
+            ce: BinaryCeState::default(),
         };
         if apply_job_controls {
             sys.apply_binary_job_controls_after(false)?;
@@ -615,6 +614,11 @@ impl BinarySystem {
                 sync_mode,
                 tidal_reduction: self.controls.tidal_reduction,
                 t_sync_cells: self.tide_sync_scratch.0.clone(),
+                use_other_tsync: self.controls.use_other_tsync,
+                use_other_sync_spin_to_orbit: self
+                    .controls
+                    .use_other_sync_spin_to_orbit,
+                other: self.other_tides.clone(),
             })
         };
         self.donor.aux.binary_other_torque =

@@ -8,9 +8,9 @@ use spyres_star::{
     InlistBundle, InlistLoadOptions, SectionControls, StarError,
 };
 
-use crate::inlist::controls::{
-    ensure_no_unported_binary_driver_controls, BinaryInlistControls,
-};
+use spyres_schema::ControlValue;
+
+use crate::inlist::controls::BinaryInlistControls;
 use crate::inlist::inventory::validate_binary_sections;
 
 impl BinaryInlistControls {
@@ -70,112 +70,29 @@ impl BinaryInlistControls {
         if let Some(bctrl) = sections.get("binary_controls") {
             out.apply_binary_controls(bctrl)?;
         }
-        out.validate_values()?;
+        out.validate_values();
         Ok(out)
     }
 
-    pub(crate) fn validate_values(&mut self) -> Result<(), StarError> {
-        ensure_no_unported_binary_driver_controls(self, false)?;
-        if !self.initial_bh_spin.is_finite() {
-            return Err(StarError::InvalidInput(format!(
-                "invalid '&binary_controls::initial_bh_spin' = {} (must be finite)",
-                self.initial_bh_spin
-            )));
-        }
-        // Upstream `binary/private/binary_evolve.f90:144-150` warns and clamps
-        // `initial_bh_spin` to `[0, 1]` using explicit inequalities.
+    /// Post-read adjustment of the controls. Upstream reads and stores the
+    /// namelists without checking values (`store_binary_controls`,
+    /// `binary/private/binary_ctrls_io.f90:332-541`); the only adjustment is
+    /// the warning clip of `initial_bh_spin` to `[0, 1]` in
+    /// `binarydata_init` (`binary/private/binary_evolve.f90:144-150`), done
+    /// here with the same two tests so a NaN passes through.
+    pub(crate) fn validate_values(&mut self) {
         #[allow(clippy::manual_clamp)]
         if self.initial_bh_spin < 0.0 {
             self.initial_bh_spin = 0.0;
         } else if self.initial_bh_spin > 1.0 {
             self.initial_bh_spin = 1.0;
         }
-        if !self.m1_msun.is_finite() || self.m1_msun <= 0.0 {
-            return Err(StarError::InvalidInput(format!(
-                "invalid '&binary_controls::m1' = {} (must be > 0)",
-                self.m1_msun
-            )));
-        }
-        if !self.m2_msun.is_finite() || self.m2_msun <= 0.0 {
-            return Err(StarError::InvalidInput(format!(
-                "invalid '&binary_controls::m2' = {} (must be > 0)",
-                self.m2_msun
-            )));
-        }
-        if !self.initial_period_in_days.is_finite() {
-            return Err(StarError::InvalidInput(format!(
-                "invalid '&binary_controls::initial_period_in_days' = {} (must be finite)",
-                self.initial_period_in_days
-            )));
-        }
-        // `binary_evolve.f90:106-118`: `initial_separation_in_Rsuns` is used
-        // whenever `initial_period_in_days <= 0` and must define a positive orbit.
-        if self.initial_period_in_days <= 0.0
-            && (!self.initial_separation_in_rsuns.is_finite()
-                || self.initial_separation_in_rsuns <= 0.0)
-        {
-            return Err(StarError::InvalidInput(format!(
-                "invalid '&binary_controls::initial_separation_in_rsuns' = {} (must be > 0 when initial_period_in_days <= 0)",
-                self.initial_separation_in_rsuns
-            )));
-        }
-        if !self.initial_eccentricity.is_finite()
-            || self.initial_eccentricity < 0.0
-            || self.initial_eccentricity >= 1.0
-        {
-            return Err(StarError::InvalidInput(format!(
-                "invalid '&binary_controls::initial_eccentricity' = {} (must lie in [0, 1))",
-                self.initial_eccentricity
-            )));
-        }
-        if !self.dt_reduction_factor_for_j.is_finite()
-            || self.dt_reduction_factor_for_j <= 0.0
-            || self.dt_reduction_factor_for_j >= 1.0
-        {
-            return Err(StarError::InvalidInput(format!(
-                "invalid '&binary_controls::dt_reduction_factor_for_j' = {} (must lie in (0, 1))",
-                self.dt_reduction_factor_for_j
-            )));
-        }
-        if !self.time_delta_coeff.is_finite() || self.time_delta_coeff <= 0.0 {
-            return Err(StarError::InvalidInput(format!(
-                "invalid '&binary_controls::time_delta_coeff' = {} (must be > 0)",
-                self.time_delta_coeff
-            )));
-        }
-        if !matches!(
-            self.mdot_scheme.trim().to_ascii_lowercase().as_str(),
-            "ritter" | "kolb" | "roche_lobe" | "contact" | "arras"
-        ) {
-            return Err(StarError::InvalidInput(format!(
-                "unrecognized '&binary_controls::mdot_scheme' option '{}'",
-                self.mdot_scheme
-            )));
-        }
-        if !matches!(
-            self.solver_type.trim().to_ascii_lowercase().as_str(),
-            "cubic" | "bisect" | "both"
-        ) {
-            return Err(StarError::InvalidInput(format!(
-                "unrecognized '&binary_controls::solver_type' option '{}'",
-                self.solver_type
-            )));
-        }
-        crate::system::tides::validate_sync_type(&self.sync_type_1)?;
-        crate::system::tides::validate_sync_type(&self.sync_type_2)?;
-        crate::system::tides::validate_sync_mode(&self.sync_mode_1)?;
-        crate::system::tides::validate_sync_mode(&self.sync_mode_2)?;
-        crate::system::tides::validate_circ_type(&self.circ_type_1)?;
-        crate::system::tides::validate_circ_type(&self.circ_type_2)?;
-        Ok(())
     }
 
     fn apply_binary_job(
         &mut self,
         bjob: &SectionControls,
     ) -> Result<(), StarError> {
-        use spyres_schema::ControlValue;
-
         // `binary/defaults/binary_job.defaults:55-56`, `binary_job_controls.inc:8`:
         // `inlist_names` is `dimension(2)` with 1-based Fortran subscripts;
         // preserve sparse assignments such as `inlist_names(2) = '...'`.
@@ -273,8 +190,29 @@ impl BinaryInlistControls {
                 "change_initial_model_twins_flag",
             ),
             (&mut self.new_model_twins_flag, "new_model_twins_flag"),
+            (
+                &mut self.show_binary_log_description_at_start,
+                "show_binary_log_description_at_start",
+            ),
+            (&mut self.warn_binary_extra, "warn_binary_extra"),
+            (&mut self.relax_primary_to_th_eq, "relax_primary_to_th_eq"),
+            (
+                &mut self.no_history_during_relax_primary_to_th_eq,
+                "no_history_during_relax_primary_to_th_eq",
+            ),
+            (
+                &mut self.reset_age_for_relax_primary_to_th_eq,
+                "reset_age_for_relax_primary_to_th_eq",
+            ),
+            (&mut self.pgbinary_flag, "pgbinary_flag"),
         ] {
             bjob.try_bool_into("binary_job", dst, key)?;
+        }
+        if let Some(v) = bjob.try_get_i64(
+            "binary_job",
+            "max_steps_for_relax_primary_to_th_eq",
+        )? {
+            self.max_steps_for_relax_primary_to_th_eq = v;
         }
         for (dst, key) in [
             (&mut self.new_m1, "new_m1"),
@@ -282,6 +220,18 @@ impl BinaryInlistControls {
             (&mut self.new_separation, "new_separation"),
             (&mut self.new_period, "new_period"),
             (&mut self.new_eccentricity, "new_eccentricity"),
+            (
+                &mut self.log_lnuc_div_l_for_relax_primary_to_th_eq,
+                "log_lnuc_div_l_for_relax_primary_to_th_eq",
+            ),
+            (
+                &mut self.min_age_for_relax_primary_to_th_eq,
+                "min_age_for_relax_primary_to_th_eq",
+            ),
+            (
+                &mut self.tsync_for_relax_primary_to_th_eq,
+                "tsync_for_relax_primary_to_th_eq",
+            ),
         ] {
             bjob.try_f64_into("binary_job", dst, key)?;
         }
@@ -303,22 +253,31 @@ impl BinaryInlistControls {
         )? {
             self.num_tries_for_increase_change_factor = v;
         }
+        // `binary/private/binary_ctrls_io.f90:332-541` stores these without
+        // checks. A nonpositive `anomaly_steps` gives zero-length phase
+        // arrays (`binary/private/binary_evolve.f90:48-51`) and a
+        // nonpositive `history_interval` writes no history
+        // (`binary/private/run_binary_support.f90:665-669`); both are kept
+        // as 0 here.
         if let Some(v) = s.try_get_i64("binary_controls", "anomaly_steps")? {
-            if v < 2 {
-                return Err(StarError::InvalidInput(format!(
-                    "invalid '&binary_controls::anomaly_steps' = {v} (must be >= 2)"
-                )));
-            }
-            self.anomaly_steps = v as usize;
+            self.anomaly_steps = usize::try_from(v).unwrap_or(0);
         }
-        s.try_usize_into(
-            "binary_controls",
-            &mut self.history_interval,
-            "history_interval",
-            0,
-        )?;
+        if let Some(v) = s.try_get_i64("binary_controls", "history_interval")?
+        {
+            self.history_interval = usize::try_from(v).unwrap_or(0);
+        }
         if let Some(v) = s.try_get_i64("binary_controls", "photo_interval")? {
             self.photo_interval = v;
+        }
+        if let Some(v) =
+            s.try_get_i64("binary_controls", "terminal_interval")?
+        {
+            self.terminal_interval = v;
+        }
+        if let Some(v) =
+            s.try_get_i64("binary_controls", "write_header_frequency")?
+        {
+            self.write_header_frequency = v;
         }
         s.try_usize_into(
             "binary_controls",
@@ -338,6 +297,13 @@ impl BinaryInlistControls {
             (&mut self.sync_mode_2, "sync_mode_2"),
             (&mut self.circ_type_1, "circ_type_1"),
             (&mut self.circ_type_2, "circ_type_2"),
+            (&mut self.history_dbl_format, "history_dbl_format"),
+            (&mut self.history_int_format, "history_int_format"),
+            (&mut self.history_txt_format, "history_txt_format"),
+            (
+                &mut self.extra_binary_terminal_output_file,
+                "extra_binary_terminal_output_file",
+            ),
         ] {
             if let Some(v) = s.try_get_str("binary_controls", key)? {
                 *dst = v.trim().to_string();
@@ -434,6 +400,32 @@ impl BinaryInlistControls {
             (
                 &mut self.use_other_accreted_material_j,
                 "use_other_accreted_material_j",
+            ),
+            (&mut self.use_other_tsync, "use_other_tsync"),
+            (
+                &mut self.use_other_sync_spin_to_orbit,
+                "use_other_sync_spin_to_orbit",
+            ),
+            (
+                &mut self.use_other_binary_wind_transfer,
+                "use_other_binary_wind_transfer",
+            ),
+            (&mut self.use_other_edot_tidal, "use_other_edot_tidal"),
+            (&mut self.use_other_edot_enhance, "use_other_edot_enhance"),
+            (&mut self.use_other_extra_edot, "use_other_extra_edot"),
+            (&mut self.use_other_ce_init, "use_other_ce_init"),
+            (&mut self.use_other_ce_rlo_mdot, "use_other_ce_rlo_mdot"),
+            (
+                &mut self.use_other_ce_binary_evolve_step,
+                "use_other_ce_binary_evolve_step",
+            ),
+            (
+                &mut self.use_other_ce_binary_finish_step,
+                "use_other_ce_binary_finish_step",
+            ),
+            (
+                &mut self.ce_terminate_when_core_overflows,
+                "ce_terminate_when_core_overflows",
             ),
         ] {
             s.try_bool_into("binary_controls", dst, key)?;
@@ -562,9 +554,116 @@ impl BinaryInlistControls {
                 "std_distance_for_irradiation",
             ),
             (&mut self.max_f_irr, "max_f_irr"),
+            (&mut self.ce_alpha, "ce_alpha"),
+            (&mut self.ce_alpha_th, "ce_alpha_th"),
+            (&mut self.ce_alpha_core, "ce_alpha_core"),
+            (&mut self.ce_mass_loss_rate_high, "ce_mass_loss_rate_high"),
+            (&mut self.ce_mass_loss_rate_low, "ce_mass_loss_rate_low"),
+            (
+                &mut self.ce_rel_rlo_for_detachment,
+                "ce_rel_rlo_for_detachment",
+            ),
+            (
+                &mut self.ce_years_detached_to_terminate,
+                "ce_years_detached_to_terminate",
+            ),
+            (&mut self.ce_xa_diff_to_terminate, "ce_xa_diff_to_terminate"),
+            (&mut self.ce_min_period_in_minutes, "ce_min_period_in_minutes"),
+            (
+                &mut self.ce_energy_factor_hii_tohi,
+                "ce_energy_factor_hii_tohi",
+            ),
+            (
+                &mut self.ce_energy_factor_heii_tohei,
+                "ce_energy_factor_heii_tohei",
+            ),
+            (
+                &mut self.ce_energy_factor_heiii_toheii,
+                "ce_energy_factor_heiii_toheii",
+            ),
+            (&mut self.ce_energy_factor_h2, "ce_energy_factor_h2"),
+            (&mut self.ce_fixed_lambda, "ce_fixed_lambda"),
         ] {
             s.try_f64_into("binary_controls", dst, key)?;
         }
+        apply_x_ctrl_array(s, "x_ctrl", &mut self.x_ctrl, |v| match v {
+            ControlValue::Float(f) => Some(*f),
+            ControlValue::Integer(i) => Some(*i as f64),
+            _ => None,
+        })?;
+        apply_x_ctrl_array(
+            s,
+            "x_integer_ctrl",
+            &mut self.x_integer_ctrl,
+            |v| match v {
+                ControlValue::Integer(i) => Some(*i),
+                _ => None,
+            },
+        )?;
+        apply_x_ctrl_array(
+            s,
+            "x_logical_ctrl",
+            &mut self.x_logical_ctrl,
+            |v| match v {
+                ControlValue::Logical(b) => Some(*b),
+                _ => None,
+            },
+        )?;
+        apply_x_ctrl_array(
+            s,
+            "x_character_ctrl",
+            &mut self.x_character_ctrl,
+            |v| match v {
+                ControlValue::String(t) => Some(t.clone()),
+                _ => None,
+            },
+        )?;
         Ok(())
     }
+}
+
+/// Stores the subscripted `&binary_controls` assignments `key(i) = value`
+/// into `dst[i - 1]` (`x_ctrl`, `x_integer_ctrl`, `x_logical_ctrl`,
+/// `x_character_ctrl` of size `binary_num_x_ctrls`,
+/// `binary/public/binary_controls.inc:185-188`), in inlist order.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] for an unsubscripted assignment, a subscript
+/// outside `1..=dst.len()`, or a value of the wrong type.
+fn apply_x_ctrl_array<T>(
+    s: &spyres_star::SectionControls,
+    key: &str,
+    dst: &mut [T],
+    extract: impl Fn(&ControlValue) -> Option<T>,
+) -> Result<(), StarError> {
+    if s.scalars.contains_key(key) {
+        return Err(StarError::InvalidInput(format!(
+            "missing 1-based subscript '(1..={})' for array control \
+             '&binary_controls::{key}'",
+            dst.len()
+        )));
+    }
+    let Some(list) = s.indexed.get(key) else {
+        return Ok(());
+    };
+    for (sub, val) in list {
+        let idx = sub.trim().parse::<usize>().map_err(|_| {
+            StarError::InvalidInput(format!(
+                "invalid subscript '({sub})' for '&binary_controls::{key}'"
+            ))
+        })?;
+        if idx == 0 || idx > dst.len() {
+            return Err(StarError::InvalidInput(format!(
+                "subscript '({idx})' out of 1-based bounds (1..={}) for \
+                 '&binary_controls::{key}'",
+                dst.len()
+            )));
+        }
+        dst[idx - 1] = extract(val).ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "wrong value type {val:?} for '&binary_controls::{key}({idx})'"
+            ))
+        })?;
+    }
+    Ok(())
 }

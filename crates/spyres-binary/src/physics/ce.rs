@@ -11,7 +11,8 @@ use spyres_star::{
 };
 
 use crate::physics::orbit::eval_rlobe;
-use crate::step::extras::BinaryExtrasAction;
+use crate::inlist::controls::BinaryInlistControls;
+use crate::step::extras::{BinaryExtras, BinaryExtrasAction};
 use crate::system::jdot::star_photosphere_radius_cm;
 use crate::system::system::{BinaryCompanion, BinarySystem};
 
@@ -218,6 +219,9 @@ pub fn ce_init(
         ce.ce_num2 += 1;
     }
 
+    // `binary/private/binary_ce.f90:79`: `b% keep_donor_fixed` is the
+    // `&binary_controls` value the donor switch reads.
+    sys.controls.keep_donor_fixed = true;
     ce.keep_donor_fixed = true;
     ce.ce_init = true;
 
@@ -551,6 +555,7 @@ pub fn ce_binary_finish_step(
                 acc.aux.step_hist.timestep_hold = acc.model_number;
             }
         }
+        sys.controls.keep_donor_fixed = false;
         ce.keep_donor_fixed = false;
     }
 
@@ -594,6 +599,104 @@ pub fn ce_binary_finish_step(
     }
 
     Ok(BinaryExtrasAction::KeepGoing)
+}
+
+impl From<&BinaryInlistControls> for BinaryCeControls {
+    fn from(c: &BinaryInlistControls) -> Self {
+        Self {
+            ce_alpha: c.ce_alpha,
+            ce_alpha_th: c.ce_alpha_th,
+            ce_alpha_core: c.ce_alpha_core,
+            ce_mass_loss_rate_high: c.ce_mass_loss_rate_high,
+            ce_mass_loss_rate_low: c.ce_mass_loss_rate_low,
+            ce_rel_rlo_for_detachment: c.ce_rel_rlo_for_detachment,
+            ce_years_detached_to_terminate: c.ce_years_detached_to_terminate,
+            ce_xa_diff_to_terminate: c.ce_xa_diff_to_terminate,
+            ce_terminate_when_core_overflows: c
+                .ce_terminate_when_core_overflows,
+            ce_min_period_in_minutes: c.ce_min_period_in_minutes,
+            ce_energy_factor_hii_to_hi: c.ce_energy_factor_hii_tohi,
+            ce_energy_factor_heii_to_hei: c.ce_energy_factor_heii_tohei,
+            ce_energy_factor_heiii_to_heii: c.ce_energy_factor_heiii_toheii,
+            ce_energy_factor_h2: c.ce_energy_factor_h2,
+            ce_fixed_lambda: c.ce_fixed_lambda,
+            use_other_ce_init: c.use_other_ce_init,
+            use_other_ce_rlo_mdot: c.use_other_ce_rlo_mdot,
+            use_other_ce_binary_evolve_step: c.use_other_ce_binary_evolve_step,
+            use_other_ce_binary_finish_step: c.use_other_ce_binary_finish_step,
+        }
+    }
+}
+
+impl BinarySystem {
+    /// `CE_init` on this binary's state `self.ce`
+    /// (`binary/private/binary_ce.f90:35-198`).
+    ///
+    /// # Errors
+    /// Propagates [`ce_init`] errors.
+    pub(crate) fn run_ce_init(
+        &mut self,
+        restart: bool,
+        extras: &mut dyn BinaryExtras,
+    ) -> Result<(), StarError> {
+        let ctrl = BinaryCeControls::from(&self.controls);
+        let mut ce = std::mem::take(&mut self.ce);
+        let r = ce_init(self, &ctrl, &mut ce, restart, extras.ce_other_hooks());
+        self.ce = ce;
+        r
+    }
+
+    /// `CE_rlo_mdot` (`binary/private/binary_ce.f90:200-227`).
+    ///
+    /// # Errors
+    /// Propagates [`ce_rlo_mdot`] errors.
+    pub(crate) fn ce_rlo_mdot(
+        &mut self,
+        extras: &mut dyn BinaryExtras,
+    ) -> Result<f64, StarError> {
+        let ctrl = BinaryCeControls::from(&self.controls);
+        ce_rlo_mdot(self, &ctrl, extras.ce_other_hooks())
+    }
+
+    /// `CE_binary_evolve_step` (`binary/private/binary_ce.f90:229-328`).
+    ///
+    /// # Errors
+    /// Propagates [`ce_binary_evolve_step`] errors.
+    pub(crate) fn ce_evolve_step(
+        &mut self,
+        extras: &mut dyn BinaryExtras,
+    ) -> Result<BinaryExtrasAction, StarError> {
+        let ctrl = BinaryCeControls::from(&self.controls);
+        let mut ce = std::mem::take(&mut self.ce);
+        let r = ce_binary_evolve_step(
+            self,
+            &ctrl,
+            &mut ce,
+            extras.ce_other_hooks(),
+        );
+        self.ce = ce;
+        r
+    }
+
+    /// `CE_binary_finish_step` (`binary/private/binary_ce.f90:330-408`).
+    ///
+    /// # Errors
+    /// Propagates [`ce_binary_finish_step`] errors.
+    pub(crate) fn ce_finish_step(
+        &mut self,
+        extras: &mut dyn BinaryExtras,
+    ) -> Result<BinaryExtrasAction, StarError> {
+        let ctrl = BinaryCeControls::from(&self.controls);
+        let mut ce = std::mem::take(&mut self.ce);
+        let r = ce_binary_finish_step(
+            self,
+            &ctrl,
+            &mut ce,
+            extras.ce_other_hooks(),
+        );
+        self.ce = ce;
+        r
+    }
 }
 
 #[cfg(test)]

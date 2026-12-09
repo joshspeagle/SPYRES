@@ -1319,7 +1319,8 @@ fn verify_mdot_stateful(
         let rl_d = sys.rl[0];
         let m_a = sys.accretor_mass_g();
         let md_out = if is_contact {
-            assert!(
+            // `binary/private/binary_mdot.f90:646-651`: no explicit rate.
+            assert_eq!(
                 eval_scheme_explicit_mdot_with_steps(
                     &scheme,
                     &sys.donor,
@@ -1329,8 +1330,9 @@ fn verify_mdot_stateful(
                     sys.eccentricity,
                     sys.controls.anomaly_steps,
                 )
-                .is_err(),
-                "loud_controls requires explicit contact scheme error"
+                .expect("explicit contact rate")
+                .to_bits(),
+                0.0_f64.to_bits()
             );
             0.0
         } else {
@@ -1528,6 +1530,13 @@ fn verify_wind_tides_edot_jdot(
         .expect("wind_xfer");
         tsv.check_f64("wind_xfer", &cid, "xf_1", acct.wind_xfer_fraction[0]);
         tsv.check_f64("wind_xfer", &cid, "xf_2", acct.wind_xfer_fraction[1]);
+        // The same rows through `binary_eval_wind_xfer_fractions`
+        // (`binary/public/binary_lib.f90`, `binary_wind.f90:31-77`).
+        let xf = sys
+            .eval_wind_xfer_fractions(&mut spyres_binary::DefaultBinaryExtras)
+            .expect("eval_wind_xfer_fractions");
+        assert_eq!(xf[0].to_bits(), acct.wind_xfer_fraction[0].to_bits());
+        assert_eq!(xf[1].to_bits(), acct.wind_xfer_fraction[1].to_bits());
     }
 
     // tides_torque

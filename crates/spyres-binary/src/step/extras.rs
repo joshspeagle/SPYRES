@@ -113,6 +113,19 @@ pub trait BinaryExtras {
         Vec::new()
     }
 
+    /// `(name, value)` items appended to the `binary_history.data` header
+    /// (`how_many_extra_binary_history_header_items` /
+    /// `data_for_extra_binary_history_header_items`,
+    /// `binary/private/binary_history.f90:264-289`). The default is the null
+    /// pair, which adds none
+    /// (`binary/other/mod_other_binary_extras.f90`).
+    fn extra_binary_history_header_items(
+        &self,
+        _bin: &BinarySystem,
+    ) -> Vec<(String, f64)> {
+        Vec::new()
+    }
+
     /// Additional `(name, value)` columns appended to component star `LOGS1` /
     /// `LOGS2` `history.data` (`star_idx` in `1..=2`).
     fn extra_star_history_columns(
@@ -178,6 +191,214 @@ pub trait BinaryExtras {
     ) -> Result<(), StarError> {
         crate::other::binary_jdot::null_other_extra_jdot(bin);
         Ok(())
+    }
+
+    /// Custom explicit mass-transfer rate `other_rlo_mdot`
+    /// (`binary/private/binary_evolve.f90:430-436`,
+    /// `binary/private/binary_mdot.f90:162-168`), returning `mdot`
+    /// ($\mathrm{g\,s^{-1}}$). The default is
+    /// `null_other_rlo_mdot` (`binary/other/mod_other_rlo_mdot.f90:29-43`).
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0` (`retry`).
+    fn other_rlo_mdot(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<f64, StarError> {
+        let mut mdot = 0.0;
+        crate::other::rlo_mdot::null_other_rlo_mdot(bin, &mut mdot);
+        Ok(mdot)
+    }
+
+    /// Custom implicit mass-transfer check `other_check_implicit_rlo`
+    /// (`binary/private/binary_evolve.f90:413-417`), returning the result
+    /// code and `new_mdot` ($\mathrm{g\,s^{-1}}$). The default is
+    /// `null_other_check_implicit_rlo`
+    /// (`binary/other/mod_other_implicit_rlo.f90:32-49`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if the custom check fails.
+    fn other_check_implicit_rlo(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(BinaryExtrasAction, f64), StarError> {
+        let mut new_mdot = 0.0;
+        let (act, msg) = crate::other::implicit_rlo::null_other_check_implicit_rlo(
+            bin,
+            &mut new_mdot,
+        );
+        println!("{msg}");
+        Ok((act, new_mdot))
+    }
+
+    /// Custom implicit objective `other_implicit_function_to_solve`
+    /// (`binary/private/binary_mdot.f90:88-101`). `detached` enters as
+    /// `.false.` (`binary_mdot.f90:57`); the default
+    /// `null_other_implicit_function_to_solve`
+    /// (`binary/other/mod_other_implicit_rlo.f90:51-69`) leaves it unchanged.
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0` (`retry`).
+    fn other_implicit_function_to_solve(
+        &mut self,
+        bin: &mut BinarySystem,
+        function_to_solve: &mut f64,
+        use_sum: &mut bool,
+        detached: &mut bool,
+    ) -> Result<(), StarError> {
+        let mut d = Some(*detached);
+        let msg = crate::other::implicit_rlo::null_other_implicit_function_to_solve(
+            bin,
+            function_to_solve,
+            use_sum,
+            &mut d,
+        );
+        println!("{msg}");
+        if let Some(v) = d {
+            *detached = v;
+        }
+        Ok(())
+    }
+
+    /// Custom replacement of `adjust_mdots`, `other_adjust_mdots`
+    /// (`binary/private/binary_mdot.f90:504-511`). It sets the stars'
+    /// `mstar_dot` and the accounting in `bin.last_mdot` and
+    /// `bin.fixed_xfer_fraction`. The default is `null_other_adjust_mdots`
+    /// (`binary/other/mod_other_adjust_mdots.f90:29-58`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when the hook fails (upstream `stop`), and from
+    /// the default when a point-mass companion is present: upstream then
+    /// writes `b% s_accretor% mstar_dot` through a pointer that has no
+    /// star (`mod_other_adjust_mdots.f90:51-52`), which is undefined.
+    fn other_adjust_mdots(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(), StarError> {
+        if bin.point_mass_i != 0 {
+            return Err(StarError::InvalidInput(String::from(
+                "null_other_adjust_mdots writes b% s_accretor% mstar_dot \
+                 with a point-mass companion \
+                 (binary/other/mod_other_adjust_mdots.f90:51-52), an \
+                 undefined write upstream",
+            )));
+        }
+        let mut fixed = bin.fixed_xfer_fraction;
+        crate::other::adjust_mdots::null_other_adjust_mdots(bin, &mut fixed);
+        bin.fixed_xfer_fraction = fixed;
+        bin.last_mdot.fixed_xfer_fraction = fixed;
+        Ok(())
+    }
+
+    /// Custom Eddington rate `other_mdot_edd`
+    /// (`binary/private/binary_mdot.f90:516-520`), returning
+    /// `(mdot_edd, mdot_edd_eta)`. The default is `null_other_mdot_edd`
+    /// (`binary/other/mod_other_mdot_edd.f90`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] if the custom rate fails.
+    fn other_mdot_edd(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(f64, f64), StarError> {
+        let (mut edd, mut eta) = (0.0, 0.0);
+        crate::other::mdot_edd::null_other_mdot_edd(bin, &mut edd, &mut eta);
+        Ok((edd, eta))
+    }
+
+    /// Custom accreted specific angular momentum
+    /// `other_accreted_material_j` (`binary/private/binary_mdot.f90:563-567`),
+    /// returning `(accretion_mode, acc_am_div_kep_am, accreted_material_j)`,
+    /// where `accreted_material_j` is `None` when the hook leaves
+    /// `s_accretor% accreted_material_j` unchanged. The default
+    /// `null_other_accreted_material_j`
+    /// (`binary/other/mod_other_accreted_material_j.f90:29-44`) sets only the
+    /// first two.
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0`.
+    fn other_accreted_material_j(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(i64, f64, Option<f64>), StarError> {
+        let (mut mode, mut ratio) = (0_i32, 0.0);
+        crate::other::accreted_material_j::null_other_accreted_material_j(
+            bin, &mut mode, &mut ratio,
+        );
+        Ok((i64::from(mode), ratio, None))
+    }
+
+    /// Custom wind transfer fraction `other_binary_wind_transfer` for star
+    /// `s_i` (`binary/private/binary_wind.f90:47-52, 66-71`), returning
+    /// `wind_xfer_fraction(s_i)`. The default is
+    /// `null_other_binary_wind_transfer`
+    /// (`binary/other/mod_other_binary_wind_transfer.f90:30-40`).
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0`.
+    fn other_binary_wind_transfer(
+        &mut self,
+        bin: &mut BinarySystem,
+        s_i: usize,
+    ) -> Result<f64, StarError> {
+        crate::other::binary_wind_transfer::null_other_binary_wind_transfer(
+            bin, s_i,
+        )?;
+        Ok(bin.last_mdot.wind_xfer_fraction[s_i - 1])
+    }
+
+    /// Custom tidal circularisation rate `other_edot_tidal`
+    /// (`binary/private/binary_edot.f90:44-48`), returning `edot_tidal`
+    /// ($\mathrm{s}^{-1}$). The default is `null_other_edot_tidal`.
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0`.
+    fn other_edot_tidal(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<f64, StarError> {
+        crate::other::binary_edot::null_other_edot_tidal(bin);
+        Ok(bin.last_edot.edot_tidal)
+    }
+
+    /// Custom eccentricity enhancement `other_edot_enhance`
+    /// (`binary/private/binary_edot.f90:64-68`). The default is
+    /// `null_other_edot_enhance`.
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0`.
+    fn other_edot_enhance(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<f64, StarError> {
+        crate::other::binary_edot::null_other_edot_enhance(bin);
+        Ok(bin.last_edot.edot_enhance)
+    }
+
+    /// Custom extra eccentricity rate `other_extra_edot`
+    /// (`binary/private/binary_edot.f90:82-88`). The default is
+    /// `null_other_extra_edot`.
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0`.
+    fn other_extra_edot(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<f64, StarError> {
+        crate::other::binary_edot::null_other_extra_edot(bin);
+        Ok(bin.last_edot.extra_edot)
+    }
+
+    /// The `other_CE_*` hooks used when `use_other_CE_init`,
+    /// `use_other_CE_rlo_mdot`, `use_other_CE_binary_evolve_step` or
+    /// `use_other_CE_binary_finish_step` is set
+    /// (`binary/private/binary_ce.f90:59-62, 211-214, 238-241, 338-341`).
+    /// `None` uses the null routines of
+    /// `binary/other/mod_other_binary_ce.f90`.
+    fn ce_other_hooks(
+        &mut self,
+    ) -> Option<&mut dyn crate::physics::ce::BinaryCeOtherHooks> {
+        None
     }
 
     /// Custom tidal-deformation blending switch (`other_tidal_deformation_switch_function`,
