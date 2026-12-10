@@ -208,3 +208,155 @@ def test_trace_main_compare_propagates_nstars_env(
     )
     assert rc == 0
     assert seen_env == {"NSTARS": "2", "STEPS": "2"}
+
+
+_CALL = "CALL 1 1 0000000000000000 0000000000000000 0000000000000000 1 1\n"
+
+
+def test_first_recorded_stage_is_the_first_run_section_with_records(
+    tmp_path: pathlib.Path,
+) -> None:
+    second = _dump(tmp_path, "# stage: all\n")
+    second.write_text(
+        "# stage: all\nRUN\nRUN\n" + _CALL + "DONE\n", encoding="utf-8"
+    )
+    assert cli_trace._first_recorded_stage(second) == 2
+    empty = tmp_path / "empty.stepdump"
+    empty.write_text("# stage: all\nRUN\n", encoding="utf-8")
+    assert cli_trace._first_recorded_stage(empty) == 1
+
+
+@pytest.mark.parametrize(
+    ("sections", "dumped_stage"),
+    [("RUN\n" + _CALL, 1), ("RUN\nRUN\n" + _CALL, 2)],
+)
+def test_start_of_run_window_caps_only_the_dumped_stage_of_two_stage_case(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sections: str,
+    dumped_stage: int,
+) -> None:
+    """A two-stage case: earlier stages run to their end (#608).
+
+    The fake run applies ``max_steps`` to every stage, as the runner does,
+    and stops a stage after the window only when it is the selected one.
+    Stage 1 ends on its own after 10 models; the window is 3 models.
+    """
+    case_dir = tmp_path / "two_stage"
+    case_dir.mkdir()
+    (case_dir / "inlist").write_text("&star_job\n/\n", encoding="utf-8")
+    dump = tmp_path / "ref.stepdump"
+    dump.write_text(
+        "# steps_per_star: 3\n# expected_stars: 1\n"
+        "# first_model: first of the run\n# stage: all\n" + sections + "DONE\n",
+        encoding="utf-8",
+    )
+    stage_lengths = (10, 10)
+    steps_run: list[int] = []
+    seen: dict[str, object] = {}
+
+    def fake_run(
+        suite: str,
+        resolved_case: pathlib.Path,
+        out_target: pathlib.Path,
+        **kwargs: object,
+    ) -> _verdict_types.TraceRunOutcome:
+        cap = kwargs.get("max_steps")
+        selected = int(os.environ.get("SPYRES_STEPDUMP_STAGE", "0"))
+        seen["max_steps"] = cap
+        seen["stage"] = selected
+        for number, length in enumerate(stage_lengths, start=1):
+            run = length if cap is None else min(length, int(str(cap)))
+            if number == selected:
+                run = min(run, 3)
+            steps_run.append(run)
+            if number == selected:
+                break
+        (out_target / "spyres.stepdump").write_text(
+            "# steps_per_star: 3\n" + sections + "DONE\n", encoding="utf-8"
+        )
+        return _verdict_types.TraceRunOutcome(
+            suite=suite,
+            case=resolved_case.name,
+            status="ok",
+            termination_code="StepdumpWindowDone",
+            steps=sum(steps_run),
+            retries=0,
+            wall_time_sec=0.01,
+            peak_rss_gb=0.1,
+            history_path=None,
+            numerics_mode="strict",
+        )
+
+    monkeypatch.setattr(harness_runner, "run_traced_case", fake_run)
+    monkeypatch.delenv("SPYRES_STEPDUMP_STAGE", raising=False)
+    rc = cli_trace.trace_main(
+        [
+            "star",
+            str(case_dir),
+            "--out",
+            str(tmp_path / "out"),
+            "--compare",
+            str(dump),
+        ]
+    )
+    assert rc == 0
+    assert seen == {"max_steps": None, "stage": dumped_stage}
+    expected = [stage_lengths[0]] * (dumped_stage - 1) + [3]
+    assert steps_run == expected
+
+
+def test_start_of_run_window_of_binary_case_keeps_the_window_cap(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Binary runners mark no stages, so the window length bounds the run."""
+    case_dir = tmp_path / "one_stage_binary"
+    case_dir.mkdir()
+    (case_dir / "inlist").write_text("&binary_job\n/\n", encoding="utf-8")
+    dump = tmp_path / "ref.stepdump"
+    dump.write_text(
+        "# steps_per_star: 3\n# expected_stars: 1\n# stage: all\nRUN\n"
+        + _CALL
+        + "DONE\n",
+        encoding="utf-8",
+    )
+    seen: dict[str, object] = {}
+
+    def fake_run(
+        suite: str,
+        resolved_case: pathlib.Path,
+        out_target: pathlib.Path,
+        **kwargs: object,
+    ) -> _verdict_types.TraceRunOutcome:
+        seen["max_steps"] = kwargs.get("max_steps")
+        seen["stage"] = os.environ.get("SPYRES_STEPDUMP_STAGE")
+        (out_target / "spyres.stepdump").write_text(
+            "# steps_per_star: 3\nRUN\n" + _CALL + "DONE\n", encoding="utf-8"
+        )
+        return _verdict_types.TraceRunOutcome(
+            suite=suite,
+            case=resolved_case.name,
+            status="ok",
+            termination_code="MaxStepsCap",
+            steps=3,
+            retries=0,
+            wall_time_sec=0.01,
+            peak_rss_gb=0.1,
+            history_path=None,
+            numerics_mode="strict",
+        )
+
+    monkeypatch.setattr(harness_runner, "run_traced_case", fake_run)
+    monkeypatch.delenv("SPYRES_STEPDUMP_STAGE", raising=False)
+    rc = cli_trace.trace_main(
+        [
+            "binary",
+            str(case_dir),
+            "--out",
+            str(tmp_path / "out"),
+            "--compare",
+            str(dump),
+        ]
+    )
+    assert rc == 0
+    assert seen == {"max_steps": 3, "stage": None}

@@ -149,7 +149,9 @@ def _build_trace_parser() -> argparse.ArgumentParser:
             "that reaches the solver (1-based; one MESA process per ./rn "
             "stage). Earlier stages run without dumping and the run stops "
             "after the window. Default: the stage recorded in the MESA "
-            "dump's header, else every stage."
+            "dump's header; for a star window at the start of the run "
+            "without one, the first stage whose dump section holds "
+            "records; else every stage."
         ),
     )
     parser.add_argument(
@@ -369,6 +371,28 @@ def _dump_max_star_id(mesa_dump: pathlib.Path) -> int:
     return max_star
 
 
+def _first_recorded_stage(mesa_dump: pathlib.Path) -> int:
+    """Return the 1-based ``RUN`` section of the dump's first records.
+
+    Each ``./rn`` stage that reaches the solver is one MESA process, and
+    each process writes a ``RUN`` record when it opens the dump. Without a
+    ``# stage:`` header the window lies in the first section that holds
+    records; a dump with no records gives stage 1.
+    """
+    stage = 0
+    with mesa_dump.open(encoding="utf-8") as fh:
+        for line in fh:
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            parts = stripped.split(maxsplit=2)
+            if parts[0] == "RUN":
+                stage += 1
+            elif parts[0] in _RECORD_TAGS and len(parts) >= 2:
+                return max(stage, 1)
+    return 1
+
+
 def _stepdump_expected_stars(
     mesa_dump: pathlib.Path,
     suite: str = "",
@@ -470,17 +494,24 @@ def trace_main(argv: list[str] | None = None) -> int:
         stage, occurrence = _stepdump_selectors(
             mesa_dump, ns.stage, ns.occurrence
         )
+        if first is None and stage is None:
+            if ns.suite == "star":
+                # A window at the start of the run lies in the first stage
+                # whose MESA process wrote records. Selecting that stage
+                # stops the run after its window while the earlier stages
+                # run to their own end; a cap of the window length would
+                # apply to every stage and start the later ones from
+                # unrepresentative models.
+                stage = _first_recorded_stage(mesa_dump)
+            elif ns.max_steps is None:
+                # The binary and astero runners mark no stage boundaries and
+                # do not stop after a window, so the cap bounds the run.
+                ns.max_steps = steps
         os.environ["SPYRES_STEPDUMP_OCCURRENCE"] = str(occurrence)
         if stage is None:
             os.environ.pop("SPYRES_STEPDUMP_STAGE", None)
         else:
             os.environ["SPYRES_STEPDUMP_STAGE"] = str(stage)
-        if first is None and stage is None and ns.max_steps is None:
-            # A window at the start of the run needs only its own models; a
-            # later window runs up to the timeout or --max-steps. A selected
-            # stage stops itself after the window, and the earlier stages
-            # must run to their own end, so no cap applies.
-            ns.max_steps = steps
     # Without --extras-factory, run the case with its manifest extras, as the
     # harness does, so a traced run matches the campaign run of the case.
     # Under --case-rss-ceilings its memory ceiling is raised to the
