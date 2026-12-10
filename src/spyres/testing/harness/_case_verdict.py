@@ -9,6 +9,7 @@ import pathlib
 from spyres.data import fetch
 from spyres.testing.compare import (
     artifact_compare,
+    declared_artifacts,
     history_compare,
     history_types,
 )
@@ -323,6 +324,10 @@ def evaluate_case_record(
     precomputed_full_comparison: (
         _hist_types.FullHistoryComparison | None
     ) = None,
+    artifacts_comparison: (
+        declared_artifacts.CaseArtifactsComparison | None
+    ) = None,
+    enforce_artifacts: bool = False,
     preserve_legacy_verdict: str | None = None,
     respect_intervals: bool = True,
 ) -> _verdict_types.CaseHarnessRecord:
@@ -899,6 +904,21 @@ def evaluate_case_record(
             verdict = "fail (undeclared)"
             is_undeclared = True
 
+    if (
+        enforce_artifacts
+        and artifacts_comparison is not None
+        and not artifacts_comparison.ok
+    ):
+        art_err = artifacts_comparison.first_failure_summary()
+        if art_err and art_err not in comp_err:
+            comp_err = "; ".join(
+                filter(None, [comp_err, f"artifact: {art_err}"])
+            )
+        if verdict == "pass" or verdict.startswith("tolerance pass"):
+            verdict = "fail (artifact)"
+            is_undeclared = True
+            is_stale_gap = False
+
     mesa_total_steps, mesa_total_retries = (
         _reference_paths.extract_reference_total_counts(
             spec,
@@ -967,5 +987,6 @@ def evaluate_case_record(
             mesa_stats.iters_rows if mesa_stats is not None else 0
         ),
         full_comparison=full_comp,
+        artifacts_comparison=artifacts_comparison,
         numerics_mode=outcome.numerics_mode,
     )
