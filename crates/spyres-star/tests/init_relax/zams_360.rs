@@ -297,8 +297,28 @@ fn test_zams_360_exact_min_and_out_of_range_masses_clamp_per_upstream() {
         assert_eq!(model.lum, max_entry.lum);
     }
 
-    // Non-positive and non-finite masses fail loudly (`init_model.f90:83-86`, `relax.f90:157`).
-    for &bad_mass in &[0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+    // A non-positive mass is below the first catalog entry, so the load
+    // clamps to it like any other below-minimum mass
+    // (`star/private/init_model.f90:221-228`); the relax to the requested
+    // mass runs afterwards in `do_relax_mass`.
+    for &low_mass in &[0.0, -1.0] {
+        let model = load_zams_model(
+            StarControls {
+                initial_mass: low_mass,
+                initial_z: 0.02,
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("non-positive mass clamps to the first catalog entry");
+        assert_eq!(model.nz, min_entry.nz);
+        assert_eq!(model.controls.initial_mass, min_entry.index_m_msun);
+    }
+
+    // Non-finite masses stop in `is_bad(s% initial_mass)`
+    // (`star/private/init_model.f90:83-86`).
+    for &bad_mass in &[f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         let err = load_zams_model(
             StarControls {
                 initial_mass: bad_mass,
@@ -308,7 +328,7 @@ fn test_zams_360_exact_min_and_out_of_range_masses_clamp_per_upstream() {
             },
             StarJobControls::default(),
         )
-        .expect_err("non-positive or non-finite mass must error");
+        .expect_err("non-finite mass must error");
         assert!(matches!(err, StarError::InvalidInput(_)));
     }
 }

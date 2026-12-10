@@ -81,7 +81,7 @@ fn apply_star_job_or_overshoot_update(
     match key {
         "dt" => model.dt = val.extract::<f64>()?,
         "timestep_hold" => {
-            model.aux.step_hist.timestep_hold = val.extract::<usize>()?;
+            model.aux.step_hist.timestep_hold = val.extract::<i64>()?;
         }
         "max_years_for_timestep" => {
             model.controls.max_years_for_timestep = val.extract::<f64>()?;

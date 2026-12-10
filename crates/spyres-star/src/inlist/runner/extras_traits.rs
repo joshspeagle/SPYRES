@@ -88,6 +88,17 @@ pub trait StarExtras {
     fn extras_finish_step(&mut self, _m: &mut StarModel) -> ExtrasDirective {
         ExtrasDirective::KeepGoing
     }
+    /// `s% finish_relax_step` (`star/private/relax.f90:4123-4126`), called
+    /// after each accepted relax step; any result other than `KeepGoing`
+    /// ends the relax. The default stands for the unassociated pointer
+    /// (`star/private/init.f90:586`).
+    fn finish_relax_step(&mut self, _m: &mut StarModel) -> ExtrasDirective {
+        ExtrasDirective::KeepGoing
+    }
+    /// `s% finished_relax` (`star/private/relax.f90:4149`), called once when
+    /// a relax ends, before the saved controls are restored. The default
+    /// stands for the unassociated pointer (`star/private/init.f90:587`).
+    fn finished_relax(&mut self, _m: &mut StarModel) {}
     /// Invoked once after the evolutionary loop terminates.
     ///
     /// # Errors

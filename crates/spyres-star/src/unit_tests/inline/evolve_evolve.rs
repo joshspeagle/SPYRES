@@ -411,3 +411,19 @@ fn test_781_rotational_mdot_boost_updates_on_iwind() {
         "got {got_iw_boost}, expected {expected_iw_boost}"
     );
 }
+
+#[test]
+fn test_floor_to_i32_matches_cvttsd2si_floor_sequence() {
+    // `evolve.o` `pick_next_timestep+0x89d6`: `cvttsd2si` then minus one
+    // when below the truncation or unordered, in 32-bit wrapping arithmetic.
+    assert_eq!(super::floor_to_i32(2.0), 2);
+    assert_eq!(super::floor_to_i32(2.5), 2);
+    assert_eq!(super::floor_to_i32(-0.5), -1);
+    assert_eq!(super::floor_to_i32(-3.0), -3);
+    // `remaining_years = 1d99` (no `max_age*` set): `INT_MIN`
+    // (`star/private/evolve.f90:2098-2102`).
+    assert_eq!(super::floor_to_i32(1.0e99), i32::MIN);
+    // Below `INT_MIN` the subtraction wraps.
+    assert_eq!(super::floor_to_i32(-1.0e99), i32::MAX);
+    assert_eq!(super::floor_to_i32(f64::NAN), i32::MAX);
+}

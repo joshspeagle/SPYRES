@@ -350,12 +350,11 @@ fn get_xa(
         &mut xa,
     )?;
 
+    // `xa(:) = xa(:)/sum(xa)` with no check on the sum
+    // (`star/private/adjust_xyz.f90:1149`): a zero, negative or NaN sum
+    // leaves NaN, Inf or negative abundances for the `is_bad(xa(i))` and
+    // `xa(i) < 0` check of `get_xa_for_standard_metals` (`:1086-1091`).
     let sum_xa: f64 = xa.iter().sum();
-    if sum_xa <= 0.0 || !sum_xa.is_finite() {
-        return Err(StarError::InvalidInput(format!(
-            "get_xa: invalid total abundance sum {sum_xa}"
-        )));
-    }
     for x in &mut xa {
         *x /= sum_xa;
     }

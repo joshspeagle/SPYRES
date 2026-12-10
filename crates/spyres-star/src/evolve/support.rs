@@ -1033,19 +1033,20 @@ pub fn remesh_star_before_step(
     dt_prev: f64,
 ) -> Result<(usize, usize, Option<PrimaryStateBuffer>), StarError> {
     let mw = &model.controls.mix_wind;
+    // `restore_mesh_on_retry .and. model_number_for_last_retry >
+    // model_number - num_steps_to_hold_mesh_after_retry`
+    // (`star/private/evolve.f90:1971-1972`): with no retry yet the value is
+    // `0`, so the first `num_steps_to_hold_mesh_after_retry` models hold
+    // the mesh too.
     let hold_after_retry = mw.restore_mesh_on_retry
-        && mw.num_steps_to_hold_mesh_after_retry > 0
-        && model.aux.step_hist.model_number_for_last_retry.is_some_and(
-            |m_ret| {
-                (m_ret as isize) + mw.num_steps_to_hold_mesh_after_retry
-                    > (model.model_number as isize)
-            },
-        );
-    let min_remesh_dt = mw.remesh_dt_limit;
-    // `remesh` returns when `s% dt < s% remesh_dt_limit`
-    // (`star/private/adjust_mesh.f90:99`); `remesh_split_merge` has no such
-    // check, but this gate also skips it (issue #778).
-    let dt_remesh_ok = dt_prev <= 0.0 || dt_prev >= min_remesh_dt;
+        && model.aux.step_hist.model_number_for_last_retry
+            > model.model_number as i64
+                - mw.num_steps_to_hold_mesh_after_retry as i64;
+    // `remesh` itself returns when `s% dt < s% remesh_dt_limit`, after
+    // zeroing its conservation diagnostics (`star/private/adjust_mesh.f90:
+    // 78-102`, in `do_adjust_mesh_with`); `remesh_split_merge` has no such
+    // check (#778), so `do_mesh` applies none.
+    let _ = dt_prev;
     let allow_first =
         model.controls.rsp_flag || !model.doing_first_model_of_run;
     let use_split_merge_amr = mw.use_split_merge_amr;
@@ -1071,7 +1072,7 @@ pub fn remesh_star_before_step(
         return Ok((0, 0, None));
     }
     model.aux.need_to_setvars = true;
-    if (!model.controls.rsp_flag || use_split_merge_amr) && dt_remesh_ok {
+    if !model.controls.rsp_flag || use_split_merge_amr {
         let snap = PrimaryStateBuffer::from_model(model);
         let mesh_cfg = MeshFunctionConfig::from_controls(&model.controls);
         // `do_mesh` remeshes (`evolve.f90:1975-1983`); the variables are set

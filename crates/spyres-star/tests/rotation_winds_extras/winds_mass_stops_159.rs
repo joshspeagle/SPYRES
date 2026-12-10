@@ -1145,8 +1145,11 @@ fn test_when_to_stop_rtol_atol_redo_convergence_and_max_age_graded_approach() {
         rep.retries, 0,
         "limit-hitting redo must not consume retries"
     );
+    // Only `prepare_to_retry` sets a hold (`star/private/evolve.f90:
+    // 2268-2273`); the first model of the run leaves the `-111` of
+    // `do_step_part1` (`evolve.f90:370`).
     assert_eq!(
-        m_redo.aux.step_hist.timestep_hold, 0,
+        m_redo.aux.step_hist.timestep_hold, -111,
         "limit-hitting redo must not engage timestep_hold"
     );
     let h1_final =

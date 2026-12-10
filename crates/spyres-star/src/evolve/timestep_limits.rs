@@ -61,11 +61,12 @@ pub(crate) fn timestep_controller_with_extras(
     let skip_hard_limit = if model.controls.ts_stop.never_skip_hard_limits {
         false
     } else {
-        (model.aux.step_hist.timestep_hold > 0
-            && model.aux.step_hist.timestep_hold >= model.model_number)
+        // `skip_hard_limit = (s% timestep_hold >= s% model_number) .or. ...`
+        // (`star/private/timestep.f90:110-112`).
+        (model.aux.step_hist.timestep_hold >= model.model_number as i64)
             || (model.controls.ts_stop.relax_hard_limits_after_retry
                 && model.aux.step_hist.model_number_for_last_retry
-                    == Some(model.model_number))
+                    == model.model_number as i64)
     };
 
     let varcontrol = eval_varcontrol(model)?;
@@ -623,7 +624,7 @@ fn apply_post_limit_caps(
         *dt_next = max_dt;
         *i_limit = tlim::MAX_TIMESTEP;
     }
-    if model.aux.step_hist.timestep_hold > model.model_number
+    if model.aux.step_hist.timestep_hold > model.model_number as i64
         && *dt_next > model.dt
     {
         *dt_next = model.dt;

@@ -186,7 +186,10 @@ pub(crate) fn do_relax_mass(
 
     let c = &mut model.controls;
     c.max_model_number = max_model_number;
-    model.dt_next = model.dt_next.min(starting_dt_next) * 1.0e-1;
+    // `relax.o` `do_relax_mass+0x12ef4`:
+    // `minsd 0x10(%rax)[dt_next], %xmm3[starting_dt_next]`.
+    model.dt_next =
+        spyres_math::f_min_mesa(starting_dt_next, model.dt_next) * 1.0e-1;
     model.controls.initial_mass = new_mass;
     let c = &mut model.controls;
     c.cool_wind_agb_scheme = cool_wind_agb_scheme;
@@ -412,7 +415,9 @@ pub(crate) fn do_relax_z(
     maxq: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    if !(0.0..=1.0).contains(&new_z) {
+    // A NaN `new_Z` passes `new_Z < 0 .or. new_Z > 1`
+    // (`star/private/relax.f90:3553`).
+    if new_z < 0.0 || new_z > 1.0 {
         return Err(StarError::InvalidInput(format!(
             "invalid new_Z {new_z} (star/private/relax.f90:3554-3558)"
         )));
@@ -423,7 +428,10 @@ pub(crate) fn do_relax_z(
         return Ok(());
     }
     let tap = crate::io::phase_tap::RelaxScope::enter("z", model);
-    if new_z.max(z) > 1.0e-6 && (new_z - z).abs() <= 1.0e-3 * new_z {
+    // `relax.o` `do_relax_z+0xa7ed`: `maxsd %xmm2[z], %xmm5[new_Z]`.
+    if spyres_math::f_max_mesa(new_z, z) > 1.0e-6
+        && (new_z - z).abs() <= 1.0e-3 * new_z
+    {
         let res = set_z(model, new_z, 0, nz - 1);
         if res.is_ok() {
             tap.exit(model);
@@ -434,7 +442,8 @@ pub(crate) fn do_relax_z(
     model.controls.max_model_number = None;
     model.controls.initial_z = z;
     let mut hooks = RelaxZ {
-        lnz_target: spyres_math::log(MIN_Z.max(new_z)),
+        // `relax.o` `do_relax_z+0xabba`: `maxsd .LC29[min_z], %xmm0[new_Z]`.
+        lnz_target: spyres_math::log(spyres_math::f_max_mesa(new_z, MIN_Z)),
         new_z,
         dlnz: dlnz.abs(),
         minq,
@@ -548,7 +557,7 @@ pub(crate) fn do_relax_y(
     if (new_y - y).abs() <= 1.0e-6 * new_y {
         return Ok(());
     }
-    if !(0.0..=1.0).contains(&new_y) {
+    if new_y < 0.0 || new_y > 1.0 {
         return Err(StarError::InvalidInput(format!(
             "invalid new_Y {new_y} (star/private/relax.f90:3736-3740)"
         )));
@@ -717,8 +726,9 @@ pub(crate) fn do1_relax_r_center(
         let rho = model.rho[k];
         let dr3 = dm / (rho * FOUR_THIRDS_PI);
         let ln_r = spyres_math::log(rp13 + dr3) * ONE_THIRD;
+        // Only `xh(i_lnR,k)` changes; `r` follows at the next `set_vars`
+        // (`star/private/relax.f90:2633`).
         model.ln_r[k] = ln_r;
-        model.r[k] = spyres_math::exp(ln_r);
         model.store_cell_lnr_in_xh(k)?;
         rp13 += dr3;
     }
@@ -734,6 +744,11 @@ pub(crate) fn do1_relax_l_center(
 ) -> Result<(), StarError> {
     let l_center_prev = model.l_center;
     model.l_center = new_l_center;
+    // `if (i_lum == 0) return` (`star/private/relax.f90:2882-2883`): only
+    // RSP has no `i_lum` (`alloc.f90:2317-2321`).
+    if model.controls.rsp_flag {
+        return Ok(());
+    }
     let d_l = new_l_center - l_center_prev;
     for k in 0..model.nz {
         model.lum[k] += d_l;
@@ -791,12 +806,14 @@ impl RelaxHooks for RelaxCore {
         let current_core_mass = model.m_center / M_SUN;
         if (new_core_mass - current_core_mass).abs() <= 1.0e-12 * new_core_mass
         {
-            do1_relax_core(
+            // A failed `do1_relax_core` is only reported; the relax still
+            // ends `finished_okay` (`star/private/relax.f90:2112-2119`).
+            let _ = do1_relax_core(
                 model,
                 new_core_mass,
                 self.core_avg_rho,
                 self.core_avg_eps,
-            )?;
+            );
             return Ok(finished());
         }
 
@@ -834,11 +851,16 @@ impl RelaxHooks for RelaxCore {
             }
         };
 
-        do1_relax_core(model, next, self.core_avg_rho, self.core_avg_eps)?;
+        // A failure sets `terminate` without a code, but `end_now` then
+        // overrides it with `finished_okay` (`star/private/relax.f90:
+        // 2153-2172`).
+        let res =
+            do1_relax_core(model, next, self.core_avg_rho, self.core_avg_eps);
 
         if end_now {
             return Ok(finished());
         }
+        res?;
         Ok(RelaxHookResult::KeepGoing)
     }
 }
@@ -1057,8 +1079,7 @@ impl RelaxHooks for RelaxTauFactor {
 
 /// `do_relax_tau_factor` (`star/private/relax.f90:1394-1439`): relaxes
 /// `tau_factor` to `new_tau_factor` by `dlogtau_factor` in $\log_{10}$ per
-/// step. Upstream then sets `force_tau_factor`, which only a photo restart
-/// reads (`star/private/photo_in.f90:95-98`); this path has none.
+/// step, then sets `force_tau_factor` (`:1437`).
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] for `new_tau_factor <= 0` and the
@@ -1088,7 +1109,10 @@ pub(crate) fn do_relax_tau_factor(
     };
     let res = do_internal_evolve(model, &mut hooks, true, extras);
     model.controls.max_model_number = max_model_number;
+    // `if (ierr == 0) s% force_tau_factor = s% tau_factor`
+    // (`star/private/relax.f90:1437`).
     if res.is_ok() {
+        model.aux.step_hist.force_tau_factor = model.controls.tau_factor;
         tap.exit(model);
     }
     res
@@ -1234,10 +1258,12 @@ fn eval_relax_extra_jdot(
     }
     let (xq_star, vals) = interpolant.interpolate_to_model(model)?;
     let mut jdot = vec![0.0_f64; nz];
+    // Upstream divides by `s% dt` with no check (`star/private/relax.f90:
+    // 1196-1206`). Its `j_rot_flag` branch reads `j_rot_start`; the port
+    // has no `j_rot_flag` star state yet (the `&star_job` switches
+    // `change_j_rot_flag` are parsed but not applied), so only the `j_rot`
+    // branch is reachable.
     let dt = model.dt;
-    if !dt.is_finite() || dt <= 0.0 {
-        return Ok(jdot);
-    }
     let tau_sec = config.timescale_for_relax_angular_momentum * SECYER;
     let factor = 1.0 - spyres_math::exp(-dt / tau_sec);
     for k in 0..nz {
@@ -1261,12 +1287,6 @@ fn eval_relax_extra_jdot(
             }
             if let Some(ki) = k_inner {
                 let i_rot_ki = model.aux.i_rot[ki];
-                if !i_rot_ki.is_finite() || i_rot_ki <= 0.0 {
-                    return Err(StarError::ConvergenceFailure(format!(
-                        "relax_angular_momentum non-positive i_rot[{ki}] = \
-                         {i_rot_ki}"
-                    )));
-                }
                 let omega_target = vals[ki] / i_rot_ki;
                 for k in (ki + 1)..nz {
                     let j_rot_target = omega_target * model.aux.i_rot[k];
@@ -1484,35 +1504,16 @@ fn validate_angular_momentum_relax_inputs(
     xq: &[f64],
     values: &[f64],
 ) -> Result<RelaxScalarInterpolant, StarError> {
-    if !timescale.is_finite() || timescale <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "timescale_for_relax_angular_momentum must be positive and finite, \
-             got {timescale}"
-        )));
-    }
-    if !max_dt.is_finite() || max_dt <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "max_dt_for_relax_angular_momentum must be positive and finite, \
-             got {max_dt}"
-        )));
-    }
-    if !num_timescales.is_finite() || num_timescales < 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "num_timescales_for_relax_angular_momentum must be non-negative and \
-             finite, got {num_timescales}"
-        )));
-    }
+    // Upstream checks none of the timescales or target values
+    // (`star/private/relax.f90:950-1012`); only the interpolation needs
+    // two points.
+    let _ = (timescale, max_dt, num_timescales);
     if values.len() != xq.len() || values.len() < 2 {
         return Err(StarError::InvalidInput(format!(
             "do_relax_angular_momentum requires matching slices of len >= 2, \
              got ({}, {})",
             xq.len(),
             values.len()
-        )));
-    }
-    if values.iter().any(|&v| !v.is_finite()) {
-        return Err(StarError::InvalidInput(String::from(
-            "do_relax_angular_momentum requires finite target values",
         )));
     }
     RelaxScalarInterpolant::from_slices(xq, values)
@@ -1549,7 +1550,10 @@ impl SavedScalarRelaxState {
         model.controls.dxdt_nuc_factor = 0.0;
         model.controls.mix_factor = 0.0;
         model.controls.do_element_diffusion = false;
-        model.dt_next = model.dt_next.min(max_dt_years * SECYER);
+        // `relax.o` `do_relax_angular_momentum+0x11270`:
+        // `minsd %xmm2[dt_next], %xmm0[max_dt*secyer]`.
+        model.dt_next =
+            spyres_math::f_min_mesa(max_dt_years * SECYER, model.dt_next);
         // `time = s% time; s% time = 0d0` (`star/private/relax.f90:1017-1018`):
         // only `time` is zeroed; `star_age` follows from it at each step.
         model.time_sec = 0.0;
@@ -1577,6 +1581,10 @@ struct RelaxAngularMomentum<'a> {
     max_model_number: usize,
 }
 
+/// A `terminate` with no termination code: `adjust_angular_momentum`
+/// failed (`star/private/relax.f90:1120`), so the relax returns `ierr = -1`.
+const AM_INTERP_FAILED: &str = "relax_angular_momentum interpolation failed";
+
 impl RelaxHooks for RelaxAngularMomentum<'_> {
     fn before_evolve(
         &mut self,
@@ -1590,24 +1598,23 @@ impl RelaxHooks for RelaxAngularMomentum<'_> {
         &mut self,
         model: &mut StarModel,
     ) -> Result<RelaxHookResult, StarError> {
-        let (_, vals) = self.interpolant.interpolate_to_model(model)?;
-        if vals.iter().any(|v| !v.is_finite()) {
-            return Err(StarError::ConvergenceFailure(
-                "relax_angular_momentum_check_model produced non-finite \
-                 target"
-                    .to_string(),
-            ));
+        // `adjust_angular_momentum` only computes the printed `avg_err`; a
+        // failed interpolation sets `terminate` without a code, which the
+        // age and model-number checks overwrite with `finished_okay`
+        // (`star/private/relax.f90:1117-1137`).
+        let mut result = RelaxHookResult::KeepGoing;
+        if self.interpolant.interpolate_to_model(model).is_err() {
+            result = RelaxHookResult::Terminate(String::from(AM_INTERP_FAILED));
         }
         if model.star_age
             >= self.config.timescale_for_relax_angular_momentum
                 * self.config.num_timescales_for_relax_angular_momentum
             || model.model_number >= self.max_model_number
         {
-            return Ok(RelaxHookResult::Terminate(String::from(
-                RELAX_FINISHED_OKAY,
-            )));
+            result =
+                RelaxHookResult::Terminate(String::from(RELAX_FINISHED_OKAY));
         }
-        Ok(RelaxHookResult::KeepGoing)
+        Ok(result)
     }
 }
 
@@ -1669,8 +1676,6 @@ pub fn do_relax_angular_momentum(
     model.controls.mix_wind.am_d_mix_factor = am_d_mix_factor;
     model.controls.ts_stop.max_timestep = max_timestep;
     model.controls.use_other_torque = use_other_torque;
-    model.aux.extra_jdot.fill(0.0);
-    model.aux.extra_omegadot.fill(0.0);
     if res.is_ok() {
         tap.exit(model);
     }

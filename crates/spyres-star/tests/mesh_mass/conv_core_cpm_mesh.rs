@@ -52,6 +52,23 @@ fn find_species_index(model: &StarModel, z: usize, z_plus_n: usize) -> usize {
         .expect("nuclide present in network")
 }
 
+/// The 1.3 Msun ZAMS model with `initial_z = zbase = 0.04` set after the
+/// load: the bundled catalog is Z = 0.02 and `read_zams_header` rejects
+/// another `initial_z` (`star/private/init_model.f90:304-316`).
+fn load_high_z_1p3_zams() -> StarModel {
+    let ctrl = StarControls {
+        initial_mass: 1.3,
+        initial_z: 0.02,
+        zbase: 0.02,
+        ..StarControls::default()
+    };
+    let mut model =
+        load_zams_model(ctrl, StarJobControls::default()).expect("1.3M ZAMS");
+    model.controls.initial_z = 0.04;
+    model.controls.zbase = 0.04;
+    model
+}
+
 #[test]
 fn test_conv_premix_sets_need_to_setvars_on_degenerate_and_idle_models() {
     let mut tiny = StarModel::new(
@@ -232,14 +249,7 @@ fn test_set_grads_smooths_gradl_composition_term_verbatim() {
 
 #[test]
 fn test_dlog_eps_dlogp_disables_extra_refinement_on_pressure_inversion() {
-    let ctrl = StarControls {
-        initial_mass: 1.3,
-        initial_z: 0.04,
-        zbase: 0.04,
-        ..StarControls::default()
-    };
-    let mut model =
-        load_zams_model(ctrl, StarJobControls::default()).expect("1.3M ZAMS");
+    let mut model = load_high_z_1p3_zams();
     model.aux.mixing.okay_to_set_mixing_info = true;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
 
@@ -284,14 +294,7 @@ fn test_dlog_eps_dlogp_disables_extra_refinement_on_pressure_inversion() {
 
 #[test]
 fn test_do_adjust_mesh_steep_he_step_conserves_species_mass_and_splits() {
-    let ctrl = StarControls {
-        initial_mass: 1.3,
-        initial_z: 0.04,
-        zbase: 0.04,
-        ..StarControls::default()
-    };
-    let mut model =
-        load_zams_model(ctrl, StarJobControls::default()).expect("1.3M ZAMS");
+    let mut model = load_high_z_1p3_zams();
     model.aux.mixing.okay_to_set_mixing_info = true;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
 

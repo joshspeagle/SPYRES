@@ -95,10 +95,17 @@ pub struct StepHistoryScalars {
     pub num_diffusion_solver_iters: usize,
     /// Maximum substeps taken by `do_solve_omega_mix` on the current step (`num_rotation_solver_steps`).
     pub num_rotation_solver_steps: usize,
-    /// Model-number ceiling below which $\Delta t$ is held non-increasing (`timestep_hold`).
-    pub timestep_hold: usize,
-    /// Model number at which the most recent step retry occurred (`model_number_for_last_retry`).
-    pub model_number_for_last_retry: Option<usize>,
+    /// Model-number ceiling below which $\Delta t$ is held non-increasing
+    /// (`timestep_hold`): an integer that is `0` after
+    /// `set_starting_star_data` (`star/private/init.f90:744`), `-111` on the
+    /// first model of a run (`star/private/evolve.f90:370`) and `-100` after
+    /// a relax (`star/private/relax.f90:4159`).
+    pub timestep_hold: i64,
+    /// Model number at which the most recent step retry occurred
+    /// (`model_number_for_last_retry`): an integer that starts at `0`
+    /// (`star/private/init.f90:508`) and is `-100` after a relax
+    /// (`relax.f90:4160`).
+    pub model_number_for_last_retry: i64,
     /// Per-step global energy conservation residual in $\mathrm{erg}$ (`error_in_energy_conservation`).
     pub error_in_energy_conservation: f64,
     /// End-of-step total energy in $\mathrm{erg}$ (`total_energy_end`).
@@ -295,7 +302,7 @@ impl Default for StepHistoryScalars {
             num_diffusion_solver_iters: 0,
             num_rotation_solver_steps: 0,
             timestep_hold: 0,
-            model_number_for_last_retry: None,
+            model_number_for_last_retry: 0,
             error_in_energy_conservation: 0.0,
             total_energy_end: 0.0,
             total_internal_energy_end: 0.0,

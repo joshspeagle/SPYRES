@@ -585,7 +585,10 @@ fn test_relax_angular_momentum_constant_omega_center_and_restore() {
     assert!(model.controls.do_element_diffusion);
     assert_eq!(model.controls.ts_stop.max_timestep, 1.0e9);
     assert!(!model.controls.use_other_torque);
-    assert!(model.aux.extra_jdot.iter().all(|&v| v == 0.0));
+    // Upstream leaves the last relax torque in `extra_jdot` after the relax
+    // (`star/private/relax.f90:1195-1226` writes it; nothing clears it), and
+    // the relax never writes `extra_omegadot`.
+    assert!(model.aux.extra_jdot.iter().any(|&v| v != 0.0));
     assert!(model.aux.extra_omegadot.iter().all(|&v| v == 0.0));
 }
 

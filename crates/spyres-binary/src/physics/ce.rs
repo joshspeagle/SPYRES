@@ -543,12 +543,14 @@ pub fn ce_binary_finish_step(
         sys.mtransfer_rate = 0.0;
         sys.donor.controls.mix_factor = 1.0;
         sys.donor.controls.dxdt_nuc_factor = 1.0;
-        sys.donor.aux.step_hist.timestep_hold = sys.donor.model_number;
+        sys.donor.aux.step_hist.timestep_hold =
+            i64::try_from(sys.donor.model_number).unwrap_or(i64::MAX);
         if sys.point_mass_i == 0 {
             if let BinaryCompanion::Star(ref mut acc) = sys.companion {
                 acc.controls.mix_factor = 1.0;
                 acc.controls.dxdt_nuc_factor = 1.0;
-                acc.aux.step_hist.timestep_hold = acc.model_number;
+                acc.aux.step_hist.timestep_hold =
+                    i64::try_from(acc.model_number).unwrap_or(i64::MAX);
             }
         }
         ce.keep_donor_fixed = false;

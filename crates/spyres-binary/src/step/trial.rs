@@ -884,11 +884,8 @@ impl BinarySystem {
         Ok((next_dt, reason))
     }
 
-    pub(crate) fn record_retry_holds(
-        &self,
-        holds: &mut [(Option<usize>, usize); 2],
-    ) {
-        let upd = |slot: &mut (Option<usize>, usize), s: &StarModel| {
+    pub(crate) fn record_retry_holds(&self, holds: &mut [(i64, i64); 2]) {
+        let upd = |slot: &mut (i64, i64), s: &StarModel| {
             let sh = &s.aux.step_hist;
             slot.0 = slot.0.max(sh.model_number_for_last_retry);
             slot.1 = slot.1.max(sh.timestep_hold);
@@ -900,11 +897,8 @@ impl BinarySystem {
         }
     }
 
-    pub(crate) fn apply_retry_holds(
-        &mut self,
-        holds: &[(Option<usize>, usize); 2],
-    ) {
-        let app = |s: &mut StarModel, slot: (Option<usize>, usize)| {
+    pub(crate) fn apply_retry_holds(&mut self, holds: &[(i64, i64); 2]) {
+        let app = |s: &mut StarModel, slot: (i64, i64)| {
             let sh = &mut s.aux.step_hist;
             sh.model_number_for_last_retry =
                 sh.model_number_for_last_retry.max(slot.0);

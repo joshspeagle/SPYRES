@@ -287,10 +287,10 @@ impl<'a> StageStepper<'a> {
             ExtrasDirective::Error(msg) => {
                 return Err(StarError::ConvergenceFailure(msg));
             }
+            // Any result other than `keep_going` stops the evolve loop with
+            // no termination code (`star/job/run_star_support.f90:193-197`).
             ExtrasDirective::Retry | ExtrasDirective::Redo => {
-                return Err(StarError::ConvergenceFailure(String::from(
-                    "extras step retry/redo is not yet implemented (#152)",
-                )));
+                return Ok(self.stop());
             }
             ExtrasDirective::KeepGoing => {}
         }

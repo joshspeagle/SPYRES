@@ -847,13 +847,17 @@ pub fn build_pre_ms_model_with_configs(
     } else if controls_initial_he3 < initial_y {
         (controls_initial_he3, initial_y - controls_initial_he3)
     } else {
-        // Upstream sets `ierr = -1` but continues, and
-        // `get_xa_for_standard_metals` resets `ierr` and reads the unset
-        // `initial_he3`/`initial_he4`: no defined behaviour (#169, deferred #397).
-        return Err(StarError::InvalidInput(format!(
-            "ERROR: initial_he3 ({controls_initial_he3}) is larger than \
-             initial_y ({initial_y}) (`star/private/pre_ms_model.f90:101-104`)"
-        )));
+        // "ERROR: initial_he3 is larger than initial_y" sets `ierr = -1`
+        // but continues (`star/private/pre_ms_model.f90:108-111`), and
+        // `get_xa_for_standard_metals` resets `ierr`
+        // (`star/private/adjust_xyz.f90:1004`). `initial_he3`/`initial_he4`
+        // keep the `-finit-real=snan` value the reference object stores at
+        // entry (`pre_ms_model.o` `build_pre_ms_model+0x26de` loads
+        // `0x7FF4000000000000`, stored to both slots at `+0x285b`/`+0x2864`;
+        // #1491, deferred #397), so the NaN abundances fail its
+        // `is_bad(xa(i))` check (`adjust_xyz.f90:1087-1090`).
+        let snan = f64::from_bits(0x7FF4_0000_0000_0000);
+        (snan, snan)
     };
     let xa = standard_metals_xa(
         &chem_id,

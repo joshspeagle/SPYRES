@@ -378,16 +378,15 @@ pub fn star_evolve_step_part1(
     }
 
     if model.doing_first_model_of_run {
-        model.aux.step_hist.timestep_hold = 0;
+        // `s% timestep_hold = -111` (`star/private/evolve.f90:370`).
+        model.aux.step_hist.timestep_hold = -111;
     }
 
     let dt_prev = model.dt;
     let mut dt_try = if first_try {
-        let dt_next_in = if model.dt_next > 0.0 || model.dt <= 0.0 {
-            model.dt_next
-        } else {
-            model.dt
-        };
+        // `prepare_for_new_step` reads `s% dt_next` only
+        // (`star/private/evolve.f90:1830`).
+        let dt_next_in = model.dt_next;
 
         // `prepare_for_new_step` (`star/private/evolve.f90:1830-1852`)
         if dt_next_in <= 0.0 {
@@ -731,7 +730,7 @@ pub fn star_evolve_step_part2(
         model.solver_first_try_of_step = attempt_first_try;
         model.solver_skip_global_corr_coeff_limit = attempt_first_try
             || model.aux.step_hist.model_number_for_last_retry
-                != Some(target_mod);
+                != target_mod as i64;
 
         let step_try = run_step_pre_solve_and_burn_mix(
             model,
@@ -1196,11 +1195,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
     }
 
     let dt_prev = model.dt;
-    let mut dt_next_in = if model.dt_next > 0.0 || model.dt <= 0.0 {
-        model.dt_next
-    } else {
-        model.dt
-    };
+    // `star/private/evolve.f90:1830`.
+    let mut dt_next_in = model.dt_next;
 
     // `prepare_for_new_step` (`star/private/evolve.f90:1830-1852`)
     if dt_next_in <= 0.0 {
@@ -1395,7 +1391,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
         // `do_step_part1` clears the hold on every try of the first model,
         // retries included (`star/private/evolve.f90:355-370`).
         if model.doing_first_model_of_run {
-            model.aux.step_hist.timestep_hold = 0;
+            // `s% timestep_hold = -111` (`star/private/evolve.f90:370`).
+            model.aux.step_hist.timestep_hold = -111;
         }
         model.solver_first_try_of_step = first_try;
         model.why_tlim_neg_x = false;
@@ -1477,7 +1474,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             model.solver_first_try_of_step = first_try;
             model.solver_skip_global_corr_coeff_limit = first_try
                 || model.aux.step_hist.model_number_for_last_retry
-                    != Some(target_mod);
+                    != target_mod as i64;
 
             let step_try = run_step_pre_solve_and_burn_mix(
                 model,
@@ -1612,6 +1609,12 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                     code,
                                 }
                             }
+                            RelaxHookResult::Redo { dt_new, reason } => {
+                                LimitCheckOutcome::Redo { dt_new, reason }
+                            }
+                            RelaxHookResult::Retry(reason) => {
+                                LimitCheckOutcome::Retry { reason }
+                            }
                         })
                     }
                 };
@@ -1664,20 +1667,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                 reason: String::from("redo_limit"),
                             });
                         }
-                        if !(dt_new.is_finite() && dt_new > 0.0) {
-                            abandon_step(
-                                model,
-                                pre_remesh_model.take(),
-                                saved,
-                                dt_prev,
-                            )?;
-                            model.aux.step_hist.result_reason =
-                                ResultReason::DtIsZero;
-                            return Err(StarError::Terminated {
-                                model_number: target_mod,
-                                reason: String::from("dt_is_zero"),
-                            });
-                        }
+                        // `prepare_to_redo` has no `dt` check
+                        // (`star/private/evolve.f90:2148-2173`).
                         model.num_redos += 1;
                         restore_attempt_state(model, None, saved, false)?;
                         dt_try = dt_new;
@@ -2159,7 +2150,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
 
         dt_try = next_dt;
         first_try = false;
-        model.aux.step_hist.model_number_for_last_retry = Some(target_mod);
+        model.aux.step_hist.model_number_for_last_retry = target_mod as i64;
         let hold_span = if model.why_tlim_neg_x {
             model
                 .controls
@@ -2169,7 +2160,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
         } else {
             model.controls.ts_stop.retry_hold
         };
-        model.aux.step_hist.timestep_hold = target_mod + hold_span;
+        model.aux.step_hist.timestep_hold = (target_mod + hold_span) as i64;
     }
 }
 
@@ -2340,15 +2331,8 @@ fn clip_dt_for_new_step(
             0.0,
         );
     }
-    if *dt_try <= 0.0 {
-        return Some(
-            if let Some(reason) = check_max_age_reached_reason(model) {
-                (reason, ResultReason::Normal)
-            } else {
-                (String::from("dt_is_zero"), ResultReason::DtIsZero)
-            },
-        );
-    }
+    // A clip to zero only prints a warning; the step goes ahead
+    // (`star/private/evolve.f90:1899-1913`).
 
     let ts = &model.controls.ts_stop;
     let force_min = if ts.force_timestep_min == 0.0 {
@@ -2403,11 +2387,8 @@ fn do_evolve_one_step_rsp(
     // `s% rotational_mdot_boost = 0d0` at entry to `do_step_part1`, before
     // `prepare_for_new_step` (`star/private/evolve.f90:316`).
     model.aux.step_hist.rotational_mdot_boost_old = 0.0;
-    let mut dt_try = if model.dt_next > 0.0 || model.dt <= 0.0 {
-        model.dt_next
-    } else {
-        model.dt
-    };
+    // `star/private/evolve.f90:1830`.
+    let mut dt_try = model.dt_next;
     if dt_try <= 0.0 {
         let reason = zero_dt_termination_reason(model);
         return Err(StarError::Terminated {
@@ -2441,12 +2422,11 @@ fn do_evolve_one_step_rsp(
         let mw = &model.controls.mix_wind;
         let hold_after_retry = mw.restore_mesh_on_retry
             && mw.num_steps_to_hold_mesh_after_retry > 0
-            && model.aux.step_hist.model_number_for_last_retry.is_some_and(
-                |m_ret| {
-                    (m_ret as isize) + mw.num_steps_to_hold_mesh_after_retry
-                        > (model.model_number as isize)
-                },
-            );
+            // `model_number_for_last_retry > model_number -
+            // num_steps_to_hold_mesh_after_retry` (`evolve.f90:1971-1972`).
+            && model.aux.step_hist.model_number_for_last_retry
+                > model.model_number as i64
+                    - mw.num_steps_to_hold_mesh_after_retry as i64;
         if !hold_after_retry {
             model.aux.need_to_setvars = true;
         }
@@ -3159,29 +3139,28 @@ fn apply_max_age_to_dt_next(model: &mut StarModel, dt_next: &mut f64) {
                 model.aux.step_hist.revised_max_yr_dt;
         }
         let cur_max_yr = model.controls.max_years_for_timestep;
-        let n_f = (remaining_years / cur_max_yr + 1.0e-6).floor();
-        let j_f =
-            model.controls.ts_stop.num_adjusted_dt_steps_before_max_age as f64;
+        // `n` and `i` are default integers (`star/private/evolve.f90:2102,
+        // 2112`).
+        let n = floor_to_i32(remaining_years / cur_max_yr + 1.0e-6);
+        let j =
+            model.controls.ts_stop.num_adjusted_dt_steps_before_max_age as i64;
         if remaining_years <= cur_max_yr {
             model.controls.max_years_for_timestep = remaining_years;
             model.aux.step_hist.using_revised_max_yr_dt = true;
             model.aux.step_hist.revised_max_yr_dt = remaining_years;
             *dt_next = remaining_years * SECYER;
-        } else if n_f <= j_f {
+        } else if i64::from(n) <= j {
             let prev_max_yr = cur_max_yr;
             let dt_y = model.controls.ts_stop.dt_years_for_steps_before_max_age;
-            let mut new_max_yr = if dt_y > 0.0 {
-                let i_f = (remaining_years / dt_y + 1.0e-6).floor();
-                if (i_f + 1.0e-9) * dt_y < remaining_years {
-                    remaining_years / (i_f + 1.0)
-                } else if i_f > 0.0 {
-                    remaining_years / i_f
+            // No guards on `dt_years_for_steps_before_max_age` or `i`
+            // (`star/private/evolve.f90:2112-2117`).
+            let i = floor_to_i32(remaining_years / dt_y + 1.0e-6);
+            let mut new_max_yr =
+                if (f64::from(i) + 1.0e-9) * dt_y < remaining_years {
+                    remaining_years / f64::from(i.wrapping_add(1))
                 } else {
-                    remaining_years
-                }
-            } else {
-                prev_max_yr
-            };
+                    remaining_years / f64::from(i)
+                };
             let min_max = prev_max_yr
                 * model.controls.ts_stop.reduction_factor_for_max_timestep;
             if new_max_yr < min_max {
@@ -3194,6 +3173,26 @@ fn apply_max_age_to_dt_next(model: &mut StarModel, dt_next: &mut f64) {
                 *dt_next = new_max_yr * SECYER;
             }
         }
+    }
+}
+
+/// Fortran `floor(x)` into a default integer as `evolve.o` computes it
+/// (`pick_next_timestep+0x89d6`/`+0x8a0f`): `cvttsd2si` (which gives
+/// `INT_MIN` for NaN and out-of-range values), then one less when `x` is
+/// below the truncation or unordered, in 32-bit wrapping arithmetic. With
+/// `num_adjusted_dt_steps_before_max_age > 0` and no `max_age*` set,
+/// `remaining_years = 1d99` gives `n = INT_MIN`, so `n <= j` holds and the
+/// reduction branch runs (`star/private/evolve.f90:2098-2111`).
+fn floor_to_i32(x: f64) -> i32 {
+    let t = if x.is_nan() || x >= 2_147_483_648.0 || x <= -2_147_483_649.0 {
+        i32::MIN
+    } else {
+        x.trunc() as i32
+    };
+    if x.is_nan() || x < f64::from(t) {
+        t.wrapping_sub(1)
+    } else {
+        t
     }
 }
 

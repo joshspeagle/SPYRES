@@ -646,11 +646,13 @@ impl RelaxCompositionInterpolants {
     /// over `num_steps_to_use` steps starting at `starting_model_number`;
     /// otherwise uses `min(1.0, dt / timescale_for_relax_composition)`.
     ///
+    /// No input checks, as upstream (`star/private/relax.f90:459-464`): a
+    /// zero timescale gives `dt/0 = inf` and `min(1, inf) = 1`, and a NaN
+    /// ratio takes the `1d0` operand of `minsd`.
+    ///
     /// # Errors
     ///
-    /// Returns [`StarError::InvalidInput`] if `dt` or `timescale` is
-    /// non-finite, or `dt < 0.0` (or `dt == 0.0 && timescale == 0.0`) in the
-    /// positive-timescale branch.
+    /// Never; kept fallible for the callers.
     pub fn eval_lambda(
         dt: f64,
         timescale_for_relax_composition: f64,
@@ -658,32 +660,12 @@ impl RelaxCompositionInterpolants {
         starting_model_number: usize,
         num_steps_to_use: usize,
     ) -> Result<f64, StarError> {
-        if !timescale_for_relax_composition.is_finite() {
-            return Err(StarError::InvalidInput(format!(
-                "non-finite timescale_for_relax_composition: \
-                 {timescale_for_relax_composition}"
-            )));
-        }
         if timescale_for_relax_composition < 0.0 {
             let numer =
                 (model_number as f64) - (starting_model_number as f64) - 1.0;
             // `star/make/relax.o:0x6c64,0x6c6c,0x6c70`
             let denom = f_max_mesa((num_steps_to_use as f64) - 1.0, 1.0);
             return Ok(f_min_mesa(f_max_mesa(numer / denom, 0.0), 1.0));
-        }
-        if !dt.is_finite() || dt < 0.0 {
-            return Err(StarError::InvalidInput(format!(
-                "eval_lambda requires finite dt >= 0, got {dt}"
-            )));
-        }
-        if timescale_for_relax_composition == 0.0 {
-            if dt == 0.0 {
-                return Err(StarError::InvalidInput(
-                    "eval_lambda encountered dt == 0 and timescale == 0"
-                        .to_string(),
-                ));
-            }
-            return Ok(1.0);
         }
         // `star/make/relax.o:0x662b` (`minsd 1d0, dt/timescale`).
         Ok(f_min_mesa(dt / timescale_for_relax_composition, 1.0))
@@ -741,19 +723,14 @@ impl RelaxCompositionInterpolants {
     ///
     /// # Errors
     ///
-    /// Returns [`StarError::InvalidInput`] if `lambda` is outside `[0, 1]` or
-    /// non-finite, `model.xa.len() != model.nz * model.species`, or target
-    /// interpolation fails.
+    /// Returns [`StarError::InvalidInput`] if `model.xa.len() != model.nz *
+    /// model.species` or target interpolation fails (upstream blends whatever
+    /// a failed `interp_values` left in `vals`, which is not defined; #169).
     pub fn apply_step(
         &self,
         model: &mut StarModel,
         lambda: f64,
     ) -> Result<f64, StarError> {
-        if !lambda.is_finite() || !(0.0..=1.0).contains(&lambda) {
-            return Err(StarError::InvalidInput(format!(
-                "apply_step requires finite lambda in [0, 1], got {lambda}"
-            )));
-        }
         let vals = self.interpolate_target_to_model(model)?;
         let nz = model.nz;
         let species = model.species;

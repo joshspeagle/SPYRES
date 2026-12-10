@@ -105,11 +105,13 @@ fn test_eval_varcontrol_and_h211_closed_form_identities_zero_mesa_dir() {
 }
 
 #[test]
-fn test_timestep_hold_zero_sentinel_does_not_skip_hard_limits_at_model_zero() {
+fn test_first_model_timestep_hold_does_not_skip_hard_limits_at_model_zero() {
     let mut model = zams_model(1.0);
     model.model_number = 0;
     model.doing_first_model_of_run = false;
-    model.aux.step_hist.timestep_hold = 0;
+    // `s% timestep_hold = -111` on the first model of a run
+    // (`star/private/evolve.f90:370`).
+    model.aux.step_hist.timestep_hold = -111;
     model.controls.ts_stop.never_skip_hard_limits = false;
     model
         .controls
@@ -120,12 +122,12 @@ fn test_timestep_hold_zero_sentinel_does_not_skip_hard_limits_at_model_zero() {
     let kc = model.nz - 1;
     model.ln_t[kc] = model.ln_t_start[kc] + 0.05;
 
-    // Inactive sentinel (`timestep_hold == 0`) at `model_number == 0` must NOT
-    // disable hard limits.
+    // `skip_hard_limit = (s% timestep_hold >= s% model_number)`
+    // (`star/private/timestep.f90:110-112`) is false for `-111 >= 0`.
     let (act_zero, _) = timestep_controller(&mut model);
     assert!(
         matches!(act_zero, TimestepAction::Retry(ref msg) if msg.contains("delta_lgT_cntr")),
-        "expected hard-limit Retry when timestep_hold == 0 at model_number == 0, got {act_zero:?}"
+        "expected hard-limit Retry when timestep_hold == -111 at model_number == 0, got {act_zero:?}"
     );
 
     // An active hold (`timestep_hold == 1 >= model_number`) skips the hard limit

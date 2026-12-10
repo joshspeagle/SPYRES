@@ -8,7 +8,7 @@ use spyres_const::{FOUR_PI, FOUR_THIRDS_PI, LN10};
 
 use crate::controls::StarError;
 use crate::hydro::vars::set_hydro_vars;
-use crate::mesh::remap::{solve_cell_lnt_for_energy, total_angular_momentum};
+use crate::mesh::remap::{set_lnt_for_energy, total_angular_momentum};
 use crate::mesh::support::{fortran_maxloc_0based, fortran_minloc_0based};
 use crate::state::model::StarModel;
 
@@ -177,21 +177,46 @@ fn update_xh_eos(model: &mut StarModel, k0: usize) -> Result<(), StarError> {
     let log_rho = model.lnd[k0] / LN10;
     let species = model.species;
     let xa_k = model.xa[k0 * species..(k0 + 1) * species].to_vec();
-    let (new_lnt, _rev_e) = solve_cell_lnt_for_energy(
+    // `set_lnT_for_energy` (`star/private/mesh_adjust.f90:1627-1683`): on a
+    // failed inversion or bad `lnT` it stops under `stop_for_bad_nums`
+    // (`:1676-1681`), else returns `ierr`, which `amr` passes up and
+    // `remesh_split_merge` turns into `terminate` with
+    // `t_adjust_mesh_failed` (`adjust_mesh_split_merge.f90:56-63`).
+    let Some(new_lnt) = set_lnt_for_energy(
         model,
         &xa_k,
         log_rho,
         model.energy[k0],
         model.ln_t[k0],
-        1.0e-11,
-    )
-    .map_err(|e| StarError::Terminated {
-        model_number: model.model_number,
-        reason: format!("remesh_split_merge failed: {e}"),
-    })?;
+    )?
+    else {
+        if model.controls.stop_for_bad_nums {
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "set_lnT_for_energy (mesh adjust: do1_lnT)",
+                format!("cell {}", k0 + 1),
+            ));
+        }
+        return Err(StarError::Terminated {
+            model_number: model.model_number,
+            reason: String::from(
+                "adjust_mesh_failed: remesh_split_merge failed \
+                 (set_lnT_for_energy ierr)",
+            ),
+        });
+    };
     model.ln_t[k0] = new_lnt;
     model.t[k0] = spyres_math::exp(new_lnt);
     Ok(())
+}
+
+/// Grows `rmid_start` to the mesh, as the star's own array always spans
+/// `nz` (`reallocate_star_info_arrays`, `star/private/alloc.f90`); new
+/// entries take the `-1d99` that `set_rmid` replaces
+/// (`star/private/star_utils.f90:1570`).
+fn ensure_rmid_start_len(model: &mut StarModel) {
+    if model.aux.rmid_start.len() < model.nz {
+        model.aux.rmid_start.resize(model.nz, -1.0e99);
+    }
 }
 
 /// Evaluates `(too_big, too_small, i_too_big_1based, i_too_small_1based)`
@@ -202,17 +227,9 @@ pub(crate) fn biggest_smallest(
     has_undergone: &[bool],
 ) -> Result<(f64, f64, isize, isize), StarError> {
     let mw = &model.controls.mix_wind;
-    if mw.split_merge_amr_flipped_hybrid_zoning {
-        // Upstream `star/private/adjust_mesh_split_merge.f90:298, 362` subtracts
-        // `R_center` in cm from `log(max(1d0, r_core_cm))` and reads uninitialized
-        // stack variable `target_dr_core` (deferred bug #242).
-        return Err(StarError::InvalidInput(String::from(
-            "split_merge_amr_flipped_hybrid_zoning = .true. reads uninitialized target_dr_core in MESA 26.4.1 (deferred upstream bug #242)",
-        )));
-    }
-
     let nz = model.nz;
     let hybrid_zoning = mw.split_merge_amr_hybrid_zoning;
+    let flipped_hybrid_zoning = mw.split_merge_amr_flipped_hybrid_zoning;
     let log_zoning = mw.split_merge_amr_log_zoning;
     let logtau_zoning = mw.split_merge_amr_logtau_zoning;
 
@@ -239,45 +256,46 @@ pub(crate) fn biggest_smallest(
     let dq_min = mw.split_merge_amr_dq_min;
     let dq_max = mw.split_merge_amr_dq_max;
 
-    let mut target_dr_core = 0.0;
+    // `target_dr_core` is a local real that only the hybrid branch sets
+    // (`star/private/adjust_mesh_split_merge.f90:253, 294`). Under
+    // `-finit-real=snan` it starts as the signalling NaN: the reference
+    // object stores `.LC22 = 0x7FF4000000000000` into its stack slot
+    // (`adjust_mesh_split_merge.o` `remesh_split_merge+0x6aa6`, read back at
+    // `+0x7831`/`+0x7839` on the flipped branch), so flipped hybrid zoning
+    // reads it at `:362` (deferred #242).
+    let mut target_dr_core = f64::from_bits(0x7FF4_0000_0000_0000);
     let mut target_dlnr_envelope = 0.0;
+    let mut target_dlnr_core = 0.0;
     let mut xmin = 0.0;
     let mut inner_dx_baseline = 0.0;
 
+    // No division guards: MESA 26.4.1 builds without floating-point traps
+    // (`utils/makefile_header:132`), so a zero `nz_baseline` or
+    // `nz_baseline - nz_r_core` divides to an infinity or NaN.
     if hybrid_zoning {
-        if nz_r_core == 0 || nz_baseline == nz_r_core {
-            return Err(StarError::InvalidInput(format!(
-                "split_merge_amr_hybrid_zoning zero denominator: nz_r_core={nz_r_core}, nz_baseline={nz_baseline}"
-            )));
-        }
         target_dr_core = (r_core_cm - model.r_center) / (nz_r_core as f64);
         target_dlnr_envelope = (model.ln_r[0]
             - spyres_math::log(f_max_mesa(1.0, r_core_cm)))
             / ((nz_baseline - nz_r_core) as f64);
+    } else if flipped_hybrid_zoning {
+        // `target_dlnR_core = (log(max(1d0,r_core_cm)) - s% R_center)/
+        // (nz_baseline - nz_r_core)` subtracts `R_center` in cm, and
+        // `target_dr_envelope` (`:299`) is never read
+        // (`star/private/adjust_mesh_split_merge.f90:297-299`, deferred
+        // #242). `maxsd %xmm4(=r_core_cm), %xmm0(=1d0)` at
+        // `remesh_split_merge+0x77fd`.
+        target_dlnr_core = (spyres_math::log(f_max_mesa(1.0, r_core_cm))
+            - model.r_center)
+            / ((nz_baseline - nz_r_core) as f64);
     } else if logtau_zoning {
-        if nz_baseline == 0 {
-            return Err(StarError::InvalidInput(String::from(
-                "split_merge_amr_nz_baseline must be nonzero",
-            )));
-        }
         xmin = spyres_math::log(tau_center);
         let xmax = spyres_math::log(model.tau[0]);
         inner_dx_baseline = (xmin - xmax) / (nz_baseline as f64);
     } else if log_zoning {
-        if nz_baseline == 0 {
-            return Err(StarError::InvalidInput(String::from(
-                "split_merge_amr_nz_baseline must be nonzero",
-            )));
-        }
         xmin = spyres_math::log(f_max_mesa(model.r_center, 1.0));
         let xmax = model.ln_r[0];
         inner_dx_baseline = (xmax - xmin) / (nz_baseline as f64);
     } else {
-        if nz_baseline == 0 {
-            return Err(StarError::InvalidInput(String::from(
-                "split_merge_amr_nz_baseline must be nonzero",
-            )));
-        }
         xmin = model.r_center;
         let xmax = model.r[0];
         inner_dx_baseline = (xmax - xmin) / (nz_baseline as f64);
@@ -326,6 +344,27 @@ pub(crate) fn biggest_smallest(
                     spyres_math::log(model.r[k0 + 1])
                 };
                 dx_baseline = target_dlnr_envelope;
+            }
+        } else if flipped_hybrid_zoning {
+            // `star/private/adjust_mesh_split_merge.f90:344-363`;
+            // `maxsd 0x48(%r13)(=R_center), %xmm0(=1d0)` at
+            // `remesh_split_merge+0x7e00`.
+            if model.r[k0] <= r_core_cm {
+                x_r = spyres_math::log(model.r[k0]);
+                x_l = if k1 == nz {
+                    spyres_math::log(f_max_mesa(1.0, model.r_center))
+                } else {
+                    spyres_math::log(model.r[k0 + 1])
+                };
+                dx_baseline = target_dlnr_core;
+            } else {
+                x_r = model.r[k0];
+                x_l = if k1 == nz {
+                    model.r_center
+                } else {
+                    model.r[k0 + 1]
+                };
+                dx_baseline = target_dr_core;
             }
         } else if logtau_zoning {
             x_r = spyres_math::log(model.tau[k0]);
@@ -402,6 +441,16 @@ pub(crate) fn biggest_smallest(
 
             let abs_du_div_cs = if du_div_cs_limit_flag && has_vel {
                 if k1 == 1 {
+                    if nz < 2 {
+                        // `abs(v(k) - v(k+1))` reads `v(2)` past a one-cell
+                        // mesh (`star/private/adjust_mesh_split_merge.f90:448`;
+                        // #169, #1416).
+                        return Err(StarError::InvalidInput(String::from(
+                            "biggest_smallest reads v(2) of a one-cell mesh \
+                             (star/private/adjust_mesh_split_merge.f90:448; \
+                             #169, #1416)",
+                        )));
+                    }
                     (vel_at(0) - vel_at(1)).abs() / model.csound[0]
                 } else if k1 == nz {
                     (vel_at(nz - 2) - vel_at(nz - 1)).abs()
@@ -450,7 +499,9 @@ pub(crate) fn biggest_smallest(
 }
 
 pub(crate) fn emergency_merge_1based(model: &StarModel) -> usize {
-    if model.nz < 2 {
+    // `minloc(s% dq(1:s% nz))` (`star/private/adjust_mesh_split_merge.f90:
+    // 215-226`); the callers reject `nz == 0` first.
+    if model.nz == 0 {
         return 0;
     }
     let k0 = fortran_minloc_0based(&model.dq[..model.nz]);
@@ -480,7 +531,13 @@ fn do_merge(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     if nz < 2 {
-        return Ok(());
+        // A one-cell merge sets `i = nz - 1 = 0` and reads
+        // `amr_split_merge_has_undergone_remesh(0)` and cell 0
+        // (`star/private/adjust_mesh_split_merge.f90:528-541`; #169, #1416).
+        return Err(StarError::InvalidInput(String::from(
+            "do_merge reads cell 0 of a one-cell mesh \
+             (star/private/adjust_mesh_split_merge.f90:528-541; #169, #1416)",
+        )));
     }
     model.aux.need_to_setvars = true;
     let species = model.species;
@@ -642,6 +699,10 @@ fn do_merge(
         &mut model.aux.fp_rot,
         &mut model.aux.ft_rot,
         &mut model.aux.rsp.et_rsp,
+        // With `RSP_flag` the `xh` rows `i_erad_RSP` and `i_Fr_RSP` move
+        // with the cells too (`star/private/alloc.f90:2337-2341`).
+        &mut model.aux.rsp.erad_rsp,
+        &mut model.aux.rsp.fr_rsp,
         &mut model.aux.etrb,
         &mut model.aux.rsp.hp_face,
         // `star/private/adjust_mesh_split_merge.f90:656` shifts `alpha_mlt`.
@@ -664,9 +725,10 @@ fn do_merge(
 
     model.resize_zones(nz - 1);
     update_xh_eos(model, i0)?;
-    if model.aux.rmid_start.len() == nz - 1 {
-        model.aux.rmid_start[i0] = -1.0;
-    }
+    // `s% rmid_start(i) = -1` (`star/private/adjust_mesh_split_merge.f90:
+    // 689`); `rmid_start` is not shifted with the cells.
+    ensure_rmid_start_len(model);
+    model.aux.rmid_start[i0] = -1.0;
     model.set_rmid_range(i0, i0 + 1)?;
 
     let star_pe1 = get_star_pe(model);
@@ -817,7 +879,10 @@ fn do_split(
         let vr = model.u[ir0];
         let vc = model.u[ic0];
         let vl = model.u[il0];
-        if (vl - vc) * (vc - vr) > 0.0 {
+        // `if ((v_L - v_C)*(v_C - v_R) <= 0) grad_v2 = 0` (`:956-960`): a
+        // NaN product takes the `get1_grad` branch.
+        let monotonic = (vl - vc) * (vc - vr);
+        if monotonic > 0.0 || monotonic.is_nan() {
             grad_v2 =
                 get1_grad(vl * vl, vc * vc, vr * vr, d_left, d_cntr, d_rght);
         }
@@ -885,6 +950,8 @@ fn do_split(
             &mut model.aux.fp_rot,
             &mut model.aux.ft_rot,
             &mut model.aux.rsp.et_rsp,
+            &mut model.aux.rsp.erad_rsp,
+            &mut model.aux.rsp.fr_rsp,
             &mut model.aux.etrb,
             &mut model.aux.rsp.hp_face,
             // `star/private/adjust_mesh_split_merge.f90:1037` shifts `alpha_mlt`.
@@ -1006,14 +1073,15 @@ fn do_split(
         let src = model.xa[i0 * species..(i0 + 1) * species].to_vec();
         model.xa[ip0 * species..(ip0 + 1) * species].copy_from_slice(&src);
     } else {
-        let sum_g: f64 = grad_xa.iter().sum();
+        // gfortran `sum` accumulates from `+0d0` left to right.
+        let sum_g: f64 = grad_xa.iter().fold(0.0, |acc, x| acc + x);
         let j_piv = if sum_g > 0.0 {
             fortran_maxloc_0based(&grad_xa)
         } else {
             fortran_minloc_0based(&grad_xa)
         };
         grad_xa[j_piv] = 0.0;
-        let rem_g: f64 = grad_xa.iter().sum();
+        let rem_g: f64 = grad_xa.iter().fold(0.0, |acc, x| acc + x);
         grad_xa[j_piv] = -rem_g;
 
         for q in 0..species {
@@ -1028,10 +1096,12 @@ fn do_split(
             model.xa[i0 * species + q] = f_min_mesa(f_max_mesa(0.0, x_r), 1.0);
             model.xa[ip0 * species + q] = f_min_mesa(f_max_mesa(0.0, x_l), 1.0);
         }
-        let sum_i: f64 =
-            model.xa[i0 * species..(i0 + 1) * species].iter().sum();
-        let sum_ip: f64 =
-            model.xa[ip0 * species..(ip0 + 1) * species].iter().sum();
+        let sum_i: f64 = model.xa[i0 * species..(i0 + 1) * species]
+            .iter()
+            .fold(0.0, |acc, x| acc + x);
+        let sum_ip: f64 = model.xa[ip0 * species..(ip0 + 1) * species]
+            .iter()
+            .fold(0.0, |acc, x| acc + x);
         for q in 0..species {
             model.xa[i0 * species + q] /= sum_i;
             model.xa[ip0 * species + q] /= sum_ip;
@@ -1098,18 +1168,22 @@ fn do_split(
         model.j_rot[ip0] = j_rot_new;
     }
 
-    model.lum[ip0] = if ip1 < nz_old {
-        0.5 * (model.lum[i0] + model.lum[ip0 + 1])
-    } else {
-        0.5 * (model.lum[i0] + model.l_center)
-    };
+    // `if (s% i_lum /= 0)`: RSP has no `i_lum` (`star/private/
+    // adjust_mesh_split_merge.f90:1281-1289`, `alloc.f90:2317-2321`).
+    if !model.controls.rsp_flag {
+        model.lum[ip0] = if ip1 < nz_old {
+            0.5 * (model.lum[i0] + model.lum[ip0 + 1])
+        } else {
+            0.5 * (model.lum[i0] + model.l_center)
+        };
+    }
 
     update_xh_eos(model, i0)?;
     update_xh_eos(model, ip0)?;
-    if model.aux.rmid_start.len() == nz {
-        model.aux.rmid_start[i0] = -1.0;
-        model.aux.rmid_start[ip0] = -1.0;
-    }
+    // `star/private/adjust_mesh_split_merge.f90:1309-1310`.
+    ensure_rmid_start_len(model);
+    model.aux.rmid_start[i0] = -1.0;
+    model.aux.rmid_start[ip0] = -1.0;
     model.set_rmid_range(i0, ip0 + 1)?;
 
     let star_pe1 = get_star_pe(model);
@@ -1121,8 +1195,8 @@ fn do_split(
 /// on `model` without mutating it.
 ///
 /// # Errors
-/// Returns [`StarError`] if `RSP2_flag` or `split_merge_amr_flipped_hybrid_zoning`
-/// (`#242`) is enabled.
+/// Returns [`StarError`] if `RSP2_flag` is set
+/// (`star/private/adjust_mesh_split_merge.f90:45-46`) or the mesh is empty.
 pub fn preview_split_merge_amr(
     model: &StarModel,
 ) -> Result<(usize, usize), StarError> {
@@ -1134,11 +1208,10 @@ pub fn preview_split_merge_amr(
     if !model.controls.okay_to_remesh {
         return Ok((0, 0));
     }
-    if model.nz < 2 {
-        return Err(StarError::InvalidInput(format!(
-            "preview_split_merge_amr requires at least 2 zones, got nz={} \
-             (star/private/adjust_mesh_split_merge.f90:448; #169, #1416)",
-            model.nz
+    if model.nz == 0 {
+        return Err(StarError::InvalidInput(String::from(
+            "preview_split_merge_amr reads tau(0) of an empty mesh \
+             (star/private/adjust_mesh_split_merge.f90:99-100; #169, #1416)",
         )));
     }
     let mw = &model.controls.mix_wind;
@@ -1165,9 +1238,9 @@ pub fn preview_split_merge_amr(
 /// `(num_splits, num_merges)`.
 ///
 /// # Errors
-/// Returns [`StarError`] if `RSP2_flag` is set, `split_merge_amr_flipped_hybrid_zoning`
-/// is enabled (`#242`), EOS inversion fails, or angular momentum conservation
-/// deviates by more than `1e-14`.
+/// Returns [`StarError`] if `RSP2_flag` is set, the mesh is empty, EOS
+/// inversion fails, or angular momentum conservation deviates by more than
+/// `1e-14` (`Terminated` with `adjust_mesh_failed`).
 pub fn remesh_split_merge(
     model: &mut StarModel,
 ) -> Result<(usize, usize), StarError> {
@@ -1195,20 +1268,12 @@ pub(crate) fn remesh_split_merge_with(
     if !model.controls.okay_to_remesh {
         return Ok((0, 0));
     }
-    if model
-        .controls
-        .mix_wind
-        .split_merge_amr_flipped_hybrid_zoning
-    {
+    if model.nz == 0 {
+        // `tau_center` reads `s% tau(nz)` (`star/private/
+        // adjust_mesh_split_merge.f90:99-100`; #169, #1416).
         return Err(StarError::InvalidInput(String::from(
-            "split_merge_amr_flipped_hybrid_zoning = .true. reads uninitialized target_dr_core in MESA 26.4.1 (deferred upstream bug #242)",
-        )));
-    }
-    if model.nz < 2 {
-        return Err(StarError::InvalidInput(format!(
-            "remesh_split_merge requires at least 2 zones, got nz={} \
-             (star/private/adjust_mesh_split_merge.f90:448, 530; #169, #1416)",
-            model.nz
+            "remesh_split_merge reads tau(0) of an empty mesh \
+             (star/private/adjust_mesh_split_merge.f90:99-100; #169, #1416)",
         )));
     }
 
@@ -1402,13 +1467,18 @@ pub(crate) fn remesh_split_merge_with(
             .remesh_omega_storage
             .sync_active(&model.omega[..nz]);
         let new_j = total_angular_momentum(model);
-        if (old_j == 0.0 && new_j != 0.0)
-            || (old_j != 0.0 && ((old_j - new_j) / old_j).abs() > 1.0e-14)
-        {
-            return Err(StarError::InvalidInput(format!(
-                "angular momentum conservation error in remesh_split_merge: \
-                 old_J={old_j}, new_J={new_j}"
-            )));
+        // `if (abs((old_J-new_J)/old_J)>1d-14)`: terminate with
+        // `t_adjust_mesh_failed` (`star/private/adjust_mesh_split_merge.f90:
+        // 67-75`). `0/0` is NaN and passes, as upstream.
+        if ((old_j - new_j) / old_j).abs() > 1.0e-14 {
+            return Err(StarError::Terminated {
+                model_number: model.model_number,
+                reason: format!(
+                    "adjust_mesh_failed: angular momentum conservation \
+                     error in remesh_split_merge: old_J={old_j}, \
+                     new_J={new_j}"
+                ),
+            });
         }
         new_j_tap = new_j;
     }

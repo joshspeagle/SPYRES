@@ -26,7 +26,10 @@ pub fn photo_restart_filename(
     model_number: usize,
     photo_digits: usize,
 ) -> String {
-    let digits = photo_digits.max(1);
+    // `mod(n, 10**num_digits)` (`star/private/star_utils.f90:343`): with
+    // `photo_digits = 0` the modulus is 1, `val = 0`, and the name is the
+    // plain model number.
+    let digits = photo_digits;
     let modulus = u32::try_from(digits)
         .ok()
         .and_then(|d| 10_u128.checked_pow(d));

@@ -94,3 +94,36 @@ fn make_zams_pre_ms_build_matches_mesa_26_4_1_bit_for_bit() {
         }
     }
 }
+
+#[test]
+fn initial_he3_at_least_initial_y_fails_on_nan_abundances() {
+    // `initial_he3 >= initial_y` sets `ierr = -1` and continues with the
+    // `-finit-real=snan` `initial_he3`/`initial_he4`
+    // (`star/private/pre_ms_model.f90:108-111`, deferred #397), so
+    // `get_xa_for_standard_metals` resets `ierr` and then rejects the NaN
+    // abundances (`star/private/adjust_xyz.f90:1004, 1087-1090`).
+    let Some(inlist) = require_mesa_test_input_path(
+        "star/test_suite/make_zams/inlist_zams_header",
+    ) else {
+        return;
+    };
+    let bundle = InlistBundle::from_file_with_options(
+        &inlist,
+        InlistLoadOptions::default(),
+    )
+    .expect("load make_zams/inlist_zams_header");
+    let mut controls = bundle.controls.clone();
+    controls.initial_he3 = 1.0;
+    let err = build_pre_ms_model_with_configs(
+        controls,
+        bundle.job.clone(),
+        bundle.eos_config,
+        bundle.kap_config.clone(),
+        Some(&bundle.case_dir),
+    )
+    .expect_err("NaN helium abundances must fail");
+    assert!(
+        err.to_string().contains("get_xa_for_standard_metals"),
+        "{err}"
+    );
+}

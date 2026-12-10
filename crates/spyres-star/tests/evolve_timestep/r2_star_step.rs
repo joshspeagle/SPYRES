@@ -1914,11 +1914,9 @@ mod timestep {
         m.used_extra_iter_in_solver_for_accretion =
             o.input_bool(case, "used_extra_iter_in_solver_for_accretion");
         m.model_number = o.input_int(case, "model_number") as usize;
-        m.aux.step_hist.timestep_hold =
-            o.input_int(case, "timestep_hold") as usize;
+        m.aux.step_hist.timestep_hold = o.input_int(case, "timestep_hold");
         let retry_m = o.input_int(case, "model_number_for_last_retry");
-        m.aux.step_hist.model_number_for_last_retry =
-            (retry_m >= 0).then_some(retry_m as usize);
+        m.aux.step_hist.model_number_for_last_retry = retry_m;
         m.aux.step_hist.last_solver_iterations =
             o.input_int(case, "num_solver_iterations") as usize;
         m.aux.step_hist.num_diffusion_solver_steps =

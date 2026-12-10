@@ -593,8 +593,8 @@ fn photo_restart_preserves_checkpoint_z_flags_net_and_unclipped_dt() {
     let mut model = load_zams_model(
         StarControls {
             initial_mass: 1.0,
-            initial_z: 0.01,
-            zbase: 0.01,
+            initial_z: 0.02,
+            zbase: 0.02,
             v_flag: true,
             rotation_flag: true,
             ..StarControls::default()
@@ -608,6 +608,11 @@ fn photo_restart_preserves_checkpoint_z_flags_net_and_unclipped_dt() {
     // The loaded ZAMS model is on the catalog's net (`init_model.f90:185`);
     // the checkpointed net name below stands for a later `change_net`.
     model.job.net_name = String::from("o18_and_ne22.net");
+    // The catalog is Z = 0.02 (`read_zams_header` rejects another
+    // `initial_z`, `star/private/init_model.f90:304-316`); the checkpointed
+    // Z below stands for a run that later changed it.
+    model.controls.initial_z = 0.01;
+    model.controls.zbase = 0.01;
     model.dt_next = 0.0;
     model.aux.step_hist.dt_next_unclipped = 1.234e9;
     model.aux.step_hist.using_revised_max_yr_dt = true;
@@ -864,4 +869,49 @@ fi
             logs_dir: None,
         }]
     );
+}
+
+#[test]
+fn test_zams_header_initial_z_and_y_must_match_controls() {
+    // `read_zams_header` sets `ierr = -1` when the requested `initial_z`
+    // (or a positive `initial_y`) differs from the file header by more than
+    // `1d-3` of the requested value, and `get1_zams_model` stops
+    // (`star/private/init_model.f90:185-190, 304-330`).
+    let builtin = ZamsCatalog::builtin();
+    let z_off = StarControls {
+        initial_mass: 1.0,
+        initial_z: 0.01,
+        ..StarControls::default()
+    };
+    let err = load_zams_model_from_catalog(
+        builtin,
+        z_off,
+        StarJobControls::default(),
+    )
+    .expect_err("initial_z mismatch must fail");
+    assert!(err.to_string().contains("initial_z"), "{err}");
+
+    let y_off = StarControls {
+        initial_mass: 1.0,
+        initial_z: 0.02,
+        initial_y: 0.25,
+        ..StarControls::default()
+    };
+    let err = load_zams_model_from_catalog(
+        builtin,
+        y_off,
+        StarJobControls::default(),
+    )
+    .expect_err("initial_y mismatch must fail");
+    assert!(err.to_string().contains("initial_y"), "{err}");
+
+    // `initial_y <= 0` skips the helium check (`init_model.f90:317`).
+    let y_unset = StarControls {
+        initial_mass: 1.0,
+        initial_z: 0.02,
+        initial_y: -1.0,
+        ..StarControls::default()
+    };
+    load_zams_model_from_catalog(builtin, y_unset, StarJobControls::default())
+        .expect("negative initial_y is not checked");
 }

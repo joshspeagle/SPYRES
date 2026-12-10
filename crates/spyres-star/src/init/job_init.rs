@@ -330,7 +330,11 @@ fn init_or_update_model_impl_inner(
     // a loaded `.mod` file does not set `initial_y` (`read_model.f90:283,
     // 366`).
     if controls.initial_y < 0.0 {
-        controls.initial_y = (0.24 + 2.0 * controls.initial_z).clamp(0.0, 1.0);
+        // `star/make/init.o:0x804,0x80c` operand order.
+        controls.initial_y = spyres_math::f_max_mesa(
+            spyres_math::f_min_mesa(0.24 + 2.0 * controls.initial_z, 1.0),
+            0.0,
+        );
     }
     let initial_y = controls.initial_y;
     let mut did_create_pre_ms = false;
@@ -408,27 +412,40 @@ fn init_or_update_model_impl_inner(
             )?
         }
     } else {
-        if !job.changes_z() && (controls.initial_z - 0.02).abs() > 1.0e-4 {
-            return Err(StarError::InvalidInput(format!(
-                "built-in ZAMS catalog zams_z2m2_y28 has initial_z = 0.02, got {} without relax_z/change_initial_z",
-                controls.initial_z
-            )));
-        }
-        if !job.changes_y()
-            && controls.initial_y >= 0.0
-            && (controls.initial_y - 0.28).abs() > 1.0e-4
-        {
-            return Err(StarError::InvalidInput(format!(
-                "built-in ZAMS catalog zams_z2m2_y28 has initial_y = 0.28, got {} without relax_y/change_initial_y",
-                controls.initial_y
-            )));
-        }
+        // `do_load_zams_model` -> `get_zams_model`
+        // (`star/private/init.f90:1009-1016`, `init_model.f90:65-133`): the
+        // ZAMS file header must match `initial_z` and `initial_y`
+        // (`read_zams_header`, `init_model.f90:304-330`).
         did_load_zams_model = true;
-        crate::init::zams::load_zams_model_with_case_dir(
-            controls.clone(),
-            job.clone(),
-            Some(&bundle.case_dir),
-        )?
+        let init_mass = controls.initial_mass;
+        let (mut m, in_range) =
+            crate::init::zams::load_zams_model_with_case_dir_in_range(
+                controls.clone(),
+                job.clone(),
+                Some(&bundle.case_dir),
+            )?;
+        if !in_range {
+            // `initial_mass` lay outside the file: the model was taken at
+            // the edge mass and is relaxed to the requested one
+            // (`star/private/init_model.f90:118-127`).
+            m.dt_next = 1.0e2 * SECYER;
+            crate::init::relax_mass_comp::do_relax_mass(
+                &mut m, init_mass, -3.5, extras,
+            )?;
+            m.controls.initial_mass = init_mass;
+            // `init_model.o` `get_zams_model+0x3079`:
+            // `minsd 0x10(%rax)[dt_next], %xmm0[1d2*secyer]`.
+            m.dt_next = spyres_math::f_min_mesa(1.0e2 * SECYER, m.dt_next);
+            // `model_builder` caps the result at `max_years_for_timestep`
+            // (`star/private/init.f90:1052-1053`, `init.o:0x8f0`).
+            if m.controls.max_years_for_timestep > 0.0 {
+                m.dt_next = spyres_math::f_min_mesa(
+                    SECYER * m.controls.max_years_for_timestep,
+                    m.dt_next,
+                );
+            }
+        }
+        m
     };
 
     // Multi-stage handoffs carry a `.mod`-equivalent model across stages;

@@ -116,7 +116,10 @@ fn test_relax_omega_nan_mesa_order_and_relax_comp_trailing_blanks() {
             1,
             5,
         );
-    assert!(lam_nan.is_err());
+    assert_eq!(
+        lam_nan.expect("no input check").to_bits(),
+        1.0_f64.to_bits()
+    );
     // Trailing blanks allowed; leading blanks rejected (`run_star_support.f90:2932-2935`).
     assert_eq!(
         crate::init::relax_comp::EntropyProfileSource::from_mesa_str("eosDT  ")
