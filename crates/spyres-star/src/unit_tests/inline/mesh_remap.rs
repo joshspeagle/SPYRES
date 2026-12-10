@@ -586,7 +586,8 @@ fn test_mesh_m2_b5_nan_operand_order_trim_end_and_jtot_parity() {
         &[2.0, 4.0],
         &[0.0, 0.0],
         None,
-    );
+    )
+    .expect("k_old_in inside the old mesh");
     assert!(!xq_nan.is_nan());
     let old_nan = get_old_value_integral(
         0,
@@ -596,7 +597,8 @@ fn test_mesh_m2_b5_nan_operand_order_trim_end_and_jtot_parity() {
         f64::NAN,
         0.5,
         &[2.0, 4.0],
-    );
+    )
+    .expect("k_old_in inside the old mesh");
     assert_eq!(old_nan.to_bits(), 0.0_f64.to_bits());
 
     // 5. A `J_tot` mismatch (here negative `J_tot`, where the signed
