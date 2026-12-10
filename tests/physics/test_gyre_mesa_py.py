@@ -253,6 +253,8 @@ def test_rsp_gyre_live_other_rsp_linear_analysis_and_velocities(
                 state, gyre_str, case_dir, log_dir
             )
             captured["handle"] = state["star_model"]
+            captured["case_dir"] = case_dir
+            captured["gyre_str"] = gyre_str
             captured["nz"] = int(state["nz"])
             captured["mode_idx"] = int(state["mode_for_setting_periodlin"])
             captured["res"] = res
@@ -286,16 +288,40 @@ def test_rsp_gyre_live_other_rsp_linear_analysis_and_velocities(
         [0.02176, 0.1043, 0.05522], rel=1.0e-2
     )
 
+    # `star_write_pulse_data` and `process_mode_` write `gyre.data` and
+    # `eigfunc.<n_pg>.dat` for the first three modes into the run directory
+    # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:119-121, 244-257`).
+    run_dir = pathlib.Path(captured["case_dir"])
+    assert (run_dir / "gyre.data").read_text() == captured["gyre_str"]
+    for n_pg in (1, 2, 3):
+        lines = (run_dir / f"eigfunc.{n_pg}.dat").read_text().splitlines()
+        assert lines[0].split() == [
+            "x=r/R",
+            "Real(xi_r/R)",
+            "Imag(xi_r/R)",
+            "Real(xi_h/R)",
+            "Imag(xi_h/R)",
+            "dW/dx",
+        ]
+        assert all(len(line) == 6 * 25 for line in lines)
+        assert len(lines) == nz
+
+    # The direct calls below write their outputs into a scratch copy of the
+    # case's GYRE input, not into the case directory itself.
+    kick_dir = tmp_path / "kick"
+    kick_dir.mkdir()
+    (kick_dir / "gyre.in").write_text((rsp_dir / "gyre.in").read_text())
+
     handle = captured["handle"]
     kick_state: dict[str, Any] = {
         "star_model": handle,
-        "case_dir": str(rsp_dir),
+        "case_dir": str(kick_dir),
         "nz": nz,
         "x_ctrl": [0.0, 0.0, 0.0, 0.0, 0.0, 10.0],
         "mode_for_setting_periodlin": captured["mode_idx"],
     }
     kick_res = resolved.other_rsp_linear_analysis(
-        kick_state, "", str(rsp_dir), None
+        kick_state, "", str(kick_dir), None
     )
     v_kick = kick_res["v"]
     assert len(v_kick) == nz
@@ -307,6 +333,6 @@ def test_rsp_gyre_live_other_rsp_linear_analysis_and_velocities(
         resolved.other_rsp_linear_analysis(
             {**kick_state, "x_ctrl": [0.0, 0.0, 0.0, 0.7, 0.5, 1.0]},
             "",
-            str(rsp_dir),
+            str(kick_dir),
             None,
         )
