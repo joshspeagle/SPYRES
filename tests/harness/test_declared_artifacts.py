@@ -108,6 +108,69 @@ def test_classify_artifact_kind_covers_all_declared_categories() -> None:
         assert declared_artifacts.classify_artifact_kind(ignored) is None
 
 
+_PROFILE_LAYOUT_REF = (
+    "                  1                   2                   3\n"
+    "       model_number                date            compiler\n"
+    '                 10          "20261115"          "gfortran"\n'
+    "\n"
+    "                  1                   2\n"
+    "               zone                mass\n"
+    "                  1     1.0000000000D+00\n"
+)
+
+
+def test_extras_profile_layout_with_only_provenance_diffs_is_metadata_only(
+    tmp_path: pathlib.Path,
+) -> None:
+    """An extras artifact such as final_profile.data gets the profile check."""
+    ref_case = tmp_path / "ref" / "runs" / "star" / "carbon_kh"
+    run_case = tmp_path / "run"
+    run_text = _PROFILE_LAYOUT_REF.replace('"20261115"', '"20261210"').replace(
+        '"gfortran"', '   "rustc"'
+    )
+    for root, text in ((ref_case, _PROFILE_LAYOUT_REF), (run_case, run_text)):
+        root.mkdir(parents=True)
+        (root / "final_profile.data").write_text(text, encoding="utf-8")
+
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "carbon_kh", [tmp_path / "ref"], run_case
+    )
+
+    (fcomp,) = comp.files
+    assert fcomp.kind == "extras_output"
+    assert fcomp.diff_category == "metadata_header_only"
+    assert not comp.ok
+
+
+def test_extras_file_in_profile_layout_with_a_changed_value_is_data_differs(
+    tmp_path: pathlib.Path,
+) -> None:
+    ref_case = tmp_path / "ref" / "runs" / "star" / "carbon_kh"
+    run_case = tmp_path / "run"
+    run_text = _PROFILE_LAYOUT_REF.replace(
+        "1.0000000000D+00", "1.0000000001D+00"
+    )
+    for root, text in ((ref_case, _PROFILE_LAYOUT_REF), (run_case, run_text)):
+        root.mkdir(parents=True)
+        (root / "final_profile.data").write_text(text, encoding="utf-8")
+
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "carbon_kh", [tmp_path / "ref"], run_case
+    )
+
+    (fcomp,) = comp.files
+    assert fcomp.diff_category == "data_differs"
+
+
+def test_artifact_provenance_keys_are_the_history_comparator_keys() -> None:
+    from spyres.testing.compare.history import types as history_types
+
+    assert (
+        declared_artifacts._VOLATILE_PROFILE_HEADER_KEYS
+        is history_types.DEFAULT_IGNORED_HEADER_KEYS
+    )
+
+
 def test_compare_case_artifacts_exact_and_byte_diffs(
     tmp_path: pathlib.Path,
 ) -> None:

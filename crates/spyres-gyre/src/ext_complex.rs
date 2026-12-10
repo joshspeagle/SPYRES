@@ -14,9 +14,21 @@ use crate::crmath::{abs_c, exp_c, sqrt_c};
 use crate::ext_real::{exponent, fraction, ExtR, MINEXPONENT, RADIX_RD};
 use crate::fcomplex::Cplx;
 use crate::powi::powi_var;
+use spyres_math::{f_add_mesa, f_mul_mesa, f_sub_mesa};
 
 /// `DIGITS(0._RD)`.
 const DIGITS: i32 = 53;
+
+/// `f*p` with the real `p` widened to `(p, 0)`, in the operand order of
+/// `ext_complex_m.o` `cmplx_` (`mulsd`/`subsd`/`addsd` destinations first).
+fn widen_mul(f: Cplx, p: f64) -> Cplx {
+    let re_0 = f_mul_mesa(f.re, 0.0);
+    let im_0 = f_mul_mesa(f.im, 0.0);
+    Cplx::new(
+        f_sub_mesa(f_mul_mesa(f.re, p), im_0),
+        f_add_mesa(f_mul_mesa(f.im, p), re_0),
+    )
+}
 
 /// GYRE `ext_ct`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,17 +58,23 @@ pub fn split(c: Cplx) -> (Cplx, i32) {
         _ => e_i,
     };
     if f_r != 0.0 {
-        if e_r - e_ref < MINEXPONENT {
+        // Two's-complement difference, as `ext_complex_m.o` `split_`
+        // computes it (`sub` then `cmp $-1021`), so an Inf/NaN partner
+        // (EXPONENT = HUGE) wraps instead of trapping.
+        if e_r.wrapping_sub(e_ref) < MINEXPONENT {
             f_r = 0.0;
         } else {
-            f_r *= powi_var(RADIX_RD, e_r - e_ref);
+            f_r *= powi_var(RADIX_RD, e_r.wrapping_sub(e_ref));
         }
     }
     if f_i != 0.0 {
-        if e_i - e_ref < MINEXPONENT {
+        // Two's-complement difference, as `ext_complex_m.o` `split_`
+        // computes it (`sub` then `cmp $-1021`), so an Inf/NaN partner
+        // (EXPONENT = HUGE) wraps instead of trapping.
+        if e_i.wrapping_sub(e_ref) < MINEXPONENT {
             f_i = 0.0;
         } else {
-            f_i *= powi_var(RADIX_RD, e_i - e_ref);
+            f_i *= powi_var(RADIX_RD, e_i.wrapping_sub(e_ref));
         }
     }
     (Cplx::new(f_r, f_i), e_ref)
@@ -123,20 +141,30 @@ impl ExtC {
         }
     }
 
-    /// `cmplx(cx)` (`cmplx_`).
+    /// `cmplx(cx)` (`cmplx_`, `ext_complex_m.fypp` `cmplx_`).
+    ///
+    /// `cx%f*RADIX_RD**e` widens the real factor to `(p, 0)`. The operand
+    /// order of every SSE instruction follows `ext_complex_m.o`
+    /// `__ext_complex_m_MOD_cmplx_` (+0x7e8..+0x8c4): `re = f_r*p - f_i*0`,
+    /// `im = f_i*p + f_r*0`, so a NaN produced by `Inf*0` keeps the
+    /// object's NaN sign (`f_add_mesa` and friends select it explicitly).
     #[must_use]
     pub fn to_cplx(self) -> Cplx {
         if self.f.is_zero() {
             Cplx::new(0.0, 0.0)
         } else if self.e >= MINEXPONENT {
-            self.f.mul_real(powi_var(RADIX_RD, self.e))
+            widen_mul(self.f, powi_var(RADIX_RD, self.e))
         } else {
-            self.f
-                .mul_real(powi_var(
-                    RADIX_RD,
-                    (self.e.wrapping_sub(MINEXPONENT)).max(-DIGITS - 1),
-                ))
-                .mul_real(powi_var(RADIX_RD, MINEXPONENT))
+            widen_mul(
+                widen_mul(
+                    self.f,
+                    powi_var(
+                        RADIX_RD,
+                        (self.e.wrapping_sub(MINEXPONENT)).max(-DIGITS - 1),
+                    ),
+                ),
+                powi_var(RADIX_RD, MINEXPONENT),
+            )
         }
     }
 

@@ -17,6 +17,7 @@ use crate::nad::{nad_wave_hom_st, NadBvp};
 use crate::par::NumPar;
 use crate::rad::GyreTap;
 use crate::search::Stat;
+use crate::util::{log_on, FLine, SystemClock};
 use crate::GyreError;
 
 /// `eval_discrim(bp, st, discrim)` for the nonadiabatic BVP
@@ -92,10 +93,45 @@ fn narrow_bracket(
     match nm_p.c_root_solver.as_str() {
         "RIDDERS" => {}
         "SECANT" => {
-            return Err(GyreError::Unported {
-                what: "c_root_solver = 'SECANT'",
-                at: "math/root_m.fypp:609-749",
-            })
+            // `narrow_secant_cx_` (`math/root_m.fypp:609-749`).
+            let (mut a, mut b) = (z_a, z_b);
+            let (mut f_a, mut f_b) = match f_z {
+                Some((fa, fb)) => (Some(fa), Some(fb)),
+                None => (None, None),
+            };
+            let had_f = f_z.is_some();
+            let out = crate::root_m::narrow_secant(
+                eval,
+                &mut a,
+                &mut b,
+                z_tol,
+                crate::root_m::RootOpts {
+                    n_iter_max: Some(n_iter_max),
+                    relative_tol: None,
+                },
+                &mut f_a,
+                &mut f_b,
+            )?;
+            let Some(n_iter) = out.n_iter else {
+                return Ok((out.stat, None));
+            };
+            // Without f_z_a/f_z_b the caller only reads the bracket ends.
+            let zero = xc(0.0);
+            let (f_a, f_b) = if had_f {
+                (f_a.unwrap_or(zero), f_b.unwrap_or(zero))
+            } else {
+                (zero, zero)
+            };
+            return Ok((
+                out.stat,
+                Some(Bracket {
+                    z_a: a,
+                    z_b: b,
+                    f_a,
+                    f_b,
+                    n_iter,
+                }),
+            ));
         }
         _ => return Err(GyreError::Abort("invalid c_root_solver")),
     }
@@ -271,6 +307,25 @@ pub fn prox_search<'a>(
 
     // prox_search_2_
     let mut omega_def: Vec<Cplx> = Vec::new();
+    if log_on("INFO") {
+        FLine::new().a("Root Solving").write();
+        let mut h = FLine::new();
+        for (t, w) in [
+            ("l", 3),
+            ("m", 4),
+            ("n_pg", 7),
+            ("n_p", 6),
+            ("n_g", 6),
+            ("Re(omega)", 15),
+            ("Im(omega)", 15),
+            ("chi", 10),
+            ("n_iter", 6),
+        ] {
+            h = h.x(1).aw(t, w);
+        }
+        h.write();
+    }
+    let clock = SystemClock::start();
     for i in 0..omega_in_a.len() {
         let mut n_iter_def = 0;
         // omega_r = real(0.5_RD*(omega_in_a(i) + omega_in_b(i)))
@@ -318,7 +373,15 @@ pub fn prox_search<'a>(
                 None,
             )?;
             if stat != Stat::Ok {
-                // report_stat_(stat, 'deflate narrow')
+                let n_iter_def = br.as_ref().map_or(0, |b| b.n_iter);
+                report_stat(
+                    stat,
+                    "deflate narrow",
+                    n_iter_def,
+                    0,
+                    omega_in_a[i],
+                    omega_in_b[i],
+                );
                 continue;
             }
             let br = br.ok_or(GyreError::Assert("narrow_bracket state"))?;
@@ -339,7 +402,14 @@ pub fn prox_search<'a>(
                 golden_r,
             )?;
             if stat != Stat::Ok {
-                // report_stat_(stat, 'deflate re-expand')
+                report_stat(
+                    stat,
+                    "deflate re-expand",
+                    n_iter_def,
+                    0,
+                    omega_in_a[i],
+                    omega_in_b[i],
+                );
                 continue;
             }
             let br = br.ok_or(GyreError::Assert("expand_bracket state"))?;
@@ -360,7 +430,15 @@ pub fn prox_search<'a>(
             Some((f_z_a, f_z_b)),
         )?;
         if stat != Stat::Ok {
-            // report_stat_(stat, 'solve')
+            let n_iter = br.as_ref().map_or(0, |b| b.n_iter);
+            report_stat(
+                stat,
+                "solve",
+                n_iter_def,
+                n_iter,
+                omega_in_a[i],
+                omega_in_b[i],
+            );
             continue;
         }
         let br = br.ok_or(GyreError::Assert("narrow_bracket state"))?;
@@ -374,5 +452,55 @@ pub fn prox_search<'a>(
         process_mode(&md, n_iter_def + n_iter, chi)?;
         omega_def.push(z_root.to_cplx());
     }
+    if log_on("INFO") {
+        FLine::new()
+            .x(2)
+            .a("Time elapsed :")
+            .x(1)
+            .f(clock.elapsed(), 10, 3)
+            .x(1)
+            .a("s")
+            .write_slash();
+    }
     Ok(())
+}
+
+/// `report_stat_(stat, stage_str)` of `prox_search_2_`
+/// (`search/prox_search_m.fypp:318-345`).
+fn report_stat(
+    stat: Stat,
+    stage_str: &str,
+    n_iter_def: i32,
+    n_iter: i32,
+    omega_in_a: Cplx,
+    omega_in_b: Cplx,
+) {
+    if log_on("WARN") {
+        FLine::new()
+            .a("Failed during ")
+            .a(stage_str)
+            .a(" : ")
+            .a(stat.str())
+            .write();
+    }
+    if log_on("INFO") {
+        FLine::new()
+            .x(3)
+            .a("n_iter_def :")
+            .x(1)
+            .i0(n_iter_def)
+            .write();
+        FLine::new().x(3).a("n_iter     :").x(1).i0(n_iter).write();
+        for (t, w) in
+            [("omega_in_a :", omega_in_a), ("omega_in_b :", omega_in_b)]
+        {
+            FLine::new()
+                .x(3)
+                .a(t)
+                .x(1)
+                .e(w.re, 24, 16)
+                .e(w.im, 24, 16)
+                .write();
+        }
+    }
 }
