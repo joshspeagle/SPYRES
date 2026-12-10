@@ -1049,6 +1049,7 @@ impl InlistBundle {
                 use_other_solver_monitor,
                 use_other_wind,
                 use_other_adjust_mdot,
+                use_other_j_for_adjust_j_lost,
                 use_other_torque,
                 use_other_torque_implicit,
                 use_other_energy,

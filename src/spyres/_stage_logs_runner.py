@@ -19,12 +19,13 @@ Note: This module deliberately imports only stdlib and ``spyres._rust`` so
 
 from __future__ import annotations
 
+import hashlib
 import pathlib
 import re
 import shlex
 import shutil
 import tempfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any
 
 from spyres import _rust
@@ -34,10 +35,16 @@ _LOG_DIR_RE = re.compile(
     r"^\s*log_directory\s*=\s*['\"]([^'\"]+)['\"]",
     re.IGNORECASE | re.MULTILINE,
 )
+_WRITE_PROFILES_RE = re.compile(
+    r"^\s*write_profiles_flag\s*=\s*(\.(?:true|false)\.)",
+    re.IGNORECASE | re.MULTILINE,
+)
 _EXTRA_CTRL_RE = re.compile(
     r"^\s*extra_controls_inlist\w*\s*=\s*['\"]([^'\"]+)['\"]",
     re.IGNORECASE | re.MULTILINE,
 )
+_SKIP_SNAPSHOT_TOP = frozenset({"docs", ".mesa_temp_cache"})
+_SKIP_HARVEST_NAMES = frozenset({"rn", ".rn_stage_capture", "inlist"})
 
 
 def sanitize_stage_label(inlist_name: str) -> str:
@@ -254,29 +261,115 @@ def _parse_rn_with_logs_dirs(
     return [(op, a1, a2, None) for op, a1, a2 in rust_stages]
 
 
+def _iter_inlist_stripped(
+    case_dir: pathlib.Path,
+    inlist_name: str,
+    depth: int = 0,
+    seen: set[str] | None = None,
+) -> Iterator[str]:
+    """Yield comment-stripped text of ``inlist_name`` and extra controls."""
+    if depth > 3:
+        return
+    visited = set() if seen is None else seen
+    if inlist_name in visited:
+        return
+    visited.add(inlist_name)
+    inlist_path = case_dir / inlist_name
+    if not inlist_path.is_file():
+        return
+    raw = inlist_path.read_text(encoding="utf-8", errors="replace")
+    stripped = "\n".join(ln.split("!", 1)[0] for ln in raw.splitlines())
+    yield stripped
+    for extra in _EXTRA_CTRL_RE.findall(stripped):
+        yield from _iter_inlist_stripped(
+            case_dir, extra.strip(), depth + 1, visited
+        )
+
+
 def _resolve_inlist_log_directory(
     case_dir: pathlib.Path,
     inlist_name: str,
     depth: int = 0,
 ) -> str:
-    """Resolve `&controls::log_directory` for one stage (default `LOGS`)."""
-    if depth > 3:
-        return "LOGS"
-    inlist_path = case_dir / inlist_name
-    if not inlist_path.is_file():
-        return "LOGS"
-    raw = inlist_path.read_text(encoding="utf-8", errors="replace")
-    stripped = "\n".join(ln.split("!", 1)[0] for ln in raw.splitlines())
-    matches = _LOG_DIR_RE.findall(stripped)
-    if matches:
-        val = str(matches[-1]).strip().strip("/")
-        if val:
-            return val
-    for extra in _EXTRA_CTRL_RE.findall(stripped):
-        resolved = _resolve_inlist_log_directory(case_dir, extra, depth + 1)
-        if resolved != "LOGS":
-            return resolved
+    """Resolve ``&controls::log_directory`` for one stage (default ``LOGS``)."""
+    for stripped in _iter_inlist_stripped(case_dir, inlist_name, depth):
+        matches = _LOG_DIR_RE.findall(stripped)
+        if matches:
+            val = str(matches[-1]).strip().strip("/")
+            if val:
+                return val
     return "LOGS"
+
+
+def inlist_disables_profiles(
+    case_dir: pathlib.Path,
+    inlist_name: str,
+) -> bool:
+    """Return whether ``inlist_name`` sets ``write_profiles_flag = .false.``.
+
+    MESA defaults ``write_profiles_flag`` to ``.true.``; ``StarLogsOptions``
+    must avoid forcing ``Some(true)`` when a test inlist explicitly disables
+    radial profiles.
+    """
+    last_val: str | None = None
+    for stripped in _iter_inlist_stripped(case_dir, inlist_name):
+        for match in _WRITE_PROFILES_RE.findall(stripped):
+            last_val = match.lower()
+    return last_val == ".false."
+
+
+def snapshot_dir_hashes(root: pathlib.Path) -> dict[str, str]:
+    """Return relative POSIX path to SHA-256 hex digest under ``root``."""
+    out: dict[str, str] = {}
+    if not root.is_dir():
+        return out
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root).as_posix()
+        top = path.relative_to(root).parts[0]
+        if top in _SKIP_SNAPSHOT_TOP:
+            continue
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        out[rel] = digest
+    return out
+
+
+def copy_generated_artifacts(
+    staged_dir: pathlib.Path,
+    pre_snapshot: Mapping[str, str],
+    out_target: pathlib.Path,
+) -> list[str]:
+    """Copy created or modified files from ``staged_dir`` to ``out_target``.
+
+    Skips driver scripts/wrappers (``rn``, ``inlist`` wrapper) and preserves
+    any streaming log files already written directly under ``out_target``.
+    """
+    copied: list[str] = []
+    if not staged_dir.is_dir():
+        return copied
+    for path in sorted(staged_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        rel_path = path.relative_to(staged_dir)
+        rel = rel_path.as_posix()
+        top = rel_path.parts[0]
+        if top in _SKIP_SNAPSHOT_TOP or rel in _SKIP_HARVEST_NAMES:
+            continue
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if pre_snapshot.get(rel) == digest:
+            continue
+        dst = out_target / rel_path
+        if (
+            rel_path.name
+            in ("history.data", "map_history.data", "binary_history.data")
+            and dst.is_file()
+        ):
+            continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, dst)
+        copied.append(rel)
+    return copied
 
 
 def _effective_stage_logs_dir(
@@ -435,6 +528,29 @@ def _merge_stage_reports(stage_reps: list[dict[str, Any]]) -> dict[str, Any]:
     return merged
 
 
+def _clear_stage_profile_files(log_root: pathlib.Path) -> None:
+    """Remove per-stage radial profile files before the next shared stage."""
+    if not log_root.is_dir():
+        return
+    (log_root / "profiles.index").unlink(missing_ok=True)
+    for prof_path in log_root.glob("*prof*.data"):
+        if prof_path.is_file():
+            prof_path.unlink(missing_ok=True)
+
+
+def _snapshot_stage_profile_files(
+    log_root: pathlib.Path,
+    snap_dir: pathlib.Path,
+) -> None:
+    """Copy ``profiles.index`` and ``*prof*.data`` into ``snap_dir``."""
+    idx_path = log_root / "profiles.index"
+    if idx_path.is_file():
+        shutil.copy2(idx_path, snap_dir / "profiles.index")
+    for prof_path in sorted(log_root.glob("*prof*.data")):
+        if prof_path.is_file():
+            shutil.copy2(prof_path, snap_dir / prof_path.name)
+
+
 def run_star_case_with_stage_logs(
     case_dir: pathlib.Path,
     out_target: pathlib.Path,
@@ -448,14 +564,44 @@ def run_star_case_with_stage_logs(
     allow_unsupported_controls: bool = False,
     extras: Any = None,
     extras_resolver: Callable[[pathlib.Path], Any] | None = None,
+    keep_artifacts: bool = False,
 ) -> dict[str, Any]:
-    """Execute one ``star`` case, snapshotting ``stage_logs/`` if shared."""
+    """Execute one ``star`` case, snapshotting ``stage_logs/`` and artifacts."""
+    eff_extras_single = (
+        extras
+        if extras is not None
+        else (extras_resolver(case_dir) if extras_resolver else None)
+    )
     if not is_logs_dir or (case_dir / "inlist_multi_stars_job").is_file():
-        eff_extras = (
-            extras
-            if extras is not None
-            else (extras_resolver(case_dir) if extras_resolver else None)
-        )
+        if keep_artifacts and is_logs_dir:
+            out_target.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
+                staged_dir = _stage_case_tree(case_dir, pathlib.Path(tmp_dir))
+                pre_snap = snapshot_dir_hashes(staged_dir)
+                default_inlist = (
+                    "inlist"
+                    if (staged_dir / "inlist").is_file()
+                    else "inlist_multi_stars_job"
+                )
+                eff_wp = write_profiles or (
+                    not inlist_disables_profiles(staged_dir, default_inlist)
+                )
+                rep = dict(
+                    _rust.trace_star_case(
+                        str(staged_dir),
+                        str(out_target),
+                        max_steps_per_stage=max_steps,
+                        skip_optional=skip_optional,
+                        respect_intervals=respect_intervals,
+                        write_profiles=eff_wp,
+                        is_logs_dir=True,
+                        numerics_mode=numerics_mode,
+                        allow_unsupported_controls=allow_unsupported_controls,
+                        extras=eff_extras_single,
+                    )
+                )
+                copy_generated_artifacts(staged_dir, pre_snap, out_target)
+                return rep
         return dict(
             _rust.trace_star_case(
                 str(case_dir),
@@ -467,7 +613,7 @@ def run_star_case_with_stage_logs(
                 is_logs_dir=is_logs_dir,
                 numerics_mode=numerics_mode,
                 allow_unsupported_controls=allow_unsupported_controls,
-                extras=eff_extras,
+                extras=eff_extras_single,
             )
         )
 
@@ -485,12 +631,40 @@ def run_star_case_with_stage_logs(
             pending_cps = []
 
     distinct_dirs = {grp[4] for grp in do_groups}
-    if len(do_groups) <= 1 or len(distinct_dirs) == len(do_groups):
-        eff_extras = (
-            extras
-            if extras is not None
-            else (extras_resolver(case_dir) if extras_resolver else None)
-        )
+    stage_disables = (
+        [inlist_disables_profiles(case_dir, grp[1]) for grp in do_groups]
+        if keep_artifacts and do_groups
+        else []
+    )
+    uniform_distinct = (
+        len(do_groups) <= 1 or len(distinct_dirs) == len(do_groups)
+    ) and (not stage_disables or len(set(stage_disables)) <= 1)
+    if uniform_distinct:
+        eff_wp = write_profiles
+        if keep_artifacts:
+            eff_wp = write_profiles or (
+                not any(stage_disables) if stage_disables else True
+            )
+            out_target.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
+                staged_dir = _stage_case_tree(case_dir, pathlib.Path(tmp_dir))
+                pre_snap = snapshot_dir_hashes(staged_dir)
+                rep = dict(
+                    _rust.trace_star_case(
+                        str(staged_dir),
+                        str(out_target),
+                        max_steps_per_stage=max_steps,
+                        skip_optional=skip_optional,
+                        respect_intervals=respect_intervals,
+                        write_profiles=eff_wp,
+                        is_logs_dir=True,
+                        numerics_mode=numerics_mode,
+                        allow_unsupported_controls=allow_unsupported_controls,
+                        extras=eff_extras_single,
+                    )
+                )
+                copy_generated_artifacts(staged_dir, pre_snap, out_target)
+                return rep
         return dict(
             _rust.trace_star_case(
                 str(case_dir),
@@ -498,11 +672,11 @@ def run_star_case_with_stage_logs(
                 max_steps_per_stage=max_steps,
                 skip_optional=skip_optional,
                 respect_intervals=respect_intervals,
-                write_profiles=write_profiles,
+                write_profiles=eff_wp,
                 is_logs_dir=is_logs_dir,
                 numerics_mode=numerics_mode,
                 allow_unsupported_controls=allow_unsupported_controls,
-                extras=eff_extras,
+                extras=eff_extras_single,
             )
         )
 
@@ -518,10 +692,13 @@ def run_star_case_with_stage_logs(
         log_root = out_target / eff_dir
         for fname in ("history.data", "map_history.data"):
             (log_root / fname).unlink(missing_ok=True)
+        if keep_artifacts:
+            _clear_stage_profile_files(log_root)
 
     stage_reps: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
         staged_dir = _stage_case_tree(case_dir, pathlib.Path(tmp_dir))
+        pre_snap = snapshot_dir_hashes(staged_dir) if keep_artifacts else {}
         for stage_idx, (
             cps,
             inlist_name,
@@ -531,6 +708,8 @@ def run_star_case_with_stage_logs(
         ) in enumerate(do_groups, start=1):
             log_root = out_target / eff_dir
             (log_root / "map_history.data").unlink(missing_ok=True)
+            if keep_artifacts:
+                _clear_stage_profile_files(log_root)
 
             (staged_dir / "rn").write_text(
                 _single_stage_rn_text(cps, inlist_name, out_mod, rn_logs),
@@ -541,6 +720,10 @@ def run_star_case_with_stage_logs(
                 if extras is not None
                 else (extras_resolver(case_dir) if extras_resolver else None)
             )
+            eff_wp = write_profiles or (
+                keep_artifacts
+                and not inlist_disables_profiles(staged_dir, inlist_name)
+            )
             rep = dict(
                 _rust.trace_star_case(
                     str(staged_dir),
@@ -548,7 +731,7 @@ def run_star_case_with_stage_logs(
                     max_steps_per_stage=max_steps,
                     skip_optional=False,
                     respect_intervals=respect_intervals,
-                    write_profiles=write_profiles,
+                    write_profiles=eff_wp,
                     is_logs_dir=True,
                     numerics_mode=numerics_mode,
                     allow_unsupported_controls=allow_unsupported_controls,
@@ -570,6 +753,8 @@ def run_star_case_with_stage_logs(
                 map_hist = written_hist.parent / "map_history.data"
                 if map_hist.is_file():
                     shutil.copy2(map_hist, snap_dir / "map_history.data")
+                if keep_artifacts:
+                    _snapshot_stage_profile_files(written_hist.parent, snap_dir)
             elif not failed:
                 rep["status"] = "error"
                 rep["error"] = (
@@ -579,5 +764,67 @@ def run_star_case_with_stage_logs(
                 break
             if failed:
                 break
+        if keep_artifacts:
+            copy_generated_artifacts(staged_dir, pre_snap, out_target)
 
     return _merge_stage_reports(stage_reps)
+
+
+def run_binary_or_astero_preserving_artifacts(
+    suite: str,
+    case_dir: pathlib.Path,
+    out_target: pathlib.Path,
+    *,
+    max_steps: int | None = None,
+    skip_optional: bool = True,
+    respect_intervals: bool = False,
+    write_profiles: bool = False,
+    is_logs_dir: bool = True,
+    numerics_mode: str | None = None,
+    allow_unsupported_controls: bool = False,
+    extras: Any = None,
+) -> dict[str, Any]:
+    """Execute ``binary`` or ``astero`` in writable staging and keep outputs."""
+    out_target.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="spyres_stage_") as tmp_dir:
+        staged_dir = _stage_case_tree(case_dir, pathlib.Path(tmp_dir))
+        pre_snap = snapshot_dir_hashes(staged_dir)
+        if suite == "binary":
+            rep = dict(
+                _rust.trace_binary_case(
+                    str(staged_dir),
+                    str(out_target),
+                    max_steps=max_steps,
+                    respect_intervals=respect_intervals,
+                    is_logs_dir=is_logs_dir,
+                    numerics_mode=numerics_mode,
+                    allow_unsupported_controls=allow_unsupported_controls,
+                    extras=extras,
+                )
+            )
+        elif suite == "astero":
+            inlists = sorted(
+                p.name for p in staged_dir.glob("inlist*") if p.is_file()
+            )
+            disabled = bool(inlists) and all(
+                inlist_disables_profiles(staged_dir, name) for name in inlists
+            )
+            eff_wp = write_profiles or (not disabled)
+            rep = dict(
+                _rust.trace_astero_case(
+                    str(staged_dir),
+                    str(out_target),
+                    max_steps_per_stage=max_steps,
+                    skip_optional=skip_optional,
+                    respect_intervals=respect_intervals,
+                    write_profiles=eff_wp,
+                    is_logs_dir=is_logs_dir,
+                    numerics_mode=numerics_mode,
+                    allow_unsupported_controls=allow_unsupported_controls,
+                    extras=extras,
+                )
+            )
+        else:
+            raise ValueError(f"unsupported suite {suite!r}")
+        copy_generated_artifacts(staged_dir, pre_snap, out_target)
+        return rep

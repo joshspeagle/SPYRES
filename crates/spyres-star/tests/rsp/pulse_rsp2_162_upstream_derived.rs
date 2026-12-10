@@ -454,6 +454,7 @@ fn test_rsp2_hp_face_unclamped_and_get_scale_height_init() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch() {
     let model = hydrated_solar_zams();
 
@@ -528,12 +529,26 @@ fn test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch() {
     assert!(encode_gsm_hdf5(&g120_atm, &pts120_atm, 101).is_err());
 
     // 7. Faithful `pulse.f90` `get_pulse_data` / `write_pulse_data` dispatch.
+    // Schema 120 first re-evaluates `eval_eps_grav_and_partials` in place,
+    // which returns `ierr = -1` for `dt <= 0`
+    // (`star/private/pulse_gyre.f90:191-200`, `star/private/eps_grav.f90:43-46`).
+    if g120_model.dt <= 0.0 {
+        let e = get_pulse_data(&g120_model, "gsm", true, false, true)
+            .expect_err("schema 120 with dt <= 0 stops in eval_eps_grav");
+        assert!(e.to_string().contains("eval_eps_grav_and_partials"));
+    }
+    let mut g110_model = model.clone();
+    g110_model.controls.gyre_data_schema = 110;
     let gsm_ds =
-        get_pulse_data(&g120_model, "gsm", true, false, true).expect("gsm ds");
-    assert!(matches!(gsm_ds, PulseDataset::Gyre { .. }));
+        get_pulse_data(&g110_model, "gsm", true, false, true).expect("gsm ds");
+    let PulseDataset::Gyre { global, point } = &gsm_ds else {
+        panic!("gsm dispatches to get_gyre_data");
+    };
+    let h5_110 =
+        encode_gsm_hdf5(global, point, 110).expect("gsm hdf5 schema 110");
     let gsm_bin =
-        write_pulse_data(&g120_model, "gsm", &gsm_ds).expect("gsm bin");
-    assert!(matches!(gsm_bin, PulseSerialized::Binary(ref b) if b == &h5_120));
+        write_pulse_data(&g110_model, "gsm", &gsm_ds).expect("gsm bin");
+    assert!(matches!(gsm_bin, PulseSerialized::Binary(ref b) if b == &h5_110));
 
     let fg_ds =
         get_pulse_data(&model, "fgong", true, false, false).expect("fgong ds");

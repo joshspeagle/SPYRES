@@ -235,5 +235,6 @@ def render_case_table_markdown(
     lines.extend(report_sections._render_photo_restart_section(records))
     lines.extend(report_sections._render_time_budget_section(records))
     lines.extend(report_sections._render_full_history_diff_section(records))
+    lines.extend(report_sections._render_declared_artifacts_section(records))
     lines.append("")
     return "\n".join(lines)
