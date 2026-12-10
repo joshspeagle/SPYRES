@@ -427,7 +427,7 @@ fn revise_lnt_for_qhse(
     Ok(())
 }
 
-/// `get_kap` (`star/private/kap_support.f90:204-527`) for cell `k1`
+/// `get_kap` (`star/private/kap_support.f90:204-526`) for cell `k1`
 /// (1-based) with explicit composition and EOS arguments, as
 /// `revise_lnT_for_QHSE` calls it (`star/private/hydro_rsp2_support.f90:393-398`).
 /// `lnfree_e` and `eta` are `(value, d/dlnRho, d/dlnT)`. Returns `kap`.
