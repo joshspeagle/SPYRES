@@ -19,38 +19,38 @@
     {
       "section": "star_job",
       "upstream_keys": 455,
-      "supported_keys": 242,
-      "unused_keys": 4,
+      "supported_keys": 244,
+      "unused_keys": 17,
       "headless_gui_keys": 3,
       "terminal_output_keys": 8,
-      "unimplemented_upstream_keys": 198
+      "unimplemented_upstream_keys": 183
     },
     {
       "section": "eos",
       "upstream_keys": 102,
-      "supported_keys": 91,
+      "supported_keys": 93,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 9,
-      "unimplemented_upstream_keys": 2
+      "unimplemented_upstream_keys": 0
     },
     {
       "section": "kap",
       "upstream_keys": 51,
-      "supported_keys": 39,
+      "supported_keys": 41,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 10,
-      "unimplemented_upstream_keys": 2
+      "unimplemented_upstream_keys": 0
     },
     {
       "section": "controls",
       "upstream_keys": 1448,
-      "supported_keys": 1285,
-      "unused_keys": 13,
+      "supported_keys": 1287,
+      "unused_keys": 48,
       "headless_gui_keys": 0,
       "terminal_output_keys": 17,
-      "unimplemented_upstream_keys": 133
+      "unimplemented_upstream_keys": 96
     },
     {
       "section": "binary_job",
