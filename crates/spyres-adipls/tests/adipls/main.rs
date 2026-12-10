@@ -24,7 +24,9 @@ mod taps_parity;
 pub(crate) fn io_dir() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static SEQ: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    // Cargo's per-target scratch directory, so the files do not pile up in
+    // the system temporary directory.
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!(
         "spyres_adipls_io_{}_{}",
         std::process::id(),
         SEQ.fetch_add(1, Ordering::Relaxed)

@@ -681,7 +681,10 @@ def test_astero_adipls_pyo3_binding_and_extras_unit(
     g_cgs = captured["cgrav0"]
     m_g = constants.MSUN * captured["star_mass"]
 
-    adipls = _rust.AsteroAdipls(str(orig))
+    # `orig` is the shared test-inputs tree: ADIPLS writes elsewhere.
+    adipls = _rust.AsteroAdipls(
+        str(orig), output_root=str(tmp_path / "adipls_out")
+    )
     with pytest.raises(RuntimeError, match="before store_model"):
         adipls.get_one_el_info(
             handle,
@@ -1037,7 +1040,9 @@ def test_surface_effects_pyo3_bindings_and_error_guards(
         extras=_HandleCapture(),
     )
     handle = captured["handle"]
-    adipls = _rust.AsteroAdipls(str(orig))
+    adipls = _rust.AsteroAdipls(
+        str(orig), output_root=str(tmp_path / "adipls_out")
+    )
     with pytest.raises(RuntimeError, match="before store_model"):
         adipls.get_astero_one_el_info(handle, 0, 800.0, 4000.0, 200, 0.0, False)
     with pytest.raises(RuntimeError, match="overflows i32"):
