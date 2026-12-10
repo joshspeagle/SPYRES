@@ -15,8 +15,8 @@
 schema_version = 1
 
 [census]
-cases = 103
-case_set_sha256 = "7c8c0c776027ccfa08117b6f1d07e7ef3302830673d750e5f3f68c5c9beb2d41"
+cases = 106
+case_set_sha256 = "28164ea473abaa03f82cc12252b66d7c3a55be69e2fcdf98545108db3eb64776"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/star_1177_oracles/mesa_26_4_1_star_1177.hex"
@@ -496,7 +496,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/remove_shells.f90::do_relax_to_star_cut"
-case_taken_count = 103
+case_taken_count = 104
 unreached_count = 18
 unreached = [1212, 1213, 1216, 1250, 1253, 1279, 1329, 1331, 1332, 1334, 1335, 1337, 1339, 1341, 1342, 1347, 1349, 1350]
 sources = ["benchmarks/fortran_mesa/star_init_r2_oracles/mesa_26_4_1_star_init_r2_oracles.tsv"]
@@ -632,15 +632,15 @@ unmeasured_sources = []
 
 [[routine]]
 id = "star/private/remove_shells.f90::do_remove_surface"
-case_taken_count = 0
-unreached_count = 0
-unreached = []
+case_taken_count = 12
+unreached_count = 4
+unreached = [1014, 1025, 1033, 1034]
 sources = ["benchmarks/fortran_mesa/star_init_r2_oracles/mesa_26_4_1_star_init_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
 id = "star/private/remove_shells.f90::do_remove_surface_at_cell_k"
-case_taken_count = 0
+case_taken_count = 5
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/star_init_r2_oracles/mesa_26_4_1_star_init_r2_oracles.tsv"]

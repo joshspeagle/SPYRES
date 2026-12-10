@@ -156,18 +156,161 @@ pub enum PulseSerialized {
     Binary(Vec<u8>),
 }
 
+/// `s% other_get_pulse_data(id, data_format, add_center_point,
+/// keep_surface_point, add_atmosphere, global_data, point_data, ierr)`
+/// (`star/private/pulse.f90:113-117`).
+pub type OtherGetPulseData = dyn Fn(
+    &StarModel,
+    &str,
+    bool,
+    bool,
+    bool,
+) -> Result<PulseDataset, PulseWriteError>;
+
+/// `s% other_edit_pulse_data(id, data_format, global_data, point_data,
+/// ierr)` (`star/private/pulse.f90:141-143`).
+pub type OtherEditPulseData =
+    dyn Fn(&StarModel, &str, &mut PulseDataset) -> Result<(), PulseWriteError>;
+
+/// `s% other_export_pulse_data(id, data_format, filename, add_center_point,
+/// keep_surface_point, add_atmosphere, ierr)` (`star/private/pulse.f90:67-71`).
+pub type OtherExportPulseData = dyn Fn(
+    &StarModel,
+    &str,
+    &Path,
+    bool,
+    bool,
+    bool,
+) -> Result<(), PulseWriteError>;
+
+/// The three pulsation-data hooks of `star_info` and their controls
+/// (`use_other_export_pulse_data`, `use_other_get_pulse_data`,
+/// `use_other_edit_pulse_data`, `star/defaults/controls.defaults`, all
+/// `.false.`). A hook runs when its control is set and the procedure
+/// pointer is associated (`ASSOCIATED(s% other_*)`), i.e. `Some`.
+/// [`PulseDataHooks::default`] is upstream's default: no hook runs.
+#[derive(Clone, Copy, Default)]
+pub struct PulseDataHooks<'a> {
+    /// `s% use_other_export_pulse_data`.
+    pub use_other_export_pulse_data: bool,
+    /// `s% other_export_pulse_data`.
+    pub other_export_pulse_data: Option<&'a OtherExportPulseData>,
+    /// `s% use_other_get_pulse_data`.
+    pub use_other_get_pulse_data: bool,
+    /// `s% other_get_pulse_data`.
+    pub other_get_pulse_data: Option<&'a OtherGetPulseData>,
+    /// `s% use_other_edit_pulse_data`.
+    pub use_other_edit_pulse_data: bool,
+    /// `s% other_edit_pulse_data`.
+    pub other_edit_pulse_data: Option<&'a OtherEditPulseData>,
+}
+
+impl std::fmt::Debug for PulseDataHooks<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PulseDataHooks")
+            .field(
+                "use_other_export_pulse_data",
+                &self.use_other_export_pulse_data,
+            )
+            .field(
+                "other_export_pulse_data",
+                &self.other_export_pulse_data.is_some(),
+            )
+            .field("use_other_get_pulse_data", &self.use_other_get_pulse_data)
+            .field("other_get_pulse_data", &self.other_get_pulse_data.is_some())
+            .field("use_other_edit_pulse_data", &self.use_other_edit_pulse_data)
+            .field(
+                "other_edit_pulse_data",
+                &self.other_edit_pulse_data.is_some(),
+            )
+            .finish()
+    }
+}
+
 /// Fetches pulsation arrays (`get_pulse_data`, `star/private/pulse.f90:89-147`)
 /// across all seven MESA formats (`cafein`, `fgong`, `osc`, `gyre`, `gsm`,
-/// `saio`, `gr1d`, case-insensitive).
-///
-/// Matches upstream dispatch (`'gsm'` -> `get_gyre_data`). Upstream user hook
-/// controls `use_other_get_pulse_data` and `use_other_edit_pulse_data`
-/// (`star/private/pulse.f90:96-114`) are currently unported.
+/// `saio`, `gr1d`, case-insensitive) with no user hooks installed
+/// ([`get_pulse_data_with_hooks`] with [`PulseDataHooks::default`]).
 ///
 /// # Errors
-/// Returns [`PulseWriteError`] on an unrecognized `data_format` or any error
-/// from the underlying producer.
+/// As [`get_pulse_data_with_hooks`].
 pub fn get_pulse_data(
+    model: &StarModel,
+    data_format: &str,
+    add_center_point: bool,
+    keep_surface_point: bool,
+    add_atmosphere: bool,
+) -> Result<PulseDataset, PulseWriteError> {
+    get_pulse_data_with_hooks(
+        model,
+        data_format,
+        add_center_point,
+        keep_surface_point,
+        add_atmosphere,
+        &PulseDataHooks::default(),
+    )
+}
+
+/// `get_pulse_data` (`star/private/pulse.f90:89-147`): hands off to
+/// `other_get_pulse_data` when `use_other_get_pulse_data` and the hook is
+/// associated (`:113-117`); otherwise dispatches on the lower-cased format
+/// (`'gsm'` -> `get_gyre_data`, `:119-136`) and then, when
+/// `use_other_edit_pulse_data` and the hook is associated, calls
+/// `other_edit_pulse_data` on the result (`:141-143`).
+///
+/// Upstream calls the edit hook even when the producer set `ierr /= 0`,
+/// passing it arrays left unallocated or partly filled and overwriting
+/// `ierr` with the hook's. That read is undefined, so a producer failure
+/// with the edit hook active is an explicit error here (`#169`).
+///
+/// # Errors
+/// Returns [`PulseWriteError`] on an unrecognized `data_format` (`:137-139`),
+/// any error from the producer or a hook, and the undefined case above.
+pub fn get_pulse_data_with_hooks(
+    model: &StarModel,
+    data_format: &str,
+    add_center_point: bool,
+    keep_surface_point: bool,
+    add_atmosphere: bool,
+    hooks: &PulseDataHooks<'_>,
+) -> Result<PulseDataset, PulseWriteError> {
+    if hooks.use_other_get_pulse_data {
+        if let Some(hook) = hooks.other_get_pulse_data {
+            return hook(
+                model,
+                data_format,
+                add_center_point,
+                keep_surface_point,
+                add_atmosphere,
+            );
+        }
+    }
+    let got = get_pulse_data_select(
+        model,
+        data_format,
+        add_center_point,
+        keep_surface_point,
+        add_atmosphere,
+    );
+    if hooks.use_other_edit_pulse_data {
+        if let Some(hook) = hooks.other_edit_pulse_data {
+            let mut data = got.map_err(|e| {
+                PulseWriteError::Upstream(format!(
+                    "get_pulse_data: other_edit_pulse_data would receive the \
+                     unset arrays of a failed producer ({e}) \
+                     (star/private/pulse.f90:141-143; #169)"
+                ))
+            })?;
+            hook(model, data_format, &mut data)?;
+            return Ok(data);
+        }
+    }
+    got
+}
+
+/// The `select case (StrLowCase(data_format))` of `get_pulse_data`
+/// (`star/private/pulse.f90:119-139`).
+fn get_pulse_data_select(
     model: &StarModel,
     data_format: &str,
     add_center_point: bool,
@@ -315,11 +458,12 @@ pub fn write_pulse_data(
 }
 
 /// Writes pulsation data for `data_format` to `filename`
-/// (`export_pulse_data`, `star/private/pulse.f90:42-86`).
+/// (`export_pulse_data`, `star/private/pulse.f90:42-86`) with no user hooks
+/// installed ([`export_pulse_data_with_hooks`] with
+/// [`PulseDataHooks::default`]).
 ///
 /// # Errors
-/// Propagates errors from [`get_pulse_data`], [`write_pulse_data`], or file
-/// creation.
+/// As [`export_pulse_data_with_hooks`].
 pub fn export_pulse_data(
     model: &StarModel,
     data_format: &str,
@@ -328,12 +472,53 @@ pub fn export_pulse_data(
     keep_surface_point: bool,
     add_atmosphere: bool,
 ) -> Result<(), PulseWriteError> {
-    let data = get_pulse_data(
+    export_pulse_data_with_hooks(
+        model,
+        data_format,
+        filename,
+        add_center_point,
+        keep_surface_point,
+        add_atmosphere,
+        &PulseDataHooks::default(),
+    )
+}
+
+/// `export_pulse_data` (`star/private/pulse.f90:42-86`): hands off to
+/// `other_export_pulse_data` when `use_other_export_pulse_data` and the hook
+/// is associated (`:67-71`); otherwise `get_pulse_data` (`:75-77`) and
+/// `write_pulse_data` (`:81-82`).
+///
+/// # Errors
+/// Propagates errors from the hook, [`get_pulse_data_with_hooks`],
+/// [`write_pulse_data`], or file creation.
+pub fn export_pulse_data_with_hooks(
+    model: &StarModel,
+    data_format: &str,
+    filename: &Path,
+    add_center_point: bool,
+    keep_surface_point: bool,
+    add_atmosphere: bool,
+    hooks: &PulseDataHooks<'_>,
+) -> Result<(), PulseWriteError> {
+    if hooks.use_other_export_pulse_data {
+        if let Some(hook) = hooks.other_export_pulse_data {
+            return hook(
+                model,
+                data_format,
+                filename,
+                add_center_point,
+                keep_surface_point,
+                add_atmosphere,
+            );
+        }
+    }
+    let data = get_pulse_data_with_hooks(
         model,
         data_format,
         add_center_point,
         keep_surface_point,
         add_atmosphere,
+        hooks,
     )?;
     let bytes = match write_pulse_data(model, data_format, &data)? {
         PulseSerialized::Text(s) => s.into_bytes(),

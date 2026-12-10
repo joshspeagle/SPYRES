@@ -626,6 +626,11 @@ fn do_adjust_mesh_with(
     }
 
     let nz = model.nz;
+    // `remesh` zeroes the conservation diagnostics before any early return
+    // (`star/private/adjust_mesh.f90:78-80`).
+    model.aux.mesh_adjust_ke_conservation = 0.0;
+    model.aux.mesh_adjust_ie_conservation = 0.0;
+    model.aux.mesh_adjust_pe_conservation = 0.0;
     let mw = effective_mix_wind_controls(model, cfg);
     if mw.remesh_max_allowed_logt < 100.0 {
         let max_logt = model

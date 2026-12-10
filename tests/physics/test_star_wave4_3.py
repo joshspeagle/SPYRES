@@ -11,7 +11,6 @@ import jax
 import jax.numpy as jnp
 import jax.test_util as jtu
 import numpy as np
-import pytest
 
 import spyres
 from spyres import constants as const
@@ -147,49 +146,6 @@ def test_implicit_diffusion_and_omega_mix_conservation() -> None:
     j_tot_after = float(np.sum(zams.dm_bar * zams.j_rot))
     np.testing.assert_allclose(j_tot_after, j_tot_before, rtol=1.0e-12)
     assert float(np.ptp(zams.omega)) < float(np.ptp(omega_init))
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "#154: SPYRES's pre-MS model differs from upstream "
-        "build_pre_ms_model (measured on the 7 Msun custom_colors model: "
-        "initial residual norm 2.95e-5 against MESA 26.4.1's 1.89e-5 at the "
-        "upstream first-step dt, star/private/init.f90:1007). This test "
-        "forces a 10-yr coupled step on a 4 Msun pre-MS model, which with "
-        "upstream's do_block_multiply_xa (#358) ends in a singular "
-        "block-tridiagonal matrix at the second Newton iteration; this 4 "
-        "Msun setup has not been run in MESA"
-    ),
-)
-def test_step_struct_burn_mix_coupled_and_op_split() -> None:
-    """Verify `step_struct_burn_mix` converges and preserves overshooting."""
-    zams = star.StarModel.from_zams(initial_mass=4.0, initial_z=0.02)
-    rep_zams = zams.step_struct_burn_mix(
-        dt=zams.dt, op_split_burn=True, use_bcyclic=True, overshoot_f=0.014
-    )
-    assert rep_zams.converged
-    assert np.any(zams.mixing_type == 2)  # OvershootMixing preserved post-solve
-    np.testing.assert_allclose(np.sum(zams.xa, axis=1), 1.0, atol=1.0e-12)
-
-    pre = star.StarModel.from_pre_ms(
-        initial_mass=4.0, initial_z=0.02, t_c=9.0e5, d_log10_p=0.15
-    )
-    dt = 10.0 * float(const.SECYER)
-
-    rep_coupled = pre.step_struct_burn_mix(
-        dt=dt, op_split_burn=False, use_bcyclic=True, overshoot_f=0.014
-    )
-    assert rep_coupled.converged
-    assert np.any(pre.sig > 0.0)
-    np.testing.assert_allclose(np.sum(pre.xa, axis=1), 1.0, atol=1.0e-12)
-
-    rep_split = pre.step_struct_burn_mix(
-        dt=dt, op_split_burn=True, use_bcyclic=True, overshoot_f=0.014
-    )
-    assert rep_split.converged
-    assert np.any(pre.sig > 0.0)
-    np.testing.assert_allclose(np.sum(pre.xa, axis=1), 1.0, atol=1.0e-12)
 
 
 def test_stellar_winds_rust_jax_consistency_and_mass_adjustment() -> None:

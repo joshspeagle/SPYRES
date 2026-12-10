@@ -478,8 +478,6 @@ pub struct ControlsUnwiredState {
     pub trace_evolve: bool,
     /// MESA `&controls` field `use_other_mlt_results` (line `1367`).
     pub use_other_mlt_results: bool,
-    /// MESA `&controls` field `use_other_j_for_adjust_J_lost` (line `1365`).
-    pub use_other_j_for_adjust_j_lost: bool,
     /// MESA `&controls` field `use_other_remove_surface` (line `1390`).
     pub use_other_remove_surface: bool,
     /// MESA `&controls` field `use_other_am_mixing` (line `1368`).
@@ -666,7 +664,6 @@ impl Default for ControlsUnwiredState {
             report_bad_negative_xa: false,
             trace_evolve: false,
             use_other_mlt_results: false,
-            use_other_j_for_adjust_j_lost: false,
             use_other_remove_surface: false,
             use_other_am_mixing: false,
             use_other_brunt: false,
@@ -7566,7 +7563,7 @@ fn set_controls_for_writing_part4(
     nml.use_other_diffusion_factor =
         controls.diffusion.use_other_diffusion_factor; // ctrls_io.f90:4137
     nml.use_other_adjust_mdot = controls.use_other_adjust_mdot; // ctrls_io.f90:4138
-    nml.use_other_j_for_adjust_j_lost = unwired.use_other_j_for_adjust_j_lost; // ctrls_io.f90:4139
+    nml.use_other_j_for_adjust_j_lost = controls.use_other_j_for_adjust_j_lost; // ctrls_io.f90:4139
     nml.use_other_alpha_mlt = controls.use_other_alpha_mlt; // ctrls_io.f90:4140
     nml.use_other_am_mixing = unwired.use_other_am_mixing; // ctrls_io.f90:4141
     nml.use_other_brunt = unwired.use_other_brunt; // ctrls_io.f90:4142
@@ -24853,7 +24850,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_j_for_adjust_j_lost = val;
-            unwired.use_other_j_for_adjust_j_lost = val;
+            controls.use_other_j_for_adjust_j_lost = val;
             Ok(true)
         }
         "use_other_alpha_mlt" => {

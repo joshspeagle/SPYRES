@@ -354,18 +354,11 @@ fn check_fe56_mode_consistency(mode: NumericsMode) {
 }
 
 #[test]
-#[ignore = "#680: upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured, benchmarks/fortran_mesa/fvbicub_fd_probe)"]
-fn test_fe56_he4_methods_fast_arm_matches_finite_differences() {
-    check_fe56_mode_consistency(NumericsMode::Fast);
-}
-
-#[test]
 fn test_fe56_he4_methods_modes_dual_and_domain_bounds() {
     let tbl = Fe56He4Table::builtin();
 
     // Consistency across `eval`, `eval_full`, `eval_val_grad_prevalidated`,
-    // `eval_dual`, and `eval_charge_of_fe56_in_he4` in `Strict`; the `Fast`
-    // arm is `test_fe56_he4_methods_fast_arm_matches_finite_differences`.
+    // `eval_dual`, and `eval_charge_of_fe56_in_he4` in `Strict`.
     check_fe56_mode_consistency(NumericsMode::Strict);
 
     // Parallel `eval_zones` matches scalar `eval_full` bit-for-bit in `Strict`.

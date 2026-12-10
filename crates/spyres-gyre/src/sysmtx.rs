@@ -68,13 +68,6 @@ fn maxabs<T: Scalar>(it: impl Iterator<Item = T>) -> f64 {
     }
 }
 
-fn info_err(routine: &'static str, info: usize) -> GyreError {
-    GyreError::LapackInfo {
-        routine,
-        info: i64::try_from(info).unwrap_or(i64::MAX),
-    }
-}
-
 impl<T: Scalar> BlockSysmtx<T> {
     /// `block_sysmtx_rt(n, n_e, n_i, n_o)` (`block_sysmtx_m.fypp:87-119`).
     #[must_use]
@@ -289,10 +282,10 @@ impl<T: Scalar> BlockSysmtx<T> {
         let n_e = self.n_e;
         let ld = 2 * n_e;
         let mut m = self.boundary_matrix();
-        let (sv_h, info) = T::sing_decompose_vh(ld, &mut m)?;
-        if info != 0 {
-            return Err(info_err("XGESVD", info));
-        }
+        // `USE_SVD` is the compile-time constant `.TRUE.`
+        // (`matrix/block_sysmtx_m.fypp:406`), so the LU branch
+        // (`:452-480`) is dead code in the reference build.
+        let sv_h = T::sing_decompose(ld, &mut m)?.v_h;
         // u_bound = sV_H(2*n_e,:) (real) or CONJG(sV_H(2*n_e,:)) (complex)
         let u_bound: Vec<T> =
             (0..ld).map(|c| sv_h[(ld - 1) + c * ld].conj()).collect();

@@ -75,3 +75,4 @@ lapack_mod!(zlu);
 lapack_mod!(zgesvx);
 lapack_mod!(zsvd);
 lapack_mod!(zeig);
+lapack_mod!(stevr);

@@ -180,17 +180,41 @@ pub trait Scalar: Copy + Debug + PartialEq {
         dx: f64,
         domega: &mut [Self],
     ) -> Result<(Vec<Self>, Vec<Self>, Self::Ext), GyreError>;
-    /// `sing_decompose(A, sigma, U, V_H)` (`linalg_m.fypp:703-768`): the
-    /// right singular vectors `V_H` of a square `n x n` matrix, column-major,
-    /// and `INFO`.
+    /// `sing_decompose(A, sigma, U, V_H)` (`matrix/linalg_m.fypp:703-768`)
+    /// of a square column-major `n x n` matrix `a` (overwritten): `XGESVD('A',
+    /// 'A', ...)` with `SIZE(work) = 5n` (real) or `3n` (complex, with
+    /// `rwork(5n)`), then `@:ASSERT(info == 0, ...)`.
     ///
     /// # Errors
     ///
-    /// LAPACK errors.
-    fn sing_decompose_vh(
+    /// LAPACK errors; [`GyreError::LapackInfo`] for a non-zero `info`.
+    fn sing_decompose(
         n: usize,
         a: &mut [Self],
-    ) -> Result<(Vec<Self>, usize), LapackError>;
+    ) -> Result<SingDecomp<Self>, GyreError>;
+}
+
+/// Outputs of [`Scalar::sing_decompose`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SingDecomp<T> {
+    /// Singular values `sigma(1..n)`, decreasing.
+    pub sigma: Vec<f64>,
+    /// Left singular vectors `U(n, n)`, column-major.
+    pub u: Vec<T>,
+    /// Conjugate-transposed right singular vectors `V_H(n, n)`,
+    /// column-major.
+    pub v_h: Vec<T>,
+}
+
+fn gesvd_info(info: usize) -> Result<(), GyreError> {
+    if info == 0 {
+        Ok(())
+    } else {
+        Err(GyreError::LapackInfo {
+            routine: "XGESVD",
+            info: i64::try_from(info).unwrap_or(i64::MAX),
+        })
+    }
 }
 
 impl Scalar for f64 {
@@ -362,15 +386,16 @@ impl Scalar for f64 {
     ) -> Result<(Vec<Self>, Vec<Self>, ExtR), GyreError> {
         crate::magnus::magnus_build_r(n_e, dx, domega)
     }
-    fn sing_decompose_vh(
+    fn sing_decompose(
         n: usize,
         a: &mut [Self],
-    ) -> Result<(Vec<Self>, usize), LapackError> {
-        // sing_decompose_r_: XGESVD('A','A',n,n,A,n,sigma,U,n,V_H,n,work,5n,info)
+    ) -> Result<SingDecomp<Self>, GyreError> {
+        // sing_decompose_r_ (linalg_m.fypp:724-725)
         let mut u = vec![0.0; n * n];
-        let mut vt = vec![0.0; n * n];
-        let o = svd::dgesvd(n, n, a, &mut u, &mut vt, 5 * n)?;
-        Ok((vt, o.info))
+        let mut v_h = vec![0.0; n * n];
+        let o = svd::dgesvd(n, n, a, &mut u, &mut v_h, 5 * n)?;
+        gesvd_info(o.info)?;
+        Ok(SingDecomp { sigma: o.s, u, v_h })
     }
 }
 
@@ -532,14 +557,15 @@ impl Scalar for Cplx {
     ) -> Result<(Vec<Self>, Vec<Self>, ExtC), GyreError> {
         crate::magnus::magnus_build_c(n_e, dx, domega)
     }
-    fn sing_decompose_vh(
+    fn sing_decompose(
         n: usize,
         a: &mut [Self],
-    ) -> Result<(Vec<Self>, usize), LapackError> {
-        // sing_decompose_c_: XGESVD('A','A',n,n,A,n,sigma,U,n,V_H,n,work,3n,rwork,info)
+    ) -> Result<SingDecomp<Self>, GyreError> {
+        // sing_decompose_c_ (linalg_m.fypp:759-760)
         let mut u = vec![Self::zero(); n * n];
-        let mut vt = vec![Self::zero(); n * n];
-        let o = zsvd::zgesvd(n, n, a, &mut u, &mut vt, 3 * n)?;
-        Ok((vt, o.info))
+        let mut v_h = vec![Self::zero(); n * n];
+        let o = zsvd::zgesvd(n, n, a, &mut u, &mut v_h, 3 * n)?;
+        gesvd_info(o.info)?;
+        Ok(SingDecomp { sigma: o.s, u, v_h })
     }
 }

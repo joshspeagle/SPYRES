@@ -230,15 +230,19 @@ fn gyre_non_ad_is_accepted_and_ignored_like_upstream() {
 }
 
 #[test]
-fn gyre_unported_get_modes_returns_explicit_error_without_bvp_fallback() {
-    let tmp = TempDirGuard::new("gyre_unported_err");
-    // coriolis_method = 'TAR' initializes AsteroGyre cleanly and stores the
-    // model, then fails building the rotation model with GyreError::Unported
-    // (TAR tables need HDF5 reading, still unported; the DZIEM variables set
-    // this test used before is now ported, #1301).
+fn gyre_undefined_upstream_get_modes_returns_explicit_error_without_bvp_fallback(
+) {
+    let tmp = TempDirGuard::new("gyre_undefined_err");
+    // A FILE scan whose record holds a list-directed null value: upstream's
+    // `read(unit, *) freq(i)` leaves the element holding memory it never
+    // set (search/scan_m.fypp:257-259), so the port returns
+    // GyreError::UndefinedUpstream instead of a frequency.
+    tmp.write("freqs.txt", ",\n");
+    let freqs = tmp.path.join("freqs.txt");
     tmp.write(
         "gyre_l1_dziem.in",
-        "\
+        &format!(
+            "\
 &model
 /
 &mode
@@ -248,22 +252,20 @@ fn gyre_unported_get_modes_returns_explicit_error_without_bvp_fallback() {
   outer_bound = 'VACUUM'
 /
 &rot
-  coriolis_method = 'TAR'
 /
 &num
   diff_scheme = 'COLLOC_GL4'
 /
 &scan
-  grid_type = 'LINEAR'
-  freq_min = 1500
-  freq_max = 3500
-  freq_min_units = 'UHZ'
-  freq_max_units = 'UHZ'
-  n_freq = 40
+  grid_type = 'FILE'
+  file = '{}'
+  freq_units = 'UHZ'
 /
 &grid
 /
 ",
+            freqs.display()
+        ),
     );
     let model = hydrated_solar_zams();
     let mut ctrl = AsteroSearchControls {
@@ -285,13 +287,13 @@ fn gyre_unported_get_modes_returns_explicit_error_without_bvp_fallback() {
         1,
         &tmp.path,
     )
-    .expect_err("unported GYRE mode path must fail loudly");
+    .expect_err("undefined-upstream GYRE path must fail loudly");
     assert!(
         matches!(
             err,
-            StarError::InvalidInput(ref m) if m.contains("not ported")
+            StarError::InvalidInput(ref m) if m.contains("undefined upstream")
         ),
-        "expected GYRE not ported error, got {err:?}"
+        "expected GYRE undefined-upstream error, got {err:?}"
     );
 }
 
