@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-//! GYRE's `@:WARN(message)` macro (`gyre/gyre/src/include/gyre.inc:70-77`).
+//! GYRE's `@:WARN(message)` macro (`include/gyre.inc` in the GYRE 8.1 tarball, lines 70 to 77).
 //!
 //! The macro expands to two list-directed writes on `ERROR_UNIT`: the
 //! location line `INFO at line <n> of <file>` and the message. gfortran's

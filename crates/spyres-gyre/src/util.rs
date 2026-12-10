@@ -6,7 +6,7 @@
 //! initialises, so it starts as NUL bytes and matches no level until
 //! `set_log_level` runs (`gyre_mesa_m` `init` sets `'WARN'`).
 //!
-//! [`FLine`] builds one formatted record as libgfortran writes it with the
+//! `FLine` builds one formatted record as libgfortran writes it with the
 //! edit descriptors `A`, `Aw`, `nX`, `I0`, `Iw`, `Ew.d` and `Fw.d`, under
 //! the options of MESA's executables (`-fno-sign-zero`, `utils/makefile_header`
 //! `FCbasic2`: a value that prints as zero carries no minus sign).
