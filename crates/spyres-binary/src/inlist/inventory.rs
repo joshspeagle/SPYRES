@@ -235,6 +235,7 @@ pub const BINARY_CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_mdot_edd",
     "use_other_rlo_mdot",
     "use_other_sync_spin_to_orbit",
+    "use_other_tidal_deformation_switch_function",
     "use_other_tsync",
     "use_radiation_corrected_transfer_rate",
     "use_this_for_mdot_edd",

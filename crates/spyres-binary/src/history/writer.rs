@@ -3,7 +3,6 @@
 //! (`binary/private/binary_history.f90:291-325`,
 //! `binary/private/run_binary_support.f90:662-752`).
 
-use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -16,10 +15,10 @@ use spyres_star::{
 use crate::history::columns::{
     resolve_binary_history_columns, BinaryHistoryColumnSpec,
 };
-use crate::history::formats::BinaryHistoryFormats;
 use crate::history::eval::{
     binary_history_row_as_f64_pairs, evaluate_binary_history_row,
 };
+use crate::history::formats::{BinaryHistoryFormats, HistoryText};
 use crate::system::system::BinarySystem;
 
 /// Formats the 6-line MESA `26.4.1` `binary_history.data` header at width 32
@@ -74,15 +73,15 @@ fn format_binary_history_file_header_with_extra(
     let mut col_names: Vec<&str> =
         specs.iter().map(|sp| sp.column_name()).collect();
     col_names.extend_from_slice(extra_names);
-    let mut out = String::with_capacity(512 + col_names.len() * 68);
+    let mut out = HistoryText::default();
     for idx in 1..=hdr_items.len() {
         fmts.write_int(&mut out, i64::try_from(idx).unwrap_or(i64::MAX));
     }
-    out.push('\n');
+    out.end_line();
     for (name, _) in &hdr_items {
         fmts.write_txt(&mut out, name.trim());
     }
-    out.push('\n');
+    out.end_line();
     for (_, val) in &hdr_items {
         match val {
             Item::Str(v) => {
@@ -91,17 +90,17 @@ fn format_binary_history_file_header_with_extra(
             Item::Dbl(x) => fmts.write_dbl(&mut out, *x),
         }
     }
-    out.push('\n');
-    out.push('\n');
+    out.end_line();
+    out.end_line();
     for idx in 1..=col_names.len() {
         fmts.write_int(&mut out, i64::try_from(idx).unwrap_or(i64::MAX));
     }
-    out.push('\n');
+    out.end_line();
     for name in &col_names {
         fmts.write_txt(&mut out, name.trim());
     }
-    out.push('\n');
-    out
+    out.end_line();
+    out.finish()
 }
 
 /// Formats one evaluated `binary_history.data` row line at width 32
@@ -119,18 +118,16 @@ fn format_binary_history_data_line_with(
     row: &[(String, MesaCellValue)],
     fmts: &BinaryHistoryFormats,
 ) -> String {
-    let mut line = String::with_capacity(row.len() * (fmts.dbl_width + 1) + 1);
+    let mut line = HistoryText::default();
     for (_, val) in row {
         match *val {
             MesaCellValue::Int(i) => fmts.write_int(&mut line, i),
-            MesaCellValue::Float(x) => fmts.write_dbl(
-                &mut line,
-                if x.is_finite() { x } else { -1.0e99 },
-            ),
+            MesaCellValue::Float(x) => fmts
+                .write_dbl(&mut line, if x.is_finite() { x } else { -1.0e99 }),
         }
     }
-    let _ = writeln!(line);
-    line
+    line.end_line();
+    line.finish()
 }
 
 /// Incremental `binary_history.data` writer that writes the 6-line MESA header
@@ -224,7 +221,9 @@ impl IncrementalBinaryHistoryWriter {
         }
         // `binary/private/binary_history.f90:147-150`.
         if self.specs.is_empty() && extra_cols.is_empty() {
-            println!(" WARNING: do not have any output specified for binary logs.");
+            println!(
+                " WARNING: do not have any output specified for binary logs."
+            );
             return Ok(());
         }
         if self.writer.is_none() {

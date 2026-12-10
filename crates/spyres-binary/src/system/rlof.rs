@@ -12,15 +12,15 @@ use crate::physics::edd_wind::{
     eval_accreted_material_j, eval_bondi_hoyle_wind_fraction,
     eval_point_mass_edd_and_retention, eval_point_mass_retention_with_edd,
 };
-use crate::physics::mdot_implicit::{fortran_str_eq, ImplicitObjective};
 use crate::physics::mdot::{
     eval_arras_mdot_thin, eval_arras_mdot_thin_with_period,
     eval_kolb_mdot_eccentric_photosphere, eval_kolb_mdot_thick_photosphere,
     eval_ritter_mdot_eccentric,
 };
+use crate::physics::mdot_implicit::{fortran_str_eq, ImplicitObjective};
 use crate::step::extras::{BinaryExtras, DefaultBinaryExtras};
 use crate::system::jdot::star_photosphere_radius_cm;
-use crate::system::system::BinarySystem;
+use crate::system::system::{BinaryCompanion, BinarySystem};
 use crate::system::wind::eval_star_intrinsic_wind_cgs_eccentric_with_b_r;
 
 /// Per-step wind, RLOF, Eddington, and system mass-loss accounting (`adjust_mdots`
@@ -209,15 +209,31 @@ pub fn prepare_coupled_mdots_with_extras(
     )
 }
 
-/// Evaluates `adjust_mdots` (`binary/private/binary_mdot.f90:495-622`),
-/// optionally skipping accretor wind and accretion updates during implicit
-/// redos when `s_accretor` hit `was_in_implicit_wind_limit` (`:526, 555`).
-/// When `star_b_r_cm` (`[b% r(1), b% r(2)]`) is supplied by [`BinarySystem`],
-/// Tout wind enhancement, Bondi-Hoyle wind transfer, and accreted angular
-/// momentum read stored `b% r` (`binary_wind.f90:118,155`,
-/// `binary_mdot.f90:970-981`, `binary_evolve.f90:606-607`).
+/// Intermediate values of `adjust_mdots` (`binary/private/binary_mdot.f90:495-622`)
+/// carried between its stages, so that [`BinarySystem`] can run the
+/// `use_other_*` hooks at upstream's points between them.
+pub(crate) struct AdjustMdotsWork {
+    mtransfer_rate: f64,
+    donor_i: usize,
+    acc_i: usize,
+    m_d: f64,
+    m_a: f64,
+    r_d_phot: f64,
+    r_a_phot_opt: Option<f64>,
+    w_d: f64,
+    w_a: f64,
+    w_tr_d: f64,
+    donor_net_mdot: f64,
+    pub(crate) out: CoupledMdotAccounting,
+}
+
+/// Stage 1 of `adjust_mdots`: the stars' wind rates with the Tout & Eggleton
+/// enhancement (`binary/private/binary_mdot.f90:522-528`), stored as each
+/// star's `mstar_dot` as upstream's `Tout_enhance_wind` does
+/// (`binary/private/binary_wind.f90:167`). The accretor is left alone when
+/// `skip_accretor_implicit_wind` (`:526`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn prepare_coupled_mdots_for_trial(
+pub(crate) fn adjust_mdots_stage_winds(
     ctrl: &BinaryInlistControls,
     donor: &mut StarModel,
     mut accretor_star: Option<&mut StarModel>,
@@ -225,61 +241,30 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
     donor_i: usize,
     rl: [f64; 2],
     star_b_r_cm: Option<[f64; 2]>,
-    separation: f64,
     eccentricity: f64,
     trial_mtransfer_rate: f64,
     ignore_rlof: bool,
     extras: &mut dyn BinaryExtras,
     skip_accretor_implicit_wind: bool,
-    inputs: &AdjustMdotsInputs,
-) -> Result<CoupledMdotAccounting, StarError> {
+) -> Result<AdjustMdotsWork, StarError> {
     let mtransfer_rate = if ignore_rlof {
         0.0
     } else {
         trial_mtransfer_rate
     };
-    let (
-        enh_d,
-        b_d,
-        do_wt_d,
-        abh_d,
-        bbh_d,
-        maxf_d,
-        enh_a,
-        b_a,
-        do_wt_a,
-        abh_a,
-        bbh_a,
-        maxf_a,
-    ) = if donor_i == 1 {
+    let (enh_d, b_d, enh_a, b_a) = if donor_i == 1 {
         (
             ctrl.do_enhance_wind_1,
             ctrl.tout_b_wind_1,
-            ctrl.do_wind_mass_transfer_1,
-            ctrl.wind_bh_alpha_1,
-            ctrl.wind_bh_beta_1,
-            ctrl.max_wind_transfer_fraction_1,
             ctrl.do_enhance_wind_2,
             ctrl.tout_b_wind_2,
-            ctrl.do_wind_mass_transfer_2,
-            ctrl.wind_bh_alpha_2,
-            ctrl.wind_bh_beta_2,
-            ctrl.max_wind_transfer_fraction_2,
         )
     } else {
         (
             ctrl.do_enhance_wind_2,
             ctrl.tout_b_wind_2,
-            ctrl.do_wind_mass_transfer_2,
-            ctrl.wind_bh_alpha_2,
-            ctrl.wind_bh_beta_2,
-            ctrl.max_wind_transfer_fraction_2,
             ctrl.do_enhance_wind_1,
             ctrl.tout_b_wind_1,
-            ctrl.do_wind_mass_transfer_1,
-            ctrl.wind_bh_alpha_1,
-            ctrl.wind_bh_beta_1,
-            ctrl.max_wind_transfer_fraction_1,
         )
     };
 
@@ -326,6 +311,77 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
         None => 0.0,
     };
 
+    donor.mstar_dot = w_d;
+    if let (Some(acc), false) = (accretor_star, skip_accretor_implicit_wind) {
+        acc.mstar_dot = w_a;
+    }
+    Ok(AdjustMdotsWork {
+        mtransfer_rate,
+        donor_i,
+        acc_i,
+        m_d,
+        m_a,
+        r_d_phot,
+        r_a_phot_opt,
+        w_d,
+        w_a,
+        w_tr_d: 0.0,
+        donor_net_mdot: 0.0,
+        out: CoupledMdotAccounting::default(),
+    })
+}
+
+/// Stage 2 of `adjust_mdots`: wind transfer fractions
+/// (`eval_wind_xfer_fractions`, `binary/private/binary_mdot.f90:533-547`)
+/// and the stars' new `mstar_dot` (`:548-557`; during a common envelope only
+/// the donor's, `:553`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn adjust_mdots_stage_transfer(
+    work: &mut AdjustMdotsWork,
+    ctrl: &BinaryInlistControls,
+    donor: &mut StarModel,
+    accretor_star: Option<&mut StarModel>,
+    point_mass_state: Option<(f64, f64)>,
+    separation: f64,
+    eccentricity: f64,
+    skip_accretor_implicit_wind: bool,
+    inputs: &AdjustMdotsInputs,
+) -> Result<(), StarError> {
+    let (donor_i, acc_i, m_d, m_a, r_d_phot, r_a_phot_opt, w_d, w_a) = (
+        work.donor_i,
+        work.acc_i,
+        work.m_d,
+        work.m_a,
+        work.r_d_phot,
+        work.r_a_phot_opt,
+        work.w_d,
+        work.w_a,
+    );
+    let mtransfer_rate = work.mtransfer_rate;
+    let (do_wt_d, abh_d, bbh_d, maxf_d, do_wt_a, abh_a, bbh_a, maxf_a) =
+        if donor_i == 1 {
+            (
+                ctrl.do_wind_mass_transfer_1,
+                ctrl.wind_bh_alpha_1,
+                ctrl.wind_bh_beta_1,
+                ctrl.max_wind_transfer_fraction_1,
+                ctrl.do_wind_mass_transfer_2,
+                ctrl.wind_bh_alpha_2,
+                ctrl.wind_bh_beta_2,
+                ctrl.max_wind_transfer_fraction_2,
+            )
+        } else {
+            (
+                ctrl.do_wind_mass_transfer_2,
+                ctrl.wind_bh_alpha_2,
+                ctrl.wind_bh_beta_2,
+                ctrl.max_wind_transfer_fraction_2,
+                ctrl.do_wind_mass_transfer_1,
+                ctrl.wind_bh_alpha_1,
+                ctrl.wind_bh_beta_1,
+                ctrl.max_wind_transfer_fraction_1,
+            )
+        };
     // `binary/private/binary_wind.f90:44-74`: star 1 transfers no wind for
     // twins, and `use_other_binary_wind_transfer` replaces Bondi-Hoyle.
     let (twins_d, twins_a) = (
@@ -388,7 +444,7 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
         - ctrl.mass_transfer_alpha
         - ctrl.mass_transfer_beta
         - ctrl.mass_transfer_delta;
-    let mut out = CoupledMdotAccounting {
+    work.out = CoupledMdotAccounting {
         mdot_wind_intrinsic: [w_d, w_a],
         wind_xfer_fraction: [f_wt_d, f_wt_a],
         mdot_wind_transfer: [w_tr_d, w_tr_a],
@@ -396,7 +452,48 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
         fixed_xfer_fraction: fixed_xfer,
         ..CoupledMdotAccounting::default()
     };
+    work.w_tr_d = w_tr_d;
+    work.donor_net_mdot = donor_net_mdot;
+    // `binary/private/binary_mdot.f90:553-560`: the accretor star takes the
+    // retained transfer (not during a common envelope or the implicit-wind
+    // skip), with `accretion_mode = 0` and `acc_am_div_kep_am = 0`.
+    if point_mass_state.is_none()
+        && !inputs.ce_flag
+        && !skip_accretor_implicit_wind
+    {
+        if let Some(acc) = accretor_star {
+            acc.mstar_dot = -(mtransfer_rate * fixed_xfer + w_tr_d) + w_a;
+        }
+    }
+    Ok(())
+}
 
+/// Stage 3 of `adjust_mdots`: accreted angular momentum, point-mass
+/// retention, the common-envelope branch and the system losses
+/// (`binary/private/binary_mdot.f90:562-620`).
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)]
+pub(crate) fn adjust_mdots_stage_finish(
+    work: AdjustMdotsWork,
+    ctrl: &BinaryInlistControls,
+    donor: &mut StarModel,
+    mut accretor_star: Option<&mut StarModel>,
+    point_mass_state: Option<(f64, f64)>,
+    separation: f64,
+    skip_accretor_implicit_wind: bool,
+    inputs: &AdjustMdotsInputs,
+) -> Result<CoupledMdotAccounting, StarError> {
+    let AdjustMdotsWork {
+        mtransfer_rate,
+        m_d,
+        m_a,
+        r_a_phot_opt,
+        w_a,
+        w_tr_d,
+        donor_net_mdot,
+        mut out,
+        ..
+    } = work;
+    let fixed_xfer = out.fixed_xfer_fraction;
     if let Some((m_pm, m_bh_eq)) = point_mass_state {
         apply_point_mass_retention(
             &mut out,
@@ -409,7 +506,8 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
             donor_net_mdot,
             inputs,
         )?;
-    } else if let (Some(acc), true) = (accretor_star.as_deref_mut(), inputs.ce_flag)
+    } else if let (Some(acc), true) =
+        (accretor_star.as_deref_mut(), inputs.ce_flag)
     {
         // `binary/private/binary_mdot.f90:597-603`: during a common envelope
         // the accretor keeps its own `mstar_dot`, and `accretion_mode`,
@@ -421,11 +519,10 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
         if !skip_accretor_implicit_wind {
             acc.mstar_dot = w_a;
         }
+        let _ = w_a;
         out.component_mdot = [donor_net_mdot, acc.mstar_dot];
         // `:605-608`: no system losses during a common envelope.
     } else if let Some(acc) = accretor_star {
-        // `binary/private/binary_mdot.f90:513-514`: unclamped `1 - alpha -
-        // beta - delta`.
         let actual_tr = mtransfer_rate * fixed_xfer + w_tr_d;
         let retained = -actual_tr;
         out.actual_mtransfer_rate = actual_tr;
@@ -436,10 +533,8 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
             out.accreted_material_j = acc.controls.mix_wind.accreted_material_j;
             out.component_mdot = [donor_net_mdot, acc.mstar_dot];
         } else {
-            let acc_net_mdot = retained + w_a;
-            // `binary/private/binary_mdot.f90:552-560`: upstream updates
-            // `s_accretor% mstar_dot` directly without touching `mass_change`.
-            acc.mstar_dot = acc_net_mdot;
+            // Set in stage 2 (`binary/private/binary_mdot.f90:552-560`).
+            let acc_net_mdot = acc.mstar_dot;
             let (j_acc, acc_mode, acc_ratio) = if let (true, Some((m, r, j))) =
                 (ctrl.do_j_accretion, inputs.other_accreted_material_j)
             {
@@ -484,6 +579,68 @@ pub(crate) fn prepare_coupled_mdots_for_trial(
         }
     }
     Ok(out)
+}
+
+/// Evaluates `adjust_mdots` (`binary/private/binary_mdot.f90:495-622`) in its
+/// three stages with hook results given in `inputs`, optionally skipping
+/// accretor wind and accretion updates during implicit redos when
+/// `s_accretor` hit `was_in_implicit_wind_limit` (`:526, 555`). When
+/// `star_b_r_cm` (`[b% r(1), b% r(2)]`) is supplied by [`BinarySystem`],
+/// Tout wind enhancement, Bondi-Hoyle wind transfer, and accreted angular
+/// momentum read stored `b% r` (`binary_wind.f90:118,155`,
+/// `binary_mdot.f90:970-981`, `binary_evolve.f90:606-607`).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prepare_coupled_mdots_for_trial(
+    ctrl: &BinaryInlistControls,
+    donor: &mut StarModel,
+    mut accretor_star: Option<&mut StarModel>,
+    point_mass_state: Option<(f64, f64)>,
+    donor_i: usize,
+    rl: [f64; 2],
+    star_b_r_cm: Option<[f64; 2]>,
+    separation: f64,
+    eccentricity: f64,
+    trial_mtransfer_rate: f64,
+    ignore_rlof: bool,
+    extras: &mut dyn BinaryExtras,
+    skip_accretor_implicit_wind: bool,
+    inputs: &AdjustMdotsInputs,
+) -> Result<CoupledMdotAccounting, StarError> {
+    let mut work = adjust_mdots_stage_winds(
+        ctrl,
+        donor,
+        accretor_star.as_deref_mut(),
+        point_mass_state,
+        donor_i,
+        rl,
+        star_b_r_cm,
+        eccentricity,
+        trial_mtransfer_rate,
+        ignore_rlof,
+        extras,
+        skip_accretor_implicit_wind,
+    )?;
+    adjust_mdots_stage_transfer(
+        &mut work,
+        ctrl,
+        donor,
+        accretor_star.as_deref_mut(),
+        point_mass_state,
+        separation,
+        eccentricity,
+        skip_accretor_implicit_wind,
+        inputs,
+    )?;
+    adjust_mdots_stage_finish(
+        work,
+        ctrl,
+        donor,
+        accretor_star,
+        point_mass_state,
+        separation,
+        skip_accretor_implicit_wind,
+        inputs,
+    )
 }
 
 /// Evaluates the explicit mass-transfer prescription (`"Ritter"`, `"Kolb"`, or `"Arras"`)
@@ -571,7 +728,9 @@ fn eval_scheme_explicit_mdot_inner(
     // `binary/private/binary_mdot.f90:641-651`: `"roche_lobe"` and any
     // unrecognised scheme transfer no mass.
     if fortran_str_eq(scheme, "roche_lobe") {
-        println!(" mdot_scheme = roche_lobe not applicable for explicit scheme");
+        println!(
+            " mdot_scheme = roche_lobe not applicable for explicit scheme"
+        );
         println!(" Not transferring mass");
         return Ok(0.0);
     } else if !fortran_str_eq(scheme, "Ritter")
@@ -861,29 +1020,67 @@ impl BinarySystem {
         Ok(self.last_mdot.wind_xfer_fraction)
     }
 
-    /// Collects the binary flags and the `use_other_*` hook results that
-    /// `adjust_mdots` reads (`binary/private/binary_mdot.f90:516-520,
-    /// 563-567`; `binary/private/binary_wind.f90:43-74`). The hooks run
-    /// before the stars' rates are adjusted. `skip_accretor` is the implicit
-    /// wind skip of `binary_mdot.f90:526, 555`, under which upstream does not
-    /// call `other_accreted_material_j`.
+    /// `adjust_mdots` (`binary/private/binary_mdot.f90:495-622`) for a trial
+    /// with rate `trial_mdot`, calling the `use_other_mdot_edd`,
+    /// `use_other_binary_wind_transfer` and `use_other_accreted_material_j`
+    /// hooks where upstream calls them: before the winds are adjusted
+    /// (`:516-520`), after `Tout_enhance_wind` has set the stars' wind
+    /// `mstar_dot` (`:522-534`), and after the stars' new `mstar_dot` with
+    /// `accretion_mode = 0` and `acc_am_div_kep_am = 0` (`:553-567`).
+    /// `skip_accretor` is the implicit-wind skip of `:526, 555`.
     ///
     /// # Errors
-    /// Propagates hook errors (upstream `ierr /= 0`).
-    pub(crate) fn adjust_mdots_hook_inputs(
+    /// Propagates hook and stage errors.
+    pub(crate) fn adjust_mdots_for_trial(
         &mut self,
         extras: &mut dyn BinaryExtras,
+        point_mass_state: Option<(f64, f64)>,
+        trial_mdot: f64,
         skip_accretor: bool,
-    ) -> Result<AdjustMdotsInputs, StarError> {
+    ) -> Result<CoupledMdotAccounting, StarError> {
         let mut inputs = AdjustMdotsInputs {
             ce_flag: self.ce_flag,
             model_twins_flag: self.model_twins_flag,
             prev: self.last_mdot,
             ..AdjustMdotsInputs::default()
         };
+        // `:513-514`.
+        let fixed_xfer = 1.0
+            - self.controls.mass_transfer_alpha
+            - self.controls.mass_transfer_beta
+            - self.controls.mass_transfer_delta;
+        self.fixed_xfer_fraction = fixed_xfer;
+        self.last_mdot.fixed_xfer_fraction = fixed_xfer;
+        // `:516-520`.
         if self.controls.use_other_mdot_edd {
-            inputs.other_mdot_edd = Some(extras.other_mdot_edd(self)?);
+            let (edd, eta) = extras.other_mdot_edd(self)?;
+            self.last_mdot.mdot_edd = edd;
+            self.last_mdot.mdot_edd_eta = eta;
+            inputs.other_mdot_edd = Some((edd, eta));
         }
+        let star_b_r = self.star_b_r_cm();
+        let ignore_rlof = self.ignore_rlof_flag;
+        let mut work = {
+            let acc = match &mut self.companion {
+                BinaryCompanion::PointMass { .. } => None,
+                BinaryCompanion::Star(s2) => Some(&mut **s2),
+            };
+            adjust_mdots_stage_winds(
+                &self.controls,
+                &mut self.donor,
+                acc,
+                point_mass_state,
+                self.donor_i,
+                self.rl,
+                Some(star_b_r),
+                self.eccentricity,
+                trial_mdot,
+                ignore_rlof,
+                extras,
+                skip_accretor,
+            )?
+        };
+        // `binary/private/binary_wind.f90:43-74`, called at `:533`.
         if self.controls.use_other_binary_wind_transfer {
             for s_i in 1..=2_usize {
                 let do_wt = if s_i == 1 {
@@ -893,21 +1090,59 @@ impl BinarySystem {
                     self.controls.do_wind_mass_transfer_2
                 };
                 if self.point_mass_i != s_i && do_wt {
-                    inputs.other_wind_xfer_fraction[s_i - 1] =
-                        Some(extras.other_binary_wind_transfer(self, s_i)?);
+                    let f = extras.other_binary_wind_transfer(self, s_i)?;
+                    self.last_mdot.wind_xfer_fraction[s_i - 1] = f;
+                    inputs.other_wind_xfer_fraction[s_i - 1] = Some(f);
                 }
             }
         }
+        {
+            let acc = match &mut self.companion {
+                BinaryCompanion::PointMass { .. } => None,
+                BinaryCompanion::Star(s2) => Some(&mut **s2),
+            };
+            adjust_mdots_stage_transfer(
+                &mut work,
+                &self.controls,
+                &mut self.donor,
+                acc,
+                point_mass_state,
+                self.separation,
+                self.eccentricity,
+                skip_accretor,
+                &inputs,
+            )?;
+        }
+        // `:556-567`.
         if self.point_mass_i == 0
             && !self.ce_flag
             && !skip_accretor
             && self.controls.do_j_accretion
             && self.controls.use_other_accreted_material_j
         {
+            let mut seen = work.out;
+            seen.mdot_edd = self.last_mdot.mdot_edd;
+            seen.mdot_edd_eta = self.last_mdot.mdot_edd_eta;
+            seen.accretion_mode = 0;
+            seen.acc_am_div_kep_am = 0.0;
+            self.last_mdot = seen;
             inputs.other_accreted_material_j =
                 Some(extras.other_accreted_material_j(self)?);
         }
-        Ok(inputs)
+        let acc = match &mut self.companion {
+            BinaryCompanion::PointMass { .. } => None,
+            BinaryCompanion::Star(s2) => Some(&mut **s2),
+        };
+        adjust_mdots_stage_finish(
+            work,
+            &self.controls,
+            &mut self.donor,
+            acc,
+            point_mass_state,
+            self.separation,
+            skip_accretor,
+            &inputs,
+        )
     }
 
     /// `rlo_mdot` (`binary/private/binary_mdot.f90:624-683`) on the current
@@ -966,9 +1201,13 @@ impl BinarySystem {
     ) -> Result<Option<ImplicitObjective>, StarError> {
         let scheme = self.controls.mdot_scheme.clone();
         if self.controls.use_other_implicit_function_to_solve {
-            // `function_to_solve` is an unset local real, which
-            // `-finit-real=snan` sets to a signalling NaN (#1491);
-            // `use_sum` and `detached` are `.false.` (`:56-57`).
+            // `function_to_solve` is an unset local real. The reference
+            // object stores the signalling NaN `7FF4000000000000`
+            // (`.LC22`, `.rodata.cst8+0x58`) into its stack slot in the
+            // prologue (`binary_mdot.o:0x3889-0x38b2`, slot `0x50(%rsp)`,
+            // the second argument of the hook call at `0x3977`) under
+            // `-finit-real=snan` (#1491); `use_sum` and `detached` are
+            // `.false.` (`:56-57`).
             let mut function_to_solve = f64::from_bits(0x7FF4_0000_0000_0000);
             let mut use_sum = false;
             let mut detached = false;
@@ -999,7 +1238,7 @@ impl BinarySystem {
             return Ok(Some(ImplicitObjective::Contact));
         }
         let explicit_mdot = if self.ce_flag {
-            match self.ce_rlo_mdot(extras) {
+            match self.eval_ce_rlo_mdot(extras) {
                 Ok(m) => m,
                 Err(e) => {
                     println!(" failed in CE_rlo_mdot: {e}");

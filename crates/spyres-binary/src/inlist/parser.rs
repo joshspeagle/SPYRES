@@ -208,10 +208,9 @@ impl BinaryInlistControls {
         ] {
             bjob.try_bool_into("binary_job", dst, key)?;
         }
-        if let Some(v) = bjob.try_get_i64(
-            "binary_job",
-            "max_steps_for_relax_primary_to_th_eq",
-        )? {
+        if let Some(v) = bjob
+            .try_get_i64("binary_job", "max_steps_for_relax_primary_to_th_eq")?
+        {
             self.max_steps_for_relax_primary_to_th_eq = v;
         }
         for (dst, key) in [
@@ -262,8 +261,7 @@ impl BinaryInlistControls {
         if let Some(v) = s.try_get_i64("binary_controls", "anomaly_steps")? {
             self.anomaly_steps = usize::try_from(v).unwrap_or(0);
         }
-        if let Some(v) = s.try_get_i64("binary_controls", "history_interval")?
-        {
+        if let Some(v) = s.try_get_i64("binary_controls", "history_interval")? {
             self.history_interval = usize::try_from(v).unwrap_or(0);
         }
         if let Some(v) = s.try_get_i64("binary_controls", "photo_interval")? {
@@ -568,7 +566,10 @@ impl BinaryInlistControls {
                 "ce_years_detached_to_terminate",
             ),
             (&mut self.ce_xa_diff_to_terminate, "ce_xa_diff_to_terminate"),
-            (&mut self.ce_min_period_in_minutes, "ce_min_period_in_minutes"),
+            (
+                &mut self.ce_min_period_in_minutes,
+                "ce_min_period_in_minutes",
+            ),
             (
                 &mut self.ce_energy_factor_hii_tohi,
                 "ce_energy_factor_hii_tohi",

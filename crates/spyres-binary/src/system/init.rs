@@ -26,8 +26,7 @@ use crate::system::system::{
     BinaryTorqueScratch,
 };
 use crate::system::tides::{
-    apply_initial_orbit_sync, BinarySpinOrbitTorqueHook,
-    BinaryTidesOtherHandle,
+    apply_initial_orbit_sync, BinarySpinOrbitTorqueHook, BinaryTidesOtherHandle,
 };
 
 pub(crate) fn prep_and_settle_binary_star(

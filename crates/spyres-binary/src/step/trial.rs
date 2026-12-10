@@ -15,15 +15,11 @@ use crate::physics::orbit::{
 use crate::step::extras::{BinaryExtras, BinaryExtrasAction};
 use crate::step::irradiation::refresh_star_irradiation_heat;
 use crate::step::timestep::{BinaryTimestepControls, B_TLIM_COMP};
-use crate::system::edot::{
-    EdotBreakdown,
-};
+use crate::system::edot::EdotBreakdown;
 use crate::system::jdot::{
     eval_star_spin_j, star_photosphere_radius_cm, total_angular_momentum_old,
 };
-use crate::system::rlof::{
-    prepare_coupled_mdots_for_trial, set_accretion_composition,
-};
+use crate::system::rlof::set_accretion_composition;
 use crate::system::snapshot::BinaryStepSnapshot;
 use crate::system::star_attempt::{
     begin_single_star_attempt_with_extras,
@@ -325,50 +321,18 @@ impl BinarySystem {
             }
             BinaryCompanion::Star(_) => None,
         };
-        let star_b_r = self.star_b_r_cm();
         // `binary/private/binary_mdot.f90:504-511`: `other_adjust_mdots`
-        // replaces the whole routine.
-        let adjust_inputs = if self.controls.use_other_adjust_mdots {
-            None
-        } else {
-            match self.adjust_mdots_hook_inputs(extras, skip_acc_part1) {
-                Ok(v) => Some(v),
-                Err(e) => {
-                    donor_part1.restore_guards(&mut self.donor);
-                    if let (Some(p1_a), BinaryCompanion::Star(s2)) =
-                        (acc_part1.take(), &mut self.companion)
-                    {
-                        p1_a.restore_guards(s2);
-                    }
-                    return Err(e);
-                }
-            }
-        };
-        let adjust_result = if let Some(inputs) = adjust_inputs {
-            let acc_opt = match &mut self.companion {
-                BinaryCompanion::PointMass { .. } => None,
-                BinaryCompanion::Star(s2) => Some(&mut **s2),
-            };
-            prepare_coupled_mdots_for_trial(
-                &self.controls,
-                &mut self.donor,
-                acc_opt,
-                pm_state,
-                self.donor_i,
-                self.rl,
-                Some(star_b_r),
-                self.separation,
-                self.eccentricity,
-                trial_mdot,
-                self.ignore_rlof_flag,
-                extras,
-                skip_acc_part1,
-                &inputs,
-            )
-        } else {
-            // A hook that stops upstream (`binary_mdot.f90:506-509`) is an
-            // error here.
+        // replaces the whole routine; a hook that stops upstream
+        // (`:506-509`) is an error here.
+        let adjust_result = if self.controls.use_other_adjust_mdots {
             extras.other_adjust_mdots(self).map(|()| self.last_mdot)
+        } else {
+            self.adjust_mdots_for_trial(
+                extras,
+                pm_state,
+                trial_mdot,
+                skip_acc_part1,
+            )
         };
         let mut acct = match adjust_result {
             Ok(acct) => acct,
@@ -674,14 +638,18 @@ impl BinarySystem {
             // `component_mdot` and intrinsic wind when `part2` (`iwind` /
             // `mdot_redo`) revised `mstar_dot`, leaving point-mass accretor
             // accounting from `adjust_mdots` untouched.
-            if self.donor.mstar_dot.to_bits() != acct.component_mdot[0].to_bits() {
+            if self.donor.mstar_dot.to_bits()
+                != acct.component_mdot[0].to_bits()
+            {
                 let delta_d = self.donor.mstar_dot - acct.component_mdot[0];
                 acct.mdot_wind_intrinsic[0] += delta_d;
                 acct.component_mdot[0] = self.donor.mstar_dot;
             }
             if !skip_acc_part2 {
                 if let BinaryCompanion::Star(ref s2) = self.companion {
-                    if s2.mstar_dot.to_bits() != acct.component_mdot[1].to_bits() {
+                    if s2.mstar_dot.to_bits()
+                        != acct.component_mdot[1].to_bits()
+                    {
                         let delta_a = s2.mstar_dot - acct.component_mdot[1];
                         acct.mdot_wind_intrinsic[1] += delta_a;
                         acct.component_mdot[1] = s2.mstar_dot;
@@ -712,7 +680,9 @@ impl BinarySystem {
                 saved.am_rem_a
             } else {
                 match &self.companion {
-                    BinaryCompanion::Star(s2) => eval_star_am_removed_post_step(s2),
+                    BinaryCompanion::Star(s2) => {
+                        eval_star_am_removed_post_step(s2)
+                    }
                     BinaryCompanion::PointMass { .. } => 0.0,
                 }
             };
@@ -783,14 +753,17 @@ impl BinarySystem {
                 }
                 (e_next, eb)
             };
-            let dj_non_ls_accum = (last_jb.jdot_total - last_jb.jdot_ls) * dt_used;
+            let dj_non_ls_accum =
+                (last_jb.jdot_total - last_jb.jdot_ls) * dt_used;
 
             self.angular_momentum_j = j_cur;
             self.eccentricity = e_cur;
             self.jdot = last_jb.jdot_total;
             let [m1_new, m2_new] = self.star_masses_g();
-            self.separation = separation_from_j_orb(m1_new, m2_new, j_cur, e_cur);
-            self.period = period_from_separation(m1_new, m2_new, self.separation);
+            self.separation =
+                separation_from_j_orb(m1_new, m2_new, j_cur, e_cur);
+            self.period =
+                period_from_separation(m1_new, m2_new, self.separation);
             let r_a_cm = if self.point_mass_i == 2 && self.model_twins_flag {
                 star_photosphere_radius_cm(&self.donor)?
             } else {
@@ -825,7 +798,8 @@ impl BinarySystem {
             self.refresh_tidal_deformation_hooks(false)?;
 
             let am_wind_d = if self.donor.mstar_dot < 0.0 {
-                am_rem_d * (acct.mdot_system_wind[0] / self.donor.mstar_dot).abs()
+                am_rem_d
+                    * (acct.mdot_system_wind[0] / self.donor.mstar_dot).abs()
             } else {
                 0.0
             };

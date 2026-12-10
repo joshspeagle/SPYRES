@@ -10,8 +10,8 @@ use spyres_star::{
     center_avg_x_by_name, surface_avg_x_by_name, StarError, StarModel,
 };
 
-use crate::physics::orbit::eval_rlobe;
 use crate::inlist::controls::BinaryInlistControls;
+use crate::physics::orbit::eval_rlobe;
 use crate::step::extras::{BinaryExtras, BinaryExtrasAction};
 use crate::system::jdot::star_photosphere_radius_cm;
 use crate::system::system::{BinaryCompanion, BinarySystem};
@@ -650,7 +650,7 @@ impl BinarySystem {
     ///
     /// # Errors
     /// Propagates [`ce_rlo_mdot`] errors.
-    pub(crate) fn ce_rlo_mdot(
+    pub(crate) fn eval_ce_rlo_mdot(
         &mut self,
         extras: &mut dyn BinaryExtras,
     ) -> Result<f64, StarError> {

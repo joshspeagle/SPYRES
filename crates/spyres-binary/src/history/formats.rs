@@ -4,188 +4,139 @@
 //! (`binary/defaults/binary_controls.defaults:119-121`, read at
 //! `binary/private/binary_history.f90:138-140`).
 //!
-//! The writes go through gfortran's formatted output. This module interprets
-//! the descriptor forms those controls take, `(1pesW.DeE, 1x)` or
-//! `(esW.DeE, 1x)` for reals, `(iW, 1x)` for integers and `(aW, 1x)` for
-//! text, as gfortran writes them: right-justified in `W` columns, `W`
-//! asterisks when the field does not fit, and no minus sign on zero (MESA
-//! builds with `-fno-sign-zero`, `utils/makefile_header:132`).
-
-use std::fmt::Write as _;
+//! Each value is written with one `write(io, fmt=..., advance='no')`
+//! (`binary/private/binary_history.f90:430-437, 452-491`); the format strings
+//! are interpreted by [`spyres_utils::fortran_format`], which follows
+//! gfortran's formatted output.
 
 use spyres_star::StarError;
+use spyres_utils::fortran_format::{
+    FortranFormat, FortranRecord, FortranValue,
+};
 
 use crate::inlist::controls::BinaryInlistControls;
 
+/// Text written so far plus the current record of a run of
+/// `advance='no'` writes, ended by `write(io, *)` (a newline).
+#[derive(Debug, Clone, Default)]
+pub struct HistoryText {
+    done: String,
+    rec: FortranRecord,
+}
+
+impl HistoryText {
+    /// Ends the current record (`write(io, *)`,
+    /// `binary/private/binary_history.f90:322-324, 335`).
+    pub fn end_line(&mut self) {
+        self.done.push_str(&self.rec.text());
+        self.done.push('\n');
+        self.rec = FortranRecord::default();
+    }
+
+    /// The text written, with any unfinished record.
+    #[must_use]
+    pub fn finish(mut self) -> String {
+        self.done.push_str(&self.rec.text());
+        self.done
+    }
+}
+
 /// Parsed history edit descriptors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BinaryHistoryFormats {
-    /// `ESw.dEe` width `w`.
-    pub dbl_width: usize,
-    /// `ESw.dEe` digits after the decimal point `d`.
-    pub dbl_digits: usize,
-    /// `ESw.dEe` exponent digits `e`.
-    pub dbl_exp_digits: usize,
-    /// `Iw` width.
-    pub int_width: usize,
-    /// `Aw` width.
-    pub txt_width: usize,
+    dbl: FortranFormat,
+    int: FortranFormat,
+    txt: FortranFormat,
 }
 
 impl Default for BinaryHistoryFormats {
     /// The defaults `(1pes32.16e3, 1x)`, `(i32, 1x)`, `(a32, 1x)`.
     fn default() -> Self {
-        Self {
-            dbl_width: 32,
-            dbl_digits: 16,
-            dbl_exp_digits: 3,
-            int_width: 32,
-            txt_width: 32,
-        }
+        Self::from_controls(&BinaryInlistControls::default())
+            .expect("default binary history formats are valid")
     }
 }
 
-fn descriptor_items(fmt: &str) -> Option<Vec<String>> {
-    let compact: String = fmt
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect::<String>()
-        .to_ascii_lowercase();
-    let inner = compact.strip_prefix('(')?.strip_suffix(')')?;
-    let items: Vec<String> = inner.split(',').map(str::to_string).collect();
-    // Every form ends with the `1x` separator.
-    if items.len() == 2 && items[1] == "1x" {
-        Some(items)
-    } else {
-        None
-    }
-}
-
-fn parse_uint(s: &str) -> Option<usize> {
-    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    s.parse().ok()
-}
-
-fn unsupported(name: &str, fmt: &str) -> StarError {
-    StarError::InvalidInput(format!(
-        "{name} = '{fmt}': only the forms (1pesW.DeE, 1x), (iW, 1x) and \
-         (aW, 1x) are interpreted (binary/private/binary_history.f90:138-140)"
-    ))
+fn parse_checked(
+    name: &str,
+    fmt: &str,
+    probe: FortranValue<'_>,
+) -> Result<FortranFormat, StarError> {
+    let parsed = FortranFormat::parse(fmt).map_err(|e| {
+        StarError::InvalidInput(format!("{name} = '{fmt}': {e}"))
+    })?;
+    // The descriptor that receives the value decides whether gfortran can
+    // write it; a mismatch is a runtime error upstream at the first write.
+    parsed.write(&mut String::new(), probe).map_err(|e| {
+        StarError::InvalidInput(format!("{name} = '{fmt}': {e}"))
+    })?;
+    Ok(parsed)
 }
 
 impl BinaryHistoryFormats {
-    /// Parses the three descriptors of `ctrl`.
+    /// Parses the three format strings of `ctrl`.
     ///
     /// # Errors
-    /// [`StarError::InvalidInput`] for a descriptor outside the forms above.
-    pub fn from_controls(ctrl: &BinaryInlistControls) -> Result<Self, StarError> {
-        let dbl = descriptor_items(&ctrl.history_dbl_format)
-            .and_then(|it| {
-                let d = it[0].strip_prefix("1p").unwrap_or(&it[0]);
-                let d = d.strip_prefix("es")?;
-                let (w, rest) = d.split_once('.')?;
-                let (dd, e) = match rest.split_once('e') {
-                    Some((dd, e)) => (dd, parse_uint(e)?),
-                    None => (rest, 2),
-                };
-                Some((parse_uint(w)?, parse_uint(dd)?, e))
-            })
-            .ok_or_else(|| {
-                unsupported("history_dbl_format", &ctrl.history_dbl_format)
-            })?;
-        let int_width = descriptor_items(&ctrl.history_int_format)
-            .and_then(|it| parse_uint(it[0].strip_prefix('i')?))
-            .ok_or_else(|| {
-                unsupported("history_int_format", &ctrl.history_int_format)
-            })?;
-        let txt_width = descriptor_items(&ctrl.history_txt_format)
-            .and_then(|it| parse_uint(it[0].strip_prefix('a')?))
-            .ok_or_else(|| {
-                unsupported("history_txt_format", &ctrl.history_txt_format)
-            })?;
+    /// [`StarError::InvalidInput`] for a malformed format, an unsupported
+    /// edit descriptor, or a descriptor that cannot write the value type
+    /// (real, integer or text) the history writer passes it.
+    pub fn from_controls(
+        ctrl: &BinaryInlistControls,
+    ) -> Result<Self, StarError> {
         Ok(Self {
-            dbl_width: dbl.0,
-            dbl_digits: dbl.1,
-            dbl_exp_digits: dbl.2,
-            int_width,
-            txt_width,
+            dbl: parse_checked(
+                "history_dbl_format",
+                &ctrl.history_dbl_format,
+                FortranValue::Real(1.0),
+            )?,
+            int: parse_checked(
+                "history_int_format",
+                &ctrl.history_int_format,
+                FortranValue::Int(1),
+            )?,
+            txt: parse_checked(
+                "history_txt_format",
+                &ctrl.history_txt_format,
+                FortranValue::Str("x"),
+            )?,
         })
     }
 
-    fn push_field(out: &mut String, token: &str, width: usize) {
-        if token.len() > width {
-            for _ in 0..width {
-                out.push('*');
-            }
-        } else {
-            let _ = write!(out, "{token:>width$}");
-        }
-        out.push(' ');
+    /// Writes `x` with `history_dbl_format`.
+    pub fn write_dbl(&self, out: &mut HistoryText, x: f64) {
+        self.dbl
+            .write_record(&mut out.done, &mut out.rec, FortranValue::Real(x))
+            .expect("format checked by from_controls");
     }
 
-    /// Writes `x` with the real descriptor and its `1x`.
-    pub fn write_dbl(&self, out: &mut String, x: f64) {
-        let token = if x.is_nan() {
-            String::from("NaN")
-        } else if x.is_infinite() {
-            String::from(if x > 0.0 { "Infinity" } else { "-Infinity" })
-        } else {
-            let v = if x == 0.0 { 0.0 } else { x };
-            let d = self.dbl_digits;
-            let raw = format!("{v:.d$E}");
-            match raw.split_once('E') {
-                Some((mant, exp_s)) => {
-                    let exp: i32 = exp_s.parse().unwrap_or(0);
-                    let digits = exp.unsigned_abs().to_string();
-                    if digits.len() > self.dbl_exp_digits {
-                        "*".repeat(self.dbl_width + 1)
-                    } else {
-                        let sign = if exp < 0 { '-' } else { '+' };
-                        format!(
-                            "{mant}E{sign}{:0>w$}",
-                            digits,
-                            w = self.dbl_exp_digits
-                        )
-                    }
-                }
-                None => raw,
-            }
-        };
-        Self::push_field(out, &token, self.dbl_width);
+    /// Writes `v` with `history_int_format`.
+    pub fn write_int(&self, out: &mut HistoryText, v: i64) {
+        self.int
+            .write_record(&mut out.done, &mut out.rec, FortranValue::Int(v))
+            .expect("format checked by from_controls");
     }
 
-    /// Writes `v` with the integer descriptor and its `1x`.
-    pub fn write_int(&self, out: &mut String, v: i64) {
-        Self::push_field(out, &v.to_string(), self.int_width);
-    }
-
-    /// Writes `s` with the text descriptor and its `1x`; an `A` field
-    /// narrower than the text keeps its leftmost `w` characters.
-    pub fn write_txt(&self, out: &mut String, s: &str) {
-        let w = self.txt_width;
-        let t: String = s.chars().take(w).collect();
-        let _ = write!(out, "{t:>w$} ");
+    /// Writes `s` with `history_txt_format`.
+    pub fn write_txt(&self, out: &mut HistoryText, s: &str) {
+        self.txt
+            .write_record(&mut out.done, &mut out.rec, FortranValue::Str(s))
+            .expect("format checked by from_controls");
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::BinaryHistoryFormats;
+    use super::{BinaryHistoryFormats, HistoryText};
     use crate::inlist::controls::BinaryInlistControls;
     use spyres_star::format_mesa_dbl_width;
 
     #[test]
     fn default_descriptors_match_width_32_writer() {
-        let f =
-            BinaryHistoryFormats::from_controls(&BinaryInlistControls::default())
-                .unwrap();
-        assert_eq!(f, BinaryHistoryFormats::default());
+        let f = BinaryHistoryFormats::default();
         for x in [1.0, -2.5e-300, 6.02214076e23, 0.0, -0.0, 1.0e99] {
-            let mut out = String::new();
+            let mut out = HistoryText::default();
             f.write_dbl(&mut out, x);
-            assert_eq!(out, format_mesa_dbl_width(x, 32), "x = {x:e}");
+            assert_eq!(out.finish(), format_mesa_dbl_width(x, 32), "x = {x:e}");
         }
     }
 
@@ -198,20 +149,40 @@ mod tests {
             ..BinaryInlistControls::default()
         };
         let f = BinaryHistoryFormats::from_controls(&ctrl).unwrap();
-        let mut out = String::new();
+        let mut out = HistoryText::default();
         f.write_dbl(&mut out, -1.23456e-7);
         f.write_dbl(&mut out, 1.0e150);
         f.write_int(&mut out, 1234);
         f.write_txt(&mut out, "abcdefg");
-        assert_eq!(out, " -1.2346E-07 ************ *** abcde ");
+        assert_eq!(out.finish(), " -1.2346E-07 ************ *** abcde ");
     }
 
     #[test]
-    fn uninterpreted_descriptor_is_an_error() {
+    fn f_format_and_type_mismatch() {
         let ctrl = BinaryInlistControls {
             history_dbl_format: String::from("(f20.5, 1x)"),
             ..BinaryInlistControls::default()
         };
-        assert!(BinaryHistoryFormats::from_controls(&ctrl).is_err());
+        let f = BinaryHistoryFormats::from_controls(&ctrl).unwrap();
+        let mut out = HistoryText::default();
+        f.write_dbl(&mut out, 2.5);
+        assert_eq!(out.finish(), format!("{:>20} ", "2.50000"));
+        // A trailing `TL` leaves the position inside the record, so the next
+        // value overwrites (gfortran record positioning).
+        let tl = BinaryInlistControls {
+            history_dbl_format: String::from("(f6.2, tl2)"),
+            ..BinaryInlistControls::default()
+        };
+        let f = BinaryHistoryFormats::from_controls(&tl).unwrap();
+        let mut out = HistoryText::default();
+        f.write_dbl(&mut out, 1.0);
+        f.write_dbl(&mut out, 2.0);
+        out.end_line();
+        assert_eq!(out.finish(), "  1.  2.00\n");
+        let bad = BinaryInlistControls {
+            history_int_format: String::from("(f10.3)"),
+            ..BinaryInlistControls::default()
+        };
+        assert!(BinaryHistoryFormats::from_controls(&bad).is_err());
     }
 }

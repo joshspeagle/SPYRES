@@ -16,10 +16,10 @@ use spyres_star::{
     eval_surf_avg_rotation_info, BinaryOtherTorqueHook, StarError, StarModel,
 };
 
-use crate::physics::mdot_implicit::fortran_str_eq;
 use crate::physics::jdot_tides::{
     eval_k_div_t_convective, eval_tsync, hut_f2, hut_f5, upstream_tidal_qratio,
 };
+use crate::physics::mdot_implicit::fortran_str_eq;
 
 /// Evaluates dimensionless squared gyration radius $r_{\mathrm{gyr}}^2 = I_* / (M_* R_{\mathrm{phot}}^2)$
 /// (`binary/private/binary_tides.f90:355-359`) using explicit binary mass `m_star` (g)
@@ -148,9 +148,10 @@ pub trait BinaryTidesOtherHooks: Send + Sync {
         sync_type: &str,
         sync_mode: &str,
     ) -> Result<(), StarError> {
-        let msgs = crate::other::sync_spin_to_orbit::null_other_sync_spin_to_orbit(
-            star, nz, osep, qratio, rl, dt_next, ftid, sync_type, sync_mode,
-        )?;
+        let msgs =
+            crate::other::sync_spin_to_orbit::null_other_sync_spin_to_orbit(
+                star, nz, osep, qratio, rl, dt_next, ftid, sync_type, sync_mode,
+            )?;
         for m in msgs {
             println!(" {m}");
         }
@@ -443,9 +444,7 @@ impl BinaryOtherTorqueHook for BinarySpinOrbitTorqueHook {
             period: self.period,
             eccentricity: self.eccentricity,
             dt_next,
-            other_tsync: self
-                .use_other_tsync
-                .then(|| self.other.hooks()),
+            other_tsync: self.use_other_tsync.then(|| self.other.hooks()),
         };
         let Some((t_sync, delta_j)) =
             eval_sync_spin_to_orbit_delta_j(model, &params)?

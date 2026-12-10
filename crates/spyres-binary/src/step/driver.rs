@@ -19,9 +19,7 @@ use crate::step::trial::{
     combine_worst_result, SavedAccretorTrial, SingleTrialOutcome, StepGenSnaps,
     TrialDecision,
 };
-use crate::system::rlof::{
-    blend_explicit_mdot,
-};
+use crate::system::rlof::blend_explicit_mdot;
 use crate::system::star_attempt::sync_vars_for_new_step_star;
 use crate::system::system::{BinaryCompanion, BinarySystem};
 

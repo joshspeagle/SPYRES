@@ -223,10 +223,11 @@ pub trait BinaryExtras {
         bin: &mut BinarySystem,
     ) -> Result<(BinaryExtrasAction, f64), StarError> {
         let mut new_mdot = 0.0;
-        let (act, msg) = crate::other::implicit_rlo::null_other_check_implicit_rlo(
-            bin,
-            &mut new_mdot,
-        );
+        let (act, msg) =
+            crate::other::implicit_rlo::null_other_check_implicit_rlo(
+                bin,
+                &mut new_mdot,
+            );
         println!("{msg}");
         Ok((act, new_mdot))
     }
@@ -247,12 +248,13 @@ pub trait BinaryExtras {
         detached: &mut bool,
     ) -> Result<(), StarError> {
         let mut d = Some(*detached);
-        let msg = crate::other::implicit_rlo::null_other_implicit_function_to_solve(
-            bin,
-            function_to_solve,
-            use_sum,
-            &mut d,
-        );
+        let msg =
+            crate::other::implicit_rlo::null_other_implicit_function_to_solve(
+                bin,
+                function_to_solve,
+                use_sum,
+                &mut d,
+            );
         println!("{msg}");
         if let Some(v) = d {
             *detached = v;

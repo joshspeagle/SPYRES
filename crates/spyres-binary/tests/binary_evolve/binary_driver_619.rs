@@ -6,13 +6,12 @@
 #![forbid(unsafe_code)]
 
 use spyres_binary::{
-    binary_dt_why_str,
-    prepare_coupled_mdots, prepare_coupled_mdots_with_extras,
-    set_accretion_composition, star_skips_hard_limits, BinaryCompanion,
-    BinaryExtras, BinaryExtrasAction, BinaryInlistControls, BinarySystem,
-    DefaultBinaryExtras, B_NUM_TLIM, B_TLIM_COMP, B_TLIM_DM, B_TLIM_ECC,
-    B_TLIM_ENV, B_TLIM_JORB, B_TLIM_ROCHE, B_TLIM_SEP,
-    MAX_NUM_ACCRETION_SPECIES,
+    binary_dt_why_str, prepare_coupled_mdots,
+    prepare_coupled_mdots_with_extras, set_accretion_composition,
+    star_skips_hard_limits, BinaryCompanion, BinaryExtras, BinaryExtrasAction,
+    BinaryInlistControls, BinarySystem, DefaultBinaryExtras, B_NUM_TLIM,
+    B_TLIM_COMP, B_TLIM_DM, B_TLIM_ECC, B_TLIM_ENV, B_TLIM_JORB, B_TLIM_ROCHE,
+    B_TLIM_SEP, MAX_NUM_ACCRETION_SPECIES,
 };
 use spyres_const::{MSUN, SECYER};
 use spyres_star::{
@@ -375,8 +374,14 @@ fn test_ce_and_use_other_controls_are_read_and_stored() {
     // `binary/private/binary_ctrls_io.f90:183-230, 494-541`: the common
     // envelope and `use_other_*` controls are ordinary namelist members.
     let keys = [
-        ("ce_begin_at_max_implicit_abs_mdot", "ce_begin_at_max_implicit_abs_mdot"),
-        ("use_other_check_implicit_rlo", "use_other_check_implicit_rlo"),
+        (
+            "ce_begin_at_max_implicit_abs_mdot",
+            "ce_begin_at_max_implicit_abs_mdot",
+        ),
+        (
+            "use_other_check_implicit_rlo",
+            "use_other_check_implicit_rlo",
+        ),
         (
             "use_other_implicit_function_to_solve",
             "use_other_implicit_function_to_solve",
@@ -384,7 +389,10 @@ fn test_ce_and_use_other_controls_are_read_and_stored() {
         ("use_other_rlo_mdot", "use_other_rlo_mdot"),
         ("use_other_adjust_mdots", "use_other_adjust_mdots"),
         ("use_other_mdot_edd", "use_other_mdot_edd"),
-        ("use_other_accreted_material_j", "use_other_accreted_material_j"),
+        (
+            "use_other_accreted_material_j",
+            "use_other_accreted_material_j",
+        ),
     ];
     let tmp = TempDir619::new("ce_use_other");
     for (idx, (key, _)) in keys.iter().enumerate() {
@@ -392,7 +400,9 @@ fn test_ce_and_use_other_controls_are_read_and_stored() {
         std::fs::create_dir_all(&on_dir).expect("mkdir");
         std::fs::write(
             on_dir.join("inlist"),
-            format!("&binary_controls\n  {key} = .true.\n  CE_alpha = 0.5d0\n/\n"),
+            format!(
+                "&binary_controls\n  {key} = .true.\n  CE_alpha = 0.5d0\n/\n"
+            ),
         )
         .expect("write inlist");
         let ctrl = BinaryInlistControls::from_case_dir_with_options(

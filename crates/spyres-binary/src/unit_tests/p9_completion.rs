@@ -121,9 +121,11 @@ fn implicit_objective_follows_upstream_branch_order() {
 fn hook_objective_detached_keeps_current_rate() {
     // `binary/private/binary_mdot.f90:96-101, 194`: `keep_going` with
     // `new_mdot = b% mtransfer_rate`.
-    let mut solver =
-        ImplicitMdotSolver::from_controls(&BinaryInlistControls::default(), 1.5)
-            .unwrap();
+    let mut solver = ImplicitMdotSolver::from_controls(
+        &BinaryInlistControls::default(),
+        1.5,
+    )
+    .unwrap();
     let m_cur = -1.0e17;
     let act = solver
         .evaluate_trial_with_context(
@@ -289,7 +291,14 @@ fn history_list_tokens_and_ce_twins_columns() {
     let vals: Vec<String> = row.iter().map(|(_, v)| format!("{v:?}")).collect();
     assert_eq!(
         vals,
-        vec!["Int(0)", "Int(1)", "Int(0)", "Int(2)", "Float(7.0)", "Float(0.5)"]
+        vec![
+            "Int(0)",
+            "Int(1)",
+            "Int(0)",
+            "Int(2)",
+            "Float(7.0)",
+            "Float(0.5)"
+        ]
     );
     let empty = parse_binary_history_columns("", None).unwrap();
     assert_eq!(empty.len(), 0);
@@ -320,4 +329,81 @@ fn x_ctrl_arrays_and_ce_controls_are_read() {
     assert!(c.relax_primary_to_th_eq);
     assert_eq!(c.max_steps_for_relax_primary_to_th_eq, 7);
     assert_eq!(c.history_dbl_format, "(1pes40.16e3, 1x)");
+}
+
+/// Records the stars' rates each hook sees.
+#[derive(Default)]
+struct SeenRates {
+    wind_hook: Vec<(f64, f64)>,
+    accj_hook: Vec<(f64, f64, i64)>,
+}
+
+impl BinaryExtras for SeenRates {
+    fn other_binary_wind_transfer(
+        &mut self,
+        bin: &mut BinarySystem,
+        _s_i: usize,
+    ) -> Result<f64, StarError> {
+        let acc = bin.star_ref(2).map_or(f64::NAN, |s| s.mstar_dot);
+        self.wind_hook.push((bin.donor.mstar_dot, acc));
+        Ok(0.0)
+    }
+    fn other_accreted_material_j(
+        &mut self,
+        bin: &mut BinarySystem,
+    ) -> Result<(i64, f64, Option<f64>), StarError> {
+        let acc = bin.star_ref(2).map_or(f64::NAN, |s| s.mstar_dot);
+        self.accj_hook.push((
+            bin.donor.mstar_dot,
+            acc,
+            bin.last_mdot.accretion_mode,
+        ));
+        Ok((0, 0.0, None))
+    }
+}
+
+#[test]
+fn adjust_mdots_hooks_see_upstream_state() {
+    // `binary/private/binary_mdot.f90:522-567`: the wind transfer hook runs
+    // after `Tout_enhance_wind` has set the stars' wind `mstar_dot`; the
+    // accreted-j hook runs after both stars' new `mstar_dot` are set, with
+    // `accretion_mode = 0`.
+    let make = || {
+        let mut s = load_zams_model(
+            StarControls {
+                zbase: 0.02,
+                ..StarControls::default()
+            },
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        set_phot_info(&mut s);
+        s
+    };
+    let ctrl = BinaryInlistControls {
+        evolve_both_stars: true,
+        use_other_binary_wind_transfer: true,
+        do_wind_mass_transfer_1: true,
+        do_wind_mass_transfer_2: true,
+        do_j_accretion: true,
+        use_other_accreted_material_j: true,
+        ..BinaryInlistControls::default()
+    };
+    let mut sys =
+        BinarySystem::from_controls_two_stars(make(), make(), ctrl).unwrap();
+    let mut seen = SeenRates::default();
+    let trial = -1.0e-9 * MSUN / SECYER;
+    let acct = sys
+        .adjust_mdots_for_trial(&mut seen, None, trial, false)
+        .unwrap();
+    assert_eq!(seen.wind_hook.len(), 2);
+    for (d, a) in &seen.wind_hook {
+        assert_eq!(d.to_bits(), acct.mdot_wind_intrinsic[0].to_bits());
+        assert_eq!(a.to_bits(), acct.mdot_wind_intrinsic[1].to_bits());
+    }
+    assert_eq!(seen.accj_hook.len(), 1);
+    let (d, a, mode) = seen.accj_hook[0];
+    assert_eq!(d.to_bits(), acct.component_mdot[0].to_bits());
+    assert_eq!(a.to_bits(), acct.component_mdot[1].to_bits());
+    assert_eq!(mode, 0);
 }

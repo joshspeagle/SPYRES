@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1491).
+
+schema_version = 1
+
+[recipe]
+id = "fortran_format_oracle"
+kind = "driver"
+description = "gfortran output of Fortran edit descriptors (E, ES, EN, D, F, G, I, B, O, Z, A, L, X, T, TL, TR, P, SP, strings, repeats, groups, and the runtime error for DT on an intrinsic type) written one value at a time with advance='no', as the history writers do with history_dbl/int/txt_format (binary/private/binary_history.f90:138-140, 430-437). No MESA routine is called; the oracle is the compiler's formatted output."
+modules = ["binary", "star"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "none (formatted output only)"
+fflags = "-O2 -ftree-vectorize -fno-range-check -fprotect-parens -fno-sign-zero -finit-real=snan -std=f2008 -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/fortran_format_oracle"
+requires_mesa = false
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/fortran_format_oracle/Makefile",
+  "benchmarks/fortran_mesa/fortran_format_oracle/gen_fortran_format_oracle.f90",
+  "benchmarks/fortran_mesa/fortran_format_oracle/dt_intrinsic_error.f90",
+]
+commands = [
+  "make MESASDK_ROOT=\"${MESASDK_ROOT}\" run clean",
+]
+outputs = [
+  "benchmarks/fortran_mesa/fortran_format_oracle/expected.txt",
+  "benchmarks/fortran_mesa/fortran_format_oracle/expected_dt_error.txt",
+]

@@ -9,10 +9,10 @@ use crate::physics::jdot_tides::{
     eval_edot_tidal_hut_q, upstream_tidal_qratio,
 };
 use crate::physics::mdot::eval_edot_enhancement_isotropic;
-use crate::physics::orbit::eval_rlobe;
-use crate::system::jdot::star_photosphere_radius_cm;
 use crate::physics::mdot_implicit::fortran_str_eq;
+use crate::physics::orbit::eval_rlobe;
 use crate::step::extras::BinaryExtras;
+use crate::system::jdot::star_photosphere_radius_cm;
 use crate::system::system::{BinaryCompanion, BinarySystem};
 use crate::system::tides::eval_star_k_div_t;
 
@@ -373,6 +373,11 @@ impl BinarySystem {
         } else {
             0.0
         };
-        Ok(combine_edot(&self.controls, edot_tidal, edot_enhance, extra_edot))
+        Ok(combine_edot(
+            &self.controls,
+            edot_tidal,
+            edot_enhance,
+            extra_edot,
+        ))
     }
 }

@@ -535,9 +535,8 @@ impl ImplicitMdotSolver {
         let scheme_contact = fortran_str_eq(scheme, "contact");
         // `binary_mdot.f90:252-254`: the detachment exit reads the scheme
         // name and the branch's `use_sum`.
-        let scheme_detach = |use_sum: bool| {
-            scheme_roche || (scheme_contact && !use_sum)
-        };
+        let scheme_detach =
+            |use_sum: bool| scheme_roche || (scheme_contact && !use_sum);
         match objective {
             ImplicitObjective::Other {
                 function_to_solve,

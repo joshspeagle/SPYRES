@@ -266,7 +266,8 @@ fn parse_binary_history_columns_rec(
             } else {
                 inc_trim
             };
-            if let Some(inc_path) = resolve_binary_col_file_path(target, base_dir)
+            if let Some(inc_path) =
+                resolve_binary_col_file_path(target, base_dir)
             {
                 let inc_text = fs::read_to_string(&inc_path).map_err(|e| {
                     StarError::IoError(format!(
@@ -347,7 +348,9 @@ fn mesa_list_tokens(text: &str) -> Vec<ListToken> {
                 }
                 _ => {
                     let mut j = i;
-                    while j + 1 < n && !matches!(b[j + 1], ' ' | '(' | ')' | ',') {
+                    while j + 1 < n
+                        && !matches!(b[j + 1], ' ' | '(' | ')' | ',')
+                    {
                         j += 1;
                     }
                     toks.push(ListToken::Name(b[i..=j].iter().collect()));
