@@ -429,6 +429,9 @@ pub fn apply_step_pre_physics_with_extras(
         crate::hydro::vars::set_vars(model)?;
         // `star/private/hydro_vars.f90:653`.
         model.aux.need_to_setvars = false;
+    } else {
+        // `star/private/hydro_vars.f90:54`.
+        model.run_counters.num_skipped_setvars += 1;
     }
 
     if model.controls.do_conv_premix {
@@ -451,6 +454,9 @@ pub fn apply_step_pre_physics_with_extras(
             model.try_unpack_xh()?;
             crate::hydro::vars::set_vars(model)?;
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
         if dt > 0.0 {
             for k in 0..nz {
@@ -476,6 +482,9 @@ pub fn apply_step_pre_physics_with_extras(
             model.try_unpack_xh()?;
             crate::hydro::vars::set_vars(model)?;
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
     } else {
         model.aux.crystal_core_boundary_mass = -1.0;
@@ -494,6 +503,9 @@ pub fn apply_step_pre_physics_with_extras(
         if model.aux.need_to_setvars {
             crate::hydro::vars::set_vars(model)?;
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
         finish_element_diffusion(model, dt);
     } else {
@@ -536,6 +548,9 @@ pub fn apply_step_pre_physics_with_extras(
             crate::hydro::vars::set_vars(model)?;
             // `star/private/hydro_vars.f90:653`.
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
     }
     Ok(())

@@ -144,7 +144,7 @@ upstream_lines = 182
 upstream_sha256 = "c577dccaa6d7fc471380b7a385633d158651b88dfc3d9e39e2026b8f0257d2b3"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/gr1d.rs"]
-notes = "P6 batch 1: store_point_data_env reads v and ye directly (v is zero without v_flag, star/private/hydro_vars.f90:354). get_gr1d_data/write_gr1d_data keep the #169 errors (#525). The legacy export_gr1d (not mapped) still departs (j increment, ye fallback)."
+notes = "P6 batch 1: store_point_data_env reads v and ye directly (v is zero without v_flag, star/private/hydro_vars.f90:354). get_gr1d_data/write_gr1d_data keep the #169 errors (#525). P6 batch 3: the legacy export_gr1d was removed."
 [files.routine_map]
 "get_gr1d_data" = "crates/spyres-star/src/pulse/gr1d.rs::get_gr1d_data_strict"
 "get_gr1d_data::store_point_data_env" = "crates/spyres-star/src/pulse/gr1d.rs::store_point_data_env"
@@ -198,9 +198,9 @@ upstream_lines = 347
 upstream_sha256 = "7efa580aa7a6e64a56dde03be2c733c844404b755908a91548e4880474412b09"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/saio.rs"]
-notes = "P6 batch 1: store_saio_data_env transcribed; upstream never sets kap (star/private/pulse_saio.f90:246) and its read at :275 is the explicit #169 error (#524). The legacy export_saio keeps an interpolated-opacity substitute in store_saio_data_env_legacy (departure, not mapped)."
+notes = "P6 batch 1: store_saio_data_env transcribed; upstream never sets kap (star/private/pulse_saio.f90:246) and its read at :275 is the explicit #169 error (#524). P6 batch 3: the legacy export_saio and its interpolated-opacity store_saio_data_env_legacy were removed."
 [files.routine_map]
-"get_saio_data" = "crates/spyres-star/src/pulse/saio.rs::get_saio_data_strict+export_saio"
+"get_saio_data" = "crates/spyres-star/src/pulse/saio.rs::get_saio_data_strict+export_saio_strict"
 "get_saio_data::store_saio_data_atm" = "crates/spyres-star/src/pulse/saio.rs::store_saio_data_atm"
 "get_saio_data::store_saio_data_env" = "crates/spyres-star/src/pulse/saio.rs::store_saio_data_env"
 "write_saio_data" = "crates/spyres-star/src/pulse/saio.rs::write_saio_data"

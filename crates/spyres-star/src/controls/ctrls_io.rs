@@ -266,14 +266,6 @@ pub struct ControlsUnwiredState {
     pub profile_txt_format: String,
     /// MESA `&controls` field `profile_dbl_format` (line `182`).
     pub profile_dbl_format: String,
-    /// MESA `&controls` field `write_controls_info_with_profile` (line `187`).
-    pub write_controls_info_with_profile: bool,
-    /// MESA `&controls` field `controls_data_prefix` (line `188`).
-    pub controls_data_prefix: String,
-    /// MESA `&controls` field `controls_data_suffix` (line `188`).
-    pub controls_data_suffix: String,
-    /// MESA `&controls` field `keep_surface_point_for_pulse_data` (line `196`).
-    pub keep_surface_point_for_pulse_data: bool,
     /// MESA `&controls` field `fgong_header` (line `205`).
     pub fgong_header: Vec<String>,
     /// MESA `&controls` field `max_num_gyre_points` (line `208`).
@@ -284,12 +276,6 @@ pub struct ControlsUnwiredState {
     pub use_other_get_pulse_data: bool,
     /// MESA `&controls` field `use_other_edit_pulse_data` (line `1399`).
     pub use_other_edit_pulse_data: bool,
-    /// MESA `&controls` field `write_model_with_profile` (line `190`).
-    pub write_model_with_profile: bool,
-    /// MESA `&controls` field `model_data_prefix` (line `191`).
-    pub model_data_prefix: String,
-    /// MESA `&controls` field `model_data_suffix` (line `191`).
-    pub model_data_suffix: String,
     /// MESA `&controls` field `trace_mass_location` (line `211`).
     pub trace_mass_location: f64,
     /// MESA `&controls` field `min_tau_for_max_abs_v_location` (line `211`).
@@ -555,10 +541,6 @@ impl Default for ControlsUnwiredState {
             profile_int_format: String::from("(i40, 1x)"),
             profile_txt_format: String::from("(a40, 1x)"),
             profile_dbl_format: String::from("(1pes40.16e3, 1x)"),
-            write_controls_info_with_profile: false,
-            controls_data_prefix: String::from("controls"),
-            controls_data_suffix: String::from(".data"),
-            keep_surface_point_for_pulse_data: false,
             fgong_header: vec![
                 String::from("FGONG file"),
                 String::from("Created by MESAstar"),
@@ -569,9 +551,6 @@ impl Default for ControlsUnwiredState {
             use_other_export_pulse_data: false,
             use_other_get_pulse_data: false,
             use_other_edit_pulse_data: false,
-            write_model_with_profile: false,
-            model_data_prefix: String::from("profile"),
-            model_data_suffix: String::from(".mod"),
             trace_mass_location: 0.0,
             min_tau_for_max_abs_v_location: 0.0,
             min_q_for_inner_mach1_location: 0.0,
@@ -5664,18 +5643,18 @@ fn set_controls_for_writing_part1(
     nml.max_num_profile_models = controls.output.max_num_profile_models as i64; // ctrls_io.f90:2698
     nml.max_num_profile_zones = controls.output.max_num_profile_zones as i64; // ctrls_io.f90:2699
     nml.write_controls_info_with_profile =
-        unwired.write_controls_info_with_profile; // ctrls_io.f90:2701
+        controls.output.write_controls_info_with_profile; // ctrls_io.f90:2701
     nml.controls_data_prefix
-        .clone_from(&unwired.controls_data_prefix); // ctrls_io.f90:2702
+        .clone_from(&controls.output.controls_data_prefix); // ctrls_io.f90:2702
     nml.controls_data_suffix
-        .clone_from(&unwired.controls_data_suffix); // ctrls_io.f90:2703
+        .clone_from(&controls.output.controls_data_suffix); // ctrls_io.f90:2703
     nml.write_pulse_data_with_profile = controls.write_pulse_data_with_profile; // ctrls_io.f90:2705
     nml.pulse_data_format.clone_from(&job.pulse_data_format); // ctrls_io.f90:2706
     nml.add_atmosphere_to_pulse_data = controls.add_atmosphere_to_pulse_data; // ctrls_io.f90:2707
     nml.add_center_point_to_pulse_data =
         controls.add_center_point_to_pulse_data; // ctrls_io.f90:2708
     nml.keep_surface_point_for_pulse_data =
-        unwired.keep_surface_point_for_pulse_data; // ctrls_io.f90:2709
+        controls.output.keep_surface_point_for_pulse_data; // ctrls_io.f90:2709
     nml.add_double_points_to_pulse_data =
         controls.add_double_points_to_pulse_data; // ctrls_io.f90:2710
     nml.interpolate_rho_for_pulse_data =
@@ -5694,9 +5673,9 @@ fn set_controls_for_writing_part1(
     nml.use_other_export_pulse_data = unwired.use_other_export_pulse_data; // ctrls_io.f90:2723
     nml.use_other_get_pulse_data = unwired.use_other_get_pulse_data; // ctrls_io.f90:2724
     nml.use_other_edit_pulse_data = unwired.use_other_edit_pulse_data; // ctrls_io.f90:2725
-    nml.write_model_with_profile = unwired.write_model_with_profile; // ctrls_io.f90:2727
-    nml.model_data_prefix.clone_from(&unwired.model_data_prefix); // ctrls_io.f90:2728
-    nml.model_data_suffix.clone_from(&unwired.model_data_suffix); // ctrls_io.f90:2729
+    nml.write_model_with_profile = controls.output.write_model_with_profile; // ctrls_io.f90:2727
+    nml.model_data_prefix.clone_from(&controls.output.model_data_prefix); // ctrls_io.f90:2728
+    nml.model_data_suffix.clone_from(&controls.output.model_data_suffix); // ctrls_io.f90:2729
     nml.mixing_d_limit_for_log = controls.output.mixing_d_limit_for_log; // ctrls_io.f90:2731
     nml.trace_mass_location = unwired.trace_mass_location; // ctrls_io.f90:2732
     nml.min_tau_for_max_abs_v_location = unwired.min_tau_for_max_abs_v_location; // ctrls_io.f90:2733
@@ -14463,14 +14442,14 @@ fn apply_control_bucket_a_c(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.controls_data_prefix.clone_from(&val);
-            unwired.controls_data_prefix = val;
+            controls.output.controls_data_prefix = val;
             Ok(true)
         }
         "controls_data_suffix" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.controls_data_suffix.clone_from(&val);
-            unwired.controls_data_suffix = val;
+            controls.output.controls_data_suffix = val;
             Ok(true)
         }
         "add_atmosphere_to_pulse_data" => {
@@ -18141,7 +18120,7 @@ fn apply_control_bucket_h_o(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.keep_surface_point_for_pulse_data = val;
-            unwired.keep_surface_point_for_pulse_data = val;
+            controls.output.keep_surface_point_for_pulse_data = val;
             Ok(true)
         }
         "interpolate_rho_for_pulse_data" => {
@@ -18169,14 +18148,14 @@ fn apply_control_bucket_h_o(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.model_data_prefix.clone_from(&val);
-            unwired.model_data_prefix = val;
+            controls.output.model_data_prefix = val;
             Ok(true)
         }
         "model_data_suffix" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.model_data_suffix.clone_from(&val);
-            unwired.model_data_suffix = val;
+            controls.output.model_data_suffix = val;
             Ok(true)
         }
         "mixing_d_limit_for_log" => {
@@ -22914,7 +22893,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.write_controls_info_with_profile = val;
-            unwired.write_controls_info_with_profile = val;
+            controls.output.write_controls_info_with_profile = val;
             Ok(true)
         }
         "write_pulse_data_with_profile" => {
@@ -22956,7 +22935,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.write_model_with_profile = val;
-            unwired.write_model_with_profile = val;
+            controls.output.write_model_with_profile = val;
             Ok(true)
         }
         "trace_mass_location" => {

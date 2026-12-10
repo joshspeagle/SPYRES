@@ -1839,6 +1839,8 @@ pub fn unpack_xh(model: &mut StarModel) -> Result<(), StarError> {
 /// Returns [`StarError`] from `set_vars`.
 pub fn set_vars_if_needed(model: &mut StarModel) -> Result<(), StarError> {
     if !model.aux.need_to_setvars {
+        // `star/private/hydro_vars.f90:54`.
+        model.run_counters.num_skipped_setvars += 1;
         return Ok(());
     }
     set_vars(model)
@@ -1910,6 +1912,12 @@ pub fn set_final_vars(model: &mut StarModel) -> Result<(), StarError> {
         unpack_xh(model)?;
     }
     let skip = !model.aux.need_to_setvars;
+    // `star/private/hydro_vars.f90:137-142`.
+    if skip {
+        model.run_counters.num_skipped_setvars += 1;
+    } else {
+        model.run_counters.num_setvars += 1;
+    }
     set_hydro_vars_with_skips(
         model,
         false,
@@ -1930,6 +1938,8 @@ pub fn set_final_vars(model: &mut StarModel) -> Result<(), StarError> {
 /// # Errors
 /// Returns the [`StarError`] of [`set_hydro_vars`] or `other_momentum`.
 pub fn set_vars(model: &mut StarModel) -> Result<(), StarError> {
+    // `star/private/hydro_vars.f90:78`.
+    model.run_counters.num_setvars += 1;
     update_vars_with_skips(
         model,
         SetHydroVarsSkips {

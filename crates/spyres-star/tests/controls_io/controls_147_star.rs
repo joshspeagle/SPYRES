@@ -45,11 +45,9 @@ use spyres_star::micro::micro::{
     check_tau_with_report_ierr, do_net, resolve_model_net,
 };
 use spyres_star::micro::net::high_temp_rate_warning_zone;
-use spyres_star::pulse::exporters::{
-    export_pulse_by_format, export_pulse_with_controls,
-};
 use spyres_star::pulse::pulse::export_fgong;
 use spyres_star::pulse::pulse::export_gyre;
+use spyres_star::pulse::pulse::export_pulse_data_text;
 use spyres_star::{
     apply_step_pre_physics, eval_surf_bc, load_zams_model,
     record_start_of_step_energy_integrals, set_hydro_vars, star_evolve_step,
@@ -543,7 +541,7 @@ fn test_147_add_atmosphere_to_pulse_data_fgong_and_roundtrip() {
     // (`star/private/init.f90:1046`, `read_model.f90:198`, `report.f90:327`).
     spyres_star::io::report::set_phot_info(&mut model);
     let with_atm =
-        export_pulse_by_format(&model, "FGONG", true).expect("fgong via ctrl");
+        export_pulse_by_format(&model, "FGONG");
     let direct_atm =
         export_fgong(&model, true, false, true).expect("fgong direct atm");
     assert_eq!(with_atm, direct_atm);
@@ -551,20 +549,17 @@ fn test_147_add_atmosphere_to_pulse_data_fgong_and_roundtrip() {
     let mut no_atm_model = model.clone();
     no_atm_model.controls.add_atmosphere_to_pulse_data = false;
     let without_atm =
-        export_pulse_by_format(&no_atm_model, "FGONG", true).expect("no atm");
+        export_pulse_by_format(&no_atm_model, "FGONG");
     assert!(with_atm.len() > without_atm.len());
 
     // Enabling `add_atmosphere_to_pulse_data` on GYRE/OSC now attaches T_tau atmosphere points.
-    let gyre_atm = export_pulse_by_format(&model, "GYRE", true)
-        .expect("gyre via ctrl add_atmosphere");
-    let gyre_no_atm = export_pulse_by_format(&no_atm_model, "GYRE", true)
-        .expect("gyre no atm");
+    let gyre_atm = export_pulse_by_format(&model, "GYRE");
+    let gyre_no_atm = export_pulse_by_format(&no_atm_model, "GYRE");
     assert!(gyre_atm.lines().count() > gyre_no_atm.lines().count());
 
-    let osc_atm = export_pulse_by_format(&model, "OSC", true)
-        .expect("osc via ctrl add_atmosphere");
+    let osc_atm = export_pulse_by_format(&model, "OSC");
     let osc_no_atm =
-        export_pulse_by_format(&no_atm_model, "OSC", true).expect("osc no atm");
+        export_pulse_by_format(&no_atm_model, "OSC");
     assert!(osc_atm.lines().count() > osc_no_atm.lines().count());
 
     let photo = write_photo_bytes(&model);
@@ -1064,13 +1059,13 @@ fn test_147_pulse_center_profile_sidecar_and_terminate_save() {
     spyres_star::io::report::set_phot_info(&mut model);
     // 1. `add_center_point_to_pulse_data`: exact center-point omission vs direct `export_gyre`.
     let no_center =
-        export_pulse_with_controls(&model).expect("gyre without center");
+        export_pulse_with_controls(&model);
     assert_eq!(
         no_center,
         export_gyre(&model, false, false, false).expect("direct no-center")
     );
     let with_center =
-        export_pulse_by_format(&model, "GYRE", true).expect("gyre with center");
+        export_pulse_by_format(&model, "GYRE");
     let n_no = no_center.lines().count();
     let n_with = with_center.lines().count();
     assert_eq!(n_with, n_no + 1);
@@ -1102,7 +1097,7 @@ fn test_147_pulse_center_profile_sidecar_and_terminate_save() {
     )
     .unwrap_or_else(|e| panic!("unexpected error: {e}"));
     let _ = rep;
-    let expected_term = export_pulse_with_controls(&model).expect("term pulse");
+    let expected_term = export_pulse_with_controls(&model);
     assert_eq!(
         fs::read_to_string(tmp.root.join("term_pulse.gyre"))
             .expect("term pulse file"),
@@ -1454,4 +1449,30 @@ fn test_rate_tables_dir_and_rate_cache_suffix_parse_strictly() {
     let bundle = InlistBundle::from_file(&empty).expect("strict parse");
     assert_eq!(bundle.job.rate_tables_dir, "rate_tables");
     assert_eq!(bundle.job.rate_cache_suffix, "");
+}
+
+/// `export_pulse_data` text with the model's pulse controls
+/// (`star/job/run_star_support.f90:1283-1286`).
+fn export_pulse_with_controls(m: &StarModel) -> String {
+    export_pulse_data_text(
+        m,
+        &m.job.pulse_data_format,
+        m.controls.add_center_point_to_pulse_data,
+        m.controls.output.keep_surface_point_for_pulse_data,
+        m.controls.add_atmosphere_to_pulse_data,
+    )
+    .expect("export_pulse_data")
+}
+
+/// `export_pulse_data` text for `fmt` with a center point, no surface point
+/// and the model's `add_atmosphere_to_pulse_data`.
+fn export_pulse_by_format(m: &StarModel, fmt: &str) -> String {
+    export_pulse_data_text(
+        m,
+        fmt,
+        true,
+        false,
+        m.controls.add_atmosphere_to_pulse_data,
+    )
+    .expect("export_pulse_data")
 }

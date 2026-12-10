@@ -17,6 +17,7 @@ use super::specs::{
 use crate::controls::StarError;
 use crate::io::report::parse_quoted_include_arg;
 use crate::state::model::StarModel;
+use crate::state::zone_rates::ZoneRateKind;
 
 const MAX_INCLUDE_LEVEL: usize = 20;
 
@@ -90,6 +91,92 @@ fn parse_iso_prefix_query(prefix: &str) -> Option<HistoryIsoQuery> {
         _ => None,
     }
 }
+
+/// `add_raw_rates`, `add_screened_rates`, `add_eps_nuc_rates` and
+/// `add_eps_neu_rates` (`star/private/history_specs.f90:273-307`).
+fn rate_add_directive(low: &str) -> Option<ZoneRateKind> {
+    match low {
+        "add_raw_rates" => Some(ZoneRateKind::Raw),
+        "add_screened_rates" => Some(ZoneRateKind::Screened),
+        "add_eps_nuc_rates" => Some(ZoneRateKind::EpsNuc),
+        "add_eps_neu_rates" => Some(ZoneRateKind::EpsNeu),
+        _ => None,
+    }
+}
+
+/// The single-rate column names of `do1_history_spec`
+/// (`star/private/history_specs.f90:545-556`).
+fn rate_prefix(low: &str) -> Option<(ZoneRateKind, &'static str)> {
+    match low {
+        "raw_rate" => Some((ZoneRateKind::Raw, "raw_rate")),
+        "screened_rate" => Some((ZoneRateKind::Screened, "screened_rate")),
+        "eps_nuc_rate" => Some((ZoneRateKind::EpsNuc, "eps_nuc_rate")),
+        "eps_neu_rate" => Some((ZoneRateKind::EpsNeu, "eps_neu_rate")),
+        _ => None,
+    }
+}
+
+/// `do1` for a `<rate prefix>_<...>` name
+/// (`star/private/history_specs.f90:613-638`): the last `_` of the name is
+/// blanked and `do1_rate` reads the next name token after the prefix.
+fn underscore_rate_column(tok: &str) -> Option<(ZoneRateKind, String)> {
+    let low = tok.to_ascii_lowercase();
+    ["raw_rate", "screened_rate", "eps_nuc_rate", "eps_neu_rate"]
+        .iter()
+        .find_map(|p| {
+            low.strip_prefix(p)?.strip_prefix('_')?;
+            let mut buf = tok[p.len()..].to_owned();
+            let last = buf.rfind('_')?;
+            buf.replace_range(last..=last, " ");
+            let rxn = buf.split_whitespace().next()?.to_owned();
+            Some((rate_prefix(p)?.0, rxn))
+        })
+}
+
+/// `do_rate` (`star/private/history_specs.f90:471-488`): every reaction of
+/// the net, in net order.
+fn insert_all_rates(
+    specs: &mut Vec<HistoryColumnSpec>,
+    kind: ZoneRateKind,
+    model: &StarModel,
+) -> Result<(), StarError> {
+    let g = crate::micro::micro::resolve_model_net(model)?;
+    for (k, rxn) in g.reactions.iter().enumerate() {
+        push_unique_spec(
+            specs,
+            HistoryColumnSpec::Rate(kind, k + 1, rxn.name.trim().to_owned()),
+        );
+    }
+    Ok(())
+}
+
+/// `do1_rate` (`star/private/history_specs.f90:692-708`): `rxn` must name a
+/// reaction of the net.
+///
+/// # Errors
+/// A name that is a rate but not in the net is upstream's `bad reaction
+/// name` (`:706-707`). A name that is not a rate gives `rates_reaction_id =
+/// 0` and upstream then reads `g% net_reaction(0)`, out of bounds (`:699`;
+/// #169); both are explicit errors here.
+fn insert_one_rate(
+    specs: &mut Vec<HistoryColumnSpec>,
+    kind: ZoneRateKind,
+    rxn: &str,
+    model: &StarModel,
+    line_no: usize,
+) -> Result<(), StarError> {
+    let g = crate::micro::micro::resolve_model_net(model)?;
+    let Some(i) = g.reaction_index_by_name(rxn) else {
+        return Err(StarError::InvalidInput(format!(
+            "history_columns.list line {line_no}: bad reaction name {rxn:?} \
+             (star/private/history_specs.f90:699-707; #169)"
+        )));
+    };
+    let name = g.reactions[i - 1].name.trim().to_owned();
+    push_unique_spec(specs, HistoryColumnSpec::Rate(kind, i, name));
+    Ok(())
+}
+
 
 /// Parses `history_columns.list` text recursively (supporting `include '...'`
 /// and `include ''`) into deduplicated [`HistoryColumnSpec`] entries
@@ -254,6 +341,10 @@ fn parse_history_columns_inner(
                 _ => {}
             }
 
+            if let Some(kind) = rate_add_directive(&low) {
+                insert_all_rates(specs, kind, model)?;
+                continue;
+            }
             // 1. Exact scalar column match MUST precede `<prefix>_<iso>` check
             // (`history_specs.f90:526-538`).
             if let Some(canon_scalar) = match_scalar_column(tok) {
@@ -270,6 +361,15 @@ fn parse_history_columns_inner(
                     specs,
                     HistoryColumnSpec::CategoryLuminosity(cid),
                 );
+                continue;
+            }
+            // `raw_rate_<rxn>` and the like (`do1`,
+            // `star/private/history_specs.f90:546-556, 613-638`): the last `_`
+            // becomes a blank and the reaction is the next name token after
+            // the prefix, which for a reaction name with an underscore is not
+            // the reaction name.
+            if let Some((kind, rxn)) = underscore_rate_column(tok) {
+                insert_one_rate(specs, kind, &rxn, model, line_no)?;
                 continue;
             }
             // 3. Underscore-joined `<prefix>_<iso>` or `c_log_eps_burn_<cat>`
@@ -291,13 +391,17 @@ fn parse_history_columns_inner(
                 }
             }
             return Err(StarError::InvalidInput(format!(
-                "history_columns.list line {line_no}: unsupported or unknown history column {tok:?}"
+                "history_columns.list line {line_no}: unknown history column {tok:?}"
             )));
         }
 
         if parts.len() == 2 {
             let head = parts[0].to_ascii_lowercase();
             let arg = parts[1];
+            if let Some((kind, _)) = rate_prefix(&head) {
+                insert_one_rate(specs, kind, arg, model, line_no)?;
+                continue;
+            }
             match head.as_str() {
                 "mixing_regions" | "mix_relr_regions" | "burning_regions"
                 | "burn_relr_regions" => {

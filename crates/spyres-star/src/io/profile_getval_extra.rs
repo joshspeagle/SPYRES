@@ -709,26 +709,35 @@ pub(crate) fn eval_nuclide_prop(
     Ok(val)
 }
 
-/// Evaluates `RateProfileKind` (`rate(i, k) * dm(k)`) for 0-based net reaction
-/// index `rxn_idx_0based` at zone `k` (`star/private/profile_getval.f90:312-323`).
-#[must_use]
+/// `s% <rate>(i, k) * s% dm(k)` for 0-based net reaction `rxn_idx_0based`
+/// at zone `k` (`star/private/profile_getval.f90:312-323`), reading the
+/// arrays `save_rates` stored (`star/private/net.f90:790-811`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when the net has not stored rates
+/// for that reaction and zone.
 pub(crate) fn eval_rate_prop(
     model: &StarModel,
     kind: RateProfileKind,
     rxn_idx_0based: usize,
-    num_reactions: usize,
     k: usize,
-    extras: &ProfileEvalExtras<'_>,
-) -> f64 {
-    let arr = match kind {
-        RateProfileKind::Raw => extras.raw_rate,
-        RateProfileKind::Screened => extras.screened_rate,
-        RateProfileKind::EpsNuc => extras.eps_nuc_rate,
-        RateProfileKind::EpsNeu => extras.eps_neu_rate,
+) -> Result<f64, StarError> {
+    use crate::state::zone_rates::ZoneRateKind;
+    let zk = match kind {
+        RateProfileKind::Raw => ZoneRateKind::Raw,
+        RateProfileKind::Screened => ZoneRateKind::Screened,
+        RateProfileKind::EpsNuc => ZoneRateKind::EpsNuc,
+        RateProfileKind::EpsNeu => ZoneRateKind::EpsNeu,
     };
-    arr.and_then(|v| v.get(k * num_reactions + rxn_idx_0based).copied())
-        .unwrap_or(0.0)
-        * model.dm[k]
+    let v = model.zone_rates.get(zk, rxn_idx_0based, k).ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "rate column: reaction {} at zone {} has no rate stored by \
+             save_rates (star/private/net.f90:790-811)",
+            rxn_idx_0based + 1,
+            k + 1
+        ))
+    })?;
+    Ok(v * model.dm[k])
 }
 
 /// Evaluates a single non-bulk [`ProfileColumnSpec`] cell at zero-based zone `k`,
@@ -781,23 +790,18 @@ pub(crate) fn eval_profile_spec_cell(
             emit(MesaCellValue::Float(v));
         }
         ProfileColumnSpec::RateProp(kind, _) => {
-            let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-            let v = slot.map_or(0.0, |idx| {
-                eval_rate_prop(model, *kind, idx, num_rxn, k, extras)
-            });
+            let v = match slot {
+                Some(idx) => eval_rate_prop(model, *kind, idx, k)?,
+                None => 0.0,
+            };
             emit(MesaCellValue::Float(v));
         }
         ProfileColumnSpec::AddRates(kind) => {
             if let Some(g) = extras.net {
                 for r in 0..g.num_reactions {
                     emit(MesaCellValue::Float(eval_rate_prop(
-                        model,
-                        *kind,
-                        r,
-                        g.num_reactions,
-                        k,
-                        extras,
-                    )));
+                        model, *kind, r, k,
+                    )?));
                 }
             }
         }
@@ -1253,48 +1257,16 @@ pub fn get_profile_val(
         ProfileColumnSpec::Extra(spec_id - EXTRA_OFFSET)
     } else if spec_id > EPS_NEU_RATE_OFFSET {
         let idx = spec_id - EPS_NEU_RATE_OFFSET - 1;
-        let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-        return Ok(eval_rate_prop(
-            model,
-            RateProfileKind::EpsNeu,
-            idx,
-            num_rxn,
-            k,
-            extras,
-        ));
+        return eval_rate_prop(model, RateProfileKind::EpsNeu, idx, k);
     } else if spec_id > EPS_NUC_RATE_OFFSET {
         let idx = spec_id - EPS_NUC_RATE_OFFSET - 1;
-        let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-        return Ok(eval_rate_prop(
-            model,
-            RateProfileKind::EpsNuc,
-            idx,
-            num_rxn,
-            k,
-            extras,
-        ));
+        return eval_rate_prop(model, RateProfileKind::EpsNuc, idx, k);
     } else if spec_id > SCREENED_RATE_OFFSET {
         let idx = spec_id - SCREENED_RATE_OFFSET - 1;
-        let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-        return Ok(eval_rate_prop(
-            model,
-            RateProfileKind::Screened,
-            idx,
-            num_rxn,
-            k,
-            extras,
-        ));
+        return eval_rate_prop(model, RateProfileKind::Screened, idx, k);
     } else if spec_id > RAW_RATE_OFFSET {
         let idx = spec_id - RAW_RATE_OFFSET - 1;
-        let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-        return Ok(eval_rate_prop(
-            model,
-            RateProfileKind::Raw,
-            idx,
-            num_rxn,
-            k,
-            extras,
-        ));
+        return eval_rate_prop(model, RateProfileKind::Raw, idx, k);
     } else if spec_id > DIFFUSION_D_OFFSET {
         let cid = spec_id - DIFFUSION_D_OFFSET;
         return eval_nuclide_prop(
@@ -1610,13 +1582,16 @@ mod tests {
             model.xa[k * model.species] = 0.7;
             model.xa[k * model.species + 1] = 0.3;
         }
-        let raw_rate = vec![2.5_f64; 6 * rxn_len];
+        model.zone_rates.ensure(6, rxn_len);
+        let st = model.zone_rates.stride();
+        for k in 0..6 {
+            model.zone_rates.data[k * st..k * st + rxn_len].fill(2.5);
+        }
         let extra0 = vec![42.0_f64; 6];
         let extras = ProfileEvalExtras {
             profile_extra: &[&extra0],
             profile_extra_names: &["my_extra"],
             net: Some(net),
-            raw_rate: Some(&raw_rate),
             ..ProfileEvalExtras::default()
         };
 

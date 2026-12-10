@@ -394,6 +394,10 @@ fn do_net_inner_with_raw(
     let d_dxdt_dlnd = &mut model.d_dxdt_nuc_dlnd[..nz * species];
     let d_dxdt_dlnt = &mut model.d_dxdt_nuc_dlnt[..nz * species];
     let d_dxdt_dx = &mut model.d_dxdt_nuc_dx[..nz * species * species];
+    let nr = net_info.num_reactions;
+    model.zone_rates.ensure(nz, nr);
+    let rate_stride = model.zone_rates.stride();
+    let zone_rates = &mut model.zone_rates.data[..nz * rate_stride];
 
     // `star/private/net.f90:105-120`: one `do1_net` per cell.
     #[allow(clippy::too_many_arguments)]
@@ -409,7 +413,8 @@ fn do_net_inner_with_raw(
                 ddxdt_t_k: &mut [f64],
                 ddxdt_x_k: &mut [f64],
                 raw_drho_k: &mut [f64],
-                raw_dt_k: &mut [f64]|
+                raw_dt_k: &mut [f64],
+                rates_k: &mut [f64]|
      -> Result<(), StarError> {
         if doing_split {
             let t_start_k = lnt_start_slice
@@ -502,6 +507,15 @@ fn do_net_inner_with_raw(
                     "do1_net: non-finite eps_nuc ({raw_eps}) at zone {k}"
                 )));
             }
+            // `call save_rates(s, n, k, ierr)` (`star/private/net.f90:266`).
+            crate::state::zone_rates::save_rates_into(
+                rates_k,
+                nr,
+                &w.raw_rate,
+                &w.screened_rate,
+                &w.eps_nuc_rate,
+                &w.eps_neu_rate,
+            );
 
             // `star/private/net.f90:296-331`: clip T derivatives,
             // clamp `|eps_nuc| <= max_abs_eps_nuc` (zeroing partials),
@@ -732,6 +746,7 @@ fn do_net_inner_with_raw(
                 &mut d_dxdt_dx[k * s2..(k + 1) * s2],
                 rd_k,
                 rt_k,
+                &mut zone_rates[k * rate_stride..(k + 1) * rate_stride],
             )?;
         }
         return Ok(());
@@ -758,10 +773,11 @@ fn do_net_inner_with_raw(
         d_dxdt_dlnt.par_chunks_mut(species),
         d_dxdt_dx.par_chunks_mut(species * species),
         raw_iter,
+        zone_rates.par_chunks_mut(rate_stride),
     )
         .into_par_iter()
         .enumerate()
-        .try_for_each(|(k, (a, b, c, d, e, f, g, h, i, j, (rd, rt)))| {
-            cell(k, a, b, c, d, e, f, g, h, i, j, rd, rt)
+        .try_for_each(|(k, (a, b, c, d, e, f, g, h, i, j, (rd, rt), r))| {
+            cell(k, a, b, c, d, e, f, g, h, i, j, rd, rt, r)
         })
 }

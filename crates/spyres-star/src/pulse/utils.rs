@@ -23,8 +23,6 @@ pub struct PulseExportOptions {
     pub add_center_point: bool,
     /// Retain outermost photospheric/surface point in exported grid.
     pub keep_surface_point: bool,
-    /// Attach integrated $T(\tau)$ atmosphere grid above $k = 0$.
-    pub add_atmosphere: bool,
     /// Insert composition-discontinuity double points where $|\nabla_\mu| > \text{grad\_mu\_threshold}$.
     pub add_double_points: bool,
     /// Minimum $|\nabla_\mu|$ threshold triggering composition double points.
@@ -40,7 +38,6 @@ impl Default for PulseExportOptions {
         Self {
             add_center_point: true,
             keep_surface_point: true,
-            add_atmosphere: false,
             add_double_points: false,
             grad_mu_threshold: 10.0,
             max_double_points: 0,
@@ -934,7 +931,6 @@ pub(crate) fn make_pulse_point_on_segment(
     }
 }
 
-pub use crate::pulse::pulse::build_pulse_atmosphere_points;
 
 /// Builds the center-to-surface sequence of [`PulsePoint`] records for `model`.
 #[must_use]
@@ -1035,9 +1031,6 @@ pub fn build_pulse_points_with_options(
                 opts.interpolate_rho,
             ));
         }
-    }
-    if opts.add_atmosphere {
-        pts.extend(build_pulse_atmosphere_points(model, r_tot, m_tot, 8));
     }
     pts
 }

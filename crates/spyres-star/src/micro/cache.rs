@@ -397,6 +397,7 @@ struct CachedMicroOutputs {
     d_epsnuc_dlnt: Vec<f64>,
     eps_nuc_neu_total: Vec<f64>,
     eps_nuc_categories: Vec<[f64; NUM_CATEGORIES]>,
+    zone_rates: crate::state::zone_rates::ZoneRates,
     d_epsnuc_dx: Vec<f64>,
     dxdt_nuc: Vec<f64>,
     d_dxdt_nuc_dlnd: Vec<f64>,
@@ -508,6 +509,7 @@ impl CachedMicroOutputs {
         );
         self.eps_nuc_categories
             .clone_from(&model.aux.eps_nuc_categories);
+        self.zone_rates.clone_from(&model.zone_rates);
         if store_jac {
             copy_pre_net_fields!(
                 self,
@@ -630,6 +632,9 @@ impl CachedMicroOutputs {
                 .aux
                 .eps_nuc_categories
                 .clone_from(&self.eps_nuc_categories);
+            // `save_rates` output of the same net evaluation
+            // (`star/private/net.f90:266`).
+            model.zone_rates.clone_from(&self.zone_rates);
             model.dxdt_nuc.clone_from(&self.dxdt_nuc);
             if skip_net_jacobian {
                 model.d_epsnuc_dx.fill(0.0);
@@ -659,6 +664,14 @@ impl CachedMicroOutputs {
             model.d_epsnuc_dlnt[k] = self.d_epsnuc_dlnt[k];
             model.eps_nuc_neu_total[k] = self.eps_nuc_neu_total[k];
             model.aux.eps_nuc_categories[k] = self.eps_nuc_categories[k];
+            let st = self.zone_rates.stride();
+            if model.zone_rates.stride() == st
+                && self.zone_rates.data.len() >= (k + 1) * st
+                && model.zone_rates.data.len() >= (k + 1) * st
+            {
+                model.zone_rates.data[k * st..(k + 1) * st]
+                    .copy_from_slice(&self.zone_rates.data[k * st..(k + 1) * st]);
+            }
             let s0 = k * sp;
             let s1 = s0 + sp;
             model.dxdt_nuc[s0..s1].copy_from_slice(&self.dxdt_nuc[s0..s1]);

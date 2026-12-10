@@ -841,8 +841,13 @@ fn check_profile_specs_and_list(
     .expect("nstd");
     let _pdata_no_net =
         do_get_data_for_profile_columns(snap, &parsed_p, &[]).expect("pdata");
+    // The rate columns read the arrays `save_rates` stores after a net
+    // evaluation (`star/private/net.f90:790-811`); this snapshot has had
+    // none, so give it zeroed arrays.
+    let mut snap_rates = snap.clone();
+    snap_rates.zone_rates.ensure(snap.nz, net.num_reactions);
     let pdata_list = do_get_data_for_profile_columns_with_extras(
-        snap,
+        &snap_rates,
         &parsed_p,
         &[],
         &ProfileEvalExtras {
@@ -1340,6 +1345,44 @@ fn check_history_extras_and_writer(
     let mut hw = IncrementalHistoryWriter::new(hpath.clone(), specs.to_vec());
     hw.write_step(model).expect("write_step");
     assert!(hpath.exists());
+    // `do_name` defined every written column (`star/private/history.f90:
+    // 584-595`); `get1_hist_value` finds an extra column only under a
+    // defined name (`:3266-3337`).
+    let first = specs[0].column_name();
+    let extra = vec![(first.clone(), 7.5)];
+    assert_eq!(
+        spyres_star::io::history::names::get1_hist_value(
+            model,
+            &first,
+            &extra,
+            &[]
+        ),
+        Some(7.5)
+    );
+    let other = vec![(String::from("not_a_column"), 1.0)];
+    assert_eq!(
+        spyres_star::io::history::names::get1_hist_value(
+            model,
+            "not_a_column",
+            &other,
+            &[]
+        ),
+        None
+    );
+    model.controls.output.need_to_set_history_names_etc = true;
+    spyres_star::io::history::names::define_history_names(
+        model,
+        ["not_a_column"],
+    );
+    assert_eq!(
+        spyres_star::io::history::names::get1_hist_value(
+            model,
+            "not_a_column",
+            &other,
+            &[]
+        ),
+        Some(1.0)
+    );
 }
 
 #[test]
@@ -1480,9 +1523,12 @@ fn check_profile_snapshot(tab: &OracleTable, cid: &str, p_text: &str) {
     let _txt_raw = format_star_profile_text(&model, &resolved);
     write_profile_info(&model, &resolved, &ctx, &fname, &[], &[], &extras)
         .expect("write_profile_info");
+    // `do_save_profiles` zeroes unused v/u/omega and resets the priority
+    // (`star/private/profile.f90:960-962, 1000`), so it takes a copy.
+    let mut save_model = model.clone();
     let _saved_opt = p_idx
         .do_save_profiles(
-            &model,
+            &mut save_model,
             &resolved,
             &ctx,
             &guard.root,

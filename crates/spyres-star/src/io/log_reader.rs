@@ -280,7 +280,10 @@ pub fn read_profiles_index_str(text: &str) -> Result<ProfilesIndex, StarError> {
             entries.len()
         )));
     }
-    Ok(ProfilesIndex { entries })
+    Ok(ProfilesIndex {
+        entries,
+        sidecar_filenames: None,
+    })
 }
 
 /// Reads and parses a MESA `LOGS/profiles.index` file from `path`.
@@ -332,5 +335,8 @@ pub fn read_profiles_info(path: &Path, max_num_mods: usize) -> ProfilesIndex {
     if entries.len() != count {
         return ProfilesIndex::default();
     }
-    ProfilesIndex { entries }
+    ProfilesIndex {
+        entries,
+        sidecar_filenames: None,
+    }
 }

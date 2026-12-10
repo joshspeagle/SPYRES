@@ -68,6 +68,8 @@ fn reset_zero_mass_change_state(model: &mut StarModel) {
     model.aux.k_below_const_q = 1;
     model.aux.k_const_mass = 0;
     model.k_below_just_added = 1;
+    // `star/private/adjust_mass.f90:214`.
+    model.run_counters.k_for_test_cpt_absmdot_div_l = 1;
     model.eps_mdot.fill(0.0);
     model.aux.xa_removed.resize(model.species, 0.0);
     model.aux.xa_removed.fill(0.0);
@@ -576,6 +578,18 @@ fn do_adjust_mass_core(
         }
     }
     let xa_old = model.xa.clone();
+
+    // `star/private/adjust_mass.f90:350-358` (1-based).
+    let xq_for_cpt_absmdot_div_l = delta_m.abs() / new_xmstar;
+    model.run_counters.k_for_test_cpt_absmdot_div_l = nz as i64;
+    let mut sum_dq = 0.0_f64;
+    for k in 0..nz {
+        if sum_dq >= xq_for_cpt_absmdot_div_l {
+            model.run_counters.k_for_test_cpt_absmdot_div_l = k as i64 + 1;
+            break;
+        }
+        sum_dq += model.dq[k];
+    }
 
     // `k_below_just_added` (`adjust_mass.f90:360-370`, 0-based).
     let k_below_just_added = if delta_m > 0.0 {

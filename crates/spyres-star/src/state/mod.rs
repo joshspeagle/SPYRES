@@ -8,6 +8,8 @@ pub mod hydro_state;
 pub mod model;
 pub(crate) mod multi_stars;
 pub mod primary_state;
+pub mod run_counters;
+pub mod zone_rates;
 pub mod star_ad;
 pub mod star_job_inc;
 pub mod star_lib;

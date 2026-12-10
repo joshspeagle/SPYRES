@@ -338,6 +338,7 @@ fn eval_scalar_column(
         &model.v
     };
     let sh = &model.aux.step_hist;
+    let rc = &model.run_counters;
     let e_end = ctx.energies_erg.5;
 
     Ok(match name {
@@ -353,6 +354,113 @@ fn eval_scalar_column(
         "total_num_solver_calls_made" => {
             MesaCellValue::Int(model.total_num_solver_calls as i64)
         }
+        // `star/private/history.f90:1512-1579`.
+        "avg_skipped_setvars_per_step" => MesaCellValue::Float(
+            rc.num_skipped_setvars as f64 / model.model_number.max(1) as f64,
+        ),
+        "avg_setvars_per_step" => MesaCellValue::Float(
+            rc.num_setvars as f64 / model.model_number.max(1) as f64,
+        ),
+        "avg_solver_setvars_per_step" => MesaCellValue::Float(
+            model.aux.num_solver_setvars as f64
+                / model.model_number.max(1) as f64,
+        ),
+        "total_num_solver_calls_converged" => {
+            MesaCellValue::Int(rc.total_num_solver_calls_converged)
+        }
+        "total_num_solver_calls_failed" => MesaCellValue::Int(
+            model.total_num_solver_calls as i64
+                - rc.total_num_solver_calls_converged,
+        ),
+        "total_num_solver_relax_iterations" => {
+            MesaCellValue::Int(rc.total_num_solver_relax_iterations)
+        }
+        "total_num_solver_relax_calls_made" => {
+            MesaCellValue::Int(rc.total_num_solver_relax_calls_made)
+        }
+        "total_num_solver_relax_calls_converged" => {
+            MesaCellValue::Int(rc.total_num_solver_relax_calls_converged)
+        }
+        "total_num_solver_relax_calls_failed" => MesaCellValue::Int(
+            rc.total_num_solver_relax_calls_made
+                - rc.total_num_solver_relax_calls_converged,
+        ),
+        "total_step_attempts" => MesaCellValue::Int(rc.total_step_attempts),
+        "total_step_retries" => MesaCellValue::Int(rc.total_step_retries),
+        "total_step_redos" => MesaCellValue::Int(rc.total_step_redos),
+        "total_steps_taken" => MesaCellValue::Int(
+            rc.total_step_attempts - rc.total_step_retries - rc.total_step_redos,
+        ),
+        "total_steps_finished" => MesaCellValue::Int(rc.total_steps_finished),
+        "total_relax_step_attempts" => {
+            MesaCellValue::Int(rc.total_relax_step_attempts)
+        }
+        "total_relax_step_retries" => {
+            MesaCellValue::Int(rc.total_relax_step_retries)
+        }
+        "total_relax_step_redos" => {
+            MesaCellValue::Int(rc.total_relax_step_redos)
+        }
+        "total_relax_steps_taken" => MesaCellValue::Int(
+            rc.total_relax_step_attempts
+                - rc.total_relax_step_retries
+                - rc.total_relax_step_redos,
+        ),
+        "total_relax_steps_finished" => {
+            MesaCellValue::Int(rc.total_relax_steps_finished)
+        }
+        // `star/private/history.f90:2288-2289`.
+        "tau_QHSE_yrs" => {
+            MesaCellValue::Float(rc.max_qhse_time_scale / SECYER)
+        }
+        // `star/private/history.f90:2741-2742`.
+        "elapsed_time" => MesaCellValue::Float(rc.total_elapsed_time),
+        // `star/private/history.f90:2817-2831`.
+        "k_for_test_CpT_absMdot_div_L" => {
+            MesaCellValue::Int(rc.k_for_test_cpt_absmdot_div_l)
+        }
+        "q_for_test_CpT_absMdot_div_L" => {
+            let k = rc.k_for_test_cpt_absmdot_div_l;
+            if k == nz as i64 {
+                MesaCellValue::Float(0.0)
+            } else if k >= 1 && k <= nz as i64 {
+                MesaCellValue::Float(model.q[(k - 1) as usize])
+            } else {
+                return Err(StarError::InvalidInput(format!(
+                    "q_for_test_CpT_absMdot_div_L: upstream reads q({k}) out of bounds 1..{nz} before do_adjust_mass sets k_for_test_CpT_absMdot_div_L (star/private/history.f90:2824)"
+                )));
+            }
+        }
+        "logxq_for_test_CpT_absMdot_div_L" => {
+            let k = rc.k_for_test_cpt_absmdot_div_l;
+            if k == nz as i64 {
+                MesaCellValue::Float(0.0)
+            } else {
+                // `sum(dq(1:k-1))`: empty for `k <= 1`.
+                let n = usize::try_from(k - 1).unwrap_or(0).min(nz);
+                let mut sum = 0.0_f64;
+                for &dq in &model.dq[..n] {
+                    sum += dq;
+                }
+                MesaCellValue::Float(safe_log10(sum))
+            }
+        }
+        // `star/private/history.f90:3004-3011`.
+        "TDC_num_cells" => MesaCellValue::Int(
+            model
+                .aux
+                .mixing
+                .tdc_num_iters
+                .get(..nz)
+                .ok_or_else(|| {
+                    StarError::InvalidInput(String::from(
+                        "TDC_num_cells: tdc_num_iters shorter than nz",
+                    ))
+                })?
+                .iter()
+                .filter(|&&n| n > 0)
+                .count() as i64,
+        ),
         "avg_num_solver_iters" => MesaCellValue::Float(
             (model.total_num_solver_iterations as f64)
                 / (model.total_num_solver_calls as f64),
@@ -2122,28 +2230,94 @@ fn eval_scalar_column(
     })
 }
 
-/// `star_get_history_output` (`star/public/star_lib.f90:3019-3047`): the
-/// current value of history column `name` for `model`, integers converted to
-/// `f64`.
+/// `star_get_history_output` (`star/public/star_lib.f90:3019-3047`) for a
+/// star with no extra or binary history columns: see
+/// [`star_get_history_output_with_columns`].
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] when `name` is not a single history
-/// column (upstream returns `-huge` with `ierr = 1`).
+/// As [`star_get_history_output_with_columns`].
 pub fn star_get_history_output(
     model: &StarModel,
     name: &str,
 ) -> Result<f64, StarError> {
-    let specs = parse_star_history_columns(name, None, model)?;
-    if specs.len() != 1 {
-        return Err(StarError::InvalidInput(format!(
-            "star_get_history_output: '{name}' is not a single history column"
-        )));
+    star_get_history_output_with_columns(model, name, &[], &[])
+}
+
+/// `star_get_history_output` (`star/public/star_lib.f90:3019-3047`): the
+/// current value of history column `name`, integers converted to `f64`.
+///
+/// `get_history_specs` (`star/private/history.f90:3220-3262`) gives `-1` for
+/// a name that is not one history column, and `get_history_values`
+/// (`:3339-3397`) evaluates it with `history_getval`. When that fails,
+/// `get1_hist_value` (`:3266-3337`) looks the name up among the defined
+/// history columns and reads it from `extra_cols`
+/// (`data_for_extra_history_columns`) or `binary_cols`
+/// (`data_for_binary_history_columns`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when the name is found nowhere
+/// (upstream returns `-huge` with `ierr = 1`, `star_lib.f90:3035-3040`), and
+/// propagates the explicit errors `history_getval` returns where upstream's
+/// behaviour is undefined.
+pub fn star_get_history_output_with_columns(
+    model: &StarModel,
+    name: &str,
+    extra_cols: &[(String, f64)],
+    binary_cols: &[(String, f64)],
+) -> Result<f64, StarError> {
+    let specs = parse_star_history_columns(name, None, model)
+        .ok()
+        .filter(|v| v.len() == 1);
+    if let Some(specs) = specs {
+        let row = evaluate_star_history_row(model, &specs)?;
+        if let Some((_, v)) = row.first() {
+            return Ok(v.as_f64());
+        }
     }
-    let row = evaluate_star_history_row(model, &specs)?;
-    row.first().map(|(_, v)| v.as_f64()).ok_or_else(|| {
+    super::names::get1_hist_value(model, name, extra_cols, binary_cols)
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "star_get_history_output: '{name}' is not a history column \
+                 (ierr = 1, star/public/star_lib.f90:3035-3040)"
+            ))
+        })
+}
+
+/// `get_iso_val` (`star/private/history.f90:3400-3447`): `str` is
+/// `"<query> <iso>"` with `query` one of `center`, `surface`, `average`,
+/// `total_mass`, `log_total_mass`, `log_average`, `log_center` or
+/// `log_surface`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] where upstream sets `ierr = -1`: no
+/// interior blank, an unknown nuclide, or an unknown query.
+pub fn get_iso_val(model: &StarModel, s: &str) -> Result<f64, StarError> {
+    let bad = || {
         StarError::InvalidInput(format!(
-            "star_get_history_output: no value for '{name}'"
+            "get_iso_val: bad request '{s}' (ierr = -1, star/private/history.f90:3415-3445)"
         ))
+    };
+    let t = s.trim_end();
+    let n = t.len();
+    // `:3412-3418`: the first blank, 1-based.
+    let split = t.find(' ').map_or(0, |i| i + 1);
+    if split <= 1 || split >= n {
+        return Err(bad());
+    }
+    let (_, slot) =
+        resolve_iso_slot(model, &t[split..]).map_err(|_| bad())?;
+    Ok(match &t[..split - 1] {
+        "center" => center_avg_x_slot(model, slot)?,
+        "surface" => surface_avg_x_slot(model, slot),
+        "average" => star_avg_x_slot(model, slot),
+        "total_mass" => star_avg_x_slot(model, slot) * model.xmstar / M_SUN,
+        "log_total_mass" => {
+            safe_log10(star_avg_x_slot(model, slot) * model.xmstar / M_SUN)
+        }
+        "log_average" => safe_log10(star_avg_x_slot(model, slot)),
+        "log_center" => safe_log10(center_avg_x_slot(model, slot)?),
+        "log_surface" => safe_log10(surface_avg_x_slot(model, slot)),
+        _ => return Err(bad()),
     })
 }
 
@@ -2250,7 +2424,14 @@ pub fn evaluate_star_history_cells_with_ctx(
                     eval_scalar_column(name, model, ctx, &mut astero_cache)?
                 }
                 HistoryColumnSpec::CategoryLuminosity(cid) => {
-                    MesaCellValue::Float(safe_log10(ctx.cat_lum_lsun[cid - 1]))
+                    // `category_L` (`star/private/history.f90:3057-3065`):
+                    // `dot_product(eps_nuc_categories(i,1:nz), dm(1:nz))/Lsun`.
+                    let mut dot = 0.0_f64;
+                    for k in 0..nz {
+                        dot += model.aux.eps_nuc_categories[k][cid - 1]
+                            * model.dm[k];
+                    }
+                    MesaCellValue::Float(safe_log10(dot / L_SUN))
                 }
                 HistoryColumnSpec::CenterLogEpsBurn(cid) => {
                     MesaCellValue::Float(safe_log10(
@@ -2285,13 +2466,22 @@ pub fn evaluate_star_history_cells_with_ctx(
                             star_avg_x_slot(model, slot) * model.xmstar / M_SUN,
                         ),
                         HistoryIsoQuery::MaxEpsNucLog => {
+                            // `max_eps_nuc_log_x`
+                            // (`star/private/history.f90:3024-3032`):
+                            // `maxloc` takes the first maximum and skips
+                            // NaN; with every value NaN it gives 1.
                             let x = slot.filter(|_| nz > 0).map_or(0.0, |j| {
-                                let k = (0..nz)
-                                    .max_by(|&a, &b| {
-                                        model.eps_nuc[a]
-                                            .total_cmp(&model.eps_nuc[b])
-                                    })
+                                let eps = &model.eps_nuc[..nz];
+                                let mut k = eps
+                                    .iter()
+                                    .position(|v| !v.is_nan())
                                     .unwrap_or(0);
+                                for (i, &v) in eps.iter().enumerate().skip(k + 1)
+                                {
+                                    if v > eps[k] {
+                                        k = i;
+                                    }
+                                }
                                 model.cell_xa(k)[j]
                             });
                             safe_log10(x)
@@ -2340,6 +2530,21 @@ pub fn evaluate_star_history_cells_with_ctx(
                 }
                 HistoryColumnSpec::BurnRelrTop(ii) => {
                     MesaCellValue::Float(burn_regs[ii - 1].3)
+                }
+                HistoryColumnSpec::Rate(kind, i, _) => {
+                    // `star/private/history.f90:1272-1302`:
+                    // `val = val + rate(i, k)*dm(k)` for `k = 1..nz`.
+                    let mut val = 0.0_f64;
+                    for k in 0..nz {
+                        let r = model.zone_rates.get(*kind, i - 1, k).ok_or_else(|| {
+                            StarError::InvalidInput(format!(
+                                "history rate column: reaction {i} at zone {} has no rate stored by save_rates (star/private/net.f90:790-811)",
+                                k + 1
+                            ))
+                        })?;
+                        val += r * model.dm[k];
+                    }
+                    MesaCellValue::Float(val)
                 }
                 HistoryColumnSpec::ColorBolMag(c_ctx) => {
                     let out = get_or_eval_colors(

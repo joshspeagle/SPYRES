@@ -45,6 +45,20 @@ pub struct OutputControls {
     pub profile_data_suffix: String,
     /// Optional separate suffix for profile headers (`profile_data_header_suffix`, `''` default, `controls.defaults:368`).
     pub profile_data_header_suffix: String,
+    /// Write a model file with every profile (`write_model_with_profile`, `false` default, `controls.defaults:458`).
+    pub write_model_with_profile: bool,
+    /// Write a controls file with every profile (`write_controls_info_with_profile`, `false` default, `controls.defaults:489`).
+    pub write_controls_info_with_profile: bool,
+    /// Keep the surface point in pulsation data written with a profile (`keep_surface_point_for_pulse_data`, `false` default, `controls.defaults:602`).
+    pub keep_surface_point_for_pulse_data: bool,
+    /// Prefix for model files written with profiles (`model_data_prefix`, `"profile"` default, `controls.defaults:468`).
+    pub model_data_prefix: String,
+    /// Suffix for model files written with profiles (`model_data_suffix`, `".mod"` default, `controls.defaults:478`).
+    pub model_data_suffix: String,
+    /// Prefix for controls files written with profiles (`controls_data_prefix`, `"controls"` default, `controls.defaults:499`).
+    pub controls_data_prefix: String,
+    /// Suffix for controls files written with profiles (`controls_data_suffix`, `".data"` default, `controls.defaults:509`).
+    pub controls_data_suffix: String,
     /// Optional zone subsample limit for profiles (`max_num_profile_zones`, `-1` default = all zones, `controls.defaults:409`).
     pub max_num_profile_zones: isize,
     /// Maximum retained profile files before priority eviction (`max_num_profile_models`, `100` default, `< 0` = unlimited, `controls.defaults:428`).
@@ -144,6 +158,13 @@ impl Default for OutputControls {
             profile_data_prefix: String::from("profile"),
             profile_data_suffix: String::from(".data"),
             profile_data_header_suffix: String::new(),
+            write_model_with_profile: false,
+            write_controls_info_with_profile: false,
+            keep_surface_point_for_pulse_data: false,
+            model_data_prefix: String::from("profile"),
+            model_data_suffix: String::from(".mod"),
+            controls_data_prefix: String::from("controls"),
+            controls_data_suffix: String::from(".data"),
             max_num_profile_zones: -1,
             max_num_profile_models: 100,
             profile_model: -1,

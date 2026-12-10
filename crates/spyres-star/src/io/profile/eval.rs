@@ -44,14 +44,6 @@ pub struct ProfileEvalExtras<'a> {
     pub profile_extra_names: &'a [&'a str],
     /// Active nuclear reaction network metadata (`net_handle` -> `NetGeneralInfo`).
     pub net: Option<&'a NetGeneralInfo>,
-    /// Cell-major `[k * num_reactions + r]` unscreened reaction rates (`raw_rate`).
-    pub raw_rate: Option<&'a [f64]>,
-    /// Cell-major `[k * num_reactions + r]` screened reaction rates (`screened_rate`).
-    pub screened_rate: Option<&'a [f64]>,
-    /// Cell-major `[k * num_reactions + r]` reaction energy rates (`eps_nuc_rate`).
-    pub eps_nuc_rate: Option<&'a [f64]>,
-    /// Cell-major `[k * num_reactions + r]` reaction neutrino loss rates (`eps_neu_rate`).
-    pub eps_neu_rate: Option<&'a [f64]>,
     /// Cell-major `[k * species + j]` extra element-diffusion multipliers (`extra_diffusion_factor`).
     pub extra_diffusion_factor: Option<&'a [f64]>,
     /// Per-cell opacity factor override (`extra_opacity_factor(k)`).

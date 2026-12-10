@@ -12,7 +12,7 @@ use crate::io::history::{
 };
 use crate::io::profile::writer::{
     format_star_profile_parts_with_extras_impl, validate_extra_profile_inputs,
-    write_pulse_data_sidecar,
+    write_profile_sidecars, zero_unused_velocity_and_omega, DELTA_PRIORITY,
 };
 use crate::io::profile::{
     default_star_profile_specs, resolve_star_profile_columns,
@@ -504,6 +504,10 @@ impl StarLogsWriter {
             return Ok(());
         }
 
+        if prof_due {
+            // `do_save_profiles` (`star/private/profile.f90:960-962`).
+            zero_unused_velocity_and_omega(model);
+        }
         let ctx = StepReportContext::compute_checked(model)?;
 
         // Upstream `finish_step` (`evolve.f90:2318-2336`) saves profiles first,
@@ -531,6 +535,8 @@ impl StarLogsWriter {
                 extras.profile_header_items,
                 extras.profile_columns,
             )?;
+            // `star/private/profile.f90:1000`.
+            model.aux.step_hist.save_profiles_model_priority = DELTA_PRIORITY;
         }
 
         if hist_due {
@@ -585,7 +591,14 @@ impl StarLogsWriter {
                     out_path.display()
                 ))
             })?;
-            write_pulse_data_sidecar(model, &out_path)?;
+            // `star_write_profile_info` -> `write_profile_info`, with the
+            // sidecar names of the last numbered profile
+            // (`star/private/profile.f90:339-355, 675-708`).
+            write_profile_sidecars(
+                model,
+                &out_path,
+                self.profiles_index.sidecar_filenames.as_ref(),
+            )?;
         }
         Ok(())
     }

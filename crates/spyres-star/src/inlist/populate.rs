@@ -1468,6 +1468,10 @@ impl InlistBundle {
                 profile_data_prefix,
                 profile_data_suffix,
                 profile_data_header_suffix,
+                model_data_prefix,
+                model_data_suffix,
+                controls_data_prefix,
+                controls_data_suffix,
             ]
         );
         map_bools!(
@@ -1477,6 +1481,9 @@ impl InlistBundle {
             [
                 do_history_file,
                 write_profiles_flag,
+                write_model_with_profile,
+                write_controls_info_with_profile,
+                keep_surface_point_for_pulse_data,
                 profile_header_include_sys_details,
                 get_delta_nu_from_scaled_solar,
                 delta_pg_traditional,

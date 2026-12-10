@@ -198,6 +198,20 @@ pub struct StarModel {
     pub total_num_solver_calls: usize,
     /// Cumulative step retries (`num_retries`).
     pub num_retries: usize,
+    /// Step, solver and `set_vars` counters read by `history_getval`
+    /// (`star/private/history.f90:1512-1579`).
+    #[serde(default)]
+    pub run_counters: crate::state::run_counters::RunCounters,
+    /// `number_of_history_columns` and `history_names_dict`
+    /// (`star/private/history.f90:130-151, 584-595`); the column count is
+    /// written to photos (`star/private/photo_out.f90:149-150`).
+    #[serde(default)]
+    pub history_names: crate::io::history::names::HistoryNames,
+    /// Per-zone `raw_rate`, `screened_rate`, `eps_nuc_rate` and
+    /// `eps_neu_rate` from `save_rates` (`star/private/net.f90:790-811`);
+    /// recomputed by every net evaluation, so not in photos.
+    #[serde(skip)]
+    pub zone_rates: crate::state::zone_rates::ZoneRates,
     /// Cumulative wind/implicit-step redos (`num_redos`).
     pub num_redos: usize,
     /// Cumulative microphysics cache hits in [`crate::hydro::vars::set_hydro_vars`].
@@ -621,6 +635,9 @@ impl StarModel {
             total_num_solver_iterations: 0,
             total_num_solver_calls: 0,
             num_retries: 0,
+            run_counters: crate::state::run_counters::RunCounters::default(),
+            history_names: crate::io::history::names::HistoryNames::default(),
+            zone_rates: crate::state::zone_rates::ZoneRates::default(),
             num_redos: 0,
             micro_cache_hits: 0,
             micro_cache_misses: 0,
