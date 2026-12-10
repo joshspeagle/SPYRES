@@ -33,7 +33,8 @@ use super::extras_hooks_py::{
     PyOtherAdjustMltGradtFractionHook, PyOtherAlphaMltHook,
     PyOtherBeforeStructBurnMixHook, PyOtherCgravHook,
     PyOtherMeshDeltaCoeffFactorHook, PyOtherMeshFunctionsHook,
-    PyOtherOvershootingSchemeHook, PyOtherSurfacePtHook,
+    PyOtherOpacityFactorHook, PyOtherOvershootingSchemeHook,
+    PyOtherSurfacePtHook,
 };
 use super::extras_micro_hooks_py::{
     PyOtherKapGetHook, PyOtherScreeningHook, PySetOpMonoFactorsHook,
@@ -693,6 +694,15 @@ impl StarExtras for PyStarExtrasAdapter {
                     state: Arc::clone(&self.state),
                 },
             )
+        })
+    }
+
+    fn other_opacity_factor_handle(&self) -> Option<StarModelHookHandle> {
+        self.has_other_opacity_factor.then(|| {
+            StarModelHookHandle::new(PyOtherOpacityFactorHook {
+                py_obj: Arc::clone(&self.py_obj),
+                state: Arc::clone(&self.state),
+            })
         })
     }
 

@@ -425,3 +425,78 @@ fn photo_restart_keeps_rsp_module_composition_stops_map_and_restores_tau_factor(
         }
     }
 }
+
+/// Upstream registers a case's `other_*` hooks in `extras_controls`
+/// (`star/job/run_star_support.f90:430`) before `do_load1_star` reads the
+/// photo (`:459`), so the `set_vars` of the restart's `finish_load_model`
+/// (`star/private/init.f90:899-911`) calls them: here `other_opacity_factor`
+/// from `set_micro_vars` (`star/private/micro.f90:152-156`). Without the
+/// case's extras no hook runs and `extra_opacity_factor` is
+/// `opacity_factor`, as with upstream's default hook.
+#[test]
+fn photo_restart_installs_case_hooks_before_restart_set_vars() {
+    use spyres_star::inlist::runner::StarExtras;
+    use spyres_star::read_photo_bytes_with_extras;
+    use spyres_star::state::aux_hooks::{StarModelHook, StarModelHookHandle};
+    use spyres_star::{StarError, StarModel};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct CountingFactor(Arc<AtomicUsize>);
+    impl StarModelHook for CountingFactor {
+        fn apply(&self, model: &mut StarModel) -> Result<(), StarError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            let nz = model.nz;
+            model.aux.extra_opacity_factor[..nz].fill(1.5);
+            Ok(())
+        }
+    }
+    struct Extras(Arc<AtomicUsize>);
+    impl StarExtras for Extras {
+        fn other_opacity_factor_handle(&self) -> Option<StarModelHookHandle> {
+            Some(StarModelHookHandle::new(CountingFactor(Arc::clone(
+                &self.0,
+            ))))
+        }
+    }
+
+    let mod_text = std::fs::read_to_string(
+        rsp_fixture_dir().join("rsp_cepheid_cycle0.mod"),
+    )
+    .expect("read rsp_cepheid_cycle0.mod");
+    let controls = StarControls {
+        rsp_x: 0.7,
+        rsp_z: 0.008,
+        zbase: 0.007,
+        ..Default::default()
+    };
+    let model =
+        read_mod_str(&mod_text, controls.clone(), StarJobControls::default())
+            .expect("parse rsp_cepheid_cycle0.mod");
+    let bytes = write_photo_bytes(&model);
+    let mut restart_controls = controls;
+    restart_controls.use_other_opacity_factor = true;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let restarted = read_photo_bytes_with_extras(
+        &bytes,
+        restart_controls.clone(),
+        StarJobControls::default(),
+        &Extras(Arc::clone(&calls)),
+    )
+    .expect("restart with hooks");
+    assert!(
+        calls.load(Ordering::SeqCst) > 0,
+        "hook ran in restart set_vars"
+    );
+    assert!(restarted.aux.extra_opacity_factor[..restarted.nz]
+        .iter()
+        .all(|&f| f.to_bits() == 1.5_f64.to_bits()));
+
+    let plain =
+        read_photo_bytes(&bytes, restart_controls, StarJobControls::default())
+            .expect("restart without hooks");
+    assert!(plain.aux.extra_opacity_factor[..plain.nz]
+        .iter()
+        .all(|&f| f.to_bits() == plain.controls.opacity_factor.to_bits()));
+}

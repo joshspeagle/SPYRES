@@ -1143,8 +1143,9 @@ pub fn do_read_saved_model(
 
 pub use crate::io::photo_io::{
     compute_photo_checksum, load_photo_bytes, output_star_photo,
-    photo_numerics_mode, read_photo_bytes, read_star_photo,
-    try_write_photo_bytes, write_photo_bytes, PHOTO_FORMAT_VERSION,
+    photo_numerics_mode, read_photo_bytes, read_photo_bytes_with_extras,
+    read_star_photo, try_write_photo_bytes, write_photo_bytes,
+    PHOTO_FORMAT_VERSION,
 };
 
 #[cfg(test)]

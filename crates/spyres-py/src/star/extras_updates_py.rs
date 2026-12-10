@@ -169,6 +169,10 @@ pub(crate) fn apply_star_updates(
             "use_other_alpha_mlt" => {
                 model.controls.use_other_alpha_mlt = val.extract::<bool>()?;
             }
+            "use_other_opacity_factor" => {
+                model.controls.use_other_opacity_factor =
+                    val.extract::<bool>()?;
+            }
             "use_other_before_struct_burn_mix" => {
                 model.controls.use_other_before_struct_burn_mix =
                     val.extract::<bool>()?;
