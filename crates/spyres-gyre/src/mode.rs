@@ -128,7 +128,7 @@ impl<'a> Wave<'a> {
         id: i32,
     ) -> Result<Self, GyreError> {
         let omega = st.omega;
-        let l_i = cx.l_e_c(cx.omega_rot(cx.pt_i)?)?;
+        let l_i = cx.l_e_c_st(cx.omega_rot(cx.pt_i)?, &st)?;
         let pt_i = gr.pt_i();
         let pt_o = gr.pt_o();
         let x_ref = fmin(fmax(os_p.x_ref, pt_i.x), pt_o.x);
@@ -266,7 +266,7 @@ impl<'a> Wave<'a> {
             let u = ml.coeff(idx::U, pt)?;
             let c_1 = ml.coeff(idx::C_1, pt)?;
             let omega_rot = self.cx.omega_rot(pt)?;
-            let l_e = self.cx.l_e_c(omega_rot)?;
+            let l_e = self.cx.l_e_c_st(omega_rot, &self.state())?;
             let one = Cplx::from_real(1.0);
             let e = Cplx::real_mul(2.0, l_e) + one;
             let (pr, pi) = spyres_math::libm_cpow((pt.x, 0.0), (e.re, e.im));
@@ -363,7 +363,7 @@ impl<'a> Wave<'a> {
         if self.static_mode {
             let y_4 = self.y_i(4, j);
             let u = self.cx.ml.coeff(idx::U, pt)?;
-            let lambda = self.cx.lambda_c(omega_rot)?;
+            let lambda = self.cx.lambda_c_st(omega_rot, &self.state())?;
             // Fortran unary minus binds below `*` and `/`: the whole
             // quotient is negated.
             let expr = Cplx::real_mul(4.0 - u, y_3) + y_4;
@@ -398,7 +398,7 @@ impl<'a> Wave<'a> {
     /// Model and context errors.
     pub fn lambda(&self, j: usize) -> Result<Cplx, GyreError> {
         let omega_rot = self.cx.omega_rot(self.gr.pt[j - 1])?;
-        self.cx.lambda_c(omega_rot)
+        self.cx.lambda_c_st(omega_rot, &self.state())
     }
 
     /// `lag_S(j)` (`wave_m.fypp:765-794`).
@@ -742,7 +742,7 @@ impl<'a> Wave<'a> {
         let c_1 = ml.coeff(idx::C_1, pt)?;
         let gamma_1 = ml.coeff(idx::GAMMA_1, pt)?;
         let omega_rot = self.cx.omega_rot(pt)?;
-        let l_e = self.cx.l_e_c(omega_rot)?;
+        let l_e = self.cx.l_e_c_st(omega_rot, &self.state())?;
         let one = Cplx::from_real(1.0);
         if ml.is_vacuum(pt)? {
             return Err(GyreError::Abort(
@@ -894,7 +894,7 @@ impl<'a> Wave<'a> {
         let c_1 = self.cx.ml.coeff(idx::C_1, pt)?;
         let omega_rot = self.cx.omega_rot(pt)?;
         let omega_c = self.cx.omega_c_c(omega_rot, self.st_omega);
-        let lambda = self.cx.lambda_c(omega_rot)?;
+        let lambda = self.cx.lambda_c_st(omega_rot, &self.state())?;
         let aw2 = sq(abs_c(omega_c));
         Ok(4.0 - u - abs_c(lambda) / (c_1 * aw2) + c_1 * aw2)
     }
@@ -917,7 +917,7 @@ impl<'a> Wave<'a> {
         let kap_rho = ml.coeff(idx::KAP_RHO, pt)?;
         let omega_rot = self.cx.omega_rot(pt)?;
         let omega_c = self.cx.omega_c_c(omega_rot, self.st_omega);
-        let lambda = self.cx.lambda_c(omega_rot)?;
+        let lambda = self.cx.lambda_c_st(omega_rot, &self.state())?;
         let aw2 = sq(abs_c(omega_c));
         if v != 0.0 {
             Ok(

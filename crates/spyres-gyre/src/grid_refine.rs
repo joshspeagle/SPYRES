@@ -207,8 +207,8 @@ fn split_mech(
     let mut split = false;
     for &w in omega {
         let omega_c = cx.omega_c_r(omega_rot, w);
-        let lambda = cx.lambda_r(omega_rot, w);
-        let l_i = cx.l_e_r(omega_rot_i, w);
+        let lambda = cx.lambda_r(omega_rot, w)?;
+        let l_i = cx.l_e_r(omega_rot_i, w)?;
         let c_4 = -4.0 * v / gamma_1 * c_1 * os_p.alpha_gam;
         let c_2 = sq(a_s - v / gamma_1 - u + 4.0)
             + 4.0 * v / gamma_1 * a_s * os_p.alpha_gam * os_p.alpha_pi
@@ -351,8 +351,8 @@ fn split_center(
     let mut split = false;
     for &w in omega {
         let omega_c = cx.omega_c_r(omega_rot, w);
-        let lambda = cx.lambda_r(omega_rot, w);
-        let l_i = cx.l_e_r(omega_rot_i, w);
+        let lambda = cx.lambda_r(omega_rot, w)?;
+        let l_i = cx.l_e_r(omega_rot_i, w)?;
         let c_4 = -4.0 * v / gamma_1 * c_1;
         let c_2 = sq(a_s - v / gamma_1 - u + 4.0)
             + 4.0 * v / gamma_1 * a_s

@@ -357,6 +357,24 @@ module = "gyre"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-gyre/tests/gyre/tar_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "MESA 26.4.1 GYRE TAR IEEE-754 hex oracle (benchmarks/fortran_mesa/gyre_tar_oracles/, libgyre.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_tar_oracles/mesa_26_4_1_gyre_tar.hex"
+recipe = "benchmarks/fortran_mesa/gyre_tar_oracles/Makefile"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda",
+  "gyre/gyre/src/tar/tar_fit_m.fypp::lambda_c_",
+  "gyre/gyre/src/tar/tar_fit_m.fypp::lambda_r_",
+  "gyre/gyre/src/tar/tar_fit_m.fypp::read_",
+]
+
+[[tests]]
 path = "crates/spyres-gyre/tests/gyre/scale_oracle.rs"
 language = "rust"
 module = "gyre"

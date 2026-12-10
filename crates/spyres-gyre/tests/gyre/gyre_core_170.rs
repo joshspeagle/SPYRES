@@ -963,9 +963,10 @@ fn equations_bvp_prox_and_gyre_mesa_end_to_end() {
 
     let mut rt_tar = rt_p.clone();
     rt_tar.coriolis_method = "TAR".into();
+    // TAR opens GYRE_DIR/data/tar/<table> read-only; this GYRE_DIR has none.
     assert!(matches!(
         Context::new(&ml, &k, &gr, &md_p, &os_p, &rt_tar),
-        Err(GyreError::Unported { .. })
+        Err(GyreError::Abort(_))
     ));
 
     // MESA data version 1.20 is ported (`mesa_file_m.fypp:460-509`) and

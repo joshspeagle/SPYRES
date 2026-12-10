@@ -15,5 +15,6 @@ mod minmax_oracle;
 mod scale_oracle;
 mod signed_zero_oracle;
 mod solvers_smoke;
+mod tar_oracle;
 mod wave_smoke;
 mod zgesvx_vectors;

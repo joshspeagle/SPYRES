@@ -242,9 +242,9 @@ notes = "Mass port (#1301), chunk 2: Context supports NULL Coriolis (TAR returns
 "${N}$_${S}$_" = "crates/spyres-gyre/src/context.rs::Context::eps_rho_r+Context::eps_t_r+Context::eps_rho_c_st+Context::eps_t_c_st+Context::eps_rho_c+Context::eps_t_c"
 "Omega_rot" = "crates/spyres-gyre/src/context.rs::Context::omega_rot"
 "context_t_" = "crates/spyres-gyre/src/context.rs::Context::new"
-"l_e_c_" = "crates/spyres-gyre/src/context.rs::Context::l_e_c_st+Context::l_e_c"
+"l_e_c_" = "crates/spyres-gyre/src/context.rs::Context::l_e_c_st"
 "l_e_r_" = "crates/spyres-gyre/src/context.rs::Context::l_e_r"
-"lambda_c_" = "crates/spyres-gyre/src/context.rs::Context::lambda_c_st+Context::lambda_c"
+"lambda_c_" = "crates/spyres-gyre/src/context.rs::Context::lambda_c_st"
 "lambda_r_" = "crates/spyres-gyre/src/context.rs::Context::lambda_r"
 "model" = "crates/spyres-gyre/src/context.rs::Context::model"
 "omega_c_c_" = "crates/spyres-gyre/src/context.rs::Context::omega_c_c+Context::omega_c_c_use_omega_r"
@@ -1755,8 +1755,7 @@ upstream_lines = 85
 upstream_sha256 = "29de8d7c9a2c5668bed7dadac448ef835e585acac42ef64f94301e1b2e52c5e6"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rot.rs"]
-routine_map_partial = ["rot_${S}$_"]
-notes = "Mass port (#1301), chunk 2: NULL is built; TAR returns Unported because tar_rot_m needs tar_fit_m (HDF5 fit tables)."
+notes = "Mass port (#1301), chunk 2: NULL is built; P4 port package: TAR builds tar_rot_ct from GYRE_DIR/data/tar through crate::hdf5io; RotModel is the context's rot_ct (context_m.fypp:113), with fallible lambda/l_e."
 [files.routine_map]
 "rot_${S}$_" = "crates/spyres-gyre/src/rot.rs::RotModel::new"
 
@@ -1775,12 +1774,11 @@ upstream_lines = 159
 upstream_sha256 = "98e3a4826d8695c775e17e76ed8f16d6caa7833fb4423efe825afb5fcdd0a7cf"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rot.rs"]
-routine_map_partial = ["l_e_${S}$_", "lambda_${S}$_", "tar_rot_${S}$_"]
-notes = "Mass port (#1301), chunk 4. TarRot reads a TarFit through the H5Read backend trait and evaluates the real lambda and l_e; the complex instantiation returns Unported (complex atan in tar_fit_m). It is not a RotModel variant yet because the HDF5 reader backend is undecided, so the factory still returns Unported for TAR."
+notes = "Mass port (#1301), chunk 4. P4 port package: TarRot::open reads the fit table (hdf5io); lambda_c/l_e_c use tar_fit lambda_c_ (CRMATH complex atan, crmath::atan_c). Oracle rows: benchmarks/fortran_mesa/gyre_tar_oracles/."
 [files.routine_map]
 "l_e_${S}$_" = "crates/spyres-gyre/src/rot.rs::TarRot::l_e_r+TarRot::l_e_c"
 "lambda_${S}$_" = "crates/spyres-gyre/src/rot.rs::TarRot::lambda_r+TarRot::lambda_c"
-"tar_rot_${S}$_" = "crates/spyres-gyre/src/rot.rs::TarRot::new+TarRot::fit_k+TarRot::fit_path"
+"tar_rot_${S}$_" = "crates/spyres-gyre/src/rot.rs::TarRot::open+TarRot::new+TarRot::fit_k+TarRot::fit_path"
 
 [[files]]
 upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
@@ -1930,8 +1928,7 @@ upstream_lines = 1004
 upstream_sha256 = "1c270859ff713571e9b1734a850c7f240d6cd5661e33e12e9fdaeaad1e8b8ffb"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/tar_eigen_m.rs"]
-routine_map_partial = ["lambda", "lambda_A_bisect_", "lambda_A_lapack_", "lambda_matrix_"]
-notes = "First-pass transcription (#1301); no replay oracle yet. LA_STEVR (LAPACK DSTEVR) is not in the crate, so lambda_A_lapack_ returns Unported where upstream calls it, and lambda, lambda_matrix_ and lambda_A_bisect_ (which takes its estimate from it) are partial. real(RQ) is spyres_math::Quad with a correctly rounded square root (qsqrt) written for it. The IEEE halting-mode save and restore routines are declared N/A."
+notes = "First-pass transcription (#1301); no replay oracle yet. real(RQ) is spyres_math::Quad with a correctly rounded square root (qsqrt) written for it. The IEEE halting-mode save and restore routines are declared N/A. P4 port package: LA_STEVR is crate::lapack::stevr::la_stevr_index (LAPACK95 DSTEVR_F95 and Reference LAPACK 3.12.0 DSTEVR/DSTEBZ/DLAEBZ/DLANST, CRMATH log as in the SDK dstebz.o); gravity-mode eigenvalues checked bit for bit by gyre_tar_oracles."
 [files.routine_map]
 "J_lm_${S}$_" = "crates/spyres-gyre/src/tar_eigen_m.rs::j_lm"
 "Xi_" = "crates/spyres-gyre/src/tar_eigen_m.rs::xi"
@@ -1955,8 +1952,7 @@ upstream_lines = 426
 upstream_sha256 = "eb553e44a757f758d583f7d123cb4dd5c5f2c34bcf6cf02c7c817085ad479355"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/tar_fit_m.rs"]
-routine_map_partial = ["lambda_c_", "lambda_r_", "tar_fit_t_tol_", "tar_fit_t_tol_::f_grav_", "tar_fit_t_tol_::f_ross_"]
-notes = "First-pass transcription (#1301); no replay oracle yet. lambda_c_ needs complex atan (catan), which is not ported. Fitting calls tar_eigen_m::lambda, which is partial (LA_STEVR), and gfortran's tan and atan intrinsics route through crate::intrinsics (CRMATH, not glibc; open question to the project lead). P4 port package: read_ and write_ run on crate::hdf5io::Hdf5Io (tests/gyre/hdf5io_files.rs)."
+notes = "First-pass transcription (#1301); no replay oracle yet. P4 port package: read_ and write_ run on crate::hdf5io::Hdf5Io (tests/gyre/hdf5io_files.rs). P4 port package: lambda_c_ ported with CRMATH complex atan (crmath_c_dp.o operand order); the Rossby ASSERTs keep their NaN behaviour (.NOT. q <= q_0); tar_fit_t_tol_ runs on the ported tar_eigen lambda; tan/atan are CRMATH as in tar_fit_m.o (__crmath_MOD_tan_r_dp_, atan_r_dp_)."
 [files.routine_map]
 "lambda_c_" = "crates/spyres-gyre/src/tar_fit_m.rs::TarFit::lambda_c"
 "lambda_norm_grav_" = "crates/spyres-gyre/src/tar_fit_m.rs::lambda_norm_grav"

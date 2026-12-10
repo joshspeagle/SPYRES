@@ -634,7 +634,7 @@ fn gamma_turn(
     let gamma_1 = ml.coeff(idx::GAMMA_1, pt)?;
     let omega_rot = cx.omega_rot(pt)?;
     let omega_c = cx.omega_c_r(omega_rot, omega);
-    let lambda = cx.lambda_r(omega_rot, omega);
+    let lambda = cx.lambda_r(omega_rot, omega)?;
     let g_4 = -4.0 * v / gamma_1 * c_1 * alpha_gam;
     let d = a_s - v / gamma_1 - u + 4.0;
     let g_2 =
