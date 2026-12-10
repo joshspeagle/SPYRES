@@ -4,7 +4,7 @@
 
 use std::fmt::Write as _;
 
-use spyres_chem::{category_id, NuclideCatalog};
+use spyres_chem::{rates_category_id, NuclideCatalog};
 use spyres_utils::{Token, Tokenizer};
 
 use crate::controls::StarError;
@@ -13,6 +13,9 @@ use crate::io::profile::columns::match_profile_scalar;
 use crate::io::profile::eval::{eval_profile_scalar, ProfilePrefixCache};
 use crate::io::profile::ProfileColumnSpec;
 use crate::io::report::{iso_slot_for_chem_id, StepReportContext};
+use crate::io::star_profile_def::{
+    do_get_profile_id, profile_column_names_init, ProfileColumnRegistry,
+};
 use crate::state::model::StarModel;
 
 /// Maximum column count permitted in `RSP_map_columns_filename`
@@ -34,31 +37,80 @@ pub enum RspMapColumn {
     Extra(usize),
 }
 
+/// Names `do1_profile_spec` follows with a second token
+/// (`star/private/profile_getval.f90:96-157`). `get_profile_id` hands it a
+/// buffer holding only the one name (`:228-232`), so the second `token`
+/// call finds none and sets `ierr = -1`, and the name can then match only
+/// an extra profile column (`:237-245`).
+const TWO_TOKEN_PROFILE_KEYWORDS: [&str; 17] = [
+    "xadot",
+    "xaprev",
+    "ionization",
+    "typical_charge",
+    "edv",
+    "extra_diffusion_factor",
+    "v_rad",
+    "log_g_rad",
+    "log_concentration",
+    "diffusion_dX",
+    "diffusion_D",
+    "log",
+    "eps_neu_rate",
+    "eps_nuc_rate",
+    "screened_rate",
+    "raw_rate",
+    "extra",
+];
+
+/// `get_profile_id(s, string)` for one map column name
+/// (`star/private/profile_getval.f90:219-246`), in its order: a built-in
+/// column through `do_get_profile_id` (lower-cased lookup,
+/// `star/private/star_profile_def.f90:1441-1450`), then the exact-case
+/// `chem_get_iso_id` and `rates_category_id` of the `case default` branch
+/// (`profile_getval.f90:159-176`), then an exact match against the extra
+/// profile column names. `Ok(None)` is upstream's `-1`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] for a built-in upstream profile column
+/// that the port's profile evaluator does not cover.
 fn resolve_single_map_token(
     tok: &str,
     cat: &NuclideCatalog,
+    reg: &ProfileColumnRegistry,
     extra_col_names: &[&str],
-) -> Option<RspMapColumn> {
-    if let Some(canon) = match_profile_scalar(tok) {
-        return Some(RspMapColumn::Builtin(ProfileColumnSpec::Scalar(canon)));
+) -> Result<Option<RspMapColumn>, StarError> {
+    if do_get_profile_id(reg, tok) > 0 {
+        return match match_profile_scalar(tok) {
+            Some(canon) => Ok(Some(RspMapColumn::Builtin(
+                ProfileColumnSpec::Scalar(canon),
+            ))),
+            None => Err(StarError::InvalidInput(format!(
+                "map column <{tok}> is an upstream profile column that the \
+                 profile evaluator does not support \
+                 (star/private/profile_getval.f90:219-246)"
+            ))),
+        };
     }
-    let low = tok.to_ascii_lowercase();
-    if let Some(cid) = cat.get_nuclide_index(&low) {
-        let canon = cat
-            .get_by_id(cid)
-            .map_or_else(|| low.clone(), |n| n.name.clone());
-        return Some(RspMapColumn::Builtin(ProfileColumnSpec::Nuclide(
-            cid, canon,
-        )));
+    if !TWO_TOKEN_PROFILE_KEYWORDS.contains(&tok) {
+        if let Some(cid) = cat.get_nuclide_index(tok) {
+            let canon = cat
+                .get_by_id(cid)
+                .map_or_else(|| tok.to_owned(), |n| n.name.clone());
+            return Ok(Some(RspMapColumn::Builtin(
+                ProfileColumnSpec::Nuclide(cid, canon),
+            )));
+        }
+        let rc = rates_category_id(tok);
+        if rc > 0 {
+            return Ok(Some(RspMapColumn::Builtin(
+                ProfileColumnSpec::CategoryEps(rc),
+            )));
+        }
     }
-    let rc = category_id(&low);
-    if rc > 0 {
-        return Some(RspMapColumn::Builtin(ProfileColumnSpec::CategoryEps(rc)));
-    }
-    extra_col_names
+    Ok(extra_col_names
         .iter()
         .position(|&name| name == tok)
-        .map(RspMapColumn::Extra)
+        .map(RspMapColumn::Extra))
 }
 
 /// Parses `RSP_map_columns_filename` into ordered `(name, spec)` pairs
@@ -76,6 +128,7 @@ pub fn parse_rsp_map_columns(
     extra_col_names: &[&str],
 ) -> Result<(Vec<String>, Vec<RspMapColumn>), StarError> {
     let cat = NuclideCatalog::builtin_ref();
+    let reg = profile_column_names_init()?;
     let mut names = Vec::new();
     let mut cols = Vec::new();
     let mut tok = Tokenizer::with_lengths(text, STRLEN, STRLEN);
@@ -90,7 +143,8 @@ pub fn parse_rsp_map_columns(
                 )));
             }
         };
-        let Some(col) = resolve_single_map_token(&string, cat, extra_col_names)
+        let Some(col) =
+            resolve_single_map_token(&string, cat, &reg, extra_col_names)?
         else {
             return Err(StarError::InvalidInput(format!(
                 "error: <{string}> in map columns is not in your profile list \
@@ -121,9 +175,10 @@ pub fn resolve_rsp_map_column_names(
     extra_col_names: &[&str],
 ) -> Result<Vec<RspMapColumn>, StarError> {
     let cat = NuclideCatalog::builtin_ref();
+    let reg = profile_column_names_init()?;
     let mut cols = Vec::with_capacity(names.len());
     for name in names {
-        let col = resolve_single_map_token(name, cat, extra_col_names)
+        let col = resolve_single_map_token(name, cat, &reg, extra_col_names)?
             .ok_or_else(|| {
                 StarError::InvalidInput(format!(
                     "map column {name:?} is not a supported profile or extra column"
@@ -306,7 +361,8 @@ pub fn format_rsp_map_rows(
 
 #[cfg(test)]
 mod read_map_specs_tests {
-    use super::parse_rsp_map_columns;
+    use super::{parse_rsp_map_columns, RspMapColumn};
+    use crate::io::profile::ProfileColumnSpec;
 
     /// Names are read with upstream's tokenizer until `eof_token`; comments
     /// after `!` and blank lines are skipped (`star/private/rsp.f90:596-624`).
@@ -340,6 +396,58 @@ mod read_map_specs_tests {
             parse_rsp_map_columns("my_extra\n", "m", &["my_extra"])
                 .expect("extra column");
         assert_eq!(names, vec!["my_extra"]);
+    }
+
+    /// `do_get_profile_id` lower-cases the name before its lookup
+    /// (`star/private/star_profile_def.f90:1447`), so a built-in column
+    /// resolves in any case.
+    #[test]
+    fn read_map_specs_resolves_builtin_columns_in_any_case() {
+        let (_, cols) = parse_rsp_map_columns("Temperature\nXQ\n", "m", &[])
+            .expect("built-in columns");
+        assert_eq!(
+            cols,
+            vec![
+                RspMapColumn::Builtin(ProfileColumnSpec::Scalar("temperature")),
+                RspMapColumn::Builtin(ProfileColumnSpec::Scalar("xq")),
+            ]
+        );
+    }
+
+    /// `chem_get_iso_id` and `rates_category_id` are exact-case dictionary
+    /// lookups (`star/private/profile_getval.f90:159-176`): `h1` and `pp`
+    /// resolve, `H1` and `PP` do not.
+    #[test]
+    fn read_map_specs_matches_isotopes_and_categories_in_exact_case() {
+        let (_, cols) = parse_rsp_map_columns("h1\npp\n", "m", &[])
+            .expect("exact-case isotope and category");
+        assert!(matches!(
+            cols[0],
+            RspMapColumn::Builtin(ProfileColumnSpec::Nuclide(_, _))
+        ));
+        assert_eq!(
+            cols[1],
+            RspMapColumn::Builtin(ProfileColumnSpec::CategoryEps(1))
+        );
+        for upper in ["H1\n", "PP\n"] {
+            let err = parse_rsp_map_columns(upper, "m", &[])
+                .expect_err("upper case is not found");
+            assert!(err.to_string().contains("rsp.f90:606-613"), "{err}");
+        }
+    }
+
+    /// A keyword that takes a second token (`log`, `xadot`, `extra`, ...)
+    /// finds none in `get_profile_id`'s one-name buffer, so it resolves only
+    /// as an extra profile column (`star/private/profile_getval.f90:96-157,
+    /// 237-245`).
+    #[test]
+    fn read_map_specs_resolves_two_token_keywords_only_as_extra_columns() {
+        let err =
+            parse_rsp_map_columns("log\n", "m", &[]).expect_err("log alone");
+        assert!(err.to_string().contains("rsp.f90:606-613"), "{err}");
+        let (_, cols) = parse_rsp_map_columns("log\n", "m", &["log"])
+            .expect("extra column named log");
+        assert_eq!(cols, vec![RspMapColumn::Extra(0)]);
     }
 }
 

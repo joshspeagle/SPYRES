@@ -207,8 +207,8 @@ class RspPeriodLimitExtras:
             nmodes = int(state.get("rsp_nmodes", 0))
             periods = state.get("rsp_lina_periods", [])
             growths = state.get("rsp_lina_growth_rates", [])
-            # `'(99d16.5)'` (`star/test_suite/rsp_Cepheid/src/
-            # run_star_extras.f90:86-87`).
+            # Upstream format `'(99d16.5)'`:
+            # `star/test_suite/rsp_Cepheid/src/run_star_extras.f90:86-87`.
             vals = [
                 _fortran_d(float(state["rsp_mass"]), 16, 5),
                 _fortran_d(float(state["rsp_l"]), 16, 5),
