@@ -870,8 +870,8 @@ fn test_147_unsupported_controls_fail_loudly() {
     .expect_err("geninh mdintg=3 must fail loudly (#147)");
     assert!(matches!(
         err_gen,
-        AdiplsError::UnsupportedControl {
-            control: "mdintg",
+        AdiplsError::Solver {
+            routine: "geninh",
             ..
         }
     ));
@@ -939,14 +939,13 @@ fn test_147_unsupported_controls_fail_loudly() {
             &mut noop_out,
             &mut None,
         )
-        .expect_err("sigscn bad nsig must fail loudly (#147)");
-        assert!(matches!(
-            err_nsig,
-            AdiplsError::UnsupportedControl {
-                control: "nsig",
-                ..
-            }
-        ));
+        .expect_err("sigscn bad nsig is the upstream stop");
+        // `nsig` outside 1..4 is upstream's `stop`
+        // (`adipls/adipack.c/adipls/sigscn.c.d.f:131-135`), a solver error.
+        assert!(
+            matches!(err_nsig, AdiplsError::Solver { .. }),
+            "{err_nsig:?}"
+        );
     }
 
     // 5. `AdiplsSolver::run_call` with `xtrnct > 0` truncates through
@@ -1009,22 +1008,22 @@ fn test_147_unsupported_controls_fail_loudly() {
         assert!(res.is_ok(), "{res:?}");
     }
 
-    // 6. `AdiplsSolver::run_call` with invalid `istsig >= 2` + `itrsig == 0`
+    // 6. `AdiplsSolver::run_call` with `istsig >= 2` and `itrsig == 0`,
+    // `iscan <= 0`: upstream writes format 112 and, with
+    // `i_paramset > 0`, goes to label 90 and returns with no mode computed
+    // and `ierr_param` unchanged (`adipls/adipack.c/adipls/adipls.c.d.f:
+    // 1297-1305`, `:2022-2042`).
     let controls_ist = AdiplsControlState::from_input(&input);
     let mut bad_c = controls_ist;
     bad_c.cadi_param.istsig = 2;
     bad_c.cadi_param.itrsig = 0;
     bad_c.cadi_param.iscan = 0;
-    let err_ist = AdiplsSolver::new(input)
+    let res_ist = AdiplsSolver::new(input)
         .run_call(&bad_c, &x, &aa, data)
-        .expect_err("istsig=2 itrsig=0 iscan=0 must fail loudly (#147)");
-    assert!(matches!(
-        err_ist,
-        AdiplsError::UnsupportedControl {
-            control: "istsig",
-            ..
-        }
-    ));
+        .expect("istsig=2 itrsig=0 iscan=0 returns through label 90");
+    assert_eq!(res_ist.ierr_param, 0);
+    assert_eq!(res_ist.nn, 0);
+    assert_eq!(res_ist.modes.records.len(), 0);
 }
 
 #[derive(Default)]

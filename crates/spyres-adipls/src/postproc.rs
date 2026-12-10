@@ -340,7 +340,7 @@ fn compute_kiner_integrand(
 ///
 /// # Errors
 /// Returns [`AdiplsError::Solver`] when `nn < 2` (`varfrq.n.d.f:76,81`,
-/// #1483), [`AdiplsError::UnsupportedControl`] if `ivarf` is not in `1..=3`
+/// #1483), [`AdiplsError::Solver`] (upstream `stop`) if `ivarf` is not in `1..=3`
 /// in the nonradial branch, or propagates [`AdiplsError`] from `aa`. Slice
 /// lengths are the caller's contract and are not checked.
 #[allow(clippy::too_many_arguments)]
@@ -371,7 +371,7 @@ pub fn varfrq(
 ///
 /// # Errors
 /// Returns [`AdiplsError::Solver`] when `nn < 2` (`varfrq.n.d.f:76,81`,
-/// #1483), [`AdiplsError::UnsupportedControl`] if `ivarf` is not in `1..=3`
+/// #1483), [`AdiplsError::Solver`] (upstream `stop`) if `ivarf` is not in `1..=3`
 /// in the nonradial branch, or propagates [`AdiplsError`] from `aa`. Slice
 /// lengths are the caller's contract and are not checked.
 ///
@@ -409,11 +409,16 @@ pub fn varfrq_with_observer(
                 .to_string(),
         });
     }
-    assert!(
-        y.len() >= (nn - 1) * iy + 2,
-        "varfrq: y({}) must cover nn = {nn}, iy = {iy}",
-        y.len()
-    );
+    if y.len() < (nn - 1) * iy + 2 {
+        return Err(AdiplsError::Solver {
+            routine: "varfrq",
+            message: format!(
+                "y({}) does not cover y(1:2, nn) for nn = {nn}, iy = {iy}; \
+                 upstream reads past the array (varfrq.n.d.f:101-153, #169)",
+                y.len()
+            ),
+        });
+    }
 
     let el = rhs.el;
     let ell = rhs.ell;
@@ -423,12 +428,18 @@ pub fn varfrq_with_observer(
     // (`varfrq.n.d.f:124,238`). With `iy = 2` that element is `y(1, n+1)` by
     // storage sequence, which the flat indexing below reproduces; the caller
     // passes `iy >= 3` and `y.len() >= (nn-1)*iy + 3` (the solver's `iy` is 4).
-    assert!(
-        !(el >= sp_radial_eps() || varcon.ivarf == 2)
-            || y.len() >= (nn - 1) * iy + 3,
-        "varfrq: y({}) must hold y(3, nn) for iy = {iy}, nn = {nn}",
-        y.len()
-    );
+    if (el >= sp_radial_eps() || varcon.ivarf == 2)
+        && y.len() < (nn - 1) * iy + 3
+    {
+        return Err(AdiplsError::Solver {
+            routine: "varfrq",
+            message: format!(
+                "y({}) does not hold y(3, nn) for iy = {iy}, nn = {nn}; \
+                 upstream reads past the array (varfrq.n.d.f:124,238, #169)",
+                y.len()
+            ),
+        });
+    }
 
     if varcon.kvarfc == 1 || varcon.kvarfc > 3 {
         varcon.kvarfc = 2;
@@ -464,7 +475,17 @@ pub fn varfrq_with_observer(
     }
 
     let kvarfi_isize = isize::try_from(*kvarfi).unwrap_or(0);
-    derivk(x, y, &mut wrk[0], 1, nn, iy, 1, kvarfi_isize, derivk_cache)?;
+    if derivk(x, y, &mut wrk[0], 1, nn, iy, 1, kvarfi_isize, derivk_cache)? == 0
+    {
+        return Err(AdiplsError::Solver {
+                routine: "varfrq",
+                message: "vintk/derivk failed (ii = 0) and left wrk rows of \
+                          common/worksp holding earlier values, which this \
+                          port does not keep (varfrq.n.d.f, vintk.new.d.f:156-170, \
+                          derivk.new.d.f:120-180, #169)"
+                    .to_string(),
+            });
+    }
 
     if el > sp_radial_eps() && varcon.ivarf == 3 {
         varcon.ivarf = 1;
@@ -534,7 +555,7 @@ pub fn varfrq_with_observer(
             vintk_cache,
             vintk_a,
             vintk_y,
-        );
+        )?;
         *kvarfi = 0;
 
         let nn0 = nn - 1;
@@ -578,10 +599,11 @@ pub fn varfrq_with_observer(
                     }
                     3 => (wrk[0][n] + (2.0_f64 * y1n) / xx, y2n),
                     other => {
-                        return Err(AdiplsError::UnsupportedControl {
-                            control: "ivarf",
+                        return Err(AdiplsError::Solver {
+                            routine: "varfrq",
                             message: format!(
-                                "varfrq ivarf={other} not allowed (the upstream `stop`, varfrq.n.d.f:131-134)"
+                                "ivarf = {other} not allowed; upstream \
+                                 stops (varfrq.n.d.f:130-134)"
                             ),
                         });
                     }
@@ -610,8 +632,18 @@ pub fn varfrq_with_observer(
             let (left, right) = wrk.split_at_mut(2);
             (&right[0], &mut left[1])
         };
-        let _ =
-            vintk(x, wrk2_in, wrk1_out, 1, nn, 1, 1, kvarfi_isize, vintk_cache);
+        if vintk(x, wrk2_in, wrk1_out, 1, nn, 1, 1, kvarfi_isize, vintk_cache)
+            == 0
+        {
+            return Err(AdiplsError::Solver {
+                routine: "varfrq",
+                message: "vintk/derivk failed (ii = 0) and left wrk rows of \
+                          common/worksp holding earlier values, which this \
+                          port does not keep (varfrq.n.d.f, vintk.new.d.f:156-170, \
+                          derivk.new.d.f:120-180, #169)"
+                    .to_string(),
+            });
+        }
 
         if an > 0.0_f64 {
             wrk[1][nn - 1] =
@@ -676,7 +708,7 @@ pub fn varfrq_with_observer(
             vintk_cache,
             vintk_a,
             vintk_y,
-        );
+        )?;
 
         if an > 0.0_f64 {
             wrk[4][nn - 1] =
@@ -711,7 +743,7 @@ fn vintk_rows_3(
     cache: &mut VintkCache,
     a_buf: &mut Vec<f64>,
     y_buf: &mut Vec<f64>,
-) {
+) -> Result<(), AdiplsError> {
     a_buf.clear();
     a_buf.resize(3 * nn, 0.0_f64);
     y_buf.clear();
@@ -725,13 +757,23 @@ fn vintk_rows_3(
     y_buf[0] = dst[0][0];
     y_buf[1] = dst[1][0];
     y_buf[2] = dst[2][0];
-    let _ = vintk(x, a_buf, y_buf, 3, nn, 3, 3, karg, cache);
+    if vintk(x, a_buf, y_buf, 3, nn, 3, 3, karg, cache) == 0 {
+        return Err(AdiplsError::Solver {
+            routine: "varfrq",
+            message: "vintk/derivk failed (ii = 0) and left wrk rows of \
+                      common/worksp holding earlier values, which this \
+                      port does not keep (varfrq.n.d.f, vintk.new.d.f:156-170, \
+                      derivk.new.d.f:120-180, #169)"
+                .to_string(),
+        });
+    }
     for n in 0..nn {
         let base = n * 3;
         dst[0][n] = y_buf[base];
         dst[1][n] = y_buf[base + 1];
         dst[2][n] = y_buf[base + 2];
     }
+    Ok(())
 }
 
 /// Record `write(idsrkr) cs, nn, (x(n), rotker(n), n=1,nn)` of `rotker`
@@ -786,8 +828,11 @@ impl ObsStState {
 /// `state`, matching `setobs_st` (`adipls/adipack.c/adipls/setobs_st.c.d.f:1-150`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::InvalidCsummmIndex`] on summary access failure or
-/// [`AdiplsError::Solver`] if `state.records.len() >= nobs_stmx`.
+/// Returns [`AdiplsError::InvalidCsummmIndex`] on summary access failure.
+/// When `state.records.len() >= nobs_stmx` the mode is not stored and the
+/// last stored record is returned, as upstream leaves `nobs_st` unchanged
+/// (`setobs_st.c.d.f:109-121`); with no stored record that read is out of
+/// bounds and returns [`AdiplsError::Solver`].
 #[allow(clippy::too_many_arguments)]
 pub fn setobs_st(
     csummm: &Csummm,
@@ -832,12 +877,16 @@ pub fn setobs_st(
     }
 
     if state.records.len() >= nobs_stmx {
-        return Err(AdiplsError::Solver {
-            routine: "setobs_st",
-            message: format!(
-                "number of modes {} reaches maximum nobs_stmx={nobs_stmx}",
-                state.records.len()
-            ),
+        // `setobs_st.c.d.f:109-121`: upstream prints an error and returns
+        // without storing the mode; `nobs_st` still points at the last stored
+        // record, which the caller then reads (`spcout_adi`).
+        return state.records.last().copied().ok_or_else(|| {
+            AdiplsError::Solver {
+                routine: "setobs_st",
+                message: "nobs_stmx = 0: obs_st(., nobs_st = 0) is read out \
+                          of bounds (setobs_st.c.d.f:109-121, #169)"
+                    .to_string(),
+            }
         });
     }
 

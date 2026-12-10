@@ -323,7 +323,10 @@ impl AdiplsSolver {
         );
         let mut sigout = DefaultSigoutHandler::new(
             &self.input,
-            controls.coutpt.irotkr,
+            // `common/coutpt/ irotkr` restored by `res_adipar(2, ...)` to the
+            // parameter-file value on every call (`adipls.c.d.f:1266-1273`,
+            // `res_adipar.c.d.f:88`), replacing what astero set (#750).
+            controls.cadi_param.irotkr,
             controls.coutpt.nprtkr,
             controls.coutpt.igm1kr,
             controls.coutpt.npgmkr,
@@ -485,7 +488,9 @@ impl AdiplsSolver {
         let ems1 = self.input.rot.ems1;
         let dems = self.input.rot.dems;
 
-        // `res_adipar(2, ...)` (`adipls.c.d.f:1268-1273`, `res_adipar.c.d.f:66-89`).
+        // `res_adipar(2, ...)` (`adipls.c.d.f:1268-1273`, `res_adipar.c.d.f:66-89`);
+        // its `irotkr` restore reaches `sigout` through the handler built
+        // in `run_call_with_observer` (#750).
         let mut el = controls.cadr_param.el;
         let els1 = controls.cadr_param.els1;
         let dels = controls.cadr_param.dels;
@@ -521,11 +526,23 @@ impl AdiplsSolver {
             nsel = 0;
         }
         if istsig > 1 && itrsig == 0 && iscan <= 0 {
-            return Err(AdiplsError::UnsupportedControl {
-                control: "istsig",
-                message: format!(
-                    "istsig={istsig} not allowed with itrsig=0 and iscan={iscan}"
-                ),
+            // `adipls.c.d.f:1297-1305`: after format 112, `i_paramset > 0`
+            // (every library call) goes to label 90, which closes the output
+            // units and returns with `ierr_param` unchanged and no mode
+            // computed (`:2022-2042`). `i_paramset <= 0` re-reads parameters
+            // from standard input (label 6), which a library call never does.
+            return Ok(AdiplsCallResult {
+                ierr_param: 0,
+                nn: 0,
+                nw1: 0,
+                nibc: 0,
+                nfit: 0,
+                status_log: Vec::new(),
+                csummm: Csummm::zeroed(),
+                icobs_st: 0,
+                obs_st: Vec::new(),
+                ssm_records: Vec::new(),
+                modes: AdiModeStore::new(),
             });
         }
         if ctl.cincnt.itsord == 1 && itrsig.abs() < 2 {

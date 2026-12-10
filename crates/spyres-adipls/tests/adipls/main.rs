@@ -14,5 +14,6 @@ mod gensr_oracle;
 mod kiner_oracle;
 mod modes_parity;
 mod solver_oracle;
+mod srdist_main;
 mod state_carry_oracle;
 mod taps_parity;

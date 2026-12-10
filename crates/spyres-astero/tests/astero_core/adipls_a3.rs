@@ -298,14 +298,14 @@ fn test_adipls_get_one_el_info_reuses_store_and_sorts_modes() {
         .expect("do_adipls_get_one_el_info with atm");
     assert!(modes_l0_atm.len() >= 10);
 
-    // Direct call with do_redistribute_mesh = true must fail even on reuse.
-    assert!(matches!(
-        driver.do_adipls_get_one_el_info(
+    // With `store_for_adipls = false` no model is stored, so
+    // `do_redistribute_mesh` has no effect (`adipls_support.f90:383-388`).
+    driver
+        .do_adipls_get_one_el_info(
             &model, 0, 1000.0, 3500.0, 120, r_cm, g_cgs, m_g, 135.0, false,
             true, false, 0, 1.0,
-        ),
-        Err(StarError::InvalidInput(_))
-    ));
+        )
+        .expect("reuse of the stored model ignores do_redistribute_mesh");
 
     // `get_one_el_info` honors `default_do_redistribute_mesh`
     // (`astero_support.f90:134`).
@@ -315,15 +315,36 @@ fn test_adipls_get_one_el_info_reuses_store_and_sorts_modes() {
     let mut driver_redist =
         AsteroAdipls::init_with_redistribute(&dir.path, &ctrl_redist, true)
             .expect("init with redistrb");
-    let err_get_redist = driver_redist
+    // `redist_amdl` allocates `x_new(nn_new)`, `aa_new(iaa, nn_new)` with
+    // `nn_new = nn_redist = 2001` (`astero/private/adipls_support.f90:
+    // 310-312`), but `srdist` writes `xn(n)`, `an(1,n)` for every point
+    // `n <= nh` of the stored model (`adipls/adipack.c/adiajobs/sr/
+    // srdist.c.d.f:839, 911`), here more than 2001: outside the
+    // allocation, which is undefined and an explicit error (#169).
+    let err_oob = driver_redist
         .get_one_el_info(&model, 0, 1000.0, 3500.0, 120, 135.0, true)
-        .expect_err(
-            "get_one_el_info with do_redistribute_mesh = true must fail",
-        );
-    assert!(matches!(
-        err_get_redist,
-        StarError::InvalidInput(ref msg) if msg.contains("do_redistribute_mesh")
-    ));
+        .expect_err("srdist writes past x_new when nh > nn_redist");
+    assert!(
+        matches!(err_oob, StarError::InvalidInput(ref msg) if msg.contains("#169")),
+        "{err_oob:?}"
+    );
+
+    // With `nn_redist` at least the stored model's point count, the stored
+    // model is redistributed by `srdist` (`redist_amdl`,
+    // `adipls_support.f90:302-324`) before ADIPLS runs on it.
+    dir.write_file(
+        "redistrb.c.pruned.in",
+        &REDISTRB_PRUNED_IN.replacen("2001,", "8001,", 1),
+    );
+    let mut driver_redist =
+        AsteroAdipls::init_with_redistribute(&dir.path, &ctrl_redist, true)
+            .expect("init with redistrb, nn = 8001");
+    let modes_redist = driver_redist
+        .get_one_el_info(&model, 0, 1000.0, 3500.0, 120, 135.0, true)
+        .expect("get_one_el_info on the redistributed mesh");
+    assert_ne!(modes_redist.len(), 0);
+    let stored = driver_redist.stored_model().expect("stored model");
+    assert!(stored.x.windows(2).all(|w| w[1] > w[0]));
 }
 
 #[test]

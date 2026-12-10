@@ -231,8 +231,7 @@ upstream_lines = 277
 upstream_sha256 = "797a6faadefd27f3d92ecc582f8fdec43e10848f382a97075cd03f5a8d6d54d1"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/root.rs"]
-routine_map_partial = ["do_look_for_brackets"]
-notes = "Core 1D bracketing and Brent-Newton safe root helpers and the do_safe_root dispatcher in root.rs; do_look_for_brackets returns Err(NumError::ConvergenceFailed) at i>=31 under #169 (deferred #669) vs upstream 32-bit 2**i wrap."
+notes = "Core 1D bracketing and Brent-Newton safe root helpers and the do_safe_root dispatcher in root.rs; do_look_for_brackets returns Err(NumError::ConvergenceFailed) at i>=31 under #169 (deferred #669) vs upstream 32-bit 2**i wrap. Port completion pass (#169): the default-integer `2**i` follows the reference object (`mod_root.o` `do_look_for_brackets` +0x1cb..+0x29a: 32-bit `shl`, so `i = 31` gives -2147483648 and `i > 31` gives 0) through `root.rs::gfortran_pow2_i32` instead of erroring at `i = 31` (#669); every branch transcribed and read line by line."
 
 [files.routine_map]
 "do_look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
@@ -795,8 +794,7 @@ upstream_lines = 144
 upstream_sha256 = "c2ba456234ab2291d34ec5f042ad0cf126bdc440a5c4659bd695e8815eb5cb6c"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/root.rs"]
-routine_map_partial = ["look_for_brackets"]
-notes = "Root wrappers ported in root.rs, including safe_root and safe_root_with_initial_guess (guess -9d99, tolerance 1d-14 as upstream); look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, #169)."
+notes = "Root wrappers ported in root.rs, including safe_root and safe_root_with_initial_guess (guess -9d99, tolerance 1d-14 as upstream); look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, #169). Port completion pass: `do_look_for_brackets` now reproduces the reference object's `2**i` for `i >= 31` (#669); the wrapper is a direct delegation."
 
 [files.routine_map]
 "look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
@@ -813,8 +811,7 @@ upstream_lines = 76
 upstream_sha256 = "4a35a0129ed0b8df967ae66cac3d2118c7d54f0b1002eba4d7ba0e50209aecdf"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/root.rs"]
-routine_map_partial = ["look_for_brackets"]
-notes = "All 3 num_safe_root_x bracketing and root entrypoints ported in root.rs; look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, #169)."
+notes = "All 3 num_safe_root_x bracketing and root entrypoints ported in root.rs; look_for_brackets delegates to do_look_for_brackets (#669 i>=31 overflow guard, #169). Port completion pass: `do_look_for_brackets` now reproduces the reference object's `2**i` for `i >= 31` (#669); the wrapper is a direct delegation."
 
 [files.routine_map]
 "look_for_brackets" = "crates/spyres-num/src/root.rs::look_for_brackets"
@@ -888,8 +885,7 @@ upstream_lines = 51
 upstream_sha256 = "ee50699c7b6ddf0fa01645c4dec22c88d366712b5bcfe168737edef5e67d0dec"
 status = "partial"
 spyres_files = ["crates/spyres-num/src/num_def.rs", "crates/spyres-star/src/diffusion/diffusion.rs"]
-routine_map_partial = ["solver_option"]
-notes = "solver_option ported as IsolveSolver::from_name in diffusion.rs; solver_option_str is ported in num_def.rs; IsolveSolver::from_name uses trim_end() stripping tabs/newlines vs Fortran trailing ASCII spaces only."
+notes = "solver_option ported as IsolveSolver::from_name in diffusion.rs; solver_option_str is ported in num_def.rs; IsolveSolver::from_name uses trim_end() stripping tabs/newlines vs Fortran trailing ASCII spaces only. Port completion pass: read line by line; `IsolveSolver::from_name` strips trailing ASCII blanks only (`trim_end_matches(' ')`), matching Fortran blank-padded `==`, and the unknown-name `ierr = -1` is the returned error."
 
 [files.routine_map]
 "solver_option_str" = "crates/spyres-num/src/num_def.rs::solver_option_str"

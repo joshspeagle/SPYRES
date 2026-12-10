@@ -428,8 +428,8 @@ fn test_varfrq_branches_cache_reuse_and_loud_errors() {
     .expect_err("invalid ivarf must fail loudly (#147)");
     assert!(matches!(
         err,
-        AdiplsError::UnsupportedControl {
-            control: "ivarf",
+        AdiplsError::Solver {
+            routine: "varfrq",
             ..
         }
     ));
