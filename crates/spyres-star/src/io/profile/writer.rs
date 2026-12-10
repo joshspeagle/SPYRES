@@ -587,9 +587,8 @@ impl ProfilesIndex {
         let prof_num = self.pick_model_profile_number(max_mods)?;
 
         let prof_path = get_model_profile_filename(log_dir, o, prof_num);
-        self.sidecar_filenames = Some(get_model_sidecar_filenames(
-            log_dir, o, prof_num,
-        ));
+        self.sidecar_filenames =
+            Some(get_model_sidecar_filenames(log_dir, o, prof_num));
         write_profile_info(
             model,
             specs,
@@ -599,11 +598,16 @@ impl ProfilesIndex {
             extra_cols,
             eval_extras,
         )?;
-        write_profile_sidecars(
-            model,
-            &prof_path,
-            self.sidecar_filenames.as_ref(),
-        )?;
+        // `do_profile_info` returns before the files written with the
+        // profile when there are no profile columns
+        // (`star/private/profile.f90:411-414`).
+        if !specs.is_empty() {
+            write_profile_sidecars(
+                model,
+                &prof_path,
+                self.sidecar_filenames.as_ref(),
+            )?;
+        }
 
         self.entries.push(ProfilesIndexEntry {
             model_number: model.model_number,
@@ -757,6 +761,11 @@ pub fn write_profile_info(
     extra_cols: &[(String, Vec<f64>)],
     eval_extras: &ProfileEvalExtras<'_>,
 ) -> Result<(), StarError> {
+    // `star/private/profile.f90:411-414`: no file without profile columns.
+    if specs.is_empty() {
+        println!(" WARNING: do not have any output specified for profiles.");
+        return Ok(());
+    }
     let o = &model.controls.output;
     let (hdr_text, body_text) =
         format_star_profile_parts_with_eval_extras_impl(
@@ -842,9 +851,8 @@ pub(crate) fn write_profile_sidecars(
         if !ok {
             println!(
                 " failed to open {}",
-                filenames.map_or_else(String::new, |(_, p)| p
-                    .display()
-                    .to_string())
+                filenames
+                    .map_or_else(String::new, |(_, p)| p.display().to_string())
             );
         }
     }
@@ -860,9 +868,8 @@ pub(crate) fn write_profile_sidecars(
         if !ok {
             println!(
                 " failed to write {}",
-                filenames.map_or_else(String::new, |(p, _)| p
-                    .display()
-                    .to_string())
+                filenames
+                    .map_or_else(String::new, |(p, _)| p.display().to_string())
             );
         }
     }

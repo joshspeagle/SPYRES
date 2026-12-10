@@ -154,12 +154,12 @@ upstream_lines = 1186
 upstream_sha256 = "672578a263d4eca16eae52f81705118bc296ab45722aa6877358673bf3aed1cd"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/io/log_reader.rs", "crates/spyres-star/src/io/logs_writer.rs", "crates/spyres-star/src/io/profile/columns.rs", "crates/spyres-star/src/io/profile/eval.rs", "crates/spyres-star/src/io/profile/writer.rs", "crates/spyres-star/src/io/profile_getval_extra.rs", "crates/spyres-star/src/io/rsp_map.rs"]
-routine_map_partial = ["add_profile_columns", "do_profile_info", "do_profile_info::do_col", "set_profile_columns"]
-notes = "P6 batch 1: do_abundance_col and do_extra_col write values without bad-value substitution (gfortran NaN/Infinity, star_log_format_oracle); do_val writes 0 for a bad header value or stops with stop_for_bad_nums; profile row sampling uses upstream floor(1.5+...) 1-based; do_save_profiles max_num_mods = model_number when negative (0 is an explicit #169 error); write_pulse_data_with_profile goes through export_pulse_data and ignores failures as upstream. P6 batch 3: write_model_with_profile, write_controls_info_with_profile, keep_surface_point_for_pulse_data and the model/controls data prefixes and suffixes are StarControls output controls; write_profile_info writes the pulse, model and controls files of profile.f90:675-708 with the names of get_model_profile_filename (:1163-1184); do_save_profiles zeroes v/u/omega (:960-962) and resets save_profiles_model_priority (:1000). Still partial: do_col (getval_for_profile fallbacks), do_profile_info (rate columns need per-zone rate arrays, star/private/net.f90:790-811), set_profile_columns/add_profile_columns not yet reviewed."
+routine_map_partial = ["do_profile_info", "do_profile_info::do_col"]
+notes = "P6 batch 1: do_abundance_col and do_extra_col write values without bad-value substitution (gfortran NaN/Infinity, star_log_format_oracle); do_val writes 0 for a bad header value or stops with stop_for_bad_nums; profile row sampling uses upstream floor(1.5+...) 1-based; do_save_profiles max_num_mods = model_number when negative (0 is an explicit #169 error); write_pulse_data_with_profile goes through export_pulse_data and ignores failures as upstream. P6 batch 3: write_model_with_profile, write_controls_info_with_profile, keep_surface_point_for_pulse_data and the model/controls data prefixes and suffixes are StarControls output controls; write_profile_info writes the pulse, model and controls files of profile.f90:675-708 with the names of get_model_profile_filename (:1163-1184); do_save_profiles zeroes v/u/omega (:960-962) and resets save_profiles_model_priority (:1000). P6 batch 4: add_profile_columns and set_profile_columns read the list with upstream token (case-sensitive items, profile names without case, includes relative to the run directory, a missing level-1 file or include '' reading the MESA default list, an empty list accepted and then no profile written, :411-414). Still partial: do_col and do_profile_info through the getval_for_profile fallbacks."
 [files.routine_map]
 "do_get_data_for_profile_columns" = "crates/spyres-star/src/io/profile_getval_extra.rs::do_get_data_for_profile_columns+do_get_data_for_profile_columns_with_extras"
 "do_get_num_standard_profile_columns" = "crates/spyres-star/src/io/profile_getval_extra.rs::do_get_num_standard_profile_columns"
-"add_profile_columns" = "crates/spyres-star/src/io/profile/columns.rs::parse_star_profile_columns+parse_star_profile_columns_with_net+parse_profile_columns_inner"
+"add_profile_columns" = "crates/spyres-star/src/io/profile/columns.rs::add_profile_columns+add_profile_columns_text+parse_star_profile_columns_with_net"
 "do_profile_info" = "crates/spyres-star/src/io/profile/writer.rs::format_star_profile_text+format_star_profile_text_with_eval_extras+format_star_profile_parts_with_eval_extras_impl"
 "do_save_profiles" = "crates/spyres-star/src/io/profile/writer.rs::ProfilesIndex::do_save_profiles+ProfilesIndex::save_profile_with_ctx_and_eval_extras+zero_unused_velocity_and_omega"
 "get_model_profile_filename" = "crates/spyres-star/src/io/profile/writer.rs::get_model_profile_filename"
@@ -199,7 +199,7 @@ notes = "3 partial routines promoted (`do1_profile_spec`, `do1_profile_spec::do1
 "getval_for_profile" = "crates/spyres-star/src/io/profile/eval.rs::eval_profile_scalar+eval_profile_scalar_with_extras+ProfilePrefixCache::build"
 "getval_for_profile::if_rot" = "crates/spyres-star/src/io/profile_getval_extra.rs::if_rot"
 "getval_for_profile::if_rot_ad" = "crates/spyres-star/src/io/profile_getval_extra.rs::if_rot_ad"
-"do1_profile_spec::do1_nuclide" = "crates/spyres-star/src/io/profile/columns.rs::resolve_nuclide_token"
+"do1_profile_spec::do1_nuclide" = "crates/spyres-star/src/io/profile/columns.rs::nuclide_exact"
 
 [[files]]
 upstream_path = "star/private/read_model.f90"

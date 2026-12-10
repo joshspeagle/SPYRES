@@ -2,15 +2,18 @@
 //! `LOGS/profileN.data` column schema and `profile_columns.list` parser
 //! (`star/defaults/profile_columns.list` and `star/private/profile.f90`).
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 use spyres_chem::{category_id, NuclideCatalog, NUM_CATEGORIES};
 use spyres_net::types::NetGeneralInfo;
-use spyres_schema::strip_fortran_comment;
+use spyres_utils::{Token, Tokenizer};
 
 use crate::controls::StarError;
-use crate::io::report::parse_quoted_include_arg;
+use crate::io::columns_list::{ColumnsListFiles, LIST_STRLEN, MAX_LIST_LEVEL};
+use crate::io::star_profile_def::{
+    do_get_profile_id, profile_column_names_init, ProfileColumnRegistry,
+};
 use crate::state::model::StarModel;
 
 /// Active column declarations from upstream MESA `26.4.1`
@@ -181,8 +184,6 @@ pub enum ProfileColumnSpec {
     /// Indexed `profile_extra` slot (`extra <1..=100>`, `star/private/profile_getval.f90:146-157, 308-310`).
     Extra(usize),
 }
-
-const MAX_INCLUDE_LEVEL: usize = 20;
 
 const SUPPORTED_PROFILE_SCALARS: &[&str] = &[
     "zone",
@@ -787,8 +788,41 @@ fn push_unique_prof(specs: &mut Vec<ProfileColumnSpec>, sp: ProfileColumnSpec) {
     }
 }
 
-/// Parses `profile_columns.list` text recursively into deduplicated
-/// [`ProfileColumnSpec`] entries (`add_profile_columns` in `star/private/profile.f90:43-258`).
+/// Where the net of rate items comes from.
+enum RateNet<'a> {
+    /// A given net; `None` rejects rate items.
+    Given(Option<&'a NetGeneralInfo>),
+    /// The net of the model, loaded at the first rate item.
+    Model(&'a StarModel, Option<Arc<NetGeneralInfo>>),
+}
+
+impl RateNet<'_> {
+    fn get(&mut self) -> Result<&NetGeneralInfo, StarError> {
+        match self {
+            Self::Given(Some(g)) => Ok(g),
+            Self::Given(None) => Err(StarError::InvalidInput(String::from(
+                "profile_columns.list: a rate item needs the net \
+                 (star/private/profile_getval.f90:83-84)",
+            ))),
+            Self::Model(model, cached) => {
+                if cached.is_none() {
+                    *cached =
+                        Some(crate::micro::micro::resolve_model_net(model)?);
+                }
+                Ok(cached.as_deref().expect("net loaded above"))
+            }
+        }
+    }
+}
+
+/// Parses the text of a level-1 `profile_columns.list` into deduplicated
+/// [`ProfileColumnSpec`] entries (`add_profile_columns` in
+/// `star/private/profile.f90:43-258`). `base_dir` is the run directory:
+/// included files are opened relative to it. Rate items are rejected
+/// because no net is given; use [`parse_star_profile_columns_with_net`].
+///
+/// # Errors
+/// See [`parse_star_profile_columns_with_net`].
 pub fn parse_star_profile_columns(
     text: &str,
     base_dir: Option<&Path>,
@@ -796,275 +830,327 @@ pub fn parse_star_profile_columns(
     parse_star_profile_columns_with_net(text, base_dir, None)
 }
 
-/// Parses `profile_columns.list` text recursively with optional reaction validation
-/// against `net` (`add_profile_columns` and `do1_profile_spec::do1_rate`,
-/// `star/private/profile.f90:43-258` and `star/private/profile_getval.f90:197-213`).
+/// Parses the text of a level-1 `profile_columns.list` with rate names
+/// checked against `net` (`add_profile_columns` and `do1_profile_spec`,
+/// `star/private/profile.f90:43-258` and
+/// `star/private/profile_getval.f90:65-216`). An `include ''` reads the
+/// MESA default list shipped with `26.4.1`. An empty list is not an error:
+/// `do_profile_info` then writes nothing (`star/private/profile.f90:411-414`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] on unknown columns, invalid prefix
-/// arguments, missing/bad `include` paths, nested depth past `20`, or empty results.
+/// Returns [`StarError::InvalidInput`] for every item upstream rejects (a
+/// token that is not a name, an `include` without a quoted file name,
+/// unknown names, bad nuclide or rate names, a bad `extra` number, a rate
+/// item without `net`, nesting past 20 levels) and [`StarError::IoError`]
+/// when an included file cannot be opened.
 pub fn parse_star_profile_columns_with_net(
     text: &str,
     base_dir: Option<&Path>,
     net: Option<&NetGeneralInfo>,
 ) -> Result<Vec<ProfileColumnSpec>, StarError> {
+    let files = ColumnsListFiles::with_mesa_dir(
+        None,
+        base_dir,
+        "profile_columns.list",
+        DEFAULT_STAR_PROFILE_COLUMNS_TEXT,
+    );
     let mut specs = Vec::new();
-    parse_profile_columns_inner(text, base_dir, 1, net, &mut specs)?;
-    if specs.is_empty() {
-        return Err(StarError::InvalidInput(String::from(
-            "profile_columns.list produced zero active columns",
-        )));
-    }
+    add_profile_columns_text(
+        text,
+        &files,
+        1,
+        &mut RateNet::Given(net),
+        &mut specs,
+    )?;
     Ok(specs)
 }
 
-fn resolve_nuclide_token(
-    cat: &NuclideCatalog,
-    tok: &str,
-) -> Option<(usize, String)> {
-    let low = tok.to_ascii_lowercase();
-    let cid = cat.get_nuclide_index(&low)?;
-    let canon = cat.get_by_id(cid).map_or(low, |n| n.name.clone());
-    Some((cid, canon))
-}
-
-#[allow(clippy::too_many_lines)]
-fn parse_profile_columns_inner(
-    text: &str,
-    base_dir: Option<&Path>,
+/// `add_profile_columns` (`star/private/profile.f90:43-258`) for the file
+/// `filename` at nesting `level`.
+fn add_profile_columns(
+    files: &ColumnsListFiles<'_>,
     level: usize,
-    net: Option<&NetGeneralInfo>,
+    filename: &str,
+    net: &mut RateNet<'_>,
     specs: &mut Vec<ProfileColumnSpec>,
 ) -> Result<(), StarError> {
-    if level > MAX_INCLUDE_LEVEL {
+    if level > MAX_LIST_LEVEL {
         return Err(StarError::InvalidInput(format!(
-            "profile_columns.list exceeded max include depth ({MAX_INCLUDE_LEVEL})"
+            "too many levels of nesting for log column files {level} \
+             (star/private/profile.f90:66-70)"
         )));
     }
-    let cat = NuclideCatalog::builtin_ref();
-    for (idx, raw_line) in text.lines().enumerate() {
-        let line_no = idx + 1;
-        let (code, _) = strip_fortran_comment(raw_line);
-        if code.is_empty() {
-            continue;
-        }
-        if let Some(rest) = code.strip_prefix("include") {
-            if rest.is_empty()
-                || rest.starts_with(char::is_whitespace)
-                || rest.starts_with(['\'', '"'])
-            {
-                let Some(inc_target) = parse_quoted_include_arg(rest) else {
-                    return Err(StarError::InvalidInput(format!(
-                        "profile_columns.list line {line_no}: malformed include directive {code:?}"
-                    )));
-                };
-                if inc_target.trim().is_empty() {
-                    parse_profile_columns_inner(
-                        DEFAULT_STAR_PROFILE_COLUMNS_TEXT,
-                        base_dir,
-                        level + 1,
-                        net,
-                        specs,
-                    )?;
-                } else {
-                    let inc_path = match base_dir {
-                        Some(d) => d.join(inc_target.trim()),
-                        None => PathBuf::from(inc_target.trim()),
-                    };
-                    let inc_text =
-                        fs::read_to_string(&inc_path).map_err(|e| {
-                            StarError::IoError(format!(
-                            "failed to read included profile columns {}: {e}",
-                            inc_path.display()
-                        ))
-                        })?;
-                    parse_profile_columns_inner(
-                        &inc_text,
-                        inc_path.parent().or(base_dir),
-                        level + 1,
-                        net,
-                        specs,
-                    )?;
-                }
-                continue;
-            }
-        }
-
-        let mut toks = code.split_whitespace();
-        while let Some(tok) = toks.next() {
-            let low = tok.to_ascii_lowercase();
-            if let Some(kind) = RateProfileKind::from_add_keyword(&low) {
-                push_unique_prof(specs, ProfileColumnSpec::AddRates(kind));
-                continue;
-            }
-            match low.as_str() {
-                "add_abundances" => {
-                    push_unique_prof(specs, ProfileColumnSpec::AddAbundances);
-                    continue;
-                }
-                "add_log_abundances" => {
-                    push_unique_prof(
-                        specs,
-                        ProfileColumnSpec::AddLogAbundances,
-                    );
-                    continue;
-                }
-                "add_reaction_categories" => {
-                    for cid in 1..=NUM_CATEGORIES {
-                        push_unique_prof(
-                            specs,
-                            ProfileColumnSpec::CategoryEps(cid),
-                        );
-                    }
-                    continue;
-                }
-                _ => {}
-            }
-            if let Some(canon) = match_profile_scalar(tok) {
-                push_unique_prof(specs, ProfileColumnSpec::Scalar(canon));
-                continue;
-            }
-            if let Some(prop) = NuclideProfileProp::from_keyword(&low) {
-                let iso_str = toks.next().ok_or_else(|| {
-                    StarError::InvalidInput(format!(
-                        "profile_columns.list line {line_no}: missing nuclide after {tok:?}"
-                    ))
-                })?;
-                let Some((cid, canon)) = resolve_nuclide_token(cat, iso_str)
-                else {
-                    return Err(StarError::InvalidInput(format!(
-                        "profile_columns.list line {line_no}: unknown nuclide {iso_str:?} after {tok:?}"
-                    )));
-                };
-                push_unique_prof(
-                    specs,
-                    ProfileColumnSpec::NuclideProp(prop, cid, canon),
-                );
-                continue;
-            }
-            if low == "log" {
-                let iso_str = toks.next().ok_or_else(|| {
-                    StarError::InvalidInput(format!(
-                        "profile_columns.list line {line_no}: missing nuclide after 'log'"
-                    ))
-                })?;
-                let Some((cid, canon)) = resolve_nuclide_token(cat, iso_str)
-                else {
-                    return Err(StarError::InvalidInput(format!(
-                        "profile_columns.list line {line_no}: unknown nuclide {iso_str:?} after 'log'"
-                    )));
-                };
-                push_unique_prof(
-                    specs,
-                    ProfileColumnSpec::LogNuclide(cid, canon),
-                );
-                continue;
-            }
-            if let Some(kind) = RateProfileKind::from_prefix(&low) {
-                let rate_str = toks.next().ok_or_else(|| {
-                    StarError::InvalidInput(format!(
-                        "profile_columns.list line {line_no}: missing rate name after {tok:?}"
-                    ))
-                })?;
-                if let Some(g) = net {
-                    if g.reaction_index_by_name(rate_str).is_none() {
-                        return Err(StarError::InvalidInput(format!(
-                            "profile_columns.list line {line_no}: bad rate name {rate_str:?} \
-                             (star/private/profile_getval.f90:197-213)"
-                        )));
-                    }
-                }
-                push_unique_prof(
-                    specs,
-                    ProfileColumnSpec::RateProp(kind, rate_str.to_owned()),
-                );
-                continue;
-            }
-            if low == "extra" {
-                let num_str = toks.next().ok_or_else(|| {
-                    StarError::InvalidInput(format!(
-                        "profile_columns.list line {line_no}: missing index after 'extra'"
-                    ))
-                })?;
-                let num: usize = num_str.parse().map_err(|_| {
-                    StarError::InvalidInput(format!(
-                        "profile_columns.list line {line_no}: failed to find valid integer for extra: {num_str:?}"
-                    ))
-                })?;
-                if !(1..=MAX_NUM_PROFILE_EXTRAS).contains(&num) {
-                    return Err(StarError::InvalidInput(format!(
-                        "profile_columns.list line {line_no}: failed to find valid integer for extra: {num}"
-                    )));
-                }
-                push_unique_prof(specs, ProfileColumnSpec::Extra(num));
-                continue;
-            }
-            if let Some((cid, canon)) = resolve_nuclide_token(cat, tok) {
-                push_unique_prof(specs, ProfileColumnSpec::Nuclide(cid, canon));
-                continue;
-            }
-            let rc = category_id(&low);
-            if rc > 0 {
-                push_unique_prof(specs, ProfileColumnSpec::CategoryEps(rc));
-                continue;
-            }
-            return Err(StarError::InvalidInput(format!(
-                "profile_columns.list line {line_no}: unsupported or unknown profile column {tok:?}"
-            )));
-        }
-    }
-    Ok(())
+    let text = files.open(level, filename)?;
+    add_profile_columns_text(&text, files, level, net, specs)
 }
 
-/// Resolves `profile_columns_file` for `model` relative to `case_dir`
-/// (`set_profile_columns` in `star/private/profile.f90:261-294`).
+/// The token loop of `add_profile_columns`
+/// (`star/private/profile.f90:106-195`).
+fn add_profile_columns_text(
+    text: &str,
+    files: &ColumnsListFiles<'_>,
+    level: usize,
+    net: &mut RateNet<'_>,
+    specs: &mut Vec<ProfileColumnSpec>,
+) -> Result<(), StarError> {
+    let mut tz = Tokenizer::with_lengths(text, LIST_STRLEN, LIST_STRLEN);
+    loop {
+        let string = match tz.next_token() {
+            Token::Eof => return Ok(()),
+            Token::Name(s) => s,
+            other => {
+                return Err(StarError::InvalidInput(format!(
+                    "profile_columns.list: expected a name, found {other:?} \
+                     (star/private/profile.f90:114-116)"
+                )))
+            }
+        };
+        let add = match string.as_str() {
+            "include" => {
+                let Token::String(name) = tz.next_token() else {
+                    return Err(StarError::InvalidInput(String::from(
+                        "profile_columns.list: include must be followed by a \
+                         quoted file name (star/private/profile.f90:120-126)",
+                    )));
+                };
+                add_profile_columns(files, level + 1, &name, net, specs)
+                    .map_err(|e| {
+                        StarError::InvalidInput(format!(
+                            "failed for included profile columns list: {name}: {e}"
+                        ))
+                    })?;
+                continue;
+            }
+            // `star/private/profile.f90:134-174`.
+            "add_eps_neu_rates" => {
+                ProfileColumnSpec::AddRates(RateProfileKind::EpsNeu)
+            }
+            "add_eps_nuc_rates" => {
+                ProfileColumnSpec::AddRates(RateProfileKind::EpsNuc)
+            }
+            "add_screened_rates" => {
+                ProfileColumnSpec::AddRates(RateProfileKind::Screened)
+            }
+            "add_raw_rates" => {
+                ProfileColumnSpec::AddRates(RateProfileKind::Raw)
+            }
+            "add_abundances" => ProfileColumnSpec::AddAbundances,
+            "add_log_abundances" => ProfileColumnSpec::AddLogAbundances,
+            "add_reaction_categories" => {
+                for k in 1..=NUM_CATEGORIES {
+                    push_unique_prof(specs, ProfileColumnSpec::CategoryEps(k));
+                }
+                continue;
+            }
+            _ => do1_profile_spec_tokens(&mut tz, &string, net)?,
+        };
+        push_unique_prof(specs, add);
+    }
+}
+
+fn profile_registry() -> &'static ProfileColumnRegistry {
+    static REG: OnceLock<ProfileColumnRegistry> = OnceLock::new();
+    REG.get_or_init(|| {
+        profile_column_names_init()
+            .expect("embedded profile column names are valid")
+    })
+}
+
+/// The nuclide-indexed items of `do1_profile_spec`, matched with their
+/// exact case (`select case(string)`, `star/private/profile_getval.f90:95-128`).
+fn nuclide_prop_keyword(string: &str) -> Option<NuclideProfileProp> {
+    match string {
+        "xadot" => Some(NuclideProfileProp::Xadot),
+        "xaprev" => Some(NuclideProfileProp::Xaprev),
+        "ionization" => Some(NuclideProfileProp::Ionization),
+        "typical_charge" => Some(NuclideProfileProp::TypicalCharge),
+        "edv" => Some(NuclideProfileProp::Edv),
+        "extra_diffusion_factor" => {
+            Some(NuclideProfileProp::ExtraDiffusionFactor)
+        }
+        "v_rad" => Some(NuclideProfileProp::VRad),
+        "log_g_rad" => Some(NuclideProfileProp::LogGRad),
+        "log_concentration" => Some(NuclideProfileProp::LogConcentration),
+        "diffusion_dX" => Some(NuclideProfileProp::DiffusionDx),
+        "diffusion_D" => Some(NuclideProfileProp::DiffusionD),
+        _ => None,
+    }
+}
+
+/// The rate items of `do1_profile_spec` (`star/private/profile_getval.f90:134-144`).
+fn rate_keyword(string: &str) -> Option<RateProfileKind> {
+    match string {
+        "eps_neu_rate" => Some(RateProfileKind::EpsNeu),
+        "eps_nuc_rate" => Some(RateProfileKind::EpsNuc),
+        "screened_rate" => Some(RateProfileKind::Screened),
+        "raw_rate" => Some(RateProfileKind::Raw),
+        _ => None,
+    }
+}
+
+fn next_profile_name(
+    tz: &mut Tokenizer<'_>,
+    after: &str,
+) -> Result<String, StarError> {
+    match tz.next_token() {
+        Token::Name(s) => Ok(s),
+        other => Err(StarError::InvalidInput(format!(
+            "profile_columns.list: expected a name after {after:?}, found \
+             {other:?} (star/private/profile_getval.f90:148-151, 184-187)"
+        ))),
+    }
+}
+
+/// `chem_get_iso_id` with the exact case of `iso`.
+fn nuclide_exact(iso: &str) -> Result<(usize, String), StarError> {
+    let cat = NuclideCatalog::builtin_ref();
+    let cid = cat.get_nuclide_index(iso).ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "bad iso name: {iso} (star/private/profile_getval.f90:193)"
+        ))
+    })?;
+    let canon = cat
+        .get_by_id(cid)
+        .map_or_else(|| iso.to_owned(), |n| n.name.clone());
+    Ok((cid, canon))
+}
+
+/// `read(string,fmt=*) num` with `1 <= num <= max_num_profile_extras`
+/// (`star/private/profile_getval.f90:152-157`).
+fn extra_number(string: &str) -> Result<usize, StarError> {
+    string
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|&n| n > 0 && n <= MAX_NUM_PROFILE_EXTRAS as i64)
+        .map(|n| n as usize)
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "failed to find valid integer for extra: {string} \
+                 (star/private/profile_getval.f90:152-157)"
+            ))
+        })
+}
+
+/// `do1_profile_spec` (`star/private/profile_getval.f90:65-216`) for the
+/// name token `string`, reading the item's argument from `tz`.
+fn do1_profile_spec_tokens(
+    tz: &mut Tokenizer<'_>,
+    string: &str,
+    net: &mut RateNet<'_>,
+) -> Result<ProfileColumnSpec, StarError> {
+    // Profile names, case ignored (`:86-90`).
+    let reg = profile_registry();
+    let id = do_get_profile_id(reg, string);
+    if id > 0 {
+        let canon = reg.names[id - 1];
+        return match_profile_scalar(canon)
+            .map(ProfileColumnSpec::Scalar)
+            .ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "profile column {canon:?} has no evaluation in SPYRES"
+                ))
+            });
+    }
+    if let Some(prop) = nuclide_prop_keyword(string) {
+        let iso = next_profile_name(tz, string)?;
+        let (cid, canon) = nuclide_exact(&iso)?;
+        return Ok(ProfileColumnSpec::NuclideProp(prop, cid, canon));
+    }
+    if string == "log" {
+        let iso = next_profile_name(tz, string)?;
+        let (cid, canon) = nuclide_exact(&iso)?;
+        return Ok(ProfileColumnSpec::LogNuclide(cid, canon));
+    }
+    if let Some(kind) = rate_keyword(string) {
+        // `do1_rate` (`:197-213`).
+        let rate = next_profile_name(tz, string)?;
+        let g = net.get()?;
+        if g.reaction_index_by_name(&rate).is_none() {
+            return Err(StarError::InvalidInput(format!(
+                "bad rate name: {rate} (star/private/profile_getval.f90:203-211; \
+                 a name that is no reaction reads net_reaction(0), #169)"
+            )));
+        }
+        return Ok(ProfileColumnSpec::RateProp(kind, rate));
+    }
+    if string == "extra" {
+        let num = next_profile_name(tz, string)?;
+        return Ok(ProfileColumnSpec::Extra(extra_number(&num)?));
+    }
+    // `case default` (`:159-175`): a nuclide, then a reaction category, with
+    // their exact case.
+    let cat = NuclideCatalog::builtin_ref();
+    if let Some(cid) = cat.get_nuclide_index(string) {
+        let canon = cat
+            .get_by_id(cid)
+            .map_or_else(|| string.to_owned(), |n| n.name.clone());
+        return Ok(ProfileColumnSpec::Nuclide(cid, canon));
+    }
+    let rc = category_id(string);
+    if rc > 0 {
+        return Ok(ProfileColumnSpec::CategoryEps(rc));
+    }
+    Err(StarError::InvalidInput(format!(
+        "failed to recognize item for profile columns: {string} \
+         (star/private/profile_getval.f90:170-175)"
+    )))
+}
+
+/// `do1_profile_spec` on the tokens of `text` (`get_profile_id`,
+/// `star/private/profile_getval.f90:219-246`): `None` when the first token
+/// is not a name, otherwise the item and the number of tokens it used.
+pub(crate) fn do1_profile_spec_text(
+    text: &str,
+    net: &NetGeneralInfo,
+) -> Option<Result<(ProfileColumnSpec, usize), StarError>> {
+    let mut tz = Tokenizer::with_lengths(text, LIST_STRLEN, LIST_STRLEN);
+    let Token::Name(first) = tz.next_token() else {
+        return None;
+    };
+    let spec = do1_profile_spec_tokens(
+        &mut tz,
+        &first,
+        &mut RateNet::Given(Some(net)),
+    );
+    Some(spec.map(|s| {
+        let used = match s {
+            ProfileColumnSpec::Scalar(_)
+            | ProfileColumnSpec::Nuclide(..)
+            | ProfileColumnSpec::CategoryEps(_) => 1,
+            _ => 2,
+        };
+        (s, used)
+    }))
+}
+
+/// Resolves `profile_columns_file` for `model` in the run directory
+/// `case_dir` (`set_profile_columns` in `star/private/profile.f90:261-294`,
+/// called with `s% job% profile_columns_file` at
+/// `star/job/run_star_support.f90:1935`).
+///
+/// # Errors
+/// As [`parse_star_profile_columns_with_net`], with rate names checked
+/// against the model's net.
 pub fn resolve_star_profile_columns(
     model: &StarModel,
     case_dir: Option<&Path>,
 ) -> Result<Vec<ProfileColumnSpec>, StarError> {
-    let requested = model.job.profile_columns_file.trim();
-    if !requested.is_empty() {
-        let p = match case_dir {
-            Some(d) => d.join(requested),
-            None => PathBuf::from(requested),
-        };
-        let text = fs::read_to_string(&p).map_err(|e| {
-            StarError::IoError(format!(
-                "failed to open profile_columns_file {}: {e}",
-                p.display()
-            ))
-        })?;
-        return parse_star_profile_columns(&text, p.parent().or(case_dir));
-    }
-    if let Some(d) = case_dir {
-        let local = d.join("profile_columns.list");
-        if local.is_file() {
-            let text = fs::read_to_string(&local).map_err(|e| {
-                StarError::IoError(format!(
-                    "failed to open {}: {e}",
-                    local.display()
-                ))
-            })?;
-            return parse_star_profile_columns(&text, Some(d));
-        }
-    }
-    if let Some(mesa_dir) = crate::controls::star_job::resolve_star_mesa_dir(
-        &model.job.mesa_dir,
+    let files = ColumnsListFiles::new(
+        model,
         case_dir,
-    ) {
-        let default_list = mesa_dir
-            .join("star")
-            .join("defaults")
-            .join("profile_columns.list");
-        let text = fs::read_to_string(&default_list).map_err(|e| {
-            StarError::IoError(format!(
-                "failed to open profile_columns.list {}: {e}",
-                default_list.display()
-            ))
-        })?;
-        return parse_star_profile_columns(&text, default_list.parent());
-    }
-    parse_star_profile_columns(DEFAULT_STAR_PROFILE_COLUMNS_TEXT, case_dir)
+        "profile_columns.list",
+        DEFAULT_STAR_PROFILE_COLUMNS_TEXT,
+    );
+    let mut specs = Vec::new();
+    add_profile_columns(
+        &files,
+        1,
+        &model.job.profile_columns_file,
+        &mut RateNet::Model(model, None),
+        &mut specs,
+    )?;
+    Ok(specs)
 }
 
 /// Returns the default 12 [`ProfileColumnSpec`] items of MESA `26.4.1`.

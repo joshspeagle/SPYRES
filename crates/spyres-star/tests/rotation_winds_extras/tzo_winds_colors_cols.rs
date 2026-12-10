@@ -216,12 +216,16 @@ fn test_colors_history_directives_match_mesa_26_4_1_semantics_and_tzo_list() {
         .expect("baseline column");
     let with_directives = parse_star_history_columns(
         "model_number\nadd_bc\nadd_abs_mag\nadd_lum_band\n\
-         add_log_lum_band\nADD_ABS_MAG\n",
+         add_log_lum_band\n",
         None,
         &model,
     )
     .expect("colors add_* directives must parse cleanly as no-ops");
     assert_eq!(with_directives, baseline);
+    // The directives are matched with their exact case
+    // (`star/private/history_specs.f90:237-271`), so `ADD_ABS_MAG` is a bad
+    // history list name.
+    assert!(parse_star_history_columns("ADD_ABS_MAG\n", None, &model).is_err());
 
     // 2. Single-column legacy color lookups fail loudly (`get_bc_id_by_name = -1`).
     for bad in [

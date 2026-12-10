@@ -209,6 +209,17 @@ impl StarLogsWriter {
             write_profiles_override,
         };
         if model.job.profile_starting_model && write_profs {
+            // `save_profile` at the start of the run goes through
+            // `do_save_profiles`, which zeroes `v`, `u` and `omega` when
+            // their flags are off (`star/job/run_star_support.f90:482-487`,
+            // `star/private/profile.f90:960-962`). This constructor only
+            // reads the model, so the profile is written from a zeroed
+            // copy and the model itself keeps its arrays until the next
+            // profile save zeroes them (not verified against MESA for
+            // history columns that read `v`, `u` or `omega` in between).
+            let mut zeroed = model.clone();
+            zero_unused_velocity_and_omega(&mut zeroed);
+            let model = &zeroed;
             let (extra_hdr, extra_cols) = fetch_starting_profile_extras(model)?;
             let ctx = StepReportContext::compute_checked(model)?;
             out.profiles_index.save_profile_with_ctx_and_extras(

@@ -389,7 +389,9 @@ fn eval_scalar_column(
         "total_step_retries" => MesaCellValue::Int(rc.total_step_retries),
         "total_step_redos" => MesaCellValue::Int(rc.total_step_redos),
         "total_steps_taken" => MesaCellValue::Int(
-            rc.total_step_attempts - rc.total_step_retries - rc.total_step_redos,
+            rc.total_step_attempts
+                - rc.total_step_retries
+                - rc.total_step_redos,
         ),
         "total_steps_finished" => MesaCellValue::Int(rc.total_steps_finished),
         "total_relax_step_attempts" => {
@@ -410,9 +412,7 @@ fn eval_scalar_column(
             MesaCellValue::Int(rc.total_relax_steps_finished)
         }
         // `star/private/history.f90:2288-2289`.
-        "tau_QHSE_yrs" => {
-            MesaCellValue::Float(rc.max_qhse_time_scale / SECYER)
-        }
+        "tau_QHSE_yrs" => MesaCellValue::Float(rc.max_qhse_time_scale / SECYER),
         // `star/private/history.f90:2741-2742`.
         "elapsed_time" => MesaCellValue::Float(rc.total_elapsed_time),
         // `star/private/history.f90:2817-2831`.
@@ -436,8 +436,14 @@ fn eval_scalar_column(
             if k == nz as i64 {
                 MesaCellValue::Float(0.0)
             } else {
-                // `sum(dq(1:k-1))`: empty for `k <= 1`.
-                let n = usize::try_from(k - 1).unwrap_or(0).min(nz);
+                // `sum(dq(1:k-1))`: empty for `k <= 1`; past `nz` upstream
+                // reads `dq` out of bounds (#169).
+                let n = usize::try_from(k - 1).unwrap_or(0);
+                if n > nz {
+                    return Err(StarError::InvalidInput(format!(
+                        "logxq_for_test_CpT_absMdot_div_L: upstream sums dq(1:{n}) past nz={nz} (star/private/history.f90:2830)"
+                    )));
+                }
                 let mut sum = 0.0_f64;
                 for &dq in &model.dq[..n] {
                     sum += dq;
@@ -2304,8 +2310,7 @@ pub fn get_iso_val(model: &StarModel, s: &str) -> Result<f64, StarError> {
     if split <= 1 || split >= n {
         return Err(bad());
     }
-    let (_, slot) =
-        resolve_iso_slot(model, &t[split..]).map_err(|_| bad())?;
+    let (_, slot) = resolve_iso_slot(model, &t[split..]).map_err(|_| bad())?;
     Ok(match &t[..split - 1] {
         "center" => center_avg_x_slot(model, slot)?,
         "surface" => surface_avg_x_slot(model, slot),

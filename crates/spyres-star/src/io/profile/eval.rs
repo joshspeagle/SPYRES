@@ -2219,11 +2219,17 @@ pub(crate) fn eval_profile_scalar_with_extras(
         } else {
             0.0
         }),
+        // `star/private/profile_getval.f90:1867-1882`. With RSP the column
+        // is `s% RSP_w(k)`. SPYRES keeps `w` only in the solver work array
+        // and holds `RSP_Et = w*w` beside it (`rsp/hyd.rs`
+        // `apply_corrections`, `star/private/rsp_step.f90:1045-1052`;
+        // `hydro_vars.f90:739` sets `RSP_w = sqrt(RSP_Et)`). Since `w >= 0`
+        // and `sqrt(w*w)` rounds back to `w` exactly in binary64, `sqrt` of
+        // the stored `RSP_Et` is `RSP_w` bit for bit.
         "w" => MesaCellValue::Float(if model.controls.rsp2_flag {
             get_w(model, k)
         } else if model.controls.rsp_flag {
-            let et = model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0);
-            f_max_mesa(0.0, et).sqrt()
+            model.aux.rsp.et_rsp[k].sqrt()
         } else {
             model.mlt_vc[k] / SQRT_2_DIV_3
         }),
@@ -2231,8 +2237,7 @@ pub(crate) fn eval_profile_scalar_with_extras(
             MesaCellValue::Float(safe_log10(if model.controls.rsp2_flag {
                 get_w(model, k)
             } else if model.controls.rsp_flag {
-                let et = model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0);
-                f_max_mesa(0.0, et).sqrt()
+                model.aux.rsp.et_rsp[k].sqrt()
             } else {
                 model.mlt_vc[k] / SQRT_2_DIV_3
             }))

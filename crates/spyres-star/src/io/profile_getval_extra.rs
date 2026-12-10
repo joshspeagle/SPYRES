@@ -23,7 +23,7 @@
 //! - [`do_get_num_standard_profile_columns`] (`profile.f90:297-321`)
 //! - [`do_get_data_for_profile_columns`] (`profile.f90:324-336`)
 
-use spyres_chem::{category_id, category_name, NuclideCatalog, NUM_CATEGORIES};
+use spyres_chem::{category_name, NuclideCatalog, NUM_CATEGORIES};
 use spyres_const::{CLIGHT, CRAD, FOUR_PI, LN10, ONE_THIRD, PI};
 use spyres_ionization::eval_typical_charge;
 use spyres_net::types::NetGeneralInfo;
@@ -31,8 +31,8 @@ use spyres_net::types::NetGeneralInfo;
 use crate::controls::StarError;
 use crate::io::history::MesaCellValue;
 use crate::io::profile::columns::{
-    match_profile_scalar, NuclideProfileProp, ProfileColumnSpec,
-    RateProfileKind, MAX_NUM_PROFILE_EXTRAS,
+    do1_profile_spec_text, NuclideProfileProp, ProfileColumnSpec,
+    RateProfileKind,
 };
 use crate::io::profile::eval::{
     eval_profile_scalar_with_extras, ProfileEvalExtras, ProfilePrefixCache,
@@ -1101,120 +1101,98 @@ pub fn get_log_concentration(
     safe_log10(c)
 }
 
-/// Parses a single `profile_columns` token sequence (`do1_profile_spec` in
-/// `star/private/profile_getval.f90:65-216`) into upstream integer spec IDs.
+/// Upstream integer code of a [`ProfileColumnSpec`] returned by
+/// `do1_profile_spec` (`star/private/profile_getval.f90:40-62`).
+fn profile_spec_code(
+    spec: &ProfileColumnSpec,
+    net: &NetGeneralInfo,
+) -> Result<usize, StarError> {
+    Ok(match spec {
+        ProfileColumnSpec::Scalar(name) => {
+            do_get_profile_id(&profile_column_names_init()?, name)
+        }
+        ProfileColumnSpec::AddAbundances => ADD_ABUNDANCES,
+        ProfileColumnSpec::AddLogAbundances => ADD_LOG_ABUNDANCES,
+        ProfileColumnSpec::Nuclide(cid, _) => ABUNDANCE_OFFSET + cid,
+        ProfileColumnSpec::LogNuclide(cid, _) => LOG_ABUNDANCE_OFFSET + cid,
+        ProfileColumnSpec::CategoryEps(c) => CATEGORY_OFFSET + c,
+        ProfileColumnSpec::NuclideProp(prop, cid, _) => {
+            let offset = match prop {
+                NuclideProfileProp::Xadot => XADOT_OFFSET,
+                NuclideProfileProp::Xaprev => XAPREV_OFFSET,
+                NuclideProfileProp::Ionization => IONIZATION_OFFSET,
+                NuclideProfileProp::TypicalCharge => TYPICAL_CHARGE_OFFSET,
+                NuclideProfileProp::Edv => EDV_OFFSET,
+                NuclideProfileProp::ExtraDiffusionFactor => {
+                    EXTRA_DIFFUSION_FACTOR_OFFSET
+                }
+                NuclideProfileProp::VRad => V_RAD_OFFSET,
+                NuclideProfileProp::LogGRad => LOG_G_RAD_OFFSET,
+                NuclideProfileProp::LogConcentration => {
+                    LOG_CONCENTRATION_OFFSET
+                }
+                NuclideProfileProp::DiffusionDx => DIFFUSION_DX_OFFSET,
+                NuclideProfileProp::DiffusionD => DIFFUSION_D_OFFSET,
+            };
+            offset + cid
+        }
+        ProfileColumnSpec::RateProp(kind, rate) => {
+            do1_rate(net, rate_offset(*kind), rate)?
+        }
+        ProfileColumnSpec::AddRates(kind) => rate_offset(*kind),
+        ProfileColumnSpec::Extra(n) => EXTRA_OFFSET + n,
+    })
+}
+
+const fn rate_offset(kind: RateProfileKind) -> usize {
+    match kind {
+        RateProfileKind::Raw => RAW_RATE_OFFSET,
+        RateProfileKind::Screened => SCREENED_RATE_OFFSET,
+        RateProfileKind::EpsNuc => EPS_NUC_RATE_OFFSET,
+        RateProfileKind::EpsNeu => EPS_NEU_RATE_OFFSET,
+    }
+}
+
+/// `do1_profile_spec` (`star/private/profile_getval.f90:65-216`) on the
+/// tokens `toks` (joined with blanks and read with upstream's `token`):
+/// the upstream integer spec and the number of tokens used.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] on unknown tokens or missing/bad suffix
-/// arguments (`nuclide`, `rate`, `extra`).
+/// Returns [`StarError::InvalidInput`] when the first token is not a name
+/// and for every item upstream rejects (unknown names, bad nuclide or rate
+/// names, a bad `extra` number).
 pub fn do1_profile_spec(
     toks: &[&str],
     net: &NetGeneralInfo,
 ) -> Result<(usize, usize), StarError> {
-    let first = toks.first().copied().unwrap_or("");
-    if first.is_empty() {
-        return Err(StarError::InvalidInput(String::from(
-            "do1_profile_spec: empty token stream (star/private/profile_getval.f90:65-216)",
+    let text = toks.join(" ");
+    let Some(res) = do1_profile_spec_text(&text, net) else {
+        return Err(StarError::InvalidInput(format!(
+            "do1_profile_spec: {text:?} does not start with a name \
+             (star/private/profile_getval.f90:232-235)"
         )));
-    }
-    let canon = match_profile_scalar(first).unwrap_or(first);
-    let reg = profile_column_names_init()?;
-    let id = do_get_profile_id(&reg, canon);
-    if id > 0 {
-        return Ok((id, 1));
-    }
-
-    let low = first.to_ascii_lowercase();
-    let cat = NuclideCatalog::builtin_ref();
-    let nuclide_offset = match low.as_str() {
-        "xadot" => Some(XADOT_OFFSET),
-        "xaprev" => Some(XAPREV_OFFSET),
-        "ionization" => Some(IONIZATION_OFFSET),
-        "typical_charge" => Some(TYPICAL_CHARGE_OFFSET),
-        "edv" => Some(EDV_OFFSET),
-        "extra_diffusion_factor" => Some(EXTRA_DIFFUSION_FACTOR_OFFSET),
-        "v_rad" => Some(V_RAD_OFFSET),
-        "log_g_rad" => Some(LOG_G_RAD_OFFSET),
-        "log_concentration" => Some(LOG_CONCENTRATION_OFFSET),
-        "diffusion_dx" => Some(DIFFUSION_DX_OFFSET),
-        "diffusion_d" => Some(DIFFUSION_D_OFFSET),
-        "log" => Some(LOG_ABUNDANCE_OFFSET),
-        _ => None,
     };
-    if let Some(offset) = nuclide_offset {
-        let iso = toks.get(1).copied().ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "do1_profile_spec: missing iso token after {first:?} \
-                 (star/private/profile_getval.f90:181-195)"
-            ))
-        })?;
-        let cid = cat.get_nuclide_index(iso).ok_or_else(|| {
-            StarError::InvalidInput(format!("bad iso name: {iso}"))
-        })?;
-        return Ok((offset + cid, 2));
-    }
-
-    if let Some(kind) = RateProfileKind::from_prefix(&low) {
-        let rate = toks.get(1).copied().ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "do1_profile_spec: missing rate token after {first:?} \
-                 (star/private/profile_getval.f90:197-213)"
-            ))
-        })?;
-        let offset = match kind {
-            RateProfileKind::Raw => RAW_RATE_OFFSET,
-            RateProfileKind::Screened => SCREENED_RATE_OFFSET,
-            RateProfileKind::EpsNuc => EPS_NUC_RATE_OFFSET,
-            RateProfileKind::EpsNeu => EPS_NEU_RATE_OFFSET,
-        };
-        let spec = do1_rate(net, offset, rate)?;
-        return Ok((spec, 2));
-    }
-
-    if low == "extra" {
-        let num_str = toks.get(1).copied().ok_or_else(|| {
-            StarError::InvalidInput(String::from(
-                "do1_profile_spec: missing extra index (star/private/profile_getval.f90:146-157)",
-            ))
-        })?;
-        let num: usize = num_str.parse().map_err(|_| {
-            StarError::InvalidInput(format!(
-                "failed to find valid integer for extra: {num_str}"
-            ))
-        })?;
-        if num == 0 || num > MAX_NUM_PROFILE_EXTRAS {
-            return Err(StarError::InvalidInput(format!(
-                "failed to find valid integer for extra: {num}"
-            )));
-        }
-        return Ok((EXTRA_OFFSET + num, 2));
-    }
-
-    if let Some(cid) = cat.get_nuclide_index(&low) {
-        return Ok((ABUNDANCE_OFFSET + cid, 1));
-    }
-    let rc = category_id(&low);
-    if rc > 0 {
-        return Ok((CATEGORY_OFFSET + rc, 1));
-    }
-
-    Err(StarError::InvalidInput(format!(
-        "failed to recognize item for profile columns: {first}"
-    )))
+    let (spec, used) = res?;
+    Ok((profile_spec_code(&spec, net)?, used))
 }
 
-/// Resolves a profile column string to its encoded upstream integer spec ID,
-/// checking standard profile columns, prefixes, nuclides, categories, and
-/// `extra_profile_col_names` (`get_profile_id` in `star/private/profile_getval.f90:219-246`).
+/// Resolves a profile column name to its upstream integer spec, checking
+/// `do1_profile_spec` and then `extra_profile_col_names`
+/// (`get_profile_id` in `star/private/profile_getval.f90:219-246`). `name`
+/// is read with upstream's `token`, so it may hold an item and its argument
+/// (`"xadot h1"`).
 #[must_use]
 pub fn get_profile_id(
     name: &str,
     net: &NetGeneralInfo,
     extra_col_names: &[&str],
 ) -> Option<usize> {
-    let toks: Vec<&str> = name.split_whitespace().collect();
-    if let Ok((spec, _)) = do1_profile_spec(&toks, net) {
-        return Some(spec);
+    // `t /= name_token` gives `spec = -1` (`:232-235`).
+    let res = do1_profile_spec_text(name, net)?;
+    if let Ok((spec, _)) = res {
+        if let Ok(code) = profile_spec_code(&spec, net) {
+            return Some(code);
+        }
     }
     extra_col_names
         .iter()

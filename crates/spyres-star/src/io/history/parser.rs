@@ -2,24 +2,24 @@
 //! Recursive `history_columns.list` parser and `&colors` context loader
 //! (`add_history_columns` in `star/private/history_specs.f90:72-711`).
 
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 use spyres_chem::{category_id, NuclideCatalog};
 use spyres_colors::{ColorsContext, ColorsError, ColorsLoadConfig};
-use spyres_schema::strip_fortran_comment;
+use spyres_utils::{Token, Tokenizer};
 
 use super::specs::{
     HistoryColumnSpec, HistoryIsoQuery, DEFAULT_STAR_HISTORY_COLUMNS_TEXT,
     SUPPORTED_SCALAR_COLUMNS,
 };
 use crate::controls::StarError;
-use crate::io::report::parse_quoted_include_arg;
+use crate::io::columns_list::{ColumnsListFiles, LIST_STRLEN, MAX_LIST_LEVEL};
+use crate::io::star_history_def::{
+    do_get_history_id, history_column_names_init, HistoryColumnRegistry,
+};
 use crate::state::model::StarModel;
 use crate::state::zone_rates::ZoneRateKind;
-
-const MAX_INCLUDE_LEVEL: usize = 20;
 
 fn match_scalar_column(tok: &str) -> Option<&'static str> {
     SUPPORTED_SCALAR_COLUMNS
@@ -37,26 +37,22 @@ fn push_unique_spec(
     }
 }
 
-fn parse_quoted_token(raw: &str) -> Option<&str> {
-    parse_quoted_include_arg(raw)
-}
-
+/// `do1_nuclide` (`star/private/history_specs.f90:644-657`): `iso` is
+/// looked up with its exact case (`chem_get_iso_id`).
 fn insert_nuclide_spec(
     specs: &mut Vec<HistoryColumnSpec>,
     q: HistoryIsoQuery,
-    iso_raw: &str,
-    line_no: usize,
+    iso: &str,
 ) -> Result<(), StarError> {
     let cat = NuclideCatalog::builtin_ref();
-    let trimmed = iso_raw.trim();
-    let Some(cid) = cat.get_nuclide_index(trimmed) else {
+    let Some(cid) = cat.get_nuclide_index(iso) else {
         return Err(StarError::InvalidInput(format!(
-            "history_columns.list line {line_no}: unknown nuclide {trimmed:?}"
+            "bad iso name: {iso} (star/private/history_specs.f90:655)"
         )));
     };
     let canon = cat
         .get_by_id(cid)
-        .map_or_else(|| trimmed.to_ascii_lowercase(), |n| n.name.clone());
+        .map_or_else(|| iso.to_owned(), |n| n.name.clone());
     push_unique_spec(specs, HistoryColumnSpec::Nuclide(q, cid, canon));
     Ok(())
 }
@@ -75,23 +71,6 @@ fn insert_all_active_abundances(
     }
 }
 
-fn parse_iso_prefix_query(prefix: &str) -> Option<HistoryIsoQuery> {
-    match prefix.to_ascii_lowercase().as_str() {
-        "center" => Some(HistoryIsoQuery::Center),
-        "surface" => Some(HistoryIsoQuery::Surface),
-        "average" => Some(HistoryIsoQuery::Average),
-        "total_mass" => Some(HistoryIsoQuery::TotalMass),
-        "log_center" => Some(HistoryIsoQuery::LogCenter),
-        "log_surface" => Some(HistoryIsoQuery::LogSurface),
-        "log_average" => Some(HistoryIsoQuery::LogAverage),
-        "log_total_mass" => Some(HistoryIsoQuery::LogTotalMass),
-        "max_eps_nuc_log_xa" => Some(HistoryIsoQuery::MaxEpsNucLog),
-        "cz_top_log_xa" => Some(HistoryIsoQuery::CzTopLog),
-        "cz_log_xa" => Some(HistoryIsoQuery::CzLog),
-        _ => None,
-    }
-}
-
 /// `add_raw_rates`, `add_screened_rates`, `add_eps_nuc_rates` and
 /// `add_eps_neu_rates` (`star/private/history_specs.f90:273-307`).
 fn rate_add_directive(low: &str) -> Option<ZoneRateKind> {
@@ -102,35 +81,6 @@ fn rate_add_directive(low: &str) -> Option<ZoneRateKind> {
         "add_eps_neu_rates" => Some(ZoneRateKind::EpsNeu),
         _ => None,
     }
-}
-
-/// The single-rate column names of `do1_history_spec`
-/// (`star/private/history_specs.f90:545-556`).
-fn rate_prefix(low: &str) -> Option<(ZoneRateKind, &'static str)> {
-    match low {
-        "raw_rate" => Some((ZoneRateKind::Raw, "raw_rate")),
-        "screened_rate" => Some((ZoneRateKind::Screened, "screened_rate")),
-        "eps_nuc_rate" => Some((ZoneRateKind::EpsNuc, "eps_nuc_rate")),
-        "eps_neu_rate" => Some((ZoneRateKind::EpsNeu, "eps_neu_rate")),
-        _ => None,
-    }
-}
-
-/// `do1` for a `<rate prefix>_<...>` name
-/// (`star/private/history_specs.f90:613-638`): the last `_` of the name is
-/// blanked and `do1_rate` reads the next name token after the prefix.
-fn underscore_rate_column(tok: &str) -> Option<(ZoneRateKind, String)> {
-    let low = tok.to_ascii_lowercase();
-    ["raw_rate", "screened_rate", "eps_nuc_rate", "eps_neu_rate"]
-        .iter()
-        .find_map(|p| {
-            low.strip_prefix(p)?.strip_prefix('_')?;
-            let mut buf = tok[p.len()..].to_owned();
-            let last = buf.rfind('_')?;
-            buf.replace_range(last..=last, " ");
-            let rxn = buf.split_whitespace().next()?.to_owned();
-            Some((rate_prefix(p)?.0, rxn))
-        })
 }
 
 /// `do_rate` (`star/private/history_specs.f90:471-488`): every reaction of
@@ -163,12 +113,11 @@ fn insert_one_rate(
     kind: ZoneRateKind,
     rxn: &str,
     model: &StarModel,
-    line_no: usize,
 ) -> Result<(), StarError> {
     let g = crate::micro::micro::resolve_model_net(model)?;
     let Some(i) = g.reaction_index_by_name(rxn) else {
         return Err(StarError::InvalidInput(format!(
-            "history_columns.list line {line_no}: bad reaction name {rxn:?} \
+            "bad reaction name: {rxn} \
              (star/private/history_specs.f90:699-707; #169)"
         )));
     };
@@ -177,326 +126,331 @@ fn insert_one_rate(
     Ok(())
 }
 
-
-/// Parses `history_columns.list` text recursively (supporting `include '...'`
-/// and `include ''`) into deduplicated [`HistoryColumnSpec`] entries
-/// (`add_history_columns` in `star/private/history_specs.f90:72-711`).
+/// Parses the text of a level-1 `history_columns.list` (supporting
+/// `include '...'` and `include ''`) into deduplicated [`HistoryColumnSpec`]
+/// entries (`add_history_columns` in
+/// `star/private/history_specs.f90:72-497`). `base_dir` is the run
+/// directory: included files are opened relative to it, as upstream opens
+/// them relative to its working directory.
+///
+/// An empty list is not an error here: upstream stops at the first history
+/// row instead (`star/private/history.f90:121-126`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] on unknown/unported column names, bad
-/// region counts, or excessive include nesting, and [`StarError::IoError`] if an
+/// Returns [`StarError::InvalidInput`] for every item upstream rejects
+/// (unknown names, bad nuclide, category, reaction or filter names, bad
+/// region counts, a token that is not a name, an `include` without a quoted
+/// file name, nesting past 20 levels), and [`StarError::IoError`] when an
 /// included file cannot be opened.
 pub fn parse_star_history_columns(
     text: &str,
     base_dir: Option<&Path>,
     model: &StarModel,
 ) -> Result<Vec<HistoryColumnSpec>, StarError> {
+    let files = ColumnsListFiles::new(
+        model,
+        base_dir,
+        "history_columns.list",
+        DEFAULT_STAR_HISTORY_COLUMNS_TEXT,
+    );
     let mut specs = Vec::new();
-    parse_history_columns_inner(text, base_dir, model, 1, &mut specs)?;
-    if specs.is_empty() {
-        return Err(StarError::InvalidInput(String::from(
-            "history_columns.list produced zero active columns",
-        )));
-    }
+    add_history_columns_text(text, &files, model, 1, &mut specs)?;
     Ok(specs)
 }
 
-fn parse_history_columns_inner(
+fn history_registry() -> &'static HistoryColumnRegistry {
+    static REG: OnceLock<HistoryColumnRegistry> = OnceLock::new();
+    REG.get_or_init(|| {
+        history_column_names_init()
+            .expect("embedded history column names are valid")
+    })
+}
+
+/// `add_history_columns` (`star/private/history_specs.f90:72-497`) for the
+/// file `filename` at nesting `level`.
+fn add_history_columns(
+    files: &ColumnsListFiles<'_>,
+    model: &StarModel,
+    level: usize,
+    filename: &str,
+    specs: &mut Vec<HistoryColumnSpec>,
+) -> Result<(), StarError> {
+    if level > MAX_LIST_LEVEL {
+        return Err(StarError::InvalidInput(format!(
+            "too many levels of nesting for log column files {level} \
+             (star/private/history_specs.f90:97-101)"
+        )));
+    }
+    let text = files.open(level, filename)?;
+    add_history_columns_text(&text, files, model, level, specs)
+}
+
+/// The token loop of `add_history_columns`
+/// (`star/private/history_specs.f90:136-394`).
+#[allow(clippy::too_many_lines)]
+fn add_history_columns_text(
     text: &str,
-    base_dir: Option<&Path>,
+    files: &ColumnsListFiles<'_>,
     model: &StarModel,
     level: usize,
     specs: &mut Vec<HistoryColumnSpec>,
 ) -> Result<(), StarError> {
-    if level > MAX_INCLUDE_LEVEL {
-        return Err(StarError::InvalidInput(format!(
-            "history_columns.list exceeded max include depth ({MAX_INCLUDE_LEVEL})"
-        )));
-    }
-    for (idx, raw_line) in text.lines().enumerate() {
-        let line_no = idx + 1;
-        let (code, _) = strip_fortran_comment(raw_line);
-        if code.is_empty() {
-            continue;
-        }
-        if let Some(rest) = code.strip_prefix("include") {
-            if rest.is_empty()
-                || rest.starts_with(char::is_whitespace)
-                || rest.starts_with(['\'', '"'])
-            {
-                let Some(inc_target) = parse_quoted_token(rest) else {
-                    return Err(StarError::InvalidInput(format!(
-                        "history_columns.list line {line_no}: malformed include directive {code:?}"
+    let mut tz = Tokenizer::with_lengths(text, LIST_STRLEN, LIST_STRLEN);
+    loop {
+        let string = match tz.next_token() {
+            Token::Eof => return Ok(()),
+            Token::Name(s) => s,
+            other => {
+                return Err(StarError::InvalidInput(format!(
+                    "history_columns.list: expected a name, found {other:?} \
+                     (star/private/history_specs.f90:139-142)"
+                )))
+            }
+        };
+        let abundances = match string.as_str() {
+            // `star/private/history_specs.f90:144-155`.
+            "include" => {
+                let Token::String(name) = tz.next_token() else {
+                    return Err(StarError::InvalidInput(String::from(
+                        "history_columns.list: include must be followed by a \
+                         quoted file name (star/private/history_specs.f90:145-148)",
                     )));
                 };
-                if inc_target.trim().is_empty() {
-                    parse_history_columns_inner(
-                        DEFAULT_STAR_HISTORY_COLUMNS_TEXT,
-                        base_dir,
-                        model,
-                        level + 1,
-                        specs,
-                    )?;
-                } else {
-                    let inc_path = match base_dir {
-                        Some(d) => d.join(inc_target.trim()),
-                        None => PathBuf::from(inc_target.trim()),
-                    };
-                    let inc_text =
-                        fs::read_to_string(&inc_path).map_err(|e| {
-                            StarError::IoError(format!(
-                            "failed to read included history columns {}: {e}",
-                            inc_path.display()
+                add_history_columns(files, model, level + 1, &name, specs)
+                    .map_err(|e| {
+                        StarError::InvalidInput(format!(
+                            "failed for included log columns list {name}: {e}"
                         ))
-                        })?;
-                    parse_history_columns_inner(
-                        &inc_text,
-                        inc_path.parent().or(base_dir),
-                        model,
-                        level + 1,
-                        specs,
-                    )?;
-                }
+                    })?;
                 continue;
             }
+            // `star/private/history_specs.f90:157-235`.
+            "add_center_abundances" => Some(HistoryIsoQuery::Center),
+            "add_surface_abundances" => Some(HistoryIsoQuery::Surface),
+            "add_average_abundances" => Some(HistoryIsoQuery::Average),
+            "add_log_center_abundances" => Some(HistoryIsoQuery::LogCenter),
+            "add_log_surface_abundances" => Some(HistoryIsoQuery::LogSurface),
+            "add_log_average_abundances" => Some(HistoryIsoQuery::LogAverage),
+            "add_total_mass" => Some(HistoryIsoQuery::TotalMass),
+            "add_log_total_mass" => Some(HistoryIsoQuery::LogTotalMass),
+            // MESA 26.4.1 `do_colors` has its loop commented out
+            // (`star/private/history_specs.f90:237-271, 456-469`), so these
+            // directives add no columns.
+            "add_bc" | "add_abs_mag" | "add_lum_band" | "add_log_lum_band" => {
+                continue;
+            }
+            _ => None,
+        };
+        if let Some(q) = abundances {
+            insert_all_active_abundances(specs, q, model);
+            continue;
         }
-
-        let parts: Vec<&str> = code.split_whitespace().collect();
-        if parts.len() == 1 {
-            let tok = parts[0];
-            let low = tok.to_ascii_lowercase();
-            match low.as_str() {
-                "add_center_abundances" => {
-                    insert_all_active_abundances(
-                        specs,
-                        HistoryIsoQuery::Center,
-                        model,
-                    );
-                    continue;
-                }
-                "add_surface_abundances" => {
-                    insert_all_active_abundances(
-                        specs,
-                        HistoryIsoQuery::Surface,
-                        model,
-                    );
-                    continue;
-                }
-                "add_average_abundances" => {
-                    insert_all_active_abundances(
-                        specs,
-                        HistoryIsoQuery::Average,
-                        model,
-                    );
-                    continue;
-                }
-                "add_total_mass" => {
-                    insert_all_active_abundances(
-                        specs,
-                        HistoryIsoQuery::TotalMass,
-                        model,
-                    );
-                    continue;
-                }
-                "add_log_center_abundances" => {
-                    insert_all_active_abundances(
-                        specs,
-                        HistoryIsoQuery::LogCenter,
-                        model,
-                    );
-                    continue;
-                }
-                "add_log_surface_abundances" => {
-                    insert_all_active_abundances(
-                        specs,
-                        HistoryIsoQuery::LogSurface,
-                        model,
-                    );
-                    continue;
-                }
-                "add_log_average_abundances" => {
-                    insert_all_active_abundances(
-                        specs,
-                        HistoryIsoQuery::LogAverage,
-                        model,
-                    );
-                    continue;
-                }
-                "add_log_total_mass" => {
-                    insert_all_active_abundances(
-                        specs,
-                        HistoryIsoQuery::LogTotalMass,
-                        model,
-                    );
-                    continue;
-                }
-                // MESA 26.4.1 `do_colors`
-                // (`star/private/history_specs.f90:237-271, 456-469`) has the
-                // legacy BC loop commented out (`! TODO. below is old module`),
-                // so these four directives are valid 0-column no-ops.
-                "add_bc" | "add_abs_mag" | "add_lum_band"
-                | "add_log_lum_band" => {
-                    continue;
-                }
-                _ => {}
-            }
-
-            if let Some(kind) = rate_add_directive(&low) {
-                insert_all_rates(specs, kind, model)?;
-                continue;
-            }
-            // 1. Exact scalar column match MUST precede `<prefix>_<iso>` check
-            // (`history_specs.f90:526-538`).
-            if let Some(canon_scalar) = match_scalar_column(tok) {
-                push_unique_spec(
-                    specs,
-                    HistoryColumnSpec::Scalar(canon_scalar),
-                );
-                continue;
-            }
-            // 2. Reaction category match (`history_specs.f90:539-543`).
-            let cid = category_id(&low);
-            if cid > 0 {
-                push_unique_spec(
-                    specs,
-                    HistoryColumnSpec::CategoryLuminosity(cid),
-                );
-                continue;
-            }
-            // `raw_rate_<rxn>` and the like (`do1`,
-            // `star/private/history_specs.f90:546-556, 613-638`): the last `_`
-            // becomes a blank and the reaction is the next name token after
-            // the prefix, which for a reaction name with an underscore is not
-            // the reaction name.
-            if let Some((kind, rxn)) = underscore_rate_column(tok) {
-                insert_one_rate(specs, kind, &rxn, model, line_no)?;
-                continue;
-            }
-            // 3. Underscore-joined `<prefix>_<iso>` or `c_log_eps_burn_<cat>`
-            // (`do1` in `history_specs.f90:613-640`).
-            if let Some(cat_str) = low.strip_prefix("c_log_eps_burn_") {
-                let c_id = category_id(cat_str);
-                if c_id > 0 {
-                    push_unique_spec(
-                        specs,
-                        HistoryColumnSpec::CenterLogEpsBurn(c_id),
-                    );
-                    continue;
-                }
-            }
-            if let Some((prefix_part, iso_part)) = low.rsplit_once('_') {
-                if let Some(q) = parse_iso_prefix_query(prefix_part) {
-                    insert_nuclide_spec(specs, q, iso_part, line_no)?;
-                    continue;
-                }
-            }
-            return Err(StarError::InvalidInput(format!(
-                "history_columns.list line {line_no}: unknown history column {tok:?}"
-            )));
+        if let Some(kind) = rate_add_directive(&string) {
+            insert_all_rates(specs, kind, model)?;
+            continue;
         }
-
-        if parts.len() == 2 {
-            let head = parts[0].to_ascii_lowercase();
-            let arg = parts[1];
-            if let Some((kind, _)) = rate_prefix(&head) {
-                insert_one_rate(specs, kind, arg, model, line_no)?;
-                continue;
-            }
-            match head.as_str() {
-                "mixing_regions" | "mix_relr_regions" | "burning_regions"
-                | "burn_relr_regions" => {
-                    let cnt: usize = arg
-                        .parse()
-                        .ok()
-                        .filter(|&n| (1..=1000).contains(&n))
-                        .ok_or_else(|| {
-                            StarError::InvalidInput(format!(
-                                "history_columns.list line {line_no}: bad integer count {arg:?} for {head}"
-                            ))
-                        })?;
-                    for ii in 1..=cnt {
-                        match head.as_str() {
-                            "mixing_regions" => {
-                                push_unique_spec(
-                                    specs,
-                                    HistoryColumnSpec::MixType(ii),
-                                );
-                                push_unique_spec(
-                                    specs,
-                                    HistoryColumnSpec::MixQtop(ii),
-                                );
-                            }
-                            "mix_relr_regions" => {
-                                push_unique_spec(
-                                    specs,
-                                    HistoryColumnSpec::MixRelrType(ii),
-                                );
-                                push_unique_spec(
-                                    specs,
-                                    HistoryColumnSpec::MixRelrTop(ii),
-                                );
-                            }
-                            "burning_regions" => {
-                                push_unique_spec(
-                                    specs,
-                                    HistoryColumnSpec::BurnType(ii),
-                                );
-                                push_unique_spec(
-                                    specs,
-                                    HistoryColumnSpec::BurnQtop(ii),
-                                );
-                            }
-                            _ => {
-                                push_unique_spec(
-                                    specs,
-                                    HistoryColumnSpec::BurnRelrType(ii),
-                                );
-                                push_unique_spec(
-                                    specs,
-                                    HistoryColumnSpec::BurnRelrTop(ii),
-                                );
-                            }
-                        }
-                    }
-                    continue;
-                }
-                "c_log_eps_burn" => {
-                    let cid = category_id(&arg.to_ascii_lowercase());
-                    if cid == 0 {
-                        return Err(StarError::InvalidInput(format!(
-                            "history_columns.list line {line_no}: unknown category {arg:?}"
-                        )));
-                    }
-                    push_unique_spec(
-                        specs,
-                        HistoryColumnSpec::CenterLogEpsBurn(cid),
-                    );
-                    continue;
-                }
-                // Legacy individual colors columns have no filter lookup in
-                // MESA 26.4.1 (`do1_color` at `star/private/history_specs.f90:675-690`,
-                // where `colors/public/colors_lib.f90::get_bc_id_by_name` returns `-1`).
-                "bc" | "abs_mag" | "lum_band" | "log_lum_band" => {
-                    return Err(StarError::InvalidInput(format!(
-                        "history_columns.list line {line_no}: legacy colors \
-                         column '{head} {arg}' has no active filter table in \
-                         MESA 26.4.1 (get_bc_id_by_name returns -1)"
-                    )));
-                }
-                _ => {
-                    if let Some(q) = parse_iso_prefix_query(&head) {
-                        insert_nuclide_spec(specs, q, arg, line_no)?;
-                        continue;
-                    }
-                }
-            }
-        }
-
-        return Err(StarError::InvalidInput(format!(
-            "history_columns.list line {line_no}: unsupported directive {code:?}"
-        )));
+        do1_history_spec(&mut tz, &string, model, specs)?;
     }
-    Ok(())
+}
+
+/// What `do1` hands the next name token to (`star/private/history_specs.f90:546-604`).
+#[derive(Clone, Copy)]
+enum Do1Target {
+    Rate(ZoneRateKind),
+    Color,
+    Nuclide(HistoryIsoQuery),
+    RatesCategory,
+}
+
+/// The `do1` calls of `do1_history_spec`, in upstream's order
+/// (`star/private/history_specs.f90:546-604`).
+const DO1_PREFIXES: &[(&str, Do1Target)] = &[
+    ("raw_rate", Do1Target::Rate(ZoneRateKind::Raw)),
+    ("screened_rate", Do1Target::Rate(ZoneRateKind::Screened)),
+    ("eps_nuc_rate", Do1Target::Rate(ZoneRateKind::EpsNuc)),
+    ("eps_neu_rate", Do1Target::Rate(ZoneRateKind::EpsNeu)),
+    ("abs_mag", Do1Target::Color),
+    ("bc", Do1Target::Color),
+    ("lum_band", Do1Target::Color),
+    ("log_lum_band", Do1Target::Color),
+    ("center", Do1Target::Nuclide(HistoryIsoQuery::Center)),
+    ("surface", Do1Target::Nuclide(HistoryIsoQuery::Surface)),
+    ("average", Do1Target::Nuclide(HistoryIsoQuery::Average)),
+    ("total_mass", Do1Target::Nuclide(HistoryIsoQuery::TotalMass)),
+    (
+        "log_total_mass",
+        Do1Target::Nuclide(HistoryIsoQuery::LogTotalMass),
+    ),
+    (
+        "log_average",
+        Do1Target::Nuclide(HistoryIsoQuery::LogAverage),
+    ),
+    ("log_center", Do1Target::Nuclide(HistoryIsoQuery::LogCenter)),
+    (
+        "log_surface",
+        Do1Target::Nuclide(HistoryIsoQuery::LogSurface),
+    ),
+    (
+        "max_eps_nuc_log_xa",
+        Do1Target::Nuclide(HistoryIsoQuery::MaxEpsNucLog),
+    ),
+    (
+        "cz_top_log_xa",
+        Do1Target::Nuclide(HistoryIsoQuery::CzTopLog),
+    ),
+    ("cz_log_xa", Do1Target::Nuclide(HistoryIsoQuery::CzLog)),
+    ("c_log_eps_burn", Do1Target::RatesCategory),
+];
+
+/// Next token for `do1_nuclide`, `do1_rates_category`, `do1_color`,
+/// `do1_rate` and the region counts, which must be a name.
+fn next_name(tz: &mut Tokenizer<'_>, after: &str) -> Result<String, StarError> {
+    match tz.next_token() {
+        Token::Name(s) => Ok(s),
+        other => Err(StarError::InvalidInput(format!(
+            "history_columns.list: expected a name after {after:?}, found \
+             {other:?} (star/private/history_specs.f90:645-648)"
+        ))),
+    }
+}
+
+/// `read(string,fmt=*) cnt` with `1 <= cnt <= 1000`
+/// (`star/private/history_specs.f90:340-344`).
+fn region_count(string: &str, what: &str) -> Result<usize, StarError> {
+    string
+        .trim()
+        .parse::<i64>()
+        .ok()
+        .filter(|n| (1..=1000).contains(n))
+        .map(|n| n as usize)
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "bad integer count for {what}: {string} \
+                 (star/private/history_specs.f90:340-394)"
+            ))
+        })
+}
+
+/// `do1_history_spec` and the special cases of `add_history_columns`
+/// (`star/private/history_specs.f90:322-394, 500-711`).
+fn do1_history_spec(
+    tz: &mut Tokenizer<'_>,
+    string: &str,
+    model: &StarModel,
+    specs: &mut Vec<HistoryColumnSpec>,
+) -> Result<(), StarError> {
+    // History names come first (`:524-536`).
+    let reg = history_registry();
+    let id = do_get_history_id(reg, string);
+    if id > 0 {
+        let canon = reg.names[id - 1];
+        let pair: Option<fn(usize) -> [HistoryColumnSpec; 2]> = match canon {
+            "mixing_regions" => Some(|ii| {
+                [
+                    HistoryColumnSpec::MixType(ii),
+                    HistoryColumnSpec::MixQtop(ii),
+                ]
+            }),
+            "mix_relr_regions" => Some(|ii| {
+                [
+                    HistoryColumnSpec::MixRelrType(ii),
+                    HistoryColumnSpec::MixRelrTop(ii),
+                ]
+            }),
+            "burning_regions" => Some(|ii| {
+                [
+                    HistoryColumnSpec::BurnType(ii),
+                    HistoryColumnSpec::BurnQtop(ii),
+                ]
+            }),
+            "burn_relr_regions" => Some(|ii| {
+                [
+                    HistoryColumnSpec::BurnRelrType(ii),
+                    HistoryColumnSpec::BurnRelrTop(ii),
+                ]
+            }),
+            _ => None,
+        };
+        if let Some(pair) = pair {
+            // `mixing_offset + ii` for `ii = 1..2*cnt`: a type and a top
+            // per region (`:335-394`).
+            let s = next_name(tz, canon)?;
+            let cnt = region_count(&s, canon)?;
+            for ii in 1..=cnt {
+                for spec in pair(ii) {
+                    push_unique_spec(specs, spec);
+                }
+            }
+            return Ok(());
+        }
+        let Some(scalar) = match_scalar_column(canon) else {
+            return Err(StarError::InvalidInput(format!(
+                "history column {canon:?} has no evaluation in SPYRES"
+            )));
+        };
+        push_unique_spec(specs, HistoryColumnSpec::Scalar(scalar));
+        return Ok(());
+    }
+    // Reaction categories (`:537-541`).
+    let cid = category_id(string);
+    if cid > 0 {
+        push_unique_spec(specs, HistoryColumnSpec::CategoryLuminosity(cid));
+        return Ok(());
+    }
+    for &(name, target) in DO1_PREFIXES {
+        if string == name {
+            // `string value`, e.g. `total_mass c12` (`:621-624`).
+        } else if string.len() > name.len()
+            && string.starts_with(name)
+            && string.as_bytes()[name.len()] == b'_'
+        {
+            // `string_value`, e.g. `total_mass_c12`: blank the last `_` of
+            // the token at that position of the line and read on from byte
+            // `len_trim(name)` of the line (`:625-632`). Upstream does this
+            // on line positions, so the rewrite is only right for a name
+            // that starts in column 1.
+            let k = string.rfind('_').map_or(0, |p| p + 1);
+            tz.blank_and_seek(k, name.len());
+        } else {
+            continue;
+        }
+        return do1_target(tz, name, target, model, specs);
+    }
+    Err(StarError::InvalidInput(format!(
+        "bad history list name: {string} (star/private/history_specs.f90:606-608)"
+    )))
+}
+
+/// `do1_rate`, `do1_color`, `do1_nuclide` and `do1_rates_category`
+/// (`star/private/history_specs.f90:644-708`).
+fn do1_target(
+    tz: &mut Tokenizer<'_>,
+    name: &str,
+    target: Do1Target,
+    model: &StarModel,
+    specs: &mut Vec<HistoryColumnSpec>,
+) -> Result<(), StarError> {
+    let string = next_name(tz, name)?;
+    match target {
+        Do1Target::Rate(kind) => insert_one_rate(specs, kind, &string, model),
+        // `get_bc_id_by_name` returns -1 in MESA 26.4.1
+        // (`colors/public/colors_lib.f90:239-245`).
+        Do1Target::Color => Err(StarError::InvalidInput(format!(
+            "bad filter name: {string} (star/private/history_specs.f90:675-690)"
+        ))),
+        Do1Target::Nuclide(q) => insert_nuclide_spec(specs, q, &string),
+        Do1Target::RatesCategory => {
+            let cid = category_id(&string);
+            if cid == 0 {
+                return Err(StarError::InvalidInput(format!(
+                    "bad rates category name: {string} \
+                     (star/private/history_specs.f90:660-673)"
+                )));
+            }
+            push_unique_spec(specs, HistoryColumnSpec::CenterLogEpsBurn(cid));
+            Ok(())
+        }
+    }
 }
 
 /// Validates and loads the configured [`ColorsContext`] from
@@ -540,54 +494,22 @@ pub fn resolve_star_history_columns(
     model: &StarModel,
     case_dir: Option<&Path>,
 ) -> Result<Vec<HistoryColumnSpec>, StarError> {
-    let requested = model.job.history_columns_file.trim();
-    let mut specs = if !requested.is_empty() {
-        let path = match case_dir {
-            Some(d) => d.join(requested),
-            None => PathBuf::from(requested),
-        };
-        let text = fs::read_to_string(&path).map_err(|e| {
-            StarError::IoError(format!(
-                "failed to open history_columns_file {}: {e}",
-                path.display()
-            ))
-        })?;
-        parse_star_history_columns(&text, path.parent().or(case_dir), model)?
-    } else if let Some(local) = case_dir
-        .map(|d| d.join("history_columns.list"))
-        .filter(|p| p.is_file())
-    {
-        let text = fs::read_to_string(&local).map_err(|e| {
-            StarError::IoError(format!(
-                "failed to open {}: {e}",
-                local.display()
-            ))
-        })?;
-        parse_star_history_columns(&text, case_dir, model)?
-    } else if let Some(mesa_dir) =
-        crate::controls::star_job::resolve_star_mesa_dir(
-            &model.job.mesa_dir,
-            case_dir,
-        )
-    {
-        let default_list = mesa_dir
-            .join("star")
-            .join("defaults")
-            .join("history_columns.list");
-        let text = fs::read_to_string(&default_list).map_err(|e| {
-            StarError::IoError(format!(
-                "failed to open history_columns.list {}: {e}",
-                default_list.display()
-            ))
-        })?;
-        parse_star_history_columns(&text, default_list.parent(), model)?
-    } else {
-        parse_star_history_columns(
-            DEFAULT_STAR_HISTORY_COLUMNS_TEXT,
-            case_dir,
-            model,
-        )?
-    };
+    // `star_set_history_columns(id, s% job% history_columns_file, ...)`
+    // (`star/job/run_star_support.f90:1930`, `set_history_columns`).
+    let files = ColumnsListFiles::new(
+        model,
+        case_dir,
+        "history_columns.list",
+        DEFAULT_STAR_HISTORY_COLUMNS_TEXT,
+    );
+    let mut specs = Vec::new();
+    add_history_columns(
+        &files,
+        model,
+        1,
+        &model.job.history_columns_file,
+        &mut specs,
+    )?;
 
     if let Some(c_ctx) = load_star_colors_context(model, case_dir)? {
         specs.push(HistoryColumnSpec::ColorBolMag(Arc::clone(&c_ctx)));
