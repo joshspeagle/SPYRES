@@ -308,18 +308,21 @@ class RspGyreExtras(RspPeriodLimitExtras):
         v_modes: list[list[float]] = [[] for _ in range(max_modes)]
         num_written = 0
         for md in modes:
-            # `process_mode_` (`run_star_extras.f90:202-260`).
+            # `process_mode_`
+            # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:196-262`).
             if num_written >= max_modes:
                 continue
             num_written += 1
             freq_re, freq_im = md.freq
             if md.n_pg < 1:
                 # `period(md%n_pg)` with `n_pg < 1` indexes outside
-                # `period(modes)` (`run_star_extras.f90:233-238`): undefined
-                # upstream, so stop with an explicit error (#169).
+                # `period(modes)`
+                # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:233-238`):
+                # undefined upstream, so stop with an explicit error (#169).
                 raise ValueError(
                     f"rsp_gyre: mode order n_pg={md.n_pg} < 1 would index "
-                    "period(n_pg) out of bounds (run_star_extras.f90:233; "
+                    "period(n_pg) out of bounds "
+                    "(star/test_suite/rsp_gyre/src/run_star_extras.f90:233; "
                     "#169)"
                 )
             if md.n_pg > max_modes:
