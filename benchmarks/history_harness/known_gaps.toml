@@ -93,15 +93,6 @@ reason = "Rust interp_evbicub_db in strict mode now reproduces MESA 26.4.1 fvbic
 
 [[test_gaps]]
 kind = "python_xfail"
-file = "tests/physics/test_interp_2d.py"
-test_name = "test_prop_interp2d_bicubic_reproduces_biquadratic_and_derivatives"
-issue = "#680"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "Upstream fvbicub_db basis is single precision (#680; interp_2d/private/bicub_db.f:24,1371-1698); exact biquadratic polynomials differ by ~1.7e-9 (measured 1.673e-9 at a02=1.0, xq=0, yq=0 against rtol=1e-11, atol=1e-11). The removed fast-mode f64 basis satisfied this bound; strict mode follows upstream (#1301)."
-
-[[test_gaps]]
-kind = "python_xfail"
 file = "tests/physics/test_ionization.py"
 test_name = "test_fe56_in_he4_golden_rust_vs_jax"
 issue = "#295"
@@ -147,15 +138,6 @@ reason = "Rust AESOPUS evaluates MESA 26.4.1 interp_2d/private/bicub_db.f implic
 
 [[test_gaps]]
 kind = "python_xfail"
-file = "tests/physics/test_net_atm_wave3b4.py"
-test_name = "test_atm_table_custom_vjp_finite_differences_at_z_node"
-issue = "#680"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "Upstream fvbicub_db basis is single precision (#680; interp_2d/private/bicub_db.f:24,1371-1698), so atm_eval_table analytic partials differ from central finite differences by 0.336% on dlnP/dL at Z=0.0179 vs rtol=1e-6; the removed fast-mode f64 basis fork previously hid this."
-
-[[test_gaps]]
-kind = "python_xfail"
 file = "tests/physics/test_star_wave4_1.py"
 test_name = "test_star_jax_face_gradr_and_gradt_match_rust"
 issue = "#295"
@@ -174,39 +156,12 @@ reason = "Rust eval_face_dm_bar at k = nz - 1 uses 0.5*(dm[k-1] + dm[k]) (MESA 2
 
 [[test_gaps]]
 kind = "python_xfail"
-file = "tests/physics/test_star_wave4_2.py"
-test_name = "test_solve_henyey_damped_newton_converges_for_all_modes"
-issue = "#154"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "With the upstream pre-MS builder (pre_ms_model.f90) the forced 10-yr step on the unrelaxed 1 Msun model (d_log10_P = 0.05) converges in 19 iterations against this test's own bound of 10; upstream relaxes a new pre-MS model first (init.f90:1077-1109, #402) and never runs this setup."
-
-[[test_gaps]]
-kind = "python_xfail"
-file = "tests/physics/test_star_wave4_3.py"
-test_name = "test_step_struct_burn_mix_coupled_and_op_split"
-issue = "#154"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "SPYRES's pre-MS model differs from upstream build_pre_ms_model (measured on the 7 Msun custom_colors model: initial residual norm 2.95e-5 against MESA 26.4.1's 1.89e-5 at the upstream first-step dt, star/private/init.f90:1007). This test forces a 10-yr coupled step on a 4 Msun pre-MS model, which with upstream's do_block_multiply_xa (#358) ends in a singular block-tridiagonal matrix at the second Newton iteration; it converged only with the previous, non-upstream product. This 4 Msun setup has not been run in MESA."
-
-[[test_gaps]]
-kind = "python_xfail"
 file = "tests/physics/test_star_wave4_4.py"
 test_name = "test_adaptive_remeshing_and_mesh_gval_jax_consistency"
 issue = "#295"
 role = "physics_gap"
 expect_fail_when_run = true
 reason = "The Rust pre-MS model is now upstream's build_pre_ms_model (#154); at its 4 Msun inputs the frozen JAX eval_mesh_gval_jax (max/abs, not smooth) fails check_grads: JVP 322.85 against numerical 227.43 at rtol=1e-5."
-
-[[test_gaps]]
-kind = "python_xfail"
-file = "tests/physics/test_star_wave4_4.py"
-test_name = "test_varcontrol_and_h211_timestep_filter_rust_vs_jax"
-issue = "#154"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "SPYRES's pre-MS model differs from upstream build_pre_ms_model (measured on the 7 Msun custom_colors model: initial residual norm 2.95e-5 against MESA 26.4.1's 1.89e-5 at the upstream first-step dt, star/private/init.f90:1007). This test forces a 10-yr coupled step on a 4 Msun pre-MS model, which with upstream's do_block_multiply_xa (#358) ends in a singular block-tridiagonal matrix at the second Newton iteration; it converged only with the previous, non-upstream product. This 4 Msun setup has not been run in MESA."
 
 [[test_gaps]]
 kind = "python_xfail"
@@ -264,56 +219,6 @@ reason = "Rust interp_evbicub_db in strict mode now reproduces MESA 26.4.1 fvbic
 
 [[test_gaps]]
 kind = "rust_ignore"
-crate = "spyres-astero"
-file = "crates/spyres-astero/tests/astero_suite/main.rs"
-test_name = "test_example_astero_uncapped"
-issue = "#162"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped astero campaign (#162, #171); kept under --ignored for the scheduled campaign CI. It runs to completion since the 2026-11-26 scheduled campaign on main; the strict history comparison of example_astero is tracked by its harness row."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-astero"
-file = "crates/spyres-astero/tests/astero_suite/main.rs"
-test_name = "test_fast_from_file_uncapped"
-issue = "#162"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped astero from_file campaign tracked under #162 and #171. Passes locally after removing the non-upstream limit_num_* pass rejection (samples=2, best chi2 1.038, 522 steps, ending on limit_num_chi2_too_big). MESA 26.4.1 (mesa-histories-v1) likewise terminates both tracks (2/2, 1016 total steps, best chi2 1.0266) on have reached too many bad chi2 limit; the astero/fast_from_file history-harness row remains a declared gap under #162 and #171."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-astero"
-file = "crates/spyres-astero/tests/astero_suite/main.rs"
-test_name = "test_fast_newuoa_uncapped"
-issue = "#162"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped astero NEWUOA campaign tracked under #162 and scheduled campaign CI."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-astero"
-file = "crates/spyres-astero/tests/astero_suite/main.rs"
-test_name = "test_fast_scan_grid_uncapped"
-issue = "#162"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped astero scan_grid campaign tracked under #162 and #171. Passes locally after removing the non-upstream limit_num_* pass rejection (samples=4, best chi2 1.380, 896 steps, ending on limit_num_chi2_too_big). MESA 26.4.1 (mesa-histories-v1) likewise terminates all four tracks (4/4, 1765 total steps, best chi2 0.5724) on have reached too many bad chi2 limit; the astero/fast_scan_grid history-harness row remains a declared gap under #162 and #171."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-astero"
-file = "crates/spyres-astero/tests/astero_suite/main.rs"
-test_name = "test_fast_simplex_uncapped"
-issue = "#162"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped astero simplex campaign tracked under #162 and #171. Passes locally after fixing verify_photo_restart_parity age-stop clearing, removing x_first clamping under enforce_bounds = false, returning 1e99 on unaccepted tracks, and accepting limit_num_chi2_too_big (samples=5, best chi2 0.04318, 1861 steps). MESA 26.4.1 (mesa-histories-v1) evaluates 7 tracks (6 recorded samples, 1 max_age trial, 2724 total steps, best chi2 0.04606); the astero/fast_simplex history-harness row remains a declared gap under #162 and #171."
-
-[[test_gaps]]
-kind = "rust_ignore"
 crate = "spyres-atm"
 file = "crates/spyres-atm/tests/atm/atm_161_parity.rs"
 test_name = "test_get_table_values_clamping_and_z_slices_parity"
@@ -341,96 +246,6 @@ issue = "#1410"
 role = "physics_gap"
 expect_fail_when_run = true
 reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-atm"
-file = "crates/spyres-atm/tests/atm_numerics_mode_test/main.rs"
-test_name = "test_eval_table_fast_mode_partials_match_centered_finite_differences"
-issue = "#680"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "Upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured: benchmarks/fortran_mesa/fvbicub_fd_probe). The removed fast-mode f64 basis satisfied the finite-difference bound; strict mode now follows upstream."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-binary"
-file = "crates/spyres-binary/tests/tier5_coupled_suite/main.rs"
-test_name = "test_uncapped_double_bh_campaign"
-issue = "#160"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped double-BH campaign tracked under #160. The test passed in the scheduled campaign run on aaa29e9 (issue #257). It asserts the test-side oracle's termination and both final masses above 20 Msun, with no comparison against MESA 26.4.1; the harness row for binary/double_bh is still a declared gap."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-binary"
-file = "crates/spyres-binary/tests/tier5_coupled_suite/main.rs"
-test_name = "test_uncapped_evolve_both_stars_campaign"
-issue = "#160"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped two-star coupled binary campaign tracked under #160 and scheduled campaign CI."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-binary"
-file = "crates/spyres-binary/tests/tier5_coupled_suite/main.rs"
-test_name = "test_uncapped_jdot_gr_check_campaign"
-issue = "#160"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped binary campaign; full MESA 26.4.1 trajectory comparison tracked under #160 and scheduled campaign CI."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-binary"
-file = "crates/spyres-binary/tests/tier5_coupled_suite/main.rs"
-test_name = "test_uncapped_jdot_ml_check_campaign"
-issue = "#160"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped mass-loss binary campaign tracked under #160 and scheduled campaign CI."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-binary"
-file = "crates/spyres-binary/tests/tier5_coupled_suite/main.rs"
-test_name = "test_uncapped_star_plus_point_mass_campaign"
-issue = "#160"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped implicit-RLOF binary campaign tracked under #160 and scheduled campaign CI."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-binary"
-file = "crates/spyres-binary/tests/tier5_coupled_suite/main.rs"
-test_name = "test_uncapped_star_plus_point_mass_explicit_mdot_campaign"
-issue = "#160"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped explicit-RLOF binary campaign tracked under #160 and scheduled campaign CI."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-binary"
-file = "crates/spyres-binary/tests/tier5_coupled_suite/main.rs"
-test_name = "test_uncapped_wind_fed_bhhmxb_campaign"
-issue = "#160"
-role = "campaign"
-expect_fail_when_run = false
-reason = "Long-running uncapped wind-fed BH-HMXB binary campaign tracked under #160 and scheduled campaign CI."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-ionization"
-file = "crates/spyres-ionization/tests/ion_numerics_mode_test/ion_161_mode.rs"
-test_name = "test_fe56_he4_methods_fast_arm_matches_finite_differences"
-issue = "#680"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "Upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured: benchmarks/fortran_mesa/fvbicub_fd_probe). The removed fast-mode f64 basis satisfied the finite-difference bound; strict mode now follows upstream."
 
 [[test_gaps]]
 kind = "rust_ignore"
@@ -491,16 +306,6 @@ issue = "#286"
 role = "campaign"
 expect_fail_when_run = false
 reason = "Needs the on-demand op_mono_op4stars bundle (the OP4STARS_1.3 mono directory, about 1.3 GB resident while it runs), which no default fetch provides; run with --ignored and MESA_OP_MONO_DATA_PATH set. It checks the OP4STARS loader bit for bit against MESA 26.4.1 op_dload output committed in benchmarks/fortran_mesa/op_mono_op4stars/."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-star"
-file = "crates/spyres-star/src/unit_tests/core_hydro_evolve.rs"
-test_name = "test_solve_henyey_step_converges_on_perturbed_model"
-issue = "#154"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "With the upstream pre-MS builder (build_pre_ms_model, star/private/pre_ms_model.f90), a forced 10-yr step on this coarse 1 Msun pre-MS model (pre_ms_d_log10_P = 0.15, 46 zones) ends in a singular block-tridiagonal matrix at zone 27 (equ_L); it converged only on the previous stand-in builder's model. This setup has not been run in MESA."
 
 [[test_gaps]]
 kind = "rust_ignore"
