@@ -14,25 +14,21 @@ use spyres_const::FOUR_PI;
 use spyres_eos::I_GAMMA1;
 
 use crate::controls::StarError;
-use crate::hydro::energy::eval_pvsc_cell_ad;
-use crate::hydro::momentum::{
-    eval_cell_peos_time_centered_ad, wrap_d_00, wrap_d_m1, wrap_peos_00,
-    wrap_r_00,
-};
+use crate::hydro::momentum::{wrap_d_00, wrap_d_m1, wrap_peos_00, wrap_r_00};
 pub use crate::hydro::riemann_eqns::{
     do1_riemann_momentum_eqn, eval_u_flag_total_energy_rates_ad,
     try_do1_riemann_momentum_eqn,
 };
-use crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
     StarAdExt, StarAdOrder1, I_LND_00, I_LND_M1, I_LNR_00, I_V_00, I_V_M1,
 };
 
-/// Evaluates total cell pressure $P_{\mathrm{tot},k} = P_{\mathrm{eos},k} +
-/// P_{\mathrm{vsc},k} + P_{\mathrm{trb,RSP2},k} + P_{\mathrm{turb,MLT},k}$ with
-/// optional pressure velocity time-centering as a [`StarAdOrder1`]
-/// (`calc_Ptot_ad_tw` in `star/private/star_utils.f90:3371-3438`).
+/// `calc_Ptot_ad_tw(s, k, .false., skip_mlt_Pturb, ...)`
+/// (`star/private/star_utils.f90:3371-3438`,
+/// [`crate::state::star_utils_ptot::calc_ptot_ad_tw`]) for cell `k`, placed
+/// in the `m1` slots when `shift_m1` (`shift_m1(PR_ad)`,
+/// `star/private/hydro_riemann.f90:355-357`).
 #[must_use]
 pub fn calc_ptot_cell_ad(
     model: &StarModel,
@@ -40,47 +36,18 @@ pub fn calc_ptot_cell_ad(
     shift_m1: bool,
     skip_mlt_pturb: bool,
 ) -> StarAdOrder1 {
-    let (mut p_ad, p_theta) =
-        eval_cell_peos_time_centered_ad(model, k, shift_m1);
-    if model.controls.use_pvsc_art_visc && model.controls.v_flag {
-        let mut pvsc = eval_pvsc_cell_ad(model, k);
-        if shift_m1 {
-            pvsc = pvsc.shift_m1();
-        }
-        p_ad = p_ad + pvsc;
+    let p = crate::state::star_utils_ptot::calc_ptot_ad_tw(
+        model,
+        k,
+        false,
+        skip_mlt_pturb,
+    )
+    .ptot;
+    if shift_m1 {
+        p.shift_m1()
+    } else {
+        p
     }
-    if model.controls.rsp2_flag && model.controls.rsp2.alfap != 0.0 {
-        p_ad = p_ad + eval_rsp2_ptrb_cell_ad(model, k, shift_m1);
-    }
-    if !skip_mlt_pturb && model.controls.mlt_pturb_factor > 0.0 && k > 0 {
-        let vc_old = model.aux.mlt_vc_old[k];
-        let vc2_fac =
-            model.controls.mlt_pturb_factor * spyres_math::pow2(vc_old);
-        let rho_00 = if model.rho[k] > 0.0 {
-            wrap_d_00(model, k)
-        } else {
-            StarAdOrder1::variable(model.lnd[k], I_LND_00).exp()
-        };
-        let rho_m1 = if model.rho[k - 1] > 0.0 {
-            wrap_d_m1(model, k)
-        } else {
-            StarAdOrder1::variable(model.lnd[k - 1], I_LND_M1).exp()
-        };
-        let (alfa, beta) = model.get_face_weights(k);
-        let rho_face = alfa * rho_00 + beta * rho_m1;
-        let mut mlt_pturb = (vc2_fac * rho_face) / 3.0;
-        if p_theta < 1.0 {
-            let rho_s0 = spyres_math::exp(model.lnd_start[k]);
-            let rho_sm1 = spyres_math::exp(model.lnd_start[k - 1]);
-            let mlt_pturb_start = vc2_fac * (rho_sm1 + rho_s0) / 6.0;
-            mlt_pturb = p_theta * mlt_pturb + (1.0 - p_theta) * mlt_pturb_start;
-        }
-        if shift_m1 {
-            mlt_pturb = mlt_pturb.shift_m1();
-        }
-        p_ad = p_ad + mlt_pturb;
-    }
-    p_ad
 }
 
 /// Evaluates HLLC contact velocity `u_face_ad[k]` and contact pressure

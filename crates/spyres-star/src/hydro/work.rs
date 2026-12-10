@@ -347,68 +347,37 @@ pub fn eval_v_flag_dwork_dm_ad(
     )
 }
 
-/// Evaluates time-centered total pressure `(P_tot, P_theta)` for `simple_pdv`
-/// work (`calc_Ptot_ad_tw` / `eval_simple_PdV_work`,
-/// `star/private/hydro_energy.f90:862-866`).
+/// `calc_Ptot_ad_tw(s, k, skip_P, .not. include_mlt_Pturb, Ptot_ad,
+/// d_Ptot_dxa, ierr)` of `eval_simple_PdV_work`, with
+/// `include_mlt_Pturb = mlt_Pturb_factor > 0 .and. mlt_vc_old(k) > 0 .and.
+/// k > 1` (`star/private/hydro_energy.f90:862-866`).
 #[must_use]
 pub(crate) fn eval_simple_pdv_p_tot_ad(
     model: &StarModel,
     k: usize,
     skip_peos: bool,
-) -> (StarAdOrder1, f64) {
-    let (mut p_tot_ad, p_theta) = if skip_peos {
-        (StarAdOrder1::ZERO, 0.0)
-    } else {
-        crate::hydro::momentum::eval_cell_peos_time_centered_ad(model, k, false)
-    };
-    if model.controls.use_pvsc_art_visc {
-        p_tot_ad = p_tot_ad + eval_pvsc_cell_ad(model, k);
-    }
-    if model.controls.rsp2_flag && model.controls.rsp2.alfap != 0.0 {
-        p_tot_ad = p_tot_ad
-            + crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad(model, k, false);
-    }
-    if k > 0
-        && model.controls.mlt_pturb_factor > 0.0
+) -> (StarAdOrder1, Vec<f64>) {
+    let include_mlt_pturb = model.controls.mlt_pturb_factor > 0.0
         && model.aux.mlt_vc_old[k] > 0.0
-    {
-        p_tot_ad = p_tot_ad + eval_simple_pdv_mlt_pturb_ad(model, k);
-    }
-    (p_tot_ad, p_theta)
+        && k > 0;
+    let out = crate::state::star_utils_ptot::calc_ptot_ad_tw(
+        model,
+        k,
+        skip_peos,
+        !include_mlt_pturb,
+    );
+    (out.ptot, out.d_ptot_dxa)
 }
 
 /// `mlt_Pturb_ad` of `calc_Ptot_ad_tw` (`star/private/star_utils.f90:3424-3432`)
-/// at cell `k > 0`: `mlt_Pturb_factor*pow2(mlt_vc_old(k))*get_rho_face(s,k)/3`,
-/// with the face density `alfa*rho(k) + beta*rho(k-1)`; when time centering
-/// applies (`:3392-3394`) it is blended with the start-of-step value
-/// `mlt_Pturb_factor*pow2(mlt_vc_old(k))*(rho_start(k-1) + rho_start(k))/6`
-/// using `alfa = P_theta_for_velocity_time_centering`.
+/// at cell `k > 0`
+/// ([`crate::state::star_utils_ptot::calc_mlt_pturb_ad_tw`]).
 #[must_use]
 pub fn eval_simple_pdv_mlt_pturb_ad(
     model: &StarModel,
     k: usize,
 ) -> StarAdOrder1 {
-    let vc_old = model.aux.mlt_vc_old[k];
-    let (alfa_f, beta_f) = model.get_face_weights(k);
-    let rho_00 = StarAdOrder1::variable(model.lnd[k], I_LND_00).exp();
-    let rho_m1 = StarAdOrder1::variable(model.lnd[k - 1], I_LND_M1).exp();
-    let rho_face = alfa_f * rho_00 + beta_f * rho_m1;
-    let coef = model.controls.mlt_pturb_factor * spyres_math::pow2(vc_old);
-    let mlt_pturb = (coef * rho_face) / 3.0;
-    let alfa = crate::hydro::momentum::eval_p_theta(model, k);
-    let time_center = model.controls.using_velocity_time_centering
-        && model.controls.include_p_in_velocity_time_centering
-        && model.ln_t[k] / spyres_const::LN10
-            <= model
-                .controls
-                .max_logt_for_include_p_and_l_in_velocity_time_centering;
-    if !time_center {
-        return mlt_pturb;
-    }
-    let rho_start_m1 = model.aux.rho_start[k - 1];
-    let rho_start_00 = model.aux.rho_start[k];
-    let mlt_pturb_start = coef * (rho_start_m1 + rho_start_00) / 6.0;
-    mlt_pturb * alfa + mlt_pturb_start * (1.0 - alfa)
+    crate::state::star_utils_ptot::calc_mlt_pturb_ad_tw(model, k)
 }
 
 /// Evaluates `eval_simple_PdV_work` divided by $\Delta m_k$, `(P_tot * dV)/dm_k`
@@ -431,20 +400,12 @@ pub fn eval_v_flag_simple_pdv_dm_ad(
     };
     let dv = av_00 - av_p1;
 
-    let (p_tot_ad, p_theta) = eval_simple_pdv_p_tot_ad(model, k, skip_peos);
+    let (p_tot_ad, d_ptot_dxa) = eval_simple_pdv_p_tot_ad(model, k, skip_peos);
     // `d_Ptot_dxa(j) = alfa*(Peos(k)*dlnPeos_dxa_for_partials(j,k))`
     // (`star/private/star_utils.f90:3403-3406`) and
     // `d_dwork_dxa00(j) = d_Ptot_dxa(j)*(Av_face00 - Av_facep1)`
     // (`hydro_energy.f90:867-869`).
     let dav = av_00.val - av_p1.val;
-    let d_dwork_dxa00 = (0..model.species)
-        .map(|j| {
-            if skip_peos {
-                0.0
-            } else {
-                p_theta * (model.peos[k] * dlnp_dxa(model, k, j)) * dav
-            }
-        })
-        .collect();
+    let d_dwork_dxa00 = d_ptot_dxa.iter().map(|d| d * dav).collect();
     ((p_tot_ad * dv) / dm_k, d_dwork_dxa00)
 }

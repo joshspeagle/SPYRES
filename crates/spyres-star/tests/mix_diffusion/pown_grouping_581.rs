@@ -51,6 +51,11 @@ fn test_calc_ptot_and_simple_pdv_mlt_pturb_grouping_regression_snapshot() {
     model.controls.mlt_pturb_factor = factor;
     model.aux.mlt_vc_old = vec![vc_old_neg; model.nz];
     model.rho = vec![0.0; model.nz];
+    // `get_rho_face` reads `rho` through `wrap_d_00`/`wrap_d_m1`
+    // (`star/private/star_utils.f90:3786-3796`), so the face cells carry
+    // `rho = exp(lnd)` to match the expected value built below.
+    model.rho[k] = spyres_math::exp(model.lnd[k]);
+    model.rho[k - 1] = spyres_math::exp(model.lnd[k - 1]);
     model.peos.fill(0.0);
     model.peos_start.fill(0.0);
     model.v = vec![0.0; model.nz];

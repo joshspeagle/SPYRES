@@ -26,6 +26,7 @@ pub mod star_utils_ext;
 pub mod star_utils_face;
 pub mod star_utils_mesh;
 pub mod star_utils_misc;
+pub mod star_utils_ptot;
 pub mod star_utils_start;
 pub mod star_utils_xh;
 pub mod star_work_run;

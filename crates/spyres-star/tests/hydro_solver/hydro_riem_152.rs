@@ -512,6 +512,11 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         m.aux.rsp.et_rsp[k] *= 1.2;
     }
     sync_ideal_gas_eos(&mut m);
+    // `calc_Ptot_ad_tw` reads `rho_start` for the MLT start term
+    // (`star/private/star_utils.f90:3429-3430`).
+    for k in 0..m.nz {
+        m.aux.rho_start[k] = spyres_math::exp(m.lnd_start[k]);
+    }
 
     let ptot0 = calc_ptot_cell_ad(&m, 0, false, false);
     let p0_theta = 0.4;
@@ -541,8 +546,8 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         * spyres_math::pow2(m.aux.mlt_vc_old[1])
         * rho_face
         / 3.0;
-    let rho_s0 = spyres_math::exp(m.lnd_start[0]);
-    let rho_s1 = spyres_math::exp(m.lnd_start[1]);
+    let rho_s0 = m.aux.rho_start[0];
+    let rho_s1 = m.aux.rho_start[1];
     let mlt_start = m.controls.mlt_pturb_factor
         * spyres_math::pow2(m.aux.mlt_vc_old[1])
         * (rho_s0 + rho_s1)
