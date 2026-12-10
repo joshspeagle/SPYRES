@@ -35,7 +35,7 @@ use crate::io::profile::columns::{
     RateProfileKind,
 };
 use crate::io::profile::eval::{
-    eval_profile_scalar_with_extras, ProfileEvalExtras, ProfilePrefixCache,
+    eval_profile_scalar, ProfileEvalExtras, ProfilePrefixCache,
 };
 use crate::io::report::{
     csound_face_at, iso_slot_for_chem_id, safe_log10, StepReportContext,
@@ -494,7 +494,7 @@ pub(crate) fn build_expanded_profile_layout(
     prefixes: &ProfilePrefixCache,
     specs: &[ProfileColumnSpec],
     extras: &ProfileEvalExtras<'_>,
-) -> ExpandedProfileLayout {
+) -> Result<ExpandedProfileLayout, StarError> {
     let mut names = Vec::new();
     let mut is_int = Vec::new();
     let mut spec_slots = Vec::with_capacity(specs.len());
@@ -502,9 +502,8 @@ pub(crate) fn build_expanded_profile_layout(
         match sp {
             ProfileColumnSpec::Scalar(name) => {
                 names.push((*name).to_owned());
-                let sample = eval_profile_scalar_with_extras(
-                    name, model, ctx, prefixes, 0, extras,
-                );
+                let sample =
+                    eval_profile_scalar(name, model, ctx, prefixes, 0)?;
                 is_int.push(matches!(sample, MesaCellValue::Int(_)));
                 spec_slots.push(None);
             }
@@ -533,7 +532,16 @@ pub(crate) fn build_expanded_profile_layout(
                 spec_slots.push(iso_slot_for_chem_id(model, *cid));
             }
             ProfileColumnSpec::CategoryEps(cid) => {
-                names.push(category_name(*cid).unwrap_or("unknown").to_owned());
+                names.push(
+                    category_name(*cid)
+                        .ok_or_else(|| {
+                            StarError::InvalidInput(format!(
+                                "profile category column {cid} has no name \
+                                 (star/private/profile.f90:814-883)"
+                            ))
+                        })?
+                        .to_owned(),
+                );
                 is_int.push(false);
                 spec_slots.push(None);
             }
@@ -571,7 +579,10 @@ pub(crate) fn build_expanded_profile_layout(
                     .map(|s| s.trim())
                     .filter(|s| !s.is_empty())
                     .map_or_else(
-                        || format!("extra_{slot_1based}"),
+                        // `s% profile_extra_name(i) = 'profile_extra_'//i`
+                        // (`star/private/init.f90:396-405`), read at
+                        // `profile.f90:815-817`.
+                        || format!("profile_extra_{slot_1based}"),
                         ToOwned::to_owned,
                     );
                 names.push(col_name);
@@ -580,11 +591,11 @@ pub(crate) fn build_expanded_profile_layout(
             }
         }
     }
-    ExpandedProfileLayout {
+    Ok(ExpandedProfileLayout {
         names,
         is_int,
         spec_slots,
-    }
+    })
 }
 
 /// Evaluates [`NuclideProfileProp`] for zone `k` (`getval_for_profile`,
@@ -595,18 +606,28 @@ pub(crate) fn eval_nuclide_prop(
     cid: usize,
     slot: Option<usize>,
     k: usize,
-    extras: &ProfileEvalExtras<'_>,
 ) -> Result<f64, StarError> {
     let species = model.species;
-    let diff_idx = |j: usize| k * species + j;
+    // `s% <array>(ii, k)` for species slot `ii`; zero when the isotope is not
+    // in the net (`ii == 0`), as upstream leaves `val = 0`.
+    let at = |arr: &[f64], array: &str| -> Result<f64, StarError> {
+        let Some(j) = slot else { return Ok(0.0) };
+        arr.get(k * species + j).copied().ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "profile {prop:?} column: zone {} of `{array}` was never set \
+                 in SPYRES (star/private/profile_getval.f90:324-369, #169, \
+                 #1616)",
+                k + 1
+            ))
+        })
+    };
+    let diffusion = model.controls.do_element_diffusion;
     let val = match prop {
-        NuclideProfileProp::Xadot => slot.map_or(0.0, |j| {
-            model.cell_xa(k)[j]
-                - model.xa_start.get(diff_idx(j)).copied().unwrap_or(0.0)
-        }),
-        NuclideProfileProp::Xaprev => slot.map_or(0.0, |j| {
-            model.xa_start.get(diff_idx(j)).copied().unwrap_or(0.0)
-        }),
+        NuclideProfileProp::Xadot => match slot {
+            Some(j) => model.cell_xa(k)[j] - at(&model.xa_start, "xa_start")?,
+            None => 0.0,
+        },
+        NuclideProfileProp::Xaprev => at(&model.xa_start, "xa_start")?,
         NuclideProfileProp::Ionization => {
             let catalog = NuclideCatalog::builtin_ref();
             eval_typical_charge(
@@ -626,84 +647,43 @@ pub(crate) fn eval_nuclide_prop(
                 ))
             })?
         }
+        _ if !diffusion && prop != NuclideProfileProp::LogConcentration => 0.0,
         NuclideProfileProp::TypicalCharge => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model
-                    .aux
-                    .typical_charge
-                    .get(diff_idx(j))
-                    .copied()
-                    .unwrap_or(0.0)
-            })
+            at(&model.aux.typical_charge, "typical_charge")?
         }
-        NuclideProfileProp::Edv => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model.aux.edv.get(diff_idx(j)).copied().unwrap_or(0.0)
-            })
-        }
+        NuclideProfileProp::Edv => at(&model.aux.edv, "edv")?,
         NuclideProfileProp::ExtraDiffusionFactor => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
+            // `s% extra_diffusion_factor(ii, k)` (`profile_getval.f90:344-
+            // 347`) is filled by the `other_diffusion_factor` hook inside
+            // the element-diffusion solve (`diffusion_support.f90:119`);
+            // SPYRES does not keep it on the model.
+            if slot.is_none() {
+                0.0
+            } else {
+                return Err(crate::io::profile::eval::not_ported(
+                    "extra_diffusion_factor",
+                    "s% extra_diffusion_factor(ii,k) \
+                     (star/private/diffusion_support.f90:119)",
+                    "P8_star_physics_mesh",
+                ));
             }
-            slot.map_or(0.0, |j| {
-                extras
-                    .extra_diffusion_factor
-                    .and_then(|v| v.get(diff_idx(j)).copied())
-                    .unwrap_or(0.0)
-            })
         }
-        NuclideProfileProp::VRad => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model.aux.v_rad.get(diff_idx(j)).copied().unwrap_or(0.0)
-            })
-        }
+        NuclideProfileProp::VRad => at(&model.aux.v_rad, "v_rad")?,
         NuclideProfileProp::LogGRad => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
+            if slot.is_some() {
+                safe_log10(at(&model.aux.g_rad, "g_rad")?)
+            } else {
+                0.0
             }
-            slot.map_or(0.0, |j| {
-                safe_log10(
-                    model.aux.g_rad.get(diff_idx(j)).copied().unwrap_or(0.0),
-                )
-            })
         }
         NuclideProfileProp::LogConcentration => {
             slot.map_or(0.0, |j| get_log_concentration(model, j, k))
         }
         NuclideProfileProp::DiffusionDx => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model
-                    .aux
-                    .diffusion_dx
-                    .get(diff_idx(j))
-                    .copied()
-                    .unwrap_or(0.0)
-            })
+            at(&model.aux.diffusion_dx, "diffusion_dX")?
         }
         NuclideProfileProp::DiffusionD => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model
-                    .aux
-                    .diffusion_d_self
-                    .get(diff_idx(j))
-                    .copied()
-                    .unwrap_or(0.0)
-            })
+            at(&model.aux.diffusion_d_self, "diffusion_D_self")?
         }
     };
     Ok(val)
@@ -755,9 +735,7 @@ pub(crate) fn eval_profile_spec_cell(
 ) -> Result<(), StarError> {
     match sp {
         ProfileColumnSpec::Scalar(name) => {
-            emit(eval_profile_scalar_with_extras(
-                name, model, ctx, prefixes, k, extras,
-            ));
+            emit(eval_profile_scalar(name, model, ctx, prefixes, k)?);
         }
         ProfileColumnSpec::AddAbundances => {
             for &x in model.cell_xa(k) {
@@ -778,40 +756,43 @@ pub(crate) fn eval_profile_spec_cell(
             emit(MesaCellValue::Float(v));
         }
         ProfileColumnSpec::CategoryEps(cid) => {
-            let v = model
-                .aux
-                .eps_nuc_categories
-                .get(k)
-                .map_or(0.0, |c| c[cid - 1]);
+            let v = eps_nuc_category_at(model, *cid, k)?;
             emit(MesaCellValue::Float(v));
         }
         ProfileColumnSpec::NuclideProp(prop, cid, _) => {
-            let v = eval_nuclide_prop(model, *prop, *cid, slot, k, extras)?;
+            let v = eval_nuclide_prop(model, *prop, *cid, slot, k)?;
             emit(MesaCellValue::Float(v));
         }
-        ProfileColumnSpec::RateProp(kind, _) => {
-            let v = match slot {
-                Some(idx) => eval_rate_prop(model, *kind, idx, k)?,
-                None => 0.0,
-            };
+        ProfileColumnSpec::RateProp(kind, rname) => {
+            // `s% <rate>(s% net_reaction(id), k)`; a reaction not in the net
+            // reads `net_reaction(0)` (`profile_getval.f90:312-323`, #169).
+            let idx = slot.ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "profile rate column `{rname}`: reaction not in the \
+                     run's net (star/private/profile_getval.f90:312-323, \
+                     #169)"
+                ))
+            })?;
+            let v = eval_rate_prop(model, *kind, idx, k)?;
             emit(MesaCellValue::Float(v));
         }
         ProfileColumnSpec::AddRates(kind) => {
-            if let Some(g) = extras.net {
-                for r in 0..g.num_reactions {
-                    emit(MesaCellValue::Float(eval_rate_prop(
-                        model, *kind, r, k,
-                    )?));
-                }
+            let g = extras.net.ok_or_else(|| {
+                StarError::InvalidInput(String::from(
+                    "add_*_rates profile columns need the run's net \
+                     (star/private/profile.f90:640-650)",
+                ))
+            })?;
+            for r in 0..g.num_reactions {
+                emit(MesaCellValue::Float(eval_rate_prop(model, *kind, r, k)?));
             }
         }
         ProfileColumnSpec::Extra(slot_1based) => {
-            let v = extras
-                .profile_extra
-                .get(slot_1based - 1)
-                .and_then(|col| col.get(k).copied())
-                .unwrap_or(0.0);
-            emit(MesaCellValue::Float(v));
+            emit(MesaCellValue::Float(profile_extra_at(
+                extras,
+                *slot_1based,
+                k,
+            )?));
         }
     }
     Ok(())
@@ -831,6 +812,11 @@ pub fn do_get_data_for_profile_columns_with_extras(
     extra_cols: &[(&str, &[f64])],
     extras: &ProfileEvalExtras<'_>,
 ) -> Result<ProfileColumnData, StarError> {
+    let model_net = net_for_rate_columns(model, specs, extras)?;
+    let extras = &ProfileEvalExtras {
+        net: model_net.as_deref().or(extras.net),
+        ..*extras
+    };
     let nz = model.nz;
     if nz == 0 {
         return Err(StarError::InvalidInput(String::from(
@@ -840,7 +826,7 @@ pub fn do_get_data_for_profile_columns_with_extras(
     }
 
     let ctx = StepReportContext::compute_checked(model)?;
-    let prefixes = ProfilePrefixCache::build(model, &ctx, specs);
+    let prefixes = ProfilePrefixCache::build(model, &ctx, specs)?;
     let max_zones = model.controls.output.max_num_profile_zones;
     let n_rows = if max_zones > 1 {
         nz.min(max_zones as usize)
@@ -849,7 +835,7 @@ pub fn do_get_data_for_profile_columns_with_extras(
     };
 
     let layout =
-        build_expanded_profile_layout(model, &ctx, &prefixes, specs, extras);
+        build_expanded_profile_layout(model, &ctx, &prefixes, specs, extras)?;
     let mut names = layout.names;
     let mut is_int = layout.is_int;
     for (name, _) in extra_cols {
@@ -890,7 +876,10 @@ pub fn do_get_data_for_profile_columns_with_extras(
             )?;
         }
         for (_, extra_vals) in extra_cols {
-            let v = extra_vals.get(kk).copied().unwrap_or(f64::NAN);
+            let v = extra_vals
+                .get(kk)
+                .copied()
+                .ok_or_else(|| extra_col_unset(kk))?;
             vals[col].push(v);
             col += 1;
         }
@@ -904,30 +893,127 @@ pub fn do_get_data_for_profile_columns_with_extras(
     })
 }
 
+/// The run's net when `specs` hold rate columns and the caller gave none
+/// (`s% net_handle`, read by `star/private/profile_getval.f90:312-323` and
+/// `profile.f90:640-650`).
+///
+/// # Errors
+/// As [`crate::micro::micro::resolve_model_net`].
+pub(crate) fn net_for_rate_columns(
+    model: &StarModel,
+    specs: &[ProfileColumnSpec],
+    extras: &ProfileEvalExtras<'_>,
+) -> Result<Option<std::sync::Arc<NetGeneralInfo>>, StarError> {
+    let has_rates = specs.iter().any(|s| {
+        matches!(
+            s,
+            ProfileColumnSpec::RateProp(..) | ProfileColumnSpec::AddRates(_)
+        )
+    });
+    if has_rates && extras.net.is_none() {
+        crate::micro::micro::resolve_model_net(model).map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
+/// `s% eps_nuc_categories(i, k)` for 1-based category `cid` at zero-based
+/// zone `k` (`star/private/profile_getval.f90:382-384`).
+fn eps_nuc_category_at(
+    model: &StarModel,
+    cid: usize,
+    k: usize,
+) -> Result<f64, StarError> {
+    model
+        .aux
+        .eps_nuc_categories
+        .get(k)
+        .and_then(|c| c.get(cid.wrapping_sub(1)).copied())
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "profile category column {cid}: zone {} of \
+                 eps_nuc_categories was never set in SPYRES \
+                 (star/private/profile_getval.f90:382-384, #169, #1616)",
+                k + 1
+            ))
+        })
+}
+
+/// `s% profile_extra(k, i)` (`star/private/profile_getval.f90:308-310`).
+/// Upstream allocates the array (`alloc.f90:1378-1386`) and only a user's
+/// `run_star_extras` fills it; a column nobody supplied was never set.
+fn profile_extra_at(
+    extras: &ProfileEvalExtras<'_>,
+    slot_1based: usize,
+    k: usize,
+) -> Result<f64, StarError> {
+    extras
+        .profile_extra
+        .get(slot_1based.wrapping_sub(1))
+        .and_then(|col| col.get(k).copied())
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "profile column `extra {slot_1based}`: s% \
+                 profile_extra(k,{slot_1based}) was never set at zone {} \
+                 (star/private/profile_getval.f90:308-310, #169)",
+                k + 1
+            ))
+        })
+}
+
+/// Error for a `data_for_extra_profile_columns` column shorter than the
+/// zones written (`star/private/profile.f90:899-905`).
+fn extra_col_unset(k: usize) -> StarError {
+    StarError::InvalidInput(format!(
+        "extra profile column has no value at zone {} \
+         (star/private/profile.f90:899-905, #169)",
+        k + 1
+    ))
+}
+
+/// Error for a rotation array SPYRES has not filled at zone `k`.
+fn rot_unset(k: usize) -> StarError {
+    StarError::InvalidInput(format!(
+        "if_rot: zone {} of a rotation array was never set in SPYRES \
+         (star/private/profile_getval.f90:2433-2462, #169, #1616)",
+        k + 1
+    ))
+}
+
 /// Rotational accessor returning `arr[k]` when `rotation_flag`, else `alt`
 /// (`getval_for_profile::if_rot`, `star/private/profile_getval.f90:2433-2446`).
-#[must_use]
-pub fn if_rot(model: &StarModel, arr: &[f64], k: usize, alt: f64) -> f64 {
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when `rotation_flag` is set and SPYRES never
+/// filled `arr` at zone `k`.
+pub fn if_rot(
+    model: &StarModel,
+    arr: &[f64],
+    k: usize,
+    alt: f64,
+) -> Result<f64, StarError> {
     if model.controls.rotation_flag {
-        arr.get(k).copied().unwrap_or(alt)
+        arr.get(k).copied().ok_or_else(|| rot_unset(k))
     } else {
-        alt
+        Ok(alt)
     }
 }
 
 /// Rotational AD accessor unwrapping `arr[k].val` when `rotation_flag`, else `alt`
 /// (`getval_for_profile::if_rot_ad`, `star/private/profile_getval.f90:2449-2462`).
-#[must_use]
+///
+/// # Errors
+/// As [`if_rot`].
 pub fn if_rot_ad(
     model: &StarModel,
     arr: &[StarAdOrder1],
     k: usize,
     alt: f64,
-) -> f64 {
+) -> Result<f64, StarError> {
     if model.controls.rotation_flag {
-        arr.get(k).map_or(alt, |v| v.val)
+        arr.get(k).map(|v| v.val).ok_or_else(|| rot_unset(k))
     } else {
-        alt
+        Ok(alt)
     }
 }
 
@@ -959,10 +1045,12 @@ pub fn get_lconv(model: &StarModel, k: usize) -> f64 {
     if k == 0 {
         return 0.0;
     }
+    // `RspState::resize` and `MixingState::resize` size both arrays to `nz`
+    // with the zones, as `alloc.f90` does upstream.
     if model.controls.rsp2_flag || model.controls.rsp_flag {
-        model.aux.rsp.lc_rsp.get(k).copied().unwrap_or(0.0)
+        model.aux.rsp.lc_rsp[k]
     } else {
-        model.aux.mixing.l_conv.get(k).copied().unwrap_or(0.0)
+        model.aux.mixing.l_conv[k]
     }
 }
 
@@ -1066,10 +1154,11 @@ pub fn get_w(model: &StarModel, k: usize) -> f64 {
 /// (`get_etrb`, `star/private/auto_diff_support.f90:390-394`).
 #[must_use]
 pub fn get_etrb(model: &StarModel, k: usize) -> f64 {
+    // Both arrays are sized to `nz` with the zones (`HydroAux::resize`).
     if model.layout.i_w.is_some() {
-        model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0)
+        model.aux.rsp.et_rsp[k]
     } else {
-        model.aux.etrb.get(k).copied().unwrap_or(0.0)
+        model.aux.etrb[k]
     }
 }
 
@@ -1082,7 +1171,7 @@ pub fn get_log_concentration(
     j_0based: usize,
     k_0based: usize,
 ) -> f64 {
-    if model.chem_id.get(j_0based).copied().unwrap_or(0) == 0 {
+    if model.chem_id[j_0based] == 0 {
         return -1.0e99;
     }
     let cat = NuclideCatalog::builtin_ref();
@@ -1223,10 +1312,12 @@ pub fn get_profile_val(
     let k = k_1based - 1;
     if spec_id > MAX_PROFILE_OFFSET {
         let extra_idx = spec_id - MAX_PROFILE_OFFSET - 1;
-        return Ok(extra_col_vals
+        // `s% extra_profile_col_vals(k, id - max_profile_offset)`
+        // (`star/private/profile_getval.f90:254-256`).
+        return extra_col_vals
             .get(extra_idx)
             .and_then(|col| col.get(k).copied())
-            .unwrap_or(0.0));
+            .ok_or_else(|| extra_col_unset(k));
     }
 
     let ctx = StepReportContext::compute_checked(model)?;
@@ -1253,7 +1344,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > DIFFUSION_DX_OFFSET {
         let cid = spec_id - DIFFUSION_DX_OFFSET;
@@ -1263,7 +1353,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > LOG_CONCENTRATION_OFFSET {
         let cid = spec_id - LOG_CONCENTRATION_OFFSET;
@@ -1273,7 +1362,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > LOG_G_RAD_OFFSET {
         let cid = spec_id - LOG_G_RAD_OFFSET;
@@ -1283,7 +1371,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > V_RAD_OFFSET {
         let cid = spec_id - V_RAD_OFFSET;
@@ -1293,7 +1380,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > EXTRA_DIFFUSION_FACTOR_OFFSET {
         let cid = spec_id - EXTRA_DIFFUSION_FACTOR_OFFSET;
@@ -1303,7 +1389,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > EDV_OFFSET {
         let cid = spec_id - EDV_OFFSET;
@@ -1313,7 +1398,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > TYPICAL_CHARGE_OFFSET {
         let cid = spec_id - TYPICAL_CHARGE_OFFSET;
@@ -1323,7 +1407,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > IONIZATION_OFFSET {
         let cid = spec_id - IONIZATION_OFFSET;
@@ -1333,7 +1416,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > XAPREV_OFFSET {
         let cid = spec_id - XAPREV_OFFSET;
@@ -1343,7 +1425,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > XADOT_OFFSET {
         let cid = spec_id - XADOT_OFFSET;
@@ -1353,7 +1434,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > LOG_ABUNDANCE_OFFSET {
         let cid = spec_id - LOG_ABUNDANCE_OFFSET;
@@ -1365,12 +1445,7 @@ pub fn get_profile_val(
             .map_or(0.0, |j| model.cell_xa(k)[j]));
     } else if spec_id > CATEGORY_OFFSET {
         let cat = spec_id - CATEGORY_OFFSET;
-        return Ok(model
-            .aux
-            .eps_nuc_categories
-            .get(k)
-            .and_then(|c| c.get(cat - 1).copied())
-            .unwrap_or(0.0));
+        return eps_nuc_category_at(model, cat, k);
     } else {
         let name = PROFILE_COLUMNS
             .iter()
@@ -1386,9 +1461,9 @@ pub fn get_profile_val(
 
     let spec_arr = [spec_obj];
     let prefixes = if matches!(spec_arr[0], ProfileColumnSpec::Scalar(_)) {
-        ProfilePrefixCache::build(model, &ctx, &spec_arr)
+        ProfilePrefixCache::build(model, &ctx, &spec_arr)?
     } else {
-        ProfilePrefixCache::build(model, &ctx, &dummy_specs)
+        ProfilePrefixCache::build(model, &ctx, &dummy_specs)?
     };
     let mut out = 0.0;
     eval_profile_spec_cell(
@@ -1570,7 +1645,6 @@ mod tests {
             profile_extra: &[&extra0],
             profile_extra_names: &["my_extra"],
             net: Some(net),
-            ..ProfileEvalExtras::default()
         };
 
         let (id_xadot, used_xadot) =

@@ -7,20 +7,12 @@
 use std::fs;
 use std::path::Path;
 
-use spyres_math::safe_log10;
-
 use crate::controls::StarError;
 use crate::evolve::evolve::set_age;
 use crate::inlist::runner::StarExtras;
-use crate::io::history::{HistoryColumnSpec, MesaCellValue};
-use crate::io::profile::eval::{
-    eval_profile_scalar, ProfileEvalExtras, ProfilePrefixCache,
-};
+use crate::io::history::HistoryColumnSpec;
 use crate::io::profile::ProfileColumnSpec;
-use crate::io::profile_getval_extra::eval_nuclide_prop;
-use crate::io::report::{
-    iso_slot_for_chem_id, resolve_iso_slot, StepReportContext,
-};
+use crate::io::profile_getval_extra::do_get_data_for_profile_columns;
 use crate::state::aux_hooks::ResultReason;
 use crate::state::model::StarModel;
 use crate::state::star_lib_history_ids::do_get_history_id;
@@ -284,124 +276,14 @@ pub fn get_data_for_profile_columns(
     model: &StarModel,
     specs: &[ProfileColumnSpec],
 ) -> Result<ProfileColumnsData, StarError> {
-    let nz = model.nz;
-    let ctx = StepReportContext::compute_checked(model)?;
-    let prefixes = ProfilePrefixCache::build(model, &ctx, specs);
-    let extras = ProfileEvalExtras::default();
-    let mut names = Vec::new();
-    let mut vals = Vec::new();
-    let mut is_int = Vec::new();
-
-    for sp in specs {
-        match sp {
-            ProfileColumnSpec::Scalar(name) => {
-                names.push((*name).to_owned());
-                let mut col = Vec::with_capacity(nz);
-                let mut col_is_int = false;
-                for k in 0..nz {
-                    match eval_profile_scalar(name, model, &ctx, &prefixes, k) {
-                        MesaCellValue::Int(v) => {
-                            if k == 0 {
-                                col_is_int = true;
-                            }
-                            col.push(v as f64);
-                        }
-                        MesaCellValue::Float(v) => col.push(v),
-                    }
-                }
-                vals.push(col);
-                is_int.push(col_is_int);
-            }
-            ProfileColumnSpec::AddAbundances => {
-                for (j, iso) in model.iso_names.iter().enumerate() {
-                    names.push(iso.clone());
-                    vals.push((0..nz).map(|k| model.cell_xa(k)[j]).collect());
-                    is_int.push(false);
-                }
-            }
-            ProfileColumnSpec::AddLogAbundances => {
-                for (j, iso) in model.iso_names.iter().enumerate() {
-                    names.push(format!("log_{iso}"));
-                    vals.push(
-                        (0..nz)
-                            .map(|k| safe_log10(model.cell_xa(k)[j]))
-                            .collect(),
-                    );
-                    is_int.push(false);
-                }
-            }
-            ProfileColumnSpec::Nuclide(_, iso) => {
-                let slot =
-                    resolve_iso_slot(model, iso).ok().and_then(|(_, s)| s);
-                names.push(iso.clone());
-                vals.push(
-                    (0..nz)
-                        .map(|k| slot.map_or(0.0, |j| model.cell_xa(k)[j]))
-                        .collect(),
-                );
-                is_int.push(false);
-            }
-            ProfileColumnSpec::LogNuclide(_, iso) => {
-                let slot =
-                    resolve_iso_slot(model, iso).ok().and_then(|(_, s)| s);
-                names.push(format!("log_{iso}"));
-                vals.push(
-                    (0..nz)
-                        .map(|k| {
-                            slot.map_or(-99.0, |j| {
-                                safe_log10(model.cell_xa(k)[j])
-                            })
-                        })
-                        .collect(),
-                );
-                is_int.push(false);
-            }
-            ProfileColumnSpec::CategoryEps(cid) => {
-                let cname =
-                    spyres_chem::category_name(*cid).unwrap_or("unknown");
-                names.push(cname.to_owned());
-                vals.push(
-                    (0..nz)
-                        .map(|k| {
-                            model
-                                .aux
-                                .eps_nuc_categories
-                                .get(k)
-                                .map_or(0.0, |c| c[cid - 1])
-                        })
-                        .collect(),
-                );
-                is_int.push(false);
-            }
-            ProfileColumnSpec::NuclideProp(prop, cid, iso) => {
-                let slot = iso_slot_for_chem_id(model, *cid);
-                names.push(format!("{}{iso}", prop.header_prefix()));
-                let mut col = Vec::with_capacity(nz);
-                for k in 0..nz {
-                    col.push(eval_nuclide_prop(
-                        model, *prop, *cid, slot, k, &extras,
-                    )?);
-                }
-                vals.push(col);
-                is_int.push(false);
-            }
-            ProfileColumnSpec::RateProp(kind, rname) => {
-                names.push(format!("{}{rname}", kind.header_prefix()));
-                vals.push(vec![0.0; nz]);
-                is_int.push(false);
-            }
-            ProfileColumnSpec::AddRates(_) => {}
-            ProfileColumnSpec::Extra(slot_1based) => {
-                names.push(format!("extra_{slot_1based}"));
-                vals.push(vec![0.0; nz]);
-                is_int.push(false);
-            }
-        }
-    }
+    // `get_data_for_profile_columns` calls `do_get_data_for_profile_columns`,
+    // which runs `do_profile_info` without writing (`star/public/
+    // star_lib.f90:730-744`, `star/private/profile.f90:324-336`).
+    let data = do_get_data_for_profile_columns(model, specs, &[])?;
     Ok(ProfileColumnsData {
-        names,
-        vals,
-        is_int,
+        names: data.names,
+        vals: data.vals,
+        is_int: data.is_int,
     })
 }
 

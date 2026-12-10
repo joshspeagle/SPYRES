@@ -2420,7 +2420,8 @@ pub fn eval_kap_for_range(
     };
     let model_ref: &StarModel = model;
 
-    let kap_cell = |k: usize| -> Result<(f64, f64, f64, [f64; 4]), StarError> {
+    let kap_cell =
+        |k: usize| -> Result<(f64, f64, f64, [f64; 4], f64), StarError> {
         let (xa_k, zbar_k, xh_k, xhe_k, z_k) = if use_start_comp {
             let xs = &model.xa_start[k * species..(k + 1) * species];
             let comp = get_composition_info(catalog, chem_id, xs, true)
@@ -2504,6 +2505,27 @@ pub fn eval_kap_for_range(
                     use_other_kap: model.controls.use_other_kap,
                 },
             )?
+        };
+        // `s% kap_frac_op_mono(k)`: zero on entry (`star/private/
+        // kap_support.f90:258`), `beta % val` once the fraction is known
+        // (`:315`), and zero again on the `ierr` fallback (`:450`).
+        let kap_frac_op_mono = match op_mono_kap {
+            crate::micro::op_mono::OpMonoKap::Standard if !use_simple_es => {
+                let beta = crate::micro::op_mono::op_mono_beta_for_cell(
+                    op_mono,
+                    k + 1,
+                    log_t,
+                )?
+                .val;
+                if beta > 0.0 {
+                    0.0
+                } else {
+                    beta
+                }
+            }
+            crate::micro::op_mono::OpMonoKap::Standard => 0.0,
+            crate::micro::op_mono::OpMonoKap::OpMono { .. } => 1.0,
+            crate::micro::op_mono::OpMonoKap::Blend { beta, .. } => beta.val,
         };
         let (kap_raw, dlnkap_dlnd, dlnkap_dlnt, kap_fracs) = if use_simple_es {
             (0.2 * (1.0 + xh_k), 0.0, 0.0, [0.0; 4])
@@ -2644,20 +2666,20 @@ pub fn eval_kap_for_range(
                 "do_kap_for_cell: non-finite scaled opacity ({kap}) at zone {k}"
             )));
         }
-        Ok((kap, dlnd, dlnt, kap_fracs))
+        Ok((kap, dlnd, dlnt, kap_fracs, kap_frac_op_mono))
     };
     // A hook that must not be called concurrently (`parallel_safe`) is
     // evaluated cell by cell on this thread; cells are independent, so the
     // results are the same.
     let serial = other_kap.as_ref().is_some_and(|h| !h.0.parallel_safe());
-    let kap_results: Result<Vec<(f64, f64, f64, [f64; 4])>, StarError> =
+    let kap_results: Result<Vec<(f64, f64, f64, [f64; 4], f64)>, StarError> =
         if serial {
             (k_lo..=k_end).map(kap_cell).collect()
         } else {
             (k_lo..=k_end).into_par_iter().map(kap_cell).collect()
         };
 
-    for (offset, (kap, dlnd, dlnt, fracs)) in
+    for (offset, (kap, dlnd, dlnt, fracs, frac_op_mono)) in
         kap_results?.into_iter().enumerate()
     {
         let k = k_lo + offset;
@@ -2665,6 +2687,7 @@ pub fn eval_kap_for_range(
         model.d_opacity_dlnd[k] = dlnd;
         model.d_opacity_dlnt[k] = dlnt;
         model.aux.kap_frac[k] = fracs;
+        model.aux.kap_frac_op_mono[k] = frac_op_mono;
     }
     Ok(())
 }

@@ -4,8 +4,10 @@
 //! `star/private/history.f90`, and `star/defaults/history_columns.list`).
 
 pub mod eval;
+pub mod integrals;
 pub mod names;
 pub mod parser;
+pub mod spec_codes;
 pub mod specs;
 pub mod writer;
 

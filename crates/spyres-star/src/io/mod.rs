@@ -4,7 +4,6 @@
 pub(crate) mod columns_list;
 pub mod history;
 pub mod history_cols_legacy;
-pub mod history_extra;
 pub mod log_reader;
 pub mod logs_writer;
 pub mod model_io;

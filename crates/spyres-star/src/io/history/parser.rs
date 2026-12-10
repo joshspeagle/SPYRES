@@ -158,7 +158,7 @@ pub fn parse_star_history_columns(
     Ok(specs)
 }
 
-fn history_registry() -> &'static HistoryColumnRegistry {
+pub(crate) fn history_registry() -> &'static HistoryColumnRegistry {
     static REG: OnceLock<HistoryColumnRegistry> = OnceLock::new();
     REG.get_or_init(|| {
         history_column_names_init()

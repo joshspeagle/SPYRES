@@ -281,6 +281,10 @@ pub struct StarModel {
     /// Start-of-step total nuclear energy rate $\epsilon_{\mathrm{nuc}}$ (`eps_nuc_start`, intra-step).
     #[serde(skip)]
     pub eps_nuc_start: Vec<f64>,
+    /// Start-of-step mean molecular weight (`mu_start`, intra-step;
+    /// `star/private/struct_burn_mix.f90:323`).
+    #[serde(skip)]
+    pub mu_start: Vec<f64>,
     /// Start-of-step integrated nuclear luminosity by category in $\mathrm{erg\,s^{-1}}$ (`luminosity_by_category_start`, intra-step).
     #[serde(skip)]
     pub lum_by_category_start: Vec<[f64; spyres_chem::NUM_CATEGORIES]>,
@@ -667,6 +671,7 @@ impl StarModel {
             non_nuc_neu_start: vec![0.0; nz],
             ye_start: Vec::new(),
             eps_nuc_start: Vec::new(),
+            mu_start: Vec::new(),
             lum_by_category_start: Vec::new(),
             xa_start: vec![0.0; nz * species],
             xa_sub_xa_start: Vec::new(),

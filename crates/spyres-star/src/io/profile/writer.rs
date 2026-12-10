@@ -14,7 +14,7 @@ use crate::controls::output::OutputControls;
 use crate::controls::StarError;
 use crate::io::history::{validate_extra_header_items, MesaCellValue};
 use crate::io::profile_getval_extra::{
-    build_expanded_profile_layout, eval_profile_spec_cell,
+    build_expanded_profile_layout, eval_profile_spec_cell, net_for_rate_columns,
 };
 use crate::io::report::{
     center_avg_x_by_name, center_value, format_mesa_dbl,
@@ -185,6 +185,13 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     extra_cols: &[(String, Vec<f64>)],
     eval_extras: &ProfileEvalExtras<'_>,
 ) -> Result<(String, String), StarError> {
+    // Rate columns read the run's net (`s% net_handle`,
+    // `star/private/profile_getval.f90:312-323`).
+    let model_net = net_for_rate_columns(model, specs, eval_extras)?;
+    let eval_extras = &ProfileEvalExtras {
+        net: model_net.as_deref().or(eval_extras.net),
+        ..*eval_extras
+    };
     let nz = model.nz;
     let o = &model.controls.output;
     let stop_bad = model.controls.stop_for_bad_nums;
@@ -304,14 +311,14 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     }
 
     // 2. Expand column names (`star/private/profile.f90:633-656`) and pre-resolve slots.
-    let prefixes = ProfilePrefixCache::build(model, ctx, specs);
+    let prefixes = ProfilePrefixCache::build(model, ctx, specs)?;
     let layout = build_expanded_profile_layout(
         model,
         ctx,
         &prefixes,
         specs,
         eval_extras,
-    );
+    )?;
     let mut col_names_owned = layout.names;
     for (name, _) in extra_cols {
         col_names_owned.push(name.trim().to_owned());

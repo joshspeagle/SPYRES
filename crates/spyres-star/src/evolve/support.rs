@@ -836,12 +836,14 @@ pub fn eval_lum_by_category_erg_s(
     out
 }
 
-/// Snapshots start-of-step `ye_start`, `eps_nuc_start`, and
+/// Snapshots start-of-step `ye_start`, `eps_nuc_start`, `mu_start`, and
 /// `lum_by_category_start` (`set_start_of_step_info` in
 /// `star/private/evolve.f90:1748-1808` and `struct_burn_mix.f90:268-356`).
 pub fn snapshot_step_start_extras(model: &mut StarModel) {
     model.ye_start.clone_from(&model.ye);
     model.eps_nuc_start.clone_from(&model.eps_nuc);
+    // `s% mu_start(k) = s% mu(k)` (`star/private/struct_burn_mix.f90:323`).
+    model.mu_start.clone_from(&model.mu);
     model.lum_by_category_start = eval_lum_by_category_erg_s(model);
 }
 

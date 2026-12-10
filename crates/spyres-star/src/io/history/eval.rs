@@ -15,7 +15,7 @@ use crate::controls::StarError;
 use crate::evolve::core_masses::{
     eval_core_infall_and_rebound_cms, get_ejecta_mass, get_remnant_mass,
 };
-use crate::io::history_extra::{apsidal_constant, get_int_k_r_dr};
+use crate::io::history::integrals::{apsidal_constant, get_int_k_r_dr};
 use crate::io::report::{
     center_avg_x_by_name, center_avg_x_slot, center_value, center_value_by,
     csound_face_at, equatorial_and_polar_r_cm, eval_astero_report_scalars,
