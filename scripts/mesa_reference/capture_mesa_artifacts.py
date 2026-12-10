@@ -9,20 +9,30 @@ directories, snapshots per-stage ``LOGS`` and ``profiles`` into
 ``map.data``, ``outputs/*``, and extras outputs) without deleting profiles or
 photos. Optionally packs a deterministic ``.tar.zst`` archive reusing
 ``build_mesa_histories.py`` canonical zstd and text sanitization helpers.
+
+Each case is staged as the gcov census stages it
+(``benchmarks/fortran_mesa/coverage/run_gcov_cases.py``): the manifest's
+``regenerated_inputs`` replace the shipped models, cases whose ``rn`` or
+inlists reach ``../../..`` run inside a linked copy of the MESA tree, and the
+run's per-stage step counts and termination codes are checked against
+``mesa_terminations.toml`` and ``mesa_stage_steps.json``. A case whose counts
+differ is recorded as ``ref_mismatch`` and the script exits non-zero: its
+artifacts are not a reference (fail closed).
 """
 
 from __future__ import annotations
 
 import argparse
 import collections
+import dataclasses
 import datetime
 import hashlib
 import importlib.util
 import json
 import os
 import pathlib
-import resource
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -37,7 +47,14 @@ SRC_ROOT = REPO_ROOT / "src"
 if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
+COVERAGE_DIR = REPO_ROOT / "benchmarks" / "fortran_mesa" / "coverage"
+if str(COVERAGE_DIR) not in sys.path:
+    sys.path.insert(0, str(COVERAGE_DIR))
+
+import run_gcov_cases  # noqa: E402
+
 from spyres.testing.compare import declared_artifacts  # noqa: E402
+from spyres.testing.harness import regenerated_inputs  # noqa: E402
 
 _SKIP_PRE_TOP: frozenset[str] = frozenset(
     {"docs", "make", "src", ".mesa_temp_cache", "LOGS", "photos"}
@@ -132,17 +149,6 @@ def _inject_stage_helper(rn_text: str, helper_path: pathlib.Path) -> str:
     return "".join(out_lines)
 
 
-def _rss_limit_preexec(max_rss_gb: float | None) -> Any:
-    if max_rss_gb is None or max_rss_gb <= 0.0:
-        return None
-    limit_bytes = int(max_rss_gb * (1024**3))
-
-    def _set_limit() -> None:
-        resource.setrlimit(resource.RLIMIT_AS, (limit_bytes, limit_bytes))
-
-    return _set_limit
-
-
 def _run_subprocess(
     cmd: list[str],
     cwd: pathlib.Path,
@@ -150,22 +156,88 @@ def _run_subprocess(
     log_path: pathlib.Path,
     timeout_sec: int,
     max_rss_gb: float | None = None,
-) -> tuple[int, bool]:
+) -> tuple[int, str | None, float]:
+    """Run ``cmd`` in its own process group under a wall and RSS limit.
+
+    The resident set of the whole process tree is polled, as the gcov
+    census does (``run_gcov_cases.tree_rss_kb``), rather than capping the
+    address space: OpenMP thread stacks reserve far more virtual memory
+    than MESA touches.
+
+    Returns:
+        Exit code (``-9`` when killed), the limit that killed the run
+        (``"timeout"`` or ``"rss_exceeded"``, else ``None``) and the peak
+        resident set of the tree in MiB.
+    """
+    max_kb = int(max_rss_gb * 1024 * 1024) if max_rss_gb else 0
+    peak_kb = 0
+    killed: str | None = None
+    t0 = time.monotonic()
     with log_path.open("w", encoding="utf-8") as log_fh:
-        try:
-            proc = subprocess.run(
-                cmd,
-                cwd=cwd,
-                env=env,
-                stdout=log_fh,
-                stderr=subprocess.STDOUT,
-                timeout=timeout_sec,
-                preexec_fn=_rss_limit_preexec(max_rss_gb),
-                check=False,
-            )
-            return proc.returncode, False
-        except subprocess.TimeoutExpired:
-            return 124, True
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdout=log_fh,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        while proc.poll() is None:
+            rss_kb = run_gcov_cases.tree_rss_kb(proc.pid)
+            peak_kb = max(peak_kb, rss_kb)
+            if max_kb > 0 and rss_kb > max_kb:
+                killed = "rss_exceeded"
+            elif time.monotonic() - t0 > timeout_sec:
+                killed = "timeout"
+            if killed is not None:
+                os.killpg(proc.pid, signal.SIGKILL)
+                break
+            time.sleep(0.25)
+        rc = proc.wait()
+    return rc, killed, round(peak_kb / 1024.0, 1)
+
+
+def _mesa_env(
+    mesa_dir: pathlib.Path,
+    mesasdk_root: pathlib.Path,
+    caches_dir: pathlib.Path,
+    threads: int,
+) -> dict[str, str]:
+    """Return the environment of a pristine MESA ``26.4.1`` case run.
+
+    Matches the gcov census (``run_gcov_cases.build_mesa_env``) except that
+    nothing is instrumented: the pristine tree, ``MESASDK_MATH_SLOT=crmath``,
+    ``MESA_SKIP_OPTIONAL=t`` and a private ``MESA_CACHES_DIR``.
+    """
+    env = os.environ.copy()
+    env["MESA_DIR"] = str(mesa_dir)
+    env["MESASDK_ROOT"] = str(mesasdk_root)
+    env["MESASDK_MATH_SLOT"] = "crmath"
+    env["MESA_CACHES_DIR"] = str(caches_dir)
+    env["OMP_NUM_THREADS"] = str(threads)
+    env["OPENBLAS_NUM_THREADS"] = str(threads)
+    env["MESA_SKIP_OPTIONAL"] = "t"
+    env.pop("DISPLAY", None)
+    sdk_bin = str(mesasdk_root / "bin")
+    env["PATH"] = f"{sdk_bin}{os.pathsep}{env.get('PATH', '')}"
+    return env
+
+
+@dataclasses.dataclass(frozen=True)
+class CaseReference:
+    """What a case's MESA ``26.4.1`` reference run must reproduce.
+
+    Attributes:
+        terminations: The case's ``mesa_terminations.toml`` entry (stage
+            steps, stage codes, evidence), or ``None`` when it has none.
+        stage_steps: The case's ``mesa_stage_steps.json`` step counts, or
+            ``None`` when it has none.
+        regenerated: The manifest's ``regenerated_inputs`` of the case.
+    """
+
+    terminations: dict[str, Any] | None
+    stage_steps: list[int] | None
+    regenerated: tuple[regenerated_inputs.RegeneratedInput, ...] = ()
 
 
 def capture_one_case(
@@ -182,8 +254,17 @@ def capture_one_case(
     max_rss_gb: float,
     skip_existing: bool,
     cleanup_work: bool,
+    reference: CaseReference,
 ) -> dict[str, Any]:
-    """Build, execute, and collect non-history artifacts of one MESA case."""
+    """Build, execute, check and collect non-history artifacts of one case.
+
+    The record's ``status`` is ``ok`` only when ``./rn`` exits 0 and the
+    per-stage steps and codes match ``reference``; otherwise it is
+    ``compile_failed``, ``timeout``, ``rss_exceeded``, ``exit_<rc>`` or
+    ``ref_mismatch`` (with ``ref_reason``). Artifacts are collected in every
+    case so a failure can be inspected, but only ``ok`` records are a
+    reference.
+    """
     case_out = out_root / "runs" / suite / case
     manifest_file = case_out / "artifacts_manifest.json"
     if skip_existing and manifest_file.is_file():
@@ -194,23 +275,28 @@ def capture_one_case(
     src_case = mesa_dir / suite / "test_suite" / case
     if not src_case.is_dir():
         raise FileNotFoundError(f"missing MESA case dir: {src_case}")
-
-    work_case = work_root / suite / case
-    if work_case.exists():
-        shutil.rmtree(work_case)
-    work_case.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(src_case, work_case, symlinks=True)
+    # Replace shipped models as the manifest declares (#866), then stage
+    # the case as the gcov census does: a case that reaches ../../.. runs
+    # inside a linked copy of the MESA tree.
+    src_case = regenerated_inputs.stage_case_dir(
+        suite, src_case, reference.regenerated, REPO_ROOT
+    )
+    work_case, cleanup_root = run_gcov_cases.stage_case_work(
+        src_case,
+        suite,
+        case,
+        f"{suite}__{case}",
+        mesa_dir,
+        work_root,
+        allow_overwrite=True,
+    )
+    # stage_case_work makes an empty gcda/ for the coverage runs; this run
+    # is not instrumented.
+    (work_case / "gcda").rmdir()
 
     pre_hashes = _snapshot_tree(work_case, _SKIP_PRE_TOP)
     caches_dir.mkdir(parents=True, exist_ok=True)
-    env = os.environ.copy()
-    env["MESA_DIR"] = str(mesa_dir)
-    env["MESASDK_ROOT"] = str(mesasdk_root)
-    env["MESA_CACHES_DIR"] = str(caches_dir)
-    env["OMP_NUM_THREADS"] = str(threads)
-    env["MESA_SKIP_OPTIONAL"] = "t"
-    sdk_bin = str(mesasdk_root / "bin")
-    env["PATH"] = f"{sdk_bin}{os.pathsep}{env.get('PATH', '')}"
+    env = _mesa_env(mesa_dir, mesasdk_root, caches_dir, threads)
 
     t0 = time.monotonic()
     mk_cmd = (
@@ -219,14 +305,14 @@ def capture_one_case(
         or (work_case / "makefile").is_file()
         else ["make", "-C", "make", f"MESA_DIR={mesa_dir}"]
     )
-    mk_rc, mk_to = _run_subprocess(
+    mk_rc, mk_killed, _ = _run_subprocess(
         mk_cmd, work_case, env, work_case / "mk.log", timeout_sec=600
     )
     if mk_rc != 0:
         return {
             "suite": suite,
             "case": case,
-            "status": "compile_timeout" if mk_to else "compile_failed",
+            "status": "compile_timeout" if mk_killed else "compile_failed",
             "wall_sec": round(time.monotonic() - t0, 3),
             "files": {},
         }
@@ -242,7 +328,7 @@ def capture_one_case(
         encoding="utf-8",
     )
     rn_wrap.chmod(0o755)
-    rn_rc, rn_to = _run_subprocess(
+    rn_rc, rn_killed, peak_rss_mb = _run_subprocess(
         ["bash", str(rn_wrap)],
         work_case,
         env,
@@ -251,6 +337,22 @@ def capture_one_case(
         max_rss_gb=max_rss_gb,
     )
     wall_sec = round(time.monotonic() - t0, 3)
+
+    out_text = (work_case / "out.txt").read_text(
+        encoding="utf-8", errors="replace"
+    )
+    telem = run_gcov_cases.parse_mesa_telemetry(out_text, suite=suite)
+    ref_matched, ref_reason = run_gcov_cases.check_reference_match(
+        suite,
+        case,
+        out_text,
+        telem,
+        reference.terminations,
+        reference.stage_steps,
+    )
+    if reference.stage_steps is None:
+        ref_matched = False
+        ref_reason = f"no mesa_stage_steps.json entry for {suite}/{case}"
 
     case_out.mkdir(parents=True, exist_ok=True)
     for meta_name in ("mk.log", "out.txt"):
@@ -293,14 +395,27 @@ def capture_one_case(
         collected[rel] = {"kind": kind, "bytes": len(raw), "sha256": sha}
         kind_counts[kind] += 1
 
-    status = "timeout" if rn_to else ("ok" if rn_rc == 0 else f"exit_{rn_rc}")
+    if rn_killed is not None:
+        status = rn_killed
+    elif rn_rc != 0:
+        status = f"exit_{rn_rc}"
+    elif not ref_matched:
+        status = "ref_mismatch"
+    else:
+        status = "ok"
     record: dict[str, Any] = {
         "suite": suite,
         "case": case,
         "status": status,
         "rn_exit_code": rn_rc,
+        "ref_matched": ref_matched,
+        "ref_reason": ref_reason,
+        "stage_steps": telem.get("stage_steps"),
+        "stage_codes": telem.get("stage_codes"),
+        "regenerated_inputs": [r.file for r in reference.regenerated],
         "threads": threads,
         "wall_sec": wall_sec,
+        "peak_rss_mb": peak_rss_mb,
         "counts_by_kind": dict(sorted(kind_counts.items())),
         "files": collected,
     }
@@ -308,8 +423,8 @@ def capture_one_case(
         json.dumps(record, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    if cleanup_work and work_case.exists():
-        shutil.rmtree(work_case)
+    if cleanup_work and cleanup_root.exists():
+        shutil.rmtree(cleanup_root)
     return record
 
 
@@ -361,6 +476,39 @@ def _load_manifest_cases(repo_root: pathlib.Path) -> list[tuple[str, str]]:
     return [(str(c["suite"]), str(c["case"])) for c in manifest["cases"]]
 
 
+def load_case_references(
+    repo_root: pathlib.Path,
+) -> dict[tuple[str, str], CaseReference]:
+    """Return the reference every manifest case's run is checked against.
+
+    Reads the case manifest (``regenerated_inputs``), the termination ledger
+    with its exceptions, and ``mesa_stage_steps.json``, through the gcov
+    census's own loaders so both runs judge a case the same way.
+    """
+    hh = repo_root / "benchmarks" / "history_harness"
+    manifest = tomllib.loads(
+        (hh / "case_manifest.toml").read_text(encoding="utf-8")
+    )
+    terms = run_gcov_cases.load_terminations_reference(
+        hh / "mesa_terminations.toml",
+        hh / "mesa_termination_exceptions.toml",
+    )
+    steps = run_gcov_cases.load_stage_steps_reference(
+        hh / "mesa_stage_steps.json"
+    )
+    out: dict[tuple[str, str], CaseReference] = {}
+    for c in manifest["cases"]:
+        key = (str(c["suite"]), str(c["case"]))
+        out[key] = CaseReference(
+            terminations=terms.get(key),
+            stage_steps=steps.get(key),
+            regenerated=regenerated_inputs.parse_regenerated_inputs(
+                c.get("regenerated_inputs"), f"{key[0]}/{key[1]}"
+            ),
+        )
+    return out
+
+
 def _select_cases(
     all_cases: Sequence[tuple[str, str]],
     requested: Sequence[str] | None,
@@ -400,6 +548,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ns = parser.parse_args(list(argv) if argv is not None else None)
 
     selected = _select_cases(_load_manifest_cases(REPO_ROOT), ns.cases)
+    refs = load_case_references(REPO_ROOT)
     records = [
         capture_one_case(
             suite=s,
@@ -414,6 +563,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             max_rss_gb=ns.max_rss_gb,
             skip_existing=ns.skip_existing,
             cleanup_work=ns.cleanup_work,
+            reference=refs[(s, c)],
         )
         for s, c in selected
     ]
