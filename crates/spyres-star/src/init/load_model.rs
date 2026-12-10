@@ -134,6 +134,7 @@ pub(crate) fn finish_load_model(
 
     // `read_model.f90:102-129`.
     if model.controls.rotation_flag {
+        crate::hydro::rotation::require_rotation_hooks(model)?;
         if model.aux.have_j_rot {
             crate::hydro::rotation::use_xh_to_update_i_rot(model);
             for k in 0..model.nz {

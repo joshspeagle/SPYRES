@@ -718,6 +718,7 @@ fn test_rotmix_st_guards_smoothing_clipping_and_d_omega_mixing() {
     // 3. Deferred upstream `#503`: ST active while both `D_ES_factor` and
     //    `D_GSF_factor` are zero leaves `kap_cond` unset.
     let mut m_503 = zams_4m();
+    m_503.controls.rotation_flag = true;
     apply_uniform_rotation(&mut m_503, 1.0e-5);
     m_503.controls.mix_wind.d_st_factor = 1.0;
     m_503.controls.mix_wind.d_es_factor = 0.0;
@@ -728,6 +729,7 @@ fn test_rotmix_st_guards_smoothing_clipping_and_d_omega_mixing() {
 
     // 4. Full rotational mixing suite on sheared 4 Msun ZAMS.
     let mut m = build_ledoux_core_gradient_4m();
+    m.controls.rotation_flag = true;
     apply_uniform_rotation(&mut m, 2.0e-5);
     for k in 0..m.nz {
         m.omega[k] = 2.0e-5 * (1.0 + 0.6 * (1.0 - m.q[k]));
@@ -897,6 +899,7 @@ fn test_omega_mix_guards_torques_quad_conservation_and_standalone() {
     assert!(do_solve_omega_mix(&mut m1, 1.0e5).is_err(), "nz=1");
 
     let mut m_base = zams_4m();
+    m_base.controls.rotation_flag = true;
     apply_uniform_rotation(&mut m_base, 1.0e-5);
     let omega_snap = m_base.omega.clone();
     assert_eq!(
@@ -957,6 +960,7 @@ fn test_omega_mix_guards_torques_quad_conservation_and_standalone() {
     // 5. Coupled `am_nu_j` + `am_nu_omega` with sheared `omega` and spatially
     //    varying `i_rot` conserves total angular momentum to < 1e-13.
     let mut m_diff = zams_4m();
+    m_diff.controls.rotation_flag = true;
     apply_uniform_rotation(&mut m_diff, 1.0e-5);
     for k in 0..m_diff.nz {
         m_diff.omega[k] = 1.0e-5 * (1.0 + 0.5 * m_diff.q[k]);

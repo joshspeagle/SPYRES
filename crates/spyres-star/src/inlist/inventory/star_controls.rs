@@ -63,11 +63,10 @@ pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
 
 /// `&controls` keys in [`CONTROLS_SUPPORTED`] that are supported only at
 /// their upstream default `.false.`: the debugging fill of arrays with NaNs
-/// (`fill_arrays_with_NaNs`, `star/defaults/controls.defaults:11574`) and the
-/// `other_eval_fp_ft` hook (`use_other_eval_fp_ft`, `:11765`), neither of
-/// which is ported. Set to `.true.`, they are unsupported controls (`#147`).
+/// (`fill_arrays_with_NaNs`, `star/defaults/controls.defaults:11574`), which
+/// is not ported. Set to `.true.`, it is an unsupported control (`#147`).
 pub(crate) const CONTROLS_SUPPORTED_ONLY_FALSE: &[&str] =
-    &["fill_arrays_with_nans", "use_other_eval_fp_ft"];
+    &["fill_arrays_with_nans"];
 
 /// Supported `&controls` keys.
 pub const CONTROLS_SUPPORTED: &[&str] = &[
@@ -1191,12 +1190,15 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "tdc_alpha_c",
     "tdc_alpha_d",
     "tdc_alpha_m",
+    "tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation",
     "tdc_alpha_pt",
     "tdc_alpha_r",
     "tdc_alpha_s",
+    "tdc_hydro_use_mass_interp_face_values",
     "tdc_include_eturb_in_energy_equation",
     "tdc_num_innermost_cells_forced_nonturbulent",
     "tdc_num_outermost_cells_forced_nonturbulent",
+    "tdc_use_density_form_for_eddy_viscosity",
     "teff_lower_limit",
     "teff_upper_limit",
     "terminal_interval",
@@ -1249,6 +1251,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_accreting_state",
     "use_other_adjust_mdot",
     "use_other_alpha_mlt",
+    "use_other_am_mixing",
     "use_other_before_struct_burn_mix",
     "use_other_brunt",
     "use_other_brunt_smoothing",
@@ -1257,6 +1260,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_close_gaps",
     "use_other_d_mix",
     "use_other_eval_fp_ft",
+    "use_other_eval_i_rot",
     "use_other_kap",
     "use_other_mesh_delta_coeff_factor",
     "use_other_mesh_functions",

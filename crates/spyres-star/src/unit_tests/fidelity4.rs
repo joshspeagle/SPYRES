@@ -119,6 +119,7 @@ fn test_uniform_rotation_sets_rotation_flag_and_w_div_wc() {
     let mut model = load_zams_model(controls, job.clone())
         .expect("1 Msun ZAMS should load");
 
+    model.controls.rotation_flag = true;
     apply_uniform_rotation(&mut model, 1.0e-5);
     assert!(model.controls.rotation_flag);
     assert!(model.aux.w_div_wc[0] > 0.0);

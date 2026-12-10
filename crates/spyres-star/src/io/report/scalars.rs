@@ -283,37 +283,26 @@ pub fn csound_face_at(model: &StarModel, k: usize) -> f64 {
     }
 }
 
-/// Shellular equatorial and polar radii `(r_equatorial, r_polar)` in cm at face `k`
-/// (`eval_fp_ft` / `re_from_rpsi_factor`, Fabry+2022 Eq. A.3 in
-/// `star/private/hydro_rotation.f90:789-795, 882-888`).
+/// Shellular equatorial and polar radii `(r_equatorial, r_polar)` in cm at
+/// face `k`: `if_rot(s% r_equatorial, k, alt=s% r(k))` and the same for
+/// `r_polar` (`star/private/profile_getval.f90:1503-1510`).
+///
+/// Upstream reads the stored arrays, but every reader runs after
+/// `set_surf_avg_rotation_info` has called `set_rotation_info(s, .true.)`
+/// (`star/private/report.f90:211`, `star/private/hydro_rotation.f90:617`),
+/// so they hold the values for the current `r` and `w_div_w_crit_roche`;
+/// this evaluates them as that call does
+/// ([`crate::hydro::rotation::face_radii_as_set_rotation_info`]).
 #[must_use]
 #[inline]
 pub fn equatorial_and_polar_r_cm(model: &StarModel, k: usize) -> (f64, f64) {
-    let r = model.r.get(k).copied().unwrap_or(0.0);
     if !model.controls.rotation_flag {
+        let r = model.r[k];
         return (r, r);
     }
-    // With a binary tidal deformation hook, `set_rotation_info` calls
-    // `binary_other_fp_ft` after `eval_fp_ft` (`star/private/hydro_rotation.f90:556-569`),
-    // and `roche_fp_ft` sets both radii to `r`
-    // (`binary/private/binary_roche_deformation.f90:288-289`).
-    if model.aux.tidal_deformation.is_some() {
-        return (r, r);
-    }
-    let w = model.aux.w_div_wc.get(k).copied().unwrap_or(0.0).abs();
-    // `w2 = pow2(w)`, `w4 = pow4(w)`, `w6 = pow6(w)` (`eval_fp_ft`,
-    // `star/private/hydro_rotation.f90:778-780`), whose values are
-    // `x*x*x*x` and `x*x*x*x*x*x` (`math/private/math_pown.f90:94-121`,
-    // `auto_diff/private/auto_diff_real_1var_order1_module.f90:900-919`),
-    // then `re_from_rpsi_factor(w2% val, w4% val, w6% val)`
-    // (`hydro_rotation.f90:790, 882-888`).
-    let w2 = spyres_math::pow2(w);
-    let w4 = spyres_math::pow4(w);
-    let w6 = spyres_math::pow6(w);
-    let re_fac = crate::hydro::rotation::re_from_rpsi_factor(w2, w4, w6);
-    let r_eq = (r * re_fac).max(r);
-    let r_pol = (r_eq / (1.0 + 0.5 * w2)).min(r);
-    (r_eq, r_pol)
+    let (r_polar, r_equatorial) =
+        crate::hydro::rotation::face_radii_as_set_rotation_info(model, k);
+    (r_equatorial, r_polar)
 }
 
 /// Local face Eddington luminosity `get_Ledd(s, k)` in $\mathrm{erg\,s^{-1}}$

@@ -507,6 +507,18 @@ pub struct StarControls {
     pub use_other_neu: bool,
     /// Enable custom `other_kap` hook (`use_other_kap`).
     pub use_other_kap: bool,
+    /// Call the installed `other_am_mixing` hook at the end of `update_rotation_mixing_info` (`use_other_am_mixing`).
+    pub use_other_am_mixing: bool,
+    /// Use the installed `other_eval_fp_ft` hook in `set_rotation_info` (`use_other_eval_fp_ft`).
+    pub use_other_eval_fp_ft: bool,
+    /// Use the installed `other_eval_i_rot` hook in `set1_i_rot` (`use_other_eval_i_rot`).
+    pub use_other_eval_i_rot: bool,
+    /// Mass-weighted TDC face weights (`TDC_hydro_use_mass_interp_face_values`, `controls.defaults:6546`).
+    pub tdc_hydro_use_mass_interp_face_values: bool,
+    /// Start-of-step `mlt_vc_old` for the TDC eddy-viscosity `w` (`TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation`, `controls.defaults:2372`).
+    pub tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation: bool,
+    /// Density form of d(v/r)/dr in the TDC eddy viscosity (`TDC_use_density_form_for_eddy_viscosity`, `controls_dev.defaults:189`).
+    pub tdc_use_density_form_for_eddy_viscosity: bool,
     /// Enable custom `other_mlt_results` hook (`use_other_mlt_results`).
     pub use_other_mlt_results: bool,
     /// Time-centre P, L and r in MLT (`include_mlt_in_velocity_time_centering`, `controls_dev.defaults:224`).

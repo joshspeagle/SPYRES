@@ -892,6 +892,7 @@ impl StarModel {
             &self.mlt_d_ad,
             &self.mlt_cdc_ad,
             &self.aux.eq_ad,
+            &self.aux.chi_ad,
             &self.aux.u_face_ad,
             &self.aux.p_face_ad,
             &self.aux.extra_grav,

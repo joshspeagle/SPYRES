@@ -213,6 +213,10 @@ pub struct HydroAuxState {
     pub irradiation_heat: Vec<f64>,
     /// Turbulent energy work cell heating $E_{q,k}$ (`Eq_ad`).
     pub eq_ad: Vec<StarAdOrder1>,
+    /// TDC face eddy-viscosity energy `Chi_ad` in erg, stored by
+    /// `compute_Chi_div_w_face` (`star/private/tdc_hydro.f90:290-291`).
+    #[serde(default)]
+    pub chi_ad: Vec<StarAdOrder1>,
     /// Turbulent specific kinetic energy $e_{\mathrm{trb},k}$ in $\mathrm{erg\,g^{-1}}$ (`etrb`).
     pub etrb: Vec<f64>,
     /// Start-of-step turbulent specific kinetic energy $e_{\mathrm{trb,start},k}$ (`etrb_start`).
@@ -398,6 +402,17 @@ pub struct HydroAuxState {
     /// zero otherwise.
     #[serde(default)]
     pub d_fp_rot_dw_div_wc: Vec<f64>,
+    /// `s% i_rot(k)% d1Array(i_w_div_wc_00)`, cm^2, set by `eval_i_rot`
+    /// (`star/private/hydro_rotation.f90:222`) and the tidal blend.
+    #[serde(default)]
+    pub d_i_rot_dw_div_wc: Vec<f64>,
+    /// Polar radius `s% r_polar(k)` in cm, set by `set_rotation_info`
+    /// (`star/private/hydro_rotation.f90:556-574, 789-795`).
+    #[serde(default)]
+    pub r_polar: Vec<f64>,
+    /// Equatorial radius `s% r_equatorial(k)` in cm, set with `r_polar`.
+    #[serde(default)]
+    pub r_equatorial: Vec<f64>,
     /// $\partial f_{T,\mathrm{rot},k} / \partial |\omega/\omega_{\mathrm{crit}}|_k$
     /// (`ft_rot(k)% d1Array(i_w_div_wc_00)`, `hydro_rotation.f90:799-804`);
     /// zero without `w_div_wc_flag`.
@@ -473,6 +488,14 @@ pub struct HydroAuxState {
     #[serde(skip)]
     pub other_mlt_results:
         Option<crate::state::aux_hooks::OtherMltResultsHandle>,
+    /// Optional `other_eval_i_rot` hook, used by `set1_i_rot` when
+    /// `use_other_eval_i_rot` (`star/private/hydro_rotation.f90:325-326`).
+    #[serde(skip)]
+    pub other_eval_i_rot: Option<crate::state::aux_hooks::OtherEvalIRotHandle>,
+    /// Optional `other_eval_fp_ft` hook, used by `set_rotation_info` when
+    /// `use_other_eval_fp_ft` (`star/private/hydro_rotation.f90:552-555`).
+    #[serde(skip)]
+    pub other_eval_fp_ft: Option<crate::state::aux_hooks::OtherEvalFpFtHandle>,
     /// Optional `other_accreting_state` hook
     /// (`star/private/eps_mdot.f90:571-574`); `None` is
     /// `null_other_accreting_state`.
@@ -488,6 +511,10 @@ pub struct HydroAuxState {
     /// `None` is `null_other_D_mix`.
     #[serde(skip)]
     pub other_d_mix: Option<StarModelHookHandle>,
+    /// Optional `other_am_mixing` hook (`star/private/mix_info.f90:1736-1739`);
+    /// `None` is `null_other_am_mixing`, which only sets `ierr = 0`.
+    #[serde(skip)]
+    pub other_am_mixing: Option<StarModelHookHandle>,
     /// Optional `other_after_set_mixing_info` hook
     /// (`star/private/mix_info.f90:233-234`); `None` is
     /// `default_other_after_set_mixing_info`.
@@ -739,6 +766,7 @@ impl HydroAuxState {
             eps_phase_separation: vec![0.0; nz],
             irradiation_heat: vec![0.0; nz],
             eq_ad: vec![StarAdOrder1::ZERO; nz],
+            chi_ad: vec![StarAdOrder1::ZERO; nz],
             etrb: vec![0.0; nz],
             etrb_start: vec![0.0; nz],
             et_rsp_old: vec![0.0; nz],
@@ -792,6 +820,9 @@ impl HydroAuxState {
             ft_rot: vec![1.0; nz],
             d_ft_rot_dlnr: vec![0.0; nz],
             d_fp_rot_dw_div_wc: vec![0.0; nz],
+            d_i_rot_dw_div_wc: vec![0.0; nz],
+            r_polar: vec![0.0; nz],
+            r_equatorial: vec![0.0; nz],
             d_ft_rot_dw_div_wc: vec![0.0; nz],
             i_rot: vec![0.0; nz],
             d_i_rot_dlnr: vec![0.0; nz],
@@ -823,7 +854,10 @@ impl HydroAuxState {
             other_close_gaps: None,
             other_accreting_state: None,
             other_mlt_results: None,
+            other_eval_i_rot: None,
+            other_eval_fp_ft: None,
             other_d_mix: None,
+            other_am_mixing: None,
             other_after_set_mixing_info: None,
             other_brunt_smoothing: None,
             set_op_mono_factors: None,
@@ -941,6 +975,9 @@ impl HydroAuxState {
             &mut self.d_fp_rot_dlnr,
             &mut self.d_ft_rot_dlnr,
             &mut self.d_fp_rot_dw_div_wc,
+            &mut self.d_i_rot_dw_div_wc,
+            &mut self.r_polar,
+            &mut self.r_equatorial,
             &mut self.d_ft_rot_dw_div_wc,
             &mut self.i_rot,
             &mut self.d_i_rot_dlnr,
@@ -982,6 +1019,7 @@ impl HydroAuxState {
         }
         for ad in [
             &mut self.eq_ad,
+            &mut self.chi_ad,
             &mut self.extra_grav,
             &mut self.uq_ad,
             &mut self.u_face_ad,

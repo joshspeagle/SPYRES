@@ -67,10 +67,12 @@ pub fn set_mlt_vars(model: &mut StarModel) -> Result<(), StarError> {
 /// Upstream reads `j_rot` as it stands: it is set where `omega` is set
 /// (`read_model.f90:102-129`, `set_uniform_omega` in
 /// `hydro_rotation.f90:492-535`), not here.
-fn refresh_rotation_info(model: &mut StarModel) {
+fn refresh_rotation_info(model: &mut StarModel) -> Result<(), StarError> {
     if model.controls.rotation_flag {
+        crate::hydro::rotation::require_rotation_hooks(model)?;
         crate::hydro::rotation::set_rotation_info(model, true);
     }
+    Ok(())
 }
 
 /// Whether `set_hydro_vars` with `skips` runs `set_rotation_info`: upstream's
@@ -700,9 +702,11 @@ fn do1_mlt_2_impl(
         && (model.controls.v_flag || model.controls.u_flag)
         && model.controls.tdc_alpha_m > 0.0
     {
-        let (eq_face, eq_out) =
-            crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face(model, k);
-        store_tdc_eq(model, k, eq_out);
+        let (eq_face, eq_out, chi_out) =
+            crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face_with_chi(
+                model, k,
+            );
+        store_tdc_eq(model, k, eq_out, chi_out);
         eq_face
     } else {
         StarAdOrder1::ZERO
@@ -1302,7 +1306,12 @@ fn do1_mlt_2_impl(
 
 /// Stores `s% Eq_ad(k) = Eq_face*w_00` and `s% Eq(k)`, the output side
 /// effect of `compute_tdc_Eq_div_w_face` (`star/private/tdc_hydro.f90:352-353`).
-fn store_tdc_eq(model: &mut StarModel, k: usize, eq_out: StarAdOrder1) {
+fn store_tdc_eq(
+    model: &mut StarModel,
+    k: usize,
+    eq_out: StarAdOrder1,
+    chi_out: Option<StarAdOrder1>,
+) {
     let nz = model.nz;
     if model.aux.eq_ad.len() != nz {
         model.aux.eq_ad.resize(nz, StarAdOrder1::ZERO);
@@ -1310,6 +1319,15 @@ fn store_tdc_eq(model: &mut StarModel, k: usize, eq_out: StarAdOrder1) {
     model.aux.rsp.resize(nz);
     model.aux.eq_ad[k] = eq_out;
     model.aux.rsp.eq_rsp[k] = eq_out.val;
+    // `compute_Chi_div_w_face` stores `Chi(k)` and `Chi_ad(k)`
+    // (`star/private/tdc_hydro.f90:290-291`).
+    if let Some(c) = chi_out {
+        if model.aux.chi_ad.len() != nz {
+            model.aux.chi_ad.resize(nz, StarAdOrder1::ZERO);
+        }
+        model.aux.chi_ad[k] = c;
+        model.aux.rsp.chi_rsp[k] = c.val;
+    }
 }
 
 /// `XH1` for `set_thermohaline` at face `k` (0-based): the `h1` mass
@@ -2291,7 +2309,7 @@ pub(crate) fn set_hydro_vars_with_skips(
     // (`star/private/solver_support.f90:832`), so its iterations refresh
     // the rotation information only with `w_div_wc_flag`.
     if rotation_info_refreshed(model, skips) {
-        refresh_rotation_info(model);
+        refresh_rotation_info(model)?;
     }
     if !(skips.solver || skips.grads) {
         do_brunt_b(model)?;

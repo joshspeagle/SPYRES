@@ -1909,7 +1909,7 @@ fn r2_tdc_viscosity() {
                     );
                 }
                 let (alfa, beta) =
-                    get_tdc_alfa_beta_face_weights(k).expect("tdc weights");
+                    get_tdc_alfa_beta_face_weights(&m, k).expect("tdc weights");
                 check_out_f64(case, "tdc_alfa_k4", "val", alfa);
                 check_out_f64(case, "tdc_beta_k4", "val", beta);
                 let eq_w = star33_to_24(&eq_div_w(&m, k).0);
@@ -1939,7 +1939,7 @@ fn r2_tdc_viscosity() {
                 }
 
                 let (alfa, beta) =
-                    get_tdc_alfa_beta_face_weights(k).expect("tdc weights");
+                    get_tdc_alfa_beta_face_weights(&m, k).expect("tdc weights");
                 check_out_f64(case, "tdc_alfa_k4", "val", alfa);
                 check_out_f64(case, "tdc_beta_k4", "val", beta);
                 let eq_w = compute_tdc_eq_div_w_face(&m, k).0;

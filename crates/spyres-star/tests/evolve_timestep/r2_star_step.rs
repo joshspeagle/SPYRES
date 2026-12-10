@@ -2375,6 +2375,7 @@ fn hydro_rotation_set_uniform_omega_matches_mesa() {
     for case in o.cases_with_prefix("hr_uniform_") {
         let mut m = rotation_model(&o, &case);
         let omega0 = o.input(&case, "omega0");
+        m.controls.rotation_flag = true;
         apply_uniform_rotation(&mut m, omega0);
         expect_rotation_state(&o, &case, &m, true);
     }

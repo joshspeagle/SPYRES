@@ -684,6 +684,7 @@ fn test_binary_doing_first_model_of_run_governs_step1_and_checkpoints_independen
             StarJobControls::default(),
         )
         .expect("1.5 Msun rotating ZAMS");
+        donor.controls.rotation_flag = true;
         apply_uniform_rotation(&mut donor, 2.0e-5);
         donor.dt_next = 1.0e2 * SECYER;
         set_hydro_vars(&mut donor, false, false).expect("set_hydro_vars");

@@ -1096,3 +1096,93 @@ impl std::fmt::Debug for OtherMltResultsHandle {
         f.write_str("OtherMltResultsHandle(..)")
     }
 }
+
+/// Callback trait for `other_eval_i_rot`, which `set1_i_rot` calls in place
+/// of `eval_i_rot` when `use_other_eval_i_rot` is set
+/// (`star/private/hydro_rotation.f90:325-326`). Upstream passes no `ierr`.
+pub trait OtherEvalIRotHook: Send + Sync {
+    /// Returns `s% i_rot(k)` (cm^2) for face `k`, radius `r` (cm) and
+    /// `w_div_w_crit_roche`.
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        k: usize,
+        r: f64,
+        w_div_w_crit_roche: f64,
+    ) -> crate::state::star_ad::StarAdOrder1;
+}
+
+/// Cloneable handle on an installed `other_eval_i_rot` routine.
+#[derive(Clone)]
+pub struct OtherEvalIRotHandle(pub std::sync::Arc<dyn OtherEvalIRotHook>);
+
+impl OtherEvalIRotHandle {
+    /// Wraps an [`OtherEvalIRotHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherEvalIRotHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherEvalIRotHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherEvalIRotHandle(..)")
+    }
+}
+
+/// Outputs of `other_eval_fp_ft`: `fp_rot(k)`, `ft_rot(k)`, `r_polar(k)` and
+/// `r_equatorial(k)` (cm).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherEvalFpFtOut {
+    /// `s% fp_rot(k)`.
+    pub fp: crate::state::star_ad::StarAdOrder1,
+    /// `s% ft_rot(k)`.
+    pub ft: crate::state::star_ad::StarAdOrder1,
+    /// `s% r_polar(k)` in cm.
+    pub r_polar: f64,
+    /// `s% r_equatorial(k)` in cm.
+    pub r_equatorial: f64,
+}
+
+/// Callback trait for `other_eval_fp_ft`, which `set_rotation_info` calls in
+/// place of `eval_fp_ft` when `use_other_eval_fp_ft` is set, with arguments
+/// `(id, k, m(k), r(k), rho(k), omega(k), ...)`
+/// (`star/private/hydro_rotation.f90:552-555`).
+pub trait OtherEvalFpFtHook: Send + Sync {
+    /// Returns the new values; `r_polar` and `r_equatorial` arrive holding
+    /// the stored values (`intent(inout)`).
+    ///
+    /// # Errors
+    /// A non-zero upstream `ierr`. `set_rotation_info` discards it, as
+    /// upstream's OpenMP-private `ierr` does, and keeps the stored values.
+    #[allow(clippy::too_many_arguments)]
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        k: usize,
+        xm: f64,
+        r: f64,
+        rho: f64,
+        aw: f64,
+        r_polar: f64,
+        r_equatorial: f64,
+    ) -> Result<OtherEvalFpFtOut, crate::controls::StarError>;
+}
+
+/// Cloneable handle on an installed `other_eval_fp_ft` routine.
+#[derive(Clone)]
+pub struct OtherEvalFpFtHandle(pub std::sync::Arc<dyn OtherEvalFpFtHook>);
+
+impl OtherEvalFpFtHandle {
+    /// Wraps an [`OtherEvalFpFtHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherEvalFpFtHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherEvalFpFtHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherEvalFpFtHandle(..)")
+    }
+}

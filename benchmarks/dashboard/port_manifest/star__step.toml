@@ -214,8 +214,8 @@ upstream_lines = 922
 upstream_sha256 = "6c45474eba5219b2c42f3985912a57a8065e298ddef27c431eac84ed6d963625"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/rotation.rs", "crates/spyres-star/src/init/relax.rs", "crates/spyres-star/src/io/report/format.rs", "crates/spyres-star/src/io/report/scalars.rs", "crates/spyres-star/src/io/report/summaries.rs", "crates/spyres-star/src/rotation/rotation.rs", "crates/spyres-star/src/rotation/unwired.rs"]
-routine_map_partial = ["blend_tidal_values", "compute_j_fluxes_and_extra_jdot", "set1_i_rot", "set_i_rot", "set_i_rot_from_omega_and_j_rot", "set_rotation_info", "set_surf_avg_rotation_info", "set_uniform_omega", "update1_i_rot_from_xh", "use_xh_to_update_i_rot", "use_xh_to_update_i_rot_and_j_rot"]
-notes = "Fixed eval_fp_ft pre-max r_eq_raw order matching hydro_rotation.o:0x132f-0x134b, removed silent .min() len guards in set_j_rot/set_omega, and cleared eval_i_rot, eval_fp_ft, set_j_rot, and set_omega verbatim (15 -> 11 partial). Remaining 11: HydroAuxState lacks d_i_rot_dw_div_wc/r_polar/r_equatorial and StarControls/StarExtras lack use_other_eval_{i_rot,fp_ft} for set1_i_rot/set_i_rot*/update1_i_rot_from_xh/use_xh_to_update_i_rot*/set_rotation_info/blend_tidal_values/set_uniform_omega/compute_j_fluxes_and_extra_jdot (10), plus excluded io/report/scalars.rs (set_surf_avg_rotation_info)."
+routine_map_partial = ["set_surf_avg_rotation_info"]
+notes = "Fixed eval_fp_ft pre-max r_eq_raw order matching hydro_rotation.o:0x132f-0x134b, removed silent .min() len guards in set_j_rot/set_omega, and cleared eval_i_rot, eval_fp_ft, set_j_rot, and set_omega verbatim. P8 then stored the i_rot w_div_wc_00 partial (d_i_rot_dw_div_wc, also carried into compute_j_fluxes_and_extra_jdot), r_polar and r_equatorial (read by the profile/history/report columns through if_rot), added the other_eval_i_rot and other_eval_fp_ft hooks with use_other_eval_{i_rot,fp_ft} (a missing hook is an error in set_hydro_vars and the model load), and made set_uniform_omega zero the fp/ft partials and the radii without setting rotation_flag (10 cleared). Remaining: set_surf_avg_rotation_info, which upstream stores into s% *_avg_surf at evolve.f90:847, report.f90:211 and relax.f90:1361 while SPYRES recomputes on read."
 [files.routine_map]
 "A" = "crates/spyres-star/src/hydro/rotation.rs::roche_a"
 "B" = "crates/spyres-star/src/hydro/rotation.rs::roche_b"
@@ -264,10 +264,10 @@ upstream_path = "star/private/mix_info.f90"
 module = "star"
 upstream_lines = 2438
 upstream_sha256 = "99b856783b44304e0d739ee3adbb065537f266a116a188ae3480b2415a4908a0"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/hydro/rti.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/mix/unwired.rs", "crates/spyres-star/src/rotation/mix.rs", "crates/spyres-star/src/rotation/rotation.rs"]
-routine_map_partial = ["update_rotation_mixing_info"]
-notes = "P8: set_mixing_info carries upstream's check/ierr flow (only a bad D_mix at the final failed() test errors unless stop_for_bad_nums), calls other_after_set_mixing_info and other_D_mix, and close_*_gaps call other_close_gaps (explicit error when none is installed: null pointer upstream, #169). add_RTI_turbulence has the M_RTI taper, RTI_min_m_for_D_mix_floor and the ierr/cycle bad-D path; set_RTI_mixing_info reads s% surface_h1 from the last do_report (#742); get_RTI_sigmas has the stop_for_bad_nums mesa_error; set_dPdr_dRhodr_info errors for nz < 2 (#169). update_rotation_mixing_info has the stop_for_bad_nums non-finite D_mix checks (mix_info.f90:1593,1638,1764) and stays partial (use_other_am_mixing, set_rotation_mixing_info #503/#504)."
+routine_map_partial = []
+notes = "P8: set_mixing_info carries upstream's check/ierr flow (only a bad D_mix at the final failed() test errors unless stop_for_bad_nums), calls other_after_set_mixing_info and other_D_mix, and close_*_gaps call other_close_gaps (explicit error when none is installed: null pointer upstream, #169). add_RTI_turbulence has the M_RTI taper, RTI_min_m_for_D_mix_floor and the ierr/cycle bad-D path; set_RTI_mixing_info reads s% surface_h1 from the last do_report (#742); get_RTI_sigmas has the stop_for_bad_nums mesa_error; set_dPdr_dRhodr_info errors for nz < 2 (#169). update_rotation_mixing_info has the check/check_D_omega ierr flow (bad D_mix or D_omega sets ierr = -1 and continues, mesa_error with stop_for_bad_nums; mix_info.f90:1593-1594,1638,1743-1793) and the other_am_mixing hook that overwrites ierr (:1736-1739)."
 [files.routine_map]
 "add_RTI_turbulence" = "crates/spyres-star/src/mix/mix_info.rs::add_rti_turbulence"
 "close_convection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::close_convection_gaps"

@@ -65,8 +65,10 @@ pub fn set_uniform_initial_composition(
 /// $i_{\mathrm{rot},k}$ and $j_{\mathrm{rot},k} = i_{\mathrm{rot},k}\Omega_0$,
 /// and updates Roche distortion factors (`set_uniform_omega` in
 /// `star/private/hydro_rotation.f90:492-535`).
+///
+/// Upstream does not set `rotation_flag`; with it off, `set_rotation_info`
+/// returns at once (`:545`).
 pub fn apply_uniform_rotation(model: &mut StarModel, omega_0: f64) {
-    model.controls.rotation_flag = true;
     let nz = model.nz;
     if nz == 0 {
         return;
@@ -78,21 +80,29 @@ pub fn apply_uniform_rotation(model: &mut StarModel, omega_0: f64) {
         model.j_rot.resize(nz, 0.0);
     }
     model.omega[..nz].fill(omega_0);
-    // `fp_rot = ft_rot = 0` (`hydro_rotation.f90:503-507`).
-    for v in [&mut model.aux.fp_rot, &mut model.aux.ft_rot] {
-        if v.len() == nz {
-            v[..nz].fill(0.0);
-        }
+    // `fp_rot(k) = 0d0` and `ft_rot(k) = 0d0` clear the `auto_diff` values
+    // and partials (`hydro_rotation.f90:503-507`).
+    for v in [
+        &mut model.aux.fp_rot,
+        &mut model.aux.ft_rot,
+        &mut model.aux.d_fp_rot_dlnr,
+        &mut model.aux.d_ft_rot_dlnr,
+        &mut model.aux.d_fp_rot_dw_div_wc,
+        &mut model.aux.d_ft_rot_dw_div_wc,
+    ] {
+        v.resize(nz, 0.0);
+        v.fill(0.0);
     }
     crate::hydro::rotation::use_xh_to_update_i_rot_and_j_rot(model);
     // `hydro_rotation.f90:509-531` zeroes `w_div_w_crit_roche`, `r_polar`,
-    // `r_equatorial` (the latter two are not yet stored on `HydroAuxState`),
-    // the angular-momentum mixing viscosities/sigmas, and the rotational mixing
+    // `r_equatorial`, the angular-momentum mixing viscosities/sigmas, and the rotational mixing
     // arrays. Note `D_omega` is not zeroed here (`relax.f90:1307` zeroes it
     // when `do_relax_uniform_omega` finishes).
     let aux = &mut model.aux;
     for v in [
         &mut aux.w_div_wc,
+        &mut aux.r_polar,
+        &mut aux.r_equatorial,
         &mut aux.am_nu_rot,
         &mut aux.am_nu_non_rot,
         &mut aux.am_nu_omega,

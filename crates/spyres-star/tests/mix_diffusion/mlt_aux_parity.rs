@@ -701,6 +701,7 @@ fn test_apply_uniform_rotation_uses_roche_j_rot_and_matches_conserve_j_surface_z
     model.cp[0] = f64::from_bits(0x41A3_8A56_62F7_4C68);
     model.cp[1] = model.cp[0];
 
+    model.controls.rotation_flag = true;
     apply_uniform_rotation(&mut model, omega0);
 
     // Must use Roche shell moment of inertia (`use_xh_to_update_i_rot_and_j_rot`),

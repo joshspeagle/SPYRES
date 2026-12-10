@@ -19,13 +19,17 @@ use crate::state::model::StarModel;
 ///
 /// The `D_omega_flag` and `am_nu_rot_flag` branches (`:1622-1624`,
 /// `:1648-1667`, `:1685-1702`, `set_am_nu_rot` at `:1796-1954`) are ported.
-/// `check_D_omega` (`:1594`) is not: `set_rotation_mixing_info` already
-/// returns an error for any bad `D_omega`, so it can never fire.
+/// The `check` and `check_D_omega` passes (`:1593-1594, 1638, 1743-1793`)
+/// set `ierr = -1` for a bad value and carry on (`mesa_error` with
+/// `stop_for_bad_nums`); `other_am_mixing` (`:1736-1739`) then overwrites
+/// `ierr`.
 ///
 /// # Errors
-/// Propagates [`crate::rotation::mix_info::set_rotation_mixing_info`] errors
-/// and returns [`StarError::ConvergenceFailure`] for a negative `am_nu_omega`
-/// or `am_nu_j` (`:1706-1724`).
+/// Propagates [`crate::rotation::mix_info::set_rotation_mixing_info`] and
+/// `other_am_mixing` errors, returns [`StarError::ConvergenceFailure`] for a
+/// negative `am_nu_omega` or `am_nu_j` (`:1706-1724`), and
+/// [`StarError::MicrophysicsError`] for a non-finite `D_mix` or `D_omega`
+/// that the checks flagged.
 pub fn update_rotation_mixing_info(
     model: &mut StarModel,
 ) -> Result<Vec<f64>, StarError> {
@@ -50,7 +54,16 @@ pub fn update_rotation_mixing_info(
     }
 
     crate::rotation::mix_info::set_rotation_mixing_info(model)?;
-    check_d_mix_finite(model, "after set_rotation_mixing_info")?;
+    let mut ierr_bad = false;
+    check_bad(model, false, "after set_rotation_mixing_info", &mut ierr_bad)?;
+    if model.controls.d_omega_flag {
+        check_bad(
+            model,
+            true,
+            "check_D_omega after set_rotation_mixing_info",
+            &mut ierr_bad,
+        )?;
+    }
 
     let mw = model.controls.mix_wind.clone();
     // Rotation part for mixing abundances (`:1597-1643`).
@@ -93,9 +106,11 @@ pub fn update_rotation_mixing_info(
     model.aux.rotmix.d_mix_rotation[0] = 0.0;
     model.aux.rotmix.d_mix_rotation[1..nz]
         .copy_from_slice(&d_mix_rotation[1..nz]);
-    check_d_mix_finite(
+    check_bad(
         model,
+        false,
         "after include rotation part for mixing abundances",
+        &mut ierr_bad,
     )?;
 
     // `:1648-1667`: without `am_nu_rot_flag`, `D_omega_flag` with
@@ -202,21 +217,52 @@ pub fn update_rotation_mixing_info(
         }
     }
 
+    // `:1736-1739`; `null_other_am_mixing` only sets `ierr = 0`.
+    if model.controls.use_other_am_mixing {
+        if let Some(hook) = model.aux.other_am_mixing.clone() {
+            hook.apply(model)?;
+        }
+        ierr_bad = false;
+    }
+    if ierr_bad {
+        return Err(StarError::MicrophysicsError(String::from(
+            "update_rotation_mixing_info: bad D_mix or D_omega \
+             (star/private/mix_info.f90:1743-1793)",
+        )));
+    }
+
     Ok(d_mix_rotation)
 }
 
-/// `update_rotation_mixing_info::check` (`star/private/mix_info.f90:1743-1767`).
-fn check_d_mix_finite(model: &StarModel, stage: &str) -> Result<(), StarError> {
-    if !model.controls.stop_for_bad_nums {
-        return Ok(());
-    }
+/// `update_rotation_mixing_info::check` (`d_omega = false`) and
+/// `check_D_omega` (`star/private/mix_info.f90:1743-1793`): a bad value at
+/// faces `2..nz` (1-based) sets `ierr = -1` and continues, or stops with
+/// `stop_for_bad_nums`.
+fn check_bad(
+    model: &StarModel,
+    d_omega: bool,
+    stage: &str,
+    ierr_bad: &mut bool,
+) -> Result<(), StarError> {
+    let (name, arr) = if d_omega {
+        ("D_omega", &model.aux.rotmix.d_omega)
+    } else {
+        ("D_mix", &model.d_mix)
+    };
     for k in 1..model.nz {
-        if !model.d_mix[k].is_finite() {
-            return Err(StarError::MicrophysicsError(format!(
-                "update_rotation_mixing_info ({stage}): non-finite D_mix at face {}: {}",
-                k + 1,
-                model.d_mix[k]
-            )));
+        if spyres_utils::is_bad(arr[k]) {
+            *ierr_bad = true;
+            if model.controls.stop_for_bad_nums {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "set mixing info",
+                    format_args!(
+                        "{stage} mixing_type, {name} {} {} {}",
+                        k + 1,
+                        model.mixing_type[k].code(),
+                        arr[k]
+                    ),
+                ));
+            }
         }
     }
     Ok(())
