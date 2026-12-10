@@ -165,6 +165,10 @@ fn carry_extras_hooks(
     if src.other_cgrav.is_some() {
         aux.other_cgrav.clone_from(&src.other_cgrav);
     }
+    if src.other_j_for_adjust_j_lost.is_some() {
+        aux.other_j_for_adjust_j_lost
+            .clone_from(&src.other_j_for_adjust_j_lost);
+    }
     if src.other_alpha_mlt.is_some() {
         aux.other_alpha_mlt.clone_from(&src.other_alpha_mlt);
     }
@@ -362,18 +366,6 @@ fn init_or_update_model_impl_inner(
             bundle.kap_config.clone(),
             Some(&bundle.case_dir),
         )?
-    } else if job.use_other_build_initial_model {
-        // Upstream `create_initial_model` shares `do_create_initial_model`
-        // and calls `finish_load_model` (`star/private/init.f90:1046`)
-        // followed by `do_relax_num_steps` (`init.f90:1110-1118`). Only
-        // `finish_load_model` runs here; the `initial_model_relax_num_steps`
-        // relax on this path is not yet ported (#1032).
-        did_use_other_build_initial = true;
-        extras.other_build_initial_model(bundle)?.ok_or_else(|| {
-            StarError::InvalidInput(String::from(
-                "use_other_build_initial_model = .true. requires an other_build_initial_model hook",
-            ))
-        })?
     } else if job.create_initial_model {
         // `do_load1_star` (`star/job/run_star_support.f90:1677-1699`) and
         // `model_builder` (`star/private/init.f90:950-966, 1110-1117`).
@@ -382,13 +374,39 @@ fn init_or_update_model_impl_inner(
                 "you have both create_initial_model and create_pre_main_sequence_model set true",
             )));
         }
-        did_create_initial_model = true;
-        crate::init::create_initial_model::build_initial_model(
-            controls.clone(),
-            job.clone(),
-            bundle.eos_config,
-            bundle.kap_config.clone(),
-        )?
+        if job.use_other_build_initial_model {
+            // `build_initial_model` returns right after the hook
+            // (`star/private/create_initial_model.f90:89-92`); `model_builder`
+            // then sets `dt_next = 1d-5*secyer` (`init.f90:963-964`) and
+            // continues as for the built-in model: `finish_load_model`, the
+            // `max_years_for_timestep` cap (`init.f90:1046-1054`) and the
+            // `initial_model_relax_num_steps` relax (`init.f90:1110-1118`).
+            did_use_other_build_initial = true;
+            let mut built =
+                extras.other_build_initial_model(bundle)?.ok_or_else(|| {
+                    StarError::InvalidInput(String::from(
+                        "use_other_build_initial_model = .true. requires an other_build_initial_model hook",
+                    ))
+                })?;
+            let mut dt_next = 1.0e-5 * SECYER;
+            if built.controls.max_years_for_timestep > 0.0 {
+                // `star/private/init.f90:1053`, `star/make/init.o:0x8f0`.
+                dt_next = spyres_autodiff::f_min_mesa(
+                    SECYER * built.controls.max_years_for_timestep,
+                    dt_next,
+                );
+            }
+            built.dt_next = dt_next;
+            built
+        } else {
+            did_create_initial_model = true;
+            crate::init::create_initial_model::build_initial_model(
+                controls.clone(),
+                job.clone(),
+                bundle.eos_config,
+                bundle.kap_config.clone(),
+            )?
+        }
     } else {
         if !job.changes_z() && (controls.initial_z - 0.02).abs() > 1.0e-4 {
             return Err(StarError::InvalidInput(format!(
@@ -492,8 +510,7 @@ fn init_or_update_model_impl_inner(
     // and the cached photosphere summary when no relax follows.
     if did_load_saved_model
         || did_load_zams_model
-        || did_use_other_build_initial
-        || (did_create_initial_model
+        || ((did_create_initial_model || did_use_other_build_initial)
             && model.job.initial_model_relax_num_steps <= 0)
     {
         finish_load_model(&mut model, extras)?;
@@ -510,7 +527,7 @@ fn init_or_update_model_impl_inner(
         prepare_new_model_for_relax(&mut model, extras)?;
         relax_after_create_pre_ms_model(&mut model, extras)?;
         model.controls.output.num_trace_history_values = saved_trace_vals;
-    } else if did_create_initial_model
+    } else if (did_create_initial_model || did_use_other_build_initial)
         && model.job.initial_model_relax_num_steps > 0
     {
         let saved_trace_vals = model.controls.output.num_trace_history_values;

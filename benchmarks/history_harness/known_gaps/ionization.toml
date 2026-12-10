@@ -22,16 +22,6 @@ reason = "Rust Fe56He4Table uses MESA 26.4.1 fvbicub_db implicit f32 basis scala
 [[test_gaps]]
 kind = "rust_ignore"
 crate = "spyres-ionization"
-file = "crates/spyres-ionization/tests/ion_numerics_mode_test/ion_161_mode.rs"
-test_name = "test_fe56_he4_methods_fast_arm_matches_finite_differences"
-issue = "#680"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "Upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured: benchmarks/fortran_mesa/fvbicub_fd_probe). The removed fast-mode f64 basis satisfied the finite-difference bound; strict mode now follows upstream."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-ionization"
 file = "crates/spyres-ionization/tests/ionization/mesa_26_4_1_oracles.rs"
 test_name = "mesa_26_4_1_ionization_0_ulp_all_oracles_interior_knot_rows"
 issue = "#1410"
