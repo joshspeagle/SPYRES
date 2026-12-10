@@ -2548,8 +2548,13 @@ fn do_evolve_one_step_rsp(
         do_check_limits(model, None, model.doing_first_model_of_run)?;
     let mut need_update_history =
         model.aux.step_hist.need_to_update_history_now;
-    let mut need_save_profiles = false;
-    let mut save_profiles_priority = DELTA_PROFILE_PRIORITY;
+    // `rsp_one_step` may already have set `need_to_save_profiles_now`
+    // (`star/private/rsp.f90:432, 477`); `do_one_check_model` only ever sets
+    // it (`star/private/do_one_utils.f90:50-54`), and it is cleared only in
+    // `prepare_for_new_step` (`star/private/evolve.f90:1941`).
+    let mut need_save_profiles = model.aux.step_hist.need_to_save_profiles_now;
+    let mut save_profiles_priority =
+        model.aux.step_hist.save_profiles_model_priority;
     latch_report_flags_after_limit_outcome(
         model,
         &limit_outcome,

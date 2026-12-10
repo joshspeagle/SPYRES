@@ -28,7 +28,7 @@ use spyres_star::rsp::rsp2_eqns::eval_rsp2_hp_face_zone;
 use spyres_star::rsp::turb_partials::RspTurbPartials;
 use spyres_star::rsp::zone_micro::{LcFilterMode, RspZoneMicro};
 use spyres_star::state::model::StarModel;
-use spyres_star::state::star_ad::{I_LND_00, I_W_00};
+use spyres_star::state::star_ad::I_LND_00;
 
 #[test]
 fn rsp2_eval_zone_chi_turb_uses_pow2_rho() {
@@ -57,8 +57,12 @@ fn rsp2_eval_zone_chi_turb_uses_pow2_rho() {
     assert_eq!(res.chi_turb.to_bits(), expected.to_bits());
 }
 
+/// `calc_Ptrb_ad_tw` (`star/private/star_utils.f90:3332-3342`):
+/// `etrb = pow2(w)` (`wrap_etrb_00`), `Ptrb_div_etrb =
+/// RSP2_alfap*x_ALFAP*etrb*rho`, `Ptrb = Ptrb_div_etrb*etrb`, with the
+/// cell kept turbulent by `RSP_nz_div_IBOTOM = 30` (`int(4/30) = 0`).
 #[test]
-fn rsp2_ad_eval_ptrb_cell_ad_uses_pow2_w() {
+fn rsp2_ad_eval_ptrb_cell_ad_is_alfap_x_alfap_etrb_squared_rho() {
     let mut controls = StarControls {
         rsp2_flag: true,
         mixing_length_alpha: 1.5,
@@ -67,30 +71,29 @@ fn rsp2_ad_eval_ptrb_cell_ad_uses_pow2_w() {
     };
     controls.rsp2.alfap = 1.0;
     controls.rsp2.num_outermost_cells_forced_nonturbulent = 0;
-    controls.rsp2.nz_div_ibotom = 0.0;
+    controls.rsp.nz_div_ibotom = 30.0;
 
     let mut model =
         StarModel::new(4, Vec::new(), StarJobControls::default(), controls);
-    let lnd = -11.986_3_f64;
+    let rho = exp(-11.986_3_f64);
     let et = 1.017_3_e10_f64;
-    model.lnd[1] = lnd;
+    model.rho[1] = rho;
     model.aux.rsp.et_rsp[1] = et;
 
     let ptrb_ad = eval_rsp2_ptrb_cell_ad(&model, 1, false);
-    let rho = exp(lnd);
-    let vel_w = et.sqrt();
-    let coeff = X_ALFAP * 1.0;
-    let expected = rho * pow2(vel_w) * coeff;
-    let naive = ((rho * vel_w) * vel_w) * coeff;
-    assert_ne!(expected.to_bits(), naive.to_bits());
+    let etrb = pow2(et.sqrt());
+    let expected = (1.0 * X_ALFAP * etrb * rho) * etrb;
     assert_eq!(ptrb_ad.val.to_bits(), expected.to_bits());
-    assert!(ptrb_ad.d1[I_LND_00] > 0.0 && ptrb_ad.d1[I_W_00] > 0.0);
+    assert!(ptrb_ad.d1[I_LND_00] > 0.0);
 }
 
+/// `set_Hp_face` inside `remesh_for_RSP2`
+/// (`star/private/hydro_rsp2_support.f90:421-441`):
+/// `pow2(r)*(alfa*Peos_00/d_00 + beta*Peos_m1/d_m1)/(cgrav*m)`, with equal
+/// face weights when `RSP2_use_mass_interp_face_values` is false.
 #[test]
-fn rsp2_eqns_eval_hp_face_zone_uses_pow2_area() {
+fn rsp2_eqns_eval_hp_face_zone_matches_set_hp_face() {
     let mut controls = StarControls::default();
-    controls.rsp2.assume_hse = false;
     controls.rsp2.use_mass_interp_face_values = false;
 
     let mut model =
@@ -99,20 +102,15 @@ fn rsp2_eqns_eval_hp_face_zone_uses_pow2_area() {
     model.r[1] = r_face;
     model.rho[0] = 1.1_e-5;
     model.rho[1] = 1.5_e-5;
-    model.ln_peos[0] = 9.83;
-    model.ln_peos[1] = 10.20;
-    model.dm_bar[1] = 1.37_e25;
+    model.peos[0] = 1.83_e4;
+    model.peos[1] = 2.71_e4;
+    model.cgrav[1] = 6.674_3_e-8;
+    model.m[1] = 1.2_e33;
 
     let hp_actual = eval_rsp2_hp_face_zone(&model, 1);
-    let half_d1 = 0.5 * model.rho[1];
-    let half_d0 = 0.5 * model.rho[0];
-    let rho_face = half_d1 + half_d0;
-    let dlnp = model.ln_peos[0] - model.ln_peos[1];
-    let area_pow2 = PI4 * pow2(r_face);
-    let area_naive = (PI4 * r_face) * r_face;
-    let expected = -model.dm_bar[1] * (1.0 / (area_pow2 * rho_face * dlnp));
-    let naive = -model.dm_bar[1] * (1.0 / (area_naive * rho_face * dlnp));
-    assert_ne!(expected.to_bits(), naive.to_bits());
+    let peos_div_rho =
+        0.5 * model.peos[1] / model.rho[1] + 0.5 * model.peos[0] / model.rho[0];
+    let expected = pow2(r_face) * peos_div_rho / (model.cgrav[1] * model.m[1]);
     assert_eq!(hp_actual.to_bits(), expected.to_bits());
 }
 
@@ -140,7 +138,7 @@ fn rsp_hyd_turb_calc_source_sink_uses_pow2_vol() {
     model.aux.rsp.et_rsp = vec![et_in; 4];
 
     let mut wk = RspHydWork::from_model(&model);
-    calc_source_sink(&mut model, &dc, &mut wk, 2);
+    calc_source_sink(&mut model, &dc, &mut wk, 2).expect("rsp kernel");
 
     let pom_r = (dc.gammar * dc.gammar) / (dc.alfa * dc.alfa) * 4.0 * dc.sig;
     let t_k = model.t[2];
@@ -165,10 +163,13 @@ fn rsp_turb_partials_evaluate_uses_pow2_vol_and_t() {
     let rsp_cfg = RspConfig {
         alfa: 1.5,
         gammar: 1.0,
-        nz_div_ibotom: 0.0,
+        // `IBOTOM = 4/4.0 = 1`: `IBOTOM == 0` reads `PII(0)` at `I = 1` (#169),
+        // and the checked `I = 2` row lies in `IBOTOM+1..NZN-1` either way.
+        nz_div_ibotom: 4.0,
         ..RspConfig::default()
     };
     let dc = RspDerivedConsts::from_config(&rsp_cfg, nzn);
+    assert_eq!(dc.ibotom, 1);
     let mut grid = RspEnvGrid::new(nzn);
     let mut mc = RspZoneMicro::new(nzn);
     let mut partials = RspTurbPartials::new(nzn);
@@ -185,16 +186,18 @@ fn rsp_turb_partials_evaluate_uses_pow2_vol_and_t() {
     mc.k.fill(1.37);
     mc.qqs.fill(0.0);
 
-    partials.evaluate(
-        &dc,
-        1.5,
-        0.0,
-        0.0,
-        1.0_e4,
-        &mut grid,
-        &mc,
-        LcFilterMode::Lina { efl02: 1.0_e4 },
-    );
+    partials
+        .evaluate(
+            &dc,
+            1.5,
+            0.0,
+            0.0,
+            1.0_e4,
+            &mut grid,
+            &mc,
+            LcFilterMode::Lina { efl02: 1.0_e4 },
+        )
+        .expect("turb partials");
 
     let pr = (dc.gammar * dc.gammar) / (1.5 * 1.5) * 4.0 * dc.sig;
     let hp1_2 = grid.hp_face[1] * grid.hp_face[1];

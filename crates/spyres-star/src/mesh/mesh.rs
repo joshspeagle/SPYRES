@@ -668,10 +668,8 @@ impl StarModel {
             for k in 0..self.nz {
                 let et = self.aux.rsp.et_rsp[k].max(0.0);
                 self.aux.etrb[k] = et;
-                self.aux.rsp.w_start[k] = et.sqrt();
                 self.aux.rsp.ptrb_start[k] = alfap * self.rho[k] * et;
             }
-            self.aux.rsp.lt_start.clone_from(&self.aux.rsp.lt_rsp);
             self.aux.rsp.csound_start_rsp.clone_from(&self.csound);
         }
         self.pack_xh();
@@ -703,6 +701,11 @@ impl StarModel {
         self.non_nuc_neu_start.clone_from(&self.non_nuc_neu);
         self.xa_start.clone_from(&self.xa);
         self.xa_sub_xa_start.clear();
+        // `if (s% RSP2_flag) call set_etrb_start_vars(s,ierr)` before the
+        // `xh_start` copy (`star/private/struct_burn_mix.f90:332-334`).
+        if self.controls.rsp2_flag {
+            crate::rsp::rsp2_ad::set_etrb_start_vars(self)?;
+        }
         self.xh_start.clone_from(&self.xh);
         self.aux.opacity_start_surf =
             self.opacity.first().copied().unwrap_or(0.0);

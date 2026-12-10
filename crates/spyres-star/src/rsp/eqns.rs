@@ -157,6 +157,14 @@ pub fn eval_eqns(
 
 /// Packs `HD` into row-major LAPACK band layout and solves `HD * DX = HR`
 /// (`solve_for_corrections` in `star/private/rsp_step.f90:785-942`).
+///
+/// The two `if (.false.)` diagnostic blocks (`:794-880, 884-899`) and the
+/// `call_is_bad` check (`:934-939`) are dead code upstream.
+///
+/// # Errors
+///
+/// A nonzero `INFO` from `DGBTRF` or `DGBTRS` ends the run with `stop`
+/// (`:920-930`), returned as a non-retriable [`StarError::InvalidInput`].
 pub fn solve_for_corrections(band: &mut RspHydBand) -> Result<(), StarError> {
     let n = band.n;
     let kl = 2 * NV;
@@ -173,12 +181,16 @@ pub fn solve_for_corrections(band: &mut RspHydBand) -> Result<(), StarError> {
         }
     }
     dgbtrf(n, kl, ku, &mut band.ab, LD_ABB, &mut band.ipiv).map_err(|e| {
-        StarError::ConvergenceFailure(format!("RSP HYD dgbtrf failed: {e:?}"))
+        StarError::InvalidInput(format!(
+            "stop: hyd: LAPACK/dgbtrf problem {e:?} \
+             (star/private/rsp_step.f90:920-924)"
+        ))
     })?;
     dgbtrs(n, kl, ku, &band.ab, LD_ABB, &band.ipiv, &mut band.hr[1..=n])
         .map_err(|e| {
-            StarError::ConvergenceFailure(format!(
-                "RSP HYD dgbtrs failed: {e:?}"
+            StarError::InvalidInput(format!(
+                "stop: hyd: LAPACK/dgbtrs problem {e:?} \
+                 (star/private/rsp_step.f90:926-930)"
             ))
         })
 }
@@ -262,9 +274,7 @@ fn acceleration_eqn(
     };
 
     let uq = uq1 * (chi_out - chi_00);
-    if k0 < model.aux.rsp.uq_rsp.len() {
-        model.aux.rsp.uq_rsp[k0] = uq;
-    }
+    model.aux.rsp.uq_rsp[k0] = uq;
     let d_uq_dt_in = -uq1 * d_chi_00_dt_in;
     let d_uq_dt_00 = uq1 * (d_chi_out_dt_00 - d_chi_00_dt_00);
     let d_uq_dt_out = uq1 * (d_chi_out_dt_out - d_chi_00_dt_out);

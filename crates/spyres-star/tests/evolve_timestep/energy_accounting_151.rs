@@ -495,7 +495,7 @@ fn test_adjust_mass_records_phase1_mdot_energy_accounting() {
 /// consistency (`photo_out.f90:69-70`).
 #[test]
 fn test_photo_v30_preserves_initial_energy_integrals_and_restart_identity() {
-    assert_eq!(PHOTO_FORMAT_VERSION, 30);
+    assert_eq!(PHOTO_FORMAT_VERSION, 31);
     let mut model = solar_zams(EnergyEqnOption::Dedt);
     model.dt = 1.0e5 * SECYER;
     model.dt_next = model.dt;

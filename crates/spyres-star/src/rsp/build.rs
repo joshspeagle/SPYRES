@@ -15,9 +15,13 @@ use crate::rsp::def::{RspDerivedConsts, MAX_RSP_NZN};
 use crate::rsp::eos_kap::RspChemCache;
 use crate::rsp::grid::{cleanup_for_lina, finish_build_rsp_model, MesaRanmar};
 use crate::rsp::lina::{do_lina, RspLinaOutput};
+use crate::rsp::lina_io::write_lina_summary;
 use crate::rsp::relax_env::relax_env;
 use crate::rsp::stah::stah;
 use crate::state::model::StarModel;
+
+/// Length of `PERS(15)` in `do_rsp_build` (`star/private/rsp_build.f90:39`).
+const PERS_LEN: usize = 15;
 
 /// Linear non-adiabatic (`LINA`) radial pulsation eigenmode returned by
 /// [`eval_rsp_lina_modes`] (`star/private/rsp_lina.f90`).
@@ -39,6 +43,10 @@ pub struct RspLinaMode {
 ///
 /// The `RELAX_ENV` random draws start from a freshly initialized generator,
 /// as for the first build on a star; see [`do_rsp_build_model_with_rng`].
+///
+/// `log_dir` is the run's `log_directory`, where `do_LINA` writes its
+/// `LINA_*.data` files (`star/private/rsp_lina.f90:1077-1141`,
+/// `star/private/rsp_build.f90:234`); `None` writes none.
 ///
 /// # Errors
 /// Returns [`StarError`] if network loading, `STAH`, `RELAX_ENV`, or `do_LINA` fails.
@@ -80,16 +88,6 @@ pub fn do_rsp_build_model_with_rng(
     log_dir: Option<&Path>,
     rng: &mut MesaRanmar,
 ) -> Result<(StarModel, Option<RspLinaOutput>), StarError> {
-    if controls.rsp_mass <= 0.0
-        || controls.rsp_l <= 0.0
-        || controls.rsp_teff <= 0.0
-        || controls.rsp_x < 0.0
-        || controls.rsp_z < 0.0
-    {
-        return Err(StarError::InvalidInput(String::from(
-            "RSP build requires positive RSP_mass, RSP_L, RSP_Teff and non-negative RSP_X, RSP_Z",
-        )));
-    }
     controls.rsp_flag = true;
     controls.v_flag = true;
     let net_name = if job.change_net && !job.new_net_name.trim().is_empty() {
@@ -99,7 +97,16 @@ pub fn do_rsp_build_model_with_rng(
     }
     .to_string();
     let net = get_or_load_net(&net_name, None)?;
-    let nzn_init = controls.rsp.nz.clamp(4, MAX_RSP_NZN - 1);
+    // `s% nz = s% RSP_nz` (`star/private/rsp.f90:81`); `init_allocate`
+    // stops with `mesa_error` when `NZN > MAX_NZN`
+    // (`star/private/rsp_def.f90:240-244`).
+    let nzn_init = controls.rsp.nz;
+    if nzn_init > MAX_RSP_NZN {
+        return Err(StarError::InvalidInput(format!(
+            "rsp init_allocate: NZN > MAX_NZN ({nzn_init} > {MAX_RSP_NZN})"
+        )));
+    }
+    crate::rsp::def::check_ibotom(&controls.rsp, nzn_init)?;
     let mut model =
         StarModel::new(nzn_init, net.chem_id.clone(), job, controls);
     // `s% net_name` names the net the species come from; a `.mod` written
@@ -117,11 +124,14 @@ pub fn do_rsp_build_model_with_rng(
         };
 
     let dc_init = RspDerivedConsts::from_config(&model.controls.rsp, nzn_init);
+    // `init_for_rsp_eos_and_kap` sets the module composition
+    // (`star/private/rsp.f90:50, 104`).
     let chem = RspChemCache::from_controls(
         &model.chem_id,
         &model.job,
         &model.controls,
     )?;
+    model.aux.rsp.chem = Some(chem.clone());
 
     let mx = model.controls.rsp_mass * dc_init.sunm;
     let l_surf = model.controls.rsp_l * dc_init.sunl;
@@ -151,6 +161,12 @@ pub fn do_rsp_build_model_with_rng(
     {
         let lina =
             do_lina(&mut model, &chem, &dc, &grid, l_surf, nmodes, log_dir)?;
+        // `LINA_period_growth.data` in `log_directory`
+        // (`star/private/rsp_build.f90:234-245`), written only here and not
+        // from `get_LINA_info`.
+        if let Some(dir) = log_dir {
+            write_lina_summary(dir, &lina.periods_sec, &lina.growth_rates)?;
+        }
         for m in 0..nmodes.min(3) {
             model.aux.rsp.lina_periods[m] = lina.periods_sec[m];
             model.aux.rsp.lina_growth_rates[m] = lina.growth_rates[m];
@@ -166,19 +182,33 @@ pub fn do_rsp_build_model_with_rng(
     model.v.fill(0.0);
     model.v_center = 0.0;
     model.aux.rsp.period = model.controls.rsp.default_periodlin;
+    // `star/private/rsp_build.f90:281-284`.
+    if !model.aux.rsp.period.is_finite() {
+        return Err(StarError::InvalidInput(format!(
+            "rsp_build read_model: bad rsp_period {}",
+            model.aux.rsp.period
+        )));
+    }
 
     if !model.controls.rsp.use_rsp_new_start_scheme {
         let mode_idx = model.controls.rsp.mode_for_setting_periodlin;
+        // `PERIODLIN=PERS(s% RSP_mode_for_setting_PERIODLIN+1)`
+        // (`star/private/rsp_build.f90:289`): `PERS(15)` is zeroed at `:101`
+        // and filled for the first `NMODES` modes by `do_LINA`.
+        // When `do_LINA` is skipped (`NMODES == 0` or
+        // `use_other_RSP_linear_analysis`), `PERS` stays zero
+        // (`:101`, `:247-249`), so `PERIODLIN = 0`.
+        if mode_idx >= PERS_LEN {
+            return Err(StarError::InvalidInput(format!(
+                "do_rsp_build: RSP_mode_for_setting_PERIODLIN+1 = {} is past PERS(15) \
+                 (out-of-bounds read upstream, #169)",
+                mode_idx + 1
+            )));
+        }
         let p_lin = lina_opt
             .as_ref()
-            .and_then(|lo| {
-                lo.periods_sec
-                    .get(mode_idx)
-                    .or_else(|| lo.periods_sec.first())
-                    .copied()
-            })
-            .filter(|&p| p > 0.0)
-            .unwrap_or(model.controls.rsp.default_periodlin);
+            .and_then(|lo| lo.periods_sec.get(mode_idx).copied())
+            .unwrap_or(0.0);
         model.aux.rsp.period_lin = p_lin;
         model.aux.rsp.period = p_lin;
         let amix1 = model.controls.rsp.fraction_1st_overtone;
@@ -197,7 +227,7 @@ pub fn do_rsp_build_model_with_rng(
         if model.controls.rsp.avel != 0.0 || model.controls.rsp.arnd != 0.0 {
             for i in 1..=nzn {
                 let k = nzn - i;
-                let rv = rng.next_f64();
+                let rv = rng.next_f64()?;
                 model.v[k] += 1.0e5 * (i as f64) / (nzn as f64)
                     * (model.controls.rsp.avel
                         + model.controls.rsp.arnd * (2.0 * rv - 1.0));
@@ -206,10 +236,9 @@ pub fn do_rsp_build_model_with_rng(
         }
     }
 
+    // `star/private/rsp.f90:124-130`.
     model.aux.rsp.period_lin = model.aux.rsp.period;
-    model.aux.rsp.rsp_dt = if model.aux.rsp.period > 0.0
-        && model.controls.rsp_target_steps_per_cycle > 0
-    {
+    model.aux.rsp.rsp_dt = if model.aux.rsp.period > 0.0 {
         model.aux.rsp.period
             / (model.controls.rsp_target_steps_per_cycle as f64)
     } else {
@@ -219,8 +248,13 @@ pub fn do_rsp_build_model_with_rng(
     model.dt_next = model.aux.rsp.rsp_dt;
 
     model.aux.rsp.rng = rng.clone();
+    // `star/private/rsp.f90:131-134`: a bad `dt` returns from
+    // `build_rsp_model` with `ierr = 0` before `finish_build_rsp_model`.
+    let dt_ok = model.dt.is_finite();
     let finished = (|| -> Result<(), StarError> {
-        finish_build_rsp_model(&mut model, &chem, &dc, &grid, l_surf)?;
+        if dt_ok {
+            finish_build_rsp_model(&mut model, &chem, &dc, &grid, l_surf)?;
+        }
         crate::rsp::driver::rsp_setup_model(&mut model, true, false)?;
         model.mstar_start = model.mstar;
         model.mstar_old = model.mstar;

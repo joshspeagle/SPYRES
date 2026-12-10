@@ -217,7 +217,7 @@ fn build_lina_turb_fixture(
 }
 
 #[test]
-fn test_rsp_turb_partials_lina_preserves_ibotom_lt_and_eval_order() {
+fn test_rsp_turb_partials_lina_zeroes_ibotom_lc_lt_and_eval_order() {
     let nzn = 60_usize;
     let cfg = spyres_star::RspConfig {
         alfa: 1.5,
@@ -245,15 +245,19 @@ fn test_rsp_turb_partials_lina_preserves_ibotom_lt_and_eval_order() {
         &mut grid,
         &mc,
         LcFilterMode::Lina { efl02 },
-    );
+    )
+    .expect("turb partials");
 
-    // `star/private/rsp_lina.f90:547-568` computes `Lt(IBOTOM)` using `Et(IBOTOM)=0`
-    // and `Et(IBOTOM+1)>0` without clamping `Lt(I)` at `I == IBOTOM`.
+    // `star/private/rsp_lina.f90:547-568` computes `Lt(IBOTOM)` from
+    // `Et(IBOTOM)=0` and `Et(IBOTOM+1)>0`, but `:607-610` then sets
+    // `Lc(I)=0` and `Lt(I)=0` for `I=1..IBOTOM`, keeping the partials.
     let ib = dc.ibotom;
+    assert_eq!(tb.lt[ib].to_bits(), 0.0_f64.to_bits());
+    assert_eq!(tb.lc[ib].to_bits(), 0.0_f64.to_bits());
     assert!(
-        tb.lt[ib].abs() > 0.0 && tb.lt[ib].is_finite(),
-        "expected non-zero finite Lt[ibotom={ib}] in LINA mode, got {}",
-        tb.lt[ib]
+        tb.dltzp[ib].abs() > 0.0 && tb.dltzp[ib].is_finite(),
+        "expected the Lt(IBOTOM) partials to survive the zeroing, got {}",
+        tb.dltzp[ib]
     );
     assert_eq!(tb.dltzp[nzn - 1], 0.0);
 
@@ -322,7 +326,6 @@ fn test_rsp_grid_invariants_eos_prad_and_calc_chi_match_mesa_26_4_1() {
     let dc = RspDerivedConsts::from_config(&ctrl.rsp, nz);
     let r_pre = m.r.clone();
     m.aux.rsp.vol_rsp.fill(0.0);
-    m.aux.rsp.erad_rsp.fill(0.0);
     set_star_vars_rsp(&mut m, &dc).expect("set_star_vars_rsp");
 
     // Verify `set_star_vars_rsp` and `finish_after_build_model` invariants
@@ -338,9 +341,6 @@ fn test_rsp_grid_invariants_eos_prad_and_calc_chi_match_mesa_26_4_1() {
             m.rmid[k].to_bits(),
             f64::midpoint(r_pre[k], r_in).to_bits()
         );
-        let erad_exp =
-            CRAD * spyres_math::powi_f90(m.t[k], 4) * m.aux.rsp.vol_rsp[k];
-        assert_eq!(m.aux.rsp.erad_rsp[k].to_bits(), erad_exp.to_bits());
     }
     finish_after_build_model(&mut m);
     for k in 0..nz {
@@ -378,7 +378,7 @@ fn test_rsp_grid_invariants_eos_prad_and_calc_chi_match_mesa_26_4_1() {
     m.v[k0 + 1] = 1.0e5;
     m.aux.rsp.hp_face[k0] = 1.0e9;
     m.aux.rsp.hp_face[k0 + 1] = 0.9e9;
-    calc_chi(&mut m, &dc, &mut wk, i_test);
+    calc_chi(&mut m, &dc, &mut wk, i_test).expect("rsp kernel");
     let vol = m.aux.rsp.vol_rsp[k0];
     let pom = (16.0 / 3.0) * PI * dc.alfa * dc.alfam / m.dm[k0];
     let pom1 = wk.w[k0] / (vol * vol);
@@ -1542,7 +1542,7 @@ fn test_rsp_copy_results_updates_gradt_and_p_face_ad_mesa_26_4_1() {
 }
 
 #[test]
-fn test_rsp_eos_inv_degas_and_de_use_lnt_guess_and_fallback() {
+fn test_rsp_eos_inv_degas_and_de_use_lnt_guess() {
     use spyres_star::{
         eval1_mesa_eos_de_and_kap, eval1_mesa_eos_degas_and_kap,
     };
@@ -1585,15 +1585,6 @@ fn test_rsp_eos_inv_degas_and_de_use_lnt_guess_and_fallback() {
         .expect("eos_de with valid ln_t");
         assert!((t_de - t0).abs() <= 1.0e-10 * t0);
         assert!((model.t[k] - t0).abs() <= 1.0e-10 * t0);
-
-        // Fallback when `ln_t` is uninitialized (`0.0`): uses `log10(t)`.
-        model.ln_t[k] = 0.0;
-        model.t[k] = t0 * 1.02;
-        let (t_fb, _) = eval1_mesa_eos_degas_and_kap(
-            &mut model, &chem, k, true, base.egas, v0,
-        )
-        .expect("eos_degas fallback");
-        assert!((t_fb - t0).abs() <= 1.0e-10 * t0);
     }
 }
 

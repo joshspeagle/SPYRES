@@ -350,18 +350,12 @@ pub fn eval_surf_bc(model: &mut StarModel) -> Result<(), StarError> {
         // `starspot_tweak_PT` before `get_surf_PT` and `starspot_restore_PT`
         // after it (`hydro_vars.f90:443-456`,
         // `star/private/starspots.f90:68-102`): the atmosphere sees the
-        // unspotted surface luminosity `L(1)/alp` and its `Teff`.
-        let alp = 1.0 - model.controls.fspot
-            + model.controls.fspot * spyres_math::pow4(model.controls.xspot);
-        let l_init = model.lum[0];
-        model.lum[0] /= alp;
-        let teff_spot = spyres_math::pow(
-            model.lum[0]
-                / (FOUR_PI * spyres_math::pow2(model.r[0]) * BOLTZ_SIGMA),
-            0.25,
-        );
+        // unspotted surface luminosity `L(1)/alp` and its `Teff`. The
+        // restore runs before the `ierr` check (`hydro_vars.f90:453-462`).
+        let l_init = starspot_tweak_pt(model);
+        let teff_spot = model.teff;
         let result = get_surf_pt(model, teff_spot);
-        model.lum[0] = l_init;
+        starspot_restore_pt(model, l_init);
         result?;
     } else {
         get_surf_pt(model, teff)?;
@@ -372,6 +366,32 @@ pub fn eval_surf_bc(model: &mut StarModel) -> Result<(), StarError> {
     set_surf_diagnostic_ad(model);
     crate::io::report::set_phot_info(model);
     Ok(())
+}
+
+/// `starspot_tweak_PT` (`star/private/starspots.f90:68-89`): sets the surface
+/// `L(1)` to the unspotted ambient `L(1)/alp`, with
+/// `alp = 1 - fspot + fspot*xspot^4`, and `s% Teff` from it. Returns
+/// `L_init`, the surface-average `L(1)` (upstream's module variable).
+fn starspot_tweak_pt(model: &mut StarModel) -> f64 {
+    let alp = 1.0 - model.controls.fspot
+        + model.controls.fspot * spyres_math::pow4(model.controls.xspot);
+    let l_init = model.lum[0];
+    model.lum[0] /= alp;
+    model.teff = spyres_math::pow(
+        model.lum[0] / (FOUR_PI * spyres_math::pow2(model.r[0]) * BOLTZ_SIGMA),
+        0.25,
+    );
+    l_init
+}
+
+/// `starspot_restore_PT` (`star/private/starspots.f90:91-100`): restores
+/// `s% Teff` from `L_init` and then `L(1) = L_init`.
+fn starspot_restore_pt(model: &mut StarModel, l_init: f64) {
+    model.teff = spyres_math::pow(
+        l_init / (FOUR_PI * spyres_math::pow2(model.r[0]) * BOLTZ_SIGMA),
+        0.25,
+    );
+    model.lum[0] = l_init;
 }
 
 /// Fills the diagnostic [`StarModel::ln_peos_surf_ad`] and
@@ -684,7 +704,8 @@ pub fn atm_eos_proc(
     let pgas = spyres_math::f_max_mesa(p - prad, 1.0e-99);
     // `star/private/atm_support.f90:1211-1219`: unclamped ideal density
     // guess passed directly to `log10(rho)` (`#857`).
-    let rho_guess = crate::rsp::eos_inv::eval1_gamma_pt_get_rho(chem, p, t);
+    let (rho_guess, _energy) =
+        spyres_eos::eos_gamma_pt_get_rho_energy(chem.abar, p, t, 5.0 / 3.0);
     let inv = eos_dt_get_rho(
         ht,
         &chem.chem_id,
@@ -1151,4 +1172,38 @@ pub fn eval_grey_t_tau_surf(
     // `dlnP_dlnkap` (`atm/private/atm_t_tau_uniform.f90:231-232`,
     // `atm/private/atm_t_tau_varying.f90:180, 186`).
     Ok(surf_pt_from_atm(&atm_out))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::StarJobControls;
+
+    /// `starspot_tweak_PT` then `starspot_restore_PT`
+    /// (`star/private/starspots.f90:68-100`): `L(1)` is divided by
+    /// `alp = 1 - fspot + fspot*xspot^4` and restored bit-exactly, and
+    /// `s% Teff` ends as `(L_init/(4 pi r^2 sigma))^(1/4)`.
+    #[test]
+    fn starspot_tweak_then_restore_resets_l_and_sets_teff_from_l_init() {
+        let mut model = StarModel::new(
+            2,
+            vec![1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        model.controls.fspot = 0.34;
+        model.controls.xspot = 0.85;
+        model.lum = vec![3.828e33, 3.0e33];
+        model.r = vec![6.957e10, 6.0e10];
+        model.teff = 1.0;
+        let l_init = starspot_tweak_pt(&mut model);
+        assert_eq!(l_init.to_bits(), 3.828e33_f64.to_bits());
+        let alp = 1.0 - 0.34 + 0.34 * spyres_math::pow4(0.85);
+        assert_eq!(model.lum[0].to_bits(), (3.828e33 / alp).to_bits());
+        let teff_spot = model.teff;
+        assert!(teff_spot > 5000.0 && teff_spot < 7000.0);
+        starspot_restore_pt(&mut model, l_init);
+        assert_eq!(model.lum[0].to_bits(), 3.828e33_f64.to_bits());
+        assert!(model.teff < teff_spot);
+    }
 }

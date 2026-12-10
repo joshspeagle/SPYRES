@@ -29,7 +29,7 @@ fn test_copy_from_xh_to_rsp_updates_rmid_vol_and_prad() {
     model.prad = vec![0.0, 0.0];
 
     let dc = RspDerivedConsts::from_config(&model.controls.rsp, 2);
-    copy_from_xh_to_rsp(&mut model, &dc);
+    copy_from_xh_to_rsp(&mut model, &dc).expect("copy_from_xh_to_rsp");
 
     assert_eq!(model.aux.rsp.et_rsp[1].to_bits(), 2.0_f64.to_bits());
     assert_eq!(
@@ -89,11 +89,14 @@ fn test_finish_after_build_model_and_copy_results_match_unguarded_upstream() {
     assert!(model.aux.rsp.et_rsp[0].is_nan());
     assert_eq!(model.aux.rsp.et_rsp[1].to_bits(), 4.0_f64.to_bits());
 
-    // `star/private/rsp_def.f90:524-527`: divides `dm / sum_dm` without guard.
+    // `star/private/rsp_def.f90:524-527`: divides `dm / sum_dm` without
+    // guard; the NaN `Vol(1)` then stops in `mesa_error` (`:559-562`).
     model.dq = vec![0.5, 0.5];
     model.xmstar = 1.0;
     model.dm = vec![0.0, 0.0];
-    set_star_vars_rsp(&mut model, &dc).expect("set_star_vars_rsp NaN dq");
+    let err = set_star_vars_rsp(&mut model, &dc)
+        .expect_err("NaN Vol stops in mesa_error");
+    assert!(err.to_string().contains("set_star_vars"), "{err}");
     assert_eq!(model.xmstar.to_bits(), 0.0_f64.to_bits());
     assert!(model.dq[0].is_nan());
 }

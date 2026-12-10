@@ -591,7 +591,7 @@ fn run_struct_burn_mix_core(
     overshoot_configs: &[OvershootConfig],
 ) -> Result<HenyeySolverReport, StarError> {
     if model.controls.rsp2_flag {
-        crate::rsp::rsp2_eqns::rsp2_adjust_vars_before_call_solver(model);
+        crate::rsp::rsp2_eqns::rsp2_adjust_vars_before_call_solver(model)?;
         model.pack_xh();
     }
     // Save pre-burn thermodynamic start values (`lnd`, `lnT`, `lnR`, `v`); do

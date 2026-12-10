@@ -10,7 +10,7 @@ use crate::state::model::StarModel;
 const PHOTO_MAGIC: &[u8; 8] = b"FMPHOTO2";
 
 /// Binary `.photo` format version written by the generated `serde` encoder.
-pub const PHOTO_FORMAT_VERSION: u32 = 30;
+pub const PHOTO_FORMAT_VERSION: u32 = 31;
 
 /// Writes a binary `.photo` checkpoint and marks `model.aux.need_to_setvars = true`
 /// matching `output_star_photo` (`star/private/photo_out.f90:31-177`).
@@ -194,6 +194,13 @@ pub fn read_photo_bytes(
     // `star/private/photo_in.f90:174, 291`.
     if model.dt_next <= 0.0 {
         model.dt_next = model.aux.step_hist.dt_next_unclipped;
+    }
+    // `rsp_photo_in` stops map writing (`star/private/rsp_def.f90:433-436`)
+    // and the restart branch of `rsp_setup_part1` restores `tau_factor`
+    // (`star/private/rsp.f90:247-250, 296`); the RSP module composition
+    // comes back with the photo (`RspState::chem`).
+    if model.controls.rsp_flag {
+        crate::rsp::driver::rsp_setup_model(&mut model, false, true)?;
     }
     model.aux.need_to_setvars = true;
     Ok(model)

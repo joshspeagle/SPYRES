@@ -180,7 +180,9 @@ impl PyRspBuildContext {
         let mut job = self.bundle.job.clone();
         ctrl.rsp_teff = teff_k;
         ctrl.rsp_l = l_lsun;
-        ctrl.rsp.nmodes = n_modes.clamp(1, 15);
+        // No clamp: `do_LINA` itself rejects more than 15 modes
+        // (`star/private/rsp_lina.f90:41-47`), and zero modes skip LINA.
+        ctrl.rsp.nmodes = n_modes;
         ctrl.rsp.use_other_rsp_build_model = false;
         ctrl.rsp.use_other_rsp_linear_analysis = false;
         ctrl.rsp.use_rsp_new_start_scheme = false;

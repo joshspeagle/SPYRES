@@ -71,8 +71,25 @@ impl MesaRanmar {
         }
     }
 
-    /// Draws the next uniform deviate in $[0, 1)$ (`rand(s)`).
-    pub fn next_f64(&mut self) -> f64 {
+    /// Draws the next uniform deviate in $[0, 1)$ (`rand(s)`,
+    /// `star/private/star_utils.f90:3507-3522`).
+    ///
+    /// # Errors
+    /// [`StarError::InvalidInput`] if `i97` or `j97` lies outside `1..=97`
+    /// (possible only after [`Self::unpack`] of a state upstream never
+    /// writes): `rand_u(rand_i97)` at `star/private/star_utils.f90:3510`
+    /// then reads outside `rand_u(rand_u_len=97)`, which is undefined
+    /// upstream (#169).
+    pub fn next_f64(&mut self) -> Result<f64, StarError> {
+        for (name, idx) in [("rand_i97", self.i97), ("rand_j97", self.j97)] {
+            if !(1..=97).contains(&idx) {
+                return Err(StarError::InvalidInput(format!(
+                    "rand: {name} = {idx} outside rand_u(1:97) \
+                     (star/private/star_utils.f90:3510); undefined upstream \
+                     (#169)"
+                )));
+            }
+        }
         let mut uni = self.u[self.i97] - self.u[self.j97];
         if uni < 0.0 {
             uni += 1.0;
@@ -88,7 +105,7 @@ impl MesaRanmar {
         if uni < 0.0 {
             uni += 1.0;
         }
-        uni
+        Ok(uni)
     }
 
     /// Packs internal `RANMAR` state into `103` `f64` slots for `.photo` checkpoints.
@@ -104,17 +121,18 @@ impl MesaRanmar {
         out
     }
 
-    /// Unpacks internal `RANMAR` state from `103` `f64` slots.
-    pub fn unpack(&mut self, s: &[f64]) {
-        if s.len() < 103 {
-            return;
-        }
+    /// Unpacks internal `RANMAR` state from the `103` slots written by
+    /// [`Self::pack`]. Upstream reads `rand_i97, rand_j97, rand_u, rand_c,
+    /// rand_cd, rand_cm` back from the photo as stored, with no range check
+    /// (`star/private/photo_in.f90:195`); an index outside `1..=97` fails at
+    /// the next draw ([`Self::next_f64`]), where upstream reads out of bounds.
+    pub fn unpack(&mut self, s: &[f64; 103]) {
         self.u.copy_from_slice(&s[..98]);
         self.c = s[98];
         self.cd = s[99];
         self.cm = s[100];
-        self.i97 = (s[101] as usize).clamp(1, 97);
-        self.j97 = (s[102] as usize).clamp(1, 97);
+        self.i97 = s[101] as usize;
+        self.j97 = s[102] as usize;
     }
 }
 
@@ -307,7 +325,14 @@ pub struct RspTotalEosKap {
     pub opt: f64,
 }
 
-/// Evaluates combined gas + radiation EOS and opacity (`mesa_eos_kap` in `star/private/rsp_lina.f90:1170-1204`).
+/// Evaluates combined gas + radiation EOS and opacity (`mesa_eos_kap` in
+/// `star/private/rsp_lina.f90:1170-1204`); `k_smolec` outside `1..=nzn` is
+/// upstream's `j = 0`.
+///
+/// # Errors
+/// `is_bad(G+H)` stops in `mesa_error` (`:1188-1191`), returned as a
+/// non-retriable [`StarError::InvalidInput`]; errors of
+/// [`eval_mesa_eos_and_kap`] are passed on.
 pub fn mesa_eos_kap(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -317,6 +342,12 @@ pub fn mesa_eos_kap(
     vol: f64,
 ) -> Result<RspTotalEosKap, StarError> {
     let cell_k = (1..=nzn).contains(&k_smolec).then(|| nzn - k_smolec);
+    if spyres_utils::is_bad(t + vol) {
+        return Err(StarError::InvalidInput(format!(
+            "mesa_error in mesa_eos_kap: LINA mesa_eos_kap G H {k_smolec} \
+             {t} {vol}"
+        )));
+    }
     let o = eval_mesa_eos_and_kap(model, chem, cell_k, t, vol)?;
     Ok(RspTotalEosKap {
         p: o.pgas + o.prad,
@@ -337,7 +368,18 @@ pub fn mesa_eos_kap(
     })
 }
 
-/// Solves $P(T, V) = P_{\mathrm{target}}$ for specific volume $V = 1/\rho$ (`EOP` in `star/private/rsp_relax_env.f90:36-124`).
+/// Solves $P(T, V) = P_{\mathrm{target}}$ for specific volume $V = 1/\rho$
+/// (`EOP` in `star/private/rsp_relax_env.f90:36-124`). Returns `V` after the
+/// last Newton update and the outputs of the last `mesa_eos_kap` call
+/// (upstream's `E`, `CP`, `QQ`, `OP`).
+///
+/// # Errors
+/// [`StarError::MicrophysicsError`] for upstream's `ierr = -1` returns:
+/// `P <= 0` (`:49, 120-123`), `P <= Prad` (`:52-58`), a failing
+/// `eval1_gamma_PT_getRho` (`:59-67`) or `eval1_mesa_Rho_given_PT`
+/// (`:68-76`); [`StarError::ConvergenceFailure`] for a bad `V` (`:96-105`) or
+/// no convergence after 25 iterations (`:93, 116-119`). `mesa_eos_kap` errors
+/// are passed on (`:89-92`).
 pub fn eop(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -345,25 +387,37 @@ pub fn eop(
     t: f64,
     p: f64,
 ) -> Result<(f64, RspTotalEosKap), StarError> {
+    // `:49`: `if(P<=0.d0) GOTO 100`.
     if p <= 0.0 {
-        return Err(StarError::MicrophysicsError(format!(
-            "EOP non-positive (T, P) = ({t}, {p})"
+        return Err(StarError::MicrophysicsError(String::from(
+            "NEGATIVE OR ZERO PRESSURE IN EOP",
         )));
     }
-    let prad = CRAD * spyres_math::powi_f90(t, 4) / 3.0;
+    // `Radiation_Pressure(T) = crad*T*T*T*T/3d0`
+    // (`eos/public/eos_lib.f90:88-92`).
+    let prad = CRAD * t * t * t * t / 3.0;
     if p <= prad {
         return Err(StarError::MicrophysicsError(format!(
-            "EOP P ({p}) <= Prad ({prad}) at T={t}"
+            "EOP P <= Prad: {p} {prad} {t}"
         )));
     }
-    let rho_guess = eval1_gamma_pt_get_rho(chem, p, t);
+    let rho_guess = eval1_gamma_pt_get_rho(chem, p, t)?;
     let rho = eval1_mesa_rho_given_pt(model, chem, p, t, rho_guess)?;
     let mut vol = 1.0 / rho;
-    for _ in 1..=25 {
+    // `:88-110`: Newton-Raphson; `mesa_eos_kap` is called before the
+    // `I > 25` test, so the 26th call happens before giving up.
+    let mut i = 0_u32;
+    loop {
+        i += 1;
         let out = mesa_eos_kap(model, chem, 0, nzn, t, vol)?;
+        if i > 25 {
+            return Err(StarError::ConvergenceFailure(format!(
+                "NO CONVERGENCE IN EOP; T,P= {t} {p}"
+            )));
+        }
         let f2 = out.p / p - 1.0;
         vol -= f2 * p / out.dpv;
-        if !vol.is_finite() {
+        if spyres_utils::is_bad(vol) {
             return Err(StarError::ConvergenceFailure(format!(
                 "EOP bad V={vol} at T={t}, P={p}"
             )));
@@ -372,9 +426,6 @@ pub fn eop(
             return Ok((vol, out));
         }
     }
-    Err(StarError::ConvergenceFailure(format!(
-        "EOP failed to converge in 25 iterations at T={t}, P={p}"
-    )))
 }
 
 /// Synchronizes `StarModel` and rounds `(M, DM, DM_BAR, R, Vol, T, Et)` through
@@ -405,12 +456,16 @@ pub fn cleanup_for_lina(
     model.set_qs();
     model.set_xqs();
     model.set_m_and_dm();
-    model.aux.rsp.fr_rsp.fill(0.0);
-    model.aux.rsp.lc_rsp.fill(0.0);
-    model.aux.rsp.lt_rsp.fill(0.0);
-    if model.aux.rmid_start.len() == nzn {
-        model.aux.rmid_start.fill(-1.0);
-    }
+    // `star/private/rsp_def.f90:754-760`.
+    let nz = model.nz;
+    model.aux.rsp.y_face_rsp[..nz].fill(0.0);
+    model.grada[..nz].fill(0.0);
+    model.aux.rmid_start.resize(nz, -1.0e99);
+    model.aux.rmid_start[..nz].fill(-1.0);
+    model.aux.rsp.fr_rsp[..nz].fill(0.0);
+    model.aux.rsp.lc_rsp[..nz].fill(0.0);
+    model.aux.rsp.lt_rsp[..nz].fill(0.0);
+    model.csound[..nz].fill(0.0);
     copy_results(model, dc);
 
     for i in 1..=nzn {
@@ -451,13 +506,21 @@ pub fn copy_results(model: &mut StarModel, dc: &RspDerivedConsts) {
     if nzn > 1 {
         model.gradt[0] = model.gradt[1];
     }
+    // `set_rmid(s, 1, NZN, ierr)` with `RSP_flag` (`star/private/rsp_def.f90:816`,
+    // `star/private/star_utils.f90:1035-1048`): the mean radius, and
+    // `rmid_start(k)` set where it is still negative. Upstream's `ierr` is
+    // always `0` there.
+    model.aux.rmid_start.resize(model.nz, -1.0e99);
     for k in 0..nzn {
-        let r_in = if k + 1 < nzn {
+        let r_in = if k + 1 < model.nz {
             model.r[k + 1]
         } else {
             model.r_center
         };
         model.rmid[k] = 0.5 * (model.r[k] + r_in);
+        if model.aux.rmid_start[k] < 0.0 {
+            model.aux.rmid_start[k] = model.rmid[k];
+        }
     }
     for i in 1..=nzn {
         let k = nzn - i;
@@ -527,15 +590,38 @@ pub fn finish_build_rsp_model(
         model.aux.rsp.et_rsp[k] = w * w;
         model.aux.rsp.fr_rsp[k] =
             grid.lr[i] / (4.0 * PI * spyres_math::pow2(model.r[k]));
-        model.aux.rsp.lc_rsp[k] = 0.0;
-        model.aux.rsp.lt_rsp[k] = 0.0;
         model.aux.rsp.erad_rsp[k] =
             CRAD * spyres_math::powi_f90(model.t[k], 4) * grid.vol[i];
         model.prad[k] =
             F_EDD_ISOTROPIC * model.aux.rsp.erad_rsp[k] / grid.vol[i];
-        model.peos[k] = grid.p[i];
-        model.pgas[k] = model.peos[k] - model.prad[k];
-        model.lum[k] = l_surf;
+        // `is_bad(L)` in `set_build_vars` (`star/private/rsp_def.f90:505-508`)
+        // and the `Prad`/`Vol` checks of `finish_build_rsp_model`
+        // (`star/private/rsp.f90:165-176`) stop in `mesa_error`.
+        if spyres_utils::is_bad(grid.lr[i] + grid.lc[i]) {
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error in set_build_vars: L Lr Lc {} {} {} {}",
+                k + 1,
+                grid.lr[i] + grid.lc[i],
+                grid.lr[i],
+                grid.lc[i]
+            )));
+        }
+        if spyres_utils::is_bad(model.prad[k]) {
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error in build_rsp_model: Prad({}) = {}",
+                k + 1,
+                model.prad[k]
+            )));
+        }
+        if spyres_utils::is_bad(grid.vol[i]) || grid.vol[i] <= 0.0 {
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error in build_rsp_model: Vol({}) = {}",
+                k + 1,
+                grid.vol[i]
+            )));
+        }
+        // `s% L(k) = Lr(i) + Lc(i)` (`star/private/rsp_def.f90:504`).
+        model.lum[k] = grid.lr[i] + grid.lc[i];
         model.lum_start[k] = 0.0;
         model.dq[k] = model.dm[k] / model.xmstar;
         model.cell_xa_mut(k).copy_from_slice(&chem.xa);
@@ -556,34 +642,61 @@ pub fn finish_build_rsp_model(
 }
 
 /// Unpacks `(lnR, lnT, lnd)` from a loaded `.mod` into `(r, t, rho, vol_rsp)`
-/// (`copy_from_xh_to_rsp` in `star/private/rsp_def.f90:582-622`).
-pub fn copy_from_xh_to_rsp(model: &mut StarModel, dc: &RspDerivedConsts) {
+/// (`copy_from_xh_to_rsp` in `star/private/rsp_def.f90:582-622`), in
+/// upstream's single loop from the center cell outwards. `RSP_Et`, `Fr`, `v`
+/// and `erad` are the `.mod` columns `xh(i_Et_RSP)`, `xh(i_Fr_RSP)`,
+/// `xh(i_v)` and `xh(i_erad_RSP)` already stored by the reader
+/// (`:594-597, 619`); `RSP_w = sqrt(RSP_Et)` is derived from `et_rsp`.
+///
+/// # Errors
+/// A non-positive or bad `Vol(k)` stops in `mesa_error` (`:601-605,
+/// 613-617`), returned as a non-retriable [`StarError::InvalidInput`].
+pub fn copy_from_xh_to_rsp(
+    model: &mut StarModel,
+    dc: &RspDerivedConsts,
+) -> Result<(), StarError> {
     let nzn = model.nz;
     if model.aux.rsp.vol_rsp.len() != nzn {
         model.aux.rsp.resize(nzn);
     }
-    for k in 0..nzn {
-        model.r[k] = spyres_math::exp(model.ln_r[k]);
-        model.t[k] = spyres_math::exp(model.ln_t[k]);
+    // `do k=NZN,1,-1` (`:590`).
+    for k in (0..nzn).rev() {
+        // `get_rho_and_lnd_from_xh`, `get_T_and_lnT_from_xh`,
+        // `get_r_and_lnR_from_xh` (`:591-593`).
         model.rho[k] = spyres_math::exp(model.lnd[k]);
-    }
-    for k in 0..nzn {
-        let r_in = if k + 1 == nzn {
-            model.r_center
+        model.t[k] = spyres_math::exp(model.ln_t[k]);
+        model.r[k] = spyres_math::exp(model.ln_r[k]);
+        let (vol, r_in) = if k + 1 == nzn {
+            // `:598-600`: center cell.
+            (
+                dc.p43 / model.dm[k]
+                    * (spyres_math::pow3(model.r[k])
+                        - spyres_math::pow3(model.r_center)),
+                model.r_center,
+            )
         } else {
-            model.r[k + 1]
+            // `:607-612`: `real(qp)` shell volume.
+            (
+                vol_shell_qp(dc.p43 / model.dm[k], model.r[k], model.r[k + 1]),
+                model.r[k + 1],
+            )
         };
-        model.aux.rsp.vol_rsp[k] = if k + 1 == nzn {
-            dc.p43 / model.dm[k]
-                * (spyres_math::pow3(model.r[k])
-                    - spyres_math::pow3(model.r_center))
-        } else {
-            vol_shell_qp(dc.p43 / model.dm[k], model.r[k], model.r[k + 1])
-        };
+        model.aux.rsp.vol_rsp[k] = vol;
         model.rmid[k] = 0.5 * (model.r[k] + r_in);
+        if vol <= 0.0 || spyres_utils::is_bad(vol) {
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error in copy_from_xh_to_rsp: Vol({}) = {vol}, r00 = {}, \
+                 r_in = {r_in}, dm = {}",
+                k + 1,
+                model.r[k],
+                model.dm[k]
+            )));
+        }
+        // `:619-620`.
         model.prad[k] = F_EDD_ISOTROPIC * model.aux.rsp.erad_rsp[k]
             / model.aux.rsp.vol_rsp[k];
     }
+    Ok(())
 }
 
 /// Synchronizes mass coordinates, `lnR`/`lnT`/`lnd` rounding, `vol_rsp`, and
@@ -611,6 +724,8 @@ pub fn set_star_vars_rsp(
     }
     model.dm[nzn - 1] = model.m[nzn - 1] - model.m_center;
     model.set_dm_bar();
+    // Not in upstream `set_star_vars`; removing it breaks the MESA
+    // `energy_teff_tw_on` oracle rows (QUESTION in the P1 report).
     model.set_m_grav_and_grav()?;
     for k in 0..nzn {
         let r_in = if k + 1 == nzn {
@@ -621,6 +736,13 @@ pub fn set_star_vars_rsp(
         let vol_s = dc.p43 / model.dm[k]
             * (spyres_math::pow3(model.r[k]) - spyres_math::pow3(r_in));
         model.rmid[k] = 0.5 * (model.r[k] + r_in);
+        // `star/private/rsp_def.f90:559-562`.
+        if spyres_utils::is_bad(vol_s) {
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error in set_star_vars: Vol({}) = {vol_s}",
+                k + 1
+            )));
+        }
         model.lnd[k] = spyres_math::log(1.0 / vol_s);
         model.rho[k] = spyres_math::exp(model.lnd[k]);
         let vol_hyd = 1.0 / model.rho[k];
@@ -629,12 +751,6 @@ pub fn set_star_vars_rsp(
         model.t[k] = spyres_math::exp(model.ln_t[k]);
         model.ln_r[k] = spyres_math::log(model.r[k]);
         model.r[k] = spyres_math::exp(model.ln_r[k]);
-        if model.aux.rsp.erad_rsp[k] == 0.0 {
-            model.aux.rsp.erad_rsp[k] =
-                CRAD * spyres_math::powi_f90(model.t[k], 4) * vol_hyd;
-        }
-        let f_edd = model.aux.rsp.f_edd_rsp[k];
-        model.prad[k] = f_edd * model.aux.rsp.erad_rsp[k] / vol_hyd;
     }
     model.pack_xh();
     Ok(())
@@ -649,5 +765,91 @@ pub fn finish_after_build_model(model: &mut StarModel) {
         let erad = CRAD * spyres_math::powi_f90(model.t[k], 4) * vol;
         model.aux.rsp.erad_rsp[k] = erad;
         model.prad[k] = model.aux.rsp.f_edd_rsp[k] * erad / vol;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+
+    fn chem_h1() -> RspChemCache {
+        RspChemCache::from_xa(&[1], vec![1.0]).expect("h1 chem")
+    }
+
+    fn model(nz: usize) -> StarModel {
+        StarModel::new(
+            nz,
+            vec![1],
+            StarJobControls::default(),
+            StarControls::default(),
+        )
+    }
+
+    /// `rand` indexes `rand_u(rand_i97)`
+    /// (`star/private/star_utils.f90:3510-3516`): a packed state round-trips
+    /// bit-exactly through the unchecked restore, and a restored index
+    /// outside `1..=97` fails at the next draw, where upstream reads out of
+    /// bounds.
+    #[test]
+    fn ranmar_restored_index_outside_1_97_fails_at_next_draw() {
+        let mut rng = MesaRanmar::new();
+        let _ = rng.next_f64().expect("draw");
+        let packed = rng.pack();
+        let mut back = MesaRanmar::new();
+        back.unpack(&packed);
+        assert_eq!(back.pack().map(f64::to_bits), packed.map(f64::to_bits));
+        assert_eq!(
+            back.next_f64().expect("draw").to_bits(),
+            rng.next_f64().expect("draw").to_bits()
+        );
+        for (slot, bad) in [(101, 0.0), (101, 98.0), (102, 0.0), (102, 98.0)] {
+            let mut s = packed;
+            s[slot] = bad;
+            back.unpack(&s);
+            assert_eq!(back.pack()[slot].to_bits(), bad.to_bits());
+            assert!(back.next_f64().is_err(), "slot {slot} = {bad}");
+        }
+    }
+
+    /// `EOP` returns `ierr = -1` for `P <= 0` and `P <= Prad`
+    /// (`star/private/rsp_relax_env.f90:49, 52-58, 120-123`) before any EOS
+    /// call.
+    #[test]
+    fn eop_rejects_nonpositive_p_and_p_below_prad() {
+        let mut m = model(2);
+        let chem = chem_h1();
+        let err = eop(&mut m, &chem, 2, 1.0e4, 0.0).expect_err("P = 0");
+        assert!(err.to_string().contains("NEGATIVE OR ZERO PRESSURE"));
+        // `Prad(1e6 K) = crad*1e24/3 ~ 2.5e9`.
+        let err = eop(&mut m, &chem, 2, 1.0e6, 1.0e3).expect_err("P <= Prad");
+        assert!(err.to_string().contains("P <= Prad"), "{err}");
+    }
+
+    /// `mesa_eos_kap` stops in `mesa_error` for `is_bad(G+H)`
+    /// (`star/private/rsp_lina.f90:1188-1191`).
+    #[test]
+    fn mesa_eos_kap_stops_on_bad_t_plus_v() {
+        let mut m = model(2);
+        let chem = chem_h1();
+        let err = mesa_eos_kap(&mut m, &chem, 1, 2, f64::NAN, 1.0)
+            .expect_err("bad G+H");
+        assert!(matches!(err, StarError::InvalidInput(_)), "{err}");
+    }
+
+    /// `copy_from_xh_to_rsp` stops in `mesa_error` for `Vol(k) <= 0`
+    /// (`star/private/rsp_def.f90:600-605`).
+    #[test]
+    fn copy_from_xh_to_rsp_stops_on_nonpositive_center_vol() {
+        let mut m = model(2);
+        let dc = RspDerivedConsts::from_config(&m.controls.rsp, 2);
+        m.ln_r = vec![spyres_math::log(2.0e10), spyres_math::log(1.0e10)];
+        m.lnd = vec![0.0, 0.0];
+        m.ln_t = vec![spyres_math::log(1.0e4), spyres_math::log(1.0e5)];
+        m.dm = vec![1.0e30, 1.0e30];
+        // `r_center` above `r(nz)` makes the center volume negative.
+        m.r_center = 1.5e10;
+        let err = copy_from_xh_to_rsp(&mut m, &dc).expect_err("Vol <= 0");
+        assert!(err.to_string().contains("copy_from_xh_to_rsp"), "{err}");
     }
 }

@@ -216,7 +216,7 @@ fn run_energy_teff_def(o: &mut Oracle, c: &str) {
     rsp_set_teff(&mut model);
     o.check(c, "Teff", model.teff);
 
-    copy_from_xh_to_rsp(&mut model, &dc);
+    copy_from_xh_to_rsp(&mut model, &dc).expect("copy_from_xh_to_rsp");
     for k1 in 1..=nzn {
         let k0 = k1 - 1;
         o.check(c, &fk("cfx_Vol", k1), model.aux.rsp.vol_rsp[k0]);

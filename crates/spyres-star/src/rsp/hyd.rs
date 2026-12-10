@@ -46,6 +46,18 @@ pub fn hyd(
     band: &mut RspHydBand,
 ) -> Result<(usize, usize), StarError> {
     let nz = model.nz;
+    // `star/private/rsp_step.f90:219-229`: the solver partials self-test.
+    let mut iter_for_dfridr: i64 = -1;
+    let test_partials_k = model.controls.solver_test_partials_k;
+    model.controls.solver_test_partials_k = 0;
+    if model.model_number as i64
+        == model.controls.solver_test_partials_call_number
+        && model.controls.solver_test_partials_dx_0 > 0.0
+        && model.controls.solver_test_partials_iter_number > 0
+        && test_partials_k > 0
+    {
+        iter_for_dfridr = model.controls.solver_test_partials_iter_number;
+    }
     let prec2 = model.controls.rsp.tol_max_corr;
     let dxh = 0.3_f64;
     let max_retries = model.controls.rsp.max_retries_per_step;
@@ -71,17 +83,20 @@ pub fn hyd(
         let dt_max = 1.0e-2 * (model.r[nz - 1] - model.r_center)
             / (model.v_center - model.v[nz - 1]);
         if model.dt > dt_max {
-            return Err(StarError::ConvergenceFailure(String::from(
-                "HYD compressing innermost cell",
+            // Unconditional `mesa_error` (`star/private/rsp_step.f90:268`).
+            return Err(StarError::InvalidInput(String::from(
+                "mesa_error: HYD compressing innermost cell \
+                 (star/private/rsp_step.f90:268)",
             )));
         }
     }
-    let f_min = model.controls.rsp.force_timestep_min;
-    if f_min > 0.0 && model.dt < f_min {
+    // `star/private/rsp_step.f90:278-280`: the general `&controls` values.
+    let f_min = model.controls.ts_stop.force_timestep_min;
+    if model.dt < f_min && f_min > 0.0 {
         model.dt = f_min;
     }
-    if model.controls.rsp.force_timestep > 0.0 {
-        model.dt = model.controls.rsp.force_timestep;
+    if model.controls.ts_stop.force_timestep > 0.0 {
+        model.dt = model.controls.ts_stop.force_timestep;
     }
 
     let mut retries = 0usize;
@@ -91,8 +106,22 @@ pub fn hyd(
         model.r_center += model.dt * model.v_center;
 
         for iter in 1..=max_iters {
+            model.aux.solver_iter = iter;
+            if iter as i64 == iter_for_dfridr {
+                model.controls.solver_test_partials_k = test_partials_k;
+            }
             eval_vars(model, chem, dc, wk, iter, 1, nz)?;
             eval_eqns(model, dc, wk, band, p_surf);
+            if iter as i64 == iter_for_dfridr {
+                // `check_partial` (`star/private/rsp_step.f90:365-382`): no
+                // `RSP` equation sets `solver_test_partials_var` (every
+                // `test_partials` is `.false.`), so it stays at the `0` stored
+                // at `:227` and `check_partial` always stops at `:373`.
+                return Err(StarError::InvalidInput(String::from(
+                    "mesa_error: check_partial: need to set \
+                     test_partials_var (star/private/rsp_step.f90:371-373)",
+                )));
+            }
             if crate::io::stepdump::active() {
                 if iter == 1 {
                     stepdump_rsp_call(model, wk, band, num_tries, p_surf);
@@ -111,14 +140,10 @@ pub fn hyd(
                 }
             }
             if converged {
+                model.controls.solver_test_partials_k = test_partials_k;
                 return Ok((iter - 1, retries));
             }
-            if let Err(err) = solve_for_corrections(band) {
-                if num_tries == max_retries + 1 {
-                    return Err(err);
-                }
-                break;
-            }
+            solve_for_corrections(band)?;
             if crate::io::stepdump::active() {
                 let (dxnorm, dxmax, dxk, dxj) =
                     stepdump_rsp_stats(nz, &band.hr, false);
@@ -131,15 +156,8 @@ pub fn hyd(
                     &[dxk, dxj],
                 );
             }
-            let (dxxt, dxxc, dump_corr) = apply_corrections(
-                model,
-                dc,
-                wk,
-                band,
-                dxh,
-                crate::io::stepdump::active(),
-            );
-            if let Some(c) = dump_corr {
+            let c = apply_corrections(model, dc, wk, band, dxh)?;
+            if crate::io::stepdump::active() {
                 stepdump_rsp_line(
                     model.model_number,
                     wk.nzn,
@@ -152,23 +170,42 @@ pub fn hyd(
             if iter == 1 {
                 continue;
             }
-            converged = dxxt < prec2 && dxxc < prec2;
+            // `HYD` passes its `DXXT, DXXC` as the `XXT, XXC` arguments of
+            // `apply_corrections` (`star/private/rsp_step.f90:305-306, 945-947`).
+            converged = c.xxt.abs() < prec2 && c.xxc.abs() < prec2;
         }
 
+        // `doing_retry` (`star/private/rsp_step.f90:336-352`).
         if num_tries == max_retries + 1 {
-            return Err(StarError::ConvergenceFailure(format!(
-                "RSP HYD failed to converge at model {} after {} tries",
-                model.model_number, num_tries
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error: RSP: step num_retries = RSP_max_retries_per_step \
+                 at model {} (star/private/rsp_step.f90:341)",
+                model.model_number
             )));
         }
         restore_start_vars(model, wk);
         model.r_center = r_center_start;
-        model.dt *= 0.5;
+        model.dt /= 2.0;
         retries += 1;
+        // `s% num_retries` is accumulated by the caller from the returned
+        // count, so the running total here is `num_retries + retries`.
+        let max_number_retries = model.controls.max_number_retries;
+        if max_number_retries >= 0
+            && (model.num_retries + retries) as isize > max_number_retries
+        {
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error: RSP: num_retries > max_number_retries at model {} \
+                 (star/private/rsp_step.f90:349)",
+                model.model_number
+            )));
+        }
     }
 
-    Err(StarError::ConvergenceFailure(format!(
-        "RSP HYD exhausted retries at model {}",
+    // `write(*,*) ' NO CONVERGENCE IN HYD ...'; stop`
+    // (`star/private/rsp_step.f90:316-317`).
+    Err(StarError::InvalidInput(format!(
+        "stop: NO CONVERGENCE IN HYD, TIME STEP: {} \
+         (star/private/rsp_step.f90:316-317)",
         model.model_number
     )))
 }
@@ -217,12 +254,7 @@ pub fn calculate_energies(
     for i in 1..=nzn {
         let k0 = nzn - i;
         let dm = model.dm[k0];
-        let e_therm = if model.controls.rsp2_flag {
-            model.energy.get(k0).copied().unwrap_or(0.0)
-        } else {
-            model.aux.rsp.egas_rsp[k0] + model.aux.rsp.erad_rsp[k0]
-        };
-        ethe += e_therm * dm;
+        ethe += (model.aux.rsp.egas_rsp[k0] + model.aux.rsp.erad_rsp[k0]) * dm;
         econ += spyres_math::pow2(wk.w[k0]) * dm;
         ekin += crate::hydro::cell_energy::cell_specific_ke(model, k0) * dm;
         egrv += crate::hydro::cell_energy::cell_specific_pe(model, k0) * dm;
@@ -231,21 +263,9 @@ pub fn calculate_energies(
     let total_radiation = if model.controls.rsp.hydro_only {
         0.0
     } else {
-        let (wtr, wtr1) = if model.controls.rsp2_flag {
-            let l_th = if model.controls.using_velocity_time_centering
-                && model.controls.include_l_in_velocity_time_centering
-            {
-                model.controls.l_theta_for_velocity_time_centering
-            } else {
-                1.0
-            };
-            (l_th, 1.0 - l_th)
-        } else {
-            (dc.wtr, dc.wtr1)
-        };
         model.dt
             * (model.l_center
-                - (wtr * model.lum[0] + wtr1 * model.lum_start[0]))
+                - (dc.wtr * model.lum[0] + dc.wtr1 * model.lum_start[0]))
     };
 
     let rsp = &mut model.aux.rsp;
@@ -271,11 +291,12 @@ pub fn rsp_set_teff(model: &mut StarModel) {
     model.teff = atm_teff(l_phot, r_phot);
 }
 
+/// Photospheric `(L, r)` outputs of `get_phot_info` that `rsp_set_Teff`
+/// reads (`star/private/star_utils.f90:1128-1207`); `dtau` uses the stored
+/// `s% rmid(k)` (`:1162`), which the `RSP` path keeps as
+/// `0.5*(r(k) + r(k+1))` (`star/private/rsp_def.f90:557, 612`).
 fn get_phot_l_and_r(model: &StarModel) -> (f64, f64) {
     let nz = model.nz;
-    if nz == 0 {
-        return (1.0, 1.0);
-    }
     let l_surf = f_max_mesa(1.0, model.lum[0]);
     if model.controls.tau_factor >= 1.0 {
         return (l_surf, model.r[0]);
@@ -284,8 +305,8 @@ fn get_phot_l_and_r(model: &StarModel) -> (f64, f64) {
     let mut tau00 = model.controls.tau_factor * model.tau_base;
     let pi4 = 4.0 * PI;
     for k0 in 0..(nz.saturating_sub(1)) {
-        let rmid = 0.5 * (model.r[k0] + model.r[k0 + 1]);
-        let dtau = model.dm[k0] * model.opacity[k0] / (pi4 * rmid * rmid);
+        let dtau = model.dm[k0] * model.opacity[k0]
+            / (pi4 * model.rmid[k0] * model.rmid[k0]);
         let taup1 = tau00 + dtau;
         if taup1 >= tau_phot && dtau > 0.0 {
             let r003 = spyres_math::pow3(model.r[k0]);
@@ -383,7 +404,6 @@ fn restore_start_vars(model: &mut StarModel, wk: &mut RspHydWork) {
         let k0 = wk.nzn - i;
         let rsp = &mut model.aux.rsp;
         model.t[k0] = rsp.t_start_rsp[k0];
-        model.ln_t[k0] = spyres_math::log(model.t[k0]);
         model.r[k0] = rsp.r_start_rsp[k0];
         model.pgas[k0] = rsp.pgas_start[k0];
         model.prad[k0] = rsp.prad_start[k0];
@@ -406,6 +426,8 @@ fn restore_start_vars(model: &mut StarModel, wk: &mut RspHydWork) {
     }
 }
 
+/// Correction diagnostics of `apply_corrections` (`EZH`, the signed
+/// `XXT, XXC, XXE, XXL`, and the 1-based cells `kT_max, kW_max, kE_max, kL_max`).
 struct RspCorrStats {
     ezh: f64,
     xxt: f64,
@@ -602,14 +624,25 @@ fn stepdump_rsp_line(
     );
 }
 
+/// Applies the under-relaxed Newton correction `DX` to `T`, `erad`, `w`, `v`,
+/// `r`, and `Fr` and returns the correction diagnostics
+/// (`apply_corrections` in `star/private/rsp_step.f90:945-1083`).
+///
+/// The returned `xxt` and `xxc` are upstream's signed `XXT = DX(IT)/T(k)` and
+/// `XXC = DX(IW)/max(1d-99, w(k))` at the last zone that raised the running
+/// maxima; `HYD` tests convergence on their absolute values.
+///
+/// Upstream also stores `s% Lr(k) = s% Fr(k)*4d0*pi*s% r(k)**2`
+/// (`star/private/rsp_step.f90:1059`); `s% Lr` has no reader in MESA `26.4.1`
+/// outside `star/private/hydro_rsp2.f90` (which overwrites it), so it is not
+/// mirrored here.
 fn apply_corrections(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
     band: &RspHydBand,
     dxh: f64,
-    track_dump: bool,
-) -> (f64, f64, Option<RspCorrStats>) {
+) -> Result<RspCorrStats, StarError> {
     let dx = &band.hr;
     let mut ezh = 1.0_f64;
     for i in 1..=wk.nzn {
@@ -646,11 +679,10 @@ fn apply_corrections(
         let k0 = wk.nzn - i;
         let (it, iw, ie, il, ir) = RspHydBand::row_indices(i);
         model.t[k0] += ezh * dx[it];
-        model.ln_t[k0] = spyres_math::log(model.t[k0]);
         model.aux.rsp.erad_rsp[k0] += ezh * dx[ie];
         if i > dc.ibotom && i < wk.nzn {
             if wk.w[k0] + ezh * dx[iw] <= 0.0 {
-                wk.w[k0] = dc.efl0 * model.aux.rsp.rng.next_f64() * 1.0e-6;
+                wk.w[k0] = dc.efl0 * model.aux.rsp.rng.next_f64()? * 1.0e-6;
             } else {
                 wk.w[k0] += ezh * dx[iw];
             }
@@ -664,43 +696,35 @@ fn apply_corrections(
         model.r[k0] += ezh * dx[ir];
         model.aux.rsp.fr_rsp[k0] += ezh * dx[il];
 
-        if track_dump {
-            let dxkt = dxxt;
-            let dxkc = dxxc;
-            let dxke = dxxe;
-            let dxkl = dxxl;
-            dxxt = f_max_mesa((dx[it] / model.t[k0]).abs(), dxxt);
-            dxxe =
-                f_max_mesa((dx[ie] / model.aux.rsp.erad_rsp[k0]).abs(), dxxe);
-            dxxl = f_max_mesa((dx[il] / model.aux.rsp.fr_rsp[k0]).abs(), dxxl);
-            if wk.w[k0] > 1.0e-2 * dc.efl0 {
-                dxxc = f_max_mesa((dx[iw] / wk.w[k0]).abs(), dxxc);
-            }
-            let k1 = (k0 + 1) as i64;
-            if dxxc > dxkc {
-                kw_max = k1;
-                xxc = dx[iw] / f_max_mesa(wk.w[k0], 1.0e-99);
-            }
-            if dxxt > dxkt {
-                kt_max = k1;
-                xxt = dx[it] / model.t[k0];
-            }
-            if dxxe > dxke {
-                ke_max = k1;
-                xxe = dx[ie] / model.aux.rsp.erad_rsp[k0];
-            }
-            if dxxl > dxkl {
-                kl_max = k1;
-                xxl = dx[il] / model.aux.rsp.fr_rsp[k0];
-            }
-        } else {
-            dxxt = f_max_mesa((dx[it] / model.t[k0]).abs(), dxxt);
-            if wk.w[k0] > 1.0e-2 * dc.efl0 {
-                dxxc = f_max_mesa((dx[iw] / wk.w[k0]).abs(), dxxc);
-            }
+        let dxkt = dxxt;
+        let dxkc = dxxc;
+        let dxke = dxxe;
+        let dxkl = dxxl;
+        dxxt = f_max_mesa((dx[it] / model.t[k0]).abs(), dxxt);
+        dxxe = f_max_mesa((dx[ie] / model.aux.rsp.erad_rsp[k0]).abs(), dxxe);
+        dxxl = f_max_mesa((dx[il] / model.aux.rsp.fr_rsp[k0]).abs(), dxxl);
+        if wk.w[k0] > 1.0e-2 * dc.efl0 {
+            dxxc = f_max_mesa((dx[iw] / wk.w[k0]).abs(), dxxc);
+        }
+        let k1 = (k0 + 1) as i64;
+        if dxxc > dxkc {
+            kw_max = k1;
+            xxc = dx[iw] / f_max_mesa(wk.w[k0], 1.0e-99);
+        }
+        if dxxt > dxkt {
+            kt_max = k1;
+            xxt = dx[it] / model.t[k0];
+        }
+        if dxxe > dxke {
+            ke_max = k1;
+            xxe = dx[ie] / model.aux.rsp.erad_rsp[k0];
+        }
+        if dxxl > dxkl {
+            kl_max = k1;
+            xxl = dx[il] / model.aux.rsp.fr_rsp[k0];
         }
     }
-    let stats = track_dump.then_some(RspCorrStats {
+    Ok(RspCorrStats {
         ezh,
         xxt,
         xxc,
@@ -710,8 +734,7 @@ fn apply_corrections(
         kw_max,
         ke_max,
         kl_max,
-    });
-    (dxxt, dxxc, stats)
+    })
 }
 
 #[cfg(test)]
