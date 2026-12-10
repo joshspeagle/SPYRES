@@ -4,7 +4,7 @@
 //! `subst` and `rjust` routines are used only by GYRE's output writers and
 //! are declared not applicable.
 
-/// `split_list(list, delim, unique)` (`string_m.fypp:65-133`): the
+/// `split_list(list, delim, unique)` (`common/string_m.fypp:65-133`): the
 /// elements of the delimited list, each left-adjusted. Fortran pads every
 /// element to `LEN(list)` blanks, so trailing blanks are dropped here; the
 /// comparisons that use the result ignore them. A list that is blank (or
