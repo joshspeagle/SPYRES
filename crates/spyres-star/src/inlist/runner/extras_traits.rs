@@ -325,6 +325,14 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional `other_mlt_results` hook installed onto
+    /// `model.aux.other_mlt_results` (`star/private/turb_support.f90:176-181`).
+    fn other_mlt_results_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherMltResultsHandle> {
+        None
+    }
+
     /// Optional `other_accreting_state` hook installed onto
     /// `model.aux.other_accreting_state` (`star/private/eps_mdot.f90:571-574`).
     fn other_accreting_state_handle(
@@ -481,6 +489,9 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     }
     if let Some(handle) = extras.other_kap_get_handle() {
         model.aux.other_kap_get = Some(handle);
+    }
+    if let Some(handle) = extras.other_mlt_results_handle() {
+        model.aux.other_mlt_results = Some(handle);
     }
     if let Some(handle) = extras.other_accreting_state_handle() {
         model.aux.other_accreting_state = Some(handle);

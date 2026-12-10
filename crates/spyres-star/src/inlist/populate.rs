@@ -1058,6 +1058,10 @@ impl InlistBundle {
                 use_other_eps_grav,
                 use_other_neu,
                 use_other_kap,
+                use_other_mlt_results,
+                include_mlt_in_velocity_time_centering,
+                use_rsp_form_of_scale_height,
+                include_mlt_pturb_in_thermodynamic_gradients,
                 use_other_accreting_state,
                 use_other_close_gaps,
                 use_other_d_mix,
@@ -1157,10 +1161,7 @@ impl InlistBundle {
                 "ML2" => MltOption::Ml2,
                 "Mihalas" => MltOption::Mihalas,
                 "TDC" => MltOption::Tdc,
-                "none" => {
-                    c.mixing_length_alpha = 0.0;
-                    MltOption::Cox
-                }
+                "none" => MltOption::None,
                 other => {
                     return Err(StarError::InvalidInput(format!(
                         "unrecognized '&controls::mlt_option' option '{other}'"

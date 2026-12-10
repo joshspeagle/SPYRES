@@ -11,40 +11,6 @@ use crate::controls::StarError;
 use crate::rotation::rotation::conserve_shell_j_rot_and_distortion;
 use crate::state::model::StarModel;
 
-pub(crate) fn eval_d_mix_non_rotation_vec(model: &StarModel) -> Vec<f64> {
-    let nz = model.nz;
-    if model.aux.mixing.have_mixing_info
-        && model.aux.mixing.d_mix_non_rotation.len() == nz
-    {
-        return model.aux.mixing.d_mix_non_rotation.clone();
-    }
-    let mw = &model.controls.mix_wind;
-    if !model.controls.rotation_flag
-        || (mw.am_d_mix_factor <= 0.0 && mw.d_visc_factor <= 0.0)
-    {
-        return (0..nz)
-            .map(|k| match model.mixing_type.get(k).copied() {
-                Some(MixingType::NoMixing | MixingType::RotationMixing)
-                | None => 0.0,
-                Some(_) => model.d_mix.get(k).copied().unwrap_or(0.0),
-            })
-            .collect();
-    }
-    let d_rot = &model.aux.rotmix.d_mix_rotation;
-    (0..nz)
-        .map(|k| match model.mixing_type.get(k).copied() {
-            Some(MixingType::NoMixing | MixingType::RotationMixing) | None => {
-                0.0
-            }
-            Some(_) => f_max_mesa(
-                model.d_mix.get(k).copied().unwrap_or(0.0)
-                    - d_rot.get(k).copied().unwrap_or(0.0),
-                0.0,
-            ),
-        })
-        .collect()
-}
-
 /// `update_rotation_mixing_info` (`star/private/mix_info.f90:1561-1757`):
 /// `set_rotation_mixing_info`, the rotational part of `D_mix`, and the
 /// angular-momentum viscosities `am_nu_non_rot`, `am_nu_rot`, `am_nu_omega`
@@ -71,9 +37,16 @@ pub fn update_rotation_mixing_info(
     if !model.controls.rotation_flag || nz == 0 {
         return Ok(vec![0.0; nz]);
     }
+    // Upstream reads `s% D_mix_non_rotation(k)` as `set_mixing_info` stored
+    // it (`star/private/mix_info.f90:281-283, 1635`); it is never rebuilt
+    // from `D_mix`. Unset storage has no defined value upstream (#169).
     if model.aux.mixing.d_mix_non_rotation.len() != nz {
-        model.aux.mixing.d_mix_non_rotation =
-            eval_d_mix_non_rotation_vec(model);
+        return Err(StarError::InvalidInput(format!(
+            "update_rotation_mixing_info: D_mix_non_rotation has {} entries \
+             for nz = {nz}; read before set_mixing_info stored it \
+             (star/private/mix_info.f90:281-283; undefined upstream, #169)",
+            model.aux.mixing.d_mix_non_rotation.len()
+        )));
     }
 
     crate::rotation::mix_info::set_rotation_mixing_info(model)?;

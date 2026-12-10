@@ -329,6 +329,11 @@ pub struct HydroAuxState {
     /// `None` before the first report, when upstream's `surface_h1` is unset.
     #[serde(default)]
     pub report_surface_h1: Option<f64>,
+    /// Start-of-step face pressure `Peos_face_start(k) = get_Peos_face_val(s,k)`
+    /// in dyn cm^-2, stored by `save_start_values`
+    /// (`star/private/struct_burn_mix.f90:300`).
+    #[serde(default)]
+    pub peos_face_start: Vec<f64>,
     /// Rayleigh-Taylor instability cell kinematic diffusivity $\eta_{\mathrm{mid,RTI},k}$ (`etamid_RTI`).
     pub etamid_rti: Vec<f64>,
     /// Rayleigh-Taylor instability Lagrangian diffusion coefficient $\sigma_{\mathrm{RTI},k}$ (`sig_RTI`).
@@ -463,6 +468,11 @@ pub struct HydroAuxState {
     /// `star/private/kap_support.f90:481-487`).
     #[serde(skip)]
     pub other_kap_get: Option<crate::micro::other_hooks::OtherKapGetHandle>,
+    /// Optional `other_mlt_results` hook (`star/private/turb_support.f90:176-181`).
+    /// The default `null_other_mlt_results` leaves its outputs unset.
+    #[serde(skip)]
+    pub other_mlt_results:
+        Option<crate::state::aux_hooks::OtherMltResultsHandle>,
     /// Optional `other_accreting_state` hook
     /// (`star/private/eps_mdot.f90:571-574`); `None` is
     /// `null_other_accreting_state`.
@@ -759,6 +769,7 @@ impl HydroAuxState {
             k_const_mass: 0,
             eta_rti: vec![0.0; nz],
             report_surface_h1: None,
+            peos_face_start: Vec::new(),
             etamid_rti: vec![0.0; nz],
             sig_rti: vec![0.0; nz],
             sigmid_rti: vec![0.0; nz],
@@ -811,6 +822,7 @@ impl HydroAuxState {
             other_brunt: None,
             other_close_gaps: None,
             other_accreting_state: None,
+            other_mlt_results: None,
             other_d_mix: None,
             other_after_set_mixing_info: None,
             other_brunt_smoothing: None,

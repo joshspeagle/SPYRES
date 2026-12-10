@@ -507,6 +507,14 @@ pub struct StarControls {
     pub use_other_neu: bool,
     /// Enable custom `other_kap` hook (`use_other_kap`).
     pub use_other_kap: bool,
+    /// Enable custom `other_mlt_results` hook (`use_other_mlt_results`).
+    pub use_other_mlt_results: bool,
+    /// Time-centre P, L and r in MLT (`include_mlt_in_velocity_time_centering`, `controls_dev.defaults:224`).
+    pub include_mlt_in_velocity_time_centering: bool,
+    /// Use the RSP form of the face scale height (`use_rsp_form_of_scale_height`, `controls.defaults:2409`).
+    pub use_rsp_form_of_scale_height: bool,
+    /// Include the MLT turbulent pressure in the face gradients (`include_mlt_Pturb_in_thermodynamic_gradients`, `controls_dev.defaults:212`).
+    pub include_mlt_pturb_in_thermodynamic_gradients: bool,
     /// Enable custom `other_accreting_state` hook (`use_other_accreting_state`).
     pub use_other_accreting_state: bool,
     /// Enable custom `other_close_gaps` hook (`use_other_close_gaps`).

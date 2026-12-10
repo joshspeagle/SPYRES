@@ -15,7 +15,6 @@ use super::scalars::{
 use crate::controls::StarError;
 use crate::evolve::support::eval_total_energy_integrals;
 use crate::mix::mixing_state::MAX_NUM_MIXING_REGIONS;
-use crate::rotation::mix::eval_d_mix_non_rotation_vec;
 use crate::state::core_boundaries::{
     compute_core_masses, compute_power_categories, CoreMasses, PowerCategories,
 };
@@ -567,15 +566,19 @@ fn region_top_0based(types: &[i32], j_1based: usize) -> Option<usize> {
 /// Evaluates pruned mixing-region history entries `(mix_type, mix_qtop, mix_relr_top)`
 /// for slots `1..=max_regions` (`set_mix_types` + `prune_weak_mixing_regions` in
 /// `star/private/history.f90:642-853, 1109-1147`).
-#[must_use]
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `D_mix_non_rotation` has not been
+/// stored for the current mesh (`set_mixing_info` stores it,
+/// `star/private/mix_info.f90:281-283`; undefined upstream otherwise, #169).
 pub fn eval_history_mixing_regions(
     model: &StarModel,
     cz_bdy_dq: &[f64],
     max_regions: usize,
-) -> Vec<(i64, f64, f64)> {
+) -> Result<Vec<(i64, f64, f64)>, StarError> {
     let nz = model.nz;
     if nz == 0 || max_regions == 0 {
-        return vec![(-1, 1.0, 1.0); max_regions];
+        return Ok(vec![(-1, 1.0, 1.0); max_regions]);
     }
     let mut mx_type: Vec<i32> =
         model.mixing_type[..nz].iter().map(|m| m.code()).collect();
@@ -590,7 +593,7 @@ pub fn eval_history_mixing_regions(
     }
 
     let d_cutoff = model.controls.output.mixing_d_limit_for_log;
-    let d_non_rot = eval_d_mix_non_rotation_vec(model);
+    let d_non_rot = stored_d_mix_non_rotation(model)?;
     let no_mix = MixingType::NoMixing.code();
     let semi_mix = MixingType::SemiconvectiveMixing.code();
     let thermo_mix = MixingType::ThermohalineMixing.code();
@@ -657,7 +660,33 @@ pub fn eval_history_mixing_regions(
             }
         }
     }
-    out
+    Ok(out)
+}
+
+/// `s% D_mix_non_rotation(1:nz)` as `set_mixing_info` stored it
+/// (`star/private/mix_info.f90:281-283`), read by the history mixing regions
+/// (`star/private/history.f90:707, 716`) and the report. Upstream reads the
+/// stored array; it is never rebuilt from `D_mix`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when no array is stored for the
+/// current mesh: upstream would read storage `set_mixing_info` has not
+/// written (undefined, #169).
+pub(crate) fn stored_d_mix_non_rotation(
+    model: &StarModel,
+) -> Result<&[f64], StarError> {
+    let v = &model.aux.mixing.d_mix_non_rotation;
+    if v.len() == model.nz {
+        Ok(&v[..model.nz])
+    } else {
+        Err(StarError::InvalidInput(format!(
+            "D_mix_non_rotation has {} entries for nz = {}: read before \
+             set_mixing_info stored it (star/private/mix_info.f90:281-283; \
+             undefined upstream, #169)",
+            v.len(),
+            model.nz
+        )))
+    }
 }
 
 /// Evaluates burning-region history entries `(burn_type, burn_qtop, burn_relr_top)`
@@ -875,7 +904,7 @@ impl StepReportContext {
                     .max(0.0)
                     .sqrt()
         };
-        let d_mix_non_rotation = eval_d_mix_non_rotation_vec(model);
+        let d_mix_non_rotation = stored_d_mix_non_rotation(model)?.to_vec();
 
         Ok(Self {
             cores,

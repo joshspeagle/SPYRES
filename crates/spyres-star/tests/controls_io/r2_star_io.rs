@@ -1326,7 +1326,9 @@ fn check_history_extras_and_writer(
         );
     }
     assert_eq!(
-        eval_history_mixing_regions(model, &ctx.d_mix_non_rotation, 4).len(),
+        eval_history_mixing_regions(model, &ctx.d_mix_non_rotation, 4)
+            .expect("mixing regions")
+            .len(),
         4
     );
     assert_eq!(eval_history_burning_regions(model, 4).len(), 4);

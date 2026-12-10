@@ -46,6 +46,10 @@ pub enum MltOption {
     Ml2,
     /// Mihalas (1978) prescription including optical depth factor $f_4 = 2$.
     Mihalas,
+    /// `MLT_option = 'none'`: `Get_results` returns no mixing
+    /// (`star/private/turb_support.f90:292`); `set_MLT` rejects it with
+    /// `mesa_error` (`turb/private/mlt.f90:104-106`).
+    None,
 }
 
 impl FromStr for MltOption {
@@ -62,6 +66,7 @@ impl FromStr for MltOption {
             "ML1" => Ok(Self::Ml1),
             "ML2" => Ok(Self::Ml2),
             "Mihalas" => Ok(Self::Mihalas),
+            "none" => Ok(Self::None),
             other => Err(TurbError::UnknownMltOption(other.to_string())),
         }
     }
@@ -172,6 +177,12 @@ pub fn set_mlt<T: TurbScalar>(
                         .div_ad(inp.opacity * inp.rho);
                 (a0_c, conv_cond.div_ad(rad_cond))
             }
+            MltOption::None => {
+                // `case default`: `mesa_error` (`turb/private/mlt.f90:104-106`).
+                return Err(TurbError::UnknownMltOption(String::from(
+                    "none is not an allowed MLT option (turb/private/mlt.f90:104-106)",
+                )));
+            }
             MltOption::Henyey
             | MltOption::Ml1
             | MltOption::Ml2
@@ -186,7 +197,9 @@ pub fn set_mlt<T: TurbScalar>(
                     MltOption::Ml1 => (0.125, 0.5, 24.0, 0.0),
                     MltOption::Ml2 => (1.0, 2.0, 16.0, 0.0),
                     MltOption::Mihalas => (0.125, 0.5, 16.0, 2.0),
-                    MltOption::Cox | MltOption::Tdc => unreachable!(),
+                    MltOption::Cox | MltOption::Tdc | MltOption::None => {
+                        unreachable!()
+                    }
                 };
                 let omega = inp.lambda * inp.rho * inp.opacity;
                 let ff4_omega2_plus_1 =

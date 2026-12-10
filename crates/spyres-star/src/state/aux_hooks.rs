@@ -1005,3 +1005,94 @@ impl std::fmt::Debug for OtherCloseGapsHandle {
         f.write_str("OtherCloseGapsHandle(..)")
     }
 }
+
+/// The arguments of one `other_mlt_results` call
+/// (`star/private/turb_support.f90:176-181`), with upstream's
+/// `auto_diff_real_star_order1` face values.
+#[derive(Debug, Clone, Copy)]
+pub struct OtherMltResultsArgs {
+    /// Zero-based face index (upstream `k + 1`).
+    pub k: usize,
+    /// `MLT_option`.
+    pub mlt_option: spyres_turb::MltOption,
+    /// Face radius `r` (time-centred with `include_mlt_in_velocity_time_centering`).
+    pub r: crate::state::star_ad::StarAdOrder1,
+    /// Face luminosity `L`.
+    pub l: crate::state::star_ad::StarAdOrder1,
+    /// Face temperature `T`.
+    pub t: crate::state::star_ad::StarAdOrder1,
+    /// Face pressure `P`.
+    pub p: crate::state::star_ad::StarAdOrder1,
+    /// Face opacity.
+    pub opacity: crate::state::star_ad::StarAdOrder1,
+    /// Face density.
+    pub rho: crate::state::star_ad::StarAdOrder1,
+    /// `dV = 1/rho - 1/rho_start` at the face.
+    pub dv: crate::state::star_ad::StarAdOrder1,
+    /// Face `chiRho`.
+    pub chi_rho: crate::state::star_ad::StarAdOrder1,
+    /// Face `chiT`.
+    pub chi_t: crate::state::star_ad::StarAdOrder1,
+    /// Face `Cp`.
+    pub cp: crate::state::star_ad::StarAdOrder1,
+    /// `gradr` (`gradr_in`, before any starspot tweak).
+    pub gradr: crate::state::star_ad::StarAdOrder1,
+    /// Face `grada`.
+    pub grada: crate::state::star_ad::StarAdOrder1,
+    /// Face scale height.
+    pub scale_height: crate::state::star_ad::StarAdOrder1,
+    /// `dominant_iso_for_thermohaline(k)`.
+    pub iso: usize,
+    /// `XH1 = xa(net_iso(ih1), k)`.
+    pub xh1: f64,
+    /// `cgrav(k)`.
+    pub cgrav: f64,
+    /// `m_grav(k)`.
+    pub m: f64,
+    /// `gradL_composition_term`.
+    pub gradl_composition_term: f64,
+    /// `mixing_length_alpha`.
+    pub mixing_length_alpha: f64,
+    /// `alpha_semiconvection`.
+    pub alpha_semiconvection: f64,
+    /// `thermohaline_coeff`.
+    pub thermohaline_coeff: f64,
+    /// Face specific energy.
+    pub energy: crate::state::star_ad::StarAdOrder1,
+}
+
+/// Callback trait for `other_mlt_results`, which `do1_mlt_eval` calls in
+/// place of `Get_results` when `use_other_mlt_results` is set
+/// (`star/private/turb_support.f90:176-181`).
+pub trait OtherMltResultsHook: Send + Sync {
+    /// Returns `(mixing_type, gradT, Y_face, mlt_vc, D, Gamma)`.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] for a non-zero upstream `ierr`.
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        args: &OtherMltResultsArgs,
+    ) -> Result<
+        spyres_turb::TurbOutput<crate::state::star_ad::StarAdOrder1>,
+        crate::controls::StarError,
+    >;
+}
+
+/// Cloneable handle on an installed `other_mlt_results` routine.
+#[derive(Clone)]
+pub struct OtherMltResultsHandle(pub std::sync::Arc<dyn OtherMltResultsHook>);
+
+impl OtherMltResultsHandle {
+    /// Wraps an [`OtherMltResultsHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherMltResultsHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherMltResultsHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherMltResultsHandle(..)")
+    }
+}

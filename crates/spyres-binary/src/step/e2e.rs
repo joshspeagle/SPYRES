@@ -298,14 +298,15 @@ pub fn run_binary_test_suite_case_with_options(
 }
 
 /// The per-star `before_step_loop` work a binary run performs
-/// (`star/job/run_star_support.f90:567-640`): `extend_net` when
-/// `auto_extend_net` and `set_cumulative_energy_error_each_step_if_age_less_than`.
-/// Returns whether any star changed net.
+/// (`star/job/run_star_support.f90:567-640`): `star_adjust_net` when
+/// `enable_adaptive_network`, `extend_net` when `auto_extend_net`,
+/// `star_remove_fallback` when `remove_fallback_at_each_step`, and
+/// `set_cumulative_energy_error_each_step_if_age_less_than`.
+/// Returns whether `extend_net` changed a star's net (it divides `dt_next`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] for `enable_adaptive_network` and
-/// `remove_fallback_at_each_step`, whose binary wiring is not ported, and
-/// propagates `extend_net` errors.
+/// Propagates `star_adjust_net`, `extend_net` and `star_remove_fallback`
+/// errors (`failed(...)`, `run_star_support.f90:576, 581, 598`).
 fn before_step_loop_for_stars(
     bin: &mut BinarySystem,
     case_dir: &Path,
@@ -316,18 +317,20 @@ fn before_step_loop_for_stars(
         stars.push(s2);
     }
     for s in stars {
+        // `star/job/run_star_support.f90:567-577`.
         if s.job.enable_adaptive_network {
-            return Err(StarError::InvalidInput(String::from(
-                "enable_adaptive_network in a binary run: star_adjust_net (star/job/run_star_support.f90:567-577) is not wired into the binary step loop (#474)",
-            )));
+            spyres_star::micro::adjust_net::check_adjust_net(s, case_dir)?;
         }
         if s.job.auto_extend_net {
             changed |= spyres_star::micro::extend_net::extend_net(s, case_dir)?;
         }
+        // `star/job/run_star_support.f90:596-599`; binary stars run with the
+        // default star extras (as in `init_model_from_zams_seed` above).
         if s.job.remove_fallback_at_each_step {
-            return Err(StarError::InvalidInput(String::from(
-                "remove_fallback_at_each_step in a binary run: star_remove_fallback (star/job/run_star_support.f90:596-599) is not wired into the binary step loop",
-            )));
+            spyres_star::mesh::remove_center::do_remove_fallback(
+                s,
+                &mut DefaultStarExtras,
+            )?;
         }
         if s.star_age
             < s.job.set_cumulative_energy_error_each_step_if_age_less_than

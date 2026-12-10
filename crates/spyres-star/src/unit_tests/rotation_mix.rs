@@ -3,9 +3,7 @@
 
 use crate::controls::{StarControls, StarJobControls};
 use crate::init::zams::load_zams_model;
-use crate::rotation::mix::{
-    eval_d_mix_non_rotation_vec, update_rotation_mixing_info,
-};
+use crate::rotation::mix::update_rotation_mixing_info;
 use spyres_const::MixingType;
 
 fn rotating_zams_1m() -> crate::state::model::StarModel {
@@ -33,27 +31,15 @@ fn rotating_zams_1m() -> crate::state::model::StarModel {
 }
 
 #[test]
-fn test_eval_d_mix_non_rotation_vec_reconstructs_when_cache_missing() {
+fn test_update_rotation_mixing_info_unset_d_mix_non_rotation_is_an_error() {
+    // Upstream reads the stored `D_mix_non_rotation`
+    // (`star/private/mix_info.f90:281-283`); SPYRES no longer rebuilds it
+    // from `D_mix` when it is missing (#169).
     let mut m = rotating_zams_1m();
-    let nz = m.nz;
-    assert!(nz > 4);
-    m.aux.mixing.have_mixing_info = false;
     m.aux.mixing.d_mix_non_rotation.clear();
-    m.aux.rotmix.d_mix_rotation.resize(nz, 0.0);
-    m.aux.rotmix.d_mix_rotation[1] = 250.0;
-    m.aux.rotmix.d_mix_rotation[2] = 500.0;
-    m.mixing_type[1] = MixingType::RotationMixing;
-    m.d_mix[1] = 250.0;
-    m.mixing_type[2] = MixingType::ConvectiveMixing;
-    m.d_mix[2] = 1.5e12 + 500.0;
-    m.mixing_type[3] = MixingType::NoMixing;
-    m.d_mix[3] = 999.0;
-
-    let got = eval_d_mix_non_rotation_vec(&m);
-    assert_eq!(got.len(), nz);
-    assert_eq!(got[1], 0.0);
-    assert!((got[2] - 1.5e12).abs() <= 1.0e-3);
-    assert_eq!(got[3], 0.0);
+    let err = update_rotation_mixing_info(&mut m)
+        .expect_err("unset D_mix_non_rotation");
+    assert!(err.to_string().contains("D_mix_non_rotation"), "{err}");
 }
 
 #[test]
@@ -66,6 +52,7 @@ fn test_update_rotation_mixing_info_clears_face0_and_handles_flags() {
     m.controls.mix_wind.smooth_am_nu_rot = 2;
     m.controls.mix_wind.nu_omega_mixing_rate = 1.0;
     m.dt = 1.0e10;
+    m.aux.mixing.d_mix_non_rotation = m.d_mix[..nz].to_vec();
 
     let d_rot =
         update_rotation_mixing_info(&mut m).expect("am_nu_rot_flag update");
