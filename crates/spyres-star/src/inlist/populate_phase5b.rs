@@ -130,17 +130,6 @@ impl InlistBundle {
         let Some(ctrl) = self.sections.get("controls") else {
             return Ok(());
         };
-        let cool_wind_uses_dutch = matches!(
-            crate::winds::winds::WindScheme::parse_name(
-                &self.controls.cool_wind_rgb_scheme,
-            ),
-            Some(crate::winds::winds::WindScheme::Dutch)
-        ) || matches!(
-            crate::winds::winds::WindScheme::parse_name(
-                &self.controls.cool_wind_agb_scheme,
-            ),
-            Some(crate::winds::winds::WindScheme::Dutch)
-        );
         let mw = &mut self.controls.mix_wind;
         map_f64s!(
             "controls",
@@ -501,32 +490,9 @@ impl InlistBundle {
             mw,
             [hot_wind_scheme, dutch_wind_lowt_scheme]
         );
-        if ctrl.try_get_str("controls", "hot_wind_scheme")?.is_some()
-            && crate::winds::winds::WindScheme::parse_name(&mw.hot_wind_scheme)
-                .is_none()
-        {
-            return Err(StarError::InvalidInput(format!(
-                "unrecognized '&controls::hot_wind_scheme' option '{}'",
-                mw.hot_wind_scheme
-            )));
-        }
-        let dutch_wind_active = cool_wind_uses_dutch
-            || crate::winds::winds::WindScheme::parse_name(&mw.hot_wind_scheme)
-                == Some(crate::winds::winds::WindScheme::Dutch);
-        if dutch_wind_active
-            && ctrl
-                .try_get_str("controls", "dutch_wind_lowt_scheme")?
-                .is_some()
-            && crate::winds::winds::DutchLowTScheme::parse_name(
-                &mw.dutch_wind_lowt_scheme,
-            )
-            .is_none()
-        {
-            return Err(StarError::InvalidInput(format!(
-                "unrecognized '&controls::dutch_wind_lowt_scheme' option '{}'",
-                mw.dutch_wind_lowt_scheme
-            )));
-        }
+        // `hot_wind_scheme` and `Dutch_wind_lowT_scheme` are not validated
+        // here: upstream compares them only when the wind is evaluated
+        // (`star/private/winds.f90:399-403,587-591`).
         ctrl.try_usize_into(
             "controls",
             &mut mw.max_mdot_redo_cnt,

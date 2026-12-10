@@ -214,7 +214,9 @@ fn test_create_initial_model_with_change_net_matches_mesa_26_4_1() {
         );
     }
 
-    // Setting `job.net_name` with `change_net = false` selects the same net.
+    // Without `initial_model_change_net`, `model_builder` sets
+    // `s% net_name = s% default_net_name` (`basic.net`,
+    // `star/private/init.f90:933`) whatever `job.net_name` holds.
     job.change_net = false;
     job.new_net_name.clear();
     job.net_name = String::from("pp_and_cno_extras.net");
@@ -227,10 +229,8 @@ fn test_create_initial_model_with_change_net_matches_mesa_26_4_1() {
         kap_cfg.clone(),
         None,
     )
-    .expect("create_initial_model with job.net_name");
-    assert_eq!(model_direct.job.net_name, "pp_and_cno_extras.net");
-    assert_eq!(model_direct.species, 25);
-    assert_eq!(model_direct.chem_id, model.chem_id);
+    .expect("create_initial_model with default_net_name");
+    assert_eq!(model_direct.job.net_name, "basic.net");
 
     // Non-existent network fails cleanly.
     job.change_net = true;

@@ -18,6 +18,16 @@ name: Case Run
 #            `mesa_stepdump_windows` bundle when the ref declares it. The job
 #            fails when the dumps differ (exit status 2); the job summary
 #            names the first differing record.
+#
+# With compare_artifacts (harness mode only), the run keeps every declared
+# output (profiles, photos, .mod files, map.data, astero and extras outputs)
+# and compares it byte for byte with the MESA 26.4.1 outputs of the same case
+# that a `mesa-overlay.yml` run in mode `artifacts` uploaded
+# (artifacts_run_id); any difference, missing or extra file makes the verdict
+# `fail (artifact)` (#1024):
+#
+#   gh workflow run case-run.yml --ref <branch> -f cases="star/timing" \
+#     -f compare_artifacts=true -f artifacts_run_id=<mesa-overlay run id>
 
 on:
   workflow_dispatch:
@@ -66,15 +76,32 @@ on:
         required: false
         type: boolean
         default: true
+      compare_artifacts:
+        description: >-
+          harness only: keep every declared output and compare it byte for
+          byte with the MESA outputs of artifacts_run_id (#1024)
+        required: false
+        type: boolean
+        default: false
+      artifacts_run_id:
+        description: >-
+          compare_artifacts only: id of the mesa-overlay.yml run (mode
+          artifacts) whose mesa-overlay-artifacts-<suite>-<case> artifacts
+          hold the MESA outputs
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
+  # download-artifact reads the MESA outputs of artifacts_run_id.
+  actions: read
 
 # Reruns of the same request queue behind each other; a different request on
 # the same ref (other cases, mode or window) runs alongside. Nothing cancels
 # a run in progress, so another lane's run is never lost.
 concurrency:
-  group: case-run-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.window }}-${{ inputs.respect_intervals }}-${{ inputs.cases }}
+  group: case-run-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.window }}-${{ inputs.respect_intervals }}-${{ inputs.compare_artifacts }}-${{ inputs.artifacts_run_id }}-${{ inputs.cases }}
   cancel-in-progress: false
 
 env:
@@ -92,6 +119,8 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       job_minutes: ${{ steps.plan.outputs.job_minutes }}
+      compare_artifacts: ${{ steps.plan.outputs.compare_artifacts }}
+      artifacts_run_id: ${{ steps.plan.outputs.artifacts_run_id }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -110,6 +139,8 @@ jobs:
           TIMEOUT_SEC: ${{ inputs.timeout_sec }}
           MAX_RSS_GB: ${{ inputs.max_rss_gb }}
           RESPECT_INTERVALS: ${{ inputs.respect_intervals }}
+          COMPARE_ARTIFACTS: ${{ inputs.compare_artifacts }}
+          ARTIFACTS_RUN_ID: ${{ inputs.artifacts_run_id }}
         run: python scripts/ci/case_run_inputs.py plan --github-output "$GITHUB_OUTPUT"
 
   build:
@@ -212,6 +243,34 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           harness-args: --cases ${{ matrix.suite }}/${{ matrix.case }}
 
+      # The MESA outputs of this case from the mesa-overlay artifacts run.
+      # Only a record whose status is ok and whose step counts matched the
+      # ledgers is a reference; anything else stops the job (fail closed).
+      - name: Download the MESA outputs of the case (compare_artifacts)
+        if: needs.plan.outputs.compare_artifacts == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          name: mesa-overlay-artifacts-${{ matrix.id }}
+          path: ${{ runner.temp }}/mesa-artifacts
+          run-id: ${{ needs.plan.outputs.artifacts_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check the MESA outputs are a reference (compare_artifacts)
+        if: needs.plan.outputs.compare_artifacts == 'true'
+        env:
+          SUITE: ${{ matrix.suite }}
+          CASE: ${{ matrix.case }}
+        run: |
+          python - "$RUNNER_TEMP/mesa-artifacts/artifacts/runs/$SUITE/$CASE/artifacts_manifest.json" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          if d.get("status") != "ok" or d.get("ref_matched") is not True:
+              print(f"::error::MESA outputs are not a reference (status={d.get('status')!r}, ref_matched={d.get('ref_matched')!r})")
+              raise SystemExit(1)
+          print(f"MESA reference: {len(d.get('files', {}))} files {d.get('counts_by_kind')}")
+          PY
+          echo "SPYRES_ARTIFACTS_DIR=$RUNNER_TEMP/mesa-artifacts/artifacts" >> "$GITHUB_ENV"
+
       - name: Run the case
         id: run
         env:
@@ -223,6 +282,7 @@ jobs:
           SUITE: ${{ matrix.suite }}
           CASE: ${{ matrix.case }}
           CASE_ID: ${{ matrix.id }}
+          COMPARE_ARTIFACTS: ${{ needs.plan.outputs.compare_artifacts }}
         run: |
           OUT_DIR="${{ runner.temp }}/case-run"
           mkdir -p "$OUT_DIR"
@@ -230,6 +290,11 @@ jobs:
           STATUS=0
           case "$MODE" in
             harness)
+              ARTIFACT_ARGS=""
+              if [ "$COMPARE_ARTIFACTS" = "true" ]; then
+                ARTIFACT_ARGS="--compare-artifacts --artifacts-ref-dir $SPYRES_ARTIFACTS_DIR"
+              fi
+              # shellcheck disable=SC2086
               spyres harness run \
                 --cases "$SUITE/$CASE" \
                 --numerics-mode strict \
@@ -241,6 +306,7 @@ jobs:
                 --work-dir "$OUT_DIR/logs" \
                 --markdown-out "$OUT_DIR/case_table.md" \
                 --json-out "$OUT_DIR/case_table.json" \
+                $ARTIFACT_ARGS \
                 > "$LOG" 2>&1 || STATUS=$?
               ;;
             trace)

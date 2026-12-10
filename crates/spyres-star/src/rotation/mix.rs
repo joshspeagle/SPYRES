@@ -77,6 +77,7 @@ pub fn update_rotation_mixing_info(
     }
 
     crate::rotation::mix_info::set_rotation_mixing_info(model)?;
+    check_d_mix_finite(model, "after set_rotation_mixing_info")?;
 
     let mw = model.controls.mix_wind.clone();
     // Rotation part for mixing abundances (`:1597-1643`).
@@ -119,6 +120,10 @@ pub fn update_rotation_mixing_info(
     model.aux.rotmix.d_mix_rotation[0] = 0.0;
     model.aux.rotmix.d_mix_rotation[1..nz]
         .copy_from_slice(&d_mix_rotation[1..nz]);
+    check_d_mix_finite(
+        model,
+        "after include rotation part for mixing abundances",
+    )?;
 
     // `:1648-1667`: without `am_nu_rot_flag`, `D_omega_flag` with
     // `use_D_omega_for_am_nu_rot = .false.` needs every non-negative
@@ -225,6 +230,23 @@ pub fn update_rotation_mixing_info(
     }
 
     Ok(d_mix_rotation)
+}
+
+/// `update_rotation_mixing_info::check` (`star/private/mix_info.f90:1743-1767`).
+fn check_d_mix_finite(model: &StarModel, stage: &str) -> Result<(), StarError> {
+    if !model.controls.stop_for_bad_nums {
+        return Ok(());
+    }
+    for k in 1..model.nz {
+        if !model.d_mix[k].is_finite() {
+            return Err(StarError::MicrophysicsError(format!(
+                "update_rotation_mixing_info ({stage}): non-finite D_mix at face {}: {}",
+                k + 1,
+                model.d_mix[k]
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// `set_am_nu_rot` (`star/private/mix_info.f90:1796-1954`) with the

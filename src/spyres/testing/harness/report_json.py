@@ -7,7 +7,11 @@ import dataclasses
 import pathlib
 from typing import Any
 
-from spyres.testing.compare import artifact_compare, history_types
+from spyres.testing.compare import (
+    artifact_compare,
+    declared_artifacts,
+    history_types,
+)
 from spyres.testing.compare.history import types as _hist_types
 from spyres.testing.harness import (
     _step_gate,
@@ -102,6 +106,21 @@ def summarize_records(
         if r.is_stale_known_gap
     ]
 
+    art_comps = [
+        r.artifacts_comparison
+        for r in records
+        if r.artifacts_comparison is not None
+    ]
+    art_block = (
+        {
+            "artifacts_summary": declared_artifacts.aggregate_artifact_counts(
+                art_comps
+            )
+        }
+        if art_comps
+        else {}
+    )
+
     return {
         "mesa_release": manifest.mesa_release,
         "zenodo_record": manifest.zenodo_record,
@@ -140,6 +159,7 @@ def summarize_records(
             if any(r.stage_steps for r in records)
             else {}
         ),
+        **art_block,
     }
 
 
@@ -252,6 +272,8 @@ def record_to_dict(
         out["artifact_comparison"] = artifact_compare.comparison_to_dict(
             rec.artifact_comparison
         )
+    if rec.artifacts_comparison is not None:
+        out["artifacts_comparison"] = rec.artifacts_comparison.to_dict()
     return out
 
 

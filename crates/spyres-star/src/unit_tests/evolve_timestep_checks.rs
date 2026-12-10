@@ -5,6 +5,7 @@ use crate::controls::star_job::StarJobControls;
 use crate::controls::StarControls;
 use crate::controls::StarError;
 use crate::evolve::timestep_checks::*;
+use crate::state::aux_hooks::TlimDiagnostics;
 use crate::state::model::StarModel;
 use spyres_chem::NuclideCatalog;
 use spyres_const::{MixingType, LN10 as LN_10, L_SUN, M_SUN, SECYER};
@@ -84,6 +85,7 @@ fn test_check_dx_uses_stored_pre_overshoot_mix_bdy_not_final_mixing_type() {
     // not tested against any boundary and is checked. Zones 0-2 and 6-7
     // have `delta_X = 0`; zones 1, 4, 5 are skipped by `D_mix`.
     // `dX_div_X_limit(1) = 0.9` (h1, `controls.defaults`), `dX_limit = 1d99`.
+    let mut diag = TlimDiagnostics::default();
     let (dx, dx_div_x) = check_dx_limits(
         &model,
         false,
@@ -91,10 +93,16 @@ fn test_check_dx_uses_stored_pre_overshoot_mix_bdy_not_final_mixing_type() {
         ctx.mix_bdy_loc,
         ctx.mix_bdy_q,
         7.0,
+        &mut diag,
     )
     .expect("check_dX");
     assert_eq!(dx, 0.0);
     assert_eq!(dx_div_x, ((0.7 - 0.3) / 0.3) / 0.9);
+    // `star/private/timestep.f90:662-663`: the soft-limit culprit is stored
+    // with 1-based species and cell indices (zone 3 is cell 4).
+    assert_eq!(diag.tlim_dx_div_x_species, 1);
+    assert_eq!(diag.tlim_dx_div_x_cell, 4);
+    assert_eq!(diag.tlim_dx_species, 0);
 
     // The list rebuilt from the final `mixing_type` would add boundaries
     // `0.9` and `1.0`; then zone 3 has `bdy = 2 < 4` at distance
@@ -102,9 +110,16 @@ fn test_check_dx_uses_stored_pre_overshoot_mix_bdy_not_final_mixing_type() {
     // fixture distinguishes the two lists.
     let rebuilt_q = [0.3, 0.42, 0.9, 1.0];
     let rebuilt_loc = [6, 4, 1, 0];
-    let (_, dx_div_x_rebuilt) =
-        check_dx_limits(&model, false, 4, &rebuilt_loc, &rebuilt_q, 7.0)
-            .expect("check_dX rebuilt list");
+    let (_, dx_div_x_rebuilt) = check_dx_limits(
+        &model,
+        false,
+        4,
+        &rebuilt_loc,
+        &rebuilt_q,
+        7.0,
+        &mut TlimDiagnostics::default(),
+    )
+    .expect("check_dX rebuilt list");
     assert_eq!(dx_div_x_rebuilt, 0.0);
 }
 
@@ -116,11 +131,27 @@ fn test_check_dx_reads_only_first_num_mix_boundaries_entries() {
     // the outermost boundary.
     let q = [0.3, 0.42, 0.9];
     let loc = [6, 4, 1];
-    let (_, dx_div_x) =
-        check_dx_limits(&model, false, 2, &loc, &q, 7.0).expect("check_dX");
+    let (_, dx_div_x) = check_dx_limits(
+        &model,
+        false,
+        2,
+        &loc,
+        &q,
+        7.0,
+        &mut TlimDiagnostics::default(),
+    )
+    .expect("check_dX");
     assert_eq!(dx_div_x, ((0.7 - 0.3) / 0.3) / 0.9);
-    let err = check_dx_limits(&model, false, 4, &loc, &q, 7.0)
-        .expect_err("num_mix_boundaries beyond the stored entries");
+    let err = check_dx_limits(
+        &model,
+        false,
+        4,
+        &loc,
+        &q,
+        7.0,
+        &mut TlimDiagnostics::default(),
+    )
+    .expect_err("num_mix_boundaries beyond the stored entries");
     assert!(matches!(err, CheckFailure::Fatal(_)));
 }
 
@@ -1059,4 +1090,40 @@ fn test_mesa_maxval_minval_h211_and_slice_prefix_guards() {
     let err_omega = crate::evolve::evolve::restore_from_old(&mut m_rot)
         .expect_err("stop_for_bad_nums = true must reject non-finite omega");
     assert!(matches!(err_omega, StarError::InvalidInput(_)));
+}
+
+#[test]
+fn test_check_dx_hard_limit_retry_records_culprit_species_and_cell() {
+    let mut model = mix_bdy_dx_model();
+    // `dX_div_X_hard_limit(1)` below the zone-3 change `0.4/0.3`
+    // (`star/private/timestep.f90:604-610`).
+    model.controls.ts_stop.dx_div_x_hard_limit[0] = 1.0;
+    crate::mix::mix_info::locate_mixing_boundaries_in_place(&mut model);
+    let (q, loc) = (
+        model.aux.mixing.mix_bdy_q.clone(),
+        model.aux.mixing.mix_bdy_loc.clone(),
+    );
+    let mut diag = TlimDiagnostics::default();
+    let err = check_dx_limits(&model, false, q.len(), &loc, &q, 7.0, &mut diag)
+        .expect_err("hard limit");
+    assert!(matches!(err, CheckFailure::Retry(_)));
+    assert_eq!(diag.tlim_dx_div_x_species, 1);
+    assert_eq!(diag.tlim_dx_div_x_cell, 4);
+}
+
+#[test]
+fn test_check_dx_rejects_missing_xa_old_snapshot() {
+    let mut model = mix_bdy_dx_model();
+    model.xa_old.clear();
+    let err = check_dx_limits(
+        &model,
+        false,
+        0,
+        &[],
+        &[],
+        7.0,
+        &mut TlimDiagnostics::default(),
+    )
+    .expect_err("missing xa_old");
+    assert!(matches!(err, CheckFailure::Fatal(_)));
 }

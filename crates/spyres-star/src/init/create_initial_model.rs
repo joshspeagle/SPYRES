@@ -337,11 +337,11 @@ pub fn build_initial_model(
 /// `star/private/create_initial_model.f90:70-247`, and `model_builder`,
 /// `star/private/init.f90:929-966`).
 ///
-/// When `job.change_net` is enabled and `job.new_net_name` is non-empty, loads
-/// that network (`do_micro_change_net` in `init.f90:950-955` and
+/// When `job.change_net` is enabled, loads `job.new_net_name`
+/// (`do_micro_change_net` in `init.f90:950-955` and
 /// `initial_model_change_net` in `run_star_support.f90:1695`); otherwise loads
-/// `job.net_name` (or `basic.net` if empty). Sets `model.job.net_name` to the
-/// loaded network name.
+/// `default_net_name` (`basic.net`, `init.f90:933`). Sets
+/// `model.job.net_name` to the loaded network name.
 ///
 /// # Errors
 /// Returns [`StarError`] where upstream sets `ierr /= 0` or stops: invalid
@@ -368,10 +368,12 @@ pub fn build_initial_model_with_configs(
     // `model_builder` calls `do_micro_change_net` instead of `set_net` when
     // `initial_model_change_net` is set (`init.f90:950-955`,
     // `run_star_support.f90:1695`).
-    let net_name = if job.change_net && !job.new_net_name.trim().is_empty() {
-        job.new_net_name.trim()
-    } else if !job.net_name.trim().is_empty() {
-        job.net_name.trim()
+    // `s% net_name = s% default_net_name` (`init.f90:933`) is the net unless
+    // `initial_model_change_net` (`change_net .or. change_initial_net` for a
+    // non-restart, `star/job/run_star_support.f90:1695`, merged into
+    // `job.change_net`) selects `new_net_name` (`init.f90:950-952`).
+    let net_name = if job.change_net {
+        job.new_net_name.trim_end_matches(' ')
     } else {
         DEFAULT_NET_NAME
     };

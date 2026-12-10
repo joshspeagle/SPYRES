@@ -8,6 +8,7 @@ import concurrent.futures
 import contextlib
 import dataclasses
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -17,7 +18,7 @@ from typing import Any
 
 from spyres import _dispatch
 from spyres.data import fetch
-from spyres.testing.compare import artifact_compare
+from spyres.testing.compare import artifact_compare, declared_artifacts
 from spyres.testing.harness import (
     _case_verdict,
     _verdict_types,
@@ -270,6 +271,25 @@ def _build_harness_parser() -> argparse.ArgumentParser:
         ),
     )
     p_run.add_argument(
+        "--compare-artifacts",
+        action="store_true",
+        help=(
+            "Preserve non-history case artifacts (.mod, profiles, photos, "
+            "RSP map.data, astero/extras outputs) and require byte-for-byte "
+            "equality against MESA 26.4.1 reference artifacts (#1024)."
+        ),
+    )
+    p_run.add_argument(
+        "--artifacts-ref-dir",
+        default=None,
+        metavar="DIR",
+        help=(
+            "Optional MESA 26.4.1 artifact reference directory to search "
+            "ahead of the fetched mesa_histories bundle (#1024). Can also "
+            "be set via SPYRES_ARTIFACTS_DIR."
+        ),
+    )
+    p_run.add_argument(
         "--step-cap-factor",
         type=_cli_common._positive_float,
         default=None,
@@ -430,6 +450,30 @@ def _build_harness_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _resolve_artifact_ref_roots(
+    base_dir: pathlib.Path | None,
+    artifacts_ref_dir: str | None,
+) -> list[pathlib.Path]:
+    roots: list[pathlib.Path] = []
+    explicit = artifacts_ref_dir or os.environ.get("SPYRES_ARTIFACTS_DIR", "")
+    if explicit.strip():
+        roots.append(pathlib.Path(explicit.strip()).expanduser())
+    if base_dir is not None:
+        roots.append(base_dir)
+    roots.append(case_manifest.repo_root())
+    try:
+        roots.append(fetch.resolve_mesa_histories_dir())
+    except FileNotFoundError:
+        pass
+    roots.append(
+        case_manifest.repo_root()
+        / "benchmarks"
+        / "history_harness"
+        / "reference_artifacts"
+    )
+    return roots
+
+
 def _execute_one_entry(
     entry: case_manifest.CaseManifestEntry,
     gaps: dict[tuple[str, str], case_manifest.KnownGapSpec],
@@ -449,6 +493,8 @@ def _execute_one_entry(
     enforce_step_counts: bool = False,
     step_cap: int | None = None,
     deadline: float | None = None,
+    compare_artifacts: bool = False,
+    artifacts_ref_dir: str | None = None,
 ) -> _verdict_types.CaseHarnessRecord:
     if deadline is not None:
         # The deadline (monotonic seconds) bounds the whole run: a case that
@@ -473,6 +519,7 @@ def _execute_one_entry(
         out_dir,
         max_steps=max_steps,
         respect_intervals=True,
+        keep_artifacts=compare_artifacts,
         numerics_mode=numerics_mode,
         allow_unsupported_controls=allow_unsupported_controls,
         extras_factory=eff_extras_factory,
@@ -482,6 +529,16 @@ def _execute_one_entry(
         monitor_interval_sec=monitor_interval_sec,
         step_cap=step_cap,
         deadline=deadline,
+    )
+    arts_comp = (
+        declared_artifacts.compare_case_artifacts(
+            entry.suite,
+            entry.case,
+            _resolve_artifact_ref_roots(base_dir, artifacts_ref_dir),
+            out_dir,
+        )
+        if compare_artifacts
+        else None
     )
     return _case_verdict.evaluate_case_record(
         entry,
@@ -493,6 +550,8 @@ def _execute_one_entry(
         artifact_comparison=_compare_run_artifact(
             entry, outcome, [case_dir, out_dir], base_dir
         ),
+        artifacts_comparison=arts_comp,
+        enforce_artifacts=compare_artifacts,
         respect_intervals=True,
     )
 
@@ -635,6 +694,8 @@ def _run_selected_entries(
             bool(ns.enforce_step_counts),
             _cli_common._step_cap(ns, entry),
             deadline,
+            bool(getattr(ns, "compare_artifacts", False)),
+            getattr(ns, "artifacts_ref_dir", None),
         )
         return dataclasses.replace(rec, max_rss_gb=cap)
 
@@ -884,6 +945,7 @@ def harness_main(argv: list[str] | None = None) -> int:
         "mesa_step_factor": ns.mesa_step_factor,
         "early_stop_on_divergence": bool(ns.early_stop_on_divergence),
         "enforce_step_counts": bool(ns.enforce_step_counts),
+        "compare_artifacts": bool(getattr(ns, "compare_artifacts", False)),
         "stop_on_excess_steps": (
             [ns.step_margin_abs, ns.step_margin_frac]
             if ns.stop_on_excess_steps

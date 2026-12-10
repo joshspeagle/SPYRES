@@ -256,7 +256,13 @@ def test_parse_inlist_bundle_exposes_remove_center_entropy_keys(
 def test_extras_missing_hooks_callback_errors_and_redo_fail_loudly(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Verify missing hooks, callback errors, and redo fail loudly (`#148`)."""
+    """Verify missing hooks, callback errors, and redo behave as upstream.
+
+    An unregistered `other_wind` is upstream's default `null_other_wind`
+    (`w = 0`, `star/other/other_wind.f90:35-48`, installed at
+    `star/private/init.f90:599`), so the run proceeds; extras callback errors
+    still fail loudly (`#148`).
+    """
     wind_case = tmp_path / "wind_case"
     wind_case.mkdir()
     (wind_case / "inlist").write_text(
@@ -270,12 +276,12 @@ def test_extras_missing_hooks_callback_errors_and_redo_fail_loudly(
         "/\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="use_other_wind"):
-        star.run_test_suite_case(
-            wind_case,
-            skip_optional=True,
-            max_steps_per_stage=1,
-        )
+    rep_wind = star.run_test_suite_case(
+        wind_case,
+        skip_optional=True,
+        max_steps_per_stage=1,
+    )
+    assert isinstance(rep_wind, dict)
 
     class _BadStarExtras:
         def extras_check_model(self, _state: dict[str, object]) -> str:

@@ -7,9 +7,10 @@ variables or arguments, never through shell interpolation. Two subcommands:
 
 ``plan``
     Reads ``CASES``, ``MODE``, ``WINDOW``, ``TIMEOUT_SEC``, ``MAX_RSS_GB``,
-    and ``RESPECT_INTERVALS`` from the environment, validates them against the
-    case manifest, and appends the job matrix and the per-job timeout to the
-    file named by ``--github-output``.
+    ``RESPECT_INTERVALS``, ``COMPARE_ARTIFACTS`` and ``ARTIFACTS_RUN_ID``
+    from the environment, validates them against the case manifest, and
+    appends the job matrix, the per-job timeout and the artifact comparison
+    settings to the file named by ``--github-output``.
 
 ``dump``
     Prints the path of the MESA step dump that ``spyres trace --compare``
@@ -39,6 +40,7 @@ MAX_TIMEOUT_SEC = (330 - HEADROOM_MIN) * 60
 MAX_RSS_LIMIT_GB = 14.0
 WINDOWS_BUNDLE = "mesa_stepdump_windows"
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*")
+_RUN_ID_RE = re.compile(r"[1-9][0-9]{0,19}")
 _WINDOW_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 # <case>_s<stage>_k<occurrence>_m<first model>_n<models>; the case name may
 # itself contain underscores, so the four trailing fields anchor the match.
@@ -139,11 +141,18 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     Args:
         env: Mapping with ``CASES``, ``MODE``, ``WINDOW``, ``TIMEOUT_SEC``
             (empty: the per-case budget of ``case_budgets.toml``),
-            ``MAX_RSS_GB``, and optional ``RESPECT_INTERVALS``.
+            ``MAX_RSS_GB``, and optional ``RESPECT_INTERVALS``,
+            ``COMPARE_ARTIFACTS`` (``true`` keeps every declared output and
+            compares it byte for byte, ``#1024``; harness mode only) and
+            ``ARTIFACTS_RUN_ID`` (the ``mesa-overlay`` ``artifacts`` run
+            holding the MESA outputs; required with, and only with,
+            ``COMPARE_ARTIFACTS``).
         root: Repository root of the checked-out ref.
 
     Returns:
-        Output name to string value: ``matrix`` (JSON), ``job_minutes``.
+        Output name to string value: ``matrix`` (JSON), ``job_minutes``,
+        ``compare_artifacts`` (``true`` or ``false``),
+        ``artifacts_run_id``.
 
     Raises:
         InputError: On an invalid input.
@@ -176,6 +185,21 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     raw_ri = env.get("RESPECT_INTERVALS", "").strip().lower()
     if raw_ri not in ("", "true", "false"):
         raise InputError(f"bad respect_intervals: {raw_ri!r}")
+    raw_ca = env.get("COMPARE_ARTIFACTS", "").strip().lower()
+    if raw_ca not in ("", "true", "false"):
+        raise InputError(f"bad compare_artifacts: {raw_ca!r}")
+    compare_artifacts = raw_ca == "true"
+    run_id = env.get("ARTIFACTS_RUN_ID", "").strip()
+    if compare_artifacts:
+        if mode != "harness":
+            raise InputError("compare_artifacts applies to mode=harness only")
+        if not _RUN_ID_RE.fullmatch(run_id):
+            raise InputError(
+                "compare_artifacts needs artifacts_run_id, the mesa-overlay "
+                f"artifacts run holding the MESA outputs, got {run_id!r}"
+            )
+    elif run_id:
+        raise InputError("artifacts_run_id given without compare_artifacts")
     budgets = case_budget_table(root) if override is None else {}
     include = []
     for suite, case in cases:
@@ -200,6 +224,8 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     return {
         "matrix": json.dumps(matrix, separators=(",", ":")),
         "job_minutes": str(max(int(m["job_minutes"]) for m in include)),
+        "compare_artifacts": "true" if compare_artifacts else "false",
+        "artifacts_run_id": run_id,
     }
 
 

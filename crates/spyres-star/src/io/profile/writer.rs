@@ -19,8 +19,8 @@ use crate::io::profile_getval_extra::{
 use crate::io::report::{
     center_avg_x_by_name, center_value, format_mesa_dbl,
     format_mesa_header_str, format_mesa_int, push_mesa_6line_header,
-    write_mesa_dbl_width, write_mesa_int_width, StepReportContext,
-    MESA_REF_VERSION_NUMBER, STAR_LOG_COL_WIDTH,
+    write_fortran_1pes_e3, write_mesa_dbl_width, write_mesa_int_width,
+    StepReportContext, MESA_REF_VERSION_NUMBER, STAR_LOG_COL_WIDTH,
 };
 use crate::state::model::StarModel;
 
@@ -30,12 +30,10 @@ pub(crate) fn validate_extra_profile_inputs(
     extra_cols: &[(String, Vec<f64>)],
 ) -> Result<(), StarError> {
     validate_extra_header_items("profile", extra_header_items)?;
-    for (idx, (name, vals)) in extra_cols.iter().enumerate() {
-        if name.trim().is_empty() {
-            return Err(StarError::InvalidInput(format!(
-                "extra profile column #{idx} has an empty name"
-            )));
-        }
+    // Upstream accepts any name, blank included (`star/private/profile.f90:415-424`
+    // only warns about names left at 'unknown'); `vals(nz, n)` always has
+    // `nz` rows, so a Rust column of another length is an interface error.
+    for (name, vals) in extra_cols {
         if vals.len() != nz {
             return Err(StarError::InvalidInput(format!(
                 "extra profile column '{}' has length {}, expected nz={nz}",
@@ -332,15 +330,25 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     let mut body = String::with_capacity(n_rows * col_refs.len() * 41);
 
     for row_idx in 0..n_rows {
+        // `kk = floor(1.5d0 + dble(nz-1)*dble(k-1)/dble(n-1))`, 1-based
+        // (`star/private/profile.f90:625-626`).
         let kk = if n_rows > 1 && n_rows < nz {
-            ((0.5
+            let kk1 = (1.5
                 + ((nz - 1) as f64) * (row_idx as f64) / ((n_rows - 1) as f64))
-                .floor() as usize)
-                .min(nz - 1)
+                .floor() as usize;
+            kk1 - 1
         } else {
             row_idx
         };
         for (sp, &slot) in specs.iter().zip(&layout.spec_slots) {
+            // `do_abundance_col` writes `xa` (or `safe_log10(xa)`) with no
+            // bad-value substitution (`star/private/profile.f90:931-939`);
+            // `do_col` writes `1d99` for a bad value (`:890`).
+            let raw = matches!(
+                sp,
+                ProfileColumnSpec::AddAbundances
+                    | ProfileColumnSpec::AddLogAbundances
+            );
             eval_profile_spec_cell(
                 sp,
                 slot,
@@ -352,6 +360,9 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
                 |cell| match cell {
                     MesaCellValue::Int(v) => {
                         write_mesa_int_width(&mut body, v, STAR_LOG_COL_WIDTH);
+                    }
+                    MesaCellValue::Float(v) if raw => {
+                        write_fortran_1pes_e3(&mut body, v, STAR_LOG_COL_WIDTH);
                     }
                     MesaCellValue::Float(v) => {
                         // `if (is_bad(val)) val = 1d99` (`star/private/profile.f90:890`).
@@ -365,9 +376,11 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
                 },
             )?;
         }
+        // `do_extra_col` writes `extra_col_vals(k, j)` as is
+        // (`star/private/profile.f90:791-792`); lengths were checked
+        // against `nz` by `validate_extra_profile_inputs`.
         for (_, vals) in extra_cols {
-            let v = vals.get(kk).copied().unwrap_or(f64::NAN);
-            write_mesa_dbl_width(&mut body, v, STAR_LOG_COL_WIDTH);
+            write_fortran_1pes_e3(&mut body, vals[kk], STAR_LOG_COL_WIDTH);
         }
         let _ = writeln!(body);
     }
@@ -564,11 +577,7 @@ impl ProfilesIndex {
             ))
         })?;
         let o = &model.controls.output;
-        let max_mods = if o.max_num_profile_models < 0 {
-            model.model_number.max(self.entries.len() + 1).max(1)
-        } else {
-            o.max_num_profile_models as usize
-        };
+        let max_mods = max_num_profile_mods(model)?;
 
         self.make_room_for_profile_info(model.model_number, max_mods);
         let prof_num = self.pick_model_profile_number(max_mods)?;
@@ -615,11 +624,7 @@ impl ProfilesIndex {
         if !o.write_profiles_flag {
             return Ok(None);
         }
-        let max_mods = if o.max_num_profile_models < 0 {
-            model.model_number.max(self.entries.len() + 1).max(1)
-        } else {
-            o.max_num_profile_models as usize
-        };
+        let max_mods = max_num_profile_mods(model)?;
         let index_path = log_dir.join(o.profiles_index_name.trim());
         *self =
             crate::io::log_reader::read_profiles_info(&index_path, max_mods);
@@ -636,6 +641,30 @@ impl ProfilesIndex {
         )?;
         Ok(Some(path))
     }
+}
+
+/// `max_num_mods` of `do_save_profiles` (`star/private/profile.f90:964-965`):
+/// `max_num_profile_models`, or `model_number` when that is negative.
+///
+/// # Errors
+/// With `max_num_mods = 0` upstream allocates empty index arrays and then
+/// stores the new profile at `model_numbers(1)`, out of bounds (`:968-998`;
+/// `#169`).
+fn max_num_profile_mods(model: &StarModel) -> Result<usize, StarError> {
+    let o = &model.controls.output;
+    let max_num_mods = if o.max_num_profile_models < 0 {
+        model.model_number as i64
+    } else {
+        o.max_num_profile_models as i64
+    };
+    if max_num_mods <= 0 {
+        return Err(StarError::InvalidInput(format!(
+            "do_save_profiles: max_num_mods = {max_num_mods} leaves no room in \
+             the profile index, so storing the new profile writes out of \
+             bounds (star/private/profile.f90:964-998; #169)"
+        )));
+    }
+    Ok(max_num_mods as usize)
 }
 
 /// Resolves the output path for profile slot `prof_num` inside `log_dir`
@@ -713,7 +742,14 @@ pub fn write_profile_info(
 }
 
 /// Writes `<profile_path>.<pulse_data_format>` alongside a saved profile when
-/// `write_pulse_data_with_profile` is enabled (`star/private/profile.f90:675-686`).
+/// `write_pulse_data_with_profile` is enabled (`star/private/profile.f90:675-686`):
+/// `export_pulse_data(s%id, s%pulse_data_format, fname_out,
+/// s%add_center_point_to_pulse_data, s%keep_surface_point_for_pulse_data,
+/// s%add_atmosphere_to_pulse_data, ierr)`. A failure is reported and
+/// ignored (`ierr = 0`, `:680-682`). `keep_surface_point_for_pulse_data` is
+/// not carried by [`crate::StarControls`]; its default `.false.`
+/// (`star/defaults/controls.defaults:602`) is used.
+#[allow(clippy::unnecessary_wraps)]
 pub(crate) fn write_pulse_data_sidecar(
     model: &StarModel,
     profile_path: &Path,
@@ -722,14 +758,22 @@ pub(crate) fn write_pulse_data_sidecar(
         return Ok(());
     }
     let fmt = model.job.pulse_data_format.trim();
-    let text = crate::pulse::exporters::export_pulse_with_controls(model)?;
     let pulse_path =
         PathBuf::from(format!("{}.{}", profile_path.display(), fmt));
-    fs::write(&pulse_path, text).map_err(|e| {
-        StarError::IoError(format!(
-            "failed to write pulsation data {}: {e}",
+    if crate::pulse::pulse::export_pulse_data(
+        model,
+        &model.job.pulse_data_format,
+        &pulse_path,
+        model.controls.add_center_point_to_pulse_data,
+        false,
+        model.controls.add_atmosphere_to_pulse_data,
+    )
+    .is_err()
+    {
+        println!(
+            " save_pulsation_info failed to open {}",
             pulse_path.display()
-        ))
-    })?;
+        );
+    }
     Ok(())
 }

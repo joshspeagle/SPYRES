@@ -98,13 +98,12 @@ upstream_path = "star/private/pulse.f90"
 module = "star"
 upstream_lines = 185
 upstream_sha256 = "dae4945cfd8ea3cd3f8c196305ea87ea1d9d7fefa10bf2f4c34cfc13ab6b376d"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/exporters.rs", "crates/spyres-star/src/pulse/pulse.rs"]
-routine_map_partial = ["export_pulse_data", "get_pulse_data"]
-notes = "M5 PR-b1/PR-b9: full write_pulse_data dispatch (gsm->get_gyre_data, gr1d->write_saio_data #169/#723) and trailing-space-only format trim matching Fortran StrLowCase; export_pulse_data and get_pulse_data omit unported use_other_*_pulse_data hooks (#1622)."
+notes = "P6 batch 1: use_other_export/get/edit_pulse_data hooks ported through PulseDataHooks (star/private/pulse.f90:67-71, 113-117, 141-143); the edit hook after a failed producer reads unset arrays and is an explicit #169 error."
 [files.routine_map]
-"export_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::export_pulse_data"
-"get_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::get_pulse_data"
+"export_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::export_pulse_data+export_pulse_data_with_hooks"
+"get_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::get_pulse_data+get_pulse_data_with_hooks"
 "write_pulse_data" = "crates/spyres-star/src/pulse/pulse.rs::write_pulse_data"
 
 [[files]]
@@ -143,10 +142,9 @@ upstream_path = "star/private/pulse_gr1d.f90"
 module = "star"
 upstream_lines = 182
 upstream_sha256 = "c577dccaa6d7fc471380b7a385633d158651b88dfc3d9e39e2026b8f0257d2b3"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/gr1d.rs"]
-routine_map_partial = ["get_gr1d_data::store_point_data_env"]
-notes = "M5 PR-b1/PR-b9: write_gr1d_data_strict enforces #169 format-100 error for nn > 0 (#525) and gr1d.rs cites full star/private/ paths; store_point_data_env substitutes 0.0 for unallocated v/ye slices and export_gr1d retains legacy compatibility (#522)."
+notes = "P6 batch 1: store_point_data_env reads v and ye directly (v is zero without v_flag, star/private/hydro_vars.f90:354). get_gr1d_data/write_gr1d_data keep the #169 errors (#525). The legacy export_gr1d (not mapped) still departs (j increment, ye fallback)."
 [files.routine_map]
 "get_gr1d_data" = "crates/spyres-star/src/pulse/gr1d.rs::get_gr1d_data_strict"
 "get_gr1d_data::store_point_data_env" = "crates/spyres-star/src/pulse/gr1d.rs::store_point_data_env"
@@ -168,12 +166,11 @@ upstream_path = "star/private/pulse_gyre.f90"
 module = "star"
 upstream_lines = 476
 upstream_sha256 = "c0d93ce9bbed98a4ccc94a5d379d64f6ef640f5a61fbc9d1c42bb5dd00db73da"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/atm_unwired.rs", "crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/pulse/write.rs"]
-routine_map_partial = ["get_gyre_data"]
-notes = "M5 PR-b1/PR-b9: wired T_tau build_atm + store_point_data_atm_gyre, schema 120 eps_grav column, max_number_of_double_points > 0, and star/private/atm_support.f90 eos_proc parity in shared build_atm_structure_parts; get_gyre_data reads pre-populated eps_grav without running eval_eps_grav_and_partials in place (#1622)."
+notes = "P6 batch 1: schema 120 re-evaluates eval_eps_grav_and_partials for every cell before storing (star/private/pulse_gyre.f90:191-200): in place in star_get_pulse_data_gyre_in_place, on a copy in star_get_pulse_data_gyre; n_atm = 1 accepted, n_atm = 0 stops at the j /= nn+1 check as upstream. build_atm non-T_tau options remain unported in fgong.rs (atm_support.f90, package P8)."
 [files.routine_map]
-"get_gyre_data" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data+star_get_pulse_data_gyre"
+"get_gyre_data" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data+star_get_pulse_data_gyre+star_get_pulse_data_gyre_in_place"
 "get_gyre_data::store_point_data_atm" = "crates/spyres-star/src/pulse/atm_unwired.rs::store_point_data_atm_gyre"
 "get_gyre_data::store_point_data_ctr" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data"
 "get_gyre_data::store_point_data_env" = "crates/spyres-star/src/pulse/gyre_data.rs::get_gyre_data"
@@ -199,10 +196,9 @@ upstream_path = "star/private/pulse_saio.f90"
 module = "star"
 upstream_lines = 347
 upstream_sha256 = "7efa580aa7a6e64a56dde03be2c733c844404b755908a91548e4880474412b09"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/pulse/saio.rs"]
-routine_map_partial = ["get_saio_data::store_saio_data_env"]
-notes = "M5 PR-b1/PR-b9: store_saio_data_atm and build_atm wired into get_saio_data_strict (#524 preserved), and store_saio_data_env clamps X/Y via f_min_mesa/f_max_mesa; legacy store_saio_data_env compatibility fallback retains substitute kap (#522, #1622)."
+notes = "P6 batch 1: store_saio_data_env transcribed; upstream never sets kap (star/private/pulse_saio.f90:246) and its read at :275 is the explicit #169 error (#524). The legacy export_saio keeps an interpolated-opacity substitute in store_saio_data_env_legacy (departure, not mapped)."
 [files.routine_map]
 "get_saio_data" = "crates/spyres-star/src/pulse/saio.rs::get_saio_data_strict+export_saio"
 "get_saio_data::store_saio_data_atm" = "crates/spyres-star/src/pulse/saio.rs::store_saio_data_atm"

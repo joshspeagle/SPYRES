@@ -556,7 +556,7 @@ mod mix_misc {
             m.aux.mixing.gradt_excess_min_beta = -1.0;
             m.aux.mixing.gradt_excess_max_lambda = -1.0;
             let _ = (M_SUN, STANDARD_CGRAV);
-            set_gradt_excess_alpha(&mut m);
+            set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
             o.expect(&case, "alpha", m.aux.mixing.gradt_excess_alpha);
             o.expect(&case, "min_beta", m.aux.mixing.gradt_excess_min_beta);
             o.expect(&case, "max_lambda", m.aux.mixing.gradt_excess_max_lambda);
@@ -2083,8 +2083,9 @@ mod timestep {
 use oracle::Oracle;
 use spyres_const::{ONE_THIRD, TWO_THIRDS};
 use spyres_star::hydro::rotation::{
-    eval_fp_ft, eval_i_rot_dual, get1_am_sig, re_from_rpsi_factor, roche_a,
-    roche_c, roche_sigmoid, rpsi_from_re_factor, set1_i_rot, set_i_rot,
+    eval_fp_ft, eval_fp_ft_single, eval_fp_ft_single_dual, eval_i_rot,
+    eval_i_rot_dual, get1_am_sig, re_from_rpsi_factor, roche_a, roche_c,
+    roche_sigmoid, rpsi_from_re_factor, set1_i_rot, set_i_rot,
     set_i_rot_from_omega_and_j_rot, set_j_rot, set_omega,
     update1_i_rot_from_xh, use_xh_to_update_i_rot,
     use_xh_to_update_i_rot_and_j_rot, w_div_w_roche_jrot, w_div_w_roche_omega,
@@ -2180,6 +2181,7 @@ fn hydro_rotation_eval_i_rot_matches_mesa() {
         let r00 = o.input(&case, "r00");
         let w = o.input(&case, "w_div_w_crit_roche");
         let ir = eval_i_rot_dual(r00, w, simple);
+        assert_eq!(eval_i_rot(r00, w, simple).to_bits(), ir.val.to_bits());
         o.expect(&case, "i_rot", ir.val);
         o.expect(&case, "d_i_rot_dw_div_wc", ir.d1[0]);
         o.expect(&case, "d_i_rot_dlnR", ir.d1[1]);
@@ -2252,14 +2254,32 @@ fn expect_rotation_state(o: &Oracle, case: &str, m: &StarModel, with_fp: bool) {
             );
             let (fp, ft, r_polar, r_equatorial) =
                 eval_fp_ft(m.r[k], m.aux.w_div_wc[k]);
+            let (fp_s, ft_s) = eval_fp_ft_single(m.aux.w_div_wc[k]);
+            let (fp_d, ft_d) = eval_fp_ft_single_dual(m.aux.w_div_wc[k]);
+            assert_eq!(fp_s.to_bits(), fp.to_bits(), "{case} fp_s {kf}");
+            assert_eq!(ft_s.to_bits(), ft.to_bits(), "{case} ft_s {kf}");
+            assert_eq!(fp_d.val.to_bits(), fp.to_bits(), "{case} fp_d {kf}");
+            assert_eq!(ft_d.val.to_bits(), ft.to_bits(), "{case} ft_d {kf}");
+            if m.controls.w_div_wc_flag {
+                assert_eq!(
+                    fp_d.d1[0].to_bits(),
+                    m.aux.d_fp_rot_dw_div_wc[k].to_bits(),
+                    "{case} dfp_d {kf}"
+                );
+                assert_eq!(
+                    ft_d.d1[0].to_bits(),
+                    m.aux.d_ft_rot_dw_div_wc[k].to_bits(),
+                    "{case} dft_d {kf}"
+                );
+            }
             let w = m.aux.w_div_wc[k];
-            let r_eq_direct = (m.r[k]
+            let r_eq_raw = m.r[k]
                 * re_from_rpsi_factor(
                     spyres_math::pow2(w),
                     spyres_math::pow4(w),
                     spyres_math::pow6(w),
-                ))
-            .max(m.r[k]);
+                );
+            let r_eq_direct = spyres_autodiff::f_max_mesa(m.r[k], r_eq_raw);
             assert_eq!(r_eq_direct.to_bits(), r_equatorial.to_bits());
             assert_eq!(
                 fp.to_bits(),
@@ -2292,7 +2312,9 @@ fn hydro_rotation_set_rotation_info_matches_mesa() {
         let r0 = m_direct.r[0];
         set1_i_rot(&mut m_direct, 0, r0);
         assert_eq!(m_direct.aux.i_rot[0].to_bits(), m.aux.i_rot[0].to_bits());
-        assert_eq!(m_direct.omega[0].to_bits(), m.omega[0].to_bits());
+        for k in 0..HR_NZ {
+            assert_eq!(m_direct.omega[k].to_bits(), m.omega[k].to_bits());
+        }
     }
     o.finish("hr_rotinfo_");
 }
@@ -2325,7 +2347,9 @@ fn hydro_rotation_use_xh_to_update_i_rot_matches_mesa() {
         if case.starts_with("hr_xh_irot_jrot_") {
             let mut m_j = m.clone();
             set_j_rot(&mut m_j);
-            assert_eq!(m_j.j_rot[0].to_bits(), m.j_rot[0].to_bits());
+            for k in 0..HR_NZ {
+                assert_eq!(m_j.j_rot[k].to_bits(), m.j_rot[k].to_bits());
+            }
         }
     }
     o.finish("hr_xh_irot_");
