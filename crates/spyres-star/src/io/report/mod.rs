@@ -23,7 +23,8 @@ pub use self::format::{
     format_mesa_dbl, format_mesa_dbl_width, format_mesa_header_str,
     format_mesa_header_str_width, format_mesa_int, format_mesa_int_width,
     parse_quoted_include_arg, push_mesa_6line_header, write_mesa_dbl_width,
-    write_mesa_int_width, write_mesa_txt_width, MESA_REF_VERSION_NUMBER,
+    write_fortran_1pes_e3, write_mesa_int_width, write_mesa_txt_width,
+    MESA_REF_VERSION_NUMBER,
     STAR_LOG_COL_WIDTH,
 };
 pub use self::scalars::{
