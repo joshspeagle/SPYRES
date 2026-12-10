@@ -292,7 +292,7 @@ def test_unrelaxed_non_solar_zams_z_and_y_fail_loudly(
         "&controls\n  initial_mass = 1.0\n  initial_z = 0.001\n/\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match=r"initial_z = 0\.02"):
+    with pytest.raises(ValueError, match=r"zams file initial_z 0\.02"):
         e2e.run_test_suite_case(z_dir, max_steps_per_stage=1)
 
     y_dir = tmp_path / "bad_y"
@@ -305,7 +305,7 @@ def test_unrelaxed_non_solar_zams_z_and_y_fail_loudly(
         "  initial_y = 0.24\n/\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match=r"initial_y = 0\.28"):
+    with pytest.raises(ValueError, match=r"zams file initial_y 0\.28"):
         e2e.run_test_suite_case(y_dir, max_steps_per_stage=1)
 
 
