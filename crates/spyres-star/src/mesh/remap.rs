@@ -137,22 +137,23 @@ pub(crate) fn fix_tail_dq(dq: &mut [f64]) -> Result<(), StarError> {
         dq[0] = 1.0;
         return Ok(());
     }
+    // gfortran `sum` accumulates left to right from `0d0`.
+    let fortran_sum = |v: &[f64]| {
+        let mut acc = 0.0_f64;
+        for &x in v {
+            acc += x;
+        }
+        acc
+    };
     let tmp = dq[nz - 1];
-    let sum_m1: f64 = dq[..nz - 1].iter().sum();
-    dq[nz - 1] = 1.0 - sum_m1;
+    dq[nz - 1] = 1.0 - fortran_sum(&dq[..nz - 1]);
     if dq[nz - 1] <= 0.0 {
         dq[nz - 1] = tmp;
-        let sum_all: f64 = dq.iter().sum();
-        if sum_all <= 0.0 || !sum_all.is_finite() {
-            return Err(StarError::InvalidInput(format!(
-                "non-positive sum(dq) = {sum_all} in adjust_mesh"
-            )));
-        }
+        let sum_all = fortran_sum(dq);
         for val in dq.iter_mut() {
             *val /= sum_all;
         }
-        let sum_m1_retry: f64 = dq[..nz - 1].iter().sum();
-        dq[nz - 1] = 1.0 - sum_m1_retry;
+        dq[nz - 1] = 1.0 - fortran_sum(&dq[..nz - 1]);
         if dq[nz - 1] <= 0.0 {
             return Err(StarError::InvalidInput(format!(
                 "dq(nz) = {} <= 0 in adjust_mesh",
@@ -1238,12 +1239,12 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
     let species = model.species;
     let mw = model.controls.mix_wind.clone();
 
+    // `star/private/adjust_mesh.f90:78-80`; upstream never zeroes
+    // `mesh_adjust_Eturb_conservation`, which only `do_etrb` sets
+    // (`star/private/mesh_adjust.f90:2712`).
     model.aux.mesh_adjust_ke_conservation = 0.0;
     model.aux.mesh_adjust_ie_conservation = 0.0;
     model.aux.mesh_adjust_pe_conservation = 0.0;
-    model.aux.mesh_adjust_eturb_conservation = 0.0;
-
-    let j_tot1 = total_angular_momentum(model);
 
     // `clean_up_fractions(1, nz, species, nz, s% xa, 10d0, 1d-2, ierr)`
     // (`adjust_mesh.f90:109-116`, `net/private/net_eval.f90:822-850`).
@@ -1338,10 +1339,15 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
     fix_tail_dq(&mut model.dq)?;
     model.set_qs();
     model.set_xqs();
+    // Upstream returns `remesh = keep_going` here with `nz`, `dq` and `q`
+    // already resized and the variables not yet remapped
+    // (`star/private/adjust_mesh.f90:387-397`), leaving arrays whose new
+    // tail was never written; there is no defined state to continue from
+    // (#169).
     for k in 1..nz {
         if model.xq[k] <= model.xq[k - 1] {
             return Err(StarError::InvalidInput(format!(
-                "bad xq_new before do_mesh_adjust at k={}: {} <= {}",
+                "bad xq_new before do_mesh_adjust at k={}: {} <= {} (star/private/adjust_mesh.f90:387-397; #169)",
                 k + 1,
                 model.xq[k],
                 model.xq[k - 1]
@@ -1994,14 +2000,10 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         }
     }
 
-    if model.controls.rotation_flag {
-        let j_tot2 = total_angular_momentum(model);
-        if (j_tot2 - j_tot1).abs() > 1.0e-2 * f_max_mesa(j_tot2, j_tot1) {
-            return Err(StarError::InvalidInput(format!(
-                "adjust_mesh failed angular momentum conservation: J_tot1={j_tot1}, J_tot2={j_tot2}"
-            )));
-        }
-    }
+    // Upstream compares `J_tot2` with `J_tot1` and on a mismatch sets its
+    // local `ierr = -1` and returns `remesh = keep_going`
+    // (`star/private/adjust_mesh.f90:490-505`): the remeshed model is kept and
+    // the step goes on, so there is nothing to do here.
 
     model.pack_xh();
     crate::io::phase_tap::remesh_exit(model);
