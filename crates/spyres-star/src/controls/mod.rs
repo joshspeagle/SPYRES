@@ -495,6 +495,11 @@ pub struct StarControls {
     pub use_other_wind: bool,
     /// Enable custom `other_adjust_mdot` hook (`use_other_adjust_mdot`).
     pub use_other_adjust_mdot: bool,
+    /// Enable the `other_j_for_adjust_J_lost` hook in `adjust_J_lost`
+    /// (`use_other_j_for_adjust_J_lost`,
+    /// `star/private/adjust_mass.f90:1497-1506`).
+    #[serde(default)]
+    pub use_other_j_for_adjust_j_lost: bool,
     /// Enable custom `other_torque` hook (`use_other_torque`).
     pub use_other_torque: bool,
     /// Enable custom `other_torque_implicit` hook (`use_other_torque_implicit`).

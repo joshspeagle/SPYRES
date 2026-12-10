@@ -16,11 +16,12 @@ use spyres_gyre::context::Context;
 use spyres_gyre::ext_complex::ExtC;
 use spyres_gyre::ext_real::ExtR;
 use spyres_gyre::fcomplex::Cplx;
+use spyres_gyre::grid::Grid;
 use spyres_gyre::mode::{find_turn_parfait, Wave};
 use spyres_gyre::model::{idx, EvolModel};
-use spyres_gyre::par::{ModePar, ModelPar, NumPar, OscPar, RotPar};
+use spyres_gyre::par::{ModePar, ModelPar, NumPar, OscPar, RotPar, ScanPar};
 use spyres_gyre::rot::TarRot;
-use spyres_gyre::GyreError;
+use spyres_gyre::search::build_scan;
 
 fn standard_constants() -> GyreConstants {
     let mut k = GyreConstants::new();
@@ -167,7 +168,9 @@ fn wave_dipole_gradient_is_y4_over_c1_and_zeta_uses_cpow() {
         assert!(wv.dzeta_dx(5).unwrap().re.is_finite());
         assert!(wv.zeta().unwrap().re.is_finite());
         assert!(wv.omega_int().is_ok());
-        assert!(matches!(wv.dx_min(), Err(GyreError::Unported { .. })));
+        // dx(i) = x(i+1) - x(i) over the n - 1 spacings (wave_m.o loop).
+        let (lo, hi, rms) = (wv.dx_min(), wv.dx_max(), wv.dx_rms());
+        assert!(lo > 0.0 && lo <= rms && rms <= hi && hi.is_finite());
         assert!(wv.f_g().unwrap() <= 0.0);
         assert!(wv.q().unwrap().re.is_finite());
         assert!(wv.eta().unwrap().is_finite());
@@ -226,4 +229,77 @@ fn tar_rot_fit_table_name_uses_signed_azimuthal_order_and_k() {
     );
     rt_p.rossby = true;
     assert_eq!(TarRot::fit_k(&md_p, &rt_p), -3);
+}
+
+/// Scratch file under the target directory for the file-reading paths.
+fn scratch_file(name: &str, text: &str) -> String {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let path = dir.join(name);
+    std::fs::write(&path, text).expect("write scratch file");
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn scan_file_reads_one_list_directed_real_per_record() {
+    let k = standard_constants();
+    let (global, rows, version) = uniform_sphere_mesa_data(41, 0.0, 0.0, 0.0);
+    let ml =
+        EvolModel::from_mesa(&ModelPar::default(), &global, &rows, version, &k)
+            .expect("from_mesa");
+    let gr = ml.gr.clone();
+    let md_p = ModePar::default();
+    let cx = Context::new(
+        &ml,
+        &k,
+        &gr,
+        &md_p,
+        &OscPar::default(),
+        &RotPar::default(),
+    )
+    .expect("context");
+    // Repeat counts, D exponents and trailing items (discarded); the
+    // values are sorted and uniquified afterwards (scan_m.fypp:86-88).
+    let file = scratch_file("p4_scan.txt", "2.0d0 7.0\n 1.0, 9\n3*1.5\n1.0\n");
+    let sc_p = ScanPar {
+        grid_type: "FILE".into(),
+        file: file.clone(),
+        ..ScanPar::default()
+    };
+    let omega = build_scan(&cx, &[sc_p], "REAL").expect("FILE scan");
+    assert_eq!(omega, vec![1.0, 1.5, 2.0]);
+    // A blank record is skipped while looking for a value, so the fourth
+    // read runs past the end of the file (a runtime error upstream).
+    let file = scratch_file("p4_scan_blank.txt", "1.0\n\n2.0\n3.0\n");
+    let sc_p = ScanPar {
+        grid_type: "FILE".into(),
+        file,
+        ..ScanPar::default()
+    };
+    assert!(build_scan(&cx, &[sc_p], "REAL").is_err());
+}
+
+#[test]
+fn scaffold_from_text_file_merges_model_segment_boundaries() {
+    // Model grid with two segments; the boundary at x = 0.5 lies inside
+    // the file's range and is merged in as a repeated abscissa.
+    let gr_ml = Grid::from_x(&[0.0, 0.25, 0.5, 0.5, 0.75, 1.0]).expect("grid");
+    let file = scratch_file("p4_grid.txt", "0.1\n0.9\n0.5\n0.3\n0.3\n");
+    let gr = Grid::from_file(&file, "TEXT", &gr_ml, 0.0, 1.0).expect("grid");
+    assert_eq!(gr.xs(), vec![0.1, 0.3, 0.5, 0.5, 0.9]);
+    assert_eq!(gr.s_o(), 2);
+    assert!(Grid::from_file(&file, "BINARY", &gr_ml, 0.0, 1.0).is_err());
+}
+
+#[test]
+fn eigen_sort_on_the_two_by_two_path_orders_the_unset_keys() {
+    // eigen_decompose_r_ sorts by lambda_re, which only XGEEV sets: on the
+    // n = 2 path both keys are the -finit-real=snan fill, so sort_indices
+    // sees no ordering and keeps the eigenpairs in place.
+    let mut a = [2.0, 0.0, 0.0, 1.0];
+    let unsorted =
+        spyres_gyre::magnus::eigen_decompose_r(2, &mut a.clone(), false)
+            .expect("eig");
+    let sorted =
+        spyres_gyre::magnus::eigen_decompose_r(2, &mut a, true).expect("eig");
+    assert_eq!(sorted.lambda, unsorted.lambda);
 }

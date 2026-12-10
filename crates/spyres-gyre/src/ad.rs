@@ -135,7 +135,7 @@ impl AdTrans {
     ) -> Result<(f64, f64), GyreError> {
         let omega_rot = cx.omega_rot(self.pt[i])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
         Ok((sq(omega_c), lambda))
     }
 
@@ -631,8 +631,8 @@ impl AdEqns {
         let omega_rot = cx.omega_rot(pt)?;
         let omega_rot_i = cx.omega_rot(cx.pt_i)?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
-        let l_i = cx.l_e_r(omega_rot_i, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
+        let l_i = cx.l_e_r(omega_rot_i, omega)?;
         let ca = co.c_1 * self.alpha_omg * sq(omega_c);
         let mut a = [0.0_f64; 16];
         a[ix(1, 1)] = co.v / co.gamma_1 - 1.0 - l_i;
@@ -900,7 +900,7 @@ impl AdBound {
                 let c_1 = self.coeff[0][J_C_1];
                 let omega_rot = cx.omega_rot(self.pt[0])?;
                 let omega_c = cx.omega_c_r(omega_rot, omega);
-                let l_i = cx.l_e_r(omega_rot, omega);
+                let l_i = cx.l_e_r(omega_rot, omega)?;
                 b[bx(1, 1)] = c_1 * self.alpha_omg * sq(omega_c);
                 b[bx(1, 2)] = -l_i;
                 b[bx(1, 3)] = alpha_grv * (-l_i);
@@ -970,7 +970,7 @@ impl AdBound {
         let u = self.coeff[1][J_U];
         let (alpha_grv, alpha_gbc) = (self.alpha_grv, self.alpha_gbc);
         let omega_rot = cx.omega_rot(self.pt[1])?;
-        let l_e = cx.l_e_r(omega_rot, omega);
+        let l_e = cx.l_e_r(omega_rot, omega)?;
         b[bx(1, 1)] = 1.0;
         b[bx(1, 2)] = -1.0;
         b[bx(1, 3)] = alpha_grv * 0.0;
@@ -995,8 +995,8 @@ impl AdBound {
             (self.alpha_grv, self.alpha_gbc, self.alpha_omg);
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
-        let l_e = cx.l_e_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
+        let l_e = cx.l_e_r(omega_rot, omega)?;
         b[bx(1, 1)] = 1.0
             + (lambda / (c_1 * alpha_omg * sq(omega_c))
                 - 4.0
@@ -1026,8 +1026,8 @@ impl AdBound {
             (self.alpha_grv, self.alpha_gbc, self.alpha_omg);
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
-        let l_e = cx.l_e_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
+        let l_e = cx.l_e_r(omega_rot, omega)?;
         let a_11 = v / gamma_1 - 3.0;
         let a_12 = lambda / (c_1 * alpha_omg * sq(omega_c)) - v / gamma_1;
         let a_13 = alpha_grv * (lambda / (c_1 * alpha_omg * sq(omega_c)));
@@ -1068,8 +1068,8 @@ impl AdBound {
             (self.alpha_grv, self.alpha_gbc, self.alpha_omg);
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
-        let l_e = cx.l_e_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
+        let l_e = cx.l_e_r(omega_rot, omega)?;
         let chi = atmos_chi_r(v, a_s, c_1, gamma_1, alpha_omg, omega_c, lambda);
         let b_11 = v / gamma_1 - 3.0;
         let b_12 = lambda / (c_1 * alpha_omg * sq(omega_c)) - v / gamma_1;
@@ -1098,8 +1098,8 @@ impl AdBound {
         // unused; the context calls have no side effects beyond errors.
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let _omega_c = cx.omega_c_r(omega_rot, omega);
-        let _l_e = cx.l_e_r(omega_rot, omega);
-        let _lambda = cx.lambda_r(omega_rot, omega);
+        let _l_e = cx.l_e_r(omega_rot, omega)?;
+        let _lambda = cx.lambda_r(omega_rot, omega)?;
         b[bx(1, 1)] = 1.0;
         b[bx(1, 2)] = 0.0;
         b[bx(1, 3)] = 0.0;
@@ -1122,8 +1122,8 @@ impl AdBound {
         let alpha_grv = self.alpha_grv;
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let l_e = cx.l_e_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
+        let l_e = cx.l_e_r(omega_rot, omega)?;
+        let lambda = cx.lambda_r(omega_rot, omega)?;
         // xi_r ~ r^-(l+2)
         b[bx(1, 1)] = v / gamma_1 + l_e;
         b[bx(1, 2)] = lambda / c_1 / sq(omega_c);

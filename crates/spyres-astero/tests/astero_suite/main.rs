@@ -603,36 +603,6 @@ fn test_all_eight_astero_cases_bounded_eight_steps_pass() {
 }
 
 #[test]
-#[ignore = "unverified uncapped astero campaign; tracked in #143 and #162"]
-fn test_example_astero_uncapped() {
-    assert_uncapped_case_passes("example_astero");
-}
-
-#[test]
-#[ignore = "unverified uncapped astero campaign; tracked in #143 and #162"]
-fn test_fast_from_file_uncapped() {
-    assert_uncapped_case_passes("fast_from_file");
-}
-
-#[test]
-#[ignore = "unverified uncapped astero campaign; tracked in #143 and #162"]
-fn test_fast_scan_grid_uncapped() {
-    assert_uncapped_case_passes("fast_scan_grid");
-}
-
-#[test]
-#[ignore = "unverified uncapped astero campaign; tracked in #143 and #162"]
-fn test_fast_simplex_uncapped() {
-    assert_uncapped_case_passes("fast_simplex");
-}
-
-#[test]
-#[ignore = "unverified uncapped astero campaign; tracked in #143 and #162"]
-fn test_fast_newuoa_uncapped() {
-    assert_uncapped_case_passes("fast_newuoa");
-}
-
-#[test]
 fn test_interpolate_l0_inertia_empty_returns_zero() {
     assert_eq!(
         interpolate_l0_inertia(1100.0, &[], &[]).to_bits(),

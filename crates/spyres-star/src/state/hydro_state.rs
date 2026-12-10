@@ -325,6 +325,11 @@ pub struct HydroAuxState {
     pub k_below_const_q: usize,
     /// Constant-mass inner boundary zone index during mass adjustment (`k_const_mass`).
     pub k_const_mass: usize,
+    /// 1-based first cell whose exterior `sum(dq)` reaches
+    /// `|delta_m|/xmstar` (`k_for_test_CpT_absMdot_div_L`,
+    /// `star/private/adjust_mass.f90:213, 343-351`).
+    #[serde(default = "default_k_below_const_q")]
+    pub k_for_test_cpt_abs_mdot_div_l: usize,
     /// Rayleigh-Taylor instability face kinematic diffusivity $\eta_{\mathrm{RTI},k}$ (`eta_RTI`).
     pub eta_rti: Vec<f64>,
     /// Surface hydrogen mass fraction stored by the last `do_report`
@@ -470,6 +475,11 @@ pub struct HydroAuxState {
     /// called from `set_cgrav` (`star/private/hydro_vars.f90:763-776`).
     #[serde(skip)]
     pub other_cgrav: Option<StarModelHookHandle>,
+    /// Optional custom `other_j_for_adjust_J_lost` hook, called from
+    /// `adjust_J_lost` (`star/private/adjust_mass.f90:1497-1506`).
+    #[serde(skip)]
+    pub other_j_for_adjust_j_lost:
+        Option<crate::state::aux_hooks::OtherJForAdjustJLostHandle>,
     /// Optional custom mixing-length `alpha_mlt` hook (`other_alpha_mlt`,
     /// `star/private/hydro_vars.f90:572-579`).
     #[serde(skip)]
@@ -794,6 +804,7 @@ impl HydroAuxState {
             have_j_rot: false,
             okay_to_set_mlt_vc: true,
             k_below_const_q: 1,
+            k_for_test_cpt_abs_mdot_div_l: 1,
             k_const_mass: 0,
             eta_rti: vec![0.0; nz],
             report_surface_h1: None,
@@ -846,6 +857,7 @@ impl HydroAuxState {
             other_overshooting_scheme: None,
             other_adjust_mlt_gradt_fraction: None,
             other_cgrav: None,
+            other_j_for_adjust_j_lost: None,
             other_alpha_mlt: None,
             other_screening: None,
             other_kap_get: None,

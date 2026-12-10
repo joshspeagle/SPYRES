@@ -216,6 +216,7 @@ fn adjust_mass_zero_delta_m_resets_k_below_just_added_and_step_hist() {
 
     assert!(model.k_below_just_added > 1);
     assert!(model.aux.k_below_const_q > 1);
+    assert!(model.aux.k_for_test_cpt_abs_mdot_div_l > 1);
     assert!(model.aux.k_const_mass > 0);
     assert!(model.eps_mdot.iter().any(|&v| v != 0.0));
     assert_ne!(model.aux.step_hist.total_energy_before_adjust_mass, 0.0);
@@ -228,14 +229,18 @@ fn adjust_mass_zero_delta_m_resets_k_below_just_added_and_step_hist() {
             < 1.0e-15
     );
 
-    // Follow with zero mass change -> upstream initializes `k_below_just_added = 1`
-    // before checking `delta_m == 0` (`adjust_mass.f90:212-230`).
+    // Follow with zero mass change -> upstream initializes `k_const_mass = 1`
+    // and `k_below_just_added = 1` before checking `delta_m == 0`, and leaves
+    // `k_below_const_q` as the previous step set it
+    // (`star/private/adjust_mass.f90:211-230`).
     model.save_old_values();
     model.mstar_dot = 0.0;
+    let k_below_const_q_before = model.aux.k_below_const_q;
     do_adjust_mass_step(&mut model, dt).expect("zero mdot step");
 
     assert_eq!(model.k_below_just_added, 1);
-    assert_eq!(model.aux.k_below_const_q, 1);
+    assert_eq!(model.aux.k_below_const_q, k_below_const_q_before);
+    assert_eq!(model.aux.k_for_test_cpt_abs_mdot_div_l, 1);
     assert_eq!(model.aux.k_const_mass, 0);
     assert!(model.eps_mdot.iter().all(|&v| v == 0.0));
     assert_eq!(model.aux.step_hist.total_energy_before_adjust_mass, 0.0);
@@ -248,9 +253,10 @@ fn adjust_mass_zero_delta_m_resets_k_below_just_added_and_step_hist() {
     model.mstar_dot = 1.0e-4 * M_SUN / SECYER;
     do_adjust_mass_step(&mut model, dt).expect("second accretion step");
     assert!(model.k_below_just_added > 1);
+    let k_below_const_q_before = model.aux.k_below_const_q;
     do_adjust_mass(&mut model, 0.0, None, 0.99, 0.95).expect("zero delta_m");
     assert_eq!(model.k_below_just_added, 1);
-    assert_eq!(model.aux.k_below_const_q, 1);
+    assert_eq!(model.aux.k_below_const_q, k_below_const_q_before);
     assert_eq!(model.aux.k_const_mass, 0);
 
     model.mstar_dot = 1.0e-4 * M_SUN / SECYER;
@@ -437,7 +443,10 @@ fn adjust_mass_rotation_set1_omega_and_adjust_j_lost() {
         .expect("zero delta_j step");
     assert_eq!(m_zero_dj.adjust_j_q, 1.0);
 
+    // `mass_lost = s% mstar_old - s% mstar` (`adjust_mass.f90:1491`): start
+    // a new step so that `mstar_old` is this step's starting mass.
     let mut m_gain = with_adj;
+    m_gain.save_old_values();
     do_adjust_mass(&mut m_gain, 1.0e-5 * M_SUN, None, 0.998, 0.995)
         .expect("mass gain resets adjust_j_q");
     assert_eq!(m_gain.adjust_j_q, 1.0);
@@ -879,4 +888,84 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     m_lim.controls.mix_wind.max_star_mass_for_gain = 1.9;
     m_lim.mstar_dot = 1.0e-5 * M_SUN / SECYER;
     assert_eq!(compute_delta_m(&mut m_lim, SECYER).expect("dm"), 0.0);
+}
+
+/// `other_j_for_adjust_J_lost` returning `starting_j_rot_surf` (as when
+/// `use_other_j_for_adjust_J_lost` is off).
+struct SurfaceJ;
+
+impl spyres_star::state::aux_hooks::OtherJForAdjustJLost for SurfaceJ {
+    fn eval(
+        &self,
+        _model: &spyres_star::StarModel,
+        starting_j_rot_surf: f64,
+    ) -> Result<f64, spyres_star::StarError> {
+        Ok(starting_j_rot_surf)
+    }
+}
+
+/// `other_j_for_adjust_J_lost` returning twice `starting_j_rot_surf`.
+struct DoubleSurfaceJ;
+
+impl spyres_star::state::aux_hooks::OtherJForAdjustJLost for DoubleSurfaceJ {
+    fn eval(
+        &self,
+        _model: &spyres_star::StarModel,
+        starting_j_rot_surf: f64,
+    ) -> Result<f64, spyres_star::StarError> {
+        Ok(2.0 * starting_j_rot_surf)
+    }
+}
+
+#[test]
+fn adjust_j_lost_uses_other_j_for_adjust_j_lost_hook_and_null_default_errors() {
+    // `adjust_J_lost` takes `j_for_mass_loss` from the hook when
+    // `use_other_j_for_adjust_J_lost` is set, and the default
+    // `null_other_j_for_adjust_J_lost` sets `ierr = -1`
+    // (`star/private/adjust_mass.f90:1497-1506`,
+    // `star/other/other_j_for_adjust_j_lost.f90:32-41`).
+    let mut base = zams_model(2.0);
+    base.controls.rotation_flag = true;
+    base.controls.mix_wind.do_adjust_j_lost = true;
+    base.controls.mix_wind.adjust_j_fraction = 1.0;
+    base.controls.mix_wind.min_q_for_adjust_j_lost = 0.92;
+    base.controls.mix_wind.min_j_div_delta_j = 10.0;
+    for k in 0..base.nz {
+        base.omega[k] = 1.0e-5 * (1.0 + 0.5 * (k as f64 / base.nz as f64));
+    }
+    use_xh_to_update_i_rot_and_j_rot(&mut base);
+    base.save_old_values();
+    let dm_loss = -0.01 * M_SUN;
+
+    let mut plain = base.clone();
+    do_adjust_mass(&mut plain, dm_loss, None, 0.998, 0.995).expect("plain");
+
+    let mut same = base.clone();
+    same.controls.use_other_j_for_adjust_j_lost = true;
+    same.aux.other_j_for_adjust_j_lost = Some(
+        spyres_star::state::aux_hooks::OtherJForAdjustJLostHandle::new(
+            SurfaceJ,
+        ),
+    );
+    do_adjust_mass(&mut same, dm_loss, None, 0.998, 0.995).expect("same");
+    for k in 0..base.nz {
+        assert_eq!(same.j_rot[k].to_bits(), plain.j_rot[k].to_bits());
+    }
+
+    let mut doubled = base.clone();
+    doubled.controls.use_other_j_for_adjust_j_lost = true;
+    doubled.aux.other_j_for_adjust_j_lost = Some(
+        spyres_star::state::aux_hooks::OtherJForAdjustJLostHandle::new(
+            DoubleSurfaceJ,
+        ),
+    );
+    do_adjust_mass(&mut doubled, dm_loss, None, 0.998, 0.995).expect("doubled");
+    assert!((0..base.nz).any(|k| doubled.j_rot[k] != plain.j_rot[k]));
+
+    let mut null_hook = base;
+    null_hook.controls.use_other_j_for_adjust_j_lost = true;
+    let err = do_adjust_mass(&mut null_hook, dm_loss, None, 0.998, 0.995)
+        .expect_err("null other_j_for_adjust_J_lost sets ierr = -1");
+    assert!(err.is_retriable());
+    assert!(err.to_string().contains("other_j_for_adjust_J_lost"));
 }

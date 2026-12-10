@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 //! GYRE Chebyshev fits of the Hough eigenvalues (`tar/tar_fit_m.fypp`).
 //!
-//! `lambda_c_` needs gfortran's complex `atan` (`catan`), which is not
-//! ported. The `.h5` table read and write go through the
+//! `atan` is CRMATH's (real `atan_r_dp_`, complex `atan_c_dp_`), as in
+//! `tar_fit_m.o`. The `.h5` table read and write go through the
 //! [`H5Read`]/[`H5Write`] traits, as in `cheb_fit_m`.
 
 #![allow(clippy::comparison_chain)]
+// `!(q <= q_0)` keeps @:ASSERT's NaN behaviour.
+#![allow(clippy::neg_cmp_op_on_partial_ord)]
 
 use crate::cheb_fit_m::{ChebFit, H5Read, H5Write};
+use crate::fcomplex::Cplx;
 use crate::intrinsics;
 use crate::math_m::MathConstants;
 use crate::powi::powi_const;
@@ -112,13 +115,13 @@ impl TarFit {
         } else {
             let x = intrinsics::atan(q - self.q_0) / halfpi;
             if self.m > 0 {
-                if q > self.q_0 {
+                if !(q <= self.q_0) {
                     return Err(GyreError::Assert(
                         "invalid q for Rossby waves",
                     ));
                 }
             } else if self.m < 0 {
-                if q < self.q_0 {
+                if !(q >= self.q_0) {
                     return Err(GyreError::Assert(
                         "invalid q for Rossby waves",
                     ));
@@ -130,17 +133,44 @@ impl TarFit {
         }
     }
 
-    /// `lambda_c_(this, q)` (`:314-362`).
+    /// `lambda_c_(this, q)` (`tar/tar_fit_m.fypp:314-362`): CRMATH's
+    /// complex `atan` (`crate::crmath::atan_c`), the complex instance of
+    /// `cf%eval`, and the normalization at `REAL(q)`.
     ///
     /// # Errors
     ///
-    /// Always [`GyreError::Unported`]: complex `atan` (`catan`) is not
-    /// ported.
-    pub fn lambda_c(&self) -> Result<(), GyreError> {
-        Err(GyreError::Unported {
-            what: "complex atan (gfortran catan)",
-            at: "tar/tar_fit_m.fypp:327-341",
-        })
+    /// As [`Self::lambda_r`]; `atan` errors (the CRMATH `log` of zero).
+    pub fn lambda_c(&self, q: Cplx) -> Result<Cplx, GyreError> {
+        let halfpi = MathConstants::init().halfpi;
+        if self.k >= 0 {
+            let x = crate::crmath::atan_c(q)?.div_real(halfpi);
+            Ok(self
+                .cf
+                .eval_c(x)
+                .mul_real(lambda_norm_grav(q.re, self.m, self.k)?))
+        } else {
+            let x = crate::crmath::atan_c(Cplx::new(q.re - self.q_0, q.im))?
+                .div_real(halfpi);
+            if self.m > 0 {
+                if !(q.re <= self.q_0) {
+                    return Err(GyreError::Assert(
+                        "invalid q for Rossby waves",
+                    ));
+                }
+            } else if self.m < 0 {
+                if !(q.re >= self.q_0) {
+                    return Err(GyreError::Assert(
+                        "invalid q for Rossby waves",
+                    ));
+                }
+            } else {
+                return Err(GyreError::Abort("invalid m for Rossby waves"));
+            }
+            Ok(self
+                .cf
+                .eval_c(x)
+                .mul_real(lambda_norm_ross(q.re, self.m, self.k)?))
+        }
     }
 }
 

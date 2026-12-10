@@ -150,6 +150,32 @@ share a `build_run_id`, and do not mix them with local runs.
 Coverage builds measure reachability only; IEEE bit-exact oracle dumps always
 use uninstrumented pristine MESA `26.4.1` builds.
 
+The same build also serves `mode=artifacts` (`#1024`), which runs
+`scripts/mesa_reference/capture_mesa_artifacts.py` against the pristine tree,
+not the overlay. Each case is staged as `run_gcov_cases.py` stages it
+(`regenerated_inputs`, `../../..` cases inside a linked copy of the tree) and
+run with `MESA_SKIP_OPTIONAL=t`. The job uploads every declared output
+(profiles and `profiles.index`, photos, `.mod` files, `map.data`, astero and
+extras outputs, per-stage snapshots) with an `artifacts_manifest.json`. It
+fails unless the per-stage steps and codes match `mesa_terminations.toml` and
+`mesa_stage_steps.json`, and unless every output the stored
+`mesa-histories-v4` run of the case holds (`.mod` files and history files,
+whose `date`, `compiler`, `build`, `MESA_SDK_version` and `math_backend`
+header values may differ) is reproduced byte for byte: the job unpacks that
+case from the `data-v1` release archive after checking the archive against
+`bundles.toml`. A hosted run that does not reproduce the stored run is not a
+reference. `case-run.yml` with `compare_artifacts=true` and
+`artifacts_run_id=<that run>` compares a SPYRES run's outputs with them byte
+for byte:
+
+```bash
+gh workflow run mesa-overlay.yml -f mode=artifacts -f build_run_id=<run id> \
+  -f max_rss_gb=14 -f cases="star/timing binary/jdot_gr_check"
+gh workflow run case-run.yml --ref <branch> -f mode=harness \
+  -f compare_artifacts=true -f artifacts_run_id=<artifacts run id> \
+  -f cases="star/timing binary/jdot_gr_check"
+```
+
 ## Oracle reach reports (`#1520`)
 
 `oracle_reach.py` measures which census-taken lines of each routine the

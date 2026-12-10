@@ -10,26 +10,34 @@ use crate::state::model::StarModel;
 /// Populates one `GR1D` 7-column envelope point row
 /// (`get_gr1d_data::store_point_data_env`, `star/private/pulse_gr1d.f90:84-128`)
 /// for 0-based zone `k`.
-fn store_point_data_env(model: &StarModel, k: usize) -> [f64; 7] {
+pub fn store_point_data_env(model: &StarModel, k: usize) -> [f64; 7] {
     let nz = model.nz;
     let m = model.m[k] - 0.5 * model.dm[k];
-    let (r, v) = if k + 1 == nz {
-        let v_k = model.v.get(k).copied().unwrap_or(0.0);
-        (0.5 * model.r[k], 0.5 * v_k)
+    // `star/private/pulse_gr1d.f90:105-107`.
+    let t = model.t[k];
+    let rho = model.rho[k];
+    let ye = model.ye[k];
+    // `:109-117`.
+    let omega = if model.controls.rotation_flag {
+        if k + 1 == nz {
+            model.omega[k]
+        } else {
+            0.5 * (model.omega[k] + model.omega[k + 1])
+        }
     } else {
-        let v_k = model.v.get(k).copied().unwrap_or(0.0);
-        let v_next = model.v.get(k + 1).copied().unwrap_or(0.0);
-        (0.5 * (model.r[k] + model.r[k + 1]), 0.5 * (v_k + v_next))
-    };
-    let omega = if !model.controls.rotation_flag {
         0.0
-    } else if k + 1 == nz {
-        model.omega[k]
-    } else {
-        0.5 * (model.omega[k] + model.omega[k + 1])
     };
-    let ye = model.ye.get(k).copied().unwrap_or(0.0);
-    [m, r, model.t[k], model.rho[k], v, ye, omega]
+    // `:119-125`. `s% v` is always allocated and is zero without `v_flag`
+    // (`star/private/hydro_vars.f90:354`); SPYRES keeps it length `nz`.
+    let (r, v) = if k + 1 == nz {
+        (0.5 * model.r[k], 0.5 * model.v[k])
+    } else {
+        (
+            0.5 * (model.r[k] + model.r[k + 1]),
+            0.5 * (model.v[k] + model.v[k + 1]),
+        )
+    };
+    [m, r, t, rho, v, ye, omega]
 }
 
 /// Upstream `get_gr1d_data` (`star/private/pulse_gr1d.f90:35-130`).

@@ -957,6 +957,57 @@ impl std::fmt::Debug for OtherSolverMonitorHandle {
     }
 }
 
+/// Callback trait for `other_j_for_adjust_J_lost(id, starting_j_rot_surf,
+/// j_for_mass_loss, ierr)`, which `adjust_J_lost` calls when
+/// `use_other_j_for_adjust_J_lost` is set
+/// (`star/private/adjust_mass.f90:1497-1506`,
+/// `star/other/other_j_for_adjust_j_lost.f90`).
+pub trait OtherJForAdjustJLost: Send + Sync {
+    /// Returns the specific angular momentum `j_for_mass_loss`
+    /// ($\mathrm{cm^2\,s^{-1}}$) carried by the lost mass, given the surface
+    /// `starting_j_rot_surf` before the mass change.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] if the hook fails (`ierr /= 0`).
+    fn eval(
+        &self,
+        model: &crate::state::model::StarModel,
+        starting_j_rot_surf: f64,
+    ) -> Result<f64, crate::controls::StarError>;
+}
+
+/// Cloneable reference-counted handle wrapping an [`OtherJForAdjustJLost`].
+#[derive(Clone)]
+pub struct OtherJForAdjustJLostHandle(
+    pub std::sync::Arc<dyn OtherJForAdjustJLost>,
+);
+
+impl OtherJForAdjustJLostHandle {
+    /// Wraps an [`OtherJForAdjustJLost`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherJForAdjustJLost + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+
+    /// Invokes the underlying hook.
+    ///
+    /// # Errors
+    /// Propagates any [`crate::controls::StarError`] returned by the hook.
+    pub fn eval(
+        &self,
+        model: &crate::state::model::StarModel,
+        starting_j_rot_surf: f64,
+    ) -> Result<f64, crate::controls::StarError> {
+        self.0.eval(model, starting_j_rot_surf)
+    }
+}
+
+impl std::fmt::Debug for OtherJForAdjustJLostHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherJForAdjustJLostHandle(..)")
+    }
+}
+
 /// Callback trait for `other_close_gaps(id, mix_type, min_gap, ierr)`, which
 /// `close_convection_gaps`, `close_thermohaline_gaps` and
 /// `close_semiconvection_gaps` call in place of `close_gaps` when

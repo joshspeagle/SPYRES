@@ -187,23 +187,21 @@ pub fn surface_avg_x_slot(model: &StarModel, slot: Option<usize>) -> f64 {
 /// (`star_avg_x` in `star/private/history.f90:3209-3217`).
 #[must_use]
 pub fn star_avg_x_slot(model: &StarModel, slot: Option<usize>) -> f64 {
-    let Some(j) = slot.filter(|&j| j < model.species) else {
+    // `star/private/history.f90:3212-3215`: `j == 0` (not in the net) gives 0.
+    let Some(j) = slot else {
         return 0.0;
     };
-    if model.nz == 0 || model.xmstar <= 0.0 {
-        return 0.0;
+    // `dot_product(s% xa(j, 1:nz), s% dq(1:nz)) / sum(s% dq(1:nz))` (`:3216`),
+    // both accumulated from `k = 1` in order.
+    let mut dot = 0.0;
+    for k in 0..model.nz {
+        dot += model.cell_xa(k)[j] * model.dq[k];
     }
-    let mut sum_dq_x = 0.0;
     let mut sum_dq = 0.0;
     for k in 0..model.nz {
-        sum_dq_x += model.dq[k] * model.cell_xa(k)[j];
         sum_dq += model.dq[k];
     }
-    if sum_dq > 0.0 {
-        sum_dq_x / sum_dq
-    } else {
-        0.0
-    }
+    dot / sum_dq
 }
 
 /// Central `dq`-weighted mass fraction by nuclide name (`"h1"`, `"he4"`,

@@ -75,6 +75,7 @@ pub mod forum;
 pub mod freq;
 pub mod grid;
 pub mod grid_refine;
+pub mod hdf5io;
 pub mod integ;
 pub mod interp;
 pub mod intrinsics;
@@ -107,6 +108,8 @@ pub mod tar_fit_m;
 pub mod tidal_coeff_m;
 pub mod tidal_context_m;
 pub mod tidal_resp_m;
+pub mod util;
+pub mod warn;
 
 #[cfg(test)]
 mod unit_tests;
@@ -182,6 +185,15 @@ pub enum GyreError {
         /// Upstream location (`<dir>/<file>.fypp:<lines>`, GYRE 8.1).
         at: &'static str,
     },
+    /// A path on which upstream reads memory it never defined (past the end
+    /// of an array, or an unset non-real variable): there is no behaviour to
+    /// reproduce (`#169`, `#1491`).
+    UndefinedUpstream {
+        /// The undefined read.
+        what: &'static str,
+        /// Upstream location (`<dir>/<file>.fypp:<lines>`, GYRE 8.1).
+        at: &'static str,
+    },
     /// A namelist input error.
     Namelist(namelist::NmlError),
     /// An error of the numerics substrate.
@@ -204,6 +216,9 @@ impl std::fmt::Display for GyreError {
             Self::Abort(m) => write!(f, "GYRE abort: {m}"),
             Self::Unported { what, at } => {
                 write!(f, "GYRE path not ported: {what} ({at})")
+            }
+            Self::UndefinedUpstream { what, at } => {
+                write!(f, "GYRE path undefined upstream: {what} ({at})")
             }
             Self::Namelist(e) => write!(f, "{e}"),
             Self::Num(e) => write!(f, "{e}"),

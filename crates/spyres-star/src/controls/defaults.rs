@@ -205,6 +205,7 @@ impl Default for StarControls {
             use_other_alpha_mlt: false,
             use_other_wind: false,
             use_other_adjust_mdot: false,
+            use_other_j_for_adjust_j_lost: false,
             use_other_torque: false,
             use_other_torque_implicit: false,
             use_other_energy: false,
