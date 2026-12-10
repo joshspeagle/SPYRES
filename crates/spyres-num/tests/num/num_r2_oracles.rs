@@ -26,7 +26,10 @@ use std::collections::VecDeque;
 use std::ops::{Add, Div, Mul, Sub};
 
 use spyres_autodiff::AutoDiffRealStarOrder1;
-use spyres_math::{exp, with_numerics_mode, NumericsMode, Quad};
+use spyres_math::{
+    exp, f_div_mesa, f_mul_mesa, f_sub_mesa, with_numerics_mode, NumericsMode,
+    Quad,
+};
 use spyres_mtx::SparseFormat;
 use spyres_num::accurate_sum::{
     add_accurate_real_num_rev, mult_real_acc, neumaier_sum_qp,
@@ -1612,11 +1615,13 @@ impl Decsol for MockSolvers {
                         return k as i32;
                     }
                     for i in k + 1..=n {
-                        let mult = a[(i - 1) + (k - 1) * ndim] / piv;
+                        let mult = f_div_mesa(a[(i - 1) + (k - 1) * ndim], piv);
                         a[(i - 1) + (k - 1) * ndim] = mult;
                         for j in k + 1..=n {
-                            a[(i - 1) + (j - 1) * ndim] -=
-                                mult * a[(k - 1) + (j - 1) * ndim];
+                            a[(i - 1) + (j - 1) * ndim] = f_sub_mesa(
+                                a[(i - 1) + (j - 1) * ndim],
+                                f_mul_mesa(a[(k - 1) + (j - 1) * ndim], mult),
+                            );
                         }
                     }
                 }
@@ -1630,15 +1635,21 @@ impl Decsol for MockSolvers {
                         b.swap(k - 1, p_row - 1);
                     }
                     for i in k + 1..=n {
-                        b[i - 1] -= a[(i - 1) + (k - 1) * ndim] * b[k - 1];
+                        b[i - 1] = f_sub_mesa(
+                            b[i - 1],
+                            f_mul_mesa(a[(i - 1) + (k - 1) * ndim], b[k - 1]),
+                        );
                     }
                 }
                 for i in (1..=n).rev() {
                     let mut tmp = b[i - 1];
                     for j in i + 1..=n {
-                        tmp -= a[(i - 1) + (j - 1) * ndim] * b[j - 1];
+                        tmp = f_sub_mesa(
+                            tmp,
+                            f_mul_mesa(a[(i - 1) + (j - 1) * ndim], b[j - 1]),
+                        );
                     }
-                    b[i - 1] = tmp / a[(i - 1) + (i - 1) * ndim];
+                    b[i - 1] = f_div_mesa(tmp, a[(i - 1) + (i - 1) * ndim]);
                 }
             }
         } else {
@@ -1651,29 +1662,49 @@ impl Decsol for MockSolvers {
                         return k as i32;
                     }
                     for i in k + 1..=n.min(k + ml) {
-                        let mult =
-                            a[(diag_row + i - k - 1) + (k - 1) * ndim] / piv;
+                        let mult = f_div_mesa(
+                            a[(diag_row + i - k - 1) + (k - 1) * ndim],
+                            piv,
+                        );
                         a[(diag_row + i - k - 1) + (k - 1) * ndim] = mult;
                         for j in k + 1..=n.min(k + mu) {
-                            a[(diag_row + i - j - 1) + (j - 1) * ndim] -= mult
-                                * a[(diag_row + k - j - 1) + (j - 1) * ndim];
+                            a[(diag_row + i - j - 1) + (j - 1) * ndim] =
+                                f_sub_mesa(
+                                    a[(diag_row + i - j - 1) + (j - 1) * ndim],
+                                    f_mul_mesa(
+                                        a[(diag_row + k - j - 1)
+                                            + (j - 1) * ndim],
+                                        mult,
+                                    ),
+                                );
                         }
                     }
                 }
             } else if iop == 1 {
                 for k in 1..n {
                     for i in k + 1..=n.min(k + ml) {
-                        b[i - 1] -= a[(diag_row + i - k - 1) + (k - 1) * ndim]
-                            * b[k - 1];
+                        b[i - 1] = f_sub_mesa(
+                            b[i - 1],
+                            f_mul_mesa(
+                                a[(diag_row + i - k - 1) + (k - 1) * ndim],
+                                b[k - 1],
+                            ),
+                        );
                     }
                 }
                 for i in (1..=n).rev() {
                     let mut tmp = b[i - 1];
                     for j in i + 1..=n.min(i + mu) {
-                        tmp -= a[(diag_row + i - j - 1) + (j - 1) * ndim]
-                            * b[j - 1];
+                        tmp = f_sub_mesa(
+                            tmp,
+                            f_mul_mesa(
+                                a[(diag_row + i - j - 1) + (j - 1) * ndim],
+                                b[j - 1],
+                            ),
+                        );
                     }
-                    b[i - 1] = tmp / a[(diag_row - 1) + (i - 1) * ndim];
+                    b[i - 1] =
+                        f_div_mesa(tmp, a[(diag_row - 1) + (i - 1) * ndim]);
                 }
             }
         }
@@ -1739,7 +1770,7 @@ impl Decsols for MockSolvers {
             }
         } else if iop == 1 {
             for i in 0..n {
-                b[i] /= self.rpar_decsol[i];
+                b[i] = f_div_mesa(b[i], self.rpar_decsol[i]);
             }
         }
         0

@@ -21,7 +21,7 @@ use crate::dense_ops::{
     lu_factored_square_mv, multiply_xa, multiply_xa_plus_c,
 };
 use crate::MtxError;
-use spyres_math::{f_add_mesa, f_mul_mesa};
+use spyres_math::{f_add_mesa, f_mul_mesa, f_sub_mesa};
 
 /// Validates block-tridiagonal slice lengths for `(nz, nvar)`, allowing
 /// `nvar == 0` or `nz == 0` with matching empty buffers
@@ -80,7 +80,17 @@ pub(crate) fn add_block_mv(blk: &[f64], x: &[f64], y: &mut [f64]) {
     for (j, &tmp) in x.iter().enumerate().take(nvar) {
         if tmp != 0.0 {
             for (i, y_i) in y.iter_mut().enumerate() {
-                *y_i += tmp * blk[i * nvar + j];
+                let prev = *y_i;
+                let entry = blk[i * nvar + j];
+                let r = prev + tmp * entry;
+                // `mulsd tmp, a(i,j)` then `addsd y(i)` into the product
+                // (`my_lapack95.o` `my_gemv_p1`); exact x86 NaN bits on the
+                // cold path (#1606).
+                *y_i = if r.is_nan() {
+                    f_add_mesa(f_mul_mesa(entry, tmp), prev)
+                } else {
+                    r
+                };
             }
         }
     }
@@ -94,7 +104,17 @@ pub(crate) fn sub_block_mv(blk: &[f64], x: &[f64], y: &mut [f64]) {
     for (j, &tmp) in x.iter().enumerate().take(nvar) {
         if tmp != 0.0 {
             for (i, y_i) in y.iter_mut().enumerate() {
-                *y_i -= tmp * blk[i * nvar + j];
+                let prev = *y_i;
+                let entry = blk[i * nvar + j];
+                let r = prev - tmp * entry;
+                // `mulsd tmp, a(i,j)` then `subsd` into `y(i)`
+                // (`my_lapack95.o` `my_gemv`); exact x86 NaN bits on the
+                // cold path (#1606).
+                *y_i = if r.is_nan() {
+                    f_sub_mesa(prev, f_mul_mesa(entry, tmp))
+                } else {
+                    r
+                };
             }
         }
     }
