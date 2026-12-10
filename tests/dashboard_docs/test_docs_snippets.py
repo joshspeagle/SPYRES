@@ -398,12 +398,12 @@ def test_upstream_mesa_26_4_1_citations_and_defaults_diff_resolve() -> None:
         return line_count_cache[target]
 
     colon_re = re.compile(
-        r"\b([A-Za-z0-9_./-]+\.(?:f90|f|inc|dek|defaults)"
+        r"\b([A-Za-z0-9_./-]+\.(?:f90|f|inc|dek|defaults|fypp)"
         r"|[A-Za-z0-9_]+/test/test_output):"
         r"(\d+(?:[-\u2013]\d+)?(?:\s*,\s*\d+(?:[-\u2013]\d+)?)*)"
     )
     prose_re = re.compile(
-        r"`?([A-Za-z0-9_./-]+\.(?:f90|f|inc|dek|defaults))`?\s+lines?\s+"
+        r"`?([A-Za-z0-9_./-]+\.(?:f90|f|inc|dek|defaults|fypp))`?\s+lines?\s+"
         r"(\d+)(?:(?:\s*(?:[-\u2013]|to)\s*)(\d+))?"
     )
     range_item_re = re.compile(r"^(\d+)(?:[-\u2013](\d+))?$")
@@ -456,9 +456,55 @@ def test_upstream_mesa_26_4_1_citations_and_defaults_diff_resolve() -> None:
     # Bare basenames, or the netlib source directories they live in.
     lapack_dirs = {"", "SRC", "BLAS/SRC", "INSTALL"}
 
+    # GYRE 8.1 sources (#170): MESA 26.4.1 ships GYRE as gyre/gyre-8.1.tar.gz,
+    # so its files are resolved through the committed manifest of that
+    # tarball (path relative to gyre-8.1/ -> line count).
+    gyre_manifest = (
+        REPO_ROOT
+        / "crates"
+        / "spyres-gyre"
+        / "tests"
+        / "data"
+        / "gyre_8_1"
+        / "SOURCES.tsv"
+    )
+    gyre_lines: dict[str, int] = {}
+    for row in gyre_manifest.read_text(encoding="utf-8").splitlines():
+        if not row or row.startswith("#"):
+            continue
+        path, n_lines, sha256 = row.split("\t")
+        assert re.fullmatch(r"[0-9a-f]{64}", sha256), row
+        gyre_lines[path] = int(n_lines)
+    assert gyre_lines
+
+    def _resolve_gyre(raw_fp: str) -> list[str]:
+        # `gyre/gyre/src/a/b.fypp`, `src/a/b.fypp`, `a/b.fypp` or `b.fypp`:
+        # the cited path must be a unique path suffix of a manifest entry.
+        rel = raw_fp.removeprefix("gyre/gyre/")
+        return [
+            key for key in gyre_lines if key == rel or key.endswith("/" + rel)
+        ]
+
     def _resolve_target_lines(
         raw_fp: str, rel_src: pathlib.Path, lno: int, cite_tok: str
     ) -> tuple[str, int]:
+        if (
+            raw_fp.endswith(".fypp")
+            or raw_fp.startswith("gyre/gyre/")
+            or (
+                "/" not in raw_fp
+                and raw_fp not in by_basename
+                and raw_fp not in sdk_crmath_lines
+                and raw_fp not in lapack_lines
+                and _resolve_gyre(raw_fp)
+            )
+        ):
+            keys = _resolve_gyre(raw_fp)
+            assert len(keys) == 1, (
+                f"{rel_src}:{lno}: GYRE 8.1 citation {cite_tok!r} matches "
+                f"{keys} in the GYRE source manifest (need exactly one)"
+            )
+            return f"gyre-8.1/{keys[0]}", gyre_lines[keys[0]]
         if raw_fp in sdk_crmath_lines:
             return f"mesasdk/crmath-1.2/{raw_fp}", sdk_crmath_lines[raw_fp]
         lapack_dir, _, lapack_base = raw_fp.rpartition("/")

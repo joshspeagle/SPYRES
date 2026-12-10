@@ -122,8 +122,8 @@ upstream_lines = 330
 upstream_sha256 = "0ed1c6502d3dc42716e722b5a524b18f86844ba5e68f0be374349c5854bbf4e6"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ad.rs", "crates/spyres-gyre/src/nad.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["bvp_${S}$_", "soln_vec_hom_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for both real (rt) and complex (ct) lifecycle methods across AdBvp (ad.rs, canonical target), RadBvp (rad.rs), and NadBvp (nad.rs: NadBvp::new/build/factor/det/soln_vec_hom). bvp_${S}$_ stays partial (matrix_type='BAND' returns Unported); soln_vec_hom_ stays partial with block_sysmtx soln_vec_hom_. soln_vec_inhom_, resd_vec_hom_ and resd_vec_inhom_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
+routine_map_partial = ["bvp_${S}$_"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Rule A full for both real (rt) and complex (ct) lifecycle methods across AdBvp (ad.rs, canonical target), RadBvp (rad.rs), and NadBvp (nad.rs: NadBvp::new/build/factor/det/soln_vec_hom). bvp_${S}$_ stays partial (matrix_type='BAND' returns Unported); soln_vec_inhom_, resd_vec_hom_ and resd_vec_inhom_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
 [files.routine_map]
 "build_${S}$_" = "crates/spyres-gyre/src/ad.rs::AdBvp::build"
 "bvp_${S}$_" = "crates/spyres-gyre/src/ad.rs::AdBvp::new"
@@ -138,8 +138,7 @@ upstream_lines = 298
 upstream_sha256 = "7d33867854e3a2646443a9608d3f6d411ffa92e3aceb7b0aa5be2ed04c545008"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/atmos.rs", "crates/spyres-gyre/src/atmos_cutoff.rs", "crates/spyres-gyre/src/rad.rs"]
-routine_map_partial = ["atmos_chi_r_"]
-notes = "atmos.rs holds the complex chi (all six branches) and the unno and isothermal coefficient evaluators; atmos_cutoff.rs the cutoff frequencies; rad.rs::atmos_chi_r the real chi. The real chi omits upstream's one-time warning when the imaginary part of the wavenumber is discarded, so it stays partial."
+notes = "atmos.rs holds the complex chi (all six branches) and the unno and isothermal coefficient evaluators; atmos_cutoff.rs the cutoff frequencies; rad.rs::atmos_chi_r the real chi. P4 port package: the one-time warning (SAVE flag) is written to stderr through crate::warn."
 [files.routine_map]
 "atmos_chi_c_" = "crates/spyres-gyre/src/atmos.rs::atmos_chi_c"
 "atmos_chi_r_" = "crates/spyres-gyre/src/rad.rs::atmos_chi_r"
@@ -218,6 +217,8 @@ status = "partial"
 spyres_files = ["crates/spyres-gyre/src/par.rs"]
 notes = "Mass port (#1301), chunk 2: select_par for the six parameter types (orbit_par_t is not applicable); form_header and elem_group_name are declared not applicable."
 [files.routine_map]
+"set_log_level" = "crates/spyres-gyre/src/util.rs::set_log_level"
+"check_log_level" = "crates/spyres-gyre/src/util.rs::check_log_level"
 "select_par_${S}$_1_" = "crates/spyres-gyre/src/par.rs::select_par_1"
 "select_par_${S}$_v_" = "crates/spyres-gyre/src/par.rs::select_par_v"
 
@@ -241,9 +242,9 @@ notes = "Mass port (#1301), chunk 2: Context supports NULL Coriolis (TAR returns
 "${N}$_${S}$_" = "crates/spyres-gyre/src/context.rs::Context::eps_rho_r+Context::eps_t_r+Context::eps_rho_c_st+Context::eps_t_c_st+Context::eps_rho_c+Context::eps_t_c"
 "Omega_rot" = "crates/spyres-gyre/src/context.rs::Context::omega_rot"
 "context_t_" = "crates/spyres-gyre/src/context.rs::Context::new"
-"l_e_c_" = "crates/spyres-gyre/src/context.rs::Context::l_e_c_st+Context::l_e_c"
+"l_e_c_" = "crates/spyres-gyre/src/context.rs::Context::l_e_c_st"
 "l_e_r_" = "crates/spyres-gyre/src/context.rs::Context::l_e_r"
-"lambda_c_" = "crates/spyres-gyre/src/context.rs::Context::lambda_c_st+Context::lambda_c"
+"lambda_c_" = "crates/spyres-gyre/src/context.rs::Context::lambda_c_st"
 "lambda_r_" = "crates/spyres-gyre/src/context.rs::Context::lambda_r"
 "model" = "crates/spyres-gyre/src/context.rs::Context::model"
 "omega_c_c_" = "crates/spyres-gyre/src/context.rs::Context::omega_c_c+Context::omega_c_c_use_omega_r"
@@ -351,8 +352,7 @@ upstream_lines = 921
 upstream_sha256 = "781df1821132ba6031823fc119f5977691e35ba874c65f20eeb5699e36ba6a18"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_complex.rs"]
-routine_map_partial = ["abs_", "exp_", "ext_ct_c_", "ext_ct_r_", "ext_ct_r_i_", "ext_ct_rx_", "ext_ct_rx_ix_", "ext_rt_cx_", "imag_part_", "op_divide_cx_cx_", "op_minus_cx_cx_", "op_plus_cx_cx_", "op_times_cx_cx_", "product_", "real_part_", "split_", "sqrt_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Extended-range complex arithmetic (ExtC); scale_ wraps i32 exponent addition via wrapping_add (#1175). Mass port (#1301), chunk 3: op_neq_cx_cx_, fraction_, exponent_ and the six mixed-operand operator templates (ext_rt, complex, real on either side; plus, minus, times, divide, eq, neq) are ported as named methods (plus_r, r_plus, ...)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Extended-range complex arithmetic (ExtC); scale_ wraps i32 exponent addition via wrapping_add (#1175). Mass port (#1301), chunk 3: op_neq_cx_cx_, fraction_, exponent_ and the six mixed-operand operator templates (ext_rt, complex, real on either side; plus, minus, times, divide, eq, neq) are ported as named methods (plus_r, r_plus, ...). P4 port package: cmplx_ follows the SSE operand order of ext_complex_m.o (NaN sign of Inf*0), split_ wraps the exponent difference as the object does; every routine is checked bit for bit by benchmarks/fortran_mesa/gyre_ext_oracles/."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_complex.rs::abs"
 "cmplx_" = "crates/spyres-gyre/src/ext_complex.rs::to_cplx"
@@ -403,15 +403,14 @@ upstream_lines = 810
 upstream_sha256 = "71a9baf59cadb59a6272bcae7ab6087b48998c11a7af20a845c196be05fdd0f7"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/ext_real.rs"]
-routine_map_partial = ["exp_", "exponent_", "ext_rt_r_", "fraction_", "op_divide_rx_rx_", "op_minus_rx_rx_", "op_plus_rx_rx_", "op_times_rx_rx_", "product_", "split_", "sqrt_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Extended-range real arithmetic (ExtR); scale_ wraps i32 exponent addition via wrapping_add (#1175). Mass port (#1301), chunk 3: ext_rt_c_, op_neq_rx_rx_ and the ten real-operand templates on either side (add_r ... ge_r, r_add ... r_ge) are ported. Chunk 8: FRACTION and EXPONENT of Inf or NaN follow the object (positive quiet NaN and HUGE(0), ext_real_m.o ext_rt_r_ +0x9fd..+0xa59); the scale_rows_ oracle rows cover ext_rt/ext_ct construction from Inf and NaN."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Extended-range real arithmetic (ExtR); scale_ wraps i32 exponent addition via wrapping_add (#1175). Mass port (#1301), chunk 3: ext_rt_c_, op_neq_rx_rx_ and the ten real-operand templates on either side (add_r ... ge_r, r_add ... r_ge) are ported. Chunk 8: FRACTION and EXPONENT of Inf or NaN follow the object (positive quiet NaN and HUGE(0), ext_real_m.o ext_rt_r_ +0x9fd..+0xa59); the scale_rows_ oracle rows cover ext_rt/ext_ct construction from Inf and NaN. P4 port package: fraction_ and exponent_ are ExtR::fraction/ExtR::exponent (the stored parts); every routine is checked bit for bit against libgyre.a by benchmarks/fortran_mesa/gyre_ext_oracles/ (constructors, split_, real_, abs_, exp_, sqrt_, valid_, all operators, max_/min_ and product_ on signed-zero, subnormal, huge, Inf, NaN and wrapped-exponent operands)."
 [files.routine_map]
 "abs_" = "crates/spyres-gyre/src/ext_real.rs::abs"
 "exp_" = "crates/spyres-gyre/src/ext_real.rs::exp"
-"exponent_" = "crates/spyres-gyre/src/ext_real.rs::exponent"
+"exponent_" = "crates/spyres-gyre/src/ext_real.rs::ExtR::exponent"
 "ext_rt_c_" = "crates/spyres-gyre/src/ext_real.rs::from_cplx"
 "ext_rt_r_" = "crates/spyres-gyre/src/ext_real.rs::from_real"
-"fraction_" = "crates/spyres-gyre/src/ext_real.rs::fraction"
+"fraction_" = "crates/spyres-gyre/src/ext_real.rs::ExtR::fraction"
 "max_" = "crates/spyres-gyre/src/ext_real.rs::max"
 "min_" = "crates/spyres-gyre/src/ext_real.rs::min"
 "op_${N}$_r_rx_" = "crates/spyres-gyre/src/ext_real.rs::r_add+r_sub+r_mul+r_div+r_eq+r_neq+r_lt+r_gt+r_le+r_ge"
@@ -704,12 +703,13 @@ upstream_lines = 701
 upstream_sha256 = "2a1f566b00111712c264b365ba8c36aeee570151bfc45682016d6b00bc04da13"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/grid_refine.rs"]
-routine_map_partial = ["add_points_", "refine_grid_context_", "refine_grid_spec_"]
-notes = "Mass port (#1301), chunk 7: split_mech_ and split_center_ reviewed line by line against grid_refine_m.fypp and grid_refine_m.o (CRMATH log_r_dp for dlnx; abs of the MERGE is the maxsd of |chi_r_p| and |chi_r_m| with the same NaN result as the Rust select; no FMA). add_points_, refine_grid_spec_ and refine_grid_context_ stay partial: they take a single grid_spec (upstream refine_grid_spec_ takes an array, though refine_grid_context_ is its only caller in GYRE) and split_therm_/split_struct_ (listed N/A) return Unported for nonzero w_thm/w_str."
+notes = "Mass port (#1301), chunk 7: split_mech_ and split_center_ reviewed line by line against grid_refine_m.fypp and grid_refine_m.o (CRMATH log_r_dp for dlnx; abs of the MERGE is the maxsd of |chi_r_p| and |chi_r_m| with the same NaN result as the Rust select; no FMA). P4 port package: refine_grid_spec takes an array of GridSpec (grid_spec_t) as upstream, refine_grid is refine_grid_context_; split_therm_ and split_struct_ are ported (split_struct_ returns GyreError::UndefinedUpstream for pt_a%x == 0, where upstream leaves its result unset; the caller never reaches it); the INFO log output is ported."
 [files.routine_map]
-"add_points_" = "crates/spyres-gyre/src/grid_refine.rs::refine_grid"
+"split_struct_" = "crates/spyres-gyre/src/grid_refine.rs::split_struct"
+"split_therm_" = "crates/spyres-gyre/src/grid_refine.rs::split_therm"
+"add_points_" = "crates/spyres-gyre/src/grid_refine.rs::add_points+refine_grid"
 "refine_grid_context_" = "crates/spyres-gyre/src/grid_refine.rs::refine_grid"
-"refine_grid_spec_" = "crates/spyres-gyre/src/grid_refine.rs::refine_grid"
+"refine_grid_spec_" = "crates/spyres-gyre/src/grid_refine.rs::refine_grid_spec+refine_grid"
 "split_center_" = "crates/spyres-gyre/src/grid_refine.rs::split_center"
 "split_mech_" = "crates/spyres-gyre/src/grid_refine.rs::split_mech"
 
@@ -720,9 +720,9 @@ upstream_lines = 207
 upstream_sha256 = "fd196edc408e8ab791df88b87ef6efbc4629a6796b23d24561ac716e477f5311"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mesa.rs"]
-routine_map_partial = ["grid_t_scaffold_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). scaffold_src='MODEL' implemented via Grid::nest in GyreMesa::get_modes_tapped; 'FILE' (grid_from_file_) returns Unported."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). scaffold_src='MODEL' implemented via Grid::nest in GyreMesa::get_modes_tapped; 'FILE' runs grid_from_file_ (Grid::from_file): file_format 'TEXT' is ported (list-directed records, unique_indices, model segment boundaries merged, sort_indices, nest). P4 port package: file_format 'DETAIL' reads dataset x through crate::hdf5io::Hdf5Io."
 [files.routine_map]
+"grid_from_file_" = "crates/spyres-gyre/src/grid.rs::Grid::from_file"
 "grid_t_scaffold_" = "crates/spyres-gyre/src/mesa.rs::GyreMesa::get_modes_tapped"
 
 [[files]]
@@ -867,8 +867,7 @@ upstream_lines = 501
 upstream_sha256 = "6018df75cadad29a7f07f472b1575d72d96d833dff7bc2f8d934c927a93ae843"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/cheb_fit_m.rs"]
-routine_map_partial = ["read_", "write_"]
-notes = "First-pass transcription (#1301); no replay oracle yet. read_ and write_ go through the H5Read and H5Write traits because the crate has no HDF5 backend (forum/hdf5io_m is unported)."
+notes = "First-pass transcription (#1301); no replay oracle yet. read_ and write_ go through the H5Read and H5Write traits. P4 port package: read_ and write_ run on crate::hdf5io::Hdf5Io, a Safe Rust reader and writer of the HDF5 subset hdf5io_m uses (v0 superblock, v1 object headers, symbol-table groups, scalar attributes, contiguous datasets); tests/gyre/hdf5io_files.rs reads a libhdf5-written GYRE TAR file and checks the values against h5dump."
 [files.routine_map]
 "c_from_f_" = "crates/spyres-gyre/src/cheb_fit_m.rs::c_from_f"
 "cheb_fit_t_coeffs_" = "crates/spyres-gyre/src/cheb_fit_m.rs::ChebFit::from_coeffs"
@@ -888,8 +887,7 @@ upstream_lines = 153
 upstream_sha256 = "03dacb29d60e5d50ba203ffdb196d4e48dac68a8d8e0d7cb81b825d4c4159b7c"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/math_m.rs"]
-routine_map_partial = ["init_math"]
-notes = "CRMATH math_m constants and all four pow instances (#1301 adds pow_cr and pow_cc). init_math omits crmath_init (library initialisation with no Rust counterpart)."
+notes = "CRMATH math_m constants and all four pow instances (#1301 adds pow_cr and pow_cc). P4 port package: crmath_init is reached through spyres_math::math_init (crlibm_init)."
 [files.routine_map]
 "init_math" = "crates/spyres-gyre/src/math_m.rs::MathConstants::init"
 "pow_${S_X}$_${S_Y}$_" = "crates/spyres-gyre/src/math_m.rs::pow_rr+pow_rc+pow_cr+pow_cc"
@@ -992,8 +990,7 @@ upstream_lines = 744
 upstream_sha256 = "f0e0ce656a712b24e20b96bcaeab4860b8edf4a3e15d5a69668d8a306cf86cab"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/sysmtx.rs"]
-routine_map_partial = ["soln_vec_hom_${S}$_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. scale_rows_ and factor_ are full: the MAXVAL and MAX operand and NaN order was read from the reference object block_sysmtx_m.o (scale_rows_rt_/ct_ and their omp bodies: leading NaNs skipped, maxsd with the running maximum as source, MAX(E_l, E_r) = E_l > E_r ? E_l : E_r, empty -HUGE, all-NaN positive quiet NaN). soln_vec_hom_ stays partial (SVD routines partial). soln_vec_inhom_, resd_vec_hom_, resd_vec_inhom_ and dump_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. scale_rows_ and factor_ are full: the MAXVAL and MAX operand and NaN order was read from the reference object block_sysmtx_m.o (scale_rows_rt_/ct_ and their omp bodies: leading NaNs skipped, maxsd with the running maximum as source, MAX(E_l, E_r) = E_l > E_r ? E_l : E_r, empty -HUGE, all-NaN positive quiet NaN). soln_vec_inhom_, resd_vec_hom_, resd_vec_inhom_ and dump_ are unported. Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet. P4 port package: soln_vec_hom_ is complete with the full sing_decompose; USE_SVD is the constant .TRUE. (block_sysmtx_m.fypp:406), so the LU branch is dead code."
 [files.routine_map]
 "backsub_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::backsub"
 "block_sysmtx_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::new"
@@ -1012,8 +1009,7 @@ upstream_lines = 872
 upstream_sha256 = "f5e8f404ec158cd7cdafb5f876c8059732dee97057d771bb0016fb6f58dc0d42"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/linalg.rs", "crates/spyres-gyre/src/magnus.rs", "crates/spyres-gyre/src/scalar.rs"]
-routine_map_partial = ["eigen_decompose_2_${S}$_", "eigen_decompose_c_", "eigen_decompose_r_", "eigen_decompose_r_::reconstruct_eigenvector_", "sing_decompose_c_", "sing_decompose_r_"]
-notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, diagonal, diagonal_matrix, matrix_exp, outer_product, partition, identity_matrix, permutation_matrix, matrix_exp_eigen, outer_product_l); eigendecomposition is in magnus.rs and SVD in scalar.rs. The linear_solve routines run DGESVX for real and ZGESVX for complex (lapack/zgesvx.rs, LAPACK 3.12.0 transcription). Exact MESA rows exist only for the 2 x 2 eigendecomposition and the GL2 Magnus build with zero-valued entries (signed_zero_oracle); the rest has smoke tests only."
+notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, diagonal, diagonal_matrix, matrix_exp, outer_product, partition, identity_matrix, permutation_matrix, matrix_exp_eigen, outer_product_l); eigendecomposition is in magnus.rs and SVD in scalar.rs. The linear_solve routines run DGESVX for real and ZGESVX for complex (lapack/zgesvx.rs, LAPACK 3.12.0 transcription). Exact MESA rows exist only for the 2 x 2 eigendecomposition and the GL2 Magnus build with zero-valued entries (signed_zero_oracle); the rest has smoke tests only. P4 port package: sing_decompose returns sigma, U and V_H and asserts info == 0; the sort keys follow upstream (lambda_re, which keeps its -finit-real=snan fill on the n = 2 path of eigen_decompose_r_, linalg_m.o +0xa2df); reconstruct_eigenvector_ returns GyreError::UndefinedUpstream where upstream reads lambda_re(n+1) (linalg_m.fypp:218-219); eigen_decompose_2_ always forms both eigenvector sets, which only drops the PRESENT tests on the optional outputs."
 [files.routine_map]
 "commutator_${S}$_" = "crates/spyres-gyre/src/linalg.rs::commutator"
 "diagonal_${S}$_" = "crates/spyres-gyre/src/linalg.rs::diagonal"
@@ -1032,8 +1028,8 @@ notes = "linalg.rs ports the dense helpers (commutator, measure_bandwidth_full, 
 "outer_product_l_" = "crates/spyres-gyre/src/linalg.rs::outer_product_l"
 "partition_${S}$_" = "crates/spyres-gyre/src/linalg.rs::partition"
 "permutation_matrix" = "crates/spyres-gyre/src/linalg.rs::permutation_matrix"
-"sing_decompose_c_" = "crates/spyres-gyre/src/scalar.rs::Cplx::sing_decompose_vh"
-"sing_decompose_r_" = "crates/spyres-gyre/src/scalar.rs::f64::sing_decompose_vh"
+"sing_decompose_c_" = "crates/spyres-gyre/src/scalar.rs::Cplx::sing_decompose"
+"sing_decompose_r_" = "crates/spyres-gyre/src/scalar.rs::f64::sing_decompose"
 
 [[files]]
 upstream_path = "gyre/gyre/src/matrix/sysmtx_factory_m.fypp"
@@ -1062,8 +1058,7 @@ upstream_lines = 356
 upstream_sha256 = "5cb393928fd8b605a519a7ef7aa96df04d67660feabe0a6ad98da00b3a08a8ed"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mode.rs"]
-routine_map_partial = ["classify_"]
-notes = "Mass port (#1301), chunk 7: mode_t_ and count_windings_ reviewed line by line against mode_m.fypp and mode_m.o (CRMATH abs_c_dp only; no __divdc3 or __muldc3, so complex/real division is component-wise; no FMA). classify_ stays partial: its parfait_model_t arm (find_turn_parfait_, a free function that takes only the grid and errors where upstream leaves j_i and x_i unset, #1395) is not reachable because the crate has no such model."
+notes = "Mass port (#1301), chunk 7: mode_t_ and count_windings_ reviewed line by line against mode_m.fypp and mode_m.o (CRMATH abs_c_dp only; no __divdc3 or __muldc3, so complex/real division is component-wise; no FMA). find_turn_parfait_ is a free function that takes only the grid and errors where upstream leaves j_i and x_i unset (#1395). P4 port package: classify_ takes the class default arm (find_turn) for the evol_model_t context of the port; the parfait_model_t arm needs a PARFAIT model, not a model type of the port (#170)."
 [files.routine_map]
 "classify_" = "crates/spyres-gyre/src/mode.rs::Mode::classify"
 "classify_::count_windings_" = "crates/spyres-gyre/src/mode.rs::count_windings"
@@ -1085,8 +1080,7 @@ upstream_lines = 2522
 upstream_sha256 = "0bcb5682e95c06afad1e3613201fceee9cf45ff3704a1cd28981c21a46c64ee0"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/mode.rs"]
-routine_map_partial = ["E_norm", "dW_dx", "dW_eps_dx", "dx_max", "dx_min", "dx_rms"]
-notes = "Mass port (#1301), chunk 3. All 62 routines are mapped. Partial: E_norm (the zero-amplitude @:WARN is not printed), dW_dx and dW_eps_dx (the class default model arm, t_dyn = t_kh = 1, is unreachable for evol_model_t only), dzeta_dx (vacuum points abort as upstream does for evol_model_t; zeta and omega_int are full, the real**complex factor x**(2*l_i) and x**(2*l_e+1) is spyres_math::libm_cpow, glibc 2.39 cpow), and dx_min/dx_max/dx_rms (upstream subtracts pt(:n)%x from pt(2:)%x, non-conformable arrays; returns Unported). Wave::new_with_state takes the state (omega, omega_r) and the optional static argument; Wave::new keeps the old call with omega_r = Re(omega)."
+notes = "Mass port (#1301), chunk 3. All 62 routines are mapped. dzeta_dx (vacuum points abort as upstream does for evol_model_t; zeta and omega_int are full, the real**complex factor x**(2*l_i) and x**(2*l_e+1) is spyres_math::libm_cpow, glibc 2.39 cpow). Wave::new_with_state takes the state (omega, omega_r) and the optional static argument; Wave::new keeps the old call with omega_r = Re(omega). P4 port package: E_norm writes the @:WARN text (crate::warn); dW_dx and dW_eps_dx take the evol_model_t arm, the only model type of the port (the class default arm belongs to the analytic models, #170); dx_min/dx_max/dx_rms follow wave_m.o, whose loop runs over the n-1 elements of pt(2:) (dx(i) = x(i+1) - x(i), no out-of-range read) with gfortran's masked MINVAL/MAXVAL/SUM as compiled there."
 [files.routine_map]
 "E" = "crates/spyres-gyre/src/mode.rs::Wave::e+Wave::e_uncached+Wave::e_with_cache"
 "E_g" = "crates/spyres-gyre/src/mode.rs::Wave::e_g"
@@ -1761,8 +1755,7 @@ upstream_lines = 85
 upstream_sha256 = "29de8d7c9a2c5668bed7dadac448ef835e585acac42ef64f94301e1b2e52c5e6"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rot.rs"]
-routine_map_partial = ["rot_${S}$_"]
-notes = "Mass port (#1301), chunk 2: NULL is built; TAR returns Unported because tar_rot_m needs tar_fit_m (HDF5 fit tables)."
+notes = "Mass port (#1301), chunk 2: NULL is built; P4 port package: TAR builds tar_rot_ct from GYRE_DIR/data/tar through crate::hdf5io; RotModel is the context's rot_ct (context_m.fypp:113), with fallible lambda/l_e."
 [files.routine_map]
 "rot_${S}$_" = "crates/spyres-gyre/src/rot.rs::RotModel::new"
 
@@ -1781,12 +1774,11 @@ upstream_lines = 159
 upstream_sha256 = "98e3a4826d8695c775e17e76ed8f16d6caa7833fb4423efe825afb5fcdd0a7cf"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/rot.rs"]
-routine_map_partial = ["l_e_${S}$_", "lambda_${S}$_", "tar_rot_${S}$_"]
-notes = "Mass port (#1301), chunk 4. TarRot reads a TarFit through the H5Read backend trait and evaluates the real lambda and l_e; the complex instantiation returns Unported (complex atan in tar_fit_m). It is not a RotModel variant yet because the HDF5 reader backend is undecided, so the factory still returns Unported for TAR."
+notes = "Mass port (#1301), chunk 4. P4 port package: TarRot::open reads the fit table (hdf5io); lambda_c/l_e_c use tar_fit lambda_c_ (CRMATH complex atan, crmath::atan_c). Oracle rows: benchmarks/fortran_mesa/gyre_tar_oracles/."
 [files.routine_map]
 "l_e_${S}$_" = "crates/spyres-gyre/src/rot.rs::TarRot::l_e_r+TarRot::l_e_c"
 "lambda_${S}$_" = "crates/spyres-gyre/src/rot.rs::TarRot::lambda_r+TarRot::lambda_c"
-"tar_rot_${S}$_" = "crates/spyres-gyre/src/rot.rs::TarRot::new+TarRot::fit_k+TarRot::fit_path"
+"tar_rot_${S}$_" = "crates/spyres-gyre/src/rot.rs::TarRot::open+TarRot::new+TarRot::fit_k+TarRot::fit_path"
 
 [[files]]
 upstream_path = "gyre/gyre/src/sad/sad_bound_m.fypp"
@@ -1843,9 +1835,9 @@ upstream_lines = 320
 upstream_sha256 = "bba33c4870988d1d745db283a45b2a1d3e2b490b46a6ee460f84c5beaa7d864f"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/search.rs"]
-routine_map_partial = ["bracket_search", "bracket_search::eval_discrim_x_", "find_brackets_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Real bracket scan and Brent refinement loop; eval_discrim_x_ and find_brackets_ inlined in bracket_search. report_stat_ stdout logging is unported."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Real bracket scan and Brent refinement loop; eval_discrim_x_ and find_brackets_ inlined in bracket_search. P4 port package: the log output is ported (crate::util: log level set to WARN by gyre_mesa init, report_stat_ WARN/INFO records, DEBUG discriminant rows, INFO timing with SYSTEM_CLOCK milliseconds) with libgfortran's edit-descriptor forms; the select type arms are the two real BVP types of the port (RealBvp), so the ABORT arm cannot be reached."
 [files.routine_map]
+"bracket_search::report_stat_" = "crates/spyres-gyre/src/search.rs::bracket_search"
 "bracket_search" = "crates/spyres-gyre/src/search.rs::bracket_search"
 "bracket_search::eval_discrim_x_" = "crates/spyres-gyre/src/search.rs::bracket_search"
 "find_brackets_" = "crates/spyres-gyre/src/search.rs::bracket_search"
@@ -1900,9 +1892,9 @@ upstream_lines = 352
 upstream_sha256 = "b1221a3e7960f6272008970dfa919f632e0ad48b87d363080486d529229ac7fd"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/prox.rs"]
-routine_map_partial = ["prox_search_1_", "prox_search_2_", "prox_search_2_::eval_discrim_z_"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Complex proximity root search starting from adiabatic roots (deflation + Ridders expansion/narrowing). Under Rule B, prox_search_2_ is partial because its select type (bp) handles NadBvp only (tnad_bvp_t is unported); report_stat_ stdout logging is unported."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Complex proximity root search starting from adiabatic roots (deflation + Ridders expansion/narrowing). P4 port package: report_stat_ log output is ported (crate::util); c_root_solver = 'SECANT' runs root_m::narrow_secant; prox_search takes the nad_bvp_t of the port (gyre_mesa_m only builds nad_bvp_t), so the tnad_bvp_t arm of the select type cannot be reached (tnad is not part of the port, #170)."
 [files.routine_map]
+"prox_search_2_::report_stat_" = "crates/spyres-gyre/src/prox.rs::report_stat"
 "prox_search_1_" = "crates/spyres-gyre/src/prox.rs::prox_search"
 "prox_search_2_" = "crates/spyres-gyre/src/prox.rs::prox_search"
 "prox_search_2_::eval_discrim_z_" = "crates/spyres-gyre/src/prox.rs::prox_search"
@@ -1914,9 +1906,9 @@ upstream_lines = 336
 upstream_sha256 = "f2af5339a914630096d53c64123603b6487e601cd899db176c990083d4043561"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/search.rs"]
-routine_map_partial = ["build_scan"]
-notes = "Mass port (#1301), chunk 7: build_scan_grid_ and check_scan reviewed line by line against scan_m.fypp (LINEAR/INVERSE arithmetic order, n_freq 1 case, SIGN as copysign per scan_m.o check_scan; INFO logging is not ported). build_scan stays partial only for the grid_type FILE arm (build_scan_file_ is listed N/A), which returns Unported."
+notes = "Mass port (#1301), chunk 7: build_scan_grid_ and check_scan reviewed line by line against scan_m.fypp (LINEAR/INVERSE arithmetic order, n_freq 1 case, SIGN as copysign per scan_m.o check_scan). P4 port package: build_scan_file_ reads one list-directed real per record (crate::util::ListReader, blank records skipped, end of file an error), and the INFO log output of build_scan and build_scan_grid_ is ported."
 [files.routine_map]
+"build_scan_file_" = "crates/spyres-gyre/src/search.rs::build_scan_file"
 "build_scan" = "crates/spyres-gyre/src/search.rs::build_scan"
 "build_scan_grid_" = "crates/spyres-gyre/src/search.rs::build_scan_grid"
 "check_scan" = "crates/spyres-gyre/src/search.rs::check_scan"
@@ -1936,8 +1928,7 @@ upstream_lines = 1004
 upstream_sha256 = "1c270859ff713571e9b1734a850c7f240d6cd5661e33e12e9fdaeaad1e8b8ffb"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/tar_eigen_m.rs"]
-routine_map_partial = ["lambda", "lambda_A_bisect_", "lambda_A_lapack_", "lambda_matrix_"]
-notes = "First-pass transcription (#1301); no replay oracle yet. LA_STEVR (LAPACK DSTEVR) is not in the crate, so lambda_A_lapack_ returns Unported where upstream calls it, and lambda, lambda_matrix_ and lambda_A_bisect_ (which takes its estimate from it) are partial. real(RQ) is spyres_math::Quad with a correctly rounded square root (qsqrt) written for it. The IEEE halting-mode save and restore routines are declared N/A."
+notes = "First-pass transcription (#1301); no replay oracle yet. real(RQ) is spyres_math::Quad with a correctly rounded square root (qsqrt) written for it. The IEEE halting-mode save and restore routines are declared N/A. P4 port package: LA_STEVR is crate::lapack::stevr::la_stevr_index (LAPACK95 DSTEVR_F95 and Reference LAPACK 3.12.0 DSTEVR/DSTEBZ/DLAEBZ/DLANST, CRMATH log as in the SDK dstebz.o); gravity-mode eigenvalues checked bit for bit by gyre_tar_oracles."
 [files.routine_map]
 "J_lm_${S}$_" = "crates/spyres-gyre/src/tar_eigen_m.rs::j_lm"
 "Xi_" = "crates/spyres-gyre/src/tar_eigen_m.rs::xi"
@@ -1961,8 +1952,7 @@ upstream_lines = 426
 upstream_sha256 = "eb553e44a757f758d583f7d123cb4dd5c5f2c34bcf6cf02c7c817085ad479355"
 status = "partial"
 spyres_files = ["crates/spyres-gyre/src/tar_fit_m.rs"]
-routine_map_partial = ["lambda_c_", "lambda_r_", "read_", "tar_fit_t_tol_", "tar_fit_t_tol_::f_grav_", "tar_fit_t_tol_::f_ross_", "write_"]
-notes = "First-pass transcription (#1301); no replay oracle yet. lambda_c_ needs complex atan (catan), which is not ported. read_ and write_ go through the H5Read and H5Write traits (no HDF5 backend). Fitting calls tar_eigen_m::lambda, which is partial (LA_STEVR), and gfortran's tan and atan intrinsics route through crate::intrinsics (CRMATH, not glibc; open question to the project lead)."
+notes = "First-pass transcription (#1301); no replay oracle yet. P4 port package: read_ and write_ run on crate::hdf5io::Hdf5Io (tests/gyre/hdf5io_files.rs). P4 port package: lambda_c_ ported with CRMATH complex atan (crmath_c_dp.o operand order); the Rossby ASSERTs keep their NaN behaviour (.NOT. q <= q_0); tar_fit_t_tol_ runs on the ported tar_eigen lambda; tan/atan are CRMATH as in tar_fit_m.o (__crmath_MOD_tan_r_dp_, atan_r_dp_)."
 [files.routine_map]
 "lambda_c_" = "crates/spyres-gyre/src/tar_fit_m.rs::TarFit::lambda_c"
 "lambda_norm_grav_" = "crates/spyres-gyre/src/tar_fit_m.rs::lambda_norm_grav"

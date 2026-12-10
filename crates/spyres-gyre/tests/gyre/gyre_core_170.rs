@@ -400,9 +400,10 @@ fn search_brent_root_scan_and_critical_layer() {
         grid_type: "FILE".into(),
         ..ScanPar::default()
     }];
+    // A FILE scan opens sc_p%file with STATUS='OLD'; an empty name fails.
     assert!(matches!(
         build_scan(&cx, &sc_file, "REAL"),
-        Err(GyreError::Unported { .. })
+        Err(GyreError::Abort(_))
     ));
 }
 
@@ -463,23 +464,23 @@ fn grid_nesting_splitting_and_refinement() {
     let cx =
         Context::new(&ml, &k, &ref_gr, &md_p, &os_p, &rt_p).expect("context");
 
-    let gr_p_thm = GridPar {
-        w_thm: 1.0,
-        ..GridPar::default()
-    };
-    assert!(matches!(
-        refine_grid(&mut ref_gr, &cx, &[5.0], &gr_p_thm, &os_p),
-        Err(GyreError::Unported { .. })
-    ));
-
-    let gr_p_str = GridPar {
-        w_str: 1.0,
-        ..GridPar::default()
-    };
-    assert!(matches!(
-        refine_grid(&mut ref_gr, &cx, &[5.0], &gr_p_str, &os_p),
-        Err(GyreError::Unported { .. })
-    ));
+    // Thermal and structural weights run split_therm_/split_struct_
+    // (grid_refine_m.fypp:427-574); refinement never removes points.
+    let n_0 = ref_gr.n();
+    for gr_p_w in [
+        GridPar {
+            w_thm: 1.0,
+            ..GridPar::default()
+        },
+        GridPar {
+            w_str: 1.0,
+            ..GridPar::default()
+        },
+    ] {
+        let mut g = ref_gr.clone();
+        refine_grid(&mut g, &cx, &[5.0], &gr_p_w, &os_p).expect("refine");
+        assert!(g.n() >= n_0);
+    }
 
     let gr_p = GridPar {
         w_osc: 10.0,
@@ -962,9 +963,10 @@ fn equations_bvp_prox_and_gyre_mesa_end_to_end() {
 
     let mut rt_tar = rt_p.clone();
     rt_tar.coriolis_method = "TAR".into();
+    // TAR opens GYRE_DIR/data/tar/<table> read-only; this GYRE_DIR has none.
     assert!(matches!(
         Context::new(&ml, &k, &gr, &md_p, &os_p, &rt_tar),
-        Err(GyreError::Unported { .. })
+        Err(GyreError::Abort(_))
     ));
 
     // MESA data version 1.20 is ported (`mesa_file_m.fypp:460-509`) and

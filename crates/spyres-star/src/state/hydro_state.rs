@@ -325,6 +325,11 @@ pub struct HydroAuxState {
     pub k_below_const_q: usize,
     /// Constant-mass inner boundary zone index during mass adjustment (`k_const_mass`).
     pub k_const_mass: usize,
+    /// 1-based first cell whose exterior `sum(dq)` reaches
+    /// `|delta_m|/xmstar` (`k_for_test_CpT_absMdot_div_L`,
+    /// `star/private/adjust_mass.f90:213, 343-351`).
+    #[serde(default = "default_k_below_const_q")]
+    pub k_for_test_cpt_abs_mdot_div_l: usize,
     /// Rayleigh-Taylor instability face kinematic diffusivity $\eta_{\mathrm{RTI},k}$ (`eta_RTI`).
     pub eta_rti: Vec<f64>,
     /// Rayleigh-Taylor instability cell kinematic diffusivity $\eta_{\mathrm{mid,RTI},k}$ (`etamid_RTI`).
@@ -728,6 +733,7 @@ impl HydroAuxState {
             have_j_rot: false,
             okay_to_set_mlt_vc: true,
             k_below_const_q: 1,
+            k_for_test_cpt_abs_mdot_div_l: 1,
             k_const_mass: 0,
             eta_rti: vec![0.0; nz],
             etamid_rti: vec![0.0; nz],

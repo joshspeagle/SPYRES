@@ -123,6 +123,49 @@ def test_capture_refuses_cases_that_link_pulse_taps(case: str) -> None:
         moi.plan(_env(MODE="capture", CASES=case), REPO_ROOT)
 
 
+def test_artifacts_timeout_uses_six_times_mesa_wall_up_to_the_job_limit() -> (
+    None
+):
+    walls = moi.mesa_wall_table(REPO_ROOT)
+    cases = "star/timing star/make_co_wd star/20M_z2m2_high_rotation"
+    out = moi.plan(_env(MODE="artifacts", CASES=cases), REPO_ROOT)
+    rows = json.loads(out["matrix"])["include"]
+    assert [f"{r['suite']}/{r['case']}" for r in rows] == cases.split()
+    for row in rows:
+        wall = walls.get((row["suite"], row["case"]))
+        want = 1800 if wall is None else max(1800, int(6.0 * wall))
+        assert row["timeout_sec"] == min(moi.MAX_TIMEOUT_SEC, want)
+        assert row["job_minutes"] <= moi.MAX_JOB_MIN
+    # The slowest cases exceed the gcov cap of 14400 s but stay within the
+    # 19800 s job limit.
+    assert max(r["timeout_sec"] for r in rows) == moi.MAX_TIMEOUT_SEC == 19800
+    assert out["capture_args"] == "[]"
+
+
+def test_artifacts_timeout_rule_and_override() -> None:
+    assert moi.artifacts_timeout(None, None) == 1800
+    assert moi.artifacts_timeout(100.0, None) == 1800
+    assert moi.artifacts_timeout(1000.0, None) == 6000
+    assert moi.artifacts_timeout(10_000.0, None) == moi.MAX_TIMEOUT_SEC
+    assert moi.artifacts_timeout(10_000.0, 60) == 60
+
+
+def test_artifacts_accepts_cases_capture_refuses_and_keeps_rss_cap() -> None:
+    out = moi.plan(
+        _env(
+            MODE="artifacts",
+            CASES="astero/example_astero star/rsp_gyre",
+            MAX_RSS_GB="12",
+            BUILD_RUN_ID="47966371708",
+        ),
+        REPO_ROOT,
+    )
+    rows = json.loads(out["matrix"])["include"]
+    assert [r["max_rss_gb"] for r in rows] == [12.0, 12.0]
+    assert out["build"] == "false"
+    assert out["build_run_id"] == "47966371708"
+
+
 @pytest.mark.parametrize(
     "over",
     [
@@ -146,6 +189,9 @@ def test_capture_refuses_cases_that_link_pulse_taps(case: str) -> None:
         {"MODE": "capture", "FAMILIES": "TDC MLT"},
         {"MODE": "capture", "PROBES": "../probes.toml"},
         {"MODE": "capture", "PROBES": "benchmarks/fortran_mesa/replay/x.toml"},
+        {"MODE": "artifacts", "CASES": ""},
+        {"MODE": "artifacts", "TIMEOUT_SEC": str(moi.MAX_TIMEOUT_SEC + 1)},
+        {"MODE": "artifacts", "MAX_RSS_GB": "16"},
     ],
 )
 def test_plan_rejects_invalid_inputs(over: dict[str, str]) -> None:

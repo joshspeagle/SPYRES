@@ -83,6 +83,8 @@ def test_plan_builds_matrix_and_timeout_with_45_minute_headroom() -> None:
         ]
     }
     assert out["job_minutes"] == "95"
+    assert out["compare_artifacts"] == "false"
+    assert out["artifacts_run_id"] == ""
 
 
 def test_plan_without_timeout_uses_the_per_case_budget() -> None:
@@ -99,6 +101,18 @@ def test_plan_without_timeout_uses_the_per_case_budget() -> None:
     assert out["job_minutes"] == str(max(r["job_minutes"] for r in rows))
 
 
+def test_plan_allows_19800_seconds_within_the_355_minute_job_limit() -> None:
+    assert cri.MAX_TIMEOUT_SEC == 19800
+    out = cri.plan(_env(TIMEOUT_SEC="19800"), REPO_ROOT)
+    row = json.loads(out["matrix"])["include"][0]
+    assert row["timeout_sec"] == 19800
+    # 330 minutes of run plus 25 of headroom fill the 355-minute job.
+    assert row["job_minutes"] == cri.MAX_JOB_MIN == 355
+    out = cri.plan(_env(TIMEOUT_SEC="17100"), REPO_ROOT)
+    row = json.loads(out["matrix"])["include"][0]
+    assert row["job_minutes"] == 285 + cri.HEADROOM_MIN
+
+
 @pytest.mark.parametrize(
     "over",
     [
@@ -106,18 +120,36 @@ def test_plan_without_timeout_uses_the_per_case_budget() -> None:
         {"TIMEOUT_SEC": "0"},
         {"TIMEOUT_SEC": "abc"},
         {"TIMEOUT_SEC": "99999"},
-        {"TIMEOUT_SEC": "17101"},
+        {"TIMEOUT_SEC": "19801"},
         {"MAX_RSS_GB": "nan"},
         {"MAX_RSS_GB": "64"},
         {"WINDOW": "w1"},
         {"MODE": "compare", "WINDOW": "w1;rm"},
         {"RESPECT_INTERVALS": "yes"},
         {"RESPECT_INTERVALS": "true;rm"},
+        {"COMPARE_ARTIFACTS": "yes"},
+        {"COMPARE_ARTIFACTS": "true"},
+        {"COMPARE_ARTIFACTS": "true", "ARTIFACTS_RUN_ID": "12;rm"},
+        {"COMPARE_ARTIFACTS": "true", "ARTIFACTS_RUN_ID": "0"},
+        {"COMPARE_ARTIFACTS": "false", "ARTIFACTS_RUN_ID": "123"},
+        {"ARTIFACTS_RUN_ID": "123"},
+        {"MODE": "trace", "COMPARE_ARTIFACTS": "true", "ARTIFACTS_RUN_ID": "1"},
     ],
 )
 def test_plan_rejects_invalid_inputs(over: dict[str, str]) -> None:
     with pytest.raises(cri.InputError):
         cri.plan(_env(**over), REPO_ROOT)
+
+
+def test_plan_compare_artifacts_passes_the_mesa_artifacts_run() -> None:
+    out = cri.plan(
+        _env(COMPARE_ARTIFACTS="true", ARTIFACTS_RUN_ID="48300000000"),
+        REPO_ROOT,
+    )
+    assert out["compare_artifacts"] == "true"
+    assert out["artifacts_run_id"] == "48300000000"
+    out = cri.plan(_env(COMPARE_ARTIFACTS="false"), REPO_ROOT)
+    assert out["compare_artifacts"] == "false"
 
 
 @pytest.mark.parametrize("mode", ["trace", "harness", "compare"])
