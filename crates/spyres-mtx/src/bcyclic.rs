@@ -71,18 +71,178 @@ fn zero_then_add_block_mm(n: usize, a: &[f64], b: &[f64], c: &mut [f64]) {
     add_block_mm(n, a, b, c);
 }
 
+/// LU-factors the row-major `n x n` block `a` in place with partial pivoting,
+/// transcribing `my_getf2` / `my_getf2_n4` / `my_getf2_n5`
+/// (`mtx/public/mtx_solve_routines.inc:3-135`; the three share one
+/// arithmetic), which `dense_factor` calls on the `star_bcyclic` path
+/// (`star/private/star_bcyclic.f90:613-619`).
+///
+/// Returns upstream's `info`: it is reset to `0` at the top of every column
+/// (`:13`) and set to the column number on an exactly zero pivot, so only a
+/// zero pivot in the last column survives. A zero pivot in an earlier column
+/// skips the scaling and continues with the rank-1 update, as upstream does.
+/// `ipiv` holds 0-based pivot rows.
+fn my_getf2_routines(n: usize, a: &mut [f64], ipiv: &mut [usize]) -> usize {
+    let mut info = 0usize;
+    for j in 0..n {
+        info = 0;
+        // `jp = j - 1 + maxloc(abs(a(j:lda,j)), dim=1)`: the first maximum,
+        // skipping NaN entries, and the first row when all are NaN.
+        let mut jp = j;
+        let mut best: Option<f64> = None;
+        for r in j..n {
+            let v = a[r * n + j].abs();
+            if v.is_nan() {
+                continue;
+            }
+            if best.is_none_or(|b| v > b) {
+                best = Some(v);
+                jp = r;
+            }
+        }
+        ipiv[j] = jp;
+        if a[jp * n + j] != 0.0 {
+            if jp != j {
+                for i in 0..n {
+                    a.swap(j * n + i, jp * n + i);
+                }
+            }
+            if j + 1 < n {
+                let da = 1.0 / a[j * n + j];
+                for i in (j + 1)..n {
+                    a[i * n + j] *= da;
+                }
+            }
+        } else if info == 0 {
+            info = j + 1;
+        }
+        if j + 1 < n {
+            for jj in (j + 1)..n {
+                let ajjj = a[j * n + jj];
+                for i in (j + 1)..n {
+                    a[i * n + jj] -= a[i * n + j] * ajjj;
+                }
+            }
+        }
+    }
+    info
+}
+
+/// Solves with the row-major factors of [`my_getf2_routines`], transcribing
+/// `my_getrs1` / `my_getrs1_n4` / `my_getrs1_n5`
+/// (`mtx/public/mtx_solve_routines.inc:209-310`): the pivot swaps, then
+/// forward and back substitution that skip exactly zero entries of `b`.
+/// Upstream sets `info = 0` and never fails; a zero diagonal divides.
+fn my_getrs1_routines(n: usize, a: &[f64], ipiv: &[usize], b: &mut [f64]) {
+    for (i, &ip) in ipiv.iter().enumerate().take(n) {
+        b.swap(i, ip);
+    }
+    for k in 0..n {
+        if b[k] != 0.0 {
+            for i in (k + 1)..n {
+                b[i] -= b[k] * a[i * n + k];
+            }
+        }
+    }
+    for k in (0..n).rev() {
+        if b[k] != 0.0 {
+            b[k] /= a[k * n + k];
+            for i in 0..k {
+                b[i] -= b[k] * a[i * n + k];
+            }
+        }
+    }
+}
+
+/// `dense_solve` without `DGESVX` (`star/private/star_bcyclic.f90:849-855`):
+/// [`my_getrs1_routines`] on each column of the row-major block `x`.
+fn solve_routines_cols(n: usize, a: &[f64], ipiv: &[usize], x: &mut [f64]) {
+    let mut col = vec![0.0_f64; n];
+    for c in 0..n {
+        for (r, v) in col.iter_mut().enumerate() {
+            *v = x[r * n + c];
+        }
+        my_getrs1_routines(n, a, ipiv, &mut col);
+        for (r, v) in col.iter().enumerate() {
+            x[r * n + c] = *v;
+        }
+    }
+}
+
+/// Factors diagonal block `row_idx`. With `solve_routines` this is
+/// `dense_factor` without `DGESVX` (`star/private/star_bcyclic.f90:613-619`):
+/// a nonzero `info` becomes `ierr` of `bcyclic_factor`, reported as
+/// [`MtxError::SingularMatrix`]`(info - 1)` so the caller can print upstream's
+/// `ierr`. Otherwise [`dgetrf`] runs (`#1453`).
+fn factor_block(
+    n: usize,
+    solve_routines: bool,
+    a: &mut [f64],
+    ipiv: &mut [usize],
+    row_idx: usize,
+) -> Result<(), MtxError> {
+    if solve_routines {
+        let info = my_getf2_routines(n, a, ipiv);
+        if info != 0 {
+            return Err(MtxError::SingularMatrix(info - 1));
+        }
+        return Ok(());
+    }
+    dgetrf(n, a, ipiv).map_err(|e| match e {
+        MtxError::SingularMatrix(_) => MtxError::SingularMatrix(row_idx),
+        other => other,
+    })
+}
+
+/// Solves with diagonal block factors: [`my_getrs1_routines`] with
+/// `solve_routines` (`dense_solve1`, `star/private/star_bcyclic.f90:893-899`),
+/// otherwise [`dgetrs`].
+fn solve_block(
+    n: usize,
+    solve_routines: bool,
+    a: &[f64],
+    ipiv: &[usize],
+    b: &mut [f64],
+) -> Result<(), MtxError> {
+    if solve_routines {
+        my_getrs1_routines(n, a, ipiv, b);
+        return Ok(());
+    }
+    dgetrs(n, a, ipiv, b)
+}
+
 /// Normalizes an eliminated matrix row $j = (2m + 1)p$ in place matching
 /// `cycle_onestep` (`mtx/private/bcyclic.f90:349-410`): factors $D_j$ and
 /// stores $\hat{L}_j = -D_j^{-1} L_j$ and $\hat{U}_j = -D_j^{-1} U_j$.
+#[allow(clippy::too_many_arguments)]
 fn normalize_odd_matrix(
     nvar: usize,
     row_idx: usize,
     has_right: bool,
+    solve_routines: bool,
     l_j: &mut [f64],
     d_j: &mut [f64],
     u_j: &mut [f64],
     ipiv: &mut [usize],
 ) -> Result<(), MtxError> {
+    if solve_routines {
+        // `cycle_onestep` loops 2 and 3 (`star/private/star_bcyclic.f90:262-355`):
+        // `dense_factor` then `dense_solve` of `lmat` and `umat`, each negated.
+        factor_block(nvar, true, d_j, ipiv, row_idx)?;
+        solve_routines_cols(nvar, d_j, ipiv, l_j);
+        for val in l_j.iter_mut() {
+            *val = -*val;
+        }
+        if has_right {
+            solve_routines_cols(nvar, d_j, ipiv, u_j);
+            for val in u_j.iter_mut() {
+                *val = -*val;
+            }
+        } else {
+            u_j.fill(0.0);
+        }
+        return Ok(());
+    }
     dgetrf(nvar, d_j, ipiv).map_err(|e| match e {
         MtxError::SingularMatrix(_) => MtxError::SingularMatrix(row_idx),
         other => other,
@@ -335,7 +495,7 @@ fn normalize_odd_row(
     b_j: &mut [f64],
     ipiv: &mut [usize],
 ) -> Result<(), MtxError> {
-    normalize_odd_matrix(nvar, row_idx, has_right, l_j, d_j, u_j, ipiv)?;
+    normalize_odd_matrix(nvar, row_idx, has_right, false, l_j, d_j, u_j, ipiv)?;
     dgetrs(nvar, d_j, ipiv, b_j)
 }
 
@@ -502,6 +662,11 @@ pub struct BcyclicDgesvxOptions {
     /// Track the minimum reciprocal condition number `rcond` across factored
     /// blocks (`report_min_rcond_from_DGESXV`).
     pub report_min_rcond: bool,
+    /// Factor and solve the diagonal blocks with `my_getf2` / `my_getrs1` of
+    /// `mtx/public/mtx_solve_routines.inc`, as `star/private/star_bcyclic.f90`
+    /// does when `use_dgesvx` is off (`dense_factor`, `dense_solve`,
+    /// `dense_solve1`). Off keeps [`dgetrf`] / [`dgetrs`] (`#1453`).
+    pub solve_routines: bool,
 }
 
 /// Conditioning summary recorded when `DGESVX` runs with `report_min_rcond`
@@ -542,6 +707,7 @@ pub struct BcyclicFactorization {
     level_even_l: Vec<Vec<f64>>,
     level_even_u: Vec<Vec<f64>>,
     dgesvx_meta: Option<DgesvxFactorMeta>,
+    solve_routines: bool,
 }
 
 impl BcyclicFactorization {
@@ -725,6 +891,7 @@ pub fn bcyclic_factor_with_options(
                         nvar,
                         j,
                         j + stride < nz,
+                        options.solve_routines,
                         &mut l_c[b_off..b_off + blk_sz],
                         &mut d_c[b_off..b_off + blk_sz],
                         &mut u_c[b_off..b_off + blk_sz],
@@ -738,6 +905,7 @@ pub fn bcyclic_factor_with_options(
                     nvar,
                     j,
                     j + stride < nz,
+                    options.solve_routines,
                     &mut l_work[blk_range(j, blk_sz)],
                     &mut d_work[blk_range(j, blk_sz)],
                     &mut u_work[blk_range(j, blk_sz)],
@@ -810,11 +978,13 @@ pub fn bcyclic_factor_with_options(
             rconds[0] = pair;
         }
     } else {
-        dgetrf(nvar, &mut d_work[0..blk_sz], &mut ipiv_work[0..nvar]).map_err(
-            |e| match e {
-                MtxError::SingularMatrix(_) => MtxError::SingularMatrix(0),
-                other => other,
-            },
+        // Row 1 (`star/private/star_bcyclic.f90:153-169`).
+        factor_block(
+            nvar,
+            options.solve_routines,
+            &mut d_work[0..blk_sz],
+            &mut ipiv_work[0..nvar],
+            0,
         )?;
     }
 
@@ -861,6 +1031,7 @@ pub fn bcyclic_factor_with_options(
         level_even_l,
         level_even_u,
         dgesvx_meta,
+        solve_routines: options.solve_routines,
     })
 }
 
@@ -919,8 +1090,9 @@ pub fn bcyclic_solve(
                     if j >= nz {
                         return Ok(());
                     }
-                    dgetrs(
+                    solve_block(
                         nvar,
+                        factor.solve_routines,
                         &factor.d_work[blk_range(j, blk_sz)],
                         &factor.ipiv_work[vec_range(j, nvar)],
                         &mut b_c[v_off..v_off + nvar],
@@ -930,8 +1102,9 @@ pub fn bcyclic_solve(
         } else {
             for m in 0..n_odd {
                 let j = (2 * m + 1) * stride;
-                dgetrs(
+                solve_block(
                     nvar,
+                    factor.solve_routines,
                     &factor.d_work[blk_range(j, blk_sz)],
                     &factor.ipiv_work[vec_range(j, nvar)],
                     &mut rhs[vec_range(j, nvar)],
@@ -998,8 +1171,9 @@ pub fn bcyclic_solve(
             &mut rhs[0..nvar],
         )?;
     } else {
-        dgetrs(
+        solve_block(
             nvar,
+            factor.solve_routines,
             &factor.d_work[0..blk_sz],
             &factor.ipiv_work[0..nvar],
             &mut rhs[0..nvar],
