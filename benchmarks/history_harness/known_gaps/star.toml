@@ -21,39 +21,12 @@ reason = "Rust eval_face_dm_bar at k = nz - 1 uses 0.5*(dm[k-1] + dm[k]) (MESA 2
 
 [[test_gaps]]
 kind = "python_xfail"
-file = "tests/physics/test_star_wave4_2.py"
-test_name = "test_solve_henyey_damped_newton_converges_for_all_modes"
-issue = "#154"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "With the upstream pre-MS builder (pre_ms_model.f90) the forced 10-yr step on the unrelaxed 1 Msun model (d_log10_P = 0.05) converges in 19 iterations against this test's own bound of 10; upstream relaxes a new pre-MS model first (init.f90:1077-1109, #402) and never runs this setup."
-
-[[test_gaps]]
-kind = "python_xfail"
-file = "tests/physics/test_star_wave4_3.py"
-test_name = "test_step_struct_burn_mix_coupled_and_op_split"
-issue = "#154"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "SPYRES's pre-MS model differs from upstream build_pre_ms_model (measured on the 7 Msun custom_colors model: initial residual norm 2.95e-5 against MESA 26.4.1's 1.89e-5 at the upstream first-step dt, star/private/init.f90:1007). This test forces a 10-yr coupled step on a 4 Msun pre-MS model, which with upstream's do_block_multiply_xa (#358) ends in a singular block-tridiagonal matrix at the second Newton iteration; it converged only with the previous, non-upstream product. This 4 Msun setup has not been run in MESA."
-
-[[test_gaps]]
-kind = "python_xfail"
 file = "tests/physics/test_star_wave4_4.py"
 test_name = "test_adaptive_remeshing_and_mesh_gval_jax_consistency"
 issue = "#295"
 role = "physics_gap"
 expect_fail_when_run = true
 reason = "The Rust pre-MS model is now upstream's build_pre_ms_model (#154); at its 4 Msun inputs the frozen JAX eval_mesh_gval_jax (max/abs, not smooth) fails check_grads: JVP 322.85 against numerical 227.43 at rtol=1e-5."
-
-[[test_gaps]]
-kind = "python_xfail"
-file = "tests/physics/test_star_wave4_4.py"
-test_name = "test_varcontrol_and_h211_timestep_filter_rust_vs_jax"
-issue = "#154"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "SPYRES's pre-MS model differs from upstream build_pre_ms_model (measured on the 7 Msun custom_colors model: initial residual norm 2.95e-5 against MESA 26.4.1's 1.89e-5 at the upstream first-step dt, star/private/init.f90:1007). This test forces a 10-yr coupled step on a 4 Msun pre-MS model, which with upstream's do_block_multiply_xa (#358) ends in a singular block-tridiagonal matrix at the second Newton iteration; it converged only with the previous, non-upstream product. This 4 Msun setup has not been run in MESA."
 
 [[test_gaps]]
 kind = "python_xfail"
