@@ -14,14 +14,14 @@
 
 use std::path::Path;
 
-use spyres_const::{AVO, BOLTZ_SIGMA, CLIGHT, KERG, M_SUN, PI, PI4};
+use spyres_const::{AVO, BOLTZ_SIGMA, CLIGHT, KERG, M_SUN, PI, PI4, SECYER};
 
 use crate::controls::StarError;
 use crate::init::load_model::{finish_load_model, prepare_new_model_for_relax};
 use crate::init::relax_comp::CompositionProfile;
 use crate::init::relax_entropy::{do_relax_entropy, RelaxEntropyTarget};
 use crate::init::relax_mass_comp::do_relax_composition;
-use crate::init::zams::{load_zams_model_from_catalog, ZamsCatalog};
+use crate::init::zams::{load_zams_model_from_catalog_in_range, ZamsCatalog};
 use crate::inlist::runner::StarExtras;
 use crate::mesh::remap::do_prune_mesh_surface;
 use crate::micro::micro::change_model_network_with_adjust;
@@ -204,10 +204,8 @@ fn saved_entropy_profile(model: &StarModel, kr: usize) -> Vec<f64> {
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when `k_remove` is outside `1..=nz`
-/// (upstream would index outside the arrays), when `initial_mass` of the
-/// cut lies outside the ZAMS catalog (`get_zams_model` would run
-/// `do_relax_mass`, `#154`), and the errors of the net change and the
-/// relaxes.
+/// (upstream would index outside the arrays), and the errors of the ZAMS
+/// load, the net change and the relaxes.
 pub fn do_relax_to_star_cut(
     model: &mut StarModel,
     k_remove: usize,
@@ -311,16 +309,16 @@ pub fn do_relax_to_star_cut(
     controls.initial_mass = model.m[kr] / M_SUN;
     let mut job = model.job.clone();
     job.net_name = String::from(ZAMS_NET);
-    let mut new =
-        load_zams_model_from_catalog(ZamsCatalog::builtin(), controls, job)?;
-    if new.controls.initial_mass != model.m[kr] / M_SUN {
-        return Err(StarError::InvalidInput(format!(
-            "do_relax_to_star_cut: the cut mass {} Msun is outside the ZAMS \
-             catalog, where get_zams_model relaxes the mass with \
-             do_relax_mass (star/private/init_model.f90:119-126, #154)",
-            model.m[kr] / M_SUN
-        )));
-    }
+    // `load_zams_model` runs `get_zams_model` (`remove_shells.f90:1166,
+    // 1306`; `init.f90:818-824, 1009-1013`). A cut mass outside the catalog
+    // is loaded at the edge mass and relaxed to the cut mass below
+    // (`init_model.f90:118-127`).
+    let cut_mass = model.m[kr] / M_SUN;
+    let (mut new, in_range) = load_zams_model_from_catalog_in_range(
+        ZamsCatalog::builtin(),
+        controls,
+        job,
+    )?;
 
     // State that upstream keeps in `s` across `load_zams_model`.
     // `other_star_info` is nullified only when the star is created
@@ -375,17 +373,6 @@ pub fn do_relax_to_star_cut(
         model.aux.step_hist.model_number_for_last_retry;
     new.aux.num_hydro_merges = model.aux.num_hydro_merges;
     new.aux.num_hydro_splits = model.aux.num_hydro_splits;
-    // `dt_next` stays unless it is not positive, and `model_builder` then
-    // limits it by `max_years_for_timestep` (`init.f90:1018-1022, 1068-1069`).
-    if model.dt_next > 0.0 {
-        new.dt_next = model.dt_next;
-    }
-    new.dt = 0.0;
-    if new.controls.max_years_for_timestep > 0.0 {
-        new.dt_next = new
-            .dt_next
-            .min(spyres_const::SECYER * new.controls.max_years_for_timestep);
-    }
     // `s% model_number = 0` and `s% time = 0` for the relaxes
     // (`remove_shells.f90:1203-1205`); `load_zams_model` leaves the
     // existing `need_to_set_history_names_etc` / `need_to_update_history_now`
@@ -395,6 +382,35 @@ pub fn do_relax_to_star_cut(
     new.aux.step_hist.need_to_update_history_now = need_to_update_history_now;
     new.model_number = 0;
     new.time_sec = 0.0;
+    new.dt = 0.0;
+    if in_range {
+        // `dt_next` stays unless it is not positive
+        // (`init.f90:1014-1016`).
+        if model.dt_next > 0.0 {
+            new.dt_next = model.dt_next;
+        }
+    } else {
+        // `get_zams_model` relaxes the edge-mass model to the cut mass
+        // inside `load_zams_model`, before the net change below
+        // (`init_model.f90:118-127`).
+        crate::init::zams::relax_out_of_range_zams_mass(
+            &mut new, cut_mass, extras,
+        )?;
+        if new.dt_next <= 0.0 {
+            // `init.f90:1014-1016`.
+            new.dt_next =
+                crate::init::zams::yrs_for_init_timestep(cut_mass) * SECYER;
+        }
+    }
+    // `model_builder` limits `dt_next` by `max_years_for_timestep`
+    // (`init.f90:1052-1053`; operand order of `init.o` `model_builder+0x395`,
+    // #1301).
+    if new.controls.max_years_for_timestep > 0.0 {
+        new.dt_next = spyres_math::f_min_mesa(
+            SECYER * new.controls.max_years_for_timestep,
+            new.dt_next,
+        );
+    }
     *model = new;
 
     // `change_net(id, .true., net_name)` (`remove_shells.f90:1309-1311`).

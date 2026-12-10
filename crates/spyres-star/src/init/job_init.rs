@@ -428,14 +428,9 @@ fn init_or_update_model_impl_inner(
             // `initial_mass` lay outside the file: the model was taken at
             // the edge mass and is relaxed to the requested one
             // (`star/private/init_model.f90:118-127`).
-            m.dt_next = 1.0e2 * SECYER;
-            crate::init::relax_mass_comp::do_relax_mass(
-                &mut m, init_mass, -3.5, extras,
+            crate::init::zams::relax_out_of_range_zams_mass(
+                &mut m, init_mass, extras,
             )?;
-            m.controls.initial_mass = init_mass;
-            // `init_model.o` `get_zams_model+0x3079`:
-            // `minsd 0x10(%rax)[dt_next], %xmm0[1d2*secyer]`.
-            m.dt_next = spyres_math::f_min_mesa(1.0e2 * SECYER, m.dt_next);
             // `model_builder` caps the result at `max_years_for_timestep`
             // (`star/private/init.f90:1052-1053`, `init.o:0x8f0`).
             if m.controls.max_years_for_timestep > 0.0 {

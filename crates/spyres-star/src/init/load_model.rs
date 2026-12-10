@@ -106,7 +106,9 @@ fn finish_load_model_brunt_and_report(
 /// read from a `.mod` file (`restart = .false.`).
 ///
 /// Mesh quantities (`set_qs`, `set_m_and_dm`, `set_m_grav_and_grav`,
-/// `set_dm_bar`) come from `sync_mesh_and_pack`, and the scratch/aux vectors
+/// `set_dm_bar`, the last inside `set_m_and_dm`; `dm_bar` depends only on
+/// `dm`, which `set_m_grav_and_grav` leaves alone) come from
+/// `sync_mesh_and_pack`, and the scratch/aux vectors
 /// at `read_model.f90:88, 98, 133-147, 157-159` are reset explicitly before
 /// `set_vars` so both fresh loads and `do_remove_center` start cleanly.
 ///
@@ -153,6 +155,10 @@ pub(crate) fn finish_load_model(
     model.d_mix.fill(0.0);
     model.aux.mixing.adjust_mlt_gradt_fraction.fill(-1.0);
     model.eps_mdot.fill(0.0);
+    // `s% dvc_dt_TDC(1:nz) = 0` (`read_model.f90:136`).
+    let nz = model.nz;
+    let n = nz.min(model.aux.mixing.dvc_dt_tdc.len());
+    model.aux.mixing.dvc_dt_tdc[..n].fill(0.0);
     model.eps_grav_ad.fill(
         <crate::state::star_ad::StarAdOrder1 as crate::state::star_ad::StarAdExt>::ZERO,
     );
@@ -167,6 +173,15 @@ pub(crate) fn finish_load_model(
         model.aux.p_face_ad.fill(
             <crate::state::star_ad::StarAdOrder1 as crate::state::star_ad::StarAdExt>::ZERO,
         );
+    }
+    // `s% flux_limit_R(1:nz) = 0`, `s% flux_limit_lambda(1:nz) = 0`
+    // (`read_model.f90:146-147`).
+    for v in [
+        &mut model.aux.flux_limit_r,
+        &mut model.aux.flux_limit_lambda,
+    ] {
+        let n = nz.min(v.len());
+        v[..n].fill(0.0);
     }
     if !model.aux.have_mlt_vc {
         model.aux.okay_to_set_mlt_vc = true;

@@ -788,6 +788,32 @@ pub(crate) fn load_zams_model_from_catalog_in_range(
     Ok((model, in_range))
 }
 
+/// Relaxes a ZAMS model taken at the catalog's edge mass to `init_mass`,
+/// as `get_zams_model` does when `get1_zams_model` reports `in_range =
+/// .false.` (`star/private/init_model.f90:118-127`).
+///
+/// `dt_next` starts at `1d2*secyer`, `do_relax_mass` runs with
+/// `lg_max_abs_mdot = -3.5` (`:78`), `initial_mass` is set back to
+/// `init_mass`, and `dt_next` is limited to `1d2*secyer` again.
+///
+/// # Errors
+/// The errors of `do_relax_mass`.
+pub(crate) fn relax_out_of_range_zams_mass(
+    model: &mut StarModel,
+    init_mass: f64,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(), StarError> {
+    model.dt_next = 1.0e2 * SECYER;
+    crate::init::relax_mass_comp::do_relax_mass(
+        model, init_mass, -3.5, extras,
+    )?;
+    model.controls.initial_mass = init_mass;
+    // `init_model.o` `get_zams_model+0x3079`:
+    // `minsd 0x10(%rax)[dt_next], %xmm0[1d2*secyer]`.
+    model.dt_next = spyres_math::f_min_mesa(1.0e2 * SECYER, model.dt_next);
+    Ok(())
+}
+
 /// Loads a ZAMS [`StarModel`] from the built-in `zams_z2m2_y28` catalog.
 ///
 /// # Errors
