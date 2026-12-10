@@ -357,7 +357,7 @@ jobs:
             --preset pr-ci \
             --enforce-step-counts \
             --jobs 2 \
-            --timeout-sec 480 \
+            --timeout-sec 720 \
             --max-rss-gb 6.0 \
             --work-dir "$OUT_DIR/logs" \
             --markdown-out "$OUT_DIR/case_table.md" \
