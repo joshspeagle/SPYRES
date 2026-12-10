@@ -11,8 +11,8 @@
 //! # Safeguards & Error Handling
 //!
 //! - [`look_for_brackets`] is `do_look_for_brackets` as upstream writes it:
-//!   no bounds and no finiteness tests, with an explicit error where
-//!   upstream's integer `2**i` overflows (#669).
+//!   no bounds and no finiteness tests, with the default-integer `2**i` of
+//!   the reference object (see `gfortran_pow2_i32`, #669).
 //! - [`safe_root_with_brackets`] delegates to
 //!   [`crate::brent::eval_brent_safe_zero`], which has no iteration cap
 //!   (`mod_root.f90:27-45`, #667).
@@ -25,6 +25,23 @@ use spyres_autodiff::{f_max_mesa, DualOrder1};
 /// Bracket pair `((x1, x3), (y1, y3))` returned by [`look_for_brackets`].
 pub type BracketPair = ((f64, f64), (f64, f64));
 
+/// The default-integer `2**i` (`i >= 1`) as gfortran compiles it in the
+/// MESA 26.4.1 reference objects, converted to `real(dp)` for `(2**i)*dx`.
+///
+/// `__mod_root_MOD_do_look_for_brackets` (`libnum.a` `mod_root.o`,
+/// `+0x1cb..+0x29a`) and `__mod_solout_root_MOD_do_solout_brackets`
+/// (`mod_solout_root.o`, `+0x245..+0x33e`) compute `2**i` for `i <= 31` as a
+/// 32-bit `shl` of `1` followed by `cvtsi2sd`, so `i = 31` gives
+/// `-2147483648`, and for `i > 31` multiply `dx` by `0.0` (#669). Upstream's
+/// integer overflow is reproduced from the object rather than rejected.
+pub(crate) fn gfortran_pow2_i32(i: usize) -> f64 {
+    match u32::try_from(i) {
+        // Bit 31 of the 32-bit `shl` wraps to `i32::MIN`.
+        Ok(shift) if shift <= 31 => f64::from(1_i32.wrapping_shl(shift)),
+        _ => 0.0,
+    }
+}
+
 /// `do_look_for_brackets` as upstream writes it
 /// (`num/private/mod_root.f90:168-256`): starting from `x1 = x3 = x`, widen
 /// by `jump = 2**i*dx` for `i = 1..imax`, moving both ends at `i = 1` and
@@ -36,9 +53,9 @@ pub type BracketPair = ((f64, f64), (f64, f64));
 ///
 /// Propagates an error from `func` (upstream returns on `ierr /= 0`), and
 /// returns [`NumError::BracketingFailed`] after `imax` tries
-/// (`ierr = -1`). Upstream evaluates `2**i` in default 32-bit integer, which
-/// overflows at `i = 31` (#669); there is no defined jump to reproduce, so
-/// reaching `i = 31` is an explicit error (`#169`).
+/// (`ierr = -1`). Upstream evaluates `2**i` in default 32-bit integer;
+/// the jump for `i >= 31` follows the reference object through
+/// `gfortran_pow2_i32` (#669).
 pub fn look_for_brackets<F>(
     x: f64,
     dx: f64,
@@ -53,15 +70,8 @@ where
     let mut x1 = x;
     let mut x3 = x;
     for i in 1..=imax {
-        // `jump = (2**i)*dx` (`mod_root.f90:199`): `2**i` overflows the
-        // default integer for `i >= 31` (#669, `#169`).
-        if i >= 31 {
-            return Err(NumError::ConvergenceFailed(
-                "look_for_brackets reached i = 31, where upstream's integer \
-                 2**i overflows (num/private/mod_root.f90:199, #669)",
-            ));
-        }
-        let jump = f64::from(1_u32 << i) * dx;
+        // `jump = (2**i)*dx` (`num/private/mod_root.f90:199`).
+        let jump = gfortran_pow2_i32(i) * dx;
         let (move_x1, move_x3);
         if i == 1 {
             x1 -= jump;

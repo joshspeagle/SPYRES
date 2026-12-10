@@ -8,11 +8,7 @@ upstream_lines = 1071
 upstream_sha256 = "0b2eab361494f3bd7901d410364f8a49d794d72b2e4807c2fbd767f289b7c6e8"
 status = "partial"
 spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-astero/src/pulse/adipls_support_unwired.rs", "crates/spyres-adipls/src/controls.rs", "crates/spyres-adipls/src/model.rs"]
-routine_map_partial = [
-  "run_adipls",
-  "store_model_for_adipls",
-]
-notes = "Mass-port Wave 1 M6 PR-b3: 14 full (6 promoted + 8 prior), 2 partial (srdist runtime do_redistribute_mesh unported), 0 N/A, 0 unmapped."
+notes = "Mass-port Wave 1 M6 PR-b3: 14 full (6 promoted + 8 prior), 0 N/A, 0 unmapped. Port completion pass: `store_model_for_adipls::redist_amdl` (`adipls_support.f90:302-324`) runs `srdist` on the stored model (`AsteroAdipls::redist_amdl`), so `run_adipls` and `store_model_for_adipls` no longer reject `do_redistribute_mesh`; only rows 1-5 of the redistributed `aa` are defined (row 6 comes from the unset row 6, #479)."
 [files.routine_map]
 "adipls_mode_info" = "crates/spyres-astero/src/pulse/adipls_support.rs::AdiplsModeSaveSigoutHandler::on_sigout+adipls_mode_info"
 "check_arg_data" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::check_arg_data"
@@ -28,7 +24,7 @@ notes = "Mass-port Wave 1 M6 PR-b3: 14 full (6 promoted + 8 prior), 2 partial (s
 "set_adipls_controls" = "crates/spyres-adipls/src/controls.rs::set_adipls_controls"
 "show_adipls_results" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::show_adipls_results"
 "store_amdl" = "crates/spyres-adipls/src/model.rs::store_amdl"
-"store_model_for_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::store_model_with_caller_flags"
+"store_model_for_adipls" = "crates/spyres-astero/src/pulse/adipls_support.rs::AsteroAdipls::store_model_with_caller_flags+AsteroAdipls::redist_amdl"
 "store_model_for_adipls::redist_amdl" = "crates/spyres-astero/src/pulse/adipls_support_unwired.rs::redist_amdl"
 
 [[files]]

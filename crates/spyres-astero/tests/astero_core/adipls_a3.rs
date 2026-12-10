@@ -23,7 +23,9 @@ use spyres_star::{
     InlistLoadOptions, StarControls, StarError, StarJobControls, StarModel,
 };
 
-use spyres_astero::eval::sample::eval_model_astero_sample;
+use spyres_astero::eval::sample::{
+    eval_model_astero_sample, eval_model_astero_sample_with_output_root,
+};
 use spyres_astero::inlist::controls::{AsteroParamSet, AsteroSearchControls};
 use spyres_astero::inlist::parser::parse_astero_search_controls_with_options;
 use spyres_astero::pulse::adipls_support::AsteroAdipls;
@@ -298,14 +300,14 @@ fn test_adipls_get_one_el_info_reuses_store_and_sorts_modes() {
         .expect("do_adipls_get_one_el_info with atm");
     assert!(modes_l0_atm.len() >= 10);
 
-    // Direct call with do_redistribute_mesh = true must fail even on reuse.
-    assert!(matches!(
-        driver.do_adipls_get_one_el_info(
+    // With `store_for_adipls = false` no model is stored, so
+    // `do_redistribute_mesh` has no effect (`adipls_support.f90:383-388`).
+    driver
+        .do_adipls_get_one_el_info(
             &model, 0, 1000.0, 3500.0, 120, r_cm, g_cgs, m_g, 135.0, false,
             true, false, 0, 1.0,
-        ),
-        Err(StarError::InvalidInput(_))
-    ));
+        )
+        .expect("reuse of the stored model ignores do_redistribute_mesh");
 
     // `get_one_el_info` honors `default_do_redistribute_mesh`
     // (`astero_support.f90:134`).
@@ -315,15 +317,36 @@ fn test_adipls_get_one_el_info_reuses_store_and_sorts_modes() {
     let mut driver_redist =
         AsteroAdipls::init_with_redistribute(&dir.path, &ctrl_redist, true)
             .expect("init with redistrb");
-    let err_get_redist = driver_redist
+    // `redist_amdl` allocates `x_new(nn_new)`, `aa_new(iaa, nn_new)` with
+    // `nn_new = nn_redist = 2001` (`astero/private/adipls_support.f90:
+    // 310-312`), but `srdist` writes `xn(n)`, `an(1,n)` for every point
+    // `n <= nh` of the stored model (`adipls/adipack.c/adiajobs/sr/
+    // srdist.c.d.f:839, 911`), here more than 2001: outside the
+    // allocation, which is undefined and an explicit error (#169).
+    let err_oob = driver_redist
         .get_one_el_info(&model, 0, 1000.0, 3500.0, 120, 135.0, true)
-        .expect_err(
-            "get_one_el_info with do_redistribute_mesh = true must fail",
-        );
-    assert!(matches!(
-        err_get_redist,
-        StarError::InvalidInput(ref msg) if msg.contains("do_redistribute_mesh")
-    ));
+        .expect_err("srdist writes past x_new when nh > nn_redist");
+    assert!(
+        matches!(err_oob, StarError::InvalidInput(ref msg) if msg.contains("#169")),
+        "{err_oob:?}"
+    );
+
+    // With `nn_redist` at least the stored model's point count, the stored
+    // model is redistributed by `srdist` (`redist_amdl`,
+    // `adipls_support.f90:302-324`) before ADIPLS runs on it.
+    dir.write_file(
+        "redistrb.c.pruned.in",
+        &REDISTRB_PRUNED_IN.replacen("2001,", "8001,", 1),
+    );
+    let mut driver_redist =
+        AsteroAdipls::init_with_redistribute(&dir.path, &ctrl_redist, true)
+            .expect("init with redistrb, nn = 8001");
+    let modes_redist = driver_redist
+        .get_one_el_info(&model, 0, 1000.0, 3500.0, 120, 135.0, true)
+        .expect("get_one_el_info on the redistributed mesh");
+    assert_ne!(modes_redist.len(), 0);
+    let stored = driver_redist.stored_model().expect("stored model");
+    assert!(stored.x.windows(2).all(|w| w[1] > w[0]));
 }
 
 #[test]
@@ -471,7 +494,10 @@ fn verify_surface_effects_captures(root: &Path) {
 
     let cap_modes =
         load_captured_modes_by_call(&case_dir.join("a0tap/modes.tsv"));
+    // The capture tree is an input: ADIPLS and the sample write elsewhere.
+    let out = TempCaseDir::new("captures_surface_effects_out");
     let mut driver = AsteroAdipls::init(&case_dir, &ctrl).expect("init");
+    driver.set_output_root(&out.path, &ctrl.astero_results_directory);
     for (l, call_id) in [(0usize, 1usize), (1, 2), (2, 3), (3, 4)] {
         let f_min =
             *ctrl.freq_target[l].first().unwrap() * ctrl.nu_lower_factor;
@@ -515,7 +541,7 @@ fn verify_surface_effects_captures(root: &Path) {
     } else {
         model.controls.initial_y
     };
-    let sample = eval_model_astero_sample(
+    let sample = eval_model_astero_sample_with_output_root(
         &model,
         &ctrl,
         &[0.0; 10],
@@ -531,6 +557,7 @@ fn verify_surface_effects_captures(root: &Path) {
         },
         1,
         &case_dir,
+        &out.path,
     )
     .expect("surface_effects eval_model_astero_sample");
     assert!(sample.chi2.is_finite());
@@ -553,6 +580,8 @@ fn verify_astero_adipls_captures(root: &Path) {
     let mut driver =
         AsteroAdipls::init_with_redistribute(&case_dir, &ctrl, true)
             .expect("astero_adipls init_with_redistribute");
+    let out = TempCaseDir::new("captures_astero_adipls_out");
+    driver.set_output_root(&out.path, &ctrl.astero_results_directory);
     assert!(driver.redistrb_input().is_some());
 
     let r_cm = RSUN * eval_photosphere_info(&model).r_rsun;

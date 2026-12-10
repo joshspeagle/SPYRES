@@ -34,20 +34,40 @@ impl PyAsteroAdipls {
     /// Reads the case's `&astero_search_controls` and initializes ADIPLS from
     /// `adipls.c.pruned.in`, also parsing `redistrb.c.pruned.in` when
     /// `do_redistribute_mesh` is `.true.` (`astero/private/astero_run_support.f90:117-124`).
+    ///
+    /// ADIPLS writes its unit files (`adipls.c.d.f:1506-1522`) and the
+    /// per-model outputs into `case_dir`, the working directory of the
+    /// upstream run, unless `output_root` names another directory (created
+    /// when missing); pass it whenever `case_dir` is a shared input tree.
     #[new]
-    fn new(case_dir: &str) -> PyResult<Self> {
+    #[pyo3(signature = (case_dir, output_root = None))]
+    fn new(case_dir: &str, output_root: Option<&str>) -> PyResult<Self> {
         let dir = Path::new(case_dir);
         let ctrl = parse_astero_search_controls(dir)
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
         // One `_rust.AsteroAdipls` is one astero run (one upstream process),
         // so the `save`d ADIPLS state starts fresh.
         AsteroAdipls::begin_run(dir);
-        let inner = AsteroAdipls::init_with_redistribute(
+        let mut inner = AsteroAdipls::init_with_redistribute(
             dir,
             &ctrl,
             ctrl.do_redistribute_mesh,
         )
         .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        if let Some(root) = output_root {
+            // Upstream writes into the existing working directory of the
+            // run; an `output_root` named here is created first so that
+            // ADIPLS's `open` statements find it.
+            std::fs::create_dir_all(root).map_err(|e| {
+                PyRuntimeError::new_err(format!(
+                    "cannot create output_root '{root}': {e}"
+                ))
+            })?;
+            inner.set_output_root(
+                Path::new(root),
+                &ctrl.astero_results_directory,
+            );
+        }
         Ok(Self { inner })
     }
 

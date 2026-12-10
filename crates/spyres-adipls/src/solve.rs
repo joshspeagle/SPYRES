@@ -789,22 +789,17 @@ pub fn rsnfit(
     Ok(())
 }
 
+/// `nnmax` of `takata`'s static arrays (`adipls/adipack.c/adipls/adipls.c.d.incl:4`,
+/// included at `takata.d.f:26`).
+pub const TAKATA_NNMAX: usize = 20000;
+
 /// Takata (2006) dipolar ($l = 1$) radial order classifier matching `takata`
-/// (`adipls/adipack.c/adipls/takata.d.f:1-96`).
-///
-/// Preserves upstream's literal `pi = 3.141593_f64` (`takata.d.f:37`),
-/// `powi_f90(data[1], 3)`, and `data[1].powi(2) -> data[1] * data[1]`.
+/// (`adipls/adipack.c/adipls/takata.d.f:1-96`), on a fresh `yy` (the values
+/// upstream's `save`d `.bss` storage holds in a first call).
 ///
 /// # Errors
-/// Propagates [`AdiplsError`] from `aa.get(...)`.
-///
-/// Upstream keeps `yy` as `save`d static storage (`takata.d.f:29`, assigned at :52-54) and
-/// reads `yy(., k + iasn)` at mesh points it never set (`iasn = 2`, odd
-/// `k + iasn`, and `k + iasn = nn + 1`). Here those reads give zero, which is
-/// what upstream holds in a first call or whenever `iasn` and `nn` do not
-/// change between calls; stale values from an earlier, larger model are not
-/// reproduced (deferred issue #1398).
-#[allow(clippy::too_many_arguments, clippy::similar_names)]
+/// As [`takata_with_state`].
+#[allow(clippy::too_many_arguments)]
 pub fn takata(
     x: &[f64],
     y: &[f64],
@@ -816,16 +811,61 @@ pub fn takata(
     sig: f64,
     cgrav: f64,
 ) -> Result<i32, AdiplsError> {
+    let mut yy = Vec::new();
+    takata_with_state(x, y, nn, iasn, data, aa, iy, sig, cgrav, &mut yy)
+}
+
+/// Takata (2006) dipolar ($l = 1$) radial order classifier matching `takata`
+/// (`adipls/adipack.c/adipls/takata.d.f:1-96`).
+///
+/// Preserves upstream's literal `pi = 3.141593_f64` (`takata.d.f:37`),
+/// `powi_f90(data[1], 3)`, and `data[1].powi(2) -> data[1] * data[1]`.
+///
+/// `yy` is upstream's `save`d `yy(2, nnmax)` (`takata.d.f:29`), flat
+/// column-major and kept by the caller between calls; an empty vector is
+/// the zeroed `.bss` storage of the first call (ADIPLS is compiled without
+/// `-finit-real`, `adipls/make/makefile_adipls:77-80`). Upstream sets
+/// `yy(., n)` only at the points it visits (`takata.d.f:52-54`) and reads
+/// `yy(., k + iasn)` at points it may not have set in this call (`iasn = 2`,
+/// odd `k + iasn`, and `k + iasn = nn + 1`), so those reads return what the
+/// storage holds from earlier calls, as here (#1398).
+///
+/// # Errors
+/// Propagates [`AdiplsError`] from `aa.get(...)`, and returns
+/// [`AdiplsError::Solver`] when `nn` or `nn - 1 + iasn` exceeds `nnmax`,
+/// where upstream writes or reads past its static arrays (#1398, `#169`).
+#[allow(clippy::too_many_arguments, clippy::similar_names)]
+pub fn takata_with_state(
+    x: &[f64],
+    y: &[f64],
+    nn: usize,
+    iasn: usize,
+    data: &[f64; 8],
+    aa: &AmdlAa,
+    iy: usize,
+    sig: f64,
+    cgrav: f64,
+    yy: &mut Vec<f64>,
+) -> Result<i32, AdiplsError> {
     #[allow(clippy::approx_constant)]
     const PI_TAKATA: f64 = 3.141_593_f64;
+    if nn > TAKATA_NNMAX || nn + iasn > TAKATA_NNMAX + 1 {
+        return Err(AdiplsError::Solver {
+            routine: "takata",
+            message: format!(
+                "nn = {nn}, iasn = {iasn} index past yy(2, nnmax = \
+                 {TAKATA_NNMAX}) (takata.d.f:26-29, 52-54, 63-64); upstream \
+                 behaviour is undefined (#1398)"
+            ),
+        });
+    }
+    if yy.len() != 2 * TAKATA_NNMAX {
+        yy.clear();
+        yy.resize(2 * TAKATA_NNMAX, 0.0_f64);
+    }
     let g = cgrav;
     let r3 = powi_f90(data[1], 3);
     let r2 = data[1] * data[1];
-
-    // `yy` is static storage of 20000 points (takata.d.f:29); entries this
-    // call never sets read as zero (#1398), including yy(.,k+iasn) past nn.
-    let mut yy1 = vec![0.0_f64; nn + iasn + 2];
-    let mut yy2 = vec![0.0_f64; nn + iasn + 2];
 
     for n in 1..=nn {
         if n == 1 || (n - 2) % iasn == 0 {
@@ -847,8 +887,8 @@ pub fn takata(
                         * rho_n);
                 let t2_n = -y[y_base + 2] / (3.0_f64 * x[n0])
                     - dphipdr_n / (3.0_f64 * gr_n);
-                yy1[n0] = (j_n * y[y_base] / x[n0]) + t2_n;
-                yy2[n0] = j_n * y[y_base + 1] * g * data[0] * sig
+                yy[2 * n0] = (j_n * y[y_base] / x[n0]) + t2_n;
+                yy[2 * n0 + 1] = j_n * y[y_base + 1] * g * data[0] * sig
                     / (2.0_f64 * gr_n * r2)
                     + j_n * y[y_base + 2] / x[n0]
                     + t2_n;
@@ -857,8 +897,8 @@ pub fn takata(
     }
 
     if x[0] == 0.0_f64 {
-        yy1[0] = yy1[1];
-        yy2[0] = yy2[1];
+        yy[0] = yy[2];
+        yy[1] = yy[3];
     }
 
     let mut iordp = 0_i32;
@@ -867,10 +907,10 @@ pub fn takata(
         if k == 1 || (k - 2) % iasn == 0 {
             let k0 = k - 1;
             let k1 = k0 + iasn;
-            let phx1 = yy1[k0];
-            let phy1 = yy2[k0];
-            let phx2 = yy1[k1];
-            let phy2 = yy2[k1];
+            let phx1 = yy[2 * k0];
+            let phy1 = yy[2 * k0 + 1];
+            let phx2 = yy[2 * k1];
+            let phy2 = yy[2 * k1 + 1];
             let dfyy = phx2 * phy1 - phx1 * phy2;
             if phx1 * phx2 <= 0.0_f64 && dfyy < 0.0_f64 {
                 iordp += 1;
@@ -890,10 +930,13 @@ pub fn takata(
 /// Local `save`d storage of `order` (`order.d.f:64`): `irsor1` keeps its
 /// value between calls, and label 25 reads it when `mdintg == 2` skips the
 /// assignment (`order.d.f:88-93`, label 25 at `:236-238`).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct OrderState {
     /// `irsor1` of the previous call (zero before the first).
     pub irsor1: i32,
+    /// `takata`'s `save`d `yy(2, nnmax)` (`takata.d.f:29`), flat
+    /// column-major; empty before the first call (zeroed `.bss`).
+    pub takata_yy: Vec<f64>,
 }
 
 fn order_past_end(what: &str, lines: &str, issue: &str) -> AdiplsError {
@@ -947,7 +990,18 @@ pub fn order(
     }
     if mdintg != 2 {
         if irsord == 20 && (el - 1.0_f64).abs() <= 1.0e-10_f64 {
-            *iord = takata(x, y, nn, iasn, data, aa, iy, sig, cgrav)?;
+            *iord = takata_with_state(
+                x,
+                y,
+                nn,
+                iasn,
+                data,
+                aa,
+                iy,
+                sig,
+                cgrav,
+                &mut st.takata_yy,
+            )?;
             return Ok(());
         }
         st.irsor1 = if ((el - 1.0_f64).abs() > 1.0e-10_f64
@@ -1252,6 +1306,7 @@ pub fn sigitr(
             let sigp = *sig;
             dsig = ctx.cincnt.fsig * sigp;
             *sig = sigp + dsig;
+            ctx.rhs.sig = *sig; // `sig` is common `/rhsdat/` storage (#171)
             continue;
         }
 
@@ -1269,6 +1324,7 @@ pub fn sigitr(
             *ddsig = ctx.cincnt.dsigmx;
         }
         *sig += dsig;
+        ctx.rhs.sig = *sig; // `sig` is common `/rhsdat/` storage (#171)
 
         if *ddsig > ctx.cincnt.eps {
             if isig < ctx.cincnt.itmax {
@@ -1295,6 +1351,10 @@ pub fn sigitr(
 
     Ok(())
 }
+
+/// Bit pattern marking `sigitc`'s `ds1` as never written by `shtint`: a
+/// signalling NaN payload that IEEE arithmetic never produces (#169).
+const DS1_UNWRITTEN_BITS: u64 = 0x7FF0_0000_0D51_0001;
 
 /// Iteration driver with fitting-point retries (`rsnfit`), solution matching
 /// (`mchsol`), and evanescent interior rescaling (`sclasl`), matching `sigitc`
@@ -1347,7 +1407,10 @@ pub fn sigitc(
     let nfitst = *nfit;
     let sigst = *sig;
     *xfit1 = x[nfitst - 1];
-    let mut ds1 = [0.0_f64; 16];
+    // `ds1(4,5)` is an unsaved, uninitialised local (`sigitc.c.d.f:29`);
+    // only `shtint` writes it, for `ig /= 1` (`shtint.c.d.f:196-204`). The
+    // sentinel marks "never written" so that reading it is an explicit error.
+    let mut ds1 = [f64::from_bits(DS1_UNWRITTEN_BITS); 16];
     let mut det = 0.0_f64;
 
     loop {
@@ -1363,6 +1426,7 @@ pub fn sigitc(
         if nftcnt <= nftmx1 {
             rsnfit(x, nibc, nn, nfit, xfit1, &mut nftcnt, nftrcs)?;
             *sig = sigst;
+            ctx.rhs.sig = *sig; // `sig` is common `/rhsdat/` storage (#171)
             *istatus = 3;
             continue;
         }
@@ -1371,6 +1435,18 @@ pub fn sigitc(
     }
 
     if mdintg != 3 {
+        if ig != 1 && ds1.iter().all(|v| v.to_bits() == DS1_UNWRITTEN_BITS) {
+            // `shtint` left through its `icry = -1` exit (`shtint.c.d.f:60-79`)
+            // before setting `ds1`, and `mchsol` (`sigitc.c.d.f:98`,
+            // `mchsol.n.d.f:78`) reads the uninitialised stack array (#169).
+            return Err(AdiplsError::Solver {
+                routine: "sigitc",
+                message: "mchsol would read ds1, which shtint never set in \
+                          this call; upstream reads uninitialised stack \
+                          memory (sigitc.c.d.f:29, mchsol.n.d.f:78, #169)"
+                    .to_string(),
+            });
+        }
         let moddet = ctx.cincnt.moddet;
         let imstsl = ctx.cincnt.imstsl;
         mchsol(
@@ -1570,8 +1646,11 @@ pub fn sigsol(
     let xfitst = xfit1;
     let icowc = ctx.cincnt.icow;
 
-    let mut ddsig = 0.0_f64;
-    let mut ddsol = 0.0_f64;
+    // `ddsig` and `ddsol` are `common/csumma/` words 28 and 29
+    // (`sigsol.c.d.f:46-49`): they keep their previous values wherever the
+    // iteration does not set them.
+    let mut ddsig = ctx.csummm.get_f64(28)?;
+    let mut ddsol = ctx.csummm.get_f64(29)?;
     let mut sigc = 0.0_f64;
     // `save`d locals (`sigsol.c.d.f:65`): they start from the previous
     // call's values and are written back after label 90.
@@ -1674,6 +1753,7 @@ pub fn sigsol(
             )?;
             dsig = gravpo_call!(iasn, icry);
             *sig += dsig;
+            ctx.rhs.sig = *sig; // `sig` is common `/rhsdat/` storage (#171)
             ii = 4;
             ig = 2;
             ctx.cincnt.icow = 0;
@@ -1795,6 +1875,7 @@ pub fn sigsol(
                 ctx.cincnt.fsig = ctx.cincnt.fsig0;
                 if ctx.cincnt.dsigre > -1.0_f64 {
                     *sig *= 1.0_f64 + ctx.cincnt.dsigre;
+                    ctx.rhs.sig = *sig; // `sig` is common `/rhsdat/` storage (#171)
                 }
                 sigitc(
                     sig,
@@ -1895,6 +1976,7 @@ pub fn sigsol(
                         (k * 0.5_f64) * f
                     };
                     *sig = sigst;
+                    ctx.rhs.sig = *sig; // `sig` is common `/rhsdat/` storage (#171)
                     istatus = 6;
                     ifrich = 1;
                     iasn = 2;
@@ -1902,6 +1984,7 @@ pub fn sigsol(
                 } else if nftcnt <= nftmx1 {
                     rsnfit(x, nibc, nn, nfit, &mut xfit1, &mut nftcnt, nftrcs)?;
                     *sig = sigst;
+                    ctx.rhs.sig = *sig; // `sig` is common `/rhsdat/` storage (#171)
                     istatus = 6;
                     ifrich = 1;
                     iasn = 2;
@@ -1920,6 +2003,7 @@ pub fn sigsol(
                 if nftcnt <= nftmx1 {
                     rsnfit(x, nibc, nn, nfit, &mut xfit1, &mut nftcnt, nftrcs)?;
                     *sig = sigst;
+                    ctx.rhs.sig = *sig; // `sig` is common `/rhsdat/` storage (#171)
                     istatus = 8;
                     continue 'l10;
                 }
@@ -1984,12 +2068,16 @@ pub fn sigsol(
     Ok(())
 }
 
+/// Bit pattern marking `sigscn`'s `sigtst` as not yet set by `sigsol`: a
+/// signalling NaN payload that IEEE arithmetic never produces (#169).
+const SIGTST_UNSET_BITS: u64 = 0x7FF0_0000_5167_0001;
+
 /// Scan in squared dimensionless frequency $\sigma^2$ between `sig1` and `sig2`
 /// and iterate on zero crossings of the matching determinant when `itrsig == 1`,
 /// matching `sigscn` (`adipls/adipack.c/adipls/sigscn.c.d.f:1-442`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::UnsupportedControl`] if `nsig` is outside `1..=4` or
+/// Returns [`AdiplsError::Solver`] (upstream `stop`) if `nsig` is outside `1..=4` or
 /// propagates errors from [`stevft`], [`sigint`], [`signew`], [`sigsol`], and
 /// `sigout_handler`. `sign_saved` carries the value `signew` last saved
 /// (`sigscn.c.d.f:177`) back to the caller.
@@ -2039,7 +2127,9 @@ pub fn sigscn(
         1_usize
     };
 
-    let (ii, ig) = if radial || ctx.cincnt.icow > 0 {
+    // `ii` is `common/sysord/` (`sigscn.c.d.f:38`): `sigsol` resets it
+    // (`sigsol.c.d.f:115-158`) and later `sigint` and `sigout` calls read it.
+    let (mut ii, ig) = if radial || ctx.cincnt.icow > 0 {
         (2_usize, 1_usize)
     } else {
         (4_usize, 2_usize)
@@ -2063,9 +2153,14 @@ pub fn sigscn(
         3 => (1.0_f64 / sig2.sqrt() - 1.0_f64 / sig1.sqrt()) / iscan1,
         4 => 0.0_f64,
         other => {
-            return Err(AdiplsError::UnsupportedControl {
-                control: "nsig",
-                message: format!("sigscn nsig={other} not allowed"),
+            // Upstream writes format 110 and executes `stop`
+            // (`sigscn.c.d.f:131-135`).
+            return Err(AdiplsError::Solver {
+                routine: "sigscn",
+                message: format!(
+                    "nsig = {other} not allowed; upstream stops \
+                     (sigscn.c.d.f:131-135)"
+                ),
             });
         }
     };
@@ -2094,7 +2189,14 @@ pub fn sigscn(
 
     let mut ddsol = 0.0_f64;
     let mut ds1 = [0.0_f64; 16];
+    // `iord` and `sigtst` are unsaved locals of `sigscn` (no `save` before
+    // `sigscn.c.d.f:459`, which belongs to `signw_pg`): `iord` is set only
+    // by `shtint` (`mdintg /= 3`, `shtint.c.d.f:88`) and `sigsol`, `sigtst`
+    // only by `sigsol` (`sigsol.c.d.f:226, 373`). Reading either before it is
+    // set reads uninitialised stack memory (#169).
     let mut iord = 0_i32;
+    let mut iord_set = false;
+    let mut sigtst = f64::from_bits(SIGTST_UNSET_BITS);
 
     loop {
         if istop > 0 {
@@ -2148,6 +2250,7 @@ pub fn sigscn(
             ctx,
             observer,
         )?;
+        iord_set |= mdintg != 3;
 
         if *icry < 0 {
             return Ok(());
@@ -2179,6 +2282,7 @@ pub fn sigscn(
                 ifine = 1;
                 *istsb1 = istspp;
                 sig = sigpp;
+                ctx.rhs.sig = sig; // `sig` is common `/rhsdat/` storage (#171)
                 continue;
             } else if isig == isigfn + 1 && det * detp < 0.0_f64 && ifine == 0 {
                 isigst = isig;
@@ -2197,6 +2301,7 @@ pub fn sigscn(
                 ifine = 1;
                 *istsb1 = istsbp;
                 sig = sigp;
+                ctx.rhs.sig = sig; // `sig` is common `/rhsdat/` storage (#171)
                 det = detp;
                 continue;
             }
@@ -2239,13 +2344,13 @@ pub fn sigscn(
                 let mut iretry = 0_i32;
                 let mut isolcv = 0_i32;
                 let mut isigcv = 0_i32;
-                let mut sigtst = 0.0_f64;
 
                 loop {
                     ctx.cincnt.fsig = 0.1_f64 * (sigi2 - sigi1).abs() / sigi1;
                     if deti2 != deti1 {
                         let dsig = (sigi1 - sigi2) * deti1 / (deti2 - deti1);
                         sig = sigi1 + dsig;
+                        ctx.rhs.sig = sig; // `sig` is common `/rhsdat/` storage (#171)
                     }
                     let sig0 = sig;
                     ctx.rhs.els = ctx.rhs.ell / sig;
@@ -2274,6 +2379,26 @@ pub fn sigscn(
                         ctx,
                         observer,
                     )?;
+                    iord_set = true;
+                    // `common/sysord/ ii` as `sigsol` leaves it
+                    // (`sigsol.c.d.f:115-158`), with `icow` restored (`:430-434`).
+                    ii = if radial
+                        || !(ctx.cincnt.icow == 0 || ctx.cincnt.icow == 1)
+                    {
+                        2
+                    } else {
+                        4
+                    };
+                    if sigtst.to_bits() == SIGTST_UNSET_BITS {
+                        return Err(AdiplsError::Solver {
+                            routine: "sigscn",
+                            message: "sigtst read before sigsol set it \
+                                      (sigscn.c.d.f:340, sigsol.c.d.f:214); \
+                                      upstream reads an uninitialised local \
+                                      (#169)"
+                                .to_string(),
+                        });
+                    }
 
                     // `sigtst < min(sigi1,sigi2) .or. sigtst > max(...)`
                     // (sigscn.c.d.f:339-340). The reference object computes
@@ -2287,9 +2412,10 @@ pub fn sigscn(
                     {
                         iretry += 1;
                         sig = sig0;
-                        // Upstream `sigscn.c.d.f:350-352` updates `sig` in
-                        // `common/rhsdat/` without recomputing `els = ell/sig`
-                        // before the retry `sigint` call.
+                        ctx.rhs.sig = sig; // `sig` is common `/rhsdat/` storage (#171)
+                                           // Upstream `sigscn.c.d.f:350-352` updates `sig` in
+                                           // `common/rhsdat/` without recomputing `els = ell/sig`
+                                           // before the retry `sigint` call.
                         ctx.rhs.sig = sig;
                         let mut det0 = 0.0_f64;
                         sigint(
@@ -2333,13 +2459,12 @@ pub fn sigscn(
                     return Ok(());
                 }
 
-                let ii_out = if radial || ctx.cincnt.icow >= 2 { 2 } else { 4 };
                 let mut args = SigoutArgs {
                     sig,
                     x,
                     y,
                     iy,
-                    ii: ii_out,
+                    ii,
                     nw1,
                     nibc,
                     nn,
@@ -2365,10 +2490,21 @@ pub fn sigscn(
                 sigout.on_sigout(&mut args)?;
 
                 sig = sigst;
+                ctx.rhs.sig = sig; // `sig` is common `/rhsdat/` storage (#171)
                 *istsb1 = ctx.bcs.istsbc;
                 initnr = 1;
             }
         } else if nfmscn > 0 {
+            if !iord_set {
+                // `iord` is never set for `mdintg = 3` before this `sigout`
+                // call (`sigscn.c.d.f:397-398`, `nrkint` does not set it).
+                return Err(AdiplsError::Solver {
+                    routine: "sigscn",
+                    message: "sigout reads iord, an unset local, for \
+                              mdintg = 3 (sigscn.c.d.f:397-398, #169)"
+                        .to_string(),
+                });
+            }
             let mut args = SigoutArgs {
                 sig,
                 x,
@@ -2410,6 +2546,7 @@ pub fn sigscn(
             isig = isigst;
             isigfn = isig;
             sig = sigfst;
+            ctx.rhs.sig = sig; // `sig` is common `/rhsdat/` storage (#171)
             sigp = sigpst;
             det = detst;
             detp = detpst;

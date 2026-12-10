@@ -681,7 +681,10 @@ def test_astero_adipls_pyo3_binding_and_extras_unit(
     g_cgs = captured["cgrav0"]
     m_g = constants.MSUN * captured["star_mass"]
 
-    adipls = _rust.AsteroAdipls(str(orig))
+    # `orig` is the shared test-inputs tree: ADIPLS writes elsewhere.
+    adipls = _rust.AsteroAdipls(
+        str(orig), output_root=str(tmp_path / "adipls_out")
+    )
     with pytest.raises(RuntimeError, match="before store_model"):
         adipls.get_one_el_info(
             handle,
@@ -698,7 +701,15 @@ def test_astero_adipls_pyo3_binding_and_extras_unit(
             False,
             False,
         )
-    with pytest.raises(RuntimeError, match="not ported"):
+    # Redistribution of this model is undefined upstream: the case's
+    # redistrb.c.pruned.in sets nn_redist = 2001, astero allocates the new
+    # mesh with that many points (astero/private/adipls_support.f90:311-312),
+    # and srdist writes xn(n), an(1,n) for every one of the model's nh > 2001
+    # points (srdist.c.d.f:839, 911), past the end of both arrays. The case
+    # itself never redistributes: its run_star_extras.f90 passes
+    # do_redistribute_mesh = .false. (:245). So the call is the explicit
+    # error of #169.
+    with pytest.raises(RuntimeError, match=r"outside its arrays.*#169"):
         adipls.get_one_el_info(
             handle,
             0,
@@ -1029,7 +1040,9 @@ def test_surface_effects_pyo3_bindings_and_error_guards(
         extras=_HandleCapture(),
     )
     handle = captured["handle"]
-    adipls = _rust.AsteroAdipls(str(orig))
+    adipls = _rust.AsteroAdipls(
+        str(orig), output_root=str(tmp_path / "adipls_out")
+    )
     with pytest.raises(RuntimeError, match="before store_model"):
         adipls.get_astero_one_el_info(handle, 0, 800.0, 4000.0, 200, 0.0, False)
     with pytest.raises(RuntimeError, match="overflows i32"):

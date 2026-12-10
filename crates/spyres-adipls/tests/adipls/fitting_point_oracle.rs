@@ -236,6 +236,7 @@ fn check(row: &str, nfit_expected: usize) {
     let ctl = controls(&base);
     let mut rec = TapRecorder::new();
     let result = AdiplsSolver::new(input)
+        .with_io_dir(crate::io_dir())
         .run_call_with_observer(&ctl, &x, &aa, data, &mut rec);
 
     // x(nfit) is the CFIT value; the matching point of the first
@@ -377,6 +378,7 @@ fn trial_scan_trial_calls_return_the_modes_of_the_mesa_process() {
     let want = oracle_calls("oracle_T.tsv");
     assert_eq!(want.len(), 3);
     let solver = AdiplsSolver::new(input)
+        .with_io_dir(crate::io_dir())
         .with_trial_stream(ids, trial_stream(&trial_path));
     for (k, expect) in want.iter().enumerate() {
         let c = controls_at(&base, "calls_trial.list", k);

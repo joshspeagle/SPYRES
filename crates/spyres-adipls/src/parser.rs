@@ -733,48 +733,64 @@ fn parse_ofiles_block(
     cursor: &mut usize,
     kind: &'static str,
 ) -> Result<Vec<AdiFileUnit>, AdiplsError> {
+    // `10 read(istdin,*,end=30) idsin, filein` (`adipls/adipack.c/gensr/ofiles.c.f:61`): a
+    // list-directed read takes values across records and ignores the rest
+    // of the record where it completes; end of input ends the list
+    // (`end=30`), and a null value leaves the variable as the previous read
+    // set it.
     let mut files = Vec::new();
+    let mut idsin: Option<i32> = None;
+    let mut filein: Option<String> = None;
     loop {
-        let (lineno, line) = next_line(lines, cursor, kind, "ofiles entry")?;
-        let slots = parse_fortran_record(line, kind, lineno)?;
-        if slots.len() < 2 {
-            return Err(AdiplsError::Parse {
-                kind,
-                line: lineno,
-                message: String::from(
-                    "expected '<unit> <filename>' in ofiles block",
-                ),
-            });
-        }
-        check_no_extra_values(&slots, 2, kind, lineno)?;
-        let unit = match &slots[0] {
-            Some(tok) => parse_i32_token(tok, kind, lineno)?,
-            None => {
-                return Err(AdiplsError::Parse {
-                    kind,
-                    line: lineno,
-                    message: String::from(
-                        "missing unit number in ofiles block",
-                    ),
-                });
+        let mut slots: Vec<(usize, Option<String>)> = Vec::new();
+        while slots.len() < 2 {
+            if *cursor >= lines.len() {
+                return Ok(files);
             }
-        };
-        if unit < 0 {
-            break;
+            let (lineno, line) = lines[*cursor];
+            *cursor += 1;
+            for slot in parse_fortran_record(line, kind, lineno)? {
+                slots.push((lineno, slot));
+            }
         }
-        let raw_path = slots[1].clone().ok_or_else(|| AdiplsError::Parse {
+        let (ln0, ref v0) = slots[0];
+        if let Some(tok) = v0 {
+            idsin = Some(parse_i32_token(tok, kind, ln0)?);
+        }
+        let (ln1, ref v1) = slots[1];
+        if let Some(tok) = v1 {
+            filein = Some(tok.clone());
+        }
+        // Null values on the first read leave the unsaved locals `idsin`,
+        // `filein` unset, which is undefined (#169).
+        let unit = idsin.ok_or_else(|| AdiplsError::Parse {
             kind,
-            line: lineno,
-            message: String::from("missing filename in ofiles block"),
+            line: ln0,
+            message: String::from(
+                "null unit number on the first ofiles read leaves idsin \
+                 unset (adipls/adipack.c/gensr/ofiles.c.f:61), which is undefined (#169)",
+            ),
         })?;
-        let path = if raw_path == "0" {
+        if unit < 0 {
+            return Ok(files);
+        }
+        let raw_path = filein.clone().ok_or_else(|| AdiplsError::Parse {
+            kind,
+            line: ln1,
+            message: String::from(
+                "null file name on the first ofiles read leaves filein \
+                 unset (adipls/adipack.c/gensr/ofiles.c.f:61), which is undefined (#169)",
+            ),
+        })?;
+        // `if(filein.eq.'0') filein='/dev/null'` (`ofiles.c.f:66-68`).
+        let path = if raw_path.trim_end() == "0" {
+            filein = Some(String::from("/dev/null"));
             String::from("/dev/null")
         } else {
             raw_path
         };
         files.push(AdiFileUnit { unit, path });
     }
-    Ok(files)
 }
 
 fn parse_dsn_section(
@@ -1017,8 +1033,8 @@ fn parse_dgn_section(
 /// rules (`srdist.c.d.f:217-348`).
 ///
 /// # Errors
-/// Returns [`AdiplsError::Parse`] when any of the 5 required records is missing
-/// or contains invalid tokens, or when non-empty trailing data follows.
+/// Returns [`AdiplsError::Parse`] when input ends before the five reads are
+/// complete (`end=`, or a run-time error, upstream) or a token is invalid.
 pub fn parse_redistrb_pruned_in(
     text: &str,
 ) -> Result<RedistrbInput, AdiplsError> {
@@ -1028,26 +1044,16 @@ pub fn parse_redistrb_pruned_in(
     let mut cursor = 0_usize;
     let mut cfg = RedistrbInput::default();
 
-    // Line 1: nn, icnmsh (`srdist.c.d.f:217`)
-    let (ln1, raw1) =
-        next_line(&lines, &mut cursor, KIND, "nn, icnmsh record")?;
-    let s1 = parse_fortran_record(raw1, KIND, ln1)?;
-    check_no_extra_values(&s1, 2, KIND, ln1)?;
+    // Each `read(istdin,*)` is list-directed (`srdist.c.d.f:217-233`): it
+    // starts a new record, continues onto later records until every item
+    // has a value, and ignores the rest of its last record.
+    // `nn, icnmsh` (`srdist.c.d.f:217`)
+    let (ln1, s1) = read_list_items(&lines, &mut cursor, 2, KIND)?;
     apply_i32(&s1, 0, &mut cfg.nn, KIND, ln1)?;
     apply_i32(&s1, 1, &mut cfg.icnmsh, KIND, ln1)?;
-    if cfg.nn <= 0 {
-        return Err(AdiplsError::Parse {
-            kind: KIND,
-            line: ln1,
-            message: format!("redistrb nn must be positive, got {}", cfg.nn),
-        });
-    }
 
-    // Line 2: icase, icvzbn, nsmth, xdisc, dlxdsc, dlgrmx, cacvzb (`srdist.c.d.f:220`)
-    let (ln2, raw2) =
-        next_line(&lines, &mut cursor, KIND, "icase..cacvzb record")?;
-    let s2 = parse_fortran_record(raw2, KIND, ln2)?;
-    check_no_extra_values(&s2, 7, KIND, ln2)?;
+    // `icase, icvzbn, nsmth, xdisc, dlxdsc, dlgrmx, cacvzb` (`:220`)
+    let (ln2, s2) = read_list_items(&lines, &mut cursor, 7, KIND)?;
     apply_i32(&s2, 0, &mut cfg.icase, KIND, ln2)?;
     apply_i32(&s2, 1, &mut cfg.icvzbn, KIND, ln2)?;
     apply_i32(&s2, 2, &mut cfg.nsmth, KIND, ln2)?;
@@ -1056,11 +1062,8 @@ pub fn parse_redistrb_pruned_in(
     apply_f64(&s2, 5, &mut cfg.dlgrmx, KIND, ln2)?;
     apply_f64(&s2, 6, &mut cfg.cacvzb, KIND, ln2)?;
 
-    // Line 3: cg, cx, ca, cdgr, cddgr, cdg, alphsf, adda4, accrmn (`srdist.c.d.f:227`)
-    let (ln3, raw3) =
-        next_line(&lines, &mut cursor, KIND, "cg..accrmn record")?;
-    let s3 = parse_fortran_record(raw3, KIND, ln3)?;
-    check_no_extra_values(&s3, 9, KIND, ln3)?;
+    // `cg, cx, ca, cdgr, cddgr, cdg, alphsf, adda4, accrmn` (`:227`)
+    let (ln3, s3) = read_list_items(&lines, &mut cursor, 9, KIND)?;
     apply_f64(&s3, 0, &mut cfg.cg, KIND, ln3)?;
     apply_f64(&s3, 1, &mut cfg.cx, KIND, ln3)?;
     apply_f64(&s3, 2, &mut cfg.ca, KIND, ln3)?;
@@ -1071,50 +1074,30 @@ pub fn parse_redistrb_pruned_in(
     apply_f64(&s3, 7, &mut cfg.adda4, KIND, ln3)?;
     apply_f64(&s3, 8, &mut cfg.accrmn, KIND, ln3)?;
 
-    // Line 4: nout, cn, irsu, unew, iresa4 (`srdist.c.d.f:230`)
-    let (ln4, raw4) =
-        next_line(&lines, &mut cursor, KIND, "nout..iresa4 record")?;
-    let s4 = parse_fortran_record(raw4, KIND, ln4)?;
-    check_no_extra_values(&s4, 5, KIND, ln4)?;
+    // `nout, cn, irsu, unew, iresa4` (`:230`)
+    let (ln4, s4) = read_list_items(&lines, &mut cursor, 5, KIND)?;
     apply_i32(&s4, 0, &mut cfg.nout, KIND, ln4)?;
     apply_f64(&s4, 1, &mut cfg.cn, KIND, ln4)?;
     apply_i32(&s4, 2, &mut cfg.irsu, KIND, ln4)?;
     apply_f64(&s4, 3, &mut cfg.unew, KIND, ln4)?;
     apply_i32(&s4, 4, &mut cfg.iresa4, KIND, ln4)?;
 
-    // Line 5: nmodel, kmodel, itsaml, ioldex, idsin, idsout (`srdist.c.d.f:233`)
-    let (ln5, raw5) =
-        next_line(&lines, &mut cursor, KIND, "nmodel..idsout record")?;
-    let s5 = parse_fortran_record(raw5, KIND, ln5)?;
-    check_no_extra_values(&s5, 6, KIND, ln5)?;
+    // `nmodel, kmodel, itsaml, ioldex, idsin, idsout` (`:233`)
+    let (ln5, s5) = read_list_items(&lines, &mut cursor, 6, KIND)?;
     apply_i32(&s5, 0, &mut cfg.nmodel, KIND, ln5)?;
     apply_i32(&s5, 1, &mut cfg.kmodel, KIND, ln5)?;
     apply_i32(&s5, 2, &mut cfg.itsaml, KIND, ln5)?;
     apply_i32(&s5, 3, &mut cfg.ioldex, KIND, ln5)?;
     apply_i32(&s5, 4, &mut cfg.idsin, KIND, ln5)?;
     apply_i32(&s5, 5, &mut cfg.idsout, KIND, ln5)?;
-
-    for &(lineno, trailing) in &lines[cursor..] {
-        if !trailing.trim().is_empty() {
-            return Err(AdiplsError::Parse {
-                kind: KIND,
-                line: lineno,
-                message: format!(
-                    "unexpected trailing data in {KIND}: '{trailing}'"
-                ),
-            });
-        }
-    }
+    // Records after the fifth are never read.
 
     // Apply `srdist` preset rules (`srdist.c.d.f:241-348`).
-    apply_srdist_presets(&mut cfg, ln2)?;
+    apply_srdist_presets(&mut cfg);
     Ok(cfg)
 }
 
-fn apply_srdist_presets(
-    cfg: &mut RedistrbInput,
-    icase_line: usize,
-) -> Result<(), AdiplsError> {
+fn apply_srdist_presets(cfg: &mut RedistrbInput) {
     if cfg.icase == 1 {
         cfg.cg = f64::from(0.001_f32);
         cfg.cx = f64::from(0.1_f32);
@@ -1147,21 +1130,20 @@ fn apply_srdist_presets(
         } else {
             -(cfg.xdisc.abs() * f64::from(cfg.nn))
         };
-        if !scaled.is_finite()
-            || scaled < f64::from(i32::MIN)
-            || scaled > f64::from(i32::MAX)
+        // Real-to-integer assignment truncates (`cvttsd2si`), giving
+        // `-2147483648` out of range or for NaN (`srdist.c.d.f:276-280`).
+        cfg.ndisc = if scaled.is_nan()
+            || scaled >= 2_147_483_648.0_f64
+            || scaled < -2_147_483_648.0_f64
         {
-            return Err(AdiplsError::Parse {
-                kind: "redistrb.c.pruned.in",
-                line: icase_line,
-                message: format!("invalid xdisc value {}", cfg.xdisc),
-            });
-        }
-        #[allow(clippy::cast_possible_truncation)]
-        {
-            cfg.ndisc = scaled as i32;
-        }
-        if cfg.icase < 100 || cfg.ndisc.abs() < 60 {
+            i32::MIN
+        } else {
+            #[allow(clippy::cast_possible_truncation)]
+            {
+                scaled as i32
+            }
+        };
+        if cfg.icase < 100 || cfg.ndisc.wrapping_abs() < 60 {
             cfg.ndisc = -60;
         }
         cfg.dlxdsc = f64::from(0.0002_f32);
@@ -1201,11 +1183,35 @@ fn apply_srdist_presets(
     } else {
         cfg.itstcg = 0;
     }
-    cfg.ndisca = cfg.ndisc.abs();
+    // `ndisca = -ndisc` or `ndisc` (`srdist.c.d.f:335-341`); negating
+    // `-2147483648` wraps in the reference object's 32-bit `neg`.
+    cfg.ndisca = cfg.ndisc.wrapping_abs();
     if cfg.ndisca > 0 && cfg.ndisca < 20 {
         cfg.ndisca = 20;
     }
-    Ok(())
+}
+
+/// Values of one list-directed `read(unit,*)` of `nitems` items: starting at
+/// the next record, items are taken across records until all have a value
+/// (a null item, or a missing item at the end of a record, leaves the
+/// variable unchanged only when given as a comma); the remainder of the last
+/// record is skipped. Returns the line of the first record.
+fn read_list_items(
+    lines: &[(usize, &str)],
+    cursor: &mut usize,
+    nitems: usize,
+    kind: &'static str,
+) -> Result<(usize, Vec<Option<String>>), AdiplsError> {
+    let mut items = Vec::with_capacity(nitems);
+    let mut first = None;
+    while items.len() < nitems {
+        let (ln, raw) =
+            next_line(lines, cursor, kind, "list-directed input record")?;
+        first.get_or_insert(ln);
+        items.extend(parse_fortran_record(raw, kind, ln)?);
+    }
+    items.truncate(nitems);
+    Ok((first.unwrap_or(0), items))
 }
 
 fn next_line<'a>(
