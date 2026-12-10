@@ -7,7 +7,7 @@ import functools
 import math
 from typing import Any
 
-from spyres.testing.compare import history_types
+from spyres.testing.compare import declared_artifacts, history_types
 from spyres.testing.compare.history import types as _hist_types
 from spyres.testing.harness import (
     _reference_paths,
@@ -868,4 +868,59 @@ def _render_full_history_diff_section(
             f"{_fmt_first_diff(r)} | {fc.identical_cols}/{fc.total_ref_cols} | "
             f"{cols_cell} |"
         )
+    return lines
+
+
+def _render_declared_artifacts_section(
+    records: list[_verdict_types.CaseHarnessRecord],
+) -> list[str]:
+    """Render declared non-history artifact byte-comparison summary."""
+    comps = [
+        r.artifacts_comparison
+        for r in records
+        if r.artifacts_comparison is not None
+    ]
+    if not comps:
+        return []
+    agg = declared_artifacts.aggregate_artifact_counts(comps)
+    lines = [
+        "",
+        "## Declared Artifact Byte Comparisons",
+        "",
+        f"Checked {agg['cases_checked']} cases: "
+        f"{agg['cases_ok']} byte-identical, "
+        f"{agg['cases_differing']} differing, "
+        f"{agg['cases_no_reference']} without reference artifacts.",
+        "",
+        "| Kind | Cases w/ Ref | Cases Differing | Ref Files | Identical | "
+        "Differs | Missing | Extra | Unreferenced |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for kind, row in agg["by_kind"].items():
+        lines.append(
+            f"| `{kind}` | {row['cases_with_ref']} | "
+            f"{row['cases_differing']} | {row['ref_files']} | "
+            f"{row['identical']} | {row['differs']} | "
+            f"{row['missing_run_file']} | {row['extra_run_file']} | "
+            f"{row['unreferenced_run_file']} |"
+        )
+    diff_rows = [c for c in comps if c.status == "differs"]
+    if diff_rows:
+        lines.extend(
+            [
+                "",
+                "| Suite | Case | Ref/Id/Diff/Miss/Extra | First Diff |",
+                "| :--- | :--- | :--- | :--- |",
+            ]
+        )
+        for comp in diff_rows:
+            counts = (
+                f"{comp.total_ref_files}/{comp.identical_files}/"
+                f"{comp.differing_files}/{comp.missing_run_files}/"
+                f"{comp.extra_run_files}"
+            )
+            lines.append(
+                f"| `{comp.suite}` | `{comp.case}` | `{counts}` | "
+                f"`{comp.first_failure_summary()}` |"
+            )
     return lines
