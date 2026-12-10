@@ -129,9 +129,10 @@ permissions:
   # download-artifact reads the build artifact of `build_run_id`.
   actions: read
 
-concurrency:
-  group: mesa-overlay-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.build_run_id }}-${{ inputs.cases }}-${{ inputs.models }}-${{ inputs.first_model }}-${{ inputs.families }}-${{ inputs.zones }}
-  cancel-in-progress: false
+# No concurrency group: GitHub refuses to start a run whose group name is
+# longer than 400 characters, and a group built from a 16-case list passes
+# that (the dispatch fails with no jobs). Every run uploads under its own run
+# id, so two runs of the same request do not interfere.
 
 env:
   OMP_NUM_THREADS: "4"
