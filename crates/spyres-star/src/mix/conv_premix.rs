@@ -484,7 +484,7 @@ fn init_zone_info(model: &StarModel) -> Result<Vec<ZoneInfo>, StarError> {
 
     for z in &mut zi {
         set_penetration_velocities(model, z)?;
-        set_burn_data(model, z);
+        set_burn_data(model, z)?;
         set_abund_data(model, z)?;
         z.dt_t = 0.0;
         z.dt_b = 0.0;
@@ -606,7 +606,7 @@ fn update_zone_info(
             }
 
             set_penetration_velocities(model, zn)?;
-            set_burn_data(model, zn);
+            set_burn_data(model, zn)?;
             zn.avg_xa.clone_from(&old.avg_xa);
             zn.davg_xa_dt.clone_from(&old.davg_xa_dt);
         }
@@ -680,7 +680,10 @@ fn set_penetration_velocities(
     Ok(())
 }
 
-fn set_burn_data(model: &StarModel, zi: &mut ZoneInfo) {
+fn set_burn_data(
+    model: &StarModel,
+    zi: &mut ZoneInfo,
+) -> Result<(), StarError> {
     let catalog = NuclideCatalog::builtin_ref();
     let iso_h1 = catalog
         .get_by_name("h1")
@@ -692,19 +695,23 @@ fn set_burn_data(model: &StarModel, zi: &mut ZoneInfo) {
     let mut eps_max = -f64::MAX;
     let mut eps_h_max = -f64::MAX;
     let mut eps_he_max = -f64::MAX;
-    let has_cats = model.aux.eps_nuc_categories.len() == model.nz;
+    // Upstream reads `s% eps_nuc_categories(:,kc)`
+    // (`star/private/conv_premix.f90:1056-1059`), always allocated.
+    if model.aux.eps_nuc_categories.len() != model.nz {
+        return Err(StarError::InvalidInput(format!(
+            "conv_premix set_burn_data: eps_nuc_categories has {} cells, \
+             expected nz = {}",
+            model.aux.eps_nuc_categories.len(),
+            model.nz
+        )));
+    }
 
     for kc in zi.kc_t..=zi.kc_b {
         if model.eps_nuc[kc] > eps_max {
             eps_max = model.eps_nuc[kc];
-            if has_cats {
-                let cats = &model.aux.eps_nuc_categories[kc];
-                eps_h_max = cats[CAT_PP] + cats[CAT_CNO];
-                eps_he_max = cats[CAT_3ALF] + cats[CAT_BURN_C];
-            } else {
-                eps_h_max = 0.0;
-                eps_he_max = 0.0;
-            }
+            let cats = &model.aux.eps_nuc_categories[kc];
+            eps_h_max = cats[CAT_PP] + cats[CAT_CNO];
+            eps_he_max = cats[CAT_3ALF] + cats[CAT_BURN_C];
         }
     }
 
@@ -726,9 +733,8 @@ fn set_burn_data(model: &StarModel, zi: &mut ZoneInfo) {
             BurnType::He => iso_he4,
             BurnType::None | BurnType::Z => None,
         };
-    } else {
-        zi.avoid_inc_iso = None;
     }
+    Ok(())
 }
 
 fn set_abund_data(

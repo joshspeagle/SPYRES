@@ -1031,7 +1031,7 @@ pub fn set_start_of_step_info(
     }
     if !model.controls.rsp_flag {
         // `evolve.f90:1790-1793`.
-        crate::mix::mix_info::set_gradt_excess_alpha(model);
+        crate::mix::mix_info::set_gradt_excess_alpha(model)?;
     }
     Ok(())
 }

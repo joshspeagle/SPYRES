@@ -444,6 +444,11 @@ pub struct HydroAuxState {
     /// called from `set_cgrav` (`star/private/hydro_vars.f90:763-776`).
     #[serde(skip)]
     pub other_cgrav: Option<StarModelHookHandle>,
+    /// Optional custom `other_j_for_adjust_J_lost` hook, called from
+    /// `adjust_J_lost` (`star/private/adjust_mass.f90:1497-1506`).
+    #[serde(skip)]
+    pub other_j_for_adjust_j_lost:
+        Option<crate::state::aux_hooks::OtherJForAdjustJLostHandle>,
     /// Optional custom mixing-length `alpha_mlt` hook (`other_alpha_mlt`,
     /// `star/private/hydro_vars.f90:572-579`).
     #[serde(skip)]
@@ -765,6 +770,7 @@ impl HydroAuxState {
             other_overshooting_scheme: None,
             other_adjust_mlt_gradt_fraction: None,
             other_cgrav: None,
+            other_j_for_adjust_j_lost: None,
             other_alpha_mlt: None,
             other_screening: None,
             other_kap_get: None,

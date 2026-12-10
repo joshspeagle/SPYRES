@@ -64,7 +64,10 @@ pub struct RunCounters {
     /// `s% total_relax_steps_finished`.
     pub total_relax_steps_finished: i64,
     /// `s% k_for_test_CpT_absMdot_div_L` (1-based; `0` until `do_adjust_mass`
-    /// first sets it). Not written to photos (`photo_out.f90:100-120`).
+    /// first sets it, `star/private/adjust_mass.f90:214, 350-358`). An
+    /// integer as upstream: `test_set_undefined` stores `-999`
+    /// (`star/private/evolve.f90:112`). Not written to photos
+    /// (`photo_out.f90:100-120`).
     #[serde(skip)]
     pub k_for_test_cpt_absmdot_div_l: i64,
     /// `s% max_QHSE_time_scale`: declared but never assigned in

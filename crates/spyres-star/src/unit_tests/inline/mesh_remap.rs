@@ -599,9 +599,10 @@ fn test_mesh_m2_b5_nan_operand_order_trim_end_and_jtot_parity() {
     );
     assert_eq!(old_nan.to_bits(), 0.0_f64.to_bits());
 
-    // 5. `do_mesh_adjust` signed `J_tot` check (`adjust_mesh.f90:498`,
-    //    `f_max_mesa(j_tot2, j_tot1)` without invented `.abs()`):
-    //    negative J_tot triggers signed max check because |J2 - J1| >= 0 > 0.01*J_max < 0.
+    // 5. A `J_tot` mismatch (here negative `J_tot`, where the signed
+    //    `max(J_tot1, J_tot2)` test always fails) only sets `remesh`'s local
+    //    `ierr` and returns `keep_going` with the remeshed model
+    //    (`star/private/adjust_mesh.f90:490-505`).
     let mut m_j =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("load ZAMS");
@@ -610,9 +611,8 @@ fn test_mesh_m2_b5_nan_operand_order_trim_end_and_jtot_parity() {
     m_j.omega.fill(-1.0e-5);
     let plan_noop =
         build_plan_for_given_dq(&m_j, &m_j.dq.clone()).expect("plan");
-    let err_j = execute_adjust_mesh_from_plan_with(&mut m_j, plan_noop, false)
-        .expect_err("negative J_tot must trigger signed max check");
-    assert!(err_j.to_string().contains("angular momentum"), "{err_j}");
+    execute_adjust_mesh_from_plan_with(&mut m_j, plan_noop, false)
+        .expect("J_tot mismatch keeps going");
 
     // 6. `compute_delta_m` rejects `NaN` dt.
     assert!(compute_delta_m(&mut m_j, f64::NAN).is_err());

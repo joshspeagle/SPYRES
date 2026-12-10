@@ -327,7 +327,6 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
         "&controls\n  kap_file_prefix = 'bogus_kap'\n/\n",
         "&controls\n  kap_co_prefix = 'bogus_co'\n/\n",
         "&controls\n  kap_lowt_prefix = 'bogus_lowt'\n/\n",
-        "&controls\n  cool_wind_rgb_scheme = 'bogus_wind'\n/\n",
         "&controls\n  overshoot_scheme(1) = 'bogus_ov'\n/\n",
         "&controls\n  phase_separation_option = 'bogus_phase'\n/\n",
     ]
@@ -343,6 +342,16 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
             "expected InvalidInput for {body}: got {err}"
         );
     }
+
+    // Wind scheme names are compared only when the wind is evaluated
+    // (`star/private/winds.f90:399-403`), so the inlist itself loads.
+    let lazy_wind = tmp.root.join("inlist_opt_lazy_wind");
+    fs::write(
+        &lazy_wind,
+        "&controls\n  cool_wind_rgb_scheme = 'bogus_wind'\n  hot_wind_scheme = 'Kudritzki'\n/\n",
+    )
+    .expect("write lazy wind scheme");
+    assert!(InlistBundle::from_file(&lazy_wind).is_ok());
 
     let trailing_sp_ok = tmp.root.join("inlist_opt_trailing_sp");
     fs::write(

@@ -374,16 +374,11 @@ fn run_solve_omega_mix_quad(
                 &mut rhs,
             );
 
-            if solve_tridiag(
+            // `star/private/solve_omega_mix.f90:222-227`: `solve_tridiag`
+            // always returns `ierr = 0`, so the retry branch is never taken.
+            solve_tridiag(
                 &dl, &d, &du, &rhs, &mut del, &mut bp, &mut vp, &mut xp, nz,
-            )
-            .is_err()
-            {
-                outcome = OmegaMixOutcome::Retry(String::from(
-                    "matrix solve failed in solve mix",
-                ));
-                break 'step_loop;
-            }
+            );
 
             for k in 1..nz {
                 d_x[k] += del[k];
@@ -495,38 +490,24 @@ fn solve_tridiag(
     vp: &mut [Quad],
     xp: &mut [Quad],
     n: usize,
-) -> Result<(), ()> {
-    if n == 0 {
-        return Ok(());
-    }
+) {
+    // `star/private/solve_omega_mix.f90:415-431`: no pivot or finiteness
+    // checks, and `ierr` stays 0, so zero or non-finite pivots propagate.
     bp[0] = diag[0];
     vp[0] = rhs[0];
-    if !bp[0].is_finite() || bp[0] == Quad::ZERO {
-        return Err(());
-    }
 
     for i in 1..n {
         let m = sub[i - 1] / bp[i - 1];
         bp[i] = diag[i] - m * sup[i - 1];
         vp[i] = rhs[i] - m * vp[i - 1];
-        if !bp[i].is_finite() || bp[i] == Quad::ZERO {
-            return Err(());
-        }
     }
 
     xp[n - 1] = vp[n - 1] / bp[n - 1];
     x[n - 1] = xp[n - 1];
-    if !x[n - 1].is_finite() {
-        return Err(());
-    }
     for i in (0..(n - 1)).rev() {
         xp[i] = (vp[i] - sup[i] * xp[i + 1]) / bp[i];
         x[i] = xp[i];
-        if !x[i].is_finite() {
-            return Err(());
-        }
     }
-    Ok(())
 }
 
 /// Estimates the minimum local angular-momentum mixing timescale across all
