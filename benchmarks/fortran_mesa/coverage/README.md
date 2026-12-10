@@ -158,7 +158,13 @@ run with `MESA_SKIP_OPTIONAL=t`. The job uploads every declared output
 (profiles and `profiles.index`, photos, `.mod` files, `map.data`, astero and
 extras outputs, per-stage snapshots) with an `artifacts_manifest.json`. It
 fails unless the per-stage steps and codes match `mesa_terminations.toml` and
-`mesa_stage_steps.json`. `case-run.yml` with `compare_artifacts=true` and
+`mesa_stage_steps.json`, and unless every output the stored
+`mesa-histories-v4` run of the case holds (`.mod` files and history files,
+whose `date`, `compiler`, `build`, `MESA_SDK_version` and `math_backend`
+header values may differ) is reproduced byte for byte: the job unpacks that
+case from the `data-v1` release archive after checking the archive against
+`bundles.toml`. A hosted run that does not reproduce the stored run is not a
+reference. `case-run.yml` with `compare_artifacts=true` and
 `artifacts_run_id=<that run>` compares a SPYRES run's outputs with them byte
 for byte:
 

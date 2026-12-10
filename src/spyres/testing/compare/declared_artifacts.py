@@ -21,6 +21,7 @@ import pathlib
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
+from spyres.testing.compare.history.types import DEFAULT_IGNORED_HEADER_KEYS
 from spyres.testing.compare.mod import diff as _mod_diff
 from spyres.testing.compare.mod import parser as _mod_parser
 from spyres.testing.compare.mod import types as _mod_types
@@ -71,9 +72,11 @@ _EXCLUDED_TOP_DIRS: frozenset[str] = frozenset(
         ".mesa_temp_cache",
     }
 )
-_VOLATILE_PROFILE_HEADER_KEYS: frozenset[str] = frozenset(
-    {"compiler", "build", "MESA_SDK_version", "math_backend", "date"}
-)
+# Header values that differ between two runs of the same physics (provenance
+# of the build and the date). One set for history, profile and any other
+# declared artifact in the same layout, so a change to what counts as
+# provenance changes every comparator at once.
+_VOLATILE_PROFILE_HEADER_KEYS: frozenset[str] = DEFAULT_IGNORED_HEADER_KEYS
 _PHOTO_MAGIC_PREFIXES: tuple[bytes, ...] = (b"FMPHOTO2", b"FMBINPH")
 
 
@@ -295,19 +298,21 @@ def _categorize_file_diff(
             )
         return "data_differs", _mod_diff_detail(ref_bytes, run_bytes)
 
-    if kind == "profile":
-        try:
-            ref_text = ref_bytes.decode("utf-8", errors="strict")
-            run_text = run_bytes.decode("utf-8", errors="strict")
-        except UnicodeDecodeError:
-            return "data_differs", "non-utf8 profile payload"
-        if _is_profile_metadata_only(ref_text, run_text):
-            return (
-                "metadata_header_only",
-                "only compiler/SDK/math_backend/date header metadata differs",
-            )
-        return "data_differs", ""
-
+    # Profiles, and any other declared artifact written in MESA's profile or
+    # history layout (column numbers, header names, header values, blank,
+    # column numbers, column names, rows), such as an extras
+    # final_profile.data: only the provenance header values may differ.
+    try:
+        ref_text = ref_bytes.decode("utf-8", errors="strict")
+        run_text = run_bytes.decode("utf-8", errors="strict")
+    except UnicodeDecodeError:
+        detail = "non-utf8 profile payload" if kind == "profile" else ""
+        return "data_differs", detail
+    if _is_profile_metadata_only(ref_text, run_text):
+        return (
+            "metadata_header_only",
+            "only compiler/SDK/math_backend/date header metadata differs",
+        )
     return "data_differs", ""
 
 

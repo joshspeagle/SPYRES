@@ -129,9 +129,18 @@ permissions:
   # download-artifact reads the build artifact of `build_run_id`.
   actions: read
 
-concurrency:
-  group: mesa-overlay-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.build_run_id }}-${{ inputs.cases }}-${{ inputs.models }}-${{ inputs.first_model }}-${{ inputs.families }}-${{ inputs.zones }}
-  cancel-in-progress: false
+# Every job runs on ubuntu-24.04, the Ubuntu release of the host that made
+# the stored MESA 26.4.1 references (mesa-histories-v4). MESA calls the host
+# glibc libm directly where code uses Fortran intrinsics outside math_lib (for
+# example log, log10, pow and atan2 in star/private/rsp_build.f90,
+# rsp_lina.f90 and rsp_relax_env.f90, and parts of adipls and colors), so a
+# newer image's libm changes those results: on ubuntu-26.04, the hosted runs of
+# six RSP cases did not reproduce the stored final.mod files.
+
+# No concurrency group: GitHub refuses to start a run whose group name is
+# longer than 400 characters, and a group built from a 16-case list passes
+# that (the dispatch fails with no jobs). Every run uploads under its own run
+# id, so two runs of the same request do not interfere.
 
 env:
   OMP_NUM_THREADS: "4"
@@ -150,7 +159,7 @@ env:
 jobs:
   plan:
     name: Validate Inputs and Plan Jobs
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       build: ${{ steps.plan.outputs.build }}
@@ -187,7 +196,7 @@ jobs:
     name: Build MESA 26.4.1 and the gcov Overlay
     needs: plan
     if: needs.plan.outputs.build == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
       - name: Checkout repository
@@ -263,7 +272,7 @@ jobs:
     name: Build Release Wheel and spyres-replay
     needs: plan
     if: inputs.mode == 'capture'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - name: Checkout repository
@@ -308,7 +317,7 @@ jobs:
       && needs.plan.outputs.has_cases == 'true'
       && (needs.mesa-build.result == 'success' || needs.mesa-build.result == 'skipped')
       && (needs.tools.result == 'success' || needs.tools.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.job_minutes }}
     strategy:
       fail-fast: false
@@ -435,10 +444,36 @@ jobs:
           fi
           exit "$STATUS"
 
+      # The stored MESA 26.4.1 run of this case (mesa-histories-v4, release
+      # data-v1): the archive is checked against bundles.toml and only this
+      # case's directory is unpacked.
+      - name: Fetch the case's mesa-histories-v4 reference (artifacts)
+        if: inputs.mode == 'artifacts'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          read -r TAG ARCHIVE SHA < <(python - <<'PY'
+          import tomllib
+          d = tomllib.load(open("src/spyres/data/bundles.toml", "rb"))
+          b = next(b for b in d["bundles"] if b["name"] == "mesa_histories")
+          print(d["release"]["tag"], b["archive"], b["archive_sha256"])
+          PY
+          )
+          mkdir -p "$MESA_CI_ROOT/v4"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$ARCHIVE" \
+            -O "$MESA_CI_ROOT/v4/$ARCHIVE"
+          echo "$SHA  $MESA_CI_ROOT/v4/$ARCHIVE" | sha256sum -c -
+          tar --zstd -xf "$MESA_CI_ROOT/v4/$ARCHIVE" -C "$MESA_CI_ROOT/v4" \
+            --wildcards "runs/$SUITE/$CASE/*"
+          rm "$MESA_CI_ROOT/v4/$ARCHIVE"
+          find "$MESA_CI_ROOT/v4/runs/$SUITE/$CASE" -type f | wc -l
+
       # The pristine tree of the build, not the gcov overlay: the outputs are
       # the reference SPYRES is compared with byte for byte. A step count or
-      # termination code that differs from the ledgers fails the job, and
-      # the record says ref_mismatch: such outputs are not a reference.
+      # termination code that differs from the ledgers, or an output that
+      # differs from the stored v4 run of the case, fails the job, and the
+      # record says ref_mismatch: such outputs are not a reference.
       - name: Run the case (artifacts)
         if: inputs.mode == 'artifacts'
         run: |
@@ -454,6 +489,7 @@ jobs:
             --threads "$OMP_NUM_THREADS" \
             --timeout-sec "$TIMEOUT_SEC" \
             --max-rss-gb "$MAX_RSS_GB" \
+            --v4-runs-dir "$MESA_CI_ROOT/v4/runs" \
             > "$OUT_DIR/run.log" 2>&1 || STATUS=$?
           tail -n 40 "$OUT_DIR/run.log"
           python - "$OUT_DIR/artifacts/runs/$SUITE/$CASE/artifacts_manifest.json" >> "$GITHUB_STEP_SUMMARY" <<'PY' || STATUS=1
@@ -465,7 +501,8 @@ jobs:
               print(f"No artifacts manifest: {exc}")
               raise SystemExit(1)
           for k in ("status", "stage_steps", "stage_codes", "ref_matched",
-                    "ref_reason", "regenerated_inputs", "wall_sec",
+                    "ref_reason", "v4_files_checked", "v4_mismatches",
+                    "regenerated_inputs", "wall_sec",
                     "peak_rss_mb", "counts_by_kind"):
               print(f"- `{k}`: {d.get(k)}")
           if d.get("status") != "ok" or d.get("ref_matched") is not True:

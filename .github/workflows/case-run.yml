@@ -97,12 +97,10 @@ permissions:
   # download-artifact reads the MESA outputs of artifacts_run_id.
   actions: read
 
-# Reruns of the same request queue behind each other; a different request on
-# the same ref (other cases, mode or window) runs alongside. Nothing cancels
-# a run in progress, so another lane's run is never lost.
-concurrency:
-  group: case-run-${{ github.ref }}-${{ inputs.mode }}-${{ inputs.window }}-${{ inputs.respect_intervals }}-${{ inputs.compare_artifacts }}-${{ inputs.artifacts_run_id }}-${{ inputs.cases }}
-  cancel-in-progress: false
+# No concurrency group: GitHub refuses to start a run whose group name is
+# longer than 400 characters, and a group built from a 16-case list can pass
+# that (the dispatch fails with no jobs). Every run uploads under its own run
+# id and nothing is cancelled, so another lane's run is never lost.
 
 env:
   OMP_NUM_THREADS: "4"
