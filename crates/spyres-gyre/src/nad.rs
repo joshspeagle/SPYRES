@@ -145,7 +145,7 @@ impl NadTrans {
     ) -> Result<(Cplx, Cplx), GyreError> {
         let omega_rot = cx.omega_rot(self.pt[i])?;
         let omega_c = cx.omega_c_c(omega_rot, st.omega);
-        let lambda = cx.lambda_c_st(omega_rot, st);
+        let lambda = cx.lambda_c_st(omega_rot, st)?;
         Ok((omega_c, lambda))
     }
 
@@ -816,8 +816,8 @@ impl NadEqns {
         let omega_rot_i = cx.omega_rot(cx.pt_i)?;
         let omega_c = cx.omega_c_c(omega_rot, omega);
         let i_omega_c = Cplx::new(0.0, 1.0) * sqrt_c(c(alpha_omg)) * omega_c;
-        let lambda = cx.lambda_c_st(omega_rot, st);
-        let l_i = cx.l_e_c_st(omega_rot_i, st);
+        let lambda = cx.lambda_c_st(omega_rot, st)?;
+        let l_i = cx.l_e_c_st(omega_rot_i, st)?;
         let oc2 = omega_c.powi2();
         // c_1*alpha_omg*omega_c**2, written out each time upstream
         let c1ao2 = c(c_1 * alpha_omg) * oc2;
@@ -1164,7 +1164,7 @@ impl NadBound {
                 let c_1 = self.coeff[0][J_C_1];
                 let omega_rot = cx.omega_rot(self.pt[0])?;
                 let omega_c = cx.omega_c_c(omega_rot, omega);
-                let l_i = cx.l_e_c_st(omega_rot, st);
+                let l_i = cx.l_e_c_st(omega_rot, st)?;
                 b[bx(1, 1)] = c(c_1 * self.alpha_omg) * omega_c.powi2();
                 b[bx(1, 2)] = -l_i;
                 b[bx(1, 3)] = c(alpha_grv) * (-l_i);
@@ -1264,7 +1264,7 @@ impl NadBound {
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_c(omega_rot, omega);
         let i_omega_c = Cplx::new(0.0, 1.0) * sqrt_c(c(alpha_omg)) * omega_c;
-        let l_e = cx.l_e_c_st(omega_rot, st);
+        let l_e = cx.l_e_c_st(omega_rot, st)?;
         let f_rht = c(1.0) - c(0.25 * alpha_rht) * i_omega_c * c(c_thn);
         let mut b = [c(0.0); 18];
         // Rows 2 and 3 are common to every outer type
@@ -1298,7 +1298,7 @@ impl NadBound {
             }
             NadOuterBound::Dziem => {
                 // build_dziem_o_
-                let lambda = cx.lambda_c_st(omega_rot, st);
+                let lambda = cx.lambda_c_st(omega_rot, st)?;
                 b[bx(1, 1)] = c(1.0) + (lambda / c1ao2 - c(4.0) - c1ao2) / c(v);
                 b[bx(1, 2)] = c(-1.0);
                 b[bx(1, 3)] =
@@ -1310,7 +1310,7 @@ impl NadBound {
             }
             NadOuterBound::Isothrm | NadOuterBound::Unno => {
                 // build_decomp_o_
-                let lambda = cx.lambda_c_st(omega_rot, st);
+                let lambda = cx.lambda_c_st(omega_rot, st)?;
                 let a_11 = c(v / gamma_1 - 3.0);
                 let a_12 = lambda / c1ao2 - c(v / gamma_1);
                 let a_13 = c(alpha_grv) * (lambda / c1ao2);
@@ -1353,7 +1353,7 @@ impl NadBound {
             }
             NadOuterBound::Jcd => {
                 // build_jcd_o_
-                let lambda = cx.lambda_c_st(omega_rot, st);
+                let lambda = cx.lambda_c_st(omega_rot, st)?;
                 let chi = atmos_chi_c(
                     v,
                     a_s,

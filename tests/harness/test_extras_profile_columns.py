@@ -151,36 +151,38 @@ def test_py_adapter_wires_all_extra_profile_and_header_hooks(
         assert 0.5 < surf_val <= 1.0
 
 
-@pytest.mark.parametrize(
-    "bad_kind",
-    ["wrong_len", "empty_col_name", "empty_hdr_name", "raised"],
-)
-def test_py_adapter_profile_and_header_errors_propagate(
+class _BadExtras:
+    """Extras returning a bad item of kind `bad_kind`."""
+
+    def __init__(self, bad_kind: str) -> None:
+        self.bad_kind = bad_kind
+
+    def extra_history_header_items(
+        self, _s: dict[str, Any]
+    ) -> list[tuple[str, float]]:
+        if self.bad_kind == "empty_hdr_name":
+            return [("   ", 1.0)]
+        return []
+
+    def extra_profile_columns(
+        self, s: dict[str, Any]
+    ) -> list[tuple[str, list[float]]]:
+        if self.bad_kind == "wrong_len":
+            return [("bad_len", [1.0] * (int(s["nz"]) - 1))]
+        if self.bad_kind == "empty_col_name":
+            return [("", [1.0] * int(s["nz"]))]
+        if self.bad_kind == "raised":
+            raise RuntimeError("boom in extra_profile_columns")
+        return []
+
+
+@pytest.mark.parametrize("bad_kind", ["wrong_len", "raised"])
+def test_py_adapter_profile_errors_propagate(
     tmp_path: pathlib.Path, bad_kind: str
 ) -> None:
-    """Invalid extra columns/headers or Python exceptions fail loudly."""
+    """A wrong-length extra column or a Python exception fails loudly."""
     case_dir = tmp_path / "bad_case"
     _write_minimal_case(case_dir)
-
-    class _BadExtras:
-        def extra_history_header_items(
-            self, _s: dict[str, Any]
-        ) -> list[tuple[str, float]]:
-            if bad_kind == "empty_hdr_name":
-                return [("   ", 1.0)]
-            return []
-
-        def extra_profile_columns(
-            self, s: dict[str, Any]
-        ) -> list[tuple[str, list[float]]]:
-            if bad_kind == "wrong_len":
-                return [("bad_len", [1.0] * (int(s["nz"]) - 1))]
-            if bad_kind == "empty_col_name":
-                return [("", [1.0] * int(s["nz"]))]
-            if bad_kind == "raised":
-                raise RuntimeError("boom in extra_profile_columns")
-            return []
-
     with pytest.raises(ValueError):
         harness_runner.run_trace_inprocess(
             "star",
@@ -189,8 +191,70 @@ def test_py_adapter_profile_and_header_errors_propagate(
             max_steps=1,
             write_profiles=True,
             is_logs_dir=True,
-            extras=_BadExtras(),
+            extras=_BadExtras(bad_kind),
         )
+
+
+# A blank name is written as 40 blanks plus the `1x` blank (`(a40, 1x)`),
+# and the value 1.0 as `(1pes40.16e3, 1x)`.
+_BLANK_NAME = " " * 41
+_ONE = f"{'1.0000000000000000E+000':>40} "
+
+
+def test_py_adapter_blank_extra_profile_column_name_is_written(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Upstream writes a blank extra profile column name as it is
+    (`star/private/profile.f90:415-424`).
+    """
+    case_dir = tmp_path / "case"
+    out_dir = tmp_path / "out"
+    _write_minimal_case(case_dir)
+    harness_runner.run_trace_inprocess(
+        "star",
+        case_dir,
+        out_dir,
+        max_steps=1,
+        write_profiles=True,
+        is_logs_dir=True,
+        extras=_BadExtras("empty_col_name"),
+    )
+    profiles = sorted((out_dir / "LOGS").glob("profile*.data"))
+    assert profiles
+    for prof_path in profiles:
+        lines = prof_path.read_text(encoding="utf-8").splitlines()
+        assert lines[5].endswith(_BLANK_NAME)
+        assert len(lines[5]) > len(_BLANK_NAME)
+        rows = [ln for ln in lines[6:] if ln.strip()]
+        assert rows
+        assert all(row.endswith(_ONE) for row in rows)
+
+
+def test_py_adapter_blank_extra_history_header_name_is_written(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Upstream writes a blank extra history header item name as it is
+    (`star/private/history.f90:337-345, 1223-1236`).
+    """
+    case_dir = tmp_path / "case"
+    out_dir = tmp_path / "out"
+    _write_minimal_case(case_dir)
+    harness_runner.run_trace_inprocess(
+        "star",
+        case_dir,
+        out_dir,
+        max_steps=1,
+        write_profiles=True,
+        is_logs_dir=True,
+        extras=_BadExtras("empty_hdr_name"),
+    )
+    lines = (
+        (out_dir / "LOGS" / "history.data")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
+    assert lines[1].endswith(_BLANK_NAME)
+    assert lines[2].endswith(_ONE)
 
 
 def test_newly_graduated_profile_header_cases_status_and_attachment() -> None:

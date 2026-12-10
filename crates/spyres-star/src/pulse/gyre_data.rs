@@ -10,7 +10,7 @@
 //! `global_data(3)` and `point_data(n_cols, nn)` in GYRE order (centre to
 //! surface), which is what MESA passes to GYRE's `set_model`.
 //!
-//! Supported: schemas 101, 110, and 120 (`eps_grav` column), with or
+//! Schemas 101, 110, and 120 (`eps_grav` column), with or
 //! without the central point, with or without the surface point, with or
 //! without an attached `build_atm` atmosphere, interpolated or mass-conserving
 //! face densities, and capped or uncapped composition double points.
@@ -215,10 +215,13 @@ pub fn get_gyre_data(
     } else {
         None
     };
+    // `n_atm = s%atm_structure_num_pts`, `nn_atm = n_atm - 1`
+    // (`star/private/pulse_gyre.f90:103-104`). With `n_atm = 0` upstream's
+    // `nn` is one short and the `j /= nn+1` check stops (`:249`).
     let n_atm = atm_opt.as_ref().map_or(0, |a| a.points.len());
-    if add_atmosphere && n_atm < 2 {
+    if add_atmosphere && n_atm == 0 {
         return Err(GyreDataError::Upstream(
-            "get_gyre_data: build_atm returned fewer than 2 points",
+            "Invalid cell index in get_gyre_data",
         ));
     }
     let nn_atm = n_atm.saturating_sub(1);
@@ -475,12 +478,57 @@ impl<'a> GyreDataInput<'a> {
 /// # Errors
 ///
 /// As [`GyreDataInput::from_model`] and [`get_gyre_data`].
+///
+/// For `gyre_data_schema = 120` upstream first re-evaluates
+/// `eval_eps_grav_and_partials` for every cell in place
+/// (`star/private/pulse_gyre.f90:191-200`) and stores the faces of the new
+/// `s% eps_grav_ad% val`. This function does the same on a copy of `model`,
+/// so the returned data are upstream's; [`star_get_pulse_data_gyre_in_place`]
+/// also keeps the re-evaluated `eps_grav_ad` on the caller's model, as
+/// upstream does.
 pub fn star_get_pulse_data_gyre(
     model: &StarModel,
     add_center_point: bool,
     keep_surface_point: bool,
     add_atmosphere: bool,
 ) -> Result<(Vec<f64>, Vec<Vec<f64>>), GyreDataError> {
+    if model.controls.gyre_data_schema == 120 {
+        let mut copy = model.clone();
+        return star_get_pulse_data_gyre_in_place(
+            &mut copy,
+            add_center_point,
+            keep_surface_point,
+            add_atmosphere,
+        );
+    }
+    let input = GyreDataInput::from_model(model)?;
+    get_gyre_data(&input, add_center_point, keep_surface_point, add_atmosphere)
+}
+
+/// [`star_get_pulse_data_gyre`] keeping upstream's side effect on the star:
+/// with `gyre_data_schema = 120` the `eps_grav_ad` of every cell is
+/// re-evaluated in place by `eval_eps_grav_and_partials`
+/// (`star/private/pulse_gyre.f90:191-200`, `star/private/eps_grav.f90:35-69`)
+/// before the point data are stored.
+///
+/// # Errors
+///
+/// [`GyreDataError::Upstream`] when `eval_eps_grav_and_partials` fails
+/// (`'failed in call to eval_eps_grav_and_partials'`, `:195-197`), and as
+/// [`GyreDataInput::from_model`] and [`get_gyre_data`].
+pub fn star_get_pulse_data_gyre_in_place(
+    model: &mut StarModel,
+    add_center_point: bool,
+    keep_surface_point: bool,
+    add_atmosphere: bool,
+) -> Result<(Vec<f64>, Vec<Vec<f64>>), GyreDataError> {
+    if model.controls.gyre_data_schema == 120 {
+        crate::hydro::eps_grav::eval_eps_grav(model).map_err(|_| {
+            GyreDataError::Upstream(
+                "failed in call to eval_eps_grav_and_partials",
+            )
+        })?;
+    }
     let input = GyreDataInput::from_model(model)?;
     get_gyre_data(&input, add_center_point, keep_surface_point, add_atmosphere)
 }

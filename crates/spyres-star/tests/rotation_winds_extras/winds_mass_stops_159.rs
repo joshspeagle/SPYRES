@@ -180,10 +180,12 @@ fn test_super_eddington_wind_and_boost_use_prev_ledd_and_half_vesc2() {
 #[test]
 fn test_wind_schemes_gates_t_center_taper_envelope_limits_dt_ramp_and_rlo_wind()
 {
-    // WindScheme::parse_name accepts "" and "other", rejects "none" and typos.
+    // WindScheme::parse_name uses Fortran string equality: "" and "other",
+    // case-sensitive (`star/private/winds.f90:319-399`).
     assert_eq!(WindScheme::parse_name(""), Some(WindScheme::None));
     assert_eq!(WindScheme::parse_name("other"), Some(WindScheme::Other));
-    assert_eq!(WindScheme::parse_name("OTHER"), Some(WindScheme::Other));
+    assert_eq!(WindScheme::parse_name("other  "), Some(WindScheme::Other));
+    assert_eq!(WindScheme::parse_name("OTHER"), None);
     assert_eq!(WindScheme::parse_name("none"), None);
     assert_eq!(WindScheme::parse_name("bogus"), None);
 
@@ -1787,8 +1789,8 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
         Err(StarError::InvalidInput(_))
     ));
 
-    // 2. Invalid `Dutch_wind_lowT_scheme` errors loudly only when `Dutch` is
-    //    active (`winds.f90:576-593`); `'other'` succeeds otherwise (`#435`).
+    // 2. An unknown `Dutch_wind_lowT_scheme` is not an error: upstream prints
+    //    a message and uses `w = 0` for the low-T part (`winds.f90:587-591`).
     model.controls.hot_wind_full_on_t = 12_000.0;
     model.controls.cool_wind_full_on_t = 8_000.0;
     model.controls.mix_wind.dutch_wind_lowt_scheme = String::from("other");
@@ -1796,10 +1798,7 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
     model.controls.cool_wind_rgb_scheme = String::from("Dutch");
     model.controls.mix_wind.hot_wind_scheme = String::from("Dutch");
     model.controls.mix_wind.dutch_wind_lowt_scheme = String::from("bogus");
-    assert!(matches!(
-        do_set_mdot(&mut model),
-        Err(StarError::InvalidInput(_))
-    ));
+    assert!(do_set_mdot(&mut model).is_ok());
     model.controls.cool_wind_rgb_scheme.clear();
     model.controls.mix_wind.hot_wind_scheme.clear();
     model.controls.mix_wind.dutch_wind_lowt_scheme = String::from("de Jager");

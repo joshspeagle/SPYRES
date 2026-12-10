@@ -440,7 +440,6 @@ pub fn star_evolve_step_part1(
     let pre_step_dt_limit_ratio = model.dt_limit_ratio;
     let pre_step_dt_limit_ratio_old = model.dt_limit_ratio_old;
     let pre_step_mstar_dot_old = model.aux.step_hist.mstar_dot_old;
-    let explicit_step_mdot = model.mstar_dot;
 
     model.aux.okay_to_set_mlt_vc = false;
     let (num_splits, num_merges, mut pre_remesh_model) =
@@ -573,7 +572,7 @@ pub fn star_evolve_step_part1(
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
-    if let Err(e) = set_step_mdot(model, explicit_step_mdot, extras) {
+    if let Err(e) = set_step_mdot(model, extras) {
         model.controls.mix_wind.accreted_material_j = saved.accreted_material_j;
         model.model_number = model.model_number_old;
         set_nonzero_ierr_if_retriable(model, &e);
@@ -598,28 +597,23 @@ pub fn star_evolve_step_part1(
     })
 }
 
-/// Evaluates the step's `mstar_dot` (`set_mdot` and `other_adjust_mdot`,
-/// `star/private/evolve.f90:426-427`), restoring the explicit rate when the
-/// `other_adjust_mdot` hook declines without mutating `m.mstar_dot`.
+/// Evaluates the step's `mstar_dot` (`set_mdot` in
+/// `star/private/winds.f90:35-51`, called from `star/private/evolve.f90:427`):
+/// `do_set_mdot` then, when `use_other_adjust_mdot`, the `other_adjust_mdot`
+/// hook. An unregistered hook is upstream's `null_other_adjust_mdot`, which
+/// leaves `mstar_dot` unchanged (`star/other/other_adjust_mdot.f90:31-36`).
 fn set_step_mdot(
     model: &mut StarModel,
-    explicit_step_mdot: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
+    do_set_mdot_with_extras(model, extras)?;
     if model.controls.use_other_adjust_mdot {
-        let prev_rot_boost = model.aux.step_hist.rotational_mdot_boost_old;
-        do_set_mdot_with_extras(model, extras)?;
         let pre_hook_mdot = model.mstar_dot;
         if let Some(adj_mdot) =
             extras.other_adjust_mdot(model, pre_hook_mdot)?
         {
             model.mstar_dot = adj_mdot;
-        } else if model.mstar_dot.to_bits() == pre_hook_mdot.to_bits() {
-            model.mstar_dot = explicit_step_mdot;
-            model.aux.step_hist.rotational_mdot_boost_old = prev_rot_boost;
         }
-    } else {
-        do_set_mdot_with_extras(model, extras)?;
     }
     Ok(())
 }
@@ -1252,7 +1246,6 @@ pub(crate) fn star_evolve_step_outcome_checked(
     let pre_step_dt_limit_ratio = model.dt_limit_ratio;
     let pre_step_dt_limit_ratio_old = model.dt_limit_ratio_old;
     let pre_step_mstar_dot_old = model.aux.step_hist.mstar_dot_old;
-    let explicit_step_mdot = model.mstar_dot;
 
     // Keep `okay_to_set_mlt_vc = false` across `remesh_star_before_step` until
     // `save_old_values()` copies `mlt_vc` into `mlt_vc_old` (`evolve.f90:321`,
@@ -1413,7 +1406,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
-        if let Err(e) = set_step_mdot(model, explicit_step_mdot, extras) {
+        if let Err(e) = set_step_mdot(model, extras) {
             model.controls.mix_wind.accreted_material_j =
                 saved.accreted_material_j;
             model.model_number = model.model_number_old;

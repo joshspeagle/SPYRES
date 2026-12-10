@@ -380,6 +380,29 @@ def _clear_stale_history_outputs(
                 stale.unlink(missing_ok=True)
 
 
+def clear_stale_artifact_outputs(out_target: pathlib.Path) -> None:
+    """Remove stale non-history outputs under ``out_target`` before a run."""
+    if not out_target.is_dir():
+        return
+    for sub in ("photos", "photos1", "photos2", "outputs"):
+        sub_dir = out_target / sub
+        if sub_dir.is_dir():
+            shutil.rmtree(sub_dir)
+    for pattern in (
+        "*.mod",
+        "*.photo",
+        "map.data",
+        "freqs.dat",
+        "entropy.dat",
+        "7B_2nd_crossing.data",
+        "profiles.index",
+        "*prof*.data",
+    ):
+        for stale in out_target.rglob(pattern):
+            if stale.is_file():
+                stale.unlink(missing_ok=True)
+
+
 def locate_track_histories(
     out_target: pathlib.Path,
     is_logs_dir: bool,

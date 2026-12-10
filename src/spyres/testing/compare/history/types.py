@@ -14,6 +14,9 @@ import numpy as np
 EXIT_PARTIAL_IDENTICAL: int = 3
 
 
+# Provenance header values ignored unless --strict-headers is given. The
+# declared-artifact comparator (spyres.testing.compare.declared_artifacts)
+# uses the same set for profiles and other files in the same layout.
 DEFAULT_IGNORED_HEADER_KEYS: frozenset[str] = frozenset(
     {
         "date",

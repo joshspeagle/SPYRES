@@ -2,9 +2,8 @@
 //! GYRE rotation models: the abstract `rot_${S}$` interface (`rot/rot_m.fypp`),
 //! `null_rot_${S}$` (`rot/null_rot_m.fypp`) and the factory
 //! `rot_${S}$_` (`rot/rot_factory_m.fypp`), in the `rt`/`ct` instantiations
-//! through [`Scalar`]. `tar_rot_m` needs `tar_fit_m` (HDF5 fit tables) and is
-//! not ported yet, so the `TAR` branch of the factory returns
-//! [`GyreError::Unported`].
+//! through [`Scalar`], and `tar_rot_${S}$` (`rot/tar_rot_m.fypp`) on
+//! `tar_fit_m`.
 
 use crate::cheb_fit_m::H5Read;
 use crate::crmath::sqrt_c;
@@ -17,9 +16,17 @@ use crate::GyreError;
 /// The abstract `rot_${S}$` type (`rot_m.fypp`).
 pub trait Rot<T: Scalar> {
     /// `l_e(Omega_rot, omega)`: the effective harmonic degree.
-    fn l_e(&self, omega_rot: f64, omega: T) -> T;
+    ///
+    /// # Errors
+    ///
+    /// Upstream `@:ASSERT`/`@:ABORT` stops of the rotation model.
+    fn l_e(&self, omega_rot: f64, omega: T) -> Result<T, GyreError>;
     /// `lambda(Omega_rot, omega)`: the angular eigenvalue.
-    fn lambda(&self, omega_rot: f64, omega: T) -> T;
+    ///
+    /// # Errors
+    ///
+    /// As [`Rot::l_e`].
+    fn lambda(&self, omega_rot: f64, omega: T) -> Result<T, GyreError>;
 }
 
 /// `null_rot_${S}$` (`null_rot_m.fypp:34-100`).
@@ -38,64 +45,81 @@ impl NullRot {
 
 impl<T: Scalar> Rot<T> for NullRot {
     /// `l_e_${S}$_` (`null_rot_m.fypp:85-100`): `l_e = this%l`.
-    fn l_e(&self, _omega_rot: f64, _omega: T) -> T {
-        T::from_r(f64::from(self.l))
+    fn l_e(&self, _omega_rot: f64, _omega: T) -> Result<T, GyreError> {
+        Ok(T::from_r(f64::from(self.l)))
     }
 
     /// `lambda_${S}$_` (`null_rot_m.fypp:104-121`): the integer product
     /// `this%l*(this%l+1)`.
-    fn lambda(&self, _omega_rot: f64, _omega: T) -> T {
-        T::from_r(f64::from(self.l * (self.l + 1)))
+    fn lambda(&self, _omega_rot: f64, _omega: T) -> Result<T, GyreError> {
+        Ok(T::from_r(f64::from(self.l * (self.l + 1))))
     }
 }
 
-/// The `class(rot_${S}$)` a [`crate::context::Context`] holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The `class(rot_ct)` a [`crate::context::Context`] holds
+/// (`context/context_m.fypp:113`: the context allocates `rot_ct` only).
+#[derive(Debug, Clone)]
 pub enum RotModel {
-    /// `null_rot_${S}$`.
+    /// `null_rot_ct`.
     Null(NullRot),
+    /// `tar_rot_ct`.
+    Tar(Box<TarRot>),
 }
 
 impl RotModel {
-    /// `rot_${S}$_(md_p, rt_p)` (`rot_factory_m.fypp:60-81`).
+    /// `rot_${S}$_(md_p, rt_p)` (`rot/rot_factory_m.fypp:60-81`);
+    /// `gyre_dir` is `GYRE_DIR`, under which `tar_rot_${S}$_` opens its fit
+    /// table.
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for `TAR` (needs `tar_fit_m`);
-    /// [`GyreError::Abort`] for an invalid `coriolis_method`.
-    pub fn new(md_p: &ModePar, rt_p: &RotPar) -> Result<Self, GyreError> {
+    /// [`GyreError::Abort`] for an invalid `coriolis_method`; errors of
+    /// reading the TAR fit table.
+    pub fn new(
+        md_p: &ModePar,
+        rt_p: &RotPar,
+        gyre_dir: &str,
+    ) -> Result<Self, GyreError> {
         match rt_p.coriolis_method.as_str() {
             "NULL" => Ok(Self::Null(NullRot::new(md_p))),
-            "TAR" => Err(GyreError::Unported {
-                what: "coriolis_method = 'TAR' (tar_rot_m, tar_fit_m)",
-                at: "rot/rot_factory_m.fypp:71-72",
-            }),
+            "TAR" => {
+                Ok(Self::Tar(Box::new(TarRot::open(md_p, rt_p, gyre_dir)?)))
+            }
             _ => Err(GyreError::Abort("invalid coriolis_method")),
         }
     }
 
-    /// Dispatch of `l_e`.
-    #[must_use]
-    pub fn l_e<T: Scalar>(&self, omega_rot: f64, omega: T) -> T {
+    /// Dispatch of `l_e` (complex instance).
+    ///
+    /// # Errors
+    ///
+    /// Errors of the TAR model.
+    pub fn l_e(&self, omega_rot: f64, omega: Cplx) -> Result<Cplx, GyreError> {
         match self {
-            Self::Null(r) => Rot::<T>::l_e(r, omega_rot, omega),
+            Self::Null(r) => Rot::<Cplx>::l_e(r, omega_rot, omega),
+            Self::Tar(r) => r.l_e_c(omega_rot, omega),
         }
     }
 
-    /// Dispatch of `lambda`.
-    #[must_use]
-    pub fn lambda<T: Scalar>(&self, omega_rot: f64, omega: T) -> T {
+    /// Dispatch of `lambda` (complex instance).
+    ///
+    /// # Errors
+    ///
+    /// Errors of the TAR model.
+    pub fn lambda(
+        &self,
+        omega_rot: f64,
+        omega: Cplx,
+    ) -> Result<Cplx, GyreError> {
         match self {
-            Self::Null(r) => Rot::<T>::lambda(r, omega_rot, omega),
+            Self::Null(r) => Rot::<Cplx>::lambda(r, omega_rot, omega),
+            Self::Tar(r) => r.lambda_c(omega_rot, omega),
         }
     }
 }
 
 /// `tar_rot_${S}$` (`rot/tar_rot_m.fypp:34-159`): the rotation model of the
 /// traditional approximation, built from a `tar_fit_t` read from a fit table.
-/// It is not a [`RotModel`] variant: the fit tables are HDF5 files and the
-/// reader backend is not decided, so the factory still returns
-/// [`GyreError::Unported`] for `TAR`.
 #[derive(Debug, Clone)]
 pub struct TarRot {
     tf: TarFit,
@@ -146,6 +170,26 @@ impl TarRot {
         })
     }
 
+    /// `tar_rot_${S}$_(md_p, rt_p)` (`rot/tar_rot_m.fypp:75-113`): open
+    /// `GYRE_DIR/data/tar/<file>` read-only (`OPEN_FILE_RO`), read the fit and
+    /// close it.
+    ///
+    /// # Errors
+    ///
+    /// File and format errors; errors of [`TarFit::read`].
+    pub fn open(
+        md_p: &ModePar,
+        rt_p: &RotPar,
+        gyre_dir: &str,
+    ) -> Result<Self, GyreError> {
+        let mut hi = crate::hdf5io::Hdf5Io::open_ro(&Self::fit_path(
+            gyre_dir.trim_end(),
+            md_p,
+            rt_p,
+        ))?;
+        Self::new(md_p, rt_p, &mut hi.root_read())
+    }
+
     /// `lambda_r_` (`tar_rot_m.fypp:136-155`):
     /// `nu = 2*Omega_rot/(omega - m*Omega_rot)`, `tf%lambda(nu)`.
     ///
@@ -173,26 +217,21 @@ impl TarRot {
         )
     }
 
-    /// `lambda_c_` (`tar_rot_m.fypp:136-155`).
+    /// `lambda_c_` (`rot/tar_rot_m.fypp:136-155`, `ct` instance):
+    /// `nu = 2*Omega_rot/(omega - m*Omega_rot)`, `tf%lambda(nu)`.
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`]: `tf%lambda` for complex `nu` needs complex
-    /// `atan`, which is not ported.
+    /// Errors of [`TarFit::lambda_c`].
     pub fn lambda_c(
         &self,
         omega_rot: f64,
         omega: Cplx,
     ) -> Result<Cplx, GyreError> {
-        let _nu = Cplx::real_div(
-            2.0 * omega_rot,
-            omega - Cplx::from_real(f64::from(self.m) * omega_rot),
-        );
-        self.tf.lambda_c()?;
-        Err(GyreError::Unported {
-            what: "complex tar_fit lambda",
-            at: "tar/tar_fit_m.fypp:313-353",
-        })
+        let mo = f64::from(self.m) * omega_rot;
+        let nu =
+            Cplx::real_div(2.0 * omega_rot, Cplx::new(omega.re - mo, omega.im));
+        self.tf.lambda_c(nu)
     }
 
     /// `l_e_c_` (`tar_rot_m.fypp:117-132`).

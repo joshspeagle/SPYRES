@@ -310,7 +310,7 @@ fn test_gradt_excess_columns_track_mltpp_activation() {
         model.xh_mass[k] = 0.0;
         model.yhe_mass[k] = 1.0;
     }
-    set_gradt_excess_alpha(&mut model);
+    set_gradt_excess_alpha(&mut model).expect("set_gradT_excess_alpha");
 
     assert!(model.aux.mixing.gradt_excess_alpha > 0.0);
     assert_eq!(
