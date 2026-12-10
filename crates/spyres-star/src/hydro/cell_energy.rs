@@ -60,7 +60,7 @@ fn mbar_start_qp(model: &StarModel) -> Result<Quad, StarError> {
     )))
 }
 
-/// Result of [`specific_pe_qp`].
+/// Result of `specific_pe_qp`.
 pub struct CellPe {
     /// `cell_specific_PE_qp` before any conversion to `real(dp)`.
     pub pe: Quad,
@@ -101,7 +101,7 @@ pub(crate) fn specific_pe_qp(
     }
 }
 
-/// Result of [`specific_ke_qp`].
+/// Result of `specific_ke_qp`.
 pub struct CellKe {
     /// `cell_specific_KE_qp` before any conversion to `real(dp)`.
     pub ke: Quad,
@@ -260,7 +260,7 @@ pub fn cell_start_specific_ke(model: &StarModel, k: usize) -> f64 {
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when `use_mass_corrections` makes it
-/// read the never-set `mass_correction_start` (see [`mbar_start_qp`]).
+/// read the never-set `mass_correction_start` (see `mbar_start_qp`).
 ///
 /// # Panics
 /// When the result is NaN or infinite, where upstream stops with
