@@ -6,8 +6,8 @@
 //! [`extract_rates_from_reaclib`] selects the rates that involve the nuclides
 //! of a network and builds the [`ReactionData`] table. Upstream keeps both in
 //! module variables; here the inputs are arguments and the result is
-//! returned. The binary cache read and write of `do_read_reaclib` and the
-//! file open stay with the caller (the crate loads its bundled catalog).
+//! returned. The file open and the binary cache of `do_read_reaclib` are in
+//! [`crate::rates_state`].
 
 use std::fmt;
 
@@ -15,6 +15,7 @@ use spyres_chem::{
     get_nuclide_index_in_set, NuclideCatalog, NuclideEntry, NuclideSetEntry,
 };
 use spyres_math::str_to_double;
+use spyres_utils::IntegerDict;
 
 use crate::rates_api::{
     assign_weights, get_reaction_handle, get_reverse_reaction_handle,
@@ -45,27 +46,27 @@ const R_THREE_TWO: i32 = 9;
 const R_ONE_FOUR: i32 = 11;
 
 // Reaction categories (`chem_def.f90`, 1-based indices into `category_name`).
-const IPP: i32 = 1;
-const ICNO: i32 = 2;
+pub(crate) const IPP: i32 = 1;
+pub(crate) const ICNO: i32 = 2;
 const I3ALF: i32 = 3;
-const I_BURN_C: i32 = 4;
-const I_BURN_N: i32 = 5;
-const I_BURN_O: i32 = 6;
-const I_BURN_NE: i32 = 7;
-const I_BURN_NA: i32 = 8;
-const I_BURN_MG: i32 = 9;
-const I_BURN_SI: i32 = 10;
-const I_BURN_S: i32 = 11;
-const I_BURN_AR: i32 = 12;
-const I_BURN_CA: i32 = 13;
-const I_BURN_TI: i32 = 14;
-const I_BURN_CR: i32 = 15;
-const I_BURN_FE: i32 = 16;
-const ICC: i32 = 17;
-const ICO: i32 = 18;
-const IOO: i32 = 19;
-const IPHOTO: i32 = 21;
-const IOTHER: i32 = 24;
+pub(crate) const I_BURN_C: i32 = 4;
+pub(crate) const I_BURN_N: i32 = 5;
+pub(crate) const I_BURN_O: i32 = 6;
+pub(crate) const I_BURN_NE: i32 = 7;
+pub(crate) const I_BURN_NA: i32 = 8;
+pub(crate) const I_BURN_MG: i32 = 9;
+pub(crate) const I_BURN_SI: i32 = 10;
+pub(crate) const I_BURN_S: i32 = 11;
+pub(crate) const I_BURN_AR: i32 = 12;
+pub(crate) const I_BURN_CA: i32 = 13;
+pub(crate) const I_BURN_TI: i32 = 14;
+pub(crate) const I_BURN_CR: i32 = 15;
+pub(crate) const I_BURN_FE: i32 = 16;
+pub(crate) const ICC: i32 = 17;
+pub(crate) const ICO: i32 = 18;
+pub(crate) const IOO: i32 = 19;
+pub(crate) const IPHOTO: i32 = 21;
+pub(crate) const IOTHER: i32 = 24;
 
 /// `max_weaklib_rates` (`reaclib_input.f90:253`).
 const MAX_WEAKLIB_RATES: usize = 1000;
@@ -137,7 +138,7 @@ impl fmt::Display for ReaclibInputError {
 impl std::error::Error for ReaclibInputError {}
 
 /// `type reaclib_data` (`rates_def.f90:74-82`), one entry per record.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ReaclibData {
     /// `chapter(i)`.
     pub chapter: Vec<i32>,
@@ -293,6 +294,10 @@ pub struct ReactionData {
     pub q: Vec<f64>,
     /// `Qneu(i)` (MeV).
     pub qneu: Vec<f64>,
+    /// `reaction_dict`: handle -> index (`reaclib_input.f90:600-615`).
+    pub reaction_dict: Option<IntegerDict>,
+    /// `reverse_dict`: reverse handle -> index.
+    pub reverse_dict: Option<IntegerDict>,
 }
 
 impl ReactionData {
@@ -486,6 +491,8 @@ where
         coefficients: Vec::new(),
         q: Vec::new(),
         qneu: Vec::new(),
+        reaction_dict: None,
+        reverse_dict: None,
     };
     let index_in_set = |name: &str| -> Result<i32, ReaclibInputError> {
         get_nuclide_index_in_set(name, set)
@@ -706,6 +713,34 @@ where
         }
         r.category[i] =
             category_of(chapter, &r.reaction_handle[i], max_lhs_z, min_z);
+
+        // `reaclib_input.f90:600-613`: one dict entry per reaction, and a
+        // reverse entry when the reverse handle is not blank.
+        let iv = i64::try_from(i + 1).unwrap_or(i64::MAX);
+        r.reaction_dict
+            .get_or_insert_with(IntegerDict::new)
+            .define(&r.reaction_handle[i], iv);
+        if !r.reverse_handle[i].trim_end_matches(' ').is_empty() {
+            r.reverse_dict
+                .get_or_insert_with(IntegerDict::new)
+                .define(&r.reverse_handle[i], iv);
+        }
+    }
+
+    // `integer_dict_create_hash` of both dicts; an unassociated dict (no
+    // reaction, or no reverse handle) is `ierr = -1` and `mesa_error`
+    // (`reaclib_input.f90:616-628`).
+    for (d, what) in [
+        (&mut r.reaction_dict, "reaction_dict"),
+        (&mut r.reverse_dict, "reverse_dict"),
+    ] {
+        let ok = d.as_mut().is_some_and(|d| d.create_hash().is_ok());
+        if !ok {
+            return Err(ReaclibInputError::Handle(format!(
+                "FATAL ERROR: extract_rates_from_reaclib failed in \
+                 integer_dict_create_hash ({what})"
+            )));
+        }
     }
 
     // don't allow blanks in reaction flag
@@ -729,20 +764,152 @@ pub struct ExtractedRates {
     pub weight: Vec<f64>,
     /// `weight_reverse(1:nreactions)`.
     pub weight_reverse: Vec<f64>,
+    /// `compute_rev_ratio` output.
+    pub rev: RevRatio,
+}
+
+/// `weak_mask`, `inverse_coefficients`, `inverse_exp` and `inverse_part`
+/// written by `compute_rev_ratio` (`reaclib_support.f90:172-262`); entry
+/// `i - 1` is reaction `i`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RevRatio {
+    /// `weak_mask(i)`.
+    pub weak_mask: Vec<f64>,
+    /// `inverse_coefficients(1:2, i)`.
+    pub inverse_coefficients: Vec<[f64; 2]>,
+    /// `inverse_exp(i)`.
+    pub inverse_exp: Vec<i32>,
+    /// `inverse_part(1:npart, i)`.
+    pub inverse_part: Vec<[f64; NPART]>,
+}
+
+/// `npart` (`chem/public/chem_def.f90:66`).
+pub const NPART: usize = 24;
+
+/// `compute_rev_ratio` (`rates/private/reaclib_support.f90:172-262`) for the
+/// extracted table `rates` and the nuclide data `winvn` (`chem_isos`).
+///
+/// # Errors
+/// [`ReaclibInputError::UnknownNuclide`] for `prot` or `neut` missing from
+/// `winvn` (upstream then indexes `W(-1)`, outside the array) or a species
+/// id outside the catalog.
+pub fn compute_rev_ratio(
+    rates: &ReactionData,
+    winvn: &NuclideCatalog,
+) -> Result<RevRatio, ReaclibInputError> {
+    use spyres_const::{AVO, BOLTZM, HBAR, MEV_TO_ERGS, PI};
+    // `mp`, `mn` are read and never used (`:186-188`); the lookups still
+    // index `W` by `chem_get_iso_id`.
+    for nm in ["prot", "neut"] {
+        if winvn.get_nuclide_index(nm).is_none() {
+            return Err(ReaclibInputError::UnknownNuclide(-1));
+        }
+    }
+    let fac = spyres_math::pow_strict(
+        1e9 * BOLTZM / (2.0 * PI * HBAR * HBAR * AVO),
+        1.5,
+    ) / AVO;
+    let conv = MEV_TO_ERGS;
+    let kb = BOLTZM;
+    let n = rates.len();
+    let mut out = RevRatio {
+        weak_mask: vec![1.0; n],
+        inverse_coefficients: vec![[0.0; 2]; n],
+        inverse_exp: vec![0; n],
+        inverse_part: vec![[0.0; NPART]; n],
+    };
+    for i in 0..n {
+        let flag = rates.reaction_flag[i];
+        if flag == 'w' || flag == 'e' {
+            out.weak_mask[i] = 0.0;
+            out.inverse_coefficients[i] = [-f64::MAX, 0.0];
+            out.inverse_exp[i] = 0;
+            out.inverse_part[i] = [1.0; NPART];
+            continue;
+        }
+        let cidx = usize::try_from(rates.chapter[i] - 1)
+            .ok()
+            .filter(|&c| c < NIN.len())
+            .ok_or(ReaclibInputError::BadChapter {
+                record: i + 1,
+                chapter: rates.chapter[i],
+            })?;
+        let ni = NIN[cidx];
+        let no = NOUT[cidx];
+        let nt = ni + no;
+        let mut ent = Vec::with_capacity(nt);
+        for &id in &rates.pspecies[i][..nt] {
+            ent.push(entry(winvn, id)?);
+        }
+        // g(1:Nt) = 2*spin + 1; mass(1:Nt) = W
+        let g: Vec<f64> = ent.iter().map(|e| 2.0 * e.spin + 1.0).collect();
+        let mass: Vec<f64> = ent.iter().map(|e| e.w).collect();
+        let prod = |v: &[f64]| v.iter().fold(1.0_f64, |a, &b| a * b);
+        let tmp = prod(&mass[..ni]) / prod(&mass[ni..]);
+        let mut c1 = spyres_math::pow_strict(tmp, 1.5)
+            * (prod(&g[..ni]) / prod(&g[ni..]));
+        let sum = |v: &[&NuclideEntry]| {
+            v.iter().fold(0.0_f64, |a, e| a + e.binding_energy)
+        };
+        let sum1 = sum(&ent[..ni]);
+        let sum2 = sum(&ent[ni..]);
+        let c2 = (sum1 - sum2) * conv / kb / 1e9;
+        let ie = i32::try_from(ni).unwrap_or(0) - i32::try_from(no).unwrap_or(0);
+        let mut inv_exp = ie;
+        if ie != 0 {
+            c1 *= spyres_math::powi_strict(fac, ie);
+        } else {
+            inv_exp = 0;
+        }
+        out.inverse_coefficients[i] = [spyres_math::log_strict(c1), c2];
+        out.inverse_exp[i] = inv_exp;
+        let mut part = [0.0; NPART];
+        for (k, slot) in part.iter_mut().enumerate() {
+            let pin = ent[..ni].iter().fold(1.0_f64, |a, e| a * e.pfcn[k]);
+            let pout = ent[ni..].iter().fold(1.0_f64, |a, e| a * e.pfcn[k]);
+            *slot = pin / pout;
+        }
+        out.inverse_part[i] = part;
+    }
+    Ok(out)
 }
 
 /// `do_extract_rates` (`reaclib_input.f90:32-69`), also reached through
 /// `extract_reaclib_rates` (`rates_lib.f90:214-224`) and
-/// `finish_rates_def_init` (`rates_initialize.f90:29-62`).
-///
-/// The last upstream step, `compute_rev_ratio`
-/// (`reaclib_support.f90`), needs the partition-function tables and is not
-/// part of this routine yet, so the routine is mapped as partial.
+/// `finish_rates_def_init` (`rates_initialize.f90:29-62`):
+/// `extract_rates_from_reaclib`, `set_up_network_information`,
+/// `assign_weights`, `compute_rev_ratio`.
 ///
 /// # Errors
-/// As [`extract_rates_from_reaclib`], and an error from
-/// `set_up_network_information` for an empty table.
+/// As [`extract_rates_from_reaclib`] and [`compute_rev_ratio`], and an
+/// error from `set_up_network_information` for an empty table.
 pub fn do_extract_rates<W, I>(
+    reaclib: &ReaclibData,
+    nuclides: &NuclideCatalog,
+    set: &[NuclideSetEntry],
+    use_weaklib: bool,
+    weak_rate_id: W,
+    weak_info: I,
+) -> Result<ExtractedRates, ReaclibInputError>
+where
+    W: Fn(&str, &str) -> usize,
+    I: Fn(&str, &str) -> Option<WeakInfoEntry>,
+{
+    do_extract_rates_with(
+        reaclib,
+        nuclides,
+        set,
+        use_weaklib,
+        weak_rate_id,
+        weak_info,
+    )
+}
+
+/// [`do_extract_rates`] (the body shared with [`crate::rates_state`]).
+///
+/// # Errors
+/// As [`do_extract_rates`].
+pub fn do_extract_rates_with<W, I>(
     reaclib: &ReaclibData,
     nuclides: &NuclideCatalog,
     set: &[NuclideSetEntry],
@@ -766,10 +933,12 @@ where
         .map_err(|e| ReaclibInputError::Handle(e.to_string()))?;
     let (weight, weight_reverse) =
         assign_weights(&data.chapter, &data.pspecies);
+    let rev = compute_rev_ratio(&data, nuclides)?;
     Ok(ExtractedRates {
         data,
         network,
         weight,
         weight_reverse,
+        rev,
     })
 }

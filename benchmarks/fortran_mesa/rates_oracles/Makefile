@@ -39,18 +39,25 @@ EXT_BIN := $(BUILD_DIR)/gen_rates_extended_oracles
 RP_BIN := $(BUILD_DIR)/gen_reaction_parameters_oracle
 WS_BIN := $(BUILD_DIR)/gen_weaklib_setup_oracle
 RX_BIN := $(BUILD_DIR)/gen_reaclib_extract_oracle
+ST_BIN := $(BUILD_DIR)/gen_rates_state_oracle
 OUT ?= mesa_26_4_1_rates_oracles.tsv
 EXT_OUT ?= mesa_26_4_1_rates_extended_oracles.tsv
 RP_OUT ?= mesa_26_4_1_reaction_parameters_oracle.tsv
 WS_OUT ?= mesa_26_4_1_weaklib_setup_oracle.tsv
 RX_OUT ?= mesa_26_4_1_reaclib_extract_oracle.tsv
+ST_OUT ?= mesa_26_4_1_rates_state_oracle.tsv
+# `rates_data` fixture of the rates_state test, run through a MESA tree whose
+# data/rates_data is that fixture (and data/chem_data MESA's own).
+ST_FIXTURE ?= $(abspath ../../../crates/spyres-rates/tests/data/rates_state/rates_data)
+ST_TREE ?= $(BUILD_DIR)/rates_state_tree
+ST_CACHE ?= $(BUILD_DIR)/rates_state_cache
 # REACLIB excerpt, given relative to $(MESA_DIR)/data/rates_data (the file is opened under that directory)
 RX_FILE ?= $(shell python3 -c "import os;print(os.path.relpath(os.path.abspath('../../../crates/spyres-rates/tests/data/reaclib_excerpt'), os.path.join('$(MESA_DIR)','data/rates_data')))")
 RX_CACHE ?= $(BUILD_DIR)/reaclib_cache
 
-.PHONY: all generate run clean
+.PHONY: all generate run clean state
 
-all: $(BIN) $(EXT_BIN) $(RP_BIN) $(WS_BIN) $(RX_BIN)
+all: $(BIN) $(EXT_BIN) $(RP_BIN) $(WS_BIN) $(RX_BIN) $(ST_BIN)
 
 $(BIN): gen_rates_oracles.f90
 	@mkdir -p $(BUILD_DIR)
@@ -72,7 +79,22 @@ $(RX_BIN): gen_reaclib_extract_oracle.f90
 	@mkdir -p $(BUILD_DIR)
 	$(FC) $(FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_reaclib_extract_oracle.f90 $(MESA_LIBS) -o $@
 
-generate: $(BIN) $(EXT_BIN) $(RP_BIN) $(WS_BIN) $(RX_BIN)
+$(ST_BIN): gen_rates_state_oracle.f90
+	@mkdir -p $(BUILD_DIR)
+	$(FC) $(FFLAGS) $(MESA_INCS) -J$(BUILD_DIR) gen_rates_state_oracle.f90 $(MESA_LIBS) -o $@
+
+# Writes the oracle and copies MESA's own caches (jina_reaclib.bin,
+# weakreactions.bin) next to the fixture as tests/data/rates_state/mesa_cache/.
+state: $(ST_BIN)
+	@mkdir -p $(ST_TREE)/data $(ST_CACHE)
+	ln -sfn $(abspath $(MESA_DIR))/data/chem_data $(ST_TREE)/data/chem_data
+	ln -sfn $(abspath $(MESA_DIR))/data/version_number $(ST_TREE)/data/version_number
+	ln -sfn $(ST_FIXTURE) $(ST_TREE)/data/rates_data
+	MESA_TEMP_CACHES_DISABLE=1 MESA_DIR="$(abspath $(ST_TREE))" MESASDK_VERSION_STR="$(SDK_VER)" $(ST_BIN) "$(ST_OUT)" "$(abspath $(ST_CACHE))"
+	@mkdir -p $(ST_FIXTURE)/../mesa_cache
+	cp $(ST_CACHE)/jina_reaclib.bin $(ST_CACHE)/weakreactions.bin $(ST_FIXTURE)/../mesa_cache/
+
+generate: $(BIN) $(EXT_BIN) $(RP_BIN) $(WS_BIN) $(RX_BIN) $(ST_BIN) state
 	MESA_TEMP_CACHES_DISABLE=1 MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" $(BIN) "$(OUT)"
 	MESA_TEMP_CACHES_DISABLE=1 MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" $(EXT_BIN) "$(EXT_OUT)"
 	MESA_TEMP_CACHES_DISABLE=1 MESA_DIR="$(MESA_DIR)" MESASDK_VERSION_STR="$(SDK_VER)" $(RP_BIN) "$(RP_OUT)"
@@ -83,5 +105,5 @@ generate: $(BIN) $(EXT_BIN) $(RP_BIN) $(WS_BIN) $(RX_BIN)
 run: generate
 
 clean:
-	rm -f $(BIN) $(EXT_BIN) $(RP_BIN) $(WS_BIN) $(RX_BIN) $(BUILD_DIR)/*.o $(BUILD_DIR)/*.mod
+	rm -f $(BIN) $(EXT_BIN) $(RP_BIN) $(WS_BIN) $(RX_BIN) $(ST_BIN) $(BUILD_DIR)/*.o $(BUILD_DIR)/*.mod
 	rmdir $(BUILD_DIR) 2>/dev/null || true

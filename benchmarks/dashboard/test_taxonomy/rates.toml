@@ -164,9 +164,6 @@ routines = [
   "rates/private/weaklib_tables.f90::interpolate_weaklib_table::do_linear_interp",
   "rates/private/weaklib_tables.f90::interpolate_weaklib_table::find_location",
   "rates/private/weaklib_tables.f90::interpolate_weaklib_table::setup_for_linear_interp",
-  "rates/public/rates_def.f90::do_get_weak_info_list_id",
-  "rates/public/rates_def.f90::do_get_weak_rate_id",
-  "rates/public/rates_def.f90::get_rates_reaction_id",
   "rates/public/rates_lib.f90::coulomb_set_context",
   "rates/public/rates_lib.f90::eval_FL_epsnuc_3alf",
   "rates/public/rates_lib.f90::eval_ecapnuc_rate",
@@ -299,7 +296,6 @@ recipe = "benchmarks/fortran_mesa/rates_oracles/Makefile"
 precision = "exact"
 routines = [
   "rates/private/reaclib_input.f90::do_extract_rates",
-  "rates/private/reaclib_input.f90::do_read_reaclib",
   "rates/private/reaclib_input.f90::extract_rates_from_reaclib",
   "rates/private/reaclib_input.f90::neutrino_Q",
 ]
@@ -316,7 +312,6 @@ reference = "benchmarks/fortran_mesa/rates_r2_oracles/mesa_26_4_1_rates_r2_oracl
 recipe = "benchmarks/fortran_mesa/recipes/rates_r2_oracles.toml"
 precision = "exact"
 routines = [
-  "rates/private/load_weak.f90::load_user_weak_tables",
   "rates/private/ratelib.f90::do_reaclib",
   "rates/private/ratelib.f90::ecapnuc",
   "rates/private/ratelib.f90::fowthrsh",
@@ -459,7 +454,6 @@ routines = [
   "rates/private/ratelib.f90::try1_reaclib_3_1",
   "rates/private/ratelib.f90::try1_reaclib_3_2",
   "rates/private/ratelib.f90::try1_reaclib_4_2",
-  "rates/private/rates_initialize.f90::lookup_rate_name",
   "rates/private/rates_support.f90::do_eval_reaclib_21",
   "rates/private/rates_support.f90::do_eval_reaclib_22",
   "rates/private/raw_rates.f90::get_reaclib_rate_and_dlnT",
@@ -486,7 +480,6 @@ routines = [
   "rates/public/rates_def.f90::do_start_rates_def_init",
   "rates/public/rates_def.f90::get_num_reaction_inputs",
   "rates/public/rates_def.f90::get_num_reaction_outputs",
-  "rates/public/rates_def.f90::reaclib_index",
   "rates/public/rates_def.f90::set_rattab_range",
   "rates/public/rates_lib.f90::create_reaction_handle",
   "rates/public/rates_lib.f90::eval_ecapnuc_rate",
@@ -510,4 +503,31 @@ routines = [
   "rates/public/rates_lib.f90::screen_pair",
   "rates/public/rates_lib.f90::screening_option",
   "rates/public/rates_lib.f90::screening_option_str",
+]
+
+[[tests]]
+path = "crates/spyres-rates/tests/rates_state.rs"
+language = "rust"
+module = "rates"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_state_oracle.tsv and tests/data/rates_state/mesa_cache (librates.a rates_init on the rates_data fixture, #1616)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_state_oracle.tsv"
+recipe = "benchmarks/fortran_mesa/rates_oracles/Makefile"
+precision = "exact"
+routines = [
+  "rates/private/load_weak.f90::load_weak_data",
+  "rates/private/rates_initialize.f90::init_rates_info",
+  "rates/private/rates_initialize.f90::lookup_rate_name",
+  "rates/private/reaclib_input.f90::do_read_reaclib",
+  "rates/public/rates_def.f90::do_get_weak_info_list_id",
+  "rates/public/rates_def.f90::do_get_weak_rate_id",
+  "rates/public/rates_def.f90::get_rates_reaction_id",
+  "rates/public/rates_def.f90::reaclib_index",
+  "rates/public/rates_def.f90::reaclib_init",
+  "rates/public/rates_def.f90::reaclib_reverse",
+  "rates/public/rates_def.f90::set_rates_cache_dir",
+  "rates/public/rates_def.f90::weaklib_init",
+  "rates/public/rates_lib.f90::rates_init",
 ]
