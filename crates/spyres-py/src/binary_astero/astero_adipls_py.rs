@@ -37,8 +37,8 @@ impl PyAsteroAdipls {
     ///
     /// ADIPLS writes its unit files (`adipls.c.d.f:1506-1522`) and the
     /// per-model outputs into `case_dir`, the working directory of the
-    /// upstream run, unless `output_root` names another directory; pass it
-    /// whenever `case_dir` is a shared input tree.
+    /// upstream run, unless `output_root` names another directory (created
+    /// when missing); pass it whenever `case_dir` is a shared input tree.
     #[new]
     #[pyo3(signature = (case_dir, output_root = None))]
     fn new(case_dir: &str, output_root: Option<&str>) -> PyResult<Self> {
@@ -55,6 +55,14 @@ impl PyAsteroAdipls {
         )
         .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
         if let Some(root) = output_root {
+            // Upstream writes into the existing working directory of the
+            // run; an `output_root` named here is created first so that
+            // ADIPLS's `open` statements find it.
+            std::fs::create_dir_all(root).map_err(|e| {
+                PyRuntimeError::new_err(format!(
+                    "cannot create output_root '{root}': {e}"
+                ))
+            })?;
             inner.set_output_root(
                 Path::new(root),
                 &ctrl.astero_results_directory,
