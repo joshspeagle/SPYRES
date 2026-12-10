@@ -49,14 +49,20 @@ pub enum ImplicitSolverMode {
 
 impl ImplicitSolverMode {
     /// Parses `&binary_controls::solver_type` (`"cubic"`, `"bisect"`, or `"both"`).
+    ///
+    /// Upstream compares case-sensitively and replaces any other value by
+    /// `"both"` with a warning (`binary/private/binary_mdot.f90:342-348`).
     pub fn parse(raw: &str) -> Result<Self, StarError> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "cubic" => Ok(Self::Cubic),
-            "bisect" => Ok(Self::Bisect),
-            "both" => Ok(Self::Both),
-            _ => Err(StarError::InvalidInput(format!(
-                "unrecognized binary solver_type '{raw}' (expected 'cubic', 'bisect', or 'both')"
-            ))),
+        if fortran_str_eq(raw, "cubic") {
+            Ok(Self::Cubic)
+        } else if fortran_str_eq(raw, "bisect") {
+            Ok(Self::Bisect)
+        } else if fortran_str_eq(raw, "both") {
+            Ok(Self::Both)
+        } else {
+            println!(" ERROR: unrecognized b% solver_type{}", raw.trim_end());
+            println!(" setting b% solver_type to 'both'");
+            Ok(Self::Both)
         }
     }
 }
@@ -240,6 +246,38 @@ pub enum ImplicitStepAction {
     ExceededMaxTries,
 }
 
+/// Branch of `check_implicit_rlo` that sets `function_to_solve`
+/// (`binary/private/binary_mdot.f90:88-192`), chosen by the caller from
+/// `use_other_implicit_function_to_solve`, `mdot_scheme`,
+/// `use_other_rlo_mdot` and `CE_flag`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ImplicitObjective {
+    /// `other_implicit_function_to_solve` results (`binary_mdot.f90:88-101`).
+    Other {
+        /// `function_to_solve` set by the hook.
+        function_to_solve: f64,
+        /// `use_sum` set by the hook.
+        use_sum: bool,
+        /// `detached` after the hook (`.false.` on entry, `:57`).
+        detached: bool,
+    },
+    /// `"roche_lobe"` without `use_other_rlo_mdot` (`binary_mdot.f90:102-112`).
+    RocheLobe,
+    /// `"contact"` without `use_other_rlo_mdot` or `CE_flag`
+    /// (`binary_mdot.f90:113-147`).
+    Contact,
+    /// Any other case: the explicit rate from `CE_rlo_mdot`, `rlo_mdot` or
+    /// `other_rlo_mdot` in $\mathrm{g\,s^{-1}}$ (`binary_mdot.f90:148-191`).
+    Explicit(f64),
+}
+
+/// Fortran `character` equality: case-sensitive, ignoring trailing blanks
+/// (the shorter operand is blank-padded).
+#[must_use]
+pub fn fortran_str_eq(a: &str, b: &str) -> bool {
+    a.trim_end_matches(' ') == b.trim_end_matches(' ')
+}
+
 /// Diagnostic context passed when `report_rlo_solver_progress = true`
 /// (`report_rlo_iter` in `binary/private/binary_mdot.f90:295-320`).
 #[derive(Debug, Clone, Copy, Default)]
@@ -314,7 +352,7 @@ impl ImplicitMdotSolver {
         change_factor: f64,
     ) -> Result<Self, StarError> {
         let solver_mode = ImplicitSolverMode::parse(&ctrl.solver_type)?;
-        let is_contact = ctrl.mdot_scheme.eq_ignore_ascii_case("contact");
+        let is_contact = fortran_str_eq(&ctrl.mdot_scheme, "contact");
         Ok(Self::new(
             ctrl.implicit_scheme_tolerance,
             ctrl.implicit_scheme_tiny_factor,
@@ -430,7 +468,8 @@ impl ImplicitMdotSolver {
     }
 
     /// Evaluates the implicit objective and checks scheme-specific early-exit criteria
-    /// (`binary_mdot.f90:36-322`) for `"roche_lobe"`, `"contact"`, `"Ritter"`, or `"Kolb"`.
+    /// (`binary_mdot.f90:36-322`) for `"roche_lobe"`, `"contact"`, or an
+    /// explicit scheme whose rate is `explicit_mdot`.
     #[allow(clippy::too_many_arguments)]
     pub fn evaluate_trial(
         &mut self,
@@ -443,12 +482,19 @@ impl ImplicitMdotSolver {
         gap_accretor: f64,
         q_accretor_over_donor: f64,
     ) -> Result<ImplicitStepAction, StarError> {
+        let objective = if fortran_str_eq(scheme, "roche_lobe") {
+            ImplicitObjective::RocheLobe
+        } else if fortran_str_eq(scheme, "contact") {
+            ImplicitObjective::Contact
+        } else {
+            ImplicitObjective::Explicit(explicit_mdot)
+        };
         self.evaluate_trial_with_context(
             scheme,
+            objective,
             num_tries,
             max_tries,
             mdot_current,
-            explicit_mdot,
             gap_donor,
             gap_accretor,
             q_accretor_over_donor,
@@ -461,15 +507,19 @@ impl ImplicitMdotSolver {
     }
 
     /// Evaluates `check_implicit_rlo` (`binary/private/binary_mdot.f90:36-322`)
-    /// with full diagnostic context (`point_mass_i`, `model_number`, `d_i`).
+    /// for the branch `objective` selected by the caller
+    /// (`binary_mdot.f90:88-192`), with full diagnostic context
+    /// (`point_mass_i`, `model_number`, `d_i`). `scheme` is `b% mdot_scheme`,
+    /// which the detachment test at `binary_mdot.f90:252-254` reads in every
+    /// branch.
     #[allow(clippy::too_many_arguments)]
     pub fn evaluate_trial_with_context(
         &mut self,
         scheme: &str,
+        objective: ImplicitObjective,
         num_tries: usize,
         max_tries: usize,
         mdot_current: f64,
-        explicit_mdot: f64,
         gap_donor: f64,
         gap_accretor: f64,
         q_accretor_over_donor: f64,
@@ -481,95 +531,134 @@ impl ImplicitMdotSolver {
             tolerance: self.tolerance,
             ..ImplicitRlofSolver::default()
         };
-        let scheme_low = scheme.trim().to_ascii_lowercase();
-        let is_roche = scheme_low == "roche_lobe";
-        let is_contact = scheme_low == "contact";
-        if !is_roche && !is_contact {
-            if scheme_low != "ritter"
-                && scheme_low != "kolb"
-                && scheme_low != "arras"
-            {
-                return Err(StarError::InvalidInput(format!(
-                    concat!(
-                        "unsupported implicit mdot_scheme '{}' ",
-                        "(expected 'roche_lobe', 'contact', 'Ritter', 'Kolb', ",
-                        "or 'Arras')"
-                    ),
-                    scheme
-                )));
-            }
-            // `binary_mdot.f90:171-176`
-            if explicit_mdot > 0.0 {
-                return Ok(ImplicitStepAction::Converged(0.0));
-            }
-            // `binary_mdot.f90:177-182`
-            let f = if explicit_mdot != 0.0 {
-                (explicit_mdot - mdot_current) / explicit_mdot
-            } else if mdot_current != 0.0 {
-                (explicit_mdot - mdot_current) / mdot_current
-            } else {
-                0.0
-            };
-            // `binary_mdot.f90:183-191`: accept `new_mdot = explicit_mdot` when
-            // both `|explicit_mdot|` and `|new_mdot|` lie within `min_mdot_for_implicit`.
-            if explicit_mdot.abs() <= self.min_mdot_for_implicit_cgs
-                && mdot_current.abs() <= self.min_mdot_for_implicit_cgs
-            {
-                self.emit_progress_row(
-                    ctx,
+        let scheme_roche = fortran_str_eq(scheme, "roche_lobe");
+        let scheme_contact = fortran_str_eq(scheme, "contact");
+        // `binary_mdot.f90:252-254`: the detachment exit reads the scheme
+        // name and the branch's `use_sum`.
+        let scheme_detach =
+            |use_sum: bool| scheme_roche || (scheme_contact && !use_sum);
+        match objective {
+            ImplicitObjective::Other {
+                function_to_solve,
+                use_sum,
+                detached,
+            } => {
+                // `binary_mdot.f90:88-101, 194`: a detached result returns
+                // `keep_going` with `new_mdot = b% mtransfer_rate`.
+                if detached {
+                    self.emit_progress_row(
+                        ctx,
+                        num_tries,
+                        mdot_current,
+                        mdot_current,
+                        function_to_solve,
+                        "OK (detached)",
+                        false,
+                    );
+                    return Ok(ImplicitStepAction::Converged(mdot_current));
+                }
+                self.record_and_propose_checked(
                     num_tries,
+                    max_tries,
                     mdot_current,
-                    explicit_mdot,
-                    f,
-                    "OK (explicit)",
+                    function_to_solve,
+                    use_sum,
                     false,
-                );
-                return Ok(ImplicitStepAction::Converged(explicit_mdot));
+                    scheme_detach(use_sum),
+                    ctx,
+                )
             }
-            return self.record_and_propose_checked(
+            ImplicitObjective::Explicit(explicit_mdot) => {
+                // `binary_mdot.f90:170-176`
+                if explicit_mdot > 0.0 {
+                    println!(
+                        " WARNING: explicit computation of mass transfer results in accreting donor"
+                    );
+                    println!(" Not transferring mass");
+                    return Ok(ImplicitStepAction::Converged(0.0));
+                }
+                // `binary_mdot.f90:177-182`
+                let f = if explicit_mdot != 0.0 {
+                    (explicit_mdot - mdot_current) / explicit_mdot
+                } else if mdot_current != 0.0 {
+                    (explicit_mdot - mdot_current) / mdot_current
+                } else {
+                    0.0
+                };
+                // `binary_mdot.f90:183-191`: accept `new_mdot = explicit_mdot` when
+                // both `|explicit_mdot|` and `|new_mdot|` lie within `min_mdot_for_implicit`.
+                if explicit_mdot.abs() <= self.min_mdot_for_implicit_cgs
+                    && mdot_current.abs() <= self.min_mdot_for_implicit_cgs
+                {
+                    self.emit_progress_row(
+                        ctx,
+                        num_tries,
+                        mdot_current,
+                        explicit_mdot,
+                        f,
+                        "OK (explicit)",
+                        false,
+                    );
+                    return Ok(ImplicitStepAction::Converged(explicit_mdot));
+                }
+                self.record_and_propose_checked(
+                    num_tries,
+                    max_tries,
+                    mdot_current,
+                    f,
+                    false,
+                    false,
+                    scheme_detach(false),
+                    ctx,
+                )
+            }
+            ImplicitObjective::RocheLobe => self.record_and_propose_checked(
                 num_tries,
                 max_tries,
                 mdot_current,
-                f,
+                helper.roche_lobe_objective(gap_donor),
                 false,
-                false,
+                true,
+                scheme_detach(false),
                 ctx,
-            );
-        }
-
-        if is_contact && ctx.point_mass_i != 0 {
-            // `binary_mdot.f90:114-119`: contact scheme with point-mass companion
-            // sets `new_mdot = 0d0` and returns `keep_going`.
-            return Ok(ImplicitStepAction::Converged(0.0));
-        }
-
-        let (f, trial_use_sum, detach_allowed) = if is_contact {
-            let q = q_accretor_over_donor;
-            let sc = pow(q, -0.52);
-            let companion_detached = gap_accretor < 0.0
-                && (gap_donor * sc - gap_accretor > self.tolerance
-                    || gap_donor < -self.tolerance);
-            if companion_detached {
-                (helper.roche_lobe_objective(gap_donor), false, true)
-            } else {
-                (
-                    helper.contact_objective(gap_donor, gap_accretor, q),
-                    true,
-                    false,
+            ),
+            ImplicitObjective::Contact => {
+                if ctx.point_mass_i != 0 {
+                    // `binary_mdot.f90:114-119`: contact scheme with a
+                    // point-mass companion sets `new_mdot = 0d0` and
+                    // returns `keep_going`.
+                    println!(
+                        " WARNING: contact scheme requires evolve_both_stars=.true."
+                    );
+                    println!(" Not transferring mass");
+                    return Ok(ImplicitStepAction::Converged(0.0));
+                }
+                let q = q_accretor_over_donor;
+                let sc = pow(q, -0.52);
+                let companion_detached = gap_accretor < 0.0
+                    && (gap_donor * sc - gap_accretor > self.tolerance
+                        || gap_donor < -self.tolerance);
+                let (f, use_sum, detach_at_zero) = if companion_detached {
+                    (helper.roche_lobe_objective(gap_donor), false, true)
+                } else {
+                    (
+                        helper.contact_objective(gap_donor, gap_accretor, q),
+                        true,
+                        false,
+                    )
+                };
+                self.record_and_propose_checked(
+                    num_tries,
+                    max_tries,
+                    mdot_current,
+                    f,
+                    use_sum,
+                    detach_at_zero,
+                    scheme_detach(use_sum),
+                    ctx,
                 )
             }
-        } else {
-            (helper.roche_lobe_objective(gap_donor), false, true)
-        };
-        self.record_and_propose_checked(
-            num_tries,
-            max_tries,
-            mdot_current,
-            f,
-            trial_use_sum,
-            detach_allowed,
-            ctx,
-        )
+        }
     }
 
     /// [`Self::record_and_propose_with_ctx`], failing when its cubic step
@@ -588,7 +677,8 @@ impl ImplicitMdotSolver {
         mdot: f64,
         f: f64,
         trial_use_sum: bool,
-        detach_allowed: bool,
+        detach_at_zero: bool,
+        scheme_detach: bool,
         ctx: RloIterReportContext,
     ) -> Result<ImplicitStepAction, StarError> {
         self.read_unset_function = false;
@@ -598,7 +688,8 @@ impl ImplicitMdotSolver {
             mdot,
             f,
             trial_use_sum,
-            detach_allowed,
+            detach_at_zero,
+            scheme_detach,
             ctx,
         );
         if self.read_unset_function {
@@ -674,6 +765,7 @@ impl ImplicitMdotSolver {
             f,
             trial_use_sum,
             detach_allowed,
+            detach_allowed,
             RloIterReportContext::default(),
         )
     }
@@ -686,11 +778,12 @@ impl ImplicitMdotSolver {
         mdot: f64,
         f: f64,
         trial_use_sum: bool,
-        detach_allowed: bool,
+        detach_at_zero: bool,
+        scheme_detach: bool,
         ctx: RloIterReportContext,
     ) -> ImplicitStepAction {
         // `binary_mdot.f90:106-112, 133-139, 194`: detached at `mtransfer_rate == 0`.
-        if detach_allowed && f < 0.0 && mdot.abs() == 0.0 {
+        if detach_at_zero && f < 0.0 && mdot.abs() == 0.0 {
             self.emit_progress_row(
                 ctx,
                 num_tries,
@@ -856,7 +949,7 @@ impl ImplicitMdotSolver {
         };
 
         // `binary_mdot.f90:252-262`: accept detachment immediately with `new_mdot = 0d0`.
-        if detach_allowed && -next_mdot < self.roche_min_mdot_cgs && f < 0.0 {
+        if scheme_detach && -next_mdot < self.roche_min_mdot_cgs && f < 0.0 {
             self.emit_progress_row(
                 ctx,
                 num_tries,

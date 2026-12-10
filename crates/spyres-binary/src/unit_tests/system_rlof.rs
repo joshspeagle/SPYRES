@@ -41,6 +41,7 @@ fn apply_point_mass_retention_clamps_eddington_on_wind_recompute() {
         0.0,
         w_tr_base,
         donor.mstar_dot,
+        &crate::system::rlof::AdjustMdotsInputs::default(),
     )
     .expect("apply_point_mass_retention sub-Eddington");
     assert!(acct.mdot_edd > 0.0);
@@ -61,6 +62,7 @@ fn apply_point_mass_retention_clamps_eddington_on_wind_recompute() {
         0.0,
         w_tr_super,
         donor.mstar_dot,
+        &crate::system::rlof::AdjustMdotsInputs::default(),
     )
     .expect("apply_point_mass_retention super-Eddington");
     let edd_cap = acct.mdot_edd * (1.0 - acct.mdot_edd_eta);
@@ -124,6 +126,7 @@ fn apply_point_mass_retention_uses_surface_avg_x_for_edd() {
         0.0,
         -1.0e-3 * (MSUN / SECYER),
         donor.mstar_dot,
+        &crate::system::rlof::AdjustMdotsInputs::default(),
     )
     .expect("apply_point_mass_retention surface_avg_x");
 
@@ -155,6 +158,7 @@ fn apply_point_mass_retention_uses_surface_avg_x_for_edd() {
         0.0,
         -1.0e-3 * (MSUN / SECYER),
         donor.mstar_dot,
+        &crate::system::rlof::AdjustMdotsInputs::default(),
     )
     .expect_err("netless donor must return InvalidInput");
     assert!(matches!(err_species, StarError::InvalidInput(_)));
@@ -170,6 +174,7 @@ fn apply_point_mass_retention_uses_surface_avg_x_for_edd() {
         0.0,
         -1.0e-3 * (MSUN / SECYER),
         donor.mstar_dot,
+        &crate::system::rlof::AdjustMdotsInputs::default(),
     )
     .expect_err("empty opacity must return InvalidInput");
     assert!(matches!(err_kap, StarError::InvalidInput(_)));
@@ -234,6 +239,7 @@ fn test_adjust_mdots_reads_stored_b_r_for_winds_and_accreted_j() {
         false,
         &mut DefaultBinaryExtras,
         false,
+        &crate::system::rlof::AdjustMdotsInputs::default(),
     )
     .expect("adjust_mdots ref");
 
@@ -276,6 +282,7 @@ fn test_adjust_mdots_reads_stored_b_r_for_winds_and_accreted_j() {
         false,
         &mut DefaultBinaryExtras,
         false,
+        &crate::system::rlof::AdjustMdotsInputs::default(),
     )
     .expect("adjust_mdots uses stored b_r");
 

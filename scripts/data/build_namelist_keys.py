@@ -1,0 +1,220 @@
+"""Builds the MESA namelist key inventory used by ``spyres-schema``.
+
+The inventory lists, for each namelist group, every member that the MESA
+reader accepts. It is the union of the members declared in the Fortran
+``namelist /<group>/`` statements and the controls assigned in the
+corresponding ``.defaults`` files; the namelist statement is what
+``read(unit, nml=...)`` accepts, and a few members are declared there but
+have no line in ``.defaults`` (for example
+``use_other_tidal_deformation_switch_function`` in
+``binary/private/binary_ctrls_io.f90``).
+
+Usage::
+
+    python scripts/data/build_namelist_keys.py --mesa-dir <MESA_DIR> \\
+        [--check]
+
+With ``--check`` the script exits with status 1 when the committed file
+differs from the generated one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+OUT = (
+    Path(__file__).resolve().parents[2]
+    / "crates"
+    / "spyres-schema"
+    / "data"
+    / "mesa_26_4_1_namelist_keys.txt"
+)
+
+# (section, namelist source, namelist group, defaults files)
+SECTIONS: list[tuple[str, str, str, list[str]]] = [
+    (
+        "star_job",
+        "star/private/star_job_ctrls_io.f90",
+        "star_job",
+        ["star/defaults/star_job.defaults"],
+    ),
+    (
+        "controls",
+        "star/private/ctrls_io.f90",
+        "controls",
+        ["star/defaults/controls.defaults"],
+    ),
+    (
+        "eos",
+        "eos/private/eos_ctrls_io.f90",
+        "eos",
+        ["eos/defaults/eos.defaults"],
+    ),
+    (
+        "kap",
+        "kap/private/kap_ctrls_io.f90",
+        "kap",
+        ["kap/defaults/kap.defaults"],
+    ),
+    (
+        "pgstar",
+        "star/private/pgstar_ctrls_io.f90",
+        "pgstar",
+        ["star/defaults/pgstar.defaults"],
+    ),
+    (
+        "binary_job",
+        "binary/private/binary_job_ctrls_io.f90",
+        "binary_job",
+        ["binary/defaults/binary_job.defaults"],
+    ),
+    (
+        "binary_controls",
+        "binary/private/binary_ctrls_io.f90",
+        "binary_controls",
+        ["binary/defaults/binary_controls.defaults"],
+    ),
+    (
+        "pgbinary",
+        "binary/private/pgbinary_ctrls_io.f90",
+        "pgbinary",
+        ["binary/defaults/pgbinary.defaults"],
+    ),
+    (
+        "astero_search_controls",
+        "astero/public/astero_def.f90",
+        "astero_search_controls",
+        ["astero/defaults/astero_search.defaults"],
+    ),
+    (
+        "astero_pgstar_controls",
+        "astero/public/astero_def.f90",
+        "astero_pgstar_controls",
+        ["astero/defaults/astero_pgstar.defaults"],
+    ),
+    (
+        "colors",
+        "colors/private/colors_ctrls_io.f90",
+        "colors",
+        ["colors/defaults/colors.defaults"],
+    ),
+]
+
+NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_%]*")
+
+
+def _strip_comment(line: str) -> str:
+    out = []
+    quote = ""
+    for ch in line:
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "!":
+            break
+        out.append(ch)
+    return "".join(out)
+
+
+def namelist_members(src: Path, group: str) -> set[str]:
+    """Members of ``namelist /group/`` in ``src``.
+
+    Args:
+        src: Fortran source file.
+        group: Namelist group name.
+
+    Returns:
+        Lower-case member names.
+
+    Raises:
+        ValueError: If the group is not declared in ``src``.
+    """
+    text = src.read_text(errors="replace")
+    lines = [_strip_comment(ln) for ln in text.splitlines()]
+    joined = []
+    buf = ""
+    for ln in lines:
+        s = ln.rstrip()
+        if buf and not s.strip():
+            continue  # comment or blank line inside a continued statement
+        if s.endswith("&"):
+            buf += s[:-1] + " "
+            continue
+        joined.append(buf + s)
+        buf = ""
+    pat = re.compile(r"^\s*namelist\s*/\s*" + group + r"\s*/(.*)$", re.I)
+    for stmt in joined:
+        m = pat.match(stmt)
+        if m:
+            body = m.group(1).replace("&", " ")
+            return {
+                tok.strip().lower()
+                for tok in body.split(",")
+                if tok.strip() and NAME.fullmatch(tok.strip())
+            }
+    raise ValueError(f"namelist /{group}/ not found in {src}")
+
+
+def defaults_keys(path: Path) -> set[str]:
+    """Control names assigned in a ``.defaults`` file.
+
+    Args:
+        path: The ``.defaults`` file.
+
+    Returns:
+        Lower-case control names, subscripts removed.
+    """
+    keys: set[str] = set()
+    for raw in path.read_text(errors="replace").splitlines():
+        line = _strip_comment(raw).strip()
+        m = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)\s*(\([^)]*\))?\s*=", line)
+        if m:
+            keys.add(m.group(1).lower())
+    return keys
+
+
+def build(mesa_dir: Path) -> str:
+    """Generated inventory text."""
+    out = [
+        "# Upstream MESA 26.4.1 bare control key inventory by namelist"
+        " section.",
+        "# Generated by scripts/data/build_namelist_keys.py from the",
+        "# `namelist /<group>/` statements and the matching",
+        "# <MESA_DIR>/{star,eos,kap,binary,astero,colors}/defaults/*.defaults.",
+    ]
+    for section, src, group, defaults in SECTIONS:
+        keys = namelist_members(mesa_dir / src, group)
+        for d in defaults:
+            # `<name>.defaults` and its `<name>_dev.defaults` companion.
+            p = mesa_dir / d
+            for q in (p, p.with_name(p.stem + "_dev.defaults")):
+                if q.is_file():
+                    keys |= defaults_keys(q)
+        out.append(f"[{section}]")
+        out.extend(sorted(keys))
+    return "\n".join(out) + "\n"
+
+
+def main() -> int:
+    """Command-line entry point."""
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--mesa-dir", type=Path, required=True)
+    ap.add_argument("--check", action="store_true")
+    ap.add_argument("--out", type=Path, default=OUT)
+    args = ap.parse_args()
+    text = build(args.mesa_dir)
+    if args.check:
+        same = args.out.read_text() == text
+        print("up to date" if same else f"{args.out} differs")
+        return 0 if same else 1
+    args.out.write_text(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
