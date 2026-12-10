@@ -824,16 +824,29 @@ fn estrad_second_order<S: Decsol>(
     for j in 1..=m2 {
         let mut sum1 = 0.0_f64;
         for k in (0..mm).rev() {
-            sum1 = (cont[j + k * m2 - 1] + sum1) / fac1;
+            sum1 = spyres_math::f_div_mesa(
+                spyres_math::f_add_mesa(cont[j + k * m2 - 1], sum1),
+                fac1,
+            );
             if banded {
                 for i in lo(j, d.mujac)..=nm1.min(j + d.mljac) {
-                    cont[i + m1 - 1] += fjac
-                        [ix(d.ldjac, i + d.mujac + 1 - j, j + k * m2)]
-                        * sum1;
+                    cont[i + m1 - 1] = spyres_math::f_add_mesa(
+                        cont[i + m1 - 1],
+                        spyres_math::f_mul_mesa(
+                            fjac[ix(d.ldjac, i + d.mujac + 1 - j, j + k * m2)],
+                            sum1,
+                        ),
+                    );
                 }
             } else {
                 for i in 1..=nm1 {
-                    cont[i + m1 - 1] += fjac[ix(d.ldjac, i, j + k * m2)] * sum1;
+                    cont[i + m1 - 1] = spyres_math::f_add_mesa(
+                        cont[i + m1 - 1],
+                        spyres_math::f_mul_mesa(
+                            fjac[ix(d.ldjac, i, j + k * m2)],
+                            sum1,
+                        ),
+                    );
                 }
             }
         }
@@ -844,7 +857,10 @@ fn estrad_second_order<S: Decsol>(
         solver.decsol(1, nm1, lde1, e1, nm1, nm1, &mut cont[m1..], ip1)
     };
     for i in (1..=m1).rev() {
-        cont[i - 1] = (cont[i - 1] + cont[m2 + i - 1]) / fac1;
+        cont[i - 1] = spyres_math::f_div_mesa(
+            spyres_math::f_add_mesa(cont[i - 1], cont[m2 + i - 1]),
+            fac1,
+        );
     }
     ier
 }

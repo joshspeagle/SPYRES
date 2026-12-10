@@ -142,15 +142,6 @@ fn eval_table_hits_unset_hint(
 }
 
 fn assert_bits_exact(label: &str, actual: f64, expected: f64) {
-    if expected.is_nan() {
-        assert!(
-            actual.is_nan(),
-            "{label}: expected NaN (0x{:016X}), got {actual:.16e} (0x{:016X})",
-            expected.to_bits(),
-            actual.to_bits()
-        );
-        return;
-    }
     assert_eq!(
         actual.to_bits(),
         expected.to_bits(),

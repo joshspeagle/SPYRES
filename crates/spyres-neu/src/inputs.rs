@@ -13,7 +13,7 @@
 //! `phot`, `brem`, `reco`).
 
 use spyres_const::{NUM_NEU_FAM, ONE_THIRD, WEINBERG_THETA};
-use spyres_math::{f_mul_mesa, pow};
+use spyres_math::{f_div_mesa, f_mul_mesa, f_sqrt_mesa, pow};
 
 /// IEEE-754 sign-bit flip matching gfortran's `xorpd` for unary minus (`-x`),
 /// preventing LLVM from folding unary negation into a constant factor or
@@ -173,36 +173,36 @@ impl NeuInputs {
         abar: f64,
         zbar: f64,
     ) -> Self {
-        let den6 = den * 1.0e-6;
-        let deni = 1.0 / den;
-        let tempi = 1.0 / temp;
-        let abari = 1.0 / abar;
-        let zbari = 1.0 / zbar;
-        let ye = zbar * abari;
-        let t9 = temp * 1.0e-9;
-        let xl = t9 * CON1;
+        let den6 = f_mul_mesa(den, 1.0e-6);
+        let deni = f_div_mesa(1.0, den);
+        let tempi = f_div_mesa(1.0, temp);
+        let abari = f_div_mesa(1.0, abar);
+        let zbari = f_div_mesa(1.0, zbar);
+        let ye = f_mul_mesa(zbar, abari);
+        let t9 = f_mul_mesa(temp, 1.0e-9);
+        let xl = f_mul_mesa(t9, CON1);
         let xldt = 1.0e-9 * CON1;
-        let xlp5 = xl.sqrt();
-        let xl2 = xl * xl;
-        let xl3 = xl2 * xl;
-        let xl4 = xl3 * xl;
-        let xl5 = xl4 * xl;
-        let xl6 = xl5 * xl;
-        let xl7 = xl6 * xl;
-        let xl8 = xl7 * xl;
-        let xl9 = xl8 * xl;
-        let xlmp5 = 1.0 / xlp5;
-        let xlm1 = 1.0 / xl;
-        let xlm2 = xlm1 * xlm1;
-        let xlm3 = xlm1 * xlm2;
-        let xlm4 = xlm1 * xlm3;
-        let rm = den * ye;
+        let xlp5 = f_sqrt_mesa(xl);
+        let xl2 = f_mul_mesa(xl, xl);
+        let xl3 = f_mul_mesa(xl2, xl);
+        let xl4 = f_mul_mesa(xl3, xl);
+        let xl5 = f_mul_mesa(xl4, xl);
+        let xl6 = f_mul_mesa(xl5, xl);
+        let xl7 = f_mul_mesa(xl6, xl);
+        let xl8 = f_mul_mesa(xl7, xl);
+        let xl9 = f_mul_mesa(xl8, xl);
+        let xlmp5 = f_div_mesa(1.0, xlp5);
+        let xlm1 = f_div_mesa(1.0, xl);
+        let xlm2 = f_mul_mesa(xlm1, xlm1);
+        let xlm3 = f_mul_mesa(xlm1, xlm2);
+        let xlm4 = f_mul_mesa(xlm1, xlm3);
+        let rm = f_mul_mesa(den, ye);
         let rmdd = ye;
         // Match gfortran unary-minus grouping and SSE2 `mulsd` DST order in
         // `neu/private/mod_neu.f90:499,507-511` (`libneu.a(mod_neu.o):4a5e,4ae0`).
         let rmda = f_neg_bits(f_mul_mesa(abari, rm));
-        let rmdz = den * abari;
-        let rmi = 1.0 / rm;
+        let rmdz = f_mul_mesa(den, abari);
+        let rmi = f_div_mesa(1.0, rm);
         let a0 = rm * 1.0e-9;
         let a1 = pow(a0, ONE_THIRD);
         let zeta = a1 * xlm1;

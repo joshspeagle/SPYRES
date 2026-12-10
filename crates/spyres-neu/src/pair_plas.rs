@@ -30,8 +30,8 @@ use crate::inputs::{f_neg_bits, PLAS_WEINBERG_PREF, TFAC3, TFAC4};
 use crate::{NeuInputs, NeuRate};
 use spyres_const::{ILN10, ONE_SIXTH, TWO_THIRDS};
 use spyres_math::{
-    cos, exp, f_add_mesa, f_div_mesa, f_min_mesa, f_mul_mesa, f_sub_mesa,
-    log10, pow, powi, sin,
+    cos, exp, f_add_mesa, f_div_mesa, f_min_mesa, f_mul_mesa, f_sqrt_mesa,
+    f_sub_mesa, log10, pow, powi, sin,
 };
 
 /// Evaluates volumetric pair-neutrino energy loss rate and partial derivatives
@@ -200,11 +200,11 @@ pub fn pair_neu(input: &NeuInputs) -> NeuRate {
 #[must_use]
 pub fn plas_neu(input: &NeuInputs) -> NeuRate {
     // Itoh et al. (1996) equation 4.6: dimensionless plasmon frequency gamma^2
-    let a1 = 1.019e-6 * input.rm;
+    let a1 = f_mul_mesa(1.019e-6, input.rm);
     let a2 = pow(a1, TWO_THIRDS);
-    let a3 = TWO_THIRDS * a2 / a1;
-    let b1 = (1.0 + a2).sqrt();
-    let b2 = 1.0 / b1;
+    let a3 = f_div_mesa(f_mul_mesa(TWO_THIRDS, a2), a1);
+    let b1 = f_sqrt_mesa(f_add_mesa(1.0, a2));
+    let b2 = f_div_mesa(1.0, b1);
     // Match gfortran unary-minus `xorpd` sign flips and SSE2 operand order in
     // `neu/private/mod_neu.f90:1443-1590` (`libneu.a(mod_neu.o):986-147f`).
     let c00 =
@@ -213,7 +213,16 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
     let gl2 = f_mul_mesa(f_mul_mesa(input.rm, 1.1095e11), c00);
     let gl2dt_pos = f_mul_mesa(f_add_mesa(gl2, gl2), input.tempi);
     let gl2dt = f_neg_bits(gl2dt_pos);
-    let d_rm = input.rm * c00 * b2 * 0.5 * b2 * a3 * 1.019e-6;
+    let d_rm = f_mul_mesa(
+        f_mul_mesa(
+            f_mul_mesa(
+                f_mul_mesa(f_mul_mesa(f_mul_mesa(input.rm, c00), b2), 0.5),
+                b2,
+            ),
+            a3,
+        ),
+        1.019e-6,
+    );
     let gl2dd = f_mul_mesa(
         f_sub_mesa(f_mul_mesa(input.rmdd, c00), f_mul_mesa(input.rmdd, d_rm)),
         1.1095e11,
@@ -227,11 +236,11 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
         1.1095e11,
     );
 
-    let gl = gl2.sqrt();
-    let gl12 = gl.sqrt();
-    let gl32 = gl * gl12;
-    let gl72 = gl2 * gl32;
-    let gl6 = gl2 * gl2 * gl2;
+    let gl = f_sqrt_mesa(gl2);
+    let gl12 = f_sqrt_mesa(gl);
+    let gl32 = f_mul_mesa(gl, gl12);
+    let gl72 = f_mul_mesa(gl2, gl32);
+    let gl6 = f_mul_mesa(f_mul_mesa(gl2, gl2), gl2);
     let gum = f_div_mesa(1.0, gl2);
 
     // Equation 4.7: transverse plasmon contribution f_T
@@ -273,18 +282,23 @@ pub fn plas_neu(input: &NeuInputs) -> NeuRate {
     let fldz = f_mul_mesa(gl2dz, dfl_dgl2);
 
     // Equations 4.9–4.11: 2D correction factor f_xy(x, y)
-    let cc = log10(2.0 * input.rm);
+    let cc = log10(f_mul_mesa(2.0, input.rm));
     let xlnt = input.logtemp;
-    let xnum =
-        f_mul_mesa(f_sub_mesa(f_add_mesa(17.5, cc), 3.0 * xlnt), ONE_SIXTH);
+    let xnum = f_mul_mesa(
+        f_sub_mesa(f_add_mesa(17.5, cc), f_mul_mesa(3.0, xlnt)),
+        ONE_SIXTH,
+    );
     let xnumdt = f_neg_bits(f_mul_mesa(input.tempi, ILN10 * 0.5));
-    let d_cc = ILN10 * ONE_SIXTH * input.rmi;
-    let xnumdd = d_cc * input.rmdd;
-    let xnumda = d_cc * input.rmda;
-    let xnumdz = d_cc * input.rmdz;
+    let d_cc = f_mul_mesa(ILN10 * ONE_SIXTH, input.rmi);
+    let xnumdd = f_mul_mesa(d_cc, input.rmdd);
+    let xnumda = f_mul_mesa(d_cc, input.rmda);
+    let xnumdz = f_mul_mesa(d_cc, input.rmdz);
 
-    let xden = ONE_SIXTH * (-24.5 + cc + 3.0 * xlnt);
-    let xdendt = ILN10 * 0.5 * input.tempi;
+    let xden = f_mul_mesa(
+        ONE_SIXTH,
+        f_add_mesa(f_add_mesa(-24.5, cc), f_mul_mesa(3.0, xlnt)),
+    );
+    let xdendt = f_mul_mesa(ILN10 * 0.5, input.tempi);
     let xdendd = xnumdd;
     let xdenda = xnumda;
     let xdendz = xnumdz;

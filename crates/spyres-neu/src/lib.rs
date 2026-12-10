@@ -44,7 +44,7 @@ pub mod phot;
 pub mod reco;
 
 use spyres_const::{LN10, PI};
-use spyres_math::{cospi, log10, sinpi};
+use spyres_math::{cospi, f_add_mesa, f_mul_mesa, f_sub_mesa, log10, sinpi};
 use spyres_utils::is_bad;
 use std::fmt;
 
@@ -196,13 +196,16 @@ impl NeuRate {
     /// specific rate ($\epsilon = Q / \rho$ in $\mathrm{erg\,g^{-1}\,s^{-1}}$).
     #[must_use]
     pub fn to_specific(self, deni: f64) -> Self {
-        let val = self.val * deni;
+        let val = f_mul_mesa(self.val, deni);
         Self {
             val,
-            d_t: self.d_t * deni,
-            d_rho: self.d_rho * deni - val * deni,
-            d_abar: self.d_abar * deni,
-            d_zbar: self.d_zbar * deni,
+            d_t: f_mul_mesa(self.d_t, deni),
+            d_rho: f_sub_mesa(
+                f_mul_mesa(self.d_rho, deni),
+                f_mul_mesa(val, deni),
+            ),
+            d_abar: f_mul_mesa(self.d_abar, deni),
+            d_zbar: f_mul_mesa(self.d_zbar, deni),
         }
     }
 
@@ -211,11 +214,14 @@ impl NeuRate {
     #[must_use]
     pub fn with_cutoff(self, f: f64, df_dt: f64) -> Self {
         Self {
-            val: f * self.val,
-            d_t: f * self.d_t + df_dt * self.val,
-            d_rho: f * self.d_rho,
-            d_abar: f * self.d_abar,
-            d_zbar: f * self.d_zbar,
+            val: f_mul_mesa(f, self.val),
+            d_t: f_add_mesa(
+                f_mul_mesa(f, self.d_t),
+                f_mul_mesa(df_dt, self.val),
+            ),
+            d_rho: f_mul_mesa(f, self.d_rho),
+            d_abar: f_mul_mesa(f, self.d_abar),
+            d_zbar: f_mul_mesa(f, self.d_zbar),
         }
     }
 

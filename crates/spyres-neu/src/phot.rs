@@ -247,14 +247,29 @@ pub fn phot_neu(input: &NeuInputs) -> NeuRate {
         input.xldt,
     );
 
-    let q_dum = 1.875e8 * input.xl + 1.653e8 * input.xl2 + 8.499e8 * input.xl3
-        - 1.604e8 * input.xl4;
-    let q_dumdt = input.xldt
-        * (1.875e8 + 2.0 * 1.653e8 * input.xl + 3.0 * 8.499e8 * input.xl2
-            - 4.0 * 1.604e8 * input.xl3);
+    let q_dum = f_sub_mesa(
+        f_add_mesa(
+            f_add_mesa(
+                f_mul_mesa(1.875e8, input.xl),
+                f_mul_mesa(1.653e8, input.xl2),
+            ),
+            f_mul_mesa(8.499e8, input.xl3),
+        ),
+        f_mul_mesa(1.604e8, input.xl4),
+    );
+    let q_dumdt = f_mul_mesa(
+        input.xldt,
+        f_sub_mesa(
+            f_add_mesa(
+                f_add_mesa(1.875e8, f_mul_mesa(2.0 * 1.653e8, input.xl)),
+                f_mul_mesa(3.0 * 8.499e8, input.xl2),
+            ),
+            f_mul_mesa(4.0 * 1.604e8, input.xl3),
+        ),
+    );
 
-    let inv_qdum = 1.0 / q_dum;
-    let q_xden = 1.0 + input.rm * inv_qdum;
+    let inv_qdum = f_div_mesa(1.0, q_dum);
+    let q_xden = f_add_mesa(1.0, f_mul_mesa(input.rm, inv_qdum));
     let q_xdendt_pos = f_mul_mesa(
         q_dumdt,
         f_mul_mesa(f_mul_mesa(input.rm, inv_qdum), inv_qdum),

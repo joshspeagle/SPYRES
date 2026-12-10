@@ -30,7 +30,8 @@ use crate::inputs::{f_neg_bits, TFAC4, TFAC5};
 use crate::{NeuInputs, NeuRate};
 use spyres_const::{ILN10, ONE_THIRD, PI, TWO_THIRDS};
 use spyres_math::{
-    cos, cospi, f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa, pow, sin, sinpi,
+    cos, cospi, f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+    pow, sin, sinpi,
 };
 
 /// Angular scale $\pi / 5$ (`fac3` in `mod_neu.f90`).
@@ -55,23 +56,29 @@ const FAC3: f64 = PI / 5.0;
 /// derivatives with respect to $T, \rho, \bar{A}, \bar{Z}$).
 #[must_use]
 pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
-    let t812 = t8.sqrt();
-    let t832 = t8 * t812;
-    let t82 = t8 * t8;
-    let t83 = t82 * t8;
-    let t85 = t82 * t83;
-    let t86 = t85 * t8;
-    let t8m1 = 1.0 / t8;
-    let t8m2 = t8m1 * t8m1;
-    let t8m3 = t8m2 * t8m1;
-    let t8m5 = t8m3 * t8m2;
-    let t8m6 = t8m5 * t8m1;
+    let t812 = f_sqrt_mesa(t8);
+    let t832 = f_mul_mesa(t8, t812);
+    let t82 = f_mul_mesa(t8, t8);
+    let t83 = f_mul_mesa(t82, t8);
+    let t85 = f_mul_mesa(t82, t83);
+    let t86 = f_mul_mesa(t85, t8);
+    let t8m1 = f_div_mesa(1.0, t8);
+    let t8m2 = f_mul_mesa(t8m1, t8m1);
+    let t8m3 = f_mul_mesa(t8m2, t8m1);
+    let t8m5 = f_mul_mesa(t8m3, t8m2);
+    let t8m6 = f_mul_mesa(t8m5, t8m1);
 
     // Equation 5.3: eta
     // Match gfortran unary-minus `xorpd` sign flips and SSE2 operand order in
     // `neu/private/mod_neu.f90:867-979` (`libneu.a(mod_neu.o):230b-29e0`).
-    let dum = 7.05e6 * t832 + 5.12e4 * t83;
-    let dumdt = (1.5 * 7.05e6 * t812 + 3.0 * 5.12e4 * t82) * 1.0e-8;
+    let dum = f_add_mesa(f_mul_mesa(7.05e6, t832), f_mul_mesa(5.12e4, t83));
+    let dumdt = f_mul_mesa(
+        f_add_mesa(
+            f_mul_mesa(1.5 * 7.05e6, t812),
+            f_mul_mesa(3.0 * 5.12e4, t82),
+        ),
+        1.0e-8,
+    );
     let z = f_div_mesa(1.0, dum);
     let eta = f_mul_mesa(input.rm, z);
     let etadt_raw = f_mul_mesa(f_mul_mesa(eta, z), dumdt);
@@ -84,7 +91,10 @@ pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
     let etam3 = f_mul_mesa(etam2, etam1);
 
     // Equation 5.2: fbrem (`neu/private/mod_neu.f90:880-909`)
-    let a0 = 23.5 + 6.83e4 * t8m2 + 7.81e8 * t8m5;
+    let a0 = f_add_mesa(
+        f_add_mesa(23.5, f_mul_mesa(6.83e4, t8m2)),
+        f_mul_mesa(7.81e8, t8m5),
+    );
     let f0 = f_mul_mesa(
         f_sub_mesa(
             f_neg_bits(f_mul_mesa(t8m3, 1.366e5)),
@@ -127,7 +137,10 @@ pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
     let fbremdz = xdendz;
 
     // Equation 5.9: gbrem (`neu/private/mod_neu.f90:913-963`)
-    let ga0 = 230.0 + 6.7e5 * t8m2 + 7.66e9 * t8m5;
+    let ga0 = f_add_mesa(
+        f_add_mesa(230.0, f_mul_mesa(6.7e5, t8m2)),
+        f_mul_mesa(7.66e9, t8m5),
+    );
     let gf0 = f_mul_mesa(
         f_sub_mesa(
             f_neg_bits(f_mul_mesa(t8m3, 1.34e6)),
@@ -150,14 +163,22 @@ pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
     let gxnumdz = f_mul_mesa(gdumdz, neg_gx2);
 
     let p1 = pow(t8, 3.85);
-    let gc00 = 7.75e5 * t832 + 247.0 * p1;
-    let gdd00 = (1.5 * 7.75e5 * t812 + 3.85 * 247.0 * p1 / t8) * 1.0e-8;
+    let gc00 = f_add_mesa(f_mul_mesa(7.75e5, t832), f_mul_mesa(247.0, p1));
+    let gdd00 = f_mul_mesa(
+        f_add_mesa(
+            f_mul_mesa(1.5 * 7.75e5, t812),
+            f_mul_mesa(3.85 * 247.0, f_div_mesa(p1, t8)),
+        ),
+        1.0e-8,
+    );
     let p2 = pow(t8, 1.4);
-    let gc01 = 4.07 + 0.0240 * p2;
-    let gdd01 = 1.4 * 0.0240 * (p2 / t8) * 1.0e-8;
+    let gc01 = f_add_mesa(4.07, f_mul_mesa(0.0240, p2));
+    let gdd01 =
+        f_mul_mesa(f_mul_mesa(1.4 * 0.0240, f_div_mesa(p2, t8)), 1.0e-8);
     let p3 = pow(t8, -0.110);
-    let gc02 = 4.59e-5 * p3;
-    let gdd02 = -0.11 * 4.59e-5 * (p3 / t8) * 1.0e-8;
+    let gc02 = f_mul_mesa(4.59e-5, p3);
+    let gdd02 =
+        f_mul_mesa(f_mul_mesa(-0.11 * 4.59e-5, f_div_mesa(p3, t8)), 1.0e-8);
 
     let den_p = pow(input.den, 0.656);
     let gd2 = f_add_mesa(
@@ -521,9 +542,9 @@ pub fn brem_neu(input: &NeuInputs) -> NeuRate {
     const TFHI: f64 = 0.3;
     const A_TF: f64 = 5.9302e9;
 
-    let t8 = input.temp * 1.0e-8;
-    let u = pow(input.den6 * input.ye, TWO_THIRDS);
-    let tfermi = A_TF * (u.sqrt() - 1.0);
+    let t8 = f_mul_mesa(input.temp, 1.0e-8);
+    let u = pow(f_mul_mesa(input.den6, input.ye), TWO_THIRDS);
+    let tfermi = f_mul_mesa(A_TF, f_sub_mesa(f_sqrt_mesa(u), 1.0));
     if input.temp >= TFHI * tfermi {
         return brem_neu_weak_degen(t8, input);
     }
@@ -542,23 +563,26 @@ pub fn brem_neu(input: &NeuInputs) -> NeuRate {
     let alfa = f_mul_mesa(f_sub_mesa(1.0, cospi(tfrac)), 0.5);
     let beta = f_sub_mesa(1.0, alfa);
 
-    let dtfermidu = 0.5 * A_TF * pow(u, -0.5);
+    let dtfermidu = f_mul_mesa(0.5 * A_TF, pow(u, -0.5));
     let dtfrac_dtf = f_neg_bits(f_div_mesa(
         input.temp,
         f_mul_mesa(dtf, f_mul_mesa(tfermi, tfermi)),
     ));
-    let dudv = f_mul_mesa(pow(input.den6 * input.ye, -1.0 / 3.0), TWO_THIRDS);
-    let dudd = dudv * 1.0e-6 * input.ye;
+    let dudv = f_mul_mesa(
+        pow(f_mul_mesa(input.den6, input.ye), -1.0 / 3.0),
+        TWO_THIRDS,
+    );
+    let dudd = f_mul_mesa(f_mul_mesa(dudv, 1.0e-6), input.ye);
     let duda = f_neg_bits(f_mul_mesa(
         f_mul_mesa(f_mul_mesa(dudv, input.den6), input.ye),
         input.abari,
     ));
-    let dudz = dudv * input.den6 * input.abari;
+    let dudz = f_mul_mesa(f_mul_mesa(dudv, input.den6), input.abari);
 
-    let dtfracdt = 1.0 / (tfermi * dtf);
-    let dtfracdd = f_mul_mesa(dtfermidu * dudd, dtfrac_dtf);
-    let dtfracda = f_mul_mesa(dtfermidu * duda, dtfrac_dtf);
-    let dtfracdz = f_mul_mesa(dtfermidu * dudz, dtfrac_dtf);
+    let dtfracdt = f_div_mesa(1.0, f_mul_mesa(tfermi, dtf));
+    let dtfracdd = f_mul_mesa(f_mul_mesa(dtfermidu, dudd), dtfrac_dtf);
+    let dtfracda = f_mul_mesa(f_mul_mesa(dtfermidu, duda), dtfrac_dtf);
+    let dtfracdz = f_mul_mesa(f_mul_mesa(dtfermidu, dudz), dtfrac_dtf);
 
     // Match left-to-right `dtfracd* * 0.5d0 * pi * sinpi(tfrac)` and gfortran's
     // operand/register order in `mod_neu.o:2e2c-2fc4`.

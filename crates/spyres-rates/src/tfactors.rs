@@ -170,7 +170,7 @@ impl TFactors {
         let t96 = t95 * t9;
         let t97 = t96 * t9;
 
-        let t912 = t9.sqrt();
+        let t912 = spyres_math::f_sqrt_mesa(t9);
         let t932 = t9 * t912;
         let t952 = t9 * t932;
         let t972 = t9 * t952;
@@ -199,42 +199,42 @@ impl TFactors {
         let t927 = t917 * t917;
         let t947 = t927 * t927;
 
-        let t918 = t914.sqrt();
+        let t918 = spyres_math::f_sqrt_mesa(t914);
         let t938 = t918 * t918 * t918;
         let t958 = t938 * t918 * t918;
 
-        let t9i = 1.0 / t9;
+        let t9i = spyres_math::f_div_mesa(1.0, t9);
         let t9i2 = t9i * t9i;
         let t9i3 = t9i2 * t9i;
 
-        let t9i12 = 1.0 / t912;
+        let t9i12 = spyres_math::f_div_mesa(1.0, t912);
         let t9i32 = t9i * t9i12;
         let t9i52 = t9i * t9i32;
         let t9i72 = t9i * t9i52;
 
-        let t9i13 = 1.0 / t913;
+        let t9i13 = spyres_math::f_div_mesa(1.0, t913);
         let t9i23 = t9i13 * t9i13;
         let t9i43 = t9i * t9i13;
         let t9i53 = t9i * t9i23;
 
-        let t9i14 = 1.0 / t914;
+        let t9i14 = spyres_math::f_div_mesa(1.0, t914);
         let t9i34 = t9i14 * t9i14 * t9i14;
         let t9i54 = t9i * t9i14;
         let t9i74 = t9i * t9i34;
 
-        let t9i15 = 1.0 / t915;
+        let t9i15 = spyres_math::f_div_mesa(1.0, t915);
         let t9i35 = t9i15 * t9i15 * t9i15;
         let t9i45 = t9i15 * t9i35;
         let t9i65 = t9i * t9i15;
 
-        let t9i16 = 1.0 / t916;
-        let t9i76 = 1.0 / t976;
+        let t9i16 = spyres_math::f_div_mesa(1.0, t916);
+        let t9i76 = spyres_math::f_div_mesa(1.0, t976);
 
-        let t9i17 = 1.0 / t917;
+        let t9i17 = spyres_math::f_div_mesa(1.0, t917);
         let t9i27 = t9i17 * t9i17;
         let t9i47 = t9i27 * t9i27;
 
-        let t9i18 = 1.0 / t918;
+        let t9i18 = spyres_math::f_div_mesa(1.0, t918);
         let t9i38 = t9i18 * t9i18 * t9i18;
         let t9i58 = t9i38 * t9i18 * t9i18;
 
@@ -434,10 +434,13 @@ fn eval_reaclib_inverse_term_pre(
         let dt = TPART[m + 1] - TPART[m];
         let tfac = (t9 - TPART[m]) / dt;
         let dtfac_dln_t = t9 / dt;
-        let a = term.inv_part[m + 1] / term.inv_part[m];
+        let a = spyres_math::f_div_mesa(term.inv_part[m + 1], term.inv_part[m]);
         let blurp = spyres_math::pow(a, tfac);
-        let qr = term.inv_part[m] * blurp;
-        let dqr = qr * spyres_math::log(a) * dtfac_dln_t;
+        let qr = spyres_math::f_mul_mesa(term.inv_part[m], blurp);
+        let dqr = spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(qr, spyres_math::log(a)),
+            dtfac_dln_t,
+        );
         (qr, dqr)
     };
 

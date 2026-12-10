@@ -271,7 +271,9 @@ pub fn calculate_synthetic_with_csv(
     }
     let f_on_sed =
         interpolate_array(filter_wavelengths, filter_trans, wavelengths)?;
-    let convolved: Vec<f64> = (0..n).map(|i| fluxes[i] * f_on_sed[i]).collect();
+    let convolved: Vec<f64> = (0..n)
+        .map(|i| spyres_math::f_mul_mesa(fluxes[i], f_on_sed[i]))
+        .collect();
 
     if make_sed {
         let dir = std::path::Path::new(colors_results_directory);

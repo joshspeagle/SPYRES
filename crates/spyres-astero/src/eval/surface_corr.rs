@@ -825,13 +825,22 @@ where
             r1 += x1 * y;
             r2 += x2 * y;
         }
-        let det = s11 * s22 - s12 * s12;
-        let xtxi_11 = s22 / det;
-        let xtxi_22 = s11 / det;
-        let xtxi_12 = -s12 / det;
-        let xtxi_21 = -s12 / det;
-        let da = xtxi_11 * r1 + xtxi_12 * r2;
-        let db = xtxi_21 * r1 + xtxi_22 * r2;
+        let det = spyres_math::f_sub_mesa(
+            spyres_math::f_mul_mesa(s11, s22),
+            spyres_math::f_mul_mesa(s12, s12),
+        );
+        let xtxi_11 = spyres_math::f_div_mesa(s22, det);
+        let xtxi_22 = spyres_math::f_div_mesa(s11, det);
+        let xtxi_12 = spyres_math::f_div_mesa(-s12, det);
+        let xtxi_21 = spyres_math::f_div_mesa(-s12, det);
+        let da = spyres_math::f_add_mesa(
+            spyres_math::f_mul_mesa(xtxi_11, r1),
+            spyres_math::f_mul_mesa(xtxi_12, r2),
+        );
+        let db = spyres_math::f_add_mesa(
+            spyres_math::f_mul_mesa(xtxi_21, r1),
+            spyres_math::f_mul_mesa(xtxi_22, r2),
+        );
         if da.is_nan() || db.is_nan() {
             break;
         }

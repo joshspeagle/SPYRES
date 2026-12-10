@@ -498,23 +498,27 @@ impl SedCube {
         }
 
         let inv_w = best_d2.map(|d2| {
-            let dist = d2.sqrt();
+            let dist = spyres_math::f_sqrt_mesa(d2);
             let d_safe = if dist == 0.0 { 1.0e-10 } else { dist };
-            1.0 / d_safe
+            spyres_math::f_div_mesa(1.0, d_safe)
         });
         let w_sum: f64 = inv_w.iter().sum();
-        let weights = inv_w.map(|w| w / w_sum);
+        let weights = inv_w.map(|w| spyres_math::f_div_mesa(w, w_sum));
         let nlam = self.wavelengths.len();
         let mut interp = vec![0.0_f64; nlam];
         for (&(it, ig, im), &wk) in best_idx.iter().zip(weights.iter()) {
             let sed = self.sed_at(it, ig, im);
             for (dst, &src) in interp.iter_mut().zip(sed.iter()) {
-                *dst += wk * src;
+                *dst = spyres_math::f_add_mesa(
+                    *dst,
+                    spyres_math::f_mul_mesa(wk, src),
+                );
             }
         }
-        let scale = (r / d) * (r / d);
+        let ratio = spyres_math::f_div_mesa(r, d);
+        let scale = spyres_math::f_mul_mesa(ratio, ratio);
         for v in &mut interp {
-            *v *= scale;
+            *v = spyres_math::f_mul_mesa(*v, scale);
         }
         interp
     }
@@ -522,7 +526,7 @@ impl SedCube {
 
 #[inline]
 fn hermite_fd_slope(fm: f64, fp: f64, span: f64) -> f64 {
-    let slope = (fp - fm) / span;
+    let slope = spyres_math::f_div_mesa(spyres_math::f_sub_mesa(fp, fm), span);
     if !fm.is_nan() && !fp.is_nan() && slope.is_nan() {
         // `#1148`: degenerate `0.0 / 0.0` yields x86 SSE2 `-qNaN`.
         MESA_X86_RUNTIME_NAN
@@ -533,7 +537,7 @@ fn hermite_fd_slope(fm: f64, fp: f64, span: f64) -> f64 {
 
 #[inline]
 fn mul_nan_x86<T: RealScalar>(lhs: T, rhs: f64) -> T {
-    let prod = lhs * T::from_f64(rhs);
+    let prod = lhs.mul_strict(T::from_f64(rhs));
     if !lhs.val().is_nan() && !rhs.is_nan() && prod.val().is_nan() {
         // `#1148`: `0.0 * +-Inf` yields x86 SSE2 `-qNaN`.
         T::from_f64(MESA_X86_RUNTIME_NAN)

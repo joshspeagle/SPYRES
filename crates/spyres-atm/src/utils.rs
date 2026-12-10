@@ -59,7 +59,19 @@ pub(crate) fn pack_atm_structure_sgl(
 /// Computes the blackbody effective temperature $T_{\mathrm{eff}} = (L / (4 \pi R^2 \sigma_{\mathrm{SB}}))^{1/4}$ (`atm_black_body_T`).
 #[must_use]
 pub fn atm_black_body_t(l: f64, r: f64) -> f64 {
-    pow(l / (4.0 * PI * r * r * BOLTZ_SIGMA), 0.25)
+    pow(
+        spyres_math::f_div_mesa(
+            l,
+            spyres_math::f_mul_mesa(
+                spyres_math::f_mul_mesa(
+                    spyres_math::f_mul_mesa(4.0 * PI, r),
+                    r,
+                ),
+                BOLTZ_SIGMA,
+            ),
+        ),
+        0.25,
+    )
 }
 
 /// Alias for [`atm_black_body_t`] (`atm_Teff` in `atm_lib.f90`).
@@ -78,14 +90,26 @@ pub fn atm_l(teff: f64, r: f64) -> f64 {
 #[must_use]
 pub fn eval_teff_g(l: f64, r: f64, m: f64, cgrav: f64) -> (f64, f64) {
     let teff = atm_black_body_t(l, r);
-    let g = cgrav * m / (r * r);
+    let g = spyres_math::f_div_mesa(
+        spyres_math::f_mul_mesa(cgrav, m),
+        spyres_math::f_mul_mesa(r, r),
+    );
     (teff, g)
 }
 
 /// Computes radiation pressure $P_{\mathrm{rad}} = \tfrac{1}{3} a T^4$ ($\mathrm{dyn\,cm^{-2}}$).
 #[must_use]
 pub fn radiation_pressure(t: f64) -> f64 {
-    CRAD * t * t * t * t / 3.0
+    spyres_math::f_div_mesa(
+        spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(
+                spyres_math::f_mul_mesa(spyres_math::f_mul_mesa(CRAD, t), t),
+                t,
+            ),
+            t,
+        ),
+        3.0,
+    )
 }
 
 /// Evaluates the radiative temperature gradient $\nabla_{\mathrm{rad}}$ including the
@@ -105,15 +129,52 @@ pub fn eval_paczynski_gradr(
     cgrav: f64,
 ) -> f64 {
     let prad = radiation_pressure(t);
-    let mut gradr = p * kap * l / (16.0 * PI * CLIGHT * m * cgrav * prad);
+    let mut gradr = spyres_math::f_div_mesa(
+        spyres_math::f_mul_mesa(spyres_math::f_mul_mesa(p, kap), l),
+        spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(
+                spyres_math::f_mul_mesa(16.0 * PI * CLIGHT, m),
+                cgrav,
+            ),
+            prad,
+        ),
+    );
     if tau < 2.0 / 3.0 {
-        let s = (2.0 * CRAD * t * t * t * r.sqrt()) / (3.0 * cgrav * m * rho)
-            * pow(l / (8.0 * PI * BOLTZ_SIGMA), 0.25);
-        let f = 1.0 - 1.5 * tau;
-        let dilution_factor = (1.0
-            + f * s * (4.0 * PI * cgrav * CLIGHT * m) / (kap * l))
-            / (1.0 + f * s);
-        gradr *= dilution_factor;
+        let s = spyres_math::f_mul_mesa(
+            spyres_math::f_div_mesa(
+                spyres_math::f_mul_mesa(
+                    spyres_math::f_mul_mesa(
+                        spyres_math::f_mul_mesa(
+                            spyres_math::f_mul_mesa(2.0 * CRAD, t),
+                            t,
+                        ),
+                        t,
+                    ),
+                    spyres_math::f_sqrt_mesa(r),
+                ),
+                spyres_math::f_mul_mesa(
+                    spyres_math::f_mul_mesa(3.0 * cgrav, m),
+                    rho,
+                ),
+            ),
+            pow(spyres_math::f_div_mesa(l, 8.0 * PI * BOLTZ_SIGMA), 0.25),
+        );
+        let f = spyres_math::f_sub_mesa(1.0, spyres_math::f_mul_mesa(1.5, tau));
+        let fs = spyres_math::f_mul_mesa(f, s);
+        let dilution_factor = spyres_math::f_div_mesa(
+            spyres_math::f_add_mesa(
+                spyres_math::f_div_mesa(
+                    spyres_math::f_mul_mesa(
+                        spyres_math::f_mul_mesa(4.0 * PI * cgrav * CLIGHT, m),
+                        fs,
+                    ),
+                    spyres_math::f_mul_mesa(kap, l),
+                ),
+                1.0,
+            ),
+            spyres_math::f_add_mesa(fs, 1.0),
+        );
+        gradr = spyres_math::f_mul_mesa(dilution_factor, gradr);
     }
     gradr
 }

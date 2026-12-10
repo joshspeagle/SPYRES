@@ -44,6 +44,34 @@ pub trait RealScalar:
     /// `self / rhs` in `Strict` mode.
     #[must_use]
     fn div_f64(self, rhs: f64) -> Self;
+
+    /// Strictly IEEE-ordered addition matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn add_strict(self, rhs: Self) -> Self {
+        self + rhs
+    }
+
+    /// Strictly IEEE-ordered subtraction matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn sub_strict(self, rhs: Self) -> Self {
+        self - rhs
+    }
+
+    /// Strictly IEEE-ordered multiplication matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn mul_strict(self, rhs: Self) -> Self {
+        self * rhs
+    }
+
+    /// Strictly IEEE-ordered division matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn div_strict(self, rhs: Self) -> Self {
+        self / rhs
+    }
 }
 
 impl RealScalar for f64 {
@@ -70,7 +98,23 @@ impl RealScalar for f64 {
     }
     #[inline]
     fn div_f64(self, rhs: f64) -> Self {
-        self / rhs
+        spyres_math::f_div_mesa(self, rhs)
+    }
+    #[inline]
+    fn add_strict(self, rhs: Self) -> Self {
+        spyres_math::f_add_mesa(self, rhs)
+    }
+    #[inline]
+    fn sub_strict(self, rhs: Self) -> Self {
+        spyres_math::f_sub_mesa(self, rhs)
+    }
+    #[inline]
+    fn mul_strict(self, rhs: Self) -> Self {
+        spyres_math::f_mul_mesa(self, rhs)
+    }
+    #[inline]
+    fn div_strict(self, rhs: Self) -> Self {
+        spyres_math::f_div_mesa(self, rhs)
     }
 }
 
@@ -101,8 +145,8 @@ impl<const N: usize> RealScalar for DualOrder1<N> {
     #[inline]
     fn div_f64(self, rhs: f64) -> Self {
         Self {
-            val: self.val / rhs,
-            d1: self.d1.map(|d| d / rhs),
+            val: spyres_math::f_div_mesa(self.val, rhs),
+            d1: self.d1.map(|d| spyres_math::f_div_mesa(d, rhs)),
         }
     }
 }

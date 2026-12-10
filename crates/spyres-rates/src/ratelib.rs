@@ -32,12 +32,22 @@ pub(crate) fn rnacre(
 ) -> f64 {
     let aa =
         a0 * tf.t9i23 * spyres_math::exp(-a1 * tf.t9i13 - tf.t92 * (a2 * a2));
-    let mut bb = 1.0
-        + b0 * tf.t9
-        + b1 * tf.t92
-        + b2 * tf.t93
-        + b3 * tf.t94
-        + b4 * tf.t95;
+    let mut bb = spyres_math::f_add_mesa(
+        spyres_math::f_add_mesa(
+            spyres_math::f_add_mesa(
+                spyres_math::f_add_mesa(
+                    spyres_math::f_add_mesa(
+                        1.0,
+                        spyres_math::f_mul_mesa(b0, tf.t9),
+                    ),
+                    spyres_math::f_mul_mesa(b1, tf.t92),
+                ),
+                spyres_math::f_mul_mesa(b2, tf.t93),
+            ),
+            spyres_math::f_mul_mesa(b3, tf.t94),
+        ),
+        spyres_math::f_mul_mesa(b4, tf.t95),
+    );
     if bb < 0.0 {
         bb = 0.0;
     }

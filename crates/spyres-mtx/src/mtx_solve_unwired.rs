@@ -453,7 +453,7 @@ pub fn qrdcmp(
             // `libnet.a:net_burn_support.o:0x5a0..0x6e3` clears sign bit when
             // `a(k,k) == 0.0` (including `-0.0` via `ucomisd`), else copies sign.
             let a_kk = a[col_idx(k, k, n)];
-            let sq = sum.sqrt();
+            let sq = spyres_math::f_sqrt_mesa(sum);
             let sigma = if a_kk == 0.0 {
                 sq.abs()
             } else {

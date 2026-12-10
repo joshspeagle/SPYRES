@@ -488,13 +488,24 @@ pub fn quad_3pt<T: IonScalar>(
     }
     let two = T::from_f64(2.0);
     let three = T::from_f64(3.0);
-    let denom = two * dh * dh;
-    let c1 = (two * dh * dh - three * dh * delta + delta * delta) / denom;
-    let c2 = two * (two * dh - delta) * delta / denom;
-    let c3 = delta * (delta - dh) / denom;
+    let denom = two.mul_strict(dh).mul_strict(dh);
+    let c1 = two
+        .mul_strict(dh)
+        .mul_strict(dh)
+        .sub_strict(three.mul_strict(dh).mul_strict(delta))
+        .add_strict(delta.mul_strict(delta))
+        .div_strict(denom);
+    let c2 = two
+        .mul_strict(two.mul_strict(dh).sub_strict(delta))
+        .mul_strict(delta)
+        .div_strict(denom);
+    let c3 = delta.mul_strict(delta.sub_strict(dh)).div_strict(denom);
     let mut out = [T::from_f64(0.0); NUM_ION_VALS];
     for k in 0..NUM_ION_VALS {
-        out[k] = (c1 * r0[k] + c2 * r1[k]) + c3 * r2[k];
+        out[k] = c1
+            .mul_strict(r0[k])
+            .add_strict(c2.mul_strict(r1[k]))
+            .add_strict(c3.mul_strict(r2[k]));
     }
     out
 }

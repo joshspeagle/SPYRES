@@ -35,7 +35,9 @@
     clippy::too_many_lines
 )]
 
-use spyres_math::{atan, f_add_mesa, f_div_mesa, f_mul_mesa, libm_pow};
+use spyres_math::{
+    atan, f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa, libm_pow,
+};
 
 use crate::error::AdiplsError;
 use crate::gensr::{derive, vinta};
@@ -549,9 +551,15 @@ pub fn delta1(
     vinta(x, &f2, &mut f2int, nn, 1, 1);
     let mut del1 = vec![0.0_f64; nn];
     for n in 0..nn {
-        f1int[n] = f1int[n] / cint[n] / omega[n] / omega[n];
-        f2int[n] = f2int[n] / cint[n] / omega[n] / omega[n];
-        del1[n] = f1int[n] + f2int[n];
+        f1int[n] = f_div_mesa(
+            f_div_mesa(f_div_mesa(f1int[n], cint[n]), omega[n]),
+            omega[n],
+        );
+        f2int[n] = f_div_mesa(
+            f_div_mesa(f_div_mesa(f2int[n], cint[n]), omega[n]),
+            omega[n],
+        );
+        del1[n] = f_add_mesa(f1int[n], f2int[n]);
     }
     let as_val = 2.0_f64 / (2.0_f64 * el + 1.0_f64)
         * ((el + 1.0_f64) * (el + 2.0_f64) / (2.0_f64 * el + 3.0_f64)
@@ -727,31 +735,60 @@ pub fn delta2(
     let mut f4int = 0.0_f32;
     if dom_nn_zero {
         for n in 0..nn {
-            f1int[n] /= cint[n];
-            f2int[n] = f2int[n] * beta / cint[n] * freq;
-            f3aint[n] = f3aint[n] / cint[n] / 2.0_f64 * freq;
-            f3bint[n] = f3bint[n] / cint[n] / 2.0_f64 * freq;
+            f1int[n] = f_div_mesa(f1int[n], cint[n]);
+            f2int[n] = f_mul_mesa(
+                f_div_mesa(f_mul_mesa(f2int[n], beta), cint[n]),
+                freq,
+            );
+            f3aint[n] = f_mul_mesa(
+                f_div_mesa(f_div_mesa(f3aint[n], cint[n]), 2.0_f64),
+                freq,
+            );
+            f3bint[n] = f_mul_mesa(
+                f_div_mesa(f_div_mesa(f3bint[n], cint[n]), 2.0_f64),
+                freq,
+            );
             f4int = f4;
-            state.f3int[n] = f3aint[n] + f3bint[n];
+            state.f3int[n] = f_add_mesa(f3aint[n], f3bint[n]);
         }
     } else {
         // delta2.d.f:152-157: `f3int(n)` is read from the previous call
         // (or zero on the first one), see `Delta2State`.
         for n in 0..nn {
-            f1int[n] =
-                f1int[n] / (2.0_f64 * cint[n]) * oms2 / omgrtp[n] / omgrtp[n];
-            f2int[n] = f2int[n] * beta / (2.0_f64 * cint[n]) * oms2
-                / omgrtp[n]
-                / omgrtp[n];
-            state.f3int[n] = state.f3int[n] / (2.0_f64 * cint[n]) * oms2
-                / omgrtp[n]
-                / omgrtp[n];
+            let two_c = f_mul_mesa(2.0_f64, cint[n]);
+            f1int[n] = f_div_mesa(
+                f_div_mesa(
+                    f_mul_mesa(f_div_mesa(f1int[n], two_c), oms2),
+                    omgrtp[n],
+                ),
+                omgrtp[n],
+            );
+            f2int[n] = f_div_mesa(
+                f_div_mesa(
+                    f_mul_mesa(
+                        f_div_mesa(f_mul_mesa(f2int[n], beta), two_c),
+                        oms2,
+                    ),
+                    omgrtp[n],
+                ),
+                omgrtp[n],
+            );
+            state.f3int[n] = f_div_mesa(
+                f_div_mesa(
+                    f_mul_mesa(f_div_mesa(state.f3int[n], two_c), oms2),
+                    omgrtp[n],
+                ),
+                omgrtp[n],
+            );
             f4int = f4;
         }
     }
     let mut del2 = vec![0.0_f64; nn];
     for n in 0..nn {
-        del2[n] = f1int[n] + f2int[n] + state.f3int[n] + f64::from(f4int);
+        del2[n] = f_add_mesa(
+            f_add_mesa(f_add_mesa(f1int[n], f2int[n]), state.f3int[n]),
+            f64::from(f4int),
+        );
     }
     let as_val = 4.0_f64 / (2.0_f64 * el - 1.0_f64) / (2.0_f64 * el + 3.0_f64);
     (del2, vec![as_val; nn])
@@ -814,20 +851,84 @@ pub fn delta3(
         t1[n] = u2(n) * (dpr[n] * uu[n] - rho[n] * freq * freq) * x[n] * x[n]
             + 2.0_f64 * u1(n) * (dpr[n] * uu[n] + rho[n] * freq * freq) * x[n];
         t1[n] = t1[n] * xi[n] * xi[n];
-        t2[n] = u2(n)
-            * (ell * rho[n] - freq * freq * rho[n] * a(2) / a(1))
-            * freq
-            * freq
-            - 2.0_f64 * u1(n) * libm_pow(freq, 4.0_f64) * rho[n] * a(2)
-                / a(1)
-                / x[n];
-        t2[n] = t2[n] * eta[n] * eta[n] * x[n] * x[n];
-        t3[n] =
-            2.0_f64 * u1(n) * (2.0_f64 * dpr[n] * uu[n] + rho[n] * freq * freq);
-        t3[n] = t3[n] * xi[n] * eta[n] * 3.0_f64 * x[n];
-        t4[n] = u2(n) * rho[n] * freq * freq
-            + u1(n) * (2.0_f64 * (a(4) - a(2)) / x[n]) * rho[n] * freq * freq;
-        t4[n] = t4[n] * eta[n] * eta[n] * x[n] * x[n] * 3.0_f64;
+        t2[n] = f_sub_mesa(
+            f_mul_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(
+                        u2(n),
+                        f_sub_mesa(
+                            f_mul_mesa(ell, rho[n]),
+                            f_div_mesa(
+                                f_mul_mesa(
+                                    f_mul_mesa(f_mul_mesa(freq, freq), rho[n]),
+                                    a(2),
+                                ),
+                                a(1),
+                            ),
+                        ),
+                    ),
+                    freq,
+                ),
+                freq,
+            ),
+            f_div_mesa(
+                f_div_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(
+                            f_mul_mesa(
+                                f_mul_mesa(2.0_f64, u1(n)),
+                                libm_pow(freq, 4.0_f64),
+                            ),
+                            rho[n],
+                        ),
+                        a(2),
+                    ),
+                    a(1),
+                ),
+                x[n],
+            ),
+        );
+        t2[n] = f_mul_mesa(
+            f_mul_mesa(f_mul_mesa(f_mul_mesa(t2[n], eta[n]), eta[n]), x[n]),
+            x[n],
+        );
+        t3[n] = f_mul_mesa(
+            f_mul_mesa(2.0_f64, u1(n)),
+            f_add_mesa(
+                f_mul_mesa(f_mul_mesa(2.0_f64, dpr[n]), uu[n]),
+                f_mul_mesa(f_mul_mesa(rho[n], freq), freq),
+            ),
+        );
+        t3[n] = f_mul_mesa(
+            f_mul_mesa(f_mul_mesa(f_mul_mesa(t3[n], xi[n]), eta[n]), 3.0_f64),
+            x[n],
+        );
+        t4[n] = f_add_mesa(
+            f_mul_mesa(f_mul_mesa(f_mul_mesa(u2(n), rho[n]), freq), freq),
+            f_mul_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(
+                            u1(n),
+                            f_div_mesa(
+                                f_mul_mesa(2.0_f64, f_sub_mesa(a(4), a(2))),
+                                x[n],
+                            ),
+                        ),
+                        rho[n],
+                    ),
+                    freq,
+                ),
+                freq,
+            ),
+        );
+        t4[n] = f_mul_mesa(
+            f_mul_mesa(
+                f_mul_mesa(f_mul_mesa(f_mul_mesa(t4[n], eta[n]), eta[n]), x[n]),
+                x[n],
+            ),
+            3.0_f64,
+        );
     }
     t1[0] = 0.0;
     t2[0] = 0.0;
@@ -873,20 +974,42 @@ pub fn delta3(
     }
     let mut sl = vec![0.0_f64; nn];
     for n in 0..nn {
-        sl[n] = av(1, n + 1) * libm_pow(x[n], 2.0_f64) / av(2, n + 1);
-        t1[n] = f64::from(4.0_f32 / 3.0_f32) * x[n] * x[n] * x[n] / q[n]
-            * omgrtp[n]
-            * omgrtp[n]
-            / oms2;
-        t1[n] /= sl[n].sqrt();
-        t2[n] = 1.0_f64 / sl[n].sqrt();
+        sl[n] = f_div_mesa(
+            f_mul_mesa(av(1, n + 1), libm_pow(x[n], 2.0_f64)),
+            av(2, n + 1),
+        );
+        t1[n] = f_div_mesa(
+            f_mul_mesa(
+                f_mul_mesa(
+                    f_div_mesa(
+                        f_mul_mesa(
+                            f_mul_mesa(
+                                f_mul_mesa(f64::from(4.0_f32 / 3.0_f32), x[n]),
+                                x[n],
+                            ),
+                            x[n],
+                        ),
+                        q[n],
+                    ),
+                    omgrtp[n],
+                ),
+                omgrtp[n],
+            ),
+            oms2,
+        );
+        let sq = f_sqrt_mesa(sl[n]);
+        t1[n] = f_div_mesa(t1[n], sq);
+        t2[n] = f_div_mesa(1.0_f64, sq);
     }
     t1[0] = 0.0;
     t2[0] = 0.0;
     vinta(x, &t1, &mut t1int, nn, 1, 1);
     vinta(x, &t2, &mut t2int, nn, 1, 1);
-    t1int[nn - 1] = t1int[nn - 1] / omgrtp[nn - 1] / omgrtp[nn - 1] * oms2;
-    let del3as_nn = t1int[nn - 1] / t2int[nn - 1];
+    t1int[nn - 1] = f_mul_mesa(
+        oms2,
+        f_div_mesa(f_div_mesa(t1int[nn - 1], omgrtp[nn - 1]), omgrtp[nn - 1]),
+    );
+    let del3as_nn = f_div_mesa(t1int[nn - 1], t2int[nn - 1]);
     (del3, del3as_nn)
 }
 

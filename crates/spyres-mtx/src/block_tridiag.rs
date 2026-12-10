@@ -21,6 +21,7 @@ use crate::dense_ops::{
     lu_factored_square_mv, multiply_xa, multiply_xa_plus_c,
 };
 use crate::MtxError;
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 /// Validates block-tridiagonal slice lengths for `(nz, nvar)`, allowing
 /// `nvar == 0` or `nz == 0` with matching empty buffers
@@ -341,12 +342,25 @@ pub fn block_multiply_xa(
 /// Accumulates $y \leftarrow y + B x$ matching BLAS `dgemv('N', ...)` in
 /// `do_LU_factored_block_dble_mv` (`mtx/private/mtx_support.f90:643,646`),
 /// without skipping `x[j] == 0.0` so `0.0 * Inf`/`NaN` propagates `NaN`.
+#[cold]
+#[inline(never)]
+fn add_block_mv_nan(prev: f64, tmp: f64, entry: f64) -> f64 {
+    f_add_mesa(prev, f_mul_mesa(tmp, entry))
+}
+
 #[inline]
 fn add_block_mv_dgemv(blk: &[f64], x: &[f64], y: &mut [f64]) {
     let nvar = y.len();
     for (j, &tmp) in x.iter().enumerate().take(nvar) {
         for (i, y_i) in y.iter_mut().enumerate() {
-            *y_i += tmp * blk[i * nvar + j];
+            let prev = *y_i;
+            let entry = blk[i * nvar + j];
+            let r = prev + tmp * entry;
+            *y_i = if r.is_nan() {
+                add_block_mv_nan(prev, tmp, entry)
+            } else {
+                r
+            };
         }
     }
 }

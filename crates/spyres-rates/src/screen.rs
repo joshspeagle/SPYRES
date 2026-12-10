@@ -123,15 +123,23 @@ pub fn screen_extended(
         return ScreenEval::UNSCREENED;
     }
 
-    let ytot = 1.0 / abar;
-    let rr = den * ytot;
-    let tempi = 1.0 / temp;
-    let dtempidt = -tempi * tempi;
-    let deni = 1.0 / den;
-    let pp = (rr * tempi * (z2bar + zbar)).sqrt();
-    let qq_p = (0.5 / pp) * (z2bar + zbar);
-    let dppdt = qq_p * rr * dtempidt;
-    let dppdd = qq_p * ytot * tempi;
+    let ytot = spyres_math::f_div_mesa(1.0, abar);
+    let rr = spyres_math::f_mul_mesa(den, ytot);
+    let tempi = spyres_math::f_div_mesa(1.0, temp);
+    let dtempidt = -spyres_math::f_mul_mesa(tempi, tempi);
+    let deni = spyres_math::f_div_mesa(1.0, den);
+    let pp = spyres_math::f_sqrt_mesa(spyres_math::f_mul_mesa(
+        spyres_math::f_mul_mesa(rr, tempi),
+        spyres_math::f_add_mesa(z2bar, zbar),
+    ));
+    let qq_p = spyres_math::f_mul_mesa(
+        spyres_math::f_div_mesa(0.5, pp),
+        spyres_math::f_add_mesa(z2bar, zbar),
+    );
+    let dppdt =
+        spyres_math::f_mul_mesa(spyres_math::f_mul_mesa(qq_p, rr), dtempidt);
+    let dppdd =
+        spyres_math::f_mul_mesa(spyres_math::f_mul_mesa(qq_p, ytot), tempi);
     let qlam0z = 1.88e8 * tempi * pp;
     let qlam0zdt = 1.88e8 * (dtempidt * pp + tempi * dppdt);
     let qlam0zdd = 1.88e8 * tempi * dppdd;

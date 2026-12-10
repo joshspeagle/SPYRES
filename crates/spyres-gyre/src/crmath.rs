@@ -63,22 +63,32 @@ pub fn abs_c(z: Cplx) -> f64 {
 pub fn sqrt_c(z: Cplx) -> Cplx {
     if z.im == 0.0 {
         if z.re < 0.0 {
-            Cplx::new(0.0, (-z.re).sqrt().copysign(z.im))
+            Cplx::new(0.0, spyres_math::f_sqrt_mesa(-z.re).copysign(z.im))
         } else {
-            Cplx::new(z.re.sqrt(), 0.0_f64.copysign(z.im))
+            Cplx::new(spyres_math::f_sqrt_mesa(z.re), 0.0_f64.copysign(z.im))
         }
     } else if z.re == 0.0 {
-        let r = (0.5 * z.im.abs()).sqrt();
+        let r =
+            spyres_math::f_sqrt_mesa(spyres_math::f_mul_mesa(0.5, z.im.abs()));
         Cplx::new(r, r.copysign(z.im))
     } else {
         let d = hypot(z.re, z.im);
         let (r, s) = if z.re > 0.0 {
-            let r = (0.5 * d + 0.5 * z.re).sqrt();
-            let s = 0.5 * z.im / r;
+            let r = spyres_math::f_sqrt_mesa(spyres_math::f_add_mesa(
+                spyres_math::f_mul_mesa(0.5, d),
+                spyres_math::f_mul_mesa(0.5, z.re),
+            ));
+            let s =
+                spyres_math::f_div_mesa(spyres_math::f_mul_mesa(0.5, z.im), r);
             (r, s)
         } else {
-            let s = (0.5 * d - 0.5 * z.re).sqrt();
-            let r = (0.5 * z.im / s).abs();
+            let s = spyres_math::f_sqrt_mesa(spyres_math::f_sub_mesa(
+                spyres_math::f_mul_mesa(0.5, d),
+                spyres_math::f_mul_mesa(0.5, z.re),
+            ));
+            let r =
+                spyres_math::f_div_mesa(spyres_math::f_mul_mesa(0.5, z.im), s)
+                    .abs();
             (r, s)
         };
         Cplx::new(r, s.copysign(z.im))
@@ -91,10 +101,7 @@ pub fn sqrt_c(z: Cplx) -> Cplx {
 #[inline]
 pub fn exp_c(z: Cplx) -> Cplx {
     let e = spyres_math::exp(z.re);
-    Cplx::real_mul(
-        e,
-        Cplx::new(spyres_math::cos(z.im), spyres_math::sin(z.im)),
-    )
+    Cplx::real_mul(e, Cplx::new(spyres_math::cos(z.im), spyres_math::sin(z.im)))
 }
 
 /// CRMATH `log_c_dp_` (`crmath_c_dp.f90:21-27`):

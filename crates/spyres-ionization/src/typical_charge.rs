@@ -73,7 +73,11 @@ pub fn chi_info<T: IonScalar>(
         // Match `mod_ionization.o:10ba,10c8` (`((z1*z1 + z1) * rho) / (t * a1)` dst).
         quiet_nan(rho.val())
     } else {
-        T::from_f64(1.617e4) * (rho * (z1 * z1 + z1) / (t * a1)).sqrt()
+        T::from_f64(1.617e4).mul_strict(
+            rho.mul_strict(z1.mul_strict(z1).add_strict(z1))
+                .div_strict(t.mul_strict(a1))
+                .sqrt(),
+        )
     };
     let c2 = if rho.val().is_nan() {
         quiet_nan(rho.val())

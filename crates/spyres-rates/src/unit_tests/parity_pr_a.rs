@@ -877,13 +877,8 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
     // Rows 1383..1386 (`nzero:r_c11_wk_b11`).
     let (lam0, dlam0, rlam0, drlam0) =
         eval_reaclib_terms(w_terms, -0.0_f64, DEFAULT_REACLIB_MIN_T9, false);
-    #[cfg(target_arch = "x86_64")]
-    {
-        assert_eq!(lam0.to_bits(), 0xFFF8_0000_0000_0000);
-        assert_eq!(dlam0.to_bits(), 0xFFF8_0000_0000_0000);
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    assert!(lam0.is_nan() && dlam0.is_nan());
+    assert_eq!(lam0.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(dlam0.to_bits(), 0xFFF8_0000_0000_0000);
     assert_eq!(rlam0.to_bits(), 0x547D_42AE_A287_9F2E);
     assert_eq!(drlam0.to_bits(), 0);
 
@@ -894,15 +889,8 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
     ] {
         let (lam, dlam, rlam, drlam) =
             eval_reaclib_terms(w_terms, bad_t9, DEFAULT_REACLIB_MIN_T9, false);
-        #[cfg(target_arch = "x86_64")]
         for out in [lam, dlam, rlam, drlam] {
             assert_eq!(out.to_bits(), nan_bits);
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            let _ = nan_bits;
-            assert!(lam.is_nan() && dlam.is_nan());
-            assert!(rlam.is_nan() && drlam.is_nan());
         }
     }
     // Rows 1379..1382 (`ninf:r_c11_wk_b11`).
@@ -912,13 +900,8 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
         DEFAULT_REACLIB_MIN_T9,
         false,
     );
-    #[cfg(target_arch = "x86_64")]
-    {
-        assert_eq!(lam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
-        assert_eq!(dlam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    assert!(lam_ninf.is_nan() && dlam_ninf.is_nan());
+    assert_eq!(lam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(dlam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
     assert_eq!(rlam_ninf.to_bits(), 0x547D_42AE_A287_9F2E);
     assert_eq!(drlam_ninf.to_bits(), 0);
 }
