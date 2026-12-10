@@ -565,8 +565,9 @@ pub(crate) fn eval1_kap_with_eos(
 /// (`eval1_mesa_eos_and_kap` in `star/private/rsp_eval_eos_and_kap.f90:181-322`).
 ///
 /// # Errors
-/// A failing `get_eos` (including `logRho < -25`, `star/private/
-/// eos_support.f90:70-76`) stops with `mesa_error` (`:252-267`), returned as
+/// A failing `get_eos` (including `logRho < -25`,
+/// `star/private/eos_support.f90:70-76`) stops with `mesa_error`
+/// (`:252-267`), returned as
 /// a non-retriable [`StarError::InvalidInput`], as do opacity failures
 /// (`eval1_kap_with_eos`); `is_bad(egas) .or. egas <= 0` sets `ierr = -1`
 /// after every output is computed (`:317-320`).
