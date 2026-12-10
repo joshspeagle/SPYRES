@@ -462,7 +462,7 @@ fn get_kap_explicit(
     const EPS: f64 = 1.0e-6;
     if [xc, xn, xo, xne].iter().any(|&v| v < -EPS || v > 1.0 + EPS) {
         return Err(StarError::MicrophysicsError(format!(
-            "get_kap: bad mass fraction xc={xc} xn={xn} xo={xo} xne={xne} (ierr = -1, kap_support.f90:276-288)"
+            "get_kap: bad mass fraction xc={xc} xn={xn} xo={xo} xne={xne} (ierr = -1, star/private/kap_support.f90:276-288)"
         )));
     }
     // `get_XYZ` (`star/private/star_utils.f90:2029-2043`): `net_iso` order
@@ -490,7 +490,7 @@ fn get_kap_explicit(
     let z = f_min_mesa(1.0, f_max_mesa(0.0, 1.0 - (xh + xhe)));
     if xh < 0.0 || xhe < 0.0 || z < 0.0 {
         return Err(StarError::MicrophysicsError(format!(
-            "get_kap: negative mass fraction xh={xh} xhe={xhe} Z={z} (ierr = -1, kap_support.f90:292-300)"
+            "get_kap: negative mass fraction xh={xh} xhe={xhe} Z={z} (ierr = -1, star/private/kap_support.f90:292-300)"
         )));
     }
     if model.controls.use_simple_es_for_kap {

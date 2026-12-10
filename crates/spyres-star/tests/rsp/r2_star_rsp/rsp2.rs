@@ -74,7 +74,7 @@ fn build_rsp2_model(o: &mut Oracle) -> StarModel {
         ..StarControls::default()
     };
     ctrl.rsp.nz_div_ibotom = 4.0;
-    // `s% alt_scale_height_flag = .false.` (`rsp2_cases.inc:49`).
+    // `s% alt_scale_height_flag = .false.` (oracle driver `benchmarks/fortran_mesa/star_rsp_r2_oracles/rsp2_cases.inc`, line 49).
     ctrl.mix_wind.alt_scale_height_flag = false;
 
     let cat = NuclideCatalog::builtin_ref();

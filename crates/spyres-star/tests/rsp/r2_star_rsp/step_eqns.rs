@@ -174,7 +174,7 @@ fn run_energy_teff_def(o: &mut Oracle, c: &str) {
     }
     set_star_vars_rsp(&mut model, &dc).expect("set_star_vars_rsp");
     // The oracle driver sets `s% m_grav(1:N) = s% m(1:N)` after
-    // `set_star_vars` (`step_eqns_cases.inc:190`); upstream `set_star_vars`
+    // `set_star_vars` (oracle driver `benchmarks/fortran_mesa/star_rsp_r2_oracles/step_eqns_cases.inc`, line 190); upstream `set_star_vars`
     // itself leaves grav to `finish_load_model` (`read_model.f90:95`).
     model.m_grav[..nzn].copy_from_slice(&model.m[..nzn]);
     for k1 in 1..=nzn {
