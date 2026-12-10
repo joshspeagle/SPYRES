@@ -935,12 +935,11 @@ fn test_coupled_double_bh_35_steps_preserves_star_controls() {
     assert!(b1.controls.use_ledoux_criterion);
     assert!(b1.controls.use_other_wind);
 
-    let no_hook_err = run_binary_test_suite_case(&cdir, Some(2))
-        .expect_err("use_other_wind without hook must fail loudly");
-    assert!(
-        no_hook_err.to_string().contains("use_other_wind"),
-        "unexpected missing wind hook error: {no_hook_err}"
-    );
+    // Without an installed hook upstream runs its default `null_other_wind`,
+    // which returns `w = 0` (`star/other/other_wind.f90:35-48`, installed at
+    // `star/private/init.f90:599`), so the run proceeds.
+    run_binary_test_suite_case(&cdir, Some(2))
+        .expect("use_other_wind without a hook runs null_other_wind (w = 0)");
 
     let mut b_probe = b1;
     b_probe.controls.initial_mass = 10.0;
