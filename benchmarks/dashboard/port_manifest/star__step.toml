@@ -125,7 +125,7 @@ upstream_sha256 = "4c2ea8db6b0de26687eacbd46aa268185fe2740838d1d8d64ae55217f19e9
 status = "partial"
 spyres_files = ["crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/termination.rs", "crates/spyres-star/src/io/logs_writer.rs"]
 routine_map_partial = ["do_bare_bones_check_model", "do_check_limits", "do_one_check_model", "get_history_info", "set_save_profiles_info"]
-notes = "M5 PR-b6 cleared do_check_limits::compare_to_target (f_max_mesa w/ do_one_utils.o:0x48 order, unconditional abs/denom) and do_check_limits::get_species_mass. Remaining 5 routine_map_partial entries: do_check_limits (invented zero/positivity guards and #264/#265/use_other_* gaps), set_save_profiles_info, do_bare_bones_check_model, and out-of-scope io/logs_writer.rs (do_one_check_model, get_history_info)."
+notes = "Removed 7 invented zero/positivity guards from do_check_limits (cs, peos, wc, total_energy, total_energy_end, csound_surf, species_mass_for_max_limit >= 0). Remaining 5 routine_map_partial entries: do_check_limits (nz == 0 / u,v len guards, Option<f64> limits, Redo { dt_new } return, and #264/#265), set_save_profiles_info, do_bare_bones_check_model, and out-of-scope io/logs_writer.rs (do_one_check_model, get_history_info)."
 [files.routine_map]
 "do_check_limits" = "crates/spyres-star/src/evolve/termination.rs::do_check_limits+eval_check_limits_core"
 "do_one_check_model" = "crates/spyres-star/src/io/logs_writer.rs::StarLogsWriter::due_flags+StarLogsWriter::record_step_with_extras"
@@ -214,8 +214,8 @@ upstream_lines = 922
 upstream_sha256 = "6c45474eba5219b2c42f3985912a57a8065e298ddef27c431eac84ed6d963625"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/rotation.rs", "crates/spyres-star/src/init/relax.rs", "crates/spyres-star/src/io/report/format.rs", "crates/spyres-star/src/io/report/scalars.rs", "crates/spyres-star/src/io/report/summaries.rs", "crates/spyres-star/src/rotation/rotation.rs", "crates/spyres-star/src/rotation/unwired.rs"]
-routine_map_partial = ["blend_tidal_values", "compute_j_fluxes_and_extra_jdot", "eval_fp_ft", "eval_i_rot", "set1_i_rot", "set_i_rot", "set_i_rot_from_omega_and_j_rot", "set_j_rot", "set_omega", "set_rotation_info", "set_surf_avg_rotation_info", "set_uniform_omega", "update1_i_rot_from_xh", "use_xh_to_update_i_rot", "use_xh_to_update_i_rot_and_j_rot"]
-notes = "M5 PR-b8 converts hydro/rotation.rs f64 min/max calls to f_min_mesa/f_max_mesa per hydro_rotation.o and clears get1_am_sig and get_rotation_sigmas verbatim (17 -> 15 partial). Previously #158/#555/#1307 cleared w_div_w_roche_{jrot,omega}, roche_a/b/c, re_from_rpsi_factor, rpsi_from_re_factor, and sigmoid, while #555/#633 w_div_wc_flag AD partials/cached radii/use_other_eval_* hooks/len guards in hydro/rotation.rs (12), compute_j_fluxes_and_extra_jdot in rotation/unwired.rs (1), and excluded io/report/scalars.rs and init/relax.rs (2) stay partial."
+routine_map_partial = ["blend_tidal_values", "compute_j_fluxes_and_extra_jdot", "set1_i_rot", "set_i_rot", "set_i_rot_from_omega_and_j_rot", "set_rotation_info", "set_surf_avg_rotation_info", "set_uniform_omega", "update1_i_rot_from_xh", "use_xh_to_update_i_rot", "use_xh_to_update_i_rot_and_j_rot"]
+notes = "Fixed eval_fp_ft pre-max r_eq_raw order matching hydro_rotation.o:0x132f-0x134b, removed silent .min() len guards in set_j_rot/set_omega, and cleared eval_i_rot, eval_fp_ft, set_j_rot, and set_omega verbatim (15 -> 11 partial). Remaining 11: HydroAuxState lacks d_i_rot_dw_div_wc/r_polar/r_equatorial and StarControls/StarExtras lack use_other_eval_{i_rot,fp_ft} for set1_i_rot/set_i_rot*/update1_i_rot_from_xh/use_xh_to_update_i_rot*/set_rotation_info/blend_tidal_values/set_uniform_omega/compute_j_fluxes_and_extra_jdot (10), plus excluded io/report/scalars.rs (set_surf_avg_rotation_info)."
 [files.routine_map]
 "A" = "crates/spyres-star/src/hydro/rotation.rs::roche_a"
 "B" = "crates/spyres-star/src/hydro/rotation.rs::roche_b"
@@ -267,7 +267,7 @@ upstream_sha256 = "99b856783b44304e0d739ee3adbb065537f266a116a188ae3480b2415a490
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/rti.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/mix/unwired.rs", "crates/spyres-star/src/rotation/mix.rs", "crates/spyres-star/src/rotation/rotation.rs"]
 routine_map_partial = ["update_rotation_mixing_info"]
-notes = "P8: set_mixing_info carries upstream's check/ierr flow (only a bad D_mix at the final failed() test errors unless stop_for_bad_nums), calls other_after_set_mixing_info and other_D_mix, and close_*_gaps call other_close_gaps (explicit error when none is installed: null pointer upstream, #169). add_RTI_turbulence has the M_RTI taper, RTI_min_m_for_D_mix_floor and the ierr/cycle bad-D path; set_RTI_mixing_info reads s% surface_h1 from the last do_report (#742); get_RTI_sigmas has the stop_for_bad_nums mesa_error; set_dPdr_dRhodr_info errors for nz < 2 (#169). update_rotation_mixing_info stays partial (open PR #1614)."
+notes = "P8: set_mixing_info carries upstream's check/ierr flow (only a bad D_mix at the final failed() test errors unless stop_for_bad_nums), calls other_after_set_mixing_info and other_D_mix, and close_*_gaps call other_close_gaps (explicit error when none is installed: null pointer upstream, #169). add_RTI_turbulence has the M_RTI taper, RTI_min_m_for_D_mix_floor and the ierr/cycle bad-D path; set_RTI_mixing_info reads s% surface_h1 from the last do_report (#742); get_RTI_sigmas has the stop_for_bad_nums mesa_error; set_dPdr_dRhodr_info errors for nz < 2 (#169). update_rotation_mixing_info has the stop_for_bad_nums non-finite D_mix checks (mix_info.f90:1593,1638,1764) and stays partial (use_other_am_mixing, set_rotation_mixing_info #503/#504)."
 [files.routine_map]
 "add_RTI_turbulence" = "crates/spyres-star/src/mix/mix_info.rs::add_rti_turbulence"
 "close_convection_gaps" = "crates/spyres-star/src/mix/mix_info.rs::close_convection_gaps"
@@ -291,7 +291,7 @@ notes = "P8: set_mixing_info carries upstream's check/ierr flow (only a bad D_mi
 "set_dPdr_dRhodr_info::slope_limit" = "crates/spyres-star/src/mix/unwired.rs::slope_limit"
 "set_dxdt_mix" = "crates/spyres-star/src/mix/mix_info.rs::eval_dxdt_mix"
 "set_mixing_info" = "crates/spyres-star/src/mix/mix_info.rs::set_mixing_info+set_mixing_info_with_skip"
-"set_mixing_info::check" = "crates/spyres-star/src/mix/mix_info.rs::check_d_mix_finite"
+"set_mixing_info::check" = "crates/spyres-star/src/mix/mix_info.rs::check_d_mix"
 "set_use_gradr" = "crates/spyres-star/src/hydro/vars.rs::switch_to_radiative"
 "update_rotation_mixing_info" = "crates/spyres-star/src/rotation/mix.rs::update_rotation_mixing_info"
 "update_rotation_mixing_info::check" = "crates/spyres-star/src/mix/unwired.rs::check_d_mix_rot"

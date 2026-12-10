@@ -38,10 +38,11 @@ from case_run_inputs import (
 
 MODES = ("build", "gcov", "capture")
 # Time added to a case's run limit for the build download, the overlay
-# build of a capture run, the data unpacking and the uploads (minutes).
-HEADROOM_MIN = 45
-# One hosted job runs at most 360 minutes; keep 30 of them spare.
-MAX_JOB_MIN = 330
+# build of a capture run, the data unpacking and the uploads (minutes;
+# measured about 7 minutes before a gcov run starts on a hosted runner).
+HEADROOM_MIN = 25
+# One hosted job runs at most 360 minutes; keep 5 of them spare.
+MAX_JOB_MIN = 355
 MAX_TIMEOUT_SEC = (MAX_JOB_MIN - HEADROOM_MIN) * 60
 # run_gcov_cases.py defaults: --timeout-sec 1800, --timeout-mult 6,
 # --max-timeout-sec 14400 (the local census used these).
