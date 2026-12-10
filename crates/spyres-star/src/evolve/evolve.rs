@@ -424,7 +424,10 @@ pub fn star_evolve_step_part1(
     // and remeshes both stars.
     if !first_try || prepare_new_step {
         do_step_part1_set_qs_m_and_dm(model);
-        do_step_part1_rotation(model);
+        if let Err(e) = do_step_part1_rotation(model) {
+            set_nonzero_ierr_if_retriable(model, &e);
+            return Err(e);
+        }
     }
     // `prepare_for_new_step` (`star/private/evolve.f90:1854-1857`), unless
     // the caller has prepared the step itself (the binary step loop resets
@@ -1240,7 +1243,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
     // `do_step_part1` (`star/private/evolve.f90:335-353`) for the first try;
     // a redo or retry runs them at the top of the try loop.
     do_step_part1_set_qs_m_and_dm(model);
-    do_step_part1_rotation(model);
+    if let Err(e) = do_step_part1_rotation(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
     // `prepare_for_new_step` (`star/private/evolve.f90:1854-1857`).
     if let Err(e) = set_rho_to_dm_div_dv_for_new_step(model) {
         set_nonzero_ierr_if_retriable(model, &e);
@@ -1402,7 +1408,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
         // first try ran them before `prepare_for_new_step`.
         if !first_try {
             do_step_part1_set_qs_m_and_dm(model);
-            do_step_part1_rotation(model);
+            if let Err(e) = do_step_part1_rotation(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
         }
         // `do_step_part1` clears the hold on every try of the first model,
         // retries included (`star/private/evolve.f90:355-370`).
@@ -2457,7 +2466,10 @@ fn do_evolve_one_step_rsp(
     model.aux.need_to_setvars = true;
     crate::hydro::rti::reset_dpdr_drhodr_info(model);
     do_step_part1_set_qs_m_and_dm(model);
-    do_step_part1_rotation(model);
+    if let Err(e) = do_step_part1_rotation(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
 
     model.aux.okay_to_set_mlt_vc = false;
     if model.controls.okay_to_remesh {
@@ -2542,6 +2554,12 @@ fn do_evolve_one_step_rsp(
             set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
+    }
+    // `if (s% RSP_flag) call set_cgrav(s, ierr)` at the start of
+    // `implicit_mdot_loop` (`star/private/evolve.f90:583-586`).
+    if let Err(e) = crate::hydro::vars::set_cgrav(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
     }
     let (iterations, retries) =
         crate::rsp::driver::rsp_one_step_with_extras(model, None, extras)?;
@@ -2976,13 +2994,10 @@ pub fn sync_snapshot_step_generation(
 }
 
 /// The rotation block at the start of every try of `do_step_part1`
-/// (`star/private/evolve.f90:340-353`), with `rotation_flag`:
-/// `use_xh_to_update_i_rot`, then `set_rotation_info(s, .true.)`.
+/// (`star/private/evolve.f90:340-353`), with `rotation_flag`: `set_cgrav`
+/// (`:341`), `use_xh_to_update_i_rot`, then `set_rotation_info(s, .true.)`.
 ///
-/// The rest of the block has no effect to port: `set_cgrav` (`:341`) sets
-/// `cgrav = standard_cgrav` unless `use_other_cgrav` with an installed hook,
-/// which the step drivers refuse (`check_other_cgrav_step_call_points`;
-/// upstream's default hook also sets `standard_cgrav`); `r` and `rmid`
+/// The rest of the block has no effect to port: `r` and `rmid`
 /// (`:345-349`) are set from `lnR` already; and `s% total_angular_momentum`
 /// (`:344`) is set again by `set_start_of_step_info` (`evolve.f90:1773`)
 /// before anything reads it, except `new_generation` on a step without the
@@ -2992,11 +3007,17 @@ pub fn sync_snapshot_step_generation(
 /// changes in between. Storing it here would also reach
 /// `total_angular_momentum_old` on a retry, where `save_old_values` runs
 /// again but upstream's `new_generation` does not.
-pub fn do_step_part1_rotation(model: &mut StarModel) {
+///
+/// # Errors
+/// Returns [`StarError`] if the `other_cgrav` hook fails (`:342`,
+/// `if (failed('set_cgrav')) return`).
+pub fn do_step_part1_rotation(model: &mut StarModel) -> Result<(), StarError> {
     if model.controls.rotation_flag {
+        crate::hydro::vars::set_cgrav(model)?;
         crate::hydro::rotation::use_xh_to_update_i_rot(model);
         crate::hydro::rotation::set_rotation_info(model, true);
     }
+    Ok(())
 }
 
 /// The rotation part of `set_current_to_old`
