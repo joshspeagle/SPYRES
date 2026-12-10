@@ -11,6 +11,8 @@ name: MESA Overlay
 #     -f cases="star/1.3M_ms_high_Z star/timing" -f build_run_id=<run id>
 #   gh workflow run mesa-overlay.yml -f mode=capture \
 #     -f cases="star/tzo" -f models=2 -f build_run_id=<run id>
+#   gh workflow run mesa-overlay.yml -f mode=artifacts \
+#     -f cases="star/1.3M_ms_high_Z star/timing" -f build_run_id=<run id>
 #
 # Modes:
 #   build    Download the SDK and MESA from Zenodo (SHA-256 pinned below),
@@ -28,6 +30,15 @@ name: MESA Overlay
 #            (overlay built in the job from the pristine tree of the
 #            artifact); uploads <case>.replay and <case>.stepdump and the
 #            report of `spyres-replay` on the capture.
+#   artifacts
+#            scripts/mesa_reference/capture_mesa_artifacts.py on each case
+#            against the pristine MESA tree of the build (not an overlay),
+#            with MESA_SKIP_OPTIONAL=t and the manifest's regenerated_inputs;
+#            keeps every declared output (profiles and profiles.index,
+#            photos, final and intermediate .mod files, map.data, astero and
+#            extras outputs, per-stage snapshots) and fails the job unless
+#            the per-stage steps and codes match mesa_terminations.toml and
+#            mesa_stage_steps.json (#1024).
 #
 # The build is passed between jobs as an artifact, not through the Actions
 # cache: the pristine tree without its regenerable EOS tables, the SDK and
@@ -41,7 +52,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "build, gcov or capture"
+        description: "build, gcov, capture or artifacts"
         required: true
         type: choice
         default: gcov
@@ -49,6 +60,7 @@ on:
           - build
           - gcov
           - capture
+          - artifacts
       cases:
         description: >-
           Space-separated suite/case list from the case manifest (at most 16;
@@ -65,16 +77,17 @@ on:
         default: ""
       timeout_sec:
         description: >-
-          Per-case run limit in seconds; empty uses run_gcov_cases.py's rule
-          (max(1800, 6 x MESA wall time), at most 14400) for gcov and 1800
-          for capture
+          Per-case run limit in seconds (at most 19800); empty uses
+          run_gcov_cases.py's rule (max(1800, 6 x MESA wall time), at most
+          14400) for gcov, the same rule capped at 19800 for artifacts, and
+          1800 for capture
         required: false
         type: string
         default: ""
       max_rss_gb:
         description: >-
-          gcov only: per-case memory cap in GiB (--max-rss-gb); the local
-          census used 8
+          gcov and artifacts: per-case memory cap in GiB (--max-rss-gb); the
+          local census used 8
         required: false
         type: string
         default: "8"
@@ -333,8 +346,8 @@ jobs:
       - name: Unpack the build and MESA's EOS tables
         run: bash scripts/ci/mesa_overlay_runner.sh unpack "$MESA_CI_ROOT/pack"
 
-      - name: Install Python dependencies (gcov)
-        if: inputs.mode == 'gcov'
+      - name: Install Python dependencies (gcov, artifacts)
+        if: inputs.mode == 'gcov' || inputs.mode == 'artifacts'
         run: |
           python -m pip install --upgrade pip
           python -c 'import tomllib; print("\n".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]))' > "$RUNNER_TEMP/requirements.txt"
@@ -420,6 +433,46 @@ jobs:
             STATUS=1
             echo "$STATUS" > "$OUT_DIR/exit_status.txt"
           fi
+          exit "$STATUS"
+
+      # The pristine tree of the build, not the gcov overlay: the outputs are
+      # the reference SPYRES is compared with byte for byte. A step count or
+      # termination code that differs from the ledgers fails the job, and
+      # the record says ref_mismatch: such outputs are not a reference.
+      - name: Run the case (artifacts)
+        if: inputs.mode == 'artifacts'
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT_DIR"
+          STATUS=0
+          python scripts/mesa_reference/capture_mesa_artifacts.py \
+            --mesa-dir "$MESA_DIR" --mesasdk-root "$MESASDK_ROOT" \
+            --out-dir "$OUT_DIR/artifacts" \
+            --work-dir "$MESA_CI_ROOT/artifacts-work" \
+            --caches-dir "$MESA_CI_ROOT/mesa-caches" \
+            --cases "$SUITE/$CASE" \
+            --threads "$OMP_NUM_THREADS" \
+            --timeout-sec "$TIMEOUT_SEC" \
+            --max-rss-gb "$MAX_RSS_GB" \
+            > "$OUT_DIR/run.log" 2>&1 || STATUS=$?
+          tail -n 40 "$OUT_DIR/run.log"
+          python - "$OUT_DIR/artifacts/runs/$SUITE/$CASE/artifacts_manifest.json" >> "$GITHUB_STEP_SUMMARY" <<'PY' || STATUS=1
+          import json, sys
+          print(f"## artifacts {sys.argv[1].split('/runs/', 1)[-1]}\n")
+          try:
+              d = json.load(open(sys.argv[1]))
+          except OSError as exc:
+              print(f"No artifacts manifest: {exc}")
+              raise SystemExit(1)
+          for k in ("status", "stage_steps", "stage_codes", "ref_matched",
+                    "ref_reason", "regenerated_inputs", "wall_sec",
+                    "peak_rss_mb", "counts_by_kind"):
+              print(f"- `{k}`: {d.get(k)}")
+          if d.get("status") != "ok" or d.get("ref_matched") is not True:
+              print(f"::error::artifact capture not a reference (status={d.get('status')!r}, ref_matched={d.get('ref_matched')!r})", file=sys.stderr)
+              raise SystemExit(1)
+          PY
+          echo "$STATUS" > "$OUT_DIR/exit_status.txt"
           exit "$STATUS"
 
       - name: Run the case (capture)
