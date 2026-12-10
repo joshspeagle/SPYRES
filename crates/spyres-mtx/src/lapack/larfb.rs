@@ -199,7 +199,7 @@ pub fn dlarft(
 /// `DLARFB` (`SRC/dlarfb.f:195-709`): apply a block reflector `H` or
 /// `H**T` to `C` from the left or the right, for every `STOREV`/`DIRECT`
 /// combination (`STOREV = 'C'`, `DIRECT = 'F'` at `dlarfb.f:243-358`, the
-/// others in [`dlarfb_other`]).
+/// others in `dlarfb_other`).
 ///
 /// # Errors
 ///

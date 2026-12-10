@@ -529,7 +529,7 @@ pub fn dlassq(n: usize, x: &[f64], incx: usize, scale: &mut f64, sumsq: &mut f64
 ///
 /// [`LapackError::IllegalArgument`] (`info = -1`) for any other `norm`:
 /// upstream returns `VALUE` unset there (`dlange.f:136-185`), an unset read
-/// (#169), as in [`crate::band_lapack::dlangb`].
+/// (#169), as in [`crate::band_lapack::dlangb()`].
 pub fn dlange(
     norm: u8,
     m: usize,
@@ -596,7 +596,7 @@ pub fn dlange(
 ///
 /// [`LapackError::IllegalArgument`] (`info = -1`) for any other `norm`:
 /// upstream returns `VALUE` unset there (`dlantr.f:177-345`), an unset read
-/// (#169), as in [`crate::band_lapack::dlangb`].
+/// (#169), as in [`crate::band_lapack::dlangb()`].
 #[allow(clippy::too_many_lines)]
 pub fn dlantr(
     norm: u8,
@@ -1155,7 +1155,7 @@ fn jseq(first: usize, last: usize, inc: isize) -> Vec<usize> {
 /// `op(A)*x = s*b` for an `n`-by-`n` triangular `A` with the scale factor
 /// `s` chosen to avoid overflow. Returns `scale`; `cnorm` is computed when
 /// `normin = 'N'` and reused otherwise. Transcribed with the same structure
-/// as [`crate::band_lapack::dlatbs`]: column-norm scaling by `TSCAL` with
+/// as [`crate::band_lapack::dlatbs()`]: column-norm scaling by `TSCAL` with
 /// the `DLANGE('M')` fallback when a norm overflows (`dlatrs.f:344-409`),
 /// the growth bounds (`:415-559`), `DTRSV` when the bound allows it
 /// (`:561-566`), else the careful Level-1 solve (`:567-833`).
