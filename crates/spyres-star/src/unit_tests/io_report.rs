@@ -746,3 +746,119 @@ fn test_set_mass_conv_core_does_not_clamp_negative_gap_dq_limit_and_eps_burn_smo
     assert!((ce0 - 123.0).abs() < 1.0e-12);
     assert_eq!(get_mixing_regions(&model).len(), 1);
 }
+
+/// `count_regions`, `remove_region` and `region_top`
+/// (`star/private/history.f90:753-853`) on a hand-built 6-cell type array
+/// (surface first): regions from the centre are `[4..5]=7`, `[2..3]=3`,
+/// `[0..1]=1` (0-based), with `q` tops `q[4] = 0.2`, `q[2] = 0.5`, and 1.
+#[test]
+fn test_history_region_helpers_follow_upstream_scan_from_centre() {
+    use crate::io::report::summaries::{
+        count_regions, region_top_0based, remove_region,
+    };
+    let q = [1.0, 0.8, 0.5, 0.4, 0.2, 0.1];
+    let types = [1, 1, 3, 3, 7, 7];
+    // Region thicknesses in q: 0.2 (centre), 0.3, 0.5; thinnest = centre.
+    assert_eq!(count_regions(&q, &types), (3, 4, 5));
+    assert_eq!(region_top_0based(&types, 1), Some(4));
+    assert_eq!(region_top_0based(&types, 2), Some(2));
+    assert_eq!(region_top_0based(&types, 3), Some(0));
+    assert_eq!(region_top_0based(&types, 4), None);
+    // `min_ktop > 1` merges with the region above (`:818-819`).
+    let mut t = types;
+    remove_region(&mut t, 4, 5);
+    assert_eq!(t, [1, 1, 3, 3, 3, 3]);
+    // `min_ktop == 1` and `min_kbot < nz` merges with the one below.
+    let mut t = types;
+    remove_region(&mut t, 0, 1);
+    assert_eq!(t, [3, 3, 3, 3, 7, 7]);
+    // The whole star as one region: upstream prints and leaves it.
+    let mut t = [5, 5, 5];
+    remove_region(&mut t, 0, 2);
+    assert_eq!(t, [5, 5, 5]);
+}
+
+/// `set_burn_types` (`star/private/history.f90:621-624`): `b_type =
+/// int(sign(1, val) * max(0, 1 + safe_log10(|val|)))`; `val = 0` and
+/// `|val| < 0.1` give 0, `val = -1e3` gives -4, `val = 5e5` gives 6.
+/// `interpolate_burn_bdy_q` at `k <= 0` is `-1` and at `k = 1` is `q(1)`.
+#[test]
+fn test_set_burn_types_and_burn_bdy_follow_upstream_formula() {
+    use crate::io::report::summaries::{
+        interpolate_burn_bdy_q, interpolate_burn_bdy_r, set_burn_types,
+    };
+    let mut model = StarModel::new(
+        4,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    model.q = vec![1.0, 0.75, 0.5, 0.25];
+    model.dq = vec![0.25; 4];
+    model.r = vec![4.0, 3.0, 2.0, 1.0];
+    model.rmid = vec![3.5, 2.5, 1.5, 0.5];
+    model.eps_nuc = vec![0.0, 0.05, -1.0e3, 5.0e5];
+    model.non_nuc_neu = vec![0.0; 4];
+    assert_eq!(set_burn_types(&model, 240_000), vec![0, 0, -4, 6]);
+    assert_eq!(interpolate_burn_bdy_q(&model, -1).to_bits(), (-1.0f64).to_bits());
+    assert_eq!(interpolate_burn_bdy_q(&model, 1).to_bits(), 1.0f64.to_bits());
+    assert_eq!(interpolate_burn_bdy_r(&model, 1).to_bits(), 1.0f64.to_bits());
+    // `k = 2`: eps1 = 0.05, eps0 = 0 -> bv = 0, eps = 1; d0 = -1, d1 = -0.95,
+    // d0*d1 >= 0 so the value is `q(2)` and `r(2)/r(1)`.
+    assert_eq!(interpolate_burn_bdy_q(&model, 2).to_bits(), 0.75f64.to_bits());
+    assert_eq!(interpolate_burn_bdy_r(&model, 2).to_bits(), 0.75f64.to_bits());
+}
+
+/// Every row of the gfortran oracle for the default star history and profile
+/// column formats (`benchmarks/fortran_mesa/star_log_format_oracle`):
+/// `(1pes40.16e3, 1x)` through [`write_fortran_1pes_e3`] (and, for finite
+/// values, [`write_mesa_dbl_width`]), `(i40, 1x)` through
+/// [`write_mesa_int_width`], and `(a40, 1x)` through [`write_mesa_txt_width`].
+#[test]
+fn test_star_log_formats_match_gfortran_for_every_oracle_row() {
+    const ORACLE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../benchmarks/fortran_mesa/star_log_format_oracle/expected.txt"
+    ));
+    let strs = [
+        "model_number",
+        "a",
+        "1234567890123456789012345678901234567890",
+        "12345678901234567890123456789012345678901",
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        "\"r26.4.1\"",
+    ];
+    let (mut nd, mut ni, mut na) = (0, 0, 0);
+    for line in ORACLE.lines() {
+        let (key, field) = line.split_at(line.len() - 41);
+        let key = key.strip_suffix(' ').expect("key separator");
+        let mut got = String::new();
+        match &key[..1] {
+            "D" => {
+                let bits = u64::from_str_radix(&key[1..], 16).expect("hex");
+                let x = f64::from_bits(bits);
+                write_fortran_1pes_e3(&mut got, x, 40);
+                if x.is_finite() {
+                    let mut via = String::new();
+                    write_mesa_dbl_width(&mut via, x, 40);
+                    assert_eq!(via, field, "dbl {key}");
+                }
+                nd += 1;
+            }
+            "I" => {
+                let v: i64 = key[1..].parse().expect("int");
+                write_mesa_int_width(&mut got, v, 40);
+                ni += 1;
+            }
+            "A" => {
+                let n: usize = key[1..].parse().expect("len");
+                assert_eq!(strs[na].len(), n);
+                write_mesa_txt_width(&mut got, strs[na], 40);
+                na += 1;
+            }
+            other => panic!("unknown oracle row kind {other}"),
+        }
+        assert_eq!(got, field, "row {key}");
+    }
+    assert_eq!((nd, ni, na), (46, 7, 6), "every oracle row consumed");
+}

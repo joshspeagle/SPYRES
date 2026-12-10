@@ -87,8 +87,8 @@ impl<'a> Context<'a> {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for `coriolis_method = 'TAR'`;
-    /// [`GyreError::Abort`] for invalid options; errors of reading the
+    /// [`GyreError::Abort`] for invalid options; errors of reading a TAR
+    /// fit table; errors of reading the
     /// epsilon-partials file.
     pub fn new(
         ml: &'a EvolModel,
@@ -98,7 +98,7 @@ impl<'a> Context<'a> {
         os_p: &OscPar,
         rt_p: &RotPar,
     ) -> Result<Self, GyreError> {
-        let rt = RotModel::new(md_p, rt_p)?;
+        let rt = RotModel::new(md_p, rt_p, &k.gyre_dir)?;
         let (omega_rot_source, omega_rot_) =
             match rt_p.omega_rot_source.as_str() {
                 "MODEL" => (OmegaRotSource::Model, 0.0),
@@ -176,16 +176,31 @@ impl<'a> Context<'a> {
     }
 
     /// `lambda(Omega_rot, st)` for a real state (`lambda_r_`,
-    /// `context_m.fypp:252-267`).
-    #[must_use]
-    pub fn lambda_r(&self, omega_rot: f64, omega: f64) -> f64 {
-        self.rt.lambda(omega_rot, Cplx::from_real(omega)).re
+    /// `context_m.fypp:252-267`): the complex rotation model at
+    /// `CMPLX(st%omega)`, real part.
+    ///
+    /// # Errors
+    ///
+    /// Errors of the rotation model.
+    pub fn lambda_r(
+        &self,
+        omega_rot: f64,
+        omega: f64,
+    ) -> Result<f64, GyreError> {
+        Ok(self.rt.lambda(omega_rot, Cplx::from_real(omega))?.re)
     }
 
     /// `lambda(Omega_rot, st)` for a complex state (`lambda_c_`,
     /// `context_m.fypp:271-294`).
-    #[must_use]
-    pub fn lambda_c_st(&self, omega_rot: f64, st: &StateC) -> Cplx {
+    ///
+    /// # Errors
+    ///
+    /// Errors of the rotation model.
+    pub fn lambda_c_st(
+        &self,
+        omega_rot: f64,
+        st: &StateC,
+    ) -> Result<Cplx, GyreError> {
         if self.complex_lambda {
             self.rt.lambda(omega_rot, st.omega)
         } else {
@@ -193,43 +208,32 @@ impl<'a> Context<'a> {
         }
     }
 
-    /// [`Self::lambda_c_st`] without a state. Only the null rotation model
-    /// can be built and its `lambda` does not read the frequency, so the
-    /// state is not needed; a rotation model that reads it must use
-    /// [`Self::lambda_c_st`].
+    /// `l_e(Omega_rot, st)` for a real state (`l_e_r_`,
+    /// `context_m.fypp:298-313`).
     ///
     /// # Errors
     ///
-    /// None for the null rotation model.
-    pub fn lambda_c(&self, omega_rot: f64) -> Result<Cplx, GyreError> {
-        Ok(self.lambda_c_st(omega_rot, &StateC::default()))
-    }
-
-    /// `l_e(Omega_rot, st)` for a real state (`l_e_r_`,
-    /// `context_m.fypp:298-313`).
-    #[must_use]
-    pub fn l_e_r(&self, omega_rot: f64, omega: f64) -> f64 {
-        self.rt.l_e(omega_rot, Cplx::from_real(omega)).re
+    /// Errors of the rotation model.
+    pub fn l_e_r(&self, omega_rot: f64, omega: f64) -> Result<f64, GyreError> {
+        Ok(self.rt.l_e(omega_rot, Cplx::from_real(omega))?.re)
     }
 
     /// `l_e(Omega_rot, st)` for a complex state (`l_e_c_`,
     /// `context_m.fypp:317-340`).
-    #[must_use]
-    pub fn l_e_c_st(&self, omega_rot: f64, st: &StateC) -> Cplx {
+    ///
+    /// # Errors
+    ///
+    /// Errors of the rotation model.
+    pub fn l_e_c_st(
+        &self,
+        omega_rot: f64,
+        st: &StateC,
+    ) -> Result<Cplx, GyreError> {
         if self.complex_lambda {
             self.rt.l_e(omega_rot, st.omega)
         } else {
             self.rt.l_e(omega_rot, Cplx::from_real(st.omega_r))
         }
-    }
-
-    /// [`Self::l_e_c_st`] without a state (see [`Self::lambda_c`]).
-    ///
-    /// # Errors
-    ///
-    /// None for the null rotation model.
-    pub fn l_e_c(&self, omega_rot: f64) -> Result<Cplx, GyreError> {
-        Ok(self.l_e_c_st(omega_rot, &StateC::default()))
     }
 
     /// `Omega_rot(pt)` (`context_m.fypp:344-372`).
@@ -499,8 +503,10 @@ impl<'a> Context<'a> {
         };
         let out = eval_atmos_cutoff_freqs(v, a_s, c_1, gamma_1, lambda)?;
         if !CUTOFF_WARNED.swap(true, Ordering::Relaxed) {
-            println!(
-                "WARNING: cutoff frequencies do not account for rotation effects"
+            crate::warn::warn(
+                "gyre/gyre/src/common/freq_context_m.fypp",
+                238,
+                "WARNING: cutoff frequencies do not account for rotation effects",
             );
         }
         Ok(out)

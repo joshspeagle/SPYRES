@@ -317,11 +317,15 @@ impl StarExtras for IsothermalBallExtras {
 
 #[test]
 fn test_other_build_initial_model_precedes_create_initial_and_changes_net() {
+    // The hook model goes through the same `initial_model_relax_num_steps`
+    // relax as the built-in one (`star/private/init.f90:1110-1118`); like
+    // `conductive_flame`, this inlist turns it off.
     let dir = TempTestDir::new("build_init");
     let inlist_path = dir.path().join("inlist_custom");
     let body = "\
 &star_job
   create_initial_model = .true.
+  initial_model_relax_num_steps = 0
   change_net = .true.
   new_net_name = 'approx21.net'
   set_initial_dt = .true.

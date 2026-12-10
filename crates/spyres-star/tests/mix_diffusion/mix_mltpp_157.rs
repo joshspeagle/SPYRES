@@ -123,14 +123,16 @@ fn configure_beta_lambda(
 #[test]
 fn test_eval_lrad_div_ledd_exact_edge_and_formula() {
     let mut model = make_mltpp_model(4, &["h1", "he4"]);
+    // Face 5 of a 4-zone model reads past the arrays upstream (#169).
+    assert!(eval_lrad_div_ledd(&model, 4).is_err());
 
     // Face k = 0 uses shifted index j = 1 (`star_utils.f90:2127-2128`).
-    let f0 = eval_lrad_div_ledd(&model, 0);
-    let f1 = eval_lrad_div_ledd(&model, 1);
+    let f0 = eval_lrad_div_ledd(&model, 0).expect("face 1");
+    let f1 = eval_lrad_div_ledd(&model, 1).expect("face 2");
     assert_eq!(f0.to_bits(), f1.to_bits());
 
     for k in 0..model.nz {
-        let got = eval_lrad_div_ledd(&model, k);
+        let got = eval_lrad_div_ledd(&model, k).expect("in-range face");
         let expected = expected_lrad_div_ledd(
             &model.t,
             &model.r,
@@ -144,17 +146,19 @@ fn test_eval_lrad_div_ledd_exact_edge_and_formula() {
 
     // cgrav <= 0 returns exact 0.0 (`star_utils.f90:2125`).
     model.cgrav[0] = 0.0;
-    assert_eq!(eval_lrad_div_ledd(&model, 0).to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        eval_lrad_div_ledd(&model, 0).expect("face 1").to_bits(),
+        0.0_f64.to_bits()
+    );
     model.cgrav[2] = -1.0;
-    assert_eq!(eval_lrad_div_ledd(&model, 2).to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        eval_lrad_div_ledd(&model, 2).expect("face 3").to_bits(),
+        0.0_f64.to_bits()
+    );
 
-    // With nz = 1 the surface face reads face 2, past the arrays
-    // (`star_utils.f90:2127-2131`): a panic, not a value.
+    // nz < 2: face 1 uses j = 2, past the arrays upstream (#169).
     let single = make_mltpp_model(1, &["h1"]);
-    let stops = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        eval_lrad_div_ledd(&single, 0)
-    }));
-    assert!(stops.is_err());
+    assert!(eval_lrad_div_ledd(&single, 0).is_err());
 }
 
 #[test]
@@ -163,7 +167,7 @@ fn test_set_gradt_excess_alpha_gates_and_net_iso_lookup() {
     let mut m = make_mltpp_model(4, &["h1", "he4"]);
     m.controls.mix_wind.okay_to_reduce_gradt_excess = false;
     m.aux.mixing.gradt_excess_alpha = 0.77;
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 0.0_f64.to_bits());
 
     // 2. Hydrogen gate inspects net_iso(ih1), not combined xh_mass (h1 + h2).
@@ -176,7 +180,8 @@ fn test_set_gradt_excess_alpha_gates_and_net_iso_lookup() {
     hydrogen_model.xa[(nz - 1) * sp + 1] = 0.30; // h2
     hydrogen_model.xa[(nz - 1) * sp + 2] = 0.35; // he4
     hydrogen_model.xh_mass[nz - 1] = 0.65; // combined H mass exceeds 0.40, must not gate!
-    set_gradt_excess_alpha(&mut hydrogen_model);
+    set_gradt_excess_alpha(&mut hydrogen_model)
+        .expect("set_gradT_excess_alpha");
     assert_eq!(
         hydrogen_model.aux.mixing.gradt_excess_alpha.to_bits(),
         1.0_f64.to_bits()
@@ -184,7 +189,8 @@ fn test_set_gradt_excess_alpha_gates_and_net_iso_lookup() {
 
     // Setting actual h1 > max_center_h1 zeros alpha.
     hydrogen_model.xa[(nz - 1) * sp] = 0.41;
-    set_gradt_excess_alpha(&mut hydrogen_model);
+    set_gradt_excess_alpha(&mut hydrogen_model)
+        .expect("set_gradT_excess_alpha");
     assert_eq!(
         hydrogen_model.aux.mixing.gradt_excess_alpha.to_bits(),
         0.0_f64.to_bits()
@@ -199,7 +205,7 @@ fn test_set_gradt_excess_alpha_gates_and_net_iso_lookup() {
     helium_model.xa[(nz - 1) * sp_he + 1] = 0.20; // he4 < 0.50
     helium_model.xa[(nz - 1) * sp_he + 2] = 0.40; // c12
     helium_model.yhe_mass[nz - 1] = 0.60; // combined He exceeds 0.50, must still gate on he4!
-    set_gradt_excess_alpha(&mut helium_model);
+    set_gradt_excess_alpha(&mut helium_model).expect("set_gradT_excess_alpha");
     assert_eq!(
         helium_model.aux.mixing.gradt_excess_alpha.to_bits(),
         0.0_f64.to_bits()
@@ -216,7 +222,7 @@ fn test_set_gradt_excess_alpha_gates_and_net_iso_lookup() {
     // Deliberately poison legacy mass totals to ensure they are ignored.
     wd_net.xh_mass[nz - 1] = 0.99;
     wd_net.yhe_mass[nz - 1] = 0.0;
-    set_gradt_excess_alpha(&mut wd_net);
+    set_gradt_excess_alpha(&mut wd_net).expect("set_gradT_excess_alpha");
     assert_eq!(
         wd_net.aux.mixing.gradt_excess_alpha.to_bits(),
         1.0_f64.to_bits()
@@ -234,7 +240,7 @@ fn test_set_gradt_excess_alpha_beta_lambda_plane_all_branches() {
     m0.pgas[0] = 0.20 * m0.peos[0];
     // Corrupt ln_pgas to prove `pgas / peos` is used directly (`turb_info.f90:444`).
     m0.ln_pgas[0] = 999.0;
-    set_gradt_excess_alpha(&mut m0);
+    set_gradt_excess_alpha(&mut m0).expect("set_gradT_excess_alpha");
     let expected_beta = (0.20_f64 * 1.0e15 / 1.0e15) * (1.0 + 0.25);
     assert_eq!(
         m0.aux.mixing.gradt_excess_min_beta.to_bits(),
@@ -258,7 +264,7 @@ fn test_set_gradt_excess_alpha_beta_lambda_plane_all_branches() {
     // Subcase A1: beta <= beta1 -> alpha = 1.0
     let mut m = base.clone();
     configure_beta_lambda(&mut m, 0.30, 5, 1.35, 3);
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(
         m.aux.mixing.gradt_excess_max_lambda.to_bits(),
         1.0_f64.to_bits()
@@ -268,7 +274,7 @@ fn test_set_gradt_excess_alpha_beta_lambda_plane_all_branches() {
     // Subcase A2: beta1 < beta < beta1 + dbeta -> (beta1 + dbeta - beta) / dbeta
     let mut m = base.clone();
     configure_beta_lambda(&mut m, 0.41, 5, 1.20, 3);
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     let beta_expected = 0.41 * 1.0e15 / 1.0e15;
     let expected_ramp_above_l1: f64 = (0.35 + 0.1 - beta_expected) / 0.1;
     assert_eq!(
@@ -279,7 +285,7 @@ fn test_set_gradt_excess_alpha_beta_lambda_plane_all_branches() {
     // Subcase A3: beta >= beta1 + dbeta -> alpha = 0.0
     let mut m = base.clone();
     configure_beta_lambda(&mut m, 0.46, 5, 1.20, 3);
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 0.0_f64.to_bits());
 
     // Branch B: lambda2 <= lambda < lambda1 (e.g. lambda ~ 0.75 -> beta_limit = 0.30)
@@ -289,13 +295,13 @@ fn test_set_gradt_excess_alpha_beta_lambda_plane_all_branches() {
     let lam_b1 =
         expected_lrad_div_ledd(&m.t, &m.r, &m.dm_bar, &m.cgrav, &m.m_grav, 2);
     assert!((0.5..1.0).contains(&lam_b1));
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 1.0_f64.to_bits());
 
     // Subcase B2: beta_limit < beta < beta_limit + dbeta -> ramp to 0 ULP
     let mut m = base.clone();
     configure_beta_lambda(&mut m, 0.34, 5, 0.75, 2);
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     let lam_b2 = m.aux.mixing.gradt_excess_max_lambda;
     let beta_b2 = m.aux.mixing.gradt_excess_min_beta;
     let beta_limit = 0.25 + (lam_b2 - 0.5) * (0.35 - 0.25) / (1.0 - 0.5);
@@ -308,7 +314,7 @@ fn test_set_gradt_excess_alpha_beta_lambda_plane_all_branches() {
     // Subcase B3: beta >= beta_limit + dbeta -> alpha = 0.0
     let mut m = base.clone();
     configure_beta_lambda(&mut m, 0.42, 5, 0.75, 2);
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 0.0_f64.to_bits());
 }
 
@@ -324,12 +330,12 @@ fn test_set_gradt_excess_alpha_lower_lambda_transition_and_floor() {
     //   else -> 0.0
     let mut m = base.clone();
     configure_beta_lambda(&mut m, 0.20, 5, 0.44, 2);
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 1.0_f64.to_bits());
 
     let mut m = base.clone();
     configure_beta_lambda(&mut m, 0.30, 5, 0.44, 2);
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     let lam_c2 = m.aux.mixing.gradt_excess_max_lambda;
     let expected_c2 = (lam_c2 - (0.5 - 0.1)) / 0.1;
     assert_eq!(
@@ -339,13 +345,13 @@ fn test_set_gradt_excess_alpha_lower_lambda_transition_and_floor() {
 
     let mut m = base.clone();
     configure_beta_lambda(&mut m, 0.36, 5, 0.44, 2);
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 0.0_f64.to_bits());
 
     // Branch D: lambda <= lambda2 - dlambda -> 0.0
     let mut m = base.clone();
     configure_beta_lambda(&mut m, 0.10, 5, 0.39, 2);
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 0.0_f64.to_bits());
 }
 
@@ -362,7 +368,7 @@ fn test_set_gradt_excess_alpha_smoothing_clamping_and_snap() {
     m.controls.mix_wind.gradt_excess_age_fraction = 0.8;
     m.controls.mix_wind.gradt_excess_max_change = -1.0;
     m.aux.mixing.gradt_excess_alpha_old = 0.1;
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     let expected_unclamped: f64 = (1.0 - 0.8) * raw_alpha + 0.8 * 0.1;
     assert_eq!(
         m.aux.mixing.gradt_excess_alpha.to_bits(),
@@ -373,7 +379,7 @@ fn test_set_gradt_excess_alpha_smoothing_clamping_and_snap() {
     m.controls.mix_wind.gradt_excess_age_fraction = 0.0;
     m.controls.mix_wind.gradt_excess_max_change = 0.15;
     m.aux.mixing.gradt_excess_alpha_old = 0.2;
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     let expected_up = (0.2_f64 + 0.15).min(raw_alpha);
     assert_eq!(
         m.aux.mixing.gradt_excess_alpha.to_bits(),
@@ -381,7 +387,7 @@ fn test_set_gradt_excess_alpha_smoothing_clamping_and_snap() {
     );
 
     m.aux.mixing.gradt_excess_alpha_old = 0.9;
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     let expected_down = (0.9_f64 - 0.15).max(raw_alpha);
     assert_eq!(
         m.aux.mixing.gradt_excess_alpha.to_bits(),
@@ -392,18 +398,18 @@ fn test_set_gradt_excess_alpha_smoothing_clamping_and_snap() {
     m.controls.mix_wind.gradt_excess_max_change = -1.0;
     m.controls.mix_wind.gradt_excess_age_fraction = 0.0;
     m.pgas[5] = 0.449_995 * m.peos[5]; // raw alpha = 5e-5 < 1e-4
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 0.0_f64.to_bits());
 
     m.pgas[5] = 0.350_005 * m.peos[5]; // raw alpha = 0.99995 > 0.9999
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 1.0_f64.to_bits());
 
     // 4. Negative lambda1 bypasses time smoothing even when generations > 1 (`turb_info.f90:501`).
     m.controls.mix_wind.gradt_excess_lambda1 = -1.0;
     m.aux.mixing.gradt_excess_alpha_old = 0.0;
     m.controls.mix_wind.gradt_excess_age_fraction = 0.95;
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert_eq!(m.aux.mixing.gradt_excess_alpha.to_bits(), 1.0_f64.to_bits());
 }
 
@@ -416,7 +422,7 @@ fn test_adjust_gradt_excess_and_fraction_zero_ulp_all_gates() {
     let mut m = base.clone();
     m.aux.mixing.gradt_excess_alpha = 0.0;
     let orig_ad = m.gradt_ad[k];
-    adjust_gradt_excess(&mut m, k);
+    adjust_gradt_excess(&mut m, k).expect("adjust_gradT_excess");
     assert_eq!(
         m.aux.mixing.gradt_excess_effect[k].to_bits(),
         0.0_f64.to_bits()
@@ -432,7 +438,7 @@ fn test_adjust_gradt_excess_and_fraction_zero_ulp_all_gates() {
     m.aux.mixing.gradt_excess_alpha = 1.0;
     m.gradt[k] = 0.25 + 1.0e-4;
     m.gradt_ad[k].val = m.gradt[k];
-    adjust_gradt_excess(&mut m, k);
+    adjust_gradt_excess(&mut m, k).expect("adjust_gradT_excess");
     assert_eq!(
         m.aux.mixing.gradt_excess_effect[k].to_bits(),
         0.0_f64.to_bits()
@@ -444,7 +450,7 @@ fn test_adjust_gradt_excess_and_fraction_zero_ulp_all_gates() {
     m.aux.mixing.gradt_excess_alpha = 1.0;
     m.controls.mix_wind.gradt_excess_max_logt = 6.0;
     m.ln_t[k] = 6.1 * LN10;
-    adjust_gradt_excess(&mut m, k);
+    adjust_gradt_excess(&mut m, k).expect("adjust_gradT_excess");
     assert_eq!(
         m.aux.mixing.gradt_excess_effect[k].to_bits(),
         0.0_f64.to_bits()
@@ -457,7 +463,7 @@ fn test_adjust_gradt_excess_and_fraction_zero_ulp_all_gates() {
     m.controls.mix_wind.gradt_excess_max_log_tau_full_off = 0.5;
     m.controls.mix_wind.gradt_excess_min_log_tau_full_on = 2.5;
     m.tau[k] = 2.0; // log10(2.0) < 0.5
-    adjust_gradt_excess(&mut m, k);
+    adjust_gradt_excess(&mut m, k).expect("adjust_gradT_excess");
     assert_eq!(
         m.aux.mixing.gradt_excess_effect[k].to_bits(),
         0.0_f64.to_bits()
@@ -476,7 +482,7 @@ fn test_adjust_gradt_excess_and_fraction_zero_ulp_all_gates() {
     m.tau[k] = 23.0;
     let init_ad = m.gradt_ad[k];
     let grada_ad = m.aux.mixing.grada_face_ad[k];
-    adjust_gradt_excess(&mut m, k);
+    adjust_gradt_excess(&mut m, k).expect("adjust_gradT_excess");
 
     let log_tau = spyres_math::log10(23.0);
     let eff_alpha = (0.73 * (log_tau - 0.3)) / (2.7 - 0.3);
@@ -506,7 +512,7 @@ fn test_adjust_gradt_fraction_blends_and_updates_sub_grada() {
     let k = 1;
     let mut m0 = base.clone();
     m0.aux.mixing.gradt_excess_alpha = 0.0;
-    adjust_gradt_fraction(&mut m0, k, 0.0);
+    adjust_gradt_fraction(&mut m0, k, 0.0).expect("adjust_gradT_fraction");
     assert_eq!(m0.gradt_ad[k].val.to_bits(), m0.gradr_ad[k].val.to_bits());
     assert_eq!(
         m0.aux.mixing.gradt_sub_grada[k].to_bits(),
@@ -516,7 +522,7 @@ fn test_adjust_gradt_fraction_blends_and_updates_sub_grada() {
     let mut mf = base.clone();
     mf.aux.mixing.gradt_excess_alpha = 1.0;
     mf.controls.mix_wind.gradt_excess_f2 = 0.05;
-    adjust_gradt_fraction(&mut mf, k, 0.35);
+    adjust_gradt_fraction(&mut mf, k, 0.35).expect("adjust_gradT_fraction");
     let pre_excess_ad =
         0.35 * mf.aux.mixing.grada_face_ad[k] + (1.0 - 0.35) * mf.gradr_ad[k];
     let post_excess_ad =
@@ -533,7 +539,7 @@ fn test_adjust_gradt_fraction_blends_and_updates_sub_grada() {
 
     let mut mout = base;
     mout.aux.mixing.gradt_excess_alpha = 0.0;
-    adjust_gradt_fraction(&mut mout, k, -1.0);
+    adjust_gradt_fraction(&mut mout, k, -1.0).expect("adjust_gradT_fraction");
     assert_eq!(mout.gradt[k].to_bits(), 0.45_f64.to_bits());
     assert_eq!(
         mout.aux.mixing.gradt_sub_grada[k].to_bits(),
@@ -562,7 +568,7 @@ fn test_mltpp_on_zams_zero_mesa_dir() {
     set_hydro_vars(&mut model, false, true)
         .expect("set_hydro_vars on 20M ZAMS");
 
-    set_gradt_excess_alpha(&mut model);
+    set_gradt_excess_alpha(&mut model).expect("set_gradT_excess_alpha");
     assert!(
         model.aux.mixing.gradt_excess_min_beta > 0.0
             && model.aux.mixing.gradt_excess_min_beta < 1.5,
@@ -589,7 +595,7 @@ fn test_mltpp_on_zams_zero_mesa_dir() {
     {
         let old_gt = model.gradt[k];
         let ga = model.aux.mixing.grada_face[k];
-        adjust_gradt_excess(&mut model, k);
+        adjust_gradt_excess(&mut model, k).expect("adjust_gradT_excess");
         assert!(
             model.gradt[k] >= ga && model.gradt[k] < old_gt,
             "expected MLT++ reduction at face {k}: old={old_gt}, new={}, ga={ga}",

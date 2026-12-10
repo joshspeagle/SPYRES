@@ -1049,6 +1049,7 @@ impl InlistBundle {
                 use_other_solver_monitor,
                 use_other_wind,
                 use_other_adjust_mdot,
+                use_other_j_for_adjust_j_lost,
                 use_other_torque,
                 use_other_torque_implicit,
                 use_other_energy,
@@ -1121,32 +1122,9 @@ impl InlistBundle {
         c.accretion_species_xa =
             ctrl.try_get_indexed_f64s("controls", "accretion_species_xa")?;
 
-        if ctrl
-            .try_get_str("controls", "cool_wind_rgb_scheme")?
-            .is_some()
-            && crate::winds::winds::WindScheme::parse_name(
-                &c.cool_wind_rgb_scheme,
-            )
-            .is_none()
-        {
-            return Err(StarError::InvalidInput(format!(
-                "unrecognized '&controls::cool_wind_rgb_scheme' option '{}'",
-                c.cool_wind_rgb_scheme
-            )));
-        }
-        if ctrl
-            .try_get_str("controls", "cool_wind_agb_scheme")?
-            .is_some()
-            && crate::winds::winds::WindScheme::parse_name(
-                &c.cool_wind_agb_scheme,
-            )
-            .is_none()
-        {
-            return Err(StarError::InvalidInput(format!(
-                "unrecognized '&controls::cool_wind_agb_scheme' option '{}'",
-                c.cool_wind_agb_scheme
-            )));
-        }
+        // Wind scheme names are not validated here: upstream compares them
+        // only when `eval_wind_for_scheme` runs and then sets `ierr = -1`
+        // for an unknown name (`star/private/winds.f90:399-403`).
         if ctrl
             .try_get_str("controls", "phase_separation_option")?
             .is_some()

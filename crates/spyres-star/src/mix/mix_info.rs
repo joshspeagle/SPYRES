@@ -1616,13 +1616,24 @@ pub fn eval_dxdt_mix(model: &StarModel) -> Vec<f64> {
 /// (`star/private/star_utils.f90:2123-2126`). A vanishing `dm_bar`, `cgrav` or `m_grav`
 /// at the shifted face gives the same non-finite quotient as upstream.
 ///
-/// # Panics
-/// When face `k` (or face 2 for the surface) is outside the arrays, where
-/// upstream reads past them.
-#[must_use]
-pub fn eval_lrad_div_ledd(model: &StarModel, k: usize) -> f64 {
+/// # Errors
+///
+/// Returns [`StarError::InvalidInput`] for `k >= nz`, or `k == 0` with
+/// `nz < 2`, where upstream reads past the arrays (undefined; #169).
+pub fn eval_lrad_div_ledd(
+    model: &StarModel,
+    k: usize,
+) -> Result<f64, StarError> {
+    if k >= model.nz || (k == 0 && model.nz < 2) {
+        return Err(StarError::InvalidInput(format!(
+            "get_Lrad_div_Ledd: face {} reads past nz = {} \
+             (star/private/star_utils.f90:2127-2136; undefined upstream, #169)",
+            k + 1,
+            model.nz
+        )));
+    }
     if model.cgrav[k] <= 0.0 {
-        return 0.0;
+        return Ok(0.0);
     }
     let j = if k == 0 { 1 } else { k };
     let del_m = model.dm_bar[j];
@@ -1631,7 +1642,7 @@ pub fn eval_lrad_div_ledd(model: &StarModel, k: usize) -> f64 {
     let area = FOUR_PI * model.r[j] * model.r[j];
     let lrad = -(area * area * CRAD * (del_t4 / del_m) / 3.0);
     let ledd = FOUR_PI * model.cgrav[j] * model.m_grav[j];
-    lrad / ledd
+    Ok(lrad / ledd)
 }
 
 fn center_xa_for_iso(
@@ -1697,15 +1708,27 @@ fn eval_beta_lambda_alpha(beta: f64, lambda: f64, mw: &MixWindControls) -> f64 {
 /// `gradt_excess_min_beta` and `gradt_excess_max_lambda`) across the
 /// $(\beta, \lambda)$ plane (`set_gradT_excess_alpha` in
 /// `star/private/turb_info.f90:411-519`).
-pub fn set_gradt_excess_alpha(model: &mut StarModel) {
+///
+/// # Errors
+///
+/// Returns [`StarError::InvalidInput`] when `nz == 0` or `species == 0`,
+/// where upstream reads `s% xa(1,nz)` out of bounds
+/// (`star/private/turb_info.f90:446`; undefined, #169).
+pub fn set_gradt_excess_alpha(model: &mut StarModel) -> Result<(), StarError> {
     let mw = &model.controls.mix_wind;
-    if !mw.okay_to_reduce_gradt_excess || model.nz == 0 {
+    if !mw.okay_to_reduce_gradt_excess {
         model.aux.mixing.gradt_excess_alpha = 0.0;
-        return;
+        return Ok(());
     }
 
     let nz = model.nz;
     let species = model.species;
+    if nz == 0 || species == 0 {
+        return Err(StarError::InvalidInput(format!(
+            "set_gradT_excess_alpha: xa(1,nz) is out of bounds for nz = {nz}, \
+             species = {species} (star/private/turb_info.f90:446; #169)"
+        )));
+    }
     let catalog = NuclideCatalog::builtin_ref();
     if center_xa_for_iso(model, catalog, "h1")
         .is_some_and(|x_h1| x_h1 > mw.gradt_excess_max_center_h1)
@@ -1713,7 +1736,7 @@ pub fn set_gradt_excess_alpha(model: &mut StarModel) {
             .is_some_and(|x_he4| x_he4 < mw.gradt_excess_min_center_he4)
     {
         model.aux.mixing.gradt_excess_alpha = 0.0;
-        return;
+        return Ok(());
     }
 
     let mut beta = 1.0_f64;
@@ -1725,15 +1748,13 @@ pub fn set_gradt_excess_alpha(model: &mut StarModel) {
             beta = tmp;
         }
     }
-    if species > 0 {
-        beta *= 1.0 + model.xa[(nz - 1) * species];
-    }
+    beta *= 1.0 + model.xa[(nz - 1) * species];
     model.aux.mixing.gradt_excess_min_beta = beta;
 
     let mut lambda = 0.0_f64;
     if let Some(kb) = k_beta {
         for k in 1..=kb {
-            let tmp = eval_lrad_div_ledd(model, k);
+            let tmp = eval_lrad_div_ledd(model, k)?;
             if tmp > lambda {
                 lambda = tmp;
             }
@@ -1768,28 +1789,37 @@ pub fn set_gradt_excess_alpha(model: &mut StarModel) {
         new_alpha = 1.0;
     }
     model.aux.mixing.gradt_excess_alpha = new_alpha;
+    Ok(())
 }
 
 /// Applies MLT++ superadiabaticity reduction to `gradt` and `gradt_ad` at
 /// face `k`, recording the blend fraction `gradt_excess_effect[k]`
 /// (`adjust_gradT_excess` in `star/private/turb_info.f90:358-386`).
-pub fn adjust_gradt_excess(model: &mut StarModel, k: usize) {
+///
+/// # Errors
+///
+/// Returns [`StarError::InvalidInput`] for `k >= nz` (an out-of-bounds face
+/// upstream; #169).
+pub fn adjust_gradt_excess(
+    model: &mut StarModel,
+    k: usize,
+) -> Result<(), StarError> {
     if k >= model.nz {
-        return;
+        return Err(face_out_of_bounds("adjust_gradT_excess", k, model.nz));
     }
     let mut gradt_excess_alpha = model.aux.mixing.gradt_excess_alpha;
     model.aux.mixing.gradt_excess_effect[k] = 0.0;
     let gradt_sub_grada = model.gradt[k] - model.aux.mixing.grada_face[k];
     let mw = &model.controls.mix_wind;
     if gradt_excess_alpha <= 0.0 || gradt_sub_grada <= mw.gradt_excess_f1 {
-        return;
+        return Ok(());
     }
     if model.ln_t[k] / LN10 > mw.gradt_excess_max_logt {
-        return;
+        return Ok(());
     }
     let log_tau = spyres_math::log10(model.tau[k]);
     if log_tau < mw.gradt_excess_max_log_tau_full_off {
-        return;
+        return Ok(());
     }
     if log_tau < mw.gradt_excess_min_log_tau_full_on {
         gradt_excess_alpha = (gradt_excess_alpha
@@ -1805,15 +1835,31 @@ pub fn adjust_gradt_excess(model: &mut StarModel, k: usize) {
         + (1.0 - alfa) * model.aux.mixing.grada_face_ad[k];
     model.gradt[k] = model.gradt_ad[k].val;
     model.aux.mixing.gradt_excess_effect[k] = 1.0 - alfa;
+    Ok(())
+}
+
+fn face_out_of_bounds(routine: &str, k: usize, nz: usize) -> StarError {
+    StarError::InvalidInput(format!(
+        "{routine}: face {} is outside 1..{nz} (out-of-bounds upstream; #169)",
+        k + 1
+    ))
 }
 
 /// Blends `gradt_ad[k]` between `grada_face_ad[k]` and `gradr_ad[k]` with
 /// weight `f` when `0.0 <= f <= 1.0`, applies [`adjust_gradt_excess`], and
 /// updates `gradt_sub_grada[k]` (`adjust_gradT_fraction` in
 /// `star/private/turb_info.f90:337-355`).
-pub fn adjust_gradt_fraction(model: &mut StarModel, k: usize, f: f64) {
+///
+/// # Errors
+///
+/// Returns [`StarError::InvalidInput`] for `k >= nz` (#169).
+pub fn adjust_gradt_fraction(
+    model: &mut StarModel,
+    k: usize,
+    f: f64,
+) -> Result<(), StarError> {
     if k >= model.nz {
-        return;
+        return Err(face_out_of_bounds("adjust_gradT_fraction", k, model.nz));
     }
     if (0.0..=1.0).contains(&f) {
         model.gradt_ad[k] = if f == 0.0 {
@@ -1824,7 +1870,8 @@ pub fn adjust_gradt_fraction(model: &mut StarModel, k: usize, f: f64) {
         };
         model.gradt[k] = model.gradt_ad[k].val;
     }
-    adjust_gradt_excess(model, k);
+    adjust_gradt_excess(model, k)?;
     model.aux.mixing.gradt_sub_grada[k] =
         model.gradt[k] - model.aux.mixing.grada_face[k];
+    Ok(())
 }

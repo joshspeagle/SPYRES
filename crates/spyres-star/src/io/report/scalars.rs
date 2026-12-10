@@ -185,23 +185,21 @@ pub fn surface_avg_x_slot(model: &StarModel, slot: Option<usize>) -> f64 {
 /// (`star_avg_x` in `star/private/history.f90:3209-3217`).
 #[must_use]
 pub fn star_avg_x_slot(model: &StarModel, slot: Option<usize>) -> f64 {
-    let Some(j) = slot.filter(|&j| j < model.species) else {
+    // `star/private/history.f90:3212-3215`: `j == 0` (not in the net) gives 0.
+    let Some(j) = slot else {
         return 0.0;
     };
-    if model.nz == 0 || model.xmstar <= 0.0 {
-        return 0.0;
+    // `dot_product(s% xa(j, 1:nz), s% dq(1:nz)) / sum(s% dq(1:nz))` (`:3216`),
+    // both accumulated from `k = 1` in order.
+    let mut dot = 0.0;
+    for k in 0..model.nz {
+        dot += model.cell_xa(k)[j] * model.dq[k];
     }
-    let mut sum_dq_x = 0.0;
     let mut sum_dq = 0.0;
     for k in 0..model.nz {
-        sum_dq_x += model.dq[k] * model.cell_xa(k)[j];
         sum_dq += model.dq[k];
     }
-    if sum_dq > 0.0 {
-        sum_dq_x / sum_dq
-    } else {
-        0.0
-    }
+    dot / sum_dq
 }
 
 /// Central `dq`-weighted mass fraction by nuclide name (`"h1"`, `"he4"`,
@@ -344,9 +342,28 @@ pub fn get_ledd(model: &StarModel, k: usize) -> f64 {
 /// Local radiative-to-Eddington luminosity ratio `get_Lrad_div_Ledd(s, k)`
 /// (`star/private/star_utils.f90:2118-2137`, `0`-based `k`); see
 /// [`crate::mix::mix_info::eval_lrad_div_ledd`].
-#[must_use]
-pub fn get_lrad_div_ledd(model: &StarModel, k: usize) -> f64 {
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] where upstream reads past the arrays
+/// (`k >= nz`, or the surface face with `nz < 2`; undefined upstream, #169).
+pub fn get_lrad_div_ledd(
+    model: &StarModel,
+    k: usize,
+) -> Result<f64, StarError> {
     crate::mix::mix_info::eval_lrad_div_ledd(model, k)
+}
+
+/// [`get_lrad_div_ledd`] for callers that cannot return an error.
+///
+/// # Panics
+/// With the #169 message of [`get_lrad_div_ledd`] where upstream reads past
+/// the arrays; every such caller passes a face `k < nz` of a model with
+/// `nz >= 2`.
+pub(crate) fn lrad_div_ledd_in_range(model: &StarModel, k: usize) -> f64 {
+    match get_lrad_div_ledd(model, k) {
+        Ok(v) => v,
+        Err(e) => panic!("{e}"),
+    }
 }
 
 /// Local critical angular velocity `omega_crit(s, k)` in $\mathrm{rad\,s^{-1}}$
@@ -375,7 +392,7 @@ pub fn eval_upstream_omega_crit(model: &StarModel, k: usize) -> f64 {
     };
     // `Ledd = pi4*clight*cgrav(k)*m_grav(k)/opacity(k)` (`star_utils.f90:2770`)
     // is assigned and never read.
-    let lrad_div_ledd = get_lrad_div_ledd(model, k);
+    let lrad_div_ledd = lrad_div_ledd_in_range(model, k);
     // MESA 26.4.1 object __star_utils_MOD_omega_crit+0x15b: operand order per `maxsd`/`minsd` (#1301).
     let gamma_factor = 1.0 - spyres_math::f_min_mesa(lrad_div_ledd, 0.9999);
     (gamma_factor * model.cgrav[k] * model.m_grav[k] / spyres_math::pow3(rmid))
@@ -780,7 +797,7 @@ pub fn eval_surf_avg_rotation_info(model: &StarModel) -> SurfAvgRotationInfo {
         }
         dm = partial_tau_dm(dm, tau, dtau, tau_min, tau_max);
         dmsum += dm;
-        lrad_div_ledd_sum += dm * get_lrad_div_ledd(model, k);
+        lrad_div_ledd_sum += dm * lrad_div_ledd_in_range(model, k);
         tau += dtau;
         if tau >= tau_max {
             break;

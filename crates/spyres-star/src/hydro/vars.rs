@@ -1064,7 +1064,7 @@ pub fn do1_mlt_2(
     } else {
         model.aux.mixing.adjust_mlt_gradt_fraction[k]
     };
-    crate::mix::mix_info::adjust_gradt_fraction(model, k, f_blend);
+    crate::mix::mix_info::adjust_gradt_fraction(model, k, f_blend)?;
 
     if model.aux.mixing.mlt_mixing_type[k] == MixingType::NoMixing
         || model.gradr[k].abs() < 1.0e-20

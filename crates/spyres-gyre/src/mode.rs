@@ -16,6 +16,10 @@ use crate::par::{ModePar, NumPar, OscPar};
 use crate::rad::{GyreTap, RadBvp};
 use crate::search::find_turn;
 use crate::GyreError;
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_max_mesa, f_min_mesa, f_mul_mesa, f_sqrt_mesa,
+    f_sub_mesa,
+};
 
 fn sq(x: f64) -> f64 {
     x * x
@@ -124,7 +128,7 @@ impl<'a> Wave<'a> {
         id: i32,
     ) -> Result<Self, GyreError> {
         let omega = st.omega;
-        let l_i = cx.l_e_c(cx.omega_rot(cx.pt_i)?)?;
+        let l_i = cx.l_e_c_st(cx.omega_rot(cx.pt_i)?, &st)?;
         let pt_i = gr.pt_i();
         let pt_o = gr.pt_o();
         let x_ref = fmin(fmax(os_p.x_ref, pt_i.x), pt_o.x);
@@ -262,7 +266,7 @@ impl<'a> Wave<'a> {
             let u = ml.coeff(idx::U, pt)?;
             let c_1 = ml.coeff(idx::C_1, pt)?;
             let omega_rot = self.cx.omega_rot(pt)?;
-            let l_e = self.cx.l_e_c(omega_rot)?;
+            let l_e = self.cx.l_e_c_st(omega_rot, &self.state())?;
             let one = Cplx::from_real(1.0);
             let e = Cplx::real_mul(2.0, l_e) + one;
             let (pr, pi) = spyres_math::libm_cpow((pt.x, 0.0), (e.re, e.im));
@@ -273,40 +277,58 @@ impl<'a> Wave<'a> {
         Ok(sqrt_c((w + s).div_real(self.e())))
     }
 
-    /// `dx_min()` (`wave_m.fypp:452-469`).
-    ///
-    /// # Errors
-    ///
-    /// [`GyreError::Unported`]: upstream subtracts `pt(:n)%x` (size `n`)
-    /// from `pt(2:)%x` (size `n-1)`, a non-conformable array expression.
-    pub fn dx_min(&self) -> Result<f64, GyreError> {
-        Err(Self::dx_nonconformable())
+    /// `dx = this%gr%pt(2:)%x - this%gr%pt(:this%n)%x` as `wave_m.o`
+    /// compiles it (`__wave_m_MOD_dx_min` +0x1212..+0x127b, the same loop in
+    /// `dx_max` and `dx_rms`): the operands do not conform, and the loop
+    /// runs over the `SIZE(pt) - 1 = n - 1` elements of `pt(2:)`, giving
+    /// `dx(i) = x(i+1) - x(i)` with no read past either array.
+    fn dx(&self) -> Vec<f64> {
+        let pt = &self.gr.pt;
+        (1..pt.len())
+            .map(|i| f_sub_mesa(pt[i].x, pt[i - 1].x))
+            .collect()
     }
 
-    /// `dx_max()` (`wave_m.fypp:473-490`); see [`Self::dx_min`].
+    /// `dx_min()` (`mode/wave_m.fypp:452-469`): `MINVAL(dx, MASK=dx/=0)`.
     ///
-    /// # Errors
-    ///
-    /// As [`Self::dx_min`].
-    pub fn dx_max(&self) -> Result<f64, GyreError> {
-        Err(Self::dx_nonconformable())
+    /// MINVAL as compiled in `wave_m.o` `__wave_m_MOD_dx_min`
+    /// (+0x1288..+0x1300): the first masked `dx <= +Inf` starts the
+    /// running minimum (`minsd` with `dx` as destination); masked NaNs
+    /// before it give a quiet NaN if nothing follows, an empty mask gives
+    /// `HUGE`.
+    #[must_use]
+    pub fn dx_min(&self) -> f64 {
+        masked_extremum(&self.dx(), true)
     }
 
-    /// `dx_rms()` (`wave_m.fypp:494-511`); see [`Self::dx_min`].
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::dx_min`].
-    pub fn dx_rms(&self) -> Result<f64, GyreError> {
-        Err(Self::dx_nonconformable())
+    /// `dx_max()` (`mode/wave_m.fypp:473-490`): `MAXVAL(dx, MASK=dx/=0)`,
+    /// compiled as [`Self::dx_min`] with `-Inf`, `>=`, `maxsd` and `-HUGE`
+    /// (`wave_m.o` `__wave_m_MOD_dx_max` +0x10a8..+0x1167).
+    #[must_use]
+    pub fn dx_max(&self) -> f64 {
+        masked_extremum(&self.dx(), false)
     }
 
-    fn dx_nonconformable() -> GyreError {
-        // Deferred: #1394 (non-conformable pt(2:)%x - pt(:n)%x)
-        GyreError::Unported {
-            what: "non-conformable pt(2:)%x - pt(:n)%x in dx_min/dx_max/dx_rms",
-            at: "mode/wave_m.fypp:452-511",
+    /// `dx_rms()` (`mode/wave_m.fypp:494-511`):
+    /// `sqrt(SUM(dx**2, MASK=dx/=0)/COUNT(dx/=0))`, summed in index order
+    /// (`wave_m.o` `__wave_m_MOD_dx_rms` +0x8548..+0x85b0); an empty mask
+    /// gives `sqrt(0/0)`.
+    #[must_use]
+    pub fn dx_rms(&self) -> f64 {
+        let dx = self.dx();
+        let mut sum = 0.0;
+        let mut count = 0_i32;
+        for &d in &dx {
+            if d != 0.0 {
+                sum = f_add_mesa(sum, f_mul_mesa(d, d));
+            }
         }
+        for &d in &dx {
+            if d != 0.0 {
+                count += 1;
+            }
+        }
+        f_sqrt_mesa(f_div_mesa(sum, f64::from(count)))
     }
 
     /// `xi_r(j)` (`wave_m.fypp:534-573`).
@@ -341,7 +363,7 @@ impl<'a> Wave<'a> {
         if self.static_mode {
             let y_4 = self.y_i(4, j);
             let u = self.cx.ml.coeff(idx::U, pt)?;
-            let lambda = self.cx.lambda_c(omega_rot)?;
+            let lambda = self.cx.lambda_c_st(omega_rot, &self.state())?;
             // Fortran unary minus binds below `*` and `/`: the whole
             // quotient is negated.
             let expr = Cplx::real_mul(4.0 - u, y_3) + y_4;
@@ -376,7 +398,7 @@ impl<'a> Wave<'a> {
     /// Model and context errors.
     pub fn lambda(&self, j: usize) -> Result<Cplx, GyreError> {
         let omega_rot = self.cx.omega_rot(self.gr.pt[j - 1])?;
-        self.cx.lambda_c(omega_rot)
+        self.cx.lambda_c_st(omega_rot, &self.state())
     }
 
     /// `lag_S(j)` (`wave_m.fypp:765-794`).
@@ -506,6 +528,11 @@ impl<'a> Wave<'a> {
     ///
     /// As [`Self::lag_t`].
     pub fn dw_dx(&self, j: usize) -> Result<f64, GyreError> {
+        // `select type (ml => this%cx%model())` (`mode/wave_m.fypp:1160-1167`):
+        // the port's context always holds an `EvolModel`, so the
+        // `class is (evol_model_t)` arm is taken; `class default`
+        // (`t_dyn = t_kh = 1`) serves the analytic model types, which are
+        // not model types of the port (`#170`).
         let ml = self.cx.ml;
         let g = self.cx.k.g_gravity;
         let t_dyn =
@@ -653,6 +680,7 @@ impl<'a> Wave<'a> {
     ///
     /// Model errors.
     pub fn dw_eps_dx(&self, j: usize) -> Result<f64, GyreError> {
+        // `select type` arm as in [`Self::dw_dx`].
         let ml = self.cx.ml;
         let g = self.cx.k.g_gravity;
         let t_dyn =
@@ -714,7 +742,7 @@ impl<'a> Wave<'a> {
         let c_1 = ml.coeff(idx::C_1, pt)?;
         let gamma_1 = ml.coeff(idx::GAMMA_1, pt)?;
         let omega_rot = self.cx.omega_rot(pt)?;
-        let l_e = self.cx.l_e_c(omega_rot)?;
+        let l_e = self.cx.l_e_c_st(omega_rot, &self.state())?;
         let one = Cplx::from_real(1.0);
         if ml.is_vacuum(pt)? {
             return Err(GyreError::Abort(
@@ -866,7 +894,7 @@ impl<'a> Wave<'a> {
         let c_1 = self.cx.ml.coeff(idx::C_1, pt)?;
         let omega_rot = self.cx.omega_rot(pt)?;
         let omega_c = self.cx.omega_c_c(omega_rot, self.st_omega);
-        let lambda = self.cx.lambda_c(omega_rot)?;
+        let lambda = self.cx.lambda_c_st(omega_rot, &self.state())?;
         let aw2 = sq(abs_c(omega_c));
         Ok(4.0 - u - abs_c(lambda) / (c_1 * aw2) + c_1 * aw2)
     }
@@ -889,7 +917,7 @@ impl<'a> Wave<'a> {
         let kap_rho = ml.coeff(idx::KAP_RHO, pt)?;
         let omega_rot = self.cx.omega_rot(pt)?;
         let omega_c = self.cx.omega_c_c(omega_rot, self.st_omega);
-        let lambda = self.cx.lambda_c(omega_rot)?;
+        let lambda = self.cx.lambda_c_st(omega_rot, &self.state())?;
         let aw2 = sq(abs_c(omega_c));
         if v != 0.0 {
             Ok(
@@ -1220,8 +1248,17 @@ impl<'a> Wave<'a> {
             "BOTH" => sq(abs_c(xi_r)) + abs_c(lambda) * sq(abs_c(xi_h)),
             _ => return Err(GyreError::Abort("Invalid inertia_norm")),
         };
-        // Upstream also warns ('Amplitude at x_ref is zero ...') when A2 == 0.
-        Ok(if a2 == 0.0 { e } else { e / a2 })
+        // `mode/wave_m.fypp:2161-2166`.
+        Ok(if a2 == 0.0 {
+            crate::warn::warn(
+                "gyre/gyre/src/mode/wave_m.fypp",
+                2162,
+                "Amplitude at x_ref is zero; not normalizing inertia",
+            );
+            e
+        } else {
+            e / a2
+        })
     }
 }
 
@@ -1335,6 +1372,11 @@ impl<'a> Mode<'a> {
                 y_1.push(self.wave.yt_1(j)?.re);
                 y_2.push(self.wave.yt_2(j).re);
             }
+            // `select type (ml)` (`mode/mode_m.fypp:184-191`): the port's
+            // context holds an `EvolModel` (`evol_model_t`), so the
+            // `class default` arm is the one taken; the `parfait_model_t`
+            // arm (`find_turn_parfait`) needs a PARFAIT model, which is not
+            // a model type of the port (`#170`).
             let (j_turn, _) = find_turn(
                 self.wave.cx,
                 &self.wave.gr,
@@ -1468,4 +1510,45 @@ pub fn rad_wave_hom<'a>(
         &bp.os_p,
         id,
     )
+}
+
+/// gfortran's masked `MINVAL` (`min = true`) or `MAXVAL` of `x` with
+/// `MASK = x /= 0` as `wave_m.o` compiles it for `dx_min`/`dx_max`.
+fn masked_extremum(x: &[f64], min: bool) -> f64 {
+    let mut seen_nan = false;
+    let mut start = None;
+    for (i, &v) in x.iter().enumerate() {
+        if v != 0.0 {
+            let ok = if min {
+                v <= f64::INFINITY
+            } else {
+                v >= f64::NEG_INFINITY
+            };
+            if ok {
+                start = Some(i);
+                break;
+            }
+            seen_nan = true;
+        }
+    }
+    let Some(i0) = start else {
+        return if seen_nan {
+            f64::from_bits(0x7FF8_0000_0000_0000)
+        } else if min {
+            f64::MAX
+        } else {
+            -f64::MAX
+        };
+    };
+    let mut limit = x[i0];
+    for &v in &x[i0 + 1..] {
+        if v != 0.0 {
+            limit = if min {
+                f_min_mesa(v, limit)
+            } else {
+                f_max_mesa(v, limit)
+            };
+        }
+    }
+    limit
 }

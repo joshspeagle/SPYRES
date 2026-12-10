@@ -221,6 +221,22 @@ impl HistoryColumnSpec {
         )
     }
 
+    /// Mixing and burning region columns, which `do_col_pass3` evaluates
+    /// itself without `history_getval` (`star/private/history.f90:1078-1147`).
+    pub(super) const fn is_region(&self) -> bool {
+        matches!(
+            self,
+            Self::MixType(_)
+                | Self::MixQtop(_)
+                | Self::MixRelrType(_)
+                | Self::MixRelrTop(_)
+                | Self::BurnType(_)
+                | Self::BurnQtop(_)
+                | Self::BurnRelrType(_)
+                | Self::BurnRelrTop(_)
+        )
+    }
+
     pub(super) const fn colors_context(&self) -> Option<&Arc<ColorsContext>> {
         match self {
             Self::ColorBolMag(ctx)

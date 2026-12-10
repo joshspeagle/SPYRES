@@ -5,7 +5,7 @@ use crate::crmath::{exp_c, log_c};
 use crate::fcomplex::Cplx;
 use crate::GyreNumError;
 
-/// The constants `init_math` sets (`math_m.fypp:93-106`).
+/// The constants `init_math` sets (`crmath/math_m.fypp:93-106`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MathConstants {
     /// `PI = acos(-1._RD)` (CRMATH `acos_rd`).
@@ -23,9 +23,15 @@ pub struct MathConstants {
 }
 
 impl MathConstants {
-    /// Evaluate the constants in `init_math`'s order.
+    /// Evaluate the constants in `init_math`'s order
+    /// (`math/crmath/math_m.fypp:93-106`).
+    ///
+    /// `call crmath_init()` (`crmath/math_m.fypp:95`) is CRMATH's `crlibm_init`,
+    /// reached through [`spyres_math::math_init`], which also performs the
+    /// crate's idempotent MESA `math_init` steps.
     #[must_use]
     pub fn init() -> Self {
+        spyres_math::math_init();
         let pi = spyres_math::acos(-1.0);
         let twopi = 2.0 * pi;
         let halfpi = 0.5 * pi;
@@ -43,7 +49,7 @@ impl MathConstants {
     }
 }
 
-/// `pow(x, y)` for real `x`, `y` (`pow_r_r_`, `math_m.fypp:134-148`):
+/// `pow(x, y)` for real `x`, `y` (`pow_r_r_`, `crmath/math_m.fypp:134-148`):
 /// `0` if `x == 0`, else `exp(log(x)*y)`.
 #[must_use]
 #[inline]
@@ -68,7 +74,7 @@ pub fn pow_rc(x: f64, y: Cplx) -> Cplx {
 }
 
 /// `pow(x, y)` for complex `x` and real `y` (`pow_c_r_`,
-/// `math_m.fypp:134-148`): `0` if `x == 0`, else `exp(log(x)*y)`.
+/// `crmath/math_m.fypp:134-148`): `0` if `x == 0`, else `exp(log(x)*y)`.
 ///
 /// # Errors
 ///
@@ -82,7 +88,7 @@ pub fn pow_cr(x: Cplx, y: f64) -> Result<Cplx, GyreNumError> {
 }
 
 /// `pow(x, y)` for complex `x` and `y` (`pow_c_c_`,
-/// `math_m.fypp:134-148`): `0` if `x == 0`, else `exp(log(x)*y)`.
+/// `crmath/math_m.fypp:134-148`): `0` if `x == 0`, else `exp(log(x)*y)`.
 ///
 /// # Errors
 ///

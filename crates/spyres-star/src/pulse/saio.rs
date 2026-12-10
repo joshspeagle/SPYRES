@@ -116,11 +116,62 @@ pub fn store_saio_data_atm(
     ])
 }
 
-/// Populates one legacy `SAIO` 20-column envelope row (`store_saio_data_env`,
-/// `star/private/pulse_saio.f90:228-295`, retaining fallback `kap` evaluation
-/// for [`export_saio`]).
+/// `get_saio_data::store_saio_data_env` (`star/private/pulse_saio.f90:228-292`)
+/// for envelope face `k` (1-based) of segment `[ka, kb]`.
+///
+/// Upstream never assigns `kap` (`point_data(8, j)`, `:246`) in this
+/// routine: `kap_rho` and `kap_T` (`:275-276`) and `Lrad` (`:284`) divide by
+/// the value `allocate(point_data(20,nn))` (`:115`) left there, which is
+/// undefined. The values before that read (`:260-274`) are evaluated in
+/// upstream order, and the read itself is the explicit error (`#169`,
+/// deferred `#524`).
+///
+/// # Errors
+/// Returns [`PulseWriteError::Upstream`] from any `eval_face` failure, and
+/// always at the uninitialized `kap` read (`:275`).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn store_saio_data_env(
+pub fn store_saio_data_env(
+    model: &StarModel,
+    gyre_in: &GyreDataInput<'_>,
+    eps_grav: &[f64],
+    k: usize,
+    ka: usize,
+    kb: usize,
+) -> Result<[f64; 20], PulseWriteError> {
+    let nz = model.nz;
+    let e = gyre_to_pulse_write_err;
+    // `star/private/pulse_saio.f90:260-274`.
+    let _r = at1(&model.r, k);
+    let _m = at1(&model.m_grav, k);
+    let _t = eval_face(&model.dq, &model.t, k, 1, nz).map_err(e)?;
+    let _rho = if model.controls.interpolate_rho_for_pulse_data {
+        eval_face(&model.dq, &model.rho, k, ka, kb).map_err(e)?
+    } else {
+        eval_face_rho(gyre_in, k, ka, kb).map_err(e)?
+    };
+    let _p = eval_face(&model.dq, &model.peos, k, 1, nz).map_err(e)?;
+    let _eps = eval_face(&model.dq, &model.eps_nuc, k, ka, kb).map_err(e)?
+        + eval_face(&model.dq, eps_grav, k, ka, kb).map_err(e)?;
+    let _c_v = eval_face(&model.dq, &model.cv, k, ka, kb).map_err(e)?;
+    let _chi_rho = eval_face(&model.dq, &model.chi_rho, k, ka, kb).map_err(e)?;
+    let _chi_t = eval_face(&model.dq, &model.chi_t, k, ka, kb).map_err(e)?;
+    let _eps_rho =
+        eval_face(&model.dq, &model.d_epsnuc_dlnd, k, ka, kb).map_err(e)?;
+    let _eps_t =
+        eval_face(&model.dq, &model.d_epsnuc_dlnt, k, ka, kb).map_err(e)?;
+    Err(PulseWriteError::Upstream(String::from(
+        "get_saio_data: store_saio_data_env reads uninitialized kap \
+         before computing kap_rho, kap_T, and Lrad \
+         (star/private/pulse_saio.f90:246, 275-284; #169)",
+    )))
+}
+
+/// Legacy `SAIO` 20-column envelope row for [`export_saio`] only: it
+/// substitutes an interpolated `opacity` for the `kap` upstream never sets
+/// (`star/private/pulse_saio.f90:246`), a departure from MESA `26.4.1`;
+/// the upstream routine is [`store_saio_data_env`].
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn store_saio_data_env_legacy(
     model: &StarModel,
     gyre_in: &GyreDataInput<'_>,
     x_vec: &[f64],
@@ -212,10 +263,16 @@ pub fn get_saio_data_strict(
         })?;
         let atm = build_atm_structure_parts(&gyre_in, atm_ctx)
             .map_err(gyre_to_pulse_write_err)?;
+        // `nn_atm = n_atm - 1` (`star/private/pulse_saio.f90:84`): with
+        // `n_atm = 0`, `nn` is one short of the rows the envelope loop
+        // stores and the last store writes past `point_data(:, nn)`,
+        // undefined (`#169`).
         let n_atm = atm.points.len();
-        if n_atm < 2 {
+        if n_atm == 0 {
             return Err(PulseWriteError::Upstream(String::from(
-                "get_saio_data: build_atm returned fewer than 2 points",
+                "get_saio_data: build_atm returned no points, so the envelope \
+                 loop writes past point_data(:, nn) \
+                 (star/private/pulse_saio.f90:84, 97, 134-150; #169)",
             )));
         }
         let (x_vec, y_vec) = eval_cell_xy(model)
@@ -232,20 +289,32 @@ pub fn get_saio_data_strict(
             )?);
         }
     }
+    // Envelope (`star/private/pulse_saio.f90:132-150`): the first row
+    // `store_saio_data_env` stores stops at its uninitialized `kap` read.
     if nz > 0 && (keep_surface_point || nz > 1) {
-        return Err(PulseWriteError::Upstream(String::from(
-            "get_saio_data: store_saio_data_env reads uninitialized kap \
-             before computing kap_rho, kap_T, and Lrad \
-             (star/private/pulse_saio.f90:246, 275-284; #169)",
-        )));
+        let gyre_in = GyreDataInput::from_model(model)
+            .map_err(gyre_to_pulse_write_err)?;
+        let (k_a, k_b) = set_segment_indices(&gyre_in, false)
+            .map_err(gyre_to_pulse_write_err)?;
+        let eps_grav: Vec<f64> =
+            model.eps_grav_ad.iter().map(|a| a.val).collect();
+        let k = if keep_surface_point { 1 } else { 2 };
+        rows.push(store_saio_data_env(
+            model, &gyre_in, &eps_grav, k, k_a[0], k_b[0],
+        )?);
     }
     rows.reverse();
     // `star/private/pulse_saio.f90:105` reads cached `s% photosphere_r`.
     let phot = cached_photosphere_info(model)
         .map_err(|e| PulseWriteError::Upstream(e.to_string()))?;
     let r_outer = R_SUN * phot.r_rsun;
-    let m_outer = model.m_grav.first().copied().unwrap_or(model.mstar);
-    let l1 = model.lum.first().copied().unwrap_or(0.0);
+    let (Some(&m_outer), Some(&l1)) = (model.m_grav.first(), model.lum.first())
+    else {
+        return Err(PulseWriteError::Upstream(String::from(
+            "get_saio_data: m_grav(1) and L(1) read out of bounds with nz = 0 \
+             (star/private/pulse_saio.f90:106-109; #169)",
+        )));
+    };
     Ok((
         vec![
             m_outer,
@@ -388,12 +457,12 @@ pub fn export_saio(
         if k == 1 && !keep_surface_point {
             continue;
         }
-        rows.push(store_saio_data_env(
+        rows.push(store_saio_data_env_legacy(
             model, &gyre_in, &x_vec, &y_vec, &eps_grav, k, k_a[sg], k_b[sg],
         ));
         if k == k_b[sg] + 1 {
             sg += 1;
-            rows.push(store_saio_data_env(
+            rows.push(store_saio_data_env_legacy(
                 model, &gyre_in, &x_vec, &y_vec, &eps_grav, k, k_a[sg], k_b[sg],
             ));
         }

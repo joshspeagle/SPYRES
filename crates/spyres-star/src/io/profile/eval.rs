@@ -26,7 +26,7 @@ use crate::io::profile_getval_extra::{
 use crate::io::report::{
     csound_face_at, equatorial_and_polar_r_cm, eval_astero_report_scalars,
     eval_cell_entropy_kerg, eval_upstream_omega_crit, get_ledd,
-    get_lrad_div_ledd, resolve_iso_slot, safe_log10, StepReportContext,
+    resolve_iso_slot, safe_log10, StepReportContext,
 };
 use crate::mesh::eps_mdot::eval_cell_specific_total_energy;
 use crate::pulse::gyre_data::interp_val_to_pt_slices;
@@ -1040,9 +1040,9 @@ pub(crate) fn eval_profile_scalar_with_extras(
             let ratio = model.lum[k] / ledd;
             MesaCellValue::Float(safe_log10(f_max_mesa(1.0e-12, ratio)))
         }
-        "log_Lrad_div_Ledd" => {
-            MesaCellValue::Float(safe_log10(get_lrad_div_ledd(model, k)))
-        }
+        "log_Lrad_div_Ledd" => MesaCellValue::Float(safe_log10(
+            crate::io::report::lrad_div_ledd_in_range(model, k),
+        )),
         // `p_log_Ledd` (`star/private/profile_getval.f90:487-488`).
         "log_Ledd" => {
             MesaCellValue::Float(safe_log10(get_ledd(model, k) / L_SUN))
@@ -1121,12 +1121,12 @@ pub(crate) fn eval_profile_scalar_with_extras(
             MesaCellValue::Float(model.aux.mixing.l_conv[k] / L_SUN)
         }
         "lum_rad_div_L_Edd_sub_fourPrad_div_PchiT" => MesaCellValue::Float(
-            get_lrad_div_ledd(model, k)
+            crate::io::report::lrad_div_ledd_in_range(model, k)
                 - 4.0 * model.prad[k] / (model.peos[k] * model.chi_t[k]),
         ),
-        "lum_rad_div_L_Edd" => {
-            MesaCellValue::Float(get_lrad_div_ledd(model, k))
-        }
+        "lum_rad_div_L_Edd" => MesaCellValue::Float(
+            crate::io::report::lrad_div_ledd_in_range(model, k),
+        ),
         "lum_conv_div_lum_Edd" => {
             let l_rad = get_lrad(model, k);
             let l_edd = get_ledd(model, k);

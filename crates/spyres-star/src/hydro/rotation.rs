@@ -324,8 +324,9 @@ pub fn eval_fp_ft(r: f64, w_div_w_crit_roche: f64) -> (f64, f64, f64, f64) {
     let w4 = spyres_math::pow4(w);
     let w6 = spyres_math::pow6(w);
     let (fp, ft) = eval_fp_ft_single_dual(w);
-    let r_equatorial = f_max_mesa(r, r * re_from_rpsi_factor(w2, w4, w6));
-    let r_polar = f_min_mesa(r_equatorial / (1.0 + 0.5 * w2), r);
+    let r_eq_raw = r * re_from_rpsi_factor(w2, w4, w6);
+    let r_polar = f_min_mesa(r_eq_raw / (1.0 + 0.5 * w2), r);
+    let r_equatorial = f_max_mesa(r, r_eq_raw);
     (fp.val, ft.val, r_polar, r_equatorial)
 }
 
@@ -416,12 +417,7 @@ pub fn set_i_rot_from_omega_and_j_rot(model: &mut StarModel) {
 /// Sets specific angular momentum `j_rot[k] = i_rot[k] * omega[k]` across all
 /// faces (`set_j_rot` in `star/private/hydro_rotation.f90:266-275`).
 pub fn set_j_rot(model: &mut StarModel) {
-    let n = model
-        .nz
-        .min(model.j_rot.len())
-        .min(model.aux.i_rot.len())
-        .min(model.omega.len());
-    for k in 0..n {
+    for k in 0..model.nz {
         model.j_rot[k] = model.aux.i_rot[k] * model.omega[k];
     }
 }
@@ -429,12 +425,7 @@ pub fn set_j_rot(model: &mut StarModel) {
 /// Sets face angular velocity `omega[k] = j_rot[k] / i_rot[k]` across all
 /// faces (`set_omega` in `star/private/hydro_rotation.f90:277-287`).
 pub fn set_omega(model: &mut StarModel) {
-    let n = model
-        .nz
-        .min(model.omega.len())
-        .min(model.j_rot.len())
-        .min(model.aux.i_rot.len());
-    for k in 0..n {
+    for k in 0..model.nz {
         model.omega[k] = model.j_rot[k] / model.aux.i_rot[k];
     }
 }

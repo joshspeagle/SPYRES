@@ -147,7 +147,7 @@ fn test_extra_history_and_profile_headers_and_columns_format_roundtrip() {
 }
 
 #[test]
-fn test_extra_profile_and_header_validation_fails_loudly() {
+fn test_extra_profile_length_fails_loudly_and_blank_names_are_written() {
     let controls = StarControls {
         initial_mass: 1.0,
         initial_z: 0.02,
@@ -165,23 +165,34 @@ fn test_extra_profile_and_header_validation_fails_loudly() {
     .expect_err("length mismatch must fail loudly");
     assert!(matches!(bad_len, StarError::InvalidInput(_)));
 
-    let bad_prof_col_name = format_star_profile_text_with_extras(
+    // A blank name is written as 40 blanks plus the `1x` blank
+    // (`(a40, 1x)`), and the value of 1.0 as `(1pes40.16e3, 1x)`.
+    let blank = " ".repeat(41);
+    let one = format!("{:>40} ", "1.0000000000000000E+000");
+    let blank_col = format_star_profile_text_with_extras(
         &model,
         &default_star_profile_specs(),
         &[],
         &[(String::from("   "), vec![1.0; model.nz])],
     )
-    .expect_err("blank profile column name must fail loudly");
-    assert!(matches!(bad_prof_col_name, StarError::InvalidInput(_)));
+    .expect("blank profile column name is written as is (star/private/profile.f90:415-424)");
+    let lines: Vec<&str> = blank_col.lines().collect();
+    assert!(lines[5].ends_with(&blank), "column-name line ends with the blank name");
+    assert!(lines[5].len() > blank.len());
+    for row in &lines[6..] {
+        assert!(row.ends_with(&one), "every row ends with the extra value");
+    }
 
-    let bad_prof_hdr_name = format_star_profile_text_with_extras(
+    let blank_hdr = format_star_profile_text_with_extras(
         &model,
         &default_star_profile_specs(),
         &[(String::new(), 1.0)],
         &[],
     )
-    .expect_err("blank profile header name must fail loudly");
-    assert!(matches!(bad_prof_hdr_name, StarError::InvalidInput(_)));
+    .expect("blank profile header name is written as is (star/private/profile.f90:504-508)");
+    let lines: Vec<&str> = blank_hdr.lines().collect();
+    assert!(lines[1].ends_with(&blank), "header-name line ends with the blank name");
+    assert!(lines[2].ends_with(&one), "header-value line ends with its value");
 
     let tmp = TempTestDir::new("bad_hist_hdr");
     let mut hw = IncrementalHistoryWriter::new(
@@ -190,15 +201,19 @@ fn test_extra_profile_and_header_validation_fails_loudly() {
     );
     let ctx = spyres_star::StepReportContext::compute(&model)
         .expect("StepReportContext::compute");
-    let bad_hist_hdr = hw
+    hw
         .write_step_with_ctx_and_extras(
             &mut model,
             &ctx,
             &[(String::from("  "), 1.0)],
             &[],
         )
-        .expect_err("blank history header name must fail loudly");
-    assert!(matches!(bad_hist_hdr, StarError::InvalidInput(_)));
+        .expect("blank history header name is written as is (star/private/history.f90:337-345)");
+    let text = std::fs::read_to_string(tmp.path().join("history.data"))
+        .expect("history.data written");
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(lines[1].ends_with(&blank), "header-name line ends with the blank name");
+    assert!(lines[2].ends_with(&one), "header-value line ends with its value");
 }
 
 struct RecordingProfileHeaderExtras {

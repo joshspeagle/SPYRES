@@ -310,7 +310,7 @@ fn test_gradt_excess_columns_track_mltpp_activation() {
         model.xh_mass[k] = 0.0;
         model.yhe_mass[k] = 1.0;
     }
-    set_gradt_excess_alpha(&mut model);
+    set_gradt_excess_alpha(&mut model).expect("set_gradT_excess_alpha");
 
     assert!(model.aux.mixing.gradt_excess_alpha > 0.0);
     assert_eq!(
@@ -622,16 +622,21 @@ fn test_mass_adjust_boundary_columns_and_state_restore() {
     snap.restore_into(&mut model).expect("restore state");
     assert_eq!(model.aux.k_below_const_q, k_a_1);
 
-    // 4. Zero mass-change step resets boundaries cleanly to surface `1` / `-99.0`.
+    // 4. A zero mass-change step resets `k_const_mass` to the surface
+    //    (`1` / `-99.0`) and leaves `k_below_const_q` as the accreting step
+    //    set it (`star/private/adjust_mass.f90:211-230`).
     model.mstar_dot = 0.0;
     do_adjust_mass_step(&mut model, dt).expect("zero mdot step");
-    assert_eq!(model.aux.k_below_const_q, 1);
+    assert_eq!(model.aux.k_below_const_q, k_a_1);
     assert_eq!(model.aux.k_const_mass, 0);
-    assert_eq!(as_int(&eval_one_col(&model, "k_below_const_q")), 1);
+    assert_eq!(
+        as_int(&eval_one_col(&model, "k_below_const_q")),
+        k_a_1 as i64
+    );
     assert_eq!(as_int(&eval_one_col(&model, "k_const_mass")), 1);
     assert_eq!(
-        as_float(&eval_one_col(&model, "logxq_below_const_q")),
-        neg99
+        as_float(&eval_one_col(&model, "logxq_below_const_q")).to_bits(),
+        as_float(&row_acc[2].1).to_bits()
     );
     assert_eq!(as_float(&eval_one_col(&model, "logxq_const_mass")), neg99);
 }

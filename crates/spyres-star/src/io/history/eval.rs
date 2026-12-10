@@ -1143,7 +1143,7 @@ fn eval_scalar_column(
         "max_L_rad_div_Ledd" => {
             let mut v = 0.0_f64;
             for k in 0..nz {
-                let tmp = get_lrad_div_ledd(model, k);
+                let tmp = get_lrad_div_ledd(model, k)?;
                 if tmp > v {
                     v = tmp;
                 }
@@ -1159,7 +1159,7 @@ fn eval_scalar_column(
             }
             let mut v = 0.0_f64;
             for k in 0..nz {
-                let tmp = get_lrad_div_ledd(model, k);
+                let tmp = get_lrad_div_ledd(model, k)?;
                 let phi_joss = 1.0
                     / (1.0
                         + (model.pgas[k] / (4.0 * model.prad[k]))
@@ -2193,6 +2193,25 @@ pub fn evaluate_star_history_row_with_ctx(
     specs: &[HistoryColumnSpec],
     ctx: &StepReportContext,
 ) -> Result<Vec<(String, MesaCellValue)>, StarError> {
+    evaluate_star_history_cells_with_ctx(model, specs, ctx)?
+        .into_iter()
+        .collect()
+}
+
+/// `do_col_pass3` (`star/private/history.f90:1073-1163`) for every column:
+/// one result per spec, so a caller can write upstream's
+/// `-99999999` for a column whose `history_getval` failed (`:1150-1156`)
+/// and keep the rest of the row.
+///
+/// # Errors
+/// As [`evaluate_star_history_row_with_ctx`] for the row-level checks; the
+/// per-column errors are in the returned cells.
+#[allow(clippy::type_complexity)]
+pub fn evaluate_star_history_cells_with_ctx(
+    model: &StarModel,
+    specs: &[HistoryColumnSpec],
+    ctx: &StepReportContext,
+) -> Result<Vec<Result<(String, MesaCellValue), StarError>>, StarError> {
     for sp in specs {
         if let HistoryColumnSpec::Scalar(
             name @ ("photosphere_column_density"
@@ -2235,18 +2254,16 @@ pub fn evaluate_star_history_row_with_ctx(
     }
     let mix_regs =
         eval_history_mixing_regions(model, &ctx.mix.cz_bdy_dq, max_mix);
-    let mix_relr_regs = if max_mix_relr == max_mix {
-        mix_regs.clone()
-    } else {
-        eval_history_mixing_regions(model, &ctx.mix.cz_bdy_dq, max_mix_relr)
-    };
+    // `mix_relr_type` is built with its own count (`history.f90:437-443`).
+    let mix_relr_regs =
+        eval_history_mixing_regions(model, &ctx.mix.cz_bdy_dq, max_mix_relr);
     let max_b_all = max_burn.max(max_burn_relr);
     let burn_regs = eval_history_burning_regions(model, max_b_all);
     let mut astero_cache = None;
     let mut colors_cache: Option<ColorsEvalOutput> = None;
 
     let nz = model.nz;
-    specs
+    Ok(specs
         .iter()
         .map(|sp| {
             let val = match sp {
@@ -2333,15 +2350,17 @@ pub fn evaluate_star_history_row_with_ctx(
                 HistoryColumnSpec::MixRelrTop(ii) => {
                     MesaCellValue::Float(mix_relr_regs[ii - 1].2)
                 }
-                HistoryColumnSpec::BurnType(ii)
-                | HistoryColumnSpec::BurnRelrType(ii) => {
+                HistoryColumnSpec::BurnType(ii) => {
                     MesaCellValue::Int(burn_regs[ii - 1].0)
                 }
                 HistoryColumnSpec::BurnQtop(ii) => {
                     MesaCellValue::Float(burn_regs[ii - 1].1)
                 }
+                HistoryColumnSpec::BurnRelrType(ii) => {
+                    MesaCellValue::Int(burn_regs[ii - 1].2)
+                }
                 HistoryColumnSpec::BurnRelrTop(ii) => {
-                    MesaCellValue::Float(burn_regs[ii - 1].2)
+                    MesaCellValue::Float(burn_regs[ii - 1].3)
                 }
                 HistoryColumnSpec::ColorBolMag(c_ctx) => {
                     let out = get_or_eval_colors(
@@ -2388,7 +2407,7 @@ pub fn evaluate_star_history_row_with_ctx(
             };
             Ok((sp.column_name(), val))
         })
-        .collect::<Result<Vec<_>, StarError>>()
+        .collect::<Vec<Result<_, StarError>>>())
 }
 
 pub(crate) fn eval_photosphere_xz(

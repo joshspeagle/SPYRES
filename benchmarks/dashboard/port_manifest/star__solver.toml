@@ -430,10 +430,9 @@ upstream_path = "star/private/mod_typical_charge.f90"
 module = "star"
 upstream_lines = 111
 upstream_sha256 = "2934510e93e1eaa501834310d8ca43b8ef6f2bb53989134a6251718668d50eef"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-ionization/src/typical_charge.rs"]
-routine_map_partial = ["chi_effective", "eval_typical_charge", "get_typical_charge"]
-notes = "seeded from coverage-map.md (ported): quick"
+notes = "eval_typical_charge/get_typical_charge/chi_info/chi_effective transcribed in spyres-ionization typical_charge.rs; operand order checked against the inlined copy in star/make/mod_typical_charge.o (minsd at 0x267, adds at 0x27e/0x284); exact oracle rows typical_charge_grid in star_solver_r2_oracles."
 [files.routine_map]
 "eval_typical_charge" = "crates/spyres-ionization/src/typical_charge.rs::eval_typical_charge"
 "chi_info" = "crates/spyres-ionization/src/typical_charge.rs::chi_info"

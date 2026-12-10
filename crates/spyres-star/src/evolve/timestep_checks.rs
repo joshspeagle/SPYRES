@@ -15,6 +15,7 @@ use crate::controls::timestep_stop::MAX_DX_LIMIT_CTRLS;
 use crate::controls::StarError;
 use crate::evolve::support::eval_lum_by_category_erg_s;
 use crate::io::history::{eval_min_cell_collapse_time, eval_min_dr_div_cs};
+use crate::state::aux_hooks::TlimDiagnostics;
 use crate::state::core_boundaries::{
     compute_power_categories, PowerCategories,
 };
@@ -126,16 +127,24 @@ pub(crate) fn check_dx_limits(
     _mix_bdy_loc: &[usize],
     mix_bdy_q: &[f64],
     log_max_t: f64,
+    diag: &mut TlimDiagnostics,
 ) -> Result<(f64, f64), CheckFailure> {
     let c = &model.controls;
     let ts = &c.ts_stop;
     let (nz, sp) = (model.nz, model.species);
-    if nz == 0
-        || sp == 0
-        || model.xa_old.len() != nz * sp
-        || (c.mix_factor == 0.0 && c.dxdt_nuc_factor == 0.0)
-    {
+    // `star/private/timestep.f90:497-501`
+    if c.mix_factor == 0.0 && c.dxdt_nuc_factor == 0.0 {
         return Ok((0.0, 0.0));
+    }
+    // Upstream reads `s% xa_old(j,k)` (`star/private/timestep.f90:576`),
+    // which `save_old_values` always allocates; a missing snapshot has no
+    // upstream counterpart.
+    if model.xa_old.len() != nz * sp {
+        return Err(CheckFailure::Fatal(StarError::InvalidInput(format!(
+            "check_dX: xa_old holds {} entries, expected nz*species = {}",
+            model.xa_old.len(),
+            nz * sp
+        ))));
     }
     let mix_bdy_q = mix_bdy_prefix(mix_bdy_q, n_mix_bdy, "check_dX")?;
     let catalog = NuclideCatalog::builtin_ref();
@@ -157,10 +166,8 @@ pub(crate) fn check_dx_limits(
         {
             continue;
         }
-        let sp_name = ts.dx_limit_species[i].trim();
-        if sp_name.is_empty() {
-            continue;
-        }
+        // Fortran `trim(sp)` comparisons (`star/private/timestep.f90:563-570`).
+        let sp_name = ts.dx_limit_species[i].trim_end_matches(' ');
         let dx_lim = ts.dx_limit[i] * ts.time_delta_coeff;
         let dx_hard = ts.dx_hard_limit[i] * ts.time_delta_coeff;
         let (dxx_raw, dxx_hard_raw) =
@@ -174,7 +181,11 @@ pub(crate) fn check_dx_limits(
             };
         let dxx_lim = dxx_raw * ts.time_delta_coeff;
         let dxx_hard = dxx_hard_raw * ts.time_delta_coeff;
-        let (mut max_dx, mut max_dxx) = (-1.0_f64, -1.0_f64);
+        // `star/private/timestep.f90:525-526`
+        let (mut max_dx, mut max_dx_j, mut max_dx_k) =
+            (-1.0_f64, -1_i32, -1_i32);
+        let (mut max_dxx, mut max_dxx_j, mut max_dxx_k) =
+            (-1.0_f64, -1_i32, -1_i32);
         let mut bdy = 0_isize;
 
         for k in 0..nz {
@@ -194,9 +205,6 @@ pub(crate) fn check_dx_limits(
             }
 
             for j in 0..sp {
-                let Some(nuc) = catalog.get_by_id(model.chem_id[j]) else {
-                    continue;
-                };
                 // Upstream MESA `26.4.1` bug (`#177`, `star/private/timestep.f90:564-567`):
                 // `if (cid /= ih1 .or. cid /= ih2 .or. cid /= ih3) cycle` and
                 // `if (cid /= ihe4 .or. cid /= ihe3) cycle` evaluate `.true.` for
@@ -205,6 +213,13 @@ pub(crate) fn check_dx_limits(
                 if sp_name == "X" || sp_name == "Y" {
                     continue;
                 }
+                let nuc =
+                    catalog.get_by_id(model.chem_id[j]).ok_or_else(|| {
+                        CheckFailure::Fatal(StarError::InvalidInput(format!(
+                            "check_dX: chem_id {} is not in chem_isos",
+                            model.chem_id[j]
+                        )))
+                    })?;
                 if sp_name == "Z" {
                     if nuc.z <= 2 {
                         continue;
@@ -238,8 +253,12 @@ pub(crate) fn check_dx_limits(
                 // limits are compared without a positivity guard, so a hard
                 // limit `<= 0` retries on any positive change, and
                 // `delta_X / X` is formed without an `X > 0` guard.
+                let (j1, k1) = (j as i32 + 1, k as i32 + 1);
                 if x >= ts.dx_limit_min_x[i] {
                     if !skip_hard_limit && delta_x > dx_hard {
+                        // `star/private/timestep.f90:582-586`
+                        diag.tlim_dx_species = j1;
+                        diag.tlim_dx_cell = k1;
                         return Err(CheckFailure::Retry(format!(
                             "dX {} hard limit",
                             nuc.name
@@ -247,11 +266,16 @@ pub(crate) fn check_dx_limits(
                     }
                     if delta_x > max_dx {
                         max_dx = delta_x;
+                        max_dx_j = j1;
+                        max_dx_k = k1;
                     }
                 }
                 if x >= ts.dx_div_x_limit_min_x[i] {
                     let dxx = delta_x / x;
                     if !skip_hard_limit && dxx > dxx_hard {
+                        // `star/private/timestep.f90:606-610`
+                        diag.tlim_dx_div_x_species = j1;
+                        diag.tlim_dx_div_x_cell = k1;
                         return Err(CheckFailure::Retry(format!(
                             "dX_div_X {} hard limit",
                             nuc.name
@@ -259,6 +283,8 @@ pub(crate) fn check_dx_limits(
                     }
                     if dxx > max_dxx {
                         max_dxx = dxx;
+                        max_dxx_j = j1;
+                        max_dxx_k = k1;
                     }
                 }
             }
@@ -266,69 +292,106 @@ pub(crate) fn check_dx_limits(
         if dx_lim > 0.0 {
             let r_tmp = max_dx / dx_lim;
             if r_tmp > dx_ratio {
-                dx_ratio = if r_tmp <= 1.0 { 0.0 } else { r_tmp };
+                // `star/private/timestep.f90:634-648`
+                dx_ratio = r_tmp;
+                if dx_ratio <= 1.0 {
+                    dx_ratio = 0.0;
+                } else {
+                    diag.tlim_dx_species = max_dx_j;
+                    diag.tlim_dx_cell = max_dx_k;
+                }
             }
         }
         if dxx_lim > 0.0 {
             let r_tmp = max_dxx / dxx_lim;
             if r_tmp > dxx_ratio {
-                dxx_ratio = if r_tmp <= 1.0 { 0.0 } else { r_tmp };
+                // `star/private/timestep.f90:651-666`
+                dxx_ratio = r_tmp;
+                if dxx_ratio <= 1.0 {
+                    dxx_ratio = 0.0;
+                } else {
+                    diag.tlim_dx_div_x_species = max_dxx_j;
+                    diag.tlim_dx_div_x_cell = max_dxx_k;
+                }
             }
         }
     }
     Ok((dx_ratio, dxx_ratio))
 }
 
+/// `check_dX_nuc_drop` (`star/private/timestep.f90:2100-2241`), returning
+/// the `dt_limit_ratio` it would write and storing the culprit indices in
+/// `diag`.
 pub(crate) fn check_dx_nuc_drop_full(
     model: &StarModel,
     skip_hard_limit: bool,
     log_max_t: f64,
-) -> Result<f64, String> {
+    diag: &mut TlimDiagnostics,
+) -> Result<f64, CheckFailure> {
     let c = &model.controls;
     let ts = &c.ts_stop;
     let (nz, sp, dt) = (model.nz, model.species, model.dt);
-    if nz == 0
-        || sp == 0
-        || dt <= 0.0
-        || model.xa_old.len() != nz * sp
-        || model.dxdt_nuc.len() != nz * sp
-        || (c.mix_factor == 0.0 && c.dxdt_nuc_factor == 0.0)
-    {
+    // `star/private/timestep.f90:2115-2116`
+    if c.mix_factor == 0.0 && c.dxdt_nuc_factor == 0.0 {
         return Ok(0.0);
     }
+    if model.xa_old.len() != nz * sp || model.dxdt_nuc.len() != nz * sp {
+        return Err(CheckFailure::Fatal(StarError::InvalidInput(format!(
+            "check_dX_nuc_drop: xa_old ({}) or dxdt_nuc ({}) does not hold \
+             nz*species = {} entries",
+            model.xa_old.len(),
+            model.dxdt_nuc.len(),
+            nz * sp
+        ))));
+    }
     let catalog = NuclideCatalog::builtin_ref();
+    let x_limit = ts.dx_nuc_drop_min_x_limit;
+    let a_limit = ts.dx_nuc_drop_max_a_limit;
+    let sig = &model.sig;
+    // `star/private/timestep.f90:2124-2129`
     let mut max_drop = 0.0_f64;
+    let (mut max_k, mut max_j) = (0_i32, 0_i32);
 
     for k in 0..nz {
-        let dt_dm = dt / model.dm[k];
-        let sig00 = model.sig.get(k).copied().unwrap_or(0.0);
-        let sigp1 = if k + 1 < nz {
-            model.sig.get(k + 1).copied().unwrap_or(0.0)
-        } else {
-            0.0
-        };
+        // `do1` (`star/private/timestep.f90:2157-2238`)
+        let dm = model.dm[k];
+        let dt_dm = dt / dm;
         for j in 0..sp {
-            let Some(nuc) = catalog.get_by_id(model.chem_id[j]) else {
-                continue;
-            };
-            if nuc.w > ts.dx_nuc_drop_max_a_limit || nuc.z <= 2 {
-                continue;
-            }
-            let x = model.xa[k * sp + j];
-            let dxdt = model.dxdt_nuc[k * sp + j];
-            if x < ts.dx_nuc_drop_min_x_limit || dxdt >= 0.0 {
+            let nuc = catalog.get_by_id(model.chem_id[j]).ok_or_else(|| {
+                CheckFailure::Fatal(StarError::InvalidInput(format!(
+                    "check_dX_nuc_drop: chem_id {} is not in chem_isos",
+                    model.chem_id[j]
+                )))
+            })?;
+            if nuc.w > a_limit {
                 continue;
             }
+            if nuc.z <= 2 {
+                continue;
+            }
+            if model.xa[k * sp + j] < x_limit {
+                continue;
+            }
+            let dxdt_nuc = model.dxdt_nuc[k * sp + j];
+            if dxdt_nuc >= 0.0 {
+                continue;
+            }
+            let dx_burning = dxdt_nuc * dt;
+            let sig00 = sig[k];
+            let sigp1 = if k + 1 < nz { sig[k + 1] } else { 0.0 };
             let flux00 = if k > 0 {
-                -sig00 * (model.xa[(k - 1) * sp + j] - x)
+                let dx00 = model.xa[(k - 1) * sp + j] - model.xa[k * sp + j];
+                -sig00 * dx00
             } else {
                 0.0
             };
             let fluxp1 = if k + 1 < nz {
-                -sigp1 * (x - model.xa[(k + 1) * sp + j])
+                let dxp1 = model.xa[k * sp + j] - model.xa[(k + 1) * sp + j];
+                -sigp1 * dxp1
             } else {
                 0.0
             };
+            // `max(0d0, fluxp1, -flux00)` (`star/private/timestep.f90:2222`)
             let dx_inflow = if k + 1 < nz {
                 spyres_autodiff::f_max_mesa(
                     fluxp1,
@@ -337,30 +400,48 @@ pub(crate) fn check_dx_nuc_drop_full(
             } else {
                 spyres_autodiff::f_max_mesa(-flux00, 0.0)
             } * dt_dm;
-            let dx_drop = spyres_autodiff::f_min_mesa(
-                model.xa_old[k * sp + j] - x,
-                -(dxdt * dt + dx_inflow),
-            );
+            let mut dx_drop = -(dx_burning + dx_inflow);
+            let dx = model.xa_old[k * sp + j] - model.xa[k * sp + j];
+            if dx < dx_drop {
+                dx_drop = dx;
+            }
             if dx_drop > max_drop {
                 max_drop = dx_drop;
+                max_k = k as i32 + 1;
+                max_j = j as i32 + 1;
             }
         }
     }
 
+    // `star/private/timestep.f90:2131-2132`
+    diag.tlim_dxnuc_drop_cell = max_k;
+    diag.tlim_dxnuc_drop_species = max_j;
+
     let hard_lim = ts.dx_nuc_drop_hard_limit * ts.time_delta_coeff;
     if hard_lim > 0.0 && !skip_hard_limit && max_drop > hard_lim {
-        return Err(String::from("dX_nuc_drop_hard_limit"));
+        return Err(CheckFailure::Retry(String::from(
+            "dX_nuc_drop_hard_limit",
+        )));
     }
     let mut lim = ts.dx_nuc_drop_limit * ts.time_delta_coeff;
     if log_max_t >= 9.45 && ts.dx_nuc_drop_limit_at_high_t > 0.0 {
         lim = ts.dx_nuc_drop_limit_at_high_t;
     }
-    let min_dt = SECYER * ts.dx_nuc_drop_min_yrs_for_dt;
-    if lim <= 0.0 || max_drop <= 0.0 || dt < min_dt {
+    if lim <= 0.0 || max_drop <= 0.0 {
         return Ok(0.0);
     }
-    let r = spyres_autodiff::f_min_mesa(max_drop / lim, dt / min_dt);
-    Ok(if r <= 1.0 { 0.0 } else { r })
+    if dt < SECYER * ts.dx_nuc_drop_min_yrs_for_dt {
+        return Ok(0.0);
+    }
+    let min_dt = SECYER * ts.dx_nuc_drop_min_yrs_for_dt;
+    let mut r = spyres_autodiff::f_min_mesa(max_drop / lim, 1.0 * dt / min_dt);
+    if r <= 1.0 {
+        r = 0.0;
+    }
+    // `star/private/timestep.f90:2154-2155`
+    diag.dx_nuc_drop_max_j = max_j;
+    diag.dx_nuc_drop_max_k = max_k;
+    Ok(r)
 }
 
 /// Inputs shared by the per-limit checks of one `do_timestep_limits` call
@@ -620,13 +701,21 @@ pub(crate) fn check_dlg_e_change(
 pub(crate) fn check_lgl_nuc_cat_change(
     ctx: &LimitCtx<'_>,
     slot: &mut f64,
+    diag: &mut TlimDiagnostics,
 ) -> CheckResult {
     let model = ctx.model;
     let ts = &model.controls.ts_stop;
-    if (ts.delta_lgl_nuc_cat_limit > 0.0
-        || ts.delta_lgl_nuc_cat_hard_limit > 0.0)
-        && model.lum_by_category_start.len() == model.nz
+    if ts.delta_lgl_nuc_cat_limit > 0.0 || ts.delta_lgl_nuc_cat_hard_limit > 0.0
     {
+        // Upstream reads `s% luminosity_by_category_start(j,k)`
+        // (`star/private/timestep.f90:1247`), always allocated.
+        if model.lum_by_category_start.len() != model.nz {
+            return Err(CheckFailure::Fatal(StarError::InvalidInput(format!(
+                "check_lgL_nuc_cat_change: luminosity_by_category_start has                  {} cells, expected nz = {}",
+                model.lum_by_category_start.len(),
+                model.nz
+            ))));
+        }
         // `n_mix_bdy` and `mix_bdy_q` as passed at `timestep.f90:185-187`; the
         // boundary skip is `timestep.f90:1197-1202`.
         let mix_bdy_q = mix_bdy_prefix(
@@ -637,6 +726,7 @@ pub(crate) fn check_lgl_nuc_cat_change(
         let cat_burn_min = spyres_math::exp10(ts.lgl_nuc_cat_burn_min);
         let lum_cat = eval_lum_by_category_erg_s(model);
         let mut max_diff = 0.0_f64;
+        let (mut max_j, mut max_k) = (-1_i32, -1_i32);
         let mut bdy = -1_isize;
         for k in 0..model.nz {
             bdy = binary_search_1based(mix_bdy_q, model.q[k], bdy);
@@ -649,16 +739,25 @@ pub(crate) fn check_lgl_nuc_cat_change(
             for cat_j in 0..19 {
                 let l_now = lum_cat[k][cat_j];
                 let l_beg = model.lum_by_category_start[k][cat_j];
-                if l_now >= cat_burn_min && l_beg >= cat_burn_min {
-                    let abs_diff = (l_now - l_beg).abs();
-                    if abs_diff > max_diff {
-                        max_diff = abs_diff;
-                    }
+                // `do1_category` (`star/private/timestep.f90:1243-1256`);
+                // categories `ipp..ioo` are 1..19 in `chem_def.f90:414-435`.
+                if l_now < cat_burn_min || l_beg < cat_burn_min {
+                    continue;
                 }
+                let abs_diff = (l_now - l_beg).abs();
+                if abs_diff <= max_diff {
+                    continue;
+                }
+                max_diff = abs_diff;
+                max_j = cat_j as i32 + 1;
+                max_k = k as i32 + 1;
             }
         }
         if max_diff > 0.0 {
             let max_lgl_diff = spyres_math::log10(max_diff / L_SUN);
+            // `star/private/timestep.f90:1229-1230`
+            diag.tlim_dlgl_nuc_category = max_j;
+            diag.tlim_dlgl_nuc_cell = max_k;
             check_change(
                 max_lgl_diff,
                 ts.delta_lgl_nuc_cat_limit,
@@ -1592,14 +1691,20 @@ pub(crate) fn check_dt_div_dt_cell_collapse(
 pub(crate) fn check_dt_div_min_dr_div_cs(
     ctx: &LimitCtx<'_>,
     slot: &mut f64,
+    diag: &mut TlimDiagnostics,
 ) -> CheckResult {
     let model = ctx.model;
     let ts = &model.controls.ts_stop;
+    // `star/private/timestep.f90:2080`
+    *slot = 0.0;
     if model.aux.doing_relax || ts.dt_div_min_dr_div_cs_limit <= 0.0 {
         return Ok(());
     }
-    // `ratio = dt/dt_x` (`star/private/timestep.f90:2084-2091`).
-    let (dt_x, _) = eval_min_dr_div_cs(model);
+    // `dt_x = min_dr_div_cs(s, s% Tlim_dt_div_min_dr_div_cs_cell)` and
+    // `ratio = dt/dt_x` (`star/private/timestep.f90:2083-2087`).
+    let (dt_x, min_k) = eval_min_dr_div_cs(model);
+    diag.tlim_dt_div_min_dr_div_cs_cell =
+        i32::try_from(min_k).unwrap_or(i32::MAX);
     check_change(
         model.dt / dt_x,
         ts.dt_div_min_dr_div_cs_limit,
@@ -1674,8 +1779,8 @@ pub(crate) fn check_rel_error_in_energy(
 pub(crate) fn check_dx_nuc_drop(
     ctx: &LimitCtx<'_>,
     slot: &mut f64,
+    diag: &mut TlimDiagnostics,
 ) -> CheckResult {
-    *slot = check_dx_nuc_drop_full(ctx.model, ctx.skip, ctx.log_max_t)
-        .map_err(CheckFailure::Retry)?;
+    *slot = check_dx_nuc_drop_full(ctx.model, ctx.skip, ctx.log_max_t, diag)?;
     Ok(())
 }

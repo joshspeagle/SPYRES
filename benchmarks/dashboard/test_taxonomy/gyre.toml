@@ -154,7 +154,6 @@ routines = [
   "gyre/gyre/src/ext/ext_complex_m.fypp::valid_",
   "gyre/gyre/src/ext/ext_real_m.fypp::abs_",
   "gyre/gyre/src/ext/ext_real_m.fypp::exp_",
-  "gyre/gyre/src/ext/ext_real_m.fypp::exponent_",
   "gyre/gyre/src/ext/ext_real_m.fypp::ext_rt_r_",
   "gyre/gyre/src/ext/ext_real_m.fypp::max_",
   "gyre/gyre/src/ext/ext_real_m.fypp::min_",
@@ -286,6 +285,94 @@ path = "crates/spyres-gyre/tests/gyre/gyre_core_170.rs"
 language = "rust"
 module = "gyre"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/ext_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "MESA 26.4.1 GYRE ext_real_m/ext_complex_m IEEE-754 hex oracle (benchmarks/fortran_mesa/gyre_ext_oracles/, libgyre.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_ext_oracles/mesa_26_4_1_gyre_ext.hex"
+recipe = "benchmarks/fortran_mesa/gyre_ext_oracles/Makefile"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/ext/ext_complex_m.fypp::abs_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::cmplx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::conjg_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::exp_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::exponent_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_c_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_r_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_r_i_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_rx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_ct_rx_ix_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::ext_rt_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::fraction_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::imag_part_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_divide_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_eq_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_minus_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_minus_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_neq_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_plus_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::op_times_cx_cx_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::product_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::real_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::real_part_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::split_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::sqrt_",
+  "gyre/gyre/src/ext/ext_complex_m.fypp::valid_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::abs_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::exp_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::exponent_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::ext_rt_c_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::ext_rt_r_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::fraction_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::max_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::min_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_divide_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_eq_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_ge_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_gt_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_le_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_lt_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_minus_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_minus_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_neq_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_plus_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::op_times_rx_rx_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::product_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::real_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::split_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::sqrt_",
+  "gyre/gyre/src/ext/ext_real_m.fypp::valid_",
+]
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/hdf5io_files.rs"
+language = "rust"
+module = "gyre"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/tar_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "MESA 26.4.1 GYRE TAR IEEE-754 hex oracle (benchmarks/fortran_mesa/gyre_tar_oracles/, libgyre.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_tar_oracles/mesa_26_4_1_gyre_tar.hex"
+recipe = "benchmarks/fortran_mesa/gyre_tar_oracles/Makefile"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/tar/tar_eigen_m.fypp::lambda",
+  "gyre/gyre/src/tar/tar_fit_m.fypp::lambda_c_",
+  "gyre/gyre/src/tar/tar_fit_m.fypp::lambda_r_",
+  "gyre/gyre/src/tar/tar_fit_m.fypp::read_",
+]
 
 [[tests]]
 path = "crates/spyres-gyre/tests/gyre/scale_oracle.rs"
