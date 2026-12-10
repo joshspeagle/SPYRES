@@ -151,14 +151,6 @@ reason = "Contained Fortran ierr /= 0 check and stdout print helper inside do_ex
 
 [[na]]
 upstream_path = "rates/private/suzuki_tables.f90"
-routine = "new_suzuki_rate_table"
-first = 87
-last = 100
-category = "fortran_mem"
-reason = "Fortran constructor allocating logTs, lYeRhos, and data(1, num_T, num_lYeRho, 12) on suzuki_rate_table; replaced by owned SuzukiTable struct literal."
-
-[[na]]
-upstream_path = "rates/private/suzuki_tables.f90"
 routine = "setup_suzuki_table"
 first = 103
 last = 108
@@ -172,7 +164,7 @@ parent = "private_load_suzuki_tables"
 first = 530
 last = 541
 category = "fortran_mem"
-reason = "Contained Fortran pointer allocation helper for global suzuki_reactions_* arrays; replaced by HashMap::with_capacity in RatesCatalog::parse_builtin."
+reason = "Contained Fortran pointer allocation of the suzuki_* module arrays; the vectors are sized in RatesState::private_load_suzuki_tables (rates_state/suzuki.rs)."
 
 [[na]]
 upstream_path = "rates/private/suzuki_tables.f90"
@@ -401,13 +393,3 @@ first = 404
 last = 441
 category = "fortran_io"
 reason = "Parses one table of weakreactions.tables from text; the crate loads the bundled binary table (data/rates_tables.bin)."
-
-[[na]]
-upstream_path = "rates/private/suzuki_tables.f90"
-routine = "load_suzuki_rxn"
-parent = "private_load_suzuki_tables"
-first = 442
-last = 528
-category = "fortran_io"
-reason = "Reads one reaction group of Suzuki2016.h5 into a suzuki_rate_table; the crate loads the bundled binary table."
-

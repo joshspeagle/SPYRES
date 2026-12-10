@@ -506,6 +506,22 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-rates/tests/suzuki_tables.rs"
+language = "rust"
+module = "rates"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_suzuki_tables_oracle.tsv (librates.a private_load_suzuki_tables on MESA's data/rates_data/suzuki/Suzuki2016.h5, #1616)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_suzuki_tables_oracle.tsv"
+recipe = "benchmarks/fortran_mesa/rates_oracles/Makefile"
+precision = "exact"
+routines = [
+  "rates/private/suzuki_tables.f90::private_load_suzuki_tables",
+  "rates/private/suzuki_tables.f90::private_load_suzuki_tables::load_suzuki_rxn",
+]
+
+[[tests]]
 path = "crates/spyres-rates/tests/rates_state.rs"
 language = "rust"
 module = "rates"

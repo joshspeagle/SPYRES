@@ -37,7 +37,7 @@ pub mod ecapnuc;
 pub mod ecapture;
 pub mod ecapture_psi;
 pub mod fortran_unformatted;
-mod hdf5_min;
+mod h5;
 pub mod loader;
 pub mod mesa_io;
 pub mod other_screening;

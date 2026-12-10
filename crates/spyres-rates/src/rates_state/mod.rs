@@ -19,6 +19,7 @@ mod initialize;
 mod load_weak;
 mod names;
 mod reaclib;
+mod suzuki;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -32,6 +33,7 @@ use crate::weaklib_setup::WeaklibRateTable;
 
 pub use initialize::RateTableInfo;
 pub use names::REACTION_NAME_ASSIGNMENTS;
+pub use suzuki::SuzukiRateTable;
 
 /// `iso_name_length` (`chem/public/chem_def.f90:63`).
 pub const ISO_NAME_LENGTH: usize = 8;
@@ -217,6 +219,20 @@ pub struct RatesState {
     pub weak_info_list_qneu: Vec<f64>,
     /// `weak_info_list_dict`.
     pub weak_info_list_dict: Option<IntegerDict>,
+    /// `suzuki_lhs_nuclide_id` (`suzuki_tables.f90:31-36`).
+    pub suzuki_lhs_nuclide_id: Vec<i32>,
+    /// `suzuki_rhs_nuclide_id`.
+    pub suzuki_rhs_nuclide_id: Vec<i32>,
+    /// `suzuki_reaclib_id`: allocated and never set upstream (`None`).
+    pub suzuki_reaclib_id: Vec<Option<i32>>,
+    /// `suzuki_lhs_nuclide_name`.
+    pub suzuki_lhs_nuclide_name: Vec<String>,
+    /// `suzuki_rhs_nuclide_name`.
+    pub suzuki_rhs_nuclide_name: Vec<String>,
+    /// `suzuki_reactions_dict`.
+    pub suzuki_reactions_dict: Option<IntegerDict>,
+    /// `suzuki_reactions_tables(i)% t`.
+    pub suzuki_reactions_tables: Vec<SuzukiRateTable>,
 
     /// `do_ecapture` (`.false.`).
     pub do_ecapture: bool,
@@ -287,6 +303,13 @@ impl RatesState {
             weak_info_list_halflife: Vec::new(),
             weak_info_list_qneu: Vec::new(),
             weak_info_list_dict: None,
+            suzuki_lhs_nuclide_id: Vec::new(),
+            suzuki_rhs_nuclide_id: Vec::new(),
+            suzuki_reaclib_id: Vec::new(),
+            suzuki_lhs_nuclide_name: Vec::new(),
+            suzuki_rhs_nuclide_name: Vec::new(),
+            suzuki_reactions_dict: None,
+            suzuki_reactions_tables: Vec::new(),
             do_ecapture: false,
             ecapture_states_file: String::new(),
             ecapture_transitions_file: String::new(),

@@ -564,15 +564,16 @@ module = "rates"
 upstream_lines = 553
 upstream_sha256 = "1a2cad2ad9a8f4028bcfdebdadbd9b649ed5a98dc66ba9956b8d31e99d5c4096"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-rates/src/loader/mod.rs"]
-routine_map_partial = ["private_load_suzuki_tables"]
-notes = "Audited under PR-B (#1198/#1262): 4 full, 1 partial, 4 N/A, 1 unmapped (private_load_suzuki_tables uses bundled binary cache)."
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/rates_state/suzuki.rs"]
+notes = "private_load_suzuki_tables reads Suzuki2016.h5 through spyres-hdf5 into RatesState (rates_state/suzuki.rs), checked against librates.a by the suzuki_tables oracle (#1616); interpolate_suzuki_table still evaluates the catalog SuzukiTable until the strict path moves onto RatesState."
 [files.routine_map]
 "interpolate_suzuki_table" = "crates/spyres-rates/src/weak.rs::try_eval_suzuki_one"
 "interpolate_suzuki_table::do_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
 "interpolate_suzuki_table::find_location" = "crates/spyres-rates/src/weak.rs::find_location+try_bilinear_interp_2d"
 "interpolate_suzuki_table::setup_for_linear_interp" = "crates/spyres-rates/src/weak.rs::try_bilinear_interp_2d"
-"private_load_suzuki_tables" = "crates/spyres-rates/src/loader/mod.rs::RatesCatalog::parse_builtin"
+"new_suzuki_rate_table" = "crates/spyres-rates/src/rates_state/suzuki.rs::SuzukiRateTable::new"
+"private_load_suzuki_tables" = "crates/spyres-rates/src/rates_state/suzuki.rs::RatesState::private_load_suzuki_tables"
+"private_load_suzuki_tables::load_suzuki_rxn" = "crates/spyres-rates/src/rates_state/suzuki.rs::RatesState::private_load_suzuki_tables"
 
 [[files]]
 upstream_path = "rates/private/weak_support.f90"

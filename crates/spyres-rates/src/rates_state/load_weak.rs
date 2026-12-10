@@ -657,7 +657,7 @@ impl RatesState {
     ) -> Result<(), RatesInitError> {
         let fail = |m: String| RatesInitError::new("read_hd5_file", m);
         let filename = fchar(&format!("{dir}/{rate_fname}"), 256);
-        let h5 = crate::hdf5_min::H5File::open(&self.path(&filename))
+        let h5 = crate::h5::H5File::open(&self.path(&filename))
             .map_err(|e| fail(e.to_string()))?;
         let rank1 = |name: &str| -> Result<Vec<f64>, RatesInitError> {
             let (dims, v) = h5.read_f64_dataset(name).map_err(|e| fail(e.to_string()))?;
@@ -692,23 +692,6 @@ impl RatesState {
             .map_err(|e| fail(format!("failed: setup: {e}")))?;
         self.weak_reactions_tables[ir - 1] = Some(WeakRateTableEntry::Weaklib(table));
         Ok(())
-    }
-}
-
-impl RatesState {
-    /// `private_load_suzuki_tables` (`rates/private/suzuki_tables.f90:367-553`).
-    ///
-    /// # Errors
-    /// Always, until the HDF5 reader reads `Suzuki2016.h5` (chunked,
-    /// deflate-compressed datasets).
-    pub fn private_load_suzuki_tables(
-        &mut self,
-        _nuclides: &NuclideCatalog,
-    ) -> Result<(), RatesInitError> {
-        Err(RatesInitError::new(
-            "private_load_suzuki_tables",
-            "not yet implemented: Suzuki2016.h5 needs the full HDF5 reader",
-        ))
     }
 }
 
