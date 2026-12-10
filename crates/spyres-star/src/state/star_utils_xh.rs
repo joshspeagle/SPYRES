@@ -77,13 +77,8 @@ pub fn get_r_and_lnr_from_xh(
     k: usize,
     xh_in: Option<&[f64]>,
 ) -> Result<(f64, f64), StarError> {
-    let ln_r = read_xh(
-        model,
-        model.layout.i_lnr,
-        k,
-        xh_in,
-        "get_r_and_lnR_from_xh",
-    )?;
+    let ln_r =
+        read_xh(model, model.layout.i_lnr, k, xh_in, "get_r_and_lnR_from_xh")?;
     Ok((spyres_math::exp(ln_r), ln_r))
 }
 
@@ -97,8 +92,7 @@ pub fn get_r_from_xh(
     k: usize,
     xh_in: Option<&[f64]>,
 ) -> Result<f64, StarError> {
-    let ln_r =
-        read_xh(model, model.layout.i_lnr, k, xh_in, "get_r_from_xh")?;
+    let ln_r = read_xh(model, model.layout.i_lnr, k, xh_in, "get_r_from_xh")?;
     Ok(spyres_math::exp(ln_r))
 }
 
@@ -155,13 +149,8 @@ pub fn get_t_and_lnt_from_xh(
     k: usize,
     xh_in: Option<&[f64]>,
 ) -> Result<(f64, f64), StarError> {
-    let ln_t = read_xh(
-        model,
-        model.layout.i_lnt,
-        k,
-        xh_in,
-        "get_T_and_lnT_from_xh",
-    )?;
+    let ln_t =
+        read_xh(model, model.layout.i_lnt, k, xh_in, "get_T_and_lnT_from_xh")?;
     Ok((spyres_math::exp(ln_t), ln_t))
 }
 

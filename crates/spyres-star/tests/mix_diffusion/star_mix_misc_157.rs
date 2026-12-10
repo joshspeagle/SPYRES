@@ -682,12 +682,16 @@ fn test_cell_energy_pe_ke_rot_total_and_dke_dt_dpe_dt_oracles() {
     assert!(rel_err(rates.dpe_dt, (pe0_new - pe0_start) / dt) < 1.0e-12);
     assert!(rel_err(rates.dke_dt, (ke0_new - ke0_start) / dt) < 1.0e-14);
     assert!(
-        rel_err(rates.d_dpedt_dlnr00, (0.5 * STANDARD_CGRAV * 3.0e33 / 4.0e10) / dt)
-            < 1.0e-14
+        rel_err(
+            rates.d_dpedt_dlnr00,
+            (0.5 * STANDARD_CGRAV * 3.0e33 / 4.0e10) / dt
+        ) < 1.0e-14
     );
     assert!(
-        rel_err(rates.d_dpedt_dlnrp1, (0.5 * STANDARD_CGRAV * 2.0e33 / 2.5e10) / dt)
-            < 1.0e-14
+        rel_err(
+            rates.d_dpedt_dlnrp1,
+            (0.5 * STANDARD_CGRAV * 2.0e33 / 2.5e10) / dt
+        ) < 1.0e-14
     );
     assert!(rel_err(rates.d_dkedt_dv00, 0.5 * 3.0e5 / dt) < 1.0e-15);
     assert!(rel_err(rates.d_dkedt_dvp1, 0.5 * 2.0e5 / dt) < 1.0e-15);

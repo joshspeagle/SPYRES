@@ -12,7 +12,6 @@ use spyres_binary::inlist::inventory::{
 };
 use spyres_binary::physics::mdot_implicit::ImplicitMdotSolver;
 use spyres_binary::physics::roche_deformation::RocheDeformationTables;
-use spyres_binary::step::e2e::run_binary_test_suite_case;
 use spyres_binary::system::rlof::eval_scheme_explicit_mdot;
 use spyres_schema::upstream_section_keys;
 use spyres_star::{
@@ -115,30 +114,26 @@ fn test_binary_unsupported_unknown_and_headless_pgbinary_validation() {
 }
 
 #[test]
-fn test_binary_missing_inlist2_and_missing_roche_tables_fail_loudly() {
+fn test_binary_missing_inlist2_uses_star_defaults_and_missing_roche_tables_fail_loudly(
+) {
+    // A missing star inlist leaves that star's namelists at their defaults:
+    // the `&controls` and `&star_job` readers return before storing and
+    // their callers reset `ierr` (`star/private/ctrls_io.f90:628-638,
+    // 672-676`, `star/private/star_job_ctrls_io.f90:545-546, 570-574`), and
+    // `&eos`/`&kap` use defaults at level 1
+    // (`eos/private/eos_ctrls_io.f90:305-308`) (#941).
     let tmp = TempBinGuard::new("missing");
     let case_dir = tmp.root.join("missing_inlist2");
     fs::create_dir_all(&case_dir).expect("mkdir");
-    fs::write(
-        case_dir.join("inlist"),
-        "&binary_job\n  evolve_both_stars = .true.\n  inlist_names(1) = 'inlist1'\n  inlist_names(2) = 'missing_inlist2'\n/\n&binary_controls\n  m1 = 10.0d0\n  m2 = 8.0d0\n/\n",
-    )
-    .expect("write inlist");
-    fs::write(
-        case_dir.join("inlist1"),
-        "&star_job\n/\n&kap\n  zbase = 0.02d0\n/\n&controls\n  initial_mass = 10.0d0\n  max_model_number = 1\n/\n",
-    )
-    .expect("write inlist1");
-
-    let err = run_binary_test_suite_case(&case_dir, Some(1))
-        .expect_err("missing inlist2 with evolve_both_stars=true must fail");
-    assert!(
-        err.to_string().contains("missing_inlist2")
-            || matches!(
-                err,
-                StarError::IoError(_) | StarError::InvalidInput(_)
-            ),
-        "unexpected missing inlist2 error: {err}"
+    let star2 =
+        spyres_star::inlist::parser::InlistBundle::from_file_in_case_dir(
+            &case_dir,
+            "missing_inlist2",
+        )
+        .expect("a missing star inlist runs on defaults");
+    assert_eq!(
+        star2.controls.initial_mass.to_bits(),
+        StarControls::default().initial_mass.to_bits()
     );
 
     assert!(RocheDeformationTables::from_dir(Path::new(

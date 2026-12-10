@@ -215,11 +215,11 @@ impl StarModel {
             )));
         }
         if self.controls.use_mass_corrections {
-            self.m_grav[nz - 1] =
-                self.m_center + self.dm[nz - 1] * self.aux.mass_correction[nz - 1];
+            self.m_grav[nz - 1] = self.m_center
+                + self.dm[nz - 1] * self.aux.mass_correction[nz - 1];
             for k in (0..nz - 1).rev() {
-                self.m_grav[k] =
-                    self.m_grav[k + 1] + self.dm[k] * self.aux.mass_correction[k];
+                self.m_grav[k] = self.m_grav[k + 1]
+                    + self.dm[k] * self.aux.mass_correction[k];
             }
         } else {
             self.m_grav[..nz].copy_from_slice(&self.m[..nz]);

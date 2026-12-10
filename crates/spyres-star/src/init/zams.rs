@@ -479,7 +479,16 @@ pub fn interp_q(
     let mut val = [0.0_f64];
     for &qval in &q2 {
         crate::state::star_utils_misc::interp_q(
-            nz1, 1, 0, qval, v1, &[], &q1, dq1, &mut val, &mut [],
+            nz1,
+            1,
+            0,
+            qval,
+            v1,
+            &[],
+            &q1,
+            dq1,
+            &mut val,
+            &mut [],
         )?;
         out.push(val[0]);
     }

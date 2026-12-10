@@ -318,7 +318,10 @@ pub fn cell_specific_pe(model: &StarModel, k: usize) -> f64 {
 /// # Panics
 /// As [`cell_specific_pe_qp`].
 #[must_use]
-pub fn cell_specific_pe_partials(model: &StarModel, k: usize) -> (f64, f64, f64) {
+pub fn cell_specific_pe_partials(
+    model: &StarModel,
+    k: usize,
+) -> (f64, f64, f64) {
     let out = cell_specific_pe_qp(model, k);
     (out.pe.to_f64(), out.d_dlnr00, out.d_dlnrp1)
 }
@@ -334,7 +337,10 @@ pub fn cell_specific_ke(model: &StarModel, k: usize) -> f64 {
 /// `cell_specific_KE(s,k,d_dv00,d_dvp1)`
 /// (`star/private/star_utils.f90:2176-2181`): `(KE, d_dv00, d_dvp1)`.
 #[must_use]
-pub fn cell_specific_ke_partials(model: &StarModel, k: usize) -> (f64, f64, f64) {
+pub fn cell_specific_ke_partials(
+    model: &StarModel,
+    k: usize,
+) -> (f64, f64, f64) {
     let out = cell_specific_ke_qp(model, k);
     (out.ke.to_f64(), out.d_dv00, out.d_dvp1)
 }

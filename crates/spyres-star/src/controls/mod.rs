@@ -285,6 +285,11 @@ pub struct StarControls {
     /// at `star/private/init.f90:531`).
     #[serde(default)]
     pub w_div_wc_flag: bool,
+    /// `s% j_rot_flag`: specific angular momentum `j_rot` is a solver
+    /// variable (set by `set_j_rot_flag`, `star/private/set_flags.f90:648-715`,
+    /// and saved in photos, `star/private/photo_out.f90:57`).
+    #[serde(default)]
+    pub j_rot_flag: bool,
     /// Whether rotational chemical mixing and, by default, `am_nu_rot` use
     /// the smoothed and mixed `D_omega` (`s% D_omega_flag`; set from
     /// `&star_job` `change_D_omega_flag`, `star/private/set_flags.f90:718-730`).

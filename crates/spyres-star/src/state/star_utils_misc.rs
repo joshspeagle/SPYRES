@@ -168,7 +168,8 @@ pub fn eval_kh_timescale(g: f64, m: f64, r: f64, l: f64) -> f64 {
 /// `s% net_iso(i)` for nuclide `name`: its 0-based species index, `None` when
 /// it is not in the net.
 fn net_iso_by_name(model: &StarModel, name: &str) -> Option<usize> {
-    let cid = spyres_chem::NuclideCatalog::builtin_ref().get_nuclide_index(name)?;
+    let cid =
+        spyres_chem::NuclideCatalog::builtin_ref().get_nuclide_index(name)?;
     model.net_iso.get(cid).copied().flatten()
 }
 

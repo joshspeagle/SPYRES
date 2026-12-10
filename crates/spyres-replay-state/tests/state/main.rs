@@ -883,8 +883,8 @@ fn auto_diff_lanes_round_trip_through_the_mesa_layout() {
     let back = access::ad_to_mesa(&access::ad_from_mesa(&x));
     assert_eq!(access::ad_bits(&back), access::ad_bits(&x));
     let mut lost = x;
-    lost.d1[25] = 1.0; // i_jrot_00, no StarAdOrder1 slot
-    assert_eq!(access::lost_lane(&lost), Some(26));
+    lost.d1[27] = 1.0; // i_xtra1_m1, no StarAdOrder1 slot
+    assert_eq!(access::lost_lane(&lost), Some(28));
 }
 
 /// The committed scorecard (`benchmarks/fortran_mesa/replay/

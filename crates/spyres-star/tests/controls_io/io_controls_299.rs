@@ -74,8 +74,14 @@ fn test_photo_restart_filename_matches_upstream_star_utils() {
     assert_eq!(photo_restart_filename(2000, 3).expect("defined"), "2000");
 
     assert_eq!(photo_restart_filename(42, 5).expect("defined"), "x00042");
-    assert_eq!(photo_restart_filename(100_000, 5).expect("defined"), "100000");
-    assert_eq!(photo_restart_filename(100_007, 5).expect("defined"), "x00007");
+    assert_eq!(
+        photo_restart_filename(100_000, 5).expect("defined"),
+        "100000"
+    );
+    assert_eq!(
+        photo_restart_filename(100_007, 5).expect("defined"),
+        "x00007"
+    );
 
     assert_eq!(photo_restart_filename(42, 8).expect("defined"), "x00000042");
     assert_eq!(photo_restart_filename(7, 1).expect("defined"), "x7");

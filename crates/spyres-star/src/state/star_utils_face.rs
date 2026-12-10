@@ -15,9 +15,11 @@ use spyres_const::{CLIGHT, CRAD, LN10, PI};
 use spyres_eos::{I_CHI_RHO, I_CHI_T, I_CP, I_GAMMA1, I_GRAD_AD};
 
 use crate::controls::StarError;
-use crate::hydro::momentum::{wrap_d_00, wrap_d_m1, wrap_peos_00, wrap_peos_m1};
+use crate::hydro::momentum::{
+    wrap_d_00, wrap_d_m1, wrap_peos_00, wrap_peos_m1,
+};
 use crate::state::model::StarModel;
-use crate::state::star_ad::{StarAdExt, StarAdOrder1, I_L_00, I_LNR_00};
+use crate::state::star_ad::{StarAdExt, StarAdOrder1, I_LNR_00, I_L_00};
 
 /// `get_face_weights` (`star/private/star_utils.f90:4063-4071`):
 /// `alfa = dq(k-1)/(dq(k-1) + dq(k))`, `beta = 1 - alfa`, so that
@@ -238,7 +240,9 @@ pub fn get_peos_face_val(model: &StarModel, k: usize) -> f64 {
 /// energy on face `k`.
 #[must_use]
 pub fn get_e_face(model: &StarModel, k: usize) -> StarAdOrder1 {
-    face_of(model, k, wrap_e(model, k, false), || wrap_e(model, k - 1, true))
+    face_of(model, k, wrap_e(model, k, false), || {
+        wrap_e(model, k - 1, true)
+    })
 }
 
 /// `get_Cp_face` (`star/private/star_utils.f90:3885-3896`).

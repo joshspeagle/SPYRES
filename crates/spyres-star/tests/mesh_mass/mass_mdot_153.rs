@@ -643,6 +643,15 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     //    `Lrad/Ledd` -> `gamma_factor > 1`), and optical depth edge cases.
     let mut rot = zams_model(2.0);
     rot.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..rot.nz {
+        rot.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            rot.r[k],
+            rot.aux.w_div_wc[k],
+        )
+        .3;
+    }
     for k in 0..rot.nz {
         rot.omega[k] = 0.78 * eval_upstream_omega_crit(&rot, k);
     }

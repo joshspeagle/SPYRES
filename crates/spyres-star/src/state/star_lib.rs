@@ -94,8 +94,12 @@ pub fn star_set_m_and_dm(model: &mut StarModel) {
 pub fn star_set_dm_bar(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
     let mut dm_bar = std::mem::take(&mut model.dm_bar);
-    let res =
-        crate::state::star_utils_mesh::set_dm_bar(model, nz, &model.dm, &mut dm_bar);
+    let res = crate::state::star_utils_mesh::set_dm_bar(
+        model,
+        nz,
+        &model.dm,
+        &mut dm_bar,
+    );
     model.dm_bar = dm_bar;
     res
 }
@@ -415,7 +419,10 @@ fn whole_star(model: &StarModel) -> (usize, usize) {
 /// # Errors
 /// Returns [`StarError::InvalidInput`] for a chem id outside `net_iso`
 /// (a read past the array upstream, `#169`).
-fn net_iso_of(model: &StarModel, iso: usize) -> Result<Option<usize>, StarError> {
+fn net_iso_of(
+    model: &StarModel,
+    iso: usize,
+) -> Result<Option<usize>, StarError> {
     model.net_iso.get(iso).copied().ok_or_else(|| {
         StarError::InvalidInput(format!(
             "net_iso({iso}) is outside net_iso (len {}); upstream reads \

@@ -352,6 +352,11 @@ fn populate_snapshot_cell_thermo(
     m.j_rot[k] = f("j_rot");
     m.aux.i_rot[k] = f("i_rot");
     m.aux.w_div_wc[k] = f("w_div_wc");
+    // `r_equatorial` and `r_polar` as `set_rotation_info` left them in the
+    // driver (`star/private/hydro_rotation.f90:556-572`); `omega_crit`
+    // reads the stored value (#1616).
+    m.aux.r_equatorial[k] = f("r_eq");
+    m.aux.r_polar[k] = f("r_pol");
     m.aux.fp_rot[k] = f("fp_rot");
     m.aux.ft_rot[k] = f("ft_rot");
     m.csound[k] = f("csound");

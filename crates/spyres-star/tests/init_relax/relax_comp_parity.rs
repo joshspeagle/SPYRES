@@ -311,7 +311,10 @@ fn test_eval_current_y_z_and_abundance_order_and_errors() {
     );
     assert!(eval_current_abundance(&model, Some(5), 0, 1).is_err());
     // An empty range gives `0/0`, as upstream's loop over no cells.
-    assert!(eval_current_y_and_z(&model, 1, 0).expect("empty").0.is_nan());
+    assert!(eval_current_y_and_z(&model, 1, 0)
+        .expect("empty")
+        .0
+        .is_nan());
     assert!(eval_current_y_and_z(&model, 0, 2).is_err());
 }
 

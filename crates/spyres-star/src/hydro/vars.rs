@@ -1628,42 +1628,12 @@ pub fn set_hydro_vars_keep_rotation_info(
     run_update_vars_post_hooks(model)
 }
 
-/// Refills the start values that `set_basic_vars` sets after
-/// `reset_starting_vectors` (`star/private/star_utils.f90:1563-1580`,
-/// `star/private/hydro_vars.f90:719-741`): `lnd_start` (and so `rho_start`),
-/// `lnT_start`, `r_start`, and `v_start`, `u_start`, `alpha_RTI_start` when
-/// those variables are in use, plus resetting `csound_start = -1e99` to be
-/// latched on the subsequent EOS evaluation (`star/private/micro.f90:84-88`).
+/// `reset_starting_vectors` of `set_vars` (`star/private/hydro_vars.f90:80`).
+/// The start-value latch is `set_basic_vars`'
+/// (`star/private/hydro_vars.f90:719-745`), applied there or, on a
+/// microphysics cache hit, where the cache restores its results.
 fn fill_reset_starting_vectors(model: &mut StarModel) {
-    // `s% dPdr_dRhodr_info(k) = -1d99` (`star/private/star_utils.f90:1578`).
-    crate::hydro::rti::reset_dpdr_drhodr_info(model);
-    model.lnd_start.clone_from(&model.lnd);
-    // `s% rho_start(k) = s% rho(k)` with `lnd_start` and
-    // `s% r_start(k) = s% r(k)` (`star/private/hydro_vars.f90:722, 744`).
-    model.aux.rho_start.clone_from(&model.rho);
-    model.ln_t_start.clone_from(&model.ln_t);
-    model.ln_r_start.clone_from(&model.ln_r);
-    model.aux.r_start.clone_from(&model.r);
-    // `s% rmid_start(k) = -1d99` (`star/private/star_utils.f90:1570`).
-    if model.aux.rmid_start.len() == model.nz {
-        model.aux.rmid_start.fill(-1.0e99);
-    } else {
-        model.aux.rmid_start.resize(model.nz, -1.0e99);
-    }
-    if model.aux.csound_start.len() == model.nz {
-        model.aux.csound_start.fill(-1.0e99);
-    } else {
-        model.aux.csound_start.resize(model.nz, -1.0e99);
-    }
-    if model.controls.v_flag {
-        model.v_start.clone_from(&model.v);
-    }
-    if model.controls.u_flag {
-        model.u_start.clone_from(&model.u);
-    }
-    if model.controls.rti_flag {
-        model.aux.alpha_rti_start.clone_from(&model.aux.alpha_rti);
-    }
+    crate::state::star_utils_start::reset_starting_vectors(model);
 }
 
 /// Sets `model.scale_height[0..nz]` (`set_scale_height` in

@@ -344,6 +344,9 @@ fn test_center_omega_div_omega_crit_matches_upstream_mul_div_order() {
     model.t = vec![1.0e5; 3];
     model.dm_bar = vec![1.0; 3];
     model.aux.w_div_wc = vec![0.0; 3];
+    // `set_rotation_info` stores `r_equatorial = r` at `w_div_wc = 0`
+    // (`star/private/hydro_rotation.f90:556-562`), which `omega_crit` reads.
+    model.aux.r_equatorial = vec![1.0; 3];
     model.omega = vec![1.0, 2.0, 3.0];
 
     let got = eval_center_omega_div_omega_crit(&model)

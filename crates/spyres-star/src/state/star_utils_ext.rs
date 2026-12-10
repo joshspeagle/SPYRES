@@ -1242,11 +1242,11 @@ mod tests {
 
         let y_small = StarAdOrder1 {
             val: 1.0e-25,
-            d1: [0.0; 24],
+            d1: [0.0; crate::state::star_ad::NUM_STAR_AD_VARS],
         };
         let num = StarAdOrder1 {
             val: 2.0,
-            d1: [0.0; 24],
+            d1: [0.0; crate::state::star_ad::NUM_STAR_AD_VARS],
         };
         assert_eq!(safe_div(num, y_small, None).val, 0.0);
 

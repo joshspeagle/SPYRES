@@ -355,18 +355,16 @@ pub fn get_lrad_div_ledd(model: &StarModel, k: usize) -> f64 {
 /// `gamma_factor = 1 - min(Lrad_div_Ledd, 0.9999)` and, with rotation, the
 /// volume-centred equatorial radius of the cell.
 ///
-/// The equatorial radii come from [`equatorial_and_polar_r_cm`], which
-/// re-evaluates `eval_fp_ft`'s `r_equatorial` from the current `r` and
-/// `w_div_wc` instead of reading the values `set_rotation_info` stored
-/// (`star/private/hydro_rotation.f90:556-570`).
+/// The equatorial radii are the `r_equatorial` values `set_rotation_info`
+/// stored (`star/private/hydro_rotation.f90:556-572`).
 #[must_use]
 pub fn eval_upstream_omega_crit(model: &StarModel, k: usize) -> f64 {
     let nz = model.nz;
     let rmid = if model.controls.rotation_flag {
-        let r_eq0 = equatorial_and_polar_r_cm(model, k).0;
+        let r_eq0 = model.aux.r_equatorial[k];
         let r003 = r_eq0 * r_eq0 * r_eq0;
         let rp13 = if k + 1 < nz {
-            let r_eq1 = equatorial_and_polar_r_cm(model, k + 1).0;
+            let r_eq1 = model.aux.r_equatorial[k + 1];
             r_eq1 * r_eq1 * r_eq1
         } else {
             model.r_center * model.r_center * model.r_center

@@ -2577,6 +2577,8 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.phase_sep_mixing_mass = POISON;
     m.aux.pvsc_start.fill(POISON);
     m.aux.qq.fill(POISON);
+    m.aux.r_equatorial.fill(POISON);
+    m.aux.r_polar.fill(POISON);
     m.aux.r_start.fill(POISON);
     m.aux.rho_start.fill(POISON);
     m.aux.rmid_start.fill(POISON);
@@ -2759,6 +2761,7 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.step_hist.work_inward_at_center = POISON;
     m.aux.step_hist.work_outward_at_surface = POISON;
     m.aux.total_energy = POISON;
+    m.aux.t_start.fill(POISON);
     m.aux.typical_charge.fill(POISON);
     for x in &mut m.aux.u_face_ad {
         x.val = POISON;
@@ -4219,6 +4222,8 @@ pub fn visit_reals(
     );
     f("aux.pvsc_start", &m.aux.pvsc_start);
     f("aux.qq", &m.aux.qq);
+    f("aux.r_equatorial", &m.aux.r_equatorial);
+    f("aux.r_polar", &m.aux.r_polar);
     f("aux.r_start", &m.aux.r_start);
     f("aux.rho_start", &m.aux.rho_start);
     f("aux.rmid_start", &m.aux.rmid_start);
@@ -4632,6 +4637,7 @@ pub fn visit_reals(
         "aux.total_energy",
         std::slice::from_ref(&m.aux.total_energy),
     );
+    f("aux.t_start", &m.aux.t_start);
     f("aux.typical_charge", &m.aux.typical_charge);
     for (i, x) in m.aux.u_face_ad.iter().enumerate() {
         f_ad("aux.u_face_ad", i, x.val, &x.d1);
@@ -9063,6 +9069,8 @@ pub fn visit_reals_mut(
     );
     f("aux.pvsc_start", &mut m.aux.pvsc_start[..]);
     f("aux.qq", &mut m.aux.qq[..]);
+    f("aux.r_equatorial", &mut m.aux.r_equatorial[..]);
+    f("aux.r_polar", &mut m.aux.r_polar[..]);
     f("aux.r_start", &mut m.aux.r_start[..]);
     f("aux.rho_start", &mut m.aux.rho_start[..]);
     f("aux.rmid_start", &mut m.aux.rmid_start[..]);
@@ -9535,6 +9543,7 @@ pub fn visit_reals_mut(
         "aux.total_energy",
         std::slice::from_mut(&mut m.aux.total_energy),
     );
+    f("aux.t_start", &mut m.aux.t_start[..]);
     f("aux.typical_charge", &mut m.aux.typical_charge[..]);
     for x in &mut m.aux.u_face_ad {
         f_ad("aux.u_face_ad", x);

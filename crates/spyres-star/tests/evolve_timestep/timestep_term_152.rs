@@ -454,6 +454,15 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
     ));
 
     m_cas.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..m_cas.nz {
+        m_cas.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            m_cas.r[k],
+            m_cas.aux.w_div_wc[k],
+        )
+        .3;
+    }
     m_cas.controls.ts_stop.omega_div_omega_crit_limit = 0.5;
     let wc0 = spyres_star::eval_upstream_omega_crit(&m_cas, 0);
     m_cas.omega[0] = wc0;

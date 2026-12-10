@@ -47,7 +47,13 @@ fn model3() -> StarModel {
     m.t = vec![1.0e4, 2.0e5, 3.0e6];
     m.peos = vec![1.0e10, 2.0e13, 3.0e16];
     m.ln_peos_ad = (0..3)
-        .map(|k| StarAdOrder1::from_dlnd_dlnt_00(spyres_math::log(m.peos[k]), 1.1, 0.9))
+        .map(|k| {
+            StarAdOrder1::from_dlnd_dlnt_00(
+                spyres_math::log(m.peos[k]),
+                1.1,
+                0.9,
+            )
+        })
         .collect();
     m.r = vec![7.0e10, 5.0e10, 2.0e10];
     m.m_grav = vec![2.0e33, 1.8e33, 1.0e33];
@@ -110,7 +116,8 @@ fn face_weights_stop_at_the_surface_and_interpolate_by_mass_inside() {
     let mut v_face = vec![0.0; 3];
     get_face_values(&m, &m.rho, &mut v_face).expect("sized");
     assert_eq!(v_face[0], m.rho[0]);
-    let expect = (m.rho[1] * m.dq[0] + m.rho[0] * m.dq[1]) / (m.dq[0] + m.dq[1]);
+    let expect =
+        (m.rho[1] * m.dq[0] + m.rho[0] * m.dq[1]) / (m.dq[0] + m.dq[1]);
     assert_eq!(v_face[1].to_bits(), expect.to_bits());
     assert_eq!(
         get_rho_face_val(&m, 2).to_bits(),
@@ -135,7 +142,10 @@ fn ad_face_values_carry_cell_and_neighbour_partials() {
     assert_eq!(rho0.d1[I_LND_00], m.rho[0]);
     let (alfa, beta) = get_face_weights(&m, 1).expect("interior face");
     let rho1 = get_rho_face(&m, 1);
-    assert_eq!(rho1.val.to_bits(), (alfa * m.rho[1] + beta * m.rho[0]).to_bits());
+    assert_eq!(
+        rho1.val.to_bits(),
+        (alfa * m.rho[1] + beta * m.rho[0]).to_bits()
+    );
     assert_eq!(rho1.d1[I_LND_00].to_bits(), (alfa * m.rho[1]).to_bits());
     assert_eq!(rho1.d1[I_LND_M1].to_bits(), (beta * m.rho[0]).to_bits());
     let t1 = get_t_face(&m, 1);
@@ -163,11 +173,12 @@ fn gradr_face_time_centers_l_only_with_its_control() {
     let tc = get_gradr_face(&m, 1);
     let p = crate::state::star_utils_face::get_peos_face(&m, 1);
     let kap = crate::state::star_utils_face::get_kap_face(&m, 1);
-    let l = 0.5 * StarAdOrder1::variable(m.lum[1], crate::state::star_ad::I_L_00)
+    let l = 0.5
+        * StarAdOrder1::variable(m.lum[1], crate::state::star_ad::I_L_00)
         + (1.0 - 0.5) * m.lum_start[1];
     let pr = get_prad_face(&m, 1);
-    let expect = p * kap * l
-        / (16.0 * PI * CLIGHT * m.m_grav[1] * m.cgrav[1] * pr);
+    let expect =
+        p * kap * l / (16.0 * PI * CLIGHT * m.m_grav[1] * m.cgrav[1] * pr);
     assert_eq!(tc.val.to_bits(), expect.val.to_bits());
     assert_ne!(tc.val.to_bits(), plain.val.to_bits());
 }
@@ -197,9 +208,8 @@ fn scale_height_rsp_form_with_alt_flag_keeps_the_rsp_value_or_errors() {
     // NaN and the RSP form is kept (#1491).
     let (alfa, beta) = get_face_weights(&m, 1).expect("interior face");
     let grav = m.cgrav[1] * m.m_grav[1] / (m.r[1] * m.r[1]);
-    let expect = (alfa * (m.peos[1] / m.rho[1])
-        + beta * (m.peos[0] / m.rho[0]))
-        / grav;
+    let expect =
+        (alfa * (m.peos[1] / m.rho[1]) + beta * (m.peos[0] / m.rho[0])) / grav;
     assert_eq!(get_scale_height_face_val(&m, 1).to_bits(), expect.to_bits());
     // The `auto_diff` locals are not initialised: explicit error (#169).
     assert!(get_scale_height_face(&m, 1).is_err());
@@ -215,7 +225,9 @@ fn composition_wrappers_follow_the_star_lib_cell_ranges() {
     let mut m = model3();
     let y_all = get_current_y(&m).expect("h1 and he4 present");
     let total = 2.0e32 + 3.0e32 + 5.0e32;
-    let he = 2.0e32 * 0.28 + 2.0e32 * 1.0e-5 + 3.0e32 * 0.38
+    let he = 2.0e32 * 0.28
+        + 2.0e32 * 1.0e-5
+        + 3.0e32 * 0.38
         + 3.0e32 * 1.0e-5
         + 5.0e32 * 0.88
         + 5.0e32 * 0.0;
@@ -262,7 +274,10 @@ fn lpp_reconstruction_branches() {
     use crate::state::star_utils_misc::get1_lpp;
     let d = (1.0, 1.0, 1.0);
     // Local extremum: no slope.
-    assert_eq!(get1_lpp(2, 3, d, (1.0, 2.0, 1.0), true, true), (2.0, 0.0, 0.0));
+    assert_eq!(
+        get1_lpp(2, 3, d, (1.0, 2.0, 1.0), true, true),
+        (2.0, 0.0, 0.0)
+    );
     // Boundary cells use one-sided slopes.
     assert_eq!(get1_lpp(1, 3, d, (0.0, 3.0, 1.0), false, false).1, 2.0);
     assert_eq!(get1_lpp(3, 3, d, (3.0, 1.0, 0.0), false, false).1, 2.0);
@@ -286,5 +301,8 @@ fn xyz_clips_and_csound_flags_negative_squares() {
     assert_eq!(z.to_bits(), (1.0 - (x + y)).to_bits());
     m.gamma1[1] = -1.0;
     assert_eq!(crate::state::star_utils_misc::eval_csound(&m, 1), (0.0, -1));
-    assert_eq!(crate::state::star_utils_misc::eval_kh_timescale(1.0, 2.0, 1.0, 0.0), 0.0);
+    assert_eq!(
+        crate::state::star_utils_misc::eval_kh_timescale(1.0, 2.0, 1.0, 0.0),
+        0.0
+    );
 }

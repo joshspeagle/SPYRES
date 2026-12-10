@@ -270,6 +270,12 @@ pub struct HydroAuxState {
     /// (`star/private/struct_burn_mix.f90:329`). Length `nz`.
     #[serde(default)]
     pub m_grav_start: Vec<f64>,
+    /// Start-of-step temperature $T_{\mathrm{start},k}$ in K (`T_start`),
+    /// reset to `-1d99` by `reset_starting_vectors`
+    /// (`star/private/star_utils.f90:1568`) and latched with `lnT_start` by
+    /// `set_basic_vars` (`star/private/hydro_vars.f90:723-726`). Length `nz`.
+    #[serde(default)]
+    pub t_start: Vec<f64>,
     /// Face velocity of the work term `vc` in cm s^-1, set by `set_rv_info`
     /// (`star/private/star_utils.f90:2972-2985`). Length `nz`.
     #[serde(default)]
@@ -401,6 +407,16 @@ pub struct HydroAuxState {
     /// zero without `w_div_wc_flag`.
     #[serde(default)]
     pub d_ft_rot_dw_div_wc: Vec<f64>,
+    /// Polar radius of the Roche-deformed shell at face `k` in cm
+    /// (`r_polar`, set by `set_rotation_info`,
+    /// `star/private/hydro_rotation.f90:556-572`). Length `nz`.
+    #[serde(default)]
+    pub r_polar: Vec<f64>,
+    /// Equatorial radius of the Roche-deformed shell at face `k` in cm
+    /// (`r_equatorial`, set by `set_rotation_info`,
+    /// `star/private/hydro_rotation.f90:556-572`). Length `nz`.
+    #[serde(default)]
+    pub r_equatorial: Vec<f64>,
     /// Face specific moment of inertia $i_{\mathrm{rot},k}$ in $\mathrm{cm^2}$ (`i_rot`).
     pub i_rot: Vec<f64>,
     /// Logarithmic radius derivative $\partial i_{\mathrm{rot},k} / \partial \ln r_k$ (`d_i_rot_dlnR`).
@@ -713,6 +729,7 @@ impl HydroAuxState {
             dxh_alpha_rti: vec![0.0; nz],
             rho_start: vec![-1.0e99; nz],
             m_grav_start: vec![0.0; nz],
+            t_start: vec![-1.0e99; nz],
             vc: vec![0.0; nz],
             r_start: vec![-1.0e99; nz],
             rmid_start: vec![-1.0e99; nz],
@@ -754,6 +771,8 @@ impl HydroAuxState {
             d_ft_rot_dlnr: vec![0.0; nz],
             d_fp_rot_dw_div_wc: vec![0.0; nz],
             d_ft_rot_dw_div_wc: vec![0.0; nz],
+            r_polar: vec![0.0; nz],
+            r_equatorial: vec![0.0; nz],
             i_rot: vec![0.0; nz],
             d_i_rot_dlnr: vec![0.0; nz],
             tidal_deformation: None,
@@ -895,6 +914,8 @@ impl HydroAuxState {
             &mut self.d_ft_rot_dlnr,
             &mut self.d_fp_rot_dw_div_wc,
             &mut self.d_ft_rot_dw_div_wc,
+            &mut self.r_polar,
+            &mut self.r_equatorial,
             &mut self.i_rot,
             &mut self.d_i_rot_dlnr,
             &mut self.am_nu_non_rot,
@@ -925,6 +946,7 @@ impl HydroAuxState {
         self.rho_start.resize(nz, -1.0e99);
         self.r_start.resize(nz, -1.0e99);
         self.m_grav_start.resize(nz, 0.0);
+        self.t_start.resize(nz, -1.0e99);
         self.vc.resize(nz, 0.0);
         self.rmid_start.resize(nz, -1.0e99);
         self.pvsc_start.resize(nz, PVSC_START_UNSET);
