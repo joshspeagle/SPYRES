@@ -733,7 +733,7 @@ fn parse_ofiles_block(
     cursor: &mut usize,
     kind: &'static str,
 ) -> Result<Vec<AdiFileUnit>, AdiplsError> {
-    // `10 read(istdin,*,end=30) idsin, filein` (`gensr/ofiles.c.f:61`): a
+    // `10 read(istdin,*,end=30) idsin, filein` (`adipls/adipack.c/gensr/ofiles.c.f:61`): a
     // list-directed read takes values across records and ignores the rest
     // of the record where it completes; end of input ends the list
     // (`end=30`), and a null value leaves the variable as the previous read
@@ -768,7 +768,7 @@ fn parse_ofiles_block(
             line: ln0,
             message: String::from(
                 "null unit number on the first ofiles read leaves idsin \
-                 unset (gensr/ofiles.c.f:61), which is undefined (#169)",
+                 unset (adipls/adipack.c/gensr/ofiles.c.f:61), which is undefined (#169)",
             ),
         })?;
         if unit < 0 {
@@ -779,7 +779,7 @@ fn parse_ofiles_block(
             line: ln1,
             message: String::from(
                 "null file name on the first ofiles read leaves filein \
-                 unset (gensr/ofiles.c.f:61), which is undefined (#169)",
+                 unset (adipls/adipack.c/gensr/ofiles.c.f:61), which is undefined (#169)",
             ),
         })?;
         // `if(filein.eq.'0') filein='/dev/null'` (`ofiles.c.f:66-68`).

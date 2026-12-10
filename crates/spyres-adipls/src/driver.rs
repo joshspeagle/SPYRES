@@ -221,7 +221,7 @@ impl AdiplsFiles {
     }
 }
 
-/// `istdpr_def` of `common/cstdio_def/` (`gensr/blstio.f:21-24`).
+/// `istdpr_def` of `common/cstdio_def/` (`adipls/adipack.c/gensr/blstio.f:21-22`).
 const ISTDPR_DEF: i32 = 6;
 
 /// A formatted record for unit `unit`.

@@ -550,7 +550,7 @@ impl AdiplsIo {
                 routine: "openf",
                 message: format!(
                     "unit {id} not in common/cofile/; upstream stops \
-                     (gensr/ofiles.c.f:297, 388)"
+                     (adipls/adipack.c/gensr/ofiles.c.f:297, 388)"
                 ),
             });
         };
@@ -613,7 +613,7 @@ impl AdiplsIo {
                 routine: "openfc",
                 message: format!(
                     "unit {id} not in common/cofile/; upstream stops \
-                     'Error in openfc' (gensr/ofiles.c.f:414, 432)"
+                     'Error in openfc' (adipls/adipack.c/gensr/ofiles.c.f:414, 432)"
                 ),
             });
         };
@@ -669,7 +669,7 @@ impl AdiplsIo {
             return Err(AdiplsError::InvalidModel {
                 message: format!(
                     "close_file({idsst}) sets iopen(-1) for a unit not in \
-                     common/cofile/ (gensr/ofiles.c.f:502-503), outside the \
+                     common/cofile/ (adipls/adipack.c/gensr/ofiles.c.f:502-503), outside the \
                      array, which is undefined (#169)"
                 ),
             });

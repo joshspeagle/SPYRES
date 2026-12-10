@@ -12,7 +12,7 @@
 //!
 //! - [`look_for_brackets`] is `do_look_for_brackets` as upstream writes it:
 //!   no bounds and no finiteness tests, with the default-integer `2**i` of
-//!   the reference object (see [`gfortran_pow2_i32`], #669).
+//!   the reference object (see `gfortran_pow2_i32`, #669).
 //! - [`safe_root_with_brackets`] delegates to
 //!   [`crate::brent::eval_brent_safe_zero`], which has no iteration cap
 //!   (`mod_root.f90:27-45`, #667).
@@ -55,7 +55,7 @@ pub(crate) fn gfortran_pow2_i32(i: usize) -> f64 {
 /// returns [`NumError::BracketingFailed`] after `imax` tries
 /// (`ierr = -1`). Upstream evaluates `2**i` in default 32-bit integer;
 /// the jump for `i >= 31` follows the reference object through
-/// [`gfortran_pow2_i32`] (#669).
+/// `gfortran_pow2_i32` (#669).
 pub fn look_for_brackets<F>(
     x: f64,
     dx: f64,

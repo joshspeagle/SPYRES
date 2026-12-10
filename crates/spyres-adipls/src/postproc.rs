@@ -1207,7 +1207,7 @@ impl SigoutState {
         target_open
     }
 
-    /// `opnfil` (`gensr/ofiles.c.f:165-203`): unit `unit` is listed in
+    /// `opnfil` (`adipls/adipack.c/gensr/ofiles.c.f:165-203`): unit `unit` is listed in
     /// `common/cofile/`.
     #[must_use]
     pub fn opnfil(&self, unit: i32) -> bool {
