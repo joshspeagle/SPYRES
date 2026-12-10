@@ -101,6 +101,55 @@ def test_check_reference_match_fails_closed_on_empty_or_wrong_steps() -> None:
     assert ok_match and reason_match is None
 
 
+def test_check_reference_match_without_reference_stages_uses_evidence() -> None:
+    """A no-stage reference (RSP LINA scan) ignores scan rows as steps."""
+    ref_entry = {
+        "run_status": "ok",
+        "stage_codes": [],
+        "stage_steps": [],
+        "evidence": ["failed in other_rsp_build_model"],
+    }
+    # The fallback reads the last model row of the scan as a step count.
+    scan_telem = {"stage_codes": [], "stage_steps": [951], "stages": []}
+    out_text = "...\nfailed in other_rsp_build_model\n"
+    ok, reason = run_gcov_cases.check_reference_match(
+        "star", "lina_scan", out_text, scan_telem, ref_entry, []
+    )
+    assert ok and reason is None
+
+    ok_missing, reason_missing = run_gcov_cases.check_reference_match(
+        "star", "lina_scan", "...\n", scan_telem, ref_entry, []
+    )
+    assert not ok_missing
+    assert reason_missing is not None and "evidence" in reason_missing
+
+    staged_telem = {
+        "stage_codes": [],
+        "stage_steps": [951],
+        "stages": [{"steps": 951, "retries": 0}],
+    }
+    ok_staged, reason_staged = run_gcov_cases.check_reference_match(
+        "star", "lina_scan", out_text, staged_telem, ref_entry, []
+    )
+    assert not ok_staged
+    assert reason_staged is not None and "expected none" in reason_staged
+
+    ok_json, reason_json = run_gcov_cases.check_reference_match(
+        "star", "lina_scan", out_text, scan_telem, ref_entry, [951]
+    )
+    assert not ok_json
+    assert reason_json is not None and "expected none" in reason_json
+
+    no_evidence = {**ref_entry, "evidence": []}
+    ok_vacuous, reason_vacuous = run_gcov_cases.check_reference_match(
+        "star", "lina_scan", out_text, scan_telem, no_evidence, []
+    )
+    assert not ok_vacuous
+    assert reason_vacuous is not None and "no termination evidence" in (
+        reason_vacuous
+    )
+
+
 def test_load_stage_steps_reference_covers_all_manifest_cases() -> None:
     """mesa_stage_steps.json supplies stage steps for every manifest case."""
     table = run_gcov_cases.load_stage_steps_reference(
