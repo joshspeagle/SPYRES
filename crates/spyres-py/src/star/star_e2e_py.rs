@@ -217,7 +217,12 @@ pub fn star_verify_photo_restart(
     model: &PyStarModel,
     n_steps: usize,
 ) -> PyResult<(u64, u64)> {
-    verify_photo_restart_parity(&model.inner, n_steps).map_err(to_py_err)
+    verify_photo_restart_parity(
+        &model.inner,
+        n_steps,
+        &spyres_star::DefaultStarExtras,
+    )
+    .map_err(to_py_err)
 }
 
 pub(crate) fn case_report_to_pydict<'py>(
