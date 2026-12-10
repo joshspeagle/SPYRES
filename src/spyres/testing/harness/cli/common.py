@@ -77,6 +77,7 @@ def _run_worker(argv: list[str]) -> int:
     parser.add_argument("--full-stages", action="store_true")
     parser.add_argument("--respect-intervals", action="store_true")
     parser.add_argument("--write-profiles", action="store_true")
+    parser.add_argument("--keep-artifacts", action="store_true")
     parser.add_argument(
         "--numerics-mode",
         choices=_dispatch.VALID_NUMERICS_MODES,
@@ -94,6 +95,7 @@ def _run_worker(argv: list[str]) -> int:
         skip_optional=not ns.full_stages,
         respect_intervals=ns.respect_intervals,
         write_profiles=ns.write_profiles,
+        keep_artifacts=ns.keep_artifacts,
         is_logs_dir=bool(ns.is_logs_dir),
         numerics_mode=ns.numerics_mode,
         allow_unsupported_controls=bool(ns.allow_unsupported_controls),

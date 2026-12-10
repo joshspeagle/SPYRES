@@ -167,6 +167,9 @@ pub(crate) fn timestep_controller_with_extras(
         }
 
         let ctx = LimitCtx::new(model, skip_hard_limit)?;
+        // `s% Tlim_*` culprit indices the checks write
+        // (`star_data_step_work.inc:925-940,1014-1015`).
+        let mut diag = model.aux.step_hist.tlim_diag;
         let c = &model.controls;
         let ts = &c.ts_stop;
         let sh = &model.aux.step_hist;
@@ -179,6 +182,7 @@ pub(crate) fn timestep_controller_with_extras(
                 match $call {
                     Ok(()) => {}
                     Err(CheckFailure::Retry(m)) => {
+                        model.aux.step_hist.tlim_diag = diag;
                         return finalize_early_timestep_limit(
                             model,
                             $tl,
@@ -188,7 +192,10 @@ pub(crate) fn timestep_controller_with_extras(
                             false,
                         );
                     }
-                    Err(CheckFailure::Fatal(e)) => return Err(e),
+                    Err(CheckFailure::Fatal(e)) => {
+                        model.aux.step_hist.tlim_diag = diag;
+                        return Err(e);
+                    }
                 }
             };
         }
@@ -293,6 +300,7 @@ pub(crate) fn timestep_controller_with_extras(
                 ctx.mix_bdy_loc,
                 ctx.mix_bdy_q,
                 ctx.log_max_t,
+                &mut diag,
             )
             .map(|(dx, dx_div_x)| {
                 dt_limit_ratio[tlim::DX - 1] = dx;
@@ -310,7 +318,11 @@ pub(crate) fn timestep_controller_with_extras(
         run!(tlim::DLGR, check_dlg_r_change(&ctx, slot!(tlim::DLGR)));
         run!(
             tlim::DLGL_NUC_CAT,
-            check_lgl_nuc_cat_change(&ctx, slot!(tlim::DLGL_NUC_CAT))
+            check_lgl_nuc_cat_change(
+                &ctx,
+                slot!(tlim::DLGL_NUC_CAT),
+                &mut diag
+            )
         );
         run!(tlim::DLGL_H, check_lgl_h_change(&ctx, slot!(tlim::DLGL_H)));
         run!(
@@ -418,7 +430,11 @@ pub(crate) fn timestep_controller_with_extras(
         );
         run!(
             tlim::DT_DIV_MIN_DR_DIV_CS,
-            check_dt_div_min_dr_div_cs(&ctx, slot!(tlim::DT_DIV_MIN_DR_DIV_CS))
+            check_dt_div_min_dr_div_cs(
+                &ctx,
+                slot!(tlim::DT_DIV_MIN_DR_DIV_CS),
+                &mut diag
+            )
         );
         run!(tlim::DELTA_HR, check_delta_hr(&ctx, slot!(tlim::DELTA_HR)));
         run!(
@@ -430,8 +446,9 @@ pub(crate) fn timestep_controller_with_extras(
         );
         run!(
             tlim::DX_NUC_DROP,
-            check_dx_nuc_drop(&ctx, slot!(tlim::DX_NUC_DROP))
+            check_dx_nuc_drop(&ctx, slot!(tlim::DX_NUC_DROP), &mut diag)
         );
+        model.aux.step_hist.tlim_diag = diag;
     }
 
     // `i_limit = maxloc(dt_limit_ratio(1:numTlim), dim=1)` (`timestep.f90:332`):

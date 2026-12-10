@@ -868,10 +868,23 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
         init_or_update_model_from_bundle(&acc_bundle, None, &mut default_ex)
             .expect("init accreted_material_j");
 
-    // 1. Returning `Ok(None)` without mutating `m.mstar_dot` preserves
-    //    `explicit_step_mdot` (`binary/system_rlof` contract).
-    let mut m_none = base.clone();
+    // 1. An unregistered hook is upstream's `null_other_adjust_mdot`, which
+    //    leaves the `do_set_mdot` rate unchanged (`star/private/winds.f90:35-51`,
+    //    `star/other/other_adjust_mdot.f90:31-36`): the step matches one with
+    //    `use_other_adjust_mdot = false`.
     let explicit_mdot = -1.23e17;
+    let mut m_ref = base.clone();
+    m_ref.mstar_dot = explicit_mdot;
+    m_ref.controls.mix_wind.accreted_material_j = 3.21e17;
+    star_evolve_step_with_extras(
+        &mut m_ref,
+        false,
+        false,
+        true,
+        &mut default_ex,
+    )
+    .expect("reference step");
+    let mut m_none = base.clone();
     m_none.controls.use_other_adjust_mdot = true;
     m_none.mstar_dot = explicit_mdot;
     m_none.controls.mix_wind.accreted_material_j = 3.21e17;
@@ -884,7 +897,7 @@ fn test_other_adjust_mdot_mutation_none_preservation_and_retry_restore() {
     )
     .expect("step with DefaultStarExtras");
     assert!(rep_none.converged);
-    assert_eq!(m_none.mstar_dot.to_bits(), explicit_mdot.to_bits());
+    assert_eq!(m_none.mstar_dot.to_bits(), m_ref.mstar_dot.to_bits());
     assert_eq!(
         m_none.controls.mix_wind.accreted_material_j.to_bits(),
         3.21e17_f64.to_bits()

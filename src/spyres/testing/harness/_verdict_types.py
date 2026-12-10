@@ -7,7 +7,11 @@ import dataclasses
 import pathlib
 import re
 
-from spyres.testing.compare import artifact_compare, history_types
+from spyres.testing.compare import (
+    artifact_compare,
+    declared_artifacts,
+    history_types,
+)
 from spyres.testing.compare.history import types as _hist_types
 from spyres.testing.harness import _step_gate, photo_restart, testhub_counters
 from spyres.testing.harness import stage_steps as stage_steps_mod
@@ -221,7 +225,19 @@ class CaseHarnessRecord:
     # unknown (a record rebuilt from a report or a normalized baseline).
     max_rss_gb: float | None = None
     full_comparison: _hist_types.FullHistoryComparison | None = None
+    artifacts_comparison: declared_artifacts.CaseArtifactsComparison | None = (
+        None
+    )
     numerics_mode: str = "unknown"
+
+    @property
+    def artifacts_byte_identical(self) -> bool | None:
+        """Return declared artifact byte-identity verdict when measured."""
+        if self.artifacts_comparison is None:
+            return None
+        if self.artifacts_comparison.total_ref_files == 0:
+            return None
+        return bool(self.artifacts_comparison.byte_identical)
 
     @property
     def bit_identical(self) -> bool | None:

@@ -34,17 +34,51 @@ fn stat_str_names_each_status() {
 
 #[test]
 fn null_rotation_gives_l_and_l_times_l_plus_one() {
-    let md_p = ModePar { l: 2, ..ModePar::default() };
-    let rt = RotModel::new(&md_p, &RotPar::default()).unwrap();
-    assert_eq!(rt.l_e(0.0, 1.5_f64), 2.0);
-    assert_eq!(rt.lambda(0.0, Cplx::from_real(1.0)).re, 6.0);
+    let md_p = ModePar {
+        l: 2,
+        ..ModePar::default()
+    };
+    let rt = RotModel::new(&md_p, &RotPar::default(), "").unwrap();
+    assert_eq!(rt.l_e(0.0, Cplx::from_real(1.5)).unwrap().re, 2.0);
+    assert_eq!(rt.lambda(0.0, Cplx::from_real(1.0)).unwrap().re, 6.0);
 }
 
 #[test]
-fn tar_rotation_reports_unported() {
-    let rt_p = RotPar { coriolis_method: "TAR".into(), ..RotPar::default() };
-    let r = RotModel::new(&ModePar::default(), &rt_p);
-    assert!(matches!(r, Err(GyreError::Unported { .. })));
+fn tar_rotation_reads_the_fit_table_under_gyre_dir() {
+    // GYRE_DIR/data/tar/tar_fit.m+1.k+0.h5 for l = m = 1 (gravity, k = 0);
+    // the test fixture is that file.
+    let dir = std::env::temp_dir().join("spyres_gyre_unit_tar_dir");
+    let tar = dir.join("data/tar");
+    std::fs::create_dir_all(&tar).unwrap();
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/tar_fit.m+1.k+0.h5"),
+        tar.join("tar_fit.m+1.k+0.h5"),
+    )
+    .unwrap();
+    let rt_p = RotPar {
+        coriolis_method: "TAR".into(),
+        ..RotPar::default()
+    };
+    let md_p = ModePar {
+        l: 1,
+        m: 1,
+        ..ModePar::default()
+    };
+    let r = RotModel::new(&md_p, &rt_p, &dir.to_string_lossy()).expect("TAR");
+    // Omega_rot = 0: nu = 0, atan(0) = 0, lambda = cf(0)*l*(l+1) and the
+    // real and complex instances agree there.
+    let lam = r.lambda(0.0, Cplx::from_real(2.0)).unwrap();
+    assert!(lam.re.is_finite() && lam.im == 0.0);
+    // A missing table is a file error, not a silent default.
+    let md_2 = ModePar {
+        l: 2,
+        m: 1,
+        ..ModePar::default()
+    };
+    assert!(matches!(
+        RotModel::new(&md_2, &rt_p, &dir.to_string_lossy()),
+        Err(GyreError::Abort(_))
+    ));
 }
 
 #[test]

@@ -15,8 +15,8 @@
 schema_version = 1
 
 [census]
-cases = 103
-case_set_sha256 = "7c8c0c776027ccfa08117b6f1d07e7ef3302830673d750e5f3f68c5c9beb2d41"
+cases = 106
+case_set_sha256 = "28164ea473abaa03f82cc12252b66d7c3a55be69e2fcdf98545108db3eb64776"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/turb_r2_oracles/mesa_26_4_1_turb_r2_oracles.tsv"
@@ -38,9 +38,9 @@ rows_differing_under_coverage = []
 
 [[routine]]
 id = "turb/private/mlt.f90::calc_MLT"
-case_taken_count = 56
-unreached_count = 0
-unreached = []
+case_taken_count = 58
+unreached_count = 1
+unreached = [171]
 sources = ["benchmarks/fortran_mesa/turb_r2_oracles/mesa_26_4_1_turb_r2_oracles.tsv", "mesa_module_hex:turb/exact_tested_values.tsv"]
 unmeasured_sources = []
 

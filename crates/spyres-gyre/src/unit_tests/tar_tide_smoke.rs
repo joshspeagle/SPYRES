@@ -35,12 +35,12 @@ fn xi_counts_zero_for_prograde_and_positive_for_strong_retrograde() {
 }
 
 #[test]
-fn lambda_zero_for_m0_k0_and_unported_stevr_otherwise() {
+fn lambda_zero_for_m0_k0_and_stevr_otherwise() {
     assert_eq!(lambda(1.0, 0, 0).unwrap().to_bits(), 0.0_f64.to_bits());
-    assert!(matches!(
-        lambda_a(1.0, 1, 1, 2, "LAPACK"),
-        Err(GyreError::Unported { .. })
-    ));
+    // LAPACK and BISECT agree on the A-matrix eigenvalue to rounding.
+    let a_l = lambda_a(1.0, 1, 1, 2, "LAPACK").expect("LA_STEVR");
+    let a_b = lambda_a(1.0, 1, 1, 2, "BISECT").expect("bisection");
+    assert!((a_l - a_b).abs() <= 1e-12 * a_b.abs());
     assert!(matches!(
         lambda_a(1.0, 1, 1, 2, "X"),
         Err(GyreError::Abort(_))

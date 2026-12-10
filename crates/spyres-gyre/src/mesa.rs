@@ -73,6 +73,8 @@ impl GyreMesa {
     ///
     /// Namelist errors.
     pub fn init(gyre_in: &str) -> Result<Self, GyreError> {
+        // `call set_log_level('WARN')` (`lib/gyre_mesa_m.fypp:92`).
+        crate::util::set_log_level("WARN")?;
         Ok(Self {
             constants: GyreConstants::new(),
             pars: GyrePars::parse(gyre_in)?,
@@ -297,12 +299,13 @@ impl GyreMesa {
             // gr = grid_t(ml_m, gr_p_sel) (grid_scaffold_m.fypp:54-82)
             let mut gr = match gr_p.scaffold_src.as_str() {
                 "MODEL" => Grid::nest(&ml.gr, gr_p.x_i, gr_p.x_o),
-                "FILE" => {
-                    return Err(GyreError::Unported {
-                        what: "scaffold_src = 'FILE'",
-                        at: "grid/grid_scaffold_m.fypp:68-71",
-                    })
-                }
+                "FILE" => Grid::from_file(
+                    &gr_p.file,
+                    &gr_p.file_format,
+                    &ml.gr,
+                    gr_p.x_i,
+                    gr_p.x_o,
+                )?,
                 _ => return Err(GyreError::Abort("invalid scaffold_src")),
             };
             let cx = Context::new(ml, k, &gr, md_p, &os_p, &rt_p)?;

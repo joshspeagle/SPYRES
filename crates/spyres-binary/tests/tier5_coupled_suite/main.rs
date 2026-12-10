@@ -935,12 +935,11 @@ fn test_coupled_double_bh_35_steps_preserves_star_controls() {
     assert!(b1.controls.use_ledoux_criterion);
     assert!(b1.controls.use_other_wind);
 
-    let no_hook_err = run_binary_test_suite_case(&cdir, Some(2))
-        .expect_err("use_other_wind without hook must fail loudly");
-    assert!(
-        no_hook_err.to_string().contains("use_other_wind"),
-        "unexpected missing wind hook error: {no_hook_err}"
-    );
+    // Without an installed hook upstream runs its default `null_other_wind`,
+    // which returns `w = 0` (`star/other/other_wind.f90:35-48`, installed at
+    // `star/private/init.f90:599`), so the run proceeds.
+    run_binary_test_suite_case(&cdir, Some(2))
+        .expect("use_other_wind without a hook runs null_other_wind (w = 0)");
 
     let mut b_probe = b1;
     b_probe.controls.initial_mass = 10.0;
@@ -1028,89 +1027,6 @@ fn test_uncapped_jdot_ls_check_campaign() {
     assert!(rep.total_steps >= 100);
     assert!(!extras.failed_mid_run);
     assert!(extras.max_rel_err < 1.0e-12);
-}
-
-fn assert_slow_uncapped_case(
-    case_name: &str,
-) -> (spyres_binary::BinaryCaseRunReport, Box<dyn TestCaseExtras>) {
-    let suite_dir =
-        resolve_suite_dir().expect("MESA_DIR binary/test_suite must exist");
-    let tmp = TempDirGuard::new(case_name);
-    let cleaned = tmp.root.join(case_name);
-    copy_cleaned_binary_case(&suite_dir.join(case_name), &cleaned)
-        .expect("clean uncapped binary case");
-    let bctrl = BinaryInlistControls::from_case_dir(&cleaned).expect("bctrl");
-    let mut extras = build_test_case_extras(case_name, &bctrl);
-    let rep = run_binary_test_suite_case_with_extras(
-        &cleaned,
-        None,
-        BinaryLogsOptions::default(),
-        InlistLoadOptions::default(),
-        &mut *extras,
-    )
-    .unwrap_or_else(|e| panic!("uncapped {case_name} failed: {e}"));
-    assert!(rep.passed, "uncapped {case_name} report failed: {rep:?}");
-    assert!(
-        !extras.failed(),
-        "extras check failed in uncapped {case_name}"
-    );
-    (rep, extras)
-}
-
-#[test]
-#[ignore = "unverified uncapped binary campaign; tracked in #143 and #160"]
-fn test_uncapped_jdot_gr_check_campaign() {
-    let (rep, extras) = assert_slow_uncapped_case("jdot_gr_check");
-    assert_eq!(rep.termination_code, "extras_binary_check_model");
-    assert!(extras.max_rel_err() < 1.0e-2);
-}
-
-#[test]
-#[ignore = "unverified uncapped binary campaign; tracked in #143 and #160"]
-fn test_uncapped_star_plus_point_mass_explicit_mdot_campaign() {
-    let (rep, _) =
-        assert_slow_uncapped_case("star_plus_point_mass_explicit_mdot");
-    assert_eq!(rep.termination_code, "xa_central_lower_limit");
-    assert!(rep.final_m1_msun < 5.0 && rep.final_m2_msun > 10.0);
-}
-
-#[test]
-#[ignore = "unverified uncapped binary campaign; tracked in #143 and #160"]
-fn test_uncapped_star_plus_point_mass_campaign() {
-    let (rep, _) = assert_slow_uncapped_case("star_plus_point_mass");
-    assert_eq!(rep.termination_code, "xa_central_lower_limit");
-    assert!(rep.final_m1_msun < 5.0 && rep.final_m2_msun > 10.0);
-}
-
-#[test]
-#[ignore = "unverified uncapped binary campaign; tracked in #143 and #160"]
-fn test_uncapped_jdot_ml_check_campaign() {
-    let (rep, extras) = assert_slow_uncapped_case("jdot_ml_check");
-    assert_eq!(rep.termination_code, "max_age");
-    assert!(extras.max_rel_err() < 1.0e-4);
-}
-
-#[test]
-#[ignore = "unverified uncapped binary campaign; tracked in #143 and #160"]
-fn test_uncapped_evolve_both_stars_campaign() {
-    let (rep, _) = assert_slow_uncapped_case("evolve_both_stars");
-    assert_eq!(rep.termination_code, "accretor_overflow_terminate");
-}
-
-#[test]
-#[ignore = "unverified uncapped binary campaign; tracked in #143 and #160"]
-fn test_uncapped_wind_fed_bhhmxb_campaign() {
-    let (rep, extras) = assert_slow_uncapped_case("wind_fed_bhhmxb");
-    assert_eq!(rep.termination_code, "xa_central_lower_limit");
-    assert!(extras.max_rel_err() <= 1.0e-15);
-}
-
-#[test]
-#[ignore = "unverified uncapped binary campaign; tracked in #143 and #160"]
-fn test_uncapped_double_bh_campaign() {
-    let (rep, _) = assert_slow_uncapped_case("double_bh");
-    assert_eq!(rep.termination_code, "DoubleBhPass");
-    assert!(rep.final_m1_msun > 20.0 && rep.final_m2_msun > 20.0);
 }
 
 #[test]

@@ -46,27 +46,29 @@ pub enum WindScheme {
 }
 
 impl WindScheme {
-    /// Parses a MESA wind scheme name (case-insensitive).
+    /// Parses a MESA wind scheme name with Fortran string equality
+    /// (case-sensitive, trailing blanks ignored) as in the
+    /// `scheme == 'Dutch'` comparisons of `star/private/winds.f90:319-399`.
     #[must_use]
     pub fn parse_name(name: &str) -> Option<Self> {
-        match name.trim().to_ascii_lowercase().as_str() {
+        match name.trim_end_matches(' ') {
             "" => Some(Self::None),
             "other" => Some(Self::Other),
-            "reimers" => Some(Self::Reimers),
-            "blocker" => Some(Self::Blocker),
-            "vink" => Some(Self::Vink),
-            "nieuwenhuijzen" => Some(Self::Nieuwenhuijzen),
-            "de jager" | "de_jager" | "dejager" => Some(Self::DeJager),
-            "van loon" | "van_loon" | "vanloon" => Some(Self::VanLoon),
-            "bjorklund" => Some(Self::Bjorklund),
-            "dutch" => Some(Self::Dutch),
+            "Reimers" => Some(Self::Reimers),
+            "Blocker" => Some(Self::Blocker),
+            "Vink" => Some(Self::Vink),
+            "Nieuwenhuijzen" => Some(Self::Nieuwenhuijzen),
+            "de Jager" => Some(Self::DeJager),
+            "van Loon" => Some(Self::VanLoon),
+            "Bjorklund" => Some(Self::Bjorklund),
+            "Dutch" => Some(Self::Dutch),
             _ => None,
         }
     }
 }
 
 /// Low-$T_{\mathrm{eff}}$ prescription inside the composite [`WindScheme::Dutch`]
-/// scheme (`Dutch_wind_lowT_scheme` in `winds.f90:576-593`).
+/// scheme (`Dutch_wind_lowT_scheme` in `star/private/winds.f90:574-593`).
 #[derive(
     Debug,
     Clone,
@@ -85,23 +87,31 @@ pub enum DutchLowTScheme {
     VanLoon,
     /// Nieuwenhuijzen & de Jager (1990) wind (`'Nieuwenhuijzen'`).
     Nieuwenhuijzen,
+    /// Any other `Dutch_wind_lowT_scheme` string: upstream prints
+    /// `unknown value for Dutch_wind_lowT_scheme` and uses `w = 0`
+    /// (`star/private/winds.f90:587-591`).
+    Unknown,
 }
 
 impl DutchLowTScheme {
-    /// Parses `Dutch_wind_lowT_scheme` (case-insensitive).
+    /// Parses `Dutch_wind_lowT_scheme` with Fortran string equality
+    /// (case-sensitive, trailing blanks ignored; `star/private/winds.f90:577-586`).
     #[must_use]
     pub fn parse_name(name: &str) -> Option<Self> {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "de jager" | "de_jager" | "dejager" => Some(Self::DeJager),
-            "van loon" | "van_loon" | "vanloon" => Some(Self::VanLoon),
-            "nieuwenhuijzen" => Some(Self::Nieuwenhuijzen),
+        match name.trim_end_matches(' ') {
+            "de Jager" => Some(Self::DeJager),
+            "van Loon" => Some(Self::VanLoon),
+            "Nieuwenhuijzen" => Some(Self::Nieuwenhuijzen),
             _ => None,
         }
     }
 }
 
 /// Evaluates the Reimers (1975) wind mass-loss rate $w$ in
-/// $M_\odot\,\mathrm{yr}^{-1}$ (`winds.f90:323, 363-364`).
+/// $M_\odot\,\mathrm{yr}^{-1}$: the `wind = 4d-13*(L1*R1/M1)/(Lsun*Rsun/Msun)`
+/// base of `star/private/winds.f90:323` times `Reimers_scaling_factor`
+/// (`star/private/winds.f90:363`). No input guards: upstream evaluates the
+/// formula unconditionally.
 #[must_use]
 #[inline]
 pub fn eval_reimers_wind(
@@ -110,14 +120,14 @@ pub fn eval_reimers_wind(
     r_surf: f64,
     eta: f64,
 ) -> f64 {
-    if eta <= 0.0 || l_surf <= 0.0 || m_surf <= 0.0 || r_surf <= 0.0 {
-        return 0.0;
-    }
     (4.0e-13 * (l_surf * r_surf / m_surf) / (L_SUN * R_SUN / M_SUN)) * eta
 }
 
 /// Evaluates the Blöcker (1995) wind mass-loss rate $w$ in
-/// $M_\odot\,\mathrm{yr}^{-1}$ (`eval_blocker_wind` in `winds.f90:556-561`).
+/// $M_\odot\,\mathrm{yr}^{-1}$ (`eval_blocker_wind` in
+/// `star/private/winds.f90:556-561`: `w = w*Blocker_scaling_factor*4.83d-9*
+/// pow(M1/Msun,-2.1d0)*pow(L1/Lsun,2.7d0)` applied to the unscaled Reimers
+/// base `w`).
 #[must_use]
 #[inline]
 pub fn eval_blocker_wind(
@@ -126,10 +136,8 @@ pub fn eval_blocker_wind(
     r_surf: f64,
     eta: f64,
 ) -> f64 {
-    if eta <= 0.0 || l_surf <= 0.0 || m_surf <= 0.0 || r_surf <= 0.0 {
-        return 0.0;
-    }
-    let w_reimers_1 = eval_reimers_wind(l_surf, m_surf, r_surf, 1.0);
+    let w_reimers_1 =
+        4.0e-13 * (l_surf * r_surf / m_surf) / (L_SUN * R_SUN / M_SUN);
     w_reimers_1
         * eta
         * 4.83e-9
@@ -138,7 +146,10 @@ pub fn eval_blocker_wind(
 }
 
 /// Evaluates the Vink, de Koter & Lamers (2001) line-driven hot-star wind rate
-/// $w$ in $M_\odot\,\mathrm{yr}^{-1}$ (`eval_Vink_wind` in `winds.f90:497-553`).
+/// $w$ in $M_\odot\,\mathrm{yr}^{-1}$ (`eval_Vink_wind` in
+/// `star/private/winds.f90:500-553`, times `Vink_scaling_factor` per
+/// `star/private/winds.f90:376`; `Zsolar = 0.019d0` per
+/// `star/private/winds.f90:69`).
 #[must_use]
 pub fn eval_vink_wind(
     l_surf: f64,
@@ -147,69 +158,64 @@ pub fn eval_vink_wind(
     z_surf: f64,
     eta: f64,
 ) -> f64 {
-    if eta <= 0.0
-        || l_surf <= 0.0
-        || m_surf <= 0.0
-        || t_surf <= 0.0
-        || z_surf <= 0.0
-    {
-        return 0.0;
-    }
-    let z_solar = 0.019;
-    let z_rat = z_surf / z_solar;
-    let log_z_rat = spyres_math::log10(z_rat);
-
-    let alpha = if t_surf > 27_500.0 {
+    const Z_SOLAR: f64 = 0.019;
+    // `star/private/winds.f90:504-516`
+    let alfa = if t_surf > 27_500.0 {
         1.0
     } else if t_surf < 22_500.0 {
         0.0
     } else {
-        let t_jump = 1.0e3 * (61.2 + 2.59 * (-13.636 + 0.889 * log_z_rat));
+        let teff_jump = 1.0e3
+            * (61.2
+                + 2.59
+                    * (-13.636 + 0.889 * spyres_math::log10(z_surf / Z_SOLAR)));
         let d_t = 100.0;
-        if t_surf > t_jump + d_t {
+        if t_surf > teff_jump + d_t {
             1.0
-        } else if t_surf < t_jump - d_t {
+        } else if t_surf < teff_jump - d_t {
             0.0
         } else {
-            0.5 * (t_surf - (t_jump - d_t)) / d_t
+            0.5 * (t_surf - (teff_jump - d_t)) / d_t
         }
     };
 
-    let log_l_1e5 = spyres_math::log10(l_surf / L_SUN / 1.0e5);
-    let log_m_30 = spyres_math::log10(m_surf / M_SUN / 30.0);
-
-    let w1 = if alpha > 0.0 {
-        let vinf_hot = 2.6 * spyres_math::pow(z_rat, 0.13);
-        let log_t_4e4 = spyres_math::log10(t_surf / 4.0e4);
-        let log_w1 = -6.697 + 2.194 * log_l_1e5
-            - 1.313 * log_m_30
-            - 1.226 * spyres_math::log10(vinf_hot / 2.0)
-            + 0.933 * log_t_4e4
-            - 10.92 * spyres_math::pow2(log_t_4e4)
-            + 0.85 * log_z_rat;
-        spyres_math::exp10(log_w1)
+    // `star/private/winds.f90:518-531`
+    let w1 = if alfa > 0.0 {
+        let vinf_div_vesc = 2.6 * spyres_math::pow(z_surf / Z_SOLAR, 0.13);
+        let log_mdot = -6.697
+            + 2.194 * spyres_math::log10(l_surf / L_SUN / 1.0e5)
+            - 1.313 * spyres_math::log10(m_surf / M_SUN / 30.0)
+            - 1.226 * spyres_math::log10(vinf_div_vesc / 2.0)
+            + 0.933 * spyres_math::log10(t_surf / 4.0e4)
+            - 10.92 * spyres_math::pow2(spyres_math::log10(t_surf / 4.0e4))
+            + 0.85 * spyres_math::log10(z_surf / Z_SOLAR);
+        spyres_math::exp10(log_mdot)
     } else {
         0.0
     };
 
-    let w2 = if alpha < 1.0 {
-        let vinf_cool = 1.3 * spyres_math::pow(z_rat, 0.13);
-        let log_t_2e4 = spyres_math::log10(t_surf / 2.0e4);
-        let log_w2 = -6.688 + 2.210 * log_l_1e5
-            - 1.339 * log_m_30
-            - 1.601 * spyres_math::log10(vinf_cool / 2.0)
-            + 1.07 * log_t_2e4
-            + 0.85 * log_z_rat;
-        spyres_math::exp10(log_w2)
+    // `star/private/winds.f90:534-547`
+    let w2 = if alfa < 1.0 {
+        let vinf_div_vesc = 1.3 * spyres_math::pow(z_surf / Z_SOLAR, 0.13);
+        let log_mdot = -6.688
+            + 2.210 * spyres_math::log10(l_surf / L_SUN / 1.0e5)
+            - 1.339 * spyres_math::log10(m_surf / M_SUN / 30.0)
+            - 1.601 * spyres_math::log10(vinf_div_vesc / 2.0)
+            + 1.07 * spyres_math::log10(t_surf / 2.0e4)
+            + 0.85 * spyres_math::log10(z_surf / Z_SOLAR);
+        spyres_math::exp10(log_mdot)
     } else {
         0.0
     };
 
-    (alpha * w1 + (1.0 - alpha) * w2) * eta
+    // `star/private/winds.f90:549`
+    (alfa * w1 + (1.0 - alfa) * w2) * eta
 }
 
 /// Evaluates the Björklund et al. (2023) radiation-driven O-star wind rate $w$
-/// in $M_\odot\,\mathrm{yr}^{-1}$ (`eval_Bjorklund_wind` in `winds.f90:479-495`).
+/// in $M_\odot\,\mathrm{yr}^{-1}$ (`eval_Bjorklund_wind` in
+/// `star/private/winds.f90:479-495`, times `Bjorklund_scaling_factor` per
+/// `star/private/winds.f90:395`).
 #[must_use]
 pub fn eval_bjorklund_wind(
     l_surf: f64,
@@ -219,29 +225,23 @@ pub fn eval_bjorklund_wind(
     cgrav_surf: f64,
     eta: f64,
 ) -> f64 {
-    if eta <= 0.0
-        || l_surf <= 0.0
-        || m_surf <= 0.0
-        || t_surf <= 0.0
-        || z_surf <= 0.0
-        || cgrav_surf <= 0.0
-    {
-        return 0.0;
-    }
-    let z_bjork = 0.014;
-    let gamma_e = 0.34 * l_surf / (FOUR_PI * CLIGHT * cgrav_surf * m_surf);
-    let m_eff = m_surf * (1.0 - gamma_e);
-    let log_t_45k = spyres_math::log10(t_surf / 4.5e4);
+    const Z_BJORK: f64 = 0.014;
+    // `star/private/winds.f90:485`
+    let m_eff = m_surf
+        * (1.0 - 0.34 * l_surf / (FOUR_PI * CLIGHT * cgrav_surf * m_surf));
+    // `star/private/winds.f90:488-493`
     let log_w = -5.52 + 2.39 * spyres_math::log10(l_surf / (1.0e6 * L_SUN))
-        - 1.48 * spyres_math::log10(m_eff / (45.0 * M_SUN))
-        + 2.12 * log_t_45k
-        + (0.75 - 1.87 * log_t_45k) * spyres_math::log10(z_surf / z_bjork);
+        - 1.48 * spyres_math::log10(m_eff / (4.5e1 * M_SUN))
+        + 2.12 * spyres_math::log10(t_surf / 4.5e4)
+        + (0.75 - 1.87 * spyres_math::log10(t_surf / 4.5e4))
+            * spyres_math::log10(z_surf / Z_BJORK);
     eta * spyres_math::exp10(log_w)
 }
 
 /// Evaluates the Nieuwenhuijzen & de Jager (1990) wind rate $w$ in
 /// $M_\odot\,\mathrm{yr}^{-1}$ (`eval_Nieuwenhuijzen_wind` in
-/// `winds.f90:619-632`).
+/// `star/private/winds.f90:619-632`, times `Nieuwenhuijzen_scaling_factor`
+/// per `star/private/winds.f90:391`).
 #[must_use]
 #[inline]
 pub fn eval_nieuwenhuijzen_wind(
@@ -250,9 +250,6 @@ pub fn eval_nieuwenhuijzen_wind(
     r_surf: f64,
     eta: f64,
 ) -> f64 {
-    if eta <= 0.0 || l_surf <= 0.0 || m_surf <= 0.0 || r_surf <= 0.0 {
-        return 0.0;
-    }
     let log_w = -14.02
         + 1.24 * spyres_math::log10(l_surf / L_SUN)
         + 0.16 * spyres_math::log10(m_surf / M_SUN)
@@ -261,13 +258,12 @@ pub fn eval_nieuwenhuijzen_wind(
 }
 
 /// Evaluates the de Jager et al. (1988) wind rate $w$ in
-/// $M_\odot\,\mathrm{yr}^{-1}$ (`eval_de_Jager_wind` in `winds.f90:596-606`).
+/// $M_\odot\,\mathrm{yr}^{-1}$ (`eval_de_Jager_wind` in
+/// `star/private/winds.f90:596-606`, times `de_Jager_scaling_factor` per
+/// `star/private/winds.f90:383`).
 #[must_use]
 #[inline]
 pub fn eval_de_jager_wind(l_surf: f64, t_surf: f64, eta: f64) -> f64 {
-    if eta <= 0.0 || l_surf <= 0.0 || t_surf <= 0.0 {
-        return 0.0;
-    }
     let log_w = 1.769 * spyres_math::log10(l_surf / L_SUN)
         - 1.676 * spyres_math::log10(t_surf)
         - 8.158;
@@ -275,20 +271,20 @@ pub fn eval_de_jager_wind(l_surf: f64, t_surf: f64, eta: f64) -> f64 {
 }
 
 /// Evaluates the van Loon et al. (2005) wind rate $w$ in
-/// $M_\odot\,\mathrm{yr}^{-1}$ (`eval_van_Loon_wind` in `winds.f90:609-616`).
+/// $M_\odot\,\mathrm{yr}^{-1}$ (`eval_van_Loon_wind` in
+/// `star/private/winds.f90:609-616`, times `van_Loon_scaling_factor` per
+/// `star/private/winds.f90:387`).
 #[must_use]
 #[inline]
 pub fn eval_van_loon_wind(l_surf: f64, t_surf: f64, eta: f64) -> f64 {
-    if eta <= 0.0 || l_surf <= 0.0 || t_surf <= 0.0 {
-        return 0.0;
-    }
     let log_w = -5.65 + 1.05 * spyres_math::log10(l_surf / (1.0e4 * L_SUN))
         - 6.3 * spyres_math::log10(t_surf / 3.5e3);
     eta * spyres_math::exp10(log_w)
 }
 
 /// Evaluates the Nugis & Lamers (2000) Wolf-Rayet wind mass-loss rate $w$ in
-/// $M_\odot\,\mathrm{yr}^{-1}$ (`eval_highT_Dutch` in `winds.f90:567-570`):
+/// $M_\odot\,\mathrm{yr}^{-1}$ (`eval_highT_Dutch` in
+/// `star/private/winds.f90:567-568`):
 /// $$w_{\mathrm{NL}} = \eta \times 10^{-11}\,(L/L_\odot)^{1.29}\,Y^{1.7}\,\sqrt{Z}.$$
 #[must_use]
 #[inline]
@@ -298,9 +294,6 @@ pub fn eval_nugis_lamers_wind(
     z_surf: f64,
     eta: f64,
 ) -> f64 {
-    if eta <= 0.0 || l_surf <= 0.0 || y_surf <= 0.0 || z_surf <= 0.0 {
-        return 0.0;
-    }
     1.0e-11
         * spyres_math::pow(l_surf / L_SUN, 1.29)
         * spyres_math::pow(y_surf, 1.7)
@@ -309,7 +302,9 @@ pub fn eval_nugis_lamers_wind(
 }
 
 /// Evaluates the composite Dutch wind rate $w$ in $M_\odot\,\mathrm{yr}^{-1}$
-/// (`eval_Dutch_wind` and `eval_highT_Dutch` in `winds.f90:347-363, 564-593`).
+/// (`star/private/winds.f90:342-356` with `eval_highT_Dutch` and
+/// `eval_lowT_Dutch` at `star/private/winds.f90:564-593`); `eta` is
+/// `Dutch_scaling_factor`.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
 pub fn eval_dutch_wind(
@@ -323,33 +318,39 @@ pub fn eval_dutch_wind(
     low_t_scheme: DutchLowTScheme,
     eta: f64,
 ) -> f64 {
-    if eta <= 0.0 || l_surf <= 0.0 || m_surf <= 0.0 || t_surf <= 0.0 {
-        return 0.0;
-    }
+    // `star/private/winds.f90:564-571`
     let eval_high = || {
         if x_surf < 0.4 {
-            eval_nugis_lamers_wind(l_surf, y_surf, z_surf, 1.0)
+            1.0e-11
+                * spyres_math::pow(l_surf / L_SUN, 1.29)
+                * spyres_math::pow(y_surf, 1.7)
+                * z_surf.sqrt()
         } else {
             eval_vink_wind(l_surf, m_surf, t_surf, z_surf, 1.0)
         }
     };
+    // `star/private/winds.f90:574-593`
     let eval_low = || match low_t_scheme {
         DutchLowTScheme::DeJager => eval_de_jager_wind(l_surf, t_surf, 1.0),
         DutchLowTScheme::VanLoon => eval_van_loon_wind(l_surf, t_surf, 1.0),
         DutchLowTScheme::Nieuwenhuijzen => {
             eval_nieuwenhuijzen_wind(l_surf, m_surf, r_surf, 1.0)
         }
+        DutchLowTScheme::Unknown => 0.0,
     };
-    let (t_low, t_high) = (10_000.0, 11_000.0);
-    let w = if t_surf >= t_high {
-        eval_high()
+    // `star/private/winds.f90:342-356`
+    let (t_high, t_low) = (11_000.0, 10_000.0);
+    let w = if eta == 0.0 {
+        0.0
     } else if t_surf <= t_low {
         eval_low()
+    } else if t_surf >= t_high {
+        eval_high()
     } else {
-        let w_low = eval_low();
-        let w_high = eval_high();
+        let w1 = eval_low();
+        let w2 = eval_high();
         let alfa = (t_surf - t_low) / (t_high - t_low);
-        (1.0 - alfa) * w_low + alfa * w_high
+        (1.0 - alfa) * w1 + alfa * w2
     };
     eta * w
 }

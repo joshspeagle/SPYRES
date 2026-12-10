@@ -100,34 +100,17 @@ fn test_tzo_inlist_common_and_non_dutch_winds_accept_other_lowt_scheme() {
 }
 
 #[test]
-fn test_inlist_load_rejects_invalid_dutch_lowt_only_when_dutch_wind_active() {
+fn test_inlist_load_accepts_any_dutch_lowt_scheme_string() {
+    // Upstream never validates `Dutch_wind_lowT_scheme` at inlist time; an
+    // unknown name only prints a message and gives `w = 0` when the Dutch
+    // low-T branch runs (`star/private/winds.f90:587-591`).
     let tmp = TempCaseGuard::new("dutch_active_inlist");
-
     for (idx, body) in [
         "&controls\n  hot_wind_scheme = 'Dutch'\n  \
          Dutch_wind_lowT_scheme = 'other'\n/\n",
         "&controls\n  cool_wind_RGB_scheme = 'Dutch'\n  \
          Dutch_wind_lowT_scheme = 'other'\n/\n",
-        "&controls\n  cool_wind_AGB_scheme = 'dutch'\n  \
-         Dutch_wind_lowT_scheme = 'other'\n/\n",
-    ]
-    .iter()
-    .enumerate()
-    {
-        let p = tmp.root.join(format!("inlist_bad_{idx}"));
-        fs::write(&p, body).expect("write inlist");
-        let err = InlistBundle::from_file(&p)
-            .expect_err("Dutch wind with 'other' lowT scheme must fail");
-        assert!(
-            matches!(err, StarError::InvalidInput(_)),
-            "expected InvalidInput for {body}: got {err}"
-        );
-    }
-
-    for (idx, body) in [
         "&controls\n  Dutch_wind_lowT_scheme = 'other'\n/\n",
-        "&controls\n  cool_wind_RGB_scheme = 'Reimers'\n  \
-         hot_wind_scheme = 'Vink'\n  Dutch_wind_lowT_scheme = 'other'\n/\n",
         "&controls\n  hot_wind_scheme = 'Dutch'\n  \
          Dutch_wind_lowT_scheme = 'van Loon'\n/\n",
     ]
@@ -136,7 +119,7 @@ fn test_inlist_load_rejects_invalid_dutch_lowt_only_when_dutch_wind_active() {
     {
         let p = tmp.root.join(format!("inlist_ok_{idx}"));
         fs::write(&p, body).expect("write inlist");
-        InlistBundle::from_file(&p).expect("valid configuration must parse");
+        InlistBundle::from_file(&p).expect("configuration must parse");
     }
 }
 
@@ -169,11 +152,10 @@ fn test_winds_driver_lazy_dutch_lowt_validation_tracks_active_branch() {
         do_set_mdot(&mut model).is_ok(),
         "cool-only Teff must not evaluate hot Dutch branch"
     );
+    // Above T_high = 11000 K the Dutch wind is the high-T branch alone
+    // (`star/private/winds.f90:349-350`).
     model.teff = 20_000.0;
-    assert!(matches!(
-        do_set_mdot(&mut model),
-        Err(StarError::InvalidInput(_))
-    ));
+    assert!(do_set_mdot(&mut model).is_ok());
 
     // 3. Cool RGB scheme = 'Dutch' rejects 'other' only when cool branch runs.
     model.controls.mix_wind.hot_wind_scheme = String::from("Vink");
@@ -183,11 +165,10 @@ fn test_winds_driver_lazy_dutch_lowt_validation_tracks_active_branch() {
         do_set_mdot(&mut model).is_ok(),
         "hot-only Teff must not evaluate cool Dutch branch"
     );
+    // Below T_low the unknown low-T scheme gives w = 0
+    // (`star/private/winds.f90:587-591`), not an error.
     model.teff = 6_000.0;
-    assert!(matches!(
-        do_set_mdot(&mut model),
-        Err(StarError::InvalidInput(_))
-    ));
+    assert!(do_set_mdot(&mut model).is_ok());
 
     // 4. Valid `DutchLowTScheme` names succeed and preserve helper signatures.
     for (name, expected_variant) in [
