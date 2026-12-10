@@ -35,8 +35,14 @@ MODES = ("harness", "trace", "compare")
 # Time added to the case budget for the build artifact download, the data
 # fetch and the post-step uploads (CLAUDE.md: at least 45 minutes headroom).
 HEADROOM_MIN = 45
-# One hosted job is 330 minutes; less the headroom above leaves 17100 s.
-MAX_TIMEOUT_SEC = (330 - HEADROOM_MIN) * 60
+# One hosted job runs at most 360 minutes; keep 5 of them spare, as
+# mesa-overlay.yml does (scripts/ci/mesa_overlay_inputs.py).
+MAX_JOB_MIN = 355
+# The longest case keeps the headroom mesa-overlay.yml keeps (25 minutes),
+# so both workflows give one case up to 19800 s; shorter cases keep the full
+# 45 minutes.
+MIN_HEADROOM_MIN = 25
+MAX_TIMEOUT_SEC = (MAX_JOB_MIN - MIN_HEADROOM_MIN) * 60
 MAX_RSS_LIMIT_GB = 14.0
 WINDOWS_BUNDLE = "mesa_stepdump_windows"
 _NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]*")
@@ -217,7 +223,9 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
                 "case": case,
                 "id": f"{suite}-{case}",
                 "timeout_sec": timeout,
-                "job_minutes": math.ceil(timeout / 60) + HEADROOM_MIN,
+                "job_minutes": min(
+                    MAX_JOB_MIN, math.ceil(timeout / 60) + HEADROOM_MIN
+                ),
             }
         )
     matrix = {"include": include}
