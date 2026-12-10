@@ -1899,7 +1899,6 @@ notes = "P4 port package: a contour path holds its n points in a Vec (the capaci
 "contour_path_t_merge_" = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::merge"
 "contour_path_t_point_" = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::from_point"
 "get_point" = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::get_point"
-"reallocate_contour_path_t_1_" = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath"
 "write_" = "crates/spyres-gyre/src/contour_path_m.rs::ContourPath::write"
 
 [[files]]
