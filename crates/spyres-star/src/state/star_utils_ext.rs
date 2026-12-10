@@ -936,6 +936,12 @@ pub fn model_var_and_equ_names(
         vars.push(String::from("w_div_wc"));
         equs.push(String::from("equ_w_div_wc"));
     }
+    // `j_rot` follows `w_div_wc` (`star/private/alloc.f90:2365-2369`,
+    // names at `:2413` and `:2429`).
+    if c.j_rot_flag {
+        vars.push(String::from("j_rot"));
+        equs.push(String::from("dj_rot_dt"));
+    }
     for name in &model.iso_names {
         vars.push(name.clone());
         equs.push(format!("equ_{name}"));
@@ -1235,6 +1241,19 @@ mod tests {
         assert_eq!(lookup_nameofvar(&m, "lnd"), 1);
         assert_eq!(lookup_nameofequ(&m, "equ_h1"), m.layout.nvar_hydro + 1);
         assert_eq!(lookup_nameofequ(&m, "du_dt"), m.layout.i_u.unwrap() + 1);
+        // `j_rot` and `dj_rot_dt` share the slot after `u`
+        // (`star/private/alloc.f90:2365-2369, 2395`).
+        let mut mj = m.clone();
+        mj.controls.j_rot_flag = true;
+        assert_eq!(
+            lookup_nameofvar(&mj, "j_rot"),
+            lookup_nameofvar(&mj, "u") + 1
+        );
+        assert_eq!(
+            lookup_nameofequ(&mj, "dj_rot_dt"),
+            lookup_nameofvar(&mj, "j_rot")
+        );
+        assert_eq!(lookup_nameofvar(&m, "j_rot"), 0);
 
         assert!(qhse_time_scale(&m, 1).expect("qhse") >= 0.0);
         assert!(eps_nuc_time_scale(&m, 1).expect("epsnuc") > 0.0);

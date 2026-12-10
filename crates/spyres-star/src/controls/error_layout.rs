@@ -480,7 +480,13 @@ impl VarLayout {
         }
     }
 
-    /// Returns the MESA equation slot name for 0-based equation `equ_idx`.
+    /// Returns the MESA equation slot name for 0-based equation `equ_idx`:
+    /// upstream's `s% nameofequ` (`star/private/alloc.f90:2416-2430`) and
+    /// `'equ_' // chem name` for species (`alloc.f90:2458`).
+    ///
+    /// With `u_flag` and no `v_flag` the momentum slot is upstream's
+    /// `i_du_dt = i_u` and `i_dv_dt = i_v = 0` (`alloc.f90:2377-2378`), so it
+    /// is named `du_dt`.
     #[must_use]
     pub fn equation_name(
         &self,
@@ -488,9 +494,12 @@ impl VarLayout {
         iso_names: &[String],
     ) -> String {
         if equ_idx == self.i_equ_l {
-            return String::from("equ_L");
+            return String::from("equL");
         }
         if equ_idx == self.i_dv_dt {
+            if self.i_v.is_none() && self.i_u.is_some() {
+                return String::from("du_dt");
+            }
             return String::from("dv_dt");
         }
         if equ_idx == self.i_dlnd_dt {
@@ -521,7 +530,7 @@ impl VarLayout {
             let j = equ_idx - self.nvar_hydro;
             return iso_names.get(j).map_or_else(
                 || format!("equ_chem_{j}"),
-                |name| format!("d_dt_{name}"),
+                |name| format!("equ_{name}"),
             );
         }
         format!("equ_{equ_idx}")
