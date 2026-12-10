@@ -99,6 +99,18 @@ def test_plan_without_timeout_uses_the_per_case_budget() -> None:
     assert out["job_minutes"] == str(max(r["job_minutes"] for r in rows))
 
 
+def test_plan_allows_19800_seconds_within_the_355_minute_job_limit() -> None:
+    assert cri.MAX_TIMEOUT_SEC == 19800
+    out = cri.plan(_env(TIMEOUT_SEC="19800"), REPO_ROOT)
+    row = json.loads(out["matrix"])["include"][0]
+    assert row["timeout_sec"] == 19800
+    # 330 minutes of run plus 25 of headroom fill the 355-minute job.
+    assert row["job_minutes"] == cri.MAX_JOB_MIN == 355
+    out = cri.plan(_env(TIMEOUT_SEC="17100"), REPO_ROOT)
+    row = json.loads(out["matrix"])["include"][0]
+    assert row["job_minutes"] == 285 + cri.HEADROOM_MIN
+
+
 @pytest.mark.parametrize(
     "over",
     [
@@ -106,7 +118,7 @@ def test_plan_without_timeout_uses_the_per_case_budget() -> None:
         {"TIMEOUT_SEC": "0"},
         {"TIMEOUT_SEC": "abc"},
         {"TIMEOUT_SEC": "99999"},
-        {"TIMEOUT_SEC": "17101"},
+        {"TIMEOUT_SEC": "19801"},
         {"MAX_RSS_GB": "nan"},
         {"MAX_RSS_GB": "64"},
         {"WINDOW": "w1"},
