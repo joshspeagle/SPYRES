@@ -508,7 +508,9 @@ fn remove_mixing_singletons(model: &mut StarModel, remove_conv: bool) {
 /// (`close_convection_gaps` in `star/private/mix_info.f90:1079-1087`).
 ///
 /// # Errors
-/// See [`close_gaps_or_hook`].
+/// Returns the `other_close_gaps` hook's error, or
+/// [`StarError::InvalidInput`] when `use_other_close_gaps` is set with no hook
+/// installed (a null procedure pointer upstream, #169).
 pub fn close_convection_gaps(model: &mut StarModel) -> Result<(), StarError> {
     let min_gap = model.controls.mix_wind.min_convective_gap;
     close_gaps_or_hook(model, MixingType::ConvectiveMixing, min_gap)
@@ -519,7 +521,9 @@ pub fn close_convection_gaps(model: &mut StarModel) -> Result<(), StarError> {
 /// (`close_thermohaline_gaps` in `star/private/mix_info.f90:1090-1098`).
 ///
 /// # Errors
-/// See [`close_gaps_or_hook`].
+/// Returns the `other_close_gaps` hook's error, or
+/// [`StarError::InvalidInput`] when `use_other_close_gaps` is set with no hook
+/// installed (a null procedure pointer upstream, #169).
 pub fn close_thermohaline_gaps(model: &mut StarModel) -> Result<(), StarError> {
     let min_gap = model.controls.mix_wind.min_thermohaline_gap;
     close_gaps_or_hook(model, MixingType::ThermohalineMixing, min_gap)
@@ -530,7 +534,9 @@ pub fn close_thermohaline_gaps(model: &mut StarModel) -> Result<(), StarError> {
 /// (`close_semiconvection_gaps` in `star/private/mix_info.f90:1101-1109`).
 ///
 /// # Errors
-/// See [`close_gaps_or_hook`].
+/// Returns the `other_close_gaps` hook's error, or
+/// [`StarError::InvalidInput`] when `use_other_close_gaps` is set with no hook
+/// installed (a null procedure pointer upstream, #169).
 pub fn close_semiconvection_gaps(
     model: &mut StarModel,
 ) -> Result<(), StarError> {
