@@ -9,12 +9,12 @@
 //! Upstream keeps the face and cell `*_ad` arrays (`Y_face_ad`, `PII_ad`,
 //! `Chi_ad`, `COUPL_ad`, `Lr_ad`, `Lc_ad`, `Lt_ad`) on the star between
 //! `set_RSP2_vars` (run by `set_hydro_vars`) and the equations. Here they
-//! live in [`Rsp2AdWork`], which [`set_rsp2_vars`] rebuilds from the same
+//! live in `Rsp2AdWork`, which `set_rsp2_vars` rebuilds from the same
 //! model state when the equations are assembled, so the values are the
 //! same. `Eq_ad` and `Uq_ad` are kept on the model (`model.aux.eq_ad`,
 //! `model.aux.uq_ad`), where the energy and momentum equations read them.
 //!
-//! The turbulent velocity `w(k)` is stored as `et_rsp = w^2`; [`wrap_w`]
+//! The turbulent velocity `w(k)` is stored as `et_rsp = w^2`; `wrap_w`
 //! recovers `w = sqrt(w^2)`, which is exact for $2^{-511} \le w \le 2^{511}$.
 
 use spyres_const::{BOLTZ_SIGMA, CLIGHT, CRAD, PI, PI4, SQRT_2_DIV_3};
@@ -384,8 +384,8 @@ pub(crate) fn calc_ptrb_ad_tw(
 /// the `m1` slots (`shift_m1(Ptrb)`).
 ///
 /// The `is_bad(Ptrb)` stop and an invalid `RSP_nz_div_IBOTOM` are returned
-/// as errors only through [`do1_turbulent_energy_eqn`] and
-/// [`set_rsp2_vars`]; here such a cell yields a non-finite value.
+/// as errors only through `do1_turbulent_energy_eqn` and
+/// `set_rsp2_vars`; here such a cell yields a non-finite value.
 #[must_use]
 pub fn eval_rsp2_ptrb_cell_ad(
     model: &StarModel,
@@ -942,7 +942,7 @@ pub(crate) fn set_rsp2_vars(
 /// `star/private/hydro_rsp2.f90:53-111`).
 ///
 /// # Errors
-/// As [`set_rsp2_vars`].
+/// As `set_rsp2_vars`.
 pub fn update_rsp2_vars_ad(model: &mut StarModel) -> Result<(), StarError> {
     set_rsp2_vars(model).map(|_| ())
 }
@@ -1057,7 +1057,7 @@ fn do1_turbulent_energy_eqn(
 ///
 /// # Errors
 /// Returns the first error of the equation routines, of
-/// [`set_rsp2_vars`], or of `set_energy_eqn_scal`.
+/// `set_rsp2_vars`, or of `set_energy_eqn_scal`.
 pub fn eval_and_save_rsp2_eqns(
     model: &mut StarModel,
     sys: &mut HenyeySystem,

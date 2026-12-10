@@ -201,7 +201,7 @@ pub(crate) fn hp_face_for_rsp2_eqn(
 /// `Hp_face_for_rsp2_val` (`star/private/hydro_rsp2.f90:214-223`).
 ///
 /// # Errors
-/// As [`hp_face_for_rsp2_eqn`].
+/// As `hp_face_for_rsp2_eqn`.
 pub fn hp_face_for_rsp2_val(
     model: &StarModel,
     k: usize,
