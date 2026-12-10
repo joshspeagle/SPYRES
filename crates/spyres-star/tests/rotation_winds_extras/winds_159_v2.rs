@@ -111,7 +111,13 @@ fn winds_159_v2_closed_form_scheme_identities() {
         rel_err(w_reimers, 2.0e-13) < 1.0e-15,
         "reimers unity mismatch: {w_reimers:.16e}"
     );
-    assert_eq!(eval_reimers_wind(L_SUN, M_SUN, R_SUN, -0.1).to_bits(), 0);
+    // No eta/L guards upstream (`star/private/winds.f90:323,363`): a negative
+    // scaling factor gives a negative rate.
+    assert_eq!(
+        eval_reimers_wind(L_SUN, M_SUN, R_SUN, -0.1).to_bits(),
+        ((4.0e-13 * (L_SUN * R_SUN / M_SUN) / (L_SUN * R_SUN / M_SUN)) * -0.1)
+            .to_bits()
+    );
     assert_eq!(eval_reimers_wind(0.0, M_SUN, R_SUN, 1.0).to_bits(), 0);
 
     // 2. Blocker (1995): unity point gives 4e-13 * 4.83e-9 = 1.932e-21.
@@ -299,10 +305,25 @@ fn winds_159_v2_dutch_guards_and_set_mdot_cross_check() {
             0.28,
             0.02,
             DutchLowTScheme::VanLoon,
-            -1.0,
+            0.0,
         )
         .to_bits(),
         0
+    );
+    // `Dutch_scaling_factor == 0` short-circuits to `w = 0`
+    // (`star/private/winds.f90:345-346`); a negative factor is not guarded.
+    assert!(
+        eval_dutch_wind(
+            1.0e5 * L_SUN,
+            15.0 * M_SUN,
+            50.0 * R_SUN,
+            15_000.0,
+            0.70,
+            0.28,
+            0.02,
+            DutchLowTScheme::VanLoon,
+            -1.0,
+        ) < 0.0
     );
 
     // Cross-check `set_mdot` direct helper vs `eval_reimers_wind`.
@@ -377,34 +398,32 @@ fn winds_159_v2_other_wind_precedence_and_error_guards() {
     assert_eq!(extras_blend.calls.borrow().len(), 2);
     assert!(rel_err(got_blend, -5.0e-7 * M_SUN / SECYER) < 1.0e-15);
 
-    // 2. `scheme = 'Other'` works even when `use_other_wind = false`.
+    // 2. `scheme = 'other'` works even when `use_other_wind = false`.
     let mut m_sch = base.clone();
     clear_wind_schemes(&mut m_sch);
     m_sch.controls.use_other_wind = false;
-    m_sch.controls.mix_wind.hot_wind_scheme = String::from("Other");
+    m_sch.controls.mix_wind.hot_wind_scheme = String::from("other");
     m_sch.teff = 20_000.0;
     let extras_sch = RecordingOtherWindExtras::new(4.0e-8);
     let got_sch = do_set_mdot_with_extras(&mut m_sch, &extras_sch)
-        .expect("scheme='Other' invokes other_wind");
+        .expect("scheme='other' invokes other_wind");
     assert_eq!(got_sch.to_bits(), (-4.0e-8 * M_SUN / SECYER).to_bits());
 
     // 3. Missing hook with `use_other_wind = true` or `scheme = 'Other'` fails
-    //    loudly (#147/#148, intentional fail-loudly policy over upstream
-    //    `null_other_wind` returning `w = 0` at `star/private/init.f90:599`,
-    //    `star/other/other_wind.f90:35-48`).
+    //    runs upstream's default `null_other_wind` (`w = 0`,
+    //    `star/private/init.f90:599`, `star/other/other_wind.f90:35-48`).
     m.teff = 20_000.0;
-    let err_missing = do_set_mdot(&mut m)
-        .expect_err("use_other_wind without hook must fail loudly");
-    assert!(err_missing.to_string().contains(
-        "use_other_wind / scheme='other' requires an other_wind hook"
-    ));
+    let w_missing = do_set_mdot(&mut m).expect("null other_wind gives w = 0");
+    assert!(w_missing <= 0.0);
     let mut m_sch_null = m_sch.clone();
     m_sch_null.teff = 20_000.0;
-    let err_sch_missing = do_set_mdot(&mut m_sch_null)
-        .expect_err("scheme='Other' without hook must fail loudly");
-    assert!(err_sch_missing.to_string().contains(
-        "use_other_wind / scheme='other' requires an other_wind hook"
-    ));
+    do_set_mdot(&mut m_sch_null).expect("null other_wind gives w = 0");
+    // `scheme == 'other'` is case-sensitive: `'Other'` is an unknown name
+    // (`star/private/winds.f90:319,399-403`).
+    let mut m_cap = m_sch.clone();
+    m_cap.controls.mix_wind.hot_wind_scheme = String::from("Other");
+    m_cap.teff = 20_000.0;
+    assert!(do_set_mdot(&mut m_cap).is_err());
 
     // 4. Unknown scheme with `use_other_wind = false` still fails loudly.
     m.controls.use_other_wind = false;

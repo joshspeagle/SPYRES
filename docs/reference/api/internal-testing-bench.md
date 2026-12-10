@@ -169,6 +169,10 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.compare.artifact_compare
 
+`spyres.testing.compare.declared_artifacts` preserves and compares declared non-history case outputs (`.mod`, profiles, photos, RSP `map.data`, `astero` outputs, and extras files) byte-for-byte against MESA `26.4.1` references under opt-in `--compare-artifacts` (`#1024`).
+
+::: spyres.testing.compare.declared_artifacts
+
 ---
 
 ## Performance Benchmark Harness (`spyres.bench`)

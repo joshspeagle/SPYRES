@@ -390,10 +390,17 @@ pub fn pick_next_timestep(
     // reports ratios only, so the hard-limit retry that belongs to
     // `timestep_controller` is not applied here.
     let log_max_t = maxval_mesa(&model.ln_t[..model.nz]) / spyres_const::LN10;
+    let mut diag = model.aux.step_hist.tlim_diag;
     let ratio_burn = crate::evolve::timestep_checks::check_dx_nuc_drop_full(
-        model, true, log_max_t,
+        model, true, log_max_t, &mut diag,
     )
-    .expect("hard limit is skipped, so the check cannot fail");
+    .map_err(|e| match e {
+        crate::evolve::timestep_checks::CheckFailure::Fatal(err) => err,
+        crate::evolve::timestep_checks::CheckFailure::Retry(msg) => {
+            StarError::InvalidInput(msg)
+        }
+    })?;
+    model.aux.step_hist.tlim_diag = diag;
 
     let (dt_limit_ratio, base_reason) = if ratio_burn > ratio_vc {
         (ratio_burn, TimestepLimitReason::NuclearBurn)

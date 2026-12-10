@@ -1252,6 +1252,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_build_initial_model",
     "use_other_cgrav",
     "use_other_eval_fp_ft",
+    "use_other_j_for_adjust_j_lost",
     "use_other_kap",
     "use_other_mesh_delta_coeff_factor",
     "use_other_mesh_functions",

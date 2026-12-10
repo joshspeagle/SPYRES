@@ -39,6 +39,7 @@ def run_trace_inprocess(
     skip_optional: bool = True,
     respect_intervals: bool = False,
     write_profiles: bool = False,
+    keep_artifacts: bool = False,
     is_logs_dir: bool = True,
     numerics_mode: str | None = None,
     allow_unsupported_controls: bool = False,
@@ -55,6 +56,8 @@ def run_trace_inprocess(
         skip_optional: Skip optional multi-stage setup stages when True.
         respect_intervals: Honor ``history_interval`` instead of every step.
         write_profiles: Enable writing radial ``profileN.data`` files.
+        keep_artifacts: Preserve models, profiles, photos, and declared outputs
+            under ``out_target`` when running against a directory target.
         is_logs_dir: Treat ``out_target`` as a root directory when True.
         numerics_mode: Arithmetic mode (``"strict"`` or ``"fast"``; defaults
             to active ``SPYRES_NUMERICS_MODE`` / process mode).
@@ -95,6 +98,7 @@ def run_trace_inprocess(
             skip_optional=skip_optional,
             respect_intervals=respect_intervals,
             write_profiles=write_profiles,
+            keep_artifacts=keep_artifacts,
             is_logs_dir=is_logs_dir,
             numerics_mode=eff_mode,
             allow_unsupported_controls=allow_unsupported_controls,
@@ -108,6 +112,20 @@ def run_trace_inprocess(
     resolved_extras = extras
     if resolved_extras is None and factory is not None:
         resolved_extras = factory(suite, case_dir)
+    if suite in ("binary", "astero") and keep_artifacts and is_logs_dir:
+        return _stage_logs_runner.run_binary_or_astero_preserving_artifacts(
+            suite,
+            case_dir,
+            out_target,
+            max_steps=max_steps,
+            skip_optional=skip_optional,
+            respect_intervals=respect_intervals,
+            write_profiles=write_profiles,
+            is_logs_dir=is_logs_dir,
+            numerics_mode=eff_mode,
+            allow_unsupported_controls=allow_unsupported_controls,
+            extras=resolved_extras,
+        )
     if suite == "binary":
         return dict(
             _rust.trace_binary_case(
@@ -156,6 +174,7 @@ _RUST_WORKER_BOOTSTRAP = "\n".join(
         "p.add_argument('--full-stages', action='store_true')",
         "p.add_argument('--respect-intervals', action='store_true')",
         "p.add_argument('--write-profiles', action='store_true')",
+        "p.add_argument('--keep-artifacts', action='store_true')",
         "p.add_argument('--numerics-mode', choices=('strict', 'fast'),",
         "               default='strict')",
         "p.add_argument('--allow-unsupported-controls', action='store_true')",
@@ -173,7 +192,29 @@ _RUST_WORKER_BOOTSTRAP = "\n".join(
         "        skip_optional=not ns.full_stages,",
         "        respect_intervals=ns.respect_intervals,",
         "        write_profiles=ns.write_profiles,",
+        "        keep_artifacts=ns.keep_artifacts,",
         "        is_logs_dir=bool(ns.is_logs_dir),",
+        "        numerics_mode=ns.numerics_mode,",
+        "        allow_unsupported_controls=bool(",
+        "            ns.allow_unsupported_controls",
+        "        ),",
+        "    )",
+        "elif (",
+        "    ns.suite in ('binary', 'astero')",
+        "    and ns.keep_artifacts",
+        "    and ns.is_logs_dir",
+        "):",
+        "    art_fn = (",
+        "        _stage_logs_runner",
+        "        .run_binary_or_astero_preserving_artifacts",
+        "    )",
+        "    rep = art_fn(",
+        "        ns.suite, pathlib.Path(ns.case_dir), out,",
+        "        max_steps=ns.max_steps,",
+        "        skip_optional=not ns.full_stages,",
+        "        respect_intervals=ns.respect_intervals,",
+        "        write_profiles=ns.write_profiles,",
+        "        is_logs_dir=True,",
         "        numerics_mode=ns.numerics_mode,",
         "        allow_unsupported_controls=bool(",
         "            ns.allow_unsupported_controls",
@@ -322,6 +363,7 @@ def _run_traced_worker(
     skip_optional: bool,
     respect_intervals: bool,
     write_profiles: bool,
+    keep_artifacts: bool,
     is_logs_dir: bool,
     numerics_mode: str,
     allow_unsupported_controls: bool,
@@ -384,6 +426,8 @@ def _run_traced_worker(
             cmd.append("--respect-intervals")
         if write_profiles:
             cmd.append("--write-profiles")
+        if keep_artifacts:
+            cmd.append("--keep-artifacts")
         if allow_unsupported_controls:
             cmd.append("--allow-unsupported-controls")
         if not use_rust_only and extras_factory:
@@ -601,6 +645,7 @@ def run_traced_case(
     skip_optional: bool = True,
     respect_intervals: bool = False,
     write_profiles: bool = False,
+    keep_artifacts: bool = False,
     is_logs_dir: bool = True,
     numerics_mode: str | None = None,
     allow_unsupported_controls: bool = False,
@@ -621,6 +666,7 @@ def run_traced_case(
         skip_optional: Skip optional setup stages when True.
         respect_intervals: Honor ``history_interval`` instead of every step.
         write_profiles: Enable writing radial ``profileN.data`` files.
+        keep_artifacts: Preserve non-history artifacts under ``out_target``.
         is_logs_dir: Treat ``out_target`` as a root directory when True.
         numerics_mode: Arithmetic mode (``"strict"`` or ``"fast"``; defaults
             to active ``SPYRES_NUMERICS_MODE`` / process mode).
@@ -655,6 +701,8 @@ def run_traced_case(
         raise ValueError(f"max_steps must be non-negative, got {max_steps}")
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
     runner_paths._clear_stale_history_outputs(out_target, is_logs_dir)
+    if keep_artifacts and is_logs_dir:
+        runner_paths.clear_stale_artifact_outputs(out_target)
     outcome = _run_traced_case_once(
         suite,
         case_dir,
@@ -663,6 +711,7 @@ def run_traced_case(
         skip_optional=skip_optional,
         respect_intervals=respect_intervals,
         write_profiles=write_profiles,
+        keep_artifacts=keep_artifacts,
         is_logs_dir=is_logs_dir,
         numerics_mode=eff_mode,
         allow_unsupported_controls=allow_unsupported_controls,
@@ -692,6 +741,7 @@ def _run_traced_case_once(
     skip_optional: bool,
     respect_intervals: bool,
     write_profiles: bool,
+    keep_artifacts: bool,
     is_logs_dir: bool,
     numerics_mode: str,
     allow_unsupported_controls: bool,
@@ -721,6 +771,7 @@ def _run_traced_case_once(
             skip_optional=skip_optional,
             respect_intervals=respect_intervals,
             write_profiles=write_profiles,
+            keep_artifacts=keep_artifacts,
             is_logs_dir=is_logs_dir,
             numerics_mode=eff_mode,
             allow_unsupported_controls=allow_unsupported_controls,
@@ -746,6 +797,7 @@ def _run_traced_case_once(
             skip_optional=skip_optional,
             respect_intervals=respect_intervals,
             write_profiles=write_profiles,
+            keep_artifacts=keep_artifacts,
             is_logs_dir=is_logs_dir,
             numerics_mode=eff_mode,
             allow_unsupported_controls=allow_unsupported_controls,
@@ -867,6 +919,7 @@ def run_case_with_diagnostic(
     *,
     max_steps: int | None = None,
     respect_intervals: bool = True,
+    keep_artifacts: bool = False,
     numerics_mode: str | None = None,
     allow_unsupported_controls: bool = False,
     extras_factory: str | None = None,
@@ -925,6 +978,7 @@ def run_case_with_diagnostic(
             out_target,
             max_steps=max_steps,
             respect_intervals=respect_intervals,
+            keep_artifacts=keep_artifacts,
             numerics_mode=numerics_mode,
             allow_unsupported_controls=False,
             extras_factory=extras_factory,
@@ -968,6 +1022,7 @@ def run_case_with_diagnostic(
         out_target,
         max_steps=max_steps,
         respect_intervals=respect_intervals,
+        keep_artifacts=keep_artifacts,
         numerics_mode=numerics_mode,
         allow_unsupported_controls=True,
         extras_factory=extras_factory,
