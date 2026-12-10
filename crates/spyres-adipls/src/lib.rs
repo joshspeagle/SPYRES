@@ -41,6 +41,7 @@ pub mod adipls_kernels;
 pub mod adipls_misc;
 pub mod adipls_nrkint;
 pub mod adipls_nrkm;
+pub mod adipls_ofiles;
 pub mod adipls_rdfrqr;
 pub mod adipls_readml;
 pub mod adipls_rotation;

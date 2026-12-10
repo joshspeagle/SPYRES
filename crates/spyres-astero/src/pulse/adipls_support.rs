@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
+use spyres_adipls::adipls_ofiles::{Cofile, UnitWrite};
 use spyres_adipls::{
     dfsig_from_delta_nu, fgong_amdl, parse_adipls_pruned_file,
     parse_redistrb_pruned_file, resolve_store_model_flags,
@@ -98,7 +99,15 @@ fn process_solver(case_dir: &Path, input: AdiplsInput) -> Arc<AdiplsSolver> {
     let mut map = solver_map().lock().unwrap_or_else(PoisonError::into_inner);
     Arc::clone(
         map.entry(solver_key(case_dir))
-            .or_insert_with(|| Arc::new(AdiplsSolver::new(input))),
+            // MESA runs in the case directory, where ADIPLS writes its
+            // files (`adipls.c.d.f:1506-1522`); `set_output_root` redirects
+            // them with the other per-model outputs.
+            .or_insert_with(|| {
+                Arc::new(
+                    AdiplsSolver::new(input)
+                        .with_io_dir(case_dir.to_path_buf()),
+                )
+            }),
     )
 }
 
@@ -324,6 +333,8 @@ impl AsteroAdipls {
     ) {
         self.mode_output_dir = output_root.to_path_buf();
         self.astero_results_dir = output_root.join(results_subdir);
+        // ADIPLS's own files (`adipls.c.d.f:1506-1522`) follow.
+        self.solver.set_io_dir(output_root.to_path_buf());
     }
 
     /// Wall-clock duration in seconds of the most recent ADIPLS solver call,
@@ -1132,6 +1143,14 @@ impl SigoutHandler for AdiplsModeSaveSigoutHandler {
         saved: spyres_adipls::HandlerSaved,
     ) -> Option<spyres_adipls::HandlerSaved> {
         self.inner.install_saved(saved)
+    }
+
+    fn install_cofile(&mut self, cofile: &Cofile) {
+        self.inner.install_cofile(cofile);
+    }
+
+    fn take_unit_writes(&mut self) -> Vec<UnitWrite> {
+        self.inner.take_unit_writes()
     }
 
     fn take_saved(&mut self) -> Option<spyres_adipls::HandlerSaved> {

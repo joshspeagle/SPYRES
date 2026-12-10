@@ -33,6 +33,12 @@ module = "adipls"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-adipls/tests/adipls/ofiles_units.rs"
+language = "rust"
+module = "adipls"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-adipls/tests/adipls/srdist_main.rs"
 language = "rust"
 module = "adipls"

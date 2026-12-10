@@ -19,6 +19,7 @@ use spyres_const::PI4;
 use crate::adipls_kernels::{gm1ker, Gm1kerOutput};
 use crate::adipls_misc::nrtssl;
 use crate::adipls_nrkint::{rhsnrm, RhsnrmMesh};
+use crate::adipls_ofiles::{Cofile, UnfItem, UnitWrite};
 use crate::adipls_rotation::{rotker, Delta2State};
 use crate::error::AdiplsError;
 use crate::gensr::{
@@ -1093,6 +1094,17 @@ pub struct SigoutState {
     pub ssm_records: Vec<SetssmOutput>,
     /// Final mode records populated via [`spcout_adi`](crate::output::spcout_adi).
     pub mode_store: AdiModeStore,
+    /// `common/cofile/` after the call's opens (`adipls.c.d.f:1503-1522`),
+    /// installed by the solver; `None` for a state built without one, where
+    /// [`Self::nscfil`] replays the open sequence instead.
+    pub cofile: Option<Cofile>,
+    /// `nfmesh` of `common/coutpt/`: 1 for every library call, which always
+    /// sets `nwmod = 1` (`adipls.c.d.f:1546`, `:1577-1584`); cleared after the
+    /// mesh record of `nfmode = 2, 3` (`sigout.c.d.f:334-340`).
+    pub nfmesh: i32,
+    /// Records `sigout`, `rotker` and `gm1ker` write to Fortran units, in
+    /// statement order, for the solver to write to disk.
+    pub unit_writes: Vec<UnitWrite>,
 }
 
 impl SigoutState {
@@ -1137,6 +1149,9 @@ impl SigoutState {
             lir_state: LirState::default(),
             ssm_records: Vec::new(),
             mode_store: AdiModeStore::new(),
+            cofile: None,
+            nfmesh: 1,
+            unit_writes: Vec::new(),
         }
     }
 
@@ -1148,6 +1163,9 @@ impl SigoutState {
     /// scratch slot.
     #[must_use]
     pub fn nscfil(&self, unit: i32) -> bool {
+        if let Some(cofile) = &self.cofile {
+            return cofile.nscfil(unit);
+        }
         if unit <= 0 {
             return false;
         }
@@ -1187,6 +1205,16 @@ impl SigoutState {
             }
         }
         target_open
+    }
+
+    /// `opnfil` (`gensr/ofiles.c.f:165-203`): unit `unit` is listed in
+    /// `common/cofile/`.
+    #[must_use]
+    pub fn opnfil(&self, unit: i32) -> bool {
+        self.cofile.as_ref().map_or_else(
+            || self.files.iter().any(|e| e.unit == unit),
+            |c| c.opnfil(unit),
+        )
     }
 }
 
@@ -1248,6 +1276,14 @@ impl SigoutHandler for DefaultSigoutHandler {
         None
     }
 
+    fn install_cofile(&mut self, cofile: &Cofile) {
+        self.state.cofile = Some(cofile.clone());
+    }
+
+    fn take_unit_writes(&mut self) -> Vec<UnitWrite> {
+        std::mem::take(&mut self.state.unit_writes)
+    }
+
     fn take_saved(&mut self) -> Option<HandlerSaved> {
         Some(HandlerSaved {
             varfrq_cache: std::mem::take(&mut self.state.varfrq_cache),
@@ -1256,6 +1292,104 @@ impl SigoutHandler for DefaultSigoutHandler {
             varcon: Some(self.state.varcon),
         })
     }
+}
+
+/// The record `write(ids) cs,nn,(x(n),k(n),n=1,nn)` of `rotker`
+/// (`rotker.c.d.f:116`) and `gm1ker` (`gm1ker.n.d.f:111`).
+fn kernel_record(
+    unit: i32,
+    cs: &[f64; 50],
+    x: &[f64],
+    kernel: &[f64],
+    nn: usize,
+) -> Result<UnitWrite, AdiplsError> {
+    let nn_i =
+        i32::try_from(nn).map_err(|_| AdiplsError::ConversionOverflow {
+            field: "nn",
+            value: f64::from(u32::MAX),
+        })?;
+    if x.len() < nn || kernel.len() < nn {
+        return Err(AdiplsError::InvalidModel {
+            message: format!(
+                "kernel record of {nn} points from shorter arrays"
+            ),
+        });
+    }
+    let mut xk = Vec::with_capacity(2 * nn);
+    for n in 0..nn {
+        xk.push(x[n]);
+        xk.push(kernel[n]);
+    }
+    Ok(UnitWrite::unformatted(
+        unit,
+        &[UnfItem::F64s(cs), UnfItem::I32(nn_i), UnfItem::F64s(&xk)],
+    ))
+}
+
+/// The eigenfunction records of `sigout` on unit `idsefn`
+/// (`sigout.c.d.f:325-353`), for `n = nw1..nn`:
+/// - `nfmode = 1`: `csummm, nnw, (x(n), y(1:4,n), y(7:8,n))`;
+/// - otherwise first, while `nfmesh /= 0`, the mesh `nnw, x(n)` (and
+///   `nfmesh = 0`), then `csummm, y(1:2,n)` for `nfmode = 2` or
+///   `csummm, y(7:8,n)` otherwise.
+///
+/// For a radial mode `sigout` sets only `y(7,.)` (`iwn = 1`, `:145-150`), so
+/// `y(8,.)` is what `common/yyyyyy/` held from earlier modes (zero at load).
+fn efn_records(
+    args: &SigoutArgs<'_>,
+    state: &mut SigoutState,
+) -> Result<(), AdiplsError> {
+    let unit = state.dsn.idsefn;
+    let (nw1, nn, iy) = (args.nw1, args.nn, args.iy);
+    let nfmode = state.out.nfmode;
+    if iy < 8 || args.y.len() < nn * iy || args.x.len() < nn || nw1 == 0 {
+        return Err(AdiplsError::InvalidModel {
+            message: format!(
+                "eigenfunction record needs y(8,{nn}) with iy = {iy} \
+                 (sigout.c.d.f:331-344)"
+            ),
+        });
+    }
+    let nnw_i = i32::try_from(nn + 1 - nw1).map_err(|_| {
+        AdiplsError::ConversionOverflow {
+            field: "nnw",
+            value: f64::from(u32::MAX),
+        }
+    })?;
+    let y = |i: usize, n: usize| args.y[(n - 1) * iy + i - 1];
+    let cs = args.csummm.words();
+    if nfmode == 1 {
+        let mut vals = Vec::with_capacity((nn + 1 - nw1) * 7);
+        for n in nw1..=nn {
+            vals.push(args.x[n - 1]);
+            for i in [1, 2, 3, 4, 7, 8] {
+                vals.push(y(i, n));
+            }
+        }
+        state.unit_writes.push(UnitWrite::unformatted(
+            unit,
+            &[UnfItem::Bits(cs), UnfItem::I32(nnw_i), UnfItem::F64s(&vals)],
+        ));
+    } else {
+        if state.nfmesh != 0 {
+            state.unit_writes.push(UnitWrite::unformatted(
+                unit,
+                &[UnfItem::I32(nnw_i), UnfItem::F64s(&args.x[nw1 - 1..nn])],
+            ));
+            state.nfmesh = 0;
+        }
+        let (i1, i2) = if nfmode == 2 { (1, 2) } else { (7, 8) };
+        let mut vals = Vec::with_capacity((nn + 1 - nw1) * 2);
+        for n in nw1..=nn {
+            vals.push(y(i1, n));
+            vals.push(y(i2, n));
+        }
+        state.unit_writes.push(UnitWrite::unformatted(
+            unit,
+            &[UnfItem::Bits(cs), UnfItem::F64s(&vals)],
+        ));
+    }
+    Ok(())
 }
 
 /// Post-process one solved (or scanned) adiabatic oscillation mode:
@@ -1269,8 +1403,8 @@ impl SigoutHandler for DefaultSigoutHandler {
 ///
 /// # Errors
 /// Returns:
-/// - [`AdiplsError::UnsupportedControl`] if the disk eigenfunction write
-///   (`nfmode`/`nfmscn`) is requested.
+/// - [`AdiplsError::InvalidModel`] for the undefined `y(8,.)` of a radial
+///   mode in the eigenfunction record (#169).
 /// - [`AdiplsError`] from [`kiner_with_observer`], [`varfrq_with_observer`],
 ///   [`setssm`], [`setobs_st`], or `spcout_adi`.
 #[allow(clippy::too_many_lines, clippy::float_cmp, clippy::similar_names)]
@@ -1603,6 +1737,21 @@ pub fn sigout(
                 args.csummm.set_f64(i + 1, *c)?;
                 cs[i] = *c;
             }
+            // `if(opnfil(idsrkr).and.nscfil(idsrkr)) write(idsrkr)
+            // cs,nn,(x(n),w(1,n),n=1,nn)` (`rotker.c.d.f:114-116`).
+            let idsrkr = state.dsn.idsrkr;
+            if out.record_written
+                && state.opnfil(idsrkr)
+                && state.nscfil(idsrkr)
+            {
+                state.unit_writes.push(kernel_record(
+                    idsrkr,
+                    &out.cs,
+                    x_w,
+                    &out.kernel,
+                    nnw,
+                )?);
+            }
             if out.record_written {
                 state.rotker_records.push(RotkerRecord {
                     cs: out.cs,
@@ -1629,19 +1778,31 @@ pub fn sigout(
                 &cs,
                 &mut state.varcon,
             )?;
+            // `write(idsgkr) cs,nn,(x(n),wrk(1,n),n=1,nn)`, unconditional
+            // (`gm1ker.n.d.f:111`).
+            state.unit_writes.push(kernel_record(
+                state.dsn.idsgkr,
+                &rec.cs,
+                &rec.x,
+                &rec.kernel,
+                rec.nn,
+            )?);
             state.gm1ker_records.push(rec);
         }
     }
+    // Mode on disc (`sigout.c.d.f:325-353`).
     if ((state.out.nfmode >= 1 && args.isolcv != -1) || state.nfmscn == 1)
         && state.nscfil(state.dsn.idsefn)
     {
-        return Err(AdiplsError::UnsupportedControl {
-            control: "nfmode",
-            message: format!(
-                "sigout disk eigenfunction output (nfmode={}, nfmscn={}) is unported in Package A2b",
-                state.out.nfmode, state.nfmscn
-            ),
-        });
+        efn_records(args, state)?;
+    }
+
+    // Grand summary (`sigout.c.d.f:355-359`).
+    if state.dsn.idsgsm > 0 && state.nscfil(state.dsn.idsgsm) {
+        state.unit_writes.push(UnitWrite::unformatted(
+            state.dsn.idsgsm,
+            &[UnfItem::Bits(args.csummm.words())],
+        ));
     }
 
     if state.dsn.idsssm > 0 && state.nscfil(state.dsn.idsssm) {

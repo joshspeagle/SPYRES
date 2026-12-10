@@ -867,7 +867,7 @@ upstream_sha256 = "ce3ad61ab7f7e937a6ab609f19023bf4b6b8e21081c33acc17699e2f1d02e
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
 routine_map_partial = ["sigout"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`); `itssol == 1` calls `nrtssl` with `rhsnrm`, `irotkr > 0` calls `rotker` and `igm1kr == 1` calls `gm1ker` (their `idsrkr`/`idsgkr` records are kept in `SigoutState`); only disk `nfmode` returns `UnsupportedControl`. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`); `itssol == 1` calls `nrtssl` with `rhsnrm`, `irotkr > 0` calls `rotker` and `igm1kr == 1` calls `gm1ker`; the unformatted records on `idsefn` (`nfmode`, `nfmscn`, `nfmesh`), `idsgsm`, `idsrkr` and `idsgkr` are written through `SigoutState::unit_writes` (`adipls_ofiles.rs`). Partial: the `idsssm` short-summary records (`ssummm(7)` and `ssmmod(7)` are never set and `sigout` is not `save`d, so those words are undefined) and the formatted `istdou`/`istdpr` diagnostics. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
 [files.routine_map]
 "sigout" = "crates/spyres-adipls/src/postproc.rs::sigout"
 
@@ -1257,12 +1257,21 @@ module = "adipls"
 upstream_lines = 506
 upstream_sha256 = "318e396494d08b299236557a8e57941a32379c21e843f1be31f94999c9fe733b"
 status = "partial"
-spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/postproc.rs"]
-routine_map_partial = ["nscfil", "ofiles"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 2/12 routines mapped: `nscfil` (`postproc.rs::nscfil`, checks the 7 fixed ADIPLS output units in memory rather than general `common/cofile/` via `stfile`) and `ofiles` unit/path block reader (`parser.rs::parse_ofiles_block`, mirroring `ofiles.c.f:61-73` with `'0' -> '/dev/null'` normalization; in-memory `SigoutState` replaces `common/cofile/`). Disk I/O routines (`stfile`, `addfil`, `opnfil`, `newfil`, `openf`, `openfc`, `openfs`, `dmpfil`, `blopen`, `close_file`) are unported; `gensr/ofiles.f` is the unlinked duplicate."
+spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/postproc.rs", "crates/spyres-adipls/src/adipls_ofiles.rs"]
+routine_map_partial = ["ofiles", "stfile", "addfil", "nscfil", "newfil", "openf", "openfc", "openfs", "close_file"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). `common/cofile/` is `adipls_ofiles.rs::Cofile` (zeroed as `block data blopen`), the unit connections `FortranUnits` (gfortran semantics: 4-byte record markers, rewrite from the start, implicit `fort.<unit>`, reopen checks), and `AdiplsIo` holds `cofile`, the saved `nnul` of `openf` and `trailer_par`. `ofiles` reads list-directed (`parser.rs::parse_ofiles_block`). Partial: the formatted diagnostics these routines write to `istdou`/`istdpr` (`ofiles` listing, `stfile` not-found list, `addfil`, `openf` formats 100/110 and scratch messages) are not written; `opnfil` (hard-coded `idiag = 0`) and `dmpfil` are complete. The scratch-file name uses `system_clock`, whose value is not reproducible. `gensr/ofiles.f` is the unlinked duplicate."
 [files.routine_map]
-"nscfil" = "crates/spyres-adipls/src/postproc.rs::nscfil"
-"ofiles" = "crates/spyres-adipls/src/parser.rs::parse_ofiles_block"
+"ofiles" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::ofiles"
+"stfile" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::stfile"
+"addfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::addfil"
+"opnfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::opnfil"
+"nscfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::nscfil"
+"newfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::newfil"
+"openf" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::openf"
+"openfc" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::openfc"
+"openfs" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::openfs"
+"dmpfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::dmpfil"
+"close_file" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::close_file"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/ofiles.f"

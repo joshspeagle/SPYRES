@@ -2,6 +2,7 @@
 //! ADIPLS oracle tap events, observers, diagnostic log records, and mutable
 //! solver context structs (`"infrastructure, no upstream counterpart"`).
 
+use crate::adipls_ofiles::{Cofile, UnitWrite};
 use crate::adipls_rotation::Delta2State;
 use crate::model::AmdlAa;
 use crate::output::Csummm;
@@ -333,6 +334,18 @@ pub trait SigoutHandler {
     /// Hand back the state after the call, for the next call. A handler that
     /// ignored [`install_saved`](Self::install_saved) returns `None`.
     fn take_saved(&mut self) -> Option<HandlerSaved>;
+
+    /// Receive `common/cofile/` as the call's opens leave it
+    /// (`adipls.c.d.f:1506-1522`), which `sigout` and `rotker` test with
+    /// `nscfil` and `opnfil`. A handler that writes no unit records may
+    /// ignore it.
+    fn install_cofile(&mut self, cofile: &Cofile);
+
+    /// Hand back the records written to Fortran units since the last call
+    /// of this method, in statement order; the solver writes them before
+    /// label 90 closes the units. A wrapper must forward this to the
+    /// handler it wraps.
+    fn take_unit_writes(&mut self) -> Vec<UnitWrite>;
 }
 
 /// Default no-op `sigout` handler used by Package A2a scan/solve tests.
@@ -358,6 +371,12 @@ impl SigoutHandler for NoopSigoutHandler {
 
     fn install_saved(&mut self, saved: HandlerSaved) -> Option<HandlerSaved> {
         Some(saved)
+    }
+
+    fn install_cofile(&mut self, _cofile: &Cofile) {}
+
+    fn take_unit_writes(&mut self) -> Vec<UnitWrite> {
+        Vec::new()
     }
 
     fn take_saved(&mut self) -> Option<HandlerSaved> {

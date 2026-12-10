@@ -733,48 +733,64 @@ fn parse_ofiles_block(
     cursor: &mut usize,
     kind: &'static str,
 ) -> Result<Vec<AdiFileUnit>, AdiplsError> {
+    // `10 read(istdin,*,end=30) idsin, filein` (`gensr/ofiles.c.f:61`): a
+    // list-directed read takes values across records and ignores the rest
+    // of the record where it completes; end of input ends the list
+    // (`end=30`), and a null value leaves the variable as the previous read
+    // set it.
     let mut files = Vec::new();
+    let mut idsin: Option<i32> = None;
+    let mut filein: Option<String> = None;
     loop {
-        let (lineno, line) = next_line(lines, cursor, kind, "ofiles entry")?;
-        let slots = parse_fortran_record(line, kind, lineno)?;
-        if slots.len() < 2 {
-            return Err(AdiplsError::Parse {
-                kind,
-                line: lineno,
-                message: String::from(
-                    "expected '<unit> <filename>' in ofiles block",
-                ),
-            });
-        }
-        check_no_extra_values(&slots, 2, kind, lineno)?;
-        let unit = match &slots[0] {
-            Some(tok) => parse_i32_token(tok, kind, lineno)?,
-            None => {
-                return Err(AdiplsError::Parse {
-                    kind,
-                    line: lineno,
-                    message: String::from(
-                        "missing unit number in ofiles block",
-                    ),
-                });
+        let mut slots: Vec<(usize, Option<String>)> = Vec::new();
+        while slots.len() < 2 {
+            if *cursor >= lines.len() {
+                return Ok(files);
             }
-        };
-        if unit < 0 {
-            break;
+            let (lineno, line) = lines[*cursor];
+            *cursor += 1;
+            for slot in parse_fortran_record(line, kind, lineno)? {
+                slots.push((lineno, slot));
+            }
         }
-        let raw_path = slots[1].clone().ok_or_else(|| AdiplsError::Parse {
+        let (ln0, ref v0) = slots[0];
+        if let Some(tok) = v0 {
+            idsin = Some(parse_i32_token(tok, kind, ln0)?);
+        }
+        let (ln1, ref v1) = slots[1];
+        if let Some(tok) = v1 {
+            filein = Some(tok.clone());
+        }
+        // Null values on the first read leave the unsaved locals `idsin`,
+        // `filein` unset, which is undefined (#169).
+        let unit = idsin.ok_or_else(|| AdiplsError::Parse {
             kind,
-            line: lineno,
-            message: String::from("missing filename in ofiles block"),
+            line: ln0,
+            message: String::from(
+                "null unit number on the first ofiles read leaves idsin \
+                 unset (gensr/ofiles.c.f:61), which is undefined (#169)",
+            ),
         })?;
-        let path = if raw_path == "0" {
+        if unit < 0 {
+            return Ok(files);
+        }
+        let raw_path = filein.clone().ok_or_else(|| AdiplsError::Parse {
+            kind,
+            line: ln1,
+            message: String::from(
+                "null file name on the first ofiles read leaves filein \
+                 unset (gensr/ofiles.c.f:61), which is undefined (#169)",
+            ),
+        })?;
+        // `if(filein.eq.'0') filein='/dev/null'` (`ofiles.c.f:66-68`).
+        let path = if raw_path.trim_end() == "0" {
+            filein = Some(String::from("/dev/null"));
             String::from("/dev/null")
         } else {
             raw_path
         };
         files.push(AdiFileUnit { unit, path });
     }
-    Ok(files)
 }
 
 fn parse_dsn_section(
