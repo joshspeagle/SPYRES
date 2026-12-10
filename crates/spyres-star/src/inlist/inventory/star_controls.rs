@@ -1252,6 +1252,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_mesh_delta_coeff_factor",
     "use_other_mesh_functions",
     "use_other_momentum",
+    "use_other_pressure",
     "use_other_rsp_build_model",
     "use_other_rsp_linear_analysis",
     "use_other_screening",

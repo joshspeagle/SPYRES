@@ -25,8 +25,8 @@ pub struct PtotTw {
 /// The terms are summed in upstream's order
 /// `Peos_ad + Pvsc_ad + Ptrb_ad + mlt_Pturb_ad`, each zero when not set
 /// (`:3434`), so a signed zero comes out as upstream's. `extra_pressure`
-/// (`:3436`) enters only under `use_other_pressure`, which the inlist reader
-/// still reports as unsupported.
+/// (`:3436`), set by the `other_pressure` hook, is added afterwards under
+/// `use_other_pressure`.
 #[must_use]
 pub fn calc_ptot_ad_tw(
     model: &StarModel,
@@ -72,7 +72,12 @@ pub fn calc_ptot_ad_tw(
     }
 
     // `star_utils.f90:3434`.
-    let ptot = peos_ad + pvsc_ad + ptrb_ad + mlt_pturb_ad;
+    let mut ptot = peos_ad + pvsc_ad + ptrb_ad + mlt_pturb_ad;
+
+    // `star_utils.f90:3436`.
+    if c.use_other_pressure {
+        ptot = ptot + model.aux.extra_pressure[k];
+    }
     PtotTw { ptot, d_ptot_dxa }
 }
 

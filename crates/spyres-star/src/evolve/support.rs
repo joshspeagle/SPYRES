@@ -503,8 +503,6 @@ pub fn apply_step_pre_physics_with_extras(
         model.aux.eps_wd_sedimentation.fill(0.0);
     }
 
-    apply_extra_heat_controls(model, dt, extras)?;
-
     // `star/private/evolve.f90:648-655`: `do_solve_omega_mix` over half the
     // step, then `set_rotation_info(s, .false., ierr)` and
     // `set_vars_if_needed`. Neither sets `need_to_setvars`
@@ -538,6 +536,24 @@ pub fn apply_step_pre_physics_with_extras(
             model.aux.need_to_setvars = false;
         }
     }
+
+    // `star/private/evolve.f90:657-662`: `other_pressure` under
+    // `use_other_pressure`, then `set_vars_if_needed`.
+    if model.controls.use_other_pressure {
+        extras.other_pressure(model).map_err(|e| {
+            StarError::ConvergenceFailure(format!(
+                "other_pressure returned ierr: {e}"
+            ))
+        })?;
+    }
+    if model.aux.need_to_setvars {
+        crate::hydro::vars::set_vars(model)?;
+        model.aux.need_to_setvars = false;
+    }
+
+    // `check_for_extra_heat` after `other_pressure`
+    // (`star/private/evolve.f90:664-667`).
+    apply_extra_heat_controls(model, dt, extras)?;
     Ok(())
 }
 

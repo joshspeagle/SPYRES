@@ -513,8 +513,11 @@ class OtherPhysicsHooksStarExtras:
     of `-1` (`star/private/mix_info.f90:1129`,
     `star/defaults/controls.defaults:3619, 3630, 3658`; no case inlist sets
     them), and its own loop is `.false. .and. ...` (`:410`);
-    `my_other_pressure` sets `extra_pressure = 0` (`:429-431`), which the
-    `use_other_pressure` paths add as an exact zero
+    `my_other_pressure` sets `extra_pressure = 0` (`:429-431`), the same as
+    the engine's default `other_pressure` hook (`default_other_pressure`,
+    `star/other/other_pressure.f90:30-45`), which runs because
+    `extras_controls` sets `use_other_pressure` (`:80`); the
+    `use_other_pressure` paths then add that zero
     (`star/private/star_utils.f90:3436`, `hydro_energy.f90:747-755`).
     In the case's `other_winds` include, `mdote` (lines 538-556) computes
     outputs `eval_kuma_wind` never reads (line 239), and `gdel` (lines
@@ -714,9 +717,10 @@ class OtherPhysicsHooksStarExtras:
         `star/test_suite/other_physics_hooks/src/xtrans_mesh_factor/xtrans_mesh_factor_extras_controls.inc:2`
         set
         `use_other_timestep_limit` and `use_other_mesh_delta_coeff_factor`;
-        `:62` and `:71` set `use_other_kap` and `use_other_screening`. The
-        EOS, rate, gap and pressure hooks of `:65-81` are inert (class
-        docstring).
+        `:62`, `:71` and `:80` set `use_other_kap`, `use_other_screening` and
+        `use_other_pressure`; the engine's default `other_pressure` zeroes
+        `extra_pressure` as `my_other_pressure` does. The EOS, rate and gap
+        hooks of `:65-78` are inert (class docstring).
         """
         case_dir = str(state.get("case_dir", "")).strip()
         if case_dir:
@@ -729,6 +733,7 @@ class OtherPhysicsHooksStarExtras:
             "use_other_mesh_delta_coeff_factor": True,
             "use_other_kap": True,
             "use_other_screening": True,
+            "use_other_pressure": True,
         }
 
     def other_kap_get(

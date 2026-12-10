@@ -12,7 +12,7 @@
 //! - `implicit_mdot_loop` mass-loss redos not incrementing `num_redos`
 //!   (`evolve.f90:605-690`).
 //! - Loud errors for unported `#618` controls (`nonlocal_nico_decay_heat`,
-//!   `use_other_pressure`, `solver_save_photo_call_number`).
+//!   `solver_save_photo_call_number`).
 
 #![forbid(unsafe_code)]
 #![allow(clippy::float_cmp)]
@@ -579,21 +579,19 @@ fn test_618_mdot_redo_does_not_increment_num_redos() {
 fn test_618_unported_evolve_controls_fail_loudly() {
     // 1. Load-time rejection for unported &controls keys (`inlist_inventory.rs`).
     let dir = TempTestDir::new("unported_controls");
-    for key_line in [
-        "use_other_pressure = .true.",
-        "solver_save_photo_call_number = 5",
-    ] {
-        let key_name = key_line.split('=').next().expect("key").trim();
-        let path = dir.path().join(format!("inlist_{key_name}"));
-        fs::write(&path, format!("&star_job\n/\n&controls\n  {key_line}\n/\n"))
-            .expect("write bad inlist");
-        let err = InlistBundle::from_file(&path)
-            .expect_err("unported control must fail at load");
-        assert!(
-            matches!(&err, StarError::InvalidInput(msg) if msg.contains(key_name)),
-            "expected InvalidInput mentioning {key_name}, got {err:?}"
-        );
-    }
+    let key_name = "solver_save_photo_call_number";
+    let path = dir.path().join(format!("inlist_{key_name}"));
+    fs::write(
+        &path,
+        format!("&star_job\n/\n&controls\n  {key_name} = 5\n/\n"),
+    )
+    .expect("write bad inlist");
+    let err = InlistBundle::from_file(&path)
+        .expect_err("unported control must fail at load");
+    assert!(
+        matches!(&err, StarError::InvalidInput(msg) if msg.contains(key_name)),
+        "expected InvalidInput mentioning {key_name}, got {err:?}"
+    );
 
     // 2. Step-time rejection for nonlocal_nico_decay_heat outward deposit.
     let controls = StarControls {
@@ -1368,4 +1366,92 @@ fn test_standalone_timestep_controller_terminate_sets_result_reason_timestep_lim
         model.aux.step_hist.result_reason,
         ResultReason::TimestepLimits
     );
+}
+
+/// `use_other_pressure` is a supported `&controls` key stored in
+/// `StarControls` (`star/private/ctrls_io.f90:2442`), and
+/// `apply_step_pre_physics_with_extras` calls `other_pressure` under it
+/// (`star/private/evolve.f90:657-660`). The default hook is
+/// `default_other_pressure`, which zeroes `extra_pressure`
+/// (`star/private/init.f90:612`, `star/other/other_pressure.f90:30-45`); a
+/// hook error fails the step (`evolve.f90:659`).
+#[test]
+fn test_use_other_pressure_is_read_and_calls_other_pressure_hook() {
+    struct PressureHook {
+        calls: usize,
+        fail: bool,
+    }
+    impl StarExtras for PressureHook {
+        fn other_pressure(
+            &mut self,
+            m: &mut StarModel,
+        ) -> Result<(), StarError> {
+            self.calls += 1;
+            if self.fail {
+                return Err(StarError::InvalidInput(String::from("hook")));
+            }
+            let mut val = 0.0;
+            for e in &mut m.aux.extra_pressure {
+                val += 1.0e3;
+                e.val = val;
+            }
+            Ok(())
+        }
+    }
+
+    let dir = TempTestDir::new("use_other_pressure");
+    let path = dir.path().join("inlist_use_other_pressure");
+    fs::write(
+        &path,
+        "&star_job\n/\n&controls\n  use_other_pressure = .true.\n/\n",
+    )
+    .expect("write inlist");
+    let bundle = InlistBundle::from_file(&path).expect("supported control");
+    assert!(bundle.controls.use_other_pressure);
+    assert_eq!(bundle.validation_report.unsupported_controls.len(), 0);
+    assert!(!StarControls::default().use_other_pressure);
+
+    let mut model = pra_zams_ready();
+    let dt = 1.0e3;
+    let mut hook = PressureHook {
+        calls: 0,
+        fail: false,
+    };
+    spyres_star::apply_step_pre_physics_with_extras(&mut model, dt, &mut hook)
+        .expect("flag off");
+    assert_eq!(hook.calls, 0);
+
+    model.controls.use_other_pressure = true;
+    spyres_star::apply_step_pre_physics_with_extras(&mut model, dt, &mut hook)
+        .expect("custom other_pressure");
+    assert_eq!(hook.calls, 1);
+    assert_eq!(model.aux.extra_pressure.len(), model.nz);
+    let mut expected_last = 0.0;
+    for _ in 0..model.nz {
+        expected_last += 1.0e3;
+    }
+    assert_eq!(model.aux.extra_pressure[model.nz - 1].val, expected_last);
+
+    let mut default_extras = DefaultStarExtras;
+    spyres_star::apply_step_pre_physics_with_extras(
+        &mut model,
+        dt,
+        &mut default_extras,
+    )
+    .expect("default other_pressure");
+    assert!(
+        model
+            .aux
+            .extra_pressure
+            .iter()
+            .all(|e| e.val.to_bits() == 0
+                && e.d1.iter().all(|d| d.to_bits() == 0))
+    );
+
+    hook.fail = true;
+    let err = spyres_star::apply_step_pre_physics_with_extras(
+        &mut model, dt, &mut hook,
+    )
+    .expect_err("hook ierr fails the step");
+    assert!(matches!(err, StarError::ConvergenceFailure(_)), "{err:?}");
 }

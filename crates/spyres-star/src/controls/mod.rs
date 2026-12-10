@@ -522,6 +522,11 @@ pub struct StarControls {
     pub use_other_screening: bool,
     /// Enable custom `other_surface_PT` hook (`use_other_surface_PT`).
     pub use_other_surface_pt: bool,
+    /// Enable the `other_pressure` hook and add `extra_pressure` to the
+    /// cell and face pressures (`use_other_pressure`,
+    /// `star/private/evolve.f90:657-660`, `star/private/star_utils.f90:3436`,
+    /// `star/private/hydro_energy.f90:747-755`).
+    pub use_other_pressure: bool,
     /// Enable custom `other_overshooting` hook (`use_other_overshooting`).
     pub use_other_overshooting_scheme: bool,
     /// Enable custom `other_momentum` hook (`use_other_momentum`).

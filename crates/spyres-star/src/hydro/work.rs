@@ -12,8 +12,7 @@ use crate::hydro::energy::{eval_pvsc_cell_ad, pvsc_start_after_get};
 use crate::hydro::momentum::get_area_info_opt_time_center_with_tc;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
-    StarAdExt, StarAdOrder1, I_LND_00, I_LND_M1, I_LNR_00, I_LNR_P1, I_V_00,
-    I_V_P1,
+    StarAdExt, StarAdOrder1, I_LNR_00, I_LNR_P1, I_V_00, I_V_P1,
 };
 
 /// Evaluates the cell-specific gravitational potential energy rate
@@ -267,20 +266,12 @@ pub fn eval1_work_v_flag_ad(
     let mlt_pturb_ad = if model.controls.mlt_pturb_factor > 0.0 {
         let vc_old = model.aux.mlt_vc_old[f_idx];
         if vc_old > 0.0 {
-            let rho_00 =
-                StarAdOrder1::variable(model.lnd[f_idx], I_LND_00).exp();
-            let rho_face = if f_idx == 0 {
-                rho_00
-            } else {
-                let rho_m1 =
-                    StarAdOrder1::variable(model.lnd[f_idx - 1], I_LND_M1)
-                        .exp();
-                rho_00 * alfa + rho_m1 * beta
-            };
             // `mlt_Pturb_factor*pow2(mlt_vc_old(k))*get_rho_face(s,k)/3d0`
-            // (`star/private/hydro_energy.f90:760`).
-            rho_face
-                * (model.controls.mlt_pturb_factor * spyres_math::pow2(vc_old))
+            // (`star/private/hydro_energy.f90:760`), with `get_rho_face`
+            // reading `rho` (`star/private/star_utils.f90:3786-3796`).
+            model.controls.mlt_pturb_factor
+                * spyres_math::pow2(vc_old)
+                * crate::state::star_utils_face::get_rho_face(model, f_idx)
                 / 3.0
         } else {
             StarAdOrder1::ZERO
@@ -289,7 +280,18 @@ pub fn eval1_work_v_flag_ad(
         StarAdOrder1::ZERO
     };
 
-    let p_face_ad = peos_ad + pvsc_ad + ptrb_ad + mlt_pturb_ad;
+    // `set extra_P` (`star/private/hydro_energy.f90:747-755`).
+    let extra_p = if !model.controls.use_other_pressure {
+        StarAdOrder1::ZERO
+    } else if f_idx > 0 {
+        alfa * model.aux.extra_pressure[f_idx]
+            + beta * model.aux.extra_pressure[f_idx - 1].shift_m1()
+    } else {
+        model.aux.extra_pressure[f_idx]
+    };
+
+    // `hydro_energy.f90:762`.
+    let p_face_ad = peos_ad + pvsc_ad + ptrb_ad + mlt_pturb_ad + extra_p;
     // `d_work_dxa00(j) = Av_face*d_Pface_dxa00(j)` (`hydro_energy.f90:771-775`).
     let av_face = av_ad.val;
     let d_work_dxa00 = d_pface_dxa00.iter().map(|d| av_face * d).collect();

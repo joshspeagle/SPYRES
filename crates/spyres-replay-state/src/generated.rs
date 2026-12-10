@@ -719,6 +719,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); get_ad_split([&m.aux.extra_heat[..], &m.aux.d_extra_heat_dlnd[..], &m.aux.d_extra_heat_dlnt[..]], k) },
     },
     FieldMap {
+        mesa: "extra_pressure",
+        rust: "aux.extra_pressure",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_ad(&mut m.aux.extra_pressure[..], k, v) },
+        get: |m, k, n| { let _ = (k, n); get_ad(&m.aux.extra_pressure[..], k) },
+    },
+    FieldMap {
         mesa: "FdotV_drag_energy",
         rust: "aux.fdotv_drag_energy",
         how: "renamed",
@@ -2105,6 +2112,13 @@ pub static FIELD_MAP: &[FieldMap] = &[
         get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_neu) },
     },
     FieldMap {
+        mesa: "use_other_pressure",
+        rust: "controls.use_other_pressure",
+        how: "name",
+        set: |m, k, v| { let _ = k; set_bool(&mut m.controls.use_other_pressure, v) },
+        get: |m, k, n| { let _ = (k, n); Value::Logical(m.controls.use_other_pressure) },
+    },
+    FieldMap {
         mesa: "use_P_d_1_div_rho_form_of_work_when_time_centering_velocity",
         rust: "controls.use_p_d_1_div_rho_form_of_work_when_time_centering_velocity",
         how: "name",
@@ -2342,7 +2356,6 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("eps_grav_form_for_energy_eqn", "no Rust field of this name"),
     ("Eq", "no Rust field of this name"),
     ("equ", "no Rust field of this name"),
-    ("extra_pressure", "no Rust field of this name"),
     ("fix_Pgas", "no control; star_do_eos_for_cell has no fix_Pgas branch"),
     ("i_dlnR_dt", "no Rust field of this name"),
     ("i_du_dt", "no Rust field of this name"),
@@ -2389,7 +2402,6 @@ pub static UNMAPPED: &[(&str, &str)] = &[
     ("ublk", "no Rust field of this name"),
     ("Uq", "no Rust field of this name"),
     ("use_other_mlt_results", "no Rust field of this name"),
-    ("use_other_pressure", "no Rust field of this name"),
     ("v_drag", "no Rust field of this name"),
     ("v_drag_factor", "no Rust field of this name"),
     ("w", "no Rust field of this name"),
@@ -2490,6 +2502,10 @@ pub fn poison_all(m: &mut StarModel) {
     m.aux.etrb.fill(POISON);
     m.aux.etrb_start.fill(POISON);
     for x in &mut m.aux.extra_grav {
+        x.val = POISON;
+        x.d1.fill(POISON);
+    }
+    for x in &mut m.aux.extra_pressure {
         x.val = POISON;
         x.d1.fill(POISON);
     }
@@ -4076,6 +4092,9 @@ pub fn visit_reals(
     f("aux.etrb_start", &m.aux.etrb_start);
     for (i, x) in m.aux.extra_grav.iter().enumerate() {
         f_ad("aux.extra_grav", i, x.val, &x.d1);
+    }
+    for (i, x) in m.aux.extra_pressure.iter().enumerate() {
+        f_ad("aux.extra_pressure", i, x.val, &x.d1);
     }
     f("aux.extra_heat", &m.aux.extra_heat);
     f("aux.extra_jdot", &m.aux.extra_jdot);
@@ -8912,6 +8931,9 @@ pub fn visit_reals_mut(
     f("aux.etrb_start", &mut m.aux.etrb_start[..]);
     for x in &mut m.aux.extra_grav {
         f_ad("aux.extra_grav", x);
+    }
+    for x in &mut m.aux.extra_pressure {
+        f_ad("aux.extra_pressure", x);
     }
     f("aux.extra_heat", &mut m.aux.extra_heat[..]);
     f("aux.extra_jdot", &mut m.aux.extra_jdot[..]);

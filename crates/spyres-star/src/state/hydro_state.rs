@@ -531,6 +531,10 @@ pub struct HydroAuxState {
     pub mass_correction: Vec<f64>,
     /// Extra face gravitational acceleration $g_{\mathrm{extra},k}$ (`extra_grav`).
     pub extra_grav: Vec<StarAdOrder1>,
+    /// Extra cell pressure $P_{\mathrm{extra},k}$ in
+    /// $\mathrm{erg\,cm^{-3}}$ set by the `other_pressure` hook
+    /// (`extra_pressure`, `star_data/public/star_data_step_work.inc:283`).
+    pub extra_pressure: Vec<StarAdOrder1>,
     /// Turbulent viscosity face acceleration $U_{q,k}$ (`Uq_ad`).
     pub uq_ad: Vec<StarAdOrder1>,
     /// EOS specific internal energy composition partials $\partial\ln e_k/\partial X_{j,k}$
@@ -821,6 +825,7 @@ impl HydroAuxState {
             smoothed_brunt_b: vec![0.0; nz],
             mass_correction: vec![1.0; nz],
             extra_grav: vec![StarAdOrder1::ZERO; nz],
+            extra_pressure: vec![StarAdOrder1::ZERO; nz],
             uq_ad: vec![StarAdOrder1::ZERO; nz],
             dln_e_dxa_for_partials: vec![0.0; nz * species],
             dln_peos_dxa_for_partials: vec![0.0; nz * species],
@@ -972,6 +977,7 @@ impl HydroAuxState {
         for ad in [
             &mut self.eq_ad,
             &mut self.extra_grav,
+            &mut self.extra_pressure,
             &mut self.uq_ad,
             &mut self.u_face_ad,
             &mut self.p_face_ad,

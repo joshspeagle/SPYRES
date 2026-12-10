@@ -1058,6 +1058,7 @@ impl InlistBundle {
                 use_other_kap,
                 use_other_screening,
                 use_other_surface_pt,
+                use_other_pressure,
                 use_other_momentum,
                 use_other_momentum_implicit,
                 include_l_in_velocity_time_centering,

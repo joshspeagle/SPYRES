@@ -895,6 +895,7 @@ impl StarModel {
             &self.aux.u_face_ad,
             &self.aux.p_face_ad,
             &self.aux.extra_grav,
+            &self.aux.extra_pressure,
             &self.aux.uq_ad,
         ]
         .into_iter()

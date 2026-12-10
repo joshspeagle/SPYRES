@@ -215,6 +215,7 @@ impl Default for StarControls {
             use_other_kap: false,
             use_other_screening: false,
             use_other_surface_pt: false,
+            use_other_pressure: false,
             use_other_overshooting_scheme: false,
             use_other_momentum: false,
             use_other_momentum_implicit: false,

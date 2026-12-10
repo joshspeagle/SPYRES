@@ -2781,8 +2781,8 @@ pub(crate) fn pick_next_timestep_after_terminate(
 
 /// Rejects `evolve.f90` controls whose physics hooks are not yet ported
 /// (`nonlocal_NiCo_decay_heat` outward deposit in
-/// `star/private/evolve.f90:1675-1690`; `use_other_pressure` and
-/// `solver_save_photo_call_number` are rejected at inlist load in
+/// `star/private/evolve.f90:1675-1690`; `solver_save_photo_call_number` is
+/// rejected at inlist load in
 /// `inlist_inventory.rs`).
 fn ensure_no_unported_evolve_controls(
     model: &StarModel,
