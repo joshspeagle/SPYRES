@@ -107,7 +107,7 @@ pub(crate) fn run_multi_stars(
             }
         };
         let mut writer = logs_opts
-            .build_writer_with_extras(&model, case_dir, None, extras)?;
+            .build_writer_with_extras(&mut model, case_dir, None, extras)?;
         extras.set_logs_dir(writer.as_ref().map(StarLogsWriter::log_dir));
         let stepper = StageStepper::begin(
             &mut model,

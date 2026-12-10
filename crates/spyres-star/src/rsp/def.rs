@@ -466,6 +466,23 @@ pub struct RspState {
     /// reads (`star/private/rsp.f90:136`); `None` before any build.
     #[serde(skip)]
     pub build: Option<Box<crate::rsp::build::RspBuildScratch>>,
+    /// `s% v_div_csound(1:nz)` as the last `do_report` left it
+    /// (`star/private/report.f90:301-322`). `add_to_map` reads it before the
+    /// current step's `do_report` (`star/private/rsp.f90:493-546`,
+    /// `star/private/evolve.f90:721`), so map rows carry the previous step's
+    /// value. Empty until the first `RSP` step report; not in photos, as
+    /// upstream recomputes it on load.
+    #[serde(skip)]
+    pub v_div_csound: Vec<f64>,
+    /// The run's case directory, where upstream (run from it) opens
+    /// `RSP_map_columns_filename`; `None` outside a staged run.
+    #[serde(skip)]
+    pub case_dir: Option<std::path::PathBuf>,
+    /// The run's `log_directory`, where `do_LINA`, the work-integral file and
+    /// the map are written (`star/private/rsp_lina.f90:1078-1129`,
+    /// `star/private/rsp.f90:519, 885`); `None` when the run writes no logs.
+    #[serde(skip)]
+    pub log_dir: Option<std::path::PathBuf>,
 }
 
 impl RspState {
@@ -576,6 +593,9 @@ impl RspState {
             map_col_names: Vec::new(),
             chem: None,
             build: None,
+            v_div_csound: Vec::new(),
+            case_dir: None,
+            log_dir: None,
         }
     }
 }

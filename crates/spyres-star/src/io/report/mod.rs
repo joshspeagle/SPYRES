@@ -42,9 +42,9 @@ pub use self::scalars::{
     SurfAvgRotationInfo,
 };
 pub use self::summaries::{
-    center_value_eps_burn, do_report_entropy, eval_cell_entropy_kerg,
-    eval_conv_and_mx_summary, eval_cz_bdy_dq, eval_epsnuc_zones,
-    eval_epsnuc_zones_checked, eval_history_burning_regions,
+    center_value_eps_burn, do_report_entropy, do_report_v_div_csound,
+    eval_cell_entropy_kerg, eval_conv_and_mx_summary, eval_cz_bdy_dq,
+    eval_epsnuc_zones, eval_epsnuc_zones_checked, eval_history_burning_regions,
     eval_history_mixing_regions, eval_shock_info, get_mixing_regions,
     set_mass_conv_core, set_mass_semiconv_core, ConvAndMixSummary, ShockInfo,
     StepReportContext,

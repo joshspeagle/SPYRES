@@ -469,7 +469,7 @@ impl<'a> StarLogsOptions<'a> {
     /// Returns [`StarError`] if column resolution or output directory setup fails.
     pub fn build_writer(
         &self,
-        model: &StarModel,
+        model: &mut StarModel,
         case_dir: &Path,
         stage_logs_dir: Option<&str>,
     ) -> Result<Option<StarLogsWriter>, StarError> {
@@ -489,7 +489,7 @@ impl<'a> StarLogsOptions<'a> {
     /// output directory setup fails.
     pub fn build_writer_with_extras(
         &self,
-        model: &StarModel,
+        model: &mut StarModel,
         case_dir: &Path,
         stage_logs_dir: Option<&str>,
         extras: &dyn StarExtras,

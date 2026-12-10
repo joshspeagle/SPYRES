@@ -2503,8 +2503,27 @@ fn do_evolve_one_step_rsp(
             return Err(e);
         }
     }
-    let (iterations, retries) =
-        crate::rsp::driver::rsp_one_step_with_extras(model, None, extras)?;
+    let log_dir = model.aux.rsp.log_dir.clone();
+    let (iterations, retries) = crate::rsp::driver::rsp_one_step_with_extras(
+        model,
+        log_dir.as_deref(),
+        extras,
+    )?;
+    // `add_to_map` closes `rsp_one_step` (`star/private/rsp.f90:493-495`),
+    // before this step's `do_report` (`star/private/evolve.f90:721`).
+    if let Some(case_dir) = model.aux.rsp.case_dir.clone() {
+        crate::rsp::driver::rsp_after_step_map(
+            model,
+            &case_dir,
+            log_dir.as_deref(),
+            &*extras,
+        )?;
+    } else if model.controls.rsp.write_map {
+        return Err(StarError::InvalidInput(String::from(
+            "RSP_write_map needs the run's case directory to open \
+             RSP_map_columns_filename (star/private/rsp.f90:585-590)",
+        )));
+    }
     model.aux.step_hist.last_solver_iterations = iterations;
     model.total_num_solver_iterations += iterations;
     model.num_retries += retries;
@@ -2534,6 +2553,10 @@ fn do_evolve_one_step_rsp(
     crate::evolve::support::do_report_age(model);
     crate::io::report::set_phot_info(model);
     if let Err(e) = crate::io::report::do_report_entropy(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
+    if let Err(e) = crate::io::report::do_report_v_div_csound(model) {
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }

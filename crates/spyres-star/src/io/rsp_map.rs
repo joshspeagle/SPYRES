@@ -195,6 +195,26 @@ pub fn format_rsp_map_header(col_names: &[String]) -> String {
     out
 }
 
+/// `s% v_div_csound(k)` as the last `do_report` stored it, for zone index
+/// `kk` (0-based).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if no `RSP` step report has stored the
+/// array for this model (for example, the map's first row on the first step
+/// after a load).
+fn stored_v_div_csound(model: &StarModel, kk: usize) -> Result<f64, StarError> {
+    let vdc = &model.aux.rsp.v_div_csound;
+    if vdc.len() != model.nz {
+        return Err(StarError::InvalidInput(format!(
+            "RSP map: v_div_csound has {} values for nz = {}; no do_report \
+             has stored it since the load (star/private/report.f90:316)",
+            vdc.len(),
+            model.nz
+        )));
+    }
+    Ok(vdc[kk])
+}
+
 /// Evaluates and formats one step's zone rows for `RSP_write_map`
 /// (`add_to_map` in `star/private/rsp.f90:538-556`).
 ///
@@ -242,6 +262,15 @@ pub fn format_rsp_map_rows(
             let _ = write!(out, " {k:>4}");
             for (col, &slot) in cols.iter().zip(&nuclide_slots) {
                 let v = match col {
+                    // `get_profile_val` returns the stored
+                    // `s% v_div_csound(k)` (`star/private/profile_getval.f90:
+                    // 981-984`), which the previous step's `do_report` set
+                    // (`star/private/report.f90:316`).
+                    RspMapColumn::Builtin(ProfileColumnSpec::Scalar(name))
+                        if matches!(*name, "v_div_csound" | "v_div_cs") =>
+                    {
+                        stored_v_div_csound(model, kk)?
+                    }
                     RspMapColumn::Builtin(ProfileColumnSpec::Scalar(name)) => {
                         match eval_profile_scalar(
                             name, model, &ctx, &prefixes, kk,

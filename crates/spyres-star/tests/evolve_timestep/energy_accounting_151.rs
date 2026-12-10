@@ -515,8 +515,8 @@ fn test_photo_v30_preserves_initial_energy_integrals_and_restart_identity() {
         loaded.aux.cumulative_energy_error.to_bits(),
         model.aux.cumulative_energy_error.to_bits()
     );
-    let (c1, c2) =
-        verify_photo_restart_parity(&model, 1).expect("restart parity");
+    let (c1, c2) = verify_photo_restart_parity(&model, 1, &DefaultStarExtras)
+        .expect("restart parity");
     assert_eq!(c1, c2);
 }
 
