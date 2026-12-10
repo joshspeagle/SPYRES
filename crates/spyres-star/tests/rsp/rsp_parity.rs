@@ -1512,7 +1512,7 @@ fn test_rsp_copy_results_updates_gradt_and_p_face_ad_mesa_26_4_1() {
     model.aux.p_face_ad = vec![StarAdOrder1::constant(-999.0); 3];
 
     let dc = RspDerivedConsts::from_config(&model.controls.rsp, 3);
-    copy_results(&mut model, &dc);
+    copy_results(&mut model, &dc).expect("copy_results");
 
     // `star/private/rsp_def.f90:809-814`: gradT from Y_face and average grada.
     let want_gt1 = 0.12_f64 + 0.5 * (0.25 + 0.30);
@@ -1520,7 +1520,9 @@ fn test_rsp_copy_results_updates_gradt_and_p_face_ad_mesa_26_4_1() {
     assert_eq!(model.gradt[1].to_bits(), want_gt1.to_bits());
     assert_eq!(model.gradt[2].to_bits(), want_gt2.to_bits());
     assert_eq!(model.gradt[0].to_bits(), model.gradt[1].to_bits());
-    assert_eq!(model.aux.mixing.gradt_sub_grada, vec![0.0, 0.12, -0.04]);
+    // `copy_results` does not write `gradT_sub_grada` (`:778-861`); upstream
+    // sets it in `RSP` only at `star/private/rsp.f90:444`.
+    assert_eq!(model.aux.mixing.gradt_sub_grada, vec![-999.0; 3]);
 
     // `star/private/rsp_def.f90:848-855`: P_face_ad surface and face averages.
     let want_peos: [f64; 3] = [1.01e4, 2.02e4, 4.04e4];

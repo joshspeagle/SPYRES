@@ -172,6 +172,10 @@ fn carry_extras_hooks(
     if src.other_alpha_mlt.is_some() {
         aux.other_alpha_mlt.clone_from(&src.other_alpha_mlt);
     }
+    if src.other_opacity_factor.is_some() {
+        aux.other_opacity_factor
+            .clone_from(&src.other_opacity_factor);
+    }
     if src.other_screening.is_some() {
         aux.other_screening.clone_from(&src.other_screening);
     }
@@ -545,7 +549,12 @@ fn init_or_update_model_impl_inner(
     // when the new name equals `s% net_name` (`star/private/adjust_xyz.f90:93`).
     let pre_ms_on_new_net = did_create_pre_ms
         && model.job.net_name.trim() == job.new_net_name.trim();
-    if job.change_net && !job.new_net_name.is_empty() && !pre_ms_on_new_net {
+    // `change_net .or. (change_initial_net .and. .not. restart)`
+    // (`star/job/run_star_support.f90:1912`).
+    if (job.change_net || (job.change_initial_net && !restart))
+        && !job.new_net_name.is_empty()
+        && !pre_ms_on_new_net
+    {
         // `star_change_to_new_net(id, s% job% adjust_abundances_for_new_isos,
         // ...)` (`star/job/run_star_support.f90:1912-1916`).
         crate::micro::micro::change_model_network_with_adjust(

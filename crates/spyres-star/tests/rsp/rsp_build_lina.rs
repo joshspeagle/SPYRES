@@ -375,3 +375,58 @@ fn failed_rsp_build_leaves_relax_env_random_draws_consumed() {
         assert_eq!(a.to_bits(), b.to_bits(), "generator word {i} differs");
     }
 }
+
+/// `star_do1_rsp_build` on the star `build_rsp_model` set up
+/// (`star/private/rsp.f90:39-67`) runs the same `do_rsp_build` as
+/// `build_rsp_model` does (`:116`), so the first call on a star with a fresh
+/// generator gives bit-identical `rsp_LINA_periods` and
+/// `rsp_LINA_growth_rates`; it then zeroes the velocities (`:53-56`).
+#[test]
+fn do1_rsp_build_on_the_hook_star_matches_build_rsp_model_lina_bit_for_bit() {
+    use spyres_star::rsp::build::{do1_rsp_build, new_rsp_star};
+    let mut ctrl = StarControls::default();
+    ctrl.rsp_mass = 4.165;
+    ctrl.rsp_teff = 6050.0;
+    ctrl.rsp_l = 1438.8;
+    ctrl.rsp_x = 0.73;
+    ctrl.rsp_z = 0.007;
+    ctrl.zbase = ctrl.rsp_z;
+    let kap = a09_kap_config(ctrl.rsp_z);
+
+    let mut rng = MesaRanmar::new();
+    let (_, lina_ref) = do_rsp_build_model_with_rng(
+        ctrl.clone(),
+        base_rsp_job(),
+        EosConfig::default(),
+        kap.clone(),
+        None,
+        &mut rng,
+    )
+    .expect("build_rsp_model");
+    let lina_ref = lina_ref.expect("do_LINA ran");
+
+    let mut star =
+        new_rsp_star(ctrl, base_rsp_job(), EosConfig::default(), kap)
+            .expect("new_rsp_star");
+    do1_rsp_build(&mut star, None).expect("star_do1_rsp_build");
+    let lina = star
+        .aux
+        .rsp
+        .build
+        .as_ref()
+        .and_then(|b| b.lina.as_ref())
+        .expect("do_LINA ran");
+    for (a, b) in lina.periods_sec.iter().zip(&lina_ref.periods_sec) {
+        assert_eq!(a.to_bits(), b.to_bits(), "period");
+    }
+    for (a, b) in lina.growth_rates.iter().zip(&lina_ref.growth_rates) {
+        assert_eq!(a.to_bits(), b.to_bits(), "growth rate");
+    }
+    for m in 0..3 {
+        assert_eq!(
+            star.aux.rsp.lina_periods[m].to_bits(),
+            lina_ref.periods_sec[m].to_bits()
+        );
+    }
+    assert!(star.v[..star.nz].iter().all(|&v| v == 0.0));
+}

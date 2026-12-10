@@ -10,10 +10,10 @@ use pyo3::types::{PyDict, PyList};
 use spyres_chem::NuclideCatalog;
 use spyres_const::{M_SUN, SECDAY, SECYER};
 use spyres_eos::{eos_dt_get, HelmTable, I_LN_PGAS};
+use spyres_star::rsp::build::do1_rsp_build;
 use spyres_star::{
-    do_rsp_build_model_with_rng, get_or_load_net, parse_gyre_mesa_model,
-    solve_bvp_eigenmodes, InertiaNormKind, InlistBundle, MesaRanmar,
-    OuterBoundKind, StarModel,
+    get_or_load_net, parse_gyre_mesa_model, solve_bvp_eigenmodes,
+    InertiaNormKind, InlistBundle, OuterBoundKind, StarModel,
 };
 
 use crate::star::star_helpers_py::to_py_err;
@@ -26,13 +26,11 @@ use crate::star::star_py::PyStarModel;
 pub struct PyRspBuildContext {
     bundle: InlistBundle,
     output_dir: Option<PathBuf>,
-    /// Random-number generator state carried from one `eval_lina` build to
-    /// the next, as upstream's `s% rand_*` fields carry it between
-    /// `star_do1_rsp_build(s, ierr)` calls on one star
-    /// (`star/test_suite/rsp_check_2nd_crossing/src/run_star_extras.f90:195`),
-    /// including the draws of a build that failed (`:196-200`). It starts
-    /// from the initial seed (`init_random`, `star/private/init.f90:773`).
-    rsp_rng: std::sync::Mutex<MesaRanmar>,
+    /// The star `build_rsp_model` set up and passes to
+    /// `other_rsp_build_model` (`star/private/rsp.f90:110-111`), on which
+    /// [`Self::eval_lina`] runs `star_do1_rsp_build`; `None` outside that
+    /// hook.
+    star: std::sync::Mutex<Option<StarModel>>,
 }
 
 impl PyRspBuildContext {
@@ -53,8 +51,23 @@ impl PyRspBuildContext {
         Self {
             bundle: bundle.clone(),
             output_dir,
-            rsp_rng: std::sync::Mutex::new(MesaRanmar::new()),
+            star: std::sync::Mutex::new(None),
         }
+    }
+
+    /// Hands the star `build_rsp_model` set up to this context for the
+    /// `other_rsp_build_model` hook.
+    #[must_use]
+    pub fn with_star(self, star: StarModel) -> Self {
+        Self {
+            star: std::sync::Mutex::new(Some(star)),
+            ..self
+        }
+    }
+
+    /// Takes the star back after the hook.
+    pub fn take_star(&self) -> Option<StarModel> {
+        self.star.lock().ok().and_then(|mut g| g.take())
     }
 
     /// The network an `other_build_initial_model` hook builds with when it
@@ -67,7 +80,7 @@ impl PyRspBuildContext {
     /// `change_net` is passed on as upstream does and fails to load.
     fn build_net_name(&self) -> &str {
         let job = &self.bundle.job;
-        if job.change_net {
+        if job.change_net || job.change_initial_net {
             job.new_net_name.trim()
         } else {
             "basic.net"
@@ -166,8 +179,14 @@ impl PyRspBuildContext {
         self.bundle.controls.x_character_ctrl.clone()
     }
 
-    /// Evaluates linear non-adiabatic (`LINA`) periods (days) and growth rates
-    /// at `(teff_k, l_lsun)` using the staged bundle's `RSP` parameters.
+    /// Sets `s% RSP_Teff`, `s% RSP_L` and `s% RSP_nmodes` on the hook's star
+    /// and runs `star_do1_rsp_build(s, ierr)` on it
+    /// (`star/private/rsp.f90:39-67`), as
+    /// `star/test_suite/rsp_check_2nd_crossing/src/run_star_extras.f90:157,
+    /// 166-167, 195` do, returning `rsp_LINA_periods` (days) and
+    /// `rsp_LINA_growth_rates` for the `n_modes` modes. The assignments stay
+    /// on the star, and so do the random draws of a failed build
+    /// (`:196-200`).
     #[pyo3(signature = (teff_k, l_lsun, n_modes = 3))]
     pub fn eval_lina(
         &self,
@@ -176,45 +195,36 @@ impl PyRspBuildContext {
         l_lsun: f64,
         n_modes: usize,
     ) -> PyResult<(Vec<f64>, Vec<f64>)> {
-        let mut ctrl = self.bundle.controls.clone();
-        let mut job = self.bundle.job.clone();
-        ctrl.rsp_teff = teff_k;
-        ctrl.rsp_l = l_lsun;
-        // No clamp: `do_LINA` itself rejects more than 15 modes
-        // (`star/private/rsp_lina.f90:41-47`), and zero modes skip LINA.
-        ctrl.rsp.nmodes = n_modes;
-        ctrl.rsp.use_other_rsp_build_model = false;
-        ctrl.rsp.use_other_rsp_linear_analysis = false;
-        ctrl.rsp.use_rsp_new_start_scheme = false;
-        job.create_rsp_model = true;
-        let eos_cfg = self.bundle.eos_config;
-        let kap_cfg = self.bundle.kap_config.clone();
-
-        let mut rng = self
-            .rsp_rng
-            .lock()
-            .map_err(|_| {
-                PyRuntimeError::new_err("RSP generator lock poisoned")
-            })?
-            .clone();
-        let built = py.detach(|| {
-            do_rsp_build_model_with_rng(
-                ctrl, job, eos_cfg, kap_cfg, None, &mut rng,
-            )
-        });
-        // Store the advanced state before looking at the result: a failed
-        // build's draws stay consumed, as upstream's `s% rand_*` do
-        // (`star/test_suite/rsp_check_2nd_crossing/src/run_star_extras.f90:196-200`).
-        *self.rsp_rng.lock().map_err(|_| {
-            PyRuntimeError::new_err("RSP generator lock poisoned")
-        })? = rng;
-        let (_model, lina_opt) = built.map_err(to_py_err)?;
-        let lina = lina_opt.ok_or_else(|| {
-            PyValueError::new_err("do_LINA returned no linear mode output")
+        let log_dir = self
+            .bundle
+            .case_dir
+            .join(self.bundle.controls.output.log_directory.trim());
+        let mut guard = self.star.lock().map_err(|_| {
+            PyRuntimeError::new_err("RSP build star lock poisoned")
         })?;
+        let star = guard.as_mut().ok_or_else(|| {
+            PyRuntimeError::new_err(
+                "eval_lina runs star_do1_rsp_build on the star passed to \
+                 other_rsp_build_model; there is none here",
+            )
+        })?;
+        star.controls.rsp_teff = teff_k;
+        star.controls.rsp_l = l_lsun;
+        star.controls.rsp.nmodes = n_modes;
+        py.detach(|| do1_rsp_build(star, Some(&log_dir)))
+            .map_err(to_py_err)?;
+        let lina = star
+            .aux
+            .rsp
+            .build
+            .as_ref()
+            .and_then(|b| b.lina.as_ref())
+            .ok_or_else(|| {
+                PyValueError::new_err("do_LINA returned no linear mode output")
+            })?;
         let periods_days: Vec<f64> =
             lina.periods_sec.iter().map(|&p| p / SECDAY).collect();
-        Ok((periods_days, lina.growth_rates))
+        Ok((periods_days, lina.growth_rates.clone()))
     }
 
     /// Default initial reaction network name (`"basic.net"`).

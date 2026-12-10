@@ -203,6 +203,7 @@ impl Default for StarControls {
             use_other_before_struct_burn_mix: false,
             use_other_solver_monitor: false,
             use_other_alpha_mlt: false,
+            use_other_opacity_factor: false,
             use_other_wind: false,
             use_other_adjust_mdot: false,
             use_other_j_for_adjust_j_lost: false,

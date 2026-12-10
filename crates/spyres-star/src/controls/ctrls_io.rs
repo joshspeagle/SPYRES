@@ -494,8 +494,6 @@ pub struct ControlsUnwiredState {
     pub use_other_d_mix: bool,
     /// MESA `&controls` field `use_other_net_get` (line `1384`).
     pub use_other_net_get: bool,
-    /// MESA `&controls` field `use_other_opacity_factor` (line `1385`).
-    pub use_other_opacity_factor: bool,
     /// MESA `&controls` field `use_other_pressure` (line `1378`).
     pub use_other_pressure: bool,
     /// MESA `&controls` field `use_other_pgstar_plots` (line `1387`).
@@ -672,7 +670,6 @@ impl Default for ControlsUnwiredState {
             use_other_gradr_factor: false,
             use_other_d_mix: false,
             use_other_net_get: false,
-            use_other_opacity_factor: false,
             use_other_pressure: false,
             use_other_pgstar_plots: false,
             use_other_eval_fp_ft: false,
@@ -7585,7 +7582,7 @@ fn set_controls_for_writing_part4(
     nml.use_other_d_mix = unwired.use_other_d_mix; // ctrls_io.f90:4157
     nml.use_other_neu = controls.use_other_neu; // ctrls_io.f90:4158
     nml.use_other_net_get = unwired.use_other_net_get; // ctrls_io.f90:4159
-    nml.use_other_opacity_factor = unwired.use_other_opacity_factor; // ctrls_io.f90:4160
+    nml.use_other_opacity_factor = controls.use_other_opacity_factor; // ctrls_io.f90:4160
     nml.use_other_diffusion_coefficients =
         controls.diffusion.use_other_diffusion_coefficients; // ctrls_io.f90:4161
     nml.use_other_pgstar_plots = unwired.use_other_pgstar_plots; // ctrls_io.f90:4162
@@ -24976,7 +24973,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_opacity_factor = val;
-            unwired.use_other_opacity_factor = val;
+            controls.use_other_opacity_factor = val;
             Ok(true)
         }
         "use_other_pressure" => {

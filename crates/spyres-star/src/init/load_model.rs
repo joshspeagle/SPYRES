@@ -75,7 +75,7 @@ pub(super) fn load_saved_mod(
 
 /// Clears nuclear energy generation rates and abundance derivatives before
 /// `set_vars` (`reset_epsnuc_vectors`, `star/private/star_utils.f90:1544-1560`).
-fn reset_epsnuc_vectors(model: &mut StarModel) {
+pub(crate) fn reset_epsnuc_vectors(model: &mut StarModel) {
     model.eps_nuc.fill(0.0);
     model
         .aux

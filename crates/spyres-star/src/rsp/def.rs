@@ -460,6 +460,12 @@ pub struct RspState {
     /// 410-411`); `None` until it has run.
     #[serde(default)]
     pub chem: Option<crate::rsp::eos_kap::RspChemCache>,
+    /// The `rsp_build` module arrays (`M`, `DM`, `R`, `Vol`, `T`, `w`, `Lr`,
+    /// `Lc`, ..., `star/private/rsp_build.f90:70-76`) and `PERS`/`ETO` the
+    /// last `do_rsp_build` on this star left, which `finish_build_rsp_model`
+    /// reads (`star/private/rsp.f90:136`); `None` before any build.
+    #[serde(skip)]
+    pub build: Option<Box<crate::rsp::build::RspBuildScratch>>,
 }
 
 impl RspState {
@@ -569,6 +575,7 @@ impl RspState {
             fase0: 0.0,
             map_col_names: Vec::new(),
             chem: None,
+            build: None,
         }
     }
 }

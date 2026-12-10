@@ -466,7 +466,7 @@ pub fn cleanup_for_lina(
     model.aux.rsp.lc_rsp[..nz].fill(0.0);
     model.aux.rsp.lt_rsp[..nz].fill(0.0);
     model.csound[..nz].fill(0.0);
-    copy_results(model, dc);
+    copy_results(model, dc)?;
 
     for i in 1..=nzn {
         let k = nzn - i;
@@ -484,8 +484,26 @@ pub fn cleanup_for_lina(
 /// Applies exact `lnR`/`lnT`/`lnd` round-trip rounding and updates `Vol`, `L`,
 /// `gradT`, `P_face_ad`, `mixing_type`, `R_center`, and `M_center`
 /// (`copy_results` in `star/private/rsp_def.f90:778-861`).
-pub fn copy_results(model: &mut StarModel, dc: &RspDerivedConsts) {
+///
+/// `gradT_sub_grada` is not written here: upstream sets it during `RSP`
+/// only in the other-`LINA` branch (`star/private/rsp.f90:444`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] for `NZN < 2`: `s% gradT(1) =
+/// s% gradT(2)` (`:814`) then reads past the end of the arrays, which has
+/// no defined behaviour (`#169`).
+pub fn copy_results(
+    model: &mut StarModel,
+    dc: &RspDerivedConsts,
+) -> Result<(), StarError> {
     let nzn = model.nz;
+    if nzn < 2 {
+        return Err(StarError::InvalidInput(format!(
+            "copy_results with NZN = {nzn} reads gradT(2) past the end of \
+             the arrays (star/private/rsp_def.f90:814); upstream behaviour is \
+             undefined (#169)"
+        )));
+    }
     for i in 1..=nzn {
         let k = nzn - i;
         let w = model.aux.rsp.et_rsp[k].sqrt();
@@ -495,17 +513,12 @@ pub fn copy_results(model: &mut StarModel, dc: &RspDerivedConsts) {
         model.ln_t[k] = spyres_math::log(model.t[k]);
         model.t[k] = spyres_math::exp(model.ln_t[k]);
         model.peos[k] = model.pgas[k] + model.prad[k];
-        let yf = model.aux.rsp.y_face_rsp[k];
-        if k < model.aux.mixing.gradt_sub_grada.len() {
-            model.aux.mixing.gradt_sub_grada[k] = yf;
-        }
         if k > 0 {
-            model.gradt[k] = yf + 0.5 * (model.grada[k - 1] + model.grada[k]);
+            model.gradt[k] = model.aux.rsp.y_face_rsp[k]
+                + 0.5 * (model.grada[k - 1] + model.grada[k]);
         }
     }
-    if nzn > 1 {
-        model.gradt[0] = model.gradt[1];
-    }
+    model.gradt[0] = model.gradt[1];
     // `set_rmid(s, 1, NZN, ierr)` with `RSP_flag` (`star/private/rsp_def.f90:816`,
     // `star/private/star_utils.f90:1035-1048`): the mean radius, and
     // `rmid_start(k)` set where it is still negative. Upstream's `ierr` is
@@ -551,15 +564,15 @@ pub fn copy_results(model: &mut StarModel, dc: &RspDerivedConsts) {
             );
         }
     }
-    if nzn > 0 && model.aux.p_face_ad.len() >= nzn {
-        model.aux.p_face_ad[0].val = model.peos[0];
-        for k in 1..nzn {
-            model.aux.p_face_ad[k].val =
-                0.5 * (model.peos[k] + model.peos[k - 1]);
-        }
+    // `rho_face` and `csound_face` (`:847-854`) are recomputed from `rho`
+    // and `csound` where output reads them (`csound_face_at`).
+    model.aux.p_face_ad[0].val = model.peos[0];
+    for k in 1..nzn {
+        model.aux.p_face_ad[k].val = 0.5 * (model.peos[k] + model.peos[k - 1]);
     }
     model.m_center = model.mstar - model.xmstar;
     model.pack_xh();
+    Ok(())
 }
 
 /// Copies post-`LINA` static fields onto `StarModel` and runs the exact
@@ -724,9 +737,6 @@ pub fn set_star_vars_rsp(
     }
     model.dm[nzn - 1] = model.m[nzn - 1] - model.m_center;
     model.set_dm_bar();
-    // Not in upstream `set_star_vars`; removing it breaks the MESA
-    // `energy_teff_tw_on` oracle rows (QUESTION in the P1 report).
-    model.set_m_grav_and_grav()?;
     for k in 0..nzn {
         let r_in = if k + 1 == nzn {
             model.r_center

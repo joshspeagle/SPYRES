@@ -2163,6 +2163,28 @@ pub fn do_kap(model: &mut StarModel) -> Result<(), StarError> {
     do_get_tau(model)
 }
 
+/// `s% extra_opacity_factor(1:nz)` in `set_micro_vars`
+/// (`star/private/micro.f90:152-156`): the `other_opacity_factor` hook under
+/// `use_other_opacity_factor` (upstream's `default_other_opacity_factor`,
+/// `star/other/other_opacity_factor.f90:30-39`, when no case hook is
+/// installed), else `opacity_factor`.
+///
+/// # Errors
+/// Propagates an error from the hook.
+pub fn set_extra_opacity_factor(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    let nz = model.nz;
+    model.aux.extra_opacity_factor.resize(nz, 0.0);
+    if model.controls.use_other_opacity_factor {
+        if let Some(hook) = model.aux.other_opacity_factor.clone() {
+            return hook.apply(model);
+        }
+    }
+    model.aux.extra_opacity_factor[..nz].fill(model.controls.opacity_factor);
+    Ok(())
+}
+
 /// Opacity for every zone without touching `tau` (the `do_kap_for_cell` part
 /// of `do1_neu_kap`, `star/private/micro.f90:219-237`).
 ///
@@ -2380,7 +2402,19 @@ pub fn eval_kap_for_range(
             })
         })
         .collect();
+    // `opacity_factor = s% extra_opacity_factor(k)` (`micro.f90:622`). Without
+    // `use_other_opacity_factor` that array holds `opacity_factor`
+    // (`:155`), read here directly; with it, the hook's values, which must
+    // already be there.
+    let use_other_opacity_factor = model.controls.use_other_opacity_factor;
     let base_kap_factor = model.controls.opacity_factor;
+    if use_other_opacity_factor && model.aux.extra_opacity_factor.len() < nz {
+        return Err(StarError::InvalidInput(format!(
+            "extra_opacity_factor holds {} values for nz = {nz}: \
+             set_micro_vars has not filled it (star/private/micro.f90:152-156)",
+            model.aux.extra_opacity_factor.len()
+        )));
+    }
     let use_simple_es = model.controls.use_simple_es_for_kap;
     // `micro.f90:589-595` reads `xa_start` and `zbar_start` whenever the control
     // is set, with no fallback to the current composition.
@@ -2603,7 +2637,11 @@ pub fn eval_kap_for_range(
         // `star/private/micro.f90:622-652`: piecewise-linear `log10_T` ramp
         // on `opacity_factor` (held constant in `d_opacity_dlnT`) followed
         // by `opacity_max` and `opacity_min` clamps.
-        let mut opacity_factor = base_kap_factor;
+        let mut opacity_factor = if use_other_opacity_factor {
+            model_ref.aux.extra_opacity_factor[k]
+        } else {
+            base_kap_factor
+        };
         if min_off > 0.0 {
             if log_t >= max_off || log_t <= min_off {
                 opacity_factor = 1.0;

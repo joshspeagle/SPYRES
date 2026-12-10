@@ -1383,9 +1383,10 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
 
     fn other_rsp_build_model(
         &mut self,
+        model: &mut StarModel,
         bundle: &InlistBundle,
     ) -> Result<Option<RspBuildOutcome>, StarError> {
-        self.inner.other_rsp_build_model(bundle)
+        self.inner.other_rsp_build_model(model, bundle)
     }
 
     fn other_rsp_linear_analysis(
@@ -1456,6 +1457,12 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         &self,
     ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
         self.inner.other_alpha_mlt_handle()
+    }
+
+    fn other_opacity_factor_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        self.inner.other_opacity_factor_handle()
     }
 
     fn other_screening_handle(

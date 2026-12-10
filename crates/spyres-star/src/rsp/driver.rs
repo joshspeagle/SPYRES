@@ -21,7 +21,9 @@ use crate::io::rsp_map::{
     format_rsp_map_header, format_rsp_map_rows, parse_rsp_map_columns,
     resolve_rsp_map_column_names,
 };
-use crate::rsp::build::do_rsp_build_model;
+use crate::rsp::build::{
+    do_rsp_build_model, finish_rsp_build_model, new_rsp_star,
+};
 use crate::rsp::def::RspDerivedConsts;
 use crate::rsp::eos_kap::{get_surf_p_t_kap, RspChemCache};
 use crate::rsp::eqns::RspHydBand;
@@ -110,8 +112,17 @@ pub(crate) fn init_rsp_model_from_bundle(
 
     if job.create_rsp_model {
         let mut model = if controls.rsp.use_other_rsp_build_model {
-            match extras.other_rsp_build_model(bundle)? {
-                Some(RspBuildOutcome::Model(m)) => *m,
+            // `build_rsp_model` (`star/private/rsp.f90:70-136`): the star is
+            // set up, the hook builds on it (typically through
+            // `star_do1_rsp_build`), and the build is finished.
+            let mut model = new_rsp_star(
+                controls.clone(),
+                job.clone(),
+                bundle.eos_config,
+                bundle.kap_config.clone(),
+            )?;
+            match extras.other_rsp_build_model(&mut model, bundle)? {
+                Some(RspBuildOutcome::Built) => {}
                 Some(RspBuildOutcome::Terminate(reason)) => {
                     return Ok(InitRspOutcome::Terminate(reason));
                 }
@@ -121,6 +132,8 @@ pub(crate) fn init_rsp_model_from_bundle(
                     )));
                 }
             }
+            finish_rsp_build_model(&mut model)?;
+            model
         } else {
             let (m, _) = do_rsp_build_model(
                 controls.clone(),
@@ -271,6 +284,7 @@ pub fn rsp_setup_model(
     restart_flag: bool,
 ) -> Result<(), StarError> {
     let nz = model.nz;
+    finish_load_model_rsp_pre(model, restart_flag)?;
     // `star/private/rsp.f90:239-250`: checked before the restart branch.
     if model.controls.rsp.use_atm_grey_with_kap_for_psurf
         && (model.controls.atm_option != AtmOption::TTau
@@ -284,8 +298,27 @@ pub fn rsp_setup_model(
         )));
     }
     if restart_flag {
+        // Restart branch of `rsp_setup_part1` (`star/private/rsp.f90:247-250,
+        // 296`): the module composition came back with the photo
+        // (`restart_rsp_eos_and_kap`), and `rsp_photo_in` stopped map
+        // writing (`star/private/rsp_def.f90:433-436`).
         model.controls.tau_factor = model.aux.rsp.rsp_tau_factor;
         model.aux.rsp.writing_map = false;
+        // The `photo_*` arrays `rsp_photo_in` read are the state the photo
+        // was written from, which the photo restores whole.
+        let photo = RspPhotoArrays::take(model);
+        finish_load_model_rsp_set_vars(model)?;
+        // `RSP_setup_part2` with `restart`: `finish_rsp_photo_in`
+        // (`star/private/rsp.f90:306-309`).
+        photo.restore(model)?;
+        finish_load_model_rsp_tail(model)?;
+        // `star/private/init.f90:910-911`.
+        if model.controls.max_years_for_timestep > 0.0 {
+            model.dt_next = f_min_mesa(
+                model.dt_next,
+                SECYER * model.controls.max_years_for_timestep,
+            );
+        }
         return Ok(());
     }
 
@@ -384,24 +417,10 @@ pub fn rsp_setup_model(
     calculate_work_integrals(model, &dc, None)?;
     model.controls.tau_factor = model.aux.rsp.rsp_tau_factor;
 
-    // `finish_load_model` (`star/private/read_model.f90:157-175`): run
-    // `set_vars` between `RSP_setup_part1` and `RSP_setup_part2` so EOS/net
-    // quantities (`ye`, `mu`, `eps_nuc`, `eps_nuc_categories`, `grada`, `grav`,
-    // `opacity`, ...) start populated rather than zeroed.
-    if !model.aux.have_mlt_vc {
-        model.aux.okay_to_set_mlt_vc = true;
-    }
-    model.aux.doing_finish_load_model = true;
-    let set_vars_res = crate::hydro::vars::set_vars(model);
-    model.aux.doing_finish_load_model = false;
-    set_vars_res?;
-    if model.controls.rotation_flag {
-        model.aux.step_hist.total_angular_momentum =
-            Some(crate::hydro::rotation::total_angular_momentum(model));
-    }
+    finish_load_model_rsp_set_vars(model)?;
 
     finish_after_build_model(model);
-    copy_results(model, &dc);
+    copy_results(model, &dc)?;
     // `call set_Teff(s, ierr)` (`star/private/rsp.f90:317`): with `RSP_flag`,
     // `set_Teff_info_for_eqns` sets `T_surf = T(1)`, `P_surf = Peos(1)` and
     // `Teff` from `set_phot_info` (`star/private/hydro_vars.f90:412-433`).
@@ -422,26 +441,7 @@ pub fn rsp_setup_model(
             peos1 * model.controls.rsp.set_psurf_to_multiple_of_initial_p1;
     }
 
-    // Tail of `finish_load_model` (`star/private/read_model.f90:184-203`) and
-    // `model_builder` (`star/private/init.f90:1052-1064`).
-    model.aux.doing_finish_load_model = true;
-    let finish_post = (|| -> Result<(), StarError> {
-        if model.controls.calculate_brunt_b {
-            crate::hydro::brunt_surf::do_brunt_b(model)?;
-        }
-        if model.controls.calculate_brunt_n2 {
-            crate::hydro::brunt_surf::do_brunt_n2(model)?;
-        }
-        crate::evolve::support::do_report_rotation_info(model);
-        crate::evolve::support::do_report_age(model);
-        // `do_report` (`star/private/read_model.f90:198`, called from
-        // `star/private/init.f90:1046`) calls `set_phot_info`
-        // (`star/private/report.f90:327`).
-        crate::io::report::set_phot_info(model);
-        Ok(())
-    })();
-    model.aux.doing_finish_load_model = false;
-    finish_post?;
+    finish_load_model_rsp_tail(model)?;
 
     // `star/private/init.f90:1052-1053`, after `finish_load_model` for built
     // and loaded models: caps `dt_next` only.
@@ -566,7 +566,7 @@ pub fn rsp_one_step_with_extras(
     }
 
     let counts = do1_step(model, &chem, &dc, log_dir)?;
-    copy_results(model, &dc);
+    copy_results(model, &dc)?;
     rsp_set_teff(model);
     Ok(counts)
 }
@@ -766,7 +766,182 @@ fn get_lina_info(
     Ok(())
 }
 
-fn set_random_velocities(model: &mut StarModel) -> Result<(), StarError> {
+/// The part of `finish_load_model` before `RSP_setup_part1`
+/// (`star/private/read_model.f90:84-147`): mesh quantities from `dq`
+/// (`set_qs`, `set_m_and_dm`, `set_m_grav_and_grav`, `set_dm_bar`),
+/// `reset_epsnuc_vectors`, the rotation set-up and the cleared vectors.
+fn finish_load_model_rsp_pre(
+    model: &mut StarModel,
+    restart: bool,
+) -> Result<(), StarError> {
+    let nz = model.nz;
+    model.brunt_b.fill(0.0);
+    model.set_qs();
+    model.set_m_and_dm();
+    model.set_m_grav_and_grav()?;
+    model.set_dm_bar();
+    crate::init::load_model::reset_epsnuc_vectors(model);
+    // `read_model.f90:102-129`.
+    if model.controls.rotation_flag {
+        if model.aux.have_j_rot {
+            crate::hydro::rotation::use_xh_to_update_i_rot(model);
+            for k in 0..nz {
+                model.omega[k] = model.j_rot[k] / model.aux.i_rot[k];
+            }
+        } else {
+            crate::hydro::rotation::use_xh_to_update_i_rot_and_j_rot(model);
+        }
+        model.pack_xh();
+    }
+    // `read_model.f90:131-147`.
+    model.d_mix.fill(0.0);
+    model.aux.mixing.adjust_mlt_gradt_fraction.fill(-1.0);
+    model.eps_mdot.fill(0.0);
+    model.aux.mixing.dvc_dt_tdc.fill(0.0);
+    model.eps_grav_ad.fill(
+        <crate::state::star_ad::StarAdOrder1 as crate::state::star_ad::StarAdExt>::ZERO,
+    );
+    model.aux.ergs_error.fill(0.0);
+    if !restart {
+        model.aux.st_start.have_st_start_info = false;
+    }
+    if model.controls.do_element_diffusion {
+        model.aux.edv.fill(0.0);
+    }
+    if model.controls.u_flag {
+        model.aux.u_face_ad.fill(
+            <crate::state::star_ad::StarAdOrder1 as crate::state::star_ad::StarAdExt>::ZERO,
+        );
+        model.aux.p_face_ad.fill(
+            <crate::state::star_ad::StarAdOrder1 as crate::state::star_ad::StarAdExt>::ZERO,
+        );
+    }
+    model.aux.flux_limit_r.fill(0.0);
+    model.aux.flux_limit_lambda.fill(0.0);
+    Ok(())
+}
+
+/// `set_vars` between `RSP_setup_part1` and `RSP_setup_part2` in
+/// `finish_load_model` (`star/private/read_model.f90:153-173`), for loads,
+/// builds and photo restarts alike.
+fn finish_load_model_rsp_set_vars(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    if !model.aux.have_mlt_vc {
+        model.aux.okay_to_set_mlt_vc = true;
+    }
+    model.aux.doing_finish_load_model = true;
+    let set_vars_res = crate::hydro::vars::set_vars(model);
+    model.aux.doing_finish_load_model = false;
+    set_vars_res?;
+    if model.controls.rotation_flag {
+        model.aux.step_hist.total_angular_momentum =
+            Some(crate::hydro::rotation::total_angular_momentum(model));
+    }
+    Ok(())
+}
+
+/// Tail of `finish_load_model` after `RSP_setup_part2`
+/// (`star/private/read_model.f90:184-203`).
+fn finish_load_model_rsp_tail(model: &mut StarModel) -> Result<(), StarError> {
+    model.aux.doing_finish_load_model = true;
+    let finish_post = (|| -> Result<(), StarError> {
+        if model.controls.calculate_brunt_b {
+            crate::hydro::brunt_surf::do_brunt_b(model)?;
+        }
+        if model.controls.calculate_brunt_n2 {
+            crate::hydro::brunt_surf::do_brunt_n2(model)?;
+        }
+        crate::evolve::support::do_report_rotation_info(model);
+        crate::evolve::support::do_report_age(model);
+        // `do_report` (`star/private/read_model.f90:198`) calls
+        // `set_phot_info` (`star/private/report.f90:327`).
+        crate::io::report::set_phot_info(model);
+        Ok(())
+    })();
+    model.aux.doing_finish_load_model = false;
+    finish_post
+}
+
+/// The `photo_*` arrays `rsp_photo_in` reads and `finish_rsp_photo_in`
+/// copies back after `set_vars` (`star/private/rsp_def.f90:452-482`).
+struct RspPhotoArrays {
+    t: Vec<f64>,
+    pgas: Vec<f64>,
+    prad: Vec<f64>,
+    egas: Vec<f64>,
+    erad: Vec<f64>,
+    opacity: Vec<f64>,
+    csound: Vec<f64>,
+    cp: Vec<f64>,
+    qq: Vec<f64>,
+    r: Vec<f64>,
+    vol: Vec<f64>,
+    et: Vec<f64>,
+    v: Vec<f64>,
+    m: Vec<f64>,
+    dm: Vec<f64>,
+    dm_bar: Vec<f64>,
+}
+
+impl RspPhotoArrays {
+    fn take(model: &StarModel) -> Self {
+        let n = model.nz;
+        let rsp = &model.aux.rsp;
+        Self {
+            t: model.t[..n].to_vec(),
+            pgas: model.pgas[..n].to_vec(),
+            prad: model.prad[..n].to_vec(),
+            egas: rsp.egas_rsp[..n].to_vec(),
+            erad: rsp.erad_rsp[..n].to_vec(),
+            opacity: model.opacity[..n].to_vec(),
+            csound: model.csound[..n].to_vec(),
+            cp: model.cp[..n].to_vec(),
+            qq: rsp.qq_rsp[..n].to_vec(),
+            r: model.r[..n].to_vec(),
+            vol: rsp.vol_rsp[..n].to_vec(),
+            et: rsp.et_rsp[..n].to_vec(),
+            v: model.v[..n].to_vec(),
+            m: model.m[..n].to_vec(),
+            dm: model.dm[..n].to_vec(),
+            dm_bar: model.dm_bar[..n].to_vec(),
+        }
+    }
+
+    /// `finish_rsp_photo_in` (`star/private/rsp_def.f90:452-482`): the
+    /// restored arrays, `Peos = Pgas + Prad`, then `set_rmid(s, 1, NZN)`.
+    fn restore(self, model: &mut StarModel) -> Result<(), StarError> {
+        let n = model.nz;
+        model.t[..n].copy_from_slice(&self.t);
+        model.pgas[..n].copy_from_slice(&self.pgas);
+        model.prad[..n].copy_from_slice(&self.prad);
+        for k in 0..n {
+            model.peos[k] = model.pgas[k] + model.prad[k];
+        }
+        model.aux.rsp.egas_rsp[..n].copy_from_slice(&self.egas);
+        model.aux.rsp.erad_rsp[..n].copy_from_slice(&self.erad);
+        model.opacity[..n].copy_from_slice(&self.opacity);
+        model.csound[..n].copy_from_slice(&self.csound);
+        model.cp[..n].copy_from_slice(&self.cp);
+        model.aux.rsp.qq_rsp[..n].copy_from_slice(&self.qq);
+        model.r[..n].copy_from_slice(&self.r);
+        model.aux.rsp.vol_rsp[..n].copy_from_slice(&self.vol);
+        model.aux.rsp.et_rsp[..n].copy_from_slice(&self.et);
+        model.v[..n].copy_from_slice(&self.v);
+        model.m[..n].copy_from_slice(&self.m);
+        model.dm[..n].copy_from_slice(&self.dm);
+        model.dm_bar[..n].copy_from_slice(&self.dm_bar);
+        model.set_rmid()
+    }
+}
+
+/// `set_random_velocities` (`star/private/rsp.f90:204-217`).
+///
+/// # Errors
+/// Returns [`StarError`] if the generator's restored indices are invalid.
+pub(crate) fn set_random_velocities(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
     let nzn = model.nz;
     let (avel, arnd) = (model.controls.rsp.avel, model.controls.rsp.arnd);
     if avel != 0.0 || arnd != 0.0 {
@@ -829,16 +1004,18 @@ pub fn rsp_after_step_map(
                 ))
             })?;
             let (col_names, col_specs) =
-                parse_rsp_map_columns(&text, &extra_names)?;
+                parse_rsp_map_columns(&text, cols_filename, &extra_names)?;
             if model.controls.rsp.map_filename.trim().is_empty() {
                 model.controls.rsp.map_filename = String::from("map.data");
             }
-            let hist_name = model.controls.rsp.map_history_filename.trim();
-            if hist_name.is_empty() {
-                return Err(StarError::InvalidInput(String::from(
-                    "rsp_map_history_filename must be non-empty when rsp_write_map is active",
-                )));
-            }
+            // `s% star_history_name = s% RSP_map_history_filename`
+            // (`star/private/rsp.f90:535`), with no check on its value.
+            let hist_name = model
+                .controls
+                .rsp
+                .map_history_filename
+                .trim_end()
+                .to_owned();
             let hdr = format_rsp_map_header(&col_names);
             if let Some(dir) = log_dir {
                 fs::create_dir_all(dir).map_err(|e| {
@@ -859,7 +1036,7 @@ pub fn rsp_after_step_map(
             model.aux.rsp.writing_map = true;
             model.aux.rsp.done_writing_map = false;
             model.controls.output.need_to_set_history_names_etc = true;
-            model.controls.output.star_history_name = hist_name.to_owned();
+            model.controls.output.star_history_name = hist_name;
             model.aux.rsp.fase0 = model.aux.rsp.time_sec;
             col_specs
         };

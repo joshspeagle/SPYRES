@@ -34,8 +34,10 @@ pub enum ExtrasDirective {
 /// construction or clean pre-evolution termination as in `rsp_check_2nd_crossing`).
 #[derive(Debug, Clone)]
 pub enum RspBuildOutcome {
-    /// Constructed static `RSP` [`StarModel`].
-    Model(Box<StarModel>),
+    /// The hook returned `ierr = 0` with the star built in place (for
+    /// example by [`crate::rsp::build::do1_rsp_build`]);
+    /// `build_rsp_model` goes on to finish it (`star/private/rsp.f90:110-136`).
+    Built,
     /// Terminated cleanly during model construction with termination code (`ierr = -1`).
     Terminate(String),
 }
@@ -183,12 +185,15 @@ pub trait StarExtras {
     ) -> Result<Option<StarModel>, StarError> {
         Ok(None)
     }
-    /// Optional custom `RSP` model builder (`use_other_rsp_build_model`).
+    /// Optional custom `RSP` model builder (`use_other_rsp_build_model`,
+    /// `star/private/rsp.f90:110-115`), called on the star `build_rsp_model`
+    /// has set up.
     ///
     /// # Errors
     /// Returns [`StarError`] if custom `RSP` envelope construction fails.
     fn other_rsp_build_model(
         &mut self,
+        _model: &mut StarModel,
         _bundle: &InlistBundle,
     ) -> Result<Option<RspBuildOutcome>, StarError> {
         Ok(None)
@@ -316,6 +321,15 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional per-cell opacity factor hook installed onto
+    /// `model.aux.other_opacity_factor` (`other_opacity_factor`, called from
+    /// `star/private/micro.f90:152-156` under `use_other_opacity_factor`).
+    fn other_opacity_factor_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
     /// Optional custom screening handle installed onto
     /// `model.aux.other_screening` (`other_screening`, used when
     /// `use_other_screening` is set, `star/private/net.f90:79-82`).
@@ -430,6 +444,9 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     if let Some(handle) = extras.other_alpha_mlt_handle() {
         model.aux.other_alpha_mlt = Some(handle);
     }
+    if let Some(handle) = extras.other_opacity_factor_handle() {
+        model.aux.other_opacity_factor = Some(handle);
+    }
     if let Some(handle) = extras.other_screening_handle() {
         model.aux.other_screening = Some(handle);
     }
@@ -521,9 +538,7 @@ pub fn warn_run_star_extras(
         print!("{out}");
         return Err(StarError::Terminated {
             model_number,
-            reason: String::from(
-                "MESA exited due to run_star_extras warning.",
-            ),
+            reason: String::from("MESA exited due to run_star_extras warning."),
         });
     }
     Ok(())

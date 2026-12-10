@@ -385,7 +385,18 @@ pub(crate) fn effective_opacity_factor(
     controls: &StarControls,
     log_t: f64,
 ) -> f64 {
-    let mut f = controls.opacity_factor;
+    effective_opacity_factor_from(controls.opacity_factor, controls, log_t)
+}
+
+/// [`effective_opacity_factor`] starting from `opacity_factor` instead of
+/// `controls.opacity_factor` (`extra_opacity_factor(k)` under
+/// `use_other_opacity_factor`, `star/private/rsp_eval_eos_and_kap.f90:662-666`).
+pub(crate) fn effective_opacity_factor_from(
+    opacity_factor: f64,
+    controls: &StarControls,
+    log_t: f64,
+) -> f64 {
+    let mut f = opacity_factor;
     let r = &controls.rsp;
     if f != 1.0 && r.min_logt_for_opacity_factor_off > 0.0 {
         if log_t >= r.max_logt_for_opacity_factor_off
@@ -448,8 +459,8 @@ pub(crate) fn rsp_mesa_error(
 /// `(OP, OPV, OPT)` for cell `cell_k` (`None` for upstream `k <= 0` or
 /// `k > nz`) from the EOS results.
 ///
-/// `use_other_opacity_factor` (`:662-666`) is an unsupported control
-/// (`#147`), so `opacity_factor = s% opacity_factor` here.
+/// `opacity_factor` is `extra_opacity_factor(k)` for a cell under
+/// `use_other_opacity_factor`, else `s% opacity_factor` (`:662-666`).
 ///
 /// # Errors
 /// A failing `kap_get` or `other_kap_get` stops with `mesa_error`
@@ -525,7 +536,20 @@ pub(crate) fn eval1_kap_with_eos(
         (out.kap, out.dlnkap_dln_rho, out.dlnkap_dln_t)
     };
     // `:662-688`.
-    let factor = effective_opacity_factor(&model.controls, log_t);
+    let base_factor = match cell_k {
+        Some(k) if k < model.nz && model.controls.use_other_opacity_factor => {
+            *model.aux.extra_opacity_factor.get(k).ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "eval1_kap: extra_opacity_factor({}) is unset \
+                     (star/private/rsp_eval_eos_and_kap.f90:663)",
+                    k + 1
+                ))
+            })?
+        }
+        _ => model.controls.opacity_factor,
+    };
+    let factor =
+        effective_opacity_factor_from(base_factor, &model.controls, log_t);
     // `:689-691`: `s% opacity(k)` for `0 < k <= nz`.
     if let Some(k) = cell_k.filter(|&idx| idx < model.nz) {
         model.opacity[k] = opacity;

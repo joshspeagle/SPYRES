@@ -368,9 +368,14 @@ fn photo_restart_keeps_rsp_module_composition_stops_map_and_restores_tau_factor(
         rsp_fixture_dir().join("rsp_cepheid_cycle0.mod"),
     )
     .expect("read rsp_cepheid_cycle0.mod");
+    // A photo restart runs `set_vars` in `finish_load_model`
+    // (`star/private/init.f90:899-911`), which needs the opacity base Z
+    // (`Zbase = 0.007d0` in `star/test_suite/rsp_Cepheid/inlist_rsp_Cepheid`);
+    // the photo carries the model's opacity configuration.
     let controls = StarControls {
         rsp_x: 0.7,
         rsp_z: 0.008,
+        zbase: 0.007,
         ..Default::default()
     };
     let mut model =
@@ -405,4 +410,18 @@ fn photo_restart_keeps_rsp_module_composition_stops_map_and_restores_tau_factor(
     assert_eq!(chem.z.to_bits(), saved.z.to_bits());
     assert!(!restarted.aux.rsp.writing_map);
     assert_eq!(restarted.controls.tau_factor.to_bits(), 3.0_f64.to_bits());
+    // `finish_rsp_photo_in` restores the photo's arrays after `set_vars`
+    // (`star/private/rsp_def.f90:452-482`).
+    let nz = model.nz;
+    for (name, got, want) in [
+        ("T", &restarted.t, &model.t),
+        ("Pgas", &restarted.pgas, &model.pgas),
+        ("opacity", &restarted.opacity, &model.opacity),
+        ("r", &restarted.r, &model.r),
+        ("v", &restarted.v, &model.v),
+    ] {
+        for k in 0..nz {
+            assert_eq!(got[k].to_bits(), want[k].to_bits(), "{name}({k})");
+        }
+    }
 }

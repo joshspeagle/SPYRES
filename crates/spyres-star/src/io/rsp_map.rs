@@ -5,7 +5,7 @@
 use std::fmt::Write as _;
 
 use spyres_chem::{category_id, NuclideCatalog};
-use spyres_schema::strip_fortran_comment;
+use spyres_utils::{Token, Tokenizer};
 
 use crate::controls::StarError;
 use crate::io::history::MesaCellValue;
@@ -18,6 +18,10 @@ use crate::state::model::StarModel;
 /// Maximum column count permitted in `RSP_map_columns_filename`
 /// (`max_map_cols = 200` in `star/private/rsp_def.f90:119`).
 pub const MAX_RSP_MAP_COLS: usize = 200;
+
+/// `strlen` (`const/public/const_def.f90:37`), the length of
+/// `read_map_specs`'s `buffer` and `string` (`star/private/rsp.f90:579`).
+const STRLEN: usize = 256;
 
 /// Single resolved column in `RSP` 3D map output (`read_map_specs` and
 /// `add_to_map` in `star/private/rsp.f90:500-637`).
@@ -57,40 +61,51 @@ fn resolve_single_map_token(
         .map(RspMapColumn::Extra)
 }
 
-/// Parses `RSP_map_columns_filename` tokens into ordered `(name, spec)` pairs
-/// (`read_map_specs` in `star/private/rsp.f90:571-637`).
+/// Parses `RSP_map_columns_filename` into ordered `(name, spec)` pairs
+/// (`read_map_specs` in `star/private/rsp.f90:571-637`): `token` with
+/// `character (len=strlen)` buffer and string (`strlen = 256`,
+/// `const/public/const_def.f90:37`) until `eof_token`.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if any token is unknown or the list
-/// exceeds [`MAX_RSP_MAP_COLS`].
+/// Returns [`StarError::InvalidInput`] for a token that is not a name
+/// (`:600-605`), a name `get_profile_id` cannot resolve (`:606-613`), or more
+/// than [`MAX_RSP_MAP_COLS`] columns (`:614-620`).
 pub fn parse_rsp_map_columns(
     text: &str,
+    filename: &str,
     extra_col_names: &[&str],
 ) -> Result<(Vec<String>, Vec<RspMapColumn>), StarError> {
     let cat = NuclideCatalog::builtin_ref();
     let mut names = Vec::new();
     let mut cols = Vec::new();
-    for (idx, raw_line) in text.lines().enumerate() {
-        let line_no = idx + 1;
-        let (code, _) = strip_fortran_comment(raw_line);
-        if code.is_empty() {
-            continue;
-        }
-        for tok in code.split_whitespace() {
-            let Some(col) = resolve_single_map_token(tok, cat, extra_col_names)
-            else {
+    let mut tok = Tokenizer::with_lengths(text, STRLEN, STRLEN);
+    loop {
+        let string = match tok.next_token() {
+            Token::Eof => break,
+            Token::Name(string) => string,
+            _ => {
                 return Err(StarError::InvalidInput(format!(
-                    "map_columns.list line {line_no}: unsupported or unknown profile column {tok:?}"
-                )));
-            };
-            if cols.len() >= MAX_RSP_MAP_COLS {
-                return Err(StarError::InvalidInput(format!(
-                    "map_columns.list exceeded max_map_cols ({MAX_RSP_MAP_COLS})"
+                    "error reading map columns list {filename} \
+                     (star/private/rsp.f90:600-605)"
                 )));
             }
-            names.push(tok.to_owned());
-            cols.push(col);
+        };
+        let Some(col) = resolve_single_map_token(&string, cat, extra_col_names)
+        else {
+            return Err(StarError::InvalidInput(format!(
+                "error: <{string}> in map columns is not in your profile list \
+                 (star/private/rsp.f90:606-613)"
+            )));
+        };
+        if cols.len() >= MAX_RSP_MAP_COLS {
+            return Err(StarError::InvalidInput(format!(
+                "error: {filename} has too many map columns; the max is \
+                 currently fixed at {MAX_RSP_MAP_COLS} \
+                 (star/private/rsp.f90:614-620)"
+            )));
         }
+        names.push(string);
+        cols.push(col);
     }
     Ok((names, cols))
 }
@@ -258,6 +273,45 @@ pub fn format_rsp_map_rows(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod read_map_specs_tests {
+    use super::parse_rsp_map_columns;
+
+    /// Names are read with upstream's tokenizer until `eof_token`; comments
+    /// after `!` and blank lines are skipped (`star/private/rsp.f90:596-624`).
+    #[test]
+    fn read_map_specs_reads_names_and_skips_comments() {
+        let text = "! map columns\n\nlogT\n  logRho ! trailing\n";
+        let (names, cols) =
+            parse_rsp_map_columns(text, "map_columns.list", &[])
+                .expect("two names");
+        assert_eq!(names, vec!["logT", "logRho"]);
+        assert_eq!(cols.len(), 2);
+    }
+
+    /// A quoted string is a `string_token`, not a `name_token`, and stops
+    /// the read (`star/private/rsp.f90:600-605`).
+    #[test]
+    fn read_map_specs_rejects_a_token_that_is_not_a_name() {
+        let err = parse_rsp_map_columns("'logT'\n", "map_columns.list", &[])
+            .expect_err("string token");
+        assert!(err.to_string().contains("rsp.f90:600-605"), "{err}");
+    }
+
+    /// A name `get_profile_id` cannot resolve stops the read
+    /// (`star/private/rsp.f90:606-613`); an extra profile column resolves.
+    #[test]
+    fn read_map_specs_rejects_unknown_names_and_accepts_extra_columns() {
+        let err = parse_rsp_map_columns("no_such_column\n", "m", &[])
+            .expect_err("unknown");
+        assert!(err.to_string().contains("rsp.f90:606-613"), "{err}");
+        let (names, _) =
+            parse_rsp_map_columns("my_extra\n", "m", &["my_extra"])
+                .expect("extra column");
+        assert_eq!(names, vec!["my_extra"]);
+    }
 }
 
 #[cfg(test)]
