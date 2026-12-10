@@ -772,8 +772,10 @@ pub struct RadBvp<'a> {
     /// Variable transform on the full grid.
     pub tr: RadTrans,
     /// The system matrix.
-    pub sm: crate::sysmtx::BlockSysmtx<f64>,
+    pub sm: crate::sysmtx_factory::Sysmtx<f64>,
     factored: bool,
+    /// The quasi-adiabatic evaluator `qe`, set when `quasiad_eigfuncs`.
+    pub qe: Option<crate::qad_eval::QadEval>,
     /// `md_p`, `nm_p`, `os_p`.
     pub md_p: ModePar,
     /// See [`Self::md_p`].
@@ -876,8 +878,8 @@ impl<'a> RadBvp<'a> {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for quasi-adiabatic eigenfunctions and the
-    /// paths of the components.
+    /// [`GyreError::Abort`] for an invalid `matrix_type`; component and
+    /// quasi-adiabatic evaluator construction errors.
     pub fn new(
         cx: &'a Context<'a>,
         gr: &Grid,
@@ -899,30 +901,24 @@ impl<'a> RadBvp<'a> {
             df.push(RadDiff::new(cx, gr.pt[j], gr.pt[j + 1], nm_p, os_p)?);
         }
         let n = df.len() + 1;
-        match nm_p.matrix_type.as_str() {
-            "BLOCK" => {}
-            "BAND" => {
-                return Err(GyreError::Unported {
-                    what: "matrix_type = 'BAND'",
-                    at: "matrix/sysmtx_factory_m.fypp:71-72",
-                })
-            }
-            _ => return Err(GyreError::Abort("invalid matrix_type")),
-        }
-        let sm = crate::sysmtx::BlockSysmtx::new(
+        // `sysmtx_r_(...)` (`gyre/gyre/src/matrix/sysmtx_factory_m.fypp:59-81`)
+        let sm = crate::sysmtx_factory::sysmtx(
             n - 1,
             RadBound::N_E,
             RadBound::N_I,
             RadBound::N_O,
-        );
+            &nm_p.matrix_type,
+        )?;
         let mut tr = RadTrans::new(os_p)?;
         tr.stencil(cx, &gr.pt)?;
-        if os_p.quasiad_eigfuncs {
-            return Err(GyreError::Unported {
-                what: "quasiad_eigfuncs",
-                at: "rad/rad_bvp_m.fypp:134-138",
-            });
-        }
+        // `gyre/gyre/src/rad/rad_bvp_m.fypp:134-138`
+        let qe = if os_p.quasiad_eigfuncs {
+            let mut qad_os_p = os_p.clone();
+            qad_os_p.variables_set = "GYRE".into();
+            Some(crate::qad_eval::QadEval::new(cx, gr, md_p, &qad_os_p)?)
+        } else {
+            None
+        };
         Ok(Self {
             cx,
             gr: gr.clone(),
@@ -931,6 +927,7 @@ impl<'a> RadBvp<'a> {
             tr,
             sm,
             factored: false,
+            qe,
             md_p: md_p.clone(),
             nm_p: nm_p.clone(),
             os_p: os_p.clone(),
@@ -998,5 +995,48 @@ impl<'a> RadBvp<'a> {
     /// LAPACK errors.
     pub fn soln_vec_hom(&self) -> Result<Vec<f64>, GyreError> {
         self.sm.soln_vec_hom()
+    }
+
+    /// Inner conditions `n_i`.
+    #[must_use]
+    pub fn n_i(&self) -> usize {
+        RadBound::N_I
+    }
+
+    /// Outer conditions `n_o`.
+    #[must_use]
+    pub fn n_o(&self) -> usize {
+        RadBound::N_O
+    }
+
+    /// `soln_vec_inhom(z_i, z_o)` (`gyre/gyre/src/bvp/bvp_m.fypp:237-261`):
+    /// `y(n_e, n)` column-major.
+    ///
+    /// # Errors
+    ///
+    /// LAPACK errors.
+    pub fn soln_vec_inhom(
+        &self,
+        z_i: &[f64],
+        z_o: &[f64],
+    ) -> Result<Vec<f64>, GyreError> {
+        self.sm.soln_vec_inhom(z_i, z_o)
+    }
+
+    /// `resd_vec_hom(y)` (`gyre/gyre/src/bvp/bvp_m.fypp:265-291`).
+    #[must_use]
+    pub fn resd_vec_hom(&self, y: &[f64]) -> Vec<f64> {
+        self.sm.resd_vec_hom(y)
+    }
+
+    /// `resd_vec_inhom(y, z_i, z_o)` (`gyre/gyre/src/bvp/bvp_m.fypp:295-326`).
+    #[must_use]
+    pub fn resd_vec_inhom(
+        &self,
+        y: &[f64],
+        z_i: &[f64],
+        z_o: &[f64],
+    ) -> Vec<f64> {
+        self.sm.resd_vec_inhom(y, z_i, z_o)
     }
 }

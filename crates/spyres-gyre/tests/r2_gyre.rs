@@ -672,6 +672,11 @@ const CASES: &[&str] = &[
     "ad_dziem_o",
     "ms_v019",
     "ms_v001",
+    "nad_minmod",
+    "nad_contour",
+    "ad_band_qad",
+    "nad_band",
+    "rad_band_qad",
 ];
 
 fn stat_code(s: Stat) -> i64 {
@@ -1411,6 +1416,31 @@ fn standalone_kernels_match_mesa_bit_for_bit() {
             panic!("kernel {} differs: {}", wf[0], fields.join("; "));
         }
     }
+}
+
+#[test]
+fn nad_minmod_search_records_match_mesa_bit_for_bit() {
+    check_case("nad_minmod");
+}
+
+#[test]
+fn nad_contour_search_records_match_mesa_bit_for_bit() {
+    check_case("nad_contour");
+}
+
+#[test]
+fn ad_band_matrix_with_quasiad_eigfuncs_records_match_mesa_bit_for_bit() {
+    check_case("ad_band_qad");
+}
+
+#[test]
+fn nad_band_matrix_records_match_mesa_bit_for_bit() {
+    check_case("nad_band");
+}
+
+#[test]
+fn rad_band_matrix_with_quasiad_eigfuncs_records_match_mesa_bit_for_bit() {
+    check_case("rad_band_qad");
 }
 
 #[test]

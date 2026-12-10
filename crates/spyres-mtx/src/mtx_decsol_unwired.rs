@@ -113,7 +113,8 @@ fn dgbtf2_col(
 }
 
 /// Reference LAPACK 3.12.0 `DGBTRF` (`SRC/dgbtrf.f`) in column-major storage.
-fn dgbtrf_col(
+#[allow(clippy::missing_errors_doc)]
+pub fn dgbtrf_col(
     m: usize,
     n: usize,
     kl: usize,
@@ -144,7 +145,8 @@ fn dgbtrf_col(
 
 /// Reference LAPACK 3.12.0 `DGBTRS('N', ...)` (`SRC/dgbtrs.f`) in
 /// column-major storage, preserving zero/NaN/Inf factor division semantics.
-fn dgbtrs_col_notrans(
+#[allow(clippy::missing_errors_doc, clippy::too_many_arguments)]
+pub fn dgbtrs_col_notrans(
     n: usize,
     kl: usize,
     ku: usize,
