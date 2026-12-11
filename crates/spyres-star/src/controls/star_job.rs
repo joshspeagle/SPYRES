@@ -941,6 +941,21 @@ pub struct StarJobControls {
     /// `star/job/run_star_support.f90:3333-3564`).
     #[serde(default)]
     pub remove_initial_surface_by_radius_rsun: f64,
+    /// `remove_initial_surface_by_v_surf_km_s` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface`, `star/job/run_star_support.f90:3423-3446`,
+    /// where a positive value is an explicit error, #169).
+    #[serde(default)]
+    pub remove_initial_surface_by_v_surf_km_s: f64,
+    /// `remove_initial_surface_by_v_surf_div_cs` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface`, `star/job/run_star_support.f90:3423-3446`,
+    /// where a positive value is an explicit error, #169).
+    #[serde(default)]
+    pub remove_initial_surface_by_v_surf_div_cs: f64,
+    /// `remove_initial_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface`, `star/job/run_star_support.f90:3423-3446`,
+    /// where a positive value is an explicit error, #169).
+    #[serde(default)]
+    pub remove_initial_surface_by_v_surf_div_v_escape: f64,
     /// `min_q_for_remove_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
     /// `do_remove_initial_surface` / `do_remove_surface`,
     /// `star/job/run_star_support.f90:3333-3564`).
@@ -1321,6 +1336,9 @@ impl Default for StarJobControls {
             remove_initial_surface_by_mass_msun: 0.0,
             remove_initial_surface_by_radius_cm: 0.0,
             remove_initial_surface_by_radius_rsun: 0.0,
+            remove_initial_surface_by_v_surf_km_s: 0.0,
+            remove_initial_surface_by_v_surf_div_cs: 0.0,
+            remove_initial_surface_by_v_surf_div_v_escape: 0.0,
             min_q_for_remove_surface_by_v_surf_div_v_escape: 0.0,
             max_q_for_remove_surface_by_v_surf_div_v_escape: 1.0,
             remove_surface_at_cell_k: 0,

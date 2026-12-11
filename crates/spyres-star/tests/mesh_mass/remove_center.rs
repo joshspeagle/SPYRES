@@ -840,3 +840,48 @@ fn remove_initial_surface_by_mass_fraction_q_matches_direct_cut() {
     assert_eq!(got.nz, expect.nz);
     assert_eq!(got.m[0].to_bits(), expect.m[0].to_bits());
 }
+
+/// A positive `remove_initial_surface_by_v_surf_*` is read, then errors at
+/// its `write(*, 2)` line (`star/job/run_star_support.f90:3423-3446`), where
+/// upstream hands a real to the `i12` edit descriptor (#1697).
+#[test]
+fn remove_initial_surface_by_v_surf_controls_error_at_upstream_write() {
+    let mut extras = DefaultStarExtras;
+    let base = default_zams();
+    let tmp = TempCaseGuard::new("surface_v_surf");
+    fs::write(
+        tmp.root.join("saved.mod"),
+        write_mod_string(&base).expect("write saved.mod"),
+    )
+    .expect("save mod file");
+    for key in [
+        "remove_initial_surface_by_v_surf_km_s",
+        "remove_initial_surface_by_v_surf_div_cs",
+        "remove_initial_surface_by_v_surf_div_v_escape",
+    ] {
+        let inlist = tmp.root.join(format!("inlist_{key}"));
+        fs::write(
+            &inlist,
+            format!(
+                "&star_job\n\
+                   load_saved_model = .true.\n\
+                   load_model_filename = 'saved.mod'\n\
+                   {key} = 1d0\n\
+                 /\n\
+                 &controls\n\
+                   initial_mass = 1.0d0\n\
+                 /\n\
+                 &kap\n\
+                   zbase = 0.02d0\n\
+                 /\n"
+            ),
+        )
+        .expect("write inlist");
+        let bundle = InlistBundle::from_file(&inlist).expect("parse inlist");
+        assert_eq!(bundle.validation_report.unsupported_controls.len(), 0);
+        let err = init_or_update_model_from_bundle(&bundle, None, &mut extras)
+            .expect_err("format 2 with a real item");
+        let msg = err.to_string();
+        assert!(msg.contains(key) && msg.contains("#1697"), "{msg}");
+    }
+}

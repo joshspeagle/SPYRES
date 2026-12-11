@@ -1529,14 +1529,16 @@ fn surface_value(v: &[f64], what: &str) -> Result<f64, StarError> {
 
 /// `do_remove_initial_surface` (`star/job/run_star_support.f90:3333-3456`):
 /// each `remove_initial_surface_*` control in upstream order with its
-/// `write(*,1)` / `write(*,2)` line, skipped on a restart. The three
-/// `remove_initial_surface_by_v_surf_*` controls (`:3423-3446`) stay
-/// unsupported controls (`#147`): upstream writes their real value with
-/// format `2`, `(a55,i12,...)`, an integer edit descriptor for a real item,
-/// which the gfortran runtime rejects. Returns whether any branch ran.
+/// `write(*,1)` / `write(*,2)` line, skipped on a restart. Returns whether
+/// any branch ran.
 ///
 /// # Errors
-/// Propagates the removal routines' errors (`failed(...)` returns).
+/// Propagates the removal routines' errors (`failed(...)` returns). A
+/// positive `remove_initial_surface_by_v_surf_{km_s,div_cs,div_v_escape}`
+/// (`:3423-3446`) is an error: upstream writes the real value with format
+/// `2`, `(a55,i12,99(1pd26.16))` (`include/formats`), an integer edit
+/// descriptor for a real item, which the gfortran runtime rejects before
+/// the removal runs (#1697).
 pub(crate) fn do_remove_initial_surface(
     model: &mut StarModel,
     job: &StarJobControls,
@@ -1606,6 +1608,34 @@ pub(crate) fn do_remove_initial_surface(
         line1("remove_initial_surface_by_mass_Msun", x);
         rs::do_remove_surface_by_mass_gm(model, x * M_SUN, dir, extras)?;
         ran = true;
+    }
+    for (label, x, line) in [
+        (
+            "remove_initial_surface_by_v_surf_km_s",
+            job.remove_initial_surface_by_v_surf_km_s,
+            3424,
+        ),
+        (
+            "remove_initial_surface_by_v_surf_div_cs",
+            job.remove_initial_surface_by_v_surf_div_cs,
+            3432,
+        ),
+        (
+            "remove_initial_surface_by_v_surf_div_v_escape",
+            job.remove_initial_surface_by_v_surf_div_v_escape,
+            3440,
+        ),
+    ] {
+        if x > 0.0 {
+            // Upstream `write(*, 2)` passes a real to the `i12` edit
+            // descriptor, a gfortran runtime error, so the removal is never
+            // reached (#1697).
+            return Err(StarError::InvalidInput(format!(
+                "{label} = {x}: upstream writes this real with format 2 \
+                 (a55,i12,...), which the gfortran runtime rejects \
+                 (star/job/run_star_support.f90:{line}, #1697)"
+            )));
+        }
     }
     let nz = i64::try_from(model.nz).unwrap_or(i64::MAX);
     let k = job.remove_initial_surface_at_cell_k;
