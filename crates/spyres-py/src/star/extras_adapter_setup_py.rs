@@ -136,6 +136,12 @@ pub struct PyStarExtrasAdapter {
     pub(super) has_other_wind: bool,
     pub(super) has_other_adjust_mdot: bool,
     pub(super) has_other_torque: bool,
+    /// The extras object sets `other_torque_calls_star_surface_omega_crit =
+    /// True`: its upstream `other_torque` opens with a call to
+    /// `star_surface_omega_crit` (`star/public/star_lib.f90:2338-2350`),
+    /// which refreshes the stored surface rotation averages on the model
+    /// before the hook reads them.
+    pub(super) other_torque_calls_star_surface_omega_crit: bool,
     pub(super) has_other_energy: bool,
     pub(super) has_other_overshooting_scheme: bool,
     pub(super) has_other_adjust_mlt_gradt_fraction: bool,
@@ -181,6 +187,10 @@ impl PyStarExtrasAdapter {
             has_other_wind: b.hasattr("other_wind")?,
             has_other_adjust_mdot: b.hasattr("other_adjust_mdot")?,
             has_other_torque: b.hasattr("other_torque")?,
+            other_torque_calls_star_surface_omega_crit: b
+                .hasattr("other_torque_calls_star_surface_omega_crit")?
+                && b.getattr("other_torque_calls_star_surface_omega_crit")?
+                    .is_truthy()?,
             has_other_energy: b.hasattr("other_energy")?,
             has_other_overshooting_scheme: b
                 .hasattr("other_overshooting_scheme")?,
