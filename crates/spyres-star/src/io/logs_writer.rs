@@ -16,7 +16,7 @@ use crate::io::profile::writer::{
 };
 use crate::io::profile::{
     default_star_profile_specs, resolve_star_profile_columns,
-    ProfileColumnSpec, ProfilesIndex,
+    ProfileColumnSpec, ProfileEvalExtras, ProfilesIndex,
 };
 use crate::io::report::StepReportContext;
 use crate::state::model::StarModel;
@@ -155,10 +155,11 @@ impl StarLogsWriter {
             default_star_profile_specs()
         };
         let (history_writer, history_header_path) = if o.do_history_file {
-            let hist_name = match o.star_history_name.trim() {
-                "" => "history.data",
-                s => s,
-            };
+            // `fname = trim(log_directory)//'/'//trim(star_history_name)`
+            // (`star/private/history.f90:310`): an empty name opens the log
+            // directory itself, which fails, so the first history write
+            // returns an error (`:317-322`; `evolve.f90:2327-2333`).
+            let hist_name = o.star_history_name.trim();
             let hdr_name = o.star_history_header_name.trim();
             let hdr_path =
                 (!hdr_name.is_empty()).then(|| log_dir.join(hdr_name));
@@ -177,24 +178,10 @@ impl StarLogsWriter {
         } else {
             (None, None)
         };
-        let existing_index_path = log_dir.join(o.profiles_index_name.trim());
-        let profiles_index = if existing_index_path.is_file() {
-            if model.model_number <= 1 || stage_logs_dir.is_some() {
-                fs::remove_file(&existing_index_path).map_err(|e| {
-                    StarError::IoError(format!(
-                        "failed to clear stale {}: {e}",
-                        existing_index_path.display()
-                    ))
-                })?;
-                ProfilesIndex::default()
-            } else {
-                crate::io::log_reader::read_profiles_index_file(
-                    &existing_index_path,
-                )?
-            }
-        } else {
-            ProfilesIndex::default()
-        };
+        // `do_save_profiles` reads `profiles.index` from the log directory at
+        // every save and never deletes it (`star/private/profile.f90:972-975`),
+        // so a later run sharing the directory continues its numbering.
+        let profiles_index = ProfilesIndex::default();
 
         let mut out = Self {
             log_dir,
@@ -211,7 +198,7 @@ impl StarLogsWriter {
         if model.job.profile_starting_model && write_profs {
             let (extra_hdr, extra_cols) = fetch_starting_profile_extras(model)?;
             let ctx = StepReportContext::compute_checked(model)?;
-            out.profiles_index.save_profile_with_ctx_and_extras(
+            out.profiles_index.save_profile_reading_index(
                 model,
                 &out.profile_specs,
                 &ctx,
@@ -219,6 +206,7 @@ impl StarLogsWriter {
                 3,
                 &extra_hdr,
                 &extra_cols,
+                &ProfileEvalExtras::default(),
             )?;
         }
         Ok(out)
@@ -291,10 +279,8 @@ impl StarLogsWriter {
             return None;
         }
         let hw = self.history_writer.as_ref()?;
-        let hist_name = match o.star_history_name.trim() {
-            "" => "history.data",
-            s => s,
-        };
+        // No default for an empty name (`star/private/history.f90:310`).
+        let hist_name = o.star_history_name.trim();
         let target_path = self.log_dir.join(hist_name);
         let hdr_name = o.star_history_header_name.trim();
         let target_hdr =
@@ -522,7 +508,7 @@ impl StarLogsWriter {
             } else {
                 1
             };
-            self.profiles_index.save_profile_with_ctx_and_extras(
+            self.profiles_index.save_profile_reading_index(
                 model,
                 &self.profile_specs,
                 &ctx,
@@ -530,6 +516,7 @@ impl StarLogsWriter {
                 priority,
                 extras.profile_header_items,
                 extras.profile_columns,
+                &ProfileEvalExtras::default(),
             )?;
         }
 

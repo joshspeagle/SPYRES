@@ -9,12 +9,14 @@ use std::time::Instant;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
 use spyres_star::state::aux_hooks::TerminalOutputTarget;
+use spyres_star::inlist::runner::termination_code_string_okay_opt;
 use spyres_star::{
     init_model_from_zams_seed, init_or_update_model_from_bundle,
     load_zams_model_from_catalog, DefaultStarExtras, InlistBundle,
     InlistLoadOptions, StarError, StarModel, ZamsCatalog,
 };
 
+use crate::history::pgbinary_data::PgbinaryData;
 use crate::history::writer::BinaryLogsWriter;
 use crate::inlist::controls::BinaryInlistControls;
 use crate::step::extras::{
@@ -477,6 +479,14 @@ pub fn run_binary_test_suite_case_with_extras(
         None
     };
 
+    // `run_binary_support.f90:303-310`: `start_new_run_for_pgbinary`.
+    let mut pgbinary = match logs_opts.output_root {
+        Some(root) => Some(PgbinaryData::start_new_run(
+            &root.join(bin.controls.photo_directory.trim()),
+        )?),
+        None => None,
+    };
+
     let uncapped = max_steps_cap.is_none();
     let step_limit = max_steps_cap.unwrap_or(100_000).max(1);
 
@@ -570,6 +580,30 @@ pub fn run_binary_test_suite_case_with_extras(
                 &extra_bin_cols,
                 &extra_star_cols,
             )?;
+            // `run_binary_support.f90:718-722`: on a `keep_going` step with
+            // `pgbinary_flag`, `update_pgbinary_plots` appends the step's
+            // binary history values to `pgbinary.dat`. The values computed
+            // for the history this step are reused (`pgbinary_full.f90:
+            // 1048-1052`); otherwise they are evaluated, extras included.
+            if let (true, None, Some(pg)) = (
+                bin.controls.pgbinary_flag,
+                bin.last_termination_reason.as_ref(),
+                pgbinary.as_mut(),
+            ) {
+                let known = lw.binary_history_values_evaluated();
+                let extra = if need_extra_bin {
+                    extra_bin_cols
+                } else {
+                    extras.extra_binary_history_columns(&bin)
+                };
+                let vals = lw.binary_history_values(&bin, &extra)?;
+                pg.update(
+                    bin.model_number,
+                    bin.binary_age_yr,
+                    known.then_some(vals.len()),
+                    &vals,
+                )?;
+            }
         }
         // `run_binary_support.f90:776-779`: save periodic binary + star photos.
         if let Some(out_root) = logs_opts.output_root {
@@ -588,6 +622,33 @@ pub fn run_binary_test_suite_case_with_extras(
         if let Some(ref reason) = bin.last_termination_reason {
             term_code.clone_from(reason);
             break;
+        }
+    }
+    // `run_binary_support.f90:753-772`: on a terminate result each star with
+    // `result_reason_normal` runs `terminate_normal_evolve_loop`, whose
+    // `do_saves` (`star/job/run_star_support.f90:791-792, 823, 1270-1274`)
+    // writes `save_model_filename` when `save_model_when_terminate` and
+    // `termination_code_string_okay` hold (`:828-843`). Stars are visited in
+    // order, skipping star 1 when it is the point mass (`:754-759`).
+    if bin.last_termination_reason.is_some() {
+        if let Some(out_root) = logs_opts.output_root {
+            for i in 1..=2 {
+                let Some(s) = bin.star_ref(i) else {
+                    continue;
+                };
+                let fname = s.job.save_model_filename.trim_end();
+                if s.job.save_model_when_terminate
+                    && termination_code_string_okay_opt(
+                        &s.job.required_termination_code_string,
+                        s.aux.step_hist.termination_code.as_deref(),
+                    )
+                {
+                    spyres_star::state::star_lib::star_write_model(
+                        s,
+                        &out_root.join(fname),
+                    )?;
+                }
+            }
         }
     }
     // `run_binary_support.f90:785-787`: save photos at end of run.

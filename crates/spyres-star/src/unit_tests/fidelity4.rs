@@ -33,7 +33,9 @@ fn test_mod_io_extended_headers_and_columns_roundtrip() {
     }
 
     let mod_text = write_mod_string(&model).expect("write_mod_string");
-    assert!(mod_text.contains("M_center"));
+    // `M_center` is written on the `xmstar` line
+    // (`star/private/write_model.f90:131-135`).
+    assert!(mod_text.contains("core mass: Msun, grams:"));
     assert!(mod_text.contains("cumulative_energy_error"));
     assert!(mod_text.contains("alpha_RTI"));
 
