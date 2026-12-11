@@ -484,6 +484,24 @@ fn solve_linear_henyey_system(
                 ),
             },
         })?;
+        // `write(*,4) 'DGESVX: k_min, iter, model, min rcond, rpgfac', ...`
+        // after a successful factorization (`star/private/star_bcyclic.f90:186-189`);
+        // `iter` is `do_solver_work`'s iteration, `s% solver_iter`.
+        if opts.use_dgesvx && opts.report_min_rcond {
+            if let Some(d) = factor.dgesvx_diagnostics() {
+                println!(
+                    "{}{:>12}{:>12}{:>12}{}{}",
+                    spyres_kap::op_mono::fortran_write::a55(
+                        "DGESVX: k_min, iter, model, min rcond, rpgfac"
+                    ),
+                    d.min_rcond_row + 1,
+                    model.aux.solver_iter,
+                    model.model_number,
+                    spyres_kap::op_mono::fortran_write::d26_16(d.min_rcond),
+                    spyres_kap::op_mono::fortran_write::d26_16(d.rpvgrw),
+                );
+            }
+        }
         let mut soln = rhs_buf.clone();
         bcyclic_solve(&factor, &mut soln, true)
             .map(|()| soln)

@@ -156,7 +156,7 @@ pub struct SizequOut {
 /// # Errors
 /// The `mesa_error` stops of `stop_for_bad_nums` and `solver_check_everything`
 /// (`star/private/solver_support.f90:250-262`), and an explicit error where
-/// the `solver_check_everything` trace would read `nameofequ(0)` (#169).
+/// the `solver_check_everything` trace would read `nameofequ(0)` (#1683).
 pub fn sizequ(
     model: &StarModel,
     nvar: usize,
@@ -315,11 +315,11 @@ pub fn sizequ(
     out.equ_norm = sumequ / (num_terms as f64);
     if dbg {
         // `:289-290`: `nameofequ(j_max)` with `j_max = 0` reads before the
-        // array (#169).
+        // array (#1683).
         if out.j_max == 0 {
             return Err(StarError::InvalidInput(String::from(
                 "sizequ: solver_check_everything trace reads nameofequ(0) \
-                 when no residual exceeds 0 (star/private/solver_support.f90:289-290, #169)",
+                 when no residual exceeds 0 (star/private/solver_support.f90:289-290, #1683)",
             )));
         }
         let all = names();
@@ -791,7 +791,7 @@ fn fortran_a(s: &str, w: usize) -> String {
 ///
 /// # Errors
 /// An explicit error when `max_zone = 0` or `max_var = 0`: upstream then reads
-/// `B(0,0)` (#169).
+/// `B(0,0)` (#1683).
 fn size_b_show_stuff(
     model: &StarModel,
     nvar_hydro: usize,
@@ -828,7 +828,7 @@ fn size_b_show_stuff(
     if out.max_zone == 0 || out.max_var == 0 {
         return Err(crate::controls::StarError::InvalidInput(String::from(
             "sizeB: solver_show_correction_info with no correction above 0 \
-             reads B(0,0) (star/private/solver_support.f90:582-591, #169)",
+             reads B(0,0) (star/private/solver_support.f90:582-591, #1683)",
         )));
     }
     let k = out.max_zone - 1;
