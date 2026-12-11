@@ -8,6 +8,7 @@
 //! `global_data` and `point_data` are as the `get_*_data` producers return
 //! them: `point_data[j][c]` holds upstream `point_data(c+1, j+1)`.
 
+use spyres_utils::fortran_format::{FortranFormat, FortranValue};
 use std::fmt::Write as _;
 
 /// Errors of the pulsation-data writers and producers.
@@ -253,34 +254,32 @@ pub const DEFAULT_FORMAT_FOR_OSC_DATA: &str = "(1P5E19.12,x)";
 /// `version_number` is MESA's `character(len=24)` version string, written
 /// with its trailing blanks by the list-directed header line.
 ///
+/// The global and point data are each written with `format_for_osc_data`,
+/// a run-time Fortran format string, by one `WRITE` per array
+/// (`:594-597`); the records follow gfortran's format reversion, and
+/// negative zero is written without its sign (`-fno-sign-zero`,
+/// `utils/makefile_header:132`).
+///
 /// # Errors
 ///
-/// [`PulseWriteError::Unsupported`] for a `format_for_osc_data` other than
-/// `(1P5E19.12,x)` or `(1P5E16.9,x)`: the record format is a run-time
-/// Fortran format string, and only these are reproduced.
+/// [`PulseWriteError::Upstream`] when `format_for_osc_data` is not a valid
+/// format for these items, where gfortran stops the run with a run-time
+/// format error.
 pub fn write_osc_data(
     global_data: &[f64],
     point_data: &[Vec<f64>],
     version_number: &str,
     format_for_osc_data: &str,
 ) -> Result<String, PulseWriteError> {
-    let compact: String = format_for_osc_data
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect::<String>()
-        .to_ascii_uppercase();
-    let (w, d) = match compact.as_str() {
-        "(1P5E19.12,X)" => (19, 12),
-        "(1P5E16.9,X)" => (16, 9),
-        _ => {
-            return Err(PulseWriteError::Unsupported(format!(
-                "format_for_osc_data = '{format_for_osc_data}' (only \
-                 '(1P5E19.12,x)' and '(1P5E16.9,x)' are reproduced)"
-            )))
-        }
-    };
+    let fmt =
+        FortranFormat::parse_statement(format_for_osc_data).map_err(|e| {
+            PulseWriteError::Upstream(format!(
+                "format_for_osc_data = '{format_for_osc_data}': {e} \
+                 (star/private/pulse_osc.f90:594-597)"
+            ))
+        })?;
     let nn = point_data.len();
-    let mut out = String::with_capacity(256 + nn * w * 36);
+    let mut out = String::with_capacity(256 + nn * 36 * 20);
     list_directed_line(&mut out, &["OSC file"]);
     let version = format!("{version_number:<24}");
     list_directed_line(&mut out, &["Created by MESAstar version", &version]);
@@ -293,10 +292,33 @@ pub fn write_osc_data(
         "{nn:10}{OSC_ICONST:10}{OSC_IVAR:10}{OSC_IABUND:10}{:10}",
         2000
     );
-    let fmt = |v: f64| fortran_1pe(v, w, d, None);
-    write_records(&mut out, global_data, "", fmt);
+    // `write(iounit, s% format_for_osc_data) (global_data(i), i=1,n_global)`
+    // and one such `WRITE` per point (`star/private/pulse_osc.f90:594-598`).
+    write_formatted(&mut out, &fmt, global_data, format_for_osc_data)?;
     for row in point_data {
-        write_records(&mut out, row, "", fmt);
+        write_formatted(&mut out, &fmt, row, format_for_osc_data)?;
     }
     Ok(out)
+}
+
+/// The records of one formatted `WRITE` of `vals`, each ending a line.
+fn write_formatted(
+    out: &mut String,
+    fmt: &FortranFormat,
+    vals: &[f64],
+    fmt_text: &str,
+) -> Result<(), PulseWriteError> {
+    let items: Vec<FortranValue<'_>> =
+        vals.iter().map(|&v| FortranValue::Real(v)).collect();
+    let records = fmt.write_statement(&items).map_err(|e| {
+        PulseWriteError::Upstream(format!(
+            "format_for_osc_data = '{fmt_text}': {e} \
+             (star/private/pulse_osc.f90:594-597)"
+        ))
+    })?;
+    for rec in records {
+        out.push_str(&rec);
+        out.push('\n');
+    }
+    Ok(())
 }
