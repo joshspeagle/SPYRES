@@ -17,6 +17,7 @@ mod ofiles_units;
 mod parameter_call;
 mod solver_oracle;
 mod srdist_main;
+mod srdist_oracle;
 mod state_carry_oracle;
 mod taps_parity;
 mod text_outputs;

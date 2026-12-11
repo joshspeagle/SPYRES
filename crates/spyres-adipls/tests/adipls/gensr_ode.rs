@@ -422,7 +422,7 @@ fn stcvzb_inserts_boundary_point_between_mesh_points() {
 fn tstaml_and_resexp_reset_and_expand_centre() {
     use spyres_adipls::{resexp, tstaml};
     let mut x = [0.0_f64, 0.0, 0.5];
-    tstaml(&mut x, 3);
+    tstaml(&mut x, 3).unwrap();
     assert_eq!(x, [0.0, 1.0, 0.5]);
     // ioldex = 1: quadratic expansion of rows 1, 3, 4, 5 about the centre.
     let x = [0.0_f64, 0.2, 0.4];
@@ -438,7 +438,7 @@ fn tstaml_and_resexp_reset_and_expand_centre() {
     let xn = [0.0_f64, 0.1, 0.3];
     let mut an = vec![0.0_f64; iaa * 3];
     let data = [1.0e33, 7.0e10, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-    resexp(&x, &aa, iaa, &xn, &mut an, 3, iaa, &data, 1);
+    resexp(&x, &aa, iaa, &xn, &mut an, 3, iaa, &data, 1).unwrap();
     for n in 0..2 {
         let x2 = xn[n] * xn[n];
         assert!((an[iaa * n] - (2.0 + 3.0 * x2)).abs() < 1.0e-14);
@@ -454,13 +454,13 @@ fn test_mono_repairs_non_monotonic_xsi_and_rseta4_is_identity_without_reset() {
     let x = [0.0_f64, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
     let xn = [1.0_f64; 7];
     let mut xsi = [0.0_f64, 0.1, 0.2, 0.3, 0.25, 0.5, 0.6];
-    test_mono(&x, &xn, &mut xsi, 7);
+    test_mono(&x, &xn, &mut xsi, 7).unwrap();
     // violation at n=5: xsi1(5)=xsi1(4)+0.5*0.1*2 uses xsi1(4)=xsi(4)
     assert_eq!(xsi[0], 0.0);
     assert!(xsi[4] > xsi[3]);
     // monotonic input is unchanged
     let mut xsi2 = [0.0_f64, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
-    test_mono(&x, &xn, &mut xsi2, 7);
+    test_mono(&x, &xn, &mut xsi2, 7).unwrap();
     assert_eq!(xsi2[2..], [0.2, 0.3, 0.4, 0.5, 0.6]);
     // rseta4 with A4/x^2 constant leaves aa unchanged
     let xx = [0.0_f64, 0.1, 0.2, 0.3, 0.4, 0.5];

@@ -127,8 +127,8 @@ pub fn strcompr(s: &str) -> Result<String, AdiplsError> {
 /// `adipls/adipack.c/gensr/rnmean.d.f:1-45`).
 ///
 /// `a` and `b` are the first rows of arrays with leading dimensions `ia` and
-/// `ib`. `imean` is incremented by 1 when even; the `write(istdpr, 120)`
-/// warning is not reproduced.
+/// `ib`. `imean` is incremented by 1 when even, with the `write(istdpr,
+/// 120)` warning (`rnmean.d.f:21`).
 pub fn rnmean(
     a: &[f64],
     b: &mut [f64],
@@ -141,6 +141,14 @@ pub fn rnmean(
     // rnmean.d.f:19-22
     if *imean % 2 == 0 {
         *imean += 1;
+        let pr = crate::print::istdpr();
+        if pr > 0 {
+            let _ = crate::print::wfmt(
+                pr,
+                "(/' **** Warning in s/r rnmean. imean increased to',i4)",
+                &[crate::print::fi(*imean)],
+            );
+        }
     }
     // rnmean.d.f:24-27
     let imh = (*imean - 1) / 2;
@@ -801,9 +809,11 @@ impl Default for LirtState {
 /// that upstream hard-codes at label 1.
 ///
 /// Returns `inter`: `1` interpolated, `0` extrapolated, `10` linear fallback
-/// after a jump in mesh spacing larger than `dx_lim = 3`, `-1` on error. The
-/// `idiag` messages are not reproduced. `y` receives `ii` values and `yi`
-/// has leading dimension `id`.
+/// after a jump in mesh spacing larger than `dx_lim = 3`, `-1` on error.
+/// The jump message goes to `istdou` (`idiag = 1`, `lirt.d.f:45, 112-117`);
+/// the `nt < 2` and equal-ends diagnostics (`:171-174`) are not printed,
+/// since every caller turns `-1` into an error. `y` receives `ii` values and
+/// `yi` has leading dimension `id`.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn lirt(
     z: f64,
@@ -911,6 +921,13 @@ pub fn lirt(
             || dy23 < 1.0_f64 / dx_lim
             || dy23 > dx_lim
         {
+            // lirt.d.f:112-117 with `data idiag /1/` (`:45`): only the
+            // `istdou` message.
+            let _ = crate::print::wfmt(
+                crate::print::istdou(),
+                "(' **** Excessive jump in mesh spacing at x =',1pe16.8/'      Use linear interpolation')",
+                &[crate::print::fr(z)],
+            );
             inter = 10;
             linear = true;
         } else {

@@ -454,6 +454,28 @@ impl AdiplsSolver {
         f.io.write_all(&recs)
     }
 
+    /// A later call of `srdist` (`adiajobs/sr/srdist.c.d.f`) on the units
+    /// and `common/cstdio/` of this instance, as astero makes it between
+    /// `connect_stdout` and the `adipls` call
+    /// (`astero/private/adipls_support.f90:304-325, 365-382`). The records
+    /// of the parameter call are written first, as upstream printed them at
+    /// set-up. With `istdpr = 29`, `srdist` reconnects unit 29 to
+    /// `ttt.redistrb.out` and closes it on return, so the next call's
+    /// output goes to `fort.29`, as with gfortran.
+    ///
+    /// # Errors
+    /// The errors of [`crate::srdist_with_units`].
+    pub fn run_srdist(
+        &self,
+        st: &mut crate::SrdistState,
+        a: &mut crate::SrdistArrays<'_>,
+    ) -> Result<i32, AdiplsError> {
+        self.write_parameter_call_records()?;
+        let mut f = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let (ou, pr) = (f.istdou, f.istdpr);
+        crate::srdist_with_units(st, a, &mut f.io.units, ou, pr)
+    }
+
     /// `istdou` and `istdpr` of `common/cstdio/` for the next call.
     #[must_use]
     pub fn cstdio(&self) -> (i32, i32) {

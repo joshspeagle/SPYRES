@@ -16,13 +16,12 @@ use spyres_adipls::{
     dfsig_from_delta_nu, fgong_amdl, parse_adipls_pruned_file,
     parse_redistrb_pruned_file, resolve_store_model_flags,
     sig_fac_adipls_support, sig_fac_astero_support, sig_from_nu_uhz,
-    spcout_adi as adipls_core_spcout_adi, srdist,
-    srdist_parameter_call_records, store_amdl, AdiplsCallerFlags,
-    AdiplsControlState, AdiplsError, AdiplsInput, AdiplsSolver, AmdlAa,
-    AsteroDefPulseFlags, Csummm, DefaultSigoutHandler, FgongModel,
-    NoopTapObserver, ObsSt, RedistrbInput, SetAdiplsControlsArgs, SigoutArgs,
-    SigoutHandler, SrdistArrays, SrdistState, StoreAmdlOutput, COMGRP_NNMAX,
-    IAA_ARG, IVARMD,
+    spcout_adi as adipls_core_spcout_adi, srdist_parameter_call_records,
+    store_amdl, AdiplsCallerFlags, AdiplsControlState, AdiplsError,
+    AdiplsInput, AdiplsSolver, AmdlAa, AsteroDefPulseFlags, Csummm,
+    DefaultSigoutHandler, FgongModel, NoopTapObserver, ObsSt, RedistrbInput,
+    SetAdiplsControlsArgs, SigoutArgs, SigoutHandler, SrdistArrays,
+    SrdistState, StoreAmdlOutput, COMGRP_NNMAX, IAA_ARG, IVARMD,
 };
 use spyres_const::{RSUN, STANDARD_CGRAV};
 use spyres_star::cached_photosphere_info;
@@ -569,10 +568,13 @@ impl AsteroAdipls {
                 // `isprtp = 0` (`adipls_support.f90:512`).
                 isprtp: 0,
                 omgrtp: &mut self.comgrp_omgrtp,
-                // `istdpr` is the `adipls.stdout` unit (`:378-379`).
-                istdpr: 1,
+                // `istdpr` is the `adipls.stdout` unit (`:378-379`), set by
+                // `run_srdist` from the solver's `common/cstdio/`.
+                istdpr: ADIPLS_STDOUT_UNIT,
             };
-            srdist(state, &mut arrays).map_err(map_adipls_err)?
+            self.solver
+                .run_srdist(state, &mut arrays)
+                .map_err(map_adipls_err)?
         };
         if ierr_param < 0 {
             // `adipls_support.f90:323`, then `mesa_error` at `:294-297`.

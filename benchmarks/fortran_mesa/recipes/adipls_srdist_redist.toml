@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 measurement recipe (#171).
+
+schema_version = 1
+
+[recipe]
+id = "adipls_srdist_redist"
+kind = "driver"
+description = "Later calls of srdist on stored models, as astero/private/adipls_support.f90 would make them with do_redistribute_mesh = .true. (no MESA 26.4.1 test case does: astero_adipls's run_star_extras.f90 passes do_restribute_mesh = .false.). srdist_oracle_driver.f90, linked against MESA's own lib/libadipls.a, makes the parameter call with astero_adipls's redistrb.c.pruned.in (setup_redist), then for each of the ten stored models of the astero_adipls capture bundle (mesa_adipls_captures/astero_adipls/a0tap/call_NNNNNN.amdl.bin, the store_amdl output) reopens unit 29 on adipls.stdout, sets istdou = istdpr = 29 and calls srdist with nn_new = nn_redist = 2001 (run_adipls, redist_amdl). The new arrays are filled with a quiet NaN before each call, so the cells srdist leaves unset show. srdist_oracle_refs.py reduces the run to summary.tsv (data(8) as hex, 64-bit FNV-1a hashes of xn and of every row of an, and the length and hash of each file the call leaves: adipls.stdout, ttt.redistrb.out, ttt.adimesh, ttt.xsi1, ttt.xsi2) and keeps the first call's files byte for byte in call_001/."
+modules = ["adipls"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "ADIPLS: -std=legacy -w (no optimization flag); driver: -O0 -fno-sign-zero"
+workdir = "benchmarks/fortran_mesa/adipls_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/adipls_oracles/srdist_oracle_driver.f90",
+  "benchmarks/fortran_mesa/adipls_oracles/srdist_oracle_refs.py",
+  "benchmarks/fortran_mesa/adipls_oracles/Makefile",
+]
+upstream_inputs = [
+  "lib/libadipls.a",
+  "astero/test_suite/astero_adipls/redistrb.c.pruned.in",
+]
+commands = [
+  "make srdist_oracle_driver MESA_DIR=\"${MESA_DIR}\" && mv srdist_oracle_driver \"${SCRATCH_DIR}/\"",
+  "mkdir -p \"${SCRATCH_DIR}/run\" && cd \"${SCRATCH_DIR}/run\" && C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" \"$C\"/call_0000*.amdl.bin > out.txt",
+  "python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run\" --out ../srdist_redist",
+]
+outputs = [
+  "benchmarks/fortran_mesa/srdist_redist/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/call_001/adipls.stdout",
+  "benchmarks/fortran_mesa/srdist_redist/call_001/ttt.redistrb.out",
+  "benchmarks/fortran_mesa/srdist_redist/call_001/ttt.adimesh",
+  "benchmarks/fortran_mesa/srdist_redist/call_001/ttt.xsi1",
+  "benchmarks/fortran_mesa/srdist_redist/call_001/ttt.xsi2",
+]

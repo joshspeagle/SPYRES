@@ -45,6 +45,21 @@ module = "adipls"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-adipls/tests/adipls/srdist_oracle.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 srdist (lib/libadipls.a) on the ten stored astero_adipls models with astero_adipls's redistrb.c.pruned.in and istdou = istdpr = 29, as astero would call it with do_redistribute_mesh = .true. (no test case does): data, xn and every row of an as hex or 64-bit FNV-1a hashes, and the five files each call leaves (adipls.stdout, ttt.redistrb.out, ttt.adimesh, ttt.xsi1, ttt.xsi2), the first call's byte for byte; references in benchmarks/fortran_mesa/srdist_redist/ (#171)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/srdist_redist/summary.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/adipls_srdist_redist.toml"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::srdist",
+]
+
+[[tests]]
 path = "crates/spyres-adipls/tests/adipls/state_carry_oracle.rs"
 language = "rust"
 module = "adipls"
