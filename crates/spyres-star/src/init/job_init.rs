@@ -456,11 +456,15 @@ fn init_or_update_model_impl_inner(
 
     // Preserve active model state across stages / `.mod` loads unless overridden
     let preserved_net = model.job.net_name.clone();
-    let (preserved_v, preserved_u, preserved_rot, preserved_rti) = (
+    // The model's own flags, as `read_model.f90:344-351` takes them from
+    // the file; the `&star_job` changes are applied below.
+    let preserved_flags = (
         model.controls.v_flag,
         model.controls.u_flag,
         model.controls.rotation_flag,
         model.controls.rti_flag,
+        model.controls.d_omega_flag,
+        model.controls.am_nu_rot_flag,
     );
     let (preserved_tau, preserved_m, preserved_z) = (
         model.controls.tau_factor,
@@ -475,10 +479,10 @@ fn init_or_update_model_impl_inner(
         model.controls.v_flag,
         model.controls.u_flag,
         model.controls.rotation_flag,
-    ) = (preserved_v, preserved_u, preserved_rot);
-    if !job.change_initial_rti_flag {
-        model.controls.rti_flag = preserved_rti;
-    }
+        model.controls.rti_flag,
+        model.controls.d_omega_flag,
+        model.controls.am_nu_rot_flag,
+    ) = preserved_flags;
     (model.controls.initial_mass, model.controls.initial_z) =
         (preserved_m, preserved_z);
     // The model's `tau_factor` (as saved in a `.mod` file) replaces the
@@ -622,67 +626,12 @@ fn init_or_update_model_impl_inner(
         }
     }
 
-    // 3. Velocity and rotation flags (`change_v_flag`, `change_u_flag`,
-    // `change_rotation_flag`; `star/job/run_star_support.f90:2058-2187`).
-    if job.change_v_flag {
-        model.controls.v_flag = job.new_v_flag;
-        if job.new_v_flag && model.v.len() != model.nz {
-            model.v.resize(model.nz, 0.0);
-        }
-    }
-    if job.change_u_flag {
-        model.controls.u_flag = job.new_u_flag;
-        if job.new_u_flag && model.u.len() != model.nz {
-            model.u.resize(model.nz, 0.0);
-        }
-    }
-    // `star_set_D_omega_flag` and `star_set_am_nu_rot_flag`
-    // (`star/job/run_star_support.f90:2119-2129`,
-    // `star/private/set_flags.f90:718-745`): a change of flag zeroes the
-    // array.
-    if job.change_d_omega_flag
-        && model.controls.d_omega_flag != job.new_d_omega_flag
-    {
-        model.controls.d_omega_flag = job.new_d_omega_flag;
-        let nz = model.nz;
-        model.aux.rotmix.d_omega.resize(nz, 0.0);
-        model.aux.rotmix.d_omega[..nz].fill(0.0);
-    }
-    if job.change_am_nu_rot_flag
-        && model.controls.am_nu_rot_flag != job.new_am_nu_rot_flag
-    {
-        model.controls.am_nu_rot_flag = job.new_am_nu_rot_flag;
-        let nz = model.nz;
-        model.aux.am_nu_rot.resize(nz, 0.0);
-        model.aux.am_nu_rot[..nz].fill(0.0);
-    }
-    // `star_set_w_div_wc_flag` (`star/job/run_star_support.f90:2105-2110`,
-    // `star/private/set_flags.f90:578-645`). The new variable slot gets its
-    // value from `w_div_w_crit_roche` when `xh` is packed at the start of
-    // each solve (`star/private/struct_burn_mix.f90:150-152`), so only the
-    // flag and the layout change here.
-    if job.change_w_div_wc_flag
-        || (job.change_initial_w_div_wc_flag && !restart)
-    {
-        model.controls.w_div_wc_flag = job.new_w_div_wc_flag;
-    }
-    // Upstream changes `w_div_wc_flag` before `rotation_flag`
-    // (`run_star_support.f90:2105-2136`), and turning rotation off turns
-    // `w_div_wc_flag` off too (`star/private/set_flags.f90:766-772`).
-    if job.change_rotation_flag {
-        if model.controls.rotation_flag && !job.new_rotation_flag {
-            model.controls.w_div_wc_flag = false;
-        }
-        model.controls.rotation_flag = job.new_rotation_flag;
-        if job.new_rotation_flag && model.omega.len() != model.nz {
-            model.omega.resize(model.nz, 0.0);
-            model.j_rot.resize(model.nz, 0.0);
-        }
-    }
-
-    if job.change_initial_rti_flag {
-        model.controls.rti_flag = job.new_rti_flag;
-    }
+    // 3. The flag changes, in upstream's order
+    // (`star/job/run_star_support.f90:2056-2136`): `v_flag`, `u_flag` and
+    // `RTI_flag`, then `RSP2_flag` and `RSP_flag`, then `w_div_wc_flag`,
+    // `D_omega_flag`, `am_nu_rot_flag` and `rotation_flag`.
+    model.layout = VarLayout::from_controls(model.species, &model.controls);
+    crate::init::job_flags::do_star_job_v_u_rti_flags(&mut model, restart)?;
 
     if model.controls.rsp2.change_rsp_flag {
         if !model.controls.rsp_flag && model.controls.rsp2.new_rsp_flag {
@@ -696,6 +645,8 @@ fn init_or_update_model_impl_inner(
     if model.controls.rsp2_flag {
         model.controls.rsp_flag = false;
     }
+
+    crate::init::job_flags::do_star_job_rotation_flags(&mut model, restart);
 
     model.layout = VarLayout::from_controls(model.species, &model.controls);
 

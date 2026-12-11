@@ -929,7 +929,9 @@ fn test_coupled_double_bh_35_steps_preserves_star_controls() {
     copy_cleaned_binary_case(&raw_cdir, &cdir).expect("clean double_bh");
     let b1 =
         InlistBundle::from_file_in_case_dir(&cdir, "inlist1").expect("inlist1");
-    assert!(b1.controls.rotation_flag);
+    // `change_rotation_flag` is applied to the model at load
+    // (`star/job/run_star_support.f90:2127-2132`).
+    assert!(b1.job.change_rotation_flag && b1.job.new_rotation_flag);
     assert!(b1.controls.use_gravity_rotation_correction);
     assert!(b1.controls.use_gold2_tolerances);
     assert!(b1.controls.use_ledoux_criterion);

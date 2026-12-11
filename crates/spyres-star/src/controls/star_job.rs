@@ -271,29 +271,51 @@ pub struct StarJobControls {
     /// cache files and records it only.
     #[serde(default)]
     pub rate_cache_suffix: String,
-    /// Whether to change `v_flag` on startup (`change_v_flag` / `change_initial_v_flag`).
+    /// Whether to change `v_flag` at every start, restarts included
+    /// (`change_v_flag`).
     pub change_v_flag: bool,
+    /// Whether to change `v_flag` when not restarting
+    /// (`change_initial_v_flag`, `run_star_support.f90:2056-2057`).
+    #[serde(default)]
+    pub change_initial_v_flag: bool,
     /// Target `v_flag` when `change_v_flag` is true (`new_v_flag`).
     pub new_v_flag: bool,
-    /// Whether to change `u_flag` on startup (`change_u_flag` / `change_initial_u_flag`).
+    /// Whether to change `u_flag` at every start (`change_u_flag`).
     pub change_u_flag: bool,
+    /// Whether to change `u_flag` when not restarting
+    /// (`change_initial_u_flag`, `run_star_support.f90:2058-2059`).
+    #[serde(default)]
+    pub change_initial_u_flag: bool,
     /// Target `u_flag` when `change_u_flag` is true (`new_u_flag`).
     pub new_u_flag: bool,
-    /// Whether to change `rotation_flag` on startup (`change_rotation_flag`).
+    /// Whether to change `rotation_flag` at every start
+    /// (`change_rotation_flag`).
     pub change_rotation_flag: bool,
+    /// Whether to change `rotation_flag` when not restarting
+    /// (`change_initial_rotation_flag`, `run_star_support.f90:2131-2132`).
+    #[serde(default)]
+    pub change_initial_rotation_flag: bool,
     /// Target `rotation_flag` when `change_rotation_flag` is true (`new_rotation_flag`).
     pub new_rotation_flag: bool,
-    /// Whether to change `D_omega_flag` on startup (`change_D_omega_flag` /
-    /// `change_initial_D_omega_flag`, `.false.` default).
+    /// Whether to change `D_omega_flag` at every start
+    /// (`change_D_omega_flag`, `.false.` default).
     #[serde(default)]
     pub change_d_omega_flag: bool,
+    /// Whether to change `D_omega_flag` when not restarting
+    /// (`change_initial_D_omega_flag`, `run_star_support.f90:2119-2120`).
+    #[serde(default)]
+    pub change_initial_d_omega_flag: bool,
     /// Target `D_omega_flag` (`new_D_omega_flag`, `.false.` default).
     #[serde(default)]
     pub new_d_omega_flag: bool,
-    /// Whether to change `am_nu_rot_flag` on startup (`change_am_nu_rot_flag` /
-    /// `change_initial_am_nu_rot_flag`, `.false.` default).
+    /// Whether to change `am_nu_rot_flag` at every start
+    /// (`change_am_nu_rot_flag`, `.false.` default).
     #[serde(default)]
     pub change_am_nu_rot_flag: bool,
+    /// Whether to change `am_nu_rot_flag` when not restarting
+    /// (`change_initial_am_nu_rot_flag`, `run_star_support.f90:2125-2126`).
+    #[serde(default)]
+    pub change_initial_am_nu_rot_flag: bool,
     /// Target `am_nu_rot_flag` (`new_am_nu_rot_flag`, `.false.` default).
     #[serde(default)]
     pub new_am_nu_rot_flag: bool,
@@ -674,7 +696,11 @@ pub struct StarJobControls {
     /// (`relax_angular_momentum_constant_omega_center`, default `.true.`,
     /// `:1088`).
     pub relax_angular_momentum_constant_omega_center: bool,
-    /// Whether to change Rayleigh-Taylor instability flag (`change_initial_RTI_flag`).
+    /// Whether to change `RTI_flag` at every start (`change_RTI_flag`).
+    #[serde(default)]
+    pub change_rti_flag: bool,
+    /// Whether to change `RTI_flag` when not restarting
+    /// (`change_initial_RTI_flag`, `run_star_support.f90:2088-2089`).
     pub change_initial_rti_flag: bool,
     /// Target RTI flag (`new_RTI_flag`).
     pub new_rti_flag: bool,
@@ -863,6 +889,12 @@ impl Default for StarJobControls {
             rate_tables_dir: String::from("rate_tables"),
             rate_cache_suffix: String::new(),
             change_v_flag: false,
+            change_initial_v_flag: false,
+            change_initial_u_flag: false,
+            change_initial_rotation_flag: false,
+            change_initial_d_omega_flag: false,
+            change_initial_am_nu_rot_flag: false,
+            change_rti_flag: false,
             new_v_flag: false,
             change_u_flag: false,
             new_u_flag: false,
