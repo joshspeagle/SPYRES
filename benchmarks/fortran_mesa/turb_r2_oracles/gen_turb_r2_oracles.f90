@@ -1063,7 +1063,7 @@ contains
    subroutine emit_thermohaline(unit_no, row_cnt)
       integer, intent(in) :: unit_no
       integer, intent(inout) :: row_cnt
-      character(len=32) :: opts(6), isonames(4)
+      character(len=32) :: opts(6), isonames(5)
       real(dp) :: grada_v, gradr_v, T_v, kap_v, rho_v, Cp_v, glc_v, xh1_v, thc_v, lam_v
       real(dp), volatile :: d_thrm
       type(auto_diff_real_star_order1) :: lam_s, grada_s, gradr_s, T_s, kap_s, rho_s, Cp_s
@@ -1079,11 +1079,11 @@ contains
       opts(4) = 'Kippenhahn  '
       opts(5) = 'Brown_Garaud_Stellmach_13 '
       opts(6) = 'Unknown_TH'
-      isonames = (/ 'he3 ', 'he4 ', 'c12 ', 'o16 ' /)
+      isonames = (/ 'he3 ', 'he4 ', 'c12 ', 'o16 ', 'n14 ' /)
 
       ! Wide get_D_thermohaline grid hitting Kippenhahn, TGS11, BGS13 (r_th>=1, 0.5<=r_th<1, r_th<0.5 with r_th>Pr and r_th<=Pr, r_th<=0, NR retry/fallback, XH1=0 chemZ<=2)
       do i = 1, 6
-         do j = 1, 14
+         do j = 1, 18
             if (i /= 3 .and. j > 5) cycle
             if (i >= 4 .and. j > 2) cycle
             grada_v = 0.40_dp; gradr_v = 0.25_dp; T_v = 5.0e6_dp; kap_v = 0.5_dp
@@ -1121,6 +1121,14 @@ contains
                xh1_v = neg_zero; glc_v = -0.05_dp; T_v = 1.0e7_dp; rho_v = 5.0_dp
             case (14) ! Edge huge/tiny for Kippenhahn & BGS13 normal
                T_v = 5.0e7_dp; rho_v = 0.01_dp; kap_v = 0.4_dp; gradr_v = 0.1_dp; glc_v = -0.2_dp; thc_v = 3.5_dp
+            case (15) ! BGS13 chemZ > 2 (c12), D > 0: kmu denominator ((sqrt5*rho)*chemZ)*chemZ (thermohaline.f90:133)
+               T_v = 2.0e7_dp; glc_v = -0.02_dp; k = 3
+            case (16) ! BGS13 chemZ > 2 (c12), D > 0, low T
+               T_v = 1.0e6_dp; k = 3
+            case (17) ! BGS13 chemZ > 2 (c12), D > 0, XH1 = 0
+               T_v = 2.0e7_dp; rho_v = 5.0_dp; glc_v = -0.02_dp; xh1_v = 0.0_dp; k = 3
+            case (18) ! BGS13 chemZ > 2 (n14), D > 0
+               rho_v = 100.0_dp; xh1_v = 0.3_dp; k = 5
             end select
 
             iso = chem_get_iso_id(trim(isonames(k)))
