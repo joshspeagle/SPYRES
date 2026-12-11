@@ -247,16 +247,9 @@ upstream_path = "binary/private/binary_ctrls_io.f90"
 module = "binary"
 upstream_lines = 821
 upstream_sha256 = "ba500200d02ecf78c90e8269a1ef847458efa5e555cf9ff5af13be18e2d7544e"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/inlist/controls.rs", "crates/spyres-binary/src/inlist/namelist_io.rs", "crates/spyres-binary/src/inlist/parser.rs", "crates/spyres-star/src/inlist/parser.rs"]
-routine_map_partial = [
-  "do_one_binary_setup",
-  "read_binary_controls",
-  "read_binary_controls_file",
-  "set_default_binary_controls",
-  "store_binary_controls",
-]
-notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 3 full (unwired namelist accessors), 5 partial (do_one_binary_setup, read_binary_controls, read_binary_controls_file, set_default_binary_controls, store_binary_controls omit CE_*/use_other_*/x_*_ctrl/formatting controls and enforce unported rejections), 1 N/A, 0 unmapped."
+notes = "P9 (#140) completion: every &binary_controls member is read and stored (CE_*, use_other_*, x_*_ctrl, history formats, terminal-output keys); the invented value checks of validate_values are removed (upstream stores values unchecked; only the initial_bh_spin clip of binary_evolve.f90:144-150 is kept). extra_binary_terminal_output_file is classified as terminal output, like the rest of binary_do_one_utils. 8 full, 1 N/A, 0 unmapped."
 [files.routine_map]
 "do_one_binary_setup" = "crates/spyres-binary/src/inlist/parser.rs::from_inlist_file_with_options"
 "get_binary_control" = "crates/spyres-binary/src/inlist/namelist_io.rs::get_binary_control"
@@ -297,17 +290,14 @@ upstream_path = "binary/private/binary_edot.f90"
 module = "binary"
 upstream_lines = 231
 upstream_sha256 = "ba74424a61377d837a3fb0e1100cee44b4553278e01b28b0488a0fb61b37bf4e"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/jdot_tides.rs", "crates/spyres-binary/src/physics/mdot.rs", "crates/spyres-binary/src/system/edot.rs"]
-routine_map_partial = [
-  "get_edot",
-]
-notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 3 full (edot_enhancement_Isotropic, edot_tidal, edot_tidal_Hut), 1 partial (get_edot omits use_other_edot_tidal/enhance/extra_edot hooks), 0 N/A, 0 unmapped."
+notes = "P9 (#140) completion: get_edot dispatches use_other_edot_tidal, use_other_edot_enhance and use_other_extra_edot through BinaryExtras; circ_type compares case-sensitively and an unrecognised value adds nothing (binary_edot.f90:117-137). 4 full, 0 N/A, 0 unmapped."
 [files.routine_map]
 "edot_enhancement_Isotropic" = "crates/spyres-binary/src/physics/mdot.rs::eval_edot_enhancement_isotropic"
-"edot_tidal" = "crates/spyres-binary/src/system/edot.rs::eval_coupled_edot+eval_coupled_edot_breakdown+eval_coupled_edot_breakdown_with_twins"
+"edot_tidal" = "crates/spyres-binary/src/system/edot.rs::eval_edot_tidal_default+edot_tidal_one_star+eval_coupled_edot+eval_coupled_edot_breakdown+eval_coupled_edot_breakdown_with_twins"
 "edot_tidal_Hut" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_edot_tidal_hut+eval_edot_tidal_hut_q"
-"get_edot" = "crates/spyres-binary/src/system/edot.rs::eval_coupled_edot"
+"get_edot" = "crates/spyres-binary/src/system/edot.rs::BinarySystem::get_edot_for_step+eval_coupled_edot_breakdown_with_twins"
 
 [[files]]
 upstream_path = "binary/private/binary_evolve.f90"
@@ -332,27 +322,23 @@ upstream_path = "binary/private/binary_history.f90"
 module = "binary"
 upstream_lines = 880
 upstream_sha256 = "06e088238f0cb501d152f1a45a247e3ac7b47c020b956093685fd1ba7a79a4d3"
-status = "partial"
-spyres_files = ["crates/spyres-binary/src/history/eval.rs", "crates/spyres-binary/src/history/query.rs", "crates/spyres-binary/src/history/writer.rs", "crates/spyres-star/src/io/report/format.rs", "crates/spyres-star/src/io/report/scalars.rs", "crates/spyres-star/src/io/report/summaries.rs"]
-routine_map_partial = [
-  "binary_history_getval",
-  "do_binary_history_info",
-]
-notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 18 full (column evaluation row helpers, formatting passes, query helpers, and write_binary_history_info), 2 partial (binary_history_getval omits 9 unsupported extra_edot/model_twins_flag/CE_* column arms; do_binary_history_info omits extra_binary_history_header_items hooks and uses fixed metadata strings), 1 N/A, 0 unmapped."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-binary/src/history/eval.rs", "crates/spyres-binary/src/history/query.rs", "crates/spyres-binary/src/history/writer.rs", "crates/spyres-star/src/io/report/format.rs", "crates/spyres-star/src/io/report/scalars.rs", "crates/spyres-star/src/io/report/summaries.rs", "crates/spyres-binary/src/history/formats.rs"]
+notes = "P9 (#140) completion: binary_history_getval has all 74 column arms (extra_edot, model_twins_flag, CE_*); do_binary_history_info writes the extra_binary_history_header_items hook and uses history_dbl/int/txt_format (forms (1pesW.DeE,1x), (iW,1x), (aW,1x); other edit descriptors are an explicit error). Provenance header strings stay SPYRES values. 20 full, 1 N/A, 0 unmapped."
 [files.routine_map]
 "binary_history_getval" = "crates/spyres-binary/src/history/eval.rs::evaluate_binary_history_row"
 "data_for_binary_history_columns" = "crates/spyres-binary/src/history/eval.rs::evaluate_binary_history_row+binary_history_row_as_f64_pairs"
-"do_binary_history_info" = "crates/spyres-binary/src/history/writer.rs::write_evaluated_row_with_extra+format_binary_history_file_header_with_extra+format_binary_history_data_line"
+"do_binary_history_info" = "crates/spyres-binary/src/history/writer.rs::write_evaluated_row_with_extra+format_binary_history_file_header_with_extra+format_binary_history_data_line_with"
 "do_binary_history_info::do_col" = "crates/spyres-binary/src/history/writer.rs::format_binary_history_file_header_with_extra+format_binary_history_data_line"
 "do_binary_history_info::do_col_pass1" = "crates/spyres-binary/src/history/writer.rs::format_binary_history_file_header_with_extra"
 "do_binary_history_info::do_col_pass2" = "crates/spyres-binary/src/history/writer.rs::format_binary_history_file_header_with_extra"
 "do_binary_history_info::do_col_pass3" = "crates/spyres-binary/src/history/writer.rs::format_binary_history_data_line"
 "do_binary_history_info::do_extra_col" = "crates/spyres-binary/src/history/writer.rs::format_binary_history_file_header_with_extra+write_evaluated_row_with_extra"
-"do_binary_history_info::do_int_val" = "crates/spyres-star/src/io/report/format.rs::write_mesa_int_width"
+"do_binary_history_info::do_int_val" = "crates/spyres-binary/src/history/formats.rs::BinaryHistoryFormats::write_int"
 "do_binary_history_info::do_name" = "crates/spyres-binary/src/history/writer.rs::format_binary_history_file_header_with_extra"
-"do_binary_history_info::do_val" = "crates/spyres-star/src/io/report/format.rs::write_mesa_dbl_width"
+"do_binary_history_info::do_val" = "crates/spyres-binary/src/history/formats.rs::BinaryHistoryFormats::write_dbl"
 "do_binary_history_info::write_integer" = "crates/spyres-binary/src/history/query.rs::write_integer"
-"do_binary_history_info::write_string" = "crates/spyres-star/src/io/report/format.rs::format_mesa_header_str_width"
+"do_binary_history_info::write_string" = "crates/spyres-binary/src/history/writer.rs::format_binary_history_file_header_with_extra"
 "do_binary_history_info::write_val" = "crates/spyres-binary/src/history/writer.rs::format_binary_history_file_header_with_extra"
 "do_get_data_for_binary_history_columns" = "crates/spyres-binary/src/history/query.rs::do_get_data_for_binary_history_columns"
 "get1_binary_hist_value" = "crates/spyres-binary/src/history/query.rs::get1_binary_hist_value"
@@ -366,14 +352,9 @@ upstream_path = "binary/private/binary_history_specs.f90"
 module = "binary"
 upstream_lines = 286
 upstream_sha256 = "4b223a2d1cec4c95d919b9ac64fbc96b5389305f0ead7cd0a0577e901c1dfbba"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/history/columns.rs"]
-routine_map_partial = [
-  "add_binary_history_columns",
-  "do1_binary_history_spec",
-  "set_binary_history_columns",
-]
-notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 1 full (insert_spec dedup helper), 3 partial (add_binary_history_columns, do1_binary_history_spec, set_binary_history_columns reject 9 canonical columns in columns.rs), 3 N/A, 0 unmapped."
+notes = "P9 (#140) completion: all 74 binary_history_column_name entries are accepted; the list is read with the utils_lib token rules (several names per line, include + string) and an empty list is not an error. 4 full, 3 N/A, 0 unmapped."
 [files.routine_map]
 "add_binary_history_columns" = "crates/spyres-binary/src/history/columns.rs::parse_binary_history_columns+parse_binary_history_columns_rec+resolve_binary_col_file_path"
 "add_binary_history_columns::insert_spec" = "crates/spyres-binary/src/history/columns.rs::push_unique_binary_spec"
@@ -413,24 +394,18 @@ upstream_path = "binary/private/binary_job_controls.inc"
 module = "binary"
 upstream_lines = 43
 upstream_sha256 = "dc8b1284561ac57b383bcdbd18deb0677a6d62269e0db604d3f0e47a7632d90c"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/inlist/controls.rs"]
-notes = "seeded from coverage-map.md aggregate: binary controls subset"
+notes = "P9 (#140): every binary_job control is a BinaryInlistControls field."
 
 [[files]]
 upstream_path = "binary/private/binary_job_ctrls_io.f90"
 module = "binary"
 upstream_lines = 331
 upstream_sha256 = "eb66ed37ae3a25c9edb23eaaf3ffa7a1dfbb9fc375dd7a3a21063bf658733ae0"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/inlist/controls.rs", "crates/spyres-binary/src/inlist/namelist_io.rs", "crates/spyres-binary/src/inlist/parser.rs", "crates/spyres-star/src/inlist/parser.rs"]
-routine_map_partial = [
-  "do_read_binary_job",
-  "read_binary_job_file",
-  "set_default_binary_job_controls",
-  "store_binary_job_controls",
-]
-notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 3 full (unwired namelist accessors), 4 partial (do_read_binary_job, read_binary_job_file, set_default_binary_job_controls, store_binary_job_controls omit relax_primary_to_th_eq + 6 sub-controls and warn_binary_extra), 1 N/A, 0 unmapped."
+notes = "P9 (#140) completion: every &binary_job member is read and stored, including relax_primary_to_th_eq and its six sub-controls, warn_binary_extra, show_binary_log_description_at_start and pgbinary_flag; an extra inlist slot read without a name opens 'undefined' as upstream. 7 full, 1 N/A, 0 unmapped."
 [files.routine_map]
 "do_read_binary_job" = "crates/spyres-binary/src/inlist/parser.rs::from_inlist_file_with_options"
 "do_write_binary_job" = "crates/spyres-binary/src/inlist/namelist_io.rs::do_write_binary_job"
@@ -445,16 +420,11 @@ upstream_path = "binary/private/binary_mdot.f90"
 module = "binary"
 upstream_lines = 1023
 upstream_sha256 = "3c5f33ed6afdaf11fbd7b19c5242fc028e4d2c9303ce818e81e3e3289e152eaa"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/edd_wind.rs", "crates/spyres-binary/src/physics/mdot.rs", "crates/spyres-binary/src/physics/mdot_implicit.rs", "crates/spyres-binary/src/system/rlof.rs"]
-routine_map_partial = [
-  "adjust_mdots",
-  "check_implicit_rlo",
-  "rlo_mdot",
-]
-notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 11 full (wind/Eddington/Kolb/Ritter/Arras/implicit root/accretion composition and report_rlo_iter; completes #619 items 8-9), 3 partial (adjust_mdots, check_implicit_rlo, rlo_mdot omit CE_flag/CE_begin_at_max_implicit_abs_mdot/use_other_* hooks and reject unported controls), 0 N/A, 0 unmapped."
+notes = "P9 (#140) completion: check_implicit_rlo branches on use_other_implicit_function_to_solve, roche_lobe, contact and the explicit rate from CE_rlo_mdot / rlo_mdot / other_rlo_mdot (ImplicitObjective), with the scheme-based detachment test of :252-254; adjust_mdots dispatches other_adjust_mdots, other_mdot_edd, other_accreted_material_j and other_binary_wind_transfer and has the CE and model-twins branches; rlo_mdot compares schemes case-sensitively and returns 0 for roche_lobe or an unknown scheme. The hooks run at upstream's points between the stages of adjust_mdots (binary/private/binary_mdot.f90:504-567): other_binary_wind_transfer inside eval_wind_xfer_fractions after Tout_enhance_wind (:523-534, binary/private/binary_wind.f90:47,66), other_accreted_material_j after both stars' new mstar_dot are set (:549-566). 14 full, 0 N/A, 0 unmapped."
 [files.routine_map]
-"adjust_mdots" = "crates/spyres-binary/src/system/rlof.rs::prepare_coupled_mdots+prepare_coupled_mdots_with_extras+apply_point_mass_retention"
+"adjust_mdots" = "crates/spyres-binary/src/system/rlof.rs::BinarySystem::adjust_mdots_for_trial+adjust_mdots_stage_winds+adjust_mdots_stage_transfer+adjust_mdots_stage_finish+prepare_coupled_mdots_for_trial+prepare_coupled_mdots+prepare_coupled_mdots_with_extras+apply_point_mass_retention"
 "calculate_kolb_mdot_thick" = "crates/spyres-binary/src/physics/mdot.rs::eval_kolb_mdot_thick+kolb_f3"
 "check_implicit_rlo" = "crates/spyres-binary/src/physics/mdot_implicit.rs::evaluate_trial_with_context+evaluate_trial"
 "check_implicit_rlo::report_rlo_iter" = "crates/spyres-binary/src/physics/mdot_implicit.rs::emit_progress_row+emit_progress_header_if_needed"
@@ -466,7 +436,7 @@ notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 11 full (wind/Eddi
 "get_info_for_ritter" = "crates/spyres-binary/src/physics/mdot.rs::eval_ritter_mdot_thin"
 "get_info_for_ritter_eccentric" = "crates/spyres-binary/src/physics/mdot.rs::eval_ritter_mdot_eccentric"
 "pick_mdot_for_implicit_rlo" = "crates/spyres-binary/src/physics/mdot_implicit.rs::record_and_propose+record_and_propose_with_ctx+mesa_find0_quadratic+mesa_find0"
-"rlo_mdot" = "crates/spyres-binary/src/system/rlof.rs::eval_scheme_explicit_mdot+eval_scheme_explicit_mdot_with_steps"
+"rlo_mdot" = "crates/spyres-binary/src/system/rlof.rs::BinarySystem::rlo_mdot+eval_scheme_explicit_mdot_with_period+eval_scheme_explicit_mdot"
 "set_accretion_composition" = "crates/spyres-binary/src/system/rlof.rs::set_accretion_composition"
 
 [[files]]
@@ -519,13 +489,9 @@ upstream_path = "binary/private/binary_tides.f90"
 module = "binary"
 upstream_lines = 461
 upstream_sha256 = "ba211f3d808577d59c848e804220317d31a28a1bdd4e799a1c1b5593196190c9"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-binary/src/physics/jdot_tides.rs", "crates/spyres-binary/src/system/tides.rs"]
-routine_map_partial = [
-  "sync_spin_orbit_torque",
-  "sync_spin_to_orbit",
-]
-notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 6 full (f2, f3, f4, f5, get_tsync, k_div_T; closes #790), 2 partial (sync_spin_orbit_torque omits use_other_sync_spin_to_orbit; sync_spin_to_orbit omits use_other_tsync), 0 N/A, 0 unmapped."
+notes = "P9 (#140) completion: sync_spin_orbit_torque dispatches use_other_sync_spin_to_orbit and sync_spin_to_orbit dispatches use_other_tsync through BinaryTidesOtherHooks (null routines by default); sync_type and sync_mode compare case-sensitively, an unrecognised sync_type is the ierr of get_tsync and an unrecognised sync_mode zeroes the torque. 8 full, 0 N/A, 0 unmapped."
 [files.routine_map]
 "f2" = "crates/spyres-binary/src/physics/jdot_tides.rs::hut_f2"
 "f3" = "crates/spyres-binary/src/physics/jdot_tides.rs::hut_f3"
@@ -572,16 +538,13 @@ upstream_path = "binary/private/binary_wind.f90"
 module = "binary"
 upstream_lines = 173
 upstream_sha256 = "fd72022ce07cc18d9721aa9304014443a7d53cf1fc95cfe57d589b02a940b10e"
-status = "partial"
-spyres_files = ["crates/spyres-binary/src/physics/edd_wind.rs", "crates/spyres-binary/src/system/wind.rs"]
-routine_map_partial = [
-  "eval_wind_xfer_fractions",
-]
-notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 2 full (Bondi_Hoyle_wind_transfer, Tout_enhance_wind), 1 partial (eval_wind_xfer_fractions omits use_other_binary_wind_transfer and star-1 model_twins_flag gate), 0 N/A, 0 unmapped."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-binary/src/physics/edd_wind.rs", "crates/spyres-binary/src/system/wind.rs", "crates/spyres-binary/src/system/rlof.rs"]
+notes = "P9 (#140) completion: eval_wind_xfer_fractions has the star-1 model_twins_flag gate and use_other_binary_wind_transfer, inside adjust_mdots and as BinarySystem::eval_wind_xfer_fractions. 3 full, 0 N/A, 0 unmapped."
 [files.routine_map]
 "Bondi_Hoyle_wind_transfer" = "crates/spyres-binary/src/physics/edd_wind.rs::eval_bondi_hoyle_wind_fraction"
 "Tout_enhance_wind" = "crates/spyres-binary/src/physics/edd_wind.rs::eval_tout_wind_enhancement+eval_tout_wind_enhancement_orbit_averaged"
-"eval_wind_xfer_fractions" = "crates/spyres-binary/src/physics/edd_wind.rs::eval_bondi_hoyle_wind_fraction"
+"eval_wind_xfer_fractions" = "crates/spyres-binary/src/system/rlof.rs::BinarySystem::eval_wind_xfer_fractions+prepare_coupled_mdots_for_trial+prepare_coupled_mdots"
 
 [[files]]
 upstream_path = "binary/private/run_binary_support.f90"
@@ -628,19 +591,16 @@ upstream_path = "binary/public/binary_lib.f90"
 module = "binary"
 upstream_lines = 272
 upstream_sha256 = "7a17a0308b14693341848924aeb1b273f6094ea3126411cf3a1f1856ff43c8f4"
-status = "partial"
-spyres_files = ["crates/spyres-binary/src/inlist/namelist_io.rs", "crates/spyres-binary/src/physics/disk.rs", "crates/spyres-binary/src/step/e2e.rs", "crates/spyres-binary/src/physics/edd_wind.rs", "crates/spyres-binary/src/physics/jdot_tides.rs", "crates/spyres-binary/src/physics/orbit.rs", "crates/spyres-binary/src/system/mutators.rs"]
-routine_map_partial = [
-  "binary_eval_wind_xfer_fractions",
-]
-notes = "Audited line-by-line against MESA 26.4.1 (M6 PR-b4): 16 full (control/star_job namelist accessors, rlobe, L2, k_div_T, accreted_j, mdot_edd, binary mutators, and run1_binary), 1 partial (binary_eval_wind_xfer_fractions omits use_other_binary_wind_transfer), 0 N/A, 0 unmapped."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-binary/src/inlist/namelist_io.rs", "crates/spyres-binary/src/physics/disk.rs", "crates/spyres-binary/src/step/e2e.rs", "crates/spyres-binary/src/physics/edd_wind.rs", "crates/spyres-binary/src/physics/jdot_tides.rs", "crates/spyres-binary/src/physics/orbit.rs", "crates/spyres-binary/src/system/mutators.rs", "crates/spyres-binary/src/system/rlof.rs"]
+notes = "P9 (#140) completion: binary_eval_wind_xfer_fractions maps to BinarySystem::eval_wind_xfer_fractions with use_other_binary_wind_transfer and the twins gate. 17 full, 0 N/A, 0 unmapped."
 [files.routine_map]
 "binary_L2_mass_loss_fraction" = "crates/spyres-binary/src/physics/disk.rs::eval_l2_mass_loss_fraction"
 "binary_compute_k_div_T" = "crates/spyres-binary/src/physics/jdot_tides.rs::eval_k_div_t_convective+eval_k_div_t_radiative"
 "binary_eval_accreted_material_j" = "crates/spyres-binary/src/physics/edd_wind.rs::eval_accreted_material_j"
 "binary_eval_mdot_edd" = "crates/spyres-binary/src/physics/edd_wind.rs::eval_mdot_edd"
 "binary_eval_rlobe" = "crates/spyres-binary/src/physics/orbit.rs::eval_rlobe"
-"binary_eval_wind_xfer_fractions" = "crates/spyres-binary/src/physics/edd_wind.rs::eval_bondi_hoyle_wind_fraction"
+"binary_eval_wind_xfer_fractions" = "crates/spyres-binary/src/system/rlof.rs::BinarySystem::eval_wind_xfer_fractions"
 "binary_get_control_namelist" = "crates/spyres-binary/src/inlist/namelist_io.rs::binary_get_control_namelist"
 "binary_get_star_job_namelist" = "crates/spyres-binary/src/inlist/namelist_io.rs::binary_get_star_job_namelist"
 "binary_set_control_namelist" = "crates/spyres-binary/src/inlist/namelist_io.rs::binary_set_control_namelist"

@@ -1,0 +1,40 @@
+# Declared byte masks for MESA 26.4.1 artifact words that upstream does not
+# write reproducibly (#1024). The declared-artifact comparator
+# (spyres.testing.compare.artifact_masks) skips exactly these words and
+# compares every other byte; the case table reports each mask that hid a
+# difference. Add an entry only with a measurement showing that MESA's own
+# value changes from run to run, and a deferred issue for it.
+#
+# Keys: id (reported name), file (fnmatch on the file name), layout
+# (fortran_unformatted: 4-byte little-endian length marker, payload, the
+# same marker), record_words (float64 words per masked record), word
+# (1-based word skipped in each such record), reason, issue.
+
+[[masks]]
+id = "adipls_ssm_word7"
+file = "ttt.adipls.ssm"
+layout = "fortran_unformatted"
+record_words = 7
+word = 7
+reason = """
+Word 7 of the ADIPLS short-summary records ssmmod (model) and ssummm (mode),
+written by sigout to unit idsssm (adipls/adipack.c/adipls/sigout.c.d.f:363-366).
+setssm sets words 1 to 6 only; word 7 is an unset local without save, so it
+holds a stack value (for ssmmod a stack address) that changes from run to run
+in MESA 26.4.1 itself (benchmarks/fortran_mesa/adipls_ssm_word7). Both record
+kinds are 7 float64 words, so the mask covers word 7 of every record.
+"""
+issue = "#1654"
+
+[[masks]]
+id = "adipls_fort15_word7"
+file = "fort.15"
+layout = "fortran_unformatted"
+record_words = 7
+word = 7
+reason = """
+The same ssmmod and ssummm records as ttt.adipls.ssm: unit 15 is closed after
+each ADIPLS call and reopened unnamed, so fort.15 holds the records of the last
+call, with the same irreproducible word 7.
+"""
+issue = "#1654"

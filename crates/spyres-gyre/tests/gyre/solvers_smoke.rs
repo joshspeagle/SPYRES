@@ -117,3 +117,54 @@ fn minval_maxval_follow_the_reference_object_for_nan_inf_and_empty() {
         f64::NEG_INFINITY.to_bits()
     );
 }
+
+/// A 3-block, 2-equation system with one inner and one outer condition,
+/// filled with fixed, well-conditioned entries.
+fn small_block_sysmtx() -> spyres_gyre::sysmtx::BlockSysmtx<f64> {
+    let mut sm = spyres_gyre::sysmtx::BlockSysmtx::<f64>::new(3, 2, 1, 1);
+    sm.set_b_i(&[1.0, 0.5], &[1.0]);
+    sm.set_b_o(&[0.25, 1.0], &[1.0]);
+    for k in 0..3 {
+        let s = f64::from(u8::try_from(k).unwrap());
+        let e_l = [-1.0, 0.1 * s, 0.2, -1.0 - 0.1 * s];
+        let e_r = [1.0, 0.3, -0.1 * s, 1.0];
+        sm.set_e(
+            k,
+            &e_l,
+            &e_r,
+            <f64 as spyres_gyre::scalar::Scalar>::ext_r(1.0),
+        );
+    }
+    sm
+}
+
+#[test]
+fn block_sysmtx_inhom_solution_has_small_residual_for_inner_rhs() {
+    // `factor` overwrites the blocks with the elimination, so the residual
+    // is taken against an unfactored copy of the same (unit-scaled) system.
+    let original = small_block_sysmtx();
+    let mut sm = original.clone();
+    sm.factor().unwrap();
+    let (v_i, v_o) = ([2.0], [0.0]);
+    let u = sm.soln_vec_inhom(&v_i, &v_o).unwrap();
+    assert_eq!(u.len(), 8);
+    let dv = original.resd_vec_inhom(&u, &v_i, &v_o);
+    let worst = dv.iter().fold(0.0_f64, |m, d| m.max(d.abs()));
+    assert!(worst < 1e-12, "residual {dv:?}");
+    let hom = original.resd_vec_hom(&u);
+    assert!((hom[0] - 2.0).abs() < 1e-12, "S u row 1 = {}", hom[0]);
+}
+
+#[test]
+fn block_sysmtx_resd_vec_inhom_subtracts_v_o_from_row_n_e_n_as_compiled() {
+    // `block_sysmtx_m.fypp:700` subtracts the n_o-element v_o starting at
+    // row n_e*n+1 (the compiled loop runs over SIZE(v_o)), not at the
+    // outer-condition row n_e*n+n_i+1.
+    let mut sm = small_block_sysmtx();
+    sm.factor().unwrap();
+    let u = vec![0.0; 8];
+    let dv = sm.resd_vec_inhom(&u, &[0.0], &[3.0]);
+    let mut want = vec![0.0; 8];
+    want[6] = -3.0;
+    assert_eq!(dv, want);
+}

@@ -609,7 +609,7 @@ def test_glibc_2_39_citations_resolve_against_sources_manifest() -> None:
     assert glibc_lines
 
     cite_re = re.compile(
-        r"\b((?:math|sysdeps)/[A-Za-z0-9_./-]+\.[ch]"
+        r"\b(?<!libquadmath/)((?:math|sysdeps)/[A-Za-z0-9_./-]+\.[ch]"
         r"|sysdeps/[A-Za-z0-9_./-]+/Makefile):"
         r"(\d+)(?:[-\u2013](\d+))?"
     )
@@ -636,3 +636,57 @@ def test_glibc_2_39_citations_resolve_against_sources_manifest() -> None:
                 )
                 checked += 1
     assert checked >= 20
+
+
+def test_gcc_15_2_0_citations_resolve_against_sources_manifest() -> None:
+    """Check `libquadmath/...` and `libgfortran/...` GCC 15.2.0 citations.
+
+    `crates/spyres-gyre/src/quadmath.rs` transcribes libquadmath and
+    libgfortran routines of GCC 15.2.0 (the GCC of MESA SDK 26.6.1) and
+    cites them as `<path>:<lines>` with paths relative to the GCC source
+    tree. Every such citation must name a file listed, with its line count
+    and SHA-256, in `crates/spyres-gyre/tests/data/gcc_15_2_0/SOURCES.tsv`,
+    and stay within that file's lines.
+    """
+    manifest = (
+        REPO_ROOT
+        / "crates"
+        / "spyres-gyre"
+        / "tests"
+        / "data"
+        / "gcc_15_2_0"
+        / "SOURCES.tsv"
+    )
+    gcc_lines: dict[str, int] = {}
+    for row in manifest.read_text(encoding="utf-8").splitlines():
+        if not row or row.startswith("#"):
+            continue
+        path, n_lines, sha256 = row.split("\t")
+        assert re.fullmatch(r"[0-9a-f]{64}", sha256), row
+        gcc_lines[path] = int(n_lines)
+    assert gcc_lines
+
+    cite_re = re.compile(
+        r"\b((?:libquadmath|libgfortran)/[A-Za-z0-9_./-]+\.[ch]):"
+        r"(\d+)(?:[-\u2013](\d+))?"
+    )
+    checked = 0
+    for src_path in sorted((REPO_ROOT / "crates").rglob("*.rs")):
+        rel_src = src_path.relative_to(REPO_ROOT)
+        for lno, line in enumerate(
+            src_path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            for match in cite_re.finditer(line):
+                path = match.group(1)
+                assert path in gcc_lines, (
+                    f"{rel_src}:{lno}: GCC citation {match.group(0)!r} "
+                    "names a file missing from SOURCES.tsv"
+                )
+                lo = int(match.group(2))
+                hi = int(match.group(3)) if match.group(3) else lo
+                assert 1 <= lo <= hi <= gcc_lines[path], (
+                    f"{rel_src}:{lno}: GCC citation {match.group(0)!r} out "
+                    f"of bounds (1..={gcc_lines[path]})"
+                )
+                checked += 1
+    assert checked >= 10

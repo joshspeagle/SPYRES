@@ -542,6 +542,13 @@ pub fn run_binary_test_suite_case_with_extras(
                     Vec::new()
                 },
             ];
+            // `binary/private/binary_history.f90:262-289`: the header items
+            // are asked for when the header is written.
+            if bin_due && lw.binary_history_header_pending() {
+                lw.set_extra_binary_history_header_items(
+                    extras.extra_binary_history_header_items(&bin),
+                );
+            }
             lw.record_step_with_extra(
                 &mut bin,
                 star_is_first,

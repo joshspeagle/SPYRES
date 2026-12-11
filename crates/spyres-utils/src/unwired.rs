@@ -22,10 +22,17 @@ static OMP_MAX_THREADS_CACHE: AtomicI32 = AtomicI32::new(-1);
 static OMP_ACTIVE_THREADS: AtomicI32 = AtomicI32::new(0);
 
 /// Current OpenMP-equivalent thread index (`utils_OMP_GET_THREAD_NUM` in
-/// `utils/public/utils_lib.f90:35-38`).
+/// `utils/public/utils_lib.f90:35-38`, `utils/private/utils_openmp.f90:33-36`).
+///
+/// `OMP_GET_THREAD_NUM` returns the calling thread's number in its team,
+/// `0` outside a parallel region. The SPYRES counterpart of an OpenMP team
+/// is the `rayon` pool, so this returns the index of the calling `rayon`
+/// worker and `0` on a thread outside any pool.
 #[must_use]
-pub const fn utils_omp_get_thread_num() -> i32 {
-    0
+pub fn utils_omp_get_thread_num() -> i32 {
+    rayon::current_thread_index()
+        .and_then(|i| i32::try_from(i).ok())
+        .unwrap_or(0)
 }
 
 /// Cached maximum thread count matching `utils_OMP_GET_MAX_THREADS`
@@ -73,11 +80,28 @@ pub fn utils_omp_set_num_threads(threads: i32) {
     }
 }
 
+/// Compiler of the MESA 26.4.1 reference build (`__GFORTRAN__` branch,
+/// `utils/public/utils_lib.f90:62-73`).
+const REFERENCE_COMPILER_NAME: &str = "gfortran";
+/// `__GNUC__.__GNUC_MINOR__.__GNUC_PATCHLEVEL__` of the reference build's
+/// gfortran (MESA SDK `x86_64-linux-26.6.1`), as the reference histories'
+/// `compiler`/`build` header scalars record it (`"gfortran"`, `"15.2.0"`).
+const REFERENCE_COMPILER_VERSION: &str = "15.2.0";
+
 /// Return `(compiler_name, compiler_version_name)` matching
 /// `get_compiler_version` (`utils/public/utils_lib.f90:54-79`).
+///
+/// Upstream fills both from preprocessor macros of the compiler that built
+/// MESA. The reference build is gfortran, so the `#elif __GFORTRAN__`
+/// branch (`utils_lib.f90:62-73`) runs: the name is `"gfortran"` and the
+/// version is `trim(adjustl(i3))` of the three `__GNUC*__` macros joined by
+/// `'.'`, which for the reference build is `"15.2.0"`.
 #[must_use]
 pub fn get_compiler_version() -> (String, String) {
-    ("unknown".to_owned(), "unknown".to_owned())
+    (
+        REFERENCE_COMPILER_NAME.to_owned(),
+        REFERENCE_COMPILER_VERSION.to_owned(),
+    )
 }
 
 /// Read the MESA SDK version string from `MESASDK_VERSION` / `MESASDK_ROOT`
@@ -401,7 +425,7 @@ mod tests {
         assert_eq!(utils_omp_get_max_threads(), 4);
         assert_eq!(
             get_compiler_version(),
-            ("unknown".to_owned(), "unknown".to_owned())
+            ("gfortran".to_owned(), "15.2.0".to_owned())
         );
         let _ = get_mesasdk_version();
         assert_eq!(strip("\"12.3.4\"", "\""), "12.3.4");

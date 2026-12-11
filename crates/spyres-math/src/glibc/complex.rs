@@ -305,7 +305,7 @@ pub fn log1p(x: f64) -> f64 {
 
 /// `scalbn (x, n)` (`sysdeps/ieee754/dbl-64/s_scalbn.c:30-60`).
 #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-fn scalbn(x: f64, n: i32) -> f64 {
+pub(super) fn scalbn(x: f64, n: i32) -> f64 {
     const TWO54_F: f64 = f64::from_bits(0x4350_0000_0000_0000);
     const TWOM54: f64 = f64::from_bits(0x3c90_0000_0000_0000);
     const HUGE: f64 = 1.0e300;

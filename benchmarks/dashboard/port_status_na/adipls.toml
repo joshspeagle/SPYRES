@@ -143,73 +143,10 @@ reason = "Writes formatted integer sign-index list to istdpr (iprsgn.d.f:28-46).
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
-routine = "addfil"
-parent = ""
-category = "fortran_io"
-reason = "Registers a filename onto a Fortran logical unit in common/cofile/ (ofiles.c.f:125-164)."
-
-[[na]]
-upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
 routine = "blopen"
 parent = ""
 category = "fortran_global"
 reason = "Fortran block data initializing open-unit flags in common/cofile/ (ofiles.c.f:479-490)."
-
-[[na]]
-upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
-routine = "close_file"
-parent = ""
-category = "fortran_io"
-reason = "Closes Fortran logical unit idsst and clears its common/cofile/ flag (ofiles.c.f:491-506)."
-
-[[na]]
-upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
-routine = "dmpfil"
-parent = ""
-category = "fortran_io"
-reason = "Writes active unit-to-filename table from common/cofile/ to Fortran unit idsdmp (ofiles.c.f:456-478)."
-
-[[na]]
-upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
-routine = "newfil"
-parent = ""
-category = "fortran_io"
-reason = "Checks Fortran common/cofile/ new-file status flag for unit idsst (ofiles.c.f:233-265)."
-
-[[na]]
-upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
-routine = "openf"
-parent = ""
-category = "fortran_io"
-reason = "Opens a Fortran logical unit using unit mappings in common/cofile/ and status/form strings (ofiles.c.f:266-390)."
-
-[[na]]
-upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
-routine = "openfc"
-parent = ""
-category = "fortran_io"
-reason = "Opens Fortran unit id optionally matching unit idp in common/cofile/ (ofiles.c.f:391-434)."
-
-[[na]]
-upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
-routine = "openfs"
-parent = ""
-category = "fortran_io"
-reason = "Opens Fortran logical unit id with explicit filename fn, status, and format (ofiles.c.f:435-455)."
-
-[[na]]
-upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
-routine = "opnfil"
-parent = ""
-category = "fortran_io"
-reason = "Checks Fortran common/cofile/ iopen state for logical unit idsst (ofiles.c.f:165-204)."
-
-[[na]]
-upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
-routine = "stfile"
-parent = ""
-category = "fortran_io"
-reason = "Queries Fortran common/cofile/ unit-to-slot registry (ofiles.c.f:88-124); superseded by in-memory Vec<AdiFileUnit>."
 
 [[na]]
 upstream_path = "adipls/adipack.c/gensr/rdilst.f"

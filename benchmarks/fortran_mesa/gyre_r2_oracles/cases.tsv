@@ -23,3 +23,8 @@ nad_jcd_mirk  spb.gyre       nad_jcd_mirk.in  1      1  6   6  1
 ad_dziem_o    spb.gyre       ad_dziem_o.in    1      1  6   6  0
 ms_v019       ms_v019.gyre   ms.in            -      0  0   6  0
 ms_v001       ms_v001.gyre   ms.in            -      0  0   6  0
+nad_minmod    spb.gyre       nad_minmod.in    1      1  6   6  0
+nad_contour   spb.gyre       nad_contour.in   1      1  6   6  0
+ad_band_qad   spb.gyre       ad_band_qad.in   1      1  6   6  0
+nad_band      spb.gyre       nad_band.in      1      1  6   6  0
+rad_band_qad  ms.gyre        rad_band_qad.in  0      1  6   6  1

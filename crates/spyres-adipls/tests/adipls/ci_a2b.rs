@@ -428,8 +428,8 @@ fn test_varfrq_branches_cache_reuse_and_loud_errors() {
     .expect_err("invalid ivarf must fail loudly (#147)");
     assert!(matches!(
         err,
-        AdiplsError::UnsupportedControl {
-            control: "ivarf",
+        AdiplsError::Solver {
+            routine: "varfrq",
             ..
         }
     ));
@@ -710,7 +710,7 @@ fn test_setobs_st_setssm_and_sigout_windows_and_loud_errors() {
 fn test_adipls_solver_run_call_returns_complete_modes_obs_st_ssm_and_taps() {
     let (data, x, aa) = build_polytrope_n3_amdl(401);
     let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).unwrap();
-    let solver = AdiplsSolver::new(input.clone());
+    let solver = AdiplsSolver::new(input.clone()).with_io_dir(crate::io_dir());
 
     for &el in &[0_i32, 1_i32, 2_i32] {
         let mut controls = AdiplsControlState::from_input(&input);

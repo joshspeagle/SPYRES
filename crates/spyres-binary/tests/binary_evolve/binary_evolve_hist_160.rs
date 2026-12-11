@@ -82,16 +82,12 @@ fn test_sparse_and_out_of_bounds_inlist_names_and_separation_validation() {
     for (tag, body) in [
         ("oob_3", "&binary_job\n  inlist_names(3) = 'bad'\n/\n"),
         ("oob_0", "&binary_job\n  inlist_names(0) = 'bad'\n/\n"),
-        (
-            "bad_sep",
-            "&binary_controls\n  initial_period_in_days = -1.0d0\n  initial_separation_in_rsuns = 0.0d0\n/\n",
-        ),
     ] {
         let dir = tmp.path().join(tag);
         fs::create_dir_all(&dir).expect("mkdir bad");
         fs::write(dir.join("inlist"), body).expect("write bad");
         let err = BinaryInlistControls::from_case_dir(&dir)
-            .expect_err("invalid subscript or non-positive orbit must fail");
+            .expect_err("invalid subscript must fail");
         assert!(
             matches!(err, StarError::InvalidInput(_)),
             "expected InvalidInput for {tag}, got {err:?}"

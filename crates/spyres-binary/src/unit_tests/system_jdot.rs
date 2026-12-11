@@ -329,6 +329,9 @@ fn test_jdot_and_edot_fail_loudly_when_photosphere_cache_is_empty() {
         sync_mode: String::from("Uniform"),
         tidal_reduction: 2.0,
         t_sync_cells: Arc::new([AtomicU64::new(0), AtomicU64::new(0)]),
+        use_other_tsync: false,
+        use_other_sync_spin_to_orbit: false,
+        other: crate::system::tides::BinaryTidesOtherHandle::default(),
     };
     assert!(matches!(
         hook.apply(&mut star),
@@ -418,6 +421,9 @@ fn test_jdot_and_edot_read_cached_photosphere_ignoring_live_shifts() {
         sync_mode: String::from("Uniform"),
         tidal_reduction: 2.0,
         t_sync_cells: Arc::new([AtomicU64::new(0), AtomicU64::new(0)]),
+        use_other_tsync: false,
+        use_other_sync_spin_to_orbit: false,
+        other: crate::system::tides::BinaryTidesOtherHandle::default(),
     };
     let mut star_hook_before = star.clone();
     hook.apply(&mut star_hook_before).expect("hook before");

@@ -579,7 +579,7 @@ fn test_adipls_a2b_committed_taps_match_mesa_at_zero_ulp() {
     let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN)
         .expect("parse ADIPLS_PRUNED_IN");
     let base_controls = AdiplsControlState::from_input(&input);
-    let solver = AdiplsSolver::new(input);
+    let solver = AdiplsSolver::new(input).with_io_dir(crate::io_dir());
 
     // Check all 5 representative `*.taps.tsv` files including `KINER` & `VARFRQ`.
     let mut tap_enter = 0_usize;
@@ -680,7 +680,7 @@ fn test_adipls_a2b_2165_calls_27361_modes_replay_matches_mesa() {
     let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN)
         .expect("parse ADIPLS_PRUNED_IN");
     let base_controls = AdiplsControlState::from_input(&input);
-    let solver = AdiplsSolver::new(input);
+    let solver = AdiplsSolver::new(input).with_io_dir(crate::io_dir());
 
     // Full end-to-end replay across all 2,165 calls / 27,361 modes.
     let mut total_calls = 0_usize;
