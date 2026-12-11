@@ -835,7 +835,7 @@ pub struct WeakInfoState {
 /// - The low-temperature blend with `weak_lowT_rate` (`eval_weak.f90:68-121`).
 /// - `eval_ecapture_reaction_info` when `do_ecapture`
 ///   (`rates_lib.f90:759-767`), replacing the entries the special weak rates
-///   cover ([`SpecialWeakRates::eval_reaction`]).
+///   cover ([`crate::ecapture::SpecialWeakRates::eval_reaction`]).
 ///
 /// # Errors
 /// [`RatesError::InvalidTableData`] where upstream returns `ierr /= 0`;
