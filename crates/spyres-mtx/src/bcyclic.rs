@@ -651,6 +651,9 @@ fn back_substitute_bcyclic(
 /// Options controlling optional LAPACK `DGESVX` dense-block factorization and
 /// iterative refinement inside [`bcyclic_factor_with_options`] and
 /// [`bcyclic_solve`] (`star/private/star_bcyclic.f90:71, 608-681, 835-967`).
+// Three fields mirror upstream logical controls one for one; `solve_routines`
+// selects the dense-block routines.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BcyclicDgesvxOptions {
     /// Use LAPACK `DGESVX` (`FACT = 'E'/'N'` on factor, `'F'` on solve) instead
