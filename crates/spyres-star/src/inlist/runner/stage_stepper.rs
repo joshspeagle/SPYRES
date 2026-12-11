@@ -410,7 +410,8 @@ impl<'a> StageStepper<'a> {
                 // retry and the `R_center < 0` retry (`evolve.f90:571-576`):
                 // `star_evolve_step` turns those into a normal terminate
                 // from the state the failed try left (the `Ok` arm above),
-                // except under `restore_mesh_on_retry`, an error (#1482).
+                // with the `*_old` arrays rewritten from the `prev_mesh_*`
+                // model under `restore_mesh_on_retry` (`evolve.f90:2190-2209`).
                 // `run1_star` then calls `after_evolve_loop` (`:118`). Read
                 // from the Fortran, not measured on a MESA run.
                 Err(StarError::StepFailure(info))

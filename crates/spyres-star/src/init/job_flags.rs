@@ -9,8 +9,9 @@
 //! `u_flag` on, `v_flag` off, `u_flag` off, `RTI_flag`, `RSP2_flag`,
 //! `RSP_flag`, `w_div_wc_flag`, `j_rot_flag`, `D_omega_flag`,
 //! `am_nu_rot_flag`, `rotation_flag`. Each routine returns at once when the
-//! flag already has the requested value. Upstream's terminal lines
-//! (`write(*,*) 'new_v_flag', ...`) are not reproduced.
+//! flag already has the requested value. The `write(*,*) 'new_v_flag', ...`
+//! lines before each call are reproduced; `D_omega_flag` and
+//! `am_nu_rot_flag` have none.
 //!
 //! The per-cell arrays (`v`, `u`, `omega`, ...) are SPYRES's primary state
 //! and `xh` is packed from them, so the column insertions and deletions of
@@ -48,20 +49,25 @@ pub(crate) fn do_star_job_v_u_rti_flags(
     if change_v || change_u {
         prepare_xh_for_flag_change(model);
         if change_v && job.new_v_flag {
+            write_new_flag("new_v_flag", job.new_v_flag);
             model.set_v_flag(job.new_v_flag)?;
         }
         if change_u && job.new_u_flag {
+            write_new_flag("new_u_flag", job.new_u_flag);
             model.set_u_flag(job.new_u_flag)?;
         }
         if change_v && !job.new_v_flag {
+            write_new_flag("new_v_flag", job.new_v_flag);
             model.set_v_flag(job.new_v_flag)?;
         }
         if change_u && !job.new_u_flag {
+            write_new_flag("new_u_flag", job.new_u_flag);
             model.set_u_flag(job.new_u_flag)?;
         }
     }
     // `run_star_support.f90:2087-2092`.
     if job.change_rti_flag || (job.change_initial_rti_flag && !restart) {
+        write_new_flag("new_RTI_flag", job.new_rti_flag);
         set_rti_flag(model, job.new_rti_flag);
     }
     Ok(())
@@ -77,7 +83,8 @@ pub(crate) fn do_star_job_rotation_flags(model: &mut StarModel, restart: bool) {
     if job.change_w_div_wc_flag
         || (job.change_initial_w_div_wc_flag && !restart)
     {
-        set_w_div_wc_flag(model, job.new_w_div_wc_flag);
+        write_new_flag("new_w_div_wc_flag", job.new_w_div_wc_flag);
+        star_set_w_div_wc_flag(model, job.new_w_div_wc_flag);
     }
     // `run_star_support.f90:2115-2125`.
     if job.change_d_omega_flag || (job.change_initial_d_omega_flag && !restart)
@@ -93,8 +100,23 @@ pub(crate) fn do_star_job_rotation_flags(model: &mut StarModel, restart: bool) {
     if job.change_rotation_flag
         || (job.change_initial_rotation_flag && !restart)
     {
+        write_new_flag("new_rotation_flag", job.new_rotation_flag);
         star_set_rotation_flag(model, job.new_rotation_flag);
     }
+}
+
+/// `write(*,*) name, flag` (list-directed: a leading blank, then `T` or
+/// `F` after one blank), as `do_star_job_controls_after` writes before each
+/// flag change (`star/job/run_star_support.f90:2063-2132`).
+fn write_new_flag(name: &str, flag: bool) {
+    println!(" {name} {}", if flag { 'T' } else { 'F' });
+}
+
+/// `star_set_w_div_wc_flag` (`star/public/star_lib.f90:803-811`): writes
+/// `"setting w_div_wc flag", w_div_wc_flag` and calls `set_w_div_wc_flag`.
+pub(crate) fn star_set_w_div_wc_flag(model: &mut StarModel, flag: bool) {
+    write_new_flag("setting w_div_wc flag", flag);
+    set_w_div_wc_flag(model, flag);
 }
 
 /// `xh` packed from the per-cell arrays with the current layout, and
