@@ -3,8 +3,8 @@
 //! `StepReportContext`, shock diagnostics, and entropy reporting
 //! (`star/private/report.f90`, `mix_info.f90`, `star_utils.f90`).
 
-use spyres_chem::NUM_CATEGORIES;
 use spyres_autodiff::f_max_mesa;
+use spyres_chem::NUM_CATEGORIES;
 use spyres_const::{
     AMU, AVO, KERG, LN10, L_SUN, M_SUN, ONE_THIRD, PI, R_SUN, SECYER,
 };
@@ -540,7 +540,11 @@ pub(crate) fn count_regions(q: &[f64], types: &[i32]) -> (usize, usize, usize) {
 
 /// `do_history_info::remove_region` (`star/private/history.f90:809-830`) on
 /// 0-based `types`, `min_ktop`, `min_kbot`.
-pub(crate) fn remove_region(types: &mut [i32], min_ktop: usize, min_kbot: usize) {
+pub(crate) fn remove_region(
+    types: &mut [i32],
+    min_ktop: usize,
+    min_kbot: usize,
+) {
     let nz = types.len();
     let new_type = if min_ktop > 0 {
         // merge with above
@@ -565,7 +569,10 @@ pub(crate) fn remove_region(types: &mut [i32], min_ktop: usize, min_kbot: usize)
 /// `do_history_info::region_top` (`star/private/history.f90:833-853`):
 /// the 0-based top cell of region `j_1based` (counted from the centre), or
 /// `None` for upstream's `-1`.
-pub(crate) fn region_top_0based(types: &[i32], j_1based: usize) -> Option<usize> {
+pub(crate) fn region_top_0based(
+    types: &[i32],
+    j_1based: usize,
+) -> Option<usize> {
     let nz = types.len();
     let mut cnt = 1_usize;
     let mut cur_type = types[nz - 1];
@@ -722,7 +729,8 @@ pub fn eval_history_mixing_regions(
     let mut out = Vec::with_capacity(max_regions);
     for ii in 1..=max_regions {
         // `k = region_top(mixing_type, ii)` (`:1130`, `:1111`).
-        let k1 = region_top_0based(&mx_type, ii).map_or(-1_i64, |k| k as i64 + 1);
+        let k1 =
+            region_top_0based(&mx_type, ii).map_or(-1_i64, |k| k as i64 + 1);
         // mixing type (`:1132-1137`, `:1113-1118`)
         let mtype = if k1 > 0 {
             i64::from(mx_type[(k1 - 1) as usize])
@@ -1041,12 +1049,22 @@ impl StepReportContext {
         let r_surf = model.r.first().copied().unwrap_or(0.0);
         let l_surf_erg = model.lum.first().copied().unwrap_or(0.0);
         let cgrav0 = model.cgrav.first().copied().unwrap_or(0.0);
-        let kh_timescale_yr = if r_surf > 0.0 && l_surf_erg > 0.0 {
+        // `eval_kh_timescale` returns 0 when `L <= 0`
+        // (`star/private/star_utils.f90:2890-2896`); `report.f90:233-243`
+        // divides by `secyer` and stops on a bad value.
+        let kh_timescale_yr = if l_surf_erg <= 0.0 {
+            0.0
+        } else {
             (0.75 * cgrav0 * model.mstar * model.mstar / (r_surf * l_surf_erg))
                 / SECYER
-        } else {
-            1.0e99
         };
+        if !kh_timescale_yr.is_finite() {
+            return Err(StarError::InvalidInput(format!(
+                "bad kh_timescale {kh_timescale_yr} (cgrav(1) {cgrav0}, mstar \
+                 {}, radius {r_surf}, luminosity {l_surf_erg}; report.f90:236-243)",
+                model.mstar
+            )));
+        }
         let star_mass_msun = model.mstar / M_SUN;
         let nuc_timescale_yr = if l_surf_erg > 0.0 {
             1.0e10 * star_mass_msun / (l_surf_erg / L_SUN)

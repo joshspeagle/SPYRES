@@ -1317,8 +1317,9 @@ pub(crate) fn eval_profile_scalar_with_extras(
         "log_dr_div_cs_yr" => {
             MesaCellValue::Float(safe_log10(dr / model.csound[k] / SECYER))
         }
-        // Note: upstream `p_log_cell_collapse_time` (`star/private/profile_getval.f90:799-810`)
-        // omits `safe_log10`; match verbatim.
+        // `p_cell_collapse_time` (`star/private/profile_getval.f90:785-797`);
+        // `p_log_cell_collapse_time` (`:799-810`) is the same value passed
+        // through `safe_log10`.
         "cell_collapse_time" | "log_cell_collapse_time" => {
             let mut val = 0.0;
             if model.controls.v_flag {
@@ -1330,6 +1331,9 @@ pub(crate) fn eval_profile_scalar_with_extras(
                 if vp1 > model.v[k] {
                     val = (model.r[k] - rp1) / (vp1 - model.v[k]);
                 }
+            }
+            if name == "log_cell_collapse_time" {
+                val = safe_log10(val);
             }
             MesaCellValue::Float(val)
         }

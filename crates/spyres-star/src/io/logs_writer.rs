@@ -155,10 +155,11 @@ impl StarLogsWriter {
             default_star_profile_specs()
         };
         let (history_writer, history_header_path) = if o.do_history_file {
-            let hist_name = match o.star_history_name.trim() {
-                "" => "history.data",
-                s => s,
-            };
+            // `fname = trim(log_directory)//'/'//trim(star_history_name)`
+            // (`star/private/history.f90:310`): an empty name opens the log
+            // directory itself, which fails, so the first history write
+            // returns an error (`:317-322`; `evolve.f90:2327-2333`).
+            let hist_name = o.star_history_name.trim();
             let hdr_name = o.star_history_header_name.trim();
             let hdr_path =
                 (!hdr_name.is_empty()).then(|| log_dir.join(hdr_name));
@@ -278,10 +279,8 @@ impl StarLogsWriter {
             return None;
         }
         let hw = self.history_writer.as_ref()?;
-        let hist_name = match o.star_history_name.trim() {
-            "" => "history.data",
-            s => s,
-        };
+        // No default for an empty name (`star/private/history.f90:310`).
+        let hist_name = o.star_history_name.trim();
         let target_path = self.log_dir.join(hist_name);
         let hdr_name = o.star_history_header_name.trim();
         let target_hdr =
