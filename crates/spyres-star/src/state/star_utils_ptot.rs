@@ -7,6 +7,7 @@
 
 use spyres_const::LN10;
 
+use crate::controls::StarError;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{StarAdExt, StarAdOrder1};
 
@@ -27,13 +28,16 @@ pub struct PtotTw {
 /// (`:3434`), so a signed zero comes out as upstream's. `extra_pressure`
 /// (`:3436`), set by the `other_pressure` hook, is added afterwards under
 /// `use_other_pressure`.
-#[must_use]
+///
+/// # Errors
+/// The `ierr` of `calc_Ptrb_ad_tw` (`:3419-3420`), including its
+/// `is_bad(Ptrb)` `mesa_error` stop (`:3351-3356`).
 pub fn calc_ptot_ad_tw(
     model: &StarModel,
     k: usize,
     skip_peos: bool,
     skip_mlt_pturb: bool,
-) -> PtotTw {
+) -> Result<PtotTw, StarError> {
     let species = model.species;
     // `d_Ptot_dxa = 0d0` (`star_utils.f90:3389`).
     let mut d_ptot_dxa = vec![0.0; species];
@@ -62,7 +66,7 @@ pub fn calc_ptot_ad_tw(
     // `star_utils.f90:3417-3422`: `Ptrb_ad` is already time weighted.
     let mut ptrb_ad = StarAdOrder1::ZERO;
     if c.rsp2_flag {
-        ptrb_ad = crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad(model, k, false);
+        ptrb_ad = crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad(model, k, false)?;
     }
 
     // `star_utils.f90:3424-3432`.
@@ -78,7 +82,7 @@ pub fn calc_ptot_ad_tw(
     if c.use_other_pressure {
         ptot = ptot + model.aux.extra_pressure[k];
     }
-    PtotTw { ptot, d_ptot_dxa }
+    Ok(PtotTw { ptot, d_ptot_dxa })
 }
 
 /// `time_center`, `alfa` and `beta` of `calc_Ptot_ad_tw`

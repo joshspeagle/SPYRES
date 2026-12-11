@@ -248,13 +248,15 @@ pub fn star_get_surf_pt(
 
 /// `star_solve_eos_given_PgasT` (`star/public/star_lib.f90:2114-2139`,
 /// `solve_eos_given_PgasT` in `star/private/eos_support.f90:315-358`):
-/// returns $\log_{10}\rho$ and the EOS results at it.
+/// returns $\log_{10}\rho$ and the EOS results at it. `k` is upstream's
+/// cell argument, passed through to the solve as upstream passes it.
 ///
 /// # Errors
 /// Returns [`StarError::MicrophysicsError`] when the root solve fails.
 #[allow(clippy::too_many_arguments)]
 pub fn star_solve_eos_given_pgas_t(
     model: &StarModel,
+    k: usize,
     xa: &[f64],
     log_t: f64,
     log_pgas: f64,
@@ -264,7 +266,7 @@ pub fn star_solve_eos_given_pgas_t(
 ) -> Result<(f64, EosEvalOutput), StarError> {
     let inv = crate::micro::eos_support::solve_eos_given_pgas_t(
         model,
-        0,
+        k,
         xa,
         log_t,
         log_pgas,
@@ -280,10 +282,13 @@ pub fn star_solve_eos_given_pgas_t(
 /// the $\gamma = 5/3$ ideal-gas density guess of `eos_gamma_PT_get`
 /// (`eos/public/eos_lib.f90:380-389`), then [`star_solve_eos_given_pgas_t`].
 ///
+/// `k` is upstream's cell argument, passed through as upstream passes it.
+///
 /// # Errors
 /// Returns [`StarError`] for an unknown isotope or a failed root solve.
 pub fn star_solve_eos_given_pgas_t_auto(
     model: &StarModel,
+    k: usize,
     xa: &[f64],
     log_t: f64,
     log_pgas: f64,
@@ -292,7 +297,7 @@ pub fn star_solve_eos_given_pgas_t_auto(
 ) -> Result<(f64, EosEvalOutput), StarError> {
     let inv = crate::micro::eos_support::solve_eos_given_pgas_t_auto(
         model,
-        0,
+        k,
         xa,
         log_t,
         log_pgas,

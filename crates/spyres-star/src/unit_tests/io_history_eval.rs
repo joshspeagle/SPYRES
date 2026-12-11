@@ -158,6 +158,9 @@ fn as_f64(cell: &MesaCellValue) -> f64 {
 #[test]
 fn test_newly_added_scalar_history_columns_match_oracles() {
     let mut model = sample_star_model();
+    // `do_report` stores the core values the history columns read
+    // (`star/private/report.f90:350, 376-436`).
+    crate::state::core_boundaries::store_report_core_info(&mut model);
     let cols = [
         "dlnR_dlnM",
         "total_num_solver_calls_made",

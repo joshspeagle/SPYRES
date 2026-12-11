@@ -479,3 +479,66 @@ fn test_rsp2_coupled_henyey_evolution_on_blap_conserves_energy() {
     assert!(model.v[0].is_finite() && model.v[0].abs() > 0.0);
     assert!(model.aux.rsp.et_rsp.iter().any(|&et| et > 0.0));
 }
+
+/// `set_RSP2_flag` with `RSP2_remesh_when_load` remeshes and then redoes
+/// `set_vars` (`star/private/set_flags.f90:410-418`), whose
+/// `reset_starting_vectors` and `set_basic_vars` latch give every cell
+/// `rho_start = rho` on the new mesh (`star/private/hydro_vars.f90:80,
+/// 719-723`). Without that `set_vars`, `rho_start` keeps the `-1d99` marker
+/// that `remesh_for_rsp2` leaves.
+#[test]
+fn test_rsp2_remesh_when_load_redoes_set_vars_so_rho_start_is_rho() {
+    use spyres_star::init::job_init::init_or_update_model_from_bundle;
+    use spyres_star::inlist::runner::DefaultStarExtras;
+    use spyres_star::{InlistBundle, InlistLoadOptions};
+
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_rsp2_remesh_load_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let inlist = "\
+&star_job
+   change_v_flag = .true.
+   new_v_flag = .true.
+   change_RSP2_flag = .true.
+   new_RSP2_flag = .true.
+/
+&kap
+   Zbase = 0.02d0
+/
+&controls
+   initial_mass = 1.0
+   initial_z = 0.02
+   mixing_length_alpha = 1.5
+   alt_scale_height_flag = .false.
+   RSP2_nz = 80
+   RSP2_nz_outer = 24
+   RSP2_T_anchor = 2.5d4
+   RSP2_alfap = 1.0
+   RSP2_alfad = 1.0
+   RSP2_alfam = 0.25
+   RSP2_alfat = 0.01
+   RSP2_alfar = 1.0
+   RSP2_num_outermost_cells_forced_nonturbulent = 2
+   RSP2_nz_div_IBOTOM = 6.0
+/
+";
+    std::fs::write(dir.join("inlist"), inlist).expect("write inlist");
+    let bundle = InlistBundle::from_file_with_options(
+        &dir.join("inlist"),
+        InlistLoadOptions::default(),
+    )
+    .expect("parse bundle");
+    let model =
+        init_or_update_model_from_bundle(&bundle, None, &mut DefaultStarExtras);
+    let _ = std::fs::remove_dir_all(&dir);
+    let model = model.expect("init with RSP2 remesh");
+    assert!(model.controls.rsp2_flag);
+    assert_eq!(model.nz, 80);
+    for k in 0..model.nz {
+        assert_eq!(
+            model.aux.rho_start[k].to_bits(),
+            model.rho[k].to_bits(),
+            "rho_start at cell {k}"
+        );
+    }
+}

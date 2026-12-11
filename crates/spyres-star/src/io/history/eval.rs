@@ -12,9 +12,7 @@ use spyres_eos::I_LN_PGAS;
 use super::parser::parse_star_history_columns;
 use super::specs::{HistoryColumnSpec, HistoryIsoQuery, MesaCellValue};
 use crate::controls::StarError;
-use crate::evolve::core_masses::{
-    eval_core_infall_and_rebound_cms, get_ejecta_mass, get_remnant_mass,
-};
+use crate::evolve::core_masses::{get_ejecta_mass, get_remnant_mass};
 use crate::io::history_extra::{apsidal_constant, get_int_k_r_dr};
 use crate::io::report::{
     center_avg_x_by_name, center_avg_x_slot, center_value, center_value_by,
@@ -1479,7 +1477,6 @@ fn eval_scalar_column(
         | "fe_core_v"
         | "fe_core_omega"
         | "fe_core_omega_div_omega_crit"
-        | "fe_core_k"
         | "neutron_rich_core_radius"
         | "neutron_rich_core_lgT"
         | "neutron_rich_core_lgRho"
@@ -2010,10 +2007,16 @@ fn eval_scalar_column(
                 }),
             }
         }
-        // `star/private/report.f90:378-441` and `star/private/history.f90:2130-2135` (km/s).
+        // `int_val = s% fe_core_k` (`star/private/history.f90:2242-2243`), the
+        // value `do_report` last stored (`report.f90:906, 1071-1120`).
+        "fe_core_k" => MesaCellValue::Int(
+            model.aux.step_hist.fe_core_k.map_or(0, |k| k as i64 + 1),
+        ),
+        // `star/private/history.f90:2131-2136` (km/s) reads the values
+        // `do_report` last stored (`report.f90:376-436`).
         "fe_core_infall" | "non_fe_core_infall" | "non_fe_core_rebound" => {
             let (fe_infall_cms, non_fe_infall_cms, non_fe_rebound_cms) =
-                eval_core_infall_and_rebound_cms(model, &ctx.cores);
+                model.aux.step_hist.core_infall_rebound_cms;
             MesaCellValue::Float(match name {
                 "fe_core_infall" => fe_infall_cms * 1.0e-5,
                 "non_fe_core_infall" => non_fe_infall_cms * 1.0e-5,

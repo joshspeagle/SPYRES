@@ -440,12 +440,29 @@ fn test_do_remove_center_velocity_bcs_entropy_units_and_errors() {
         .expect_err("no zone matches negative entropy cut");
     assert!(matches!(err, StarError::InvalidInput(_)));
 
-    let mut m_bad_q = base;
-    for bad_q in [-0.1, 1.1, f64::NAN] {
+    // Upstream rejects only `q < 0d0 .or. q > 1d0` and records the retry
+    // message (`star/private/remove_shells.f90:625-630`).
+    let mut m_bad_q = base.clone();
+    for bad_q in [-0.1, 1.1] {
+        m_bad_q.retry_message.clear();
         let err = do_remove_inner_fraction_q(&mut m_bad_q, bad_q, &mut extras)
             .expect_err("out-of-range q must fail");
         assert!(matches!(err, StarError::InvalidInput(_)));
+        assert_eq!(
+            m_bad_q.retry_message,
+            "error in remove center: invalid location q"
+        );
+        assert_eq!(m_bad_q.nz, nz0);
     }
+
+    // A `NaN` q passes that test, matches no cell, and reaches
+    // `do_remove_center` with `k = nz + 1`, a no-op
+    // (`star/private/remove_shells.f90:631-634, 654`).
+    let mut m_nan_q = base;
+    do_remove_inner_fraction_q(&mut m_nan_q, f64::NAN, &mut extras)
+        .expect("NaN q is a no-op upstream");
+    assert_eq!(m_nan_q.nz, nz0);
+    assert_eq!(m_nan_q.retry_message, "");
 }
 
 #[test]
@@ -507,11 +524,17 @@ fn test_do_remove_center_by_temperature_cuts_and_errors() {
         .expect_err("no zone >= too_hot must error");
     assert!(matches!(err, StarError::InvalidInput(_)));
 
-    // Non-finite temperature must error cleanly.
+    // The cut value is not checked upstream: `NaN` matches no zone
+    // (`ierr = -1`), and `-inf` matches the surface cell, whose `q = 1`
+    // reaches `do_remove_center` with `k = 1`, a no-op
+    // (`star/private/remove_shells.f90:86-92, 654`).
     let err_nan =
         do_remove_center_by_temperature(&mut m_hot, f64::NAN, &mut extras)
-            .expect_err("non-finite temperature must error");
+            .expect_err("NaN temperature matches no zone");
     assert!(matches!(err_nan, StarError::InvalidInput(_)));
+    do_remove_center_by_temperature(&mut m_hot, f64::NEG_INFINITY, &mut extras)
+        .expect("-inf temperature cuts at the surface cell, a no-op");
+    assert_eq!(m_hot.nz, nz0);
 }
 
 #[test]

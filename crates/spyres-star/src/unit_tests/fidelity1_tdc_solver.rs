@@ -39,6 +39,7 @@ fn test_eval1_work_pvsc_time_centred_with_captured_pvsc_start() {
             .val;
     let work = |model: &StarModel| {
         crate::hydro::work::eval1_work_v_flag_ad(model, k, true, false)
+            .expect("work")
             .0
             .val
     };
@@ -458,7 +459,9 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
         model.aux.rho_start[j] = spyres_math::exp(model.lnd_start[j]);
     }
     let eval = |model: &StarModel| {
-        crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(model, k, true, true).0
+        crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(model, k, true, true)
+            .expect("simple PdV")
+            .0
     };
     let dwork_dm = eval(&model);
 

@@ -859,6 +859,8 @@ fn finish_load_model_rsp_tail(model: &mut StarModel) -> Result<(), StarError> {
         // `do_report` (`star/private/read_model.f90:198`) calls
         // `set_phot_info` (`star/private/report.f90:327`).
         crate::io::report::set_phot_info(model);
+        // `get_core_info` (`star/private/report.f90:906`).
+        crate::state::core_boundaries::store_report_core_info(model);
         Ok(())
     })();
     model.aux.doing_finish_load_model = false;

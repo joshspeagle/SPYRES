@@ -238,7 +238,7 @@ fn test_non_solver_energy_perturbation_detected_accurately() {
     let rep_clean = do_struct_burn_mix(&mut clean, dt, false, true, &[])
         .expect("clean sbm");
     assert!(rep_clean.converged);
-    update_step_energy_conservation(&mut clean, dt);
+    update_step_energy_conservation(&mut clean, dt).expect("energy clean");
     let err_clean = clean.aux.step_hist.error_in_energy_conservation;
     let e_end_clean = clean.aux.step_hist.total_energy_end;
     assert!(
@@ -278,7 +278,7 @@ fn test_non_solver_energy_perturbation_detected_accurately() {
     let rep_pert =
         do_struct_burn_mix(&mut pert, dt, false, true, &[]).expect("pert sbm");
     assert!(rep_pert.converged);
-    update_step_energy_conservation(&mut pert, dt);
+    update_step_energy_conservation(&mut pert, dt).expect("energy pert");
 
     let err_pert = pert.aux.step_hist.error_in_energy_conservation;
     let e_end_pert = pert.aux.step_hist.total_energy_end;

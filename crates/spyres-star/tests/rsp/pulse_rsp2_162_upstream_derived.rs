@@ -370,7 +370,9 @@ fn test_rsp2_time_centering_scal_and_unclamped_hp() {
 
     // 4. `eval_rsp2_ptrb_cell_ad` and `L_theta` omit `max_logt_for_include_p_and_l`.
     let k_turb = nz / 2;
-    let ptrb_tw = eval_rsp2_ptrb_cell_ad(&model, k_turb, false).val;
+    let ptrb_tw = eval_rsp2_ptrb_cell_ad(&model, k_turb, false)
+        .expect("eval_rsp2_ptrb_cell_ad")
+        .val;
     // `calc_Ptrb_ad_tw`: `Ptrb = (RSP2_alfap*x_ALFAP*etrb*rho)*etrb` and
     // `Ptrb_start = RSP2_alfap*etrb_start*rho_start`
     // (`star/private/star_utils.f90:3341-3348`).

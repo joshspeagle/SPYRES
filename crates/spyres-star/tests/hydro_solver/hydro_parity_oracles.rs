@@ -1077,8 +1077,9 @@ fn verify_momentum_vflag_and_drag(cases: &HashMap<String, OracleCase>) {
     do1_momentum_eqn(&mut mv, 1, &mut sys_v);
     assert_case_out_bits(c_mv, "dvdt_drag_1", mv.aux.dvdt_drag[1]);
     assert_zone_row_oracle(c_mv, &sys_v, 1, mv.layout.i_dv_dt);
-    let ptot_mom = calc_ptot_ad_tw(&mv, 1, false);
-    let ptot_skip_mlt = calc_ptot_cell_ad(&mv, 1, false, true);
+    let ptot_mom = calc_ptot_ad_tw(&mv, 1, false).expect("calc_ptot_ad_tw");
+    let ptot_skip_mlt =
+        calc_ptot_cell_ad(&mv, 1, false, true).expect("calc_ptot_cell_ad");
     assert_eq!(ptot_mom.val.to_bits(), ptot_skip_mlt.val.to_bits());
     assert_eq!(
         ptot_mom.d1.map(f64::to_bits),
@@ -1152,7 +1153,8 @@ fn verify_riemann_uface_and_edges(cases: &HashMap<String, OracleCase>) {
         ..StarControls::default()
     };
     let (mut mu, xu) = load_full_snapshot(c_ur, ctrl_u, false, false, true);
-    let ptot = calc_ptot_cell_ad(&mu, 1, false, false);
+    let ptot =
+        calc_ptot_cell_ad(&mu, 1, false, false).expect("calc_ptot_cell_ad");
     assert_ad_oracle(&cases["riemann_ptot_neg_vc"], "ptot", ptot);
 
     let uface_res = do_uface_and_pface(&mut mu);
@@ -1301,7 +1303,8 @@ fn verify_energy_uflag_eps_grav_and_rti(cases: &HashMap<String, OracleCase>) {
     assert_result_ierr(c_u, "ierr", &res_u);
     res_u.expect("u_flag simple_PdV");
     assert_zone_row_oracle(c_u, &sys_u, 1, mu.layout.i_dlne_dt);
-    let (w_surf_u, _) = eval_surface_and_center_work(&mu);
+    let (w_surf_u, _) = eval_surface_and_center_work(&mu)
+        .expect("eval_surface_and_center_work");
     assert!(w_surf_u.is_finite());
 
     // 3. hydrostatic eps_grav_form (#623.1 -dwork_dm)
@@ -1323,7 +1326,8 @@ fn verify_energy_uflag_eps_grav_and_rti(cases: &HashMap<String, OracleCase>) {
     let res_eg = do1_energy_eqn(&meg, 1, false, &mut sys_eg);
     assert_result_ierr(c_eg, "ierr", &res_eg);
     res_eg.expect("hydro eps_grav");
-    let (dwork_dm_1, _) = eval_v_flag_dwork_dm_ad(&meg, 1, true, false);
+    let (dwork_dm_1, _) = eval_v_flag_dwork_dm_ad(&meg, 1, true, false)
+        .expect("eval_v_flag_dwork_dm_ad");
     assert_case_out_bits(c_eg, "dwork_dm_1", dwork_dm_1.val);
     assert_zone_row_oracle(c_eg, &sys_eg, 1, meg.layout.i_dlne_dt);
 

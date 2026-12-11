@@ -263,8 +263,10 @@ impl PyStarLibModel {
         k_hi: usize,
     ) -> PyResult<()> {
         // Upstream's 1-based `nzlo`, `nzhi` (`star/public/star_lib.f90:1038`).
-        let lo = i64::try_from(k_lo + 1).map_err(|e| sp(StarError::InvalidInput(e.to_string())))?;
-        let hi = i64::try_from(k_hi + 1).map_err(|e| sp(StarError::InvalidInput(e.to_string())))?;
+        let lo = i64::try_from(k_lo + 1)
+            .map_err(|e| sp(StarError::InvalidInput(e.to_string())))?;
+        let hi = i64::try_from(k_hi + 1)
+            .map_err(|e| sp(StarError::InvalidInput(e.to_string())))?;
         star_lib::change_to_xa_for_accretion(&mut self.model, lo, hi)
             .map_err(sp)
     }
@@ -318,6 +320,7 @@ impl PyStarLibModel {
         let xa = self.model.cell_xa(k).to_vec();
         star_lib::star_solve_eos_given_pgas_t(
             &self.model,
+            k + 1,
             &xa,
             log_t,
             log_pgas,
@@ -348,6 +351,7 @@ impl PyStarLibModel {
         let xa = self.model.cell_xa(k).to_vec();
         star_lib::star_solve_eos_given_pgas_t_auto(
             &self.model,
+            k + 1,
             &xa,
             log_t,
             log_pgas,

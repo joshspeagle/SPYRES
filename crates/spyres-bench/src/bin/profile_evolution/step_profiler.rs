@@ -190,7 +190,7 @@ pub(super) fn measure_step_kernels_on_probe(
     black_box((xh_backup, species_backup));
     let _ = black_box(eval_total_energy_integrals(&probe));
     let dt_econs = probe.dt.max(1.0);
-    update_step_energy_conservation(&mut probe, dt_econs);
+    update_step_energy_conservation(&mut probe, dt_econs)?;
     let _ = black_box(timestep_controller(&mut probe));
     let _ = black_box(extract_history_row(&probe)?);
     let step_bookkeeping_sec = t0.elapsed().as_secs_f64();

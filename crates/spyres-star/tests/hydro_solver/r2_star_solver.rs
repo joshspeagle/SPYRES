@@ -99,7 +99,8 @@ use spyres_star::micro::micro::{
 };
 use spyres_star::micro::net::{build_rate_factors, do_net, do_net_inner};
 use spyres_star::micro::op_mono::{
-    frac_op_mono, op_mono_beta_for_cell, prepare_op_mono,
+    frac_op_mono, fraction_of_op_mono, op_mono_beta_for_cell, prepare_kap,
+    setup_for_op_mono,
 };
 use spyres_star::micro::other_hooks::op_mono_factors;
 use spyres_star::mix::mix_info::set_mixing_info_with_skip;
@@ -1523,13 +1524,15 @@ fn r2_micro_kap_net() {
                 .expect("store_eos_for_cell");
             check_out_f64(case, "store4_gamma1", "val", m.gamma1[3]);
 
-            // kap_support: prepare_op_mono + frac_op_mono + op_mono_beta_for_cell + eval_kap_for_range
+            // kap_support: prepare_kap + setup_for_op_mono + frac_op_mono +
+            // fraction_of_op_mono + op_mono_beta_for_cell + eval_kap_for_range
             m.controls.op_mono.op_mono_method = String::from("hu");
             m.controls.op_mono.high_logt_op_mono_full_off = 3.0;
             m.controls.op_mono.high_logt_op_mono_full_on = 2.5;
             m.controls.op_mono.low_logt_op_mono_full_on = 2.0;
             m.controls.op_mono.low_logt_op_mono_full_off = 1.5;
-            let pk = prepare_op_mono(&m);
+            let pk = prepare_kap(&m);
+            assert_eq!(setup_for_op_mono(&m, true).is_err(), pk.is_err());
             check_out_int(
                 case,
                 "prep_kap_hu_off_ierr",
@@ -1558,6 +1561,9 @@ fn r2_micro_kap_net() {
                 op_mono_beta_for_cell(&m.controls.op_mono, 0, m.ln_t[0] / LN10)
                     .expect("beta0");
             check_out_f64(case, "frac_op_cell1_mombarg", "val", b0.val);
+            // `fraction_of_op_mono` reads its unset `frac` for 'mombarg' at
+            // k < 2 (kap_support.f90:128-133, #169).
+            assert!(fraction_of_op_mono(&m, 1).is_err());
             let b2 =
                 op_mono_beta_for_cell(&m.controls.op_mono, 2, m.ln_t[2] / LN10)
                     .expect("beta2");
@@ -2274,7 +2280,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             m.controls.energy_eqn_option = EnergyEqnOption::Dedt;
             do1_energy_eqn(&m, 2, false, &mut sys).expect("do1_energy_eqn");
             check_dequ(&m, 2, 0.0, "ok").expect("check_dequ");
-            let _ = eval_v_flag_dwork_dm_ad(&m, 2, false, false);
+            let _ = eval_v_flag_dwork_dm_ad(&m, 2, false, false)
+                .expect("eval_v_flag_dwork_dm_ad");
             check_out_f64(
                 case,
                 "dwork_en_k3",
@@ -2289,7 +2296,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             let mut sys_pdv = HenyeySystem::new(nz, nvar, vec![1.0; nz * nvar]);
             do1_energy_eqn(&m, 2, false, &mut sys_pdv)
                 .expect("do1_energy_eqn pdv");
-            let _ = eval_v_flag_simple_pdv_dm_ad(&m, 2, false, true);
+            let _ = eval_v_flag_simple_pdv_dm_ad(&m, 2, false, true)
+                .expect("eval_v_flag_simple_pdv_dm_ad");
             check_out_f64(
                 case,
                 "dwork_pdv_k3",
@@ -2817,7 +2825,6 @@ fn r2_star_solver_cases() {
                 use_dgesvx: true,
                 use_equilibration: true,
                 report_min_rcond: true,
-                solve_routines: true,
             },
         )
         .expect("bcyclic_factor_with_options");

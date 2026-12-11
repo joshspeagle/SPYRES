@@ -383,25 +383,20 @@ pub(crate) fn calc_ptrb_ad_tw(
 /// `hydro_energy.f90:733`). With `shift_m1` the cell-`k` result moves into
 /// the `m1` slots (`shift_m1(Ptrb)`).
 ///
-/// The `is_bad(Ptrb)` stop and an invalid `RSP_nz_div_IBOTOM` are returned
-/// as errors only through `do1_turbulent_energy_eqn` and
-/// `set_rsp2_vars`; here such a cell yields a non-finite value.
-#[must_use]
+/// # Errors
+/// The errors of [`calc_ptrb_ad_tw`]: its `is_bad(Ptrb)` `mesa_error` stop
+/// (`star/private/star_utils.f90:3351-3356`) and an invalid
+/// `RSP_nz_div_IBOTOM`.
 pub fn eval_rsp2_ptrb_cell_ad(
     model: &StarModel,
     k: usize,
     shift_m1: bool,
-) -> StarAdOrder1 {
+) -> Result<StarAdOrder1, StarError> {
     if !model.controls.rsp2_flag {
-        return StarAdOrder1::ZERO;
+        return Ok(StarAdOrder1::ZERO);
     }
-    let ptrb = calc_ptrb_ad_tw(model, k)
-        .unwrap_or_else(|_| StarAdOrder1::constant(f64::NAN));
-    if shift_m1 {
-        ptrb.shift_m1()
-    } else {
-        ptrb
-    }
+    let ptrb = calc_ptrb_ad_tw(model, k)?;
+    Ok(if shift_m1 { ptrb.shift_m1() } else { ptrb })
 }
 
 /// Evaluates `Hp_face_for_rsp2_eqn` (`star/private/hydro_rsp2.f90:226-281`)

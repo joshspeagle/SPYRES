@@ -1379,9 +1379,12 @@ pub(crate) fn eval_profile_scalar_with_extras(
                 });
             MesaCellValue::Float(safe_log10(model.opacity[k] * factor))
         }
+        // `s% kap_frac_op_mono(k)` (`profile_getval.f90:854-855`), stored by
+        // `get_kap` (`kap_support.f90:273, 315, 450`).
         "kap_frac_op_mono" => MesaCellValue::Float(
             extras
                 .kap_frac_op_mono
+                .or(Some(model.aux.kap_frac_op_mono.as_slice()))
                 .and_then(|v| v.get(k).copied())
                 .unwrap_or(0.0),
         ),

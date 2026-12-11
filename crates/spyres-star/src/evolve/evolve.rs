@@ -797,7 +797,7 @@ pub fn star_evolve_step_part2(
             // Global energy accounting (`star/private/evolve.f90:1079-1590`)
             // runs at the in-step `model_number`; velocity time-centering is
             // keyed on `model_number_old` there and in `setup_dL_dm`.
-            update_step_energy_conservation(model, dt_try);
+            update_step_energy_conservation(model, dt_try)?;
             if let Some(reason) = non_finite_energy_error_reason(model) {
                 abandon_step(
                     model,
@@ -824,6 +824,8 @@ pub fn star_evolve_step_part2(
             // `entropy` conversion (`star/private/report.f90:278`).
             crate::evolve::support::do_report_rotation_info(model);
             crate::io::report::set_phot_info(model);
+            // `get_core_info` (`star/private/report.f90:906`).
+            crate::state::core_boundaries::store_report_core_info(model);
             if let Err(e) = crate::io::report::do_report_entropy(model) {
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
@@ -1550,7 +1552,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // Global energy accounting (`evolve.f90:1079-1590`) runs at
             // the in-step `model_number`; velocity time-centering is
             // keyed on `model_number_old` there and in `setup_dL_dm`.
-            update_step_energy_conservation(model, dt_try);
+            update_step_energy_conservation(model, dt_try)?;
             if let Some(reason) = non_finite_energy_error_reason(model) {
                 abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
                 model.aux.step_hist.result_reason = ResultReason::NonzeroIerr;
@@ -1585,6 +1587,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // `entropy` conversion (`star/private/report.f90:278`).
             crate::evolve::support::do_report_rotation_info(model);
             crate::io::report::set_phot_info(model);
+            // `get_core_info` (`star/private/report.f90:906`).
+            crate::state::core_boundaries::store_report_core_info(model);
             if let Err(e) = crate::io::report::do_report_entropy(model) {
                 if !e.is_retriable() {
                     abandon_step(
@@ -2582,7 +2586,12 @@ fn do_evolve_one_step_rsp(
         model.aux.step_hist.total_energy_old = etot;
         total_radiation = 0.0;
     }
-    update_rsp_step_energy_conservation(model, model.dt, etot, total_radiation);
+    update_rsp_step_energy_conservation(
+        model,
+        model.dt,
+        etot,
+        total_radiation,
+    )?;
     apply_max_timestep_hi_t_limit(model);
     crate::state::core_boundaries::set_power_info(model)?;
     // `star/private/evolve.f90:717-723, 2366`, ending in `do_report`
@@ -2592,6 +2601,8 @@ fn do_evolve_one_step_rsp(
     crate::evolve::support::do_report_rotation_info(model);
     crate::evolve::support::do_report_age(model);
     crate::io::report::set_phot_info(model);
+    // `get_core_info` (`star/private/report.f90:906`).
+    crate::state::core_boundaries::store_report_core_info(model);
     if let Err(e) = crate::io::report::do_report_entropy(model) {
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);

@@ -29,25 +29,23 @@ use crate::state::star_ad::{
 /// [`crate::state::star_utils_ptot::calc_ptot_ad_tw`]) for cell `k`, placed
 /// in the `m1` slots when `shift_m1` (`shift_m1(PR_ad)`,
 /// `star/private/hydro_riemann.f90:355-357`).
-#[must_use]
+///
+/// # Errors
+/// As [`crate::state::star_utils_ptot::calc_ptot_ad_tw`].
 pub fn calc_ptot_cell_ad(
     model: &StarModel,
     k: usize,
     shift_m1: bool,
     skip_mlt_pturb: bool,
-) -> StarAdOrder1 {
+) -> Result<StarAdOrder1, StarError> {
     let p = crate::state::star_utils_ptot::calc_ptot_ad_tw(
         model,
         k,
         false,
         skip_mlt_pturb,
-    )
+    )?
     .ptot;
-    if shift_m1 {
-        p.shift_m1()
-    } else {
-        p
-    }
+    Ok(if shift_m1 { p.shift_m1() } else { p })
 }
 
 /// Evaluates HLLC contact velocity `u_face_ad[k]` and contact pressure
@@ -100,8 +98,8 @@ pub fn do_uface_and_pface(model: &mut StarModel) -> Result<(), StarError> {
         let r2_ad = r_ad * r_ad;
         let area_ad = r2_ad * FOUR_PI;
 
-        let p_l_ad = calc_ptot_cell_ad(model, k, false, false);
-        let p_r_ad = calc_ptot_cell_ad(model, k - 1, true, false);
+        let p_l_ad = calc_ptot_cell_ad(model, k, false, false)?;
+        let p_r_ad = calc_ptot_cell_ad(model, k - 1, true, false)?;
         let u_l_ad = StarAdOrder1::variable(model.u[k], I_V_00);
         let u_r_ad = StarAdOrder1::variable(model.u[k - 1], I_V_M1);
         let rho_l_ad = if model.rho[k] > 0.0 {

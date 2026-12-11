@@ -318,8 +318,15 @@ pub fn eval_core_infall_and_rebound_cms(
         }
         // `report.f90:436`: `maxval(velocity(s% he_core_k : s% fe_core_k))`.
         // In Fortran, an empty slice (`he_core_k > fe_core_k` or `fe_core_k == 0`)
-        // evaluates to `-huge(1d0)`.
-        if let (Some(k_he), Some(k_fe)) = (cores.he_core_k, cores.fe_core_k) {
+        // evaluates to `-huge(1d0)`. `he_core_mass > 0` implies
+        // `he_core_k >= 1` (`set_core_info` through `get_info_at_q`,
+        // `:1253-1257`), so a missing Fe core (`fe_core_k = 0`) is an empty
+        // slice.
+        if cores.fe_core_k.is_none() {
+            non_fe_rebound = -f64::MAX;
+        } else if let (Some(k_he), Some(k_fe)) =
+            (cores.he_core_k, cores.fe_core_k)
+        {
             let k_lo = k_he.min(nz - 1);
             let k_hi = k_fe.min(nz - 1);
             if k_lo <= k_hi {

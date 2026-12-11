@@ -873,13 +873,11 @@ proptest! {
     }
 }
 
-/// `star_bcyclic` dense kernels (`solve_routines`): factor and solve with
-/// `my_getf2` / `my_getrs1` of `mtx/public/mtx_solve_routines.inc`.
+/// `star_bcyclic` dense kernels: without DGESVX,
+/// `bcyclic_factor_with_options` factors and solves with `my_getf2` /
+/// `my_getrs1` of `mtx/public/mtx_solve_routines.inc` (#1616).
 fn star_routines_opts() -> spyres_mtx::bcyclic::BcyclicDgesvxOptions {
-    spyres_mtx::bcyclic::BcyclicDgesvxOptions {
-        solve_routines: true,
-        ..Default::default()
-    }
+    spyres_mtx::bcyclic::BcyclicDgesvxOptions::default()
 }
 
 #[test]
@@ -935,10 +933,22 @@ fn test_star_bcyclic_zero_pivot_in_last_column_returns_info_nvar() {
 }
 
 #[test]
-fn test_star_bcyclic_routines_match_dgetrf_path_bitwise_on_regular_system() {
-    // With no zero or subnormal pivot the two kernels perform the same
-    // operations, so a multi-level reduction (nz = 7, nvar = 3) agrees
-    // bit for bit.
+fn test_mtx_bcyclic_zero_pivot_in_last_column_returns_info_nvar() {
+    // `mtx/private/bcyclic.f90` factors with `my_getf2` of `my_lapack95.f90`,
+    // which also resets `info` per column (`my_lapack95.f90:269`): the same
+    // D = [[1, 1], [1, 1]] leaves U22 = 0, `ierr = 2` (`bcyclic.f90:146-150`).
+    let d = [1.0_f64, 1.0, 1.0, 1.0];
+    let z = [0.0_f64; 4];
+    let err = bcyclic_factor(2, 1, &z, &d, &z, false)
+        .expect_err("zero pivot in the last column");
+    assert!(matches!(err, MtxError::SingularMatrix(1)), "got {err:?}");
+}
+
+#[test]
+fn test_star_and_mtx_bcyclic_kernels_agree_bitwise_on_regular_system() {
+    // With no zero or subnormal pivot the `mtx_solve_routines.inc` and
+    // `my_lapack95.f90` kernels perform the same operations, so a
+    // multi-level reduction (nz = 7, nvar = 3) agrees bit for bit.
     let (nvar, nz) = (3usize, 7usize);
     let n = nvar * nvar * nz;
     let mut lblk = vec![0.0_f64; n];
@@ -965,7 +975,7 @@ fn test_star_bcyclic_routines_match_dgetrf_path_bitwise_on_regular_system() {
     }
     let rhs: Vec<f64> = (0..nvar * nz).map(|i| 1.0 + 0.25 * i as f64).collect();
     let old = bcyclic_factor(nvar, nz, &lblk, &dblk, &ublk, false)
-        .expect("dgetrf path");
+        .expect("my_lapack95 path");
     let new = spyres_mtx::bcyclic::bcyclic_factor_with_options(
         nvar,
         nz,

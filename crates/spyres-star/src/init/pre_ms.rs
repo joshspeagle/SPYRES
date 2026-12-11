@@ -266,14 +266,19 @@ fn get_grad_t(
     s_nz: usize,
 ) -> Result<f64, StarError> {
     let c = ctx.controls;
-    // `star/private/turb_support.f90:83-90`: `use_other_mlt_results` calls
-    // the hook at `k = 0` instead of `Get_results`; the pre-MS builder has no
-    // installed hooks yet, so this stays an explicit error (get_gradT remains
-    // in `routine_map_partial`).
+    // `star/private/turb_support.f90:88-94`: `use_other_mlt_results` calls
+    // `s% other_mlt_results` at `k = 0` instead of `Get_results`. No routine
+    // is installed while SPYRES builds the pre-MS model (hooks are installed
+    // on the loaded model, `install_star_aux_hooks`), so this is upstream's
+    // default `null_other_mlt_results` (`star/other/other_mlt_results.f90:
+    // 33-52`), which sets only `ierr = 0` and leaves `gradT_ad` unset; the
+    // `gradT = gradT_ad%val` read (`:103`) has no defined value (`#169`).
     if c.use_other_mlt_results {
         return Err(StarError::InvalidInput(String::from(
-            "get_gradT: use_other_mlt_results in the pre-MS builder is not \
-             ported (star/private/turb_support.f90:83-90)",
+            "get_gradT: use_other_mlt_results with no other_mlt_results \
+             installed: the default null_other_mlt_results leaves gradT \
+             unset (star/private/turb_support.f90:88-103, \
+             star/other/other_mlt_results.f90; #169)",
         )));
     }
     let gradl_composition_term = 0.0;

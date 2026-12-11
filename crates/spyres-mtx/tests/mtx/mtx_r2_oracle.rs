@@ -2036,7 +2036,7 @@ fn bcyclic_and_decsol_unwired_match_mesa_26_4_1_bit_for_bit() {
 fn all_mtx_r2_oracle_tsv_rows_are_consumed() {
     crate::enter_dump_dir();
     let rows = parse_rows();
-    assert_eq!(rows.len(), 545, "unexpected TSV row count");
+    assert_eq!(rows.len(), 573, "unexpected TSV row count");
     for r in &rows {
         let name = r.routine.as_str();
         let covered = is_band_dense_ops_routine(name)
