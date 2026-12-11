@@ -374,14 +374,10 @@ pub struct ControlsUnwiredState {
     pub q_for_v_drag_full_off: f64,
     /// MESA `&controls` field `q_for_v_drag_full_on` (line `860`).
     pub q_for_v_drag_full_on: f64,
-    /// MESA `&controls` field `warning_limit_for_max_residual` (line `915`).
-    pub warning_limit_for_max_residual: f64,
     /// MESA `&controls` field `trace_solver_damping` (line `899`).
     pub trace_solver_damping: bool,
     /// MESA `&controls` field `num_times_solver_reuse_mtx` (line `981`).
     pub num_times_solver_reuse_mtx: i64,
-    /// MESA `&controls` field `report_solver_progress` (line `1078`).
-    pub report_solver_progress: bool,
     /// MESA `&controls` field `solver_epsder_chem` (line `1096`).
     pub solver_epsder_chem: f64,
     /// MESA `&controls` field `solver_epsder_struct` (line `1096`).
@@ -609,10 +605,8 @@ impl Default for ControlsUnwiredState {
             v_drag: 0e0,
             q_for_v_drag_full_off: 0.95e0,
             q_for_v_drag_full_on: 0.96e0,
-            warning_limit_for_max_residual: 1e0,
             trace_solver_damping: false,
             num_times_solver_reuse_mtx: 0,
-            report_solver_progress: false,
             solver_epsder_chem: 1e-5,
             solver_epsder_struct: 1e-5,
             solver_numerical_jacobian: false,
@@ -6961,7 +6955,8 @@ fn set_controls_for_writing_part3(
     nml.tol_max_residual2 = controls.tol_max_residual2; // ctrls_io.f90:3644
     nml.tol_residual_norm3 = controls.tol_residual_norm3; // ctrls_io.f90:3645
     nml.tol_max_residual3 = controls.tol_max_residual3; // ctrls_io.f90:3646
-    nml.warning_limit_for_max_residual = unwired.warning_limit_for_max_residual; // ctrls_io.f90:3647
+    nml.warning_limit_for_max_residual =
+        controls.warning_limit_for_max_residual; // ctrls_io.f90:3647
     nml.trace_solver_damping = unwired.trace_solver_damping; // ctrls_io.f90:3648
     nml.relax_use_gold_tolerances = controls.relax_use_gold_tolerances; // ctrls_io.f90:3650
     nml.relax_tol_correction_norm = controls.relax_tol_correction_norm; // ctrls_io.f90:3651
@@ -7082,7 +7077,7 @@ fn set_controls_for_writing_part3(
     nml.logt_min_for_sum_xa_hard_limit_for_hight =
         controls.logt_min_for_sum_xa_hard_limit_for_hight; // ctrls_io.f90:3759
     nml.xa_clip_limit = controls.xa_clip_limit; // ctrls_io.f90:3761
-    nml.report_solver_progress = unwired.report_solver_progress; // ctrls_io.f90:3762
+    nml.report_solver_progress = controls.report_solver_progress; // ctrls_io.f90:3762
     nml.solver_test_partials_call_number =
         controls.solver_test_partials_call_number; // ctrls_io.f90:3763
     nml.solver_test_partials_iter_number =
@@ -22011,7 +22006,7 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.report_solver_progress = val;
-            unwired.report_solver_progress = val;
+            controls.report_solver_progress = val;
             Ok(true)
         }
         "rsp2_use_l_eqn_at_surface" => {
@@ -24299,7 +24294,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.warning_limit_for_max_residual = val;
-            unwired.warning_limit_for_max_residual = val;
+            controls.warning_limit_for_max_residual = val;
             Ok(true)
         }
         "trace_solver_damping" => {

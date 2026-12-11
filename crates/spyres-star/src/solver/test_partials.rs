@@ -16,7 +16,7 @@ use spyres_math::safe_log10;
 use crate::controls::StarError;
 use crate::hydro::eqns::HenyeySystem;
 use crate::solver::henyey::do_solver_equations;
-use crate::solver::norms::fortran_a;
+use crate::solver::norms::{fortran_a, fortran_infnan};
 use crate::solver::support::set_solver_vars;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
@@ -25,14 +25,13 @@ use crate::state::star_ad::{
 use crate::state::star_utils_ext::model_var_and_equ_names;
 
 /// Fortran `Fw.d` output as `gfortran` writes it (asterisks on overflow).
-fn fortran_f(v: f64, w: usize, d: usize) -> String {
-    let body = if v.is_nan() {
-        String::from("NaN")
-    } else if v.is_infinite() {
-        String::from(if v > 0.0 { "Infinity" } else { "-Infinity" })
-    } else {
-        format!("{v:.d$}")
-    };
+pub(crate) fn fortran_f(v: f64, w: usize, d: usize) -> String {
+    if let Some(s) = fortran_infnan(v, w) {
+        return s;
+    }
+    // `-fno-sign-zero` (`utils/makefile_header:132`): no sign on zero.
+    let v = if v == 0.0 { 0.0 } else { v };
+    let body = format!("{v:.d$}");
     if body.len() > w {
         "*".repeat(w)
     } else {
@@ -43,11 +42,10 @@ fn fortran_f(v: f64, w: usize, d: usize) -> String {
 /// Fortran `1PEw.d` output (`d.ddd...E+ee`, or `+eee` without the letter
 /// past an exponent of 99).
 fn fortran_1pe(v: f64, w: usize, d: usize) -> String {
-    let body = if v.is_nan() {
-        String::from("NaN")
-    } else if v.is_infinite() {
-        String::from(if v > 0.0 { "Infinity" } else { "-Infinity" })
-    } else {
+    if let Some(s) = fortran_infnan(v, w) {
+        return s;
+    }
+    let body = {
         let v = if v == 0.0 { 0.0 } else { v };
         let s = format!("{v:.d$e}");
         let (mant, e) = s.split_once('e').unwrap_or((s.as_str(), "0"));

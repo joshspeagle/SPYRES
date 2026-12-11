@@ -233,20 +233,6 @@ category = "dead_code"
 reason = "contained helper in do_solver with zero callers anywhere in upstream MESA 26.4.1 (star_solver.f90:1668-1692)."
 
 [[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "store_mix_type_str"
-parent = "do_solver"
-category = "debug"
-reason = "formats single-character mixing_type string for solver_progress write_msg stdout output (star_solver.f90:1695-1711)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "write_msg"
-parent = "do_solver"
-category = "debug"
-reason = "prints formatted Newton iteration diagnostics when report_solver_progress is true (star_solver.f90:1714-1788)."
-
-[[na]]
 upstream_path = "star/private/tdc_hydro.f90"
 routine = "compute_d_v_div_r_opt_time_center"
 parent = ""

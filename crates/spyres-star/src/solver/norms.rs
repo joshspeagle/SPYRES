@@ -746,13 +746,13 @@ pub fn size_b(
 
 /// Fortran `Ew.d` without a scale factor (`0.ddddE+ee`; three exponent
 /// digits without the letter past 99), as `gfortran` writes it.
-fn fortran_e(v: f64, w: usize, d: usize) -> String {
-    let body = if v.is_nan() {
-        String::from("NaN")
-    } else if v.is_infinite() {
-        String::from(if v > 0.0 { "Infinity" } else { "-Infinity" })
-    } else {
-        let sign = if v.is_sign_negative() { "-" } else { "" };
+pub(crate) fn fortran_e(v: f64, w: usize, d: usize) -> String {
+    if let Some(s) = fortran_infnan(v, w) {
+        return s;
+    }
+    let body = {
+        // `-fno-sign-zero` (`utils/makefile_header:132`): no sign on zero.
+        let sign = if v < 0.0 { "-" } else { "" };
         let (digits, f_exp) = if v == 0.0 {
             ("0".repeat(d), 0_i64)
         } else {
@@ -774,6 +774,35 @@ fn fortran_e(v: f64, w: usize, d: usize) -> String {
     } else {
         format!("{body:>w$}")
     }
+}
+
+/// A non-finite value in a numeric edit descriptor of width `w`, as the
+/// MESA SDK `gfortran` 15.2.0 writes it (measured): `NaN`; `Inf` below width
+/// 8 and `Infinity` from 8 (`-Inf` from width 4, `-Infinity` from 9);
+/// asterisks when even the short form does not fit. `None` for a finite
+/// value.
+pub(crate) fn fortran_infnan(v: f64, w: usize) -> Option<String> {
+    if v.is_finite() {
+        return None;
+    }
+    let body = if v.is_nan() {
+        "NaN"
+    } else if v > 0.0 {
+        if w >= 8 {
+            "Infinity"
+        } else {
+            "Inf"
+        }
+    } else if w >= 9 {
+        "-Infinity"
+    } else {
+        "-Inf"
+    };
+    Some(if body.len() > w {
+        "*".repeat(w)
+    } else {
+        format!("{body:>w$}")
+    })
 }
 
 /// Fortran `Aw` output: right-justified, or the leftmost `w` characters.
@@ -1077,7 +1106,30 @@ pub fn active_residual_tolerances_with_gold(
     level: u8,
     iter: usize,
 ) -> (f64, f64) {
-    let (it2, it3, rn1, mr1, rn2, mr2, rn3, mr3) = match level {
+    let (it2, it3, rn1, mr1, rn2, mr2, rn3, mr3) =
+        residual_tolerance_schedule(c, doing_relax, level);
+    if iter >= it2 {
+        if iter < it3 {
+            (rn2, mr2)
+        } else {
+            (rn3, mr3)
+        }
+    } else {
+        (rn1, mr1)
+    }
+}
+
+/// The residual tolerance schedule of `do_solver_work`
+/// (`star_solver.f90:196-236`): `(iter_for_resid_tol2, iter_for_resid_tol3,
+/// tol_residual_norm1, tol_max_residual1, tol_residual_norm2,
+/// tol_max_residual2, tol_residual_norm3, tol_max_residual3)`.
+#[must_use]
+pub fn residual_tolerance_schedule(
+    c: &crate::controls::StarControls,
+    doing_relax: bool,
+    level: u8,
+) -> (usize, usize, f64, f64, f64, f64, f64, f64) {
+    match level {
         2 => (
             c.gold2_iter_for_resid_tol2,
             c.gold2_iter_for_resid_tol3,
@@ -1150,16 +1202,6 @@ pub fn active_residual_tolerances_with_gold(
             c.tol_residual_norm3,
             c.tol_max_residual3,
         ),
-    };
-
-    if iter >= it2 {
-        if iter < it3 {
-            (rn2, mr2)
-        } else {
-            (rn3, mr3)
-        }
-    } else {
-        (rn1, mr1)
     }
 }
 

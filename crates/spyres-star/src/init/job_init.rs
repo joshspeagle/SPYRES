@@ -527,23 +527,35 @@ fn init_or_update_model_impl_inner(
     // controls applied after loading (`star/private/init.f90:1077-1118`,
     // `star/job/run_star_support.f90:1653-1699`), temporarily zeroing
     // `num_trace_history_values` so those initial relaxes do not trigger
-    // `do_get_data_for_history_columns` (`init.f90:915-916, 1121`).
+    // `do_get_data_for_history_columns` (`init.f90:915-916, 1121`), and
+    // setting `warning_limit_for_max_residual` to 1 (`init.f90:918-919,
+    // 1122`).
     if did_create_pre_ms {
         let saved_trace_vals = model.controls.output.num_trace_history_values;
         model.controls.output.num_trace_history_values = 0;
+        // `star/private/init.f90:918-919`.
+        let saved_warning_limit = model.controls.warning_limit_for_max_residual;
+        model.controls.warning_limit_for_max_residual = 1.0;
         prepare_new_model_for_relax(&mut model, extras)?;
         relax_after_create_pre_ms_model(&mut model, extras)?;
         model.controls.output.num_trace_history_values = saved_trace_vals;
+        // `star/private/init.f90:1122`.
+        model.controls.warning_limit_for_max_residual = saved_warning_limit;
     } else if (did_create_initial_model || did_use_other_build_initial)
         && model.job.initial_model_relax_num_steps > 0
     {
         let saved_trace_vals = model.controls.output.num_trace_history_values;
         model.controls.output.num_trace_history_values = 0;
+        // `star/private/init.f90:918-919`.
+        let saved_warning_limit = model.controls.warning_limit_for_max_residual;
+        model.controls.warning_limit_for_max_residual = 1.0;
         prepare_new_model_for_relax(&mut model, extras)?;
         let (num_steps, dt_next) =
             (model.job.initial_model_relax_num_steps, model.dt_next);
         do_relax_num_steps(&mut model, num_steps, dt_next, extras)?;
         model.controls.output.num_trace_history_values = saved_trace_vals;
+        // `star/private/init.f90:1122`.
+        model.controls.warning_limit_for_max_residual = saved_warning_limit;
     }
 
     // 1. Reaction network switching (`change_net` / `change_initial_net`)

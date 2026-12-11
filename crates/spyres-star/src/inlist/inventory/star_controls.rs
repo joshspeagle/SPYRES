@@ -15,9 +15,6 @@
 /// - `trace_history_value_name`: `star/private/do_one_utils.f90:471-486`
 ///   (`terminal_interval` and `num_trace_history_values` gate `do_history_info`
 ///   and `need_to_set_history_names_etc` in `CONTROLS_SUPPORTED`).
-/// - `report_solver_progress`: `star/defaults/controls.defaults:11456-11463`,
-///   `star/private/star_solver.f90:194,260-277,304-329,516,568-579,786-787,827-829,1724-1788`,
-///   and `star/private/rsp_step.f90:216,308,354-363`.
 /// - `terminal_show_age_units`, `terminal_show_timestep_units`,
 ///   `terminal_show_log_age`, `terminal_show_log_dt`:
 ///   `star/private/do_one_utils.f90:153-209,268-284`.
@@ -25,11 +22,6 @@
 ///   `star/private/adjust_mesh_split_merge.f90:158`.
 /// - `trace_split_merge_amr`:
 ///   `star/private/adjust_mesh_split_merge.f90:129-153,181-209`.
-/// - `warning_limit_for_max_residual`:
-///   `star/defaults/controls.defaults:11632-11639`,
-///   `star/private/star_solver.f90:615-617` (saved and restored around init
-///   and relaxation in `star/private/init.f90:918-919,1122` and
-///   `star/private/relax.f90:3988,4172,4230`).
 /// - `rsp_report_limit_dt`: `star/defaults/controls.defaults:3315`,
 ///   `star/private/rsp.f90:678`, and `star/private/rsp_step.f90:260` (only
 ///   gates terminal `write(*,*)` output; `mesa_error` runs unconditionally).
@@ -43,7 +35,6 @@
 ///   `write(*,*)` output).
 pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
     "extra_terminal_output_file",
-    "report_solver_progress",
     "rsp_report_limit_dt",
     "rsp_report_undercorrections",
     "rsp_trace_rsp_build_model",
@@ -57,7 +48,6 @@ pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
     "terminal_show_timestep_units",
     "trace_history_value_name",
     "trace_split_merge_amr",
-    "warning_limit_for_max_residual",
     "write_header_frequency",
 ];
 
@@ -932,6 +922,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "report_ierr",
     "report_max_infall_inside_fe_core",
     "report_min_rcond_from_dgesxv",
+    "report_solver_progress",
     "resid_norm_jump_limit",
     "restore_mesh_on_retry",
     "retry_for_v_above_clight",
@@ -1314,6 +1305,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "warn_rates_for_high_temp",
     "warn_when_large_rel_run_e_err",
     "warn_when_large_virial_thm_rel_err",
+    "warning_limit_for_max_residual",
     "weak_rate_factor",
     "when_to_stop_atol",
     "when_to_stop_rtol",

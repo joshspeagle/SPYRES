@@ -642,8 +642,6 @@ fn test_terminal_timing_controls_validation_and_copy_cleaned() {
         ("star_job", "first_model_for_timing"),
         ("star_job", "warn_run_star_extras"),
         ("controls", "extra_terminal_output_file"),
-        ("controls", "report_solver_progress"),
-        ("controls", "warning_limit_for_max_residual"),
     ] {
         assert!(
             recorded.contains(&expected),

@@ -85,10 +85,15 @@ fn test_terminal_output_keys_pass_strict_validation_and_are_recorded() {
         "write_header_frequency",
         "trace_history_value_name",
         "extra_terminal_output_file",
-        "report_solver_progress",
-        "warning_limit_for_max_residual",
     ] {
         assert!(recorded.contains(&key), "{key} not recorded: {recorded:?}");
+    }
+    // The solver reads these two (`star/private/star_solver.f90:194,
+    // 614-616`), so they are supported controls, not terminal-only keys.
+    assert!(term_bundle.controls.report_solver_progress);
+    assert_eq!(term_bundle.controls.warning_limit_for_max_residual, 1.0e99);
+    for key in ["report_solver_progress", "warning_limit_for_max_residual"] {
+        assert!(!recorded.contains(&key), "{key} is not terminal-only");
     }
     for key in ["terminal_interval", "num_trace_history_values"] {
         assert!(

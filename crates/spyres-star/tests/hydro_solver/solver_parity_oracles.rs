@@ -1339,9 +1339,11 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
     );
     let _ = solve_henyey_step(&mut m_adjeq, true, true)
         .expect_err("eval_equations error in adjust_correction");
+    // `write(err_msg,*)` is list-directed, so the message starts with a
+    // blank (`star/private/star_solver.f90:826`; MESA SDK gfortran 15.2.0).
     assert_eq!(
         m_adjeq.retry_message,
-        "adjust_correction failed in eval_equations -- give up in solver"
+        " adjust_correction failed in eval_equations -- give up in solver"
     );
 }
 

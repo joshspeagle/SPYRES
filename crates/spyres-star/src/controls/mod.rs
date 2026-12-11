@@ -512,6 +512,8 @@ pub struct StarControls {
     pub use_other_neu: bool,
     /// Enable custom `other_kap` hook (`use_other_kap`).
     pub use_other_kap: bool,
+    /// Print one line per solver iteration and the solver setup lines (`report_solver_progress`, `controls.defaults:11463`; `star/private/star_solver.f90:194, 1714-1788`).
+    pub report_solver_progress: bool,
     /// MESA `&controls` field `solver_show_correction_info`: write the largest solver correction each iteration (`star/private/solver_support.f90:535, 563-565`).
     pub solver_show_correction_info: bool,
     /// MESA `&controls` field `solver_check_everything`: trace and dump the residuals in `sizequ` (`star/private/solver_support.f90:205, 289-292`).
@@ -693,6 +695,8 @@ pub struct StarControls {
     /// Floor on the RTI contribution to `D_mix` (`RTI_D_mix_floor`,
     /// `controls.defaults:8596`).
     pub rti_d_mix_floor: f64,
+    /// Converged solves with a larger `max_residual` print a warning (`warning_limit_for_max_residual`, `controls.defaults:11639`; `star/private/star_solver.f90:614-616`).
+    pub warning_limit_for_max_residual: f64,
     /// Minimum mass (Msun) for the `RTI_D_mix_floor` (`RTI_min_m_for_D_mix_floor`, `controls.defaults:8597`).
     pub rti_min_m_for_d_mix_floor: f64,
     /// Mass (Msun) at or above which the RTI factors are fully off (`min_M_RTI_factors_full_off`, `controls.defaults:3128`).
