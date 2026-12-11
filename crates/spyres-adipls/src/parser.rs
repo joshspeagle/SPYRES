@@ -648,7 +648,10 @@ pub fn parse_adipls_pruned_in(text: &str) -> Result<AdiplsInput, AdiplsError> {
 
     let (cntrd_line, cntrd_str) =
         next_line(&lines, &mut cursor, KIND, "cntrd line")?;
-    let cntrd_raw = cntrd_str.trim().to_owned();
+    // `read(istdin,'(a)') cntrd` into `character cntrd*50`
+    // (`adipls.c.d.f:24, 1079`): the first 50 characters of the line.
+    let cntrd_raw: String = cntrd_str.chars().take(50).collect::<String>();
+    let cntrd_raw = cntrd_raw.trim_end().to_owned();
     let cntrd = CntrdSections::from_cntrd(&cntrd_raw);
     if !cntrd.has_executable_section() {
         return Err(AdiplsError::Parse {

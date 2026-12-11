@@ -111,6 +111,10 @@ fn process_solver(case_dir: &Path, input: AdiplsInput) -> Arc<AdiplsSolver> {
     )
 }
 
+/// `iounit_dev_null` of `run_adipls` (`astero/private/adipls_support.f90:367`),
+/// the unit `alloc_iounit` returns in the MESA 26.4.1 astero runs.
+const ADIPLS_STDOUT_UNIT: i32 = 29;
+
 /// Stateful ADIPLS asteroseismic solver driver matching MESA's
 /// `adipls_support` lifecycle (`init`, `store_model_for_adipls`,
 /// `do_adipls_get_one_el_info`, `get_one_el_info`).
@@ -937,6 +941,14 @@ impl AsteroAdipls {
             self.controls = controls;
             return Ok(Vec::new());
         }
+        // `close(iounit_dev_null)`, `open(unit=iounit_dev_null,
+        // file='adipls.stdout')` and `istdou = istdpr = iounit_dev_null`
+        // before every call (`adipls_support.f90:365-382`). Unit 29 is the
+        // `alloc_iounit` result of the MESA 26.4.1 astero runs, read from a
+        // trace of their `write` statements.
+        self.solver
+            .connect_stdout(ADIPLS_STDOUT_UNIT, "adipls.stdout")
+            .map_err(map_adipls_err)?;
         if store_model {
             self.store_model_with_caller_flags(
                 model,

@@ -17,6 +17,7 @@
 )]
 
 use crate::error::AdiplsError;
+use crate::print;
 
 /// `epsil` of `derive.d.f:6` (`data epsil/1.d-8/`).
 const EPSIL: f64 = 1.0e-8_f64;
@@ -74,6 +75,23 @@ pub fn derive_faithful(
     let xf = |m: usize| x[m - 1];
     let yf = |m: usize| y[m - 1];
     let n1 = nn - 1;
+    // `nx1`, the offset of the four points format 1000 prints
+    // (`derive.d.f:78, 178, 218`).
+    let mut nx1 = 0_usize;
+    // Format 1000 on `istdpr` (`derive.d.f:122-125, 148-150, 200-203`);
+    // fixed numeric formats cannot fail.
+    let degeneracy = |nj1: usize, nj2: usize, xs: &[f64]| {
+        let pr = print::istdpr();
+        if pr > 0 {
+            let mut items = vec![print::fu(nj1), print::fu(nj2)];
+            items.extend(xs.iter().map(|&v| print::fr(v)));
+            let _ = print::wfmt(
+                pr,
+                "(' **** from derive: degeneracy among x(',i5,') - x(',i5,') = ',1p4e16.8)",
+                &items,
+            );
+        }
+    };
     let mut n = 0_usize;
     let mut i = 1_usize;
     let mut j = 0_usize;
@@ -153,6 +171,7 @@ pub fn derive_faithful(
                 label = Label::L362;
             }
             Label::L361 => {
+                degeneracy(nx1 + 1, nx1 + 4, &x[nx1..nx1 + 4]);
                 dydx[i - 1] = 0.0_f64;
                 label = Label::L362;
             }
@@ -194,6 +213,11 @@ pub fn derive_faithful(
                         dydx[i - 1] = dysc * (a * e + b * d) / c;
                     } else {
                         dydx[i - 1] = dydx[i - 1 - kdy];
+                        degeneracy(
+                            n - 1,
+                            n + 1,
+                            &[xf(n - 1), xf(n), xf(n + 1)],
+                        );
                     }
                 }
                 // After the DO loop `n` is `n1 + 1` (nonzero).
@@ -203,6 +227,7 @@ pub fn derive_faithful(
                 h3 *= hnin;
                 xn = xf(nn).abs();
                 xn1 = xf(nn - 3).abs();
+                nx1 = nn - 4;
                 if second {
                     label = Label::L50;
                 } else {
@@ -236,6 +261,7 @@ pub fn derive_faithful(
                 }
             }
             Label::L51100 => {
+                degeneracy(nx1 + 1, nx1 + 4, &x[nx1..nx1 + 4]);
                 dydx[i - 1] = 0.0_f64;
                 label = Label::L53;
             }
@@ -252,6 +278,7 @@ pub fn derive_faithful(
                 h3 = xf(4) - xf(3);
                 xn = xf(1).abs();
                 xn1 = xf(4).abs();
+                nx1 = 0;
                 hna = hn.abs();
                 hna1 = hn1.abs();
                 ha3 = h3.abs();

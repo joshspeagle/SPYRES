@@ -35,8 +35,10 @@ differs in every case:
 cases that call ADIPLS, by source file and record kind, with the number of
 records that hold it and the index of the first.
 
-SPYRES therefore cannot reproduce these records, and writes nothing to unit
-`idsssm` until the project lead decides how to treat them.
+SPYRES therefore cannot reproduce word 7. By the project lead's decision it
+writes `0` there in both records, and the artifact comparison masks word 7
+(payload bytes 48 to 56) of every record of `ttt.adipls.ssm` and `fort.15`
+(`#171`, Deferred bug #1654). Words 1 to 6 are compared exactly.
 
 ## Method
 

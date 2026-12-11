@@ -286,15 +286,9 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     push_hdr_val(&mut hdr, "time_seconds", model.time_sec, stop_bad)?;
     push_hdr_str(&mut hdr, "version_number", MESA_REF_VERSION_NUMBER);
     if o.profile_header_include_sys_details {
-        push_hdr_str(&mut hdr, "compiler", "rustc");
-        push_hdr_str(&mut hdr, "build", "spyres");
-        push_hdr_str(&mut hdr, "MESA_SDK_version", "spyres-0.1");
-        push_hdr_str(
-            &mut hdr,
-            "math_backend",
-            spyres_math::numerics_mode().as_str(),
-        );
-        push_hdr_str(&mut hdr, "date", "20260401");
+        for (name, value) in crate::io::report::header_provenance() {
+            push_hdr_str(&mut hdr, name, value);
+        }
     }
     push_hdr_val(&mut hdr, "msun", M_SUN, stop_bad)?;
     push_hdr_val(&mut hdr, "rsun", R_SUN, stop_bad)?;

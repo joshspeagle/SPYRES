@@ -52,7 +52,6 @@ fn format_binary_history_file_header_with_extra(
         Str(&'a str),
         Dbl(f64),
     }
-    let numerics = spyres_math::numerics_mode().as_str();
     let mut hdr_items: Vec<(&str, Item<'_>)> = vec![
         ("version_number", Item::Str(MESA_REF_VERSION_NUMBER)),
         ("initial_don_mass", Item::Dbl(sys.initial_mass_msun[0])),
@@ -61,12 +60,10 @@ fn format_binary_history_file_header_with_extra(
             "initial_period_days",
             Item::Dbl(sys.initial_binary_period_sec / SECDAY),
         ),
-        ("compiler", Item::Str("rustc")),
-        ("build", Item::Str("spyres")),
-        ("MESA_SDK_version", Item::Str("spyres-0.1")),
-        ("math_backend", Item::Str(numerics)),
-        ("date", Item::Str("20260401")),
     ];
+    for (name, value) in spyres_star::header_provenance() {
+        hdr_items.push((name, Item::Str(value)));
+    }
     for (name, val) in extra_header_items {
         hdr_items.push((name.as_str(), Item::Dbl(*val)));
     }

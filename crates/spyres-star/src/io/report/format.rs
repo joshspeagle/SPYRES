@@ -12,6 +12,62 @@ pub const STAR_LOG_COL_WIDTH: usize = 40;
 /// and `binary_history.data` headers (`data/version_number`).
 pub const MESA_REF_VERSION_NUMBER: &str = "r26.4.1";
 
+/// The provenance items every SPYRES log header writes after
+/// `version_number`, in upstream order (`compiler`, `build`,
+/// `MESA_SDK_version`, `math_backend`, `date`; `star/private/history.f90:381-385`,
+/// `star/private/profile.f90`, `binary/private/binary_history.f90`,
+/// `astero/private/astero_def.f90:1281-1286`). Upstream fills the first three
+/// from the compiler and SDK (`get_compiler_version`,
+/// `get_mesasdk_version`, `star_private_def.f90:542-543`); SPYRES names its
+/// own build there. These items are provenance and the history comparison
+/// excludes them.
+#[must_use]
+pub fn header_provenance() -> [(&'static str, &'static str); 5] {
+    [
+        ("compiler", "rustc"),
+        ("build", "spyres"),
+        ("MESA_SDK_version", "spyres-0.1"),
+        ("math_backend", spyres_math::numerics_mode().as_str()),
+        ("date", run_date()),
+    ]
+}
+
+/// The run date `YYYYMMDD`, set once per process as upstream's
+/// `call date_and_time(date=date)` in `stardata_init`
+/// (`star/private/star_private_def.f90:544`, also
+/// `binary/private/binary_private_def.f90:250`).
+///
+/// Upstream's `date_and_time` gives the local date; this is the UTC date,
+/// which differs only within the host's UTC offset of midnight.
+#[must_use]
+pub fn run_date() -> &'static str {
+    static DATE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DATE.get_or_init(|| {
+        // A host clock before 1970 reads as 1970-01-01.
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let (y, m, d) = civil_from_days(secs / 86_400);
+        format!("{y:04}{m:02}{d:02}")
+    })
+}
+
+/// Proleptic Gregorian `(year, month, day)` of `days` since 1970-01-01
+/// (H. Hinnant's `civil_from_days`, for non-negative day counts).
+const fn civil_from_days(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
+    (y, m, d)
+}
+
+
 /// Appends an IEEE-754 `f64` formatted with Fortran `(1pes<width>.16e3, 1x)`
 /// scientific notation (`controls.defaults:275, 378`; non-finite values map to
 /// `-1e99` per `star/private/history.f90:1158` and
@@ -171,4 +227,17 @@ pub fn parse_quoted_include_arg(rest: &str) -> Option<&str> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod provenance_tests {
+    use super::civil_from_days;
+
+    #[test]
+    fn test_civil_from_days_matches_known_calendar_dates() {
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(civil_from_days(11_016), (2000, 2, 29));
+        assert_eq!(civil_from_days(20_819), (2027, 1, 1));
+        assert_eq!(civil_from_days(20_818), (2026, 12, 31));
+    }
 }
