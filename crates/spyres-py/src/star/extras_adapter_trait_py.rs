@@ -381,6 +381,34 @@ impl StarExtras for PyStarExtrasAdapter {
         self.call_vec_hook(self.has_other_torque, "other_torque", model)
     }
 
+    fn apply_other_torque(
+        &mut self,
+        m: &mut StarModel,
+    ) -> Result<(), StarError> {
+        if self.has_other_torque
+            && self.other_torque_calls_star_surface_omega_crit
+        {
+            // The extras' upstream `other_torque` calls
+            // `star_surface_omega_crit` before reading `s% v_rot_avg_surf`
+            // and `s% omega_avg_surf`; that call stores fresh averages
+            // (`star/public/star_lib.f90:2348`), which later readers in the
+            // step (`other_timestep_limit`, history) then see.
+            let _ = spyres_star::io::report::star_surface_omega_crit(m);
+        }
+        if let Some(jdot) = self.other_torque(m) {
+            if jdot.len() != m.nz {
+                return Err(StarError::InvalidInput(format!(
+                    "other_torque returned {} values for nz = {}",
+                    jdot.len(),
+                    m.nz
+                )));
+            }
+            m.aux.extra_jdot.resize(m.nz, 0.0);
+            m.aux.extra_jdot[..m.nz].copy_from_slice(&jdot);
+        }
+        Ok(())
+    }
+
     fn other_energy(&self, model: &StarModel) -> Option<Vec<f64>> {
         self.call_vec_hook(self.has_other_energy, "other_energy", model)
     }
