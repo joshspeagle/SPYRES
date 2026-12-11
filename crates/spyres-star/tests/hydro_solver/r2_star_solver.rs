@@ -1560,7 +1560,7 @@ fn r2_micro_kap_net() {
                     .expect("beta0");
             check_out_f64(case, "frac_op_cell1_mombarg", "val", b0.val);
             // `fraction_of_op_mono` reads its unset `frac` for 'mombarg' at
-            // k < 2 (kap_support.f90:128-133, #169).
+            // k < 2 (star/private/kap_support.f90:128-133, #1687).
             assert!(fraction_of_op_mono(&m, 1).is_err());
             let b2 =
                 op_mono_beta_for_cell(&m.controls.op_mono, 2, m.ln_t[2] / LN10)
