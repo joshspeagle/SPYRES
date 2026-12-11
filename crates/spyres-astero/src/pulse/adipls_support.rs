@@ -11,17 +11,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
-use spyres_adipls::adipls_ofiles::{Cofile, UnitWrite};
+use spyres_adipls::adipls_ofiles::{AdiplsIo, Cofile, UnitWrite};
 use spyres_adipls::{
     dfsig_from_delta_nu, fgong_amdl, parse_adipls_pruned_file,
     parse_redistrb_pruned_file, resolve_store_model_flags,
     sig_fac_adipls_support, sig_fac_astero_support, sig_from_nu_uhz,
-    spcout_adi as adipls_core_spcout_adi, srdist, store_amdl,
-    AdiplsCallerFlags, AdiplsControlState, AdiplsError, AdiplsInput,
-    AdiplsSolver, AmdlAa, AsteroDefPulseFlags, Csummm, DefaultSigoutHandler,
-    FgongModel, NoopTapObserver, ObsSt, RedistrbInput, SetAdiplsControlsArgs,
-    SigoutArgs, SigoutHandler, SrdistArrays, SrdistState, StoreAmdlOutput,
-    COMGRP_NNMAX, IAA_ARG, IVARMD,
+    spcout_adi as adipls_core_spcout_adi, srdist_parameter_call_records,
+    store_amdl, AdiplsCallerFlags, AdiplsControlState, AdiplsError,
+    AdiplsInput, AdiplsSolver, AmdlAa, AsteroDefPulseFlags, Csummm,
+    DefaultSigoutHandler, FgongModel, NoopTapObserver, ObsSt, RedistrbInput,
+    SetAdiplsControlsArgs, SigoutArgs, SigoutHandler, SrdistArrays,
+    SrdistState, StoreAmdlOutput, COMGRP_NNMAX, IAA_ARG, IVARMD,
 };
 use spyres_const::{RSUN, STANDARD_CGRAV};
 use spyres_star::cached_photosphere_info;
@@ -568,10 +568,13 @@ impl AsteroAdipls {
                 // `isprtp = 0` (`adipls_support.f90:512`).
                 isprtp: 0,
                 omgrtp: &mut self.comgrp_omgrtp,
-                // `istdpr` is the `adipls.stdout` unit (`:378-379`).
-                istdpr: 1,
+                // `istdpr` is the `adipls.stdout` unit (`:378-379`), set by
+                // `run_srdist` from the solver's `common/cstdio/`.
+                istdpr: ADIPLS_STDOUT_UNIT,
             };
-            srdist(state, &mut arrays).map_err(map_adipls_err)?
+            self.solver
+                .run_srdist(state, &mut arrays)
+                .map_err(map_adipls_err)?
         };
         if ierr_param < 0 {
             // `adipls_support.f90:323`, then `mesa_error` at `:294-297`.
@@ -935,6 +938,15 @@ impl AsteroAdipls {
             begin_adipls_run(&case_dir);
             self.redistrb_input =
                 Self::setup_redist(&case_dir, do_redistribute_mesh)?;
+            if let Some(cfg) = &self.redistrb_input {
+                // The parameter call `srdist(1, ...)` prints with `istdou =
+                // istdpr = 6`, the terminal (`adipls_support.f90:508-518`).
+                let records = srdist_parameter_call_records(cfg, 6, 6)
+                    .map_err(map_adipls_err)?;
+                AdiplsIo::new(case_dir.clone())
+                    .write_all(&records)
+                    .map_err(map_adipls_err)?;
+            }
             self.srdist_state = self.redistrb_input.map(SrdistState::new);
             let (solver, controls) = Self::setup_adipls(&case_dir)?;
             self.solver = solver;

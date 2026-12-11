@@ -198,6 +198,10 @@ struct AdiplsFiles {
     io: AdiplsIo,
     /// An error of `ofiles` at the parameter call, returned by every call.
     ofiles_err: Option<String>,
+    /// The records the parameter call printed, written to their units when
+    /// the first call starts. They are held until then because the I/O
+    /// directory is chosen after construction ([`AdiplsSolver::with_io_dir`]).
+    setup_records: Vec<crate::adipls_ofiles::UnitWrite>,
     istdpp: i32,
     idsgsp: i32,
     idsssp: i32,
@@ -215,12 +219,20 @@ struct AdiplsFiles {
 impl AdiplsFiles {
     fn new(input: &AdiplsInput, dir: PathBuf) -> Self {
         let mut io = AdiplsIo::new(dir);
-        // `call ofiles` in the parameter call (`adipls.c.d.f:1065`).
-        let ofiles_err =
-            io.cofile.ofiles(&input.files).err().map(|e| e.to_string());
+        // `setups_adi`, then the parameter call, which runs `ofiles`
+        // (`adipls.c.d.f:1065`) and leaves `istdpr` as the parameter input
+        // set it (`:1177`). Astero makes this call with `istdou = istdpr =
+        // 6` (`astero/private/adipls_support.f90:441-448`).
+        let ((res, istdpr), setup_records) =
+            print::with_print(ISTDPR_DEF, ISTDPR_DEF, || {
+                let r = echo::parameter_call(input, &mut io.cofile);
+                (r, print::istdpr())
+            });
+        let ofiles_err = res.err().map(|e| e.to_string());
         Self {
             io,
             ofiles_err,
+            setup_records,
             istdpp: -1,
             idsgsp: -1,
             idsssp: -1,
@@ -229,8 +241,15 @@ impl AdiplsFiles {
             idsgkp: -1,
             setlog_init: true,
             istdou: ISTDPR_DEF,
-            istdpr: ISTDPR_DEF,
+            istdpr,
         }
+    }
+
+    /// [`Self::new`] without the printed records of the parameter call.
+    fn new_quiet(input: &AdiplsInput, dir: PathBuf) -> Self {
+        let mut f = Self::new(input, dir);
+        f.setup_records.clear();
+        f
     }
 }
 
@@ -249,8 +268,9 @@ impl Clone for AdiplsSolver {
                     .clone(),
             ),
             // A clone starts from the parameter call's file state: unit
-            // connections cannot be shared.
-            files: Mutex::new(AdiplsFiles::new(
+            // connections cannot be shared. It does not print the
+            // parameter call again.
+            files: Mutex::new(AdiplsFiles::new_quiet(
                 &self.input,
                 self.files
                     .lock()
@@ -410,6 +430,50 @@ impl AdiplsSolver {
         f.istdou = unit;
         f.istdpr = unit;
         Ok(())
+    }
+
+    /// The records printed by `setups_adi` and the parameter call
+    /// (`adipls.c.d.f:471-478, 1050-1233`) that have not yet been written,
+    /// in statement order: all of them until the first call, which writes
+    /// them, and none afterwards. Unit 6 records go to standard output.
+    #[must_use]
+    pub fn pending_parameter_call_records(
+        &self,
+    ) -> Vec<crate::adipls_ofiles::UnitWrite> {
+        self.files
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .setup_records
+            .clone()
+    }
+
+    /// Write the records of the parameter call once, before the first call.
+    fn write_parameter_call_records(&self) -> Result<(), AdiplsError> {
+        let mut f = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let recs = std::mem::take(&mut f.setup_records);
+        f.io.write_all(&recs)
+    }
+
+    /// A later call of `srdist` (`adiajobs/sr/srdist.c.d.f`) on the units
+    /// and `common/cstdio/` of this instance, as astero makes it between
+    /// `connect_stdout` and the `adipls` call
+    /// (`astero/private/adipls_support.f90:304-325, 365-382`). The records
+    /// of the parameter call are written first, as upstream printed them at
+    /// set-up. With `istdpr = 29`, `srdist` reconnects unit 29 to
+    /// `ttt.redistrb.out` and closes it on return, so the next call's
+    /// output goes to `fort.29`, as with gfortran.
+    ///
+    /// # Errors
+    /// The errors of [`crate::srdist_with_units`].
+    pub fn run_srdist(
+        &self,
+        st: &mut crate::SrdistState,
+        a: &mut crate::SrdistArrays<'_>,
+    ) -> Result<i32, AdiplsError> {
+        self.write_parameter_call_records()?;
+        let mut f = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let (ou, pr) = (f.istdou, f.istdpr);
+        crate::srdist_with_units(st, a, &mut f.io.units, ou, pr)
     }
 
     /// `istdou` and `istdpr` of `common/cstdio/` for the next call.
@@ -684,6 +748,7 @@ impl AdiplsSolver {
         observer: &mut impl AdiplsTapObserver,
         sigout: &mut impl SigoutHandler,
     ) -> Result<AdiplsCallResult, AdiplsError> {
+        self.write_parameter_call_records()?;
         let (ou, pr) = self.cstdio();
         let ((out, pr_after), rest) = print::with_print(ou, pr, || {
             let out = self.run_call_hooked(

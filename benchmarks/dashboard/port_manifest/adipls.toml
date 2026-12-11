@@ -334,9 +334,9 @@ upstream_sha256 = "d6e70e29dd1fdeec7679a10d6c61411a20abcb0b19886e0edaa64c93b7d2d
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/adipls_srdist.rs", "crates/spyres-adipls/src/adipls_srdist_main.rs"]
 routine_map_partial = ["srdist"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Partial port: parser.rs::{parse_redistrb_pruned_file,parse_redistrb_pruned_in,apply_srdist_presets} parses redistrb.c.pruned.in controls and presets (srdist.c.d.f:217-348), and `adipls_srdist_main.rs::srdist` ports the redistribution (`srdist.c.d.f:370-1407`) for `i_inout = 0` (the `astero` path), with the `save`d locals in `SrdistState`; still partial: `i_inout = 1` (model file I/O through `ofiles`/`openfc`, `:399-430, 1325-1338`), which needs the ofiles unit I/O port."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Partial port: parser.rs::{parse_redistrb_pruned_file,parse_redistrb_pruned_in,apply_srdist_presets} parses redistrb.c.pruned.in controls and presets (srdist.c.d.f:217-348); `adipls_srdist_main.rs:188` (`srdist_parameter_call_records`) prints the parameter call (`:71-75, 213-232, 335-366`), byte-identical to the standard output of the MESA run of astero_adipls (`benchmarks/fortran_mesa/adipls_setup_stdout/srdist_parameter_call.txt`); and the later calls with `i_inout = 0` (the `astero` path) are `adipls_srdist_main.rs:337` (`srdist`, without units) and `:356` (`srdist_with_units`): entry, `Change istdpr` and the reconnection of `istdpr` to `ttt.redistrb.out` (`:63-87`, `adipls_srdist_main.rs:398-418`), label 6 to the final monotonicity test (`:370-1323`, `srdist_body` at `:442`, `redistribute_integrand` at `:1030`, `discontinuities` at `:1651`) with every `write` to `istdou`, `istdpr` and `istder`, `ttt.adimesh` on unit 99 (`:630-641, 815-817, 866`; `:1203, 1443`), `ttt.xsi1`/`ttt.xsi2` on unit 98 (`:979-989`; `write_xsi_file` at `:1631`), and the exit at label 95 with `close(istdpr)` (`:1372-1381`). The `save`d locals are in `SrdistState`; `AdiplsSolver::run_srdist` (`driver.rs:468`) makes the call on the solver's units for astero's `redist_amdl`. Ten later calls on the stored astero_adipls models are bit-identical to MESA's `libadipls.a` in `data`, `xn` and every row of `an`, and byte-identical in all five files (`benchmarks/fortran_mesa/srdist_redist/`, recipe `adipls_srdist_redist.toml`, test `tests/adipls/srdist_oracle.rs`); no MESA 26.4.1 test case makes these calls (astero_adipls passes do_restribute_mesh = .false.). Still partial: `i_inout = 1`, the standalone `redistrb.c.d.x` loop that rereads the parameters from `istdin` and reads and writes models through `ofiles`/`openfc` (`:199-210, 404-460, 1325-1352`), is not ported, and the parameter call with `istdpr /= 6` is an explicit error."
 [files.routine_map]
-"srdist" = "crates/spyres-adipls/src/adipls_srdist_main.rs::srdist+SrdistState::new"
+"srdist" = "crates/spyres-adipls/src/adipls_srdist_main.rs::srdist+srdist_with_units+SrdistState::new+srdist_parameter_call_records"
 "resexp" = "crates/spyres-adipls/src/adipls_srdist.rs::resexp"
 "stcvzb" = "crates/spyres-adipls/src/adipls_srdist.rs::stcvzb"
 "tstaml" = "crates/spyres-adipls/src/adipls_srdist.rs::tstaml"
@@ -362,10 +362,10 @@ upstream_lines = 2369
 upstream_sha256 = "db4b917b8781f031be8893457686a6d1e860ba8365f78bc78a9074aa3d68e032"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/driver.rs", "crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/solve.rs", "crates/spyres-adipls/src/adipls_misc.rs"]
-routine_map_partial = ["adipls", "setlog"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 2/5 routines mapped. `driver.rs::setup` and `run_call_with_hooks`/`run_call`/`run_call_with_observer` port `adipls` setup and label-10000 scan/solve execution (`adipls.c.d.f:493-2094`, where only `mdintg = 5` runs end-to-end while `mdintg = 1, 2, 4` error in `geninh`), `parser.rs::{parse_adipls_pruned_file, parse_adipls_pruned_in, CntrdSections, parse_*_section}` ports `adipls.c.d.f:499-1208` pruned input parsing, `solve.rs::setlog` records in-memory `AdiStatusLogEntry` omitting `idslog` file I/O and `iordtr`/`eps`/`epssol`/Richardson fields, and `output.rs::{ObsSt, Csummm}` mirrors the common-block summary layouts. `xtrnct > 0 || ntrnsf >= 1` runs `trnmod` (`adipls.c.d.f:1622-1627`), and the fitting point rescaled after truncation (`:1684-1696`) has MESA rows in `benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/` (`CFIT` records, driver option `cfit`). `itrsig` of magnitude 2 to 7 reads the trial frequency through `signew_full` from a stream given to `AdiplsSolver::with_trial_stream`; `testri` (`iriche == 1`), `dmpfls`, and `dump_csumma` are unported."
+routine_map_partial = ["adipls"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 3/5 routines mapped (`dmpfls` and `dump_csumma` are uncalled, in port_status_na). `setlog` (`adipls.c.d.f:2095-2205`) is complete: `solve.rs:1944` (`setlog`) records each `AdiStatusLogEntry`, and `driver.rs:468` (`write_setlog`, called at `driver.rs:1636`) writes them to `idslog` with the `init` header (format 100, `:2133, 2143-2148`) and `driver_echo.rs:750` (`setlog_entry`, formats 105-190); `adipls-status.log` of the five astero cases is byte-identical in `tests/adipls/text_outputs.rs`. The output of the parameter-reading call (`:471-478, 1050-1233`) is `driver_echo.rs:90` (`parameter_call`), run with `istdou = istdpr = 6` by `driver.rs:220` (`AdiplsFiles::new`, from `AdiplsSolver::new` at `driver.rs:340`) and written at the first call (`driver.rs:451`); its unit 6 records are byte-identical to the standard output of the MESA runs of the five astero cases (`benchmarks/fortran_mesa/adipls_setup_stdout/parameter_call.txt`, `tests/adipls/parameter_call.rs`). `adipls` stays partial: the standalone branches `i_paramset <= 0` (parameter sets read again at label 6) and `i_inout > 0` (`readml`, `:1520-1560`) are unported; no MESA 26.4.1 test case reaches them. `driver.rs::setup` and `run_call_with_hooks`/`run_call`/`run_call_with_observer` port `adipls` setup and label-10000 scan/solve execution (`adipls.c.d.f:493-2094`, where only `mdintg = 5` runs end-to-end while `mdintg = 1, 2, 4` error in `geninh`), `parser.rs::{parse_adipls_pruned_file, parse_adipls_pruned_in, CntrdSections, parse_*_section}` ports `adipls.c.d.f:499-1208` pruned input parsing, and `output.rs::{ObsSt, Csummm}` mirrors the common-block summary layouts. `xtrnct > 0 || ntrnsf >= 1` runs `trnmod` (`adipls.c.d.f:1622-1627`), and the fitting point rescaled after truncation (`:1684-1696`) has MESA rows in `benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/` (`CFIT` records, driver option `cfit`). `itrsig` of magnitude 2 to 7 reads the trial frequency through `signew_full` from a stream given to `AdiplsSolver::with_trial_stream`; `testri` (`iriche == 1`, `:2206-2325`) is `adipls_misc.rs::testri`."
 [files.routine_map]
-"adipls" = "crates/spyres-adipls/src/driver.rs::run_call_with_hooks+run_call+run_call_with_observer+setup"
+"adipls" = "crates/spyres-adipls/src/driver.rs::run_call_with_hooks+run_call+run_call_with_observer+setup+AdiplsSolver::new"
 "setlog" = "crates/spyres-adipls/src/solve.rs::setlog"
 "testri" = "crates/spyres-adipls/src/adipls_misc.rs::testri"
 
@@ -686,10 +686,9 @@ upstream_path = "adipls/adipack.c/adipls/res_adipar.c.d.f"
 module = "adipls"
 upstream_lines = 91
 upstream_sha256 = "229cf1b8079553438b64740fdc96eb7ab284c71dc17243d525958c55e6038a58"
-status = "partial"
-spyres_files = ["crates/spyres-adipls/src/controls.rs"]
-routine_map_partial = ["res_adipar"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Partial port: controls.rs::{CadrParam,CadiParam,CoutptKernelControls,AdiplsControlState}::from_input snapshots i_param==1 inputs from AdiplsInput, omitting i_param==2 global mutation and istdpr diagnostics."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-adipls/src/controls.rs", "crates/spyres-adipls/src/driver.rs", "crates/spyres-adipls/src/driver_echo.rs"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Complete: `controls.rs:49-200` (`CadrParam`, `CadiParam`, `CoutptKernelControls`, `AdiplsControlState` `from_input`) stores the i_param = 1 values (`res_adipar.c.d.f:37-62`); the i_param = 2 restore at the start of every later call (`:63-89`) is `driver.rs:886-914` in `run_call_body`, with the `irotkr` restore reaching `sigout` through `driver.rs:686-688`; the `istdpr` line (`:34-35`) is `driver_echo.rs:37` (`res_adipar`), called at `driver.rs:873` and `driver.rs:992`, and is in `fort.9`, byte-identical for the five astero cases in `tests/adipls/text_outputs.rs` (and, for the parameter call, `tests/adipls/parameter_call.rs`)."
 [files.routine_map]
 "res_adipar" = "crates/spyres-adipls/src/controls.rs::CadrParam::from_input+CadiParam::from_input+CoutptKernelControls::from_input+AdiplsControlState::from_input"
 
@@ -864,10 +863,9 @@ upstream_path = "adipls/adipack.c/adipls/sigout.c.d.f"
 module = "adipls"
 upstream_lines = 418
 upstream_sha256 = "ce3ad61ab7f7e937a6ab609f19023bf4b6b8e21081c33acc17699e2f1d02eb47"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-routine_map_partial = ["sigout"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`); `itssol == 1` calls `nrtssl` with `rhsnrm`, `irotkr > 0` calls `rotker` and `igm1kr == 1` calls `gm1ker`; the unformatted records on `idsefn` (`nfmode`, `nfmscn`, `nfmesh`), `idsgsm`, `idsrkr` and `idsgkr` are written through `SigoutState::unit_writes` (`adipls_ofiles.rs`). Partial: the `idsssm` short-summary records (`ssummm(7)` and `ssmmod(7)` are never set and `sigout` is not `save`d, so those words are undefined) and the formatted `istdou`/`istdpr` diagnostics. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`) at `postproc.rs:1674`; `itssol == 1` calls `nrtssl` with `rhsnrm`, `irotkr > 0` calls `rotker` and `igm1kr == 1` calls `gm1ker`; the unformatted records on `idsefn` (`postproc.rs:1569`, `efn_records`, with the list-directed `istdpr` lines of `:335-337, 345-346` and format 195 at `postproc.rs:1605-1655`), `idsgsm`, `idsssm` (`setssm`, `postproc.rs:1151`), `idsrkr` and `idsgkr` are written through `SigoutState::unit_writes` (`adipls_ofiles.rs`), and the formatted `istdou`/`istdpr` diagnostics (formats 110-188, e.g. format 125 at `postproc.rs:1796-1805`) through `print.rs`. Word 7 of the `idsssm` records (`ssummm(7)`, `ssmmod(7)`) is never set upstream; SPYRES writes 0 and the references are masked there (Deferred bug #1654); `ttt.adipls.prt`, `fort.9`, `adipls.stdout` and the masked ssm files are byte-identical in `tests/adipls/text_outputs.rs`. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
 [files.routine_map]
 "sigout" = "crates/spyres-adipls/src/postproc.rs::sigout"
 
@@ -980,10 +978,9 @@ upstream_path = "adipls/adipack.c/adipls/varfrq.n.d.f"
 module = "adipls"
 upstream_lines = 427
 upstream_sha256 = "51a2cc3bb8200607b322230ed470e81031488fbad2cd8be112075dda61e8011a"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-routine_map_partial = ["varfrq"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`varfrq.n.d.f:1-427`); `vintk_rows_3` is the 3-row specialization of `vintk` used inside `varfrq`."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`varfrq.n.d.f:1-427`) at `postproc.rs:384` (`varfrq`) and `postproc.rs:424` (`varfrq_with_observer`): the `ivarf` error stop (`:127-134`) at `postproc.rs:674`; the `istdpr` diagnostics, radial formats 110/115/130 and table 122 at `postproc.rs:608-645`, non-radial formats 90/95/100 and table 120 at `postproc.rs:805-831`, and format 125 rows in `postproc.rs:844` (`print_varfrq_table`). The unit 52 and 53 files are written only for `idiag > 0`, and `idiag` is set to 0 (`:61`). `postproc.rs:863` (`vintk_rows_3`) is the 3-row specialization of `vintk` used inside `varfrq`."
 [files.routine_map]
 "varfrq" = "crates/spyres-adipls/src/postproc.rs::varfrq+varfrq_with_observer+vintk_rows_3"
 
@@ -1256,10 +1253,9 @@ upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
 module = "adipls"
 upstream_lines = 506
 upstream_sha256 = "318e396494d08b299236557a8e57941a32379c21e843f1be31f94999c9fe733b"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/postproc.rs", "crates/spyres-adipls/src/adipls_ofiles.rs"]
-routine_map_partial = ["ofiles", "stfile", "addfil", "nscfil", "newfil", "openf", "openfc", "openfs", "close_file"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). `common/cofile/` is `adipls_ofiles.rs::Cofile` (zeroed as `block data blopen`), the unit connections `FortranUnits` (gfortran semantics: 4-byte record markers, rewrite from the start, implicit `fort.<unit>`, reopen checks), and `AdiplsIo` holds `cofile`, the saved `nnul` of `openf` and `trailer_par`. `ofiles` reads list-directed (`parser.rs::parse_ofiles_block`). Partial: the formatted diagnostics these routines write to `istdou`/`istdpr` (`ofiles` listing, `stfile` not-found list, `addfil`, `openf` formats 100/110 and scratch messages) are not written; `opnfil` (hard-coded `idiag = 0`) and `dmpfil` are complete. The scratch-file name uses `system_clock`, whose value is not reproducible. `gensr/ofiles.f` is the unlinked duplicate."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). `common/cofile/` is `adipls_ofiles.rs::Cofile` (zeroed as `block data blopen`), the unit connections `FortranUnits` (gfortran semantics: 4-byte record markers, rewrite from the start, implicit `fort.<unit>`, reopen checks), and `AdiplsIo` holds `cofile`, the saved `nnul` of `openf` and `trailer_par`. `ofiles` reads list-directed (`parser.rs::parse_ofiles_block`) and writes its notes and listing to `istdou` at `adipls_ofiles.rs:179` (`ofiles.c.f:56-86`; byte-identical to the standard output of the MESA astero runs in `tests/adipls/parameter_call.rs`). The other diagnostics are written through `print.rs`: `stfile` not-found list at `adipls_ofiles.rs:230` (`:114-118`), `addfil` at `:261` (`:150-160`), `openf` formats 100/110 and scratch messages at `:667` (`:346-379`). The `openfc` error (`:772`) and the `openf` stop for an unlisted unit are explicit errors; `nscfil` (`:309`), `newfil` (`:319`), `openfs` (`:813`), `close_file` (`:835`, #169 error for `nfs = -1`), `opnfil` (`:302`, hard-coded `idiag = 0`, so its `:195-198` writes are dead) and `dmpfil` (`:853`) are complete. The scratch-file name uses `system_clock`, whose value is not reproducible. `gensr/ofiles.f` is the unlinked duplicate."
 [files.routine_map]
 "ofiles" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::ofiles"
 "stfile" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::stfile"

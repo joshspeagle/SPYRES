@@ -1603,6 +1603,18 @@ fn efn_records(
         ));
     } else {
         if state.nfmesh != 0 {
+            let pr = print::istdpr();
+            if pr > 0 {
+                print::wlist(pr, &[print::fs("nfmesh ="), fi(state.nfmesh)])?;
+                print::wlist(
+                    pr,
+                    &[
+                        print::fs("write mode mesh, nw1, nn ="),
+                        print::fu(nw1),
+                        print::fu(nn),
+                    ],
+                )?;
+            }
             state.unit_writes.push(UnitWrite::unformatted(
                 unit,
                 &[UnfItem::I32(nnw_i), UnfItem::F64s(&args.x[nw1 - 1..nn])],
@@ -1619,6 +1631,26 @@ fn efn_records(
             unit,
             &[UnfItem::Bits(cs), UnfItem::F64s(&vals)],
         ));
+        let pr = print::istdpr();
+        if nfmode != 2 && pr > 0 {
+            print::wlist(
+                pr,
+                &[
+                    print::fs("write amde, nw1, nn ="),
+                    print::fu(nw1),
+                    print::fu(nn),
+                ],
+            )?;
+        }
+    }
+    // `call flush(idsefn)`, then `idsn = 4` and format 195 (`:349-351`).
+    let pr = print::istdpr();
+    if pr > 0 {
+        print::wfmt(
+            pr,
+            "(//'  mode written on disc, dsn =',i4,' for case ',i2)",
+            &[fi(4), fi(nfmode)],
+        )?;
     }
     Ok(())
 }

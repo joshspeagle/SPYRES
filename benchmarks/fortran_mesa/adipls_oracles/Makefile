@@ -29,6 +29,14 @@ $(OUT) : adipls_oracle_driver.f90 $(ADIPLS_LIB) $(EXTRA_OBJS)
 	$(FC) -O0 -ffree-line-length-none -J$(dir $(OUT)) -o $@ adipls_oracle_driver.f90 \
 	   $(EXTRA_OBJS) $(ADIPLS_LIB) $(LDWRAP) -lm $(COV_FLAGS)
 
+# srdist on stored models (srdist_oracle_driver.f90, #171). -fno-sign-zero
+# as in MESA's FCbasic2 (utils/makefile_header:132): the main program sets
+# the run-time sign-of-zero option for every list-directed and formatted
+# write the library makes.
+srdist_oracle_driver : srdist_oracle_driver.f90 $(ADIPLS_LIB)
+	$(FC) -O0 -fno-sign-zero -ffree-line-length-none -o $@ srdist_oracle_driver.f90 \
+	   $(ADIPLS_LIB) -lm
+
 .PHONY: clean
 clean:
-	-@rm -f adipls_oracle_driver a0drv.mod
+	-@rm -f adipls_oracle_driver a0drv.mod srdist_oracle_driver
