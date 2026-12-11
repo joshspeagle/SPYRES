@@ -4,17 +4,21 @@
 from __future__ import annotations
 
 import pathlib
+import struct
+import types
+from typing import cast
 
 import pytest
 
 from spyres import _stage_logs_runner
-from spyres.testing.compare import declared_artifacts
+from spyres.testing.compare import artifact_masks, declared_artifacts
 from spyres.testing.harness import (
     _case_verdict,
     _verdict_types,
     case_manifest,
     report_json,
     report_markdown,
+    report_sections,
 )
 
 pytestmark = pytest.mark.invariant
@@ -119,10 +123,15 @@ _PROFILE_LAYOUT_REF = (
 )
 
 
-def test_extras_profile_layout_with_only_provenance_diffs_is_metadata_only(
+def test_profile_layout_differing_only_in_date_and_compiler_is_identical(
     tmp_path: pathlib.Path,
 ) -> None:
-    """An extras artifact such as final_profile.data gets the profile check."""
+    """Provenance values are skipped field by field, also in extras files.
+
+    An extras artifact such as final_profile.data gets the same check as a
+    profile. With ``ignored_header_keys=()`` (``--strict-headers``) the
+    same file differs.
+    """
     ref_case = tmp_path / "ref" / "runs" / "star" / "carbon_kh"
     run_case = tmp_path / "run"
     run_text = _PROFILE_LAYOUT_REF.replace('"20261115"', '"20261210"').replace(
@@ -138,7 +147,90 @@ def test_extras_profile_layout_with_only_provenance_diffs_is_metadata_only(
 
     (fcomp,) = comp.files
     assert fcomp.kind == "extras_output"
-    assert fcomp.diff_category == "metadata_header_only"
+    assert fcomp.status == "identical"
+    assert fcomp.diff_category == "identical_with_skips"
+    assert not fcomp.byte_identical
+    assert fcomp.skipped == ("provenance:compiler", "provenance:date")
+    assert comp.ok and comp.byte_identical
+    assert comp.skipped_files == (fcomp,)
+
+    strict = declared_artifacts.compare_case_artifacts(
+        "star",
+        "carbon_kh",
+        [tmp_path / "ref"],
+        run_case,
+        ignored_header_keys=(),
+    )
+    (sfile,) = strict.files
+    assert sfile.diff_category == "metadata_header_only"
+    assert not strict.ok
+
+
+def _write_pair(
+    tmp_path: pathlib.Path, rel: str, ref: bytes, run: bytes
+) -> tuple[pathlib.Path, pathlib.Path]:
+    ref_case = tmp_path / "ref" / "runs" / "star" / "case"
+    run_case = tmp_path / "run"
+    for root, payload in ((ref_case, ref), (run_case, run)):
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+    return tmp_path / "ref", run_case
+
+
+@pytest.mark.parametrize(
+    "run_text",
+    [
+        # A header field outside the provenance set.
+        _PROFILE_LAYOUT_REF.replace(
+            "                 10", "                 11"
+        ),
+        # A provenance value of a different width changes the layout.
+        _PROFILE_LAYOUT_REF.replace('"gfortran"', '"rustc"'),
+    ],
+)
+def test_profile_differing_outside_provenance_values_is_not_identical(
+    tmp_path: pathlib.Path, run_text: str
+) -> None:
+    ref_root, run_case = _write_pair(
+        tmp_path,
+        "LOGS/profile1.data",
+        _PROFILE_LAYOUT_REF.encode(),
+        run_text.encode(),
+    )
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "differs"
+    assert not fcomp.skipped
+    assert not comp.ok
+
+
+def test_profile_differing_in_version_number_is_not_identical(
+    tmp_path: pathlib.Path,
+) -> None:
+    ref = (
+        "                  1                   2                   3\n"
+        "     version_number                date            compiler\n"
+        '          "r26.4.1"          "20261115"          "gfortran"\n'
+        "\n"
+        "                  1\n"
+        "               zone\n"
+        "                  1\n"
+    )
+    run = ref.replace('"r26.4.1"', ' "spyres"').replace(
+        '"20261115"', '"20261210"'
+    )
+    ref_root, run_case = _write_pair(
+        tmp_path, "LOGS/profile1.data", ref.encode(), run.encode()
+    )
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "differs"
+    assert fcomp.diff_category == "data_differs"
     assert not comp.ok
 
 
@@ -249,8 +341,10 @@ def test_compare_case_artifacts_exact_and_byte_diffs(
     (run_case / "photos/x010").write_bytes(b"FMPHOTO2\x00\x01")
     (run_case / "map.data").write_bytes(b"map-no\n")
 
+    # With every header value compared (--strict-headers), the profile's
+    # compiler value is a difference too.
     diff_comp = declared_artifacts.compare_case_artifacts(
-        "star", "1.3M_ms_high_Z", [ref_root], run_case
+        "star", "1.3M_ms_high_Z", [ref_root], run_case, ignored_header_keys=()
     )
     assert not diff_comp.ok
     assert not diff_comp.byte_identical
@@ -453,3 +547,156 @@ def test_staged_case_resolves_a_relative_mesa_dir_to_the_mesa_root(
     ) == "26.4.1\n"
     assert (staged.parent / "case_b").is_dir()
     assert not (mesa_root / "star" / "test_suite" / "case_a" / "LOGS").exists()
+
+
+def _ssm_bytes(records: list[list[float]]) -> bytes:
+    """gfortran unformatted records of float64 words (4-byte markers)."""
+    out = b""
+    for words in records:
+        payload = struct.pack(f"<{len(words)}d", *words)
+        marker = struct.pack("<i", len(payload))
+        out += marker + payload + marker
+    return out
+
+
+_SSM_REF = [
+    [-1.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.9e-310],  # ssmmod, word 7 a stack value
+    [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 1.2e-314],  # ssummm
+    [1.0, 1.5, 2.5, 3.5, 4.5, 5.5, 7.7e-310],
+]
+
+
+def _repo_masks() -> tuple[artifact_masks.ArtifactMask, ...]:
+    return artifact_masks.load_artifact_masks(
+        artifact_masks.default_masks_path(case_manifest.repo_root())
+    )
+
+
+def test_declared_mask_list_covers_word_7_of_adipls_ssm_records() -> None:
+    by_file = {m.file: m for m in _repo_masks()}
+    for name in ("ttt.adipls.ssm", "fort.15"):
+        mask = by_file[name]
+        assert (mask.layout, mask.record_words, mask.word) == (
+            "fortran_unformatted",
+            7,
+            7,
+        )
+        assert mask.issue == "#1654"
+
+
+@pytest.mark.parametrize("rel", ["ttt.adipls.ssm", "fort.15"])
+def test_ssm_differing_only_in_masked_word_7_is_identical(
+    tmp_path: pathlib.Path, rel: str
+) -> None:
+    run = [list(r) for r in _SSM_REF]
+    for rec in run:
+        rec[6] = 0.0  # SPYRES writes 0 in the unset word
+    ref_root, run_case = _write_pair(
+        tmp_path, rel, _ssm_bytes(_SSM_REF), _ssm_bytes(run)
+    )
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "identical"
+    assert fcomp.diff_category == "identical_with_skips"
+    assert not fcomp.byte_identical
+    assert len(fcomp.skipped) == 1 and fcomp.skipped[0].startswith("mask:")
+    assert "(3 words)" in fcomp.detail
+    assert comp.ok
+
+    # Without the declared masks the same file differs.
+    bare = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case
+    )
+    assert not bare.ok
+
+
+def test_ssm_differing_one_word_before_the_mask_is_not_identical(
+    tmp_path: pathlib.Path,
+) -> None:
+    run = [list(r) for r in _SSM_REF]
+    run[1][6] = 0.0
+    run[1][5] = 5.000000000000001  # word 6 is compared
+    ref_root, run_case = _write_pair(
+        tmp_path, "ttt.adipls.ssm", _ssm_bytes(_SSM_REF), _ssm_bytes(run)
+    )
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "differs"
+    assert not fcomp.skipped
+    assert not comp.ok
+
+
+def test_ssm_with_a_different_record_structure_is_not_identical(
+    tmp_path: pathlib.Path,
+) -> None:
+    ref_root, run_case = _write_pair(
+        tmp_path,
+        "ttt.adipls.ssm",
+        _ssm_bytes(_SSM_REF),
+        _ssm_bytes(_SSM_REF[:2]),
+    )
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    assert comp.files[0].status == "differs"
+
+
+@pytest.mark.parametrize(
+    ("entry", "match"),
+    [
+        (
+            'id = "a"\nfile = "x"\nlayout = "fortran_unformatted"\n'
+            'record_words = 7\nword = 8\nreason = "r"\nissue = "#1"\n',
+            "outside",
+        ),
+        (
+            'id = "a"\nfile = "x"\nlayout = "text"\n'
+            'record_words = 7\nword = 7\nreason = "r"\nissue = "#1"\n',
+            "layout",
+        ),
+        (
+            'id = "a"\nfile = "x"\nlayout = "fortran_unformatted"\n'
+            'record_words = 7\nword = 7\nreason = "r"\nissue = "TBD"\n',
+            "issue",
+        ),
+        (
+            'id = "a"\nfile = "x"\nlayout = "fortran_unformatted"\n'
+            'record_words = 7\nword = 7\nissue = "#1"\n',
+            "missing key",
+        ),
+    ],
+)
+def test_mask_list_rejects_malformed_entries(
+    tmp_path: pathlib.Path, entry: str, match: str
+) -> None:
+    path = tmp_path / "artifact_masks.toml"
+    path.write_text("[[masks]]\n" + entry, encoding="utf-8")
+    with pytest.raises(ValueError, match=match):
+        artifact_masks.load_artifact_masks(path)
+
+
+def test_case_table_lists_files_matched_with_declared_skips(
+    tmp_path: pathlib.Path,
+) -> None:
+    run = [list(r) for r in _SSM_REF]
+    for rec in run:
+        rec[6] = 0.0
+    ref_root, run_case = _write_pair(
+        tmp_path, "ttt.adipls.ssm", _ssm_bytes(_SSM_REF), _ssm_bytes(run)
+    )
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    record = cast(
+        "_verdict_types.CaseHarnessRecord",
+        types.SimpleNamespace(artifacts_comparison=comp),
+    )
+    text = "\n".join(
+        report_sections._render_declared_artifacts_section([record])
+    )
+    assert "identical only with declared skips" in text
+    assert "mask:adipls_ssm_word7" in text

@@ -7,9 +7,16 @@ restart photos ``photos*/*``, RSP maps ``map.data``, asteroseismic outputs,
 and extras outputs) byte for byte against the MESA ``26.4.1`` reference.
 
 Any byte difference or missing run file on a declared reference artifact is a
-strict failure. Discrepancies are also categorized for diagnosis (such as
-``metadata_header_only``, ``format_mismatch``, or ``data_differs``) without
-relaxing the strict byte-equality check.
+failure, with two declared exceptions, each reported per file. The values
+of the provenance header fields (``DEFAULT_IGNORED_HEADER_KEYS``, the set the
+history comparison ignores) are skipped field by field: every other header
+token and the layout of the line are still compared byte for byte, and
+``ignored_header_keys=()`` (``--strict-headers``) compares them too. Words
+declared in ``artifact_masks.toml`` (:mod:`artifact_masks`) are skipped. A
+file that matches only with these skips counts as identical, with category
+``identical_with_skips``. Remaining discrepancies are categorized for
+diagnosis (such as ``metadata_header_only``, ``format_mismatch``, or
+``data_differs``).
 """
 
 from __future__ import annotations
@@ -18,9 +25,11 @@ import collections
 import dataclasses
 import hashlib
 import pathlib
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any, Literal
 
+from spyres.testing.compare import artifact_masks as _masks
 from spyres.testing.compare.history.types import DEFAULT_IGNORED_HEADER_KEYS
 from spyres.testing.compare.mod import diff as _mod_diff
 from spyres.testing.compare.mod import parser as _mod_parser
@@ -78,6 +87,8 @@ _EXCLUDED_TOP_DIRS: frozenset[str] = frozenset(
 # provenance changes every comparator at once.
 _VOLATILE_PROFILE_HEADER_KEYS: frozenset[str] = DEFAULT_IGNORED_HEADER_KEYS
 _PHOTO_MAGIC_PREFIXES: tuple[bytes, ...] = (b"FMPHOTO2", b"FMBINPH")
+# A header value: a quoted string (which may hold blanks) or a bare token.
+_HEADER_TOKEN_RE = re.compile(r'"[^"]*"|\'[^\']*\'|\S+')
 
 
 def classify_artifact_kind(relpath: str) -> ArtifactKind | None:
@@ -268,6 +279,79 @@ def _is_profile_metadata_only(ref_text: str, run_text: str) -> bool:
     return True
 
 
+def _header_fields(line: str) -> list[str] | None:
+    """Split a header value line into fields, each with its leading blanks.
+
+    Concatenating the fields gives the line back, so comparing fields
+    compares the layout too. ``None`` when the line has trailing text after
+    its last token that is not blank.
+    """
+    fields: list[str] = []
+    pos = 0
+    for match in _HEADER_TOKEN_RE.finditer(line):
+        fields.append(line[pos : match.end()])
+        pos = match.end()
+    if line[pos:].strip():
+        return None
+    if fields:
+        fields[-1] += line[pos:]
+    return fields
+
+
+def provenance_skips(
+    ref_bytes: bytes,
+    run_bytes: bytes,
+    ignored_keys: Collection[str],
+) -> tuple[str, ...] | None:
+    """Return the header fields whose values alone make two files differ.
+
+    A line that differs must be a header value line: the line before it is
+    identical in both files and names its fields. Within it, a field named
+    in ``ignored_keys`` may hold a different value of the same width
+    (MESA's fixed-width layout); every other field, and every other line,
+    must match byte for byte.
+
+    Returns:
+        The skipped field names, sorted, or ``None`` when the files differ
+        anywhere else (or are not text).
+    """
+    if not ignored_keys:
+        return None
+    try:
+        ref_lines = ref_bytes.decode("utf-8", errors="strict").split("\n")
+        run_lines = run_bytes.decode("utf-8", errors="strict").split("\n")
+    except UnicodeDecodeError:
+        return None
+    if len(ref_lines) != len(run_lines):
+        return None
+    skipped: set[str] = set()
+    for idx, (ref_line, run_line) in enumerate(
+        zip(ref_lines, run_lines, strict=True)
+    ):
+        if ref_line == run_line:
+            continue
+        if idx == 0 or ref_lines[idx - 1] != run_lines[idx - 1]:
+            return None
+        names = ref_lines[idx - 1].split()
+        ref_fields = _header_fields(ref_line)
+        run_fields = _header_fields(run_line)
+        if (
+            ref_fields is None
+            or run_fields is None
+            or not len(names) == len(ref_fields) == len(run_fields)
+        ):
+            return None
+        for name, ref_f, run_f in zip(
+            names, ref_fields, run_fields, strict=True
+        ):
+            if ref_f == run_f:
+                continue
+            if name not in ignored_keys or len(ref_f) != len(run_f):
+                return None
+            skipped.add(name)
+    return tuple(sorted(skipped)) if skipped else None
+
+
 def _categorize_file_diff(
     kind: ArtifactKind,
     ref_bytes: bytes,
@@ -334,6 +418,7 @@ class FileArtifactComparison:
     first_diff_byte: int | None = None
     first_diff_line: int | None = None
     detail: str = ""
+    skipped: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize this file comparison entry into JSON types."""
@@ -350,12 +435,18 @@ class FileArtifactComparison:
             "first_diff_byte": self.first_diff_byte,
             "first_diff_line": self.first_diff_line,
             "detail": self.detail,
+            "skipped": list(self.skipped),
         }
 
 
 @dataclasses.dataclass(frozen=True)
 class CaseArtifactsComparison:
-    """Aggregated non-history byte comparisons for one test-suite case."""
+    """Aggregated non-history byte comparisons for one test-suite case.
+
+    ``byte_identical`` is ``True`` when every declared artifact matched,
+    counting files identical only with the declared skips; those files are
+    listed by :attr:`skipped_files` and in the case table.
+    """
 
     suite: str
     case: str
@@ -376,8 +467,17 @@ class CaseArtifactsComparison:
     error: str = ""
 
     @property
+    def skipped_files(self) -> tuple[FileArtifactComparison, ...]:
+        """Files that matched only with provenance fields or masks skipped."""
+        return tuple(f for f in self.files if f.skipped)
+
+    @property
     def ok(self) -> bool:
-        """Return True iff every declared artifact matched byte for byte."""
+        """Return True iff every declared artifact matched.
+
+        A file matches when it is byte-identical or identical with the
+        declared skips (provenance header values, ``artifact_masks.toml``).
+        """
         return (
             self.differing_files == 0
             and self.missing_run_files == 0
@@ -387,7 +487,7 @@ class CaseArtifactsComparison:
     def first_failure_summary(self) -> str:
         """Return a concise one-line description of the first mismatch."""
         for fcomp in self.files:
-            if not fcomp.byte_identical:
+            if fcomp.status != "identical":
                 loc = (
                     f" @ byte {fcomp.first_diff_byte}"
                     if fcomp.first_diff_byte is not None
@@ -423,11 +523,44 @@ class CaseArtifactsComparison:
         }
 
 
+def _match_with_skips(
+    rel: str,
+    kind: ArtifactKind,
+    ref_raw: bytes,
+    run_raw: bytes,
+    ignored_header_keys: Collection[str],
+    masks: Sequence[_masks.ArtifactMask],
+) -> tuple[tuple[str, ...], str]:
+    """Return the declared skips under which two differing files match.
+
+    Returns:
+        ``(skips, detail)``: each skip is ``provenance:<field>`` or
+        ``mask:<id>``, and ``detail`` also gives the number of masked
+        words that differed. Empty skips mean the files differ even with
+        every declared skip.
+    """
+    hidden = _masks.equal_under_masks(rel, ref_raw, run_raw, masks)
+    if hidden:
+        return (
+            tuple(f"mask:{mid}" for mid in hidden),
+            "skipped "
+            + ", ".join(f"mask:{mid} ({n} words)" for mid, n in hidden.items()),
+        )
+    if kind in ("photo", "mod"):
+        return (), ""
+    fields = provenance_skips(ref_raw, run_raw, ignored_header_keys)
+    skips = tuple(f"provenance:{name}" for name in fields or ())
+    return skips, ("skipped " + ", ".join(skips)) if skips else ""
+
+
 def compare_case_artifacts(
     suite: str,
     case: str,
     ref_roots: Sequence[pathlib.Path],
     run_case_dir: pathlib.Path,
+    *,
+    ignored_header_keys: Collection[str] = _VOLATILE_PROFILE_HEADER_KEYS,
+    masks: Sequence[_masks.ArtifactMask] = (),
 ) -> CaseArtifactsComparison:
     """Compare all non-history artifacts of ``suite/case`` byte for byte.
 
@@ -435,6 +568,19 @@ def compare_case_artifacts(
     ``ref_roots`` are recorded in ``unreferenced_run_files`` rather than
     ``extra_run_files`` so incomplete reference bundles remain clearly
     separated from true extra-file mismatches.
+
+    Args:
+        suite: Test-suite name.
+        case: Case name.
+        ref_roots: Directories searched for the MESA reference artifacts.
+        run_case_dir: The SPYRES run's case output directory.
+        ignored_header_keys: Header fields whose values are skipped (the
+            history comparison's provenance set); ``()`` compares every
+            header value (``--strict-headers``).
+        masks: Declared word masks (``artifact_masks.toml``).
+
+    Returns:
+        The per-file and per-case comparison.
     """
     ref_map = discover_reference_artifacts(suite, case, ref_roots)
     run_map = discover_run_artifacts(run_case_dir)
@@ -495,8 +641,31 @@ def compare_case_artifacts(
             )
             continue
 
-        diff_cat, detail = _categorize_file_diff(kind, ref_raw, run_raw)
         off, line_no = _first_diff_location(ref_raw, run_raw)
+        skips, skip_detail = _match_with_skips(
+            rel, kind, ref_raw, run_raw, ignored_header_keys, masks
+        )
+        if skips:
+            kind_counts[kind]["identical"] += 1
+            files.append(
+                FileArtifactComparison(
+                    relpath=rel,
+                    kind=kind,
+                    status="identical",
+                    diff_category="identical_with_skips",
+                    byte_identical=False,
+                    ref_bytes=len(ref_raw),
+                    run_bytes=len(run_raw),
+                    ref_sha256=ref_sha,
+                    run_sha256=run_sha,
+                    first_diff_byte=off,
+                    first_diff_line=line_no,
+                    detail=skip_detail,
+                    skipped=skips,
+                )
+            )
+            continue
+        diff_cat, detail = _categorize_file_diff(kind, ref_raw, run_raw)
         kind_counts[kind]["differs"] += 1
         files.append(
             FileArtifactComparison(
@@ -554,7 +723,7 @@ def compare_case_artifacts(
     err = ""
     if status == "differs":
         for f in files:
-            if not f.byte_identical:
+            if f.status != "identical":
                 err = f"{f.relpath}: {f.diff_category}"
                 if f.detail:
                     err += f" ({f.detail})"
@@ -625,6 +794,7 @@ def comparison_from_dict(raw: Mapping[str, Any]) -> CaseArtifactsComparison:
                         else None
                     ),
                     detail=str(item.get("detail", "")),
+                    skipped=tuple(str(s) for s in item.get("skipped", ())),
                 )
             )
         return tuple(out)
@@ -685,7 +855,7 @@ def aggregate_artifact_counts(
             )
             if f.status != "extra_run_file":
                 kind_has_ref.add(f.kind)
-            if not f.byte_identical:
+            if f.status != "identical":
                 kind_differs.add(f.kind)
                 kind_cats[f.kind][f.diff_category] += 1
         for k, counts in comp.counts_by_kind.items():
@@ -732,6 +902,9 @@ def aggregate_artifact_counts(
         "cases_no_reference": cases_noref,
         "files_total_ref": sum(c.total_ref_files for c in comparisons),
         "files_identical": sum(c.identical_files for c in comparisons),
+        "files_identical_with_skips": sum(
+            len(c.skipped_files) for c in comparisons
+        ),
         "files_differing": sum(c.differing_files for c in comparisons),
         "files_missing_run": sum(c.missing_run_files for c in comparisons),
         "files_extra_run": sum(c.extra_run_files for c in comparisons),

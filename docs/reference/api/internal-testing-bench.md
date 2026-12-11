@@ -169,9 +169,11 @@ The full-history bit-identity comparator compares parsed IEEE-754 `float64` valu
 
 ::: spyres.testing.compare.artifact_compare
 
-`spyres.testing.compare.declared_artifacts` preserves and compares declared non-history case outputs (`.mod`, profiles, photos, RSP `map.data`, `astero` outputs, and extras files) byte-for-byte against MESA `26.4.1` references under opt-in `--compare-artifacts` (`#1024`).
+`spyres.testing.compare.declared_artifacts` preserves and compares declared non-history case outputs (`.mod`, profiles, photos, RSP `map.data`, `astero` outputs, and extras files) byte-for-byte against MESA `26.4.1` references under opt-in `--compare-artifacts` (`#1024`). Two declared skips apply, and the case table lists every file that matched only with them. The values of the provenance header fields (`date`, `compiler`, `build`, `MESA_SDK_version`, `math_backend`, the set the history comparison ignores) are skipped field by field, with every other header token and the line layout still compared; `--strict-headers` compares them too. Words that MESA itself does not write reproducibly are skipped where `benchmarks/history_harness/artifact_masks.toml` declares them, each with its reason and issue.
 
 ::: spyres.testing.compare.declared_artifacts
+
+::: spyres.testing.compare.artifact_masks
 
 ---
 
