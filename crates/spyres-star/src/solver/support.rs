@@ -803,46 +803,94 @@ pub fn set_vars_for_solver(
 /// in `star/private/struct_burn_mix.f90:679-721`).
 ///
 /// Upstream stops at the first negative cell volume (`:699-703`) but keeps
-/// scanning after a temperature or density bound (`:705-716`); either way the
-/// result is `converged = .false.`, which is all the caller reads
-/// (`:593-595`), so returning at the first failure is equivalent. The
-/// `write` lines are gated on `report`, an unset logical of
-/// `do_solver_converge` (`star/private/struct_burn_mix.f90:374`) that the
-/// reference build was measured to read as false: none print (#1695).
+/// scanning after a temperature or density bound (`:705-716`), writing a line
+/// for each failing cell. The lines are gated on `report`, an unset logical
+/// of `do_solver_converge` (`star/private/struct_burn_mix.f90:374`) that the
+/// stored MESA 26.4.1 terminal logs show reading as true (#1695), so they
+/// print here.
 ///
 /// # Errors
 /// Returns a diagnostic string when `R_center > r[nz-1]`, `ln_r[k] <= ln_r[k+1]`,
 /// $\log_{10} T \notin [1, 12]$, or $\log_{10} \rho \notin [-30, 12]$.
 pub fn check_after_converge(model: &StarModel) -> Result<(), String> {
+    use crate::solver::progress::list_text_int;
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
     let nz = model.nz;
     if nz == 0 {
         return Ok(());
     }
-    if model.r_center > 0.0
-        && model.r_center > spyres_math::exp(model.ln_r[nz - 1])
-    {
-        return Err(format!("volume < 0 in cell {}", nz - 1));
+    if model.r_center > 0.0 {
+        let r_nz = spyres_math::exp(model.ln_r[nz - 1]);
+        if model.r_center > r_nz {
+            // Format `2` (`:690-692`).
+            println!(
+                "{}{:>12}{}{}{}{}{}{}",
+                a55("volume < 0 in cell nz"),
+                nz,
+                d26_16(model.r_center - r_nz),
+                d26_16(model.r_center),
+                d26_16(r_nz),
+                d26_16(model.dm[nz - 1]),
+                d26_16(model.rho[nz - 1]),
+                d26_16(model.dq[nz - 1]),
+            );
+            return Err(format!("volume < 0 in cell {}", nz - 1));
+        }
     }
+    let mut first_bad: Option<String> = None;
     for k in 0..nz.saturating_sub(1) {
+        let k1 = k + 1;
         if model.ln_r[k] <= model.ln_r[k + 1] {
-            return Err(format!(
-                "after hydro, negative cell volume in cell {k}"
-            ));
+            // Format `2` (`:699-701`), then `exit`.
+            println!(
+                "{}{:>12}{}{}{}{}{}{}",
+                a55("after hydro, negative cell volume in cell k"),
+                k1,
+                d26_16(model.ln_r[k] - model.ln_r[k + 1]),
+                d26_16(model.ln_r[k]),
+                d26_16(model.ln_r[k + 1]),
+                d26_16(model.ln_r_start[k] - model.ln_r_start[k + 1]),
+                d26_16(model.ln_r_start[k]),
+                d26_16(model.ln_r_start[k + 1]),
+            );
+            return Err(first_bad.unwrap_or_else(|| {
+                format!("after hydro, negative cell volume in cell {k}")
+            }));
         }
-        if model.ln_t[k] > 12.0 * LN10 {
-            return Err(format!("after hydro, logT > 12 in cell {k}"));
-        }
-        if model.ln_t[k] < LN10 {
-            return Err(format!("after hydro, logT < 1 in cell {k}"));
-        }
-        if model.lnd[k] > 12.0 * LN10 {
-            return Err(format!("after hydro, logRho > 12 in cell {k}"));
-        }
-        if model.lnd[k] < -30.0 * LN10 {
-            return Err(format!("after hydro, logRho < -30 in cell {k}"));
+        let bad = if model.ln_t[k] > LN10 * 12.0 {
+            println!(
+                "{}{:>12}{}",
+                a55("after hydro, logT > 12 in cell k"),
+                k1,
+                d26_16(model.ln_t[k])
+            );
+            Some(format!("after hydro, logT > 12 in cell {k}"))
+        } else if model.ln_t[k] < LN10 {
+            println!(
+                "{}",
+                list_text_int("after hydro, logT < 1 in cell k", k1 as i64)
+            );
+            Some(format!("after hydro, logT < 1 in cell {k}"))
+        } else if model.lnd[k] > LN10 * 12.0 {
+            println!(
+                "{}",
+                list_text_int("after hydro, logRho > 12 in cell k", k1 as i64)
+            );
+            Some(format!("after hydro, logRho > 12 in cell {k}"))
+        } else if model.lnd[k] < -LN10 * 30.0 {
+            println!(
+                "{}",
+                list_text_int("after hydro, logRho < -30 in cell k", k1 as i64)
+            );
+            Some(format!("after hydro, logRho < -30 in cell {k}"))
+        } else {
+            None
+        };
+        if first_bad.is_none() {
+            first_bad = bad;
         }
     }
-    Ok(())
+    first_bad.map_or(Ok(()), Err)
 }
 
 /// `RTI_check_after_converge` (`star/private/struct_burn_mix.f90:619-676`),

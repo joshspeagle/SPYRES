@@ -25,6 +25,17 @@ const fn need_to_setvars_default() -> bool {
     true
 }
 
+/// A nonzero upstream `ierr` left by the solver (`HydroAuxState::solver_ierr`).
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize,
+)]
+pub enum SolverIerr {
+    /// The code upstream would hold.
+    Known(i32),
+    /// A nonzero code that SPYRES does not carry.
+    Unknown,
+}
+
 /// Auxiliary hydrodynamic, thermodynamic, and heating state vectors for
 /// `spyres-star` (`star_data_step_work.inc`).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -69,6 +80,14 @@ pub struct HydroAuxState {
     /// high-temperature rate warning off for that span (`:789-796`).
     #[serde(default)]
     pub doing_solver_iterations: bool,
+    /// The upstream `ierr` the solver's evaluation or exit left
+    /// (`eval_equations`, `star/private/solver_support.f90:89-163`, and the
+    /// `ierr` `hydro_solver_step` returns, `star/private/struct_burn_mix.f90:571`):
+    /// `None` for `ierr = 0`, `Some(SolverIerr::Known(code))` for a known nonzero code,
+    /// `Some(SolverIerr::Unknown)` for a nonzero code SPYRES does not carry. Reset at each
+    /// evaluation and at each solve.
+    #[serde(default)]
+    pub solver_ierr: Option<SolverIerr>,
     /// Set by the solver partials self-test before it perturbs the
     /// variables, so `set_vars_for_solver` skips `edit_lnR`
     /// (`doing_check_partials`, `star/private/star_solver.f90:654`,
@@ -817,6 +836,7 @@ impl HydroAuxState {
             st_start: crate::rotation::mix_info::StStartInfo::default(),
             doing_struct_burn_mix: false,
             doing_solver_iterations: false,
+            solver_ierr: None,
             doing_check_partials: false,
             solver_iter: 0,
             num_solver_setvars: 0,

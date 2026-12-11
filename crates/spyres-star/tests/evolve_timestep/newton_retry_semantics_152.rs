@@ -247,7 +247,7 @@ fn test_solver_itermin_and_adjust_correction_backtracking_converge() {
     m.lnd[3] += 0.02;
     m.pack_xh();
 
-    let rep = solve_henyey_step(&mut m, true, true).expect("henyey converges");
+    let rep = solve_henyey_step(&mut m, true).expect("henyey converges");
     assert!(rep.converged);
     assert!(
         rep.iterations >= 4,
@@ -1101,7 +1101,7 @@ fn test_zero_max_tries_runs_one_iteration_before_failing() {
     m.lnd[3] += 0.2;
     m.pack_xh();
 
-    match solve_henyey_step(&mut m, true, true) {
+    match solve_henyey_step(&mut m, true) {
         Err(StarError::StepFailure(info)) => {
             assert_eq!(info.iterations, 1, "{info}");
             assert!(info.detail.contains("did not converge"), "{info}");
