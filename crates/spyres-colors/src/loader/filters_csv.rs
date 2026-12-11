@@ -27,7 +27,7 @@ use super::LoadedFilter;
 /// Every record after record 1 is counted as a data row (`:181-192`). The
 /// file is then rewound and records are skipped up to and including the
 /// first whose first character is not `#`, the column header (`:194-204`),
-/// and the pairs are read list-directed from there ([`read_pairs`]).
+/// and the pairs are read list-directed from there (`read_pairs`).
 ///
 /// # Errors
 /// [`ColorsError::IoError`] if the file cannot be read (`mesa_error`,
