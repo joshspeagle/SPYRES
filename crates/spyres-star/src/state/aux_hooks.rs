@@ -47,6 +47,12 @@ pub struct StepHistoryScalars {
     /// stored by [`crate::io::report::set_phot_info`] (`star_utils.f90:1110`).
     #[serde(default)]
     pub l_phot: f64,
+    /// 0-based outermost cell of the iron core (`s% fe_core_k - 1`; `None`
+    /// for upstream's `0`), stored by `do_report` through `get_core_info`
+    /// (`star/private/report.f90:906, 1071-1120`) and read by
+    /// `do_remove_fe_core` (`star/private/remove_shells.f90:586-587`).
+    #[serde(default)]
+    pub fe_core_k: Option<usize>,
     /// Previous step photospheric luminosity $L_{\mathrm{phot,old}} / L_\odot$ (`L_phot_old`),
     /// copied by `new_generation` (`evolve_support.f90:101`) or initialized on
     /// `doing_first_model_of_run` (`struct_burn_mix.f90:121-127`).
@@ -320,6 +326,7 @@ impl Default for StepHistoryScalars {
             teff_old: 0.0,
             l_surf_old: -1.0,
             l_phot: 0.0,
+            fe_core_k: None,
             l_phot_old: 0.0,
             mstar_dot_old: 0.0,
             power_h_burn: -1.0,

@@ -1026,6 +1026,8 @@ pub fn set_start_of_step_info(
         // `call set_phot_info(s)` (`report.f90:327`) sets `s% Teff`, which
         // `set_mdot` reads next (`evolve.f90:427`).
         crate::io::report::set_phot_info(model);
+        // `get_core_info` (`star/private/report.f90:906`).
+        crate::state::core_boundaries::store_report_core_info(model);
         crate::io::report::do_report_entropy(model)?;
     }
     // `evolve.f90:1784, 1787`.

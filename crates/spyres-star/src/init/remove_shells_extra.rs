@@ -30,7 +30,6 @@ use crate::mesh::remove_center::{
     do_remove_center, do_remove_inner_fraction_q,
 };
 use crate::mesh::remove_surface_cut::remove_surface_at_cell_k;
-use crate::state::core_boundaries::compute_core_masses;
 use crate::state::model::StarModel;
 
 /// 0-based slot of `iso_name` in the current net, `s% net_iso(i<iso>)` with
@@ -426,13 +425,17 @@ pub fn do_remove_center_by_infall_kms(
 /// `star/private/remove_shells.f90:507-545`).
 ///
 /// As upstream, `r < R_center` and `r >= r(1)` set `retry_message` but do
-/// not return (`:521-530`); the search then brackets no shell and upstream
-/// reads its unset local `q_r` (`:533-543`), which becomes an explicit error
-/// here (`#169`).
+/// not return (`:521-530`). The search then brackets no shell and `q_r` keeps
+/// the value `-finit-real=snan` gave it at entry: the reference object
+/// stores `0x7FF4000000000000` into the `q_r` slot and passes that slot to
+/// `do_remove_inner_fraction_q` (`remove_shells.o`, `#1491`). With a NaN `q`
+/// no cell satisfies `q(k) <= q` (`:631-633`), so `do_remove_center` gets
+/// `k = nz + 1` and returns (`:654`), and `get_star_ptr` (`:620`, `:649`)
+/// has already overwritten the checks' `ierr = -1` with `0`. The call
+/// therefore succeeds and removes nothing, leaving only `retry_message` set.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `nz == 0`, arrays are short, or no
-/// shell brackets `r` (`#169`).
+/// Returns [`StarError::InvalidInput`] if `nz == 0` or arrays are short.
 pub fn do_remove_center_by_radius_cm(
     model: &mut StarModel,
     r: f64,
@@ -459,28 +462,22 @@ pub fn do_remove_center_by_radius_cm(
     if rp1 == r {
         return Ok(());
     }
+    // `-finit-real=snan` initialisation of the local `q_r` (`#1491`); upstream
+    // reaches the call below with it unset when neither range check returns
+    // (`#1669`).
+    let mut q_r = f64::from_bits(0x7FF4_0000_0000_0000);
     let mut qp1 = 0.0;
-    let mut q_r: Option<f64> = None;
     for k in (0..model.nz).rev() {
         let r00 = model.r[k];
         if r00 > r && r >= rp1 {
-            q_r = Some(
-                qp1 + model.dq[k] * (r * r * r - rp1 * rp1 * rp1)
-                    / (r00 * r00 * r00 - rp1 * rp1 * rp1),
-            );
+            q_r = qp1
+                + model.dq[k] * (r * r * r - rp1 * rp1 * rp1)
+                    / (r00 * r00 * r00 - rp1 * rp1 * rp1);
             break;
         }
         rp1 = r00;
         qp1 = model.q[k];
     }
-    let Some(q_r) = q_r else {
-        return Err(StarError::InvalidInput(format!(
-            "do_remove_center_by_radius_cm: no shell brackets r={r}, so \
-             upstream reads its unset q_r \
-             (star/private/remove_shells.f90:533-543, #169): {}",
-            model.retry_message
-        )));
-    };
     do_remove_inner_fraction_q(model, q_r, extras)
 }
 
@@ -556,7 +553,8 @@ pub fn do_remove_fe_core_at_k(
     do_remove_inner_fraction_q(model, model.q[k], extras)
 }
 
-/// Excises the iron core determined by `compute_core_masses(model).fe_core_k`
+/// Excises the iron core at the stored `s% fe_core_k`, which `do_report`
+/// last set (`get_core_info`, `star/private/report.f90:906, 1071-1120`)
 /// (`do_remove_fe_core`, `star/private/remove_shells.f90:577-588`).
 ///
 /// # Errors
@@ -565,7 +563,7 @@ pub fn do_remove_fe_core(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    let fe_core_k = compute_core_masses(model).fe_core_k;
+    let fe_core_k = model.aux.step_hist.fe_core_k;
     do_remove_fe_core_at_k(model, fe_core_k, extras)
 }
 
@@ -1036,11 +1034,12 @@ mod tests {
         assert!(m5.nz < nz0);
 
         // `r >= r(1)` sets `retry_message` without returning; no shell then
-        // brackets `r`, where upstream reads its unset `q_r` (`#169`).
+        // brackets `r`, `q_r` keeps its sNaN initial value, and the call
+        // succeeds without removing anything (`#1491`).
         let mut m5b = base.clone();
         let r_out = 2.0 * m5b.r[0];
-        assert!(do_remove_center_by_radius_cm(&mut m5b, r_out, &mut extras)
-            .is_err());
+        do_remove_center_by_radius_cm(&mut m5b, r_out, &mut extras)
+            .expect("unbracketed r removes nothing");
         assert_eq!(
             m5b.retry_message,
             "error in remove center by radius: r >= R_surface"

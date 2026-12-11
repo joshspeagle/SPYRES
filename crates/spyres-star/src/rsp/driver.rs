@@ -449,6 +449,8 @@ pub fn rsp_setup_model(
         // `star/private/init.f90:1046`) calls `set_phot_info`
         // (`star/private/report.f90:327`).
         crate::io::report::set_phot_info(model);
+        // `get_core_info` (`star/private/report.f90:906`).
+        crate::state::core_boundaries::store_report_core_info(model);
         Ok(())
     })();
     model.aux.doing_finish_load_model = false;

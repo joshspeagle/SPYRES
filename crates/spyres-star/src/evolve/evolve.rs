@@ -819,6 +819,8 @@ pub fn star_evolve_step_part2(
             // `entropy` conversion (`star/private/report.f90:278`).
             crate::evolve::support::do_report_rotation_info(model);
             crate::io::report::set_phot_info(model);
+            // `get_core_info` (`star/private/report.f90:906`).
+            crate::state::core_boundaries::store_report_core_info(model);
             if let Err(e) = crate::io::report::do_report_entropy(model) {
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
@@ -1556,6 +1558,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // `entropy` conversion (`star/private/report.f90:278`).
             crate::evolve::support::do_report_rotation_info(model);
             crate::io::report::set_phot_info(model);
+            // `get_core_info` (`star/private/report.f90:906`).
+            crate::state::core_boundaries::store_report_core_info(model);
             if let Err(e) = crate::io::report::do_report_entropy(model) {
                 if !e.is_retriable() {
                     abandon_step(
@@ -2534,6 +2538,8 @@ fn do_evolve_one_step_rsp(
     crate::evolve::support::do_report_rotation_info(model);
     crate::evolve::support::do_report_age(model);
     crate::io::report::set_phot_info(model);
+    // `get_core_info` (`star/private/report.f90:906`).
+    crate::state::core_boundaries::store_report_core_info(model);
     if let Err(e) = crate::io::report::do_report_entropy(model) {
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);

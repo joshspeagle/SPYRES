@@ -409,6 +409,15 @@ pub fn get_info_at_q(model: &StarModel, bdy_q: f64) -> CoreBoundaryInfo {
     }
 }
 
+/// Stores the core values that later readers take from `star_info` rather
+/// than recomputing: `do_report` calls `get_core_info`
+/// (`star/private/report.f90:906`), which sets `s% fe_core_k`
+/// (`:1071-1120`) for `do_remove_fe_core` (`remove_shells.f90:586-587`).
+/// Called at every `do_report` site, after `set_phot_info`.
+pub fn store_report_core_info(model: &mut StarModel) {
+    model.aux.step_hist.fe_core_k = compute_core_masses(model).fe_core_k;
+}
+
 /// Evaluates sub-cell interpolated core boundary masses ($M_\odot$), zone
 /// indices, and boundary properties (`get_core_info` in
 /// `star/private/report.f90:1029-1386`).

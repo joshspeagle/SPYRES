@@ -99,6 +99,8 @@ fn finish_load_model_brunt_and_report(
     }
     crate::evolve::support::do_report_age(model);
     crate::io::report::set_phot_info(model);
+    // `get_core_info` (`star/private/report.f90:906`).
+    crate::state::core_boundaries::store_report_core_info(model);
     crate::io::report::do_report_entropy(model)
 }
 
@@ -252,6 +254,8 @@ pub(crate) fn prepare_new_model_for_relax(
     // converts `s% entropy` to `k_B/baryon` (`star/private/report.f90:278`).
     crate::evolve::support::do_report_age(model);
     crate::io::report::set_phot_info(model);
+    // `get_core_info` (`star/private/report.f90:906`).
+    crate::state::core_boundaries::store_report_core_info(model);
     crate::io::report::do_report_entropy(model)?;
     model.save_start_values()?;
     model.save_old_values();
