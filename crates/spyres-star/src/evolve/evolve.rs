@@ -395,6 +395,11 @@ fn star_evolve_step_part1_inner(
     do_step_part1_try_resets(model);
     // `star/private/evolve.f90:355-370`.
     set_first_model_of_run_info(model, first_try);
+    if first_try {
+        // `s% have_new_generation = .false.` before `prepare_for_new_step`
+        // (`star/private/evolve.f90:377`).
+        model.aux.mixing.have_new_generation = false;
+    }
 
     let dt_prev = model.dt;
     let mut dt_try = if first_try {
@@ -568,7 +573,8 @@ fn star_evolve_step_part1_inner(
         // report flags (`need_to_update_history_now`, `need_to_save_profiles_now`)
         // were already initialized at the top of `first_try`.
         model.step_retry_cnt = 0;
-        // `star/private/evolve.f90:385`.
+        // `star/private/evolve.f90:384-385`.
+        model.aux.mixing.have_new_generation = true;
         model.aux.mixing.have_new_cz_bdy_info = false;
         // After `prepare_for_new_step` on the first try
         // (`star/private/evolve.f90:386-396`).
@@ -1332,6 +1338,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
     model.aux.step_hist.need_to_save_profiles_now = false;
     let retry_fac = model.controls.ts_stop.timestep_factor_for_retries;
     do_step_part1_entry_checks(model)?;
+    // `s% have_new_generation = .false.` before `prepare_for_new_step`
+    // (`star/private/evolve.f90:377`).
+    model.aux.mixing.have_new_generation = false;
     if model.controls.rsp_flag {
         return do_evolve_one_step_rsp(model, extras, clear_first_model);
     }
@@ -1503,8 +1512,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
     // `set_step_switches_for_new_step` (`star/private/evolve.f90:386-396`).
     model.aux.step_hist.need_to_update_history_now =
         model.doing_first_model_of_run;
-    // `s% have_new_cz_bdy_info = .false.` once per step, after
-    // `prepare_for_new_step` (`star/private/evolve.f90:385`).
+    // `s% have_new_generation = .true.` and `s% have_new_cz_bdy_info =
+    // .false.` once per step, after `prepare_for_new_step`
+    // (`star/private/evolve.f90:384-385`).
+    model.aux.mixing.have_new_generation = true;
     model.aux.mixing.have_new_cz_bdy_info = false;
     set_step_switches_for_new_step(model);
 
@@ -2776,6 +2787,9 @@ fn do_evolve_one_step_rsp(
     }
     model.dt = dt_try;
     model.step_retry_cnt = 0;
+    // `star/private/evolve.f90:384-385`.
+    model.aux.mixing.have_new_generation = true;
+    model.aux.mixing.have_new_cz_bdy_info = false;
 
     set_step_switches_for_new_step(model);
     model.time_old_sec = model.time_sec;

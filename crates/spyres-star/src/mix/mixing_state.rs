@@ -136,11 +136,14 @@ pub struct MixingAuxState {
     /// Whether `set_cz_bdy_mass` has been updated since the last mixing update
     /// (`have_new_cz_bdy_info` in `star/private/mix_info.f90:472`).
     pub have_new_cz_bdy_info: bool,
-    /// Whether the model holds a new generation after remeshing; when `false`,
+    /// Whether the model holds a new generation; when `false`,
     /// `set_hydro_vars` passes `skip_set_cz_bdy_mass = true` to
-    /// `set_mixing_info` (`star/private/evolve.f90:377, 384`, `star/private/hydro_vars.f90:81`).
-    /// Skipped in `FMPHOTO2` `v27` checkpoints because it is a transient
-    /// in-flight remesh guard that is always `true` at checkpoint boundaries.
+    /// `set_mixing_info` (`star/private/hydro_vars.f90:81`). `.false.` from
+    /// `set_starting_star_data` (`star/private/init.f90:757`) until the first
+    /// step's `prepare_for_new_step` is done, and `.false.` during each
+    /// first try's `prepare_for_new_step` (`star/private/evolve.f90:377,
+    /// 384`). Skipped in `FMPHOTO2` `v27` checkpoints, which are written
+    /// between steps, where it is `true`.
     #[serde(skip, default = "default_have_new_generation")]
     pub have_new_generation: bool,
     /// Implicit superadiabaticity reduction factor (`superad_reduction_factor`
@@ -217,7 +220,10 @@ impl MixingAuxState {
             okay_to_set_mixing_info: true,
             have_mixing_info: false,
             have_new_cz_bdy_info: false,
-            have_new_generation: true,
+            // `set_starting_star_data` (`star/private/init.f90:757`);
+            // `do_step_part1` sets it `.true.` after `prepare_for_new_step`
+            // (`star/private/evolve.f90:377, 384`).
+            have_new_generation: false,
             superad_reduction_factor: vec![1.0; nz],
             gradt_excess_alpha: 0.0,
             gradt_excess_alpha_old: 0.0,
