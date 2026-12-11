@@ -436,8 +436,6 @@ pub struct ControlsUnwiredState {
     pub max_q_for_qhse_timescale: f64,
     /// MESA `&controls` field `min_q_for_QHSE_timescale` (line `892`).
     pub min_q_for_qhse_timescale: f64,
-    /// MESA `&controls` field `report_dt_hard_limit_retries` (line `1348`).
-    pub report_dt_hard_limit_retries: bool,
     /// MESA `&controls` field `report_min_dr_div_cs` (line `1349`).
     pub report_min_dr_div_cs: bool,
     /// MESA `&controls` field `report_solver_dt_info` (line `1348`).
@@ -628,7 +626,6 @@ impl Default for ControlsUnwiredState {
             rsp2_report_adjust_w: false,
             max_q_for_qhse_timescale: 1e0,
             min_q_for_qhse_timescale: 0e0,
-            report_dt_hard_limit_retries: false,
             report_min_dr_div_cs: false,
             report_solver_dt_info: false,
             atm_fixed_teff: 0.0,
@@ -7521,7 +7518,8 @@ fn set_controls_for_writing_part4(
     nml.never_skip_hard_limits = controls.ts_stop.never_skip_hard_limits; // ctrls_io.f90:4114
     nml.relax_hard_limits_after_retry =
         controls.ts_stop.relax_hard_limits_after_retry; // ctrls_io.f90:4115
-    nml.report_dt_hard_limit_retries = unwired.report_dt_hard_limit_retries; // ctrls_io.f90:4116
+    nml.report_dt_hard_limit_retries =
+        controls.output.report_dt_hard_limit_retries; // ctrls_io.f90:4116
     nml.report_min_dr_div_cs = unwired.report_min_dr_div_cs; // ctrls_io.f90:4117
     nml.report_solver_dt_info = unwired.report_solver_dt_info; // ctrls_io.f90:4118
     nml.limit_for_rel_error_in_energy_conservation =
@@ -22281,7 +22279,7 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.report_dt_hard_limit_retries = val;
-            unwired.report_dt_hard_limit_retries = val;
+            controls.output.report_dt_hard_limit_retries = val;
             Ok(true)
         }
         "report_min_dr_div_cs" => {

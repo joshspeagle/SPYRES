@@ -37,6 +37,10 @@ fn zams_model(mass_msun: f64) -> StarModel {
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     spyres_star::io::report::set_phot_info(&mut model);
     model.save_start_values().expect("save_start_values");
+    // Upstream `save_start_values` also latches `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
+    model.ye_start.clone_from(&model.ye);
+    model.eps_nuc_start.clone_from(&model.eps_nuc);
     model.save_old_values();
     model.aux.step_hist.total_energy_end = -1.0e48;
     model

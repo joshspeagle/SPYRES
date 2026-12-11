@@ -21,6 +21,11 @@ use crate::state::core_boundaries::{
 };
 use crate::state::model::StarModel;
 
+/// A caller's unset `relative_excess` local: a signalling NaN, as
+/// `-finit-real=snan` leaves it (`utils/makefile_header:132`, #1491).
+const UNSET_LOCAL_REAL: f64 =
+    f64::from_bits(spyres_utils::nan::UNSET_LOCAL_REAL_64);
+
 #[derive(Debug)]
 pub(crate) enum CheckFailure {
     Retry(String),
@@ -45,6 +50,7 @@ pub(crate) fn check_change(
     msg: &str,
     skip_hard_limit: bool,
     slot: &mut f64,
+    relative_excess: &mut f64,
 ) -> Result<(), CheckFailure> {
     // Upstream stops with `mesa_error` on a non-finite change
     // (`timestep.f90:744-747`); there is no retry on this path.
@@ -62,6 +68,9 @@ pub(crate) fn check_change(
     if lim <= 0.0 {
         return Ok(());
     }
+    // `relative_excess` is `intent(out)` and written only here
+    // (`timestep.f90:759`); the callers declare it and never read it.
+    *relative_excess = (abs_change - lim) / lim;
     let r = abs_change / lim;
     // `timestep.f90:760-763`.
     if !r.is_finite() {
@@ -73,23 +82,58 @@ pub(crate) fn check_change(
     Ok(())
 }
 
-#[inline]
+/// `check_integer_limit` (`star/private/timestep.f90:383-408`): a value
+/// above a positive `hard_limit` is a retry with the message
+/// `"<msg> hard limit"` (written to `s% retry_message` by the caller's
+/// `CheckFailure::Retry`); otherwise `dt_limit_ratio` (`intent(inout)`) is
+/// left as it was when `value <= 0` or `limit <= 0`, and set from
+/// `value/limit - 0.05` otherwise. Upstream's arguments are default
+/// integers; `i64` holds every value they can take.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn check_integer_limit(
-    limit: isize,
-    hard_limit: isize,
-    value: usize,
+    report_dt_hard_limit_retries: bool,
+    model_number: i64,
+    limit: i64,
+    hard_limit: i64,
+    value: i64,
     msg: &str,
     skip_hard_limit: bool,
-) -> Result<f64, String> {
-    let val_i = value as isize;
-    if hard_limit > 0 && val_i > hard_limit && !skip_hard_limit {
+    dt_limit_ratio: &mut f64,
+) -> Result<(), String> {
+    let msg = msg.trim_end();
+    if value > hard_limit && hard_limit > 0 && !skip_hard_limit {
+        if report_dt_hard_limit_retries {
+            use spyres_kap::op_mono::fortran_write::a55;
+            // `write(*,*)` and format `3` (`(a55,2i12,...)`, MESA's
+            // `formats` include) at `timestep.f90:396-398`.
+            println!(
+                " {msg} hard limit{}{}",
+                int_item(hard_limit),
+                int_item(value)
+            );
+            println!("{}{model_number:>12}{value:>12}", a55(msg));
+            println!(
+                "{}{model_number:>12}{hard_limit:>12}",
+                a55(&format!("{msg} hard limit"))
+            );
+        }
         return Err(format!("{msg} hard limit"));
     }
-    if value == 0 || limit <= 0 {
-        return Ok(0.0);
+    if value <= 0 || limit <= 0 {
+        return Ok(());
     }
-    let r = (value as f64) / (limit as f64) - 0.05;
-    Ok(if r <= 1.0 { 0.0 } else { r })
+    // `dble(value)/dble(limit) - 0.05d0` (`timestep.f90:405`).
+    *dt_limit_ratio = (value as f64) / (limit as f64) - 0.05;
+    if *dt_limit_ratio <= 1.0 {
+        *dt_limit_ratio = 0.0;
+    }
+    Ok(())
+}
+
+/// One list-directed default-`INTEGER` item: gfortran writes it right-aligned
+/// in 12 columns after the previous item.
+fn int_item(i: i64) -> String {
+    format!("{i:>12}")
 }
 
 /// The first `n_mix_bdy` entries of `mix_bdy_q`, the part upstream's
@@ -490,15 +534,17 @@ impl<'a> LimitCtx<'a> {
     /// cached `s% L_phot` populated by `do_report` (`star/private/report.f90:327`).
     fn before_near_zams(&self) -> Result<bool, CheckFailure> {
         let m = self.model;
-        if m.nz == 0 || m.xh_mass[m.nz - 1] <= 0.1 {
+        // `s% X(s% nz) > 0.1d0 .and. s% L_nuc_burn_total/s% L_phot < ...`
+        // with no guard on `nz` or `L_phot`
+        // (`star/private/timestep.f90:1324-1325, 1380-1381`).
+        if m.xh_mass[m.nz - 1] <= 0.1 {
             return Ok(false);
         }
         let l_phot_lsun = crate::io::report::cached_photosphere_info(m)
             .map_err(CheckFailure::Fatal)?
             .l_lsun;
-        Ok(l_phot_lsun > 0.0
-            && (self.power.power_nuc_burn / l_phot_lsun)
-                < m.controls.lnuc_div_l_zams_limit)
+        Ok((self.power.power_nuc_burn / l_phot_lsun)
+            < m.controls.lnuc_div_l_zams_limit)
     }
 }
 
@@ -516,29 +562,34 @@ pub(crate) fn check_dl_div_l(
     let dl_min_l = L_SUN * ts.dl_div_l_limit_min_l;
     let dl_lim = ts.dl_div_l_limit * coeff;
     let dl_hard = ts.dl_div_l_hard_limit * coeff;
-    if dl_min_l > 0.0
-        && (dl_lim > 0.0 || dl_hard > 0.0)
-        && model.lum_start.len() == nz
-    {
-        let mut max_dl = -1.0_f64;
-        for k in 0..nz {
-            let l = model.lum[k];
-            if l >= dl_min_l {
-                let abs_dl_div_l = (l - model.lum_start[k]).abs() / l;
-                if dl_hard > 0.0 && !ctx.skip && abs_dl_div_l > dl_hard {
-                    return Err(CheckFailure::Retry(String::from(
-                        "dL_div_L hard limit",
-                    )));
-                }
-                if abs_dl_div_l > max_dl {
-                    max_dl = abs_dl_div_l;
-                }
+    // Upstream's two early returns, in its order, and no guard on the size
+    // of `L_start` (`star/private/timestep.f90:694-695`).
+    if dl_min_l <= 0.0 {
+        return Ok(());
+    }
+    if dl_lim <= 0.0 && dl_hard <= 0.0 {
+        return Ok(());
+    }
+    let mut max_dl = -1.0_f64;
+    for k in 0..nz {
+        let l = model.lum[k];
+        if l >= dl_min_l {
+            let abs_dl_div_l = (l - model.lum_start[k]).abs() / l;
+            if dl_hard > 0.0 && !ctx.skip && abs_dl_div_l > dl_hard {
+                return Err(CheckFailure::Retry(String::from(
+                    "dL_div_L hard limit",
+                )));
+            }
+            if abs_dl_div_l > max_dl {
+                max_dl = abs_dl_div_l;
             }
         }
-        if dl_lim > 0.0 {
-            *slot = max_dl / dl_lim;
-        }
     }
+    // `star/private/timestep.f90:726`.
+    if dl_lim <= 0.0 {
+        return Ok(());
+    }
+    *slot = max_dl / dl_lim;
     Ok(())
 }
 
@@ -556,11 +607,12 @@ fn check_zone_dlg_change(
     slot: &mut f64,
 ) -> CheckResult {
     let nz = ctx.model.nz;
-    if start.len() != nz {
-        return Ok(());
-    }
+    // No guard on the size of the `*_start` array; `i` is the 1-based zone
+    // of the largest change, 0 when none qualifies, and `i == 0` returns
+    // (`get_dlg*_info` and `check_dlg*_change`, for example
+    // `star/private/timestep.f90:779-786, 799`).
     let lim_ln = LN_10 * min_lg;
-    let mut found = false;
+    let mut i = 0_usize;
     let mut best = 0.0_f64;
     for k in 0..nz {
         if cur[k] < lim_ln {
@@ -569,10 +621,11 @@ fn check_zone_dlg_change(
         let d = (cur[k] - start[k]).abs();
         if d > best {
             best = d;
-            found = true;
+            i = k + 1;
         }
     }
-    if found {
+    if i != 0 {
+        let mut relative_excess = UNSET_LOCAL_REAL;
         check_change(
             best / LN_10,
             lim,
@@ -581,6 +634,7 @@ fn check_zone_dlg_change(
             msg,
             ctx.skip,
             slot,
+            &mut relative_excess,
         )?;
     }
     Ok(())
@@ -666,34 +720,38 @@ pub(crate) fn check_dlg_e_change(
     let model = ctx.model;
     let ts = &model.controls.ts_stop;
     let nz = model.nz;
-    if model.energy_start.len() == nz {
-        let lim_lne = LN_10 * ts.delta_lge_limit_min_lge;
-        let mut found_e = false;
-        let mut max_dlne = 0.0_f64;
-        for k in 0..nz {
-            if model.ln_e[k] >= lim_lne {
-                // Signed denominator, as upstream
-                // (`abs(energy - energy_start)/energy`, `timestep.f90:918`).
-                let d = (model.energy[k] - model.energy_start[k]).abs()
-                    / model.energy[k];
-                if d > max_dlne {
-                    max_dlne = d;
-                    found_e = true;
-                }
+    // No guard on the size of `energy_start`; `i` is the 1-based zone of the
+    // largest change, 0 when none qualifies, and `i == 0` returns
+    // (`star/private/timestep.f90:912-920, 933`).
+    let lim_lne = LN_10 * ts.delta_lge_limit_min_lge;
+    let mut i = 0_usize;
+    let mut max_dlne = 0.0_f64;
+    for k in 0..nz {
+        if model.ln_e[k] >= lim_lne {
+            // Signed denominator, as upstream
+            // (`abs(energy - energy_start)/energy`, `timestep.f90:918`).
+            let d = (model.energy[k] - model.energy_start[k]).abs()
+                / model.energy[k];
+            if d > max_dlne {
+                max_dlne = d;
+                i = k + 1;
             }
         }
-        if found_e {
-            check_change(
-                max_dlne / LN_10,
-                ts.delta_lge_limit,
-                ts.delta_lge_hard_limit,
-                ts.time_delta_coeff,
-                "delta_lgE",
-                ctx.skip,
-                slot,
-            )?;
-        }
     }
+    if i == 0 {
+        return Ok(());
+    }
+    let mut relative_excess = UNSET_LOCAL_REAL;
+    check_change(
+        max_dlne / LN_10,
+        ts.delta_lge_limit,
+        ts.delta_lge_hard_limit,
+        ts.time_delta_coeff,
+        "delta_lgE",
+        ctx.skip,
+        slot,
+        &mut relative_excess,
+    )?;
     Ok(())
 }
 
@@ -758,6 +816,7 @@ pub(crate) fn check_lgl_nuc_cat_change(
             // `star/private/timestep.f90:1229-1230`
             diag.tlim_dlgl_nuc_category = max_j;
             diag.tlim_dlgl_nuc_cell = max_k;
+            let mut relative_excess = UNSET_LOCAL_REAL;
             check_change(
                 max_lgl_diff,
                 ts.delta_lgl_nuc_cat_limit,
@@ -766,6 +825,7 @@ pub(crate) fn check_lgl_nuc_cat_change(
                 "delta_lgL_nuc_cat",
                 ctx.skip,
                 slot,
+                &mut relative_excess,
             )?;
         }
     }
@@ -956,18 +1016,23 @@ pub(crate) fn check_dlg_teff_change(
     let model = ctx.model;
     let ts = &model.controls.ts_stop;
     let sh = &model.aux.step_hist;
-    if !model.aux.doing_relax && model.teff > 0.0 && sh.teff_old > 0.0 {
-        let dt_eff = spyres_math::safe_log10(model.teff / sh.teff_old);
-        check_change(
-            dt_eff,
-            ts.delta_lgteff_limit,
-            ts.delta_lgteff_hard_limit,
-            ts.time_delta_coeff,
-            "delta_lgTeff",
-            ctx.skip,
-            slot,
-        )?;
+    // `if (s% doing_relax .or. s% Teff_old <= 0 .or. s% Teff <= 0) return`
+    // (`star/private/timestep.f90:1270`).
+    if model.aux.doing_relax || sh.teff_old <= 0.0 || model.teff <= 0.0 {
+        return Ok(());
     }
+    let dt_eff = spyres_math::safe_log10(model.teff / sh.teff_old);
+    let mut relative_excess = UNSET_LOCAL_REAL;
+    check_change(
+        dt_eff,
+        ts.delta_lgteff_limit,
+        ts.delta_lgteff_hard_limit,
+        ts.time_delta_coeff,
+        "delta_lgTeff",
+        ctx.skip,
+        slot,
+        &mut relative_excess,
+    )?;
     Ok(())
 }
 
@@ -978,7 +1043,10 @@ pub(crate) fn check_dlg_rho_cntr_change(
 ) -> CheckResult {
     let (m, ts) = (ctx.model, &ctx.model.controls.ts_stop);
     let nz = m.nz;
-    if !m.aux.doing_relax && nz > 0 && m.lnd_start.len() == nz {
+    // Only `doing_relax` returns early; `lnd_start(nz)` is read unguarded
+    // (`star/private/timestep.f90:1425-1427`).
+    if !m.aux.doing_relax {
+        let mut relative_excess = UNSET_LOCAL_REAL;
         check_change(
             (m.lnd[nz - 1] - m.lnd_start[nz - 1]) / LN_10,
             ts.delta_lgrho_cntr_limit,
@@ -987,6 +1055,7 @@ pub(crate) fn check_dlg_rho_cntr_change(
             "delta_lgRho_cntr",
             ctx.skip,
             slot,
+            &mut relative_excess,
         )?;
     }
     Ok(())
@@ -999,7 +1068,10 @@ pub(crate) fn check_dlg_p_cntr_change(
 ) -> CheckResult {
     let (m, ts) = (ctx.model, &ctx.model.controls.ts_stop);
     let nz = m.nz;
-    if !m.aux.doing_relax && nz > 0 && m.ln_peos_start.len() == nz {
+    // Only `doing_relax` returns early; `lnPeos_start(nz)` is read unguarded
+    // (`star/private/timestep.f90:1403-1404`).
+    if !m.aux.doing_relax {
+        let mut relative_excess = UNSET_LOCAL_REAL;
         check_change(
             (m.ln_peos[nz - 1] - m.ln_peos_start[nz - 1]) / LN_10,
             ts.delta_lgp_cntr_limit,
@@ -1008,6 +1080,7 @@ pub(crate) fn check_dlg_p_cntr_change(
             "delta_lgP_cntr",
             ctx.skip,
             slot,
+            &mut relative_excess,
         )?;
     }
     Ok(())
@@ -1020,22 +1093,25 @@ pub(crate) fn check_dlg_t_cntr_change(
 ) -> CheckResult {
     let (m, ts) = (ctx.model, &ctx.model.controls.ts_stop);
     let nz = m.nz;
-    if !m.aux.doing_relax
-        && nz > 0
-        && m.ln_t_start.len() == nz
-        && !(ts.delta_lgt_cntr_limit_only_after_near_zams
-            && ctx.before_near_zams()?)
-    {
-        check_change(
-            (m.ln_t[nz - 1] - m.ln_t_start[nz - 1]) / LN_10,
-            ts.delta_lgt_cntr_limit,
-            ts.delta_lgt_cntr_hard_limit,
-            ts.time_delta_coeff,
-            "delta_lgT_cntr",
-            ctx.skip,
-            slot,
-        )?;
+    // Only `doing_relax` and the near-ZAMS test return early; `lnT_start(nz)`
+    // is read unguarded (`star/private/timestep.f90:1378-1383`).
+    if m.aux.doing_relax {
+        return Ok(());
     }
+    if ts.delta_lgt_cntr_limit_only_after_near_zams && ctx.before_near_zams()? {
+        return Ok(());
+    }
+    let mut relative_excess = UNSET_LOCAL_REAL;
+    check_change(
+        (m.ln_t[nz - 1] - m.ln_t_start[nz - 1]) / LN_10,
+        ts.delta_lgt_cntr_limit,
+        ts.delta_lgt_cntr_hard_limit,
+        ts.time_delta_coeff,
+        "delta_lgT_cntr",
+        ctx.skip,
+        slot,
+        &mut relative_excess,
+    )?;
     Ok(())
 }
 
@@ -1046,17 +1122,17 @@ pub(crate) fn check_dlg_t_max_change(
 ) -> CheckResult {
     let (m, ts) = (ctx.model, &ctx.model.controls.ts_stop);
     let nz = m.nz;
-    if !m.aux.doing_relax
-        && nz > 0
-        && m.ln_t.len() >= nz
-        && m.ln_t_start.len() >= nz
-    {
+    // Only `doing_relax` and the limits below return early; `lnT(1:nz)` and
+    // `lnT_start(1:nz)` are read unguarded (`star/private/timestep.f90:1327,
+    // 1330, 1354, 1357`).
+    if !m.aux.doing_relax {
         let lnt_max = super::timestep::maxval_mesa(&m.ln_t[..nz]);
         if ts.delta_lgt_max_limit_lgt_min >= 0.0
             && !(ts.delta_lgt_max_limit_only_after_near_zams
                 && ctx.before_near_zams()?)
             && lnt_max >= ts.delta_lgt_max_limit_lgt_min * LN_10
         {
+            let mut relative_excess = UNSET_LOCAL_REAL;
             check_change(
                 (lnt_max - super::timestep::maxval_mesa(&m.ln_t_start[..nz]))
                     / LN_10,
@@ -1066,6 +1142,7 @@ pub(crate) fn check_dlg_t_max_change(
                 "delta_lgT_max",
                 ctx.skip,
                 slot,
+                &mut relative_excess,
             )?;
         }
     }
@@ -1079,15 +1156,15 @@ pub(crate) fn check_dlg_t_max_at_high_t_change(
 ) -> CheckResult {
     let (m, ts) = (ctx.model, &ctx.model.controls.ts_stop);
     let nz = m.nz;
-    if !m.aux.doing_relax
-        && nz > 0
-        && m.ln_t.len() >= nz
-        && m.ln_t_start.len() >= nz
-    {
+    // Only `doing_relax` and the limits below return early; `lnT(1:nz)` and
+    // `lnT_start(1:nz)` are read unguarded (`star/private/timestep.f90:1327,
+    // 1330, 1354, 1357`).
+    if !m.aux.doing_relax {
         let lnt_max = super::timestep::maxval_mesa(&m.ln_t[..nz]);
         if ts.delta_lgt_max_at_high_t_limit_lgt_min >= 0.0
             && lnt_max >= ts.delta_lgt_max_at_high_t_limit_lgt_min * LN_10
         {
+            let mut relative_excess = UNSET_LOCAL_REAL;
             check_change(
                 (lnt_max - super::timestep::maxval_mesa(&m.ln_t_start[..nz]))
                     / LN_10,
@@ -1097,6 +1174,7 @@ pub(crate) fn check_dlg_t_max_at_high_t_change(
                 "delta_lgT_max_at_high_T",
                 ctx.skip,
                 slot,
+                &mut relative_excess,
             )?;
         }
     }
@@ -1110,17 +1188,23 @@ pub(crate) fn check_dye_hight_change(
 ) -> CheckResult {
     let (m, ts) = (ctx.model, &ctx.model.controls.ts_stop);
     let nz = m.nz;
-    if !m.aux.doing_relax && nz > 0 && m.ye_start.len() == nz {
+    // Only `doing_relax` returns early; `ye_start` is read unguarded, and the
+    // loop cycles on `T < T_limit` and on `ye_diff <= max_diff`
+    // (`star/private/timestep.f90:1290-1298`).
+    if !m.aux.doing_relax {
         let t_lim = ts.mint_for_hight_ye_limit;
         let mut max_ye_diff = 0.0_f64;
         for k in 0..nz {
-            if m.t[k] >= t_lim {
-                let diff = (m.ye[k] - m.ye_start[k]).abs();
-                if diff > max_ye_diff {
-                    max_ye_diff = diff;
-                }
+            if m.t[k] < t_lim {
+                continue;
             }
+            let diff = (m.ye[k] - m.ye_start[k]).abs();
+            if diff <= max_ye_diff {
+                continue;
+            }
+            max_ye_diff = diff;
         }
+        let mut relative_excess = UNSET_LOCAL_REAL;
         check_change(
             max_ye_diff,
             ts.delta_ye_hight_limit,
@@ -1129,6 +1213,7 @@ pub(crate) fn check_dye_hight_change(
             "delta_Ye_highT",
             false,
             slot,
+            &mut relative_excess,
         )?;
     }
     Ok(())
@@ -1141,47 +1226,45 @@ pub(crate) fn check_dlog_eps_nuc_change(
 ) -> CheckResult {
     let (model, ts) = (ctx.model, &ctx.model.controls.ts_stop);
     let nz = model.nz;
-    if nz > 0
-        && model.eps_nuc_start.len() == nz
-        && (ts.delta_log_eps_nuc_limit > 0.0
-            || ts.delta_log_eps_nuc_hard_limit > 0.0)
+    // Upstream runs this check with no early return: no gate on the limits
+    // and no guard on the size of `eps_nuc_start`
+    // (`star/private/timestep.f90:1447-1477`).
     {
         let conv_bdy_locs = &model.aux.mixing.conv_bdy_loc;
         // `star/private/timestep.f90:1449-1450`.
         let limit_ratio = spyres_math::exp10(ts.delta_log_eps_nuc_limit);
         let mut max_eps_ratio = limit_ratio;
-        let mut found_eps = false;
+        let mut k_max = 0_usize;
         'zoneloop: for k in 0..nz {
             if model.eps_nuc_start[k] < 1.0 {
                 continue;
             }
             let r_eps = model.eps_nuc[k] / model.eps_nuc_start[k];
+            // `s% mixing_type(min(nz,k+1))` (`star/private/timestep.f90:1456`).
             let k_next = (k + 1).min(nz - 1);
             if model.mixing_type[k] != MixingType::ConvectiveMixing
                 && model.mixing_type[k_next] != MixingType::ConvectiveMixing
                 && r_eps > max_eps_ratio
             {
                 for &b_loc in conv_bdy_locs {
-                    let Some(&r_bdy) = model.r.get(b_loc) else {
-                        return Err(CheckFailure::Fatal(
-                            StarError::InvalidInput(format!(
-                                "check_dlog_eps_nuc_change: conv_bdy_loc entry {b_loc} out of bounds for nz={nz}"
-                            )),
-                        ));
-                    };
-                    if (r_bdy - model.r[k]).abs() <= model.scale_height[k] {
+                    // `s% r(s% conv_bdy_loc(j))`, unguarded
+                    // (`star/private/timestep.f90:1459`).
+                    let delta_r = (model.r[b_loc] - model.r[k]).abs();
+                    if delta_r <= model.scale_height[k] {
                         continue 'zoneloop;
                     }
                 }
                 max_eps_ratio = r_eps;
-                found_eps = true;
+                k_max = k + 1;
             }
         }
-        let delta_eps = if found_eps {
+        // `star/private/timestep.f90:1468-1472`.
+        let delta_eps = if k_max > 0 {
             spyres_math::log10(max_eps_ratio)
         } else {
             0.0
         };
+        let mut relative_excess = UNSET_LOCAL_REAL;
         check_change(
             delta_eps,
             ts.delta_log_eps_nuc_limit,
@@ -1190,24 +1273,22 @@ pub(crate) fn check_dlog_eps_nuc_change(
             "delta_log_eps_nuc",
             ctx.skip,
             slot,
+            &mut relative_excess,
         )?;
     }
     Ok(())
 }
 
-/// Index of the center zone when the center-abundance checks run
-/// (`mix_factor == 0 .and. dxdt_nuc_factor == 0` returns early upstream).
+/// Index of the center zone when the center-abundance checks run. The only
+/// early return upstream is `mix_factor == 0 .and. dxdt_nuc_factor == 0`;
+/// `xa(:,nz)` and `xa_old(:,nz)` are read with no guard on their sizes
+/// (`star/private/timestep.f90:1492, 1527, 1736`).
 fn cntr_base(model: &StarModel) -> Option<usize> {
     let c = &model.controls;
-    let (nz, sp) = (model.nz, model.species);
-    if nz == 0
-        || sp == 0
-        || model.xa_old.len() != nz * sp
-        || (c.mix_factor == 0.0 && c.dxdt_nuc_factor == 0.0)
-    {
+    if c.mix_factor == 0.0 && c.dxdt_nuc_factor == 0.0 {
         None
     } else {
-        Some((nz - 1) * sp)
+        Some((model.nz - 1) * model.species)
     }
 }
 
@@ -1246,6 +1327,7 @@ pub(crate) fn check_dx_div_x_cntr(
         }
     }
     if max_abs_dxx > 0.0 {
+        let mut relative_excess = UNSET_LOCAL_REAL;
         check_change(
             max_abs_dxx,
             ts.delta_dx_div_x_cntr_limit,
@@ -1254,6 +1336,7 @@ pub(crate) fn check_dx_div_x_cntr(
             "delta_dX_div_X_cntr",
             ctx.skip,
             slot,
+            &mut relative_excess,
         )?;
     }
     Ok(())
@@ -1393,7 +1476,13 @@ fn check_lg_x_cntr(
         }
     };
     let x = model.xa[base + iso];
-    if x < min_x || x < 1.0e-10 {
+    if x < min_x {
+        return Ok(());
+    }
+    // Only `check_lg_XC_cntr` repeats the `1d-10` floor after the `max`
+    // test (`star/private/timestep.f90:1600`); `check_lg_XH_cntr` has it as
+    // its only test (`min_x` above, `timestep.f90:1531`).
+    if matches!(which, LgX::C) && x < 1.0e-10 {
         return Ok(());
     }
     let lg_x = spyres_math::log10(x);
@@ -1407,6 +1496,7 @@ fn check_lg_x_cntr(
     if drop_only && lg_x >= lg_old {
         return Ok(());
     }
+    let mut relative_excess = UNSET_LOCAL_REAL;
     check_change(
         lg_x - lg_old,
         lim,
@@ -1415,6 +1505,7 @@ fn check_lg_x_cntr(
         msg,
         ctx.skip,
         slot,
+        &mut relative_excess,
     )?;
     Ok(())
 }
@@ -1458,6 +1549,7 @@ fn check_x_cntr(
         let x = model.xa[base + iso];
         let x_old = model.xa_old[base + iso];
         if !(drop_only && x >= x_old) {
+            let mut relative_excess = UNSET_LOCAL_REAL;
             check_change(
                 x - x_old,
                 lim,
@@ -1466,6 +1558,7 @@ fn check_x_cntr(
                 msg,
                 ctx.skip,
                 slot,
+                &mut relative_excess,
             )?;
         }
     }
@@ -1551,6 +1644,7 @@ pub(crate) fn check_delta_mstar(
 ) -> CheckResult {
     let model = ctx.model;
     let ts = &model.controls.ts_stop;
+    let mut relative_excess = UNSET_LOCAL_REAL;
     check_change(
         spyres_math::log10(model.mstar / model.mstar_old).abs(),
         ts.delta_lg_star_mass_limit,
@@ -1559,6 +1653,7 @@ pub(crate) fn check_delta_mstar(
         "delta_lg_star_mass_hard_limit",
         ctx.skip,
         slot,
+        &mut relative_excess,
     )
 }
 
@@ -1609,6 +1704,7 @@ pub(crate) fn check_adjust_j_q(
         && c.mix_wind.do_adjust_j_lost
         && model.mstar_dot < 0.0
     {
+        let mut relative_excess = UNSET_LOCAL_REAL;
         check_change(
             1.0 - model.adjust_j_q,
             1.0 - ts.adjust_j_q_limit,
@@ -1617,6 +1713,7 @@ pub(crate) fn check_adjust_j_q(
             "check_adjust_J_q",
             false,
             slot,
+            &mut relative_excess,
         )?;
     }
     Ok(())
@@ -1650,6 +1747,7 @@ pub(crate) fn check_delta_lgl(
             sh.l_surf_old
         ))));
     }
+    let mut relative_excess = UNSET_LOCAL_REAL;
     check_change(
         dlgl,
         ts.delta_lgl_limit,
@@ -1658,6 +1756,7 @@ pub(crate) fn check_delta_lgl(
         "delta_lgL",
         ctx.skip,
         slot,
+        &mut relative_excess,
     )?;
     Ok(())
 }
@@ -1674,6 +1773,7 @@ pub(crate) fn check_dt_div_dt_cell_collapse(
     }
     let dt_coll = eval_min_cell_collapse_time(model);
     if dt_coll >= 1.0e-30 {
+        let mut relative_excess = UNSET_LOCAL_REAL;
         check_change(
             model.dt / dt_coll,
             ts.dt_div_dt_cell_collapse_limit,
@@ -1682,6 +1782,7 @@ pub(crate) fn check_dt_div_dt_cell_collapse(
             "dt_div_dt_cell_collapse",
             ctx.skip,
             slot,
+            &mut relative_excess,
         )?;
     }
     Ok(())
@@ -1703,8 +1804,10 @@ pub(crate) fn check_dt_div_min_dr_div_cs(
     // `dt_x = min_dr_div_cs(s, s% Tlim_dt_div_min_dr_div_cs_cell)` and
     // `ratio = dt/dt_x` (`star/private/timestep.f90:2083-2087`).
     let (dt_x, min_k) = eval_min_dr_div_cs(model);
-    diag.tlim_dt_div_min_dr_div_cs_cell =
-        i32::try_from(min_k).unwrap_or(i32::MAX);
+    // `min_dr_div_cs` returns a 1-based default-integer zone index, stored
+    // as is (`star/private/timestep.f90:2084`).
+    diag.tlim_dt_div_min_dr_div_cs_cell = min_k as i32;
+    let mut relative_excess = UNSET_LOCAL_REAL;
     check_change(
         model.dt / dt_x,
         ts.dt_div_min_dr_div_cs_limit,
@@ -1713,6 +1816,7 @@ pub(crate) fn check_dt_div_min_dr_div_cs(
         "dt_div_min_dr_div_cs",
         ctx.skip,
         slot,
+        &mut relative_excess,
     )?;
     Ok(())
 }
@@ -1741,6 +1845,7 @@ pub(crate) fn check_delta_hr(
     let dhr = (spyres_math::pow2(ts.delta_hr_ds_l * dlgl)
         + spyres_math::pow2(ts.delta_hr_ds_teff * dlgteff))
     .sqrt();
+    let mut relative_excess = UNSET_LOCAL_REAL;
     check_change(
         dhr,
         ts.delta_hr_limit,
@@ -1749,6 +1854,7 @@ pub(crate) fn check_delta_hr(
         "delta_HR",
         ctx.skip,
         slot,
+        &mut relative_excess,
     )?;
     Ok(())
 }
@@ -1762,6 +1868,7 @@ pub(crate) fn check_rel_error_in_energy(
     let ts = &model.controls.ts_stop;
     let sh = &model.aux.step_hist;
     if !model.aux.doing_relax {
+        let mut relative_excess = UNSET_LOCAL_REAL;
         check_change(
             (sh.error_in_energy_conservation / sh.total_energy_end).abs(),
             ts.limit_for_rel_error_in_energy_conservation,
@@ -1770,6 +1877,7 @@ pub(crate) fn check_rel_error_in_energy(
             "hard_limit_for_rel_error_in_energy_conservation",
             false,
             slot,
+            &mut relative_excess,
         )?;
     }
     Ok(())

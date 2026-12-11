@@ -205,7 +205,27 @@ pub(crate) fn timestep_controller_with_extras(
                 &mut dt_limit_ratio[$tl - 1]
             };
         }
-        let int_limit = |r: Result<f64, String>| r.map_err(CheckFailure::Retry);
+        // `check_integer_limit` (`timestep.f90:383-408`) with default-integer
+        // arguments; a hard-limit retry sets `s% retry_message`.
+        let report_hard = c.output.report_dt_hard_limit_retries;
+        let model_number = model.model_number as i64;
+        let int_limit = |limit: i64,
+                         hard_limit: i64,
+                         value: i64,
+                         msg: &str,
+                         dt_limit_ratio: &mut f64| {
+            check_integer_limit(
+                report_hard,
+                model_number,
+                limit,
+                hard_limit,
+                value,
+                msg,
+                skip_hard_limit,
+                dt_limit_ratio,
+            )
+            .map_err(CheckFailure::Retry)
+        };
 
         // `check_solver_iters_timestep_limit` (`timestep.f90:427-445`): start
         // from `solver_iters_timestep_limit` (which `relax.f90:3999-4000`
@@ -221,21 +241,21 @@ pub(crate) fn timestep_controller_with_extras(
         if model.using_gold_tolerances {
             solver_lim = ts.gold_solver_iters_timestep_limit;
         }
-        let solver_iters = if model.used_extra_iter_in_solver_for_accretion {
-            sh.last_solver_iterations.saturating_sub(1)
-        } else {
-            sh.last_solver_iterations
-        };
-        run!(tlim::SOLVER, {
-            int_limit(check_integer_limit(
-                solver_lim,
+        // `iters = iters - 1` (`timestep.f90:441`) may go to -1.
+        let mut solver_iters = sh.last_solver_iterations as i64;
+        if model.used_extra_iter_in_solver_for_accretion {
+            solver_iters -= 1;
+        }
+        run!(
+            tlim::SOLVER,
+            int_limit(
+                solver_lim as i64,
                 -1,
                 solver_iters,
                 "num_solver_iterations",
-                skip_hard_limit,
-            ))
-            .map(|r| dt_limit_ratio[tlim::SOLVER - 1] = r)
-        });
+                slot!(tlim::SOLVER),
+            )
+        );
 
         // `check_burn_steps_limit` (`timestep.f90:411-424`).
         let max_lnt_start =
@@ -243,52 +263,49 @@ pub(crate) fn timestep_controller_with_extras(
         if c.op_split_burn
             && spyres_math::exp(max_lnt_start) >= c.op_split_burn_min_t
         {
-            let max_burn_steps = model
-                .aux
-                .burn_num_iters
+            // `maxval(..., mask=...)` of no element is the most negative
+            // default integer.
+            let max_burn_steps = model.aux.burn_num_iters[..model.nz]
                 .iter()
-                .zip(model.t.iter())
-                .take(model.nz)
-                .filter_map(|(&iters, &t_k)| {
-                    (t_k > c.op_split_burn_min_t).then_some(iters)
-                })
+                .zip(&model.t[..model.nz])
+                .filter(|&(_, &t_k)| t_k > c.op_split_burn_min_t)
+                .map(|(&iters, _)| iters as i64)
                 .max()
-                .unwrap_or(0);
-            run!(tlim::NUM_BURN_STEPS, {
-                int_limit(check_integer_limit(
-                    ts.burn_steps_limit,
-                    isize::try_from(c.burn_steps_hard_limit)
-                        .unwrap_or(isize::MAX),
+                .unwrap_or(i64::from(i32::MIN));
+            run!(
+                tlim::NUM_BURN_STEPS,
+                int_limit(
+                    ts.burn_steps_limit as i64,
+                    c.burn_steps_hard_limit as i64,
                     max_burn_steps,
                     "num_burn_solver_steps",
-                    skip_hard_limit,
-                ))
-                .map(|r| dt_limit_ratio[tlim::NUM_BURN_STEPS - 1] = r)
-            });
+                    slot!(tlim::NUM_BURN_STEPS),
+                )
+            );
         }
         // `check_diffusion_steps_limit` and `check_diffusion_iters_limit`
         // (`timestep.f90:448-473`).
         if c.do_element_diffusion {
-            run!(tlim::NUM_DIFF_SOLVER_STEPS, {
-                int_limit(check_integer_limit(
-                    ts.diffusion_steps_limit,
-                    ts.diffusion_steps_hard_limit,
-                    sh.num_diffusion_solver_steps,
+            run!(
+                tlim::NUM_DIFF_SOLVER_STEPS,
+                int_limit(
+                    ts.diffusion_steps_limit as i64,
+                    ts.diffusion_steps_hard_limit as i64,
+                    sh.num_diffusion_solver_steps as i64,
                     "num_diffusion_solver_steps",
-                    skip_hard_limit,
-                ))
-                .map(|r| dt_limit_ratio[tlim::NUM_DIFF_SOLVER_STEPS - 1] = r)
-            });
-            run!(tlim::NUM_DIFF_SOLVER_ITERS, {
-                int_limit(check_integer_limit(
-                    ts.diffusion_iters_limit,
-                    ts.diffusion_iters_hard_limit,
-                    sh.num_diffusion_solver_iters,
+                    slot!(tlim::NUM_DIFF_SOLVER_STEPS),
+                )
+            );
+            run!(
+                tlim::NUM_DIFF_SOLVER_ITERS,
+                int_limit(
+                    ts.diffusion_iters_limit as i64,
+                    ts.diffusion_iters_hard_limit as i64,
+                    sh.num_diffusion_solver_iters as i64,
                     "num_diffusion_solver_iters",
-                    skip_hard_limit,
-                ))
-                .map(|r| dt_limit_ratio[tlim::NUM_DIFF_SOLVER_ITERS - 1] = r)
-            });
+                    slot!(tlim::NUM_DIFF_SOLVER_ITERS),
+                )
+            );
         }
 
         // `check_dX` reports its hard-limit retry under `Tlim_dX_div_X`

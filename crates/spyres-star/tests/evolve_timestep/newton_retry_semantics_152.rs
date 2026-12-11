@@ -237,6 +237,10 @@ fn test_solver_itermin_and_adjust_correction_backtracking_converge() {
     m.solver_skip_global_corr_coeff_limit = false;
     set_hydro_vars(&mut m, false, false).expect("hydro");
     m.save_start_values().expect("start");
+    // Upstream `save_start_values` also latches `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
+    m.ye_start.clone_from(&m.ye);
+    m.eps_nuc_start.clone_from(&m.eps_nuc);
     // Standalone solver call: set `total_internal_energy_old` as the step
     // driver does before the solve (`evolve.f90:427-436`).
     spyres_star::record_start_of_step_energy_integrals(&mut m);
@@ -268,6 +272,10 @@ fn test_min_xa_and_sum_xa_hard_limits_reject_without_silent_clamping() {
     m.doing_first_model_of_run = false;
     set_hydro_vars(&mut m, false, false).expect("hydro");
     m.save_start_values().expect("start");
+    // Upstream `save_start_values` also latches `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
+    m.ye_start.clone_from(&m.ye);
+    m.eps_nuc_start.clone_from(&m.eps_nuc);
     m.pack_xh();
     let xh_start = m.xh.clone();
     let nvar = m.layout.nvar(true);
@@ -309,6 +317,10 @@ fn test_failed_zone_does_not_hide_a_later_zones_negative_abundance() {
     m.doing_first_model_of_run = false;
     set_hydro_vars(&mut m, false, false).expect("hydro");
     m.save_start_values().expect("start");
+    // Upstream `save_start_values` also latches `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
+    m.ye_start.clone_from(&m.ye);
+    m.eps_nuc_start.clone_from(&m.eps_nuc);
     m.pack_xh();
     let xh_start = m.xh.clone();
     let nvar = m.layout.nvar(true);
@@ -355,6 +367,10 @@ fn bad_lnd_in_zone_5(include_chem: bool) -> Result<(), StarError> {
     m.doing_first_model_of_run = false;
     set_hydro_vars(&mut m, false, false).expect("hydro");
     m.save_start_values().expect("start");
+    // Upstream `save_start_values` also latches `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
+    m.ye_start.clone_from(&m.ye);
+    m.eps_nuc_start.clone_from(&m.eps_nuc);
     m.pack_xh();
     let xh_start = m.xh.clone();
     let nvar = m.layout.nvar(include_chem);
@@ -509,6 +525,10 @@ fn test_select_mdot_action_solver_failure_retries_without_force_accept_139() {
     spyres_star::sync_post_henyey_rotation(&mut m, 1.0)
         .expect("sync_post_henyey_rotation");
     m.save_start_values().expect("start");
+    // Upstream `save_start_values` also latches `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
+    m.ye_start.clone_from(&m.ye);
+    m.eps_nuc_start.clone_from(&m.eps_nuc);
     m.save_old_values();
 
     let mut extras = FailOnBoostedWindExtras {
@@ -590,6 +610,10 @@ fn test_redo_limit_terminates_and_delta_mdot_hard_limit_retries() {
     spyres_star::io::report::set_phot_info(&mut mdot_model);
     mdot_model.aux.step_hist.total_energy_end = -1.0e48;
     mdot_model.doing_first_model_of_run = false;
+    // `save_start_values` latches `ye_start` and `eps_nuc_start` before the
+    // timestep checks read them (`star/private/struct_burn_mix.f90:309-311`).
+    mdot_model.ye_start.clone_from(&mdot_model.ye);
+    mdot_model.eps_nuc_start.clone_from(&mdot_model.eps_nuc);
     mdot_model.aux.step_hist.mstar_dot_old = -1.0e-8 * M_SUN / SECYER;
     mdot_model.mstar_dot = -1.0e-6 * M_SUN / SECYER;
     mdot_model.controls.mix_wind.delta_mdot_hard_limit = 0.5;
@@ -625,6 +649,10 @@ fn test_timestep_checks_match_177_and_253() {
         .mixing_type
         .fill(spyres_const::MixingType::NoMixing);
     ts_model.save_old_values();
+    // `save_start_values` latches `ye_start` and `eps_nuc_start` before the
+    // timestep checks read them (`star/private/struct_burn_mix.f90:309-311`).
+    ts_model.ye_start.clone_from(&ts_model.ye);
+    ts_model.eps_nuc_start.clone_from(&ts_model.eps_nuc);
     ts_model.dt = 100.0;
     ts_model.controls.ts_stop.use_dt_low_pass_controller = false;
     ts_model.controls.ts_stop.min_timestep_factor = 0.0;
@@ -1030,6 +1058,10 @@ fn test_gold_solver_iters_timestep_limit_overrides_relax_limit() {
     m.aux.step_hist.total_energy_end = -1.0e48;
     m.doing_first_model_of_run = false;
     m.save_old_values();
+    // `save_start_values` latches `ye_start` and `eps_nuc_start` before the
+    // timestep checks read them (`star/private/struct_burn_mix.f90:309-311`).
+    m.ye_start.clone_from(&m.ye);
+    m.eps_nuc_start.clone_from(&m.eps_nuc);
     m.dt = 100.0;
     m.controls.ts_stop.use_dt_low_pass_controller = false;
     m.controls.ts_stop.min_timestep_factor = 0.0;
@@ -1084,6 +1116,10 @@ fn test_zero_max_tries_runs_one_iteration_before_failing() {
     m.doing_first_model_of_run = false;
     set_hydro_vars(&mut m, false, false).expect("hydro");
     m.save_start_values().expect("start");
+    // Upstream `save_start_values` also latches `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
+    m.ye_start.clone_from(&m.ye);
+    m.eps_nuc_start.clone_from(&m.eps_nuc);
     spyres_star::record_start_of_step_energy_integrals(&mut m);
     m.lnd[3] += 0.2;
     m.pack_xh();

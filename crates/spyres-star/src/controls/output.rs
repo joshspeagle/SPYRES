@@ -137,6 +137,9 @@ pub struct OutputControls {
     /// Emit terminal diagnostics and abort `get_tau` on internal errors (`report_ierr`, `.false.` default, `controls.defaults:11473`).
     #[serde(default)]
     pub report_ierr: bool,
+    /// Write the value and limit when a timestep hard limit forces a retry (`report_dt_hard_limit_retries`, `.false.` default, `controls.defaults:11440`; read at `star/private/timestep.f90:395`).
+    #[serde(default)]
+    pub report_dt_hard_limit_retries: bool,
     /// Emit a terminal warning when non-split-burn rates reach `max_safe_logT_for_rates` (`warn_rates_for_high_temp`, `.true.` default, `controls.defaults:11604`).
     #[serde(default = "default_true")]
     pub warn_rates_for_high_temp: bool,
@@ -206,6 +209,7 @@ impl Default for OutputControls {
             warn_when_large_rel_run_e_err: 0.1,
             warn_when_large_virial_thm_rel_err: 1.0e-2,
             report_ierr: false,
+            report_dt_hard_limit_retries: false,
             warn_rates_for_high_temp: true,
             max_safe_logt_for_rates: 10.0,
         }

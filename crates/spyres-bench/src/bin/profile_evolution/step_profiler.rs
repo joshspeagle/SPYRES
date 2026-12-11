@@ -135,6 +135,10 @@ pub(super) fn measure_step_kernels_on_probe(
     let cache_hit_copy_sec = (warm_hydro_sec - turb_sec).max(0.0);
 
     probe.save_start_values()?;
+    // Upstream `save_start_values` also latches `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
+    probe.ye_start.clone_from(&probe.ye);
+    probe.eps_nuc_start.clone_from(&probe.eps_nuc);
     probe.pack_xh();
     if include_chem && probe.species > 0 {
         probe.xa_sub_xa_start.resize(probe.xa.len(), 0.0);
@@ -185,6 +189,10 @@ pub(super) fn measure_step_kernels_on_probe(
     let t0 = Instant::now();
     probe.save_old_values();
     probe.save_start_values()?;
+    // Upstream `save_start_values` also latches `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
+    probe.ye_start.clone_from(&probe.ye);
+    probe.eps_nuc_start.clone_from(&probe.eps_nuc);
     let xh_backup = black_box(probe.xh.clone());
     let species_backup = black_box(probe.xa.clone());
     black_box((xh_backup, species_backup));

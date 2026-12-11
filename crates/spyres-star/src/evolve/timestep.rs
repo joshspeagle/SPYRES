@@ -228,7 +228,8 @@ fn smoothed_var_sum(v: &[f64], v_old: &[f64]) -> f64 {
     // Callers guarantee `nz >= 3` and equal lengths (`eval_varcontrol`).
     let nz = v.len();
     let mut sum = 0.0_f64;
-    for k in 2..nz.saturating_sub(2) {
+    // `do k = 3, nz-2` (`star/private/timestep.f90:2332`).
+    for k in 2..nz - 2 {
         let s_new: f64 = v[k - 2..=k + 2].iter().sum();
         let s_old: f64 = v_old[k - 2..=k + 2].iter().sum();
         sum += (s_new - s_old).abs() / 5.0;

@@ -158,28 +158,73 @@ fn test_check_dx_reads_only_first_num_mix_boundaries_entries() {
 #[test]
 fn test_check_change_non_finite_delta_is_fatal_not_retry() {
     let mut slot = 0.0;
-    let r = check_change(f64::NAN, 1.0, 2.0, 1.0, "x", false, &mut slot);
+    let mut rel = 0.0;
+    let r =
+        check_change(f64::NAN, 1.0, 2.0, 1.0, "x", false, &mut slot, &mut rel);
     assert!(matches!(r, Err(CheckFailure::Fatal(_))));
 }
 
 #[test]
 fn test_check_change_overflowed_ratio_is_fatal() {
     let mut slot = 0.0;
-    let r = check_change(1.0e300, 1.0e-300, 0.0, 1.0, "x", false, &mut slot);
+    let mut rel = 0.0;
+    let r = check_change(
+        1.0e300, 1.0e-300, 0.0, 1.0, "x", false, &mut slot, &mut rel,
+    );
     assert!(matches!(r, Err(CheckFailure::Fatal(_))));
 }
 
 #[test]
 fn test_check_change_hard_limit_retries_and_soft_ratio_is_zeroed_below_one() {
     let mut slot = 7.0;
-    let r = check_change(3.0, 1.0, 2.0, 1.0, "x", false, &mut slot);
+    let mut rel = 0.0;
+    let r = check_change(3.0, 1.0, 2.0, 1.0, "x", false, &mut slot, &mut rel);
     assert!(matches!(r, Err(CheckFailure::Retry(_))));
-    let r = check_change(0.5, 1.0, 2.0, 1.0, "x", false, &mut slot);
+    let r = check_change(0.5, 1.0, 2.0, 1.0, "x", false, &mut slot, &mut rel);
     assert!(r.is_ok());
     assert_eq!(slot, 0.0);
-    let r = check_change(1.5, 1.0, 2.0, 1.0, "x", false, &mut slot);
+    let r = check_change(1.5, 1.0, 2.0, 1.0, "x", false, &mut slot, &mut rel);
     assert!(r.is_ok());
     assert_eq!(slot, 1.5);
+    // `relative_excess = (abs_change - lim)/lim` (`timestep.f90:759`).
+    assert_eq!(rel, 0.5);
+}
+
+#[test]
+fn test_check_change_nonpositive_limit_leaves_ratio_and_relative_excess_unset()
+{
+    // `if (lim <= 0) return` before either is written (`timestep.f90:758`).
+    let mut slot = 7.0;
+    let mut rel = -3.0;
+    let r = check_change(1.5, 0.0, 0.0, 1.0, "x", false, &mut slot, &mut rel);
+    assert!(r.is_ok());
+    assert_eq!((slot, rel), (7.0, -3.0));
+}
+
+#[test]
+fn test_check_integer_limit_leaves_ratio_untouched_for_nonpositive_value_or_limit(
+) {
+    // `if (value <= 0 .or. limit <= 0) return` (`timestep.f90:404`).
+    let mut r = 7.0;
+    assert!(check_integer_limit(false, 1, 5, -1, 0, "x", false, &mut r).is_ok());
+    assert!(check_integer_limit(false, 1, 0, -1, 9, "x", false, &mut r).is_ok());
+    assert!(
+        check_integer_limit(false, 1, 5, -1, -1, "x", false, &mut r).is_ok()
+    );
+    assert_eq!(r, 7.0);
+    // `10/5 - 0.05 = 1.95` (`timestep.f90:405`), zeroed when `<= 1`.
+    assert!(
+        check_integer_limit(false, 1, 5, -1, 10, "x", false, &mut r).is_ok()
+    );
+    assert_eq!(r, 10.0_f64 / 5.0 - 0.05);
+    assert!(check_integer_limit(false, 1, 5, -1, 5, "x", false, &mut r).is_ok());
+    assert_eq!(r, 0.0);
+    // Above a positive hard limit: retry, ratio untouched (`:392-401`).
+    r = 7.0;
+    let e = check_integer_limit(false, 1, 5, 8, 9, "x", false, &mut r);
+    assert_eq!(e, Err(String::from("x hard limit")));
+    assert_eq!(r, 7.0);
+    assert!(check_integer_limit(false, 1, 5, 8, 9, "x", true, &mut r).is_ok());
 }
 
 #[test]
@@ -655,6 +700,10 @@ fn test_rsp2_terminate_dt_and_max_age_skip_cycle_period_cap() {
         .expect("set_hydro_vars");
     crate::io::report::set_phot_info(&mut model);
     model.save_start_values().expect("save_start_values");
+    // Upstream's `save_start_values` also sets `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`), which
+    // `check_dlog_eps_nuc_change` reads unguarded (`timestep.f90:1453`).
+    crate::evolve::support::snapshot_step_start_extras(&mut model);
     model.save_old_values();
     model.doing_first_model_of_run = false;
     model.dt = 1.0e8;
