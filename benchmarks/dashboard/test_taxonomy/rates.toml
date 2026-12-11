@@ -226,6 +226,22 @@ kind = "oracle"
 provenance = "MESA 26.4.1 rates/test exact_tested_values.tsv records 356-357 (mg24<->na24 special weak lambdas, 0 ULP) and h5py digests of star/test_suite/custom_rates HDF5 tables (#161)"
 
 [[tests]]
+path = "crates/spyres-rates/tests/rates/weak_info_oracles.rs"
+language = "rust"
+module = "rates"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/weak_info_oracles/mesa_26_4_1_weak_info_oracles.tsv (librates.a eval_weak_reaction_info over arrays, #1616)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/weak_info_oracles/mesa_26_4_1_weak_info_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/weak_info_oracles/Makefile"
+precision = "exact"
+routines = [
+  "rates/private/eval_weak.f90::do_eval_weak_reaction_info",
+  "rates/public/rates_lib.f90::eval_weak_reaction_info",
+]
+
+[[tests]]
 path = "tests/physics/test_rates_wave3b3.py"
 language = "python"
 module = "rates"

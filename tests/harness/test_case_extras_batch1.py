@@ -1276,6 +1276,7 @@ def test_other_physics_hooks_kudritzki_grafener_and_invalid_scheme() -> None:
         "use_other_kap": True,
         "use_other_screening": True,
         "use_other_pressure": True,
+        "use_other_rate_get": True,
     }
     orig_dir = runner_paths.resolve_case_dir("star", "other_physics_hooks")
     snap = {

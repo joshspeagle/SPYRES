@@ -510,7 +510,12 @@ pub fn stardata_init(
     })
 }
 
-fn resolve_mesa_dir(my_mesa_dir: &str) -> Result<String, StarError> {
+/// `mesa_dir` as `const_def_init` sets it (`const/public/const_def.f90:186-198`):
+/// `my_mesa_dir` when it is not blank, else `$MESA_DIR`.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when both are blank.
+pub(crate) fn resolve_mesa_dir(my_mesa_dir: &str) -> Result<String, StarError> {
     let trimmed = my_mesa_dir.trim();
     if !trimmed.is_empty() {
         return Ok(trimmed.to_owned());

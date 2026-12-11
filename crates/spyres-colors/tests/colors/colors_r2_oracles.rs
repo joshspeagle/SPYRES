@@ -190,7 +190,12 @@ fn check_str(row: &OracleRow, consumed: &mut [bool], actual: &str) {
     {
         push_mismatch(format!(
             "str mismatch at row {} ({} / {} / {}): actual={trimmed:?} (len {}) vs exp={expected:?} (len {})",
-            row.idx, row.section, row.case_id, row.out_name, trimmed.len(), row.val_hex
+            row.idx,
+            row.section,
+            row.case_id,
+            row.out_name,
+            trimmed.len(),
+            row.val_hex
         ));
     }
 }
@@ -1117,6 +1122,7 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
                 make_csv: false,
                 sed_per_model: false,
                 colors_results_directory: "SED",
+                mesa_dir: crate::NO_MESA_TREE,
             },
             Some(&oracle_root()),
         )
@@ -1194,6 +1200,7 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
                 make_csv: false,
                 sed_per_model: false,
                 colors_results_directory: "SED",
+                mesa_dir: crate::NO_MESA_TREE,
             },
             Some(&oracle_root()),
         )
@@ -1209,6 +1216,7 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
                 make_csv: false,
                 sed_per_model: false,
                 colors_results_directory: "SED",
+                mesa_dir: crate::NO_MESA_TREE,
             },
             Some(&oracle_root()),
         )
@@ -1224,6 +1232,7 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
                 make_csv: false,
                 sed_per_model: false,
                 colors_results_directory: "SED",
+                mesa_dir: crate::NO_MESA_TREE,
             },
             Some(&oracle_root()),
         )
@@ -1478,15 +1487,20 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
                         make_csv: false,
                         sed_per_model: false,
                         colors_results_directory: "SED",
+                        mesa_dir: crate::NO_MESA_TREE,
                     },
                     None,
                 )
                 .unwrap();
                 let r_nc =
                     get_one("kurucz_hist", inst_name, "Hermite", msys, "ncols");
-                let ncols =
-                    how_many_colors_history_columns(true, inst_path, None)
-                        .unwrap();
+                let ncols = how_many_colors_history_columns(
+                    true,
+                    inst_path,
+                    crate::NO_MESA_TREE,
+                    None,
+                )
+                .unwrap();
                 check_i64(&r_nc, &mut consumed, ncols as i64);
 
                 let sec_name = format!("kurucz_hist_{inst_name}");
@@ -1828,6 +1842,7 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
             how_many_colors_history_columns(
                 false,
                 "data/colors_data/filters/Generic/Johnson",
+                crate::NO_MESA_TREE,
                 None,
             )
             .unwrap() as i64,
@@ -1853,6 +1868,7 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
             how_many_colors_history_columns(
                 false,
                 "./fixtures/filters_multi",
+                crate::NO_MESA_TREE,
                 Some(&oracle_root()),
             )
             .unwrap() as i64,
@@ -1878,6 +1894,7 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
                 make_csv: false,
                 sed_per_model: false,
                 colors_results_directory: "SED",
+                mesa_dir: crate::NO_MESA_TREE,
             },
             Some(&oracle_root()),
         )
@@ -1888,6 +1905,7 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
             how_many_colors_history_columns(
                 true,
                 "./fixtures/filters_multi",
+                crate::NO_MESA_TREE,
                 Some(&oracle_root()),
             )
             .unwrap() as i64,
@@ -1905,7 +1923,7 @@ fn test_mesa_26_4_1_colors_r2_wide_zero_ulp_oracles() {
             &mut consumed,
             "ST",
         );
-        assert_eq!(ctx_st.mag_system, MagSystem::St);
+        assert_eq!(ctx_st.mag_system, Some(MagSystem::St));
 
         let st_cols = ctx_st.column_names();
         let st_first =

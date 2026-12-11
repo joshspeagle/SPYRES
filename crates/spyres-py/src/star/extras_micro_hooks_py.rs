@@ -14,7 +14,9 @@ use std::sync::Arc;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use spyres_kap::KapConfig;
-use spyres_rates::{OtherScreening, RatesError, ScreenEval, ScreenInfo};
+use spyres_rates::{
+    OtherRateGet, OtherScreening, RatesError, ScreenEval, ScreenInfo, TFactors,
+};
 use spyres_star::micro::other_hooks::{
     OtherKapGetArgs, OtherKapGetHook, OtherKapGetResult, SetOpMonoFactorsArgs,
     SetOpMonoFactorsHook,
@@ -94,6 +96,45 @@ impl OtherScreening for PyOtherScreeningHook {
             .map_err(|e| {
                 RatesError::InvalidOption(format!(
                     "other_screening: {}",
+                    py_err_string(py, &e)
+                ))
+            })
+        })
+    }
+}
+
+/// Calls the extras object's `other_rate_get(ir, name, temp, raw_rate)`
+/// (`other_rate_get_interface`, `rates/public/rates_def.f90:786-797`), which
+/// returns the revised unscreened rate; a raised exception is upstream's
+/// non-zero `ierr`. `ir` is the 1-based reaction id, `name` its
+/// `reaction_name(ir)`, `temp` in K; the `T_Factors` argument is not passed.
+pub(crate) struct PyOtherRateGetHook {
+    pub(crate) py_obj: Arc<Py<PyAny>>,
+}
+
+impl OtherRateGet for PyOtherRateGetHook {
+    fn other_rate_get(
+        &self,
+        ir: usize,
+        name: &str,
+        temp: f64,
+        _tf: &TFactors,
+        raw_rate: &mut f64,
+    ) -> Result<(), RatesError> {
+        Python::attach(|py| {
+            (|| -> PyResult<f64> {
+                self.py_obj
+                    .bind(py)
+                    .call_method1(
+                        "other_rate_get",
+                        (ir, name, temp, *raw_rate),
+                    )?
+                    .extract()
+            })()
+            .map(|v| *raw_rate = v)
+            .map_err(|e| {
+                RatesError::InvalidOption(format!(
+                    "other_rate_get: {}",
                     py_err_string(py, &e)
                 ))
             })

@@ -62,10 +62,9 @@ upstream_lines = 346
 upstream_sha256 = "d8afb36a1a82449ebc22762d790fb6188a66cfc6b96038e3ade4050d60b0cb53"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/weak.rs"]
-routine_map_partial = ["do_eval_weak_reaction_info"]
-notes = "Audited under PR-B (#1198/#1262, updated #897): 1 full, 1 partial, 1 N/A, 0 unmapped (eval_weak_reaction_info fallback/blend also implemented in crates/spyres-rates/src/weak.rs; per-net dispatch lives in spyres-net)."
+notes = "Audited under PR-B (#1198/#1262, updated #897, #1616): 2 full, 1 N/A, 0 unmapped. do_eval_weak_reaction_info is the array interface eval_weak_reaction_info_n (weaklib, Suzuki, weak_lowT_rate blend over n reactions), matched bit for bit by benchmarks/fortran_mesa/weak_info_oracles; per-reaction dispatch for the nets stays in spyres-net."
 [files.routine_map]
-"do_eval_weak_reaction_info" = "crates/spyres-net/src/weak_eval.rs::eval_single_weak_blended+eval_single_weak_blended_with_table+eval_weak_blended_no_special"
+"do_eval_weak_reaction_info" = "crates/spyres-rates/src/weak.rs::eval_weak_reaction_info_n"
 "do_eval_weaklib_reaction_info" = "crates/spyres-rates/src/weak.rs::eval_weak_reaction_pair+try_eval_weak_reaction_with_table"
 
 [[files]]
@@ -638,8 +637,7 @@ upstream_lines = 974
 upstream_sha256 = "b79b9ef58c4ffdf1055df4015f150659612f54faa0c07fdb07daa2d52fbf0c27"
 status = "partial"
 spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/screen.rs", "crates/spyres-rates/src/ecapnuc.rs", "crates/spyres-rates/src/pycno.rs", "crates/spyres-rates/src/user_tables.rs", "crates/spyres-rates/src/raw_rates.rs", "crates/spyres-rates/src/weak.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/rate_cache.rs", "crates/spyres-rates/src/tfactors.rs", "crates/spyres-rates/src/loader/mod.rs", "crates/spyres-rates/src/loader/ecapture.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-net/src/screen.rs", "crates/spyres-rates/src/types.rs", "crates/spyres-rates/src/ecapture.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-rates/src/other_screening.rs", "crates/spyres-rates/src/coulomb.rs", "crates/spyres-rates/src/rates_api.rs", "crates/spyres-rates/src/rates_state/initialize.rs", "crates/spyres-rates/src/rates_state/reaclib.rs", "crates/spyres-rates/src/reaclib_support.rs"]
-routine_map_partial = ["eval_weak_reaction_info"]
-notes = "Audited under #1198/#1262 (#745, #897) + #1524 (R2-A): 36 full (15 promoted via rates_r2_oracles: handle builders, mazurek/n14_ec, num_reaction_io, reverse_factor 2to1/2to2, rates_warning_init, screening_option_str), 15 partial (7 spyres-net, rates_eval_reaclib_21/22 caller-supplied REACLIB, raw/weak/table I/O).; eval_using_rate_tables, get_raw_rate(s), rates_eval_reaclib_21/22 and screen_init_AZ_info now call the exact rates_support, raw_rates and screen5 ports (screen_init_az_info is screen5_init_az_info, which spyres-net uses for make_screening_tables); eval_weak_reaction_info remains partial (per-reaction blended evaluation in spyres-net, not the array interface)."
+notes = "Audited under #1198/#1262 (#745, #897) + #1524 (R2-A): 36 full (15 promoted via rates_r2_oracles: handle builders, mazurek/n14_ec, num_reaction_io, reverse_factor 2to1/2to2, rates_warning_init, screening_option_str), 15 partial (7 spyres-net, rates_eval_reaclib_21/22 caller-supplied REACLIB, raw/weak/table I/O).; eval_using_rate_tables, get_raw_rate(s), rates_eval_reaclib_21/22 and screen_init_AZ_info now call the exact rates_support, raw_rates and screen5 ports (screen_init_az_info is screen5_init_az_info, which spyres-net uses for make_screening_tables); eval_weak_reaction_info is the array interface eval_weak_reaction_info_n, including eval_ecapture_reaction_info when do_ecapture (#1616)."
 [files.routine_map]
 "rates_init" = "crates/spyres-rates/src/rates_state/initialize.rs::RatesState::rates_init"
 "add_reaction_for_handle" = "crates/spyres-rates/src/rates_state/initialize.rs::RatesState::do_add_reaction_for_handle"
@@ -656,7 +654,7 @@ notes = "Audited under #1198/#1262 (#745, #897) + #1524 (R2-A): 36 full (15 prom
 "eval_salpeter_screening" = "crates/spyres-rates/src/screen.rs::screen_salpeter"
 "eval_tfactors" = "crates/spyres-rates/src/tfactors.rs::TFactors::from_log_t"
 "eval_using_rate_tables" = "crates/spyres-net/src/rate_cache.rs::NetGeneralInfo::eval_raw_rates_from_tables+eval_raw_rates_with_grid"
-"eval_weak_reaction_info" = "crates/spyres-rates/src/weak.rs::eval_weak_reaction_info"
+"eval_weak_reaction_info" = "crates/spyres-rates/src/weak.rs::eval_weak_reaction_info_n+eval_weak_reaction_info"
 "extract_reaclib_rates" = "crates/spyres-rates/src/rates_state/reaclib.rs::RatesState::extract_reaclib_rates"
 "get_ecapture_info_list_id" = "crates/spyres-rates/src/loader/ecapture.rs::EcaptureTables::pair_data"
 "get_ecapture_rate_id" = "crates/spyres-rates/src/loader/ecapture.rs::EcaptureTables::pair_data"

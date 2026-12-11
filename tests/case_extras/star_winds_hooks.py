@@ -506,8 +506,7 @@ class OtherPhysicsHooksStarExtras:
     `ierr = 0` in all 3,493,905 calls
     (`benchmarks/fortran_mesa/eos_ierr_tap/`);
     `my_other_eos_frac` and `my_other_eos_component` are installed with
-    `use_other_eos_component = .false.` (`:67`); `my_rate_get` changes a rate
-    only under `.false. .and. ...` (`:388`); `my_close_gaps` replaces
+    `use_other_eos_component = .false.` (`:67`); `my_close_gaps` replaces
     `close_gaps`, which returns at once for the default
     `min_convective_gap`, `min_thermohaline_gap` and `min_semiconvection_gap`
     of `-1` (`star/private/mix_info.f90:1129`,
@@ -548,7 +547,7 @@ class OtherPhysicsHooksStarExtras:
         # measured in `benchmarks/fortran_mesa/eos_ierr_tap/` (`#827`).
         "my_other_eos_results": "inert",
         "my_other_pressure": "inert",
-        "my_rate_get": "inert",
+        "my_rate_get": "other_rate_get",
         "my_screening": "other_screening",
         "other_mesh_delta_coeff_factor": "other_mesh_delta_coeff_factor",
         "other_wind": "other_wind",
@@ -717,10 +716,11 @@ class OtherPhysicsHooksStarExtras:
         `star/test_suite/other_physics_hooks/src/xtrans_mesh_factor/xtrans_mesh_factor_extras_controls.inc:2`
         set
         `use_other_timestep_limit` and `use_other_mesh_delta_coeff_factor`;
-        `:62`, `:71` and `:80` set `use_other_kap`, `use_other_screening` and
-        `use_other_pressure`; the engine's default `other_pressure` zeroes
-        `extra_pressure` as `my_other_pressure` does. The EOS, rate and gap
-        hooks of `:65-78` are inert (class docstring).
+        `:62`, `:71`, `:74` and `:80` set `use_other_kap`,
+        `use_other_screening`, `use_other_rate_get` and `use_other_pressure`;
+        the engine's default `other_pressure` zeroes `extra_pressure` as
+        `my_other_pressure` does. The EOS and gap hooks of `:65-78` are inert
+        (class docstring).
         """
         case_dir = str(state.get("case_dir", "")).strip()
         if case_dir:
@@ -733,6 +733,7 @@ class OtherPhysicsHooksStarExtras:
             "use_other_mesh_delta_coeff_factor": True,
             "use_other_kap": True,
             "use_other_screening": True,
+            "use_other_rate_get": True,
             "use_other_pressure": True,
         }
 
@@ -772,6 +773,21 @@ class OtherPhysicsHooksStarExtras:
             `(screen, dscreendt, dscreendd)`.
         """
         return 1.0, 0.0, 0.0
+
+    def other_rate_get(
+        self, _ir: int, _name: str, _temp: float, raw_rate: float
+    ) -> float:
+        """`my_rate_get` (`:376-395`): `ierr = 0` and the rate unchanged.
+
+        Its only change is under `.false. .and. ...` (`:388`). Installed
+        through `use_other_rate_get` (`:74-75`), it runs after every rate
+        the rate tables are built from
+        (`rates/private/raw_rates.f90:754-756`).
+
+        Returns:
+            The unscreened rate, unchanged.
+        """
+        return raw_rate
 
     def other_overshooting_scheme(
         self, state: dict[str, Any], i_bdy: int, j_param: int

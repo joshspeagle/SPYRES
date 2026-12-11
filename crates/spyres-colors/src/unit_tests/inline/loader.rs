@@ -3,13 +3,8 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use super::atmosphere::{
-    load_lookup_table_entries, load_vega_file, VegaSpectrum,
-};
-use super::filters_csv::{
-    builtin_gaia_loaded_filters, builtin_johnson_loaded_filters,
-    load_instrument_filters,
-};
+use super::atmosphere::{load_lookup_table_entries, load_vega, VegaSpectrum};
+use super::filters_csv::load_instrument_filters;
 use super::*;
 use crate::sed_cube::{builtin_sed_cube, builtin_sed_cube_arc};
 use crate::D_10PC_CM;
@@ -47,13 +42,29 @@ fn builtin_sed_cube_arc_shares_singleton_allocation() {
     assert!(std::ptr::eq(static_ref, arc_ref.as_ref()));
 }
 
+/// A `mesa_dir` with no MESA tree under it, so every default path resolves
+/// to a missing file and the packaged MESA copy is read.
+const NO_MESA_TREE: &str = "/nonexistent-mesa-root";
+
+fn packaged_only() -> ColorsFs<'static> {
+    ColorsFs {
+        mesa_dir: NO_MESA_TREE,
+        case_dir: None,
+    }
+}
+
 #[test]
-fn builtin_johnson_allows_zero_vega_zp_at_load_matching_upstream() {
+fn packaged_johnson_keeps_raw_zero_points_at_load_matching_upstream() {
     let narrow_vega = VegaSpectrum {
         wavelengths: vec![4000.0, 5000.0],
         fluxes: vec![1.0e-8, 1.0e-8],
     };
-    let filters = builtin_johnson_loaded_filters(Some(&narrow_vega)).expect(
+    let filters = load_instrument_filters(
+        "data/colors_data/filters/Generic/Johnson",
+        &narrow_vega,
+        packaged_only(),
+    )
+    .expect(
         "upstream colors_lib stores raw zero points without load rejection",
     );
     // B (`filters[0]`) overlaps `[4000, 5000]` AA, while I (`filters[1]`)
@@ -64,17 +75,54 @@ fn builtin_johnson_allows_zero_vega_zp_at_load_matching_upstream() {
 }
 
 #[test]
-fn load_instrument_filters_on_disk_johnson_requires_vega_sed() {
+fn missing_path_outside_the_packaged_files_is_an_io_error() {
+    let vega = load_vega(
+        "data/colors_data/stellar_models/vega_flam.csv",
+        packaged_only(),
+    )
+    .expect("packaged Vega SED");
+    let err = load_instrument_filters(
+        "data/colors_data/filters/Other/Set",
+        &vega,
+        packaged_only(),
+    )
+    .expect_err("a path that is neither on disk nor packaged must error");
+    assert!(matches!(err, ColorsError::IoError { .. }));
+    // The packaged copy answers only its exact path under `mesa_dir`.
+    let err = load_vega(
+        "data/colors_data/stellar_models/vega_flam.csv",
+        ColorsFs {
+            mesa_dir: "",
+            case_dir: None,
+        },
+    )
+    .expect_err("'/data/...' is not the packaged path under mesa_dir");
+    assert!(matches!(err, ColorsError::IoError { .. }));
+}
+
+#[test]
+fn file_on_disk_takes_precedence_over_the_packaged_copy() {
     let temp = TempDirGuard::new("disk_johnson");
     let inst_dir = temp.path().join("data/colors_data/filters/Generic/Johnson");
     fs::create_dir_all(&inst_dir).expect("create disk Johnson dir");
-    let err = load_instrument_filters(
+    fs::write(inst_dir.join("Johnson"), "B.dat\n").unwrap();
+    fs::write(inst_dir.join("B.dat"), "w,t\n4000.0 0.5\n5000.0 0.5\n").unwrap();
+    let mesa_dir = temp.path().to_str().expect("utf8 temp path");
+    let fs_ctx = ColorsFs {
+        mesa_dir,
+        case_dir: None,
+    };
+    let vega =
+        load_vega("data/colors_data/stellar_models/vega_flam.csv", fs_ctx)
+            .expect("Vega missing on disk is read from the packaged copy");
+    let filters = load_instrument_filters(
         "data/colors_data/filters/Generic/Johnson",
-        None,
-        Some(temp.path()),
+        &vega,
+        fs_ctx,
     )
-    .expect_err("on-disk Johnson dir without disk Vega SED must error");
-    assert!(matches!(err, ColorsError::IoError { .. }));
+    .expect("disk filter set");
+    assert_eq!(filters.len(), 1);
+    assert_eq!(filters[0].wavelengths, [4000.0, 5000.0]);
 }
 
 #[test]
@@ -123,9 +171,12 @@ fn load_lookup_table_applies_upstream_defaults_and_errors_only_on_short_rows() {
 }
 
 #[test]
-fn builtin_gaia_filters_parse_propagate_error_and_match_disk() {
-    let filters = builtin_gaia_loaded_filters(None)
-        .expect("built-in Gaia filters must load");
+fn packaged_gaia_filters_load_and_match_a_local_mesa_tree() {
+    const GAIA: &str = "data/colors_data/filters/GAIA/GAIA";
+    const VEGA: &str = "data/colors_data/stellar_models/vega_flam.csv";
+    let vega = load_vega(VEGA, packaged_only()).expect("packaged Vega SED");
+    let filters = load_instrument_filters(GAIA, &vega, packaged_only())
+        .expect("packaged Gaia filters must load");
     let names: Vec<&str> = filters.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(names, ["G", "Gbp", "Grp", "Grvs"]);
     let counts: Vec<usize> =
@@ -141,58 +192,27 @@ fn builtin_gaia_filters_parse_propagate_error_and_match_disk() {
         wavelengths: vec![20000.0, 30000.0],
         fluxes: vec![1.0e-8, 1.0e-8],
     };
-    let off_band = builtin_gaia_loaded_filters(Some(&off_band_vega)).expect(
-        "upstream colors_lib stores raw -1.0 sentinel for off-band Vega",
-    );
+    let off_band =
+        load_instrument_filters(GAIA, &off_band_vega, packaged_only()).expect(
+            "upstream colors_lib stores raw -1.0 sentinel for off-band Vega",
+        );
     assert_eq!(off_band[3].name, "Grvs");
     assert_eq!(off_band[3].vega_zero_point.to_bits(), (-1.0_f64).to_bits());
 
-    if let Some(mesa_dir) = std::env::var_os("MESA_DIR") {
-        let mesa_root = PathBuf::from(mesa_dir);
-        let gaia_index =
-            mesa_root.join("data/colors_data/filters/GAIA/GAIA/GAIA");
-        let vega_path =
-            mesa_root.join("data/colors_data/stellar_models/vega_flam.csv");
-        if gaia_index.is_file() && vega_path.is_file() {
-            let vega = load_vega_file(&vega_path).expect("load MESA Vega");
-            let disk_filters = load_instrument_filters(
-                "data/colors_data/filters/GAIA/GAIA",
-                Some(&vega),
-                None,
-            )
-            .expect("load disk Gaia filters");
-            assert_eq!(disk_filters.len(), filters.len());
-            for (builtin, disk) in filters.iter().zip(disk_filters.iter()) {
-                assert_eq!(builtin.name, disk.name);
-                assert_eq!(
-                    builtin.vega_zero_point.to_bits(),
-                    disk.vega_zero_point.to_bits()
-                );
-                assert_eq!(
-                    builtin.ab_zero_point.to_bits(),
-                    disk.ab_zero_point.to_bits()
-                );
-                assert_eq!(
-                    builtin.st_zero_point.to_bits(),
-                    disk.st_zero_point.to_bits()
-                );
-            }
+    // With a local MESA tree the same paths read the files on disk, which
+    // must give the same filters.
+    if let Ok(mesa_dir) = std::env::var("MESA_DIR") {
+        if Path::new(&mesa_dir).join(GAIA).join("GAIA").is_file() {
+            let disk = ColorsFs {
+                mesa_dir: &mesa_dir,
+                case_dir: None,
+            };
+            let vega = load_vega(VEGA, disk).expect("load MESA Vega");
+            let disk_filters = load_instrument_filters(GAIA, &vega, disk)
+                .expect("load disk Gaia filters");
+            assert_eq!(disk_filters, filters);
         }
     }
-}
-
-#[test]
-fn load_instrument_filters_on_disk_gaia_requires_vega_sed() {
-    let temp = TempDirGuard::new("disk_gaia");
-    let inst_dir = temp.path().join("data/colors_data/filters/GAIA/GAIA");
-    fs::create_dir_all(&inst_dir).expect("create disk Gaia dir");
-    let err = load_instrument_filters(
-        "data/colors_data/filters/GAIA/GAIA",
-        None,
-        Some(temp.path()),
-    )
-    .expect_err("on-disk Gaia dir without disk Vega SED must error");
-    assert!(matches!(err, ColorsError::IoError { .. }));
 }
 
 #[test]
@@ -247,6 +267,7 @@ fn non_last_filter_csv_error_sets_neg1_without_failing_while_last_fails() {
         make_csv: true,
         sed_per_model: true,
         colors_results_directory: "./results",
+        mesa_dir: "",
     };
     let ctx = ColorsContext::load(&cfg, Some(root)).unwrap();
     let ok_out = ctx

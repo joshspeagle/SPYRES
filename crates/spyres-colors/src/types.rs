@@ -309,6 +309,21 @@ impl MagSystem {
             _ => Err(ColorsError::UnknownMagSystem(name.to_string())),
         }
     }
+
+    /// The system `data_for_colors_history_columns` selects for `name`
+    /// (`colors/private/colors_history.f90:119-128`): `trim(mag_system)`
+    /// matched exactly against `VEGA`/`Vega`/`vega`, `AB`/`ab` and
+    /// `ST`/`st`. Any other name selects no system, and upstream then uses
+    /// a zero point of `-1`.
+    #[must_use]
+    pub fn from_upstream(name: &str) -> Option<Self> {
+        match name.trim_end_matches(' ') {
+            "VEGA" | "Vega" | "vega" => Some(Self::Vega),
+            "AB" | "ab" => Some(Self::Ab),
+            "ST" | "st" => Some(Self::St),
+            _ => None,
+        }
+    }
 }
 
 /// 3D stellar atmosphere SED interpolation method.
