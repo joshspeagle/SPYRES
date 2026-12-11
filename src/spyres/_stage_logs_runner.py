@@ -411,21 +411,32 @@ def _stage_case_tree(
     orig_case_dir: pathlib.Path,
     tmp_root: pathlib.Path,
 ) -> pathlib.Path:
-    """Stage ``orig_case_dir`` with relative sibling links cleanly in tmp."""
+    """Stage ``orig_case_dir`` with relative sibling links cleanly in tmp.
+
+    The staged tree mirrors three ancestor levels of the case, so that a
+    relative path written for the upstream layout resolves inside the stage.
+    ``tmp_root`` stands for the MESA root: a case's own
+    ``&star_job mesa_dir = '../../..'`` (``star/test_suite/starspots``)
+    reaches ``tmp_root/data/version_number`` through the linked siblings.
+    """
     case_name = orig_case_dir.name or "case"
     parent = orig_case_dir.parent
+    gparent = parent.parent
     parent_name = (
         parent.name if parent != orig_case_dir and parent.name else "suite"
     )
-    staged_gparent = tmp_root / "g"
+    gparent_name = gparent.name if gparent != parent and gparent.name else "g"
+    staged_gparent = tmp_root / gparent_name
     staged_parent = staged_gparent / parent_name
     staged_dir = staged_parent / case_name
     staged_parent.mkdir(parents=True, exist_ok=True)
 
-    if parent != orig_case_dir and parent.parent != parent:
-        gparent = parent.parent
+    if parent != orig_case_dir and gparent != parent:
         if gparent.parent != gparent:
             _link_siblings(gparent, staged_gparent, parent_name)
+            root = gparent.parent
+            if root.parent != root:
+                _link_siblings(root, tmp_root, gparent_name)
         _link_siblings(parent, staged_parent, case_name)
 
     shutil.copytree(
