@@ -65,21 +65,22 @@ pub trait RootReal: Copy {
     fn max(a: Self, b: Self) -> Self;
 }
 
+// Text-order arithmetic through the x86 NaN helpers (#1606).
 impl RootReal for f64 {
     fn from_r(r: f64) -> Self {
         r
     }
     fn add(self, b: Self) -> Self {
-        self + b
+        spyres_math::f_add_mesa(self, b)
     }
     fn sub(self, b: Self) -> Self {
-        self - b
+        spyres_math::f_sub_mesa(self, b)
     }
     fn mul(self, b: Self) -> Self {
-        self * b
+        spyres_math::f_mul_mesa(self, b)
     }
     fn div(self, b: Self) -> Self {
-        self / b
+        spyres_math::f_div_mesa(self, b)
     }
     fn neg(self) -> Self {
         -self

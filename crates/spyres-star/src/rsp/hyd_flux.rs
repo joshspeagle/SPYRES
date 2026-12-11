@@ -71,10 +71,6 @@ pub struct RspLcOut {
 }
 
 /// Face Stellingwerf radiative flux $F_r$ (`T_form_of_calc_Fr`) and partials.
-///
-/// The upstream seventh output `dFr_dVol_00` is omitted: it is left
-/// unassigned on the `i < 1`, `i == NZN`, and early-return paths and is never
-/// read by the upstream caller (`star/private/rsp_step.f90:3781, 3810-3812`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RspFrTOut {
     /// Face radiative flux $F_r$ ($\mathrm{erg\,cm^{-2}\,s^{-1}}$).
@@ -89,6 +85,12 @@ pub struct RspFrTOut {
     pub dfr_dt_out: f64,
     /// Analytical partial $\partial F_r / \partial T_{00}$.
     pub dfr_dt_00: f64,
+    /// Analytical partial $\partial F_r / \partial V_{00}$
+    /// (`star/private/rsp_step.f90:3781`). Upstream leaves this `intent(out)`
+    /// argument unassigned on the `i < 1`, `i == NZN`, and early-return paths,
+    /// so the caller's local keeps its `-finit-real=snan` value
+    /// `7FF4000000000000` (`#1491`); no caller reads it.
+    pub dfr_dvol_00: f64,
 }
 
 /// Time-weighted combined pressure `XP` (`rsp_calc_XP`) and partials.
@@ -106,6 +108,9 @@ pub struct RspXpOut {
     pub d_xp_dr_in: f64,
     /// Analytical partial $\partial \mathrm{XP} / \partial r_{00}$.
     pub d_xp_dr_00: f64,
+    /// Analytical partial $\partial \mathrm{XP} / \partial V_{00}$
+    /// (`star/private/rsp_step.f90:2541-2544`); no caller reads it.
+    pub d_xp_dvol_00: f64,
 }
 
 /// Evaluates turbulent luminosity $L_t$ at face `i` (`0..=nzn`)
@@ -255,6 +260,8 @@ pub fn t_form_of_calc_fr(
     i: usize,
 ) -> RspFrTOut {
     let nzn = wk.nzn;
+    // Unassigned `dFr_dVol_00` (`-finit-real=snan`, `#1491`).
+    let unset = f64::from_bits(0x7FF4_0000_0000_0000);
     if i < 1 {
         let l_in = if model.controls.rsp.hydro_only {
             0.0
@@ -263,6 +270,7 @@ pub fn t_form_of_calc_fr(
         };
         return RspFrTOut {
             fr_00: l_in / (4.0 * PI * spyres_math::pow2(model.r_center)),
+            dfr_dvol_00: unset,
             ..RspFrTOut::default()
         };
     }
@@ -272,6 +280,7 @@ pub fn t_form_of_calc_fr(
         return RspFrTOut {
             fr_00,
             dfr_dt_00: 4.0 * fr_00 / model.t[k0],
+            dfr_dvol_00: unset,
             ..RspFrTOut::default()
         };
     }
@@ -280,12 +289,18 @@ pub fn t_form_of_calc_fr(
     let wp = spyres_math::powi_f90(model.t[ko], 4);
     let bw = 4.0 * (model.ln_t[ko] - model.ln_t[k0]);
     if bw.abs() < 1.0e-20 {
-        return RspFrTOut::default();
+        return RspFrTOut {
+            dfr_dvol_00: unset,
+            ..RspFrTOut::default()
+        };
     }
     let (op0, opo) = (model.opacity[k0], model.opacity[ko]);
     let bk = spyres_math::log(opo / op0);
     if (1.0 - bk / bw).abs() < 1.0e-15 || (bw - bk).abs() < 1.0e-15 {
-        return RspFrTOut::default();
+        return RspFrTOut {
+            dfr_dvol_00: unset,
+            ..RspFrTOut::default()
+        };
     }
     let t1 =
         -dc.cl * spyres_math::pow2(model.r[k0]) / (4.0 * PI * model.dm_bar[k0]);
@@ -306,6 +321,7 @@ pub fn t_form_of_calc_fr(
             + dfr_dk_out * wk.dk_dt[i + 1],
         dfr_dt_00: -4.0 * (t3 / model.t[k0]) * (w * bw / op0 - t2 * bk / bw)
             + dfr_dk_00 * wk.dk_dt[i],
+        dfr_dvol_00: dfr_dk_00 * wk.dk_dvol[i],
     }
 }
 
@@ -354,6 +370,9 @@ pub fn rsp_calc_xp(
         d_xp_dr_00: dc.theta * (wk.d_pg_dr_00[i] + pf * wk.d_pr_dr_00[i])
             + dc.thetaq * wk.d_pvsc_dr_00[i]
             + dc.thetat * wk.dptrb_dr_00[i],
+        d_xp_dvol_00: dc.theta * (wk.d_pg_dvol[i] + pf * wk.d_pr_dvol[i])
+            + dc.thetaq * wk.d_pvsc_dvol[i]
+            + dc.thetat * wk.dptrb_dvol_00[i],
     }
 }
 

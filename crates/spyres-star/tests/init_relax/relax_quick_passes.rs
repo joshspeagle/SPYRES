@@ -280,7 +280,7 @@ fn test_set_cumulative_energy_error_at_step_resets_after_target_step() {
     let hist_out = tmp.root.join("history.data");
     let log_opts = StarLogsOptions::from_target(&hist_out, false, false, false);
     let mut writer = log_opts
-        .build_writer_with_extras(&model, &tmp.root, None, &extras)
+        .build_writer_with_extras(&mut model, &tmp.root, None, &extras)
         .expect("build writer")
         .expect("writer present");
 

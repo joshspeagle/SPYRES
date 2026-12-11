@@ -4,7 +4,7 @@
 
 use spyres_autodiff::f_min_mesa;
 use spyres_const::{ONE_THIRD, TWO_THIRDS};
-use spyres_math::{f_add_mesa, f_mul_mesa};
+use spyres_math::{f_add_mesa, f_mul_mesa, f_sub_mesa};
 
 use crate::tfactors::TFactors;
 
@@ -106,7 +106,9 @@ pub fn rate_mg24ap_fxt(tf: &TFactors) -> (f64, f64) {
         + 1.61 * tf.t9
         + 89.87 * tf.t943
         + 28.66 * tf.t953;
-    let term1 = aa * bb;
+    // `ratelib.o:0x6ab9` `mulsd aa,bb` (dst `bb`): `T9 = +Inf` makes `0*Inf`,
+    // a created NaN whose x86 bits are selected explicitly (#1606).
+    let term1 = f_mul_mesa(bb, aa);
     let aa2 = 129.0 * tf.t9i32 * spyres_math::exp(-2.517 * tf.t9i);
     let bb2 = 5660.0 * tf.t972 * spyres_math::exp(-3.421 * tf.t9i);
     let cc = RC148 * 3.89e-8 * tf.t9i32 * spyres_math::exp(-0.853 * tf.t9i);
@@ -252,8 +254,15 @@ pub fn rate_cl35pg_fxt(tf: &TFactors) -> (f64, f64) {
     if tf.t9 < LOW_T9_CUTOFF {
         return (0.0, 0.0);
     }
-    let aa = 1.0 + 1.761e-1 * tf.t9 - 1.322e-2 * tf.t92 + 5.245e-4 * tf.t93;
-    let exp_arg = f_neg_mesa(f_mul_mesa(f_mul_mesa(29.483, tf.t9i13), aa));
+    // `ratelib.f90:2715` (`ratelib.o:0x5ec6` `subsd` with dst `T9*c + 1`,
+    // `0x5ed7` `addsd`; `0x5eeb` `mulsd 29.483*T9i13,aa` with dst `aa`, then
+    // `0x5eef` `xorpd`). `T9 = +Inf` makes `Inf - Inf`, a created NaN that
+    // the negation then flips (#1606).
+    let aa = f_add_mesa(
+        f_sub_mesa(1.0 + 1.761e-1 * tf.t9, 1.322e-2 * tf.t92),
+        5.245e-4 * tf.t93,
+    );
+    let exp_arg = f_neg_mesa(f_mul_mesa(aa, f_mul_mesa(29.483, tf.t9i13)));
     let term = f_mul_mesa(4.48e16 * tf.t9i23, spyres_math::exp(exp_arg));
     (term, rev_exp_mesa(term, 7.568e10 * tf.t932, 98.722, tf.t9i))
 }
@@ -546,11 +555,17 @@ pub fn rate_fe53ng_fxt(tf: &TFactors) -> (f64, f64) {
     if tf.t9 < LOW_T9_CUTOFF {
         return (0.0, 0.0);
     }
-    let tq1 = tf.t9 / 0.348;
+    let tq1 = spyres_math::f_div_mesa(tf.t9, 0.348);
     let tq10 = spyres_math::pow(tq1, 0.10);
-    let tq2 = tf.t9 - 0.348;
-    let term = 1.817e6 * tq10 * spyres_math::exp(-0.06319 * tq2);
-    (term, rev_exp_mesa(term, 1.56e11 * tf.t932, 155.284, tf.t9i))
+    let tq2 = spyres_math::f_sub_mesa(tf.t9, 0.348);
+    let term = spyres_math::f_mul_mesa(
+        spyres_math::f_mul_mesa(1.817e6, tq10),
+        spyres_math::exp(f_neg_mesa(spyres_math::f_mul_mesa(0.06319, tq2))),
+    );
+    (
+        term,
+        rev_exp_mesa(term, f_mul_mesa(1.56e11, tf.t932), 155.284, tf.t9i),
+    )
 }
 
 /// Evaluates `fe54(p,g)co55` forward and reverse rates

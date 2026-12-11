@@ -33,6 +33,7 @@ struct CachedMicroKey {
     chem_id: Vec<usize>,
     net_name: String,
     change_net: bool,
+    change_initial_net: bool,
     new_net_name: String,
     rsp_flag: bool,
     rsp2_flag: bool,
@@ -93,6 +94,7 @@ impl Default for CachedMicroKey {
             chem_id: Vec::new(),
             net_name: String::new(),
             change_net: false,
+            change_initial_net: false,
             new_net_name: String::new(),
             rsp_flag: false,
             rsp2_flag: false,
@@ -205,6 +207,7 @@ impl CachedMicroKey {
             || self.chem_id != model.chem_id
             || self.net_name != j.net_name
             || self.change_net != j.change_net
+            || self.change_initial_net != j.change_initial_net
             || self.new_net_name != j.new_net_name
             || self.reaction_for_special_factor != j.reaction_for_special_factor
             || self.filename_of_special_rate != j.filename_of_special_rate
@@ -252,6 +255,7 @@ impl CachedMicroKey {
         self.chem_id.clone_from(&model.chem_id);
         self.net_name.clone_from(&j.net_name);
         self.change_net = j.change_net;
+        self.change_initial_net = j.change_initial_net;
         self.new_net_name.clone_from(&j.new_net_name);
         self.rsp_flag = c.rsp_flag;
         self.rsp2_flag = c.rsp2_flag;
@@ -603,6 +607,10 @@ impl CachedMicroOutputs {
                 qq
             ]
         );
+        // The start-value latch and `set_rv_info` of the `set_basic_vars`
+        // this restore stands in for (`star/private/hydro_vars.f90:719-745`).
+        let nz = model.nz;
+        crate::state::star_utils_start::latch_start_values(model, 0, nz);
         model.set_m_grav_and_grav()
     }
 
@@ -773,6 +781,7 @@ fn eval_raw_microphysics_with_net_raw(
         if !skip_kap {
             crate::micro::op_mono::prepare_op_mono(model)?;
         }
+        crate::micro::micro::set_extra_opacity_factor(model)?;
         do_neu(model)?;
         if !skip_kap {
             eval_kap_all_cells(model)?;
@@ -971,6 +980,7 @@ impl MicrophysicsCache {
         if model.controls.use_other_kap
             || model.controls.use_other_neu
             || model.controls.use_other_screening
+            || model.controls.use_other_opacity_factor
             || crate::micro::op_mono::op_mono_may_be_active(
                 &model.controls.op_mono,
             )

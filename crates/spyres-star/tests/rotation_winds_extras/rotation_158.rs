@@ -575,6 +575,11 @@ fn test_omega_mix_standalone_conservation_and_binary_implicit_spin_orbit() {
             target_omega: target,
             rate_hz: 1.0e-10,
         }));
+    // Upstream adds the implicit-torque Jacobian terms and skips the
+    // conservation check only under `use_other_torque_implicit`
+    // (`star/private/solve_omega_mix.f90:294-295, 645`); upstream's binary
+    // module never installs `binary_other_torque_implicit`.
+    m.controls.use_other_torque_implicit = true;
     let mut extras = DefaultStarExtras;
     let out = do_solve_omega_mix_with_extras(&mut m, 5.0e11, &mut extras)
         .expect("binary_other_torque_implicit");

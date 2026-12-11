@@ -120,13 +120,13 @@ fn xflow(sign: bool, y: f64) -> f64 {
 
 /// `__math_oflow(sign)`: `+-inf`.
 #[inline]
-fn math_oflow(sign: bool) -> f64 {
+pub(super) fn math_oflow(sign: bool) -> f64 {
     xflow(sign, TWO_P769)
 }
 
 /// `__math_uflow(sign)`: `+-0`.
 #[inline]
-fn math_uflow(sign: bool) -> f64 {
+pub(super) fn math_uflow(sign: bool) -> f64 {
     xflow(sign, TWO_M767)
 }
 

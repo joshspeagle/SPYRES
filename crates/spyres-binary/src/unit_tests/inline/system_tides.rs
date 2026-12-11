@@ -51,12 +51,18 @@ fn test_sync_spin_orbit_torque_first_model_records_tsync_with_zero_torque() {
         m_star: star.mstar,
         m_companion: m_comp,
         r_phot,
-        omega_avg_surf: eval_surf_avg_rotation_info(&star).omega,
+        omega_avg_surf: spyres_star::io::report::eval_surf_avg_rotation_info(
+            &star,
+        )
+        .omega,
         f_tid: 1.0,
         sync_type: String::from("Hut_rad"),
         sync_mode: String::from("Uniform"),
         tidal_reduction: 2.0,
         t_sync_cells: scratch.clone(),
+        use_other_tsync: false,
+        use_other_sync_spin_to_orbit: false,
+        other: crate::system::tides::BinaryTidesOtherHandle::default(),
     };
 
     hook.apply(&mut star).expect("first-model hook succeeds");
@@ -83,7 +89,8 @@ fn test_sync_spin_orbit_torque_uses_model_dt_and_start_baselines() {
     spyres_star::io::report::set_phot_info(&mut star);
     let m_start = star.mstar;
     let r_start = star_photosphere_radius_cm(&star).expect("r_start");
-    let om_surf_start = eval_surf_avg_rotation_info(&star).omega;
+    let om_surf_start =
+        spyres_star::io::report::eval_surf_avg_rotation_info(&star).omega;
     assert!(
         om_surf_start.is_finite()
             && (om_surf_start - 0.8 * omega_orb).abs() <= 1.0e-6 * omega_orb,
@@ -113,6 +120,9 @@ fn test_sync_spin_orbit_torque_uses_model_dt_and_start_baselines() {
         sync_mode: String::from("Uniform"),
         tidal_reduction: 2.0,
         t_sync_cells: scratch.clone(),
+        use_other_tsync: false,
+        use_other_sync_spin_to_orbit: false,
+        other: crate::system::tides::BinaryTidesOtherHandle::default(),
     };
 
     // Mutate star.mstar and star.omega to simulate mid-step adjust_mass / Henyey
@@ -306,6 +316,7 @@ fn test_sync_spin_to_orbit_nan_propagation_and_interp_bounds() {
         sync_type: "Hut_conv",
         sync_mode: "Uniform",
         tidal_reduction: 2.0,
+        other_tsync: None,
     };
     let (_, dj_m_nan) = eval_sync_spin_to_orbit_delta_j(&star, &params_nan_m)
         .expect("NaN mass evaluation")

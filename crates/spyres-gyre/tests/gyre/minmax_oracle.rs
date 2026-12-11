@@ -228,9 +228,13 @@ fn minmax_rows_match_reference_bits() {
                 .iter()
                 .enumerate()
                 {
-                    let ok = g.to_bits() == wnt.to_bits()
-                        || (g.is_nan() && wnt.is_nan());
-                    assert!(ok, "{sec} {id} z[{k}]: {g} vs {wnt}");
+                    assert_eq!(
+                        g.to_bits(),
+                        wnt.to_bits(),
+                        "{sec} {id} z[{k}]: {g} ({:#018x}) vs {wnt} ({:#018x})",
+                        g.to_bits(),
+                        wnt.to_bits()
+                    );
                 }
                 for (k, (g, wnt)) in [
                     (fa.re, word(4)),

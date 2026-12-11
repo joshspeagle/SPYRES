@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Single-star `&star_job` control key inventory arrays (`#147`).
 
-/// Supported `&star_job` keys.
+/// Supported `&star_job` keys. The include keys `read_extra_star_job_inlist` and
+/// `extra_star_job_inlist_name` are consumed by the inlist reader
+/// ([`crate::inlist::parser`], `star/private/star_job_ctrls_io.f90:597-610`).
 pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "abs_e01_tolerance_for_create_initial_model",
     "abs_e02_tolerance_for_create_initial_model",
@@ -51,6 +53,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "enable_adaptive_network",
     "entropy_1st_try_for_create_initial_model",
     "extra_mass_retained_by_remove_h_env",
+    "extra_star_job_inlist_name",
     "fallback_check_total_energy",
     "filename_for_profile_when_terminate",
     "filename_of_special_rate",
@@ -82,9 +85,6 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "max_steps_to_relax_entropy",
     "max_tries_for_create_initial_model",
     "max_z_for_add",
-    // Installation-location key (`#1209`): stored on `StarJobControls::mesa_dir`
-    // and honored when non-blank for `<mesa_dir>/data`, default column lists,
-    // and `stop_warnings_for_rel_E_err`.
     "mesa_dir",
     "min_x_for_add",
     "min_x_for_keep",
@@ -134,6 +134,7 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "rate_cache_suffix",
     "rate_tables_dir",
     "reaction_for_special_factor",
+    "read_extra_star_job_inlist",
     "relax_angular_momentum_constant_omega_center",
     "relax_composition_filename",
     "relax_core",
@@ -250,12 +251,27 @@ pub const STAR_JOB_SUPPORTED: &[&str] = &[
     "years_for_initial_dt",
 ];
 
-/// Parsed-but-unused `&star_job` keys (`#147`).
+/// Parsed-but-unused `&star_job` keys (`#147`): MESA `26.4.1` reads and stores
+/// each one (`star/private/star_job_ctrls_io.f90`) but no routine, test-suite
+/// extras included, reads it back.
 pub const STAR_JOB_UNUSED: &[&str] = &[
+    "change_initial_reconstruction_flag",
+    "change_reconstruction_flag",
     "change_rsp2_flag_at_model_number",
     "create_rsp2_model",
+    "extras_cpar",
+    "extras_ipar",
+    "extras_lcpar",
+    "extras_lipar",
+    "extras_llpar",
+    "extras_lpar",
+    "extras_lrpar",
+    "extras_rpar",
+    "new_reconstruction_flag",
     "relax_initial_to_xaccrete",
     "save_model_number",
+    "zero_initial_inner_v_by_mass_msun",
+    "zero_inner_v_by_mass_msun",
 ];
 
 /// Headless `&star_job` GUI flags (`#147`).

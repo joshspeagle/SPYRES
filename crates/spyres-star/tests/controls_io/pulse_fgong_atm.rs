@@ -149,16 +149,16 @@ fn test_fgong_atm_t_tau_modes_monotonicity_interior_identity_and_eos_consistency
 fn test_fgong_atm_unsupported_options_and_missing_inputs_fail_loudly() {
     let base_model = build_hydrated_solar_zams();
 
-    // `build_atm` stops with `mesa_error` for any atm_option but `T_tau`
-    // (`star/private/atm_support.f90:1011-1025`).
+    // Non-T_tau atmosphere options end in upstream's `mesa_error`
+    // (`star/private/atm_support.f90:1021-1023`).
     for bad_opt in [AtmOption::Table, AtmOption::IrradiatedGrey] {
         let mut model = base_model.clone();
         model.controls.atm_option = bad_opt;
         let input = PulseDataInput::from_model(&model).expect("input");
         let err = get_fgong_data(&input, true, false, true)
-            .expect_err("non-T_tau build_atm stops upstream");
+            .expect_err("non-T_tau build_atm is a mesa_error");
         assert!(
-            matches!(err, GyreDataError::Upstream(m) if m.contains("atm_support.f90:1022-1025")),
+            matches!(err, GyreDataError::Upstream(m) if m.contains("mesa_error")),
             "unexpected error for {bad_opt:?}: {err}"
         );
     }

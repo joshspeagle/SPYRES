@@ -309,14 +309,14 @@ pub fn profile_star_case(
                     let logs_opts =
                         StarLogsOptions::from_target(l_dir, true, false, true);
                     logs_opts
-                        .build_writer(&model, case_dir, logs_dir.as_deref())
+                        .build_writer(&mut model, case_dir, logs_dir.as_deref())
                         .map_err(|e| format!("logs writer init failed: {e}"))?
                 } else if let Some(h_path) = history_out {
                     let logs_opts = StarLogsOptions::from_target(
                         h_path, false, false, false,
                     );
                     logs_opts
-                        .build_writer(&model, case_dir, logs_dir.as_deref())
+                        .build_writer(&mut model, case_dir, logs_dir.as_deref())
                         .map_err(|e| format!("logs writer init failed: {e}"))?
                 } else {
                     None

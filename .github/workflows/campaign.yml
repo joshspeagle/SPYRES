@@ -456,6 +456,9 @@ jobs:
           cargo test -p spyres-atm -p spyres-ionization --release --no-fail-fast \
             -- --ignored \
             2>&1 | tee "$LOG_DIR/micro_ignored.log"
+          cargo test -p spyres-mtx --release --no-fail-fast \
+            -- --ignored \
+            2>&1 | tee "$LOG_DIR/mtx_ignored.log"
           cargo run -p spyres-bench --release --bin run_rust_benchmarks \
             2>&1 | tee "$LOG_DIR/rust_benchmarks.md"
           bench_rc=$?
@@ -479,6 +482,7 @@ jobs:
             --require-all-rust-ignores-executed \
             --cargo-ignored-log "$LOG_DIR/eos_ignored.log" \
             --cargo-ignored-log "$LOG_DIR/micro_ignored.log" \
+            --cargo-ignored-log "$LOG_DIR/mtx_ignored.log" \
             --cargo-ignored-log "$LOG_DIR/campaign_ignored.log" \
             --cargo-ignored-log "$LOG_DIR/kap_ignored.log" \
             --cargo-ignored-log "$LOG_DIR/star_ignored.log" \

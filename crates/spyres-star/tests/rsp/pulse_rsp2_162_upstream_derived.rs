@@ -61,6 +61,9 @@ fn remeshed_rsp2_zams(customize: impl FnOnce(&mut StarControls)) -> StarModel {
         zbase: 0.02,
         ..StarControls::default()
     };
+    // `Hp_face_for_rsp2_eqn` stops with `alt_scale_height_flag`
+    // (`star/private/hydro_rsp2.f90:268-269`).
+    controls.mix_wind.alt_scale_height_flag = false;
     controls.rsp2.nz = 80;
     controls.rsp2.nz_outer = 24;
     controls.rsp2.t_anchor = 2.5e4;
@@ -75,7 +78,14 @@ fn remeshed_rsp2_zams(customize: impl FnOnce(&mut StarControls)) -> StarModel {
 
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
+    spyres_star::rsp::rsp2_remesh::seed_rsp2_w_from_mlt_vc_if_needed(
+        &mut model,
+    )
+    .expect("seed w");
     remesh_for_rsp2(&mut model).expect("remesh_for_rsp2");
+    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`).
+    spyres_star::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_vars after remesh");
     set_hydro_vars(&mut model, false, false).expect("hydro_vars");
     spyres_star::io::report::set_phot_info(&mut model);
     model.dt = 25.0;
@@ -283,10 +293,10 @@ fn test_rsp2_remesh_ledoux_pii_and_lr_parity() {
 
     // 1. `compute_Y_face` includes `gradL_composition_term` when Ledoux is active.
     let k_ledoux = nz / 3;
-    update_rsp2_vars_ad(&mut model);
+    update_rsp2_vars_ad(&mut model).expect("RSP2 routine");
     let y_base = model.aux.rsp.y_face_rsp[k_ledoux];
     model.aux.mixing.gradl_composition_term[k_ledoux] = 0.25;
-    update_rsp2_vars_ad(&mut model);
+    update_rsp2_vars_ad(&mut model).expect("RSP2 routine");
     let y_shifted = model.aux.rsp.y_face_rsp[k_ledoux];
     assert!(((y_base - y_shifted) - 0.25).abs() <= 1.0e-13);
     model.aux.mixing.gradl_composition_term[k_ledoux] = 0.0;
@@ -298,7 +308,7 @@ fn test_rsp2_remesh_ledoux_pii_and_lr_parity() {
     model.ln_t[k_lim - 1] =
         model.ln_t[k_lim] + (model.grada[k_lim] + 4.0) * dln_peos;
     set_hydro_vars(&mut model, false, false).expect("hydro_vars steep");
-    update_rsp2_vars_ad(&mut model);
+    update_rsp2_vars_ad(&mut model).expect("RSP2 routine");
     let y_face = model.aux.rsp.y_face_rsp[k_lim];
     assert!(y_face > 0.0);
     let (alfa, beta) = if model.controls.rsp2.use_mass_interp_face_values {
@@ -350,9 +360,15 @@ fn test_rsp2_time_centering_scal_and_unclamped_hp() {
     // 4. `eval_rsp2_ptrb_cell_ad` and `L_theta` omit `max_logt_for_include_p_and_l`.
     let k_turb = nz / 2;
     let ptrb_tw = eval_rsp2_ptrb_cell_ad(&model, k_turb, false).val;
-    let pt_s = model.aux.rsp.ptrb_start[k_turb];
-    let p_now_expected = (2.0 / 3.0)
-        * model.controls.rsp2.alfap
+    // `calc_Ptrb_ad_tw`: `Ptrb = (RSP2_alfap*x_ALFAP*etrb*rho)*etrb` and
+    // `Ptrb_start = RSP2_alfap*etrb_start*rho_start`
+    // (`star/private/star_utils.f90:3341-3348`).
+    let pt_s = model.controls.rsp2.alfap
+        * spyres_math::pow2(model.aux.rsp.w_start[k_turb])
+        * model.aux.rho_start[k_turb];
+    let p_now_expected = model.controls.rsp2.alfap
+        * (2.0 / 3.0)
+        * model.aux.rsp.et_rsp[k_turb]
         * model.rho[k_turb]
         * model.aux.rsp.et_rsp[k_turb];
     assert!(
@@ -373,20 +389,23 @@ fn test_rsp2_time_centering_scal_and_unclamped_hp() {
     model.aux.rsp.et_rsp[k_turb] *= 1.1;
     model.pack_xh();
     model.controls.dedt_eqn_r_scale = 1.0e8;
-    let res_hi = eval_rsp2_profile_equations(&mut model).equ_etrb[k_turb];
+    let res_hi = eval_rsp2_profile_equations(&mut model)
+        .expect("RSP2 routine")
+        .equ_etrb[k_turb];
     let scal_hi = set_energy_eqn_scal(&model, k_turb).expect("scal hi");
     model.controls.dedt_eqn_r_scale = 1.0;
-    let res_lo = eval_rsp2_profile_equations(&mut model).equ_etrb[k_turb];
+    let res_lo = eval_rsp2_profile_equations(&mut model)
+        .expect("RSP2 routine")
+        .equ_etrb[k_turb];
     let scal_lo = set_energy_eqn_scal(&model, k_turb).expect("scal lo");
     assert!(scal_lo < scal_hi);
     assert!(((res_lo / res_hi) - (scal_lo / scal_hi)).abs() <= 1.0e-12);
 
-    // 6. `!rsp2_flag` sets `w - w_start`.
+    // 6. With `RSP2_flag` off and `w` still a variable, `do1_turbulent_energy_eqn`
+    // holds `w - w_start` but `do1_rsp2_Hp_eqn`, dispatched with it, returns
+    // `ierr = -1` (`star/private/hydro_rsp2.f90:175-178`, `hydro_eqns.f90:236-248`).
     model.controls.rsp2_flag = false;
-    let res_off = eval_rsp2_profile_equations(&mut model).equ_etrb[k_turb];
-    let expected_off =
-        model.aux.rsp.et_rsp[k_turb].sqrt() - model.aux.rsp.w_start[k_turb];
-    assert!((res_off - expected_off).abs() <= 1.0e-13);
+    assert!(eval_rsp2_profile_equations(&mut model).is_err());
 }
 
 #[test]
@@ -434,10 +453,13 @@ fn test_rsp2_hp_face_unclamped_and_get_scale_height_init() {
     tiny.aux.rsp.resize(2);
     tiny.xh = vec![0.0; 2 * tiny.layout.nvar_hydro];
     assert!((eval_rsp2_hp_face_zone(&tiny, 0) - 0.1).abs() <= 1.0e-14);
-    assert!((eval_rsp2_hp_face_ad(&tiny, 0).val - 0.1).abs() <= 1.0e-14);
+    assert!(
+        (eval_rsp2_hp_face_ad(&tiny, 0).expect("RSP2 routine").val - 0.1).abs()
+            <= 1.0e-14
+    );
     assert!(eval_rsp2_hp_face_zone(&tiny, 1) < 1.0);
-    assert!(eval_rsp2_hp_face_ad(&tiny, 1).val < 1.0);
-    update_rsp2_vars_ad(&mut tiny);
+    assert!(eval_rsp2_hp_face_ad(&tiny, 1).expect("RSP2 routine").val < 1.0);
+    update_rsp2_vars_ad(&mut tiny).expect("RSP2 routine");
     assert!((tiny.aux.rsp.hp_face[0] - 0.1).abs() <= 1.0e-14);
     assert!((tiny.aux.rsp.hp_face[1] - 0.075).abs() <= 1.0e-14);
     let ihp = tiny.layout.i_hp.expect("i_hp");

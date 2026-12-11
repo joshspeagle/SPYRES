@@ -149,6 +149,9 @@ fn test_remesh_for_rsp2_and_profile_equations_preserve_mass_and_monotonic_radius
         zbase: 0.02,
         ..Default::default()
     };
+    // `Hp_face_for_rsp2_eqn` stops with `alt_scale_height_flag`
+    // (`star/private/hydro_rsp2.f90:268-269`).
+    controls.mix_wind.alt_scale_height_flag = false;
     controls.rsp2.nz = 120;
     controls.rsp2.nz_outer = 30;
     controls.rsp2.t_anchor = 2.5e4;
@@ -161,7 +164,17 @@ fn test_remesh_for_rsp2_and_profile_equations_preserve_mass_and_monotonic_radius
     let xmstar_before = model.xmstar;
     assert!(model.nz > 120);
 
+    spyres_star::rsp::rsp2_remesh::seed_rsp2_w_from_mlt_vc_if_needed(
+        &mut model,
+    )
+    .expect("seed w");
+
     remesh_for_rsp2(&mut model).expect("remesh_for_rsp2");
+
+    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`).
+
+    spyres_star::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_vars after remesh");
     assert_eq!(model.nz, 120);
     assert!((model.mstar - mstar_before).abs() / mstar_before <= 1.0e-14);
     assert!((model.xmstar - xmstar_before).abs() / xmstar_before <= 1.0e-14);
@@ -188,13 +201,17 @@ fn test_remesh_for_rsp2_and_profile_equations_preserve_mass_and_monotonic_radius
     model.dt = 100.0;
     set_hydro_vars(&mut model, false, false).expect("hydro_vars");
     spyres_star::record_start_of_step_energy_integrals(&mut model);
-    rsp2_adjust_vars_before_call_solver(&mut model);
-    let res = eval_rsp2_profile_equations(&mut model);
+    rsp2_adjust_vars_before_call_solver(&mut model).expect("RSP2 routine");
+    let res = eval_rsp2_profile_equations(&mut model).expect("RSP2 routine");
     assert_eq!(res.equ_l.len(), 120);
     assert_eq!(res.equ_hp.len(), 120);
     assert_eq!(res.equ_etrb.len(), 120);
     assert!(res.equ_l.iter().all(|x| x.is_finite()));
-    assert!(res.equ_hp.iter().all(|x| x.abs() <= 1.0e-14));
+    // `remesh_for_RSP2` sets `Hp_face` from the hydrostatic `Peos` of
+    // `revise_lnT_for_QHSE` (`star/private/hydro_rsp2_support.f90:421-441`);
+    // the following `set_vars` replaces `Peos` with the EOS value, so the
+    // `Hp` residuals are not zero before the first solve.
+    assert!(res.equ_hp.iter().all(|x| x.is_finite()));
     assert!(res.equ_etrb.iter().all(|x| x.is_finite()));
     assert!(model.aux.rsp.et_rsp.iter().any(|&et| et > 0.0));
 }
@@ -214,10 +231,18 @@ fn build_rsp2_jacobian_test_model() -> StarModel {
         zbase: 0.02,
         ..Default::default()
     };
+    // `Hp_face_for_rsp2_eqn` stops with `alt_scale_height_flag`
+    // (`star/private/hydro_rsp2.f90:268-269`).
+    controls.mix_wind.alt_scale_height_flag = false;
     controls.rsp2.nz = 60;
     controls.rsp2.nz_outer = 20;
     controls.rsp2.t_anchor = 2.5e4;
-    controls.rsp2.alfap = 1.0;
+    // Upstream `Ptrb = RSP2_alfap*x_ALFAP*rho*etrb**2`
+    // (`star/private/star_utils.f90:3341-3342`) scales as `w**4`. With
+    // `w ~ 1d5` cm/s, `RSP2_alfap = 1d-10` keeps `Ptrb` the size the test was
+    // built for under the earlier `rho*w**2` form; `alfap = 1` makes `Ptrb`
+    // exceed `Peos` by orders of magnitude.
+    controls.rsp2.alfap = 1.0e-10;
     controls.rsp2.alfam = 0.25;
     controls.rsp2.alfat = 0.01;
     controls.rsp2.alfad = 1.0;
@@ -228,7 +253,14 @@ fn build_rsp2_jacobian_test_model() -> StarModel {
 
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
+    spyres_star::rsp::rsp2_remesh::seed_rsp2_w_from_mlt_vc_if_needed(
+        &mut model,
+    )
+    .expect("seed w");
     remesh_for_rsp2(&mut model).expect("remesh");
+    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`).
+    spyres_star::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_vars after remesh");
     assert_eq!(model.layout.nvar_hydro, 7);
     assert!(model.aux.rsp.et_rsp.iter().any(|&et| et > 0.0));
 
@@ -381,11 +413,23 @@ fn test_rsp2_coupled_henyey_evolution_on_blap_conserves_energy() {
     controls.rsp2.new_rsp_flag = false;
     controls.rsp2.change_rsp2_flag = true;
     controls.rsp2.new_rsp2_flag = true;
-    controls.rsp2.alfap = 1.0;
+    // Upstream `Ptrb = RSP2_alfap*x_ALFAP*rho*etrb**2`
+    // (`star/private/star_utils.f90:3341-3342`) scales as `w**4`. With
+    // `w ~ 1d5` cm/s, `RSP2_alfap = 1d-10` keeps `Ptrb` the size the test was
+    // built for under the earlier `rho*w**2` form; `alfap = 1` makes `Ptrb`
+    // exceed `Peos` by orders of magnitude.
+    controls.rsp2.alfap = 1.0e-10;
     controls.rsp2.alfad = 1.0;
     controls.rsp2.alfam = 0.25;
     controls.rsp2.alfar = 1.0;
     controls.rsp2.alfat = 0.01;
+    // With `RSP2_alfat /= 0`, `set_etrb_start_vars` reaches the `k == 1`
+    // stop of `get_RSP2_alfa_beta_face_weights` unless the surface cell is
+    // forced nonturbulent (`star/private/hydro_rsp2.f90:417, 1174`).
+    controls.rsp2.num_outermost_cells_forced_nonturbulent = 1;
+    // `Hp_face_for_rsp2_eqn` stops with `alt_scale_height_flag`
+    // (`star/private/hydro_rsp2.f90:268-269`).
+    controls.mix_wind.alt_scale_height_flag = false;
     controls.rsp2.nz = 150;
     controls.rsp2.nz_outer = 40;
     controls.rsp2.t_anchor = 5.0e4;
@@ -394,7 +438,14 @@ fn test_rsp2_coupled_henyey_evolution_on_blap_conserves_energy() {
     let mut model =
         read_mod_str(&text, controls, StarJobControls::default()).expect("mod");
     model.layout = VarLayout::with_rsp2(model.species, true, false, true);
+    spyres_star::rsp::rsp2_remesh::seed_rsp2_w_from_mlt_vc_if_needed(
+        &mut model,
+    )
+    .expect("seed w");
     remesh_for_rsp2(&mut model).expect("remesh BLAP");
+    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`).
+    spyres_star::hydro::vars::set_hydro_vars(&mut model, false, false)
+        .expect("set_vars after remesh");
     assert_eq!(model.nz, 150);
 
     model.dt = 2.0;

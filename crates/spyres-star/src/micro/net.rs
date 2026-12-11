@@ -32,7 +32,9 @@ pub fn build_rate_factors(
     if job.num_special_rate_factors == 0 {
         return Ok(factors);
     }
-    if job.change_net
+    // `(change_initial_net .or. change_net) .and. new_net_name /= net_name`
+    // (`star/job/run_star_support.f90:1497-1498`).
+    if (job.change_initial_net || job.change_net)
         && !job.new_net_name.trim().is_empty()
         && job.new_net_name.trim() != job.net_name.trim()
     {
@@ -112,7 +114,7 @@ pub(crate) fn eval_zone_eps_nuc_categories(
     d_eta_dlnd: f64,
     rate_factors: &[f64],
     weak_rate_factor: f64,
-    screening_mode: spyres_rates::ScreeningMode,
+    screening: spyres_rates::Screening<'_>,
     use_3a_fl87: bool,
     use_suzuki: bool,
     max_logt: f64,
@@ -162,7 +164,7 @@ pub(crate) fn eval_zone_eps_nuc_categories(
             d_eta_dlnd,
             rate_factors,
             weak_rate_factor,
-            screening_mode,
+            screening,
             use_3a_fl87,
             use_suzuki,
         )

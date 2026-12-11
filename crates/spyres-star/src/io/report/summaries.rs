@@ -3,22 +3,20 @@
 //! `StepReportContext`, shock diagnostics, and entropy reporting
 //! (`star/private/report.f90`, `mix_info.f90`, `star_utils.f90`).
 
-use spyres_chem::NUM_CATEGORIES;
 use spyres_autodiff::f_max_mesa;
+use spyres_chem::NUM_CATEGORIES;
 use spyres_const::{
     AMU, AVO, KERG, LN10, L_SUN, M_SUN, ONE_THIRD, PI, R_SUN, SECYER,
 };
 use spyres_turb::MixingType;
 
 use super::scalars::{
-    center_value, center_value_by, eval_photosphere_info,
-    eval_surf_avg_rotation_info, safe_log10, PhotosphereInfo,
-    SurfAvgRotationInfo,
+    center_value, center_value_by, csound_face_at, eval_photosphere_info,
+    safe_log10, PhotosphereInfo, SurfAvgRotationInfo,
 };
 use crate::controls::StarError;
 use crate::evolve::support::eval_total_energy_integrals;
 use crate::mix::mixing_state::MAX_NUM_MIXING_REGIONS;
-use crate::rotation::mix::eval_d_mix_non_rotation_vec;
 use crate::state::core_boundaries::{
     compute_core_masses, compute_power_categories, CoreMasses, PowerCategories,
 };
@@ -540,7 +538,11 @@ pub(crate) fn count_regions(q: &[f64], types: &[i32]) -> (usize, usize, usize) {
 
 /// `do_history_info::remove_region` (`star/private/history.f90:809-830`) on
 /// 0-based `types`, `min_ktop`, `min_kbot`.
-pub(crate) fn remove_region(types: &mut [i32], min_ktop: usize, min_kbot: usize) {
+pub(crate) fn remove_region(
+    types: &mut [i32],
+    min_ktop: usize,
+    min_kbot: usize,
+) {
     let nz = types.len();
     let new_type = if min_ktop > 0 {
         // merge with above
@@ -565,7 +567,10 @@ pub(crate) fn remove_region(types: &mut [i32], min_ktop: usize, min_kbot: usize)
 /// `do_history_info::region_top` (`star/private/history.f90:833-853`):
 /// the 0-based top cell of region `j_1based` (counted from the centre), or
 /// `None` for upstream's `-1`.
-pub(crate) fn region_top_0based(types: &[i32], j_1based: usize) -> Option<usize> {
+pub(crate) fn region_top_0based(
+    types: &[i32],
+    j_1based: usize,
+) -> Option<usize> {
     let nz = types.len();
     let mut cnt = 1_usize;
     let mut cur_type = types[nz - 1];
@@ -701,18 +706,22 @@ pub(crate) fn prune_weak_mixing_regions(
 /// `mix_relr_offset` arms of `do_col_pass3` (`:1109-1147`). Upstream
 /// computes `mixing_type` and `mix_relr_type` separately, each with its own
 /// count, so callers evaluate each count separately.
-#[must_use]
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `D_mix_non_rotation` has not been
+/// stored for the current mesh (`set_mixing_info` stores it,
+/// `star/private/mix_info.f90:281-283`; undefined upstream otherwise, #169).
 pub fn eval_history_mixing_regions(
     model: &StarModel,
     cz_bdy_dq: &[f64],
     max_regions: usize,
-) -> Vec<(i64, f64, f64)> {
+) -> Result<Vec<(i64, f64, f64)>, StarError> {
     let nz = model.nz;
     if max_regions == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut mx_type = set_mix_types(model, max_regions);
-    let d_non_rot = eval_d_mix_non_rotation_vec(model);
+    let d_non_rot = stored_d_mix_non_rotation(model)?;
     prune_weak_mixing_regions(
         &mut mx_type,
         &d_non_rot[..nz],
@@ -722,7 +731,8 @@ pub fn eval_history_mixing_regions(
     let mut out = Vec::with_capacity(max_regions);
     for ii in 1..=max_regions {
         // `k = region_top(mixing_type, ii)` (`:1130`, `:1111`).
-        let k1 = region_top_0based(&mx_type, ii).map_or(-1_i64, |k| k as i64 + 1);
+        let k1 =
+            region_top_0based(&mx_type, ii).map_or(-1_i64, |k| k as i64 + 1);
         // mixing type (`:1132-1137`, `:1113-1118`)
         let mtype = if k1 > 0 {
             i64::from(mx_type[(k1 - 1) as usize])
@@ -744,7 +754,33 @@ pub fn eval_history_mixing_regions(
         };
         out.push((mtype, qtop, relr));
     }
-    out
+    Ok(out)
+}
+
+/// `s% D_mix_non_rotation(1:nz)` as `set_mixing_info` stored it
+/// (`star/private/mix_info.f90:281-283`), read by the history mixing regions
+/// (`star/private/history.f90:707, 716`) and the report. Upstream reads the
+/// stored array; it is never rebuilt from `D_mix`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when no array is stored for the
+/// current mesh: upstream would read storage `set_mixing_info` has not
+/// written (undefined, #169).
+pub(crate) fn stored_d_mix_non_rotation(
+    model: &StarModel,
+) -> Result<&[f64], StarError> {
+    let v = &model.aux.mixing.d_mix_non_rotation;
+    if v.len() == model.nz {
+        Ok(&v[..model.nz])
+    } else {
+        Err(StarError::InvalidInput(format!(
+            "D_mix_non_rotation has {} entries for nz = {}: read before \
+             set_mixing_info stored it (star/private/mix_info.f90:281-283; \
+             undefined upstream, #169)",
+            v.len(),
+            model.nz
+        )))
+    }
 }
 
 /// `do_history_info::set_burn_types` (`star/private/history.f90:614-639`):
@@ -986,6 +1022,14 @@ impl StepReportContext {
         epsnuc_out: [f64; 12],
     ) -> Result<Self, StarError> {
         let nz = model.nz;
+        // `do_report` reads cell 1 throughout (`s% r(1)`, `s% L(1)`, ...);
+        // a model without cells reads past the arrays (#169). The history
+        // columns that need cells report `nz > 0`.
+        if nz == 0 {
+            return Err(StarError::InvalidInput(String::from(
+                "do_report needs nz > 0 (star/private/report.f90:170, 201; #169)",
+            )));
+        }
         let cores = compute_core_masses(model);
         let powers = compute_power_categories(model)?;
 
@@ -1002,7 +1046,7 @@ impl StepReportContext {
         // `L_phot` / `Teff`, so `StepReportContext` evaluates live rather than
         // reading a cached prior-step snapshot.
         let phot = eval_photosphere_info(model);
-        let surf_rot = eval_surf_avg_rotation_info(model);
+        let surf_rot = model.aux.surf_avg_rot;
         let mix = eval_conv_and_mx_summary(model);
         let sh = &model.aux.step_hist;
         let energies_erg = if sh.total_energy_end != 0.0
@@ -1041,12 +1085,21 @@ impl StepReportContext {
         let r_surf = model.r.first().copied().unwrap_or(0.0);
         let l_surf_erg = model.lum.first().copied().unwrap_or(0.0);
         let cgrav0 = model.cgrav.first().copied().unwrap_or(0.0);
-        let kh_timescale_yr = if r_surf > 0.0 && l_surf_erg > 0.0 {
-            (0.75 * cgrav0 * model.mstar * model.mstar / (r_surf * l_surf_erg))
-                / SECYER
-        } else {
-            1.0e99
-        };
+        // `s% kh_timescale = eval_kh_timescale(s% cgrav(1), mstar, radius,
+        // luminosity)/secyer`; a bad value stops the run (`report.f90:233-243`).
+        let kh_timescale_yr = crate::state::star_utils_misc::eval_kh_timescale(
+            cgrav0,
+            model.mstar,
+            r_surf,
+            l_surf_erg,
+        ) / SECYER;
+        if !kh_timescale_yr.is_finite() {
+            return Err(StarError::InvalidInput(format!(
+                "bad kh_timescale {kh_timescale_yr} (cgrav(1) {cgrav0}, mstar \
+                 {}, radius {r_surf}, luminosity {l_surf_erg}; report.f90:236-243)",
+                model.mstar
+            )));
+        }
         let star_mass_msun = model.mstar / M_SUN;
         let nuc_timescale_yr = if l_surf_erg > 0.0 {
             1.0e10 * star_mass_msun / (l_surf_erg / L_SUN)
@@ -1061,7 +1114,7 @@ impl StepReportContext {
                     .max(0.0)
                     .sqrt()
         };
-        let d_mix_non_rotation = eval_d_mix_non_rotation_vec(model);
+        let d_mix_non_rotation = stored_d_mix_non_rotation(model)?.to_vec();
 
         Ok(Self {
             cores,
@@ -1134,34 +1187,23 @@ pub struct ShockInfo {
 #[must_use]
 pub fn eval_shock_info(model: &StarModel) -> ShockInfo {
     let nz = model.nz;
-    if nz < 3 || !(model.controls.u_flag || model.controls.v_flag) {
-        return ShockInfo::default();
-    }
     let v = if model.controls.u_flag {
         &model.u
-    } else {
+    } else if model.controls.v_flag {
         &model.v
-    };
-    if v.len() < nz || model.csound.len() < nz {
+    } else {
         return ShockInfo::default();
-    }
-
+    };
     let mut shock_radius = -1.0_f64;
     let mut k_shock = 0_usize;
-    let mut v_div_cs_00 = if model.csound[0] == 0.0 {
-        0.0
-    } else {
-        v[0] / model.csound[0]
-    };
-    for k in 1..(nz - 1) {
+    let mut v_div_cs_00 = v[0] / model.csound[0];
+    for k in 1..nz.saturating_sub(1) {
         let v_div_cs_m1 = v_div_cs_00;
-        v_div_cs_00 = if model.csound[k] == 0.0 {
-            0.0
-        } else {
-            v[k] / model.csound[k]
-        };
-        let v_div_cs_max = v_div_cs_00.max(v_div_cs_m1);
-        let v_div_cs_min = v_div_cs_00.min(v_div_cs_m1);
+        v_div_cs_00 = v[k] / model.csound[k];
+        // `maxsd`/`minsd` with `v_div_cs_00` as destination
+        // (`__star_utils_MOD_get_shock_info`, `star_utils.o:e64b, e656`).
+        let v_div_cs_max = spyres_math::f_max_mesa(v_div_cs_00, v_div_cs_m1);
+        let v_div_cs_min = spyres_math::f_min_mesa(v_div_cs_00, v_div_cs_m1);
         if v_div_cs_max >= 1.0
             && v_div_cs_min < 1.0
             && v[k + 1] > model.csound[k + 1]
@@ -1171,6 +1213,10 @@ pub fn eval_shock_info(model: &StarModel) -> ShockInfo {
                 v_div_cs_00 - 1.0,
                 model.r[k - 1],
                 v_div_cs_m1 - 1.0,
+            );
+            assert!(
+                shock_radius > 0.0,
+                "mesa_error: get_shock_info 1 (star/private/star_utils.f90:1370)"
             );
             k_shock = k - 1;
             break;
@@ -1185,52 +1231,52 @@ pub fn eval_shock_info(model: &StarModel) -> ShockInfo {
                 model.r[k - 1],
                 v_div_cs_m1 + 1.0,
             );
+            assert!(
+                shock_radius > 0.0,
+                "mesa_error: get_shock_info 2 (star/private/star_utils.f90:1380)"
+            );
             k_shock = k - 1;
             break;
         }
     }
-
-    if shock_radius <= 0.0
-        || shock_radius < model.r_center
-        || shock_radius > model.r[0]
-    {
+    if shock_radius < 0.0 {
         return ShockInfo::default();
     }
-
-    let (mass_msun, q, velocity_cms) = if k_shock + 1 < nz {
-        let denom = model.r[k_shock + 1] - model.r[k_shock];
-        if denom == 0.0 {
-            (model.m[k_shock] / M_SUN, model.q[k_shock], v[k_shock])
-        } else {
-            let alfa = (shock_radius - model.r[k_shock]) / denom;
-            let beta = 1.0 - alfa;
-            (
-                (alfa * model.m[k_shock + 1] + beta * model.m[k_shock]) / M_SUN,
-                alfa * model.q[k_shock + 1] + beta * model.q[k_shock],
-                alfa * v[k_shock + 1] + beta * v[k_shock],
-            )
-        }
+    // `get_shock_location_info(s, .false., k-1, v, shock_radius, ...)`
+    // (`star/private/star_utils.f90:1406-1485`); `k_shock` is 0-based here.
+    let k = k_shock;
+    let r = shock_radius;
+    if r < model.r_center || r > model.r[0] || k >= nz {
+        return ShockInfo::default();
+    }
+    let (mass_msun, q, velocity_cms) = if k + 1 < nz {
+        let alfa = (r - model.r[k]) / (model.r[k + 1] - model.r[k]);
+        let beta = 1.0 - alfa;
+        (
+            (alfa * model.m[k + 1] + beta * model.m[k]) / M_SUN,
+            alfa * model.q[k + 1] + beta * model.q[k],
+            alfa * v[k + 1] + beta * v[k],
+        )
     } else {
-        (model.m[k_shock] / M_SUN, model.q[k_shock], v[k_shock])
+        (model.m[k] / M_SUN, model.q[k], v[k])
     };
-
     ShockInfo {
         mass_msun,
         q,
-        radius_rsun: shock_radius / R_SUN,
+        radius_rsun: r / R_SUN,
         velocity_cms,
-        csound_cms: model.csound[k_shock],
-        lg_t: model.ln_t[k_shock] / LN10,
-        lg_rho: model.lnd[k_shock] / LN10,
-        lg_p: model.ln_peos[k_shock] / LN10,
-        gamma1: model.gamma1[k_shock],
+        csound_cms: model.csound[k],
+        lg_t: model.ln_t[k] / LN10,
+        lg_rho: model.lnd[k] / LN10,
+        lg_p: model.ln_peos[k] / LN10,
+        gamma1: model.gamma1[k],
         // `shock_entropy = s% entropy(k)` (`star/private/star_utils.f90:1482`)
         // after `do_report` has set `s% entropy(k) =
         // exp(s% lnS(k))/(avo*kerg)` (`star/private/report.f90:278`, before
         // `get_shock_info` at `:907`): entropy per baryon in units of `kerg`.
-        entropy: eval_cell_entropy_kerg(model, k_shock),
-        tau: model.tau[k_shock],
-        k_1based: k_shock + 1,
+        entropy: eval_cell_entropy_kerg(model, k),
+        tau: model.tau[k],
+        k_1based: k + 1,
     }
 }
 
@@ -1248,7 +1294,8 @@ pub fn eval_cell_entropy_kerg(model: &StarModel, k: usize) -> f64 {
 }
 
 /// Report-unit entropy update of `do_report` (`report.f90:278-284`:
-/// `s% entropy(k) = exp(s% lnS(k))/(avo*kerg)`).
+/// `s% entropy(k) = exp(s% lnS(k))/(avo*kerg)`), and the `surface_h1` store
+/// (`report.f90:260`) that `set_RTI_mixing_info` reads.
 ///
 /// Updates `model.entropy[..nz]` in place without modifying `need_to_setvars`,
 /// matching upstream `evolve.f90:1774` / `report.f90:278`. Subsequent pre-solve
@@ -1281,5 +1328,48 @@ pub fn do_report_entropy(model: &mut StarModel) -> Result<(), StarError> {
         }
         model.entropy[k] = s_kerg;
     }
+    // `s% surface_h1 = surface_avg_x(s,h1)` (`star/private/report.f90:260`),
+    // read by `set_RTI_mixing_info` (`star/private/mix_info.f90:2010`).
+    model.aux.report_surface_h1 =
+        Some(crate::io::report::surface_avg_x_by_name(model, "h1"));
+    Ok(())
+}
+
+/// `s% v_div_csound(k) = v/s% csound_face(k)` of `do_report`
+/// (`star/private/report.f90:301-322`), stored in
+/// `model.aux.rsp.v_div_csound` for the `RSP` map, which reads the value the
+/// previous step's report left (`star/private/rsp.f90:546`).
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] if `v` or `v_div_csound` is not
+/// finite at some zone (`is_bad` in `star/private/report.f90:309-322`).
+pub fn do_report_v_div_csound(model: &mut StarModel) -> Result<(), StarError> {
+    let nz = model.nz;
+    let mut out = Vec::with_capacity(nz);
+    for k in 0..nz {
+        let v = if model.controls.u_flag {
+            model.u[k]
+        } else if model.controls.v_flag {
+            model.v[k]
+        } else {
+            0.0
+        };
+        if !v.is_finite() {
+            return Err(StarError::MicrophysicsError(format!(
+                "report: v not finite at zone {} (star/private/report.f90:309)",
+                k + 1
+            )));
+        }
+        let vdc = v / csound_face_at(model, k);
+        if !vdc.is_finite() {
+            return Err(StarError::MicrophysicsError(format!(
+                "report: v_div_csound not finite at zone {} \
+                 (star/private/report.f90:317)",
+                k + 1
+            )));
+        }
+        out.push(vdc);
+    }
+    model.aux.rsp.v_div_csound = out;
     Ok(())
 }

@@ -237,9 +237,9 @@ fn run_one(o: &mut Oracle, c: &str) {
     }
     for i in 1..=nzn {
         calc_pturb(&mut model, &dc, &mut wk, i);
-        calc_chi(&mut model, &dc, &mut wk, i);
-        calc_eq(&mut model, &dc, &mut wk, i);
-        calc_source_sink(&mut model, &dc, &mut wk, i);
+        calc_chi(&mut model, &dc, &mut wk, i).expect("rsp kernel");
+        calc_eq(&mut model, &dc, &mut wk, i).expect("rsp kernel");
+        calc_source_sink(&mut model, &dc, &mut wk, i).expect("rsp kernel");
     }
 
     for i in 1..=nzn {

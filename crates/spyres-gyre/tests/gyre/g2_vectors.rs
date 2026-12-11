@@ -140,7 +140,17 @@ fn eval(r: &Rec) -> Eval {
             let mut xs = vec![0.0; n * nrhs];
             let mut ipiv = vec![0usize; n];
             let o = dgesvx(
-                b'E', b'N', n, nrhs, &mut a, &mut af, &mut ipiv, &mut b,
+                b'E',
+                b'N',
+                n,
+                nrhs,
+                &mut a,
+                &mut af,
+                &mut ipiv,
+                b'N',
+                &[],
+                &[],
+                &mut b,
                 &mut xs,
             )
             .expect("dgesvx");

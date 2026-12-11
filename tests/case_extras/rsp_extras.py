@@ -31,6 +31,36 @@ _EIGHT_HIST_COLS_RE = re.compile(r"how_many_extra_history_columns\s*=\s*8\b")
 _LINA_FILE_RE = re.compile(
     r"need_to_write_lina_data\s*=\s*len_trim\(s%\s*x_character_ctrl\(10\)\)"
 )
+_SIGN_LC_RE = re.compile(r"names\(1\)\s*=\s*'sign_lc'")
+
+
+def _fortran_d(val: float, width: int, digits: int) -> str:
+    """Format `val` as gfortran's `Dw.d` edit descriptor.
+
+    Mirrors `write_gfortran_ed` in `crates/spyres-star/src/rsp/lina_io.rs`
+    with exponent letter `D`: `0.63446D+00` for `D16.5`, the letter dropped
+    for a three-digit exponent, and asterisks when the field overflows.
+    """
+    if math.isnan(val):
+        return "NaN".rjust(width)
+    if math.isinf(val):
+        tok = "-Infinity" if val < 0.0 else "Infinity"
+        return tok.rjust(width) if len(tok) <= width else "*" * width
+    sign = "-" if val < 0.0 else ""
+    if val == 0.0:
+        mant, exp_i = "0" * digits, 0
+    else:
+        mant_s, exp_s = f"{abs(val):.{digits - 1}e}".split("e")
+        mant, exp_i = mant_s.replace(".", ""), int(exp_s) + 1
+    exp_sign = "-" if exp_i < 0 else "+"
+    if abs(exp_i) <= 99:
+        exp_part = f"D{exp_sign}{abs(exp_i):02d}"
+    else:
+        exp_part = f"{exp_sign}{abs(exp_i):03d}"
+    for tok in (f"{sign}0.{mant}{exp_part}", f"{sign}.{mant}{exp_part}"):
+        if len(tok) <= width:
+            return tok.rjust(width)
+    return "*" * width
 
 
 def _list_directed_real(tok: str) -> float | None:
@@ -64,7 +94,19 @@ def _fmt_d(val: float, width: int, digits: int) -> str:
 
 
 def _fmt_e(val: float, width: int, digits: int) -> str:
-    """Format as Fortran `e<width>.<digits>` (`0.ddddE+dd`)."""
+    """Format as GNU Fortran `Ew.d` output (`0.ddddE+dd`), `w = width`.
+
+    Digits are the correctly rounded decimal expansion. Zero is written
+    unsigned (MESA compiles with `-fno-sign-zero`). Without an `Ee` part an
+    exponent of magnitude 100 to 999 is written as `+ddd` with no `E`.
+    Non-finite values are `NaN`, `Infinity` or `-Infinity`, right-justified,
+    and a value that does not fit is `width` asterisks.
+    """
+    if math.isnan(val):
+        return f"{'NaN':>{width}}"
+    if math.isinf(val):
+        text = "-Infinity" if val < 0.0 else "Infinity"
+        return text.rjust(width) if len(text) <= width else "*" * width
     if val == 0.0:
         body = f"0.{'0' * digits}E+00"
         return f"{body:>{width}}"
@@ -73,8 +115,14 @@ def _fmt_e(val: float, width: int, digits: int) -> str:
     mant, exp_str = s.split("E")
     shifted = f"0.{mant.replace('.', '')[:digits]}"
     exp_i = int(exp_str) + 1
-    body = f"{sign}{shifted}E{exp_i:+03d}"
-    return f"{body:>{width}}"
+    if abs(exp_i) <= 99:
+        exp_text = f"E{exp_i:+03d}"
+    elif abs(exp_i) <= 999:
+        exp_text = f"{exp_i:+04d}"
+    else:
+        return "*" * width
+    body = f"{sign}{shifted}{exp_text}"
+    return body.rjust(width) if len(body) <= width else "*" * width
 
 
 def _fmt_list_real(val: float) -> str:
@@ -138,9 +186,18 @@ class RspPeriodLimitExtras:
     }
 
     def __init__(
-        self, *, emit_eight_history_columns: bool, write_lina_file: bool
+        self,
+        *,
+        emit_eight_history_columns: bool,
+        write_lina_file: bool,
+        emit_sign_lc_profile_column: bool = False,
     ) -> None:
         self._emit_eight_history_columns = emit_eight_history_columns
+        # Sources with `how_many_extra_profile_columns = 1` add `sign_Lc`,
+        # for example
+        # `star/test_suite/rsp_Cepheid/src/run_star_extras.f90:187-217`;
+        # `rsp_RR_Lyrae` and `rsp_save_and_load_file` add none.
+        self._emit_sign_lc = emit_sign_lc_profile_column
         # Only the sources that carry `need_to_write_LINA_data` write the
         # `x_character_ctrl(10)` file, for example
         # `star/test_suite/rsp_Cepheid/src/run_star_extras.f90:66-70,81-89`;
@@ -168,14 +225,16 @@ class RspPeriodLimitExtras:
             nmodes = int(state.get("rsp_nmodes", 0))
             periods = state.get("rsp_lina_periods", [])
             growths = state.get("rsp_lina_growth_rates", [])
+            # Upstream format `'(99d16.5)'`:
+            # `star/test_suite/rsp_Cepheid/src/run_star_extras.f90:86-87`.
             vals = [
-                f"{float(state.get('rsp_mass', 0.0)):16.5e}",
-                f"{float(state.get('rsp_l', 0.0)):16.5e}",
-                f"{float(state.get('rsp_teff', 0.0)):16.5e}",
+                _fortran_d(float(state["rsp_mass"]), 16, 5),
+                _fortran_d(float(state["rsp_l"]), 16, 5),
+                _fortran_d(float(state["rsp_teff"]), 16, 5),
             ]
-            for idx in range(min(nmodes, len(periods), len(growths))):
-                vals.append(f"{float(periods[idx]):16.5e}")
-                vals.append(f"{float(growths[idx]):16.5e}")
+            for idx in range(nmodes):
+                vals.append(_fortran_d(float(periods[idx]), 16, 5))
+                vals.append(_fortran_d(float(growths[idx]), 16, 5))
             out_path.write_text("".join(vals) + "\n", encoding="utf-8")
         self._need_lina_file = False
         return "keep_going"
@@ -207,6 +266,52 @@ class RspPeriodLimitExtras:
             ("delta_Mag", 0.0),
         ]
 
+    def extra_profile_columns(
+        self, state: dict[str, Any]
+    ) -> list[tuple[str, list[float]]]:
+        """Return the `sign_Lc` profile column when the source adds it
+        (`star/test_suite/rsp_Cepheid/src/run_star_extras.f90:198-217`).
+        """
+        if not self._emit_sign_lc:
+            return []
+        vals = [
+            0.0 if abs(lc) < 1e-6 else math.copysign(1.0, lc)
+            for lc in (float(v) for v in state["rsp_lc"])
+        ]
+        return [("sign_Lc", vals)]
+
+
+def _write_eigfunc(run_dir: pathlib.Path, md: Any) -> None:
+    """Write `eigfunc.<n_pg>.dat` for one mode.
+
+    Transcribes the `write_flag` branch of `process_mode_`
+    (`star/test_suite/rsp_gyre/src/run_star_extras.f90:244-257`): a header
+    in format `6(1X,A24)` and one record per grid point in format
+    `6(1X,E24.16)` holding `x`, `xi_r` (real, imaginary), `xi_h` (real,
+    imaginary) and `dW_dx`.
+    """
+    header = (
+        "x=r/R",
+        "Real(xi_r/R)",
+        "Imag(xi_r/R)",
+        "Real(xi_h/R)",
+        "Imag(xi_h/R)",
+        "dW/dx",
+    )
+    lines = ["".join(f" {h:>24}" for h in header)]
+    for k in range(len(md.x)):
+        vals = (
+            md.x[k],
+            md.xi_r[k][0],
+            md.xi_r[k][1],
+            md.xi_h[k][0],
+            md.xi_h[k][1],
+            md.dw_dx[k],
+        )
+        lines.append("".join(f" {_fmt_e(v, 24, 16)}" for v in vals))
+    path = run_dir / f"eigfunc.{md.n_pg}.dat"
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+
 
 class RspGyreExtras(RspPeriodLimitExtras):
     """`rsp_gyre` extras (`star/test_suite/rsp_gyre/src/run_star_extras.f90`).
@@ -230,15 +335,24 @@ class RspGyreExtras(RspPeriodLimitExtras):
     def other_rsp_linear_analysis(
         self,
         state: dict[str, Any],
-        _gyre_str: str,
+        gyre_str: str,
         case_dir: str,
         _log_dir: str | None,
     ) -> dict[str, Any]:
-        """Compute initial RSP velocities and linear period using `GYRE`."""
+        """Compute initial RSP velocities and linear period using `GYRE`.
+
+        Writes `gyre.data` and `eigfunc.<n_pg>.dat` for the first three modes
+        into the run directory, as upstream does.
+        """
         resolved_dir = pathlib.Path(case_dir or str(state["case_dir"]))
         gyre = _rust.GyreMesa(str(resolved_dir / "gyre.in"))
         mesa_dir = (os.environ.get("MESA_DIR") or "").strip() or "mesa"
         gyre.set_mesa_constants(mesa_dir)
+        # `star_write_pulse_data(s%id, 'GYRE', 'gyre.data', ...)`
+        # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:119-121`): the
+        # caller passes the `write_gyre_data` text of the same
+        # `star_get_pulse_data` call as `gyre_str`.
+        (resolved_dir / "gyre.data").write_text(gyre_str, encoding="ascii")
         gyre.set_model(state["star_model"], False, False, False)
 
         modes = gyre.get_modes_full(0)
@@ -249,17 +363,31 @@ class RspGyreExtras(RspPeriodLimitExtras):
         v_modes: list[list[float]] = [[] for _ in range(max_modes)]
         num_written = 0
         for md in modes:
+            # `process_mode_`
+            # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:196-262`).
             if num_written >= max_modes:
                 continue
             num_written += 1
             freq_re, freq_im = md.freq
-            if md.n_pg < 1 or md.n_pg > max_modes:
+            if md.n_pg < 1:
+                # `period(md%n_pg)` with `n_pg < 1` indexes outside
+                # `period(modes)`
+                # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:233-238`):
+                # undefined upstream, so stop with an explicit error (#169).
+                raise ValueError(
+                    f"rsp_gyre: mode order n_pg={md.n_pg} < 1 would index "
+                    "period(n_pg) out of bounds "
+                    "(star/test_suite/rsp_gyre/src/run_star_extras.f90:233; "
+                    "#169)"
+                )
+            if md.n_pg > max_modes:
                 continue
             idx = md.n_pg - 1
             periods[idx] = 1.0 / freq_re
             growth_rates[idx] = 4.0 * constants.PI * freq_im / freq_re
             npts[idx] = len(md.x)
             v_modes[idx] = [xr for xr, _xi in md.xi_r]
+            _write_eigfunc(resolved_dir, md)
 
         x_ctrl = state["x_ctrl"]
         amix1 = float(x_ctrl[3])
@@ -652,16 +780,23 @@ def match_rsp_extras(norm_star_text: str) -> RspPeriodLimitExtras | None:
     """Match an `RSP` extras implementation strictly from Fortran text."""
     eight_cols = bool(_EIGHT_HIST_COLS_RE.search(norm_star_text))
     lina_file = bool(_LINA_FILE_RE.search(norm_star_text))
+    sign_lc = bool(_SIGN_LC_RE.search(norm_star_text))
     if _CROSSING_HOOK_RE.search(norm_star_text):
         return RspCheck2ndCrossingExtras(
-            emit_eight_history_columns=eight_cols, write_lina_file=lina_file
+            emit_eight_history_columns=eight_cols,
+            write_lina_file=lina_file,
+            emit_sign_lc_profile_column=sign_lc,
         )
     if _GYRE_HOOK_RE.search(norm_star_text):
         return RspGyreExtras(
-            emit_eight_history_columns=eight_cols, write_lina_file=lina_file
+            emit_eight_history_columns=eight_cols,
+            write_lina_file=lina_file,
+            emit_sign_lc_profile_column=sign_lc,
         )
     if _RSP_FINISH_RE.search(norm_star_text):
         return RspPeriodLimitExtras(
-            emit_eight_history_columns=eight_cols, write_lina_file=lina_file
+            emit_eight_history_columns=eight_cols,
+            write_lina_file=lina_file,
+            emit_sign_lc_profile_column=sign_lc,
         )
     return None

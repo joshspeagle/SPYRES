@@ -373,12 +373,16 @@ pub fn show_all_sample_results(
             meta.push(("total", fmt_int_field(tot, ifmt)));
         }
     }
-    meta.push(("version_number", fmt_txt_field("\"spyres\"", tfmt)));
-    meta.push(("compiler", fmt_txt_field("\"rustc\"", tfmt)));
-    meta.push(("build", fmt_txt_field("\"safe-rust\"", tfmt)));
-    meta.push(("MESA_SDK_version", fmt_txt_field("\"none\"", tfmt)));
-    meta.push(("math_backend", fmt_txt_field("\"spyres\"", tfmt)));
-    meta.push(("date", fmt_txt_field("\"26.4.1\"", tfmt)));
+    // `version_number`, `compiler_name`, `compiler_version_name`,
+    // `mesasdk_version_name`, `math_backend` and `date`
+    // (`astero_def.f90:1281-1286`): the values every SPYRES log header
+    // carries (`spyres_star::header_provenance`), with the MESA release as
+    // `version_number`.
+    let q = |v: &str| fmt_txt_field(&format!("\"{v}\""), tfmt);
+    meta.push(("version_number", q(spyres_star::MESA_REF_VERSION_NUMBER)));
+    for (name, value) in spyres_star::header_provenance() {
+        meta.push((name, q(value)));
+    }
     meta.push((
         "search_type",
         fmt_txt_field(&format!("\"{}\"", ctrl.search_type.trim()), tfmt),

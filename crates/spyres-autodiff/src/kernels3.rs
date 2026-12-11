@@ -8,8 +8,9 @@
 use spyres_const::{ILN10, LN10, LN2, PI, PI2};
 use spyres_math::{
     acos, acosh, asin, asinh, atan, atanh, cos, cosh, cospi, exp, exp10, expm1,
-    log, log10, log1p, log2, pow, pow2, pow3, pow4, pow5, powm1, safe_log,
-    safe_log10, sgn, sin, sinh, sinpi, tan, tanh, tanpi, SAFE_LOG_FLOOR,
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa, log, log10,
+    log1p, log2, pow, pow2, pow3, pow4, pow5, powm1, safe_log, safe_log10, sgn,
+    sin, sinh, sinpi, tan, tanh, tanpi, SAFE_LOG_FLOOR,
 };
 
 /// Return `(f, f', f'', f''')` for $\operatorname{sign}(x)$.
@@ -31,10 +32,10 @@ pub fn unary3_abs(x: f64) -> (f64, f64, f64, f64) {
 #[must_use]
 #[inline]
 pub fn unary3_sqrt(x: f64) -> (f64, f64, f64, f64) {
-    let q0 = x.sqrt();
-    let d1 = 0.5 / q0;
-    let d2 = -0.25 / (x * q0);
-    let d3 = 0.375 / (pow2(x) * q0);
+    let q0 = f_sqrt_mesa(x);
+    let d1 = f_div_mesa(0.5, q0);
+    let d2 = f_div_mesa(-0.25, f_mul_mesa(x, q0));
+    let d3 = f_div_mesa(0.375, f_mul_mesa(pow2(x), q0));
     (q0, d1, d2, d3)
 }
 
@@ -43,7 +44,8 @@ pub fn unary3_sqrt(x: f64) -> (f64, f64, f64, f64) {
 #[inline]
 pub fn unary3_safe_sqrt(x: f64) -> (f64, f64, f64, f64) {
     if x.is_nan() {
-        (f64::NAN, f64::NAN, f64::NAN, f64::NAN)
+        let q = f_sqrt_mesa(x);
+        (q, q, q, q)
     } else if x <= 0.0 {
         (0.0, 0.0, 0.0, 0.0)
     } else {
@@ -84,7 +86,12 @@ pub fn unary3_exp10(x: f64) -> (f64, f64, f64, f64) {
 pub fn unary3_powm1(x: f64) -> (f64, f64, f64, f64) {
     let inv = powm1(x);
     let inv2 = pow2(inv);
-    (inv, -inv2, 2.0 * inv2 * inv, -6.0 * inv2 * inv2)
+    (
+        inv,
+        -inv2,
+        f_mul_mesa(f_mul_mesa(2.0, inv2), inv),
+        f_mul_mesa(f_mul_mesa(-6.0, inv2), inv2),
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\ln(x)$.
@@ -114,9 +121,9 @@ pub fn unary3_safe_log(x: f64) -> (f64, f64, f64, f64) {
 #[must_use]
 #[inline]
 pub fn unary3_log1p(x: f64) -> (f64, f64, f64, f64) {
-    let inv = powm1(1.0 + x);
+    let inv = powm1(f_add_mesa(1.0, x));
     let inv2 = pow2(inv);
-    (log1p(x), inv, -inv2, 2.0 * inv2 * inv)
+    (log1p(x), inv, -inv2, f_mul_mesa(f_mul_mesa(2.0, inv2), inv))
 }
 
 /// Return `(f, f', f'', f''')` for $\log_{10}(x)$.
@@ -125,8 +132,13 @@ pub fn unary3_log1p(x: f64) -> (f64, f64, f64, f64) {
 pub fn unary3_log10(x: f64) -> (f64, f64, f64, f64) {
     let inv_x = powm1(x);
     let inv2 = pow2(inv_x);
-    let d3 = 2.0 * ILN10 * inv2 * inv_x;
-    (log10(x), ILN10 * inv_x, -ILN10 * inv2, d3)
+    let d3 = f_mul_mesa(f_mul_mesa(2.0 * ILN10, inv2), inv_x);
+    (
+        log10(x),
+        f_mul_mesa(ILN10, inv_x),
+        f_mul_mesa(-ILN10, inv2),
+        d3,
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\operatorname{safe\_log10}(x)$.
@@ -137,8 +149,8 @@ pub fn unary3_safe_log10(x: f64) -> (f64, f64, f64, f64) {
     if x.is_finite() && x > SAFE_LOG_FLOOR {
         let inv_x = powm1(x);
         let inv2 = pow2(inv_x);
-        let d3 = 2.0 * ILN10 * inv2 * inv_x;
-        (val, ILN10 * inv_x, -ILN10 * inv2, d3)
+        let d3 = f_mul_mesa(f_mul_mesa(2.0 * ILN10, inv2), inv_x);
+        (val, f_mul_mesa(ILN10, inv_x), f_mul_mesa(-ILN10, inv2), d3)
     } else {
         (val, 0.0, 0.0, 0.0)
     }
@@ -151,8 +163,13 @@ pub fn unary3_log2(x: f64) -> (f64, f64, f64, f64) {
     let inv_ln2 = powm1(LN2);
     let inv_x = powm1(x);
     let inv2 = pow2(inv_x);
-    let d3 = 2.0 * inv_ln2 * inv2 * inv_x;
-    (log2(x), inv_ln2 * inv_x, -inv_ln2 * inv2, d3)
+    let d3 = f_mul_mesa(f_mul_mesa(f_mul_mesa(2.0, inv_ln2), inv2), inv_x);
+    (
+        log2(x),
+        f_mul_mesa(inv_ln2, inv_x),
+        f_mul_mesa(-inv_ln2, inv2),
+        d3,
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\sin(x)$.
@@ -179,8 +196,13 @@ pub fn unary3_cos(x: f64) -> (f64, f64, f64, f64) {
 pub fn unary3_tan(x: f64) -> (f64, f64, f64, f64) {
     let t = tan(x);
     let t2 = pow2(t);
-    let sec2 = t2 + 1.0;
-    (t, sec2, 2.0 * t * sec2, 2.0 * sec2 * (3.0 * t2 + 1.0))
+    let sec2 = f_add_mesa(t2, 1.0);
+    (
+        t,
+        sec2,
+        f_mul_mesa(f_mul_mesa(2.0, t), sec2),
+        f_mul_mesa(f_mul_mesa(2.0, sec2), f_add_mesa(f_mul_mesa(3.0, t2), 1.0)),
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\sin(\pi x)$.
@@ -207,9 +229,17 @@ pub fn unary3_cospi(x: f64) -> (f64, f64, f64, f64) {
 pub fn unary3_tanpi(x: f64) -> (f64, f64, f64, f64) {
     let t = tanpi(x);
     let t2 = pow2(t);
-    let sec2 = t2 + 1.0;
-    let d3 = 2.0 * PI2 * PI * sec2 * (3.0 * t2 + 1.0);
-    (t, PI * sec2, 2.0 * PI2 * t * sec2, d3)
+    let sec2 = f_add_mesa(t2, 1.0);
+    let d3 = f_mul_mesa(
+        f_mul_mesa(2.0 * PI2 * PI, sec2),
+        f_add_mesa(f_mul_mesa(3.0, t2), 1.0),
+    );
+    (
+        t,
+        f_mul_mesa(PI, sec2),
+        f_mul_mesa(f_mul_mesa(2.0 * PI2, t), sec2),
+        d3,
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\sinh(x)$.
@@ -236,9 +266,12 @@ pub fn unary3_cosh(x: f64) -> (f64, f64, f64, f64) {
 pub fn unary3_tanh(x: f64) -> (f64, f64, f64, f64) {
     let th = tanh(x);
     let th2 = pow2(th);
-    let sech2 = 1.0 - th2;
-    let d3 = -2.0 * sech2 * (1.0 - 3.0 * th2);
-    (th, sech2, -2.0 * th * sech2, d3)
+    let sech2 = f_sub_mesa(1.0, th2);
+    let d3 = f_mul_mesa(
+        f_mul_mesa(-2.0, sech2),
+        f_sub_mesa(1.0, f_mul_mesa(3.0, th2)),
+    );
+    (th, sech2, f_mul_mesa(f_mul_mesa(-2.0, th), sech2), d3)
 }
 
 /// Return `(f, f', f'', f''')` for $\arcsin(x)$.
@@ -246,10 +279,18 @@ pub fn unary3_tanh(x: f64) -> (f64, f64, f64, f64) {
 #[inline]
 pub fn unary3_asin(x: f64) -> (f64, f64, f64, f64) {
     let x2 = pow2(x);
-    let q1 = 1.0 - x2;
-    let sq = q1.sqrt();
-    let d3 = (1.0 + 2.0 * x2) / (pow2(q1) * sq);
-    (asin(x), 1.0 / sq, x / (q1 * sq), d3)
+    let q1 = f_sub_mesa(1.0, x2);
+    let sq = f_sqrt_mesa(q1);
+    let d3 = f_div_mesa(
+        f_add_mesa(1.0, f_mul_mesa(2.0, x2)),
+        f_mul_mesa(pow2(q1), sq),
+    );
+    (
+        asin(x),
+        f_div_mesa(1.0, sq),
+        f_div_mesa(x, f_mul_mesa(q1, sq)),
+        d3,
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\arccos(x)$.
@@ -265,10 +306,16 @@ pub fn unary3_acos(x: f64) -> (f64, f64, f64, f64) {
 #[inline]
 pub fn unary3_atan(x: f64) -> (f64, f64, f64, f64) {
     let x2 = pow2(x);
-    let q0 = 1.0 + x2;
+    let q0 = f_add_mesa(1.0, x2);
     let q0_2 = pow2(q0);
-    let d3 = (6.0 * x2 - 2.0) / (q0_2 * q0);
-    (atan(x), 1.0 / q0, -2.0 * x / q0_2, d3)
+    let d3 =
+        f_div_mesa(f_sub_mesa(f_mul_mesa(6.0, x2), 2.0), f_mul_mesa(q0_2, q0));
+    (
+        atan(x),
+        f_div_mesa(1.0, q0),
+        f_div_mesa(f_mul_mesa(-2.0, x), q0_2),
+        d3,
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\arcsin(x) / \pi$.
@@ -277,7 +324,12 @@ pub fn unary3_atan(x: f64) -> (f64, f64, f64, f64) {
 pub fn unary3_asinpi(x: f64) -> (f64, f64, f64, f64) {
     let (v, d1, d2, d3) = unary3_asin(x);
     let inv_pi = powm1(PI);
-    (v / PI, d1 * inv_pi, d2 * inv_pi, d3 * inv_pi)
+    (
+        f_div_mesa(v, PI),
+        f_mul_mesa(d1, inv_pi),
+        f_mul_mesa(d2, inv_pi),
+        f_mul_mesa(d3, inv_pi),
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\arccos(x) / \pi$.
@@ -286,7 +338,12 @@ pub fn unary3_asinpi(x: f64) -> (f64, f64, f64, f64) {
 pub fn unary3_acospi(x: f64) -> (f64, f64, f64, f64) {
     let (v, d1, d2, d3) = unary3_acos(x);
     let inv_pi = powm1(PI);
-    (v / PI, d1 * inv_pi, d2 * inv_pi, d3 * inv_pi)
+    (
+        f_div_mesa(v, PI),
+        f_mul_mesa(d1, inv_pi),
+        f_mul_mesa(d2, inv_pi),
+        f_mul_mesa(d3, inv_pi),
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\arctan(x) / \pi$.
@@ -295,7 +352,12 @@ pub fn unary3_acospi(x: f64) -> (f64, f64, f64, f64) {
 pub fn unary3_atanpi(x: f64) -> (f64, f64, f64, f64) {
     let (v, d1, d2, d3) = unary3_atan(x);
     let inv_pi = powm1(PI);
-    (v / PI, d1 * inv_pi, d2 * inv_pi, d3 * inv_pi)
+    (
+        f_div_mesa(v, PI),
+        f_mul_mesa(d1, inv_pi),
+        f_mul_mesa(d2, inv_pi),
+        f_mul_mesa(d3, inv_pi),
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\operatorname{arsinh}(x)$.
@@ -303,10 +365,18 @@ pub fn unary3_atanpi(x: f64) -> (f64, f64, f64, f64) {
 #[inline]
 pub fn unary3_asinh(x: f64) -> (f64, f64, f64, f64) {
     let x2 = pow2(x);
-    let q0 = x2 + 1.0;
-    let sq = q0.sqrt();
-    let d3 = (2.0 * x2 - 1.0) / (pow2(q0) * sq);
-    (asinh(x), 1.0 / sq, -x / (q0 * sq), d3)
+    let q0 = f_add_mesa(x2, 1.0);
+    let sq = f_sqrt_mesa(q0);
+    let d3 = f_div_mesa(
+        f_sub_mesa(f_mul_mesa(2.0, x2), 1.0),
+        f_mul_mesa(pow2(q0), sq),
+    );
+    (
+        asinh(x),
+        f_div_mesa(1.0, sq),
+        f_div_mesa(-x, f_mul_mesa(q0, sq)),
+        d3,
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\operatorname{arcosh}(x)$.
@@ -314,10 +384,18 @@ pub fn unary3_asinh(x: f64) -> (f64, f64, f64, f64) {
 #[inline]
 pub fn unary3_acosh(x: f64) -> (f64, f64, f64, f64) {
     let x2 = pow2(x);
-    let q0 = x2 - 1.0;
-    let sq = q0.sqrt();
-    let d3 = (2.0 * x2 + 1.0) / (pow2(q0) * sq);
-    (acosh(x), 1.0 / sq, -x / (q0 * sq), d3)
+    let q0 = f_sub_mesa(x2, 1.0);
+    let sq = f_sqrt_mesa(q0);
+    let d3 = f_div_mesa(
+        f_add_mesa(f_mul_mesa(2.0, x2), 1.0),
+        f_mul_mesa(pow2(q0), sq),
+    );
+    (
+        acosh(x),
+        f_div_mesa(1.0, sq),
+        f_div_mesa(-x, f_mul_mesa(q0, sq)),
+        d3,
+    )
 }
 
 /// Return `(f, f', f'', f''')` for $\operatorname{artanh}(x)$.
@@ -325,10 +403,16 @@ pub fn unary3_acosh(x: f64) -> (f64, f64, f64, f64) {
 #[inline]
 pub fn unary3_atanh(x: f64) -> (f64, f64, f64, f64) {
     let x2 = pow2(x);
-    let q0 = 1.0 - x2;
+    let q0 = f_sub_mesa(1.0, x2);
     let q0_2 = pow2(q0);
-    let d3 = (6.0 * x2 + 2.0) / (q0_2 * q0);
-    (atanh(x), 1.0 / q0, 2.0 * x / q0_2, d3)
+    let d3 =
+        f_div_mesa(f_add_mesa(f_mul_mesa(6.0, x2), 2.0), f_mul_mesa(q0_2, q0));
+    (
+        atanh(x),
+        f_div_mesa(1.0, q0),
+        f_div_mesa(f_mul_mesa(2.0, x), q0_2),
+        d3,
+    )
 }
 
 /// Return `(f, f', f'', f''')` for integer powers $x^{2}$ through $x^{8}$.

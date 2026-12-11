@@ -21,7 +21,7 @@
     clippy::struct_excessive_bools
 )]
 
-use spyres_math::powi_f90;
+use spyres_math::{f_sqrt_mesa, powi_f90};
 
 use crate::adipls_rdfrqr::{rdfrqr, FrqStream, RdfrqrState};
 use crate::error::AdiplsError;
@@ -154,7 +154,7 @@ pub fn signew_full(
             sign = sigp + dfsig;
         } else if nsig == 2 || nsig == 3 {
             let isig = if sigp < 0.0 { -1 } else { 1 };
-            let mut sig = (f64::from(isig) * sigp).sqrt();
+            let mut sig = f_sqrt_mesa(f64::from(isig) * sigp);
             if nsig == 2 {
                 sig += dfsig;
             } else {

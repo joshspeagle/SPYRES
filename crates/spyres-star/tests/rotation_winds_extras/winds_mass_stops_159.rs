@@ -310,6 +310,15 @@ fn test_wind_schemes_gates_t_center_taper_envelope_limits_dt_ramp_and_rlo_wind()
 fn test_rotational_mass_loss_surface_avg_alignment_and_caps() {
     let mut model = zams_model(10.0);
     model.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..model.nz {
+        model.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            model.r[k],
+            model.aux.w_div_wc[k],
+        )
+        .3;
+    }
     model.controls.mix_wind.hot_wind_scheme = String::from("other");
     model.controls.cool_wind_rgb_scheme = String::from("other");
     model.controls.cool_wind_agb_scheme = String::from("other");
@@ -1939,6 +1948,11 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
         let w_c = spyres_star::eval_upstream_omega_crit(&rot, k);
         rot.omega[k] = 0.9 * w_c;
     }
+    // `do_report` stores the surface averages that `set_mdot` reads
+    // (`star/private/report.f90:211`, `star/private/winds.f90:438`).
+    // The fixture sets `omega` directly (no `j_rot`), so the averages are
+    // stored from it rather than re-derived by `set_rotation_info`.
+    rot.aux.surf_avg_rot = eval_surf_avg_rotation_info(&rot);
     rot.controls.mix_wind.max_rotational_mdot_boost = 1.0e6;
     rot.controls.mix_wind.rotational_mdot_kh_fac = 1.0e10;
     rot.controls.mix_wind.rotational_mdot_boost_fac = 2.0;

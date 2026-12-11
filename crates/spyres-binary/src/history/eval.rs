@@ -3,9 +3,7 @@
 
 use spyres_autodiff::f_min_mesa;
 use spyres_const::{LSUN, MSUN, PI, RSUN, SECDAY, SECYER};
-use spyres_star::{
-    eval_surf_avg_rotation_info, safe_log10, MesaCellValue, StarError,
-};
+use spyres_star::{safe_log10, MesaCellValue, StarError};
 
 use crate::history::columns::BinaryHistoryColumnSpec;
 use crate::physics::edd_wind::eval_bh_spin;
@@ -106,18 +104,18 @@ pub fn evaluate_binary_history_row(
                 // IEEE `+Inf` formatted as `-1e99`; point masses return `0.0`.
                 "P_rot_div_P_orb_1" => {
                     let v = sys.star_ref(1).map_or(0.0, |s| {
-                        let om = eval_surf_avg_rotation_info(s).omega;
+                        let om = s.aux.surf_avg_rot.omega;
                         2.0 * PI / om / sys.period
                     });
                     MesaCellValue::Float(v)
                 }
                 "P_rot_div_P_orb_2" => {
                     let v = if let Some(s) = sys.star_ref(2) {
-                        let om = eval_surf_avg_rotation_info(s).omega;
+                        let om = s.aux.surf_avg_rot.omega;
                         2.0 * PI / om / sys.period
                     } else if sys.point_mass_i == 2 && sys.model_twins_flag {
                         sys.star_ref(1).map_or(0.0, |s| {
-                            let om = eval_surf_avg_rotation_info(s).omega;
+                            let om = s.aux.surf_avg_rot.omega;
                             2.0 * PI / om / sys.period
                         })
                     } else {
@@ -269,6 +267,20 @@ pub fn evaluate_binary_history_row(
                     i64::try_from(sys.point_mass_i).unwrap_or(0),
                 ),
                 "ignore_rlof_flag" => MesaCellValue::Int(i64::from(sys.ignore_rlof_flag)),
+                // `binary/private/binary_history.f90:703-741`.
+                "extra_edot" => MesaCellValue::Float(sys.last_edot.extra_edot),
+                "model_twins_flag" => MesaCellValue::Int(i64::from(sys.model_twins_flag)),
+                "CE_flag" => MesaCellValue::Int(i64::from(sys.ce_flag)),
+                "CE_lambda1" => MesaCellValue::Float(sys.ce.ce_lambda1),
+                "CE_lambda2" => MesaCellValue::Float(sys.ce.ce_lambda2),
+                "CE_Ebind1" => MesaCellValue::Float(sys.ce.ce_ebind1),
+                "CE_Ebind2" => MesaCellValue::Float(sys.ce.ce_ebind2),
+                "CE_num1" => MesaCellValue::Int(
+                    i64::try_from(sys.ce.ce_num1).unwrap_or(i64::MAX),
+                ),
+                "CE_num2" => MesaCellValue::Int(
+                    i64::try_from(sys.ce.ce_num2).unwrap_or(i64::MAX),
+                ),
                 other => unreachable!("validated binary history column {other:?} missing evaluator arm"),
             };
             (sp.name.to_owned(), val)

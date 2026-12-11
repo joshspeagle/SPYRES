@@ -84,12 +84,21 @@ fn test_real_mesa_26_4_1_binary_history_roundtrip_and_loud_parser_errors() {
             < 1.0e-16
     );
 
-    // Reject unknown, unported, empty, and trailing-garbage `.list` inputs loudly.
+    // Reject unknown names and trailing garbage after an include
+    // (`binary/private/binary_history_specs.f90:105-130, 178-201`); all 74
+    // upstream names, including `CE_flag` and `extra_edot`, are accepted,
+    // and a list with no names is not an error.
+    for good_input in ["model_number\nCE_flag\n", "model_number extra_edot\n"] {
+        assert!(parse_binary_history_columns(good_input, None).is_ok());
+    }
+    assert_eq!(
+        parse_binary_history_columns("! comment only\n\n", None)
+            .expect("empty list")
+            .len(),
+        0
+    );
     for bad_input in [
         "model_number\nbogus_bin_col\n",
-        "model_number\nCE_flag\n",
-        "model_number\nextra_edot\n",
-        "! comment only\n\n",
         "include '' trailing_garbage\n",
     ] {
         assert!(
@@ -403,7 +412,7 @@ fn test_binary_history_header_point_mass_preserves_m2_without_msun_roundtrip() {
 }
 
 #[test]
-fn test_binary_point_mass_model_twins_flag_fails_explicitly() {
+fn test_binary_point_mass_model_twins_flag_is_applied() {
     let donor_ctrl = StarControls {
         initial_mass: 1.0,
         initial_z: 0.02,
@@ -423,13 +432,17 @@ fn test_binary_point_mass_model_twins_flag_fails_explicitly() {
             new_model_twins_flag: true,
             ..BinaryInlistControls::default()
         };
-        let err = BinarySystem::from_controls_point_mass(donor.clone(), ctrl)
-            .expect_err("point_mass_i == 2 with model_twins_flag must error");
-        assert!(matches!(err, StarError::InvalidInput(_)));
-        assert!(
-            err.to_string().contains("model_twins_flag"),
-            "unexpected error for ({change_initial}, {change_any}): {err}"
-        );
+        // `binary/private/binary_evolve.f90:56-58, 81-86` and
+        // `run_binary_support.f90:919-922`: star 2 is a point mass whose
+        // initial mass is still `m2` (the flag is set after
+        // `binarydata_init`), then `set_model_twins_flag` turns it on.
+        let sys = BinarySystem::from_controls_point_mass(donor.clone(), ctrl)
+            .expect("model twins");
+        assert!(sys.model_twins_flag);
+        assert!(sys.ignore_rlof_flag);
+        assert_eq!(sys.point_mass_i, 2);
+        assert_eq!(sys.initial_mass_msun[1].to_bits(), 1.4_f64.to_bits());
+        let _ = (change_initial, change_any);
     }
 
     let ctrl_off = BinaryInlistControls {
@@ -452,15 +465,14 @@ fn test_binary_point_mass_model_twins_flag_fails_explicitly() {
         "&binary_job\n  change_initial_model_twins_flag = .true.\n  new_model_twins_flag = .true.\n/\n",
     )
     .expect("write on inlist");
-    let inlist_err = BinaryInlistControls::from_case_dir_with_options(
+    let on_ctrl = BinaryInlistControls::from_case_dir_with_options(
         &on_dir,
         InlistLoadOptions {
-            allow_unsupported_controls: true,
+            allow_unsupported_controls: false,
         },
     )
-    .expect_err("enabled model_twins_flag in &binary_job must error");
-    assert!(matches!(inlist_err, StarError::InvalidInput(_)));
-    assert!(inlist_err.to_string().contains("model_twins_flag"));
+    .expect("model_twins_flag controls are read");
+    assert!(on_ctrl.model_twins_requested());
 
     let off_dir = tmp.path().join("off");
     fs::create_dir_all(&off_dir).expect("mkdir off");
@@ -684,6 +696,7 @@ fn test_binary_doing_first_model_of_run_governs_step1_and_checkpoints_independen
             StarJobControls::default(),
         )
         .expect("1.5 Msun rotating ZAMS");
+        donor.controls.rotation_flag = true;
         apply_uniform_rotation(&mut donor, 2.0e-5);
         donor.dt_next = 1.0e2 * SECYER;
         set_hydro_vars(&mut donor, false, false).expect("set_hydro_vars");

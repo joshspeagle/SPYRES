@@ -34,9 +34,6 @@ pub(crate) fn fatal_bad_num_error(
 #[must_use]
 pub fn current_min_xa_hard_limit(model: &StarModel) -> f64 {
     let c = &model.controls;
-    if model.nz == 0 {
-        return c.min_xa_hard_limit;
-    }
     let log_tc = model.ln_t[model.nz - 1] / LN10;
     if log_tc <= c.logt_max_for_min_xa_hard_limit {
         c.min_xa_hard_limit
@@ -57,9 +54,6 @@ pub fn current_min_xa_hard_limit(model: &StarModel) -> f64 {
 #[must_use]
 pub fn current_sum_xa_hard_limit(model: &StarModel) -> f64 {
     let c = &model.controls;
-    if model.nz == 0 {
-        return c.sum_xa_hard_limit;
-    }
     let log_tc = model.ln_t[model.nz - 1] / LN10;
     if log_tc <= c.logt_max_for_sum_xa_hard_limit {
         c.sum_xa_hard_limit

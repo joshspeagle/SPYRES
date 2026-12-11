@@ -55,6 +55,21 @@ test_only = false
 description = "Full MESA 26.4.1 radiative and conductive opacity tables: fixed-metal (Freedman Z grid [0.01..1.00]), Type-2 CO, AESOPUS_AGSS09 (natively IEEE-754 float32 in upstream HDF5), and kapCN (FMKAP001)."
 
 [[bundles]]
+name = "rates_data"
+archive = "rates_data_raw_v1.tar.zst"
+kind = "tar_zst"
+bundle_root = "data"
+target_relpath = "rates_data"
+manifest_file = "bundle_hashes/rates_data.sha256.tsv"
+sentinel_relpaths = ["rates_data/reactions.list", "rates_data/weakreactions.tables", "rates_data/suzuki/Suzuki2016.h5"]
+archive_sha256 = "d63ea012afe07fd6a2a8ccd03d96c31b4566d67d45b39918b8ba1d89ceac2fd9"
+archive_size_bytes = 21917169
+unpacked_sha256 = ""
+unpacked_size_bytes = 102485755
+test_only = false
+description = "MESA 26.4.1 data/rates_data, byte-identical (cache/ excluded): reactions.list, weak_info.list, weakreactions.tables, skip_warnings.list, the jina_reaclib_results REACLIB files, rate_tables/ and suzuki/, read by the faithful rates readers (scripts/data/build_rates_data_bundle.py)."
+
+[[bundles]]
 name = "eos_opal_scvh"
 archive = "eos_opal_scvh_raw_v1.tar.zst"
 kind = "tar_zst"

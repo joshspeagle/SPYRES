@@ -1,0 +1,84 @@
+--- a/star/private/turb_info.f90
++++ b/star/private/turb_info.f90
+@@ -35,8 +35,26 @@
+       public :: check_for_redo_MLT  ! for hydro_vars
+       public :: set_gradT_excess_alpha  ! for evolve
+ 
++      ! SPYRES sticky-gradr tap: whether do1_mlt_2 assigned its
++      ! make_gradr_sticky_in_solver_iters argument (turb_info.f90:213).
++      logical :: tap_sticky_set = .false.
++      !$omp threadprivate(tap_sticky_set)
++      integer :: tap_unit = 0
++      logical :: tap_opened = .false.
++      integer :: tap_n_unset, tap_n_true, tap_n_true_iter_gt3
++
+       contains
+ 
++      subroutine tap_open()
++         if (.not. tap_opened) then
++            tap_opened = .true.
++            open(newunit=tap_unit, file='sticky_tap.txt', status='unknown', position='append', action='write')
++            write(tap_unit,'(a)') '# SPYRES sticky-gradr tap (benchmarks/fortran_mesa/sticky_gradr_tap)'
++            write(tap_unit,'(a)') '# CALL model solver_iter nzlo nzhi n_unset n_true n_true_iter_gt3'
++            write(tap_unit,'(a)') '# TRUE model solver_iter k nzlo nzhi mlt_mixing_type fixed_gradr(k)'
++         end if
++      end subroutine tap_open
++
+       subroutine set_mlt_vars(s, nzlo, nzhi, ierr)
+          use star_utils, only: start_time, update_time
+          type (star_info), pointer :: s
+@@ -49,10 +67,25 @@
+          include 'formats'
+          ierr = 0
+          if (s% doing_timing) call start_time(s, time0, total)
++         tap_n_unset = 0
++         tap_n_true = 0
++         tap_n_true_iter_gt3 = 0
+ !$OMP PARALLEL DO PRIVATE(k,op_err,make_gradr_sticky_in_solver_iters) SCHEDULE(dynamic,2)
+          do k = nzlo, nzhi
+             op_err = 0
+             call do1_mlt_2(s, k, make_gradr_sticky_in_solver_iters, op_err)
++            if (.not. tap_sticky_set) then
++!$omp critical (sticky_tap)
++               tap_n_unset = tap_n_unset + 1
++               if (make_gradr_sticky_in_solver_iters) then
++                  tap_n_true = tap_n_true + 1
++                  if (s% solver_iter > 3) tap_n_true_iter_gt3 = tap_n_true_iter_gt3 + 1
++                  call tap_open()
++                  write(tap_unit,'(a,6i8,l3)') 'TRUE', s% model_number, s% solver_iter, k, nzlo, nzhi, &
++                     s% mlt_mixing_type(k), s% fixed_gradr_for_rest_of_solver_iters(k)
++               end if
++!$omp end critical (sticky_tap)
++            end if
+             if (make_gradr_sticky_in_solver_iters .and. s% solver_iter > 3) then
+                if (.not. s% fixed_gradr_for_rest_of_solver_iters(k)) then
+                   s% fixed_gradr_for_rest_of_solver_iters(k) = &
+@@ -62,6 +95,12 @@
+             if (op_err /= 0) ierr = op_err
+          end do
+ !$OMP END PARALLEL DO
++         if (tap_n_unset > 0) then
++            call tap_open()
++            write(tap_unit,'(a,7i9)') 'CALL', s% model_number, s% solver_iter, nzlo, nzhi, &
++               tap_n_unset, tap_n_true, tap_n_true_iter_gt3
++            flush(tap_unit)
++         end if
+          if (s% doing_timing) call update_time(s, time0, total, s% time_mlt)
+ 
+       end subroutine set_mlt_vars
+@@ -94,6 +133,7 @@
+             gradT_ad, Y_face_ad, mlt_vc_ad, D_ad, Gamma_ad
+          include 'formats'
+ 
++         tap_sticky_set = .false.
+          ierr = 0
+          nz = s% nz
+ 
+@@ -217,6 +257,7 @@
+             make_gradr_sticky_in_solver_iters = &
+                (s% lnT_start(k_T_max)/ln10 >= s% min_logT_for_make_gradr_sticky_in_solver_iters)
+          end if
++         tap_sticky_set = .true.
+          if (make_gradr_sticky_in_solver_iters .and. s% fixed_gradr_for_rest_of_solver_iters(k)) then
+             call set_no_mixing('gradr_sticky')
+             return

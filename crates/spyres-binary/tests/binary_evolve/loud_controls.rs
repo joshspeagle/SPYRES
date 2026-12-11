@@ -10,9 +10,10 @@ use spyres_binary::inlist::controls::BinaryInlistControls;
 use spyres_binary::inlist::inventory::{
     BINARY_CONTROLS_SUPPORTED, BINARY_JOB_HEADLESS_GUI, BINARY_JOB_SUPPORTED,
 };
-use spyres_binary::physics::mdot_implicit::ImplicitMdotSolver;
+use spyres_binary::physics::mdot_implicit::{
+    ImplicitMdotSolver, ImplicitSolverMode, ImplicitStepAction,
+};
 use spyres_binary::physics::roche_deformation::RocheDeformationTables;
-use spyres_binary::step::e2e::run_binary_test_suite_case;
 use spyres_binary::system::rlof::eval_scheme_explicit_mdot;
 use spyres_schema::upstream_section_keys;
 use spyres_star::{
@@ -50,22 +51,21 @@ fn test_binary_unsupported_unknown_and_headless_pgbinary_validation() {
     fs::create_dir_all(&unimpl).expect("mkdir");
     fs::write(
         unimpl.join("inlist"),
-        "&binary_controls\n  m1 = 2.0d0\n  extra_binary_terminal_output_file = 'log'\n/\n",
+        "&binary_controls\n  m1 = 2.0d0\n  not_a_binary_control = 'log'\n/\n",
     )
     .expect("write");
     let err = BinaryInlistControls::from_case_dir(&unimpl)
         .expect_err("unimplemented binary control must fail by default");
     assert!(matches!(err, StarError::InvalidInput(_)));
-    assert!(err
-        .to_string()
-        .contains("extra_binary_terminal_output_file"));
+    assert!(err.to_string().contains("not_a_binary_control"));
+    // An unknown name is rejected even when unsupported controls are allowed.
     assert!(BinaryInlistControls::from_case_dir_with_options(
         &unimpl,
         InlistLoadOptions {
             allow_unsupported_controls: true,
         },
     )
-    .is_ok());
+    .is_err());
 
     let pg_ok = tmp.root.join("pg_ok");
     fs::create_dir_all(&pg_ok).expect("mkdir");
@@ -115,30 +115,26 @@ fn test_binary_unsupported_unknown_and_headless_pgbinary_validation() {
 }
 
 #[test]
-fn test_binary_missing_inlist2_and_missing_roche_tables_fail_loudly() {
+fn test_binary_missing_inlist2_uses_star_defaults_and_missing_roche_tables_fail_loudly(
+) {
+    // A missing star inlist leaves that star's namelists at their defaults:
+    // the `&controls` and `&star_job` readers return before storing and
+    // their callers reset `ierr` (`star/private/ctrls_io.f90:628-638,
+    // 672-676`, `star/private/star_job_ctrls_io.f90:545-546, 570-574`), and
+    // `&eos`/`&kap` use defaults at level 1
+    // (`eos/private/eos_ctrls_io.f90:305-308`) (#941).
     let tmp = TempBinGuard::new("missing");
     let case_dir = tmp.root.join("missing_inlist2");
     fs::create_dir_all(&case_dir).expect("mkdir");
-    fs::write(
-        case_dir.join("inlist"),
-        "&binary_job\n  evolve_both_stars = .true.\n  inlist_names(1) = 'inlist1'\n  inlist_names(2) = 'missing_inlist2'\n/\n&binary_controls\n  m1 = 10.0d0\n  m2 = 8.0d0\n/\n",
-    )
-    .expect("write inlist");
-    fs::write(
-        case_dir.join("inlist1"),
-        "&star_job\n/\n&kap\n  zbase = 0.02d0\n/\n&controls\n  initial_mass = 10.0d0\n  max_model_number = 1\n/\n",
-    )
-    .expect("write inlist1");
-
-    let err = run_binary_test_suite_case(&case_dir, Some(1))
-        .expect_err("missing inlist2 with evolve_both_stars=true must fail");
-    assert!(
-        err.to_string().contains("missing_inlist2")
-            || matches!(
-                err,
-                StarError::IoError(_) | StarError::InvalidInput(_)
-            ),
-        "unexpected missing inlist2 error: {err}"
+    let star2 =
+        spyres_star::inlist::parser::InlistBundle::from_file_in_case_dir(
+            &case_dir,
+            "missing_inlist2",
+        )
+        .expect("a missing star inlist runs on defaults");
+    assert_eq!(
+        star2.controls.initial_mass.to_bits(),
+        StarControls::default().initial_mass.to_bits()
     );
 
     assert!(RocheDeformationTables::from_dir(Path::new(
@@ -149,6 +145,10 @@ fn test_binary_missing_inlist2_and_missing_roche_tables_fail_loudly() {
 
 #[test]
 fn test_binary_option_strings_and_removed_clamps_fail_loudly() {
+    // `store_binary_controls` (`binary/private/binary_ctrls_io.f90:332-541`)
+    // stores values without checks; unrecognised option strings are handled
+    // where they are read (`binary_mdot.f90:342-348, 646-651`,
+    // `binary_edot.f90:117-137`, `binary_tides.f90:246-252, 379-383`).
     let tmp = TempBinGuard::new("opts");
     for (idx, body) in [
         "&binary_controls\n  mdot_scheme = 'bogus_scheme'\n/\n",
@@ -164,15 +164,12 @@ fn test_binary_option_strings_and_removed_clamps_fail_loudly() {
     .iter()
     .enumerate()
     {
-        let d = tmp.root.join(format!("bad_{idx}"));
+        let d = tmp.root.join(format!("opt_{idx}"));
         fs::create_dir_all(&d).expect("mkdir");
         fs::write(d.join("inlist"), body).expect("write");
-        let err = BinaryInlistControls::from_case_dir(&d).expect_err(
-            "invalid binary option or out-of-range control must fail",
-        );
         assert!(
-            matches!(err, StarError::InvalidInput(_)),
-            "expected InvalidInput for {body}: got {err}"
+            BinaryInlistControls::from_case_dir(&d).is_ok(),
+            "upstream stores {body} unchecked"
         );
     }
 
@@ -191,7 +188,11 @@ fn test_binary_option_strings_and_removed_clamps_fail_loudly() {
         solver_type: String::from("bogus_solver"),
         ..BinaryInlistControls::default()
     };
-    assert!(ImplicitMdotSolver::from_controls(&bad_solver, 1.2).is_err());
+    // `binary/private/binary_mdot.f90:342-348`: an unrecognised solver_type
+    // is replaced by "both" with a warning.
+    let solver_both = ImplicitMdotSolver::from_controls(&bad_solver, 1.2)
+        .expect("unrecognised solver_type falls back to both");
+    assert_eq!(solver_both.solver_mode, ImplicitSolverMode::Both);
 
     let mut solver = ImplicitMdotSolver::from_controls(
         &BinaryInlistControls::default(),
@@ -200,9 +201,14 @@ fn test_binary_option_strings_and_removed_clamps_fail_loudly() {
     .expect("valid default solver");
     // Upstream `binary/private/binary_mdot.f90:157,646,675-681` supports
     // `"Arras"` in implicit RLOF trials alongside `"Ritter"` and `"Kolb"`.
-    assert!(solver
-        .evaluate_trial("bogus_scheme", 0, 10, 0.0, 0.0, -1.0, -1.0, 0.8)
-        .is_err());
+    // `binary/private/binary_mdot.f90:148-191, 646-651`: an unrecognised
+    // scheme takes the explicit branch, whose rate is zero.
+    assert_eq!(
+        solver
+            .evaluate_trial("bogus_scheme", 1, 10, 0.0, 0.0, -1.0, -1.0, 0.8)
+            .expect("unrecognised scheme is not an error"),
+        ImplicitStepAction::Converged(0.0)
+    );
     assert!(solver
         .evaluate_trial("Arras", 1, 10, 0.0, 0.0, -1.0, -1.0, 0.8)
         .is_ok());
@@ -216,22 +222,12 @@ fn test_binary_option_strings_and_removed_clamps_fail_loudly() {
     )
     .expect("zams");
     spyres_star::io::report::set_phot_info(&mut donor);
-    assert!(eval_scheme_explicit_mdot(
-        "roche_lobe",
-        &donor,
-        1.0e33,
-        1.0e11,
-        3.0e11,
-        0.0,
-    )
-    .is_err());
-    assert!(eval_scheme_explicit_mdot(
-        "bogus_mdot",
-        &donor,
-        1.0e33,
-        1.0e11,
-        3.0e11,
-        0.0,
-    )
-    .is_err());
+    // `binary/private/binary_mdot.f90:641-651`: no explicit transfer.
+    for scheme in ["roche_lobe", "bogus_mdot", "ritter"] {
+        let m = eval_scheme_explicit_mdot(
+            scheme, &donor, 1.0e33, 1.0e11, 3.0e11, 0.0,
+        )
+        .expect("not an error upstream");
+        assert_eq!(m.to_bits(), 0.0_f64.to_bits(), "{scheme}");
+    }
 }

@@ -24,6 +24,9 @@ fn uniform_shells(rho0: f64) -> StarModel {
         .map(|(&ro, ri)| rho0 * FOUR_THIRDS_PI * (ro * ro * ro - ri * ri * ri))
         .collect();
     model.lnd = vec![0.0; 3];
+    // `use_xh_to_set_rho_to_dm_div_dV` reads `lnR` from `xh`
+    // (`star/private/star_utils.f90:619`).
+    model.pack_xh();
     model
 }
 

@@ -3,16 +3,24 @@
 //! `check_cycle_completed`) and $P\,\mathrm{d}V$ work integrals
 //! (`star/private/rsp.f90:574-1028`).
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::controls::StarError;
 use crate::rsp::def::RspDerivedConsts;
+use crate::rsp::lina_io::{
+    write_gfortran_ed, write_gfortran_f, write_gfortran_i,
+};
 use crate::state::model::StarModel;
 
 /// Updates surface luminosity extrema and cycle statistics at the end of a
 /// nonlinear `RSP` step (`gather_pulse_statistics` in `star/private/rsp.f90:765-795`).
-pub fn gather_pulse_statistics(model: &mut StarModel, dc: &RspDerivedConsts) {
+///
+/// # Errors
+/// Propagates the `mesa_error` of [`check_cycle_completed`].
+pub fn gather_pulse_statistics(
+    model: &mut StarModel,
+    dc: &RspDerivedConsts,
+) -> Result<(), StarError> {
     let l_sun_ratio = model.lum[0] / dc.sunl;
     if l_sun_ratio > model.aux.rsp.lmax {
         model.aux.rsp.lmax = l_sun_ratio;
@@ -21,7 +29,7 @@ pub fn gather_pulse_statistics(model: &mut StarModel, dc: &RspDerivedConsts) {
         model.aux.rsp.lmin = l_sun_ratio;
     }
     model.aux.rsp.inside = 0;
-    let cycle_complete = check_cycle_completed(model, dc);
+    let cycle_complete = check_cycle_completed(model, dc)?;
     model.aux.rsp.ull = model.aux.rsp.un;
     model.aux.rsp.te_start = model.aux.rsp.time_sec;
     if cycle_complete {
@@ -40,44 +48,48 @@ pub fn gather_pulse_statistics(model: &mut StarModel, dc: &RspDerivedConsts) {
         rsp.delta_r = rsp.rmax - rsp.rmin;
         rsp.rmax = -dc.sunr;
         rsp.rmin = dc.sunr;
-        if rsp.lmax > 0.0 && rsp.lmin > 0.0 {
-            rsp.delta_mag = 2.5 * spyres_math::log10(rsp.lmax / rsp.lmin);
-        }
+        // `star/private/rsp.f90:790` (no guard on `LMAX/LMIN`).
+        rsp.delta_mag = 2.5 * spyres_math::log10(rsp.lmax / rsp.lmin);
         rsp.lmin = 10.0e10;
         rsp.lmax = -10.0e10;
         rsp.vmax = 0.0;
     }
+    Ok(())
 }
 
 /// Detects downward $v_1 = 0$ photospheric cycle crossings
 /// (`check_cycle_completed` in `star/private/rsp.f90:963-1028`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when the new period is NaN or
+/// infinite (`mesa_error` at `star/private/rsp.f90:994-1000`).
 pub fn check_cycle_completed(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
-) -> bool {
+) -> Result<bool, StarError> {
     let tet = model.aux.rsp.time_sec;
     let un = model.v[0];
     model.aux.rsp.un = un;
     if model.model_number == 1 {
-        return false;
+        return Ok(false);
     }
     let ull = model.aux.rsp.ull;
     if un > 0.0 && ull <= 0.0 {
         model.aux.rsp.rmin = model.r[0] / dc.sunr;
     }
     if !model.aux.rsp.have_set_velocities {
-        return false;
+        return Ok(false);
     }
     let r_surf_sun = model.r[0] / dc.sunr;
     if r_surf_sun < model.controls.rsp.min_max_r_for_periods {
-        return false;
+        return Ok(false);
     }
     let mach_surf = un / model.csound[0];
     if mach_surf > model.aux.rsp.vmax {
         model.aux.rsp.vmax = mach_surf;
     }
     if un * ull > 0.0 || un > 0.0 {
-        return false;
+        return Ok(false);
     }
     let mut t0 = tet;
     let min_period =
@@ -87,26 +99,35 @@ pub fn check_cycle_completed(
         t0 = te_st - (te_st - tet) * ull / (ull - un);
     }
     if min_period > 0.0 && t0 - model.aux.rsp.tt1 < min_period {
-        return false;
+        return Ok(false);
     }
     if r_surf_sun - model.aux.rsp.rmin
         < model.controls.rsp.min_deltar_for_periods
     {
-        return false;
+        return Ok(false);
     }
     if model.aux.rsp.first == 1 {
         model.aux.rsp.num_periods += 1;
         model.aux.rsp.period = t0 - model.aux.rsp.tt1;
+        // `star/private/rsp.f90:994-1000`: `is_bad(s% rsp_period)` -> `mesa_error`.
+        if !model.aux.rsp.period.is_finite() {
+            return Err(StarError::InvalidInput(format!(
+                "check_cycle_completed: bad PERIOD {} at model {} (TET={tet}, T0={t0}, TT1={})",
+                model.aux.rsp.period,
+                model.model_number,
+                model.aux.rsp.tt1
+            )));
+        }
         model.aux.rsp.rmax = r_surf_sun;
         model.aux.rsp.tt1 = t0;
         model.aux.rsp.inside = 1;
         model.aux.rsp.vmax = 0.0;
-        true
+        Ok(true)
     } else {
         model.aux.rsp.tt1 = t0;
         model.aux.rsp.first = 1;
         model.aux.rsp.id_step = 0;
-        false
+        Ok(false)
     }
 }
 
@@ -170,10 +191,10 @@ pub fn calculate_work_integrals(
             rsp.workt[idx] += dvol * dm * ptrb_tw;
             rsp.workc[idx] -= dt * dm * rsp.eq_rsp[k0];
         }
-        if model.controls.rsp.work_period > 0
-            && (model.aux.rsp.num_periods as isize)
-                == model.controls.rsp.work_period
-            && !model.controls.rsp.work_filename.is_empty()
+        // `star/private/rsp.f90:885-897`: written whenever
+        // `rsp_num_periods == RSP_work_period`, with no other condition.
+        if (model.aux.rsp.num_periods as isize)
+            == model.controls.rsp.work_period
         {
             if let Some(dir) = log_dir {
                 let mut buf = String::new();
@@ -183,18 +204,28 @@ pub fn calculate_work_integrals(
                     let idx = i - 1;
                     let dm_ext: f64 = model.dm[..=k0].iter().sum();
                     let rsp = &model.aux.rsp;
-                    let _ = writeln!(
-                        buf,
-                        "{:3} {:7.4} {:16.10e} {:16.10e} {:16.10e} {:16.10e}",
-                        i,
+                    // `'(I3,tr1,F7.4,4(tr1,d16.10))'` (`star/private/rsp.f90:891-894`).
+                    write_gfortran_i(&mut buf, i, 3);
+                    buf.push(' ');
+                    write_gfortran_f(
+                        &mut buf,
                         spyres_math::log10(dm_ext),
+                        7,
+                        4,
+                    );
+                    for v in [
                         rsp.work[idx] / ekd,
                         rsp.workq[idx] / ekd,
                         rsp.workt[idx] / ekd,
-                        rsp.workc[idx] / ekd
-                    );
+                        rsp.workc[idx] / ekd,
+                    ] {
+                        buf.push(' ');
+                        write_gfortran_ed(&mut buf, v, 16, 10, 'D');
+                    }
+                    buf.push('\n');
                 }
-                let work_path = dir.join(&model.controls.rsp.work_filename);
+                let work_path =
+                    dir.join(model.controls.rsp.work_filename.trim());
                 std::fs::write(&work_path, buf).map_err(|e| {
                     StarError::IoError(format!(
                         "failed to write RSP work file '{}': {e}",
@@ -212,8 +243,8 @@ pub fn calculate_work_integrals(
             model.aux.rsp.workc[idx] = 0.0;
         }
         model.aux.rsp.pdvwork = pdvwork;
-        let gr = pdvwork / model.aux.rsp.ekdel;
-        model.aux.rsp.grpdv = if gr.is_finite() { gr } else { 0.0 };
+        // `star/private/rsp.f90:907` has no `is_bad` reset (unlike `get_GRPDV`).
+        model.aux.rsp.grpdv = pdvwork / model.aux.rsp.ekdel;
     }
 
     if (model.aux.rsp.num_periods == 0 || model.aux.rsp.inside == 1)
@@ -253,4 +284,44 @@ pub fn calculate_work_integrals(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_cycle_completed;
+    use crate::controls::{StarControls, StarJobControls};
+    use crate::rsp::def::RspDerivedConsts;
+    use crate::state::model::StarModel;
+
+    /// `star/private/rsp.f90:994-1000`: an infinite `PERIOD = T0 - TT1` is a
+    /// `mesa_error` once `FIRST == 1`.
+    #[test]
+    fn check_cycle_completed_stops_on_bad_period() {
+        let net =
+            crate::micro::micro::get_or_load_net("o18_and_ne22.net", None)
+                .expect("net");
+        let ctrl = StarControls {
+            rsp_flag: true,
+            ..StarControls::default()
+        };
+        let mut model = StarModel::new(
+            2,
+            net.chem_id.clone(),
+            StarJobControls::default(),
+            ctrl,
+        );
+        let dc = RspDerivedConsts::from_config(&model.controls.rsp, 2);
+        model.model_number = 5;
+        model.v[0] = -1.0;
+        model.r[0] = dc.sunr;
+        model.csound[0] = 1.0e6;
+        let rsp = &mut model.aux.rsp;
+        rsp.ull = 1.0;
+        rsp.have_set_velocities = true;
+        rsp.period_lin = 0.0;
+        rsp.rmin = -1.0e99;
+        rsp.first = 1;
+        rsp.tt1 = f64::NEG_INFINITY;
+        assert!(check_cycle_completed(&mut model, &dc).is_err());
+    }
 }

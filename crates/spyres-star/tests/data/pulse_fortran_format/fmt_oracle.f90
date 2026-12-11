@@ -74,6 +74,48 @@ program fmt_oracle
      write(*, format_for_osc_data) (p(j,k), j=1,36)
   end do
 
+  ! format_for_osc_data is a run-time format string (pulse_osc.f90:594-597).
+  format_for_osc_data = '(1P4E20.12)'
+  write(*,'(a)') '=== osc_1p4e20'
+  write(*, *) 'OSC file'
+  write(*, *) 'Created by MESAstar version', version_number
+  write(*, *)
+  write(*, *)
+  write(*, '(a)') '14 H1 H2 He3 He4 Li7 Be7 C12 C13 N14 N15 O16 O17 Be9 Si28'
+  write(*, '(5I10)') 2, 15, 22, 14, 2000
+  write(*, format_for_osc_data) (g(i), i=1,15)
+  do k = 1, 2
+     write(*, format_for_osc_data) (p(j,k), j=1,36)
+  end do
+
+  ! format_for_osc_data is a run-time format string (pulse_osc.f90:594-597).
+  format_for_osc_data = '(3(1x,ES23.15E3))'
+  write(*,'(a)') '=== osc_es_groups'
+  write(*, *) 'OSC file'
+  write(*, *) 'Created by MESAstar version', version_number
+  write(*, *)
+  write(*, *)
+  write(*, '(a)') '14 H1 H2 He3 He4 Li7 Be7 C12 C13 N14 N15 O16 O17 Be9 Si28'
+  write(*, '(5I10)') 2, 15, 22, 14, 2000
+  write(*, format_for_osc_data) (g(i), i=1,15)
+  do k = 1, 2
+     write(*, format_for_osc_data) (p(j,k), j=1,36)
+  end do
+
+  ! format_for_osc_data is a run-time format string (pulse_osc.f90:594-597).
+  format_for_osc_data = '(1P5E16.9,x)'
+  write(*,'(a)') '=== osc_1p5e16'
+  write(*, *) 'OSC file'
+  write(*, *) 'Created by MESAstar version', version_number
+  write(*, *)
+  write(*, *)
+  write(*, '(a)') '14 H1 H2 He3 He4 Li7 Be7 C12 C13 N14 N15 O16 O17 Be9 Si28'
+  write(*, '(5I10)') 2, 15, 22, 14, 2000
+  write(*, format_for_osc_data) (g(i), i=1,15)
+  do k = 1, 2
+     write(*, format_for_osc_data) (p(j,k), j=1,36)
+  end do
+
   write(*,'(a)') '=== values'
   do i = 1, n
      write(*,'(4a)') '|', '|'

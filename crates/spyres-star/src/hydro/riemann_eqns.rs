@@ -233,15 +233,17 @@ pub(crate) fn eval1_work_u_flag_ad(
 /// $dW/dm + de_K/dt + de_{\mathrm{pot}}/dt + de/dt$ for `u_flag` cell `k`
 /// (`eval_dwork`, `get_dke_dt_dpe_dt`, and `setup_de_dt_and_friends` in
 /// `star/private/hydro_energy.f90:582-847` and `star_utils.f90:2210-2383`).
-#[must_use]
+///
+/// # Errors
+/// As [`crate::hydro::cell_energy::get_dke_dt_dpe_dt`].
 pub fn eval_u_flag_total_energy_rates_ad(
     model: &StarModel,
     k: usize,
     dt: f64,
-) -> StarAdOrder1 {
+) -> Result<StarAdOrder1, StarError> {
     let de_dt = (model.ln_e_ad[k].exp() - model.energy_start[k]) / dt;
-    let dke_dt = crate::hydro::work::eval_dke_dt_ad(model, k, dt);
-    let dpe_dt = crate::hydro::work::eval_cell_dpe_dt_ad(model, k, dt);
+    let dke_dt = crate::hydro::work::eval_dke_dt_ad(model, k, dt)?;
+    let dpe_dt = crate::hydro::work::eval_cell_dpe_dt_ad(model, k, dt)?;
 
     let work_00 = eval1_work_u_flag_ad(model, k);
     let work_p1 = if k + 1 < model.nz {
@@ -251,7 +253,7 @@ pub fn eval_u_flag_total_energy_rates_ad(
     };
     let dwork_dm = (work_00 - work_p1) / model.dm[k];
 
-    dwork_dm + dke_dt + dpe_dt + de_dt
+    Ok(dwork_dm + dke_dt + dpe_dt + de_dt)
 }
 
 /// `setup_diffusion_source` (`star/private/hydro_riemann.f90:254-282`): the

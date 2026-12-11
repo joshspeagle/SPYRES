@@ -6,13 +6,12 @@
 #![forbid(unsafe_code)]
 
 use spyres_binary::{
-    binary_dt_why_str, ensure_no_unported_binary_driver_controls,
-    prepare_coupled_mdots, prepare_coupled_mdots_with_extras,
-    set_accretion_composition, star_skips_hard_limits, BinaryCompanion,
-    BinaryExtras, BinaryExtrasAction, BinaryInlistControls, BinarySystem,
-    DefaultBinaryExtras, B_NUM_TLIM, B_TLIM_COMP, B_TLIM_DM, B_TLIM_ECC,
-    B_TLIM_ENV, B_TLIM_JORB, B_TLIM_ROCHE, B_TLIM_SEP,
-    MAX_NUM_ACCRETION_SPECIES,
+    binary_dt_why_str, prepare_coupled_mdots,
+    prepare_coupled_mdots_with_extras, set_accretion_composition,
+    star_skips_hard_limits, BinaryCompanion, BinaryExtras, BinaryExtrasAction,
+    BinaryInlistControls, BinarySystem, DefaultBinaryExtras, B_NUM_TLIM,
+    B_TLIM_COMP, B_TLIM_DM, B_TLIM_ECC, B_TLIM_ENV, B_TLIM_JORB, B_TLIM_ROCHE,
+    B_TLIM_SEP, MAX_NUM_ACCRETION_SPECIES,
 };
 use spyres_const::{MSUN, SECYER};
 use spyres_star::{
@@ -371,69 +370,64 @@ fn test_implicit_redo_past_max_tries_and_redo_limit_termination() {
 }
 
 #[test]
-fn test_unported_binary_driver_controls_and_ce_flag_fail_explicitly() {
-    let base_ctrl = BinaryInlistControls::default();
-    assert!(
-        ensure_no_unported_binary_driver_controls(&base_ctrl, false).is_ok()
-    );
-
-    let ce_err = ensure_no_unported_binary_driver_controls(&base_ctrl, true)
-        .expect_err("CE_flag must error");
-    assert!(ce_err.to_string().contains("CE_flag"));
-
+fn test_ce_and_use_other_controls_are_read_and_stored() {
+    // `binary/private/binary_ctrls_io.f90:183-230, 494-541`: the common
+    // envelope and `use_other_*` controls are ordinary namelist members.
     let keys = [
-        "ce_begin_at_max_implicit_abs_mdot",
-        "use_other_check_implicit_rlo",
-        "use_other_implicit_function_to_solve",
-        "use_other_rlo_mdot",
-        "use_other_adjust_mdots",
-        "use_other_mdot_edd",
-        "use_other_accreted_material_j",
+        (
+            "ce_begin_at_max_implicit_abs_mdot",
+            "ce_begin_at_max_implicit_abs_mdot",
+        ),
+        (
+            "use_other_check_implicit_rlo",
+            "use_other_check_implicit_rlo",
+        ),
+        (
+            "use_other_implicit_function_to_solve",
+            "use_other_implicit_function_to_solve",
+        ),
+        ("use_other_rlo_mdot", "use_other_rlo_mdot"),
+        ("use_other_adjust_mdots", "use_other_adjust_mdots"),
+        ("use_other_mdot_edd", "use_other_mdot_edd"),
+        (
+            "use_other_accreted_material_j",
+            "use_other_accreted_material_j",
+        ),
     ];
-    let tmp = TempDir619::new("unported");
-    for (idx, key) in keys.iter().enumerate() {
+    let tmp = TempDir619::new("ce_use_other");
+    for (idx, (key, _)) in keys.iter().enumerate() {
         let on_dir = tmp.root.join(format!("on_{idx}"));
         std::fs::create_dir_all(&on_dir).expect("mkdir");
         std::fs::write(
             on_dir.join("inlist"),
-            format!("&binary_controls\n  {key} = .true.\n/\n"),
+            format!(
+                "&binary_controls\n  {key} = .true.\n  CE_alpha = 0.5d0\n/\n"
+            ),
         )
         .expect("write inlist");
-        let err = BinaryInlistControls::from_case_dir_with_options(
+        let ctrl = BinaryInlistControls::from_case_dir_with_options(
             &on_dir,
             InlistLoadOptions {
-                allow_unsupported_controls: true,
+                allow_unsupported_controls: false,
             },
         )
-        .expect_err("enabled unported control must fail even when allowed");
-        assert!(matches!(err, StarError::InvalidInput(_)));
-        assert!(
-            err.to_string().to_ascii_lowercase().contains(key),
-            "error for {key} missing name: {err}"
-        );
-
-        let off_dir = tmp.root.join(format!("off_{idx}"));
-        std::fs::create_dir_all(&off_dir).expect("mkdir");
-        std::fs::write(
-            off_dir.join("inlist"),
-            format!("&binary_controls\n  {key} = .false.\n/\n"),
-        )
-        .expect("write inlist");
-        assert!(BinaryInlistControls::from_case_dir_with_options(
-            &off_dir,
-            InlistLoadOptions {
-                allow_unsupported_controls: true,
-            },
-        )
-        .is_ok());
+        .expect("control is read");
+        assert_eq!(ctrl.ce_alpha.to_bits(), 0.5_f64.to_bits());
+        let set = match *key {
+            "ce_begin_at_max_implicit_abs_mdot" => {
+                ctrl.ce_begin_at_max_implicit_abs_mdot
+            }
+            "use_other_check_implicit_rlo" => ctrl.use_other_check_implicit_rlo,
+            "use_other_implicit_function_to_solve" => {
+                ctrl.use_other_implicit_function_to_solve
+            }
+            "use_other_rlo_mdot" => ctrl.use_other_rlo_mdot,
+            "use_other_adjust_mdots" => ctrl.use_other_adjust_mdots,
+            "use_other_mdot_edd" => ctrl.use_other_mdot_edd,
+            _ => ctrl.use_other_accreted_material_j,
+        };
+        assert!(set, "{key} stored");
     }
-
-    let mut sys = detached_pm_binary(0, 5.0, 1.0);
-    sys.ce_flag = true;
-    let step_err = sys
-        .try_step_with_extras(SECYER, &mut DefaultBinaryExtras)
-        .expect_err("CE_flag step must fail loudly");
-    assert!(step_err.to_string().contains("CE_flag"));
 }
 
 #[test]
@@ -815,6 +809,7 @@ fn test_850_donor_started_implicit_wind_and_star_check_redo_skip_accretor() {
     // plus a star-check `Redo` (`max_age` overshoot) so try 2 tests BOTH
     // `donor_started_implicit_wind` before `:444` (`#850` item 2) AND
     // accretor skip on star-check redo (`#850` item 3).
+    sys.donor.controls.rotation_flag = true;
     spyres_star::init::relax::apply_uniform_rotation(&mut sys.donor, 1.0e-5);
     sys.donor.controls.surf_omega_div_omega_crit_limit = -1.0;
     sys.donor.controls.mix_wind.max_mdot_redo_cnt = 10;

@@ -1,24 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Lazy loader and catalog for the embedded binary nuclear reaction rate table
-//! bundle (`crates/spyres-rates/data/rates_tables.bin`).
+//! The nuclear reaction rate catalog, built once per process from MESA's own
+//! `data/rates_data` files (the `rates_data` data bundle) by the faithful
+//! `rates_init` port ([`default_rates_state`]).
 
 mod ecapture;
-mod reaclib;
+mod from_state;
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use spyres_chem::NuclideCatalog;
-use spyres_const::{AVO, BOLTZM, HBAR, PI};
 use spyres_interp1d::CubicCoeffs;
 
 pub use ecapture::EcaptureTables;
-use reaclib::{compute_reaclib_rev_coeffs, parse_reaclib_handle};
+pub use from_state::{catalog_from_data_dir, default_rates_state};
 
 use crate::raw_rates::eval_interp_rate_table;
 use crate::types::{RatesError, ReaclibTerm, ReactionInfo};
-
-const RAW_BUNDLE: &[u8] = include_bytes!("../../data/rates_tables.bin");
 
 /// A 2D tabulated weak reaction table (`weakreactions.tables` or `S13_r_be7_wk_li7.h5`).
 #[derive(Debug, Clone)]
@@ -89,13 +87,40 @@ pub struct RatesCatalog {
     suzuki_pair_map: HashMap<(String, String), SuzukiTable>,
 }
 
-static CATALOG: OnceLock<RatesCatalog> = OnceLock::new();
+static CATALOG: OnceLock<Result<RatesCatalog, String>> = OnceLock::new();
 
 impl RatesCatalog {
-    /// Returns a reference to the singleton [`RatesCatalog`].
+    /// Returns the process-wide [`RatesCatalog`] ([`Self::try_builtin`]).
+    ///
+    /// # Panics
+    /// Where [`Self::try_builtin`] fails: upstream stops the run when
+    /// `rates_init` fails (`star/private/star_private_def.f90:481-491`).
     #[must_use]
     pub fn builtin() -> &'static Self {
-        CATALOG.get_or_init(Self::parse_builtin)
+        match Self::try_builtin() {
+            Ok(cat) => cat,
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    /// Returns the process-wide [`RatesCatalog`], built on first use from
+    /// `rates_data` under the SPYRES data directory
+    /// ([`catalog_from_data_dir`]).
+    ///
+    /// # Errors
+    /// [`RatesError::InvalidTableData`] when `rates_init` fails, for example
+    /// when the `rates_data` bundle is not installed (`spyres data fetch`).
+    pub fn try_builtin() -> Result<&'static Self, RatesError> {
+        CATALOG
+            .get_or_init(|| {
+                catalog_from_data_dir(
+                    &spyres_utils::resolve_spyres_data_dir(),
+                    NuclideCatalog::builtin_ref(),
+                )
+                .map_err(|e| e.to_string())
+            })
+            .as_ref()
+            .map_err(|e| RatesError::InvalidTableData(e.clone()))
     }
 
     /// Looks up a [`ReactionInfo`] by 1-based reaction ID `ir` (`1..=316`).
@@ -207,271 +232,5 @@ impl RatesCatalog {
     > {
         let _ = self;
         EcaptureTables::builtin().pair_data(lhs, rhs)
-    }
-
-    #[allow(clippy::too_many_lines)]
-    fn parse_builtin() -> Self {
-        let mut pos = 8_usize; // skip b"FXRT\x01\x00\x00\x00"
-        let read_u8 = |p: &mut usize| -> u8 {
-            let v = RAW_BUNDLE[*p];
-            *p += 1;
-            v
-        };
-        let read_i8 = |p: &mut usize| -> i8 { read_u8(p) as i8 };
-        let read_u16 = |p: &mut usize| -> u16 {
-            let v = u16::from_le_bytes([RAW_BUNDLE[*p], RAW_BUNDLE[*p + 1]]);
-            *p += 2;
-            v
-        };
-        let read_u32 = |p: &mut usize| -> u32 {
-            let v = u32::from_le_bytes(
-                RAW_BUNDLE[*p..*p + 4].try_into().unwrap_or([0; 4]),
-            );
-            *p += 4;
-            v
-        };
-        let read_f64 = |p: &mut usize| -> f64 {
-            let v = f64::from_le_bytes(
-                RAW_BUNDLE[*p..*p + 8].try_into().unwrap_or([0; 8]),
-            );
-            *p += 8;
-            v
-        };
-        let read_str = |p: &mut usize, len: usize| -> String {
-            let s =
-                String::from_utf8_lossy(&RAW_BUNDLE[*p..*p + len]).into_owned();
-            *p += len;
-            s
-        };
-        let read_f64_vec = |p: &mut usize, n: usize| -> Vec<f64> {
-            (0..n).map(|_| read_f64(p)).collect()
-        };
-
-        let num_rxns = read_u32(&mut pos) as usize;
-        let mut reactions = Vec::with_capacity(num_rxns);
-        let mut reaction_by_name = HashMap::with_capacity(num_rxns);
-        for idx in 0..num_rxns {
-            let nlen = read_u16(&mut pos) as usize;
-            let op_code = read_u8(&mut pos);
-            let is_rev = read_u8(&mut pos) != 0;
-            let thlen = read_u16(&mut pos) as usize;
-            let name = read_str(&mut pos, nlen);
-            let target_handle = read_str(&mut pos, thlen);
-            let num_in = read_u8(&mut pos) as usize;
-            let in_num =
-                [read_u8(&mut pos), read_u8(&mut pos), read_u8(&mut pos)];
-            let in_iso =
-                [read_u16(&mut pos), read_u16(&mut pos), read_u16(&mut pos)];
-            let num_out = read_u8(&mut pos) as usize;
-            let out_num =
-                [read_u8(&mut pos), read_u8(&mut pos), read_u8(&mut pos)];
-            let out_iso =
-                [read_u16(&mut pos), read_u16(&mut pos), read_u16(&mut pos)];
-            let ye_exp = read_i8(&mut pos);
-            let rho_exp = read_i8(&mut pos);
-            let category = read_u8(&mut pos);
-            let screening_isos =
-                [read_u16(&mut pos), read_u16(&mut pos), read_u16(&mut pos)];
-            let weak_isos = [read_u16(&mut pos), read_u16(&mut pos)];
-            let std_q = read_f64(&mut pos);
-            let std_qneu = read_f64(&mut pos);
-            let weak_lowt_rate = read_f64(&mut pos);
-            reaction_by_name.insert(name.clone(), idx + 1);
-            reactions.push(ReactionInfo {
-                id: idx + 1,
-                name,
-                op_code,
-                is_reverse: is_rev,
-                target_handle,
-                num_in,
-                in_num,
-                in_iso,
-                num_out,
-                out_num,
-                out_iso,
-                ye_exp,
-                rho_exp,
-                category,
-                screening_isos,
-                weak_isos,
-                std_q,
-                std_qneu,
-                weak_lowt_rate,
-            });
-        }
-
-        let num_rt = read_u32(&mut pos) as usize;
-        let mut rate_tables = HashMap::with_capacity(num_rt);
-        for _ in 0..num_rt {
-            let rxn_id = read_u16(&mut pos) as usize;
-            let nt8 = read_u16(&mut pos) as usize;
-            let t8s = read_f64_vec(&mut pos, nt8);
-            let f1: Vec<CubicCoeffs> = (0..nt8)
-                .map(|_| {
-                    [
-                        read_f64(&mut pos),
-                        read_f64(&mut pos),
-                        read_f64(&mut pos),
-                        read_f64(&mut pos),
-                    ]
-                })
-                .collect();
-            rate_tables.insert(rxn_id, (t8s, f1));
-        }
-
-        let nuclides = NuclideCatalog::builtin_ref();
-        let fac = spyres_math::pow_strict(
-            1.0e9 * BOLTZM / (2.0 * PI * HBAR * HBAR * AVO),
-            1.5,
-        ) / AVO;
-        let num_handles = read_u32(&mut pos) as usize;
-        let mut reaclib_handles = HashMap::with_capacity(num_handles);
-        for _ in 0..num_handles {
-            let hlen = read_u16(&mut pos) as usize;
-            let is_rev = read_u8(&mut pos) != 0;
-            let nterms = read_u8(&mut pos) as usize;
-            let h = read_str(&mut pos, hlen);
-            let rev_override = if nterms > 0 {
-                parse_reaclib_handle(nuclides, &h).map(|(ins, outs)| {
-                    let (fwd_in, fwd_out) =
-                        if is_rev { (outs, ins) } else { (ins, outs) };
-                    compute_reaclib_rev_coeffs(&fwd_in, &fwd_out, fac)
-                })
-            } else {
-                None
-            };
-            let mut terms = Vec::with_capacity(nterms);
-            for _ in 0..nterms {
-                let chapter = read_u8(&mut pos);
-                let rflag = read_u8(&mut pos);
-                let inv_exp = read_i8(&mut pos);
-                let coeffs = std::array::from_fn(|_| read_f64(&mut pos));
-                let mut inv_c1 = read_f64(&mut pos);
-                let mut inv_c2 = read_f64(&mut pos);
-                let mut inv_part = std::array::from_fn(|_| read_f64(&mut pos));
-                if rflag != b'w' && rflag != b'e' && inv_part[0] != 0.0 {
-                    let (c1, c2, ip) = rev_override.unwrap_or_else(|| {
-                        panic!(
-                            "failed to parse non-weak REACLIB handle '{h}' in rates_tables.bin"
-                        )
-                    });
-                    inv_c1 = c1;
-                    inv_c2 = c2;
-                    inv_part = ip;
-                }
-                terms.push(ReaclibTerm {
-                    chapter,
-                    rflag,
-                    inv_exp,
-                    coeffs,
-                    inv_c1,
-                    inv_c2,
-                    inv_part,
-                });
-            }
-            reaclib_handles.insert(h, (is_rev, terms));
-        }
-
-        let num_wi = read_u32(&mut pos) as usize;
-        let mut weak_info = HashMap::with_capacity(num_wi);
-        for _ in 0..num_wi {
-            let wl_id = read_u16(&mut pos);
-            let wr_id = read_u16(&mut pos);
-            let hl = read_f64(&mut pos);
-            let qneu = read_f64(&mut pos);
-            weak_info.insert((wl_id, wr_id), (hl, qneu));
-        }
-
-        let num_wt = read_u32(&mut pos) as usize;
-        let mut weak_tables = Vec::with_capacity(num_wt);
-        let mut weak_pair_map = HashMap::with_capacity(num_wt);
-        for idx in 0..num_wt {
-            let lhs_id = read_u16(&mut pos);
-            let rhs_id = read_u16(&mut pos);
-            let l_len = read_u8(&mut pos) as usize;
-            let r_len = read_u8(&mut pos) as usize;
-            let nt9 = read_u8(&mut pos) as usize;
-            let nlye = read_u8(&mut pos) as usize;
-            let q_tot = read_f64(&mut pos);
-            let lhs_name = read_str(&mut pos, l_len);
-            let rhs_name = read_str(&mut pos, r_len);
-            let t9s = read_f64_vec(&mut pos, nt9);
-            let lyerhos = read_f64_vec(&mut pos, nlye);
-            let ldecay = read_f64_vec(&mut pos, nt9 * nlye);
-            let lcapture = read_f64_vec(&mut pos, nt9 * nlye);
-            let lneutrino = read_f64_vec(&mut pos, nt9 * nlye);
-            weak_pair_map.insert((lhs_name.clone(), rhs_name.clone()), idx);
-            weak_tables.push(WeakTable {
-                id: idx + 1,
-                lhs_id,
-                rhs_id,
-                lhs_name,
-                rhs_name,
-                q_tot,
-                t9s,
-                lyerhos,
-                ldecay,
-                lcapture,
-                lneutrino,
-            });
-        }
-
-        let num_suz = read_u32(&mut pos) as usize;
-        let mut suzuki_pair_map = HashMap::with_capacity(num_suz);
-        for _ in 0..num_suz {
-            let lhs_id = read_u16(&mut pos);
-            let rhs_id = read_u16(&mut pos);
-            let nlogt = read_u8(&mut pos) as usize;
-            let nlye = read_u8(&mut pos) as usize;
-            let has_decay = read_u8(&mut pos) != 0;
-            let has_capture = read_u8(&mut pos) != 0;
-            let logts = read_f64_vec(&mut pos, nlogt);
-            let lyerhos = read_f64_vec(&mut pos, nlye);
-            let (decay_rate, decay_nu) = if has_decay {
-                (
-                    read_f64_vec(&mut pos, nlogt * nlye),
-                    read_f64_vec(&mut pos, nlogt * nlye),
-                )
-            } else {
-                (Vec::new(), Vec::new())
-            };
-            let (capture_rate, capture_nu) = if has_capture {
-                (
-                    read_f64_vec(&mut pos, nlogt * nlye),
-                    read_f64_vec(&mut pos, nlogt * nlye),
-                )
-            } else {
-                (Vec::new(), Vec::new())
-            };
-            let n_l = nuclides.get_by_id(usize::from(lhs_id)).unwrap();
-            let n_r = nuclides.get_by_id(usize::from(rhs_id)).unwrap();
-            suzuki_pair_map.insert(
-                (n_l.name.clone(), n_r.name.clone()),
-                SuzukiTable {
-                    lhs_id,
-                    rhs_id,
-                    q_tot: n_l.mass_excess - n_r.mass_excess,
-                    logts,
-                    lyerhos,
-                    has_decay,
-                    has_capture,
-                    decay_rate,
-                    decay_nu,
-                    capture_rate,
-                    capture_nu,
-                },
-            );
-        }
-
-        Self {
-            reactions,
-            reaction_by_name,
-            rate_tables,
-            reaclib_handles,
-            weak_info,
-            weak_tables,
-            weak_pair_map,
-            suzuki_pair_map,
-        }
     }
 }

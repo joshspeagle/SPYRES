@@ -1038,3 +1038,161 @@ fn do1_mlt_2_sticky_by_min_logt_alone_errors_unless_the_array_is_defined() {
     m.controls.mix_wind.make_gradr_sticky_in_solver_iters = true;
     super::do1_mlt_2(&mut m, k, None, None).expect("cleared by hydro_vars");
 }
+
+/// A 1 Msun ZAMS model after `set_hydro_vars`, and an interior face.
+fn zams_hydro() -> (StarModel, usize) {
+    let (mut m, k) = zams_with_cold_cache();
+    set_hydro_vars(&mut m, false, false).expect("set_hydro_vars");
+    (m, k)
+}
+
+/// `MLT_option = 'none'` bails in `Get_results` with no mixing and
+/// `gradT = gradr` (`star/private/turb_support.f90:283-294`).
+#[test]
+fn mlt_option_none_gives_no_mixing_with_gradt_equal_gradr() {
+    let (mut m, k) = zams_hydro();
+    m.controls.mlt_option = MltOption::None;
+    do1_mlt_2(&mut m, k, None, None).expect("none");
+    assert_eq!(m.aux.mixing.mlt_mixing_type[k], MixingType::NoMixing);
+    assert_eq!(m.mlt_d[k].to_bits(), 0);
+    assert_eq!(m.aux.mixing.mlt_gradt[k].to_bits(), m.gradr[k].to_bits());
+}
+
+/// Returns a fixed `other_mlt_results` output.
+struct FixedMltResults;
+
+impl crate::state::aux_hooks::OtherMltResultsHook for FixedMltResults {
+    fn call(
+        &self,
+        _model: &StarModel,
+        args: &crate::state::aux_hooks::OtherMltResultsArgs,
+    ) -> Result<spyres_turb::TurbOutput<StarAdOrder1>, StarError> {
+        Ok(spyres_turb::TurbOutput {
+            gamma: StarAdOrder1::constant(0.0),
+            grad_t: args.grada,
+            y_face: StarAdOrder1::constant(0.0),
+            conv_vel: StarAdOrder1::constant(1.0e4),
+            d: StarAdOrder1::constant(1.0e10),
+            mixing_type: MixingType::ConvectiveMixing,
+        })
+    }
+}
+
+/// `use_other_mlt_results` calls `other_mlt_results` in place of
+/// `Get_results`; the default `null_other_mlt_results` leaves its outputs
+/// unset (`star/private/turb_support.f90:176-181`).
+#[test]
+fn use_other_mlt_results_calls_hook_and_errors_without_one() {
+    let (mut m, k) = zams_hydro();
+    m.controls.use_other_mlt_results = true;
+    assert!(matches!(
+        do1_mlt_2(&mut m, k, None, None),
+        Err(StarError::InvalidInput(_))
+    ));
+    m.aux.other_mlt_results = Some(
+        crate::state::aux_hooks::OtherMltResultsHandle::new(FixedMltResults),
+    );
+    do1_mlt_2(&mut m, k, None, None).expect("hook");
+    assert_eq!(
+        m.aux.mixing.mlt_mixing_type[k],
+        MixingType::ConvectiveMixing
+    );
+    assert_eq!(m.mlt_d[k].to_bits(), 1.0e10f64.to_bits());
+    assert_eq!(
+        m.aux.mixing.mlt_gradt[k].to_bits(),
+        m.aux.mixing.grada_face[k].to_bits()
+    );
+}
+
+/// `use_rsp_form_of_scale_height` (`star/private/star_utils.f90:4001-4004`),
+/// and its combination with `alt_scale_height_flag`, which reads unset `P`
+/// and `rho` (`:4009-4016`).
+#[test]
+fn rsp_form_scale_height_and_alt_flag_combination() {
+    let (mut m, k) = zams_hydro();
+    m.controls.use_rsp_form_of_scale_height = true;
+    m.controls.mix_wind.alt_scale_height_flag = false;
+    do1_mlt_2(&mut m, k, None, None).expect("rsp form");
+    let (alfa, beta) = m.get_face_weights(k);
+    let grav = m.cgrav[k] * m.m_grav[k] / (m.r[k] * m.r[k]);
+    let expected = (alfa * m.peos[k] / m.rho[k]
+        + beta * m.peos[k - 1] / m.rho[k - 1])
+        / grav;
+    assert!(
+        (m.scale_height[k] - expected).abs() <= 1.0e-14 * expected,
+        "{} vs {expected}",
+        m.scale_height[k]
+    );
+    m.controls.mix_wind.alt_scale_height_flag = true;
+    assert!(matches!(
+        do1_mlt_2(&mut m, k, None, None),
+        Err(StarError::InvalidInput(_))
+    ));
+}
+
+/// `include_mlt_Pturb_in_thermodynamic_gradients` scales `grada_face` by
+/// `(P + Pturb)/(P*(1 + Pturb/(P*Gamma1)))` (`star_utils.f90:3953-3959`).
+#[test]
+fn mlt_pturb_changes_grada_face_only_when_enabled() {
+    let (mut m, k) = zams_hydro();
+    do1_mlt_2(&mut m, k, None, None).expect("base");
+    let base = m.aux.mixing.grada_face[k];
+    m.aux.have_mlt_vc = true;
+    m.aux.okay_to_set_mlt_vc = true;
+    m.aux.mlt_vc_old = vec![1.0e5; m.nz];
+    m.controls.mlt_pturb_factor = 1.0;
+    do1_mlt_2(&mut m, k, None, None).expect("factor without control");
+    assert_eq!(m.aux.mixing.grada_face[k].to_bits(), base.to_bits());
+    m.controls.include_mlt_pturb_in_thermodynamic_gradients = true;
+    do1_mlt_2(&mut m, k, None, None).expect("pturb");
+    let (alfa, beta) = m.get_face_weights(k);
+    let p = alfa * m.peos[k] + beta * m.peos[k - 1];
+    let rho = alfa * m.rho[k] + beta * m.rho[k - 1];
+    let g1 = alfa * m.gamma1[k] + beta * m.gamma1[k - 1];
+    let pt = 1.0e10 * rho / 3.0;
+    let expected = base * (p + pt) / (p * (1.0 + pt / (p * g1)));
+    let got = m.aux.mixing.grada_face[k];
+    assert!(
+        (got - expected).abs() <= 1.0e-13 * expected,
+        "{got} vs {expected}"
+    );
+    assert_ne!(got.to_bits(), base.to_bits());
+}
+
+/// `include_mlt_in_velocity_time_centering` time-centres `L` in
+/// `get_gradr_face` (`star/private/star_utils.f90:3973-3982`) and `P`, `L`,
+/// `r` in `do1_mlt_eval` (`star/private/turb_support.f90:139-158`), reading
+/// `Peos_face_start` saved by `save_start_values`
+/// (`star/private/struct_burn_mix.f90:300`).
+#[test]
+fn mlt_velocity_time_centering_reads_start_values() {
+    let (mut m, k) = zams_hydro();
+    do1_mlt_2(&mut m, k, None, None).expect("base");
+    let base_gradr = m.gradr[k];
+    m.controls.include_mlt_in_velocity_time_centering = true;
+    m.aux.peos_face_start.clear();
+    assert!(matches!(
+        do1_mlt_2(&mut m, k, None, None),
+        Err(StarError::InvalidInput(_))
+    ));
+    m.save_start_values().expect("save_start_values");
+    let (alfa, beta) = m.get_face_weights(k);
+    assert_eq!(
+        m.aux.peos_face_start[k].to_bits(),
+        (alfa * m.peos[k] + beta * m.peos[k - 1]).to_bits()
+    );
+    assert_eq!(m.aux.peos_face_start[0].to_bits(), m.peos[0].to_bits());
+    // Without velocity time centring both thetas are 1: unchanged.
+    m.controls.using_velocity_time_centering = false;
+    do1_mlt_2(&mut m, k, None, None).expect("theta = 1");
+    assert_eq!(m.gradr[k].to_bits(), base_gradr.to_bits());
+    // `L_theta = 1/2` with `L_start = 0` halves `L`, hence `gradr`.
+    m.controls.using_velocity_time_centering = true;
+    m.controls.include_l_in_velocity_time_centering = true;
+    m.controls.l_theta_for_velocity_time_centering = 0.5;
+    m.controls
+        .max_logt_for_include_p_and_l_in_velocity_time_centering = 1.0e99;
+    m.lum_start[k] = 0.0;
+    do1_mlt_2(&mut m, k, None, None).expect("L_theta = 1/2");
+    assert_eq!(m.gradr[k].to_bits(), (0.5 * base_gradr).to_bits());
+}

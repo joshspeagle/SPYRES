@@ -13,6 +13,7 @@ use crate::forum::locate;
 use crate::grid::fmin;
 use crate::scalar::Scalar;
 use crate::GyreError;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 /// `dphi_dt_(t, n)` (`cubic_interp_m.fypp:305-334`).
 ///
@@ -213,23 +214,34 @@ pub fn deriv_mono_r_(
     df_dx_b: Option<f64>,
 ) -> Vec<f64> {
     let n = x.len();
-    let h: Vec<f64> = (0..n - 1).map(|i| x[i + 1] - x[i]).collect();
-    let s: Vec<f64> = (0..n - 1).map(|i| (f[i + 1] - f[i]) / h[i]).collect();
+    // NaN-producing operations go through the x86 helpers with the
+    // operand order of `deriv_m.o` `__deriv_m_MOD_deriv_r_` (#1606):
+    // `h` and `s` in text order (+0x1da4 subsd, +0x1e60 subsd, +0x1e66
+    // divsd); `p(i)` adds `s(i)*h(i-1)` (destination) and `s(i-1)*h(i)`
+    // (+0x1f25..0x1f35), with denominator `h(i-1) + h(i)`.
+    let h: Vec<f64> = (0..n - 1).map(|i| f_sub_mesa(x[i + 1], x[i])).collect();
+    let s: Vec<f64> = (0..n - 1)
+        .map(|i| f_div_mesa(f_sub_mesa(f[i + 1], f[i]), h[i]))
+        .collect();
     let mut p = vec![0.0; n];
     p[0] = df_dx_a.unwrap_or(s[0]);
     for i in 1..n - 1 {
-        p[i] = (s[i - 1] * h[i] + s[i] * h[i - 1]) / (h[i - 1] + h[i]);
+        p[i] = f_div_mesa(
+            f_add_mesa(f_mul_mesa(s[i], h[i - 1]), f_mul_mesa(s[i - 1], h[i])),
+            f_add_mesa(h[i - 1], h[i]),
+        );
     }
     p[n - 1] = df_dx_b.unwrap_or(s[n - 2]);
     let mut df_dx = vec![0.0; n];
     df_dx[0] = p[0];
     for i in 1..n - 1 {
-        df_dx[i] = (1.0_f64.copysign(s[i - 1]) + 1.0_f64.copysign(s[i])) * {
-            // MIN(abs(s(i-1)), abs(s(i)), 0.5*abs(p(i))) as `deriv_m.o`
-            // `deriv_r_` (+0x1feb, +0x1ff0) compiles it: `0.5*abs(p)`
-            // against `abs(s(i))`, then against `abs(s(i-1))`.
-            fmin(fmin(0.5 * p[i].abs(), s[i].abs()), s[i - 1].abs())
-        };
+        // MIN(abs(s(i-1)), abs(s(i)), 0.5*abs(p(i))) as `deriv_m.o`
+        // `deriv_r_` (+0x1feb, +0x1ff0) compiles it: `0.5*abs(p)` against
+        // `abs(s(i))`, then against `abs(s(i-1))`. The product (+0x1ff4
+        // mulsd) has the MIN as destination; `0*Inf` creates the NaN.
+        let m = fmin(fmin(0.5 * p[i].abs(), s[i].abs()), s[i - 1].abs());
+        df_dx[i] =
+            f_mul_mesa(m, 1.0_f64.copysign(s[i - 1]) + 1.0_f64.copysign(s[i]));
     }
     df_dx[n - 1] = p[n - 1];
     df_dx

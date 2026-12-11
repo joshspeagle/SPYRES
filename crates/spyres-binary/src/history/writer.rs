@@ -3,25 +3,22 @@
 //! (`binary/private/binary_history.f90:291-325`,
 //! `binary/private/run_binary_support.f90:662-752`).
 
-use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use spyres_const::SECDAY;
 use spyres_star::{
-    format_mesa_dbl_width, format_mesa_header_str_width,
-    push_mesa_6line_header, write_mesa_dbl_width, write_mesa_int_width,
     MesaCellValue, StarError, StarLogsWriter, MESA_REF_VERSION_NUMBER,
 };
 
 use crate::history::columns::{
     resolve_binary_history_columns, BinaryHistoryColumnSpec,
-    BINARY_LOG_COL_WIDTH,
 };
 use crate::history::eval::{
     binary_history_row_as_f64_pairs, evaluate_binary_history_row,
 };
+use crate::history::formats::{BinaryHistoryFormats, HistoryText};
 use crate::system::system::BinarySystem;
 
 /// Formats the 6-line MESA `26.4.1` `binary_history.data` header at width 32
@@ -32,53 +29,75 @@ pub fn format_binary_history_file_header(
     sys: &BinarySystem,
     specs: &[BinaryHistoryColumnSpec],
 ) -> String {
-    format_binary_history_file_header_with_extra(sys, specs, &[])
+    format_binary_history_file_header_with_extra(
+        sys,
+        specs,
+        &[],
+        &[],
+        &BinaryHistoryFormats::default(),
+    )
 }
 
+/// Header of `do_binary_history_info` (`binary/private/binary_history.f90:262-325`):
+/// the fixed items, the `extra_binary_history_header_items`, then the column
+/// numbers and names, written with the history edit descriptors.
 fn format_binary_history_file_header_with_extra(
     sys: &BinarySystem,
     specs: &[BinaryHistoryColumnSpec],
     extra_names: &[&str],
+    extra_header_items: &[(String, f64)],
+    fmts: &BinaryHistoryFormats,
 ) -> String {
-    let w = BINARY_LOG_COL_WIDTH;
-    let hdr_items: [(&str, String); 9] = [
-        (
-            "version_number",
-            format_mesa_header_str_width(MESA_REF_VERSION_NUMBER, w),
-        ),
-        (
-            "initial_don_mass",
-            format_mesa_dbl_width(sys.initial_mass_msun[0], w),
-        ),
-        (
-            "initial_acc_mass",
-            format_mesa_dbl_width(sys.initial_mass_msun[1], w),
-        ),
+    enum Item<'a> {
+        Str(&'a str),
+        Dbl(f64),
+    }
+    let mut hdr_items: Vec<(&str, Item<'_>)> = vec![
+        ("version_number", Item::Str(MESA_REF_VERSION_NUMBER)),
+        ("initial_don_mass", Item::Dbl(sys.initial_mass_msun[0])),
+        ("initial_acc_mass", Item::Dbl(sys.initial_mass_msun[1])),
         (
             "initial_period_days",
-            format_mesa_dbl_width(sys.initial_binary_period_sec / SECDAY, w),
+            Item::Dbl(sys.initial_binary_period_sec / SECDAY),
         ),
-        ("compiler", format_mesa_header_str_width("rustc", w)),
-        ("build", format_mesa_header_str_width("spyres", w)),
-        (
-            "MESA_SDK_version",
-            format_mesa_header_str_width("spyres-0.1", w),
-        ),
-        (
-            "math_backend",
-            format_mesa_header_str_width(
-                spyres_math::numerics_mode().as_str(),
-                w,
-            ),
-        ),
-        ("date", format_mesa_header_str_width("20260401", w)),
     ];
+    for (name, value) in spyres_star::header_provenance() {
+        hdr_items.push((name, Item::Str(value)));
+    }
+    for (name, val) in extra_header_items {
+        hdr_items.push((name.as_str(), Item::Dbl(*val)));
+    }
     let mut col_names: Vec<&str> =
         specs.iter().map(|sp| sp.column_name()).collect();
     col_names.extend_from_slice(extra_names);
-    let mut out = String::with_capacity(512 + col_names.len() * 68);
-    push_mesa_6line_header(&mut out, &hdr_items, &col_names, w);
-    out
+    let mut out = HistoryText::default();
+    for idx in 1..=hdr_items.len() {
+        fmts.write_int(&mut out, i64::try_from(idx).unwrap_or(i64::MAX));
+    }
+    out.end_line();
+    for (name, _) in &hdr_items {
+        fmts.write_txt(&mut out, name.trim());
+    }
+    out.end_line();
+    for (_, val) in &hdr_items {
+        match val {
+            Item::Str(v) => {
+                fmts.write_txt(&mut out, &format!("\"{}\"", v.trim()));
+            }
+            Item::Dbl(x) => fmts.write_dbl(&mut out, *x),
+        }
+    }
+    out.end_line();
+    out.end_line();
+    for idx in 1..=col_names.len() {
+        fmts.write_int(&mut out, i64::try_from(idx).unwrap_or(i64::MAX));
+    }
+    out.end_line();
+    for name in &col_names {
+        fmts.write_txt(&mut out, name.trim());
+    }
+    out.end_line();
+    out.finish()
 }
 
 /// Formats one evaluated `binary_history.data` row line at width 32
@@ -87,16 +106,25 @@ fn format_binary_history_file_header_with_extra(
 pub fn format_binary_history_data_line(
     row: &[(String, MesaCellValue)],
 ) -> String {
-    let w = BINARY_LOG_COL_WIDTH;
-    let mut line = String::with_capacity(row.len() * (w + 1) + 1);
+    format_binary_history_data_line_with(row, &BinaryHistoryFormats::default())
+}
+
+/// [`format_binary_history_data_line`] with the history edit descriptors;
+/// a non-finite real is written as `-1d99` (`binary_history.f90:433-437`).
+fn format_binary_history_data_line_with(
+    row: &[(String, MesaCellValue)],
+    fmts: &BinaryHistoryFormats,
+) -> String {
+    let mut line = HistoryText::default();
     for (_, val) in row {
         match *val {
-            MesaCellValue::Int(i) => write_mesa_int_width(&mut line, i, w),
-            MesaCellValue::Float(x) => write_mesa_dbl_width(&mut line, x, w),
+            MesaCellValue::Int(i) => fmts.write_int(&mut line, i),
+            MesaCellValue::Float(x) => fmts
+                .write_dbl(&mut line, if x.is_finite() { x } else { -1.0e99 }),
         }
     }
-    let _ = writeln!(line);
-    line
+    line.end_line();
+    line.finish()
 }
 
 /// Incremental `binary_history.data` writer that writes the 6-line MESA header
@@ -104,6 +132,8 @@ pub fn format_binary_history_data_line(
 pub struct IncrementalBinaryHistoryWriter {
     path: PathBuf,
     specs: Vec<BinaryHistoryColumnSpec>,
+    formats: BinaryHistoryFormats,
+    extra_header_items: Vec<(String, f64)>,
     writer: Option<BufWriter<File>>,
     rows_written: usize,
     last_model_number: Option<usize>,
@@ -116,6 +146,8 @@ impl IncrementalBinaryHistoryWriter {
         Self {
             path,
             specs,
+            formats: BinaryHistoryFormats::default(),
+            extra_header_items: Vec::new(),
             writer: None,
             rows_written: 0,
             last_model_number: None,
@@ -133,6 +165,24 @@ impl IncrementalBinaryHistoryWriter {
             })?;
         }
         Ok(())
+    }
+
+    /// Sets the history edit descriptors (`binary_history.f90:138-140`).
+    pub fn set_formats(&mut self, formats: BinaryHistoryFormats) {
+        self.formats = formats;
+    }
+
+    /// Whether the header is still to be written, i.e. whether the next row
+    /// starts the log (`i0 == 1`, `binary_history.f90:243-262`).
+    #[must_use]
+    pub const fn header_pending(&self) -> bool {
+        self.writer.is_none()
+    }
+
+    /// Sets the `extra_binary_history_header_items` written in the header
+    /// (`binary_history.f90:264-289`).
+    pub fn set_extra_header_items(&mut self, items: Vec<(String, f64)>) {
+        self.extra_header_items = items;
     }
 
     /// Output file path.
@@ -166,6 +216,13 @@ impl IncrementalBinaryHistoryWriter {
         if self.last_model_number == Some(sys.model_number) {
             return Ok(());
         }
+        // `binary/private/binary_history.f90:147-150`.
+        if self.specs.is_empty() && extra_cols.is_empty() {
+            println!(
+                " WARNING: do not have any output specified for binary logs."
+            );
+            return Ok(());
+        }
         if self.writer.is_none() {
             if let Some(parent) =
                 self.path.parent().filter(|p| !p.as_os_str().is_empty())
@@ -195,6 +252,8 @@ impl IncrementalBinaryHistoryWriter {
                 sys,
                 &self.specs,
                 &extra_names,
+                &self.extra_header_items,
+                &self.formats,
             );
             bw.write_all(hdr.as_bytes()).map_err(|e| {
                 StarError::IoError(format!(
@@ -208,7 +267,7 @@ impl IncrementalBinaryHistoryWriter {
         for (name, val) in extra_cols {
             row.push((name.clone(), MesaCellValue::Float(*val)));
         }
-        let line = format_binary_history_data_line(&row);
+        let line = format_binary_history_data_line_with(&row, &self.formats);
         if let Some(ref mut bw) = self.writer {
             bw.write_all(line.as_bytes()).map_err(|e| {
                 StarError::IoError(format!(
@@ -236,6 +295,10 @@ pub struct BinaryLogsWriter {
     star_writers: [Option<StarLogsWriter>; 2],
     history_interval_override: Option<usize>,
     append_to_star_history: bool,
+    /// Whether `b% binary_history_values` has been evaluated in this run,
+    /// which is when `number_of_binary_history_columns` gets set
+    /// (`binary/private/binary_history.f90:158-159`).
+    binary_values_evaluated: bool,
 }
 
 impl BinaryLogsWriter {
@@ -258,8 +321,10 @@ impl BinaryLogsWriter {
                 .join(sys.controls.log_directory.trim())
                 .join(sys.controls.history_name.trim())
         };
-        let binary_writer =
+        let mut binary_writer =
             IncrementalBinaryHistoryWriter::new(bin_path, binary_specs.clone());
+        binary_writer
+            .set_formats(BinaryHistoryFormats::from_controls(&sys.controls)?);
         binary_writer.clear_stale_file()?;
 
         let mut star_writers = [None, None];
@@ -290,10 +355,56 @@ impl BinaryLogsWriter {
             star_writers,
             history_interval_override,
             append_to_star_history: sys.controls.append_to_star_history,
+            binary_values_evaluated: false,
         })
     }
 
-    /// Path to `binary_history.data`.
+    /// Whether the binary log header is still to be written.
+    #[must_use]
+    pub fn binary_history_header_pending(&self) -> bool {
+        self.binary_writer.header_pending()
+    }
+
+    /// Sets the `extra_binary_history_header_items` of the binary log
+    /// header (`binary/private/binary_history.f90:264-289`).
+    pub fn set_extra_binary_history_header_items(
+        &mut self,
+        items: Vec<(String, f64)>,
+    ) {
+        self.binary_writer.set_extra_header_items(items);
+    }
+
+    /// Whether binary history values have been evaluated in this run, so
+    /// that `number_of_binary_history_columns` is set
+    /// (`binary/private/binary_history.f90:158-159`).
+    #[must_use]
+    pub const fn binary_history_values_evaluated(&self) -> bool {
+        self.binary_values_evaluated
+    }
+
+    /// `b% binary_history_values` for the current state: the standard
+    /// columns followed by `extra_bin_cols`, integer columns as `dble`
+    /// (`do_get_data_for_binary_history_columns`,
+    /// `binary/private/binary_history.f90:136-200`). Marks the values as
+    /// evaluated.
+    ///
+    /// # Errors
+    /// Returns the error of [`evaluate_binary_history_row`].
+    pub fn binary_history_values(
+        &mut self,
+        sys: &BinarySystem,
+        extra_bin_cols: &[(String, f64)],
+    ) -> Result<Vec<f64>, StarError> {
+        let row = evaluate_binary_history_row(sys, &self.binary_specs)?;
+        self.binary_values_evaluated = true;
+        Ok(binary_history_row_as_f64_pairs(&row)
+            .into_iter()
+            .map(|(_, v)| v)
+            .chain(extra_bin_cols.iter().map(|(_, v)| *v))
+            .collect())
+    }
+
+    /// Path of the binary history file.
     #[must_use]
     pub fn binary_history_path(&self) -> &Path {
         self.binary_writer.path()
@@ -367,6 +478,7 @@ impl BinaryLogsWriter {
 
         let need_extra = self.append_to_star_history && any_star_hist_due;
         let evaluated = if bin_due || need_extra {
+            self.binary_values_evaluated = true;
             Some(evaluate_binary_history_row(sys, &self.binary_specs)?)
         } else {
             None

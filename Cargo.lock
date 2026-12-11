@@ -726,6 +726,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "spyres-hdf5"
+version = "0.1.0"
+dependencies = [
+ "spyres-math",
+]
+
+[[package]]
 name = "spyres-interp1d"
 version = "0.1.0"
 dependencies = [
@@ -879,6 +886,7 @@ dependencies = [
  "spyres-chem",
  "spyres-const",
  "spyres-eos",
+ "spyres-hdf5",
  "spyres-interp1d",
  "spyres-interp2d",
  "spyres-math",
@@ -967,6 +975,7 @@ name = "spyres-utils"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "rayon",
  "serde",
  "spyres-testing",
 ]

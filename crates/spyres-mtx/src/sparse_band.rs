@@ -16,6 +16,9 @@
 //!   `find_loc_in_column_0_based` reads out of bounds (deferred bug `#674`,
 //!   `#169`).
 
+// Updates are written `a = a - b*c` as in the Fortran.
+#![allow(clippy::assign_op_pattern)]
+
 use crate::{MtxError, SparseFormat};
 
 /// Core band-to-compressed conversion parameterized by orientation
@@ -421,4 +424,124 @@ pub fn find_loc_in_sparse(
         }
     }
     Ok(None)
+}
+
+/// Shared body of the four `find_loc_in_*` routines of
+/// `mtx/public/mtx_formats.dek`, on Fortran integer values.
+///
+/// `ptr` and `ind` are the actual arrays; the dummy `ptr` has lower bound
+/// `ptr_lb` and `n + 1` elements, the dummy `ind` lower bound `ind_lb` and
+/// `nz` elements. `outer` selects `ptr(outer)`, `ptr(outer+1)`; `target`
+/// is the `ind` value searched for. The scan runs
+/// `do k = ptr(outer) + lo_off, ptr(outer+1) + hi_off`. Returns `(k, ierr)`
+/// with `k` as the Fortran `DO` variable leaves it on failure.
+#[allow(clippy::too_many_arguments)]
+fn find_loc_fortran(
+    n: i64,
+    nz: i64,
+    ptr: &[i64],
+    ptr_lb: i64,
+    ind: &[i64],
+    ind_lb: i64,
+    outer: i64,
+    target: i64,
+    hint: i64,
+    lo_off: i64,
+    hi_off: i64,
+) -> Result<(i64, i32), MtxError> {
+    const OOB: MtxError = MtxError::InvalidParameter(
+        "find_loc_in_*: upstream reads outside colptr/rowptr or \
+         rowind/colind (mtx/public/mtx_formats.dek:237-330; deferred bug #674)",
+    );
+    let get_ptr = |x: i64| -> Result<i64, MtxError> {
+        let off = x - ptr_lb;
+        if off < 0 || off > n {
+            return Err(OOB);
+        }
+        ptr.get(usize::try_from(off).map_err(|_| OOB)?)
+            .copied()
+            .ok_or(OOB)
+    };
+    let get_ind = |x: i64| -> Result<i64, MtxError> {
+        let off = x - ind_lb;
+        if off < 0 || off >= nz {
+            return Err(OOB);
+        }
+        ind.get(usize::try_from(off).map_err(|_| OOB)?)
+            .copied()
+            .ok_or(OOB)
+    };
+    if hint > 0 {
+        let k = hint + 1;
+        if k >= get_ptr(outer)?
+            && k < get_ptr(outer + 1)?
+            && get_ind(k)? == target
+        {
+            return Ok((k, 0));
+        }
+    }
+    let lo = get_ptr(outer)? + lo_off;
+    let hi = get_ptr(outer + 1)? + hi_off;
+    let mut k = lo;
+    while k <= hi {
+        if get_ind(k)? == target {
+            return Ok((k, 0));
+        }
+        k += 1;
+    }
+    Ok((k, -1))
+}
+
+/// `find_loc_in_column_0_based(n, nz, colptr, rowind, i, j, hint, k, ierr)`
+/// (`mtx/public/mtx_formats.dek:261-280`) on Fortran integers, with
+/// `colptr(0:n)` and `rowind(0:nz-1)`: the hint test (`:265-272`), then
+/// `do k = colptr(j)-1, colptr(j+1)` (`:273-277`, upstream's off-by-one
+/// range reproduced). Returns `(k, ierr)`.
+///
+/// # Errors
+///
+/// [`MtxError::InvalidParameter`] at the first read outside `colptr(0:n)`
+/// or `rowind(0:nz-1)` (no defined behaviour, deferred bug `#674`, `#169`).
+#[allow(clippy::too_many_arguments)]
+pub fn find_loc_in_column_0_based_fortran(
+    n: i64,
+    nz: i64,
+    colptr: &[i64],
+    rowind: &[i64],
+    i: i64,
+    j: i64,
+    hint: i64,
+) -> Result<(i64, i32), MtxError> {
+    find_loc_fortran(n, nz, colptr, 0, rowind, 0, j, i, hint, -1, 0)
+}
+
+/// `find_loc_in_sparse(isparse, n, nz, ia, ja, i, j, hint, k, ierr)`
+/// (`mtx/public/mtx_formats.dek:331-350`) on Fortran integers: dispatches
+/// `compressed_column_sparse = 0` (`:237-258`), `compressed_row_sparse = 1`
+/// (`:283-304`), `compressed_col_sparse_0_based = 2` (`:261-280`) and
+/// `compressed_row_sparse_0_based = 3` (`:307-328`); any other `isparse`
+/// gives `ierr = -2` with `k` not assigned (`None`). Returns `(k, ierr)`.
+///
+/// # Errors
+///
+/// As [`find_loc_in_column_0_based_fortran`] for every format.
+#[allow(clippy::too_many_arguments)]
+pub fn find_loc_in_sparse_fortran(
+    isparse: i32,
+    n: i64,
+    nz: i64,
+    ia: &[i64],
+    ja: &[i64],
+    i: i64,
+    j: i64,
+    hint: i64,
+) -> Result<(Option<i64>, i32), MtxError> {
+    let r = match isparse {
+        0 => find_loc_fortran(n, nz, ia, 1, ja, 1, j, i, hint, 0, -1)?,
+        1 => find_loc_fortran(n, nz, ia, 1, ja, 1, i, j, hint, 0, -1)?,
+        2 => find_loc_in_column_0_based_fortran(n, nz, ia, ja, i, j, hint)?,
+        3 => find_loc_fortran(n, nz, ia, 0, ja, 0, i, j, hint, 0, -1)?,
+        _ => return Ok((None, -2)),
+    };
+    Ok((Some(r.0), r.1))
 }

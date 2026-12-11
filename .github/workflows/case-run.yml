@@ -391,4 +391,9 @@ jobs:
           name: case-run-${{ inputs.mode }}-${{ matrix.id }}
           retention-days: 14
           if-no-files-found: ignore
+          # Case outputs include files whose names start with a dot, such as
+          # the .temp_net that star/adjust_net writes (adjust_net.f90:122);
+          # without this the upload drops them and neither side compares
+          # them (#1024).
+          include-hidden-files: true
           path: ${{ runner.temp }}/case-run/

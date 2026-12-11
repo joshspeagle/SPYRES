@@ -540,3 +540,78 @@ fn test_857_atm_eos_proc_passes_unclamped_density_guess() {
         "unexpected error message: {err}"
     );
 }
+
+/// Sets `brunt_B(k) = k` and counts calls (an `other_brunt` /
+/// `other_brunt_smoothing` stand-in installed by a case's extras).
+struct CountingBrunt(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl crate::state::aux_hooks::StarModelHook for CountingBrunt {
+    fn apply(
+        &self,
+        model: &mut crate::state::model::StarModel,
+    ) -> Result<(), StarError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        for (k, b) in model.brunt_b.iter_mut().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            {
+                *b = k as f64;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn use_other_brunt_replaces_mhm_form_and_smoothing_hook_runs_after_smoothing() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let mut model = load_1m_zams_with_hydro();
+    let nz = model.nz;
+
+    // Default `other_brunt` (`star/other/other_brunt.f90:30-39`) zeroes
+    // `brunt_N2` and leaves `brunt_B`, which `do_brunt_B` then copies to
+    // `unsmoothed_brunt_B` (`star/private/brunt.f90:59-81`).
+    model.controls.use_other_brunt = true;
+    model.controls.mix_wind.num_cells_for_smooth_brunt_b = 0;
+    model.brunt_b.fill(0.25);
+    model.brunt_n2.fill(3.0);
+    crate::hydro::vars::do_brunt_b(&mut model).expect("default other_brunt");
+    assert!(model.brunt_n2[..nz].iter().all(|v| v.to_bits() == 0));
+    assert!(model.aux.mixing.unsmoothed_brunt_b[..nz]
+        .iter()
+        .all(|v| v.to_bits() == 0.25f64.to_bits()));
+
+    // A bad value left by `other_brunt` is a fatal `mesa_error` (`:77-80`).
+    model.brunt_b[nz / 2] = f64::NAN;
+    let err = crate::hydro::vars::do_brunt_b(&mut model)
+        .expect_err("bad unsmoothed_brunt_B");
+    assert!(
+        matches!(err, StarError::InvalidInput(ref m) if m.contains("mesa_error"))
+    );
+
+    // Installed hooks: `other_brunt` sets the values and
+    // `other_brunt_smoothing` runs once after `smooth_brunt_B` (`:83-92`).
+    let calls = Arc::new(AtomicUsize::new(0));
+    let smooth_calls = Arc::new(AtomicUsize::new(0));
+    model.aux.other_brunt =
+        Some(crate::state::aux_hooks::StarModelHookHandle::new(
+            CountingBrunt(Arc::clone(&calls)),
+        ));
+    model.aux.other_brunt_smoothing =
+        Some(crate::state::aux_hooks::StarModelHookHandle::new(
+            CountingBrunt(Arc::clone(&smooth_calls)),
+        ));
+    crate::hydro::vars::do_brunt_b(&mut model).expect("custom other_brunt");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(smooth_calls.load(Ordering::SeqCst), 0);
+    model.controls.use_other_brunt_smoothing = true;
+    crate::hydro::vars::do_brunt_b(&mut model).expect("custom smoothing");
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(smooth_calls.load(Ordering::SeqCst), 1);
+    #[allow(clippy::cast_precision_loss)]
+    let last = (nz - 1) as f64;
+    assert_eq!(
+        model.aux.mixing.unsmoothed_brunt_b[nz - 1].to_bits(),
+        last.to_bits()
+    );
+}

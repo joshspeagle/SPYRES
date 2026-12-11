@@ -58,14 +58,16 @@ pub fn eval_pvsc_cell_ad(model: &StarModel, k: usize) -> StarAdOrder1 {
     } else {
         StarAdOrder1::constant(model.v_center)
     };
-    let peos_00 = model.ln_peos_ad[k].exp();
-    let rho_00 = StarAdOrder1::variable(model.lnd[k], I_LND_00).exp();
+    // `Peos = wrap_Peos_00(s,k)`, `rho = wrap_d_00(s,k)`
+    // (`star/private/star_utils.f90:3460-3461`).
+    let peos_00 = crate::hydro::momentum::wrap_peos_00(model, k);
+    let rho_00 = crate::hydro::momentum::wrap_d_00(model, k);
     let peos_div_rho = peos_00 / rho_00;
     let dv = (v_p1 - v_00) - model.controls.pvsc_zshock * peos_div_rho.sqrt();
     if dv.val <= 0.0 {
         return StarAdOrder1::ZERO;
     }
-    rho_00 * model.controls.pvsc_cq * dv.pow2()
+    model.controls.pvsc_cq * rho_00 * dv.pow2()
 }
 
 /// `s% Pvsc_start(k)` as `get_Pvsc_ad` leaves it once it has evaluated
@@ -760,12 +762,14 @@ pub fn do1_energy_eqn_stored(
     // `setup_de_dt_and_friends` (`hydro_energy.f90:427-466`): one
     // `get_dke_dt_dpe_dt` call outside the `eps_grav` form, stored even
     // where the sum leaves `dke_dt` and `dpe_dt` out.
-    let friends = (!eps_grav_form(model)).then(|| {
-        (
+    let friends = if eps_grav_form(model) {
+        None
+    } else {
+        Some((
             setup_de_dt(model, k, dt),
-            crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt),
-        )
-    });
+            crate::hydro::cell_energy::get_dke_dt_dpe_dt(model, k, dt)?,
+        ))
+    };
     stores.de_dt = Some(friends.as_ref().map_or(
         EnergyDeDt {
             dedt: 0.0,

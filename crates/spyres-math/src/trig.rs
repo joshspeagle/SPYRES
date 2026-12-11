@@ -167,8 +167,18 @@ pub fn atan2(y: f64, x: f64) -> f64 {
     if !is_strict() {
         return fast_ops::atan2(y, x);
     }
-    if y.is_nan() || x.is_nan() {
-        return f64::NAN;
+    // NaN arguments as glibc 2.39 `__ieee754_atan2` returns them, the
+    // routine upstream's `atan2` intrinsic calls (`e_atan2.c:68-82`, as in
+    // `glibc::atan2`): a NaN `x` gives `x + y` (`addsd`, `x` in the
+    // destination: the quieted `x`), else a NaN `y` gives `y + y` (the
+    // quieted `y`). Built from bits so `aarch64` matches (`#165`). Every
+    // later division below has finite non-zero operands, so it cannot create
+    // a NaN.
+    if x.is_nan() {
+        return f64::from_bits(x.to_bits() | 0x0008_0000_0000_0000);
+    }
+    if y.is_nan() {
+        return f64::from_bits(y.to_bits() | 0x0008_0000_0000_0000);
     }
     let y_neg = y.is_sign_negative();
     let x_neg = x.is_sign_negative();

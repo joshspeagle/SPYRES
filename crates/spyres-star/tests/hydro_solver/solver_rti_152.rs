@@ -753,14 +753,32 @@ fn test_rti_boost_masses_read_from_controls() {
 
 #[test]
 fn test_rti_c_x_factor_nonzero_errors_until_surface_h1_is_report_state() {
-    // `RTI_C_X_factor != 0` needs `s% surface_h1` from the previous report
-    // (`mix_info.f90:2010-2011`, `report.f90:260`), which is not ported
-    // (#742).
+    // `RTI_C_X_factor != 0` reads `s% surface_h1` from the last `do_report`
+    // (`mix_info.f90:2010-2011`, `report.f90:260`); before the first report
+    // it is unset (undefined upstream, #169).
     let mut model = rti_eta_model();
     model.controls.rti_c_x_factor = 2.0;
-    model.controls.rti_c_x0_frac = 0.0;
+    model.controls.rti_c_x0_frac = 0.5;
+    model.aux.report_surface_h1 = None;
     let err = set_rti_mixing_info(&mut model).expect_err("must error");
-    assert!(format!("{err}").contains("#742"), "{err}");
+    assert!(format!("{err}").contains("surface_h1"), "{err}");
+
+    // With a reported `surface_h1`, `f = max(X - RTI_C_X0_frac*surface_h1, 0)`
+    // and `C = RTI_C*(1 + f*f*RTI_C_X_factor)` (`mix_info.f90:2010-2011`).
+    let mut rep = rti_eta_model();
+    rep.controls.rti_log_max_boost = 0.0;
+    rep.controls.rti_c_x_factor = 2.0;
+    rep.controls.rti_c_x0_frac = 0.5;
+    rep.xh_mass = vec![0.9; 6];
+    rep.aux.report_surface_h1 = Some(0.7);
+    set_rti_mixing_info(&mut rep).expect("reported surface_h1");
+    let f = 0.9 - 0.5 * 0.7;
+    let c = 0.2 * (1.0 + f * f * 2.0);
+    for k in 1..6 {
+        let expected = c * 0.4 * csound_face_at(&rep, k) * rep.r[k];
+        let got = rep.aux.eta_rti[k];
+        assert!((got - expected).abs() <= 1.0e-12 * expected, "k={k}");
+    }
 
     // With the factor 0 (the default and ccsn_IIp's value) the hydrogen term
     // is exactly `RTI_C`, whatever `RTI_C_X0_frac` and `X` are.

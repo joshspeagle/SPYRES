@@ -44,6 +44,26 @@ const MAX_INCLUDE_LEVEL: usize = 10;
 struct ExtraSlots {
     read: [bool; MAX_EXTRA_INLISTS],
     name: [Option<String>; MAX_EXTRA_INLISTS],
+    /// Set when an extra inlist of this namelist failed to open and the
+    /// namelist's reader returned without reading anything further
+    /// (`star/private/ctrls_io.f90:672-676, 706`,
+    /// `star/private/star_job_ctrls_io.f90:570-574, 605`).
+    aborted: bool,
+}
+
+/// Whether a failure to open an extra inlist of `section` ends that
+/// namelist's reading silently. `read_controls` and `do_read_star_job` print
+/// "Failed to open control namelist file", return `ierr`, and then
+/// `check_controls` / `check_star_job_controls` reset `ierr = 0`
+/// (`star/private/ctrls_io.f90:628-638`,
+/// `star/private/star_job_ctrls_io.f90:545-546, 1134-1138`), so the run
+/// continues with the values stored so far. For `&eos`, `&kap` and
+/// `&colors` a missing extra inlist (level > 1) returns `ierr`, which stops
+/// the run (`eos/private/eos_ctrls_io.f90:305-311`,
+/// `kap/private/kap_ctrls_io.f90:171`, `colors/private/colors_ctrls_io.f90:96`,
+/// `star/private/init.f90:67-69`).
+fn missing_extra_inlist_is_silent(section: &str) -> bool {
+    matches!(section, "controls" | "star_job")
 }
 
 /// Number of abundance-limit slots per block in MESA
@@ -540,7 +560,20 @@ impl InlistBundle {
         inlist_name: &str,
         options: InlistLoadOptions,
     ) -> Result<Self, StarError> {
-        let sections = Self::load_sections_in_case_dir(case_dir, inlist_name)?;
+        // A missing top-level inlist leaves every namelist at its defaults:
+        // the `&controls` and `&star_job` readers return before
+        // `store_controls` (`star/private/ctrls_io.f90:672-676, 694`,
+        // `star/private/star_job_ctrls_io.f90:570-574`) and their callers
+        // reset `ierr` (`ctrls_io.f90:628-638`,
+        // `star_job_ctrls_io.f90:545-546, 1134-1138`), and the `&eos`, `&kap`
+        // and `&colors` readers use their defaults at level 1
+        // (`eos/private/eos_ctrls_io.f90:305-311`).
+        let sections =
+            if Self::resolve_inlist_path(case_dir, inlist_name).is_none() {
+                HashMap::new()
+            } else {
+                Self::load_sections_in_case_dir(case_dir, inlist_name)?
+            };
 
         let mut bundle = Self {
             case_dir: case_dir.to_path_buf(),
@@ -752,7 +785,13 @@ impl InlistBundle {
             if !read_flag {
                 continue;
             }
-            if let Some(extra_name) = extra_name {
+            // A slot read without a name opens the reset name 'undefined'
+            // (`star/defaults/star_job.defaults:2967` and the other
+            // `.defaults` files; `binary/private/binary_ctrls_io.f90:325`),
+            // which normally does not exist and fails to open.
+            {
+                let extra_name =
+                    extra_name.unwrap_or_else(|| String::from("undefined"));
                 let trimmed = extra_name.trim();
                 if trimmed.is_empty() {
                     continue;
@@ -762,6 +801,15 @@ impl InlistBundle {
                 else {
                     if ignore_open_errors {
                         return Ok(false);
+                    }
+                    let sec = section_name.to_ascii_lowercase();
+                    if missing_extra_inlist_is_silent(&sec) {
+                        // `if (ierr /= 0) return` in every enclosing level
+                        // (`star/private/ctrls_io.f90:706`,
+                        // `star/private/star_job_ctrls_io.f90:605`); the
+                        // values already stored are kept.
+                        slots.entry(sec).or_default().aborted = true;
+                        return Ok(true);
                     }
                     return Err(StarError::IoError(format!(
                         "missing extra_{extra_prefix}_inlist({idx}) = '{trimmed}' \
@@ -779,7 +827,14 @@ impl InlistBundle {
                     pending_gui_includes.as_deref_mut(),
                     ignore_open_errors,
                 ) {
-                    Ok(true) => {}
+                    Ok(true) => {
+                        if slots
+                            .get(&section_name.to_ascii_lowercase())
+                            .is_some_and(|st| st.aborted)
+                        {
+                            return Ok(true);
+                        }
+                    }
                     Ok(false) => return Ok(false),
                     Err(StarError::IoError(_)) if ignore_open_errors => {
                         return Ok(false);
@@ -845,6 +900,20 @@ impl InlistBundle {
         ignore_open_errors: bool,
     ) -> Result<bool, StarError> {
         if level >= MAX_INCLUDE_LEVEL {
+            // `ERROR: too many levels of nested extra ... inlist files`
+            // returns `ierr`, which `check_controls` /
+            // `check_star_job_controls` reset as for a missing file
+            // (`star/private/ctrls_io.f90:665-669`,
+            // `star/private/star_job_ctrls_io.f90:562-566`).
+            if !ignore_open_errors {
+                if let Some(sec) = target_section {
+                    let sec = sec.to_ascii_lowercase();
+                    if missing_extra_inlist_is_silent(&sec) {
+                        slots.entry(sec).or_default().aborted = true;
+                        return Ok(true);
+                    }
+                }
+            }
             let msg = format!(
                 "too many levels of nested extra inlist files at '{}'",
                 file_path.display()
@@ -875,6 +944,11 @@ impl InlistBundle {
                 if bname != only_sec.to_ascii_lowercase() {
                     continue;
                 }
+            }
+            // A namelist whose reading ended at a missing extra inlist reads
+            // nothing more (`star/private/ctrls_io.f90:706`).
+            if slots.get(&bname).is_some_and(|st| st.aborted) {
+                continue;
             }
             let mut local_sec = SectionControls::default();
             let dest = sections.entry(bname.clone()).or_default();

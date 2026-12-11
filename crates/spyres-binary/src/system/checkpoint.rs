@@ -50,6 +50,7 @@ impl BinarySystem {
             max_timestep_sec: self.max_timestep_sec,
             dt_why_reason: self.dt_why_reason,
             ce_flag: self.ce_flag,
+            ce_init: self.ce.ce_init,
             change_factor: self.change_factor,
             using_jdot_mb: self.using_jdot_mb,
             cumulative_j_ext: self.cumulative_j_ext,
@@ -139,6 +140,7 @@ impl BinarySystem {
             String::from(binary_dt_why_str(snap.dt_why_reason))
         };
         self.ce_flag = snap.ce_flag;
+        self.ce.ce_init = snap.ce_init;
         self.change_factor = snap.change_factor;
         self.using_jdot_mb = snap.using_jdot_mb;
         self.cumulative_j_ext = snap.cumulative_j_ext;

@@ -26,6 +26,8 @@
     clippy::too_many_lines
 )]
 
+use spyres_math::f_sqrt_mesa;
+
 use crate::error::AdiplsError;
 
 /// One record of a frequency file.
@@ -276,8 +278,8 @@ pub fn rdfrqr(
             }
             out.frq = 1000.0 * cs[26];
             if out.frq <= 0.0 {
-                out.frq =
-                    (out.sig / cs[19]).sqrt() * 16_666.666_666_7_f64 / cs[24];
+                out.frq = f_sqrt_mesa(out.sig / cs[19]) * 16_666.666_666_7_f64
+                    / cs[24];
             }
         }
         4 => {

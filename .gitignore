@@ -35,6 +35,7 @@ pgo-data/
 !tests/fixtures/**/*.mod
 !benchmarks/history_harness/regenerated_inputs/**/*.mod
 *.h5
+!crates/spyres-hdf5/tests/data/*.h5
 !crates/spyres-gyre/tests/data/tar_fit.m+1.k+0.h5
 *.hdf5
 *.safetensors

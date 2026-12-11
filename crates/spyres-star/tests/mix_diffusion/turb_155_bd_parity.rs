@@ -33,7 +33,7 @@ fn ad_seed(val: f64, d0: f64) -> DualOrder1<1> {
 }
 
 fn star_ad_hex(bits: u64, d0: f64) -> StarAdOrder1 {
-    let mut d1 = [0.0; 24];
+    let mut d1 = [0.0; spyres_star::state::star_ad::NUM_STAR_AD_VARS];
     d1[0] = d0;
     StarAdOrder1::new(f64::from_bits(bits), d1)
 }

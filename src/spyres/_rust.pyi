@@ -587,6 +587,7 @@ class StarModelHandle:
     @property
     def model_number(self) -> int: ...
     def gyre_pulse_data(self, add_center_point: bool, keep_surface_point: bool, add_atmosphere: bool) -> tuple[list[float], list[list[float]]]: ...  # noqa: E501
+    def gyre_pulse_text(self, add_center_point: bool, keep_surface_point: bool, add_atmosphere: bool) -> str: ...  # noqa: E501
 
 class StarLibModel:
     """The `star_lib` subset a case's model builder calls (#453)."""
@@ -629,7 +630,7 @@ def crmath_log(x: float) -> float: ...
 
 class AsteroAdipls:
     """Astero's ADIPLS interface (`astero/private/adipls_support.f90`)."""
-    def __init__(self, case_dir: str) -> None: ...
+    def __init__(self, case_dir: str, output_root: str | None = None) -> None: ...  # noqa: E501
     def get_one_el_info(self, model: StarModelHandle, el: int, nu1: float, nu2: float, iscan: int, r_cm: float, g_cgs: float, m_g: float, add_center_point: bool, keep_surface_point: bool, add_atmosphere: bool, do_redistribute_mesh: bool, store_for_adipls: bool) -> list[tuple[int, int, int, float, float, float]]: ...  # noqa: E501
     def get_astero_one_el_info(self, model: StarModelHandle, el: int, nu1: float, nu2: float, iscan: int, delta_nu_model: float, store_for_adipls: bool) -> list[tuple[int, int, int, float, float, float]]: ...  # noqa: E501
 
@@ -656,6 +657,7 @@ class GyreMesaMode:
     def xi_h(self) -> list[tuple[float, float]]: ...
     @property
     def dw_dx(self) -> list[float]: ...
+    def eigfunc_text(self) -> str: ...
 
 class GyreMesa:
     """GYRE's MESA interface (`gyre/gyre/src/lib/gyre_mesa_m.fypp`)."""

@@ -139,6 +139,23 @@ impl<'a> Tokenizer<'a> {
         self.i = i_read;
     }
 
+    /// Overwrite `token`'s position argument `i` (the 1-based last byte
+    /// read from the buffer). A caller that reuses `i` as a loop variable
+    /// between calls gets this (`load_user_weak_tables`,
+    /// `rates/private/load_weak.f90:567-572`).
+    pub fn set_position(&mut self, i: usize) {
+        self.i = i;
+    }
+
+    /// `close(iounit)` while the caller keeps calling `token`: the text
+    /// left in the buffer is still scanned, and the next record read fails,
+    /// which `token` reports as end of file
+    /// (`utils/public/utils_lib.f90:581-586`; `init_raw_rates_records`,
+    /// `rates/private/rates_initialize.f90:573-575, 624-627`).
+    pub fn close_unit(&mut self) {
+        self.lines = Records::new("");
+    }
+
     /// Advance and return the next [`Token`] in the stream, returning
     /// [`Token::Eof`] once the input is exhausted.
     pub fn next_token(&mut self) -> Token {

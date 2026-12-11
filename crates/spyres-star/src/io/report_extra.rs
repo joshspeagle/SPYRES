@@ -13,7 +13,6 @@ use spyres_const::{FOUR_THIRDS_PI, LN10, L_SUN, M_SUN, R_SUN};
 use spyres_interp1d::interpolate_vector_pm;
 
 use crate::controls::StarError;
-use crate::io::report::eval_surf_avg_rotation_info;
 use crate::io::report::summaries::{eval_shock_info, ShockInfo};
 use crate::state::core_boundaries::{
     compute_core_masses, CoreBoundaryInfo, CoreMasses,
@@ -296,7 +295,7 @@ pub fn get_info_at_surface(
 
     let (bdy_omega, bdy_omega_div_omega_crit) = if model.controls.rotation_flag
     {
-        let surf_rot = eval_surf_avg_rotation_info(model);
+        let surf_rot = model.aux.surf_avg_rot;
         (surf_rot.omega, surf_rot.w_div_w_crit)
     } else {
         (0.0, 0.0)

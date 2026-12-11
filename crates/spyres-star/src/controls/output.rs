@@ -26,6 +26,27 @@ pub struct OutputControls {
     /// Number of trace history columns evaluated on terminal summaries (`num_trace_history_values`, `0` default, `controls.defaults:172`, `star/private/do_one_utils.f90:448,468-469`).
     #[serde(default)]
     pub num_trace_history_values: isize,
+    /// History column names shown after each terminal summary (`trace_history_value_name(1:50)`, `''` default, `controls.defaults:182`, `star/private/do_one_utils.f90:458-501`).
+    #[serde(default = "default_trace_history_value_name")]
+    pub trace_history_value_name: Vec<String>,
+    /// Terminal header repeat interval in units of `terminal_interval` (`write_header_frequency`, `10` default, `controls.defaults:112`, `star/private/do_one_utils.f90:526-532`).
+    #[serde(default = "default_write_header_frequency")]
+    pub write_header_frequency: i64,
+    /// File that receives a copy of the terminal header, summaries and profile save lines (`extra_terminal_output_file`, `''` default, `controls.defaults:127`, `star/private/do_one_utils.f90:116-132, 230-246`, `star/private/star_utils.f90:3525-3546`).
+    #[serde(default)]
+    pub extra_terminal_output_file: String,
+    /// Age units of the terminal summary (`terminal_show_age_units`, `'years'` default, `controls.defaults:144`, `star/private/do_one_utils.f90:188-209, 268-274`).
+    #[serde(default = "default_terminal_units")]
+    pub terminal_show_age_units: String,
+    /// Timestep units of the terminal summary (`terminal_show_timestep_units`, `'years'` default, `controls.defaults:145`, `star/private/do_one_utils.f90:153-176, 276-282`).
+    #[serde(default = "default_terminal_units")]
+    pub terminal_show_timestep_units: String,
+    /// Show `log10` of the timestep in the terminal summary (`terminal_show_log_dt`, `.true.` default, `controls.defaults:146`, `star/private/do_one_utils.f90:285`).
+    #[serde(default = "default_true")]
+    pub terminal_show_log_dt: bool,
+    /// Show `log10` of the age in the terminal summary (`terminal_show_log_age`, `.false.` default, `controls.defaults:147`, `star/private/do_one_utils.f90:284`).
+    #[serde(default)]
+    pub terminal_show_log_age: bool,
     /// Runtime flag signaling the history writer to re-open `star_history_name` with a fresh header (`need_to_set_history_names_etc`, `star_data.inc`, set `.true.` on non-restart init in `init.f90:583`, mutated by `rsp.f90:534`, cleared by `history.f90:499`).
     #[serde(default)]
     pub need_to_set_history_names_etc: bool,
@@ -149,6 +170,13 @@ impl Default for OutputControls {
             history_interval: 5,
             star_history_name: String::from("history.data"),
             num_trace_history_values: 0,
+            trace_history_value_name: default_trace_history_value_name(),
+            write_header_frequency: 10,
+            extra_terminal_output_file: String::new(),
+            terminal_show_age_units: String::from("years"),
+            terminal_show_timestep_units: String::from("years"),
+            terminal_show_log_dt: true,
+            terminal_show_log_age: false,
             need_to_set_history_names_etc: false,
             star_history_header_name: String::new(),
             write_profiles_flag: true,
@@ -206,6 +234,20 @@ impl Default for OutputControls {
 
 const fn default_warn_when_large_virial_thm_rel_err() -> f64 {
     1.0e-2
+}
+
+/// `trace_history_value_name(50)`, all blank
+/// (`star_data/private/star_controls.inc:168`).
+fn default_trace_history_value_name() -> Vec<String> {
+    vec![String::new(); 50]
+}
+
+const fn default_write_header_frequency() -> i64 {
+    10
+}
+
+fn default_terminal_units() -> String {
+    String::from("years")
 }
 
 const fn default_max_safe_logt_for_rates() -> f64 {

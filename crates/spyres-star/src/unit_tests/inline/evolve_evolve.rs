@@ -380,6 +380,13 @@ fn test_781_rotational_mdot_boost_updates_on_iwind() {
     let mut iw_ex = ImplicitWindRotExtras {
         wind_calls: AtomicUsize::new(0),
     };
+    // Every `set_mdot` of the step reads the stored
+    // `s% v_div_v_crit_avg_surf` (`winds.f90:438`). The load's `do_report`
+    // stored it (`read_model.f90:198`, `report.f90:211`); the implicit-wind
+    // `set_mdot` (`evolve.f90:801`) runs before that loop's
+    // `set_surf_avg_rotation_info` (`evolve.f90:847`), so all three calls
+    // read the value stored at the load.
+    let v_div_v_crit_stored = iw.aux.surf_avg_rot.v_div_v_crit;
     let p1 = star_evolve_step_part1(&mut iw, true, true, true, &mut iw_ex)
         .expect("iwind part1");
     let boost_before_iwind = iw.aux.step_hist.rotational_mdot_boost_old;
@@ -392,7 +399,7 @@ fn test_781_rotational_mdot_boost_updates_on_iwind() {
     );
     assert_eq!(iw_ex.wind_calls.load(Ordering::SeqCst), 3);
     let expected_iw_boost = spyres_math::pow(
-        (1.0 - eval_surf_avg_rotation_info(&iw).v_div_v_crit).max(1.0e-22),
+        (1.0 - v_div_v_crit_stored).max(1.0e-22),
         -iw.controls.mix_wind.mdot_omega_power,
     );
     let got_iw_boost = star_get_history_output(&iw, "rotational_mdot_boost")
@@ -401,10 +408,10 @@ fn test_781_rotational_mdot_boost_updates_on_iwind() {
         got_iw_boost > 1.0,
         "expected iwind boost > 1.0, got {got_iw_boost}"
     );
-    assert_ne!(
+    assert_eq!(
         got_iw_boost.to_bits(),
         boost_before_iwind.to_bits(),
-        "expected iwind to keep updated boost rather than pre-iwind value"
+        "every set_mdot of the step reads the same stored v_div_v_crit"
     );
     assert!(
         (got_iw_boost - expected_iw_boost).abs() <= 1.0e-12 * expected_iw_boost,

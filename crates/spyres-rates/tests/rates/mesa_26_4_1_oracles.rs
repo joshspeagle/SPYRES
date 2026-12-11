@@ -439,32 +439,6 @@ fn load_extended_oracles() -> Vec<OracleRow> {
 }
 
 fn assert_exact_bits(row: &OracleRow, got: f64) {
-    if row.expected.is_nan() {
-        #[cfg(target_arch = "x86_64")]
-        assert_eq!(
-            got.to_bits(),
-            row.expected.to_bits(),
-            "extended row {} ({}:{} {}) NaN bit mismatch: got={got:.17e} \
-             (0x{:016x}) expected=0x{:016x}",
-            row.row_id,
-            row.section,
-            row.label,
-            row.out_name,
-            got.to_bits(),
-            row.expected.to_bits()
-        );
-        #[cfg(not(target_arch = "x86_64"))]
-        assert!(
-            got.is_nan(),
-            "extended row {} ({}:{} {}) expected NaN, got={got:.17e} (0x{:016x})",
-            row.row_id,
-            row.section,
-            row.label,
-            row.out_name,
-            got.to_bits()
-        );
-        return;
-    }
     assert_eq!(
         got.to_bits(),
         row.expected.to_bits(),

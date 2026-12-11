@@ -405,13 +405,63 @@
   ],
   "open_pull_requests": [
     {
-      "number": 1450,
-      "title": "interp: route interp_1d/interp_2d entry points through the verbatim ports (#1301)",
+      "number": 1585,
+      "title": "Train w3q: #1546 #1564 #1565",
       "draft": false
     },
     {
-      "number": 1532,
-      "title": "ci: run MESA 26.4.1 coverage and replay-capture builds on hosted runners (#1531)",
+      "number": 1614,
+      "title": "Clear hydro_rotation partial maps and star step parity guards",
+      "draft": false
+    },
+    {
+      "number": 1615,
+      "title": "Enforce strict NaN bit semantics outside spyres-star",
+      "draft": false
+    },
+    {
+      "number": 1617,
+      "title": "star: port remaining winds/timestep/turb_info branches (P8 batch 1, #1616)",
+      "draft": false
+    },
+    {
+      "number": 1618,
+      "title": "star: port remaining adjust_mass/create_initial_model branches (P7 batch 1, #1616)",
+      "draft": false
+    },
+    {
+      "number": 1619,
+      "title": "star: port history/profile/pulse output routines (P6 batch 1, #1616)",
+      "draft": false
+    },
+    {
+      "number": 1620,
+      "title": "binary: complete every partially ported routine (P9, #1616)",
+      "draft": false
+    },
+    {
+      "number": 1622,
+      "title": "mtx/rates: complete mtx partial routines and LAPACK paths (P5 batch 1, #1616)",
+      "draft": false
+    },
+    {
+      "number": 1623,
+      "title": "gyre: complete 60 partial routines, ext oracle, HDF5 io (P4 batch 1, #1616)",
+      "draft": false
+    },
+    {
+      "number": 1624,
+      "title": "Train w3v: #1614 #1617",
+      "draft": false
+    },
+    {
+      "number": 1625,
+      "title": "harness: opt-in declared non-history artifact preservation and comparison (#1024)",
+      "draft": false
+    },
+    {
+      "number": 1626,
+      "title": "star: port mixing, RTI, brunt, neu and omega-mix branches (P8 batch 2, #1616)",
       "draft": false
     }
   ],
@@ -5146,7 +5196,7 @@
     {
       "number": 1149,
       "title": "[Parity] auto_diff: DualOrder1<15> formula differences on div_self, pow_self, tan_self, tanh_self",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: numerics",
         "bug"
@@ -5583,7 +5633,7 @@
     {
       "number": 1459,
       "title": "[Parity] turb: AutoDiffRealTdc promotes real operands instead of calling the real-operand routines",
-      "state": "open",
+      "state": "closed",
       "labels": [
         "area: star",
         "bug"
@@ -5624,6 +5674,18 @@
         "area: star",
         "bug"
       ]
+    },
+    {
+      "number": 1577,
+      "title": "[Parity] star/rotation: compute_j_fluxes_and_extra_jdot returns opposite signed zero on jf_d_jr00 when am_D_mix_factor == 0.0",
+      "state": "open",
+      "labels": []
+    },
+    {
+      "number": 1597,
+      "title": "[Parity] star VarLayout orders (i_w, i_hp) before i_alpha_rti vs MESA alloc.f90 (i_alpha_RTI, i_w, i_Hp)",
+      "state": "open",
+      "labels": []
     }
   ],
   "known_gaps_issues": [
@@ -5685,6 +5747,11 @@
     {
       "number": 1410,
       "title": "[Deferred bug] interp_2d evbicub, herm2ev and interp_evbicub pass unset cell hints i, j to herm2xy",
+      "state": "open"
+    },
+    {
+      "number": 1621,
+      "title": "mtx bcyclic zero-pivot solve: NaN sign differs from MESA (0xFFF8 vs 0x7FF8)",
       "state": "open"
     }
   ]

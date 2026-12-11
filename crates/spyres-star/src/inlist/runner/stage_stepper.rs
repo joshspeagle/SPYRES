@@ -161,7 +161,7 @@ impl<'a> StageStepper<'a> {
             if let LimitCheckOutcome::Terminate { code, .. } =
                 do_check_limits(model, None, was_first_model)?
             {
-                crate::evolve::evolve::apply_get_history_info(model, true);
+                crate::evolve::evolve::apply_get_history_info(model, true)?;
                 model.aux.step_hist.result_reason =
                     if code == "exceeded max abs rel_run_E_err" {
                         ResultReason::AbsRelRunEErr
@@ -321,6 +321,15 @@ impl<'a> StageStepper<'a> {
         model.aux.step_hist.history_interval_override = logs_writer
             .as_deref()
             .and_then(StarLogsWriter::history_interval_override);
+        if model.controls.rsp_flag {
+            // Where the `RSP` step writes `LINA_*.data`, the work-integral
+            // file and the map (`star/private/rsp.f90:519, 885`).
+            model.aux.rsp.case_dir = Some(self.bundle.case_dir.clone());
+            model.aux.rsp.log_dir = logs_writer
+                .as_deref()
+                .filter(|lw| !lw.is_explicit_history_file())
+                .map(|lw| lw.log_dir().to_path_buf());
+        }
         let (step_rep, check_term_opt) =
             match crate::evolve::evolve::star_evolve_step_outcome_checked(
                 model,
@@ -441,18 +450,6 @@ impl<'a> StageStepper<'a> {
         }
         let is_last_cap_step = self.steps_taken == self.cap;
         let is_terminating = will_terminate || is_last_cap_step;
-        if model.controls.rsp_flag && model.controls.rsp.write_map {
-            let map_log_dir = logs_writer
-                .as_deref()
-                .filter(|lw| !lw.is_explicit_history_file())
-                .map(|lw| lw.log_dir().to_path_buf());
-            crate::rsp::driver::rsp_after_step_map(
-                model,
-                &self.bundle.case_dir,
-                map_log_dir.as_deref(),
-                extras,
-            )?;
-        }
         // Upstream tests `s% result_reason == result_reason_normal`
         // (`star/job/run_star_support.f90:254`).
         let is_normal_step_end = !is_terminating
@@ -677,6 +674,7 @@ impl<'a> StageStepper<'a> {
     ) -> Result<(StageRunReport, bool), StarError> {
         if !self.should_skip_after_evolve(stepdump_active) {
             extras.extras_after_evolve(model)?;
+            crate::io::terminal::after_evolve_terminal_output(model)?;
         }
         if termination_saves {
             self.termination_saves(model)?;

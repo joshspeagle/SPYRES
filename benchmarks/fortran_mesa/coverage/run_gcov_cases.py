@@ -440,12 +440,30 @@ def check_reference_match(
 
     want_steps = [int(s) for s in ref_entry.get("stage_steps", ())]
     got_steps = [int(s) for s in telem.get("stage_steps", ())]
-    if not got_steps or got_steps != want_steps:
+    if not want_steps and not want_codes:
+        # The reference run has no evolution stage (an RSP LINA scan ends
+        # in other_rsp_build_model before any stage summary). The run must
+        # report no stage either; the model rows it prints are scan models,
+        # not steps, and the termination evidence below decides the match,
+        # so a reference without evidence cannot match.
+        if not ref_entry.get("evidence"):
+            return (
+                False,
+                "reference has no stage and no termination evidence",
+            )
+        if telem.get("stages") or stage_steps_ref:
+            return (
+                False,
+                f"stage_steps mismatch: got {len(telem.get('stages') or [])} "
+                f"stage(s), expected none (mesa_stage_steps.json: "
+                f"{stage_steps_ref!r})",
+            )
+    elif not got_steps or got_steps != want_steps:
         return (
             False,
             f"stage_steps mismatch: got {got_steps!r}, expected {want_steps!r}",
         )
-    if stage_steps_ref is not None:
+    elif stage_steps_ref is not None:
         want_json_steps = [int(s) for s in stage_steps_ref]
         if got_steps != want_json_steps:
             return (

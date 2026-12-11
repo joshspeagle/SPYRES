@@ -553,7 +553,9 @@ fn main() {
     };
     let input = parse_adipls_pruned_in(ADIPLS_PRUNED_IN).expect("pruned in");
     let base = AdiplsControlState::from_input(&input);
-    let solver = AdiplsSolver::new(input);
+    // ADIPLS writes its output files (`gensr/ofiles.c.f`) into the
+    // temporary directory.
+    let solver = AdiplsSolver::new(input).with_io_dir(std::env::temp_dir());
     for c in &cases {
         println!("{}", measure_case(&root, c, &solver, &base));
     }

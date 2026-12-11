@@ -644,8 +644,6 @@ pub struct StarJobUnwiredState {
     pub set_nzhi: i64,
     /// MESA `&star_job` field `stop_if_this_file_exists` (`star_job_controls.inc:271`).
     pub stop_if_this_file_exists: String,
-    /// MESA `&star_job` field `change_initial_net` (`star_job_controls.inc:291`).
-    pub change_initial_net: bool,
     /// MESA `&star_job` field `change_small_net` (`star_job_controls.inc:292`).
     pub change_small_net: bool,
     /// MESA `&star_job` field `change_initial_small_net` (`star_job_controls.inc:292`).
@@ -919,7 +917,6 @@ impl Default for StarJobUnwiredState {
             set_nzlo: -1,
             set_nzhi: -1,
             stop_if_this_file_exists: String::from("stop_if_this_file_exists"),
-            change_initial_net: false,
             change_small_net: false,
             change_initial_small_net: false,
             new_small_net_name: String::new(),
@@ -2861,7 +2858,7 @@ pub fn set_star_job_controls_for_writing(
     nml.set_cumulative_energy_error_each_relax =
         job.set_cumulative_energy_error_each_relax; // star_job_ctrls_io.f90:1559
     nml.change_net = job.change_net; // star_job_ctrls_io.f90:1561
-    nml.change_initial_net = unwired.change_initial_net; // star_job_ctrls_io.f90:1562
+    nml.change_initial_net = job.change_initial_net; // star_job_ctrls_io.f90:1562
     nml.new_net_name.clone_from(&job.new_net_name); // star_job_ctrls_io.f90:1563
     nml.change_small_net = unwired.change_small_net; // star_job_ctrls_io.f90:1564
     nml.change_initial_small_net = unwired.change_initial_small_net; // star_job_ctrls_io.f90:1565
@@ -7474,7 +7471,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.change_initial_net = val;
-            unwired.change_initial_net = val;
+            job.change_initial_net = val;
         }
         "new_net_name" => {
             reject_scalar_subscript(assign, "star_job")?;

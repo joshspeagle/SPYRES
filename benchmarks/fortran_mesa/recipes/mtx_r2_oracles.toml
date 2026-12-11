@@ -23,6 +23,7 @@ sources = [
   "benchmarks/fortran_mesa/mtx_r2_oracles/mtx_r2_io.f90",
   "benchmarks/fortran_mesa/mtx_r2_oracles/mtx_r2_cases_a.f90",
   "benchmarks/fortran_mesa/mtx_r2_oracles/mtx_r2_cases_b.f90",
+  "benchmarks/fortran_mesa/mtx_r2_oracles/mtx_r2_cases_c.f90",
   "benchmarks/fortran_mesa/mtx_r2_oracles/gen_mtx_r2_oracles.f90",
 ]
 commands = [

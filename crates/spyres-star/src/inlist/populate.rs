@@ -564,14 +564,17 @@ impl InlistBundle {
         let _ = sj.try_get_bool("star_job", "pause_before_terminate")?;
         let _ = sj.try_get_i64("star_job", "first_model_for_timing")?;
         let _ = sj.try_get_bool("star_job", "warn_run_star_extras")?;
-        if let Some(b) =
-            sj.try_any_bool("star_job", &["change_net", "change_initial_net"])?
-        {
+        if let Some(b) = sj.try_get_bool("star_job", "change_net")? {
             j.change_net = b;
+        }
+        if let Some(b) = sj.try_get_bool("star_job", "change_initial_net")? {
+            j.change_initial_net = b;
         }
         if let Some(s) = sj.try_get_str("star_job", "new_net_name")? {
             j.new_net_name = s.to_string();
-            if j.change_net {
+            // A fresh run builds or loads on `new_net_name` under either flag
+            // (`star/job/run_star_support.f90:1666, 1695`).
+            if j.change_net || j.change_initial_net {
                 j.net_name = s.to_string();
             }
         }
@@ -948,6 +951,9 @@ impl InlistBundle {
                 rti_log_max_boost,
                 rti_dm_for_center_eta_nondecreasing,
                 rti_d_mix_floor,
+                rti_min_m_for_d_mix_floor,
+                min_m_rti_factors_full_off,
+                max_m_rti_factors_full_on,
                 rti_c_x_factor,
                 rti_c_x0_frac,
                 drag_coefficient,
@@ -1045,6 +1051,7 @@ impl InlistBundle {
                 do_phase_separation_heating,
                 use_other_cgrav,
                 use_other_alpha_mlt,
+                use_other_opacity_factor,
                 use_other_before_struct_burn_mix,
                 use_other_solver_monitor,
                 use_other_wind,
@@ -1056,8 +1063,24 @@ impl InlistBundle {
                 use_other_eps_grav,
                 use_other_neu,
                 use_other_kap,
+                use_other_am_mixing,
+                use_other_eval_fp_ft,
+                use_other_eval_i_rot,
+                tdc_hydro_use_mass_interp_face_values,
+                tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation,
+                tdc_use_density_form_for_eddy_viscosity,
+                use_other_mlt_results,
+                include_mlt_in_velocity_time_centering,
+                use_rsp_form_of_scale_height,
+                include_mlt_pturb_in_thermodynamic_gradients,
+                use_other_accreting_state,
+                use_other_close_gaps,
+                use_other_d_mix,
+                use_other_brunt_smoothing,
+                use_other_brunt,
                 use_other_screening,
                 use_other_surface_pt,
+                use_other_pressure,
                 use_other_momentum,
                 use_other_momentum_implicit,
                 include_l_in_velocity_time_centering,
@@ -1150,10 +1173,7 @@ impl InlistBundle {
                 "ML2" => MltOption::Ml2,
                 "Mihalas" => MltOption::Mihalas,
                 "TDC" => MltOption::Tdc,
-                "none" => {
-                    c.mixing_length_alpha = 0.0;
-                    MltOption::Cox
-                }
+                "none" => MltOption::None,
                 other => {
                     return Err(StarError::InvalidInput(format!(
                         "unrecognized '&controls::mlt_option' option '{other}'"
@@ -1526,10 +1546,50 @@ impl InlistBundle {
                 o.photo_digits
             )));
         }
+        // Terminal header, summary and trace controls
+        // (`star/private/do_one_utils.f90:116-501`).
+        ctrl.try_str_into(
+            "controls",
+            &mut o.extra_terminal_output_file,
+            "extra_terminal_output_file",
+        )?;
+        ctrl.try_i64_into(
+            "controls",
+            &mut o.write_header_frequency,
+            "write_header_frequency",
+        )?;
+        ctrl.try_str_into(
+            "controls",
+            &mut o.terminal_show_age_units,
+            "terminal_show_age_units",
+        )?;
+        ctrl.try_str_into(
+            "controls",
+            &mut o.terminal_show_timestep_units,
+            "terminal_show_timestep_units",
+        )?;
+        ctrl.try_bool_into(
+            "controls",
+            &mut o.terminal_show_log_dt,
+            "terminal_show_log_dt",
+        )?;
+        ctrl.try_bool_into(
+            "controls",
+            &mut o.terminal_show_log_age,
+            "terminal_show_log_age",
+        )?;
+        let trace_names = ctrl.try_get_indexed_strings_bounded(
+            "controls",
+            "trace_history_value_name",
+            Some(o.trace_history_value_name.len()),
+        )?;
+        for (dst, name) in
+            o.trace_history_value_name.iter_mut().zip(trace_names)
+        {
+            *dst = name;
+        }
         // Type-check `&controls` terminal-output keys accepted under `#147`
-        // (`star/private/do_one_utils.f90:120-131,234-245`,
-        // `star/private/star_solver.f90:194,615-617`, `star/private/rsp_step.f90:216`).
-        let _ = ctrl.try_get_str("controls", "extra_terminal_output_file")?;
+        // (`star/private/star_solver.f90:194,615-617`, `star/private/rsp_step.f90:216`).
         let _ = ctrl.try_get_bool("controls", "report_solver_progress")?;
         let _ =
             ctrl.try_get_f64("controls", "warning_limit_for_max_residual")?;
@@ -1616,37 +1676,9 @@ impl InlistBundle {
         sec.try_str_into("colors", &mut c.mag_system, "mag_system")?;
         sec.try_bool_into("colors", &mut c.sed_per_model, "sed_per_model")?;
         sec.try_f64_into("colors", &mut c.z_over_x_ref, "z_over_x_ref")?;
-
-        if c.use_colors {
-            spyres_colors::MagSystem::parse(&c.mag_system).map_err(|e| {
-                StarError::InvalidInput(format!(
-                    "invalid '&colors::mag_system': {e}"
-                ))
-            })?;
-            if !c.distance.is_finite() || c.distance <= 0.0 {
-                return Err(StarError::InvalidInput(format!(
-                    "'&colors::distance' must be finite and > 0, got {}",
-                    c.distance
-                )));
-            }
-            if !c.z_over_x_ref.is_finite() || c.z_over_x_ref <= 0.0 {
-                return Err(StarError::InvalidInput(format!(
-                    "'&colors::z_over_x_ref' must be finite and > 0, got {}",
-                    c.z_over_x_ref
-                )));
-            }
-            for (name, val) in [
-                ("instrument", c.instrument.as_str()),
-                ("stellar_atm", c.stellar_atm.as_str()),
-                ("vega_sed", c.vega_sed.as_str()),
-            ] {
-                if val.trim().is_empty() {
-                    return Err(StarError::InvalidInput(format!(
-                        "'&colors::{name}' must be non-empty when use_colors = true"
-                    )));
-                }
-            }
-        }
+        // `read_namelist` (`colors/private/colors_ctrls_io.f90:62-73`) stores the
+        // values without checking `mag_system`, `distance`, `z_over_x_ref`
+        // or the path strings (#1157); the colors module acts on them.
         Ok(())
     }
 }

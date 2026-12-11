@@ -588,6 +588,116 @@ fn slvrod_stage1_solves_dy_plus_hd_fx() {
     assert_eq!(s.last_b, vec![6.0, 12.0]);
 }
 
+/// Runs `slvrod` on a `RecSolver` and returns the right-hand side it passed
+/// to `decsol(iop = 1)`.
+fn slvrod_rhs(
+    n: usize,
+    fmas: &[f64],
+    dy: &[f64],
+    fx: &[f64],
+    ynew: &[f64],
+    hd: f64,
+    ijob: i32,
+    not_stage1: bool,
+) -> Vec<f64> {
+    use crate::mod_dc_decsol::{slvrod, BlockArgs, SparseArgs};
+    let d = dc_dims(n);
+    let mut s = RecSolver::default();
+    let sp = SparseArgs {
+        isparse: spyres_mtx::SparseFormat::CompressedColumnSparse,
+        nzmax: 0,
+        ia: &[],
+        ja: &[],
+    };
+    let mut blk = BlockArgs {
+        caller_id: 0,
+        nvar: 0,
+        nz: 0,
+        lblk: &mut [],
+        dblk: &mut [],
+        ublk: &mut [],
+    };
+    let mut ak = vec![0.0; n];
+    let ier = slvrod(
+        &d,
+        fmas,
+        &mut vec![0.0; n * n],
+        &mut vec![0; n],
+        dy,
+        &mut ak,
+        fx,
+        ynew,
+        hd,
+        ijob,
+        not_stage1,
+        &sp,
+        &mut [],
+        &mut blk,
+        &mut s,
+    );
+    assert_eq!(ier, 0);
+    s.last_b
+}
+
+/// x86 SSE2 default NaN that MESA 26.4.1 writes for an invalid operation;
+/// aarch64 hardware would produce `0x7FF8000000000000` instead (#1606).
+const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
+
+#[test]
+fn slvrod_inf_minus_inf_in_dy_plus_hd_fx_gives_x86_default_nan_bits() {
+    // `ak(1) = dy(1) + hd*fx(1) = -Inf + Inf` (`slvrod.dek:47`) is an
+    // invalid operation: MESA's `addpd` writes `0xFFF8...`; an unrouted add
+    // on aarch64 would write `0x7FF8...`.
+    let b = slvrod_rhs(
+        3,
+        &[],
+        &[f64::NEG_INFINITY, 1.0, f64::NEG_INFINITY],
+        &[f64::INFINITY, 2.0, f64::INFINITY],
+        &[0.0; 3],
+        1.0,
+        1,
+        false,
+    );
+    assert_eq!(b[0].to_bits(), X86_DEFAULT_NAN);
+    assert_eq!(b[1].to_bits(), 3.0_f64.to_bits());
+    assert_eq!(b[2].to_bits(), X86_DEFAULT_NAN);
+}
+
+#[test]
+fn slvrod_zero_mass_times_inf_ynew_gives_x86_default_nan_bits() {
+    // Label 5 (`slvrod.dek:341-347`): `sum = sum + fmas(1,1)*ynew(1)` with
+    // `0*Inf` is invalid and must give `0xFFF8...` on every host.
+    // Column-major `fmas = [[0, 0], [1, 1]]`.
+    let fmas = [0.0, 1.0, 0.0, 1.0];
+    let b = slvrod_rhs(
+        2,
+        &fmas,
+        &[1.0, 1.0],
+        &[0.0, 0.0],
+        &[f64::INFINITY, 1.0],
+        0.0,
+        5,
+        true,
+    );
+    assert_eq!(b[0].to_bits(), X86_DEFAULT_NAN);
+    assert_eq!(b[1].to_bits(), f64::INFINITY.to_bits());
+}
+
+#[test]
+fn slvrod_two_nan_operands_follow_reference_object_operand_order() {
+    // With `hd` and `fx(i)` both NaN, the paired `mulpd hd, fx` keeps the
+    // `fx` payload and the odd tail `mulsd fx, hd` keeps the `hd` payload
+    // (`mod_dc_decsol.o` `slvrod` +0x650, +0x684); the following add keeps
+    // the product NaN over a NaN `dy` (#1606).
+    let hd = f64::from_bits(0x7FF8_0000_0000_00C0);
+    let fx = f64::from_bits(0xFFF8_0000_0000_000B);
+    let dy = f64::from_bits(0x7FF8_0000_0000_00D0);
+    let b = slvrod_rhs(3, &[], &[dy; 3], &[fx; 3], &[0.0; 3], hd, 1, false);
+    assert_eq!(b[0].to_bits(), fx.to_bits());
+    assert_eq!(b[1].to_bits(), fx.to_bits());
+    assert_eq!(b[2].to_bits(), hd.to_bits());
+}
+
 #[test]
 #[should_panic(expected = "second order not supported")]
 fn slvrod_second_order_is_a_mesa_error() {

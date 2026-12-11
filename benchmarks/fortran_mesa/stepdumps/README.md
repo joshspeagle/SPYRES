@@ -274,7 +274,12 @@ expected star count from the MESA dump's `# stage:`, `# occurrence:`, and
 case's inlists (and falling back to first-`RUN` star IDs plus case inlists
 only for legacy `v2` dumps lacking `# expected_stars:`, including multi-star
 cases in one `RUN` section such as `star/twin_studies`), so a window dump
-compares against the run that matches it. The SPYRES dump records the
+compares against the run that matches it. For a `star` window at the start
+of the run whose header names no stage, the stage is the first `RUN` section
+of the MESA dump that holds records, so earlier stages run to their own end
+and only the dumped stage stops after the window; `binary` and `astero` runs,
+which mark no stage boundaries, stop at the window length instead. The SPYRES
+dump records the
 same header lines, plus `# restarts: recorded` and a `RESTART id model
 previous` record at every drop of a star's model number in the dumped stage
 (written whether or not the window is open; the comparison skips it). A stage is one `./rn` inlist stage that reaches the solver,

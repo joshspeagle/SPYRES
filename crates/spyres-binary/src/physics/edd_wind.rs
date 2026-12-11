@@ -219,6 +219,35 @@ pub fn eval_point_mass_edd_and_retention(
         use_this_for_mdot_edd_msun_yr,
     );
 
+    eval_point_mass_retention_with_edd(
+        mdot_edd,
+        mdot_edd_eta,
+        limit_retention_by_mdot_edd,
+        use_radiation_corrected_transfer_rate,
+        mtransfer_rate,
+        mdot_wind_transfer_donor,
+        alpha,
+        beta,
+        delta,
+    )
+}
+
+/// Point-mass retention of `adjust_mdots` for given `mdot_edd`
+/// ($\mathrm{g\,s^{-1}}$) and `mdot_edd_eta`
+/// (`binary/private/binary_mdot.f90:577-596, 605-620`).
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn eval_point_mass_retention_with_edd(
+    mdot_edd: f64,
+    mdot_edd_eta: f64,
+    limit_retention_by_mdot_edd: bool,
+    use_radiation_corrected_transfer_rate: bool,
+    mtransfer_rate: f64,
+    mdot_wind_transfer_donor: f64,
+    alpha: f64,
+    beta: f64,
+    delta: f64,
+) -> PointMassEddRetention {
     let fixed_xfer_fraction = 1.0 - alpha - beta - delta;
     let actual_mtransfer_rate =
         mtransfer_rate * fixed_xfer_fraction + mdot_wind_transfer_donor;

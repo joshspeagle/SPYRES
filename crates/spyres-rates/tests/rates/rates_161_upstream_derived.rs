@@ -17,8 +17,12 @@ const fn f64h(bits: u64) -> f64 {
 }
 
 fn ulp_diff(a: f64, b: f64) -> u64 {
-    if a.is_nan() && b.is_nan() {
-        return 0;
+    if a.is_nan() || b.is_nan() {
+        return if a.to_bits() == b.to_bits() {
+            0
+        } else {
+            u64::MAX
+        };
     }
     if a.to_bits() == b.to_bits() || (a + 0.0).to_bits() == (b + 0.0).to_bits()
     {
@@ -4054,14 +4058,23 @@ fn test_reaclib_weaklib_fixes_op_code_2_and_be7_parity() {
         let r_al = eval_reaclib_handle("r_al26_wk_mg26", 1.0, false).unwrap();
         assert_eq!(r_al.0.to_bits(), 0x3D21_43F9_91C5_2C7E_u64);
 
-        // 3. r_neut_wk-minus_h1: MESA reaclib_eval lo=2..2 returns 1 * exp(-99.0)
+        // 3. r_neut_wk-minus_h1: entries 1..2 of `reaclib_rates` share the
+        // handle (MESA rows `rate 1` and `rate 2` of
+        // `mesa_26_4_1_rates_state_oracle.tsv`): the REACLIB decay with
+        // a0 = -6.78161 and the `-99` weaklib placeholder. The lookup spans
+        // both (`rates/private/reaclib_eval.f90:249-266`), and with every
+        // other coefficient zero each term is exp(a0).
         let (rev_nh, terms_nh) =
             cat.reaclib_terms("r_neut_wk-minus_h1").unwrap();
         assert!(!rev_nh);
-        assert_eq!(terms_nh.len(), 1);
+        assert_eq!(terms_nh.len(), 2);
+        let a0 = f64::from_bits(0xC01B_205E_5F30_E7FF_u64);
+        assert_eq!(terms_nh[0].coeffs[0].to_bits(), a0.to_bits());
+        assert_eq!(terms_nh[1].coeffs[0].to_bits(), (-99.0_f64).to_bits());
         let r_nh =
             eval_reaclib_handle("r_neut_wk-minus_h1", 1.0, false).unwrap();
-        assert_eq!(r_nh.0.to_bits(), 0x3702_0A71_7E64_A9BC_u64);
+        let expected_nh = spyres_math::exp(a0) + spyres_math::exp(-99.0);
+        assert_eq!(r_nh.0.to_bits(), expected_nh.to_bits());
 
         // 4. r_h1_wk_neut: MESA reaclib_eval lo=3..4 returns 2 * exp(-99.0)
         let (rev_hn, terms_hn) = cat.reaclib_terms("r_h1_wk_neut").unwrap();

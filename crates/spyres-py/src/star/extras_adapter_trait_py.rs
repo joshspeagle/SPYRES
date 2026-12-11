@@ -33,7 +33,8 @@ use super::extras_hooks_py::{
     PyOtherAdjustMltGradtFractionHook, PyOtherAlphaMltHook,
     PyOtherBeforeStructBurnMixHook, PyOtherCgravHook,
     PyOtherMeshDeltaCoeffFactorHook, PyOtherMeshFunctionsHook,
-    PyOtherOvershootingSchemeHook, PyOtherSurfacePtHook,
+    PyOtherOpacityFactorHook, PyOtherOvershootingSchemeHook,
+    PyOtherSurfacePtHook,
 };
 use super::extras_micro_hooks_py::{
     PyOtherKapGetHook, PyOtherScreeningHook, PySetOpMonoFactorsHook,
@@ -418,6 +419,7 @@ impl StarExtras for PyStarExtrasAdapter {
 
     fn other_rsp_build_model(
         &mut self,
+        model: &mut StarModel,
         bundle: &InlistBundle,
     ) -> Result<Option<RspBuildOutcome>, StarError> {
         self.state.take_pending_star_err()?;
@@ -425,22 +427,36 @@ impl StarExtras for PyStarExtrasAdapter {
             return Ok(None);
         }
         Python::attach(|py| {
+            // The hook works on the star `build_rsp_model` set up
+            // (`star/private/rsp.f90:110-111`), which comes back afterwards
+            // with every change the hook made, including on failure.
+            let placeholder = StarModel::new(
+                0,
+                Vec::new(),
+                model.job.clone(),
+                model.controls.clone(),
+            );
+            let star = std::mem::replace(model, placeholder);
             let ctx = PyRspBuildContext::from_bundle_with_output_dir(
                 bundle,
                 self.state.output_dir_path(),
-            );
+            )
+            .with_star(star);
             let py_ctx = Py::new(py, ctx)
                 .map_err(|e| StarError::InvalidInput(format_py_err(py, &e)))?;
-            let res = self
+            let called = self
                 .py_obj
                 .bind(py)
-                .call_method1("other_rsp_build_model", (py_ctx,))
-                .map_err(|e| {
-                    StarError::InvalidInput(format!(
-                        "other_rsp_build_model: {}",
-                        format_py_err(py, &e)
-                    ))
-                })?;
+                .call_method1("other_rsp_build_model", (py_ctx.clone_ref(py),));
+            if let Some(star) = py_ctx.borrow(py).take_star() {
+                *model = star;
+            }
+            let res = called.map_err(|e| {
+                StarError::InvalidInput(format!(
+                    "other_rsp_build_model: {}",
+                    format_py_err(py, &e)
+                ))
+            })?;
             if res.is_none() {
                 return Ok(None);
             }
@@ -487,10 +503,22 @@ impl StarExtras for PyStarExtrasAdapter {
                     "other_rsp_build_model",
                 ))));
             }
-            let pm = res.extract::<PyRef<'_, PyStarModel>>().map_err(|e| {
-                StarError::InvalidInput(format_py_err(py, &PyErr::from(e)))
-            })?;
-            Ok(Some(RspBuildOutcome::Model(Box::new(pm.inner.clone()))))
+            if let Ok(code) = res.extract::<i64>() {
+                // The hook's `ierr`: zero leaves the built star to
+                // `build_rsp_model` (`star/private/rsp.f90:111-115`).
+                if code == 0 {
+                    return Ok(Some(RspBuildOutcome::Built));
+                }
+                println!(" failed in other_rsp_build_model");
+                return Ok(Some(RspBuildOutcome::Terminate(String::from(
+                    "other_rsp_build_model",
+                ))));
+            }
+            Err(StarError::InvalidInput(String::from(
+                "other_rsp_build_model must return an ierr integer, \
+                 'terminate', or a ('terminate'|'error', message) tuple; \
+                 it builds on the star it is given",
+            )))
         })
     }
 
@@ -666,6 +694,15 @@ impl StarExtras for PyStarExtrasAdapter {
                     state: Arc::clone(&self.state),
                 },
             )
+        })
+    }
+
+    fn other_opacity_factor_handle(&self) -> Option<StarModelHookHandle> {
+        self.has_other_opacity_factor.then(|| {
+            StarModelHookHandle::new(PyOtherOpacityFactorHook {
+                py_obj: Arc::clone(&self.py_obj),
+                state: Arc::clone(&self.state),
+            })
         })
     }
 

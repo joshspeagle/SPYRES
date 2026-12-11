@@ -236,15 +236,15 @@ pub fn linear_interp(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
 #[must_use]
 pub fn find0(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
     // Verbatim `num/public/num_lib.f90:521-533`.
-    let a = (x1 * y2) - (x2 * y1);
-    let b = y2 - y1;
-    let mut x = if ((a.abs() >= b.abs() * 1.0e99)
+    let a = f_sub_mesa(f_mul_mesa(x1, y2), f_mul_mesa(x2, y1));
+    let b = f_sub_mesa(y2, y1);
+    let mut x = if ((a.abs() >= f_mul_mesa(b.abs(), 1.0e99))
         && ((y1 >= 0.0 && y2 <= 0.0) || (y1 <= 0.0 && y2 >= 0.0)))
         || b == 0.0
     {
-        0.5 * (x1 + x2)
+        f_mul_mesa(0.5, f_add_mesa(x1, x2))
     } else {
-        a / b
+        f_div_mesa(a, b)
     };
     if y1 * y2 <= 0.0 {
         // `num_lib.f90:531-532` as `num_lib.o` evaluates them

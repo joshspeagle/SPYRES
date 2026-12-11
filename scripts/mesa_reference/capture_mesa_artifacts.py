@@ -54,6 +54,9 @@ if str(COVERAGE_DIR) not in sys.path:
 import run_gcov_cases  # noqa: E402
 
 from spyres.testing.compare import declared_artifacts  # noqa: E402
+from spyres.testing.compare.history.types import (  # noqa: E402
+    DEFAULT_IGNORED_HEADER_KEYS,
+)
 from spyres.testing.harness import regenerated_inputs  # noqa: E402
 
 _SKIP_PRE_TOP: frozenset[str] = frozenset(
@@ -119,39 +122,14 @@ def _sha256_bytes(data: bytes) -> str:
 
 
 # Files of a mesa-histories-v4 case directory that record how the reference
-# was run, not what the run wrote; pulse_tap/ holds instrumentation outputs.
+# was run, not what the run wrote. pulse_tap/ and tracks/ hold the outputs of
+# instrumentation that the capture build does not carry (the astero search
+# tracks come from benchmarks/fortran_mesa/astero_track_tap).
 _V4_METADATA_NAMES: frozenset[str] = frozenset(
     {"case_result.json", "command.txt", "mk.log", "out.txt", "testhub.yml"}
 )
-_V4_METADATA_TOP: frozenset[str] = frozenset({"inlists", "pulse_tap"})
+_V4_METADATA_TOP: frozenset[str] = frozenset({"inlists", "pulse_tap", "tracks"})
 _V4_METADATA_RELPATHS: frozenset[str] = frozenset({"stage_logs/stages.tsv"})
-# Header values a MESA history file may differ in between two runs of the
-# same build (the harness ignores the same keys unless --strict-headers).
-_VOLATILE_HISTORY_HEADER_KEYS: frozenset[str] = frozenset(
-    {"compiler", "build", "MESA_SDK_version", "math_backend", "date"}
-)
-
-
-def _history_equal_but_volatile(ref: bytes, run: bytes) -> bool:
-    """True when two history files differ only in volatile header values."""
-    try:
-        ref_lines = ref.decode("utf-8").splitlines()
-        run_lines = run.decode("utf-8").splitlines()
-    except UnicodeDecodeError:
-        return False
-    if len(ref_lines) < 3 or len(ref_lines) != len(run_lines):
-        return False
-    if ref_lines[0] != run_lines[0] or ref_lines[3:] != run_lines[3:]:
-        return False
-    keys = ref_lines[1].split()
-    ref_vals = ref_lines[2].split()
-    run_vals = run_lines[2].split()
-    if keys != run_lines[1].split() or len(ref_vals) != len(run_vals):
-        return False
-    return all(
-        r == u or k in _VOLATILE_HISTORY_HEADER_KEYS
-        for k, r, u in zip(keys, ref_vals, run_vals, strict=False)
-    )
 
 
 def check_against_v4(
@@ -164,7 +142,8 @@ def check_against_v4(
     Every file of ``v4_case`` that the run is expected to write (all but the
     v4 run metadata) must exist in ``work_case`` with the same bytes after
     ``sanitize`` (the host-path scrub the v4 archive applied to text).
-    History files may differ only in the volatile header values.
+    A file in MESA's history or profile layout may differ only in the
+    values of the provenance header fields, as in the harness comparison.
 
     Returns:
         The number of files compared and a list of ``"<status> <relpath>"``
@@ -194,8 +173,11 @@ def check_against_v4(
             run = sanitize(run)
         if run == ref:
             continue
-        if rel_p.name.endswith("history.data") and _history_equal_but_volatile(
-            ref, run
+        if (
+            declared_artifacts.provenance_skips(
+                ref, run, DEFAULT_IGNORED_HEADER_KEYS
+            )
+            is not None
         ):
             continue
         problems.append(f"differs {rel}")

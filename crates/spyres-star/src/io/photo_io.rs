@@ -10,7 +10,7 @@ use crate::state::model::StarModel;
 const PHOTO_MAGIC: &[u8; 8] = b"FMPHOTO2";
 
 /// Binary `.photo` format version written by the generated `serde` encoder.
-pub const PHOTO_FORMAT_VERSION: u32 = 30;
+pub const PHOTO_FORMAT_VERSION: u32 = 31;
 
 /// Writes a binary `.photo` checkpoint and marks `model.aux.need_to_setvars = true`
 /// matching `output_star_photo` (`star/private/photo_out.f90:31-177`).
@@ -121,6 +121,9 @@ pub fn load_photo_bytes(bytes: &[u8]) -> Result<StarModel, StarError> {
 /// `max_years_for_timestep`, `dt_next <= 0` fallback to `dt_next_unclipped`,
 /// and `need_to_setvars = true`).
 ///
+/// No `other_*` hooks are installed, as with upstream's null defaults; use
+/// [`read_photo_bytes_with_extras`] to restart with a case's hooks.
+///
 /// # Errors
 /// Returns [`StarError::IoError`] if header validation, `numerics_mode`, or
 /// binary decoding fails.
@@ -128,6 +131,31 @@ pub fn read_photo_bytes(
     bytes: &[u8],
     controls: StarControls,
     job: StarJobControls,
+) -> Result<StarModel, StarError> {
+    read_photo_bytes_with_extras(
+        bytes,
+        controls,
+        job,
+        &crate::inlist::runner::DefaultStarExtras,
+    )
+}
+
+/// [`read_photo_bytes`] with the case's `other_*` hooks installed before the
+/// restart's `finish_load_model`. Upstream registers them in
+/// `extras_controls` (`star/job/run_star_support.f90:430`) before
+/// `do_load1_star` reads the photo (`:459`), so the `set_vars` of the
+/// restart (`star/private/init.f90:899-911`) already calls them. The handles
+/// are not part of the photo.
+///
+/// # Errors
+/// As [`read_photo_bytes`], plus any error of the `RSP` restart setup.
+pub fn read_photo_bytes_with_extras<
+    E: crate::inlist::runner::StarExtras + ?Sized,
+>(
+    bytes: &[u8],
+    controls: StarControls,
+    job: StarJobControls,
+    extras: &E,
 ) -> Result<StarModel, StarError> {
     let mut model = load_photo_bytes(bytes)?;
     let photo_initial_z = model.controls.initial_z;
@@ -194,6 +222,14 @@ pub fn read_photo_bytes(
     // `star/private/photo_in.f90:174, 291`.
     if model.dt_next <= 0.0 {
         model.dt_next = model.aux.step_hist.dt_next_unclipped;
+    }
+    // `rsp_photo_in` stops map writing (`star/private/rsp_def.f90:433-436`)
+    // and the restart branch of `rsp_setup_part1` restores `tau_factor`
+    // (`star/private/rsp.f90:247-250, 296`); the RSP module composition
+    // comes back with the photo (`RspState::chem`).
+    crate::inlist::runner::install_star_aux_hooks(extras, &mut model);
+    if model.controls.rsp_flag {
+        crate::rsp::driver::rsp_setup_model(&mut model, false, true)?;
     }
     model.aux.need_to_setvars = true;
     Ok(model)

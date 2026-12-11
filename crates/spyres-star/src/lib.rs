@@ -232,8 +232,8 @@ pub use io::logs_writer::StarLogsWriter;
 pub use io::model_io::{
     compute_photo_checksum, load_photo_bytes, photo_numerics_mode,
     read_mod_str, read_mod_str_with_dir, read_photo_bytes,
-    try_write_photo_bytes, write_mod_string, write_photo_bytes,
-    PHOTO_FORMAT_VERSION, STAR_DEF_VERSION,
+    read_photo_bytes_with_extras, try_write_photo_bytes, write_mod_string,
+    write_photo_bytes, PHOTO_FORMAT_VERSION, STAR_DEF_VERSION,
 };
 pub use io::profile::{
     default_star_profile_specs, format_star_profile_text,
@@ -250,11 +250,11 @@ pub use io::report::{
     eval_surf_avg_rotation_info, eval_upstream_omega_crit, format_mesa_dbl,
     format_mesa_dbl_width, format_mesa_header_str,
     format_mesa_header_str_width, format_mesa_int, format_mesa_int_width,
-    parse_quoted_include_arg, push_mesa_6line_header, safe_log10,
-    surface_avg_x_by_name, write_mesa_dbl_width, write_mesa_int_width,
-    write_mesa_txt_width, ConvAndMixSummary, PhotosphereInfo,
-    StepReportContext, SurfAvgRotationInfo, MESA_REF_VERSION_NUMBER,
-    STAR_LOG_COL_WIDTH,
+    header_provenance, parse_quoted_include_arg, push_mesa_6line_header,
+    run_date, safe_log10, surface_avg_x_by_name, write_mesa_dbl_width,
+    write_mesa_int_width, write_mesa_txt_width, ConvAndMixSummary,
+    PhotosphereInfo, StepReportContext, SurfAvgRotationInfo,
+    MESA_REF_VERSION_NUMBER, STAR_LOG_COL_WIDTH,
 };
 pub use mesh::adjust::{
     classify_new_cells, do_adjust_mesh, do_prune_mesh_surface,

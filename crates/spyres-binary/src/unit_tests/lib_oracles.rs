@@ -312,11 +312,7 @@ fn test_jdot_gr_ml_mb_ls_and_l2_overflow_nan_and_unclamped_bits() {
     // `#790`: `eval_l2_overflow_limit` removes `m1.max(m2).max(1e-99)` clamp:
     // `m1 = m2 = 0.0` divides `0/0 -> NaN`, and `1e-120 / 2e-119` preserves sub-`1e-99` ratio.
     let l2_zero = eval_l2_overflow_limit(0.0, 0.0);
-    assert_eq!(
-        l2_zero.to_bits() & 0x7ff0_0000_0000_0000,
-        0x7ff0_0000_0000_0000
-    );
-    assert_ne!(l2_zero.to_bits() & 0x000f_ffff_ffff_ffff, 0);
+    assert_eq!(l2_zero.to_bits(), 0xFFF8_0000_0000_0000);
     let q_tiny = 1.0e-120_f64 / 2.0e-119_f64;
     let l2_want = 0.2985_8997
         * spyres_math::atan(
@@ -363,15 +359,11 @@ fn test_jdot_gr_ml_mb_ls_and_l2_overflow_nan_and_unclamped_bits() {
     // `#1171` item 1: Fortran `-32d0 * ... * j_orb` negates AFTER products/divisions.
     let qnan_pos = f64::from_bits(0x7ff8_0000_0000_0000);
     let gr_nan = eval_jdot_gr(MSUN, 0.8 * MSUN, 10.0 * RSUN, qnan_pos);
-    #[cfg(target_arch = "x86_64")]
     assert_eq!(gr_nan.to_bits(), 0xfff8_0000_0000_0000);
-    #[cfg(not(target_arch = "x86_64"))]
-    assert_ne!(gr_nan.to_bits() & 0x000f_ffff_ffff_ffff, 0);
 
     // `#1171` item 2: `eval_jdot_ml_with_star_masses` uses `[m1, m2]` (`b%m(1) + b%m(2)`)
     // separately from `m_donor + m_accretor` in the `cct` term (propagating `nan_a`
     // bits where `eval_jdot_ml` with finite `m_donor, m_accretor` remains finite).
-    #[cfg(target_arch = "x86_64")]
     {
         let nan_a = std::hint::black_box(f64::from_bits(0xfff8_0000_0000_0011));
         let ml_12 = eval_jdot_ml_with_star_masses(
@@ -752,37 +744,24 @@ fn test_group_a_b_mesa_min_max_operand_order_and_nan_propagation_bits() {
         get("P_rot_div_P_orb_1").to_bits()
     );
 
+    // `binary/private/binary_evolve.f90:144-150`: two tests, so a NaN
+    // spin passes through unchanged and is not rejected.
     let mut ctrl_nan = BinaryInlistControls {
         initial_bh_spin: qnan,
         ..BinaryInlistControls::default()
     };
-    assert!(matches!(
-        ctrl_nan.validate_values(),
-        Err(StarError::InvalidInput(_))
-    ));
+    ctrl_nan.validate_values();
+    assert_eq!(ctrl_nan.initial_bh_spin.to_bits(), qnan.to_bits());
     let mut ctrl_neg = BinaryInlistControls {
         initial_bh_spin: -0.25,
         ..BinaryInlistControls::default()
     };
-    ctrl_neg.validate_values().expect("clamps < 0 to 0");
+    ctrl_neg.validate_values();
     assert_eq!(ctrl_neg.initial_bh_spin.to_bits(), 0.0_f64.to_bits());
     let mut ctrl_hi = BinaryInlistControls {
         initial_bh_spin: 1.5,
         ..BinaryInlistControls::default()
     };
-    ctrl_hi.validate_values().expect("clamps > 1 to 1");
+    ctrl_hi.validate_values();
     assert_eq!(ctrl_hi.initial_bh_spin.to_bits(), 1.0_f64.to_bits());
-
-    let tmp_spin = std::env::temp_dir()
-        .join(format!("spyres_bin_nan_spin_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp_spin);
-    std::fs::create_dir_all(&tmp_spin).expect("mkdir");
-    std::fs::write(
-        tmp_spin.join("inlist"),
-        "&binary_controls\n  initial_bh_spin = NaN\n/\n",
-    )
-    .expect("write");
-    let res_nan_spin = BinaryInlistControls::from_case_dir(&tmp_spin);
-    let _ = std::fs::remove_dir_all(&tmp_spin);
-    assert!(res_nan_spin.is_err());
 }

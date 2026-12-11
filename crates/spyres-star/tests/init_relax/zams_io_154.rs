@@ -356,6 +356,9 @@ fn mod_io_roundtrips_dt_and_validates_lnpgas_and_previous_model() {
     loaded.generations = 2;
     loaded.dt = 9.876_543_21e8;
     loaded.dt_old = 1.111_111_11e7;
+    // `dt_next (seconds)` is `s% dt_next_unclipped` (`write_model.f90:229`),
+    // which `finish_step` sets on every step (`evolve.f90:2055, 2077`).
+    loaded.aux.step_hist.dt_next_unclipped = loaded.dt_next;
     let exported = write_mod_string(&loaded).expect("write_mod_string");
     let ts_line = exported
         .lines()
@@ -499,7 +502,13 @@ fn mod_bundle_init_keeps_inlist_initial_mass_for_dt_history_and_profile() {
     .expect("load 1.4 Msun ZAMS");
     zams_14.dt = 0.0;
     zams_14.dt_next = 0.0;
-    zams_14.aux.step_hist.dt_next_unclipped = -1.0;
+    // Write a previous-model block with `timestep = 0` and `dt_next = 0`
+    // (`write_model.f90:74, 223-229`; `dt_next` is `s% dt_next_unclipped`),
+    // which `read_prev_properties` reads (`read_model.f90:474-516`).
+    zams_14.generations = 2;
+    zams_14.dq_old = zams_14.dq.clone();
+    zams_14.mstar_old = zams_14.mstar;
+    zams_14.aux.step_hist.dt_next_unclipped = 0.0;
     let mod_14 = write_mod_string(&zams_14).expect("write 1.4 Msun .mod");
 
     let dir = TempDirGuard::new("mod_initial_mass");

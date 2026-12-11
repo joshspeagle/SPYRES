@@ -37,7 +37,7 @@ use std::path::PathBuf;
 
 use spyres_adipls::{
     parse_adipls_pruned_in, set_adipls_controls, AdiplsControlState,
-    AdiplsError, AdiplsSolver, AmdlAa, FrqRecord, FrqStream, TapRecorder,
+    AdiplsSolver, AmdlAa, FrqRecord, FrqStream, TapRecorder,
 };
 
 fn root() -> PathBuf {
@@ -221,7 +221,7 @@ fn check(row: &str, pruned: &str, calls: &str, trial: bool) {
         .expect("parse pruned input");
     let base = AdiplsControlState::from_input(&input);
     let ids = i64::from(input.osc.itrds);
-    let mut solver = AdiplsSolver::new(input);
+    let mut solver = AdiplsSolver::new(input).with_io_dir(crate::io_dir());
     if trial {
         solver = solver.with_trial_stream(ids, trial_stream());
     }
@@ -311,58 +311,15 @@ fn iturpr_eight_from_a_ggt_model_stays_for_the_model_after_it() {
     check("T", "pruned_X.in", "calls_T.list", false);
 }
 
-/// Row N is MESA's evidence that `nfmode` carries (call 1 writes the `MODE`
-/// and `OBS` records of a scan point that brackets no mode, call 2 does not,
-/// so the modes per call are 3 and 2). The replay needs the `sigout`
-/// eigenfunction output that Package A2b has not ported
-/// (`postproc.rs`, `nfmode`/`nfmscn` `UnsupportedControl`, #171), so until
-/// then the solver must stop with that explicit error on call 1 rather than
-/// return modes without the gated record.
+/// Row N is MESA's evidence that `nfmode` carries: call 1 (`nfmscn = 1`)
+/// writes the `MODE` and `OBS` records of a scan point that brackets no
+/// mode, call 2 does not (`adipls.c.d.f:1342-1343`), so the calls have 3 and
+/// 2 modes. `sigout` writes the eigenfunctions to unit 4 (`ttt.amde`,
+/// `sigout.c.d.f:325-353`).
 #[test]
-#[allow(clippy::many_single_char_names)]
-fn nfmode_eleven_row_is_an_explicit_unported_error_until_sigout_is_ported() {
+fn nfmode_eleven_carries_as_nfmode_one_and_writes_scan_point_modes() {
     let want = oracle("oracle_N.tsv");
     let modes: Vec<usize> = want.iter().map(|c| c.modes.len()).collect();
     assert_eq!(modes, [3, 2], "MESA rows of the nfmode carry");
-    assert_eq!(want[0].modes[0].order, 0, "scan-point MODE of call 1");
-    let input = parse_adipls_pruned_in(&read("state_carry/pruned_N.in"))
-        .expect("parse pruned input");
-    assert_eq!(input.out.nfmode, 11);
-    let text = read("state_carry/calls_N.list");
-    let f: Vec<&str> = text.lines().next().unwrap().split('\t').collect();
-    let n = |i: usize| -> i32 { f[16 + i].parse().expect("integer") };
-    let r = |i: usize| f64::from_bits(hex(f[4 + i]));
-    let (data, x, aa) = model(f[2]);
-    let mut c = AdiplsControlState::from_input(&input);
-    set_adipls_controls(
-        &mut c,
-        1,
-        n(0),
-        r(1),
-        r(2),
-        n(3),
-        n(7),
-        r(5),
-        r(6),
-        r(7),
-        n(4),
-        n(8),
-        n(9),
-        n(10),
-        n(11),
-    );
-    let err = AdiplsSolver::new(input)
-        .run_call_with_observer(&c, &x, &aa, data, &mut TapRecorder::new())
-        .map(|_| ())
-        .unwrap_err();
-    assert!(
-        matches!(
-            err,
-            AdiplsError::UnsupportedControl {
-                control: "nfmode",
-                ..
-            }
-        ),
-        "{err}"
-    );
+    check("N", "pruned_N.in", "calls_N.list", false);
 }

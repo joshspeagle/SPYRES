@@ -17,3 +17,15 @@
   `e17498a6a8abda50f05f6120b2bff83d76b4dde24d1eb9dbfefb5a7eed9bd1e7`. It is the
   input of `do_read_reaclib` for `tests/reaclib_input.rs`, and of the Fortran
   oracle `gen_reaclib_extract_oracle.f90`.
+- `rates_state/rates_data/`: the `rates_data` directory `tests/rates_state.rs`
+  and `tests/reaction_parameters.rs` hand to `RatesState` as
+  `<mesa_data_dir>/rates_data`. `weak_info.list`, `skip_warnings.list`,
+  `rate_tables/weak_rate_list.txt` and `rate_tables/S13_r_be7_wk_li7.h5` are
+  unchanged copies of MESA 26.4.1's files; `weakreactions.tables` holds the
+  first 40 reactions of MESA's file with the count line set to 40. Built by
+  `scripts/data/make_rates_state_fixture.py --mesa-dir $MESA_DIR`.
+  `reactions.list` and `reaclib_excerpt` above are reached from it as
+  `../../reactions.list` and `../../reaclib_excerpt`.
+- `rates_state/mesa_cache/`: `jina_reaclib.bin` and `weakreactions.bin` as
+  MESA 26.4.1's `rates_init` wrote them for that fixture
+  (`benchmarks/fortran_mesa/rates_oracles`, `make state`).

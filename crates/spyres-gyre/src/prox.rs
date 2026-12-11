@@ -272,9 +272,9 @@ fn expand_bracket(
     ))
 }
 
-/// `prox_search_1_` and `prox_search_2_` (`prox_search_m.fypp:62-347`)
-/// for the nonadiabatic BVP. A failed stage is reported and skipped, as
-/// upstream does.
+/// `prox_search_1_` (`gyre/gyre/src/search/prox_search_m.fypp:62-109`)
+/// for the nonadiabatic BVP: pairs about each frequency, then
+/// [`prox_search_pairs`].
 ///
 /// # Errors
 ///
@@ -303,9 +303,47 @@ pub fn prox_search<'a>(
         omega_in_a.push(w + domega);
         omega_in_b.push(w - domega);
     }
+    prox_search_pairs(
+        bp,
+        &omega_in_a,
+        &omega_in_b,
+        id_in,
+        omega_min,
+        omega_max,
+        nm_p,
+        tap,
+        process_mode,
+    )
+}
+
+/// `prox_search_2_` (`gyre/gyre/src/search/prox_search_m.fypp:113-347`):
+/// the search from frequency pairs `omega_in_a`, `omega_in_b`. A failed
+/// stage is reported and skipped, as upstream does.
+///
+/// # Errors
+///
+/// BVP and mode-construction errors; upstream `ASSERT`/`ABORT`s.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub fn prox_search_pairs<'a>(
+    bp: &mut NadBvp<'a>,
+    omega_in_a: &[Cplx],
+    omega_in_b: &[Cplx],
+    id_in: &[i32],
+    omega_min: f64,
+    omega_max: f64,
+    nm_p: &NumPar,
+    tap: &mut dyn GyreTap,
+    process_mode: &mut dyn FnMut(&Mode<'a>, i32, ExtR) -> Result<(), GyreError>,
+) -> Result<(), GyreError> {
+    // gyre/gyre/src/search/prox_search_m.fypp:157-158
+    if id_in.len() != omega_in_a.len() {
+        return Err(GyreError::Assert("CHECK_BOUNDS: SIZE(id_in)"));
+    }
+    if omega_in_b.len() != omega_in_a.len() {
+        return Err(GyreError::Assert("CHECK_BOUNDS: SIZE(omega_in_b)"));
+    }
     let golden_r = bp.cx.k.math.golden_r;
 
-    // prox_search_2_
     let mut omega_def: Vec<Cplx> = Vec::new();
     if log_on("INFO") {
         FLine::new().a("Root Solving").write();

@@ -390,6 +390,7 @@ fn test_equatorial_and_polar_r_use_pow4_and_pow6_of_w() {
             break;
         }
         m.aux.w_div_wc[k] = w;
+        crate::hydro::rotation::set_rotation_info(&mut m, true);
         let (w2, w4, w6) = (w * w, w * w * w * w, w * w * w * w * w * w);
         let re = (r * crate::hydro::rotation::re_from_rpsi_factor(w2, w4, w6))
             .max(r);
@@ -424,15 +425,132 @@ fn test_equatorial_and_polar_r_use_pow4_and_pow6_of_w() {
 fn test_tidal_hook_sets_equatorial_and_polar_radii_to_r() {
     let mut m = rotating_model();
     m.aux.w_div_wc[0] = 0.5;
+    crate::hydro::rotation::set_rotation_info(&mut m, true);
     let (re, rp) = crate::io::report::equatorial_and_polar_r_cm(&m, 0);
     assert!(
         re > m.r[0] && rp < m.r[0],
         "single-star distortion expected"
     );
     attach(&mut m, 0.5);
+    crate::hydro::rotation::set_rotation_info(&mut m, true);
     let (re, rp) = crate::io::report::equatorial_and_polar_r_cm(&m, 0);
     assert_eq!(
         (re.to_bits(), rp.to_bits()),
         (m.r[0].to_bits(), m.r[0].to_bits())
     );
+}
+
+/// `eval_i_rot` stores the `i_w_div_wc_00` partial of `s% i_rot(k)`
+/// (`star/private/hydro_rotation.f90:221-222`), and `set_rotation_info`
+/// stores `r_polar`/`r_equatorial` from `eval_fp_ft` (`:556-558, 789-795`).
+#[test]
+fn test_set_rotation_info_stores_i_rot_w_partial_and_radii() {
+    let mut m = rotating_model();
+    let k = 3;
+    m.aux.w_div_wc[k] = 0.4;
+    crate::hydro::rotation::set_rotation_info(&mut m, true);
+    let dual = crate::hydro::rotation::eval_i_rot_dual(
+        m.r[k],
+        0.4,
+        m.controls.mix_wind.simple_i_rot_flag,
+    );
+    assert_eq!(m.aux.i_rot[k].to_bits(), dual.val.to_bits());
+    assert_eq!(m.aux.d_i_rot_dw_div_wc[k].to_bits(), dual.d1[0].to_bits());
+    assert!(m.aux.d_i_rot_dw_div_wc[k] != 0.0);
+    let (_, _, rp, re) = crate::hydro::rotation::eval_fp_ft(m.r[k], 0.4);
+    assert_eq!(m.aux.r_polar[k].to_bits(), rp.to_bits());
+    assert_eq!(m.aux.r_equatorial[k].to_bits(), re.to_bits());
+}
+
+/// `use_other_eval_i_rot` replaces `eval_i_rot` with the installed routine
+/// (`star/private/hydro_rotation.f90:325-326`), and a missing routine is
+/// the error of `null_other_eval_i_rot` (`star/other/other_eval_i_rot.f90:39-40`).
+#[test]
+fn test_other_eval_i_rot_hook_and_missing_hook_error() {
+    struct Fixed;
+    impl crate::state::aux_hooks::OtherEvalIRotHook for Fixed {
+        fn call(
+            &self,
+            _model: &StarModel,
+            _k: usize,
+            r: f64,
+            _w: f64,
+        ) -> crate::state::star_ad::StarAdOrder1 {
+            let mut out = crate::state::star_ad::StarAdOrder1::constant(r * r);
+            out.d1[I_LNR_00] = 2.0 * r * r;
+            out
+        }
+    }
+    let mut m = rotating_model();
+    m.controls.use_other_eval_i_rot = true;
+    assert!(crate::hydro::rotation::require_rotation_hooks(&m).is_err());
+    m.aux.other_eval_i_rot =
+        Some(crate::state::aux_hooks::OtherEvalIRotHandle::new(Fixed));
+    assert!(crate::hydro::rotation::require_rotation_hooks(&m).is_ok());
+    let r = m.r[2];
+    crate::hydro::rotation::set1_i_rot(&mut m, 2, r);
+    assert_eq!(m.aux.i_rot[2].to_bits(), (r * r).to_bits());
+    assert_eq!(m.aux.d_i_rot_dlnr[2].to_bits(), (2.0 * r * r).to_bits());
+    assert_eq!(m.aux.d_i_rot_dw_div_wc[2], 0.0);
+}
+
+/// `use_other_eval_fp_ft` passes `omega(k)` as `aw` and stores the hook's
+/// `fp`, `ft`, `r_polar` and `r_equatorial`
+/// (`star/private/hydro_rotation.f90:552-555`).
+#[test]
+fn test_other_eval_fp_ft_hook_sets_factors_and_radii() {
+    struct Half;
+    impl crate::state::aux_hooks::OtherEvalFpFtHook for Half {
+        fn call(
+            &self,
+            _model: &StarModel,
+            _k: usize,
+            _xm: f64,
+            r: f64,
+            _rho: f64,
+            aw: f64,
+            _r_polar: f64,
+            _r_equatorial: f64,
+        ) -> Result<crate::state::aux_hooks::OtherEvalFpFtOut, crate::StarError>
+        {
+            Ok(crate::state::aux_hooks::OtherEvalFpFtOut {
+                fp: crate::state::star_ad::StarAdOrder1::constant(0.5),
+                ft: crate::state::star_ad::StarAdOrder1::constant(aw),
+                r_polar: 0.25 * r,
+                r_equatorial: 2.0 * r,
+            })
+        }
+    }
+    let mut m = rotating_model();
+    m.controls.use_other_eval_fp_ft = true;
+    assert!(crate::hydro::rotation::require_rotation_hooks(&m).is_err());
+    m.aux.other_eval_fp_ft =
+        Some(crate::state::aux_hooks::OtherEvalFpFtHandle::new(Half));
+    crate::hydro::rotation::set_rotation_info(&mut m, true);
+    let k = 1;
+    assert_eq!(m.aux.fp_rot[k], 0.5);
+    assert_eq!(m.aux.ft_rot[k].to_bits(), m.omega[k].to_bits());
+    assert_eq!(m.aux.r_polar[k].to_bits(), (0.25 * m.r[k]).to_bits());
+    let (re, rp) = crate::io::report::equatorial_and_polar_r_cm(&m, k);
+    assert_eq!((re, rp), (2.0 * m.r[k], 0.25 * m.r[k]));
+}
+
+/// `set_surf_avg_rotation_info` stores the averages it computes after
+/// `set_rotation_info(s, .true.)`, and zeroes them without `rotation_flag`
+/// (`star/private/hydro_rotation.f90:601-617, 728-737`).
+#[test]
+fn test_set_surf_avg_rotation_info_stores_and_zeroes() {
+    let mut m = rotating_model();
+    crate::io::report::set_surf_avg_rotation_info(&mut m);
+    let want = crate::io::report::eval_surf_avg_rotation_info(&m);
+    assert!(want.omega > 0.0);
+    assert_eq!(m.aux.surf_avg_rot.omega.to_bits(), want.omega.to_bits());
+    assert_eq!(
+        m.aux.surf_avg_rot.v_div_v_crit.to_bits(),
+        want.v_div_v_crit.to_bits()
+    );
+    m.controls.rotation_flag = false;
+    crate::io::report::set_surf_avg_rotation_info(&mut m);
+    assert_eq!(m.aux.surf_avg_rot.omega, 0.0);
+    assert_eq!(m.aux.surf_avg_rot.lrad_div_ledd, 0.0);
 }

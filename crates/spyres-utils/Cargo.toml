@@ -8,6 +8,7 @@ repository.workspace = true
 description = "IEEE-754 finiteness guards, string/integer dictionaries, and reaction-network token lexer for SPYRES"
 
 [dependencies]
+rayon.workspace = true
 serde.workspace = true
 
 [dev-dependencies]

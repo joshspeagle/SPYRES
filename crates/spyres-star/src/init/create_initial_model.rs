@@ -370,9 +370,9 @@ pub fn build_initial_model_with_configs(
     // `run_star_support.f90:1695`).
     // `s% net_name = s% default_net_name` (`init.f90:933`) is the net unless
     // `initial_model_change_net` (`change_net .or. change_initial_net` for a
-    // non-restart, `star/job/run_star_support.f90:1695`, merged into
-    // `job.change_net`) selects `new_net_name` (`init.f90:950-952`).
-    let net_name = if job.change_net {
+    // non-restart, `star/job/run_star_support.f90:1695`) selects
+    // `new_net_name` (`init.f90:950-952`).
+    let net_name = if job.change_net || job.change_initial_net {
         job.new_net_name.trim_end_matches(' ')
     } else {
         DEFAULT_NET_NAME

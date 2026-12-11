@@ -79,7 +79,18 @@ fn nr_solve_and_bgs13_match_mesa_dgesvx_oracle_zero_ulp() {
         let mut b = [f[0], f[1]];
         let mut x = [0.0_f64; 2];
         let step1 = dgesvx(
-            b'E', b'N', 2, 1, &mut a, &mut af, &mut ipiv, &mut b, &mut x,
+            b'E',
+            b'N',
+            2,
+            1,
+            &mut a,
+            &mut af,
+            &mut ipiv,
+            b'N',
+            &[],
+            &[],
+            &mut b,
+            &mut x,
         )
         .expect("step 1 dgesvx");
         assert_eq!(step1.info, 0);

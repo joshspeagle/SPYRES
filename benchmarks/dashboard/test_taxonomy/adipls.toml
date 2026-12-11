@@ -33,6 +33,18 @@ module = "adipls"
 kind = "invariant"
 
 [[tests]]
+path = "crates/spyres-adipls/tests/adipls/ofiles_units.rs"
+language = "rust"
+module = "adipls"
+kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/srdist_main.rs"
+language = "rust"
+module = "adipls"
+kind = "invariant"
+
+[[tests]]
 path = "crates/spyres-adipls/tests/adipls/state_carry_oracle.rs"
 language = "rust"
 module = "adipls"
@@ -345,3 +357,10 @@ routines = [
   "adipls/adipack.c/adipls/stevft.n.d.f::stevft",
   "adipls/adipack.c/adipls/mchcff.d.f::mchcf1",
 ]
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/text_outputs.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 ADIPLS text and short-summary outputs of the five astero cases (ttt.adipls.prt, fort.9, adipls.stdout, adipls-status.log, ttt.adipls.ssm, fort.15) stored in benchmarks/fortran_mesa/adipls_text_outputs and compared byte for byte (writer adipls/adipack.c/adipls/sigout.c.d.f); ssm word 7 masked (deferred #1654)"

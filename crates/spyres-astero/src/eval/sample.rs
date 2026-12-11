@@ -204,10 +204,14 @@ pub fn eval_spectro_and_delta_nu_chi2(
     let mut sum_sp = 0.0_f64;
     let cnt_sp = sp_obs.len();
     for i in 0..cnt_sp {
-        sum_sp += spyres_math::pow2((sp_mod[i] - sp_obs[i]) / sp_sig[i]);
+        let r = spyres_math::f_div_mesa(
+            spyres_math::f_sub_mesa(sp_mod[i], sp_obs[i]),
+            sp_sig[i],
+        );
+        sum_sp = spyres_math::f_add_mesa(sum_sp, spyres_math::pow2(r));
     }
     let chi2_spectro = if ctrl.weights.normalize_chi2_spectro {
-        sum_sp / (cnt_sp as f64)
+        spyres_math::f_div_mesa(sum_sp, cnt_sp as f64)
     } else {
         sum_sp
     };
@@ -358,9 +362,14 @@ pub fn eval_model_astero_sample(
 }
 
 /// Evaluates spectroscopic and asteroseismic $\chi^2$ on `model`, directing
-/// per-model FGONG/GYRE/mode outputs into `output_root`.
+/// per-model FGONG/GYRE/mode outputs and the ADIPLS unit files into
+/// `output_root`.
+///
+/// # Errors
+/// Returns [`StarError`] under the same conditions as
+/// [`eval_model_astero_sample`].
 #[allow(clippy::too_many_lines)]
-pub(crate) fn eval_model_astero_sample_with_output_root(
+pub fn eval_model_astero_sample_with_output_root(
     model: &StarModel,
     ctrl: &AsteroSearchControls,
     constraint_values: &[f64; MAX_CONSTRAINTS],
