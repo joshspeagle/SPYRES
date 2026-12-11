@@ -121,3 +121,27 @@ def test_run_text_is_sanitized_before_comparison(
         return raw.replace(b"HOSTPATH", b"<path>")
 
     assert cma.check_against_v4(run, v4, scrub) == (2, [])
+
+
+def test_astero_output_differing_only_in_provenance_values_passes(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Any file in the profile layout gets the provenance skip, not only
+    history.data (astero outputs/sample_NNNN.profile, *_results.data)."""
+    v4, run = _pair(tmp_path)
+    _write(v4, "outputs/sample_0001.profile", _HISTORY_REF)
+    _write(
+        run,
+        "outputs/sample_0001.profile",
+        _HISTORY_REF.replace("20261115", "20261210"),
+    )
+    assert cma.check_against_v4(run, v4, _identity) == (3, [])
+
+
+def test_astero_search_tracks_from_the_tap_are_not_compared(
+    tmp_path: pathlib.Path,
+) -> None:
+    v4, run = _pair(tmp_path)
+    _write(v4, "tracks/track_0001.data", _HISTORY_REF)
+    _write(v4, "tracks/tracks.tsv", "track\n")
+    assert cma.check_against_v4(run, v4, _identity) == (2, [])
