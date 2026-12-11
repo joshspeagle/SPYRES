@@ -674,7 +674,7 @@ fn test_tdc_density_form_face_value_and_chi_switch() {
         (0.5 * model.aux.dxh_lnd[k] + 0.5 * model.aux.dxh_lnd[k - 1])
             / model.dt;
     let r = model.r[k];
-    let expected = -(dm_bar / (4.0 * std::f64::consts::PI * rho_face)
+    let expected = -(dm_bar / (4.0 * spyres_const::PI * rho_face)
         * (dlnrho_dt / (r * r * r) + 3.0 * model.v[k] / (r * r * r * r)));
     assert!(
         (got.val - expected).abs() <= 1.0e-12 * expected.abs(),
