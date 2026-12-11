@@ -2576,7 +2576,7 @@ pub fn eval_kap_for_range(
                 },
             )?
         };
-        // `s% kap_frac_op_mono(k)`: `0` on entry (`kap_support.f90:273`),
+        // `s% kap_frac_op_mono(k)`: `0` on entry (`star/private/kap_support.f90:273`),
         // then `beta% val` after the `use_simple_es_for_kap` return (`:315`),
         // and `0` again on the `ierr` fallback (`:450`). Only the fallback
         // gives `Standard` with a positive fraction.
@@ -2604,7 +2604,7 @@ pub fn eval_kap_for_range(
             }
         };
         let (kap_raw, dlnkap_dlnd, dlnkap_dlnt, kap_fracs) = if use_simple_es {
-            // `kap_support.f90:302-307` returns before `kap_fracs` is set, so
+            // `star/private/kap_support.f90:302-307` returns before `kap_fracs` is set, so
             // `do_kap_for_cell` copies its unset local (`micro.f90:569,
             // 605-608`), which `-finit-real=snan` leaves `7FF4000000000000`
             // (`#1491`).
