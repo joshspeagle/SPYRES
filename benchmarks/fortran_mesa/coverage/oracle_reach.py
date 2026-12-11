@@ -18,7 +18,12 @@ Steps:
     its ``reference`` file); its data rows must equal the committed reference.
 ``report``
     Joins the stored driver hits with the census and writes
-    ``benchmarks/dashboard/reach/<module>.toml``.
+    ``benchmarks/dashboard/reach/<module>.toml``. Census hits are kept only
+    on body statements of the routine (``body_lines``, read from the MESA
+    source tree named by ``--mesa-src`` or ``MESA_DIR``), so a count gcov
+    puts on a header, ``end``, ``use`` or declaration line never makes a
+    line case-taken; ``report``, ``check`` and ``case-reached`` fail when
+    the source tree is missing.
 ``check``
     Regenerates the report in memory and fails when the committed file
     differs, for example because the census has grown.
@@ -27,7 +32,9 @@ Steps:
     the case manifest, finished ids, their hash); ``--check`` compares.
 ``case-reached``
     Writes ``benchmarks/dashboard/reach/case_reached.toml``: for every
-    routine the census cases that executed at least one of its lines, as a
+    routine the census cases that executed at least one of its body
+    statements (``body_lines``; header, ``end``, ``use`` and declaration
+    lines do not count), as a
     bitmask over the census case list (`#174`). The census directories must
     give exactly the committed ``census.toml`` case set; ``--check``
     compares. The routine table joins this map with the strict passes of
@@ -70,13 +77,15 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(HERE))
 
 import aggregate_gcov  # noqa: E402
+import body_lines  # noqa: E402
 import run_gcov_cases  # noqa: E402
 
-from spyres.testing.inventory import routine_gate  # noqa: E402
+from spyres.testing.inventory import _oracle_reach, routine_gate  # noqa: E402
 
 TAXONOMY_DIR = REPO_ROOT / "benchmarks/dashboard/test_taxonomy"
 REACH_DIR = REPO_ROOT / "benchmarks/dashboard/reach"
 SCHEMA_VERSION = 1
+TAKEN_UNIT = _oracle_reach.TAKEN_UNIT
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -466,15 +475,60 @@ def _case_provenance(doc: dict[str, Any]) -> dict[str, str]:
     }
 
 
+class BodyFilter:
+    """Keep a census hit only when it falls on a body statement.
+
+    Args:
+        mesa_src: Root of an unmodified MESA ``26.4.1`` source tree (with
+            the bundled GYRE and ADIPLS sources unpacked), against whose
+            files the census line numbers were recorded.
+    """
+
+    def __init__(self, mesa_src: pathlib.Path) -> None:
+        self.mesa_src = mesa_src
+        self._cache: dict[str, set[int]] = {}
+
+    def lines(self, path: str) -> set[int]:
+        """Return the body-statement lines of one upstream file.
+
+        Raises:
+            SystemExit: When the file is not in ``mesa_src``; a hit that
+                cannot be classified is never kept by default.
+        """
+        if path not in self._cache:
+            src = self.mesa_src / path
+            if not src.is_file():
+                raise SystemExit(
+                    f"{path}: not in the MESA source tree {self.mesa_src}; "
+                    "census hits cannot be classified"
+                )
+            text = src.read_text(encoding="utf-8", errors="replace")
+            self._cache[path] = body_lines.body_statement_lines(text, path)
+        return self._cache[path]
+
+    def keep(self, key: str, hit: str) -> bool:
+        """Return whether census hit ``hit`` of routine ``key`` is kept.
+
+        ``hit`` is a line number of the routine's own file, or
+        ``<included file>:<line>`` for a line of an included fragment.
+        """
+        if hit.isdigit():
+            return int(hit) in self.lines(key.split(":", 1)[0])
+        path, _, num = hit.rpartition(":")
+        return num.isdigit() and int(num) in self.lines(path)
+
+
 def load_census(
     census_dir: pathlib.Path | Sequence[pathlib.Path],
+    body: BodyFilter | None = None,
 ) -> dict[str, Any]:
     """Union the ``hit_lines`` of every finished case across census dirs.
 
     Only ``status == "ok"`` runs count. Multiple directories (such as local
     and hosted sweeps) are merged by case id without single-build filtering,
     preferring cold-cache runs over warm-cache runs when a case appears in
-    more than one directory.
+    more than one directory. With ``body``, only hits on body statements are
+    kept, and a routine left with none is not taken by that case.
     """
     dirs = (
         [pathlib.Path(census_dir)]
@@ -512,8 +566,11 @@ def load_census(
             )
         ] += 1
         for k, v in routines.items():
-            taken[k] |= set(map(str, v["hit_lines"]))
-            if v["hit_lines"]:
+            hits = set(map(str, v["hit_lines"]))
+            if body is not None:
+                hits = {h for h in hits if body.keep(k, h)}
+            if hits:
+                taken[k] |= hits
                 cases_by_key[k].add(cid)
     provenance_counts = [
         {
@@ -530,6 +587,7 @@ def load_census(
         "sha": case_set_sha256(ids),
         "taken": taken,
         "cases_by_key": cases_by_key,
+        "taken_unit": TAKEN_UNIT if body is not None else "lines",
         "case_provenance": case_provenance,
         "provenance_counts": provenance_counts,
     }
@@ -637,8 +695,9 @@ def case_reached_toml(census: dict[str, Any], committed_sha: str) -> str:
         "# benchmarks/fortran_mesa/coverage/oracle_reach.py case-reached;",
         "# do not edit.",
         "# Per MESA 26.4.1 routine (census key <file>:<routine id>), the",
-        "# census cases that executed at least one of its lines, as a",
-        "# hexadecimal bitmask: bit i is set for cases[i].",
+        "# census cases that executed at least one of its body statements",
+        "# (not its header, end, use or declaration lines), as a hexadecimal",
+        "# bitmask: bit i is set for cases[i].",
         "# This is MESA-side evidence only. It shows that MESA ran the",
         "# routine in a case; it does not show that the Rust counterpart ran.",
         "",
@@ -646,6 +705,7 @@ def case_reached_toml(census: dict[str, Any], committed_sha: str) -> str:
         "",
         "[census]",
         f'case_set_sha256 = "{census["sha"]}"',
+        f'taken_unit = "{census["taken_unit"]}"',
         f"cases = {json.dumps(ids)}",
         "",
         "[routines]",
@@ -724,7 +784,9 @@ def build_report(
         f"# Oracle reach report for {module}: generated by",
         "# benchmarks/fortran_mesa/coverage/oracle_reach.py; do not edit.",
         "# Unit: source lines (branches inside one line are not separated).",
-        "# case_taken: lines the gcov census cases executed in the routine.",
+        "# case_taken: body-statement lines the gcov census cases executed in",
+        "# the routine (hits on its header, end, use or declaration lines",
+        "# are dropped: they do not show that it ran).",
         "# unreached: case-taken lines no measured oracle source executes.",
         "# Reach is lines executed, not lines whose output a row compares: a",
         "# module-test or driver line counts when it runs, whether or not a",
@@ -739,6 +801,7 @@ def build_report(
         "[census]",
         f"cases = {census['cases']}",
         f'case_set_sha256 = "{census["sha"]}"',
+        f'taken_unit = "{census["taken_unit"]}"',
         "",
     ]
     for ref, src in sorted(by_ref.items()):
@@ -771,6 +834,17 @@ def build_report(
     return "\n".join(lines)
 
 
+def _body_filter(mesa_src: pathlib.Path | None) -> BodyFilter:
+    """Return the body filter for ``--mesa-src`` (default ``$MESA_DIR``)."""
+    root = mesa_src or pathlib.Path(os.environ.get("MESA_DIR", "").strip())
+    if not str(root) or str(root) == "." or not root.is_dir():
+        raise SystemExit(
+            "--mesa-src (or MESA_DIR) must name the MESA 26.4.1 source tree "
+            "the census lines refer to"
+        )
+    return BodyFilter(root)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Command-line entry point."""
     ap = argparse.ArgumentParser(description=__doc__)
@@ -789,6 +863,9 @@ def main(argv: list[str] | None = None) -> int:
             type=pathlib.Path,
             required=True,
         )
+        sub.choices[name].add_argument(
+            "--mesa-src", type=pathlib.Path, default=None
+        )
     pc = sub.add_parser("census")
     pc.add_argument(
         "--census-dir",
@@ -805,9 +882,10 @@ def main(argv: list[str] | None = None) -> int:
         required=True,
     )
     pr.add_argument("--check", action="store_true")
+    pr.add_argument("--mesa-src", type=pathlib.Path, default=None)
     ns = ap.parse_args(argv)
     if ns.cmd == "case-reached":
-        census = load_census(ns.census_dir)
+        census = load_census(ns.census_dir, _body_filter(ns.mesa_src))
         print(format_provenance_summary(census))
         committed = tomllib.loads(
             (REACH_DIR / "census.toml").read_text(encoding="utf-8")
@@ -867,7 +945,7 @@ def main(argv: list[str] | None = None) -> int:
                 (hits_dir / f"{name}.json").write_text(json.dumps(res))
                 print(f"ran {ref}: {len(res['routines'])} routines hit")
         return 0
-    census = load_census(ns.census_dir)
+    census = load_census(ns.census_dir, _body_filter(ns.mesa_src))
     print(format_provenance_summary(census))
     text = build_report(
         ns.module, census, hits_dir, aggregate_gcov.InventoryMapper(REPO_ROOT)

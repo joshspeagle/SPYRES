@@ -70,7 +70,8 @@ def load(repo_root: pathlib.Path) -> dict[str, Any]:
     Returns:
         ``{"state": one of STATES, "cases": [case ids], "masks": {census
         key: bitmask}}``; ``masks`` is empty unless the state is
-        ``current``.
+        ``current``. A map whose ``taken_unit`` is not body statements
+        (``_oracle_reach.TAKEN_UNIT``) is ``stale``.
     """
     path = repo_root / CASE_REACHED_RELPATH
     if not path.is_file():
@@ -81,6 +82,7 @@ def load(repo_root: pathlib.Path) -> dict[str, Any]:
     recorded = str(raw["census"]["case_set_sha256"])
     if (
         recorded != census["measured_sha256"]
+        or raw["census"].get("taken_unit") != _oracle_reach.TAKEN_UNIT
         or _case_set_sha256(cases) != recorded
         or len(set(cases)) != len(cases)
     ):

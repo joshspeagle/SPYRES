@@ -98,7 +98,7 @@ parent = ""
 first = 201
 last = 213
 category = "stub"
-reason = "Upstream subroutine body is an empty placeholder ('! TODO: currently does nothing'); SPYRES omits unused hook wiring."
+reason = "Upstream body only looks up the handle with get_colors_ptr (ierr = -1 for an out-of-range handle) and then does nothing else ('! TODO: currently does nothing'); SPYRES omits unused hook wiring."
 
 [[na]]
 upstream_path = "colors/public/colors_lib.f90"

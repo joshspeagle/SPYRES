@@ -258,7 +258,7 @@ upstream_path = "star/private/paquette_coeffs.f90"
 routine = "free_collision_integrals"
 parent = ""
 category = "fortran_mem"
-reason = "OVER-CLAIM (baseline full -> na, fortran_mem): deallocates Fortran module-global pointers `DC1/DD1/DCAT1/DDAT1` and nullifies pointers; unneeded with compile-time `const` arrays in Rust."
+reason = "Deallocates Fortran module-global pointers `DC1/DD1/DCAT1/DDAT1` and nullifies pointers; unneeded with compile-time `const` arrays in Rust."
 
 [[na]]
 upstream_path = "star/private/rotation_mix_info.f90"

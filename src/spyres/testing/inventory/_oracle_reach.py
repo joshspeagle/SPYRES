@@ -37,6 +37,10 @@ from typing import Any
 REACH_RELDIR = "benchmarks/dashboard/reach"
 # Files of the reach directory that are not per-module reach reports.
 NOT_REPORTS = ("census.toml", "case_reached.toml")
+# Unit of every committed case-taken line set (`#174`): census hits on body
+# statements only, never on a routine's header, closing ``end``, ``use``
+# lines or declarations. A report or map in another unit is stale.
+TAKEN_UNIT = "body_statements"
 
 
 def load_reports(repo_root: pathlib.Path) -> list[dict[str, Any]]:
@@ -109,13 +113,14 @@ def demotions(
         A mapping from each demoted id to one of ``REASONS``, tested in this
         order: ``missing`` (no reach entry), ``stale`` (source list, a
         reference SHA-256, or the report's census differs from the committed
-        ones), ``unmeasured`` (no source has measured reach, so no oracle
-        row is shown to reach the routine at all), ``unreached`` (case-taken
+        ones, or its case-taken unit is not body statements),
+        ``unmeasured`` (no source has measured reach, so no oracle row is
+        shown to reach the routine at all), ``unreached`` (case-taken
         lines no source reaches), ``census_incomplete`` (the entry is fine
         but the census it was judged against does not yet cover every case
         of the target set; the id is provisional until it does).
     """
-    entries: dict[str, list[tuple[str, dict[str, Any]]]] = {}
+    entries: dict[str, list[tuple[str, str | None, dict[str, Any]]]] = {}
     source_shas: dict[str, set[str]] = {}
     for rep in load_reports(repo_root):
         for src in rep.get("source", []):
@@ -123,8 +128,9 @@ def demotions(
                 src["reference_sha256"]
             )
         csha = rep["census"]["case_set_sha256"]
+        unit = rep["census"].get("taken_unit")
         for ent in rep.get("routine", []):
-            entries.setdefault(ent["id"], []).append((csha, ent))
+            entries.setdefault(ent["id"], []).append((csha, unit, ent))
     census = load_census(repo_root)
     complete = census_complete(census)
     out: dict[str, str] = {}
@@ -134,12 +140,13 @@ def demotions(
         if not items:
             out[rid] = "missing"
             continue
-        measured = set().union(*(e["sources"] for _, e in items))
-        unmeasured = set().union(*(e["unmeasured_sources"] for _, e in items))
+        measured = set().union(*(e["sources"] for *_, e in items))
+        unmeasured = set().union(*(e["unmeasured_sources"] for *_, e in items))
         listed = measured | unmeasured
         stale = listed != refs.get(rid, set())
         stale = stale or any(
-            csha != census["measured_sha256"] for csha, _ in items
+            csha != census["measured_sha256"] or unit != TAKEN_UNIT
+            for csha, unit, _ in items
         )
         for ref in measured:
             if ":" in ref:  # bundle member: pinned by the MESA tag, no file
@@ -154,10 +161,10 @@ def demotions(
             out[rid] = "unmeasured"
         else:
             bad_count = any(
-                e["unreached_count"] != len(e["unreached"]) for _, e in items
+                e["unreached_count"] != len(e["unreached"]) for *_, e in items
             )
             unreached = set.intersection(
-                *(set(e["unreached"]) for _, e in items)
+                *(set(e["unreached"]) for *_, e in items)
             )
             if bad_count or unreached:
                 out[rid] = "unreached"

@@ -265,9 +265,12 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         "headers, data) belong to no routine and are left out. A file is "
         "`full` when every applicable routine is full, `absent` when none "
         "is mapped, and `partial` otherwise. A full routine is "
-        "`case-reached (MESA census)` when MESA `26.4.1` executed it (gcov "
-        f"census, {_issue_link(1520)}) in a case SPYRES reproduces bit for "
-        "bit (a strict pass in the committed baseline). That is MESA-side "
+        "`case-reached (MESA census)` when MESA `26.4.1` executed one of its "
+        "body statements (gcov census, "
+        f"{_issue_link(1520)}; a count on its header, `end`, `use` or "
+        "declaration lines does not show that it ran) in a case SPYRES "
+        "reproduces bit for bit (a strict pass in the committed baseline). "
+        "That is MESA-side "
         "evidence only: it does not show that the Rust counterpart ran "
         f"({_issue_link(1666)} plans the Rust coverage cross-check).",
         "",

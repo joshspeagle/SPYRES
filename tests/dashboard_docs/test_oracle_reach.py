@@ -60,6 +60,7 @@ def _write_reach(
     sha: str | None = None,
     census_sha: str = CENSUS_SHA,
     complete: bool = True,
+    unit: str = _oracle_reach.TAKEN_UNIT,
 ) -> None:
     _write_census(
         root, measured=("a/x", "a/y") if complete else ("a/x",), sha=census_sha
@@ -73,6 +74,7 @@ def _write_reach(
         "[census]",
         "cases = 2",
         f'case_set_sha256 = "{census_sha}"',
+        f'taken_unit = "{unit}"',
         "[[source]]",
         f'reference = "{REF}"',
         f'reference_sha256 = "{digest}"',
@@ -176,6 +178,12 @@ def test_incomplete_census_makes_clean_entries_provisional(
     }
 
 
+def test_report_in_raw_line_units_is_stale(tmp_path: pathlib.Path) -> None:
+    """A report whose case-taken sets were not body-filtered is stale."""
+    _write_reach(tmp_path, [{"id": ID1}, {"id": ID2}], unit="lines")
+    assert _demote(tmp_path) == {ID1: "stale", ID2: "stale"}
+
+
 def test_report_from_another_census_is_stale(tmp_path: pathlib.Path) -> None:
     """A report whose census hash differs from census.toml is stale."""
     _write_reach(tmp_path, [{"id": ID1}, {"id": ID2}], census_sha="zz")
@@ -237,6 +245,110 @@ def _case(path: pathlib.Path, cid: str, status: str, **routines: Any) -> None:
         "routines": {k: {"hit_lines": v} for k, v in routines.items()},
     }
     path.write_text(json.dumps(body), encoding="utf-8")
+
+
+_FREE_SRC = """module m
+  use foo
+  implicit none
+  integer :: n = 3
+  type :: t
+     real(dp) :: a
+  end type t
+  interface
+     subroutine cb(x)
+       real :: x
+     end subroutine cb
+  end interface
+contains
+  logical function ok(s)
+     type (star_info), pointer :: s
+     ok = (s% a == 0d0) &
+        .and. .true.
+  end function ok
+  subroutine sub(a, &
+                 b)
+     use bar, only: baz
+     integer, intent(in) :: a
+     value = 3
+     data(1) = 2
+     if (a > 0) then
+        call foo(a)
+     end if
+     !$omp parallel do
+     @:ASSERT(a > 0)
+  end subroutine sub
+end module m
+"""
+
+
+def _body_lines() -> Any:
+    _tool()
+    return importlib.import_module("body_lines")
+
+
+def test_body_lines_drop_headers_ends_uses_and_declarations() -> None:
+    """Only executable statements (with their continuations) are kept."""
+    got = _body_lines().body_statement_lines(_FREE_SRC, "m/private/m.f90")
+    # 16-17 assignment and continuation, 23-24 keyword-named variables,
+    # 25-27 block statements, 29 fypp macro; not 19-20 (header and its
+    # continuation), 21 (use), 22 (declaration), 30 (end subroutine).
+    assert sorted(got) == [16, 17, 23, 24, 25, 26, 27, 29]
+
+
+def test_body_lines_read_fixed_form_continuations_and_comments() -> None:
+    """Fixed-form sources continue in column 6 and comment in column 1."""
+    src = (
+        "      subroutine srdist(a,\n"
+        "     *   b)\n"
+        "      implicit double precision (a-h,o-z)\n"
+        "      dimension a(10)\n"
+        "      real*8 x, y(3)\n"
+        "      common /blk/ q\n"
+        "c     comment\n"
+        "      x = 1\n"
+        "      call g(a,\n"
+        "     *  b)\n"
+        "   10 continue\n"
+        "      end\n"
+    )
+    got = _body_lines().body_statement_lines(src, "adipls/srdist.d.f")
+    assert sorted(got) == [8, 9, 10, 11]
+
+
+def _mesa_tree(root: pathlib.Path) -> pathlib.Path:
+    src = root / "mesa" / "m/private/m.f90"
+    src.parent.mkdir(parents=True)
+    src.write_text(_FREE_SRC, encoding="utf-8")
+    return root / "mesa"
+
+
+def test_census_with_body_filter_drops_header_and_end_hits(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A case that hit only a header or end line has not taken the routine."""
+    tool = _tool()
+    body = tool.BodyFilter(_mesa_tree(tmp_path))
+    hits = tmp_path / "hits"
+    hits.mkdir()
+    key = "m/private/m.f90:sub"
+    _case(hits / "a.json", "s/a", "ok", **{key: [19, 21, 30]})
+    _case(hits / "b.json", "s/b", "ok", **{key: [19, 23, 30]})
+    cen = tool.load_census(hits, body)
+    assert cen["taken"][key] == {"23"}
+    assert cen["cases_by_key"][key] == {"s/b"}
+    assert cen["taken_unit"] == "body_statements"
+    assert tool.load_census(hits)["cases_by_key"][key] == {"s/a", "s/b"}
+
+
+def test_body_filter_refuses_a_file_missing_from_the_source_tree(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A hit that cannot be classified fails closed, never kept by default."""
+    tool = _tool()
+    body = tool.BodyFilter(_mesa_tree(tmp_path))
+    with pytest.raises(SystemExit, match="not in the MESA source tree"):
+        body.keep("m/private/absent.f90:sub", "3")
+    assert body.keep("m/private/x.f90:init", "m/private/m.f90:23")
 
 
 def test_key_replaces_only_the_first_separator() -> None:
@@ -497,6 +609,7 @@ def test_shared_routine_across_two_module_reports_merges_reach(
                 "[census]",
                 "cases = 2",
                 f'case_set_sha256 = "{CENSUS_SHA}"',
+                'taken_unit = "body_statements"',
                 "[[source]]",
                 f'reference = "{REF}"',
                 f'reference_sha256 = "{d1}"',
@@ -525,6 +638,7 @@ def test_shared_routine_across_two_module_reports_merges_reach(
                 "[census]",
                 "cases = 2",
                 f'case_set_sha256 = "{CENSUS_SHA}"',
+                'taken_unit = "body_statements"',
                 "[[source]]",
                 'reference = "benchmarks/fortran_mesa/eos/ref2.tsv"',
                 f'reference_sha256 = "{d2}"',

@@ -33,6 +33,7 @@ def _write_map(
     cases: tuple[str, ...] = ("a/x", "a/y"),
     complete: bool = True,
     census_sha: str | None = None,
+    unit: str = _oracle_reach.TAKEN_UNIT,
 ) -> None:
     measured = cases if complete else cases[:1]
     sha = census_sha or _sha(list(cases))
@@ -41,6 +42,7 @@ def _write_map(
         "schema_version = 1",
         "[census]",
         f'case_set_sha256 = "{_sha(list(cases))}"',
+        f'taken_unit = "{unit}"',
         f"cases = {list(cases)}",
         "[routines]",
         *(f'"{k}" = "{v}"' for k, v in masks.items()),
@@ -65,16 +67,19 @@ def test_map_bits_count_only_strict_pass_cases(tmp_path: pathlib.Path) -> None:
         ("absent", "missing"),
         ("other_census", "stale"),
         ("incomplete", "census_incomplete"),
+        ("raw_lines", "stale"),
     ],
 )
 def test_map_fails_closed_unless_current(
     tmp_path: pathlib.Path, kind: str, state: str
 ) -> None:
-    """A missing, stale or provisional map credits no routine."""
+    """A missing, stale, raw-line or provisional map credits no routine."""
     if kind == "other_census":
         _write_map(tmp_path, {f"{PATH}:One": "3"}, census_sha="ab")
     elif kind == "incomplete":
         _write_map(tmp_path, {f"{PATH}:One": "3"}, complete=False)
+    elif kind == "raw_lines":
+        _write_map(tmp_path, {f"{PATH}:One": "3"}, unit="lines")
     got = _case_reached.reached_keys(tmp_path, {"a/x", "a/y"})
     assert got == (state, {}, 0)
 

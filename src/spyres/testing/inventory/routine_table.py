@@ -36,6 +36,10 @@ source reaches is reported as ``oracle_exact_unreached`` instead.
 The ``case_reached`` level (MESA census, ``_case_reached``) counts a fully
 mapped routine that MESA ``26.4.1`` executed in at least one case SPYRES
 reproduces bit for bit (a strict ``pass`` in the committed baseline).
+Executed means a census hit on one of its body statements: gcov also puts
+counts on header, ``end``, ``use`` and declaration lines of routines that
+never ran, so those lines are dropped from both this level and the
+case-taken sets of the reach gate.
 ``case_reached_not_full`` counts the applicable routines such a case
 executed that are not mapped in full (partial, unmapped or deferred), and
 ``case_reached_na`` those declared not applicable. This is
@@ -659,8 +663,11 @@ def render_markdown(table: dict[str, Any]) -> str:
         "incomplete (some case-taken lines are unreached), or the report is "
         "stale. It is not counted as `oracle exact`.",
         "* `case-reached (MESA census)`: the routine is mapped in full and "
-        "MESA 26.4.1 executed at least one of its lines (gcov census, "
-        "#1520) in a case SPYRES reproduces bit for bit (a strict `pass` in "
+        "MESA 26.4.1 executed at least one of its body statements (gcov "
+        "census, #1520; counts on header, `end`, `use` and declaration "
+        "lines are dropped, here and in the reach gate's case-taken lines, "
+        "because gcov puts them on routines that never ran) in a case "
+        "SPYRES reproduces bit for bit (a strict `pass` in "
         "the committed baseline). `case-reached, not mapped in full` counts "
         "the partial, unmapped and deferred routines such a case executed, "
         "and `case-reached, N/A` the routines declared not applicable that "
