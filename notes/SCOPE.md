@@ -47,7 +47,11 @@ many steps in each stage as MESA's own run (`#546`, `#693`),
 reproduces MESA's full history bit-for-bit across every column, row, part, and
 non-provenance header scalar (`#143`), and matches any declared
 artifact file byte-for-byte in strict mode (profiles, photos, and final saved
-models are not yet compared in the harness, `#1024`); tolerance-only passes
+models are not yet compared in the harness, `#1024`), and passes upstream's
+restart check wherever its test script runs one: restarting from the photo
+that the case's `do_one` restart argument names, the final saved model is
+byte-identical to the uninterrupted run's (`star/test_suite/each_test_run`
+`check_restart`; 59 star and 8 binary cases, `#1024`); tolerance-only passes
 (`tolerance pass`) are reported separately and do not satisfy `v0.1.0`; module
 reference tests pass exactly; strict mode is
 bit-identical across machines; there are no undeclared gaps and no departures
