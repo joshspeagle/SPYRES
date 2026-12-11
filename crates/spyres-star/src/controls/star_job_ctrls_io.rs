@@ -388,10 +388,6 @@ pub struct StarJobUnwiredState {
     pub dv_per_step: f64,
     /// MESA `&star_job` field `relax_v_center_dt` (`star_job_controls.inc:87`).
     pub relax_v_center_dt: f64,
-    /// MESA `&star_job` field `zero_alpha_RTI` (`star_job_controls.inc:82`).
-    pub zero_alpha_rti: bool,
-    /// MESA `&star_job` field `zero_initial_alpha_RTI` (`star_job_controls.inc:82`).
-    pub zero_initial_alpha_rti: bool,
     /// MESA `&star_job` field `relax_initial_L_center` (`star_job_controls.inc:90`).
     pub relax_initial_l_center: bool,
     /// MESA `&star_job` field `dlgL_per_step` (`star_job_controls.inc:92`).
@@ -516,14 +512,6 @@ pub struct StarJobUnwiredState {
     pub relax_angular_momentum_filename: String,
     /// MESA `&star_job` field `report_cell_for_xm` (`star_job_controls.inc:242`).
     pub report_cell_for_xm: f64,
-    /// MESA `&star_job` field `set_to_xa_for_accretion` (`star_job_controls.inc:243`).
-    pub set_to_xa_for_accretion: bool,
-    /// MESA `&star_job` field `set_initial_to_xa_for_accretion` (`star_job_controls.inc:243`).
-    pub set_initial_to_xa_for_accretion: bool,
-    /// MESA `&star_job` field `set_nzlo` (`star_job_controls.inc:244`).
-    pub set_nzlo: i64,
-    /// MESA `&star_job` field `set_nzhi` (`star_job_controls.inc:244`).
-    pub set_nzhi: i64,
     /// MESA `&star_job` field `stop_if_this_file_exists` (`star_job_controls.inc:271`).
     pub stop_if_this_file_exists: String,
     /// MESA `&star_job` field `change_small_net` (`star_job_controls.inc:292`).
@@ -532,20 +520,6 @@ pub struct StarJobUnwiredState {
     pub change_initial_small_net: bool,
     /// MESA `&star_job` field `new_small_net_name` (`star_job_controls.inc:294`).
     pub new_small_net_name: String,
-    /// MESA `&star_job` field `set_uniform_xa_from_file` (`star_job_controls.inc:297`).
-    pub set_uniform_xa_from_file: bool,
-    /// MESA `&star_job` field `set_uniform_initial_xa_from_file` (`star_job_controls.inc:297`).
-    pub set_uniform_initial_xa_from_file: bool,
-    /// MESA `&star_job` field `file_for_uniform_xa` (`star_job_controls.inc:298`).
-    pub file_for_uniform_xa: String,
-    /// MESA `&star_job` field `mix_section` (`star_job_controls.inc:300`).
-    pub mix_section: bool,
-    /// MESA `&star_job` field `mix_initial_section` (`star_job_controls.inc:300`).
-    pub mix_initial_section: bool,
-    /// MESA `&star_job` field `mix_section_nzlo` (`star_job_controls.inc:301`).
-    pub mix_section_nzlo: i64,
-    /// MESA `&star_job` field `mix_section_nzhi` (`star_job_controls.inc:301`).
-    pub mix_section_nzhi: i64,
     /// MESA `&star_job` field `T9_weaklib_full_off` (`star_job_controls.inc:304`).
     pub t9_weaklib_full_off: f64,
     /// MESA `&star_job` field `T9_weaklib_full_on` (`star_job_controls.inc:304`).
@@ -556,10 +530,6 @@ pub struct StarJobUnwiredState {
     pub t9_weaklib_full_off_hi_z: f64,
     /// MESA `&star_job` field `T9_weaklib_full_on_hi_Z` (`star_job_controls.inc:304`).
     pub t9_weaklib_full_on_hi_z: f64,
-    /// MESA `&star_job` field `mix_envelope_down_to_T` (`star_job_controls.inc:314`).
-    pub mix_envelope_down_to_t: f64,
-    /// MESA `&star_job` field `mix_initial_envelope_down_to_T` (`star_job_controls.inc:314`).
-    pub mix_initial_envelope_down_to_t: f64,
     /// MESA `&star_job` field `profile_model_number` (`star_job_controls.inc:329`).
     pub profile_model_number: i64,
     /// MESA `&star_job` field `report_retries` (`star_job_controls.inc:331`).
@@ -574,30 +544,6 @@ pub struct StarJobUnwiredState {
     pub read_extra_star_job_inlist: Vec<bool>,
     /// MESA `&star_job` field `extra_star_job_inlist_name` (`star_job_controls.inc:339`).
     pub extra_star_job_inlist_name: Vec<String>,
-    /// MESA `&star_job` field `set_abundance_nzlo` (`star_job_controls.inc:231`).
-    pub set_abundance_nzlo: i64,
-    /// MESA `&star_job` field `set_abundance_nzhi` (`star_job_controls.inc:231`).
-    pub set_abundance_nzhi: i64,
-    /// MESA `&star_job` field `set_abundance` (`star_job_controls.inc:228`).
-    pub set_abundance: bool,
-    /// MESA `&star_job` field `set_initial_abundance` (`star_job_controls.inc:228`).
-    pub set_initial_abundance: bool,
-    /// MESA `&star_job` field `chem_name` (`star_job_controls.inc:229`).
-    pub chem_name: String,
-    /// MESA `&star_job` field `new_frac` (`star_job_controls.inc:230`).
-    pub new_frac: f64,
-    /// MESA `&star_job` field `replace_element` (`star_job_controls.inc:233`).
-    pub replace_element: bool,
-    /// MESA `&star_job` field `replace_initial_element` (`star_job_controls.inc:233`).
-    pub replace_initial_element: bool,
-    /// MESA `&star_job` field `chem_name1` (`star_job_controls.inc:234`).
-    pub chem_name1: String,
-    /// MESA `&star_job` field `chem_name2` (`star_job_controls.inc:234`).
-    pub chem_name2: String,
-    /// MESA `&star_job` field `replace_element_nzlo` (`star_job_controls.inc:235`).
-    pub replace_element_nzlo: i64,
-    /// MESA `&star_job` field `replace_element_nzhi` (`star_job_controls.inc:235`).
-    pub replace_element_nzhi: i64,
     /// MESA `&star_job` field `do_special_test` (`star_job_controls.inc:361`).
     pub do_special_test: bool,
     /// MESA `&star_job` field `save_pulse_data_for_model_number` (`star_job_controls.inc:341`).
@@ -671,8 +617,6 @@ impl Default for StarJobUnwiredState {
             relax_initial_v_center: false,
             dv_per_step: 0.0,
             relax_v_center_dt: 0.0,
-            zero_alpha_rti: false,
-            zero_initial_alpha_rti: false,
             relax_initial_l_center: false,
             dlgl_per_step: 5e-2,
             relax_l_center_dt: 3.1558149984e1,
@@ -735,28 +679,15 @@ impl Default for StarJobUnwiredState {
             use_j_rot_flag_with_rotation: false,
             relax_angular_momentum_filename: String::new(),
             report_cell_for_xm: -1.0,
-            set_to_xa_for_accretion: false,
-            set_initial_to_xa_for_accretion: false,
-            set_nzlo: -1,
-            set_nzhi: -1,
             stop_if_this_file_exists: String::from("stop_if_this_file_exists"),
             change_small_net: false,
             change_initial_small_net: false,
             new_small_net_name: String::new(),
-            set_uniform_xa_from_file: false,
-            set_uniform_initial_xa_from_file: false,
-            file_for_uniform_xa: String::new(),
-            mix_section: false,
-            mix_initial_section: false,
-            mix_section_nzlo: -1,
-            mix_section_nzhi: -1,
             t9_weaklib_full_off: 0.01e0,
             t9_weaklib_full_on: 0.02e0,
             weaklib_blend_hi_z: 26,
             t9_weaklib_full_off_hi_z: 0.063e0,
             t9_weaklib_full_on_hi_z: 0.073e0,
-            mix_envelope_down_to_t: 0.0,
-            mix_initial_envelope_down_to_t: 0.0,
             profile_model_number: -1111,
             report_retries: false,
             net_reaction_filename: String::from("reactions.list"),
@@ -764,18 +695,6 @@ impl Default for StarJobUnwiredState {
             jina_reaclib_min_t9: -1.0,
             read_extra_star_job_inlist: vec![false; 5],
             extra_star_job_inlist_name: vec![String::from("undefined"); 5],
-            set_abundance_nzlo: -1,
-            set_abundance_nzhi: -1,
-            set_abundance: false,
-            set_initial_abundance: false,
-            chem_name: String::from("he3"),
-            new_frac: 0.0,
-            replace_element: false,
-            replace_initial_element: false,
-            chem_name1: String::from("he3"),
-            chem_name2: String::from("he4"),
-            replace_element_nzlo: -1,
-            replace_element_nzhi: -1,
             do_special_test: false,
             save_pulse_data_for_model_number: -111,
             chem_isotopes_filename: String::from("isotopes.data"),
@@ -2336,8 +2255,8 @@ pub fn set_star_job_controls_for_writing(
     nml.new_v_center = job.new_v_center; // star_job_ctrls_io.f90:1267
     nml.dv_per_step = unwired.dv_per_step; // star_job_ctrls_io.f90:1268
     nml.relax_v_center_dt = unwired.relax_v_center_dt; // star_job_ctrls_io.f90:1269
-    nml.zero_alpha_rti = unwired.zero_alpha_rti; // star_job_ctrls_io.f90:1271
-    nml.zero_initial_alpha_rti = unwired.zero_initial_alpha_rti; // star_job_ctrls_io.f90:1272
+    nml.zero_alpha_rti = job.zero_alpha_rti; // star_job_ctrls_io.f90:1271
+    nml.zero_initial_alpha_rti = job.zero_initial_alpha_rti; // star_job_ctrls_io.f90:1272
     nml.set_l_center = job.set_l_center; // star_job_ctrls_io.f90:1274
     nml.set_initial_l_center = job.set_initial_l_center; // star_job_ctrls_io.f90:1275
     nml.relax_l_center = job.relax_l_center; // star_job_ctrls_io.f90:1276
@@ -2637,11 +2556,11 @@ pub fn set_star_job_controls_for_writing(
     nml.get_entropy_for_relax_from_eos
         .clone_from(&job.get_entropy_for_relax_from_eos); // star_job_ctrls_io.f90:1521
     nml.report_cell_for_xm = unwired.report_cell_for_xm; // star_job_ctrls_io.f90:1522
-    nml.set_to_xa_for_accretion = unwired.set_to_xa_for_accretion; // star_job_ctrls_io.f90:1523
+    nml.set_to_xa_for_accretion = job.set_to_xa_for_accretion; // star_job_ctrls_io.f90:1523
     nml.set_initial_to_xa_for_accretion =
-        unwired.set_initial_to_xa_for_accretion; // star_job_ctrls_io.f90:1524
-    nml.set_nzlo = unwired.set_nzlo; // star_job_ctrls_io.f90:1525
-    nml.set_nzhi = unwired.set_nzhi; // star_job_ctrls_io.f90:1526
+        job.set_initial_to_xa_for_accretion; // star_job_ctrls_io.f90:1524
+    nml.set_nzlo = job.set_nzlo; // star_job_ctrls_io.f90:1525
+    nml.set_nzhi = job.set_nzhi; // star_job_ctrls_io.f90:1526
     nml.change_y = job.change_y; // star_job_ctrls_io.f90:1527
     nml.change_initial_y = job.change_initial_y; // star_job_ctrls_io.f90:1528
     nml.relax_y = job.relax_y; // star_job_ctrls_io.f90:1529
@@ -2691,15 +2610,15 @@ pub fn set_star_job_controls_for_writing(
     nml.co_net.clone_from(&job.co_net); // star_job_ctrls_io.f90:1569
     nml.adv_net.clone_from(&job.adv_net); // star_job_ctrls_io.f90:1570
     nml.adjust_abundances_for_new_isos = job.adjust_abundances_for_new_isos; // star_job_ctrls_io.f90:1571
-    nml.set_uniform_xa_from_file = unwired.set_uniform_xa_from_file; // star_job_ctrls_io.f90:1572
+    nml.set_uniform_xa_from_file = job.set_uniform_xa_from_file; // star_job_ctrls_io.f90:1572
     nml.set_uniform_initial_xa_from_file =
-        unwired.set_uniform_initial_xa_from_file; // star_job_ctrls_io.f90:1573
+        job.set_uniform_initial_xa_from_file; // star_job_ctrls_io.f90:1573
     nml.file_for_uniform_xa
-        .clone_from(&unwired.file_for_uniform_xa); // star_job_ctrls_io.f90:1574
-    nml.mix_section = unwired.mix_section; // star_job_ctrls_io.f90:1576
-    nml.mix_initial_section = unwired.mix_initial_section; // star_job_ctrls_io.f90:1577
-    nml.mix_section_nzlo = unwired.mix_section_nzlo; // star_job_ctrls_io.f90:1578
-    nml.mix_section_nzhi = unwired.mix_section_nzhi; // star_job_ctrls_io.f90:1579
+        .clone_from(&job.file_for_uniform_xa); // star_job_ctrls_io.f90:1574
+    nml.mix_section = job.mix_section; // star_job_ctrls_io.f90:1576
+    nml.mix_initial_section = job.mix_initial_section; // star_job_ctrls_io.f90:1577
+    nml.mix_section_nzlo = job.mix_section_nzlo; // star_job_ctrls_io.f90:1578
+    nml.mix_section_nzhi = job.mix_section_nzhi; // star_job_ctrls_io.f90:1579
     nml.t9_weaklib_full_off = unwired.t9_weaklib_full_off; // star_job_ctrls_io.f90:1581
     nml.t9_weaklib_full_on = unwired.t9_weaklib_full_on; // star_job_ctrls_io.f90:1582
     nml.weaklib_blend_hi_z = unwired.weaklib_blend_hi_z; // star_job_ctrls_io.f90:1583
@@ -2716,8 +2635,8 @@ pub fn set_star_job_controls_for_writing(
         .clone_from(&job.ion_coulomb_corrections); // star_job_ctrls_io.f90:1593
     nml.electron_coulomb_corrections
         .clone_from(&job.electron_coulomb_corrections); // star_job_ctrls_io.f90:1594
-    nml.mix_envelope_down_to_t = unwired.mix_envelope_down_to_t; // star_job_ctrls_io.f90:1596
-    nml.mix_initial_envelope_down_to_t = unwired.mix_initial_envelope_down_to_t; // star_job_ctrls_io.f90:1597
+    nml.mix_envelope_down_to_t = job.mix_envelope_down_to_t; // star_job_ctrls_io.f90:1596
+    nml.mix_initial_envelope_down_to_t = job.mix_initial_envelope_down_to_t; // star_job_ctrls_io.f90:1597
     nml.auto_extend_net = job.auto_extend_net; // star_job_ctrls_io.f90:1598
     nml.enable_adaptive_network = job.enable_adaptive_network; // star_job_ctrls_io.f90:1600
     nml.min_x_for_keep = job.min_x_for_keep; // star_job_ctrls_io.f90:1601
@@ -2749,20 +2668,20 @@ pub fn set_star_job_controls_for_writing(
         .clone_from(&unwired.read_extra_star_job_inlist); // star_job_ctrls_io.f90:1621
     nml.extra_star_job_inlist_name
         .clone_from(&unwired.extra_star_job_inlist_name); // star_job_ctrls_io.f90:1622
-    nml.set_abundance_nzlo = unwired.set_abundance_nzlo; // star_job_ctrls_io.f90:1623
-    nml.set_abundance_nzhi = unwired.set_abundance_nzhi; // star_job_ctrls_io.f90:1624
-    nml.set_abundance = unwired.set_abundance; // star_job_ctrls_io.f90:1625
-    nml.set_initial_abundance = unwired.set_initial_abundance; // star_job_ctrls_io.f90:1626
-    nml.chem_name.clone_from(&unwired.chem_name); // star_job_ctrls_io.f90:1627
-    nml.new_frac = unwired.new_frac; // star_job_ctrls_io.f90:1628
-    nml.set_abundance_nzlo = unwired.set_abundance_nzlo; // star_job_ctrls_io.f90:1629
-    nml.set_abundance_nzhi = unwired.set_abundance_nzhi; // star_job_ctrls_io.f90:1630
-    nml.replace_element = unwired.replace_element; // star_job_ctrls_io.f90:1631
-    nml.replace_initial_element = unwired.replace_initial_element; // star_job_ctrls_io.f90:1632
-    nml.chem_name1.clone_from(&unwired.chem_name1); // star_job_ctrls_io.f90:1633
-    nml.chem_name2.clone_from(&unwired.chem_name2); // star_job_ctrls_io.f90:1634
-    nml.replace_element_nzlo = unwired.replace_element_nzlo; // star_job_ctrls_io.f90:1635
-    nml.replace_element_nzhi = unwired.replace_element_nzhi; // star_job_ctrls_io.f90:1636
+    nml.set_abundance_nzlo = job.set_abundance_nzlo; // star_job_ctrls_io.f90:1623
+    nml.set_abundance_nzhi = job.set_abundance_nzhi; // star_job_ctrls_io.f90:1624
+    nml.set_abundance = job.set_abundance; // star_job_ctrls_io.f90:1625
+    nml.set_initial_abundance = job.set_initial_abundance; // star_job_ctrls_io.f90:1626
+    nml.chem_name.clone_from(&job.chem_name); // star_job_ctrls_io.f90:1627
+    nml.new_frac = job.new_frac; // star_job_ctrls_io.f90:1628
+    nml.set_abundance_nzlo = job.set_abundance_nzlo; // star_job_ctrls_io.f90:1629
+    nml.set_abundance_nzhi = job.set_abundance_nzhi; // star_job_ctrls_io.f90:1630
+    nml.replace_element = job.replace_element; // star_job_ctrls_io.f90:1631
+    nml.replace_initial_element = job.replace_initial_element; // star_job_ctrls_io.f90:1632
+    nml.chem_name1.clone_from(&job.chem_name1); // star_job_ctrls_io.f90:1633
+    nml.chem_name2.clone_from(&job.chem_name2); // star_job_ctrls_io.f90:1634
+    nml.replace_element_nzlo = job.replace_element_nzlo; // star_job_ctrls_io.f90:1635
+    nml.replace_element_nzhi = job.replace_element_nzhi; // star_job_ctrls_io.f90:1636
     nml.do_special_test = unwired.do_special_test; // star_job_ctrls_io.f90:1637
     nml.save_pulse_data_for_model_number =
         unwired.save_pulse_data_for_model_number; // star_job_ctrls_io.f90:1639
@@ -5662,13 +5581,13 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.zero_alpha_rti = val;
-            unwired.zero_alpha_rti = val;
+            job.zero_alpha_rti = val;
         }
         "zero_initial_alpha_rti" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.zero_initial_alpha_rti = val;
-            unwired.zero_initial_alpha_rti = val;
+            job.zero_initial_alpha_rti = val;
         }
         "set_l_center" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7072,25 +6991,25 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_to_xa_for_accretion = val;
-            unwired.set_to_xa_for_accretion = val;
+            job.set_to_xa_for_accretion = val;
         }
         "set_initial_to_xa_for_accretion" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_initial_to_xa_for_accretion = val;
-            unwired.set_initial_to_xa_for_accretion = val;
+            job.set_initial_to_xa_for_accretion = val;
         }
         "set_nzlo" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.set_nzlo = val;
-            unwired.set_nzlo = val;
+            job.set_nzlo = val;
         }
         "set_nzhi" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.set_nzhi = val;
-            unwired.set_nzhi = val;
+            job.set_nzhi = val;
         }
         "change_y" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7348,43 +7267,43 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_uniform_xa_from_file = val;
-            unwired.set_uniform_xa_from_file = val;
+            job.set_uniform_xa_from_file = val;
         }
         "set_uniform_initial_xa_from_file" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_uniform_initial_xa_from_file = val;
-            unwired.set_uniform_initial_xa_from_file = val;
+            job.set_uniform_initial_xa_from_file = val;
         }
         "file_for_uniform_xa" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.file_for_uniform_xa.clone_from(&val);
-            unwired.file_for_uniform_xa = val;
+            job.file_for_uniform_xa = val;
         }
         "mix_section" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.mix_section = val;
-            unwired.mix_section = val;
+            job.mix_section = val;
         }
         "mix_initial_section" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.mix_initial_section = val;
-            unwired.mix_initial_section = val;
+            job.mix_initial_section = val;
         }
         "mix_section_nzlo" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.mix_section_nzlo = val;
-            unwired.mix_section_nzlo = val;
+            job.mix_section_nzlo = val;
         }
         "mix_section_nzhi" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.mix_section_nzhi = val;
-            unwired.mix_section_nzhi = val;
+            job.mix_section_nzhi = val;
         }
         "t9_weaklib_full_off" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7462,13 +7381,13 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.mix_envelope_down_to_t = val;
-            unwired.mix_envelope_down_to_t = val;
+            job.mix_envelope_down_to_t = val;
         }
         "mix_initial_envelope_down_to_t" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.mix_initial_envelope_down_to_t = val;
-            unwired.mix_initial_envelope_down_to_t = val;
+            job.mix_initial_envelope_down_to_t = val;
         }
         "auto_extend_net" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -7626,73 +7545,73 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.set_abundance_nzlo = val;
-            unwired.set_abundance_nzlo = val;
+            job.set_abundance_nzlo = val;
         }
         "set_abundance_nzhi" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.set_abundance_nzhi = val;
-            unwired.set_abundance_nzhi = val;
+            job.set_abundance_nzhi = val;
         }
         "set_abundance" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_abundance = val;
-            unwired.set_abundance = val;
+            job.set_abundance = val;
         }
         "set_initial_abundance" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.set_initial_abundance = val;
-            unwired.set_initial_abundance = val;
+            job.set_initial_abundance = val;
         }
         "chem_name" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.chem_name.clone_from(&val);
-            unwired.chem_name = val;
+            job.chem_name = val;
         }
         "new_frac" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.new_frac = val;
-            unwired.new_frac = val;
+            job.new_frac = val;
         }
         "replace_element" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.replace_element = val;
-            unwired.replace_element = val;
+            job.replace_element = val;
         }
         "replace_initial_element" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.replace_initial_element = val;
-            unwired.replace_initial_element = val;
+            job.replace_initial_element = val;
         }
         "chem_name1" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.chem_name1.clone_from(&val);
-            unwired.chem_name1 = val;
+            job.chem_name1 = val;
         }
         "chem_name2" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_str(assign, "star_job")?;
             nml.chem_name2.clone_from(&val);
-            unwired.chem_name2 = val;
+            job.chem_name2 = val;
         }
         "replace_element_nzlo" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.replace_element_nzlo = val;
-            unwired.replace_element_nzlo = val;
+            job.replace_element_nzlo = val;
         }
         "replace_element_nzhi" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.replace_element_nzhi = val;
-            unwired.replace_element_nzhi = val;
+            job.replace_element_nzhi = val;
         }
         "do_special_test" => {
             reject_scalar_subscript(assign, "star_job")?;

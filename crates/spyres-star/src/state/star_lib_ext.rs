@@ -421,7 +421,8 @@ pub fn set_abundance_in_section(
 }
 
 /// Uniformly mixes `model.xa` across 1-based inclusive cells `nzlo..=nzhi`
-/// (`uniform_mix_section` in `star/public/star_lib.f90:1198-1210`).
+/// (`uniform_mix_section` in `star/public/star_lib.f90:1198-1210`, which
+/// first prints `uniform_mix_section`).
 ///
 /// # Errors
 /// Propagates [`do_uniform_mix_section`] errors.
@@ -430,12 +431,14 @@ pub fn uniform_mix_section(
     nzlo: usize,
     nzhi: usize,
 ) -> Result<(), StarError> {
+    println!(" uniform_mix_section");
     do_uniform_mix_section(model, nzlo, nzhi)
 }
 
 /// Uniformly mixes envelope abundances from the surface down to `T <= temp_k`
 /// (`uniform_mix_envelope_down_to_T` in
-/// `star/public/star_lib.f90:1213-1225`).
+/// `star/public/star_lib.f90:1213-1225`, which first prints
+/// `uniform_mix_envelope_down_to_T`).
 ///
 /// # Errors
 /// Propagates [`do_uniform_mix_envelope_down_to_t`] errors.
@@ -443,6 +446,7 @@ pub fn uniform_mix_envelope_down_to_t(
     model: &mut StarModel,
     temp_k: f64,
 ) -> Result<(), StarError> {
+    println!(" uniform_mix_envelope_down_to_T");
     do_uniform_mix_envelope_down_to_t(model, temp_k)
 }
 

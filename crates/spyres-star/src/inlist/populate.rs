@@ -390,6 +390,51 @@ impl InlistBundle {
         sj.try_i64_into("star_job", &mut j.remove_initial_center_at_cell_k, "remove_initial_center_at_cell_k")?;
         sj.try_i64_into("star_job", &mut j.remove_surface_at_cell_k, "remove_surface_at_cell_k")?;
         sj.try_i64_into("star_job", &mut j.remove_initial_surface_at_cell_k, "remove_initial_surface_at_cell_k")?;
+        // Composition actions of `do_star_job_controls_after`
+        // (`star/job/run_star_support.f90:2188-2355`).
+        map_bools!(
+            "star_job",
+            sj,
+            j,
+            [
+                set_to_xa_for_accretion,
+                set_initial_to_xa_for_accretion,
+                set_uniform_xa_from_file,
+                set_uniform_initial_xa_from_file,
+                mix_section,
+                mix_initial_section,
+                zero_alpha_rti,
+                zero_initial_alpha_rti,
+                set_abundance,
+                set_initial_abundance,
+                replace_element,
+                replace_initial_element,
+            ]
+        );
+        for (dst, key) in [
+            (&mut j.set_nzlo, "set_nzlo"),
+            (&mut j.set_nzhi, "set_nzhi"),
+            (&mut j.mix_section_nzlo, "mix_section_nzlo"),
+            (&mut j.mix_section_nzhi, "mix_section_nzhi"),
+            (&mut j.set_abundance_nzlo, "set_abundance_nzlo"),
+            (&mut j.set_abundance_nzhi, "set_abundance_nzhi"),
+            (&mut j.replace_element_nzlo, "replace_element_nzlo"),
+            (&mut j.replace_element_nzhi, "replace_element_nzhi"),
+        ] {
+            sj.try_i64_into("star_job", dst, key)?;
+        }
+        map_f64s!(
+            "star_job",
+            sj,
+            j,
+            [mix_envelope_down_to_t, mix_initial_envelope_down_to_t, new_frac]
+        );
+        map_strs!(
+            "star_job",
+            sj,
+            j,
+            [file_for_uniform_xa, chem_name, chem_name1, chem_name2]
+        );
         sj.try_bool_into(
             "star_job",
             &mut j.dump_missing_metals_into_heaviest,
