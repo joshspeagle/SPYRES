@@ -851,7 +851,7 @@ impl<'a> AtmOtherKap<'a> {
 
 /// Atmosphere opacity callback, `kap_proc` (`star/private/atm_support.f90:
 /// 1240-1287`): `get_kap` at `k = 0` on the outer cell's `s% xa(:,1)` and
-/// `s% zbar(1)` (`star/private/kap_support.f90:225-529`), then the
+/// `s% zbar(1)` (`star/private/kap_support.f90:204-524`), then the
 /// `kap <= 0 .or. is_bad(kap)` check (`:1275-1283`). Unlike
 /// `do_kap_for_cell`, upstream applies no `opacity_factor`, `opacity_max`
 /// or `opacity_min` here (`star/private/micro.f90:622-652` is the cell path
