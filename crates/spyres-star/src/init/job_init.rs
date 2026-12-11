@@ -1032,6 +1032,7 @@ fn init_or_update_model_impl_inner(
         }
     }
 
+    let mut remeshed_for_rsp2 = false;
     if model.controls.rsp2_flag {
         crate::rsp::rsp2_remesh::seed_rsp2_w_from_mlt_vc_if_needed(&mut model)?;
         if model.controls.rsp2.remesh_when_load
@@ -1039,6 +1040,7 @@ fn init_or_update_model_impl_inner(
             && model.nz != model.controls.rsp2.nz
         {
             crate::rsp::rsp2_remesh::remesh_for_rsp2(&mut model)?;
+            remeshed_for_rsp2 = true;
         } else {
             for k in 0..model.nz {
                 if model.aux.rsp.hp_face[k] <= 0.0 {
@@ -1056,7 +1058,17 @@ fn init_or_update_model_impl_inner(
     // `star/private/hydro_vars.f90:525,763-776`) from the installed handle.
     crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
 
-    set_hydro_vars(&mut model, false, false)?;
+    if remeshed_for_rsp2 {
+        // `call set_vars(s, s% dt, ierr)  ! redo after remesh_for_RSP2`
+        // (`star/private/set_flags.f90:418`): `reset_starting_vectors` and
+        // the `set_basic_vars` latch refill every start value on the new
+        // mesh, `rho_start` included (`star/private/hydro_vars.f90:80,
+        // 719-745`). `remesh_for_rsp2` leaves `rho_start` at its `-1d99`
+        // marker, which `calc_Ptrb_ad_tw` reads (`star_utils.f90:3346`).
+        crate::hydro::vars::set_vars(&mut model)?;
+    } else {
+        set_hydro_vars(&mut model, false, false)?;
+    }
     // Re-applying `report.f90:278` here offsets the non-upstream
     // `set_hydro_vars` reset above so `extras_startup` (`run_star_support.f90:
     // 479`) still sees `k_B/baryon` as `finish_load_model` (`read_model.f90:
