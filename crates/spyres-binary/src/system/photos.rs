@@ -7,7 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use spyres_star::inlist::runner::photo_restart_filename;
-use spyres_star::io::photo_io::try_write_photo_bytes;
+use spyres_star::io::photo_mesa_build::{
+    mesa_star_photo_bytes, MesaPhotoContext,
+};
 use spyres_star::{StarError, STAR_DEF_VERSION};
 use spyres_utils::bin_codec;
 
@@ -132,7 +134,7 @@ where
 ///
 /// # Errors
 /// Propagates filesystem I/O or serialization errors from [`binary_photo_write`]
-/// and [`try_write_photo_bytes`].
+/// and [`mesa_star_photo_bytes`].
 pub fn do_saves_for_binary(
     sys: &BinarySystem,
     case_dir: &Path,
@@ -171,7 +173,17 @@ pub fn do_saves_for_binary(
             ))
         })?;
         let p = dir.join(format!("1_{str_photo}"));
-        fs::write(&p, try_write_photo_bytes(s1)?).map_err(|e| {
+        // `trim(s% photo_directory) // '/1_' // str_photo`
+        // (`binary/private/binary_photos.f90:54`). The star
+        // LOGS words of the photo are not carried into the binary driver
+        // yet (`#1024`).
+        let name = format!(
+            "{}/1_{str_photo}",
+            s1.controls.output.photo_directory.trim()
+        );
+        let bytes =
+            mesa_star_photo_bytes(s1, &MesaPhotoContext::default(), &name)?;
+        fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star1 photo: {e}"))
         })?;
         star1_photo = Some(p);
@@ -187,7 +199,17 @@ pub fn do_saves_for_binary(
             ))
         })?;
         let p = dir.join(format!("2_{str_photo}"));
-        fs::write(&p, try_write_photo_bytes(s2)?).map_err(|e| {
+        // `trim(s% photo_directory) // '/2_' // str_photo`
+        // (`binary/private/binary_photos.f90:59`). The star
+        // LOGS words of the photo are not carried into the binary driver
+        // yet (`#1024`).
+        let name = format!(
+            "{}/2_{str_photo}",
+            s2.controls.output.photo_directory.trim()
+        );
+        let bytes =
+            mesa_star_photo_bytes(s2, &MesaPhotoContext::default(), &name)?;
+        fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star2 photo: {e}"))
         })?;
         star2_photo = Some(p);

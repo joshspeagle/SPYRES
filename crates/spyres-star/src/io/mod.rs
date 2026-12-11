@@ -10,6 +10,7 @@ pub mod model_io;
 pub mod phase_tap;
 pub mod photo_io;
 pub mod photo_mesa;
+pub mod photo_mesa_build;
 pub mod profile;
 pub mod profile_getval_extra;
 pub mod read_model_extra;

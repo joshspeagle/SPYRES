@@ -149,6 +149,10 @@ pub struct IncrementalHistoryWriter {
     colors_specs: Vec<HistoryColumnSpec>,
     writer: Option<BufWriter<File>>,
     rows_written: usize,
+    /// `s% history_names`, `s% history_value_is_integer` and
+    /// `s% model_number_of_history_values` as the last row left them
+    /// (`star/private/history.f90:160-190, 493`), for the photo.
+    photo_columns: Option<(Vec<String>, Vec<bool>, usize)>,
 }
 
 impl IncrementalHistoryWriter {
@@ -177,7 +181,42 @@ impl IncrementalHistoryWriter {
             colors_specs,
             writer: None,
             rows_written: 0,
+            photo_columns: None,
         }
+    }
+
+    /// The history part of a MESA photo (`star/private/photo_out.f90:
+    /// 141-157`): the spec codes of the columns read from
+    /// `history_columns.list` and the names, integer flags and model number
+    /// of the last row. `None` before the first row.
+    ///
+    /// # Errors
+    /// Propagates [`crate::io::star_history_def::history_column_names_init`]
+    /// failures.
+    pub fn photo_history_info(
+        &self,
+    ) -> Result<Option<crate::io::photo_mesa_build::PhotoHistoryInfo>, StarError>
+    {
+        let Some((names, is_integer, mnum)) = &self.photo_columns else {
+            return Ok(None);
+        };
+        let registry =
+            crate::io::star_history_def::history_column_names_init()?;
+        let spec = self
+            .specs
+            .iter()
+            .filter_map(|sp| {
+                crate::io::photo_mesa_build::history_spec_code(sp, &registry)
+            })
+            .collect();
+        Ok(Some(crate::io::photo_mesa_build::PhotoHistoryInfo {
+            spec,
+            names: names.clone(),
+            is_integer: is_integer.clone(),
+            model_number_of_history_values: i32::try_from(*mnum)
+                .unwrap_or(i32::MAX),
+            need_to_set_history_names_etc: false,
+        }))
     }
 
     /// Removes any pre-existing file at `self.path` (and `self.header_path`) before
@@ -443,6 +482,29 @@ impl IncrementalHistoryWriter {
                 }
             })
             .collect();
+        // `history.f90:170-190`: names and integer flags are set while
+        // `need_to_set_history_names_etc` holds; the model number on every
+        // evaluation (`:493`).
+        let mnum = model.model_number;
+        match self.photo_columns.as_mut() {
+            Some(pc) if !force_replace => pc.2 = mnum,
+            _ => {
+                let mut names: Vec<String> =
+                    row.iter().map(|(n, _)| n.clone()).collect();
+                let mut is_int: Vec<bool> = row
+                    .iter()
+                    .map(|(_, v)| matches!(v, MesaCellValue::Int(_)))
+                    .collect();
+                names.extend(extra_cols.iter().map(|(n, _)| n.clone()));
+                names.extend(
+                    self.colors_specs
+                        .iter()
+                        .map(HistoryColumnSpec::column_name),
+                );
+                is_int.resize(names.len(), false);
+                self.photo_columns = Some((names, is_int, mnum));
+            }
+        }
         let line = if let Some(c_ctx) = self
             .colors_specs
             .first()

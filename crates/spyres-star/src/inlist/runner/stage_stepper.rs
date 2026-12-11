@@ -83,6 +83,8 @@ pub(crate) struct StageStepper<'a> {
     termination_code_is_set: bool,
     terminated_by_extras: bool,
     last_default_photo_model: Option<usize>,
+    /// The photo words the LOGS writer owns, as of the last step.
+    photo_ctx: crate::io::photo_mesa_build::MesaPhotoContext,
     termination_saves_done: bool,
 }
 
@@ -153,6 +155,7 @@ impl<'a> StageStepper<'a> {
             termination_code_is_set: true,
             terminated_by_extras: false,
             last_default_photo_model: None,
+            photo_ctx: crate::io::photo_mesa_build::MesaPhotoContext::default(),
             termination_saves_done: false,
         };
         if cap == 0 {
@@ -185,6 +188,7 @@ impl<'a> StageStepper<'a> {
                     true,
                     is_normal_term,
                 )?;
+                lw.update_photo_context(&mut stepper.photo_ctx)?;
             }
             model.doing_first_model_of_run = false;
             stepper.done = true;
@@ -475,6 +479,7 @@ impl<'a> StageStepper<'a> {
                 is_terminating,
                 is_normal_step_end,
             )?;
+            lw.update_photo_context(&mut self.photo_ctx)?;
         }
         // `star_finish_step` (`star/private/evolve.f90:2340-2366`) runs when
         // `after_step_loop` remains `keep_going` (`run_star_support.f90:740-744`)
@@ -489,7 +494,12 @@ impl<'a> StageStepper<'a> {
             if photo_interval > 0
                 && model.model_number.is_multiple_of(photo_interval as usize)
             {
-                write_photo_to_case_dir(model, &self.bundle.case_dir, "")?;
+                write_photo_to_case_dir(
+                    model,
+                    &self.bundle.case_dir,
+                    "",
+                    &self.photo_ctx,
+                )?;
                 self.last_default_photo_model = Some(model.model_number);
             }
         }
@@ -502,7 +512,12 @@ impl<'a> StageStepper<'a> {
             if !fname.is_empty()
                 || self.last_default_photo_model != Some(model.model_number)
             {
-                write_photo_to_case_dir(model, &self.bundle.case_dir, fname)?;
+                write_photo_to_case_dir(
+                    model,
+                    &self.bundle.case_dir,
+                    fname,
+                    &self.photo_ctx,
+                )?;
                 if fname.is_empty() {
                     self.last_default_photo_model = Some(model.model_number);
                 }
@@ -605,7 +620,12 @@ impl<'a> StageStepper<'a> {
             if !fname.is_empty()
                 || self.last_default_photo_model != Some(model.model_number)
             {
-                write_photo_to_case_dir(model, &bundle.case_dir, fname)?;
+                write_photo_to_case_dir(
+                    model,
+                    &bundle.case_dir,
+                    fname,
+                    &self.photo_ctx,
+                )?;
             }
         }
 
