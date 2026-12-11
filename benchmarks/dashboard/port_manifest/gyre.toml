@@ -972,12 +972,13 @@ upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
 module = "gyre"
 upstream_lines = 685
 upstream_sha256 = "a648b5a6b3cca0884bb63b599e3dd582ea7cda3d05619c3ae48e854e04baf83c"
-status = "partial"
-spyres_files = ["crates/spyres-gyre/src/band_sysmtx.rs"]
-notes = "P4 port package: BandSysmtx<T> transcribes band_sysmtx_rt and band_sysmtx_ct in upstream order, with LU through the LAPACK 3.12.0 DGBTRF/DGBTRS and ZGBTRF/ZGBTRS transcriptions in spyres-mtx. The MAX and NaN behaviour of scale_rows_ was read from the reference object band_sysmtx_m.o (maxsd with the running maximum as source). The replay oracle benchmarks/fortran_mesa/gyre_band_oracles matches libgyre.a bit for bit for 3 real and 2 complex systems. resd_vec_inhom_ reproduces the compiled loop over SIZE(v_o) at band_sysmtx_m.fypp:609; soln_vec_hom_ returns GyreError::UndefinedUpstream where upstream writes u(0) (band_sysmtx_m.fypp:436-482). dump_ is unported: it is never called in GYRE."
+status = "ported_unchecked"
+spyres_files = ["crates/spyres-gyre/src/band_sysmtx.rs", "crates/spyres-gyre/src/sysmtx_dump.rs"]
+notes = "P4 port package: BandSysmtx<T> transcribes band_sysmtx_rt and band_sysmtx_ct in upstream order, with LU through the LAPACK 3.12.0 DGBTRF/DGBTRS and ZGBTRF/ZGBTRS transcriptions in spyres-mtx. The MAX and NaN behaviour of scale_rows_ was read from the reference object band_sysmtx_m.o (maxsd with the running maximum as source). The replay oracle benchmarks/fortran_mesa/gyre_band_oracles matches libgyre.a bit for bit for 3 real and 2 complex systems. resd_vec_inhom_ reproduces the compiled loop over SIZE(v_o) at band_sysmtx_m.fypp:609; soln_vec_hom_ returns GyreError::UndefinedUpstream where upstream writes u(0) (band_sysmtx_m.fypp:436-482). Batch 4: dump_ (band_sysmtx_m.fypp:618-681) is BandSysmtx::dump in sysmtx_dump.rs, which rebuilds the blocks with get_row_ in upstream loop order; its HDF5 output was compared value for value against libgyre.a dumps of the same real and complex matrices before and after factor_ (no oracle file is committed for it)."
 [files.routine_map]
 "band_sysmtx_${S}$_" = "crates/spyres-gyre/src/band_sysmtx.rs::BandSysmtx::new"
 "det_${S}$_" = "crates/spyres-gyre/src/band_sysmtx.rs::BandSysmtx::det"
+"dump_${S}$_" = "crates/spyres-gyre/src/sysmtx_dump.rs::BandSysmtx::dump"
 "factor_${S}$_" = "crates/spyres-gyre/src/band_sysmtx.rs::BandSysmtx::factor"
 "get_row_${S}$_" = "crates/spyres-gyre/src/band_sysmtx.rs::BandSysmtx::get_row"
 "resd_vec_hom_${S}$_" = "crates/spyres-gyre/src/band_sysmtx.rs::BandSysmtx::resd_vec_hom"
@@ -1004,12 +1005,13 @@ module = "gyre"
 upstream_lines = 744
 upstream_sha256 = "f0e0ce656a712b24e20b96bcaeab4860b8edf4a3e15d5a69668d8a306cf86cab"
 status = "partial"
-spyres_files = ["crates/spyres-gyre/src/sysmtx.rs"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. scale_rows_ and factor_ are full: the MAXVAL and MAX operand and NaN order was read from the reference object block_sysmtx_m.o (scale_rows_rt_/ct_ and their omp bodies: leading NaNs skipped, maxsd with the running maximum as source, MAX(E_l, E_r) = E_l > E_r ? E_l : E_r, empty -HUGE, all-NaN positive quiet NaN). dump_ is unported (debug HDF5 output). Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet. P4 port package: soln_vec_hom_ is complete with the full sing_decompose; USE_SVD is the constant .TRUE. (block_sysmtx_m.fypp:406), so the LU branch is dead code. Batch 3: soln_vec_inhom_ (XGETRF then XGETRS as XLASWP and two XTRSM), resd_vec_hom_ and resd_vec_inhom_; resd_vec_inhom_ reproduces the compiled loop over SIZE(v_o) from row n_e*n+1 for the non-conformable subtraction at :700 (deferred-register entry)."
+spyres_files = ["crates/spyres-gyre/src/sysmtx.rs", "crates/spyres-gyre/src/sysmtx_dump.rs"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Generic BlockSysmtx<T> cyclic structured LU solver using Scalar + LAPACK. scale_rows_ and factor_ are full: the MAXVAL and MAX operand and NaN order was read from the reference object block_sysmtx_m.o (scale_rows_rt_/ct_ and their omp bodies: leading NaNs skipped, maxsd with the running maximum as source, MAX(E_l, E_r) = E_l > E_r ? E_l : E_r, empty -HUGE, all-NaN positive quiet NaN). Batch 4: dump_ (block_sysmtx_m.fypp:711-739) is BlockSysmtx::dump in sysmtx_dump.rs; its HDF5 output was compared value for value against libgyre.a dumps of the same matrices (no oracle file is committed for it). Reviewed line by line against upstream at 26.4.1 in #1301 chunk 5; no replay oracle yet. P4 port package: soln_vec_hom_ is complete with the full sing_decompose; USE_SVD is the constant .TRUE. (block_sysmtx_m.fypp:406), so the LU branch is dead code. Batch 3: soln_vec_inhom_ (XGETRF then XGETRS as XLASWP and two XTRSM), resd_vec_hom_ and resd_vec_inhom_; resd_vec_inhom_ reproduces the compiled loop over SIZE(v_o) from row n_e*n+1 for the non-conformable subtraction at :700 (deferred-register entry)."
 [files.routine_map]
 "backsub_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::backsub"
 "block_sysmtx_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::new"
 "det_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::det+BlockSysmtx::boundary_matrix"
+"dump_${S}$_" = "crates/spyres-gyre/src/sysmtx_dump.rs::BlockSysmtx::dump"
 "factor_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::factor"
 "resd_vec_hom_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::resd_vec_hom"
 "resd_vec_inhom_${S}$_" = "crates/spyres-gyre/src/sysmtx.rs::BlockSysmtx::resd_vec_inhom"

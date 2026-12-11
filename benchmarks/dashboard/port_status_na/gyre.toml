@@ -3169,20 +3169,6 @@ category = "dead_code"
 reason = "Part of the time-domain nonadiabatic (tnad) problem, built only by tidal_resp_m (tidal response) and the gyre frontend; the MESA entry point gyre_mesa_m builds only rad_bvp_t, ad_bvp_t and nad_bvp_t, so no MESA run reaches it."
 
 [[na]]
-upstream_path = "gyre/gyre/src/matrix/band_sysmtx_m.fypp"
-routine = "dump_${S}$_"
-parent = ""
-category = "dead_code"
-reason = "Banded system matrix; selected only by matrix_type = 'BAND', which defaults to 'BLOCK' and no shipped gyre.in sets it."
-
-[[na]]
-upstream_path = "gyre/gyre/src/matrix/block_sysmtx_m.fypp"
-routine = "dump_${S}$_"
-parent = ""
-category = "debug"
-reason = "Writes the system matrix to a file for debugging (dump_sysmtx options); no shipped gyre.in sets it."
-
-[[na]]
 upstream_path = "gyre/gyre/src/mode/resp_m.fypp"
 routine = "resp_t_"
 parent = ""
