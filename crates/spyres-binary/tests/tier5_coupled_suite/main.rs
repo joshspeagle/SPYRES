@@ -1156,7 +1156,9 @@ fn test_edot_isotropic_eccentricity_enhancement_and_mdot_redo_boost() {
         "surf_omega_div_omega_crit_limit must be handled by mdot_redo, not termination"
     );
     let mut redo = MdotRedoState::setup(&mut star);
-    let act = redo.select_action(&mut star, 1.0e2 * SECYER);
+    let act = redo
+        .select_action(&mut star, 1.0e2 * SECYER)
+        .expect("select_mdot_action");
     assert!(matches!(
         act,
         SelectMdotAction::Accept | SelectMdotAction::RedoWithMdot(_)

@@ -254,6 +254,14 @@ pub fn mesa_var_indices(
     )
 }
 
+fn i64_to_i32(v: i64, what: &str) -> Result<i32, StarError> {
+    i32::try_from(v).map_err(|_| {
+        StarError::InvalidInput(format!(
+            "photo field {what} = {v} does not fit a Fortran integer"
+        ))
+    })
+}
+
 fn to_i32(v: usize, what: &str) -> Result<i32, StarError> {
     i32::try_from(v).map_err(|_| {
         StarError::InvalidInput(format!(
@@ -472,14 +480,14 @@ impl MesaStarPhoto {
             why_tlim: to_i32(model.why_tlim, "why_Tlim")?,
             dt_why_count: why_counts(&sh.dt_why_count)?,
             dt_why_retry_count: why_counts(&sh.dt_why_retry_count)?,
-            // SPYRES stores "no hold" and "no retry" as `0` and `None`, not
-            // as MESA's sentinels (`-1`, `0`, `-100`, `-111`).
+            // `timestep_hold` and `model_number_for_last_retry` hold MESA's
+            // default-integer values, sentinels included (`photo_out.f90:122`).
             retry_ints: [
-                to_i32(sh.timestep_hold, "timestep_hold")?,
-                match sh.model_number_for_last_retry {
-                    Some(n) => to_i32(n, "model_number_for_last_retry")?,
-                    None => 0,
-                },
+                i64_to_i32(sh.timestep_hold, "timestep_hold")?,
+                i64_to_i32(
+                    sh.model_number_for_last_retry,
+                    "model_number_for_last_retry",
+                )?,
                 0, // model_number_for_last_retry_old: not tracked
                 i32::try_from(model.init_model_number).map_err(|_| {
                     StarError::InvalidInput(String::from(

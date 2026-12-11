@@ -126,8 +126,8 @@ fn latch_report_flags_after_limit_outcome(
             must_do_profile = true;
             let phase_match = match_prof_model
                 || was_first_model
-                || (o.priority_profile_interval > 0
-                    && mnum.is_multiple_of(o.priority_profile_interval));
+                || usize::try_from(o.priority_profile_interval)
+                    .is_ok_and(|p| p > 0 && mnum.is_multiple_of(p));
             if phase_match {
                 profile_priority = PHASE_PROFILE_PRIORITY;
             }
@@ -193,7 +193,7 @@ impl BinarySystem {
         dt_floor: f64,
         outer_retry: &mut usize,
         first_try: &mut bool,
-        retry_holds: &mut [(Option<usize>, usize); 2],
+        retry_holds: &mut [(i64, i64); 2],
         star_target_mods: [usize; 2],
         target_model: usize,
         pre_step_snap: &BinaryStepSnapshot,
@@ -301,7 +301,8 @@ impl BinarySystem {
         // line search (`min_corr_coeff = 0.01`) and `timestep_hold`.
         let d_idx = (self.donor_i - 1).min(1);
         let update_hold = |s: &mut StarModel, star_target: usize| {
-            s.aux.step_hist.model_number_for_last_retry = Some(star_target);
+            s.aux.step_hist.model_number_for_last_retry =
+                i64::try_from(star_target).unwrap_or(i64::MAX);
             let hold_span = if s.why_tlim_neg_x {
                 s.controls
                     .ts_stop
@@ -310,7 +311,8 @@ impl BinarySystem {
             } else {
                 s.controls.ts_stop.retry_hold
             };
-            s.aux.step_hist.timestep_hold = star_target + hold_span;
+            s.aux.step_hist.timestep_hold =
+                i64::try_from(star_target + hold_span).unwrap_or(i64::MAX);
         };
         update_hold(&mut self.donor, star_target_mods[d_idx]);
         if let BinaryCompanion::Star(ref mut s2) = self.companion {

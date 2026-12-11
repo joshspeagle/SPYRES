@@ -592,46 +592,39 @@ fn test_618_unported_evolve_controls_fail_loudly() {
         matches!(&err, StarError::InvalidInput(msg) if msg.contains(key_name)),
         "expected InvalidInput mentioning {key_name}, got {err:?}"
     );
+}
 
-    // 2. Step-time rejection for nonlocal_nico_decay_heat outward deposit.
+/// `nonlocal_NiCo_decay_heat` moves `eps_nuc(k1)*dm(k1)/dm(k)` to the first
+/// cell `k <= k1` where the summed gamma-ray depth reaches
+/// `dtau_gamma_NiCo_decay_heat`, and sets `need_to_setvars`
+/// (`star/private/evolve.f90:1675-1689`). With `kap_gamma = 0` and a positive
+/// threshold nothing is deposited; with a zero threshold every cell keeps
+/// its own `eps_nuc`.
+#[test]
+fn test_nonlocal_nico_decay_heat_deposits_at_threshold_depth() {
     let controls = StarControls {
         nonlocal_nico_decay_heat: true,
+        nonlocal_nico_kap_gamma: 0.0,
+        dtau_gamma_nico_decay_heat: 1.0,
         ..StarControls::default()
     };
+    let mut model = load_1m_zams_with(controls);
+    let dt = 1.0e4 * SECYER;
+    apply_step_pre_physics(&mut model, dt).expect("pre-physics, no deposit");
+    assert!(model.aux.extra_heat[..model.nz]
+        .iter()
+        .all(|h| h.to_bits() == 0.0_f64.to_bits()));
 
-    let mut model = load_1m_zams_with(controls.clone());
-    model.dt_next = 1.0e4 * SECYER;
-    let start_mod = model.model_number;
-    let err = star_evolve_step(&mut model, true, true, true)
-        .expect_err("nonlocal_nico_decay_heat must error");
-    assert!(
-        matches!(&err, StarError::InvalidInput(msg) if msg.contains("nonlocal_nico_decay_heat")),
-        "expected InvalidInput for nonlocal_nico_decay_heat, got {err:?}"
-    );
-    assert_eq!(model.num_retries, 0);
-    assert_eq!(model.model_number, start_mod);
-
-    let mut split_model = load_1m_zams_with(controls);
-    split_model.dt_next = 1.0e4 * SECYER;
-    let split_start_mod = split_model.model_number;
-    let mut extras = DefaultStarExtras;
-    let p1 =
-        star_evolve_step_part1(&mut split_model, true, true, true, &mut extras)
-            .expect("part1");
-    let err_p2 = star_evolve_step_part2(
-        &mut split_model,
-        p1,
-        true,
-        true,
-        true,
-        &mut extras,
-    )
-    .expect_err("part2 nonlocal_nico_decay_heat must error");
-    assert!(
-        matches!(&err_p2, StarError::InvalidInput(msg) if msg.contains("nonlocal_nico_decay_heat")),
-        "expected InvalidInput in part2, got {err_p2:?}"
-    );
-    assert_eq!(split_model.model_number, split_start_mod);
+    model.controls.dtau_gamma_nico_decay_heat = 0.0;
+    apply_step_pre_physics(&mut model, dt).expect("pre-physics, local");
+    for k in 0..model.nz {
+        let expected = 0.0 + model.eps_nuc[k] * model.dm[k] / model.dm[k];
+        assert_eq!(
+            model.aux.extra_heat[k].to_bits(),
+            expected.to_bits(),
+            "zone {k}"
+        );
+    }
 }
 
 #[test]
@@ -1229,6 +1222,9 @@ fn test_618_finalize_accepted_step_preserves_controller_dt_next_without_reclamp(
     controls.rsp.max_timestep = 1.0e4;
     let mut model = load_zams_model(controls, StarJobControls::default())
         .expect("1 Msun ZAMS");
+    // A loaded star has `dt = 0` (`star/private/init.f90:896`); this
+    // standalone call takes the step `dt = dt_next` the driver would.
+    model.dt = model.dt_next;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     model.save_start_values().expect("save_start_values");
     model.save_old_values();

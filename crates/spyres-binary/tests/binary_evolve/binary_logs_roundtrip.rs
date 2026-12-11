@@ -865,6 +865,14 @@ fn test_binary_logs_writer_mut_retains_post_relax_star_history_rows() {
     ] {
         sys.model_number = step;
         sys.star_mut(1).expect("star 1 mut").model_number = step;
+        // `get_history_info` latch for star `history_interval = 10`
+        // (`star/private/do_one_utils.f90:514-515, 534`); a terminating
+        // step writes regardless (`star/job/run_star_support.f90:785`).
+        sys.star_mut(1)
+            .expect("star 1 mut")
+            .aux
+            .step_hist
+            .need_to_update_history_now = step % 10 == 0;
         lw.record_step_with_extra(
             &mut sys,
             [false, false],
@@ -918,6 +926,14 @@ fn test_binary_logs_writer_rearm_history_names_replaces_once_and_clears() {
     for &(step, term) in &[(10_usize, false), (20, false)] {
         sys.model_number = step;
         sys.star_mut(1).expect("star 1 mut").model_number = step;
+        // `get_history_info` latch for star `history_interval = 10`
+        // (`star/private/do_one_utils.f90:514-515, 534`); a terminating
+        // step writes regardless (`star/job/run_star_support.f90:785`).
+        sys.star_mut(1)
+            .expect("star 1 mut")
+            .aux
+            .step_hist
+            .need_to_update_history_now = step % 10 == 0;
         lw.record_step_with_extra(
             &mut sys,
             [false, false],
@@ -942,6 +958,14 @@ fn test_binary_logs_writer_rearm_history_names_replaces_once_and_clears() {
     for &(step, term) in &[(25_usize, true), (30, false)] {
         sys.model_number = step;
         sys.star_mut(1).expect("star 1 mut").model_number = step;
+        // `get_history_info` latch for star `history_interval = 10`
+        // (`star/private/do_one_utils.f90:514-515, 534`); a terminating
+        // step writes regardless (`star/job/run_star_support.f90:785`).
+        sys.star_mut(1)
+            .expect("star 1 mut")
+            .aux
+            .step_hist
+            .need_to_update_history_now = step % 10 == 0;
         lw.record_step_with_extra(
             &mut sys,
             [false, false],

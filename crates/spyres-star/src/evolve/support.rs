@@ -263,6 +263,9 @@ pub fn apply_extra_heat_controls(
     dt: f64,
     extras: &dyn crate::inlist::runner::StarExtras,
 ) -> Result<(), StarError> {
+    // `if (s% use_other_energy_implicit) return` (`star/private/evolve.f90:1641`)
+    // cannot be reached: `use_other_energy_implicit = .true.` is an
+    // unsupported control that stops the run when the inlist is read (#147).
     let nz = model.nz;
     if model.aux.extra_heat.len() != nz {
         model.aux.extra_heat.resize(nz, 0.0);
@@ -278,6 +281,8 @@ pub fn apply_extra_heat_controls(
             mw.max_q_for_uniform_extra_heat,
         )
     };
+    // `s% extra_heat(k) = s% extra_power_source` (`:1645-1647`, `star_data/public/star_data_step_work.inc:286`) assigns a
+    // real to the `auto_diff_real_star_order1` value, so the partials are 0.
     model.aux.extra_heat.fill(extra_src);
     model.aux.d_extra_heat_dlnd.fill(0.0);
     model.aux.d_extra_heat_dlnt.fill(0.0);
@@ -298,7 +303,7 @@ pub fn apply_extra_heat_controls(
             }
             model.aux.extra_heat[..nz].copy_from_slice(&heat);
         }
-    } else if inject_heat != 0.0 && nz > 0 {
+    } else if inject_heat != 0.0 {
         let mut qp1 = 0.0_f64;
         for k in (0..nz).rev() {
             let q00 = model.q[k];
@@ -314,6 +319,27 @@ pub fn apply_extra_heat_controls(
             }
             qp1 = q00;
         }
+        // `star/private/evolve.f90:1674`.
+        model.aux.need_to_setvars = true;
+    } else if model.controls.nonlocal_nico_decay_heat {
+        // Move `eps_nuc` outward from `k1` to the first cell `k` where the
+        // gamma-ray optical depth reaches `dtau_gamma_NiCo_decay_heat`
+        // (`star/private/evolve.f90:1675-1689`).
+        let kap_gamma = model.controls.nonlocal_nico_kap_gamma;
+        let dtau_limit = model.controls.dtau_gamma_nico_decay_heat;
+        for k1 in 0..nz {
+            let mut tau_gamma_sum = 0.0_f64;
+            for k in (0..=k1).rev() {
+                tau_gamma_sum += kap_gamma * model.dm[k]
+                    / (spyres_const::FOUR_PI * model.rmid[k] * model.rmid[k]);
+                if tau_gamma_sum >= dtau_limit {
+                    model.aux.extra_heat[k] +=
+                        model.eps_nuc[k1] * model.dm[k1] / model.dm[k];
+                    break;
+                }
+            }
+        }
+        model.aux.need_to_setvars = true;
     }
 
     let target_e = model
@@ -323,7 +349,7 @@ pub fn apply_extra_heat_controls(
     let total_mass_msun =
         model.controls.mix_wind.total_mass_for_inject_extra_ergs_sec;
     let e_init = model.aux.step_hist.total_energy_initial;
-    if target_e <= e_init || dt <= 0.0 || total_mass_msun <= 0.0 || nz == 0 {
+    if target_e <= e_init || dt <= 0.0 || total_mass_msun <= 0.0 {
         return Ok(());
     }
 
@@ -376,8 +402,9 @@ pub fn apply_extra_heat_controls(
         extra = left_to_inject / (dt * xmstar * qspan);
     }
     if is_bad(extra) {
-        return Err(StarError::MicrophysicsError(format!(
-            "check_for_extra_heat: non-finite extra heat ({extra}) at model {}",
+        // `mesa_error` (`star/private/evolve.f90:1724-1729`).
+        return Err(StarError::InvalidInput(format!(
+            "check_for_extra_heat: bad extra heat ({extra}) at model {}",
             model.model_number
         )));
     }
@@ -413,7 +440,6 @@ pub fn apply_step_pre_physics_with_extras(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     model.aux.mixing.okay_to_set_mixing_info = true;
-    model.aux.mixing.have_new_cz_bdy_info = false;
     model.aux.phase_sep_mixing_mass = -1.0;
     // `gradT_excess_alpha_old` is copied once per step at `new_generation`
     // and `gradT_excess_alpha` is set in `set_start_of_step_info`, before
@@ -551,9 +577,18 @@ pub fn apply_step_pre_physics_with_extras(
         model.aux.need_to_setvars = false;
     }
 
-    // `check_for_extra_heat` after `other_pressure`
-    // (`star/private/evolve.f90:664-667`).
+    // `check_for_extra_heat` after `other_pressure`, then
+    // `set_vars_if_needed` (`star/private/evolve.f90:664-666`), and
+    // `set_cz_bdy_mass` unless the step has new boundary info (`:669-672`).
     apply_extra_heat_controls(model, dt, extras)?;
+    if model.aux.need_to_setvars {
+        crate::hydro::vars::set_vars(model)?;
+        // `star/private/hydro_vars.f90:653`.
+        model.aux.need_to_setvars = false;
+    }
+    if !model.aux.mixing.have_new_cz_bdy_info {
+        crate::mix::mix_info::set_cz_bdy_mass(model);
+    }
     Ok(())
 }
 
@@ -640,18 +675,11 @@ fn finish_energy_conservation_with_totals(
     model.aux.step_hist.total_turbulent_energy_end = e_turb;
     model.aux.step_hist.total_energy_end = e_end;
 
-    if dt <= 0.0 || nz == 0 {
-        model.aux.step_hist.total_energy_sources_and_sinks = 0.0;
-        model.aux.step_hist.error_in_energy_conservation = 0.0;
-        model.aux.cumulative_energy_error =
-            model.aux.step_hist.cumulative_energy_error_old;
-        return Ok(());
-    }
-
+    // `dot_product(s% dm(1:nz), v(1:nz))` (`star/private/evolve.f90:1172-1268`).
     let dot_dm = |vals: &[f64]| -> f64 {
         let mut s = 0.0_f64;
         for k in 0..nz {
-            s += model.dm[k] * vals.get(k).copied().unwrap_or(0.0);
+            s += model.dm[k] * vals[k];
         }
         s
     };
@@ -663,20 +691,20 @@ fn finish_energy_conservation_with_totals(
     }
     let virial_thm_p_avg = 3.0 * virial;
 
-    // `evolve.f90:1176-1181`
-    let total_eps_grav = if model.controls.u_flag {
-        0.0
-    } else {
+    // `evolve.f90:1176-1181`: zeroed with `u_flag` only when nonzero.
+    let mut total_eps_grav = {
         let mut s = 0.0_f64;
         for k in 0..nz {
             s += model.dm[k] * model.eps_grav_ad[k].val;
         }
         dt * s
     };
+    if model.controls.u_flag && total_eps_grav != 0.0 {
+        total_eps_grav = 0.0;
+    }
 
     // `evolve.f90:1220-1235`
-    let using_op_split_burn =
-        model.controls.op_split_burn || model.aux.step_hist.used_op_split_burn;
+    let using_op_split_burn = model.controls.op_split_burn;
     let total_nuclear_heating = if model.controls.eps_nuc_factor == 0.0
         || model.controls.nonlocal_nico_decay_heat
     {
@@ -684,17 +712,11 @@ fn finish_energy_conservation_with_totals(
     } else if using_op_split_burn {
         let mut sum = 0.0_f64;
         for k in 0..nz {
-            let t_start_k = spyres_math::exp(
-                model.ln_t_start.get(k).copied().unwrap_or(model.ln_t[k]),
-            );
+            // `T_start(k) = T(k) = exp(lnT(k))` from the same `lnT`
+            // (`star/private/hydro_vars.f90:724-726`).
+            let t_start_k = spyres_math::exp(model.ln_t_start[k]);
             if t_start_k >= model.controls.op_split_burn_min_t {
-                let burn_eps = model
-                    .aux
-                    .burn_avg_epsnuc
-                    .get(k)
-                    .copied()
-                    .unwrap_or(model.eps_nuc[k]);
-                sum += dt * model.dm[k] * burn_eps;
+                sum += dt * model.dm[k] * model.aux.burn_avg_epsnuc[k];
             } else {
                 sum += dt * model.dm[k] * model.eps_nuc[k];
             }
@@ -711,12 +733,8 @@ fn finish_energy_conservation_with_totals(
         } else {
             let mut neu_sum = 0.0_f64;
             for k in 0..nz {
-                let neu_start = model
-                    .non_nuc_neu_start
-                    .get(k)
-                    .copied()
-                    .unwrap_or(model.non_nuc_neu[k]);
-                neu_sum += (model.non_nuc_neu[k] + neu_start) * model.dm[k];
+                neu_sum += (model.non_nuc_neu[k] + model.non_nuc_neu_start[k])
+                    * model.dm[k];
             }
             (dt * 0.5 * neu_sum, dt * dot_dm(&model.aux.irradiation_heat))
         };
@@ -767,8 +785,7 @@ fn finish_energy_conservation_with_totals(
     // `evolve.f90:1278-1288`
     let total_radiation = rsp_total_radiation.unwrap_or_else(|| {
         let l_theta = crate::hydro::energy::eval_l_theta(model, 0);
-        let l_start_0 =
-            model.lum_start.first().copied().unwrap_or(model.lum[0]);
+        let l_start_0 = model.lum_start[0];
         let l_surf = l_theta * model.lum[0] + (1.0 - l_theta) * l_start_0;
         dt * (l_surf - model.l_center)
     });
@@ -853,12 +870,11 @@ pub fn eval_lum_by_category_erg_s(
     out
 }
 
-/// Snapshots start-of-step `ye_start`, `eps_nuc_start`, and
-/// `lum_by_category_start` (`set_start_of_step_info` in
-/// `star/private/evolve.f90:1748-1808` and `struct_burn_mix.f90:268-356`).
+/// Snapshots start-of-step `lum_by_category_start` (`set_start_of_step_info`
+/// in `star/private/evolve.f90:1748-1808`). `ye_start` and `eps_nuc_start`
+/// are written only by `save_start_values` inside `do_struct_burn_mix`
+/// (`star/private/struct_burn_mix.f90:163, 309-311`).
 pub fn snapshot_step_start_extras(model: &mut StarModel) {
-    model.ye_start.clone_from(&model.ye);
-    model.eps_nuc_start.clone_from(&model.eps_nuc);
     model.lum_by_category_start = eval_lum_by_category_erg_s(model);
 }
 
@@ -1042,12 +1058,34 @@ pub fn set_start_of_step_info(
         crate::state::core_boundaries::store_report_core_info(model);
         crate::io::report::do_report_entropy(model)?;
     }
-    // `evolve.f90:1784, 1787`.
-    if model.nz > 0 {
-        model.aux.step_hist.starting_t_center = Some(model.t[model.nz - 1]);
-        model.aux.step_hist.prev_ledd =
-            Some(crate::io::report::eval_ledd_erg_s(model));
+    // `s% starting_T_center = s% T(nz)` (`evolve.f90:1784`): with `nz = 0`
+    // MESA reads `T(0)`, outside the array (#1672).
+    if model.nz == 0 {
+        return Err(StarError::InvalidInput(String::from(
+            "set_start_of_step_info: nz = 0 reads T(0) out of bounds \
+             (star/private/evolve.f90:1784; #1672)",
+        )));
     }
+    model.aux.step_hist.starting_t_center = Some(model.t[model.nz - 1]);
+    // `s% prev_Ledd = eval_Ledd(s,ierr)` (`evolve.f90:1787-1788`):
+    // `eval_Ledd` returns its initial `0d0` with `ierr = -1` when
+    // `get_dtau1` is bad (`star_utils.f90:1779-1782, 855-858`), and
+    // `failed('eval_Ledd ierr')` sets `nonzero_ierr`.
+    if model.cgrav[0] > 0.0 {
+        let dtau1 = model.dm[0] * model.opacity[0]
+            / (spyres_const::FOUR_PI * model.rmid[0] * model.rmid[0]);
+        if is_bad(dtau1) {
+            model.aux.step_hist.prev_ledd = Some(0.0);
+            model.aux.step_hist.result_reason =
+                crate::state::aux_hooks::ResultReason::NonzeroIerr;
+            return Err(StarError::MicrophysicsError(format!(
+                "set_start_of_step_info: eval_Ledd ierr (bad dtau1 {dtau1}) \
+                 (star/private/evolve.f90:1787-1788)"
+            )));
+        }
+    }
+    model.aux.step_hist.prev_ledd =
+        Some(crate::io::report::eval_ledd_erg_s(model));
     if !model.controls.rsp_flag {
         // `evolve.f90:1790-1793`.
         crate::mix::mix_info::set_gradt_excess_alpha(model)?;
@@ -1067,19 +1105,20 @@ pub fn remesh_star_before_step(
     dt_prev: f64,
 ) -> Result<(usize, usize, Option<PrimaryStateBuffer>), StarError> {
     let mw = &model.controls.mix_wind;
+    // `restore_mesh_on_retry .and. model_number_for_last_retry >
+    // model_number - num_steps_to_hold_mesh_after_retry`
+    // (`star/private/evolve.f90:1971-1972`): with no retry yet the value is
+    // `0`, so the first `num_steps_to_hold_mesh_after_retry` models hold
+    // the mesh too.
     let hold_after_retry = mw.restore_mesh_on_retry
-        && mw.num_steps_to_hold_mesh_after_retry > 0
-        && model.aux.step_hist.model_number_for_last_retry.is_some_and(
-            |m_ret| {
-                (m_ret as isize) + mw.num_steps_to_hold_mesh_after_retry
-                    > (model.model_number as isize)
-            },
-        );
-    let min_remesh_dt = mw.remesh_dt_limit;
-    // `remesh` returns when `s% dt < s% remesh_dt_limit`
-    // (`star/private/adjust_mesh.f90:99`); `remesh_split_merge` has no such
-    // check, but this gate also skips it (issue #778).
-    let dt_remesh_ok = dt_prev <= 0.0 || dt_prev >= min_remesh_dt;
+        && model.aux.step_hist.model_number_for_last_retry
+            > model.model_number as i64
+                - mw.num_steps_to_hold_mesh_after_retry as i64;
+    // `remesh` itself returns when `s% dt < s% remesh_dt_limit`, after
+    // zeroing its conservation diagnostics (`star/private/adjust_mesh.f90:
+    // 78-102`, in `do_adjust_mesh_with`); `remesh_split_merge` has no such
+    // check (#778), so `do_mesh` applies none.
+    let _ = dt_prev;
     let allow_first =
         model.controls.rsp_flag || !model.doing_first_model_of_run;
     let use_split_merge_amr = mw.use_split_merge_amr;
@@ -1097,7 +1136,16 @@ pub fn remesh_star_before_step(
     // `gradT_excess_alpha_old` (`evolve_support.f90:104`). The try's
     // `set_start_of_step_info` (`evolve.f90:409`) sets `edv`,
     // `starting_T_center` and `prev_Ledd` again before they are read.
-    set_start_of_step_info(model, StartOfStepCall::BeforeDoMesh)?;
+    // A failure there is `failed('set_start_of_step_info ierr')` of
+    // `prepare_for_new_step` (`evolve.f90:1885`).
+    if let Err(e) = set_start_of_step_info(model, StartOfStepCall::BeforeDoMesh)
+    {
+        return Err(prepare_for_new_step_failed(
+            model,
+            "set_start_of_step_info ierr",
+            e,
+        ));
+    }
     // `do_mesh` returns without remeshing while the mesh is held after a
     // retry, and otherwise sets `need_to_setvars = .true.` before remeshing
     // (`evolve.f90:1971-1973`).
@@ -1105,14 +1153,17 @@ pub fn remesh_star_before_step(
         return Ok((0, 0, None));
     }
     model.aux.need_to_setvars = true;
-    if (!model.controls.rsp_flag || use_split_merge_amr) && dt_remesh_ok {
+    if !model.controls.rsp_flag || use_split_merge_amr {
         let snap = PrimaryStateBuffer::from_model(model);
         let mesh_cfg = MeshFunctionConfig::from_controls(&model.controls);
         // `do_mesh` remeshes (`evolve.f90:1975-1983`); the variables are set
         // afterwards by `set_vars_if_needed` (`evolve.f90:1891`,
         // `set_vars_for_new_step`), and the old and start values are stored
         // later in the step.
-        let (ns, nm) = do_adjust_mesh_for_step(model, &mesh_cfg)?;
+        let (ns, nm) = match do_adjust_mesh_for_step(model, &mesh_cfg) {
+            Ok(counts) => counts,
+            Err(e) => return Err(do_mesh_failure(model, e)),
+        };
         // With `restore_mesh_on_retry`, every retry of the step restores the
         // model stored before `do_mesh` (`prev_mesh_*`,
         // `star/private/evolve.f90:1859-1869, 2191-2208`), also when the
@@ -1124,6 +1175,65 @@ pub fn remesh_star_before_step(
         Ok((ns, nm, pre_snap))
     } else {
         Ok((0, 0, None))
+    }
+}
+
+/// `failed(str)` of `prepare_for_new_step` (`star/private/evolve.f90:
+/// 1946-1956`): the step ends with `terminate`, `result_reason =
+/// nonzero_ierr` and no termination code, not with a retry. Errors that
+/// stop the run upstream are returned unchanged.
+pub(crate) fn prepare_for_new_step_failed(
+    model: &mut StarModel,
+    what: &str,
+    err: StarError,
+) -> StarError {
+    if !err.is_retriable() {
+        return err;
+    }
+    model.aux.step_hist.result_reason =
+        crate::state::aux_hooks::ResultReason::NonzeroIerr;
+    // `if (s% report_ierr) write(*, *) 'prepare_for_new_step: ' // trim(str)`
+    // (`:1954`).
+    if model.controls.output.report_ierr {
+        eprintln!("prepare_for_new_step: {what}: {err}");
+    }
+    StarError::Terminated {
+        model_number: model.model_number,
+        reason: String::new(),
+    }
+}
+
+/// The `do_mesh` result of a failed remesh (`star/private/evolve.f90:
+/// 1975-1983`), with `result_reason = adjust_mesh_failed`.
+///
+/// `remesh` returns `retry` only when `clean_up_fractions` fails
+/// (`star/private/adjust_mesh.f90:109-116`); every other failure of
+/// `remesh` (`:181-418`) or `remesh_split_merge`
+/// (`adjust_mesh_split_merge.f90:56-75`) sets `t_adjust_mesh_failed` and
+/// returns `terminate`, which `prepare_for_new_step` passes up
+/// (`evolve.f90:1886-1887`). So a retriable error other than the
+/// `clean_up_fractions` one becomes a termination with that code. Errors
+/// that stop the run upstream (`mesa_error`, `stop_for_bad_nums`, explicit
+/// undefined-behaviour errors) are returned unchanged.
+pub(crate) fn do_mesh_failure(
+    model: &mut StarModel,
+    err: StarError,
+) -> StarError {
+    model.aux.step_hist.result_reason =
+        crate::state::aux_hooks::ResultReason::AdjustMeshFailed;
+    match err {
+        StarError::MicrophysicsError(ref msg)
+            if msg.starts_with(
+                crate::mesh::remap::CLEAN_UP_FRACTIONS_REMESH_FAILED,
+            ) =>
+        {
+            err
+        }
+        e if e.is_retriable() => StarError::Terminated {
+            model_number: model.model_number,
+            reason: format!("adjust_mesh_failed: {e}"),
+        },
+        e => e,
     }
 }
 

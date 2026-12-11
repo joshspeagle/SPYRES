@@ -114,6 +114,12 @@ pub(crate) fn clean_up_fractions_slice(
 /// Maps `clean_up_fractions_slice` failures during remeshing to retriable
 /// `StarError::MicrophysicsError` (`remesh = retry` in
 /// `star/private/adjust_mesh.f90:109-116`).
+/// Message prefix of the `clean_up_fractions` failure in `remesh`, the one
+/// `remesh` failure that returns `retry` rather than `terminate`
+/// (`star/private/adjust_mesh.f90:109-116`).
+pub(crate) const CLEAN_UP_FRACTIONS_REMESH_FAILED: &str =
+    "clean_up_fractions failed during adjust mesh";
+
 pub(crate) fn clean_up_fractions_remesh(
     xa: &mut [f64],
     nz: usize,
@@ -121,7 +127,7 @@ pub(crate) fn clean_up_fractions_remesh(
 ) -> Result<(), StarError> {
     clean_up_fractions_slice(xa, nz, species, 10.0, 1.0e-2).map_err(|e| {
         StarError::MicrophysicsError(format!(
-            "clean_up_fractions failed during adjust mesh: {e}"
+            "{CLEAN_UP_FRACTIONS_REMESH_FAILED}: {e}"
         ))
     })
 }

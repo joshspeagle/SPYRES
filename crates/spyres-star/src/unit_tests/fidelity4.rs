@@ -182,23 +182,21 @@ fn test_mod_load_resets_num_retries_by_default_and_initializes_dt_limit_ratio_ol
     // 4. First step after `.mod` load (`dt_limit_ratio_old == 0.0`) uses
     //    the 1st-order rule `1 / dt_limit_ratio` rather than H211b with a
     //    fabricated `1.0` prior ratio (`timestep.f90:261-278`).
+    //    A loaded star has `dt_old = 0` until the first `new_generation`
+    //    sets `dt_old = dt` (`star/private/evolve_support.f90:83`), so the
+    //    comparison uses a test step `dt = dt_old` to isolate the prior ratio.
     let ratio = 1.25;
+    let dt_step = 1.0e3 * spyres_const::SECYER;
     let (fac_zero, _, _) = eval_h211_factor(
         ratio,
         loaded_default.dt_limit_ratio_old,
-        loaded_default.dt,
-        loaded_default.dt_old,
+        dt_step,
+        dt_step,
         1.2,
         0.5,
     );
-    let (fac_one, _, _) = eval_h211_factor(
-        ratio,
-        1.0,
-        loaded_default.dt,
-        loaded_default.dt_old,
-        1.2,
-        0.5,
-    );
+    let (fac_one, _, _) =
+        eval_h211_factor(ratio, 1.0, dt_step, dt_step, 1.2, 0.5);
     assert!(
         (fac_zero - 1.0 / ratio).abs() <= 1.0e-15,
         "first step with dt_limit_ratio_old=0.0 must use 1/ratio = {}, got {}",

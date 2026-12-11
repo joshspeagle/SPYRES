@@ -61,6 +61,10 @@ def test_convective_premix_predictive_mix_and_diffusion_hooks() -> None:
     diffusion preserve species mass conservation.
     """
     model = star.StarModel.from_zams(initial_mass=4.0, initial_z=0.02)
+    # A ZAMS model has no saved `mlt_vc`, so `finish_load_model` lets MLT set
+    # it before the first `set_vars` (`star/private/read_model.f90:157-159`).
+    model.okay_to_set_mlt_vc = True
+    model.eval_hydro_vars()
     n_cpm = model.do_conv_premix(max_iters=3, avoid_fuel_increase=False)
     assert n_cpm >= 0
     n_pred = model.add_predictive_mixing(
@@ -292,7 +296,7 @@ def test_unrelaxed_non_solar_zams_z_and_y_fail_loudly(
         "&controls\n  initial_mass = 1.0\n  initial_z = 0.001\n/\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match=r"initial_z = 0\.02"):
+    with pytest.raises(ValueError, match=r"zams file initial_z 0\.02"):
         e2e.run_test_suite_case(z_dir, max_steps_per_stage=1)
 
     y_dir = tmp_path / "bad_y"
@@ -305,7 +309,7 @@ def test_unrelaxed_non_solar_zams_z_and_y_fail_loudly(
         "  initial_y = 0.24\n/\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match=r"initial_y = 0\.28"):
+    with pytest.raises(ValueError, match=r"zams file initial_y 0\.28"):
         e2e.run_test_suite_case(y_dir, max_steps_per_stage=1)
 
 

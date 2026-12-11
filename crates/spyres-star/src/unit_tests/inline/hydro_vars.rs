@@ -913,7 +913,7 @@ fn test_set_vars_if_needed_set_final_vars_unpack_xh_and_set_grads_parity() {
     assert!(m.aux.smoothed_brunt_b[k].is_finite());
 
     m.aux.need_to_setvars = false;
-    super::set_final_vars(&mut m).expect("set_final_vars skip");
+    super::set_final_vars(&mut m, 1.0).expect("set_final_vars skip");
     super::update_vars(&mut m).expect("update_vars");
     super::set_some_vars(
         &mut m, true, true, true, true, true, true, true, true,

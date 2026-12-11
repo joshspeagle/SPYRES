@@ -148,7 +148,7 @@ impl Drop for NetSearchDirGuard {
     }
 }
 
-fn active_net_search_dir() -> Option<PathBuf> {
+pub(crate) fn active_net_search_dir() -> Option<PathBuf> {
     ACTIVE_NET_SEARCH_DIR.with(|stack| stack.borrow().last().cloned())
 }
 

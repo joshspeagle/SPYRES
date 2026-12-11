@@ -33,6 +33,10 @@ fn test_all_seven_pulsation_exporters_and_double_point_atmosphere_options() {
         StarJobControls::default(),
     )
     .expect("zams");
+    // A freshly built star has `dt = 0` (`star/private/init.f90:896`); the
+    // schema-120 export evaluates `eps_grav`, which needs a step, so the
+    // fixture stands for a star after its first step.
+    model.dt = model.dt_next;
     set_hydro_vars(&mut model, false, false).expect("hydro_vars");
     crate::io::report::set_phot_info(&mut model);
 

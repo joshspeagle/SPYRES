@@ -753,7 +753,7 @@ fn test_xa_removed_multi_cell_and_set_accretion_composition_checks() {
 }
 
 #[test]
-fn test_star_skips_hard_limits_requires_positive_timestep_hold() {
+fn test_star_skips_hard_limits_when_timestep_hold_reaches_model_number() {
     let mut star = load_zams_model(
         StarControls {
             initial_mass: 1.0,
@@ -764,9 +764,16 @@ fn test_star_skips_hard_limits_requires_positive_timestep_hold() {
     )
     .expect("ZAMS");
     star.controls.ts_stop.never_skip_hard_limits = false;
+    // `skip_hard_limit = (s% timestep_hold >= s% model_number)`
+    // (`star/private/timestep.f90:110-112`): the first-model value `-111`
+    // and the after-relax value `-100` never skip; `0 >= 0` does.
     star.model_number = 0;
-    star.aux.step_hist.timestep_hold = 0;
+    star.aux.step_hist.timestep_hold = -111;
     assert!(!star_skips_hard_limits(&star));
+    star.aux.step_hist.timestep_hold = -100;
+    assert!(!star_skips_hard_limits(&star));
+    star.aux.step_hist.timestep_hold = 0;
+    assert!(star_skips_hard_limits(&star));
 
     star.model_number = 1;
     star.aux.step_hist.timestep_hold = 1;

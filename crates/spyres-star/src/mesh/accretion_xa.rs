@@ -341,6 +341,11 @@ fn get_xa(
     }
 
     let ztotal = 1.0 - (h1 + h2 + he3 + he4);
+    // Upstream ignores `adjust_z_fractions`' `ierr`
+    // (`star/private/adjust_xyz.f90:1146-1149`), which it never sets
+    // nonzero (`:1169`). The only error here is a `chem_id` missing from
+    // the nuclide catalog, where upstream's `chem_isos` lookup would read
+    // out of bounds (#169), so it is still returned.
     adjust_z_fractions(
         chem_id,
         catalog,
@@ -350,12 +355,11 @@ fn get_xa(
         &mut xa,
     )?;
 
+    // `xa(:) = xa(:)/sum(xa)` with no check on the sum
+    // (`star/private/adjust_xyz.f90:1149`): a zero, negative or NaN sum
+    // leaves NaN, Inf or negative abundances for the `is_bad(xa(i))` and
+    // `xa(i) < 0` check of `get_xa_for_standard_metals` (`:1086-1091`).
     let sum_xa: f64 = xa.iter().sum();
-    if sum_xa <= 0.0 || !sum_xa.is_finite() {
-        return Err(StarError::InvalidInput(format!(
-            "get_xa: invalid total abundance sum {sum_xa}"
-        )));
-    }
     for x in &mut xa {
         *x /= sum_xa;
     }
@@ -418,11 +422,12 @@ fn adjust_z_fractions(
             frac_sum +=
                 1.0e-2 * lodders03_element_atom_percent(names[i]) * weights[i];
         }
-        if frac_sum > 0.0 && z_num[j] <= NUM_CHEM_ELEMENTS {
-            let iso_frac = frac / frac_sum;
-            let elem_zfrac = zfrac[z_num[j] - 1];
-            new_xa[j] = ztotal * elem_zfrac * iso_frac;
-        }
+        // `iso_frac = frac/frac_sum` with no guard: the sum includes
+        // isotope `j` itself, so `frac_sum >= frac /= 0`
+        // (`star/private/adjust_xyz.f90:1196-1198`).
+        let iso_frac = frac / frac_sum;
+        let elem_zfrac = zfrac[z_num[j] - 1];
+        new_xa[j] = ztotal * elem_zfrac * iso_frac;
     }
 
     if let Some(js) = jskip {

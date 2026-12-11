@@ -170,6 +170,20 @@ class StarModelArrays:
         return self._rust_model.dt_next
 
     @property
+    def okay_to_set_mlt_vc(self) -> bool:
+        """Whether the MLT evaluation may set `mlt_vc`.
+
+        A new star starts with `False` (`star/private/init.f90:541`);
+        `finish_load_model` sets it for a model without saved `mlt_vc`
+        (`star/private/read_model.f90:157-159`).
+        """
+        return self._rust_model.okay_to_set_mlt_vc
+
+    @okay_to_set_mlt_vc.setter
+    def okay_to_set_mlt_vc(self, value: bool) -> None:
+        self._rust_model.okay_to_set_mlt_vc = bool(value)
+
+    @property
     def dt_old(self) -> float:
         """Previous step timestep in seconds (`s`)."""
         return self._rust_model.dt_old

@@ -158,28 +158,73 @@ fn test_check_dx_reads_only_first_num_mix_boundaries_entries() {
 #[test]
 fn test_check_change_non_finite_delta_is_fatal_not_retry() {
     let mut slot = 0.0;
-    let r = check_change(f64::NAN, 1.0, 2.0, 1.0, "x", false, &mut slot);
+    let mut rel = 0.0;
+    let r =
+        check_change(f64::NAN, 1.0, 2.0, 1.0, "x", false, &mut slot, &mut rel);
     assert!(matches!(r, Err(CheckFailure::Fatal(_))));
 }
 
 #[test]
 fn test_check_change_overflowed_ratio_is_fatal() {
     let mut slot = 0.0;
-    let r = check_change(1.0e300, 1.0e-300, 0.0, 1.0, "x", false, &mut slot);
+    let mut rel = 0.0;
+    let r = check_change(
+        1.0e300, 1.0e-300, 0.0, 1.0, "x", false, &mut slot, &mut rel,
+    );
     assert!(matches!(r, Err(CheckFailure::Fatal(_))));
 }
 
 #[test]
 fn test_check_change_hard_limit_retries_and_soft_ratio_is_zeroed_below_one() {
     let mut slot = 7.0;
-    let r = check_change(3.0, 1.0, 2.0, 1.0, "x", false, &mut slot);
+    let mut rel = 0.0;
+    let r = check_change(3.0, 1.0, 2.0, 1.0, "x", false, &mut slot, &mut rel);
     assert!(matches!(r, Err(CheckFailure::Retry(_))));
-    let r = check_change(0.5, 1.0, 2.0, 1.0, "x", false, &mut slot);
+    let r = check_change(0.5, 1.0, 2.0, 1.0, "x", false, &mut slot, &mut rel);
     assert!(r.is_ok());
     assert_eq!(slot, 0.0);
-    let r = check_change(1.5, 1.0, 2.0, 1.0, "x", false, &mut slot);
+    let r = check_change(1.5, 1.0, 2.0, 1.0, "x", false, &mut slot, &mut rel);
     assert!(r.is_ok());
     assert_eq!(slot, 1.5);
+    // `relative_excess = (abs_change - lim)/lim` (`timestep.f90:759`).
+    assert_eq!(rel, 0.5);
+}
+
+#[test]
+fn test_check_change_nonpositive_limit_leaves_ratio_and_relative_excess_unset()
+{
+    // `if (lim <= 0) return` before either is written (`timestep.f90:758`).
+    let mut slot = 7.0;
+    let mut rel = -3.0;
+    let r = check_change(1.5, 0.0, 0.0, 1.0, "x", false, &mut slot, &mut rel);
+    assert!(r.is_ok());
+    assert_eq!((slot, rel), (7.0, -3.0));
+}
+
+#[test]
+fn test_check_integer_limit_leaves_ratio_untouched_for_nonpositive_value_or_limit(
+) {
+    // `if (value <= 0 .or. limit <= 0) return` (`timestep.f90:404`).
+    let mut r = 7.0;
+    assert!(check_integer_limit(false, 1, 5, -1, 0, "x", false, &mut r).is_ok());
+    assert!(check_integer_limit(false, 1, 0, -1, 9, "x", false, &mut r).is_ok());
+    assert!(
+        check_integer_limit(false, 1, 5, -1, -1, "x", false, &mut r).is_ok()
+    );
+    assert_eq!(r, 7.0);
+    // `10/5 - 0.05 = 1.95` (`timestep.f90:405`), zeroed when `<= 1`.
+    assert!(
+        check_integer_limit(false, 1, 5, -1, 10, "x", false, &mut r).is_ok()
+    );
+    assert_eq!(r, 10.0_f64 / 5.0 - 0.05);
+    assert!(check_integer_limit(false, 1, 5, -1, 5, "x", false, &mut r).is_ok());
+    assert_eq!(r, 0.0);
+    // Above a positive hard limit: retry, ratio untouched (`:392-401`).
+    r = 7.0;
+    let e = check_integer_limit(false, 1, 5, 8, 9, "x", false, &mut r);
+    assert_eq!(e, Err(String::from("x hard limit")));
+    assert_eq!(r, 7.0);
+    assert!(check_integer_limit(false, 1, 5, 8, 9, "x", true, &mut r).is_ok());
 }
 
 #[test]
@@ -655,6 +700,10 @@ fn test_rsp2_terminate_dt_and_max_age_skip_cycle_period_cap() {
         .expect("set_hydro_vars");
     crate::io::report::set_phot_info(&mut model);
     model.save_start_values().expect("save_start_values");
+    // Upstream's `save_start_values` also sets `ye_start` and
+    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`), which
+    // `check_dlog_eps_nuc_change` reads unguarded (`timestep.f90:1453`).
+    crate::evolve::support::snapshot_step_start_extras(&mut model);
     model.save_old_values();
     model.doing_first_model_of_run = false;
     model.dt = 1.0e8;
@@ -951,7 +1000,7 @@ fn test_mesa_maxval_minval_h211_and_slice_prefix_guards() {
     use crate::evolve::timestep::{eval_h211_factor, maxval_mesa, minval_mesa};
     use crate::evolve::timestep_checks::{
         check_delta_mstar, check_dl_div_l, check_dlg_t_max_at_high_t_change,
-        check_dlg_t_max_change, CheckFailure, LimitCtx,
+        check_dlg_t_max_change, LimitCtx,
     };
     use crate::evolve::timestep_limits::timestep_controller_with_extras;
     use crate::inlist::runner::DefaultStarExtras;
@@ -1024,15 +1073,18 @@ fn test_mesa_maxval_minval_h211_and_slice_prefix_guards() {
         .expect("dlg_t_max_hi");
     assert_eq!(hi_t_slot, 0.0);
 
-    // `check_delta_mstar` evaluates `log10(mstar / mstar_old)` unconditionally (`timestep.f90:1922`).
+    // `check_delta_mstar` evaluates `log10(mstar / mstar_old)` unconditionally
+    // (`timestep.f90:1922`) and has no finiteness stop: with the default
+    // `delta_lg_star_mass_hard_limit = -1` and `delta_lg_star_mass_limit =
+    // 5d-3`, an infinite change gives `dt_limit_ratio = +inf` (`:1936`).
     model.mstar = M_SUN;
     model.mstar_old = 0.0;
+    model.controls.ts_stop.delta_lg_star_mass_hard_limit = -1.0;
+    model.controls.ts_stop.delta_lg_star_mass_limit = 5.0e-3;
     let ctx_bad_m = LimitCtx::new(&model, false).expect("LimitCtx bad_m");
     let mut m_slot = 0.0;
-    assert!(matches!(
-        check_delta_mstar(&ctx_bad_m, &mut m_slot),
-        Err(CheckFailure::Fatal(_))
-    ));
+    check_delta_mstar(&ctx_bad_m, &mut m_slot).expect("check_delta_mstar");
+    assert_eq!(m_slot, f64::INFINITY);
 
     // `timestep_controller` honors `stop_for_bad_nums` when `dt_next` is non-finite.
     let mut m_dt = crate::load_zams_model(
@@ -1126,4 +1178,166 @@ fn test_check_dx_rejects_missing_xa_old_snapshot() {
     )
     .expect_err("missing xa_old");
     assert!(matches!(err, CheckFailure::Fatal(_)));
+}
+
+/// Records of `write(*,1)`, `write(*,2)` and `write(*,3)` with MESA's
+/// `formats` include, measured with the SDK gfortran (`-fno-sign-zero`):
+/// `write(*,1) 'lgTeff', 3.7d0`, `write(*,2) 'ye', 12, 0.5d0`,
+/// `write(*,3) 'timestep_hold > model_number, so no timestep increase',
+/// 105, 100`, `write(*,1) 'ne20    ' // ' X', 1d-3` and
+/// `write(*,2) 'min_dr_div_cs', 17, 1.25d-3`.
+#[test]
+fn test_mesa_format_records_match_measured_gfortran_formats_1_2_3() {
+    assert_eq!(
+        mesa_format_records("lgTeff", &[], &[3.7]),
+        vec![format!("{:>55}    3.7000000000000002D+00", "lgTeff")]
+    );
+    assert_eq!(
+        mesa_format_records("ye", &[12], &[0.5]),
+        vec![format!(
+            "{:>55}          12    5.0000000000000000D-01",
+            "ye"
+        )]
+    );
+    assert_eq!(
+        timestep_hold_records(105, 100),
+        vec![String::from(
+            "  timestep_hold > model_number, so no timestep increase         \
+             105         100"
+        )]
+    );
+    assert_eq!(
+        mesa_format_records("ne20     X", &[], &[1.0e-3]),
+        vec![format!("{:>55}    1.0000000000000000D-03", "ne20     X")]
+    );
+    assert_eq!(
+        mesa_format_records("min_dr_div_cs", &[17], &[1.25e-3]),
+        vec![format!(
+            "{:>55}          17    1.2500000000000000D-03",
+            "min_dr_div_cs"
+        )]
+    );
+}
+
+/// `write(*,2) 'hard limit delta xa', 3, dX_hard_limit` with a
+/// 100-element array (`timestep.f90:591`): gfortran writes 99 reals on the
+/// first record and, by format reversion, the 100th on a second one.
+#[test]
+fn test_mesa_format_records_reverts_to_the_real_group_after_99_items() {
+    let recs = mesa_format_records("hard limit delta xa", &[3], &[0.1; 100]);
+    assert_eq!(recs.len(), 2);
+    let item = "    1.0000000000000001D-01";
+    assert_eq!(
+        recs[0],
+        format!(
+            "{:>55}           3{}",
+            "hard limit delta xa",
+            item.repeat(99)
+        )
+    );
+    assert_eq!(recs[1], item);
+}
+
+/// `write(*, '(a30, i5, 99(/,a30,e20.10))')` at `timestep.f90:613-616`,
+/// measured with the SDK gfortran for `name = 'ne20'`, `k = 1234`,
+/// `delta_X_div_X = 0.75` and a 100-element hard-limit array of
+/// `0.3d0*1.5d0`: 53 records, the later ones holding the eight raw bytes
+/// of the REAL written under `a30`.
+#[test]
+fn test_dx_div_x_hard_limit_records_match_measured_gfortran_bytes() {
+    let h = 0.3 * 1.5;
+    let recs = dx_div_x_hard_limit_records("ne20", 1234, 0.75, h);
+    assert_eq!(recs.len(), 53);
+    assert_eq!(
+        recs[0],
+        format!("{:>30} 1234", "delta_X_div_X ne20").into_bytes()
+    );
+    assert_eq!(
+        recs[1],
+        format!("{:>30}    0.7500000000E+00", "delta_X_div_X").into_bytes()
+    );
+    assert_eq!(
+        recs[2],
+        format!("{:>30}    0.4500000000E+00", "dX_div_X_hard_limit")
+            .into_bytes()
+    );
+    let mut raw = vec![b' '; 22];
+    raw.extend_from_slice(&h.to_le_bytes());
+    let mut pair = raw.clone();
+    pair.extend_from_slice(b"    0.4500000000E+00");
+    for r in &recs[3..52] {
+        assert_eq!(r, &pair);
+    }
+    assert_eq!(recs[52], raw);
+}
+
+/// `write(*, '(a30, f20.10, 99e20.10)') 'delta_mdot_hard_limit', 2.5d0, 1d0`
+/// as the SDK gfortran writes it (`timestep.f90:1902-1903`).
+#[test]
+fn test_a30_f20_e20_matches_measured_gfortran_record() {
+    assert_eq!(
+        a30_f20_e20("delta_mdot_hard_limit", 2.5, 1.0),
+        "         delta_mdot_hard_limit        2.5000000000    0.1000000000E+01"
+    );
+}
+
+/// Two-zone model whose outer zone changes `L` by a factor of two and
+/// `lgP` by `1/ln10`, past the hard limits of `check_dL_div_L` and
+/// `check_dlgP_change`.
+fn hard_limit_report_model(report: bool) -> StarModel {
+    let mut model = mix_bdy_dx_model();
+    let nz = model.nz;
+    model.lum = vec![L_SUN; nz];
+    model.lum_start = vec![L_SUN; nz];
+    model.lum[0] = 2.0 * L_SUN;
+    model.ln_peos = vec![40.0; nz];
+    model.ln_peos_start = vec![40.0; nz];
+    model.ln_peos[0] = 41.0;
+    let ts = &mut model.controls.ts_stop;
+    ts.dl_div_l_limit_min_l = 0.5;
+    ts.dl_div_l_limit = 0.0;
+    ts.dl_div_l_hard_limit = 0.1;
+    ts.delta_lgp_limit_min_lgp = -100.0;
+    ts.delta_lgp_limit = 0.0;
+    ts.delta_lgp_hard_limit = 0.01;
+    model.controls.output.report_dt_hard_limit_retries = report;
+    model
+}
+
+/// `write(*,2) 'L', L` (`timestep.f90:712`) and `write(*,3) 'lgP', i,
+/// s% lnPeos(i)/ln10` (`timestep.f90:804`) pass a REAL to an `i12`, where
+/// gfortran stops with a runtime format error: with the report on, the
+/// hard-limit retry becomes an explicit error naming the line; with it off,
+/// the retry is unchanged.
+#[test]
+fn test_report_writes_with_a_real_under_i12_are_explicit_errors() {
+    let off = hard_limit_report_model(false);
+    let ctx = LimitCtx::new(&off, false).expect("LimitCtx::new");
+    let mut slot = 0.0;
+    assert!(matches!(
+        check_dl_div_l(&ctx, &mut slot),
+        Err(CheckFailure::Retry(ref m)) if m == "dL_div_L hard limit"
+    ));
+    assert!(matches!(
+        check_dlg_p_change(&ctx, &mut slot),
+        Err(CheckFailure::Retry(ref m)) if m == "delta_lgP hard limit"
+    ));
+
+    let on = hard_limit_report_model(true);
+    let ctx = LimitCtx::new(&on, false).expect("LimitCtx::new");
+    for (result, line) in [
+        (check_dl_div_l(&ctx, &mut slot), "timestep.f90:712"),
+        (check_dlg_p_change(&ctx, &mut slot), "timestep.f90:804"),
+    ] {
+        match result {
+            Err(CheckFailure::Fatal(StarError::InvalidInput(msg))) => {
+                assert!(msg.contains(line), "{msg}");
+                assert!(msg.contains("runtime format error"), "{msg}");
+            }
+            other => panic!("expected a fatal format error, got {other:?}"),
+        }
+    }
+    // `skip_hard_limit` takes no retry, so nothing is written.
+    let ctx_skip = LimitCtx::new(&on, true).expect("LimitCtx::new");
+    assert!(check_dl_div_l(&ctx_skip, &mut slot).is_ok());
 }

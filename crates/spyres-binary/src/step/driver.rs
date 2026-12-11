@@ -166,7 +166,8 @@ impl BinarySystem {
             star_target_mods[1 - d_idx_init] = s2.model_number + 1;
         }
         let pre_step_snap = self.capture_snapshot();
-        let mut retry_holds = [(None, 0_usize); 2];
+        // `i64::MIN` is the identity of the `max` merge below.
+        let mut retry_holds = [(i64::MIN, i64::MIN); 2];
         let s2_min = match &self.companion {
             BinaryCompanion::PointMass { .. } => 0.0,
             BinaryCompanion::Star(s2) => s2.controls.min_timestep_limit,

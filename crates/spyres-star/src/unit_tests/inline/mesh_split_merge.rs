@@ -33,12 +33,18 @@ fn test_split_merge_small_mesh_and_rsp2_cell_energies() {
             .expect("load ZAMS");
     model.controls.okay_to_remesh = true;
     model.resize_zones(1);
+    // A one-cell merge reads cell 0 (`adjust_mesh_split_merge.f90:528-541`).
+    let err_merge = do_merge(&mut model, 1, &mut vec![false; 1])
+        .expect_err("do_merge nz < 2 must return explicit #169/#1416 error");
+    assert!(err_merge.to_string().contains("#1416"), "{err_merge}");
+
+    model.resize_zones(0);
     let err = remesh_split_merge(&mut model)
-        .expect_err("nz < 2 must return explicit #169/#1416 error");
+        .expect_err("nz == 0 must return explicit #169/#1416 error");
     assert!(err.to_string().contains("#1416"), "{err}");
 
     let err_prev = preview_split_merge_amr(&model)
-        .expect_err("preview nz < 2 must return explicit #169/#1416 error");
+        .expect_err("preview nz == 0 must return explicit #169/#1416 error");
     assert!(err_prev.to_string().contains("#1416"), "{err_prev}");
 
     model.resize_zones(2);
@@ -120,4 +126,89 @@ fn test_split_merge_nan_operand_order_and_negative_zero_ke_parity() {
     let mut has_undergone = vec![false; nz0];
     do_merge(&mut m_merge, 1, &mut has_undergone).expect("do_merge neg u");
     assert_eq!(m_merge.u[0].to_bits(), expected_u0.to_bits());
+}
+
+#[test]
+fn test_flipped_hybrid_zoning_reads_snan_target_dr_core_outside_core() {
+    // `target_dr_core` is the `-finit-real=snan` value on the flipped branch
+    // (`star/private/adjust_mesh_split_merge.f90:253, 362`;
+    // `adjust_mesh_split_merge.o` `remesh_split_merge+0x6aa6`): every cell
+    // outside `r_core_cm` has a NaN baseline, so none is split.
+    let mut m =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    let mw = &mut m.controls.mix_wind;
+    mw.split_merge_amr_hybrid_zoning = false;
+    mw.split_merge_amr_flipped_hybrid_zoning = true;
+    mw.split_merge_amr_r_core_cm = 1.0;
+    mw.split_merge_amr_nz_baseline = 10;
+    mw.split_merge_amr_nz_r_core = 5;
+    mw.split_merge_amr_okay_to_split_1 = true;
+    mw.split_merge_amr_okay_to_split_nz = true;
+    mw.merge_amr_max_abs_du_div_cs = -1.0;
+    let has_undergone = vec![false; m.nz];
+    let (too_big, too_small, i_big, i_small) =
+        biggest_smallest(&m, 1.0, &has_undergone)
+            .expect("flipped hybrid zoning is ported");
+    assert_eq!(too_big.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(i_big, -1);
+    // The undersize ratio is `max(dq_min/dq, NaN)` = NaN (`maxsd` returns
+    // its source operand), so no cell is merged either.
+    assert_eq!(too_small.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(i_small, -1);
+}
+
+#[test]
+fn test_do_merge_resets_rmid_start_of_merged_cell() {
+    // `s% rmid_start(i) = -1` then `set_rmid(s, i, i)` stores the merged
+    // cell's new `rmid` (`star/private/adjust_mesh_split_merge.f90:689-690`,
+    // `star_utils.f90:1059`); the other entries are not shifted.
+    let mut m =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    m.controls.u_flag = false;
+    m.controls.v_flag = false;
+    m.controls.rotation_flag = false;
+    m.controls.mix_wind.split_merge_amr_avoid_repeated_remesh = false;
+    let nz0 = m.nz;
+    m.aux.rmid_start = (0..nz0).map(|k| 1.0e9 + k as f64).collect();
+    let i_merge = nz0 / 2;
+    let mut has_undergone = vec![false; nz0];
+    do_merge(&mut m, i_merge, &mut has_undergone).expect("do_merge");
+    assert_eq!(m.nz, nz0 - 1);
+    let merged: Vec<usize> = (0..m.nz)
+        .filter(|&k| {
+            m.aux.rmid_start[k].to_bits() != (1.0e9 + k as f64).to_bits()
+        })
+        .collect();
+    assert_eq!(merged.len(), 1, "{merged:?}");
+    let k = merged[0];
+    assert_eq!(m.aux.rmid_start[k].to_bits(), m.rmid[k].to_bits());
+}
+
+#[test]
+fn test_do_mesh_runs_split_merge_below_remesh_dt_limit() {
+    // `do_mesh` calls `remesh_split_merge` with no `remesh_dt_limit` check;
+    // only `remesh` has one (`star/private/evolve.f90:1975-1976`,
+    // `adjust_mesh.f90:99`; #778).
+    let mut m =
+        load_zams_model(StarControls::default(), StarJobControls::default())
+            .expect("load ZAMS");
+    m.controls.okay_to_remesh = true;
+    m.controls.mix_wind.use_split_merge_amr = true;
+    m.controls.mix_wind.split_merge_amr_max_iters = 0;
+    m.controls.mix_wind.split_merge_amr_dq_min = 0.0;
+    m.controls.mix_wind.split_merge_amr_dq_max = 0.5
+        * m.dq[..m.nz]
+            .iter()
+            .fold(0.0_f64, |acc, &x| spyres_math::f_max_mesa(acc, x));
+    m.controls.mix_wind.remesh_dt_limit = 1.0e99;
+    m.kap_config.zbase = 0.02;
+    m.doing_first_model_of_run = false;
+    m.dt = 1.0;
+    let dt_prev = m.dt;
+    let (ns, _nm, _) =
+        crate::evolve::support::remesh_star_before_step(&mut m, dt_prev)
+            .expect("split-merge remesh");
+    assert!(ns > 0, "split-merge AMR must run below remesh_dt_limit");
 }

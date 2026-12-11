@@ -57,7 +57,8 @@ pub struct OutputControls {
     /// Step interval for saving a profile (`profile_interval`, `50` default, `controls.defaults:315`).
     pub profile_interval: usize,
     /// Step interval for elevated profile retention priority (`priority_profile_interval`, `1000` default, `controls.defaults:326`).
-    pub priority_profile_interval: usize,
+    /// Signed as upstream's `integer` (`star_data/private/star_controls.inc:177`).
+    pub priority_profile_interval: isize,
     /// Profile index filename inside `log_directory` (`profiles_index_name`, `'profiles.index'` default, `controls.defaults:336`).
     pub profiles_index_name: String,
     /// Prefix for numbered profile files (`profile_data_prefix`, `'profile'` default, `controls.defaults:346`).
@@ -136,6 +137,12 @@ pub struct OutputControls {
     /// Emit terminal diagnostics and abort `get_tau` on internal errors (`report_ierr`, `.false.` default, `controls.defaults:11473`).
     #[serde(default)]
     pub report_ierr: bool,
+    /// Write the value and limit when a timestep hard limit forces a retry (`report_dt_hard_limit_retries`, `.false.` default, `controls.defaults:11440`; read at `star/private/timestep.f90:395`).
+    #[serde(default)]
+    pub report_dt_hard_limit_retries: bool,
+    /// Write the minimum cell `dr/cs` and its cell when `dt` exceeds it (`report_min_dr_div_cs`, `.false.` default, `controls.defaults:11430`; read at `star/private/timestep.f90:2094`).
+    #[serde(default)]
+    pub report_min_dr_div_cs: bool,
     /// Emit a terminal warning when non-split-burn rates reach `max_safe_logT_for_rates` (`warn_rates_for_high_temp`, `.true.` default, `controls.defaults:11604`).
     #[serde(default = "default_true")]
     pub warn_rates_for_high_temp: bool,
@@ -205,6 +212,8 @@ impl Default for OutputControls {
             warn_when_large_rel_run_e_err: 0.1,
             warn_when_large_virial_thm_rel_err: 1.0e-2,
             report_ierr: false,
+            report_dt_hard_limit_retries: false,
+            report_min_dr_div_cs: false,
             warn_rates_for_high_temp: true,
             max_safe_logt_for_rates: 10.0,
         }

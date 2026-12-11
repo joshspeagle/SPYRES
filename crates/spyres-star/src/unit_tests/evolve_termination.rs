@@ -87,6 +87,27 @@ fn test_log_teff_non_positive_or_non_finite_uses_safe_log10_without_black_body_f
     for (teff, expected_bits, expected_val) in cases {
         assert_eq!(safe_log10(teff).to_bits(), expected_bits);
 
+        if teff == f64::INFINITY {
+            // `Teff >= Teff_upper_limit` (default `1d99`,
+            // `star/defaults/controls.defaults:1445`) precedes the
+            // `log_Teff` checks in the cascade
+            // (`star/private/do_one_utils.f90:962` before `:1005`).
+            let mut m = base.clone();
+            m.teff = teff;
+            m.controls.log_teff_lower_limit = Some(-50.0);
+            let out = do_check_limits(&mut m, Some(&ctx), false)
+                .expect("Teff_upper_limit check");
+            assert!(
+                matches!(
+                    out,
+                    LimitCheckOutcome::Terminate { ref code, .. }
+                        if code == "Teff_upper_limit"
+                ),
+                "teff=inf: expected Teff_upper_limit, got {out:?}"
+            );
+            continue;
+        }
+
         for lim in [-50.0, 3.0] {
             let mut m = base.clone();
             m.teff = teff;
@@ -250,4 +271,175 @@ fn test_log_teff_positive_and_teff_limits_match_upstream() {
         LimitCheckOutcome::Terminate { ref code, .. }
             if code == "Teff_upper_limit"
     ));
+}
+
+#[test]
+fn test_maxval_do_one_utils_all_nan_returns_quiet_nan_and_folds_maxsd() {
+    // `do_one_utils.o` `do_check_limits+0x3120` loads `.LC96 =
+    // 0x7FF8000000000000` when no element is `>= -inf`.
+    let nans = [f64::NAN, f64::NAN];
+    assert_eq!(
+        crate::evolve::termination::maxval_do_one_utils(2, |k| nans[k])
+            .to_bits(),
+        0x7FF8_0000_0000_0000
+    );
+    // Leading NaN skipped, later NaN keeps the accumulator (`maxsd`).
+    let vals = [f64::NAN, 2.0, f64::NAN, 5.0, 3.0];
+    assert_eq!(
+        crate::evolve::termination::maxval_do_one_utils(5, |k| vals[k])
+            .to_bits(),
+        5.0_f64.to_bits()
+    );
+}
+
+#[test]
+fn test_maxloc_do_one_utils_first_strict_maximum_and_all_nan_gives_first() {
+    let ties = [1.0, 4.0, 4.0, f64::NAN, 2.0];
+    assert_eq!(
+        crate::evolve::termination::maxloc_do_one_utils(5, |k| ties[k]),
+        1
+    );
+    let lead_nan = [f64::NAN, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    assert_eq!(
+        crate::evolve::termination::maxloc_do_one_utils(3, |k| lead_nan[k]),
+        1
+    );
+    let all_nan = [f64::NAN, f64::NAN];
+    assert_eq!(
+        crate::evolve::termination::maxloc_do_one_utils(2, |k| all_nan[k]),
+        0
+    );
+}
+
+#[test]
+fn test_redo_halves_model_dt_in_place_like_compare_to_target() {
+    // `star/private/do_one_utils.f90:1437`: `s% dt = 0.5d0*s% dt`.
+    let mut m = make_solar_test_model();
+    let ctx = StepReportContext::compute(&m).expect("ctx");
+    let dt0 = m.dt;
+    m.teff = 5777.0;
+    m.controls.ts_stop.when_to_stop_atol = 0.0;
+    m.controls.ts_stop.when_to_stop_rtol = 0.0;
+    m.controls.teff_lower_limit = Some(6000.0);
+    let out = do_check_limits(&mut m, Some(&ctx), false).expect("redo");
+    match out {
+        LimitCheckOutcome::Redo { dt_new, .. } => {
+            assert_eq!(dt_new.to_bits(), (0.5 * dt0).to_bits());
+        }
+        other => panic!("expected Redo, got {other:?}"),
+    }
+    assert_eq!(m.dt.to_bits(), (0.5 * dt0).to_bits());
+}
+
+#[test]
+fn test_rel_run_e_err_with_zero_total_energy_terminates() {
+    // `star/private/do_one_utils.f90:713-724` divides without a zero test:
+    // `abs(1/0) = inf > max_abs_rel_run_E_err`.
+    let mut m = make_solar_test_model();
+    let ctx = StepReportContext::compute(&m).expect("ctx");
+    m.controls.ts_stop.max_abs_rel_run_e_err = 1.0e-3;
+    m.aux.total_energy = 0.0;
+    m.aux.cumulative_energy_error = 1.0;
+    let out = do_check_limits(&mut m, Some(&ctx), false).expect("check");
+    assert!(
+        matches!(
+            out,
+            LimitCheckOutcome::Terminate { ref code, .. }
+                if code == "exceeded max abs rel_run_E_err"
+        ),
+        "got {out:?}"
+    );
+}
+
+#[test]
+fn test_peak_burn_with_zero_csound_at_peak_zone_is_mesa_error() {
+    // `star/private/do_one_utils.f90:672-677` divides by `csound(k)` with no
+    // positivity test; `conv_vel/0 = inf > 0.75*limit` reaches the
+    // `mesa_error` at `:738-745` (#264).
+    let mut m = make_solar_test_model();
+    let ctx = StepReportContext::compute(&m).expect("ctx");
+    m.controls.dxdt_nuc_factor = 1.0;
+    m.controls.ts_stop.peak_burn_vconv_div_cs_limit = 1.0e99;
+    m.eps_nuc[2] = 1.0e3;
+    m.conv_vel[2] = 1.0e5;
+    m.csound[2] = 0.0;
+    assert!(do_check_limits(&mut m, Some(&ctx), false).is_err());
+}
+
+#[test]
+fn test_min_pgas_div_p_reads_pgas_not_exp_ln_pgas() {
+    // `star/private/do_one_utils.f90:696-700` uses `s% pgas(k)/s% Peos(k)`.
+    let mut m = make_solar_test_model();
+    let ctx = StepReportContext::compute(&m).expect("ctx");
+    m.controls.ts_stop.pgas_div_p_limit_max_q = 1.0;
+    m.controls.ts_stop.pgas_div_p_limit = 0.6;
+    m.controls.ts_stop.when_to_stop_atol = 1.0;
+    for k in 0..m.nz {
+        m.pgas[k] = 0.5 * m.peos[k];
+    }
+    let out = do_check_limits(&mut m, Some(&ctx), false).expect("check");
+    assert!(
+        matches!(
+            out,
+            LimitCheckOutcome::Terminate { ref code, .. }
+                if code == "Pgas_div_P_limit"
+        ),
+        "got {out:?}"
+    );
+}
+
+#[test]
+fn test_species_max_limit_has_no_nonnegative_mass_test() {
+    // `star/private/do_one_utils.f90:899`: an absent species gives
+    // `get_species_mass = -1`, which still meets a limit of -2.
+    let mut m = make_solar_test_model();
+    let ctx = StepReportContext::compute(&m).expect("ctx");
+    m.controls.star_species_mass_max_limit_iso = String::from("c12");
+    m.controls.star_species_mass_max_limit = -2.0;
+    m.controls.ts_stop.when_to_stop_atol = 10.0;
+    let out = do_check_limits(&mut m, Some(&ctx), false).expect("check");
+    assert!(
+        matches!(
+            out,
+            LimitCheckOutcome::Terminate { ref code, ref reason }
+                if code == "star_species_mass_max_limit"
+                    && reason == "c12 total mass >= star_species_mass_max_limit"
+        ),
+        "got {out:?}"
+    );
+}
+
+#[test]
+fn test_fe_core_infall_with_zero_energies_keeps_going() {
+    // `star/private/do_one_utils.f90:1101-1114`: `abs(0/0)` is NaN, so the
+    // `< hard_limit` test fails and upstream keeps going.
+    let mut m = make_solar_test_model();
+    let ctx = StepReportContext::compute(&m).expect("ctx");
+    m.controls.fe_core_infall_limit = -1.0;
+    m.aux.step_hist.error_in_energy_conservation = 0.0;
+    m.aux.step_hist.total_energy_end = 0.0;
+    m.controls
+        .ts_stop
+        .hard_limit_for_rel_error_in_energy_conservation = 1.0;
+    let out = do_check_limits(&mut m, Some(&ctx), false).expect("check");
+    assert_eq!(out, LimitCheckOutcome::KeepGoing);
+}
+
+#[test]
+fn test_unset_center_r_lower_limit_uses_mesa_default_minus_one() {
+    // `star/defaults/controls.defaults:1784`: `center_R_lower_limit = -1`.
+    let mut m = make_solar_test_model();
+    let ctx = StepReportContext::compute(&m).expect("ctx");
+    assert!(m.controls.center_r_lower_limit.is_none());
+    m.r_center = -4.0;
+    m.controls.ts_stop.when_to_stop_atol = 10.0;
+    let out = do_check_limits(&mut m, Some(&ctx), false).expect("check");
+    assert!(
+        matches!(
+            out,
+            LimitCheckOutcome::Terminate { ref code, .. }
+                if code == "center_R_lower_limit"
+        ),
+        "got {out:?}"
+    );
 }

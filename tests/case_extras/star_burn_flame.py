@@ -152,9 +152,7 @@ class CburnInwardStarExtras:
                 "spyres-star (#150)"
             )
 
-    def extras_finish_step(
-        self, state: dict[str, Any]
-    ) -> str | tuple[str, str]:
+    def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, str]:
         """Track inward flame mass and stop at half `ign_mass` (`:181-226`)."""
         if int(state["x_integer_ctrl"][0]) == 2:
             nz = int(state["nz"])
@@ -171,7 +169,13 @@ class CburnInwardStarExtras:
                     self._ign_co_core_mass = float(state["co_core_mass"])
                 self._flame_mass = m_flame
                 if self._ign_mass > 0.0 and m_flame < 0.5 * self._ign_mass:
-                    return ("terminate", "Terminate as flame reached half way")
+                    # `s% termination_code = t_extras_finish_step`
+                    # (`:218-220`).
+                    return {
+                        "action": "terminate",
+                        "message": "Terminate as flame reached half way",
+                        "termination_code_slot": "t_extras_finish_step",
+                    }
         return "keep_going"
 
     def extra_history_columns(

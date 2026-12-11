@@ -30,6 +30,10 @@ fn build_cpm_test_model(mass: f64, zbase: f64) -> StarModel {
     };
     let mut model = load_zams_model(ctrl, StarJobControls::default())
         .expect("load ZAMS model");
+    // `finish_load_model` lets a star without saved `mlt_vc` set it
+    // (`star/private/read_model.f90:157-159`); a built star starts with
+    // `okay_to_set_mlt_vc = .false.` (`star/private/init.f90:541`).
+    model.aux.okay_to_set_mlt_vc = true;
     model.dt = 3.418e6 * SECYER;
     model.controls.mix_wind.conv_premix_avoid_increase = true;
     model.controls.mix_wind.conv_premix_time_factor = 1.0;
@@ -50,6 +54,30 @@ fn find_species_index(model: &StarModel, z: usize, z_plus_n: usize) -> usize {
                 .is_some_and(|e| e.z == z && e.z_plus_n == z_plus_n)
         })
         .expect("nuclide present in network")
+}
+
+/// The 1.3 Msun ZAMS model with `initial_z = zbase = 0.04` set after the
+/// load: the bundled catalog is Z = 0.02 and `read_zams_header` rejects
+/// another `initial_z` (`star/private/init_model.f90:304-316`).
+fn load_high_z_1p3_zams() -> StarModel {
+    let ctrl = StarControls {
+        initial_mass: 1.3,
+        initial_z: 0.02,
+        zbase: 0.02,
+        ..StarControls::default()
+    };
+    let mut model =
+        load_zams_model(ctrl, StarJobControls::default()).expect("1.3M ZAMS");
+    // `finish_load_model` lets a star without saved `mlt_vc` set it
+    // (`star/private/read_model.f90:157-159`); a built star starts with
+    // `okay_to_set_mlt_vc = .false.` (`star/private/init.f90:541`).
+    model.aux.okay_to_set_mlt_vc = true;
+    // A built star has `dt = 0` (`star/private/init.f90:896`); this fixture
+    // takes the step `dt = dt_next`.
+    model.dt = model.dt_next;
+    model.controls.initial_z = 0.04;
+    model.controls.zbase = 0.04;
+    model
 }
 
 #[test]
@@ -232,14 +260,7 @@ fn test_set_grads_smooths_gradl_composition_term_verbatim() {
 
 #[test]
 fn test_dlog_eps_dlogp_disables_extra_refinement_on_pressure_inversion() {
-    let ctrl = StarControls {
-        initial_mass: 1.3,
-        initial_z: 0.04,
-        zbase: 0.04,
-        ..StarControls::default()
-    };
-    let mut model =
-        load_zams_model(ctrl, StarJobControls::default()).expect("1.3M ZAMS");
+    let mut model = load_high_z_1p3_zams();
     model.aux.mixing.okay_to_set_mixing_info = true;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
 
@@ -284,14 +305,7 @@ fn test_dlog_eps_dlogp_disables_extra_refinement_on_pressure_inversion() {
 
 #[test]
 fn test_do_adjust_mesh_steep_he_step_conserves_species_mass_and_splits() {
-    let ctrl = StarControls {
-        initial_mass: 1.3,
-        initial_z: 0.04,
-        zbase: 0.04,
-        ..StarControls::default()
-    };
-    let mut model =
-        load_zams_model(ctrl, StarJobControls::default()).expect("1.3M ZAMS");
+    let mut model = load_high_z_1p3_zams();
     model.aux.mixing.okay_to_set_mixing_info = true;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
 

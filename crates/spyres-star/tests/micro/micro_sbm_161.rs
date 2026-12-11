@@ -80,6 +80,11 @@ fn test_do_struct_burn_mix_op_split_burn_preserves_split_outputs_and_neu() {
     let rep = do_struct_burn_mix(&mut model, dt, true, true, &[])
         .expect("op_split_burn do_struct_burn_mix");
     assert!(rep.converged, "solver must converge: {rep:?}");
+    // `do_step_part2` calls `set_final_vars` after the step
+    // (`star/private/evolve.f90:694-696`), which restores the split-burn
+    // `eps_nuc` (`star/private/hydro_vars.f90:157-162`).
+    spyres_star::hydro::vars::set_final_vars(&mut model, dt)
+        .expect("set_final_vars");
     assert!(!model.aux.need_to_setvars);
 
     // Split zones must keep burn_avg_epsnuc == eps_nuc, post-burn

@@ -890,6 +890,8 @@ impl InlistBundle {
                 max_logt_for_net,
                 max_abar_for_burning,
                 eps_nuc_factor,
+                nonlocal_nico_kap_gamma,
+                dtau_gamma_nico_decay_heat,
                 dxdt_nuc_factor,
                 mesh_delta_coeff,
                 varcontrol_target,
@@ -1611,11 +1613,10 @@ impl InlistBundle {
             "profile_interval",
             0,
         )?;
-        ctrl.try_usize_into(
+        ctrl.try_isize_into(
             "controls",
             &mut o.priority_profile_interval,
             "priority_profile_interval",
-            0,
         )?;
         ctrl.try_isize_into(
             "controls",

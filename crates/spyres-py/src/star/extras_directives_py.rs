@@ -15,6 +15,17 @@ const VALID_XTRA_TERMINATION_SLOTS: [&str; 9] = [
     "t_xtra7", "t_xtra8", "t_xtra9",
 ];
 
+/// Named upstream termination codes a hook may set itself, with the fixed
+/// `termination_code_str` of each (`star/private/star_private_def.f90:186,
+/// 212-213`). Hooks select one only where the case's `run_star_extras.f90`
+/// assigns `s% termination_code` to it; a hook that returns `terminate`
+/// without a slot leaves `s% termination_code == 0`, as upstream does.
+const NAMED_TERMINATION_SLOTS: [(&str, &str); 3] = [
+    ("t_xa_central_lower_limit", "xa_central_lower_limit"),
+    ("t_extras_check_model", "extras_check_model"),
+    ("t_extras_finish_step", "extras_finish_step"),
+];
+
 fn extract_optional_non_none<'py>(
     d: &Bound<'py, PyDict>,
     key: &str,
@@ -47,8 +58,9 @@ fn extract_xtra_termination_code(
     if extract_optional_non_none(d, "termination_code")?.is_some() {
         return Err(PyValueError::new_err(
             "free-form 'termination_code' is unsupported; specify \
-             'termination_code_slot' ('t_xtra1'..'t_xtra9') and \
-             'termination_code_str' (#579)",
+             'termination_code_slot' ('t_xtra1'..'t_xtra9' with optional \
+             'termination_code_str', or a named upstream code such as \
+             't_extras_check_model') (#579)",
         ));
     }
     let slot_obj = extract_optional_non_none(d, "termination_code_slot")?;
@@ -71,10 +83,23 @@ fn extract_xtra_termination_code(
     };
     let slot_raw = extract_str_field(&slot_val, "termination_code_slot")?;
     let slot = slot_raw.as_str();
+    if let Some((_, code_str)) = NAMED_TERMINATION_SLOTS
+        .iter()
+        .find(|(name, _)| *name == slot)
+    {
+        if str_obj.is_some() {
+            return Err(PyValueError::new_err(format!(
+                "'termination_code_str' can only be set for the t_xtra \
+                 slots, not for '{slot}'"
+            )));
+        }
+        return Ok(Some((*code_str).to_string()));
+    }
     if !VALID_XTRA_TERMINATION_SLOTS.contains(&slot) {
         return Err(PyValueError::new_err(format!(
             "invalid termination_code_slot '{slot}'; expected one of \
-             't_xtra1'..'t_xtra9'"
+             't_xtra1'..'t_xtra9', 't_xa_central_lower_limit', \
+             't_extras_check_model' or 't_extras_finish_step'"
         )));
     }
     let Some(str_val) = str_obj else {
@@ -91,22 +116,6 @@ fn extract_xtra_termination_code(
     Ok(Some(trimmed.to_string()))
 }
 
-/// Converts a star hook's return value into an [`ExtrasDirective`].
-///
-/// By default the termination code is `default_terminate_code` (the hook's
-/// upstream name: `star/job/standard_run_star_extras.inc:83`
-/// `t_extras_check_model`, `:228` `t_extras_finish_step`; strings at
-/// `star/private/star_private_def.f90:212-213`). When `allow_xtra_slots` is
-/// `true` (`extras_start_step`, `extras_check_model`, `extras_finish_step`), a
-/// hook returning `"action": "terminate"` may select an upstream `t_xtra` slot
-/// (`"termination_code_slot"` in `"t_xtra1".."t_xtra9"`,
-/// `star_data/public/star_data_def.inc:238-246`) and optional non-empty
-/// `"termination_code_str"` (`star/private/star_private_def.f90:215-223`;
-/// `#579`), defaulting to MESA's `"customize by setting
-/// termination_code_str(t_xtraN)"`. Trailing whitespace is stripped and blank
-/// strings are rejected (`star/job/run_star_support.f90:831-842,872`). A
-/// message supplied via `"message"` or `("terminate", msg)` remains diagnostic
-/// only and goes to stderr.
 /// Key of a star directive result dict that asks the adapter to run
 /// `star_remove_surface_at_cell_k` with that 1-based cell.
 const SURFACE_CUT_KEY: &str = "remove_surface_at_cell_k";
@@ -195,17 +204,39 @@ pub(super) fn surface_cut_directive(
                 ExtrasDirective::TerminateBlank => {
                     ExtrasDirective::TerminateBlank
                 }
-                _ => ExtrasDirective::Terminate(String::from(
-                    "extras_finish_step",
-                )),
+                // `extras_finish_step = terminate` with no
+                // `s% termination_code`
+                // (`star/test_suite/make_co_wd/src/run_star_extras.f90:207-211`).
+                _ => ExtrasDirective::Terminate(String::new()),
             }
         }
     }
 }
 
+/// Converts a star hook's return value into an [`ExtrasDirective`].
+///
+/// A plain `terminate` leaves the termination code unset
+/// (`s% termination_code == 0`): a case's `run_star_extras.f90` sets one only
+/// where it assigns `s% termination_code` itself, so a hook that returns
+/// `terminate` alone ends the run with no code and
+/// `termination_code_string_okay` is `.true.`
+/// (`star/job/run_star_support.f90:830-831`). When `allow_xtra_slots` is
+/// `true` (`extras_start_step`, `extras_check_model`, `extras_finish_step`), a
+/// hook returning `"action": "terminate"` sets the code with
+/// `"termination_code_slot"`: a named upstream code
+/// (`"t_xa_central_lower_limit"`, `"t_extras_check_model"`,
+/// `"t_extras_finish_step"`; `star/private/star_private_def.f90:186,212-213`)
+/// or a `t_xtra` slot (`"t_xtra1".."t_xtra9"`,
+/// `star_data/public/star_data_def.inc:238-246`) with optional
+/// `"termination_code_str"` (`star/private/star_private_def.f90:215-223`;
+/// `#579`), defaulting to MESA's `"customize by setting
+/// termination_code_str(t_xtraN)"`. Trailing whitespace is stripped
+/// (`star/job/run_star_support.f90:831-842,872`). A message supplied via
+/// `"message"` or `("terminate", msg)` is diagnostic only and goes to stderr;
+/// `hook_name` labels it and the error messages.
 pub(super) fn parse_star_directive(
     res: &Bound<'_, PyAny>,
-    default_terminate_code: &str,
+    hook_name: &str,
     allow_xtra_slots: bool,
     model: &mut StarModel,
 ) -> PyResult<ExtrasDirective> {
@@ -233,7 +264,7 @@ pub(super) fn parse_star_directive(
                 _ => {
                     return Err(PyValueError::new_err(format!(
                         "unsupported star directive tuple tag '{first}' \
-                         from {default_terminate_code}"
+                         from {hook_name}"
                     )));
                 }
             }
@@ -281,21 +312,19 @@ pub(super) fn parse_star_directive(
         }))),
         "terminate" => {
             if let Some(msg) = dict_msg {
-                eprintln!("{default_terminate_code}: {msg}");
+                eprintln!("{hook_name}: {msg}");
             }
             match custom_code {
                 Some(code) if code.is_empty() => {
                     Ok(ExtrasDirective::TerminateBlank)
                 }
                 Some(code) => Ok(ExtrasDirective::Terminate(code)),
-                None => Ok(ExtrasDirective::Terminate(
-                    default_terminate_code.to_string(),
-                )),
+                None => Ok(ExtrasDirective::Terminate(String::new())),
             }
         }
         other => Err(PyValueError::new_err(format!(
             "unrecognised directive '{other}' returned by \
-             {default_terminate_code}"
+             {hook_name}"
         ))),
     }
 }

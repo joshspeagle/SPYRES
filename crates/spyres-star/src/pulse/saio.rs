@@ -153,7 +153,8 @@ pub fn store_saio_data_env(
     let _eps = eval_face(&model.dq, &model.eps_nuc, k, ka, kb).map_err(e)?
         + eval_face(&model.dq, eps_grav, k, ka, kb).map_err(e)?;
     let _c_v = eval_face(&model.dq, &model.cv, k, ka, kb).map_err(e)?;
-    let _chi_rho = eval_face(&model.dq, &model.chi_rho, k, ka, kb).map_err(e)?;
+    let _chi_rho =
+        eval_face(&model.dq, &model.chi_rho, k, ka, kb).map_err(e)?;
     let _chi_t = eval_face(&model.dq, &model.chi_t, k, ka, kb).map_err(e)?;
     let _eps_rho =
         eval_face(&model.dq, &model.d_epsnuc_dlnd, k, ka, kb).map_err(e)?;

@@ -69,6 +69,10 @@ pub struct ZamsCatalog {
     pub models: Vec<ZamsEntry>,
 }
 
+/// Oldest accepted ZAMS file (`min_when_created`,
+/// `star/private/init_model.f90:30`).
+const MIN_WHEN_CREATED: i64 = 20_081_212;
+
 /// Quote characters that may delimit a Fortran character value: the
 /// apostrophe and the double quote.
 const FORTRAN_QUOTES: [char; 2] = ['\u{27}', '\u{22}'];
@@ -207,6 +211,25 @@ impl ZamsCatalog {
             {
                 if let Some(tok) = trimmed.split_whitespace().nth(1) {
                     initial_y = parse_fortran_f64(tok)?;
+                }
+            } else if trimmed.starts_with("year_month_day_when_created") {
+                // `read_zams_header` (`star/private/init_model.f90:291-303`):
+                // an older file sets `ierr = -1` and `get1_zams_model` stops
+                // (`:196-199`).
+                if let Some(tok) = trimmed.split_whitespace().nth(1) {
+                    let when = tok.parse::<i64>().map_err(|e| {
+                        StarError::IoError(format!(
+                            "invalid year_month_day_when_created: {e}"
+                        ))
+                    })?;
+                    if when < MIN_WHEN_CREATED {
+                        return Err(StarError::IoError(format!(
+                            "sorry: you need to update the zams data file. \
+                             found year_month_day_when_created = {when} but \
+                             need at least {MIN_WHEN_CREATED} \
+                             (star/private/init_model.f90:291-303)"
+                        )));
+                    }
                 }
             } else if trimmed.starts_with("net_name") {
                 net_name = trimmed
@@ -507,13 +530,57 @@ pub fn load_zams_model_from_catalog(
     controls: StarControls,
     job: StarJobControls,
 ) -> Result<StarModel, StarError> {
+    load_zams_model_from_catalog_in_range(catalog, controls, job).map(|r| r.0)
+}
+
+/// [`load_zams_model_from_catalog`], also returning `in_range`
+/// (`get1_zams_model`, `star/private/init_model.f90:138-333`): `false` when
+/// `initial_mass` lay outside the catalog and the model was taken at the
+/// edge mass, which `get_zams_model` then relaxes to the requested mass
+/// (`:118-127`).
+///
+/// # Errors
+/// As [`load_zams_model_from_catalog`], and if the catalog's `initial_z`
+/// or (for `initial_y > 0`) `initial_y` differs from the controls by more
+/// than `1d-3` of the requested value (`read_zams_header`,
+/// `star/private/init_model.f90:304-330`; `get1_zams_model` stops on it,
+/// `:196-199`).
+pub(crate) fn load_zams_model_from_catalog_in_range(
+    catalog: &ZamsCatalog,
+    controls: StarControls,
+    job: StarJobControls,
+) -> Result<(StarModel, bool), StarError> {
+    if (catalog.initial_z - controls.initial_z).abs()
+        > 1.0e-3 * controls.initial_z
+    {
+        return Err(StarError::InvalidInput(format!(
+            "WARNING: requested initial_z does not match zams file initial_z: \
+             zams file initial_z {}, requested initial_z {} \
+             (star/private/init_model.f90:304-316)",
+            catalog.initial_z, controls.initial_z
+        )));
+    }
+    if controls.initial_y > 0.0
+        && (catalog.initial_y - controls.initial_y).abs()
+            > 1.0e-3 * controls.initial_y
+    {
+        return Err(StarError::InvalidInput(format!(
+            "WARNING: requested initial_y does not match zams file initial_y: \
+             zams file initial_y {}, requested initial_y {} \
+             (star/private/init_model.f90:317-330)",
+            catalog.initial_y, controls.initial_y
+        )));
+    }
     let m_target = controls.initial_mass;
     if catalog.models.is_empty() {
         return Err(StarError::InvalidInput(String::from(
             "empty ZAMS catalog",
         )));
     }
-    if !m_target.is_finite() || m_target <= 0.0 {
+    // `if (is_bad(s% initial_mass)) call mesa_error` (`init_model.f90:
+    // 87-90`); a non-positive mass falls through to the catalog edge and
+    // `do_relax_mass` rejects it.
+    if !m_target.is_finite() {
         return Err(StarError::InvalidInput(format!(
             "invalid initial_mass={m_target} for ZAMS catalog"
         )));
@@ -552,14 +619,55 @@ pub fn load_zams_model_from_catalog(
     if !in_range {
         // Match `get1_zams_model` (`star/private/init_model.f90:217-218, 226-227`):
         // revise `initial_mass` to the clamped edge catalog mass.
-        // Upstream `get_zams_model` (`init_model.f90:118-127`) subsequently runs
-        // `do_relax_mass` when `.not. in_range` (tracked under #154).
+        // `get_zams_model` then relaxes to the requested mass
+        // (`init_model.f90:118-127`): see the `do_load_zams_model` route in
+        // `init::job_init`.
         model_controls.initial_mass = m_effective;
     }
 
     let nz = e1.nz;
     let species = e1.species;
-    let mut model = StarModel::new(nz, e1.chem_id.clone(), job, model_controls);
+    // `get_chem_col_names` maps the first `species` (net size) isotope
+    // columns of the file to the net's order, `perm(j) = net_iso(iso)`, and
+    // `read1_model` stores column `j` in `xa(perm(j),k)`
+    // (`star/private/read_model.f90:918-984`, `init_model.f90:410-427`).
+    let net_chem: Vec<usize> = crate::micro::micro::get_or_load_net(
+        &catalog.net_name,
+        crate::micro::micro::active_net_search_dir().as_deref(),
+    )?
+    .chem_id
+    .clone();
+    let sp_net = net_chem.len();
+    if species < sp_net {
+        return Err(StarError::IoError(String::from(
+            "get_chem_col_names: failed to find all of the names \
+             (star/private/read_model.f90:940-944)",
+        )));
+    }
+    let mut perm = Vec::with_capacity(sp_net);
+    for &cid in &e1.chem_id[..sp_net] {
+        // An isotope outside the net has `net_iso = 0` and is written to
+        // `xa(0,k)`, out of bounds (#169).
+        let p = net_chem.iter().position(|&c| c == cid).ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "ZAMS file isotope column is not in the net: upstream writes \
+                 xa(0,k) out of bounds (star/private/read_model.f90:976; #169)",
+            ))
+        })?;
+        perm.push(p);
+    }
+    let mut seen = vec![false; sp_net];
+    for &p in &perm {
+        seen[p] = true;
+    }
+    if seen.iter().any(|&x| !x) {
+        // A repeated column leaves a net species of `xa` unset (#169).
+        return Err(StarError::InvalidInput(String::from(
+            "ZAMS file isotope columns leave a net species unset \
+             (star/private/read_model.f90:972-978; #169)",
+        )));
+    }
+    let mut model = StarModel::new(nz, net_chem.clone(), job, model_controls);
     // `read_zams_header` sets `s% net_name` from the file header and
     // `set_net` loads that net before the models are read
     // (`star/private/init_model.f90:185-193`); a `&star_job` net change
@@ -573,7 +681,11 @@ pub fn load_zams_model_from_catalog(
         model.ln_t.clone_from(&e1.ln_t);
         model.ln_r.clone_from(&e1.ln_r);
         model.lum.clone_from(&e1.lum);
-        model.xa.clone_from(&e1.xa);
+        for k in 0..nz {
+            for (j, &p) in perm.iter().enumerate() {
+                model.xa[k * sp_net + p] = e1.xa[k * species + j];
+            }
+        }
     } else {
         // Upstream MESA `get1_mass` (`star/private/init_model.f90:210, 254, 443-458`):
         // uses 8-decimal index-table masses m1, m2 for log-mass interpolation
@@ -601,7 +713,7 @@ pub fn load_zams_model_from_catalog(
                 species, e2.species
             )));
         }
-        for (j, &cid) in e1.chem_id.iter().enumerate() {
+        for (j, &cid) in e1.chem_id[..sp_net].iter().enumerate() {
             let j2 = e2.chem_id.iter().position(|&id| id == cid).ok_or_else(
                 || {
                     StarError::InvalidInput(format!(
@@ -617,7 +729,8 @@ pub fn load_zams_model_from_catalog(
                 // Upstream `get1_mass` (`star/private/init_model.f90:455`)
                 // blends `xa` linearly in log-mass without clamping or
                 // renormalizing cell totals (`read_model.f90:649`).
-                model.xa[k * species + j] = alfa * x1_kj + beta * x2_interp[k];
+                model.xa[k * sp_net + perm[j]] =
+                    alfa * x1_kj + beta * x2_interp[k];
             }
         }
     }
@@ -627,27 +740,51 @@ pub fn load_zams_model_from_catalog(
         (model.mstar, model.mstar, model.mstar);
     // Upstream `alloc_star_data` initializes `model_number = 0` (`star/private/init.f90:367`).
     (model.model_number, model.star_age) = (0, 0.0);
-    let dt_sec = yrs_for_init_timestep(m_effective) * SECYER;
-    // `model_builder` (`star/private/init.f90:1052-1053`).
-    let dt_next = if model.controls.max_years_for_timestep > 0.0 {
-        // MESA 26.4.1 object __init_MOD_model_builder+0x395: operand order per `maxsd`/`minsd` (#1301).
-        spyres_math::f_min_mesa(
-            SECYER * model.controls.max_years_for_timestep,
-            dt_sec,
-        )
-    } else {
-        dt_sec
-    };
-    (model.dt, model.dt_next, model.dt_old) = (dt_sec, dt_next, 0.0);
+    // `if (s% dt_next <= 0d0) s% dt_next = yrs_for_init_timestep(s)*secyer`
+    // with `dt_next = 0` from `set_starting_star_data`
+    // (`star/private/init.f90:722, 1015-1017`); the cap at
+    // `max_years_for_timestep` follows `finish_load_model`
+    // (`init.f90:1052-1053`).
+    let dt_next = yrs_for_init_timestep(m_effective) * SECYER;
+    // `model_builder` leaves `s% dt = 0` (`star/private/init.f90:896`), so
+    // `finish_load_model`'s `set_vars(s, s% dt, ierr)` sees `dt = 0`
+    // (`star/private/read_model.f90:162`).
+    (model.dt, model.dt_next, model.dt_old) = (0.0, dt_next, 0.0);
     model.finish_init_model()?;
-    Ok(model)
+    Ok((model, in_range))
+}
+
+/// Relaxes a ZAMS model taken at the catalog's edge mass to `init_mass`,
+/// as `get_zams_model` does when `get1_zams_model` reports `in_range =
+/// .false.` (`star/private/init_model.f90:118-127`).
+///
+/// `dt_next` starts at `1d2*secyer`, `do_relax_mass` runs with
+/// `lg_max_abs_mdot = -3.5` (`:78`), `initial_mass` is set back to
+/// `init_mass`, and `dt_next` is limited to `1d2*secyer` again.
+///
+/// # Errors
+/// The errors of `do_relax_mass`.
+pub(crate) fn relax_out_of_range_zams_mass(
+    model: &mut StarModel,
+    init_mass: f64,
+    extras: &mut dyn crate::inlist::runner::StarExtras,
+) -> Result<(), StarError> {
+    model.dt_next = 1.0e2 * SECYER;
+    crate::init::relax_mass_comp::do_relax_mass(
+        model, init_mass, -3.5, extras,
+    )?;
+    model.controls.initial_mass = init_mass;
+    // `init_model.o` `get_zams_model+0x3079`:
+    // `minsd 0x10(%rax)[dt_next], %xmm0[1d2*secyer]`.
+    model.dt_next = spyres_math::f_min_mesa(1.0e2 * SECYER, model.dt_next);
+    Ok(())
 }
 
 /// Loads a ZAMS [`StarModel`] from the built-in `zams_z2m2_y28` catalog.
 ///
 /// # Errors
-/// Returns [`StarError`] if `controls.initial_mass` is non-finite or
-/// non-positive, or if model initialization fails.
+/// Returns [`StarError`] if `controls.initial_mass` is non-finite, or if
+/// model initialization fails.
 pub fn load_zams_model(
     controls: StarControls,
     job: StarJobControls,
@@ -692,6 +829,19 @@ pub fn load_zams_model_with_case_dir(
     job: StarJobControls,
     case_dir: Option<&Path>,
 ) -> Result<StarModel, StarError> {
+    load_zams_model_with_case_dir_in_range(controls, job, case_dir).map(|r| r.0)
+}
+
+/// [`load_zams_model_with_case_dir`], also returning `in_range` (see
+/// [`load_zams_model_from_catalog_in_range`]).
+///
+/// # Errors
+/// As [`load_zams_model_with_case_dir`].
+pub(crate) fn load_zams_model_with_case_dir_in_range(
+    controls: StarControls,
+    job: StarJobControls,
+    case_dir: Option<&Path>,
+) -> Result<(StarModel, bool), StarError> {
     if let Some(data_dir) = resolve_star_mesa_data_dir(&job.mesa_dir, case_dir)
     {
         let zams_name = controls.zams_filename.trim();
@@ -723,7 +873,35 @@ pub fn load_zams_model_with_case_dir(
             )));
         };
         let catalog = load_cached_zams_catalog(chosen)?;
-        return load_zams_model_from_catalog(&catalog, controls, job);
+        return load_zams_model_from_catalog_in_range(&catalog, controls, job);
     }
-    load_zams_model_from_catalog(ZamsCatalog::builtin(), controls, job)
+    // Without a MESA data directory the embedded copy stands in for
+    // `<mesa_data_dir>/star_data/zams_models/zams_z2m2_y28.data`; any file
+    // `get1_zams_model` opens first by its own name is still read
+    // (`star/private/init_model.f90:162-173`).
+    let zams_name = controls.zams_filename.trim();
+    if !zams_name.is_empty() {
+        let local_path = match case_dir {
+            Some(dir) if !Path::new(zams_name).is_absolute() => {
+                dir.join(zams_name)
+            }
+            _ => PathBuf::from(zams_name),
+        };
+        if local_path.is_file() {
+            let catalog = load_cached_zams_catalog(&local_path)?;
+            return load_zams_model_from_catalog_in_range(
+                &catalog, controls, job,
+            );
+        }
+    }
+    if zams_name != BUILTIN_ZAMS_FILENAME {
+        return Err(StarError::IoError(format!(
+            "failed to open '{zams_name}': no MESA data directory to search \
+             (star/private/init_model.f90:162-173)"
+        )));
+    }
+    load_zams_model_from_catalog_in_range(ZamsCatalog::builtin(), controls, job)
 }
+
+/// The data file the embedded catalog reproduces.
+const BUILTIN_ZAMS_FILENAME: &str = "zams_z2m2_y28.data";

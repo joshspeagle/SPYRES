@@ -175,6 +175,22 @@ macro_rules! impl_py_star_model {
                 self.inner.dt_next = dt;
             }
 
+            /// Whether the MLT evaluation may set `mlt_vc`
+            /// (`s% okay_to_set_mlt_vc`). A new star starts with `.false.`
+            /// (`star/private/init.f90:541`).
+            #[getter]
+            pub const fn okay_to_set_mlt_vc(&self) -> bool {
+                self.inner.aux.okay_to_set_mlt_vc
+            }
+
+            /// Sets `s% okay_to_set_mlt_vc`; `finish_load_model` sets it
+            /// `.true.` for a model without saved `mlt_vc`
+            /// (`star/private/read_model.f90:157-159`).
+            #[setter]
+            pub fn set_okay_to_set_mlt_vc(&mut self, okay: bool) {
+                self.inner.aux.okay_to_set_mlt_vc = okay;
+            }
+
             /// Sets `mesh_delta_coeff` and `varcontrol_target` on `controls`.
             #[pyo3(signature = (
                 mesh_delta_coeff=1.0, varcontrol_target=1.0e-3

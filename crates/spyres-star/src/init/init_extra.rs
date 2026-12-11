@@ -62,12 +62,21 @@ pub fn get_revised_mass(
     let init_mass = model.controls.initial_mass;
     let init_z = model.controls.initial_z;
 
-    let loaded = load_saved_mod(
+    let (dt, dt_next) = (model.dt, model.dt_next);
+    let mut loaded = load_saved_mod(
         case_dir,
         model_fname,
         model.controls.clone(),
         model.job.clone(),
     )?;
+    // `do_read_saved_model` sets `dt` and `dt_next` only from a
+    // previous-model block (`star/private/read_model.f90:474-498`). The
+    // reader returns `dt_next = -1` without one, the value `model_builder`
+    // gives it (`star/private/init.f90:925`); called here directly, the star
+    // keeps the values it had (`star/private/init_model.f90:48`).
+    if loaded.dt_next < 0.0 {
+        (loaded.dt, loaded.dt_next) = (dt, dt_next);
+    }
     *model = loaded;
 
     if (model.controls.initial_z - init_z).abs() > 1.0e-3 * init_z {
