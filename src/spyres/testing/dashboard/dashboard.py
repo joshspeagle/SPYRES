@@ -439,8 +439,12 @@ def record_history_entry(
         "date_utc": date_utc,
         "commit": commit_short,
         "event": event_label,
-        "engine_ported_pct": f"{head['engine_tot']['pct_ported']:.1f}",
-        "all_mesa_checked_pct": f"{head['all_tot']['pct_mesa_checked']:.1f}",
+        # Column names predate the routine table (#174); the values are now
+        # the headline routine-line shares over the v0.1.0-scope modules.
+        "engine_ported_pct": f"{head['in_scope_tot']['pct_full']:.1f}",
+        "all_mesa_checked_pct": (
+            f"{head['in_scope_tot']['pct_oracle_exact']:.1f}"
+        ),
         "cases_passing": str(head["hh_tot"]["passing"]),
         "rust_cov_pct": f"{cov['rust']['overall']['percent']:.1f}",
         "python_cov_pct": f"{cov['python']['overall']['percent']:.1f}",

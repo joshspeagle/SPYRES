@@ -31,23 +31,9 @@ from spyres.testing.harness import (
 from spyres.testing.inventory import (
     _port_parsers,
     port_manifest,
-    routine_inventory,
-    routine_table,
 )
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-
-# Legacy pre-#563 verified entries exempted from the exact-oracle
-# routine ceiling. This set may only shrink as #156/#158 gain 0-ULP coverage.
-_LEGACY_PRE_DECISIONS_80_KERNEL_FILES: frozenset[str] = frozenset(
-    {
-        "star/private/diffusion.f90",
-        "star/private/diffusion_support.f90",
-        "star/private/paquette_coeffs.f90",
-        "star/private/phase_separation.f90",
-        "star/private/solve_omega_mix.f90",
-    }
-)
 
 
 def _has_non_comment_data_rows(path: pathlib.Path) -> bool:
@@ -77,103 +63,17 @@ def test_port_manifest_matches_mesa_26_4_1_and_verified_evidence() -> None:
         ),
     )
     assert not errs
-    inv = routine_inventory.load_inventory(
-        REPO_ROOT / routine_inventory.INVENTORY_RELPATH
-    )
-    claims = routine_table.oracle_claims(REPO_ROOT, manifest)
-    table = routine_table.build_table(manifest, inv, REPO_ROOT)
-    by_file = {f["upstream_path"]: f for f in table["files"]}
 
+    # Hand-set statuses no longer feed any reported figure (#174), so the
+    # status ceiling and its exemption sets are retired; a mesa-checked
+    # status must still name committed evidence.
     verified_entries = [e for e in manifest.entries if e.status.is_mesa_checked]
-    kernel_entries = [
-        e
-        for e in verified_entries
-        if e.status == port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS
-    ]
-    non_legacy = [
-        e
-        for e in kernel_entries
-        if e.upstream_path not in _LEGACY_PRE_DECISIONS_80_KERNEL_FILES
-    ]
-    # Regression floor: 6 non-legacy files held kernel_reference_vectors on
-    # main at base SHA 24c9069e (chem x5, hydro_alpha_rti_eqns x1).
-    assert len(non_legacy) >= 6
-
-    below_ceiling = {
-        e.upstream_path
-        for e in kernel_entries
-        if by_file[e.upstream_path]["ceiling"] != "kernel_reference_vectors"
-    }
-    # With the reach gate on (#1520) the derived ceiling of a file drops
-    # when its oracle routines are demoted. The files that sit above the
-    # gated ceiling today are pinned in ceiling_pending.txt; the set may
-    # only shrink, so a new file above the ceiling fails here.
-    pending = {
-        ln.strip()
-        for ln in (REPO_ROOT / "benchmarks/dashboard/reach/ceiling_pending.txt")
-        .read_text(encoding="utf-8")
-        .splitlines()
-        if ln.strip() and not ln.startswith("#")
-    }
-    assert pending <= {e.upstream_path for e in manifest.entries}
-    assert below_ceiling <= _LEGACY_PRE_DECISIONS_80_KERNEL_FILES | pending
-
-    case_verified = [
-        e
-        for e in verified_entries
-        if e.status == port_manifest.PortStatus.CASE_LEVEL_EVIDENCE
-    ]
-    assert not case_verified
-    assert len(kernel_entries) == len(verified_entries)
     for entry in verified_entries:
         assert entry.status == port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS
         assert entry.evidence_artifacts
         for art_rel in entry.evidence_artifacts:
             assert _has_non_comment_data_rows(REPO_ROOT / art_rel), art_rel
         assert entry.evidence_tests
-
-    # Pinned files are judged by the gate (#1520), not by this exact-count
-    # check; they leave ceiling_pending.txt as their reach reports complete.
-    for entry in (e for e in non_legacy if e.upstream_path not in pending):
-        rec = by_file[entry.upstream_path]
-        applicable = rec["routines"] - rec["routines_na"]
-        assert applicable > 0, entry.upstream_path
-        assert rec["routines_full"] == applicable, entry.upstream_path
-        assert rec["routines_partial"] == 0, entry.upstream_path
-        assert rec["routines_unmapped"] == 0, entry.upstream_path
-        assert rec["routines_oracle_exact"] == applicable, entry.upstream_path
-        assert rec["ceiling"] == "kernel_reference_vectors", entry.upstream_path
-        prefix = f"{entry.upstream_path}::"
-        exact_claims = [
-            c
-            for c in claims
-            if c.routine.startswith(prefix)
-            and c.precision == "exact"
-            and c.counts
-        ]
-        matching_claims = [
-            c for c in exact_claims if c.test in set(entry.evidence_tests)
-        ]
-        assert matching_claims, entry.upstream_path
-        assert any(
-            c.reference in set(entry.evidence_artifacts)
-            for c in matching_claims
-        ), entry.upstream_path
-
-
-def test_legacy_pre_decisions_80_kernel_files_cap() -> None:
-    """Legacy exemption set is capped at 5 known #156/#158 files only."""
-    known_legacy = frozenset(
-        {
-            "star/private/diffusion.f90",
-            "star/private/diffusion_support.f90",
-            "star/private/paquette_coeffs.f90",
-            "star/private/phase_separation.f90",
-            "star/private/solve_omega_mix.f90",
-        }
-    )
-    assert len(_LEGACY_PRE_DECISIONS_80_KERNEL_FILES) <= 5
-    assert _LEGACY_PRE_DECISIONS_80_KERNEL_FILES <= known_legacy
 
 
 def test_port_manifest_rejects_ported_without_routine_counterpart() -> None:
@@ -602,7 +502,8 @@ def test_dashboard_overview_is_compact_and_covers_every_module() -> None:
         mod = row["module"]
         assert sum(1 for ln in lines if ln.startswith(f"| `{mod}` | `")) == 1
     assert block.count("```mermaid") == 2
-    assert "img.shields.io/badge/engine%20ported-" in block
+    assert "img.shields.io/badge/routines%20ported-" in block
+    assert "img.shields.io/badge/exact%20MESA%20oracle-" in block
     hh = _render.summarize_headline(data)["hh_tot"]
     assert f"**{hh['passing']} / {hh['total']}**" in block
     page = _render.render_docs_page(data)
@@ -615,7 +516,7 @@ def test_site_files_publish_badge_endpoints_matching_the_overview() -> None:
     data = dashboard.build_dashboard_data(REPO_ROOT, mesa_dir)
     files = dashboard.render_site_files(data)
     specs = _overview.badge_specs(data, _render.summarize_headline(data))
-    assert len(specs) == 6
+    assert len(specs) == 7
     for spec in specs:
         payload = json.loads(files[f"badges/{spec.slug}.json"])
         assert payload == {

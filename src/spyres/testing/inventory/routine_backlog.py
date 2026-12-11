@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Failing-case attribution for the unmapped-routine backlog (`#611`).
 
-The backlog lists routines of core-engine files with status ``stub``,
-``partial``, or ``absent`` that no gate-checked ``routine_map`` entry names.
+The backlog lists routines of core-engine files that no gate-checked
+``routine_map`` entry names and that are not declared not applicable.
 This module attaches to each routine the non-passing harness cases that
 plausibly need it, using one mechanical signal only: the free-text ``reason``
 of each declared gap in ``benchmarks/history_harness/known_gaps.toml``.
@@ -32,7 +32,6 @@ import tomllib
 from typing import Any
 
 GAPS_RELPATH = "benchmarks/history_harness/known_gaps.toml"
-BACKLOG_STATUSES = ("stub", "partial", "absent")
 _IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _FILE = re.compile(r"[A-Za-z0-9_]+\.(?:f90|F90|f|inc|dek)\b")
 

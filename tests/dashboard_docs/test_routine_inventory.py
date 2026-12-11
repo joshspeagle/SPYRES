@@ -563,23 +563,34 @@ def test_routine_table_files_match_regeneration() -> None:
             assert proc.returncode != 0, rel
 
 
-def test_routine_table_engine_whole_file_figure_matches_the_manifest() -> None:
-    """The whole-file fraction in the table uses the headline definition."""
+def test_routine_table_file_status_is_derived_from_its_routine_counts() -> None:
+    """Every file status follows its counts; file counts sum per module."""
     manifest = port_manifest.load_port_manifest_from_repo(REPO_ROOT)
+    inv = routine_inventory.load_inventory(
+        REPO_ROOT / routine_inventory.INVENTORY_RELPATH
+    )
+    table = routine_table.build_table(
+        manifest, inv, REPO_ROOT, oracle_ids=(set(), set()), gaps=[]
+    )
+    for f in table["files"]:
+        assert f["status"] == routine_table.derived_status(
+            f["routines"],
+            f["routines"] - f["routines_na"],
+            f["routines_full"],
+            f["routines_partial"],
+            f["module"] in port_manifest.DEFERRED_SCOPE_MODULES,
+        ), f["upstream_path"]
+    for mod, m in table["modules"].items():
+        by_status = sum(m[f"files_{st}"] for st in routine_table.FILE_STATUSES)
+        assert by_status == m["files"], mod
     core = [
         e
         for e in manifest.entries
         if e.module in port_manifest.CORE_ENGINE_MODULES
     ]
-    ported = sum(e.upstream_lines for e in core if e.status.is_ported)
-    total = sum(e.upstream_lines for e in core)
-    inv = routine_inventory.load_inventory(
-        REPO_ROOT / routine_inventory.INVENTORY_RELPATH
+    assert table["engine"]["upstream_lines"] == sum(
+        e.upstream_lines for e in core
     )
-    table = routine_table.build_table(manifest, inv, REPO_ROOT)
-    assert table["engine"]["upstream_lines"] == total
-    assert table["engine"]["lines_in_whole_file_ported"] == ported
-    assert table["engine"]["lines_full"] <= total
 
 
 def test_own_lines_of_all_routines_plus_outside_lines_equal_file_lines() -> (

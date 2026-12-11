@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Oracle evidence, status ceiling, and backlog attribution (`#611`)."""
+"""Oracle evidence, derived file status, and backlog attribution (`#611`)."""
 
 from __future__ import annotations
 
@@ -22,22 +22,33 @@ S = port_manifest.PortStatus
 
 
 @pytest.mark.parametrize(
-    ("routines", "mapped", "oracle", "expected"),
+    ("routines", "applicable", "full", "partial", "deferred", "expected"),
     [
-        (0, 0, 0, None),
-        (4, 0, 0, None),
-        (4, 1, 1, S.PARTIAL),
-        (4, 3, 3, S.PARTIAL),
-        (4, 4, 0, S.PORTED_UNCHECKED),
-        (4, 4, 3, S.PORTED_UNCHECKED),
-        (4, 4, 4, S.KERNEL_REFERENCE_VECTORS),
+        (0, 0, 0, 0, False, "no_routines"),
+        (3, 0, 0, 0, False, "na"),
+        (4, 4, 0, 0, False, "absent"),
+        (4, 3, 0, 1, False, "partial"),
+        (4, 4, 3, 0, False, "partial"),
+        (4, 4, 3, 1, False, "partial"),
+        (4, 4, 4, 0, False, "full"),
+        (4, 3, 3, 0, False, "full"),
+        (4, 4, 0, 0, True, "deferred_scope"),
     ],
 )
-def test_status_ceiling_follows_the_documented_rule(
-    routines: int, mapped: int, oracle: int, expected: S | None
+def test_derived_status_follows_the_documented_rule(
+    routines: int,
+    applicable: int,
+    full: int,
+    partial: int,
+    deferred: bool,
+    expected: str,
 ) -> None:
-    """None mapped gives no claim; all mapped and all oracle gives vectors."""
-    assert routine_table.status_ceiling(routines, mapped, oracle) == expected
+    """Full only when every applicable routine is full; N/A never blocks."""
+    got = routine_table.derived_status(
+        routines, applicable, full, partial, deferred
+    )
+    assert got == expected
+    assert got in routine_table.FILE_STATUSES
 
 
 def _mini(
@@ -103,14 +114,14 @@ def test_oracle_level_needs_a_listed_routine_id_and_a_mapped_target(
     row = _row(t)
     assert (row["routines_full"], row["routines_oracle_exact"]) == (2, 1)
     assert row["lines_oracle_exact"] == 10
-    assert row["ceiling"] == "ported_unchecked"
+    assert row["status"] == "full"
     assert t["engine"]["routines_oracle_exact"] == 1
 
 
-def test_print_precision_evidence_does_not_raise_the_ceiling(
+def test_print_precision_evidence_is_counted_apart_from_exact(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Print-only oracle ids are counted apart and never reach vectors."""
+    """Print-only oracle ids are counted apart; exact ids take precedence."""
     manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
     both = {"star/private/x.f90::One", "star/private/x.f90::Two"}
     t = routine_table.build_table(
@@ -121,7 +132,6 @@ def test_print_precision_evidence_does_not_raise_the_ceiling(
         0,
         2,
     )
-    assert row["ceiling"] == "ported_unchecked"
     t = routine_table.build_table(
         manifest,
         inv,
@@ -135,7 +145,6 @@ def test_print_precision_evidence_does_not_raise_the_ceiling(
         2,
         0,
     )
-    assert row["ceiling"] == "kernel_reference_vectors"
 
 
 def test_oracle_level_ignores_unmapped_routines(
@@ -153,41 +162,28 @@ def test_oracle_level_ignores_unmapped_routines(
         reach_demoted={},
     )
     assert _row(t)["routines_oracle_exact"] == 0
-    assert _row(t)["ceiling"] == "partial"
+    assert _row(t)["status"] == "partial"
 
 
-def test_ceiling_report_lists_exceeding_and_raise_candidate_files(
-    tmp_path: pathlib.Path,
+@pytest.mark.parametrize(
+    "status", [S.ABSENT, S.PARTIAL, S.KERNEL_REFERENCE_VECTORS]
+)
+def test_file_status_is_derived_from_routines_not_the_manifest(
+    tmp_path: pathlib.Path, status: S
 ) -> None:
-    """Status above the ceiling and fully mapped partial files are listed."""
-    manifest, inv = _mini(tmp_path, S.KERNEL_REFERENCE_VECTORS, ("One", "Two"))
+    """The hand-set manifest status never changes a routine-table row."""
+    manifest, inv = _mini(tmp_path, status, ("One",))
     t = routine_table.build_table(
         manifest, inv, tmp_path, oracle_ids=(set(), set()), gaps=[]
     )
-    rep = t["ceiling"]
-    assert [f["ceiling"] for f in rep["files_exceeding_ceiling"]] == [
-        "ported_unchecked"
-    ]
-    assert rep["raise_candidates"] == []
-    manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
+    assert _row(t)["status"] == "partial"
+    manifest, inv = _mini(tmp_path, status, ())
     t = routine_table.build_table(
         manifest, inv, tmp_path, oracle_ids=(set(), set()), gaps=[]
     )
-    assert t["ceiling"]["files_exceeding_ceiling"] == []
-    assert len(t["ceiling"]["raise_candidates"]) == 1
-
-
-def test_ceiling_report_makes_no_claim_for_files_without_mapped_routines(
-    tmp_path: pathlib.Path,
-) -> None:
-    """A ported file with no mapped routine is counted, not flagged."""
-    manifest, inv = _mini(tmp_path, S.PORTED_UNCHECKED, ())
-    t = routine_table.build_table(
-        manifest, inv, tmp_path, oracle_ids=(set(), set()), gaps=[]
-    )
-    rep = t["ceiling"]
-    assert rep["files_exceeding_ceiling"] == []
-    assert rep["ported_files_without_ceiling_claim"] == 1
+    assert _row(t)["status"] == "absent"
+    assert t["engine"]["files_absent"] == 1
+    assert len(t["backlog"]) == 2
 
 
 def _backlog() -> list[dict[str, Any]]:
@@ -249,12 +245,11 @@ def test_committed_table_oracle_counts_do_not_exceed_mapped_counts() -> None:
     listed = {i for i in exact if i.split("::")[0] in inv["files"]}
     assert t["engine"]["routines_oracle_exact"] <= len(listed)
     core = port_manifest.CORE_ENGINE_MODULES
+    by_file = {f["upstream_path"]: f for f in t["files"]}
     for b in t["backlog"]:
-        entry = next(
-            e for e in manifest.entries if e.upstream_path == b["upstream_path"]
-        )
-        assert entry.module in core
-        assert entry.status.value in routine_backlog.BACKLOG_STATUSES
+        row = by_file[b["upstream_path"]]
+        assert row["module"] in core
+        assert row["status"] in ("absent", "partial")
 
 
 def _dup_inventory() -> dict[str, Any]:
@@ -439,7 +434,7 @@ def test_mapped_parent_does_not_credit_unmapped_children(
 def test_partial_marker_moves_a_mapped_routine_to_its_own_level(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Partial routines are neither full nor unmapped, and cap the ceiling."""
+    """Partial routines are neither full nor unmapped; the file is partial."""
     manifest = _nest_manifest(tmp_path, ("tail", "solo_x"), ("tail",))
     t = routine_table.build_table(
         manifest,
@@ -451,7 +446,7 @@ def test_partial_marker_moves_a_mapped_routine_to_its_own_level(
     row = _row(t)
     assert (row["routines_full"], row["routines_partial"]) == (0, 1)
     assert (row["lines_partial"], row["lines_unmapped"]) == (10, 40)
-    assert row["ceiling"] == "partial"
+    assert row["status"] == "partial"
     assert t["engine"]["pct_lines_partial"] == _pct(10, 60)
     assert t["engine"]["pct_lines_full"] == 0.0
 
@@ -460,10 +455,10 @@ def _pct(num: int, den: int) -> float:
     return round(100.0 * num / den, 1)
 
 
-def test_partial_routine_blocks_the_raise_and_gets_no_oracle_credit(
+def test_partial_routine_keeps_the_file_partial_and_gets_no_oracle_credit(
     tmp_path: pathlib.Path,
 ) -> None:
-    """A file with one partial routine is not a raise candidate."""
+    """A file with one partial routine is not full, even when all mapped."""
     keys = ("parent", "parent::kid_a", "parent::kid_b", "tail")
     manifest = _nest_manifest(tmp_path, keys, ("tail",))
     ids = {"star/private/x.f90::tail"}
@@ -476,7 +471,7 @@ def test_partial_routine_blocks_the_raise_and_gets_no_oracle_credit(
         reach_demoted={},
     )
     assert _row(t)["routines_oracle_exact"] == 0
-    assert t["ceiling"]["raise_candidates"] == []
+    assert _row(t)["status"] == "partial"
     manifest = _nest_manifest(tmp_path, keys)
     t = routine_table.build_table(
         manifest,
@@ -485,8 +480,8 @@ def test_partial_routine_blocks_the_raise_and_gets_no_oracle_credit(
         oracle_ids=(set(), set()),
         gaps=[],
     )
-    assert _row(t)["ceiling"] == "ported_unchecked"
-    assert len(t["ceiling"]["raise_candidates"]) == 1
+    assert _row(t)["status"] == "full"
+    assert t["engine"]["files_full"] == 1
 
 
 def _na(routine: str, parent: str = "") -> routine_na.NotApplicable:
@@ -495,10 +490,10 @@ def _na(routine: str, parent: str = "") -> routine_na.NotApplicable:
     )
 
 
-def test_na_routines_stay_in_the_denominator_and_do_not_block_the_ceiling(
+def test_na_routines_stay_in_the_denominator_and_do_not_block_full_status(
     tmp_path: pathlib.Path,
 ) -> None:
-    """N/A is its own level; both fractions are reported; ceiling ignores it."""
+    """N/A is its own level; both fractions are reported; status skips it."""
     manifest = _nest_manifest(tmp_path, ("parent", "parent::kid_a", "tail"))
     na = [_na("kid_b", "parent")]
     t = routine_table.build_table(
@@ -512,7 +507,7 @@ def test_na_routines_stay_in_the_denominator_and_do_not_block_the_ceiling(
     row = _row(t)
     assert (row["routines_na"], row["lines_na"]) == (1, 5)
     assert (row["routines_full"], row["lines_full"]) == (3, 45)
-    assert row["ceiling"] == "ported_unchecked"
+    assert row["status"] == "full"
     eng = t["engine"]
     assert eng["pct_lines_na"] == _pct(5, 60)
     assert eng["pct_lines_full"] == _pct(45, 60)

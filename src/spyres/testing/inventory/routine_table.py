@@ -36,10 +36,9 @@ source reaches is reported as ``oracle_exact_unreached`` instead. The
 and is not computed. No status in the manifest is read as evidence of a
 routine.
 
-Each file also gets a derived status ceiling (see ``status_ceiling``) from
-full mappings only, and the table reports where the hand-set status exceeds it
-or sits below it. The ceiling is reported only; nothing gates on it and no
-status is changed. The backlog of unmapped routines carries failing-case
+Each file gets a status derived from its routines alone (see
+``derived_status``); the hand-set ``status`` of the port manifest is not
+read. The backlog of unmapped core-engine routines carries failing-case
 attribution from ``routine_backlog``.
 
 Renders are verified in memory and asserted untracked in git by
@@ -73,7 +72,6 @@ JSON_RELPATH = "notes/audit/routine_table.json"
 GENERATOR = "scripts/dashboard/build_routine_table.py"
 BACKLOG_MARKDOWN_ROWS = 40
 ATTRIBUTED_MARKDOWN_ROWS = 40
-CEILING_MARKDOWN_ROWS = 10
 LEVELS = (
     "full",
     "partial",
@@ -83,6 +81,15 @@ LEVELS = (
     "oracle_exact",
     "oracle_exact_unreached",
     "oracle_print",
+)
+# Derived file statuses, in display order (see `derived_status`).
+FILE_STATUSES = (
+    "full",
+    "partial",
+    "absent",
+    "na",
+    "no_routines",
+    "deferred_scope",
 )
 
 
@@ -126,41 +133,42 @@ def _pct(num: int, den: int) -> float:
     return round(100.0 * num / den, 1) if den else 0.0
 
 
-def status_ceiling(
-    routines: int, mapped: int, oracle: int, partial: int = 0
-) -> port_manifest.PortStatus | None:
-    """Return the highest status the routine evidence supports, or ``None``.
+def derived_status(
+    routines: int, applicable: int, full: int, partial: int, deferred: bool
+) -> str:
+    """Return a file's status derived from its routines (`#174`).
 
-    The rule, applied to the applicable routines of one inventory file (those
-    not declared not applicable) with ``mapped`` counting full mappings only:
+    The rule, over the file's inventory routines:
 
-    * no routines, or none mapped in full or in part: ``None``;
-    * any routine partial or unmapped: ``partial``;
-    * all routines mapped in full: ``ported_unchecked``;
-    * all routines mapped in full and each also has exact (0-ULP) oracle
-      evidence: ``kernel_reference_vectors``. Print-precision oracles do not
-      count toward this ceiling.
-
-    ``case_level_evidence`` is never a ceiling because the ``exercised`` level
-    is not derived. Contained procedures count as routines, so a file is
-    eligible only when they are mapped too.
+    * a file of a deferred-scope module (`#172`): ``deferred_scope``;
+    * no routines in the inventory: ``no_routines`` (declarations, include
+      files and data tables; routine evidence says nothing about them);
+    * every routine declared not applicable: ``na``;
+    * every applicable routine mapped in full: ``full``;
+    * no applicable routine mapped in full or in part: ``absent``;
+    * otherwise: ``partial``.
 
     Args:
-        routines: Number of applicable inventory routines in the file.
-        mapped: How many of them are mapped in full.
-        oracle: How many of them have exact (0-ULP) oracle evidence.
-        partial: How many of them are mapped in part.
+        routines: Number of inventory routines in the file.
+        applicable: How many of them are not declared not applicable.
+        full: How many applicable routines are mapped in full.
+        partial: How many applicable routines are mapped in part.
+        deferred: Whether the file belongs to a deferred-scope module.
 
     Returns:
-        The ceiling status, or ``None`` when the evidence makes no claim.
+        One of `FILE_STATUSES`.
     """
-    if routines == 0 or mapped + partial == 0:
-        return None
-    if mapped < routines:
-        return port_manifest.PortStatus.PARTIAL
-    if oracle == routines:
-        return port_manifest.PortStatus.KERNEL_REFERENCE_VECTORS
-    return port_manifest.PortStatus.PORTED_UNCHECKED
+    if deferred:
+        return "deferred_scope"
+    if routines == 0:
+        return "no_routines"
+    if applicable == 0:
+        return "na"
+    if full == applicable:
+        return "full"
+    if full + partial == 0:
+        return "absent"
+    return "partial"
 
 
 def _credited(keys: list[str], routines: list[list[Any]]) -> set[int]:
@@ -326,32 +334,27 @@ def build_table(
         }
         count = {k: len(v) for k, v in levels.items()}
         lines = {k: sum(own[i] for i in v) for k, v in levels.items()}
-        n_applicable = len(routines) - count["na"]
-        ceiling = status_ceiling(
-            n_applicable,
+        status = derived_status(
+            len(routines),
+            len(routines) - count["na"],
             count["full"],
-            count["oracle_exact"],
             count["partial"],
+            is_deferred,
         )
         row: dict[str, Any] = {
             "upstream_path": entry.upstream_path,
             "module": entry.module,
-            "status": entry.status.value,
+            "status": status,
             "upstream_lines": rec["lines"],
             "routines": len(routines),
             "lines_in_routines": sum(own.values()),
             "lines_outside_routines": rec["outside"],
-            "whole_file_ported": entry.status.is_ported,
-            "ceiling": ceiling.value if ceiling else None,
         }
         for level in LEVELS:
             row[f"routines_{level}"] = count[level]
             row[f"lines_{level}"] = lines[level]
         files.append(row)
-        if (
-            entry.module in port_manifest.CORE_ENGINE_MODULES
-            and entry.status.value in routine_backlog.BACKLOG_STATUSES
-        ):
+        if entry.module in port_manifest.CORE_ENGINE_MODULES:
             backlog.extend(
                 {
                     "upstream_path": entry.upstream_path,
@@ -448,34 +451,8 @@ def build_table(
         },
         "engine": engine,
         "modules": modules,
-        "ceiling": _ceiling_report(files),
         "files": files,
         "backlog": backlog,
-    }
-
-
-def _ceiling_report(files: list[dict[str, Any]]) -> dict[str, Any]:
-    """List files whose status exceeds, or could be raised to, the ceiling."""
-    rank = {s.value: s.rank for s in port_manifest.PortStatus}
-    exceed: list[dict[str, Any]] = []
-    candidates: list[dict[str, Any]] = []
-    no_claim_ported = 0
-    for f in files:
-        if f["ceiling"] is None:
-            no_claim_ported += f["whole_file_ported"]
-            continue
-        if rank[f["status"]] > rank[f["ceiling"]]:
-            exceed.append(f)
-        elif (
-            f["status"] == "partial"
-            and rank[f["ceiling"]] >= rank["ported_unchecked"]
-        ):
-            candidates.append(f)
-    order = lambda f: (-f["upstream_lines"], f["upstream_path"])  # noqa: E731
-    return {
-        "files_exceeding_ceiling": sorted(exceed, key=order),
-        "raise_candidates": sorted(candidates, key=order),
-        "ported_files_without_ceiling_claim": no_claim_ported,
     }
 
 
@@ -494,9 +471,9 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     for level in LEVELS:
         out[f"routines_{level}"] = sum(f[f"routines_{level}"] for f in rows)
         out[f"lines_{level}"] = sum(f[f"lines_{level}"] for f in rows)
-    whole = sum(f["upstream_lines"] for f in rows if f["whole_file_ported"])
+    for status in FILE_STATUSES:
+        out[f"files_{status}"] = sum(1 for f in rows if f["status"] == status)
     applicable = total - out["lines_na"]
-    out["lines_in_whole_file_ported"] = whole
     out["pct_lines_full"] = _pct(out["lines_full"], total)
     out["pct_lines_partial"] = _pct(out["lines_partial"], total)
     out["pct_lines_deferred_scope"] = _pct(out["lines_deferred_scope"], total)
@@ -508,13 +485,12 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out["pct_lines_oracle_exact_unreached"] = _pct(
         out["lines_oracle_exact_unreached"], total
     )
-    out["pct_whole_file_ported"] = _pct(whole, total)
     return out
 
 
 def render_json(table: dict[str, Any]) -> str:
     """Render the table as deterministic JSON, one file row per line."""
-    parts = {k: table[k] for k in ("header", "engine", "modules", "ceiling")}
+    parts = {k: table[k] for k in ("header", "engine", "modules")}
     out = ["{"]
     for key, val in parts.items():
         out.append(f"{json.dumps(key)}: {json.dumps(val)},")
@@ -550,25 +526,9 @@ def _mod_row(label: str, m: dict[str, Any]) -> str:
         f"{m['pct_lines_full_excl_na']:.1f}% | "
         f"{m['pct_lines_oracle_exact']:.1f}% / "
         f"{m['pct_lines_oracle_print']:.1f}% | "
-        f"{m['pct_whole_file_ported']:.1f}% |"
+        f"{m['files_full']:,} / {m['files_partial']:,} / "
+        f"{m['files_absent']:,} |"
     )
-
-
-def _ceiling_rows(rows: list[dict[str, Any]]) -> list[str]:
-    out = [
-        "| File | Status | Ceiling | Lines | Routines | Full | Partial | "
-        "N/A | Oracle (exact / print) |",
-        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ]
-    out.extend(
-        f"| `{f['upstream_path']}` | {f['status']} | "
-        f"{f['ceiling']} | {f['upstream_lines']:,} | {f['routines']:,} | "
-        f"{f['routines_full']:,} | {f['routines_partial']:,} | "
-        f"{f['routines_na']:,} | "
-        f"{f['routines_oracle_exact']:,} / {f['routines_oracle_print']:,} |"
-        for f in rows[:CEILING_MARKDOWN_ROWS]
-    )
-    return out
 
 
 def _backlog_row(i: int, b: dict[str, Any]) -> str:
@@ -614,7 +574,6 @@ def render_markdown(table: dict[str, Any]) -> str:
     """Render the routine-level port table as Markdown."""
     head = table["header"]
     eng = table["engine"]
-    ceil = table["ceiling"]
     lines = [
         "# Routine-level port table (generated)",
         "",
@@ -703,8 +662,10 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"| Line-weighted oracle fraction (exact / print) | "
         f"{eng['pct_lines_oracle_exact']:.1f}% / "
         f"{eng['pct_lines_oracle_print']:.1f}% |",
-        f"| Whole-file ported fraction (existing headline) | "
-        f"{eng['pct_whole_file_ported']:.1f}% |",
+        f"| Files by derived status (full / partial / absent / N/A / "
+        f"no routines) | {eng['files_full']:,} / {eng['files_partial']:,} / "
+        f"{eng['files_absent']:,} / {eng['files_na']:,} / "
+        f"{eng['files_no_routines']:,} |",
         f"| Routines (full / partial / deferred / N/A / unmapped / total) | "
         f"{eng['routines_full']:,} / {eng['routines_partial']:,} / "
         f"{eng['routines_deferred_scope']:,} / "
@@ -716,11 +677,10 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"| Routines with exact oracle rows demoted by the reach gate "
         f"(#1520) | {eng['routines_oracle_exact_unreached']:,} |",
         "",
-        "The fractions answer different questions. The whole-file figure "
-        "counts every line of a file whose hand-set status is ported; the "
-        "line-weighted figures count only the own lines of routines that "
-        "carry the named evidence. Neither is a statement about agreement "
-        "with MESA.",
+        "The line-weighted figures count only the own lines of routines "
+        "that carry the named evidence; the mapping levels are not a "
+        "statement about agreement with MESA, which only the oracle levels "
+        "measure.",
         "",
         "## Oracle reach gate (#1520)",
         "",
@@ -767,7 +727,8 @@ def render_markdown(table: dict[str, Any]) -> str:
         "N/A | Unmapped | Oracle (exact / print) | Upstream lines | "
         "Lines full | Lines partial | Lines deferred | Lines N/A | "
         "Lines unmapped | Outside routines | Full | Partial | Deferred | "
-        "Full excl. N/A | Oracle (exact / print) | Whole-file ported |",
+        "Full excl. N/A | Oracle (exact / print) | "
+        "Files full / partial / absent |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
         "---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
         "---: | ---: | ---: | ---: |",
@@ -775,61 +736,36 @@ def render_markdown(table: dict[str, Any]) -> str:
     lines.extend(_mod_row(f"`{m}`", row) for m, row in table["modules"].items())
     lines += [
         "",
-        "## Derived status ceiling",
+        "## Derived file status",
         "",
-        "The ceiling is the highest status that the routine evidence of a "
-        "file supports. The rule counts full mappings only, over the file's "
-        "applicable routines (those not declared not applicable):",
+        "Each file's status is derived from its routines; the hand-set "
+        "`status` of the port manifest is not read (`#174`):",
         "",
-        "* none mapped in full or in part, or no applicable routines: no "
-        "ceiling claim;",
-        "* any applicable routine partial or unmapped: `partial`, and the "
-        "file is not eligible for a raise;",
-        "* all applicable routines mapped in full: `ported_unchecked`;",
-        "* all mapped in full and each has exact (0-ULP) oracle evidence: "
-        "`kernel_reference_vectors` (print-precision evidence does not "
-        "count).",
+        "* `full`: every applicable routine (not declared N/A) is mapped in "
+        "full;",
+        "* `partial`: some applicable routine is mapped in full or in part, "
+        "and some is not mapped in full;",
+        "* `absent`: no applicable routine is mapped;",
+        "* `na`: every routine is declared not applicable;",
+        "* `no_routines`: the inventory finds no routine in the file "
+        "(declarations, include files, data tables), so routine evidence "
+        "says nothing about it;",
+        "* `deferred_scope`: a file of the deferred `stella` module (`#172`).",
         "",
-        "`case_level_evidence` is never a ceiling because the `exercised` "
-        "level is not derived. Contained procedures count as routines. A "
-        "ceiling over the hand-set status is a candidate for review, not a "
-        "raise: the table reads no status as evidence and changes none, and "
-        "nothing gates on this section.",
+        "## Per file (files with routines, outside deferred scope)",
         "",
-        f"### Hand-set status above the ceiling "
-        f"({len(ceil['files_exceeding_ceiling']):,} files)",
-        "",
-        "Files whose status needs more than the routine evidence gives. Files "
-        "with no ceiling claim are not listed; "
-        f"{ceil['ported_files_without_ceiling_claim']:,} files with a ported "
-        "status have no ceiling claim. Largest ten:",
-        "",
-        *_ceiling_rows(ceil["files_exceeding_ceiling"]),
-        "",
-        f"### `partial` files with every applicable routine mapped in full "
-        f"({len(ceil['raise_candidates']):,} files)",
-        "",
-        "Candidates for a reviewed raise to `ported_unchecked`. Largest ten:",
-        "",
-        *_ceiling_rows(ceil["raise_candidates"]),
-        "",
-        "## Per file (files with a non-absent status or a mapped routine)",
-        "",
-        "| File | Module | Status | Ceiling | Lines | Routines | Full | "
+        "| File | Module | Status | Lines | Routines | Full | "
         "Partial | N/A | Oracle (exact / print) | Lines full | "
         "Lines partial | Lines N/A | "
         "Lines unmapped | Outside |",
-        "| :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | "
+        "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | "
         "---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for f in table["files"]:
-        if f["status"] == "absent" and not (
-            f["routines_full"] or f["routines_partial"] or f["routines_na"]
-        ):
+        if f["status"] in ("no_routines", "deferred_scope"):
             continue
         lines.append(
             f"| `{f['upstream_path']}` | `{f['module']}` | {f['status']} | "
-            f"{f['ceiling'] or '-'} | "
             f"{f['upstream_lines']:,} | {f['routines']:,} | "
             f"{f['routines_full']:,} | {f['routines_partial']:,} | "
             f"{f['routines_na']:,} | "
@@ -845,8 +781,8 @@ def render_markdown(table: dict[str, Any]) -> str:
         "",
         "## Backlog of unmapped core-engine routines",
         "",
-        f"{len(backlog):,} routines in core-engine files with status `stub`, "
-        "`partial`, or `absent` have no gate-checked `routine_map` entry "
+        f"{len(backlog):,} routines in core-engine files have no "
+        "gate-checked `routine_map` entry and are not declared N/A "
         f"({sum(b['lines'] for b in backlog):,} own lines). Partial and "
         "not-applicable routines are not in the backlog. Some may already "
         "be implemented without a map entry; the table cannot tell.",

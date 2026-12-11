@@ -146,6 +146,34 @@ def _write_minimal_coverage_tree(root: pathlib.Path) -> None:
         encoding="utf-8",
     )
 
+    # Routine inventory (#174): a.f90 has one unmapped routine of 10 own
+    # lines; d.f90 one routine of 20 own lines mapped in full to d.rs.
+    (dash_dir / "routine_inventory.json").write_text(
+        json.dumps(
+            {
+                "files": {
+                    "star/private/a.f90": {
+                        "lines": 100,
+                        "outside": 90,
+                        "routines": [["sub_a", "subroutine", "", 1, 10]],
+                    },
+                    "star/private/d.f90": {
+                        "lines": 30,
+                        "outside": 10,
+                        "routines": [["sub_d", "subroutine", "", 1, 20]],
+                    },
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (dash_dir / "test_taxonomy.toml").write_text(
+        "[metadata]\nschema_version = 1\n", encoding="utf-8"
+    )
+    star_src = root / "crates" / "spyres-star" / "src"
+    star_src.mkdir(parents=True, exist_ok=True)
+    (star_src / "d.rs").write_text("pub fn sub_d() {}\n", encoding="utf-8")
+
     audit_dir = root / "notes" / "audit"
     audit_dir.mkdir(parents=True, exist_ok=True)
     (audit_dir / "defaults_diff_26_4_1.md").write_text(
@@ -265,7 +293,7 @@ def test_generated_known_gaps_and_coverage_map_pages_are_fresh() -> None:
 def test_coverage_map_column_sums_and_no_dashboard_json(
     tmp_path: pathlib.Path,
 ) -> None:
-    """Verify `Absent+Stub+Partial+Ported(Unverified)+Verified == LOC`."""
+    """Module rows give routine-table lines, never hand-set statuses."""
     _write_minimal_coverage_tree(tmp_path)
     cov_mod = cast(
         _CoverageMapRenderer,
@@ -284,23 +312,18 @@ def test_coverage_map_column_sums_and_no_dashboard_json(
     checked_totals = 0
     for line in rendered.splitlines():
         if line.startswith(
-            ("| `star` |", "| `const` |", "| **Core", "| **All")
+            ("| `star` |", "| **Core", "| **In-Scope", "| **All")
         ):
             cols = [
                 c.replace("*", "").replace(",", "").strip()
                 for c in line.strip("|").split("|")
             ]
-            up_loc = int(cols[1])
-            absent = int(cols[2])
-            stub = int(cols[3])
-            partial = int(cols[4])
-            ported_unchecked = int(cols[5])
-            verified = int(cols[6])
-            assert (
-                absent + stub + partial + ported_unchecked + verified == up_loc
-            )
+            applicable, full, partial, exact = map(int, cols[2:6])
+            assert (applicable, full, partial, exact) == (30, 20, 0, 0)
+            assert cols[8:10] == ["66.7%", "0.0%"]
             checked_totals += 1
     assert checked_totals == 4
+    assert "Ported (Unchecked)" not in rendered
 
 
 def test_known_gaps_mutated_counts_and_within_tol_guard(

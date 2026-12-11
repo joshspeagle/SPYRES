@@ -143,7 +143,7 @@ def test_table_counts_demoted_routines_as_exact_unreached(
     row = _row(t)
     assert row["routines_oracle_exact"] == 1
     assert row["routines_oracle_exact_unreached"] == 1
-    assert row["ceiling"] == "ported_unchecked"
+    assert row["status"] == "full"
     assert t["engine"]["routines_oracle_exact_unreached"] == 1
 
 
