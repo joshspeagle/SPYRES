@@ -1078,6 +1078,10 @@ class MagneticBrakingStarExtras:
         "other_timestep_limit": "other_timestep_limit",
     }
 
+    # `magnetic_braking` opens with `star_surface_omega_crit` (`:89-90`),
+    # which stores fresh surface rotation averages before the reads below.
+    other_torque_calls_star_surface_omega_crit = True
+
     def __init__(self) -> None:
         self._t_spindown = 1.0e100
         self._j_tot = 0.0
