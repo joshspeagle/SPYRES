@@ -179,7 +179,8 @@ fn test_binary_step_after_donor_xmstar_change_matches_refreshed_donor() {
     }
     spyres_star::evolve::evolve::do_step_part1_set_qs_m_and_dm(
         &mut refreshed.donor,
-    ).expect("set_qs");
+    )
+    .expect("set_qs");
     let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
     assert_ne!(
         bits(&changed.donor.dm),

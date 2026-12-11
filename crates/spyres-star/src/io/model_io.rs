@@ -19,6 +19,11 @@ use crate::io::read_model_extra::{
 use crate::io::report::MESA_REF_VERSION_NUMBER;
 use crate::state::model::StarModel;
 
+/// `set_to_this_Tsurf_factor` default (`star/defaults/star_job.defaults:1380`).
+/// The `&star_job` control is refused (#147), so this is its value in every
+/// run.
+pub(crate) const SET_TO_THIS_TSURF_FACTOR_DEFAULT: f64 = -1.0;
+
 /// Binary `.photo` schema version matching `star_def_version = 19` in
 /// `star_data/public/star_data_def.f90`.
 pub const STAR_DEF_VERSION: i32 = 19;
@@ -532,11 +537,8 @@ pub fn write_mod_string(model: &StarModel) -> Result<String, StarError> {
             )
         });
     let sh = &model.aux.step_hist;
-    let tsurf_factor = if sh.force_tsurf_factor > 0.0 {
-        sh.force_tsurf_factor
-    } else {
-        1.0
-    };
+    // `s% Tsurf_factor` (`star/private/write_model.f90:153-155`).
+    let tsurf_factor = c.misc.tsurf_factor;
     let data = ModWriteData {
         version_number: MESA_REF_VERSION_NUMBER,
         star_mass: model.mstar / MSUN,
@@ -1120,8 +1122,15 @@ pub fn read_mod_str_with_dir(
         controls.tau_factor = props.tau_factor;
         force_tau_factor = props.tau_factor;
     }
+    // `star/private/read_model.f90:317-325`. `set_to_this_Tsurf_factor` is
+    // a refused `&star_job` control (#147), so it holds its default `-1`
+    // (`star/defaults/star_job.defaults:1380`).
     let mut force_tsurf_factor = 0.0_f64;
-    if (props.tsurf_factor - 1.0).abs() > props.tsurf_factor * 1.0e-9 {
+    if (props.tsurf_factor - controls.misc.tsurf_factor).abs()
+        > props.tsurf_factor * 1.0e-9
+        && controls.misc.tsurf_factor != SET_TO_THIS_TSURF_FACTOR_DEFAULT
+    {
+        controls.misc.tsurf_factor = props.tsurf_factor;
         force_tsurf_factor = props.tsurf_factor;
     }
     let mut force_opacity_factor = 0.0_f64;

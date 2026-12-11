@@ -34,6 +34,7 @@ impl InlistBundle {
                 atm_fixed_teff,
                 atm_fixed_tsurf,
                 atm_fixed_psurf,
+                tsurf_factor,
             ]
         );
         map_bools!(
@@ -62,7 +63,20 @@ impl InlistBundle {
                 use_other_net_derivs,
             ]
         );
-        map_strs!("controls", ctrl, m, [controls_namelist_name]);
+        map_strs!(
+            "controls",
+            ctrl,
+            m,
+            [
+                controls_namelist_name,
+                star_history_dbl_format,
+                star_history_int_format,
+                star_history_txt_format,
+                profile_dbl_format,
+                profile_int_format,
+                profile_txt_format,
+            ]
+        );
         ctrl.try_indexed_strings_onto(
             "controls",
             "fgong_header",
@@ -86,12 +100,7 @@ impl InlistBundle {
         )?;
         map_strs!("controls", ctrl, m, [default_net_name]);
         let c = &mut self.controls;
-        map_bools!(
-            "controls",
-            ctrl,
-            c,
-            [do_normalize_dqs_as_part_of_set_qs]
-        );
+        map_bools!("controls", ctrl, c, [do_normalize_dqs_as_part_of_set_qs]);
         let o = &mut self.controls.output;
         map_bools!(
             "controls",
@@ -99,6 +108,14 @@ impl InlistBundle {
             o,
             [report_dt_hard_limit_retries, report_min_dr_div_cs]
         );
+        // The formats are checked when read, as gfortran would stop at the
+        // first write of a log value.
+        crate::io::report::log_formats::StarLogFormats::history(
+            &self.controls,
+        )?;
+        crate::io::report::log_formats::StarLogFormats::profile(
+            &self.controls,
+        )?;
         Ok(())
     }
 

@@ -17,7 +17,6 @@ const CAT_PP: usize = 0;
 const CAT_CNO: usize = 1;
 const CAT_3ALF: usize = 2;
 
-
 /// Computes the face-interpolated density $\rho_{\mathrm{face},k}$ at interior
 /// face $k \in \{1, \dots, \mathrm{nz}-1\}$ (`star/private/mix_info.f90:118-119`).
 #[must_use]

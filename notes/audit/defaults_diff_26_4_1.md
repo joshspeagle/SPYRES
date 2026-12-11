@@ -7,15 +7,15 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 
 | Namelist | Upstream `26.4.1` Scalars | Matched & Compared | Agree | Value Mismatch | Active Limit Disabled (`None`) | Skipped (Non-Scalar/Computed Rust) | Skipped (No Rust Field) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| star &controls | 1444 | 1298 | 1298 | 0 | 0 | 18 | 128 |
+| star &controls | 1444 | 1305 | 1305 | 0 | 0 | 18 | 121 |
 | star &star_job | 455 | 285 | 285 | 0 | 0 | 1 | 169 |
 | binary &binary_controls + &binary_job | 209 | 205 | 205 | 0 | 0 | 1 | 3 |
 | astero &astero_search_controls | 150 | 137 | 137 | 0 | 0 | 1 | 12 |
 | eos &eos | 102 | 60 | 60 | 0 | 0 | 0 | 42 |
 | kap &kap | 36 | 21 | 21 | 0 | 0 | 0 | 15 |
-| **Total** | **2396** | **2006** | **2006** | **0** | **0** | **21** | **369** |
+| **Total** | **2396** | **2013** | **2013** | **0** | **0** | **21** | **362** |
 
-Denominator: `2006 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched and compared (`2006` agree, `0` value mismatches, `0` `None`-disabled active limits); `21` skipped due to non-scalar/computed Rust initializers; `369` skipped with no Rust field in `SPYRES` (plus `11` multi-subscript array-only upstream controls outside the scalar denominator).
+Denominator: `2013 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched and compared (`2013` agree, `0` value mismatches, `0` `None`-disabled active limits); `21` skipped due to non-scalar/computed Rust initializers; `362` skipped with no Rust field in `SPYRES` (plus `11` multi-subscript array-only upstream controls outside the scalar denominator).
 
 ## Skipped Controls with Rust Fields (Non-Scalar / Computed Initializers)
 
@@ -45,7 +45,7 @@ Denominator: `2006 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched
 
 ## star &controls
 
-All `1298` matched scalar defaults agree with MESA `26.4.1` (`18` skipped as non-scalar/computed Rust initializers; `128` have no Rust field).
+All `1305` matched scalar defaults agree with MESA `26.4.1` (`18` skipped as non-scalar/computed Rust initializers; `121` have no Rust field).
 
 ## star &star_job
 

@@ -345,13 +345,10 @@ pub fn write_pulse_data(
         ("cafein", PulseDataset::Cafein { global, point }) => {
             Ok(PulseSerialized::Text(write_cafein_data(global, point)))
         }
-        ("fgong", PulseDataset::Fgong { global, point }) => write_fgong_data(
-            global,
-            point,
-            &fgong_header_of(c),
-            c.fgong_ivers,
-        )
-        .map(PulseSerialized::Text),
+        ("fgong", PulseDataset::Fgong { global, point }) => {
+            write_fgong_data(global, point, &fgong_header_of(c), c.fgong_ivers)
+                .map(PulseSerialized::Text)
+        }
         ("osc", PulseDataset::Osc { global, point }) => write_osc_data(
             global,
             point,

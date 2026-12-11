@@ -254,18 +254,6 @@ fn parse_energy_eqn_option(s: &str) -> Result<EnergyEqnOption, StarError> {
 pub struct ControlsUnwiredState {
     /// MESA `&controls` field `mach1_mass_upper_limit` (line `149`).
     pub mach1_mass_upper_limit: f64,
-    /// MESA `&controls` field `star_history_dbl_format` (line `173`).
-    pub star_history_dbl_format: String,
-    /// MESA `&controls` field `star_history_int_format` (line `173`).
-    pub star_history_int_format: String,
-    /// MESA `&controls` field `star_history_txt_format` (line `173`).
-    pub star_history_txt_format: String,
-    /// MESA `&controls` field `profile_int_format` (line `182`).
-    pub profile_int_format: String,
-    /// MESA `&controls` field `profile_txt_format` (line `182`).
-    pub profile_txt_format: String,
-    /// MESA `&controls` field `profile_dbl_format` (line `182`).
-    pub profile_dbl_format: String,
     /// MESA `&controls` field `max_num_gyre_points` (line `208`).
     pub max_num_gyre_points: i64,
     /// MESA `&controls` field `trace_mass_location` (line `211`).
@@ -360,8 +348,6 @@ pub struct ControlsUnwiredState {
     pub min_q_for_qhse_timescale: f64,
     /// MESA `&controls` field `report_solver_dt_info` (line `1348`).
     pub report_solver_dt_info: bool,
-    /// MESA `&controls` field `Tsurf_factor` (line `434`).
-    pub tsurf_factor: f64,
     /// MESA `&controls` field `report_bad_negative_xa` (line `1079`).
     pub report_bad_negative_xa: bool,
     /// MESA `&controls` field `trace_evolve` (line `1349`).
@@ -386,12 +372,6 @@ impl Default for ControlsUnwiredState {
     fn default() -> Self {
         Self {
             mach1_mass_upper_limit: -1.0,
-            star_history_dbl_format: String::from("(1pes40.16e3, 1x)"),
-            star_history_int_format: String::from("(i40, 1x)"),
-            star_history_txt_format: String::from("(a40, 1x)"),
-            profile_int_format: String::from("(i40, 1x)"),
-            profile_txt_format: String::from("(a40, 1x)"),
-            profile_dbl_format: String::from("(1pes40.16e3, 1x)"),
             max_num_gyre_points: -1,
             trace_mass_location: 0.0,
             min_tau_for_max_abs_v_location: 0.0,
@@ -439,7 +419,6 @@ impl Default for ControlsUnwiredState {
             max_q_for_qhse_timescale: 1e0,
             min_q_for_qhse_timescale: 0e0,
             report_solver_dt_info: false,
-            tsurf_factor: 1.0,
             report_bad_negative_xa: false,
             trace_evolve: false,
             use_other_remove_surface: false,
@@ -5389,11 +5368,11 @@ fn set_controls_for_writing_part1(
     nml.star_history_header_name
         .clone_from(&controls.output.star_history_header_name); // ctrls_io.f90:2681
     nml.star_history_dbl_format
-        .clone_from(&unwired.star_history_dbl_format); // ctrls_io.f90:2682
+        .clone_from(&controls.misc.star_history_dbl_format); // ctrls_io.f90:2682
     nml.star_history_int_format
-        .clone_from(&unwired.star_history_int_format); // ctrls_io.f90:2683
+        .clone_from(&controls.misc.star_history_int_format); // ctrls_io.f90:2683
     nml.star_history_txt_format
-        .clone_from(&unwired.star_history_txt_format); // ctrls_io.f90:2684
+        .clone_from(&controls.misc.star_history_txt_format); // ctrls_io.f90:2684
     nml.profiles_index_name
         .clone_from(&controls.output.profiles_index_name); // ctrls_io.f90:2686
     nml.profile_data_prefix
@@ -5403,11 +5382,11 @@ fn set_controls_for_writing_part1(
     nml.profile_data_header_suffix
         .clone_from(&controls.output.profile_data_header_suffix); // ctrls_io.f90:2689
     nml.profile_int_format
-        .clone_from(&unwired.profile_int_format); // ctrls_io.f90:2690
+        .clone_from(&controls.misc.profile_int_format); // ctrls_io.f90:2690
     nml.profile_txt_format
-        .clone_from(&unwired.profile_txt_format); // ctrls_io.f90:2691
+        .clone_from(&controls.misc.profile_txt_format); // ctrls_io.f90:2691
     nml.profile_dbl_format
-        .clone_from(&unwired.profile_dbl_format); // ctrls_io.f90:2692
+        .clone_from(&controls.misc.profile_dbl_format); // ctrls_io.f90:2692
     nml.profile_header_include_sys_details =
         controls.output.profile_header_include_sys_details; // ctrls_io.f90:2693
     nml.write_profiles_flag = controls.output.write_profiles_flag; // ctrls_io.f90:2694
@@ -5897,7 +5876,7 @@ fn set_controls_for_writing_part2(
     nml.atm_irradiated_max_iters = controls.atm_irradiated_max_iters as i64; // ctrls_io.f90:3011
     nml.use_compression_outer_bc = controls.use_compression_outer_bc; // ctrls_io.f90:3013
     nml.use_momentum_outer_bc = controls.use_momentum_outer_bc; // ctrls_io.f90:3014
-    nml.tsurf_factor = unwired.tsurf_factor; // ctrls_io.f90:3015
+    nml.tsurf_factor = controls.misc.tsurf_factor; // ctrls_io.f90:3015
     nml.use_zero_pgas_outer_bc = controls.use_zero_pgas_outer_bc; // ctrls_io.f90:3016
     nml.fixed_vsurf = controls.fixed_vsurf; // ctrls_io.f90:3017
     nml.use_fixed_vsurf_outer_bc = controls.use_fixed_vsurf_outer_bc; // ctrls_io.f90:3018
@@ -6062,8 +6041,10 @@ fn set_controls_for_writing_part2(
     nml.z_fraction_ni = controls.mix_wind.z_fraction_ni; // ctrls_io.f90:3161
     nml.z_fraction_cu = controls.mix_wind.z_fraction_cu; // ctrls_io.f90:3162
     nml.z_fraction_zn = controls.mix_wind.z_fraction_zn; // ctrls_io.f90:3163
-    nml.lgt_lo_for_set_new_abundances = controls.misc.lgt_lo_for_set_new_abundances; // ctrls_io.f90:3165
-    nml.lgt_hi_for_set_new_abundances = controls.misc.lgt_hi_for_set_new_abundances; // ctrls_io.f90:3166
+    nml.lgt_lo_for_set_new_abundances =
+        controls.misc.lgt_lo_for_set_new_abundances; // ctrls_io.f90:3165
+    nml.lgt_hi_for_set_new_abundances =
+        controls.misc.lgt_hi_for_set_new_abundances; // ctrls_io.f90:3166
     nml.max_star_mass_for_gain = controls.mix_wind.max_star_mass_for_gain; // ctrls_io.f90:3169
     nml.min_star_mass_for_loss = controls.mix_wind.min_star_mass_for_loss; // ctrls_io.f90:3170
     nml.max_t_center_for_any_mass_loss =
@@ -6324,7 +6305,8 @@ fn set_controls_for_writing_part2(
         controls.mix_wind.use_hydro_merge_limits_in_mesh_plan; // ctrls_io.f90:3333
     nml.screening_mode =
         String::from(screening_mode_to_str(controls.screening_mode)); // ctrls_io.f90:3335
-    nml.default_net_name.clone_from(&controls.misc.default_net_name); // ctrls_io.f90:3336
+    nml.default_net_name
+        .clone_from(&controls.misc.default_net_name); // ctrls_io.f90:3336
     nml.net_logtcut_lo = controls.net_logtcut_lo; // ctrls_io.f90:3338
     nml.net_logtcut_lim = controls.net_logtcut_lim; // ctrls_io.f90:3339
     nml.eps_nuc_factor = controls.eps_nuc_factor; // ctrls_io.f90:3341
@@ -6880,7 +6862,8 @@ fn set_controls_for_writing_part3(
         .clone_from(&controls.solver_test_partials_equ_name); // ctrls_io.f90:3785
     nml.solver_test_partials_show_dx_var_name
         .clone_from(&controls.solver_test_partials_show_dx_var_name); // ctrls_io.f90:3786
-    nml.solver_save_photo_call_number = controls.misc.solver_save_photo_call_number; // ctrls_io.f90:3787
+    nml.solver_save_photo_call_number =
+        controls.misc.solver_save_photo_call_number; // ctrls_io.f90:3787
     nml.fill_arrays_with_nans = unwired.fill_arrays_with_nans; // ctrls_io.f90:3788
     nml.zero_when_allocate = unwired.zero_when_allocate; // ctrls_io.f90:3789
     nml.warn_when_large_rel_run_e_err =
@@ -6922,7 +6905,8 @@ fn set_controls_for_writing_part4(
     nml.include_mlt_pturb_in_thermodynamic_gradients =
         controls.include_mlt_pturb_in_thermodynamic_gradients; // ctrls_io.f90:3808
     nml.include_mlt_corr_to_tdc = controls.include_mlt_corr_to_tdc; // ctrls_io.f90:3809
-    nml.use_tdc_enthalpy_flux_limiter = controls.rsp2.use_tdc_enthalpy_flux_limiter; // ctrls_io.f90:3810
+    nml.use_tdc_enthalpy_flux_limiter =
+        controls.rsp2.use_tdc_enthalpy_flux_limiter; // ctrls_io.f90:3810
     nml.tdc_include_eturb_in_energy_equation =
         controls.tdc_include_eturb_in_energy_equation; // ctrls_io.f90:3811
     nml.use_rsp_form_of_scale_height = controls.use_rsp_form_of_scale_height; // ctrls_io.f90:3812
@@ -7362,7 +7346,8 @@ fn set_controls_for_writing_part4(
         controls.use_other_before_struct_burn_mix; // ctrls_io.f90:4170
     nml.use_other_astero_freq_corr = unwired.use_other_astero_freq_corr; // ctrls_io.f90:4171
     nml.use_other_timestep_limit = controls.ts_stop.use_other_timestep_limit; // ctrls_io.f90:4172
-    nml.use_other_set_pgstar_controls = controls.misc.use_other_set_pgstar_controls; // ctrls_io.f90:4173
+    nml.use_other_set_pgstar_controls =
+        controls.misc.use_other_set_pgstar_controls; // ctrls_io.f90:4173
     nml.use_other_screening = controls.use_other_screening; // ctrls_io.f90:4174
     nml.use_other_rate_get = controls.use_other_rate_get; // ctrls_io.f90:4175
     nml.use_other_net_derivs = controls.misc.use_other_net_derivs; // ctrls_io.f90:4176
@@ -20419,21 +20404,21 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.profile_int_format.clone_from(&val);
-            unwired.profile_int_format = val;
+            controls.misc.profile_int_format = val;
             Ok(true)
         }
         "profile_txt_format" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.profile_txt_format.clone_from(&val);
-            unwired.profile_txt_format = val;
+            controls.misc.profile_txt_format = val;
             Ok(true)
         }
         "profile_dbl_format" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.profile_dbl_format.clone_from(&val);
-            unwired.profile_dbl_format = val;
+            controls.misc.profile_dbl_format = val;
             Ok(true)
         }
         "profile_header_include_sys_details" => {
@@ -22652,21 +22637,21 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.star_history_dbl_format.clone_from(&val);
-            unwired.star_history_dbl_format = val;
+            controls.misc.star_history_dbl_format = val;
             Ok(true)
         }
         "star_history_int_format" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.star_history_int_format.clone_from(&val);
-            unwired.star_history_int_format = val;
+            controls.misc.star_history_int_format = val;
             Ok(true)
         }
         "star_history_txt_format" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.star_history_txt_format.clone_from(&val);
-            unwired.star_history_txt_format = val;
+            controls.misc.star_history_txt_format = val;
             Ok(true)
         }
         "write_controls_info_with_profile" => {
@@ -24472,7 +24457,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.tsurf_factor = val;
-            unwired.tsurf_factor = val;
+            controls.misc.tsurf_factor = val;
             Ok(true)
         }
         "use_zero_pgas_outer_bc" => {

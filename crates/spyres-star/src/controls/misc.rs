@@ -143,6 +143,38 @@ pub struct MiscControls {
     /// `controls.defaults:11769`, `star/private/net.f90:84-91`); rejected
     /// with an `approx` net.
     pub use_other_net_derivs: bool,
+    /// Real edit descriptor of `history.data` (`star_history_dbl_format`,
+    /// `'(1pes40.16e3, 1x)'` default, `controls.defaults:275`,
+    /// `star/private/history.f90:93`).
+    pub star_history_dbl_format: String,
+    /// Integer edit descriptor of `history.data` (`star_history_int_format`,
+    /// `'(i40, 1x)'` default, `controls.defaults:285`,
+    /// `star/private/history.f90:94`).
+    pub star_history_int_format: String,
+    /// Text edit descriptor of `history.data` (`star_history_txt_format`,
+    /// `'(a40, 1x)'` default, `controls.defaults:295`,
+    /// `star/private/history.f90:95`).
+    pub star_history_txt_format: String,
+    /// Real edit descriptor of `profileN.data` (`profile_dbl_format`,
+    /// `'(1pes40.16e3, 1x)'` default, `controls.defaults:378`,
+    /// `star/private/profile.f90:390`).
+    pub profile_dbl_format: String,
+    /// Integer edit descriptor of `profileN.data` (`profile_int_format`,
+    /// `'(i40, 1x)'` default, `controls.defaults:388`,
+    /// `star/private/profile.f90:391`).
+    pub profile_int_format: String,
+    /// Text edit descriptor of `profileN.data` (`profile_txt_format`,
+    /// `'(a40, 1x)'` default, `controls.defaults:398`,
+    /// `star/private/profile.f90:392`).
+    pub profile_txt_format: String,
+    /// Surface temperature factor (`Tsurf_factor`, `1` default,
+    /// `controls.defaults:4702`): stored with the model
+    /// (`star/private/write_model.f90:153-155`), restored from a model file
+    /// or photo (`star/private/read_model.f90:317-325`,
+    /// `star/private/photo_in.f90:101-105`), set by surface removal
+    /// (`star/private/remove_shells.f90:1124-1130`) and written as the
+    /// `Tsurf_factor` history column (`star/private/history.f90:1487-1488`).
+    pub tsurf_factor: f64,
 }
 
 impl Default for MiscControls {
@@ -185,6 +217,13 @@ impl Default for MiscControls {
             atm_fixed_psurf: -1e0,
             use_other_net_get: false,
             use_other_net_derivs: false,
+            star_history_dbl_format: String::from("(1pes40.16e3, 1x)"),
+            star_history_int_format: String::from("(i40, 1x)"),
+            star_history_txt_format: String::from("(a40, 1x)"),
+            profile_dbl_format: String::from("(1pes40.16e3, 1x)"),
+            profile_int_format: String::from("(i40, 1x)"),
+            profile_txt_format: String::from("(a40, 1x)"),
+            tsurf_factor: 1e0,
         }
     }
 }

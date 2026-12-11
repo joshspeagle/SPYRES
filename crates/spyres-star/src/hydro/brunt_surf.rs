@@ -602,8 +602,7 @@ fn fixed_atm_surf_pt(
         AtmOption::FixedTeff => {
             let teff = misc.atm_fixed_teff;
             let teff4 = teff * teff * teff * teff;
-            let t_surf =
-                pow(3.0 / 4.0 * teff4 * (tau_surf + 2.0 / 3.0), 0.25);
+            let t_surf = pow(3.0 / 4.0 * teff4 * (tau_surf + 2.0 / 3.0), 0.25);
             sp.ln_t = log(t_surf);
             sp.ln_p = spyres_eos::radiation_pressure(t_surf);
         }
@@ -621,7 +620,8 @@ fn fixed_atm_surf_pt(
                 );
                 if model.controls.stop_for_bad_nums {
                     return Err(crate::solver::support::fatal_bad_num_error(
-                        "get_surf_PT", msg,
+                        "get_surf_PT",
+                        msg,
                     ));
                 }
                 return Err(StarError::MicrophysicsError(msg));
@@ -632,7 +632,12 @@ fn fixed_atm_surf_pt(
                 sp.ln_t = 0.0;
             } else {
                 let teff = pow(
-                    l_surf / (4.0 * spyres_const::PI * r_surf * r_surf * BOLTZ_SIGMA),
+                    l_surf
+                        / (4.0
+                            * spyres_const::PI
+                            * r_surf
+                            * r_surf
+                            * BOLTZ_SIGMA),
                     0.25,
                 );
                 let t_surf4 =

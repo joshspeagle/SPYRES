@@ -375,8 +375,11 @@ impl SectionControls {
         for (sub_opt, _) in self.ordered_assignments(&low) {
             idxs.push(sub_opt.map_or(Ok(1), |sub| sub.trim().parse::<usize>()));
         }
-        let vals =
-            self.try_get_indexed_strings_bounded(section, key, Some(dst.len()))?;
+        let vals = self.try_get_indexed_strings_bounded(
+            section,
+            key,
+            Some(dst.len()),
+        )?;
         for idx in idxs.into_iter().flatten() {
             if (1..=dst.len()).contains(&idx) {
                 dst[idx - 1].clone_from(&vals[idx - 1]);

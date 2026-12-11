@@ -14,11 +14,8 @@ use super::eval::{
 };
 use super::specs::{HistoryColumnSpec, MesaCellValue};
 use crate::controls::StarError;
-use crate::io::report::{
-    format_mesa_header_str, push_mesa_6line_header, write_fortran_1pes_e3,
-    write_mesa_dbl_width, write_mesa_int_width, StepReportContext,
-    MESA_REF_VERSION_NUMBER, STAR_LOG_COL_WIDTH,
-};
+use crate::io::report::log_formats::{LogHeaderValue, StarLogFormats};
+use crate::io::report::{StepReportContext, MESA_REF_VERSION_NUMBER};
 use crate::state::model::StarModel;
 
 /// Upstream accepts any extra header item name, blank included
@@ -60,7 +57,8 @@ pub fn format_star_history_file_header_with_extra(
 
 /// Formats the 6-line MESA `26.4.1` `history.data` header including both
 /// `extra_history_header_items` (`star/private/history.f90:353-398`) and
-/// appended extra/binary column names (`star/private/history.f90:548-557`).
+/// appended extra/binary column names (`star/private/history.f90:548-557`),
+/// with upstream's default edit descriptors.
 #[must_use]
 pub fn format_star_history_file_header_with_extras(
     model: &StarModel,
@@ -68,30 +66,45 @@ pub fn format_star_history_file_header_with_extras(
     extra_header_items: &[(String, f64)],
     extra_col_names: &[&str],
 ) -> String {
+    format_star_history_file_header_fmt(
+        model,
+        &StarLogFormats::Default,
+        specs,
+        extra_header_items,
+        extra_col_names,
+    )
+}
+
+/// Formats the 6-line `history.data` header with the edit descriptors
+/// `fmts` (`star_history_{dbl,int,txt}_format`, `do_history_info` in
+/// `star/private/history.f90:93-95, 353-405, 469-484`).
+#[must_use]
+pub fn format_star_history_file_header_fmt(
+    model: &StarModel,
+    fmts: &StarLogFormats,
+    specs: &[HistoryColumnSpec],
+    extra_header_items: &[(String, f64)],
+    extra_col_names: &[&str],
+) -> String {
     let o = &model.controls.output;
-    let mut hdr_items: Vec<(&str, String)> =
+    let mut hdr_items: Vec<(&str, LogHeaderValue)> =
         Vec::with_capacity(11 + extra_header_items.len());
     hdr_items.push((
         "version_number",
-        format_mesa_header_str(MESA_REF_VERSION_NUMBER),
+        LogHeaderValue::Str(MESA_REF_VERSION_NUMBER.to_owned()),
     ));
     for (name, value) in crate::io::report::header_provenance() {
-        hdr_items.push((name, format_mesa_header_str(value)));
+        hdr_items.push((name, LogHeaderValue::Str(value.to_owned())));
     }
     // `write_val` writes header values with `dbl_fmt` and no bad-value
     // substitution (`star/private/history.f90:1223-1236`).
-    let raw = |x: f64| {
-        let mut t = String::with_capacity(STAR_LOG_COL_WIDTH + 1);
-        write_fortran_1pes_e3(&mut t, x, STAR_LOG_COL_WIDTH);
-        t
-    };
-    hdr_items.push(("burn_min1", raw(o.burn_min1)));
-    hdr_items.push(("burn_min2", raw(o.burn_min2)));
-    hdr_items.push(("msun", raw(M_SUN)));
-    hdr_items.push(("rsun", raw(R_SUN)));
-    hdr_items.push(("lsun", raw(L_SUN)));
+    hdr_items.push(("burn_min1", LogHeaderValue::Dbl(o.burn_min1)));
+    hdr_items.push(("burn_min2", LogHeaderValue::Dbl(o.burn_min2)));
+    hdr_items.push(("msun", LogHeaderValue::Dbl(M_SUN)));
+    hdr_items.push(("rsun", LogHeaderValue::Dbl(R_SUN)));
+    hdr_items.push(("lsun", LogHeaderValue::Dbl(L_SUN)));
     for (name, val) in extra_header_items {
-        hdr_items.push((name.trim(), raw(*val)));
+        hdr_items.push((name.trim(), LogHeaderValue::Dbl(*val)));
     }
     let spec_names: Vec<String> =
         specs.iter().map(HistoryColumnSpec::column_name).collect();
@@ -103,36 +116,44 @@ pub fn format_star_history_file_header_with_extras(
     col_names.extend_from_slice(extra_col_names);
 
     let mut out = String::with_capacity(512 + col_names.len() * 84);
-    push_mesa_6line_header(
-        &mut out,
-        &hdr_items,
-        &col_names,
-        STAR_LOG_COL_WIDTH,
-    );
+    fmts.push_header(&mut out, &hdr_items, &col_names);
     out
 }
 
 /// Formats one evaluated `history.data` row line plus optional appended `f64`
-/// columns (`do_binary_col` in `star/private/history.f90:548-557`).
+/// columns (`do_binary_col` in `star/private/history.f90:548-557`), with
+/// upstream's default edit descriptors.
 #[must_use]
 pub fn format_star_history_data_line_with_extra(
     row: &[(String, MesaCellValue)],
     extra_cols: &[(String, f64)],
 ) -> String {
+    format_star_history_data_line_fmt(&StarLogFormats::Default, row, extra_cols)
+}
+
+/// Formats one `history.data` row with the edit descriptors `fmts`: a bad
+/// real is written as `-1d99` (`star/private/history.f90:1168-1174`), an
+/// integer with `int_fmt` (`:1184`), and appended extra/binary columns
+/// as `-1d99` when bad (`:548-557`).
+#[must_use]
+pub fn format_star_history_data_line_fmt(
+    fmts: &StarLogFormats,
+    row: &[(String, MesaCellValue)],
+    extra_cols: &[(String, f64)],
+) -> String {
     let mut line =
         String::with_capacity((row.len() + extra_cols.len()) * 41 + 1);
+    let dbl = |line: &mut String, x: f64| {
+        fmts.dbl(line, if x.is_finite() { x } else { -1.0e99 });
+    };
     for (_, val) in row {
         match *val {
-            MesaCellValue::Int(i) => {
-                write_mesa_int_width(&mut line, i, STAR_LOG_COL_WIDTH);
-            }
-            MesaCellValue::Float(x) => {
-                write_mesa_dbl_width(&mut line, x, STAR_LOG_COL_WIDTH);
-            }
+            MesaCellValue::Int(i) => fmts.int(&mut line, i),
+            MesaCellValue::Float(x) => dbl(&mut line, x),
         }
     }
     for (_, x) in extra_cols {
-        write_mesa_dbl_width(&mut line, *x, STAR_LOG_COL_WIDTH);
+        dbl(&mut line, *x);
     }
     let _ = writeln!(line);
     line
@@ -360,6 +381,8 @@ impl IncrementalHistoryWriter {
             model,
             self.specs.len() + extra_cols.len() + self.colors_specs.len(),
         );
+        // `dbl_fmt`, `int_fmt`, `txt_fmt` (`star/private/history.f90:93-95`).
+        let fmts = StarLogFormats::history(&model.controls)?;
         let force_replace = model.controls.output.need_to_set_history_names_etc;
         // Upstream checks for the file before every row and, when it is
         // gone, writes a new one with its header as on the first row
@@ -392,8 +415,9 @@ impl IncrementalHistoryWriter {
                     Vec::with_capacity(extra_cols.len() + color_names.len());
                 extra_names.extend(extra_cols.iter().map(|(k, _)| k.as_str()));
                 extra_names.extend(color_names.iter().map(String::as_str));
-                let hdr = format_star_history_file_header_with_extras(
+                let hdr = format_star_history_file_header_fmt(
                     model,
+                    &fmts,
                     &self.specs,
                     extra_header_items,
                     &extra_names,
@@ -542,9 +566,9 @@ impl IncrementalHistoryWriter {
                 };
                 tail.push((sp.column_name(), val));
             }
-            format_star_history_data_line_with_extra(&row, &tail)
+            format_star_history_data_line_fmt(&fmts, &row, &tail)
         } else {
-            format_star_history_data_line_with_extra(&row, extra_cols)
+            format_star_history_data_line_fmt(&fmts, &row, extra_cols)
         };
         if let Some(ref mut bw) = self.writer {
             bw.write_all(line.as_bytes()).map_err(|e| {

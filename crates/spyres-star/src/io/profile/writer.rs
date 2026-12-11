@@ -16,11 +16,10 @@ use crate::io::history::{validate_extra_header_items, MesaCellValue};
 use crate::io::profile_getval_extra::{
     build_expanded_profile_layout, eval_profile_spec_cell, net_for_rate_columns,
 };
+use crate::io::report::log_formats::{LogHeaderValue, StarLogFormats};
 use crate::io::report::{
-    center_avg_x_by_name, center_value, format_mesa_dbl,
-    format_mesa_header_str, format_mesa_int, push_mesa_6line_header,
-    write_fortran_1pes_e3, write_mesa_dbl_width, write_mesa_int_width,
-    StepReportContext, MESA_REF_VERSION_NUMBER, STAR_LOG_COL_WIDTH,
+    center_avg_x_by_name, center_value, StepReportContext,
+    MESA_REF_VERSION_NUMBER,
 };
 use crate::state::model::StarModel;
 
@@ -99,23 +98,23 @@ pub fn format_star_profile_text_with_extras(
 }
 
 fn push_hdr_str<'a>(
-    hdr: &mut Vec<(&'a str, String)>,
+    hdr: &mut Vec<(&'a str, LogHeaderValue)>,
     label: &'a str,
     val: &str,
 ) {
-    hdr.push((label, format_mesa_header_str(val)));
+    hdr.push((label, LogHeaderValue::Str(val.to_owned())));
 }
 
 fn push_hdr_int<'a>(
-    hdr: &mut Vec<(&'a str, String)>,
+    hdr: &mut Vec<(&'a str, LogHeaderValue)>,
     label: &'a str,
     val: i64,
 ) {
-    hdr.push((label, format_mesa_int(val)));
+    hdr.push((label, LogHeaderValue::Int(val)));
 }
 
 fn push_hdr_val<'a>(
-    hdr: &mut Vec<(&'a str, String)>,
+    hdr: &mut Vec<(&'a str, LogHeaderValue)>,
     label: &'a str,
     val: f64,
     stop_for_bad_nums: bool,
@@ -131,7 +130,7 @@ fn push_hdr_val<'a>(
         }
         0.0
     };
-    hdr.push((label, format_mesa_dbl(checked)));
+    hdr.push((label, LogHeaderValue::Dbl(checked)));
     Ok(())
 }
 
@@ -199,7 +198,9 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     let star_mdot = model.mstar_dot / (M_SUN / SECYER);
 
     // 1. Header items (`profile.f90:520-589`).
-    let mut hdr: Vec<(&str, String)> = Vec::with_capacity(56);
+    // `dbl_fmt`, `int_fmt`, `txt_fmt` (`star/private/profile.f90:390-392`).
+    let fmts = StarLogFormats::profile(&model.controls)?;
+    let mut hdr: Vec<(&str, LogHeaderValue)> = Vec::with_capacity(56);
     push_hdr_int(&mut hdr, "model_number", model.model_number as i64);
     push_hdr_int(&mut hdr, "num_zones", nz as i64);
     push_hdr_val(
@@ -315,7 +316,7 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
         col_names_owned.iter().map(String::as_str).collect();
     let mut hdr_text =
         String::with_capacity(hdr.len() * 128 + col_refs.len() * 84);
-    push_mesa_6line_header(&mut hdr_text, &hdr, &col_refs, STAR_LOG_COL_WIDTH);
+    fmts.push_header(&mut hdr_text, &hdr, &col_refs);
 
     let n_rows = if o.max_num_profile_zones > 1 {
         nz.min(o.max_num_profile_zones as usize)
@@ -353,20 +354,12 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
                 kk,
                 eval_extras,
                 |cell| match cell {
-                    MesaCellValue::Int(v) => {
-                        write_mesa_int_width(&mut body, v, STAR_LOG_COL_WIDTH);
-                    }
-                    MesaCellValue::Float(v) if raw => {
-                        write_fortran_1pes_e3(&mut body, v, STAR_LOG_COL_WIDTH);
-                    }
+                    MesaCellValue::Int(v) => fmts.int(&mut body, v),
+                    MesaCellValue::Float(v) if raw => fmts.dbl(&mut body, v),
                     MesaCellValue::Float(v) => {
                         // `if (is_bad(val)) val = 1d99` (`star/private/profile.f90:890`).
                         let clean = if v.is_finite() { v } else { 1.0e99 };
-                        write_mesa_dbl_width(
-                            &mut body,
-                            clean,
-                            STAR_LOG_COL_WIDTH,
-                        );
+                        fmts.dbl(&mut body, clean);
                     }
                 },
             )?;
@@ -375,7 +368,7 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
         // (`star/private/profile.f90:791-792`); lengths were checked
         // against `nz` by `validate_extra_profile_inputs`.
         for (_, vals) in extra_cols {
-            write_fortran_1pes_e3(&mut body, vals[kk], STAR_LOG_COL_WIDTH);
+            fmts.dbl(&mut body, vals[kk]);
         }
         let _ = writeln!(body);
     }
