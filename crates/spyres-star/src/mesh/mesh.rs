@@ -676,8 +676,17 @@ impl StarModel {
         }
         self.pack_xh();
         self.mstar_start = self.mstar;
+        // Upstream `save_start_values` does not set `lnd_start`, `lnT_start`
+        // or `v_start` (`star/private/struct_burn_mix.f90:290-296`): they
+        // come from the `set_basic_vars` latch after `reset_starting_vectors`
+        // (`star/private/hydro_vars.f90:720-730`). The model-loading and
+        // remeshing callers here have no such latch, so these copies stand
+        // in for it; in a step, `run_struct_burn_mix_core` puts back the
+        // values latched before the burn, and nothing between the latch
+        // (`star/private/evolve.f90:580`) and the burn writes `lnd` or `lnT`.
         self.lnd_start.clone_from(&self.lnd);
         self.ln_t_start.clone_from(&self.ln_t);
+        // `s% lnR_start(k) = s% lnR(k)` (`star/private/struct_burn_mix.f90:303`).
         self.ln_r_start.clone_from(&self.ln_r);
         // `save_start_values` leaves `rho_start` and `r_start` alone
         // (`star/private/struct_burn_mix.f90:292-295`): `set_basic_vars`
@@ -686,7 +695,7 @@ impl StarModel {
         // `fill_reset_starting_vectors` and the step's start-value latch in
         // `run_struct_burn_mix_core`.
         self.lum_start.clone_from(&self.lum);
-        self.v_start.clone_from(&self.v);
+        crate::hydro::vars::latch_v_start(self);
         self.u_start.clone_from(&self.u);
         self.ln_pgas_start.clone_from(&self.ln_pgas);
         self.ln_peos_start.clone_from(&self.ln_peos);

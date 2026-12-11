@@ -505,3 +505,16 @@ fn test_solver_test_partials_show_dx_line_prints_lnd_dx_and_value_at_test_cell()
         .expect_err("unset row");
     assert!(err.to_string().contains("#169"), "{err}");
 }
+
+#[test]
+fn test_save_start_values_leaves_v_start_at_reset_value_without_v_flag() {
+    // `reset_starting_vectors` sets `v_start = -1d99` and `set_basic_vars`
+    // latches `v` only when `v_flag` (`star/private/star_utils.f90:1571`,
+    // `star/private/hydro_vars.f90:728-730`); `save_start_values` does not
+    // touch it (`star/private/struct_burn_mix.f90:296`).
+    let mut m = build_compact_zams(24, StarControls::default());
+    assert!(!m.controls.v_flag);
+    m.save_start_values().expect("save_start_values");
+    assert_eq!(m.v_start.len(), m.nz);
+    assert!(m.v_start.iter().all(|&v| v == -1.0e99));
+}

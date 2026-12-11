@@ -740,6 +740,11 @@ fn run_struct_burn_mix_core(
     model.ln_t_start.clone_from(&pre_burn_start.1);
     model.ln_r_start.clone_from(&pre_burn_start.2);
     model.v_start.clone_from(&pre_burn_start.3);
+    if !model.controls.v_flag {
+        // `v_start` stays `-1d99` without `v_flag`
+        // (`star/private/hydro_vars.f90:728-730`).
+        model.v_start.fill(-1.0e99);
+    }
     model.aux.rho_start.clone_from(&pre_burn_start.4);
     model.aux.r_start.clone_from(&pre_burn_start.5);
 
@@ -865,6 +870,9 @@ fn run_struct_burn_mix_core(
         model.aux.rho_start,
         model.aux.r_start,
     ) = pre_burn_start;
+    if !model.controls.v_flag {
+        model.v_start.fill(-1.0e99);
+    }
 
     // `do_chem = (s% do_burn .or. s% do_mix)` with `s% do_burn =
     // (dxdt_nuc_factor > 0)` and `s% do_mix = (mix_factor > 0)`
@@ -909,7 +917,7 @@ pub fn do_struct_burn_mix(
         model.aux.need_to_setvars = false;
     }
     model.ln_t_start.clone_from(&model.ln_t);
-    model.v_start.clone_from(&model.v);
+    crate::hydro::vars::latch_v_start(model);
     model.aux.doing_struct_burn_mix = true;
     model.aux.non_epsnuc_energy_change_from_split_burn = 0.0;
 
