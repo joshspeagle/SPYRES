@@ -394,10 +394,10 @@ upstream_path = "star/private/kap_support.f90"
 module = "star"
 upstream_lines = 526
 upstream_sha256 = "c69ddb86cbacf2a9445cf22ade171dbb2b8920fe3c1621428c6ef1f580a6b5ee"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/micro/op_mono.rs"]
-routine_map_partial = ["get_kap"]
-notes = "Updated for #1275 (#1199) and Mass-Port M4: `get_kap` with `op_mono` ('hu'/'mombarg' validated at dispatch time per `star/private/kap_support.f90:442-444`), compton/`kap_frac_*`, `star_utils.o` `f_min_mesa(f_max_mesa(..., 0.0), 1.0)` `get_XYZ` clamp parity, and loud rejection on null `use_other_kap` hooks; `op_mono.rs` (`#1305`) and `kap_frac_op_mono`/`mombarg` keep partials. P1 (#1616): prepare_kap and setup_for_op_mono are their own routines (op_mono_n > 0 is the loaded OP4STARS data), fraction_of_op_mono errors on its unset frac read for 'mombarg' at k < 2 (#169), frac_op_mono reviewed; get_kap now stores kap_frac_op_mono, takes use_op_mono_alt_get_kap through kap_get_op_mono, reproduces null_other_kap_get_op_mono under use_other_kap, and leaves kap_fracs unset (snan) on the use_simple_es_for_kap return. get_kap stays partial for k = 0: the atmosphere's kap_proc (hydro/brunt_surf.rs::atm_kap_proc) emulates get_kap without the composition checks, kap_fracs and the 'hu' OP mono blend, and needs a callable get_kap."
+routine_map_partial = []
+notes = "Updated for #1275 (#1199) and Mass-Port M4: `get_kap` with `op_mono` ('hu'/'mombarg' validated at dispatch time per `star/private/kap_support.f90:442-444`), compton/`kap_frac_*`, `star_utils.o` `f_min_mesa(f_max_mesa(..., 0.0), 1.0)` `get_XYZ` clamp parity, and loud rejection on null `use_other_kap` hooks; `op_mono.rs` (`#1305`) and `kap_frac_op_mono`/`mombarg` keep partials. P1 (#1616): prepare_kap and setup_for_op_mono are their own routines (op_mono_n > 0 is the loaded OP4STARS data), fraction_of_op_mono errors on its unset frac read for 'mombarg' at k < 2 (#169), frac_op_mono reviewed; get_kap now stores kap_frac_op_mono, takes use_op_mono_alt_get_kap through kap_get_op_mono, reproduces null_other_kap_get_op_mono under use_other_kap, and leaves kap_fracs unset (snan) on the use_simple_es_for_kap return. The k = 0 get_kap of the atmosphere's kap_proc (hydro/brunt_surf.rs::atm_get_kap) runs the composition checks, the OP mono part, other_kap_get and the blend on xa(:,1) and zbar(1)."
 [files.routine_map]
 "get_kap" = "crates/spyres-star/src/micro/micro.rs::eval_kap_for_range"
 "prepare_kap" = "crates/spyres-star/src/micro/op_mono.rs::prepare_kap"

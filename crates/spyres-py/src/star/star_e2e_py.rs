@@ -157,6 +157,12 @@ pub fn star_parse_inlist_bundle<'py>(
     dict.set_item("u_flag", bundle.controls.u_flag)?;
     dict.set_item("rti_flag", bundle.controls.rti_flag)?;
     dict.set_item("rotation_flag", bundle.controls.rotation_flag)?;
+    // The `&star_job` flag requests, applied to the model at load
+    // (`star/job/run_star_support.f90:2056-2136`).
+    dict.set_item("change_u_flag", bundle.job.change_u_flag)?;
+    dict.set_item("new_u_flag", bundle.job.new_u_flag)?;
+    dict.set_item("change_rti_flag", bundle.job.change_rti_flag)?;
+    dict.set_item("new_rti_flag", bundle.job.new_rti_flag)?;
     dict.set_item("rsp_flag", bundle.controls.rsp_flag)?;
     dict.set_item("rsp2_flag", bundle.controls.rsp2_flag)?;
     dict.set_item("change_rsp2_flag", bundle.controls.rsp2.change_rsp2_flag)?;

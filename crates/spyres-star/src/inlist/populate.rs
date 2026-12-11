@@ -634,69 +634,38 @@ impl InlistBundle {
                 j.net_name = s.to_string();
             }
         }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_v_flag", "change_initial_v_flag"],
-        )? {
-            j.change_v_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_v_flag")? {
-            j.new_v_flag = b;
-            if j.change_v_flag {
-                self.controls.v_flag = b;
+        // The flag changes are applied to the loaded or created model by
+        // `do_star_job_controls_after` (`star/job/run_star_support.f90:
+        // 2056-2136`, `crate::init::job_flags`), not here.
+        for (key, dst) in [
+            ("change_v_flag", &mut j.change_v_flag),
+            ("change_initial_v_flag", &mut j.change_initial_v_flag),
+            ("new_v_flag", &mut j.new_v_flag),
+            ("change_u_flag", &mut j.change_u_flag),
+            ("change_initial_u_flag", &mut j.change_initial_u_flag),
+            ("new_u_flag", &mut j.new_u_flag),
+            ("change_rotation_flag", &mut j.change_rotation_flag),
+            (
+                "change_initial_rotation_flag",
+                &mut j.change_initial_rotation_flag,
+            ),
+            ("new_rotation_flag", &mut j.new_rotation_flag),
+            ("change_D_omega_flag", &mut j.change_d_omega_flag),
+            (
+                "change_initial_D_omega_flag",
+                &mut j.change_initial_d_omega_flag,
+            ),
+            ("new_D_omega_flag", &mut j.new_d_omega_flag),
+            ("change_am_nu_rot_flag", &mut j.change_am_nu_rot_flag),
+            (
+                "change_initial_am_nu_rot_flag",
+                &mut j.change_initial_am_nu_rot_flag,
+            ),
+            ("new_am_nu_rot_flag", &mut j.new_am_nu_rot_flag),
+        ] {
+            if let Some(b) = sj.try_get_bool("star_job", key)? {
+                *dst = b;
             }
-        }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_u_flag", "change_initial_u_flag"],
-        )? {
-            j.change_u_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_u_flag")? {
-            j.new_u_flag = b;
-            if j.change_u_flag {
-                self.controls.u_flag = b;
-            }
-        }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_rotation_flag", "change_initial_rotation_flag"],
-        )? {
-            j.change_rotation_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_rotation_flag")? {
-            j.new_rotation_flag = b;
-            if j.change_rotation_flag {
-                self.controls.rotation_flag = b;
-            }
-        }
-        // `star_set_D_omega_flag` / `star_set_am_nu_rot_flag`
-        // (`star/job/run_star_support.f90:2119-2129`); as for
-        // `change_rotation_flag`, the `change_initial_*` forms are taken
-        // together with the `change_*` forms (no photo restart here).
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_D_omega_flag", "change_initial_D_omega_flag"],
-        )? {
-            j.change_d_omega_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_D_omega_flag")? {
-            j.new_d_omega_flag = b;
-        }
-        if j.change_d_omega_flag {
-            self.controls.d_omega_flag = j.new_d_omega_flag;
-        }
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_am_nu_rot_flag", "change_initial_am_nu_rot_flag"],
-        )? {
-            j.change_am_nu_rot_flag = b;
-        }
-        if let Some(b) = sj.try_get_bool("star_job", "new_am_nu_rot_flag")? {
-            j.new_am_nu_rot_flag = b;
-        }
-        if j.change_am_nu_rot_flag {
-            self.controls.am_nu_rot_flag = j.new_am_nu_rot_flag;
         }
         if let Some(b) =
             sj.try_get_bool("star_job", "use_D_omega_for_am_nu_rot")?
@@ -893,14 +862,13 @@ impl InlistBundle {
             &mut j.extra_mass_retained_by_remove_h_env,
             "extra_mass_retained_by_remove_H_env",
         )?;
-        if let Some(b) = sj.try_any_bool(
-            "star_job",
-            &["change_initial_rti_flag", "change_rti_flag"],
-        )? {
-            j.change_initial_rti_flag = b;
+        if let Some(b) = sj.try_get_bool("star_job", "change_RTI_flag")? {
+            j.change_rti_flag = b;
         }
-        if j.change_initial_rti_flag {
-            self.controls.rti_flag = j.new_rti_flag;
+        if let Some(b) =
+            sj.try_get_bool("star_job", "change_initial_RTI_flag")?
+        {
+            j.change_initial_rti_flag = b;
         }
         if let Some(v) =
             sj.try_get_i64("star_job", "steps_to_take_before_terminate")?

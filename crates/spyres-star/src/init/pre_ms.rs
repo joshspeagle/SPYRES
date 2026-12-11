@@ -80,6 +80,11 @@ struct PreMsCtx<'a> {
     xn: f64,
     xo: f64,
     xne: f64,
+    /// The star and its `other_mlt_results` routine when
+    /// `use_other_mlt_results` is set and `extras_controls` installed one
+    /// (`star/job/run_star_support.f90:429-459`, `#1688`).
+    other_mlt:
+        Option<&'a (StarModel, crate::state::aux_hooks::OtherMltResultsHandle)>,
 }
 
 /// EOS results carried between points (`unpack_eos_results`,
@@ -266,14 +271,50 @@ fn get_grad_t(
     s_nz: usize,
 ) -> Result<f64, StarError> {
     let c = ctx.controls;
-    // `star/private/turb_support.f90:88-94`: `use_other_mlt_results` calls
-    // `s% other_mlt_results` at `k = 0` instead of `Get_results`. No routine
-    // is installed while SPYRES builds the pre-MS model (hooks are installed
-    // on the loaded model, `install_star_aux_hooks`), so this is upstream's
+    // `star/private/turb_support.f90:73-94`: `use_other_mlt_results` calls
+    // `s% other_mlt_results` at `k = 0` instead of `Get_results`, with
+    // `dV = 0`, `energy = 0`, `iso = net_iso(ih1)` and `XH1 = x`
+    // (`star/private/pre_ms_model.f90:731-733`), and keeps `gradT_ad%val`
+    // (`turb_support.f90:103`). Without an installed routine this is the
     // default `null_other_mlt_results` (`star/other/other_mlt_results.f90:
     // 33-52`), which sets only `ierr = 0` and leaves `gradT_ad` unset; the
-    // `gradT = gradT_ad%val` read (`:103`) has no defined value (`#169`).
+    // read has no defined value (`#169`).
     if c.use_other_mlt_results {
+        if let Some((star, hook)) = ctx.other_mlt {
+            let ad = StarAdOrder1::constant;
+            let iso = ctx
+                .chem_id
+                .iter()
+                .position(|&id| id == spyres_net::types::IH1)
+                .map_or(0, |i| i + 1);
+            let args = crate::state::aux_hooks::OtherMltResultsArgs {
+                k: 0,
+                mlt_option: c.mlt_option,
+                r: ad(pt.r),
+                l: ad(pt.l),
+                t: ad(pt.t),
+                p: ad(pt.p),
+                opacity: ad(opacity),
+                rho: ad(pt.rho),
+                dv: ad(0.0),
+                chi_rho: ad(pt.chi_rho),
+                chi_t: ad(pt.chi_t),
+                cp: ad(pt.cp),
+                gradr: ad(gradr),
+                grada: ad(pt.grada),
+                scale_height: ad(scale_height),
+                iso,
+                xh1: ctx.x,
+                cgrav,
+                m: pt.m,
+                gradl_composition_term: 0.0,
+                mixing_length_alpha: c.mixing_length_alpha,
+                alpha_semiconvection: c.alpha_semiconvection,
+                thermohaline_coeff: c.thermohaline_coeff,
+                energy: ad(0.0),
+            };
+            return Ok(hook.0.call(star, &args)?.grad_t.val);
+        }
         return Err(StarError::InvalidInput(String::from(
             "get_gradT: use_other_mlt_results with no other_mlt_results \
              installed: the default null_other_mlt_results leaves gradT \
@@ -946,6 +987,15 @@ pub fn build_pre_ms_model_with_configs(
 
     let d_log10_p = job.pre_ms_d_log10_p;
 
+    // The routines `extras_controls` installed are on the star while the
+    // model is built (`star/job/run_star_support.f90:429-459`): a star
+    // created here carries them (`apply_active_extras_hooks`).
+    let other_mlt_star = if controls.use_other_mlt_results {
+        let star = StarModel::new(0, Vec::new(), job.clone(), controls.clone());
+        star.aux.other_mlt_results.clone().map(|h| (star, h))
+    } else {
+        None
+    };
     let ctx = PreMsCtx {
         ht,
         eos_cfg: &eos_cfg,
@@ -962,6 +1012,7 @@ pub fn build_pre_ms_model_with_configs(
         xn,
         xo,
         xne,
+        other_mlt: other_mlt_star.as_ref(),
     };
 
     // `pre_ms_f` (`pre_ms_model.f90:291-370`). The model of each call
