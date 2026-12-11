@@ -108,9 +108,13 @@ use spyres_star::pulse::fgong::{get_fgong_data, PulseDataInput};
 use spyres_star::rsp::eos_kap::RspChemCache;
 use spyres_star::rsp::rsp2_ad::{
     eval_and_save_rsp2_eqns, eval_rsp2_hp_face_ad, update_rsp2_vars_ad,
+    wrap_chi_rho_m1 as wrap24_chi_rho_m1, wrap_chi_t_m1 as wrap24_chi_t_m1,
+    wrap_cp_m1 as wrap24_cp_m1, wrap_grad_ad_m1 as wrap24_grad_ad_m1,
+    wrap_hp_00 as wrap24_hp_00, wrap_hp_p1 as wrap24_hp_p1,
+    wrap_w_00 as wrap24_w_00, wrap_w_m1 as wrap24_w_m1,
 };
 use spyres_star::solver::auto_diff_unwired::{
-    get_etrb_start, get_w, get_w_start, shift_m1_33, shift_p1_33,
+    get_etrb_start, get_face_weights_ad_support, get_w, get_w_start, shift_m1_33, shift_p1_33,
     star24_to_star33, unwrap, wrap_chi_rho_p1, wrap_chi_t_p1, wrap_cp_p1,
     wrap_d_00_start, wrap_d_m1_start, wrap_d_p1, wrap_d_p1_start, wrap_dxh_lnd,
     wrap_dxh_lnr, wrap_dxh_lnt, wrap_dxh_u_face, wrap_dxh_v_face, wrap_e_m1,
@@ -128,6 +132,7 @@ use spyres_star::solver::auto_diff_unwired::{
     wrap_u_face_p1, wrap_u_p1, wrap_w_div_wc_00, wrap_w_div_wc_m1,
     wrap_w_div_wc_p1, wrap_w_p1, wrap_xtra1_00, wrap_xtra1_m1, wrap_xtra1_p1,
     wrap_xtra2_00, wrap_xtra2_m1, wrap_xtra2_p1,
+    UnwrappedStarAd,
 };
 use spyres_star::solver::henyey::{
     apply_coeff, do_solver_equations, eval_f, eval_slope, get_message, oops,
@@ -668,6 +673,17 @@ fn r2_ad_wrappers_and_tdc_ad() {
 
         let surf_ad = wrap_surf_bc(-3.25, 0.25, -0.5, 0.75, 1.5);
         check_ad24(case, "wrap_surf_bc_test", surf_ad);
+        // The oracle row is upstream's `wrap` called with these lanes
+        // (`star/private/auto_diff_support.f90:115-180`).
+        let wrapped = spyres_star::state::star_ad::wrap(&UnwrappedStarAd {
+            val: -3.25,
+            dlnd_00: 0.25,
+            dln_t_00: -0.5,
+            dln_r_00: 0.75,
+            d_l_00: 1.5,
+            ..UnwrappedStarAd::default()
+        });
+        check_ad24(case, "wrap_surf_bc_test", wrapped);
 
         check_ad33(case, "shift_m1", &shift_m1_33(&ad_wrap));
         check_ad33(case, "shift_p1", &shift_p1_33(&ad_wrap));
@@ -679,7 +695,8 @@ fn r2_ad_wrappers_and_tdc_ad() {
         check_ad24(case, "shift24_p1", s24.shift_p1());
 
         let k = 2_usize; // MESA 1-based k=3
-        let (alfa, beta) = m.get_face_weights(k);
+        let (alfa, beta) = get_face_weights_ad_support(&m, k)
+            .expect("get_face_weights_ad_support");
         check_out_f64(case, "face_weights_k3", "alfa", alfa);
         check_out_f64(case, "face_weights_k3", "beta", beta);
         check_out_f64(case, "get_etrb_k3", "val", cell_rsp2_eturb(&m, k));
@@ -736,6 +753,25 @@ fn r2_ad_wrappers_and_tdc_ad() {
         check_ad33(case, "wrap_lnPeos_m1_k3", &wrap_lnpeos_m1(&m, k));
         check_ad33(case, "wrap_lnPeos_00_k3", &wrap_lnpeos_00(&m, k));
         check_ad33(case, "wrap_lnPeos_p1_k3", &wrap_lnpeos_p1(&m, k));
+        // Live 27-slot wrappers (`rsp2_ad.rs`), compared on all 33 lanes.
+        for (name, ad) in [
+            ("wrap_ChiRho_m1_k3", wrap24_chi_rho_m1(&m, k)),
+            ("wrap_ChiRho_m1_k1", wrap24_chi_rho_m1(&m, 0)),
+            ("wrap_ChiT_m1_k3", wrap24_chi_t_m1(&m, k)),
+            ("wrap_ChiT_m1_k1", wrap24_chi_t_m1(&m, 0)),
+            ("wrap_Cp_m1_k3", wrap24_cp_m1(&m, k)),
+            ("wrap_Cp_m1_k1", wrap24_cp_m1(&m, 0)),
+            ("wrap_grad_ad_m1_k3", wrap24_grad_ad_m1(&m, k)),
+            ("wrap_grad_ad_m1_k1", wrap24_grad_ad_m1(&m, 0)),
+            ("wrap_Hp_00_k3", wrap24_hp_00(&m, k)),
+            ("wrap_Hp_p1_k3", wrap24_hp_p1(&m, k)),
+            ("wrap_Hp_p1_k6", wrap24_hp_p1(&m, m.nz - 1)),
+            ("wrap_w_m1_k3", wrap24_w_m1(&m, k)),
+            ("wrap_w_m1_k1", wrap24_w_m1(&m, 0)),
+            ("wrap_w_00_k3", wrap24_w_00(&m, k)),
+        ] {
+            check_ad33(case, name, &star24_to_star33(&ad));
+        }
         check_ad33(case, "wrap_ChiRho_p1_k3", &wrap_chi_rho_p1(&m, k));
         check_ad33(case, "wrap_ChiT_p1_k3", &wrap_chi_t_p1(&m, k));
         check_ad33(case, "wrap_Cp_p1_k3", &wrap_cp_p1(&m, k));
@@ -760,9 +796,9 @@ fn r2_ad_wrappers_and_tdc_ad() {
         check_ad33(case, "wrap_lnR_00_k3", &wrap_lnr_00(&m, k));
         check_ad33(case, "wrap_lnR_p1_k3", &wrap_lnr_p1(&m, k));
         check_ad33(case, "wrap_dxh_lnR_k3", &wrap_dxh_lnr(&m, k));
-        check_ad33(case, "wrap_dxh_v_face_k3", &wrap_dxh_v_face(&m, k));
+        check_ad33(case, "wrap_dxh_v_face_k3", &wrap_dxh_v_face(&m, k).expect("wrap_dxh_v_face"));
         check_ad33(case, "wrap_geff_face_k3", &wrap_geff_face(&m, k, false));
-        check_ad33(case, "wrap_dxh_u_face_k3", &wrap_dxh_u_face(&m, k));
+        check_ad33(case, "wrap_dxh_u_face_k3", &wrap_dxh_u_face(&m, k).expect("wrap_dxh_u_face"));
         check_ad33(case, "wrap_u_face_m1_k3", &wrap_u_face_m1(&m, k));
         check_ad33(case, "wrap_u_face_00_k3", &wrap_u_face_00(&m, k));
         check_ad33(case, "wrap_u_face_p1_k3", &wrap_u_face_p1(&m, k));

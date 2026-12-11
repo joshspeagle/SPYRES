@@ -128,7 +128,8 @@ fn test_termination_code_string_okay_matches_upstream_run_star_support() {
 
     req[3] = String::from("xa_central_lower_limit");
     assert!(termination_code_string_okay(&req, "xa_central_lower_limit"));
-    assert!(termination_code_string_okay(
+    // Upstream compares with `==` only (`run_star_support.f90:837-838`).
+    assert!(!termination_code_string_okay(
         &req,
         "xa_central_lower_limit(h1)"
     ));

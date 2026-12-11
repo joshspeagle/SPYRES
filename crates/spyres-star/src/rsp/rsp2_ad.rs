@@ -67,20 +67,24 @@ fn w_val(model: &StarModel, k: usize) -> f64 {
 
 /// `wrap_w_00` (`star/private/auto_diff_support.f90:370-377`), and
 /// `wrap_w_m1` (`:359-368`) through `slot = I_W_M1` with `k` the cell index.
+/// Upstream sets the `i_w` partial to `1d0` unconditionally (`:366, :376`).
 #[inline]
 pub(crate) fn wrap_w(model: &StarModel, k: usize, slot: usize) -> StarAdOrder1 {
-    let w = w_val(model, k);
-    if model.layout.i_w.is_some() {
-        StarAdOrder1::variable(w, slot)
-    } else {
-        StarAdOrder1::constant(w)
-    }
+    StarAdOrder1::variable(w_val(model, k), slot)
+}
+
+/// `wrap_w_00` (`star/private/auto_diff_support.f90:370-377`).
+#[must_use]
+#[inline]
+pub fn wrap_w_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+    wrap_w(model, k, I_W_00)
 }
 
 /// `wrap_w_m1` (`star/private/auto_diff_support.f90:359-368`): zero at the
 /// surface face.
+#[must_use]
 #[inline]
-fn wrap_w_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn wrap_w_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
     if k == 0 {
         StarAdOrder1::ZERO
     } else {
@@ -89,29 +93,22 @@ fn wrap_w_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
 }
 
 /// `wrap_Hp_00` (`star/private/auto_diff_support.f90:1281-1288`).
+/// Upstream sets the `i_Hp_00` partial to `1d0` unconditionally (`:1286`).
+#[must_use]
 #[inline]
-fn wrap_hp_00(model: &StarModel, k: usize) -> StarAdOrder1 {
-    let hp = model.aux.rsp.hp_face[k];
-    if model.layout.i_hp.is_some() {
-        StarAdOrder1::variable(hp, I_HP_00)
-    } else {
-        StarAdOrder1::constant(hp)
-    }
+pub fn wrap_hp_00(model: &StarModel, k: usize) -> StarAdOrder1 {
+    StarAdOrder1::variable(model.aux.rsp.hp_face[k], I_HP_00)
 }
 
 /// `wrap_Hp_p1` (`star/private/auto_diff_support.f90:1290-1299`): zero at
 /// the innermost cell.
+#[must_use]
 #[inline]
-fn wrap_hp_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
+pub fn wrap_hp_p1(model: &StarModel, k: usize) -> StarAdOrder1 {
     if k + 1 >= model.nz {
         return StarAdOrder1::ZERO;
     }
-    let hp = model.aux.rsp.hp_face[k + 1];
-    if model.layout.i_hp.is_some() {
-        StarAdOrder1::variable(hp, I_HP_P1)
-    } else {
-        StarAdOrder1::constant(hp)
-    }
+    StarAdOrder1::variable(model.aux.rsp.hp_face[k + 1], I_HP_P1)
 }
 
 /// `wrap_Hp_cell` (`star/private/hydro_rsp2.f90:670-675`):
@@ -209,17 +206,17 @@ fn wrap_eos_00(
     )
 }
 
-/// `wrap_<eos>_m1` for cell `k - 1` (zero at the surface face).
+/// `wrap_<eos>_m1` body for cell `k - 1` with `k > 1` (1-based): value
+/// `eos(k-1)` and partials `d_eos_dlnd(i,k-1)`, `d_eos_dlnT(i,k-1)` in the
+/// `_m1` lanes. The `k > 1` test is in each wrapper, before `eos(k-1)` is
+/// read, as upstream.
 #[inline]
-fn wrap_eos_m1(
+fn wrap_eos_m1_body(
     model: &StarModel,
     k: usize,
     val: f64,
     i: usize,
 ) -> StarAdOrder1 {
-    if k == 0 {
-        return StarAdOrder1::ZERO;
-    }
     StarAdOrder1::from_dlnd_dlnt_m1(
         val,
         model.eos_d_dlnd[k - 1][i],
@@ -227,12 +224,51 @@ fn wrap_eos_m1(
     )
 }
 
+/// `wrap_ChiRho_m1` (`star/private/auto_diff_support.f90:618-629`): zero at
+/// the surface cell.
+#[must_use]
+#[inline]
+pub fn wrap_chi_rho_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+    if k == 0 {
+        return StarAdOrder1::ZERO;
+    }
+    wrap_eos_m1_body(model, k, model.chi_rho[k - 1], I_CHI_RHO)
+}
+
+/// `wrap_ChiT_m1` (`star/private/auto_diff_support.f90:655-666`): zero at
+/// the surface cell.
+#[must_use]
+#[inline]
+pub fn wrap_chi_t_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+    if k == 0 {
+        return StarAdOrder1::ZERO;
+    }
+    wrap_eos_m1_body(model, k, model.chi_t[k - 1], I_CHI_T)
+}
+
+/// `wrap_grad_ad_m1` (`star/private/auto_diff_support.f90:729-740`): zero
+/// at the surface cell.
+#[must_use]
+#[inline]
+pub fn wrap_grad_ad_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+    if k == 0 {
+        return StarAdOrder1::ZERO;
+    }
+    wrap_eos_m1_body(model, k, model.grada[k - 1], I_GRAD_AD)
+}
+
 fn wrap_cp_00(model: &StarModel, k: usize) -> StarAdOrder1 {
     wrap_eos_00(model, k, model.cp[k], I_CP)
 }
 
-fn wrap_cp_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
-    wrap_eos_m1(model, k, model.cp[k - 1], I_CP)
+/// `wrap_Cp_m1` (`star/private/auto_diff_support.f90:692-703`): zero at the
+/// surface cell.
+#[must_use]
+pub fn wrap_cp_m1(model: &StarModel, k: usize) -> StarAdOrder1 {
+    if k == 0 {
+        return StarAdOrder1::ZERO;
+    }
+    wrap_eos_m1_body(model, k, model.cp[k - 1], I_CP)
 }
 
 /// `wrap_kap_00` (`star/private/auto_diff_support.f90:460-468`).
@@ -357,7 +393,7 @@ pub(crate) fn calc_ptrb_ad_tw(
         return Ok(StarAdOrder1::ZERO);
     }
     let rho = wrap_d_00(model, k);
-    let etrb = wrap_w(model, k, I_W_00).pow2();
+    let etrb = wrap_w_00(model, k).pow2();
     let ptrb_div_etrb = c.rsp2.alfap * X_ALFAP * etrb * rho;
     let mut ptrb = ptrb_div_etrb * etrb;
     let time_center = c.using_velocity_time_centering
@@ -474,8 +510,8 @@ fn compute_y_face(
         let peos_m1 = wrap_peos_m1(m, k);
         let cp_m1 = wrap_cp_m1(m, k);
         let t_m1 = wrap_t_m1(m, k);
-        let chi_t_m1 = wrap_eos_m1(m, k, m.chi_t[k - 1], I_CHI_T);
-        let chi_rho_m1 = wrap_eos_m1(m, k, m.chi_rho[k - 1], I_CHI_RHO);
+        let chi_t_m1 = wrap_chi_t_m1(m, k);
+        let chi_rho_m1 = wrap_chi_rho_m1(m, k);
         let qq_m1 = chi_t_m1 / (d_m1 * t_m1 * chi_rho_m1);
         let lnt_m1 = wrap_lnt_m1(m, k);
         let qq_div_cp_face = alfa * qq_00 / cp_00 + beta * qq_m1 / cp_m1;
@@ -486,7 +522,7 @@ fn compute_y_face(
         y1 * y2
     } else {
         let grad_ad_00 = wrap_eos_00(m, k, m.grada[k], I_GRAD_AD);
-        let grad_ad_m1 = wrap_eos_m1(m, k, m.grada[k - 1], I_GRAD_AD);
+        let grad_ad_m1 = wrap_grad_ad_m1(m, k);
         let grad_ad_face = alfa * grad_ad_00 + beta * grad_ad_m1;
         let dlnt = wrap_lnt_m1(m, k) - wrap_lnt_00(m, k);
         let dlnp = wrap_lnpeos_m1(m, k) - wrap_lnpeos_00(m, k);
@@ -573,7 +609,7 @@ fn compute_chi_cell(
     } else {
         let hp_cell = hp_cell_for_chi(m, k);
         let d_v_div_r = compute_d_v_div_r(m, k);
-        let w_00 = wrap_w(m, k, I_W_00);
+        let w_00 = wrap_w_00(m, k);
         let d_00 = wrap_d_00(m, k);
         let f = (16.0 / 3.0) * PI * alfam_alfa / m.dm[k];
         let rho2 = d_00.pow2();
@@ -639,7 +675,7 @@ fn compute_source(
     k: usize,
 ) -> StarAdOrder1 {
     let m: &StarModel = model;
-    let w_00 = wrap_w(m, k, I_W_00);
+    let w_00 = wrap_w_00(m, k);
     let t_00 = wrap_t_00(m, k);
     let d_00 = wrap_d_00(m, k);
     let peos_00 = wrap_peos_00(m, k);
@@ -673,7 +709,7 @@ fn compute_d(model: &mut StarModel, k: usize) -> StarAdOrder1 {
         StarAdOrder1::ZERO
     } else {
         let hp_cell = wrap_hp_cell(m, k);
-        let w_00 = wrap_w(m, k, I_W_00);
+        let w_00 = wrap_w_00(m, k);
         let dw3 =
             w_00.pow3() - spyres_math::pow3(m.controls.rsp2.w_min_for_damping);
         (m.controls.rsp2.alfad * X_CEDE / alpha) * dw3 / hp_cell
@@ -781,7 +817,7 @@ fn compute_lc(
         let d_m1 = wrap_d_m1(m, k);
         let d_00 = wrap_d_00(m, k);
         let w_m1 = wrap_w_m1(m, k);
-        let w_00 = wrap_w(m, k, I_W_00);
+        let w_00 = wrap_w_00(m, k);
         let (alfa, beta) = get_rsp2_alfa_beta_face_weights(m, k)?;
         let t_rho_face = alfa * t_00 * d_00 + beta * t_m1 * d_m1;
         let pii_face = work.pii[k];
@@ -817,7 +853,7 @@ fn compute_lt(
     let (alfa, beta) = get_rsp2_alfa_beta_face_weights(m, k)?;
     let rho2_face = alfa * d_00.pow2() + beta * d_m1.pow2();
     let w_m1 = wrap_w_m1(m, k);
-    let w_00 = wrap_w(m, k, I_W_00);
+    let w_00 = wrap_w_00(m, k);
     let w_face = alfa * w_00 + beta * w_m1;
     let etrb_m1 = w_m1.pow2();
     let etrb_00 = w_00.pow2();
@@ -1005,7 +1041,7 @@ fn do1_turbulent_energy_eqn(
     ibotom: i64,
 ) -> Result<StarAdOrder1, StarError> {
     let c = &model.controls;
-    let w_00 = wrap_w(model, k, I_W_00);
+    let w_00 = wrap_w_00(model, k);
     let non_turbulent_cell = rsp2_nonturbulent_cell(model, k, ibotom);
     if !c.rsp2_flag {
         let w_s = start_entry(&model.aux.rsp.w_start, k, "w_start")?;

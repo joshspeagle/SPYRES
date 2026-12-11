@@ -10,7 +10,7 @@ use super::load_model::{
     do_relax_mass_to_remove_h_env, finish_load_model, load_saved_mod,
     prepare_new_model_for_relax, relax_after_create_pre_ms_model,
 };
-use crate::controls::{StarError, VarLayout};
+use crate::controls::{StarError, StarJobControls, VarLayout};
 use crate::hydro::vars::set_hydro_vars;
 use crate::init::relax::{
     apply_uniform_rotation, set_uniform_initial_composition,
@@ -884,58 +884,10 @@ fn init_or_update_model_impl_inner(
             extras,
         )?;
     }
-    // `star/job/run_star_support.f90:2499`, `3028-3034`, and `3147-3162`: excise
-    // inner core by temperature or specific entropy in
-    // $k_{\mathrm{B}}/\mathrm{baryon}$ after `relax_core` and before
-    // `relax_M_center` (`run_star_support.f90:2502`). Upstream
-    // `star/private/remove_shells.f90:75-93, 452-470` has no `set_vars`
-    // re-sync here (and `do_relax_core` leaves `need_to_setvars = true` per
-    // `relax.f90:4141`), so require initialized mesh (`m`, `dm`, `q`) and
-    // target state (`t` / `ln_s`) loudly instead of silently re-syncing.
-    let want_initial_temp_cut =
-        job.remove_initial_center_by_temperature > 0.0 && !restart;
-    let want_initial_entropy_cut =
-        job.remove_initial_center_by_entropy > 0.0 && !restart;
-    let want_entropy_cut = job.remove_center_by_entropy > 0.0;
-    if want_initial_temp_cut || want_initial_entropy_cut || want_entropy_cut {
-        let uninitialized_state = model.m.len() != model.nz
-            || model.dm.len() != model.nz
-            || model.q.len() != model.nz
-            || model.m.first().copied().unwrap_or(0.0) <= 0.0
-            || (want_initial_temp_cut
-                && (model.t.len() != model.nz
-                    || model.t.iter().all(|&x| x == 0.0)))
-            || ((want_initial_entropy_cut || want_entropy_cut)
-                && (model.ln_s.len() != model.nz
-                    || model.ln_s.iter().all(|&x| x == 0.0)));
-        if uninitialized_state {
-            return Err(StarError::InvalidInput(String::from(
-                "remove_center requires initialized mesh (m, dm, q) and \
-                 T/lnS state before do_remove_center (no upstream set_vars \
-                 fallback at star/private/remove_shells.f90:75-93, 452-470)",
-            )));
-        }
-        if want_initial_temp_cut {
-            crate::mesh::remove_center::do_remove_center_by_temperature(
-                &mut model,
-                job.remove_initial_center_by_temperature,
-                extras,
-            )?;
-        }
-        if want_initial_entropy_cut {
-            crate::mesh::remove_center::do_remove_center_by_entropy(
-                &mut model,
-                job.remove_initial_center_by_entropy,
-                extras,
-            )?;
-        }
-        if want_entropy_cut {
-            crate::mesh::remove_center::do_remove_center_by_entropy(
-                &mut model,
-                job.remove_center_by_entropy,
-                extras,
-            )?;
-        }
+    // `call do_remove_center(id, s, restart, ierr)`
+    // (`star/job/run_star_support.f90:2499`), after `relax_core` and before
+    // `relax_M_center` (`:2502`).
+    if do_remove_center(&mut model, &job, restart, extras)? {
         relax_ready.set(false);
     }
     if job.relax_m_center || (job.relax_initial_m_center && !restart) {
@@ -1097,6 +1049,68 @@ fn init_or_update_model_impl_inner(
     }
 
     Ok(InitModelOutcome::Model(Box::new(model)))
+}
+
+/// `do_remove_center` (`star/job/run_star_support.f90:3014-3244`) for the
+/// branches SPYRES ports, in upstream order:
+/// `remove_initial_center_by_temperature` (`:3028-3034`),
+/// `remove_initial_center_by_entropy` (`:3147-3154`) and
+/// `remove_center_by_entropy` (`:3156-3162`). The other `remove_*center*`
+/// controls are not accepted by the inlist reader (unsupported controls,
+/// `#147`), so their branches cannot be reached. Returns whether a center
+/// was removed.
+///
+/// # Errors
+/// Propagates the removal routines' errors (`failed(...)` returns).
+fn do_remove_center(
+    model: &mut StarModel,
+    job: &StarJobControls,
+    restart: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<bool, StarError> {
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    let mut removed = false;
+    if job.remove_initial_center_by_temperature > 0.0 && !restart {
+        // `write(*, 1)`, format `(a55,99(1pd26.16))` (`include/formats:1`).
+        println!(
+            "{}{}",
+            a55("remove_initial_center_by_temperature"),
+            d26_16(job.remove_initial_center_by_temperature)
+        );
+        crate::mesh::remove_center::do_remove_center_by_temperature(
+            model,
+            job.remove_initial_center_by_temperature,
+            extras,
+        )?;
+        removed = true;
+    }
+    if job.remove_initial_center_by_entropy > 0.0 && !restart {
+        println!(
+            "{}{}",
+            a55("remove_initial_center_by_entropy"),
+            d26_16(job.remove_initial_center_by_entropy)
+        );
+        crate::mesh::remove_center::do_remove_center_by_entropy(
+            model,
+            job.remove_initial_center_by_entropy,
+            extras,
+        )?;
+        removed = true;
+    }
+    if job.remove_center_by_entropy > 0.0 {
+        println!(
+            "{}{}",
+            a55("remove_center_by_entropy"),
+            d26_16(job.remove_center_by_entropy)
+        );
+        crate::mesh::remove_center::do_remove_center_by_entropy(
+            model,
+            job.remove_center_by_entropy,
+            extras,
+        )?;
+        removed = true;
+    }
+    Ok(removed)
 }
 
 #[cfg(test)]

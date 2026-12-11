@@ -45,6 +45,28 @@ pub(crate) struct MultiStarOutcome {
     pub forced_stop: bool,
 }
 
+/// `select_youngest_star` (`star/job/multi_stars_extras.inc:111-126`): the
+/// first unfinished star whose `star_age` is below the running minimum,
+/// starting from `age_min = 1d99`; `None` (upstream `0`) when no star
+/// qualifies.
+fn select_youngest_star(
+    models: &[StarModel],
+    star_done: &[bool],
+) -> Option<usize> {
+    let mut youngest = None;
+    let mut age_min = 1.0e99_f64;
+    for (i, model) in models.iter().enumerate() {
+        if star_done[i] {
+            continue;
+        }
+        if model.star_age < age_min {
+            age_min = model.star_age;
+            youngest = Some(i);
+        }
+    }
+    youngest
+}
+
 /// Runs the stars of `job` as `do_run_multi_stars` does.
 ///
 /// Args:
@@ -131,23 +153,8 @@ pub(crate) fn run_multi_stars(
 
     // `:66-89`.
     let mut star_done = vec![false; n];
-    loop {
-        // `select_youngest_star` (`:111-126`): the first unfinished star
-        // with the smallest `star_age`, starting from `age_min = 1d99`.
-        let mut youngest = None;
-        let mut age_min = 1.0e99_f64;
-        for i in 0..n {
-            if star_done[i] {
-                continue;
-            }
-            if models[i].star_age < age_min {
-                age_min = models[i].star_age;
-                youngest = Some(i);
-            }
-        }
-        let Some(i) = youngest else {
-            break;
-        };
+    // `i == 0` from `select_youngest_star` exits the loop (`:69-70`).
+    while let Some(i) = select_youngest_star(&models, &star_done) {
         if models[i].star_age >= job.stopping_age {
             println!(" stars have reached stopping age");
             break;

@@ -13,6 +13,7 @@ use spyres_eos::{
     I_LATENT_DDLNT,
 };
 
+use crate::controls::StarError;
 use crate::hydro::rotation::wrap_fp_rot_00;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
@@ -98,7 +99,7 @@ pub const I33_XTRA2_P1: usize = 32;
 
 /// Unpacked value and all 33 first-order stencil derivatives returned by
 /// [`unwrap`] (`star/private/auto_diff_support.f90:57-113`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct UnwrappedStarAd {
     /// Primal scalar value `var%val`.
     pub val: f64,
@@ -1005,12 +1006,39 @@ pub fn wrap_dxh_lnr(model: &StarModel, k: usize) -> AutoDiffRealStarOrder1 {
 
 /// Wraps $\Delta v_{\mathrm{face},k}$ (dispatching to [`wrap_dxh_u_face`] when
 /// `u_flag` is set) (`wrap_dxh_v_face` in `star/private/auto_diff_support.f90:986-997`).
-#[must_use]
-pub fn wrap_dxh_v_face(model: &StarModel, k: usize) -> AutoDiffRealStarOrder1 {
+///
+/// # Errors
+/// As [`wrap_dxh_u_face`].
+pub fn wrap_dxh_v_face(
+    model: &StarModel,
+    k: usize,
+) -> Result<AutoDiffRealStarOrder1, StarError> {
     if model.controls.u_flag {
         return wrap_dxh_u_face(model, k);
     }
-    wrap_single(model.aux.dxh_v[k], I33_V_00, 1.0)
+    Ok(wrap_single(model.aux.dxh_v[k], I33_V_00, 1.0))
+}
+
+/// Mass-weighted face interpolation weights $(\alpha_k, \beta_k)$ with
+/// `face_value(k) = alfa*cell_value(k) + beta*cell_value(k-1)`
+/// (`get_face_weights_ad_support` in
+/// `star/private/auto_diff_support.f90:1020-1028`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] for the surface face `k == 1`, where
+/// upstream calls `mesa_error` (`:1025`).
+pub fn get_face_weights_ad_support(
+    model: &StarModel,
+    k: usize,
+) -> Result<(f64, f64), StarError> {
+    if k == 0 {
+        return Err(StarError::InvalidInput(String::from(
+            "bad k==1 for get_face_weights (star/private/auto_diff_support.f90:1025)",
+        )));
+    }
+    let alfa = model.dq[k - 1] / (model.dq[k - 1] + model.dq[k]);
+    let beta = 1.0 - alfa;
+    Ok((alfa, beta))
 }
 
 /// Wraps face effective gravity $g_{\mathrm{eff},k} = [f_{P,\mathrm{rot},k}] G m_{\mathrm{grav},k} / r^2$
@@ -1043,19 +1071,24 @@ pub fn wrap_geff_face(
 
 /// Wraps mass-weighted face velocity increment $\Delta u_{\mathrm{face},k}$ wrt
 /// $(u_{k-1}, u_k)$ (`wrap_dxh_u_face` in `star/private/auto_diff_support.f90:1030-1049`).
-#[must_use]
-pub fn wrap_dxh_u_face(model: &StarModel, k: usize) -> AutoDiffRealStarOrder1 {
+///
+/// # Errors
+/// As [`get_face_weights_ad_support`] (unreachable: `k > 1` on that path).
+pub fn wrap_dxh_u_face(
+    model: &StarModel,
+    k: usize,
+) -> Result<AutoDiffRealStarOrder1, StarError> {
     let mut out = AutoDiffRealStarOrder1::zero();
     if k == 0 {
         out.val = model.aux.dxh_u[0];
         out.d1[I33_V_00] = 1.0;
     } else {
-        let (alpha, beta) = model.get_face_weights(k);
+        let (alpha, beta) = get_face_weights_ad_support(model, k)?;
         out.val = alpha * model.aux.dxh_u[k] + beta * model.aux.dxh_u[k - 1];
         out.d1[I33_V_00] = alpha;
         out.d1[I33_V_M1] = beta;
     }
-    out
+    Ok(out)
 }
 
 /// Wraps shifted contact face velocity $u_{\mathrm{face},k-1}$ into the cell-$k$
@@ -1501,10 +1534,11 @@ mod tests {
         assert_eq!(wrap_dxh_lnr(&model, k).val, model.aux.dxh_lnr[k]);
 
         model.controls.u_flag = false;
-        assert_eq!(wrap_dxh_v_face(&model, k).d1[I33_V_00], 1.0);
+        assert_eq!(wrap_dxh_v_face(&model, k).unwrap().d1[I33_V_00], 1.0);
         model.controls.u_flag = true;
-        assert_eq!(wrap_dxh_v_face(&model, k).d1[I33_V_M1], 0.5);
-        assert_eq!(wrap_dxh_u_face(&model, 0).d1[I33_V_00], 1.0);
+        assert_eq!(wrap_dxh_v_face(&model, k).unwrap().d1[I33_V_M1], 0.5);
+        assert_eq!(wrap_dxh_u_face(&model, 0).unwrap().d1[I33_V_00], 1.0);
+        assert!(get_face_weights_ad_support(&model, 0).is_err());
 
         model.controls.rotation_flag = true;
         model.controls.use_gravity_rotation_correction = true;

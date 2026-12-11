@@ -43,16 +43,40 @@ fn change_net(
     case_dir: &Path,
 ) -> Result<(), StarError> {
     let adjust = model.job.adjust_abundances_for_new_isos;
-    change_model_network_with_adjust(model, net_name, Some(case_dir), adjust)?;
-    if model.job.net_name.trim() != net_name.trim() {
+    if let Err(e) =
+        change_model_network_with_adjust(model, net_name, Some(case_dir), adjust)
+    {
+        // `:1860-1864`.
+        println!(" failed in star_change_to_new_net {}", net_name.trim_end());
+        return Err(e);
+    }
+    if net_name.trim_end() != model.job.net_name.trim_end() {
+        // `:1866-1871`.
+        println!("    new net_name {}", net_name.trim_end());
+        println!(" old s% net_name {}", model.job.net_name.trim_end());
+        println!(" failed to change");
         return Err(StarError::InvalidInput(format!(
             "extend_net: failed to change net to {net_name} (star/job/run_star_support.f90:1866-1871)"
         )));
     }
     // `write(*,'(a)') ' new net = ' // trim(s% net_name)` (`:1873`).
-    eprintln!(" new net = {}", model.job.net_name.trim());
+    println!(" new net = {}", model.job.net_name.trim_end());
     model.dt_next /= 5.0;
+    // `write(*,'(A)')` (`:1882`).
+    println!();
     Ok(())
+}
+
+/// The line written before `star_set_profile_columns` re-reads
+/// `profile_columns_file` after a net change
+/// (`star/job/run_star_support.f90:1823-1824, 1842-1843`). The re-read
+/// itself is not repeated: SPYRES resolves profile column names against the
+/// current species when a profile is written.
+fn echo_profile_columns_read(model: &StarModel) {
+    let file = model.job.profile_columns_file.trim_end();
+    if !file.is_empty() {
+        println!(" read {file}");
+    }
 }
 
 /// Extends the network when the evolutionary stage needs it (`extend_net`,
@@ -76,36 +100,30 @@ pub fn extend_net(
     const TINY: f64 = 1.0e-10;
     const SMALL: f64 = 1.0e-2;
 
-    let net_name = model.job.net_name.trim().to_string();
-    if net_name == model.job.adv_net.trim() {
+    // Fortran `==` on character values ignores trailing blanks only.
+    let net_name = model.job.net_name.trim_end().to_string();
+    if net_name == model.job.adv_net.trim_end() {
         return Ok(false);
     }
 
     let nz = model.nz;
-    if nz == 0 {
-        return Ok(false);
-    }
-    let log_max_temperature = model
-        .ln_t
-        .iter()
-        .take(nz)
-        .copied()
-        .fold(f64::NEG_INFINITY, f64::max)
-        / LN10;
+    // `s% log_max_temperature` and `s% log_center_density` as `do_report`
+    // sets them (`star/private/report.f90:173-174`).
+    let log_max_temperature =
+        crate::evolve::timestep::maxval_mesa(&model.ln_t[..nz]) / LN10;
     let log_center_density = center_value(model, &model.lnd)? / LN10;
 
-    if net_name == model.job.co_net.trim() {
+    if net_name == model.job.co_net.trim_end() {
         if log_max_temperature > 9.0 || log_center_density > 9.0 {
             let adv = model.job.adv_net.clone();
             change_net(model, &adv, case_dir)?;
-            // No `star_set_profile_columns` re-read (`run_star_support.f90:
-            // 1823-1827,1842-1846`): profile columns resolve by name at write.
+            echo_profile_columns_read(model);
             return Ok(true);
         }
         return Ok(false);
     }
 
-    if net_name == model.job.h_he_net.trim() {
+    if net_name == model.job.h_he_net.trim_end() {
         let cntr_h = current_abundance_at_point(model, "h1", nz - 1);
         if cntr_h > TINY {
             return Ok(false);
@@ -117,8 +135,7 @@ pub fn extend_net(
         if log_max_temperature > 8.3 || log_center_density > 8.5 {
             let co = model.job.co_net.clone();
             change_net(model, &co, case_dir)?;
-            // No `star_set_profile_columns` re-read (`run_star_support.f90:
-            // 1823-1827,1842-1846`): profile columns resolve by name at write.
+            echo_profile_columns_read(model);
             return Ok(true);
         }
     }

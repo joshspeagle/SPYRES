@@ -34,12 +34,12 @@ upstream_lines = 173
 upstream_sha256 = "83a880a6f4e2164a556c74da44848153349c58dcc362e7f74ba9fdd8228fd7d2"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/rn_parser.rs", "crates/spyres-star/src/state/multi_stars.rs"]
-routine_map_partial = ["do_run_multi_stars", "do_run_multi_stars::read_controls", "do_run_multi_stars::select_youngest_star"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (3 mapped routines)."
+routine_map_partial = ["do_run_multi_stars"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). P6 batch 11: read_controls echo (:159-170) written in gfortran list-directed form before the num_stars checks, as upstream; select_youngest_star split out (:111-126). do_run_multi_stars stays partial: restart_flag (photo restart, #1024) is refused, and every star's inlists are read before the first star's set-up, where upstream reads and starts each star in turn (:37-61)."
 [files.routine_map]
 "do_run_multi_stars" = "crates/spyres-star/src/state/multi_stars.rs::run_multi_stars"
 "do_run_multi_stars::read_controls" = "crates/spyres-star/src/init/rn_parser.rs::read_multi_stars_job"
-"do_run_multi_stars::select_youngest_star" = "crates/spyres-star/src/state/multi_stars.rs::run_multi_stars"
+"do_run_multi_stars::select_youngest_star" = "crates/spyres-star/src/state/multi_stars.rs::select_youngest_star"
 
 [[files]]
 upstream_path = "star/job/multi_stars_extras_def.inc"
