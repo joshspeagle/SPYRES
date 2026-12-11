@@ -908,7 +908,7 @@ fn atm_get_kap(
     let catalog = spyres_chem::NuclideCatalog::builtin_ref();
     let xa = model.cell_xa(0);
     let zbar = model.zbar[0];
-    // `kap_support.f90:274-288`: `xc`, `xn`, `xo`, `xne` with `eps = 1d-6`.
+    // `star/private/kap_support.f90:274-288`: `xc`, `xn`, `xo`, `xne` with `eps = 1d-6`.
     let (mut xc, mut xn, mut xo, mut xne) = (0.0, 0.0, 0.0, 0.0);
     // `get_XYZ` (`star/private/star_utils.f90:2029-2043`).
     let (mut xh, mut xhe) = (0.0, 0.0);
@@ -949,11 +949,11 @@ fn atm_get_kap(
              Z={z}; star/private/kap_support.f90:290-300)"
         )));
     }
-    // `kap_support.f90:302-307`.
+    // `star/private/kap_support.f90:302-307`.
     if model.controls.use_simple_es_for_kap {
         return Ok((0.2 * (1.0 + xh), 0.0, 0.0));
     }
-    // `kap_support.f90:309-466`: the OP mono part, `'mombarg'` giving
+    // `star/private/kap_support.f90:309-466`: the OP mono part, `'mombarg'` giving
     // `beta = 0` at `k < 2`.
     let op_mono = &model.controls.op_mono;
     let active = om::op_mono_may_be_active(op_mono);
@@ -1004,7 +1004,7 @@ fn atm_get_kap(
     {
         return Ok((kap, dlnkap_dlnd, dlnkap_dlnt));
     }
-    // `kap_support.f90:473-494`: `other_kap_get` or `kap_get`.
+    // `star/private/kap_support.f90:473-494`: `other_kap_get` or `kap_get`.
     let (kap, dlnkap_dlnd, dlnkap_dlnt) = if model.controls.use_other_kap {
         let hook = model.aux.other_kap_get.clone().ok_or_else(|| {
             StarError::InvalidInput(String::from(
@@ -1060,7 +1060,7 @@ fn atm_get_kap(
         })?;
         (out.kap, out.dlnkap_dln_rho, out.dlnkap_dln_t)
     };
-    // `kap_support.f90:499-523`: blend with OP mono.
+    // `star/private/kap_support.f90:499-523`: blend with OP mono.
     Ok(if let OpMonoKap::Blend { beta, lnkap_op } = op_mono_kap {
         om::blend_op_mono(beta, lnkap_op, kap, dlnkap_dlnd, dlnkap_dlnt)
     } else {
