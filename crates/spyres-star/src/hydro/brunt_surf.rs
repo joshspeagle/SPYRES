@@ -468,16 +468,15 @@ pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
     let m_surf = model.m[0];
     let cgrav = model.cgrav[0];
     let tau_surf = model.controls.tau_factor * model.tau_base;
+    // `mesa_error('bad tau_surf in get_surf_PT')` whatever
+    // `stop_for_bad_nums` is (`star/private/hydro_vars.f90:828-834`).
     if spyres_utils::is_bad(tau_surf) {
-        let msg = format!("bad num for tau_surf in get_surf_PT: {tau_surf}");
-        model.retry_message.clone_from(&msg);
-        if model.controls.stop_for_bad_nums {
-            return Err(crate::solver::support::fatal_bad_num_error(
-                "get_surf_PT",
-                msg,
-            ));
-        }
-        return Err(StarError::MicrophysicsError(msg));
+        return Err(StarError::InvalidInput(format!(
+            "mesa_error: bad tau_surf in get_surf_PT: tau_factor={}, \
+             tau_base={}, tau_surf={tau_surf} \
+             (star/private/hydro_vars.f90:828-834)",
+            model.controls.tau_factor, model.tau_base
+        )));
     }
 
     // `need_P_surf` and `need_T_surf` (`star/private/hydro_eqns.f90:757-779`),
@@ -523,11 +522,15 @@ pub fn get_surf_pt(model: &mut StarModel, teff: f64) -> Result<(), StarError> {
     if spyres_utils::is_bad(model.surf_pt.ln_t)
         || spyres_utils::is_bad(model.surf_pt.ln_p)
     {
+        // `if (len_trim(s% retry_message) == 0) s% retry_message = ...`
+        // (`star/private/hydro_vars.f90:1018-1027`).
+        if model.retry_message.trim_end().is_empty() {
+            model.retry_message = String::from("bad logT surf or logP surf");
+        }
         let msg = format!(
             "bad surf PT in get_surf_PT: lnT={}, lnP={}",
             model.surf_pt.ln_t, model.surf_pt.ln_p
         );
-        model.retry_message.clone_from(&msg);
         if model.controls.stop_for_bad_nums {
             return Err(crate::solver::support::fatal_bad_num_error(
                 "get_surf_PT",
@@ -973,39 +976,8 @@ pub fn eval_irradiated_surf(
     let errtol = c.atm_irradiated_errtol;
     let max_iters = c.atm_irradiated_max_iters;
 
-    if !p_surf.is_finite() || p_surf <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "atm_irradiated_P_surf must be > 0, got {p_surf}"
-        )));
-    }
-    if !t_eq.is_finite() || t_eq < 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "atm_irradiated_T_eq must be >= 0, got {t_eq}"
-        )));
-    }
-    if !gamma.is_finite() || gamma < 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "atm_irradiated_kap_v_div_kap_th must be >= 0, got {gamma}"
-        )));
-    }
-    if !kap_v.is_finite() || kap_v < 0.0 || (gamma == 0.0 && kap_v <= 0.0) {
-        return Err(StarError::InvalidInput(format!(
-            "atm_irradiated_kap_v must be >= 0 (and > 0 when atm_irradiated_kap_v_div_kap_th == 0), got kap_v={kap_v}, gamma={gamma}"
-        )));
-    }
-    if c.atm_irradiated_opacity == AtmIrradiatedOpacity::Iterated {
-        if max_iters == 0 {
-            return Err(StarError::InvalidInput(String::from(
-                "atm_irradiated_opacity = 'iterated' requires atm_irradiated_max_iters > 0",
-            )));
-        }
-        if !errtol.is_finite() || errtol <= 0.0 {
-            return Err(StarError::InvalidInput(format!(
-                "atm_irradiated_errtol must be > 0 when atm_irradiated_opacity = 'iterated', got {errtol}"
-            )));
-        }
-    }
-
+    // Upstream checks none of these controls before `atm_eval_irradiated`
+    // (`star/private/atm_support.f90:769-823`).
     let l_surf = model.lum[0];
     let r_surf = model.r[0];
     let m_surf = model.m[0];
@@ -1051,6 +1023,11 @@ pub fn eval_irradiated_surf(
             out
         }
         AtmIrradiatedOpacity::Iterated => {
+            // `call prepare_kap(s, ierr)` (`star/private/atm_support.f90:
+            // 799-804`) -> `setup_for_op_mono(s, .true., ierr)`
+            // (`star/private/kap_support.f90:37-47`). Missing OP mono data
+            // stop the run, as in `set_micro_vars` (#147).
+            crate::micro::op_mono::prepare_op_mono(model)?;
             let chem = atm_callback_chem(model)?;
             let ht = crate::micro::micro::builtin_helm_table()?;
             let eos_cb = |ln_p: f64, ln_t: f64| {

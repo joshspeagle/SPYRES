@@ -103,6 +103,11 @@ fn latch_report_flags_after_limit_outcome(
         return Ok(());
     }
     if write_terminal && model.controls.output.num_trace_history_values > 0 {
+        if model.controls.output.need_to_set_history_names_etc {
+            // `do_name` (`star/private/history.f90:591-592`), as the star
+            // driver does.
+            model.history_names.define_on_next_row = true;
+        }
         model.controls.output.need_to_set_history_names_etc = false;
     }
     spyres_star::io::terminal::get_history_info_terminal(

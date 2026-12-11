@@ -1710,4 +1710,59 @@ mod tests {
         assert_eq!(reloaded.entries.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// A later run sharing `LOGS` continues the earlier run's
+    /// `profiles.index` (`do_save_profiles`, `star/private/profile.f90:972-
+    /// 997`): `star/make_o_ne_wd` part 01 leaves models 1010 and 1099 as
+    /// profiles 1 and 2, so part 02's first save at model 1100 keeps both
+    /// (`make_room_for_profile_info`, `:1095-1110`) and takes profile 3,
+    /// as MESA 26.4.1's stored part 02 `profiles.index` records.
+    #[test]
+    fn save_profile_reading_index_with_earlier_run_index_continues_numbering() {
+        use crate::io::log_reader::read_profiles_info;
+        use crate::io::profile::ProfilesIndex;
+
+        let mut model = profile_model();
+        let specs = [
+            ProfileColumnSpec::Scalar("zone"),
+            ProfileColumnSpec::Scalar("mass"),
+        ];
+        let dir = std::env::temp_dir()
+            .join("spyres_profiles_index_continuation_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("log dir");
+        let index_path = dir.join("profiles.index");
+        std::fs::write(
+            &index_path,
+            "           2 models.    lines hold model number, priority, and \
+             profile number.\n        1010           2           1\n        \
+             1099           3           2\n",
+        )
+        .expect("part 01 index");
+        model.model_number = 1100;
+        let ctx = StepReportContext::compute_checked(&model).expect("ctx");
+        // A fresh in-memory index, as at the start of part 02.
+        let mut idx = ProfilesIndex::default();
+        let path = idx
+            .save_profile_reading_index(
+                &model,
+                &specs,
+                &ctx,
+                &dir,
+                2,
+                &[],
+                &[],
+                &ProfileEvalExtras::default(),
+            )
+            .expect("save profile");
+        assert_eq!(path, dir.join("profile3.data"));
+        let reloaded = read_profiles_info(&index_path, 100);
+        let rows: Vec<(usize, i32, usize)> = reloaded
+            .entries
+            .iter()
+            .map(|e| (e.model_number, e.priority, e.profile_number))
+            .collect();
+        assert_eq!(rows, vec![(1010, 2, 1), (1099, 3, 2), (1100, 2, 3)]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
