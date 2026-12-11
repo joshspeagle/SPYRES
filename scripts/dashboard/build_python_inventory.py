@@ -43,6 +43,7 @@ EXCLUDED_CRATES: frozenset[str] = frozenset(
 CRATE_ONLY_GROUPS: dict[str, str] = {
     "spyres-adipls": "adipls",
     "spyres-gyre": "gyre",
+    "spyres-hdf5": "hdf5",
     "spyres-replay": "replay",
     "spyres-replay-state": "replay",
 }
