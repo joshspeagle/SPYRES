@@ -713,19 +713,91 @@ pub fn atm_eos_proc(
     })
 }
 
-fn other_kap_error() -> StarError {
-    StarError::InvalidInput(String::from(concat!(
-        "use_other_kap = .true.: other_kap_get is not ported ",
-        "for this opacity call ",
-        "(star/private/atm_support.f90:1263, ",
-        "star/private/kap_support.f90:481-487)",
-    )))
+/// The installed `other_kap_get` routine and the star it is called for,
+/// which `kap_proc` uses in place of `kap_get` when `use_other_kap` is set
+/// (`get_kap` with `k = 0`, `star/private/atm_support.f90:1262-1266`,
+/// `star/private/kap_support.f90:481-487`).
+#[derive(Clone, Copy)]
+pub struct AtmOtherKap<'a> {
+    /// `s% other_kap_get`.
+    pub hook: &'a crate::micro::other_hooks::OtherKapGetHandle,
+    /// The star whose surface cell the atmosphere sits on.
+    pub model: &'a StarModel,
+}
+
+impl std::fmt::Debug for AtmOtherKap<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AtmOtherKap(..)")
+    }
+}
+
+impl<'a> AtmOtherKap<'a> {
+    /// The hook to pass to [`atm_kap_proc`]: `None` unless `use_other_kap`
+    /// is set and a hook is installed. With `use_other_kap` and no hook,
+    /// [`atm_kap_proc`] fails at the opacity call, as upstream's
+    /// `null_other_kap_get` does (`star/other/other_kap.f90:70-71`), so the
+    /// paths that never reach it (`use_simple_es_for_kap`, `'fixed'`) run.
+    #[must_use]
+    pub fn for_model(model: &'a StarModel) -> Option<Self> {
+        if !model.controls.use_other_kap {
+            return None;
+        }
+        model
+            .aux
+            .other_kap_get
+            .as_ref()
+            .map(|hook| Self { hook, model })
+    }
+
+    /// `call s% other_kap_get(s% id, 0, ...)` with the surface composition
+    /// `s% xa(:,1)` and the EOS results of the atmosphere point
+    /// (`star/private/kap_support.f90:481-487`).
+    ///
+    /// # Errors
+    /// The hook's error, as [`AtmError::CallbackError`].
+    pub fn get(
+        &self,
+        chem_id: &[usize],
+        xa: &[f64],
+        log_rho: f64,
+        log_t: f64,
+        eos_res: &AtmEosCallbackResult,
+        context: &'static str,
+    ) -> Result<(f64, f64, f64), AtmError> {
+        let args = crate::micro::other_hooks::OtherKapGetArgs {
+            model: self.model,
+            k: 0,
+            kap_config: &self.model.kap_config,
+            chem_id,
+            xa,
+            log10_rho: log_rho,
+            log10_t: log_t,
+            lnfree_e: eos_res.res[I_LN_FREE_E],
+            d_lnfree_e_dlnrho: eos_res.dres_dln_rho[I_LN_FREE_E],
+            d_lnfree_e_dlnt: eos_res.dres_dln_t[I_LN_FREE_E],
+            eta: eos_res.res[I_ETA],
+            d_eta_dlnrho: eos_res.dres_dln_rho[I_ETA],
+            d_eta_dlnt: eos_res.dres_dln_t[I_ETA],
+        };
+        let out = self.hook.0.other_kap_get(&args).map_err(|e| {
+            AtmError::CallbackError {
+                context,
+                detail: e.to_string(),
+            }
+        })?;
+        Ok((out.kap, out.dlnkap_dlnrho, out.dlnkap_dlnt))
+    }
 }
 
 /// Atmosphere opacity callback matching `kap_proc` in `star/private/atm_support.f90:1240-1287`.
 ///
+/// With `use_other_kap`, `other_kap` is the installed hook
+/// ([`AtmOtherKap::for_model`]), called in place of `kap_get`.
+///
 /// # Errors
-/// Returns [`AtmError`] if `use_other_kap` is set or opacity lookup fails.
+/// Returns [`AtmError`] if opacity lookup or the `other_kap_get` hook fails,
+/// or if `use_other_kap` is set and `other_kap` is `None`.
+#[allow(clippy::too_many_arguments)]
 pub fn atm_kap_proc(
     controls: &StarControls,
     kap_config: &KapConfig,
@@ -733,73 +805,67 @@ pub fn atm_kap_proc(
     ln_rho: f64,
     ln_t: f64,
     eos_res: &AtmEosCallbackResult,
+    other_kap: Option<AtmOtherKap<'_>>,
     context: &'static str,
 ) -> Result<AtmKapCallbackResult, AtmError> {
     let log_rho = ln_rho / LN10;
     let log_t = ln_t / LN10;
-    let (kap_raw, mut dlnkap_dln_rho, mut dlnkap_dln_t) =
-        if controls.use_simple_es_for_kap {
-            (0.2 * (1.0 + chem.x), 0.0, 0.0)
-        } else if let Err(e) =
-            // `get_kap` with `k = 0` (`star/private/atm_support.f90:1263`,
-            // `star/private/kap_support.f90:309-444`).
-            crate::micro::op_mono::check_get_kap_op_mono(
-                &controls.op_mono,
-                0,
-                log_t,
-            )
-        {
+    // `kap_proc` returns `get_kap` unchanged: `opacity_factor`,
+    // `opacity_max` and `opacity_min` act only on the cell opacities in
+    // `do_kap_for_cell` (`star/private/micro.f90:622-652`).
+    let (kap, dlnkap_dln_rho, dlnkap_dln_t) = if controls.use_simple_es_for_kap
+    {
+        (0.2 * (1.0 + chem.x), 0.0, 0.0)
+    } else if let Err(e) =
+        // `get_kap` with `k = 0` (`star/private/atm_support.f90:1263`,
+        // `star/private/kap_support.f90:309-444`).
+        crate::micro::op_mono::check_get_kap_op_mono(
+            &controls.op_mono,
+            0,
+            log_t,
+        )
+    {
+        return Err(AtmError::CallbackError {
+            context,
+            detail: e.to_string(),
+        });
+    } else if controls.use_other_kap {
+        // `star/private/kap_support.f90:481-487`.
+        let Some(hook) = other_kap else {
             return Err(AtmError::CallbackError {
                 context,
-                detail: e.to_string(),
+                detail: String::from(
+                    crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
+                ),
             });
-        } else if controls.use_other_kap {
-            return Err(AtmError::CallbackError {
-                context,
-                detail: String::from(concat!(
-                    "use_other_kap = .true.: other_kap_get is not ported ",
-                    "for this opacity call ",
-                    "(star/private/atm_support.f90:1263, ",
-                    "star/private/kap_support.f90:481-487)",
-                )),
-            });
-        } else {
-            let ko = get_kap_results(
-                kap_config,
-                chem.zbar,
-                chem.x,
-                chem.z,
-                chem.xc,
-                chem.xn,
-                chem.xo,
-                chem.xne,
-                log_rho,
-                log_t,
-                eos_res.res[I_LN_FREE_E],
-                eos_res.dres_dln_rho[I_LN_FREE_E],
-                eos_res.dres_dln_t[I_LN_FREE_E],
-                eos_res.res[I_ETA],
-                eos_res.dres_dln_rho[I_ETA],
-                eos_res.dres_dln_t[I_ETA],
-            )
-            .map_err(|e| AtmError::CallbackError {
-                context,
-                detail: e.to_string(),
-            })?;
-            (ko.kap, ko.dlnkap_dln_rho, ko.dlnkap_dln_t)
         };
-    let f = crate::rsp::eos_kap::effective_opacity_factor(controls, log_t);
-    let mut kap = kap_raw * f;
-    if controls.opacity_max > 0.0 && kap > controls.opacity_max {
-        kap = controls.opacity_max;
-        dlnkap_dln_rho = 0.0;
-        dlnkap_dln_t = 0.0;
-    }
-    if controls.opacity_min > 0.0 && kap < controls.opacity_min {
-        kap = controls.opacity_min;
-        dlnkap_dln_rho = 0.0;
-        dlnkap_dln_t = 0.0;
-    }
+        hook.get(&chem.chem_id, &chem.xa, log_rho, log_t, eos_res, context)?
+    } else {
+        let ko = get_kap_results(
+            kap_config,
+            chem.zbar,
+            chem.x,
+            chem.z,
+            chem.xc,
+            chem.xn,
+            chem.xo,
+            chem.xne,
+            log_rho,
+            log_t,
+            eos_res.res[I_LN_FREE_E],
+            eos_res.dres_dln_rho[I_LN_FREE_E],
+            eos_res.dres_dln_t[I_LN_FREE_E],
+            eos_res.res[I_ETA],
+            eos_res.dres_dln_rho[I_ETA],
+            eos_res.dres_dln_t[I_ETA],
+        )
+        .map_err(|e| AtmError::CallbackError {
+            context,
+            detail: e.to_string(),
+        })?;
+        (ko.kap, ko.dlnkap_dln_rho, ko.dlnkap_dln_t)
+    };
+    // `star/private/atm_support.f90:1274-1281`.
     if !(kap.is_finite() && kap > 0.0) {
         return Err(AtmError::CallbackError {
             context,
@@ -897,6 +963,12 @@ pub fn eval_irradiated_surf(
     } else {
         model.opacity[0]
     };
+    // `star/private/atm_support.f90:775-783`.
+    if l_surf < 0.0 {
+        return Err(StarError::MicrophysicsError(String::from(
+            "get_irradiated: L <= 0",
+        )));
+    }
 
     let irr_out = match c.atm_irradiated_opacity {
         AtmIrradiatedOpacity::Fixed => {
@@ -936,25 +1008,19 @@ pub fn eval_irradiated_surf(
                     "eval_irradiated_surf::eos_proc",
                 )
             };
-            let other_kap_rejected = std::cell::Cell::new(false);
+            let other_kap = AtmOtherKap::for_model(model);
             let kap_cb =
                 |ln_rho: f64, ln_t: f64, eos_res: &AtmEosCallbackResult| {
-                    let res = atm_kap_proc(
+                    atm_kap_proc(
                         &model.controls,
                         &model.kap_config,
                         &chem,
                         ln_rho,
                         ln_t,
                         eos_res,
+                        other_kap,
                         "eval_irradiated_surf::kap_proc",
-                    );
-                    if res.is_err()
-                        && !model.controls.use_simple_es_for_kap
-                        && model.controls.use_other_kap
-                    {
-                        other_kap_rejected.set(true);
-                    }
-                    res
+                    )
                 };
             let out = eval_irradiated(
                 l_surf,
@@ -973,13 +1039,9 @@ pub fn eval_irradiated_surf(
                 false,
             )
             .map_err(|e| {
-                if other_kap_rejected.get() {
-                    other_kap_error()
-                } else {
-                    StarError::MicrophysicsError(format!(
-                        "eval_irradiated (iterated) failed: {e}"
-                    ))
-                }
+                StarError::MicrophysicsError(format!(
+                    "eval_irradiated (iterated) failed: {e}"
+                ))
             })?;
             out
         }
@@ -1018,6 +1080,12 @@ pub fn eval_grey_t_tau_surf(
     cgrav: f64,
     teff: f64,
 ) -> Result<SurfPt, StarError> {
+    // `star/private/atm_support.f90:251-258`.
+    if l_surf < 0.0 {
+        return Err(StarError::MicrophysicsError(String::from(
+            "get_T_tau -- L <= 0",
+        )));
+    }
     let relation_id = model.controls.atm_t_tau_relation.id();
     let errtol = model.controls.atm_t_tau_errtol;
 
@@ -1063,27 +1131,21 @@ pub fn eval_grey_t_tau_surf(
                 "eval_grey_t_tau_surf::eos_proc",
             )
         };
-    let other_kap_rejected = std::cell::Cell::new(false);
+    let other_kap = AtmOtherKap::for_model(model);
     let kap_cb = |ln_rho: f64,
                   ln_t: f64,
                   eos_res: &AtmEosCallbackResult|
      -> Result<AtmKapCallbackResult, AtmError> {
-        let res = atm_kap_proc(
+        atm_kap_proc(
             &model.controls,
             &model.kap_config,
             &chem,
             ln_rho,
             ln_t,
             eos_res,
+            other_kap,
             "eval_grey_t_tau_surf::kap_proc",
-        );
-        if res.is_err()
-            && !model.controls.use_simple_es_for_kap
-            && model.controls.use_other_kap
-        {
-            other_kap_rejected.set(true);
-        }
-        res
+        )
     };
 
     let atm_out = match model.controls.atm_t_tau_opacity {
@@ -1113,13 +1175,9 @@ pub fn eval_grey_t_tau_surf(
                 teff,
             )
             .map_err(|e| {
-                if other_kap_rejected.get() {
-                    other_kap_error()
-                } else {
-                    StarError::MicrophysicsError(format!(
-                        "eval_t_tau_uniform (iterated) failed: {e}"
-                    ))
-                }
+                StarError::MicrophysicsError(format!(
+                    "eval_t_tau_uniform (iterated) failed: {e}"
+                ))
             })?
         }
         AtmTTauOpacity::Varying => eval_t_tau_varying(
@@ -1137,13 +1195,9 @@ pub fn eval_grey_t_tau_surf(
             teff,
         )
         .map_err(|e| {
-            if other_kap_rejected.get() {
-                other_kap_error()
-            } else {
-                StarError::MicrophysicsError(format!(
-                    "eval_t_tau_varying failed: {e}"
-                ))
-            }
+            StarError::MicrophysicsError(format!(
+                "eval_t_tau_varying failed: {e}"
+            ))
         })?,
     };
 

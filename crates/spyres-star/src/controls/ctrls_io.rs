@@ -452,12 +452,6 @@ pub struct ControlsUnwiredState {
     pub atm_fixed_tsurf: f64,
     /// MESA `&controls` field `Tsurf_factor` (line `434`).
     pub tsurf_factor: f64,
-    /// MESA `&controls` field `atm_build_tau_outer` (line `438`).
-    pub atm_build_tau_outer: f64,
-    /// MESA `&controls` field `atm_build_dlogtau` (line `439`).
-    pub atm_build_dlogtau: f64,
-    /// MESA `&controls` field `atm_build_errtol` (line `440`).
-    pub atm_build_errtol: f64,
     /// MESA `&controls` field `report_bad_negative_xa` (line `1079`).
     pub report_bad_negative_xa: bool,
     /// MESA `&controls` field `trace_evolve` (line `1349`).
@@ -637,9 +631,6 @@ impl Default for ControlsUnwiredState {
             atm_fixed_psurf: -1.0,
             atm_fixed_tsurf: 0.0,
             tsurf_factor: 1.0,
-            atm_build_tau_outer: 1e-3,
-            atm_build_dlogtau: 0.01,
-            atm_build_errtol: 1e-8,
             report_bad_negative_xa: false,
             trace_evolve: false,
             use_other_mlt_results: false,
@@ -5671,8 +5662,10 @@ fn set_controls_for_writing_part1(
     nml.use_other_get_pulse_data = unwired.use_other_get_pulse_data; // ctrls_io.f90:2724
     nml.use_other_edit_pulse_data = unwired.use_other_edit_pulse_data; // ctrls_io.f90:2725
     nml.write_model_with_profile = controls.output.write_model_with_profile; // ctrls_io.f90:2727
-    nml.model_data_prefix.clone_from(&controls.output.model_data_prefix); // ctrls_io.f90:2728
-    nml.model_data_suffix.clone_from(&controls.output.model_data_suffix); // ctrls_io.f90:2729
+    nml.model_data_prefix
+        .clone_from(&controls.output.model_data_prefix); // ctrls_io.f90:2728
+    nml.model_data_suffix
+        .clone_from(&controls.output.model_data_suffix); // ctrls_io.f90:2729
     nml.mixing_d_limit_for_log = controls.output.mixing_d_limit_for_log; // ctrls_io.f90:2731
     nml.trace_mass_location = unwired.trace_mass_location; // ctrls_io.f90:2732
     nml.min_tau_for_max_abs_v_location = unwired.min_tau_for_max_abs_v_location; // ctrls_io.f90:2733
@@ -6124,9 +6117,9 @@ fn set_controls_for_writing_part2(
     nml.use_rsp_l_eqn_outer_bc = controls.use_rsp_l_eqn_outer_bc; // ctrls_io.f90:3019
     nml.fixed_psurf = controls.fixed_psurf; // ctrls_io.f90:3020
     nml.use_fixed_psurf_outer_bc = controls.use_fixed_psurf_outer_bc; // ctrls_io.f90:3021
-    nml.atm_build_tau_outer = unwired.atm_build_tau_outer; // ctrls_io.f90:3023
-    nml.atm_build_dlogtau = unwired.atm_build_dlogtau; // ctrls_io.f90:3024
-    nml.atm_build_errtol = unwired.atm_build_errtol; // ctrls_io.f90:3025
+    nml.atm_build_tau_outer = controls.atm_build_tau_outer; // ctrls_io.f90:3023
+    nml.atm_build_dlogtau = controls.atm_build_dlogtau; // ctrls_io.f90:3024
+    nml.atm_build_errtol = controls.atm_build_errtol; // ctrls_io.f90:3025
     nml.use_t_tau_gradr_factor = controls.mix_wind.use_t_tau_gradr_factor; // ctrls_io.f90:3027
     nml.do_starspots = controls.do_starspots; // ctrls_io.f90:3030
     nml.fspot = controls.fspot; // ctrls_io.f90:3031
@@ -15141,21 +15134,21 @@ fn apply_control_bucket_a_c(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.atm_build_tau_outer = val;
-            unwired.atm_build_tau_outer = val;
+            controls.atm_build_tau_outer = val;
             Ok(true)
         }
         "atm_build_dlogtau" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.atm_build_dlogtau = val;
-            unwired.atm_build_dlogtau = val;
+            controls.atm_build_dlogtau = val;
             Ok(true)
         }
         "atm_build_errtol" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.atm_build_errtol = val;
-            unwired.atm_build_errtol = val;
+            controls.atm_build_errtol = val;
             Ok(true)
         }
         "column_depth_for_irradiation" => {

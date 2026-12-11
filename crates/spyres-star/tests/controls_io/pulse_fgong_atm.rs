@@ -20,6 +20,9 @@ use spyres_star::controls::error_layout::{
     AtmOption, AtmTTauOpacity, AtmTTauRelation,
 };
 use spyres_star::io::model_io::read_mod_str_with_dir;
+use spyres_star::micro::other_hooks::{
+    OtherKapGetArgs, OtherKapGetHandle, OtherKapGetHook, OtherKapGetResult,
+};
 use spyres_star::pulse::fgong::{get_fgong_data, PulseDataInput};
 use spyres_star::pulse::gyre_data::GyreDataError;
 use spyres_star::pulse::write::{FGONG_ICONST, FGONG_IVAR};
@@ -146,27 +149,30 @@ fn test_fgong_atm_t_tau_modes_monotonicity_interior_identity_and_eos_consistency
 fn test_fgong_atm_unsupported_options_and_missing_inputs_fail_loudly() {
     let base_model = build_hydrated_solar_zams();
 
-    // Non-T_tau atmosphere options must return GyreDataError::Unported.
+    // `build_atm` stops with `mesa_error` for any atm_option but `T_tau`
+    // (`star/private/atm_support.f90:1011-1025`).
     for bad_opt in [AtmOption::Table, AtmOption::IrradiatedGrey] {
         let mut model = base_model.clone();
         model.controls.atm_option = bad_opt;
         let input = PulseDataInput::from_model(&model).expect("input");
         let err = get_fgong_data(&input, true, false, true)
-            .expect_err("non-T_tau build_atm must fail loudly");
+            .expect_err("non-T_tau build_atm stops upstream");
         assert!(
-            matches!(err, GyreDataError::Unported { .. }),
+            matches!(err, GyreDataError::Upstream(m) if m.contains("atm_support.f90:1022-1025")),
             "unexpected error for {bad_opt:?}: {err}"
         );
     }
 
-    // use_other_kap = true must fail loudly with Unported.
+    // `use_other_kap` with no hook: upstream's `null_other_kap_get` fails
+    // (`star/other/other_kap.f90:70-71`).
     let mut other_kap = base_model.clone();
     other_kap.controls.use_other_kap = true;
+    other_kap.aux.other_kap_get = None;
     let input_other_kap =
         PulseDataInput::from_model(&other_kap).expect("input");
     assert!(matches!(
         get_fgong_data(&input_other_kap, true, false, true),
-        Err(GyreDataError::Unported { .. })
+        Err(GyreDataError::Upstream(m)) if m.contains("other_kap.f90:70-71")
     ));
 
     // atm = None must fail loudly with Upstream when add_atmosphere = true.
@@ -368,4 +374,57 @@ fn test_fgong_atm_parity_against_astero_adipls_capture() {
             "astero_adipls ctr row={row}: got={got_v:.10e} cap={cap_v:.10e} rel={rel:.3e}"
         );
     }
+}
+
+/// An `other_kap_get` hook returning `kap_get` scaled by `factor`, recording
+/// the zone index `k` of each call.
+struct ScaledKap {
+    factor: f64,
+    ks: std::sync::Mutex<Vec<usize>>,
+}
+
+impl OtherKapGetHook for ScaledKap {
+    fn other_kap_get(
+        &self,
+        args: &OtherKapGetArgs<'_>,
+    ) -> Result<OtherKapGetResult, spyres_star::StarError> {
+        self.ks.lock().expect("ks").push(args.k);
+        let mut out = args.kap_get()?;
+        out.kap *= self.factor;
+        Ok(out)
+    }
+}
+
+/// With `use_other_kap`, the atmosphere `kap_proc` of `build_atm` calls the
+/// hook with `k = 0` (`star/private/atm_support.f90:1262-1266`,
+/// `star/private/kap_support.f90:481-487`): scaling the opacity moves the
+/// atmosphere rows and leaves the interior rows unchanged.
+#[test]
+fn test_fgong_build_atm_calls_other_kap_hook_with_k_zero() {
+    let mut model = build_hydrated_solar_zams();
+    model.controls.atm_option = AtmOption::TTau;
+    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+    let input = PulseDataInput::from_model(&model).expect("input");
+    let (_, plain) =
+        get_fgong_data(&input, true, false, true).expect("kap_get atm");
+
+    let hook = std::sync::Arc::new(ScaledKap {
+        factor: 3.0,
+        ks: std::sync::Mutex::new(Vec::new()),
+    });
+    model.controls.use_other_kap = true;
+    model.aux.other_kap_get = Some(OtherKapGetHandle(hook.clone()));
+    let input = PulseDataInput::from_model(&model).expect("input");
+    let (_, scaled) =
+        get_fgong_data(&input, true, false, true).expect("hook atm");
+    let ks = hook.ks.lock().expect("ks").clone();
+    assert!(!ks.is_empty(), "other_kap_get not called");
+    assert!(ks.iter().all(|&k| k == 0), "{ks:?}");
+    assert_ne!(scaled[0], plain[0], "atmosphere ignores the hook opacity");
+    let n_int = model.nz;
+    assert_eq!(
+        scaled[scaled.len() - n_int..],
+        plain[plain.len() - n_int..],
+        "interior rows depend only on the star"
+    );
 }

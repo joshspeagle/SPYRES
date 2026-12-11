@@ -1271,6 +1271,12 @@ impl InlistBundle {
             &mut c.atm_irradiated_errtol,
             "atm_irradiated_errtol",
         )?;
+        map_f64s!(
+            "controls",
+            ctrl,
+            c,
+            [atm_build_tau_outer, atm_build_dlogtau, atm_build_errtol]
+        );
         ctrl.try_usize_into(
             "controls",
             &mut c.atm_irradiated_max_iters,

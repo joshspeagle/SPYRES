@@ -8,6 +8,7 @@ use crate::controls::{
 use crate::hydro::brunt_surf::eval_surf_bc;
 use crate::hydro::vars::set_hydro_vars;
 use crate::init::zams::load_zams_model;
+use crate::state::model::StarModel;
 
 fn load_1m_zams_with_hydro() -> crate::state::model::StarModel {
     let mut model = load_zams_model(
@@ -210,30 +211,40 @@ fn iterated_t_tau_atmosphere_reads_cell_abar_and_current_xa_zbar() {
     assert_ne!(model.surf_pt, base.surf_pt);
 }
 
-#[test]
-fn test_atm_kap_proc_errors_loudly_on_use_other_kap_across_atm_paths() {
-    let mut model = load_1m_zams_with_hydro();
+/// An `other_kap_get` hook that returns `kap_get` scaled by `factor` and
+/// records the zone index `k` of each call.
+struct ScaledKap {
+    factor: f64,
+    ks: std::sync::Mutex<Vec<usize>>,
+}
+
+impl crate::micro::other_hooks::OtherKapGetHook for ScaledKap {
+    fn other_kap_get(
+        &self,
+        args: &crate::micro::other_hooks::OtherKapGetArgs<'_>,
+    ) -> Result<crate::micro::other_hooks::OtherKapGetResult, StarError> {
+        self.ks.lock().expect("ks").push(args.k);
+        let mut out = args.kap_get()?;
+        out.kap *= self.factor;
+        Ok(out)
+    }
+}
+
+fn install_scaled_kap(
+    model: &mut StarModel,
+    factor: f64,
+) -> std::sync::Arc<ScaledKap> {
+    let hook = std::sync::Arc::new(ScaledKap {
+        factor,
+        ks: std::sync::Mutex::new(Vec::new()),
+    });
     model.controls.use_other_kap = true;
+    model.aux.other_kap_get =
+        Some(crate::micro::other_hooks::OtherKapGetHandle(hook.clone()));
+    hook
+}
 
-    model.controls.atm_option = AtmOption::TTau;
-    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
-    let err_iter = eval_surf_bc(&mut model)
-        .expect_err("T_tau iterated must reject use_other_kap");
-    assert!(
-        matches!(err_iter, StarError::InvalidInput(_)),
-        "got {err_iter}"
-    );
-    assert!(err_iter.to_string().contains("use_other_kap"), "{err_iter}");
-
-    model.controls.atm_t_tau_opacity = AtmTTauOpacity::Varying;
-    let err_vary = eval_surf_bc(&mut model)
-        .expect_err("T_tau varying must reject use_other_kap");
-    assert!(
-        matches!(err_vary, StarError::InvalidInput(_)),
-        "got {err_vary}"
-    );
-    assert!(err_vary.to_string().contains("use_other_kap"), "{err_vary}");
-
+fn set_irradiated_iterated(model: &mut StarModel) {
     model.controls.atm_option = AtmOption::IrradiatedGrey;
     model.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Iterated;
     model.controls.atm_irradiated_p_surf = 1.0e6;
@@ -242,26 +253,112 @@ fn test_atm_kap_proc_errors_loudly_on_use_other_kap_across_atm_paths() {
     model.controls.atm_irradiated_kap_v_div_kap_th = 0.0;
     model.controls.atm_irradiated_max_iters = 50;
     model.controls.atm_irradiated_errtol = 1.0e-4;
-    let err_irr = eval_surf_bc(&mut model)
-        .expect_err("irradiated_grey iterated must reject use_other_kap");
-    assert!(
-        matches!(err_irr, StarError::InvalidInput(_)),
-        "got {err_irr}"
-    );
-    assert!(err_irr.to_string().contains("use_other_kap"), "{err_irr}");
+}
 
-    // `use_simple_es_for_kap` precedes `use_other_kap`
-    // (`star/private/kap_support.f90:302-307`).
+/// `use_other_kap` with no hook calls upstream's `null_other_kap_get`,
+/// which fails (`star/other/other_kap.f90:70-71`), on every atmosphere
+/// path that evaluates the opacity; `use_simple_es_for_kap` comes first
+/// (`star/private/kap_support.f90:302-307`) and `fixed` never calls
+/// `kap_proc`.
+#[test]
+fn test_atm_kap_proc_without_other_kap_hook_fails_as_upstream_null_hook() {
+    let mut model = load_1m_zams_with_hydro();
+    model.controls.use_other_kap = true;
+    model.aux.other_kap_get = None;
+    for opacity in [AtmTTauOpacity::Iterated, AtmTTauOpacity::Varying] {
+        model.controls.atm_option = AtmOption::TTau;
+        model.controls.atm_t_tau_opacity = opacity;
+        let err = eval_surf_bc(&mut model).expect_err("null other_kap_get");
+        assert!(matches!(err, StarError::MicrophysicsError(_)), "got {err}");
+        assert!(err.to_string().contains("other_kap.f90:70-71"), "{err}");
+    }
+    set_irradiated_iterated(&mut model);
+    let err = eval_surf_bc(&mut model).expect_err("null other_kap_get");
+    assert!(err.to_string().contains("other_kap.f90:70-71"), "{err}");
+
     model.controls.atm_option = AtmOption::TTau;
     model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
     model.controls.use_simple_es_for_kap = true;
     eval_surf_bc(&mut model)
         .expect("use_simple_es_for_kap precedes use_other_kap");
-
-    // `fixed` never invokes `atm_kap_proc`.
     model.controls.use_simple_es_for_kap = false;
     model.controls.atm_t_tau_opacity = AtmTTauOpacity::Fixed;
     eval_surf_bc(&mut model).expect("T_tau fixed skips atm_kap_proc");
+}
+
+/// With an `other_kap_get` hook installed, `kap_proc` calls it with `k = 0`
+/// in place of `kap_get` (`star/private/atm_support.f90:1262-1266`,
+/// `star/private/kap_support.f90:481-487`): a hook returning `kap_get`
+/// reproduces the standard atmosphere bit for bit, and a hook that scales
+/// the opacity changes it.
+#[test]
+fn test_atm_kap_proc_calls_other_kap_hook_with_k_zero() {
+    for setup in 0..3 {
+        let mut base = load_1m_zams_with_hydro();
+        match setup {
+            0 => {
+                base.controls.atm_option = AtmOption::TTau;
+                base.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+            }
+            1 => {
+                base.controls.atm_option = AtmOption::TTau;
+                base.controls.atm_t_tau_opacity = AtmTTauOpacity::Varying;
+            }
+            _ => set_irradiated_iterated(&mut base),
+        }
+        let mut plain = base.clone();
+        eval_surf_bc(&mut plain).expect("kap_get");
+
+        let mut same = base.clone();
+        let hook = install_scaled_kap(&mut same, 1.0);
+        eval_surf_bc(&mut same).expect("identity hook");
+        assert_eq!(same.surf_pt, plain.surf_pt, "setup {setup}");
+        let ks = hook.ks.lock().expect("ks").clone();
+        assert!(!ks.is_empty(), "setup {setup}: hook not called");
+        assert!(ks.iter().all(|&k| k == 0), "setup {setup}: {ks:?}");
+
+        let mut scaled = base.clone();
+        install_scaled_kap(&mut scaled, 3.0);
+        eval_surf_bc(&mut scaled).expect("scaled hook");
+        assert_ne!(scaled.surf_pt, plain.surf_pt, "setup {setup}");
+    }
+}
+
+/// `kap_proc` returns `get_kap` unchanged: `opacity_factor`, `opacity_max`
+/// and `opacity_min` scale and clip only the cell opacities in
+/// `do_kap_for_cell` (`star/private/micro.f90:622-652`), so with the cell
+/// opacities held fixed the atmosphere is unchanged.
+#[test]
+fn test_atm_kap_proc_ignores_cell_opacity_factor_and_limits() {
+    for setup in 0..3 {
+        let mut base = load_1m_zams_with_hydro();
+        match setup {
+            0 => {
+                base.controls.atm_option = AtmOption::TTau;
+                base.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
+            }
+            1 => {
+                base.controls.atm_option = AtmOption::TTau;
+                base.controls.atm_t_tau_opacity = AtmTTauOpacity::Varying;
+            }
+            _ => set_irradiated_iterated(&mut base),
+        }
+        let mut plain = base.clone();
+        eval_surf_bc(&mut plain).expect("plain");
+        for (factor, kmax, kmin) in
+            [(3.0, 0.0, 0.0), (1.0, 1.0e-3, 0.0), (1.0, 0.0, 1.0e3)]
+        {
+            let mut m = base.clone();
+            m.controls.opacity_factor = factor;
+            m.controls.opacity_max = kmax;
+            m.controls.opacity_min = kmin;
+            eval_surf_bc(&mut m).expect("changed controls");
+            assert_eq!(
+                m.surf_pt, plain.surf_pt,
+                "setup {setup}, {factor} {kmax} {kmin}"
+            );
+        }
+    }
 }
 
 #[test]

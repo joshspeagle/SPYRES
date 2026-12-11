@@ -52,6 +52,12 @@ impl Default for StarControls {
             atm_t_tau_errtol: 1.0e-7,
             atm_t_tau_max_iters: 50,
             atm_t_tau_max_steps: 500,
+            // `star/defaults/controls.defaults:4741-4743`, compiled as source
+            // (`include 'controls.defaults'`, `star/private/ctrls_io.f90:761`):
+            // `0.01` is a default-real literal widened to `real(dp)`.
+            atm_build_tau_outer: 1.0e-3,
+            atm_build_dlogtau: f64::from(0.01_f32),
+            atm_build_errtol: 1.0e-8,
             atm_irradiated_opacity: AtmIrradiatedOpacity::Fixed,
             atm_irradiated_errtol: 1.0e-7,
             atm_irradiated_max_iters: 50,

@@ -70,12 +70,14 @@ fn build_pulse_model(o: &mut Oracle) -> StarModel {
         atm_t_tau_errtol: 1.0e-8,
         atm_t_tau_max_iters: 100,
         atm_t_tau_max_steps: 1000,
+        // The oracle sets `s% atm_build_dlogtau = 0.01`, a default-real
+        // literal, and emits the value it used.
+        atm_build_dlogtau: o.input(cid, "atm_build_dlogtau"),
         initial_y: o.input(cid, "initial_y"),
         initial_z: o.input(cid, "initial_z"),
         mixing_length_alpha: o.input(cid, "mixing_length_alpha"),
         ..StarControls::default()
     };
-    let _dlogtau = o.input(cid, "atm_build_dlogtau");
 
     let mut model = StarModel::new(nz, net.chem_id.clone(), job, ctrl);
     model.kap_config = KapConfig {
