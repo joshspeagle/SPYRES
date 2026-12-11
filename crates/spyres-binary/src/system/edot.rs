@@ -2,7 +2,7 @@
 //! Coupled orbital eccentricity derivatives
 //! (`binary/private/binary_edot.f90:33-182`).
 
-use spyres_star::{eval_surf_avg_rotation_info, StarError, StarModel};
+use spyres_star::{StarError, StarModel};
 
 use crate::inlist::controls::BinaryInlistControls;
 use crate::physics::jdot_tides::{
@@ -123,7 +123,7 @@ pub fn eval_coupled_edot_breakdown_with_twins(
             0.0
         } else {
             let r_d_phot = star_photosphere_radius_cm(donor)?;
-            let omega_d = eval_surf_avg_rotation_info(donor).omega;
+            let omega_d = donor.aux.surf_avg_rot.omega;
             // `edot_tidal_Hut` and `k_div_T` form `qratio` from `b% m(b% a_i) /
             // b% m(b% d_i)`, inverted for the accretor
             // (`binary/private/binary_edot.f90:160-168`,
@@ -155,7 +155,7 @@ pub fn eval_coupled_edot_breakdown_with_twins(
         if let Some(acc) = accretor_star {
             if !circ_a.eq_ignore_ascii_case("None") {
                 let r_a_phot = star_photosphere_radius_cm(acc)?;
-                let omega_a = eval_surf_avg_rotation_info(acc).omega;
+                let omega_a = acc.aux.surf_avg_rot.omega;
                 let q_a = upstream_tidal_qratio(m_donor, m_accretor, false);
                 let kt_a = eval_star_k_div_t(
                     acc,

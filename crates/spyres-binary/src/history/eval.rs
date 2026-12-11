@@ -3,9 +3,7 @@
 
 use spyres_autodiff::f_min_mesa;
 use spyres_const::{LSUN, MSUN, PI, RSUN, SECDAY, SECYER};
-use spyres_star::{
-    eval_surf_avg_rotation_info, safe_log10, MesaCellValue, StarError,
-};
+use spyres_star::{safe_log10, MesaCellValue, StarError};
 
 use crate::history::columns::BinaryHistoryColumnSpec;
 use crate::physics::edd_wind::eval_bh_spin;
@@ -106,18 +104,18 @@ pub fn evaluate_binary_history_row(
                 // IEEE `+Inf` formatted as `-1e99`; point masses return `0.0`.
                 "P_rot_div_P_orb_1" => {
                     let v = sys.star_ref(1).map_or(0.0, |s| {
-                        let om = eval_surf_avg_rotation_info(s).omega;
+                        let om = s.aux.surf_avg_rot.omega;
                         2.0 * PI / om / sys.period
                     });
                     MesaCellValue::Float(v)
                 }
                 "P_rot_div_P_orb_2" => {
                     let v = if let Some(s) = sys.star_ref(2) {
-                        let om = eval_surf_avg_rotation_info(s).omega;
+                        let om = s.aux.surf_avg_rot.omega;
                         2.0 * PI / om / sys.period
                     } else if sys.point_mass_i == 2 && sys.model_twins_flag {
                         sys.star_ref(1).map_or(0.0, |s| {
-                            let om = eval_surf_avg_rotation_info(s).omega;
+                            let om = s.aux.surf_avg_rot.omega;
                             2.0 * PI / om / sys.period
                         })
                     } else {

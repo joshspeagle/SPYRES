@@ -494,3 +494,23 @@ fn test_other_eval_fp_ft_hook_sets_factors_and_radii() {
     let (re, rp) = crate::io::report::equatorial_and_polar_r_cm(&m, k);
     assert_eq!((re, rp), (2.0 * m.r[k], 0.25 * m.r[k]));
 }
+
+/// `set_surf_avg_rotation_info` stores the averages it computes after
+/// `set_rotation_info(s, .true.)`, and zeroes them without `rotation_flag`
+/// (`star/private/hydro_rotation.f90:601-617, 728-737`).
+#[test]
+fn test_set_surf_avg_rotation_info_stores_and_zeroes() {
+    let mut m = rotating_model();
+    crate::io::report::set_surf_avg_rotation_info(&mut m);
+    let want = crate::io::report::eval_surf_avg_rotation_info(&m);
+    assert!(want.omega > 0.0);
+    assert_eq!(m.aux.surf_avg_rot.omega.to_bits(), want.omega.to_bits());
+    assert_eq!(
+        m.aux.surf_avg_rot.v_div_v_crit.to_bits(),
+        want.v_div_v_crit.to_bits()
+    );
+    m.controls.rotation_flag = false;
+    crate::io::report::set_surf_avg_rotation_info(&mut m);
+    assert_eq!(m.aux.surf_avg_rot.omega, 0.0);
+    assert_eq!(m.aux.surf_avg_rot.lrad_div_ledd, 0.0);
+}

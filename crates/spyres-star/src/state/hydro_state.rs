@@ -418,6 +418,10 @@ pub struct HydroAuxState {
     /// Equatorial radius `s% r_equatorial(k)` in cm, set with `r_polar`.
     #[serde(default)]
     pub r_equatorial: Vec<f64>,
+    /// The `s% *_avg_surf` scalars stored by `set_surf_avg_rotation_info`
+    /// (`star/private/hydro_rotation.f90:588-739`).
+    #[serde(default)]
+    pub surf_avg_rot: crate::io::report::SurfAvgRotationInfo,
     /// $\partial f_{T,\mathrm{rot},k} / \partial |\omega/\omega_{\mathrm{crit}}|_k$
     /// (`ft_rot(k)% d1Array(i_w_div_wc_00)`, `hydro_rotation.f90:799-804`);
     /// zero without `w_div_wc_flag`.
@@ -834,6 +838,7 @@ impl HydroAuxState {
             d_i_rot_dw_div_wc: vec![0.0; nz],
             r_polar: vec![0.0; nz],
             r_equatorial: vec![0.0; nz],
+            surf_avg_rot: crate::io::report::SurfAvgRotationInfo::default(),
             d_ft_rot_dw_div_wc: vec![0.0; nz],
             i_rot: vec![0.0; nz],
             d_i_rot_dlnr: vec![0.0; nz],

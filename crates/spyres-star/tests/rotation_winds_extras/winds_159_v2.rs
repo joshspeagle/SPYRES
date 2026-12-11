@@ -18,10 +18,10 @@ use spyres_star::{
     eval_bjorklund_wind, eval_blocker_wind, eval_de_jager_wind,
     eval_dutch_wind, eval_nieuwenhuijzen_wind, eval_nugis_lamers_wind,
     eval_photosphere_info, eval_reimers_wind, eval_rlo_wind,
-    eval_super_eddington_wind, eval_surf_avg_rotation_info,
-    eval_upstream_omega_crit, eval_van_loon_wind, eval_vink_wind,
-    load_zams_model, set_hydro_vars, set_mdot, DutchLowTScheme, StarControls,
-    StarError, StarExtras, StarJobControls, StarModel, WindScheme,
+    eval_super_eddington_wind, eval_upstream_omega_crit, eval_van_loon_wind,
+    eval_vink_wind, load_zams_model, set_hydro_vars, set_mdot, DutchLowTScheme,
+    StarControls, StarError, StarExtras, StarJobControls, StarModel,
+    WindScheme,
 };
 
 fn rel_err(got: f64, expected: f64) -> f64 {
@@ -582,7 +582,13 @@ fn winds_159_v2_rotation_threshold_boost_and_caps() {
     for k in 0..m_rot.nz {
         m_rot.omega[k] = 0.5 * eval_upstream_omega_crit(&m_rot, k);
     }
-    let avg_below = eval_surf_avg_rotation_info(&m_rot).v_div_v_crit;
+    // `do_report` stores the surface averages that `set_mdot` reads
+    // (`star/private/report.f90:211`, `star/private/winds.f90:292, 438`).
+    // The fixture sets `omega` directly (no `j_rot`), so the averages are
+    // stored from it rather than re-derived by `set_rotation_info`.
+    m_rot.aux.surf_avg_rot =
+        spyres_star::io::report::eval_surf_avg_rotation_info(&m_rot);
+    let avg_below = m_rot.aux.surf_avg_rot.v_div_v_crit;
     assert!(avg_below <= 0.8, "expected v/vc <= 0.8, got {avg_below}");
     m_rot.aux.step_hist.rotational_mdot_boost_old = 1.0;
     let base_cgs = -1.0e-6 * M_SUN / SECYER;
@@ -596,7 +602,9 @@ fn winds_159_v2_rotation_threshold_boost_and_caps() {
     for k in 0..m_rot.nz {
         m_rot.omega[k] = 0.85 * eval_upstream_omega_crit(&m_rot, k);
     }
-    let avg_above = eval_surf_avg_rotation_info(&m_rot).v_div_v_crit;
+    m_rot.aux.surf_avg_rot =
+        spyres_star::io::report::eval_surf_avg_rotation_info(&m_rot);
+    let avg_above = m_rot.aux.surf_avg_rot.v_div_v_crit;
     assert!(avg_above > 0.8, "expected v/vc > 0.8, got {avg_above}");
     let got_above = do_set_mdot(&mut m_rot).expect("v/vc > 0.8");
     let expected_boost = spyres_math::pow(1.0 - avg_above, -0.43);
@@ -611,6 +619,8 @@ fn winds_159_v2_rotation_threshold_boost_and_caps() {
     for k in 0..m_rot.nz {
         m_rot.omega[k] = 1.05 * eval_upstream_omega_crit(&m_rot, k);
     }
+    m_rot.aux.surf_avg_rot =
+        spyres_star::io::report::eval_surf_avg_rotation_info(&m_rot);
     m_rot.controls.mix_wind.max_rotational_mdot_boost = 500.0;
     let got_crit = do_set_mdot(&mut m_rot).expect("v/vc >= 1 clamp");
     assert!(got_crit.is_finite());

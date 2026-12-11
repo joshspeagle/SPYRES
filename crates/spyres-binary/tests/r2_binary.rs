@@ -542,6 +542,18 @@ fn build_profile_star_from_tsv(
         column_density: None,
         cell_k_1based: 1,
     });
+    // The stored surface averages, as the oracle generator's
+    // `populate_star_profile` stores them
+    // (`benchmarks/fortran_mesa/binary_r2_oracles/gen_binary_r2_oracles.f90`);
+    // the tides read `s% omega_avg_surf`.
+    let r_phot = r_phot_rsun * RSUN;
+    s.aux.surf_avg_rot = spyres_star::SurfAvgRotationInfo {
+        v_rot_cm_s: omega_surf * r_phot,
+        omega: omega_surf,
+        omega_crit: (STANDARD_CGRAV * m_tot / (r_phot * r_phot * r_phot))
+            .sqrt(),
+        ..spyres_star::SurfAvgRotationInfo::default()
+    };
     s
 }
 
@@ -684,6 +696,17 @@ fn populate_custom_profile(
         column_density: None,
         cell_k_1based: 1,
     });
+    // The stored surface averages, as the oracle generator's
+    // `populate_star_profile` stores them
+    // (`benchmarks/fortran_mesa/binary_r2_oracles/gen_binary_r2_oracles.f90`);
+    // the tides read `s% omega_avg_surf`.
+    s.aux.surf_avg_rot = spyres_star::SurfAvgRotationInfo {
+        v_rot_cm_s: omega_surf_val * r_phot,
+        omega: omega_surf_val,
+        omega_crit: (STANDARD_CGRAV * m_tot / (r_phot * r_phot * r_phot))
+            .sqrt(),
+        ..spyres_star::SurfAvgRotationInfo::default()
+    };
     s
 }
 

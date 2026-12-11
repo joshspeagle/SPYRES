@@ -12,8 +12,8 @@ use spyres_const::{MixingType, MSUN, PI, RSUN};
 use spyres_interp1d::interp_4_to_1;
 use spyres_math::{exp, pow, pow2};
 use spyres_star::{
-    apply_uniform_rotation, cached_photosphere_info,
-    eval_surf_avg_rotation_info, BinaryOtherTorqueHook, StarError, StarModel,
+    apply_uniform_rotation, cached_photosphere_info, BinaryOtherTorqueHook,
+    StarError, StarModel,
 };
 
 use crate::physics::jdot_tides::{
@@ -521,7 +521,7 @@ pub fn eval_star_k_div_t(
     // (`Rsun * s% photosphere_r`) and cached `s% L_phot`.
     let phot = cached_photosphere_info(star)?;
     let r_phot_cm = RSUN * phot.r_rsun;
-    let omega_surf = eval_surf_avg_rotation_info(star).omega;
+    let omega_surf = star.aux.surf_avg_rot.omega;
     eval_star_k_div_t_with_state(
         star,
         m_star,

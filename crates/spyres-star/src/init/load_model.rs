@@ -97,6 +97,7 @@ fn finish_load_model_brunt_and_report(
     if model.controls.calculate_brunt_n2 {
         crate::hydro::brunt_surf::do_brunt_n2(model)?;
     }
+    crate::evolve::support::do_report_rotation_info(model);
     crate::evolve::support::do_report_age(model);
     crate::io::report::set_phot_info(model);
     crate::io::report::do_report_entropy(model)
@@ -251,6 +252,7 @@ pub(crate) fn prepare_new_model_for_relax(
     // `finish_load_model` ends in `do_report` (`read_model.f90:198`), which
     // sets `s% Teff` in `set_phot_info` (`star/private/report.f90:327`) and
     // converts `s% entropy` to `k_B/baryon` (`star/private/report.f90:278`).
+    crate::evolve::support::do_report_rotation_info(model);
     crate::evolve::support::do_report_age(model);
     crate::io::report::set_phot_info(model);
     crate::io::report::do_report_entropy(model)?;

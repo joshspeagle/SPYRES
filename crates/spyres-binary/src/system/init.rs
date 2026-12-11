@@ -5,9 +5,8 @@
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
 use spyres_star::{
-    center_avg_x_by_name, eval_surf_avg_rotation_info,
-    eval_total_energy_integrals, set_hydro_vars, snapshot_step_history_old,
-    BinaryOtherTorqueHandle, StarError, StarModel,
+    center_avg_x_by_name, eval_total_energy_integrals, set_hydro_vars,
+    snapshot_step_history_old, BinaryOtherTorqueHandle, StarError, StarModel,
 };
 
 use crate::inlist::controls::BinaryInlistControls;
@@ -493,7 +492,7 @@ impl BinarySystem {
             let (r_cm, om_surf) = if let Some(star) = self.star_ref(idx) {
                 (
                     star_photosphere_radius_cm(star)?,
-                    eval_surf_avg_rotation_info(star).omega,
+                    star.aux.surf_avg_rot.omega,
                 )
             } else if idx == 2 && self.model_twins_flag {
                 // `binary_evolve.f90:101-103, 294-296`: twin star 2 mirrors star 1 radius.

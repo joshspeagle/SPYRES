@@ -724,7 +724,8 @@ pub fn cached_photosphere_info(
 
 /// Surface optical-depth-averaged rotation diagnostics matching
 /// `set_surf_avg_rotation_info` (`star/private/hydro_rotation.f90:588-739`).
-#[derive(Debug, Clone, Copy, Default)]
+/// The stored copy is `model.aux.surf_avg_rot` (`s% *_avg_surf`).
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct SurfAvgRotationInfo {
     /// Optical-depth-averaged $\Omega_{\mathrm{surf}}$ in $\mathrm{rad\,s^{-1}}$ (`omega_avg_surf`).
     pub omega: f64,
@@ -759,10 +760,27 @@ pub struct SurfAvgRotationInfo {
 /// refreshes `i_rot`, `omega = j_rot/i_rot`, `fp_rot` and `ft_rot` on the
 /// model before averaging, and returns `omega_crit_avg_surf`.
 pub fn star_surface_omega_crit(model: &mut StarModel) -> f64 {
-    if model.controls.rotation_flag {
-        crate::hydro::rotation::set_rotation_info(model, true);
+    set_surf_avg_rotation_info(model);
+    model.aux.surf_avg_rot.omega_crit
+}
+
+/// `set_surf_avg_rotation_info` (`star/private/hydro_rotation.f90:588-739`):
+/// zeroes the stored `s% *_avg_surf` without `rotation_flag` (`:601-613`),
+/// else runs `set_rotation_info(s, .true., ierr)` (`:617`, its `ierr` only
+/// reported) and stores [`eval_surf_avg_rotation_info`] in
+/// `model.aux.surf_avg_rot`. Upstream calls it in `do_report`
+/// (`star/private/report.f90:211`), in the implicit-wind loop
+/// (`star/private/evolve.f90:847`), in `relax_uniform_omega`
+/// (`star/private/relax.f90:1361`) and in `star_surface_omega_crit`
+/// (`star/public/star_lib.f90:2348`); every other reader takes the stored
+/// values.
+pub fn set_surf_avg_rotation_info(model: &mut StarModel) {
+    if !model.controls.rotation_flag {
+        model.aux.surf_avg_rot = SurfAvgRotationInfo::default();
+        return;
     }
-    eval_surf_avg_rotation_info(model).omega_crit
+    crate::hydro::rotation::set_rotation_info(model, true);
+    model.aux.surf_avg_rot = eval_surf_avg_rotation_info(model);
 }
 
 /// Evaluates [`SurfAvgRotationInfo`] matching `set_surf_avg_rotation_info`

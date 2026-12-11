@@ -37,9 +37,9 @@ pub use self::scalars::{
     get_delta_pg_bildsten2012, get_delta_pg_traditional, get_ledd,
     get_lrad_div_ledd, gravity_darkening_l_coeff, gravity_darkening_table,
     gravity_darkening_teff_coeff, iso_slot_for_chem_id, resolve_iso_slot,
-    set_phot_info, star_avg_x_slot, star_surface_omega_crit,
-    surface_avg_x_by_name, surface_avg_x_slot, PhotosphereInfo,
-    SurfAvgRotationInfo,
+    set_phot_info, set_surf_avg_rotation_info, star_avg_x_slot,
+    star_surface_omega_crit, surface_avg_x_by_name, surface_avg_x_slot,
+    PhotosphereInfo, SurfAvgRotationInfo,
 };
 pub use self::summaries::{
     center_value_eps_burn, do_report_entropy, eval_cell_entropy_kerg,

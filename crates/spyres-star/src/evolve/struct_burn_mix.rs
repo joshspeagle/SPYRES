@@ -27,8 +27,8 @@ use spyres_chem::NUM_CATEGORIES;
 use spyres_const::LN10;
 use spyres_eos::I_ETA;
 use spyres_net::{
-    burn_1_zone, burn_1_zone_const_density, Burn1ZoneInput,
-    BurnConstDensityInput,
+    burn_1_zone_const_density_with_screening, burn_1_zone_with_screening,
+    Burn1ZoneInput, BurnConstDensityInput,
 };
 
 use crate::controls::StarError;
@@ -168,16 +168,14 @@ pub fn op_split_burn_zones(
     let max_abar = model.controls.max_abar_for_burning;
     let max_abs_eps_nuc = model.controls.max_abs_eps_nuc;
     let screening_mode = model.controls.screening_mode;
-    if model.controls.use_other_screening {
-        // Upstream's split burn reads the `other_screening` mode
-        // (`star/private/struct_burn_mix.f90:805`, `get_screening_mode`) and
-        // the hook `do_net` installed; the split-burn integrators here take
-        // only a `screening_mode`.
-        return Err(StarError::InvalidInput(String::from(
-            "op_split_burn with use_other_screening = .true. is not ported \
-             (star/private/struct_burn_mix.f90:805)",
-        )));
-    }
+    // `get_screening_mode` (`star/private/struct_burn_mix.f90:848`,
+    // `net.f90:562-575`) and the `rates_other_screening` routine the latest
+    // `do_net` installed (`net.f90:79-82`): the hook screens every rate of
+    // the split burn and of its trailing `do1_net` when it is installed.
+    let other_screening = crate::micro::other_hooks::other_screening_for(model);
+    let other_dyn: Option<&dyn spyres_rates::OtherScreening> =
+        other_screening.as_ref().map(|h| h.0.as_ref());
+    let screening = spyres_rates::Screening::new(screening_mode, other_dyn);
     let use_3a_fl87 = model.job.use_3a_fl87;
     let use_suzuki = model.job.use_suzuki_weak_rates;
     let burn_eps = model.controls.op_split_burn_eps;
@@ -211,38 +209,30 @@ pub fn op_split_burn_zones(
     let weak_rate_factor = model.controls.weak_rate_factor;
     let eos_cfg = &model.eos_config;
 
-    let outcomes: Result<Vec<SplitZoneOutcome>, StarError> = split_indices
-        .into_par_iter()
-        .map(|k| {
-            let start_x = &model.xa[k * species..(k + 1) * species];
-            let log_t = model.ln_t[k] / LN10;
-            let log_rho = model.lnd[k] / LN10;
-            // `burn1_zone` (`struct_burn_mix.f90:957-972`) skips only on
-            // `skip_burn`; a zone with `abar > max_abar_for_burning` is still
-            // integrated and only the trailing `do1_net` returns early
-            // (`net.f90:181`), which
-            // `eval_zone_eps_nuc_categories` reproduces.
-            if skip_burn || (eps_nuc_factor == 0.0 && dxdt_nuc_factor == 0.0) {
-                return Ok(SplitZoneOutcome {
-                    k,
-                    xa_after: start_x.to_vec(),
-                    dxdt_split: vec![0.0; species],
-                    avg_epsnuc: 0.0,
-                    eps_neu_total: 0.0,
-                    eps_cats: [0.0; NUM_CATEGORIES],
-                    naccpt: 0,
-                    restore_ln_t: None,
-                });
-            }
+    let burn_zone = |k: usize| -> Result<SplitZoneOutcome, StarError> {
+        let start_x = &model.xa[k * species..(k + 1) * species];
+        let log_t = model.ln_t[k] / LN10;
+        let log_rho = model.lnd[k] / LN10;
+        // `burn1_zone` (`struct_burn_mix.f90:957-972`) skips only on
+        // `skip_burn`; a zone with `abar > max_abar_for_burning` is still
+        // integrated and only the trailing `do1_net` returns early
+        // (`net.f90:181`), which
+        // `eval_zone_eps_nuc_categories` reproduces.
+        if skip_burn || (eps_nuc_factor == 0.0 && dxdt_nuc_factor == 0.0) {
+            return Ok(SplitZoneOutcome {
+                k,
+                xa_after: start_x.to_vec(),
+                dxdt_split: vec![0.0; species],
+                avg_epsnuc: 0.0,
+                eps_neu_total: 0.0,
+                eps_cats: [0.0; NUM_CATEGORIES],
+                naccpt: 0,
+                restore_ln_t: None,
+            });
+        }
 
-            let (
-                ending_x,
-                avg_raw,
-                eps_neu,
-                _burn_cats,
-                _nstep_zone,
-                naccpt_zone,
-            ) = if model.t[k] >= min_t_var {
+        let (ending_x, avg_raw, eps_neu, _burn_cats, _nstep_zone, naccpt_zone) =
+            if model.t[k] >= min_t_var {
                 let input = BurnConstDensityInput {
                     t_start: 0.0,
                     t_end: dt,
@@ -257,13 +247,20 @@ pub fn op_split_burn_zones(
                     eps: burn_eps,
                     odescal: burn_odescal,
                 };
-                let out =
-                    burn_1_zone_const_density(&net_info, ht, eos_cfg, &input)
-                        .map_err(|e| {
-                        StarError::MicrophysicsError(format!(
-                            "burn_1_zone_const_density failed at zone {k}: {e}"
-                        ))
-                    })?;
+                let out = burn_1_zone_const_density_with_screening(
+                    &net_info,
+                    ht,
+                    eos_cfg,
+                    &input,
+                    &[],
+                    &[],
+                    other_dyn,
+                )
+                .map_err(|e| {
+                    StarError::MicrophysicsError(format!(
+                        "burn_1_zone_const_density failed at zone {k}: {e}"
+                    ))
+                })?;
                 (
                     out.ending_x,
                     out.avg_eps_nuc,
@@ -299,13 +296,14 @@ pub fn op_split_burn_zones(
                     eps: burn_eps,
                     odescal: burn_odescal,
                 };
-                let out = burn_1_zone(&net_info, ht, eos_cfg, &input).map_err(
-                    |e| {
-                        StarError::MicrophysicsError(format!(
-                            "op_split_burn failed at zone {k}: {e}"
-                        ))
-                    },
-                )?;
+                let out = burn_1_zone_with_screening(
+                    &net_info, ht, eos_cfg, &input, other_dyn,
+                )
+                .map_err(|e| {
+                    StarError::MicrophysicsError(format!(
+                        "op_split_burn failed at zone {k}: {e}"
+                    ))
+                })?;
                 (
                     out.ending_x,
                     out.avg_eps_nuc,
@@ -316,64 +314,85 @@ pub fn op_split_burn_zones(
                 )
             };
 
-            // `burn1_zone` copies the integrator's `ending_x` straight into
-            // `s% xa(:,k)` (`struct_burn_mix.f90:1068, 1096`) with no clamp or
-            // renormalization.
-            let xa_after = ending_x;
-            let dxdt_split: Vec<f64> = (0..species)
-                .map(|j| (xa_after[j] - start_x[j]) / dt)
-                .collect();
+        // `burn1_zone` copies the integrator's `ending_x` straight into
+        // `s% xa(:,k)` (`struct_burn_mix.f90:1068, 1096`) with no clamp or
+        // renormalization.
+        let xa_after = ending_x;
+        let dxdt_split: Vec<f64> = (0..species)
+            .map(|j| (xa_after[j] - start_x[j]) / dt)
+            .collect();
 
-            // `star/private/struct_burn_mix.f90:1112`: the final `do1_net`
-            // reads `s% xa(:,k)` after the burn but the pre-burn
-            // `abar`, `zbar`, `z2bar`, `ye`, and `eta` (`net.f90:260-266`),
-            // which `set_vars` has not yet refreshed.
-            // `eps_neu` is restored from the burn (`:1130`).
-            let eta_k = model.eta.get(k).copied().unwrap_or(0.0);
-            let d_eta_dlnt_k =
-                model.eos_d_dlnt.get(k).map_or(0.0, |row| row[I_ETA]);
-            let d_eta_dlnd_k =
-                model.eos_d_dlnd.get(k).map_or(0.0, |row| row[I_ETA]);
-            let cats = eval_zone_eps_nuc_categories(
-                &net_info,
-                k,
-                &xa_after,
-                model.t[k],
-                log_t,
-                model.rho[k],
-                log_rho,
-                model.abar[k],
-                model.zbar[k],
-                model.z2bar[k],
-                model.ye[k],
-                eta_k,
-                d_eta_dlnt_k,
-                d_eta_dlnd_k,
-                &rate_factors,
-                weak_rate_factor,
-                screening_mode,
-                use_3a_fl87,
-                use_suzuki,
-                max_logt,
-                max_abar,
-                eps_nuc_factor,
-                dxdt_nuc_factor,
-                max_abs_eps_nuc,
-            )?;
+        // `star/private/struct_burn_mix.f90:1112`: the final `do1_net`
+        // reads `s% xa(:,k)` after the burn but the pre-burn
+        // `abar`, `zbar`, `z2bar`, `ye`, and `eta` (`net.f90:260-266`),
+        // which `set_vars` has not yet refreshed.
+        // `eps_neu` is restored from the burn (`:1130`).
+        // After the constant-density burn, `lnT` is restored to
+        // `starting_log10T*ln10` and `T = exp(lnT)` (`:1075-1076`,
+        // `star_utils.f90:497-498`) before `do1_net` reads
+        // `log10_T = lnT/ln10` and `T` (`net.f90:185-187`).
+        let const_density = model.t[k] >= min_t_var;
+        let (net_t, net_log_t) = if const_density {
+            let ln_t_restored = log_t * LN10;
+            (spyres_math::exp(ln_t_restored), ln_t_restored / LN10)
+        } else {
+            (model.t[k], log_t)
+        };
+        let eta_k = model.eta.get(k).copied().unwrap_or(0.0);
+        let d_eta_dlnt_k =
+            model.eos_d_dlnt.get(k).map_or(0.0, |row| row[I_ETA]);
+        let d_eta_dlnd_k =
+            model.eos_d_dlnd.get(k).map_or(0.0, |row| row[I_ETA]);
+        let cats = eval_zone_eps_nuc_categories(
+            &net_info,
+            k,
+            &xa_after,
+            net_t,
+            net_log_t,
+            model.rho[k],
+            log_rho,
+            model.abar[k],
+            model.zbar[k],
+            model.z2bar[k],
+            model.ye[k],
+            eta_k,
+            d_eta_dlnt_k,
+            d_eta_dlnd_k,
+            &rate_factors,
+            weak_rate_factor,
+            screening,
+            use_3a_fl87,
+            use_suzuki,
+            max_logt,
+            max_abar,
+            eps_nuc_factor,
+            dxdt_nuc_factor,
+            max_abs_eps_nuc,
+        )?;
 
-            Ok(SplitZoneOutcome {
-                k,
-                xa_after,
-                dxdt_split,
-                // `struct_burn_mix.f90:910`: the unscaled average is stored.
-                avg_epsnuc: avg_raw,
-                eps_neu_total: eps_neu,
-                eps_cats: cats,
-                naccpt: naccpt_zone,
-                restore_ln_t: (model.t[k] >= min_t_var).then_some(log_t * LN10),
-            })
+        Ok(SplitZoneOutcome {
+            k,
+            xa_after,
+            dxdt_split,
+            // `struct_burn_mix.f90:910`: the unscaled average is stored.
+            avg_epsnuc: avg_raw,
+            eps_neu_total: eps_neu,
+            eps_cats: cats,
+            naccpt: naccpt_zone,
+            restore_ln_t: const_density.then_some(log_t * LN10),
         })
-        .collect();
+    };
+    // A screening hook that must not be called concurrently
+    // (`parallel_safe`) burns the zones one at a time on this thread; zones
+    // are independent, so the results are the same.
+    let outcomes: Result<Vec<SplitZoneOutcome>, StarError> = if other_screening
+        .as_ref()
+        .is_some_and(|h| !h.0.parallel_safe())
+    {
+        split_indices.into_iter().map(burn_zone).collect()
+    } else {
+        split_indices.into_par_iter().map(burn_zone).collect()
+    };
 
     let mut max_burn_iters = 0_usize;
     // Upstream calls `do_eos_for_cell` for each zone right after `burn1_zone`
@@ -389,6 +408,13 @@ pub fn op_split_burn_zones(
     // `star/private/struct_burn_mix.f90:918`: set after the zone loop, before
     // the error return.
     model.aux.need_to_setvars = true;
+    // A failed zone is an error here. Upstream sets `ierr = -1` and
+    // `k_bad`, skips the remaining zones of its OpenMP loop with
+    // `if (k_bad /= 0) cycle` (`star/private/struct_burn_mix.f90:881`), and
+    // returns `keep_going` with the zones burned so far
+    // (`star/private/struct_burn_mix.f90:923-926`); which zones burned
+    // depends on the thread schedule, so no defined result exists to
+    // reproduce (deferred register, #727).
     for out in outcomes? {
         let k = out.k;
         let base_s = k * species;

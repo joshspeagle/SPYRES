@@ -11,9 +11,8 @@ use spyres_const::{
 use spyres_turb::MixingType;
 
 use super::scalars::{
-    center_value, center_value_by, eval_photosphere_info,
-    eval_surf_avg_rotation_info, safe_log10, PhotosphereInfo,
-    SurfAvgRotationInfo,
+    center_value, center_value_by, eval_photosphere_info, safe_log10,
+    PhotosphereInfo, SurfAvgRotationInfo,
 };
 use crate::controls::StarError;
 use crate::evolve::support::eval_total_energy_integrals;
@@ -1031,7 +1030,7 @@ impl StepReportContext {
         // `L_phot` / `Teff`, so `StepReportContext` evaluates live rather than
         // reading a cached prior-step snapshot.
         let phot = eval_photosphere_info(model);
-        let surf_rot = eval_surf_avg_rotation_info(model);
+        let surf_rot = model.aux.surf_avg_rot;
         let mix = eval_conv_and_mx_summary(model);
         let sh = &model.aux.step_hist;
         let energies_erg = if sh.total_energy_end != 0.0
