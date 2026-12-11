@@ -197,6 +197,11 @@ pub struct HydroAuxState {
     /// `star/private/struct_burn_mix.f90:325`).
     #[serde(default)]
     pub latent_ddlnt_start: Vec<f64>,
+    /// `zbar_start(k) = zbar(k)` from `save_start_values`
+    /// (`star/private/struct_burn_mix.f90:322`), read by `get_kap` with
+    /// `use_starting_composition_for_kap` (`star/private/micro.f90:589-591`).
+    #[serde(default)]
+    pub zbar_start: Vec<f64>,
     /// Composition partial derivatives $\partial\epsilon_{\mathrm{grav},k}/\partial X_{j,k}$
     /// (`d_eps_grav_dx`, `len = nz * species`).
     pub d_eps_grav_dx: Vec<f64>,
@@ -831,6 +836,7 @@ impl HydroAuxState {
             latent_ddlnt: vec![0.0; nz],
             latent_ddlnrho_start: vec![0.0; nz],
             latent_ddlnt_start: vec![0.0; nz],
+            zbar_start: vec![0.0; nz],
             d_eps_grav_dx: vec![0.0; nz * species],
             burn_avg_epsnuc: vec![0.0; nz],
             burn_num_iters: vec![0; nz],
@@ -1024,6 +1030,7 @@ impl HydroAuxState {
             &mut self.latent_ddlnt,
             &mut self.latent_ddlnrho_start,
             &mut self.latent_ddlnt_start,
+            &mut self.zbar_start,
             &mut self.burn_avg_epsnuc,
             &mut self.extra_heat,
             &mut self.d_extra_heat_dlnd,

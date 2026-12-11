@@ -2513,7 +2513,16 @@ pub fn eval_kap_for_range(
             let xh_s = f_min_mesa(f_max_mesa(comp.xh, 0.0), 1.0);
             let xhe_s = f_min_mesa(f_max_mesa(comp.xhe, 0.0), 1.0);
             let z_s = f_min_mesa(f_max_mesa(1.0 - (xh_s + xhe_s), 0.0), 1.0);
-            (xs, comp.zbar, xh_s, xhe_s, z_s)
+            // `zbar = s% zbar_start(k)` (`star/private/micro.f90:591`).
+            let zbar_s =
+                model.aux.zbar_start.get(k).copied().ok_or_else(|| {
+                    StarError::InvalidInput(format!(
+                    "use_starting_composition_for_kap: zbar_start holds {} \
+                     values for nz = {nz}",
+                    model.aux.zbar_start.len()
+                ))
+                })?;
+            (xs, zbar_s, xh_s, xhe_s, z_s)
         } else {
             // `star/private/kap_support.f90:250` + `star/private/star_utils.f90:2029-2043`
             // (`get_XYZ` directly from `s% xa(:, k)`, `star_utils.o:b5bb..b638`).

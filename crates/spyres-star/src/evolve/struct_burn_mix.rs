@@ -740,6 +740,11 @@ fn run_struct_burn_mix_core(
     model.ln_t_start.clone_from(&pre_burn_start.1);
     model.ln_r_start.clone_from(&pre_burn_start.2);
     model.v_start.clone_from(&pre_burn_start.3);
+    if !model.controls.v_flag {
+        // `v_start` stays `-1d99` without `v_flag`
+        // (`star/private/hydro_vars.f90:728-730`).
+        model.v_start.fill(-1.0e99);
+    }
     model.aux.rho_start.clone_from(&pre_burn_start.4);
     model.aux.r_start.clone_from(&pre_burn_start.5);
 
@@ -868,6 +873,9 @@ fn run_struct_burn_mix_core(
         model.aux.rho_start,
         model.aux.r_start,
     ) = pre_burn_start;
+    if !model.controls.v_flag {
+        model.v_start.fill(-1.0e99);
+    }
 
     // `do_chem = (s% do_burn .or. s% do_mix)` with `s% do_burn =
     // (dxdt_nuc_factor > 0)` and `s% do_mix = (mix_factor > 0)`
@@ -876,6 +884,9 @@ fn run_struct_burn_mix_core(
     let do_chem = (do_burn || do_mix) && model.species > 0;
     let iters0 = model.total_num_solver_iterations;
     let solver_res = solve_henyey_step(model, do_chem, use_bcyclic);
+    // `s% total_num_solver_calls_made` after every solve, a `dt <= 0`
+    // call included (`star/private/struct_burn_mix.f90:178`).
+    model.total_num_solver_calls += 1;
     // `star/private/struct_burn_mix.f90:175-187`.
     model.run_counters.count_solver_call(
         model.aux.doing_relax,
@@ -922,7 +933,7 @@ pub fn do_struct_burn_mix(
         model.run_counters.num_skipped_setvars += 1;
     }
     model.ln_t_start.clone_from(&model.ln_t);
-    model.v_start.clone_from(&model.v);
+    crate::hydro::vars::latch_v_start(model);
     model.aux.doing_struct_burn_mix = true;
     model.aux.non_epsnuc_energy_change_from_split_burn = 0.0;
 

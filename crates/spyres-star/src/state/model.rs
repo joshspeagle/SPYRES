@@ -194,7 +194,8 @@ pub struct StarModel {
     pub adjust_j_q: f64,
     /// Cumulative Newton solver iterations across run (`total_num_solver_iterations`).
     pub total_num_solver_iterations: usize,
-    /// Cumulative `solve_henyey_step` calls across run (`num_solver_calls`).
+    /// Cumulative solver calls across run (`total_num_solver_calls_made`,
+    /// counted after every `do_solver_converge`, `struct_burn_mix.f90:178`).
     pub total_num_solver_calls: usize,
     /// Cumulative step retries (`num_retries`).
     pub num_retries: usize,

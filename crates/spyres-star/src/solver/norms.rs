@@ -984,29 +984,14 @@ pub fn compute_model_correction_norms(
 #[must_use]
 pub fn active_correction_tolerances(model: &StarModel) -> (f64, f64) {
     let c = &model.controls;
-    let base_norm =
-        if model.aux.doing_relax && c.relax_tol_correction_norm != 0.0 {
-            c.relax_tol_correction_norm
-        } else {
-            c.tol_correction_norm
-        };
-    let base_max = if model.aux.doing_relax && c.relax_tol_max_correction != 0.0
-    {
-        c.relax_tol_max_correction
-    } else {
-        c.tol_max_correction
-    };
+    // `set_tol_correction(s, maxval(s% T(1:s% nz)), ...)`
+    // (`star/private/struct_burn_mix.f90:146-147, 467-483`). While relaxing,
+    // `do_internal_evolve` has already copied any nonzero
+    // `relax_tol_correction_norm` and `relax_tol_max_correction` into
+    // `tol_correction_norm` and `tol_max_correction`
+    // (`star/private/relax.f90:4002-4005`).
     // `struct_burn_mix.o:290a`: `maxsd %xmm0, %xmm1` (`dst = elem`, `src = acc`).
-    let max_t = model
-        .ln_t
-        .iter()
-        .copied()
-        .fold(f64::NEG_INFINITY, |acc, x| f_max_mesa(x, acc));
-    let t_max = if max_t.is_finite() {
-        spyres_math::exp(max_t)
-    } else {
-        0.0
-    };
+    let t_max = crate::evolve::timestep::maxval_mesa(&model.t[..model.nz]);
     if t_max >= c.tol_correction_extreme_t_limit {
         (
             c.tol_correction_norm_extreme_t,
@@ -1015,7 +1000,7 @@ pub fn active_correction_tolerances(model: &StarModel) -> (f64, f64) {
     } else if t_max >= c.tol_correction_high_t_limit {
         (c.tol_correction_norm_high_t, c.tol_max_correction_high_t)
     } else {
-        (base_norm, base_max)
+        (c.tol_correction_norm, c.tol_max_correction)
     }
 }
 

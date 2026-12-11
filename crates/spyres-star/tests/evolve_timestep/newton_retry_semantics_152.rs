@@ -211,9 +211,13 @@ fn test_active_max_tries_schedule_and_high_t_correction_tolerance_relaxation() {
 
     assert_eq!(active_correction_tolerances(&m), (3.0e-3, 3.0e-2));
     let nz = m.nz;
+    // `set_tol_correction` reads `maxval(s% T)`
+    // (`star/private/struct_burn_mix.f90:146-147`).
     m.ln_t[nz - 1] = spyres_math::log(1.5e9);
+    m.t[nz - 1] = 1.5e9;
     assert_eq!(active_correction_tolerances(&m), (3.0e-2, 3.0e-1));
     m.ln_t[nz - 1] = spyres_math::log(4.0e9);
+    m.t[nz - 1] = 4.0e9;
     assert_eq!(active_correction_tolerances(&m), (1.0e-1, 5.0e-1));
 }
 
