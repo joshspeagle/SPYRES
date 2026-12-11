@@ -639,7 +639,7 @@ routines = [
   { file = "run_star_extras.f90", name = "my_other_eos_frac", role = "inert" },
   { file = "run_star_extras.f90", name = "my_other_eos_results", role = "inert" },
   { file = "run_star_extras.f90", name = "my_other_pressure", role = "inert" },
-  { file = "run_star_extras.f90", name = "my_rate_get", role = "inert" },
+  { file = "run_star_extras.f90", name = "my_rate_get", role = "other_rate_get" },
   { file = "run_star_extras.f90", name = "my_screening", role = "other_screening" },
   { file = "run_star_extras.f90", name = "other_mesh_delta_coeff_factor", role = "other_mesh_delta_coeff_factor" },
   { file = "run_star_extras.f90", name = "other_wind", role = "other_wind" },

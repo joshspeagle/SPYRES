@@ -496,8 +496,6 @@ pub struct ControlsUnwiredState {
     pub use_other_astero_freq_corr: bool,
     /// MESA `&controls` field `use_other_set_pgstar_controls` (line `1402`).
     pub use_other_set_pgstar_controls: bool,
-    /// MESA `&controls` field `use_other_rate_get` (line `1404`).
-    pub use_other_rate_get: bool,
     /// MESA `&controls` field `use_other_net_derivs` (line `1405`).
     pub use_other_net_derivs: bool,
     /// MESA `&controls` field `use_other_split_burn` (line `1406`).
@@ -658,7 +656,6 @@ impl Default for ControlsUnwiredState {
             use_other_after_struct_burn_mix: false,
             use_other_astero_freq_corr: false,
             use_other_set_pgstar_controls: false,
-            use_other_rate_get: false,
             use_other_net_derivs: false,
             use_other_split_burn: false,
             use_other_close_gaps: false,
@@ -7580,7 +7577,7 @@ fn set_controls_for_writing_part4(
     nml.use_other_timestep_limit = controls.ts_stop.use_other_timestep_limit; // ctrls_io.f90:4172
     nml.use_other_set_pgstar_controls = unwired.use_other_set_pgstar_controls; // ctrls_io.f90:4173
     nml.use_other_screening = controls.use_other_screening; // ctrls_io.f90:4174
-    nml.use_other_rate_get = unwired.use_other_rate_get; // ctrls_io.f90:4175
+    nml.use_other_rate_get = controls.use_other_rate_get; // ctrls_io.f90:4175
     nml.use_other_net_derivs = unwired.use_other_net_derivs; // ctrls_io.f90:4176
     nml.use_other_split_burn = unwired.use_other_split_burn; // ctrls_io.f90:4177
     nml.use_other_close_gaps = unwired.use_other_close_gaps; // ctrls_io.f90:4178
@@ -25072,7 +25069,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_rate_get = val;
-            unwired.use_other_rate_get = val;
+            controls.use_other_rate_get = val;
             Ok(true)
         }
         "use_other_net_derivs" => {

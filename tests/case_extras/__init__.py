@@ -160,10 +160,10 @@ STOCK_EXTRAS_DIGESTS: frozenset[str] = frozenset(
 #   engine's `set_op_mono_factors` hook, its `a06.140` check (`:62-101`) reads
 #   `op_mono_data_path`, and the `'hu'` opacity and radiative accelerations
 #   the case exercises are ported (`#286`).
-#   `OtherPhysicsHooksStarExtras` is adapter-served: `other_kap_get` (`:63`)
-#   and `other_screening` (`:72`) run through the engine hooks; the EOS,
-#   rate, gap and pressure hooks of `:65-81` are declared inert (its class
-#   docstring).
+#   `OtherPhysicsHooksStarExtras` is adapter-served: `other_kap_get` (`:63`),
+#   `other_screening` (`:72`) and `other_rate_get` (`:75`) run through the
+#   engine hooks; the EOS, gap and pressure hooks of `:65-81` are declared
+#   inert (its class docstring).
 # - `#162` (pulse export & simplex calibration):
 #   `SimplexSolarCalibrationStarExtras` is adapter-served for
 #   `other_mesh_functions` (`inlist_solar`; `star_simplex_procs` at `:55-59`

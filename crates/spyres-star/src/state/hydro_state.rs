@@ -521,6 +521,10 @@ pub struct HydroAuxState {
     #[serde(skip)]
     pub other_screening:
         Option<crate::micro::other_hooks::OtherScreeningHandle>,
+    /// Optional custom raw-rate hook (`other_rate_get`,
+    /// `star/private/net.f90:754-757`).
+    #[serde(skip)]
+    pub other_rate_get: Option<crate::micro::other_hooks::OtherRateGetHandle>,
     /// Optional custom opacity hook (`other_kap_get`,
     /// `star/private/kap_support.f90:481-487`).
     #[serde(skip)]
@@ -902,6 +906,7 @@ impl HydroAuxState {
             other_alpha_mlt: None,
             other_opacity_factor: None,
             other_screening: None,
+            other_rate_get: None,
             other_kap_get: None,
             other_neu: None,
             other_brunt: None,

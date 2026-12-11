@@ -1079,6 +1079,7 @@ impl InlistBundle {
                 use_other_brunt_smoothing,
                 use_other_brunt,
                 use_other_screening,
+                use_other_rate_get,
                 use_other_surface_pt,
                 use_other_pressure,
                 use_other_momentum,

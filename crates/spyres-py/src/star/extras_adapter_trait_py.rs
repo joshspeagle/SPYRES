@@ -11,7 +11,8 @@ use spyres_star::inlist::runner::{
 };
 use spyres_star::mesh::remove_surface_cut::remove_surface_at_cell_k;
 use spyres_star::micro::other_hooks::{
-    OtherKapGetHandle, OtherScreeningHandle, SetOpMonoFactorsHandle,
+    OtherKapGetHandle, OtherRateGetHandle, OtherScreeningHandle,
+    SetOpMonoFactorsHandle,
 };
 use spyres_star::state::aux_hooks::{
     OtherAdjustMltGradtFractionHandle, OtherBeforeStructBurnMixHandle,
@@ -37,7 +38,8 @@ use super::extras_hooks_py::{
     PyOtherSurfacePtHook,
 };
 use super::extras_micro_hooks_py::{
-    PyOtherKapGetHook, PyOtherScreeningHook, PySetOpMonoFactorsHook,
+    PyOtherKapGetHook, PyOtherRateGetHook, PyOtherScreeningHook,
+    PySetOpMonoFactorsHook,
 };
 use super::extras_rsp_py::PyRspBuildContext;
 use super::extras_snapshot_arrays_py::build_star_snapshot;
@@ -746,6 +748,14 @@ impl StarExtras for PyStarExtrasAdapter {
     fn other_screening_handle(&self) -> Option<OtherScreeningHandle> {
         self.has_other_screening.then(|| {
             OtherScreeningHandle::new(PyOtherScreeningHook {
+                py_obj: Arc::clone(&self.py_obj),
+            })
+        })
+    }
+
+    fn other_rate_get_handle(&self) -> Option<OtherRateGetHandle> {
+        self.has_other_rate_get.then(|| {
+            OtherRateGetHandle::new(PyOtherRateGetHook {
                 py_obj: Arc::clone(&self.py_obj),
             })
         })

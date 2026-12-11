@@ -619,6 +619,16 @@ pub fn resolve_model_net(
     let active_dir = active_net_search_dir();
     let local_tables =
         find_local_rate_tables(&j.rate_tables_dir, active_dir.as_deref());
+    // `net_tables` points `rates_other_rate_get` at this star's hook, or at
+    // nothing, just before `net_setup_tables` builds the rate tables
+    // (`star/private/net.f90:754-762`); a definition already built keeps its
+    // tables.
+    model
+        .rates_run
+        .set_other_rate_get(crate::micro::other_hooks::other_rate_get_for(
+            model,
+        ))
+        .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
     let net_info = get_or_load_net_with_canonical_dir(
         &j.net_name,
         active_dir.as_deref(),

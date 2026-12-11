@@ -548,6 +548,9 @@ pub struct StarControls {
     /// Enable the custom `other_screening` hook (`use_other_screening`,
     /// `star/private/net.f90:79-82`).
     pub use_other_screening: bool,
+    /// Enable the custom `other_rate_get` hook (`use_other_rate_get`,
+    /// `star/private/net.f90:754-757`).
+    pub use_other_rate_get: bool,
     /// Enable custom `other_surface_PT` hook (`use_other_surface_PT`).
     pub use_other_surface_pt: bool,
     /// Enable the `other_pressure` hook and add `extra_pressure` to the

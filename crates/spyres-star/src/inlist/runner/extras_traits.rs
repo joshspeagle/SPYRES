@@ -356,6 +356,15 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional custom raw-rate handle installed onto
+    /// `model.aux.other_rate_get` (`other_rate_get`, installed for the rate
+    /// tables when `use_other_rate_get` is set, `star/private/net.f90:754-757`).
+    fn other_rate_get_handle(
+        &self,
+    ) -> Option<crate::micro::other_hooks::OtherRateGetHandle> {
+        None
+    }
+
     /// Optional custom opacity handle installed onto `model.aux.other_kap_get`
     /// (`other_kap_get`, used when `use_other_kap` is set,
     /// `star/private/kap_support.f90:481-487`).
@@ -503,7 +512,8 @@ pub trait StarExtras {
 }
 
 /// Installs any `other_overshooting_scheme`, `other_adjust_mlt_gradT_fraction`,
-/// `other_cgrav`, `other_alpha_mlt`, `other_screening`, `other_kap_get`,
+/// `other_cgrav`, `other_alpha_mlt`, `other_screening`, `other_rate_get`,
+/// `other_kap_get`,
 /// `other_surface_PT`, `other_mesh_functions`, and
 /// `other_mesh_delta_coeff_factor` handles exposed by `extras` onto
 /// `model.aux` without clearing handles already installed directly by
@@ -532,6 +542,9 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     }
     if let Some(handle) = extras.other_screening_handle() {
         model.aux.other_screening = Some(handle);
+    }
+    if let Some(handle) = extras.other_rate_get_handle() {
+        model.aux.other_rate_get = Some(handle);
     }
     if let Some(handle) = extras.other_kap_get_handle() {
         model.aux.other_kap_get = Some(handle);
