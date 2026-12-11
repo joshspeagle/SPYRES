@@ -22,9 +22,9 @@ upstream_path = "colors/private/colors_ctrls_io.f90"
 module = "colors"
 upstream_lines = 271
 upstream_sha256 = "71c220c1d424f9192e3477ae04f5021c7261833cd9c84430bd57da70b37eef68"
-status = "ported_unchecked"
+status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/mod.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs"]
-notes = "&colors is read through the shared namelist reader in spyres-star with upstream's semantics (`colors_ctrls_io.f90:61-153`): defaults from colors.defaults, the main inlist and its extra_colors_inlist chain read in order with each slot reset after use, a missing &colors group keeping the defaults, a missing extra inlist or nesting at level 10 an error, unknown keys an error, and every value stored unchecked (mag_system, distance, z_over_x_ref and paths are acted on by the colors module, #1157). Exercised by crates/spyres-star/tests/micro/colors_namelist.rs, not compared against a MESA run; write_namelist, set_controls_for_writing, get_colors_controls and set_colors_controls have no caller in MESA 26.4.1 and are declared N/A."
+notes = "&colors is read through the shared namelist reader in spyres-star with upstream's semantics (`colors_ctrls_io.f90:61-153`): defaults from colors.defaults, the main inlist and its extra_colors_inlist chain read in order with each slot reset after use, a missing &colors group keeping the defaults, a missing extra inlist or nesting at level 10 an error, unknown keys an error, and every value stored unchecked (mag_system, distance, z_over_x_ref and paths are acted on by the colors module, #1157). Exercised by crates/spyres-star/tests/micro/colors_namelist.rs, not compared against a MESA run; write_namelist, set_controls_for_writing, get_colors_controls and set_colors_controls have no caller in MESA 26.4.1 and are declared N/A. The status stays partial only because no implementing file changed when the four routines were reviewed (#1157); the raise to ported_unchecked waits for a pull request that touches them."
 [files.routine_map]
 "read_controls_file" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::load_sections_in_case_dir+InlistBundle::load_file_recursive+InlistBundle::resolve_section_includes"
 "read_namelist" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file_in_case_dir_with_options"
