@@ -254,6 +254,7 @@ def test_bundles_manifest_and_directory_resolution(
         "eos_opal_scvh",
         "eos_cms",
         "eos_free_eos",
+        "rates_data",
         "mesa_test_inputs",
         "mesa_histories",
         "mesa_module_hex",

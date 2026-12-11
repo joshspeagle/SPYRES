@@ -3,12 +3,11 @@
 //! BSD licence), double precision, as the MESA SDK `26.6.1` builds them
 //! (`gfortran -O2 -fPIC`).
 
-use super::blas::{dasum, dcopy, dgemv, dger, dnrm2, dscal, dtrsv, idamax};
+use super::blas::{
+    dasum, daxpy, dcopy, ddot, dgemv, dger, dnrm2, dscal, dtrsv, idamax,
+};
 use super::{dlamch, ix, lsame, LapackError};
 
-fn unported(routine: &'static str, lines: &'static str) -> LapackError {
-    LapackError::UnportedPath { routine, lines }
-}
 
 /// gfortran `MAX(a, b)` for non-NaN reals.
 #[inline]
@@ -263,14 +262,15 @@ pub fn dlasv2(f: f64, g: f64, h: f64) -> Svd2 {
     }
 }
 
-/// `DLASR` (`SRC/dlasr.f`), `PIVOT = 'V'`: apply the plane rotations
-/// `(c(j), s(j))` from the left (`side = 'L'`) or right (`'R'`), forward
+/// `DLASR` (`SRC/dlasr.f:198-433`): apply the plane rotations
+/// `(c(j), s(j))` from the left (`side = 'L'`) or right (`'R'`), for a
+/// variable (`pivot = 'V'`), top (`'T'`) or bottom (`'B'`) pivot, forward
 /// (`direct = 'F'`) or backward (`'B'`).
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] for invalid options;
-/// [`LapackError::UnportedPath`] for `PIVOT = 'T'` or `'B'`.
+/// [`LapackError::IllegalArgument`] for invalid options
+/// (`dlasr.f:236-255`).
 #[allow(clippy::too_many_arguments, clippy::many_single_char_names)]
 pub fn dlasr(
     side: u8,
@@ -283,55 +283,89 @@ pub fn dlasr(
     a: &mut [f64],
     lda: usize,
 ) -> Result<(), LapackError> {
+    let bad = |info: i32| LapackError::IllegalArgument {
+        routine: "DLASR",
+        info,
+    };
     let left = lsame(side, b'L');
-    if !left && !lsame(side, b'R') {
-        return Err(LapackError::IllegalArgument {
-            routine: "DLASR",
-            info: 1,
-        });
-    }
-    if !lsame(pivot, b'V') {
-        return Err(unported("DLASR", "278-341, 361-427"));
-    }
+    let pv = lsame(pivot, b'V');
+    let pt = lsame(pivot, b'T');
+    let pb = lsame(pivot, b'B');
     let fwd = lsame(direct, b'F');
-    if !fwd && !lsame(direct, b'B') {
-        return Err(LapackError::IllegalArgument {
-            routine: "DLASR",
-            info: 3,
-        });
+    if !left && !lsame(side, b'R') {
+        return Err(bad(1));
+    } else if !(pv || pt || pb) {
+        return Err(bad(2));
+    } else if !fwd && !lsame(direct, b'B') {
+        return Err(bad(3));
+    } else if lda < m.max(1) {
+        return Err(bad(9));
     }
     if m == 0 || n == 0 {
         return Ok(());
     }
-    let rot = |a: &mut [f64], j: usize, p_jp1: usize, p_j: usize| {
-        let ctemp = c[j - 1];
-        let stemp = s[j - 1];
-        if ctemp != 1.0 || stemp != 0.0 {
-            let temp = a[p_jp1];
-            a[p_jp1] = ctemp * temp - stemp * a[p_j];
-            a[p_j] = stemp * temp + ctemp * a[p_j];
-        }
+    // A rotation of `(x, y) = (A(p), A(q))` in the variable/top form:
+    // x' = c*x - s*y, y' = s*x + c*y (dlasr.f:272-274, 298-300, ...).
+    let rot_vt = |a: &mut [f64], ctemp: f64, stemp: f64, p: usize, q: usize| {
+        let temp = a[p];
+        a[p] = ctemp * temp - stemp * a[q];
+        a[q] = stemp * temp + ctemp * a[q];
     };
-    if left {
+    // Bottom-pivot form: A(j) = s*A(m) + c*temp, A(m) = c*A(m) - s*temp
+    // (dlasr.f:324-326, 407-409).
+    let rot_b = |a: &mut [f64], ctemp: f64, stemp: f64, p: usize, q: usize| {
+        let temp = a[p];
+        a[p] = stemp * a[q] + ctemp * temp;
+        a[q] = ctemp * a[q] - stemp * temp;
+    };
+    let len = if left { m } else { n };
+    let other = if left { n } else { m };
+    // Index of element `k` along the rotated dimension and `i` along the
+    // other one.
+    let at = |k: usize, i: usize| if left { ix(k, i, lda) } else { ix(i, k, lda) };
+    if pv {
+        // dlasr.f:265-290 (left), 348-373 (right)
         let js: Vec<usize> = if fwd {
-            (1..m).collect()
+            (1..len).collect()
         } else {
-            (1..m).rev().collect()
+            (1..len).rev().collect()
         };
         for j in js {
-            for i in 1..=n {
-                rot(a, j, ix(j + 1, i, lda), ix(j, i, lda));
+            let (ctemp, stemp) = (c[j - 1], s[j - 1]);
+            if ctemp != 1.0 || stemp != 0.0 {
+                for i in 1..=other {
+                    rot_vt(a, ctemp, stemp, at(j + 1, i), at(j, i));
+                }
+            }
+        }
+    } else if pt {
+        // dlasr.f:291-316 (left), 374-399 (right)
+        let js: Vec<usize> = if fwd {
+            (2..=len).collect()
+        } else {
+            (2..=len).rev().collect()
+        };
+        for j in js {
+            let (ctemp, stemp) = (c[j - 2], s[j - 2]);
+            if ctemp != 1.0 || stemp != 0.0 {
+                for i in 1..=other {
+                    rot_vt(a, ctemp, stemp, at(j, i), at(1, i));
+                }
             }
         }
     } else {
+        // dlasr.f:317-342 (left), 400-425 (right)
         let js: Vec<usize> = if fwd {
-            (1..n).collect()
+            (1..len).collect()
         } else {
-            (1..n).rev().collect()
+            (1..len).rev().collect()
         };
         for j in js {
-            for i in 1..=m {
-                rot(a, j, ix(i, j + 1, lda), ix(i, j, lda));
+            let (ctemp, stemp) = (c[j - 1], s[j - 1]);
+            if ctemp != 1.0 || stemp != 0.0 {
+                for i in 1..=other {
+                    rot_b(a, ctemp, stemp, at(j, i), at(len, i));
+                }
             }
         }
     }
@@ -390,11 +424,112 @@ pub fn dlacpy(
     }
 }
 
-/// `DLANGE` (`SRC/dlange.f`), norms `'M'` (max abs) and `'1'`/`'O'`.
+/// `DLASSQ` (`SRC/dlassq.f90`, LAPACK 3.12.0): updates `(scale, sumsq)` so
+/// that `scale**2 * sumsq` gains `sum(x(i)**2)`, with Blue's scaling
+/// constants of `SRC/la_constants.f90:119-127` (`tsml = 2**-511`,
+/// `tbig = 2**486`, `ssml = 2**537`, `sbig = 2**-538`). `incx >= 1`.
+pub fn dlassq(n: usize, x: &[f64], incx: usize, scale: &mut f64, sumsq: &mut f64) {
+    const TSML: f64 = f64::from_bits(0x2000_0000_0000_0000);
+    const TBIG: f64 = f64::from_bits(0x5E50_0000_0000_0000);
+    const SSML: f64 = f64::from_bits(0x6180_0000_0000_0000);
+    const SBIG: f64 = f64::from_bits(0x1E50_0000_0000_0000);
+    // dlassq.f90:142-151
+    if scale.is_nan() || sumsq.is_nan() {
+        return;
+    }
+    if *sumsq == 0.0 {
+        *scale = 1.0;
+    }
+    if *scale == 0.0 {
+        *scale = 1.0;
+        *sumsq = 0.0;
+    }
+    if n == 0 {
+        return;
+    }
+    // dlassq.f90:157-178
+    let mut notbig = true;
+    let mut asml = 0.0_f64;
+    let mut amed = 0.0_f64;
+    let mut abig = 0.0_f64;
+    for i in 0..n {
+        let ax = x[i * incx].abs();
+        if ax > TBIG {
+            let t = ax * SBIG;
+            abig += t * t;
+            notbig = false;
+        } else if ax < TSML {
+            if notbig {
+                let t = ax * SSML;
+                asml += t * t;
+            }
+        } else {
+            amed += ax * ax;
+        }
+    }
+    // dlassq.f90:182-209: put the existing sum of squares into the
+    // appropriate accumulator.
+    if *sumsq > 0.0 {
+        let ax = *scale * sumsq.sqrt();
+        if ax > TBIG {
+            if *scale > 1.0 {
+                *scale *= SBIG;
+                abig += *scale * (*scale * *sumsq);
+            } else {
+                abig += *scale * (*scale * (SBIG * (SBIG * *sumsq)));
+            }
+        } else if ax < TSML {
+            if notbig {
+                if *scale < 1.0 {
+                    *scale *= SSML;
+                    asml += *scale * (*scale * *sumsq);
+                } else {
+                    asml += *scale * (*scale * (SSML * (SSML * *sumsq)));
+                }
+            }
+        } else {
+            amed += *scale * (*scale * *sumsq);
+        }
+    }
+    // dlassq.f90:213-245: combine the accumulators.
+    if abig > 0.0 {
+        if amed > 0.0 || amed.is_nan() {
+            abig += (amed * SBIG) * SBIG;
+        }
+        *scale = 1.0 / SBIG;
+        *sumsq = abig;
+    } else if asml > 0.0 {
+        if amed > 0.0 || amed.is_nan() {
+            let amed2 = amed.sqrt();
+            let asml2 = asml.sqrt() / SSML;
+            let (ymin, ymax) = if asml2 > amed2 {
+                (amed2, asml2)
+            } else {
+                (asml2, amed2)
+            };
+            *scale = 1.0;
+            let r = ymin / ymax;
+            *sumsq = (ymax * ymax) * (1.0 + r * r);
+        } else {
+            *scale = 1.0 / SSML;
+            *sumsq = asml;
+        }
+    } else {
+        *scale = 1.0;
+        *sumsq = amed;
+    }
+}
+
+/// `DLANGE` (`SRC/dlange.f:136-185`): `'M'` max-abs, `'1'`/`'O'` one-norm,
+/// `'I'` infinity-norm (row sums accumulated column by column in `WORK`)
+/// and `'F'`/`'E'` Frobenius norm (`DLASSQ` per column, then
+/// `SCALE*SQRT(SUM)`).
 ///
 /// # Errors
 ///
-/// [`LapackError::UnportedPath`] for `'I'` and `'F'`.
+/// [`LapackError::IllegalArgument`] (`info = -1`) for any other `norm`:
+/// upstream returns `VALUE` unset there (`dlange.f:136-185`), an unset read
+/// (#169), as in [`crate::band_lapack::dlangb()`].
 pub fn dlange(
     norm: u8,
     m: usize,
@@ -425,17 +560,44 @@ pub fn dlange(
                 value = sum;
             }
         }
+    } else if lsame(norm, b'I') {
+        let mut work = vec![0.0_f64; m];
+        for j in 1..=n {
+            for i in 1..=m {
+                work[i - 1] += a[ix(i, j, lda)].abs();
+            }
+        }
+        for &temp in &work {
+            if value < temp || temp.is_nan() {
+                value = temp;
+            }
+        }
+    } else if lsame(norm, b'F') || lsame(norm, b'E') {
+        let mut scale = 0.0_f64;
+        let mut sum = 1.0_f64;
+        for j in 1..=n {
+            dlassq(m, &a[ix(1, j, lda)..], 1, &mut scale, &mut sum);
+        }
+        value = scale * sum.sqrt();
     } else {
-        return Err(unported("DLANGE", "174-200"));
+        return Err(LapackError::IllegalArgument {
+            routine: "DLANGE",
+            info: -1,
+        });
     }
     Ok(value)
 }
 
-/// `DLANTR` (`SRC/dlantr.f`), `NORM = 'M'`, `UPLO = 'U'`, `DIAG = 'N'`.
+/// `DLANTR` (`SRC/dlantr.f:139-349`): `'M'`, `'1'`/`'O'`, `'I'` and
+/// `'F'`/`'E'` norms of an `m`-by-`n` upper (`uplo = 'U'`) or lower
+/// trapezoidal matrix, with a unit (`diag = 'U'`) or stored diagonal.
 ///
 /// # Errors
 ///
-/// [`LapackError::UnportedPath`] for other options.
+/// [`LapackError::IllegalArgument`] (`info = -1`) for any other `norm`:
+/// upstream returns `VALUE` unset there (`dlantr.f:177-345`), an unset read
+/// (#169), as in [`crate::band_lapack::dlangb()`].
+#[allow(clippy::too_many_lines)]
 pub fn dlantr(
     norm: u8,
     uplo: u8,
@@ -445,20 +607,146 @@ pub fn dlantr(
     a: &[f64],
     lda: usize,
 ) -> Result<f64, LapackError> {
+    let upper = lsame(uplo, b'U');
+    let unit = lsame(diag, b'U');
+    let upd = |value: &mut f64, sum: f64| {
+        if *value < sum || sum.is_nan() {
+            *value = sum;
+        }
+    };
+    let mut value;
     if m.min(n) == 0 {
-        return Ok(0.0);
-    }
-    if !(lsame(norm, b'M') && lsame(uplo, b'U') && lsame(diag, b'N')) {
-        return Err(unported("DLANTR", "183-199, 209-216, 218-342"));
-    }
-    let mut value = 0.0_f64;
-    for j in 1..=n {
-        for i in 1..=m.min(j) {
-            let sum = a[ix(i, j, lda)].abs();
-            if value < sum || sum.is_nan() {
-                value = sum;
+        value = 0.0;
+    } else if lsame(norm, b'M') {
+        // dlantr.f:179-217
+        value = if unit { 1.0 } else { 0.0 };
+        for j in 1..=n {
+            let (lo, hi) = match (upper, unit) {
+                (true, true) => (1, m.min(j - 1)),
+                (true, false) => (1, m.min(j)),
+                (false, true) => (j + 1, m),
+                (false, false) => (j, m),
+            };
+            for i in lo..=hi {
+                upd(&mut value, a[ix(i, j, lda)].abs());
             }
         }
+    } else if lsame(norm, b'O') || norm == b'1' {
+        // dlantr.f:218-254
+        value = 0.0;
+        for j in 1..=n {
+            let mut sum;
+            if upper {
+                if unit && j <= m {
+                    sum = 1.0;
+                    for i in 1..j {
+                        sum += a[ix(i, j, lda)].abs();
+                    }
+                } else {
+                    sum = 0.0;
+                    for i in 1..=m.min(j) {
+                        sum += a[ix(i, j, lda)].abs();
+                    }
+                }
+            } else if unit {
+                sum = 1.0;
+                for i in (j + 1)..=m {
+                    sum += a[ix(i, j, lda)].abs();
+                }
+            } else {
+                sum = 0.0;
+                for i in j..=m {
+                    sum += a[ix(i, j, lda)].abs();
+                }
+            }
+            upd(&mut value, sum);
+        }
+    } else if lsame(norm, b'I') {
+        // dlantr.f:255-307
+        let mut work = vec![0.0_f64; m];
+        if upper {
+            if unit {
+                work.fill(1.0);
+                for j in 1..=n {
+                    for i in 1..=m.min(j - 1) {
+                        work[i - 1] += a[ix(i, j, lda)].abs();
+                    }
+                }
+            } else {
+                for j in 1..=n {
+                    for i in 1..=m.min(j) {
+                        work[i - 1] += a[ix(i, j, lda)].abs();
+                    }
+                }
+            }
+        } else if unit {
+            for w in work.iter_mut().take(m.min(n)) {
+                *w = 1.0;
+            }
+            for j in 1..=n {
+                for i in (j + 1)..=m {
+                    work[i - 1] += a[ix(i, j, lda)].abs();
+                }
+            }
+        } else {
+            for j in 1..=n {
+                for i in j..=m {
+                    work[i - 1] += a[ix(i, j, lda)].abs();
+                }
+            }
+        }
+        value = 0.0;
+        for &sum in &work {
+            upd(&mut value, sum);
+        }
+    } else if lsame(norm, b'F') || lsame(norm, b'E') {
+        // dlantr.f:308-342
+        let (mut scale, mut sum);
+        if upper {
+            if unit {
+                scale = 1.0_f64;
+                sum = m.min(n) as f64;
+                for j in 2..=n {
+                    dlassq(m.min(j - 1), &a[ix(1, j, lda)..], 1, &mut scale, &mut sum);
+                }
+            } else {
+                scale = 0.0;
+                sum = 1.0;
+                for j in 1..=n {
+                    dlassq(m.min(j), &a[ix(1, j, lda)..], 1, &mut scale, &mut sum);
+                }
+            }
+        } else if unit {
+            scale = 1.0;
+            sum = m.min(n) as f64;
+            for j in 1..=n {
+                dlassq(
+                    m.saturating_sub(j),
+                    &a[ix(m.min(j + 1), j, lda)..],
+                    1,
+                    &mut scale,
+                    &mut sum,
+                );
+            }
+        } else {
+            scale = 0.0;
+            sum = 1.0;
+            for j in 1..=n {
+                dlassq(
+                    (m + 1).saturating_sub(j),
+                    &a[ix(j.min(m), j, lda)..],
+                    1,
+                    &mut scale,
+                    &mut sum,
+                );
+            }
+        }
+        value = scale * sum.sqrt();
+    } else {
+        return Err(LapackError::IllegalArgument {
+            routine: "DLANTR",
+            info: -1,
+        });
     }
     Ok(value)
 }
@@ -854,15 +1142,28 @@ pub fn dlacn2(
     }
 }
 
-/// `DLATRS` (`SRC/dlatrs.f`): solve a triangular system with scaling to
-/// prevent overflow. Returns `scale`; `cnorm` is computed when
-/// `normin = 'N'` and reused otherwise.
+/// `J = JFIRST, JLAST, JINC` as a vector of 1-based indices.
+fn jseq(first: usize, last: usize, inc: isize) -> Vec<usize> {
+    if inc > 0 {
+        (first..=last).collect()
+    } else {
+        (last..=first).rev().collect()
+    }
+}
+
+/// `DLATRS` (`SRC/dlatrs.f:236-846`, LAPACK 3.12.0): solve
+/// `op(A)*x = s*b` for an `n`-by-`n` triangular `A` with the scale factor
+/// `s` chosen to avoid overflow. Returns `scale`; `cnorm` is computed when
+/// `normin = 'N'` and reused otherwise. Transcribed with the same structure
+/// as [`crate::band_lapack::dlatbs()`]: column-norm scaling by `TSCAL` with
+/// the `DLANGE('M')` fallback when a norm overflows (`dlatrs.f:344-409`),
+/// the growth bounds (`:415-559`), `DTRSV` when the bound allows it
+/// (`:561-566`), else the careful Level-1 solve (`:567-833`).
 ///
 /// # Errors
 ///
-/// [`LapackError::UnportedPath`] for the scaled paths GYRE never reaches
-/// (`TMAX > BIGNUM`, lines 348-409; the careful solve when the growth
-/// bound is below `SMLNUM`, lines 567-833).
+/// [`LapackError::IllegalArgument`] with upstream's `INFO`
+/// (`dlatrs.f:281-306`), and errors of `DTRSV`.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub fn dlatrs(
     uplo: u8,
@@ -875,10 +1176,25 @@ pub fn dlatrs(
     x: &mut [f64],
     cnorm: &mut [f64],
 ) -> Result<f64, LapackError> {
+    let bad = |info: i32| LapackError::IllegalArgument {
+        routine: "DLATRS",
+        info,
+    };
     let upper = lsame(uplo, b'U');
     let notran = lsame(trans, b'N');
     let nounit = lsame(diag, b'N');
-    let scale = 1.0;
+    if !upper && !lsame(uplo, b'L') {
+        return Err(bad(-1));
+    } else if !notran && !lsame(trans, b'T') && !lsame(trans, b'C') {
+        return Err(bad(-2));
+    } else if !nounit && !lsame(diag, b'U') {
+        return Err(bad(-3));
+    } else if !lsame(normin, b'Y') && !lsame(normin, b'N') {
+        return Err(bad(-4));
+    } else if lda < n.max(1) {
+        return Err(bad(-7));
+    }
+    let mut scale = 1.0_f64;
     if n == 0 {
         return Ok(scale);
     }
@@ -896,28 +1212,79 @@ pub fn dlatrs(
             cnorm[n - 1] = 0.0;
         }
     }
+    // dlatrs.f:344-409: scale the column norms by TSCAL.
     let imax = idamax(n, cnorm, 1);
-    let tmax = cnorm[imax - 1];
-    if tmax > bignum {
-        return Err(unported("DLATRS", "348-409"));
+    let mut tmax = cnorm[imax - 1];
+    let tscal;
+    if tmax <= bignum {
+        tscal = 1.0_f64;
+    } else if tmax <= dlamch::RMAX {
+        tscal = 1.0 / (smlnum * tmax);
+        dscal(n, tscal, cnorm, 1);
+    } else {
+        // Some column norm overflowed: bound the off-diagonal entries.
+        tmax = 0.0;
+        if upper {
+            for j in 2..=n {
+                tmax = fmax(dlange(b'M', j - 1, 1, &a[ix(1, j, lda)..], 1)?, tmax);
+            }
+        } else {
+            for j in 1..n {
+                tmax = fmax(
+                    dlange(b'M', n - j, 1, &a[ix(j + 1, j, lda)..], 1)?,
+                    tmax,
+                );
+            }
+        }
+        if tmax <= dlamch::RMAX {
+            tscal = 1.0 / (smlnum * tmax);
+            for j in 1..=n {
+                if cnorm[j - 1] <= dlamch::RMAX {
+                    cnorm[j - 1] *= tscal;
+                } else {
+                    cnorm[j - 1] = 0.0;
+                    if upper {
+                        for i in 1..j {
+                            cnorm[j - 1] += tscal * a[ix(i, j, lda)].abs();
+                        }
+                    } else {
+                        for i in (j + 1)..=n {
+                            cnorm[j - 1] += tscal * a[ix(i, j, lda)].abs();
+                        }
+                    }
+                }
+            }
+        } else {
+            // dlatrs.f:406-407: all entries infinite; DTRSV and return.
+            dtrsv(uplo, trans, diag, n, a, lda, x, 1)?;
+            return Ok(scale);
+        }
     }
-    let tscal = 1.0;
+    // dlatrs.f:415-417
     let j = idamax(n, x, 1);
-    let xmax = x[j - 1].abs();
+    let mut xmax = x[j - 1].abs();
     let mut xbnd = xmax;
     let mut grow;
-    let order: Vec<usize> = if notran == upper {
-        (1..=n).rev().collect()
-    } else {
-        (1..=n).collect()
-    };
+    let (jfirst, jlast, jinc);
     if notran {
-        // Bound on the growth of x for A*x = b (dlatrs.f:437-488)
-        if nounit {
+        if upper {
+            jfirst = n;
+            jlast = 1;
+            jinc = -1_isize;
+        } else {
+            jfirst = 1;
+            jlast = n;
+            jinc = 1_isize;
+        }
+        let js = jseq(jfirst, jlast, jinc);
+        if tscal != 1.0 {
+            grow = 0.0;
+        } else if nounit {
+            // dlatrs.f:437-475
             grow = 1.0 / fmax(xbnd, smlnum);
             xbnd = grow;
             let mut exited = false;
-            for &j in &order {
+            for &j in &js {
                 if grow <= smlnum {
                     exited = true;
                     break;
@@ -934,8 +1301,9 @@ pub fn dlatrs(
                 grow = xbnd;
             }
         } else {
+            // dlatrs.f:476-488
             grow = fmin(1.0, 1.0 / fmax(xbnd, smlnum));
-            for &j in &order {
+            for &j in &js {
                 if grow <= smlnum {
                     break;
                 }
@@ -943,12 +1311,24 @@ pub fn dlatrs(
             }
         }
     } else {
-        // Bound on the growth of x for A**T*x = b (dlatrs.f:510-557)
-        if nounit {
+        if upper {
+            jfirst = 1;
+            jlast = n;
+            jinc = 1_isize;
+        } else {
+            jfirst = n;
+            jlast = 1;
+            jinc = -1_isize;
+        }
+        let js = jseq(jfirst, jlast, jinc);
+        if tscal != 1.0 {
+            grow = 0.0;
+        } else if nounit {
+            // dlatrs.f:510-543
             grow = 1.0 / fmax(xbnd, smlnum);
             xbnd = grow;
             let mut exited = false;
-            for &j in &order {
+            for &j in &js {
                 if grow <= smlnum {
                     exited = true;
                     break;
@@ -964,8 +1344,9 @@ pub fn dlatrs(
                 grow = fmin(grow, xbnd);
             }
         } else {
+            // dlatrs.f:544-557
             grow = fmin(1.0, 1.0 / fmax(xbnd, smlnum));
-            for &j in &order {
+            for &j in &js {
                 if grow <= smlnum {
                     break;
                 }
@@ -974,10 +1355,174 @@ pub fn dlatrs(
             }
         }
     }
+
     if grow * tscal > smlnum {
+        // dlatrs.f:561-566
         dtrsv(uplo, trans, diag, n, a, lda, x, 1)?;
     } else {
-        return Err(unported("DLATRS", "567-833"));
+        // dlatrs.f:567-833: Level 1 BLAS solve, scaling intermediate results.
+        if xmax > bignum {
+            scale = bignum / xmax;
+            dscal(n, scale, x, 1);
+            xmax = bignum;
+        }
+        let js = jseq(jfirst, jlast, jinc);
+        if notran {
+            for &j in &js {
+                let mut xj = x[j - 1].abs();
+                if nounit || tscal != 1.0 {
+                    let tjjs = if nounit {
+                        a[ix(j, j, lda)] * tscal
+                    } else {
+                        tscal
+                    };
+                    let tjj = tjjs.abs();
+                    if tjj > smlnum {
+                        if tjj < 1.0 && xj > tjj * bignum {
+                            let rec = 1.0 / xj;
+                            dscal(n, rec, x, 1);
+                            scale *= rec;
+                            xmax *= rec;
+                        }
+                        x[j - 1] /= tjjs;
+                        xj = x[j - 1].abs();
+                    } else if tjj > 0.0 {
+                        if xj > tjj * bignum {
+                            let mut rec = (tjj * bignum) / xj;
+                            if cnorm[j - 1] > 1.0 {
+                                rec /= cnorm[j - 1];
+                            }
+                            dscal(n, rec, x, 1);
+                            scale *= rec;
+                            xmax *= rec;
+                        }
+                        x[j - 1] /= tjjs;
+                        xj = x[j - 1].abs();
+                    } else {
+                        for xi in x.iter_mut().take(n) {
+                            *xi = 0.0;
+                        }
+                        x[j - 1] = 1.0;
+                        xj = 1.0;
+                        scale = 0.0;
+                        xmax = 0.0;
+                    }
+                }
+                if xj > 1.0 {
+                    let mut rec = 1.0 / xj;
+                    if cnorm[j - 1] > (bignum - xmax) * rec {
+                        rec *= 0.5;
+                        dscal(n, rec, x, 1);
+                        scale *= rec;
+                    }
+                } else if xj * cnorm[j - 1] > (bignum - xmax) {
+                    dscal(n, 0.5, x, 1);
+                    scale *= 0.5;
+                }
+                if upper {
+                    if j > 1 {
+                        let alpha = -x[j - 1] * tscal;
+                        let (head, _) = x.split_at_mut(j - 1);
+                        daxpy(j - 1, alpha, &a[ix(1, j, lda)..], 1, head, 1);
+                        let i = idamax(j - 1, x, 1);
+                        xmax = x[i - 1].abs();
+                    }
+                } else if j < n {
+                    let alpha = -x[j - 1] * tscal;
+                    let (_, tail) = x.split_at_mut(j);
+                    daxpy(n - j, alpha, &a[ix(j + 1, j, lda)..], 1, tail, 1);
+                    let i = j + idamax(n - j, &x[j..], 1);
+                    xmax = x[i - 1].abs();
+                }
+            }
+        } else {
+            for &j in &js {
+                let mut xj = x[j - 1].abs();
+                let mut uscal = tscal;
+                let mut rec = 1.0 / fmax(xmax, 1.0);
+                let mut tjjs = tscal;
+                if cnorm[j - 1] > (bignum - xj) * rec {
+                    rec *= 0.5;
+                    tjjs = if nounit {
+                        a[ix(j, j, lda)] * tscal
+                    } else {
+                        tscal
+                    };
+                    let tjj = tjjs.abs();
+                    if tjj > 1.0 {
+                        rec = fmin(1.0, rec * tjj);
+                        uscal /= tjjs;
+                    }
+                    if rec < 1.0 {
+                        dscal(n, rec, x, 1);
+                        scale *= rec;
+                        xmax *= rec;
+                    }
+                }
+                let mut sumj = 0.0_f64;
+                if uscal == 1.0 {
+                    if upper {
+                        sumj = ddot(j - 1, &a[ix(1, j, lda)..], 1, x, 1);
+                    } else if j < n {
+                        sumj =
+                            ddot(n - j, &a[ix(j + 1, j, lda)..], 1, &x[j..], 1);
+                    }
+                } else if upper {
+                    for i in 1..j {
+                        sumj += (a[ix(i, j, lda)] * uscal) * x[i - 1];
+                    }
+                } else if j < n {
+                    for i in (j + 1)..=n {
+                        sumj += (a[ix(i, j, lda)] * uscal) * x[i - 1];
+                    }
+                }
+                if uscal == tscal {
+                    x[j - 1] -= sumj;
+                    xj = x[j - 1].abs();
+                    if nounit || tscal != 1.0 {
+                        let tjjs = if nounit {
+                            a[ix(j, j, lda)] * tscal
+                        } else {
+                            tscal
+                        };
+                        let tjj = tjjs.abs();
+                        if tjj > smlnum {
+                            if tjj < 1.0 && xj > tjj * bignum {
+                                let rec = 1.0 / xj;
+                                dscal(n, rec, x, 1);
+                                scale *= rec;
+                                xmax *= rec;
+                            }
+                            x[j - 1] /= tjjs;
+                        } else if tjj > 0.0 {
+                            if xj > tjj * bignum {
+                                let rec = (tjj * bignum) / xj;
+                                dscal(n, rec, x, 1);
+                                scale *= rec;
+                                xmax *= rec;
+                            }
+                            x[j - 1] /= tjjs;
+                        } else {
+                            for xi in x.iter_mut().take(n) {
+                                *xi = 0.0;
+                            }
+                            x[j - 1] = 1.0;
+                            scale = 0.0;
+                            xmax = 0.0;
+                        }
+                    }
+                } else {
+                    // dlatrs.f:828: TJJS from the rescaling test above.
+                    x[j - 1] = x[j - 1] / tjjs - sumj;
+                }
+                xmax = fmax(xmax, x[j - 1].abs());
+            }
+        }
+        scale /= tscal;
+    }
+    // dlatrs.f:838-840
+    if tscal != 1.0 {
+        dscal(n, 1.0 / tscal, cnorm, 1);
     }
     Ok(scale)
 }

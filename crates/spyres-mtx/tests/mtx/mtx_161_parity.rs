@@ -346,6 +346,7 @@ fn preconditioners_and_dgbsvx_wrappers_match_upstream() {
     const N: usize = 4;
     const KL: usize = 2;
     const KU: usize = 1;
+    crate::enter_dump_dir();
     let s0 = 1e-18;
     let s1 = 1.0;
     let s2 = 1e18;
@@ -967,7 +968,8 @@ fn bcyclic_dgesvx_and_lu_match_mesa_26_4_1_zero_ulp() {
         }
     });
 
-    // LAPACK DGESVX unported block size (> 64) reports a clear parameter error (#1240).
+    // nvar > 64 takes the blocked DGETRF inside DGESVX; the all-ones block is
+    // exactly singular, so DGESVX returns INFO in 1..=nvar.
     let nvar_big = 65;
     let blk = vec![1.0_f64; nvar_big * nvar_big];
     let err = bcyclic_factor_with_options(
@@ -983,19 +985,17 @@ fn bcyclic_dgesvx_and_lu_match_mesa_26_4_1_zero_ulp() {
             report_min_rcond: false,
         },
     )
-    .expect_err("nvar > 64 must return InvalidParameter rather than panicking");
-    assert!(matches!(err, MtxError::InvalidParameter(_)));
+    .expect_err("singular nvar > 64 block must be reported");
+    assert!(matches!(err, MtxError::SingularMatrix(_)));
 
-    // `#1240`: `dgecon` keeps explicit errors for NaN/overflow `anorm`.
+    // dgecon.f:204-210: a NaN `anorm` returns RCOND = ANORM, INFO = -5 and
+    // an overflowing one RCOND = 0, INFO = -5, both without XERBLA.
     let af_id = [1.0_f64, 0.0, 0.0, 1.0];
-    let err_anorm =
-        spyres_mtx::lapack::lu::dgecon(b'1', 2, &af_id, 2, f64::NAN)
-            .expect_err("dgecon NaN anorm must error explicitly (#1240)");
-    assert!(matches!(
-        err_anorm,
-        spyres_mtx::lapack::LapackError::IllegalArgument {
-            routine: "DGECON",
-            info: -5
-        }
-    ));
+    let (rc, info) =
+        spyres_mtx::lapack::lu::dgecon(b'1', 2, &af_id, 2, f64::NAN).unwrap();
+    assert!(rc.is_nan() && info == -5);
+    let (rc, info) =
+        spyres_mtx::lapack::lu::dgecon(b'1', 2, &af_id, 2, f64::INFINITY)
+            .unwrap();
+    assert_eq!((rc.to_bits(), info), (0, -5));
 }

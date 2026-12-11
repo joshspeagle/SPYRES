@@ -14,10 +14,7 @@ use spyres_utils::is_bad;
 
 use crate::loader::RatesCatalog;
 use crate::ratelib::eval_analytic_rate;
-use crate::special_rates::{
-    builtin_special_rate_index, load_builtin_special_rate, parse_fortran_f64,
-    resolve_special_rate_disk_path,
-};
+use crate::special_rates::{parse_fortran_f64, resolve_special_rate_disk_path};
 use crate::tfactors::{
     eval_reaclib_inverse_ratio, eval_reaclib_terms, TFactors,
 };
@@ -175,26 +172,21 @@ impl RateTable1D {
         })
     }
 
-    /// Returns `true` if `filename` resolves to an existing file on disk or a
-    /// bundled MESA `26.4.1` built-in rate table.
+    /// Returns `true` if `filename` resolves to an existing file on disk.
     #[must_use]
     pub fn exists(filename: &str, search_dir: Option<&Path>) -> bool {
         let trimmed = filename.trim();
         if trimmed.is_empty() {
             return false;
         }
-        if resolve_special_rate_disk_path(trimmed, search_dir).is_some() {
-            return true;
-        }
-        !trimmed.contains(['/', '\\'])
-            && builtin_special_rate_index().entries.contains_key(trimmed)
+        resolve_special_rate_disk_path(trimmed, search_dir).is_some()
     }
 
     /// Resolves and loads `filename` following upstream MESA precedence
     /// (`rates/private/raw_rates.f90:948-960`): local / `search_dir` file first,
     /// then `$MESA_DIR/data/rates_data/rate_tables/<filename>` (or
-    /// `SPYRES_DATA_DIR/rates_data/rate_tables/<filename>`), then the
-    /// embedded MESA `26.4.1` built-in `rate_tables` bundle for bare filenames.
+    /// `SPYRES_DATA_DIR/rates_data/rate_tables/<filename>`, the `rates_data`
+    /// data bundle).
     ///
     /// # Errors
     /// Returns [`RatesError::InvalidTableData`] if the file cannot be found,
@@ -212,11 +204,6 @@ impl RateTable1D {
         if let Some(path) = resolve_special_rate_disk_path(trimmed, search_dir)
         {
             return Self::from_file(&path);
-        }
-        if !trimmed.contains(['/', '\\']) {
-            if let Some((t8s, rates)) = load_builtin_special_rate(trimmed) {
-                return Self::from_points(t8s, &rates);
-            }
         }
         Err(RatesError::InvalidTableData(format!(
             "cannot open special rate table file '{trimmed}'"

@@ -7,9 +7,6 @@
 use super::blas::{dcopy, dgemm, dgemv, dtrmm, dtrmv};
 use super::{ix, lsame, LapackError};
 
-fn unported(routine: &'static str, lines: &'static str) -> LapackError {
-    LapackError::UnportedPath { routine, lines }
-}
 
 /// `DLARFT` (`SRC/dlarft.f:161-323`): form the `k x k` triangular factor
 /// `T` of a block reflector `H = I - V*T*V**T`, for both `DIRECT` and both
@@ -200,14 +197,13 @@ pub fn dlarft(
 }
 
 /// `DLARFB` (`SRC/dlarfb.f:195-709`): apply a block reflector `H` or
-/// `H**T` to `C` from the left or the right, for `STOREV = 'C'` and
-/// `DIRECT = 'F'` (`dlarfb.f:241-339`).
+/// `H**T` to `C` from the left or the right, for every `STOREV`/`DIRECT`
+/// combination (`STOREV = 'C'`, `DIRECT = 'F'` at `dlarfb.f:243-358`, the
+/// others in `dlarfb_other`).
 ///
 /// # Errors
 ///
-/// [`LapackError::UnportedPath`] for `DIRECT = 'B'` or `STOREV = 'R'`
-/// (`dlarfb.f:340-707`), which `DORGQR` and `DORMQR` never pass; propagates
-/// BLAS errors.
+/// Propagates BLAS errors.
 #[allow(clippy::many_single_char_names)]
 pub fn dlarfb(
     side: u8,
@@ -231,7 +227,10 @@ pub fn dlarfb(
     }
     let transt = if lsame(trans, b'N') { b'T' } else { b'N' };
     if !lsame(storev, b'C') || !lsame(direct, b'F') {
-        return Err(unported("DLARFB", "340-707"));
+        return dlarfb_other(
+            side, trans, transt, direct, storev, m, n, k, v, ldv, t, ldt, c,
+            ldc, work, ldwork,
+        );
     }
     if lsame(side, b'L') {
         // Form H * C or H**T * C (dlarfb.f:249-303)
@@ -331,6 +330,165 @@ pub fn dlarfb(
         for j in 1..=k {
             for i in 1..=m {
                 c[ix(i, j, ldc)] = c[ix(i, j, ldc)] - work[ix(i, j, ldwork)];
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `DLARFB` for `STOREV = 'C'`, `DIRECT = 'B'` (`dlarfb.f:359-471`) and
+/// `STOREV = 'R'` (`dlarfb.f:472-707`). A `STOREV` other than `'C'`/`'R'`
+/// does nothing, as upstream.
+#[allow(
+    clippy::many_single_char_names,
+    clippy::too_many_arguments,
+    clippy::too_many_lines
+)]
+fn dlarfb_other(
+    side: u8,
+    trans: u8,
+    transt: u8,
+    direct: u8,
+    storev: u8,
+    m: usize,
+    n: usize,
+    k: usize,
+    v: &[f64],
+    ldv: usize,
+    t: &[f64],
+    ldt: usize,
+    c: &mut [f64],
+    ldc: usize,
+    work: &mut [f64],
+    ldwork: usize,
+) -> Result<(), LapackError> {
+    let left = lsame(side, b'L');
+    let right = lsame(side, b'R');
+    let fwd = lsame(direct, b'F');
+    if lsame(storev, b'C') && !fwd {
+        if left {
+            // dlarfb.f:365-417: W := C2**T (rows M-K+1..M of C).
+            for j in 1..=k {
+                dcopy(n, &c[ix(m - k + j, 1, ldc)..], ldc, &mut work[ix(1, j, ldwork)..], 1);
+            }
+            dtrmm(b'R', b'U', b'N', b'U', n, k, 1.0, &v[ix(m - k + 1, 1, ldv)..], ldv, work, ldwork)?;
+            if m > k {
+                dgemm(b'T', b'N', n, k, m - k, 1.0, c, ldc, v, ldv, 1.0, work, ldwork)?;
+            }
+            dtrmm(b'R', b'L', transt, b'N', n, k, 1.0, t, ldt, work, ldwork)?;
+            if m > k {
+                dgemm(b'N', b'T', m - k, n, k, -1.0, v, ldv, work, ldwork, 1.0, c, ldc)?;
+            }
+            dtrmm(b'R', b'U', b'T', b'U', n, k, 1.0, &v[ix(m - k + 1, 1, ldv)..], ldv, work, ldwork)?;
+            for j in 1..=k {
+                for i in 1..=n {
+                    let p = ix(m - k + j, i, ldc);
+                    c[p] = c[p] - work[ix(i, j, ldwork)];
+                }
+            }
+        } else if right {
+            // dlarfb.f:418-470: W := C2 (columns N-K+1..N of C).
+            for j in 1..=k {
+                dcopy(m, &c[ix(1, n - k + j, ldc)..], 1, &mut work[ix(1, j, ldwork)..], 1);
+            }
+            dtrmm(b'R', b'U', b'N', b'U', m, k, 1.0, &v[ix(n - k + 1, 1, ldv)..], ldv, work, ldwork)?;
+            if n > k {
+                dgemm(b'N', b'N', m, k, n - k, 1.0, c, ldc, v, ldv, 1.0, work, ldwork)?;
+            }
+            dtrmm(b'R', b'L', trans, b'N', m, k, 1.0, t, ldt, work, ldwork)?;
+            if n > k {
+                dgemm(b'N', b'T', m, n - k, k, -1.0, work, ldwork, v, ldv, 1.0, c, ldc)?;
+            }
+            dtrmm(b'R', b'U', b'T', b'U', m, k, 1.0, &v[ix(n - k + 1, 1, ldv)..], ldv, work, ldwork)?;
+            for j in 1..=k {
+                for i in 1..=m {
+                    let p = ix(i, n - k + j, ldc);
+                    c[p] = c[p] - work[ix(i, j, ldwork)];
+                }
+            }
+        }
+    } else if lsame(storev, b'R') && fwd {
+        if left {
+            // dlarfb.f:479-533
+            for j in 1..=k {
+                dcopy(n, &c[ix(j, 1, ldc)..], ldc, &mut work[ix(1, j, ldwork)..], 1);
+            }
+            dtrmm(b'R', b'U', b'T', b'U', n, k, 1.0, v, ldv, work, ldwork)?;
+            if m > k {
+                dgemm(b'T', b'T', n, k, m - k, 1.0, &c[ix(k + 1, 1, ldc)..], ldc, &v[ix(1, k + 1, ldv)..], ldv, 1.0, work, ldwork)?;
+            }
+            dtrmm(b'R', b'U', transt, b'N', n, k, 1.0, t, ldt, work, ldwork)?;
+            if m > k {
+                dgemm(b'T', b'T', m - k, n, k, -1.0, &v[ix(1, k + 1, ldv)..], ldv, work, ldwork, 1.0, &mut c[ix(k + 1, 1, ldc)..], ldc)?;
+            }
+            dtrmm(b'R', b'U', b'N', b'U', n, k, 1.0, v, ldv, work, ldwork)?;
+            for j in 1..=k {
+                for i in 1..=n {
+                    let p = ix(j, i, ldc);
+                    c[p] = c[p] - work[ix(i, j, ldwork)];
+                }
+            }
+        } else if right {
+            // dlarfb.f:534-589
+            for j in 1..=k {
+                dcopy(m, &c[ix(1, j, ldc)..], 1, &mut work[ix(1, j, ldwork)..], 1);
+            }
+            dtrmm(b'R', b'U', b'T', b'U', m, k, 1.0, v, ldv, work, ldwork)?;
+            if n > k {
+                dgemm(b'N', b'T', m, k, n - k, 1.0, &c[ix(1, k + 1, ldc)..], ldc, &v[ix(1, k + 1, ldv)..], ldv, 1.0, work, ldwork)?;
+            }
+            dtrmm(b'R', b'U', trans, b'N', m, k, 1.0, t, ldt, work, ldwork)?;
+            if n > k {
+                dgemm(b'N', b'N', m, n - k, k, -1.0, work, ldwork, &v[ix(1, k + 1, ldv)..], ldv, 1.0, &mut c[ix(1, k + 1, ldc)..], ldc)?;
+            }
+            dtrmm(b'R', b'U', b'N', b'U', m, k, 1.0, v, ldv, work, ldwork)?;
+            for j in 1..=k {
+                for i in 1..=m {
+                    let p = ix(i, j, ldc);
+                    c[p] = c[p] - work[ix(i, j, ldwork)];
+                }
+            }
+        }
+    } else if lsame(storev, b'R') {
+        if left {
+            // dlarfb.f:595-647
+            for j in 1..=k {
+                dcopy(n, &c[ix(m - k + j, 1, ldc)..], ldc, &mut work[ix(1, j, ldwork)..], 1);
+            }
+            dtrmm(b'R', b'L', b'T', b'U', n, k, 1.0, &v[ix(1, m - k + 1, ldv)..], ldv, work, ldwork)?;
+            if m > k {
+                dgemm(b'T', b'T', n, k, m - k, 1.0, c, ldc, v, ldv, 1.0, work, ldwork)?;
+            }
+            dtrmm(b'R', b'L', transt, b'N', n, k, 1.0, t, ldt, work, ldwork)?;
+            if m > k {
+                dgemm(b'T', b'T', m - k, n, k, -1.0, v, ldv, work, ldwork, 1.0, c, ldc)?;
+            }
+            dtrmm(b'R', b'L', b'N', b'U', n, k, 1.0, &v[ix(1, m - k + 1, ldv)..], ldv, work, ldwork)?;
+            for j in 1..=k {
+                for i in 1..=n {
+                    let p = ix(m - k + j, i, ldc);
+                    c[p] = c[p] - work[ix(i, j, ldwork)];
+                }
+            }
+        } else if right {
+            // dlarfb.f:648-701
+            for j in 1..=k {
+                dcopy(m, &c[ix(1, n - k + j, ldc)..], 1, &mut work[ix(1, j, ldwork)..], 1);
+            }
+            dtrmm(b'R', b'L', b'T', b'U', m, k, 1.0, &v[ix(1, n - k + 1, ldv)..], ldv, work, ldwork)?;
+            if n > k {
+                dgemm(b'N', b'T', m, k, n - k, 1.0, c, ldc, v, ldv, 1.0, work, ldwork)?;
+            }
+            dtrmm(b'R', b'L', trans, b'N', m, k, 1.0, t, ldt, work, ldwork)?;
+            if n > k {
+                dgemm(b'N', b'N', m, n - k, k, -1.0, work, ldwork, v, ldv, 1.0, c, ldc)?;
+            }
+            dtrmm(b'R', b'L', b'N', b'U', m, k, 1.0, &v[ix(1, n - k + 1, ldv)..], ldv, work, ldwork)?;
+            for j in 1..=k {
+                for i in 1..=m {
+                    let p = ix(i, n - k + j, ldc);
+                    c[p] = c[p] - work[ix(i, j, ldwork)];
+                }
             }
         }
     }

@@ -106,11 +106,10 @@ fn map_lapack_err(err: &LapackError) -> MtxError {
     // Explicit errors for unported LAPACK paths (`nvar > 64`, `dgecon`
     // `anorm` / `scale != 1.0`, tracked in `#1240` under `#1064`).
     match err {
-        LapackError::IllegalArgument { .. } | LapackError::UnportedPath { .. } => {
-            MtxError::InvalidParameter(
-                "LAPACK DGESVX encountered unported path (e.g. nvar > 64, #1240) or invalid arg",
-            )
-        }
+        LapackError::IllegalArgument { .. }
+        | LapackError::UnportedPath { .. } => MtxError::InvalidParameter(
+            "LAPACK DGESVX reported an illegal argument",
+        ),
     }
 }
 
@@ -145,9 +144,21 @@ fn factor_with_dgesvx(
     let mut af = vec![0.0_f64; blk_sz];
     transpose_square(nvar, mtx_f, &mut a);
     let fact = if use_equilibration { b'E' } else { b'N' };
-    let out =
-        dgesvx(fact, b'N', nvar, 0, &mut a, &mut af, ipiv, &mut [], &mut [])
-            .map_err(|e| map_lapack_err(&e))?;
+    let out = dgesvx(
+        fact,
+        b'N',
+        nvar,
+        0,
+        &mut a,
+        &mut af,
+        ipiv,
+        b'N',
+        &[],
+        &[],
+        &mut [],
+        &mut [],
+    )
+    .map_err(|e| map_lapack_err(&e))?;
     if out.info > 0 && out.info <= nvar {
         return Err(MtxError::SingularMatrix(row_idx));
     }

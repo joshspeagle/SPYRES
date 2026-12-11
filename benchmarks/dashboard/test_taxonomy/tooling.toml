@@ -491,3 +491,10 @@ path = "tests/harness/test_run_gcov_cases.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-hdf5/tests/hdf5io_oracle.rs"
+language = "rust"
+module = "tooling"
+kind = "invariant"
+provenance = "Compares spyres-hdf5 with benchmarks/fortran_mesa/hdf5io_oracles/mesa_26_4_1_hdf5io_oracles.tsv (MESA 26.4.1 libforum.a hdf5io_t on the SDK's HDF5 1.14.6, recipe benchmarks/fortran_mesa/recipes/hdf5io_oracles.toml) for the h5py-written fixtures; MESA's top-level forum/ library is outside the routine inventory, so no routines can be claimed (#1616)."

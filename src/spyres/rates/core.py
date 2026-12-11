@@ -27,10 +27,10 @@ if TYPE_CHECKING:
 
 @dataclasses.dataclass(frozen=True)
 class ReactionInfo:
-    """Metadata for a single MESA nuclear reaction (`1..=316`).
+    """Metadata for a single MESA nuclear reaction (`1..=317`).
 
     Attributes:
-        id: 1-based reaction ID (`1..=316`).
+        id: 1-based reaction ID (`1..=317`).
         name: Canonical MESA reaction handle (e.g. `"r1212"`, `"rpp_to_he3"`).
         op_code: Evaluator dispatch code (`0` = REACLIB default, `1` = table,
             `2` = `-1`, `3..=28` = analytic `ratelib`, `29..=31` = JINA).
@@ -60,13 +60,13 @@ class ReactionInfo:
 
 
 def reaction_id_by_name(name: str) -> int:
-    """Look up the 1-based MESA reaction ID (`1..=316`) for `name`.
+    """Look up the 1-based MESA reaction ID (`1..=317`) for `name`.
 
     Args:
         name: Reaction handle string (e.g. `"rpp_to_he3"`, `"r_c12_ag_o16"`).
 
     Returns:
-        1-based integer reaction ID (`1..=316`).
+        1-based integer reaction ID (`1..=317`).
     """
     return int(_rust.rates_reaction_id_by_name(name))
 
@@ -75,7 +75,7 @@ def reaction_name_by_id(ir: int) -> str:
     """Look up the canonical MESA reaction handle for 1-based ID `ir`.
 
     Args:
-        ir: 1-based reaction ID (`1..=316`).
+        ir: 1-based reaction ID (`1..=317`).
 
     Returns:
         Canonical reaction handle string.
@@ -87,7 +87,7 @@ def reaction_info(ir: int | str) -> ReactionInfo:
     """Return [`ReactionInfo`] metadata for a 1-based reaction ID or handle.
 
     Args:
-        ir: 1-based reaction ID (`1..=316`) or reaction name string.
+        ir: 1-based reaction ID (`1..=317`) or reaction name string.
 
     Returns:
         Populated [`ReactionInfo`] instance.
@@ -180,7 +180,7 @@ def set_raw_rate(
     """Evaluate the unscreened reaction rate `set_raw_rate` for reaction `ir`.
 
     Args:
-        ir: 1-based reaction ID (`1..=316`) or reaction name string.
+        ir: 1-based reaction ID (`1..=317`) or reaction name string.
         temp: Temperature $T$ in $\\mathrm{K}$.
         log_t: Optional $\\log_{10}(T / \\mathrm{K})$ matching `tfactors`.
 
@@ -201,7 +201,7 @@ def set_raw_rates(
     """Evaluate `set_raw_rate` across a 1D sequence of 1-based reaction IDs.
 
     Args:
-        irs: 1D sequence of 1-based reaction IDs `(N_rxns,)` in `1..=316`.
+        irs: 1D sequence of 1-based reaction IDs `(N_rxns,)` in `1..=317`.
         temp: Temperature $T$ in $\\mathrm{K}$.
         log_t: Optional $\\log_{10}(T / \\mathrm{K})$.
 
@@ -283,7 +283,7 @@ def eval_rate_table(ir: int | str, temp: float) -> tuple[float, float]:
     """Evaluate a 1D `interp_pm` cubic rate table `(rate, drate_dt)`.
 
     Args:
-        ir: 1-based reaction ID (`1..=316`) or reaction name (e.g. `"r3"`).
+        ir: 1-based reaction ID (`1..=317`) or reaction name (e.g. `"r3"`).
         temp: Temperature $T$ in $\\mathrm{K}$.
 
     Returns:
