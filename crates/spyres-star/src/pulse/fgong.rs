@@ -428,17 +428,63 @@ fn atm_kap_composition(
 }
 
 /// Builds the atmosphere profile via upstream `build_atm`
-/// (`star/private/atm_support.f90:1001-1287`) from [`GyreDataInput`] + [`GyreAtmInput`].
-#[allow(clippy::too_many_lines)]
+/// (`star/private/atm_support.f90:1001-1287`) from [`GyreDataInput`] + [`GyreAtmInput`]:
+/// [`build_atm`] with the surface `L(1)`, `r(1)`, `Teff`, `m_grav(1)` and
+/// `cgrav(1)` and the cell-1 opacity.
 pub(crate) fn build_atm_structure_parts(
     b: &GyreDataInput<'_>,
     ctx: &GyreAtmInput<'_>,
 ) -> Result<AtmStructure, GyreDataError> {
+    if b.r[0] <= 0.0
+        || !b.r[0].is_finite()
+        || b.m_grav[0] <= 0.0
+        || !b.m_grav[0].is_finite()
+    {
+        return Err(GyreDataError::Upstream(
+            "build_atm: invalid surface radius or mass",
+        ));
+    }
+    build_atm(
+        ctx,
+        at(b.opacity, 1),
+        at(b.l, 1),
+        at(b.r, 1),
+        ctx.teff,
+        at(b.m_grav, 1),
+        at(b.cgrav, 1),
+    )
+}
+
+/// `build_atm` (`star/private/atm_support.f90:1001-1027`) and `build_T_tau`
+/// (`:1030-1173`) at `tau_factor*tau_base` for the given `L`, `R`, `Teff`,
+/// `M` and `cgrav`; `opacity_1` is `s% opacity(1)`, the `'fixed'` opacity
+/// and the `'iterated'` guess before the solver iterates.
+///
+/// # Errors
+/// [`GyreDataError::Upstream`] for an `atm_option` other than `'T_tau'`
+/// (after upstream's message; a `mesa_error`), `L < 0`, and failed
+/// atmosphere evaluations.
+#[allow(clippy::too_many_lines)]
+pub(crate) fn build_atm(
+    ctx: &GyreAtmInput<'_>,
+    opacity_1: f64,
+    l: f64,
+    r: f64,
+    teff: f64,
+    m: f64,
+    cgrav: f64,
+) -> Result<AtmStructure, GyreDataError> {
     let atm = &ctx.atm;
-    // `build_atm` (`star/private/atm_support.f90:1001-1027`) builds a
-    // structure only for `atm_option = 'T_tau'`; any other option ends in
-    // `mesa_error` ('Cannot create atm structure for atm_option').
+    // `build_atm` (`star/private/atm_support.f90:1011-1025`) builds a
+    // structure only for `atm_option = 'T_tau'`; any other option writes
+    // its message and ends in `mesa_error`.
     if atm.atm_option != AtmOption::TTau {
+        let option = match atm.atm_option {
+            AtmOption::TTau => "T_tau",
+            AtmOption::Table => "table",
+            AtmOption::IrradiatedGrey => "irradiated_grey",
+        };
+        println!(" Cannot create atm structure for atm_option: {option}");
         return Err(GyreDataError::Upstream(
             "mesa_error: cannot create atm structure for atm_option other \
              than T_tau (star/private/atm_support.f90:1021-1023)",
@@ -464,26 +510,12 @@ pub(crate) fn build_atm_structure_parts(
             "build_atm: species/chem_id/xa surface slice mismatch",
         ));
     }
-    if b.r[0] <= 0.0
-        || !b.r[0].is_finite()
-        || b.m_grav[0] <= 0.0
-        || !b.m_grav[0].is_finite()
-    {
-        return Err(GyreDataError::Upstream(
-            "build_atm: invalid surface radius or mass",
-        ));
-    }
 
     let tau_surf = atm.tau_factor * atm.tau_base;
-    let l = at(b.l, 1);
     // `get_T_tau` (`star/private/atm_support.f90:251-258`).
     if l < 0.0 {
         return Err(GyreDataError::Upstream("get_T_tau -- L <= 0"));
     }
-    let r = at(b.r, 1);
-    let teff = ctx.teff;
-    let m = at(b.m_grav, 1);
-    let cgrav = at(b.cgrav, 1);
     let t_tau_id = atm.atm_t_tau_relation.id();
     let ht = crate::micro::micro::builtin_helm_table()
         .map_err(|_| GyreDataError::Upstream("helm table unavailable"))?;
@@ -651,7 +683,7 @@ pub(crate) fn build_atm_structure_parts(
 
     match atm.atm_t_tau_opacity {
         // `s% opacity(1)` (`star/private/atm_support.f90:280-287`).
-        AtmTTauOpacity::Fixed => run_uniform(at(b.opacity, 1), 0),
+        AtmTTauOpacity::Fixed => run_uniform(opacity_1, 0),
         AtmTTauOpacity::Iterated => {
             // `star/private/atm_support.f90:301-306`.
             let kap_guess = if atm.solver_iter > 0 {
@@ -664,7 +696,7 @@ pub(crate) fn build_atm_structure_parts(
                 }
                 kap
             } else {
-                at(b.opacity, 1)
+                opacity_1
             };
             run_uniform(kap_guess, atm.atm_t_tau_max_iters)
         }

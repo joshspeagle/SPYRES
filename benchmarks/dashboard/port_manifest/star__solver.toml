@@ -12,11 +12,11 @@ routine_map_partial = []
 notes = "Updated for #1275 (#634, #857) and Mass-Port M4: `T_tau` with fixed/varying/iterated opacity (4 relations), `table` (7 tables, off-table blend), `simple_photosphere`, `irradiated_grey` (`solver_iter > 0` reads `opacity_start_1` without invented `opacity[0]` pre-check; `star/private/atm_support.f90:769-773`), `atm_eos_proc` passes unclamped `rho_guess` to `log10(rho)` and uses `f_max_mesa(P - Prad, 1e-99)` (`star/private/atm_support.f90:1209-1219`), and loud rejection on a null `use_other_surface_pt` hook. #1616 (P6 batch 7): `kap_proc` calls the installed `other_kap_get` hook with `k = 0` on every atmosphere path and on `build_atm` (`star/private/kap_support.f90:481-487`), failing as upstream's `null_other_kap_get` when none is installed (`star/other/other_kap.f90:70-71`); `kap_proc` no longer applies `opacity_factor`/`opacity_max`/`opacity_min`, which upstream applies only in `do_kap_for_cell` (`star/private/micro.f90:622-652`); `get_T_tau` and `build_T_tau` check `L < 0` (`star/private/atm_support.f90:251-258`); `build_atm` uses the `'iterated'` guess `opacity_start(1)` when `solver_iter > 0` (`:301-306`), stops for non-`T_tau` options as upstream's `mesa_error` (`:1022-1025`), and reads the wired `atm_build_tau_outer`/`atm_build_dlogtau`/`atm_build_errtol` controls. P6 batch 10: get_table and get_irradiated read line by line against `star/private/atm_support.f90:430-888`; get_irradiated no longer checks its controls before `atm_eval_irradiated` (upstream checks none) and calls `prepare_kap` (`prepare_op_mono`) before the iterated evaluation (`:799-804`); get_atm_PT dispatch is `get_surf_pt` (its `is_bad(tau_surf)` branch is unreachable after `get_surf_PT`'s own `mesa_error`, `star/private/hydro_vars.f90:828-834`, which now stops whatever `stop_for_bad_nums` is). The `fixed_Teff/Tsurf/Psurf/Psurf_and_Tsurf` options belong to `get_surf_PT` in `star/private/hydro_vars.f90:856-1030` and are rejected when `atm_option` is parsed. Partials are always evaluated (upstream skips them with `skip_partials`; the values are not read then)."
 [files.routine_map]
 "build_T_tau" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure+get_fgong_data"
-"build_atm" = "crates/spyres-star/src/pulse/fgong.rs::build_atm_structure+get_fgong_data"
+"build_atm" = "crates/spyres-star/src/pulse/fgong.rs::build_atm+build_atm_structure_parts+build_atm_structure+get_fgong_data"
 "eos_proc" = "crates/spyres-star/src/hydro/brunt_surf.rs::atm_eos_proc"
 "get_T_tau" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_grey_t_tau_surf"
 "get_T_tau_id" = "crates/spyres-atm/src/types.rs::get_t_tau_id"
-"get_atm_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_surf_pt"
+"get_atm_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_atm_pt"
 "get_atm_PT_legacy_grey_and_kap" = "crates/spyres-star/src/hydro/solver_support_unwired.rs::get_atm_pt_legacy_grey_and_kap"
 "get_atm_tau_base" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_atm_tau_base"
 "get_irradiated" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_irradiated_surf"
@@ -363,7 +363,7 @@ spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-sta
 routine_map_partial = []
 notes = "Updated for #1275 (#627, #634, #888), M4 PR-b1 (#1349), and #1573: verbatim `set_vars_if_needed`/`set_vars`/`set_final_vars`/`set_some_vars`/`update_vars`/`unpack_xh`/`set_hydro_vars`, removed spurious `do_uface_and_pface` call from `set_some_vars` (`hydro_vars.f90:167-202`), stored `r`/`r_start`/`rho_start` (#1349), `set_teff` and `get_surf_pt` (`is_bad`/`stop_for_bad_nums`), `compute_smoothed_brunt_b` and `try_set_grads` (loud error on unknown `chem_id`); defers `use_other_opacity_factor`/`use_other_brunt*`/`use_other_gradr_factor` hooks and `include_mlt_in_velocity_time_centering` (#628)."
 [files.routine_map]
-"get_surf_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_surf_pt"
+"get_surf_PT" = "crates/spyres-star/src/hydro/brunt_surf.rs::get_surf_pt+get_surf_pt_args+check_surf_pt_outputs"
 "set_Teff" = "crates/spyres-star/src/hydro/brunt_surf.rs::set_teff"
 "set_Teff_info_for_eqns" = "crates/spyres-star/src/hydro/brunt_surf.rs::eval_surf_bc"
 "set_basic_vars" = "crates/spyres-star/src/micro/micro.rs::set_basic_vars+set_basic_vars_with"

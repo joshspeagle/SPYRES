@@ -491,6 +491,7 @@ def create_env(state: dict[str, Any]) -> dict[str, Any]:
         s.get("r", 0),
         s.get("m", 0),
         s.get("cgrav", 0),
+        True,  # skip_partials (:375)
         s.get_scalar("Teff"),
     )
     t_surf = _rust.crmath_exp(ln_t_surf)
@@ -522,7 +523,8 @@ def create_env(state: dict[str, Any]) -> dict[str, Any]:
     opacity1 = s.get("opacity", 0)
     if opacity1 <= 0.0 or not math.isfinite(opacity1):
         raise ValueError(f"make_env get_atm: s% opacity(1) = {opacity1}")
-    ln_t_surf, ln_p_surf = s.get_surf_pt()
+    # need_atm_Psurf, need_atm_Tsurf (:406) and skip_partials (:409).
+    ln_t_surf, ln_p_surf = s.get_surf_pt(True, True, True)
     t_surf = _rust.crmath_exp(ln_t_surf)
     p_surf = _rust.crmath_exp(ln_p_surf)
     prad = _ONE_THIRD * crad * _pow4(t_surf)

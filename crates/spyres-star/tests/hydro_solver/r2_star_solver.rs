@@ -44,8 +44,8 @@ use spyres_star::controls::error_layout::{
 use spyres_star::controls::{StarControls, StarJobControls};
 use spyres_star::hydro::brunt_surf::{
     atm_eos_proc, atm_kap_proc, do_brunt_b, do_brunt_n2, eval_grey_t_tau_surf,
-    eval_irradiated_surf, eval_surf_bc, get_atm_tau_base, get_surf_pt,
-    get_table, set_teff,
+    eval_irradiated_surf, eval_surf_bc, get_atm_pt, get_atm_tau_base,
+    get_surf_pt, get_table, set_teff,
 };
 use spyres_star::hydro::cell_energy::cell_rsp2_eturb;
 use spyres_star::hydro::energy::{check_dequ, do1_energy_eqn, wrap_e_cell_00};
@@ -1112,11 +1112,20 @@ fn r2_atm_t_tau_and_ids() {
                 tau_surf = m.controls.tau_factor * tau_base;
                 m.tau_base = tau_base;
                 set_teff(&mut m).expect("set_teff");
-                let pt =
-                    eval_grey_t_tau_surf(&m, tau_surf, l, r, mass, cgrav, teff);
+                let pt = eval_grey_t_tau_surf(
+                    &mut m, tau_surf, l, r, mass, cgrav, false, teff,
+                );
                 let ierr = i64::from(pt.is_err());
                 check_out_int(case, &format!("ttau_ierr_{j}"), "int", ierr);
                 let pt = pt.expect("eval_grey_t_tau_surf");
+                // `get_atm_PT` dispatches `atm_option = 'T_tau'` to
+                // `get_T_tau` (`star/private/atm_support.f90:72-81`).
+                let pt_atm = get_atm_pt(
+                    &mut m, tau_surf, l, r, mass, cgrav, false, teff,
+                )
+                .expect("get_atm_pt");
+                assert_eq!(pt_atm.ln_t.to_bits(), pt.ln_t.to_bits());
+                assert_eq!(pt_atm.ln_p.to_bits(), pt.ln_p.to_bits());
                 check_out_f64(case, &format!("ttau_lnT_{j}"), "val", pt.ln_t);
                 check_out_f64(case, &format!("ttau_lnP_{j}"), "val", pt.ln_p);
                 check_out_f64(
@@ -1156,7 +1165,7 @@ fn r2_atm_t_tau_and_ids() {
             check_out_f64(case, "tau_base_table", "val", tbl_base);
             m.tau_base = tbl_base;
             m.controls.tau_factor = 1.0;
-            let res_in = get_table(&mut m, l, r, mass, cgrav, teff);
+            let res_in = get_table(&mut m, false, l, r, mass, cgrav, teff);
             check_out_int(
                 case,
                 "tbl_in_ierr",
@@ -1167,7 +1176,8 @@ fn r2_atm_t_tau_and_ids() {
             check_out_f64(case, "tbl_in_lnT", "val", pt_in.ln_t);
             check_out_f64(case, "tbl_in_lnP", "val", pt_in.ln_p);
 
-            let res_off = get_table(&mut m, 1.0e6 * l, r, mass, cgrav, 1.2e5);
+            let res_off =
+                get_table(&mut m, false, 1.0e6 * l, r, mass, cgrav, 1.2e5);
             check_out_int(
                 case,
                 "tbl_off_ierr",
@@ -1191,7 +1201,10 @@ fn r2_atm_t_tau_and_ids() {
             m.tau_base = irr_base;
             m.controls.tau_factor = 1.0;
             m.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Fixed;
-            let pt_if = eval_irradiated_surf(&mut m);
+            let pt_if = {
+                let (l1, r1, m1, g1) = (m.lum[0], m.r[0], m.m[0], m.cgrav[0]);
+                eval_irradiated_surf(&mut m, false, l1, r1, m1, g1)
+            };
             check_out_int(
                 case,
                 "irr_fixed_ierr",
@@ -1204,7 +1217,10 @@ fn r2_atm_t_tau_and_ids() {
 
             m.controls.atm_irradiated_opacity = AtmIrradiatedOpacity::Iterated;
             m.teff = teff;
-            let pt_ii = eval_irradiated_surf(&mut m);
+            let pt_ii = {
+                let (l1, r1, m1, g1) = (m.lum[0], m.r[0], m.m[0], m.cgrav[0]);
+                eval_irradiated_surf(&mut m, false, l1, r1, m1, g1)
+            };
             check_out_int(
                 case,
                 "irr_iter_ierr",
