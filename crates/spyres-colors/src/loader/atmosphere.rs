@@ -324,7 +324,7 @@ pub(super) fn unique_sorted_axis(
 /// The leading records whose first character is `#` are the header
 /// (`:424-429`). Every record after them is counted as a data row, the first
 /// non-header record included (`:431-437`), and the pairs are read
-/// list-directed from the first non-header record ([`read_pairs`]). A file
+/// list-directed from the first non-header record (`read_pairs`). A file
 /// of header records only counts one data row (`n_rows = 1`, `:432`).
 ///
 /// # Errors
@@ -461,7 +461,7 @@ pub(super) fn load_optional_vega(
 ///
 /// Record 1 is a header and is always skipped (`:134-138, 148`). Every later
 /// record is counted as a data row (`:140-145`) and the pairs are read
-/// list-directed from record 2, extra columns ignored ([`read_pairs`]).
+/// list-directed from record 2, extra columns ignored (`read_pairs`).
 ///
 /// # Errors
 /// [`ColorsError::IoError`] if the file cannot be read (`mesa_error`,
