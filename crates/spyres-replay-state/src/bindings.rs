@@ -728,7 +728,8 @@ pub fn get(fam: &str) -> Option<Binding> {
                 Some(Value::Real(x)) => *x,
                 other => return Err(format!("arg_dt: {other:?}")),
             };
-            let x = hydro::cell_energy::get_dke_dt_dpe_dt(m, k, dt);
+            let x = hydro::cell_energy::get_dke_dt_dpe_dt(m, k, dt)
+                .map_err(|e| e.to_string())?;
             Ok(vec![
                 ("dke_dt", Value::Real(x.dke_dt)),
                 ("d_dkedt_dv00", Value::Real(x.d_dkedt_dv00)),

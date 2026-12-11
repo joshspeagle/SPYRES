@@ -324,6 +324,8 @@ fn test_star_bcyclic_dgesvx_matches_mesa_26_4_1_zero_ulp() {
                 use_dgesvx: c.ints["in:use_dgesvx"] != 0,
                 use_equilibration: c.ints["in:use_equilibration"] != 0,
                 report_min_rcond: c.ints["in:report_min_rcond"] != 0,
+                // `star/private/star_bcyclic.f90` oracle cases.
+                solve_routines: true,
             };
             let nblk = nz * nvar * nvar;
             let neq = nz * nvar;
@@ -1119,7 +1121,10 @@ fn test_620_singular_dgesvx_factor_fatal_and_lu_bad_matrix_retry_message() {
     assert!(matches!(err_fatal, StarError::InvalidInput(_)));
 
     // 2. Exact singular block under standard LU (`use_dgesvx_in_bcyclic = false`):
-    //    retriable StepFailure with upstream `info N   bad_matrix -- give up in solver`.
+    //    retriable StepFailure with upstream `info N   bad_matrix -- give up in solver`
+    //    (`star_solver.f90:347`). `my_getf2` resets `info = 0` at the top of
+    //    every column (`mtx/public/mtx_solve_routines.inc:12-13`), so an
+    //    all-zero block reports the last column, `info = nvar`, not the first.
     let mut m_lu = build_compact_zams(
         8,
         StarControls {
@@ -1137,9 +1142,10 @@ fn test_620_singular_dgesvx_factor_fatal_and_lu_bad_matrix_retry_message() {
         .expect_err("singular LU factor must be retriable StepFailure");
     assert!(err_lu.is_retriable());
     assert!(matches!(err_lu, StarError::StepFailure(_)));
+    assert_eq!(m_lu.layout.nvar_total, 12);
     assert_eq!(
         m_lu.retry_message,
-        "info    1   bad_matrix -- give up in solver"
+        "info   12   bad_matrix -- give up in solver"
     );
 
     // 3. Ill-conditioned (`rcond < eps`) under `use_dgesvx_in_bcyclic = true`:

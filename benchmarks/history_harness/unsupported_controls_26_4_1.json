@@ -19,38 +19,38 @@
     {
       "section": "star_job",
       "upstream_keys": 455,
-      "supported_keys": 242,
-      "unused_keys": 4,
+      "supported_keys": 244,
+      "unused_keys": 17,
       "headless_gui_keys": 3,
       "terminal_output_keys": 8,
-      "unimplemented_upstream_keys": 198
+      "unimplemented_upstream_keys": 183
     },
     {
       "section": "eos",
       "upstream_keys": 102,
-      "supported_keys": 91,
+      "supported_keys": 93,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 9,
-      "unimplemented_upstream_keys": 2
+      "unimplemented_upstream_keys": 0
     },
     {
       "section": "kap",
       "upstream_keys": 51,
-      "supported_keys": 39,
+      "supported_keys": 41,
       "unused_keys": 0,
       "headless_gui_keys": 0,
       "terminal_output_keys": 10,
-      "unimplemented_upstream_keys": 2
+      "unimplemented_upstream_keys": 0
     },
     {
       "section": "controls",
       "upstream_keys": 1448,
-      "supported_keys": 1284,
-      "unused_keys": 13,
+      "supported_keys": 1313,
+      "unused_keys": 47,
       "headless_gui_keys": 0,
-      "terminal_output_keys": 17,
-      "unimplemented_upstream_keys": 134
+      "terminal_output_keys": 10,
+      "unimplemented_upstream_keys": 78
     },
     {
       "section": "binary_job",
@@ -91,43 +91,8 @@
       },
       {
         "section": "controls",
-        "key": "trace_history_value_name",
-        "case_count": 87
-      },
-      {
-        "section": "controls",
-        "key": "write_header_frequency",
-        "case_count": 75
-      },
-      {
-        "section": "controls",
-        "key": "terminal_show_age_units",
-        "case_count": 18
-      },
-      {
-        "section": "controls",
-        "key": "terminal_show_log_dt",
-        "case_count": 14
-      },
-      {
-        "section": "controls",
-        "key": "terminal_show_log_age",
-        "case_count": 12
-      },
-      {
-        "section": "controls",
-        "key": "terminal_show_timestep_units",
-        "case_count": 12
-      },
-      {
-        "section": "controls",
         "key": "warning_limit_for_max_residual",
         "case_count": 8
-      },
-      {
-        "section": "controls",
-        "key": "extra_terminal_output_file",
-        "case_count": 7
       },
       {
         "section": "controls",
@@ -4702,7 +4667,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 77,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4717,7 +4681,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 27,
       "terminal_output_keys": [
-        "controls::write_header_frequency",
         "star_job::first_model_for_timing",
         "star_job::show_log_description_at_start"
       ]
@@ -4733,8 +4696,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 19,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4749,12 +4710,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 263,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start",
         "star_job::show_retry_counts_when_terminate",
         "star_job::show_timestep_limit_counts_when_terminate"
@@ -4773,7 +4728,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 17,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4788,8 +4742,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 1,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::pause_before_terminate",
         "star_job::show_log_description_at_start"
       ]
@@ -4805,8 +4757,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 1,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::pause_before_terminate",
         "star_job::show_log_description_at_start"
       ]
@@ -4826,8 +4776,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 18,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4842,8 +4790,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 66,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4858,12 +4804,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 263,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start",
         "star_job::show_retry_counts_when_terminate",
         "star_job::show_timestep_limit_counts_when_terminate"
@@ -4880,7 +4820,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 295,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start",
         "star_job::show_retry_counts_when_terminate",
         "star_job::show_timestep_limit_counts_when_terminate"
@@ -4897,7 +4836,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 20,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4912,8 +4850,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 20,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4927,9 +4863,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 122,
-      "terminal_output_keys": [
-        "controls::write_header_frequency"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -4942,7 +4876,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4957,8 +4890,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 24,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4973,8 +4904,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 68,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4989,8 +4918,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 100,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::first_model_for_timing"
       ]
     },
@@ -5004,9 +4931,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 81,
-      "terminal_output_keys": [
-        "controls::trace_history_value_name"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5020,8 +4945,6 @@
       "headless_plotting_keys_count": 66,
       "terminal_output_keys": [
         "controls::report_solver_progress",
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5042,10 +4965,7 @@
       "headless_plotting_keys_count": 100,
       "terminal_output_keys": [
         "controls::report_solver_progress",
-        "controls::terminal_show_age_units",
-        "controls::trace_history_value_name",
         "controls::warning_limit_for_max_residual",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5060,7 +4980,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5075,7 +4994,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 3,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "eos::logt_hi",
         "eos::logt_lo",
         "star_job::show_log_description_at_start"
@@ -5092,9 +5010,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 109,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5109,8 +5024,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5125,7 +5038,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 87,
       "terminal_output_keys": [
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5154,8 +5066,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 48,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "eos::logt_hi",
         "eos::logt_lo",
         "star_job::show_log_description_at_start",
@@ -5174,7 +5084,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 24,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5204,8 +5113,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5222,8 +5129,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 5,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5238,8 +5143,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5254,8 +5157,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 59,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5270,8 +5171,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5286,8 +5185,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 28,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5302,8 +5199,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 29,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5318,8 +5213,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 41,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5334,7 +5227,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 65,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5349,8 +5241,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5365,8 +5255,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5381,8 +5269,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 67,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5398,8 +5284,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5414,8 +5298,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5431,8 +5313,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 56,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5447,9 +5327,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 19,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "controls::warning_limit_for_max_residual",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5469,8 +5347,6 @@
       "headless_plotting_keys_count": 29,
       "terminal_output_keys": [
         "controls::show_diffusion_info",
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5485,8 +5361,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5502,8 +5376,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5518,7 +5390,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5535,8 +5406,6 @@
       "headless_plotting_keys_count": 255,
       "terminal_output_keys": [
         "controls::show_diffusion_info",
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5553,9 +5422,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "controls::warning_limit_for_max_residual",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5570,8 +5437,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 324,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5586,7 +5451,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 5,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5601,7 +5465,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 72,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5616,7 +5479,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5631,7 +5493,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5647,7 +5508,6 @@
       "headless_plotting_keys_count": 254,
       "terminal_output_keys": [
         "controls::warning_limit_for_max_residual",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5664,10 +5524,7 @@
       "headless_plotting_keys_count": 58,
       "terminal_output_keys": [
         "controls::report_solver_progress",
-        "controls::terminal_show_age_units",
-        "controls::trace_history_value_name",
         "controls::warning_limit_for_max_residual",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5683,10 +5540,7 @@
       "headless_plotting_keys_count": 64,
       "terminal_output_keys": [
         "controls::report_solver_progress",
-        "controls::terminal_show_age_units",
-        "controls::trace_history_value_name",
         "controls::warning_limit_for_max_residual",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5701,8 +5555,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5717,11 +5569,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 288,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start",
         "star_job::show_retry_counts_when_terminate",
         "star_job::show_timestep_limit_counts_when_terminate"
@@ -5738,8 +5585,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 76,
       "terminal_output_keys": [
-        "controls::report_solver_progress",
-        "controls::trace_history_value_name"
+        "controls::report_solver_progress"
       ]
     },
     {
@@ -5753,8 +5599,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 14,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5769,7 +5613,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5784,11 +5627,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 75,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5803,10 +5641,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 76,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5821,11 +5655,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 75,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5840,11 +5669,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 75,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5859,11 +5683,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 75,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5878,11 +5697,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 14,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5897,8 +5711,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5913,11 +5725,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 20,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5936,11 +5743,6 @@
         "controls::rsp_report_limit_dt",
         "controls::rsp_report_undercorrections",
         "controls::rsp_trace_rsp_build_model",
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5955,8 +5757,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 1,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5971,7 +5771,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5986,8 +5785,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 258,
       "terminal_output_keys": [
-        "controls::terminal_show_log_dt",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start",
         "star_job::show_retry_counts_when_terminate",
         "star_job::show_timestep_limit_counts_when_terminate"
@@ -6004,8 +5801,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 17,
       "terminal_output_keys": [
-        "controls::report_solver_progress",
-        "controls::write_header_frequency"
+        "controls::report_solver_progress"
       ]
     },
     {
@@ -6019,8 +5815,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::first_model_for_timing",
         "star_job::show_log_description_at_start"
       ]
@@ -6037,8 +5831,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 255,
       "terminal_output_keys": [
-        "controls::terminal_show_log_dt",
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6055,9 +5847,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 334,
       "terminal_output_keys": [
-        "controls::report_solver_progress",
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency"
+        "controls::report_solver_progress"
       ]
     },
     {
@@ -6071,8 +5861,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 55,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6087,9 +5875,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 41,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "controls::warning_limit_for_max_residual",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6104,8 +5890,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 15,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6120,8 +5904,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 17,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6137,8 +5919,6 @@
       "headless_plotting_keys_count": 11,
       "terminal_output_keys": [
         "controls::show_diffusion_info",
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6153,8 +5933,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 17,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6170,9 +5948,7 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 11,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "controls::warning_limit_for_max_residual",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6187,7 +5963,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6202,12 +5977,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 263,
       "terminal_output_keys": [
-        "controls::terminal_show_age_units",
-        "controls::terminal_show_log_age",
-        "controls::terminal_show_log_dt",
-        "controls::terminal_show_timestep_units",
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start",
         "star_job::show_retry_counts_when_terminate",
         "star_job::show_timestep_limit_counts_when_terminate"
@@ -6227,7 +5996,6 @@
       "headless_plotting_keys_count": 92,
       "terminal_output_keys": [
         "binary_controls::terminal_interval",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6244,8 +6012,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 84,
       "terminal_output_keys": [
-        "controls::extra_terminal_output_file",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6261,8 +6027,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 1,
       "terminal_output_keys": [
-        "controls::extra_terminal_output_file",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6278,8 +6042,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::extra_terminal_output_file",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6295,8 +6057,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::extra_terminal_output_file",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6312,8 +6072,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 85,
       "terminal_output_keys": [
-        "controls::extra_terminal_output_file",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6329,8 +6087,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::extra_terminal_output_file",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6346,8 +6102,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::extra_terminal_output_file",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6364,8 +6118,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6381,8 +6133,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6399,8 +6149,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6416,8 +6164,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6433,8 +6179,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6450,8 +6194,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6467,8 +6209,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 173,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -6484,8 +6224,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 36,
       "terminal_output_keys": [
-        "controls::trace_history_value_name",
-        "controls::write_header_frequency",
         "star_job::show_log_description_at_start"
       ]
     }

@@ -131,5 +131,8 @@ fn remesh_for_rsp2_initial_setvars_preserves_upstream_skipped_fields() {
     assert!(model.opacity[k] > 0.0);
     assert!(model.m_grav[k] > 0.0);
     assert!(model.grav[k] > 0.0);
-    assert_ne!(model.surf_pt.ln_p.to_bits(), (-999.0_f64).to_bits());
+    // `get_PT_surf` inside `remesh_for_RSP2` returns `P_surf` to the remesh
+    // only (`star/private/hydro_rsp2_support.f90:125-152`); it does not set
+    // the surface boundary state.
+    assert_eq!(model.surf_pt.ln_p.to_bits(), (-999.0_f64).to_bits());
 }

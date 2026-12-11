@@ -65,21 +65,29 @@ fn mesa_root_dir() -> Option<PathBuf> {
 /// (`star/private/star_utils.f90:329-351`).
 #[test]
 fn test_photo_restart_filename_matches_upstream_star_utils() {
-    assert_eq!(photo_restart_filename(0, 3), "0");
-    assert_eq!(photo_restart_filename(1, 3), "x001");
-    assert_eq!(photo_restart_filename(50, 3), "x050");
-    assert_eq!(photo_restart_filename(999, 3), "x999");
-    assert_eq!(photo_restart_filename(1000, 3), "1000");
-    assert_eq!(photo_restart_filename(1050, 3), "x050");
-    assert_eq!(photo_restart_filename(2000, 3), "2000");
+    assert_eq!(photo_restart_filename(0, 3).expect("defined"), "0");
+    assert_eq!(photo_restart_filename(1, 3).expect("defined"), "x001");
+    assert_eq!(photo_restart_filename(50, 3).expect("defined"), "x050");
+    assert_eq!(photo_restart_filename(999, 3).expect("defined"), "x999");
+    assert_eq!(photo_restart_filename(1000, 3).expect("defined"), "1000");
+    assert_eq!(photo_restart_filename(1050, 3).expect("defined"), "x050");
+    assert_eq!(photo_restart_filename(2000, 3).expect("defined"), "2000");
 
-    assert_eq!(photo_restart_filename(42, 5), "x00042");
-    assert_eq!(photo_restart_filename(100_000, 5), "100000");
-    assert_eq!(photo_restart_filename(100_007, 5), "x00007");
+    assert_eq!(photo_restart_filename(42, 5).expect("defined"), "x00042");
+    assert_eq!(
+        photo_restart_filename(100_000, 5).expect("defined"),
+        "100000"
+    );
+    assert_eq!(
+        photo_restart_filename(100_007, 5).expect("defined"),
+        "x00007"
+    );
 
-    assert_eq!(photo_restart_filename(42, 8), "x00000042");
-    assert_eq!(photo_restart_filename(7, 1), "x7");
-    assert_eq!(photo_restart_filename(10, 1), "10");
+    assert_eq!(photo_restart_filename(42, 8).expect("defined"), "x00000042");
+    assert_eq!(photo_restart_filename(7, 1).expect("defined"), "x7");
+    assert_eq!(photo_restart_filename(10, 1).expect("defined"), "10");
+    // `photo_digits = 0`: `mod(n, 1) = 0`, so the plain number.
+    assert_eq!(photo_restart_filename(42, 0).expect("defined"), "42");
 }
 
 /// Exact matching semantics for `termination_code_string_okay`
@@ -641,7 +649,6 @@ fn test_terminal_timing_controls_validation_and_copy_cleaned() {
         ("star_job", "pause_before_terminate"),
         ("star_job", "first_model_for_timing"),
         ("star_job", "warn_run_star_extras"),
-        ("controls", "extra_terminal_output_file"),
         ("controls", "report_solver_progress"),
         ("controls", "warning_limit_for_max_residual"),
     ] {
@@ -659,13 +666,10 @@ fn test_terminal_timing_controls_validation_and_copy_cleaned() {
     assert_eq!(cleaned_bundle.controls.output.photo_digits, 4);
     assert_eq!(cleaned_bundle.job.save_photo_number, 5);
     assert!(cleaned_bundle.controls.x_logical_ctrl[1]);
-    assert!(cleaned_bundle
-        .validation_report
-        .terminal_output_keys
-        .contains(&(
-            String::from("controls"),
-            String::from("extra_terminal_output_file")
-        )));
+    assert_eq!(
+        cleaned_bundle.controls.output.extra_terminal_output_file,
+        "log1"
+    );
 }
 
 /// Malformed value types and out-of-range `photo_digits` fail loudly.
@@ -791,11 +795,13 @@ fn test_zero_ignored_controls_on_affected_mesa_sample_cases() {
                 bundle.validation_report.unsupported_controls
             );
             assert!(
-                bundle.validation_report.terminal_output_keys.contains(&(
-                    String::from("controls"),
-                    String::from("extra_terminal_output_file")
-                )),
-                "binary/{case_name}/{inlist} must record extra_terminal_output_file"
+                !bundle
+                    .controls
+                    .output
+                    .extra_terminal_output_file
+                    .trim()
+                    .is_empty(),
+                "binary/{case_name}/{inlist} must set extra_terminal_output_file"
             );
         }
     }

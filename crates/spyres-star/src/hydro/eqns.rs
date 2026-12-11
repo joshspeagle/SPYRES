@@ -26,10 +26,11 @@ pub use crate::hydro::temperature::{
 use crate::hydro::vars::set_hydro_vars;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
-    StarAdExt, StarAdOrder1, I_HP_00, I_HP_M1, I_HP_P1, I_LND_00, I_LND_M1,
-    I_LND_P1, I_LNR_00, I_LNR_M1, I_LNR_P1, I_LNT_00, I_LNT_M1, I_LNT_P1,
-    I_L_00, I_L_M1, I_L_P1, I_V_00, I_V_M1, I_V_P1, I_W_00, I_W_DIV_WC_00,
-    I_W_DIV_WC_M1, I_W_DIV_WC_P1, I_W_M1, I_W_P1,
+    StarAdExt, StarAdOrder1, I_HP_00, I_HP_M1, I_HP_P1, I_JROT_00, I_JROT_M1,
+    I_JROT_P1, I_LND_00, I_LND_M1, I_LND_P1, I_LNR_00, I_LNR_M1, I_LNR_P1,
+    I_LNT_00, I_LNT_M1, I_LNT_P1, I_L_00, I_L_M1, I_L_P1, I_V_00, I_V_M1,
+    I_V_P1, I_W_00, I_W_DIV_WC_00, I_W_DIV_WC_M1, I_W_DIV_WC_P1, I_W_M1,
+    I_W_P1,
 };
 
 /// Assembled 1D Henyey residual vector and scaled block-tridiagonal Jacobian
@@ -123,13 +124,16 @@ impl HenyeySystem {
 
     fn stencil_slots(
         layout: &VarLayout,
-    ) -> [(Option<usize>, usize, usize, usize); 8] {
+    ) -> [(Option<usize>, usize, usize, usize); 10] {
         [
             (Some(layout.i_lnd), I_LND_M1, I_LND_00, I_LND_P1),
             (Some(layout.i_lnt), I_LNT_M1, I_LNT_00, I_LNT_P1),
             (Some(layout.i_lnr), I_LNR_M1, I_LNR_00, I_LNR_P1),
             (Some(layout.i_lum), I_L_M1, I_L_00, I_L_P1),
-            (layout.i_v.or(layout.i_u), I_V_M1, I_V_00, I_V_P1),
+            // `unpack1(s% i_v, dv_...)` and `unpack1(s% i_u, dv_...)` both
+            // take the `v` lanes (`star/private/star_utils.f90:1652-1653`).
+            (layout.i_v, I_V_M1, I_V_00, I_V_P1),
+            (layout.i_u, I_V_M1, I_V_00, I_V_P1),
             (layout.i_w, I_W_M1, I_W_00, I_W_P1),
             (layout.i_hp, I_HP_M1, I_HP_00, I_HP_P1),
             // `unpack1(s% i_w_div_wc, ...)` (`star/private/star_utils.f90:1657`).
@@ -139,6 +143,8 @@ impl HenyeySystem {
                 I_W_DIV_WC_00,
                 I_W_DIV_WC_P1,
             ),
+            // `unpack1(s% i_j_rot, ...)` (`star/private/star_utils.f90:1658`).
+            (layout.i_j_rot, I_JROT_M1, I_JROT_00, I_JROT_P1),
         ]
     }
 
@@ -1113,7 +1119,7 @@ pub fn assemble_henyey_system(
     }
     model.aux.step_hist.tot_e_equ_err = tot_e_equ_err;
     if model.controls.rsp2_flag {
-        crate::rsp::rsp2_ad::eval_and_save_rsp2_eqns(model, sys);
+        crate::rsp::rsp2_ad::eval_and_save_rsp2_eqns(model, sys)?;
     }
     // `PT_eqns_surf` runs after the cell loop, only when every cell equation
     // succeeded and the surface cell is in the evaluated range

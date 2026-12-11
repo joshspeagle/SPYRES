@@ -34,8 +34,10 @@ pub enum ExtrasDirective {
 /// construction or clean pre-evolution termination as in `rsp_check_2nd_crossing`).
 #[derive(Debug, Clone)]
 pub enum RspBuildOutcome {
-    /// Constructed static `RSP` [`StarModel`].
-    Model(Box<StarModel>),
+    /// The hook returned `ierr = 0` with the star built in place (for
+    /// example by [`crate::rsp::build::do1_rsp_build`]);
+    /// `build_rsp_model` goes on to finish it (`star/private/rsp.f90:110-136`).
+    Built,
     /// Terminated cleanly during model construction with termination code (`ierr = -1`).
     Terminate(String),
 }
@@ -169,6 +171,23 @@ pub trait StarExtras {
     ) -> Result<(), StarError> {
         Ok(())
     }
+    /// `s% other_pressure(id, ierr)`, called under `use_other_pressure`
+    /// before the structure solve (`star/private/evolve.f90:657-660`). It
+    /// sets `model.aux.extra_pressure`, in $\mathrm{erg\,cm^{-3}}$ with
+    /// partials. The default is upstream's `default_other_pressure`
+    /// (`star/private/init.f90:612`), which zeroes it
+    /// (`star/other/other_pressure.f90:30-45`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] for a nonzero `ierr`, which fails the step
+    /// (`evolve.f90:659`).
+    fn other_pressure(&mut self, m: &mut StarModel) -> Result<(), StarError> {
+        let mut extra = std::mem::take(&mut m.aux.extra_pressure);
+        let out =
+            crate::state::star_other_b::default_other_pressure(m, &mut extra);
+        m.aux.extra_pressure = extra;
+        out
+    }
     /// Custom extra specific energy generation $\epsilon_{\mathrm{extra}}(k)$ ($\mathrm{erg\,g^{-1}\,s^{-1}}$).
     fn other_energy(&self, _m: &StarModel) -> Option<Vec<f64>> {
         None
@@ -183,12 +202,15 @@ pub trait StarExtras {
     ) -> Result<Option<StarModel>, StarError> {
         Ok(None)
     }
-    /// Optional custom `RSP` model builder (`use_other_rsp_build_model`).
+    /// Optional custom `RSP` model builder (`use_other_rsp_build_model`,
+    /// `star/private/rsp.f90:110-115`), called on the star `build_rsp_model`
+    /// has set up.
     ///
     /// # Errors
     /// Returns [`StarError`] if custom `RSP` envelope construction fails.
     fn other_rsp_build_model(
         &mut self,
+        _model: &mut StarModel,
         _bundle: &InlistBundle,
     ) -> Result<Option<RspBuildOutcome>, StarError> {
         Ok(None)
@@ -316,6 +338,15 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional per-cell opacity factor hook installed onto
+    /// `model.aux.other_opacity_factor` (`other_opacity_factor`, called from
+    /// `star/private/micro.f90:152-156` under `use_other_opacity_factor`).
+    fn other_opacity_factor_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
     /// Optional custom screening handle installed onto
     /// `model.aux.other_screening` (`other_screening`, used when
     /// `use_other_screening` is set, `star/private/net.f90:79-82`).
@@ -331,6 +362,72 @@ pub trait StarExtras {
     fn other_kap_get_handle(
         &self,
     ) -> Option<crate::micro::other_hooks::OtherKapGetHandle> {
+        None
+    }
+
+    /// Optional `other_mlt_results` hook installed onto
+    /// `model.aux.other_mlt_results` (`star/private/turb_support.f90:176-181`).
+    fn other_mlt_results_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherMltResultsHandle> {
+        None
+    }
+
+    /// Optional `other_accreting_state` hook installed onto
+    /// `model.aux.other_accreting_state` (`star/private/eps_mdot.f90:571-574`).
+    fn other_accreting_state_handle(
+        &self,
+    ) -> Option<crate::mesh::eps_mdot::OtherAccretingStateHandle> {
+        None
+    }
+
+    /// Optional `other_close_gaps` hook installed onto
+    /// `model.aux.other_close_gaps` (`star/private/mix_info.f90:1082-1105`).
+    fn other_close_gaps_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherCloseGapsHandle> {
+        None
+    }
+
+    /// Optional `other_D_mix` hook installed onto `model.aux.other_d_mix`
+    /// (`star/private/mix_info.f90:276-279`).
+    fn other_d_mix_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional `other_after_set_mixing_info` hook installed onto
+    /// `model.aux.other_after_set_mixing_info`
+    /// (`star/private/mix_info.f90:233-234`).
+    fn other_after_set_mixing_info_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional `other_brunt` hook installed onto `model.aux.other_brunt`
+    /// (`star/private/brunt.f90:59-60`).
+    fn other_brunt_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional `other_brunt_smoothing` hook installed onto
+    /// `model.aux.other_brunt_smoothing` (`star/private/brunt.f90:85-86`).
+    fn other_brunt_smoothing_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional custom neutrino-loss handle installed onto `model.aux.other_neu`
+    /// (`other_neu`, used when `use_other_neu` is set,
+    /// `star/private/neu.f90:78-83`).
+    fn other_neu_handle(
+        &self,
+    ) -> Option<crate::micro::other_hooks::OtherNeuHandle> {
         None
     }
 
@@ -430,11 +527,38 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     if let Some(handle) = extras.other_alpha_mlt_handle() {
         model.aux.other_alpha_mlt = Some(handle);
     }
+    if let Some(handle) = extras.other_opacity_factor_handle() {
+        model.aux.other_opacity_factor = Some(handle);
+    }
     if let Some(handle) = extras.other_screening_handle() {
         model.aux.other_screening = Some(handle);
     }
     if let Some(handle) = extras.other_kap_get_handle() {
         model.aux.other_kap_get = Some(handle);
+    }
+    if let Some(handle) = extras.other_mlt_results_handle() {
+        model.aux.other_mlt_results = Some(handle);
+    }
+    if let Some(handle) = extras.other_accreting_state_handle() {
+        model.aux.other_accreting_state = Some(handle);
+    }
+    if let Some(handle) = extras.other_close_gaps_handle() {
+        model.aux.other_close_gaps = Some(handle);
+    }
+    if let Some(handle) = extras.other_d_mix_handle() {
+        model.aux.other_d_mix = Some(handle);
+    }
+    if let Some(handle) = extras.other_after_set_mixing_info_handle() {
+        model.aux.other_after_set_mixing_info = Some(handle);
+    }
+    if let Some(handle) = extras.other_brunt_handle() {
+        model.aux.other_brunt = Some(handle);
+    }
+    if let Some(handle) = extras.other_brunt_smoothing_handle() {
+        model.aux.other_brunt_smoothing = Some(handle);
+    }
+    if let Some(handle) = extras.other_neu_handle() {
+        model.aux.other_neu = Some(handle);
     }
     if let Some(handle) = extras.set_op_mono_factors_handle() {
         model.aux.set_op_mono_factors = Some(handle);
@@ -521,9 +645,7 @@ pub fn warn_run_star_extras(
         print!("{out}");
         return Err(StarError::Terminated {
             model_number,
-            reason: String::from(
-                "MESA exited due to run_star_extras warning.",
-            ),
+            reason: String::from("MESA exited due to run_star_extras warning."),
         });
     }
     Ok(())

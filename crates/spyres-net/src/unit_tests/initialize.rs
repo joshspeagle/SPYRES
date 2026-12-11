@@ -429,7 +429,11 @@ fn test_is_weak_reaction_classifies_rni56ec_to_fe54_and_skips_lowt_cutoff() {
         .expect("reaction index")
         - 1;
     let rxn = &g.reactions[idx];
-    assert_eq!(rxn.weak_isos, [0, 0]);
+    // `set_reaction_info` stores (iso_in, iso_out) = (0, fe54): the input
+    // side is written `ni56 + 2 e-` with no single input isotope
+    // (`rates/private/rates_initialize.f90:321-322`; reaction 200 of
+    // `mesa_26_4_1_rates_state_oracle.tsv`).
+    assert_eq!(rxn.weak_isos, [0, IFE54 as u16]);
     assert!(rxn.std_qneu > 0.0);
     assert_eq!(g.reaction_kind[idx], ReactionKind::Weak);
     let wk_idx = g.weak_reaction_index[idx];

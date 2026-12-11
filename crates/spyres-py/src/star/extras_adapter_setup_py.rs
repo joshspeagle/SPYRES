@@ -127,6 +127,7 @@ pub struct PyStarExtrasAdapter {
     pub(super) has_after_evolve: bool,
     pub(super) has_other_cgrav: bool,
     pub(super) has_other_alpha_mlt: bool,
+    pub(super) has_other_opacity_factor: bool,
     pub(super) has_other_before_struct_burn_mix: bool,
     pub(super) has_other_screening: bool,
     pub(super) has_other_kap_get: bool,
@@ -135,6 +136,12 @@ pub struct PyStarExtrasAdapter {
     pub(super) has_other_wind: bool,
     pub(super) has_other_adjust_mdot: bool,
     pub(super) has_other_torque: bool,
+    /// The extras object sets `other_torque_calls_star_surface_omega_crit =
+    /// True`: its upstream `other_torque` opens with a call to
+    /// `star_surface_omega_crit` (`star/public/star_lib.f90:2338-2350`),
+    /// which refreshes the stored surface rotation averages on the model
+    /// before the hook reads them.
+    pub(super) other_torque_calls_star_surface_omega_crit: bool,
     pub(super) has_other_energy: bool,
     pub(super) has_other_overshooting_scheme: bool,
     pub(super) has_other_adjust_mlt_gradt_fraction: bool,
@@ -170,6 +177,7 @@ impl PyStarExtrasAdapter {
             has_after_evolve: b.hasattr("extras_after_evolve")?,
             has_other_cgrav: b.hasattr("other_cgrav")?,
             has_other_alpha_mlt: b.hasattr("other_alpha_mlt")?,
+            has_other_opacity_factor: b.hasattr("other_opacity_factor")?,
             has_other_before_struct_burn_mix: b
                 .hasattr("other_before_struct_burn_mix")?,
             has_other_screening: b.hasattr("other_screening")?,
@@ -179,6 +187,10 @@ impl PyStarExtrasAdapter {
             has_other_wind: b.hasattr("other_wind")?,
             has_other_adjust_mdot: b.hasattr("other_adjust_mdot")?,
             has_other_torque: b.hasattr("other_torque")?,
+            other_torque_calls_star_surface_omega_crit: b
+                .hasattr("other_torque_calls_star_surface_omega_crit")?
+                && b.getattr("other_torque_calls_star_surface_omega_crit")?
+                    .is_truthy()?,
             has_other_energy: b.hasattr("other_energy")?,
             has_other_overshooting_scheme: b
                 .hasattr("other_overshooting_scheme")?,

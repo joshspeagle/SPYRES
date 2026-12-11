@@ -75,14 +75,9 @@ pub fn format_star_history_file_header_with_extras(
         "version_number",
         format_mesa_header_str(MESA_REF_VERSION_NUMBER),
     ));
-    hdr_items.push(("compiler", format_mesa_header_str("rustc")));
-    hdr_items.push(("build", format_mesa_header_str("spyres")));
-    hdr_items.push(("MESA_SDK_version", format_mesa_header_str("spyres-0.1")));
-    hdr_items.push((
-        "math_backend",
-        format_mesa_header_str(spyres_math::numerics_mode().as_str()),
-    ));
-    hdr_items.push(("date", format_mesa_header_str("20260401")));
+    for (name, value) in crate::io::report::header_provenance() {
+        hdr_items.push((name, format_mesa_header_str(value)));
+    }
     // `write_val` writes header values with `dbl_fmt` and no bad-value
     // substitution (`star/private/history.f90:1223-1236`).
     let raw = |x: f64| {

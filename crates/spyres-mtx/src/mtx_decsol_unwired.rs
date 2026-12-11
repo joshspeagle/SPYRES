@@ -15,7 +15,6 @@
 
 use crate::band_lapack::dgbtrf::{dgbtrf_blocked, dgbtrf_uses_blocked_code};
 use crate::band_lapack::dtbsv::dtbsv;
-use crate::bcyclic::{bcyclic_factor, bcyclic_solve, BcyclicFactorization};
 use crate::lapack::blas::{dger, dscal, dswap_in, idamax};
 use crate::lapack::ix;
 use crate::lapack::lu::{dgetrf, dgetrs};
@@ -278,7 +277,7 @@ pub fn lapack_decsol(
                         "lapack_decsol illegal dgetrf argument"
                     }
                     crate::lapack::LapackError::UnportedPath { .. } => {
-                        "lapack_decsol blocked dgetrf unported for n > 64"
+                        "lapack_decsol dgetrf reported an unported LAPACK path"
                     }
                 })
             })?;
@@ -621,43 +620,9 @@ pub fn lapack_decsolc(
 }
 
 /// Block-tridiagonal `bcyclic` solver callback adapter
-/// (`bcyclic_dble_decsolblk`, `mtx/public/mtx_bcyclic_dble_decsol.dek:2-36`).
-///
-/// Delegates to [`crate::bcyclic::bcyclic_factor`] (`iop == 0`),
-/// [`crate::bcyclic::bcyclic_solve`] (`iop == 1`), and drops `state` (`iop == 2`),
-/// using `(nz, nvar, nvar)` row-major blocks. Returns `Ok(-1)` for invalid `iop`.
-///
-/// # Errors
-///
-/// Returns [`MtxError::InvalidParameter`] if `iop == 1` is called before
-/// factorization (`state.is_none()`), or propagates `bcyclic` errors.
-pub fn bcyclic_dble_decsolblk(
-    iop: i32,
-    state: &mut Option<BcyclicFactorization>,
-    nvar: usize,
-    nz: usize,
-    lblk: &[f64],
-    dblk: &[f64],
-    ublk: &[f64],
-    brhs: &mut [f64],
-) -> Result<i32, MtxError> {
-    if iop == 0 {
-        let fact = bcyclic_factor(nvar, nz, lblk, dblk, ublk, false)?;
-        *state = Some(fact);
-        Ok(0)
-    } else if iop == 1 {
-        let fact = state.as_ref().ok_or(MtxError::InvalidParameter(
-            "bcyclic_dble_decsolblk solve called before factor",
-        ))?;
-        bcyclic_solve(fact, brhs, false)?;
-        Ok(0)
-    } else if iop == 2 {
-        *state = None;
-        Ok(0)
-    } else {
-        Ok(-1)
-    }
-}
+/// (`bcyclic_dble_decsolblk`, `mtx/public/mtx_bcyclic_dble_decsol.dek:2-36`),
+/// transcribed in [`crate::bcyclic_mesa`].
+pub use crate::bcyclic_mesa::bcyclic_dble_decsolblk;
 
 /// Returns `(lrd, lid) = (0, 0)` workspace sizes for [`bcyclic_dble_decsolblk`],
 /// matching `bcyclic_dble_work_sizes` (`mtx/public/mtx_bcyclic_dble_decsol.dek:39-44`).
@@ -1053,34 +1018,47 @@ mod tests {
         assert_eq!(tridiag_work_sizes(10), (36, 0));
         assert_eq!(tridiag_zwork_sizes(10), (46, 36, 0));
 
-        let lblk = [0.0, 1.0];
-        let dblk = [4.0, 5.0];
-        let ublk = [2.0, 0.0];
+        // Column-major blocks (nvar = 1, nz = 2): 4 x1 + 2 x2 = 8,
+        // 1 x1 + 5 x2 = 11.
+        let mut lblk = [0.0, 1.0];
+        let mut dblk = [4.0, 5.0];
+        let mut ublk = [2.0, 0.0];
         let mut rhs = [8.0, 11.0];
-        let mut state = None;
-        assert_eq!(
-            bcyclic_dble_decsolblk(
-                0, &mut state, 1, 2, &lblk, &dblk, &ublk, &mut rhs
-            )
-            .expect("bcyclic factor"),
-            0
-        );
-        assert_eq!(
-            bcyclic_dble_decsolblk(
-                1, &mut state, 1, 2, &lblk, &dblk, &ublk, &mut rhs
-            )
-            .expect("bcyclic solve"),
-            0
-        );
+        let mut ipiv = [0_i32; 2];
+        let mut storage = crate::bcyclic_mesa::OddStorage::new();
+        for iop in [0, 1, 2] {
+            assert_eq!(
+                bcyclic_dble_decsolblk(
+                    iop,
+                    &mut storage,
+                    1,
+                    2,
+                    &mut lblk,
+                    &mut dblk,
+                    &mut ublk,
+                    &mut rhs,
+                    &mut ipiv,
+                )
+                .expect("bcyclic"),
+                0
+            );
+        }
         assert!((rhs[0] - 1.0).abs() < 1e-13 && (rhs[1] - 2.0).abs() < 1e-13);
         assert_eq!(
             bcyclic_dble_decsolblk(
-                2, &mut state, 1, 2, &lblk, &dblk, &ublk, &mut rhs
+                3,
+                &mut storage,
+                1,
+                2,
+                &mut lblk,
+                &mut dblk,
+                &mut ublk,
+                &mut rhs,
+                &mut ipiv,
             )
-            .expect("bcyclic dealloc"),
-            0
+            .expect("bad iop"),
+            -1
         );
-        assert!(state.is_none());
 
         // 3-point jacobian copy: nvar=1, nz=2 -> banded diag idiag=2, ld_a=3
         let em1 = [0.0, 3.0];

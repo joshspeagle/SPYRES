@@ -81,12 +81,13 @@ pub use approx21_eps::{
 pub use approx21_eval::eval_net_approx21_procs;
 pub use approx21_qs::{std_reaction_qs_tables, try_global_approx21_qs};
 pub use burn::{
-    burn_1_zone, Burn1ZoneInput, Burn1ZoneOutput,
+    burn_1_zone, burn_1_zone_with_screening, Burn1ZoneInput, Burn1ZoneOutput,
     Burn1ZoneOutput as OneZoneBurnResult,
 };
 pub use burn_const_density::{
     burn_1_zone_const_density, burn_1_zone_const_density_with_qs,
-    BurnConstDensityInput, BurnConstDensityOutput,
+    burn_1_zone_const_density_with_screening, BurnConstDensityInput,
+    BurnConstDensityOutput,
     BurnConstDensityOutput as OneZoneBurnConstDensityResult,
 };
 pub use burn_const_p::{

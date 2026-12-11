@@ -27,6 +27,8 @@ use spyres_const::{
     BOLTZ_SIGMA, CLIGHT, CRAD, PI, PI4, SQRT_2_DIV_3, TWO_THIRDS,
 };
 
+use crate::state::star_ad::{StarAdExt, StarAdOrder1};
+
 /// Geometric constant $x_{\alpha_p} = \frac{2}{3}$ for isotropic turbulent
 /// pressure (`star/private/hydro_rsp2.f90`).
 pub const X_ALFAP: f64 = TWO_THIRDS;
@@ -131,31 +133,37 @@ pub struct Rsp2FaceResult {
     pub l_t: f64,
 }
 
-/// Quintic $C^2$ smootherstep enthalpy flux limiter (`flux_limiter_function`
-/// in `star/private/hydro_rsp2.f90:610-642`), returning `(FL, dFL_dX)`.
+/// `flux_limiter_function` (`star/private/hydro_rsp2.f90:602-634`): quintic
+/// $C^2$ smootherstep enthalpy flux limiter on an auto-diff argument, with
+/// upstream's region tests on `X%val` and its auto-diff arithmetic.
 #[must_use]
-#[inline]
-pub fn rsp2_flux_limiter(x: f64) -> (f64, f64) {
+pub fn flux_limiter_function(x: StarAdOrder1) -> StarAdOrder1 {
     const X0: f64 = 0.95;
     const X1: f64 = 1.0;
-    if x < X0 {
-        (x, 1.0)
-    } else if x >= X1 {
-        (1.0, 0.0)
+    if x.val < X0 {
+        x
+    } else if x.val >= X1 {
+        StarAdOrder1::constant(1.0)
     } else {
         let s = (x - X0) / (X1 - X0);
-        let ds_dx = 1.0 / (X1 - X0);
-        let p = s * s * s * (10.0 + s * (-15.0 + 6.0 * s));
-        let dp_ds = 30.0 * s * s * (1.0 - s) * (1.0 - s);
-        let fl = x + (1.0 - x) * p;
-        let dfl_dx = 1.0 - p + (1.0 - x) * dp_ds * ds_dx;
-        (fl, dfl_dx)
+        let p = s.pow3() * (10.0 + s * (-15.0 + 6.0 * s));
+        x + (1.0 - x) * p
     }
 }
 
-/// Face eddy-viscous acceleration
+/// [`flux_limiter_function`] of a scalar `x`, returning `(FL, dFL/dX)` from
+/// the auto-diff evaluation.
+#[must_use]
+pub fn rsp2_flux_limiter(x: f64) -> (f64, f64) {
+    let fl = flux_limiter_function(StarAdOrder1::variable(x, 0));
+    (fl.val, fl.d1[0])
+}
+
+/// Scalar face eddy-viscous acceleration
 /// $U_{q,\mathrm{face},k} = 4\pi (\mathrm{X}_{k-1} - \mathrm{X}_k) / (r_k \overline{\Delta m}_k)$
-/// (`compute_Uq_face` in `star/private/hydro_rsp2.f90:785-817`, $\mathrm{cm\,s^{-2}}$).
+/// ($\mathrm{cm\,s^{-2}}$). The port of `compute_Uq_face`
+/// (`star/private/hydro_rsp2.f90:777-809`), with upstream's auto-diff
+/// arithmetic, is the one in `rsp2_ad::set_rsp2_vars`.
 #[must_use]
 #[inline]
 pub fn compute_rsp2_uq_face(

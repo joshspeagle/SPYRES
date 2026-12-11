@@ -508,9 +508,6 @@ pub fn weighted_smoothing(
     ddold: &mut [f64],
 ) {
     let n = dd.len();
-    if ns == 0 || n < 3 {
-        return;
-    }
     ddold[..n].copy_from_slice(dd);
 
     let nweight = ns;
@@ -523,7 +520,7 @@ pub fn weighted_smoothing(
         }
     }
 
-    for i in 1..(n - 1) {
+    for i in 1..n.saturating_sub(1) {
         let mut sweight = 0.0_f64;
         dd[i] = 0.0;
         let v0 = ddold[i];
@@ -563,9 +560,6 @@ pub fn threshold_smoothing(
     ddold: &mut [f64],
 ) {
     let n = dd.len();
-    if ns == 0 || n < 2 {
-        return;
-    }
     let mut in_region = false;
     let mut i_a = 0_usize;
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Inline unit tests for `crate::hdf5_min`.
+//! Inline unit tests for `crate::h5`.
 
 use super::*;
 use std::path::PathBuf;
@@ -279,34 +279,12 @@ fn test_rejects_missing_dataset_and_non_hdf5_input() {
     };
     let f = H5File::open(&h5).expect("open");
     let e = f.read_f64_dataset("nope").expect_err("missing dataset");
-    assert!(e.to_string().contains("no dataset named 'nope'"), "{e}");
+    assert!(e.to_string().contains("HDF5 object not found"), "{e}");
     let e = H5File::open(&fixture_dir().join("S13_r_be7_wk_li7.digest.txt"))
         .err()
         .expect("text file is not HDF5");
-    assert!(e.to_string().contains("no HDF5 signature"), "{e}");
-}
-
-#[test]
-fn test_rejects_unsupported_superblock_version_and_layouts() {
-    let Some(h5) = case_table_path("GMP_r_n14_wk_c14.h5") else {
-        return;
-    };
-    let mut bytes = std::fs::read(h5).expect("read");
-    bytes[8] = 2;
-    let dir = std::env::temp_dir()
-        .join(format!("spyres_hdf5_min_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("tmp dir");
-    let p = dir.join("v2.h5");
-    std::fs::write(&p, &bytes).expect("write");
-    let e = H5File::open(&p).err().expect("superblock v2 rejected");
-    assert!(e.to_string().contains("superblock version 2"), "{e}");
-    let _ = std::fs::remove_file(&p);
-    let _ = std::fs::remove_dir(&dir);
-    assert!(parse_contiguous_layout(&[3, 2])
-        .unwrap_err()
-        .contains("chunked"));
-    assert!(parse_contiguous_layout(&[3, 0])
-        .unwrap_err()
-        .contains("compact"));
-    assert!(parse_dataspace(&[2, 1]).unwrap_err().contains("version 2"));
+    assert!(
+        e.to_string().contains("no HDF5 superblock signature"),
+        "{e}"
+    );
 }

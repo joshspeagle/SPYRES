@@ -110,7 +110,10 @@ fn test_eps_grav_factor_zero_still_runs_d_eps_grav_dx_and_bad_checks() {
 
     eval_eps_grav(&mut model).expect("eval_eps_grav factor=0");
     assert!(model.eps_grav_ad.iter().all(|a| a.val == 0.0));
-    assert!(model.eps_grav_ad.iter().all(|a| a.d1 == [0.0; 24]));
+    assert!(model
+        .eps_grav_ad
+        .iter()
+        .all(|a| a.d1 == [0.0; crate::state::star_ad::NUM_STAR_AD_VARS]));
     assert!(model.aux.d_eps_grav_dx[base].abs() > 0.0);
 
     model.cp[k] = f64::NAN;

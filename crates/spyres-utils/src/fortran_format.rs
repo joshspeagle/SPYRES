@@ -27,6 +27,14 @@
 //! descriptor are processed, the value is written with that descriptor, and
 //! processing continues to the next data edit descriptor or the end of the
 //! format (Fortran 2018 13.4).
+//!
+//! Whole `WRITE` statements with several items, format reversion and
+//! list-directed output are in [`crate::fortran_write`]. Hollerith `nH`
+//! edit descriptors are read as character strings. By default a value that
+//! prints as zero has no minus sign (`-fno-sign-zero`, as MESA compiles its
+//! own modules); [`FortranFormat::with_sign_zero`] gives gfortran's default,
+//! which ADIPLS is built with (`adipls/make/makefile_adipls`, `-std=legacy
+//! -w` only).
 
 // `w`, `d`, `e`, `m`, `k` are the Fortran names of the descriptor fields.
 #![allow(clippy::many_single_char_names)]
@@ -45,7 +53,7 @@ pub enum FortranValue<'a> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RealKind {
+pub(crate) enum RealKind {
     E,
     Es,
     En,
@@ -55,7 +63,7 @@ enum RealKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Op {
+pub(crate) enum Op {
     Real {
         kind: RealKind,
         w: usize,
@@ -87,12 +95,21 @@ enum Op {
 /// A parsed Fortran format specification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FortranFormat {
-    ops: Vec<Op>,
+    pub(crate) ops: Vec<Op>,
+    /// Index in `ops` where format reversion restarts: the start of the
+    /// last top-level parenthesized group with its repeat count, or 0
+    /// (Fortran 2018 13.4 item 8).
+    pub(crate) revert: usize,
+    /// Whether a negative value that prints as zero keeps its minus sign
+    /// (gfortran's default; MESA's own modules use `-fno-sign-zero`).
+    pub(crate) sign_zero: bool,
 }
 
 struct Parser<'a> {
     s: &'a [u8],
     i: usize,
+    depth: usize,
+    revert: usize,
 }
 
 impl Parser<'_> {
@@ -205,7 +222,12 @@ impl Parser<'_> {
         }
         let rep = count.unwrap_or(1);
         if self.eat(b'(') {
+            self.depth += 1;
             let inner = self.list()?;
+            self.depth -= 1;
+            if self.depth == 0 {
+                self.revert = ops.len();
+            }
             for _ in 0..rep {
                 ops.extend(inner.iter().cloned());
             }
@@ -337,6 +359,70 @@ impl Parser<'_> {
     }
 }
 
+/// The format with blanks removed and letters lowered outside character
+/// strings, and each Hollerith `nH` descriptor rewritten as the quoted
+/// string of the `n` characters that follow it.
+fn normalize(fmt: &str) -> Result<Vec<u8>, String> {
+    let src: Vec<char> = fmt.trim().chars().collect();
+    let mut buf = Vec::with_capacity(src.len());
+    let mut i = 0;
+    while i < src.len() {
+        let c = src[i];
+        if c == '\'' || c == '"' {
+            // A character string, copied with its quotes.
+            let mut j = i + 1;
+            loop {
+                match src.get(j) {
+                    None => break,
+                    Some(&d) if d == c => {
+                        if src.get(j + 1) == Some(&c) {
+                            j += 2;
+                        } else {
+                            break;
+                        }
+                    }
+                    Some(_) => j += 1,
+                }
+            }
+            let end = (j + 1).min(src.len());
+            buf.extend(src[i..end].iter().collect::<String>().bytes());
+            i = end;
+            continue;
+        }
+        if c.is_ascii_digit()
+            && matches!(buf.last(), None | Some(b'(' | b',' | b'/' | b':'))
+        {
+            // A count; Hollerith when an `h` follows the digits.
+            let mut j = i;
+            let mut n = 0_usize;
+            while let Some(d) = src.get(j).and_then(|c| c.to_digit(10)) {
+                n = n * 10 + d as usize;
+                j += 1;
+            }
+            if matches!(src.get(j), Some('h' | 'H')) {
+                let text: String = src.iter().skip(j + 1).take(n).collect();
+                if text.chars().count() < n {
+                    return Err(format!(
+                        "Fortran format: Hollerith {n}H runs past the end of \
+                         '{fmt}'"
+                    ));
+                }
+                buf.push(b'\'');
+                buf.extend(text.replace('\'', "''").bytes());
+                buf.push(b'\'');
+                i = j + 1 + n;
+                continue;
+            }
+        }
+        if !c.is_whitespace() {
+            let mut tmp = [0_u8; 4];
+            buf.extend(c.to_ascii_lowercase().encode_utf8(&mut tmp).bytes());
+        }
+        i += 1;
+    }
+    Ok(buf)
+}
+
 impl FortranFormat {
     /// Parses a format specification such as `(1pes32.16e3, 1x)`.
     ///
@@ -345,28 +431,37 @@ impl FortranFormat {
     /// descriptor, or an edit descriptor outside the supported set (see the
     /// module documentation).
     pub fn parse(fmt: &str) -> Result<Self, String> {
-        // Blanks are insignificant outside character strings.
-        let mut buf = Vec::with_capacity(fmt.len());
-        let mut quote = None;
-        for c in fmt.trim().bytes() {
-            match quote {
-                Some(q) => {
-                    buf.push(c);
-                    if c == q {
-                        quote = None;
-                    }
-                }
-                None => {
-                    if c == b'\'' || c == b'"' {
-                        quote = Some(c);
-                        buf.push(c);
-                    } else if !c.is_ascii_whitespace() {
-                        buf.push(c.to_ascii_lowercase());
-                    }
-                }
-            }
-        }
-        let mut p = Parser { s: &buf, i: 0 };
+        Self::parse_with(fmt, true)
+    }
+
+    /// Parses the format of a whole `WRITE` statement, which may have no
+    /// data edit descriptor when the statement has no items (for example
+    /// `(//' x'/)`).
+    ///
+    /// # Errors
+    /// As [`FortranFormat::parse`], except for the missing data edit
+    /// descriptor.
+    pub fn parse_statement(fmt: &str) -> Result<Self, String> {
+        Self::parse_with(fmt, false)
+    }
+
+    /// The same format with gfortran's default treatment of negative
+    /// zero (`sign_zero = true`): `-0.0`, and a negative value that rounds
+    /// to zero, keep their minus sign.
+    #[must_use]
+    pub const fn with_sign_zero(mut self, sign_zero: bool) -> Self {
+        self.sign_zero = sign_zero;
+        self
+    }
+
+    fn parse_with(fmt: &str, require_data: bool) -> Result<Self, String> {
+        let buf = normalize(fmt)?;
+        let mut p = Parser {
+            s: &buf,
+            i: 0,
+            depth: 0,
+            revert: 0,
+        };
         if !p.eat(b'(') {
             return Err(p.err("expected '('"));
         }
@@ -374,20 +469,26 @@ impl FortranFormat {
         if p.i != buf.len() {
             return Err(p.err("text after the closing ')'"));
         }
-        if !ops.iter().any(|op| {
-            matches!(
-                op,
-                Op::Real { .. }
-                    | Op::Int { .. }
-                    | Op::Char(_)
-                    | Op::Logical(_)
-                    | Op::Bits { .. }
-                    | Op::DerivedType
-            )
-        }) {
+        if require_data
+            && !ops.iter().any(|op| {
+                matches!(
+                    op,
+                    Op::Real { .. }
+                        | Op::Int { .. }
+                        | Op::Char(_)
+                        | Op::Logical(_)
+                        | Op::Bits { .. }
+                        | Op::DerivedType
+                )
+            })
+        {
             return Err(p.err("no data edit descriptor"));
         }
-        Ok(Self { ops })
+        Ok(Self {
+            ops,
+            revert: p.revert,
+            sign_zero: false,
+        })
     }
 
     /// Appends the output of `write(unit, fmt, advance='no') value` to
@@ -457,7 +558,14 @@ impl FortranFormat {
                         break;
                     };
                     let mut field = String::new();
-                    write_data(&mut field, data, v, scale, plus)?;
+                    write_data(
+                        &mut field,
+                        data,
+                        v,
+                        scale,
+                        plus,
+                        self.sign_zero,
+                    )?;
                     rec.put(&field);
                 }
             }
@@ -472,7 +580,7 @@ impl FortranFormat {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FortranRecord {
     buf: Vec<char>,
-    pos: usize,
+    pub(crate) pos: usize,
 }
 
 impl FortranRecord {
@@ -490,7 +598,7 @@ impl FortranRecord {
         self.buf.iter().collect()
     }
 
-    fn put(&mut self, s: &str) {
+    pub(crate) fn put(&mut self, s: &str) {
         for c in s.chars() {
             if self.pos < self.buf.len() {
                 self.buf[self.pos] = c;
@@ -521,16 +629,19 @@ fn type_error(op: &Op, v: FortranValue<'_>) -> String {
     format!("Fortran format: cannot write {v:?} with {op:?}")
 }
 
-fn write_data(
+pub(crate) fn write_data(
     out: &mut String,
     op: &Op,
     v: FortranValue<'_>,
     scale: i64,
     plus: bool,
+    sign_zero: bool,
 ) -> Result<(), String> {
     match (op, v) {
         (Op::Real { kind, w, d, e }, FortranValue::Real(x)) => {
-            out.push_str(&real_field(*kind, *w, *d, *e, scale, plus, x)?);
+            out.push_str(&real_field(
+                *kind, *w, *d, *e, scale, plus, sign_zero, x,
+            )?);
         }
         (
             Op::Real {
@@ -710,7 +821,7 @@ fn sign_str(neg: bool, plus: bool) -> &'static str {
     }
 }
 
-fn infnan_field(w: usize, x: f64, plus: bool) -> String {
+pub(crate) fn infnan_field(w: usize, x: f64, plus: bool) -> String {
     if x.is_nan() {
         return if w == 0 {
             String::from("NaN")
@@ -768,11 +879,23 @@ fn fixed_parts(ax: f64, scale: i64, d: usize) -> (String, String) {
     }
 }
 
-fn f_field(w: usize, d: usize, scale: i64, plus: bool, x: f64) -> String {
+fn f_field(
+    w: usize,
+    d: usize,
+    scale: i64,
+    plus: bool,
+    sign_zero: bool,
+    x: f64,
+) -> String {
     let (int, frac) = fixed_parts(x.abs(), scale, d);
-    // `-fno-sign-zero`: a value that prints as zero has no sign.
+    // `-fno-sign-zero`: a value that prints as zero has no sign; without
+    // it, every value with the sign bit set keeps its minus sign.
     let zero = int.is_empty() && frac.bytes().all(|c| c == b'0');
-    let neg = x < 0.0 && !zero;
+    let neg = if sign_zero {
+        x.is_sign_negative()
+    } else {
+        x < 0.0 && !zero
+    };
     let sign = sign_str(neg, plus);
     let body = format!("{int}.{frac}");
     if w == 0 {
@@ -811,17 +934,22 @@ fn exp_field(letter: char, x_exp: i64, e: Option<usize>) -> Option<String> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn e_field(
+pub(crate) fn e_field(
     kind: RealKind,
     w: usize,
     d: usize,
     e: Option<usize>,
     scale: i64,
     plus: bool,
+    sign_zero: bool,
     x: f64,
 ) -> Result<String, String> {
     let ax = x.abs();
-    let neg = x < 0.0 && x != 0.0;
+    let neg = if sign_zero {
+        x.is_sign_negative()
+    } else {
+        x < 0.0 && x != 0.0
+    };
     let d_i = i64::try_from(d).unwrap_or(i64::MAX);
     let letter = if kind == RealKind::D { 'D' } else { 'E' };
     let (digits, exp) = if ax == 0.0 { (vec![0], 0) } else { decimal(ax) };
@@ -937,20 +1065,21 @@ fn finish_e(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn real_field(
+pub(crate) fn real_field(
     kind: RealKind,
     w: usize,
     d: usize,
     e: Option<usize>,
     scale: i64,
     plus: bool,
+    sign_zero: bool,
     x: f64,
 ) -> Result<String, String> {
     if !x.is_finite() {
         return Ok(infnan_field(w, x, plus));
     }
     match kind {
-        RealKind::F => Ok(f_field(w, d, scale, plus, x)),
+        RealKind::F => Ok(f_field(w, d, scale, plus, sign_zero, x)),
         RealKind::G => {
             let n = e.map_or(4, |e| e + 2);
             let ax = x.abs();
@@ -967,13 +1096,13 @@ fn real_field(
             };
             match f_decimals {
                 Some(dd) if w > n => {
-                    let f = f_field(w - n, dd, 0, plus, x);
+                    let f = f_field(w - n, dd, 0, plus, sign_zero, x);
                     Ok(format!("{f}{}", " ".repeat(n)))
                 }
-                _ => e_field(RealKind::E, w, d, e, scale, plus, x),
+                _ => e_field(RealKind::E, w, d, e, scale, plus, sign_zero, x),
             }
         }
-        _ => e_field(kind, w, d, e, scale, plus, x),
+        _ => e_field(kind, w, d, e, scale, plus, sign_zero, x),
     }
 }
 

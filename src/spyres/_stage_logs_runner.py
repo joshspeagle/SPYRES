@@ -723,8 +723,9 @@ def run_star_case_with_stage_logs(
         ) in enumerate(do_groups, start=1):
             log_root = out_target / eff_dir
             (log_root / "map_history.data").unlink(missing_ok=True)
-            if keep_artifacts:
-                _clear_stage_profile_files(log_root)
+            # `do_one` (`star/test_suite/test_suite_helpers:5-50`) leaves
+            # `LOGS/` in place between parts, so `profiles.index` and the
+            # profiles of earlier parts stay for `do_save_profiles` to read.
 
             (staged_dir / "rn").write_text(
                 _single_stage_rn_text(cps, inlist_name, out_mod, rn_logs),

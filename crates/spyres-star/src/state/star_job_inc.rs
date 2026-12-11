@@ -13,6 +13,7 @@ use std::time::Instant;
 use spyres_const::PI;
 use spyres_interp1d::interpolate_vector_pm;
 use spyres_math::safe_log10;
+use spyres_utils::fortran_format::{FortranFormat, FortranValue};
 
 use crate::controls::StarError;
 use crate::inlist::runner::{ExtrasDirective, StarExtras};
@@ -37,6 +38,75 @@ const T_EXTRAS_FINISH_STEP_STR: &str = "extras_finish_step";
 // ---------------------------------------------------------------------------
 // star/job/standard_run_star_extras.inc (14 routines)
 // ---------------------------------------------------------------------------
+
+/// `write(unit, fmt) x` for a constant one-real format `fmt`, through the
+/// gfortran format engine.
+fn fortran_real(fmt: &str, x: f64) -> String {
+    let f = FortranFormat::parse(fmt)
+        .unwrap_or_else(|e| unreachable!("constant format {fmt}: {e}"));
+    let mut out = String::new();
+    f.write(&mut out, FortranValue::Real(x))
+        .unwrap_or_else(|e| unreachable!("real into {fmt}: {e}"));
+    out
+}
+
+/// The text of an `eigfunc.*.dat` file: the header
+/// `write(unit, 130) 'x=r/R', ...` with `130 format(6(1X,A24))`, then one
+/// `eigfunc_row` per grid point (`process_mode` in
+/// `star/test_suite/rsp_gyre/src/run_star_extras.f90:229-238`,
+/// `star/job/gyre_in_mesa_extras_set_velocities.inc:222-231`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if the slices differ in length, or
+/// [`StarError::IoError`] if formatting fails.
+pub fn eigfunc_file_text(
+    x: &[f64],
+    xi_r: &[(f64, f64)],
+    xi_h: &[(f64, f64)],
+    dw_dx: &[f64],
+) -> Result<String, StarError> {
+    let n = x.len();
+    if xi_r.len() != n || xi_h.len() != n || dw_dx.len() != n {
+        return Err(StarError::InvalidInput(String::from(
+            "eigfunc_file_text: eigenfunction vectors differ in length",
+        )));
+    }
+    let mut text = format!(
+        " {:>24} {:>24} {:>24} {:>24} {:>24} {:>24}\n",
+        "x=r/R",
+        "Real(xi_r/R)",
+        "Imag(xi_r/R)",
+        "Real(xi_h/R)",
+        "Imag(xi_h/R)",
+        "dW/dx"
+    );
+    for k in 0..n {
+        eigfunc_row(
+            &mut text,
+            [x[k], xi_r[k].0, xi_r[k].1, xi_h[k].0, xi_h[k].1, dw_dx[k]],
+        )?;
+    }
+    Ok(text)
+}
+
+/// One eigenfunction row, `write(unit, 140) x, xi_r, xi_h, dW_dx` with
+/// `140 format(6(1X,E24.16))`: the complex `xi_r` and `xi_h` each take two
+/// `E24.16` fields, real part first
+/// (`star/job/gyre_in_mesa_extras_set_velocities.inc:229-230`,
+/// `gyre_in_mesa_extras_finish_step.inc`).
+fn eigfunc_row(text: &mut String, vals: [f64; 6]) -> Result<(), StarError> {
+    static FMT: std::sync::OnceLock<FortranFormat> = std::sync::OnceLock::new();
+    let fmt = FMT.get_or_init(|| {
+        FortranFormat::parse("(1X,E24.16)")
+            .unwrap_or_else(|e| unreachable!("constant format: {e}"))
+    });
+    for v in vals {
+        fmt.write(text, FortranValue::Real(v))
+            .map_err(StarError::IoError)?;
+    }
+    text.push('\n');
+    Ok(())
+}
 
 /// Default `extras_controls` binding `extras` hooks onto `model`
 /// (`star/job/standard_run_star_extras.inc:1-32`).
@@ -285,7 +355,13 @@ pub fn write_testhub_extras(state: &TesthubState) -> String {
         if i == 0 {
             out.push_str("      extra_testhub_vals:\n");
         }
-        let _ = writeln!(out, "            - {:26.16e}", state.extras_vals[i]);
+        // `write(iounit,'(12X, A, ES26.16)') "- ", testhub_extras_vals(i)`
+        // (`star/job/test_suite_extras.inc:74`).
+        let _ = writeln!(
+            out,
+            "            - {}",
+            fortran_real("(ES26.16)", state.extras_vals[i])
+        );
     }
     out
 }
@@ -316,15 +392,24 @@ pub fn test_suite_testhub_end(
         .saturating_sub(counters.total_num_solver_calls_converged);
 
     let mut block = String::new();
+    // Formats of `test_suite_extras.inc:30-50`.
     let _ = writeln!(
         block,
-        "      runtime_minutes: {:6.2}",
-        state.runtime_minutes
+        "      runtime_minutes: {}",
+        fortran_real("(F6.2)", state.runtime_minutes)
     );
     let _ = writeln!(block, "      model_number: {:12}", model.model_number);
-    let _ = writeln!(block, "      star_age: {:26.16e}", model.star_age);
+    let _ = writeln!(
+        block,
+        "      star_age: {}",
+        fortran_real("(ES26.16)", model.star_age)
+    );
     let _ = writeln!(block, "      num_retries: {:12}", model.num_retries);
-    let _ = writeln!(block, "      log_rel_run_E_err: {val:26.16}");
+    let _ = writeln!(
+        block,
+        "      log_rel_run_E_err: {}",
+        fortran_real("(F26.16)", val)
+    );
     let _ =
         writeln!(block, "      steps: {:12}", counters.total_steps_finished);
     let _ =
@@ -551,27 +636,12 @@ pub fn gyre_finish_process_mode(
         }
         let filename =
             format!("eigfunc.{}.{}.dat", model.model_number, md.n_pg);
-        let mut text = format!(
-            " {:>24} {:>24} {:>24} {:>24} {:>24} {:>24}\n",
-            "x=r/R",
-            "Real(xi_r/R)",
-            "Imag(xi_r/R)",
-            "Real(xi_h/R)",
-            "Imag(xi_h/R)",
-            "dW/dx"
-        );
-        for k in 0..n {
-            let _ = writeln!(
-                text,
-                " {:24.16e} {:24.16e} {:24.16e} {:24.16e} {:24.16e} {:24.16e}",
-                md.grid_x[k],
-                md.xi_r[k].0,
-                md.xi_r[k].1,
-                md.xi_h[k].0,
-                md.xi_h[k].1,
-                md.dw_dx[k]
-            );
-        }
+        let text = eigfunc_file_text(
+            &md.grid_x[..n],
+            &md.xi_r[..n],
+            &md.xi_h[..n],
+            &md.dw_dx[..n],
+        )?;
         fs::write(output_dir.join(&filename), text).map_err(|e| {
             StarError::IoError(format!(
                 "gyre_finish_process_mode: failed to write '{filename}': {e}"
@@ -734,27 +804,12 @@ pub fn gyre_vel_process_mode(
 
     if collect.write_flag {
         let filename = format!("eigfunc.{}.dat", md.n_pg);
-        let mut text = format!(
-            " {:>24} {:>24} {:>24} {:>24} {:>24} {:>24}\n",
-            "x=r/R",
-            "Real(xi_r/R)",
-            "Imag(xi_r/R)",
-            "Real(xi_h/R)",
-            "Imag(xi_h/R)",
-            "dW/dx"
-        );
-        for k in 0..n {
-            let _ = writeln!(
-                text,
-                " {:24.16e} {:24.16e} {:24.16e} {:24.16e} {:24.16e} {:24.16e}",
-                md.grid_x[k],
-                md.xi_r[k].0,
-                md.xi_r[k].1,
-                md.xi_h[k].0,
-                md.xi_h[k].1,
-                md.dw_dx[k]
-            );
-        }
+        let text = eigfunc_file_text(
+            &md.grid_x[..n],
+            &md.xi_r[..n],
+            &md.xi_h[..n],
+            &md.dw_dx[..n],
+        )?;
         fs::write(output_dir.join(&filename), text).map_err(|e| {
             StarError::IoError(format!(
                 "gyre_vel_process_mode: failed to write '{filename}': {e}"

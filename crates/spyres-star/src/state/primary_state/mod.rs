@@ -248,6 +248,7 @@ pub struct PrimaryStateBuffer {
         Option<OtherAdjustMltGradtFractionHandle>,
     pub(crate) other_cgrav: Option<StarModelHookHandle>,
     pub(crate) other_alpha_mlt: Option<StarModelHookHandle>,
+    pub(crate) other_opacity_factor: Option<StarModelHookHandle>,
     pub(crate) other_momentum: Option<StarModelHookHandle>,
     pub(crate) other_surface_pt:
         Option<crate::state::aux_hooks::OtherSurfacePtHandle>,

@@ -35,7 +35,9 @@
     clippy::too_many_lines
 )]
 
-use spyres_math::{atan, f_add_mesa, f_div_mesa, f_mul_mesa, libm_pow};
+use spyres_math::{
+    atan, f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa, libm_pow,
+};
 
 use crate::error::AdiplsError;
 use crate::gensr::{derive, vinta};
@@ -58,7 +60,42 @@ fn pi_atan() -> f64 {
 pub fn oms2_single(cs: &[f64; 50]) -> f32 {
     let mass = (cs[1] / 1000.0_f64) as f32;
     let rad = (cs[2] / 100.0_f64) as f32;
-    (GCONST * mass) / (rad * rad * rad)
+    // `delta3.d.o` +0x137 `divss %xmm2,%xmm1`: `gconst*mass` is the
+    // destination; `cs(2) = cs(3) = 0` makes `0/0` here (#1606).
+    divss_x86(GCONST * mass, rad * rad * rad)
+}
+
+/// x86 SSE default NaN for single precision (`0xFFC00000`), which
+/// `cvtss2sd` widens to `0xFFF8000000000000`.
+const X86_DEFAULT_NAN_F32: u32 = 0xFFC0_0000;
+
+/// Single-precision `divss src, dst` with x86 SSE NaN rules: a NaN
+/// destination wins over a NaN source (each quieted), and an invalid
+/// operation gives the x86 default NaN on every host (#1606).
+fn divss_x86(dst: f32, src: f32) -> f32 {
+    let r = dst / src;
+    if !r.is_nan() {
+        r
+    } else if dst.is_nan() {
+        f32::from_bits(dst.to_bits() | 0x0040_0000)
+    } else if src.is_nan() {
+        f32::from_bits(src.to_bits() | 0x0040_0000)
+    } else {
+        f32::from_bits(X86_DEFAULT_NAN_F32)
+    }
+}
+
+/// Single-precision `sqrtss` with x86 SSE NaN rules: a NaN argument is
+/// quieted and a negative argument gives the x86 default NaN (#1606).
+fn sqrtss_x86(x: f32) -> f32 {
+    let r = x.sqrt();
+    if !r.is_nan() {
+        r
+    } else if x.is_nan() {
+        f32::from_bits(x.to_bits() | 0x0040_0000)
+    } else {
+        f32::from_bits(X86_DEFAULT_NAN_F32)
+    }
 }
 
 /// Right-hand side of the `uhx` boundary-value problem (`rhskdbh`,
@@ -354,7 +391,7 @@ pub fn sph(
     derive(x, &dom, &mut d2om, nn, 1, 1, 1, 1);
     let pi = pi_atan();
     let ell = el * (el + 1.0_f64);
-    let freq = sig.sqrt();
+    let freq = f_sqrt_mesa(sig);
     let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
     let mut aq = vec![0.0_f64; 20 * nn];
     let mut eta = vec![0.0_f64; nn];
@@ -487,18 +524,19 @@ pub fn delta1(
     let pi = pi_atan();
     let ell = el * (el + 1.0_f64);
     let oms2 = oms2_single(cs);
-    let sqrt_oms2 = oms2.sqrt();
+    let sqrt_oms2 = sqrtss_x86(oms2);
     let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
     let mut omega = vec![0.0_f64; nn];
     for n in 1..=nn {
-        omega[n - 1] = omgrtp[n - 1] / f64::from(sqrt_oms2);
+        omega[n - 1] = f_div_mesa(omgrtp[n - 1], f64::from(sqrt_oms2));
     }
     let mut dom = vec![0.0_f64; nn];
     derive(x, &omega, &mut dom, nn, 1, 1, 1, 1);
     let mut rho = vec![0.0_f64; nn];
     let mut xi = vec![0.0_f64; nn];
     for n in 1..=nn {
-        rho[n - 1] = av(1, n) * av(5, n) / (4.0_f64 * pi);
+        // delta1.d.o +0x200..+0x251: `aa(5,n)` is the destination.
+        rho[n - 1] = f_div_mesa(f_mul_mesa(av(5, n), av(1, n)), 4.0_f64 * pi);
         xi[n - 1] = y[(n - 1) * iy];
     }
     let mut ci = vec![0.0_f64; nn];
@@ -507,7 +545,7 @@ pub fn delta1(
     if el > SP_1E_6 {
         for n in 1..=nn {
             let i = n - 1;
-            let eta = y[i * iy + 1] / ell;
+            let eta = f_div_mesa(y[i * iy + 1], ell);
             let xn = x[i];
             ci[i] = rho[i]
                 * (libm_pow(xi[i], 2.0_f64) + libm_pow(eta, 2.0_f64) * ell)
@@ -526,6 +564,11 @@ pub fn delta1(
                     * libm_pow(xi[i] - el * eta, 2.0_f64)
                     + el * (el - 1.0_f64) / (2.0_f64 * el - 1.0_f64)
                         * libm_pow(xi[i] + (el + 1.0_f64) * eta, 2.0_f64));
+            if ci[i].is_nan() || f1[i].is_nan() || f2[i].is_nan() {
+                (ci[i], f1[i], f2[i]) = delta1_terms_x86(
+                    rho[i], xi[i], eta, xn, omega[i], dom[i], el, ell,
+                );
+            }
         }
     } else {
         for n in 1..=nn {
@@ -539,6 +582,10 @@ pub fn delta1(
                 * libm_pow(xn, 2.0_f64)
                 * omega[i]
                 * omega[i];
+            if ci[i].is_nan() || f2[i].is_nan() {
+                (ci[i], f2[i]) =
+                    delta1_terms_l0_x86(rho[i], xi[i], xn, omega[i]);
+            }
         }
     }
     let mut cint = vec![0.0_f64; nn];
@@ -549,9 +596,16 @@ pub fn delta1(
     vinta(x, &f2, &mut f2int, nn, 1, 1);
     let mut del1 = vec![0.0_f64; nn];
     for n in 0..nn {
-        f1int[n] = f1int[n] / cint[n] / omega[n] / omega[n];
-        f2int[n] = f2int[n] / cint[n] / omega[n] / omega[n];
-        del1[n] = f1int[n] + f2int[n];
+        f1int[n] = f_div_mesa(
+            f_div_mesa(f_div_mesa(f1int[n], cint[n]), omega[n]),
+            omega[n],
+        );
+        f2int[n] = f_div_mesa(
+            f_div_mesa(f_div_mesa(f2int[n], cint[n]), omega[n]),
+            omega[n],
+        );
+        // delta1.d.o +0xbcc..+0xbf0: `f2int(n)` is the destination.
+        del1[n] = f_add_mesa(f2int[n], f1int[n]);
     }
     let as_val = 2.0_f64 / (2.0_f64 * el + 1.0_f64)
         * ((el + 1.0_f64) * (el + 2.0_f64) / (2.0_f64 * el + 3.0_f64)
@@ -602,7 +656,7 @@ pub fn delta2(
 ) -> (Vec<f64>, Vec<f64>) {
     let pi = pi_atan();
     let ell = el * (el + 1.0_f64);
-    let freq = cs[19].sqrt();
+    let freq = f_sqrt_mesa(cs[19]);
     let oms2 = f64::from(oms2_single(cs));
     let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
     let mut dom = vec![0.0_f64; nn];
@@ -612,14 +666,19 @@ pub fn delta2(
     let mut eta = vec![0.0_f64; nn];
     let mut ci = vec![0.0_f64; nn];
     for n in 0..nn {
-        rho[n] = av(1, n + 1) * av(5, n + 1) / (4.0_f64 * pi);
+        // delta2.d.o +0x1ad..+0x1f7: `aa(5,n)` is the destination.
+        rho[n] =
+            f_div_mesa(f_mul_mesa(av(5, n + 1), av(1, n + 1)), 4.0_f64 * pi);
         xi[n] = y[n * iy];
-        eta[n] = y[n * iy + 1] / ell;
+        eta[n] = f_div_mesa(y[n * iy + 1], ell);
     }
     for n in 0..nn {
         ci[n] = rho[n]
             * (libm_pow(xi[n], 2.0_f64) + libm_pow(eta[n], 2.0_f64) * ell)
             * libm_pow(x[n], 2.0_f64);
+        if ci[n].is_nan() {
+            ci[n] = ci_x86(rho[n], xi[n], eta[n], x[n], ell);
+        }
     }
     let mut f1 = vec![0.0_f64; nn];
     let mut f2 = vec![0.0_f64; nn];
@@ -666,6 +725,23 @@ pub fn delta2(
                     - eta[n] * xs2(n))
                 * x[n]
                 * x[n];
+            if f1[n].is_nan()
+                || f2[n].is_nan()
+                || f3a[n].is_nan()
+                || f3b[n].is_nan()
+            {
+                (f1[n], f2[n], f3a[n], f3b[n]) = delta2_dom0_terms_x86(
+                    rho[n],
+                    xi[n],
+                    eta[n],
+                    x[n],
+                    xs1(n),
+                    xs2(n),
+                    el,
+                    ell,
+                    freq,
+                );
+            }
             f4 = (beta * beta / 2.0_f64) as f32;
         }
     } else {
@@ -711,6 +787,20 @@ pub fn delta2(
                             * (xi[n] + (el + 1.0_f64) * eta[n])))
                 * x[n]
                 * x[n];
+            if f1[n].is_nan() || f2[n].is_nan() || f3[n].is_nan() {
+                (f1[n], f2[n], f3[n]) = delta2_dom_terms_x86(
+                    rho[n],
+                    xi[n],
+                    eta[n],
+                    x[n],
+                    xs1(n),
+                    xs2(n),
+                    om,
+                    dom[n],
+                    el,
+                    ell,
+                );
+            }
             f4 = (beta * beta / 2.0_f64) as f32;
         }
     }
@@ -727,34 +817,368 @@ pub fn delta2(
     let mut f4int = 0.0_f32;
     if dom_nn_zero {
         for n in 0..nn {
-            f1int[n] /= cint[n];
-            f2int[n] = f2int[n] * beta / cint[n] * freq;
-            f3aint[n] = f3aint[n] / cint[n] / 2.0_f64 * freq;
-            f3bint[n] = f3bint[n] / cint[n] / 2.0_f64 * freq;
+            f1int[n] = f_div_mesa(f1int[n], cint[n]);
+            // delta2.d.o +0x1268..+0x1270: `beta` is the destination.
+            f2int[n] = f_mul_mesa(
+                f_div_mesa(f_mul_mesa(beta, f2int[n]), cint[n]),
+                freq,
+            );
+            f3aint[n] = f_mul_mesa(
+                f_div_mesa(f_div_mesa(f3aint[n], cint[n]), 2.0_f64),
+                freq,
+            );
+            f3bint[n] = f_mul_mesa(
+                f_div_mesa(f_div_mesa(f3bint[n], cint[n]), 2.0_f64),
+                freq,
+            );
             f4int = f4;
-            state.f3int[n] = f3aint[n] + f3bint[n];
+            // delta2.d.o +0x134a..+0x136e: `f3bint(n)` is the destination.
+            state.f3int[n] = f_add_mesa(f3bint[n], f3aint[n]);
         }
     } else {
         // delta2.d.f:152-157: `f3int(n)` is read from the previous call
-        // (or zero on the first one), see `Delta2State`.
+        // (or zero on the first one), see `Delta2State`. delta2.d.o
+        // +0x13d9..+0x13de: `oms2` is the destination of the product.
         for n in 0..nn {
-            f1int[n] =
-                f1int[n] / (2.0_f64 * cint[n]) * oms2 / omgrtp[n] / omgrtp[n];
-            f2int[n] = f2int[n] * beta / (2.0_f64 * cint[n]) * oms2
-                / omgrtp[n]
-                / omgrtp[n];
-            state.f3int[n] = state.f3int[n] / (2.0_f64 * cint[n]) * oms2
-                / omgrtp[n]
-                / omgrtp[n];
+            let two_c = f_mul_mesa(2.0_f64, cint[n]);
+            f1int[n] = f_div_mesa(
+                f_div_mesa(
+                    f_mul_mesa(oms2, f_div_mesa(f1int[n], two_c)),
+                    omgrtp[n],
+                ),
+                omgrtp[n],
+            );
+            f2int[n] = f_div_mesa(
+                f_div_mesa(
+                    f_mul_mesa(
+                        oms2,
+                        f_div_mesa(f_mul_mesa(f2int[n], beta), two_c),
+                    ),
+                    omgrtp[n],
+                ),
+                omgrtp[n],
+            );
+            state.f3int[n] = f_div_mesa(
+                f_div_mesa(
+                    f_mul_mesa(oms2, f_div_mesa(state.f3int[n], two_c)),
+                    omgrtp[n],
+                ),
+                omgrtp[n],
+            );
             f4int = f4;
         }
     }
     let mut del2 = vec![0.0_f64; nn];
     for n in 0..nn {
-        del2[n] = f1int[n] + f2int[n] + state.f3int[n] + f64::from(f4int);
+        // delta2.d.o +0x155b..+0x15a2: `f4int` is the destination of the
+        // last sum.
+        del2[n] = f_add_mesa(
+            f64::from(f4int),
+            f_add_mesa(f_add_mesa(f1int[n], f2int[n]), state.f3int[n]),
+        );
     }
     let as_val = 4.0_f64 / (2.0_f64 * el - 1.0_f64) / (2.0_f64 * el + 3.0_f64);
     (del2, vec![as_val; nn])
+}
+
+/// `ci(n)` recomputed in the operand order of `delta1.d.o +0x34a..+0x3d8`
+/// and `delta2.d.o +0x29f..+0x367`, used only when the native value is NaN
+/// so that the x86 SSE NaN that reaches the store is reproduced.
+#[cold]
+#[inline(never)]
+fn ci_x86(rho: f64, xi: f64, eta: f64, x: f64, ell: f64) -> f64 {
+    let s = f_add_mesa(
+        f_mul_mesa(libm_pow(eta, 2.0_f64), ell),
+        libm_pow(xi, 2.0_f64),
+    );
+    f_mul_mesa(libm_pow(x, 2.0_f64), f_mul_mesa(s, rho))
+}
+
+/// `(ci, f1, f2)` of `delta1` for `el > 1e-6` in the operand order of
+/// `delta1.d.o +0x34a..+0x77c`; called only when a native value is NaN.
+#[cold]
+#[inline(never)]
+fn delta1_terms_x86(
+    rho: f64,
+    xi: f64,
+    eta: f64,
+    x: f64,
+    omega: f64,
+    dom: f64,
+    el: f64,
+    ell: f64,
+) -> (f64, f64, f64) {
+    let ci = ci_x86(rho, xi, eta, x, ell);
+    // store at +0x544
+    let four_ell = f_mul_mesa(4.0_f64, ell);
+    let br = f_sub_mesa(
+        f_div_mesa(
+            f_mul_mesa(
+                f_sub_mesa(ell, 1.0_f64),
+                f_mul_mesa(f_mul_mesa(xi, xi), x),
+            ),
+            f_sub_mesa(four_ell, 1.0_f64),
+        ),
+        f_div_mesa(
+            f_mul_mesa(f_mul_mesa(x, f_mul_mesa(xi, eta)), ell),
+            f_sub_mesa(four_ell, 3.0_f64),
+        ),
+    );
+    let pre =
+        f_mul_mesa(f_mul_mesa(f_mul_mesa(f_mul_mesa(rho, omega), dom), x), x);
+    let f1 = f_mul_mesa(br, pre);
+    // store at +0x77c
+    let two_el = f_add_mesa(el, el);
+    let pa = libm_pow(
+        f_add_mesa(f_mul_mesa(eta, f_add_mesa(1.0_f64, el)), xi),
+        2.0_f64,
+    );
+    let ca = f_div_mesa(
+        f_mul_mesa(el, f_sub_mesa(el, 1.0_f64)),
+        f_sub_mesa(two_el, 1.0_f64),
+    );
+    let pb = libm_pow(f_sub_mesa(xi, f_mul_mesa(eta, el)), 2.0_f64);
+    let cb = f_div_mesa(
+        f_mul_mesa(f_add_mesa(1.0_f64, el), f_add_mesa(2.0_f64, el)),
+        f_add_mesa(3.0_f64, two_el),
+    );
+    let pre2 = f_div_mesa(
+        f_mul_mesa(
+            f_mul_mesa(
+                f_mul_mesa(f_mul_mesa(f_add_mesa(rho, rho), x), x),
+                omega,
+            ),
+            omega,
+        ),
+        f_add_mesa(1.0_f64, two_el),
+    );
+    let f2 =
+        f_mul_mesa(f_add_mesa(f_mul_mesa(pa, ca), f_mul_mesa(pb, cb)), pre2);
+    (ci, f1, f2)
+}
+
+/// `(ci, f2)` of `delta1` for `el <= 1e-6` in the operand order of
+/// `delta1.d.o +0x7e7..+0x925`; called only when a native value is NaN.
+#[cold]
+#[inline(never)]
+fn delta1_terms_l0_x86(rho: f64, xi: f64, x: f64, omega: f64) -> (f64, f64) {
+    let pxi = libm_pow(xi, 2.0_f64);
+    let ci = f_mul_mesa(libm_pow(x, 2.0_f64), f_mul_mesa(pxi, rho));
+    let t = f_mul_mesa(pxi, f_mul_mesa(rho, f64::from(4.0_f32 / 3.0_f32)));
+    let f2 = f_mul_mesa(
+        omega,
+        f_mul_mesa(f_mul_mesa(t, libm_pow(x, 2.0_f64)), omega),
+    );
+    (ci, f2)
+}
+
+/// `xi*xis(1,n) + ell*eta*xis(2,n)` as `delta2.d.o` evaluates it, with
+/// `xis(2,n)` and `xi` the destinations.
+fn xis_dot_x86(xi: f64, eta: f64, xs1: f64, xs2: f64, ell: f64) -> f64 {
+    f_add_mesa(f_mul_mesa(xs2, f_mul_mesa(eta, ell)), f_mul_mesa(xi, xs1))
+}
+
+/// The `f3b` bracket of `delta2` in object operand order.
+fn xis_bracket_x86(xi: f64, eta: f64, xs1: f64, xs2: f64, ell: f64) -> f64 {
+    f_sub_mesa(
+        f_sub_mesa(
+            f_sub_mesa(
+                xis_dot_x86(xi, eta, xs1, xs2, ell),
+                f_mul_mesa(xs1, eta),
+            ),
+            f_mul_mesa(xi, xs2),
+        ),
+        f_mul_mesa(xs2, eta),
+    )
+}
+
+/// `(f1, f2, f3a, f3b)` of `delta2` for `dom(nn) = 0` in the operand order
+/// of `delta2.d.o` (stores at +0x4da, +0x5ae, +0x803, +0x966); called only
+/// when a native value is NaN.
+#[cold]
+#[inline(never)]
+fn delta2_dom0_terms_x86(
+    rho: f64,
+    xi: f64,
+    eta: f64,
+    x: f64,
+    xs1: f64,
+    xs2: f64,
+    el: f64,
+    ell: f64,
+    freq: f64,
+) -> (f64, f64, f64, f64) {
+    // store at +0x4da
+    let s1 = f_add_mesa(
+        f_mul_mesa(xi, f_mul_mesa(eta, 4.0_f64)),
+        f_sub_mesa(
+            f_mul_mesa(f_sub_mesa(2.0_f64, ell), f_mul_mesa(eta, eta)),
+            f_mul_mesa(xi, xi),
+        ),
+    );
+    let f1 =
+        f_mul_mesa(x, f_mul_mesa(f_mul_mesa(f_mul_mesa(s1, 0.5_f64), rho), x));
+    // store at +0x5ae, negated last (`xorpd`)
+    let f2 = -f_mul_mesa(
+        rho,
+        f_mul_mesa(f_mul_mesa(xis_dot_x86(xi, eta, xs1, xs2, ell), x), x),
+    );
+    // store at +0x803, negated last (`xorpd`)
+    let two_el = f_add_mesa(el, el);
+    let ta = f_div_mesa(
+        f_div_mesa(
+            f_div_mesa(
+                f_mul_mesa(
+                    libm_pow(
+                        f_add_mesa(
+                            f_mul_mesa(eta, f_add_mesa(1.0_f64, el)),
+                            xi,
+                        ),
+                        2.0_f64,
+                    ),
+                    f_sub_mesa(el, 1.0_f64),
+                ),
+                el,
+            ),
+            f_add_mesa(1.0_f64, two_el),
+        ),
+        f_sub_mesa(two_el, 1.0_f64),
+    );
+    let tb = f_div_mesa(
+        f_div_mesa(
+            f_div_mesa(
+                f_mul_mesa(
+                    f_add_mesa(2.0_f64, el),
+                    libm_pow(f_sub_mesa(xi, f_mul_mesa(eta, el)), 2.0_f64),
+                ),
+                f_add_mesa(1.0_f64, two_el),
+            ),
+            f_add_mesa(3.0_f64, two_el),
+        ),
+        f_add_mesa(1.0_f64, el),
+    );
+    let f3a = -f_div_mesa(
+        f_mul_mesa(
+            x,
+            f_mul_mesa(
+                f_mul_mesa(f_mul_mesa(rho, 4.0_f64), f_add_mesa(ta, tb)),
+                x,
+            ),
+        ),
+        freq,
+    );
+    // store at +0x966
+    let f3b = f_mul_mesa(
+        x,
+        f_mul_mesa(
+            f_mul_mesa(
+                f_add_mesa(rho, rho),
+                xis_bracket_x86(xi, eta, xs1, xs2, ell),
+            ),
+            x,
+        ),
+    );
+    (f1, f2, f3a, f3b)
+}
+
+/// `(f1, f2, f3)` of `delta2` for `dom(nn) /= 0` in the operand order of
+/// `delta2.d.o` (stores at +0xc34, +0xcfc, +0x10ab); called only when a
+/// native value is NaN.
+#[cold]
+#[inline(never)]
+fn delta2_dom_terms_x86(
+    rho: f64,
+    xi: f64,
+    eta: f64,
+    x: f64,
+    xs1: f64,
+    xs2: f64,
+    om: f64,
+    dom: f64,
+    el: f64,
+    ell: f64,
+) -> (f64, f64, f64) {
+    // store at +0xc34
+    let d43 = f_sub_mesa(f_mul_mesa(4.0_f64, ell), 3.0_f64);
+    let t3 = f_mul_mesa(
+        f_add_mesa(
+            f_div_mesa(
+                f_mul_mesa(6.0_f64, f_mul_mesa(f_mul_mesa(x, om), dom)),
+                d43,
+            ),
+            f_mul_mesa(f_mul_mesa(om, 4.0_f64), om),
+        ),
+        f_mul_mesa(eta, xi),
+    );
+    let t1 = f_mul_mesa(
+        f_mul_mesa(xi, xi),
+        f_sub_mesa(
+            f_div_mesa(
+                f_mul_mesa(x, f_mul_mesa(f_mul_mesa(om, 4.0_f64), dom)),
+                d43,
+            ),
+            f_mul_mesa(om, om),
+        ),
+    );
+    let t2 = f_mul_mesa(
+        om,
+        f_mul_mesa(
+            f_mul_mesa(f_mul_mesa(eta, eta), f_sub_mesa(2.0_f64, ell)),
+            om,
+        ),
+    );
+    let f1 = f_mul_mesa(
+        x,
+        f_mul_mesa(f_mul_mesa(f_add_mesa(t3, f_add_mesa(t1, t2)), rho), x),
+    );
+    // store at +0xcfc
+    let f2 = f_mul_mesa(
+        rho,
+        f_mul_mesa(f_mul_mesa(xis_dot_x86(xi, eta, xs1, xs2, ell), x), x),
+    );
+    // store at +0x10ab
+    let two_el = f_add_mesa(el, el);
+    let a = f_add_mesa(f_mul_mesa(eta, f_add_mesa(1.0_f64, el)), xi);
+    let b = f_sub_mesa(xi, f_mul_mesa(eta, el));
+    let wa = f_mul_mesa(
+        f_mul_mesa(
+            f_div_mesa(
+                f_sub_mesa(el, 1.0_f64),
+                f_mul_mesa(
+                    f_sub_mesa(two_el, 1.0_f64),
+                    f_mul_mesa(el, f_add_mesa(1.0_f64, two_el)),
+                ),
+            ),
+            a,
+        ),
+        a,
+    );
+    let wb = f_mul_mesa(
+        f_mul_mesa(
+            f_div_mesa(
+                f_add_mesa(2.0_f64, el),
+                f_mul_mesa(
+                    f_mul_mesa(
+                        f_add_mesa(3.0_f64, two_el),
+                        f_add_mesa(1.0_f64, two_el),
+                    ),
+                    f_add_mesa(1.0_f64, el),
+                ),
+            ),
+            b,
+        ),
+        b,
+    );
+    let u = f_mul_mesa(
+        f_mul_mesa(f_add_mesa(rho, rho), om),
+        xis_bracket_x86(xi, eta, xs1, xs2, ell),
+    );
+    let v = f_mul_mesa(
+        f_add_mesa(wa, wb),
+        f_mul_mesa(f_mul_mesa(f_mul_mesa(rho, 4.0_f64), om), om),
+    );
+    let f3 = f_mul_mesa(x, f_mul_mesa(f_sub_mesa(u, v), x));
+    (f1, f2, f3)
 }
 
 /// Second-order distortion term `delta3` (`delta3`,
@@ -776,7 +1200,7 @@ pub fn delta3(
 ) -> (Vec<f64>, f64) {
     let pi = pi_atan();
     let ell = el * (el + 1.0_f64);
-    let freq = sig.sqrt();
+    let freq = f_sqrt_mesa(sig);
     let oms2 = f64::from(oms2_single(cs));
     let av = |i: usize, n: usize| aa[(n - 1) * ia + i - 1];
     let mut dpr = vec![0.0_f64; nn];
@@ -797,9 +1221,20 @@ pub fn delta3(
     uu[0] = 0.0;
     let mut ci = vec![0.0_f64; nn];
     for n in 0..nn {
-        ci[n] = rho[n]
-            * (libm_pow(xi[n], 2.0_f64) + libm_pow(eta[n], 2.0_f64) * ell)
-            * libm_pow(x[n], 2.0_f64);
+        // `delta3.d.o` +0x446..+0x486: `eta**2.*ell` is the destination of
+        // the sum, which is the destination of `*rho`, and `x**2.` is the
+        // destination of the last product; NaN `xi` and `eta` of different
+        // payloads meet in the sum (#1606).
+        ci[n] = f_mul_mesa(
+            libm_pow(x[n], 2.0_f64),
+            f_mul_mesa(
+                f_add_mesa(
+                    f_mul_mesa(libm_pow(eta[n], 2.0_f64), ell),
+                    libm_pow(xi[n], 2.0_f64),
+                ),
+                rho[n],
+            ),
+        );
     }
     let (mut t1, mut t2, mut t3, mut t4) = (
         vec![0.0_f64; nn],
@@ -814,20 +1249,84 @@ pub fn delta3(
         t1[n] = u2(n) * (dpr[n] * uu[n] - rho[n] * freq * freq) * x[n] * x[n]
             + 2.0_f64 * u1(n) * (dpr[n] * uu[n] + rho[n] * freq * freq) * x[n];
         t1[n] = t1[n] * xi[n] * xi[n];
-        t2[n] = u2(n)
-            * (ell * rho[n] - freq * freq * rho[n] * a(2) / a(1))
-            * freq
-            * freq
-            - 2.0_f64 * u1(n) * libm_pow(freq, 4.0_f64) * rho[n] * a(2)
-                / a(1)
-                / x[n];
-        t2[n] = t2[n] * eta[n] * eta[n] * x[n] * x[n];
-        t3[n] =
-            2.0_f64 * u1(n) * (2.0_f64 * dpr[n] * uu[n] + rho[n] * freq * freq);
-        t3[n] = t3[n] * xi[n] * eta[n] * 3.0_f64 * x[n];
-        t4[n] = u2(n) * rho[n] * freq * freq
-            + u1(n) * (2.0_f64 * (a(4) - a(2)) / x[n]) * rho[n] * freq * freq;
-        t4[n] = t4[n] * eta[n] * eta[n] * x[n] * x[n] * 3.0_f64;
+        t2[n] = f_sub_mesa(
+            f_mul_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(
+                        u2(n),
+                        f_sub_mesa(
+                            f_mul_mesa(ell, rho[n]),
+                            f_div_mesa(
+                                f_mul_mesa(
+                                    f_mul_mesa(f_mul_mesa(freq, freq), rho[n]),
+                                    a(2),
+                                ),
+                                a(1),
+                            ),
+                        ),
+                    ),
+                    freq,
+                ),
+                freq,
+            ),
+            f_div_mesa(
+                f_div_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(
+                            f_mul_mesa(
+                                f_mul_mesa(2.0_f64, u1(n)),
+                                libm_pow(freq, 4.0_f64),
+                            ),
+                            rho[n],
+                        ),
+                        a(2),
+                    ),
+                    a(1),
+                ),
+                x[n],
+            ),
+        );
+        t2[n] = f_mul_mesa(
+            f_mul_mesa(f_mul_mesa(f_mul_mesa(t2[n], eta[n]), eta[n]), x[n]),
+            x[n],
+        );
+        t3[n] = f_mul_mesa(
+            f_mul_mesa(2.0_f64, u1(n)),
+            f_add_mesa(
+                f_mul_mesa(f_mul_mesa(2.0_f64, dpr[n]), uu[n]),
+                f_mul_mesa(f_mul_mesa(rho[n], freq), freq),
+            ),
+        );
+        t3[n] = f_mul_mesa(
+            f_mul_mesa(f_mul_mesa(f_mul_mesa(t3[n], xi[n]), eta[n]), 3.0_f64),
+            x[n],
+        );
+        t4[n] = f_add_mesa(
+            f_mul_mesa(f_mul_mesa(f_mul_mesa(u2(n), rho[n]), freq), freq),
+            f_mul_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(
+                            u1(n),
+                            f_div_mesa(
+                                f_mul_mesa(2.0_f64, f_sub_mesa(a(4), a(2))),
+                                x[n],
+                            ),
+                        ),
+                        rho[n],
+                    ),
+                    freq,
+                ),
+                freq,
+            ),
+        );
+        t4[n] = f_mul_mesa(
+            f_mul_mesa(
+                f_mul_mesa(f_mul_mesa(f_mul_mesa(t4[n], eta[n]), eta[n]), x[n]),
+                x[n],
+            ),
+            3.0_f64,
+        );
     }
     t1[0] = 0.0;
     t2[0] = 0.0;
@@ -873,20 +1372,42 @@ pub fn delta3(
     }
     let mut sl = vec![0.0_f64; nn];
     for n in 0..nn {
-        sl[n] = av(1, n + 1) * libm_pow(x[n], 2.0_f64) / av(2, n + 1);
-        t1[n] = f64::from(4.0_f32 / 3.0_f32) * x[n] * x[n] * x[n] / q[n]
-            * omgrtp[n]
-            * omgrtp[n]
-            / oms2;
-        t1[n] /= sl[n].sqrt();
-        t2[n] = 1.0_f64 / sl[n].sqrt();
+        sl[n] = f_div_mesa(
+            f_mul_mesa(av(1, n + 1), libm_pow(x[n], 2.0_f64)),
+            av(2, n + 1),
+        );
+        t1[n] = f_div_mesa(
+            f_mul_mesa(
+                f_mul_mesa(
+                    f_div_mesa(
+                        f_mul_mesa(
+                            f_mul_mesa(
+                                f_mul_mesa(f64::from(4.0_f32 / 3.0_f32), x[n]),
+                                x[n],
+                            ),
+                            x[n],
+                        ),
+                        q[n],
+                    ),
+                    omgrtp[n],
+                ),
+                omgrtp[n],
+            ),
+            oms2,
+        );
+        let sq = f_sqrt_mesa(sl[n]);
+        t1[n] = f_div_mesa(t1[n], sq);
+        t2[n] = f_div_mesa(1.0_f64, sq);
     }
     t1[0] = 0.0;
     t2[0] = 0.0;
     vinta(x, &t1, &mut t1int, nn, 1, 1);
     vinta(x, &t2, &mut t2int, nn, 1, 1);
-    t1int[nn - 1] = t1int[nn - 1] / omgrtp[nn - 1] / omgrtp[nn - 1] * oms2;
-    let del3as_nn = t1int[nn - 1] / t2int[nn - 1];
+    t1int[nn - 1] = f_mul_mesa(
+        oms2,
+        f_div_mesa(f_div_mesa(t1int[nn - 1], omgrtp[nn - 1]), omgrtp[nn - 1]),
+    );
+    let del3as_nn = f_div_mesa(t1int[nn - 1], t2int[nn - 1]);
     (del3, del3as_nn)
 }
 
@@ -934,7 +1455,7 @@ pub fn rotker(
     let mut cs = *cs_in;
     let pi = pi_atan();
     let oms2 = oms2_single(&cs);
-    let oms = f64::from(oms2.sqrt());
+    let oms = f64::from(sqrtss_x86(oms2));
     let oms2 = f64::from(oms2);
     let mut out = RotkerOutput {
         beta: beta_in,
@@ -1031,7 +1552,7 @@ pub fn rotker(
     }
     // label 777
     let (del1, _del1as) = delta1(&cs, x, y, aa, omgrtp, iy, ia, nn, el);
-    let freq = sig.sqrt();
+    let freq = f_sqrt_mesa(sig);
     let on = omgrtp[nn - 1];
     let mut split2 = on * on / freq * del1[nn - 1] / oms
         + on * on / oms2 * freq * del3_nn * ell
@@ -1048,4 +1569,67 @@ pub fn rotker(
     out.split[1] = split2;
     out.split[2] = split3;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NAN_A: u64 = 0x7FF8_0000_0000_0001;
+    const NAN_B: u64 = 0x7FF8_0000_0000_0002;
+
+    #[test]
+    fn delta1_f1_keeps_the_nan_of_the_bracket_not_the_prefactor() {
+        // `delta1.d.o` +0x544: the bracket is the destination of the last
+        // product, so a NaN `xi` wins over a NaN `rho` on x86.
+        let (_, f1, _) = delta1_terms_x86(
+            f64::from_bits(NAN_A),
+            f64::from_bits(NAN_B),
+            0.5,
+            0.3,
+            1.0,
+            0.1,
+            2.0,
+            6.0,
+        );
+        assert_eq!(f1.to_bits(), NAN_B);
+    }
+
+    #[test]
+    fn delta2_f2_with_nan_density_is_negated_after_the_product() {
+        // `delta2.d.o` +0x5ae: `xorpd` flips the sign of the stored product,
+        // so the quiet NaN carried in `rho` leaves with its sign bit set.
+        let (_, f2, _, _) = delta2_dom0_terms_x86(
+            f64::from_bits(NAN_A),
+            0.2,
+            0.5,
+            0.3,
+            0.1,
+            0.4,
+            2.0,
+            6.0,
+            1.5,
+        );
+        assert_eq!(f2.to_bits(), NAN_A | 0x8000_0000_0000_0000);
+    }
+
+    #[test]
+    fn oms2_single_zero_mass_and_radius_gives_x86_default_nan_on_every_host() {
+        // `cs(2) = cs(3) = 0` makes `0/0` in single precision; MESA's
+        // `delta3.d.o` widens the x86 default NaN to `0xFFF8000000000000`
+        // (`DN_D3A` row 0 of the gensr oracle, #1606).
+        let cs = [0.0_f64; 50];
+        let oms2 = oms2_single(&cs);
+        assert_eq!(oms2.to_bits(), 0xFFC0_0000);
+        assert_eq!(f64::from(oms2).to_bits(), 0xFFF8_0000_0000_0000);
+    }
+
+    #[test]
+    fn sqrtss_x86_negative_argument_gives_x86_default_nan_on_every_host() {
+        assert_eq!(sqrtss_x86(-1.0_f32).to_bits(), 0xFFC0_0000);
+        assert_eq!(
+            sqrtss_x86(f32::from_bits(0x7FA0_0001)).to_bits(),
+            0x7FE0_0001
+        );
+    }
 }

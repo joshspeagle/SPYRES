@@ -15,7 +15,9 @@ pub const EOS_TERMINAL_OUTPUT: &[&str] = &[
     "z_lo",
 ];
 
-/// Supported `&eos` keys.
+/// Supported `&eos` keys. The include keys `read_extra_eos_inlist` and
+/// `extra_eos_inlist_name` are consumed by the inlist reader
+/// ([`crate::inlist::parser`], `eos/private/eos_ctrls_io.f90:344-356`).
 pub const EOS_SUPPORTED: &[&str] = &[
     "cms_fixed_composition_index",
     "cms_use_fixed_composition",
@@ -28,6 +30,7 @@ pub const EOS_SUPPORTED: &[&str] = &[
     "eosdt_file_prefix",
     "eosdt_use_linear_interp_for_x",
     "eosdt_use_linear_interp_to_helm",
+    "extra_eos_inlist_name",
     "include_elec_pos",
     "include_radiation",
     "log_gamma_e_all_helm",
@@ -92,6 +95,7 @@ pub const EOS_SUPPORTED: &[&str] = &[
     "pc_gamma_full_crystal",
     "pc_gamma_start_crystal",
     "pc_use_gamma_limit_instead_of_t",
+    "read_extra_eos_inlist",
     "skye_max_gamma_for_liquid",
     "skye_min_gamma_for_solid",
     "skye_solid_mixing_rule",
@@ -126,11 +130,14 @@ pub const KAP_TERMINAL_OUTPUT: &[&str] = &[
     "z_lo",
 ];
 
-/// Supported `&kap` keys.
+/// Supported `&kap` keys. The include keys `read_extra_kap_inlist` and
+/// `extra_kap_inlist_name` are consumed by the inlist reader
+/// ([`crate::inlist::parser`], `kap/private/kap_ctrls_io.f90:207-219`).
 pub const KAP_SUPPORTED: &[&str] = &[
     "aesopus_filename",
     "cubic_interpolation_in_x",
     "cubic_interpolation_in_z",
+    "extra_kap_inlist_name",
     "include_electron_conduction",
     "kap_blend_logt_lower_bdy",
     "kap_blend_logt_upper_bdy",
@@ -145,6 +152,7 @@ pub const KAP_SUPPORTED: &[&str] = &[
     "kap_type2_full_off_x",
     "kap_type2_full_on_dz",
     "kap_type2_full_on_x",
+    "read_extra_kap_inlist",
     "use_blouin_conductive_opacities",
     "use_other_compton_opacity",
     "use_other_elect_cond_opacity",
@@ -177,12 +185,17 @@ pub const COLORS_UNUSED: &[&str] = &[];
 
 /// Supported `&colors` keys wired into synthetic photometry history evaluation
 /// (`colors/defaults/colors.defaults`, `#454`).
+/// The include keys `read_extra_colors_inlist` and
+/// `extra_colors_inlist_name` are consumed by the inlist reader
+/// ([`crate::inlist::parser`], `colors/private/colors_ctrls_io.f90:133-145`).
 pub const COLORS_SUPPORTED: &[&str] = &[
     "colors_results_directory",
     "distance",
+    "extra_colors_inlist_name",
     "instrument",
     "mag_system",
     "make_csv",
+    "read_extra_colors_inlist",
     "sed_per_model",
     "stellar_atm",
     "use_colors",

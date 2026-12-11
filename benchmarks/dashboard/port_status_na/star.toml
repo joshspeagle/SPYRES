@@ -647,13 +647,6 @@ reason = "OpenMP-guarded diagnostic stdout dump of cell EOS variables for debugg
 
 [[na]]
 upstream_path = "star/private/star_utils.f90"
-routine = "write_to_extra_terminal_output_file"
-parent = ""
-category = "terminal_output"
-reason = "Opens extra_terminal_output_file via Fortran unit and appends diagnostic terminal strings."
-
-[[na]]
-upstream_path = "star/private/star_utils.f90"
 routine = "check_dequ"
 parent = "store_partials"
 category = "debug"
@@ -808,13 +801,6 @@ reason = "Resolves PGPLOT x-axis variable/bounds via `do_show_xaxis_by`; PGSTAR 
 
 [[na]]
 upstream_path = "star/public/star_lib.f90"
-routine = "show_terminal_header"
-parent = ""
-category = "terminal_output"
-reason = "Writes terminal column header lines to Fortran stdout/extra terminal unit (`do_one_utils::do_show_terminal_header`)."
-
-[[na]]
-upstream_path = "star/public/star_lib.f90"
 routine = "star_alloc_extras"
 parent = ""
 category = "fortran_mem"
@@ -917,10 +903,3 @@ routine = "update_pgstar_plots"
 parent = ""
 category = "pgstar_plotting"
 reason = "Updates live PGPLOT panels via `do_pgstar_plots`; PGSTAR plotting is out of scope."
-
-[[na]]
-upstream_path = "star/public/star_lib.f90"
-routine = "write_terminal_summary"
-parent = ""
-category = "terminal_output"
-reason = "Writes per-step terminal summary lines to Fortran stdout/extra terminal unit (`do_one_utils::do_terminal_summary`)."

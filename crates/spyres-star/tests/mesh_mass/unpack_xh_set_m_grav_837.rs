@@ -260,7 +260,7 @@ fn test_rsp_build_r_uses_two_round_trips_not_three() {
     assert_eq!(model.r[0].to_bits(), r_after_set[0].to_bits());
     assert_eq!(model.r[1].to_bits(), r_after_set[1].to_bits());
 
-    copy_results(&mut model, &dc);
+    copy_results(&mut model, &dc).expect("copy_results");
     let r_after_copy = [exp(log(r_after_set[0])), exp(log(r_after_set[1]))];
     assert_eq!(model.r[0].to_bits(), r_after_copy[0].to_bits());
     assert_eq!(model.r[1].to_bits(), r_after_copy[1].to_bits());

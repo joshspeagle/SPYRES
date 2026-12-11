@@ -8,7 +8,11 @@
 use super::aux::{
     dlacpy, dlange, dlarf, dlarfg, dlartg, fmax, fmin, sign,
 };
-use super::blas::{daxpy, dcopy, ddot, dgemm, dgemv, dnrm2, drot_in, dscal, dswap_in, idamax};
+use super::blas::{
+    daxpy, dcopy, ddot, dgemm, dgemv, dnrm2, drot_in, dscal, dswap_in, dtrmm,
+    dtrmv, idamax,
+};
+use super::larfb::dlarfb;
 use super::aux::dladiv;
 use super::orgqr::dorgqr;
 use super::eig_aqr04::{dlaqr0, iparmq};
@@ -22,9 +26,6 @@ fn bad(routine: &'static str, info: i32) -> LapackError {
     LapackError::IllegalArgument { routine, info }
 }
 
-fn unported(routine: &'static str, lines: &'static str) -> LapackError {
-    LapackError::UnportedPath { routine, lines }
-}
 
 fn pow2_i32(exp: i32) -> f64 {
     #[allow(clippy::cast_sign_loss)]
@@ -479,8 +480,9 @@ pub fn dgehd2(
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] or [`LapackError::UnportedPath`] when
-/// the blocked reduction (`DLAHR2`/`DLARFB`, `dgehrd.f:300-341`) would run.
+/// [`LapackError::IllegalArgument`] as upstream; BLAS errors. The blocked
+/// reduction (`DLAHR2`/`DLARFB`, `dgehrd.f:299-341`) runs when its loop has
+/// a trip, then `DGEHD2` finishes from the loop's exit index.
 #[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
 pub fn dgehrd(
     n: usize,
@@ -541,12 +543,200 @@ pub fn dgehrd(
     // when ILO > IHI-1-NX (NX >= NH); DGEHD2 then starts at I = ILO, exactly
     // as in the unblocked branch. Only a loop with at least one trip runs
     // the blocked reduction (DLAHR2/DLARFB), which is not ported.
-    if !(nb < nbmin || nb >= nh) && ilo + 1 + nx <= ihi {
-        return Err(unported("DGEHRD", "300-341"));
+    // dgehrd.f:287-346
+    let ldwork = n;
+    let mut i = ilo;
+    if !(nb < nbmin || nb >= nh) {
+        // Blocked reduction (dgehrd.f:299-341); T = WORK(IWT), LDT = NBMAX+1.
+        const LDT: usize = 64 + 1;
+        let mut tw = vec![0.0_f64; LDT * 64];
+        let mut yw = vec![0.0_f64; ldwork * nb];
+        while i + 1 + nx <= ihi {
+            let ib = nb.min(ihi - i);
+            // dgehrd.f:307-308
+            dlahr2(
+                ihi,
+                i,
+                ib,
+                &mut a[ix(1, i, lda)..],
+                lda,
+                &mut tau[i - 1..],
+                &mut tw,
+                LDT,
+                &mut yw,
+                ldwork,
+            )?;
+            // dgehrd.f:314-320: A(1:IHI, I+IB:IHI) -= Y * V**T.
+            let ei = a[ix(i + ib, i + ib - 1, lda)];
+            a[ix(i + ib, i + ib - 1, lda)] = 1.0;
+            let rows_v = ihi - i - ib + 1;
+            let vb = submat(a, ix(i + ib, i, lda), lda, rows_v, ib);
+            dgemm(
+                b'N',
+                b'T',
+                ihi,
+                ihi - i - ib + 1,
+                ib,
+                -1.0,
+                &yw,
+                ldwork,
+                &vb,
+                rows_v,
+                1.0,
+                &mut a[ix(1, i + ib, lda)..],
+                lda,
+            )?;
+            a[ix(i + ib, i + ib - 1, lda)] = ei;
+            // dgehrd.f:325-331
+            let v1 = submat(a, ix(i + 1, i, lda), lda, ib - 1, ib - 1);
+            dtrmm(b'R', b'L', b'T', b'U', i, ib - 1, 1.0, &v1, (ib - 1).max(1), &mut yw, ldwork)?;
+            for j in 0..ib.saturating_sub(1) {
+                daxpy(i, -1.0, &yw[ldwork * j..], 1, &mut a[ix(1, i + j + 1, lda)..], 1);
+            }
+            // dgehrd.f:336-340: apply the block reflector from the left.
+            let vl = submat(a, ix(i + 1, i, lda), lda, ihi - i, ib);
+            dlarfb(
+                b'L',
+                b'T',
+                b'F',
+                b'C',
+                ihi - i,
+                n - i - ib + 1,
+                ib,
+                &vl,
+                ihi - i,
+                &tw,
+                LDT,
+                &mut a[ix(i + 1, i + ib, lda)..],
+                lda,
+                &mut yw,
+                ldwork,
+            )?;
+            i += nb;
+        }
     }
+    // dgehrd.f:346: DGEHD2 from I (ILO, or past the blocked loop).
     let mut work = vec![0.0_f64; n.max(1)];
-    dgehd2(n, ilo, ihi, a, lda, tau, &mut work)?;
+    dgehd2(n, i, ihi, a, lda, tau, &mut work)?;
     Ok(lwkopt)
+}
+
+/// Copies the `m`-by-`n` block at `a[base]` (leading dimension `ld`) into a
+/// dense column-major buffer with leading dimension `max(m, 1)`; used for
+/// read-only operands that share `A` with a written block.
+fn submat(a: &[f64], base: usize, ld: usize, m: usize, n: usize) -> Vec<f64> {
+    let lm = m.max(1);
+    let mut out = vec![0.0_f64; lm * n];
+    for c in 0..n {
+        for r in 0..m {
+            out[r + c * lm] = a[base + r + c * ld];
+        }
+    }
+    out
+}
+
+/// `DLAHR2` (`SRC/dlahr2.f:180-323`): reduce the first `nb` columns of
+/// `A(1,1)` (the slice `a`, i.e. upstream's `A(1,I)`) so that elements
+/// below the `k`-th subdiagonal are zero, returning `tau`, the triangular
+/// `T` and `Y = A*V*T`. Read-only operands that share an array with a
+/// written block are passed as copies (same values).
+///
+/// # Errors
+///
+/// Propagates BLAS errors.
+#[allow(clippy::too_many_arguments, clippy::many_single_char_names)]
+pub fn dlahr2(
+    n: usize,
+    k: usize,
+    nb: usize,
+    a: &mut [f64],
+    lda: usize,
+    tau: &mut [f64],
+    t: &mut [f64],
+    ldt: usize,
+    y: &mut [f64],
+    ldy: usize,
+) -> Result<(), LapackError> {
+    // dlahr2.f:216-217
+    if n <= 1 {
+        return Ok(());
+    }
+    let mut ei = 0.0_f64;
+    for i in 1..=nb {
+        if i > 1 {
+            // dlahr2.f:226-227: A(K+1:N,I) -= Y(K+1:N,1:I-1)*A(K+I-1,1:I-1)**T
+            let xr: Vec<f64> = (1..i).map(|c| a[ix(k + i - 1, c, lda)]).collect();
+            dgemv(b'N', n - k, i - 1, -1.0, &y[ix(k + 1, 1, ldy)..], ldy, &xr, 1, 1.0, &mut a[ix(k + 1, i, lda)..], 1)?;
+            // dlahr2.f:239-242
+            for r in 0..i - 1 {
+                t[ix(1 + r, nb, ldt)] = a[ix(k + 1 + r, i, lda)];
+            }
+            dtrmv(b'L', b'T', b'U', i - 1, &a[ix(k + 1, 1, lda)..], lda, &mut t[ix(1, nb, ldt)..], 1)?;
+            // dlahr2.f:246-248
+            {
+                let (ap, ax) = (&a[ix(k + i, 1, lda)..], &a[ix(k + i, i, lda)..]);
+                dgemv(b'T', n - k - i + 1, i - 1, 1.0, ap, lda, ax, 1, 1.0, &mut t[ix(1, nb, ldt)..], 1)?;
+            }
+            // dlahr2.f:252-254: T(1:I-1,1:I-1) upper, x = T(1:I-1,NB).
+            {
+                let (tl, tr) = t.split_at_mut(ix(1, nb, ldt));
+                dtrmv(b'U', b'T', b'N', i - 1, tl, ldt, tr, 1)?;
+            }
+            // dlahr2.f:258-260
+            let ab = submat(a, ix(k + i, 1, lda), lda, n - k - i + 1, i - 1);
+            dgemv(b'N', n - k - i + 1, i - 1, -1.0, &ab, (n - k - i + 1).max(1), &t[ix(1, nb, ldt)..], 1, 1.0, &mut a[ix(k + i, i, lda)..], 1)?;
+            // dlahr2.f:264-267
+            dtrmv(b'L', b'N', b'U', i - 1, &a[ix(k + 1, 1, lda)..], lda, &mut t[ix(1, nb, ldt)..], 1)?;
+            let tcol: Vec<f64> = t[ix(1, nb, ldt)..ix(1, nb, ldt) + (i - 1)].to_vec();
+            daxpy(i - 1, -1.0, &tcol, 1, &mut a[ix(k + 1, i, lda)..], 1);
+            // dlahr2.f:269
+            a[ix(k + i - 1, i - 1, lda)] = ei;
+        }
+        // dlahr2.f:275-278
+        let mut alpha = a[ix(k + i, i, lda)];
+        let xo = ix((k + i + 1).min(n), i, lda);
+        tau[i - 1] = dlarfg(n - k - i + 1, &mut alpha, &mut a[xo..], 1);
+        a[ix(k + i, i, lda)] = alpha;
+        ei = a[ix(k + i, i, lda)];
+        a[ix(k + i, i, lda)] = 1.0;
+        // dlahr2.f:282-284
+        {
+            let (ap, ax) = (&a[ix(k + 1, i + 1, lda)..], &a[ix(k + i, i, lda)..]);
+            dgemv(b'N', n - k, n - k - i + 1, 1.0, ap, lda, ax, 1, 0.0, &mut y[ix(k + 1, i, ldy)..], 1)?;
+        }
+        // dlahr2.f:285-287
+        {
+            let (ap, ax) = (&a[ix(k + i, 1, lda)..], &a[ix(k + i, i, lda)..]);
+            dgemv(b'T', n - k - i + 1, i - 1, 1.0, ap, lda, ax, 1, 0.0, &mut t[ix(1, i, ldt)..], 1)?;
+        }
+        // dlahr2.f:288-290: Y(K+1:N,I) -= Y(K+1:N,1:I-1)*T(1:I-1,I)
+        {
+            let (yl, yr) = y.split_at_mut(ix(1, i, ldy));
+            dgemv(b'N', n - k, i - 1, -1.0, &yl[ix(k + 1, 1, ldy).min(yl.len())..], ldy, &t[ix(1, i, ldt)..], 1, 1.0, &mut yr[k..], 1)?;
+        }
+        // dlahr2.f:291
+        dscal(n - k, tau[i - 1], &mut y[ix(k + 1, i, ldy)..], 1);
+        // dlahr2.f:295-299
+        dscal(i - 1, -tau[i - 1], &mut t[ix(1, i, ldt)..], 1);
+        {
+            let (tl, tr) = t.split_at_mut(ix(1, i, ldt));
+            dtrmv(b'U', b'N', b'N', i - 1, tl, ldt, tr, 1)?;
+        }
+        t[ix(i, i, ldt)] = tau[i - 1];
+    }
+    // dlahr2.f:302
+    a[ix(k + nb, nb, lda)] = ei;
+    // dlahr2.f:306-317
+    {
+        let src = submat(a, ix(1, 2, lda), lda, k, nb);
+        dlacpy(b'A', k, nb, &src, k.max(1), y, ldy);
+    }
+    dtrmm(b'R', b'L', b'N', b'U', k, nb, 1.0, &a[ix(k + 1, 1, lda)..], lda, y, ldy)?;
+    if n > k + nb {
+        dgemm(b'N', b'N', k, nb, n - k - nb, 1.0, &a[ix(1, 2 + nb, lda)..], lda, &a[ix(k + 1 + nb, 1, lda)..], lda, 1.0, y, ldy)?;
+    }
+    dtrmm(b'R', b'U', b'N', b'N', k, nb, 1.0, t, ldt, y, ldy)?;
+    Ok(())
 }
 
 /// `DORGHR` (`SRC/dorghr.f`): generate orthogonal `Q` from `DGEHRD`.

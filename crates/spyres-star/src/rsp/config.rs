@@ -149,6 +149,10 @@ pub struct RspConfig {
     /// Trace `build_rsp_model` / `do_LINA` / `relax_env` diagnostics to terminal (`false`, `controls.defaults:3423`, `rsp_build.f90:141,225,262,357-429`).
     #[serde(default)]
     pub trace_rsp_build_model: bool,
+    /// `RSP_testing` (`false`, `controls.defaults:3217`): extra checks in
+    /// `STAH` (`rsp_build.f90:707-748`). Not yet accepted from inlists.
+    #[serde(default)]
+    pub testing: bool,
     /// Divisor setting `IBOTOM = nz / nz_div_ibotom` (`30.0`).
     pub nz_div_ibotom: f64,
     /// Optical depth threshold for damping $L_t$ near surface (`2e2`).
@@ -198,13 +202,15 @@ pub struct RspConfig {
     pub max_logt_for_opacity_factor_on: f64,
     /// Upper $\log_{10} T$ bound where `opacity_factor` turns off (`-1.0`).
     pub max_logt_for_opacity_factor_off: f64,
-    /// Maximum per-step timestep growth factor (`1.2` in `controls.defaults`).
+    /// Copy of the general `max_timestep_factor` (`1.2` in
+    /// `controls.defaults`); the RSP driver reads `ts_stop`, as upstream
+    /// reads `s% max_timestep_factor` (`star/private/rsp.f90:650-652`).
     pub max_timestep_factor: f64,
-    /// Hard upper bound on timestep in $\mathrm{s}$ (`0.0` disables).
+    /// Copy of the general `max_timestep` in $\mathrm{s}$ (`0.0` disables).
     pub max_timestep: f64,
-    /// Forced fixed timestep in $\mathrm{s}$ (`0.0` disables).
+    /// Copy of the general `force_timestep` in $\mathrm{s}$ (`0.0` disables).
     pub force_timestep: f64,
-    /// Forced minimum timestep floor in $\mathrm{s}$ (`0.0` disables).
+    /// Copy of the general `force_timestep_min` in $\mathrm{s}$.
     pub force_timestep_min: f64,
 }
 
@@ -279,6 +285,7 @@ impl Default for RspConfig {
             report_undercorrections: false,
             report_limit_dt: false,
             trace_rsp_build_model: false,
+            testing: false,
             nz_div_ibotom: 30.0,
             min_tau_for_turbulent_flux: 2.0e2,
             kap_density_factor: -1.0,

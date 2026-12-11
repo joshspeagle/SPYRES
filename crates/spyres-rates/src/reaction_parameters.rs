@@ -4,24 +4,23 @@
 //! internal routines, `#1301`).
 //!
 //! Upstream fills module arrays (`reaction_inputs`, `std_reaction_Qs`, ...)
-//! in place. Here [`read_reaction_parameters`] takes the upstream module
-//! state it reads (the predefined reaction names, the nuclide catalog and the
-//! `weak_info.list` lookup) as arguments and returns the arrays it writes in
-//! [`ReactionParameters`]. All indices stored in the arrays are 1-based
-//! `chem_id` or reaction ids exactly as upstream stores them; the vectors
-//! themselves are 0-based (`ir - 1`).
+//! in place; so does `read_reaction_parameters_into`, on a
+//! [`RatesState`] (entry point `RatesState::read_reaction_parameters`). All
+//! indices stored in the arrays are 1-based `chem_id` or reaction ids exactly
+//! as upstream stores them; the vectors themselves are 0-based (`ir - 1`).
 //!
 //! `read_reaction_parameters` leaves `reaction_is_reverse`,
 //! `reaction_reaclib_lo/hi` and `reverse_reaction_id` at their
 //! `alloc_and_init_reaction_parameters` values (`rates_initialize.f90:1194-1199`),
 //! so they are not carried here.
 
-use std::collections::HashMap;
 use std::fmt;
 
 use spyres_chem::{category_id, NuclideCatalog};
-use spyres_const::LN2;
-use spyres_math::str_to_double;
+use spyres_utils::{IntegerDict, Records};
+
+use crate::mesa_io::{str_to_double_list, ListReal};
+use crate::rates_state::{fchar, RatesState, MAXLEN_REACTION_NAME};
 
 use crate::rates_api::{MAX_NUM_REACTION_INPUTS, MAX_NUM_REACTION_OUTPUTS};
 
@@ -128,129 +127,6 @@ impl fmt::Display for ReactionParametersError {
 
 impl std::error::Error for ReactionParametersError {}
 
-/// Arrays written by `read_reaction_parameters` (module variables of
-/// `rates_def`, one entry per reaction; entry `ir - 1` is reaction `ir`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct ReactionParameters {
-    /// `reaction_Name(ir)`.
-    pub reaction_name: Vec<String>,
-    /// `reaction_Info(ir)` (at most [`MAXLEN_REACTION_INFO`] characters).
-    pub reaction_info: Vec<String>,
-    /// `reaction_categories(ir)` (`-1` until read).
-    pub reaction_categories: Vec<i32>,
-    /// `reaction_screening_info(1:3, ir)`; `-1` where the field is blank
-    /// (`chem_get_iso_id` returns `nuclide_not_found`).
-    pub reaction_screening_info: Vec<[i32; 3]>,
-    /// `weak_reaction_info(1:2, ir)`.
-    pub weak_reaction_info: Vec<[i32; 2]>,
-    /// `reaction_ye_rho_exponents(1:2, ir)`.
-    pub reaction_ye_rho_exponents: Vec<[i32; 2]>,
-    /// `reaction_inputs(1:2*max_num_reaction_inputs, ir)`: pairs
-    /// `(count, chem_id)`.
-    pub reaction_inputs: Vec<[i32; 2 * MAX_NUM_REACTION_INPUTS]>,
-    /// `reaction_outputs(1:2*max_num_reaction_outputs, ir)`.
-    pub reaction_outputs: Vec<[i32; 2 * MAX_NUM_REACTION_OUTPUTS]>,
-    /// `std_reaction_Qs(ir)` (MeV; `-1d99` until read).
-    pub std_reaction_qs: Vec<f64>,
-    /// `std_reaction_neuQs(ir)` (MeV; `-1d99` until read).
-    pub std_reaction_neu_qs: Vec<f64>,
-    /// `weak_lowT_rate(ir)` (s^-1; `-1d99` until set).
-    pub weak_low_t_rate: Vec<f64>,
-}
-
-impl ReactionParameters {
-    /// `alloc_and_init_reaction_parameters` followed by the `reaction_Name`
-    /// array of `init1_rates_info` (`rates_initialize.f90:1171-1207, 1270-1285`).
-    fn new(predefined_names: &[String]) -> Self {
-        let n = predefined_names.len();
-        Self {
-            reaction_name: predefined_names.to_vec(),
-            reaction_info: vec![String::new(); n],
-            reaction_categories: vec![-1; n],
-            reaction_screening_info: vec![[0; 3]; n],
-            weak_reaction_info: vec![[0; 2]; n],
-            reaction_ye_rho_exponents: vec![[0; 2]; n],
-            reaction_inputs: vec![[0; 2 * MAX_NUM_REACTION_INPUTS]; n],
-            reaction_outputs: vec![[0; 2 * MAX_NUM_REACTION_OUTPUTS]; n],
-            std_reaction_qs: vec![-1e99; n],
-            std_reaction_neu_qs: vec![-1e99; n],
-            weak_low_t_rate: vec![-1e99; n],
-        }
-    }
-
-    /// `increase_num_reactions` plus the defaults `grow_reactions_arrays`
-    /// writes into the new entry (`rates_initialize.f90:1133-1168,
-    /// 1305-1366`). The new `reaction_Name` entry is left empty: upstream
-    /// copies the old names into a fresh array and never sets the new one
-    /// on the `r ` path.
-    fn increase_num_reactions(&mut self) {
-        self.reaction_name.push(String::new());
-        self.reaction_info.push(String::new());
-        self.reaction_categories.push(-1);
-        self.reaction_screening_info.push([0; 3]);
-        self.weak_reaction_info.push([0; 2]);
-        self.reaction_ye_rho_exponents.push([0; 2]);
-        self.reaction_inputs.push([0; 2 * MAX_NUM_REACTION_INPUTS]);
-        self.reaction_outputs
-            .push([0; 2 * MAX_NUM_REACTION_OUTPUTS]);
-        self.std_reaction_qs.push(-1e99);
-        self.std_reaction_neu_qs.push(-1e99);
-        self.weak_low_t_rate.push(-1e99);
-    }
-
-    /// `rates_reaction_id_max`.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.reaction_name.len()
-    }
-
-    /// Whether no reaction is defined.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.reaction_name.is_empty()
-    }
-
-    /// `get_Qtotal(ir)` (`rates_initialize.f90:1210-1243`), `ir` 1-based.
-    ///
-    /// # Errors
-    /// Returns [`ReactionParametersError::Chem`] if `reaction_Qtotal` fails
-    /// on an unknown `chem_id`.
-    pub fn get_qtotal(
-        &self,
-        ir: usize,
-        nuclides: &NuclideCatalog,
-    ) -> Result<f64, ReactionParametersError> {
-        let mut reactants: Vec<usize> = Vec::new();
-        let inp = &self.reaction_inputs[ir - 1];
-        for k in (0..2 * MAX_NUM_REACTION_INPUTS).step_by(2) {
-            let n = inp[k];
-            if n == 0 {
-                break;
-            }
-            let ii = chem_id(inp[k + 1])?;
-            for _ in 0..n {
-                reactants.push(ii);
-            }
-        }
-        let num_in = reactants.len();
-        let outp = &self.reaction_outputs[ir - 1];
-        for k in (0..2 * MAX_NUM_REACTION_OUTPUTS).step_by(2) {
-            let n = outp[k];
-            if n == 0 {
-                break;
-            }
-            let ii = chem_id(outp[k + 1])?;
-            for _ in 0..n {
-                reactants.push(ii);
-            }
-        }
-        let num_out = reactants.len() - num_in;
-        nuclides
-            .reaction_qtotal(num_in, num_out, &reactants)
-            .map_err(|e| ReactionParametersError::Chem(e.to_string()))
-    }
-}
-
 fn chem_id(id: i32) -> Result<usize, ReactionParametersError> {
     usize::try_from(id).map_err(|_| {
         ReactionParametersError::Chem(format!("negative chem_id {id}"))
@@ -337,8 +213,8 @@ fn read_int(
     Ok(token.parse::<i32>().unwrap_or(0))
 }
 
-/// `read_dbl` (`rates_initialize.f90:1060-1073`): `0` when blank or
-/// unparsable.
+/// `read_dbl` (`rates_initialize.f90:1053-1064`): `0` when blank
+/// (`len_trim == 0`) or when `str_to_double` fails.
 fn read_dbl(
     line: &Line,
     i: usize,
@@ -348,7 +224,13 @@ fn read_dbl(
     if s.trim_end_matches(' ').is_empty() {
         return Ok(0.0);
     }
-    Ok(str_to_double(&s).unwrap_or(0.0))
+    match str_to_double_list(&s) {
+        ListReal::Value(v) => Ok(v),
+        ListReal::End | ListReal::Bad => Ok(0.0),
+        ListReal::Null => {
+            Err(ReactionParametersError::UnsetIntegerRead { field: s })
+        }
+    }
 }
 
 fn bad(
@@ -364,49 +246,24 @@ fn bad(
     }
 }
 
-/// Parse `reactions.list` text (`read_reaction_parameters`,
-/// `rates/private/rates_initialize.f90:665-1131`).
-///
-/// * `text`: the file content, one record per line.
-/// * `predefined_names`: `reaction_Name(1:num_predefined_reactions)` as set by
-///   `set_reaction_names` (`rates_initialize.f90:1270-1285`); upstream seeds
-///   `reaction_names_dict` with them (`rates_def.f90:903-910`).
-/// * `nuclides`: the `chem_isos` catalog.
-/// * `weak_info`: `do_get_weak_info_list_id(name1, name2)` followed by
-///   reading `weak_info_list_halflife(j)` and `weak_info_list_Qneu(j)`;
-///   `None` when `j == 0`.
-///
-/// `set_weak_lowT_rate` (`rates_initialize.f90:403-459`) runs here before
-/// `finish_rates_def_init` fills `reaclib_rates` (`rates_initialize.f90:1256,
-/// 1262`), so `do_reaclib_indices_for_reaction` finds no reaction
-/// (`reaclib_eval.f90:249-253`) and only the `weak_info.list` half-life
-/// branch (`rates_initialize.f90:424-437`) is reached.
+/// The line loop and checks of `read_reaction_parameters`
+/// (`rates/private/rates_initialize.f90:699-843, 1073-1131`) on the text of
+/// the open file, writing the `rates_def` arrays of `st` in place
+/// (`alloc_and_init_reaction_parameters` has run).
 ///
 /// # Errors
 /// Returns the [`ReactionParametersError`] for every path where upstream
 /// stops or reads unset memory.
 #[allow(clippy::too_many_lines, clippy::cast_sign_loss)]
-pub fn read_reaction_parameters<F>(
+pub(crate) fn read_reaction_parameters_into(
+    st: &mut RatesState,
     text: &str,
-    predefined_names: &[String],
     nuclides: &NuclideCatalog,
-    weak_info: F,
-) -> Result<ReactionParameters, ReactionParametersError>
-where
-    F: Fn(&str, &str) -> Option<WeakInfoEntry>,
-{
-    let mut st = ReactionParameters::new(predefined_names);
-    // `reaction_names_dict` (`rates_def.f90:903-910`); a Fortran string
-    // compare ignores trailing blanks.
-    let mut names_dict: HashMap<String, usize> = HashMap::new();
-    for (idx, name) in predefined_names.iter().enumerate() {
-        names_dict.insert(name.trim_end_matches(' ').to_string(), idx + 1);
-    }
-
-    // `do cnt = 1, rates_reaction_id_max*10` (`rates_initialize.f90:704`);
+) -> Result<(), ReactionParametersError> {
+    // `do cnt = 1, rates_reaction_id_max*10` (`rates_initialize.f90:699`);
     // the bound is fixed on entry to the loop.
-    let max_lines = predefined_names.len() * 10;
-    for record in text.split_terminator('\n').take(max_lines) {
+    let max_lines = st.rates_reaction_id_max * 10;
+    for record in Records::new(text).take(max_lines) {
         let line = Line::new(record);
         if line.len == 0 {
             continue;
@@ -418,21 +275,25 @@ where
         let rname_full = line.field(1, 35)?;
         let rname = rname_full.trim_end_matches(' ').to_string();
 
-        let ir: usize;
-        if &line.buf[0..2] == b"r " {
+        let ir = if &line.buf[0..2] == b"r " {
             st.increase_num_reactions();
-            ir = st.len();
+            st.rates_reaction_id_max
         } else {
-            let found = names_dict.get(&rname).copied().unwrap_or(0);
-            if found == 0 {
-                st.increase_num_reactions();
-                ir = st.len();
-                st.reaction_name[ir - 1].clone_from(&rname);
-                names_dict.insert(rname.clone(), ir);
-            } else {
-                ir = found;
-            }
-        }
+            st.get_rates_reaction_id(&rname)
+        };
+        let ir = if ir == 0 {
+            st.increase_num_reactions();
+            let ir = st.rates_reaction_id_max;
+            // `reaction_Name(ir) = rname` (`character(len=32)`).
+            let name = fchar(&rname, MAXLEN_REACTION_NAME);
+            st.reaction_name[ir - 1] = Some(name.clone());
+            st.reaction_names_dict
+                .get_or_insert_with(IntegerDict::new)
+                .define(&name, i64::try_from(ir).unwrap_or(i64::MAX));
+            ir
+        } else {
+            ir
+        };
         let x = ir - 1;
 
         // read_inputs (`rates_initialize.f90:845-870`)
@@ -477,7 +338,9 @@ where
         // `len_trim(str) == 0` of `line(110:127)`.
         let q_field = line.field(110, 127)?;
         if q_field.trim_end_matches(' ').is_empty() {
-            st.std_reaction_qs[x] = st.get_qtotal(ir, nuclides)?;
+            st.std_reaction_qs[x] = st
+                .get_qtotal(ir, nuclides)
+                .map_err(|e| ReactionParametersError::Chem(e.to_string()))?;
         } else {
             st.std_reaction_qs[x] = read_dbl(&line, 110, 127)?;
         }
@@ -544,14 +407,16 @@ where
             && st.weak_reaction_info[x][0] > 0
             && st.weak_reaction_info[x][1] > 0
         {
-            let (n1, n2) = weak_names(&st, x, nuclides)?;
-            if let Some(w) = weak_info(&n1, &n2) {
-                st.std_reaction_neu_qs[x] = w.qneu;
+            let (n1, n2) = weak_names(st, x, nuclides)?;
+            let j = st.do_get_weak_info_list_id(&n1, &n2);
+            if j > 0 {
+                st.std_reaction_neu_qs[x] = st.weak_info_list_qneu[j - 1];
             }
         }
 
         if st.std_reaction_neu_qs[x] > 0.0 {
-            set_weak_low_t_rate(&mut st, x, nuclides, &weak_info)?;
+            st.set_weak_low_t_rate(ir, nuclides)
+                .map_err(|e| ReactionParametersError::Chem(e.to_string()))?;
         }
 
         // read_category_id (`rates_initialize.f90:1014-1026`)
@@ -581,7 +446,7 @@ where
 
     // check_std_reaction_Qs ... check_reaction_info
     // (`rates_initialize.f90:1086-1128`).
-    let n = st.len();
+    let n = st.rates_reaction_id_max;
     let count = (0..n).filter(|&i| st.std_reaction_qs[i] < -1e50).count();
     if count > 0 {
         return Err(ReactionParametersError::MissingEntries {
@@ -612,12 +477,12 @@ where
             count,
         });
     }
-    Ok(st)
+    Ok(())
 }
 
 /// `chem_isos% name(weak_reaction_info(1:2, ir))`.
 fn weak_names(
-    st: &ReactionParameters,
+    st: &RatesState,
     x: usize,
     nuclides: &NuclideCatalog,
 ) -> Result<(String, String), ReactionParametersError> {
@@ -634,30 +499,4 @@ fn weak_names(
         name(st.weak_reaction_info[x][0])?,
         name(st.weak_reaction_info[x][1])?,
     ))
-}
-
-/// `set_weak_lowT_rate` for the state seen while `reactions.list` is read
-/// (`rates_initialize.f90:403-459`): `reaclib_rates` is still empty, so the
-/// "not in reaclib" branch (`:424-437`) is the only one reached.
-fn set_weak_low_t_rate<F>(
-    st: &mut ReactionParameters,
-    x: usize,
-    nuclides: &NuclideCatalog,
-    weak_info: &F,
-) -> Result<(), ReactionParametersError>
-where
-    F: Fn(&str, &str) -> Option<WeakInfoEntry>,
-{
-    if st.weak_reaction_info[x][0] == 0 || st.weak_reaction_info[x][1] == 0 {
-        return Ok(());
-    }
-    let (n1, n2) = weak_names(st, x, nuclides)?;
-    if let Some(w) = weak_info(&n1, &n2) {
-        if w.halflife > 0.0 {
-            st.weak_low_t_rate[x] = LN2 / w.halflife;
-            return Ok(());
-        }
-    }
-    st.weak_low_t_rate[x] = -1e-99;
-    Ok(())
 }

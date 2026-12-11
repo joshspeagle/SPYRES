@@ -6,7 +6,7 @@ schema_version = 1
 [recipe]
 id = "rates_oracles"
 kind = "driver"
-description = "Nuclear reaction rate, screening, detailed-balance, pycnonuclear, and weaklib IEEE-754 hex oracle table."
+description = "Nuclear reaction rate, screening, detailed-balance, pycnonuclear, and weaklib IEEE-754 hex oracle tables, plus the rates_def and suzuki_tables module state built by the faithful readers."
 modules = ["rates"]
 mesa_version = "r26.4.1"
 mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
@@ -20,11 +20,25 @@ deterministic = true
 sources = [
   "benchmarks/fortran_mesa/rates_oracles/Makefile",
   "benchmarks/fortran_mesa/rates_oracles/gen_rates_oracles.f90",
+  "benchmarks/fortran_mesa/rates_oracles/gen_rates_extended_oracles.f90",
+  "benchmarks/fortran_mesa/rates_oracles/gen_reaction_parameters_oracle.f90",
+  "benchmarks/fortran_mesa/rates_oracles/gen_weaklib_setup_oracle.f90",
+  "benchmarks/fortran_mesa/rates_oracles/gen_reaclib_extract_oracle.f90",
+  "benchmarks/fortran_mesa/rates_oracles/gen_rates_state_oracle.f90",
+  "benchmarks/fortran_mesa/rates_oracles/gen_suzuki_tables_oracle.f90",
 ]
 commands = [
   "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
 ]
-outputs = ["benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_oracles.tsv"]
+outputs = [
+  "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_oracles.tsv",
+  "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_extended_oracles.tsv",
+  "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaction_parameters_oracle.tsv",
+  "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_weaklib_setup_oracle.tsv",
+  "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_reaclib_extract_oracle.tsv",
+  "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_rates_state_oracle.tsv",
+  "benchmarks/fortran_mesa/rates_oracles/mesa_26_4_1_suzuki_tables_oracle.tsv",
+]
 
 [recipe.env]
 MESA_TEMP_CACHES_DISABLE = "1"

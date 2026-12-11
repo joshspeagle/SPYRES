@@ -215,13 +215,11 @@ impl StarModel {
             )));
         }
         if self.controls.use_mass_corrections {
-            let mc_nz =
-                self.aux.mass_correction.get(nz - 1).copied().unwrap_or(1.0);
-            self.m_grav[nz - 1] = self.m_center + self.dm[nz - 1] * mc_nz;
+            self.m_grav[nz - 1] = self.m_center
+                + self.dm[nz - 1] * self.aux.mass_correction[nz - 1];
             for k in (0..nz - 1).rev() {
-                let mc =
-                    self.aux.mass_correction.get(k).copied().unwrap_or(1.0);
-                self.m_grav[k] = self.m_grav[k + 1] + self.dm[k] * mc;
+                self.m_grav[k] = self.m_grav[k + 1]
+                    + self.dm[k] * self.aux.mass_correction[k];
             }
         } else {
             self.m_grav[..nz].copy_from_slice(&self.m[..nz]);
@@ -239,18 +237,25 @@ impl StarModel {
     /// `aux.rmid_start[k] < 0.0` (`set_rmid` in
     /// `star/private/star_utils.f90:1024-1064`).
     ///
+    /// An empty range (`nzlo >= nzhi_excl`) sets nothing, as upstream's
+    /// `do k=nzlo, nzhi` loop.
+    ///
     /// # Errors
-    /// Returns [`StarError::InvalidInput`] if `nzlo > nzhi_excl`,
-    /// `nzhi_excl > nz`, or `r` / `rmid` are shorter than `nz`.
+    /// Returns [`StarError::InvalidInput`] if a cell of a non-empty range is
+    /// past `nz` (a write past the arrays upstream, `#169`) or `r` / `rmid`
+    /// are shorter than `nz`.
     pub fn set_rmid_range(
         &mut self,
         nzlo: usize,
         nzhi_excl: usize,
     ) -> Result<(), StarError> {
         let nz = self.nz;
-        if nzlo > nzhi_excl || nzhi_excl > nz {
+        if nzlo >= nzhi_excl {
+            return Ok(());
+        }
+        if nzhi_excl > nz {
             return Err(StarError::InvalidInput(format!(
-                "set_rmid_range invalid range [{nzlo}, {nzhi_excl}) for nz={nz}"
+                "set_rmid: cell {nzhi_excl} is past nz = {nz} (#169)"
             )));
         }
         if self.r.len() < nz || self.rmid.len() < nz {
@@ -668,10 +673,8 @@ impl StarModel {
             for k in 0..self.nz {
                 let et = self.aux.rsp.et_rsp[k].max(0.0);
                 self.aux.etrb[k] = et;
-                self.aux.rsp.w_start[k] = et.sqrt();
                 self.aux.rsp.ptrb_start[k] = alfap * self.rho[k] * et;
             }
-            self.aux.rsp.lt_start.clone_from(&self.aux.rsp.lt_rsp);
             self.aux.rsp.csound_start_rsp.clone_from(&self.csound);
         }
         self.pack_xh();
@@ -700,12 +703,27 @@ impl StarModel {
         // step on the new mesh, before phase separation and element diffusion
         // change the energies (`evolve.f90:420-431, 622-639`).
         self.peos_start.clone_from(&self.peos);
+        // `s% Peos_face_start(k) = get_Peos_face_val(s,k)`
+        // (`star/private/struct_burn_mix.f90:300`; `star/private/star_utils.f90`
+        // `get_Peos_face_val`: `alfa*Peos(k) + beta*Peos(k-1)`, `Peos(1)` at k = 1).
+        let peos_face_start: Vec<f64> = (0..self.nz)
+            .map(|k| self.face_value_alfa_beta(&self.peos, k))
+            .collect();
+        self.aux.peos_face_start = peos_face_start;
         self.non_nuc_neu_start.clone_from(&self.non_nuc_neu);
         self.xa_start.clone_from(&self.xa);
         self.xa_sub_xa_start.clear();
+        // `if (s% RSP2_flag) call set_etrb_start_vars(s,ierr)` before the
+        // `xh_start` copy (`star/private/struct_burn_mix.f90:332-334`).
+        if self.controls.rsp2_flag {
+            crate::rsp::rsp2_ad::set_etrb_start_vars(self)?;
+        }
         self.xh_start.clone_from(&self.xh);
         self.aux.opacity_start_surf =
             self.opacity.first().copied().unwrap_or(0.0);
+        // `s% m_grav_start(k) = s% m_grav(k)`
+        // (`star/private/struct_burn_mix.f90:329`).
+        self.aux.m_grav_start.clone_from(&self.m_grav);
         let mut de_drho = vec![0.0; self.nz];
         for (dst, row) in de_drho.iter_mut().zip(self.eos_res.iter()) {
             *dst = row[I_DE_DRHO];

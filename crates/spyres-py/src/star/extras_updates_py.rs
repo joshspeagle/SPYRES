@@ -163,11 +163,18 @@ pub(crate) fn apply_star_updates(
             "use_other_screening" => {
                 model.controls.use_other_screening = val.extract::<bool>()?;
             }
+            "use_other_pressure" => {
+                model.controls.use_other_pressure = val.extract::<bool>()?;
+            }
             "use_other_surface_pt" => {
                 model.controls.use_other_surface_pt = val.extract::<bool>()?;
             }
             "use_other_alpha_mlt" => {
                 model.controls.use_other_alpha_mlt = val.extract::<bool>()?;
+            }
+            "use_other_opacity_factor" => {
+                model.controls.use_other_opacity_factor =
+                    val.extract::<bool>()?;
             }
             "use_other_before_struct_burn_mix" => {
                 model.controls.use_other_before_struct_burn_mix =

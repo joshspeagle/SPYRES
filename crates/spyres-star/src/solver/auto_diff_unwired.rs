@@ -170,7 +170,7 @@ pub struct UnwrappedStarAd {
     pub dxtra2_p1: f64,
 }
 
-/// Converts a 24-slot [`StarAdOrder1`] (whose family ordering in
+/// Converts a 27-slot [`StarAdOrder1`] (whose family ordering in
 /// `crates/spyres-star/src/state/star_ad.rs` differs from MESA's 33-slot layout)
 /// into upstream 33-slot [`AutoDiffRealStarOrder1`].
 #[must_use]
@@ -200,6 +200,9 @@ pub fn star24_to_star33(ad: &StarAdOrder1) -> AutoDiffRealStarOrder1 {
     d1[I33_W_DIV_WC_M1] = ad.d1[star_ad::I_W_DIV_WC_M1];
     d1[I33_W_DIV_WC_00] = ad.d1[star_ad::I_W_DIV_WC_00];
     d1[I33_W_DIV_WC_P1] = ad.d1[star_ad::I_W_DIV_WC_P1];
+    d1[I33_JROT_M1] = ad.d1[star_ad::I_JROT_M1];
+    d1[I33_JROT_00] = ad.d1[star_ad::I_JROT_00];
+    d1[I33_JROT_P1] = ad.d1[star_ad::I_JROT_P1];
     AutoDiffRealStarOrder1::new(ad.val, d1)
 }
 

@@ -11,7 +11,10 @@ use spyres_autodiff::f_min_mesa;
 use spyres_const::{
     MixingType, CLIGHT, MSUN, ONE_THIRD, PI, RSUN, SECYER, STANDARD_CGRAV,
 };
-use spyres_math::{exp, pow, pow2, pow3, pow4, pow5, pow6, pow8};
+use spyres_math::{
+    exp, f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa, pow,
+    pow2, pow3, pow4, pow5, pow6, pow8,
+};
 use spyres_star::StarModel;
 
 use crate::inlist::controls::BinaryInlistControls;
@@ -29,10 +32,15 @@ pub fn eval_jdot_gr(
 ) -> f64 {
     let bs4 = pow4(separation);
     let clight5 = pow5(CLIGHT);
-    let cgrav3 = STANDARD_CGRAV * STANDARD_CGRAV * STANDARD_CGRAV;
-    -(32.0 * cgrav3 * m_accretor * m_donor * (m_accretor + m_donor)
-        / (5.0 * clight5 * bs4)
-        * j_orb)
+    let cgrav3 =
+        f_mul_mesa(f_mul_mesa(STANDARD_CGRAV, STANDARD_CGRAV), STANDARD_CGRAV);
+    let num = f_mul_mesa(
+        f_mul_mesa(f_mul_mesa(f_mul_mesa(32.0, cgrav3), m_accretor), m_donor),
+        f_add_mesa(m_accretor, m_donor),
+    );
+    let den = f_mul_mesa(f_mul_mesa(5.0, clight5), bs4);
+    let mag = f_mul_mesa(f_div_mesa(num, den), j_orb);
+    f64::from_bits(mag.to_bits() ^ 0x8000_0000_0000_0000)
 }
 
 /// Evaluates orbital angular momentum loss due to mass loss from the system
@@ -89,22 +97,70 @@ pub fn eval_jdot_ml_with_star_masses(
     mdot_sys_cct: f64,
     gamma_mt: f64,
 ) -> f64 {
-    let mut jdot_ml = (mdot_sys_tr_donor + mdot_sys_wind_donor)
-        * pow2(m_accretor / (m_accretor + m_donor) * separation)
-        * 2.0
-        * PI
-        / period
-        * (1.0 - pow2(eccentricity)).sqrt();
-    jdot_ml += (mdot_sys_tr_accretor + mdot_sys_wind_accretor)
-        * pow2(m_donor / (m_accretor + m_donor) * separation)
-        * 2.0
-        * PI
-        / period
-        * (1.0 - pow2(eccentricity)).sqrt();
-    jdot_ml += mdot_sys_cct
-        * gamma_mt
-        * (STANDARD_CGRAV * (star_masses_g[0] + star_masses_g[1]) * separation)
-            .sqrt();
+    let ecc_fac = f_sqrt_mesa(f_sub_mesa(1.0, pow2(eccentricity)));
+    let mut jdot_ml = f_mul_mesa(
+        f_div_mesa(
+            f_mul_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(
+                        f_add_mesa(mdot_sys_tr_donor, mdot_sys_wind_donor),
+                        pow2(f_mul_mesa(
+                            f_div_mesa(
+                                m_accretor,
+                                f_add_mesa(m_accretor, m_donor),
+                            ),
+                            separation,
+                        )),
+                    ),
+                    2.0,
+                ),
+                PI,
+            ),
+            period,
+        ),
+        ecc_fac,
+    );
+    jdot_ml = f_add_mesa(
+        jdot_ml,
+        f_mul_mesa(
+            f_div_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(
+                            f_add_mesa(
+                                mdot_sys_tr_accretor,
+                                mdot_sys_wind_accretor,
+                            ),
+                            pow2(f_mul_mesa(
+                                f_div_mesa(
+                                    m_donor,
+                                    f_add_mesa(m_accretor, m_donor),
+                                ),
+                                separation,
+                            )),
+                        ),
+                        2.0,
+                    ),
+                    PI,
+                ),
+                period,
+            ),
+            ecc_fac,
+        ),
+    );
+    jdot_ml = f_add_mesa(
+        jdot_ml,
+        f_mul_mesa(
+            f_mul_mesa(mdot_sys_cct, gamma_mt),
+            f_sqrt_mesa(f_mul_mesa(
+                f_mul_mesa(
+                    STANDARD_CGRAV,
+                    f_add_mesa(star_masses_g[0], star_masses_g[1]),
+                ),
+                separation,
+            )),
+        ),
+    );
     jdot_ml
 }
 

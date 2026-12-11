@@ -9,9 +9,10 @@ use std::fmt::{self, Display};
 /// `rates/public/rates_def.f90`.
 pub const NUM_PREDEFINED_REACTIONS: usize = 307;
 
-/// Total number of bundled reaction slots (`307` predefined + `r1..r9` generic
-/// rate tables = `316`).
-pub const NUM_BUNDLED_REACTIONS: usize = 316;
+/// Number of reactions after `rates_init` reads `reactions.list`: `307`
+/// predefined plus `r1`..`r9` and `r34` appended as ids `308..=317`
+/// (`rates/private/rates_initialize.f90:728-745`).
+pub const NUM_BUNDLED_REACTIONS: usize = 317;
 
 /// Minimum temperature $T_9 = 10^{-2}$ ($\log_{10} T = 7.0$) below which strong
 /// REACLIB rates are zeroed (`reaclib_min_T9 = 1d-2` in `rates_def.f90`).

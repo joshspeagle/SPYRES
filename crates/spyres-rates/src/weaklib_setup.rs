@@ -37,6 +37,9 @@ pub enum WeaklibSetupError {
     /// reads `T9s(0)` or `lYeRhos(0)` (`weaklib_tables.f90:276-290`),
     /// outside the array (deferred issue #1442).
     TooFewPoints,
+    /// `x_alfa` outside `[0, 1]` in `setup_for_linear_interp`, where
+    /// upstream calls `mesa_error` (`weaklib_tables.f90:416-422`).
+    XAlfa(f64),
 }
 
 impl fmt::Display for WeaklibSetupError {
@@ -47,6 +50,7 @@ impl fmt::Display for WeaklibSetupError {
             Self::TooFewPoints => {
                 write!(f, "weaklib table has fewer than two points on an axis")
             }
+            Self::XAlfa(v) => write!(f, "weaklib: x_alfa {v} outside [0, 1]"),
         }
     }
 }
@@ -401,4 +405,145 @@ pub fn do_bicubic_interpolations(
                 + cx * (cydi * fin(3, 1, 0) + cyd * fin(3, 1, 1)));
 
     (fval, df_dx, df_dy)
+}
+
+/// Result of [`interpolate_weaklib_table`]: upstream's six `intent(out)`
+/// values and `ierr`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeaklibInterp {
+    /// `lambda`.
+    pub lambda: f64,
+    /// `dlambda_dlnT`.
+    pub dlambda_dln_t: f64,
+    /// `dlambda_dlnRho`.
+    pub dlambda_dln_rho: f64,
+    /// `Qneu`.
+    pub qneu: f64,
+    /// `dQneu_dlnT`.
+    pub dqneu_dln_t: f64,
+    /// `dQneu_dlnRho`.
+    pub dqneu_dln_rho: f64,
+    /// `ierr` of the last `do_*_interp` call (`-1` when the linear `lneutrino`
+    /// value is bad, `weaklib_tables.f90:478-480`).
+    pub ierr: i32,
+}
+
+/// Linear-interpolation weights of `setup_for_linear_interp`
+/// (`weaklib_tables.f90:409-453`), 0-based cell.
+struct LinearCell {
+    ix: usize,
+    jy: usize,
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+    x_alfa: f64,
+    x_beta: f64,
+    y_alfa: f64,
+    y_beta: f64,
+}
+
+/// `do_linear_interp` (`weaklib_tables.f90:455-493`) for quantity `ii`.
+fn do_linear_interp(
+    table: &WeaklibRateTable,
+    ii: usize,
+    c: &LinearCell,
+) -> (f64, f64, f64, i32) {
+    let f = |dx: usize, dy: usize| {
+        table.data[table.index(0, c.ix + dx, c.jy + dy, ii)]
+    };
+    let fx0 = c.y_alfa * f(0, 0) + c.y_beta * f(0, 1);
+    let fx1 = c.y_alfa * f(1, 0) + c.y_beta * f(1, 1);
+    let fy0 = c.x_alfa * f(0, 0) + c.x_beta * f(1, 0);
+    let fy1 = c.x_alfa * f(0, 1) + c.x_beta * f(1, 1);
+    let fval = c.x_alfa * fx0 + c.x_beta * fx1;
+    let df_dx = (fx1 - fx0) / (c.x1 - c.x0);
+    let df_dy = (fy1 - fy0) / (c.y1 - c.y0);
+    let ierr = if spyres_utils::is_bad(fval) { -1 } else { 0 };
+    (fval, df_dx, df_dy, ierr)
+}
+
+/// `interpolate_weaklib_table(table, T9, lYeRho, lambda, dlambda_dlnT,
+/// dlambda_dlnRho, Qneu, dQneu_dlnT, dQneu_dlnRho, ierr)`
+/// (`rates/private/weaklib_tables.f90:185-495`), with the module variable
+/// `weak_bicubic` (`rates/public/rates_def.f90:242`) as an argument: the
+/// bicubic path (`:213-231`, [`setup_for_bicubic_interpolations`],
+/// [`do_bicubic_interpolations`]) or the linear one (`:215, 233-244`), then
+/// `lambda`, `Qneu` and their derivatives (`:248-264`).
+///
+/// # Errors
+/// [`WeaklibSetupError::TooFewPoints`] where `find_location` reads
+/// `T9s(0)` (deferred `#1442`), and [`WeaklibSetupError::XAlfa`] for the
+/// `x_alfa` outside `[0, 1]` that upstream stops on with `mesa_error`
+/// (`:416-422`).
+pub fn interpolate_weaklib_table(
+    table: &WeaklibRateTable,
+    t9: f64,
+    ly_e_rho: f64,
+    weak_bicubic: bool,
+) -> Result<WeaklibInterp, WeaklibSetupError> {
+    let mut ierr = 0;
+    let mut chan = [(0.0, 0.0, 0.0); 3];
+    if weak_bicubic {
+        // weaklib_tables.f90:213-231
+        let s = setup_for_bicubic_interpolations(table, t9, ly_e_rho)?;
+        for (ii, out) in chan.iter_mut().enumerate() {
+            *out = do_bicubic_interpolations(table, ii, &s);
+            ierr = 0;
+        }
+    } else {
+        // setup_for_linear_interp (weaklib_tables.f90:409-453)
+        let (ix, jy) = find_location(table, t9, ly_e_rho)?;
+        let (x0, x1) = (table.t9s[ix], table.t9s[ix + 1]);
+        let (y0, y1) = (table.ly_e_rhos[jy], table.ly_e_rhos[jy + 1]);
+        let x_beta = (t9 - x0) / (x1 - x0);
+        let x_alfa = 1.0 - x_beta;
+        if x_alfa < 0.0 || x_alfa > 1.0 {
+            return Err(WeaklibSetupError::XAlfa(x_alfa));
+        }
+        let y_beta = (ly_e_rho - y0) / (y1 - y0);
+        let y_alfa = 1.0 - y_beta;
+        // :427-440 only writes diagnostics (the mesa_error is commented out).
+        let c = LinearCell {
+            ix,
+            jy,
+            x0,
+            x1,
+            y0,
+            y1,
+            x_alfa,
+            x_beta,
+            y_alfa,
+            y_beta,
+        };
+        for (ii, out) in chan.iter_mut().enumerate() {
+            let (v, dx, dy, e) = do_linear_interp(table, ii, &c);
+            *out = (v, dx, dy);
+            ierr = e;
+        }
+    }
+    let [(ldecay, d_ldecay_dt9, d_ldecay_dly), (lcapture, d_lcapture_dt9, d_lcapture_dly), (lneutrino, d_lneutrino_dt9, d_lneutrino_dly)] =
+        chan;
+    // weaklib_tables.f90:248-264
+    let ln10 = spyres_const::LN10;
+    let decay = spyres_math::exp10(ldecay);
+    let capture = spyres_math::exp10(lcapture);
+    let lambda = decay + capture;
+    let dlambda_dln_t =
+        ln10 * t9 * (decay * d_ldecay_dt9 + capture * d_lcapture_dt9);
+    let dlambda_dln_rho = decay * d_ldecay_dly + capture * d_lcapture_dly;
+    let qneu = spyres_math::exp10(lneutrino) / lambda;
+    let dqneu_dln_t =
+        ln10 * t9 * qneu * d_lneutrino_dt9 - dlambda_dln_t * qneu / lambda;
+    let dqneu_dln_rho =
+        qneu * d_lneutrino_dly - dlambda_dln_rho * qneu / lambda;
+    Ok(WeaklibInterp {
+        lambda,
+        dlambda_dln_t,
+        dlambda_dln_rho,
+        qneu,
+        dqneu_dln_t,
+        dqneu_dln_rho,
+        ierr,
+    })
 }

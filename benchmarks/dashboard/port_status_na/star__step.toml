@@ -87,20 +87,6 @@ reason = "Prints explanatory terminal column descriptions to Fortran stdout."
 
 [[na]]
 upstream_path = "star/private/do_one_utils.f90"
-routine = "do_show_terminal_header"
-parent = ""
-category = "terminal_output"
-reason = "Writes terminal column headers to stdout and optional extra_terminal_output_file."
-
-[[na]]
-upstream_path = "star/private/do_one_utils.f90"
-routine = "do_terminal_summary"
-parent = ""
-category = "terminal_output"
-reason = "Writes per-step terminal summary lines to stdout and optional extra_terminal_output_file."
-
-[[na]]
-upstream_path = "star/private/do_one_utils.f90"
 routine = "model_is_okay"
 parent = ""
 category = "dead_code"
@@ -108,38 +94,10 @@ reason = "Private unexported function with zero callers anywhere in MESA star/ a
 
 [[na]]
 upstream_path = "star/private/do_one_utils.f90"
-routine = "output_terminal_header"
-parent = ""
-category = "terminal_output"
-reason = "Formats multi-line ASCII terminal header tables onto a Fortran I/O unit."
-
-[[na]]
-upstream_path = "star/private/do_one_utils.f90"
-routine = "output_terminal_summary"
-parent = ""
-category = "terminal_output"
-reason = "Formats 3-line ASCII terminal step summaries onto a Fortran I/O unit."
-
-[[na]]
-upstream_path = "star/private/do_one_utils.f90"
 routine = "save_profile"
 parent = ""
 category = "dead_code"
 reason = "Private unexported wrapper calling set_save_profiles_info with zero callers in MESA star/ and absent from do_one_utils.o (public star_lib::save_profile calls profile::write_profile_info)."
-
-[[na]]
-upstream_path = "star/private/do_one_utils.f90"
-routine = "write_terminal_header"
-parent = ""
-category = "terminal_output"
-reason = "Guards and emits MESA formatted ASCII terminal table headers omitted by SPYRES."
-
-[[na]]
-upstream_path = "star/private/do_one_utils.f90"
-routine = "show_trace_history_values"
-parent = "output_terminal_summary"
-category = "terminal_output"
-reason = "Prints trace_history_value_name scalars to Fortran terminal I/O units."
 
 [[na]]
 upstream_path = "star/private/element_diffusion.f90"

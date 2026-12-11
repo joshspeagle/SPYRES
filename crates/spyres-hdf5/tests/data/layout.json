@@ -1,0 +1,11 @@
+{
+  "h5py": "3.16.0",
+  "hdf5": "2.0.0",
+  "files": [
+    "earliest.h5",
+    "elink.h5",
+    "filters.h5",
+    "latest.h5",
+    "userblock.h5"
+  ]
+}

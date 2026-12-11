@@ -1,0 +1,1933 @@
+
+
+ Change istdpr to  9
+ Enter res_adipar with i_param =           2
+ Enter res_adipar with i_param =           1
+ cntrd
+ mod.osc.cst.int.out                                   @
+ ifind,xmod,imlds,in,nprmod
+          -1   0.0000000000000000                2           1           0     @
+ xtrnct,ntrnsf,imdmod
+   0.0000000000000000                0           1     @
+ el,nsel,els1,dels,dfsig1,dfsig2,nsig1,nsig2
+   2.0000000000000000                0   2.0000000000000000        1.0000000000000000        0.0000000000000000        0.0000000000000000                1           1     @
+ itrsig,sig1,istsig,inomd1,itrds
+           1   238.49571453085784                1           1          10     @
+ dfsig,nsig,iscan,sig2
+   1901788500436.3503                2         120   1321.2965099499349          @
+ eltrw1, eltrw2, sgtrw1, sgtrw2
+   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000          @
+  cgrav
+   6.6743000000000004E-008     @
+ iplneq,iturpr,icow,alb
+           0           0           0   1.0000000000000000          @
+ istsbc,fctsbc,ibotbc,fcttbc
+           1   0.0000000000000000                0   0.0000000000000000          @
+ mdintg,iriche,xfit,fcnorm,eps,epssol,itmax,dsigre
+           5           0  0.98999999999999999       0.50000000000000000        2.0000000000000001E-013   1.0000000000000001E-005           8   0.0000000000000000          @
+ fsig,dsigmx,irsevn,xmnevn,nftmax,itsord
+   1.0000000000000000E-003  0.10000000000000001                2   0.0000000000000000                3          -1     @
+ nout,nprcen,irsord,iekinr
+          10           0          20           1     @
+ iper,ivarf,kvarf,npvarf,nfmode
+           1           1           2           0           0     @
+ irotkr,nprtkr,igm1kr,npgmkr,ispcpr
+           0           0           0           0           6     @
+ icaswn, sigwn1, sigwn2, frqwn1, frqwn2, iorwn1, iorwn2, frlwn1, frlwn2
+          -1   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000            -5000         100   0.0000000000000000       -1.0000000000000000          @
+ itssol,idgtss,moddet,iprdet,npout
+           0           0           0           0           0     @
+ imstsl,imissl,imjssl,idgnrk
+           1           2           2           0     @
+
+
+
+          ************************************************************
+ set nwmod no. 1 to           0
+
+ Enter res_adimod
+
+
+ Finish setting model with M =   1.26914 Msun, R =  1.36066E+11 cm
+
+
+
+
+          ************************************************************
+
+
+     l   =   2.0000000
+
+ surface mechanical boundary condition assumes isothermal atmosphere
+
+
+
+
+ factor x**(l-1) taken out up to x =  0.005435
+
+
+
+
+  scan in sigma**2
+
+
+ isig,sig,det,det/detnrm:     1   238.4957145309 -4.771E+05  7.561E-04
+ isig,sig,det,det/detnrm:     2   243.9528473638 -9.721E+05  1.827E-03
+ isig,sig,det,det/detnrm:     3   249.4717095783 -1.345E+06  3.461E-03
+ isig,sig,det,det/detnrm:     4   255.0523011745 -1.474E+06  6.040E-03
+ isig,sig,det,det/detnrm:     5   260.6946221523 -1.307E+06  9.975E-03
+ isig,sig,det,det/detnrm:     6   266.3986725117 -8.716E+05  1.557E-02
+ isig,sig,det,det/detnrm:     7   272.1644522527 -2.710E+05  1.457E-02
+ isig,sig,det,det/detnrm:     8   277.9919613753  3.522E+05  4.795E-03
+ isig,sig,det,det/detnrm:     9   283.8811998795  8.554E+05  5.271E-03
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.005715
+
+
+
+ isig,sig,det,det/detnrm:   0   274.6987007075  6.261E+03  1.908E-04
+ isig,sig,det,det/detnrm:   1   275.2868778817  6.378E+04  1.674E-03
+ isig,sig,det,det/detnrm:   2   274.6346820345 -3.059E+01  9.481E-07
+ isig,sig,det,det/detnrm:   3   274.6349946604  1.478E-01  4.582E-09
+ isig,sig,det,det/detnrm:   4   274.6349931566  2.992E-07  9.274E-15
+
+
+ error minimizing is, js =    2    2
+
+
+  c:  6.14151E-05  1.53937E-06  1.00000E+00  2.41470E-06
+
+ cancellation factor =  2.96461E-01
+
+
+ squared frequency =   274.6349931566
+
+ period =  2.44343E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.52164E-03 and occurs at x =   0.9972599
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  2.34207E-06 -5.02091E-05  1.26645E-06 -1.23586E-06       5.07333E-04 -4.44018E-03
+  361  0.0743794  3.30381E-05  8.14685E-05  9.45679E-06  8.04237E-06       1.09993E-02  1.10730E-02
+  541  0.1954492  4.10484E-05  2.32662E-04  3.57051E-05 -1.45889E-05       1.97170E-02  4.56241E-02
+  721  0.4051424 -1.32025E-04 -2.41309E-04 -1.20121E-06 -5.38295E-05      -4.23670E-02 -3.16132E-02
+  901  0.7359594  1.21147E-03  2.32828E-04  4.41394E-06  4.41690E-05       1.61088E-01  1.26389E-02
+ 1081  0.9215328 -5.76739E-03 -9.38743E-05  2.70507E-06 -4.93687E-05      -3.31720E-01 -2.20426E-03
+ 1261  0.9746491 -9.93178E-03  7.45208E-04  2.65800E-06 -1.59039E-05      -2.18422E-01  6.69069E-03
+ 1441  0.9913104  2.79137E-02 -1.66109E-03  2.38974E-06 -1.45688E-06       2.04242E-01 -4.96187E-03
+ 1621  0.9980025  5.85723E-01  7.96428E-03  2.41476E-06 -1.05735E-06       9.78676E-01  5.43272E-03
+ 1801  0.9999823  9.96884E-01  1.97406E-02  2.41472E-06 -3.43946E-06       7.73630E-01  6.25421E-03
+ 1809  0.9999996  1.00000E+00  1.98364E-02  2.41470E-06 -3.48669E-06       7.61519E-01  6.16692E-03
+
+
+
+ this is a p 7(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  5.92951E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  2.7464009E+02.  as/av =  6.33348E-02
+
+ period from eigenvalue    =   24.434299 minutes
+
+ period from var. integral =   24.434072 minutes
+
+ freqv. from var. integral =    0.682108 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    10   289.8321677653  1.028E+06  4.210E-03
+ isig,sig,det,det/detnrm:    11   295.8448650328  1.048E+06  3.111E-03
+ isig,sig,det,det/detnrm:    12   301.9192916818  8.646E+05  2.154E-03
+ isig,sig,det,det/detnrm:    13   308.0554477125  5.617E+05  1.309E-03
+ isig,sig,det,det/detnrm:    14   314.2533331248  2.458E+05  5.682E-04
+ isig,sig,det,det/detnrm:    15   320.5129479187  1.531E+04  3.470E-05
+ isig,sig,det,det/detnrm:    16   326.8342920942 -6.778E+04  1.397E-04
+ isig,sig,det,det/detnrm:    17   333.2173656513  5.355E+03  9.250E-06
+
+
+ Fine scan from sig = 3.205129E+02 to  3.332174E+02
+ isig,sig,det,det/detnrm:     2   320.7722217500  8.723E+03  1.973E-05
+ isig,sig,det,det/detnrm:     3   321.0314955813  2.399E+03  5.415E-06
+ isig,sig,det,det/detnrm:     4   321.2907694125 -3.659E+03  8.237E-06
+ isig,sig,det,det/detnrm:     5   321.5500432438 -9.449E+03  2.122E-05
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.005971
+
+
+
+ isig,sig,det,det/detnrm:   0   321.1341872325 -2.915E+01  7.176E-08
+ isig,sig,det,det/detnrm:   1   321.1601229093 -5.856E+02  1.441E-06
+ isig,sig,det,det/detnrm:   2   321.1328284298  6.722E-02  1.655E-10
+ isig,sig,det,det/detnrm:   3   321.1328315627 -1.550E-04  3.816E-13
+ isig,sig,det,det/detnrm:   4   321.1328315555  9.322E-08  2.295E-16
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -1.82759E-04 -6.04174E-06  1.00000E+00 -1.78988E-06
+
+ cancellation factor =  2.94800E-01
+
+
+ squared frequency =   321.1328315555
+
+ period =  2.25962E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.33371E-03 and occurs at x =   0.9981153
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152 -2.66152E-05  1.18223E-04 -1.81523E-06  6.92207E-06      -6.57770E-03  1.19281E-02
+  361  0.0743794 -2.41723E-05 -8.75683E-05 -8.62644E-06 -1.01021E-05      -9.18162E-03 -1.35791E-02
+  541  0.1954492 -2.31215E-05 -2.10668E-04 -3.31115E-05  2.11690E-05      -1.26710E-02 -4.71322E-02
+  721  0.4051424 -3.45665E-05  2.15467E-04  3.80711E-06  6.88768E-06      -1.26555E-02  3.22054E-02
+  901  0.7359594  4.89919E-04 -2.76082E-04 -4.43778E-06  2.33389E-05       7.43236E-02 -1.70988E-02
+ 1081  0.9215328 -2.42595E-03  3.64164E-04 -1.41185E-06 -1.41718E-05      -1.59194E-01  9.75586E-03
+ 1261  0.9746491  5.87940E-03  7.62983E-04 -1.71733E-06  1.03759E-05       1.47521E-01  7.81555E-03
+ 1441  0.9913104 -1.79833E-02 -1.61429E-03 -1.83104E-06  1.35735E-06      -1.50124E-01 -5.50156E-03
+ 1621  0.9980025  5.24248E-01  5.21022E-03 -1.79796E-06  6.97153E-06       9.99388E-01  4.05488E-03
+ 1801  0.9999823  9.96319E-01  1.65597E-02 -1.78994E-06  4.96908E-06       8.82142E-01  5.98571E-03
+ 1809  0.9999996  1.00000E+00  1.66555E-02 -1.78988E-06  4.92249E-06       8.68824E-01  5.90763E-03
+
+
+
+ this is a p 8(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  4.69539E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  3.2113765E+02.  as/av =  6.74136E-02
+
+ period from eigenvalue    =   22.596203 minutes
+
+ period from var. integral =   22.596033 minutes
+
+ freqv. from var. integral =    0.737593 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:     6   321.8093170751 -1.371E+04  3.353E-05
+ isig,sig,det,det/detnrm:     7   322.0685909064 -1.853E+04  4.516E-05
+ isig,sig,det,det/detnrm:     8   322.3278647376 -2.309E+04  5.611E-05
+ isig,sig,det,det/detnrm:     9   322.5871385689 -2.740E+04  6.638E-05
+ isig,sig,det,det/detnrm:    10   322.8464124002 -3.146E+04  7.597E-05
+ isig,sig,det,det/detnrm:    11   323.1056862315 -3.527E+04  8.487E-05
+ isig,sig,det,det/detnrm:    12   323.3649600628 -3.883E+04  9.309E-05
+ isig,sig,det,det/detnrm:    13   323.6242338940 -4.213E+04  1.006E-04
+ isig,sig,det,det/detnrm:    14   323.8835077253 -4.518E+04  1.075E-04
+ isig,sig,det,det/detnrm:    15   324.1427815566 -4.798E+04  1.137E-04
+ isig,sig,det,det/detnrm:    16   324.4020553879 -5.052E+04  1.192E-04
+ isig,sig,det,det/detnrm:    17   324.6613292192 -5.281E+04  1.240E-04
+ isig,sig,det,det/detnrm:    18   324.9206030504 -5.484E+04  1.282E-04
+ isig,sig,det,det/detnrm:    19   325.1798768817 -5.663E+04  1.318E-04
+ isig,sig,det,det/detnrm:    20   325.4391507130 -5.816E+04  1.347E-04
+ isig,sig,det,det/detnrm:    21   325.6984245443 -5.944E+04  1.369E-04
+ isig,sig,det,det/detnrm:    22   325.9576983755 -6.046E+04  1.386E-04
+ isig,sig,det,det/detnrm:    23   326.2169722068 -6.124E+04  1.396E-04
+ isig,sig,det,det/detnrm:    24   326.4762460381 -6.177E+04  1.401E-04
+ isig,sig,det,det/detnrm:    25   326.7355198694 -6.205E+04  1.399E-04
+ isig,sig,det,det/detnrm:    26   326.9947937007 -6.209E+04  1.392E-04
+ isig,sig,det,det/detnrm:    27   327.2540675319 -6.188E+04  1.379E-04
+ isig,sig,det,det/detnrm:    28   327.5133413632 -6.143E+04  1.361E-04
+ isig,sig,det,det/detnrm:    29   327.7726151945 -6.073E+04  1.337E-04
+ isig,sig,det,det/detnrm:    30   328.0318890258 -5.980E+04  1.308E-04
+ isig,sig,det,det/detnrm:    31   328.2911628570 -5.863E+04  1.274E-04
+ isig,sig,det,det/detnrm:    32   328.5504366883 -5.723E+04  1.236E-04
+ isig,sig,det,det/detnrm:    33   328.8097105196 -5.559E+04  1.192E-04
+ isig,sig,det,det/detnrm:    34   329.0689843509 -5.373E+04  1.144E-04
+ isig,sig,det,det/detnrm:    35   329.3282581822 -5.163E+04  1.092E-04
+ isig,sig,det,det/detnrm:    36   329.5875320134 -4.932E+04  1.036E-04
+ isig,sig,det,det/detnrm:    37   329.8468058447 -4.678E+04  9.755E-05
+ isig,sig,det,det/detnrm:    38   330.1060796760 -4.402E+04  9.114E-05
+ isig,sig,det,det/detnrm:    39   330.3653535073 -4.104E+04  8.436E-05
+ isig,sig,det,det/detnrm:    40   330.6246273385 -3.786E+04  7.723E-05
+ isig,sig,det,det/detnrm:    41   330.8839011698 -3.446E+04  6.977E-05
+ isig,sig,det,det/detnrm:    42   331.1431750011 -3.086E+04  6.201E-05
+ isig,sig,det,det/detnrm:    43   331.4024488324 -2.706E+04  5.395E-05
+ isig,sig,det,det/detnrm:    44   331.6617226637 -2.306E+04  4.561E-05
+ isig,sig,det,det/detnrm:    45   331.9209964949 -1.886E+04  3.702E-05
+ isig,sig,det,det/detnrm:    46   332.1802703262 -1.447E+04  2.818E-05
+ isig,sig,det,det/detnrm:    47   332.4395441575 -9.897E+03  1.912E-05
+ isig,sig,det,det/detnrm:    48   332.6988179888 -5.140E+03  9.851E-06
+ isig,sig,det,det/detnrm:    49   332.9580918201 -2.044E+02  3.886E-07
+ isig,sig,det,det/detnrm:    50   333.2173656513  4.905E+03  9.250E-06
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.006208
+
+
+
+ isig,sig,det,det/detnrm:   0   332.9684637159 -3.070E+00  6.307E-09
+ isig,sig,det,det/detnrm:   1   332.9943717321  4.627E+02  9.499E-07
+ isig,sig,det,det/detnrm:   2   332.9686344613 -5.261E-03  1.081E-11
+ isig,sig,det,det/detnrm:   3   332.9686347539 -9.167E-06  1.883E-14
+ isig,sig,det,det/detnrm:   4   332.9686347544  7.155E-08  1.470E-16
+
+
+ error minimizing is, js =    2    2
+
+
+  c:  1.35792E-02  4.84922E-04  1.00000E+00 -4.63729E-06
+
+ cancellation factor =  2.80941E-01
+
+
+ squared frequency =   332.9686347544
+
+ period =  2.21910E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.29968E-03 and occurs at x =   0.9982900
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  2.18460E-03 -7.36389E-03  5.46785E-05 -5.47060E-04       5.54037E-01 -7.62429E-01
+  361  0.0743794 -4.34357E-04  8.18256E-04 -6.24058E-05  1.68366E-04      -1.69306E-01  1.30208E-01
+  541  0.1954492 -1.02804E-04 -7.93438E-05 -3.36603E-05  8.41055E-06      -5.78137E-02 -1.82161E-02
+  721  0.4051424  1.62308E-04  1.79080E-04 -7.10350E-06  7.39615E-05       6.09799E-02  2.74674E-02
+  901  0.7359594 -1.31807E-04 -2.82600E-04 -8.18478E-06  5.80889E-06      -2.05193E-02 -1.79607E-02
+ 1081  0.9215328 -1.06517E-03  3.95575E-04 -4.50465E-06  2.45724E-06      -7.17272E-02  1.08748E-02
+ 1261  0.9746491  8.82520E-03  7.02752E-04 -4.65967E-06  1.95007E-05       2.27231E-01  7.38703E-03
+ 1441  0.9913104 -2.65885E-02 -1.54412E-03 -4.69898E-06  6.04007E-06      -2.27770E-01 -5.40020E-03
+ 1621  0.9980025  5.08959E-01  4.64896E-03 -4.65099E-06  1.25790E-05       9.95642E-01  3.71279E-03
+ 1801  0.9999823  9.96174E-01  1.58907E-02 -4.63739E-06  1.06638E-05       9.05103E-01  5.89429E-03
+ 1809  0.9999996  1.00000E+00  1.59865E-02 -4.63729E-06  1.06173E-05       8.91569E-01  5.81881E-03
+
+
+
+ this is a p 9(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  3.15725E-07
+
+
+ variational integral, formulation  1
+
+ sigv =  3.3283619E+02.  as/av =  9.02706E-04
+
+ period from eigenvalue    =   22.190963 minutes
+
+ period from var. integral =   22.195378 minutes
+
+ freqv. from var. integral =    0.750907 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+
+
+ End fine scan
+
+ isig,sig,det,det/detnrm:    18   339.6621685901  1.610E+05  2.672E-04
+ isig,sig,det,det/detnrm:    19   346.1687009104  3.414E+05  4.742E-04
+ isig,sig,det,det/detnrm:    20   352.7369626124  4.638E+05  5.724E-04
+ isig,sig,det,det/detnrm:    21   359.3669536959  4.597E+05  5.393E-04
+ isig,sig,det,det/detnrm:    22   366.0586741611  2.948E+05  3.481E-04
+ isig,sig,det,det/detnrm:    23   372.8121240079 -1.997E+04  2.449E-05
+ isig,sig,det,det/detnrm:    24   379.6273032363 -4.289E+05  5.424E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.006706
+
+
+
+ isig,sig,det,det/detnrm:   0   372.3837256653  2.987E+03  4.264E-06
+ isig,sig,det,det/detnrm:   1   373.0707397951 -2.939E+04  4.214E-05
+ isig,sig,det,det/detnrm:   2   372.4470920759  3.518E+01  5.024E-08
+ isig,sig,det,det/detnrm:   3   372.4478375992  4.124E-01  5.889E-10
+ isig,sig,det,det/detnrm:   4   372.4478464412 -5.966E-06  8.520E-15
+ isig,sig,det,det/detnrm:   5   372.4478464411 -5.667E-09  8.093E-18
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -4.92318E-05 -2.22930E-06  1.00000E+00  1.37277E-06
+
+ cancellation factor =  2.98282E-01
+
+
+ squared frequency =   372.4478464411
+
+ period =  2.09819E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.21486E-03 and occurs at x =   0.9999128
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152 -9.49884E-06  8.75154E-06  8.01116E-07  2.17112E-06      -2.57720E-03  9.69362E-04
+  361  0.0743794  2.71269E-05  6.78269E-05  9.11458E-06  7.04816E-06       1.13119E-02  1.15468E-02
+  541  0.1954492  8.91988E-06  1.80618E-04  2.96960E-05 -2.66543E-05       5.36646E-03  4.43623E-02
+  721  0.4051424  1.57405E-04 -1.49474E-04 -3.44088E-06  2.85546E-05       6.32666E-02 -2.45271E-02
+  901  0.7359594 -1.24092E-03 -1.27934E-05  2.12103E-06 -5.46967E-05      -2.06671E-01 -8.69852E-04
+ 1081  0.9215328  2.80135E-03  2.95029E-04  1.78968E-06  1.87626E-05       2.01810E-01  8.67691E-03
+ 1261  0.9746491  1.49769E-02  4.16255E-04  1.43766E-06  1.39824E-05       4.12550E-01  4.68099E-03
+ 1441  0.9913104 -4.77061E-02 -1.22558E-03  1.37632E-06 -8.69154E-06      -4.37207E-01 -4.58541E-03
+ 1621  0.9980025  4.58998E-01  3.07801E-03  1.37132E-06  2.12044E-07       9.60598E-01  2.62981E-03
+ 1801  0.9999823  9.95681E-01  1.39636E-02  1.37277E-06 -1.35723E-06       9.67816E-01  5.54109E-03
+ 1809  0.9999996  1.00000E+00  1.40594E-02  1.37277E-06 -1.40282E-06       9.53816E-01  5.47463E-03
+
+
+
+ this is a p10(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  3.56926E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  3.7245525E+02.  as/av =  7.54198E-02
+
+ period from eigenvalue    =   20.981913 minutes
+
+ period from var. integral =   20.981705 minutes
+
+ freqv. from var. integral =    0.794343 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    25   386.5042118463 -7.237E+05  1.054E-03
+ isig,sig,det,det/detnrm:    26   393.4428498380 -1.001E+06  1.365E-03
+ isig,sig,det,det/detnrm:    27   400.4432172112 -1.127E+06  1.393E-03
+ isig,sig,det,det/detnrm:    28   407.5053139661 -1.058E+06  1.192E-03
+ isig,sig,det,det/detnrm:    29   414.6291401025 -7.919E+05  8.393E-04
+ isig,sig,det,det/detnrm:    30   421.8146956206 -3.688E+05  3.847E-04
+ isig,sig,det,det/detnrm:    31   429.0619805203  1.360E+05  1.457E-04
+ isig,sig,det,det/detnrm:    32   436.3709948016  6.286E+05  7.116E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.006964
+
+
+
+ isig,sig,det,det/detnrm:   0   427.1089528647 -2.252E+03  2.574E-06
+ isig,sig,det,det/detnrm:   1   427.8427775267  4.602E+04  5.279E-05
+ isig,sig,det,det/detnrm:   2   427.1431904685 -1.327E+00  1.516E-09
+ isig,sig,det,det/detnrm:   3   427.1432106348 -7.621E-04  8.712E-13
+ isig,sig,det,det/detnrm:   4   427.1432106464 -4.349E-08  4.971E-17
+
+
+ error minimizing is, js =    2    2
+
+
+  c:  2.21202E-05  1.27701E-06  1.00000E+00 -1.00772E-06
+
+ cancellation factor =  3.52945E-01
+
+
+ squared frequency =   427.1432106464
+
+ period =  1.95926E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.21058E-03 and occurs at x =   0.9999148
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  4.37774E-06  7.90184E-06 -8.07710E-07 -7.45912E-07       1.19196E-03  8.78342E-04
+  361  0.0743794 -2.26494E-05 -6.39422E-05 -8.40648E-06 -7.10523E-06      -9.47819E-03 -1.09240E-02
+  541  0.1954492  4.13928E-06 -1.50700E-04 -2.56523E-05  3.08072E-05       2.49912E-03 -3.71451E-02
+  721  0.4051424 -2.18384E-04  7.24911E-05  1.74314E-06 -4.82035E-05      -8.80868E-02  1.19371E-02
+  901  0.7359594  3.10501E-04  1.88771E-04 -1.81828E-07  1.67012E-05       5.18957E-02  1.28804E-02
+ 1081  0.9215328  3.83189E-03 -5.02062E-05 -1.24345E-06  3.14083E-05       2.77028E-01 -1.48181E-03
+ 1261  0.9746491  1.50873E-02 -8.48502E-06 -1.07736E-06  1.89222E-05       4.17060E-01 -9.57557E-05
+ 1441  0.9913104 -6.11530E-02 -7.03899E-04 -1.01246E-06 -5.54301E-06      -5.62424E-01 -2.64290E-03
+ 1621  0.9980025  3.92369E-01  1.47597E-03 -1.01362E-06  4.55215E-06       8.24061E-01  1.26551E-03
+ 1801  0.9999823  9.94981E-01  1.18753E-02 -1.00776E-06  3.40286E-06       9.70558E-01  4.72907E-03
+ 1809  0.9999996  1.00000E+00  1.19710E-02 -1.00772E-06  3.35816E-06       9.57191E-01  4.67791E-03
+
+
+
+ this is a p11(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.69495E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  4.2715329E+02.  as/av =  8.58754E-02
+
+ period from eigenvalue    =   19.592555 minutes
+
+ period from var. integral =   19.592323 minutes
+
+ freqv. from var. integral =    0.850673 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    33   443.7417384645  9.426E+05  1.221E-03
+ isig,sig,det,det/detnrm:    34   451.1742115091  1.138E+06  1.532E-03
+ isig,sig,det,det/detnrm:    35   458.6684139352  1.136E+06  1.534E-03
+ isig,sig,det,det/detnrm:    36   466.2243457430  9.411E+05  1.240E-03
+ isig,sig,det,det/detnrm:    37   473.8420069323  5.960E+05  7.616E-04
+ isig,sig,det,det/detnrm:    38   481.5213975033  1.701E+05  2.147E-04
+ isig,sig,det,det/detnrm:    39   489.2625174559 -2.553E+05  3.289E-04
+ isig,sig,det,det/detnrm:    40   497.0653667901 -6.040E+05  8.242E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.007433
+
+
+
+ isig,sig,det,det/detnrm:   0   484.6167360861 -4.420E+03  6.379E-06
+ isig,sig,det,det/detnrm:   1   485.3958242646 -4.247E+04  6.141E-05
+ isig,sig,det,det/detnrm:   2   484.5262462596  2.272E+01  3.278E-08
+ isig,sig,det,det/detnrm:   3   484.5267111670 -1.158E-01  1.670E-10
+ isig,sig,det,det/detnrm:   4   484.5267088101 -2.588E-07  3.734E-16
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -2.00803E-05 -1.34874E-06  1.00000E+00  7.84635E-07
+
+ cancellation factor =  3.30784E-01
+
+
+ squared frequency =   484.5267088101
+
+ period =  1.83958E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.20606E-03 and occurs at x =   0.9999169
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152 -3.07778E-06 -1.72405E-05  7.29376E-07 -5.23831E-09      -8.41152E-04 -1.92359E-03
+  361  0.0743794  2.03095E-05  6.21253E-05  8.15257E-06  7.22748E-06       8.53089E-03  1.06534E-02
+  541  0.1954492 -1.47054E-05  1.29583E-04  2.28990E-05 -3.52930E-05      -8.91183E-03  3.20599E-02
+  721  0.4051424  2.28620E-04 -8.00969E-06  3.07440E-07  5.37693E-05       9.25616E-02 -1.32390E-03
+  901  0.7359594  7.80519E-04 -9.68991E-05  2.59452E-07  2.91901E-05       1.30942E-01 -6.63651E-03
+ 1081  0.9215328  4.91669E-04 -2.37441E-04  5.42149E-07  1.75492E-06       3.56788E-02 -7.03423E-03
+ 1261  0.9746491  8.30959E-03 -3.06283E-04  7.28270E-07  7.61908E-06       2.30565E-01 -3.46946E-03
+ 1441  0.9913104 -6.08616E-02 -1.91713E-04  8.03893E-07 -9.11506E-06      -5.61845E-01 -7.22520E-04
+ 1621  0.9980025  3.25610E-01  2.84685E-04  7.82640E-07  5.29013E-07       6.86419E-01  2.45008E-04
+ 1801  0.9999823  9.94223E-01  1.01825E-02  7.84625E-07 -1.82976E-07       9.73458E-01  4.07015E-03
+ 1809  0.9999996  1.00000E+00  1.02780E-02  7.84635E-07 -2.26553E-07       9.60783E-01  4.03142E-03
+
+
+
+ this is a p12(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.22107E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  4.8453829E+02.  as/av =  8.97808E-02
+
+ period from eigenvalue    =   18.395812 minutes
+
+ period from var. integral =   18.395592 minutes
+
+ freqv. from var. integral =    0.906014 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    41   504.9299455059 -7.194E+05  1.222E-03
+ isig,sig,det,det/detnrm:    42   512.8562536033 -7.690E+05  1.448E-03
+ isig,sig,det,det/detnrm:    43   520.8442910824 -6.851E+05  1.425E-03
+ isig,sig,det,det/detnrm:    44   528.8940579430 -4.994E+05  1.124E-03
+ isig,sig,det,det/detnrm:    45   537.0055541853 -2.607E+05  6.214E-04
+ isig,sig,det,det/detnrm:    46   545.1787798092 -2.272E+04  5.695E-05
+ isig,sig,det,det/detnrm:    47   553.4137348147  1.678E+05  4.491E-04
+ isig,sig,det,det/detnrm:    48   561.7104192018  2.807E+05  8.299E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.008077
+
+
+
+ isig,sig,det,det/detnrm:   0   546.1606593616  2.838E+03  8.458E-06
+ isig,sig,det,det/detnrm:   1   546.9856379965  2.087E+04  6.255E-05
+ isig,sig,det,det/detnrm:   2   546.0308238118 -4.379E+01  1.304E-07
+ isig,sig,det,det/detnrm:   3   546.0328225517  6.704E-01  1.996E-09
+ isig,sig,det,det/detnrm:   4   546.0327924123  2.041E-05  6.077E-14
+ isig,sig,det,det/detnrm:   5   546.0327924113  2.605E-09  7.754E-18
+
+
+ error minimizing is, js =    2    2
+
+
+  c:  3.38041E-05  2.46496E-06  1.00000E+00 -6.56695E-07
+
+ cancellation factor =  3.22327E-01
+
+
+ squared frequency =   546.0327924113
+
+ period =  1.73288E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.20122E-03 and occurs at x =   0.9999202
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  2.48487E-06  4.16766E-05 -5.50689E-07  1.75283E-06       6.81849E-04  4.66875E-03
+  361  0.0743794 -1.92757E-05 -6.58423E-05 -8.39204E-06 -8.18596E-06      -8.12927E-03 -1.13363E-02
+  541  0.1954492  2.54565E-05 -1.17600E-04 -2.16330E-05  4.19297E-05       1.54894E-02 -2.92124E-02
+  721  0.4051424 -2.04567E-04 -4.42186E-05 -2.35333E-06 -4.97198E-05      -8.31570E-02 -7.33825E-03
+  901  0.7359594 -7.86357E-04 -8.84976E-05 -1.34967E-06 -3.09648E-05      -1.32453E-01 -6.08552E-03
+ 1081  0.9215328 -3.02446E-03 -1.24564E-04 -8.16360E-07 -2.18421E-05      -2.20359E-01 -3.70511E-03
+ 1261  0.9746491 -1.48776E-03 -3.98524E-04 -7.43871E-07 -3.86824E-07      -4.14469E-02 -4.53252E-03
+ 1441  0.9913104 -4.98355E-02  2.42228E-04 -6.45491E-07 -4.83564E-06      -4.61911E-01  9.16573E-04
+ 1621  0.9980025  2.57516E-01 -6.15971E-04 -6.61239E-07  2.97759E-06       5.45057E-01 -5.32258E-04
+ 1801  0.9999823  9.93382E-01  8.75342E-03 -6.56730E-07  2.69856E-06       9.76553E-01  3.51303E-03
+ 1809  0.9999996  1.00000E+00  8.84879E-03 -6.56695E-07  2.65611E-06       9.64654E-01  3.48482E-03
+
+
+
+ this is a p13(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.08875E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  5.4604476E+02.  as/av =  8.15717E-02
+
+ period from eigenvalue    =   17.328799 minutes
+
+ period from var. integral =   17.328609 minutes
+
+ freqv. from var. integral =    0.961801 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    49   570.0688329705  2.602E+05  1.053E-03
+ isig,sig,det,det/detnrm:    50   578.4889761208  2.208E+05  1.092E-03
+ isig,sig,det,det/detnrm:    51   586.9708486527  1.447E+05  9.234E-04
+ isig,sig,det,det/detnrm:    52   595.5144505663  6.380E+04  5.565E-04
+ isig,sig,det,det/detnrm:    53   604.1197818614  8.170E+03  1.058E-04
+ isig,sig,det,det/detnrm:    54   612.7868425382 -1.881E+03  4.418E-05
+ isig,sig,det,det/detnrm:    55   621.5156325966  3.912E+04  3.498E-03
+
+
+ Fine scan from sig = 6.041198E+02 to  6.215156E+02
+ isig,sig,det,det/detnrm:     2   604.4747992234  6.767E+03  8.936E-05
+ isig,sig,det,det/detnrm:     3   604.8298165853  5.444E+03  7.330E-05
+ isig,sig,det,det/detnrm:     4   605.1848339473  4.202E+03  5.771E-05
+ isig,sig,det,det/detnrm:     5   605.5398513092  3.043E+03  4.264E-05
+ isig,sig,det,det/detnrm:     6   605.8948686712  1.966E+03  2.812E-05
+ isig,sig,det,det/detnrm:     7   606.2498860331  9.733E+02  1.421E-05
+ isig,sig,det,det/detnrm:     8   606.6049033950  6.427E+01  9.585E-07
+ isig,sig,det,det/detnrm:     9   606.9599207570 -7.601E+02  1.158E-05
+ isig,sig,det,det/detnrm:    10   607.3149381189 -1.499E+03  2.335E-05
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.008451
+
+
+
+ isig,sig,det,det/detnrm:   0   606.6325828083 -2.787E+00  4.558E-08
+ isig,sig,det,det/detnrm:   1   606.6680861644 -8.099E+01  1.327E-06
+ isig,sig,det,det/detnrm:   2   606.6313173708  1.429E-02  2.337E-10
+ isig,sig,det,det/detnrm:   3   606.6313238577 -7.328E-05  1.198E-12
+ isig,sig,det,det/detnrm:   4   606.6313238246  2.798E-08  4.575E-16
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -1.61882E-03 -1.22836E-04  1.00000E+00 -1.55571E-07
+
+ cancellation factor =  2.82630E-01
+
+
+ squared frequency =   606.6313238246
+
+ period =  1.64405E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.19648E-03 and occurs at x =   0.9999232
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  3.66214E-05 -2.39375E-03 -1.79681E-05 -1.78787E-04       1.00887E-02 -2.69217E-01
+  361  0.0743794 -5.23587E-05  2.43025E-04 -8.77939E-06  6.87299E-05      -2.21689E-02  4.20080E-02
+  541  0.1954492 -5.52925E-05  9.80714E-05  1.50061E-05 -4.94531E-05      -3.37767E-02  2.44578E-02
+  721  0.4051424  9.93022E-05  9.58546E-05  2.93075E-06  2.89687E-05       4.05263E-02  1.59704E-02
+  901  0.7359594 -4.03133E-04  1.32634E-04  7.50423E-07 -1.52622E-05      -6.81719E-02  9.15665E-03
+ 1081  0.9215328 -3.06891E-03  9.50830E-05  1.01174E-09 -2.30070E-05      -2.24482E-01  2.83939E-03
+ 1261  0.9746491 -9.42191E-03 -3.07375E-04 -1.97482E-07 -1.02692E-05      -2.63520E-01 -3.50969E-03
+ 1441  0.9913104 -3.27720E-02  5.32102E-04 -1.38713E-07 -3.73032E-06      -3.04957E-01  2.02141E-03
+ 1621  0.9980025  1.93806E-01 -1.23848E-03 -1.58790E-07  1.56181E-06       4.11832E-01 -1.07440E-03
+ 1801  0.9999823  9.92519E-01  7.61895E-03 -1.55598E-07  1.69509E-06       9.79566E-01  3.06983E-03
+ 1809  0.9999996  1.00000E+00  7.71417E-03 -1.55571E-07  1.65386E-06       9.68472E-01  3.05000E-03
+
+
+
+ this is a p14(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  1.18558E-08
+
+
+ variational integral, formulation  1
+
+ sigv =  6.0656335E+02.  as/av =  1.17205E-02
+
+ period from eigenvalue    =   16.440515 minutes
+
+ period from var. integral =   16.441436 minutes
+
+ freqv. from var. integral =    1.013699 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    11   607.6699554809 -1.967E+03  3.429E-05
+ isig,sig,det,det/detnrm:    12   608.0249728428 -2.485E+03  4.433E-05
+ isig,sig,det,det/detnrm:    13   608.3799902047 -2.924E+03  5.340E-05
+ isig,sig,det,det/detnrm:    14   608.7350075667 -3.284E+03  6.142E-05
+ isig,sig,det,det/detnrm:    15   609.0900249286 -3.564E+03  6.830E-05
+ isig,sig,det,det/detnrm:    16   609.4450422906 -3.764E+03  7.397E-05
+ isig,sig,det,det/detnrm:    17   609.8000596525 -3.884E+03  7.830E-05
+ isig,sig,det,det/detnrm:    18   610.1550770145 -3.925E+03  8.121E-05
+ isig,sig,det,det/detnrm:    19   610.5100943764 -3.884E+03  8.256E-05
+ isig,sig,det,det/detnrm:    20   610.8651117383 -3.764E+03  8.223E-05
+ isig,sig,det,det/detnrm:    21   611.2201291003 -3.563E+03  8.007E-05
+ isig,sig,det,det/detnrm:    22   611.5751464622 -3.281E+03  7.593E-05
+ isig,sig,det,det/detnrm:    23   611.9301638242 -2.920E+03  6.961E-05
+ isig,sig,det,det/detnrm:    24   612.2851811861 -2.478E+03  6.093E-05
+ isig,sig,det,det/detnrm:    25   612.6401985481 -1.957E+03  4.966E-05
+ isig,sig,det,det/detnrm:    26   612.9952159100 -1.355E+03  3.554E-05
+ isig,sig,det,det/detnrm:    27   613.3502332719 -6.745E+02  1.829E-05
+ isig,sig,det,det/detnrm:    28   613.7052506339  8.561E+01  2.404E-06
+ isig,sig,det,det/detnrm:    29   614.0602679958  9.246E+02  2.692E-05
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.008451
+
+
+
+ isig,sig,det,det/detnrm:   0   613.6652630005 -3.948E+00  1.105E-07
+ isig,sig,det,det/detnrm:   1   613.7007829711  7.556E+01  2.121E-06
+ isig,sig,det,det/detnrm:   2   613.6670270289 -1.864E-02  5.215E-10
+ isig,sig,det,det/detnrm:   3   613.6670353547 -8.794E-05  2.461E-12
+ isig,sig,det,det/detnrm:   4   613.6670353942 -4.021E-08  1.125E-15
+
+
+ error minimizing is, js =    2    2
+
+
+  c:  3.45053E-04  2.62775E-05  1.00000E+00  7.46637E-07
+
+ cancellation factor =  2.65955E-01
+
+
+ squared frequency =   613.6670353942
+
+ period =  1.63460E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.19593E-03 and occurs at x =   0.9999235
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152 -1.21337E-05  5.19238E-04  4.96962E-06  4.07006E-05      -3.34421E-03  5.84239E-02
+  361  0.0743794  3.68020E-05  2.82434E-05  1.33411E-05 -5.61220E-06       1.55893E-02  4.88425E-03
+  541  0.1954492 -3.21504E-05  1.09627E-04  2.20894E-05 -4.98012E-05      -1.96488E-02  2.73522E-02
+  721  0.4051424  1.50600E-04  7.89790E-05  4.42154E-06  3.62464E-05       6.14898E-02  1.31648E-02
+  901  0.7359594 -2.29629E-04  1.41822E-04  2.01638E-06 -1.06042E-05      -3.88494E-02  9.79546E-03
+ 1081  0.9215328 -2.84848E-03  1.16061E-04  1.00284E-06 -2.32621E-05      -2.08455E-01  3.46743E-03
+ 1261  0.9746491 -1.01058E-02 -2.88999E-04  7.32732E-07 -1.28830E-05      -2.82779E-01 -3.30138E-03
+ 1441  0.9913104 -3.05661E-02  5.57030E-04  7.71385E-07 -5.27723E-06      -2.84560E-01  2.11708E-03
+ 1621  0.9980025  1.86621E-01 -1.29745E-03  7.45260E-07 -2.92633E-07       3.96746E-01 -1.12607E-03
+ 1801  0.9999823  9.92416E-01  7.50106E-03  7.46626E-07 -1.09498E-07       9.79916E-01  3.02372E-03
+ 1809  0.9999996  1.00000E+00  7.59625E-03  7.46637E-07 -1.50556E-07       9.68918E-01  3.00477E-03
+
+
+
+ this is a p15(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.54536E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  6.1366420E+02.  as/av =  5.61097E-02
+
+ period from eigenvalue    =   16.345997 minutes
+
+ period from var. integral =   16.346035 minutes
+
+ freqv. from var. integral =    1.019615 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    30   614.4152853578  1.842E+03  5.568E-05
+ isig,sig,det,det/detnrm:    31   614.7703027197  2.838E+03  8.917E-05
+ isig,sig,det,det/detnrm:    32   615.1253200816  3.911E+03  1.279E-04
+ isig,sig,det,det/detnrm:    33   615.4803374436  5.061E+03  1.727E-04
+ isig,sig,det,det/detnrm:    34   615.8353548055  6.288E+03  2.241E-04
+ isig,sig,det,det/detnrm:    35   616.1903721675  7.591E+03  2.831E-04
+ isig,sig,det,det/detnrm:    36   616.5453895294  8.969E+03  3.507E-04
+ isig,sig,det,det/detnrm:    37   616.9004068914  1.042E+04  4.283E-04
+ isig,sig,det,det/detnrm:    38   617.2554242533  1.195E+04  5.171E-04
+ isig,sig,det,det/detnrm:    39   617.6104416152  1.355E+04  6.191E-04
+ isig,sig,det,det/detnrm:    40   617.9654589772  1.522E+04  7.363E-04
+ isig,sig,det,det/detnrm:    41   618.3204763391  1.697E+04  8.712E-04
+ isig,sig,det,det/detnrm:    42   618.6754937011  1.878E+04  1.027E-03
+ isig,sig,det,det/detnrm:    43   619.0305110630  2.067E+04  1.206E-03
+ isig,sig,det,det/detnrm:    44   619.3855284250  2.262E+04  1.415E-03
+ isig,sig,det,det/detnrm:    45   619.7405457869  2.464E+04  1.656E-03
+ isig,sig,det,det/detnrm:    46   620.0955631488  2.673E+04  1.935E-03
+ isig,sig,det,det/detnrm:    47   620.4505805108  2.889E+04  2.257E-03
+ isig,sig,det,det/detnrm:    48   620.8055978727  3.111E+04  2.626E-03
+ isig,sig,det,det/detnrm:    49   621.1606152347  3.339E+04  3.041E-03
+ isig,sig,det,det/detnrm:    50   621.5156325966  3.573E+04  3.498E-03
+
+
+ End fine scan
+
+ isig,sig,det,det/detnrm:    56   630.3061520366  1.099E+05  3.524E-03
+ isig,sig,det,det/detnrm:    57   639.1584008582  1.984E+05  2.924E-03
+ isig,sig,det,det/detnrm:    58   648.0723790614  2.718E+05  2.597E-03
+ isig,sig,det,det/detnrm:    59   657.0480866463  3.011E+05  2.180E-03
+ isig,sig,det,det/detnrm:    60   666.0855236127  2.650E+05  1.593E-03
+ isig,sig,det,det/detnrm:    61   675.1846899608  1.565E+05  8.206E-04
+ isig,sig,det,det/detnrm:    62   684.3455856904 -1.482E+04  6.893E-05
+ isig,sig,det,det/detnrm:    63   693.5682108017 -2.230E+05  9.130E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.009083
+
+
+
+ isig,sig,det,det/detnrm:   0   683.5529537836  1.623E+03  8.809E-06
+ isig,sig,det,det/detnrm:   1   684.4803974044 -1.531E+04  8.212E-05
+ isig,sig,det,det/detnrm:   2   683.6418209542  1.459E+01  7.911E-08
+ isig,sig,det,det/detnrm:   3   683.6426191523  1.305E-01  7.078E-10
+ isig,sig,det,det/detnrm:   4   683.6426263589 -1.153E-06  6.253E-15
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -2.86924E-05 -2.27658E-06  1.00000E+00 -5.27695E-07
+
+ cancellation factor =  3.36251E-01
+
+
+ squared frequency =   683.6426263588
+
+ period =  1.54869E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.19044E-03 and occurs at x =   0.9999273
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  4.77973E-06 -4.42514E-05 -1.17964E-06 -5.18023E-06       1.32343E-03 -5.00205E-03
+  361  0.0743794 -2.26045E-05 -6.70769E-05 -1.04340E-05 -7.01305E-06      -9.61941E-03 -1.16533E-02
+  541  0.1954492  4.68537E-05 -9.56098E-05 -1.96562E-05  5.73620E-05       2.87668E-02 -2.39649E-02
+  721  0.4051424 -4.37024E-05 -9.83763E-05 -5.22165E-06 -1.06400E-05      -1.79259E-02 -1.64737E-02
+  901  0.7359594  9.58833E-04 -1.56444E-06 -8.72480E-07  4.08022E-05       1.62966E-01 -1.08552E-04
+ 1081  0.9215328  5.84569E-04  2.00575E-04 -3.26404E-07  5.87006E-06       4.29766E-02  6.02001E-03
+ 1261  0.9746491 -1.36023E-02 -6.71056E-05 -5.29494E-07 -1.41374E-05      -3.82372E-01 -7.70115E-04
+ 1441  0.9913104 -7.72829E-03  7.15039E-04 -5.15720E-07  1.23280E-07      -7.22796E-02  2.73015E-03
+ 1621  0.9980025  1.17480E-01 -1.76485E-03 -5.31259E-07  1.81455E-06       2.50908E-01 -1.53880E-03
+ 1801  0.9999823  9.91367E-01  6.45300E-03 -5.27728E-07  2.43775E-06       9.83392E-01  2.61323E-03
+ 1809  0.9999996  1.00000E+00  6.54798E-03 -5.27695E-07  2.39811E-06       9.73384E-01  2.60205E-03
+
+
+
+ this is a p16(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.07564E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  6.8365452E+02.  as/av =  5.94988E-02
+
+ period from eigenvalue    =   15.486856 minutes
+
+ period from var. integral =   15.486721 minutes
+
+ freqv. from var. integral =    1.076191 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    64   702.8525652946 -3.723E+05  1.530E-03
+ isig,sig,det,det/detnrm:    65   712.1986491691 -5.141E+05  1.828E-03
+ isig,sig,det,det/detnrm:    66   721.6064624253 -5.851E+05  1.827E-03
+ isig,sig,det,det/detnrm:    67   731.0760050630 -5.630E+05  1.588E-03
+ isig,sig,det,det/detnrm:    68   740.6072770823 -4.413E+05  1.166E-03
+ isig,sig,det,det/detnrm:    69   750.2002784833 -2.324E+05  5.934E-04
+ isig,sig,det,det/detnrm:    70   759.8550092659  3.407E+04  8.562E-05
+ isig,sig,det,det/detnrm:    71   769.5714694300  3.156E+05  7.791E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.009671
+
+
+
+ isig,sig,det,det/detnrm:   0   758.6205903732 -1.517E+03  4.330E-06
+ isig,sig,det,det/detnrm:   1   759.5969000036  2.343E+04  6.678E-05
+ isig,sig,det,det/detnrm:   2   758.6799711839 -4.636E+00  1.323E-08
+ isig,sig,det,det/detnrm:   3   758.6801525903 -1.408E-02  4.020E-11
+ isig,sig,det,det/detnrm:   4   758.6801531431 -1.279E-09  3.651E-18
+
+
+ error minimizing is, js =    2    2
+
+
+  c:  1.66054E-05  1.42745E-06  1.00000E+00  4.52229E-07
+
+ cancellation factor =  3.56308E-01
+
+
+ squared frequency =   758.6801531431
+
+ period =  1.47011E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.18465E-03 and occurs at x =   0.9999327
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152 -5.37834E-06  2.32372E-05  8.73080E-07  3.95019E-06      -1.49645E-03  2.63950E-03
+  361  0.0743794  2.19443E-05  7.14227E-05  1.08135E-05  7.92675E-06       9.38408E-03  1.24690E-02
+  541  0.1954492 -5.63910E-05  8.07858E-05  1.77521E-05 -6.34721E-05      -3.47916E-02  2.03481E-02
+  721  0.4051424 -6.53305E-05  9.02185E-05  5.19614E-06 -1.71508E-05      -2.69282E-02  1.51814E-02
+  901  0.7359594 -3.04160E-04 -1.23880E-04 -1.80585E-07 -1.45340E-05      -5.19486E-02 -8.63766E-03
+ 1081  0.9215328  3.34034E-03  6.35501E-05  5.29146E-07  2.46437E-05       2.46776E-01  1.91670E-03
+ 1261  0.9746491 -1.09988E-02  1.60043E-04  5.11615E-07 -1.31985E-05      -3.10696E-01  1.84566E-03
+ 1441  0.9913104  1.57963E-02  7.29383E-04  4.69046E-07  1.05848E-06       1.48458E-01  2.79852E-03
+ 1621  0.9980025  4.78594E-02 -2.07658E-03  4.51007E-07 -5.98902E-07       1.02715E-01 -1.81945E-03
+ 1801  0.9999823  9.90175E-01  5.52809E-03  4.52213E-07  4.76203E-07       9.87009E-01  2.24961E-03
+ 1809  0.9999996  1.00000E+00  5.62280E-03  4.52229E-07  4.38260E-07       9.78140E-01  2.24532E-03
+
+
+
+ this is a p17(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.01844E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  7.5869154E+02.  as/av =  5.21743E-02
+
+ period from eigenvalue    =   14.701054 minutes
+
+ period from var. integral =   14.700943 minutes
+
+ freqv. from var. integral =    1.133714 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    72   779.3496589758  4.977E+05  1.339E-03
+ isig,sig,det,det/detnrm:    73   789.1895779032  6.486E+05  1.630E-03
+ isig,sig,det,det/detnrm:    74   799.0912262123  7.018E+05  1.617E-03
+ isig,sig,det,det/detnrm:    75   809.0546039029  6.438E+05  1.360E-03
+ isig,sig,det,det/detnrm:    76   819.0797109751  4.800E+05  9.480E-04
+ isig,sig,det,det/detnrm:    77   829.1665474290  2.342E+05  4.451E-04
+ isig,sig,det,det/detnrm:    78   839.3151132645 -5.484E+04  1.032E-04
+ isig,sig,det,det/detnrm:    79   849.5254084815 -3.406E+05  6.462E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.010153
+
+
+
+ isig,sig,det,det/detnrm:   0   837.3898507294  9.817E+02  2.035E-06
+ isig,sig,det,det/detnrm:   1   838.4147722071 -2.604E+04  5.397E-05
+ isig,sig,det,det/detnrm:   2   837.4270909850  3.891E-01  8.067E-10
+ isig,sig,det,det/detnrm:   3   837.4271057464  1.504E-04  3.118E-13
+ isig,sig,det,det/detnrm:   4   837.4271057521  2.279E-08  4.724E-17
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -1.32978E-05 -1.31900E-06  1.00000E+00 -3.89185E-07
+
+ cancellation factor =  3.85300E-01
+
+
+ squared frequency =   837.4271057521
+
+ period =  1.39928E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.17867E-03 and occurs at x =   0.9999387
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  6.76104E-06 -1.44422E-05 -5.28913E-07 -3.80234E-06       1.89072E-03 -1.64881E-03
+  361  0.0743794 -2.14588E-05 -7.44555E-05 -1.11869E-05 -8.50103E-06      -9.22309E-03 -1.30645E-02
+  541  0.1954492  6.41149E-05 -6.50640E-05 -1.55827E-05  6.81584E-05       3.97580E-02 -1.64714E-02
+  721  0.4051424  1.55513E-04 -6.25126E-05 -4.23278E-06  4.07283E-05       6.44257E-02 -1.05727E-02
+  901  0.7359594 -7.53891E-04  7.00596E-05  3.47216E-08 -2.94172E-05      -1.29414E-01  4.90980E-03
+ 1081  0.9215328  2.31615E-03 -1.24730E-04 -6.07176E-07  1.84113E-05       1.71981E-01 -3.78100E-03
+ 1261  0.9746491 -3.59801E-03  2.93331E-04 -3.39176E-07 -3.17066E-06      -1.02153E-01  3.39995E-03
+ 1441  0.9913104  3.61779E-02  6.18847E-04 -3.84830E-07  5.27757E-06       3.41737E-01  2.38647E-03
+ 1621  0.9980025 -2.04773E-02 -2.25270E-03 -3.91699E-07  6.45935E-07      -4.41714E-02 -1.98379E-03
+ 1801  0.9999823  9.88834E-01  4.71630E-03 -3.89216E-07  2.15719E-06       9.90678E-01  1.92901E-03
+ 1809  0.9999996  1.00000E+00  4.81070E-03 -3.89185E-07  2.12109E-06       9.83108E-01  1.93079E-03
+
+
+
+ this is a p18(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  1.95862E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  8.3743821E+02.  as/av =  4.57172E-02
+
+ period from eigenvalue    =   13.992790 minutes
+
+ period from var. integral =   13.992697 minutes
+
+ freqv. from var. integral =    1.191098 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    80   859.7974330802 -5.227E+05  1.104E-03
+ isig,sig,det,det/detnrm:    81   870.1311870605 -6.553E+05  1.374E-03
+ isig,sig,det,det/detnrm:    82   880.5266704225 -6.848E+05  1.389E-03
+ isig,sig,det,det/detnrm:    83   890.9838831660 -6.064E+05  1.164E-03
+ isig,sig,det,det/detnrm:    84   901.5028252911 -4.332E+05  7.838E-04
+ isig,sig,det,det/detnrm:    85   912.0834967979 -1.940E+05  3.349E-04
+ isig,sig,det,det/detnrm:    86   922.7258976862  7.167E+04  1.208E-04
+ isig,sig,det,det/detnrm:    87   933.4300279562  3.206E+05  5.412E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.010693
+
+
+
+ isig,sig,det,det/detnrm:   0   919.8549925105  3.868E+00  7.262E-09
+ isig,sig,det,det/detnrm:   1   920.9283005600  2.425E+04  4.545E-05
+ isig,sig,det,det/detnrm:   2   919.8548212746 -6.068E-03  1.139E-11
+ isig,sig,det,det/detnrm:   3   919.8548215432  9.521E-06  1.787E-14
+ isig,sig,det,det/detnrm:   4   919.8548215428  1.007E-08  1.890E-17
+
+
+ error minimizing is, js =    2    2
+
+
+  c:  1.33141E-05  1.62014E-06  1.00000E+00  3.41632E-07
+
+ cancellation factor =  3.67993E-01
+
+
+ squared frequency =   919.8548215428
+
+ period =  1.33511E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.17263E-03 and occurs at x =   0.9999466
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152 -9.48271E-06  7.94199E-06 -4.39283E-08  4.23171E-06      -2.66549E-03  9.11379E-04
+  361  0.0743794  2.13884E-05  7.91960E-05  1.17733E-05  9.32812E-06       9.24018E-03  1.39679E-02
+  541  0.1954492 -7.17521E-05  5.04191E-05  1.35882E-05 -7.31756E-05      -4.47230E-02  1.28297E-02
+  721  0.4051424 -2.11384E-04  2.48185E-05  2.70934E-06 -5.58804E-05      -8.80228E-02  4.21913E-03
+  901  0.7359594  7.53234E-04  7.08458E-05  8.65423E-07  3.04307E-05       1.29967E-01  4.99048E-03
+ 1081  0.9215328 -1.30374E-03 -1.59796E-04  1.82140E-07 -1.09188E-05      -9.73054E-02 -4.86894E-03
+ 1261  0.9746491  5.35460E-03  2.88530E-04  3.97633E-07  5.34162E-06       1.52809E-01  3.36152E-03
+ 1441  0.9913104  5.06670E-02  4.16670E-04  3.46753E-07  5.59347E-06       4.81068E-01  1.61509E-03
+ 1621  0.9980025 -8.72455E-02 -2.31702E-03  3.40985E-07 -1.24984E-06      -1.89165E-01 -2.05094E-03
+ 1801  0.9999823  9.87303E-01  3.99082E-03  3.41614E-07  6.93396E-07       9.94240E-01  1.64069E-03
+ 1809  0.9999996  1.00000E+00  4.08484E-03  3.41632E-07  6.59454E-07       9.88173E-01  1.64791E-03
+
+
+
+ this is a p19(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  1.97110E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  9.1986510E+02.  as/av =  3.82973E-02
+
+ period from eigenvalue    =   13.351135 minutes
+
+ period from var. integral =   13.351060 minutes
+
+ freqv. from var. integral =    1.248340 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    88   944.1958876078  4.625E+05  8.835E-04
+ isig,sig,det,det/detnrm:    89   955.0234766410  5.587E+05  1.094E-03
+ isig,sig,det,det/detnrm:    90   965.9127950558  5.646E+05  1.123E-03
+ isig,sig,det,det/detnrm:    91   976.8638428522  4.825E+05  9.574E-04
+ isig,sig,det,det/detnrm:    92   987.8766200303  3.294E+05  6.411E-04
+ isig,sig,det,det/detnrm:    93   998.9511265899  1.330E+05  2.528E-04
+ isig,sig,det,det/detnrm:    94  1010.0873625312 -7.258E+04  1.358E-04
+ isig,sig,det,det/detnrm:    95  1021.2853278541 -2.538E+05  4.764E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.011280
+
+
+
+ isig,sig,det,det/detnrm:   0  1006.1567515726 -1.123E+03  2.346E-06
+ isig,sig,det,det/detnrm:   1  1007.2784079461 -1.964E+04  4.097E-05
+ isig,sig,det,det/detnrm:   2  1006.0887062257  4.520E+00  9.444E-09
+ isig,sig,det,det/detnrm:   3  1006.0889800112 -1.810E-02  3.782E-11
+ isig,sig,det,det/detnrm:   4  1006.0889789191 -1.564E-08  3.268E-17
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -1.62319E-05 -2.52365E-06  1.00000E+00 -3.01691E-07
+
+ cancellation factor =  3.66816E-01
+
+
+ squared frequency =  1006.0889789190
+
+ period =  1.27661E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.16678E-03 and occurs at x =   0.9999573
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  1.51102E-05  6.22556E-07  1.26286E-06 -5.40701E-06       4.26863E-03  7.17993E-05
+  361  0.0743794 -2.13467E-05 -8.60550E-05 -1.24347E-05 -1.07402E-05      -9.26841E-03 -1.52537E-02
+  541  0.1954492  7.90776E-05 -3.58510E-05 -1.15707E-05  7.80952E-05       4.95361E-02 -9.16841E-03
+  721  0.4051424  2.21430E-04  1.60024E-05 -8.83888E-07  5.93809E-05       9.26684E-02  2.73405E-03
+  901  0.7359594  3.13292E-04 -1.07309E-04 -1.17261E-06  1.30196E-05       5.43281E-02 -7.59688E-03
+ 1081  0.9215328 -3.52419E-03 -1.72295E-05 -3.14778E-07 -2.63306E-05      -2.64347E-01 -5.27611E-04
+ 1261  0.9746491  1.21204E-02  1.59355E-04 -2.93893E-07  1.42080E-05       3.47624E-01  1.86587E-03
+ 1441  0.9913104  5.73320E-02  1.59996E-04 -3.07708E-07  7.71217E-06       5.47078E-01  6.23285E-04
+ 1621  0.9980025 -1.52525E-01 -2.28730E-03 -3.03203E-07 -3.82188E-07      -3.32362E-01 -2.03478E-03
+ 1801  0.9999823  9.85514E-01  3.32580E-03 -3.01720E-07  1.97757E-06       9.97414E-01  1.37415E-03
+ 1809  0.9999996  1.00000E+00  3.41934E-03 -3.01691E-07  1.94610E-06       9.93126E-01  1.38634E-03
+
+
+
+ this is a p20(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.05672E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  1.0060966E+03.  as/av =  3.04901E-02
+
+ period from eigenvalue    =   12.766141 minutes
+
+ period from var. integral =   12.766092 minutes
+
+ freqv. from var. integral =    1.305542 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    96  1032.5450225586 -3.442E+05  7.376E-04
+ isig,sig,det,det/detnrm:    97  1043.8664466447 -3.980E+05  8.921E-04
+ isig,sig,det,det/detnrm:    98  1055.2496001124 -3.856E+05  9.138E-04
+ isig,sig,det,det/detnrm:    99  1066.6944829617 -3.147E+05  7.892E-04
+ isig,sig,det,det/detnrm:   100  1078.2010951926 -2.025E+05  5.343E-04
+ isig,sig,det,det/detnrm:   101  1089.7694368052 -7.217E+04  1.993E-04
+ isig,sig,det,det/detnrm:   102  1101.3995077993  5.219E+04  1.514E-04
+ isig,sig,det,det/detnrm:   103  1113.0913081751  1.498E+05  4.635E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.011955
+
+
+
+ isig,sig,det,det/detnrm:   0  1096.5185141082  2.022E+03  6.447E-06
+ isig,sig,det,det/detnrm:   1  1097.6887238548  1.301E+04  4.168E-05
+ isig,sig,det,det/detnrm:   2  1096.3031330317 -2.008E+01  6.396E-08
+ isig,sig,det,det/detnrm:   3  1096.3052684606  1.976E-01  6.293E-10
+ isig,sig,det,det/detnrm:   4  1096.3052476545  2.842E-06  9.052E-15
+ isig,sig,det,det/detnrm:   5  1096.3052476542 -2.120E-08  6.751E-17
+
+
+ error minimizing is, js =    2    2
+
+
+  c:  2.63427E-05  5.32134E-06  1.00000E+00  2.55201E-07
+
+ cancellation factor =  3.39876E-01
+
+
+ squared frequency =  1096.3052476542
+
+ period =  1.22296E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.16156E-03 and occurs at x =   0.9999728
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152 -3.04333E-05 -2.06584E-05 -4.77991E-06  8.73392E-06      -8.63598E-03 -2.39322E-03
+  361  0.0743794  2.06428E-05  9.78804E-05  1.29007E-05  1.41336E-05       9.00300E-03  1.74277E-02
+  541  0.1954492 -8.65530E-05  2.06582E-05  9.37835E-06 -8.30376E-05      -5.44623E-02  5.30676E-03
+  721  0.4051424 -1.80937E-04 -5.29937E-05 -9.61195E-07 -4.97252E-05      -7.60619E-02 -9.09472E-03
+  901  0.7359594 -9.99638E-04 -5.80037E-06  4.02121E-07 -4.18133E-05      -1.74126E-01 -4.12478E-04
+ 1081  0.9215328 -1.79461E-03  1.41075E-04  4.72764E-07 -1.41128E-05      -1.35217E-01  4.33945E-03
+ 1261  0.9746491  1.37868E-02 -3.59056E-05  2.40587E-07  1.48941E-05       3.97192E-01 -4.22303E-04
+ 1441  0.9913104  5.50152E-02 -1.14724E-04  2.49304E-07  6.29660E-06       5.27327E-01 -4.48927E-04
+ 1621  0.9980025 -2.16990E-01 -2.17512E-03  2.55256E-07 -1.91449E-06      -4.74959E-01 -1.94367E-03
+ 1801  0.9999823  9.83338E-01  2.69219E-03  2.55182E-07  8.60733E-07       9.99679E-01  1.11735E-03
+ 1809  0.9999996  1.00000E+00  2.78508E-03  2.55201E-07  8.32316E-07       9.97584E-01  1.13426E-03
+
+
+
+ this is a p21(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.23624E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  1.0963091E+03.  as/av =  2.26654E-02
+
+ period from eigenvalue    =   12.229595 minutes
+
+ period from var. integral =   12.229574 minutes
+
+ freqv. from var. integral =    1.362817 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:   104  1124.8448379325  1.842E+05  7.028E-04
+ isig,sig,det,det/detnrm:   105  1136.6600970715  1.951E+05  8.491E-04
+ isig,sig,det,det/detnrm:   106  1148.5370855921  1.705E+05  8.877E-04
+ isig,sig,det,det/detnrm:   107  1160.4758034943  1.217E+05  8.056E-04
+ isig,sig,det,det/detnrm:   108  1172.4762507782  6.401E+04  5.912E-04
+ isig,sig,det,det/detnrm:   109  1184.5384274436  1.302E+04  2.042E-04
+ isig,sig,det,det/detnrm:   110  1196.6623334907 -1.889E+04  1.056E-03
+ isig,sig,det,det/detnrm:   111  1208.8479689193 -2.543E+04  6.483E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.012599
+
+
+
+ isig,sig,det,det/detnrm:   0  1189.4856157004 -2.559E+03  6.321E-05
+ isig,sig,det,det/detnrm:   1  1190.7030698171 -5.557E+03  1.532E-04
+ isig,sig,det,det/detnrm:   2  1188.4466030283  1.674E+02  3.799E-06
+ isig,sig,det,det/detnrm:   3  1188.5125855810 -1.024E+01  2.336E-07
+ isig,sig,det,det/detnrm:   4  1188.5087827768 -1.644E-02  3.749E-10
+ isig,sig,det,det/detnrm:   5  1188.5087766603  1.630E-06  3.718E-14
+ isig,sig,det,det/detnrm:   6  1188.5087766609 -2.151E-08  4.907E-16
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -9.62877E-05 -2.51045E-05  1.00000E+00 -6.93012E-08
+
+ cancellation factor =  3.27319E-01
+
+
+ squared frequency =  1188.5087766609
+
+ period =  1.17456E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.15876E-03 and occurs at x =   0.9999985
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  1.33359E-04  1.53699E-04  2.97504E-05 -3.06788E-05       3.79343E-02  1.78487E-02
+  361  0.0743794 -9.63155E-06 -1.37709E-04 -8.54782E-06 -3.46783E-05      -4.21079E-03 -2.45784E-02
+  541  0.1954492  9.27287E-05  3.34610E-08 -5.19789E-06  8.34850E-05       5.84893E-02  8.61640E-06
+  721  0.4051424  8.00008E-05  7.93677E-05  2.89567E-06  2.33233E-05       3.37120E-02  1.36539E-02
+  901  0.7359594  2.37341E-04  1.12991E-04  6.54422E-07  1.06723E-05       4.14421E-02  8.05444E-03
+ 1081  0.9215328  2.15851E-03  1.43580E-04  9.02059E-08  1.68511E-05       1.63029E-01  4.42721E-03
+ 1261  0.9746491  9.36175E-03 -2.15142E-04 -1.19992E-07  1.05775E-05       2.70361E-01 -2.53651E-03
+ 1441  0.9913104  4.34705E-02 -3.70661E-04 -8.15431E-08  5.51678E-06       4.17677E-01 -1.45394E-03
+ 1621  0.9980025 -2.81651E-01 -1.98860E-03 -6.93953E-08 -1.68168E-06      -6.17981E-01 -1.78130E-03
+ 1801  0.9999823  9.80537E-01  2.05698E-03 -6.93259E-08  1.50584E-06       9.99241E-01  8.55776E-04
+ 1809  0.9999996  1.00000E+00  2.14894E-03 -6.93012E-08  1.48132E-06       9.99996E-01  8.77298E-04
+
+
+
+ this is a p22(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.67286E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  1.1884553E+03.  as/av =  1.45139E-02
+
+ period from eigenvalue    =   11.745638 minutes
+
+ period from var. integral =   11.745903 minutes
+
+ freqv. from var. integral =    1.418935 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:   112  1221.0953337296 -6.992E+03  7.957E-05
+ isig,sig,det,det/detnrm:   113  1233.4044279215  2.313E+04  1.581E-04
+ isig,sig,det,det/detnrm:   114  1245.7752514950  5.511E+04  2.633E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.012756
+
+
+
+ isig,sig,det,det/detnrm:   0  1223.9528822723 -8.408E+02  8.534E-06
+ isig,sig,det,det/detnrm:   1  1225.1866722065  1.943E+03  1.866E-05
+ isig,sig,det,det/detnrm:   2  1224.3254640324 -1.179E+01  1.176E-07
+ isig,sig,det,det/detnrm:   3  1224.3306551954 -1.615E-01  1.611E-09
+ isig,sig,det,det/detnrm:   4  1224.3307272990  1.413E-05  1.410E-13
+ isig,sig,det,det/detnrm:   5  1224.3307272927  4.651E-09  4.640E-17
+
+
+ error minimizing is, js =    2    2
+
+
+  c:  9.27487E-04  2.65614E-04  1.00000E+00 -2.41073E-06
+
+ cancellation factor =  3.17269E-01
+
+
+ squared frequency =  1224.3307272927
+
+ period =  1.15725E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.15876E-03 and occurs at x =   0.9999996
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152 -1.37572E-03 -1.79247E-03 -3.39094E-04  2.90494E-04      -3.91329E-01 -2.08156E-01
+  361  0.0743794 -1.76418E-04  3.79138E-04 -8.63442E-05  2.65835E-04      -7.71279E-02  6.76692E-02
+  541  0.1954492  4.51311E-05 -7.96099E-05 -3.26393E-05  9.78570E-05       2.84669E-02 -2.05001E-02
+  721  0.4051424  2.46967E-04  2.17537E-05 -6.26796E-06  7.90210E-05       1.04071E-01  3.74238E-03
+  901  0.7359594  8.65842E-04  7.15975E-05 -2.87803E-06  4.27600E-05       1.51185E-01  5.10379E-03
+ 1081  0.9215328  3.37696E-03  9.62198E-05 -2.52058E-06  3.12202E-05       2.55057E-01  2.96688E-03
+ 1261  0.9746491  6.22124E-03 -2.65145E-04 -2.52825E-06  1.18621E-05       1.79666E-01 -3.12605E-03
+ 1441  0.9913104  3.65452E-02 -4.60256E-04 -2.44446E-06  9.38155E-06       3.51139E-01 -1.80539E-03
+ 1621  0.9980025 -3.08112E-01 -1.89576E-03 -2.41528E-06  2.83972E-06      -6.76043E-01 -1.69814E-03
+ 1801  0.9999823  9.79141E-01  1.79099E-03 -2.41079E-06  6.18683E-06       9.97822E-01  7.45120E-04
+ 1809  0.9999996  1.00000E+00  1.88244E-03 -2.41073E-06  6.16417E-06       1.00000E+00  7.68503E-04
+
+
+
+ this is a p23(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  2.32385E-08
+
+
+ variational integral, formulation  1
+
+ sigv =  1.2236811E+03.  as/av =  1.44413E-03
+
+ period from eigenvalue    =   11.572533 minutes
+
+ period from var. integral =   11.575605 minutes
+
+ freqv. from var. integral =    1.439810 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:   115  1258.2078044502  7.289E+04  2.707E-04
+ isig,sig,det,det/detnrm:   116  1270.7020867869  6.758E+04  1.995E-04
+ isig,sig,det,det/detnrm:   117  1283.2580985052  3.007E+04  7.212E-05
+ isig,sig,det,det/detnrm:   118  1295.8758396052 -4.158E+04  8.038E-05
+
+
+ ********** for sig =  1.30856E+03  gamma = -5.55960E+04 is negative
+            standard condition used, istsbc reset to 0
+ isig,sig,det,det/detnrm:   119  1308.5553100868  7.918E+04  1.765E-04
+
+
+ Fine scan from sig = 1.283258E+03 to  1.308555E+03
+ isig,sig,det,det/detnrm:     2  1283.7743681293  2.780E+04  6.612E-05
+ isig,sig,det,det/detnrm:     3  1284.2906377535  2.548E+04  6.008E-05
+ isig,sig,det,det/detnrm:     4  1284.8069073776  2.309E+04  5.400E-05
+ isig,sig,det,det/detnrm:     5  1285.3231770017  2.065E+04  4.789E-05
+ isig,sig,det,det/detnrm:     6  1285.8394466258  1.816E+04  4.174E-05
+ isig,sig,det,det/detnrm:     7  1286.3557162499  1.560E+04  3.557E-05
+ isig,sig,det,det/detnrm:     8  1286.8719858740  1.299E+04  2.937E-05
+ isig,sig,det,det/detnrm:     9  1287.3882554981  1.033E+04  2.315E-05
+ isig,sig,det,det/detnrm:    10  1287.9045251222  7.603E+03  1.690E-05
+ isig,sig,det,det/detnrm:    11  1288.4207947464  4.825E+03  1.063E-05
+ isig,sig,det,det/detnrm:    12  1288.9370643705  1.991E+03  4.349E-06
+ isig,sig,det,det/detnrm:    13  1289.4533339946 -8.991E+02  1.947E-06
+ isig,sig,det,det/detnrm:    14  1289.9696036187 -3.845E+03  8.255E-06
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.013211
+
+
+
+ isig,sig,det,det/detnrm:   0  1289.2927080469  5.569E+00  1.297E-08
+ isig,sig,det,det/detnrm:   1  1289.3443492542 -2.652E+02  6.172E-07
+ isig,sig,det,det/detnrm:   2  1289.2937704230  5.238E-03  1.220E-11
+ isig,sig,det,det/detnrm:   3  1289.2937714221  4.948E-06  1.153E-14
+ isig,sig,det,det/detnrm:   4  1289.2937714231 -2.176E-08  5.070E-17
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -5.25816E-05 -1.77034E-05  1.00000E+00  4.32010E-07
+
+ cancellation factor =  3.30377E-01
+
+
+ squared frequency =  1289.2937714231
+
+ period =  1.12772E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.15876E-03 and occurs at x =   0.9999996
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  8.61957E-05  1.32710E-04  2.46540E-05 -1.55716E-05       2.45187E-02  1.54113E-02
+  361  0.0743794  3.85958E-05  8.42332E-05  2.37423E-05 -7.65665E-06       1.68737E-02  1.50341E-02
+  541  0.1954492 -1.02315E-04 -4.21237E-06  7.85973E-06 -1.00187E-04      -6.45363E-02 -1.08471E-03
+  721  0.4051424  1.03560E-05 -8.93030E-05 -2.59489E-06 -2.51303E-06       4.36399E-03 -1.53632E-02
+  901  0.7359594  9.40092E-04 -7.18070E-05  2.78019E-08  3.69611E-05       1.64150E-01 -5.11872E-03
+ 1081  0.9215328  4.18888E-03 -3.35054E-05  3.95298E-07  3.10785E-05       3.16380E-01 -1.03312E-03
+ 1261  0.9746491 -1.37237E-03 -3.20035E-04  3.85726E-07 -2.48106E-06      -3.96334E-02 -3.77321E-03
+ 1441  0.9913104  1.90248E-02 -6.23134E-04  4.21842E-07  1.47272E-06       1.82797E-01 -2.44430E-03
+ 1621  0.9980025 -3.70040E-01 -1.67570E-03  4.33696E-07 -3.25693E-06      -8.11923E-01 -1.50102E-03
+ 1801  0.9999823  9.75149E-01  1.14337E-03  4.31994E-07  4.95690E-07       9.93754E-01  4.75686E-04
+ 1809  0.9999996  1.00000E+00  1.23311E-03  4.32010E-07  4.78698E-07       1.00000E+00  5.03414E-04
+
+
+
+ this is a p24(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999996
+
+ normalized dimensionless kinetic energy =  3.08861E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  1.2892877E+03.  as/av =  7.15304E-03
+
+ period from eigenvalue    =   11.277215 minutes
+
+ period from var. integral =   11.277242 minutes
+
+ freqv. from var. integral =    1.477903 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+ isig,sig,det,det/detnrm:    15  1290.4858732428 -6.382E+03  1.457E-05
+ isig,sig,det,det/detnrm:    16  1291.0021428669 -9.232E+03  2.089E-05
+ isig,sig,det,det/detnrm:    17  1291.5184124910 -1.213E+04  2.722E-05
+ isig,sig,det,det/detnrm:    18  1292.0346821151 -1.509E+04  3.355E-05
+ isig,sig,det,det/detnrm:    19  1292.5509517393 -1.810E+04  3.987E-05
+ isig,sig,det,det/detnrm:    20  1293.0672213634 -2.116E+04  4.619E-05
+ isig,sig,det,det/detnrm:    21  1293.5834909875 -2.427E+04  5.250E-05
+ isig,sig,det,det/detnrm:    22  1294.0997606116 -2.744E+04  5.881E-05
+ isig,sig,det,det/detnrm:    23  1294.6160302357 -3.066E+04  6.510E-05
+ isig,sig,det,det/detnrm:    24  1295.1322998598 -3.394E+04  7.137E-05
+ isig,sig,det,det/detnrm:    25  1295.6485694839 -3.728E+04  7.763E-05
+ isig,sig,det,det/detnrm:    26  1296.1648391080 -4.067E+04  8.386E-05
+ isig,sig,det,det/detnrm:    27  1296.6811087322 -4.414E+04  9.008E-05
+ isig,sig,det,det/detnrm:    28  1297.1973783563 -4.766E+04  9.627E-05
+ isig,sig,det,det/detnrm:    29  1297.7136479804 -5.126E+04  1.024E-04
+ isig,sig,det,det/detnrm:    30  1298.2299176045 -5.495E+04  1.086E-04
+ isig,sig,det,det/detnrm:    31  1298.7461872286 -5.872E+04  1.147E-04
+ isig,sig,det,det/detnrm:    32  1299.2624568527 -6.260E+04  1.207E-04
+ isig,sig,det,det/detnrm:    33  1299.7787264768 -6.661E+04  1.268E-04
+ isig,sig,det,det/detnrm:    34  1300.2949961009 -7.082E+04  1.328E-04
+ isig,sig,det,det/detnrm:    35  1300.8112657251 -7.532E+04  1.388E-04
+ isig,sig,det,det/detnrm:    36  1301.3275353492 -8.060E+04  1.450E-04
+
+
+ ********** for sig =  1.30184E+03  gamma = -2.66653E+03 is negative
+            standard condition used, istsbc reset to 0
+ isig,sig,det,det/detnrm:    37  1301.8438049733  9.801E+04  2.273E-04
+ isig,sig,det,det/detnrm:    38  1302.3600745974  9.646E+04  2.242E-04
+
+
+ begin iteration for sig
+
+
+
+ factor x**(l-1) taken out up to x =  0.013366
+
+
+
+ isig,sig,det,det/detnrm:   0  1301.5605065831  9.657E+04  2.289E-04
+ isig,sig,det,det/detnrm:   1  1301.6121427880  9.642E+04  2.286E-04
+ isig,sig,det,det/detnrm:   2  1335.5952840977 -9.226E+04  2.600E-04
+ isig,sig,det,det/detnrm:   3  1318.9782451693  1.969E+04  5.065E-05
+ isig,sig,det,det/detnrm:   4  1321.9006845922  2.026E+03  5.288E-06
+ isig,sig,det,det/detnrm:   5  1322.2358846057 -7.074E+01  1.850E-07
+ isig,sig,det,det/detnrm:   6  1322.2245747612  2.260E-01  5.910E-10
+ isig,sig,det,det/detnrm:   7  1322.2246107842  2.494E-05  6.521E-14
+ isig,sig,det,det/detnrm:   8  1322.2246107881 -4.800E-09  1.255E-17
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -3.20339E-05 -1.16586E-05  1.00000E+00  3.49683E-07
+
+ cancellation factor =  3.36601E-01
+
+
+ ***** Warning. Converged sig =  1.32222E+03
+       not in correct interval: (  1.30133E+03  1.30184E+03)
+
+       Try new iteration.
+
+
+
+ factor x**(l-1) taken out up to x =  0.013366
+
+
+
+ isig,sig,det,det/detnrm:   0  1301.5605065831  9.657E+04  2.289E-04
+ isig,sig,det,det/detnrm:   1  1301.5888364221  9.649E+04  2.288E-04
+ isig,sig,det,det/detnrm:   2  1335.6221447281 -9.246E+04  2.606E-04
+ isig,sig,det,det/detnrm:   3  1318.9683211262  1.975E+04  5.079E-05
+ isig,sig,det,det/detnrm:   4  1321.8991969300  2.035E+03  5.313E-06
+ isig,sig,det,det/detnrm:   5  1322.2359742941 -7.131E+01  1.865E-07
+ isig,sig,det,det/detnrm:   6  1322.2245743065  2.289E-01  5.985E-10
+ isig,sig,det,det/detnrm:   7  1322.2246107841  2.545E-05  6.656E-14
+ isig,sig,det,det/detnrm:   8  1322.2246107881  3.581E-09  9.364E-18
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -3.20339E-05 -1.16586E-05  1.00000E+00  3.49683E-07
+
+ cancellation factor =  3.36601E-01
+
+
+ ***** Warning. Converged sig =  1.32222E+03
+       not in correct interval: (  1.30156E+03  1.30184E+03)
+
+       Try new iteration.
+
+
+
+ factor x**(l-1) taken out up to x =  0.013366
+
+
+
+ isig,sig,det,det/detnrm:   0  1301.5605065831  9.657E+04  2.289E-04
+ isig,sig,det,det/detnrm:   1  1301.5888364221  9.649E+04  2.288E-04
+ isig,sig,det,det/detnrm:   2  1335.6221447281 -9.246E+04  2.606E-04
+ isig,sig,det,det/detnrm:   3  1318.9683211262  1.975E+04  5.079E-05
+ isig,sig,det,det/detnrm:   4  1321.8991969300  2.035E+03  5.313E-06
+ isig,sig,det,det/detnrm:   5  1322.2359742941 -7.131E+01  1.865E-07
+ isig,sig,det,det/detnrm:   6  1322.2245743065  2.289E-01  5.985E-10
+ isig,sig,det,det/detnrm:   7  1322.2246107841  2.545E-05  6.656E-14
+ isig,sig,det,det/detnrm:   8  1322.2246107881  3.581E-09  9.364E-18
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -3.20339E-05 -1.16586E-05  1.00000E+00  3.49683E-07
+
+ cancellation factor =  3.36601E-01
+
+
+ ***** Warning. Converged sig =  1.32222E+03
+       not in correct interval: (  1.30156E+03  1.30184E+03)
+
+       Try new iteration.
+
+
+
+ factor x**(l-1) taken out up to x =  0.013366
+
+
+
+ isig,sig,det,det/detnrm:   0  1301.5605065831  9.657E+04  2.289E-04
+ isig,sig,det,det/detnrm:   1  1301.5888364221  9.649E+04  2.288E-04
+ isig,sig,det,det/detnrm:   2  1335.6221447281 -9.246E+04  2.606E-04
+ isig,sig,det,det/detnrm:   3  1318.9683211262  1.975E+04  5.079E-05
+ isig,sig,det,det/detnrm:   4  1321.8991969300  2.035E+03  5.313E-06
+ isig,sig,det,det/detnrm:   5  1322.2359742941 -7.131E+01  1.865E-07
+ isig,sig,det,det/detnrm:   6  1322.2245743065  2.289E-01  5.985E-10
+ isig,sig,det,det/detnrm:   7  1322.2246107841  2.545E-05  6.656E-14
+ isig,sig,det,det/detnrm:   8  1322.2246107881  3.581E-09  9.364E-18
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -3.20339E-05 -1.16586E-05  1.00000E+00  3.49683E-07
+
+ cancellation factor =  3.36601E-01
+
+
+ ***** Warning. Converged sig =  1.32222E+03
+       not in correct interval: (  1.30156E+03  1.30184E+03)
+
+       Try new iteration.
+
+
+
+ factor x**(l-1) taken out up to x =  0.013366
+
+
+
+ isig,sig,det,det/detnrm:   0  1301.5605065831  9.657E+04  2.289E-04
+ isig,sig,det,det/detnrm:   1  1301.5888364221  9.649E+04  2.288E-04
+ isig,sig,det,det/detnrm:   2  1335.6221447281 -9.246E+04  2.606E-04
+ isig,sig,det,det/detnrm:   3  1318.9683211262  1.975E+04  5.079E-05
+ isig,sig,det,det/detnrm:   4  1321.8991969300  2.035E+03  5.313E-06
+ isig,sig,det,det/detnrm:   5  1322.2359742941 -7.131E+01  1.865E-07
+ isig,sig,det,det/detnrm:   6  1322.2245743065  2.289E-01  5.985E-10
+ isig,sig,det,det/detnrm:   7  1322.2246107841  2.545E-05  6.656E-14
+ isig,sig,det,det/detnrm:   8  1322.2246107881  3.581E-09  9.364E-18
+
+
+ error minimizing is, js =    2    2
+
+
+  c: -3.20339E-05 -1.16586E-05  1.00000E+00  3.49683E-07
+
+ cancellation factor =  3.36601E-01
+
+
+ squared frequency =  1322.2246107881
+
+ period =  1.11359E+01  minutes
+
+
+ maximum of energy normalized vertical displacement is  1.23113E-03 and occurs at x =   0.9999098
+
+ renormalized to have maximum value 1
+
+
+
+ complete solution. n,x,y(1-4),energy normalized vertical and horizontal displacements:
+
+    1  0.0000000  0.00000E+00  0.00000E+00  0.00000E+00  0.00000E+00       0.00000E+00  0.00000E+00
+  181  0.0285152  5.53011E-05  9.09594E-05  1.68529E-05 -9.22479E-06       1.48059E-02  9.94198E-03
+  361  0.0743794  3.26296E-05  8.61153E-05  2.07475E-05 -2.41330E-06       1.34267E-02  1.44665E-02
+  541  0.1954492 -9.34031E-05 -1.01535E-05  5.89455E-06 -9.02435E-05      -5.54515E-02 -2.46090E-03
+  721  0.4051424  5.37487E-05 -7.93717E-05 -2.51570E-06  9.47375E-06       2.13181E-02 -1.28520E-02
+  901  0.7359594  1.05191E-03 -2.15181E-05  2.50386E-07  4.21123E-05       1.72877E-01 -1.44374E-03
+ 1081  0.9215328  3.56625E-03  7.58113E-05  4.49695E-07  2.66299E-05       2.53520E-01  2.20018E-03
+ 1261  0.9746491  1.01534E-02 -1.97290E-04  3.12819E-07  1.06068E-05       2.75986E-01 -2.18931E-03
+ 1441  0.9913104  5.87965E-02 -1.24255E-04  3.44547E-07  6.57471E-06       5.31725E-01 -4.58749E-04
+ 1621  0.9980025 -7.02236E-02 -2.15654E-03  3.48410E-07 -1.15655E-06      -1.45023E-01 -1.81818E-03
+ 1801  0.9999823  9.99649E-01  4.43397E-03  3.49665E-07  6.94510E-07       9.58835E-01  1.73625E-03
+ 1809  0.9999996  1.00000E+00  4.53781E-03  3.49683E-07  6.43352E-07       9.41214E-01  1.74365E-03
+
+
+
+ this is a p24(l =   2) mode
+
+ max/surface displacement =  1.00000E+00 and is found at x = 0.9999989
+
+ normalized dimensionless kinetic energy =  2.61713E-09
+
+
+ variational integral, formulation  1
+
+ sigv =  1.3222305E+03.  as/av =  3.18613E-02
+
+ period from eigenvalue    =   11.135897 minutes
+
+ period from var. integral =   11.135872 minutes
+
+ freqv. from var. integral =    1.496665 mhz
+
+
+ ******************************
+
+ continue scan in sig
+
+
+
+ ********** for sig =  1.30288E+03  gamma = -1.08095E+04 is negative
+            standard condition used, istsbc reset to 0
+ isig,sig,det,det/detnrm:    39  1302.8763442215  9.268E+04  2.210E-04
+ isig,sig,det,det/detnrm:    40  1303.3926138456  9.106E+04  2.177E-04
+ isig,sig,det,det/detnrm:    41  1303.9088834697  8.939E+04  2.142E-04
+ isig,sig,det,det/detnrm:    42  1304.4251530939  8.767E+04  2.106E-04
+ isig,sig,det,det/detnrm:    43  1304.9414227180  8.590E+04  2.068E-04
+ isig,sig,det,det/detnrm:    44  1305.4576923421  8.408E+04  2.029E-04
+ isig,sig,det,det/detnrm:    45  1305.9739619662  8.221E+04  1.989E-04
+ isig,sig,det,det/detnrm:    46  1306.4902315903  8.029E+04  1.947E-04
+ isig,sig,det,det/detnrm:    47  1307.0065012144  7.832E+04  1.904E-04
+ isig,sig,det,det/detnrm:    48  1307.5227708385  7.631E+04  1.859E-04
+ isig,sig,det,det/detnrm:    49  1308.0390404626  7.424E+04  1.813E-04
+ isig,sig,det,det/detnrm:    50  1308.5553100868  7.212E+04  1.765E-04
+
+
+ End fine scan
+
+ isig,sig,det,det/detnrm:   120  1321.2965099499  5.770E+03  1.501E-05
+
+
+ Exiting adipls
+ --------------------------------------------------
+

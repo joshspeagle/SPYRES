@@ -9,6 +9,7 @@ use spyres_autodiff::{
 };
 use spyres_const::{FOUR_PI, ONE_SIXTH, ONE_THIRD, TWO_THIRDS};
 
+use crate::controls::StarError;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{StarAdExt, StarAdOrder1, I_LNR_00, I_W_DIV_WC_00};
 
@@ -330,24 +331,80 @@ pub fn eval_fp_ft(r: f64, w_div_w_crit_roche: f64) -> (f64, f64, f64, f64) {
     (fp.val, ft.val, r_polar, r_equatorial)
 }
 
-/// Updates `model.aux.i_rot[k]` and `model.aux.d_i_rot_dlnr[k]` at face `k`
-/// for volume-equivalent radius `r` ($\mathrm{cm}$), blending optional binary
-/// tidal deformation (`set1_i_rot` in `star/private/hydro_rotation.f90:317-336`).
+/// Updates `s% i_rot(k)` (value in `aux.i_rot`, `lnR_00` and `w_div_wc_00`
+/// partials in `aux.d_i_rot_dlnr` and `aux.d_i_rot_dw_div_wc`) at face `k`
+/// for volume-equivalent radius `r` ($\mathrm{cm}$) (`set1_i_rot` in
+/// `star/private/hydro_rotation.f90:317-336`): the installed
+/// `other_eval_i_rot` with `use_other_eval_i_rot`, else `eval_i_rot`,
+/// blended with the binary tidal value by `blend_tidal_values` (`:338-360`).
+///
+/// With `use_other_eval_i_rot` and no hook installed, upstream's
+/// `null_other_eval_i_rot` sets `i_rot = 0` and stops; this sets zero and
+/// [`require_rotation_hooks`] reports the error at the next fallible step.
 pub fn set1_i_rot(model: &mut StarModel, k: usize, r: f64) {
-    let w = model.aux.w_div_wc.get(k).copied().unwrap_or(0.0);
+    let w = model.aux.w_div_wc[k];
+    if model.controls.use_other_eval_i_rot {
+        let i_rot = match model.aux.other_eval_i_rot.clone() {
+            Some(hook) => hook.0.call(model, k, r, w),
+            None => StarAdOrder1::ZERO,
+        };
+        model.aux.i_rot[k] = i_rot.val;
+        model.aux.d_i_rot_dlnr[k] = i_rot.d1[I_LNR_00];
+        model.aux.d_i_rot_dw_div_wc[k] = i_rot.d1[I_W_DIV_WC_00];
+        return;
+    }
     let ir_single =
         eval_i_rot_dual(r, w, model.controls.mix_wind.simple_i_rot_flag);
+    // `eval_i_rot` sets `i_w_div_wc_00 = 0` for `simple_i_rot_flag`
+    // (`:200-201`), which [`eval_i_rot_dual`] also returns.
+    let (ir_dw, ir_dlnr) = (ir_single.d1[0], ir_single.d1[1]);
     if let Some(ref hook) = model.aux.tidal_deformation {
+        // `blend_tidal_values`: `final = tidal_frac*tidal +
+        // (1d0 - tidal_frac)*single`, partial by partial; `roche_irot` sets
+        // only the value and the `lnR_00` partial
+        // (`binary/private/binary_roche_deformation.f90:292-336`).
         let td = hook.0.eval_shell(k, r, model.omega[k]);
         let f_sw = td.f_switch;
         let f_1m = 1.0 - f_sw;
         model.aux.i_rot[k] = f_sw * td.i_rot + f_1m * ir_single.val;
-        model.aux.d_i_rot_dlnr[k] =
-            f_sw * td.d_irot_dlnr + f_1m * ir_single.d1[1];
+        model.aux.d_i_rot_dlnr[k] = f_sw * td.d_irot_dlnr + f_1m * ir_dlnr;
+        model.aux.d_i_rot_dw_div_wc[k] = f_sw * 0.0 + f_1m * ir_dw;
     } else {
         model.aux.i_rot[k] = ir_single.val;
-        model.aux.d_i_rot_dlnr[k] = ir_single.d1[1];
+        model.aux.d_i_rot_dlnr[k] = ir_dlnr;
+        model.aux.d_i_rot_dw_div_wc[k] = ir_dw;
     }
+}
+
+/// The error upstream's null `other_eval_i_rot` / `other_eval_fp_ft` raise
+/// when `use_other_eval_i_rot` or `use_other_eval_fp_ft` is set without an
+/// installed routine (`star/other/other_eval_i_rot.f90:39-40`,
+/// `star/other/other_eval_fp_ft.f90:43-45`).
+///
+/// # Errors
+/// [`StarError::InvalidInput`] naming the missing hook.
+pub fn require_rotation_hooks(model: &StarModel) -> Result<(), StarError> {
+    if !model.controls.rotation_flag {
+        return Ok(());
+    }
+    if model.controls.use_other_eval_i_rot
+        && model.aux.other_eval_i_rot.is_none()
+    {
+        return Err(StarError::InvalidInput(String::from(
+            "use_other_eval_i_rot with no other_eval_i_rot installed: \
+             null_other_eval_i_rot stops (star/other/other_eval_i_rot.f90:39-40)",
+        )));
+    }
+    if model.controls.use_other_eval_fp_ft
+        && model.aux.other_eval_fp_ft.is_none()
+    {
+        return Err(StarError::InvalidInput(String::from(
+            "use_other_eval_fp_ft with no other_eval_fp_ft installed: \
+             null_other_eval_fp_ft returns ierr = -1 \
+             (star/other/other_eval_fp_ft.f90:43-45)",
+        )));
+    }
+    Ok(())
 }
 
 /// Updates `model.aux.i_rot[k]` using `r00 = exp(ln_r[k])`
@@ -369,6 +426,7 @@ pub fn set_i_rot(model: &mut StarModel, skip_w_div_w_crit_roche: bool) {
     if model.aux.w_div_wc.len() != nz
         || model.aux.i_rot.len() != nz
         || model.aux.d_i_rot_dlnr.len() != nz
+        || model.aux.d_i_rot_dw_div_wc.len() != nz
     {
         model.aux.resize(nz, model.species);
     }
@@ -401,15 +459,22 @@ pub fn set_i_rot_from_omega_and_j_rot(model: &mut StarModel) {
     if nz == 0 {
         return;
     }
-    if model.aux.i_rot.len() != nz || model.aux.d_i_rot_dlnr.len() != nz {
+    if model.aux.i_rot.len() != nz
+        || model.aux.d_i_rot_dlnr.len() != nz
+        || model.aux.d_i_rot_dw_div_wc.len() != nz
+        || model.aux.w_div_wc.len() != nz
+    {
         model.aux.resize(nz, model.species);
     }
     for k in 0..nz {
         if model.omega[k] == 0.0 {
             update1_i_rot_from_xh(model, k);
         } else {
+            // `s% i_rot(k) = 0d0` clears every partial before the value
+            // is set (`:255-256`).
             model.aux.i_rot[k] = model.j_rot[k] / model.omega[k];
             model.aux.d_i_rot_dlnr[k] = 0.0;
+            model.aux.d_i_rot_dw_div_wc[k] = 0.0;
         }
     }
 }
@@ -493,6 +558,44 @@ pub fn use_xh_to_update_i_rot_and_j_rot(model: &mut StarModel) {
     set_j_rot(model);
 }
 
+/// `(r_polar(k), r_equatorial(k))` in cm as `set_rotation_info` would store
+/// them now (`star/private/hydro_rotation.f90:550-574`): the
+/// `other_eval_fp_ft` values with `use_other_eval_fp_ft` (the stored ones
+/// when it fails or none is installed), `r` with the binary tidal hook, else
+/// those of `eval_fp_ft`.
+#[must_use]
+pub fn face_radii_as_set_rotation_info(model: &StarModel, k: usize) -> (f64, f64) {
+    let r = model.r[k];
+    if model.controls.use_other_eval_fp_ft {
+        let stored = (model.aux.r_polar[k], model.aux.r_equatorial[k]);
+        return model.aux.other_eval_fp_ft.as_ref().map_or(stored, |hook| {
+            hook.0
+                .call(
+                    model,
+                    k,
+                    model.m[k],
+                    r,
+                    model.rho[k],
+                    model.omega[k],
+                    stored.0,
+                    stored.1,
+                )
+                .map_or(stored, |out| (out.r_polar, out.r_equatorial))
+        });
+    }
+    if model.aux.tidal_deformation.is_some() {
+        return (r, r);
+    }
+    let w = model.aux.w_div_wc.get(k).copied().unwrap_or(0.0);
+    let (_, _, r_polar, r_equatorial) = eval_fp_ft(r, w);
+    (r_polar, r_equatorial)
+}
+
+/// One face of the `set_rotation_info` loop
+/// (`star/private/hydro_rotation.f90:550-582`): `other_eval_fp_ft` with
+/// `use_other_eval_fp_ft`, else `eval_fp_ft` (also setting `r_polar` and
+/// `r_equatorial`) blended with `binary_other_fp_ft`, whose `roche_fp_ft`
+/// sets both radii to `r` (`binary/private/binary_roche_deformation.f90:288-289`).
 pub(crate) fn apply_face_fp_ft(
     model: &mut StarModel,
     k: usize,
@@ -500,8 +603,56 @@ pub(crate) fn apply_face_fp_ft(
     om_k: f64,
     tidal: Option<&crate::state::aux_hooks::TidalDeformationHandle>,
 ) {
+    if model.controls.use_other_eval_fp_ft {
+        // `ierr` is OpenMP-private in the loop (`:550`), so a failure leaves
+        // the stored values and is not returned; with no hook installed,
+        // `null_other_eval_fp_ft` likewise writes nothing.
+        if let Some(hook) = model.aux.other_eval_fp_ft.clone() {
+            if let Ok(out) = hook.0.call(
+                model,
+                k,
+                model.m[k],
+                r_k,
+                model.rho[k],
+                om_k,
+                model.aux.r_polar[k],
+                model.aux.r_equatorial[k],
+            ) {
+                model.aux.fp_rot[k] = out.fp.val;
+                model.aux.d_fp_rot_dlnr[k] = out.fp.d1[I_LNR_00];
+                model.aux.d_fp_rot_dw_div_wc[k] = out.fp.d1[I_W_DIV_WC_00];
+                model.aux.ft_rot[k] = out.ft.val;
+                model.aux.d_ft_rot_dlnr[k] = out.ft.d1[I_LNR_00];
+                model.aux.d_ft_rot_dw_div_wc[k] = out.ft.d1[I_W_DIV_WC_00];
+                model.aux.r_polar[k] = out.r_polar;
+                model.aux.r_equatorial[k] = out.r_equatorial;
+            }
+        }
+        return;
+    }
+    let (_, _, r_polar, r_equatorial) = eval_fp_ft(r_k, model.aux.w_div_wc[k]);
+    if tidal.is_some() {
+        model.aux.r_polar[k] = r_k;
+        model.aux.r_equatorial[k] = r_k;
+    } else {
+        model.aux.r_polar[k] = r_polar;
+        model.aux.r_equatorial[k] = r_equatorial;
+    }
     let (fp_dual, ft_dual) = eval_fp_ft_single_dual(model.aux.w_div_wc[k]);
     let (fp_s, ft_s) = (fp_dual.val, ft_dual.val);
+    // `eval_fp_ft` stores `r_polar(k)` and `r_equatorial(k)` from `s% r(k)`
+    // and `w_div_w_crit_roche(k)` (`star/private/hydro_rotation.f90:560-562,
+    // 790-795`); a tidal hook then overwrites both with `r`
+    // (`hydro_rotation.f90:568-571`,
+    // `binary/private/binary_roche_deformation.f90:288-289`).
+    let (_, _, r_polar, r_equatorial) = eval_fp_ft(r_k, model.aux.w_div_wc[k]);
+    if tidal.is_some() {
+        model.aux.r_polar[k] = r_k;
+        model.aux.r_equatorial[k] = r_k;
+    } else {
+        model.aux.r_polar[k] = r_polar;
+        model.aux.r_equatorial[k] = r_equatorial;
+    }
     // `fp% d1Array(i_w_div_wc_00) = fp_temp% d1val1` only when
     // `w_div_wc_flag` (`star/private/hydro_rotation.f90:799-804`).
     let (dfp_s, dft_s) = if model.controls.w_div_wc_flag {
@@ -632,8 +783,8 @@ pub fn do1_w_div_wc_eqn(
     sys.save_eqn_residual(&model.layout, k, i_equ, &resid);
 }
 
-/// Updates `i_rot`, `omega` (from `j_rot`), and Roche distortion factors
-/// `fp_rot` and `ft_rot` across all faces (`set_rotation_info` in
+/// Updates `i_rot`, `omega` (from `j_rot`), Roche distortion factors
+/// `fp_rot` and `ft_rot`, and `r_polar`/`r_equatorial` across all faces (`set_rotation_info` in
 /// `star/private/hydro_rotation.f90:537-586`).
 pub fn set_rotation_info(model: &mut StarModel, skip_w_div_w_crit_roche: bool) {
     let nz = model.nz;
@@ -646,6 +797,8 @@ pub fn set_rotation_info(model: &mut StarModel, skip_w_div_w_crit_roche: bool) {
         || model.aux.d_ft_rot_dlnr.len() != nz
         || model.aux.d_fp_rot_dw_div_wc.len() != nz
         || model.aux.d_ft_rot_dw_div_wc.len() != nz
+        || model.aux.r_polar.len() != nz
+        || model.aux.r_equatorial.len() != nz
     {
         model.aux.resize(nz, model.species);
     }

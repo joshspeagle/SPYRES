@@ -185,11 +185,11 @@ fn test_rsp_eqns_cell_and_face_residuals_jacobian_fd_and_band_solve() {
         for i in 1..=nz {
             do1_specific_volume(&mut model, &dc, &mut wk, i)
                 .expect("specific volume");
-            calc_chi(&mut model, &dc, &mut wk, i);
-            calc_eq(&mut model, &dc, &mut wk, i);
-            calc_source_sink(&mut model, &dc, &mut wk, i);
+            calc_chi(&mut model, &dc, &mut wk, i).expect("rsp kernel");
+            calc_eq(&mut model, &dc, &mut wk, i).expect("rsp kernel");
+            calc_source_sink(&mut model, &dc, &mut wk, i).expect("rsp kernel");
         }
-        zero_boundaries(&mut model, &dc, &mut wk);
+        zero_boundaries(&mut model, &dc, &mut wk).expect("rsp kernel");
 
         let mut band = RspHydBand::new(nz);
         eval_eqns(&mut model, &dc, &wk, &mut band, 0.0);
@@ -454,9 +454,10 @@ fn test_rsp_hyd_turb_and_zero_boundaries_parity() {
     for i in 1..=nz {
         do1_specific_volume(&mut model, &dc_active, &mut wk, i)
             .expect("specific volume");
-        calc_chi(&mut model, &dc_active, &mut wk, i);
-        calc_eq(&mut model, &dc_active, &mut wk, i);
-        calc_source_sink(&mut model, &dc_active, &mut wk, i);
+        calc_chi(&mut model, &dc_active, &mut wk, i).expect("rsp kernel");
+        calc_eq(&mut model, &dc_active, &mut wk, i).expect("rsp kernel");
+        calc_source_sink(&mut model, &dc_active, &mut wk, i)
+            .expect("rsp kernel");
     }
 
     let i_test = dc_active.ibotom + 2;
@@ -510,7 +511,9 @@ fn test_rsp_hyd_turb_and_zero_boundaries_parity() {
     );
     let _ = p_k;
 
-    // Verify `calc_source_sink` zeroes `wk.dc_*` partials in its guard branch (`alfa == 0`).
+    // `calc_source_sink`'s guard branch (`alfa == 0`) sets only `SOURCE`,
+    // `DAMP`, `DAMPR` and `COUPL` and leaves the `dC_*` partials untouched
+    // (`star/private/rsp_step.f90:1834-1838`).
     let mut band_active = RspHydBand::new(nz);
     eval_eqns(&mut model, &dc_active, &wk, &mut band_active, 0.0);
     let (_, iw_test, _, _, _) = RspHydBand::row_indices(i_test);
@@ -519,7 +522,8 @@ fn test_rsp_hyd_turb_and_zero_boundaries_parity() {
     let mut cfg_zero = model.controls.rsp.clone();
     cfg_zero.alfa = 0.0;
     let dc_zero = RspDerivedConsts::from_config(&cfg_zero, nz);
-    calc_source_sink(&mut model, &dc_zero, &mut wk, i_test);
+    calc_source_sink(&mut model, &dc_zero, &mut wk, i_test)
+        .expect("rsp kernel");
     assert_eq!(model.aux.rsp.source_rsp[k0], 0.0);
     assert_eq!(model.aux.rsp.damp_rsp[k0], 0.0);
     assert_eq!(model.aux.rsp.dampr_rsp[k0], 0.0);
@@ -528,18 +532,18 @@ fn test_rsp_hyd_turb_and_zero_boundaries_parity() {
     let mut band_cleared = RspHydBand::new(nz);
     eval_eqns(&mut model, &dc_active, &wk, &mut band_cleared, 0.0);
     let diag_without_dc = band_col_value(&band_cleared, iw_test, iw_test);
-    assert_ne!(
+    assert_eq!(
         diag_with_dc.to_bits(),
         diag_without_dc.to_bits(),
-        "stale dc_dw_00 would preserve nonzero coupling derivative if not zeroed"
+        "upstream keeps the earlier dC_dw_00 in the alfa == 0 branch"
     );
 
-    // Zero boundaries clears inner 1..=ibotom and surface nzn, and handles nzn == 0 safely.
+    // Zero boundaries clears inner 1..=ibotom and surface nzn; nzn == 0 is an error.
     model.aux.rsp.eq_rsp[0] = 1.0;
     model.aux.rsp.chi_rsp[0] = 2.0;
     model.aux.rsp.coupl_rsp[0] = 3.0;
     model.aux.rsp.ptrb_rsp[0] = 4.0;
-    zero_boundaries(&mut model, &dc_active, &mut wk);
+    zero_boundaries(&mut model, &dc_active, &mut wk).expect("rsp kernel");
     assert_eq!(model.aux.rsp.eq_rsp[0], 0.0);
     assert_eq!(model.aux.rsp.chi_rsp[0], 0.0);
     assert_eq!(model.aux.rsp.coupl_rsp[0], 0.0);
@@ -554,7 +558,9 @@ fn test_rsp_hyd_turb_and_zero_boundaries_parity() {
     let mut empty = build_synthetic_rsp_model(0, false);
     let mut wk_empty = RspHydWork::from_model(&empty);
     let dc_empty = RspDerivedConsts::from_config(&empty.controls.rsp, 0);
-    zero_boundaries(&mut empty, &dc_empty, &mut wk_empty);
+    // `NZN == 0` makes the closing `do I = NZN,NZN` write cell `k = 1` of
+    // empty arrays (`star/private/rsp_step.f90:2100`): an explicit error.
+    assert!(zero_boundaries(&mut empty, &dc_empty, &mut wk_empty).is_err());
 }
 
 #[test]
@@ -625,7 +631,8 @@ fn test_rsp_zone_micro_and_turb_partials_fd_parity() {
             &mut grid0,
             &mc0,
             LcFilterMode::Lina { efl02 },
-        );
+        )
+        .expect("turb partials");
 
         // Verify `DLTZP(NZN-1) = 0` (`rsp_lina.f90:673`) and `DLCZP(NZN-1) = 0`.
         assert_eq!(tp0.dltzp[nzn - 1], 0.0);
@@ -677,7 +684,8 @@ fn test_rsp_zone_micro_and_turb_partials_fd_parity() {
                     &mut g,
                     &m,
                     LcFilterMode::Lina { efl02 },
-                );
+                )
+                .expect("turb partials");
                 (g, hp, tp)
             };
         let (gp, hpp, tpp) = eval_at_r(eps_r);
@@ -727,7 +735,8 @@ fn test_rsp_zone_micro_and_turb_partials_fd_parity() {
                 &mut g,
                 &m,
                 LcFilterMode::Lina { efl02 },
-            );
+            )
+            .expect("turb partials");
             tp
         };
         let tpt = eval_at_t(eps_t);
@@ -757,7 +766,8 @@ fn test_rsp_zone_micro_and_turb_partials_fd_parity() {
                 &mut g,
                 &m,
                 LcFilterMode::Lina { efl02 },
-            );
+            )
+            .expect("turb partials");
             tp
         };
         let tpw = eval_at_et(eps_et);
@@ -776,38 +786,45 @@ fn test_rsp_zone_micro_and_turb_partials_fd_parity() {
             *t_cell = 1.0e4 * (1.0 + 0.5 * (i as f64) / (nzn as f64));
         }
         let mut tp_rel0 = RspTurbPartials::new(nzn);
-        tp_rel0.evaluate(
-            &dc,
-            cfg.alfa,
-            cfg.alfap,
-            cfg.alfat,
-            efl02,
-            &mut g_neg,
-            &m_neg,
-            LcFilterMode::Relax {
-                negflu: 0,
-                iter_ii: 10,
-            },
-        );
+        tp_rel0
+            .evaluate(
+                &dc,
+                cfg.alfa,
+                cfg.alfap,
+                cfg.alfat,
+                efl02,
+                &mut g_neg,
+                &m_neg,
+                LcFilterMode::Relax {
+                    negflu: 0,
+                    iter_ii: 10,
+                },
+            )
+            .expect("turb partials");
         assert_eq!(tp_rel0.lc[i_chk], 0.0);
 
-        tp_rel0.evaluate(
-            &dc,
-            cfg.alfa,
-            cfg.alfap,
-            cfg.alfat,
-            efl02,
-            &mut g_neg,
-            &m_neg,
-            LcFilterMode::Relax {
-                negflu: 1,
-                iter_ii: 301,
-            },
-        );
+        tp_rel0
+            .evaluate(
+                &dc,
+                cfg.alfa,
+                cfg.alfap,
+                cfg.alfat,
+                efl02,
+                &mut g_neg,
+                &m_neg,
+                LcFilterMode::Relax {
+                    negflu: 1,
+                    iter_ii: 301,
+                },
+            )
+            .expect("turb partials");
         assert_eq!(tp_rel0.dlcz0[i_chk], 0.0);
         assert_eq!(tp_rel0.dlczp[i_chk], 0.0);
 
-        // Small `nzn = 6` (`ibotom = 0`) & empty `nzn = 0` must remain finite (no 0/0 NaN at i = 1).
+        // Small `nzn = 6` gives `ibotom = 0`: the `SOURCE` loop then reads
+        // `PII(0)` and `Hp_face(0)` before the start of the arrays at `I = 1`
+        // (`rsp_lina.f90:363`), which has no defined behaviour (#169). The
+        // empty `nzn = 0` grid takes the early return.
         let mut g_small = RspEnvGrid::new(6);
         let mut m_small = RspZoneMicro::new(6);
         g_small.r[0] = R_SUN;
@@ -827,33 +844,34 @@ fn test_rsp_zone_micro_and_turb_partials_fd_parity() {
         }
         let dc_small = RspDerivedConsts::from_config(&cfg, 6);
         let mut tp_small = RspTurbPartials::new(6);
-        tp_small.evaluate(
-            &dc_small,
-            cfg.alfa,
-            cfg.alfap,
-            cfg.alfat,
-            efl02,
-            &mut g_small,
-            &m_small,
-            LcFilterMode::Lina { efl02 },
-        );
-        assert!(tp_small.source.iter().all(|v| v.is_finite()));
-        assert!(tp_small.damp.iter().all(|v| v.is_finite()));
-        assert!(tp_small.dampr.iter().all(|v| v.is_finite()));
+        tp_small
+            .evaluate(
+                &dc_small,
+                cfg.alfa,
+                cfg.alfap,
+                cfg.alfat,
+                efl02,
+                &mut g_small,
+                &m_small,
+                LcFilterMode::Lina { efl02 },
+            )
+            .expect_err("IBOTOM == 0 reads PII(0), Hp_face(0) (#169)");
 
         let mut g_zero = RspEnvGrid::new(0);
         let m_zero = RspZoneMicro::new(0);
         let mut tp_zero = RspTurbPartials::new(0);
-        tp_zero.evaluate(
-            &dc_small,
-            cfg.alfa,
-            cfg.alfap,
-            cfg.alfat,
-            efl02,
-            &mut g_zero,
-            &m_zero,
-            LcFilterMode::Lina { efl02 },
-        );
+        tp_zero
+            .evaluate(
+                &dc_small,
+                cfg.alfa,
+                cfg.alfap,
+                cfg.alfat,
+                efl02,
+                &mut g_zero,
+                &m_zero,
+                LcFilterMode::Lina { efl02 },
+            )
+            .expect("turb partials");
     });
 }
 
@@ -1034,19 +1052,21 @@ fn test_rsp_driver_other_linear_analysis_and_timestep_controls() {
         .expect("step 2 skips other_rsp_linear_analysis");
     assert_eq!(extras.calls, 1);
 
-    // `ts_stop.max_timestep` fallback when `rsp.max_timestep == 0.0`.
+    // `s% max_timestep` caps `target_dt` (`star/private/rsp.f90:653`).
     model.controls.ts_stop.max_timestep = 10.0;
     rsp_one_step_with_extras(&mut model, None, &mut extras)
         .expect("step 3 ts_stop.max_timestep");
     assert!((model.dt - 10.0).abs() < 1.0e-12);
 
-    // `ts_stop.force_timestep` fallback when `rsp.force_timestep == 0.0`.
+    // `s% force_timestep` overrides `dt` (`star/private/rsp.f90:685`).
     model.controls.ts_stop.force_timestep = 5.0;
     rsp_one_step_with_extras(&mut model, None, &mut extras)
         .expect("step 4 ts_stop.force_timestep");
     assert!((model.dt - 5.0).abs() < 1.0e-12);
 
-    // `rsp_setup_model` enforces `max_years_for_timestep` and `ts_stop.max_timestep`.
+    // `max_years_for_timestep` caps only `dt_next` after `finish_load_model`
+    // (`star/private/init.f90:1052-1053`); `s% max_timestep` caps the loaded
+    // model's `rsp_dt` (`star/private/rsp.f90:265-267`).
     model.controls.ts_stop.force_timestep = 0.0;
     model.controls.ts_stop.max_timestep = 0.0;
     model.controls.rsp.initial_dt_factor = 1.0;
@@ -1056,7 +1076,7 @@ fn test_rsp_driver_other_linear_analysis_and_timestep_controls() {
         .expect("setup caps dt_next via max_years_for_timestep");
     let expected_cap_yr = 1.0e-8 * SECYER;
     assert!((model.dt_next - expected_cap_yr).abs() < 1.0e-12);
-    assert!((model.dt - expected_cap_yr).abs() < 1.0e-12);
+    assert!((model.dt - 100.0).abs() < 1.0e-12);
 
     model.dt_next = 100.0;
     model.controls.max_years_for_timestep = 0.0;

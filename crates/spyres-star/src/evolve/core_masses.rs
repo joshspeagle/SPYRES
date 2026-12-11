@@ -61,33 +61,27 @@ pub fn compute_core_masses_msun(model: &StarModel) -> (f64, f64, f64) {
     (cores.he_core_mass, cores.co_core_mass, cores.one_core_mass)
 }
 
-#[inline]
-fn find0(x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
-    let a = x1 * y2 - x2 * y1;
-    let b = y2 - y1;
-    if b == 0.0 {
-        0.5 * (x1 + x2)
-    } else {
-        let x = a / b;
-        if (x1 <= x2 && (x < x1 || x > x2)) || (x2 < x1 && (x < x2 || x > x1)) {
-            0.5 * (x1 + x2)
-        } else {
-            x
-        }
-    }
-}
+// `find0` (`num/public/num_lib.f90:517-534`).
+use spyres_num::search::find0;
 
 /// Evaluates unbound ejecta mass in grams matching `get_ejecta_mass` in
-/// `star/private/star_utils.f90:1924-1966`.
+/// `star/private/star_utils.f90:1924-1966`: the mass outside the first cell,
+/// counting from the surface, where `v/vesc` falls below 1, with the
+/// crossing located by `find0` inside the previous cell.
+///
+/// # Panics
+/// When the interpolated `dm` is negative, where upstream stops with
+/// `mesa_error` (`star_utils.f90:1952-1957`).
 #[must_use]
 pub fn get_ejecta_mass(model: &StarModel) -> f64 {
-    let nz = model.nz;
-    if nz == 0 || !(model.controls.u_flag || model.controls.v_flag) {
+    if !(model.controls.u_flag || model.controls.v_flag) {
         return 0.0;
     }
     let mut v_div_vesc_prev = 0.0_f64;
-    for k in 0..nz {
+    for k in 0..model.nz {
         let v = if model.controls.u_flag {
+            // `u_face` cannot be used here; the approximate value is the
+            // cell average (`star_utils.f90:1936-1942`).
             if k == 0 {
                 model.u[0]
             } else {
@@ -96,28 +90,23 @@ pub fn get_ejecta_mass(model: &StarModel) -> f64 {
         } else {
             model.v[k]
         };
-        let vesc = if model.r[k] > 0.0 {
-            spyres_autodiff::f_max_mesa(
-                2.0 * model.cgrav[k] * model.m[k] / model.r[k],
-                0.0,
-            )
-            .sqrt()
-        } else {
-            0.0
-        };
-        let v_div_vesc = if vesc > 0.0 { v / vesc } else { 0.0 };
+        let vesc = (2.0 * model.cgrav[k] * model.m[k] / model.r[k]).sqrt();
+        let v_div_vesc = v / vesc;
         if v_div_vesc < 1.0 {
             if k == 0 {
                 return 0.0;
             }
-            let dm = spyres_autodiff::f_max_mesa(
-                find0(
-                    0.0,
-                    v_div_vesc_prev - 1.0,
-                    model.dm[k - 1],
-                    v_div_vesc - 1.0,
-                ),
+            let dm = find0(
                 0.0,
+                v_div_vesc_prev - 1.0,
+                model.dm[k - 1],
+                v_div_vesc - 1.0,
+            );
+            assert!(
+                dm >= 0.0 || dm.is_nan(),
+                "mesa_error: get_ejecta_mass dm = {dm} at k = {} \
+                 (star/private/star_utils.f90:1957)",
+                k + 1
             );
             return if k == 1 {
                 dm
@@ -134,9 +123,6 @@ pub fn get_ejecta_mass(model: &StarModel) -> f64 {
 /// `get_remnant_mass` in `star/private/star_utils.f90:1918-1921`.
 #[must_use]
 pub fn get_remnant_mass(model: &StarModel) -> f64 {
-    if model.nz == 0 {
-        return 0.0;
-    }
     model.m[0] - get_ejecta_mass(model)
 }
 

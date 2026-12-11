@@ -517,13 +517,18 @@ fn fxt_screen5_with_params(
     if z1 <= 0.0 || z2 <= 0.0 {
         return ScreenEval::UNSCREENED;
     }
-    let ytot = 1.0 / abar;
-    let rr_ctx = den * ytot;
-    let tempi = 1.0 / temp;
-    let dtempidt = -tempi * tempi;
-    let deni = 1.0 / den;
-    let pp = (rr_ctx * tempi * (z2bar + zbar)).sqrt();
-    let qq_ctx = 0.5 / pp * (z2bar + zbar);
+    let ytot = spyres_math::f_div_mesa(1.0, abar);
+    let rr_ctx = spyres_math::f_mul_mesa(den, ytot);
+    let tempi = spyres_math::f_div_mesa(1.0, temp);
+    let dtempidt = spyres_math::f_mul_mesa(-tempi, tempi);
+    let deni = spyres_math::f_div_mesa(1.0, den);
+    let zsum = spyres_math::f_add_mesa(z2bar, zbar);
+    let pp = spyres_math::f_sqrt_mesa(spyres_math::f_mul_mesa(
+        spyres_math::f_mul_mesa(rr_ctx, tempi),
+        zsum,
+    ));
+    let qq_ctx =
+        spyres_math::f_mul_mesa(spyres_math::f_div_mesa(0.5, pp), zsum);
     let dppdt = qq_ctx * rr_ctx * dtempidt;
     let dppdd = qq_ctx * ytot * tempi;
     let qlam0z = 1.88e8 * tempi * pp;

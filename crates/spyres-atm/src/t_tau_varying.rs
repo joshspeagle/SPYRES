@@ -17,6 +17,7 @@ use crate::utils::{
     eval_paczynski_gradr, pack_atm_structure_sgl, radiation_pressure,
 };
 use spyres_const::{CGAS, LN10};
+use spyres_math::{f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 struct VaryingEvalCtx<'a, E, K> {
     teff: f64,
@@ -48,7 +49,12 @@ where
         let ln_t = eval_t_tau(self.t_tau_id, tau, self.teff)?;
         let eos_res = (self.eos_proc)(ln_p, ln_t)?;
         let kap_res = (self.kap_proc)(eos_res.ln_rho, ln_t, &eos_res)?;
-        Ok([tau * self.g / (kap_res.kap * spyres_math::exp(ln_p))])
+        // `atm/make/atm_t_tau_varying.o` `eval_fcn.4+0x32b..+0x353`:
+        // `exp(lnP)` is the destination of the `kap` product (#1606).
+        Ok([f_div_mesa(
+            f_mul_mesa(tau, self.g),
+            f_mul_mesa(spyres_math::exp(ln_p), kap_res.kap),
+        )])
     }
 }
 
@@ -206,7 +212,10 @@ where
             detail: format!("require L, R, M > 0, got L={l}, R={r}, M={m}"),
         });
     }
-    let g = cgrav * m / (r * r);
+    // `atm/make/atm_t_tau_varying.o`
+    // `__atm_t_tau_varying_MOD_eval_t_tau_varying+0x6e..+0x8a`: `M` is the
+    // destination of the product (#1606).
+    let g = f_div_mesa(f_mul_mesa(m, cgrav), f_mul_mesa(r, r));
 
     if skip_partials {
         let (ln_t, ln_p) = eval_varying_data(
@@ -279,16 +288,20 @@ where
     let (ln_t_p, ln_p_p) = r_p.unwrap();
     let (ln_t_m, ln_p_m) = r_m.unwrap();
 
+    // Operand order from `atm/make/atm_t_tau_varying.o`
+    // `__atm_t_tau_varying_MOD_eval_t_tau_varying+0x342..+0x3d2` (#1606):
+    // `dlnTeff_dL` is the destination of the `dL` products.
     let dln_teff_dln_r = -0.5;
     let dln_teff_dl = 0.25 / l;
+    let dln_teff = f_sub_mesa(ln_teff_p, ln_teff_m);
 
-    let dln_t_dln_teff = (ln_t_p - ln_t_m) / (ln_teff_p - ln_teff_m);
-    let dln_t_dl = dln_t_dln_teff * dln_teff_dl;
-    let dln_t_dln_r = dln_t_dln_teff * dln_teff_dln_r;
+    let dln_t_dln_teff = f_div_mesa(f_sub_mesa(ln_t_p, ln_t_m), dln_teff);
+    let dln_t_dl = f_mul_mesa(dln_teff_dl, dln_t_dln_teff);
+    let dln_t_dln_r = f_mul_mesa(dln_t_dln_teff, dln_teff_dln_r);
 
-    let dln_p_dln_teff = (ln_p_p - ln_p_m) / (ln_teff_p - ln_teff_m);
-    let dln_p_dl = dln_p_dln_teff * dln_teff_dl;
-    let dln_p_dln_r = dln_p_dln_teff * dln_teff_dln_r;
+    let dln_p_dln_teff = f_div_mesa(f_sub_mesa(ln_p_p, ln_p_m), dln_teff);
+    let dln_p_dl = f_mul_mesa(dln_teff_dl, dln_p_dln_teff);
+    let dln_p_dln_r = f_mul_mesa(dln_p_dln_teff, dln_teff_dln_r);
 
     Ok(AtmEvalOutput {
         ln_t,
@@ -378,7 +391,13 @@ where
         let p = spyres_math::exp(y[1]);
         let rho = spyres_math::exp(sgl[ATM_LND]);
         let kap = sgl[ATM_KAP];
-        Ok([-tau / (kap * rho), tau * self.g / (kap * p)])
+        // `atm/make/atm_t_tau_varying.o` `build_fcn.2+0x126..+0x153`: `rho`
+        // and `P` are the destinations of the `kap` products, and the first
+        // quotient is negated after the division (#1606).
+        Ok([
+            -f_div_mesa(tau, f_mul_mesa(rho, kap)),
+            f_div_mesa(f_mul_mesa(tau, self.g), f_mul_mesa(p, kap)),
+        ])
     }
 
     /// Online step observer collecting outward structure points (`build_solout`,
@@ -441,7 +460,9 @@ where
             detail: format!("require dlogtau > 0, got {dlogtau}"),
         });
     }
-    let g = cgrav * m / (r * r);
+    // `atm/make/atm_t_tau_varying.o`
+    // `__atm_t_tau_varying_MOD_build_t_tau_varying+0x26a..+0x297` (#1606).
+    let g = f_div_mesa(f_mul_mesa(m, cgrav), f_mul_mesa(r, r));
     if tau_outer > tau_surf {
         return Ok(AtmStructure { points: Vec::new() });
     }
@@ -480,4 +501,73 @@ where
 
     ctx.points.reverse();
     Ok(AtmStructure { points: ctx.points })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::ATM_T_TAU_EDDINGTON;
+    use spyres_eos::NUM_EOS_BASIC_RESULTS;
+
+    /// The x86 SSE2 default NaN that MESA's reference build creates.
+    const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
+
+    fn eos_result() -> AtmEosCallbackResult {
+        AtmEosCallbackResult {
+            ln_rho: -10.0,
+            res: [0.5; NUM_EOS_BASIC_RESULTS],
+            dres_dln_rho: [0.0; NUM_EOS_BASIC_RESULTS],
+            dres_dln_t: [0.0; NUM_EOS_BASIC_RESULTS],
+        }
+    }
+
+    fn infinite_kap() -> AtmKapCallbackResult {
+        AtmKapCallbackResult {
+            kap: f64::INFINITY,
+            dlnkap_dln_rho: 0.0,
+            dlnkap_dln_t: 0.0,
+        }
+    }
+
+    #[test]
+    fn eval_fcn_infinite_kap_zero_p_creates_x86_default_nan() {
+        // exp(lnP)*kap = 0*Inf creates the NaN (#1606); the strict `exp`
+        // rounds down, so `lnP = -1000` gives `P = 0` exactly.
+        let mut e = |_: f64, _: f64| Ok::<_, AtmError>(eos_result());
+        let mut k = |_: f64, _: f64, _: &AtmEosCallbackResult| {
+            Ok::<_, AtmError>(infinite_kap())
+        };
+        let mut ctx = VaryingEvalCtx {
+            teff: 5800.0,
+            g: 2.7e4,
+            t_tau_id: ATM_T_TAU_EDDINGTON,
+            eos_proc: &mut e,
+            kap_proc: &mut k,
+        };
+        let f = ctx.eval_fcn(0.0, 0.0, [-1000.0]).expect("eval_fcn");
+        assert_eq!(f[0].to_bits(), X86_DEFAULT_NAN);
+    }
+
+    #[test]
+    fn build_fcn_infinite_kap_zero_p_creates_x86_default_nan() {
+        // P*kap = 0*Inf creates the NaN in dlnP/dlntau (#1606).
+        let mut e = |_: f64, _: f64| Ok::<_, AtmError>(eos_result());
+        let mut k = |_: f64, _: f64, _: &AtmEosCallbackResult| {
+            Ok::<_, AtmError>(infinite_kap())
+        };
+        let mut ctx = VaryingBuildCtx {
+            l: 3.8e33,
+            r: 7.0e10,
+            teff: 5800.0,
+            m: 2.0e33,
+            cgrav: 6.67e-8,
+            t_tau_id: ATM_T_TAU_EDDINGTON,
+            g: 2.7e4,
+            eos_proc: &mut e,
+            kap_proc: &mut k,
+            points: Vec::new(),
+        };
+        let f = ctx.build_fcn(0.0, 0.0, [0.0, -1000.0]).expect("build_fcn");
+        assert_eq!(f[1].to_bits(), X86_DEFAULT_NAN);
+    }
 }

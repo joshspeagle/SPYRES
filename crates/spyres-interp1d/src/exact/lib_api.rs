@@ -8,7 +8,7 @@ use super::misc::{
     do_interp_values, do_interp_values_and_slopes,
 };
 use super::mp::{m3, m3_on_uniform_grid};
-use super::pm::{mk_pmcub, mk_pmcub_uniform};
+use super::pm::{cubic_c3, cubic_c4, mk_pmcub, mk_pmcub_uniform};
 use super::{fx, Real, AVERAGE, PM_WORK_SIZE, QUARTIC, SUPER_BEE};
 
 /// The `interp_vec` argument of `interpolate_vector`: `(x, nx, f1, nwork,
@@ -82,7 +82,12 @@ pub fn interp_4_to_1<T: Real>(
     str: &str,
 ) -> (T, i32) {
     let mut work1 = [T::zero(); 4 * PM_WORK_SIZE as usize];
-    let x_old = [T::zero(), pdqm1, pdqm1 + pdq00, pdqm1 + pdq00 + pdqp1];
+    let x_old = [
+        T::zero(),
+        pdqm1,
+        pdqm1.add_strict(pdq00),
+        pdqm1.add_strict(pdq00).add_strict(pdqp1),
+    ];
     let v_old = [pfm1, pf00, pfp1, pfp2];
     let x_new = [ndq00];
     let mut v_new = [T::zero(); 1];
@@ -105,7 +110,7 @@ pub fn interp_3_to_1<T: Real>(
     str: &str,
 ) -> (T, i32) {
     let mut work1 = [T::zero(); 3 * PM_WORK_SIZE as usize];
-    let x_old = [T::zero(), pdqm1, pdqm1 + pdq00];
+    let x_old = [T::zero(), pdqm1, pdqm1.add_strict(pdq00)];
     let v_old = [pfm1, pf00, pfp1];
     let x_new = [ndqm1];
     let mut v_new = [T::zero(); 1];
@@ -130,9 +135,10 @@ pub fn interp_3_to_2<T: Real>(
     str: &str,
 ) -> (T, T, i32) {
     let mut work1 = [T::zero(); 3 * PM_WORK_SIZE as usize];
-    let x_old = [T::zero(), pdqm1, pdqm1 + pdq00];
+    let x_old = [T::zero(), pdqm1, pdqm1.add_strict(pdq00)];
     let v_old = [pfm1, pf00, pfp1];
-    let x_new = [ndqm1, ndqm1 + ndq00];
+    // `ndq00` is the `addsd` destination (`interp_1d_lib.o:0x44e2`, #1606).
+    let x_new = [ndqm1, ndq00.add_strict(ndqm1)];
     let mut v_new = [T::zero(); 2];
     let ierr = interpolate_vector_pm(
         3, &x_old, 2, &x_new, &v_old, &mut v_new, &mut work1, str,
@@ -337,23 +343,34 @@ pub fn interp_pm_slopes_only<T: Real>(
 /// `interp_4pt_pm(x, y, a)` (`interp_1d_lib.f90:549-572`): the three cubic
 /// coefficients `a` on the middle interval of four points.
 pub fn interp_4pt_pm<T: Real>(x: &[T; 4], y: &[T; 4], a: &mut [T; 3]) {
-    let h1 = x[1] - x[0];
-    let h2 = x[2] - x[1];
-    let h3 = x[3] - x[2];
-    let s1 = (y[1] - y[0]) / h1;
-    let s2 = (y[2] - y[1]) / h2;
-    let s3 = (y[3] - y[2]) / h3;
-    let p2 = (s1 * h2 + s2 * h1) / (h1 + h2);
-    let p3 = (s2 * h3 + s3 * h2) / (h2 + h3);
+    let h1 = x[1].sub_strict(x[0]);
+    let h2 = x[2].sub_strict(x[1]);
+    let h3 = x[3].sub_strict(x[2]);
+    let s1 = y[1].sub_strict(y[0]).div_strict(h1);
+    let s2 = y[2].sub_strict(y[1]).div_strict(h2);
+    let s3 = y[3].sub_strict(y[2]).div_strict(h3);
+    // Operand order of `interp_1d_lib.o:0xb60-0xcd9` (and the same sequence
+    // in `interp_1d_lib_sg.o:0x3b0-0x4f1`): each product of `p2` and `p3`
+    // keeps the `h` factor as the `mulsd` destination, `h2+h3` keeps `h3`,
+    // and `yp3`'s `MIN` keeps `abs(s3)` and then `0.5*abs(p3)` as the
+    // `minsd` destination (#1606).
+    let p2 = h2
+        .mul_strict(s1)
+        .add_strict(h1.mul_strict(s2))
+        .div_strict(h1.add_strict(h2));
+    let p3 = h3
+        .mul_strict(s2)
+        .add_strict(h2.mul_strict(s3))
+        .div_strict(h3.add_strict(h2));
     let as2 = s2.abs();
     let ss2 = s2.sign1();
     let yp2 = (s1.sign1() + ss2)
-        * T::min2(T::min2(s1.abs(), as2), T::c(0.5) * p2.abs());
+        .mul_strict(T::min2(T::min2(s1.abs(), as2), T::c(0.5) * p2.abs()));
     let yp3 = (ss2 + s3.sign1())
-        * T::min2(T::min2(as2, s3.abs()), T::c(0.5) * p3.abs());
+        .mul_strict(T::min2(T::c(0.5) * p3.abs(), T::min2(s3.abs(), as2)));
     a[0] = yp2;
-    a[1] = (T::int(3) * s2 - T::int(2) * yp2 - yp3) / h2;
-    a[2] = (yp2 + yp3 - T::int(2) * s2) / (h2 * h2);
+    a[1] = cubic_c3(s2, yp2, yp3, h2);
+    a[2] = cubic_c4(s2, yp2, yp3, h2.mul_strict(h2));
 }
 
 /// `interp_pm_on_uniform_grid` (`interp_1d_lib.f90:575-587`).
@@ -471,37 +488,58 @@ pub fn interp_m3q_on_uniform_grid<T: Real>(
 /// (`interp_1d_lib.f90:846-865`): Lagrange weights; returns `[c1, c2, c3]`.
 #[must_use]
 pub fn interp_weights_lp3<T: Real>(x: T, x1: T, x2: T, x3: T) -> [T; 3] {
-    let dx1 = x - x1;
-    let dx2 = x - x2;
-    let dx3 = x - x3;
-    let dx12i = T::int(1) / (x1 - x2);
-    let dx13i = T::int(1) / (x1 - x3);
-    let dx23i = T::int(1) / (x2 - x3);
+    let dx1 = x.sub_strict(x1);
+    let dx2 = x.sub_strict(x2);
+    let dx3 = x.sub_strict(x3);
+    let dx12i = T::int(1) / x1.sub_strict(x2);
+    let dx13i = T::int(1) / x1.sub_strict(x3);
+    let dx23i = T::int(1) / x2.sub_strict(x3);
+    // Operand order of `interp_1d_lib.o:0x187-0x1b6`: `c2` starts with
+    // `dx3*dx1` (`dx3` the `mulsd` destination); the rest is left to right
+    // (#1606).
     [
-        dx2 * dx3 * dx12i * dx13i,
-        -(dx1 * dx3 * dx12i * dx23i),
-        dx1 * dx2 * dx13i * dx23i,
+        prod4(dx2, dx3, dx12i, dx13i),
+        -prod4(dx3, dx1, dx12i, dx23i),
+        prod4(dx1, dx2, dx13i, dx23i),
     ]
+}
+
+/// `a*b*c*d` left to right; `0*Inf` can create a NaN (#1606).
+#[inline]
+fn prod4<T: Real>(a: T, b: T, c: T, d: T) -> T {
+    a.mul_strict(b).mul_strict(c).mul_strict(d)
+}
+
+/// `a*b*c*d*e*f` left to right (#1606).
+#[inline]
+fn prod6<T: Real>(a: T, b: T, c: T, d: T, e: T, f: T) -> T {
+    prod4(a, b, c, d).mul_strict(e).mul_strict(f)
 }
 
 /// `interp_weights_lp4(x, x1, x2, x3, x4, c1, c2, c3, c4)`
 /// (`interp_1d_lib.f90:868-892`); returns `[c1, c2, c3, c4]`.
 #[must_use]
 pub fn interp_weights_lp4<T: Real>(x: T, x1: T, x2: T, x3: T, x4: T) -> [T; 4] {
-    let dx1 = x - x1;
-    let dx2 = x - x2;
-    let dx3 = x - x3;
-    let dx4 = x - x4;
-    let dx12i = T::int(1) / (x1 - x2);
-    let dx13i = T::int(1) / (x1 - x3);
-    let dx14i = T::int(1) / (x1 - x4);
-    let dx23i = T::int(1) / (x2 - x3);
-    let dx24i = T::int(1) / (x2 - x4);
-    let dx34i = T::int(1) / (x3 - x4);
+    let dx1 = x.sub_strict(x1);
+    let dx2 = x.sub_strict(x2);
+    let dx3 = x.sub_strict(x3);
+    let dx4 = x.sub_strict(x4);
+    let dx12i = T::int(1) / x1.sub_strict(x2);
+    let dx13i = T::int(1) / x1.sub_strict(x3);
+    let dx14i = T::int(1) / x1.sub_strict(x4);
+    let dx23i = T::int(1) / x2.sub_strict(x3);
+    let dx24i = T::int(1) / x2.sub_strict(x4);
+    let dx34i = T::int(1) / x3.sub_strict(x4);
+    // Operand order of `interp_1d_lib.o:0xa0-0x115`: `c3` multiplies
+    // `dx4*(dx1*dx2)` (`dx4` the `mulsd` destination); the rest is left to
+    // right (#1606).
     [
-        dx2 * dx3 * dx4 * dx12i * dx13i * dx14i,
-        -(dx1 * dx3 * dx4 * dx12i * dx23i * dx24i),
-        dx1 * dx2 * dx4 * dx13i * dx23i * dx34i,
-        -(dx1 * dx2 * dx3 * dx14i * dx24i * dx34i),
+        prod6(dx2, dx3, dx4, dx12i, dx13i, dx14i),
+        -prod6(dx1, dx3, dx4, dx12i, dx23i, dx24i),
+        dx4.mul_strict(dx1.mul_strict(dx2))
+            .mul_strict(dx13i)
+            .mul_strict(dx23i)
+            .mul_strict(dx34i),
+        -prod6(dx1, dx2, dx3, dx14i, dx24i, dx34i),
     ]
 }

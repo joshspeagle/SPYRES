@@ -40,7 +40,7 @@ fn test_cumulative_energy_error_hooks_do_not_overwrite_old() {
 }
 
 #[test]
-fn test_remove_fallback_at_each_step_in_binary_fails_loudly() {
+fn test_remove_fallback_at_each_step_in_binary_runs_star_remove_fallback() {
     let mut s1 = load_zams_model(
         StarControls {
             initial_mass: 1.0,
@@ -54,8 +54,13 @@ fn test_remove_fallback_at_each_step_in_binary_fails_loudly() {
     )
     .expect("1 Msun ZAMS");
     spyres_star::io::report::set_phot_info(&mut s1);
+    let nz = s1.nz;
     let mut bin = BinarySystem::new_point_mass(s1, 1.4, 2.0, 0.0, false, 0.0);
-    let err = before_step_loop_for_stars(&mut bin, Path::new("."))
-        .expect_err("binary remove_fallback must fail loudly");
-    assert!(err.to_string().contains("remove_fallback_at_each_step"));
+    // `star_remove_fallback` (`star/job/run_star_support.f90:596-599`) with
+    // neither `u_flag` nor `v_flag` removes nothing
+    // (`star/private/remove_shells.f90:285-291`).
+    let changed = before_step_loop_for_stars(&mut bin, Path::new("."))
+        .expect("binary remove_fallback");
+    assert!(!changed);
+    assert_eq!(bin.donor.nz, nz);
 }

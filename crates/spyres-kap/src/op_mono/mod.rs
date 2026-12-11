@@ -77,11 +77,25 @@ impl fmt::Display for OpMonoError {
 
 impl std::error::Error for OpMonoError {}
 
+/// The signalling NaN `-finit-real=snan` gives an unset local real
+/// (`utils/makefile_header:132`, `#1491`).
+const UNSET_SNAN: f64 = f64::from_bits(0x7FF4_0000_0000_0000);
+
 /// `combine_rad_with_conduction` as the OP mono callers meet it
 /// (`kap/private/kap_eval.f90:705-790`): `(kap, dlnkap_dlnRho, dlnkap_dlnT,
 /// ierr)`. With electron conduction, a bad `kap` returns `ierr = -1` before
 /// either partial is set, and a bad `dlnkap_dlnRho` before `dlnkap_dlnT` is
-/// set (`:751-781`); the unset outputs are `NaN` here.
+/// set (`:751-781`). The unset outputs are dummy arguments, so they keep the
+/// caller's value: upstream's only caller chain ends in `get_kap`'s locals
+/// `dlnkap_op_dlnRho` and `dlnkap_op_dlnT`
+/// (`star/private/kap_support.f90:238`), which `-finit-real=snan` sets to
+/// [`UNSET_SNAN`] on every entry (`kap_support.o`, `get_kap+0x798`,
+/// `+0x7a1`, `+0x1c02`, `+0x1c0b`, `+0x1c2c`, `+0x1c3a`, from `.LC19`), and
+/// that value is what they hold here (`#1491`). It is never used: with
+/// `ierr /= 0` `get_kap` sets `beta = 0` (`:447-451`), either returns on
+/// `is_bad(kap_op)` (a bad `kap`) or copies the derivatives into `lnkap_op`
+/// (`:470-471`, `get_kap+0x1892`) and returns before the blend on
+/// `beta == 0` (`:506-508`).
 ///
 /// # Errors
 /// [`OpMonoError::Ierr`] with `-1` when the electron conduction itself fails
@@ -126,11 +140,11 @@ pub(crate) fn combine_with_ierr(
     if cfg.include_electron_conduction {
         if spyres_utils::is_bad(kap) {
             ierr = -1;
-            dlnkap_dlnrho = f64::NAN;
-            dlnkap_dlnt = f64::NAN;
+            dlnkap_dlnrho = UNSET_SNAN;
+            dlnkap_dlnt = UNSET_SNAN;
         } else if spyres_utils::is_bad(d_rho) {
             ierr = -1;
-            dlnkap_dlnt = f64::NAN;
+            dlnkap_dlnt = UNSET_SNAN;
         } else if spyres_utils::is_bad(d_t) {
             ierr = -1;
         }

@@ -171,11 +171,11 @@ fn is_bad(x: f64) -> bool {
 /// `smooth` (`star/private/star_utils.f90:1969-1980`): a three-point filter
 /// applied in place from the surface inwards, so each cell sees its already
 /// smoothed outer neighbour.
+///
+/// # Panics
+/// For `sz < 2`, where upstream reads `dc(2)` past the array.
 pub(crate) fn smooth_in_place(dc: &mut [f64]) {
     let sz = dc.len();
-    if sz < 2 {
-        return;
-    }
     dc[0] = (3.0 * dc[0] + dc[1]) / 4.0;
     for k in 1..(sz - 1) {
         dc[k] = (dc[k - 1] + 2.0 * dc[k] + dc[k + 1]) / 4.0;

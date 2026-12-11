@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! REACLIB handle coverage of the embedded rates bundle (`#632`).
+//! REACLIB handle coverage of the rates catalog (`#632`).
 //!
 //! `tests/data/reaclib_handles_light_nuclei.txt` lists every REACLIB handle
 //! (forward and reverse) that MESA `26.4.1` builds from
@@ -7,8 +7,8 @@
 //! nuclides with `Z <= 10` and `A <= 26`. This is the range the adaptive
 //! network of `star/adjust_net` reaches from a pre-main-sequence composition,
 //! and it includes every handle that touches `b12` and `f16`. The file is
-//! produced by `scripts/data/build_rates_tables.py --list-handles`, never by
-//! hand. Every handle must resolve to at least one REACLIB term, so that
+//! produced by script from `reaction_dict` (`reaclib_input.f90`), never by
+//! hand (`#632`; the generator was retired with the embedded table). Every handle must resolve to at least one REACLIB term, so that
 //! `add_reaction_by_name` never silently drops a reaction.
 
 #![forbid(unsafe_code)]
@@ -34,7 +34,7 @@ fn light_nuclei_reaclib_handles_all_resolve_with_terms() {
         .collect();
     assert!(
         missing.is_empty(),
-        "{} REACLIB handles absent from rates_tables.bin, first few: {:?}",
+        "{} REACLIB handles absent from the rates catalog, first few: {:?}",
         missing.len(),
         &missing[..missing.len().min(10)]
     );

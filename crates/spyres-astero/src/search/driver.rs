@@ -428,7 +428,7 @@ fn run_track(
     };
     let mut model =
         init_or_update_model_from_bundle(&bundle, None, &mut extras)?;
-    let mut logs_writer = logs_opts.build_writer(&model, case_dir, None)?;
+    let mut logs_writer = logs_opts.build_writer(&mut model, case_dir, None)?;
     let mut stage = run_inlist_stage_with_logs(
         &mut model,
         &bundle,

@@ -115,7 +115,7 @@ def join_statements(body: str) -> list[str]:
     ]
 
 
-def _regroup_fortran_unary_minus(expr: str) -> str:
+def _regroup_fortran_unary_minus(expr: str, use_neg_bits: bool = True) -> str:
     """Regroup Fortran unary minus over multiplication/division: ``-a*b`` -> ``-(a*b)``."""
     token_re = re.compile(
         r"\s*(?:"
@@ -151,7 +151,10 @@ def _regroup_fortran_unary_minus(expr: str) -> str:
                 rhs, _ = parse_mul()
                 res = f"{rhs} - {first}"
             else:
-                res = f"f_neg_bits({first})" if is_mul else f"-{first}"
+                if use_neg_bits:
+                    res = f"f_neg_bits({first})" if is_mul else f"-{first}"
+                else:
+                    res = f"-({first})" if is_mul else f"-{first}"
         else:
             res = first
         while idx < len(tokens) and tokens[idx] in ("+", "-"):
@@ -208,9 +211,11 @@ def _regroup_fortran_unary_minus(expr: str) -> str:
     return out
 
 
-def translate_expr(expr: str) -> str:
+def translate_expr(expr: str, use_neg_bits: bool = True) -> str:
     """Translate one Fortran expression to Rust, keeping its structure."""
-    out = _regroup_fortran_unary_minus(expr.replace("%", "."))
+    out = _regroup_fortran_unary_minus(
+        expr.replace("%", "."), use_neg_bits=use_neg_bits
+    )
 
     def float_sub(m: re.Match[str]) -> str:
         lit = m.group(1).replace("d", "e").replace("D", "e")
@@ -227,6 +232,101 @@ def translate_expr(expr: str) -> str:
         out = re.sub(rf"\b{fort}\s*\(", f"{rust}(", out)
     for fort, rust in CONSTANT_MAP.items():
         out = re.sub(rf"(?<![\w.]){fort}(?![\w(])", rust, out)
+    return out
+
+
+def _wrap_strict_mesa_ops(expr_rust: str) -> str:
+    """Wrap binary `+`, `-`, `*`, `/` in `f_{add,sub,mul,div}_mesa(lhs, rhs)`."""
+    token_re = re.compile(
+        r"\s*(?:"
+        r"(\d+\.\d*(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+|\d+)"
+        r"|([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*(?:\[[^\]]*\])?)"
+        r"|([+\-*/(),])"
+        r")"
+    )
+    tokens: list[str] = []
+    pos = 0
+    while pos < len(expr_rust):
+        if expr_rust[pos].isspace():
+            pos += 1
+            continue
+        m = token_re.match(expr_rust, pos)
+        if not m:
+            raise ValueError(f"cannot tokenize Rust expr: {expr_rust[pos:]}")
+        tokens.append(m.group(1) or m.group(2) or m.group(3))
+        pos = m.end()
+
+    idx = 0
+    op_fn = {
+        "+": "f_add_mesa",
+        "-": "f_sub_mesa",
+        "*": "f_mul_mesa",
+        "/": "f_div_mesa",
+    }
+
+    def parse_expr() -> str:
+        nonlocal idx
+        res = parse_mul()
+        while idx < len(tokens) and tokens[idx] in ("+", "-"):
+            op = tokens[idx]
+            idx += 1
+            rhs = parse_mul()
+            res = f"{op_fn[op]}({res}, {rhs})"
+        return res
+
+    def parse_mul() -> str:
+        nonlocal idx
+        res = parse_unary()
+        while idx < len(tokens) and tokens[idx] in ("*", "/"):
+            op = tokens[idx]
+            idx += 1
+            rhs = parse_unary()
+            res = f"{op_fn[op]}({res}, {rhs})"
+        return res
+
+    def parse_unary() -> str:
+        nonlocal idx
+        if idx < len(tokens) and tokens[idx] == "+":
+            idx += 1
+            return parse_unary()
+        if idx < len(tokens) and tokens[idx] == "-":
+            idx += 1
+            sub = parse_unary()
+            return f"-({sub})" if sub.startswith("-") else f"-{sub}"
+        return parse_primary()
+
+    def parse_primary() -> str:
+        nonlocal idx
+        if idx >= len(tokens):
+            raise ValueError(f"unexpected end in Rust expr: {expr_rust}")
+        tok = tokens[idx]
+        if tok == "(":
+            idx += 1
+            inner = parse_expr()
+            if idx >= len(tokens) or tokens[idx] != ")":
+                raise ValueError(f"unmatched '(' in Rust expr: {expr_rust}")
+            idx += 1
+            return f"({inner})" if inner.startswith("-") else inner
+        idx += 1
+        if idx < len(tokens) and tokens[idx] == "(":
+            idx += 1
+            args: list[str] = []
+            if idx < len(tokens) and tokens[idx] != ")":
+                while True:
+                    args.append(parse_expr())
+                    if idx < len(tokens) and tokens[idx] == ",":
+                        idx += 1
+                        continue
+                    break
+            if idx >= len(tokens) or tokens[idx] != ")":
+                raise ValueError(f"unmatched call '(' in Rust expr: {expr_rust}")
+            idx += 1
+            return f"{tok}({', '.join(args)})"
+        return tok
+
+    out = parse_expr()
+    if idx != len(tokens):
+        raise ValueError(f"trailing tokens {tokens[idx:]} in Rust expr: {expr_rust}")
     return out
 
 
@@ -275,8 +375,117 @@ def _order3_nan_order_expr(
             "PI * f_add_mesa(f_neg_bits(3.0 * PI * q11 * x.d1val2)"
             " - q2 * x.d3val2, q9 * pow3(x.d1val2))"
         ),
+        ("cospi_self", "unary%d3val1"): (
+            "PI * f_add_mesa(q9 * pow3(x.d1val1),"
+            " f_neg_bits(3.0 * q8 * x.d2val1) - q2 * x.d3val1)"
+        ),
+        ("cos_self", "unary%d3val1"): (
+            "f_add_mesa(q1 * pow3(x.d1val1),"
+            " f_neg_bits(3.0 * q6 * x.d2val1) - q1 * x.d3val1)"
+        ),
+        ("cos_self", "unary%d1val1_d2val2"): (
+            "f_add_mesa(x.d1val1 * (q1 * q5 - q8),"
+            " f_neg_bits(q1 * x.d1val1_d2val2) - q4 * q7)"
+        ),
+        ("cos_self", "unary%d3val2"): (
+            "f_add_mesa(q1 * pow3(x.d1val2),"
+            " f_neg_bits(3.0 * q8 * x.d1val2) - q1 * x.d3val2)"
+        ),
+        ("make_binary_operator", "binary%d3val1"): (
+            "f_add_mesa(z_d3y * pow3(y.d1val1),"
+            " 3.0 * q16 * x.d1val1 + 3.0 * q17 * y.d1val1 + q11 * q12 + q12 * q14"
+            " + q13 * q15 + q13 * q2 + x.d3val1 * z_d1x + y.d3val1 * z_d1y"
+            " + z_d3x * pow3(x.d1val1))"
+        ),
+        ("make_binary_operator", "binary%d2val1_d1val2"): (
+            "f_add_mesa(q6 * y.d2val1,"
+            " q0 * x.d1val2 * z_d3x + q1 * y.d1val2 * z_d3y + q11 * q18 + q14 * q18"
+            " + q15 * q19 + q16 * x.d1val2 + q17 * y.d1val2 + q20 * q21 + q20 * q22"
+            " + q3 * y.d1val1_d1val2 + q4 * x.d2val1 + q5 * x.d2val1)"
+            " + q7 * y.d2val1 + x.d2val1_d1val2 * z_d1x + y.d2val1_d1val2 * z_d1y"
+        ),
+        ("make_binary_operator", "binary%d1val1_d2val2"): (
+            "f_add_mesa(q9 * y.d1val1 * z_d3y,"
+            " 2.0 * q21 * x.d1val1 * y.d1val2 + 2.0 * q22 * x.d1val2 * y.d1val1"
+            " + q10 * x.d1val1_d1val2 + q11 * x.d2val2 + q14 * x.d2val2 + q15 * y.d2val2"
+            " + q18 * q4 + q19 * q6 + q19 * q7 + q2 * y.d2val2 + q23 * x.d1val1"
+            " + q24 * y.d1val1 + q8 * x.d1val1 * z_d3x"
+            " + x.d1val1_d2val2 * z_d1x + y.d1val1_d2val2 * z_d1y)"
+        ),
+        ("make_binary_operator", "binary%d3val2"): (
+            "f_add_mesa(z_d3y * pow3(y.d1val2),"
+            " 3.0 * q23 * x.d1val2 + 3.0 * q24 * y.d1val2 + q25 * q4 + q25 * q5"
+            " + q26 * q6 + q26 * q7 + x.d3val2 * z_d1x + y.d3val2 * z_d1y"
+            " + z_d3x * pow3(x.d1val2))"
+        ),
     }
     return overrides.get((name, lhs), rhs_rust)
+
+
+_NON_POW_SWALLOW_RE = re.compile(
+    r"\b(f_max|f_min|f_max_mesa|f_min_mesa|heaviside|safe_log)\b"
+)
+_SGN_RE = re.compile(r"\bsgn\b")
+_POW_RE = re.compile(r"\bpow\b")
+_POW_SAFE_ROUTINES = {
+    "exp10_self",
+    "pow_self",
+    "pow_self_real",
+    "pow_real_self",
+    "pow_self_int",
+    "pow_int_self",
+}
+_INPUT_VAL_CHECK_ROUTINES = _POW_SAFE_ROUTINES | {"abs_self"}
+_STRICT_OP_RE = re.compile(r"\bf_(?:add|sub|mul|div)_mesa\(")
+
+
+def _has_nan_swallowing_call(name: str, exprs: list[str]) -> bool:
+    """Return True if any expression calls an op that can swallow an input NaN."""
+    if any(_NON_POW_SWALLOW_RE.search(e) for e in exprs):
+        return True
+    if name != "abs_self" and any(_SGN_RE.search(e) for e in exprs):
+        return True
+    if name not in _POW_SAFE_ROUTINES and any(_POW_RE.search(e) for e in exprs):
+        return True
+    return False
+
+
+def _all_temps_used(stmts: list[tuple[str, str]], result: str) -> bool:
+    """Return True if no result component is overwritten and every temp is read."""
+    seen_fields: set[str] = set()
+    for i, (lhs, _) in enumerate(stmts):
+        if "%" in lhs:
+            if not lhs.startswith(f"{result}%"):
+                return False
+            if lhs in seen_fields:
+                return False
+            seen_fields.add(lhs)
+        else:
+            pat = re.compile(rf"\b{re.escape(lhs)}\b")
+            if not any(pat.search(rhs_j) for _, rhs_j in stmts[i + 1 :]):
+                return False
+    return True
+
+
+def _order_field_sum(result: str, rust_type: str) -> str | None:
+    if rust_type == "AutoDiffReal2VarOrder2":
+        fields = ("val", "d1val1", "d1val2", "d2val1", "d1val1_d1val2", "d2val2")
+        return " + ".join(f"{result}.{f}" for f in fields)
+    if rust_type == "AutoDiffReal2VarOrder3":
+        fields = (
+            "val",
+            "d1val1",
+            "d1val2",
+            "d2val1",
+            "d1val1_d1val2",
+            "d2val2",
+            "d3val1",
+            "d2val1_d1val2",
+            "d1val1_d2val2",
+            "d3val2",
+        )
+        return " + ".join(f"{result}.{f}" for f in fields)
+    return None
 
 
 def translate_routine(name: str, args: list[str], result: str, body: str,
@@ -287,28 +496,80 @@ def translate_routine(name: str, args: list[str], result: str, body: str,
         if kind is None:
             raise ValueError(f"{name}: no declaration for argument {a}")
         params.append(f"{a}: {rust_type if kind == 'dual' else 'f64'}")
-    lines = [
-        f"/// `{name}` in the upstream module.",
-        "#[inline]",
-        "#[must_use]",
-        f"pub fn {name}({', '.join(params)}) -> {rust_type} {{",
-        f"    let mut {result} = {rust_type}::default();",
-    ]
+    sig_params = ", ".join(params)
     abs_first = rust_type == "AutoDiffReal2VarOrder2" and name == "dim_self"
+
+    raw_fast_stmts: list[tuple[str, str]] = []
+    fast_lines: list[str] = []
+    strict_lines: list[str] = []
     for stmt in join_statements(body):
         m = re.match(r"^([\w%]+)\s*=\s*(.*)$", stmt)
         if not m:
             raise ValueError(f"{name}: cannot translate statement: {stmt}")
         lhs, rhs = m.group(1), m.group(2)
-        rhs_rust = _dim_val_expr(name, lhs, translate_expr(rhs), result, abs_first)
-        rhs_rust = _order3_nan_order_expr(rust_type, name, lhs, rhs_rust)
+        fast_rhs = translate_expr(rhs, use_neg_bits=False)
+        strict_base = translate_expr(rhs, use_neg_bits=True)
+        raw_fast_stmts.append((lhs, fast_rhs))
+        strict_rhs = _dim_val_expr(name, lhs, strict_base, result, abs_first)
+        strict_rhs = _order3_nan_order_expr(rust_type, name, lhs, strict_rhs)
+        strict_rhs = _wrap_strict_mesa_ops(strict_rhs)
         if "%" in lhs:
-            lines.append(f"    {lhs.replace('%', '.')} = {rhs_rust};")
+            field = lhs.replace("%", ".")
+            fast_lines.append(f"    {field} = {fast_rhs};")
+            strict_lines.append(f"    {field} = {strict_rhs};")
         else:
-            lines.append(f"    let {lhs} = {rhs_rust};")
-    lines.append(f"    {result}")
-    lines.append("}")
-    return "\n".join(lines)
+            fast_lines.append(f"    let {lhs} = {fast_rhs};")
+            strict_lines.append(f"    let {lhs} = {strict_rhs};")
+
+    strict_op_count = sum(len(_STRICT_OP_RE.findall(l)) for l in strict_lines)
+    nan_sum_expr = _order_field_sum(result, rust_type)
+    if nan_sum_expr is not None and name in _INPUT_VAL_CHECK_ROUTINES:
+        input_exprs = [f"{a}.val" if decls[a] == "dual" else a for a in args]
+        nan_sum_expr = f"{nan_sum_expr} + {' + '.join(input_exprs)}"
+    use_fast_path = (
+        nan_sum_expr is not None
+        and strict_op_count >= 2
+        and not _has_nan_swallowing_call(name, [r for _, r in raw_fast_stmts])
+        and _all_temps_used(raw_fast_stmts, result)
+    )
+    if not use_fast_path:
+        lines = [
+            f"/// `{name}` in the upstream module.",
+            "#[inline]",
+            "#[must_use]",
+            f"pub fn {name}({sig_params}) -> {rust_type} {{",
+            f"    let mut {result} = {rust_type}::default();",
+            *strict_lines,
+            f"    {result}",
+            "}",
+        ]
+        return "\n".join(lines)
+
+    arg_names = ", ".join(args)
+    fast_fn = [
+        f"/// `{name}` in the upstream module.",
+        "#[inline]",
+        "#[must_use]",
+        f"pub fn {name}({sig_params}) -> {rust_type} {{",
+        f"    let mut {result} = {rust_type}::default();",
+        *fast_lines,
+        f"    if ({nan_sum_expr}).is_nan() {{",
+        f"        return {name}_nan({arg_names});",
+        "    }",
+        f"    {result}",
+        "}",
+    ]
+    nan_fn = [
+        f"/// Cold SSE2 NaN fallback for `{name}`.",
+        "#[cold]",
+        "#[inline(never)]",
+        f"fn {name}_nan({sig_params}) -> {rust_type} {{",
+        f"    let mut {result} = {rust_type}::default();",
+        *strict_lines,
+        f"    {result}",
+        "}",
+    ]
+    return "\n".join(fast_fn + [""] + nan_fn)
 
 
 def translate_module(
@@ -322,6 +583,26 @@ def translate_module(
         src,
         re.S,
     )
+    parts_body: list[str] = []
+    n = 0
+    for name, arglist, result, body in routines:
+        if name.startswith(SKIP_PREFIXES) or name.endswith("_int") or "_int_" in name:
+            continue
+        args = [a.strip() for a in arglist.split(",") if a.strip()]
+        decls: dict[str, str] = {}
+        for d in re.findall(r"^\s*(type\(\w+\)|real\(dp\)), intent\(in\) :: (.*)$", body, re.M):
+            kind = "dual" if d[0].startswith("type") else "real"
+            for v in d[1].split(","):
+                decls[v.strip()] = kind
+        parts_body.append("")
+        parts_body.append(translate_routine(name, args, result, body, decls, rust_type))
+        n += 1
+    body_text = "\n".join(parts_body)
+    support_syms = ["f_abs", "f_max", "f_min", "f_neg_bits", "f_sqrt", "heaviside", "sgn"]
+    for sym in ("arrays_have_nan", "f_add_mesa", "f_div_mesa", "f_mul_mesa", "f_sub_mesa"):
+        if re.search(rf"\b{sym}\(", body_text):
+            support_syms.append(sym)
+    support_syms.sort()
     parts = [
         "// SPDX-License-Identifier: GPL-3.0-or-later",
         f"//! Generated from MESA `{tag}` `auto_diff/private/{module}_module.f90`",
@@ -354,26 +635,10 @@ def translate_module(
         "    sin, sinh, tan, tanh,",
         "};",
         "",
-        (
-            "use crate::support::{f_abs, f_add_mesa, f_max, f_min, f_mul_mesa, f_neg_bits, f_sqrt, f_sub_mesa, heaviside, sgn};"
-            if rust_type == "AutoDiffReal2VarOrder3"
-            else "use crate::support::{f_abs, f_add_mesa, f_max, f_min, f_neg_bits, f_sqrt, heaviside, sgn};"
-        ),
+        f"use crate::support::{{{', '.join(support_syms)}}};",
         f"use crate::{rust_type};",
     ]
-    n = 0
-    for name, arglist, result, body in routines:
-        if name.startswith(SKIP_PREFIXES) or name.endswith("_int") or "_int_" in name:
-            continue
-        args = [a.strip() for a in arglist.split(",") if a.strip()]
-        decls: dict[str, str] = {}
-        for d in re.findall(r"^\s*(type\(\w+\)|real\(dp\)), intent\(in\) :: (.*)$", body, re.M):
-            kind = "dual" if d[0].startswith("type") else "real"
-            for v in d[1].split(","):
-                decls[v.strip()] = kind
-        parts.append("")
-        parts.append(translate_routine(name, args, result, body, decls, rust_type))
-        n += 1
+    parts.append(body_text)
     parts.append("")
     return "\n".join(parts), n
 
@@ -674,16 +939,36 @@ TDC_TYPE = "AutoDiffRealTdc<N>"
 TDC_SWAPPED_MIN = {"min_self", "min_self_real", "min_real_self"}
 
 
-def _tdc_expr(expr: str, arrays: set[str], elementwise: bool) -> str:
+def _tdc_expr(
+    expr: str, arrays: set[str], elementwise: bool, use_neg_bits: bool = True
+) -> str:
     out = expr
     idx = "[i]" if elementwise else ""
     out = re.sub(r"%d1val1_d1Array(?:\(1:33\))?", f".d1val1_d1_array{idx}", out)
     out = re.sub(r"%d1Array(?:\(1:33\))?", f".d1_array{idx}", out)
     for a in arrays:
         out = re.sub(rf"\b{a}\b(?:\(1:33\))?", f"{a}{idx}", out)
-    out = translate_expr(out)
+    out = translate_expr(out, use_neg_bits=use_neg_bits)
     out = re.sub(r"\bf_max\(", "f_max_mesa(", out)
     return re.sub(r"\bf_min\(", "f_min_mesa(", out)
+
+
+def _tdc_nan_order_expr(name: str, lhs: str, rexpr: str) -> str:
+    """Apply `auto_diff_real_tdc_module.o` `mulsd`/`mulpd` DST order."""
+    overrides = {
+        ("exp_self", "unary%d1val1"): "x.d1val1 * q0",
+        ("exp_self", "unary%d1Array"): "x.d1_array[i] * q0",
+        ("exp_self", "unary%d1val1_d1Array"): (
+            "(x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i]) * q0"
+        ),
+        ("tanh_self", "unary%d1val1"): "f_neg_bits(x.d1val1 * q1)",
+        ("tanh_self", "unary%d1Array"): "f_neg_bits(x.d1_array[i] * q1)",
+        ("tanh_self", "unary%d1val1_d1Array"): (
+            "f_neg_bits((x.d1_array[i] * (2.0 * q0) * x.d1val1"
+            " - x.d1val1_d1_array[i]) * powm1(pow2(cosh(x.val))))"
+        ),
+    }
+    return overrides.get((name, lhs), rexpr)
 
 
 def translate_tdc_routine(
@@ -701,11 +986,7 @@ def translate_tdc_routine(
         arrays.add(a)
     rust_ty = {"dual": TDC_TYPE, "real": "f64", "int": "i32"}
     params = ", ".join(f"{a}: {rust_ty[decls[a]]}" for a in args)
-    lines = [
-        f"/// `{name}` in the upstream module.",
-        "#[inline]",
-        "#[must_use]",
-        f"pub fn {name}<const N: usize>({params}) -> {TDC_TYPE} {{",
+    init_block = [
         f"    let mut {result} = AutoDiffRealTdc::<N> {{",
         "        val: 0.0,",
         "        d1val1: 0.0,",
@@ -713,6 +994,9 @@ def translate_tdc_routine(
         "        d1val1_d1_array: [0.0; N],",
         "    };",
     ]
+    raw_fast_stmts: list[tuple[str, str]] = []
+    fast_lines: list[str] = []
+    strict_lines: list[str] = []
     for stmt in join_statements(body):
         m = re.match(r"^([\w%]+(?:\(1:33\))?)\s*=\s*(.*)$", stmt)
         if not m:
@@ -720,31 +1004,107 @@ def translate_tdc_routine(
         lhs, rhs = m.group(1), m.group(2)
         if lhs.endswith("(1:33)") or lhs.endswith(("%d1Array", "%d1val1_d1Array")):
             base = lhs.removesuffix("(1:33)")
-            rexpr = _tdc_expr(rhs, arrays, True)
+            fast_rexpr = _tdc_expr(rhs, arrays, True, use_neg_bits=False)
+            strict_base = _tdc_expr(rhs, arrays, True, use_neg_bits=True)
+            raw_fast_stmts.append((base, fast_rexpr))
+            strict_rexpr = _tdc_nan_order_expr(name, base, strict_base)
+            strict_rexpr = _wrap_strict_mesa_ops(strict_rexpr)
             if "%" in base:
                 comp = {
                     f"{result}%d1Array": "d1_array",
                     f"{result}%d1val1_d1Array": "d1val1_d1_array",
                 }[base]
-                var = "i" if "[i]" in rexpr else "_i"
-                lines.append(f"    {result}.{comp} = array::from_fn(|{var}| {rexpr});")
+                fast_var = "i" if "[i]" in fast_rexpr else "_i"
+                strict_var = "i" if "[i]" in strict_rexpr else "_i"
+                fast_lines.append(
+                    f"    {result}.{comp} = array::from_fn(|{fast_var}| {fast_rexpr});"
+                )
+                strict_lines.append(
+                    f"    {result}.{comp} = array::from_fn(|{strict_var}| {strict_rexpr});"
+                )
             else:
-                var = "i" if "[i]" in rexpr else "_i"
-                lines.append(f"    let {base}: [f64; N] = array::from_fn(|{var}| {rexpr});")
+                fast_var = "i" if "[i]" in fast_rexpr else "_i"
+                strict_var = "i" if "[i]" in strict_rexpr else "_i"
+                fast_lines.append(
+                    f"    let {base}: [f64; N] = array::from_fn(|{fast_var}| {fast_rexpr});"
+                )
+                strict_lines.append(
+                    f"    let {base}: [f64; N] = array::from_fn(|{strict_var}| {strict_rexpr});"
+                )
             continue
         if decls.get(rhs.strip()) == "int" and lhs == "y_dp":
-            lines.append(f"    let {lhs} = f64::from({rhs.strip()});")
+            conv_line = f"    let {lhs} = f64::from({rhs.strip()});"
+            raw_fast_stmts.append((lhs, rhs.strip()))
+            fast_lines.append(conv_line)
+            strict_lines.append(conv_line)
             continue
-        rexpr = _tdc_expr(rhs, arrays, False)
-        rexpr = _dim_val_expr(name, lhs, rexpr, result, True)
-        if swapped_minmax_stmt(rexpr, minmax_swapped):
-            rexpr = swapped_minmax_stmt(rexpr, minmax_swapped)
+        fast_rexpr = _tdc_expr(rhs, arrays, False, use_neg_bits=False)
+        strict_base = _tdc_expr(rhs, arrays, False, use_neg_bits=True)
+        raw_fast_stmts.append((lhs, fast_rexpr))
+        strict_rexpr = _dim_val_expr(name, lhs, strict_base, result, True)
+        if swapped_minmax_stmt(strict_rexpr, minmax_swapped):
+            strict_rexpr = swapped_minmax_stmt(strict_rexpr, minmax_swapped)
+        strict_rexpr = _tdc_nan_order_expr(name, lhs, strict_rexpr)
+        strict_rexpr = _wrap_strict_mesa_ops(strict_rexpr)
         if "%" in lhs:
-            lines.append(f"    {lhs.replace('%', '.')} = {rexpr};")
+            field = lhs.replace("%", ".")
+            fast_lines.append(f"    {field} = {fast_rexpr};")
+            strict_lines.append(f"    {field} = {strict_rexpr};")
         else:
-            lines.append(f"    let {lhs} = {rexpr};")
-    lines += [f"    {result}", "}"]
-    return "\n".join(lines)
+            fast_lines.append(f"    let {lhs} = {fast_rexpr};")
+            strict_lines.append(f"    let {lhs} = {strict_rexpr};")
+
+    strict_op_count = sum(len(_STRICT_OP_RE.findall(l)) for l in strict_lines)
+    use_fast_path = (
+        strict_op_count >= 2
+        and not _has_nan_swallowing_call(name, [r for _, r in raw_fast_stmts])
+        and _all_temps_used(raw_fast_stmts, result)
+    )
+    if not use_fast_path:
+        lines = [
+            f"/// `{name}` in the upstream module.",
+            "#[inline]",
+            "#[must_use]",
+            f"pub fn {name}<const N: usize>({params}) -> {TDC_TYPE} {{",
+            *init_block,
+            *strict_lines,
+            f"    {result}",
+            "}",
+        ]
+        return "\n".join(lines)
+
+    arg_names = ", ".join(args)
+    acc_terms = [f"{result}.val", f"{result}.d1val1"]
+    if name in _INPUT_VAL_CHECK_ROUTINES:
+        acc_terms.extend(
+            f"{a}.val" if decls[a] == "dual" else a
+            for a in args
+            if decls[a] != "int"
+        )
+    fast_fn = [
+        f"/// `{name}` in the upstream module.",
+        "#[inline]",
+        "#[must_use]",
+        f"pub fn {name}<const N: usize>({params}) -> {TDC_TYPE} {{",
+        *init_block,
+        *fast_lines,
+        f"    if arrays_have_nan({' + '.join(acc_terms)}, &{result}.d1_array, &{result}.d1val1_d1_array) {{",
+        f"        return {name}_nan({arg_names});",
+        "    }",
+        f"    {result}",
+        "}",
+    ]
+    nan_fn = [
+        f"/// Cold SSE2 NaN fallback for `{name}`.",
+        "#[cold]",
+        "#[inline(never)]",
+        f"fn {name}_nan<const N: usize>({params}) -> {TDC_TYPE} {{",
+        *init_block,
+        *strict_lines,
+        f"    {result}",
+        "}",
+    ]
+    return "\n".join(fast_fn + [""] + nan_fn)
 
 
 def swapped_minmax_stmt(rexpr: str, swapped: bool) -> str | None:
@@ -762,6 +1122,20 @@ def translate_tdc_module(src: str, module: str, tag: str, cmd: str) -> tuple[str
         raise ValueError(f"{module}: unexpected components {comps}")
     status = check_int_variants(src)
     check_compare_assign(src, module)
+    tdc_routines: list[str] = []
+    n = 0
+    for name, arglist, result, body in re.findall(ROUTINE_RE, src, re.S):
+        if name.startswith(("equal_", "neq_", "greater_", "less_", "leq_", "geq_")):
+            continue
+        args = [a.strip() for a in arglist.split(",") if a.strip()]
+        tdc_routines += ["", translate_tdc_routine(name, args, result, body, name in TDC_SWAPPED_MIN)]
+        n += 1
+    tdc_body = "\n".join(tdc_routines)
+    ad_syms = ["f_abs", "f_max_mesa", "f_min_mesa", "f_neg_bits", "f_sqrt", "heaviside", "sgn"]
+    for sym in ("arrays_have_nan", "f_add_mesa", "f_div_mesa", "f_mul_mesa", "f_sub_mesa"):
+        if re.search(rf"\b{sym}\(", tdc_body):
+            ad_syms.append(sym)
+    ad_syms.sort()
     parts = [
         "// SPDX-License-Identifier: GPL-3.0-or-later",
         f"//! Generated from MESA `{tag}` `auto_diff/private/{module}_module.f90` by",
@@ -799,7 +1173,7 @@ def translate_tdc_module(src: str, module: str, tag: str, cmd: str) -> tuple[str
         "",
         "use std::array;",
         "",
-        "use spyres_autodiff::{f_abs, f_add_mesa, f_max_mesa, f_min_mesa, f_neg_bits, f_sqrt, heaviside, sgn};",
+        f"use spyres_autodiff::{{{', '.join(ad_syms)}}};",
         "use spyres_const::{LN10, PI};",
         "use spyres_math::{",
         "    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, log, log1p,",
@@ -836,13 +1210,7 @@ def translate_tdc_module(src: str, module: str, tag: str, cmd: str) -> tuple[str
         ):
             parts += [f"    /// `{up}_{tail}`.", "    #[must_use]", f"    pub fn {up}_{tail}({sig}) -> bool {{", f"        {expr}", "    }"]
     parts.append("}")
-    n = 0
-    for name, arglist, result, body in re.findall(ROUTINE_RE, src, re.S):
-        if name.startswith(("equal_", "neq_", "greater_", "less_", "leq_", "geq_")):
-            continue
-        args = [a.strip() for a in arglist.split(",") if a.strip()]
-        parts += ["", translate_tdc_routine(name, args, result, body, name in TDC_SWAPPED_MIN)]
-        n += 1
+    parts.append(tdc_body)
     parts.append("")
     return "\n".join(parts), n
 

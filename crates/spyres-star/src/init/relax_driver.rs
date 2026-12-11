@@ -85,12 +85,13 @@ pub(crate) trait RelaxHooks {
 }
 
 /// The values `save_stuff` stores and `restore_stuff` puts back
-/// (`star/private/relax.f90:4173-4283`). `warning_limit_for_max_residual` and
-/// `recent_log_header` only affect terminal output, which `SPYRES` does not
-/// write (`#147`), so they are not kept.
+/// (`star/private/relax.f90:4173-4283`). `warning_limit_for_max_residual`
+/// only affects terminal output, which `SPYRES` does not print (`#147`), so
+/// it is not kept.
 #[derive(Clone)]
 struct SavedStuff {
     do_history_file: bool,
+    recent_log_header: i64,
     write_profiles_flag: bool,
     mass_change: f64,
     reimers_scaling_factor: f64,
@@ -150,6 +151,7 @@ impl SavedStuff {
         let ts = &c.ts_stop;
         Self {
             do_history_file: c.output.do_history_file,
+            recent_log_header: model.aux.step_hist.recent_log_header,
             write_profiles_flag: c.output.write_profiles_flag,
             mass_change: c.mass_change,
             reimers_scaling_factor: c.reimers_scaling_factor,
@@ -211,6 +213,7 @@ impl SavedStuff {
         let c = &mut model.controls;
         c.output.do_history_file = self.do_history_file;
         c.output.write_profiles_flag = self.write_profiles_flag;
+        model.aux.step_hist.recent_log_header = self.recent_log_header;
         c.mass_change = self.mass_change;
         c.reimers_scaling_factor = self.reimers_scaling_factor;
         c.blocker_scaling_factor = self.blocker_scaling_factor;
@@ -269,6 +272,8 @@ impl SavedStuff {
 /// Applies the control overrides at the start of `do_internal_evolve`
 /// (`star/private/relax.f90:3976-4022`).
 fn override_controls_for_relax(model: &mut StarModel) {
+    // `s% recent_log_header = -1` (`star/private/relax.f90:3989`).
+    model.aux.step_hist.recent_log_header = -1;
     let c = &mut model.controls;
     c.output.do_history_file = false;
     c.output.write_profiles_flag = false;
@@ -726,13 +731,9 @@ impl RelaxHooks for RelaxOmega {
             RelaxOmegaKind::NewOmega => self.target_value,
             RelaxOmegaKind::NewOmegaDivOmegaCrit => {
                 crate::hydro::rotation::set_i_rot(model, false);
-                // `set_surf_avg_rotation_info`
-                // (`star/private/hydro_rotation.f90:617`) calls
-                // `set_rotation_info(s, .true., ierr)` before averaging.
-                crate::hydro::rotation::set_rotation_info(model, true);
-                let surf =
-                    crate::io::report::eval_surf_avg_rotation_info(model);
-                self.target_value * surf.omega_crit
+                // `star/private/relax.f90:1360-1362`.
+                crate::io::report::set_surf_avg_rotation_info(model);
+                self.target_value * model.aux.surf_avg_rot.omega_crit
             }
             RelaxOmegaKind::NewSurfaceRotationV => {
                 let phot = crate::io::report::cached_photosphere_info(model)?;

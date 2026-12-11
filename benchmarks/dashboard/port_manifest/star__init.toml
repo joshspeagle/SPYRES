@@ -208,10 +208,10 @@ upstream_path = "star/private/eps_mdot.f90"
 module = "star"
 upstream_lines = 706
 upstream_sha256 = "ae8d77ffde6c7ea332188388cce48a3589fce1778001c09ca34e23058a4d9f59"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/mesh/eps_mdot.rs"]
-routine_map_partial = ["calculate_eps_mdot", "find_mass_flux"]
-notes = "Translated statement by statement in real(qp) (#318, 0-ULP hex oracle parity): interpolate_onto_faces, leak, leak_control, and set_leak_frac cleared (f_min_mesa matching eps_mdot.o:0x2c7f); kept find_mass_flux (public f64 helper vs upstream real(qp)) and calculate_eps_mdot (nz < 2 #169/#1426, unported other_accreting_state hook, caller-side after_adjust_mass storage in adjust_mass.rs)."
+routine_map_partial = []
+notes = "Translated statement by statement in real(qp) (#318, 0-ULP hex oracle parity): interpolate_onto_faces, leak, leak_control, and set_leak_frac cleared (f_min_mesa matching eps_mdot.o:0x2c7f); P8 cleared find_mass_flux (now real(qp)) and calculate_eps_mdot (other_accreting_state hook with null_other_accreting_state default, surface_cell_specific_total_energy_old store, ierr returned after the routine, eps_mdot.f90:571-574; nz < 2 stays the #1426 error; the after_adjust_mass integrals are stored by the caller in adjust_mass.rs right after the call, as eps_mdot.f90:669-677)."
 [files.routine_map]
 "calculate_eps_mdot" = "crates/spyres-star/src/mesh/eps_mdot.rs::calculate_eps_mdot"
 "find_mass_flux" = "crates/spyres-star/src/mesh/eps_mdot.rs::calculate_eps_mdot+find_mass_flux"
@@ -286,15 +286,15 @@ upstream_lines = 2889
 upstream_sha256 = "21de1bff546d7533fffc57c205448543f3a4ac239aab4ac06c14e8991ecf24e5"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/mesh_helpers_extra.rs", "crates/spyres-star/src/mesh/remap.rs"]
-notes = "All 30 runtime routines mapped (#153, #624, M2-b5): cleared do_L and do_mesh_adjust::check_species_conservation (7 non-partial incl. prior do_interp_pt_val, do_interp_cell_val, do_xh_pt_var, get1_lpp, get1_lpp::set_const); removed invented .max(0.0)/.clamp/.abs() and w_old fallback and matched f_min_mesa/f_max_mesa operand orders to mesh_adjust.o; remaining 23 retain #169/#244/#796/#1416, k_old_in/len/Option guards, or stop_for_bad_nums departures"
-routine_map_partial = ["adjust1_etrb", "adjust1_omega", "adjust1_u", "adjust1_v", "adjust_omega", "do1_lnT", "do_Hp_face", "do_alpha_RTI", "do_etrb", "do_lnR_and_lnd", "do_lnR_and_lnd::set1_new_r", "do_mesh_adjust", "do_prune_mesh_surface", "do_prune_mesh_surface::prune1", "do_prune_mesh_surface::prune1_ad", "do_u", "do_v", "do_xa", "get_old_integral", "get_old_value_integral", "get_xq_integral", "set_lnT_for_energy", "set_lnT_for_energy_with_tol"]
+notes = "All 30 runtime routines mapped (#153, #624, M2-b5): cleared do_L and do_mesh_adjust::check_species_conservation (7 non-partial incl. prior do_interp_pt_val, do_interp_cell_val, do_xh_pt_var, get1_lpp, get1_lpp::set_const); removed invented .max(0.0)/.clamp/.abs() and w_old fallback and matched f_min_mesa/f_max_mesa operand orders to mesh_adjust.o; P1 (#1616) cleared 19 more: do1_lnT moved into its own function with upstream's mesa_error stops on a bad energy_old, energy_new or dq (mesh_adjust.f90:351-355, 1360-1410); set_lnT_for_energy honours stop_for_bad_nums (:1676-1682) and solve_cell_lnt_for_energy drops its invented energy/logRho/result_energy checks; get_old_integral and get_xq_integral return an explicit error for a start past the old mesh instead of clamping (#169); do_lnR_and_lnd drops the invented Vol_new(nz+1) = Vol_center fallback and Vol_center guard and errors where upstream reads stale work-array entries (:1049-1050, #169); adjust1_omega divides j_tot by dq_sum without a guard (:2097) and adjust_omega runs in upstream order before the mlt_vc interpolation (:232-242); D_omega storage shorter than nz_old is an explicit error (#169); do_xa checks follow upstream order (:1270-1320). Remaining 4: adjust1_etrb/do_etrb (SPYRES keeps w as et_rsp = w**2, so a negative xh_old(i_w) copied by adjust1_etrb loses its sign), do_prune_mesh_surface and prune1 (it also does the mass rescaling of remove_shells.f90:1087-1100, and copies the rotation-mixing arrays only when SPYRES holds them)"
+routine_map_partial = ["adjust1_etrb", "do_etrb", "do_prune_mesh_surface", "do_prune_mesh_surface::prune1"]
 [files.routine_map]
 "adjust1_etrb" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+unchanged_face_for_vel+adjust1_control_volume"
 "adjust1_omega" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+adjust1_control_volume"
 "adjust1_u" = "crates/spyres-star/src/mesh/remap.rs::unchanged_face_for_vel+adjust1_control_volume"
 "adjust1_v" = "crates/spyres-star/src/mesh/remap.rs::unchanged_face_for_vel+adjust1_control_volume"
 "adjust_omega" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+adjust1_control_volume+total_angular_momentum"
-"do1_lnT" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+set_lnt_for_energy+get_old_value_integral"
+"do1_lnT" = "crates/spyres-star/src/mesh/remap.rs::do1_lnt+check_energy_old+set_lnt_for_energy+get_old_value_integral"
 "do_Hp_face" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+do_interp_pt_val"
 "do_L" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+do_interp_pt_val"
 "do_alpha_RTI" = "crates/spyres-star/src/mesh/remap.rs::execute_adjust_mesh_from_plan_with+do_interp_pt_val"
@@ -314,11 +314,11 @@ routine_map_partial = ["adjust1_etrb", "adjust1_omega", "adjust1_u", "adjust1_v"
 "do_xh_pt_var" = "crates/spyres-star/src/init/mesh_helpers_extra.rs::do_xh_pt_var"
 "get1_lpp" = "crates/spyres-star/src/mesh/remap.rs::get1_lpp_zone"
 "get1_lpp::set_const" = "crates/spyres-star/src/mesh/remap.rs::get1_lpp_zone"
-"get_old_integral" = "crates/spyres-star/src/mesh/remap.rs::get_old_value_integral"
+"get_old_integral" = "crates/spyres-star/src/mesh/remap.rs::get_old_value_integral+check_k_old_in"
 "get_old_value_integral" = "crates/spyres-star/src/mesh/remap.rs::get_old_value_integral"
-"get_xq_integral" = "crates/spyres-star/src/mesh/remap.rs::get_xq_integral_col"
+"get_xq_integral" = "crates/spyres-star/src/mesh/remap.rs::get_xq_integral_col+check_k_old_in"
 "set_lnT_for_energy" = "crates/spyres-star/src/mesh/remap.rs::set_lnt_for_energy+solve_cell_lnt_for_energy"
-"set_lnT_for_energy_with_tol" = "crates/spyres-star/src/mesh/remap.rs::set_lnt_for_energy+solve_cell_lnt_for_energy"
+"set_lnT_for_energy_with_tol" = "crates/spyres-star/src/mesh/remap.rs::set_lnt_for_energy+solve_cell_lnt_for_energy+set_lnt_for_energy_failed"
 
 [[files]]
 upstream_path = "star/private/mesh_functions.f90"

@@ -809,6 +809,7 @@ fn test_850_donor_started_implicit_wind_and_star_check_redo_skip_accretor() {
     // plus a star-check `Redo` (`max_age` overshoot) so try 2 tests BOTH
     // `donor_started_implicit_wind` before `:444` (`#850` item 2) AND
     // accretor skip on star-check redo (`#850` item 3).
+    sys.donor.controls.rotation_flag = true;
     spyres_star::init::relax::apply_uniform_rotation(&mut sys.donor, 1.0e-5);
     sys.donor.controls.surf_omega_div_omega_crit_limit = -1.0;
     sys.donor.controls.mix_wind.max_mdot_redo_cnt = 10;

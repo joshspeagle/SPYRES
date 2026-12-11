@@ -348,3 +348,37 @@ fn test_147_slice_subscripts_rejected_on_user_micro_and_diffusion_arrays() {
         assert!(matches!(err, StarError::InvalidInput(_)));
     }
 }
+
+/// `change_net` and `change_initial_net` are separate `&star_job` flags
+/// (`star_data/private/star_job_controls.inc:291`): upstream applies
+/// `change_initial_net` only off a photo restart
+/// (`star/job/run_star_support.f90:1666, 1695, 1912`) and `build_rsp_model`
+/// reads it alone (`star/private/rsp.f90:82`). Each loads into its own
+/// field, whatever the other says.
+#[test]
+fn change_initial_net_loads_separately_from_change_net() {
+    let tmp = TempCaseGuard::new("initial_net");
+    let p = tmp.root.join("inlist_nets");
+    fs::write(
+        &p,
+        "&star_job\n\
+           change_net = .false.\n\
+           change_initial_net = .true.\n\
+           new_net_name = 'approx21.net'\n\
+         /\n",
+    )
+    .expect("write inlist");
+    let b = InlistBundle::from_file(&p).expect("load nets");
+    assert!(!b.job.change_net);
+    assert!(b.job.change_initial_net);
+    assert_eq!(b.job.new_net_name, "approx21.net");
+    // A fresh run builds on `new_net_name` under either flag (`:1695`).
+    assert_eq!(b.job.net_name, "approx21.net");
+
+    let p2 = tmp.root.join("inlist_change_net");
+    fs::write(&p2, "&star_job\n  change_net = .true.\n/\n")
+        .expect("write inlist");
+    let b2 = InlistBundle::from_file(&p2).expect("load change_net");
+    assert!(b2.job.change_net);
+    assert!(!b2.job.change_initial_net);
+}

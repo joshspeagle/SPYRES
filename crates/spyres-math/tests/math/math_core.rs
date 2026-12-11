@@ -329,11 +329,11 @@ fn test_safe_guards_and_io_helpers_handle_edge_cases() {
     assert_eq!(sgn(-4.2), -1.0);
     assert_eq!(sgn(0.0), 0.0);
     assert_eq!(sgn(4.2), 1.0);
-    assert!(sgn(f64::NAN).is_nan());
+    assert_eq!(sgn(f64::NAN).to_bits(), 1.0_f64.to_bits());
     assert_eq!(heaviside(-0.1), 0.0);
     assert_eq!(heaviside(0.0), 0.5);
     assert_eq!(heaviside(0.1), 1.0);
-    assert!(heaviside(f64::NAN).is_nan());
+    assert_eq!(heaviside(f64::NAN).to_bits(), 1.0_f64.to_bits());
 
     // Fortran D/d exponent string parsing.
     assert_eq!(str_to_double("1.25D-2").unwrap(), 0.0125);

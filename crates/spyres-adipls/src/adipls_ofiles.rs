@@ -32,7 +32,9 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::error::AdiplsError;
+use crate::gensr_ode::length;
 use crate::parser::AdiFileUnit;
+use crate::print;
 
 /// Number of entries in `common/cofile/` (`ofiles.c.f:46`, `ids(99)`).
 pub const COFILE_MAX: usize = 99;
@@ -144,6 +146,12 @@ impl Default for Cofile {
 
 /// Assign to a `character*280` variable: truncate to 280 characters and
 /// drop trailing blanks (Fortran comparisons pad with blanks).
+/// `s` as a `character*280` variable holds it: blank-padded to 280.
+#[must_use]
+pub(crate) fn pad280(s: &str) -> String {
+    format!("{s:<FILE_LEN$}")
+}
+
 fn char280(s: &str) -> String {
     let t: String = s.chars().take(FILE_LEN).collect();
     t.trim_end_matches(' ').to_owned()
@@ -178,14 +186,42 @@ impl Cofile {
         Ok(())
     }
 
-    /// `stfile` (`ofiles.c.f:88-123`): the 1-based entry of unit `idsst`
-    /// (the first match), or `None` for `nfst = -1`.
-    #[must_use]
-    pub fn stfile(&self, idsst: i32) -> Option<usize> {
+    /// The 1-based entry of unit `idsst` (the first match).
+    fn find(&self, idsst: i32) -> Option<usize> {
         self.ids[..self.nfiles]
             .iter()
             .position(|&id| id == idsst)
             .map(|i| i + 1)
+    }
+
+    /// `stfile` (`ofiles.c.f:88-123`): the 1-based entry of unit `idsst`
+    /// (the first match), or `None` for `nfst = -1`, after listing the
+    /// files on `istdou` (`:114-118`).
+    #[must_use]
+    pub fn stfile(&self, idsst: i32) -> Option<usize> {
+        let nfst = self.find(idsst);
+        if nfst.is_none() {
+            let istdou = print::istdou();
+            // Fixed formats of an integer and a string: the engine
+            // cannot fail on them.
+            let _ = print::wfmt(
+                istdou,
+                "(/i4,' not found'//' List of files available:')",
+                &[print::fi(idsst)],
+            );
+            for i in 0..self.nfiles {
+                let lfile = length(&self.file[i]);
+                let _ = print::wfmt(
+                    istdou,
+                    "(i4,3x,a)",
+                    &[
+                        print::fi(self.ids[i]),
+                        print::fs(&self.file[i][..lfile]),
+                    ],
+                );
+            }
+        }
+        nfst
     }
 
     /// `addfil` (`ofiles.c.f:125-163`): replace the file of unit `idsnew`
@@ -198,9 +234,17 @@ impl Cofile {
         idsnew: i32,
         new_file: &str,
     ) -> Result<(), AdiplsError> {
-        let nfst = if let Some(n) = self.stfile(idsnew) {
+        let istdpr = print::istdpr();
+        let nfst = if let Some(n) = self.find(idsnew) {
             n
         } else {
+            if istdpr > 0 {
+                print::wfmt(
+                    istdpr,
+                    "(/' File number ',i3,' added to list'/)",
+                    &[print::fi(idsnew)],
+                )?;
+            }
             if self.nfiles >= COFILE_MAX {
                 return Err(cofile_overflow("addfil", "151-153"));
             }
@@ -209,6 +253,16 @@ impl Cofile {
             self.nfiles
         };
         self.file[nfst - 1] = char280(new_file);
+        if istdpr > 0 {
+            print::wfmt(
+                istdpr,
+                "(/' New unit, file:',i3,2x,a/)",
+                &[
+                    print::fi(self.ids[nfst - 1]),
+                    print::fs(&pad280(&self.file[nfst - 1])),
+                ],
+            )?;
+        }
         self.iopen[nfst - 1] = 0;
         Ok(())
     }
@@ -326,6 +380,7 @@ impl FortranUnits {
         status: UnitStatus,
         form: UnitForm,
     ) -> Result<(), AdiplsError> {
+        self.sync()?;
         let path = self.resolve(name);
         if let Some(c) = self.conn.get(&unit) {
             if c.path == path {
@@ -345,7 +400,7 @@ impl FortranUnits {
                 }
                 return Ok(());
             }
-            self.close(unit);
+            self.close(unit)?;
         }
         let exists = path.exists();
         match status {
@@ -386,12 +441,30 @@ impl FortranUnits {
     }
 
     /// `close(unit)`; nothing happens for a unit that is not connected.
-    pub fn close(&mut self, unit: i32) {
+    ///
+    /// # Errors
+    /// Returns an I/O error from writing the pending print records.
+    pub fn close(&mut self, unit: i32) -> Result<(), AdiplsError> {
+        self.sync()?;
         if let Some(mut c) = self.conn.remove(&unit) {
             if let Some(h) = c.handle.as_mut() {
                 let _ = h.flush();
             }
         }
+        Ok(())
+    }
+
+    /// Write the formatted records ADIPLS has printed since the last unit
+    /// operation (`crate::print`), so that they reach the files their
+    /// units are connected to at the time of the `WRITE`.
+    ///
+    /// # Errors
+    /// Returns the errors of [`Self::write`].
+    pub fn sync(&mut self) -> Result<(), AdiplsError> {
+        for w in crate::print::take() {
+            self.write_one(&w)?;
+        }
+        Ok(())
     }
 
     /// `call flush(unit)`.
@@ -399,6 +472,7 @@ impl FortranUnits {
     /// # Errors
     /// Returns an I/O error from the flush.
     pub fn flush(&mut self, unit: i32) -> Result<(), AdiplsError> {
+        self.sync()?;
         if let Some(c) = self.conn.get_mut(&unit) {
             if let Some(h) = c.handle.as_mut() {
                 h.flush().map_err(|e| io_err(&c.path, "flush", &e))?;
@@ -413,6 +487,11 @@ impl FortranUnits {
     /// # Errors
     /// Returns a form mismatch (a gfortran runtime error) or an I/O error.
     pub fn write(&mut self, w: &UnitWrite) -> Result<(), AdiplsError> {
+        self.sync()?;
+        self.write_one(w)
+    }
+
+    fn write_one(&mut self, w: &UnitWrite) -> Result<(), AdiplsError> {
         // Units 6 and 0 are preconnected to standard output and error.
         if !self.conn.contains_key(&w.unit)
             && (w.unit == 6 || w.unit == 0)
@@ -499,6 +578,23 @@ pub struct AdiplsIo {
 }
 
 /// `openf`'s full status from its first character (`ofiles.c.f:300-308`).
+/// `stat1` as `openf` sets it (`ofiles.c.f:300-308, 316-320`).
+const fn status_name(s: UnitStatus) -> &'static str {
+    match s {
+        UnitStatus::Old => "old",
+        UnitStatus::New => "new",
+        UnitStatus::Unknown => "unknown",
+    }
+}
+
+/// `form1` as `openf` sets it (`ofiles.c.f:325-329`).
+const fn form_name(f: UnitForm) -> &'static str {
+    match f {
+        UnitForm::Formatted => "formatted",
+        UnitForm::Unformatted => "unformatted",
+    }
+}
+
 fn full_status(status: &str) -> UnitStatus {
     match status.as_bytes().first() {
         Some(b'o') => UnitStatus::Old,
@@ -577,10 +673,38 @@ impl AdiplsIo {
             // `nnul`, opened with status 'unknown'.
             let files =
                 format!("scratch/ttt.{:>10}.{}", system_clock_i4(), self.nnul);
-            if self.cofile.iopen[k] != -1 {
+            if self.cofile.iopen[k] == -1 {
+                print::wfmt(
+                    print::istdou(),
+                    "(2a)",
+                    &[
+                        print::fs("Scratch file already open: "),
+                        print::fs(&pad280(&self.cofile.filess[k])),
+                    ],
+                )?;
+            } else {
+                print::wfmt(
+                    print::istdou(),
+                    "(2a)",
+                    &[print::fs("Scratch file: "), print::fs(&pad280(&files))],
+                )?;
                 self.units.open(id, &files, UnitStatus::Unknown, form1)?;
                 self.cofile.iopen[k] = -1;
                 self.cofile.filess[k] = char280(&files);
+            }
+            let istdpr = print::istdpr();
+            if istdpr > 0 {
+                // `110 format(' open(',i3,',status=',a,',form=',a,')')`
+                // with `stat1 = 'scratch'` (`ofiles.c.f:357, 386`).
+                print::wfmt(
+                    istdpr,
+                    "(' open(',i3,',status=',a,',form=',a,')')",
+                    &[
+                        print::fi(id),
+                        print::fs(&pad280("scratch")),
+                        print::fs(&pad280(form_name(form1))),
+                    ],
+                )?;
             }
         } else {
             let mut files = self.cofile.file[k].clone();
@@ -590,6 +714,21 @@ impl AdiplsIo {
             }
             self.units.open(id, &files, stat1, form1)?;
             self.cofile.iopen[k] = 2;
+            let istdpr = print::istdpr();
+            if istdpr > 0 {
+                // `100 format(' open(',i3,',file=',a30,',status=',a10,
+                // ',form=',a10,')')` (`ofiles.c.f:379, 385`).
+                print::wfmt(
+                    istdpr,
+                    "(' open(',i3,',file=',a30,',status=',a10,',form=',a10,')')",
+                    &[
+                        print::fi(id),
+                        print::fs(&pad280(&files)),
+                        print::fs(&pad280(status_name(stat1))),
+                        print::fs(&pad280(form_name(form1))),
+                    ],
+                )?;
+            }
             self.cofile.filess[k] = files;
         }
         Ok(())
@@ -629,7 +768,7 @@ impl AdiplsIo {
         newfile = newfile || id != *idp;
         if newfile {
             if *idp > 0 {
-                self.units.close(*idp);
+                self.units.close(*idp)?;
             }
             self.openf(id, status, form)?;
             *idp = id;
@@ -675,7 +814,7 @@ impl AdiplsIo {
             });
         };
         self.cofile.iopen[nfs - 1] = 0;
-        self.units.close(idsst);
+        self.units.close(idsst)?;
         Ok(())
     }
 

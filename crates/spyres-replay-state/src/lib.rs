@@ -192,7 +192,7 @@ pub struct FamilyReport {
     /// hydration error.
     pub unrepresentable_entries: BTreeMap<String, usize>,
     /// Entry auto-diff values with a nonzero derivative in a lane
-    /// `StarAdOrder1` has no slot for (`jrot`, `xtra1`, `xtra2`), by
+    /// `StarAdOrder1` has no slot for (`xtra1`, `xtra2`), by
     /// field; the value is hydrated without it.
     pub lost_lanes: BTreeMap<String, usize>,
     /// Calls run through the read probe.

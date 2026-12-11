@@ -43,7 +43,7 @@ fn stored_datasets(table: &WeakTable) -> Vec<(&str, Vec<usize>, Vec<f64>)> {
 /// Asserts that `table`, in stored orientation, matches every dataset of
 /// the h5py digest `fixture` (shape, SHA-256 and spot values).
 fn assert_table_matches_digest(table: &WeakTable, fixture: &str) {
-    use crate::hdf5_min::tests::{assert_matches_digest, read_digest_fixture};
+    use crate::h5::tests::{assert_matches_digest, read_digest_fixture};
     let digests = read_digest_fixture(fixture);
     let ours = stored_datasets(table);
     assert_eq!(digests.len(), ours.len(), "{fixture}: dataset count");
@@ -60,7 +60,7 @@ fn assert_table_matches_digest(table: &WeakTable, fixture: &str) {
 /// the h5py digests of the case files bit for bit.
 #[test]
 fn test_user_weak_tables_transpose_stored_lyerho_major_data() {
-    use crate::hdf5_min::tests::case_table_path;
+    use crate::h5::tests::case_table_path;
     let Some(list) = case_table_path("weak_rate_list.txt") else {
         return;
     };
@@ -127,7 +127,7 @@ fn test_weak_list_drops_rest_of_record_after_each_pair() {
 
 #[test]
 fn test_read_rate_list_reads_custom_rates_pairs() {
-    use crate::hdf5_min::tests::case_table_path;
+    use crate::h5::tests::case_table_path;
     let Some(list) = case_table_path("rate_list.txt") else {
         return;
     };

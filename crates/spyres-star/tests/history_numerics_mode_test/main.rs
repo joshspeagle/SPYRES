@@ -15,7 +15,7 @@ use spyres_star::{
 };
 
 #[test]
-fn test_numerics_mode_recorded_in_history_profile_mod_and_photo() {
+fn numerics_mode_is_recorded_in_history_profile_and_photo_but_not_in_mod() {
     let mut model = load_zams_model(
         StarControls {
             initial_mass: 1.0,
@@ -55,9 +55,11 @@ fn test_numerics_mode_recorded_in_history_profile_mod_and_photo() {
             );
 
             let mod_txt = write_mod_string(&model).expect("write_mod_string");
+            // `write_model` writes no numerics-mode line
+            // (`star/private/write_model.f90:131-219`, #1024).
             assert!(
-                mod_txt.contains(&format!("! spyres math_backend: {expected}")),
-                "missing math_backend comment in .mod for {expected}"
+                !mod_txt.contains("math_backend"),
+                "the .mod for {expected} carries a math_backend line"
             );
 
             let photo_bytes = write_photo_bytes(&model);

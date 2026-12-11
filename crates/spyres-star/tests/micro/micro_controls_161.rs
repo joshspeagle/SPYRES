@@ -52,7 +52,7 @@ impl Drop for TempCaseGuard {
 #[test]
 fn test_eos_and_kap_inventories_cover_entire_mesa_26_4_1_schema() {
     let inv = supported_star_control_inventory();
-    assert_eq!(inv.eos_supported.len(), 91);
+    assert_eq!(inv.eos_supported.len(), 93);
     assert_eq!(inv.eos_terminal_output.len(), 9);
     let eos_upstream = upstream_section_keys("eos").expect("eos schema");
     assert!(eos_upstream.len() >= 93);
@@ -63,7 +63,7 @@ fn test_eos_and_kap_inventories_cover_entire_mesa_26_4_1_schema() {
         assert!(covered, "upstream &eos key '{key}' is not covered");
     }
 
-    assert_eq!(inv.kap_supported.len(), 39);
+    assert_eq!(inv.kap_supported.len(), 41);
     assert_eq!(inv.kap_terminal_output.len(), 10);
     let kap_upstream = upstream_section_keys("kap").expect("kap schema");
     assert!(kap_upstream.len() >= 51);

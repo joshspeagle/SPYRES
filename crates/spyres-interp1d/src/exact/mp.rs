@@ -2,7 +2,7 @@
 //! (1993) monotonicity-preserving cubic coefficients.
 
 use super::misc::{median_w, minmod1, minmod4_w, minmod_w};
-use super::pm::{mk_pmlinear, mk_pmquad};
+use super::pm::{cubic_c3, cubic_c4, end_c3_c4, mk_pmlinear, mk_pmquad};
 use super::{fx, report_same_x, Real, AVERAGE, MP_WORK_SIZE, QUARTIC};
 
 /// `f(2,i)` of the `average` limiter and of the quartic start, at the
@@ -19,7 +19,7 @@ fn avg_slope<T: Real>(
         (w[spl + i - 1], w[spr + i - 1], w[s + i - 1], w[t + i - 1]);
     t_i.sign1()
         * T::min2(
-            (sp_l + sp_r).abs() / T::int(2),
+            sp_l.add_strict(sp_r).abs() / T::int(2),
             T::max2(T::int(3) * s_i.abs(), T::c(1.5) * t_i.abs()),
         )
 }
@@ -144,7 +144,7 @@ pub fn m3<T: Real>(
     let w = work1;
     let xi = |i: usize| x[i - 1];
     for i in 1..nx {
-        w[seg.h + i - 1] = xi(i + 1) - xi(i);
+        w[seg.h + i - 1] = xi(i + 1).sub_strict(xi(i));
     }
     for i in 1..nx {
         if w[seg.h + i - 1] == T::int(0) {
@@ -153,45 +153,62 @@ pub fn m3<T: Real>(
         }
     }
     for i in 1..nx {
-        w[seg.s_mid + i - 1] =
-            (f1[fx(1, i + 1)] - f1[fx(1, i)]) / w[seg.h + i - 1]; // eqn 2.1
+        w[seg.s_mid + i - 1] = f1[fx(1, i + 1)]
+            .sub_strict(f1[fx(1, i)])
+            .div_strict(w[seg.h + i - 1]); // eqn 2.1
     }
     for i in 2..nx {
-        w[seg.d + i - 1] = (w[seg.s_mid + i - 1] - w[seg.s_mid + i - 2])
-            / (xi(i + 1) - xi(i - 1)); // eqn 3.1
+        w[seg.d + i - 1] = w[seg.s_mid + i - 1]
+            .sub_strict(w[seg.s_mid + i - 2])
+            .div_strict(xi(i + 1).sub_strict(xi(i - 1))); // eqn 3.1
     }
     w[seg.d] = w[seg.d + 1];
     w[seg.d + nx - 1] = w[seg.d + nx - 2];
     for i in 1..nx {
-        w[seg.tmp1 + i - 1] = T::int(4) * w[seg.d + i] - w[seg.d + i - 1];
-        w[seg.tmp2 + i - 1] = T::int(4) * w[seg.d + i - 1] - w[seg.d + i];
+        w[seg.tmp1 + i - 1] =
+            (T::int(4) * w[seg.d + i]).sub_strict(w[seg.d + i - 1]);
+        w[seg.tmp2 + i - 1] =
+            (T::int(4) * w[seg.d + i - 1]).sub_strict(w[seg.d + i]);
     }
     minmod4_w(w, nx - 1, seg.d_mid, seg.d + 1, seg.d, seg.tmp1, seg.tmp2);
     for i in 1..nx {
-        w[seg.hd_mid + i - 1] = w[seg.h + i - 1] * w[seg.d_mid + i - 1];
+        w[seg.hd_mid + i - 1] =
+            w[seg.h + i - 1].mul_strict(w[seg.d_mid + i - 1]);
     }
     for i in 1..nx {
-        w[seg.sp_l + i] = w[seg.s_mid + i - 1] + w[seg.hd_mid + i - 1];
+        w[seg.sp_l + i] =
+            w[seg.s_mid + i - 1].add_strict(w[seg.hd_mid + i - 1]);
     }
     for i in 1..nx {
-        w[seg.sp_r + i - 1] = w[seg.s_mid + i - 1] - w[seg.hd_mid + i - 1];
+        w[seg.sp_r + i - 1] =
+            w[seg.s_mid + i - 1].sub_strict(w[seg.hd_mid + i - 1]);
     }
     minmod_w(w, nx - 2, seg.s + 1, seg.s_mid, seg.s_mid + 1); // eqn (2.8)
     minmod_w(w, nx - 2, seg.t + 1, seg.sp_l + 1, seg.sp_r + 1);
     let (h, e_mid, d, s_mid) = (seg.h, seg.e_mid, seg.d, seg.s_mid);
     limiter(which, nx, f1, w, &seg, &|f1: &mut [T], w: &mut [T]| {
         for i in 2..=nx - 2 {
-            w[e_mid + i - 1] =
-                (w[d + i] - w[d + i - 1]) / (xi(i + 2) - xi(i - 1)); // eqn 4.1
+            w[e_mid + i - 1] = w[d + i]
+                .sub_strict(w[d + i - 1])
+                .div_strict(xi(i + 2).sub_strict(xi(i - 1))); // eqn 4.1
         }
         for i in 3..=nx - 2 {
-            f1[fx(2, i)] = w[s_mid + i - 1]
-                - w[h + i - 1]
-                    * (w[d + i - 1]
-                        + w[h + i - 2]
-                            * (w[e_mid + i - 2] * (xi(i + 2) - xi(i))
-                                + w[e_mid + i - 1] * (xi(i) - xi(i - 2)))
-                            / (xi(i + 2) - xi(i - 2)));
+            // Operand order of the scalar loop at `interp_1d_mp.o:0x47e0-
+            // 0x4836`: each `x` difference is the destination of its
+            // product with `e_mid`, and `h(i-1)`, `d(i)` and `h(i)` are the
+            // sources of the operations that apply them (#1606).
+            let quart = xi(i + 2)
+                .sub_strict(xi(i))
+                .mul_strict(w[e_mid + i - 2])
+                .add_strict(
+                    xi(i).sub_strict(xi(i - 2)).mul_strict(w[e_mid + i - 1]),
+                );
+            let corr = quart
+                .mul_strict(w[h + i - 2])
+                .div_strict(xi(i + 2).sub_strict(xi(i - 2)))
+                .add_strict(w[d + i - 1])
+                .mul_strict(w[h + i - 1]);
+            f1[fx(2, i)] = w[s_mid + i - 1].sub_strict(corr);
         }
     });
     // stabilize the ends
@@ -202,22 +219,15 @@ pub fn m3<T: Real>(
     }
     for i in 1..nx {
         let hi = w[h + i - 1];
-        f1[fx(3, i)] = (T::int(3) * w[s_mid + i - 1]
-            - T::int(2) * f1[fx(2, i)]
-            - f1[fx(2, i + 1)])
-            / hi;
-        f1[fx(4, i)] = (f1[fx(2, i)] + f1[fx(2, i + 1)]
-            - T::int(2) * w[s_mid + i - 1])
-            / (hi * hi);
+        let sm = w[s_mid + i - 1];
+        f1[fx(3, i)] = cubic_c3(sm, f1[fx(2, i)], f1[fx(2, i + 1)], hi);
+        f1[fx(4, i)] =
+            cubic_c4(sm, f1[fx(2, i)], f1[fx(2, i + 1)], hi.mul_strict(hi));
     }
     let hl = w[h + nx - 2];
-    f1[fx(3, nx)] = (T::int(3) * f1[fx(1, nx - 1)] - T::int(3) * f1[fx(1, nx)]
-        + (f1[fx(2, nx - 1)] + T::int(2) * f1[fx(2, nx)]) * hl)
-        / (hl * hl);
-    f1[fx(4, nx)] = (-T::int(2) * f1[fx(1, nx - 1)]
-        + T::int(2) * f1[fx(1, nx)]
-        - (f1[fx(2, nx - 1)] + f1[fx(2, nx)]) * hl)
-        / (hl * hl * hl);
+    let (c3, c4) = end_c3_c4(f1, nx, hl, false);
+    f1[fx(3, nx)] = c3.div_strict(hl.mul_strict(hl));
+    f1[fx(4, nx)] = c4.div_strict(hl.mul_strict(hl).mul_strict(hl));
     0
 }
 
@@ -269,38 +279,52 @@ pub fn m3_on_uniform_grid<T: Real>(
     };
     let w = work1;
     for i in 1..nx {
-        w[seg.s_mid + i - 1] = (f1[fx(1, i + 1)] - f1[fx(1, i)]) / dx; // eqn 2.1
+        w[seg.s_mid + i - 1] =
+            f1[fx(1, i + 1)].sub_strict(f1[fx(1, i)]).div_strict(dx); // eqn 2.1
     }
     for i in 2..nx {
-        w[seg.d + i - 1] =
-            (w[seg.s_mid + i - 1] - w[seg.s_mid + i - 2]) / (T::int(2) * dx); // eqn 3.1
+        w[seg.d + i - 1] = w[seg.s_mid + i - 1]
+            .sub_strict(w[seg.s_mid + i - 2])
+            .div_strict(T::int(2) * dx); // eqn 3.1
     }
     w[seg.d] = w[seg.d + 1];
     w[seg.d + nx - 1] = w[seg.d + nx - 2];
     for i in 1..nx {
-        w[seg.tmp1 + i - 1] = T::int(4) * w[seg.d + i] - w[seg.d + i - 1];
-        w[seg.tmp2 + i - 1] = T::int(4) * w[seg.d + i - 1] - w[seg.d + i];
+        w[seg.tmp1 + i - 1] =
+            (T::int(4) * w[seg.d + i]).sub_strict(w[seg.d + i - 1]);
+        w[seg.tmp2 + i - 1] =
+            (T::int(4) * w[seg.d + i - 1]).sub_strict(w[seg.d + i]);
     }
     minmod4_w(w, nx - 1, seg.d_mid, seg.d + 1, seg.d, seg.tmp1, seg.tmp2);
     for i in 1..nx {
-        w[seg.sp_l + i] = w[seg.s_mid + i - 1] + dx * w[seg.d_mid + i - 1];
+        w[seg.sp_l + i] = w[seg.s_mid + i - 1]
+            .add_strict(dx.mul_strict(w[seg.d_mid + i - 1]));
     }
     for i in 1..nx {
-        w[seg.sp_r + i - 1] = w[seg.s_mid + i - 1] - dx * w[seg.d_mid + i - 1];
+        w[seg.sp_r + i - 1] = w[seg.s_mid + i - 1]
+            .sub_strict(dx.mul_strict(w[seg.d_mid + i - 1]));
     }
     minmod_w(w, nx - 2, seg.s + 1, seg.s_mid, seg.s_mid + 1); // eqn (2.8)
     minmod_w(w, nx - 2, seg.t + 1, seg.sp_l + 1, seg.sp_r + 1);
     let (e_mid, d, s_mid) = (seg.e_mid, seg.d, seg.s_mid);
     limiter(which, nx, f1, w, &seg, &|f1: &mut [T], w: &mut [T]| {
         for i in 2..=nx - 2 {
-            w[e_mid + i - 1] = (w[d + i] - w[d + i - 1]) / (T::int(3) * dx); // eqn 4.1
+            w[e_mid + i - 1] =
+                w[d + i].sub_strict(w[d + i - 1]).div_strict(T::int(3) * dx); // eqn 4.1
         }
         for i in 3..=nx - 2 {
-            f1[fx(2, i)] = w[s_mid + i - 1]
-                - dx * (w[d + i - 1]
-                    + dx * (w[e_mid + i - 2] * (T::int(2) * dx)
-                        + w[e_mid + i - 1] * (T::int(2) * dx))
-                        / (T::int(4) * dx));
+            let quart = w[e_mid + i - 2]
+                .mul_strict(T::int(2) * dx)
+                .add_strict(w[e_mid + i - 1].mul_strict(T::int(2) * dx));
+            // `dx` and `d(i)` are the sources of the operations that apply
+            // them (`interp_1d_mp.o:0x18e3-0x18f5`, `:0x2190-0x21a4`,
+            // #1606).
+            let corr = quart
+                .mul_strict(dx)
+                .div_strict(T::int(4) * dx)
+                .add_strict(w[d + i - 1])
+                .mul_strict(dx);
+            f1[fx(2, i)] = w[s_mid + i - 1].sub_strict(corr);
         }
     });
     f1[fx(2, 1)] = minmod1(w[s_mid], w[s_mid + 1]);
@@ -309,20 +333,13 @@ pub fn m3_on_uniform_grid<T: Real>(
         return 0;
     }
     for i in 1..nx {
-        f1[fx(3, i)] = (T::int(3) * w[s_mid + i - 1]
-            - T::int(2) * f1[fx(2, i)]
-            - f1[fx(2, i + 1)])
-            / dx;
-        f1[fx(4, i)] = (f1[fx(2, i)] + f1[fx(2, i + 1)]
-            - T::int(2) * w[s_mid + i - 1])
-            / (dx * dx);
+        let sm = w[s_mid + i - 1];
+        f1[fx(3, i)] = cubic_c3(sm, f1[fx(2, i)], f1[fx(2, i + 1)], dx);
+        f1[fx(4, i)] =
+            cubic_c4(sm, f1[fx(2, i)], f1[fx(2, i + 1)], dx.mul_strict(dx));
     }
-    f1[fx(3, nx)] = (T::int(3) * f1[fx(1, nx - 1)] - T::int(3) * f1[fx(1, nx)]
-        + (f1[fx(2, nx - 1)] + T::int(2) * f1[fx(2, nx)]) * dx)
-        / (dx * dx);
-    f1[fx(4, nx)] = (-T::int(2) * f1[fx(1, nx - 1)]
-        + T::int(2) * f1[fx(1, nx)]
-        - (f1[fx(2, nx - 1)] + f1[fx(2, nx)]) * dx)
-        / (dx * dx * dx);
+    let (c3, c4) = end_c3_c4(f1, nx, dx, false);
+    f1[fx(3, nx)] = c3.div_strict(dx.mul_strict(dx));
+    f1[fx(4, nx)] = c4.div_strict(dx.mul_strict(dx).mul_strict(dx));
     0
 }

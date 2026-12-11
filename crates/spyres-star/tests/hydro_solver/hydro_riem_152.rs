@@ -493,17 +493,20 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         rsp2_flag: true,
         ..StarControls::default()
     };
-    ctrl.rsp2.alfap = 0.6;
+    // Upstream `Ptrb` is `RSP2_alfap*x_ALFAP*rho*etrb**2`
+    // (`star/private/star_utils.f90:3341-3342`); `alfap = 0.6d-9` keeps it the
+    // size this test was built for with `etrb ~ 1d9`, so the central
+    // differences below are not swamped by cancellation.
+    ctrl.rsp2.alfap = 0.6e-9;
     let mut m = build_synthetic_model(ctrl);
     m.v = vec![1.0e5, 1.0e6, 3.0e6];
     m.v_start = m.v.clone();
     m.aux.mlt_vc_old = vec![5.0e4, 6.0e4, 7.0e4];
     m.aux.rsp.et_rsp = vec![1.0e9, 2.0e9, 3.0e9];
-    m.aux.rsp.ptrb_start = (0..m.nz)
-        .map(|k| {
-            X_ALFAP * m.controls.rsp2.alfap * m.rho[k] * m.aux.rsp.et_rsp[k]
-        })
-        .collect();
+    // `calc_Ptrb_ad_tw` time-centers with `RSP2_alfap*etrb_start*rho_start`
+    // (`star/private/star_utils.f90:3346`).
+    m.aux.rsp.w_start = m.aux.rsp.et_rsp.iter().map(|&et| et.sqrt()).collect();
+    m.aux.rho_start = m.rho.clone();
     // Perturb `lnd`, `ln_t`, and `et_rsp` from start values so time centering
     // and artificial viscosity are strictly non-trivial.
     for k in 0..m.nz {
@@ -512,6 +515,11 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         m.aux.rsp.et_rsp[k] *= 1.2;
     }
     sync_ideal_gas_eos(&mut m);
+    // `calc_Ptot_ad_tw` reads `rho_start` for the MLT start term
+    // (`star/private/star_utils.f90:3429-3430`).
+    for k in 0..m.nz {
+        m.aux.rho_start[k] = spyres_math::exp(m.lnd_start[k]);
+    }
 
     let ptot0 = calc_ptot_cell_ad(&m, 0, false, false);
     let p0_theta = 0.4;
@@ -520,10 +528,16 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
     let dv0 = (m.v[1] - m.v[0])
         - m.controls.pvsc_zshock * (m.peos[0] / m.rho[0]).sqrt();
     let expected_pvsc0 = m.controls.pvsc_cq * m.rho[0] * dv0 * dv0;
-    let ptrb0_now =
-        X_ALFAP * m.controls.rsp2.alfap * m.rho[0] * m.aux.rsp.et_rsp[0];
-    let expected_ptrb0 =
-        p0_theta * ptrb0_now + (1.0 - p0_theta) * m.aux.rsp.ptrb_start[0];
+    // `Ptrb = (RSP2_alfap*x_ALFAP*etrb*rho)*etrb` (`star_utils.f90:3341-3342`).
+    let ptrb0_now = m.controls.rsp2.alfap
+        * X_ALFAP
+        * m.aux.rsp.et_rsp[0]
+        * m.rho[0]
+        * m.aux.rsp.et_rsp[0];
+    let ptrb0_start = m.controls.rsp2.alfap
+        * spyres_math::pow2(m.aux.rsp.w_start[0])
+        * m.aux.rho_start[0];
+    let expected_ptrb0 = p0_theta * ptrb0_now + (1.0 - p0_theta) * ptrb0_start;
     // At `k == 0`, `mlt_Pturb` is excluded (`k > 0` guard).
     assert_close(
         "calc_ptot_cell_ad k=0 skips mlt_pturb",
@@ -541,8 +555,8 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         * spyres_math::pow2(m.aux.mlt_vc_old[1])
         * rho_face
         / 3.0;
-    let rho_s0 = spyres_math::exp(m.lnd_start[0]);
-    let rho_s1 = spyres_math::exp(m.lnd_start[1]);
+    let rho_s0 = m.aux.rho_start[0];
+    let rho_s1 = m.aux.rho_start[1];
     let mlt_start = m.controls.mlt_pturb_factor
         * spyres_math::pow2(m.aux.mlt_vc_old[1])
         * (rho_s0 + rho_s1)
@@ -551,10 +565,16 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
     let dv1 = (m.v[2] - m.v[1])
         - m.controls.pvsc_zshock * (m.peos[1] / m.rho[1]).sqrt();
     let expected_pvsc1 = m.controls.pvsc_cq * m.rho[1] * dv1 * dv1;
-    let ptrb1_now =
-        X_ALFAP * m.controls.rsp2.alfap * m.rho[1] * m.aux.rsp.et_rsp[1];
-    let expected_ptrb1 =
-        p0_theta * ptrb1_now + (1.0 - p0_theta) * m.aux.rsp.ptrb_start[1];
+    // `Ptrb = (RSP2_alfap*x_ALFAP*etrb*rho)*etrb` (`star_utils.f90:3341-3342`).
+    let ptrb1_now = m.controls.rsp2.alfap
+        * X_ALFAP
+        * m.aux.rsp.et_rsp[1]
+        * m.rho[1]
+        * m.aux.rsp.et_rsp[1];
+    let ptrb1_start = m.controls.rsp2.alfap
+        * spyres_math::pow2(m.aux.rsp.w_start[1])
+        * m.aux.rho_start[1];
+    let expected_ptrb1 = p0_theta * ptrb1_now + (1.0 - p0_theta) * ptrb1_start;
     let expected_peos1 =
         p0_theta * m.peos[1] + (1.0 - p0_theta) * m.peos_start[1];
 
@@ -625,7 +645,10 @@ fn test_do_uface_and_pface_surface_peos_rsp2_uq_and_per_face_starts() {
         rsp2_flag: true,
         ..StarControls::default()
     };
-    ctrl.rsp2.alfap = 0.5;
+    // Upstream `Ptrb` is `RSP2_alfap*x_ALFAP*rho*etrb**2`
+    // (`star/private/star_utils.f90:3341-3342`); `alfap = 0.5d-9` keeps it the
+    // size this HLLC test was built for with `etrb ~ 1d9`.
+    ctrl.rsp2.alfap = 0.5e-9;
     let mut m = build_synthetic_model(ctrl);
     m.lnd = vec![-2.0, -1.0, 0.0];
     m.ln_t = vec![14.0, 15.0, 16.0];
@@ -1158,4 +1181,84 @@ fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
         .expect_err("NaN residual aborts fatally");
     assert!(!err_t.is_retriable());
     assert!(sys.equ[nvar + m_t.layout.i_equ_l].is_nan());
+}
+
+/// `extra_pressure` as an `other_pressure` hook sets it: one
+/// [`StarAdOrder1`] per cell, with partials.
+fn extra_pressure_profile(m: &mut StarModel) {
+    for k in 0..m.nz {
+        let mut e = StarAdOrder1::constant(1.0e9 * (1.0 + k as f64));
+        e.d1[I_LND_00] = 3.0e8 * (1.0 + k as f64);
+        e.d1[I_LNT_00] = -2.0e8;
+        m.aux.extra_pressure[k] = e;
+    }
+}
+
+/// `calc_Ptot_ad_tw` adds `extra_pressure(k)` after the four pressure terms
+/// only under `use_other_pressure` (`star/private/star_utils.f90:3434-3436`).
+#[test]
+fn test_calc_ptot_cell_ad_adds_extra_pressure_only_under_use_other_pressure() {
+    let mut m = build_synthetic_model(StarControls::default());
+    extra_pressure_profile(&mut m);
+    for k in 0..m.nz {
+        let without = calc_ptot_cell_ad(&m, k, false, false);
+        m.controls.use_other_pressure = true;
+        let with = calc_ptot_cell_ad(&m, k, false, false);
+        m.controls.use_other_pressure = false;
+        let expected = without + m.aux.extra_pressure[k];
+        assert_eq!(with.val.to_bits(), expected.val.to_bits(), "cell {k}");
+        for j in 0..NUM_STAR_AD_VARS {
+            assert_eq!(
+                with.d1[j].to_bits(),
+                expected.d1[j].to_bits(),
+                "cell {k} slot {j}"
+            );
+        }
+    }
+}
+
+/// The face work's `extra_P` is `alfa*extra_pressure(k) +
+/// beta*shift_m1(extra_pressure(k-1))` for `k > 1` and `extra_pressure(1)`
+/// at the surface, and zero without `use_other_pressure`
+/// (`star/private/hydro_energy.f90:747-755, 762`).
+#[test]
+fn test_face_work_extra_p_time_weights_neighbouring_cells() {
+    use spyres_star::hydro::work::{
+        eval1_a_times_v_face_v_flag_ad, eval1_work_v_flag_ad,
+    };
+    let mut m = build_synthetic_model(StarControls {
+        v_flag: true,
+        ..StarControls::default()
+    });
+    m.v = vec![1.0e5, 2.0e5, 3.0e5];
+    m.v_start = m.v.clone();
+    extra_pressure_profile(&mut m);
+    for k in 0..m.nz {
+        let (off, _, _) = eval1_work_v_flag_ad(&m, k, true, false);
+        assert_eq!(off.val, 0.0, "face {k} without use_other_pressure");
+        m.controls.use_other_pressure = true;
+        let (work, _, _) = eval1_work_v_flag_ad(&m, k, true, false);
+        m.controls.use_other_pressure = false;
+        let extra_p = if k > 0 {
+            let (alfa, beta) = m.get_face_weights(k);
+            alfa * m.aux.extra_pressure[k]
+                + beta * m.aux.extra_pressure[k - 1].shift_m1()
+        } else {
+            m.aux.extra_pressure[0]
+        };
+        let p_face = StarAdOrder1::ZERO
+            + StarAdOrder1::ZERO
+            + StarAdOrder1::ZERO
+            + StarAdOrder1::ZERO
+            + extra_p;
+        let expected = eval1_a_times_v_face_v_flag_ad(&m, k, false) * p_face;
+        assert_eq!(work.val.to_bits(), expected.val.to_bits(), "face {k}");
+        for j in 0..NUM_STAR_AD_VARS {
+            assert_eq!(
+                work.d1[j].to_bits(),
+                expected.d1[j].to_bits(),
+                "face {k} slot {j}"
+            );
+        }
+    }
 }

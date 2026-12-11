@@ -352,6 +352,11 @@ fn populate_snapshot_cell_thermo(
     m.j_rot[k] = f("j_rot");
     m.aux.i_rot[k] = f("i_rot");
     m.aux.w_div_wc[k] = f("w_div_wc");
+    // `r_equatorial` and `r_polar` as `set_rotation_info` left them in the
+    // driver (`star/private/hydro_rotation.f90:556-572`); `omega_crit`
+    // reads the stored value (#1616).
+    m.aux.r_equatorial[k] = f("r_eq");
+    m.aux.r_polar[k] = f("r_pol");
     m.aux.fp_rot[k] = f("fp_rot");
     m.aux.ft_rot[k] = f("ft_rot");
     m.csound[k] = f("csound");
@@ -1127,7 +1132,10 @@ fn check_report_surface_and_regions(
 fn r2_star_io_report_and_boundaries() {
     let tab = parse_oracle_table();
     for cid in ["ms_16", "rot_v_16", "core_u_16"] {
-        let (model, _net) = build_snapshot_from_tsv(&tab, "report", cid);
+        let (mut model, _net) = build_snapshot_from_tsv(&tab, "report", cid);
+        // `do_report` stores the surface averages before its readers
+        // (`star/private/report.f90:211`).
+        spyres_star::io::report::set_surf_avg_rotation_info(&mut model);
         let ctx = StepReportContext::compute_checked(&model)
             .unwrap_or_else(|e| panic!("StepReportContext {cid}: {e}"));
         check_report_cores_and_at_q(&tab, cid, &model);
@@ -1326,7 +1334,9 @@ fn check_history_extras_and_writer(
         );
     }
     assert_eq!(
-        eval_history_mixing_regions(model, &ctx.d_mix_non_rotation, 4).len(),
+        eval_history_mixing_regions(model, &ctx.d_mix_non_rotation, 4)
+            .expect("mixing regions")
+            .len(),
         4
     );
     assert_eq!(eval_history_burning_regions(model, 4).len(), 4);

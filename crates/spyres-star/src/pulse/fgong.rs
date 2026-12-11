@@ -429,11 +429,14 @@ pub(crate) fn build_atm_structure_parts(
     ctx: &GyreAtmInput<'_>,
 ) -> Result<AtmStructure, GyreDataError> {
     let atm = &ctx.atm;
+    // `build_atm` (`star/private/atm_support.f90:1001-1027`) builds a
+    // structure only for `atm_option = 'T_tau'`; any other option ends in
+    // `mesa_error` ('Cannot create atm structure for atm_option').
     if atm.atm_option != AtmOption::TTau {
-        return Err(GyreDataError::Unported {
-            what: "add_atmosphere for non-T_tau atm_option (build_atm)",
-            at: "star/private/atm_support.f90:1032-1166",
-        });
+        return Err(GyreDataError::Upstream(
+            "mesa_error: cannot create atm structure for atm_option other \
+             than T_tau (star/private/atm_support.f90:1021-1023)",
+        ));
     }
     if atm.use_other_kap {
         return Err(GyreDataError::Unported {

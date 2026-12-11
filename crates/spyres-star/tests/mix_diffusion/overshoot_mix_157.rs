@@ -718,6 +718,7 @@ fn test_rotmix_st_guards_smoothing_clipping_and_d_omega_mixing() {
     // 3. Deferred upstream `#503`: ST active while both `D_ES_factor` and
     //    `D_GSF_factor` are zero leaves `kap_cond` unset.
     let mut m_503 = zams_4m();
+    m_503.controls.rotation_flag = true;
     apply_uniform_rotation(&mut m_503, 1.0e-5);
     m_503.controls.mix_wind.d_st_factor = 1.0;
     m_503.controls.mix_wind.d_es_factor = 0.0;
@@ -728,6 +729,7 @@ fn test_rotmix_st_guards_smoothing_clipping_and_d_omega_mixing() {
 
     // 4. Full rotational mixing suite on sheared 4 Msun ZAMS.
     let mut m = build_ledoux_core_gradient_4m();
+    m.controls.rotation_flag = true;
     apply_uniform_rotation(&mut m, 2.0e-5);
     for k in 0..m.nz {
         m.omega[k] = 2.0e-5 * (1.0 + 0.6 * (1.0 - m.q[k]));
@@ -892,12 +894,12 @@ fn test_omega_mix_guards_torques_quad_conservation_and_standalone() {
     m1.cgrav[0] = STANDARD_CGRAV;
     m1.controls.rotation_flag = true;
     m1.controls.mix_wind.simple_i_rot_flag = true;
-    assert_eq!(
-        do_solve_omega_mix(&mut m1, 1.0e5).expect("nz=1"),
-        OmegaMixOutcome::KeepGoing
-    );
+    // `nz == 1` reads `omega(2)` (`star/private/solve_omega_mix.f90:235`,
+    // undefined upstream): an explicit error (#169).
+    assert!(do_solve_omega_mix(&mut m1, 1.0e5).is_err(), "nz=1");
 
     let mut m_base = zams_4m();
+    m_base.controls.rotation_flag = true;
     apply_uniform_rotation(&mut m_base, 1.0e-5);
     let omega_snap = m_base.omega.clone();
     assert_eq!(
@@ -906,12 +908,13 @@ fn test_omega_mix_guards_torques_quad_conservation_and_standalone() {
     );
     assert_eq!(m_base.omega, omega_snap);
 
-    // 2. Bad omega (`> 1e50` or `NaN`) fails validation cleanly.
+    // 2. Bad omega (`> 1e50` or `NaN`) before the solve is a fatal
+    //    `mesa_error` (`star/private/solve_omega_mix.f90:110-123`).
     let mut m_bad = m_base.clone();
     m_bad.j_rot[3] = 1.0e75;
     assert!(matches!(
         do_solve_omega_mix(&mut m_bad, 1.0e3),
-        Err(StarError::ConvergenceFailure(_))
+        Err(StarError::InvalidInput(ref msg)) if msg.contains("mesa_error")
     ));
 
     // 3. Explicit `other_torque` wrong length returns `InvalidInput`, and
@@ -957,6 +960,7 @@ fn test_omega_mix_guards_torques_quad_conservation_and_standalone() {
     // 5. Coupled `am_nu_j` + `am_nu_omega` with sheared `omega` and spatially
     //    varying `i_rot` conserves total angular momentum to < 1e-13.
     let mut m_diff = zams_4m();
+    m_diff.controls.rotation_flag = true;
     apply_uniform_rotation(&mut m_diff, 1.0e-5);
     for k in 0..m_diff.nz {
         m_diff.omega[k] = 1.0e-5 * (1.0 + 0.5 * m_diff.q[k]);

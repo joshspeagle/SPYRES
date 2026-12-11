@@ -163,7 +163,8 @@ fn run_micro_pt(o: &mut Oracle, c: &str, cell_k: usize) {
     o.check(c, "lina_OP", lina.op);
     o.check(c, "lina_CP", lina.cp);
 
-    let rho_g = eval1_gamma_pt_get_rho(&chem, ptot, t_in);
+    let rho_g = eval1_gamma_pt_get_rho(&chem, ptot, t_in)
+        .expect("eval1_gamma_pt_get_rho");
     o.check(c, "gamma_rho", rho_g);
     let rho_pt =
         eval1_mesa_rho_given_pt(&model, &chem, ptot, t_in, 0.98 / v_in)

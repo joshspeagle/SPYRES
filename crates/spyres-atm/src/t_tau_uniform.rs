@@ -14,6 +14,7 @@ use crate::types::{
 use crate::utils::{eval_paczynski_gradr, pack_atm_structure_sgl};
 use spyres_const::{CLIGHT, LN10, PI};
 use spyres_eos::{I_CHI_RHO, I_CHI_T};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 use spyres_utils::is_bad;
 
 #[allow(clippy::too_many_arguments)]
@@ -29,6 +30,10 @@ fn eval_uniform_data(
     t_tau_id: i32,
     skip_partials: bool,
 ) -> Result<AtmEvalOutput, AtmError> {
+    // No x86 NaN routing is needed here (`#1606`): any NaN created in
+    // `P0`, `Pextra`, `Pfactor` or `P` makes `lnP` bad and returns an error,
+    // and with `P` finite and positive and `L > 0` (checked by the caller;
+    // `build_data` skips partials) no partial below can create a NaN.
     let p0 = tau * g / kap;
     let pextra =
         pextra_factor * (kap / tau) * (l / m) / (6.0 * PI * CLIGHT * cgrav);
@@ -141,7 +146,10 @@ where
             detail: format!("require L, R, M > 0, got L={l}, R={r}, M={m}"),
         });
     }
-    let g = cgrav * m / (r * r);
+    // `atm/make/atm_t_tau_uniform.o`
+    // `__atm_t_tau_uniform_MOD_eval_t_tau_uniform+0x124..+0x148`: `M` is the
+    // destination of the product (#1606).
+    let g = f_div_mesa(f_mul_mesa(m, cgrav), f_mul_mesa(r, r));
     let mut kap = kap_guess;
     let mut out = eval_uniform_data(
         tau_surf,
@@ -214,46 +222,50 @@ where
         let chi_rho = eos_res.res[I_CHI_RHO];
         let chi_t = eos_res.res[I_CHI_T];
 
-        let dlnkap_dlnp_t = kap_res.dlnkap_dln_rho / chi_rho;
-        let dlnkap_dlnt_p =
-            kap_res.dlnkap_dln_t - kap_res.dlnkap_dln_rho * chi_t / chi_rho;
+        // Operand order from `atm/make/atm_t_tau_uniform.o`
+        // `__atm_t_tau_uniform_MOD_eval_t_tau_uniform+0x864..+0xa03` (#1606).
+        // gfortran evaluates the common denominator once and shares each pair
+        // of cross products between the P and T rows, subtracting them in
+        // both orders.
+        let a = f_div_mesa(kap_res.dlnkap_dln_rho, chi_rho); // dlnkap_dlnP_T
+        let b = f_sub_mesa(
+            kap_res.dlnkap_dln_t,
+            f_div_mesa(f_mul_mesa(kap_res.dlnkap_dln_rho, chi_t), chi_rho),
+        ); // dlnkap_dlnT_P
+        let (p_l, p_r, p_m, p_k) = (
+            out.dln_p_dl,
+            out.dln_p_dln_r,
+            out.dln_p_dln_m,
+            out.dln_p_dln_kap,
+        );
+        let (t_l, t_r, t_m, t_k) = (
+            out.dln_t_dl,
+            out.dln_t_dln_r,
+            out.dln_t_dln_m,
+            out.dln_t_dln_kap,
+        );
 
-        let denom = 1.0
-            - dlnkap_dlnp_t * out.dln_p_dln_kap
-            - dlnkap_dlnt_p * out.dln_t_dln_kap;
+        let denom =
+            f_sub_mesa(f_sub_mesa(1.0, f_mul_mesa(p_k, a)), f_mul_mesa(t_k, b));
+        let pk_tl = f_mul_mesa(p_k, t_l);
+        let pl_tk = f_mul_mesa(p_l, t_k);
+        let pk_tr = f_mul_mesa(p_k, t_r);
+        let tk_pr = f_mul_mesa(t_k, p_r);
+        let pk_tm = f_mul_mesa(p_k, t_m);
+        let tk_pm = f_mul_mesa(t_k, p_m);
+        let row = |cross: f64, other: f64, slope: f64, own: f64| {
+            f_div_mesa(
+                f_add_mesa(f_mul_mesa(f_sub_mesa(cross, other), slope), own),
+                denom,
+            )
+        };
 
-        let dln_p_dl = (out.dln_p_dl
-            + dlnkap_dlnt_p
-                * (out.dln_p_dln_kap * out.dln_t_dl
-                    - out.dln_p_dl * out.dln_t_dln_kap))
-            / denom;
-        let dln_t_dl = (out.dln_t_dl
-            + dlnkap_dlnp_t
-                * (out.dln_t_dln_kap * out.dln_p_dl
-                    - out.dln_t_dl * out.dln_p_dln_kap))
-            / denom;
-
-        let dln_p_dln_r = (out.dln_p_dln_r
-            + dlnkap_dlnt_p
-                * (out.dln_p_dln_kap * out.dln_t_dln_r
-                    - out.dln_p_dln_r * out.dln_t_dln_kap))
-            / denom;
-        let dln_t_dln_r = (out.dln_t_dln_r
-            + dlnkap_dlnp_t
-                * (out.dln_t_dln_kap * out.dln_p_dln_r
-                    - out.dln_t_dln_r * out.dln_p_dln_kap))
-            / denom;
-
-        let dln_p_dln_m = (out.dln_p_dln_m
-            + dlnkap_dlnt_p
-                * (out.dln_p_dln_kap * out.dln_t_dln_m
-                    - out.dln_p_dln_m * out.dln_t_dln_kap))
-            / denom;
-        let dln_t_dln_m = (out.dln_t_dln_m
-            + dlnkap_dlnp_t
-                * (out.dln_t_dln_kap * out.dln_p_dln_m
-                    - out.dln_t_dln_m * out.dln_p_dln_kap))
-            / denom;
+        let dln_p_dl = row(pk_tl, pl_tk, b, p_l);
+        let dln_t_dl = row(pl_tk, pk_tl, a, t_l);
+        let dln_p_dln_r = row(pk_tr, tk_pr, b, p_r);
+        let dln_t_dln_r = row(tk_pr, pk_tr, a, t_r);
+        let dln_p_dln_m = row(pk_tm, tk_pm, b, p_m);
+        let dln_t_dln_m = row(tk_pm, pk_tm, a, t_m);
 
         out.dln_p_dl = dln_p_dl;
         out.dln_t_dl = dln_t_dl;
@@ -338,7 +350,9 @@ where
         let sgl = self.build_data(x, y[0])?;
         let tau = spyres_math::exp(x);
         let rho = spyres_math::exp(sgl[ATM_LND]);
-        Ok([-tau / (self.kap * rho)])
+        // `atm/make/atm_t_tau_uniform.o` `build_fcn.2+0xdc..+0xe9`: the
+        // quotient is negated after the division (#1606).
+        Ok([-f_div_mesa(tau, f_mul_mesa(self.kap, rho))])
     }
 
     /// Online step observer collecting outward structure points (`build_solout`,
@@ -450,7 +464,9 @@ where
             detail: format!("require dlogtau > 0, got {dlogtau}"),
         });
     }
-    let g = cgrav * m / (r * r);
+    // `atm/make/atm_t_tau_uniform.o`
+    // `__atm_t_tau_uniform_MOD_build_t_tau_uniform+0x262..+0x274` (#1606).
+    let g = f_div_mesa(f_mul_mesa(cgrav, m), f_mul_mesa(r, r));
     if tau_outer > tau_surf {
         return Ok(AtmStructure { points: Vec::new() });
     }
@@ -490,4 +506,55 @@ where
 
     ctx.points.reverse();
     Ok(AtmStructure { points: ctx.points })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::types::ATM_T_TAU_EDDINGTON;
+    use spyres_eos::NUM_EOS_BASIC_RESULTS;
+
+    /// The x86 SSE2 default NaN that MESA's reference build creates.
+    const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
+
+    #[test]
+    fn zero_chi_rho_creates_x86_default_nan_in_partials() {
+        // chiRho = dlnkap_dlnRho = 0 makes 0/0 in both dlnkap_dlnP_T and
+        // dlnkap_dlnT_P (#1606).
+        let eos = |_: f64, _: f64| {
+            Ok(AtmEosCallbackResult {
+                ln_rho: -10.0,
+                res: [0.0; NUM_EOS_BASIC_RESULTS],
+                dres_dln_rho: [0.0; NUM_EOS_BASIC_RESULTS],
+                dres_dln_t: [0.0; NUM_EOS_BASIC_RESULTS],
+            })
+        };
+        let kap = |_: f64, _: f64, _: &AtmEosCallbackResult| {
+            Ok(AtmKapCallbackResult {
+                kap: 0.01,
+                dlnkap_dln_rho: 0.0,
+                dlnkap_dln_t: 0.0,
+            })
+        };
+        let out = eval_t_tau_uniform(
+            2.0 / 3.0,
+            3.8e33,
+            7.0e10,
+            2.0e33,
+            6.67e-8,
+            0.01,
+            1.0,
+            ATM_T_TAU_EDDINGTON,
+            eos,
+            kap,
+            1.0e-6,
+            5,
+            false,
+            5800.0,
+        )
+        .expect("eval_t_tau_uniform");
+        assert_eq!(out.dln_t_dl.to_bits(), X86_DEFAULT_NAN);
+        assert_eq!(out.dln_p_dl.to_bits(), X86_DEFAULT_NAN);
+        assert_eq!(out.dln_p_dln_m.to_bits(), X86_DEFAULT_NAN);
+    }
 }

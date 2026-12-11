@@ -25,6 +25,7 @@
 //! contracts `a*b + c` into a fused multiply-add, which matches
 //! `-ffp-contract=off` and the FMA-free reference objects.
 
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 use std::ops::{Add, Div, Mul, Neg, Sub};
 
 /// A double-precision complex number with gfortran's arithmetic semantics.
@@ -81,8 +82,8 @@ impl Cplx {
     #[inline]
     pub fn mul_real(self, r: f64) -> Self {
         Self {
-            re: r * self.re - self.im * 0.0,
-            im: self.re * 0.0 + r * self.im,
+            re: f_sub_mesa(f_mul_mesa(r, self.re), f_mul_mesa(self.im, 0.0)),
+            im: f_add_mesa(f_mul_mesa(self.re, 0.0), f_mul_mesa(r, self.im)),
         }
     }
 
@@ -98,13 +99,13 @@ impl Cplx {
     #[must_use]
     #[inline]
     pub fn div_real(self, r: f64) -> Self {
-        let ratio = 0.0 / r;
-        let div = r + ratio * 0.0;
-        let tr = self.re + self.im * ratio;
-        let ti = self.im - self.re * ratio;
+        let ratio = f_div_mesa(0.0, r);
+        let div = f_add_mesa(r, f_mul_mesa(ratio, 0.0));
+        let tr = f_add_mesa(self.re, f_mul_mesa(self.im, ratio));
+        let ti = f_sub_mesa(self.im, f_mul_mesa(self.re, ratio));
         Self {
-            re: tr / div,
-            im: ti / div,
+            re: f_div_mesa(tr, div),
+            im: f_div_mesa(ti, div),
         }
     }
 
@@ -113,22 +114,22 @@ impl Cplx {
     #[inline]
     pub fn real_div(r: f64, b: Self) -> Self {
         if b.re.abs() < b.im.abs() {
-            let ratio = b.re / b.im;
-            let div = b.im + b.re * ratio;
-            let tr = r * ratio + 0.0;
-            let ti = ratio * 0.0 - r;
+            let ratio = f_div_mesa(b.re, b.im);
+            let div = f_add_mesa(b.im, f_mul_mesa(b.re, ratio));
+            let tr = f_add_mesa(f_mul_mesa(r, ratio), 0.0);
+            let ti = f_sub_mesa(f_mul_mesa(ratio, 0.0), r);
             Self {
-                re: tr / div,
-                im: ti / div,
+                re: f_div_mesa(tr, div),
+                im: f_div_mesa(ti, div),
             }
         } else {
-            let ratio = b.im / b.re;
-            let div = b.re + b.im * ratio;
-            let tr = r + ratio * 0.0;
-            let ti = 0.0 - r * ratio;
+            let ratio = f_div_mesa(b.im, b.re);
+            let div = f_add_mesa(b.re, f_mul_mesa(b.im, ratio));
+            let tr = f_add_mesa(r, f_mul_mesa(ratio, 0.0));
+            let ti = f_sub_mesa(0.0, f_mul_mesa(r, ratio));
             Self {
-                re: tr / div,
-                im: ti / div,
+                re: f_div_mesa(tr, div),
+                im: f_div_mesa(ti, div),
             }
         }
     }
@@ -138,8 +139,11 @@ impl Cplx {
     #[inline]
     pub fn powi2(self) -> Self {
         Self {
-            re: self.re * self.re - self.im * self.im,
-            im: (self.re * self.im) * 2.0,
+            re: f_sub_mesa(
+                f_mul_mesa(self.re, self.re),
+                f_mul_mesa(self.im, self.im),
+            ),
+            im: f_mul_mesa(f_mul_mesa(self.re, self.im), 2.0),
         }
     }
 
@@ -156,8 +160,8 @@ impl Add for Cplx {
     #[inline]
     fn add(self, b: Self) -> Self {
         Self {
-            re: self.re + b.re,
-            im: self.im + b.im,
+            re: f_add_mesa(self.re, b.re),
+            im: f_add_mesa(self.im, b.im),
         }
     }
 }
@@ -167,8 +171,8 @@ impl Sub for Cplx {
     #[inline]
     fn sub(self, b: Self) -> Self {
         Self {
-            re: self.re - b.re,
-            im: self.im - b.im,
+            re: f_sub_mesa(self.re, b.re),
+            im: f_sub_mesa(self.im, b.im),
         }
     }
 }
@@ -189,13 +193,13 @@ impl Mul for Cplx {
     /// `(ar*br - ai*bi, ar*bi + ai*br)`.
     #[inline]
     fn mul(self, b: Self) -> Self {
-        let t1 = self.re * b.re;
-        let t2 = self.im * b.im;
-        let t3 = self.re * b.im;
-        let t4 = self.im * b.re;
+        let t1 = f_mul_mesa(self.re, b.re);
+        let t2 = f_mul_mesa(self.im, b.im);
+        let t3 = f_mul_mesa(self.re, b.im);
+        let t4 = f_mul_mesa(self.im, b.re);
         Self {
-            re: t1 - t2,
-            im: t3 + t4,
+            re: f_sub_mesa(t1, t2),
+            im: f_add_mesa(t3, t4),
         }
     }
 }
@@ -206,22 +210,22 @@ impl Div for Cplx {
     #[inline]
     fn div(self, b: Self) -> Self {
         if b.re.abs() < b.im.abs() {
-            let ratio = b.re / b.im;
-            let div = b.im + b.re * ratio;
-            let tr = self.im + self.re * ratio;
-            let ti = self.im * ratio - self.re;
+            let ratio = f_div_mesa(b.re, b.im);
+            let div = f_add_mesa(b.im, f_mul_mesa(b.re, ratio));
+            let tr = f_add_mesa(self.im, f_mul_mesa(self.re, ratio));
+            let ti = f_sub_mesa(f_mul_mesa(self.im, ratio), self.re);
             Self {
-                re: tr / div,
-                im: ti / div,
+                re: f_div_mesa(tr, div),
+                im: f_div_mesa(ti, div),
             }
         } else {
-            let ratio = b.im / b.re;
-            let div = b.re + b.im * ratio;
-            let tr = self.re + self.im * ratio;
-            let ti = self.im - self.re * ratio;
+            let ratio = f_div_mesa(b.im, b.re);
+            let div = f_add_mesa(b.re, f_mul_mesa(b.im, ratio));
+            let tr = f_add_mesa(self.re, f_mul_mesa(self.im, ratio));
+            let ti = f_sub_mesa(self.im, f_mul_mesa(self.re, ratio));
             Self {
-                re: tr / div,
-                im: ti / div,
+                re: f_div_mesa(tr, div),
+                im: f_div_mesa(ti, div),
             }
         }
     }
