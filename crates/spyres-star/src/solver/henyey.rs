@@ -26,9 +26,7 @@ pub use crate::solver::norms::{
     compute_residual_norms, FlailingTracker,
 };
 use crate::solver::norms::{
-    active_residual_tolerances_with_gold,
-    compute_model_correction_norms_in_solver,
-    compute_residual_norms_with_argmax,
+    active_residual_tolerances_with_gold, size_b, sizequ,
 };
 use crate::solver::support::{
     apply_bdomain, check_after_converge, fatal_bad_num_error,
@@ -107,7 +105,11 @@ pub fn do_solver_equations(
     include_chem: bool,
     sys: &mut HenyeySystem,
 ) -> Result<(), StarError> {
-    eval_henyey_equations_into(model, include_chem, sys)?;
+    // `star/private/solver_support.f90:133-137`.
+    crate::controls::output::report_result_ierr(
+        model.controls.output.report_ierr,
+        eval_henyey_equations_into(model, include_chem, sys),
+    )?;
     if model.controls.stop_for_bad_nums {
         for (idx, &val) in sys.equ.iter().enumerate() {
             if !val.is_finite() {
@@ -116,6 +118,32 @@ pub fn do_solver_equations(
                 let nvar = sys.nvar.max(1);
                 let k = idx / nvar;
                 let j = idx % nvar;
+                // `star/private/solver_support.f90:149-155`: formats `4`
+                // and `2` (`include/formats`), then `mesa_error`.
+                if model.controls.output.report_ierr {
+                    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+                    let name =
+                        crate::state::star_utils_ext::model_var_and_equ_names(
+                            model,
+                        )
+                        .1
+                        .get(j)
+                        .cloned()
+                        .unwrap_or_default();
+                    println!(
+                        "{}{:>12}{:>12}{:>12}{}",
+                        a55(&format!(
+                            "eval_equations: equ has a bad num {}",
+                            name.trim()
+                        )),
+                        j + 1,
+                        k + 1,
+                        sys.nvar,
+                        d26_16(val)
+                    );
+                    println!("{}{:>12}", a55("cell"), k + 1);
+                    println!("{}{:>12}", a55("nz"), model.nz);
+                }
                 return Err(fatal_bad_num_error(
                     "eval_equations",
                     format!("equ({j}, {k}) = {val}"),
@@ -594,6 +622,12 @@ fn stepdump_names(
 }
 
 /// 1-based `(zone, index)` of an argmax as upstream prints it, `-1` if none.
+/// `(k_max, j_max)` of `sizequ` as 0-based `(zone, equation)`, `None` when
+/// both are 0.
+fn sizequ_loc(sq: &crate::solver::norms::SizequOut) -> Option<(usize, usize)> {
+    (sq.k_max > 0 && sq.j_max > 0).then(|| (sq.k_max - 1, sq.j_max - 1))
+}
+
 fn stepdump_loc(loc: Option<(usize, usize)>) -> [i64; 2] {
     loc.map_or([-1, -1], |(k, j)| [k as i64 + 1, j as i64 + 1])
 }
@@ -933,20 +967,21 @@ pub fn solve_henyey_step(
         return Err(e);
     }
 
-    let (mut residual_norm, mut max_residual, init_resid_loc) =
-        compute_residual_norms_with_argmax(model, sys.nvar, &sys.equ);
-    if !residual_norm.is_finite() || !max_residual.is_finite() {
+    // `call sizequ(...)`; `if (ierr /= 0)` the solve fails with
+    // `convergence_failure` (`star/private/star_solver.f90:274-280`).
+    let sq = match sizequ(model, sys.nvar, &sys.equ) {
+        Ok(sq) => sq,
+        Err(e) => {
+            model.aux.doing_struct_burn_mix = saved_doing_sbm;
+            model.xa_sub_xa_start.clear();
+            return Err(e);
+        }
+    };
+    let (mut residual_norm, mut max_residual) = (sq.equ_norm, sq.equ_max);
+    let init_resid_loc = sizequ_loc(&sq);
+    if sq.ierr != 0 {
         model.aux.doing_struct_burn_mix = saved_doing_sbm;
         model.xa_sub_xa_start.clear();
-        if model.controls.stop_for_bad_nums {
-            return Err(fatal_bad_num_error(
-                "sizequ",
-                format!(
-                    "initial sizequ bad num: residual_norm={residual_norm}, \
-                     max_residual={max_residual}"
-                ),
-            ));
-        }
         return Err(StarError::StepFailure(Box::new(build_step_failure_info(
             model,
             &sys,
@@ -956,7 +991,7 @@ pub fn solve_henyey_step(
             0.0,
             0.0,
             None,
-            String::from("solver failure: initial sizequ returned NaN or Inf"),
+            format!("solver failure: sizequ returned ierr {}", sq.ierr),
         ))));
     }
 
@@ -1051,14 +1086,29 @@ pub fn solve_henyey_step(
             }
         };
 
-        let (cn_raw, mc_raw, corr_argmax) =
-            compute_model_correction_norms_in_solver(
-                model,
-                sys.nz,
-                sys.nvar,
-                &soln,
-                Some((iter, tol_mc, &mut flailing)),
-            );
+        // `star/private/star_solver.f90:359-364`.
+        let sb = match size_b(
+            model,
+            sys.nvar,
+            &soln,
+            &sys.x_scale,
+            tol_mc,
+            &mut flailing,
+        ) {
+            Ok(sb) => sb,
+            Err(e) => {
+                model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                model.xa_sub_xa_start.clear();
+                return Err(e);
+            }
+        };
+        if sb.ierr != 0 {
+            failure_detail = oops(model, "correction rejected by sizeB");
+            break;
+        }
+        let (cn_raw, mc_raw) = (sb.correction_norm, sb.max_correction);
+        let corr_argmax = (sb.max_zone > 0 && sb.max_var > 0)
+            .then(|| (sb.max_zone - 1, sb.max_var - 1));
         correction_norm = cn_raw.abs();
         max_correction = mc_raw.abs();
         // `star_solver.o:745d`: `minpd %xmm0, %xmm1` (`dst = *_min`, `src = curr`).
@@ -1087,16 +1137,11 @@ pub fn solve_henyey_step(
             break;
         }
         // Written once sizeB has succeeded, as the MESA overlay does.
-        // The signed `max_correction` is `B(j,k)*correction_weight(j,k)`
-        // at the arg max (`solver_support.f90:447,492`). `mc_raw` is its
-        // magnitude and the weights are positive, so the sign is that of
-        // `soln` (upstream's `B`) there; the solver itself uses only the
-        // magnitude (`star_solver.f90:367`).
+        // `mc_raw` is the signed `max_correction`
+        // (`star/private/solver_support.f90:447, 492`); the solver uses its
+        // magnitude (`star/private/star_solver.f90:367`).
         if crate::io::stepdump::active() {
-            let signed_max = match corr_argmax {
-                Some((k, j)) if soln[k * sys.nvar + j] < 0.0 => -mc_raw,
-                _ => mc_raw,
-            };
+            let signed_max = mc_raw;
             stepdump_line(
                 model,
                 sys.nvar,
@@ -1271,11 +1316,15 @@ pub fn solve_henyey_step(
                 &mut solver_dx,
             );
 
-            let eq_res = set_solver_vars(
-                model,
-                include_chem,
-                &xh_start_buf,
-                &mut solver_dx,
+            // `star/private/solver_support.f90:111-117`.
+            let eq_res = crate::controls::output::report_result_ierr(
+                model.controls.output.report_ierr,
+                set_solver_vars(
+                    model,
+                    include_chem,
+                    &xh_start_buf,
+                    &mut solver_dx,
+                ),
             )
             .and_then(|()| {
                 do_solver_equations(model, include_chem, &mut trial_sys)
@@ -1439,8 +1488,21 @@ pub fn solve_henyey_step(
             tiny_corr_cnt += 1;
         }
 
+        // `star/private/star_solver.f90:461-465`.
+        let sq = match sizequ(model, sys.nvar, &sys.equ) {
+            Ok(sq) => sq,
+            Err(e) => {
+                model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                model.xa_sub_xa_start.clear();
+                return Err(e);
+            }
+        };
+        if sq.ierr != 0 {
+            failure_detail = oops(model, "sizequ returned ierr");
+            break;
+        }
         let (rn_raw, mr_raw, resid_loc) =
-            compute_residual_norms_with_argmax(model, sys.nvar, &sys.equ);
+            (sq.equ_norm, sq.equ_max, sizequ_loc(&sq));
         if !rn_raw.is_finite() {
             failure_detail =
                 oops(model, "residual_norm is a bad number (NaN or Infinity)");

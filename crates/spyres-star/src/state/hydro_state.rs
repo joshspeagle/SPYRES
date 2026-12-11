@@ -581,6 +581,10 @@ pub struct HydroAuxState {
     /// `star/private/evolve.f90:678-680`); cleared by the driver.
     #[serde(skip)]
     pub struct_burn_mix_redo: bool,
+    /// Largest weighted species correction per cell of the last `sizeB`
+    /// (`max_abs_xa_corr(k)`, `star/private/solver_support.f90:498`).
+    #[serde(skip)]
+    pub max_abs_xa_corr: Vec<f64>,
     /// Optional custom explicit momentum source hook (`other_momentum`,
     /// `star/private/hydro_vars.f90:249-256`).
     #[serde(skip)]
@@ -900,6 +904,7 @@ impl HydroAuxState {
             other_after_struct_burn_mix: None,
             other_split_burn: None,
             struct_burn_mix_redo: false,
+            max_abs_xa_corr: Vec::new(),
             other_momentum: None,
             other_after_solver_setmatrix: None,
             other_solver_monitor: None,

@@ -250,9 +250,12 @@ pub fn op_split_burn_zones(
 
     // `other_split_burn` replaces the one-zone burners when
     // `use_other_split_burn` is set (`star/private/struct_burn_mix.f90:1027`).
-    // The null routine returns without setting `avg_eps_nuc`,
-    // `eps_neu_total` or `naccpt` (`star/other/other_split_burn.f90`), which
-    // `burn1_zone` then reads: undefined without an installed routine.
+    // Without an installed routine upstream calls a null procedure pointer
+    // (`star_data/public/star_data_procedures.inc:111`), and the null
+    // routine leaves `avg_eps_nuc`, `eps_neu_total` and `naccpt` unset
+    // (`star/other/other_split_burn.f90`) before `burn1_zone` reads them
+    // (`star/private/struct_burn_mix.f90:1107, 1130`): undefined, so an
+    // explicit error (#1679).
     let split_hook = if model.controls.use_other_split_burn {
         Some(model.aux.other_split_burn.clone().ok_or_else(|| {
             StarError::InvalidInput(String::from(

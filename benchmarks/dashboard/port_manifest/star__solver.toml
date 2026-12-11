@@ -344,8 +344,8 @@ upstream_lines = 464
 upstream_sha256 = "9dea369d1d05ef1a9018e8e35747e4cdbf848b62f7d18f0f68c4aeaf6a1bbc84"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/temperature.rs"]
-routine_map_partial = ["do1_alt_dlnT_dm_eqn"]
-notes = "Updated for #1247 (#622, #1148) and Mass-Port M4: 0-ULP parity across do1_dlnT_dm_eqn, do1_gradT_eqn, do1_alt_dlnT_dm_eqn (plain + flux-limited + convective; writes sys.equ[k] before stop_for_bad_nums fatal error per star/private/hydro_temperature.f90:131-138), and set_RSP_Lsurf_BC (maxval(L_start) via f_max_mesa + negative/NaN edges). Defers flux_limit_R/flux_limit_lambda storage (#637 Q2)."
+routine_map_partial = []
+notes = "Updated for #1247 (#622, #1148) and Mass-Port M4: 0-ULP parity across do1_dlnT_dm_eqn, do1_gradT_eqn, do1_alt_dlnT_dm_eqn (plain + flux-limited + convective; writes sys.equ[k] before stop_for_bad_nums fatal error per star/private/hydro_temperature.f90:131-138), and set_RSP_Lsurf_BC (maxval(L_start) via f_max_mesa + negative/NaN edges). flux_limit_R/flux_limit_lambda are stored by store_flux_limit_record before the residual (star/private/hydro_temperature.f90:111-123). P8 batch 7: do1_alt_dlnT_dm_eqn writes the unconditional resid%val line on a bad residual (:132-137)."
 [files.routine_map]
 "do1_alt_dlnT_dm_eqn" = "crates/spyres-star/src/hydro/temperature.rs::do1_temperature_eqn+try_do1_temperature_eqn+try_do1_alt_dlnt_dm_eqn"
 "do1_dlnT_dm_eqn" = "crates/spyres-star/src/hydro/temperature.rs::do1_temperature_eqn+try_do1_temperature_eqn"
@@ -479,8 +479,8 @@ upstream_lines = 1547
 upstream_sha256 = "f0e4afc3f21cda8eef650aa9a33cf2c1e535bd8bf297929f3c486561f164ecc1"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/eqns.rs", "crates/spyres-star/src/solver/henyey.rs", "crates/spyres-star/src/solver/norms.rs", "crates/spyres-star/src/solver/support.rs"]
-routine_map_partial = ["Bdomain", "eval_equations", "force_another_iteration", "inspectB", "set_vars_for_solver", "set_vars_for_solver::set1", "sizeB", "sizequ"]
-notes = "updated for #152, #901, and Mass-Port M4: set_xscale_info, sizequ (#177), sizeB (#251), Bdomain::clip_so_non_negative verbatim (removed invented 0-guards; star/private/solver_support.f90:715-728), apply_bdomain/force_another_iteration/set_vars_for_solver/rti_check_after_converge x86 f_min_mesa/f_max_mesa operand orders, w_div_wc NaN-preserving two-branch +/-0.99 clip (star/private/solver_support.f90:1278-1283), set_vars_for_solver, and check_after_converge"
+routine_map_partial = ["set_vars_for_solver", "set_vars_for_solver::set1"]
+notes = "updated for #152, #901, and Mass-Port M4: set_xscale_info, sizequ (#177), sizeB (#251), Bdomain::clip_so_non_negative verbatim (removed invented 0-guards; star/private/solver_support.f90:715-728), apply_bdomain/force_another_iteration/set_vars_for_solver/rti_check_after_converge x86 f_min_mesa/f_max_mesa operand orders, w_div_wc NaN-preserving two-branch +/-0.99 clip (star/private/solver_support.f90:1278-1283), set_vars_for_solver, and check_after_converge. P8 batch 7: sizequ ported as norms.rs::sizequ (ierr 1/-1 paths, burn/no-burn bad-number checks, k_max/j_max = 0 when no residual exceeds 0, integer num_terms, solver_check_everything trace and dump_equ, star/private/solver_support.f90:185-313) and sizeB as norms.rs::size_b (bad-number checks only on unskipped variables, unguarded correction weights, signed max_correction, max_abs_xa_corr, report_ierr writes, solver_show_correction_info show_stuff, history shift before the max_correction check, :316-617), both wired into the Newton loop with star/private/star_solver.f90:274-280, 359-364, 461-465; Bdomain writes the trace_solver_damping line (:705-709); eval_equations writes its report_ierr lines (:111-117, 133-137, 149-155); inspectB is a no-op (inspectB_iter_stop = -1, :740-745) and force_another_iteration matches :772-796. set_vars_for_solver calls set_omega under rotation_flag (:1104-1108). Still partial in set_vars_for_solver/set1: report_ierr diagnostics (set1 rerun with report = .true., the negative-abundance report), the solver_test_partials report_dx write, the j_rot branch (j_rot_flag is unwired) and the doing_check_partials gate on edit_lnR."
 [files.routine_map]
 "Bdomain" = "crates/spyres-star/src/solver/support.rs::apply_bdomain"
 "Bdomain::clip_so_non_negative" = "crates/spyres-star/src/solver/support.rs::clip_so_non_negative"
@@ -493,8 +493,8 @@ notes = "updated for #152, #901, and Mass-Port M4: set_xscale_info, sizequ (#177
 "set_vars_for_solver" = "crates/spyres-star/src/solver/support.rs::set_vars_for_solver"
 "set_vars_for_solver::set1" = "crates/spyres-star/src/solver/support.rs::set_vars_for_solver"
 "set_xscale_info" = "crates/spyres-star/src/hydro/eqns.rs::compute_x_scale_into"
-"sizeB" = "crates/spyres-star/src/solver/norms.rs::compute_model_correction_norms_in_solver"
-"sizequ" = "crates/spyres-star/src/solver/norms.rs::compute_residual_norms_with_argmax"
+"sizeB" = "crates/spyres-star/src/solver/norms.rs::size_b"
+"sizequ" = "crates/spyres-star/src/solver/norms.rs::sizequ"
 
 [[files]]
 upstream_path = "star/private/star_bcyclic.f90"

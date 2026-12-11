@@ -327,8 +327,8 @@ upstream_lines = 327
 upstream_sha256 = "1706bf4c9f83697c27636e236de2b5d03467657c6dc2d6866617e9d3549e3256"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/mesh/functions.rs"]
-notes = "All 6 routines audited against MESA 26.4.1 (#153, M2-b5): do_mass_function, get_net_iso, num_mesh_functions, and set_mesh_function_data::do1_xa_function cleared partial with mesh_functions.o f_min_mesa/f_max_mesa operand orders and Fortran trim_end_matches(' ') matching; set_mesh_function_data and set_mesh_function_data::do_conv_bdy kept partial for #241 OOB guard and empty ln_e / other_mesh_functions fallback"
-routine_map_partial = ["set_mesh_function_data", "set_mesh_function_data::do_conv_bdy"]
+notes = "All 6 routines audited against MESA 26.4.1 (#153, M2-b5): do_mass_function, get_net_iso, num_mesh_functions, and set_mesh_function_data::do1_xa_function cleared partial with mesh_functions.o f_min_mesa/f_max_mesa operand orders and Fortran trim_end_matches(' ') matching; P8 batch 7: set_mesh_function_data cleared (E_function reads lnE with no substitute, star/private/mesh_functions.f90:191-194). do_conv_bdy stays partial: it re-derives the boundaries from mixing_type instead of reading conv_bdy_loc/top_conv_bdy, and its top_conv_bdy capacity check uses max(10, num_conv_boundaries) rather than the array size, which upstream only grows (star/private/mix_info.f90:89-95, 594-597; #241 for the out-of-range read)."
+routine_map_partial = ["set_mesh_function_data::do_conv_bdy"]
 [files.routine_map]
 "do_mass_function" = "crates/spyres-star/src/mesh/functions.rs::do_mass_function"
 "get_net_iso" = "crates/spyres-star/src/mesh/functions.rs::get_net_iso_0based"

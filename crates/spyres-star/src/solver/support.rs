@@ -178,6 +178,8 @@ pub fn apply_bdomain(
         return;
     }
 
+    let mut bad_j = 0_usize;
+    let mut bad_k = 0_usize;
     if nvar > nvar_hydro && model.species > 0 {
         let n_chem = (nvar - nvar_hydro).min(model.species);
         let min_xa_hard_limit = current_min_xa_hard_limit(model);
@@ -206,6 +208,10 @@ pub fn apply_bdomain(
                 let alpha = -(old_xa + eps) / dxa;
                 if alpha < min_alpha {
                     min_alpha = alpha;
+                    // 1-based `bad_j`, `bad_k`
+                    // (`star/private/solver_support.f90:695-698`).
+                    bad_j = j + 1;
+                    bad_k = k + 1;
                 }
             }
         }
@@ -214,6 +220,46 @@ pub fn apply_bdomain(
     // `solver_support.o:5303`: `maxsd 0x49388(%rbx), %xmm6` (`dst = min_alpha`).
     min_alpha = f_max_mesa(min_alpha, c.corr_coeff_limit);
     *correction_factor *= min_alpha;
+    // `star/private/solver_support.f90:705-709`: `write(*,4)`, format
+    // `(a55,3i12,99(1pd26.16))` (`include/formats`).
+    if c.trace_solver_damping && min_alpha < 1.0 && bad_j > 0 {
+        println!(
+            "{}",
+            trace_solver_damping_line(model, bad_j, bad_k, min_alpha)
+        );
+    }
+}
+
+/// The `trace_solver_damping` line of `Bdomain`
+/// (`star/private/solver_support.f90:705-709`): `'solver damping to avoid
+/// negative mass fractions: ' // trim(chem_isos% name(chem_id(bad_j)))`,
+/// `bad_k`, `model_number` and `solver_iter` (`i12`), then `min_alpha`
+/// (`1pd26.16`). `bad_j` and `bad_k` are 1-based.
+#[must_use]
+pub fn trace_solver_damping_line(
+    model: &StarModel,
+    bad_j: usize,
+    bad_k: usize,
+    min_alpha: f64,
+) -> String {
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    let name = model
+        .chem_id
+        .get(bad_j - 1)
+        .and_then(|&cid| {
+            spyres_chem::NuclideCatalog::builtin_ref().get_by_id(cid)
+        })
+        .map_or("", |e| e.name.trim());
+    format!(
+        "{}{:>12}{:>12}{:>12}{}",
+        a55(&format!(
+            "solver damping to avoid negative mass fractions: {name}"
+        )),
+        bad_k,
+        model.model_number,
+        model.aux.solver_iter,
+        d26_16(min_alpha)
+    )
 }
 
 /// Checks whether another Newton iteration must be forced after tolerance
@@ -727,6 +773,12 @@ pub fn set_vars_for_solver(
     }
 
     model.set_rmid()?;
+
+    // `if (s% rotation_flag) call set_omega(s, 'hydro_mtx')`, with `i_rot`
+    // held at its start-of-solve value (`star/private/solver_support.f90:1104-1108`).
+    if model.controls.rotation_flag {
+        crate::hydro::rotation::set_omega(model);
+    }
 
     Ok(())
 }

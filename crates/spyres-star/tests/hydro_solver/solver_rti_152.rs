@@ -160,6 +160,13 @@ fn test_solver_norms_gate_chem_on_burn_or_mix_and_exclude_rsp2_w() {
     assert_eq!(nvar, 9);
 
     model.aux.rsp.et_rsp = vec![1.0e4; nz];
+    // `sizeB` divides by `0.1*L_start(1) + |L(k)|` and
+    // `0.1*csound_start(k) + |v(k)|` with no guard
+    // (`star/private/solver_support.f90:343-361`): nonzero values keep the
+    // `L` and `v` weights finite.
+    model.lum = vec![1.0e33; nz];
+    model.lum_start = vec![1.0e33; nz];
+    model.aux.csound_start = vec![1.0e6; nz];
     model.xa = vec![0.5; nz * model.species];
     model.xa_start = model.xa.clone();
 

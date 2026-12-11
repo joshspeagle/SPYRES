@@ -512,6 +512,12 @@ pub struct StarControls {
     pub use_other_neu: bool,
     /// Enable custom `other_kap` hook (`use_other_kap`).
     pub use_other_kap: bool,
+    /// MESA `&controls` field `solver_show_correction_info`: write the largest solver correction each iteration (`star/private/solver_support.f90:535, 563-565`).
+    pub solver_show_correction_info: bool,
+    /// MESA `&controls` field `solver_check_everything`: trace and dump the residuals in `sizequ` (`star/private/solver_support.f90:205, 289-292`).
+    pub solver_check_everything: bool,
+    /// MESA `&controls` field `trace_solver_damping`: write the species and zone that limit the solver correction for negative mass fractions (`star/private/solver_support.f90:705-709`).
+    pub trace_solver_damping: bool,
     /// MESA `&controls` field `use_other_split_burn`: burn op-split cells with `other_split_burn` (`star/private/struct_burn_mix.f90:1027-1052`).
     pub use_other_split_burn: bool,
     /// MESA `&controls` field `use_other_after_struct_burn_mix`: call `other_after_struct_burn_mix` after a converged solve (`star/private/struct_burn_mix.f90:204-205`).

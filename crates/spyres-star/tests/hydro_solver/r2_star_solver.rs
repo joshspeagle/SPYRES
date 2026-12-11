@@ -133,10 +133,7 @@ use spyres_star::solver::henyey::{
     apply_coeff, do_solver_equations, eval_f, eval_slope, get_message, oops,
     solve_henyey_step,
 };
-use spyres_star::solver::norms::{
-    compute_model_correction_norms_in_solver,
-    compute_residual_norms_with_argmax,
-};
+use spyres_star::solver::norms::{size_b, sizequ, FlailingTracker};
 use spyres_star::solver::support::{
     apply_bdomain, clip_so_non_negative, force_another_iteration,
     set_vars_for_solver,
@@ -2541,9 +2538,9 @@ fn r2_solver_support_and_star_solver() {
                     }
                 }
             }
-            let (eq_norm, eq_max, eq_arg) =
-                compute_residual_norms_with_argmax(&m, nvar, &sys.equ);
-            let (max_k, max_j) = eq_arg.unwrap_or((0, 0));
+            let sq = sizequ(&m, nvar, &sys.equ).expect("sizequ");
+            assert_eq!(sq.ierr, 0);
+            let (eq_norm, eq_max) = (sq.equ_norm, sq.equ_max);
             let exp_norm = f64::from_bits(case.bits["out:sizequ_norm:val"]);
             assert!(
                 (eq_norm - exp_norm).abs() <= 1.0e-12 * exp_norm.abs().max(1.0),
@@ -2557,13 +2554,13 @@ fn r2_solver_support_and_star_solver() {
                 case,
                 "sizequ_kmax",
                 "int",
-                i64::try_from(max_k + 1).unwrap(),
+                i64::try_from(sq.k_max).unwrap(),
             );
             check_out_int(
                 case,
                 "sizequ_jmax",
                 "int",
-                i64::try_from(max_j + 1).unwrap(),
+                i64::try_from(sq.j_max).unwrap(),
             );
 
             let mut soln = vec![0.0_f64; nz * nvar];
@@ -2605,30 +2602,24 @@ fn r2_solver_support_and_star_solver() {
             check_out_f64(case, "bdomain_w_clip", "val", soln[nvar + iw]);
             check_out_f64(case, "bdomain_arti_clip", "val", soln[nvar + ia]);
 
-            let (corr_norm, mc_abs, b_arg) =
-                compute_model_correction_norms_in_solver(
-                    &m, nz, nvar, &soln, None,
-                );
-            let (bk, bj) = b_arg.unwrap_or((0, 0));
-            let max_corr =
-                if b_arg.is_some_and(|(k, j)| soln[k * nvar + j] < 0.0) {
-                    -mc_abs
-                } else {
-                    mc_abs
-                };
-            check_out_f64(case, "sizeB_max", "val", max_corr);
-            check_out_f64(case, "sizeB_norm", "val", corr_norm);
+            let mut tracker = FlailingTracker::default();
+            let sb = size_b(&mut m, nvar, &soln, &x_scale, 1.0, &mut tracker)
+                .expect("sizeB");
+            assert_eq!(sb.ierr, 0);
+            assert!(sb.max_zone > 0 && sb.max_var > 0);
+            check_out_f64(case, "sizeB_max", "val", sb.max_correction);
+            check_out_f64(case, "sizeB_norm", "val", sb.correction_norm);
             check_out_int(
                 case,
                 "sizeB_kmax",
                 "int",
-                i64::try_from(bk + 1).unwrap(),
+                i64::try_from(sb.max_zone).unwrap(),
             );
             check_out_int(
                 case,
                 "sizeB_jmax",
                 "int",
-                i64::try_from(xscale_map(bj) + 1).unwrap(),
+                i64::try_from(xscale_map(sb.max_var - 1) + 1).unwrap(),
             );
             check_out_int(case, "inspectB_ierr", "int", 0);
 

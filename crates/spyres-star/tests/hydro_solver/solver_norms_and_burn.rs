@@ -313,13 +313,14 @@ fn test_sizeb_filter_flags_nan_propagation_and_strict_unconverged_rejection() {
     model.controls.include_l_in_correction_limits = false;
     dx_scaled[model.layout.i_lum] = 0.0;
 
-    // 4. `compute_residual_norms` `NaN` propagation through skipped `i_equ_l`.
+    // 4. `sizequ` skips an ignored `equL` before its bad-number check, so a
+    // `NaN` there leaves the norms finite (`star/private/solver_support.f90:224-227, 244-246`).
     let mut equ = vec![0.0; model.nz * nvar];
     model.controls.convergence_ignore_equl_residuals = true;
     equ[model.layout.i_equ_l] = f64::NAN;
     let (res_norm_nan, max_res_nan) =
         compute_residual_norms(&model, nvar, &equ);
-    assert!(res_norm_nan.is_nan() && max_res_nan.is_nan());
+    assert!(res_norm_nan.is_finite() && max_res_nan.is_finite());
     model.controls.convergence_ignore_equl_residuals = false;
 
     // 5. 3-stage `gold2` schedule and strict rejection of unconverged 1-iter solve.
