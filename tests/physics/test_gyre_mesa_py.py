@@ -253,8 +253,15 @@ def test_rsp_gyre_live_other_rsp_linear_analysis_and_velocities(
                 state, gyre_str, case_dir, log_dir
             )
             captured["handle"] = state["star_model"]
-            captured["case_dir"] = case_dir
             captured["gyre_str"] = gyre_str
+            # The tracer runs the case in a temporary copy that it removes
+            # on return, so read the hook's outputs while it still exists.
+            run_dir = pathlib.Path(case_dir)
+            captured["gyre_data"] = (run_dir / "gyre.data").read_text()
+            captured["eigfunc"] = {
+                n_pg: (run_dir / f"eigfunc.{n_pg}.dat").read_text()
+                for n_pg in (1, 2, 3)
+            }
             captured["nz"] = int(state["nz"])
             captured["mode_idx"] = int(state["mode_for_setting_periodlin"])
             captured["res"] = res
@@ -291,10 +298,9 @@ def test_rsp_gyre_live_other_rsp_linear_analysis_and_velocities(
     # `star_write_pulse_data` and `process_mode_` write `gyre.data` and
     # `eigfunc.<n_pg>.dat` for the first three modes into the run directory
     # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:119-121, 244-257`).
-    run_dir = pathlib.Path(captured["case_dir"])
-    assert (run_dir / "gyre.data").read_text() == captured["gyre_str"]
+    assert captured["gyre_data"] == captured["gyre_str"]
     for n_pg in (1, 2, 3):
-        lines = (run_dir / f"eigfunc.{n_pg}.dat").read_text().splitlines()
+        lines = captured["eigfunc"][n_pg].splitlines()
         assert lines[0].split() == [
             "x=r/R",
             "Real(xi_r/R)",
