@@ -895,8 +895,6 @@ fn bcyclic_dgesvx_and_lu_match_mesa_26_4_1_zero_ulp() {
                 use_dgesvx: c.ints["in:use_dgesvx"] != 0,
                 use_equilibration: c.ints["in:use_equilibration"] != 0,
                 report_min_rcond: c.ints["in:report_min_rcond"] != 0,
-                // `star/private/star_bcyclic.f90` oracle cases.
-                solve_routines: true,
             };
             let nblk = nz * nvar * nvar;
             let neq = nz * nvar;
@@ -983,7 +981,6 @@ fn bcyclic_dgesvx_and_lu_match_mesa_26_4_1_zero_ulp() {
             use_dgesvx: true,
             use_equilibration: false,
             report_min_rcond: false,
-            solve_routines: true,
         },
     )
     .expect_err("nvar > 64 must return InvalidParameter rather than panicking");

@@ -33,6 +33,7 @@ contains
    subroutine run_all_cases_b()
       call emit_my_lapack95_blas()
       call emit_my_lapack95_lu()
+      call emit_my_lapack95_general_lu()
       call emit_solve_inc_cases()
       call emit_bcyclic_and_decsol()
    end subroutine run_all_cases_b
@@ -201,6 +202,73 @@ contains
          deallocate(a_in, a, b_in, b, ipiv)
       end do
    end subroutine emit_my_lapack95_lu
+
+   ! General my_getf2 / my_getrs (my_lapack95.f90:253-317, 954-1002), the dense
+   ! kernels of mtx/private/bcyclic.f90 (#1616): the 4x4 and 5x5 dispatch, the
+   ! 5-way unrolled scale loop, the sfmin divide branch (subnormal pivot
+   ! column), info reset per column, padded lda, and nrhs = 1, 2 and m.
+   subroutine emit_my_lapack95_general_lu()
+      integer :: c, m, lda, nrhs, info, i, j, r
+      real(dp) :: dlamch, sfmin
+      real(dp), allocatable, target :: a_in(:,:), a(:,:), b_in(:,:), b(:,:)
+      integer, allocatable, target :: ipiv(:)
+      real(dp), pointer :: p_a(:,:), p_b(:,:)
+      integer, pointer :: p_ipiv(:)
+      character(len=32) :: cid
+      integer :: empty_i(0)
+
+      sfmin = dlamch('S')
+      do c = 1, 8
+         select case (c)
+         case (1); m = 3; lda = 3
+         case (2); m = 3; lda = 3 ! subnormal first column: sfmin divide branch
+         case (3); m = 4; lda = 4 ! dispatches to my_getf2_4_by_4
+         case (4); m = 5; lda = 5 ! dispatches to my_getf2_5_by_5
+         case (5); m = 6; lda = 6 ! one full 5-way unrolled group at j = 1
+         case (6); m = 7; lda = 8 ! mod(n,5) = 1 prefix, padded lda
+         case (7); m = 6; lda = 6 ! zero column 3: info reset by later columns
+         case (8); m = 3; lda = 3 ! zero last column: info = 3 survives
+         end select
+         allocate(a_in(lda,m), a(lda,m), ipiv(m))
+         a_in = 0.0_dp
+         do j = 1, m
+            do i = 1, m
+               a_in(i,j) = merge(3.0_dp + 0.5_dp*dble(i), det_val(i*5 + j*3 + c, 0), i == j)
+            end do
+         end do
+         if (c == 2) then
+            a_in(1,1) = 3.0e-310_dp; a_in(2,1) = -1.0e-310_dp; a_in(3,1) = 2.0e-310_dp
+         else if (c == 7) then
+            a_in(1:m,3) = 0.0_dp
+         else if (c == 8) then
+            a_in(1:m,3) = 0.0_dp
+         end if
+         write(cid, '(A,I0)') 'gen_', c
+         a = a_in; ipiv = 0
+         call my_getf2(m, a, lda, ipiv, sfmin, info)
+         call write_row_dp('my_getf2', cid, info, [m, lda], empty_i, [sfmin, pack(a_in,.true.)], ipiv, pack(a,.true.))
+         do r = 1, 3
+            select case (r)
+            case (1); nrhs = 1
+            case (2); nrhs = 2
+            case (3); nrhs = m
+            end select
+            allocate(b_in(m,nrhs), b(m,nrhs))
+            do j = 1, nrhs
+               do i = 1, m
+                  b_in(i,j) = det_val(i*7 + j*3 + c + r, 0)
+               end do
+            end do
+            b = b_in; p_a => a; p_b => b; p_ipiv => ipiv
+            call my_getrs(m, nrhs, p_a, lda, p_ipiv, p_b, m, info)
+            write(cid, '(A,I0,A,I0)') 'gen_', c, '_r', nrhs
+            call write_row_dp('my_getrs', cid, info, [m, nrhs, lda, m], ipiv, [pack(a,.true.), pack(b_in,.true.)], &
+               empty_i, pack(b,.true.))
+            deallocate(b_in, b)
+         end do
+         deallocate(a_in, a, ipiv)
+      end do
+   end subroutine emit_my_lapack95_general_lu
 
    subroutine emit_solve_inc_cases()
       integer :: c, m, n, k, lda, ldb, ldc, nrhs, info, i, j

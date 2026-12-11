@@ -1,8 +1,12 @@
-//! Unwired fixed-size LU, row-interchange, and negative GEMM helpers (`mtx`).
+//! LU, row-interchange, and negative GEMM helpers of
+//! `mtx/private/my_lapack95.f90` (`mtx`).
 //!
-//! Matches the remaining 12 previously unmapped routines from
-//! `mtx/private/my_lapack95.f90` in column-major layout (`a[(i - 1) + (j - 1) * lda]`
-//! for 1-based `(i, j)`) with 1-based Fortran pivot indices:
+//! Column-major layout (`a[(i - 1) + (j - 1) * lda]` for 1-based `(i, j)`)
+//! with 1-based Fortran pivot indices. [`my_getf2`] and [`my_getrs`] are the
+//! dense kernels of `mtx/private/bcyclic.f90`, wired through
+//! [`crate::bcyclic::bcyclic_factor`] (`#1616`):
+//! - [`my_getf2`] (`mtx/private/my_lapack95.f90:253-317`)
+//! - [`my_getrs`] (`mtx/private/my_lapack95.f90:954-1002`)
 //! - [`my_gemm0`] (`mtx/private/my_lapack95.f90:211-229`)
 //! - [`my_getf2_4_by_4`] (`mtx/private/my_lapack95.f90:320-452`)
 //! - [`my_getf2_5_by_5`] (`mtx/private/my_lapack95.f90:455-650`)
@@ -701,6 +705,163 @@ pub fn my_getrs_4_by_1(
     ldb: usize,
 ) -> Result<(), MtxError> {
     fixed_getrs_unrolled(4, 1, a, lda, ipiv, b, ldb)
+}
+
+/// LU-factors the leading `m x m` block of column-major `a` with partial
+/// pivoting, matching `my_getf2` (`mtx/private/my_lapack95.f90:253-317`),
+/// the dense kernel of `mtx/private/bcyclic.f90`.
+///
+/// `m == 4` and `m == 5` dispatch to [`my_getf2_4_by_4`] and
+/// [`my_getf2_5_by_5`] (`:261-267`). Otherwise each column takes the first
+/// maximum of `abs(a(j:lda, j))`, swaps rows `j` and `jp` across all `m`
+/// columns, and scales the subdiagonal by `da = 1 / a(j, j)` in upstream's
+/// `mod(n, 5)` prefix and 5-way unrolled order when `abs(a(j, j)) >= sfmin`,
+/// or divides by `a(j, j)` otherwise (`:281-302`). `info` is reset to `0` at
+/// the top of every column (`:269`) and set to the column on an exactly zero
+/// pivot, so only a zero pivot in the last column survives; earlier zero
+/// pivots skip the scaling and continue with the rank-1 update, as upstream.
+///
+/// Returns the 1-based Fortran `info` and writes 1-based pivots to `ipiv`.
+///
+/// # Errors
+///
+/// Returns [`MtxError::InvalidParameter`] if `lda < m` or
+/// [`MtxError::DimensionMismatch`] if `a.len() < m * lda` or
+/// `ipiv.len() < m`.
+pub fn my_getf2(
+    m: usize,
+    a: &mut [f64],
+    lda: usize,
+    ipiv: &mut [i32],
+    sfmin: f64,
+) -> Result<i32, MtxError> {
+    if m == 4 {
+        return my_getf2_4_by_4(a, lda, ipiv, sfmin);
+    } else if m == 5 {
+        return my_getf2_5_by_5(a, lda, ipiv, sfmin);
+    }
+    if lda < m.max(1) {
+        return Err(MtxError::InvalidParameter("my_getf2 lda < m"));
+    }
+    check_col_major(lda, m, lda, a.len(), "my_getf2 matrix A")?;
+    if ipiv.len() < m {
+        return Err(MtxError::DimensionMismatch("my_getf2 ipiv length < m"));
+    }
+    let mut info = 0_i32;
+    for j in 1..=m {
+        info = 0;
+        let jp = maxloc_abs_col(a, lda, j, lda, j);
+        ipiv[j - 1] = to_i32(jp)?;
+        if a[col_idx(jp, j, lda)] != 0.0 {
+            if jp != j {
+                for i in 1..=m {
+                    a.swap(col_idx(j, i, lda), col_idx(jp, i, lda));
+                }
+            }
+            if j < m {
+                let piv = a[col_idx(j, j, lda)];
+                if piv.abs() >= sfmin {
+                    let da = 1.0 / piv;
+                    let n = m - j;
+                    let mm = n % 5;
+                    for i in 1..=mm {
+                        a[col_idx(j + i, j, lda)] =
+                            da * a[col_idx(j + i, j, lda)];
+                    }
+                    if n >= 5 {
+                        let mut i = mm + 1;
+                        while i <= n {
+                            for r in i..i + 5 {
+                                a[col_idx(j + r, j, lda)] =
+                                    da * a[col_idx(j + r, j, lda)];
+                            }
+                            i += 5;
+                        }
+                    }
+                } else {
+                    for i in 1..=(m - j) {
+                        a[col_idx(j + i, j, lda)] /= a[col_idx(j, j, lda)];
+                    }
+                }
+            }
+        } else if info == 0 {
+            info = to_i32(j)?;
+        }
+        if j < m {
+            for jj in (j + 1)..=m {
+                let ajjj = a[col_idx(j, jj, lda)];
+                for ii in (j + 1)..=m {
+                    a[col_idx(ii, jj, lda)] -= a[col_idx(ii, j, lda)] * ajjj;
+                }
+            }
+        }
+    }
+    Ok(info)
+}
+
+/// Solves $A X = B$ for `nrhs` column-major right-hand sides with the factors
+/// of [`my_getf2`], matching `my_getrs` (`mtx/private/my_lapack95.f90:954-1002`).
+///
+/// `(n, nrhs)` of `(4, 1)`, `(5, 1)`, `(4, 4)` and `(5, 5)` dispatch to the
+/// unrolled variants (`:962-976`). Otherwise [`my_laswp`] applies the pivots
+/// and the unit-lower then upper triangular solves run column by column,
+/// skipping exactly zero entries of `b` (`:978-1000`). Upstream sets
+/// `info = 0` and never fails; a zero diagonal divides.
+///
+/// # Errors
+///
+/// Returns [`MtxError::InvalidParameter`] or [`MtxError::DimensionMismatch`]
+/// when matrix, right-hand-side, or pivot dimensions are invalid, including
+/// pivots outside `1..=ldb` (`#1342`, `#169`).
+pub fn my_getrs(
+    n: usize,
+    nrhs: usize,
+    a: &[f64],
+    lda: usize,
+    ipiv: &[i32],
+    b: &mut [f64],
+    ldb: usize,
+) -> Result<(), MtxError> {
+    if nrhs == 1 {
+        if n == 4 {
+            return my_getrs_4_by_1(a, lda, ipiv, b, ldb);
+        }
+        if n == 5 {
+            return my_getrs_5_by_1(a, lda, ipiv, b, ldb);
+        }
+    } else if nrhs == 4 && n == 4 {
+        return my_getrs_4_by_4(a, lda, ipiv, b, ldb);
+    } else if nrhs == 5 && n == 5 {
+        return my_getrs_5_by_5(a, lda, ipiv, b, ldb);
+    }
+    if n == 0 || nrhs == 0 {
+        return Ok(());
+    }
+    check_col_major(n, n, lda, a.len(), "my_getrs matrix A")?;
+    check_col_major(n, nrhs, ldb, b.len(), "my_getrs matrix B")?;
+    my_laswp(nrhs, b, ldb, 1, n, ipiv, 1)?;
+    for j in 1..=nrhs {
+        for k in 1..=n {
+            let bk = b[col_idx(k, j, ldb)];
+            if bk != 0.0 {
+                for i in (k + 1)..=n {
+                    b[col_idx(i, j, ldb)] -= bk * a[col_idx(i, k, lda)];
+                }
+            }
+        }
+    }
+    for j in 1..=nrhs {
+        for k in (1..=n).rev() {
+            if b[col_idx(k, j, ldb)] != 0.0 {
+                b[col_idx(k, j, ldb)] /= a[col_idx(k, k, lda)];
+                let bk = b[col_idx(k, j, ldb)];
+                for i in 1..k {
+                    b[col_idx(i, j, ldb)] -= bk * a[col_idx(i, k, lda)];
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

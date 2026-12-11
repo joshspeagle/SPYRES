@@ -42,9 +42,10 @@ use spyres_mtx::mtx_support_unwired::{
     write_hbcode1,
 };
 use spyres_mtx::my_lapack95_unwired::{
-    my_gemm0, my_getf2_4_by_4, my_getf2_5_by_5, my_getrs_4_by_1,
-    my_getrs_4_by_4, my_getrs_5_by_1, my_getrs_5_by_5, my_laswp,
-    my_laswp_4_by_1, my_laswp_4_by_4, my_laswp_5_by_1, my_laswp_5_by_5,
+    my_gemm0, my_getf2, my_getf2_4_by_4, my_getf2_5_by_5, my_getrs,
+    my_getrs_4_by_1, my_getrs_4_by_4, my_getrs_5_by_1, my_getrs_5_by_5,
+    my_laswp, my_laswp_4_by_1, my_laswp_4_by_4, my_laswp_5_by_1,
+    my_laswp_5_by_5,
 };
 use spyres_mtx::precond::{
     compute_band_preconditioner, compute_block_left_preconditioner,
@@ -1333,6 +1334,32 @@ fn check_my_lapack95(r: &Row) -> Result<(), String> {
             check_i32_slice(&ctx, &ipiv, &r.out_ints)?;
             check_u64_slice(&ctx, &a, &want_bits)
         }
+        "my_getf2" => {
+            let (m, lda) = (p[0], p[1]);
+            let sfmin = in_v[0];
+            let mut a = in_v[1..].to_vec();
+            let mut ipiv = vec![0_i32; m];
+            let info = my_getf2(m, &mut a, lda, &mut ipiv, sfmin)
+                .map_err(|e| format!("{ctx}: {e:?}"))?;
+            if info != r.status {
+                return Err(format!(
+                    "{ctx}: info got {info} != want {}",
+                    r.status
+                ));
+            }
+            check_i32_slice(&ctx, &ipiv, &r.out_ints)?;
+            check_u64_slice(&ctx, &a, &want_bits)
+        }
+        "my_getrs" => {
+            let (n, nrhs, lda, ldb) = (p[0], p[1], p[2], p[3]);
+            let a_len = lda * n;
+            let a = &in_v[..a_len];
+            let mut b = in_v[a_len..].to_vec();
+            let ipiv: Vec<i32> = r.in_ints.iter().map(|&v| v as i32).collect();
+            my_getrs(n, nrhs, a, lda, &ipiv, &mut b, ldb)
+                .map_err(|e| format!("{ctx}: {e:?}"))?;
+            check_u64_slice(&ctx, &b, &want_bits)
+        }
         "my_getrs_4_by_1" | "my_getrs_4_by_4" | "my_getrs_5_by_1"
         | "my_getrs_5_by_5" => {
             let (lda, ldb) = (p[0], p[1]);
@@ -1796,6 +1823,8 @@ fn is_my_lapack95_routine(name: &str) -> bool {
             | "my_laswp_4_by_4"
             | "my_laswp_5_by_1"
             | "my_laswp_5_by_5"
+            | "my_getf2"
+            | "my_getrs"
             | "my_getf2_4_by_4"
             | "my_getf2_5_by_5"
             | "my_getrs_4_by_1"
@@ -1906,7 +1935,7 @@ fn bcyclic_and_decsol_unwired_match_mesa_26_4_1_bit_for_bit() {
 #[test]
 fn all_mtx_r2_oracle_tsv_rows_are_consumed() {
     let rows = parse_rows();
-    assert_eq!(rows.len(), 425, "unexpected TSV row count");
+    assert_eq!(rows.len(), 457, "unexpected TSV row count");
     for r in &rows {
         let name = r.routine.as_str();
         let covered = is_band_dense_ops_routine(name)

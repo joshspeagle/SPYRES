@@ -2817,7 +2817,6 @@ fn r2_star_solver_cases() {
                 use_dgesvx: true,
                 use_equilibration: true,
                 report_min_rcond: true,
-                solve_routines: true,
             },
         )
         .expect("bcyclic_factor_with_options");

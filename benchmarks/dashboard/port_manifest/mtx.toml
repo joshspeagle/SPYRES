@@ -22,7 +22,7 @@ upstream_sha256 = "ce0347809cfc8be32756ce97ea971f27c3fa711a868c082759949201d9bb7
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/bcyclic.rs"]
 routine_map_partial = ["bcyclic_factor", "bcyclic_solve", "cycle_onestep", "cycle_rhs", "cycle_solve"]
-notes = "5/9 routines mapped as partial; 4 Fortran memory/callback routines declared N/A in `port_status_na/mtx.toml` (`bcyclic_factor::dealloc`, `bcyclic_solve::dealloc`, `clear_storage`, `bcyclic_deallocate`). All 5 mapped routines omit upstream's `sparse` flag (`ierr = -1`), global `odd_storage`, and `rpar`/`ipar` buffers in favor of owned `BcyclicFactorization` / `solve_block_tridiag_bcyclic` and `dense::{dgetrf, dgetrs, dgetrs_multi}` (`#1453` `SingularMatrix` on zero pivot); `cycle_rhs` inlines even normalization inside `BcyclicFactorization::solve` and omits dual-operand zero-skip inside `update_even_rhs`. `bcyclic_solve` matches MESA 26.4.1 bit-for-bit on non-singular/non-sparse systems in `mtx_r2_oracle.rs` (#1528)."
+notes = "5/9 routines mapped as partial; 4 Fortran memory/callback routines declared N/A in `port_status_na/mtx.toml` (`bcyclic_factor::dealloc`, `bcyclic_solve::dealloc`, `clear_storage`, `bcyclic_deallocate`). All 5 mapped routines omit upstream's `sparse` flag (`ierr = -1`), global `odd_storage`, and `rpar`/`ipar` buffers in favor of owned `BcyclicFactorization` / `solve_block_tridiag_bcyclic`. The dense block kernels are upstream's `my_lapack95.f90` `my_getf2` (with `sfmin = dlamch('S')`) and `my_getrs` (`my_lapack95_unwired.rs`, `#1616`), applied to transposed copies of the row-major blocks; a nonzero `info` (zero pivot in the last column) is returned as `SingularMatrix(info - 1)`; `cycle_rhs` inlines even normalization inside `BcyclicFactorization::solve` and omits dual-operand zero-skip inside `update_even_rhs`. `bcyclic_solve` matches MESA 26.4.1 bit-for-bit on non-singular/non-sparse systems in `mtx_r2_oracle.rs` (#1528)."
 [files.routine_map]
 "bcyclic_factor" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_factor+solve_block_tridiag_bcyclic"
 "bcyclic_solve" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_solve+BcyclicFactorization::solve+solve_block_tridiag_bcyclic"
@@ -91,10 +91,8 @@ routine_map_partial = [
   "my_gemv_mv",
   "my_gemv_p1",
   "my_gemv_p_mv",
-  "my_getf2",
-  "my_getrs",
 ]
-notes = "22/24 routines mapped (12 unwired full verified bit-for-bit in `mtx_r2_oracle.rs` (#1528), 10 live partial); 2 debug variants (`my_getrs_dbg`, `my_laswp_dbg`) declared N/A in `port_status_na/mtx.toml`; 0 unmapped. `my_lapack95_unwired.rs::{my_gemm0, my_getf2_4_by_4, my_getf2_5_by_5, my_laswp, my_laswp_4_by_1, my_laswp_5_by_1, my_laswp_4_by_4, my_laswp_5_by_5, my_getrs_5_by_5, my_getrs_5_by_1, my_getrs_4_by_4, my_getrs_4_by_1}` match `my_lapack95.o` bit-for-bit (`maxloc` NaN-skipping, zero pivots, `:584-585` `#1342` verbatim, checking slice bounds and rejecting `my_laswp` OOB `k1 == 0` / invalid pivots per `#169`). Live `my_gemv*`/`my_gemm*` targets in `block_tridiag.rs`/`bcyclic.rs` specialize square `n x n` row-major blocks omitting rectangular `(m, n)` / `lda` strides; `my_getf2`/`my_getrs` (`dense.rs::dgetrf`/`dgetrs_multi+dgetrs`) omit `4x4`/`5x5` dispatch and `lda`/`ldb` strides, check NaN/Inf and pivot bounds, and stop early with `SingularMatrix` on zero pivots."
+notes = "22/24 routines mapped (14 full verified bit-for-bit in `mtx_r2_oracle.rs` (#1528, #1616), 8 live partial); 2 debug variants (`my_getrs_dbg`, `my_laswp_dbg`) declared N/A in `port_status_na/mtx.toml`; 0 unmapped. `my_lapack95_unwired.rs::{my_getf2, my_getrs, my_gemm0, my_getf2_4_by_4, my_getf2_5_by_5, my_laswp, my_laswp_4_by_1, my_laswp_5_by_1, my_laswp_4_by_4, my_laswp_5_by_5, my_getrs_5_by_5, my_getrs_5_by_1, my_getrs_4_by_4, my_getrs_4_by_1}` match `my_lapack95.o` bit-for-bit (`maxloc` NaN-skipping, zero pivots, `:584-585` `#1342` verbatim, checking slice bounds and rejecting `my_laswp` OOB `k1 == 0` / invalid pivots per `#169`). Live `my_gemv*`/`my_gemm*` targets in `block_tridiag.rs`/`bcyclic.rs` specialize square `n x n` row-major blocks omitting rectangular `(m, n)` / `lda` strides; `my_getf2` (with the `sfmin` divide branch, `4x4`/`5x5` dispatch and the 5-way unrolled scale loop) and `my_getrs` (with its `4x1`/`5x1`/`4x4`/`5x5` dispatch) are the dense kernels of `bcyclic.rs::{bcyclic_factor, bcyclic_solve, solve_block_tridiag_bcyclic}` (`mtx/private/bcyclic.f90`, used by element diffusion, `#1616`)."
 [files.routine_map]
 "my_gemm" = "crates/spyres-mtx/src/block_tridiag.rs::sub_block_mm"
 "my_gemm0" = "crates/spyres-mtx/src/my_lapack95_unwired.rs::my_gemm0"
@@ -105,10 +103,10 @@ notes = "22/24 routines mapped (12 unwired full verified bit-for-bit in `mtx_r2_
 "my_gemv_mv" = "crates/spyres-mtx/src/block_tridiag.rs::sub_two_block_mv"
 "my_gemv_p1" = "crates/spyres-mtx/src/block_tridiag.rs::add_block_mv"
 "my_gemv_p_mv" = "crates/spyres-mtx/src/block_tridiag.rs::add_two_block_mv"
-"my_getf2" = "crates/spyres-mtx/src/dense.rs::dgetrf"
+"my_getf2" = "crates/spyres-mtx/src/my_lapack95_unwired.rs::my_getf2"
 "my_getf2_4_by_4" = "crates/spyres-mtx/src/my_lapack95_unwired.rs::my_getf2_4_by_4"
 "my_getf2_5_by_5" = "crates/spyres-mtx/src/my_lapack95_unwired.rs::my_getf2_5_by_5"
-"my_getrs" = "crates/spyres-mtx/src/dense.rs::dgetrs_multi+dgetrs"
+"my_getrs" = "crates/spyres-mtx/src/my_lapack95_unwired.rs::my_getrs"
 "my_getrs_4_by_1" = "crates/spyres-mtx/src/my_lapack95_unwired.rs::my_getrs_4_by_1"
 "my_getrs_4_by_4" = "crates/spyres-mtx/src/my_lapack95_unwired.rs::my_getrs_4_by_4"
 "my_getrs_5_by_1" = "crates/spyres-mtx/src/my_lapack95_unwired.rs::my_getrs_5_by_1"

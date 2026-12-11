@@ -82,14 +82,6 @@ module = "mtx"
 kind = "oracle"
 provenance = "mesa-module-hex-v1.tar.zst bundle (MESA 26.4.1 mtx IEEE-754 hex outputs)"
 
-[[tests.oracles]]
-reference = "mesa_module_hex:mtx/exact_tested_values.tsv"
-precision = "exact"
-routines = [
-  "mtx/private/my_lapack95.f90::my_getf2",
-  "mtx/private/my_lapack95.f90::my_getrs",
-]
-
 [[tests]]
 path = "crates/spyres-mtx/tests/mtx/mtx_r2_oracle.rs"
 language = "rust"
@@ -136,8 +128,10 @@ routines = [
   "mtx/private/mtx_support.f90::write_block_tridiagonal",
   "mtx/private/mtx_support.f90::write_hbcode1",
   "mtx/private/my_lapack95.f90::my_gemm0",
+  "mtx/private/my_lapack95.f90::my_getf2",
   "mtx/private/my_lapack95.f90::my_getf2_4_by_4",
   "mtx/private/my_lapack95.f90::my_getf2_5_by_5",
+  "mtx/private/my_lapack95.f90::my_getrs",
   "mtx/private/my_lapack95.f90::my_getrs_4_by_1",
   "mtx/private/my_lapack95.f90::my_getrs_4_by_4",
   "mtx/private/my_lapack95.f90::my_getrs_5_by_1",
