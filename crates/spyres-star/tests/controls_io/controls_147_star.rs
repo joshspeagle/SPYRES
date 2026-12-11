@@ -827,13 +827,15 @@ fn eval_raw_rates_helper(
     let mut r = vec![0.0; n_rxn];
     let mut dr_dt = vec![0.0; n_rxn];
     let mut dr_drho = vec![0.0; n_rxn];
+    // `raw_rate_factor(1:num_reactions)` (`rates_support.f90:39`), all 1.
+    let rate_factors = vec![1.0; n_rxn];
     let temp = spyres_math::exp(log_t * LN10);
     g.eval_raw_rates_from_tables(
         0.5,
         log_t,
         temp,
         1.0e6,
-        &[],
+        &rate_factors,
         &mut r,
         &mut dr_dt,
         &mut dr_drho,
