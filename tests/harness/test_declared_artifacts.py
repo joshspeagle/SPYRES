@@ -700,3 +700,24 @@ def test_case_table_lists_files_matched_with_declared_skips(
     )
     assert "identical only with declared skips" in text
     assert "mask:adipls_ssm_word7" in text
+
+
+def test_indexed_extra_controls_inlist_disables_profiles(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Follow ``extra_controls_inlist_name(1)`` to ``write_profiles_flag``."""
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    (case_dir / "inlist_header").write_text(
+        "&controls\n"
+        "  read_extra_controls_inlist(1) = .true.\n"
+        "  extra_controls_inlist_name(1) = 'inlist_body'\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    (case_dir / "inlist_body").write_text(
+        "&controls\n  write_profiles_flag = .false.\n/\n", encoding="utf-8"
+    )
+    assert _stage_logs_runner.inlist_disables_profiles(
+        case_dir, "inlist_header"
+    )

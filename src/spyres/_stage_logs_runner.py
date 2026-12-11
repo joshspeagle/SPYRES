@@ -39,8 +39,12 @@ _WRITE_PROFILES_RE = re.compile(
     r"^\s*write_profiles_flag\s*=\s*(\.(?:true|false)\.)",
     re.IGNORECASE | re.MULTILINE,
 )
+# Both spellings name an extra controls inlist: the legacy
+# ``extra_controls_inlist1_name`` and the indexed
+# ``extra_controls_inlist_name(1)`` (``star/defaults/controls.defaults``).
 _EXTRA_CTRL_RE = re.compile(
-    r"^\s*extra_controls_inlist\w*\s*=\s*['\"]([^'\"]+)['\"]",
+    r"^\s*extra_controls_inlist\w*(?:\(\s*\d+\s*\))?\s*=\s*"
+    r"['\"]([^'\"]+)['\"]",
     re.IGNORECASE | re.MULTILINE,
 )
 _SKIP_SNAPSHOT_TOP = frozenset({"docs", ".mesa_temp_cache"})
