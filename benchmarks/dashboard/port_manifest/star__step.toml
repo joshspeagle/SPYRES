@@ -123,17 +123,23 @@ module = "star"
 upstream_lines = 1544
 upstream_sha256 = "4c2ea8db6b0de26687eacbd46aa268185fe2740838d1d8d64ae55217f19e9950"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/termination.rs", "crates/spyres-star/src/io/logs_writer.rs"]
-routine_map_partial = ["do_bare_bones_check_model", "do_check_limits", "do_one_check_model", "get_history_info", "set_save_profiles_info"]
-notes = "Removed 7 invented zero/positivity guards from do_check_limits (cs, peos, wc, total_energy, total_energy_end, csound_surf, species_mass_for_max_limit >= 0). Remaining 5 routine_map_partial entries: do_check_limits (nz == 0 / u,v len guards, Option<f64> limits, Redo { dt_new } return, and #264/#265), set_save_profiles_info, do_bare_bones_check_model, and out-of-scope io/logs_writer.rs (do_one_check_model, get_history_info)."
+spyres_files = ["crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/termination.rs", "crates/spyres-star/src/io/logs_writer.rs", "crates/spyres-star/src/io/terminal.rs"]
+routine_map_partial = ["do_bare_bones_check_model", "do_check_limits", "do_one_check_model", "output_terminal_summary::show_trace_history_values", "set_save_profiles_info"]
+notes = "Removed 7 invented zero/positivity guards from do_check_limits (cs, peos, wc, total_energy, total_energy_end, csound_surf, species_mass_for_max_limit >= 0). Remaining 5 routine_map_partial entries: do_check_limits (nz == 0 / u,v len guards, Option<f64> limits, Redo { dt_new } return, and #264/#265), set_save_profiles_info, do_bare_bones_check_model, and out-of-scope io/logs_writer.rs (do_one_check_model). get_history_info and the terminal header and summary write the copy in extra_terminal_output_file (io/terminal.rs); show_trace_history_values lacks the get1_hist_value fallback for run_star_extras and pgstar columns (an explicit error)."
 [files.routine_map]
 "do_check_limits" = "crates/spyres-star/src/evolve/termination.rs::do_check_limits+eval_check_limits_core"
 "do_one_check_model" = "crates/spyres-star/src/io/logs_writer.rs::StarLogsWriter::due_flags+StarLogsWriter::record_step_with_extras"
-"get_history_info" = "crates/spyres-star/src/io/logs_writer.rs::StarLogsWriter::due_flags+StarLogsWriter::is_history_due"
+"get_history_info" = "crates/spyres-star/src/evolve/evolve.rs::eval_get_history_info"
 "set_save_profiles_info" = "crates/spyres-star/src/evolve/evolve.rs::latch_report_flags_after_limit_outcome"
 "do_bare_bones_check_model" = "crates/spyres-star/src/evolve/evolve.rs::star_evolve_step_outcome_checked+eval_get_history_info"
 "do_check_limits::compare_to_target" = "crates/spyres-star/src/evolve/termination.rs::compare_to_target"
 "do_check_limits::get_species_mass" = "crates/spyres-star/src/evolve/termination.rs::get_species_mass_msun"
+"write_terminal_header" = "crates/spyres-star/src/io/terminal.rs::write_terminal_header"
+"do_show_terminal_header" = "crates/spyres-star/src/io/terminal.rs::write_terminal_header+after_evolve_terminal_output"
+"output_terminal_header" = "crates/spyres-star/src/io/terminal.rs::output_terminal_header"
+"do_terminal_summary" = "crates/spyres-star/src/io/terminal.rs::do_terminal_summary"
+"output_terminal_summary" = "crates/spyres-star/src/io/terminal.rs::output_terminal_summary+why_tlim_text"
+"output_terminal_summary::show_trace_history_values" = "crates/spyres-star/src/io/terminal.rs::show_trace_history_values"
 
 [[files]]
 upstream_path = "star/private/element_diffusion.f90"

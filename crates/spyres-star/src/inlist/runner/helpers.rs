@@ -10,6 +10,7 @@ use crate::io::history_cols_legacy::HistoryRow;
 use crate::io::logs_writer::{StarLogsWriter, StarStepLogExtras};
 use crate::io::model_io::write_mod_string;
 use crate::io::photo_io::try_write_photo_bytes;
+use crate::state::aux_hooks::TerminalOutputTarget;
 use crate::state::model::StarModel;
 
 /// Formats the restart `.photo` leaf filename for `model_number` and
@@ -469,7 +470,7 @@ impl<'a> StarLogsOptions<'a> {
     /// Returns [`StarError`] if column resolution or output directory setup fails.
     pub fn build_writer(
         &self,
-        model: &StarModel,
+        model: &mut StarModel,
         case_dir: &Path,
         stage_logs_dir: Option<&str>,
     ) -> Result<Option<StarLogsWriter>, StarError> {
@@ -482,18 +483,27 @@ impl<'a> StarLogsOptions<'a> {
     }
 
     /// Builds the per-stage [`StarLogsWriter`] configured by `self`, forwarding
-    /// `extras` into `profile_starting_model` if enabled.
+    /// `extras` into `profile_starting_model` if enabled, and points the
+    /// copy of the terminal output (`extra_terminal_output_file`) at the
+    /// output root, or turns it off without one.
     ///
     /// # Errors
     /// Returns [`StarError`] if column resolution, extra profile hook calls, or
     /// output directory setup fails.
     pub fn build_writer_with_extras(
         &self,
-        model: &StarModel,
+        model: &mut StarModel,
         case_dir: &Path,
         stage_logs_dir: Option<&str>,
         extras: &dyn StarExtras,
     ) -> Result<Option<StarLogsWriter>, StarError> {
+        // `extra_terminal_output_file` sits beside `LOGS` in the run
+        // directory (`star/private/do_one_utils.f90:120-122`).
+        model.aux.step_hist.terminal_output =
+            self.output_root.map(|root| TerminalOutputTarget {
+                root: root.to_path_buf(),
+                star_id: None,
+            });
         if let Some(exp_hist) = self.explicit_history_file {
             Ok(Some(StarLogsWriter::for_explicit_history_file(
                 model,

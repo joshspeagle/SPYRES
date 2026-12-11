@@ -3,24 +3,13 @@
 
 /// `&controls` keys whose only upstream use is to gate or format text written
 /// to the terminal (`#147`). Accepted and recorded; `SPYRES` does
-/// not print MESA's terminal log.
+/// not print MESA's terminal log (its copy in `extra_terminal_output_file`
+/// is written, `star/private/do_one_utils.f90:116-246`).
 ///
 /// Upstream uses at MESA `26.4.1`:
-/// - `extra_terminal_output_file`: `star/defaults/controls.defaults:115-127`,
-///   `star/private/do_one_utils.f90:120-131,234-245`,
-///   `star/private/star_utils.f90:3525-3546`, and
-///   `star/private/profile.f90:673,716` (mirrors terminal header, summary, and
-///   profile save lines; open errors do not set `ierr`).
-/// - `write_header_frequency`: `star/private/do_one_utils.f90:526-527`.
-/// - `trace_history_value_name`: `star/private/do_one_utils.f90:471-486`
-///   (`terminal_interval` and `num_trace_history_values` gate `do_history_info`
-///   and `need_to_set_history_names_etc` in `CONTROLS_SUPPORTED`).
 /// - `report_solver_progress`: `star/defaults/controls.defaults:11456-11463`,
 ///   `star/private/star_solver.f90:194,260-277,304-329,516,568-579,786-787,827-829,1724-1788`,
 ///   and `star/private/rsp_step.f90:216,308,354-363`.
-/// - `terminal_show_age_units`, `terminal_show_timestep_units`,
-///   `terminal_show_log_age`, `terminal_show_log_dt`:
-///   `star/private/do_one_utils.f90:153-209,268-284`.
 /// - `show_mesh_changes`: `star/private/adjust_mesh.f90:213,440` and
 ///   `star/private/adjust_mesh_split_merge.f90:158`.
 /// - `trace_split_merge_amr`:
@@ -42,7 +31,6 @@
 ///   `star/private/rsp_relax_env.f90:257,1276` (only gates terminal
 ///   `write(*,*)` output).
 pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
-    "extra_terminal_output_file",
     "report_solver_progress",
     "rsp_report_limit_dt",
     "rsp_report_undercorrections",
@@ -51,14 +39,8 @@ pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
     "show_diffusion_substep_info",
     "show_diffusion_timing",
     "show_mesh_changes",
-    "terminal_show_age_units",
-    "terminal_show_log_age",
-    "terminal_show_log_dt",
-    "terminal_show_timestep_units",
-    "trace_history_value_name",
     "trace_split_merge_amr",
     "warning_limit_for_max_residual",
-    "write_header_frequency",
 ];
 
 /// `&controls` keys in [`CONTROLS_SUPPORTED`] that are supported only at
@@ -431,6 +413,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "equal_split_density_amr",
     "eta_center_limit",
     "extra_power_source",
+    "extra_terminal_output_file",
     "fe56ec_fake_factor",
     "fe_core_boundary_si28_fraction",
     "fe_core_infall_limit",
@@ -1195,6 +1178,10 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "teff_lower_limit",
     "teff_upper_limit",
     "terminal_interval",
+    "terminal_show_age_units",
+    "terminal_show_log_age",
+    "terminal_show_log_dt",
+    "terminal_show_timestep_units",
     "thermohaline_coeff",
     "thermohaline_option",
     "threshold_for_smooth_brunt_b",
@@ -1220,6 +1207,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "tol_residual_norm2",
     "tol_residual_norm3",
     "total_mass_for_inject_extra_ergs_sec",
+    "trace_history_value_name",
     "trace_mesh_adjust_error_in_conservation",
     "uniform_am_nu_non_rot",
     "use_accreted_material_j",
@@ -1299,6 +1287,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "wind_h_envelope_limit",
     "wind_h_he_envelope_limit",
     "wind_he_layer_limit",
+    "write_header_frequency",
     "write_profiles_flag",
     "write_pulse_data_with_profile",
     "x_character_ctrl",

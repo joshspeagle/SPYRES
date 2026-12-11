@@ -377,7 +377,12 @@ pub fn star_evolve_step_part1(
         )));
     }
 
+    // The terminal header on the first try of the first model when the run
+    // keeps a history file (`star/private/evolve.f90:355-361`).
     if model.doing_first_model_of_run {
+        if first_try && model.controls.output.do_history_file {
+            crate::io::terminal::write_terminal_header(model);
+        }
         model.aux.step_hist.timestep_hold = 0;
     }
 
@@ -1105,18 +1110,24 @@ pub(crate) enum StepChecks<'a> {
 
 /// Upstream `get_history_info` (`star/private/do_one_utils.f90:507-536`).
 ///
-/// When `terminal_interval > 0` matches or `do_write` is true and
-/// `num_trace_history_values > 0`, `do_terminal_summary` ->
-/// `show_trace_history_values` -> `do_get_data_for_history_columns`
-/// (`do_one_utils.f90:448, 468-469`) evaluates history columns and clears
-/// `need_to_set_history_names_etc` (`history.f90:499`). When
-/// `history_interval > 0` matches or `do_write` is true, arms
-/// `*need_update_history = true` (`do_one_utils.f90:534`). Returns `logged`.
+/// Every `write_header_frequency*terminal_interval` models after the first
+/// model of the run, writes the terminal header (`:526-532`). When
+/// `terminal_interval > 0` matches or `do_write` is true, writes the
+/// terminal summary (`do_terminal_summary`, `:533`); with
+/// `num_trace_history_values > 0` its `show_trace_history_values` ->
+/// `do_get_data_for_history_columns` (`do_one_utils.f90:448, 468-469`)
+/// evaluates history columns and clears `need_to_set_history_names_etc`
+/// (`history.f90:499`). When `history_interval > 0` matches or `do_write` is
+/// true, arms `*need_update_history = true` (`do_one_utils.f90:534`).
+/// Returns `logged`.
+///
+/// # Errors
+/// As [`crate::io::terminal::do_terminal_summary`].
 fn eval_get_history_info(
     model: &mut StarModel,
     do_write: bool,
     need_update_history: &mut bool,
-) -> bool {
+) -> Result<bool, StarError> {
     let o = &model.controls.output;
     let mnum = model.model_number;
     let hist_int = crate::io::logs_writer::effective_history_interval(
@@ -1131,23 +1142,36 @@ fn eval_get_history_info(
         .is_some_and(|term_int| do_write || mnum.is_multiple_of(term_int));
     let logged = write_history || write_terminal;
     if !logged {
-        return false;
+        return Ok(false);
     }
     if write_terminal && o.num_trace_history_values > 0 {
         model.controls.output.need_to_set_history_names_etc = false;
     }
+    let first = model.doing_first_model_of_run;
+    crate::io::terminal::get_history_info_terminal(
+        model,
+        write_terminal,
+        first,
+    )?;
     if write_history {
         *need_update_history = true;
     }
-    true
+    Ok(true)
 }
 
 /// Evaluates `get_history_info` directly against
 /// `model.aux.step_hist.need_to_update_history_now`.
-pub(crate) fn apply_get_history_info(model: &mut StarModel, do_write: bool) {
+///
+/// # Errors
+/// As [`eval_get_history_info`].
+pub(crate) fn apply_get_history_info(
+    model: &mut StarModel,
+    do_write: bool,
+) -> Result<(), StarError> {
     let mut need_update = model.aux.step_hist.need_to_update_history_now;
-    let _ = eval_get_history_info(model, do_write, &mut need_update);
+    eval_get_history_info(model, do_write, &mut need_update)?;
     model.aux.step_hist.need_to_update_history_now = need_update;
+    Ok(())
 }
 
 /// Executes one step with its retry and redo cascade, running the model
@@ -1386,8 +1410,13 @@ pub(crate) fn star_evolve_step_outcome_checked(
             do_step_part1_rotation(model);
         }
         // `do_step_part1` clears the hold on every try of the first model,
-        // retries included (`star/private/evolve.f90:355-370`).
+        // retries included (`star/private/evolve.f90:355-370`), after
+        // writing the terminal header on its first try when the run keeps a
+        // history file (`:355-361`).
         if model.doing_first_model_of_run {
+            if first_try && model.controls.output.do_history_file {
+                crate::io::terminal::write_terminal_header(model);
+            }
             model.aux.step_hist.timestep_hold = 0;
         }
         model.solver_first_try_of_step = first_try;
@@ -1594,19 +1623,27 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         None,
                         model.doing_first_model_of_run,
                     ),
-                    StepChecks::Relax(hooks) => {
-                        hooks.check_model(model).map(|r| match r {
-                            RelaxHookResult::KeepGoing => {
-                                LimitCheckOutcome::KeepGoing
+                    // Every relax `check_model` starts with
+                    // `do_bare_bones_check_model` -> `get_history_info`
+                    // (`star/private/relax.f90:117, 243`,
+                    // `star/private/do_one_utils.f90:540-551`).
+                    StepChecks::Relax(hooks) => eval_get_history_info(
+                        model,
+                        false,
+                        &mut need_update_history,
+                    )
+                    .and_then(|_| hooks.check_model(model))
+                    .map(|r| match r {
+                        RelaxHookResult::KeepGoing => {
+                            LimitCheckOutcome::KeepGoing
+                        }
+                        RelaxHookResult::Terminate(code) => {
+                            LimitCheckOutcome::Terminate {
+                                reason: code.clone(),
+                                code,
                             }
-                            RelaxHookResult::Terminate(code) => {
-                                LimitCheckOutcome::Terminate {
-                                    reason: code.clone(),
-                                    code,
-                                }
-                            }
-                        })
-                    }
+                        }
+                    }),
                 };
                 let limit_outcome = match checked {
                     Ok(out) => out,
@@ -1621,19 +1658,21 @@ pub(crate) fn star_evolve_step_outcome_checked(
                     }
                 };
                 if matches!(checks, StepChecks::Run | StepChecks::RunStage) {
-                    latch_report_flags_after_limit_outcome(
+                    if let Err(e) = latch_report_flags_after_limit_outcome(
                         model,
                         &limit_outcome,
                         &mut need_update_history,
                         &mut need_save_profiles,
                         &mut save_profiles_priority,
-                    );
-                } else {
-                    let _ = eval_get_history_info(
-                        model,
-                        false,
-                        &mut need_update_history,
-                    );
+                    ) {
+                        abandon_step(
+                            model,
+                            pre_remesh_model.take(),
+                            saved,
+                            dt_prev,
+                        )?;
+                        return Err(e);
+                    }
                 }
                 model.aux.step_hist.need_to_update_history_now =
                     need_update_history;
@@ -2556,7 +2595,7 @@ fn do_evolve_one_step_rsp(
         &mut need_update_history,
         &mut need_save_profiles,
         &mut save_profiles_priority,
-    );
+    )?;
     model.aux.step_hist.need_to_update_history_now = need_update_history;
     model.aux.step_hist.need_to_save_profiles_now = need_save_profiles;
     model.aux.step_hist.save_profiles_model_priority = save_profiles_priority;
@@ -3009,7 +3048,7 @@ fn latch_report_flags_after_limit_outcome(
     need_update_history: &mut bool,
     need_save_profiles: &mut bool,
     save_profiles_priority: &mut i32,
-) {
+) -> Result<(), StarError> {
     let mnum = model.model_number;
     let mut must_do_profile = !matches!(outcome, LimitCheckOutcome::KeepGoing);
     let mut profile_priority = if must_do_profile {
@@ -3019,8 +3058,8 @@ fn latch_report_flags_after_limit_outcome(
     };
 
     // `get_history_info(s, must_do_profile)` (`do_one_utils.f90:507-536`).
-    if !eval_get_history_info(model, must_do_profile, need_update_history) {
-        return;
+    if !eval_get_history_info(model, must_do_profile, need_update_history)? {
+        return Ok(());
     }
 
     let o = &model.controls.output;
@@ -3046,6 +3085,7 @@ fn latch_report_flags_after_limit_outcome(
             *save_profiles_priority = profile_priority;
         }
     }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

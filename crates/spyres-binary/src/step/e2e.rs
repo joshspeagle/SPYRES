@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_star::state::aux_hooks::TerminalOutputTarget;
 use spyres_star::{
     init_model_from_zams_seed, init_or_update_model_from_bundle,
     load_zams_model_from_catalog, DefaultStarExtras, InlistBundle,
@@ -439,6 +440,19 @@ pub fn run_binary_test_suite_case_with_extras(
     }
     bin.apply_binary_job_controls_after(false)?;
 
+    // Each star copies its terminal output to `extra_terminal_output_file`
+    // in the run directory (`star/private/do_one_utils.f90:116-246`); with
+    // both stars allocated the summary starts with the star id (`:300-304`).
+    let num_stars = (1..=2).filter(|&i| bin.star_ref(i).is_some()).count();
+    for idx in 1..=2_usize {
+        if let Some(star) = bin.star_mut(idx) {
+            star.aux.step_hist.terminal_output =
+                logs_opts.output_root.map(|root| TerminalOutputTarget {
+                    root: root.to_path_buf(),
+                    star_id: (num_stars > 1).then_some(idx),
+                });
+        }
+    }
     let mut logs_writer = if logs_opts.output_root.is_some()
         || logs_opts.explicit_binary_history_file.is_some()
     {
@@ -587,6 +601,13 @@ pub fn run_binary_test_suite_case_with_extras(
         )?;
     }
     extras.after_evolve(&mut bin)?;
+    // `after_evolve_loop` for each star (`binary/private/
+    // run_binary_support.f90:805-819`, `star/job/run_star_support.f90:883-897`).
+    for idx in 1..=2_usize {
+        if let Some(star) = bin.star_mut(idx) {
+            spyres_star::io::terminal::after_evolve_terminal_output(star)?;
+        }
+    }
 
     let [m1_final_g, m2_final_g] = bin.star_masses_g();
     let m1_msun = m1_final_g / MSUN;

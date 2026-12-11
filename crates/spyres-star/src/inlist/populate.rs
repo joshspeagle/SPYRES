@@ -1522,10 +1522,50 @@ impl InlistBundle {
                 o.photo_digits
             )));
         }
+        // Terminal header, summary and trace controls
+        // (`star/private/do_one_utils.f90:116-501`).
+        ctrl.try_str_into(
+            "controls",
+            &mut o.extra_terminal_output_file,
+            "extra_terminal_output_file",
+        )?;
+        ctrl.try_i64_into(
+            "controls",
+            &mut o.write_header_frequency,
+            "write_header_frequency",
+        )?;
+        ctrl.try_str_into(
+            "controls",
+            &mut o.terminal_show_age_units,
+            "terminal_show_age_units",
+        )?;
+        ctrl.try_str_into(
+            "controls",
+            &mut o.terminal_show_timestep_units,
+            "terminal_show_timestep_units",
+        )?;
+        ctrl.try_bool_into(
+            "controls",
+            &mut o.terminal_show_log_dt,
+            "terminal_show_log_dt",
+        )?;
+        ctrl.try_bool_into(
+            "controls",
+            &mut o.terminal_show_log_age,
+            "terminal_show_log_age",
+        )?;
+        let trace_names = ctrl.try_get_indexed_strings_bounded(
+            "controls",
+            "trace_history_value_name",
+            Some(o.trace_history_value_name.len()),
+        )?;
+        for (dst, name) in
+            o.trace_history_value_name.iter_mut().zip(trace_names)
+        {
+            *dst = name;
+        }
         // Type-check `&controls` terminal-output keys accepted under `#147`
-        // (`star/private/do_one_utils.f90:120-131,234-245`,
-        // `star/private/star_solver.f90:194,615-617`, `star/private/rsp_step.f90:216`).
-        let _ = ctrl.try_get_str("controls", "extra_terminal_output_file")?;
+        // (`star/private/star_solver.f90:194,615-617`, `star/private/rsp_step.f90:216`).
         let _ = ctrl.try_get_bool("controls", "report_solver_progress")?;
         let _ =
             ctrl.try_get_f64("controls", "warning_limit_for_max_residual")?;

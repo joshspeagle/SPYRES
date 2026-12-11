@@ -242,6 +242,27 @@ pub struct StepHistoryScalars {
     /// `star/private/profile.f90:966,997`), defaulting to `1` (`delta_priority`).
     #[serde(skip)]
     pub save_profiles_model_priority: i32,
+    /// Upstream `recent_log_header`, the model number of the last terminal
+    /// header (`star/private/do_one_utils.f90:58-65`), `-1000` after
+    /// `alloc_star_data` and `set_starting_star_data`
+    /// (`star/private/init.f90:339, 733`).
+    #[serde(default = "default_recent_log_header")]
+    pub recent_log_header: i64,
+    /// Upstream `just_wrote_terminal_header` (`star/private/do_one_utils.f90:58-65,
+    /// 450`, `.false.` from `star/private/init.f90:547`).
+    #[serde(skip)]
+    pub just_wrote_terminal_header: bool,
+    /// Where `extra_terminal_output_file` is resolved, set by the run driver
+    /// that writes `LOGS` (upstream opens it relative to the working
+    /// directory of the run, `star/private/do_one_utils.f90:120-122`). `None`
+    /// writes no terminal copy.
+    #[serde(skip)]
+    pub terminal_output: Option<TerminalOutputTarget>,
+    /// `dt_why_str(Tlim_binary)` as the binary module last set it
+    /// (`binary/private/binary_timestep.f90:64-68`); `None` keeps
+    /// `'binary'` (`star/private/star_private_def.f90:297`).
+    #[serde(skip)]
+    pub dt_why_str_binary: Option<String>,
     /// Effective `history_interval` override supplied by the active logs writer
     /// so `do_one_check_model` (`evolve.rs`) and `StarLogsWriter` share one source.
     #[serde(skip)]
@@ -304,6 +325,22 @@ pub struct TlimDiagnostics {
     /// `s% Tlim_dt_div_min_dr_div_cs_cell`, written by `min_dr_div_cs`
     /// (`star/private/timestep.f90:2083`).
     pub tlim_dt_div_min_dr_div_cs_cell: i32,
+}
+
+const fn default_recent_log_header() -> i64 {
+    -1000
+}
+
+/// The run directory and star id under which `extra_terminal_output_file` is
+/// written (`star/private/do_one_utils.f90:116-132, 230-246, 300-304`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalOutputTarget {
+    /// Directory the relative `extra_terminal_output_file` is resolved in.
+    pub root: std::path::PathBuf,
+    /// The star id printed at the start of each summary, `None` when the run
+    /// has a single star (`how_many_allocated_star_ids() == 1`,
+    /// `star/private/do_one_utils.f90:300-304`).
+    pub star_id: Option<usize>,
 }
 
 const fn default_neg_one() -> f64 {
@@ -398,6 +435,10 @@ impl Default for StepHistoryScalars {
             need_to_update_history_now: false,
             need_to_save_profiles_now: false,
             save_profiles_model_priority: 1,
+            recent_log_header: default_recent_log_header(),
+            just_wrote_terminal_header: false,
+            terminal_output: None,
+            dt_why_str_binary: None,
             history_interval_override: None,
             dt_next_unclipped: -1.0,
             dt_why_count: default_dt_why_counts(),

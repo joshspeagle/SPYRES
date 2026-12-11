@@ -592,6 +592,19 @@ impl ProfilesIndex {
             extra_cols,
             eval_extras,
         )?;
+        // `s% model_profile_filename` as `get_model_profile_filename` spells
+        // it (`star/private/profile.f90:1170-1178`).
+        let fname = format!(
+            "{}/{}{}{}",
+            o.log_directory.trim_end(),
+            o.profile_data_prefix.trim_end(),
+            prof_num,
+            o.profile_data_suffix.trim_end()
+        );
+        crate::io::terminal::write_profile_save_lines(
+            model,
+            &profile_fname1(o, &fname),
+        );
         write_pulse_data_sidecar(model, &prof_path)?;
 
         self.entries.push(ProfilesIndexEntry {
@@ -681,6 +694,18 @@ pub fn get_model_profile_filename(
         prof_num,
         o.profile_data_suffix.trim()
     ))
+}
+
+/// `fname1` of `do_profile_info`: `fname`, or `trim(fname) //
+/// profile_data_header_suffix` when the suffix is set
+/// (`star/private/profile.f90:484-488`).
+pub(crate) fn profile_fname1(o: &OutputControls, fname: &str) -> String {
+    let suffix = o.profile_data_header_suffix.trim_end();
+    if suffix.is_empty() {
+        String::from(fname)
+    } else {
+        format!("{}{suffix}", fname.trim_end())
+    }
 }
 
 /// Writes `profileN.data` (and optional separate `profile_data_header_suffix`
