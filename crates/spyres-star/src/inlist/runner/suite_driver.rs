@@ -91,6 +91,12 @@ pub fn verify_photo_restart_parity<E: StarExtras + ?Sized>(
         .aux
         .binary_other_torque_implicit
         .clone_from(&continued.aux.binary_other_torque_implicit);
+    // The photo holds no paths. An upstream restart runs in the same case
+    // directory, where `read_map_specs` opens `RSP_map_columns_filename`
+    // (`star/private/rsp.f90:585-590`) and the RSP step writes its LOGS files
+    // (`rsp.f90:519, 885`), so the restarted model keeps the run's paths.
+    restarted.aux.rsp.case_dir.clone_from(&continued.aux.rsp.case_dir);
+    restarted.aux.rsp.log_dir.clone_from(&continued.aux.rsp.log_dir);
 
     for _ in 0..n_verify_steps {
         star_evolve_step(&mut continued, do_remesh, op_split, true)?;
