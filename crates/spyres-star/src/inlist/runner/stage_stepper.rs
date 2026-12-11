@@ -208,6 +208,30 @@ impl<'a> StageStepper<'a> {
         self.termination_code_is_set = is_set;
     }
 
+    /// Records a termination requested by the extras hook `hook`.
+    ///
+    /// A hook that returns `terminate` without assigning
+    /// `s% termination_code` leaves it 0: MESA prints no code and
+    /// `termination_code_string_okay` is `.true.`
+    /// (`star/job/run_star_support.f90:830-831`). The code then stays unset
+    /// for the termination saves, and the stage report names the hook so
+    /// the harness can match it to the manifest's `required_termination`
+    /// (`hook_without_code` in `mesa_termination_exceptions.toml`).
+    fn set_extras_termination(
+        &mut self,
+        hook: &str,
+        reason: String,
+        is_set: bool,
+    ) {
+        let label = if !is_set && reason.trim().is_empty() {
+            hook.to_string()
+        } else {
+            reason
+        };
+        self.set_termination_code(label, is_set);
+        self.terminated_by_extras = true;
+    }
+
     fn stop(&mut self) -> bool {
         self.done = true;
         true
@@ -275,8 +299,11 @@ impl<'a> StageStepper<'a> {
         match extras.extras_start_step(model) {
             ExtrasDirective::Terminate(reason) => {
                 let is_set = !reason.trim().is_empty();
-                self.set_termination_code(reason, is_set);
-                self.terminated_by_extras = true;
+                self.set_extras_termination(
+                    "extras_start_step",
+                    reason,
+                    is_set,
+                );
                 return Ok(self.stop());
             }
             ExtrasDirective::TerminateBlank => {
@@ -402,11 +429,15 @@ impl<'a> StageStepper<'a> {
         } else if let Some(code) = check_term_opt {
             let is_set = !code.trim().is_empty()
                 || model.aux.step_hist.termination_code.is_some();
-            self.set_termination_code(code, is_set);
             will_terminate = true;
             // A retry exhaustion ends with no termination code and is not a
             // termination by `extras_check_model` (`evolve.f90:2214-2217`).
-            self.terminated_by_extras = !step_rep.retry_limit_exhausted;
+            if step_rep.retry_limit_exhausted {
+                self.set_termination_code(code, is_set);
+                self.terminated_by_extras = false;
+            } else {
+                self.set_extras_termination("extras_check_model", code, is_set);
+            }
         }
         match finish_dir {
             ExtrasDirective::Error(msg) => {
@@ -420,9 +451,12 @@ impl<'a> StageStepper<'a> {
             ExtrasDirective::Terminate(reason) => {
                 if !will_terminate {
                     let is_set = !reason.trim().is_empty();
-                    self.set_termination_code(reason, is_set);
+                    self.set_extras_termination(
+                        "extras_finish_step",
+                        reason,
+                        is_set,
+                    );
                     will_terminate = true;
-                    self.terminated_by_extras = true;
                 }
             }
             ExtrasDirective::TerminateBlank => {

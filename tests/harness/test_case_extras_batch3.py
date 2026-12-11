@@ -501,10 +501,11 @@ def test_ns_tov_and_wd_cooling_nova_burst_hooks() -> None:
     assert nova.extras_check_model({"l_phot": 2.0e4}) == "keep_going"
     assert nova.num_bursts == 1
     assert nova.extras_check_model({"l_phot": 5.0e3}) == "keep_going"
-    assert nova.extras_check_model({"l_phot": 800.0}) == (
-        "terminate",
-        "have finished burst",
-    )
+    assert nova.extras_check_model({"l_phot": 800.0}) == {
+        "action": "terminate",
+        "message": "have finished burst",
+        "termination_code_slot": "t_extras_check_model",
+    }
 
 
 def test_xtra_coeff_os_and_simplex_solar_helpers(

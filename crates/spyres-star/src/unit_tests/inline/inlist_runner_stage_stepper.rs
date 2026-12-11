@@ -654,3 +654,37 @@ fn test_stage_stepper_max_number_retries_preserves_result_reason_and_skips_saves
     assert!(!tmp.root.join("stage_end.mod").is_file());
     assert!(!tmp.root.join("term.photo").exists());
 }
+
+/// `extras_check_model` returning `terminate` with no code set.
+struct UnsetCodeTerminateExtras;
+
+impl StarExtras for UnsetCodeTerminateExtras {
+    fn extras_check_model(&mut self, _m: &mut StarModel) -> ExtrasDirective {
+        ExtrasDirective::Terminate(String::new())
+    }
+}
+
+#[test]
+fn test_extras_terminate_without_code_saves_despite_required_code_string() {
+    // A hook that returns `terminate` without setting `s% termination_code`
+    // leaves it 0, so `termination_code_string_okay` is `.true.`
+    // (`star/job/run_star_support.f90:830-831`) and the termination model
+    // is saved even though `required_termination_code_string` names
+    // another code (`5M_cepheid_blue_loop`).
+    let (tmp, bundle, mut model, _) = setup_stage(
+        "unset_code",
+        "required_termination_code_string(1) = 'max_age'\n",
+        "",
+    );
+    let mut extras = UnsetCodeTerminateExtras;
+    let stepper = run_stepper_to_stop(&mut model, &bundle, &mut extras, None);
+    assert_eq!(stepper.termination_code(), "extras_check_model");
+    assert!(!stepper.termination_code_is_set);
+    let (rep, by_extras) = stepper
+        .finish_inner_with_stepdump(&mut model, &mut extras, true, true)
+        .expect("finish unset-code terminate");
+    assert!(by_extras);
+    assert_eq!(rep.termination_code, "extras_check_model");
+    assert!(rep.termination_code_opt().is_none());
+    assert!(tmp.root.join("stage_end.mod").is_file());
+}
