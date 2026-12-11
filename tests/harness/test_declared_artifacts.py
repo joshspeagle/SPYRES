@@ -521,6 +521,34 @@ def test_inlist_disables_profiles_and_artifact_copy(
     assert (out_dir / "photos" / "x050").read_bytes() == b"photo-bytes"
 
 
+def test_staged_case_resolves_a_relative_mesa_dir_to_the_mesa_root(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A staged case's ``mesa_dir = '../../..'`` reaches the root ``data/``."""
+    mesa_root = tmp_path / "mesa"
+    case_dir = mesa_root / "star" / "test_suite" / "case_a"
+    case_dir.mkdir(parents=True)
+    (case_dir / "inlist").write_text(
+        "&star_job\n  mesa_dir = '../../..'\n/\n", encoding="utf-8"
+    )
+    (mesa_root / "star" / "test_suite" / "case_b").mkdir()
+    (mesa_root / "data").mkdir()
+    (mesa_root / "data" / "version_number").write_text(
+        "26.4.1\n", encoding="utf-8"
+    )
+    stage_root = tmp_path / "stage"
+    stage_root.mkdir()
+
+    staged = _stage_logs_runner._stage_case_tree(case_dir, stage_root)
+
+    assert staged == stage_root / "star" / "test_suite" / "case_a"
+    assert (staged / "../../.." / "data" / "version_number").read_text(
+        encoding="utf-8"
+    ) == "26.4.1\n"
+    assert (staged.parent / "case_b").is_dir()
+    assert not (mesa_root / "star" / "test_suite" / "case_a" / "LOGS").exists()
+
+
 def _ssm_bytes(records: list[list[float]]) -> bytes:
     """gfortran unformatted records of float64 words (4-byte markers)."""
     out = b""
@@ -672,3 +700,24 @@ def test_case_table_lists_files_matched_with_declared_skips(
     )
     assert "identical only with declared skips" in text
     assert "mask:adipls_ssm_word7" in text
+
+
+def test_indexed_extra_controls_inlist_disables_profiles(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Follow ``extra_controls_inlist_name(1)`` to ``write_profiles_flag``."""
+    case_dir = tmp_path / "case"
+    case_dir.mkdir()
+    (case_dir / "inlist_header").write_text(
+        "&controls\n"
+        "  read_extra_controls_inlist(1) = .true.\n"
+        "  extra_controls_inlist_name(1) = 'inlist_body'\n"
+        "/\n",
+        encoding="utf-8",
+    )
+    (case_dir / "inlist_body").write_text(
+        "&controls\n  write_profiles_flag = .false.\n/\n", encoding="utf-8"
+    )
+    assert _stage_logs_runner.inlist_disables_profiles(
+        case_dir, "inlist_header"
+    )
