@@ -195,36 +195,25 @@ pub(crate) fn eval_zone_eps_nuc_categories(
     })
 }
 
-/// Returns the first 0-based active zone and clipped $\log_{10} T$ that would
-/// trigger `warn_rates_for_high_temp` during [`do_net`]
-/// (`rates/private/rates_support.f90:90-93` and `star/private/struct_burn_mix.f90:784-796`).
-///
-/// Returns `None` when `warn_rates_for_high_temp` is `.false.` or during the
-/// solver iterations, when `newt` turns the warning off
-/// (`star/private/struct_burn_mix.f90:789-796`).
+/// Whether the rates module's `warn_rates_for_high_temp` is on for the next
+/// evaluation: the control's value, set by `rates_warning_init`
+/// (`star/job/run_star_support.f90:1549-1550`), except during the solver
+/// iterations, when `newt` turns it off (`star/private/struct_burn_mix.f90:789-796`).
 #[must_use]
-pub fn high_temp_rate_warning_zone(model: &StarModel) -> Option<(usize, f64)> {
-    if model.aux.doing_solver_iterations
-        || !model.controls.output.warn_rates_for_high_temp
-    {
-        return None;
-    }
-    let max_logt = model.controls.max_logt_for_net;
-    let max_abar = model.controls.max_abar_for_burning;
-    (0..model.nz).find_map(|k| {
-        if model.abar[k] > max_abar {
-            return None;
-        }
-        let mut log_t = model.ln_t[k] / LN10;
-        if max_logt > 0.0 && log_t > max_logt {
-            log_t = max_logt;
-        }
-        if log_t >= model.controls.output.max_safe_logt_for_rates {
-            Some((k, log_t))
-        } else {
-            None
-        }
-    })
+pub fn rates_warning_active(model: &StarModel) -> bool {
+    model.controls.output.warn_rates_for_high_temp
+        && !model.aux.doing_solver_iterations
+}
+
+/// Sets the rates module's process-wide `warn_rates_for_high_temp` to
+/// [`rates_warning_active`] before a network evaluation. The warning itself is
+/// written once per rate evaluation at or above `max_safe_logT_for_rates`
+/// (`rates/private/rates_support.f90:90-93`), by
+/// `spyres_net::rate_cache::eval_raw_rates_with_grid`.
+pub(crate) fn sync_rates_warning(model: &StarModel) {
+    spyres_net::rate_cache::set_warn_rates_for_high_temp(rates_warning_active(
+        model,
+    ));
 }
 
 /// Evaluates the nuclear reaction network across all `nz` zones in parallel
@@ -243,14 +232,7 @@ pub fn do_net(
     net_info: &NetGeneralInfo,
     skip_jacobian: bool,
 ) -> Result<(), StarError> {
-    if let Some((zone, log_t)) = high_temp_rate_warning_zone(model) {
-        eprintln!(
-            "WARNING: high temperature for rates (zone {}, logT = {:.6} >= {:.6}); rates have been truncated",
-            zone + 1,
-            log_t,
-            model.controls.output.max_safe_logt_for_rates
-        );
-    }
+    sync_rates_warning(model);
     let report = model.controls.output.report_ierr;
     let res = do_net_inner(model, net_info, skip_jacobian);
     crate::controls::output::report_result_ierr(report, res)
@@ -266,14 +248,7 @@ pub(crate) fn do_net_with_raw(
     skip_jacobian: bool,
     raw: Option<(&mut Vec<f64>, &mut Vec<f64>)>,
 ) -> Result<(), StarError> {
-    if let Some((zone, log_t)) = high_temp_rate_warning_zone(model) {
-        eprintln!(
-            "WARNING: high temperature for rates (zone {}, logT = {:.6} >= {:.6}); rates have been truncated",
-            zone + 1,
-            log_t,
-            model.controls.output.max_safe_logt_for_rates
-        );
-    }
+    sync_rates_warning(model);
     let report = model.controls.output.report_ierr;
     let res = do_net_inner_with_raw(model, net_info, skip_jacobian, raw);
     crate::controls::output::report_result_ierr(report, res)

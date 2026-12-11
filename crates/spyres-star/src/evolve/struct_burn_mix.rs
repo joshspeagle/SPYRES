@@ -228,6 +228,9 @@ pub fn op_split_burn_zones(
         return Ok(());
     }
     let net_info = resolve_model_net(model)?;
+    // The split burn's rate evaluations write the high-T rates warning when
+    // it is on (`rates/private/rates_support.f90:90-93`).
+    crate::micro::net::sync_rates_warning(model);
 
     let min_t_split = model.controls.op_split_burn_min_t;
     let min_t_var = model.controls.op_split_burn_min_t_for_variable_t_solver;

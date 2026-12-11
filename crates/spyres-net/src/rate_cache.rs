@@ -3,6 +3,7 @@
 //! network identity fingerprinting (`rates/private/rates_support.f90`).
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rayon::prelude::*;
@@ -50,6 +51,23 @@ pub fn global_logttab() -> &'static [f64] {
 #[must_use]
 pub fn global_ttab() -> &'static [f64] {
     TTAB.get_or_init(|| global_logttab().iter().map(|&lt| exp10(lt)).collect())
+}
+
+/// The rates module's `warn_rates_for_high_temp` (`rates/public/rates_def.f90:817`,
+/// default `.true.`): a process-wide flag, as upstream's module variable is.
+static WARN_RATES_FOR_HIGH_TEMP: AtomicBool = AtomicBool::new(true);
+
+/// Sets the rates module's `warn_rates_for_high_temp`
+/// (`rates_warning_init`, `rates/public/rates_lib.f90:99-107`; `newt` turns it
+/// off around the solver iterations, `star/private/struct_burn_mix.f90:789-796`).
+pub fn set_warn_rates_for_high_temp(warn: bool) {
+    WARN_RATES_FOR_HIGH_TEMP.store(warn, Ordering::Relaxed);
+}
+
+/// The current `warn_rates_for_high_temp` (see [`set_warn_rates_for_high_temp`]).
+#[must_use]
+pub fn warn_rates_for_high_temp() -> bool {
+    WARN_RATES_FOR_HIGH_TEMP.load(Ordering::Relaxed)
 }
 
 impl NetGeneralInfo {
@@ -161,6 +179,16 @@ pub(crate) fn eval_raw_rates_with_grid(
         }
         dtab[i] = d;
         ddtab[i] = f64::from(irho) * d / bden;
+    }
+
+    // `if (warn_rates_for_high_temp .and. logtemp_in >= max_safe_logT_for_rates)`
+    // writes one line per evaluation, format `(A,F0.6,A,F0.6,A)`
+    // (`rates/private/rates_support.f90:90-93`).
+    if warn_rates_for_high_temp() && log_t_in >= cap_logt {
+        println!(
+            "WARNING: evaluating rates with lgT={log_t_in:.6} which is above \
+             lgT={cap_logt:.6}, rates have been truncated"
+        );
     }
 
     let nrattab = logttab.len();
