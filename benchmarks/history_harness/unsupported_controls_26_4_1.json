@@ -46,11 +46,11 @@
     {
       "section": "controls",
       "upstream_keys": 1448,
-      "supported_keys": 1302,
+      "supported_keys": 1304,
       "unused_keys": 12,
       "headless_gui_keys": 0,
       "terminal_output_keys": 17,
-      "unimplemented_upstream_keys": 117
+      "unimplemented_upstream_keys": 115
     },
     {
       "section": "binary_job",

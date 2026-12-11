@@ -212,6 +212,8 @@ impl Default for StarControls {
             use_other_eps_grav: false,
             use_other_neu: false,
             use_other_kap: false,
+            use_other_split_burn: false,
+            use_other_after_struct_burn_mix: false,
             use_other_am_mixing: false,
             use_other_eval_fp_ft: false,
             use_other_eval_i_rot: false,

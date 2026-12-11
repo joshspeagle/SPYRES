@@ -565,6 +565,22 @@ pub struct HydroAuxState {
     /// `star/private/struct_burn_mix.f90:64-67`).
     #[serde(skip)]
     pub other_before_struct_burn_mix: Option<OtherBeforeStructBurnMixHandle>,
+    /// Optional hook run after a converged solve and `do_mix_omega`
+    /// (`other_after_struct_burn_mix`,
+    /// `star/private/struct_burn_mix.f90:204-205`).
+    #[serde(skip)]
+    pub other_after_struct_burn_mix:
+        Option<crate::state::aux_hooks::OtherAfterStructBurnMixHandle>,
+    /// Optional one-zone burner of the operator-split burn
+    /// (`other_split_burn`, `star/private/struct_burn_mix.f90:1027-1052`).
+    #[serde(skip)]
+    pub other_split_burn: Option<crate::state::aux_hooks::OtherSplitBurnHandle>,
+    /// Set when `other_before_struct_burn_mix` or
+    /// `other_after_struct_burn_mix` returned `redo`, so the step driver
+    /// redoes the step (`do_step_part2 = redo`,
+    /// `star/private/evolve.f90:678-680`); cleared by the driver.
+    #[serde(skip)]
+    pub struct_burn_mix_redo: bool,
     /// Optional custom explicit momentum source hook (`other_momentum`,
     /// `star/private/hydro_vars.f90:249-256`).
     #[serde(skip)]
@@ -881,6 +897,9 @@ impl HydroAuxState {
             op_mono_factors: None,
             other_surface_pt: None,
             other_before_struct_burn_mix: None,
+            other_after_struct_burn_mix: None,
+            other_split_burn: None,
+            struct_burn_mix_redo: false,
             other_momentum: None,
             other_after_solver_setmatrix: None,
             other_solver_monitor: None,

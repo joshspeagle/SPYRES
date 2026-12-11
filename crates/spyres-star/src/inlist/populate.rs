@@ -1059,6 +1059,8 @@ impl InlistBundle {
                 use_other_eps_grav,
                 use_other_neu,
                 use_other_kap,
+                use_other_split_burn,
+                use_other_after_struct_burn_mix,
                 use_other_am_mixing,
                 use_other_eval_fp_ft,
                 use_other_eval_i_rot,

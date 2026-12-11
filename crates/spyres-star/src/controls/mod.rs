@@ -512,6 +512,10 @@ pub struct StarControls {
     pub use_other_neu: bool,
     /// Enable custom `other_kap` hook (`use_other_kap`).
     pub use_other_kap: bool,
+    /// MESA `&controls` field `use_other_split_burn`: burn op-split cells with `other_split_burn` (`star/private/struct_burn_mix.f90:1027-1052`).
+    pub use_other_split_burn: bool,
+    /// MESA `&controls` field `use_other_after_struct_burn_mix`: call `other_after_struct_burn_mix` after a converged solve (`star/private/struct_burn_mix.f90:204-205`).
+    pub use_other_after_struct_burn_mix: bool,
     /// Call the installed `other_am_mixing` hook at the end of `update_rotation_mixing_info` (`use_other_am_mixing`).
     pub use_other_am_mixing: bool,
     /// Use the installed `other_eval_fp_ft` hook in `set_rotation_info` (`use_other_eval_fp_ft`).

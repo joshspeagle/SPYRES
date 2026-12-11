@@ -427,6 +427,23 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional hook installed onto `model.aux.other_after_struct_burn_mix`
+    /// (`other_after_struct_burn_mix`,
+    /// `star/private/struct_burn_mix.f90:204-205`).
+    fn other_after_struct_burn_mix_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherAfterStructBurnMixHandle> {
+        None
+    }
+
+    /// Optional hook installed onto `model.aux.other_split_burn`
+    /// (`other_split_burn`, `star/private/struct_burn_mix.f90:1027-1052`).
+    fn other_split_burn_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherSplitBurnHandle> {
+        None
+    }
+
     /// Optional hook installed onto `model.aux.other_momentum`
     /// (`other_momentum`, `star/private/hydro_vars.f90:249-256`).
     fn other_momentum_handle(
@@ -541,6 +558,12 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     if let Some(handle) = extras.other_before_struct_burn_mix_handle() {
         model.aux.other_before_struct_burn_mix = Some(handle);
     }
+    if let Some(handle) = extras.other_after_struct_burn_mix_handle() {
+        model.aux.other_after_struct_burn_mix = Some(handle);
+    }
+    if let Some(handle) = extras.other_split_burn_handle() {
+        model.aux.other_split_burn = Some(handle);
+    }
     if let Some(handle) = extras.other_momentum_handle() {
         model.aux.other_momentum = Some(handle);
     }
@@ -611,9 +634,7 @@ pub fn warn_run_star_extras(
         print!("{out}");
         return Err(StarError::Terminated {
             model_number,
-            reason: String::from(
-                "MESA exited due to run_star_extras warning.",
-            ),
+            reason: String::from("MESA exited due to run_star_extras warning."),
         });
     }
     Ok(())

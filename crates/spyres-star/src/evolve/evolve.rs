@@ -1044,8 +1044,46 @@ fn finish_mdot_attempt(
             "velocity exceeded clight at model {target_mod}"
         )));
     }
-    if let Err(e) = run_post_henyey_omega_mix(model, dt_try, target_mod, extras)
-    {
+    let omega_res =
+        run_post_henyey_omega_mix(model, dt_try, target_mod, extras);
+    if model.controls.use_other_after_struct_burn_mix {
+        // `call s% other_after_struct_burn_mix(s% id, dt, do_struct_burn_mix)`
+        // (`star/private/struct_burn_mix.f90:204-205`): its `res` is
+        // `intent(out)` (`star/other/other_after_struct_burn_mix.f90`) and
+        // replaces the result of `do_mix_omega`.
+        if let Err(e) = omega_res {
+            if !e.is_retriable() {
+                return Err(e);
+            }
+        }
+        let hook =
+            model
+                .aux
+                .other_after_struct_burn_mix
+                .clone()
+                .ok_or_else(|| {
+                    StarError::InvalidInput(String::from(
+                        "use_other_after_struct_burn_mix = .true. requires an \
+                     other_after_struct_burn_mix hook",
+                    ))
+                })?;
+        match hook.call(model, dt_try) {
+            Ok(ExtrasDirective::KeepGoing) => {}
+            Ok(other) => {
+                return Err(
+                    crate::evolve::struct_burn_mix::struct_burn_mix_directive_error(
+                        model,
+                        other,
+                        "other_after_struct_burn_mix",
+                    ),
+                );
+            }
+            Err(e) => {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
+        }
+    } else if let Err(e) = omega_res {
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
@@ -1575,7 +1613,11 @@ pub(crate) fn star_evolve_step_outcome_checked(
         // `extras_check_model` returned `retry` (`run_star_support.f90:212`):
         // the step finished and `result_reason` stays normal.
         let mut extras_check_retry = false;
-        let mut requested_redo = false;
+        // `other_before_struct_burn_mix` or `other_after_struct_burn_mix`
+        // returned `redo` (`do_step_part2 = redo`,
+        // `star/private/evolve.f90:678-680`).
+        let mut requested_redo =
+            std::mem::take(&mut model.aux.struct_burn_mix_redo);
 
         if let Ok(ref rep) = attempt {
             if rep.converged && !force_outer_retry {

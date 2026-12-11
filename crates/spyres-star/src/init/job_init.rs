@@ -193,6 +193,13 @@ fn carry_extras_hooks(
         aux.other_before_struct_burn_mix
             .clone_from(&src.other_before_struct_burn_mix);
     }
+    if src.other_after_struct_burn_mix.is_some() {
+        aux.other_after_struct_burn_mix
+            .clone_from(&src.other_after_struct_burn_mix);
+    }
+    if src.other_split_burn.is_some() {
+        aux.other_split_burn.clone_from(&src.other_split_burn);
+    }
 }
 
 /// As [`init_or_update_model_from_bundle`], for a model the caller has just

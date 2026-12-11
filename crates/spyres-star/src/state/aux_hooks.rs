@@ -842,6 +842,146 @@ impl std::fmt::Debug for OtherBeforeStructBurnMixHandle {
     }
 }
 
+/// Callback trait for `other_after_struct_burn_mix(id, dt, res)`, which
+/// `do_struct_burn_mix` calls after a converged solve and `do_mix_omega`
+/// when `use_other_after_struct_burn_mix` is set; its `res` (`intent(out)`)
+/// replaces the result of `do_mix_omega`
+/// (`star/private/struct_burn_mix.f90:201-205`,
+/// `star/other/other_after_struct_burn_mix.f90`).
+pub trait OtherAfterStructBurnMix: Send + Sync {
+    /// Runs the hook for a step of `dt` seconds and returns its `res`
+    /// (`keep_going`, `redo`, `retry` or `terminate`).
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] if the hook fails.
+    fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        dt: f64,
+    ) -> Result<
+        crate::inlist::runner::ExtrasDirective,
+        crate::controls::StarError,
+    >;
+}
+
+/// Cloneable reference-counted handle wrapping an
+/// [`OtherAfterStructBurnMix`].
+#[derive(Clone)]
+pub struct OtherAfterStructBurnMixHandle(
+    pub std::sync::Arc<dyn OtherAfterStructBurnMix>,
+);
+
+impl OtherAfterStructBurnMixHandle {
+    /// Wraps an [`OtherAfterStructBurnMix`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherAfterStructBurnMix + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+
+    /// Invokes the underlying hook.
+    ///
+    /// # Errors
+    /// Propagates any [`crate::controls::StarError`] returned by the hook.
+    pub fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        dt: f64,
+    ) -> Result<
+        crate::inlist::runner::ExtrasDirective,
+        crate::controls::StarError,
+    > {
+        self.0.call(model, dt)
+    }
+}
+
+impl std::fmt::Debug for OtherAfterStructBurnMixHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherAfterStructBurnMixHandle(..)")
+    }
+}
+
+/// Inputs of one `other_split_burn` call, which `burn1_zone` makes in place
+/// of the one-zone burners when `use_other_split_burn` is set
+/// (`star/private/struct_burn_mix.f90:1027-1052`,
+/// `star/other/other_split_burn.f90`). The burn runs from `t = 0` to `dt`
+/// at the cell's constant `log10_t`, `log10_rho` and `eta`
+/// (`num_times = 1`, `times => null()`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherSplitBurnArgs<'a> {
+    /// The star (`id`).
+    pub model: &'a crate::state::model::StarModel,
+    /// Zero-based cell index (upstream `k - 1`).
+    pub k: usize,
+    /// End time of the burn in seconds (`t_end = dt`; `t_start = 0`).
+    pub dt: f64,
+    /// Mass fractions at the start of the burn (`starting_x`, `species`).
+    pub starting_x: &'a [f64],
+    /// $\log_{10} T$ (`log10Ts_f1(1) = lnT(k)/ln10`).
+    pub log10_t: f64,
+    /// $\log_{10} \rho$ (`log10Rhos_f1(1) = lnd(k)/ln10`).
+    pub log10_rho: f64,
+    /// Electron degeneracy parameter (`etas_f1(1) = eta(k)`).
+    pub eta: f64,
+    /// Screening mode (`get_screening_mode`).
+    pub screening_mode: spyres_rates::ScreeningMode,
+    /// First trial step (`stptry = 0`).
+    pub stptry: f64,
+    /// `burn_steps_hard_limit`.
+    pub max_steps: usize,
+    /// `op_split_burn_eps`.
+    pub eps: f64,
+    /// `op_split_burn_odescal`.
+    pub odescal: f64,
+    /// `eps_nuc_categories(:,k)` on entry (`intent(inout)`).
+    pub eps_nuc_categories: [f64; spyres_chem::NUM_CATEGORIES],
+}
+
+/// Results of one `other_split_burn` call (`star/other/other_split_burn.f90`).
+#[derive(Debug, Clone)]
+pub struct OtherSplitBurnOut {
+    /// `ending_x` (`species`), stored in `xa(:,k)`.
+    pub ending_x: Vec<f64>,
+    /// `eps_nuc_categories(:,k)`.
+    pub eps_nuc_categories: [f64; spyres_chem::NUM_CATEGORIES],
+    /// `avg_eps_nuc` in erg/g/s.
+    pub avg_eps_nuc: f64,
+    /// `eps_neu_total` in erg/g/s.
+    pub eps_neu_total: f64,
+    /// `naccpt`, stored in `burn_num_iters(k)`.
+    pub naccpt: usize,
+}
+
+/// Callback trait for `other_split_burn`
+/// (`star/private/struct_burn_mix.f90:1027-1052`).
+pub trait OtherSplitBurn: Send + Sync {
+    /// Burns one cell.
+    ///
+    /// # Errors
+    /// A non-zero upstream `ierr`.
+    fn call(
+        &self,
+        args: &OtherSplitBurnArgs<'_>,
+    ) -> Result<OtherSplitBurnOut, crate::controls::StarError>;
+}
+
+/// Cloneable handle on an installed `other_split_burn` routine.
+#[derive(Clone)]
+pub struct OtherSplitBurnHandle(pub std::sync::Arc<dyn OtherSplitBurn>);
+
+impl OtherSplitBurnHandle {
+    /// Wraps an [`OtherSplitBurn`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherSplitBurn + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherSplitBurnHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherSplitBurnHandle(..)")
+    }
+}
+
 /// Callback trait for `other_after_solver_setmatrix(id, ierr)` called right
 /// after `eval_equations` inside `do_equations` (`star/private/star_solver.f90:718`,
 /// `star/other/other_after_solver_setmatrix.f90:26-30`).
