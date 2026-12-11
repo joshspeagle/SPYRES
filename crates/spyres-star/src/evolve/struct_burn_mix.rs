@@ -414,7 +414,7 @@ pub fn op_split_burn_zones(
     // returns `keep_going` with the zones burned so far
     // (`star/private/struct_burn_mix.f90:923-926`); which zones burned
     // depends on the thread schedule, so no defined result exists to
-    // reproduce (deferred register, #727).
+    // reproduce (#1668).
     for out in outcomes? {
         let k = out.k;
         let base_s = k * species;
