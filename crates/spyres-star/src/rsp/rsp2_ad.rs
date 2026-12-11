@@ -384,7 +384,7 @@ pub(crate) fn calc_ptrb_ad_tw(
 /// the `m1` slots (`shift_m1(Ptrb)`).
 ///
 /// # Errors
-/// The errors of [`calc_ptrb_ad_tw`]: its `is_bad(Ptrb)` `mesa_error` stop
+/// The errors of `calc_ptrb_ad_tw`: its `is_bad(Ptrb)` `mesa_error` stop
 /// (`star/private/star_utils.f90:3351-3356`) and an invalid
 /// `RSP_nz_div_IBOTOM`.
 pub fn eval_rsp2_ptrb_cell_ad(

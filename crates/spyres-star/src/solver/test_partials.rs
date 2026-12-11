@@ -193,7 +193,7 @@ fn solver_dx_index(
 ///
 /// # Errors
 /// [`StarError::InvalidInput`] when the variable or cell lies outside the
-/// solver buffers (see [`solver_dx_index`], #169).
+/// solver buffers (see `solver_dx_index`, #169).
 pub fn solver_test_partials_dx_line(
     model: &StarModel,
     include_chem: bool,
