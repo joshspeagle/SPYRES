@@ -254,6 +254,68 @@ pub(crate) fn do_net_with_raw(
     crate::controls::output::report_result_ierr(report, res)
 }
 
+/// `screening_option` (`rates/public/rates_lib.f90:623-646`) without its
+/// `rates_other_screening` branch: `StrLowCase` of the name in a
+/// `character(len=64)` variable (ASCII letters only; leading blanks kept,
+/// trailing blanks ignored by the comparison), then `'no_screening'` or a
+/// blank name, `'extended'`, `'salpeter'` or `'chugunov'`. `None` is
+/// upstream's `ierr = -1`.
+#[must_use]
+pub fn screening_option(name: &str) -> Option<spyres_rates::ScreeningMode> {
+    use spyres_rates::ScreeningMode;
+    let option: String = name
+        .chars()
+        .take(64)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    match option.trim_end_matches(' ') {
+        "no_screening" | "" => Some(ScreeningMode::NoScreening),
+        "extended" => Some(ScreeningMode::Extended),
+        "salpeter" => Some(ScreeningMode::Salpeter),
+        "chugunov" => Some(ScreeningMode::Chugunov),
+        _ => None,
+    }
+}
+
+/// `get_screening_mode` (`star/private/net.f90:562-575`) when it fails:
+/// the trimmed `s% screening_mode` when it names no mode and no
+/// `other_screening` routine is installed (`screening_option` then returns
+/// `other_screening` whatever the name, `rates/public/rates_lib.f90:632-633`).
+#[must_use]
+pub fn unknown_screening_mode(model: &StarModel) -> Option<&str> {
+    let other = model.controls.use_other_screening
+        && model.aux.other_screening.is_some();
+    if other || screening_option(&model.controls.screening_mode_name).is_some()
+    {
+        return None;
+    }
+    Some(model.controls.screening_mode_name.trim_end_matches(' '))
+}
+
+/// `show_stuff` (`star/private/net.f90:422-558`) up to its first statement
+/// with no defined result. A rate factor other than 1 is written with
+/// format `2`, whose `i12` cannot take a real (`:452-457`; gfortran stops
+/// with a runtime error); with every factor 1, the two blank lines
+/// (`:461, 463`) are written and the sort reads `rate_raw`, a local pointer
+/// that is never associated (`:437, 466`). Either way there is nothing to
+/// reproduce (#169).
+fn show_stuff(rate_factors: &[f64]) -> StarError {
+    if rate_factors.iter().any(|&f| f != 1.0) {
+        return StarError::InvalidInput(String::from(
+            "show_stuff: write(*,2) of a real rate factor under format 2 \
+             (a55,i12,...): gfortran runtime error 'Expected INTEGER for \
+             item 2 in formatted transfer, got REAL' \
+             (star/private/net.f90:452-457; #169)",
+        ));
+    }
+    println!();
+    println!();
+    StarError::InvalidInput(String::from(
+        "show_stuff reads rate_raw, a pointer that is never associated \
+         (star/private/net.f90:437, 466): no defined value (#169)",
+    ))
+}
+
 /// Evaluates reaction network rates and composition derivatives across all zones
 /// (`do_net` / `do1_net` in `star/private/net.f90:39-436`).
 ///
@@ -339,6 +401,8 @@ fn do_net_inner_with_raw(
         model.aux.doing_struct_burn_mix && model.controls.op_split_burn;
     let split_min_t = model.controls.op_split_burn_min_t;
     let stop_for_bad_nums = model.controls.stop_for_bad_nums;
+    let report_ierr = model.controls.output.report_ierr;
+    let unknown_screening = unknown_screening_mode(model).map(String::from);
 
     let catalog = NuclideCatalog::builtin_ref();
     let aion: Vec<f64> = net_info
@@ -417,6 +481,16 @@ fn do_net_inner_with_raw(
             return Ok(());
         }
 
+        // `get_screening_mode` fails: write and `mesa_error`
+        // (`star/private/net.f90:195-200`).
+        if let Some(name) = &unknown_screening {
+            println!(" unknown string for screening_mode: {name}");
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error in do1_net: unknown string for screening_mode: \
+                 {name} (star/private/net.f90:195-200)"
+            )));
+        }
+
         // `star/private/net.f90:185-193`: `log10_rho = lnd/ln10`,
         // `log10_T = lnT/ln10`, with `max_logT_for_net` clipping.
         let mut t_k = t_slice[k];
@@ -466,12 +540,31 @@ fn do_net_inner_with_raw(
                     use_suzuki,
                 )
                 .map_err(|e| {
+                    // `save_rates` resets `ierr = 0` (`star/private/
+                    // net.f90:799`), so upstream carries on past a failed
+                    // `net_get` with the outputs it left, which have no
+                    // defined value; the `ierr /= 0` report at `:336-347`
+                    // is reached only if `get_net_ptr` fails (#169).
                     StarError::MicrophysicsError(format!(
-                        "do_net failed at zone {k}: {e}"
+                        "do_net failed at zone {k}: {e} (upstream continues \
+                         past the failure, star/private/net.f90:266, 799; \
+                         #169)"
                     ))
                 })?;
 
             if is_bad(raw_eps) {
+                // `ierr = -1` and, with `report_ierr`, the list-directed
+                // `'net_get returned bad eps_nuc', ierr`
+                // (`star/private/net.f90:259-264`).
+                if report_ierr {
+                    println!(
+                        "{}",
+                        crate::solver::progress::list_text_int(
+                            "net_get returned bad eps_nuc",
+                            -1
+                        )
+                    );
+                }
                 if stop_for_bad_nums {
                     return Err(crate::solver::support::fatal_bad_num_error(
                         "do1_net",
@@ -519,19 +612,21 @@ fn do_net_inner_with_raw(
                 *deps_t_k = (deps_dt * t_k) * eps_fac;
             }
             if is_bad(*eps_k) {
-                if stop_for_bad_nums {
-                    return Err(crate::solver::support::fatal_bad_num_error(
-                        "do1_net",
-                        format_args!(
-                            "non-finite scaled eps_nuc ({}) at zone {k}",
-                            *eps_k
-                        ),
-                    ));
-                }
-                return Err(StarError::MicrophysicsError(format!(
-                    "do1_net: non-finite scaled eps_nuc ({}) at zone {k}",
-                    *eps_k
-                )));
+                // `star/private/net.f90:381-390`: `'k', k` and
+                // `'s% eps_nuc(k)'`, then `show_stuff`, which stops before
+                // its remaining writes.
+                println!(
+                    "{}",
+                    crate::solver::progress::list_text_int(
+                        "k",
+                        i64::try_from(k + 1).unwrap_or(i64::MAX)
+                    )
+                );
+                println!(
+                    "{}",
+                    crate::solver::progress::fmt1("s% eps_nuc(k)", &[*eps_k])
+                );
+                return Err(show_stuff(&rate_factors));
             }
             // `star/private/net.f90:255,365-372`: `eps_nuc_neu_total`
             // is not multiplied by `eps_nuc_factor`.

@@ -330,7 +330,6 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
         "&controls\n  mlt_option = ' Cox'\n/\n",
         "&controls\n  mlt_option = 'Cox\t'\n/\n",
         "&controls\n  atm_T_tau_relation = 'bogus_ttau'\n/\n",
-        "&controls\n  screening_mode = 'bogus_screen'\n/\n",
         "&controls\n  energy_eqn_option = 'bogus_energy'\n/\n",
         "&controls\n  semiconvection_option = 'bogus_semi'\n/\n",
         "&controls\n  semiconvection_option = 'langer_85'\n/\n",
@@ -365,6 +364,29 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
     .expect("write lazy wind scheme");
     assert!(InlistBundle::from_file(&lazy_wind).is_ok());
 
+    // `screening_mode` is parsed only when it is used (`get_screening_mode`,
+    // `star/private/net.f90:562-575`), so the inlist loads and keeps the
+    // string, which names no mode.
+    let lazy_screen = tmp.root.join("inlist_opt_lazy_screen");
+    fs::write(
+        &lazy_screen,
+        "&controls\n  screening_mode = 'bogus_screen'\n/\n",
+    )
+    .expect("write lazy screening_mode");
+    let bundle = InlistBundle::from_file(&lazy_screen)
+        .expect("screening_mode is not parsed when read");
+    assert_eq!(bundle.controls.screening_mode_name, "bogus_screen");
+    assert!(spyres_star::micro::net::screening_option("bogus_screen").is_none());
+    for (name, mode) in [
+        ("Chugunov  ", spyres_rates::ScreeningMode::Chugunov),
+        ("", spyres_rates::ScreeningMode::NoScreening),
+        ("EXTENDED", spyres_rates::ScreeningMode::Extended),
+    ] {
+        assert_eq!(spyres_star::micro::net::screening_option(name), Some(mode));
+    }
+    // Leading blanks are not ignored by the Fortran comparison.
+    assert!(spyres_star::micro::net::screening_option(" chugunov").is_none());
+
     let trailing_sp_ok = tmp.root.join("inlist_opt_trailing_sp");
     fs::write(
         &trailing_sp_ok,
@@ -379,6 +401,20 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
     assert!(
         export_pulse_data_text(&model, "bogus_format", true, false, false)
             .is_err()
+    );
+
+    // `get_screening_mode` fails for such a string unless an
+    // `other_screening` routine is installed
+    // (`rates/public/rates_lib.f90:632-645`).
+    let mut bad_screen = model.clone();
+    assert_eq!(
+        spyres_star::micro::net::unknown_screening_mode(&bad_screen),
+        None
+    );
+    bad_screen.controls.screening_mode_name = String::from("bogus_screen  ");
+    assert_eq!(
+        spyres_star::micro::net::unknown_screening_mode(&bad_screen),
+        Some("bogus_screen")
     );
 }
 

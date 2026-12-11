@@ -200,8 +200,15 @@ pub struct StarControls {
     /// Magnitude cap on $|\epsilon_{\mathrm{nuc}}|$ before `eps_nuc_factor` (`max_abs_eps_nuc`, `1e99` default).
     #[serde(default = "default_max_abs_eps_nuc")]
     pub max_abs_eps_nuc: f64,
-    /// Plasma screening prescription (`ScreeningMode::Chugunov` default).
+    /// Plasma screening prescription (`ScreeningMode::Chugunov` default):
+    /// the mode [`Self::screening_mode_name`] names when it names one.
     pub screening_mode: ScreeningMode,
+    /// The `screening_mode` string as the inlist gives it (`s% screening_mode`,
+    /// `'chugunov'` default). Upstream parses it only when it is used
+    /// (`get_screening_mode`, `star/private/net.f90:562-575`), so a string
+    /// that names no mode fails there, not when the inlist is read.
+    #[serde(default = "default_screening_mode_name")]
+    pub screening_mode_name: String,
     /// Whether to compute the Brunt-Väisälä composition term $B$ (`calculate_Brunt_B`, `true` default, `controls.defaults:7915`).
     pub calculate_brunt_b: bool,
     /// Whether to compute the Brunt-Väisälä frequency $N^2$ (`calculate_Brunt_N2`, `true` default).
@@ -1176,6 +1183,10 @@ const fn default_neg_one() -> f64 {
 
 const fn default_one() -> f64 {
     1.0
+}
+
+fn default_screening_mode_name() -> String {
+    String::from("chugunov")
 }
 
 const fn default_max_abs_eps_nuc() -> f64 {

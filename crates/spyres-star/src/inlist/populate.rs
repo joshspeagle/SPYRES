@@ -4,7 +4,6 @@
 //! sections into [`crate::StarJobControls`], [`spyres_eos::EosConfig`],
 //! [`spyres_kap::KapConfig`], and [`crate::StarControls`].
 
-use spyres_rates::ScreeningMode;
 use spyres_turb::{MltOption, SemiconvectionOption, ThermohalineOption};
 
 use crate::controls::{
@@ -1434,17 +1433,12 @@ impl InlistBundle {
             }
         }
         if let Some(s) = ctrl.try_get_str("controls", "screening_mode")? {
-            c.screening_mode = match s.trim().to_ascii_lowercase().as_str() {
-                "no_screening" | "" => ScreeningMode::NoScreening,
-                "salpeter" => ScreeningMode::Salpeter,
-                "chugunov" => ScreeningMode::Chugunov,
-                "extended" => ScreeningMode::Extended,
-                other => {
-                    return Err(StarError::InvalidInput(format!(
-                        "unrecognized '&controls::screening_mode' option '{other}'"
-                    )));
-                }
-            };
+            // Kept as given; parsed where it is used (`get_screening_mode`,
+            // `star/private/net.f90:562-575`).
+            if let Some(mode) = crate::micro::net::screening_option(s) {
+                c.screening_mode = mode;
+            }
+            c.screening_mode_name = s.to_string();
         }
         ctrl.try_bool_into(
             "controls",

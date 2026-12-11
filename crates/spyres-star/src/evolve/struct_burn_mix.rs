@@ -227,6 +227,17 @@ pub fn op_split_burn_zones(
     if dt <= 0.0 {
         return Ok(());
     }
+    // `get_screening_mode` fails: `report_ierr` write and `ierr`
+    // (`star/private/struct_burn_mix.f90:848-853`).
+    if let Some(name) = crate::micro::net::unknown_screening_mode(model) {
+        if model.controls.output.report_ierr {
+            println!(" unknown string for screening_mode: {name}");
+        }
+        return Err(StarError::MicrophysicsError(format!(
+            "do_burn: unknown string for screening_mode: {name} \
+             (star/private/struct_burn_mix.f90:848-853)"
+        )));
+    }
     let net_info = resolve_model_net(model)?;
     // The split burn's rate evaluations write the high-T rates warning when
     // it is on (`rates/private/rates_support.f90:90-93`).

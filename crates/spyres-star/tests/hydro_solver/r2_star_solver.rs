@@ -60,8 +60,8 @@ use spyres_star::hydro::momentum::{
 use spyres_star::hydro::riemann_eqns::do1_riemann_momentum_eqn;
 use spyres_star::hydro::rotation::do1_w_div_wc_eqn;
 use spyres_star::hydro::solver_support_unwired::{
-    do1_dj_rot_dt_eqn, get_atm_pt_legacy_grey_and_kap, save_rates,
-    set_ionization_potentials, DjRotDtContext, SavedZoneRates,
+    do1_dj_rot_dt_eqn, get_atm_pt_legacy_grey_and_kap,
+    set_ionization_potentials, DjRotDtContext,
 };
 use spyres_star::hydro::tdc_hydro::{
     compute_chi_cell, compute_chi_div_w_face, compute_d_v_div_r,
@@ -149,6 +149,9 @@ use spyres_star::state::star_ad::{
     I_LND_P1, I_LNR_00, I_LNR_M1, I_LNR_P1, I_LNT_00, I_LNT_M1, I_LNT_P1,
     I_L_00, I_L_M1, I_L_P1, I_V_00, I_V_M1, I_V_P1, I_W_00, I_W_DIV_WC_00,
     I_W_DIV_WC_M1, I_W_DIV_WC_P1, I_W_M1, I_W_P1,
+};
+use spyres_star::state::zone_rates::{
+    save_rates_into, ZoneRateKind, ZoneRates,
 };
 use spyres_star::{StarModel, VarLayout};
 use spyres_turb::mlt::{set_mlt, MltInputs, MltParams};
@@ -1710,21 +1713,30 @@ fn r2_micro_kap_net() {
                 true,
             )
             .expect("eval_net_with_work");
-            let mut saved_rates =
-                SavedZoneRates::new(nz, net_info.num_reactions);
-            save_rates(&net_info, &net_work, 3, &mut saved_rates)
-                .expect("save_rates");
+            let mut saved_rates = ZoneRates::default();
+            saved_rates.ensure(nz, net_info.num_reactions);
+            let stride = saved_rates.stride();
+            save_rates_into(
+                &mut saved_rates.data[3 * stride..4 * stride],
+                net_info.num_reactions,
+                &net_work.raw_rate,
+                &net_work.screened_rate,
+                &net_work.eps_nuc_rate,
+                &net_work.eps_neu_rate,
+            );
             check_out_f64(
                 case,
                 "save_rates_raw0",
                 "val",
-                saved_rates.raw_rate[3 * net_info.num_reactions],
+                saved_rates.get(ZoneRateKind::Raw, 0, 3).expect("raw_rate"),
             );
             check_out_f64(
                 case,
                 "save_rates_scr0",
                 "val",
-                saved_rates.screened_rate[3 * net_info.num_reactions],
+                saved_rates
+                    .get(ZoneRateKind::Screened, 0, 3)
+                    .expect("screened_rate"),
             );
 
             // do_net + do_net_inner + save_rates + change_model_network
