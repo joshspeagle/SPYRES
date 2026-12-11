@@ -526,6 +526,9 @@ pub fn rsp_one_step_with_extras(
 
     model.aux.rsp.just_set_velocities = false;
     if !model.aux.rsp.have_set_velocities {
+        // `s% need_to_save_profiles_now = .true.` with no priority change
+        // (`star/private/rsp.f90:432-433`).
+        model.aux.step_hist.need_to_save_profiles_now = true;
         model.aux.rsp.just_set_velocities = true;
         if model.controls.rsp.use_other_rsp_linear_analysis {
             // Populate homogeneous `RSP` composition, microphysics, `gradT`,
@@ -586,6 +589,8 @@ pub fn rsp_one_step_with_extras(
         model.aux.step_hist.cumulative_energy_error_old = 0.0;
         model.aux.rsp.time_sec = 0.0;
         model.aux.rsp.time_old_sec = 0.0;
+        // Requested again after the age reset (`star/private/rsp.f90:477`).
+        model.aux.step_hist.need_to_save_profiles_now = true;
         set_random_velocities(model);
     }
 

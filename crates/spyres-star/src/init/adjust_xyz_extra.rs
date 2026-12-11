@@ -31,13 +31,20 @@ fn resolve_chem_slot(model: &StarModel, chem_id: usize) -> Option<usize> {
     model.chem_id.iter().position(|&cid| cid == chem_id)
 }
 
+/// Checks a 1-based inclusive cell range before an upstream `do k=nzlo,nzhi`
+/// loop. An empty range (`nzlo > nzhi`) is upstream's zero-trip loop and
+/// returns `Ok(false)`; a non-empty range outside `1..=nz` would read past the
+/// arrays upstream and is an explicit error (`#169`).
 fn validate_range_1based(
     model: &StarModel,
     nzlo_1based: usize,
     nzhi_1based: usize,
     caller: &str,
-) -> Result<(), StarError> {
-    if nzlo_1based == 0 || nzhi_1based > model.nz || nzlo_1based > nzhi_1based {
+) -> Result<bool, StarError> {
+    if nzlo_1based > nzhi_1based {
+        return Ok(false);
+    }
+    if nzlo_1based == 0 || nzhi_1based > model.nz {
         return Err(StarError::InvalidInput(format!(
             "{caller}: invalid 1-based cell range [{nzlo_1based}, {nzhi_1based}] \
              for nz={} (#169)",
@@ -53,7 +60,7 @@ fn validate_range_1based(
             model.xa.len()
         )));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Computes the Anders & Grevesse (1989) solar composition for `model.chem_id`,
@@ -328,9 +335,13 @@ pub fn set_uniform_xa_from_file(
 /// `nzlo_1based..=nzhi_1based` (`do_replace`,
 /// `star/private/adjust_xyz.f90:1356-1378`).
 ///
+/// An empty range only sets `need_to_setvars`, as upstream's zero-trip loop
+/// does.
+///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if either isotope is missing from the
-/// net or `[nzlo_1based, nzhi_1based]` is out of bounds (`#169`).
+/// Returns [`StarError::InvalidInput`] for a non-empty range if either isotope
+/// is missing from the net (upstream would index `xa(0, k)`) or
+/// `[nzlo_1based, nzhi_1based]` is out of bounds (`#169`).
 pub fn do_replace(
     model: &mut StarModel,
     id1: usize,
@@ -338,7 +349,10 @@ pub fn do_replace(
     nzlo_1based: usize,
     nzhi_1based: usize,
 ) -> Result<(), StarError> {
-    validate_range_1based(model, nzlo_1based, nzhi_1based, "do_replace")?;
+    if !validate_range_1based(model, nzlo_1based, nzhi_1based, "do_replace")? {
+        model.aux.need_to_setvars = true;
+        return Ok(());
+    }
     let species1 = resolve_chem_slot(model, id1).ok_or_else(|| {
         StarError::InvalidInput(format!(
             "do_replace: chem_id {id1} absent from net (#169)"
@@ -363,26 +377,22 @@ pub fn do_replace(
 /// by `dq` and renormalizes (`do_uniform_mix_section`,
 /// `star/private/adjust_xyz.f90:1381-1405`).
 ///
+/// An empty clamped range writes nothing and only sets `need_to_setvars`, as
+/// upstream's zero-trip loops do.
+///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if clamped zone slice is empty or
-/// `dq`/`xa` arrays are shorter than `nz * species`.
+/// Returns [`StarError::InvalidInput`] if `dq`/`xa` arrays are shorter than
+/// `nz * species`.
 pub fn do_uniform_mix_section(
     model: &mut StarModel,
     nzlo_in_1based: usize,
     nzhi_in_1based: usize,
 ) -> Result<(), StarError> {
-    if model.nz == 0 || model.species == 0 {
-        return Err(StarError::InvalidInput(String::from(
-            "do_uniform_mix_section: empty nz or species",
-        )));
-    }
     let nzlo = nzlo_in_1based.max(1);
     let nzhi = nzhi_in_1based.min(model.nz);
     if nzlo > nzhi {
-        return Err(StarError::InvalidInput(format!(
-            "do_uniform_mix_section: clamped range [{nzlo}, {nzhi}] is empty \
-             (#169)"
-        )));
+        model.aux.need_to_setvars = true;
+        return Ok(());
     }
     if model.dq.len() < model.nz {
         return Err(StarError::InvalidInput(String::from(
@@ -456,13 +466,21 @@ pub fn do_set_abundance(
     nzlo_1based: usize,
     nzhi_1based: usize,
 ) -> Result<(), StarError> {
-    validate_range_1based(model, nzlo_1based, nzhi_1based, "do_set_abundance")?;
     let Some(j) = resolve_chem_slot(model, chem_id) else {
         return Err(StarError::InvalidInput(String::from(
             "do_set_abundance: failed to find requested iso in current net \
              (star/private/adjust_xyz.f90:1441-1445)",
         )));
     };
+    if !validate_range_1based(
+        model,
+        nzlo_1based,
+        nzhi_1based,
+        "do_set_abundance",
+    )? {
+        model.aux.need_to_setvars = true;
+        return Ok(());
+    }
     let species = model.species;
     for k in (nzlo_1based - 1)..nzhi_1based {
         let row = k * species;
