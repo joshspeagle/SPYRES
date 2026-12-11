@@ -101,9 +101,41 @@ function do_one {
                 cp -p "$p" "$part_dir/"
             fi
         done
+        printf '%s\t%s\n' "$part_dir" "$src_logs" \\
+            >> stage_logs/.stage_logs_dirs.tsv
     fi
 }
 """
+
+# Written by the helper above: one "<part_dir>\t<LOGS dir>" line per stage.
+_STAGE_LOGS_DIRS_RECORD = "stage_logs/.stage_logs_dirs.tsv"
+
+
+def stage_logs_needed(work_case: pathlib.Path) -> bool:
+    """Return whether the captured ``stage_logs/`` snapshots are artifacts.
+
+    The harness snapshots each stage only when at least two stages share a
+    LOGS directory, since a stage that writes its own directory leaves its
+    outputs in place (``_stage_logs_runner.run_star_case_with_stage_logs``).
+    The capture follows the same rule, judged from the LOGS directory the
+    helper recorded for each executed stage.
+
+    Args:
+        work_case: The case directory the capture ran in.
+
+    Returns:
+        True when more than one stage ran and two of them wrote the same
+        LOGS directory.
+    """
+    record = work_case / _STAGE_LOGS_DIRS_RECORD
+    if not record.is_file():
+        return False
+    dirs = [
+        line.split("\t", 1)[1].strip().strip("/").removeprefix("./")
+        for line in record.read_text(encoding="utf-8").splitlines()
+        if "\t" in line
+    ]
+    return len(dirs) > 1 and len(set(dirs)) < len(dirs)
 
 
 def _load_bmh(repo_root: pathlib.Path) -> Any:
@@ -449,12 +481,7 @@ def capture_one_case(
         if meta_p.is_file():
             shutil.copy2(meta_p, case_out / meta_name)
 
-    stage_logs_dir = work_case / "stage_logs"
-    executed_stages = (
-        sum(1 for p in stage_logs_dir.iterdir() if p.is_dir())
-        if stage_logs_dir.is_dir()
-        else 0
-    )
+    keep_stage_logs = stage_logs_needed(work_case)
 
     collected: dict[str, dict[str, Any]] = {}
     kind_counts: collections.Counter[str] = collections.Counter()
@@ -469,7 +496,7 @@ def capture_one_case(
             continue
         if rel in (".rn_stage_capture", ".stage_artifacts_helper.sh"):
             continue
-        if executed_stages <= 1 and rel_p.parts[0] == "stage_logs":
+        if rel_p.parts[0] == "stage_logs" and not keep_stage_logs:
             continue
         kind = declared_artifacts.classify_artifact_kind(rel)
         if kind is None:

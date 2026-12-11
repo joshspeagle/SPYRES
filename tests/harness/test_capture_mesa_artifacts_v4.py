@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import pathlib
+import subprocess
 import sys
 import types
 
@@ -145,3 +146,72 @@ def test_astero_search_tracks_from_the_tap_are_not_compared(
     _write(v4, "tracks/track_0001.data", _HISTORY_REF)
     _write(v4, "tracks/tracks.tsv", "track\n")
     assert cma.check_against_v4(run, v4, _identity) == (2, [])
+
+
+def _run_helper_stages(
+    tmp_path: pathlib.Path, stages: list[tuple[str, str, str]]
+) -> pathlib.Path:
+    """Run fake ``do_one`` stages through the capture's stage helper."""
+    work = tmp_path / "case"
+    work.mkdir()
+    (work / "test_suite_helpers").write_text(
+        "function do_one {\n"
+        '  local logs="${3:-LOGS}"\n'
+        '  mkdir -p "$logs"\n'
+        '  echo "$1" > "$logs/history.data"\n'
+        '  echo "$1" > "$logs/profile1.data"\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    (work / ".stage_artifacts_helper.sh").write_text(
+        cma._STAGE_ARTIFACT_HELPER, encoding="utf-8"
+    )
+    calls = "".join(f"do_one {a} {b} {c}\n" for a, b, c in stages)
+    (work / "rn").write_text(
+        "source ./test_suite_helpers\n"
+        "source ./.stage_artifacts_helper.sh\n" + calls,
+        encoding="utf-8",
+    )
+    subprocess.run(["bash", "rn"], cwd=work, check=True)
+    return work
+
+
+def test_capture_skips_stage_logs_when_every_stage_has_its_own_logs_dir(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Distinct per-stage LOGS dirs need no snapshot, as in the harness."""
+    work = _run_helper_stages(
+        tmp_path,
+        [("inlist_a", "a.mod", "LOGS_a"), ("inlist_b", "b.mod", "LOGS_b/")],
+    )
+    record = (work / "stage_logs" / ".stage_logs_dirs.tsv").read_text(
+        encoding="utf-8"
+    )
+    assert record.splitlines() == [
+        "stage_logs/part_01_inlist_a\tLOGS_a",
+        "stage_logs/part_02_inlist_b\tLOGS_b/",
+    ]
+    assert not cma.stage_logs_needed(work)
+
+
+def test_capture_keeps_stage_logs_when_stages_share_a_logs_dir(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Stages writing the same LOGS dir keep their per-stage snapshots."""
+    work = _run_helper_stages(
+        tmp_path,
+        [("inlist_a", "a.mod", ""), ("inlist_b", "b.mod", "")],
+    )
+    part_2 = work / "stage_logs" / "part_02_inlist_b"
+    assert (part_2 / "profile1.data").read_text(encoding="utf-8") == (
+        "inlist_b\n"
+    )
+    assert cma.stage_logs_needed(work)
+
+
+def test_capture_skips_stage_logs_for_a_single_stage(
+    tmp_path: pathlib.Path,
+) -> None:
+    """One executed stage leaves nothing to snapshot."""
+    work = _run_helper_stages(tmp_path, [("inlist_a", "a.mod", "")])
+    assert not cma.stage_logs_needed(work)
