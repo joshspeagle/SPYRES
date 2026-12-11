@@ -351,6 +351,72 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional `other_mlt_results` hook installed onto
+    /// `model.aux.other_mlt_results` (`star/private/turb_support.f90:176-181`).
+    fn other_mlt_results_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherMltResultsHandle> {
+        None
+    }
+
+    /// Optional `other_accreting_state` hook installed onto
+    /// `model.aux.other_accreting_state` (`star/private/eps_mdot.f90:571-574`).
+    fn other_accreting_state_handle(
+        &self,
+    ) -> Option<crate::mesh::eps_mdot::OtherAccretingStateHandle> {
+        None
+    }
+
+    /// Optional `other_close_gaps` hook installed onto
+    /// `model.aux.other_close_gaps` (`star/private/mix_info.f90:1082-1105`).
+    fn other_close_gaps_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherCloseGapsHandle> {
+        None
+    }
+
+    /// Optional `other_D_mix` hook installed onto `model.aux.other_d_mix`
+    /// (`star/private/mix_info.f90:276-279`).
+    fn other_d_mix_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional `other_after_set_mixing_info` hook installed onto
+    /// `model.aux.other_after_set_mixing_info`
+    /// (`star/private/mix_info.f90:233-234`).
+    fn other_after_set_mixing_info_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional `other_brunt` hook installed onto `model.aux.other_brunt`
+    /// (`star/private/brunt.f90:59-60`).
+    fn other_brunt_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional `other_brunt_smoothing` hook installed onto
+    /// `model.aux.other_brunt_smoothing` (`star/private/brunt.f90:85-86`).
+    fn other_brunt_smoothing_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        None
+    }
+
+    /// Optional custom neutrino-loss handle installed onto `model.aux.other_neu`
+    /// (`other_neu`, used when `use_other_neu` is set,
+    /// `star/private/neu.f90:78-83`).
+    fn other_neu_handle(
+        &self,
+    ) -> Option<crate::micro::other_hooks::OtherNeuHandle> {
+        None
+    }
+
     /// Optional `set_op_mono_factors` routine installed onto
     /// `model.aux.set_op_mono_factors` (`s% set_op_mono_factors`, called from
     /// `set_net`, `star/private/net.f90:676-683`).
@@ -452,6 +518,30 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     }
     if let Some(handle) = extras.other_kap_get_handle() {
         model.aux.other_kap_get = Some(handle);
+    }
+    if let Some(handle) = extras.other_mlt_results_handle() {
+        model.aux.other_mlt_results = Some(handle);
+    }
+    if let Some(handle) = extras.other_accreting_state_handle() {
+        model.aux.other_accreting_state = Some(handle);
+    }
+    if let Some(handle) = extras.other_close_gaps_handle() {
+        model.aux.other_close_gaps = Some(handle);
+    }
+    if let Some(handle) = extras.other_d_mix_handle() {
+        model.aux.other_d_mix = Some(handle);
+    }
+    if let Some(handle) = extras.other_after_set_mixing_info_handle() {
+        model.aux.other_after_set_mixing_info = Some(handle);
+    }
+    if let Some(handle) = extras.other_brunt_handle() {
+        model.aux.other_brunt = Some(handle);
+    }
+    if let Some(handle) = extras.other_brunt_smoothing_handle() {
+        model.aux.other_brunt_smoothing = Some(handle);
+    }
+    if let Some(handle) = extras.other_neu_handle() {
+        model.aux.other_neu = Some(handle);
     }
     if let Some(handle) = extras.set_op_mono_factors_handle() {
         model.aux.set_op_mono_factors = Some(handle);

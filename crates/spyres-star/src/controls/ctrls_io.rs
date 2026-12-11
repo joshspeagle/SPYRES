@@ -43,12 +43,13 @@ fn mlt_option_to_str(opt: MltOption) -> &'static str {
         MltOption::Ml1 => "ML1",
         MltOption::Ml2 => "ML2",
         MltOption::Mihalas => "Mihalas",
+        MltOption::None => "none",
     }
 }
 
 fn parse_mlt_option(
     s: &str,
-    c: &mut StarControls,
+    _c: &mut StarControls,
 ) -> Result<MltOption, StarError> {
     match s.trim().to_ascii_lowercase().as_str() {
         "cox" => Ok(MltOption::Cox),
@@ -57,10 +58,7 @@ fn parse_mlt_option(
         "ml2" => Ok(MltOption::Ml2),
         "mihalas" => Ok(MltOption::Mihalas),
         "tdc" => Ok(MltOption::Tdc),
-        "none" => {
-            c.mixing_length_alpha = 0.0;
-            Ok(MltOption::Cox)
-        }
+        "none" => Ok(MltOption::None),
         other => Err(StarError::InvalidInput(format!(
             "unrecognized '&controls::mlt_option' option '{other}'"
         ))),

@@ -61,8 +61,9 @@ pub fn set_dpdr_drhodr_info(model: &mut StarModel) -> Result<(), StarError> {
     if let Some(&info1) = model.aux.dpdr_drhodr_info.first() {
         if info1 >= 0.0 {
             if is_bad(info1) {
-                return Err(StarError::MicrophysicsError(format!(
-                    "set_dpdr_drhodr_info: bad dPdr_dRhodr_info(1) = {info1}"
+                return Err(StarError::InvalidInput(format!(
+                    "mesa_error in set_dPdr_dRhodr_info: bad \
+                     dPdr_dRhodr_info(1) = {info1} (star/private/mix_info.f90:2141)"
                 )));
             }
             return Ok(());
@@ -74,9 +75,11 @@ pub fn set_dpdr_drhodr_info(model: &mut StarModel) -> Result<(), StarError> {
             .dpdr_drhodr_info
             .resize(nz, DPDR_DRHODR_INFO_UNSET);
     }
-    if nz < 3 {
-        model.aux.dpdr_drhodr_info.fill(0.0);
-        return Ok(());
+    if nz < 2 {
+        return Err(StarError::InvalidInput(format!(
+            "set_dpdr_drhodr_info reads dPdr(2) with nz = {nz} \
+             (star/private/mix_info.f90:2200-2213; undefined upstream, #169)"
+        )));
     }
 
     let p_face: Vec<f64> = (0..nz)
@@ -217,10 +220,11 @@ fn get_rti_sigmas(
     mix_factor: f64,
     sig_term_limit: f64,
     dt: f64,
-) {
+    stop_for_bad_nums: bool,
+) -> Result<(), StarError> {
     let nz = sig.len();
     if nz == 0 {
-        return;
+        return Ok(());
     }
     sig[0] = 0.0;
     let mut max_sig = 0.0_f64;
@@ -234,7 +238,14 @@ fn get_rti_sigmas(
         let f = f1 * f1;
         let cdcterm = mix_factor * d * f;
         let mut sig_k = cdcterm / dm_bar[k];
-        if !sig_k.is_finite() {
+        // `star/private/mix_info.f90:2107-2113`.
+        if is_bad(sig_k) {
+            if stop_for_bad_nums {
+                return Err(crate::solver::support::fatal_bad_num_error(
+                    "get_RTI_sigmas",
+                    format_args!("sig(k) {} {sig_k}", k + 1),
+                ));
+            }
             sig_k = 1.0e99;
         }
         sig[k] = sig_k;
@@ -244,7 +255,7 @@ fn get_rti_sigmas(
     }
 
     if max_sig < 1.0 {
-        return;
+        return Ok(());
     }
     for k in 0..nz {
         if sig[k] == 0.0 {
@@ -255,6 +266,7 @@ fn get_rti_sigmas(
             sig[k] = siglim;
         }
     }
+    Ok(())
 }
 
 /// Evaluates start-of-step Duffell (2016) RTI kinematic diffusivity
@@ -287,14 +299,21 @@ pub fn set_rti_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
         return Ok(());
     }
 
-    let c_base = model.controls.rti_c;
-    if model.controls.rti_c_x_factor != 0.0 {
-        // [Parity] #742: `surface_h1` is report-time state.
-        return Err(StarError::InvalidInput(String::from(
-            "set_rti_mixing_info: RTI_C_X_factor != 0 needs s% surface_h1 from \
-             the previous report step, which is not ported (#742)",
-        )));
-    }
+    // `s% surface_h1` from the last `do_report` (`star/private/report.f90:260`).
+    // Before the first report upstream reads an unset derived-type component
+    // (undefined, #169); with `RTI_C_X_factor = 0` any finite value gives
+    // `C = RTI_C` exactly, so only a nonzero factor needs the value.
+    let surface_h1 = match model.aux.report_surface_h1 {
+        Some(v) => Some(v),
+        None if model.controls.rti_c_x_factor == 0.0 => None,
+        None => {
+            return Err(StarError::InvalidInput(String::from(
+                "set_rti_mixing_info: RTI_C_X_factor /= 0 before the first \
+                 do_report reads an unset s% surface_h1 \
+                 (star/private/mix_info.f90:2010; undefined upstream, #169)",
+            )));
+        }
+    };
 
     if !model.controls.u_flag && model.v.len() < nz {
         return Err(StarError::InvalidInput(format!(
@@ -332,10 +351,20 @@ pub fn set_rti_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
     // Outside-in pass sets `eta_rti` and `etamid_rti` using current `alpha_rti`
     // and `csound_face_at` (`mix_info.f90:2008-2060`, `micro.f90:96-100`).
     for k in 0..nz {
-        // `f` and `C` (`mix_info.f90:2010-2011`): `f` uses `s% surface_h1`,
-        // the previous report's value (`report.f90:260`), which SPYRES does
-        // not carry; with `RTI_C_X_factor = 0` the term is exactly `RTI_C`.
-        let mut c = c_base;
+        // `f = max(0d0, s% X(k) - s% RTI_C_X0_frac*s% surface_h1)` and
+        // `C = s% RTI_C*(1d0 + f*f*s% RTI_C_X_factor)` (`mix_info.f90:2010-2011`;
+        // `maxsd` with the difference as destination, `mix_info.o:0x5ae4`).
+        let mut c = match surface_h1 {
+            Some(h1) => {
+                let f = spyres_autodiff::f_max_mesa(
+                    model.xh_mass[k] - model.controls.rti_c_x0_frac * h1,
+                    0.0,
+                );
+                model.controls.rti_c
+                    * (1.0 + f * f * model.controls.rti_c_x_factor)
+            }
+            None => model.controls.rti_c,
+        };
         let m_k = model.m[k];
         // Mass boost (`mix_info.f90:2013-2020`).
         if m_k < m_no_boost {
@@ -407,7 +436,8 @@ pub fn set_rti_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
         model.controls.mix_factor,
         model.controls.sig_term_limit,
         model.dt,
-    );
+        model.controls.stop_for_bad_nums,
+    )?;
 
     if model.controls.v_flag {
         get_rti_sigmas(
@@ -421,7 +451,8 @@ pub fn set_rti_mixing_info(model: &mut StarModel) -> Result<(), StarError> {
             model.controls.mix_factor,
             model.controls.sig_term_limit,
             model.dt,
-        );
+            model.controls.stop_for_bad_nums,
+        )?;
     }
     Ok(())
 }

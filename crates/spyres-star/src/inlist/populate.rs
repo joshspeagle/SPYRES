@@ -948,6 +948,9 @@ impl InlistBundle {
                 rti_log_max_boost,
                 rti_dm_for_center_eta_nondecreasing,
                 rti_d_mix_floor,
+                rti_min_m_for_d_mix_floor,
+                min_m_rti_factors_full_off,
+                max_m_rti_factors_full_on,
                 rti_c_x_factor,
                 rti_c_x0_frac,
                 drag_coefficient,
@@ -1056,6 +1059,21 @@ impl InlistBundle {
                 use_other_eps_grav,
                 use_other_neu,
                 use_other_kap,
+                use_other_am_mixing,
+                use_other_eval_fp_ft,
+                use_other_eval_i_rot,
+                tdc_hydro_use_mass_interp_face_values,
+                tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation,
+                tdc_use_density_form_for_eddy_viscosity,
+                use_other_mlt_results,
+                include_mlt_in_velocity_time_centering,
+                use_rsp_form_of_scale_height,
+                include_mlt_pturb_in_thermodynamic_gradients,
+                use_other_accreting_state,
+                use_other_close_gaps,
+                use_other_d_mix,
+                use_other_brunt_smoothing,
+                use_other_brunt,
                 use_other_screening,
                 use_other_surface_pt,
                 use_other_pressure,
@@ -1151,10 +1169,7 @@ impl InlistBundle {
                 "ML2" => MltOption::Ml2,
                 "Mihalas" => MltOption::Mihalas,
                 "TDC" => MltOption::Tdc,
-                "none" => {
-                    c.mixing_length_alpha = 0.0;
-                    MltOption::Cox
-                }
+                "none" => MltOption::None,
                 other => {
                     return Err(StarError::InvalidInput(format!(
                         "unrecognized '&controls::mlt_option' option '{other}'"

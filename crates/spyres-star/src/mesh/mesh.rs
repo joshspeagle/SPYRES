@@ -705,6 +705,13 @@ impl StarModel {
         // step on the new mesh, before phase separation and element diffusion
         // change the energies (`evolve.f90:420-431, 622-639`).
         self.peos_start.clone_from(&self.peos);
+        // `s% Peos_face_start(k) = get_Peos_face_val(s,k)`
+        // (`star/private/struct_burn_mix.f90:300`; `star/private/star_utils.f90`
+        // `get_Peos_face_val`: `alfa*Peos(k) + beta*Peos(k-1)`, `Peos(1)` at k = 1).
+        let peos_face_start: Vec<f64> = (0..self.nz)
+            .map(|k| self.face_value_alfa_beta(&self.peos, k))
+            .collect();
+        self.aux.peos_face_start = peos_face_start;
         self.non_nuc_neu_start.clone_from(&self.non_nuc_neu);
         self.xa_start.clone_from(&self.xa);
         self.xa_sub_xa_start.clear();

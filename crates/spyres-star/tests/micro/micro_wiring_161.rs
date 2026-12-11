@@ -101,9 +101,54 @@ fn test_do_neu_includes_reco_channel_stores_unscaled_sources_and_rejects_hook()
     model.controls.use_other_neu = true;
     do_neu(&mut model).expect("factor=0 clears even when use_other_neu=true");
 
+    // With no hook installed, `use_other_neu` runs the default
+    // `null_other_neu`, which calls `neu_get` with the same arguments
+    // (`star/other/other_neu.f90:30-52`, `star/private/init.f90:627`).
     model.controls.non_nuc_neu_factor = 1.0;
-    let err = do_neu(&mut model).expect_err("use_other_neu must fail loudly");
-    assert!(matches!(err, StarError::InvalidInput(_)));
+    model.controls.use_other_neu = false;
+    do_neu(&mut model).expect("do_neu plain");
+    let plain: Vec<u64> =
+        model.non_nuc_neu.iter().map(|v| v.to_bits()).collect();
+    model.controls.use_other_neu = true;
+    do_neu(&mut model).expect("use_other_neu with null_other_neu");
+    let null_hook: Vec<u64> =
+        model.non_nuc_neu.iter().map(|v| v.to_bits()).collect();
+    assert_eq!(plain, null_hook);
+
+    // An installed hook replaces `neu_get` (`star/private/neu.f90:78-83`);
+    // its `loss` is then scaled and stored as for `neu_get` (`:106-109`).
+    model.aux.other_neu = Some(
+        spyres_star::micro::other_hooks::OtherNeuHandle::new(ConstNeu),
+    );
+    model.controls.non_nuc_neu_factor = 2.0;
+    do_neu(&mut model).expect("custom other_neu");
+    assert_eq!(model.non_nuc_neu[k].to_bits(), 6.0f64.to_bits());
+    assert_eq!(
+        model.d_non_nuc_neu_dlnd[k].to_bits(),
+        (10.0 * model.rho[k]).to_bits()
+    );
+    assert_eq!(
+        model.d_non_nuc_neu_dlnt[k].to_bits(),
+        (14.0 * model.t[k]).to_bits()
+    );
+    model.aux.other_neu = None;
+    model.controls.use_other_neu = false;
+}
+
+/// Constant `other_neu` hook (`star/private/neu.f90:78-83`).
+struct ConstNeu;
+impl spyres_star::micro::other_hooks::OtherNeuHook for ConstNeu {
+    fn other_neu(
+        &self,
+        args: &spyres_star::micro::other_hooks::OtherNeuArgs,
+    ) -> Result<spyres_neu::NeuResult, StarError> {
+        assert_eq!(args.log10_tlim.to_bits(), 7.5f64.to_bits());
+        let mut r = spyres_neu::NeuResult::default();
+        r.total.val = 3.0;
+        r.total.d_rho = 5.0;
+        r.total.d_t = 7.0;
+        Ok(r)
+    }
 }
 
 #[test]

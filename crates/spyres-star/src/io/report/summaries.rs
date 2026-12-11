@@ -11,14 +11,12 @@ use spyres_const::{
 use spyres_turb::MixingType;
 
 use super::scalars::{
-    center_value, center_value_by, eval_photosphere_info,
-    eval_surf_avg_rotation_info, safe_log10, PhotosphereInfo,
-    SurfAvgRotationInfo,
+    center_value, center_value_by, eval_photosphere_info, safe_log10,
+    PhotosphereInfo, SurfAvgRotationInfo,
 };
 use crate::controls::StarError;
 use crate::evolve::support::eval_total_energy_integrals;
 use crate::mix::mixing_state::MAX_NUM_MIXING_REGIONS;
-use crate::rotation::mix::eval_d_mix_non_rotation_vec;
 use crate::state::core_boundaries::{
     compute_core_masses, compute_power_categories, CoreMasses, PowerCategories,
 };
@@ -708,18 +706,22 @@ pub(crate) fn prune_weak_mixing_regions(
 /// `mix_relr_offset` arms of `do_col_pass3` (`:1109-1147`). Upstream
 /// computes `mixing_type` and `mix_relr_type` separately, each with its own
 /// count, so callers evaluate each count separately.
-#[must_use]
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] if `D_mix_non_rotation` has not been
+/// stored for the current mesh (`set_mixing_info` stores it,
+/// `star/private/mix_info.f90:281-283`; undefined upstream otherwise, #169).
 pub fn eval_history_mixing_regions(
     model: &StarModel,
     cz_bdy_dq: &[f64],
     max_regions: usize,
-) -> Vec<(i64, f64, f64)> {
+) -> Result<Vec<(i64, f64, f64)>, StarError> {
     let nz = model.nz;
     if max_regions == 0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mut mx_type = set_mix_types(model, max_regions);
-    let d_non_rot = eval_d_mix_non_rotation_vec(model);
+    let d_non_rot = stored_d_mix_non_rotation(model)?;
     prune_weak_mixing_regions(
         &mut mx_type,
         &d_non_rot[..nz],
@@ -752,7 +754,33 @@ pub fn eval_history_mixing_regions(
         };
         out.push((mtype, qtop, relr));
     }
-    out
+    Ok(out)
+}
+
+/// `s% D_mix_non_rotation(1:nz)` as `set_mixing_info` stored it
+/// (`star/private/mix_info.f90:281-283`), read by the history mixing regions
+/// (`star/private/history.f90:707, 716`) and the report. Upstream reads the
+/// stored array; it is never rebuilt from `D_mix`.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when no array is stored for the
+/// current mesh: upstream would read storage `set_mixing_info` has not
+/// written (undefined, #169).
+pub(crate) fn stored_d_mix_non_rotation(
+    model: &StarModel,
+) -> Result<&[f64], StarError> {
+    let v = &model.aux.mixing.d_mix_non_rotation;
+    if v.len() == model.nz {
+        Ok(&v[..model.nz])
+    } else {
+        Err(StarError::InvalidInput(format!(
+            "D_mix_non_rotation has {} entries for nz = {}: read before \
+             set_mixing_info stored it (star/private/mix_info.f90:281-283; \
+             undefined upstream, #169)",
+            v.len(),
+            model.nz
+        )))
+    }
 }
 
 /// `do_history_info::set_burn_types` (`star/private/history.f90:614-639`):
@@ -1018,7 +1046,7 @@ impl StepReportContext {
         // `L_phot` / `Teff`, so `StepReportContext` evaluates live rather than
         // reading a cached prior-step snapshot.
         let phot = eval_photosphere_info(model);
-        let surf_rot = eval_surf_avg_rotation_info(model);
+        let surf_rot = model.aux.surf_avg_rot;
         let mix = eval_conv_and_mx_summary(model);
         let sh = &model.aux.step_hist;
         let energies_erg = if sh.total_energy_end != 0.0
@@ -1086,7 +1114,7 @@ impl StepReportContext {
                     .max(0.0)
                     .sqrt()
         };
-        let d_mix_non_rotation = eval_d_mix_non_rotation_vec(model);
+        let d_mix_non_rotation = stored_d_mix_non_rotation(model)?.to_vec();
 
         Ok(Self {
             cores,
@@ -1266,7 +1294,8 @@ pub fn eval_cell_entropy_kerg(model: &StarModel, k: usize) -> f64 {
 }
 
 /// Report-unit entropy update of `do_report` (`report.f90:278-284`:
-/// `s% entropy(k) = exp(s% lnS(k))/(avo*kerg)`).
+/// `s% entropy(k) = exp(s% lnS(k))/(avo*kerg)`), and the `surface_h1` store
+/// (`report.f90:260`) that `set_RTI_mixing_info` reads.
 ///
 /// Updates `model.entropy[..nz]` in place without modifying `need_to_setvars`,
 /// matching upstream `evolve.f90:1774` / `report.f90:278`. Subsequent pre-solve
@@ -1299,5 +1328,9 @@ pub fn do_report_entropy(model: &mut StarModel) -> Result<(), StarError> {
         }
         model.entropy[k] = s_kerg;
     }
+    // `s% surface_h1 = surface_avg_x(s,h1)` (`star/private/report.f90:260`),
+    // read by `set_RTI_mixing_info` (`star/private/mix_info.f90:2010`).
+    model.aux.report_surface_h1 =
+        Some(crate::io::report::surface_avg_x_by_name(model, "h1"));
     Ok(())
 }

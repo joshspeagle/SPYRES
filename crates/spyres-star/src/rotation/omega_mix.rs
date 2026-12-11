@@ -110,17 +110,30 @@ pub fn do_solve_omega_mix_with_extras(
     crate::hydro::rotation::set_i_rot(model, false);
     crate::hydro::rotation::set_omega(model);
 
-    if dt_total <= 0.0 || nz < 2 {
+    if dt_total <= 0.0 {
         return Ok(OmegaMixOutcome::KeepGoing);
     }
 
     prepare_torque_arrays(model, nz);
 
+    // `star/private/solve_omega_mix.f90:81-97`: a failing `other_torque` or
+    // `binary_other_torque` (`ierr /= 0`) returns with the function value
+    // still `keep_going` (set at `:55`), skipping the solve. A hook that breaks
+    // the SPYRES interface (`InvalidInput`, e.g. a wrong-length torque array)
+    // has no upstream counterpart and is propagated.
     if model.controls.use_other_torque {
-        extras.apply_other_torque(model)?;
+        match extras.apply_other_torque(model) {
+            Ok(()) => {}
+            Err(e @ StarError::InvalidInput(_)) => return Err(e),
+            Err(_) => return Ok(OmegaMixOutcome::KeepGoing),
+        }
     }
     if let Some(hook) = model.aux.binary_other_torque.clone() {
-        hook.apply(model)?;
+        match hook.apply(model) {
+            Ok(()) => {}
+            Err(e @ StarError::InvalidInput(_)) => return Err(e),
+            Err(_) => return Ok(OmegaMixOutcome::KeepGoing),
+        }
     }
 
     let recalc = model.controls.mix_wind.recalc_mixing_info_each_substep;
@@ -214,15 +227,20 @@ fn eval_j_tot(model: &StarModel, standalone_mode: bool) -> f64 {
     }
 }
 
+/// The `omega` checks before and after the solve
+/// (`star/private/solve_omega_mix.f90:110-123, 276-288`): a bad or
+/// `|omega| > 1d50` value ends in `mesa_error` either way.
 fn validate_omega_profile(
     model: &StarModel,
     stage: &str,
 ) -> Result<(), StarError> {
     for k in 0..model.nz {
         let w = model.omega[k];
-        if !w.is_finite() || w.abs() > MAX_ABS_OMEGA {
-            return Err(StarError::ConvergenceFailure(format!(
-                "{stage}: bad omega[{k}] = {w:.6e} at model {}",
+        if spyres_utils::is_bad(w) || w.abs() > MAX_ABS_OMEGA {
+            return Err(StarError::InvalidInput(format!(
+                "mesa_error in solve_omega_mix ({stage}): s% omega({}) = {w:.6e} \
+                 at model {}",
+                k + 1,
                 model.model_number
             )));
         }
@@ -286,17 +304,10 @@ fn run_solve_omega_mix_quad(
                     .copy_from_slice(&model.aux.am_sig_omega[..nz]);
                 am_sig_j_prev.copy_from_slice(&model.aux.am_sig_j[..nz]);
             }
+            // `get_rotation_sigmas` never sets `ierr` (`get1_am_sig`,
+            // `star/private/hydro_rotation.f90:437-490`), so the terminate
+            // branch at `solve_omega_mix.f90:148-154` is unreachable.
             crate::hydro::rotation::get_rotation_sigmas(model, 0, nz, dt_total);
-            if !model.aux.am_sig_omega[..nz]
-                .iter()
-                .chain(model.aux.am_sig_j[..nz].iter())
-                .all(|v| v.is_finite())
-            {
-                outcome = OmegaMixOutcome::Terminate(String::from(
-                    "get_rotation_sigmas produced non-finite sigma in do_solve_omega_mix",
-                ));
-                break 'step_loop;
-            }
             if steps_used > 0 {
                 for k in 0..nz {
                     model.aux.am_sig_omega[k] = 0.5
@@ -359,9 +370,10 @@ fn run_solve_omega_mix_quad(
                 }
             }
 
-            let use_implicit_derivs = !standalone_mode
-                && (model.controls.use_other_torque_implicit
-                    || model.aux.binary_other_torque_implicit.is_some());
+            // `if (s% use_other_torque_implicit)` only
+            // (`star/private/solve_omega_mix.f90:645`).
+            let use_implicit_derivs =
+                !standalone_mode && model.controls.use_other_torque_implicit;
 
             create_matrix_and_rhs(
                 model,
@@ -380,6 +392,14 @@ fn run_solve_omega_mix_quad(
                 &dl, &d, &du, &rhs, &mut del, &mut bp, &mut vp, &mut xp, nz,
             );
 
+            // `s% omega(1) = s% omega(2)` (`solve_omega_mix.f90:235`) reads
+            // past the array when `nz == 1` (undefined upstream, #169).
+            if nz < 2 {
+                return Err(StarError::InvalidInput(String::from(
+                    "do_solve_omega_mix reads omega(2) with nz = 1 \
+                     (star/private/solve_omega_mix.f90:235; #169)",
+                )));
+            }
             for k in 1..nz {
                 d_x[k] += del[k];
                 x_1[k] = x_0[k] + d_x[k];
@@ -429,11 +449,13 @@ fn run_solve_omega_mix_quad(
             model.j_rot[k] = model.aux.i_rot[k] * model.omega[k];
         }
 
+        // `star/private/solve_omega_mix.f90:294-295`: the conservation check
+        // is skipped for `other_torque`, `other_torque_implicit` and
+        // `binary_other_torque`, not for `binary_other_torque_implicit`.
         let has_external_torque = !standalone_mode
             && (model.controls.use_other_torque
                 || model.controls.use_other_torque_implicit
-                || model.aux.binary_other_torque.is_some()
-                || model.aux.binary_other_torque_implicit.is_some());
+                || model.aux.binary_other_torque.is_some());
         if !has_external_torque {
             let j_tot1 = Quad::from_f64(eval_j_tot(model, standalone_mode));
             let err_j = (j_tot0 - j_tot1).abs();

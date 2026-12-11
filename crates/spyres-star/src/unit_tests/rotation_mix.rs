@@ -3,9 +3,7 @@
 
 use crate::controls::{StarControls, StarJobControls};
 use crate::init::zams::load_zams_model;
-use crate::rotation::mix::{
-    eval_d_mix_non_rotation_vec, update_rotation_mixing_info,
-};
+use crate::rotation::mix::update_rotation_mixing_info;
 use spyres_const::MixingType;
 
 fn rotating_zams_1m() -> crate::state::model::StarModel {
@@ -33,27 +31,15 @@ fn rotating_zams_1m() -> crate::state::model::StarModel {
 }
 
 #[test]
-fn test_eval_d_mix_non_rotation_vec_reconstructs_when_cache_missing() {
+fn test_update_rotation_mixing_info_unset_d_mix_non_rotation_is_an_error() {
+    // Upstream reads the stored `D_mix_non_rotation`
+    // (`star/private/mix_info.f90:281-283`); SPYRES no longer rebuilds it
+    // from `D_mix` when it is missing (#169).
     let mut m = rotating_zams_1m();
-    let nz = m.nz;
-    assert!(nz > 4);
-    m.aux.mixing.have_mixing_info = false;
     m.aux.mixing.d_mix_non_rotation.clear();
-    m.aux.rotmix.d_mix_rotation.resize(nz, 0.0);
-    m.aux.rotmix.d_mix_rotation[1] = 250.0;
-    m.aux.rotmix.d_mix_rotation[2] = 500.0;
-    m.mixing_type[1] = MixingType::RotationMixing;
-    m.d_mix[1] = 250.0;
-    m.mixing_type[2] = MixingType::ConvectiveMixing;
-    m.d_mix[2] = 1.5e12 + 500.0;
-    m.mixing_type[3] = MixingType::NoMixing;
-    m.d_mix[3] = 999.0;
-
-    let got = eval_d_mix_non_rotation_vec(&m);
-    assert_eq!(got.len(), nz);
-    assert_eq!(got[1], 0.0);
-    assert!((got[2] - 1.5e12).abs() <= 1.0e-3);
-    assert_eq!(got[3], 0.0);
+    let err = update_rotation_mixing_info(&mut m)
+        .expect_err("unset D_mix_non_rotation");
+    assert!(err.to_string().contains("D_mix_non_rotation"), "{err}");
 }
 
 #[test]
@@ -66,6 +52,7 @@ fn test_update_rotation_mixing_info_clears_face0_and_handles_flags() {
     m.controls.mix_wind.smooth_am_nu_rot = 2;
     m.controls.mix_wind.nu_omega_mixing_rate = 1.0;
     m.dt = 1.0e10;
+    m.aux.mixing.d_mix_non_rotation = m.d_mix[..nz].to_vec();
 
     let d_rot =
         update_rotation_mixing_info(&mut m).expect("am_nu_rot_flag update");
@@ -239,14 +226,54 @@ fn test_mix_rotational_coefficient_and_min_am_nu_non_rot_nan_order() {
 
     m.aux.mixing.d_mix_non_rotation = vec![f64::NAN; nz];
     m.controls.mix_wind.min_am_nu_non_rot = 42.0;
-    update_rotation_mixing_info(&mut m).expect("src floor overwrites NaN dst");
+    // The NaN `D_mix` also makes `check` set `ierr = -1`
+    // (`star/private/mix_info.f90:1638, 1747-1749`), returned after the
+    // `am_nu` loop.
+    update_rotation_mixing_info(&mut m).expect_err("bad D_mix sets ierr");
     assert_eq!(m.aux.am_nu_non_rot[1].to_bits(), 42.0_f64.to_bits());
 
     m.aux.mixing.d_mix_non_rotation = vec![10.0; nz];
     m.controls.mix_wind.min_am_nu_non_rot = f64::NAN;
-    update_rotation_mixing_info(&mut m).expect("src=NaN propagates at 0x6681");
+    // `am_nu_non_rot` is set before the `ierr` from the earlier `check`
+    // calls is returned (`star/private/mix_info.f90:1690-1704`).
+    let _ = update_rotation_mixing_info(&mut m);
     assert!(
         m.aux.am_nu_non_rot[1].is_nan(),
         "mix_info.o:0x6681 has min_am_nu_non_rot as src"
     );
+}
+
+/// A bad `D_mix_non_rotation` makes `D_mix` bad; `check` then sets
+/// `ierr = -1` and carries on without `stop_for_bad_nums`, and an
+/// `other_am_mixing` call overwrites `ierr` (`star/private/mix_info.f90:
+/// 1635-1638, 1736-1739, 1743-1767`).
+#[test]
+fn test_update_rotation_mixing_info_bad_d_mix_ierr_and_other_am_mixing() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    struct Count(Arc<AtomicUsize>);
+    impl crate::state::aux_hooks::StarModelHook for Count {
+        fn apply(
+            &self,
+            _model: &mut crate::state::model::StarModel,
+        ) -> Result<(), crate::controls::StarError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+    let mut m = rotating_zams_1m();
+    let nz = m.nz;
+    m.controls.stop_for_bad_nums = false;
+    m.aux.mixing.d_mix_non_rotation = m.d_mix[..nz].to_vec();
+    m.aux.mixing.d_mix_non_rotation[nz / 2] = f64::NAN;
+    let err = update_rotation_mixing_info(&mut m).expect_err("bad D_mix");
+    assert!(err.to_string().contains("bad D_mix"), "{err}");
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    m.controls.use_other_am_mixing = true;
+    m.aux.other_am_mixing = Some(
+        crate::state::aux_hooks::StarModelHookHandle::new(Count(calls.clone())),
+    );
+    update_rotation_mixing_info(&mut m).expect("ierr overwritten by hook");
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }

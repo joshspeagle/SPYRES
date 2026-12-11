@@ -10,7 +10,7 @@ use spyres_chem::{get_composition_info, NuclideCatalog, NUM_CATEGORIES};
 use spyres_const::{LN10, QCONV};
 use spyres_eos::{eos_dt_get_with_logs, EosConfig, HelmTable, I_CV, I_ETA};
 use spyres_math::exp10;
-use spyres_rates::ScreeningMode;
+use spyres_rates::{OtherScreening, Screening, ScreeningMode};
 use spyres_utils::is_bad;
 
 use crate::burn::{
@@ -111,6 +111,34 @@ pub fn burn_1_zone_const_density_with_qs(
     reaction_qs: &[f64],
     reaction_neu_qs: &[f64],
 ) -> Result<BurnConstDensityOutput, NetError> {
+    burn_1_zone_const_density_with_screening(
+        g,
+        ht,
+        eos_cfg,
+        input,
+        reaction_qs,
+        reaction_neu_qs,
+        None,
+    )
+}
+
+/// [`burn_1_zone_const_density_with_qs`] with the rates' `other_screening`
+/// routine: when `other_screening` is `Some`, every rate evaluation screens
+/// with it in place of `input.screening_mode`, as an associated
+/// `rates_other_screening` does (`rates/public/rates_lib.f90:632-633`,
+/// installed by `do_net` at `star/private/net.f90:79-82`).
+///
+/// # Errors
+/// As [`burn_1_zone_const_density_with_qs`], and any error the hook returns.
+pub fn burn_1_zone_const_density_with_screening(
+    g: &NetGeneralInfo,
+    ht: &HelmTable,
+    eos_cfg: &EosConfig,
+    input: &BurnConstDensityInput<'_>,
+    reaction_qs: &[f64],
+    reaction_neu_qs: &[f64],
+    other_screening: Option<&dyn OtherScreening>,
+) -> Result<BurnConstDensityOutput, NetError> {
     let species = g.num_isos;
     if input.starting_x.len() != species {
         return Err(NetError::IntegrationError(format!(
@@ -203,7 +231,7 @@ pub fn burn_1_zone_const_density_with_qs(
                     input.weak_rate_factor,
                     reaction_qs,
                     reaction_neu_qs,
-                    input.screening_mode,
+                    Screening::new(input.screening_mode, other_screening),
                     g.use_3a_fl87,
                     g.use_suzuki_weak_rates,
                 )?;

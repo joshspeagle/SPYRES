@@ -45,11 +45,10 @@ pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
 
 /// `&controls` keys in [`CONTROLS_SUPPORTED`] that are supported only at
 /// their upstream default `.false.`: the debugging fill of arrays with NaNs
-/// (`fill_arrays_with_NaNs`, `star/defaults/controls.defaults:11574`) and the
-/// `other_eval_fp_ft` hook (`use_other_eval_fp_ft`, `:11765`), neither of
-/// which is ported. Set to `.true.`, they are unsupported controls (`#147`).
+/// (`fill_arrays_with_NaNs`, `star/defaults/controls.defaults:11574`), which
+/// is not ported. Set to `.true.`, it is an unsupported control (`#147`).
 pub(crate) const CONTROLS_SUPPORTED_ONLY_FALSE: &[&str] =
-    &["fill_arrays_with_nans", "use_other_eval_fp_ft"];
+    &["fill_arrays_with_nans"];
 
 /// Supported `&controls` keys. The include keys `read_extra_controls_inlist` and
 /// `extra_controls_inlist_name` are consumed by the inlist reader
@@ -506,6 +505,8 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "include_l_in_correction_limits",
     "include_l_in_velocity_time_centering",
     "include_mlt_corr_to_tdc",
+    "include_mlt_in_velocity_time_centering",
+    "include_mlt_pturb_in_thermodynamic_gradients",
     "include_p_in_velocity_time_centering",
     "include_rotation_in_total_energy",
     "include_u_in_correction_limits",
@@ -613,6 +614,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "max_logt_for_net",
     "max_logt_for_opacity_factor_off",
     "max_logt_for_opacity_factor_on",
+    "max_m_rti_factors_full_on",
     "max_mdot_jump_for_rotation",
     "max_mdot_redo_cnt",
     "max_model_number",
@@ -738,6 +740,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "min_logt_for_max_timestep_factor_at_high_t",
     "min_logt_for_opacity_factor_off",
     "min_logt_for_opacity_factor_on",
+    "min_m_rti_factors_full_off",
     "min_magnitude_brunt_b",
     "min_overshoot_q",
     "min_q_for_adjust_j_lost",
@@ -1055,6 +1058,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "rti_m_no_boost",
     "rti_max_alpha",
     "rti_min_dm_behind_shock_for_full_on",
+    "rti_min_m_for_d_mix_floor",
     "rti_smooth_fraction",
     "rti_smooth_iterations",
     "rti_smooth_mass",
@@ -1173,12 +1177,15 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "tdc_alpha_c",
     "tdc_alpha_d",
     "tdc_alpha_m",
+    "tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation",
     "tdc_alpha_pt",
     "tdc_alpha_r",
     "tdc_alpha_s",
+    "tdc_hydro_use_mass_interp_face_values",
     "tdc_include_eturb_in_energy_equation",
     "tdc_num_innermost_cells_forced_nonturbulent",
     "tdc_num_outermost_cells_forced_nonturbulent",
+    "tdc_use_density_form_for_eddy_viscosity",
     "teff_lower_limit",
     "teff_upper_limit",
     "terminal_interval",
@@ -1233,17 +1240,26 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_mass_corrections",
     "use_momentum_outer_bc",
     "use_op_mono_alt_get_kap",
+    "use_other_accreting_state",
     "use_other_adjust_mdot",
     "use_other_alpha_mlt",
+    "use_other_am_mixing",
     "use_other_before_struct_burn_mix",
+    "use_other_brunt",
+    "use_other_brunt_smoothing",
     "use_other_build_initial_model",
     "use_other_cgrav",
+    "use_other_close_gaps",
+    "use_other_d_mix",
     "use_other_eval_fp_ft",
+    "use_other_eval_i_rot",
     "use_other_j_for_adjust_j_lost",
     "use_other_kap",
     "use_other_mesh_delta_coeff_factor",
     "use_other_mesh_functions",
+    "use_other_mlt_results",
     "use_other_momentum",
+    "use_other_neu",
     "use_other_pressure",
     "use_other_rsp_build_model",
     "use_other_rsp_linear_analysis",
@@ -1256,6 +1272,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_wind",
     "use_p_d_1_div_rho_form_of_work_when_time_centering_velocity",
     "use_pvsc_art_visc",
+    "use_rsp_form_of_scale_height",
     "use_rsp_l_eqn_outer_bc",
     "use_rsp_new_start_scheme",
     "use_simple_es_for_kap",
@@ -1405,7 +1422,6 @@ pub const CONTROLS_UNUSED: &[&str] = &[
     "use_other_energy",
     "use_other_eps_grav",
     "use_other_momentum_implicit",
-    "use_other_neu",
     "warn_when_get_a_bad_eos_result",
     "width_for_limit_conv_vel",
 ];

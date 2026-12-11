@@ -1048,3 +1048,233 @@ impl std::fmt::Debug for OtherJForAdjustJLostHandle {
         f.write_str("OtherJForAdjustJLostHandle(..)")
     }
 }
+
+/// Callback trait for `other_close_gaps(id, mix_type, min_gap, ierr)`, which
+/// `close_convection_gaps`, `close_thermohaline_gaps` and
+/// `close_semiconvection_gaps` call in place of `close_gaps` when
+/// `use_other_close_gaps` is set (`star/private/mix_info.f90:1079-1109`).
+pub trait OtherCloseGapsHook: Send + Sync {
+    /// Closes gaps of `mix_type` narrower than `min_gap` pressure scale
+    /// heights.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] if the hook fails (`ierr /= 0`).
+    fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        mix_type: spyres_const::MixingType,
+        min_gap: f64,
+    ) -> Result<(), crate::controls::StarError>;
+}
+
+/// Cloneable reference-counted handle wrapping an [`OtherCloseGapsHook`].
+#[derive(Clone)]
+pub struct OtherCloseGapsHandle(pub std::sync::Arc<dyn OtherCloseGapsHook>);
+
+impl OtherCloseGapsHandle {
+    /// Wraps an [`OtherCloseGapsHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherCloseGapsHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+
+    /// Invokes the underlying hook.
+    ///
+    /// # Errors
+    /// Propagates any [`crate::controls::StarError`] returned by the hook.
+    pub fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        mix_type: spyres_const::MixingType,
+        min_gap: f64,
+    ) -> Result<(), crate::controls::StarError> {
+        self.0.call(model, mix_type, min_gap)
+    }
+}
+
+impl std::fmt::Debug for OtherCloseGapsHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherCloseGapsHandle(..)")
+    }
+}
+
+/// The arguments of one `other_mlt_results` call
+/// (`star/private/turb_support.f90:176-181`), with upstream's
+/// `auto_diff_real_star_order1` face values.
+#[derive(Debug, Clone, Copy)]
+pub struct OtherMltResultsArgs {
+    /// Zero-based face index (upstream `k + 1`).
+    pub k: usize,
+    /// `MLT_option`.
+    pub mlt_option: spyres_turb::MltOption,
+    /// Face radius `r` (time-centred with `include_mlt_in_velocity_time_centering`).
+    pub r: crate::state::star_ad::StarAdOrder1,
+    /// Face luminosity `L`.
+    pub l: crate::state::star_ad::StarAdOrder1,
+    /// Face temperature `T`.
+    pub t: crate::state::star_ad::StarAdOrder1,
+    /// Face pressure `P`.
+    pub p: crate::state::star_ad::StarAdOrder1,
+    /// Face opacity.
+    pub opacity: crate::state::star_ad::StarAdOrder1,
+    /// Face density.
+    pub rho: crate::state::star_ad::StarAdOrder1,
+    /// `dV = 1/rho - 1/rho_start` at the face.
+    pub dv: crate::state::star_ad::StarAdOrder1,
+    /// Face `chiRho`.
+    pub chi_rho: crate::state::star_ad::StarAdOrder1,
+    /// Face `chiT`.
+    pub chi_t: crate::state::star_ad::StarAdOrder1,
+    /// Face `Cp`.
+    pub cp: crate::state::star_ad::StarAdOrder1,
+    /// `gradr` (`gradr_in`, before any starspot tweak).
+    pub gradr: crate::state::star_ad::StarAdOrder1,
+    /// Face `grada`.
+    pub grada: crate::state::star_ad::StarAdOrder1,
+    /// Face scale height.
+    pub scale_height: crate::state::star_ad::StarAdOrder1,
+    /// `dominant_iso_for_thermohaline(k)`.
+    pub iso: usize,
+    /// `XH1 = xa(net_iso(ih1), k)`.
+    pub xh1: f64,
+    /// `cgrav(k)`.
+    pub cgrav: f64,
+    /// `m_grav(k)`.
+    pub m: f64,
+    /// `gradL_composition_term`.
+    pub gradl_composition_term: f64,
+    /// `mixing_length_alpha`.
+    pub mixing_length_alpha: f64,
+    /// `alpha_semiconvection`.
+    pub alpha_semiconvection: f64,
+    /// `thermohaline_coeff`.
+    pub thermohaline_coeff: f64,
+    /// Face specific energy.
+    pub energy: crate::state::star_ad::StarAdOrder1,
+}
+
+/// Callback trait for `other_mlt_results`, which `do1_mlt_eval` calls in
+/// place of `Get_results` when `use_other_mlt_results` is set
+/// (`star/private/turb_support.f90:176-181`).
+pub trait OtherMltResultsHook: Send + Sync {
+    /// Returns `(mixing_type, gradT, Y_face, mlt_vc, D, Gamma)`.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] for a non-zero upstream `ierr`.
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        args: &OtherMltResultsArgs,
+    ) -> Result<
+        spyres_turb::TurbOutput<crate::state::star_ad::StarAdOrder1>,
+        crate::controls::StarError,
+    >;
+}
+
+/// Cloneable handle on an installed `other_mlt_results` routine.
+#[derive(Clone)]
+pub struct OtherMltResultsHandle(pub std::sync::Arc<dyn OtherMltResultsHook>);
+
+impl OtherMltResultsHandle {
+    /// Wraps an [`OtherMltResultsHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherMltResultsHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherMltResultsHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherMltResultsHandle(..)")
+    }
+}
+
+/// Callback trait for `other_eval_i_rot`, which `set1_i_rot` calls in place
+/// of `eval_i_rot` when `use_other_eval_i_rot` is set
+/// (`star/private/hydro_rotation.f90:325-326`). Upstream passes no `ierr`.
+pub trait OtherEvalIRotHook: Send + Sync {
+    /// Returns `s% i_rot(k)` (cm^2) for face `k`, radius `r` (cm) and
+    /// `w_div_w_crit_roche`.
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        k: usize,
+        r: f64,
+        w_div_w_crit_roche: f64,
+    ) -> crate::state::star_ad::StarAdOrder1;
+}
+
+/// Cloneable handle on an installed `other_eval_i_rot` routine.
+#[derive(Clone)]
+pub struct OtherEvalIRotHandle(pub std::sync::Arc<dyn OtherEvalIRotHook>);
+
+impl OtherEvalIRotHandle {
+    /// Wraps an [`OtherEvalIRotHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherEvalIRotHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherEvalIRotHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherEvalIRotHandle(..)")
+    }
+}
+
+/// Outputs of `other_eval_fp_ft`: `fp_rot(k)`, `ft_rot(k)`, `r_polar(k)` and
+/// `r_equatorial(k)` (cm).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherEvalFpFtOut {
+    /// `s% fp_rot(k)`.
+    pub fp: crate::state::star_ad::StarAdOrder1,
+    /// `s% ft_rot(k)`.
+    pub ft: crate::state::star_ad::StarAdOrder1,
+    /// `s% r_polar(k)` in cm.
+    pub r_polar: f64,
+    /// `s% r_equatorial(k)` in cm.
+    pub r_equatorial: f64,
+}
+
+/// Callback trait for `other_eval_fp_ft`, which `set_rotation_info` calls in
+/// place of `eval_fp_ft` when `use_other_eval_fp_ft` is set, with arguments
+/// `(id, k, m(k), r(k), rho(k), omega(k), ...)`
+/// (`star/private/hydro_rotation.f90:552-555`).
+pub trait OtherEvalFpFtHook: Send + Sync {
+    /// Returns the new values; `r_polar` and `r_equatorial` arrive holding
+    /// the stored values (`intent(inout)`).
+    ///
+    /// # Errors
+    /// A non-zero upstream `ierr`. `set_rotation_info` discards it, as
+    /// upstream's OpenMP-private `ierr` does, and keeps the stored values.
+    #[allow(clippy::too_many_arguments)]
+    fn call(
+        &self,
+        model: &crate::state::model::StarModel,
+        k: usize,
+        xm: f64,
+        r: f64,
+        rho: f64,
+        aw: f64,
+        r_polar: f64,
+        r_equatorial: f64,
+    ) -> Result<OtherEvalFpFtOut, crate::controls::StarError>;
+}
+
+/// Cloneable handle on an installed `other_eval_fp_ft` routine.
+#[derive(Clone)]
+pub struct OtherEvalFpFtHandle(pub std::sync::Arc<dyn OtherEvalFpFtHook>);
+
+impl OtherEvalFpFtHandle {
+    /// Wraps an [`OtherEvalFpFtHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherEvalFpFtHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherEvalFpFtHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherEvalFpFtHandle(..)")
+    }
+}

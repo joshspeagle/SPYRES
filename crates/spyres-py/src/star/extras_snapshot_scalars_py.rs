@@ -12,8 +12,8 @@ use spyres_star::io::report::surface_avg_x_slot;
 use spyres_star::{
     cached_photosphere_info, center_avg_x_by_name, center_value,
     compute_core_masses, eval_conv_and_mx_summary,
-    eval_core_infall_and_rebound_cms, eval_surf_avg_rotation_info, safe_log10,
-    AtmTTauOpacity, AtmTTauRelation, StarControls, StarModel,
+    eval_core_infall_and_rebound_cms, safe_log10, AtmTTauOpacity,
+    AtmTTauRelation, StarControls, StarModel,
 };
 
 use crate::star::star_helpers_py::to_py_err;
@@ -395,7 +395,7 @@ pub(super) fn set_star_report_scalars(
         )
     };
     let mix = eval_conv_and_mx_summary(model);
-    let surf_rot = eval_surf_avg_rotation_info(model);
+    let surf_rot = model.aux.surf_avg_rot;
 
     set_star_center_scalars(d, model)?;
     d.set_item("he_core_mass", cores.he_core_mass)?;

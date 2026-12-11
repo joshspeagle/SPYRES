@@ -585,8 +585,9 @@ fn test_omega_mix_standalone_irot_fallback_and_conservation() {
     );
     assert!(total_angular_momentum(&rot_dt0) > 0.0);
 
-    // 4. `do_solve_omega_mix` on `nz == 1` (`nz < 2`) updates `omega[0]` and returns
-    //    `KeepGoing` without diffusion.
+    // 4. `do_solve_omega_mix` on `nz == 1` updates `omega[0]` from `set_omega`
+    //    and then errors where upstream reads `omega(2)`
+    //    (`star/private/solve_omega_mix.f90:70-72, 235`; #169).
     let mut one_zone = StarModel::new(
         1,
         vec![iso_cid("h1")],
@@ -599,10 +600,7 @@ fn test_omega_mix_standalone_irot_fallback_and_conservation() {
     one_zone.r = vec![R_SUN];
     one_zone.ln_r = vec![log(R_SUN)];
     one_zone.j_rot = vec![4.0e15];
-    assert_eq!(
-        do_solve_omega_mix(&mut one_zone, 1.0e5).expect("nz == 1"),
-        OmegaMixOutcome::KeepGoing
-    );
+    assert!(do_solve_omega_mix(&mut one_zone, 1.0e5).is_err(), "nz == 1");
     assert!(
         rel_err(one_zone.omega[0], one_zone.j_rot[0] / one_zone.aux.i_rot[0])
             < 1.0e-14

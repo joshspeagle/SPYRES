@@ -112,7 +112,7 @@ pub(crate) fn eval_zone_eps_nuc_categories(
     d_eta_dlnd: f64,
     rate_factors: &[f64],
     weak_rate_factor: f64,
-    screening_mode: spyres_rates::ScreeningMode,
+    screening: spyres_rates::Screening<'_>,
     use_3a_fl87: bool,
     use_suzuki: bool,
     max_logt: f64,
@@ -162,7 +162,7 @@ pub(crate) fn eval_zone_eps_nuc_categories(
             d_eta_dlnd,
             rate_factors,
             weak_rate_factor,
-            screening_mode,
+            screening,
             use_3a_fl87,
             use_suzuki,
         )

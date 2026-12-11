@@ -27,14 +27,16 @@ pub fn eval_cell_specific_total_energy(model: &StarModel, k: usize) -> f64 {
     crate::hydro::cell_energy::cell_specific_total_energy(model, k)
 }
 
-/// Computes downward inter-cell mass flux $F_k$ (`len = nz + 1`, with
-/// $F_{\mathrm{nz}} = 0$ at the center and $F_0 = \Delta M$ at the surface)
-/// from $\Delta(\mathrm{d}m_k) = \mathrm{d}m_{\mathrm{new},k} -
-/// \mathrm{d}m_{\mathrm{old},k}$ (`find_mass_flux` in `eps_mdot.f90:64-80`).
+/// Computes downward inter-cell mass flux $F_k$ in `real(qp)` (`len = nz + 1`,
+/// zero-based, with $F_{\mathrm{nz}} = 0$ at the center and $F_0 = \Delta M$
+/// at the surface) from $\Delta(\mathrm{d}m_k) = \mathrm{d}m_{\mathrm{new},k} -
+/// \mathrm{d}m_{\mathrm{old},k}$ (`find_mass_flux` in
+/// `star/private/eps_mdot.f90:64-80`).
 #[must_use]
-pub fn find_mass_flux(change_in_dm: &[f64]) -> Vec<f64> {
+pub fn find_mass_flux(change_in_dm: &[Quad]) -> Vec<Quad> {
     let nz = change_in_dm.len();
-    let mut flux = vec![0.0; nz + 1];
+    // `mass_flux(nz+1) = 0` (`star/private/eps_mdot.f90:75`).
+    let mut flux = vec![Quad::ZERO; nz + 1];
     for k in (0..nz).rev() {
         flux[k] = flux[k + 1] + change_in_dm[k];
     }
@@ -439,11 +441,10 @@ pub fn calculate_eps_mdot(
         prev_mesh_dm[j] = dm[j] - change_in_dm[j];
     }
 
-    // `find_mass_flux` (`eps_mdot.f90:36-46`).
+    // `find_mass_flux` (`star/private/eps_mdot.f90:515-516`), one-based here.
     let mut mass_flux = zero_slot(nz + 1);
-    for j in (1..=nz).rev() {
-        mass_flux[j] = mass_flux[j + 1] + change_in_dm[j];
-    }
+    mass_flux[1..=nz + 1]
+        .copy_from_slice(&find_mass_flux(&change_in_dm[1..=nz]));
 
     let CompressedIntersect {
         mesh_intersects,
@@ -491,6 +492,28 @@ pub fn calculate_eps_mdot(
         p_bar[j] = interpolate_onto_faces(&model.peos, &prev_mesh_dm, nz, j);
         rho_bar[j] = interpolate_onto_faces(&model.rho, &prev_mesh_dm, nz, j);
         te_bar[j] = interpolate_onto_faces(&te, &prev_mesh_dm, nz, j);
+    }
+
+    // `star/private/eps_mdot.f90:571-574`: `other_accreting_state` overwrites
+    // the surface-face values (default `null_other_accreting_state` sets all
+    // three to 0, `star/other/other_accreting_state.f90`). Its `ierr` is the
+    // routine's `ierr`, which nothing below resets, so a failure is returned
+    // after the rest of the routine has run.
+    let mut accreting_state_err = None;
+    if model.controls.use_other_accreting_state {
+        let res = match model.aux.other_accreting_state.clone() {
+            Some(hook) => hook.0.call(model),
+            None => Ok((0.0, 0.0, 0.0)),
+        };
+        match res {
+            Ok((te1, p1, rho1)) => {
+                te_bar[1] = te1;
+                p_bar[1] = p1;
+                rho_bar[1] = rho1;
+            }
+            Err(e) => accreting_state_err = Some(e),
+        }
+        model.aux.step_hist.surface_cell_specific_total_energy_old = te_bar[1];
     }
 
     let mut grad_r_sub_grad_a = vec![0.0_f64; nz + 1];
@@ -549,10 +572,49 @@ pub fn calculate_eps_mdot(
     for j in 1..=nz {
         model.eps_mdot[j - 1] = factor * accumulated[j];
     }
+    if let Some(e) = accreting_state_err {
+        return Err(e);
+    }
     Ok(EpsMdotSurface {
         mdot_acoustic_surface,
         mdot_adiabatic_surface: -mdot_adiabatic_surface,
     })
+}
+
+/// Callback trait for `other_accreting_state(id, total_specific_energy,
+/// accretion_pressure, accretion_density, ierr)`, called by
+/// `calculate_eps_mdot` when `use_other_accreting_state` is set
+/// (`star/private/eps_mdot.f90:571-574`).
+pub trait OtherAccretingStateHook: Send + Sync {
+    /// Returns `(total_specific_energy, accretion_pressure,
+    /// accretion_density)` in erg/g, erg/cm^3 and g/cm^3.
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] for a non-zero upstream `ierr`.
+    fn call(
+        &self,
+        model: &StarModel,
+    ) -> Result<(f64, f64, f64), crate::controls::StarError>;
+}
+
+/// Cloneable handle on an installed `other_accreting_state` routine.
+#[derive(Clone)]
+pub struct OtherAccretingStateHandle(
+    pub std::sync::Arc<dyn OtherAccretingStateHook>,
+);
+
+impl OtherAccretingStateHandle {
+    /// Wraps an [`OtherAccretingStateHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherAccretingStateHook + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherAccretingStateHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherAccretingStateHandle(..)")
+    }
 }
 
 #[cfg(test)]

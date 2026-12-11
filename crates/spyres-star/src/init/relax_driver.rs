@@ -731,13 +731,9 @@ impl RelaxHooks for RelaxOmega {
             RelaxOmegaKind::NewOmega => self.target_value,
             RelaxOmegaKind::NewOmegaDivOmegaCrit => {
                 crate::hydro::rotation::set_i_rot(model, false);
-                // `set_surf_avg_rotation_info`
-                // (`star/private/hydro_rotation.f90:617`) calls
-                // `set_rotation_info(s, .true., ierr)` before averaging.
-                crate::hydro::rotation::set_rotation_info(model, true);
-                let surf =
-                    crate::io::report::eval_surf_avg_rotation_info(model);
-                self.target_value * surf.omega_crit
+                // `star/private/relax.f90:1360-1362`.
+                crate::io::report::set_surf_avg_rotation_info(model);
+                self.target_value * model.aux.surf_avg_rot.omega_crit
             }
             RelaxOmegaKind::NewSurfaceRotationV => {
                 let phot = crate::io::report::cached_photosphere_info(model)?;

@@ -15,6 +15,7 @@ fn test_apply_uniform_rotation_sets_need_to_setvars_and_zeroes_rotmix() {
     // First call with default empty `RotMixArrays` resizes and zeroes all
     // 13 `rotmix` arrays and sets `need_to_setvars = true`.
     model.aux.need_to_setvars = false;
+    model.controls.rotation_flag = true;
     apply_uniform_rotation(&mut model, 1.0e-5);
     assert!(model.aux.need_to_setvars);
 
@@ -73,6 +74,7 @@ fn test_apply_uniform_rotation_sets_need_to_setvars_and_zeroes_rotmix() {
     aux.rotmix.grad_temperature = vec![3.75; nz];
     aux.rotmix.d_mix_rotation = vec![5.0; nz];
 
+    model.controls.rotation_flag = true;
     apply_uniform_rotation(&mut model, 2.0e-5);
     assert!(model.aux.need_to_setvars);
 

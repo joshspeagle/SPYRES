@@ -208,10 +208,10 @@ upstream_path = "star/private/eps_mdot.f90"
 module = "star"
 upstream_lines = 706
 upstream_sha256 = "ae8d77ffde6c7ea332188388cce48a3589fce1778001c09ca34e23058a4d9f59"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/mesh/eps_mdot.rs"]
-routine_map_partial = ["calculate_eps_mdot", "find_mass_flux"]
-notes = "Translated statement by statement in real(qp) (#318, 0-ULP hex oracle parity): interpolate_onto_faces, leak, leak_control, and set_leak_frac cleared (f_min_mesa matching eps_mdot.o:0x2c7f); kept find_mass_flux (public f64 helper vs upstream real(qp)) and calculate_eps_mdot (nz < 2 #169/#1426, unported other_accreting_state hook, caller-side after_adjust_mass storage in adjust_mass.rs)."
+routine_map_partial = []
+notes = "Translated statement by statement in real(qp) (#318, 0-ULP hex oracle parity): interpolate_onto_faces, leak, leak_control, and set_leak_frac cleared (f_min_mesa matching eps_mdot.o:0x2c7f); P8 cleared find_mass_flux (now real(qp)) and calculate_eps_mdot (other_accreting_state hook with null_other_accreting_state default, surface_cell_specific_total_energy_old store, ierr returned after the routine, eps_mdot.f90:571-574; nz < 2 stays the #1426 error; the after_adjust_mass integrals are stored by the caller in adjust_mass.rs right after the call, as eps_mdot.f90:669-677)."
 [files.routine_map]
 "calculate_eps_mdot" = "crates/spyres-star/src/mesh/eps_mdot.rs::calculate_eps_mdot"
 "find_mass_flux" = "crates/spyres-star/src/mesh/eps_mdot.rs::calculate_eps_mdot+find_mass_flux"
