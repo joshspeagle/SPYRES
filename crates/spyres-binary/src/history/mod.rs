@@ -3,5 +3,6 @@
 
 pub mod columns;
 pub mod eval;
+pub mod formats;
 pub mod query;
 pub mod writer;

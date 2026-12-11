@@ -744,37 +744,24 @@ fn test_group_a_b_mesa_min_max_operand_order_and_nan_propagation_bits() {
         get("P_rot_div_P_orb_1").to_bits()
     );
 
+    // `binary/private/binary_evolve.f90:144-150`: two tests, so a NaN
+    // spin passes through unchanged and is not rejected.
     let mut ctrl_nan = BinaryInlistControls {
         initial_bh_spin: qnan,
         ..BinaryInlistControls::default()
     };
-    assert!(matches!(
-        ctrl_nan.validate_values(),
-        Err(StarError::InvalidInput(_))
-    ));
+    ctrl_nan.validate_values();
+    assert_eq!(ctrl_nan.initial_bh_spin.to_bits(), qnan.to_bits());
     let mut ctrl_neg = BinaryInlistControls {
         initial_bh_spin: -0.25,
         ..BinaryInlistControls::default()
     };
-    ctrl_neg.validate_values().expect("clamps < 0 to 0");
+    ctrl_neg.validate_values();
     assert_eq!(ctrl_neg.initial_bh_spin.to_bits(), 0.0_f64.to_bits());
     let mut ctrl_hi = BinaryInlistControls {
         initial_bh_spin: 1.5,
         ..BinaryInlistControls::default()
     };
-    ctrl_hi.validate_values().expect("clamps > 1 to 1");
+    ctrl_hi.validate_values();
     assert_eq!(ctrl_hi.initial_bh_spin.to_bits(), 1.0_f64.to_bits());
-
-    let tmp_spin = std::env::temp_dir()
-        .join(format!("spyres_bin_nan_spin_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&tmp_spin);
-    std::fs::create_dir_all(&tmp_spin).expect("mkdir");
-    std::fs::write(
-        tmp_spin.join("inlist"),
-        "&binary_controls\n  initial_bh_spin = NaN\n/\n",
-    )
-    .expect("write");
-    let res_nan_spin = BinaryInlistControls::from_case_dir(&tmp_spin);
-    let _ = std::fs::remove_dir_all(&tmp_spin);
-    assert!(res_nan_spin.is_err());
 }

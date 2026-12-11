@@ -1,0 +1,3 @@
+r Fortran runtime error: Missing DTIO procedure or intrinsic type passed for item 1 in formatted transfer
+i Fortran runtime error: Missing DTIO procedure or intrinsic type passed for item 1 in formatted transfer
+a Fortran runtime error: Missing DTIO procedure or intrinsic type passed for item 1 in formatted transfer

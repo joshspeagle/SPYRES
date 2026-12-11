@@ -57,6 +57,9 @@ fn test_sync_spin_orbit_torque_first_model_records_tsync_with_zero_torque() {
         sync_mode: String::from("Uniform"),
         tidal_reduction: 2.0,
         t_sync_cells: scratch.clone(),
+        use_other_tsync: false,
+        use_other_sync_spin_to_orbit: false,
+        other: crate::system::tides::BinaryTidesOtherHandle::default(),
     };
 
     hook.apply(&mut star).expect("first-model hook succeeds");
@@ -113,6 +116,9 @@ fn test_sync_spin_orbit_torque_uses_model_dt_and_start_baselines() {
         sync_mode: String::from("Uniform"),
         tidal_reduction: 2.0,
         t_sync_cells: scratch.clone(),
+        use_other_tsync: false,
+        use_other_sync_spin_to_orbit: false,
+        other: crate::system::tides::BinaryTidesOtherHandle::default(),
     };
 
     // Mutate star.mstar and star.omega to simulate mid-step adjust_mass / Henyey
@@ -306,6 +312,7 @@ fn test_sync_spin_to_orbit_nan_propagation_and_interp_bounds() {
         sync_type: "Hut_conv",
         sync_mode: "Uniform",
         tidal_reduction: 2.0,
+        other_tsync: None,
     };
     let (_, dj_m_nan) = eval_sync_spin_to_orbit_delta_j(&star, &params_nan_m)
         .expect("NaN mass evaluation")

@@ -752,7 +752,13 @@ impl InlistBundle {
             if !read_flag {
                 continue;
             }
-            if let Some(extra_name) = extra_name {
+            // A slot read without a name opens the reset name 'undefined'
+            // (`star/defaults/star_job.defaults:2967` and the other
+            // `.defaults` files; `binary/private/binary_ctrls_io.f90:325`),
+            // which normally does not exist and fails to open.
+            {
+                let extra_name =
+                    extra_name.unwrap_or_else(|| String::from("undefined"));
                 let trimmed = extra_name.trim();
                 if trimmed.is_empty() {
                     continue;

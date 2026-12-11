@@ -375,6 +375,32 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-gyre/tests/gyre/tidal_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "MESA 26.4.1 GYRE tidal_coeff_m and REAL(16) intrinsics IEEE-754 hex oracle (benchmarks/fortran_mesa/gyre_tidal_oracles/, libgyre.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_tidal_oracles/mesa_26_4_1_gyre_tidal.hex"
+recipe = "benchmarks/fortran_mesa/gyre_tidal_oracles/Makefile"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::hansen_X",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::hansen_X::hansen_X_f_",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::hansen_X_RQ",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::hansen_X_RQ::hansen_X_f_",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_1",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_2",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_3",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_4",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Gbar_E",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Phi_T",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_cbar",
+  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_dPhi_T",
+]
+
+[[tests]]
 path = "crates/spyres-gyre/tests/gyre/scale_oracle.rs"
 language = "rust"
 module = "gyre"
@@ -456,7 +482,6 @@ routines = [
   "gyre/gyre/src/ad/ad_bound_m.fypp::stencil_",
   "gyre/gyre/src/ad/ad_bvp_m.fypp::ad_bvp_t_",
   "gyre/gyre/src/ad/ad_bvp_m.fypp::wave_t_hom_",
-  "gyre/gyre/src/ad/ad_bvp_m.fypp::wave_t_y_",
   "gyre/gyre/src/ad/ad_diff_m.fypp::ad_diff_t_",
   "gyre/gyre/src/ad/ad_diff_m.fypp::build",
   "gyre/gyre/src/ad/ad_eqns_m.fypp::A",
@@ -617,7 +642,6 @@ routines = [
   "gyre/gyre/src/matrix/linalg_m.fypp::partition_${S}$_",
   "gyre/gyre/src/matrix/linalg_m.fypp::permutation_matrix",
   "gyre/gyre/src/matrix/linalg_m.fypp::sing_decompose_c_",
-  "gyre/gyre/src/matrix/sysmtx_factory_m.fypp::sysmtx_${S}$_",
   "gyre/gyre/src/mode/mode_m.fypp::mode_t_",
   "gyre/gyre/src/mode/wave_m.fypp::E",
   "gyre/gyre/src/mode/wave_m.fypp::E_g",
@@ -707,7 +731,6 @@ routines = [
   "gyre/gyre/src/nad/nad_bound_m.fypp::stencil_",
   "gyre/gyre/src/nad/nad_bvp_m.fypp::nad_bvp_t_",
   "gyre/gyre/src/nad/nad_bvp_m.fypp::wave_t_hom_",
-  "gyre/gyre/src/nad/nad_bvp_m.fypp::wave_t_y_",
   "gyre/gyre/src/nad/nad_diff_m.fypp::build",
   "gyre/gyre/src/nad/nad_diff_m.fypp::nad_diff_t_",
   "gyre/gyre/src/nad/nad_eqns_m.fypp::A",
@@ -747,7 +770,6 @@ routines = [
   "gyre/gyre/src/rad/rad_bound_m.fypp::stencil_",
   "gyre/gyre/src/rad/rad_bvp_m.fypp::rad_bvp_t_",
   "gyre/gyre/src/rad/rad_bvp_m.fypp::wave_t_hom_",
-  "gyre/gyre/src/rad/rad_bvp_m.fypp::wave_t_y_",
   "gyre/gyre/src/rad/rad_diff_m.fypp::build",
   "gyre/gyre/src/rad/rad_diff_m.fypp::rad_diff_t_",
   "gyre/gyre/src/rad/rad_eqns_m.fypp::A",
@@ -780,11 +802,46 @@ routines = [
   "gyre/gyre/src/search/bracket_search_m.fypp::find_brackets_",
   "gyre/gyre/src/search/discrim_m.fypp::eval_discrim_${S}$_",
   "gyre/gyre/src/search/prox_search_m.fypp::prox_search_1_",
-  "gyre/gyre/src/search/prox_search_m.fypp::prox_search_2_",
-  "gyre/gyre/src/search/prox_search_m.fypp::prox_search_2_::eval_discrim_z_",
   "gyre/gyre/src/search/scan_m.fypp::build_scan",
   "gyre/gyre/src/search/scan_m.fypp::check_scan",
-  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_Omega_orb",
-  "gyre/gyre/src/tide/tidal_coeff_m.fypp::tidal_R_a",
   "gyre/gyre/src/tide/tidal_context_m.fypp::context_t_",
+]
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/special_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "MESA 26.4.1 GYRE special_m factorial and gfortran GAMMA (glibc 2.39 tgamma) IEEE-754 hex oracle (benchmarks/fortran_mesa/gyre_special_oracles/, libgyre.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_special_oracles/mesa_26_4_1_gyre_special.hex"
+recipe = "benchmarks/fortran_mesa/gyre_special_oracles/Makefile"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/math/special_m.fypp::factorial",
+]
+
+[[tests]]
+path = "crates/spyres-gyre/tests/gyre/band_oracle.rs"
+language = "rust"
+module = "gyre"
+kind = "oracle"
+provenance = "MESA 26.4.1 GYRE band_sysmtx_m IEEE-754 hex oracle (benchmarks/fortran_mesa/gyre_band_oracles/, libgyre.a driver)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/gyre_band_oracles/mesa_26_4_1_gyre_band.hex"
+recipe = "benchmarks/fortran_mesa/gyre_band_oracles/Makefile"
+precision = "exact"
+routines = [
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::band_sysmtx_${S}$_",
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::det_${S}$_",
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::factor_${S}$_",
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::resd_vec_hom_${S}$_",
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::resd_vec_inhom_${S}$_",
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::set_B_i_${S}$_",
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::set_B_o_${S}$_",
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::set_E_${S}$_",
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::soln_vec_hom_${S}$_",
+  "gyre/gyre/src/matrix/band_sysmtx_m.fypp::soln_vec_inhom_${S}$_",
 ]

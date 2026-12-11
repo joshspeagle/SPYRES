@@ -22,6 +22,27 @@ import numpy as np
 from spyres.num import brent as _brent
 
 
+def _gfortran_pow2_i32(i: int) -> float:
+    """Returns the reference object's default-integer ``2**i`` as a float.
+
+    Mirrors ``spyres_num::root::gfortran_pow2_i32``: the MESA 26.4.1 object
+    computes ``2**i`` for ``i <= 31`` as a 32-bit ``shl`` of ``1`` (so
+    ``i = 31`` wraps to ``-2147483648``) and gives ``0`` for ``i > 31``
+    (``mod_root.o`` ``+0x1cb..+0x29a``, ``#669``).
+
+    Args:
+        i: Exponent, ``i >= 1``.
+
+    Returns:
+        ``2**i`` as gfortran's 32-bit integer result, converted to float.
+    """
+    if i > 31:
+        return 0.0
+    if i == 31:
+        return -2147483648.0
+    return float(1 << i)
+
+
 def look_for_brackets(
     x: float,
     dx: float,
@@ -45,9 +66,9 @@ def look_for_brackets(
         Nested tuple ``((x1, x3), (y1, y3))`` bracketing a root.
 
     Raises:
-        ValueError: If ``i >= 31`` where upstream's 32-bit integer ``2**i``
-            overflows (``num/private/mod_root.f90:199``, ``#669``), or if no
-            bracket is found within ``imax`` steps.
+        ValueError: If no bracket is found within ``imax`` steps. The jump
+            for ``i >= 31`` follows the reference object's default-integer
+            ``2**i`` (see :func:`_gfortran_pow2_i32`, ``#669``).
     """
     y1 = 0.0
     y3 = 0.0
@@ -55,14 +76,8 @@ def look_for_brackets(
     x3 = x1
     dx_f = float(dx)
     for i in range(1, imax + 1):
-        # `jump = (2**i)*dx` (`mod_root.f90:199`): `2**i` overflows the
-        # default 32-bit integer for `i >= 31` (#669, `#169`).
-        if i >= 31:
-            raise ValueError(
-                "look_for_brackets reached i = 31, where upstream's integer "
-                "2**i overflows (num/private/mod_root.f90:199, #669)"
-            )
-        jump = float(1 << i) * dx_f
+        # `jump = (2**i)*dx` (`num/private/mod_root.f90:199`).
+        jump = _gfortran_pow2_i32(i) * dx_f
         if i == 1:
             x1 -= jump
             x3 += jump

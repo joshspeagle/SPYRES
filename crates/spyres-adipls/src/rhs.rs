@@ -398,8 +398,11 @@ pub struct ResAdimodOutput {
 /// Returns:
 /// - [`AdiplsError::Solver`] if `nn_in = 0` or `ivar_in` exceeds `iaa`
 ///   (#1483).
-/// - [`AdiplsError::InvalidModel`] if
-///   subsampling with stride `in_step > 1` fails the `n1 == nn_in` check.
+/// - [`AdiplsError::Solver`] if subsampling with stride `in_step > 1` fails
+///   the `n1 == nn_in` check: upstream sets `icry = -1` and skips setting
+///   `aa(10, .)` (`res_adimod.c.d.f:150-156`), and its caller never tests
+///   `icry` (`adipls.c.d.f:1543-1546`), so the run continues with the
+///   previous model's `aa(10, .)`, memory this port does not keep (#169).
 /// - [`AdiplsError::ConversionOverflow`] if `data_in[7] + 0.1_f32` cannot be
 ///   converted to `i32`.
 /// - [`AdiplsError::UnsetAmdlRow`] if required rows `1..=5` are unset, or if
@@ -535,7 +538,9 @@ pub fn res_adimod(
             return Err(AdiplsError::Solver {
                 routine: "res_adimod",
                 message: format!(
-                    "subsampling mismatch: n1={n1} != nn_in={nn_in} for in={in_step}"
+                    "subsampling mismatch: n1={n1} != nn_in={nn_in} for \
+                     in={in_step}; upstream continues with the previous \
+                     model's aa(10, .) (res_adimod.c.d.f:150-156, #169)"
                 ),
             });
         }
@@ -1382,7 +1387,7 @@ pub fn adirhs(
 /// static zero value (#1399); `r21` is assigned at `lininh.new.d.f:242`.
 ///
 /// # Errors
-/// [`AdiplsError::UnsupportedControl`] for `mdintg = 3`; an
+/// [`AdiplsError::Solver`] for `mdintg = 3`, where upstream stops; an
 /// [`AdiplsError::Solver`] where `lininh`, `eiginh` or [`lininh4`] would step
 /// outside the mesh; otherwise errors of [`adirhs`].
 #[allow(clippy::too_many_arguments)]
@@ -1404,9 +1409,9 @@ pub fn geninh(
     cincnt: &Cincnt,
     csexpc: &Csexpc,
 ) -> Result<i32, AdiplsError> {
-    let bad = |m: &str| AdiplsError::UnsupportedControl {
-        control: "mdintg",
-        message: format!("geninh: {m} (mdintg={mdintg})"),
+    let bad = |m: &str| AdiplsError::Solver {
+        routine: "geninh",
+        message: format!("{m} (mdintg={mdintg})"),
     };
     match mdintg {
         2 | 1 | i32::MIN..=0 | 6..=i32::MAX => {

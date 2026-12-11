@@ -4,7 +4,8 @@
 
 Reads glibc 2.39's `sysdeps/ieee754/dbl-64/e_exp_data.c` (`__exp_data`) and
 `sysdeps/ieee754/dbl-64/e_pow_log_data.c` (`__pow_log_data`) and writes the
-constants that the FMA builds of `exp` and `pow` read, as exact IEEE-754 bit
+constants that the FMA builds of `exp` and `pow` and the baseline build of
+`exp2` read, as exact IEEE-754 bit
 patterns. A field written as `<hex float> * N`, `/ N` or `* <integer>` (with
 `N = 128`) is scaled by a power of two or by -2, 4 or -8, which is exact in
 binary64. Nothing here evaluates an exponential or a logarithm.
@@ -102,6 +103,7 @@ def main() -> None:
     pw = strip(read_checked(root, POW_REL, shas))
 
     e_poly = [term(m) for m in TERM_RE.finditer(block(exp, "poly"))]
+    e2_poly = [term(m) for m in TERM_RE.finditer(block(exp, "exp2_poly"))]
     e_tab = [
         int(v, 16)
         for v in re.findall(r"0x[0-9a-fA-F]+\b(?![.p])", block(exp, "tab"))
@@ -110,6 +112,7 @@ def main() -> None:
     rows = re.findall(r"^A\(([^)]*)\)", block(pw, "tab"), flags=re.M)
     p_tab = [[f64_bits(float.fromhex(v)) for v in r.split(",")] for r in rows]
     assert len(e_poly) == 4 and len(e_tab) == 256, (len(e_poly), len(e_tab))
+    assert len(e2_poly) == 5, len(e2_poly)
     assert len(p_poly) == 7 and len(p_tab) == 128
     assert all(len(r) == 3 for r in p_tab)
 
@@ -137,6 +140,12 @@ def main() -> None:
         "/// `__exp_data.poly` (`C2..C5`).",
         "pub(crate) const EXP_POLY: [u64; 4] = [",
         *[f"    {h(v)}," for v in e_poly],
+        "];",
+        "/// `__exp_data.exp2_shift` (`0x1.8p52 / N`).",
+        f"pub(crate) const EXP2_SHIFT: u64 = {h(scalar(exp, 'exp2_shift'))};",
+        "/// `__exp_data.exp2_poly` (`C1..C5` of `exp2`).",
+        "pub(crate) const EXP2_POLY: [u64; 5] = [",
+        *[f"    {h(v)}," for v in e2_poly],
         "];",
         "/// `__exp_data.tab`: `tab[2k] = T[k]`,",
         "/// `tab[2k+1] = H[k] - (k << 45)`.",

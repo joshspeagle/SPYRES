@@ -159,8 +159,8 @@ where
 
 /// `do_solout_brackets` (`mod_solout_root.f90:170-246`): the search of
 /// `do_look_for_brackets` on the dense output. Upstream's `2**i` is a
-/// default integer, which overflows at `i = 31` (#669); that is an explicit
-/// error here (`#169`).
+/// default integer; the jump for `i >= 31` follows the reference object
+/// through `root::gfortran_pow2_i32` (#669).
 ///
 /// # Errors
 ///
@@ -180,13 +180,8 @@ where
     let mut x1 = x;
     let mut x3 = x;
     for i in 1..=imax {
-        if i >= 31 {
-            return Err(NumError::ConvergenceFailed(
-                "do_solout_brackets reached i = 31, where upstream's integer \
-                 2**i overflows (num/private/mod_solout_root.f90:195, #669)",
-            ));
-        }
-        let jump = f64::from(1_u32 << i) * dx;
+        // `jump = (2**i)*dx` (`num/private/mod_solout_root.f90:201`).
+        let jump = crate::root::gfortran_pow2_i32(i) * dx;
         let (move_x1, move_x3);
         if i == 1 {
             x1 -= jump;

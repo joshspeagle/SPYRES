@@ -292,6 +292,108 @@ impl<T: Scalar> BlockSysmtx<T> {
         self.backsub(&u_bound)
     }
 
+    /// `soln_vec_inhom(v_i, v_o)`
+    /// (`gyre/gyre/src/matrix/block_sysmtx_m.fypp:500-560`): the solution
+    /// of `S u = v` for a right-hand side that is non-zero only in the
+    /// `n_i` first rows (`v_i`) and the `n_o` last rows (`v_o`), by LU of
+    /// the reduced 2x2-block matrix (`XGETRF`, `XGETRS`) and
+    /// back-substitution.
+    ///
+    /// # Errors
+    ///
+    /// LAPACK argument errors (`ASSERT(info >= 0)`).
+    ///
+    /// # Panics
+    ///
+    /// When `v_i` or `v_o` has the wrong length (`CHECK_BOUNDS`).
+    pub fn soln_vec_inhom(
+        &self,
+        v_i: &[T],
+        v_o: &[T],
+    ) -> Result<Vec<T>, GyreError> {
+        let (n_e, n_i, n_o) = (self.n_e, self.n_i, self.n_o);
+        assert_eq!(v_i.len(), n_i, "CHECK_BOUNDS(SIZE(v_i), n_i)");
+        assert_eq!(v_o.len(), n_o, "CHECK_BOUNDS(SIZE(v_o), n_o)");
+        let ld = 2 * n_e;
+        // :525-535
+        let mut m = self.boundary_matrix();
+        let mut b = vec![T::zero(); ld];
+        for i in 0..n_i {
+            b[i] = v_i[i].div(self.scl_i[i]);
+        }
+        for i in 0..n_o {
+            b[n_i + n_e + i] = v_o[i].div(self.scl_o[i]);
+        }
+        // :540-544: XGETRF then XGETRS('N', 2*n_e, 1, ...), which is
+        // XLASWP and the unit-lower and upper XTRSM solves
+        // (LAPACK 3.12.0 SRC/dgetrs.f:184-196, SRC/zgetrs.f:184-196).
+        let mut ipiv = vec![0usize; ld];
+        let _info = T::getrf(ld, ld, &mut m, ld, &mut ipiv)?;
+        T::laswp(1, &mut b, ld, 1, ld, &ipiv);
+        T::trsm_l(b'L', b'U', ld, 1, &m, ld, &mut b, ld)?;
+        T::trsm_l(b'U', b'N', ld, 1, &m, ld, &mut b, ld)?;
+        // :546, :552
+        self.backsub(&b)
+    }
+
+    /// `resd_vec_hom(u)` (`gyre/gyre/src/matrix/block_sysmtx_m.fypp:629-666`):
+    /// the residual `dv = S u`.
+    ///
+    /// # Panics
+    ///
+    /// When `u` is not `n_e (n + 1)` long (`CHECK_BOUNDS`).
+    #[must_use]
+    pub fn resd_vec_hom(&self, u: &[T]) -> Vec<T> {
+        let (n, n_e, n_i, n_o) = (self.n, self.n_e, self.n_i, self.n_o);
+        assert_eq!(u.len(), n_e * (n + 1), "CHECK_BOUNDS(SIZE(u), n_e*(n+1))");
+        let mut dv = vec![T::zero(); n_e * (n + 1)];
+        let bi_u = T::matvec(&self.b_i, &u[..n_e], n_i, n_e);
+        for i in 0..n_i {
+            dv[i] = bi_u[i].mul(self.scl_i[i]);
+        }
+        for k in 0..n {
+            let i_a = k * n_e;
+            let i_b = i_a + n_i;
+            let l = T::matvec(&self.e_l[k], &u[i_a..i_a + n_e], n_e, n_e);
+            let r =
+                T::matvec(&self.e_r[k], &u[i_a + n_e..i_a + 2 * n_e], n_e, n_e);
+            for i in 0..n_e {
+                dv[i_b + i] = l[i].add(r[i]);
+            }
+        }
+        let bo_u = T::matvec(&self.b_o, &u[n_e * n..], n_o, n_e);
+        for i in 0..n_o {
+            dv[n_e * n + n_i + i] = bo_u[i].mul(self.scl_o[i]);
+        }
+        dv
+    }
+
+    /// `resd_vec_inhom(u, v_i, v_o)`
+    /// (`gyre/gyre/src/matrix/block_sysmtx_m.fypp:670-707`): `dv = S u - v`.
+    ///
+    /// # Panics
+    ///
+    /// When `u`, `v_i` or `v_o` has the wrong length (`CHECK_BOUNDS`).
+    #[must_use]
+    pub fn resd_vec_inhom(&self, u: &[T], v_i: &[T], v_o: &[T]) -> Vec<T> {
+        let (n, n_e, n_i) = (self.n, self.n_e, self.n_i);
+        assert_eq!(v_i.len(), n_i, "CHECK_BOUNDS(SIZE(v_i), n_i)");
+        assert_eq!(v_o.len(), self.n_o, "CHECK_BOUNDS(SIZE(v_o), n_o)");
+        let mut dv = self.resd_vec_hom(u);
+        for i in 0..n_i {
+            dv[i] = dv[i].sub(v_i[i]);
+        }
+        // `dv(n_e*n+1:) = dv(n_e*n+1:) - v_o` (:700) subtracts arrays of
+        // sizes n_e and n_o; the reference object (`block_sysmtx_m.o`,
+        // `resd_vec_inhom_rt_` at `.text+0x1040`) loops over SIZE(v_o), so
+        // the first n_o elements from n_e*n+1 change (the intended rows
+        // start at n_e*n+n_i+1; recorded for the deferred register).
+        for (d, &v) in dv[n_e * n..].iter_mut().zip(v_o) {
+            *d = d.sub(v);
+        }
+        dv
+    }
+
     /// `backsub_(u_bound, u)` (`block_sysmtx_m.fypp:564-625`).
     fn backsub(&self, u_bound: &[T]) -> Result<Vec<T>, GyreError> {
         let (n, n_e) = (self.n, self.n_e);

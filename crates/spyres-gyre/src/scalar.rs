@@ -19,6 +19,7 @@ use crate::lapack::{
 };
 use crate::{GyreError, GyreNumError};
 use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
+use spyres_mtx::zlapack_unwired as zlapack;
 
 /// An element type of GYRE's templated matrices.
 pub trait Scalar: Copy + Debug + PartialEq {
@@ -48,6 +49,9 @@ pub trait Scalar: Copy + Debug + PartialEq {
     /// `a/r` with `r` real.
     #[must_use]
     fn div_r(self, r: f64) -> Self;
+    /// `a/b` (Smith's method for complex values, [`crate::fcomplex`]).
+    #[must_use]
+    fn div(self, b: Self) -> Self;
     /// GYRE `math_m` `abs` (CRMATH `abs` for complex values).
     fn abs_m(self) -> f64;
     /// `CONJG` (identity for reals).
@@ -157,6 +161,9 @@ pub trait Scalar: Copy + Debug + PartialEq {
         k: usize,
         n: usize,
     ) -> Result<Vec<Self>, GyreNumError>;
+    /// `MATMUL(A, x)` for `A (m x k)` and a vector `x`, always inlined
+    /// ([`crate::matmul`]).
+    fn matvec(a: &[Self], x: &[Self], m: usize, k: usize) -> Vec<Self>;
     /// `linear_solve(A, B)` (`linalg_m.fypp:448-493`, `XGESVX('E', 'N', ...)`)
     /// for a square `A (n x n)` and `B (n x nrhs)`; returns `X`.
     ///
@@ -193,6 +200,40 @@ pub trait Scalar: Copy + Debug + PartialEq {
         n: usize,
         a: &mut [Self],
     ) -> Result<SingDecomp<Self>, GyreError>;
+    /// `XGBTRF(m, n, kl, ku, AB, ldab, ipiv, info)` (LAPACK 3.12.0
+    /// `DGBTRF`/`ZGBTRF` on column-major `AB(ldab, n)`): returns `INFO`.
+    ///
+    /// # Errors
+    ///
+    /// LAPACK argument errors (`XERBLA` stops).
+    #[allow(clippy::too_many_arguments)]
+    fn gbtrf(
+        m: usize,
+        n: usize,
+        kl: usize,
+        ku: usize,
+        ab: &mut [Self],
+        ldab: usize,
+        ipiv: &mut [usize],
+    ) -> Result<usize, GyreError>;
+    /// `XGBTRS('N', n, kl, ku, nrhs, AB, ldab, ipiv, B, ldb, info)` (LAPACK
+    /// 3.12.0 `DGBTRS`/`ZGBTRS`).
+    ///
+    /// # Errors
+    ///
+    /// LAPACK argument errors (`XERBLA` stops).
+    #[allow(clippy::too_many_arguments)]
+    fn gbtrs_n(
+        n: usize,
+        kl: usize,
+        ku: usize,
+        nrhs: usize,
+        ab: &[Self],
+        ldab: usize,
+        ipiv: &[usize],
+        b: &mut [Self],
+        ldb: usize,
+    ) -> Result<(), GyreError>;
 }
 
 /// Outputs of [`Scalar::sing_decompose`].
@@ -249,6 +290,9 @@ impl Scalar for f64 {
     }
     fn div_r(self, r: f64) -> Self {
         f_div_mesa(self, r)
+    }
+    fn div(self, b: Self) -> Self {
+        self / b
     }
     fn abs_m(self) -> f64 {
         self.abs()
@@ -348,6 +392,9 @@ impl Scalar for f64 {
     ) -> Result<Vec<Self>, GyreNumError> {
         crate::matmul::matmul_rr(a, b, m, k, n)
     }
+    fn matvec(a: &[Self], x: &[Self], m: usize, k: usize) -> Vec<Self> {
+        crate::matmul::matvec_r(a, x, m, k)
+    }
     fn linear_solve(
         n: usize,
         nrhs: usize,
@@ -389,6 +436,34 @@ impl Scalar for f64 {
         gesvd_info(o.info)?;
         Ok(SingDecomp { sigma: o.s, u, v_h })
     }
+    fn gbtrf(
+        m: usize,
+        n: usize,
+        kl: usize,
+        ku: usize,
+        ab: &mut [Self],
+        ldab: usize,
+        ipiv: &mut [usize],
+    ) -> Result<usize, GyreError> {
+        spyres_mtx::mtx_decsol_unwired::dgbtrf_col(m, n, kl, ku, ab, ldab, ipiv)
+            .map_err(|_| GyreError::Assert("illegal DGBTRF argument (XERBLA)"))
+    }
+    fn gbtrs_n(
+        n: usize,
+        kl: usize,
+        ku: usize,
+        nrhs: usize,
+        ab: &[Self],
+        ldab: usize,
+        ipiv: &[usize],
+        b: &mut [Self],
+        ldb: usize,
+    ) -> Result<(), GyreError> {
+        spyres_mtx::mtx_decsol_unwired::dgbtrs_col_notrans(
+            n, kl, ku, nrhs, ab, ldab, ipiv, b, ldb,
+        )
+        .map_err(|_| GyreError::Assert("illegal DGBTRS argument (XERBLA)"))
+    }
 }
 
 impl Scalar for Cplx {
@@ -420,6 +495,9 @@ impl Scalar for Cplx {
     }
     fn div_r(self, r: f64) -> Self {
         self.div_real(r)
+    }
+    fn div(self, b: Self) -> Self {
+        self / b
     }
     fn abs_m(self) -> f64 {
         abs_c(self)
@@ -519,6 +597,9 @@ impl Scalar for Cplx {
     ) -> Result<Vec<Self>, GyreNumError> {
         crate::matmul::matmul_cc(a, b, m, k, n)
     }
+    fn matvec(a: &[Self], x: &[Self], m: usize, k: usize) -> Vec<Self> {
+        crate::matmul::matvec_c(a, x, m, k)
+    }
     fn linear_solve(
         n: usize,
         nrhs: usize,
@@ -559,5 +640,48 @@ impl Scalar for Cplx {
         let o = zsvd::zgesvd(n, n, a, &mut u, &mut v_h, 3 * n)?;
         gesvd_info(o.info)?;
         Ok(SingDecomp { sigma: o.s, u, v_h })
+    }
+    fn gbtrf(
+        m: usize,
+        n: usize,
+        kl: usize,
+        ku: usize,
+        ab: &mut [Self],
+        ldab: usize,
+        ipiv: &mut [usize],
+    ) -> Result<usize, GyreError> {
+        let mut z = to_mtx(ab);
+        let info = zlapack::zgbtrf(m, n, kl, ku, &mut z, ldab, ipiv)?;
+        from_mtx(&z, ab);
+        Ok(info)
+    }
+    fn gbtrs_n(
+        n: usize,
+        kl: usize,
+        ku: usize,
+        nrhs: usize,
+        ab: &[Self],
+        ldab: usize,
+        ipiv: &[usize],
+        b: &mut [Self],
+        ldb: usize,
+    ) -> Result<(), GyreError> {
+        let z = to_mtx(ab);
+        let mut zb = to_mtx(b);
+        zlapack::zgbtrs(b'N', n, kl, ku, nrhs, &z, ldab, ipiv, &mut zb, ldb)?;
+        from_mtx(&zb, b);
+        Ok(())
+    }
+}
+
+/// `spyres_mtx`'s complex type holds the same two `f64` parts.
+fn to_mtx(a: &[Cplx]) -> Vec<zlapack::Cplx> {
+    a.iter().map(|v| zlapack::Cplx::new(v.re, v.im)).collect()
+}
+
+/// Copies `spyres_mtx` complex values back.
+fn from_mtx(z: &[zlapack::Cplx], a: &mut [Cplx]) {
+    for (d, s) in a.iter_mut().zip(z) {
+        *d = Cplx::new(s.re, s.im);
     }
 }

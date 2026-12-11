@@ -6,9 +6,9 @@ use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_star::state::star_utils::set_rho_to_dm_div_dv_for_new_step;
 use spyres_star::{remesh_star_before_step, StarError};
 
-use crate::inlist::controls::ensure_no_unported_binary_driver_controls;
 use crate::physics::mdot_implicit::{
-    ImplicitMdotSolver, ImplicitStepAction, RloIterReportContext,
+    ImplicitMdotSolver, ImplicitObjective, ImplicitStepAction,
+    RloIterReportContext,
 };
 use crate::step::extras::{
     BinaryExtras, BinaryExtrasAction, DefaultBinaryExtras,
@@ -19,9 +19,7 @@ use crate::step::trial::{
     combine_worst_result, SavedAccretorTrial, SingleTrialOutcome, StepGenSnaps,
     TrialDecision,
 };
-use crate::system::rlof::{
-    blend_explicit_mdot, eval_scheme_explicit_mdot_with_period,
-};
+use crate::system::rlof::blend_explicit_mdot;
 use crate::system::star_attempt::sync_vars_for_new_step_star;
 use crate::system::system::{BinaryCompanion, BinarySystem};
 
@@ -140,10 +138,6 @@ impl BinarySystem {
         dt: f64,
         extras: &mut dyn BinaryExtras,
     ) -> Result<(f64, i32), StarError> {
-        ensure_no_unported_binary_driver_controls(
-            &self.controls,
-            self.ce_flag,
-        )?;
         self.controls.mass_transfer_alpha = self.mass_transfer_alpha;
         self.controls.mass_transfer_beta = self.mass_transfer_beta;
         self.controls.mass_transfer_delta = self.mass_transfer_delta;
@@ -153,6 +147,11 @@ impl BinarySystem {
         }
         self.last_termination_reason = None;
         self.donor_started_implicit_wind = false;
+        // `run_binary_support.f90:389-392`.
+        if self.ce_flag && !self.ce.ce_init {
+            self.run_ce_init(false, extras)?;
+            println!(" CE flag is on!!");
+        }
         self.have_to_reduce_timestep_due_to_j = false;
         self.maybe_switch_donor_at_step_start()?;
 
@@ -492,35 +491,47 @@ impl BinarySystem {
                             acc_conv,
                             ..
                         }) => {
+                            let mut rlo_failed = false;
                             self.mtransfer_rate = if self.ignore_rlof_flag {
                                 0.0
-                            } else {
-                                let m_exp =
-                                    eval_scheme_explicit_mdot_with_period(
-                                        &self.controls.mdot_scheme,
-                                        &self.donor,
-                                        self.accretor_mass_g(),
-                                        self.rl[0],
-                                        self.separation,
-                                        self.period,
-                                        self.eccentricity,
-                                        self.controls.anomaly_steps,
-                                    )?;
+                            } else if let Some(m_exp) =
+                                self.explicit_rlo_mdot_for_check(extras)?
+                            {
                                 blend_explicit_mdot(
                                     explicit_trial_mdot,
                                     m_exp,
                                     self.controls.cur_mdot_frac,
                                     self.controls.max_explicit_abs_mdot,
                                 )
+                            } else {
+                                // `binary/private/binary_evolve.f90:424-436`:
+                                // a failed rate returns `retry` before
+                                // `b% mtransfer_rate` is written.
+                                rlo_failed = true;
+                                self.mtransfer_rate
                             };
-                            self.adjust_irradiation()?;
+                            if !rlo_failed {
+                                self.adjust_irradiation()?;
+                            }
 
                             let mut star_redo_req: Option<(f64, usize)> = None;
-                            let mut decision = if let Some(reason) =
-                                self.eval_binary_overflow_termination()
-                            {
-                                TrialDecision::Terminate(reason)
+                            let check_model = if rlo_failed {
+                                TrialDecision::Retry
                             } else {
+                                let mut d = self
+                                    .eval_binary_overflow_termination()
+                                    .map_or(
+                                        TrialDecision::KeepGoing,
+                                        TrialDecision::Terminate,
+                                    );
+                                if self.begin_ce_at_max_implicit_abs_mdot() {
+                                    d = TrialDecision::KeepGoing;
+                                }
+                                d
+                            };
+                            let mut decision = if check_model
+                                == TrialDecision::KeepGoing
+                            {
                                 let (star_dec, star_dt, star_lim) = match self
                                     .eval_star_stopping_limits(
                                         star_was_first_model,
@@ -539,6 +550,8 @@ impl BinarySystem {
                                     star_redo_req = Some((dt_new, lim));
                                 }
                                 star_dec
+                            } else {
+                                check_model
                             };
 
                             let extras_decision = match extras.check_model(self)
@@ -823,7 +836,8 @@ impl BinarySystem {
                 // `run_binary_support.f90:421-424`: preserve rotational implicit
                 // wind state and double `change_factor` before `:444` reads it
                 // (`#850` item 2).
-                if self.donor_started_implicit_wind {
+                // Skipped during a common envelope (`:417`).
+                if !self.ce_flag && self.donor_started_implicit_wind {
                     self.donor.aux.step_hist.was_in_implicit_wind_limit = true;
                     self.change_factor = 2.0 * self.controls.max_change_factor;
                 }
@@ -1036,45 +1050,67 @@ impl BinarySystem {
                 }
 
                 let (m_d, m_a) = (self.donor.mstar, self.accretor_mass_g());
-                let m_exp = if self
-                    .controls
-                    .mdot_scheme
-                    .eq_ignore_ascii_case("roche_lobe")
-                    || self.controls.mdot_scheme.eq_ignore_ascii_case("contact")
+                let mut m_exp = 0.0;
+                let mut hook_decision: Option<TrialDecision> = None;
+                let act = if self.controls.use_other_check_implicit_rlo {
+                    // `binary/private/binary_evolve.f90:413-417, 448`: the
+                    // hook's `new_mdot` becomes `b% mtransfer_rate` whatever
+                    // the result.
+                    let (res, new_mdot) =
+                        extras.other_check_implicit_rlo(self)?;
+                    match res {
+                        BinaryExtrasAction::KeepGoing => {
+                            ImplicitStepAction::Converged(new_mdot)
+                        }
+                        BinaryExtrasAction::Redo => {
+                            ImplicitStepAction::TryNextMdot(new_mdot)
+                        }
+                        BinaryExtrasAction::Retry => {
+                            self.mtransfer_rate = new_mdot;
+                            ImplicitStepAction::ExceededMaxTries
+                        }
+                        BinaryExtrasAction::Terminate(r) => {
+                            self.mtransfer_rate = new_mdot;
+                            hook_decision = Some(TrialDecision::Terminate(r));
+                            ImplicitStepAction::ExceededMaxTries
+                        }
+                        BinaryExtrasAction::Error(msg) => {
+                            self.restore_snapshot(&pre_step_snap)?;
+                            return Err(StarError::ConvergenceFailure(msg));
+                        }
+                    }
+                } else if let Some(objective) =
+                    self.implicit_objective(extras)?
                 {
-                    0.0
-                } else {
-                    eval_scheme_explicit_mdot_with_period(
+                    if let ImplicitObjective::Explicit(v) = objective {
+                        m_exp = v;
+                    }
+                    solver.change_factor = self.change_factor;
+                    solver.set_implicit_functions(self.implicit_function_lo_hi);
+                    let act = solver.evaluate_trial_with_context(
                         &self.controls.mdot_scheme,
-                        &self.donor,
-                        m_a,
-                        self.rl[0],
-                        self.separation,
-                        self.period,
-                        self.eccentricity,
-                        self.controls.anomaly_steps,
-                    )?
+                        objective,
+                        try_idx,
+                        max_tries,
+                        trial_mdot,
+                        self.rl_relative_gap[0],
+                        self.rl_relative_gap[1],
+                        m_a / m_d,
+                        RloIterReportContext {
+                            model_number: self.model_number,
+                            donor_i: self.donor_i,
+                            rl_gaps_by_star: self.rl_relative_gap_by_star(),
+                            point_mass_i: self.point_mass_i,
+                        },
+                    )?;
+                    self.change_factor = solver.change_factor;
+                    self.implicit_function_lo_hi = solver.implicit_functions();
+                    act
+                } else {
+                    // A failed hook returns `retry`
+                    // (`binary/private/binary_mdot.f90:91-95, 150-168`).
+                    ImplicitStepAction::ExceededMaxTries
                 };
-                solver.change_factor = self.change_factor;
-                solver.set_implicit_functions(self.implicit_function_lo_hi);
-                let act = solver.evaluate_trial_with_context(
-                    &self.controls.mdot_scheme,
-                    try_idx,
-                    max_tries,
-                    trial_mdot,
-                    m_exp,
-                    self.rl_relative_gap[0],
-                    self.rl_relative_gap[1],
-                    m_a / m_d,
-                    RloIterReportContext {
-                        model_number: self.model_number,
-                        donor_i: self.donor_i,
-                        rl_gaps_by_star: self.rl_relative_gap_by_star(),
-                        point_mass_i: self.point_mass_i,
-                    },
-                )?;
-                self.change_factor = solver.change_factor;
-                self.implicit_function_lo_hi = solver.implicit_functions();
                 let outcome_name = match &act {
                     ImplicitStepAction::Converged(_) => "converged",
                     ImplicitStepAction::Detached => "detached",
@@ -1097,6 +1133,9 @@ impl BinarySystem {
                 }
 
                 let mut decision = match act {
+                    _ if hook_decision.is_some() => {
+                        hook_decision.take().unwrap_or(TrialDecision::Retry)
+                    }
                     ImplicitStepAction::Converged(m_conv) => {
                         self.mtransfer_rate = m_conv;
                         self.donor_started_implicit_wind = false;
@@ -1124,6 +1163,9 @@ impl BinarySystem {
                         decision,
                         TrialDecision::Terminate(reason),
                     );
+                }
+                if self.begin_ce_at_max_implicit_abs_mdot() {
+                    decision = TrialDecision::KeepGoing;
                 }
                 let mut star_redo_req: Option<(f64, usize)> = None;
                 if decision == TrialDecision::KeepGoing {
