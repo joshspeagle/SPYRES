@@ -2630,11 +2630,21 @@ pub fn eval_kap_for_range(
             })?;
             (out.kap, out.dlnkap_dlnrho, out.dlnkap_dlnt, out.kap_fracs)
         } else {
+            // `kap_get` recomputes `X`, `Z` and `zbar` from `xa` with
+            // `basic_composition_info` (`kap/public/kap_lib.f90:207-209`):
+            // `X` sums every `Z = 1` species (`prot` included) without the
+            // `get_XYZ` clamp (`chem/public/chem_lib.f90:204-219`).
+            let kap_comp = get_composition_info(catalog, chem_id, xa_k, true)
+                .map_err(|e| {
+                StarError::MicrophysicsError(format!(
+                    "kap_get composition error at zone {k}: {e}"
+                ))
+            })?;
             let out = get_kap_results(
                 kap_cfg,
-                zbar_k,
-                xh_k,
-                z_k,
+                kap_comp.zbar,
+                kap_comp.xh,
+                kap_comp.xz,
                 xc,
                 xn,
                 xo,
