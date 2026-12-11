@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `read_star_photo` (`star/private/photo_in.f90:31-319`) on a star photo
+//! `read_star_photo` (`star/private/photo_in.f90:31-319`) on star photos
 //! MESA 26.4.1 wrote, and the write-read round trip of the MESA layout
 //! (`output_star_photo`, `star/private/photo_out.f90:31-176`). #1024.
 
@@ -17,14 +17,29 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 fn read(path: &std::path::Path) -> (spyres_star::StarModel, MesaPhotoContext) {
+    // The cases use Type 2 opacities with `Zbase` at the photo's `initial_z`.
+    let z = MesaStarPhoto::decode(&std::fs::read(path).unwrap())
+        .map_or(0.02, |p| p.initial_z);
     read_star_photo(
-        StarControls::default(),
+        StarControls {
+            zbase: z,
+            ..StarControls::default()
+        },
         StarJobControls::default(),
-        "x084",
+        "restart_photo",
         path,
         None,
     )
     .expect("read_star_photo")
+}
+
+/// The restart's `finish_load_model(s, .true.)` (`init.f90:907-911`).
+fn restart(m: &mut spyres_star::StarModel) {
+    spyres_star::init::restart::finish_restart(
+        m,
+        &mut spyres_star::inlist::runner::DefaultStarExtras,
+    )
+    .expect("restart set-up");
 }
 
 fn bits(v: &[f64]) -> Vec<u64> {
@@ -142,16 +157,108 @@ fn read_star_photo_refuses_other_star_def_version() {
     assert!(res.is_err());
 }
 
-/// The `RSP` block (`rsp_photo_in`) is not ported to this layout yet and is
-/// an explicit error (#1024).
+/// The `RSP` block (`rsp_photo_in`, `star/private/rsp_def.f90:395-437`)
+/// of MESA's `rsp_BEP` photo comes back word for word when the star read
+/// from it is set up for the restart and written again (`rsp_photo_out`,
+/// `:365-394`), apart from `NSTART`, which the restart sets to `2`, the
+/// cell past `NZN`, which SPYRES writes as `0.0` (#1024), and the photo
+/// words SPYRES does not track (see
+/// [`mesa_photo_read_then_written_keeps_every_tracked_word`]).
 #[test]
-fn read_star_photo_refuses_rsp_block() {
-    let res = read_star_photo(
-        StarControls::default(),
-        StarJobControls::default(),
-        "x255",
-        &fixture("rsp_BEP_x255"),
-        None,
-    );
-    assert!(res.is_err());
+fn mesa_rsp_photo_block_read_then_written_keeps_every_word() {
+    let path = fixture("rsp_BEP_x255");
+    let orig = MesaStarPhoto::decode(&std::fs::read(&path).unwrap()).unwrap();
+    let (mut model, ctx) = read(&path);
+    assert!(model.controls.rsp_flag);
+    // The restart's `finish_load_model`: `RSP_setup_part1` with `restart`
+    // sets `NSTART = 2` (`star/private/rsp.f90:248`), and
+    // `finish_rsp_photo_in` puts the `photo_*` arrays back after `set_vars`
+    // (`star/private/rsp_def.f90:452-482`).
+    spyres_star::init::restart::finish_restart(
+        &mut model,
+        &mut spyres_star::inlist::runner::DefaultStarExtras,
+    )
+    .expect("RSP restart set-up");
+    let back = MesaStarPhoto::from_model(&model, &ctx).unwrap();
+    assert_eq!(bits(&back.xh), bits(&orig.xh));
+    assert_eq!(back.var_indices, orig.var_indices);
+    assert_eq!(back.rsp_num_periods, orig.rsp_num_periods);
+    assert_eq!(back.rsp_dt.to_bits(), orig.rsp_dt.to_bits());
+    assert_eq!(back.rsp_period.to_bits(), orig.rsp_period.to_bits());
+    assert_eq!(back.rsp_have_set_velocities, orig.rsp_have_set_velocities);
+    let (b, o) = (back.rsp.unwrap(), orig.rsp.unwrap());
+    let nz = usize::try_from(o.nzn).unwrap();
+    assert_eq!(b.nzn, o.nzn);
+    assert_eq!(bits(&b.xa), bits(&o.xa));
+    assert_eq!(bits(&b.comp), bits(&o.comp));
+    assert_eq!(b.ibotom, o.ibotom);
+    assert_eq!(b.rsp_num_periods, o.rsp_num_periods);
+    assert_eq!(bits(&b.period_stats), bits(&o.period_stats));
+    assert_eq!(bits(&b.min_scales), bits(&o.min_scales));
+    assert_eq!(b.min_scale_zones, o.min_scale_zones);
+    assert_eq!(b.psurf_from_atm.to_bits(), o.psurf_from_atm.to_bits());
+    for (i, (x, y)) in b.face_arrays.iter().zip(&o.face_arrays).enumerate() {
+        assert_eq!(bits(&x[..nz]), bits(&y[..nz]), "face array {i}");
+        assert_eq!(x[nz].to_bits(), 0, "face array {i} ghost cell");
+    }
+    assert_eq!(bits(&b.energies), bits(&o.energies));
+    let mut want_ints = o.period_ints;
+    want_ints[3] = 2;
+    assert_eq!(b.period_ints, want_ints);
+    assert_eq!(bits(&b.lina_periods), bits(&o.lina_periods));
+    assert_eq!(bits(&b.lina_growth_rates), bits(&o.lina_growth_rates));
+    assert_eq!(b.prev_period_counts, o.prev_period_counts);
+    assert_eq!(b.writing_map, o.writing_map);
+    for (i, (x, y)) in b.work_arrays.iter().zip(&o.work_arrays).enumerate() {
+        assert_eq!(bits(&x[..nz]), bits(&y[..nz]), "work array {i}");
+    }
+}
+
+/// An `RSP` photo `SPYRES` writes after a restart set-up reads back and
+/// sets up to a star that writes the same bytes.
+#[test]
+fn spyres_rsp_photo_round_trip_is_byte_identical() {
+    let (mut model, ctx) = read(&fixture("rsp_BEP_x255"));
+    restart(&mut model);
+    let first = MesaStarPhoto::from_model(&model, &ctx)
+        .unwrap()
+        .encode()
+        .unwrap();
+    let dir = std::env::temp_dir().join(format!(
+        "spyres_rsp_photo_round_trip_{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("restart_photo");
+    std::fs::write(&path, &first).unwrap();
+    let (mut again, ctx2) = read(&path);
+    restart(&mut again);
+    let second = MesaStarPhoto::from_model(&again, &ctx2)
+        .unwrap()
+        .encode()
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_dir(&dir).unwrap();
+    assert!(first == second, "round-trip RSP photo bytes differ");
+}
+
+/// A star read from MESA's `irradiated_planet` photo goes through the
+/// restart's `finish_load_model(s, .true.)`
+/// (`star/private/init.f90:907-911`) and still writes the photo's words.
+#[test]
+fn mesa_photo_restart_set_up_keeps_the_photo_state() {
+    let path = fixture("irradiated_planet_x084");
+    let orig = MesaStarPhoto::decode(&std::fs::read(&path).unwrap()).unwrap();
+    let (mut model, ctx) = read(&path);
+    spyres_star::init::restart::finish_restart(
+        &mut model,
+        &mut spyres_star::inlist::runner::DefaultStarExtras,
+    )
+    .expect("restart set-up");
+    let back = MesaStarPhoto::from_model(&model, &ctx).unwrap();
+    assert_eq!(bits(&back.dq), bits(&orig.dq));
+    assert_eq!(bits(&back.xa), bits(&orig.xa));
+    assert_eq!(bits(&back.xh), bits(&orig.xh));
+    assert_eq!(back.have_st_start_info, orig.have_st_start_info);
+    assert_eq!(back.dt_next.to_bits(), orig.dt_next.to_bits());
 }

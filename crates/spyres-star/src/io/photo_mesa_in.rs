@@ -56,9 +56,9 @@ fn to_usize(v: i32, what: &str) -> Result<usize, StarError> {
 /// built-in networks, as a `.mod` load does. Returns the star and the photo
 /// words of the run's output bookkeeping.
 ///
-/// Words with no `SPYRES` counterpart are checked rather than dropped: a
-/// photo with an `RSP` block (`rsp_photo_in`, `star/private/rsp_def.f90:
-/// 395-437`, not ported to this layout, `#1024`), a `Tsurf_factor` override
+/// An `RSP` star's block is read by `rsp_photo_in`. Words with no
+/// `SPYRES` counterpart are checked rather than dropped: a `Tsurf_factor`
+/// override
 /// (`photo_in.f90:102-106`; `SPYRES` holds `Tsurf_factor` at its default),
 /// non-default `extra_iwork`, `extra_work`, `ixtra`, `xtra` or `lxtra`
 /// words (`photo_in.f90:206-240`, which `run_star_extras` would read), or
@@ -114,15 +114,7 @@ pub fn read_star_photo(
         .map_err(|e| failed("photo", &e.to_string()))?;
     let [v_flag, u_flag, rotation_flag, rsp2_flag, rsp_flag, rti_flag, w_div_wc_flag, j_rot_flag, d_omega_flag, am_nu_rot_flag, have_mlt_vc] =
         p.flags;
-    if rsp_flag || p.rsp.is_some() {
-        // `if (s% rsp_flag) call rsp_photo_in(s, iounit, ierr)`
-        // (`photo_in.f90:279-282`).
-        debug_assert!(p.flags[FLAG_RSP] || p.rsp.is_some());
-        return Err(StarError::InvalidInput(String::from(
-            "read_star_photo: the RSP block of a MESA photo (rsp_photo_in, \
-             star/private/rsp_def.f90:395-437) is not ported yet (#1024)",
-        )));
-    }
+    debug_assert_eq!(p.flags[FLAG_RSP], p.rsp.is_some());
 
     let nz = to_usize(p.nz, "initial_y")?;
     let species = to_usize(p.species, "initial_y")?;
@@ -254,20 +246,10 @@ pub fn read_star_photo(
             p.var_indices, p.nvar_hydro
         )));
     }
-    debug_assert_eq!(
-        usize::try_from(nvar_hydro).ok(),
-        Some(m.layout.nvar_hydro)
-    );
-
     // Second part (`photo_in.f90:142-148`).
     m.dq.clone_from(&p.dq);
     m.xa.clone_from(&p.xa);
-    m.xh.clone_from(&p.xh);
-    m.try_unpack_xh()?;
-    if let Some(iwc) = m.layout.i_w_div_wc {
-        let nv = m.layout.nvar_hydro;
-        m.aux.w_div_wc = (0..nz).map(|k| p.xh[k * nv + iwc]).collect();
-    }
+    unpack_photo_xh(&mut m, &p.xh, &p.var_indices, nvar_hydro)?;
     m.omega.clone_from(&p.omega);
     m.j_rot.clone_from(&p.j_rot);
     m.mlt_vc.clone_from(&p.mlt_vc);
@@ -375,6 +357,12 @@ pub fn read_star_photo(
         need_to_set_history_names_etc: p.need_to_set_history_names_etc,
     });
 
+    // `if (s% rsp_flag) call rsp_photo_in(s, iounit, ierr)`
+    // (`photo_in.f90:279-282`).
+    if let Some(block) = &p.rsp {
+        rsp_photo_in(&mut m, block)?;
+    }
+
     // `call s% other_photo_read(s% id, iounit, ierr)` then the closing part
     // number (`photo_in.f90:284-291`): the default hook reads nothing.
     if !p.other_photo_records.is_empty() {
@@ -393,4 +381,220 @@ pub fn read_star_photo(
         history,
     };
     Ok((m, ctx))
+}
+
+/// `rsp_photo_in` (`star/private/rsp_def.f90:395-437`): the `RSP` module
+/// words of the photo onto `m`'s [`crate::rsp::def::RspState`]. The cell
+/// past `NZN` that upstream reads into each array (`n = NZN + 1`) is
+/// dropped, as `SPYRES` keeps `NZN` cells (#1024). `photo_T` to `photo_dm_bar` are
+/// kept for `finish_rsp_photo_in` (`rsp_def.f90:452-482`), which the
+/// restart's `RSP_setup_part2` runs after `set_vars`.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] if `NZN` differs from the photo's `nz`
+/// (`s% nz = NZN`, `:406`), a negative count, or a composition the
+/// network's isotopes cannot describe.
+fn rsp_photo_in(
+    m: &mut StarModel,
+    b: &crate::io::photo_mesa::MesaRspPhotoBlock,
+) -> Result<(), StarError> {
+    let nz = m.nz;
+    if usize::try_from(b.nzn).ok() != Some(nz) {
+        return Err(StarError::InvalidInput(format!(
+            "rsp_photo_in: NZN = {} but the photo has nz = {nz}",
+            b.nzn
+        )));
+    }
+    // `IBOTOM` is read back (`:410`); `SPYRES` derives it from
+    // `RSP_nz_div_IBOTOM` as `init_allocate` does (`rsp_def.f90:245`), so
+    // a photo that holds another value cannot be represented.
+    let ibotom =
+        crate::rsp::def::RspDerivedConsts::from_config(&m.controls.rsp, nz)
+            .ibotom;
+    if usize::try_from(b.ibotom).ok() != Some(ibotom) {
+        return Err(StarError::InvalidInput(format!(
+            "rsp_photo_in: the photo's IBOTOM = {} differs from \
+             NZN/RSP_nz_div_IBOTOM = {ibotom}",
+            b.ibotom
+        )));
+    }
+    let cut = |v: &[f64]| v[..nz].to_vec();
+    let fa = &b.face_arrays;
+    // `xa(1:s% species), X, Z, Y, abar, zbar, z53bar, XC, XN, XO, Xne`.
+    let mut chem =
+        crate::rsp::eos_kap::RspChemCache::from_xa(&m.chem_id, b.xa.clone())?;
+    [
+        chem.x,
+        chem.z,
+        chem.y,
+        chem.abar,
+        chem.zbar,
+        chem.z53bar,
+        chem.xc,
+        chem.xn,
+        chem.xo,
+        chem.xne,
+    ] = b.comp;
+    let r = &mut m.aux.rsp;
+    r.chem = Some(chem);
+    r.num_periods = to_usize(b.rsp_num_periods, "after rsp_photo_in")?;
+    [
+        r.rsp_dt,
+        r.period,
+        r.delta_r,
+        r.delta_mag,
+        r.grpdv,
+        r.grekm,
+        r.grekm_avg_abs,
+    ] = b.period_stats;
+    [r.rsp_tau_factor, r.min_dr_div_cs, r.min_rad_diff_time] = b.min_scales;
+    [r.i_min_dr_div_cs, r.i_min_rad_diff_time] = b.min_scale_zones;
+    r.psurf_from_atm = b.psurf_from_atm;
+    r.fr_rsp = cut(&fa[0]);
+    r.lc_rsp = cut(&fa[1]);
+    r.lt_rsp = cut(&fa[2]);
+    r.y_face_rsp = cut(&fa[3]);
+    r.ptrb_rsp = cut(&fa[4]);
+    r.chi_rsp = cut(&fa[5]);
+    r.coupl_rsp = cut(&fa[6]);
+    r.pvsc_rsp = cut(&fa[7]);
+    r.photo = Some(crate::rsp::def::RspPhotoIn {
+        t: cut(&fa[8]),
+        r: cut(&fa[9]),
+        vol: cut(&fa[10]),
+        w: cut(&fa[11]),
+        pgas: cut(&fa[12]),
+        prad: cut(&fa[13]),
+        csound: cut(&fa[14]),
+        cp: cut(&fa[15]),
+        egas: cut(&fa[16]),
+        erad: cut(&fa[17]),
+        opacity: cut(&fa[18]),
+        qq: cut(&fa[19]),
+        v: cut(&fa[20]),
+        m: cut(&fa[21]),
+        dm: cut(&fa[22]),
+        dm_bar: cut(&fa[23]),
+    });
+    [
+        r.etot,
+        r.egrv,
+        r.ethe,
+        r.ekin,
+        r.ede_start,
+        r.econ,
+        r.te,
+        r.elsta,
+        r.teff_rsp,
+        r.e0,
+        r.tt1,
+        r.te_start,
+        r.t0,
+        r.un,
+        r.ull,
+        r.vmax,
+        r.rmax,
+        r.lmax,
+        r.lmin,
+        r.ekmax,
+        r.ekmin,
+        r.ekmaxl,
+        r.ekdel,
+        r.rsta,
+        r.rmin,
+        r.periodl,
+        r.period_lin,
+        r.pdvwork,
+        r.fase0,
+    ] = b.energies;
+    let [inside, iwork, id, nstart, first] = b.period_ints;
+    r.inside = inside;
+    r.iwork = to_usize(iwork, "after rsp_photo_in")?;
+    r.id_step = to_usize(id, "after rsp_photo_in")?;
+    r.nstart = nstart;
+    r.first = first;
+    r.lina_periods = b.lina_periods;
+    r.lina_growth_rates = b.lina_growth_rates;
+    r.prev_period_counts = b.prev_period_counts;
+    r.writing_map = b.writing_map;
+    let wa = &b.work_arrays;
+    r.ppp0 = cut(&wa[0]);
+    r.ppq0 = cut(&wa[1]);
+    r.ppt0 = cut(&wa[2]);
+    r.ppc0 = cut(&wa[3]);
+    r.vv0 = cut(&wa[4]);
+    r.work = cut(&wa[5]);
+    r.workq = cut(&wa[6]);
+    r.workt = cut(&wa[7]);
+    r.workc = cut(&wa[8]);
+    // `rsp_def.f90:433-436`.
+    if r.writing_map {
+        println!(" sorry, cannot use photo to resume writing map data file");
+        r.writing_map = false;
+    }
+    Ok(())
+}
+
+/// Sets the star's hydro variables from the photo's `xh(1:nvar_hydro,
+/// 1:nz)` by the photo's `set_var_info` indices (`photo_in.f90:142,
+/// 155-160`), then packs them into `SPYRES`'s own `xh` layout and unpacks
+/// it as `unpack_xh` does (`star/private/hydro_vars.f90:271-367`). The
+/// `RSP` variables `RSP_Et`, `erad` and `Fr` go to the `RSP` state, as
+/// `SPYRES` keeps them outside `xh`.
+fn unpack_photo_xh(
+    m: &mut StarModel,
+    xh: &[f64],
+    idx: &[i32; 26],
+    nvar_hydro: i32,
+) -> Result<(), StarError> {
+    let nz = m.nz;
+    let nv = usize::try_from(nvar_hydro).unwrap_or(0);
+    let col = |slot: usize| -> Option<Vec<f64>> {
+        let i = usize::try_from(idx[slot]).ok().filter(|&i| i > 0)?;
+        Some((0..nz).map(|k| xh[k * nv + i - 1]).collect())
+    };
+    if let Some(v) = col(0) {
+        m.lnd = v;
+    }
+    if let Some(v) = col(1) {
+        m.ln_t = v;
+    }
+    if let Some(v) = col(2) {
+        m.ln_r = v;
+    }
+    if let Some(v) = col(3) {
+        m.lum = v;
+    }
+    if let Some(v) = col(4) {
+        m.aux.rsp.et_rsp = v;
+    }
+    if let Some(v) = col(5) {
+        m.aux.rsp.erad_rsp = v;
+    }
+    if let Some(v) = col(6) {
+        m.aux.rsp.fr_rsp = v;
+    }
+    if let Some(v) = col(7) {
+        m.v = v;
+    }
+    if let Some(v) = col(8) {
+        m.u = v;
+    }
+    if let Some(v) = col(9) {
+        m.aux.alpha_rti_xh = v;
+    }
+    if let Some(w) = col(10) {
+        m.aux.rsp.et_rsp = w.iter().map(|w| w * w).collect();
+    }
+    if let Some(v) = col(11) {
+        m.aux.rsp.hp_face = v;
+    }
+    if let Some(v) = col(12) {
+        m.aux.w_div_wc = v;
+    }
+    if m.aux.alpha_rti.len() < nz && idx[9] > 0 {
+        m.aux.alpha_rti.resize(nz, 0.0);
+    }
+    m.pack_xh();
+    m.try_unpack_xh()
 }

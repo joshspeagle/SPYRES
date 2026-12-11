@@ -98,6 +98,8 @@ pub fn check_cycle_completed(
         let te_st = model.aux.rsp.te_start;
         t0 = te_st - (te_st - tet) * ull / (ull - un);
     }
+    // `T0` is a module variable (`star/private/rsp.f90:987-989`).
+    model.aux.rsp.t0 = t0;
     if min_period > 0.0 && t0 - model.aux.rsp.tt1 < min_period {
         return Ok(false);
     }
@@ -119,6 +121,13 @@ pub fn check_cycle_completed(
             )));
         }
         model.aux.rsp.rmax = r_surf_sun;
+        write_cycle_report(model, tet)?;
+        // `rsp.f90:1015-1017`.
+        model.aux.rsp.prev_period_counts = [
+            count_i32(model.num_retries),
+            count_i32(model.model_number),
+            count_i32(model.total_num_solver_iterations),
+        ];
         model.aux.rsp.tt1 = t0;
         model.aux.rsp.inside = 1;
         model.aux.rsp.vmax = 0.0;
@@ -129,6 +138,61 @@ pub fn check_cycle_completed(
         model.aux.rsp.id_step = 0;
         Ok(false)
     }
+}
+
+/// A step counter as the Fortran default integer upstream keeps it.
+fn count_i32(n: usize) -> i32 {
+    i32::try_from(n).unwrap_or(i32::MAX)
+}
+
+/// The cycle line `check_cycle_completed` writes when a period completes
+/// (`star/private/rsp.f90:1003-1014`): period number and length in days,
+/// `RMAX - RMIN` in solar radii, the cycle's peak `v/cs`, and the retries,
+/// steps and solver iterations per step since the previous cycle, from the
+/// counts of [`crate::rsp::def::RspState::prev_period_counts`].
+///
+/// # Errors
+/// [`StarError::InvalidInput`] if the record cannot be formatted.
+fn write_cycle_report(model: &StarModel, time: f64) -> Result<(), StarError> {
+    use spyres_utils::fortran_format::{FortranFormat, FortranValue as V};
+    let rsp = &model.aux.rsp;
+    let [prev_retries, prev_steps, prev_iters] = rsp.prev_period_counts;
+    let model_number = i64::from(count_i32(model.model_number));
+    let steps = model_number - i64::from(prev_steps);
+    let iters = i64::from(count_i32(model.total_num_solver_iterations))
+        - i64::from(prev_iters);
+    let fmt = FortranFormat::parse(
+        "(a7,i7,f11.5,a9,f11.5,a14,f9.5,a9,i3,a7,i6,a16,f9.5,a6,i10,a6,f10.3)",
+    )
+    .map_err(StarError::InvalidInput)?;
+    let records = fmt
+        .write_statement(&[
+            V::Str("period"),
+            V::Int(rsp.num_periods as i64),
+            V::Real(rsp.period / (24.0 * 3600.0)),
+            V::Str("delta R"),
+            V::Real(rsp.rmax - rsp.rmin),
+            V::Str("max vsurf/cs"),
+            V::Real(rsp.vmax),
+            V::Str("retries"),
+            V::Int(
+                i64::from(count_i32(model.num_retries))
+                    - i64::from(prev_retries),
+            ),
+            V::Str("steps"),
+            V::Int(steps),
+            V::Str("iters/step"),
+            V::Real(iters as f64 / steps as f64),
+            V::Str("model"),
+            V::Int(model_number),
+            V::Str("days"),
+            V::Real(time / (24.0 * 3600.0)),
+        ])
+        .map_err(StarError::InvalidInput)?;
+    for r in records {
+        println!("{r}");
+    }
+    Ok(())
 }
 
 /// Computes the running cycle $P\,\mathrm{d}V$ growth rate `grpdv`

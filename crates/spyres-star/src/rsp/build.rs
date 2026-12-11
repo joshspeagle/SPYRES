@@ -210,6 +210,10 @@ fn do_rsp_build_with_rng(
     let mx = model.controls.rsp_mass * dc_init.sunm;
     let l_surf = model.controls.rsp_l * dc_init.sunl;
     let te = model.controls.rsp_teff;
+    // `NSTART = 1` (`star/private/rsp.f90:80`) and `TE = s% RSP_Teff`
+    // (`star/private/rsp_build.f90:137`).
+    model.aux.rsp.nstart = 1;
+    model.aux.rsp.te = te;
     let th0 = model.controls.rsp.t_anchor;
     let tin = model.controls.rsp.t_inner;
     let nzt = model.controls.rsp.nz_outer;
@@ -249,6 +253,9 @@ fn do_rsp_build_with_rng(
     };
 
     model.aux.rsp.iwork = 0;
+    // `TEFF = TE; RSTA = R(NZN)` (`star/private/rsp_build.f90:270-271`).
+    model.aux.rsp.teff_rsp = te;
+    model.aux.rsp.rsta = grid.r[grid.nzn];
     model.teff = te;
     model.v.fill(0.0);
     model.v_center = 0.0;

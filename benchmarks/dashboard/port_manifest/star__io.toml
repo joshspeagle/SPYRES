@@ -142,10 +142,10 @@ module = "star"
 upstream_lines = 179
 upstream_sha256 = "61a9ce57ba8eac0d90458bf4479fe7cc1b86f37e99cd0f6cdb883e157f664ca3"
 status = "ported_unchecked"
-spyres_files = ["crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/state/aux_hooks.rs"]
-notes = "ported `output_star_photo` (`try_write_photo_bytes`, `write_photo_bytes`) in `photo_io.rs` with binary checkpoint serialization and `need_to_setvars = true`"
+spyres_files = ["crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/io/photo_mesa.rs", "crates/spyres-star/src/io/photo_mesa_build.rs", "crates/spyres-star/src/state/aux_hooks.rs"]
+notes = "output_star_photo writes the MESA layout (io/photo_mesa_build.rs from_model, encoded by io/photo_mesa.rs), RSP block included (L-restart 1b, #1024); words SPYRES does not track are written with their starting values and unset-memory words as 0.0 (#1673, #1024). The serde snapshot in photo_io.rs remains for in-process restart parity checks."
 [files.routine_map]
-"output_star_photo" = "crates/spyres-star/src/io/photo_io.rs::output_star_photo+try_write_photo_bytes+write_photo_bytes"
+"output_star_photo" = "crates/spyres-star/src/io/photo_mesa_build.rs::mesa_star_photo_bytes+MesaStarPhoto::from_model"
 
 [[files]]
 upstream_path = "star/private/profile.f90"

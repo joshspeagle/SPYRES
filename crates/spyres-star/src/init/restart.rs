@@ -64,8 +64,9 @@ pub(crate) fn load_restart_photo(
 /// (`star/private/init.f90:907-911`): `finish_load_model(s, .true., ierr)`
 /// and the `max_years_for_timestep` cap on `dt_next`.
 ///
-/// `init_def` (`:907`) sets the `RSP` module constants; an `RSP` photo is
-/// refused when it is read, so it has nothing to do here. Before
+/// `init_def` (`:907`) sets the `RSP` module constants, which `SPYRES`
+/// derives from the controls where they are used. An `RSP` star finishes
+/// through `rsp_setup_model` with `restart`. Before
 /// `finish_load_model` the star's EOS state and start values are filled as
 /// for a `.mod` load (`finish_init_model`); `generations` stays at the `0`
 /// of `alloc_star_data` (`init.f90:514`), which only a built or `.mod`
@@ -73,11 +74,31 @@ pub(crate) fn load_restart_photo(
 ///
 /// # Errors
 /// The errors of `finish_load_model`.
-pub(crate) fn finish_restart(
+pub fn finish_restart(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
     let dq = model.dq.clone();
+    if model.controls.rsp_flag {
+        // The mesh and basic variables of an `RSP` `.mod` load
+        // (`read_mod_str_with_dir`), then `finish_load_model`'s `RSP`
+        // set-up with `restart` (`star/private/read_model.f90:150-181`,
+        // `star/private/rsp.f90:247-250, 306-309`), which also applies the
+        // `max_years_for_timestep` cap (`init.f90:909-910`).
+        model.set_qs();
+        model.set_xqs();
+        model.set_m_and_dm();
+        model.pack_xh();
+        model.set_m_grav_and_grav()?;
+        model.try_unpack_xh()?;
+        crate::micro::micro::set_basic_vars(model)?;
+        model.save_start_values()?;
+        model.save_old_values();
+        model.dq = dq;
+        model.generations = 0;
+        crate::inlist::runner::install_star_aux_hooks(&*extras, model);
+        return crate::rsp::driver::rsp_setup_model(model, false, true);
+    }
     model.finish_init_model()?;
     model.dq = dq;
     model.generations = 0;

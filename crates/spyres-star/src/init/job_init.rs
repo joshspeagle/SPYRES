@@ -674,12 +674,23 @@ fn init_or_update_model_impl_inner(
     let mut model = if restart {
         // `star_load_restart_photo(id, restart_filename, ierr)`
         // (`star/job/run_star_support.f90:1620-1622`).
-        crate::init::restart::load_restart_photo(
+        let mut m = crate::init::restart::load_restart_photo(
             bundle,
             controls.clone(),
             job.clone(),
             restart_file.as_deref().unwrap_or_default(),
-        )?
+        )?;
+        if m.controls.rsp_flag {
+            // An `RSP` star takes the `RSP` set-up of `finish_load_model`
+            // (`star/private/read_model.f90:150-181`) and, as the other
+            // `RSP` routes here, skips the general `&star_job` changes.
+            carry_extras_hooks(&hooks, &mut m);
+            crate::init::restart::finish_restart(&mut m, extras)?;
+            m.save_old_values();
+            extras.extras_startup(&mut m, true)?;
+            return Ok(InitModelOutcome::Model(Box::new(m)));
+        }
+        m
     } else if let Some(mut prev) = existing_model {
         // `model_builder` starts with `s% dt = 0` and `s% termination_code =
         // -1` (`star/private/init.f90:896-897`); the routes below build or
