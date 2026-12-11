@@ -16,7 +16,7 @@
 
 use crate::controls::StarError;
 use crate::io::history::specs::{HistoryColumnSpec, HistoryIsoQuery};
-use crate::io::history_extra::{
+use crate::io::history::spec_codes::{
     AVERAGE_XA_OFFSET, BURNING_OFFSET, BURN_RELR_OFFSET, CATEGORY_OFFSET,
     CENTER_XA_OFFSET, CZ_MAX_OFFSET, CZ_TOP_MAX_OFFSET, C_LOG_EPS_BURN_OFFSET,
     LOG_AVERAGE_XA_OFFSET, LOG_CENTER_XA_OFFSET, LOG_SURFACE_XA_OFFSET,
@@ -170,6 +170,11 @@ pub fn history_spec_code(
         HistoryColumnSpec::BurnQtop(ii) => BURNING_OFFSET + 2 * ii,
         HistoryColumnSpec::BurnRelrType(ii) => BURN_RELR_OFFSET + 2 * ii - 1,
         HistoryColumnSpec::BurnRelrTop(ii) => BURN_RELR_OFFSET + 2 * ii,
+        // `rate_offset + i` for 1-based net reaction `i`
+        // (`history.f90:1011-1014, 1272-1302`).
+        HistoryColumnSpec::Rate(kind, i, _) => {
+            crate::io::history::spec_codes::rate_offset(*kind) + i
+        }
         HistoryColumnSpec::ColorBolMag(_)
         | HistoryColumnSpec::ColorBolFlux(_)
         | HistoryColumnSpec::ColorInterpRad(_)

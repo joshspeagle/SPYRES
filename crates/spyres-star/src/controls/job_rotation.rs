@@ -7,6 +7,7 @@
 //! ZAMS without rotation, then `do_rotation` (`:960-992`) when it rotates.
 
 use spyres_const::{L_SUN, R_SUN};
+use spyres_kap::op_mono::fortran_write::{a55, d26_16};
 use spyres_math::{exp10, log10};
 
 use crate::controls::StarError;
@@ -85,6 +86,14 @@ fn relax_tau_factor(model: &mut StarModel) {
     let job = &model.job;
     let tau = model.controls.tau_factor;
     let target = job.relax_to_this_tau_factor;
+    // `:1074-1077`: list-directed `write(*,*)` of a string and a logical,
+    // then two format `1` lines (`include/formats`: `(a55,99(1pd26.16))`).
+    println!(
+        " relax_to_this_tau_factor < s% tau_factor {}",
+        if target < tau { 'T' } else { 'F' }
+    );
+    println!("{}{}", a55("relax_to_this_tau_factor"), d26_16(target));
+    println!("{}{}", a55("s% tau_factor"), d26_16(tau));
     let next = if target < tau {
         let next = exp10(safe_log10(tau) - job.dlogtau_factor);
         if next < target {
@@ -102,6 +111,13 @@ fn relax_tau_factor(model: &mut StarModel) {
     };
     if next != tau {
         model.controls.tau_factor = next;
+        // `:1088`.
+        println!(
+            "{}{}{}",
+            a55("relax_tau_factor"),
+            d26_16(next),
+            d26_16(model.job.relax_to_this_tau_factor)
+        );
         model.aux.need_to_setvars = true;
     }
 }
@@ -127,6 +143,12 @@ fn adjust_tau_factor(model: &mut StarModel) {
         && after_he_burn(model, job.set_tau_factor_after_core_he_burn)
     {
         model.controls.tau_factor = job.set_to_this_tau_factor;
+        // `:929`.
+        println!(
+            "{}{}",
+            a55("set_tau_factor_after_core_He_burn"),
+            d26_16(model.controls.tau_factor)
+        );
         model.aux.need_to_setvars = true;
     }
     if job.set_tau_factor_after_core_c_burn > 0.0
@@ -134,6 +156,12 @@ fn adjust_tau_factor(model: &mut StarModel) {
         && after_c_burn(model, job.set_tau_factor_after_core_c_burn)
     {
         model.controls.tau_factor = job.set_to_this_tau_factor;
+        // `:939`.
+        println!(
+            "{}{}",
+            a55("set_tau_factor_after_core_C_burn"),
+            d26_16(model.controls.tau_factor)
+        );
         model.aux.need_to_setvars = true;
     }
     if job.relax_tau_factor_after_core_he_burn > 0.0

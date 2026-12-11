@@ -14,8 +14,7 @@ use spyres_star::pulse::cafein::{export_cafein, get_cafein_data};
 use spyres_star::pulse::exporters::fortran_e_no_1p;
 use spyres_star::pulse::fgong::PulseDataInput;
 use spyres_star::pulse::gr1d::{
-    export_gr1d, export_gr1d_strict, get_gr1d_data_strict,
-    write_gr1d_data_strict,
+    export_gr1d_strict, get_gr1d_data_strict, write_gr1d_data_strict,
 };
 use spyres_star::pulse::gsm::{encode_gsm_hdf5, try_export_gsm_data};
 use spyres_star::pulse::gyre_data::{get_gyre_data, GyreDataInput};
@@ -23,9 +22,7 @@ use spyres_star::pulse::osc::get_osc_data;
 use spyres_star::pulse::pulse::{
     get_pulse_data, write_pulse_data, PulseDataset, PulseSerialized,
 };
-use spyres_star::pulse::saio::{
-    export_saio, export_saio_strict, get_saio_data_strict,
-};
+use spyres_star::pulse::saio::{export_saio_strict, get_saio_data_strict};
 use spyres_star::rsp::rsp2::{rsp2_flux_limiter, X_ALFAS};
 use spyres_star::rsp::rsp2_ad::{
     eval_rsp2_hp_face_ad, eval_rsp2_ptrb_cell_ad, update_rsp2_vars_ad,
@@ -36,7 +33,7 @@ use spyres_star::rsp::rsp2_eqns::{
 use spyres_star::rsp::rsp2_remesh::remesh_for_rsp2;
 use spyres_star::{
     eval_center_rho, eval_face, eval_henyey_equations, eval_photosphere_info,
-    export_gyre, export_pulse_by_format, export_pulse_data_text,
+    export_gyre, export_pulse_data_text,
     record_start_of_step_energy_integrals, set_hydro_vars, StarControls,
     StarJobControls, StarModel, VarLayout,
 };
@@ -142,11 +139,11 @@ fn test_pulse_exporters_gsm_matches_get_gyre_data_and_case_insensitive_text() {
 
     let mut atm_model = model.clone();
     atm_model.controls.add_atmosphere_to_pulse_data = true;
-    let gsm_txt = export_pulse_by_format(&atm_model, "gsm", true)
-        .expect("gsm text with atm");
-    assert!(gsm_txt.contains("# GSM v120"));
+    let gsm_atm_120 = try_export_gsm_data(&atm_model, true, false, true, 120)
+        .expect("gsm v120 with atm");
+    assert_eq!(gsm_atm_120.datasets.len(), 19);
     atm_model.controls.atm_option = AtmOption::Table;
-    assert!(export_pulse_by_format(&atm_model, "gsm", true).is_err());
+    assert!(try_export_gsm_data(&atm_model, true, false, true, 120).is_err());
 
     let gyre_upper =
         export_gyre(&model, true, false, false).expect("export_gyre");
@@ -230,11 +227,6 @@ fn test_pulse_saio_gr1d_decisions43_errors_and_pulse_utils_eval_face() {
         .expect_err("GR1D missing j increment per #169");
     assert!(gr1d_err.to_string().contains("#169"));
     assert!(get_gr1d_data_strict(&model).is_err());
-
-    let legacy_saio = export_saio(&model, true, false).expect("export_saio");
-    assert_eq!(legacy_saio.lines().count(), 1 + 4 * model.nz);
-    let legacy_gr1d = export_gr1d(&model);
-    assert_eq!(legacy_gr1d.lines().count(), 1 + model.nz);
 
     // Cubic `eval_face` matches `interp_4_to_1` (`star_utils.f90:792`) exactly.
     let k = model.nz / 2;
@@ -608,13 +600,4 @@ fn test_pulse_m5_b1_atm_schema120_qsort_gsm_hdf5_and_dispatch() {
         write_pulse_data(&model, " fgong", &fg_trailing).is_err(),
         "write_pulse_data must reject leading whitespace"
     );
-
-    let mut saio_edge = model.clone();
-    let ns = saio_edge.species.max(1);
-    for slot in &mut saio_edge.xa[ns..2 * ns] {
-        *slot = f64::NAN;
-    }
-    let saio_txt = export_saio(&saio_edge, true, false)
-        .expect("export_saio handles NaN via f_min_mesa/f_max_mesa");
-    assert!(!saio_txt.contains("NaN") && !saio_txt.contains("nan"));
 }

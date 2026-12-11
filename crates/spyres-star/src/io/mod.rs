@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! History, profile, report formatting, .mod/.photo I/O, stepdump, phase tap, and replay tap.
 
+pub(crate) mod columns_list;
 pub mod history;
 pub mod history_cols_legacy;
-pub mod history_extra;
 pub mod log_reader;
 pub mod logs_writer;
 pub mod model_io;

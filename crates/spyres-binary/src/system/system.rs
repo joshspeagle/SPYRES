@@ -265,6 +265,15 @@ pub struct BinarySystem {
     /// Common-envelope state (`CE_init`, `CE_num1`, ..., `binary_data.inc`).
     #[serde(default)]
     pub ce: crate::physics::ce::BinaryCeState,
+    /// `b% binary_history_column_spec`
+    /// (`binary/private/binary_history_specs.f90:37-211`), which a star's
+    /// `get1_hist_value` reads through `data_for_binary_history_columns`
+    /// (`star/private/history.f90:3315-3333`). The run driver resolves it
+    /// when a star's terminal summary traces a name that is not a star
+    /// history column; `None` otherwise.
+    #[serde(skip, default)]
+    pub history_column_specs:
+        Option<Vec<crate::history::columns::BinaryHistoryColumnSpec>>,
 }
 
 impl BinarySystem {

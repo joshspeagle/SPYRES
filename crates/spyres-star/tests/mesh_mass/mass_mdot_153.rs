@@ -216,7 +216,7 @@ fn adjust_mass_zero_delta_m_resets_k_below_just_added_and_step_hist() {
 
     assert!(model.k_below_just_added > 1);
     assert!(model.aux.k_below_const_q > 1);
-    assert!(model.aux.k_for_test_cpt_abs_mdot_div_l > 1);
+    assert!(model.run_counters.k_for_test_cpt_absmdot_div_l > 1);
     assert!(model.aux.k_const_mass > 0);
     assert!(model.eps_mdot.iter().any(|&v| v != 0.0));
     assert_ne!(model.aux.step_hist.total_energy_before_adjust_mass, 0.0);
@@ -240,7 +240,7 @@ fn adjust_mass_zero_delta_m_resets_k_below_just_added_and_step_hist() {
 
     assert_eq!(model.k_below_just_added, 1);
     assert_eq!(model.aux.k_below_const_q, k_below_const_q_before);
-    assert_eq!(model.aux.k_for_test_cpt_abs_mdot_div_l, 1);
+    assert_eq!(model.run_counters.k_for_test_cpt_absmdot_div_l, 1);
     assert_eq!(model.aux.k_const_mass, 0);
     assert!(model.eps_mdot.iter().all(|&v| v == 0.0));
     assert_eq!(model.aux.step_hist.total_energy_before_adjust_mass, 0.0);

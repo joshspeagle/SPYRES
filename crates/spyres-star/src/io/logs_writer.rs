@@ -12,7 +12,7 @@ use crate::io::history::{
 };
 use crate::io::profile::writer::{
     format_star_profile_parts_with_extras_impl, validate_extra_profile_inputs,
-    write_pulse_data_sidecar,
+    write_profile_sidecars, zero_unused_velocity_and_omega, DELTA_PRIORITY,
 };
 use crate::io::profile::{
     default_star_profile_specs, resolve_star_profile_columns,
@@ -248,6 +248,17 @@ impl StarLogsWriter {
             photo_filenames: Default::default(),
         };
         if model.job.profile_starting_model && write_profs {
+            // `save_profile` at the start of the run goes through
+            // `do_save_profiles`, which zeroes `v`, `u` and `omega` when
+            // their flags are off (`star/job/run_star_support.f90:482-487`,
+            // `star/private/profile.f90:960-962`). This constructor only
+            // reads the model, so the profile is written from a zeroed
+            // copy and the model itself keeps its arrays until the next
+            // profile save zeroes them (not verified against MESA for
+            // history columns that read `v`, `u` or `omega` in between).
+            let mut zeroed = model.clone();
+            zero_unused_velocity_and_omega(&mut zeroed);
+            let model = &zeroed;
             let (extra_hdr, extra_cols) = fetch_starting_profile_extras(model)?;
             let ctx = StepReportContext::compute_checked(model)?;
             out.profiles_index.save_profile_reading_index(
@@ -283,10 +294,6 @@ impl StarLogsWriter {
             return;
         };
         let o = &model.controls.output;
-        let d = crate::controls::ctrls_io::ControlsUnwiredState::default();
-        let nml = |key: &str, default: &str| -> String {
-            crate::io::photo_mesa_build::namelist_string(model, key, default)
-        };
         let dir = o.log_directory.as_str();
         let name = |prefix: &str, suffix: &str| {
             crate::io::photo_mesa_build::mesa_log_filename(
@@ -294,25 +301,19 @@ impl StarLogsWriter {
             )
         };
         let controls_name = name(
-            &nml("controls_data_prefix", &d.controls_data_prefix),
-            &nml("controls_data_suffix", &d.controls_data_suffix),
+            o.controls_data_prefix.as_str(),
+            o.controls_data_suffix.as_str(),
         );
         let profile_name = name(
             o.profile_data_prefix.as_str(),
             o.profile_data_suffix.as_str(),
         );
         self.photo_filenames[0].clone_from(&controls_name);
-        self.photo_filenames[1] = name(
-            &nml("model_data_prefix", &d.model_data_prefix),
-            &nml("model_data_suffix", &d.model_data_suffix),
-        );
+        self.photo_filenames[1] =
+            name(o.model_data_prefix.as_str(), o.model_data_suffix.as_str());
         self.photo_filenames[2] =
             format!("{profile_name}{}", o.profile_data_header_suffix.trim());
-        if crate::io::photo_mesa_build::namelist_bool(
-            model,
-            "write_controls_info_with_profile",
-            d.write_controls_info_with_profile,
-        ) {
+        if o.write_controls_info_with_profile {
             self.photo_filenames[3] = controls_name;
         }
     }
@@ -604,6 +605,10 @@ impl StarLogsWriter {
             return Ok(());
         }
 
+        if prof_due {
+            // `do_save_profiles` (`star/private/profile.f90:960-962`).
+            zero_unused_velocity_and_omega(model);
+        }
         let ctx = StepReportContext::compute_checked(model)?;
 
         // Upstream `finish_step` (`evolve.f90:2318-2336`) saves profiles first,
@@ -633,7 +638,7 @@ impl StarLogsWriter {
             model.aux.step_hist.need_to_save_profiles_now = false;
             // `do_save_profiles` resets the priority to `delta_priority`
             // after writing (`star/private/profile.f90:997`).
-            model.aux.step_hist.save_profiles_model_priority = 1;
+            model.aux.step_hist.save_profiles_model_priority = DELTA_PRIORITY;
         }
 
         if hist_due {
@@ -692,7 +697,9 @@ impl StarLogsWriter {
             })?;
             // `star_write_profile_info` -> `do_profile_info`
             // (`star/job/run_star_support.f90:797`,
-            // `star/private/profile.f90:671-716`).
+            // `star/private/profile.f90:671-716`): the save lines, then the
+            // files written with the profile, named as for the last numbered
+            // profile (`:339-355, 675-708`).
             crate::io::terminal::write_profile_save_lines(
                 model,
                 &crate::io::profile::writer::profile_fname1(
@@ -700,7 +707,11 @@ impl StarLogsWriter {
                     &model.job.filename_for_profile_when_terminate,
                 ),
             );
-            write_pulse_data_sidecar(model, &out_path)?;
+            write_profile_sidecars(
+                model,
+                &out_path,
+                self.profiles_index.sidecar_filenames.as_ref(),
+            )?;
             // `do_profile_info` records the file it wrote
             // (`star/private/profile.f90:483-488, 669`).
             self.photo_filenames[2] = format!(

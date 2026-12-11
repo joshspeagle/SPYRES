@@ -14,11 +14,11 @@ use crate::evolve::core_masses::{
     eval_core_infall_and_rebound_cms, get_ejecta_mass, get_remnant_mass,
 };
 use crate::io::history::eval::eval_photosphere_xz;
+use crate::io::history::integrals::{apsidal_constant, get_int_k_r_dr};
 use crate::io::history::{
     evaluate_star_history_row, evaluate_star_history_row_with_ctx,
     parse_star_history_columns, HistoryColumnSpec, MesaCellValue,
 };
-use crate::io::history_extra::{apsidal_constant, get_int_k_r_dr};
 use crate::io::report::{
     eval_astero_report_scalars, eval_shock_info, eval_upstream_omega_crit,
     get_lrad_div_ledd, safe_log10, StepReportContext,

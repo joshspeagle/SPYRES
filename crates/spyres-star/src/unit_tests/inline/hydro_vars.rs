@@ -45,39 +45,6 @@ impl crate::state::aux_hooks::StarModelHook for HalfCgrav {
     }
 }
 
-#[test]
-fn other_cgrav_hook_with_rotation_or_rsp_is_an_explicit_error() {
-    let mut m = model(&["h1", "he4"], &[0.7, 0.3, 0.7, 0.3]);
-    m.controls.use_other_cgrav = true;
-    m.aux.other_cgrav =
-        Some(crate::state::aux_hooks::StarModelHookHandle::new(HalfCgrav));
-    assert!(check_other_cgrav_step_call_points(&m).is_ok());
-    m.controls.rotation_flag = true;
-    let err = check_other_cgrav_step_call_points(&m).unwrap_err();
-    assert!(format!("{err}").contains("evolve.f90:339-341"), "{err}");
-    m.controls.rotation_flag = false;
-    m.controls.rsp_flag = true;
-    let err = check_other_cgrav_step_call_points(&m).unwrap_err();
-    assert!(format!("{err}").contains("evolve.f90:583-586"), "{err}");
-    m.controls.use_other_cgrav = false;
-    assert!(check_other_cgrav_step_call_points(&m).is_ok());
-}
-
-/// With no hook installed upstream calls `default_other_cgrav`
-/// (`star/other/other_cgrav.f90:33-43`), which rewrites
-/// `standard_cgrav` at the rotation and RSP call points too, so neither
-/// is an error.
-#[test]
-fn use_other_cgrav_without_hook_passes_rotation_and_rsp_call_points() {
-    let mut m = model(&["h1", "he4"], &[0.7, 0.3, 0.7, 0.3]);
-    m.controls.use_other_cgrav = true;
-    m.controls.rotation_flag = true;
-    assert!(check_other_cgrav_step_call_points(&m).is_ok());
-    m.controls.rotation_flag = false;
-    m.controls.rsp_flag = true;
-    assert!(check_other_cgrav_step_call_points(&m).is_ok());
-}
-
 /// `default_other_cgrav` sets `cgrav(:) = standard_cgrav`
 /// (`star/other/other_cgrav.f90:42`); an installed hook replaces it.
 #[test]

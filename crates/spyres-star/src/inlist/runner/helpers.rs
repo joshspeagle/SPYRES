@@ -322,8 +322,19 @@ pub fn write_pulse_data_to_case_dir(
             })?;
         }
     }
-    let text = crate::pulse::exporters::export_pulse_with_controls(model)?;
-    fs::write(&out_path, text).map_err(|e| {
+    // `star_export_pulse_data(id, s%pulse_data_format,
+    // s%job%save_pulse_data_filename, s%add_center_point_to_pulse_data,
+    // s%keep_surface_point_for_pulse_data, s%add_atmosphere_to_pulse_data,
+    // ierr)` (`star/job/run_star_support.f90:1283-1287`).
+    crate::pulse::pulse::export_pulse_data(
+        model,
+        &model.job.pulse_data_format,
+        &out_path,
+        model.controls.add_center_point_to_pulse_data,
+        model.controls.output.keep_surface_point_for_pulse_data,
+        model.controls.add_atmosphere_to_pulse_data,
+    )
+    .map_err(|e| {
         StarError::IoError(format!(
             "failed to write pulsation data {}: {e}",
             out_path.display()

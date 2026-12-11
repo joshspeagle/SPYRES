@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_star::io::terminal::HistoryValueSources;
 use spyres_star::state::aux_hooks::TerminalOutputTarget;
 use spyres_star::inlist::runner::termination_code_string_okay_opt;
 use spyres_star::{
@@ -16,6 +17,7 @@ use spyres_star::{
     InlistLoadOptions, StarError, StarModel, ZamsCatalog,
 };
 
+use crate::history::columns::resolve_binary_history_columns;
 use crate::history::pgbinary_data::PgbinaryData;
 use crate::history::writer::BinaryLogsWriter;
 use crate::inlist::controls::BinaryInlistControls;
@@ -391,19 +393,31 @@ pub fn run_binary_test_suite_case_with_extras(
         inlist_opts,
     )?;
 
-    let donor = init_binary_star_component(
+    // Each star copies its terminal output to `extra_terminal_output_file`
+    // in the run directory (`star/private/do_one_utils.f90:116-246`), from
+    // the initial orbit synchronisation on (`binary/private/
+    // run_binary_support.f90:319-340`); with both stars allocated the
+    // summary starts with the star id (`:300-304`).
+    let terminal_target = |idx: usize| {
+        logs_opts.output_root.map(|root| TerminalOutputTarget {
+            root: root.to_path_buf(),
+            star_id: bctrl.evolve_both_stars.then_some(idx),
+        })
+    };
+    let mut donor = init_binary_star_component(
         case_dir,
         &bctrl.inlist_names[0],
         bctrl.m1_msun,
         inlist_opts,
     )?;
+    donor.aux.step_hist.terminal_output = terminal_target(1);
     let mut bin = if bctrl.evolve_both_stars {
         // Star 2 is the second star `before_evolve_loop` allocates, so its
         // `s% id` is 2 during its `relax_Z` / `relax_Y` startup phases
         // (`binary/private/run_binary_support.f90:222-250`); step dumps of
         // those phases carry that id.
         rates_run.begin_star();
-        let accretor = spyres_star::io::stepdump::with_star_id(2, || {
+        let mut accretor = spyres_star::io::stepdump::with_star_id(2, || {
             init_binary_star_component(
                 case_dir,
                 &bctrl.inlist_names[1],
@@ -411,6 +425,7 @@ pub fn run_binary_test_suite_case_with_extras(
                 inlist_opts,
             )
         })?;
+        accretor.aux.step_hist.terminal_output = terminal_target(2);
         // `run_binary_support.f90:285-294`: reject colliding termination `.mod` paths.
         if donor.job.save_model_when_terminate
             && accretor.job.save_model_when_terminate
@@ -449,18 +464,17 @@ pub fn run_binary_test_suite_case_with_extras(
     }
     bin.apply_binary_job_controls_after(false)?;
 
-    // Each star copies its terminal output to `extra_terminal_output_file`
-    // in the run directory (`star/private/do_one_utils.f90:116-246`); with
-    // both stars allocated the summary starts with the star id (`:300-304`).
-    let num_stars = (1..=2).filter(|&i| bin.star_ref(i).is_some()).count();
-    for idx in 1..=2_usize {
-        if let Some(star) = bin.star_mut(idx) {
-            star.aux.step_hist.terminal_output =
-                logs_opts.output_root.map(|root| TerminalOutputTarget {
-                    root: root.to_path_buf(),
-                    star_id: (num_stars > 1).then_some(idx),
-                });
-        }
+    // `get1_hist_value` searches the binary history columns for a trace name
+    // that is not a star history column (`star/private/history.f90:
+    // 3315-3333`); the summary is written only with a run directory.
+    if logs_opts.output_root.is_some()
+        && (1..=2).any(|i| {
+            bin.star_ref(i)
+                .is_some_and(spyres_star::io::terminal::trace_history_needs_get1)
+        })
+    {
+        bin.history_column_specs =
+            Some(resolve_binary_history_columns(&bin, Some(case_dir))?);
     }
     let mut logs_writer = if logs_opts.output_root.is_some()
         || logs_opts.explicit_binary_history_file.is_some()
@@ -672,8 +686,15 @@ pub fn run_binary_test_suite_case_with_extras(
     // `after_evolve_loop` for each star (`binary/private/
     // run_binary_support.f90:805-819`, `star/job/run_star_support.f90:883-897`).
     for idx in 1..=2_usize {
+        let binary = bin.binary_history_values_for_get1(idx)?;
         if let Some(star) = bin.star_mut(idx) {
-            spyres_star::io::terminal::after_evolve_terminal_output(star)?;
+            spyres_star::io::terminal::after_evolve_terminal_output(
+                star,
+                &HistoryValueSources {
+                    extras: &DefaultStarExtras,
+                    binary,
+                },
+            )?;
         }
     }
 

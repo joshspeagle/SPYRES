@@ -24,7 +24,7 @@ use spyres_eos::{
     eos_dt_get, eos_dt_get_rho, EosConfig, I_CHI_RHO, I_CHI_T, I_ETA, I_GAMMA1,
     I_LN_FREE_E, I_LN_PGAS, NUM_EOS_BASIC_RESULTS,
 };
-use spyres_kap::{get_kap_results, KapConfig};
+use spyres_kap::KapConfig;
 
 use crate::controls::error_layout::{
     AtmOption, AtmTTauOpacity, AtmTTauRelation,
@@ -133,25 +133,30 @@ pub struct PulseAtmInput<'a> {
     pub tau_base: f64,
     /// Surface cell mean atomic mass `s%abar(1)`.
     pub abar_surf: f64,
-    /// Surface cell mean ion charge `s%zbar(1)`.
-    pub zbar_surf: f64,
     /// `s%kap_handle` settings.
     pub kap_config: &'a KapConfig,
-    /// Controls providing `opacity_factor`, `opacity_min`, and `opacity_max`.
+    /// Controls `kap_proc` reads through `get_kap` (the `op_mono` settings).
     pub kap_controls: &'a StarControls,
     /// `s%use_other_kap`.
     pub use_other_kap: bool,
+    /// `s% other_kap_get` and its star, when `use_other_kap` and a hook is
+    /// installed (`star/private/kap_support.f90:481-487`).
+    pub other_kap: Option<crate::hydro::brunt_surf::AtmOtherKap<'a>>,
     /// `s%use_simple_es_for_kap`.
     pub use_simple_es_for_kap: bool,
+    /// `s% solver_iter`, which selects the `'iterated'` opacity guess.
+    pub solver_iter: usize,
+    /// `s% opacity_start(1)`, the `'iterated'` opacity guess when
+    /// `solver_iter > 0` (`star/private/atm_support.f90:301-306`).
+    pub opacity_start_surf: f64,
 }
 
 impl<'a> PulseAtmInput<'a> {
     /// Construct [`PulseAtmInput`] from a [`StarModel`], returning `None` if
-    /// `model.abar` or `model.zbar` is empty.
+    /// `model.abar` is empty.
     #[must_use]
     pub fn from_model(model: &'a StarModel) -> Option<Self> {
         let &abar_surf = model.abar.first()?;
-        let &zbar_surf = model.zbar.first()?;
         let c = &model.controls;
         Some(Self {
             atm_option: c.atm_option,
@@ -160,21 +165,22 @@ impl<'a> PulseAtmInput<'a> {
             atm_t_tau_errtol: c.atm_t_tau_errtol,
             atm_t_tau_max_iters: c.atm_t_tau_max_iters,
             atm_t_tau_max_steps: c.atm_t_tau_max_steps,
-            // MESA 26.4.1 `star/defaults/controls.defaults:4741-4743`:
-            // `atm_build_tau_outer = 1d-3`, `atm_build_dlogtau = 0.01` (default-real
-            // literal widened to double, `0x3F84_7AE1_4000_0000`), `atm_build_errtol = 1d-8`.
-            atm_build_tau_outer: 1.0e-3,
-            atm_build_dlogtau: f64::from(0.01_f32),
-            atm_build_errtol: 1.0e-8,
+            atm_build_tau_outer: c.atm_build_tau_outer,
+            atm_build_dlogtau: c.atm_build_dlogtau,
+            atm_build_errtol: c.atm_build_errtol,
             pextra_factor: c.pextra_factor,
             tau_factor: c.tau_factor,
             tau_base: model.tau_base,
             abar_surf,
-            zbar_surf,
             kap_config: &model.kap_config,
             kap_controls: c,
             use_other_kap: c.use_other_kap,
+            other_kap: model.aux.other_kap_get.as_ref().map(|hook| {
+                crate::hydro::brunt_surf::AtmOtherKap { hook, model }
+            }),
             use_simple_es_for_kap: c.use_simple_es_for_kap,
+            solver_iter: model.aux.solver_iter,
+            opacity_start_surf: model.aux.opacity_start_surf,
         })
     }
 }
@@ -438,12 +444,20 @@ pub(crate) fn build_atm_structure_parts(
              than T_tau (star/private/atm_support.f90:1021-1023)",
         ));
     }
-    if atm.use_other_kap {
-        return Err(GyreDataError::Unported {
-            what: "build_atm with use_other_kap = .true.",
-            at: "star/private/atm_support.f90:1244-1267",
-        });
-    }
+    // `use_other_kap` with no hook calls upstream's `null_other_kap_get`,
+    // which fails at the first opacity call (`star/other/other_kap.f90:70-71`);
+    // `use_simple_es_for_kap` returns before it
+    // (`star/private/kap_support.f90:302-307`).
+    let other_kap = match (atm.use_other_kap, atm.other_kap) {
+        (false, _) => None,
+        (true, Some(hook)) => Some(hook),
+        (true, None) if atm.use_simple_es_for_kap => None,
+        (true, None) => {
+            return Err(GyreDataError::Upstream(
+                crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
+            ))
+        }
+    };
     let sp = ctx.species;
     if sp == 0 || ctx.chem_id.len() != sp || ctx.xa_surf.len() != sp {
         return Err(GyreDataError::Upstream(
@@ -462,6 +476,10 @@ pub(crate) fn build_atm_structure_parts(
 
     let tau_surf = atm.tau_factor * atm.tau_base;
     let l = at(b.l, 1);
+    // `get_T_tau` (`star/private/atm_support.f90:251-258`).
+    if l < 0.0 {
+        return Err(GyreDataError::Upstream("get_T_tau -- L <= 0"));
+    }
     let r = at(b.r, 1);
     let teff = ctx.teff;
     let m = at(b.m_grav, 1);
@@ -472,9 +490,9 @@ pub(crate) fn build_atm_structure_parts(
 
     let xa_surf = ctx.xa_surf;
     let abar_surf = atm.abar_surf;
-    let zbar_surf = atm.zbar_surf;
-    let (xh_kap, z_kap, xc_kap, xn_kap, xo_kap, xne_kap) =
-        atm_kap_composition(ctx.chem_id, xa_surf);
+    // `get_XYZ` X for `use_simple_es_for_kap`
+    // (`star/private/kap_support.f90:290, 302-307`).
+    let (xh_kap, ..) = atm_kap_composition(ctx.chem_id, xa_surf);
 
     let eos_cfg = ctx.eos_config;
     let chem_id = ctx.chem_id;
@@ -520,18 +538,41 @@ pub(crate) fn build_atm_structure_parts(
      -> Result<AtmKapCallbackResult, AtmError> {
         let log_rho = ln_rho / LN10;
         let log_t = ln_t / LN10;
-        let (kap_raw, dlnkap_dlnd_raw, dlnkap_dlnt_raw) = if use_simple_es {
+        let (kap, dlnkap_dlnd, dlnkap_dlnt) = if use_simple_es {
             (0.2 * (1.0 + xh_kap), 0.0, 0.0)
+        } else if let Err(e) =
+            // `get_kap` with `k = 0` (`star/private/kap_support.f90:309-444`).
+            crate::micro::op_mono::check_get_kap_op_mono(
+                &ctrl.op_mono,
+                0,
+                log_t,
+            )
+        {
+            return Err(AtmError::CallbackError {
+                context: "build_atm::kap_proc",
+                detail: e.to_string(),
+            });
+        } else if let Some(hook) = other_kap {
+            // `star/private/kap_support.f90:481-487`.
+            hook.get(
+                chem_id,
+                xa_surf,
+                log_rho,
+                log_t,
+                eos,
+                "build_atm::kap_proc",
+            )?
         } else {
-            let out = get_kap_results(
+            // `kap_proc` passes `s% zbar(1)` to `get_kap`
+            // (`star/private/atm_support.f90:1262-1263`), but `get_kap` uses
+            // it only on its OP-mono paths; the standard path calls `kap_get`
+            // (`star/private/kap_support.f90:489-494`), which recomputes
+            // `X`, `Z` and `zbar` from `s% xa(:,1)` with
+            // `basic_composition_info` (`kap/public/kap_lib.f90:207-230`).
+            let out = spyres_kap::kap_get(
                 kap_cfg,
-                zbar_surf,
-                xh_kap,
-                z_kap,
-                xc_kap,
-                xn_kap,
-                xo_kap,
-                xne_kap,
+                chem_id,
+                xa_surf,
                 log_rho,
                 log_t,
                 eos.res[I_LN_FREE_E],
@@ -548,21 +589,10 @@ pub(crate) fn build_atm_structure_parts(
             (out.kap, out.dlnkap_dln_rho, out.dlnkap_dln_t)
         };
 
-        let opacity_factor =
-            crate::rsp::eos_kap::effective_opacity_factor(ctrl, log_t);
-        let mut kap = kap_raw * opacity_factor;
-        let mut dlnkap_dlnd = dlnkap_dlnd_raw;
-        let mut dlnkap_dlnt = dlnkap_dlnt_raw;
-        if ctrl.opacity_max > 0.0 && kap > ctrl.opacity_max {
-            kap = ctrl.opacity_max;
-            dlnkap_dlnd = 0.0;
-            dlnkap_dlnt = 0.0;
-        }
-        if ctrl.opacity_min > 0.0 && kap < ctrl.opacity_min {
-            kap = ctrl.opacity_min;
-            dlnkap_dlnd = 0.0;
-            dlnkap_dlnt = 0.0;
-        }
+        // `kap_proc` returns `get_kap` unchanged: `opacity_factor`,
+        // `opacity_max` and `opacity_min` act only on the cell opacities in
+        // `do_kap_for_cell` (`star/private/micro.f90:622-652`).
+        // `star/private/atm_support.f90:1274-1281`.
         if kap <= 0.0 || !kap.is_finite() {
             return Err(AtmError::CallbackError {
                 context: "build_atm::kap_proc",
@@ -576,51 +606,68 @@ pub(crate) fn build_atm_structure_parts(
         })
     };
 
-    let run_uniform =
-        |max_iters: usize| -> Result<AtmStructure, GyreDataError> {
-            let surf = eval_t_tau_uniform(
-                tau_surf,
-                l,
-                r,
-                m,
-                cgrav,
-                at(b.opacity, 1),
-                atm.pextra_factor,
-                t_tau_id,
-                eos_proc,
-                kap_proc,
-                atm.atm_t_tau_errtol,
-                max_iters,
-                true,
-                teff,
-            )
-            .map_err(|_| {
-                GyreDataError::Upstream("build_atm: eval_t_tau_uniform failed")
-            })?;
+    let run_uniform = |kap_guess: f64,
+                       max_iters: usize|
+     -> Result<AtmStructure, GyreDataError> {
+        let surf = eval_t_tau_uniform(
+            tau_surf,
+            l,
+            r,
+            m,
+            cgrav,
+            kap_guess,
+            atm.pextra_factor,
+            t_tau_id,
+            eos_proc,
+            kap_proc,
+            atm.atm_t_tau_errtol,
+            max_iters,
+            true,
+            teff,
+        )
+        .map_err(|_| {
+            GyreDataError::Upstream("build_atm: eval_t_tau_uniform failed")
+        })?;
 
-            build_t_tau_uniform(
-                tau_surf,
-                l,
-                r,
-                teff,
-                m,
-                cgrav,
-                surf.kap,
-                atm.pextra_factor,
-                atm.atm_build_tau_outer,
-                t_tau_id,
-                eos_proc,
-                atm.atm_build_errtol,
-                atm.atm_build_dlogtau,
-            )
-            .map_err(|_| {
-                GyreDataError::Upstream("build_atm: build_t_tau_uniform failed")
-            })
-        };
+        build_t_tau_uniform(
+            tau_surf,
+            l,
+            r,
+            teff,
+            m,
+            cgrav,
+            surf.kap,
+            atm.pextra_factor,
+            atm.atm_build_tau_outer,
+            t_tau_id,
+            eos_proc,
+            atm.atm_build_errtol,
+            atm.atm_build_dlogtau,
+        )
+        .map_err(|_| {
+            GyreDataError::Upstream("build_atm: build_t_tau_uniform failed")
+        })
+    };
 
     match atm.atm_t_tau_opacity {
-        AtmTTauOpacity::Fixed => run_uniform(0),
-        AtmTTauOpacity::Iterated => run_uniform(atm.atm_t_tau_max_iters),
+        // `s% opacity(1)` (`star/private/atm_support.f90:280-287`).
+        AtmTTauOpacity::Fixed => run_uniform(at(b.opacity, 1), 0),
+        AtmTTauOpacity::Iterated => {
+            // `star/private/atm_support.f90:301-306`.
+            let kap_guess = if atm.solver_iter > 0 {
+                let kap = atm.opacity_start_surf;
+                if !(kap > 0.0 && kap.is_finite()) {
+                    return Err(GyreDataError::Upstream(
+                        "build_atm: opacity_start(1) was not saved before \
+                         solver iterations (struct_burn_mix.f90:328)",
+                    ));
+                }
+                kap
+            } else {
+                at(b.opacity, 1)
+            };
+            run_uniform(kap_guess, atm.atm_t_tau_max_iters)
+        }
         AtmTTauOpacity::Varying => {
             let surf = eval_t_tau_varying(
                 tau_surf,

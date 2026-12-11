@@ -137,7 +137,7 @@ def test_python_inlist_and_runner_loud_failures_and_opt_out() -> None:
         unimpl = root / "inlist_unimpl"
         unimpl.write_text(
             "&controls\n  initial_mass = 1.0\n"
-            "  write_model_with_profile = .true.\n/\n",
+            "  mach1_mass_upper_limit = 1.0\n/\n",
             encoding="utf-8",
         )
         with pytest.raises(ValueError, match="unsupported control"):

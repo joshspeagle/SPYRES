@@ -14,7 +14,7 @@ use spyres_star::inlist::inventory::{
     STAR_JOB_TERMINAL_OUTPUT, STAR_JOB_UNUSED,
 };
 use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
-use spyres_star::pulse::exporters::export_pulse_by_format;
+use spyres_star::pulse::pulse::export_pulse_data_text;
 use spyres_star::{load_zams_model, StarControls, StarError, StarJobControls};
 
 struct TempCaseGuard {
@@ -376,10 +376,10 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
     let model =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("zams");
-    assert!(matches!(
-        export_pulse_by_format(&model, "bogus_format", true),
-        Err(StarError::InvalidInput(_))
-    ));
+    assert!(
+        export_pulse_data_text(&model, "bogus_format", true, false, false)
+            .is_err()
+    );
 }
 
 #[test]

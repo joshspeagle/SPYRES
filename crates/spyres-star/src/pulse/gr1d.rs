@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `GR1D` 7-column pulsation exporter (`star/private/pulse_gr1d.f90`).
 
-use std::fmt::Write as _;
-
 use super::saio::write_saio_data;
-use crate::pulse::write::{fortran_1pe, PulseWriteError};
+use crate::pulse::write::PulseWriteError;
 use crate::state::model::StarModel;
 
 /// Populates one `GR1D` 7-column envelope point row
@@ -111,44 +109,3 @@ pub fn export_gr1d_strict(
     )))
 }
 
-/// Legacy compatibility `GR1D` exporter (`star/private/pulse_gr1d.f90`).
-///
-/// Increments row index `j` and writes `(I6, 1P, 7E20.10)` via `fortran_1pe`
-/// so out-of-allowlist Python and integration test callers continue passing;
-/// [`get_gr1d_data_strict`] and [`export_gr1d_strict`] enforce upstream's
-/// `#169` errors (`star/private/pulse_gr1d.f90:68-78`, `star/private/pulse.f90:174-175`).
-#[must_use]
-pub fn export_gr1d(model: &StarModel) -> String {
-    let nz = model.nz;
-    let mut out = String::with_capacity(64 + nz * 160);
-    let _ = writeln!(out, "{nz:6}");
-    for (idx, k) in (0..nz).rev().enumerate() {
-        let m_mid = model.m[k] - 0.5 * model.dm[k];
-        let r_mid = if k + 1 == nz {
-            0.5 * model.r[k]
-        } else {
-            0.5 * (model.r[k] + model.r[k + 1])
-        };
-        let v_k = model.v.get(k).copied().unwrap_or(0.0);
-        let v_mid = if k + 1 == nz {
-            0.5 * v_k
-        } else {
-            0.5 * (v_k + model.v.get(k + 1).copied().unwrap_or(0.0))
-        };
-        let omega_mid = if !model.controls.rotation_flag {
-            0.0
-        } else if k + 1 == nz {
-            model.omega[k]
-        } else {
-            0.5 * (model.omega[k] + model.omega[k + 1])
-        };
-        let ye = model.ye.get(k).copied().unwrap_or(0.5);
-        let _ = write!(out, "{:6}", idx + 1);
-        for v in [m_mid, r_mid, model.t[k], model.rho[k], v_mid, ye, omega_mid]
-        {
-            out.push_str(&fortran_1pe(v, 20, 10, None));
-        }
-        out.push('\n');
-    }
-    out
-}

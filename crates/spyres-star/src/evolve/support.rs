@@ -455,6 +455,9 @@ pub fn apply_step_pre_physics_with_extras(
         crate::hydro::vars::set_vars(model)?;
         // `star/private/hydro_vars.f90:653`.
         model.aux.need_to_setvars = false;
+    } else {
+        // `star/private/hydro_vars.f90:54`.
+        model.run_counters.num_skipped_setvars += 1;
     }
 
     if model.controls.do_conv_premix {
@@ -477,6 +480,9 @@ pub fn apply_step_pre_physics_with_extras(
             model.try_unpack_xh()?;
             crate::hydro::vars::set_vars(model)?;
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
         if dt > 0.0 {
             for k in 0..nz {
@@ -502,6 +508,9 @@ pub fn apply_step_pre_physics_with_extras(
             model.try_unpack_xh()?;
             crate::hydro::vars::set_vars(model)?;
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
     } else {
         model.aux.crystal_core_boundary_mass = -1.0;
@@ -520,6 +529,9 @@ pub fn apply_step_pre_physics_with_extras(
         if model.aux.need_to_setvars {
             crate::hydro::vars::set_vars(model)?;
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
         finish_element_diffusion(model, dt);
     } else {
@@ -560,6 +572,9 @@ pub fn apply_step_pre_physics_with_extras(
             crate::hydro::vars::set_vars(model)?;
             // `star/private/hydro_vars.f90:653`.
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
     }
 
@@ -871,9 +886,10 @@ pub fn eval_lum_by_category_erg_s(
 }
 
 /// Snapshots start-of-step `lum_by_category_start` (`set_start_of_step_info`
-/// in `star/private/evolve.f90:1748-1808`). `ye_start` and `eps_nuc_start`
-/// are written only by `save_start_values` inside `do_struct_burn_mix`
-/// (`star/private/struct_burn_mix.f90:163, 309-311`).
+/// in `star/private/evolve.f90:1748-1808`). `ye_start`, `eps_nuc_start` and
+/// `mu_start` are written only by `save_start_values` inside
+/// `do_struct_burn_mix` (`star/private/struct_burn_mix.f90:163, 309-311,
+/// 323`).
 pub fn snapshot_step_start_extras(model: &mut StarModel) {
     model.lum_by_category_start = eval_lum_by_category_erg_s(model);
 }

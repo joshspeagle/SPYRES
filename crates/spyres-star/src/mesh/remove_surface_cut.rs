@@ -354,6 +354,9 @@ pub fn do_relax_to_star_cut(
     // (`set_starting_star_data`, `star/private/init.f90:500, 739`), not by
     // `load_zams_model`, so the run's count carries across the cut.
     new.num_retries = model.num_retries;
+    // The run counters are zeroed with `num_retries`
+    // (`star/private/init.f90:489-499`).
+    new.run_counters = model.run_counters.clone();
     // `s% have_initial_energy_integrals` and `total_*_initial` are initialized
     // only in `alloc_star_data` (`star/private/init.f90:361`), not by
     // `load_zams_model`, so upstream preserves the captured initial total energy

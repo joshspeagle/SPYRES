@@ -467,3 +467,188 @@ fn test_profile_ledd_frad_j_inside_and_am_nu_columns_follow_profile_getval() {
         spyres_math::log10(1.0e-99)
     );
 }
+
+/// A fresh run directory under the system temp dir.
+fn columns_run_dir(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_columns_list_{tag}_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    dir
+}
+
+/// `add_history_columns` reads with upstream's `token`
+/// (`star/private/history_specs.f90:136-394`): items may share a line, an
+/// item and its argument may sit on different lines, `!` starts a comment
+/// only at a token start, history names ignore case, and nuclide names,
+/// directives and `do1` prefixes keep their exact case.
+#[test]
+fn history_columns_list_is_tokenized_like_upstream() {
+    let model = load_zams_hydro(1.0);
+    let specs = parse_star_history_columns(
+        "model_number STAR_AGE ! comment\n center\n h1\nsurface_he4\n",
+        None,
+        &model,
+    )
+    .expect("parse");
+    let names: Vec<String> = specs
+        .iter()
+        .map(spyres_star::HistoryColumnSpec::column_name)
+        .collect();
+    assert_eq!(
+        names,
+        ["model_number", "star_age", "center_h1", "surface_he4"]
+    );
+
+    // `chem_get_iso_id` and the `do1` prefixes are case-sensitive.
+    for bad in ["center H1\n", "Center h1\n", "Add_center_abundances\n"] {
+        assert!(
+            parse_star_history_columns(bad, None, &model).is_err(),
+            "{bad:?} must be rejected as upstream does"
+        );
+    }
+    // The `do1` rewrite works on line positions, so an underscore item
+    // that does not start in column 1 is misread, as upstream misreads it
+    // (`star/private/history_specs.f90:625-632`).
+    assert!(parse_star_history_columns("  center_h1\n", None, &model).is_err());
+    // `(`, `)` and `,` are tokens that are not names (`:139-142`).
+    assert!(parse_star_history_columns(
+        "star_age, model_number\n",
+        None,
+        &model
+    )
+    .is_err());
+    // An empty list parses; `do_history_info` rejects it when writing.
+    assert_eq!(
+        parse_star_history_columns("! nothing
+", None, &model)
+            .expect("empty list")
+            .len(),
+        0
+    );
+}
+
+/// Includes resolve against the run directory at every level, and a
+/// missing level-1 file falls back to the MESA default list
+/// (`star/private/history_specs.f90:105-127`, `star/private/profile.f90:75-96`).
+#[test]
+fn columns_list_includes_resolve_against_the_run_directory() {
+    let run = columns_run_dir("incl");
+    let sub = run.join("sub");
+    std::fs::create_dir_all(&sub).expect("mkdir sub");
+    // `sub/a.list` includes 'b.list', which upstream opens in the run
+    // directory, not next to `sub/a.list`.
+    std::fs::write(sub.join("a.list"), "include 'b.list'\n").expect("write");
+    std::fs::write(run.join("b.list"), "star_age\n").expect("write");
+    std::fs::write(sub.join("b.list"), "model_number\n").expect("write");
+    let model = load_zams_hydro(1.0);
+    let specs = parse_star_history_columns(
+        "include 'sub/a.list'\n",
+        Some(&run),
+        &model,
+    )
+    .expect("parse");
+    let names: Vec<String> = specs
+        .iter()
+        .map(spyres_star::HistoryColumnSpec::column_name)
+        .collect();
+    assert_eq!(names, ["star_age"]);
+
+    let prof = parse_star_profile_columns("include 'sub/a.list'\n", Some(&run));
+    assert!(prof.is_err(), "star_age is not a profile column");
+    std::fs::write(run.join("b.list"), "logT\n").expect("write");
+    let prof = parse_star_profile_columns("include 'sub/a.list'\n", Some(&run))
+        .expect("profile parse");
+    assert_eq!(prof.len(), 1);
+
+    // A level-1 file that does not exist reads the MESA default list.
+    let mut model = load_zams_hydro(1.0);
+    model.job.profile_columns_file =
+        String::from("missing_profile_columns.list");
+    let specs = spyres_star::resolve_star_profile_columns(&model, Some(&run))
+        .expect("defaults");
+    assert_eq!(specs, spyres_star::default_star_profile_specs());
+    std::fs::remove_file(run.join("b.list")).expect("rm");
+    std::fs::remove_file(sub.join("a.list")).expect("rm");
+    std::fs::remove_file(sub.join("b.list")).expect("rm");
+    std::fs::remove_dir(&sub).expect("rmdir");
+    std::fs::remove_dir(&run).expect("rmdir");
+}
+
+/// `do1_profile_spec` matches its item keywords, nuclides and categories
+/// with their exact case and profile names without case
+/// (`star/private/profile_getval.f90:86-175`); an empty list is accepted
+/// (`star/private/profile.f90:411-414`).
+#[test]
+fn profile_columns_list_keeps_upstream_case_rules() {
+    assert_eq!(
+        parse_star_profile_columns("LOGT xadot h1 diffusion_dX he4 pp\n", None)
+            .expect("parse")
+            .len(),
+        4
+    );
+    for bad in [
+        "XADOT h1\n",
+        "xadot H1\n",
+        "diffusion_dx he4\n",
+        "PP\n",
+        "extra 0\n",
+        "extra 101\n",
+    ] {
+        assert!(
+            parse_star_profile_columns(bad, None).is_err(),
+            "{bad:?} must be rejected as upstream does"
+        );
+    }
+    assert_eq!(
+        parse_star_profile_columns("", None).expect("empty").len(),
+        0
+    );
+}
+
+/// Every `history_columns.list` and `profile_columns.list` shipped with the
+/// MESA `26.4.1` star test suite parses with the token-based readers (lists
+/// naming reactions are read with the net of each item checked only when
+/// the test model's net has it, so they are counted, not parsed).
+#[test]
+fn every_star_test_suite_column_list_parses_with_upstream_token() {
+    let Some(suite) =
+        spyres_utils::require_mesa_test_input_path("star/test_suite")
+    else {
+        return;
+    };
+    let model = load_zams_hydro(1.0);
+    let mut parsed = 0_usize;
+    let mut with_rates = 0_usize;
+    let mut dirs: Vec<_> = std::fs::read_dir(&suite)
+        .expect("read test_suite")
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    dirs.sort();
+    for dir in dirs {
+        for (name, is_hist) in
+            [("history_columns.list", true), ("profile_columns.list", false)]
+        {
+            let path = dir.join(name);
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            if text.lines().any(|l| {
+                let code = l.split('!').next().unwrap_or("");
+                code.contains("rate")
+            }) {
+                with_rates += 1;
+                continue;
+            }
+            let res = if is_hist {
+                parse_star_history_columns(&text, Some(&dir), &model).map(|v| v.len())
+            } else {
+                parse_star_profile_columns(&text, Some(&dir)).map(|v| v.len())
+            };
+            res.unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            parsed += 1;
+        }
+    }
+    assert!(parsed > 50, "parsed only {parsed} lists ({with_rates} with rates)");
+}

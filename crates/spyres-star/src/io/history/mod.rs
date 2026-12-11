@@ -4,7 +4,10 @@
 //! `star/private/history.f90`, and `star/defaults/history_columns.list`).
 
 pub mod eval;
+pub mod integrals;
+pub mod names;
 pub mod parser;
+pub mod spec_codes;
 pub mod specs;
 pub mod writer;
 
@@ -13,7 +16,8 @@ pub(crate) use self::eval::{
 };
 pub use self::eval::{
     evaluate_star_history_row, evaluate_star_history_row_with_ctx,
-    star_get_history_output,
+    get_iso_val, star_get_history_output,
+    star_get_history_output_with_columns,
 };
 pub use self::parser::{
     default_star_history_specs, load_star_colors_context,

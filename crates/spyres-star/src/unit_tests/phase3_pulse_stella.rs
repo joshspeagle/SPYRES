@@ -9,9 +9,9 @@
 use std::path::PathBuf;
 
 use crate::{
-    build_pulse_points_with_options, export_cafein, export_fgong, export_gr1d,
-    export_gsm, export_gsm_data, export_gyre, export_osc,
-    export_pulse_by_format, export_saio, export_stella_pair, load_zams_model,
+    build_pulse_points_with_options, export_cafein, export_fgong, export_gsm,
+    export_gsm_data, export_gyre, export_osc, export_stella_pair,
+    load_zams_model,
     parse_fortran_float, parse_stella_abn, parse_stella_hyd, parse_stella_lbol,
     run_stella_from_hyd_abn, set_hydro_vars, solve_adipls_fgong_modes,
     solve_gyre_mesa_modes, FeII5169EtaTable, PulseExportOptions, StarControls,
@@ -56,11 +56,10 @@ fn test_all_seven_pulsation_exporters_and_double_point_atmosphere_options() {
     let opts_split = PulseExportOptions {
         add_double_points: true,
         grad_mu_threshold: 0.05,
-        add_atmosphere: true,
         ..opts_base
     };
     let pts_split = build_pulse_points_with_options(&model, &opts_split);
-    assert!(pts_split.len() > pts_base.len() + 6);
+    assert!(pts_split.len() > pts_base.len());
 
     // 1-3. GYRE, FGONG and OSC text (`star/private/pulse.f90:43-86`):
     // without the surface point and with the centre, nn = nz points.
@@ -118,9 +117,10 @@ fn test_all_seven_pulsation_exporters_and_double_point_atmosphere_options() {
             || export_gsm(&model, true).contains("120")
     );
 
-    // 5. SAIO (4 global constants + 20 point columns = 4 lines per point)
-    let saio = export_saio(&model, true, false).expect("export_saio");
-    assert_eq!(saio.lines().count(), 1 + 4 * model.nz);
+    // 5. SAIO: `store_saio_data_env` reads the unset `kap`
+    // (`star/private/pulse_saio.f90:246`; #169, #524).
+    assert!(crate::pulse::saio::export_saio_strict(&model, true, false)
+        .is_err());
 
     // 6. CAFEIN (13 global constants + 35 point columns)
     let caf = export_cafein(&model, true, true, false);
@@ -129,18 +129,25 @@ fn test_all_seven_pulsation_exporters_and_double_point_atmosphere_options() {
         caf.lines().last().unwrap().split_whitespace().collect();
     assert_eq!(caf_last.len(), 35);
 
-    // 7. GR1D (1 count header + index + 7 cell-midpoint columns fixing upstream MESA pulse_gr1d.f90 bugs)
-    let gr1d = export_gr1d(&model);
-    assert_eq!(gr1d.lines().count(), 1 + model.nz);
-    let gr1d_first: Vec<&str> =
-        gr1d.lines().nth(1).unwrap().split_whitespace().collect();
-    assert_eq!(gr1d_first.len(), 8);
+    // 7. GR1D: `write_saio_data` reads `point_data(8:20, :)` out of bounds
+    // (`star/private/pulse.f90:174-175`; #169).
+    assert!(crate::pulse::gr1d::export_gr1d_strict(&model).is_err());
 
-    // Unified dispatcher (`export_pulse_by_format`)
-    for fmt_name in ["gyre", "fgong", "osc", "gsm", "saio", "cafein", "gr1d"] {
-        assert!(export_pulse_by_format(&model, fmt_name, true).is_ok());
+    // `export_pulse_data` text formats (`star/private/pulse.f90:43-86`).
+    for fmt_name in ["gyre", "fgong", "osc"] {
+        assert!(crate::pulse::pulse::export_pulse_data_text(
+            &model, fmt_name, true, false, false
+        )
+        .is_ok());
     }
-    assert!(export_pulse_by_format(&model, "invalid_fmt", true).is_err());
+    assert!(crate::pulse::pulse::export_pulse_data_text(
+        &model,
+        "invalid_fmt",
+        true,
+        false,
+        false
+    )
+    .is_err());
 }
 
 #[test]

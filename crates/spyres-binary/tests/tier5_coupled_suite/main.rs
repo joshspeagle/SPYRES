@@ -1013,10 +1013,17 @@ fn test_uncapped_jdot_ls_check_campaign() {
     let staged_raw = tmp.root.join("jdot_ls_check");
     copy_dir_verbatim(&raw_cdir, &staged_raw);
     let mut extras = JdotLsCheckExtras::default();
+    let out_root = tmp.root.join("out");
+    fs::create_dir_all(&out_root).expect("create jdot_ls_check output root");
     let rep = run_binary_test_suite_case_with_extras(
         &staged_raw,
         None,
-        BinaryLogsOptions::default(),
+        // Star logs on, so the profiles and their save lines are written.
+        BinaryLogsOptions {
+            output_root: Some(&out_root),
+            write_star_logs: true,
+            ..BinaryLogsOptions::default()
+        },
         InlistLoadOptions::default(),
         &mut extras,
     )
@@ -1026,6 +1033,23 @@ fn test_uncapped_jdot_ls_check_campaign() {
     assert!(rep.total_steps >= 100);
     assert!(!extras.failed_mid_run);
     assert!(extras.max_rel_err < 1.0e-12);
+    // Star 1's `extra_terminal_output_file = 'log1'` equals the file MESA
+    // 26.4.1 wrote for this case byte for byte: the headers and summaries of
+    // the initial orbit synchronisation relax and of the run, the profile
+    // save lines and the end-of-run header and summary
+    // (`star/private/do_one_utils.f90:58-536`,
+    // `star/private/profile.f90:671-716`;
+    // recipe `benchmarks/fortran_mesa/recipes/terminal_log_oracles.toml`).
+    let reference = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+        "../../benchmarks/fortran_mesa/terminal_log/mesa_26_4_1_jdot_ls_check_log1.txt",
+    );
+    let expected = fs::read(&reference).expect("read MESA 26.4.1 log1");
+    let actual = fs::read(out_root.join("log1")).expect("read SPYRES log1");
+    assert!(
+        actual == expected,
+        "log1 differs from MESA 26.4.1 at byte {:?}",
+        actual.iter().zip(&expected).position(|(a, b)| a != b)
+    );
 }
 
 #[test]

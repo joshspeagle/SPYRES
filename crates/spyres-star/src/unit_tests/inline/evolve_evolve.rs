@@ -567,6 +567,7 @@ fn latch_with(m: &mut StarModel) -> Result<(bool, i32), StarError> {
         &mut hist,
         &mut prof,
         &mut prio,
+        &DefaultStarExtras,
     )?;
     Ok((prof, prio))
 }

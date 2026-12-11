@@ -772,7 +772,7 @@ fn test_eval_surf_bc_irradiated_grey_fixed_mode_and_tau_factor() {
 }
 
 #[test]
-fn test_eval_surf_bc_irradiated_grey_iterated_mode_and_loud_errors() {
+fn test_eval_surf_bc_irradiated_grey_iterated_mode_and_unchecked_controls_follow_upstream() {
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load ZAMS model");
@@ -838,19 +838,21 @@ fn test_eval_surf_bc_irradiated_grey_iterated_mode_and_loud_errors() {
         model.ln_t_surf_ad.d1[I_LNR_00]
     );
 
+    // Upstream checks no irradiated control (`star/private/atm_support.f90:
+    // 769-823`): `lnP = log(P_surf)` (`atm/private/atm_irradiated.f90:112`)
+    // is NaN for a negative P_surf, so the evaluation fails (from the EOS
+    // call on the NaN pressure or from get_surf_PT's bad-output check,
+    // `star/private/hydro_vars.f90:1018-1027`) instead of a control check.
     let mut bad_p = model.clone();
     bad_p.controls.atm_irradiated_p_surf = -1.0;
-    assert!(matches!(
-        eval_surf_bc(&mut bad_p),
-        Err(StarError::InvalidInput(_))
-    ));
+    let err = eval_surf_bc(&mut bad_p).expect_err("NaN lnP fails");
+    assert!(!matches!(err, StarError::InvalidInput(_)), "{err}");
 
-    let mut bad_iters = model.clone();
-    bad_iters.controls.atm_irradiated_max_iters = 0;
-    assert!(matches!(
-        eval_surf_bc(&mut bad_iters),
-        Err(StarError::InvalidInput(_))
-    ));
+    // `max_iters = 0` skips the kap iteration and its partials
+    // (`atm_irradiated.f90:114, 157, 166`) rather than failing.
+    let mut zero_iters = model.clone();
+    zero_iters.controls.atm_irradiated_max_iters = 0;
+    eval_surf_bc(&mut zero_iters).expect("max_iters = 0 uses kap_guess");
 
     let mut bad_lum = model;
     bad_lum.lum[0] = -1.0;

@@ -198,6 +198,20 @@ pub struct StarModel {
     pub total_num_solver_calls: usize,
     /// Cumulative step retries (`num_retries`).
     pub num_retries: usize,
+    /// Step, solver and `set_vars` counters read by `history_getval`
+    /// (`star/private/history.f90:1512-1579`).
+    #[serde(default)]
+    pub run_counters: crate::state::run_counters::RunCounters,
+    /// `number_of_history_columns` and `history_names_dict`
+    /// (`star/private/history.f90:130-151, 584-595`); the column count is
+    /// written to photos (`star/private/photo_out.f90:149-150`).
+    #[serde(default)]
+    pub history_names: crate::io::history::names::HistoryNames,
+    /// Per-zone `raw_rate`, `screened_rate`, `eps_nuc_rate` and
+    /// `eps_neu_rate` from `save_rates` (`star/private/net.f90:790-811`);
+    /// recomputed by every net evaluation, so not in photos.
+    #[serde(skip)]
+    pub zone_rates: crate::state::zone_rates::ZoneRates,
     /// Cumulative wind/implicit-step redos (`num_redos`).
     pub num_redos: usize,
     /// Cumulative microphysics cache hits in [`crate::hydro::vars::set_hydro_vars`].
@@ -267,6 +281,10 @@ pub struct StarModel {
     /// Start-of-step total nuclear energy rate $\epsilon_{\mathrm{nuc}}$ (`eps_nuc_start`, intra-step).
     #[serde(skip)]
     pub eps_nuc_start: Vec<f64>,
+    /// Start-of-step mean molecular weight (`mu_start`, intra-step;
+    /// `star/private/struct_burn_mix.f90:323`).
+    #[serde(skip)]
+    pub mu_start: Vec<f64>,
     /// Start-of-step integrated nuclear luminosity by category in $\mathrm{erg\,s^{-1}}$ (`luminosity_by_category_start`, intra-step).
     #[serde(skip)]
     pub lum_by_category_start: Vec<[f64; spyres_chem::NUM_CATEGORIES]>,
@@ -633,6 +651,9 @@ impl StarModel {
             total_num_solver_iterations: 0,
             total_num_solver_calls: 0,
             num_retries: 0,
+            run_counters: crate::state::run_counters::RunCounters::default(),
+            history_names: crate::io::history::names::HistoryNames::default(),
+            zone_rates: crate::state::zone_rates::ZoneRates::default(),
             num_redos: 0,
             micro_cache_hits: 0,
             micro_cache_misses: 0,
@@ -662,6 +683,7 @@ impl StarModel {
             non_nuc_neu_start: vec![0.0; nz],
             ye_start: Vec::new(),
             eps_nuc_start: Vec::new(),
+            mu_start: Vec::new(),
             lum_by_category_start: Vec::new(),
             xa_start: vec![0.0; nz * species],
             xa_sub_xa_start: Vec::new(),

@@ -1201,6 +1201,7 @@ fn r2_atm_t_tau_and_ids() {
                 eos_cb.ln_rho,
                 pt_ii.ln_t,
                 &eos_cb,
+                None,
                 "r2_test",
             )
             .expect("atm_kap_proc");

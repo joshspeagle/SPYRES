@@ -23,17 +23,16 @@ use spyres_star::controls::star_job_ctrls_io::{
 use spyres_star::controls::{StarControls, StarJobControls};
 use spyres_star::evolve::core_masses::eval_min_gamma1;
 use spyres_star::inlist::parser::InlistLoadOptions;
+use spyres_star::io::history::integrals::{apsidal_constant, get_int_k_r_dr};
+use spyres_star::io::history::spec_codes::{
+    history_spec_codes, START_OF_SPECIAL_CASES,
+};
 use spyres_star::io::history::{
     evaluate_star_history_row, evaluate_star_history_row_with_ctx,
     format_star_history_data_line_with_extra, format_star_history_file_header,
     format_star_history_file_header_with_extras, parse_star_history_columns,
-    star_get_history_output, IncrementalHistoryWriter, MesaCellValue,
-};
-use spyres_star::io::history_extra::{
-    self, add_history_columns, apsidal_constant, do1, do1_color,
-    do1_history_spec, do1_nuclide, do1_rates_category, do_abundances,
-    get_int_k_r_dr, insert_spec, set_history_columns, BC_OFFSET,
-    RAW_RATE_OFFSET,
+    resolve_star_history_columns, star_get_history_output,
+    IncrementalHistoryWriter, MesaCellValue,
 };
 use spyres_star::io::log_reader::read_profiles_info;
 use spyres_star::io::model_io::{read_mod_str, write_mod_string};
@@ -601,9 +600,12 @@ const HISTORY_SPEC_CASES: &[&str] = &[
     "hspec_bad_tok",
 ];
 
+/// Single `history_columns.list` items through the production parser,
+/// compared with upstream's integer specs (`do1_history_spec`,
+/// `star/private/history_specs.f90:500-711`).
 fn check_history_single_specs(
     tab: &OracleTable,
-    net: &NetGeneralInfo,
+    snap: &StarModel,
     hreg: &spyres_star::io::star_history_def::HistoryColumnRegistry,
 ) {
     for &cid in HISTORY_SPEC_CASES {
@@ -611,43 +613,42 @@ fn check_history_single_specs(
         let exp_ierr = get_i64(tab, "hist_spec", cid, "out", "ierr");
         let exp_spec = get_i64(tab, "hist_spec", cid, "out", "spec");
         let exp_special = get_bool(tab, "hist_spec", cid, "out", "special");
-        let mut toks = input.split_whitespace();
-        let first = toks.next().expect("first tok");
-        let res = do1_history_spec(first, &mut toks, hreg, net, None);
-        if exp_ierr == 0 {
-            let (spec, special) =
-                res.unwrap_or_else(|e| panic!("hspec {cid} ({input}): {e}"));
-            assert_eq!(i64::try_from(spec).expect("spec"), exp_spec);
-            assert_eq!(special, exp_special, "hspec special {cid}");
+        if exp_ierr != 0 {
+            assert!(
+                parse_star_history_columns(&input, None, snap).is_err(),
+                "expected error for hspec {cid} ({input})"
+            );
+        } else if exp_special {
+            // A region item is the history id with `special_case`; its
+            // count follows it in the list (`history_specs.f90:322-394`).
+            let id = do_get_history_id(hreg, input.trim());
+            assert_eq!(i64::try_from(id).expect("id"), exp_spec);
+            let codes =
+                parse_star_history_columns(&format!("{input} 1"), None, snap)
+                    .and_then(|specs| history_spec_codes(&specs))
+                    .unwrap_or_else(|e| panic!("hspec {cid} ({input}): {e}"));
+            assert_eq!(codes.len(), 2, "hspec {cid}");
+            assert!(codes.iter().all(|&c| c > START_OF_SPECIAL_CASES));
         } else {
-            assert!(res.is_err(), "expected error for hspec {cid} ({input})");
+            let codes = parse_star_history_columns(&input, None, snap)
+                .and_then(|specs| history_spec_codes(&specs))
+                .unwrap_or_else(|e| panic!("hspec {cid} ({input}): {e}"));
+            let codes: Vec<i64> = codes
+                .into_iter()
+                .map(|c| i64::try_from(c).expect("spec"))
+                .collect();
+            assert_eq!(codes, vec![exp_spec], "hspec {cid} ({input})");
         }
     }
-    assert!(do1_nuclide(10000, "h1").is_ok());
-    assert!(do1_rates_category(20000, "pp").is_ok());
-    assert!(do1_color(BC_OFFSET, "V", None).is_err());
-    assert_eq!(
-        i64::try_from(
-            history_extra::do1_rate(net, RAW_RATE_OFFSET, "rpp_to_he3")
-                .expect("do1_rate")
-        )
-        .expect("spec"),
-        get_i64(tab, "hist_spec", "hspec_raw_rate_sp", "out", "spec")
-    );
-    let mut dummy_toks = "center h1".split_whitespace();
-    let first_t = dummy_toks.next().expect("tok");
-    assert!(
-        do1(first_t, &mut dummy_toks, "center", 10000, do1_nuclide).is_some()
-    );
 }
 
 fn check_history_specs_and_list(
     tab: &OracleTable,
-    net: &NetGeneralInfo,
     hreg: &spyres_star::io::star_history_def::HistoryColumnRegistry,
     guard: &TempDirGuard,
 ) -> StarModel {
-    check_history_single_specs(tab, net, hreg);
+    let (mut snap, _) = build_snapshot_from_tsv(tab, "hist_prof", "ms_16");
+    check_history_single_specs(tab, &snap, hreg);
 
     let inc_path = guard.root.join("inc_history.list");
     let main_path = guard.root.join("main_history.list");
@@ -657,30 +658,24 @@ fn check_history_specs_and_list(
          add_center_abundances\nadd_log_center_abundances\n",
     )
     .expect("write inc");
-    fs::write(
-        &main_path,
-        format!(
-            "model_number\ninclude '{}'\nmodel_number ! duplicate ignored\n\
-             add_raw_rates\nadd_screened_rates\n\
-             add_eps_nuc_rates\nadd_eps_neu_rates\n\
-             mixing_regions 3\nmix_relr_regions 2\nburning_regions 3\nburn_relr_regions 2\n",
-            inc_path.display()
-        ),
-    )
-    .expect("write main");
-    let (snap, _) = build_snapshot_from_tsv(tab, "hist_prof", "ms_16");
-    let specs_res = set_history_columns(
-        None,
-        &guard.root,
-        "nonexistent_history.data",
-        main_path.to_str().expect("utf8 path"),
-        Some(&guard.root),
-        &snap.chem_id,
-        net,
-        net.reactions.len(),
-        None,
-    )
-    .expect("set_history_columns");
+    let main_text = format!(
+        "model_number\ninclude '{}'\nmodel_number ! duplicate ignored\n\
+         add_raw_rates\nadd_screened_rates\n\
+         add_eps_nuc_rates\nadd_eps_neu_rates\n\
+         mixing_regions 3\nmix_relr_regions 2\nburning_regions 3\nburn_relr_regions 2\n",
+        inc_path.display()
+    );
+    fs::write(&main_path, &main_text).expect("write main");
+    // `set_history_columns` opens `history_columns_file` relative to the run
+    // directory (`star/private/history_specs.f90:108-120`).
+    let saved_file = std::mem::replace(
+        &mut snap.job.history_columns_file,
+        "main_history.list".to_owned(),
+    );
+    let specs = resolve_star_history_columns(&snap, Some(&guard.root))
+        .expect("resolve_star_history_columns");
+    snap.job.history_columns_file = saved_file;
+    let specs_res = history_spec_codes(&specs).expect("history_spec_codes");
     let exp_count = usize::try_from(get_i64(
         tab,
         "hist_spec_list",
@@ -700,28 +695,6 @@ fn check_history_specs_and_list(
         );
         assert_eq!(i64::try_from(sp).expect("sp"), exp);
     }
-    let mut manual_specs = Vec::new();
-    insert_spec(1, &mut manual_specs);
-    do_abundances(&snap.chem_id, 10000, &mut manual_specs);
-    let mut rate_pairs = Vec::new();
-    history_extra::do_rate(
-        net,
-        net.reactions.len(),
-        RAW_RATE_OFFSET,
-        "raw_rate_",
-        &mut rate_pairs,
-    )
-    .expect("do_rate");
-    add_history_columns(
-        main_path.to_str().expect("utf8 path"),
-        Some(&guard.root),
-        &snap.chem_id,
-        net,
-        net.reactions.len(),
-        None,
-        &mut manual_specs,
-    )
-    .expect("add_history_columns");
     snap
 }
 
@@ -844,10 +817,18 @@ fn check_profile_specs_and_list(
         "num_std_cols",
     ))
     .expect("nstd");
-    let _pdata_no_net =
-        do_get_data_for_profile_columns(snap, &parsed_p, &[]).expect("pdata");
+    // With no rates stored by `save_rates` the rate columns have nothing to
+    // read (upstream reads arrays it never set, #169), so this is an error.
+    let no_rates = do_get_data_for_profile_columns(snap, &parsed_p, &[])
+        .expect_err("rate columns without stored rates");
+    assert!(no_rates.to_string().contains("save_rates"), "{no_rates}");
+    // The rate columns read the arrays `save_rates` stores after a net
+    // evaluation (`star/private/net.f90:790-811`); this snapshot has had
+    // none, so give it zeroed arrays.
+    let mut snap_rates = snap.clone();
+    snap_rates.zone_rates.ensure(snap.nz, net.num_reactions);
     let pdata_list = do_get_data_for_profile_columns_with_extras(
-        snap,
+        &snap_rates,
         &parsed_p,
         &[],
         &ProfileEvalExtras {
@@ -892,7 +873,7 @@ fn r2_star_io_defs_specs() {
     let hreg = check_history_defs(&tab);
     check_profile_defs(&tab);
     let guard = TempDirGuard::new("defs");
-    let snap = check_history_specs_and_list(&tab, &net, &hreg, &guard);
+    let snap = check_history_specs_and_list(&tab, &hreg, &guard);
     check_profile_specs_and_list(&tab, &net, &snap, &guard);
     let sm = star_get_history_output(&snap, "star_mass")
         .expect("defs_specs star_mass");
@@ -1281,6 +1262,31 @@ fn check_history_rows(
     row_a
 }
 
+/// The terminal `get1_hist_value` against the oracle rows
+/// `get1_star_mass_ok` and `get1_missing_ok`.
+fn check_get1_oracle_rows(tab: &OracleTable, cid: &str, model: &StarModel) {
+    // `get1_hist_value` after `write_history_info`: no `pgstar` row, no
+    // `run_star_extras` columns and no binary, so neither a star column nor an
+    // unknown name is found (`star/private/history.f90:3266-3335`).
+    let null_extras = spyres_star::inlist::runner::DefaultStarExtras;
+    let sources =
+        spyres_star::io::terminal::HistoryValueSources::single(&null_extras);
+    for (name, key) in [
+        ("star_mass", "get1_star_mass_ok"),
+        ("no_such_hist_col", "get1_missing_ok"),
+    ] {
+        let found =
+            spyres_star::io::terminal::get1_hist_value(model, name, &sources)
+                .expect("get1_hist_value")
+                .is_some();
+        assert_eq!(
+            found,
+            get_bool(tab, "hist_data", cid, "out", key),
+            "get1_hist_value {cid} {name}"
+        );
+    }
+}
+
 fn check_history_extras_and_writer(
     tab: &OracleTable,
     cid: &str,
@@ -1296,6 +1302,7 @@ fn check_history_extras_and_writer(
         sm_val,
         get_f64(tab, "hist_eval", cid, "out", "val:star_mass"),
     );
+    check_get1_oracle_rows(tab, cid, model);
     let h1_id = NuclideCatalog::builtin_ref()
         .get_nuclide_index("h1")
         .expect("h1 nuclide");
@@ -1350,6 +1357,44 @@ fn check_history_extras_and_writer(
     let mut hw = IncrementalHistoryWriter::new(hpath.clone(), specs.to_vec());
     hw.write_step(model).expect("write_step");
     assert!(hpath.exists());
+    // `do_name` defined every written column (`star/private/history.f90:
+    // 584-595`); `get1_hist_value` finds an extra column only under a
+    // defined name (`:3266-3337`).
+    let first = specs[0].column_name();
+    let extra = vec![(first.clone(), 7.5)];
+    assert_eq!(
+        spyres_star::io::history::names::get1_hist_value(
+            model,
+            &first,
+            &extra,
+            &[]
+        ),
+        Some(7.5)
+    );
+    let other = vec![(String::from("not_a_column"), 1.0)];
+    assert_eq!(
+        spyres_star::io::history::names::get1_hist_value(
+            model,
+            "not_a_column",
+            &other,
+            &[]
+        ),
+        None
+    );
+    model.controls.output.need_to_set_history_names_etc = true;
+    spyres_star::io::history::names::define_history_names(
+        model,
+        ["not_a_column"],
+    );
+    assert_eq!(
+        spyres_star::io::history::names::get1_hist_value(
+            model,
+            "not_a_column",
+            &other,
+            &[]
+        ),
+        Some(1.0)
+    );
 }
 
 #[test]
@@ -1490,9 +1535,12 @@ fn check_profile_snapshot(tab: &OracleTable, cid: &str, p_text: &str) {
     let _txt_raw = format_star_profile_text(&model, &resolved);
     write_profile_info(&model, &resolved, &ctx, &fname, &[], &[], &extras)
         .expect("write_profile_info");
+    // `do_save_profiles` zeroes unused v/u/omega and resets the priority
+    // (`star/private/profile.f90:960-962, 1000`), so it takes a copy.
+    let mut save_model = model.clone();
     let _saved_opt = p_idx
         .do_save_profiles(
-            &model,
+            &mut save_model,
             &resolved,
             &ctx,
             &guard.root,
