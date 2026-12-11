@@ -353,6 +353,27 @@ fn eval_scalar_column(
         "total_num_solver_calls_made" => {
             MesaCellValue::Int(model.total_num_solver_calls as i64)
         }
+        // `star/private/history.f90:1526-1545`.
+        "total_num_solver_calls_converged" => {
+            MesaCellValue::Int(model.total_num_solver_calls_converged as i64)
+        }
+        "total_num_solver_calls_failed" => MesaCellValue::Int(
+            model.total_num_solver_calls as i64
+                - model.total_num_solver_calls_converged as i64,
+        ),
+        "total_num_solver_relax_iterations" => {
+            MesaCellValue::Int(model.total_num_solver_relax_iterations as i64)
+        }
+        "total_num_solver_relax_calls_made" => {
+            MesaCellValue::Int(model.total_num_solver_relax_calls_made as i64)
+        }
+        "total_num_solver_relax_calls_converged" => MesaCellValue::Int(
+            model.total_num_solver_relax_calls_converged as i64,
+        ),
+        "total_num_solver_relax_calls_failed" => MesaCellValue::Int(
+            model.total_num_solver_relax_calls_made as i64
+                - model.total_num_solver_relax_calls_converged as i64,
+        ),
         "avg_num_solver_iters" => MesaCellValue::Float(
             (model.total_num_solver_iterations as f64)
                 / (model.total_num_solver_calls as f64),

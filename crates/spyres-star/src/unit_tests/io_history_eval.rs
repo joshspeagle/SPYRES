@@ -55,6 +55,10 @@ fn sample_star_model() -> StarModel {
     m.k_below_just_added = 2;
     m.total_num_solver_iterations = 45;
     m.total_num_solver_calls = 9;
+    m.total_num_solver_calls_converged = 7;
+    m.total_num_solver_relax_iterations = 6;
+    m.total_num_solver_relax_calls_made = 3;
+    m.total_num_solver_relax_calls_converged = 2;
     m.aux.num_hydro_merges = 3;
     m.aux.num_hydro_splits = 4;
     m.aux.mesh_adjust_ie_conservation = 1.0e-12;
@@ -161,6 +165,12 @@ fn test_newly_added_scalar_history_columns_match_oracles() {
     let cols = [
         "dlnR_dlnM",
         "total_num_solver_calls_made",
+        "total_num_solver_calls_converged",
+        "total_num_solver_calls_failed",
+        "total_num_solver_relax_iterations",
+        "total_num_solver_relax_calls_made",
+        "total_num_solver_relax_calls_converged",
+        "total_num_solver_relax_calls_failed",
         "avg_num_solver_iters",
         "num_hydro_merges",
         "num_hydro_splits",
@@ -229,6 +239,17 @@ fn test_newly_added_scalar_history_columns_match_oracles() {
         by_name("total_num_solver_calls_made"),
         MesaCellValue::Int(9)
     );
+    // `star/private/history.f90:1526-1545`.
+    for (name, val) in [
+        ("total_num_solver_calls_converged", 7),
+        ("total_num_solver_calls_failed", 2),
+        ("total_num_solver_relax_iterations", 6),
+        ("total_num_solver_relax_calls_made", 3),
+        ("total_num_solver_relax_calls_converged", 2),
+        ("total_num_solver_relax_calls_failed", 1),
+    ] {
+        assert_eq!(by_name(name), MesaCellValue::Int(val), "{name}");
+    }
     assert_eq!(
         as_f64(&by_name("avg_num_solver_iters")).to_bits(),
         5.0_f64.to_bits()

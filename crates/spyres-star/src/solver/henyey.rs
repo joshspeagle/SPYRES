@@ -921,7 +921,8 @@ pub fn solve_henyey_step(
     let nvar_hydro = model.layout.nvar_hydro;
     let nvar = model.layout.nvar(include_chem);
 
-    model.total_num_solver_calls += 1;
+    // `total_num_solver_calls_made` is counted by the caller after the solve,
+    // including a `dt <= 0` call (`star/private/struct_burn_mix.f90:178`).
     model.solver_call_number += 1;
     model.solver_adjust_iter = 0;
     model.used_extra_iter_in_solver_for_accretion = false;
@@ -1115,6 +1116,11 @@ pub fn solve_henyey_step(
     while !passed_tol_tests {
         iter_used = iter;
         model.total_num_solver_iterations += 1;
+        // `total_num_solver_relax_iterations` adds the same count while
+        // relaxing (`star/private/struct_burn_mix.f90:182-184`).
+        if model.aux.doing_relax {
+            model.total_num_solver_relax_iterations += 1;
+        }
 
         // `star/private/star_solver.f90:304-329`.
         if prog.dbg_msg && first_iter {

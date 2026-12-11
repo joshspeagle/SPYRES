@@ -352,6 +352,14 @@ pub fn do_relax_to_star_cut(
     new.controls_namelist = model.controls_namelist.take();
     new.total_num_solver_iterations = model.total_num_solver_iterations;
     new.total_num_solver_calls = model.total_num_solver_calls;
+    new.total_num_solver_calls_converged =
+        model.total_num_solver_calls_converged;
+    new.total_num_solver_relax_iterations =
+        model.total_num_solver_relax_iterations;
+    new.total_num_solver_relax_calls_made =
+        model.total_num_solver_relax_calls_made;
+    new.total_num_solver_relax_calls_converged =
+        model.total_num_solver_relax_calls_converged;
     // `num_retries` is zeroed only when the star is allocated
     // (`set_starting_star_data`, `star/private/init.f90:500, 739`), not by
     // `load_zams_model`, so the run's count carries across the cut.

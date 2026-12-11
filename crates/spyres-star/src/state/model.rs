@@ -194,8 +194,25 @@ pub struct StarModel {
     pub adjust_j_q: f64,
     /// Cumulative Newton solver iterations across run (`total_num_solver_iterations`).
     pub total_num_solver_iterations: usize,
-    /// Cumulative `solve_henyey_step` calls across run (`num_solver_calls`).
+    /// Cumulative solver calls across run (`total_num_solver_calls_made`,
+    /// counted after every `do_solver_converge`, `struct_burn_mix.f90:178`).
     pub total_num_solver_calls: usize,
+    /// Solver calls that converged (`total_num_solver_calls_converged`,
+    /// `struct_burn_mix.f90:179-181`).
+    #[serde(default)]
+    pub total_num_solver_calls_converged: usize,
+    /// Solver iterations while relaxing (`total_num_solver_relax_iterations`,
+    /// `struct_burn_mix.f90:182-184`).
+    #[serde(default)]
+    pub total_num_solver_relax_iterations: usize,
+    /// Solver calls while relaxing (`total_num_solver_relax_calls_made`,
+    /// `struct_burn_mix.f90:185`).
+    #[serde(default)]
+    pub total_num_solver_relax_calls_made: usize,
+    /// Converged solver calls while relaxing
+    /// (`total_num_solver_relax_calls_converged`, `struct_burn_mix.f90:186-188`).
+    #[serde(default)]
+    pub total_num_solver_relax_calls_converged: usize,
     /// Cumulative step retries (`num_retries`).
     pub num_retries: usize,
     /// Cumulative wind/implicit-step redos (`num_redos`).
@@ -620,6 +637,10 @@ impl StarModel {
             adjust_j_q: 1.0,
             total_num_solver_iterations: 0,
             total_num_solver_calls: 0,
+            total_num_solver_calls_converged: 0,
+            total_num_solver_relax_iterations: 0,
+            total_num_solver_relax_calls_made: 0,
+            total_num_solver_relax_calls_converged: 0,
             num_retries: 0,
             num_redos: 0,
             micro_cache_hits: 0,

@@ -880,6 +880,19 @@ fn run_struct_burn_mix_core(
     // solve is structure-only.
     let do_chem = (do_burn || do_mix) && model.species > 0;
     let solver_res = solve_henyey_step(model, do_chem, use_bcyclic);
+    // `star/private/struct_burn_mix.f90:176-190` (the iteration totals are
+    // added per iteration in `solve_henyey_step`).
+    let converged = solver_res.is_ok();
+    model.total_num_solver_calls += 1;
+    if converged {
+        model.total_num_solver_calls_converged += 1;
+    }
+    if model.aux.doing_relax {
+        model.total_num_solver_relax_calls_made += 1;
+        if converged {
+            model.total_num_solver_relax_calls_converged += 1;
+        }
+    }
     if let Some(reason) = classify_henyey_retry_reason(&solver_res) {
         model.aux.step_hist.result_reason = reason;
         model
