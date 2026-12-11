@@ -893,7 +893,7 @@ pub fn atm_kap_proc(
 }
 
 /// `get_kap(s, 0, s% zbar(1), s% xa(:,1), ...)`
-/// (`star/private/kap_support.f90:225-529`), returning
+/// (`star/private/kap_support.f90:204-524`), returning
 /// `(kap, dlnkap_dlnRho, dlnkap_dlnT)`. The OP mono part takes the `zbar`
 /// argument, `s% zbar(1)`; `kap_get` recomputes `zbar` from `xa(:,1)`
 /// (`kap/public/kap_lib.f90:207-209`), which `chem` holds.
