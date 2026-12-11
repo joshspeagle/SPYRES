@@ -17,22 +17,19 @@ use crate::state::model::StarModel;
 
 /// `set_uniform_initial_composition` (`star/job/run_star_support.f90:2198-2234`):
 /// replaces every zone's mass fractions with the uniform mixture that
-/// `star_set_standard_composition` builds from `initial_h1`, `initial_h2`,
-/// `initial_he3`, `initial_he4` and `initial_zfracs`
-/// (`star/private/adjust_xyz.f90:891-907`, `get_xa_for_standard_metals` at
-/// `adjust_xyz.f90:991-1093`, `set_composition` at `adjust_xyz.f90:849-888`).
+/// `star_set_standard_composition` (`star/public/star_lib.f90:979-992`) builds
+/// from `initial_h1`, `initial_h2`, `initial_he3`, `initial_he4` and
+/// `initial_zfracs` through
+/// [`set_standard_composition`](crate::init::adjust_xyz_extra::set_standard_composition).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] when `get_xa_for_standard_metals`
-/// fails or the mass fractions do not add to 1 within `1e-6`
-/// (`adjust_xyz.f90:871-876`).
+/// Propagates errors from `set_standard_composition`.
 pub fn set_uniform_initial_composition(
     model: &mut StarModel,
     job: &StarJobControls,
 ) -> Result<(), StarError> {
-    let xa = crate::mesh::accretion_xa::standard_metals_xa(
-        &model.chem_id,
-        &model.controls.mix_wind,
+    crate::init::adjust_xyz_extra::set_standard_composition(
+        model,
         job.initial_h1,
         job.initial_h2,
         job.initial_he3,
@@ -40,25 +37,6 @@ pub fn set_uniform_initial_composition(
         job.initial_zfracs,
         job.dump_missing_metals_into_heaviest,
     )
-    .map_err(|e| {
-        StarError::InvalidInput(format!("set_uniform_initial_composition: {e}"))
-    })?;
-    let species = model.species;
-    if xa.len() != species {
-        return Err(StarError::InvalidInput(String::from(
-            "set_composition requires number of species to match current model",
-        )));
-    }
-    if (1.0 - xa.iter().sum::<f64>()).abs() > 1.0e-6 {
-        return Err(StarError::InvalidInput(String::from(
-            "set_composition requires new mass fractions to add to 1",
-        )));
-    }
-    for k in 0..model.nz {
-        model.cell_xa_mut(k).copy_from_slice(&xa);
-    }
-    model.aux.need_to_setvars = true;
-    Ok(())
 }
 
 /// Applies solid-body rotation $\Omega_k = \Omega_0$, computes shell-corrected

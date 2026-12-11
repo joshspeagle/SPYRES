@@ -7,7 +7,9 @@ use spyres_chem::NuclideCatalog;
 use spyres_const::LN10;
 use spyres_star::init::adjust_xyz_extra::{
     do_replace, do_set_abundance, do_uniform_mix_envelope_down_to_t,
-    do_uniform_mix_section, parse_xa_str, read_xa, set_uniform_xa_from_file,
+    do_uniform_mix_section, parse_xa_str, read_xa, set_composition,
+    set_standard_composition, set_uniform_composition,
+    set_uniform_xa_from_file,
 };
 use spyres_star::init::relax::set_uniform_initial_composition;
 use spyres_star::init::relax_comp::{set_abundance_ratio, set_y, set_z};
@@ -242,16 +244,25 @@ fn adjust_xyz_composition_and_mixing_0ulp() {
         2,
         "XYZ_STDC",
     );
-    let xa_new = model.cell_xa(0).to_vec();
-    for k in 0..nz {
-        model.cell_xa_mut(k)[..sp].copy_from_slice(&xa_new);
-    }
+    // The oracle calls `set_standard_composition` directly.
+    set_standard_composition(&mut model, 0.70, 0.0, 0.0, 0.28, 3, true)
+        .expect("set_standard_composition");
+    assert_xa_row_0ulp(
+        model.cell_xa(0),
+        &rows_with_prefix("XYZ_STDC")[0],
+        2,
+        "XYZ_STDC direct",
+    );
+    let xa_new = model.cell_xa(0)[..sp].to_vec();
+    set_uniform_composition(&mut model, &xa_new)
+        .expect("set_uniform_composition");
     let unic_rows = rows_with_prefix("XYZ_UNIC");
     assert_eq!(
         model.cell_xa(nz - 1)[0].to_bits(),
         from_hex_f64(unic_rows[0][2]).to_bits(),
         "XYZ_UNIC"
     );
+    set_composition(&mut model, 1, 10, &xa_new).expect("set_composition");
     let setc_rows = rows_with_prefix("XYZ_SETC");
     assert_eq!(
         model.cell_xa(4)[0].to_bits(),
