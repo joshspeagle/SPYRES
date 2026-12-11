@@ -436,7 +436,7 @@ pub fn bench_star_evolve_step(
 
     let stage0 = measure_us(n_warmup, n_repeats, || {
         let mut m = base.clone();
-        do_struct_burn_mix(&mut m, dt, false, false, &[])
+        do_struct_burn_mix(&mut m, dt, false, true, &[])
             .expect("stage0 struct_burn_mix");
         pack_into(&m, &mut out0);
     });

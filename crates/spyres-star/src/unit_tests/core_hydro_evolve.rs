@@ -586,7 +586,7 @@ fn fixed_gradr_sticky_set_in_one_solve_survives_the_next_solve() {
         model.aux.fixed_gradr_sticky[k] = true;
     }
     // Converged or not, the solve must leave the flags as it found them.
-    let _ = solve_henyey_step(&mut model, false, true);
+    let _ = solve_henyey_step(&mut model, false);
     assert_eq!(model.aux.fixed_gradr_sticky.len(), nz);
     for (k, &flag) in model.aux.fixed_gradr_sticky.iter().enumerate() {
         assert_eq!(flag, marked.contains(&k), "cell {k}");

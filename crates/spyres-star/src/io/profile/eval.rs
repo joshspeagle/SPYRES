@@ -1381,15 +1381,22 @@ pub(crate) fn eval_profile_scalar(
                     / model.aux.step_hist.total_internal_energy_end,
             )
         }
+        // `energy_start(k)*dm(k)/total_internal_energy_start`, the phase-2
+        // integral from `save_start_values` (`profile_getval.f90:696-697`,
+        // `star/private/struct_burn_mix.f90:348-354`).
         "cell_internal_energy_fraction_start" => MesaCellValue::Float(
             model.energy_start[k] * model.dm[k]
-                / model.aux.total_internal_energy_start.ok_or_else(|| {
+                / model.aux.total_energy_integrals_start.ok_or_else(|| {
                     not_set(name, "total_internal_energy_start")
-                })?,
+                })?[0],
         ),
         "log_rel_E_err" => {
-            // `s% total_energy_start` (`profile_getval.f90:686-687`).
-            let e_start = model.aux.step_hist.total_energy_old;
+            // `s% total_energy_start` (`profile_getval.f90:686-687`), set by
+            // `save_start_values` (`star/private/struct_burn_mix.f90:348-354`).
+            let e_start = model
+                .aux
+                .total_energy_integrals_start
+                .ok_or_else(|| not_set(name, "total_energy_start"))?[5];
             let err_k = model
                 .aux
                 .ergs_error

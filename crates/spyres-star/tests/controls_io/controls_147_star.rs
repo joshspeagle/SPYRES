@@ -602,7 +602,7 @@ fn test_147_report_ierr_and_warn_rates_for_high_temp_behavior() {
     ));
 
     // `warn_rates_for_high_temp`: respects threshold, disable flag, `max_logT_for_net`,
-    // and `doing_struct_burn_mix` suppression.
+    // and suppression during the solver iterations.
     model.controls.max_logt_for_net = 11.0;
     model.ln_t[0] =
         (spyres_net::MAX_SAFE_LOGT_FOR_RATES + 0.05) * spyres_const::LN10;
@@ -617,8 +617,13 @@ fn test_147_report_ierr_and_warn_rates_for_high_temp_behavior() {
         (hit.1 - (spyres_net::MAX_SAFE_LOGT_FOR_RATES + 0.05)).abs() < 1.0e-12
     );
 
-    model.aux.doing_struct_burn_mix = true;
+    // `newt` turns the warning off for the solver iterations only
+    // (star/private/struct_burn_mix.f90:789-796).
+    model.aux.doing_solver_iterations = true;
     assert_eq!(high_temp_rate_warning_zone(&model), None);
+    model.aux.doing_solver_iterations = false;
+    model.aux.doing_struct_burn_mix = true;
+    assert!(high_temp_rate_warning_zone(&model).is_some());
     model.aux.doing_struct_burn_mix = false;
 
     model.controls.max_logt_for_net = 9.95;

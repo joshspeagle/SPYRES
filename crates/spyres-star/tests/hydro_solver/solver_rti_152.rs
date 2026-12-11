@@ -269,7 +269,7 @@ fn test_solver_corr_coeff_and_henyey_step_converge_without_mesa_dir() {
         model.ln_t[k] += 1.0e-4;
     }
     model.pack_xh();
-    let rep = solve_henyey_step(&mut model, false, false)
+    let rep = solve_henyey_step(&mut model, false)
         .expect("solve_henyey_step should execute");
     assert!(rep.converged, "ZAMS step failed to converge: {rep:?}");
     assert!(

@@ -2785,7 +2785,7 @@ fn r2_star_solver_cases() {
             }
             m.aux.total_internal_energy_start = Some(tot_e);
 
-            let conv_fail = match solve_henyey_step(&mut m, true, true) {
+            let conv_fail = match solve_henyey_step(&mut m, true) {
                 Ok(report) => !report.converged,
                 Err(spyres_star::controls::StarError::StepFailure(_)) => true,
                 Err(other) => {

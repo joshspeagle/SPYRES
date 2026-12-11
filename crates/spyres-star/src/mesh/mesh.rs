@@ -778,6 +778,12 @@ impl StarModel {
             self.aux.u_face_start.resize(self.nz, 0.0);
             crate::hydro::riemann_ad::do_uface_and_pface(self)?;
         }
+        // `call eval_total_energy_integrals(s, s% total_internal_energy_start,
+        // ..., s% total_energy_start)` (`star/private/struct_burn_mix.f90:348-354`).
+        let (e_int, e_grav, e_kin, e_rot, e_turb, e_tot) =
+            crate::evolve::support::eval_total_energy_integrals(self);
+        self.aux.total_energy_integrals_start =
+            Some([e_int, e_grav, e_kin, e_rot, e_turb, e_tot]);
         Ok(())
     }
 

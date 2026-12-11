@@ -40,7 +40,7 @@ fn mbar_qp(model: &StarModel, k: usize) -> Quad {
 /// (`star/private/alloc.f90:641`) and never assigns it. With
 /// `zero_when_allocate` the allocation fills it with zeros
 /// (`alloc.f90:1460, 1468`); otherwise the value is whatever the
-/// allocation left, which has no defined value (`#169`).
+/// allocation left, which has no defined value (#1698).
 ///
 /// # Errors
 /// Returns [`StarError::InvalidInput`] when `use_mass_corrections` is set
@@ -56,7 +56,7 @@ fn mbar_start_qp(model: &StarModel) -> Result<Quad, StarError> {
         "cell_start_specific_PE_qp reads mass_correction_start, which MESA \
          26.4.1 allocates (star/private/alloc.f90:641) and never sets; \
          without zero_when_allocate it has no defined value \
-         (star/private/star_utils.f90:2296; #169)",
+         (star/private/star_utils.f90:2296; #1698)",
     )))
 }
 

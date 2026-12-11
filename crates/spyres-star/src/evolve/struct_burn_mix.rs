@@ -42,6 +42,7 @@ use crate::mix::overshoot::{apply_overshoot_configs, OvershootConfig};
 pub use crate::rotation::omega_mix::solve_omega_mix;
 use crate::solver::henyey::{solve_henyey_step, HenyeySolverReport};
 use crate::state::aux_hooks::ResultReason;
+use crate::state::hydro_state::SolverIerr;
 use crate::state::model::StarModel;
 
 #[inline]
@@ -91,52 +92,79 @@ pub(crate) fn struct_burn_mix_directive_error(
 }
 
 /// Maps a `solve_henyey_step` outcome onto upstream `do_solver`
-/// `result_reason` codes (`star/private/struct_burn_mix.f90:549-601`).
+/// `result_reason` codes (`star/private/struct_burn_mix.f90:571-611`).
 ///
-/// Upstream separates three failure sites:
-/// - `:549-550` (`set_xh` error -> `NonzeroIerr`): Rust validates `xh` packing
-///   in `check_start_of_step_arrays` before entering the solver and `pack_xh`
-///   is infallible, so `:550` has no separate retriable Rust `Err` path.
-/// - `:586-587` (`hydro_solver_step` nonzero `ierr` -> `NonzeroIerr`): initial
-///   `do_solver_equations` returning `MicrophysicsError` / `ConvergenceFailure`
-///   (`henyey.rs:924`), initial `sizequ` returning non-finite residuals
-///   (`solver_support.f90:258`, `henyey.rs:944`), or `other_solver_monitor`
-///   aborting (`star_solver.f90:602-605`, `henyey.rs:1594`), plus any other
-///   retriable microphysics/equation `Err`.
-/// - `:600-601` (`hydro_solver_step` returning `.false.` with `ierr == 0` ->
-///   `HydroFailedToConverge`): `Ok(rep)` with `!rep.converged`, or retriable
-///   `StepFailure` from Newton non-convergence, singular `bad_matrix`, `sizeB`
-///   non-finite entries, `adjust_correction`, `check_after_converge`, or
-///   `rti_check_after_converge` (`henyey.rs:1659`).
+/// - `hydro_solver_step` returning `ierr /= 0` gives `nonzero_ierr`
+///   (`:571-583`): the solver left a nonzero `ierr` in `aux.solver_ierr`
+///   (a failed evaluation, a bad matrix, `sizequ`/`sizeB`, a failed
+///   `adjust_correction`, `solver_test_partials` or `other_solver_monitor`).
+/// - Otherwise a solve that did not converge, or failed
+///   `check_after_converge` or `RTI_check_after_converge`, gives
+///   `hydro_failed_to_converge` (`:592-600`).
 /// - Non-retriable `StarError` variants (`InvalidInput`, `IoError`,
 ///   `Terminated`) return `None` without touching `result_reason` or
 ///   `dt_why_retry_count`.
 fn classify_henyey_retry_reason(
     res: &Result<HenyeySolverReport, StarError>,
+    solver_ierr: Option<SolverIerr>,
 ) -> Option<ResultReason> {
     match res {
         Ok(rep) if rep.converged => None,
-        Ok(_) => Some(ResultReason::HydroFailedToConverge),
-        Err(
-            StarError::InvalidInput(_)
-            | StarError::IoError(_)
-            | StarError::Terminated { .. },
-        ) => None,
-        Err(
-            StarError::MicrophysicsError(_) | StarError::ConvergenceFailure(_),
-        ) => Some(ResultReason::NonzeroIerr),
-        Err(StarError::StepFailure(info))
-            if (info.iterations == 0
-                && info.detail
-                    == "solver failure: initial sizequ returned NaN or Inf")
-                || info.detail == "other_solver_monitor -- give up" =>
-        {
-            Some(ResultReason::NonzeroIerr)
-        }
-        Err(StarError::StepFailure(_)) => {
-            Some(ResultReason::HydroFailedToConverge)
-        }
+        Err(e) if !e.is_retriable() => None,
+        _ if solver_ierr.is_some() => Some(ResultReason::NonzeroIerr),
+        _ => Some(ResultReason::HydroFailedToConverge),
     }
+}
+
+/// The `if (report)` writes of `do_solver` after `hydro_solver_step`
+/// (`star/private/struct_burn_mix.f90:571-611`). `report` is an unset
+/// logical of `do_solver_converge` (`:374`) that the stored MESA 26.4.1
+/// terminal logs show reading as true (#1695), so both blocks print.
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when upstream would print a nonzero
+/// `ierr` whose value SPYRES does not carry.
+fn write_do_solver_report(
+    model: &StarModel,
+    reason: ResultReason,
+) -> Result<(), StarError> {
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    let nz = model.nz;
+    if reason == ResultReason::NonzeroIerr {
+        let Some(SolverIerr::Known(code)) = model.aux.solver_ierr else {
+            return Err(StarError::InvalidInput(String::from(
+                "do_solver: the hydro_solver_step ierr that the report lines \
+                 print is not known on this path \
+                 (star/private/struct_burn_mix.f90:571-578, #1695)",
+            )));
+        };
+        // List-directed writes (`:572-576`).
+        let lt = crate::solver::progress::list_text_int;
+        println!("{}", lt("hydro_solver_step returned ierr", i64::from(code)));
+        println!("{}", lt("s% model_number", model.model_number as i64));
+        println!("{}", lt("nz", nz as i64));
+        println!("{}", lt("s% num_retries", model.num_retries as i64));
+        println!();
+    } else {
+        // Formats `2` and `1` (`:602-611`).
+        println!("{}", a55("solver rejected trial model"));
+        println!("{}{:>12}", a55("s% model_number"), model.model_number);
+        println!(
+            "{}{:>12}",
+            a55("s% solver_call_number"),
+            model.solver_call_number
+        );
+        println!("{}{:>12}", a55("nz"), nz);
+        println!("{}{:>12}", a55("s% num_retries"), model.num_retries);
+        println!("{}{}", a55("dt"), d26_16(model.dt));
+        println!(
+            "{}{}",
+            a55("log dt/secyer"),
+            d26_16(spyres_math::log10(model.dt / spyres_const::SECYER))
+        );
+        println!();
+    }
+    Ok(())
 }
 
 struct SplitZoneOutcome {
@@ -712,7 +740,6 @@ fn run_struct_burn_mix_core(
     op_split_burn: bool,
     do_burn: bool,
     do_mix: bool,
-    use_bcyclic: bool,
     overshoot_configs: &[OvershootConfig],
 ) -> Result<HenyeySolverReport, StarError> {
     if model.controls.rsp2_flag {
@@ -883,7 +910,7 @@ fn run_struct_burn_mix_core(
     // solve is structure-only.
     let do_chem = (do_burn || do_mix) && model.species > 0;
     let iters0 = model.total_num_solver_iterations;
-    let solver_res = solve_henyey_step(model, do_chem, use_bcyclic);
+    let solver_res = solve_henyey_step(model, do_chem);
     // `s% total_num_solver_calls_made` after every solve, a `dt <= 0`
     // call included (`star/private/struct_burn_mix.f90:178`).
     model.total_num_solver_calls += 1;
@@ -893,7 +920,17 @@ fn run_struct_burn_mix_core(
         (model.total_num_solver_iterations - iters0) as i64,
         matches!(&solver_res, Ok(r) if r.converged),
     );
-    if let Some(reason) = classify_henyey_retry_reason(&solver_res) {
+    if let Some(reason) =
+        classify_henyey_retry_reason(&solver_res, model.aux.solver_ierr)
+    {
+        // `if (ierr /= 0 .and. s% report_ierr) write(*,*) 'solver failed
+        // for hydro'` after `newt` (`star/private/struct_burn_mix.f90:762-765`).
+        if reason == ResultReason::NonzeroIerr
+            && model.controls.output.report_ierr
+        {
+            println!(" solver failed for hydro");
+        }
+        write_do_solver_report(model, reason)?;
         model.aux.step_hist.result_reason = reason;
         model
             .aux
@@ -906,8 +943,24 @@ fn run_struct_burn_mix_core(
 /// Executes a full structure + nuclear burn + convective mixing step
 /// (`do_struct_burn_mix` in `star/private/struct_burn_mix.f90:33-224`).
 ///
+/// The `rsp_flag` branch (`:52-62`) is the RSP step driver's, which calls
+/// `rsp_one_step` and counts the solver call itself. The `j_rot_flag`
+/// branches (`:154-161, 201-202`) are unreachable: `j_rot_flag` is switched on
+/// only by `use_j_rot_flag_with_rotation` (`star/private/set_flags.f90:648-715`),
+/// an unsupported `&star_job` control that stops the run when an inlist sets
+/// it (#147), and a saved model only records `have_j_rot`
+/// (`star/private/read_model.f90:347`). The `w_div_wc_flag` row of `xh`
+/// (`:150-152`) is written by `pack_xh` inside `save_start_values`, and
+/// `do_mix_omega` (`:227-249`) runs in the step driver after this routine.
+/// `doing_timing` (`:69, 209`) only accumulates timers.
+///
+/// `use_bcyclic` must be `true`: MESA has only the `bcyclic` linear solver
+/// (`star/private/star_solver.f90:1015-1066`); the argument stays so the
+/// step drivers and Python bindings keep their signatures.
+///
 /// # Errors
-/// Returns [`StarError`] if microphysics or Newton-Raphson convergence fails.
+/// Returns [`StarError`] if microphysics or Newton-Raphson convergence
+/// fails, or [`StarError::InvalidInput`] when `use_bcyclic` is `false`.
 pub fn do_struct_burn_mix(
     model: &mut StarModel,
     dt: f64,
@@ -915,6 +968,16 @@ pub fn do_struct_burn_mix(
     use_bcyclic: bool,
     overshoot_configs: &[OvershootConfig],
 ) -> Result<HenyeySolverReport, StarError> {
+    // MESA's star solver always factors with `bcyclic_factor`
+    // (`star/private/star_solver.f90:1015-1066`); there is no other linear
+    // solver to select, so `use_bcyclic = false` is refused.
+    if !use_bcyclic {
+        return Err(StarError::InvalidInput(String::from(
+            "use_bcyclic = false: MESA 26.4.1 has no block-Thomas solver \
+             path; the star solver always uses bcyclic \
+             (star/private/star_solver.f90:1015-1066)",
+        )));
+    }
     model.dt = dt;
     let mut saved_op_split = model.controls.op_split_burn;
     model.controls.op_split_burn = op_split_burn;
@@ -989,7 +1052,6 @@ pub fn do_struct_burn_mix(
         op_split_burn,
         do_burn,
         do_mix,
-        use_bcyclic,
         overshoot_configs,
     );
 
