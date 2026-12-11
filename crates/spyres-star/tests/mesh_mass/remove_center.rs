@@ -759,3 +759,61 @@ fn remove_initial_center_by_q_then_at_cell_k_cut_in_upstream_order() {
     assert_eq!(got.m_center.to_bits(), expect.m_center.to_bits());
     assert_eq!(got.r_center.to_bits(), expect.r_center.to_bits());
 }
+
+/// `do_remove_initial_surface` (`star/job/run_star_support.f90:3384-3392`)
+/// reads `remove_initial_surface_by_mass_fraction_q`: a `load_saved_model`
+/// run with it set to `0.9` matches `do_remove_surface_by_q(0.9)` applied to
+/// the loaded model (nz and outer mass bit-equal).
+#[test]
+fn remove_initial_surface_by_mass_fraction_q_matches_direct_cut() {
+    let mut extras = DefaultStarExtras;
+    let base = default_zams();
+    let tmp = TempCaseGuard::new("surface_q");
+    fs::write(
+        tmp.root.join("saved.mod"),
+        write_mod_string(&base).expect("write saved.mod"),
+    )
+    .expect("save mod file");
+    let load = |extra: &str, name: &str| {
+        let inlist = tmp.root.join(name);
+        fs::write(
+            &inlist,
+            format!(
+                "&star_job\n\
+                   load_saved_model = .true.\n\
+                   load_model_filename = 'saved.mod'\n\
+                   {extra}\n\
+                 /\n\
+                 &controls\n\
+                   initial_mass = 1.0d0\n\
+                 /\n\
+                 &kap\n\
+                   zbase = 0.02d0\n\
+                 /\n"
+            ),
+        )
+        .expect("write inlist");
+        InlistBundle::from_file(&inlist).expect("parse inlist")
+    };
+    let plain = load("", "inlist_plain");
+    let mut expect =
+        init_or_update_model_from_bundle(&plain, None, &mut extras)
+            .expect("plain load");
+    spyres_star::init::remove_shells_extra::do_remove_surface_by_q(
+        &mut expect,
+        0.9,
+        Some(&plain.case_dir),
+        &mut extras,
+    )
+    .expect("direct surface cut");
+
+    let cut = load(
+        "remove_initial_surface_by_mass_fraction_q = 0.9d0",
+        "inlist_cut",
+    );
+    assert_eq!(cut.validation_report.unsupported_controls.len(), 0);
+    let got = init_or_update_model_from_bundle(&cut, None, &mut extras)
+        .expect("remove_initial_surface_by_mass_fraction_q");
+    assert_eq!(got.nz, expect.nz);
+    assert_eq!(got.m[0].to_bits(), expect.m[0].to_bits());
+}

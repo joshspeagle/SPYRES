@@ -388,6 +388,8 @@ impl InlistBundle {
         )?;
         sj.try_i64_into("star_job", &mut j.remove_center_at_cell_k, "remove_center_at_cell_k")?;
         sj.try_i64_into("star_job", &mut j.remove_initial_center_at_cell_k, "remove_initial_center_at_cell_k")?;
+        sj.try_i64_into("star_job", &mut j.remove_surface_at_cell_k, "remove_surface_at_cell_k")?;
+        sj.try_i64_into("star_job", &mut j.remove_initial_surface_at_cell_k, "remove_initial_surface_at_cell_k")?;
         sj.try_bool_into(
             "star_job",
             &mut j.dump_missing_metals_into_heaviest,
@@ -493,6 +495,29 @@ impl InlistBundle {
                 remove_initial_center_by_temperature,
                 remove_initial_center_by_entropy,
                 remove_center_by_entropy,
+                remove_surface_at_he_core_boundary,
+                remove_surface_by_optical_depth,
+                remove_surface_by_density,
+                remove_surface_by_pressure,
+                remove_surface_by_mass_fraction_q,
+                remove_surface_by_mass_gm,
+                remove_surface_by_mass_msun,
+                remove_surface_by_radius_cm,
+                remove_surface_by_radius_rsun,
+                remove_surface_by_v_surf_km_s,
+                remove_surface_by_v_surf_div_cs,
+                remove_surface_by_v_surf_div_v_escape,
+                remove_initial_surface_at_he_core_boundary,
+                remove_initial_surface_by_optical_depth,
+                remove_initial_surface_by_density,
+                remove_initial_surface_by_pressure,
+                remove_initial_surface_by_mass_fraction_q,
+                remove_initial_surface_by_mass_gm,
+                remove_initial_surface_by_mass_msun,
+                remove_initial_surface_by_radius_cm,
+                remove_initial_surface_by_radius_rsun,
+                min_q_for_remove_surface_by_v_surf_div_v_escape,
+                max_q_for_remove_surface_by_v_surf_div_v_escape,
                 remove_center_by_temperature,
                 remove_center_by_mass_fraction_q,
                 remove_center_by_delta_mass_gm,

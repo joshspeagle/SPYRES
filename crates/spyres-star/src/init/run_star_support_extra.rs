@@ -2,21 +2,22 @@
 //! Unwired MESA `26.4.1` `run_star_support` routines
 //! (`star/job/run_star_support.f90`).
 //!
-//! Covers all 10 previously unmapped routines in `star/job/run_star_support.f90`:
+//! Covers 8 of the 10 previously unmapped routines in `star/job/run_star_support.f90`:
 //! - `relax_Tsurf_factor` (`star/job/run_star_support.f90:1095-1114`)
 //! - `stop_is_requested` (`star/job/run_star_support.f90:1137-1148`)
 //! - `read_masses` (`star/job/run_star_support.f90:1313-1318`)
 //! - `read_items` and `read_items::do_read_items`
 //!   (`star/job/run_star_support.f90:1321-1417`)
 //! - `create_merger_model` (`star/job/run_star_support.f90:1708-1801`)
-//! - `do_remove_initial_surface` (`star/job/run_star_support.f90:3333-3455`)
-//! - `do_remove_surface` (`star/job/run_star_support.f90:3458-3564`)
 //! - `resolve_inlist_fname` (`star/job/run_star_support.f90:3567-3609`)
 //! - `multiply_tolerances` (`star/job/run_star_support.f90:3635-3677`)
+//!
+//! `do_remove_initial_surface` and `do_remove_surface` are in
+//! [`crate::init::job_init`], where they are called.
 
 use std::path::Path;
 
-use spyres_const::{M_SUN, R_SUN};
+use spyres_const::M_SUN;
 use spyres_math::{exp10, safe_log10};
 use spyres_utils::{Token, Tokenizer};
 
@@ -24,54 +25,9 @@ use crate::controls::StarError;
 use crate::init::load_model::{finish_load_model, load_saved_mod};
 use crate::init::relax_comp::CompositionProfile;
 use crate::init::relax_mass_comp::{do_relax_composition, do_relax_mass_scale};
-use crate::init::remove_shells_extra::{
-    do_remove_surface_at_he_core_boundary, do_remove_surface_by_density,
-    do_remove_surface_by_mass_gm, do_remove_surface_by_optical_depth,
-    do_remove_surface_by_pressure, do_remove_surface_by_q,
-    do_remove_surface_by_radius_cm, do_remove_surface_by_v_surf_div_cs,
-    do_remove_surface_by_v_surf_div_v_escape, do_remove_surface_by_v_surf_km_s,
-};
 use crate::init::zams::parse_fortran_f64;
 use crate::inlist::runner::StarExtras;
-use crate::mesh::remove_surface_cut::remove_surface_at_cell_k;
 use crate::state::model::StarModel;
-
-/// Unwired `&star_job` surface-removal thresholds (`star/job/run_star_support.f90:3333-3564`),
-/// held locally in `init/` until wired into [`crate::controls::StarJobControls`]
-/// in PR-b.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct RemoveSurfaceJobControls {
-    /// Remove surface down to outer He core boundary (`H1 <= threshold`).
-    pub at_he_core_boundary: f64,
-    /// Remove surface down to optical depth `tau >= threshold`.
-    pub by_optical_depth: f64,
-    /// Remove outermost cell when `rho(1) < threshold`.
-    pub by_density: f64,
-    /// Remove surface down to `Peos >= threshold`.
-    pub by_pressure: f64,
-    /// Remove surface down to radius `r <= threshold` (cm).
-    pub by_radius_cm: f64,
-    /// Remove surface down to fractional mass `q <= threshold`.
-    pub by_mass_fraction_q: f64,
-    /// Remove surface down to mass coordinate `m <= threshold` (g).
-    pub by_mass_gm: f64,
-    /// Remove surface down to radius in solar radii `Rsun`.
-    pub by_radius_rsun: f64,
-    /// Remove surface down to mass in solar masses `Msun`.
-    pub by_mass_msun: f64,
-    /// Remove up to 3 outer cells with `v >= threshold km s^-1`.
-    pub by_v_surf_km_s: f64,
-    /// Remove up to 30 outer cells with `v >= cs * threshold`.
-    pub by_v_surf_div_cs: f64,
-    /// Remove outer cells down to `v >= v_esc * threshold`.
-    pub by_v_surf_div_v_escape: f64,
-    /// Minimum `q` allowed for `v / v_escape` scan.
-    pub min_q_for_v_surf_div_v_escape: f64,
-    /// Maximum `q` allowed for `v / v_escape` scan.
-    pub max_q_for_v_surf_div_v_escape: f64,
-    /// Explicit 1-based cell index `remove_[initial_]surface_at_cell_k`.
-    pub at_cell_k: usize,
-}
 
 // ===========================================================================
 // 1. relax_Tsurf_factor (star/job/run_star_support.f90:1095-1114)
@@ -390,201 +346,6 @@ pub fn create_merger_model(
 }
 
 // ===========================================================================
-// 7-8. do_remove_initial_surface, do_remove_surface
-//      (star/job/run_star_support.f90:3333-3564)
-// ===========================================================================
-
-fn within_surface_bounds(
-    threshold: f64,
-    center: f64,
-    surface: Option<&f64>,
-    scale: f64,
-    array_name: &str,
-    site: &str,
-) -> Result<bool, StarError> {
-    if threshold > center / scale {
-        let &surf = surface.ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "apply_remove_surface_actions: empty {array_name} array reads \
-                 {array_name}(1) out of bounds ({site}; #169, #1431)"
-            ))
-        })?;
-        return Ok(threshold < surf / scale);
-    }
-    Ok(false)
-}
-
-fn apply_remove_surface_actions(
-    model: &mut StarModel,
-    cfg: &RemoveSurfaceJobControls,
-    search_dir: Option<&Path>,
-    extras: &mut dyn StarExtras,
-) -> Result<(), StarError> {
-    if cfg.at_he_core_boundary > 0.0 {
-        do_remove_surface_at_he_core_boundary(
-            model,
-            cfg.at_he_core_boundary,
-            search_dir,
-            extras,
-        )?;
-    }
-    if cfg.by_optical_depth > 0.0 {
-        do_remove_surface_by_optical_depth(
-            model,
-            cfg.by_optical_depth,
-            search_dir,
-            extras,
-        )?;
-    }
-    if cfg.by_density > 0.0 {
-        do_remove_surface_by_density(
-            model,
-            cfg.by_density,
-            search_dir,
-            extras,
-        )?;
-    }
-    if cfg.by_pressure > 0.0 {
-        do_remove_surface_by_pressure(
-            model,
-            cfg.by_pressure,
-            search_dir,
-            extras,
-        )?;
-    }
-    if within_surface_bounds(
-        cfg.by_radius_cm,
-        model.r_center,
-        model.r.first(),
-        1.0,
-        "r",
-        "star/job/run_star_support.f90:3376,3496",
-    )? {
-        do_remove_surface_by_radius_cm(
-            model,
-            cfg.by_radius_cm,
-            search_dir,
-            extras,
-        )?;
-    }
-    if cfg.by_mass_fraction_q > 0.0 && cfg.by_mass_fraction_q < 1.0 {
-        do_remove_surface_by_q(
-            model,
-            cfg.by_mass_fraction_q,
-            search_dir,
-            extras,
-        )?;
-    }
-    if within_surface_bounds(
-        cfg.by_mass_gm,
-        model.m_center,
-        model.m.first(),
-        1.0,
-        "m",
-        "star/job/run_star_support.f90:3395,3513",
-    )? {
-        do_remove_surface_by_mass_gm(
-            model,
-            cfg.by_mass_gm,
-            search_dir,
-            extras,
-        )?;
-    }
-    if within_surface_bounds(
-        cfg.by_radius_rsun,
-        model.r_center,
-        model.r.first(),
-        R_SUN,
-        "r",
-        "star/job/run_star_support.f90:3404,3522",
-    )? {
-        do_remove_surface_by_radius_cm(
-            model,
-            cfg.by_radius_rsun * R_SUN,
-            search_dir,
-            extras,
-        )?;
-    }
-    if within_surface_bounds(
-        cfg.by_mass_msun,
-        model.m_center,
-        model.m.first(),
-        M_SUN,
-        "m",
-        "star/job/run_star_support.f90:3414,3531",
-    )? {
-        do_remove_surface_by_mass_gm(
-            model,
-            cfg.by_mass_msun * M_SUN,
-            search_dir,
-            extras,
-        )?;
-    }
-    if cfg.by_v_surf_km_s > 0.0 {
-        do_remove_surface_by_v_surf_km_s(
-            model,
-            cfg.by_v_surf_km_s,
-            search_dir,
-            extras,
-        )?;
-    }
-    if cfg.by_v_surf_div_cs > 0.0 {
-        do_remove_surface_by_v_surf_div_cs(
-            model,
-            cfg.by_v_surf_div_cs,
-            search_dir,
-            extras,
-        )?;
-    }
-    if cfg.by_v_surf_div_v_escape > 0.0 {
-        do_remove_surface_by_v_surf_div_v_escape(
-            model,
-            cfg.by_v_surf_div_v_escape,
-            cfg.min_q_for_v_surf_div_v_escape,
-            cfg.max_q_for_v_surf_div_v_escape,
-            search_dir,
-            extras,
-        )?;
-    }
-    if cfg.at_cell_k > 0 && cfg.at_cell_k <= model.nz {
-        remove_surface_at_cell_k(model, cfg.at_cell_k, search_dir, extras)?;
-    }
-    Ok(())
-}
-
-/// Applies initial surface removal options when not restarting
-/// (`do_remove_initial_surface`, `star/job/run_star_support.f90:3333-3455`).
-///
-/// # Errors
-/// Propagates any surface removal error when `!restart`.
-pub fn do_remove_initial_surface(
-    model: &mut StarModel,
-    cfg: &RemoveSurfaceJobControls,
-    restart: bool,
-    search_dir: Option<&Path>,
-    extras: &mut dyn StarExtras,
-) -> Result<(), StarError> {
-    if restart {
-        return Ok(());
-    }
-    apply_remove_surface_actions(model, cfg, search_dir, extras)
-}
-
-/// Applies per-step surface removal options (`do_remove_surface`,
-/// `star/job/run_star_support.f90:3458-3564`).
-///
-/// # Errors
-/// Propagates any surface removal error.
-pub fn do_remove_surface(
-    model: &mut StarModel,
-    cfg: &RemoveSurfaceJobControls,
-    search_dir: Option<&Path>,
-    extras: &mut dyn StarExtras,
-) -> Result<(), StarError> {
-    apply_remove_surface_actions(model, cfg, search_dir, extras)
-}
-
-// ===========================================================================
 // 9. resolve_inlist_fname (star/job/run_star_support.f90:3567-3609)
 // ===========================================================================
 
@@ -747,12 +508,6 @@ mod tests {
         assert_eq!(model.controls.max_model_number, Some(25));
 
         let mut extras = DefaultStarExtras;
-        let cfg = RemoveSurfaceJobControls::default();
-        do_remove_initial_surface(&mut model, &cfg, true, None, &mut extras)
-            .expect("restart skips initial surface removal");
-        do_remove_surface(&mut model, &cfg, None, &mut extras)
-            .expect("zero config is noop");
-
         let mut aux = model.clone();
         aux.species = 0;
         assert!(create_merger_model_from_models(
@@ -825,29 +580,5 @@ mod tests {
         assert!(zero_a.j_rot.iter().all(|&x| x == 0.0));
         assert!(zero_a.aux.rotmix.d_omega.iter().all(|&x| x == 0.0));
         assert!(zero_a.aux.am_nu_rot.iter().all(|&x| x == 0.0));
-
-        // Empty `r`/`m` allows default no-op surface removal, while active
-        // `by_radius_cm` fails loudly instead of reading `r(1)` OOB.
-        model.nz = 0;
-        model.r.clear();
-        model.m.clear();
-        do_remove_surface(
-            &mut model,
-            &RemoveSurfaceJobControls::default(),
-            None,
-            &mut extras,
-        )
-        .expect("default remove_surface is noop even with empty arrays");
-        let oob_err = do_remove_surface(
-            &mut model,
-            &RemoveSurfaceJobControls {
-                by_radius_cm: 1.0,
-                ..RemoveSurfaceJobControls::default()
-            },
-            None,
-            &mut extras,
-        )
-        .unwrap_err();
-        assert!(oob_err.to_string().contains("#169"));
     }
 }

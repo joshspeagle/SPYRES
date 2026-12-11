@@ -410,56 +410,6 @@ pub struct StarJobUnwiredState {
     pub zero_initial_inner_v_by_mass_msun: f64,
     /// MESA `&star_job` field `zero_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
     pub zero_inner_v_by_mass_msun: f64,
-    /// MESA `&star_job` field `remove_surface_at_cell_k` (`star_job_controls.inc:120`).
-    pub remove_surface_at_cell_k: i64,
-    /// MESA `&star_job` field `remove_surface_at_he_core_boundary` (`star_job_controls.inc:121`).
-    pub remove_surface_at_he_core_boundary: f64,
-    /// MESA `&star_job` field `remove_surface_by_optical_depth` (`star_job_controls.inc:122`).
-    pub remove_surface_by_optical_depth: f64,
-    /// MESA `&star_job` field `remove_surface_by_density` (`star_job_controls.inc:123`).
-    pub remove_surface_by_density: f64,
-    /// MESA `&star_job` field `remove_surface_by_pressure` (`star_job_controls.inc:124`).
-    pub remove_surface_by_pressure: f64,
-    /// MESA `&star_job` field `remove_surface_by_mass_fraction_q` (`star_job_controls.inc:125`).
-    pub remove_surface_by_mass_fraction_q: f64,
-    /// MESA `&star_job` field `remove_surface_by_mass_gm` (`star_job_controls.inc:126`).
-    pub remove_surface_by_mass_gm: f64,
-    /// MESA `&star_job` field `remove_surface_by_radius_cm` (`star_job_controls.inc:127`).
-    pub remove_surface_by_radius_cm: f64,
-    /// MESA `&star_job` field `remove_surface_by_mass_Msun` (`star_job_controls.inc:128`).
-    pub remove_surface_by_mass_msun: f64,
-    /// MESA `&star_job` field `remove_surface_by_radius_Rsun` (`star_job_controls.inc:129`).
-    pub remove_surface_by_radius_rsun: f64,
-    /// MESA `&star_job` field `remove_surface_by_v_surf_km_s` (`star_job_controls.inc:130`).
-    pub remove_surface_by_v_surf_km_s: f64,
-    /// MESA `&star_job` field `remove_surface_by_v_surf_div_cs` (`star_job_controls.inc:132`).
-    pub remove_surface_by_v_surf_div_cs: f64,
-    /// MESA `&star_job` field `remove_surface_by_v_surf_div_v_escape` (`star_job_controls.inc:131`).
-    pub remove_surface_by_v_surf_div_v_escape: f64,
-    /// MESA `&star_job` field `min_q_for_remove_surface_by_v_surf_div_v_escape` (`star_job_controls.inc:117`).
-    pub min_q_for_remove_surface_by_v_surf_div_v_escape: f64,
-    /// MESA `&star_job` field `max_q_for_remove_surface_by_v_surf_div_v_escape` (`star_job_controls.inc:117`).
-    pub max_q_for_remove_surface_by_v_surf_div_v_escape: f64,
-    /// MESA `&star_job` field `remove_initial_surface_at_cell_k` (`star_job_controls.inc:120`).
-    pub remove_initial_surface_at_cell_k: i64,
-    /// MESA `&star_job` field `remove_initial_surface_at_he_core_boundary` (`star_job_controls.inc:121`).
-    pub remove_initial_surface_at_he_core_boundary: f64,
-    /// MESA `&star_job` field `remove_initial_surface_by_optical_depth` (`star_job_controls.inc:122`).
-    pub remove_initial_surface_by_optical_depth: f64,
-    /// MESA `&star_job` field `remove_initial_surface_by_density` (`star_job_controls.inc:123`).
-    pub remove_initial_surface_by_density: f64,
-    /// MESA `&star_job` field `remove_initial_surface_by_pressure` (`star_job_controls.inc:124`).
-    pub remove_initial_surface_by_pressure: f64,
-    /// MESA `&star_job` field `remove_initial_surface_by_mass_fraction_q` (`star_job_controls.inc:125`).
-    pub remove_initial_surface_by_mass_fraction_q: f64,
-    /// MESA `&star_job` field `remove_initial_surface_by_mass_gm` (`star_job_controls.inc:126`).
-    pub remove_initial_surface_by_mass_gm: f64,
-    /// MESA `&star_job` field `remove_initial_surface_by_radius_cm` (`star_job_controls.inc:127`).
-    pub remove_initial_surface_by_radius_cm: f64,
-    /// MESA `&star_job` field `remove_initial_surface_by_mass_Msun` (`star_job_controls.inc:128`).
-    pub remove_initial_surface_by_mass_msun: f64,
-    /// MESA `&star_job` field `remove_initial_surface_by_radius_Rsun` (`star_job_controls.inc:129`).
-    pub remove_initial_surface_by_radius_rsun: f64,
     /// MESA `&star_job` field `remove_initial_surface_by_v_surf_km_s` (`star_job_controls.inc:130`).
     pub remove_initial_surface_by_v_surf_km_s: f64,
     /// MESA `&star_job` field `remove_initial_surface_by_v_surf_div_cs` (`star_job_controls.inc:132`).
@@ -738,31 +688,6 @@ impl Default for StarJobUnwiredState {
             remove_initial_fe_core: false,
             zero_initial_inner_v_by_mass_msun: 0.0,
             zero_inner_v_by_mass_msun: 0.0,
-            remove_surface_at_cell_k: 0,
-            remove_surface_at_he_core_boundary: 0.0,
-            remove_surface_by_optical_depth: 0.0,
-            remove_surface_by_density: 0.0,
-            remove_surface_by_pressure: 0.0,
-            remove_surface_by_mass_fraction_q: 0.0,
-            remove_surface_by_mass_gm: 0.0,
-            remove_surface_by_radius_cm: 0.0,
-            remove_surface_by_mass_msun: 0.0,
-            remove_surface_by_radius_rsun: 0.0,
-            remove_surface_by_v_surf_km_s: 0.0,
-            remove_surface_by_v_surf_div_cs: 0.0,
-            remove_surface_by_v_surf_div_v_escape: 0.0,
-            min_q_for_remove_surface_by_v_surf_div_v_escape: 0e0,
-            max_q_for_remove_surface_by_v_surf_div_v_escape: 1e0,
-            remove_initial_surface_at_cell_k: 0,
-            remove_initial_surface_at_he_core_boundary: 0.0,
-            remove_initial_surface_by_optical_depth: 0.0,
-            remove_initial_surface_by_density: 0.0,
-            remove_initial_surface_by_pressure: 0.0,
-            remove_initial_surface_by_mass_fraction_q: 0.0,
-            remove_initial_surface_by_mass_gm: 0.0,
-            remove_initial_surface_by_radius_cm: 0.0,
-            remove_initial_surface_by_mass_msun: 0.0,
-            remove_initial_surface_by_radius_rsun: 0.0,
             remove_initial_surface_by_v_surf_km_s: 0.0,
             remove_initial_surface_by_v_surf_div_cs: 0.0,
             remove_initial_surface_by_v_surf_div_v_escape: 0.0,
@@ -2492,28 +2417,28 @@ pub fn set_star_job_controls_for_writing(
     nml.zero_initial_inner_v_by_mass_msun =
         unwired.zero_initial_inner_v_by_mass_msun; // star_job_ctrls_io.f90:1327
     nml.zero_inner_v_by_mass_msun = unwired.zero_inner_v_by_mass_msun; // star_job_ctrls_io.f90:1328
-    nml.remove_surface_at_cell_k = unwired.remove_surface_at_cell_k; // star_job_ctrls_io.f90:1330
+    nml.remove_surface_at_cell_k = job.remove_surface_at_cell_k; // star_job_ctrls_io.f90:1330
     nml.remove_surface_at_he_core_boundary =
-        unwired.remove_surface_at_he_core_boundary; // star_job_ctrls_io.f90:1331
+        job.remove_surface_at_he_core_boundary; // star_job_ctrls_io.f90:1331
     nml.remove_surface_by_optical_depth =
-        unwired.remove_surface_by_optical_depth; // star_job_ctrls_io.f90:1332
-    nml.remove_surface_by_density = unwired.remove_surface_by_density; // star_job_ctrls_io.f90:1333
-    nml.remove_surface_by_pressure = unwired.remove_surface_by_pressure; // star_job_ctrls_io.f90:1334
+        job.remove_surface_by_optical_depth; // star_job_ctrls_io.f90:1332
+    nml.remove_surface_by_density = job.remove_surface_by_density; // star_job_ctrls_io.f90:1333
+    nml.remove_surface_by_pressure = job.remove_surface_by_pressure; // star_job_ctrls_io.f90:1334
     nml.remove_surface_by_mass_fraction_q =
-        unwired.remove_surface_by_mass_fraction_q; // star_job_ctrls_io.f90:1335
-    nml.remove_surface_by_mass_gm = unwired.remove_surface_by_mass_gm; // star_job_ctrls_io.f90:1336
-    nml.remove_surface_by_radius_cm = unwired.remove_surface_by_radius_cm; // star_job_ctrls_io.f90:1337
-    nml.remove_surface_by_mass_msun = unwired.remove_surface_by_mass_msun; // star_job_ctrls_io.f90:1338
-    nml.remove_surface_by_radius_rsun = unwired.remove_surface_by_radius_rsun; // star_job_ctrls_io.f90:1339
-    nml.remove_surface_by_v_surf_km_s = unwired.remove_surface_by_v_surf_km_s; // star_job_ctrls_io.f90:1340
+        job.remove_surface_by_mass_fraction_q; // star_job_ctrls_io.f90:1335
+    nml.remove_surface_by_mass_gm = job.remove_surface_by_mass_gm; // star_job_ctrls_io.f90:1336
+    nml.remove_surface_by_radius_cm = job.remove_surface_by_radius_cm; // star_job_ctrls_io.f90:1337
+    nml.remove_surface_by_mass_msun = job.remove_surface_by_mass_msun; // star_job_ctrls_io.f90:1338
+    nml.remove_surface_by_radius_rsun = job.remove_surface_by_radius_rsun; // star_job_ctrls_io.f90:1339
+    nml.remove_surface_by_v_surf_km_s = job.remove_surface_by_v_surf_km_s; // star_job_ctrls_io.f90:1340
     nml.remove_surface_by_v_surf_div_cs =
-        unwired.remove_surface_by_v_surf_div_cs; // star_job_ctrls_io.f90:1341
+        job.remove_surface_by_v_surf_div_cs; // star_job_ctrls_io.f90:1341
     nml.remove_surface_by_v_surf_div_v_escape =
-        unwired.remove_surface_by_v_surf_div_v_escape; // star_job_ctrls_io.f90:1342
+        job.remove_surface_by_v_surf_div_v_escape; // star_job_ctrls_io.f90:1342
     nml.min_q_for_remove_surface_by_v_surf_div_v_escape =
-        unwired.min_q_for_remove_surface_by_v_surf_div_v_escape; // star_job_ctrls_io.f90:1343
+        job.min_q_for_remove_surface_by_v_surf_div_v_escape; // star_job_ctrls_io.f90:1343
     nml.max_q_for_remove_surface_by_v_surf_div_v_escape =
-        unwired.max_q_for_remove_surface_by_v_surf_div_v_escape; // star_job_ctrls_io.f90:1344
+        job.max_q_for_remove_surface_by_v_surf_div_v_escape; // star_job_ctrls_io.f90:1344
     nml.remove_surface_do_jrot = job.remove_surface_do_jrot; // star_job_ctrls_io.f90:1346
     nml.remove_surface_do_entropy = job.remove_surface_do_entropy; // star_job_ctrls_io.f90:1347
     nml.remove_surface_turn_off_energy_sources_and_sinks =
@@ -2521,25 +2446,25 @@ pub fn set_star_job_controls_for_writing(
     nml.remove_surface_by_relax_to_star_cut =
         job.remove_surface_by_relax_to_star_cut; // star_job_ctrls_io.f90:1349
     nml.remove_initial_surface_at_cell_k =
-        unwired.remove_initial_surface_at_cell_k; // star_job_ctrls_io.f90:1351
+        job.remove_initial_surface_at_cell_k; // star_job_ctrls_io.f90:1351
     nml.remove_initial_surface_at_he_core_boundary =
-        unwired.remove_initial_surface_at_he_core_boundary; // star_job_ctrls_io.f90:1352
+        job.remove_initial_surface_at_he_core_boundary; // star_job_ctrls_io.f90:1352
     nml.remove_initial_surface_by_optical_depth =
-        unwired.remove_initial_surface_by_optical_depth; // star_job_ctrls_io.f90:1353
+        job.remove_initial_surface_by_optical_depth; // star_job_ctrls_io.f90:1353
     nml.remove_initial_surface_by_density =
-        unwired.remove_initial_surface_by_density; // star_job_ctrls_io.f90:1354
+        job.remove_initial_surface_by_density; // star_job_ctrls_io.f90:1354
     nml.remove_initial_surface_by_pressure =
-        unwired.remove_initial_surface_by_pressure; // star_job_ctrls_io.f90:1355
+        job.remove_initial_surface_by_pressure; // star_job_ctrls_io.f90:1355
     nml.remove_initial_surface_by_mass_fraction_q =
-        unwired.remove_initial_surface_by_mass_fraction_q; // star_job_ctrls_io.f90:1356
+        job.remove_initial_surface_by_mass_fraction_q; // star_job_ctrls_io.f90:1356
     nml.remove_initial_surface_by_mass_gm =
-        unwired.remove_initial_surface_by_mass_gm; // star_job_ctrls_io.f90:1357
+        job.remove_initial_surface_by_mass_gm; // star_job_ctrls_io.f90:1357
     nml.remove_initial_surface_by_radius_cm =
-        unwired.remove_initial_surface_by_radius_cm; // star_job_ctrls_io.f90:1358
+        job.remove_initial_surface_by_radius_cm; // star_job_ctrls_io.f90:1358
     nml.remove_initial_surface_by_mass_msun =
-        unwired.remove_initial_surface_by_mass_msun; // star_job_ctrls_io.f90:1359
+        job.remove_initial_surface_by_mass_msun; // star_job_ctrls_io.f90:1359
     nml.remove_initial_surface_by_radius_rsun =
-        unwired.remove_initial_surface_by_radius_rsun; // star_job_ctrls_io.f90:1360
+        job.remove_initial_surface_by_radius_rsun; // star_job_ctrls_io.f90:1360
     nml.remove_initial_surface_by_v_surf_km_s =
         unwired.remove_initial_surface_by_v_surf_km_s; // star_job_ctrls_io.f90:1361
     nml.remove_initial_surface_by_v_surf_div_cs =
@@ -6070,91 +5995,91 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.remove_surface_at_cell_k = val;
-            unwired.remove_surface_at_cell_k = val;
+            job.remove_surface_at_cell_k = val;
         }
         "remove_surface_at_he_core_boundary" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_at_he_core_boundary = val;
-            unwired.remove_surface_at_he_core_boundary = val;
+            job.remove_surface_at_he_core_boundary = val;
         }
         "remove_surface_by_optical_depth" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_optical_depth = val;
-            unwired.remove_surface_by_optical_depth = val;
+            job.remove_surface_by_optical_depth = val;
         }
         "remove_surface_by_density" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_density = val;
-            unwired.remove_surface_by_density = val;
+            job.remove_surface_by_density = val;
         }
         "remove_surface_by_pressure" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_pressure = val;
-            unwired.remove_surface_by_pressure = val;
+            job.remove_surface_by_pressure = val;
         }
         "remove_surface_by_mass_fraction_q" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_mass_fraction_q = val;
-            unwired.remove_surface_by_mass_fraction_q = val;
+            job.remove_surface_by_mass_fraction_q = val;
         }
         "remove_surface_by_mass_gm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_mass_gm = val;
-            unwired.remove_surface_by_mass_gm = val;
+            job.remove_surface_by_mass_gm = val;
         }
         "remove_surface_by_radius_cm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_radius_cm = val;
-            unwired.remove_surface_by_radius_cm = val;
+            job.remove_surface_by_radius_cm = val;
         }
         "remove_surface_by_mass_msun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_mass_msun = val;
-            unwired.remove_surface_by_mass_msun = val;
+            job.remove_surface_by_mass_msun = val;
         }
         "remove_surface_by_radius_rsun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_radius_rsun = val;
-            unwired.remove_surface_by_radius_rsun = val;
+            job.remove_surface_by_radius_rsun = val;
         }
         "remove_surface_by_v_surf_km_s" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_v_surf_km_s = val;
-            unwired.remove_surface_by_v_surf_km_s = val;
+            job.remove_surface_by_v_surf_km_s = val;
         }
         "remove_surface_by_v_surf_div_cs" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_v_surf_div_cs = val;
-            unwired.remove_surface_by_v_surf_div_cs = val;
+            job.remove_surface_by_v_surf_div_cs = val;
         }
         "remove_surface_by_v_surf_div_v_escape" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_surface_by_v_surf_div_v_escape = val;
-            unwired.remove_surface_by_v_surf_div_v_escape = val;
+            job.remove_surface_by_v_surf_div_v_escape = val;
         }
         "min_q_for_remove_surface_by_v_surf_div_v_escape" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.min_q_for_remove_surface_by_v_surf_div_v_escape = val;
-            unwired.min_q_for_remove_surface_by_v_surf_div_v_escape = val;
+            job.min_q_for_remove_surface_by_v_surf_div_v_escape = val;
         }
         "max_q_for_remove_surface_by_v_surf_div_v_escape" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.max_q_for_remove_surface_by_v_surf_div_v_escape = val;
-            unwired.max_q_for_remove_surface_by_v_surf_div_v_escape = val;
+            job.max_q_for_remove_surface_by_v_surf_div_v_escape = val;
         }
         "remove_surface_do_jrot" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6184,61 +6109,61 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.remove_initial_surface_at_cell_k = val;
-            unwired.remove_initial_surface_at_cell_k = val;
+            job.remove_initial_surface_at_cell_k = val;
         }
         "remove_initial_surface_at_he_core_boundary" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_surface_at_he_core_boundary = val;
-            unwired.remove_initial_surface_at_he_core_boundary = val;
+            job.remove_initial_surface_at_he_core_boundary = val;
         }
         "remove_initial_surface_by_optical_depth" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_surface_by_optical_depth = val;
-            unwired.remove_initial_surface_by_optical_depth = val;
+            job.remove_initial_surface_by_optical_depth = val;
         }
         "remove_initial_surface_by_density" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_surface_by_density = val;
-            unwired.remove_initial_surface_by_density = val;
+            job.remove_initial_surface_by_density = val;
         }
         "remove_initial_surface_by_pressure" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_surface_by_pressure = val;
-            unwired.remove_initial_surface_by_pressure = val;
+            job.remove_initial_surface_by_pressure = val;
         }
         "remove_initial_surface_by_mass_fraction_q" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_surface_by_mass_fraction_q = val;
-            unwired.remove_initial_surface_by_mass_fraction_q = val;
+            job.remove_initial_surface_by_mass_fraction_q = val;
         }
         "remove_initial_surface_by_mass_gm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_surface_by_mass_gm = val;
-            unwired.remove_initial_surface_by_mass_gm = val;
+            job.remove_initial_surface_by_mass_gm = val;
         }
         "remove_initial_surface_by_radius_cm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_surface_by_radius_cm = val;
-            unwired.remove_initial_surface_by_radius_cm = val;
+            job.remove_initial_surface_by_radius_cm = val;
         }
         "remove_initial_surface_by_mass_msun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_surface_by_mass_msun = val;
-            unwired.remove_initial_surface_by_mass_msun = val;
+            job.remove_initial_surface_by_mass_msun = val;
         }
         "remove_initial_surface_by_radius_rsun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_surface_by_radius_rsun = val;
-            unwired.remove_initial_surface_by_radius_rsun = val;
+            job.remove_initial_surface_by_radius_rsun = val;
         }
         "remove_initial_surface_by_v_surf_km_s" => {
             reject_scalar_subscript(assign, "star_job")?;

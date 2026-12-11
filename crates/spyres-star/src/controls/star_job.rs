@@ -835,6 +835,131 @@ pub struct StarJobControls {
     /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
     #[serde(default)]
     pub remove_initial_center_at_inner_max_abs_v: bool,
+    /// `remove_surface_at_he_core_boundary` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_at_he_core_boundary: f64,
+    /// `remove_surface_by_optical_depth` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_optical_depth: f64,
+    /// `remove_surface_by_density` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_density: f64,
+    /// `remove_surface_by_pressure` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_pressure: f64,
+    /// `remove_surface_by_mass_fraction_q` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_mass_fraction_q: f64,
+    /// `remove_surface_by_mass_gm` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_mass_gm: f64,
+    /// `remove_surface_by_mass_Msun` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_mass_msun: f64,
+    /// `remove_surface_by_radius_cm` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_radius_cm: f64,
+    /// `remove_surface_by_radius_Rsun` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_radius_rsun: f64,
+    /// `remove_surface_by_v_surf_km_s` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_v_surf_km_s: f64,
+    /// `remove_surface_by_v_surf_div_cs` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_v_surf_div_cs: f64,
+    /// `remove_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_by_v_surf_div_v_escape: f64,
+    /// `remove_initial_surface_at_he_core_boundary` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_at_he_core_boundary: f64,
+    /// `remove_initial_surface_by_optical_depth` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_by_optical_depth: f64,
+    /// `remove_initial_surface_by_density` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_by_density: f64,
+    /// `remove_initial_surface_by_pressure` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_by_pressure: f64,
+    /// `remove_initial_surface_by_mass_fraction_q` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_by_mass_fraction_q: f64,
+    /// `remove_initial_surface_by_mass_gm` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_by_mass_gm: f64,
+    /// `remove_initial_surface_by_mass_Msun` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_by_mass_msun: f64,
+    /// `remove_initial_surface_by_radius_cm` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_by_radius_cm: f64,
+    /// `remove_initial_surface_by_radius_Rsun` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_by_radius_rsun: f64,
+    /// `min_q_for_remove_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub min_q_for_remove_surface_by_v_surf_div_v_escape: f64,
+    /// `max_q_for_remove_surface_by_v_surf_div_v_escape` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default = "default_one")]
+    pub max_q_for_remove_surface_by_v_surf_div_v_escape: f64,
+    /// `remove_surface_at_cell_k` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_surface_at_cell_k: i64,
+    /// `remove_initial_surface_at_cell_k` (`star/defaults/star_job.defaults:2237-2301`; read by
+    /// `do_remove_initial_surface` / `do_remove_surface`,
+    /// `star/job/run_star_support.f90:3333-3564`).
+    #[serde(default)]
+    pub remove_initial_surface_at_cell_k: i64,
     /// If true, force `v_center = 0` when removing the center instead of setting
     /// it to the inner boundary velocity (`remove_center_set_zero_v_center`;
     /// `star/defaults/star_job.defaults:2140`).
@@ -1174,6 +1299,31 @@ impl Default for StarJobControls {
             remove_initial_center_at_cell_k: 0,
             remove_center_at_inner_max_abs_v: false,
             remove_initial_center_at_inner_max_abs_v: false,
+            remove_surface_at_he_core_boundary: 0.0,
+            remove_surface_by_optical_depth: 0.0,
+            remove_surface_by_density: 0.0,
+            remove_surface_by_pressure: 0.0,
+            remove_surface_by_mass_fraction_q: 0.0,
+            remove_surface_by_mass_gm: 0.0,
+            remove_surface_by_mass_msun: 0.0,
+            remove_surface_by_radius_cm: 0.0,
+            remove_surface_by_radius_rsun: 0.0,
+            remove_surface_by_v_surf_km_s: 0.0,
+            remove_surface_by_v_surf_div_cs: 0.0,
+            remove_surface_by_v_surf_div_v_escape: 0.0,
+            remove_initial_surface_at_he_core_boundary: 0.0,
+            remove_initial_surface_by_optical_depth: 0.0,
+            remove_initial_surface_by_density: 0.0,
+            remove_initial_surface_by_pressure: 0.0,
+            remove_initial_surface_by_mass_fraction_q: 0.0,
+            remove_initial_surface_by_mass_gm: 0.0,
+            remove_initial_surface_by_mass_msun: 0.0,
+            remove_initial_surface_by_radius_cm: 0.0,
+            remove_initial_surface_by_radius_rsun: 0.0,
+            min_q_for_remove_surface_by_v_surf_div_v_escape: 0.0,
+            max_q_for_remove_surface_by_v_surf_div_v_escape: 1.0,
+            remove_surface_at_cell_k: 0,
+            remove_initial_surface_at_cell_k: 0,
             remove_center_set_zero_v_center: false,
             remove_center_adjust_l_center: true,
             remove_fallback_at_each_step: false,
@@ -1200,6 +1350,11 @@ const fn default_min_x_for_n_or_add() -> f64 {
 
 const fn default_max_for_add() -> f64 {
     999.0
+}
+
+/// Serde default `1.0` (`max_q_for_remove_surface_by_v_surf_div_v_escape`).
+const fn default_one() -> f64 {
+    1.0
 }
 
 const fn default_true() -> bool {
