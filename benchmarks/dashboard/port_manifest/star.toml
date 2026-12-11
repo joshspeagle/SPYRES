@@ -6,7 +6,6 @@ upstream_path = "star/job/gyre_in_mesa_extras_finish_step.inc"
 module = "star"
 upstream_lines = 178
 upstream_sha256 = "d7e3e59fee1217a24730992263d29defe0856320710b44c515822660f2ac75a6"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_job_inc.rs"]
 notes = "Unwired M1 T0 verbatim port of gyre_in_mesa_extras_finish_step.inc."
 
@@ -19,7 +18,6 @@ upstream_path = "star/job/gyre_in_mesa_extras_set_velocities.inc"
 module = "star"
 upstream_lines = 239
 upstream_sha256 = "db50c4fcd4784c15e745de32c6fd5261dba24852bc095d27563c8fc7b5045ac9"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_job_inc.rs"]
 notes = "Unwired M1 T0 verbatim port of gyre_in_mesa_extras_set_velocities.inc."
 
@@ -32,7 +30,6 @@ upstream_path = "star/job/multi_stars_extras.inc"
 module = "star"
 upstream_lines = 173
 upstream_sha256 = "83a880a6f4e2164a556c74da44848153349c58dcc362e7f74ba9fdd8228fd7d2"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/init/rn_parser.rs", "crates/spyres-star/src/state/multi_stars.rs"]
 routine_map_partial = ["do_run_multi_stars", "do_run_multi_stars::read_controls", "do_run_multi_stars::select_youngest_star"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (3 mapped routines)."
@@ -46,7 +43,6 @@ upstream_path = "star/job/multi_stars_extras_def.inc"
 module = "star"
 upstream_lines = 19
 upstream_sha256 = "74a2f55cf61012eebfdb5f0d71788e4269435fb9daf5d49178a1809dc1ab77e5"
-status = "absent"
 notes = "seeded from coverage-map.md aggregate: absent"
 
 [[files]]
@@ -54,7 +50,6 @@ upstream_path = "star/job/standard_run_star_extras.dek"
 module = "star"
 upstream_lines = 6
 upstream_sha256 = "7c5f64cd2cab1e016cd0e0d1bbe4b3f84fdc5e3f2815c8231f7548f68efd04bd"
-status = "absent"
 notes = "seeded from coverage-map.md aggregate: absent"
 
 [[files]]
@@ -62,7 +57,6 @@ upstream_path = "star/job/standard_run_star_extras.inc"
 module = "star"
 upstream_lines = 239
 upstream_sha256 = "52fd0655368d523f528aa81e4c6ed086926b21c1b6342dc66adf4e766a0d40bd"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_job_inc.rs"]
 notes = "Unwired M1 T0 verbatim port of standard_run_star_extras.inc."
 
@@ -87,7 +81,6 @@ upstream_path = "star/job/test_suite_extras.inc"
 module = "star"
 upstream_lines = 107
 upstream_sha256 = "0bd960e64b9625891a47995fc63b32ae1791f34b853183539f2e07bcd85a1b02"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_job_inc.rs"]
 notes = "Unwired M1 T0 verbatim port of test_suite_extras.inc."
 
@@ -103,7 +96,6 @@ upstream_path = "star/job/test_suite_extras_def.inc"
 module = "star"
 upstream_lines = 8
 upstream_sha256 = "1467730ba4c7e58ef12e1e2d9dc54e8c4c34fb50b0393469a3183c13ddb78d7a"
-status = "absent"
 notes = "seeded from coverage-map.md aggregate: absent"
 
 [[files]]
@@ -111,7 +103,6 @@ upstream_path = "star/other/other_accreting_state.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "218f52b4b707b693c3857e3bdf2162b47b75d4a3c7b11d060fe5f8742e7144c0"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_accreting_state.f90."
 
@@ -123,7 +114,6 @@ upstream_path = "star/other/other_adjust_mdot.f90"
 module = "star"
 upstream_lines = 39
 upstream_sha256 = "893e763495ff1b5712ad196348947ed9ec4bfb0858540c6ae6824bd78011db25"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_adjust_mdot.f90."
 
@@ -135,7 +125,6 @@ upstream_path = "star/other/other_adjust_mlt_gradt_fraction.f90"
 module = "star"
 upstream_lines = 40
 upstream_sha256 = "6ba754e84b4abb2cea5dc7b8320eba927e3106f95258fbe30db04f273276f007"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_adjust_mlt_gradt_fraction.f90."
 
@@ -147,7 +136,6 @@ upstream_path = "star/other/other_after_set_mixing_info.f90"
 module = "star"
 upstream_lines = 35
 upstream_sha256 = "401471e086258063af7f57328da40504ee4239063489cb443c26e15a89cf2f6e"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_after_set_mixing_info.f90."
 
@@ -159,7 +147,6 @@ upstream_path = "star/other/other_after_solver_setmatrix.f90"
 module = "star"
 upstream_lines = 33
 upstream_sha256 = "fb545b3ec1b66a17e45792303f6a4aa04f7493ad4c18791b6d54a66f719d1b94"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_after_solver_setmatrix.f90."
 
@@ -171,7 +158,6 @@ upstream_path = "star/other/other_after_struct_burn_mix.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "f832cab5586cc8e4e4eb36326c6e6af7822f6b94013e18ab41e49cbad0946e45"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_after_struct_burn_mix.f90."
 
@@ -183,7 +169,6 @@ upstream_path = "star/other/other_alpha_mlt.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "3d50b2679d731cd5cdabcf2e70d17beead4827dfd32eafee1ad8041440693e79"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/vars.rs"]
 notes = "default_other_alpha_mlt transcribed in hydro/vars.rs (star/other/other_alpha_mlt.f90:30-39): alpha_mlt(:) = mixing_length_alpha over the whole array. Read line by line and found complete (P6 batch 1), so it is no longer in routine_map_partial; the status stays partial until a test exercising it is added with a change to the implementing file."
 [files.routine_map]
@@ -194,7 +179,6 @@ upstream_path = "star/other/other_am_mixing.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "9fb007efa5e08f9a33272c4f413fbc7503c9ec1a38c26ecfb4743339d5dcc141"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_am_mixing.f90."
 
@@ -206,7 +190,6 @@ upstream_path = "star/other/other_astero_freq_corr.f90"
 module = "star"
 upstream_lines = 43
 upstream_sha256 = "dae037ef1aec0470d1e6f13f24394a1b7e373eecac00e3b404310527e523060b"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_astero_freq_corr.f90."
 
@@ -218,7 +201,6 @@ upstream_path = "star/other/other_before_struct_burn_mix.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "b6e1c6766f170295b617340781fc9ec279cfa73d21ebd3d57ea4e2d702293afc"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_before_struct_burn_mix.f90."
 
@@ -230,7 +212,6 @@ upstream_path = "star/other/other_brunt.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "2401dd8ac576f30bea04185baaec52c367f7367721bdc4100be855b0477925e6"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_brunt.f90."
 
@@ -242,7 +223,6 @@ upstream_path = "star/other/other_brunt_smoothing.f90"
 module = "star"
 upstream_lines = 40
 upstream_sha256 = "2d768e6d56a09a62f29aec5f2f961376dea46c56ab0ae36d6ccfad8596544024"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_brunt_smoothing.f90."
 
@@ -254,7 +234,6 @@ upstream_path = "star/other/other_build_initial_model.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "57216f0efbf00c779f7182c20ba6cdad149425a85807569197f4ae9e06ac5a6d"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_build_initial_model.f90."
 
@@ -266,7 +245,6 @@ upstream_path = "star/other/other_cgrav.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "2e28960037636c639705c6d5daf9a575e93cb3accaaeba3f5a591fde93678f4d"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/vars.rs"]
 notes = "default_other_cgrav transcribed in hydro/vars.rs (star/other/other_cgrav.f90:33-43): cgrav(:) = standard_cgrav over the whole array. Read line by line and found complete (P6 batch 1), so it is no longer in routine_map_partial; the status stays partial until a test exercising it is added with a change to the implementing file."
 [files.routine_map]
@@ -277,7 +255,6 @@ upstream_path = "star/other/other_close_gaps.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "51380df5f5b25897d4eb5200eb71803c9aecd1b456c55ae24ebe032602a20d3d"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_close_gaps.f90."
 
@@ -289,7 +266,6 @@ upstream_path = "star/other/other_d_mix.f90"
 module = "star"
 upstream_lines = 38
 upstream_sha256 = "9ec0470e83c50e3725642c6ce3f52ecf17f8b92c62c529b2aaa002def269ec75"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_d_mix.f90."
 
@@ -301,7 +277,6 @@ upstream_path = "star/other/other_diffusion.f90"
 module = "star"
 upstream_lines = 46
 upstream_sha256 = "06a747f9c238e5b3ccc1972d0e85d745a79eeee81f05c290bcef6a3a226863c3"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_diffusion.f90."
 
@@ -313,7 +288,6 @@ upstream_path = "star/other/other_diffusion_coefficients.f90"
 module = "star"
 upstream_lines = 60
 upstream_sha256 = "f709d47aef004150f087d3bd3ae602cdc84002b3d31e3c7698fd173ac069d3e1"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_diffusion_coefficients.f90."
 
@@ -325,7 +299,6 @@ upstream_path = "star/other/other_diffusion_factor.f90"
 module = "star"
 upstream_lines = 50
 upstream_sha256 = "7a43dec057be270cf88e40cb9cafe893c17535d58262f13c2f1e2b48fc802c29"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_diffusion_factor.f90."
 
@@ -337,7 +310,6 @@ upstream_path = "star/other/other_energy.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "20261280f7f0a1d564e4e6aeef98693e9db5b5550c7c131ef5b1eb17a4e353cc"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_energy.f90."
 
@@ -349,7 +321,6 @@ upstream_path = "star/other/other_energy_implicit.f90"
 module = "star"
 upstream_lines = 46
 upstream_sha256 = "858e399f0f1de2193b2bf98f8cf30a012e93a93b504f8b1c8b06b6ba3be623ad"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_energy_implicit.f90."
 
@@ -361,7 +332,6 @@ upstream_path = "star/other/other_eps_grav.f90"
 module = "star"
 upstream_lines = 48
 upstream_sha256 = "d0684971dab8a1fd9da8d480c37b9229034cbdb1ac0ba8f62e7325b83f5a0a37"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_eps_grav.f90."
 
@@ -373,7 +343,6 @@ upstream_path = "star/other/other_eval_fp_ft.f90"
 module = "star"
 upstream_lines = 50
 upstream_sha256 = "72af0e243439d1858229b5b7bef927494c420acbfb1a6364bb007db5000dde8d"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_eval_fp_ft.f90."
 
@@ -385,7 +354,6 @@ upstream_path = "star/other/other_eval_i_rot.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "49396b89e2ddcf9c06e711c3f4e87a7a0979a9fc23485355e5fb19aa4f8b36af"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_eval_i_rot.f90."
 
@@ -397,7 +365,6 @@ upstream_path = "star/other/other_gradr_factor.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "f8667a72484fba154e2a8b2994ba9a42a8af7ff89de0e1bdbe0752095be4de61"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_gradr_factor.f90."
 
@@ -409,7 +376,6 @@ upstream_path = "star/other/other_j_for_adjust_j_lost.f90"
 module = "star"
 upstream_lines = 44
 upstream_sha256 = "df1f826746ef0f5ab868b8b08f933361d65779dbbf739aaf6c2e4203e5168bd4"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_a.rs"]
 notes = "Unwired M1 T0 verbatim port of other_j_for_adjust_j_lost.f90."
 
@@ -421,7 +387,6 @@ upstream_path = "star/other/other_kap.f90"
 module = "star"
 upstream_lines = 111
 upstream_sha256 = "513cf9d02bfe50b475339ba037edd52ec33730486bfb509ec575286308b26435"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_kap.f90."
 
@@ -434,7 +399,6 @@ upstream_path = "star/other/other_mesh_delta_coeff_factor.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "7c536ced7eef5b388e54122876411feb8cabde40be132658f642f5e53f192c45"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_mesh_delta_coeff_factor.f90."
 
@@ -446,7 +410,6 @@ upstream_path = "star/other/other_mesh_functions.f90"
 module = "star"
 upstream_lines = 90
 upstream_sha256 = "1f95bb01fcac77e022c0dc3b883c32c290df2e426fd3442738d180103d5e67c4"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_mesh_functions.f90."
 
@@ -461,7 +424,6 @@ upstream_path = "star/other/other_mlt_results.f90"
 module = "star"
 upstream_lines = 55
 upstream_sha256 = "76e8f86b96c39280b771a2a07b7ed00c1070fedbdeddde0696d4c2b30143a240"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_mlt_results.f90."
 
@@ -473,7 +435,6 @@ upstream_path = "star/other/other_momentum.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "23c1b3f582e3404106ef5a0d1953f68688625917240cda2455b089679a199d72"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_momentum.f90."
 
@@ -485,7 +446,6 @@ upstream_path = "star/other/other_momentum_implicit.f90"
 module = "star"
 upstream_lines = 43
 upstream_sha256 = "88156aae4ec4a8226594bc3e95a18aea06ce0ae28caa5a5c670111fbda1948c6"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_momentum_implicit.f90."
 
@@ -497,7 +457,6 @@ upstream_path = "star/other/other_net_derivs.f90"
 module = "star"
 upstream_lines = 56
 upstream_sha256 = "ccf5d8ad5ce397e8cf72365b70231d96cf6c333f1610e15fe84547b016a571f3"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_net_derivs.f90."
 
@@ -509,7 +468,6 @@ upstream_path = "star/other/other_net_get.f90"
 module = "star"
 upstream_lines = 89
 upstream_sha256 = "02c3d5534e38b97f23ca2b6ba43e3512a605d8eb6118e55dcafd45e14f723a3e"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_net_get.f90."
 
@@ -521,7 +479,6 @@ upstream_path = "star/other/other_neu.f90"
 module = "star"
 upstream_lines = 55
 upstream_sha256 = "f14981822667e984bd3f7e839c07f5cc8d6b129a1ea7628e825a5de5e7ccb719"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_neu.f90."
 
@@ -533,7 +490,6 @@ upstream_path = "star/other/other_opacity_factor.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "360aa95adfc386d44551d703983a557616e4903903a0099ccacc1d0ab94b8d38"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_opacity_factor.f90."
 
@@ -545,7 +501,6 @@ upstream_path = "star/other/other_overshooting_scheme.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "593cf95a1d341040520df1f96c7e071f5612c89a1e3b0c97408ab949736bed16"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_overshooting_scheme.f90."
 
@@ -557,7 +512,6 @@ upstream_path = "star/other/other_pgstar_plots.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "bee084fa43277dd2162f1d117c7701f64931b9f5285aa69f72d74ca6b8cfa9ce"
-status = "absent"
 notes = "seeded from coverage-map.md aggregate: absent"
 
 [[files]]
@@ -565,7 +519,6 @@ upstream_path = "star/other/other_photo_read.f90"
 module = "star"
 upstream_lines = 39
 upstream_sha256 = "e732c074462ac2ae4a9039c9ac8a9418f20612676792b621b5e0cb83d530f02b"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_photo_read.f90."
 
@@ -577,7 +530,6 @@ upstream_path = "star/other/other_photo_write.f90"
 module = "star"
 upstream_lines = 38
 upstream_sha256 = "6162ca4af6a807c199cc4aaabc6c7e8a3e7e1cc3087c570dee98638145faa63b"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_photo_write.f90."
 
@@ -589,7 +541,6 @@ upstream_path = "star/other/other_pressure.f90"
 module = "star"
 upstream_lines = 48
 upstream_sha256 = "cfa9f323de1f981a31e9e99b49b8b70b9342d598a4cc57f8eb06ffd8096c4267"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_pressure.f90."
 
@@ -601,7 +552,6 @@ upstream_path = "star/other/other_rate_get.f90"
 module = "star"
 upstream_lines = 62
 upstream_sha256 = "fe0cb84b295d93abe07e1ef5b1f3feeebb583895f1fef6a41a921098925a7564"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_rate_get.f90."
 
@@ -613,7 +563,6 @@ upstream_path = "star/other/other_remove_surface.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "25e6b70850506c72e652652a2529cb694905a3d39af96dadb271feb72d87f2f4"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_remove_surface.f90."
 
@@ -625,7 +574,6 @@ upstream_path = "star/other/other_screening.f90"
 module = "star"
 upstream_lines = 52
 upstream_sha256 = "1eee4edcfda92ce329a34fb3813569012399740de825337a1bebf2b24a745870"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_screening.f90."
 
@@ -637,7 +585,6 @@ upstream_path = "star/other/other_set_pgstar_controls.f90"
 module = "star"
 upstream_lines = 41
 upstream_sha256 = "d26f0e6411470df21f630417e4de7828443291ff0f353b2099d796fe13b0a7fc"
-status = "absent"
 notes = "seeded from coverage-map.md aggregate: absent"
 
 [[files]]
@@ -645,7 +592,6 @@ upstream_path = "star/other/other_solver_monitor.f90"
 module = "star"
 upstream_lines = 48
 upstream_sha256 = "55ef7188d2729a6301c1adfc08ae29247dc0914dfd02b0af1206af114b937827"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_solver_monitor.f90."
 
@@ -657,7 +603,6 @@ upstream_path = "star/other/other_split_burn.f90"
 module = "star"
 upstream_lines = 109
 upstream_sha256 = "ae8a7d352dbb9fdc1dd23be2e60717a04a2d189a6074282b8d3ba4c9f26efb1c"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_split_burn.f90."
 
@@ -670,7 +615,6 @@ upstream_path = "star/other/other_surface_pt.f90"
 module = "star"
 upstream_lines = 66
 upstream_sha256 = "582e6dda0c936b70c5edcf755cacb5bbab6f75fdc7201e4e522582c8e1bc3a2b"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_surface_pt.f90."
 
@@ -682,7 +626,6 @@ upstream_path = "star/other/other_timestep_limit.f90"
 module = "star"
 upstream_lines = 42
 upstream_sha256 = "d447fdca4d7f2dc394514211b9f45d2c6f6dee007cad993efed1223b8840130a"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_timestep_limit.f90."
 
@@ -694,7 +637,6 @@ upstream_path = "star/other/other_torque.f90"
 module = "star"
 upstream_lines = 45
 upstream_sha256 = "a9159654c6e166eafbf64a8402d4cc03abe8ee8a09dbb6775f1537d0c8898301"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_torque.f90."
 
@@ -706,7 +648,6 @@ upstream_path = "star/other/other_torque_implicit.f90"
 module = "star"
 upstream_lines = 49
 upstream_sha256 = "3497f84cfe8698b831d45900ecfd599c9f0cf8ccd482886ccea4fcf778801baa"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_torque_implicit.f90."
 
@@ -718,7 +659,6 @@ upstream_path = "star/other/other_wind.f90"
 module = "star"
 upstream_lines = 51
 upstream_sha256 = "64c690b7ee6892647db432f2f23f9964864d7e335a0487b12288d689f61fe6be"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_other_b.rs"]
 notes = "Unwired M1 T0 verbatim port of other_wind.f90."
 
@@ -730,7 +670,6 @@ upstream_path = "star/other/sample_pgstar_plot.f90"
 module = "star"
 upstream_lines = 423
 upstream_sha256 = "93ce9ddb87960637042ac2c7ac5525d10b4667f2e570445f09b1671e9e18e599"
-status = "absent"
 notes = "seeded from coverage-map.md aggregate: absent"
 
 [[files]]
@@ -738,7 +677,6 @@ upstream_path = "star/private/alloc.f90"
 module = "star"
 upstream_lines = 3218
 upstream_sha256 = "3c20137272bf37f88eba3ec93c0391ece64019f6e2142f9558668094cff6575b"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/error_layout.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/rotation/recycled_omega.rs", "crates/spyres-star/src/state/model.rs"]
 routine_map_partial = ["allocate_star_info_arrays", "resize_star_info_arrays", "set_var_info", "star_info_arrays"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (4 mapped routines)."
@@ -753,7 +691,6 @@ upstream_path = "star/private/star_private_def.f90"
 module = "star"
 upstream_lines = 548
 upstream_sha256 = "8c450095a16e582838196b30f9223b64977f8db8c0304808732217c22aab5d2b"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_private_def.rs"]
 notes = "Mass-Port Wave 1 M1 PR-a1: ported star_private_def_init and stardata_init verbatim (unwired); 5 Fortran handle-table routines in port_status_na/star.toml."
 [files.routine_map]
@@ -765,7 +702,6 @@ upstream_path = "star/private/star_utils.f90"
 module = "star"
 upstream_lines = 4149
 upstream_sha256 = "66d1c0f237d3e885d44cd820b994058e699677f21e9205fbcde639b905db8d12"
-status = "partial"
 spyres_files = ["crates/spyres-astero/src/eval/scaling.rs", "crates/spyres-star/src/controls/job_rotation.rs", "crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-star/src/evolve/support.rs", "crates/spyres-star/src/evolve/termination.rs", "crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/hydro/cell_energy.rs", "crates/spyres-star/src/hydro/energy.rs", "crates/spyres-star/src/hydro/eqns.rs", "crates/spyres-star/src/hydro/momentum.rs", "crates/spyres-star/src/hydro/rotation.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/init/relax_comp.rs", "crates/spyres-star/src/init/zams.rs", "crates/spyres-star/src/inlist/runner/extras_traits.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-star/src/inlist/runner/suite_driver.rs", "crates/spyres-star/src/io/history/eval.rs", "crates/spyres-star/src/io/history/parser.rs", "crates/spyres-star/src/io/history/specs.rs", "crates/spyres-star/src/io/history/writer.rs", "crates/spyres-star/src/io/report/format.rs", "crates/spyres-star/src/io/report/scalars.rs", "crates/spyres-star/src/io/report/summaries.rs", "crates/spyres-star/src/mesh/eps_mdot.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/mesh/remap.rs", "crates/spyres-star/src/micro/adjust_net.rs", "crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/mix/mix_info.rs", "crates/spyres-star/src/mix/mixing_state.rs", "crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/rotation/mix_info.rs", "crates/spyres-star/src/rsp/grid.rs", "crates/spyres-star/src/rsp/rsp2_ad.rs", "crates/spyres-star/src/rsp/rsp2_eqns.rs", "crates/spyres-star/src/solver/support.rs", "crates/spyres-star/src/state/aux_hooks.rs", "crates/spyres-star/src/state/core_boundaries.rs", "crates/spyres-star/src/state/hydro_state.rs", "crates/spyres-star/src/state/star_utils.rs", "crates/spyres-star/src/state/star_utils_ext.rs"]
 routine_map_partial = ["after_C_burn", "after_He_burn", "calc_Ptot_ad_tw", "calc_Ptrb_ad_tw", "cell_specific_KE", "cell_specific_KE_qp", "cell_specific_PE", "cell_specific_PE_qp", "cell_specific_rotational_energy", "cell_specific_total_energy", "cell_start_specific_KE", "cell_start_specific_KE_qp", "cell_start_specific_PE", "cell_start_specific_PE_qp", "center_avg_x", "center_value", "conv_time_scale", "current_min_xa_hard_limit", "current_sum_xa_hard_limit", "e00", "em1", "ep1", "eval_Ledd", "eval_csound", "eval_current_abundance", "eval_current_y", "eval_current_z", "eval_deltaM_total_energy_integrals", "eval_kh_timescale", "eval_min_cell_collapse_time", "eval_total_energy_integrals", "eval_total_energy_profile", "get1_lpp", "get_ChiRho_face", "get_ChiT_face", "get_Cp_face", "get_Ledd", "get_Lrad_div_Ledd", "get_Peos_face", "get_Peos_face_val", "get_Prad_face", "get_Pvsc_ad", "get_QQ_cell", "get_T_and_lnT_from_xh", "get_T_face", "get_XYZ", "get_area_info_opt_time_center", "get_average_Y_and_Z", "get_delta_Pg_bildsten2012", "get_delta_Pg_traditional", "get_dke_dt_dpe_dt", "get_dtau1", "get_e_face", "get_ejecta_mass", "get_face_values", "get_face_weights", "get_grada_face", "get_gradr_face", "get_kap_face", "get_lnR_from_xh", "get_lnT_from_xh", "get_name_for_restart_file", "get_phot_info", "get_r_and_lnR_from_xh", "get_r_from_xh", "get_remnant_mass", "get_rho_and_lnd_from_xh", "get_rho_face", "get_rho_face_val", "get_rho_start_face", "get_scale_height_face", "get_scale_height_face_val", "get_shock_info", "get_shock_location_info", "get_string_for_model_number", "get_tau", "init_random", "interp_q", "interp_val_to_pt", "k_for_q", "min_dr_div_cs", "no_data_for_extra_profile_columns", "no_extra_profile_columns", "normalize_dqs", "omega_crit", "rand", "reset_starting_vectors", "safe_div_val", "save_eqn_residual_info", "set_abs_du_div_cs", "set_conv_time_scales", "set_dm_bar", "set_energy_eqn_scal", "set_luminosity_by_category", "set_m_and_dm", "set_m_grav_and_grav", "set_phase_of_evolution", "set_phot_info", "set_qs", "set_rmid", "set_rv_info", "set_scale_height", "set_xqs", "smooth", "store_T_in_xh", "store_lnR_in_xh", "store_lnT_in_xh", "store_lnd_in_xh", "store_partials", "store_r_in_xh", "store_rho_in_xh", "surface_avg_x", "threshold_smoothing", "unpack_residual_partials", "unpack_residual_partials::unpack1", "use_xh_to_set_rho_to_dm_div_dV", "weighted_smoothing", "yrs_for_init_timestep"]
 notes = "Mass-Port Wave 1 M1 PR-a1: ported remaining 28 unmapped star_utils routines in state/star_utils_ext.rs (unwired); 118 partial routines preserved."
@@ -924,7 +860,6 @@ upstream_path = "star/public/star_def.f90"
 module = "star"
 upstream_lines = 26
 upstream_sha256 = "ac8f252f9f1363c95f440fdeae58835819fd2835100ee8e434ab2b5907819b05"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/lib.rs"]
 notes = "seeded from coverage-map.md (ported): trivial re-export module"
 
@@ -933,7 +868,6 @@ upstream_path = "star/public/star_lib.f90"
 module = "star"
 upstream_lines = 3343
 upstream_sha256 = "5fa9e1d95ac559bcbe39dc3a89779be7ee9f1757caaa342ea272852ce7c43b9b"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/error_layout.rs", "crates/spyres-star/src/controls/job_rotation.rs", "crates/spyres-star/src/controls/read_controls.rs", "crates/spyres-star/src/evolve/core_masses.rs", "crates/spyres-star/src/evolve/evolve.rs", "crates/spyres-star/src/evolve/support.rs", "crates/spyres-star/src/evolve/termination.rs", "crates/spyres-star/src/evolve/timestep_checks.rs", "crates/spyres-star/src/hydro/rti.rs", "crates/spyres-star/src/hydro/vars.rs", "crates/spyres-star/src/init/job_init.rs", "crates/spyres-star/src/init/load_model.rs", "crates/spyres-star/src/init/pre_ms.rs", "crates/spyres-star/src/init/relax.rs", "crates/spyres-star/src/init/relax_comp.rs", "crates/spyres-star/src/init/relax_driver.rs", "crates/spyres-star/src/init/relax_entropy.rs", "crates/spyres-star/src/init/relax_mass_comp.rs", "crates/spyres-star/src/init/zams.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/runner/helpers.rs", "crates/spyres-star/src/inlist/runner/stage_stepper.rs", "crates/spyres-star/src/io/history/eval.rs", "crates/spyres-star/src/io/history/parser.rs", "crates/spyres-star/src/io/logs_writer.rs", "crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/io/profile/columns.rs", "crates/spyres-star/src/io/profile/eval.rs", "crates/spyres-star/src/io/profile/writer.rs", "crates/spyres-star/src/io/report/scalars.rs", "crates/spyres-star/src/io/rsp_map.rs", "crates/spyres-star/src/mesh/accretion_xa.rs", "crates/spyres-star/src/mesh/mesh.rs", "crates/spyres-star/src/mesh/remove_center.rs", "crates/spyres-star/src/mesh/remove_surface_cut.rs", "crates/spyres-star/src/micro/adjust_net.rs", "crates/spyres-star/src/micro/extend_net.rs", "crates/spyres-star/src/micro/micro.rs", "crates/spyres-star/src/pulse/fgong.rs", "crates/spyres-star/src/pulse/gyre_data.rs", "crates/spyres-star/src/rsp/build.rs", "crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/rsp/hyd_vars.rs", "crates/spyres-star/src/state/core_boundaries.rs", "crates/spyres-star/src/state/model.rs", "crates/spyres-star/src/state/star_lib.rs", "crates/spyres-star/src/state/star_lib_ext.rs", "crates/spyres-star/src/state/star_lib_history_ids.rs", "crates/spyres-star/src/state/star_lib_namelist.rs", "crates/spyres-star/src/state/star_lib_relax.rs", "crates/spyres-star/src/state/star_lib_remove_shells.rs", "crates/spyres-star/src/state/star_lib_tdc.rs", "crates/spyres-star/src/state/star_lib_xyz.rs"]
 routine_map_partial = ["alloc_star", "bare_bones_check_model", "change_to_xa_for_accretion", "check_change_integer_timestep_limit", "check_change_timestep_limit", "check_for_after_C_burn", "check_for_after_He_burn", "current_abundance_at_point", "current_abundance_in_section", "get_current_abundance", "get_current_y", "get_current_y_at_point", "get_current_y_in_section", "get_current_z", "get_current_z_at_point", "get_current_z_in_section", "get_data_for_history_columns", "init_starting_star_data", "name_for_restart_file", "read_star_job", "read_star_job_id", "rsp_do1_eos_and_kap", "save_profile", "set_abundance_ratio_in_section", "set_composition_in_section", "set_y_in_section", "set_z_in_section", "smooth_values_by_mass", "star_adjust_net", "star_allocate_arrays", "star_build_atm", "star_change_to_new_net", "star_change_to_new_small_net", "star_check_limits", "star_check_model", "star_create_RSP_model", "star_create_initial_model", "star_create_pre_ms_model", "star_do1_rsp_build", "star_do_eos_for_cell", "star_do_kap_for_cell", "star_ejecta_mass", "star_evolve_step", "star_evolve_step_part1", "star_evolve_step_part2", "star_evolve_to_check_point", "star_finish_step", "star_get1_history_value", "star_get_XYZ", "star_get_atm_PT", "star_get_eos", "star_get_history_output", "star_get_history_output_by_id", "star_get_kap", "star_get_profile_id", "star_get_profile_output", "star_get_profile_output_by_id", "star_get_profile_val", "star_get_surf_PT", "star_history_specs", "star_history_values", "star_info_at_q", "star_interp_val_to_pt", "star_load_restart_photo", "star_load_zams", "star_mlt_gradT", "star_mlt_results", "star_normalize_dqs", "star_pick_next_timestep", "star_prepare_to_redo", "star_prepare_to_retry", "star_read_controls", "star_read_model", "star_relax_M_center", "star_relax_Y", "star_relax_Z", "star_relax_angular_momentum", "star_relax_composition", "star_relax_core", "star_relax_entropy", "star_relax_irradiation", "star_relax_mass", "star_relax_mass_scale", "star_relax_mass_to_remove_H_env", "star_relax_num_steps", "star_relax_tau_factor", "star_relax_to_star_cut", "star_relax_uniform_omega", "star_remnant_mass", "star_remove_center_by_entropy", "star_remove_center_by_mass_fraction_q", "star_remove_center_by_temperature", "star_remove_fallback", "star_remove_surface_at_cell_k", "star_save_for_restart", "star_set_D_omega_flag", "star_set_RSP2_flag", "star_set_RSP_flag", "star_set_RTI_flag", "star_set_abundance_ratio", "star_set_am_nu_rot_flag", "star_set_composition", "star_set_dm_bar", "star_set_history_columns", "star_set_m_and_dm", "star_set_mlt_vars", "star_set_net", "star_set_power_info", "star_set_profile_columns", "star_set_qs", "star_set_rotation_flag", "star_set_standard_composition", "star_set_u_flag", "star_set_uniform_composition", "star_set_uniform_omega", "star_set_v_flag", "star_set_var_info", "star_set_vars", "star_set_w_div_wc_flag", "star_set_xqs", "star_set_y", "star_set_z", "star_setup", "star_solve_eos_given_PgasT", "star_solve_eos_given_PgasT_auto", "star_surface_omega_crit", "star_total_energy_integrals", "star_write_model", "star_write_photo", "star_write_profile_info", "star_xa_for_standard_metals", "string_for_model_number", "val_for_profile"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Mass-Port Wave 1 M1 PR-a1: added remaining 73 unmapped routines in state/star_lib_ext.rs (unwired); 133 partial routines preserved."
@@ -1150,7 +1084,6 @@ upstream_path = "star/work/src/run.f90"
 module = "star"
 upstream_lines = 19
 upstream_sha256 = "edf5833a8adadd88e4e97c9838ee8334459712277c5c14194cc358a207df1e66"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/state/star_work_run.rs"]
 notes = "Unwired M1 T0 verbatim port of star/work/src/run.f90."
 
@@ -1162,5 +1095,4 @@ upstream_path = "star/work/src/run_star_extras.f90"
 module = "star"
 upstream_lines = 34
 upstream_sha256 = "b8185c63bf4597d965ade9e39eaee23a37940458b339e13f6841def6569d7e31"
-status = "absent"
 notes = "seeded from coverage-map.md aggregate: absent"

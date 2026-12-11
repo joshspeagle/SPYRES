@@ -6,7 +6,6 @@ upstream_path = "net/private/burner_derivs.inc"
 module = "net"
 upstream_lines = 7
 upstream_sha256 = "75e6d38046805dc7addb96ff4926c1a78638e525d12ec0ed3b9943e4070b8d2c"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/unwired_api.rs"]
 notes = "BurnerDerivs callback trait and burner_derivs_interface forwarding helper ported in unwired_api.rs (PR-a, unwired)."
 [files.routine_map]
@@ -17,7 +16,6 @@ upstream_path = "net/private/burner_jakob.inc"
 module = "net"
 upstream_lines = 8
 upstream_sha256 = "45f5aadff7d2bc068cd820763df8e51f257dedf0ec0dad5a142a6d796b087f69"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/unwired_api.rs"]
 notes = "BurnerJakob callback trait and burner_jakob_interface forwarding helper ported in unwired_api.rs (PR-a, unwired)."
 [files.routine_map]
@@ -28,7 +26,6 @@ upstream_path = "net/private/net_approx21.f90"
 module = "net"
 upstream_lines = 3374
 upstream_sha256 = "e643adb6b5fd60887d797c96ff3d7d6b2b126ed20babccf18063be1a7f5016de"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/approx21_rates.rs", "crates/spyres-net/src/approx21_eps.rs", "crates/spyres-net/src/approx21_dydt.rs", "crates/spyres-net/src/approx21_special.rs", "crates/spyres-net/src/approx21_dfdy.rs", "crates/spyres-net/src/approx21_eval.rs", "crates/spyres-net/src/parser_approx21.rs", "crates/spyres-net/src/approx21.rs", "crates/spyres-net/src/unwired_api.rs"]
 notes = "29/29 applicable routines bit-exact (0 ULP, to_bits(), gcov-hit via oracle_reach.py) against MESA 26.4.1 via net_r2_oracles (#1527), plus approx21_735 invariants (#735); kept ported_unchecked under #1521 pending reach/net.toml."
 [files.routine_map]
@@ -67,7 +64,6 @@ upstream_path = "net/private/net_burn.f90"
 module = "net"
 upstream_lines = 475
 upstream_sha256 = "81095d869c6edcd941138d0c4eb860df3aaf6de59e227133f608769bb9af98c6"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/burn.rs"]
 notes = "Replicate-first completed under Wave 2 M9 PR-b2 (4/4 routines ported_unchecked, 1 N/A): verbatim min/max NaN clamp order, stptry_in overwrite, and dxdt_source_term ignore (#1230)."
 [files.routine_map]
@@ -81,7 +77,6 @@ upstream_path = "net/private/net_burn_const_density.f90"
 module = "net"
 upstream_lines = 502
 upstream_sha256 = "3d6adaef0d79f66ec9e0730a8a5cce9fa496dc015754851b6d0691f523736b2b"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/burn_const_density.rs"]
 notes = "Replicate-first completed under Wave 2 M9 PR-b2 (4/4 routines ported_unchecked, 1 N/A): verbatim f_max_mesa stptry and removed invented Cv<=0 pre-guard."
 [files.routine_map]
@@ -95,7 +90,6 @@ upstream_path = "net/private/net_burn_const_p.f90"
 module = "net"
 upstream_lines = 583
 upstream_sha256 = "b2077aac6c81a6dfc6755dd97b5c560f69f2f2fc9c6e4305262ab19c49794253"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/burn_const_p.rs", "crates/spyres-net/src/rosenbrock_tableau.rs"]
 notes = "Replicate-first completed under Wave 2 M9 PR-b2 (4/4 routines ported_unchecked, 2 N/A): exact Ros2/Rose2/Rodas3 tableaux with rd32 support, verbatim min/max clamp order, radiation_pressure reuse, and non-FMA dfdv ordering."
 [files.routine_map]
@@ -109,7 +103,6 @@ upstream_path = "net/private/net_burn_support.f90"
 module = "net"
 upstream_lines = 641
 upstream_sha256 = "897e9ea4504765ecb5f33f6d4264a19576c86953b3f69c7f1c56c6859d5b4af2"
-status = "partial"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/burn_stepper.rs"]
 notes = "All 4 net_burn_support.f90 routines (netint, stifbs, simpr, net_pzextr) are full under Wave 2 M9 PR-b2 (0 partial); file status remains partial because net_burn_support.f90:637 includes mtx/public/mtx_solve_routines.inc (21 routines tracked in mtx.toml) and #740 tracks my_getf2/my_getrs1 parity."
 [files.routine_map]
@@ -123,7 +116,6 @@ upstream_path = "net/private/net_derivs.f90"
 module = "net"
 upstream_lines = 1833
 upstream_sha256 = "7e9066f4a6619405c9ec959c2db283c8022f9425fdb361ce4db57ec20938496f"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/derivs.rs", "crates/spyres-net/src/derivs_paired.rs", "crates/spyres-net/src/approx21_rates.rs", "crates/spyres-net/src/weak_eval.rs", "crates/spyres-net/src/derivs_support.rs"]
 notes = "12/12 applicable routines bit-exact (0 ULP, to_bits(), gcov-hit via oracle_reach.py) against MESA 26.4.1 via net_r2_oracles (#1527), including Quad eps_nuc_rate accumulation, weaklib/suzuki/ecapture grids (excluding #894 uninitialized upstream cc_info path), and exact paired-branch derivative order; kept ported_unchecked under #1521 pending reach/net.toml."
 [files.routine_map]
@@ -145,7 +137,6 @@ upstream_path = "net/private/net_derivs_support.f90"
 module = "net"
 upstream_lines = 454
 upstream_sha256 = "01e7b2896719984c3c0663219217fbbebb80463123c1ac42bc0a7599dec9a6d9"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/derivs_support.rs", "crates/spyres-net/src/unwired_api.rs"]
 notes = "6/6 applicable routines bit-exact (0 ULP, to_bits(), gcov-hit via oracle_reach.py) against MESA 26.4.1 via net_r2_oracles (#1527), covering do_in_out, do_in_out_neu, do_lhs_iso/do_rhs_iso, and check_balance; kept ported_unchecked under #1521 pending reach/net.toml."
 [files.routine_map]
@@ -161,7 +152,6 @@ upstream_path = "net/private/net_eval.f90"
 module = "net"
 upstream_lines = 852
 upstream_sha256 = "2a49e1f6990efcb7845dc529120f6fed5bbb7086b1a513bcfea0d92397973488"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/approx21_eps.rs", "crates/spyres-net/src/approx21_eval.rs", "crates/spyres-net/src/approx21_special.rs", "crates/spyres-net/src/derivs.rs", "crates/spyres-net/src/derivs_support.rs", "crates/spyres-net/src/lib.rs", "crates/spyres-net/src/approx21_qs.rs", "crates/spyres-net/src/weak_eval.rs"]
 notes = "12/12 applicable routines bit-exact (0 ULP, to_bits(), gcov-hit via oracle_reach.py) against MESA 26.4.1 via net_r2_oracles (#1527); kept ported_unchecked under #1521 pending reach/net.toml."
 [files.routine_map]
@@ -183,7 +173,6 @@ upstream_path = "net/private/net_initialize.f90"
 module = "net"
 upstream_lines = 2300
 upstream_sha256 = "a1bd6eca9e9a9ee38a308250a08c3e152ab3b30d426876ad26474fa80fcc2d1f"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/rate_cache.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/parser_approx21.rs", "crates/spyres-net/src/approx21.rs", "crates/spyres-net/src/reverse_pairs.rs", "crates/spyres-net/src/unwired_api.rs"]
 notes = "37/38 applicable routines bit-exact (0 ULP, gcov-hit via oracle_reach.py; do_read_net_file::add_reaction_for_this_handle pruned as 0-hit) against MESA 26.4.1 via net_r2_oracles (#1527), including classify_reaclib_kinds reverse pairing for unpaired catalog reactions (#1527), include/range/remove parsing, negative read_net_file, and dynamic NetHandle builder sequences; kept ported_unchecked under #1521 pending reach/net.toml."
 [files.routine_map]
@@ -231,7 +220,6 @@ upstream_path = "net/private/net_screen.f90"
 module = "net"
 upstream_lines = 566
 upstream_sha256 = "825e2189b9305f04d7adf92403f176dce7804db624534809155633f23af6afc4"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/screen.rs", "crates/spyres-net/src/screen_combo.rs"]
 notes = "10/10 applicable routines bit-exact (0 ULP, to_bits(), gcov-hit via oracle_reach.py) against MESA 26.4.1 via net_r2_oracles (#1527) across Extended/Salpeter/Chugunov/Other modes (excluding upstream no_screening screen.f90:55 uninitialized sc% logT bug) and NaN/zero/Inf edge cases; kept ported_unchecked under #1521 pending reach/net.toml."
 [files.routine_map]
@@ -251,7 +239,6 @@ upstream_path = "net/public/burner_const_density_get_eos_info.inc"
 module = "net"
 upstream_lines = 15
 upstream_sha256 = "16031bd4e8fc559a1475eea8cdc5b305781c068ea4aa9d31ab265284415a54e4"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/unwired_api.rs"]
 notes = "ConstDensityEosCallback trait, ConstDensityEosInfo, and forwarding helper ported in unwired_api.rs (PR-a, unwired)."
 [files.routine_map]
@@ -262,7 +249,6 @@ upstream_path = "net/public/burner_finish_substep.inc"
 module = "net"
 upstream_lines = 7
 upstream_sha256 = "6b48e2d79a9ded756d1e5b2ce6c7ac205d5c68d20588c63dcaafa0bdf0878bd2"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/unwired_api.rs"]
 notes = "BurnerFinishSubstep callback trait and forwarding helper ported in unwired_api.rs (PR-a, unwired)."
 [files.routine_map]
@@ -273,7 +259,6 @@ upstream_path = "net/public/net_def.f90"
 module = "net"
 upstream_lines = 625
 upstream_sha256 = "5fdc33822c5d69c4fa290fbdd791465a0fae9bdd9e11150aa7ab649547e70db2"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/unwired_api.rs"]
 notes = "3/3 applicable setter routines bit-exact (0 ULP, to_bits(), gcov-hit via oracle_reach.py) against MESA 26.4.1 via net_r2_oracles (#1527); 8 Fortran-global/memory/timing routines are N/A in port_status_na/net.toml; kept ported_unchecked under #1521 pending reach/net.toml."
 [files.routine_map]
@@ -286,7 +271,6 @@ upstream_path = "net/public/net_lib.f90"
 module = "net"
 upstream_lines = 1210
 upstream_sha256 = "167060f4a53cf6afa708fbd91a41b48031d485862dbd24944043c2d1a5b06bb7"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-net/src/lib.rs", "crates/spyres-net/src/initialize.rs", "crates/spyres-net/src/parser.rs", "crates/spyres-net/src/derivs.rs", "crates/spyres-net/src/burn.rs", "crates/spyres-net/src/burn_const_density.rs", "crates/spyres-net/src/burn_const_p.rs", "crates/spyres-net/src/unwired_api.rs"]
 notes = "Replicate-first completed under Wave 2 M9 PR-b3 (33/33 routines ported_unchecked, 12 N/A): clean1 and clean_up_fractions ported into unwired_api.rs delegating to derivs_support.rs; all 33 net_lib routines verified."
 [files.routine_map]

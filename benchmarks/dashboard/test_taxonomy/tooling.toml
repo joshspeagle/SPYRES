@@ -385,12 +385,6 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
-path = "tests/dashboard_docs/test_reviewed_map_raise.py"
-language = "python"
-module = "tooling"
-kind = "invariant"
-
-[[tests]]
 path = "tests/dashboard_docs/test_oracle_reach.py"
 language = "python"
 module = "tooling"

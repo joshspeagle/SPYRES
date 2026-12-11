@@ -6,7 +6,6 @@ upstream_path = "adipls/adipack.c/adiajobs/adipr.incl"
 module = "adipls"
 upstream_lines = 5
 upstream_sha256 = "c2f9fe2553578c7fa3270050a0569be344c01c4bc0955fe2d94a5abbfba904ec"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -14,7 +13,6 @@ upstream_path = "adipls/adipack.c/adiajobs/asymp-scale.d.f"
 module = "adipls"
 upstream_lines = 159
 upstream_sha256 = "16d302da2ed76c599c518f6bd327a1136c245e70f32e3091ab912ceefcfbc67b"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -22,7 +20,6 @@ upstream_path = "adipls/adipack.c/adiajobs/compamod.n.d.f"
 module = "adipls"
 upstream_lines = 521
 upstream_sha256 = "1c698e3743d0af4bf42002cddc5ecf4b901e9e0df036ae6a646ed0b072144122"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -30,7 +27,6 @@ upstream_path = "adipls/adipack.c/adiajobs/diff-fgong.d.f"
 module = "adipls"
 upstream_lines = 455
 upstream_sha256 = "7a867e2cb2f00839981a864b65f7381cc4937492eb7d47f25a6ba2512ab563bb"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -38,7 +34,6 @@ upstream_path = "adipls/adipack.c/adiajobs/diff-sum.d.f"
 module = "adipls"
 upstream_lines = 127
 upstream_sha256 = "939f42b717f72c92cf53e816bebaf83f51adc34ffb31303057aaa4c0417b16f3"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -46,7 +41,6 @@ upstream_path = "adipls/adipack.c/adiajobs/evolpr.incl"
 module = "adipls"
 upstream_lines = 5
 upstream_sha256 = "f53993b00e035ecc04020e3c5c78484187a40d830b4d886ca80e33b4f0c6c5bd"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -54,7 +48,6 @@ upstream_path = "adipls/adipack.c/adiajobs/fdif.sin.d.f"
 module = "adipls"
 upstream_lines = 826
 upstream_sha256 = "649575a621c6c049f19f58b18ae3decd07bdf4c7d736b913ea61cbc70ea7b01a"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -62,7 +55,6 @@ upstream_path = "adipls/adipack.c/adiajobs/fgong-amdl.d.f"
 module = "adipls"
 upstream_lines = 130
 upstream_sha256 = "ef7e85f971be478e0abdc6e4a155e04e554df59f703547929c5ac52c8e21196d"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -70,7 +62,6 @@ upstream_path = "adipls/adipack.c/adiajobs/filt-gsm.d.f"
 module = "adipls"
 upstream_lines = 102
 upstream_sha256 = "c36553a2e84c8d4f26c05901f048448bc328141254862d1dbebeafb3895f2ed1"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -78,7 +69,6 @@ upstream_path = "adipls/adipack.c/adiajobs/fit-dnl.f"
 module = "adipls"
 upstream_lines = 88
 upstream_sha256 = "19646211cda2108688852bba19279a21915259a76243688209819c6b67c66926"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -86,7 +76,6 @@ upstream_path = "adipls/adipack.c/adiajobs/form-agsm.d.f"
 module = "adipls"
 upstream_lines = 148
 upstream_sha256 = "4b0ae6b0264e3950e2107c5355dcf7555f76b4f2ccfb57fe50d9164f6dbbc402"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -94,7 +83,6 @@ upstream_path = "adipls/adipack.c/adiajobs/form-amdl.d.f"
 module = "adipls"
 upstream_lines = 114
 upstream_sha256 = "1517a36a83195d26be5a2af7f7f5373375247658b6ce9fdcfb541df90b636018"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -102,7 +90,6 @@ upstream_path = "adipls/adipack.c/adiajobs/freqdif.d.f"
 module = "adipls"
 upstream_lines = 1308
 upstream_sha256 = "0a2829b493fdcfd9d918891af294e8b7643d5052751ee7eda4988560c813eef2"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -110,7 +97,6 @@ upstream_path = "adipls/adipack.c/adiajobs/lsqfreq.d.f"
 module = "adipls"
 upstream_lines = 391
 upstream_sha256 = "13eefdfb18e5445ed19830f0800675a264ca6b7d226297775954535a0b1d3c24"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -118,7 +104,6 @@ upstream_path = "adipls/adipack.c/adiajobs/mer-amde.d.f"
 module = "adipls"
 upstream_lines = 286
 upstream_sha256 = "bf7590e5027d1df7b6d80d254da2be20af14e8b31f8359b0482c91a18c0457cf"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -126,7 +111,6 @@ upstream_path = "adipls/adipack.c/adiajobs/mer-sum.d.f"
 module = "adipls"
 upstream_lines = 308
 upstream_sha256 = "0f20cd291194681f4a2f4d2abdf3e238f0d743ec33fe191e7b3c1230c2b96744"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -134,7 +118,6 @@ upstream_path = "adipls/adipack.c/adiajobs/prt-amdl.d.f"
 module = "adipls"
 upstream_lines = 38
 upstream_sha256 = "6b010aeb6d9e0f44c05a0aee88629091198cf8a234b80aca908bdb4f9e852a4a"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -142,7 +125,6 @@ upstream_path = "adipls/adipack.c/adiajobs/redistrb.c.d.f"
 module = "adipls"
 upstream_lines = 191
 upstream_sha256 = "af93c42fd25b17b1a4232f88ac5c9c98fe1e86da7b08c0dd82486a7915298cd3"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -150,7 +132,6 @@ upstream_path = "adipls/adipack.c/adiajobs/redistrb.d.f"
 module = "adipls"
 upstream_lines = 1005
 upstream_sha256 = "4cd39f36419c617904c3c0796bc5abbd69c9359acec97eb647c8926ea3963bab"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -158,7 +139,6 @@ upstream_path = "adipls/adipack.c/adiajobs/res-amde.d.f"
 module = "adipls"
 upstream_lines = 74
 upstream_sha256 = "181ce063578962f10fa56b943693b5a57c15bb4fa49a6a055e57a383d12dbf65"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -166,7 +146,6 @@ upstream_path = "adipls/adipack.c/adiajobs/scan-agsm.d.f"
 module = "adipls"
 upstream_lines = 189
 upstream_sha256 = "edf36e9d6669b760bc280c4fabbaaaeac55f0bc333c1ebcdb451cb7a0f37151e"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -174,7 +153,6 @@ upstream_path = "adipls/adipack.c/adiajobs/scan-amde.d.f"
 module = "adipls"
 upstream_lines = 90
 upstream_sha256 = "301d455cfbee9652c6c81adb1cd51d5ae5e259b3764261bd16a9b441e81587eb"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -182,7 +160,6 @@ upstream_path = "adipls/adipack.c/adiajobs/scan-amdl.d.f"
 module = "adipls"
 upstream_lines = 103
 upstream_sha256 = "a8dbadb959e1c5d1c29a9506c044cfbf1ff5c1ed3e7c98771a6495ccfb83ff41"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -190,7 +167,6 @@ upstream_path = "adipls/adipack.c/adiajobs/scan-ssm.d.f"
 module = "adipls"
 upstream_lines = 54
 upstream_sha256 = "dd984fb81d3142a6d1be0eb4670b7c2ad6f8850dae8661f2c81cc3401dcdecac"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -198,7 +174,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sel-amdl.d.f"
 module = "adipls"
 upstream_lines = 47
 upstream_sha256 = "6ae824b48871e36f7a0eedc9de4132754c080b2c9ff690fe8ed297b73e15f436"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -206,7 +181,6 @@ upstream_path = "adipls/adipack.c/adiajobs/selamde.d.f"
 module = "adipls"
 upstream_lines = 453
 upstream_sha256 = "7020bc821a44a77de2d3a7b5af347881d9b84dcc0f0139105814f9acf2b08de4"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -214,7 +188,6 @@ upstream_path = "adipls/adipack.c/adiajobs/selsum.d.f"
 module = "adipls"
 upstream_lines = 426
 upstream_sha256 = "856e3000936940b8e9ae878a83d0be137872077a888ebaff76aef57e67c20ef4"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -222,7 +195,6 @@ upstream_path = "adipls/adipack.c/adiajobs/set-asscal.d.f"
 module = "adipls"
 upstream_lines = 109
 upstream_sha256 = "5fd8eb40210a2290b2122ee4a3331a6ca7c5974e0ef1bbbcbbd289764e077b69"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -230,7 +202,6 @@ upstream_path = "adipls/adipack.c/adiajobs/set-dnl.d.f"
 module = "adipls"
 upstream_lines = 208
 upstream_sha256 = "dd9c69ac661acf9bbff146ee8be9399997576282d5a0b4a9a57045b8fec7baa1"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -238,7 +209,6 @@ upstream_path = "adipls/adipack.c/adiajobs/set-obs.d.f"
 module = "adipls"
 upstream_lines = 231
 upstream_sha256 = "e8a731b323aada47c844990a9e42726d4866d92c0dc43173f4b713d51b7d3cf0"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -246,7 +216,6 @@ upstream_path = "adipls/adipack.c/adiajobs/setexec.d.f"
 module = "adipls"
 upstream_lines = 823
 upstream_sha256 = "467ce8ba5dce098aa6ded38ad36db116cb68f0d9f8d51644561cf68c537fcb00"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -254,7 +223,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sortsum.d.f"
 module = "adipls"
 upstream_lines = 453
 upstream_sha256 = "3dea96abc7cda3138fbc2a57255484d9906388bdf9db1c8e5aa17b57e97a30ec"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -262,7 +230,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/inrnge.f"
 module = "adipls"
 upstream_lines = 103
 upstream_sha256 = "2c78fb7a9bf88afad82958ac22773df997ed1c8bc8f88525d1fe0fb010f5c696"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -270,7 +237,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/intmdl.d.f"
 module = "adipls"
 upstream_lines = 36
 upstream_sha256 = "a1138bc92bf4b7cdc7ba4e592eee3b2b5e73ff98a80ca92a30e04df12a45e922"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -278,7 +244,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/rdamdl.n.d.f"
 module = "adipls"
 upstream_lines = 68
 upstream_sha256 = "9cf71388a276ae710b7eaca480ef3b40e8fc99bf96843469a497b190808e21b5"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -286,7 +251,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/rdfreq.d.f"
 module = "adipls"
 upstream_lines = 326
 upstream_sha256 = "4b8f54beb9a259f2314a236a99400ac68f8da5c08104e259bb2917c8435b3da9"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -294,7 +258,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/rdfrqe.d.f"
 module = "adipls"
 upstream_lines = 236
 upstream_sha256 = "0fac916ca3b45dcb12a6e099838ec8a2f0c3d89088b6a977490d9c3e705807e5"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -302,7 +265,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/rdfrqm.d.f"
 module = "adipls"
 upstream_lines = 223
 upstream_sha256 = "092aa3104a7af782ac9f958afeeb9331cbf2795f86cf9a80fd6d9e5d238ace0e"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -310,10 +272,7 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/rseta4.c.d.f"
 module = "adipls"
 upstream_lines = 116
 upstream_sha256 = "05e406273818c164951f4ee4d9f9adb03fe11998b350d5dd6ff53feaca992894"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_srdist.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `rseta4.c.d.f:1-116` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SD_OA."
 [files.routine_map]
 "rseta4" = "crates/spyres-adipls/src/adipls_srdist.rs::rseta4"
@@ -323,7 +282,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/setssm.d.f"
 module = "adipls"
 upstream_lines = 59
 upstream_sha256 = "9a1e85b6255b16ee6830f4e29fc3b777336af32f53f80c720aa72839cb1f7265"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -331,7 +289,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/srdist.c.d.f"
 module = "adipls"
 upstream_lines = 2102
 upstream_sha256 = "d6e70e29dd1fdeec7679a10d6c61411a20abcb0b19886e0edaa64c93b7d2d758"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/adipls_srdist.rs"]
 routine_map_partial = ["srdist"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Partial port: parser.rs::{parse_redistrb_pruned_file,parse_redistrb_pruned_in,apply_srdist_presets} parses redistrb.c.pruned.in controls and presets (srdist.c.d.f:217-348), omitting ofiles unit I/O and mesh redistribution execution."
@@ -352,7 +309,6 @@ upstream_path = "adipls/adipack.c/adiajobs/sr/wrfreq.d.f"
 module = "adipls"
 upstream_lines = 134
 upstream_sha256 = "f41e695ed4ec1e27db6fa1737cef7449a2410371bb94d12f5c8bdbad52322dd0"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -360,7 +316,6 @@ upstream_path = "adipls/adipack.c/adipls/adipls.c.d.f"
 module = "adipls"
 upstream_lines = 2369
 upstream_sha256 = "db4b917b8781f031be8893457686a6d1e860ba8365f78bc78a9074aa3d68e032"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/driver.rs", "crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/solve.rs", "crates/spyres-adipls/src/adipls_misc.rs"]
 routine_map_partial = ["adipls", "setlog"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 2/5 routines mapped. `driver.rs::setup` and `run_call_with_hooks`/`run_call`/`run_call_with_observer` port `adipls` setup and label-10000 scan/solve execution (`adipls.c.d.f:493-2094`, where only `mdintg = 5` runs end-to-end while `mdintg = 1, 2, 4` error in `geninh`), `parser.rs::{parse_adipls_pruned_file, parse_adipls_pruned_in, CntrdSections, parse_*_section}` ports `adipls.c.d.f:499-1208` pruned input parsing, `solve.rs::setlog` records in-memory `AdiStatusLogEntry` omitting `idslog` file I/O and `iordtr`/`eps`/`epssol`/Richardson fields, and `output.rs::{ObsSt, Csummm}` mirrors the common-block summary layouts. `xtrnct > 0 || ntrnsf >= 1` runs `trnmod` (`adipls.c.d.f:1622-1627`), and the fitting point rescaled after truncation (`:1684-1696`) has MESA rows in `benchmarks/fortran_mesa/adipls_oracles/data/fitting_point_reset/` (`CFIT` records, driver option `cfit`). `itrsig` of magnitude 2 to 7 reads the trial frequency through `signew_full` from a stream given to `AdiplsSolver::with_trial_stream`; `testri` (`iriche == 1`), `dmpfls`, and `dump_csumma` are unported."
@@ -374,7 +329,6 @@ upstream_path = "adipls/adipack.c/adipls/adipls.c.d.incl"
 module = "adipls"
 upstream_lines = 4
 upstream_sha256 = "2215c8a08112a9eaab83a3845528b8f9838381bd3f1ca12d3321e718060782de"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -382,10 +336,7 @@ upstream_path = "adipls/adipack.c/adipls/adirhs.c.d.f"
 module = "adipls"
 upstream_lines = 252
 upstream_sha256 = "94fffc991b194348b45324a291c118e09aa802cedd2aaef7874cc5ebb46c3171"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`adirhs.c.d.f:1-252`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): RA."
 [files.routine_map]
 "adirhs" = "crates/spyres-adipls/src/rhs.rs::adirhs"
@@ -395,10 +346,7 @@ upstream_path = "adipls/adipack.c/adipls/anldet.d.f"
 module = "adipls"
 upstream_lines = 68
 upstream_sha256 = "25ab62df18c895ebff9d1f5dc8ef447d26d4cad7fee8ff6bb2b80c1277942a3b"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_misc.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `anldet.d.f:1-68` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_AO, DR_AC, DR_AU."
 [files.routine_map]
 "anldet" = "crates/spyres-adipls/src/adipls_misc.rs::anldet"
@@ -408,7 +356,6 @@ upstream_path = "adipls/adipack.c/adipls/cmparr.d.f"
 module = "adipls"
 upstream_lines = 24
 upstream_sha256 = "e579de28b743d07c35b558a70b0beb833e15521aa41deec18671041a94141fe7"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -416,10 +363,7 @@ upstream_path = "adipls/adipack.c/adipls/danorm.d.f"
 module = "adipls"
 upstream_lines = 34
 upstream_sha256 = "23792f12cf5f71db8be5b89c8bc9bed283b83b6dab58d9e30b95536f55ae35b2"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`danorm.d.f:1-32`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DN_R."
 [files.routine_map]
 "danorm" = "crates/spyres-adipls/src/rhs.rs::danorm"
@@ -429,7 +373,6 @@ upstream_path = "adipls/adipack.c/adipls/decicd.d.f"
 module = "adipls"
 upstream_lines = 39
 upstream_sha256 = "866a93fcdf8bcf1fdfebc27cae133db10d704d884a1442b981d855b5166e4f52"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -437,10 +380,7 @@ upstream_path = "adipls/adipack.c/adipls/delta1.d.f"
 module = "adipls"
 upstream_lines = 118
 upstream_sha256 = "68388fc421e2bd8661757ef8189f33b40660a3f4ddd3c02e26694bbe548a0d94"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `delta1.d.f:5-118` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): D1, D1AS, DL_D1, DL_D1A, DL_D10, DL_D10A, DM_D1, DM_D10."
 [files.routine_map]
 "delta1" = "crates/spyres-adipls/src/adipls_rotation.rs::delta1"
@@ -450,10 +390,7 @@ upstream_path = "adipls/adipack.c/adipls/delta2.d.f"
 module = "adipls"
 upstream_lines = 180
 upstream_sha256 = "6c121653c379b44eac92319881e729a760ae371fa1bd4407fdf23ea19c772165"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `delta2.d.f:5-180` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DL_D2F, DL_D2FA, DL_D2, DL_D2A, DL_D2N, DL_D2NA, DL_D2H, DL_D2M, DM_D2."
 [files.routine_map]
 "delta2" = "crates/spyres-adipls/src/adipls_rotation.rs::delta2"
@@ -463,10 +400,7 @@ upstream_path = "adipls/adipack.c/adipls/delta3.d.f"
 module = "adipls"
 upstream_lines = 149
 upstream_sha256 = "cbaad66d11cd338c21d4ab5ee444412800b50484304fbab65355ec8004ad0459"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `delta3.d.f:7-149` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DL_D3, DL_D3A, DM_D3, DM_D3A, DN_D3, DN_D3A."
 [files.routine_map]
 "delta3" = "crates/spyres-adipls/src/adipls_rotation.rs::delta3"
@@ -476,7 +410,6 @@ upstream_path = "adipls/adipack.c/adipls/dmpgsm.d.f"
 module = "adipls"
 upstream_lines = 104
 upstream_sha256 = "475591f52094556c3b2134b9cf70c417f37d77725c394eddcbff3c8dec5e4a2b"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -484,7 +417,6 @@ upstream_path = "adipls/adipack.c/adipls/dmpmde.d.f"
 module = "adipls"
 upstream_lines = 108
 upstream_sha256 = "359915f27216ef487edd8406f972d9b1bfa15b77815090865ec0de21b0d8b1d1"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -492,7 +424,6 @@ upstream_path = "adipls/adipack.c/adipls/dmpsum.d.f"
 module = "adipls"
 upstream_lines = 26
 upstream_sha256 = "93c18c45ac065081f8dafe160d1ed2adf1bfcb5cbaf99a89dc523721dbe8bfc2"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -500,7 +431,6 @@ upstream_path = "adipls/adipack.c/adipls/dump_obs.c.d.f"
 module = "adipls"
 upstream_lines = 93
 upstream_sha256 = "baada9f94866701058771e0fb6592fc9141cae23436988af58dce122b7a3dfca"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -508,7 +438,6 @@ upstream_path = "adipls/adipack.c/adipls/geninh.d.f"
 module = "adipls"
 upstream_lines = 60
 upstream_sha256 = "16a71eab554add63b9d507f9287455c4e964c105aa02d89c3aca0e88d3fa0bf6"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
 routine_map_partial = ["geninh"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/2 routines mapped (`geninh.d.f:1-51`). `mdintg == 5` dispatches to `gensr::lininh4`; `mdintg != 5` returns `UnsupportedControl`. `eigin4` (`geninh.d.f:52-60`) is an unimplemented dummy error-stop stub and intentionally unmapped."
@@ -520,10 +449,7 @@ upstream_path = "adipls/adipack.c/adipls/gm1ker.n.d.f"
 module = "adipls"
 upstream_lines = 122
 upstream_sha256 = "07153f56110a4982f496444394c3dc2c9ef674da4f441f06d510a1c506a964ed"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_kernels.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `gm1ker.n.d.f:1-122` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): GK_W, GK_XR, GK_CSR, GK_NRD, GK_K."
 [files.routine_map]
 "gm1ker" = "crates/spyres-adipls/src/adipls_kernels.rs::gm1ker"
@@ -533,10 +459,7 @@ upstream_path = "adipls/adipack.c/adipls/gravpo.n.d.f"
 module = "adipls"
 upstream_lines = 194
 upstream_sha256 = "d5f66de16fcfa4d53fca1214a9e046e88cc2ac45c2d13844f6f12d3d6ea75da9"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_kernels.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `gravpo.n.d.f:1-194` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): GP1_YP..GP6_YP, GP1_ICRY..GP6_ICRY, TR1..TR8 (testri)."
 [files.routine_map]
 "gravpo" = "crates/spyres-adipls/src/adipls_kernels.rs::gravpo"
@@ -546,10 +469,7 @@ upstream_path = "adipls/adipack.c/adipls/kiner.n.d.f"
 module = "adipls"
 upstream_lines = 87
 upstream_sha256 = "89014caa2a1707e746bab817ce6b0ad3738ea1be5e7a591564adfb1dcd2b2061"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_kiner_oracles/mesa_26_4_1_adipls_kiner.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/kiner_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`kiner.n.d.f:1-85`). `nn = 0`, `vinta` early exit and `lir` `inter < 0` return explicit errors per #169 (#1483, #1191); no oracle row reaches those paths. Every other branch is covered by the oracle rows against MESA 26.4.1 `libadipls.a`. Oracle row keys (`mesa_26_4_1_adipls_kiner.hex`): CASE rows (20)."
 [files.routine_map]
 "kiner" = "crates/spyres-adipls/src/postproc.rs::kiner+kiner_with_observer"
@@ -559,7 +479,6 @@ upstream_path = "adipls/adipack.c/adipls/main.c.d.f"
 module = "adipls"
 upstream_lines = 41
 upstream_sha256 = "71b61dac5d67f1de56a31d7ae119fb3215b02614a85b9437b7b2c265a02714be"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -567,10 +486,7 @@ upstream_path = "adipls/adipack.c/adipls/mchcff.d.f"
 module = "adipls"
 upstream_lines = 151
 upstream_sha256 = "239ad90159302e5b6378e14033952b588d5c759d152fa013943d5e7e0a62bbf6"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_solver_oracles/mesa_26_4_1_adipls_solver.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/solver_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`mchcff.d.f:1-149`) against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_solver.hex`): MIN, MCI, MOUT."
 [files.routine_map]
 "mchcf1" = "crates/spyres-adipls/src/solve.rs::mchcf1"
@@ -581,7 +497,6 @@ upstream_path = "adipls/adipack.c/adipls/mchsol.n.d.f"
 module = "adipls"
 upstream_lines = 166
 upstream_sha256 = "f5163677dcbb7b4d191299d7366a703c92166d2b6caf5275eb290bf3bf6866f2"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["mchsol"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` calls `anldet` (`mchsol.n.d.f:94`). Partial until a libadipls.a oracle covers it."
@@ -593,10 +508,7 @@ upstream_path = "adipls/adipack.c/adipls/nrkint.c.d.f"
 module = "adipls"
 upstream_lines = 855
 upstream_sha256 = "3cecae4a8883e20aa848d6093290444abc7d3851eb1f3545a2f99622b7821151"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_nrkint.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 4 routine(s) transcribed from `nrkint.c.d.f:1-855` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): NI_O, NI_Y, NI_O2, NI_Y2, NR_I, NR_F, NR_FD, NB_K, NB_KG, NB_KD, NB_M, NB_MG, NB_MD (the NI_CB and NI_CS rows are `setbcs` output used as inputs). A normalization point outside the reduced mesh (`ncnor1`, :342-344) is an explicit error (#1495). Called by `sigint` for `mdintg = 3` (`solve.rs::sigint`, `sigint.n.d.f:42-49`) and, through `rhsnrm`, by `sigout` for `itssol = 1`."
 [files.routine_map]
 "nrkint" = "crates/spyres-adipls/src/adipls_nrkint.rs::nrkint"
@@ -609,10 +521,7 @@ upstream_path = "adipls/adipack.c/adipls/nrkm.d.f"
 module = "adipls"
 upstream_lines = 899
 upstream_sha256 = "8f052fa41ed43502d855e3885efdaead3bd6a1ca75697dd346268342264cdf1b"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_nrkm.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 2 routine(s) transcribed from `nrkm.d.f:1-892` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): NM_DET, NM_Y (nrkm and nrkme)."
 [files.routine_map]
 "nrkm" = "crates/spyres-adipls/src/adipls_nrkm.rs::nrkm"
@@ -623,7 +532,6 @@ upstream_path = "adipls/adipack.c/adipls/nrtssl.d.f"
 module = "adipls"
 upstream_lines = 144
 upstream_sha256 = "430007c71960f27c8c751c726ee030a05fcc6ff46dc5bb23dbb9072cb1337b84"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/adipls_misc.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `nrtssl.d.f:1-119` without an oracle; exactness is checked by replay in the second pass."
 [files.routine_map]
@@ -634,7 +542,6 @@ upstream_path = "adipls/adipack.c/adipls/order.d.f"
 module = "adipls"
 upstream_lines = 293
 upstream_sha256 = "8b8e0ea5143de63d9610cceb7360e78fbf857e1db458d1c9f99993ac93615a04"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`order.d.f:1-293`). Oracle rows exist in `mesa_26_4_1_adipls_solver.hex` (keys OX, OY, OP, OR; 22 calls) but the file stays partial pending the gcov case worklist. Lines no row reaches: the Takata ordering (:79-81), the Lee scheme (:95), the `iord = 0` and `iord < 0` outputs (:247-278) and the `nsr` restart (:109-129)."
 [files.routine_map]
@@ -645,7 +552,6 @@ upstream_path = "adipls/adipack.c/adipls/rdfrqr.d.f"
 module = "adipls"
 upstream_lines = 296
 upstream_sha256 = "3f43bf7df36e66d845c742912d3d9ccd7bde553247874ec65258d2a1b00b3d13"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/adipls_rdfrqr.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `rdfrqr.d.f:1-226` without an oracle; exactness is checked by replay in the second pass. `icase < 0` returns an error (unset array elements upstream)."
 [files.routine_map]
@@ -656,10 +562,7 @@ upstream_path = "adipls/adipack.c/adipls/readml.n.d.f"
 module = "adipls"
 upstream_lines = 302
 upstream_sha256 = "a68c8d68101f60296c0d6dfd6a92c481faa5107484ac1d555a789888a9d851f4"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_readml.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `readml.n.d.f:1-302` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): RM_O, RM_DT, RM_X, RM_AA."
 [files.routine_map]
 "readml" = "crates/spyres-adipls/src/adipls_readml.rs::readml"
@@ -669,7 +572,6 @@ upstream_path = "adipls/adipack.c/adipls/readsm.d.f"
 module = "adipls"
 upstream_lines = 122
 upstream_sha256 = "4d5d081dc157cd9051795da9719d40f2d249d6954b90f8314fdc00d1f31d584f"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -677,7 +579,6 @@ upstream_path = "adipls/adipack.c/adipls/res_adimod.c.d.f"
 module = "adipls"
 upstream_lines = 195
 upstream_sha256 = "95b534e7c190f7b1a1b4292ff84dca0c1f139fb3d061a6f7379a61cb2d290910"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
 routine_map_partial = ["res_adimod"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`res_adimod.c.d.f:1-195`)."
@@ -689,7 +590,6 @@ upstream_path = "adipls/adipack.c/adipls/res_adipar.c.d.f"
 module = "adipls"
 upstream_lines = 91
 upstream_sha256 = "229cf1b8079553438b64740fdc96eb7ab284c71dc17243d525958c55e6038a58"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/controls.rs"]
 routine_map_partial = ["res_adipar"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Partial port: controls.rs::{CadrParam,CadiParam,CoutptKernelControls,AdiplsControlState}::from_input snapshots i_param==1 inputs from AdiplsInput, omitting i_param==2 global mutation and istdpr diagnostics."
@@ -701,10 +601,7 @@ upstream_path = "adipls/adipack.c/adipls/rotker.c.d.f"
 module = "adipls"
 upstream_lines = 230
 upstream_sha256 = "8bde197a85b7b9dd71a249bfd6b60b5a892cb9e0301c30526d8598d66b0f18bc"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `rotker.c.d.f:1-228` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): RK_OUT, RK_W, RK_CSR, RK_NRD, RK_XR."
 [files.routine_map]
 "rotker" = "crates/spyres-adipls/src/adipls_rotation.rs::rotker"
@@ -714,10 +611,7 @@ upstream_path = "adipls/adipack.c/adipls/rsnfit.n.d.f"
 module = "adipls"
 upstream_lines = 68
 upstream_sha256 = "eeabdcc66e89e94369731a81e298996c3f52d030f834116331b94dad0b17cfb4"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`rsnfit.n.d.f:1-68`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_RS."
 [files.routine_map]
 "rsnfit" = "crates/spyres-adipls/src/solve.rs::rsnfit"
@@ -727,10 +621,7 @@ upstream_path = "adipls/adipack.c/adipls/sclasl.c.d.f"
 module = "adipls"
 upstream_lines = 45
 upstream_sha256 = "94264d5abfe8c060791cdf35e9933f4a4a30ab9543322ea0733484b52312ae5a"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sclasl.c.d.f:1-45`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SC_P."
 [files.routine_map]
 "sclasl" = "crates/spyres-adipls/src/rhs.rs::sclasl"
@@ -740,10 +631,7 @@ upstream_path = "adipls/adipack.c/adipls/set_rotation.c.d.f"
 module = "adipls"
 upstream_lines = 72
 upstream_sha256 = "d13e1c279342018e03a67c64a4116f6b05cb2ff072db63525b83756ace6484e0"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_misc.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `set_rotation.c.d.f:1-72` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SR_O."
 [files.routine_map]
 "set_rotation" = "crates/spyres-adipls/src/adipls_misc.rs::set_rotation"
@@ -753,10 +641,7 @@ upstream_path = "adipls/adipack.c/adipls/setbcs.n.d.f"
 module = "adipls"
 upstream_lines = 774
 upstream_sha256 = "fb6f3c08f69d98f5232e90fdeee442dd50b33c35e4545aab972871bafb8dc8bc"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_solver_oracles/mesa_26_4_1_adipls_solver.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/solver_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setbcs.n.d.f:1-774`) against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_solver.hex`): IN, AA, Y, S, CBC, CAVC, CAVS, CSX (76 cases, run in one process so the `save`d locals carry from case to case: `ibotbc` outside 0..3 on a truncated model reads the `c11` and `c21` of the previous call, :163-232, and radial surface calls with `ii = 4` read earlier `c31`, `c33`, `c41`, `c43` and `us`, :472-502, :631-657). Lines no row reaches: the `ig` stop (:116-118) and the oscillatory-region diagnostic (:191)."
 [files.routine_map]
 "setbcs" = "crates/spyres-adipls/src/rhs.rs::setbcs"
@@ -766,7 +651,6 @@ upstream_path = "adipls/adipack.c/adipls/setobs_st.c.d.f"
 module = "adipls"
 upstream_lines = 150
 upstream_sha256 = "09adeb6de6af1f3a5c02cb6d100986af3c13cad4aa255dd09154edeabac70ef3"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
 routine_map_partial = ["setobs_st"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setobs_st.c.d.f:1-150`); `output.rs::ObsSt` mirrors the corresponding `obs_st` grand-summary record layout."
@@ -778,10 +662,7 @@ upstream_path = "adipls/adipack.c/adipls/setssm.n.d.f"
 module = "adipls"
 upstream_lines = 59
 upstream_sha256 = "87d5e9480f67adf0f9f6ac9aa2a9432d631c69c69ce3fdbf0442522616cb8136"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`adipls/adipack.c/adipls/setssm.n.d.f:1-59`, distinguished from the unlinked duplicate `adiajobs/sr/setssm.d.f`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SS_S, SS_I, SS_M."
 [files.routine_map]
 "setssm" = "crates/spyres-adipls/src/postproc.rs::setssm"
@@ -791,7 +672,6 @@ upstream_path = "adipls/adipack.c/adipls/setsum.d.f"
 module = "adipls"
 upstream_lines = 55
 upstream_sha256 = "ee5fcc88f2330ca169eec123560160dcd979e2aec1ffeb41880b15ec44715958"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -799,10 +679,7 @@ upstream_path = "adipls/adipack.c/adipls/setups_adi.c.d.f"
 module = "adipls"
 upstream_lines = 90
 upstream_sha256 = "95a0927486937b796595b19f4404840695c4c65d56e19666536638edf6b70ba4"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs", "crates/spyres-adipls/src/rhs.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines mapped (`setups_adi.c.d.f:1-90`); setups_adi maps directly to rhs.rs::setups_adi (sp_radial_eps helper unbundled). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SU_S (setups_adi), DR_LD, DR_LO, DR_LX (leqdet)."
 [files.routine_map]
 "leqdet" = "crates/spyres-adipls/src/gensr.rs::leqdet"
@@ -813,7 +690,6 @@ upstream_path = "adipls/adipack.c/adipls/shtint.c.d.f"
 module = "adipls"
 upstream_lines = 235
 upstream_sha256 = "43e4e4aa832cbb2dbf1b6b7452f812bee82b35ea181928f226285f93b74a7f95"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["shtint"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`shtint.c.d.f:1-235`)."
@@ -825,7 +701,6 @@ upstream_path = "adipls/adipack.c/adipls/sigint.n.d.f"
 module = "adipls"
 upstream_lines = 93
 upstream_sha256 = "c62244419805395caff144f1d51bc6092a911d68dec4df8b10933ae6c1691c8e"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["sigint"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for all `mdintg` (`sigint.n.d.f:1-93`); `mdintg == 3` calls `nrkint`. No oracle yet."
@@ -837,7 +712,6 @@ upstream_path = "adipls/adipack.c/adipls/sigitc.c.d.f"
 module = "adipls"
 upstream_lines = 114
 upstream_sha256 = "aefa593c6171f9de4700fd675b72d33f87636495bf563f09118701f81e049112"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["sigitc"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`sigitc.c.d.f:1-114`)."
@@ -849,7 +723,6 @@ upstream_path = "adipls/adipack.c/adipls/sigitr.n.d.f"
 module = "adipls"
 upstream_lines = 243
 upstream_sha256 = "ce3080274932cf9bcb5f4fedfc64af1c8b6e9c22aed08482de029066c8e58fe2"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["sigitr"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`sigitr.n.d.f:1-243`)."
@@ -861,7 +734,6 @@ upstream_path = "adipls/adipack.c/adipls/signew.n.d.f"
 module = "adipls"
 upstream_lines = 371
 upstream_sha256 = "0aaf5971dd7d3b10595781e29e81ac67974232ed202137a57cd4bf93cf79fc9c"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs", "crates/spyres-adipls/src/adipls_signew.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`signew.n.d.f:1-371`). Oracle rows exist in `mesa_26_4_1_adipls_solver.hex` (keys SREC, SCALL, SOUT; 28 calls, of which 24 to 28 read back the saved `sign` after an `itrsig = 1` step, :97,:243-265) but the file stays partial pending the gcov case worklist. Lines no row reaches: `itr = 3` (observed frequencies, :179,:203-204,:302-303), window failures in scan mode (:219-232, :251-257), and end-of-file handling (:273-278, :313-340)."
 [files.routine_map]
@@ -872,7 +744,6 @@ upstream_path = "adipls/adipack.c/adipls/sigout.c.d.f"
 module = "adipls"
 upstream_lines = 418
 upstream_sha256 = "ce3ad61ab7f7e937a6ab609f19023bf4b6b8e21081c33acc17699e2f1d02eb47"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
 routine_map_partial = ["sigout"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`); `itssol == 1` calls `nrtssl` with `rhsnrm`, `irotkr > 0` calls `rotker` and `igm1kr == 1` calls `gm1ker` (their `idsrkr`/`idsgkr` records are kept in `SigoutState`); only disk `nfmode` returns `UnsupportedControl`. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
@@ -884,7 +755,6 @@ upstream_path = "adipls/adipack.c/adipls/sigscn.c.d.f"
 module = "adipls"
 upstream_lines = 480
 upstream_sha256 = "f1dcc729a29784b65d8007d5a03396608c3d0cb50db14b26c9bb0f7ea88ac9d4"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["sigscn"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`sigscn.c.d.f:1-480`)."
@@ -897,7 +767,6 @@ upstream_path = "adipls/adipack.c/adipls/sigsol.c.d.f"
 module = "adipls"
 upstream_lines = 470
 upstream_sha256 = "a3710a9f204210e2d5dbe5e7ec6f583db0b3eee413b7e69671c12531e6278d1c"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["sigsol"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigsol.c.d.f:1-470`) including Richardson extrapolation (`iriche == 1`, `testri`) and Cowling `icow` 1 to 3 (`gravpo`). No oracle yet."
@@ -909,10 +778,7 @@ upstream_path = "adipls/adipack.c/adipls/sph.d.f"
 module = "adipls"
 upstream_lines = 294
 upstream_sha256 = "450d22c9baf1e0757b95737b714cec5a09645a021714322bc75972d3c20e6835"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 3 routine(s) transcribed from `sph.d.f:5-294` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): SPH_XIS, BC_S, BC_SG (sph, rhskdbsph, bckdbsph)."
 [files.routine_map]
 "sph" = "crates/spyres-adipls/src/adipls_rotation.rs::sph"
@@ -924,7 +790,6 @@ upstream_path = "adipls/adipack.c/adipls/stevft.n.d.f"
 module = "adipls"
 upstream_lines = 152
 upstream_sha256 = "8dd1b295f3681553d0ec09a62f80225460253cd7b2400db53de0d075c9d64b39"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`stevft.n.d.f:1-152`). Oracle rows exist in `mesa_26_4_1_adipls_solver.hex` (keys TX, TIN, TAA, TOUT; 30 cases) but the file stays partial pending the gcov case worklist. The only lines no row reaches are diagnostic `write` statements guarded by `istdpr` (:98, :122-123, :131)."
 [files.routine_map]
@@ -935,7 +800,6 @@ upstream_path = "adipls/adipack.c/adipls/sumout.d.f"
 module = "adipls"
 upstream_lines = 148
 upstream_sha256 = "9e8d6e5b5fbaf988a7d5792e8b1906745d8ebd65e1898da105600e593a946184"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -943,7 +807,6 @@ upstream_path = "adipls/adipack.c/adipls/takata.d.f"
 module = "adipls"
 upstream_lines = 96
 upstream_sha256 = "0215fc0a5f8a456f21bee8c11f3ea8f3bbcfe31e8b505e23b7c96710b2abc4f2"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
 routine_map_partial = ["takata"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`takata.d.f:1-96`)."
@@ -955,10 +818,7 @@ upstream_path = "adipls/adipack.c/adipls/trnmod.n.d.f"
 module = "adipls"
 upstream_lines = 93
 upstream_sha256 = "431d6c763f2dde1f5cc0029336d00e676b56ccf0db92a2854dfee2bd689a6268"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_misc.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `trnmod.n.d.f:1-93` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_TR."
 [files.routine_map]
 "trnmod" = "crates/spyres-adipls/src/adipls_misc.rs::trnmod"
@@ -968,10 +828,7 @@ upstream_path = "adipls/adipack.c/adipls/uhx.d.f"
 module = "adipls"
 upstream_lines = 183
 upstream_sha256 = "49b33c370475a0a40e1a6b674df48a95562a52631db42b9a0aacf123246d5c64"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/adipls_rotation.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 3 routine(s) transcribed from `uhx.d.f:1-181` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): UH_U, BC_H (uhx, rhskdbh, bckdbh)."
 [files.routine_map]
 "uhx" = "crates/spyres-adipls/src/adipls_rotation.rs::uhx"
@@ -983,7 +840,6 @@ upstream_path = "adipls/adipack.c/adipls/user_adi.c.d.f"
 module = "adipls"
 upstream_lines = 13
 upstream_sha256 = "c8c03c196a6fe7f79052d9acb7daa96fbb3e05af10fda720a7626a4b56d14dd2"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -991,7 +847,6 @@ upstream_path = "adipls/adipack.c/adipls/varfrq.n.d.f"
 module = "adipls"
 upstream_lines = 427
 upstream_sha256 = "51a2cc3bb8200607b322230ed470e81031488fbad2cd8be112075dda61e8011a"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
 routine_map_partial = ["varfrq"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`varfrq.n.d.f:1-427`); `vintk_rows_3` is the 3-row specialization of `vintk` used inside `varfrq`."
@@ -1003,10 +858,7 @@ upstream_path = "adipls/adipack.c/adipls/xlmult.d.f"
 module = "adipls"
 upstream_lines = 124
 upstream_sha256 = "d823c9f5e517433f035668f979a9da2dd585ab2b8dd32d0706f62831e8023f89"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`xlmult.d.f:1-122`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): XL0, XL1."
 [files.routine_map]
 "xlmult" = "crates/spyres-adipls/src/rhs.rs::xlmult"
@@ -1016,10 +868,7 @@ upstream_path = "adipls/adipack.c/gensr/aramax.d.f"
 module = "adipls"
 upstream_lines = 96
 upstream_sha256 = "a7be4be7df7f8715accc26d16384e99e5d8063dc94cae6f10fc3d362afacc223"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`aramax.d.f:1-96`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): AR_XE, AR_AE, AR_D2."
 [files.routine_map]
 "aramax" = "crates/spyres-adipls/src/gensr.rs::aramax"
@@ -1029,7 +878,6 @@ upstream_path = "adipls/adipack.c/gensr/blstio.f"
 module = "adipls"
 upstream_lines = 23
 upstream_sha256 = "ec1a4ed99dde5505a29bdf7ab2ce5b5a9563d309289ea0cf5ff84c0fef699fd1"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1037,7 +885,6 @@ upstream_path = "adipls/adipack.c/gensr/cpycom.f"
 module = "adipls"
 upstream_lines = 58
 upstream_sha256 = "52c6dd6fde11c76ee3c9a361425522735d909e89e282d2ca90ea5ca5b42043b0"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1045,7 +892,6 @@ upstream_path = "adipls/adipack.c/gensr/craysub.d.f"
 module = "adipls"
 upstream_lines = 198
 upstream_sha256 = "e0cd426bb8b8d8e9e264115b522e8f3388351661097fbdf19987b4e1d25696fc"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1053,10 +899,7 @@ upstream_path = "adipls/adipack.c/gensr/derive.d.f"
 module = "adipls"
 upstream_lines = 234
 upstream_sha256 = "190a341bd2679a8efa5b8396692041a6cc006f990f390ac93a22346487f83496"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs", "crates/spyres-adipls/src/gensr_derive.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 inventory routine ported (`derive.d.f:1-234`); Fortran `entry deriv2` (`derive.d.f:51-234`) is inside `derive` in `routine_inventory.json` and mapped alongside helpers `derive_impl` and `endpoint_deriv1`. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DV_D1, DV_D2."
 [files.routine_map]
 "derive" = "crates/spyres-adipls/src/gensr_derive.rs::derive_faithful"
@@ -1066,10 +909,7 @@ upstream_path = "adipls/adipack.c/gensr/derivk.new.d.f"
 module = "adipls"
 upstream_lines = 193
 upstream_sha256 = "cde104cc49c952d299c2c356386adacfe729c257041ef257b50c0c1f0e1cbbee"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`derivk.new.d.f:1-193`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DK_D, DK_D2."
 [files.routine_map]
 "derivk" = "crates/spyres-adipls/src/gensr.rs::derivk"
@@ -1079,10 +919,7 @@ upstream_path = "adipls/adipack.c/gensr/eiginh.d.f"
 module = "adipls"
 upstream_lines = 342
 upstream_sha256 = "ad3db8fa3b3b46c8c168c329fd83c24374ed2f4bedc2e30026a59ef3e9585003"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 4 routine(s) transcribed from `eiginh.d.f:1-342` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): EI_FY, EI_BY, EG_Y, EG_I, ICL, ER_X, ER_L, ER_I (eiginh, ieigst, iclcon, egenv2)."
 [files.routine_map]
 "eiginh" = "crates/spyres-adipls/src/gensr_ode.rs::eiginh"
@@ -1095,7 +932,6 @@ upstream_path = "adipls/adipack.c/gensr/getcas.f"
 module = "adipls"
 upstream_lines = 38
 upstream_sha256 = "2312cf77e647c78c6346d81163f5f7aeeaaa262a23469eb7fb093147c259046e"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1103,10 +939,7 @@ upstream_path = "adipls/adipack.c/gensr/intgpt.d.f"
 module = "adipls"
 upstream_lines = 11
 upstream_sha256 = "56b75487cf9a874cc0e92a9b0edccbdd9e46726e43a39f1359f687deaa93702c"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `intgpt.d.f:1-11` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_GO."
 [files.routine_map]
 "intgpt" = "crates/spyres-adipls/src/gensr_ode.rs::intgpt"
@@ -1116,7 +949,6 @@ upstream_path = "adipls/adipack.c/gensr/iprsgn.d.f"
 module = "adipls"
 upstream_lines = 46
 upstream_sha256 = "074e099407fffc00700456d4b30bb5cdd0e7d3271071508740583b1e73f807a6"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1124,7 +956,6 @@ upstream_path = "adipls/adipack.c/gensr/izero.f"
 module = "adipls"
 upstream_lines = 13
 upstream_sha256 = "2420de8e9fc6dbccc3f93d4b28a02357a90b82bc67fe744f6ba9610ba447d959"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1132,10 +963,7 @@ upstream_path = "adipls/adipack.c/gensr/length.f"
 module = "adipls"
 upstream_lines = 17
 upstream_sha256 = "2954b456cf2fdcf8dd82406b0b32d30687d090aafd244d5fb44bfba985599859"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `length.f:1-17` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_LN."
 [files.routine_map]
 "length" = "crates/spyres-adipls/src/gensr_ode.rs::length"
@@ -1145,10 +973,7 @@ upstream_path = "adipls/adipack.c/gensr/leq.d.f"
 module = "adipls"
 upstream_lines = 230
 upstream_sha256 = "5c5f243568b0c529ab8046426fc7d87b6dc168755c6ea29c19b77970a16d1ed0"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`leq.d.f:1-230`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): LEQ_A_OUT, LEQ_B_OUT, LEQ_DET, DR_LD, DR_LO, DR_LX (leq, leqsd)."
 [files.routine_map]
 "leq" = "crates/spyres-adipls/src/gensr.rs::leq"
@@ -1159,10 +984,7 @@ upstream_path = "adipls/adipack.c/gensr/lininh.new.d.f"
 module = "adipls"
 upstream_lines = 277
 upstream_sha256 = "86bdd7fbfcb1813fe27b34839bbf010a0908e2697c9b1a905e388a24e6ecb196"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `lininh.new.d.f:1-277` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): LI_FY, LI_BY."
 [files.routine_map]
 "lininh" = "crates/spyres-adipls/src/gensr_ode.rs::lininh"
@@ -1172,10 +994,7 @@ upstream_path = "adipls/adipack.c/gensr/lininh4.d.f"
 module = "adipls"
 upstream_lines = 259
 upstream_sha256 = "d859b1c1222f16fc83b10a502ce6854da7121bda6cef2e74a36fbf1cd4a76a9f"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`lininh4.d.f:1-259`), providing the `mdintg = 5` fourth-order ODE integrator. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): LH_Y."
 [files.routine_map]
 "lininh4" = "crates/spyres-adipls/src/gensr.rs::lininh4"
@@ -1185,10 +1004,7 @@ upstream_path = "adipls/adipack.c/gensr/lir.d.f"
 module = "adipls"
 upstream_lines = 167
 upstream_sha256 = "e7fc1a6509106447953c53cc15ea4209581b897d11d428a7c64cec1e294aa785"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 inventory routine ported (`lir.d.f:1-167`); Fortran `entry lir1` (`lir.d.f:45-167`) is inside `lir` in `routine_inventory.json` and mapped alongside helper `lir_impl`. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): LI_O, LI_I, LR_O, LR_C (lir and lir1), LV_O, LV_C."
 [files.routine_map]
 "lir" = "crates/spyres-adipls/src/gensr.rs::lir+lir1+lir_impl"
@@ -1198,10 +1014,7 @@ upstream_path = "adipls/adipack.c/gensr/lirt.d.f"
 module = "adipls"
 upstream_lines = 184
 upstream_sha256 = "bc74fe663f3f528a4ce2dd275569ac61478e4a99daeccb31835d06e98475f66d"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `lirt.d.f:1-184` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): LT_O, LT_C, LU_O, LU_C."
 [files.routine_map]
 "lirt" = "crates/spyres-adipls/src/gensr_ode.rs::lirt"
@@ -1211,7 +1024,6 @@ upstream_path = "adipls/adipack.c/gensr/lsqpol.d.f"
 module = "adipls"
 upstream_lines = 103
 upstream_sha256 = "82017bd693b2cd18187a678120bb42bf95cc3a3b7d9a43e19a38d26faf7dc2b5"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1219,7 +1031,6 @@ upstream_path = "adipls/adipack.c/gensr/lstsqr.f"
 module = "adipls"
 upstream_lines = 53
 upstream_sha256 = "032edfb439c70910e00a4df60f79691e95b5559f17f194991f1e7daca5240c40"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1227,10 +1038,7 @@ upstream_path = "adipls/adipack.c/gensr/notwin.d.f"
 module = "adipls"
 upstream_lines = 21
 upstream_sha256 = "c3e9245664979e90aca0482c5c9ff3217f6d040ca5b4b6afdb0025f2b595424a"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`notwin.d.f:1-21`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_NW."
 [files.routine_map]
 "notwin" = "crates/spyres-adipls/src/gensr.rs::notwin"
@@ -1240,10 +1048,7 @@ upstream_path = "adipls/adipack.c/gensr/notwni.f"
 module = "adipls"
 upstream_lines = 12
 upstream_sha256 = "c179992b2166610ae6893d432b13fc3b32229b8b506668f5924c1ae3cf0b4c87"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`notwni.f:1-12`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_NI."
 [files.routine_map]
 "notwni" = "crates/spyres-adipls/src/gensr.rs::notwni"
@@ -1253,10 +1058,7 @@ upstream_path = "adipls/adipack.c/gensr/nrk.d.f"
 module = "adipls"
 upstream_lines = 662
 upstream_sha256 = "27e23b4db7949923a6b2956867c250ddff2550f442273a7f791f5b446c645b25"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr_nrk.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 2 routine(s) transcribed from `nrk.d.f:1-655` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): NK_DET, NK_EA, NK_Y (nrk), NE_DET, NE_EA, NE_Y (nrke)."
 [files.routine_map]
 "nrk" = "crates/spyres-adipls/src/gensr_nrk.rs::nrk"
@@ -1267,7 +1069,6 @@ upstream_path = "adipls/adipack.c/gensr/ofiles.c.f"
 module = "adipls"
 upstream_lines = 506
 upstream_sha256 = "318e396494d08b299236557a8e57941a32379c21e843f1be31f94999c9fe733b"
-status = "partial"
 spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/postproc.rs"]
 routine_map_partial = ["nscfil", "ofiles"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 2/12 routines mapped: `nscfil` (`postproc.rs::nscfil`, checks the 7 fixed ADIPLS output units in memory rather than general `common/cofile/` via `stfile`) and `ofiles` unit/path block reader (`parser.rs::parse_ofiles_block`, mirroring `ofiles.c.f:61-73` with `'0' -> '/dev/null'` normalization; in-memory `SigoutState` replaces `common/cofile/`). Disk I/O routines (`stfile`, `addfil`, `opnfil`, `newfil`, `openf`, `openfc`, `openfs`, `dmpfil`, `blopen`, `close_file`) are unported; `gensr/ofiles.f` is the unlinked duplicate."
@@ -1280,7 +1081,6 @@ upstream_path = "adipls/adipack.c/gensr/ofiles.f"
 module = "adipls"
 upstream_lines = 503
 upstream_sha256 = "c9a949a6ccc6f0e38f8687b6d8ef853f4d23ba7298099d023a56cd5eca7d8c03"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1288,7 +1088,6 @@ upstream_path = "adipls/adipack.c/gensr/rdilst.f"
 module = "adipls"
 upstream_lines = 43
 upstream_sha256 = "d069f2151657365e4d21d5f149e84d042389c6d31f399365d99bdfd114daa2ca"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1296,10 +1095,7 @@ upstream_path = "adipls/adipack.c/gensr/rnmean.d.f"
 module = "adipls"
 upstream_lines = 45
 upstream_sha256 = "c3b9a9224edb4a417fd49163687ea33e80d94fb35c8b68ee92023e12f027adcc"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `rnmean.d.f:1-45` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): RN_B."
 [files.routine_map]
 "rnmean" = "crates/spyres-adipls/src/gensr_ode.rs::rnmean"
@@ -1309,7 +1105,6 @@ upstream_path = "adipls/adipack.c/gensr/skpcom.f"
 module = "adipls"
 upstream_lines = 28
 upstream_sha256 = "24b946b99f029210556517a5ab6c93597c592bc8eb60f15af272addf72154d3a"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1317,7 +1112,6 @@ upstream_path = "adipls/adipack.c/gensr/sort.d.f"
 module = "adipls"
 upstream_lines = 107
 upstream_sha256 = "879a4b1d4590f444da5dd3a0bc2a31801a2fadfb01fa148ffb6c5eecd747c7f9"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1325,7 +1119,6 @@ upstream_path = "adipls/adipack.c/gensr/spline.d.f"
 module = "adipls"
 upstream_lines = 55
 upstream_sha256 = "13fef0c39a9d8476972ee7f39fb303e1bcddebe1cef6239dbbd016416f2a8ea4"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1333,7 +1126,6 @@ upstream_path = "adipls/adipack.c/gensr/squint.d.f"
 module = "adipls"
 upstream_lines = 62
 upstream_sha256 = "94d09ee98471947e5bb5404a6db0b9163b6d6de72f335f50d32fdd68b6e58bd6"
-status = "absent"
 notes = "not ported (#171)"
 
 [[files]]
@@ -1341,10 +1133,7 @@ upstream_path = "adipls/adipack.c/gensr/store.d.f"
 module = "adipls"
 upstream_lines = 21
 upstream_sha256 = "7243cb44e474e0efa714da43261d7369bba42edce2f699f4336349790b261c4f"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`store.d.f:1-21`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_SO."
 [files.routine_map]
 "store" = "crates/spyres-adipls/src/gensr.rs::store"
@@ -1354,10 +1143,7 @@ upstream_path = "adipls/adipack.c/gensr/strcompr.f"
 module = "adipls"
 upstream_lines = 24
 upstream_sha256 = "5b3b05554932824a9cf80a3ccf3633515a50edd5e606b4273fdbce4c6d9c1783"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr_ode.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Mass-port first pass (#1301): 1 routine(s) transcribed from `strcompr.f:1-24` against MESA 26.4.1 `libadipls.a` oracle rows. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_SC."
 [files.routine_map]
 "strcompr" = "crates/spyres-adipls/src/gensr_ode.rs::strcompr"
@@ -1367,10 +1153,7 @@ upstream_path = "adipls/adipack.c/gensr/vinta.d.f"
 module = "adipls"
 upstream_lines = 134
 upstream_sha256 = "79dc6040bec999e657ec91f831425d7b6141cb118036f18568405d3f75b22dec"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`vinta.d.f:1-134`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): VA_Y9, VA_Y10."
 [files.routine_map]
 "vinta" = "crates/spyres-adipls/src/gensr.rs::vinta"
@@ -1380,10 +1163,7 @@ upstream_path = "adipls/adipack.c/gensr/vintk.new.d.f"
 module = "adipls"
 upstream_lines = 182
 upstream_sha256 = "41780484a9c9019c6426e046cd1b9a05f91d9c02e91dd4519fc49413367bdd75"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`vintk.new.d.f:1-182`); `postproc.rs::vintk_rows_3` provides a specialized 3-row helper for `varfrq`. Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): VK_Y, VK_Y2."
 [files.routine_map]
 "vintk" = "crates/spyres-adipls/src/gensr.rs::vintk"
@@ -1393,10 +1173,7 @@ upstream_path = "adipls/adipack.c/gensr/zero.d.f"
 module = "adipls"
 upstream_lines = 23
 upstream_sha256 = "b7a15ef8cfadd993dc951950b53bb3d3939aaf60f7ff344f41373304502e67cf"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-adipls/src/gensr.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/adipls_gensr_oracles/mesa_26_4_1_adipls_gensr.hex"]
-evidence_tests = ["crates/spyres-adipls/tests/adipls/gensr_oracle.rs"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`zero.d.f:1-23`). Oracle row keys (`mesa_26_4_1_adipls_gensr.hex`): DR_ZO."
 [files.routine_map]
 "zero" = "crates/spyres-adipls/src/gensr.rs::zero"

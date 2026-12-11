@@ -403,7 +403,6 @@ def _write_minimal_scorecard_repo(
         module="star",
         upstream_lines=20,
         upstream_sha256="a" * 64,
-        status=port_manifest.PortStatus.PORTED_UNCHECKED,
         spyres_files=("crates/spyres-star/src/s.rs",),
         routine_map=(
             ("One", "crates/spyres-star/src/s.rs::one"),
@@ -440,7 +439,6 @@ def _write_minimal_scorecard_repo(
             module="stella",
             upstream_lines=40,
             upstream_sha256="b" * 64,
-            status=port_manifest.PortStatus.ABSENT,
         )
         (pm_dir / "stella.toml").write_text(
             port_manifest.dump_port_manifest_entries((stella_entry,), "stella"),

@@ -6,7 +6,6 @@ upstream_path = "star_data/private/star_controls.inc"
 module = "star_data"
 upstream_lines = 1412
 upstream_sha256 = "ffe9acaee24e86666ed3a31559029872d72e4298678ae9f471de7834b6dff604"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/mod.rs"]
 notes = "seeded from coverage-map.md aggregate: &controls subset"
 
@@ -15,7 +14,6 @@ upstream_path = "star_data/private/star_controls_dev.inc"
 module = "star_data"
 upstream_lines = 49
 upstream_sha256 = "6b76706e0bf1407dae695f6c1a77250d6958cbc54b65f62869e7e648a61ed2af"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/mod.rs"]
 notes = "seeded from coverage-map.md aggregate: &controls subset"
 
@@ -24,7 +22,6 @@ upstream_path = "star_data/private/star_job_controls.inc"
 module = "star_data"
 upstream_lines = 368
 upstream_sha256 = "68207544a1e7b0db783c79594dd9d1ce6c6717a27c3281dea1c9daf8d878f225"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/star_job.rs"]
 notes = "seeded from coverage-map.md aggregate: &star_job subset"
 
@@ -33,7 +30,6 @@ upstream_path = "star_data/private/star_job_controls_dev.inc"
 module = "star_data"
 upstream_lines = 25
 upstream_sha256 = "62523026ebfc9e0ffb4be04a7a06ee94078f4dd7eff4107d620ca3746708a72d"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/star_job.rs"]
 notes = "seeded from coverage-map.md aggregate: &star_job subset"
 
@@ -42,7 +38,6 @@ upstream_path = "star_data/private/star_job_controls_params.inc"
 module = "star_data"
 upstream_lines = 2
 upstream_sha256 = "a92488e38d6ccf2aaee42b0081bfd9f7475f939fbe781e69cac6efacfc6234cb"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/star_job.rs"]
 notes = "seeded from coverage-map.md aggregate: &star_job subset"
 
@@ -51,7 +46,6 @@ upstream_path = "star_data/public/star_data.inc"
 module = "star_data"
 upstream_lines = 14
 upstream_sha256 = "ddbe06d7f3f48e47bba3af8b75eda5b05382ca5d21c1d3fd340af1999f72b37b"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/state/model.rs", "crates/spyres-star/src/state/aux_hooks.rs", "crates/spyres-star/src/state/hydro_state.rs"]
 notes = "seeded from coverage-map.md aggregate: StarModel subset"
 
@@ -60,7 +54,6 @@ upstream_path = "star_data/public/star_data_def.f90"
 module = "star_data"
 upstream_lines = 161
 upstream_sha256 = "761a183f53fe0fe220791f2707a40a5d7e4bb3f95e6394b6e4b656895a654b97"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/mod.rs", "crates/spyres-star/src/controls/defaults.rs", "crates/spyres-star/src/controls/mix_wind.rs", "crates/spyres-star/src/controls/output.rs", "crates/spyres-star/src/controls/timestep_stop.rs", "crates/spyres-star/src/state/aux_hooks.rs", "crates/spyres-star/src/state/hydro_state.rs", "crates/spyres-star/src/state/model.rs"]
 notes = "seeded from coverage-map.md (partial): quick. `StarModel` holds a subset of `star_info`"
 
@@ -69,7 +62,6 @@ upstream_path = "star_data/public/star_data_def.inc"
 module = "star_data"
 upstream_lines = 1195
 upstream_sha256 = "461e381eb863436e1db4a1c73006a46e7076072acecd507ec87384d956b54b66"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/state/model.rs", "crates/spyres-star/src/state/aux_hooks.rs", "crates/spyres-star/src/state/hydro_state.rs"]
 notes = "seeded from coverage-map.md aggregate: StarModel subset"
 
@@ -78,7 +70,6 @@ upstream_path = "star_data/public/star_data_lib.f90"
 module = "star_data"
 upstream_lines = 34
 upstream_sha256 = "9f4c4628566fd0395b75453e03fc0ca41d8d55861b19971e4e4ad3d16c1f7d71"
-status = "absent"
 notes = "star_data_init Fortran global init wrapper declared N/A"
 
 [[files]]
@@ -86,7 +77,6 @@ upstream_path = "star_data/public/star_data_procedures.inc"
 module = "star_data"
 upstream_lines = 210
 upstream_sha256 = "c75f4c632299ea7988f66c3dd3f1ffa5c1182bc80a95585940153bdf19b2646b"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/state/model.rs", "crates/spyres-star/src/state/aux_hooks.rs", "crates/spyres-star/src/state/hydro_state.rs"]
 notes = "seeded from coverage-map.md aggregate: StarModel subset"
 
@@ -95,7 +85,6 @@ upstream_path = "star_data/public/star_data_step_input.inc"
 module = "star_data"
 upstream_lines = 208
 upstream_sha256 = "e1135f9b0eafdbbc6c19ba61189a2eb96bac3539a2f693334867ba115110d71a"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/state/model.rs", "crates/spyres-star/src/state/aux_hooks.rs", "crates/spyres-star/src/state/hydro_state.rs"]
 notes = "seeded from coverage-map.md aggregate: StarModel subset"
 
@@ -104,6 +93,5 @@ upstream_path = "star_data/public/star_data_step_work.inc"
 module = "star_data"
 upstream_lines = 1192
 upstream_sha256 = "1bf3f262c59e21634fb7df9b3b03e2da899ba28737b63d59925a7d2a6d9521b1"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/state/model.rs", "crates/spyres-star/src/state/aux_hooks.rs", "crates/spyres-star/src/state/hydro_state.rs"]
 notes = "seeded from coverage-map.md aggregate: StarModel subset"

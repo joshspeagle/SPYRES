@@ -6,7 +6,6 @@ upstream_path = "utils/private/utils_c_system.c"
 module = "utils"
 upstream_lines = 211
 upstream_sha256 = "139bca871c28e687aa45e050de034f9ca587d1fe57be9ccd6b847cfa57b4ae34"
-status = "absent"
 notes = "single/quad-precision or C helper not used in f64 Rust"
 
 [[files]]
@@ -14,7 +13,6 @@ upstream_path = "utils/private/utils_c_system.h"
 module = "utils"
 upstream_lines = 24
 upstream_sha256 = "5062b8d58499bc03ff091a23e289ad6e98353a5ba2e69a42552257cc51fa3c84"
-status = "absent"
 notes = "single/quad-precision or C helper not used in f64 Rust"
 
 [[files]]
@@ -22,7 +20,6 @@ upstream_path = "utils/private/utils_dict.f90"
 module = "utils"
 upstream_lines = 522
 upstream_sha256 = "d30984d5b15c3816fc5ef9308c048c923f0fa124d194036ac9596a9e0274b87a"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/dict_avl.rs"]
 notes = "Core IntegerDict operations ported in dict.rs, backed by verbatim AVL tree and 4*count APHash table in dict_avl.rs matching upstream descending do_get_dict_entries and idempotent do_integer_dict_create_hash (#1109)."
 
@@ -49,7 +46,6 @@ upstream_path = "utils/private/utils_idict.f90"
 module = "utils"
 upstream_lines = 525
 upstream_sha256 = "ef39ea643fdf4368c0f716d99ea5593aa85456f5b7024619c0727c276a023b71"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/idict_avl.rs"]
 notes = "Core IntegerIdict operations ported in dict.rs, backed by verbatim AVL tree and 4*count APHash table in idict_avl.rs matching upstream descending do_get_idict_entries and idempotent do_integer_idict_create_hash (#1109)."
 
@@ -76,7 +72,6 @@ upstream_path = "utils/private/utils_nan.f90"
 module = "utils"
 upstream_lines = 32
 upstream_sha256 = "8a3f7f8ff2989745b787c58c1f91b69276f901d32bd2fd6f9cc54f0662e97a78"
-status = "partial"
 spyres_files = ["crates/spyres-utils/src/array_utils.rs"]
 notes = "seeded from coverage-map.md section 7: partial / uncompared"
 
@@ -85,7 +80,6 @@ upstream_path = "utils/private/utils_nan_dp.f90"
 module = "utils"
 upstream_lines = 270
 upstream_sha256 = "c0935511aba0c5c52aef9a154241b7e72097ccd90084492bc929fbde58a1f6f9"
-status = "partial"
 spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/nan.rs"]
 notes = "is_bad_dp ported as is_bad in array_utils.rs; is_nan_dp, is_inf_dp, and set_nan_dp_{0d..4d} ported in nan.rs."
 
@@ -104,7 +98,6 @@ upstream_path = "utils/private/utils_nan_qp.f90"
 module = "utils"
 upstream_lines = 292
 upstream_sha256 = "4c6ea43c3a75d83113d46f2bbde31ca6234be666e4164c8a4439dab213a27e0c"
-status = "partial"
 spyres_files = ["crates/spyres-utils/src/nan.rs"]
 notes = "Unwired IEEE binary128 NaN/Inf predicates and setters ported in nan.rs; status = \"partial\" matches utils_nan_dp.f90 because generic Fortran interface dispatchers (is_nan, is_inf, is_bad, set_nan) are not inventory procedures."
 
@@ -123,7 +116,6 @@ upstream_path = "utils/private/utils_nan_sp.f90"
 module = "utils"
 upstream_lines = 275
 upstream_sha256 = "531eca6daaf185430067f08123c69506010be807f1b3707a13d26f95b25c1f59"
-status = "partial"
 spyres_files = ["crates/spyres-utils/src/nan.rs"]
 notes = "Unwired IEEE f32 NaN/Inf predicates and setters ported in nan.rs; status = \"partial\" matches utils_nan_dp.f90 because generic Fortran interface dispatchers (is_nan, is_inf, is_bad, set_nan) are not inventory procedures."
 
@@ -142,7 +134,6 @@ upstream_path = "utils/private/utils_openmp.f90"
 module = "utils"
 upstream_lines = 51
 upstream_sha256 = "15ccb6ec8c1f9fee3e8c0f9b6f86a0a8e083bbc518cee202152416ea22c53387"
-status = "absent"
 notes = "Fortran omp_lib runtime wrappers declared N/A in port_status_na/utils.toml; public utils_OMP_* helpers live in unwired.rs."
 
 [[files]]
@@ -150,7 +141,6 @@ upstream_path = "utils/private/utils_openmp_stub.f90"
 module = "utils"
 upstream_lines = 43
 upstream_sha256 = "41ea61f5dba1aec5fe47784242bedd880d3b645bcf652154ad44d52d65f258c5"
-status = "absent"
 notes = "Compile-time serial OpenMP fallback stubs declared N/A in port_status_na/utils.toml."
 
 [[files]]
@@ -158,7 +148,6 @@ upstream_path = "utils/private/utils_system.f90"
 module = "utils"
 upstream_lines = 137
 upstream_sha256 = "1d386911bc280949905deae0afab348fb5448aaa3e3544f3f55d797a4d46c44a"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-utils/src/system_unwired.rs"]
 notes = "Unwired safe Rust std::fs filesystem and C-string utilities matching utils_system/utils_c_system; mkdir_p matches c_mkdir EEXIST semantics on existing regular files (#1530)."
 
@@ -174,7 +163,6 @@ upstream_path = "utils/public/utils_def.f90"
 module = "utils"
 upstream_lines = 62
 upstream_sha256 = "9f93abfb120af18429e3d6cbe2ba0d38caa16839a1bca96692f33ebb71edd5cd"
-status = "partial"
 spyres_files = ["crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/tokenize.rs"]
 notes = "seeded from coverage-map.md section 7: partial / uncompared"
 
@@ -183,7 +171,6 @@ upstream_path = "utils/public/utils_lib.f90"
 module = "utils"
 upstream_lines = 1189
 upstream_sha256 = "9742046fd3b90c4dfc0ba7828837b2251e04378ead77b1da56a79dee7d2235e6"
-status = "partial"
 spyres_files = ["crates/spyres-utils/src/array_utils.rs", "crates/spyres-utils/src/dict.rs", "crates/spyres-utils/src/tokenize.rs", "crates/spyres-utils/src/unwired.rs"]
 routine_map_partial = ["append_data", "append_data_filter_badnums", "append_line", "get_compiler_version", "utils_OMP_GET_THREAD_NUM"]
 notes = "Ported 16 live dictionary, tokenizer, string, and NaN helpers plus 27 unwired public wrappers in unwired.rs; integer_{dict,idict}_create_hash and get_{dict,idict}_entries match upstream AVL descending order, 4*count APHash, and empty-dict Err (#1109); remove_underbars strips trailing ASCII spaces via trim_end_matches(' ') matching Fortran len_trim (#1119); split_line transcribes upstream logic verbatim and returns Err on out-of-bounds line(k:k) access (#169, #681); get_mesasdk_version, strip, switch_str, and utils_OMP_{GET_MAX,SET_NUM}_THREADS matched bit-exact against Round-2 MESA 26.4.1 oracles (#1530); append_*/get_compiler_version/utils_OMP_GET_THREAD_NUM omit Fortran format_str or runtime OpenMP/compiler macros (kept partial per RULES §5)."

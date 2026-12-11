@@ -18,7 +18,6 @@ from spyres.testing.inventory import (
 )
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-S = port_manifest.PortStatus
 
 
 @pytest.mark.parametrize(
@@ -52,7 +51,7 @@ def test_derived_status_follows_the_documented_rule(
 
 
 def _mini(
-    tmp_path: pathlib.Path, status: S, keys: tuple[str, ...]
+    tmp_path: pathlib.Path, keys: tuple[str, ...]
 ) -> tuple[port_manifest.PortManifest, dict[str, Any]]:
     (tmp_path / "crates").mkdir(exist_ok=True)
     (tmp_path / "crates" / "a.rs").write_text(
@@ -63,7 +62,6 @@ def _mini(
         module="star",
         upstream_lines=30,
         upstream_sha256="0" * 64,
-        status=status,
         spyres_files=("crates/a.rs",),
         routine_map=tuple(
             (k, f"crates/a.rs::f_{n}")
@@ -101,7 +99,7 @@ def test_oracle_level_needs_a_listed_routine_id_and_a_mapped_target(
     tmp_path: pathlib.Path,
 ) -> None:
     """Only listed ids of mapped routines count; lines use the span."""
-    manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
+    manifest, inv = _mini(tmp_path, ("One", "Two"))
     ids = {"star/private/x.f90::One", "star/private/x.f90::Unmapped"}
     t = routine_table.build_table(
         manifest,
@@ -122,7 +120,7 @@ def test_print_precision_evidence_is_counted_apart_from_exact(
     tmp_path: pathlib.Path,
 ) -> None:
     """Print-only oracle ids are counted apart; exact ids take precedence."""
-    manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
+    manifest, inv = _mini(tmp_path, ("One", "Two"))
     both = {"star/private/x.f90::One", "star/private/x.f90::Two"}
     t = routine_table.build_table(
         manifest, inv, tmp_path, oracle_ids=(set(), both), gaps=[]
@@ -151,7 +149,7 @@ def test_oracle_level_ignores_unmapped_routines(
     tmp_path: pathlib.Path,
 ) -> None:
     """A listed id without a map entry gives no oracle evidence."""
-    manifest, inv = _mini(tmp_path, S.PARTIAL, ("One",))
+    manifest, inv = _mini(tmp_path, ("One",))
     ids = {"star/private/x.f90::Two"}
     t = routine_table.build_table(
         manifest,
@@ -165,25 +163,41 @@ def test_oracle_level_ignores_unmapped_routines(
     assert _row(t)["status"] == "partial"
 
 
-@pytest.mark.parametrize(
-    "status", [S.ABSENT, S.PARTIAL, S.KERNEL_REFERENCE_VECTORS]
-)
-def test_file_status_is_derived_from_routines_not_the_manifest(
-    tmp_path: pathlib.Path, status: S
+def test_file_status_is_derived_from_routines_alone(
+    tmp_path: pathlib.Path,
 ) -> None:
-    """The hand-set manifest status never changes a routine-table row."""
-    manifest, inv = _mini(tmp_path, status, ("One",))
+    """A routine-table row follows the routine map alone."""
+    manifest, inv = _mini(tmp_path, ("One",))
     t = routine_table.build_table(
         manifest, inv, tmp_path, oracle_ids=(set(), set()), gaps=[]
     )
     assert _row(t)["status"] == "partial"
-    manifest, inv = _mini(tmp_path, status, ())
+    manifest, inv = _mini(tmp_path, ())
     t = routine_table.build_table(
         manifest, inv, tmp_path, oracle_ids=(set(), set()), gaps=[]
     )
     assert _row(t)["status"] == "absent"
     assert t["engine"]["files_absent"] == 1
     assert len(t["backlog"]) == 2
+
+
+@pytest.mark.parametrize("key", port_manifest.RETIRED_ENTRY_KEYS)
+def test_manifest_rejects_retired_status_and_evidence_keys(key: str) -> None:
+    """A retired key fails to parse; a base-revision read drops it."""
+    text = (
+        "[[files]]\n"
+        'upstream_path = "star/private/x.f90"\n'
+        'module = "star"\n'
+        "upstream_lines = 30\n"
+        f'upstream_sha256 = "{"0" * 64}"\n'
+        f'{key} = "partial"\n'
+    )
+    with pytest.raises(ValueError, match="retired keys"):
+        port_manifest.parse_port_manifest_entries_text(text)
+    (entry,) = port_manifest.parse_port_manifest_entries_text(
+        text, drop_retired=True
+    )
+    assert entry.upstream_path == "star/private/x.f90"
 
 
 def _backlog() -> list[dict[str, Any]]:
@@ -283,7 +297,6 @@ def _dup_manifest(
         module="star",
         upstream_lines=60,
         upstream_sha256="0" * 64,
-        status=S.PARTIAL,
         spyres_files=("crates/a.rs",),
         routine_map=tuple((k, "crates/a.rs::f_one") for k in keys),
     )
@@ -383,7 +396,6 @@ def _nest_manifest(
         module="star",
         upstream_lines=60,
         upstream_sha256="0" * 64,
-        status=S.PARTIAL,
         spyres_files=("crates/a.rs",),
         routine_map=tuple((k, "crates/a.rs::f_one") for k in keys),
         routine_map_partial=partial,

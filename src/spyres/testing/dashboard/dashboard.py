@@ -232,8 +232,12 @@ def _git_show_text(repo_root: pathlib.Path, rev_path: str) -> str:
 
 def _load_git_base_manifest(
     repo_root: pathlib.Path, base_ref: str
-) -> tuple[port_manifest.PortManifest, frozenset[str]]:
-    """Load base-ref ``port_manifest`` and changed paths vs ``base_ref``."""
+) -> port_manifest.PortManifest:
+    """Load the ``port_manifest`` at the merge base with ``base_ref``.
+
+    Keys retired with the hand-set status (`#174`) are ignored, so a base
+    revision from before their retirement still loads.
+    """
     import tomllib
 
     mb_proc = subprocess.run(
@@ -243,15 +247,6 @@ def _load_git_base_manifest(
         text=True,
     )
     merge_base = mb_proc.stdout.strip()
-    diff_proc = subprocess.run(
-        ["git", "-C", str(repo_root), "diff", "--name-only", merge_base],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    changed = frozenset(
-        ln.strip() for ln in diff_proc.stdout.splitlines() if ln.strip()
-    )
     tree_proc = subprocess.run(
         [
             "git",
@@ -291,13 +286,8 @@ def _load_git_base_manifest(
                     )
                 meta = meta_tbl
                 continue
-            # Translate pre-L28 base-ref blobs only during git-base diffing.
-            blob = blob.replace(
-                'status = "ported_unverified"',
-                'status = "ported_unchecked"',
-            )
             parsed = port_manifest.parse_port_manifest_entries_text(
-                blob, f"{base_ref}:{rel}"
+                blob, f"{base_ref}:{rel}", drop_retired=True
             )
             for entry in parsed:
                 if entry.upstream_path in seen:
@@ -313,15 +303,12 @@ def _load_git_base_manifest(
                 "port_manifest/ tree"
             )
         entries.sort(key=lambda e: e.upstream_path)
-        return (
-            port_manifest.PortManifest(
-                schema_version=int(meta.get("schema_version", 1)),
-                upstream_version=str(meta.get("upstream_version", "")),
-                upstream_commit=str(meta.get("upstream_commit", "")),
-                archive_md5=str(meta.get("archive_md5", "")),
-                entries=tuple(entries),
-            ),
-            changed,
+        return port_manifest.PortManifest(
+            schema_version=int(meta.get("schema_version", 1)),
+            upstream_version=str(meta.get("upstream_version", "")),
+            upstream_commit=str(meta.get("upstream_commit", "")),
+            archive_md5=str(meta.get("archive_md5", "")),
+            entries=tuple(entries),
         )
 
     show_proc = subprocess.run(
@@ -342,16 +329,11 @@ def _load_git_base_manifest(
             "benchmarks/dashboard/port_manifest/ and "
             "benchmarks/dashboard/port_manifest.toml"
         )
-    # Translate pre-L28 base-ref blobs only during git-base diffing; live
-    # manifests strictly require ported_unchecked (PortStatus enforces it).
-    base_text = show_proc.stdout.replace(
-        'status = "ported_unverified"',
-        'status = "ported_unchecked"',
+    return port_manifest.parse_port_manifest_text(
+        show_proc.stdout,
+        f"{base_ref}:benchmarks/dashboard/port_manifest.toml",
+        drop_retired=True,
     )
-    base_m = port_manifest.parse_port_manifest_text(
-        base_text, f"{base_ref}:benchmarks/dashboard/port_manifest.toml"
-    )
-    return base_m, changed
 
 
 def verify_all_dashboard_invariants(
@@ -368,31 +350,20 @@ def verify_all_dashboard_invariants(
     Args:
         repo_root: Repository checkout root directory.
         mesa_dir: Optional MESA 26.4.1 ``mesa_test_inputs`` directory.
-        base_ref: Optional git base ref (e.g. ``origin/main``) for PR status
-            promotion checks.
+        base_ref: Optional git base ref (e.g. ``origin/main``) for the
+            upstream-metadata immutability check.
 
     Returns:
         List of validation error messages (empty when all checks pass).
     """
     dash_dir = repo_root / "benchmarks" / "dashboard"
     manifest = port_manifest.load_port_manifest_from_repo(repo_root)
-    base_m: port_manifest.PortManifest | None = None
-    changed: frozenset[str] | None = None
-    if base_ref:
-        base_m, changed = _load_git_base_manifest(repo_root, base_ref)
-
+    base_m = _load_git_base_manifest(repo_root, base_ref) if base_ref else None
     errors = port_manifest.verify_port_manifest(
         manifest=manifest,
         repo_root=repo_root,
         mesa_dir=mesa_dir,
-        baseline_harness_json=(
-            repo_root
-            / "benchmarks"
-            / "history_harness"
-            / "baseline_run_26_4_1.json"
-        ),
         base_manifest=base_m,
-        changed_paths=changed,
     )
 
     data = build_dashboard_data(repo_root, mesa_dir, manifest=manifest)
@@ -607,23 +578,15 @@ def dashboard_main(argv: list[str] | None = None) -> int:
 
     if ns.subcommand == "verify-manifest":
         manifest = port_manifest.load_port_manifest_from_repo(repo_root)
-        base_m, changed = (
-            _load_git_base_manifest(repo_root, ns.base_ref)
-            if ns.base_ref
-            else (None, None)
-        )
         errs = port_manifest.verify_port_manifest(
             manifest=manifest,
             repo_root=repo_root,
             mesa_dir=mesa_dir,
-            baseline_harness_json=(
-                repo_root
-                / "benchmarks"
-                / "history_harness"
-                / "baseline_run_26_4_1.json"
+            base_manifest=(
+                _load_git_base_manifest(repo_root, ns.base_ref)
+                if ns.base_ref
+                else None
             ),
-            base_manifest=base_m,
-            changed_paths=changed,
         )
         if errs:
             for e in errs:

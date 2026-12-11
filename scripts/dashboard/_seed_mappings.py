@@ -3,7 +3,21 @@
 
 from __future__ import annotations
 
-from spyres.testing.inventory import port_manifest
+import enum
+
+
+class Seed(enum.StrEnum):
+    """Seeding classification of a file, used only to choose its mappings.
+
+    The port manifest itself carries no status (`#174`); these values only
+    steer which files and routines `build_port_manifest.py` seeds.
+    """
+
+    ABSENT = "absent"
+    STUB = "stub"
+    PARTIAL = "partial"
+    PORTED = "ported"
+
 
 ROUTINE_COUNTERPART_HINTS: dict[str, dict[str, str]] = {
     "star/private/eps_grav.f90": {
@@ -483,9 +497,9 @@ _CRATE_DEFAULT_FILES: dict[str, list[str]] = {
 
 def classify_non_coverage_map_file(
     relpath: str, module: str
-) -> tuple[port_manifest.PortStatus, list[str], str]:
+) -> tuple[Seed, list[str], str]:
     """Classify files outside the 199 ``coverage-map.md`` engine `.f90` rows."""
-    p = port_manifest.PortStatus
+    p = Seed
     if module in {"gyre", "adipls", "stella", "plotting"}:
         pkg = {
             "gyre": "#170",
@@ -561,7 +575,7 @@ def classify_non_coverage_map_file(
         )
     if relpath in _EXACT_PORTED_MICRO:
         return (
-            p.PORTED_UNCHECKED,
+            p.PORTED,
             _EXACT_PORTED_MICRO[relpath],
             "seeded from coverage-map.md section 7 (unchecked)",
         )
