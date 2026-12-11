@@ -4,7 +4,8 @@ The driver (``srdist_oracle_driver.f90``) leaves ``call_<k>/`` directories
 holding the files MESA 26.4.1's ``srdist`` wrote during call ``k`` and the
 redistributed model ``redist.bin``. This script writes, into ``--out``:
 
-* ``summary.tsv``: per call, ``nn`` of the new model, ``data(8)`` as
+* ``summary.tsv``: per call, the capture call number of the model file,
+  ``nn`` of the new model, ``data(8)`` as
   big-endian IEEE-754 hex, a 64-bit FNV-1a hash of the little-endian bytes
   of ``xn(1:nn)`` and of each row ``an(i, 1:nn)``, ``i = 1..10`` (the
   driver fills the new arrays with a quiet NaN before the call, so the
@@ -15,7 +16,8 @@ redistributed model ``redist.bin``. This script writes, into ``--out``:
 
 Usage::
 
-    python srdist_oracle_refs.py --run <run dir> --out <reference dir>
+    python srdist_oracle_refs.py --run <run dir> --out <reference dir> \\
+        [--models 1,5,9] [--no-first-call-files]
 """
 
 from __future__ import annotations
@@ -68,17 +70,32 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument(
+        "--models",
+        default="",
+        help="comma-separated capture call numbers of the model files, in "
+        "call order (default: 1, 2, ...)",
+    )
+    ap.add_argument(
+        "--no-first-call-files",
+        action="store_true",
+        help="do not copy the first call's files",
+    )
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
-    header = ["call", "nn", "data_hex", "xn_fnv"]
+    header = ["call", "model", "nn", "data_hex", "xn_fnv"]
     header += [f"an{i}_fnv" for i in range(1, ROWS + 1)]
     for f in FILES:
         header += [f"{f}:len", f"{f}:fnv"]
     lines = ["\t".join(header)]
     calls = sorted(args.run.glob("call_[0-9][0-9][0-9]"))
-    for d in calls:
+    models = [m for m in args.models.split(",") if m]
+    if not models:
+        models = [str(k) for k in range(1, len(calls) + 1)]
+    assert len(models) == len(calls)
+    for d, model in zip(calls, models, strict=True):
         nn, data, x, aa = read_xaa(d / "redist.bin")
-        row = [str(int(d.name[5:])), str(nn)]
+        row = [str(int(d.name[5:])), model, str(nn)]
         row.append(",".join(struct.pack(">d", v).hex().upper() for v in data))
         row.append(hash_f64(x))
         for i in range(ROWS):
@@ -92,6 +109,8 @@ def main() -> None:
                 row += ["-", "-"]
         lines.append("\t".join(row))
     (args.out / "summary.tsv").write_text("\n".join(lines) + "\n")
+    if args.no_first_call_files:
+        return
     first = args.out / "call_001"
     first.mkdir(exist_ok=True)
     for f in FILES:

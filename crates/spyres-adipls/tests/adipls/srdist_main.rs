@@ -94,11 +94,25 @@ fn redistrb_reads_continue_across_records_and_skip_extra_values() {
     assert_eq!(cfg.idsout, 3);
 }
 
-/// Default parameters (`icase = 0`): the new mesh has `nn` points, starts at
-/// the centre and increases strictly (`srdist.c.d.f:880-1181`).
+/// With `icase < 20` the parameter input reads `ndisc` (`srdist.c.d.f:336`),
+/// which only `icase >= 20` sets (`:274-281`): an explicit error (#169).
 #[test]
-fn srdist_default_parameters_give_monotonic_mesh_of_nn_points() {
-    let mut st = input("401 0\n0 0 0 0 0.001 10 0\n1 40 0.01 0 0 0 0 0 0\n100 2 0 3 0\n0 0 0 0 2 3\n");
+fn redistrb_icase_below_20_errors_on_never_set_ndisc() {
+    for icase in [0, 1, 11, 12] {
+        let err = parse_redistrb_pruned_in(&format!(
+            "401 0\n{icase} 0 0 0 0.001 10 0\n1 40 0.01 0 0 0 0 0 0\n100 2 0 3 0\n0 0 0 0 2 3\n"
+        ))
+        .expect_err("ndisc never set");
+        assert!(err.to_string().contains("ndisc"), "{err}");
+    }
+}
+
+/// `icase = 20` (smoothing and the new discontinuity test, with the input
+/// `cg`, `cx` and `ca`): the new mesh has `nn` points, starts at the centre
+/// and increases strictly (`srdist.c.d.f:880-1181`).
+#[test]
+fn srdist_icase_20_gives_monotonic_mesh_of_nn_points() {
+    let mut st = input("401 0\n20 0 0 0 0.001 10 0\n1 40 0.01 0 0 0 0 0 0\n100 2 0 3 0\n0 0 0 0 2 3\n");
     let (r, xn, an, nn) = run(&mut st, 301, 401);
     assert_eq!(r.expect("srdist"), 0);
     assert_eq!(nn, 401);
@@ -129,22 +143,22 @@ fn srdist_icase_21_runs_with_smoothing_and_no_discontinuity() {
     assert_eq!(st.cfg.nsmth, 9);
 }
 
-/// A first call with a congruent mesh interpolates over the `save`d
-/// `kinter = 0` intervals, so no new point is set and upstream reads
-/// uninitialised memory (`srdist.c.d.f:451-482, 1025`, #169).
+/// A first call with a congruent mesh skips the setting of `kinter`,
+/// `ninter` and `nnew` and interpolates on those never-set `save`d integers
+/// (`srdist.c.d.f:518-529, 889-972`, #169).
 #[test]
-fn srdist_congruent_first_call_errors_on_unset_new_points() {
-    let mut st = input("401 1\n0 0 0 0 0.001 10 0\n1 40 0.01 0 0 0 0 0 0\n100 2 0 3 0\n0 0 0 0 2 3\n");
+fn srdist_congruent_first_call_errors_on_never_set_intervals() {
+    let mut st = input("401 1\n20 0 0 0 0.001 10 0\n1 40 0.01 0 0 0 0 0 0\n100 2 0 3 0\n0 0 0 0 2 3\n");
     let (r, ..) = run(&mut st, 301, 401);
-    let err = r.expect_err("unset points");
-    assert!(err.to_string().contains("never interpolated"), "{err}");
+    let err = r.expect_err("never-set intervals");
+    assert!(err.to_string().contains("icnmsh"), "{err}");
 }
 
 /// More old points than allocated new points: upstream writes `xn(n)` and
 /// `an(1,n)` for `n` up to `nh` (`srdist.c.d.f:839, 911`), past `nn_new`.
 #[test]
 fn srdist_errors_when_old_mesh_exceeds_new_allocation() {
-    let mut st = input("201 0\n0 0 0 0 0.001 10 0\n1 40 0.01 0 0 0 0 0 0\n100 2 0 3 0\n0 0 0 0 2 3\n");
+    let mut st = input("201 0\n20 0 0 0 0.001 10 0\n1 40 0.01 0 0 0 0 0 0\n100 2 0 3 0\n0 0 0 0 2 3\n");
     let (r, ..) = run(&mut st, 301, 201);
     assert!(r.is_err());
 }

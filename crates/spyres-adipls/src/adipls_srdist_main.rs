@@ -183,30 +183,79 @@ const ISTDPR_DEF: i32 = 6;
 ///
 /// # Errors
 /// [`AdiplsError::UnsupportedControl`] when `istdpr` is positive and not
-/// `6`: upstream then opens `ttt.redistrb.out` on unit `istdpr`
-/// (`:81-86`), which this port of the parameter call does not do (#147).
+/// `6`: upstream then reconnects unit `istdpr` to `ttt.redistrb.out`
+/// (`:81-87`), which needs the unit table of
+/// [`srdist_parameter_call_with_units`].
 pub fn srdist_parameter_call_records(
     cfg: &RedistrbInput,
     istdou: i32,
     istdpr: i32,
 ) -> Result<Vec<UnitWrite>, AdiplsError> {
-    use crate::print::{fi, fr, fs, wfmt, wlist};
     if istdpr != ISTDPR_DEF && istdpr > 0 {
         return Err(AdiplsError::UnsupportedControl {
             control: "istdpr",
             message: format!(
                 "istdpr = {istdpr}: the srdist parameter call with istdpr \
-                 /= istdpr_def opens ttt.redistrb.out (srdist.c.d.f:81-86), \
-                 which is not ported (#171)"
+                 /= istdpr_def reconnects that unit to ttt.redistrb.out \
+                 (srdist.c.d.f:81-87); use srdist_parameter_call_with_units"
             ),
         });
     }
-    let d = RedistrbInput::default();
     let (res, records) = crate::print::with_print(istdou, istdpr, || {
+        parameter_call(cfg, &mut None, istdou, istdpr)
+    });
+    res.map(|()| records)
+}
+
+/// The parameter call of [`srdist_parameter_call_records`] on the
+/// connections of `units`, for any `istdpr`. With `istdpr` positive and not
+/// `6`, `Change istdpr` goes to unit `istdpr` as it is connected before the
+/// call, the unit is then reconnected to `ttt.redistrb.out`, and it stays
+/// connected there: the parameter call returns before label 95, where later
+/// calls close it (`srdist.c.d.f:81-87, 355-366`). Astero never makes this
+/// call with `istdpr /= 6`: blstio's `istdpr = 6` still holds at its
+/// parameter call (`astero/private/adipls_support.f90:358-361, 466-533`).
+///
+/// # Errors
+/// The errors of the unit operations.
+pub fn srdist_parameter_call_with_units(
+    cfg: &RedistrbInput,
+    units: &mut FortranUnits,
+    istdou: i32,
+    istdpr: i32,
+) -> Result<(), AdiplsError> {
+    let (res, rest) = crate::print::with_print(istdou, istdpr, || {
+        parameter_call(cfg, &mut Some(&mut *units), istdou, istdpr)
+    });
+    for w in &rest {
+        units.write(w)?;
+    }
+    res
+}
+
+fn parameter_call(
+    cfg: &RedistrbInput,
+    units: &mut Option<&mut FortranUnits>,
+    istdou: i32,
+    istdpr: i32,
+) -> Result<(), AdiplsError> {
+    use crate::print::{fi, fr, fs, wfmt, wlist};
+    let d = RedistrbInput::default();
+    {
         const F_ENTER: &str = "(//' --------------------------------------------------'/' Entering srdist'/)";
         wfmt(istdou, F_ENTER, &[])?;
         if istdpr > 0 && istdpr != istdou {
             wfmt(istdpr, F_ENTER, &[])?;
+        }
+        // :81-87
+        if istdpr != ISTDPR_DEF && istdpr > 0 {
+            wfmt(istdpr, "(//' Change istdpr to',i3)", &[fi(istdpr)])?;
+            wfmt(
+                istdou,
+                "(/' Opening standard print on unit',i3,' file ',a40)",
+                &[fi(istdpr), fs("ttt.redistrb.out")],
+            )?;
+            open_unit(units, istdpr, "ttt.redistrb.out")?;
         }
         wlist(istdou, &[fs("nn,icnmsh?")])?;
         wlist(istdou, &[fi(d.nn), fi(d.icnmsh)])?;
@@ -293,8 +342,7 @@ pub fn srdist_parameter_call_records(
             "(//' Exiting srdist'/' --------------------------------------------------')",
             &[],
         )
-    });
-    res.map(|()| records)
+    }
 }
 
 fn oob(what: &str, lines: &str) -> AdiplsError {
@@ -610,8 +658,22 @@ fn srdist_body(
         return Err(oob("omgrtp(n) beyond common/comgrp/", "479, 913, 952"));
     }
 
-    // srdist.c.d.f:451-482, congruent mesh.
+    // srdist.c.d.f:518-529, congruent mesh.
     if st.cfg.icnmsh == 1 {
+        // `go to 30` skips the setting of `kinter`, `ninter` and `nnew`
+        // (:889-972), so label 30 runs on whatever those saved integers
+        // hold. Unless an earlier call of a non-congruent parameter set
+        // left them, they were never assigned, which is undefined (#169).
+        if st.kinter == 0 {
+            return Err(AdiplsError::Solver {
+                routine: "srdist",
+                message: "congruent mesh (icnmsh = 1) with kinter, ninter and \
+                          nnew never set (srdist.c.d.f:528, 889-972); \
+                          upstream interpolates on unassigned integers, \
+                          which is undefined (#169)"
+                    .to_string(),
+            });
+        }
         st.cfg.cn = x!(2) / (x!(3) - x!(2)) + 1.0_f64;
         xsi!(1) = 0.0_f64;
         // `(nn-1)/float(nh-1)` is a default-real division (`:474`).

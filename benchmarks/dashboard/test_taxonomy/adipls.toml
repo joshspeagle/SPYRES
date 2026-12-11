@@ -49,10 +49,17 @@ path = "crates/spyres-adipls/tests/adipls/srdist_oracle.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "MESA 26.4.1 srdist (lib/libadipls.a) on the ten stored astero_adipls models with astero_adipls's redistrb.c.pruned.in and istdou = istdpr = 29, as astero would call it with do_redistribute_mesh = .true. (no test case does): data, xn and every row of an as hex or 64-bit FNV-1a hashes, and the five files each call leaves (adipls.stdout, ttt.redistrb.out, ttt.adimesh, ttt.xsi1, ttt.xsi2), the first call's byte for byte; references in benchmarks/fortran_mesa/srdist_redist/ (#171)"
+provenance = "MESA 26.4.1 srdist (lib/libadipls.a) on the ten stored astero_adipls models with astero_adipls's redistrb.c.pruned.in and istdou = istdpr = 29, as astero would call it with do_redistribute_mesh = .true. (no test case does): data, xn and every row of an as hex or 64-bit FNV-1a hashes, and the five files each call leaves (adipls.stdout, ttt.redistrb.out, ttt.adimesh, ttt.xsi1, ttt.xsi2), the first call's byte for byte; and ten parameter variants on models 1, 5 and 9 reaching icase 124, 224, 20 and 24, adda4, cg < 0, cdgr, cddgr, cdg < 0, irsu, iresa4, icvzbn 1 and 2, alphsf, accrmn, nsmth and nout = 1, with the calls MESA leaves undefined asserted as explicit errors; references in benchmarks/fortran_mesa/srdist_redist/ and benchmarks/fortran_mesa/srdist_redist/variants/ (#171)"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/srdist_redist/summary.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/adipls_srdist_redist.toml"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::srdist",
+]
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/srdist_redist/variants/a/summary.tsv"
 recipe = "benchmarks/fortran_mesa/recipes/adipls_srdist_redist.toml"
 precision = "exact"
 routines = [
@@ -385,7 +392,7 @@ path = "crates/spyres-adipls/tests/adipls/parameter_call.rs"
 language = "rust"
 module = "adipls"
 kind = "oracle"
-provenance = "MESA 26.4.1 standard output of the parameter-reading calls of adipls (with setups_adi and ofiles; five astero cases, byte-identical) and srdist (astero_adipls), stored in benchmarks/fortran_mesa/adipls_setup_stdout and compared byte for byte"
+provenance = "MESA 26.4.1 standard output of the parameter-reading calls of adipls (with setups_adi and ofiles; five astero cases, byte-identical) and srdist (astero_adipls), stored in benchmarks/fortran_mesa/adipls_setup_stdout and compared byte for byte; and the srdist parameter call with istdpr = 29 from MESA 26.4.1's lib/libadipls.a (standard output, fort.29, ttt.redistrb.out) in benchmarks/fortran_mesa/srdist_redist/param_istdpr29"
 
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_setup_stdout/parameter_call.txt"
@@ -398,6 +405,14 @@ routines = [
 [[tests.oracles]]
 reference = "benchmarks/fortran_mesa/adipls_setup_stdout/srdist_parameter_call.txt"
 recipe = "benchmarks/fortran_mesa/recipes/adipls_setup_stdout.toml"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::srdist",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/srdist_redist/param_istdpr29/ttt.redistrb.out"
+recipe = "benchmarks/fortran_mesa/recipes/adipls_srdist_redist.toml"
 precision = "exact"
 routines = [
   "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::srdist",
