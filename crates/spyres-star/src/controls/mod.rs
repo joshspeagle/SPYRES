@@ -487,6 +487,10 @@ pub struct StarControls {
     pub use_other_cgrav: bool,
     /// Enable custom `other_alpha_mlt` hook (`use_other_alpha_mlt`).
     pub use_other_alpha_mlt: bool,
+    /// Fill `extra_opacity_factor` from the `other_opacity_factor` hook
+    /// instead of `opacity_factor` (`use_other_opacity_factor`,
+    /// `star/private/micro.f90:152-156`).
+    pub use_other_opacity_factor: bool,
     /// Call the `other_before_struct_burn_mix` hook at the start of
     /// `do_struct_burn_mix` (`use_other_before_struct_burn_mix`,
     /// `star/private/struct_burn_mix.f90:64-67`).

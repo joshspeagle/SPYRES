@@ -2385,7 +2385,7 @@ pub(crate) fn set_hydro_vars_with_skips(
     // (`star/private/rsp.f90:65, 317`).
     if model.controls.rsp2_flag {
         crate::hydro::eqns::check_start_of_step_arrays(model)?;
-        crate::rsp::rsp2_ad::update_rsp2_vars_ad(model);
+        crate::rsp::rsp2_ad::update_rsp2_vars_ad(model)?;
     }
     // `set_vars` does not evaluate `eps_grav` (`hydro_energy.f90:389-418`) or
     // `do_uface_and_Pface` (`hydro_eqns.f90:86`, `eval_equ_for_solver`).

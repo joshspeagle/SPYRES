@@ -254,6 +254,7 @@ pub(super) fn set_star_control_scalars(
     d.set_item("zbase", c.zbase)?;
     d.set_item("use_other_cgrav", c.use_other_cgrav)?;
     d.set_item("use_other_alpha_mlt", c.use_other_alpha_mlt)?;
+    d.set_item("use_other_opacity_factor", c.use_other_opacity_factor)?;
     d.set_item(
         "use_other_before_struct_burn_mix",
         c.use_other_before_struct_burn_mix,

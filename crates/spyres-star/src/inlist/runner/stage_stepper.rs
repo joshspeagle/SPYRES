@@ -316,6 +316,15 @@ impl<'a> StageStepper<'a> {
         model.aux.step_hist.history_interval_override = logs_writer
             .as_deref()
             .and_then(StarLogsWriter::history_interval_override);
+        if model.controls.rsp_flag {
+            // Where the `RSP` step writes `LINA_*.data`, the work-integral
+            // file and the map (`star/private/rsp.f90:519, 885`).
+            model.aux.rsp.case_dir = Some(self.bundle.case_dir.clone());
+            model.aux.rsp.log_dir = logs_writer
+                .as_deref()
+                .filter(|lw| !lw.is_explicit_history_file())
+                .map(|lw| lw.log_dir().to_path_buf());
+        }
         let (step_rep, check_term_opt) =
             match crate::evolve::evolve::star_evolve_step_outcome_checked(
                 model,
@@ -436,18 +445,6 @@ impl<'a> StageStepper<'a> {
         }
         let is_last_cap_step = self.steps_taken == self.cap;
         let is_terminating = will_terminate || is_last_cap_step;
-        if model.controls.rsp_flag && model.controls.rsp.write_map {
-            let map_log_dir = logs_writer
-                .as_deref()
-                .filter(|lw| !lw.is_explicit_history_file())
-                .map(|lw| lw.log_dir().to_path_buf());
-            crate::rsp::driver::rsp_after_step_map(
-                model,
-                &self.bundle.case_dir,
-                map_log_dir.as_deref(),
-                extras,
-            )?;
-        }
         // Upstream tests `s% result_reason == result_reason_normal`
         // (`star/job/run_star_support.f90:254`).
         let is_normal_step_end = !is_terminating

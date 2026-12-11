@@ -11,8 +11,8 @@ use spyres_const::{
 use spyres_turb::MixingType;
 
 use super::scalars::{
-    center_value, center_value_by, eval_photosphere_info, safe_log10,
-    PhotosphereInfo, SurfAvgRotationInfo,
+    center_value, center_value_by, csound_face_at, eval_photosphere_info,
+    safe_log10, PhotosphereInfo, SurfAvgRotationInfo,
 };
 use crate::controls::StarError;
 use crate::evolve::support::eval_total_energy_integrals;
@@ -1332,5 +1332,44 @@ pub fn do_report_entropy(model: &mut StarModel) -> Result<(), StarError> {
     // read by `set_RTI_mixing_info` (`star/private/mix_info.f90:2010`).
     model.aux.report_surface_h1 =
         Some(crate::io::report::surface_avg_x_by_name(model, "h1"));
+    Ok(())
+}
+
+/// `s% v_div_csound(k) = v/s% csound_face(k)` of `do_report`
+/// (`star/private/report.f90:301-322`), stored in
+/// `model.aux.rsp.v_div_csound` for the `RSP` map, which reads the value the
+/// previous step's report left (`star/private/rsp.f90:546`).
+///
+/// # Errors
+/// Returns [`StarError::MicrophysicsError`] if `v` or `v_div_csound` is not
+/// finite at some zone (`is_bad` in `star/private/report.f90:309-322`).
+pub fn do_report_v_div_csound(model: &mut StarModel) -> Result<(), StarError> {
+    let nz = model.nz;
+    let mut out = Vec::with_capacity(nz);
+    for k in 0..nz {
+        let v = if model.controls.u_flag {
+            model.u[k]
+        } else if model.controls.v_flag {
+            model.v[k]
+        } else {
+            0.0
+        };
+        if !v.is_finite() {
+            return Err(StarError::MicrophysicsError(format!(
+                "report: v not finite at zone {} (star/private/report.f90:309)",
+                k + 1
+            )));
+        }
+        let vdc = v / csound_face_at(model, k);
+        if !vdc.is_finite() {
+            return Err(StarError::MicrophysicsError(format!(
+                "report: v_div_csound not finite at zone {} \
+                 (star/private/report.f90:317)",
+                k + 1
+            )));
+        }
+        out.push(vdc);
+    }
+    model.aux.rsp.v_div_csound = out;
     Ok(())
 }

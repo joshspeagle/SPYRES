@@ -232,8 +232,8 @@ pub use io::logs_writer::StarLogsWriter;
 pub use io::model_io::{
     compute_photo_checksum, load_photo_bytes, photo_numerics_mode,
     read_mod_str, read_mod_str_with_dir, read_photo_bytes,
-    try_write_photo_bytes, write_mod_string, write_photo_bytes,
-    PHOTO_FORMAT_VERSION, STAR_DEF_VERSION,
+    read_photo_bytes_with_extras, try_write_photo_bytes, write_mod_string,
+    write_photo_bytes, PHOTO_FORMAT_VERSION, STAR_DEF_VERSION,
 };
 pub use io::profile::{
     default_star_profile_specs, format_star_profile_text,

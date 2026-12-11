@@ -564,14 +564,17 @@ impl InlistBundle {
         let _ = sj.try_get_bool("star_job", "pause_before_terminate")?;
         let _ = sj.try_get_i64("star_job", "first_model_for_timing")?;
         let _ = sj.try_get_bool("star_job", "warn_run_star_extras")?;
-        if let Some(b) =
-            sj.try_any_bool("star_job", &["change_net", "change_initial_net"])?
-        {
+        if let Some(b) = sj.try_get_bool("star_job", "change_net")? {
             j.change_net = b;
+        }
+        if let Some(b) = sj.try_get_bool("star_job", "change_initial_net")? {
+            j.change_initial_net = b;
         }
         if let Some(s) = sj.try_get_str("star_job", "new_net_name")? {
             j.new_net_name = s.to_string();
-            if j.change_net {
+            // A fresh run builds or loads on `new_net_name` under either flag
+            // (`star/job/run_star_support.f90:1666, 1695`).
+            if j.change_net || j.change_initial_net {
                 j.net_name = s.to_string();
             }
         }
@@ -1048,6 +1051,7 @@ impl InlistBundle {
                 do_phase_separation_heating,
                 use_other_cgrav,
                 use_other_alpha_mlt,
+                use_other_opacity_factor,
                 use_other_before_struct_burn_mix,
                 use_other_solver_monitor,
                 use_other_wind,

@@ -75,7 +75,7 @@ pub(super) fn load_saved_mod(
 
 /// Clears nuclear energy generation rates and abundance derivatives before
 /// `set_vars` (`reset_epsnuc_vectors`, `star/private/star_utils.f90:1544-1560`).
-fn reset_epsnuc_vectors(model: &mut StarModel) {
+pub(crate) fn reset_epsnuc_vectors(model: &mut StarModel) {
     model.eps_nuc.fill(0.0);
     model
         .aux
@@ -200,7 +200,10 @@ pub(crate) fn finish_load_model(
             model.aux.doing_finish_load_model = false;
             return Err(e);
         }
-        crate::rsp::rsp2_ad::update_rsp2_vars_ad(model);
+        if let Err(e) = crate::rsp::rsp2_ad::update_rsp2_vars_ad(model) {
+            model.aux.doing_finish_load_model = false;
+            return Err(e);
+        }
     }
     // `set_viscosity_vars_TDC` after `set_vars` (`read_model.f90:164-167`).
     if model.controls.tdc_alpha_m > 0.0

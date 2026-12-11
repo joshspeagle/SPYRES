@@ -133,6 +133,11 @@ pub struct HydroAuxState {
     /// [`Self::flux_limit_r`] (`hydro_temperature.f90:112-123`).
     #[serde(default)]
     pub flux_limit_lambda: Vec<f64>,
+    /// Per-cell opacity multiplier `extra_opacity_factor(k)`: the
+    /// `other_opacity_factor` hook's values under `use_other_opacity_factor`,
+    /// else `opacity_factor` (`star/private/micro.f90:152-156`).
+    #[serde(default)]
+    pub extra_opacity_factor: Vec<f64>,
     /// Per-cell energy-equation terms in $\mathrm{erg\,g^{-1}\,s^{-1}}$
     /// as the last energy-equation evaluation stored them; output only.
     /// `dL_dm(k)` (`star/private/hydro_energy.f90:94`).
@@ -513,6 +518,11 @@ pub struct HydroAuxState {
     /// `star/private/hydro_vars.f90:572-579`).
     #[serde(skip)]
     pub other_alpha_mlt: Option<StarModelHookHandle>,
+    /// Optional custom per-cell opacity factor hook (`other_opacity_factor`,
+    /// `star/private/micro.f90:152-156`), which fills
+    /// [`Self::extra_opacity_factor`].
+    #[serde(skip)]
+    pub other_opacity_factor: Option<StarModelHookHandle>,
     /// Optional custom screening hook (`other_screening`,
     /// `star/private/net.f90:79-82`).
     #[serde(skip)]
@@ -781,6 +791,7 @@ impl HydroAuxState {
             eps_grav_composition_term: vec![0.0; nz],
             flux_limit_r: vec![0.0; nz],
             flux_limit_lambda: vec![0.0; nz],
+            extra_opacity_factor: vec![1.0; nz],
             dl_dm: vec![0.0; nz],
             dwork_dm: vec![0.0; nz],
             energy_sources: vec![0.0; nz],
@@ -898,6 +909,7 @@ impl HydroAuxState {
             other_cgrav: None,
             other_j_for_adjust_j_lost: None,
             other_alpha_mlt: None,
+            other_opacity_factor: None,
             other_screening: None,
             other_kap_get: None,
             other_neu: None,
@@ -1056,6 +1068,7 @@ impl HydroAuxState {
             &mut self.eps_mdot_old,
             &mut self.e_field,
             &mut self.g_field_element_diffusion,
+            &mut self.extra_opacity_factor,
         ] {
             v.resize(nz, 0.0);
         }

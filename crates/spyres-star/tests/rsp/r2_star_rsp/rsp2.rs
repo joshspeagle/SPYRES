@@ -8,10 +8,11 @@ use spyres_star::hydro::eqns::HenyeySystem;
 use spyres_star::rsp::config::Rsp2Controls;
 use spyres_star::rsp::rsp2::compute_rsp2_uq_face;
 use spyres_star::rsp::rsp2_ad::{
-    eval_and_save_rsp2_eqns, eval_rsp2_hp_face_ad, update_rsp2_vars_ad,
+    eval_and_save_rsp2_eqns, eval_rsp2_hp_face_ad, set_etrb_start_vars,
+    update_rsp2_vars_ad,
 };
 use spyres_star::rsp::rsp2_eqns::{
-    eval_rsp2_hp_face_zone, eval_rsp2_profile_equations,
+    eval_rsp2_profile_equations, hp_face_for_rsp2_val,
     rsp2_adjust_vars_before_call_solver,
 };
 use spyres_star::state::star_ad::{
@@ -73,6 +74,8 @@ fn build_rsp2_model(o: &mut Oracle) -> StarModel {
         ..StarControls::default()
     };
     ctrl.rsp.nz_div_ibotom = 4.0;
+    // `s% alt_scale_height_flag = .false.` (oracle driver `benchmarks/fortran_mesa/star_rsp_r2_oracles/rsp2_cases.inc`, line 49).
+    ctrl.mix_wind.alt_scale_height_flag = false;
 
     let cat = NuclideCatalog::builtin_ref();
     let h1 = cat.get_nuclide_index("h1").expect("h1");
@@ -87,6 +90,8 @@ fn build_rsp2_model(o: &mut Oracle) -> StarModel {
     model.aux.rsp.resize(nz);
     model.aux.uq_ad.resize(nz, StarAdOrder1::ZERO);
     model.aux.eq_ad.resize(nz, StarAdOrder1::ZERO);
+    model.aux.r_start.resize(nz, 0.0);
+    model.aux.rho_start.resize(nz, 0.0);
 
     for k1 in 1..=nz {
         let k0 = k1 - 1;
@@ -98,14 +103,14 @@ fn build_rsp2_model(o: &mut Oracle) -> StarModel {
         model.cgrav[k0] = STANDARD_CGRAV;
         model.r[k0] = o.input(cid, &fk("r", k1));
         model.ln_r[k0] = o.input(cid, &fk("lnR", k1));
-        let _r_s = o.input(cid, &fk("r_start", k1));
+        model.aux.r_start[k0] = o.input(cid, &fk("r_start", k1));
         model.ln_r_start[k0] = o.input(cid, &fk("lnR_start", k1));
         model.t[k0] = o.input(cid, &fk("T", k1));
         model.ln_t[k0] = o.input(cid, &fk("lnT", k1));
         model.rho[k0] = o.input(cid, &fk("rho", k1));
         model.lnd[k0] = o.input(cid, &fk("lnd", k1));
-        model.lnd_start[k0] =
-            spyres_math::log(o.input(cid, &fk("rho_start", k1)));
+        model.aux.rho_start[k0] = o.input(cid, &fk("rho_start", k1));
+        model.lnd_start[k0] = spyres_math::log(model.aux.rho_start[k0]);
         model.peos[k0] = o.input(cid, &fk("Peos", k1));
         model.ln_peos[k0] = o.input(cid, &fk("lnPeos", k1));
         model.pgas[k0] = 0.92 * model.peos[k0];
@@ -166,8 +171,8 @@ pub(crate) fn run(o: &mut Oracle) {
             o.check("rsp2_hp_nohse", &fk("alfa", k1), alfa);
             o.check("rsp2_hp_nohse", &fk("beta", k1), beta);
         }
-        let hp_v = eval_rsp2_hp_face_zone(&model, k0);
-        let hp_ad = eval_rsp2_hp_face_ad(&model, k0);
+        let hp_v = hp_face_for_rsp2_val(&model, k0).expect("RSP2 routine");
+        let hp_ad = eval_rsp2_hp_face_ad(&model, k0).expect("RSP2 routine");
         o.check("rsp2_hp_nohse", &fk("hp_val", k1), hp_v);
         o.check("rsp2_hp_nohse", &fk("hp_ad", k1), hp_ad.val);
         o.check("rsp2_hp_nohse", &fk("dhp_dlnr", k1), hp_ad.d1[I_LNR_00]);
@@ -177,12 +182,12 @@ pub(crate) fn run(o: &mut Oracle) {
 
     model.controls.rsp2.assume_hse = true;
     for k1 in 1..=nz {
-        let hp_v = eval_rsp2_hp_face_zone(&model, k1 - 1);
+        let hp_v = hp_face_for_rsp2_val(&model, k1 - 1).expect("RSP2 routine");
         o.check("rsp2_hp_hse", &fk("hp_val", k1), hp_v);
     }
     model.controls.rsp2.assume_hse = false;
 
-    update_rsp2_vars_ad(&mut model);
+    update_rsp2_vars_ad(&mut model).expect("RSP2 routine");
     let i_hp = model.layout.i_hp.expect("i_hp");
     let nvar = model.layout.nvar_hydro;
     for k1 in 1..=nz {
@@ -229,9 +234,8 @@ pub(crate) fn run(o: &mut Oracle) {
         }
     }
 
+    set_etrb_start_vars(&mut model).expect("set_etrb_start_vars");
     for k0 in 0..nz {
-        model.aux.rsp.lt_start[k0] = model.aux.rsp.lt_rsp[k0];
-        model.aux.rsp.w_start[k0] = model.aux.rsp.et_rsp[k0].sqrt();
         let k1 = k0 + 1;
         o.check(
             "rsp2_etrb_start",
@@ -255,9 +259,9 @@ pub(crate) fn run(o: &mut Oracle) {
         );
     }
 
-    let prof = eval_rsp2_profile_equations(&mut model);
+    let prof = eval_rsp2_profile_equations(&mut model).expect("RSP2 routine");
     let mut sys = HenyeySystem::new(nz, nvar, vec![1.0; nz * nvar]);
-    eval_and_save_rsp2_eqns(&mut model, &mut sys);
+    eval_and_save_rsp2_eqns(&mut model, &mut sys).expect("RSP2 routine");
     let i_equ_l = model.layout.i_equ_l;
     let i_equ_hp = model.layout.i_equ_hp.expect("i_equ_hp");
     let i_lum = model.layout.i_lum;
@@ -287,7 +291,7 @@ pub(crate) fn run(o: &mut Oracle) {
     for val in &mut model.aux.rsp.et_rsp[2..6] {
         *val = 50.0_f64 * 50.0_f64;
     }
-    rsp2_adjust_vars_before_call_solver(&mut model);
+    rsp2_adjust_vars_before_call_solver(&mut model).expect("RSP2 routine");
     for k1 in 1..=nz {
         let k0 = k1 - 1;
         check_0ulp(

@@ -276,6 +276,55 @@ impl StarModelHook for PyOtherCgravHook {
 /// `other_alpha_mlt` returns `ierr` to `set_hydro_vars`
 /// (`star/private/hydro_vars.f90:572-579`), so Python errors fail the
 /// evaluation here.
+/// `other_opacity_factor(id, ierr)` sets `s% extra_opacity_factor(1:nz)`
+/// (`star/private/micro.f90:152-156`). The Python hook returns `nz` values,
+/// one scalar for every zone, or `None` to leave the array as it is.
+pub(super) struct PyOtherOpacityFactorHook {
+    pub(super) py_obj: Arc<Py<PyAny>>,
+    pub(super) state: Arc<PyAdapterState>,
+}
+
+impl StarModelHook for PyOtherOpacityFactorHook {
+    fn apply(&self, model: &mut StarModel) -> Result<(), StarError> {
+        self.state.take_pending_star_err()?;
+        let case_dir = self.state.staged_dir_string();
+        Python::attach(|py| {
+            let snap = build_star_snapshot(py, model, &case_dir, false)
+                .map_err(|e| StarError::InvalidInput(format_py_err(py, &e)))?;
+            let res = self
+                .py_obj
+                .bind(py)
+                .call_method1("other_opacity_factor", (snap,))
+                .map_err(|e| {
+                    StarError::InvalidInput(format!(
+                        "other_opacity_factor: {}",
+                        format_py_err(py, &e)
+                    ))
+                })?;
+            if res.is_none() {
+                return Ok(());
+            }
+            let nz = model.nz;
+            model.aux.extra_opacity_factor.resize(nz, 0.0);
+            if let Ok(vals) = res.extract::<Vec<f64>>() {
+                if vals.len() != nz {
+                    return Err(StarError::InvalidInput(format!(
+                        "other_opacity_factor returned {} values for nz = {nz}",
+                        vals.len()
+                    )));
+                }
+                model.aux.extra_opacity_factor[..nz].copy_from_slice(&vals);
+            } else {
+                let scalar = res.extract::<f64>().map_err(|e| {
+                    StarError::InvalidInput(format_py_err(py, &e))
+                })?;
+                model.aux.extra_opacity_factor[..nz].fill(scalar);
+            }
+            Ok(())
+        })
+    }
+}
+
 pub(super) struct PyOtherAlphaMltHook {
     pub(super) py_obj: Arc<Py<PyAny>>,
     pub(super) state: Arc<PyAdapterState>,

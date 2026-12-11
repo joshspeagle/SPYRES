@@ -32,7 +32,9 @@ pub fn build_rate_factors(
     if job.num_special_rate_factors == 0 {
         return Ok(factors);
     }
-    if job.change_net
+    // `(change_initial_net .or. change_net) .and. new_net_name /= net_name`
+    // (`star/job/run_star_support.f90:1497-1498`).
+    if (job.change_initial_net || job.change_net)
         && !job.new_net_name.trim().is_empty()
         && job.new_net_name.trim() != job.net_name.trim()
     {

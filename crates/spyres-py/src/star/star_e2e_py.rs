@@ -125,6 +125,7 @@ pub fn star_parse_inlist_bundle<'py>(
     )?;
     dict.set_item("save_model_filename", &bundle.job.save_model_filename)?;
     dict.set_item("change_net", bundle.job.change_net)?;
+    dict.set_item("change_initial_net", bundle.job.change_initial_net)?;
     dict.set_item("new_net_name", &bundle.job.new_net_name)?;
     dict.set_item(
         "remove_initial_center_by_entropy",
@@ -216,7 +217,12 @@ pub fn star_verify_photo_restart(
     model: &PyStarModel,
     n_steps: usize,
 ) -> PyResult<(u64, u64)> {
-    verify_photo_restart_parity(&model.inner, n_steps).map_err(to_py_err)
+    verify_photo_restart_parity(
+        &model.inner,
+        n_steps,
+        &spyres_star::DefaultStarExtras,
+    )
+    .map_err(to_py_err)
 }
 
 pub(crate) fn case_report_to_pydict<'py>(

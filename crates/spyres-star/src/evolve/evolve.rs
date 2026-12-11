@@ -2543,8 +2543,27 @@ fn do_evolve_one_step_rsp(
             return Err(e);
         }
     }
-    let (iterations, retries) =
-        crate::rsp::driver::rsp_one_step_with_extras(model, None, extras)?;
+    let log_dir = model.aux.rsp.log_dir.clone();
+    let (iterations, retries) = crate::rsp::driver::rsp_one_step_with_extras(
+        model,
+        log_dir.as_deref(),
+        extras,
+    )?;
+    // `add_to_map` closes `rsp_one_step` (`star/private/rsp.f90:493-495`),
+    // before this step's `do_report` (`star/private/evolve.f90:721`).
+    if let Some(case_dir) = model.aux.rsp.case_dir.clone() {
+        crate::rsp::driver::rsp_after_step_map(
+            model,
+            &case_dir,
+            log_dir.as_deref(),
+            &*extras,
+        )?;
+    } else if model.controls.rsp.write_map {
+        return Err(StarError::InvalidInput(String::from(
+            "RSP_write_map needs the run's case directory to open \
+             RSP_map_columns_filename (star/private/rsp.f90:585-590)",
+        )));
+    }
     model.aux.step_hist.last_solver_iterations = iterations;
     model.total_num_solver_iterations += iterations;
     model.num_retries += retries;
@@ -2577,6 +2596,10 @@ fn do_evolve_one_step_rsp(
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
+    if let Err(e) = crate::io::report::do_report_v_div_csound(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
     crate::evolve::core_masses::set_phase_of_evolution_checked(
         model,
         model.doing_first_model_of_run,
@@ -2588,8 +2611,13 @@ fn do_evolve_one_step_rsp(
         do_check_limits(model, None, model.doing_first_model_of_run)?;
     let mut need_update_history =
         model.aux.step_hist.need_to_update_history_now;
-    let mut need_save_profiles = false;
-    let mut save_profiles_priority = DELTA_PROFILE_PRIORITY;
+    // `rsp_one_step` may already have set `need_to_save_profiles_now`
+    // (`star/private/rsp.f90:432, 477`); `do_one_check_model` only ever sets
+    // it (`star/private/do_one_utils.f90:50-54`), and it is cleared only in
+    // `prepare_for_new_step` (`star/private/evolve.f90:1941`).
+    let mut need_save_profiles = model.aux.step_hist.need_to_save_profiles_now;
+    let mut save_profiles_priority =
+        model.aux.step_hist.save_profiles_model_priority;
     latch_report_flags_after_limit_outcome(
         model,
         &limit_outcome,

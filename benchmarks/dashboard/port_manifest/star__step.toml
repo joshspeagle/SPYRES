@@ -453,9 +453,8 @@ upstream_path = "star/private/starspots.f90"
 module = "star"
 upstream_lines = 104
 upstream_sha256 = "81580b8ed3aa402e16c565d5a24079b577ad1b6eb881520ffa0390b11a6a8b5c"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/hydro/brunt_surf.rs", "crates/spyres-star/src/hydro/vars.rs"]
-routine_map_partial = ["starspot_restore_PT", "starspot_tweak_PT", "starspot_tweak_gradr"]
 notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_star.toml (#610). Partial port (3 mapped routines)."
 [files.routine_map]
 "starspot_tweak_gradr" = "crates/spyres-star/src/hydro/vars.rs::starspot_tweak_gradr"

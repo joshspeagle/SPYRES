@@ -266,19 +266,13 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     push_hdr_val(&mut hdr, "dynamic_time", ctx.dynamic_timescale_s, stop_bad)?;
     push_hdr_val(&mut hdr, "kh_timescale", ctx.kh_timescale_yr, stop_bad)?;
     push_hdr_val(&mut hdr, "nuc_timescale", ctx.nuc_timescale_yr, stop_bad)?;
-    push_hdr_val(
-        &mut hdr,
-        "power_nuc_burn",
-        ctx.powers.power_nuc_burn,
-        stop_bad,
-    )?;
-    push_hdr_val(&mut hdr, "power_h_burn", ctx.powers.power_h_burn, stop_bad)?;
-    push_hdr_val(
-        &mut hdr,
-        "power_he_burn",
-        ctx.powers.power_he_burn,
-        stop_bad,
-    )?;
+    // The stored `s% power_*` (`star/private/profile.f90:566-568`): `-1`
+    // from `init.f90:375-377` until the first `set_power_info`
+    // (`evolve.f90:715`, `relax.f90:3510`) or a `.mod` header sets them.
+    let sh = &model.aux.step_hist;
+    push_hdr_val(&mut hdr, "power_nuc_burn", sh.power_nuc_burn, stop_bad)?;
+    push_hdr_val(&mut hdr, "power_h_burn", sh.power_h_burn, stop_bad)?;
+    push_hdr_val(&mut hdr, "power_he_burn", sh.power_he_burn, stop_bad)?;
     push_hdr_val(&mut hdr, "power_neu", ctx.powers.power_neutrinos, stop_bad)?;
     push_hdr_val(&mut hdr, "burn_min1", o.burn_min1, stop_bad)?;
     push_hdr_val(&mut hdr, "burn_min2", o.burn_min2, stop_bad)?;

@@ -86,3 +86,114 @@ fn test_set_rsp_xyz_from_surface_nan_uses_mesa_max_min_operand_order() {
     assert_eq!(model.controls.rsp_x.to_bits(), 0.0_f64.to_bits());
     assert_eq!(model.controls.rsp_z.to_bits(), 1.0_f64.to_bits());
 }
+
+fn small_rsp_model(nz: usize, ctrl: StarControls) -> StarModel {
+    let net = get_or_load_net("o18_and_ne22.net", None).expect("o18_and_ne22");
+    StarModel::new(nz, net.chem_id.clone(), StarJobControls::default(), ctrl)
+}
+
+/// `star/private/rsp.f90:239-250`: `RSP_use_atm_grey_with_kap_for_Psurf`
+/// with `atm_T_tau_opacity = 'fixed'` (the default) is a `mesa_error`,
+/// raised before the restart branch.
+#[test]
+fn rsp_setup_rejects_atm_grey_psurf_without_iterated_eddington_t_tau() {
+    let mut ctrl = StarControls {
+        rsp_flag: true,
+        rsp_x: 0.73,
+        rsp_z: 0.007,
+        ..StarControls::default()
+    };
+    ctrl.rsp.use_atm_grey_with_kap_for_psurf = true;
+    ctrl.atm_t_tau_opacity = crate::controls::AtmTTauOpacity::Fixed;
+    let mut model = small_rsp_model(4, ctrl);
+    let err = super::rsp_setup_model(&mut model, false, true)
+        .expect_err("rsp_setup_part1 must stop");
+    assert!(matches!(err, crate::StarError::InvalidInput(ref m)
+        if m.contains("RSP_use_atm_grey_with_kap_for_Psurf")));
+}
+
+/// `star/private/rsp.f90:674-679`: when `dt` exceeds
+/// `rsp_min_dr_div_cs*RSP_max_dt_times_min_dr_div_cs` and
+/// `stop_for_bad_nums`, `do1_step` stops before calling `HYD`.
+#[test]
+fn do1_step_stops_on_dr_div_cs_limit_with_stop_for_bad_nums() {
+    let mut ctrl = StarControls {
+        rsp_flag: true,
+        rsp_x: 0.73,
+        rsp_z: 0.007,
+        stop_for_bad_nums: true,
+        ..StarControls::default()
+    };
+    ctrl.rsp_target_steps_per_cycle = 600;
+    let mut model = small_rsp_model(4, ctrl);
+    model.aux.rsp.period = 6.0e5;
+    model.dt = 1.0e3;
+    model.aux.rsp.min_dr_div_cs = 1.0e-3;
+    let dc = crate::rsp::def::RspDerivedConsts::from_config(
+        &model.controls.rsp,
+        model.nz,
+    );
+    let chem = crate::rsp::eos_kap::RspChemCache::from_controls(
+        &model.chem_id,
+        &model.job,
+        &model.controls,
+    )
+    .expect("chem");
+    let err = super::do1_step(&mut model, &chem, &dc, None)
+        .expect_err("do1_step must stop");
+    assert!(matches!(err, crate::StarError::InvalidInput(ref m)
+        if m.contains("stop_for_bad_nums")));
+}
+
+/// `star/private/rsp.f90:654-661`: a NaN target `dt` (here from
+/// `RSP_target_steps_per_cycle = 0` and `rsp_period = 0`, giving `0/0`) is a
+/// `mesa_error`; the port divides without a guard.
+#[test]
+fn do1_step_stops_on_bad_target_dt() {
+    let mut ctrl = StarControls {
+        rsp_flag: true,
+        rsp_x: 0.73,
+        rsp_z: 0.007,
+        ..StarControls::default()
+    };
+    ctrl.rsp_target_steps_per_cycle = 0;
+    let mut model = small_rsp_model(4, ctrl);
+    model.aux.rsp.period = 0.0;
+    model.dt = f64::NAN;
+    let dc = crate::rsp::def::RspDerivedConsts::from_config(
+        &model.controls.rsp,
+        model.nz,
+    );
+    let chem = crate::rsp::eos_kap::RspChemCache::from_controls(
+        &model.chem_id,
+        &model.job,
+        &model.controls,
+    )
+    .expect("chem");
+    let err = super::do1_step(&mut model, &chem, &dc, None)
+        .expect_err("do1_step must stop");
+    assert!(matches!(err, crate::StarError::InvalidInput(ref m)
+        if m.contains("do1_step 1: bad dt")));
+}
+
+/// Every RSP evaluation reads the module composition that
+/// `init_for_rsp_eos_and_kap` set (`star/private/rsp_def.f90:36-46`); a step
+/// on a model where it never ran fails loudly instead of rebuilding it from
+/// the controls.
+#[test]
+fn rsp_one_step_without_module_composition_is_an_error() {
+    let mut model = StarModel::new(
+        4,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    model.controls.rsp_flag = true;
+    assert!(model.aux.rsp.chem.is_none());
+    let err = super::rsp_one_step(&mut model, None)
+        .expect_err("no module composition");
+    assert!(
+        matches!(err, crate::StarError::InvalidInput(ref m) if m.contains("init_for_rsp_eos_and_kap")),
+        "{err:?}"
+    );
+}

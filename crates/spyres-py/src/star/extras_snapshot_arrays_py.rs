@@ -406,6 +406,9 @@ pub(crate) fn build_star_snapshot<'py>(
         d.set_item("rsp_l", model.controls.rsp_l)?;
         d.set_item("rsp_teff", model.controls.rsp_teff)?;
         d.set_item("rsp_nmodes", model.controls.rsp.nmodes)?;
+        // `s% Lc(1:nz)`, read by the `sign_Lc` extra profile column
+        // (`star/test_suite/rsp_Cepheid/src/run_star_extras.f90:210-216`).
+        d.set_item("rsp_lc", PyList::new(py, &model.aux.rsp.lc_rsp)?)?;
     }
     if !model.controls.rsp_flag || include_history {
         set_star_report_scalars(py, &d, model)?;

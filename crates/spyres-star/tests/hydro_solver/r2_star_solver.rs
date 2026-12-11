@@ -898,11 +898,11 @@ fn r2_rsp2_ad_wrappers() {
         }
         m.xh_start.copy_from_slice(&m.xh);
 
-        update_rsp2_vars_ad(&mut m);
+        update_rsp2_vars_ad(&mut m).expect("RSP2 routine");
         let mut sys = HenyeySystem::new(nz, nvar, vec![1.0; nz * nvar]);
-        eval_and_save_rsp2_eqns(&mut m, &mut sys);
+        eval_and_save_rsp2_eqns(&mut m, &mut sys).expect("RSP2 routine");
         for k in 0..nz {
-            let hp = eval_rsp2_hp_face_ad(&m, k);
+            let hp = eval_rsp2_hp_face_ad(&m, k).expect("RSP2 routine");
             // `crates/spyres-star/src/rsp/rsp2_ad.rs:147-149` (out-of-scope) uses
             // `exp(ln_r)` / `exp(lnd)` / `exp(ln_peos)` instead of reading `r`/`rho`/`peos`
             // directly (~9 ULP on val/derivs); check within 1e-13 and report exact ULPs.

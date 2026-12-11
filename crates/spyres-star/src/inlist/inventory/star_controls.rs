@@ -1260,6 +1260,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_mlt_results",
     "use_other_momentum",
     "use_other_neu",
+    "use_other_opacity_factor",
     "use_other_pressure",
     "use_other_rsp_build_model",
     "use_other_rsp_linear_analysis",

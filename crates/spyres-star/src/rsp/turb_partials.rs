@@ -6,6 +6,7 @@
 
 use spyres_const::PI;
 
+use crate::controls::StarError;
 use crate::rsp::def::RspDerivedConsts;
 use crate::rsp::grid::RspEnvGrid;
 use crate::rsp::zone_micro::{
@@ -129,6 +130,17 @@ impl RspTurbPartials {
     /// Evaluates all convective, turbulent, pressure, and eddy-viscosity terms
     /// and partials across `1..=nzn` (`star/private/rsp_relax_env.f90:568-988` and
     /// `star/private/rsp_lina.f90:257-674`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StarError::InvalidInput`] where upstream indexes its
+    /// `NZN+1`-long, 1-based work arrays out of bounds (`#169`): `IBOTOM == 0`
+    /// makes the `SOURCE` loop read `PII(0)` and `Hp_face(0)` at `I = 1`
+    /// (`star/private/rsp_lina.f90:361-363`,
+    /// `star/private/rsp_relax_env.f90:675-678`), and `IBOTOM > NZN+1` makes
+    /// `do I=1,IBOTOM; Et(I) = 0` write past `Et(NZN+1)`
+    /// (`star/private/rsp_lina.f90:259-261`,
+    /// `star/private/rsp_relax_env.f90:572-574`).
     #[allow(clippy::too_many_lines)]
     pub fn evaluate(
         &mut self,
@@ -140,7 +152,7 @@ impl RspTurbPartials {
         grid: &mut RspEnvGrid,
         mc: &RspZoneMicro,
         mode: LcFilterMode,
-    ) {
+    ) -> Result<(), StarError> {
         let nzn = grid.nzn;
         for v in [
             &mut self.source,
@@ -180,15 +192,30 @@ impl RspTurbPartials {
             v.fill(0.0);
         }
 
-        if nzn == 0 || alfa == 0.0 {
+        // `if(ALFA==0.d0) GOTO 999` skips the turbulence terms in `do_LINA`
+        // (`star/private/rsp_lina.f90:255`); `RELAX_ENV` has no such exit and
+        // evaluates every term with `ALFA = 0` (`star/private/rsp_relax_env.f90:568-988`).
+        let lina_mode = matches!(mode, LcFilterMode::Lina { .. });
+        if nzn == 0 || (alfa == 0.0 && lina_mode) {
             if nzn > 0 {
                 grid.et[1..=nzn].fill(0.0);
             }
-            return;
+            return Ok(());
         }
 
         grid.et[nzn] = 0.0;
-        grid.et[1..=dc.ibotom.min(nzn)].fill(0.0);
+        if dc.ibotom > nzn + 1 {
+            return Err(StarError::InvalidInput(format!(
+                "RSP turbulence partials with IBOTOM = {} > NZN+1 = {} write \
+                 Et(I) past the end of the NZN+1-long array \
+                 (star/private/rsp_lina.f90:259-261, \
+                 star/private/rsp_relax_env.f90:572-574); upstream behaviour \
+                 is undefined (#169)",
+                dc.ibotom,
+                nzn + 1
+            )));
+        }
+        grid.et[1..=dc.ibotom].fill(0.0);
 
         let hp = eval_hp_face_partials(dc, grid, mc);
         let len = nzn + 2;
@@ -274,7 +301,18 @@ impl RspTurbPartials {
                     + grid.y_face[i] * 0.5 * mc.dcp_dt_00[i + 1]);
         }
 
-        for i in (dc.ibotom.max(1) + 1)..nzn {
+        if dc.ibotom == 0
+            && (nzn > 1 || matches!(mode, LcFilterMode::Lina { .. }))
+        {
+            return Err(StarError::InvalidInput(String::from(
+                "RSP turbulence partials with IBOTOM == 0 read PII(0) and \
+                 Hp_face(0) before the start of the arrays at I = 1 \
+                 (star/private/rsp_lina.f90:363, \
+                 star/private/rsp_relax_env.f90:678); upstream behaviour is \
+                 undefined (#169)",
+            )));
+        }
+        for i in (dc.ibotom + 1)..nzn {
             let pom = 0.5
                 * (pii[i] / grid.hp_face[i] + pii[i - 1] / grid.hp_face[i - 1]);
             let pom2 = grid.t[i] * mc.p[i] * mc.qqs[i] / mc.cps[i];
@@ -414,7 +452,12 @@ impl RspTurbPartials {
             self.dc_dw_00[i] = dsrc_dw_00 - dd_dw_00 - ddr_dw_00;
         }
 
-        for i in dc.ibotom.max(1)..nzn {
+        // `RELAX_ENV` sets `Lc` and its partials to zero for `ALFA == 0`
+        // (`star/private/rsp_relax_env.f90:814`); they stay at the zero fill.
+        for i in dc.ibotom..nzn {
+            if alfa == 0.0 {
+                continue;
+            }
             let pom = 4.0
                 * PI
                 * (grid.r[i] * grid.r[i])
@@ -491,7 +534,9 @@ impl RspTurbPartials {
                 }
             }
 
-            if alfat != 0.0 {
+            // `if(ALFAT==0.d0.or.ALFA==0.d0)` -> zero (`star/private/rsp_lina.f90:542`,
+            // `star/private/rsp_relax_env.f90:864`).
+            if alfat != 0.0 && alfa != 0.0 {
                 let pt = -(2.0 / 3.0)
                     * alfa
                     * alfat
@@ -535,7 +580,7 @@ impl RspTurbPartials {
             }
         }
 
-        for i in (dc.ibotom.max(1) + 1)..nzn {
+        for i in (dc.ibotom + 1)..nzn {
             if alfap != 0.0 {
                 self.pturb[i] = alfap * grid.et[i] / grid.vol[i];
                 self.dptrb_dw_00[i] = alfap / grid.vol[i];
@@ -569,5 +614,15 @@ impl RspTurbPartials {
                 self.evuum[i] = -pom * pom1 * pom2 / grid.r[i - 1];
             }
         }
+        // `do I=1,IBOTOM; Lc(I)=0; Lt(I)=0` (`star/private/rsp_lina.f90:607-610`):
+        // `do_LINA` zeroes the values (not the partials) at `IBOTOM`;
+        // `RELAX_ENV` has no such step (`star/private/rsp_relax_env.f90:918-930`).
+        if lina_mode {
+            for i in 1..=dc.ibotom {
+                self.lc[i] = 0.0;
+                self.lt[i] = 0.0;
+            }
+        }
+        Ok(())
     }
 }

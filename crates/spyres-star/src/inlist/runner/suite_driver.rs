@@ -5,7 +5,9 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use super::extras_traits::{DefaultStarExtras, StarExtras};
+use super::extras_traits::{
+    install_star_aux_hooks, DefaultStarExtras, StarExtras,
+};
 use super::helpers::{
     termination_code_string_okay_opt, CaseRunReport, StageRunReport,
     StarLogsOptions,
@@ -36,9 +38,10 @@ use crate::state::model::StarModel;
 /// # Errors
 /// Returns [`StarError`] if `.photo` serialization, step evolution, or
 /// bit-identical checksum comparison fails.
-pub fn verify_photo_restart_parity(
+pub fn verify_photo_restart_parity<E: StarExtras + ?Sized>(
     model: &StarModel,
     n_verify_steps: usize,
+    extras: &E,
 ) -> Result<(u64, u64), StarError> {
     let mut continued = model.clone();
     // Clear age-stop limits on the cloned parity models so a model that ended
@@ -68,9 +71,14 @@ pub fn verify_photo_restart_parity(
 
     let photo_bytes = write_photo_bytes(&continued);
     let mut restarted = load_photo_bytes(&photo_bytes)?;
-    // Re-attach non-serialized `other_*` callback handles onto the reloaded
-    // photo model (matching MESA's `extras_controls` hook re-registration on
-    // restart; `.photo` files serialize numerical state only).
+    // Hook handles are not in the photo. Upstream registers the case's
+    // hooks in `extras_controls` before the photo is read
+    // (`star/job/run_star_support.f90:430, 459`); install them through the
+    // same `install_star_aux_hooks` a production restart uses
+    // (`read_photo_bytes_with_extras`).
+    install_star_aux_hooks(extras, &mut restarted);
+    // The binary system, not the star extras, installs these on its stars
+    // (`spyres-binary` `system/init.rs`).
     restarted
         .aux
         .tidal_deformation
@@ -83,22 +91,12 @@ pub fn verify_photo_restart_parity(
         .aux
         .binary_other_torque_implicit
         .clone_from(&continued.aux.binary_other_torque_implicit);
-    restarted
-        .aux
-        .other_overshooting_scheme
-        .clone_from(&continued.aux.other_overshooting_scheme);
-    restarted
-        .aux
-        .other_adjust_mlt_gradt_fraction
-        .clone_from(&continued.aux.other_adjust_mlt_gradt_fraction);
-    restarted
-        .aux
-        .other_mesh_functions
-        .clone_from(&continued.aux.other_mesh_functions);
-    restarted
-        .aux
-        .other_mesh_delta_coeff_factor
-        .clone_from(&continued.aux.other_mesh_delta_coeff_factor);
+    // The photo holds no paths. An upstream restart runs in the same case
+    // directory, where `read_map_specs` opens `RSP_map_columns_filename`
+    // (`star/private/rsp.f90:585-590`) and the RSP step writes its LOGS files
+    // (`rsp.f90:519, 885`), so the restarted model keeps the run's paths.
+    restarted.aux.rsp.case_dir.clone_from(&continued.aux.rsp.case_dir);
+    restarted.aux.rsp.log_dir.clone_from(&continued.aux.rsp.log_dir);
 
     for _ in 0..n_verify_steps {
         star_evolve_step(&mut continued, do_remesh, op_split, true)?;
@@ -292,7 +290,8 @@ pub fn run_test_suite_case_with_extras(
                     && !photo_restart_verified
                     && !abnormal_termination
                 {
-                    let (c1, c2) = verify_photo_restart_parity(&model, 1)?;
+                    let (c1, c2) =
+                        verify_photo_restart_parity(&model, 1, &*extras)?;
                     photo_restart_verified = c1 == c2;
                 }
                 total_steps += rep.steps_taken;
@@ -426,7 +425,8 @@ pub fn run_test_suite_case_with_extras(
                     && !photo_restart_verified
                     && !abnormal_termination
                 {
-                    let (c1, c2) = verify_photo_restart_parity(&model, 1)?;
+                    let (c1, c2) =
+                        verify_photo_restart_parity(&model, 1, &*extras)?;
                     photo_restart_verified = c1 == c2;
                 }
                 if !stage_abnormal

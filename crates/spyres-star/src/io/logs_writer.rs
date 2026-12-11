@@ -106,7 +106,7 @@ impl StarLogsWriter {
         history_interval_override: Option<usize>,
         write_profiles_override: Option<bool>,
     ) -> Result<Self, StarError> {
-        Self::for_stage_with_logs_dir_and_profile_extras(
+        Self::build(
             model,
             case_dir,
             output_root,
@@ -121,6 +121,45 @@ impl StarLogsWriter {
     /// `extra_profile_header_items` / `extra_profile_columns` only when
     /// `profile_starting_model` triggers an initial profile snapshot.
     pub fn for_stage_with_logs_dir_and_profile_extras<F>(
+        model: &mut StarModel,
+        case_dir: &Path,
+        output_root: &Path,
+        stage_logs_dir: Option<&str>,
+        history_interval_override: Option<usize>,
+        write_profiles_override: Option<bool>,
+        fetch_starting_profile_extras: F,
+    ) -> Result<Self, StarError>
+    where
+        F: FnOnce(
+            &StarModel,
+        ) -> Result<
+            (Vec<(String, f64)>, Vec<(String, Vec<f64>)>),
+            StarError,
+        >,
+    {
+        // `profile_starting_model` runs `star_set_vars(id, 0d0, ierr)` on the
+        // star before `save_profile` (`star/job/run_star_support.f90:482-486`);
+        // `dt` is not used by `set_vars` (`star/private/hydro_vars.f90:62-88,
+        // 205-268`).
+        let write_profs = write_profiles_override
+            .unwrap_or(model.controls.output.write_profiles_flag);
+        if model.job.profile_starting_model && write_profs {
+            crate::hydro::vars::set_vars(model)?;
+        }
+        Self::build(
+            model,
+            case_dir,
+            output_root,
+            stage_logs_dir,
+            history_interval_override,
+            write_profiles_override,
+            fetch_starting_profile_extras,
+        )
+    }
+
+    /// Builds the writer and saves the `profile_starting_model` profile from
+    /// `model` as it is (no `set_vars`).
+    fn build<F>(
         model: &StarModel,
         case_dir: &Path,
         output_root: &Path,
