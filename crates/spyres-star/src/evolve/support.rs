@@ -298,7 +298,7 @@ pub fn apply_extra_heat_controls(
             }
             model.aux.extra_heat[..nz].copy_from_slice(&heat);
         }
-    } else if inject_heat != 0.0 && nz > 0 {
+    } else if inject_heat != 0.0 {
         let mut qp1 = 0.0_f64;
         for k in (0..nz).rev() {
             let q00 = model.q[k];
@@ -314,6 +314,27 @@ pub fn apply_extra_heat_controls(
             }
             qp1 = q00;
         }
+        // `star/private/evolve.f90:1674`.
+        model.aux.need_to_setvars = true;
+    } else if model.controls.nonlocal_nico_decay_heat {
+        // Move `eps_nuc` outward from `k1` to the first cell `k` where the
+        // gamma-ray optical depth reaches `dtau_gamma_NiCo_decay_heat`
+        // (`star/private/evolve.f90:1675-1689`).
+        let kap_gamma = model.controls.nonlocal_nico_kap_gamma;
+        let dtau_limit = model.controls.dtau_gamma_nico_decay_heat;
+        for k1 in 0..nz {
+            let mut tau_gamma_sum = 0.0_f64;
+            for k in (0..=k1).rev() {
+                tau_gamma_sum += kap_gamma * model.dm[k]
+                    / (spyres_const::FOUR_PI * model.rmid[k] * model.rmid[k]);
+                if tau_gamma_sum >= dtau_limit {
+                    model.aux.extra_heat[k] +=
+                        model.eps_nuc[k1] * model.dm[k1] / model.dm[k];
+                    break;
+                }
+            }
+        }
+        model.aux.need_to_setvars = true;
     }
 
     let target_e = model
@@ -323,7 +344,7 @@ pub fn apply_extra_heat_controls(
     let total_mass_msun =
         model.controls.mix_wind.total_mass_for_inject_extra_ergs_sec;
     let e_init = model.aux.step_hist.total_energy_initial;
-    if target_e <= e_init || dt <= 0.0 || total_mass_msun <= 0.0 || nz == 0 {
+    if target_e <= e_init || dt <= 0.0 || total_mass_msun <= 0.0 {
         return Ok(());
     }
 
@@ -376,8 +397,9 @@ pub fn apply_extra_heat_controls(
         extra = left_to_inject / (dt * xmstar * qspan);
     }
     if is_bad(extra) {
-        return Err(StarError::MicrophysicsError(format!(
-            "check_for_extra_heat: non-finite extra heat ({extra}) at model {}",
+        // `mesa_error` (`star/private/evolve.f90:1724-1729`).
+        return Err(StarError::InvalidInput(format!(
+            "check_for_extra_heat: bad extra heat ({extra}) at model {}",
             model.model_number
         )));
     }
@@ -413,7 +435,6 @@ pub fn apply_step_pre_physics_with_extras(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     model.aux.mixing.okay_to_set_mixing_info = true;
-    model.aux.mixing.have_new_cz_bdy_info = false;
     model.aux.phase_sep_mixing_mass = -1.0;
     // `gradT_excess_alpha_old` is copied once per step at `new_generation`
     // and `gradT_excess_alpha` is set in `set_start_of_step_info`, before
@@ -503,8 +524,6 @@ pub fn apply_step_pre_physics_with_extras(
         model.aux.eps_wd_sedimentation.fill(0.0);
     }
 
-    apply_extra_heat_controls(model, dt, extras)?;
-
     // `star/private/evolve.f90:648-655`: `do_solve_omega_mix` over half the
     // step, then `set_rotation_info(s, .false., ierr)` and
     // `set_vars_if_needed`. Neither sets `need_to_setvars`
@@ -537,6 +556,24 @@ pub fn apply_step_pre_physics_with_extras(
             // `star/private/hydro_vars.f90:653`.
             model.aux.need_to_setvars = false;
         }
+    }
+
+    // `use_other_pressure` (`star/private/evolve.f90:657-660`) is an
+    // unsupported control (#147). Then `set_vars_if_needed` (`:661-662`),
+    // `check_for_extra_heat` and `set_vars_if_needed` (`:664-666`), and
+    // `set_cz_bdy_mass` unless the step has new boundary info (`:669-672`).
+    if model.aux.need_to_setvars {
+        crate::hydro::vars::set_vars(model)?;
+        model.aux.need_to_setvars = false;
+    }
+    apply_extra_heat_controls(model, dt, extras)?;
+    if model.aux.need_to_setvars {
+        crate::hydro::vars::set_vars(model)?;
+        // `star/private/hydro_vars.f90:653`.
+        model.aux.need_to_setvars = false;
+    }
+    if !model.aux.mixing.have_new_cz_bdy_info {
+        crate::mix::mix_info::set_cz_bdy_mass(model);
     }
     Ok(())
 }
@@ -613,18 +650,11 @@ fn finish_energy_conservation_with_totals(
     model.aux.step_hist.total_turbulent_energy_end = e_turb;
     model.aux.step_hist.total_energy_end = e_end;
 
-    if dt <= 0.0 || nz == 0 {
-        model.aux.step_hist.total_energy_sources_and_sinks = 0.0;
-        model.aux.step_hist.error_in_energy_conservation = 0.0;
-        model.aux.cumulative_energy_error =
-            model.aux.step_hist.cumulative_energy_error_old;
-        return;
-    }
-
+    // `dot_product(s% dm(1:nz), v(1:nz))` (`star/private/evolve.f90:1172-1268`).
     let dot_dm = |vals: &[f64]| -> f64 {
         let mut s = 0.0_f64;
         for k in 0..nz {
-            s += model.dm[k] * vals.get(k).copied().unwrap_or(0.0);
+            s += model.dm[k] * vals[k];
         }
         s
     };
@@ -636,20 +666,20 @@ fn finish_energy_conservation_with_totals(
     }
     let virial_thm_p_avg = 3.0 * virial;
 
-    // `evolve.f90:1176-1181`
-    let total_eps_grav = if model.controls.u_flag {
-        0.0
-    } else {
+    // `evolve.f90:1176-1181`: zeroed with `u_flag` only when nonzero.
+    let mut total_eps_grav = {
         let mut s = 0.0_f64;
         for k in 0..nz {
             s += model.dm[k] * model.eps_grav_ad[k].val;
         }
         dt * s
     };
+    if model.controls.u_flag && total_eps_grav != 0.0 {
+        total_eps_grav = 0.0;
+    }
 
     // `evolve.f90:1220-1235`
-    let using_op_split_burn =
-        model.controls.op_split_burn || model.aux.step_hist.used_op_split_burn;
+    let using_op_split_burn = model.controls.op_split_burn;
     let total_nuclear_heating = if model.controls.eps_nuc_factor == 0.0
         || model.controls.nonlocal_nico_decay_heat
     {
@@ -657,17 +687,11 @@ fn finish_energy_conservation_with_totals(
     } else if using_op_split_burn {
         let mut sum = 0.0_f64;
         for k in 0..nz {
-            let t_start_k = spyres_math::exp(
-                model.ln_t_start.get(k).copied().unwrap_or(model.ln_t[k]),
-            );
+            // `T_start(k) = T(k) = exp(lnT(k))` from the same `lnT`
+            // (`star/private/hydro_vars.f90:724-726`).
+            let t_start_k = spyres_math::exp(model.ln_t_start[k]);
             if t_start_k >= model.controls.op_split_burn_min_t {
-                let burn_eps = model
-                    .aux
-                    .burn_avg_epsnuc
-                    .get(k)
-                    .copied()
-                    .unwrap_or(model.eps_nuc[k]);
-                sum += dt * model.dm[k] * burn_eps;
+                sum += dt * model.dm[k] * model.aux.burn_avg_epsnuc[k];
             } else {
                 sum += dt * model.dm[k] * model.eps_nuc[k];
             }
@@ -684,12 +708,8 @@ fn finish_energy_conservation_with_totals(
         } else {
             let mut neu_sum = 0.0_f64;
             for k in 0..nz {
-                let neu_start = model
-                    .non_nuc_neu_start
-                    .get(k)
-                    .copied()
-                    .unwrap_or(model.non_nuc_neu[k]);
-                neu_sum += (model.non_nuc_neu[k] + neu_start) * model.dm[k];
+                neu_sum += (model.non_nuc_neu[k] + model.non_nuc_neu_start[k])
+                    * model.dm[k];
             }
             (dt * 0.5 * neu_sum, dt * dot_dm(&model.aux.irradiation_heat))
         };
@@ -740,8 +760,7 @@ fn finish_energy_conservation_with_totals(
     // `evolve.f90:1278-1288`
     let total_radiation = rsp_total_radiation.unwrap_or_else(|| {
         let l_theta = crate::hydro::energy::eval_l_theta(model, 0);
-        let l_start_0 =
-            model.lum_start.first().copied().unwrap_or(model.lum[0]);
+        let l_start_0 = model.lum_start[0];
         let l_surf = l_theta * model.lum[0] + (1.0 - l_theta) * l_start_0;
         dt * (l_surf - model.l_center)
     });
@@ -1008,12 +1027,34 @@ pub fn set_start_of_step_info(
         crate::io::report::set_phot_info(model);
         crate::io::report::do_report_entropy(model)?;
     }
-    // `evolve.f90:1784, 1787`.
-    if model.nz > 0 {
-        model.aux.step_hist.starting_t_center = Some(model.t[model.nz - 1]);
-        model.aux.step_hist.prev_ledd =
-            Some(crate::io::report::eval_ledd_erg_s(model));
+    // `s% starting_T_center = s% T(nz)` (`evolve.f90:1784`): with `nz = 0`
+    // MESA reads `T(0)`, outside the array (#169).
+    if model.nz == 0 {
+        return Err(StarError::InvalidInput(String::from(
+            "set_start_of_step_info: nz = 0 reads T(0) out of bounds \
+             (star/private/evolve.f90:1784; #169)",
+        )));
     }
+    model.aux.step_hist.starting_t_center = Some(model.t[model.nz - 1]);
+    // `s% prev_Ledd = eval_Ledd(s,ierr)` (`evolve.f90:1787-1788`):
+    // `eval_Ledd` returns its initial `0d0` with `ierr = -1` when
+    // `get_dtau1` is bad (`star_utils.f90:1779-1782, 855-858`), and
+    // `failed('eval_Ledd ierr')` sets `nonzero_ierr`.
+    if model.cgrav[0] > 0.0 {
+        let dtau1 = model.dm[0] * model.opacity[0]
+            / (spyres_const::FOUR_PI * model.rmid[0] * model.rmid[0]);
+        if is_bad(dtau1) {
+            model.aux.step_hist.prev_ledd = Some(0.0);
+            model.aux.step_hist.result_reason =
+                crate::state::aux_hooks::ResultReason::NonzeroIerr;
+            return Err(StarError::MicrophysicsError(format!(
+                "set_start_of_step_info: eval_Ledd ierr (bad dtau1 {dtau1}) \
+                 (star/private/evolve.f90:1787-1788)"
+            )));
+        }
+    }
+    model.aux.step_hist.prev_ledd =
+        Some(crate::io::report::eval_ledd_erg_s(model));
     if !model.controls.rsp_flag {
         // `evolve.f90:1790-1793`.
         crate::mix::mix_info::set_gradt_excess_alpha(model)?;

@@ -45,6 +45,9 @@ fn test_convective_boundaries_overshoot_diffusion_and_winds_conserve_mass() {
         assert!(net_mass_rate.abs() <= 1.0e-12 * scale);
     }
 
+    // A new star starts at `Teff = -1` (`star/private/init.f90:708`); this
+    // test sets its own surface temperature for the wind.
+    model.teff = 5777.0;
     let mdot =
         set_mdot(&mut model, WindScheme::Dutch, DutchLowTScheme::DeJager, 1.0)
             .expect("set_mdot requires finite positive teff");

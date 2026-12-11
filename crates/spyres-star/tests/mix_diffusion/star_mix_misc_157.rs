@@ -69,6 +69,10 @@ fn build_cpm_ledoux_model() -> StarModel {
     };
     let mut model = load_zams_model(ctrl, StarJobControls::default())
         .expect("load 4 Msun ZAMS");
+    // `finish_load_model` lets a star without saved `mlt_vc` set it
+    // (`star/private/read_model.f90:157-159`); a built star starts with
+    // `okay_to_set_mlt_vc = .false.` (`star/private/init.f90:541`).
+    model.aux.okay_to_set_mlt_vc = true;
     model.dt = 3.418e6 * SECYER;
     model.controls.mix_wind.conv_premix_avoid_increase = true;
     model.controls.mix_wind.conv_premix_time_factor = 1.0;

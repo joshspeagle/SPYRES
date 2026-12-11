@@ -569,6 +569,9 @@ impl InlistBundle {
         {
             j.change_net = b;
         }
+        if let Some(b) = sj.try_get_bool("star_job", "change_initial_net")? {
+            j.change_initial_net = b;
+        }
         if let Some(s) = sj.try_get_str("star_job", "new_net_name")? {
             j.new_net_name = s.to_string();
             if j.change_net {
@@ -887,6 +890,8 @@ impl InlistBundle {
                 max_logt_for_net,
                 max_abar_for_burning,
                 eps_nuc_factor,
+                nonlocal_nico_kap_gamma,
+                dtau_gamma_nico_decay_heat,
                 dxdt_nuc_factor,
                 mesh_delta_coeff,
                 varcontrol_target,
@@ -1551,11 +1556,10 @@ impl InlistBundle {
             "profile_interval",
             0,
         )?;
-        ctrl.try_usize_into(
+        ctrl.try_isize_into(
             "controls",
             &mut o.priority_profile_interval,
             "priority_profile_interval",
-            0,
         )?;
         ctrl.try_isize_into(
             "controls",

@@ -772,18 +772,16 @@ pub(crate) fn load_zams_model_from_catalog_in_range(
         (model.mstar, model.mstar, model.mstar);
     // Upstream `alloc_star_data` initializes `model_number = 0` (`star/private/init.f90:367`).
     (model.model_number, model.star_age) = (0, 0.0);
-    let dt_sec = yrs_for_init_timestep(m_effective) * SECYER;
-    // `model_builder` (`star/private/init.f90:1052-1053`).
-    let dt_next = if model.controls.max_years_for_timestep > 0.0 {
-        // MESA 26.4.1 object __init_MOD_model_builder+0x395: operand order per `maxsd`/`minsd` (#1301).
-        spyres_math::f_min_mesa(
-            SECYER * model.controls.max_years_for_timestep,
-            dt_sec,
-        )
-    } else {
-        dt_sec
-    };
-    (model.dt, model.dt_next, model.dt_old) = (dt_sec, dt_next, 0.0);
+    // `if (s% dt_next <= 0d0) s% dt_next = yrs_for_init_timestep(s)*secyer`
+    // with `dt_next = 0` from `set_starting_star_data`
+    // (`star/private/init.f90:722, 1015-1017`); the cap at
+    // `max_years_for_timestep` follows `finish_load_model`
+    // (`init.f90:1052-1053`).
+    let dt_next = yrs_for_init_timestep(m_effective) * SECYER;
+    // `model_builder` leaves `s% dt = 0` (`star/private/init.f90:896`), so
+    // `finish_load_model`'s `set_vars(s, s% dt, ierr)` sees `dt = 0`
+    // (`star/private/read_model.f90:162`).
+    (model.dt, model.dt_next, model.dt_old) = (0.0, dt_next, 0.0);
     model.finish_init_model()?;
     Ok((model, in_range))
 }

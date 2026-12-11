@@ -45,6 +45,9 @@ fn test_calc_ptot_and_simple_pdv_mlt_pturb_grouping_regression_snapshot() {
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load ZAMS");
+    // A built star has `dt = 0` (`star/private/init.f90:896`); this fixture
+    // takes the step `dt = dt_next`.
+    model.dt = model.dt_next;
     let k = 1;
     let vc_old_neg = -1.27e5_f64;
     let factor = 0.7_f64;

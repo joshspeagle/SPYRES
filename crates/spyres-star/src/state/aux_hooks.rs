@@ -106,6 +106,54 @@ pub struct StepHistoryScalars {
     /// (`star/private/init.f90:508`) and is `-100` after a relax
     /// (`relax.f90:4160`).
     pub model_number_for_last_retry: i64,
+    /// Step attempts, counted after every `do_step_part1`
+    /// (`total_step_attempts`, `star/private/evolve.f90:72`).
+    #[serde(default)]
+    pub total_step_attempts: i64,
+    /// Retries returned by `do_step_part1` or `do_step_part2`
+    /// (`total_step_retries`, `star/private/evolve.f90:80, 485`).
+    #[serde(default)]
+    pub total_step_retries: i64,
+    /// Redos returned by `do_step_part1` or `do_step_part2`
+    /// (`total_step_redos`, `star/private/evolve.f90:76, 481`).
+    #[serde(default)]
+    pub total_step_redos: i64,
+    /// Tries whose `do_step_part2` returned `keep_going` or `terminate`
+    /// (`total_steps_finished`, `star/private/evolve.f90:489`).
+    #[serde(default)]
+    pub total_steps_finished: i64,
+    /// Step attempts made while `doing_relax` (`total_relax_step_attempts`,
+    /// `star/private/evolve.f90:74`).
+    #[serde(default)]
+    pub total_relax_step_attempts: i64,
+    /// Retries while `doing_relax` (`total_relax_step_retries`,
+    /// `star/private/evolve.f90:82, 487`).
+    #[serde(default)]
+    pub total_relax_step_retries: i64,
+    /// Redos while `doing_relax` (`total_relax_step_redos`,
+    /// `star/private/evolve.f90:78, 483`).
+    #[serde(default)]
+    pub total_relax_step_redos: i64,
+    /// Finished tries while `doing_relax` (`total_relax_steps_finished`,
+    /// `star/private/evolve.f90:491`).
+    #[serde(default)]
+    pub total_relax_steps_finished: i64,
+    /// `dt_next` at the first model of the run in s (`initial_timestep`,
+    /// `star/private/evolve.f90:366`; zeroed by `star/private/init.f90:753`).
+    #[serde(default)]
+    pub initial_timestep: f64,
+    /// `L_center` at the first model of the run (`initial_L_center`,
+    /// `star/private/evolve.f90:367`).
+    #[serde(default)]
+    pub initial_l_center: f64,
+    /// `R_center` at the first model of the run in cm (`initial_R_center`,
+    /// `star/private/evolve.f90:368`).
+    #[serde(default)]
+    pub initial_r_center: f64,
+    /// `v_center` at the first model of the run in cm/s (`initial_v_center`,
+    /// `star/private/evolve.f90:369`).
+    #[serde(default)]
+    pub initial_v_center: f64,
     /// Per-step global energy conservation residual in $\mathrm{erg}$ (`error_in_energy_conservation`).
     pub error_in_energy_conservation: f64,
     /// End-of-step total energy in $\mathrm{erg}$ (`total_energy_end`).
@@ -348,6 +396,18 @@ impl Default for StepHistoryScalars {
             num_rotation_solver_steps: 0,
             timestep_hold: 0,
             model_number_for_last_retry: 0,
+            total_step_attempts: 0,
+            total_step_retries: 0,
+            total_step_redos: 0,
+            total_steps_finished: 0,
+            total_relax_step_attempts: 0,
+            total_relax_step_retries: 0,
+            total_relax_step_redos: 0,
+            total_relax_steps_finished: 0,
+            initial_timestep: 0.0,
+            initial_l_center: 0.0,
+            initial_r_center: 0.0,
+            initial_v_center: 0.0,
             error_in_energy_conservation: 0.0,
             total_energy_end: 0.0,
             total_internal_energy_end: 0.0,
@@ -389,7 +449,9 @@ impl Default for StepHistoryScalars {
             super_eddington_wind_mdot: 0.0,
             doing_rlo_wind: false,
             explicit_mstar_dot: 0.0,
-            phase_of_evolution: 1,
+            // `alloc_star_data` sets `phase_starting` (1) and
+            // `set_starting_star_data` then `0` (`star/private/init.f90:338, 734`).
+            phase_of_evolution: 0,
             using_revised_max_yr_dt: false,
             revised_max_yr_dt: 0.0,
             astero_using_revised_max_yr_dt: false,
@@ -404,7 +466,8 @@ impl Default for StepHistoryScalars {
             result_reason: ResultReason::Normal,
             need_to_update_history_now: false,
             need_to_save_profiles_now: false,
-            save_profiles_model_priority: 1,
+            // `set_starting_star_data` (`star/private/init.f90:761`).
+            save_profiles_model_priority: 0,
             history_interval_override: None,
             dt_next_unclipped: -1.0,
             dt_why_count: default_dt_why_counts(),

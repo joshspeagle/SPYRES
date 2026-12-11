@@ -194,6 +194,11 @@ fn test_eval_face_mlt_semiconvection_thermohaline_and_tdc_dispatch() {
     let mut model =
         load_zams_model(solar_zams_controls(), StarJobControls::default())
             .expect("load 1 Msun ZAMS");
+    // A new star has `okay_to_set_mlt_vc = .false.` until
+    // `finish_load_model` sets it (`star/private/init.f90:541`,
+    // `star/private/read_model.f90:157-159`); this test calls the MLT
+    // routines directly, so it sets the flag as `finish_load_model` would.
+    model.aux.okay_to_set_mlt_vc = true;
     set_hydro_vars(&mut model, true, true).expect("set_hydro_vars");
 
     // Pick a radiative interior face `k_rad`

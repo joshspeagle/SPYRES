@@ -254,6 +254,158 @@ fn init_or_update_model_impl(
     Ok(outcome)
 }
 
+/// Runs [`model_builder_tail`] with the settings `model_builder` holds
+/// around it (`star/private/init.f90:915-922, 1120-1122`):
+/// `num_trace_history_values = 0` for the tail, restored afterwards, and
+/// `doing_first_model_of_run = .true.` before and after it. The
+/// `warning_limit_for_max_residual = 1` it also holds only changes terminal
+/// output (`star/private/star_solver.f90:194, 615-617`), which `SPYRES` does
+/// not store on the model.
+///
+/// # Errors
+/// The errors of [`model_builder_tail`].
+pub(crate) fn run_model_builder_tail(
+    model: &mut StarModel,
+    did_create_pre_ms: bool,
+    did_create_initial_model: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
+    let saved_trace_vals = model.controls.output.num_trace_history_values;
+    model.controls.output.num_trace_history_values = 0;
+    model.doing_first_model_of_run = true;
+    let res = model_builder_tail(
+        model,
+        did_create_pre_ms,
+        did_create_initial_model,
+        extras,
+    );
+    model.doing_first_model_of_run = true;
+    model.controls.output.num_trace_history_values = saved_trace_vals;
+    res
+}
+
+/// The tail of `model_builder` after the model is read or built
+/// (`star/private/init.f90:1042-1118`), for a non-`RSP` star.
+///
+/// # Errors
+/// Propagates errors from `finish_load_model`, `set_phase_of_evolution` and
+/// the relaxes.
+fn model_builder_tail(
+    model: &mut StarModel,
+    did_create_pre_ms: bool,
+    did_create_initial_model: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
+    // `do k=1,s% nz; s% extra_heat(k) = 0` (`init.f90:1042-1044`).
+    // `extra_heat` is an `auto_diff` value, so its partials clear too.
+    let nz = model.nz;
+    let aux = &mut model.aux;
+    for v in [
+        &mut aux.extra_heat,
+        &mut aux.d_extra_heat_dlnd,
+        &mut aux.d_extra_heat_dlnt,
+    ] {
+        v.iter_mut().take(nz).for_each(|x| *x = 0.0);
+    }
+    finish_load_model(model, extras)?;
+    if model.controls.max_years_for_timestep > 0.0 {
+        // `init.f90:1052-1053`, `star/make/init.o:0x8f0`
+        // (`minsd dt_next, secyer*max_years`).
+        model.dt_next = spyres_math::f_min_mesa(
+            SECYER * model.controls.max_years_for_timestep,
+            model.dt_next,
+        );
+    }
+    // `call set_phase_of_evolution(s)` (`init.f90:1054`), with
+    // `doing_first_model_of_run = .true.` from `init.f90:921`.
+    crate::evolve::core_masses::set_phase_of_evolution_checked(
+        model,
+        model.doing_first_model_of_run,
+    )?;
+    // `eval_deltaM_total_energy_integrals(s, 1, s% nz, s% mstar, .false.,
+    // ...)` (`init.f90:1064-1075`). `SPYRES` keeps `s% total_energy`; the
+    // other totals are recomputed where history and profiles read them.
+    let (_, (_, _, _, _, _, total_energy)) =
+        crate::evolve::support::eval_delta_m_total_energy_integrals(
+            model,
+            0,
+            model.nz,
+            model.mstar,
+            false,
+        );
+    model.aux.total_energy = total_energy;
+    if did_create_pre_ms {
+        relax_after_create_pre_ms_model(model, extras)?;
+    } else if did_create_initial_model
+        && model.job.initial_model_relax_num_steps > 0
+    {
+        // `init.f90:1110-1118`.
+        let (num_steps, dt_next) =
+            (model.job.initial_model_relax_num_steps, model.dt_next);
+        do_relax_num_steps(model, num_steps, dt_next, extras)?;
+    }
+    Ok(())
+}
+
+/// The checks `do_load1_star` makes before it picks a route
+/// (`star/job/run_star_support.f90:1612-1706`), for a star with no model yet.
+///
+/// A photo restart (`restart_photo` in the case directory, found by
+/// `doing_a_restart`, `star/job/run_star_support.f90:433-442`) is read by
+/// `load_restart_photo` (`star/private/init.f90:839-846, 908-923`) from a
+/// MESA binary photo, which a `SPYRES` photo cannot hold, so it is an explicit
+/// error rather than a fresh start. `load_saved_photo` and
+/// `create_merger_model` are rejected as unsupported controls when the
+/// inlist is read (`#147`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] for a photo restart, for the
+/// conflicting route flags upstream stops on with `mesa_error`
+/// (`run_star_support.f90:1635-1645, 1655-1659`), and for
+/// `create_RSP2_model`, whose `model_builder` route stops with
+/// `mesa_error('need to add build_rsp2_model')`
+/// (`star/private/init.f90:1026-1029`).
+fn check_load1_star_dispatch(bundle: &InlistBundle) -> Result<(), StarError> {
+    let job = &bundle.job;
+    let restart_photo = bundle.case_dir.join("restart_photo");
+    if crate::init::init_extra::doing_restart(&restart_photo) {
+        return Err(StarError::InvalidInput(format!(
+            "restart from '{}' (load_restart_photo, star/private/init.f90:839-846, 908-923) \
+             needs a MESA binary photo, which SPYRES photos cannot hold",
+            restart_photo.display()
+        )));
+    }
+    if job.load_saved_model {
+        if job.create_pre_ms_model {
+            return Err(StarError::InvalidInput(String::from(
+                "you have both load_saved_model and create_pre_main_sequence_model set true \
+                 (star/job/run_star_support.f90:1635-1639)",
+            )));
+        }
+        if job.create_initial_model {
+            return Err(StarError::InvalidInput(String::from(
+                "you have both load_saved_model and create_initial_model set true \
+                 (star/job/run_star_support.f90:1641-1645)",
+            )));
+        }
+        return Ok(());
+    }
+    if job.create_pre_ms_model {
+        if job.create_initial_model {
+            return Err(StarError::InvalidInput(String::from(
+                "you have both create_pre_main_sequence_model and create_initial_model set true \
+                 (star/job/run_star_support.f90:1655-1659)",
+            )));
+        }
+        return Ok(());
+    }
+    if !job.create_rsp_model && bundle.controls.rsp2.create_rsp2_model {
+        // `star_create_RSP2_model` (`run_star_support.f90:1673-1676`).
+        crate::init::init_extra::create_rsp2_model(&bundle.case_dir)?;
+    }
+    Ok(())
+}
+
 fn init_or_update_model_impl_inner(
     bundle: &InlistBundle,
     mut existing_model: Option<StarModel>,
@@ -308,6 +460,9 @@ fn init_or_update_model_impl_inner(
             ))
         })?;
     }
+    if existing_model.is_none() {
+        check_load1_star_dispatch(bundle)?;
+    }
     match crate::rsp::driver::init_rsp_model_from_bundle(
         bundle,
         &mut existing_model,
@@ -351,7 +506,12 @@ fn init_or_update_model_impl_inner(
     // the `.mod` file the earlier stage saved.
     let restart = false;
     let had_existing_model = existing_model.is_some();
-    let mut model = if let Some(prev) = existing_model {
+    let mut model = if let Some(mut prev) = existing_model {
+        // `model_builder` starts with `s% dt = 0` and `s% termination_code =
+        // -1` (`star/private/init.f90:896-897`); the routes below build or
+        // read a new star, which starts that way.
+        prev.dt = 0.0;
+        prev.aux.step_hist.termination_code = None;
         prev
     } else if job.load_saved_model {
         did_load_saved_model = true;
@@ -392,15 +552,10 @@ fn init_or_update_model_impl_inner(
                         "use_other_build_initial_model = .true. requires an other_build_initial_model hook",
                     ))
                 })?;
-            let mut dt_next = 1.0e-5 * SECYER;
-            if built.controls.max_years_for_timestep > 0.0 {
-                // `star/private/init.f90:1053`, `star/make/init.o:0x8f0`.
-                dt_next = spyres_autodiff::f_min_mesa(
-                    SECYER * built.controls.max_years_for_timestep,
-                    dt_next,
-                );
-            }
-            built.dt_next = dt_next;
+            // `s% dt = 0` from `init.f90:896`; the cap at
+            // `max_years_for_timestep` comes in `model_builder_tail`.
+            built.dt = 0.0;
+            built.dt_next = 1.0e-5 * SECYER;
             built
         } else {
             did_create_initial_model = true;
@@ -431,35 +586,35 @@ fn init_or_update_model_impl_inner(
             crate::init::zams::relax_out_of_range_zams_mass(
                 &mut m, init_mass, extras,
             )?;
-            // `model_builder` caps the result at `max_years_for_timestep`
-            // (`star/private/init.f90:1052-1053`, `init.o:0x8f0`).
-            if m.controls.max_years_for_timestep > 0.0 {
-                m.dt_next = spyres_math::f_min_mesa(
-                    SECYER * m.controls.max_years_for_timestep,
-                    m.dt_next,
-                );
-            }
         }
         m
     };
 
-    // Multi-stage handoffs carry a `.mod`-equivalent model across stages;
-    // restore pre-clip `dt_next_unclipped` when `max_age` clipped `dt_next` to
-    // `0` (`write_model.f90:229`) and apply MESA's `dt_next <= 0` fallback
-    // (`init.f90:932, 1015-1016`).
-    if model.dt_next <= 0.0
-        && (had_existing_model || did_load_saved_model)
-        && model.aux.step_hist.dt_next_unclipped > 0.0
-    {
-        model.dt_next = model.aux.step_hist.dt_next_unclipped;
-    }
-    if had_existing_model {
+    if did_load_saved_model {
+        // `if (s% dt_next < 0) s% dt_next = yrs_for_init_timestep(s)*secyer`
+        // after `do_read_saved_model` (`star/private/init.f90:932`): a
+        // `.mod` file without a previous-model block leaves `dt_next = -1`,
+        // and a saved `dt_next` of `0` is kept.
+        if model.dt_next < 0.0 {
+            model.dt_next = crate::init::zams::yrs_for_init_timestep(
+                model.controls.initial_mass,
+            ) * SECYER;
+        }
+    } else if had_existing_model && !existing_is_zams_seed {
+        // An in-memory model handed over by an API caller stands in for the
+        // `.mod` file a stage writes and the next one reads: the writer
+        // stores `dt_next_unclipped` (`star/private/write_model.f90:229`),
+        // so `dt_next` clipped to `0` by `max_age` is restored, and the
+        // reader's fallback applies (`star/private/init.f90:932`).
+        if model.dt_next <= 0.0 && model.aux.step_hist.dt_next_unclipped > 0.0 {
+            model.dt_next = model.aux.step_hist.dt_next_unclipped;
+        }
         model.aux.step_hist.dt_next_unclipped = -1.0;
-    }
-    if model.dt_next <= 0.0 {
-        model.dt_next = crate::init::zams::yrs_for_init_timestep(
-            model.controls.initial_mass,
-        ) * SECYER;
+        if model.dt_next <= 0.0 {
+            model.dt_next = crate::init::zams::yrs_for_init_timestep(
+                model.controls.initial_mass,
+            ) * SECYER;
+        }
     }
 
     // Preserve active model state across stages / `.mod` loads unless overridden
@@ -510,45 +665,30 @@ fn init_or_update_model_impl_inner(
     model.tau_base =
         crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
 
-    // `star_read_model` ends in `finish_load_model`
-    // (`star/private/read_model.f90:69-205`), before
-    // `do_star_job_controls_after` changes the net
+    // Every `model_builder` route ends in the same tail
+    // (`star/private/init.f90:1042-1121`): `extra_heat` is cleared,
+    // `finish_load_model` runs `set_vars` with `s% dt = 0` (or the saved
+    // `dt`), `dt_next` is capped at `max_years_for_timestep`, the phase of
+    // evolution and the total-energy integrals are set, and a new pre-MS or
+    // initial model is relaxed. `num_trace_history_values` is zero
+    // throughout (`init.f90:915-916, 1121`) so those relaxes do not trigger
+    // `do_get_data_for_history_columns`. `star_read_model` and `star_load_zams`
+    // reach the tail before `do_star_job_controls_after` changes the net
     // (`star/job/run_star_support.f90:1912-1916`); its `set_vars` sets the
     // `mlt_D` that `set_new_abundances` reads in `get_test_lgT`
     // (`star/private/adjust_xyz.f90:617-626`).
-    // `model_builder` ends `do_load_zams_model` and `do_create_initial_model`
-    // in the same `finish_load_model` (`star/private/init.f90:1007-1016,
-    // 1046`), so `extras_start_step` / `do_star_job_controls_after` see `Teff`
-    // and the cached photosphere summary when no relax follows.
     if did_load_saved_model
         || did_load_zams_model
-        || ((did_create_initial_model || did_use_other_build_initial)
-            && model.job.initial_model_relax_num_steps <= 0)
+        || did_create_pre_ms
+        || did_create_initial_model
+        || did_use_other_build_initial
     {
-        finish_load_model(&mut model, extras)?;
-    }
-
-    // `model_builder` relaxes a newly built model before the `&star_job`
-    // controls applied after loading (`star/private/init.f90:1077-1118`,
-    // `star/job/run_star_support.f90:1653-1699`), temporarily zeroing
-    // `num_trace_history_values` so those initial relaxes do not trigger
-    // `do_get_data_for_history_columns` (`init.f90:915-916, 1121`).
-    if did_create_pre_ms {
-        let saved_trace_vals = model.controls.output.num_trace_history_values;
-        model.controls.output.num_trace_history_values = 0;
-        prepare_new_model_for_relax(&mut model, extras)?;
-        relax_after_create_pre_ms_model(&mut model, extras)?;
-        model.controls.output.num_trace_history_values = saved_trace_vals;
-    } else if (did_create_initial_model || did_use_other_build_initial)
-        && model.job.initial_model_relax_num_steps > 0
-    {
-        let saved_trace_vals = model.controls.output.num_trace_history_values;
-        model.controls.output.num_trace_history_values = 0;
-        prepare_new_model_for_relax(&mut model, extras)?;
-        let (num_steps, dt_next) =
-            (model.job.initial_model_relax_num_steps, model.dt_next);
-        do_relax_num_steps(&mut model, num_steps, dt_next, extras)?;
-        model.controls.output.num_trace_history_values = saved_trace_vals;
+        run_model_builder_tail(
+            &mut model,
+            did_create_pre_ms,
+            did_create_initial_model || did_use_other_build_initial,
+            extras,
+        )?;
     }
 
     // 1. Reaction network switching (`change_net` / `change_initial_net`)

@@ -196,16 +196,20 @@ pub fn virial_thm_rel_err_exceeds_warn_limit(model: &StarModel) -> Option<f64> {
 /// When `explicit_filename` is empty, writes
 /// `<case_dir>/<photo_directory>/<photo_restart_filename(model_number, photo_digits)>`.
 /// When `explicit_filename` is non-empty, writes `<case_dir>/<explicit_filename>`.
-/// Returns `Ok(None)` if `case_dir` no longer exists (for example, when an
-/// in-memory benchmark caller already dropped its temporary staging directory).
+///
+/// `case_dir` stands for MESA's working directory. A missing `case_dir` is
+/// an I/O error: `output_to_file` fails its `open` and `finish_step`
+/// terminates with `nonzero_ierr` (`star/private/evolve.f90:2352-2358`,
+/// `evolve_support.f90:293-299`). An empty `photo_directory` is rejected
+/// rather than writing `'/' // num_str` at the filesystem root as MESA
+/// would (`evolve_support.f90:263`). The photo format here does not carry
+/// `most_recent_photo_name` (`evolve_support.f90:296`,
+/// `photo_out.f90:123`), so it is not kept.
 pub(super) fn write_photo_to_case_dir(
     model: &StarModel,
     case_dir: &Path,
     explicit_filename: &str,
 ) -> Result<Option<PathBuf>, StarError> {
-    if !case_dir.exists() {
-        return Ok(None);
-    }
     if !case_dir.is_dir() {
         return Err(StarError::IoError(format!(
             "photo output case_dir '{}' is not a directory",

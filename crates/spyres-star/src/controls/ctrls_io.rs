@@ -20620,7 +20620,8 @@ fn apply_control_bucket_p_r(
         }
         "priority_profile_interval" => {
             reject_scalar_subscript(assign, "controls")?;
-            let typed = assign_expect_usize(assign, "controls")?;
+            // Signed `integer` (`star_data/private/star_controls.inc:177`).
+            let typed = assign_expect_isize(assign, "controls")?;
             nml.priority_profile_interval = typed as i64;
             controls.output.priority_profile_interval = typed;
             Ok(true)

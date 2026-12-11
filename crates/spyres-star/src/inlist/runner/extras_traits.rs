@@ -70,6 +70,28 @@ pub trait StarExtras {
     fn extras_start_step(&mut self, _m: &mut StarModel) -> ExtrasDirective {
         ExtrasDirective::KeepGoing
     }
+    /// End of `new_generation`: where MESA copies `extra_work`,
+    /// `extra_iwork`, `ixtra`, `xtra` and `lxtra` into their `*_old`
+    /// copies and calls `other_new_generation`
+    /// (`star/private/evolve_support.f90:107-119`). An implementation that
+    /// keeps per-step state of its own saves it here. Default: no-op.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when the hook fails (`ierr` of
+    /// `other_new_generation`).
+    fn other_new_generation(
+        &mut self,
+        _m: &mut StarModel,
+    ) -> Result<(), StarError> {
+        Ok(())
+    }
+    /// End of `set_current_to_old`: where MESA restores `extra_work`,
+    /// `extra_iwork`, `ixtra`, `xtra` and `lxtra` from their `*_old` copies
+    /// and calls `other_set_current_to_old`
+    /// (`star/private/evolve_support.f90:224-236`), on every retry and redo.
+    /// An implementation restores here the state it saved in
+    /// [`Self::other_new_generation`]. Default: no-op.
+    fn other_set_current_to_old(&mut self, _m: &mut StarModel) {}
     /// Invoked immediately after a step converges to check custom limits.
     fn extras_check_model(&mut self, _m: &mut StarModel) -> ExtrasDirective {
         ExtrasDirective::KeepGoing

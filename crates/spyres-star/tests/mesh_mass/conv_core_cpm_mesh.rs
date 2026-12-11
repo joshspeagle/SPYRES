@@ -30,6 +30,10 @@ fn build_cpm_test_model(mass: f64, zbase: f64) -> StarModel {
     };
     let mut model = load_zams_model(ctrl, StarJobControls::default())
         .expect("load ZAMS model");
+    // `finish_load_model` lets a star without saved `mlt_vc` set it
+    // (`star/private/read_model.f90:157-159`); a built star starts with
+    // `okay_to_set_mlt_vc = .false.` (`star/private/init.f90:541`).
+    model.aux.okay_to_set_mlt_vc = true;
     model.dt = 3.418e6 * SECYER;
     model.controls.mix_wind.conv_premix_avoid_increase = true;
     model.controls.mix_wind.conv_premix_time_factor = 1.0;
@@ -64,6 +68,13 @@ fn load_high_z_1p3_zams() -> StarModel {
     };
     let mut model =
         load_zams_model(ctrl, StarJobControls::default()).expect("1.3M ZAMS");
+    // `finish_load_model` lets a star without saved `mlt_vc` set it
+    // (`star/private/read_model.f90:157-159`); a built star starts with
+    // `okay_to_set_mlt_vc = .false.` (`star/private/init.f90:541`).
+    model.aux.okay_to_set_mlt_vc = true;
+    // A built star has `dt = 0` (`star/private/init.f90:896`); this fixture
+    // takes the step `dt = dt_next`.
+    model.dt = model.dt_next;
     model.controls.initial_z = 0.04;
     model.controls.zbase = 0.04;
     model

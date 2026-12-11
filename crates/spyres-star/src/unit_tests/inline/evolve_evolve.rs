@@ -427,3 +427,187 @@ fn test_floor_to_i32_matches_cvttsd2si_floor_sequence() {
     assert_eq!(super::floor_to_i32(-1.0e99), i32::MAX);
     assert_eq!(super::floor_to_i32(f64::NAN), i32::MAX);
 }
+
+fn zams_1m() -> StarModel {
+    load_zams_model(
+        StarControls {
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("zams")
+}
+
+/// `do_evolve_step_part1` counts every try as an attempt and a `retry` as a
+/// retry; `do_evolve_step_part2` counts `retry` as a retry and anything else
+/// as finished, with the relax counters following while `doing_relax`
+/// (`star/private/evolve.f90:72-83, 480-492`); `history.f90:1557-1559`
+/// reports steps taken as attempts minus retries minus redos.
+#[test]
+fn test_step_counters_follow_part1_and_part2_outcomes_and_relax_flag() {
+    let mut m = zams_1m();
+    count_step_part1(&mut m, false);
+    count_step_part2(&mut m, false);
+    count_step_part1(&mut m, true);
+    m.aux.doing_relax = true;
+    count_step_part1(&mut m, false);
+    count_step_part2(&mut m, true);
+    let sh = &m.aux.step_hist;
+    assert_eq!(sh.total_step_attempts, 3);
+    assert_eq!(sh.total_step_retries, 2);
+    assert_eq!(sh.total_step_redos, 0);
+    assert_eq!(sh.total_steps_finished, 1);
+    assert_eq!(sh.total_relax_step_attempts, 1);
+    assert_eq!(sh.total_relax_step_retries, 1);
+    assert_eq!(sh.total_relax_steps_finished, 0);
+    let saved = StepCounters::take(&m);
+    m.aux.step_hist = StepHistoryScalars::default();
+    saved.put(&mut m);
+    assert_eq!(m.aux.step_hist.total_step_attempts, 3);
+    assert_eq!(m.aux.step_hist.total_relax_step_retries, 1);
+}
+
+/// `is_bad(s% dt)` and `timestep_hold > model_number + 10000` are
+/// `mesa_error` stops, and `u_flag .and. v_flag` terminates the try
+/// (`star/private/evolve.f90:57-60, 323-331`).
+#[test]
+fn test_step_entry_checks_stop_on_bad_dt_and_hold_and_terminate_on_u_and_v() {
+    let mut m = zams_1m();
+    m.dt = 1.0;
+    assert!(do_step_part1_entry_checks(&m).is_ok());
+    m.dt = f64::NAN;
+    assert!(matches!(
+        do_step_part1_entry_checks(&m),
+        Err(StarError::InvalidInput(_))
+    ));
+    m.dt = 1.0;
+    m.aux.step_hist.timestep_hold = m.model_number as i64 + 10001;
+    assert!(matches!(
+        do_step_part1_entry_checks(&m),
+        Err(StarError::InvalidInput(_))
+    ));
+    m.aux.step_hist.timestep_hold = m.model_number as i64 + 10000;
+    assert!(do_step_part1_entry_checks(&m).is_ok());
+    m.controls.u_flag = true;
+    m.controls.v_flag = true;
+    assert!(matches!(
+        do_step_part1_entry_checks(&m),
+        Err(StarError::Terminated { .. })
+    ));
+}
+
+/// On the first model of a run every try stores `initial_timestep`,
+/// `initial_L_center`, `initial_R_center` and `initial_v_center` and sets
+/// `timestep_hold = -111` (`star/private/evolve.f90:366-370`); the per-try
+/// resets clear `retry_message` and `have_mixing_info`
+/// (`star/private/evolve.f90:313-320`).
+#[test]
+fn test_first_model_info_and_try_resets_set_upstream_values() {
+    let mut m = zams_1m();
+    m.doing_first_model_of_run = true;
+    m.dt_next = 123.0;
+    m.r_center = 4.0;
+    set_first_model_of_run_info(&mut m);
+    assert_eq!(
+        m.aux.step_hist.initial_timestep.to_bits(),
+        123.0_f64.to_bits()
+    );
+    assert_eq!(
+        m.aux.step_hist.initial_r_center.to_bits(),
+        4.0_f64.to_bits()
+    );
+    assert_eq!(m.aux.step_hist.timestep_hold, -111);
+    m.doing_first_model_of_run = false;
+    m.dt_next = 5.0;
+    set_first_model_of_run_info(&mut m);
+    assert_eq!(
+        m.aux.step_hist.initial_timestep.to_bits(),
+        123.0_f64.to_bits()
+    );
+    m.retry_message = String::from("x");
+    m.aux.mixing.have_mixing_info = true;
+    m.aux.mixing.okay_to_set_mixing_info = false;
+    do_step_part1_try_resets(&mut m);
+    assert_eq!(m.retry_message, "");
+    assert!(!m.aux.mixing.have_mixing_info);
+    assert!(m.aux.mixing.okay_to_set_mixing_info);
+}
+
+/// `set_current_to_old` leaves `time` and `eps_mdot` alone, restores `Teff`
+/// even when `Teff_old` is not positive, and ends with `need_to_setvars`
+/// (`star/private/evolve_support.f90:147-238`).
+#[test]
+fn test_set_current_to_old_keeps_time_and_eps_mdot_and_needs_setvars() {
+    let mut m = zams_1m();
+    m.save_old_values();
+    m.aux.step_hist.teff_old = 0.0;
+    m.time_sec = 7.0;
+    m.eps_mdot.fill(3.0);
+    m.aux.need_to_setvars = false;
+    restore_from_old(&mut m).expect("set_current_to_old");
+    assert_eq!(m.time_sec.to_bits(), 7.0_f64.to_bits());
+    assert!(m.eps_mdot.iter().all(|v| v.to_bits() == 3.0_f64.to_bits()));
+    assert_eq!(m.teff.to_bits(), 0.0_f64.to_bits());
+    assert!(m.aux.need_to_setvars);
+}
+
+fn latch_with(m: &mut StarModel) -> Result<(bool, i32), StarError> {
+    let (mut hist, mut prof, mut prio) = (false, false, 0_i32);
+    latch_report_flags_after_limit_outcome(
+        m,
+        &LimitCheckOutcome::KeepGoing,
+        &mut hist,
+        &mut prof,
+        &mut prio,
+    )?;
+    Ok((prof, prio))
+}
+
+/// `model_number == profile_model` or `doing_first_model_of_run`
+/// short-circuits the `.or.` chain, so `mod(model_number,
+/// priority_profile_interval)` is never evaluated and a zero interval sets
+/// phase priority without error (`star/private/do_one_utils.f90:1526-1533`,
+/// `do_one_utils.o` 0x981c-0x9843).
+#[test]
+fn test_profile_priority_short_circuits_before_zero_priority_interval_mod() {
+    let mut m = zams_1m();
+    m.controls.output.history_interval = 1;
+    m.controls.output.write_profiles_flag = true;
+    m.controls.output.priority_profile_interval = 0;
+    m.controls.output.profile_interval = 50;
+    m.doing_first_model_of_run = false;
+    m.model_number = 7;
+    m.controls.output.profile_model = 7;
+    assert_eq!(latch_with(&mut m).expect("profile_model"), (true, 2));
+    m.controls.output.profile_model = -1;
+    m.doing_first_model_of_run = true;
+    assert_eq!(latch_with(&mut m).expect("first model"), (true, 2));
+    // Not on a profile_interval model: no mod by the priority interval.
+    m.doing_first_model_of_run = false;
+    assert_eq!(latch_with(&mut m).expect("off interval"), (false, 0));
+}
+
+/// On a `profile_interval` model that is neither `profile_model` nor the
+/// first model, upstream divides by `priority_profile_interval` with no
+/// guard (`do_one_utils.o` 0x9904); zero is an explicit error (#169), and a
+/// negative interval is a signed `mod` (`star/private/do_one_utils.f90:1530-1532`).
+#[test]
+fn test_zero_priority_profile_interval_on_mod_path_is_an_explicit_error() {
+    let mut m = zams_1m();
+    m.controls.output.history_interval = 1;
+    m.controls.output.write_profiles_flag = true;
+    m.controls.output.profile_interval = 50;
+    m.controls.output.profile_model = -1;
+    m.doing_first_model_of_run = false;
+    m.model_number = 100;
+    m.controls.output.priority_profile_interval = 0;
+    assert!(matches!(
+        latch_with(&mut m),
+        Err(StarError::InvalidInput(_))
+    ));
+    m.controls.output.priority_profile_interval = -100;
+    assert_eq!(latch_with(&mut m).expect("negative interval"), (true, 2));
+    m.controls.output.priority_profile_interval = 30;
+    assert_eq!(latch_with(&mut m).expect("not a multiple"), (true, 1));
+}

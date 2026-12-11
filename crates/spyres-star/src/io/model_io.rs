@@ -381,7 +381,6 @@ pub fn write_mod_string(model: &StarModel) -> Result<String, StarError> {
 /// Parsed `.mod` scalar header state produced by [`read_properties`].
 struct ParsedModHeader {
     props: SavedModelProperties,
-    dt_yrs: Option<f64>,
     total_energy: f64,
     mod_powers: [f64; 5],
     file_type_opt: Option<u32>,
@@ -506,7 +505,10 @@ fn read_properties<'a>(
         tsurf_factor: 1.0,
         opacity_factor: controls.opacity_factor,
         xmstar: -1.0,
-        teff: 5777.0,
+        // `read_properties` updates `s% Teff` in place, which
+        // `set_starting_star_data` left at `-1`
+        // (`star/private/read_model.f90:284`, `star/private/init.f90:708`).
+        teff: -1.0,
         crystal_core_boundary_mass: -1.0,
         model_number: 1,
         power_h_burn: -1.0,
@@ -516,7 +518,6 @@ fn read_properties<'a>(
         power_nuc_burn: -1.0,
         ..SavedModelProperties::default()
     };
-    let mut dt_yrs = None;
     let mut total_energy = 0.0_f64;
     let mut file_type_opt: Option<u32> = None;
     let mut header_line = String::new();
@@ -612,14 +613,10 @@ fn read_properties<'a>(
                     props.net_name = v.trim_matches(['\'', '"']).to_string();
                 }
             }
-            "year_for_time_step" => {
-                let mut yr_dt = 0.0_f64;
-                if match_keyword("year_for_time_step", trimmed, &mut yr_dt) {
-                    dt_yrs = Some(yr_dt);
-                } else {
-                    dt_yrs = Some(parse_fortran_f64(v)?);
-                }
-            }
+            // `read_properties` has no `year_for_time_step` keyword, so the
+            // line is skipped and never sets a timestep
+            // (`star/private/read_model.f90:811-843`).
+            "year_for_time_step" => {}
             "total_energy" => {
                 if !match_keyword("total_energy", trimmed, &mut total_energy) {
                     total_energy = parse_fortran_f64(v)?;
@@ -640,7 +637,6 @@ fn read_properties<'a>(
     ];
     Ok(ParsedModHeader {
         props,
-        dt_yrs,
         total_energy,
         mod_powers,
         file_type_opt,
@@ -793,12 +789,11 @@ fn read1_model<'a>(
 fn read_prev_properties<'a>(
     lines: &mut impl Iterator<Item = &'a str>,
     model: &mut StarModel,
-) -> Result<(f64, f64), StarError> {
+) -> Result<f64, StarError> {
     let mut prev_mass_opt = None;
     let mut prev_dt_opt = None;
     let mut prev_dt_next_opt = None;
     let mut parsed_mstar_old = model.mstar_old;
-    let mut parsed_dt_old = model.dt_old;
     let mut tmp = 0.0_f64;
 
     for line in lines {
@@ -816,7 +811,6 @@ fn read_prev_properties<'a>(
             prev_mass_opt = Some(tmp);
         } else if match_keyword("timestep (seconds)", t, &mut tmp) {
             // `read_model.f90:490`: `timestep (seconds)` unconditionally sets `s% dt`.
-            parsed_dt_old = tmp;
             model.dt = tmp;
             prev_dt_opt = Some(tmp);
         } else if match_keyword("dt_next (seconds)", t, &mut tmp) {
@@ -845,7 +839,7 @@ fn read_prev_properties<'a>(
              (`star/private/read_model.f90:513-516`)",
         )));
     }
-    Ok((parsed_mstar_old, parsed_dt_old))
+    Ok(parsed_mstar_old)
 }
 
 /// Reads the trailing previous-model block when `bit_for_2models` is set
@@ -854,10 +848,10 @@ fn read_prev<'a>(
     lines: &mut impl Iterator<Item = &'a str>,
     model: &mut StarModel,
     do_read_prev: bool,
-) -> Result<(f64, f64), StarError> {
+) -> Result<f64, StarError> {
     if !do_read_prev {
         model.generations = 1;
-        return Ok((model.mstar_old, model.dt_old));
+        return Ok(model.mstar_old);
     }
     let res = read_prev_properties(lines, model)?;
     // `read_model.f90:463`: `read_prev` restores `dt`/`mstar_old`/`dt_next`
@@ -1021,8 +1015,11 @@ pub fn read_mod_str_with_dir(
     };
     (model.model_number, model.num_retries) = (mod_num, eff_num_retries);
     (model.star_age, model.teff) = (props.star_age, props.teff);
-    let init_dt = parsed.dt_yrs.unwrap_or(1000.0) * SECYER;
-    (model.dt, model.dt_next, model.dt_old) = (init_dt, init_dt, init_dt);
+    // `model_builder` sets `s% dt = 0` and `s% dt_next = -1` before
+    // `do_read_saved_model` (`star/private/init.f90:896, 925`); only the
+    // previous-model block below changes them (`read_prev_properties`,
+    // `star/private/read_model.f90:474-498`). `dt_old` is not set.
+    (model.dt, model.dt_next) = (0.0, -1.0);
 
     let cols = ModZoneColumns {
         total_cols: parsed.header_cols.len(),
@@ -1052,8 +1049,7 @@ pub fn read_mod_str_with_dir(
     let do_read_prev = parsed
         .file_type_opt
         .is_some_and(|ft| ft & (1 << BIT_FOR_2MODELS) != 0);
-    let (parsed_mstar_old, parsed_dt_old) =
-        read_prev(&mut lines, &mut model, do_read_prev)?;
+    let parsed_mstar_old = read_prev(&mut lines, &mut model, do_read_prev)?;
 
     let saved_dq = model.dq.clone();
     let saved_vc = vc_idx.map(|_| model.mlt_vc.clone());
@@ -1108,7 +1104,7 @@ pub fn read_mod_str_with_dir(
         model.scale_height.clone_from(&hp);
         model.aux.rsp.hp_face = hp;
     }
-    (model.mstar_old, model.dt_old) = (parsed_mstar_old, parsed_dt_old);
+    model.mstar_old = parsed_mstar_old;
     model.init_model_number = model.model_number as isize;
     // `s% time = s% star_age*secyer` (`star/private/read_model.f90:305`);
     // `finish_load_model` then derives `star_age = time/secyer` back from
@@ -1222,5 +1218,47 @@ mod tests {
         assert!(!loaded.controls.d_omega_flag);
         assert!(loaded.aux.rotmix.d_omega.iter().all(|&x| x == 0.0));
         assert!(loaded.aux.am_nu_rot.iter().all(|&x| x == 0.0));
+    }
+
+    #[test]
+    fn read_ignores_year_for_time_step_and_leaves_dt_old_unset() {
+        // `read_properties` has no `year_for_time_step` keyword
+        // (`star/private/read_model.f90:811-843`); `model_builder` sets
+        // `dt = 0`, `dt_next = -1` before the read
+        // (`star/private/init.f90:896, 925`), and only the previous-model
+        // block sets them (`read_model.f90:474-498`).
+        let cat = NuclideCatalog::builtin_ref();
+        let h1 = cat.get_nuclide_index("h1").expect("h1");
+        let he4 = cat.get_nuclide_index("he4").expect("he4");
+        let mut model = StarModel::new(
+            2,
+            vec![h1, he4],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        model.job.net_name.clear();
+        model.dq = vec![0.6, 0.4];
+        model.xa = vec![0.7, 0.3, 0.7, 0.3];
+        model.lnd = vec![-20.0, -10.0];
+        model.ln_t = vec![10.0, 14.0];
+        model.ln_r = vec![24.0, 23.0];
+        model.lum = vec![1.0e33, 0.5e33];
+        model.dt = 7.0e7;
+        model.dt_next = 9.0e7;
+        let text = write_mod_string(&model).expect("write_mod_string");
+        assert!(text.contains("year_for_time_step"));
+        let loaded = read_mod_str(
+            &text,
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("reload mod");
+        if text.contains("previous model") {
+            assert_eq!(loaded.dt.to_bits(), 7.0e7_f64.to_bits());
+        } else {
+            assert_eq!(loaded.dt.to_bits(), 0.0_f64.to_bits());
+            assert_eq!(loaded.dt_next.to_bits(), (-1.0_f64).to_bits());
+        }
+        assert_eq!(loaded.dt_old.to_bits(), 0.0_f64.to_bits());
     }
 }

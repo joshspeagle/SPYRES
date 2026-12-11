@@ -1046,7 +1046,8 @@ fn test_rsp_driver_other_linear_analysis_and_timestep_controls() {
         .expect("step 4 ts_stop.force_timestep");
     assert!((model.dt - 5.0).abs() < 1.0e-12);
 
-    // `rsp_setup_model` enforces `max_years_for_timestep` and `ts_stop.max_timestep`.
+    // `model_builder` caps `dt_next` (not `dt`) at `max_years_for_timestep`
+    // after `finish_load_model` (`star/private/init.f90:1052-1053`).
     model.controls.ts_stop.force_timestep = 0.0;
     model.controls.ts_stop.max_timestep = 0.0;
     model.controls.rsp.initial_dt_factor = 1.0;
@@ -1056,7 +1057,6 @@ fn test_rsp_driver_other_linear_analysis_and_timestep_controls() {
         .expect("setup caps dt_next via max_years_for_timestep");
     let expected_cap_yr = 1.0e-8 * SECYER;
     assert!((model.dt_next - expected_cap_yr).abs() < 1.0e-12);
-    assert!((model.dt - expected_cap_yr).abs() < 1.0e-12);
 
     model.dt_next = 100.0;
     model.controls.max_years_for_timestep = 0.0;

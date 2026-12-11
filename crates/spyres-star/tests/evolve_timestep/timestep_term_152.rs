@@ -31,6 +31,9 @@ fn zams_model(mass_msun: f64) -> StarModel {
     };
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
+    // A loaded star has `dt = 0` (`star/private/init.f90:896`); this
+    // standalone call takes the step `dt = dt_next` the driver would.
+    model.dt = model.dt_next;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     spyres_star::io::report::set_phot_info(&mut model);
     model.save_start_values().expect("save_start_values");
@@ -95,6 +98,9 @@ fn test_eval_varcontrol_and_h211_closed_form_identities_zero_mesa_dir() {
 
     // `pick_next_timestep` floors `varcontrol_target` at `1e-99` (`timestep.f90:2272`).
     model.controls.varcontrol_target = 1.0e-30;
+    // A new star has `dt = 0` (`star/private/init.f90:722`); the test step
+    // uses its own nonzero `dt`.
+    model.dt = 1.0e3 * spyres_const::SECYER;
     let rep = pick_next_timestep(&mut model, 1.2, 0.5).expect("pick");
     let expected_ratio = expected_vc / 1.0e-30;
     assert!(

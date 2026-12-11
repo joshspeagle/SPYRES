@@ -139,14 +139,17 @@ impl MdotRedoState {
 
     /// Evaluates `select_mdot_action` (`evolve.f90:788-1057`) on a converged
     /// post-Henyey trial at `dt` (s) using [`crate::inlist::runner::DefaultStarExtras`].
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] as
+    /// [`Self::select_action_with_extras`] does.
     pub fn select_action(
         &mut self,
         model: &mut StarModel,
         dt: f64,
-    ) -> SelectMdotAction {
+    ) -> Result<SelectMdotAction, crate::controls::StarError> {
         let mut extras = crate::inlist::runner::DefaultStarExtras;
         self.select_action_with_extras(model, dt, &mut extras)
-            .unwrap_or(SelectMdotAction::ForceRetry)
     }
 
     /// Evaluates `select_mdot_action` (`evolve.f90:788-1057`) on a converged
@@ -287,7 +290,6 @@ impl MdotRedoState {
 
         if w <= self.surf_limit
             && self.have_too_small_wind_mdot
-            && wind_mdot.abs() > 0.0
             && ((wind_mdot - self.too_small_wind_mdot) / wind_mdot).abs() < tol
         {
             return Ok(SelectMdotAction::Accept);
@@ -310,20 +312,23 @@ impl MdotRedoState {
                 self.too_small_wind_mdot = wind_mdot;
                 self.have_too_small_wind_mdot = true;
             }
-        } else if !self.have_too_large_wind_mdot
-            || wind_mdot < self.too_large_wind_mdot
+        } else if w < self.surf_limit
+            && (!self.have_too_large_wind_mdot
+                || wind_mdot < self.too_large_wind_mdot)
         {
+            // `else if (w_div_w_crit < surf_omega_div_omega_crit_limit)`
+            // (`star/private/evolve.f90:986`): a NaN `w_div_w_crit` records
+            // neither bound.
             self.too_large_wind_mdot = wind_mdot;
             self.have_too_large_wind_mdot = true;
         }
 
         let next =
             if self.have_too_large_wind_mdot && self.have_too_small_wind_mdot {
-                if self.too_large_wind_mdot.abs() > 0.0
-                    && ((self.too_large_wind_mdot - self.too_small_wind_mdot)
-                        / self.too_large_wind_mdot)
-                        .abs()
-                        < tol
+                if ((self.too_large_wind_mdot - self.too_small_wind_mdot)
+                    / self.too_large_wind_mdot)
+                    .abs()
+                    < tol
                 {
                     -self.too_large_wind_mdot
                 } else {

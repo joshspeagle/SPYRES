@@ -230,6 +230,9 @@ fn test_solver_itermin_and_adjust_correction_backtracking_converge() {
         StarJobControls::default(),
     )
     .expect("zams");
+    // A loaded star has `dt = 0` (`star/private/init.f90:896`); this
+    // standalone call takes the step `dt = dt_next` the driver would.
+    m.dt = m.dt_next;
     m.doing_first_model_of_run = false;
     m.solver_skip_global_corr_coeff_limit = false;
     set_hydro_vars(&mut m, false, false).expect("hydro");
@@ -418,7 +421,7 @@ fn test_restore_mesh_on_retry_false_keeps_remeshed_grid_and_true_restores() {
 }
 
 #[test]
-fn test_restore_from_old_restores_center_scalars_time_and_mlt_vc() {
+fn test_restore_from_old_restores_center_scalars_and_mlt_vc_but_not_time() {
     let mut m = load_zams_model(
         StarControls {
             initial_mass: 1.0,
@@ -454,7 +457,9 @@ fn test_restore_from_old_restores_center_scalars_time_and_mlt_vc() {
     assert_eq!(m.r_center.to_bits(), 2.0e8_f64.to_bits());
     assert_eq!(m.l_center.to_bits(), 3.0e31_f64.to_bits());
     assert_eq!(m.v_center.to_bits(), (-1.5e4_f64).to_bits());
-    assert_eq!(m.time_sec.to_bits(), 1.25e10_f64.to_bits());
+    // `set_current_to_old` leaves `time` alone; `do_step_part2` sets
+    // `time = time_old + dt` (`star/private/evolve.f90:567`).
+    assert_eq!(m.time_sec.to_bits(), 9.0e10_f64.to_bits());
     let got_vc: Vec<u64> = m.mlt_vc.iter().map(|v| v.to_bits()).collect();
     assert_eq!(got_vc, want_vc);
 }
@@ -1073,6 +1078,9 @@ fn test_zero_max_tries_runs_one_iteration_before_failing() {
         StarJobControls::default(),
     )
     .expect("zams");
+    // A loaded star has `dt = 0` (`star/private/init.f90:896`); this
+    // standalone call takes the step `dt = dt_next` the driver would.
+    m.dt = m.dt_next;
     m.doing_first_model_of_run = false;
     set_hydro_vars(&mut m, false, false).expect("hydro");
     m.save_start_values().expect("start");

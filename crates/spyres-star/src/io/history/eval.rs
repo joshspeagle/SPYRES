@@ -347,6 +347,33 @@ fn eval_scalar_column(
         "num_retries" | "retries" => {
             MesaCellValue::Int(model.num_retries as i64)
         }
+        // `star/private/history.f90:1548-1580`.
+        "total_step_attempts" => MesaCellValue::Int(sh.total_step_attempts),
+        "total_step_retries" => MesaCellValue::Int(sh.total_step_retries),
+        "total_step_redos" => MesaCellValue::Int(sh.total_step_redos),
+        "total_steps_taken" => MesaCellValue::Int(
+            sh.total_step_attempts
+                - sh.total_step_retries
+                - sh.total_step_redos,
+        ),
+        "total_steps_finished" => MesaCellValue::Int(sh.total_steps_finished),
+        "total_relax_step_attempts" => {
+            MesaCellValue::Int(sh.total_relax_step_attempts)
+        }
+        "total_relax_step_retries" => {
+            MesaCellValue::Int(sh.total_relax_step_retries)
+        }
+        "total_relax_step_redos" => {
+            MesaCellValue::Int(sh.total_relax_step_redos)
+        }
+        "total_relax_steps_taken" => MesaCellValue::Int(
+            sh.total_relax_step_attempts
+                - sh.total_relax_step_retries
+                - sh.total_relax_step_redos,
+        ),
+        "total_relax_steps_finished" => {
+            MesaCellValue::Int(sh.total_relax_steps_finished)
+        }
         "total_num_solver_iterations" => {
             MesaCellValue::Int(model.total_num_solver_iterations as i64)
         }

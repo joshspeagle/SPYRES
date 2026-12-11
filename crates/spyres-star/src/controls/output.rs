@@ -36,7 +36,8 @@ pub struct OutputControls {
     /// Step interval for saving a profile (`profile_interval`, `50` default, `controls.defaults:315`).
     pub profile_interval: usize,
     /// Step interval for elevated profile retention priority (`priority_profile_interval`, `1000` default, `controls.defaults:326`).
-    pub priority_profile_interval: usize,
+    /// Signed as upstream's `integer` (`star_data/private/star_controls.inc:177`).
+    pub priority_profile_interval: isize,
     /// Profile index filename inside `log_directory` (`profiles_index_name`, `'profiles.index'` default, `controls.defaults:336`).
     pub profiles_index_name: String,
     /// Prefix for numbered profile files (`profile_data_prefix`, `'profile'` default, `controls.defaults:346`).

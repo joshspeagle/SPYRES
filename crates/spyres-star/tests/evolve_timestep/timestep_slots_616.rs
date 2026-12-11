@@ -49,6 +49,9 @@ fn base_model() -> StarModel {
     // `total_energy_end` for `check_rel_error_in_energy` (`timestep.f90:2032`).
     m.aux.step_hist.total_energy_end = -1.0e48;
     m.doing_first_model_of_run = false;
+    // A loaded star has `dt = 0` (`star/private/init.f90:896`); the step this
+    // synthetic fixture stands for takes `dt = dt_next`.
+    m.dt = m.dt_next;
     let last = m.iso_names.len() - 1;
     assert_eq!(m.iso_names[last], "mg24");
     m.iso_names[last] = String::from("si28");

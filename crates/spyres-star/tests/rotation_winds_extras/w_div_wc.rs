@@ -77,6 +77,9 @@ fn rotating_w_div_wc_model(omega: f64) -> StarModel {
         w_div_wc_flag: true,
         ..StarControls::default()
     });
+    // A built star has `dt = 0` (`star/private/init.f90:896`); the solve
+    // this fixture stands for takes `dt = dt_next`.
+    model.dt = model.dt_next;
     model.omega.resize(model.nz, 0.0);
     model.j_rot.resize(model.nz, 0.0);
     model.omega.fill(omega);

@@ -121,7 +121,7 @@ struct SavedStuff {
     model_number_for_last_retry: i64,
     photo_interval: isize,
     profile_interval: usize,
-    priority_profile_interval: usize,
+    priority_profile_interval: isize,
     dt_next: f64,
     max_number_retries: isize,
     mlt_option: MltOption,

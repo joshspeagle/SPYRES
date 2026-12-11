@@ -140,7 +140,11 @@ pub(crate) fn init_rsp_model_from_bundle(
     let job = &bundle.job;
     let controls = &bundle.controls;
 
-    if job.create_rsp_model {
+    // `do_load1_star` takes `load_saved_model` and
+    // `create_pre_main_sequence_model` ahead of `create_RSP_model`
+    // (`star/job/run_star_support.f90:1629-1671`).
+    if job.create_rsp_model && !job.load_saved_model && !job.create_pre_ms_model
+    {
         let mut model = if controls.rsp.use_other_rsp_build_model {
             match extras.other_rsp_build_model(bundle)? {
                 Some(RspBuildOutcome::Model(m)) => *m,
@@ -228,6 +232,18 @@ pub(crate) fn init_rsp_model_from_bundle(
             Some(&bundle.case_dir),
         )?;
         if m.controls.rsp_flag {
+            // `if (s% dt_next < 0) s% dt_next = yrs_for_init_timestep(s)*secyer`
+            // after `do_read_saved_model`, before `finish_load_model` runs
+            // `rsp_setup_part1` (`star/private/init.f90:932, 1046`).
+            if m.dt_next < 0.0 {
+                m.dt_next = crate::init::zams::yrs_for_init_timestep(
+                    m.controls.initial_mass,
+                ) * SECYER;
+            }
+            // `do_star_job_controls_before` sets `s% tau_base` before the
+            // load (`star/job/run_star_support.f90:1546`).
+            m.tau_base =
+                crate::hydro::brunt_surf::get_atm_tau_base(&m.controls)?;
             m.controls.v_flag = true;
             m.eos_config = bundle.eos_config;
             m.kap_config = bundle.kap_config.clone();
@@ -306,11 +322,8 @@ pub fn rsp_setup_model(
         model.aux.rsp.iwork = 0;
         model.aux.rsp.time_sec = model.time_sec;
         model.aux.rsp.time_old_sec = model.time_old_sec;
-        let mut dt_init = if model.dt_next > 0.0 {
-            model.dt_next
-        } else {
-            model.dt
-        };
+        // `s% rsp_dt = s% dt_next` (`star/private/rsp.f90:265`).
+        let mut dt_init = model.dt_next;
         let max_dt_ctrl = effective_max_timestep(&model.controls);
         if max_dt_ctrl > 0.0 && dt_init > max_dt_ctrl {
             dt_init = max_dt_ctrl;
@@ -407,24 +420,6 @@ pub fn rsp_setup_model(
             model.aux.rsp.rsp_dt * model.controls.rsp.initial_dt_factor;
         model.dt = model.dt_next;
     }
-    if model.controls.max_years_for_timestep > 0.0 {
-        let cap_yr = model.controls.max_years_for_timestep * SECYER;
-        if model.dt_next > 0.0 {
-            model.dt_next = f_min_mesa(model.dt_next, cap_yr);
-        }
-        if model.dt > 0.0 {
-            model.dt = f_min_mesa(model.dt, cap_yr);
-        }
-    }
-    let max_dt_ctrl = effective_max_timestep(&model.controls);
-    if max_dt_ctrl > 0.0 {
-        if model.dt_next > 0.0 {
-            model.dt_next = f_min_mesa(model.dt_next, max_dt_ctrl);
-        }
-        if model.dt > 0.0 {
-            model.dt = f_min_mesa(model.dt, max_dt_ctrl);
-        }
-    }
     if model.controls.rsp.use_other_rsp_build_model
         && model.controls.rsp.set_psurf_to_multiple_of_initial_p1 > 0.0
     {
@@ -454,13 +449,16 @@ pub fn rsp_setup_model(
     model.aux.doing_finish_load_model = false;
     finish_post?;
 
+    // `model_builder` caps `dt_next` after `finish_load_model` for a built
+    // and a loaded model alike (`star/private/init.f90:1052-1053`,
+    // `star/make/init.o:0x8f0`: `minsd dt_next, secyer*max_years`).
+    if model.controls.max_years_for_timestep > 0.0 {
+        model.dt_next = f_min_mesa(
+            SECYER * model.controls.max_years_for_timestep,
+            model.dt_next,
+        );
+    }
     if build_flag {
-        if model.controls.max_years_for_timestep > 0.0 {
-            let cap_yr = model.controls.max_years_for_timestep * SECYER;
-            if model.dt_next > 0.0 {
-                model.dt_next = f_min_mesa(model.dt_next, cap_yr);
-            }
-        }
         let (etot, _) = rsp_total_energy_integrals(model);
         model.aux.total_energy = etot;
         model.aux.rsp.total_energy_old = etot;

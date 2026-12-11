@@ -634,10 +634,11 @@ fn test_set_initial_cumulative_energy_error_startup_and_restart() {
     assert_eq!(restarted.aux.cumulative_energy_error, -4.5e38);
 }
 
-/// Verifies non-finite global energy accounting aborts via
-/// `StarError::Terminated` instead of retrying (`evolve.f90:1337-1354, 1548-1595`).
+/// Verifies non-finite global energy accounting stops with `mesa_error`
+/// (an `InvalidInput` stop) instead of retrying
+/// (`star/private/evolve.f90:1337, 1548, 1575`).
 #[test]
-fn test_non_finite_energy_error_terminates_without_retry() {
+fn test_non_finite_energy_error_stops_without_retry() {
     let mut model = solar_zams(EnergyEqnOption::Dedt);
     model.dt = 1.0e4 * SECYER;
     model.dt_next = model.dt;
@@ -645,13 +646,13 @@ fn test_non_finite_energy_error_terminates_without_retry() {
     let err = star_evolve_step(&mut model, false, false, true)
         .expect_err("non-finite energy error must terminate");
     match err {
-        StarError::Terminated { reason, .. } => {
+        StarError::InvalidInput(reason) => {
             assert!(
                 reason.contains("okay_energy_conservation: non-finite"),
-                "unexpected termination reason: {reason}"
+                "unexpected stop reason: {reason}"
             );
         }
-        other => panic!("expected StarError::Terminated, got {other:?}"),
+        other => panic!("expected StarError::InvalidInput, got {other:?}"),
     }
     assert_eq!(model.num_retries, 0);
 }

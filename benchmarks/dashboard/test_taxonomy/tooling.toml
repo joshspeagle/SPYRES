@@ -127,6 +127,12 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
+path = "tests/harness/test_strict_history_cadence.py"
+language = "python"
+module = "tooling"
+kind = "invariant"
+
+[[tests]]
 path = "tests/harness/test_mesa_overlay_inputs.py"
 language = "python"
 module = "tooling"

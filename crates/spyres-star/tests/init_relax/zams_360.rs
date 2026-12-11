@@ -260,8 +260,11 @@ fn test_zams_360_exact_min_and_out_of_range_masses_clamp_per_upstream() {
         assert_eq!(model.controls.initial_mass, min_entry.index_m_msun);
         assert_eq!(model.mstar, min_entry.index_m_msun * M_SUN);
         assert_eq!(model.xmstar, model.mstar);
+        // `model_builder` leaves `dt = 0` and sets `dt_next`
+        // (`star/private/init.f90:896, 1015-1017`).
+        assert_eq!(model.dt.to_bits(), 0.0_f64.to_bits());
         assert_eq!(
-            model.dt,
+            model.dt_next,
             yrs_for_init_timestep(min_entry.index_m_msun) * SECYER
         );
         assert_eq!(model.lnd, min_entry.lnd);
@@ -287,8 +290,11 @@ fn test_zams_360_exact_min_and_out_of_range_masses_clamp_per_upstream() {
         assert_eq!(model.controls.initial_mass, max_entry.index_m_msun);
         assert_eq!(model.mstar, max_entry.index_m_msun * M_SUN);
         assert_eq!(model.xmstar, model.mstar);
+        // `model_builder` leaves `dt = 0` and sets `dt_next`
+        // (`star/private/init.f90:896, 1015-1017`).
+        assert_eq!(model.dt.to_bits(), 0.0_f64.to_bits());
         assert_eq!(
-            model.dt,
+            model.dt_next,
             yrs_for_init_timestep(max_entry.index_m_msun) * SECYER
         );
         assert_eq!(model.lnd, max_entry.lnd);
@@ -571,6 +577,8 @@ fn yrs_for_init_timestep_matches_mesa_26_4_1_across_masses() {
         StarJobControls::default(),
     )
     .expect("load 0.5 Msun ZAMS");
-    assert_eq!(m05.dt.to_bits(), 0x4286_F60F_A160_0000);
+    // The model-1 step takes `dt = dt_next` (`star/private/evolve.f90:1915`);
+    // before it the star has `dt = 0` (`star/private/init.f90:896`).
+    assert_eq!(m05.dt.to_bits(), 0.0_f64.to_bits());
     assert_eq!(m05.dt_next.to_bits(), 0x4286_F60F_A160_0000);
 }

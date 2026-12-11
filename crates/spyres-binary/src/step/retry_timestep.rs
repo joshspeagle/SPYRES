@@ -121,8 +121,8 @@ fn latch_report_flags_after_limit_outcome(
             must_do_profile = true;
             let phase_match = match_prof_model
                 || was_first_model
-                || (o.priority_profile_interval > 0
-                    && mnum.is_multiple_of(o.priority_profile_interval));
+                || usize::try_from(o.priority_profile_interval)
+                    .is_ok_and(|p| p > 0 && mnum.is_multiple_of(p));
             if phase_match {
                 profile_priority = PHASE_PROFILE_PRIORITY;
             }

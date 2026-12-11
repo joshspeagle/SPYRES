@@ -1029,19 +1029,14 @@ pub fn build_pre_ms_model_with_configs(
     // `s% time = 0` (`set_starting_star_data`, `init.f90:683`).
     model.time_sec = 0.0;
     model.star_age = 0.0;
-    // `create_star` sets `dt_next = 1d-5*secyer` after `build_pre_ms_model`
-    // (`star/private/init.f90:1007`); the first step takes it as `dt`.
-    model.dt = 1.0e-5 * SECYER;
-    model.dt_next = model.dt;
-    model.dt_old = model.dt;
-    // `model_builder` (`star/private/init.f90:1052-1053`,
-    // `star/make/init.o:0x8f0`: `minsd dt_next, secyer*max_years`).
-    if model.controls.max_years_for_timestep > 0.0 {
-        model.dt_next = f_min_mesa(
-            SECYER * model.controls.max_years_for_timestep,
-            model.dt_next,
-        );
-    }
+    // `model_builder` sets only `dt_next = 1d-5*secyer` after
+    // `build_pre_ms_model`; `s% dt = 0` from its start and `dt_old` is not
+    // set (`star/private/init.f90:896, 1007`).
+    model.dt = 0.0;
+    model.dt_next = 1.0e-5 * SECYER;
+    model.dt_old = 0.0;
+    // The cap at `max_years_for_timestep` follows `finish_load_model`
+    // (`star/private/init.f90:1052-1053`).
 
     // Copy the last model (`pre_ms_model.f90:272-281`).
     for k in 0..nz {

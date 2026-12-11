@@ -18,7 +18,7 @@
 //!   and `brunt_n2[k]`.
 
 use spyres_chem::NuclideCatalog;
-use spyres_const::{MixingType, L_SUN, M_SUN, R_SUN, SECYER, STANDARD_CGRAV};
+use spyres_const::{MixingType, L_SUN, M_SUN, R_SUN, STANDARD_CGRAV};
 use spyres_eos::{EosConfig, NUM_EOS_BASIC_RESULTS};
 use spyres_kap::KapConfig;
 
@@ -573,9 +573,14 @@ impl StarModel {
             star_age_old: 0.0,
             time_sec: 0.0,
             time_old_sec: 0.0,
-            dt: 1.0e3 * SECYER,
-            dt_next: 1.0e3 * SECYER,
-            dt_old: 1.0e3 * SECYER,
+            // `alloc_star_data` and `set_starting_star_data` leave
+            // `dt = 0` and `dt_next = 0` (`star/private/init.f90:372, 487,
+            // 556-557, 686, 722`); `dt_old` is not set and the module
+            // array `star_handles` (`star_data/public/star_data_def.f90:110`)
+            // starts zeroed.
+            dt: 0.0,
+            dt_next: 0.0,
+            dt_old: 0.0,
             dt_limit_ratio: 0.0,
             dt_limit_ratio_old: 0.0,
             mstar,
@@ -750,7 +755,8 @@ impl StarModel {
             mlt_vc_ad: vec![StarAdOrder1::ZERO; nz],
             mlt_d_ad: vec![StarAdOrder1::ZERO; nz],
             mlt_cdc_ad: vec![StarAdOrder1::ZERO; nz],
-            teff: 5777.0,
+            // `s% Teff = -1  ! need to calculate it` (`star/private/init.f90:708`).
+            teff: -1.0,
             photosphere: None,
             surf_pt: SurfPt::default(),
             ln_peos_surf_ad: StarAdOrder1::ZERO,

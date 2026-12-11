@@ -489,7 +489,10 @@ impl<'a> StageStepper<'a> {
         if !will_terminate || is_normal_step_end {
             model.doing_first_model_of_run = false;
             let photo_interval = model.controls.output.photo_interval;
-            if photo_interval > 0
+            // `if (.not. s% doing_relax)` (`star/private/evolve.f90:2341`);
+            // `solver_save_photo_call_number` is an unsupported control.
+            if !model.aux.doing_relax
+                && photo_interval > 0
                 && model.model_number.is_multiple_of(photo_interval as usize)
             {
                 write_photo_to_case_dir(model, &self.bundle.case_dir, "")?;

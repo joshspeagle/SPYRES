@@ -228,6 +228,11 @@ fn build_rsp2_jacobian_test_model() -> StarModel {
 
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
+    // `finish_load_model` runs before the `RSP2` remesh and lets a star
+    // without saved `mlt_vc` set it (`star/private/read_model.f90:157-159`);
+    // a built star starts with `okay_to_set_mlt_vc = .false.`
+    // (`star/private/init.f90:541`).
+    model.aux.okay_to_set_mlt_vc = true;
     remesh_for_rsp2(&mut model).expect("remesh");
     assert_eq!(model.layout.nvar_hydro, 7);
     assert!(model.aux.rsp.et_rsp.iter().any(|&et| et > 0.0));

@@ -544,13 +544,12 @@ pub fn build_initial_model_with_configs(
     // `s% time = 0` (`set_starting_star_data`, `init.f90:683`).
     model.time_sec = 0.0;
     model.star_age = 0.0;
-    let mut dt_next = 1.0e-5 * SECYER;
-    if model.controls.max_years_for_timestep > 0.0 {
-        // `star/private/init.f90:1053`, `star/make/init.o:0x8f0` (`minsd dt_next, secyer*max_years`).
-        dt_next =
-            f_min_mesa(SECYER * model.controls.max_years_for_timestep, dt_next);
-    }
-    (model.dt, model.dt_next, model.dt_old) = (dt_next, dt_next, 0.0);
+    // The cap at `max_years_for_timestep` follows `finish_load_model`
+    // (`star/private/init.f90:1052-1053`).
+    let dt_next = 1.0e-5 * SECYER;
+    // `model_builder` sets only `dt_next`; `s% dt = 0` from its start
+    // (`star/private/init.f90:896, 966`).
+    (model.dt, model.dt_next, model.dt_old) = (0.0, dt_next, 0.0);
 
     // `finish_load_model`: `set_qs` (no `normalize_dqs`), `set_m_and_dm`,
     // `set_m_grav_and_grav`, `set_dm_bar`, then `set_vars`

@@ -402,20 +402,22 @@ pub fn do_relax_to_star_cut(
                 crate::init::zams::yrs_for_init_timestep(cut_mass) * SECYER;
         }
     }
-    // `model_builder` limits `dt_next` by `max_years_for_timestep`
-    // (`init.f90:1052-1053`; operand order of `init.o` `model_builder+0x395`,
-    // #1301).
-    if new.controls.max_years_for_timestep > 0.0 {
-        new.dt_next = spyres_math::f_min_mesa(
-            SECYER * new.controls.max_years_for_timestep,
-            new.dt_next,
-        );
-    }
+    // The rest of `model_builder` for the `basic.net` ZAMS model, before the
+    // net change (`remove_shells.f90:1306-1309`): `extra_heat` cleared,
+    // `finish_load_model`, the `max_years_for_timestep` cap on `dt_next`,
+    // `set_phase_of_evolution` and the total-energy integrals
+    // (`init.f90:1042-1075`), with `num_trace_history_values = 0` meanwhile
+    // (`init.f90:915-916, 1121`).
+    crate::init::job_init::run_model_builder_tail(
+        &mut new, false, false, extras,
+    )?;
     *model = new;
 
     // `change_net(id, .true., net_name)` (`remove_shells.f90:1309-1311`).
     change_model_network_with_adjust(model, &net_name, search_dir, true)?;
-    // `load_zams_model` ends in `finish_load_model`.
+    // `change_net` only sets `need_to_setvars` (`adjust_xyz.f90`
+    // `do_composition_fixup`); `SPYRES` sets the variables on the new net
+    // here, before `do_relax_composition`.
     prepare_new_model_for_relax(model, extras)?;
     model.aux.have_mlt_vc = have_mlt_vc;
     crate::io::phase_tap::relax_sub_kind("star_cut", "cut_zams_net", model);

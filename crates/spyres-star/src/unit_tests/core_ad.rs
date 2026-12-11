@@ -47,7 +47,10 @@ fn test_zams_4msun_star_test_interpolation_and_initial_timestep() {
     assert_eq!(model.nz, 2464);
     assert_eq!(model.species, 8);
     assert!((model.mstar - 4.0 * M_SUN).abs() <= 1.0e-12 * model.mstar);
-    assert!((model.dt - 3125.0 * SECYER).abs() <= 1.0e-12 * model.dt);
+    // `model_builder` leaves `dt = 0` and sets `dt_next` from
+    // `yrs_for_init_timestep` (`star/private/init.f90:896, 1015-1017`).
+    assert_eq!(model.dt.to_bits(), 0.0_f64.to_bits());
+    assert!((model.dt_next - 3125.0 * SECYER).abs() <= 1.0e-12 * model.dt_next);
     assert!((model.q[0] - 1.0).abs() <= 1.0e-15);
 
     let dq_sum: f64 = model.dq.iter().sum();

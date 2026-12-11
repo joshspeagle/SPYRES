@@ -161,6 +161,10 @@ pub struct StarJobControls {
     pub net_name: String,
     /// Whether to switch nuclear reaction networks (`change_net` or `change_initial_net`).
     pub change_net: bool,
+    /// `change_initial_net` on its own, which `build_rsp_model` reads without
+    /// `change_net` (`star/private/rsp.f90:82-86`).
+    #[serde(default)]
+    pub change_initial_net: bool,
     /// Target nuclear reaction network name (`new_net_name`).
     pub new_net_name: String,
     /// Whether to automatically extend the reaction network with evolutionary stage (`auto_extend_net`).
@@ -827,6 +831,7 @@ impl Default for StarJobControls {
             save_stella_data_filename: String::new(),
             net_name: String::from("basic.net"),
             change_net: false,
+            change_initial_net: false,
             new_net_name: String::new(),
             auto_extend_net: true,
             adjust_abundances_for_new_isos: true,

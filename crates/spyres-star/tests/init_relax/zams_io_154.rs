@@ -228,7 +228,8 @@ fn zams_mass_interpolation_remaps_upper_species_by_chem_id() {
 }
 
 #[test]
-fn zams_max_years_for_timestep_caps_dt_next_but_preserves_dt() {
+fn zams_builder_leaves_dt_zero_and_dt_next_uncapped_before_model_builder_tail()
+{
     let dt_yrs = yrs_for_init_timestep(1.0);
     let cap_yrs = 0.01 * dt_yrs;
     let model = load_zams_model(
@@ -243,8 +244,13 @@ fn zams_max_years_for_timestep_caps_dt_next_but_preserves_dt() {
     )
     .expect("load 1 Msun ZAMS with max_years_for_timestep");
 
-    assert_eq!(model.dt.to_bits(), (dt_yrs * SECYER).to_bits());
-    assert_eq!(model.dt_next.to_bits(), (cap_yrs * SECYER).to_bits());
+    // `get_zams_model` does not cap `dt_next`; `model_builder` caps it at
+    // `max_years_for_timestep` after `finish_load_model`
+    // (`star/private/init.f90:1015-1017, 1046, 1052-1053`), and `s% dt = 0`
+    // from `init.f90:896`.
+    assert_eq!(model.dt.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(model.dt_next.to_bits(), (dt_yrs * SECYER).to_bits());
+    assert!(cap_yrs < dt_yrs);
 }
 
 #[test]

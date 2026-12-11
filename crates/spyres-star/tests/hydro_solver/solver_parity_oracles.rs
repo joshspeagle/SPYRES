@@ -611,6 +611,9 @@ fn test_620_solve_henyey_step_dgesvx_model_fields_and_restore() {
     };
     let mut model = load_zams_model(ctrl, StarJobControls::default())
         .expect("1 Msun ZAMS model loads cleanly");
+    // A built star has `dt = 0` (`star/private/init.f90:896`); the solve
+    // takes `dt = dt_next` as the step driver would.
+    model.dt = model.dt_next;
     model.doing_first_model_of_run = false;
     model.save_start_values().expect("save_start_values");
     spyres_star::record_start_of_step_energy_integrals(&mut model);
@@ -718,6 +721,9 @@ fn test_620_other_after_solver_setmatrix_and_other_solver_monitor_hooks() {
         StarJobControls::default(),
     )
     .expect("load ZAMS");
+    // A built star has `dt = 0` (`star/private/init.f90:896`); the solve
+    // takes `dt = dt_next` as the step driver would.
+    model.dt = model.dt_next;
     model.doing_first_model_of_run = false;
     model.save_start_values().expect("save_start_values");
     spyres_star::record_start_of_step_energy_integrals(&mut model);
@@ -1155,6 +1161,9 @@ fn test_620_singular_dgesvx_factor_fatal_and_lu_bad_matrix_retry_message() {
         StarJobControls::default(),
     )
     .expect("load ZAMS");
+    // A built star has `dt = 0` (`star/private/init.f90:896`); the solve
+    // takes `dt = dt_next` as the step driver would.
+    m_rcond.dt = m_rcond.dt_next;
     m_rcond.doing_first_model_of_run = false;
     m_rcond.save_start_values().expect("save_start_values");
     spyres_star::record_start_of_step_energy_integrals(&mut m_rcond);
