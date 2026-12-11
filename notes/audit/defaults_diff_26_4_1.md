@@ -7,15 +7,15 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 
 | Namelist | Upstream `26.4.1` Scalars | Matched & Compared | Agree | Value Mismatch | Active Limit Disabled (`None`) | Skipped (Non-Scalar/Computed Rust) | Skipped (No Rust Field) |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| star &controls | 1444 | 1215 | 1215 | 0 | 0 | 17 | 212 |
+| star &controls | 1444 | 1221 | 1221 | 0 | 0 | 18 | 205 |
 | star &star_job | 455 | 228 | 228 | 0 | 0 | 1 | 226 |
 | binary &binary_controls + &binary_job | 209 | 205 | 205 | 0 | 0 | 1 | 3 |
 | astero &astero_search_controls | 150 | 137 | 137 | 0 | 0 | 1 | 12 |
 | eos &eos | 102 | 60 | 60 | 0 | 0 | 0 | 42 |
 | kap &kap | 36 | 21 | 21 | 0 | 0 | 0 | 15 |
-| **Total** | **2396** | **1866** | **1866** | **0** | **0** | **20** | **510** |
+| **Total** | **2396** | **1872** | **1872** | **0** | **0** | **21** | **503** |
 
-Denominator: `1866 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched and compared (`1866` agree, `0` value mismatches, `0` `None`-disabled active limits); `20` skipped due to non-scalar/computed Rust initializers; `510` skipped with no Rust field in `SPYRES` (plus `11` multi-subscript array-only upstream controls outside the scalar denominator).
+Denominator: `1872 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched and compared (`1872` agree, `0` value mismatches, `0` `None`-disabled active limits); `21` skipped due to non-scalar/computed Rust initializers; `503` skipped with no Rust field in `SPYRES` (plus `11` multi-subscript array-only upstream controls outside the scalar denominator).
 
 ## Skipped Controls with Rust Fields (Non-Scalar / Computed Initializers)
 
@@ -26,6 +26,7 @@ Denominator: `1866 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched
 | star &controls | `dX_div_X_limit` | `star/defaults/controls.defaults:9976` | `0.9d0` | `crates/spyres-star/src/controls/timestep_stop.rs:650` | `<local:dx_div_x_limit>` | local variable initializer |
 | star &controls | `dX_div_X_limit_min_X` | `star/defaults/controls.defaults:9963` | `1d-3` | `crates/spyres-star/src/controls/timestep_stop.rs:649` | `<local:dx_div_x_limit_min_x>` | local variable initializer |
 | star &controls | `dX_limit_species` | `star/defaults/controls.defaults:9905` | `'h1'` | `crates/spyres-star/src/controls/timestep_stop.rs:644` | `<local:dx_limit_species>` | local variable initializer |
+| star &controls | `trace_history_value_name` | `star/defaults/controls.defaults:182` | `''` | `crates/spyres-star/src/controls/output.rs:159` | `default_trace_history_value_name()` | computed/non-scalar Rust initializer |
 | star &controls | `xa_average_lower_limit` | `star/defaults/controls.defaults:1218` | `0` | `crates/spyres-star/src/controls/timestep_stop.rs:860` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_average_lower_limit_species` | `star/defaults/controls.defaults:1217` | `''` | `crates/spyres-star/src/controls/timestep_stop.rs:859` | `Vec::new()` | empty Vec initializer |
 | star &controls | `xa_average_upper_limit` | `star/defaults/controls.defaults:1233` | `0` | `crates/spyres-star/src/controls/timestep_stop.rs:862` | `Vec::new()` | empty Vec initializer |
@@ -44,7 +45,7 @@ Denominator: `1866 / 2396` upstream MESA `26.4.1` scalar/1-slot defaults matched
 
 ## star &controls
 
-All `1215` matched scalar defaults agree with MESA `26.4.1` (`17` skipped as non-scalar/computed Rust initializers; `212` have no Rust field).
+All `1221` matched scalar defaults agree with MESA `26.4.1` (`18` skipped as non-scalar/computed Rust initializers; `205` have no Rust field).
 
 ## star &star_job
 

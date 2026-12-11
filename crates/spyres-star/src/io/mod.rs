@@ -20,3 +20,4 @@ pub mod star_history_def;
 pub mod star_profile_def;
 pub mod step_trace;
 pub mod stepdump;
+pub mod terminal;

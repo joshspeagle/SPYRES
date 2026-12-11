@@ -388,7 +388,7 @@ pub fn run_test_suite_case_with_extras(
                 };
 
                 let mut stage_logs = logs_opts.build_writer_with_extras(
-                    &model,
+                    &mut model,
                     case_dir,
                     logs_dir.as_deref(),
                     extras,

@@ -641,7 +641,6 @@ fn test_terminal_timing_controls_validation_and_copy_cleaned() {
         ("star_job", "pause_before_terminate"),
         ("star_job", "first_model_for_timing"),
         ("star_job", "warn_run_star_extras"),
-        ("controls", "extra_terminal_output_file"),
         ("controls", "report_solver_progress"),
         ("controls", "warning_limit_for_max_residual"),
     ] {
@@ -659,13 +658,10 @@ fn test_terminal_timing_controls_validation_and_copy_cleaned() {
     assert_eq!(cleaned_bundle.controls.output.photo_digits, 4);
     assert_eq!(cleaned_bundle.job.save_photo_number, 5);
     assert!(cleaned_bundle.controls.x_logical_ctrl[1]);
-    assert!(cleaned_bundle
-        .validation_report
-        .terminal_output_keys
-        .contains(&(
-            String::from("controls"),
-            String::from("extra_terminal_output_file")
-        )));
+    assert_eq!(
+        cleaned_bundle.controls.output.extra_terminal_output_file,
+        "log1"
+    );
 }
 
 /// Malformed value types and out-of-range `photo_digits` fail loudly.
@@ -791,11 +787,13 @@ fn test_zero_ignored_controls_on_affected_mesa_sample_cases() {
                 bundle.validation_report.unsupported_controls
             );
             assert!(
-                bundle.validation_report.terminal_output_keys.contains(&(
-                    String::from("controls"),
-                    String::from("extra_terminal_output_file")
-                )),
-                "binary/{case_name}/{inlist} must record extra_terminal_output_file"
+                !bundle
+                    .controls
+                    .output
+                    .extra_terminal_output_file
+                    .trim()
+                    .is_empty(),
+                "binary/{case_name}/{inlist} must set extra_terminal_output_file"
             );
         }
     }

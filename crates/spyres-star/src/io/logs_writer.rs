@@ -585,6 +585,16 @@ impl StarLogsWriter {
                     out_path.display()
                 ))
             })?;
+            // `star_write_profile_info` -> `do_profile_info`
+            // (`star/job/run_star_support.f90:797`,
+            // `star/private/profile.f90:671-716`).
+            crate::io::terminal::write_profile_save_lines(
+                model,
+                &crate::io::profile::writer::profile_fname1(
+                    &model.controls.output,
+                    &model.job.filename_for_profile_when_terminate,
+                ),
+            );
             write_pulse_data_sidecar(model, &out_path)?;
         }
         Ok(())

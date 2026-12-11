@@ -161,7 +161,7 @@ impl<'a> StageStepper<'a> {
             if let LimitCheckOutcome::Terminate { code, .. } =
                 do_check_limits(model, None, was_first_model)?
             {
-                crate::evolve::evolve::apply_get_history_info(model, true);
+                crate::evolve::evolve::apply_get_history_info(model, true)?;
                 model.aux.step_hist.result_reason =
                     if code == "exceeded max abs rel_run_E_err" {
                         ResultReason::AbsRelRunEErr
@@ -672,6 +672,7 @@ impl<'a> StageStepper<'a> {
     ) -> Result<(StageRunReport, bool), StarError> {
         if !self.should_skip_after_evolve(stepdump_active) {
             extras.extras_after_evolve(model)?;
+            crate::io::terminal::after_evolve_terminal_output(model)?;
         }
         if termination_saves {
             self.termination_saves(model)?;
