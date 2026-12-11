@@ -28,8 +28,7 @@ use spyres_const::{
 use spyres_star::{
     check_termination_limits_with_history, compute_delta_m,
     compute_power_categories, do_adjust_mass_step, do_check_limits,
-    do_set_mdot, do_set_mdot_with_extras, eval_bjorklund_wind,
-    eval_blocker_wind, eval_cell_specific_total_energy,
+    eval_bjorklund_wind, eval_blocker_wind, eval_cell_specific_total_energy,
     eval_core_infall_and_rebound_cms, eval_de_jager_wind, eval_dutch_wind,
     eval_min_gamma1, eval_nieuwenhuijzen_wind, eval_nugis_lamers_wind,
     eval_phase_of_evolution, eval_reimers_wind, eval_rlo_wind,
@@ -46,6 +45,46 @@ use spyres_star::{
     PHASE_RELAX, PHASE_SI_BURN, PHASE_STARTING, PHASE_TACHEB, PHASE_TAMS,
     PHASE_TP_AGB, PHASE_WDCS, PHASE_ZACHEB, PHASE_ZAMS,
 };
+
+/// `s% prev_Ledd` and `s% starting_T_center` are set by
+/// `set_start_of_step_info` (`star/private/evolve.f90:1784-1787`) before
+/// any `set_mdot`. For a model built without a step, the call sees the
+/// values that routine would set from the current state.
+fn with_start_of_step_info<T>(
+    m: &mut StarModel,
+    f: impl FnOnce(&mut StarModel) -> T,
+) -> T {
+    let had_ledd = m.aux.step_hist.prev_ledd.is_some();
+    let had_tc = m.aux.step_hist.starting_t_center.is_some();
+    if !had_ledd {
+        m.aux.step_hist.prev_ledd =
+            Some(spyres_star::io::report::eval_ledd_erg_s(m));
+    }
+    if !had_tc && m.nz > 0 {
+        m.aux.step_hist.starting_t_center = Some(m.t[m.nz - 1]);
+    }
+    let out = f(m);
+    if !had_ledd {
+        m.aux.step_hist.prev_ledd = None;
+    }
+    if !had_tc {
+        m.aux.step_hist.starting_t_center = None;
+    }
+    out
+}
+
+fn do_set_mdot(m: &mut StarModel) -> Result<f64, StarError> {
+    with_start_of_step_info(m, spyres_star::do_set_mdot)
+}
+
+fn do_set_mdot_with_extras(
+    m: &mut StarModel,
+    extras: &dyn spyres_star::inlist::runner::StarExtras,
+) -> Result<f64, StarError> {
+    with_start_of_step_info(m, |m| {
+        spyres_star::do_set_mdot_with_extras(m, extras)
+    })
+}
 
 fn zams_model(mass_msun: f64) -> StarModel {
     let ctrl = StarControls {
@@ -1794,12 +1833,13 @@ fn test_all_wind_schemes_match_independent_upstream_formulas() {
 fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
     let mut model = zams_model(5.0);
 
-    // 1. `hot_wind_full_on_T < cool_wind_full_on_T` errors loudly (`winds.f90:144-148`).
+    // 1. `hot_wind_full_on_T < cool_wind_full_on_T` writes a message and
+    //    returns `ierr = -1` (`winds.f90:144-148`).
     model.controls.hot_wind_full_on_t = 5_000.0;
     model.controls.cool_wind_full_on_t = 10_000.0;
     assert!(matches!(
         do_set_mdot(&mut model),
-        Err(StarError::InvalidInput(_))
+        Err(StarError::MicrophysicsError(_))
     ));
 
     // 2. An unknown `Dutch_wind_lowT_scheme` is not an error: upstream prints

@@ -943,6 +943,15 @@ pub fn set_cz_bdy_mass(model: &mut StarModel) {
     model.aux.mixing.have_new_cz_bdy_info = true;
 }
 
+/// `if (s% num_conv_boundaries == max_conv_bdy) call realloc(ierr)` before
+/// a boundary is added (`star/private/mix_info.f90:594-599, 694-697`):
+/// `max_conv_bdy = 2*(10+max_conv_bdy)` (`:750-786`).
+fn grow_conv_bdy_capacity(mx: &mut crate::mix::mixing_state::MixingAuxState) {
+    if mx.conv_bdy_loc.len() == mx.conv_bdy_capacity {
+        mx.conv_bdy_capacity = 2 * (10 + mx.conv_bdy_capacity);
+    }
+}
+
 /// Locates convective boundaries in place on `model.aux.mixing`, prunes bad
 /// thin convective zones (`prune_bad_cz_min_Hp_height`), and classifies H/He/Z
 /// burning on each boundary pair (`locate_convection_boundaries` in
@@ -954,6 +963,12 @@ pub(crate) fn locate_convection_boundaries_in_place(
     eps_z: &[f64],
 ) {
     let nz = model.nz;
+    // `allocate(s% conv_bdy_loc(max_conv_bdy))` and the other boundary
+    // arrays with `max_conv_bdy = 10` on the first call
+    // (`star/private/mix_info.f90:89, 93-98`).
+    if model.aux.mixing.conv_bdy_capacity == 0 {
+        model.aux.mixing.conv_bdy_capacity = 10;
+    }
     model.aux.mixing.conv_bdy_loc.clear();
     model.aux.mixing.conv_bdy_q.clear();
     model.aux.mixing.top_conv_bdy.clear();
@@ -979,6 +994,7 @@ pub(crate) fn locate_convection_boundaries_in_place(
                     in_conv = false;
                 }
             } else if model.mixing_type[k] == MixingType::ConvectiveMixing {
+                grow_conv_bdy_capacity(&mut model.aux.mixing);
                 k_bot = k + 1;
                 let bdy_q = model.q[k] - model.aux.mixing.cz_bdy_dq[k];
                 model.aux.mixing.conv_bdy_q.push(bdy_q);
@@ -1052,6 +1068,7 @@ fn end_of_convective_region(
         }
     }
 
+    grow_conv_bdy_capacity(&mut model.aux.mixing);
     let bdy_q = if k == 0 {
         1.0
     } else {

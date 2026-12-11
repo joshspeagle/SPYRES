@@ -449,14 +449,20 @@ fn convective_bdy_dt_gate_dq_limit_step_and_241_limit() {
         set_mesh_function_data(&model, nfcns).expect("small dt data");
     assert!(data_small_dt.column(0, 7).iter().all(|&v| v == 0.0));
 
+    // `do_conv_bdy` reads the boundaries `locate_convection_boundaries`
+    // stored (`star/private/mesh_functions.f90:290-299`): for these mixing
+    // types, j=1: (k1=5, top), j=2: (k1=4, bottom), j=3: (k1=2, top), in an
+    // array of the first allocation's size 10 (`mix_info.f90:89`).
+    model.aux.mixing.conv_bdy_loc = vec![4, 3, 1];
+    model.aux.mixing.top_conv_bdy = vec![true, false, true];
+    model.aux.mixing.conv_bdy_capacity = 10;
+
     // With dt >= threshold and dq[1] below dq_limit, only boundaries k1=5,4 emit.
     model.dt = 1.0 * SECYER;
     model.dq[1] = 0.01;
     let data_dq_lim =
         set_mesh_function_data(&model, nfcns).expect("dq limit data");
     let col = data_dq_lim.column(0, 7);
-    // Boundaries (1-based) in locate_fortran_conv_boundaries order:
-    // j=1: (k1=5, top=true), j=2: (k1=4, top=false), j=3: (k1=2, top=true).
     // j=3 is skipped by dq[1] < dq_limit, while #241 reads top_conv_bdy(i=1)
     // = true for j=2 as well.
     assert_eq!(col[0], 0.0);
