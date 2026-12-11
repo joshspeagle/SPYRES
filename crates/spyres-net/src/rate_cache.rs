@@ -12,9 +12,10 @@ use spyres_math::{exp, exp10};
 use spyres_rates::rate_table_cache::{
     read_reaction_from_cache, write_reaction_to_cache, RattabGrid,
 };
+use spyres_rates::raw_rates::eval_reaction_raw_parts;
 use spyres_rates::{
-    eval_reaclib_range, eval_reaction_raw, eval_reaction_raw_with_overrides,
-    RateTable1D, RatesCatalog, ReactionInfo, TFactors,
+    eval_reaclib_range, eval_reaction_raw_with_overrides, OtherRateGet,
+    RateTable1D, RatesCatalog, RatesError, ReactionInfo, TFactors,
 };
 use spyres_utils::is_bad;
 
@@ -83,10 +84,27 @@ impl NetGeneralInfo {
     }
 }
 
-/// Evaluates raw unscreened reaction rates from `splines` and `logttab`,
-/// handling both multi-point cubic tables (`nrattab > 1`) and single-temperature
-/// tables (`nrattab == 1`) plus the `max_safe_rate_for_any_temp` stop
-/// (`do_get_raw_rates` in `rates/private/rates_support.f90:33-179`).
+/// Evaluates raw unscreened reaction rates from `splines` and `logttab`
+/// (`do_get_raw_rates` in `rates/private/rates_support.f90:33-179`), in
+/// upstream's order: the density and `Ye` factors of every reaction
+/// (`:59-86`), the table interpolation (`:101-117`, nested
+/// `get_rates_from_table` at `:143-177`), the `max_safe_rate_for_any_temp`
+/// stop (`:119-126`), the `raw_rate_factor` scaling (`:128-133`), and the
+/// zeroed temperature derivatives above `max_safe_logT_for_rates`
+/// (`:135-137`).
+///
+/// A NaN or $-\infty$ $\log_{10} T$ is not an error: upstream's
+/// `int((logtemp - rattab_tlo)/rattab_tstp)` gives `-huge` on the reference
+/// host, the bracket clamps to the first interval and the rates come out
+/// NaN or from extrapolation, as in MESA.
+///
+/// # Errors
+/// [`NetError::IntegrationError`] where upstream returns `ierr = -1`
+/// (`logtemp > rattab_thi`, `:103-106`) or stops the run (a
+/// `raw_rate_factor` above `max_safe_rate_for_any_temp`, `:119-126`); and,
+/// as an explicit error where upstream reads an unset value, a `Ye`
+/// exponent outside 0-2 (`select case` at `:64-71` has no default and
+/// leaves `dtab(i)` unset, #169) or fewer rate factors than reactions.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn eval_raw_rates_with_grid(
     reactions: &[ReactionInfo],
@@ -108,71 +126,108 @@ pub(crate) fn eval_raw_rates_with_grid(
                 .to_string(),
         ));
     }
-    let nrattab = logttab.len();
-    let clamped = log_t_in >= cap_logt;
-    let logtemp = if clamped { cap_logt } else { log_t_in };
+    if rate_factors.len() < reactions.len() {
+        return Err(NetError::IntegrationError(format!(
+            "{} rate factors for {} reactions (raw_rate_factor(:) in \
+             rates_support.f90:39)",
+            rate_factors.len(),
+            reactions.len()
+        )));
+    }
+    let n = reactions.len();
+    let mut dtab = vec![0.0_f64; n];
+    let mut ddtab = vec![0.0_f64; n];
+    for (i, rxn) in reactions.iter().enumerate() {
+        let mut d = match rxn.ye_exp {
+            0 => 1.0,
+            1 => ye,
+            2 => ye * ye,
+            other => {
+                return Err(NetError::IntegrationError(format!(
+                    "reaction '{}' has Ye exponent {other}; upstream's \
+                     select case (rates_support.f90:64-71) leaves dtab \
+                     unset (#169)",
+                    rxn.name
+                )));
+            }
+        };
+        let irho = rxn.rho_exp;
+        match irho {
+            1 => d *= bden,
+            2 => d = (d * bden) * bden,
+            3 => d = ((d * bden) * bden) * bden,
+            4 => d = (((d * bden) * bden) * bden) * bden,
+            _ => {}
+        }
+        dtab[i] = d;
+        ddtab[i] = f64::from(irho) * d / bden;
+    }
 
-    let (k, dt) = if nrattab > 1 {
-        if !logtemp.is_finite() || logtemp > RATTAB_THI {
+    let nrattab = logttab.len();
+    let logtemp = if log_t_in >= cap_logt {
+        cap_logt
+    } else {
+        log_t_in
+    };
+
+    if nrattab > 1 {
+        if logtemp > RATTAB_THI {
             return Err(NetError::IntegrationError(format!(
                 "logT={logtemp} exceeds RATTAB_THI={RATTAB_THI}"
             )));
         }
+        // `iat0 = int(...) + 1`, `iat = max(1, min(iat0 - mp/2 + 1,
+        // imax - mp + 1))` with `mp = 4` (`:107-108`); `k = iat + 1`
+        // (`:149`) is `iat` 0-based. A NaN or out-of-range quotient clamps
+        // to the first interval in both.
         let iat0 = ((logtemp - RATTAB_TLO) / RATTAB_TSTP) as isize + 1;
         let iat = iat0 - 1;
-        let mut idx = iat.clamp(1, (nrattab as isize) - 3) as usize;
-        while idx > 0 && logtemp < logttab[idx] {
-            idx -= 1;
+        let mut k = iat.clamp(1, (nrattab as isize) - 3) as usize;
+        while logtemp < logttab[k] && k > 0 {
+            k -= 1;
         }
-        while idx + 1 < nrattab && logtemp > logttab[idx + 1] {
-            idx += 1;
+        while logtemp > logttab[k + 1] && k + 1 < nrattab - 1 {
+            k += 1;
         }
-        (idx, logtemp - logttab[idx])
+        let dt = logtemp - logttab[k];
+        let bt_ln10 = btemp * LN10;
+        for i in 0..n {
+            let c = &splines[i][k];
+            rate_raw[i] =
+                (c[0] + dt * (c[1] + dt * (c[2] + dt * c[3]))) * dtab[i];
+            rate_raw_drho[i] = rate_raw[i] * ddtab[i] / dtab[i];
+            rate_raw_dt[i] = (c[1] + 2.0 * dt * (c[2] + 1.5 * dt * c[3]))
+                * dtab[i]
+                / bt_ln10;
+        }
     } else {
-        (0, 0.0)
-    };
-    let bt_ln10 = btemp * LN10;
+        // Single-temperature table (`:111-116`).
+        for i in 0..n {
+            rate_raw[i] = splines[i][0][0] * dtab[i];
+            rate_raw_dt[i] = 0.0;
+            rate_raw_drho[i] = rate_raw[i] * ddtab[i] / dtab[i];
+        }
+    }
 
     for (i, rxn) in reactions.iter().enumerate() {
-        let mut dtab = match rxn.ye_exp {
-            1 => ye,
-            2 => ye * ye,
-            _ => 1.0,
-        };
-        let irho = rxn.rho_exp;
-        match irho {
-            1 => dtab *= bden,
-            2 => dtab = (dtab * bden) * bden,
-            3 => dtab = ((dtab * bden) * bden) * bden,
-            4 => dtab = (((dtab * bden) * bden) * bden) * bden,
-            _ => {}
-        }
-        let ddtab = f64::from(irho) * dtab / bden;
-        let fac = rate_factors.get(i).copied().unwrap_or(1.0);
-        if fac > MAX_SAFE_RATE_FOR_ANY_TEMP {
+        if rate_factors[i] > MAX_SAFE_RATE_FOR_ANY_TEMP {
             return Err(NetError::IntegrationError(format!(
-                "rate_factors[{i}]={fac} exceeds max_safe_rate_for_any_temp={MAX_SAFE_RATE_FOR_ANY_TEMP} for reaction '{}'",
-                rxn.name
+                "Rate has exceeded any sensible limit for a reaction rate: \
+                 rate_factors[{i}]={} > max_safe_rate_for_any_temp={} for \
+                 '{}' (rates_support.f90:119-126)",
+                rate_factors[i], MAX_SAFE_RATE_FOR_ANY_TEMP, rxn.name
             )));
         }
-        let c = &splines[i][k];
-        if nrattab > 1 {
-            let poly = c[0] + dt * (c[1] + dt * (c[2] + dt * c[3]));
-            let dpoly = c[1] + 2.0 * dt * (c[2] + 1.5 * dt * c[3]);
-            let r = poly * dtab;
-            rate_raw[i] = r * fac;
-            rate_raw_drho[i] = (r * ddtab / dtab) * fac;
-            rate_raw_dt[i] = if clamped {
-                0.0
-            } else {
-                (dpoly * dtab / bt_ln10) * fac
-            };
-        } else {
-            // Single-temperature table branch (`rates/private/rates_support.f90:111-116,128-133`).
-            let base = c[0] * dtab;
-            rate_raw[i] = base * fac;
-            rate_raw_dt[i] = 0.0 * fac;
-            rate_raw_drho[i] = (base * ddtab / dtab) * fac;
+    }
+    for i in 0..n {
+        let fac = rate_factors[i];
+        rate_raw[i] *= fac;
+        rate_raw_dt[i] *= fac;
+        rate_raw_drho[i] *= fac;
+    }
+    if logtemp >= cap_logt {
+        for v in &mut rate_raw_dt[..n] {
+            *v = 0.0;
         }
     }
     Ok(())
@@ -246,40 +301,55 @@ where
     E: std::fmt::Display,
     F: Fn(f64, &TFactors) -> Result<f64, E>,
 {
-    let y = raw_table_values(rxn, logttab, ttab, label, eval_fn)?;
+    let y = raw_table_values(rxn, logttab, ttab, label, None, |t, tf| {
+        eval_fn(t, tf).map(|r| (r, Ok(())))
+    })?;
     spline_values(rxn, logttab, &y, label)
 }
 
 /// `get_net_rates_for_tables` over the whole grid
 /// (`rates/private/rates_support.f90:244-274, 567-599`): the raw rate of
 /// `rxn` at each `ttab` temperature.
+/// The raw table of `rxn` on `logttab`: `eval_fn` gives the rate `set_raw_rate`
+/// stores at each temperature and the `ierr` of its value check; `hook` is
+/// the `other_rate_get` hook, applied after the evaluation when the rate is
+/// not from a rate table, its result replacing that `ierr`
+/// (`rates/private/raw_rates.f90:754-756`).
 fn raw_table_values<E, F>(
     rxn: &ReactionInfo,
     logttab: &[f64],
     ttab: &[f64],
     label: &str,
+    hook: Option<&dyn OtherRateGet>,
     eval_fn: F,
 ) -> Result<Vec<f64>, NetError>
 where
     E: std::fmt::Display,
-    F: Fn(f64, &TFactors) -> Result<f64, E>,
+    F: Fn(f64, &TFactors) -> Result<(f64, Result<(), RatesError>), E>,
 {
+    let fail = |e: &dyn std::fmt::Display| {
+        NetError::IntegrationError(format!(
+            "failed to evaluate {label} '{}': {e}",
+            rxn.name
+        ))
+    };
     let mut y = Vec::with_capacity(logttab.len());
     for idx in 0..logttab.len() {
         let tf = TFactors::from_log_t(logttab[idx], ttab[idx]);
-        let raw = eval_fn(ttab[idx], &tf).map_err(|e| {
-            NetError::IntegrationError(format!(
-                "failed to evaluate {label} '{}': {e}",
-                rxn.name
-            ))
-        })?;
+        let (raw, check) = eval_fn(ttab[idx], &tf).map_err(|e| fail(&e))?;
         // Weaklib-only reactions hold `-99.0` in REACLIB slot 1 so raw table
         // evaluation yields `exp(-99.0)` instead of the `-1.0` sentinel.
-        let rate = if rxn.op_code == 2 && raw < 0.0 {
+        let mut rate = if rxn.op_code == 2 && raw < 0.0 {
             exp(-99.0_f64)
         } else {
             raw
         };
+        match hook {
+            Some(h) => h
+                .other_rate_get(rxn.id, &rxn.name, ttab[idx], &tf, &mut rate)
+                .map_err(|e| fail(&e))?,
+            None => check.map_err(|e| fail(&e))?,
+        }
         if is_bad(rate) {
             return Err(NetError::IntegrationError(format!(
                 "non-finite rate {rate} while building {label} '{}' at logT={}",
@@ -468,14 +538,26 @@ pub(crate) fn build_rate_tables_in_run(
     let logttab = global_logttab();
     let ttab = global_ttab();
     let memo = RATTAB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    // `rates_other_rate_get` (`raw_rates.f90:754-756`); the process-wide memo
+    // holds hook-free tables only.
+    let hook = st.other_rate_get();
+    let hook = hook.as_deref();
+    let memo = if hook.is_some() { None } else { Some(memo) };
     let eval_on = |rxn: &ReactionInfo,
                    src: &TableSource,
                    lt: &[f64],
                    tt: &[f64]|
      -> Result<Vec<f64>, NetError> {
         match src {
-            TableSource::Custom(rev_name) => {
-                raw_table_values(rxn, lt, tt, "overridden reaction", |t, tf| {
+            // `eval_table` and `eval_table_reverse` return before the hook
+            // (`raw_rates.f90:84-118`).
+            TableSource::Custom(rev_name) => raw_table_values(
+                rxn,
+                lt,
+                tt,
+                "overridden reaction",
+                None,
+                |t, tf| {
                     eval_reaction_raw_with_overrides(
                         cat,
                         rxn,
@@ -484,24 +566,23 @@ pub(crate) fn build_rate_tables_in_run(
                         &override_map,
                         rev_name.as_deref(),
                     )
-                })
-            }
+                    .map(|r| (r, Ok(())))
+                },
+            ),
+            // `do_default` (`raw_rates.f90:762-770`): `ierr` stays 0.
             TableSource::Reaclib(rev, lo, hi) => {
-                raw_table_values(rxn, lt, tt, "reaction", |_, tf| {
+                raw_table_values(rxn, lt, tt, "reaction", hook, |_, tf| {
                     eval_reaclib_range(cat, *lo, *hi, tf.t9).map(
                         |(lambda, _, rlambda, _)| {
-                            if *rev {
-                                rlambda
-                            } else {
-                                lambda
-                            }
+                            (if *rev { rlambda } else { lambda }, Ok(()))
                         },
                     )
                 })
             }
             TableSource::Other => {
-                raw_table_values(rxn, lt, tt, "reaction", |t, tf| {
-                    eval_reaction_raw(cat, rxn, t, tf)
+                let hook = if rxn.op_code == 1 { None } else { hook };
+                raw_table_values(rxn, lt, tt, "reaction", hook, |t, tf| {
+                    eval_reaction_raw_parts(cat, rxn, t, tf)
                 })
             }
         }
@@ -517,7 +598,8 @@ pub(crate) fn build_rate_tables_in_run(
                 }
                 (true, TableSource::Other) => Some(rxn.name.clone()),
             };
-            if let Some(key) = &key {
+            let key = key.filter(|_| memo.is_some());
+            if let (Some(key), Some(memo)) = (&key, memo) {
                 if let Some(y) =
                     memo.lock().ok().and_then(|m| m.get(key).cloned())
                 {
@@ -529,7 +611,7 @@ pub(crate) fn build_rate_tables_in_run(
                 y[0] = eval_on(rxn, first, &logttab[..1], &ttab[..1])?[0];
             }
             let y = Arc::new(y);
-            if let Some(key) = key {
+            if let (Some(key), Some(memo)) = (key, memo) {
                 if let Ok(mut m) = memo.lock() {
                     m.insert(key, Arc::clone(&y));
                 }

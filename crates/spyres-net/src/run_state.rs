@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
-use spyres_rates::RatesCatalog;
+use spyres_rates::{OtherRateGet, RatesCatalog};
 
 use crate::approx21::Approx21Indices;
 use crate::types::NetError;
@@ -79,6 +79,8 @@ pub struct RatesRunState {
     created: Vec<CreatedTable>,
     read_from_cache: usize,
     definitions: usize,
+    /// `rates_other_rate_get` (`rates/public/rates_def.f90:797`).
+    other_rate_get: Option<Arc<dyn OtherRateGet>>,
 }
 
 static NEXT_RUN_ID: AtomicU64 = AtomicU64::new(1);
@@ -127,6 +129,7 @@ impl RatesRun {
                 created: Vec::new(),
                 read_from_cache: 0,
                 definitions: 0,
+                other_rate_get: None,
             })),
             approx21: Arc::new(RwLock::new(None)),
         }
@@ -230,6 +233,22 @@ impl RatesRun {
         Ok(())
     }
 
+    /// Installs or clears the `other_rate_get` hook that `set_raw_rate`
+    /// applies while the run creates rate tables; star does this before each
+    /// net's `net_setup_tables`: `rates_other_rate_get => null()`, then
+    /// `=> s% other_rate_get` when `use_other_rate_get`
+    /// (`star/private/net.f90:754-757`).
+    ///
+    /// # Errors
+    /// The state lock is poisoned.
+    pub fn set_other_rate_get(
+        &self,
+        hook: Option<Arc<dyn OtherRateGet>>,
+    ) -> Result<(), NetError> {
+        self.lock()?.other_rate_get = hook;
+        Ok(())
+    }
+
     pub(crate) fn lock(
         &self,
     ) -> Result<MutexGuard<'_, RatesRunState>, NetError> {
@@ -272,6 +291,10 @@ impl RatesRun {
 }
 
 impl RatesRunState {
+    pub(crate) fn other_rate_get(&self) -> Option<Arc<dyn OtherRateGet>> {
+        self.other_rate_get.clone()
+    }
+
     pub(crate) const fn cache(&self) -> &RateTableCache {
         &self.cache
     }

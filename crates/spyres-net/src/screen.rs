@@ -115,25 +115,13 @@ fn try_init_screen_triple(
     Ok(())
 }
 
+/// `screen_init_AZ_info` (`rates/public/rates_lib.f90:610-621`) as
+/// `screening_pair` calls it with `init = .true.`
+/// (`net/private/net_screen.f90:173-180`).
 #[must_use]
 fn init_az_info(a1: f64, z1: f64, a2: f64, z2: f64) -> ScreenPairParams {
-    if z1 <= 0.0 || z2 <= 0.0 {
-        return ScreenPairParams::default();
-    }
-    let z12 = z1 + z2;
-    let zs13 = spyres_math::pow(z12, ONE_THIRD);
-    let zs13inv = 1.0 / zs13;
-    let zhat = spyres_math::pow(z12, 5.0 / 3.0)
-        - spyres_math::pow(z1, 5.0 / 3.0)
-        - spyres_math::pow(z2, 5.0 / 3.0);
-    let zhat2 = spyres_math::pow(z12, 5.0 / 12.0)
-        - spyres_math::pow(z1, 5.0 / 12.0)
-        - spyres_math::pow(z2, 5.0 / 12.0);
-    // Preserve gfortran `maxsd 1d-99, z1*z2/z12` operand order (`rates/private/screen5.f90:57`).
-    let lzav =
-        (5.0 / 3.0) * spyres_math::log(f_max_mesa(z1 * z2 / z12, 1.0e-99));
-    let aznut =
-        spyres_math::pow(z1 * z1 * z2 * z2 * a1 * a2 / (a1 + a2), ONE_THIRD);
+    let (zs13, zhat, zhat2, lzav, aznut, zs13inv) =
+        spyres_rates::screen_init_az_info(a1, z1, a2, z2);
     ScreenPairParams {
         zs13,
         zhat,
