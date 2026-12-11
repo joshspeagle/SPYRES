@@ -663,6 +663,13 @@ impl StarModel {
     /// matching `save_start_values(s, ierr)` in
     /// `star/private/struct_burn_mix.f90:268-356`.
     pub fn save_start_values(&mut self) -> Result<(), StarError> {
+        // `call set_luminosity_by_category(s)`, then
+        // `luminosity_by_category_start(j,k) = luminosity_by_category(j,k)`
+        // (`star/private/struct_burn_mix.f90:277-287`).
+        self.lum_by_category_start =
+            crate::evolve::support::eval_lum_by_category_erg_s(self);
+        // `s% zbar_start(k) = s% zbar(k)` (`star/private/struct_burn_mix.f90:322`).
+        self.aux.zbar_start.clone_from(&self.zbar);
         if self.controls.rsp2_flag {
             let alfap = crate::rsp::rsp2::X_ALFAP * self.controls.rsp2.alfap;
             for k in 0..self.nz {

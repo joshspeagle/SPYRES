@@ -516,5 +516,24 @@ fn test_save_start_values_leaves_v_start_at_reset_value_without_v_flag() {
     assert!(!m.controls.v_flag);
     m.save_start_values().expect("save_start_values");
     assert_eq!(m.v_start.len(), m.nz);
-    assert!(m.v_start.iter().all(|&v| v == -1.0e99));
+    assert!(m
+        .v_start
+        .iter()
+        .all(|&v| v.to_bits() == (-1.0e99_f64).to_bits()));
+}
+
+#[test]
+fn test_save_start_values_stores_zbar_and_luminosity_by_category_start() {
+    // `s% zbar_start(k) = s% zbar(k)` and, after
+    // `set_luminosity_by_category`, `luminosity_by_category_start`
+    // (`star/private/struct_burn_mix.f90:277-287, 322`).
+    let mut m = build_compact_zams(24, StarControls::default());
+    m.lum_by_category_start.clear();
+    m.save_start_values().expect("save_start_values");
+    assert_eq!(m.aux.zbar_start, m.zbar);
+    assert_eq!(m.lum_by_category_start.len(), m.nz);
+    assert!(m
+        .lum_by_category_start
+        .iter()
+        .all(|row| row.iter().all(|v| v.is_finite())));
 }
