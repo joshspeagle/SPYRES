@@ -35,16 +35,25 @@ pub fn hypot(x: f64, y: f64) -> f64 {
 /// [`GyreNumError::Atan2Undefined`] when `x = y = 0` (or either is NaN):
 /// upstream falls through every branch and returns an unset result
 /// (`#169`, deferred `#196`).
+///
+/// Operand order follows the reference object (`crmath_r_dp.o` in the MESA
+/// SDK `libcrmath.a`, `atan2_r_r_dp_`): `divsd` with `y` in the destination
+/// for `y / x` (`+0xd6`, `+0x12c`) and `x` in the destination for `x / y`
+/// (`+0xf6`, `+0x150`), so `±Inf / ±Inf` gives the `x86_64` default NaN on
+/// every machine (`#165`); `subsd` with the constant `±HALFPI_DP` in the
+/// destination (`+0x11a`, `+0x170`) and `addsd` with `atan` in the
+/// destination (`+0x140`).
 #[allow(clippy::float_cmp)]
 pub fn atan2(y: f64, x: f64) -> Result<f64, GyreNumError> {
+    use spyres_math::{f_add_mesa, f_div_mesa, f_sub_mesa};
     if x > 0.0 {
-        Ok(spyres_math::atan(y / x))
+        Ok(spyres_math::atan(f_div_mesa(y, x)))
     } else if y > 0.0 {
-        Ok(HALFPI_DP - spyres_math::atan(x / y))
+        Ok(f_sub_mesa(HALFPI_DP, spyres_math::atan(f_div_mesa(x, y))))
     } else if y < 0.0 {
-        Ok(-HALFPI_DP - spyres_math::atan(x / y))
+        Ok(f_sub_mesa(-HALFPI_DP, spyres_math::atan(f_div_mesa(x, y))))
     } else if x < 0.0 {
-        Ok(spyres_math::atan(y / x) + PI_DP)
+        Ok(f_add_mesa(spyres_math::atan(f_div_mesa(y, x)), PI_DP))
     } else {
         Err(GyreNumError::Atan2Undefined { y, x })
     }
@@ -63,22 +72,32 @@ pub fn abs_c(z: Cplx) -> f64 {
 pub fn sqrt_c(z: Cplx) -> Cplx {
     if z.im == 0.0 {
         if z.re < 0.0 {
-            Cplx::new(0.0, (-z.re).sqrt().copysign(z.im))
+            Cplx::new(0.0, spyres_math::f_sqrt_mesa(-z.re).copysign(z.im))
         } else {
-            Cplx::new(z.re.sqrt(), 0.0_f64.copysign(z.im))
+            Cplx::new(spyres_math::f_sqrt_mesa(z.re), 0.0_f64.copysign(z.im))
         }
     } else if z.re == 0.0 {
-        let r = (0.5 * z.im.abs()).sqrt();
+        let r =
+            spyres_math::f_sqrt_mesa(spyres_math::f_mul_mesa(0.5, z.im.abs()));
         Cplx::new(r, r.copysign(z.im))
     } else {
         let d = hypot(z.re, z.im);
         let (r, s) = if z.re > 0.0 {
-            let r = (0.5 * d + 0.5 * z.re).sqrt();
-            let s = 0.5 * z.im / r;
+            let r = spyres_math::f_sqrt_mesa(spyres_math::f_add_mesa(
+                spyres_math::f_mul_mesa(0.5, d),
+                spyres_math::f_mul_mesa(0.5, z.re),
+            ));
+            let s =
+                spyres_math::f_div_mesa(spyres_math::f_mul_mesa(0.5, z.im), r);
             (r, s)
         } else {
-            let s = (0.5 * d - 0.5 * z.re).sqrt();
-            let r = (0.5 * z.im / s).abs();
+            let s = spyres_math::f_sqrt_mesa(spyres_math::f_sub_mesa(
+                spyres_math::f_mul_mesa(0.5, d),
+                spyres_math::f_mul_mesa(0.5, z.re),
+            ));
+            let r =
+                spyres_math::f_div_mesa(spyres_math::f_mul_mesa(0.5, z.im), s)
+                    .abs();
             (r, s)
         };
         Cplx::new(r, s.copysign(z.im))
@@ -140,4 +159,25 @@ pub fn atan_c(x: Cplx) -> Result<Cplx, GyreNumError> {
         mul(add(mul(z_im, 0.0), z_re), 0.5),
         mul(0.5, sub(z_im, mul(z_re, 0.0))),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::atan2;
+    use spyres_math::{with_numerics_mode, NumericsMode};
+
+    #[test]
+    fn atan2_of_two_infinities_gives_the_x86_default_nan() {
+        with_numerics_mode(NumericsMode::Strict, || {
+            let inf = f64::INFINITY;
+            // `y / x` (x > 0) and `x / y` (y > 0, y < 0) are `Inf / Inf`.
+            for (y, x) in [(inf, inf), (-inf, inf), (inf, -inf), (-inf, -inf)] {
+                assert_eq!(
+                    atan2(y, x).unwrap().to_bits(),
+                    0xFFF8_0000_0000_0000,
+                    "atan2({y}, {x})"
+                );
+            }
+        });
+    }
 }

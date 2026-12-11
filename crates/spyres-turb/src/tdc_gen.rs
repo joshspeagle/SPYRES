@@ -33,16 +33,16 @@
 )]
 
 use std::array;
-use std::ops::{Add, Div, Mul, Sub};
 
 use spyres_autodiff::{
-    f_abs, f_max_mesa, f_min_mesa, f_neg_bits, f_sqrt, heaviside, sgn,
+    arrays_have_nan, f_abs, f_add_mesa, f_max_mesa, f_min_mesa, f_mul_mesa,
+    f_neg_bits, f_sqrt, f_sub_mesa, heaviside, sgn,
 };
 use spyres_const::{LN10, PI};
 use spyres_math::{
-    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, f_add_mesa,
-    f_mul_mesa, f_sub_mesa, log, log1p, pow, pow2, pow3, pow4, pow5, pow6,
-    pow7, pow8, powm1, safe_log, sin, sinh, tan, tanh,
+    acos, acosh, asin, asinh, atan, atanh, cos, cosh, exp, expm1, log, log1p,
+    pow, pow2, pow3, pow4, pow5, pow6, pow7, pow8, powm1, safe_log, sin, sinh,
+    tan, tanh,
 };
 
 use crate::tdc_dual::AutoDiffRealTdc;
@@ -243,6 +243,40 @@ pub fn make_unary_operator<const N: usize>(
     unary.d1val1_d1_array = array::from_fn(|i| {
         x.d1_array[i] * x.d1val1 * z_d2x + x.d1val1_d1_array[i] * z_d1x
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return make_unary_operator_nan(x, z_val, z_d1x, z_d2x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `make_unary_operator`.
+#[cold]
+#[inline(never)]
+fn make_unary_operator_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    z_val: f64,
+    z_d1x: f64,
+    z_d2x: f64,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    unary.val = z_val;
+    unary.d1val1 = f_mul_mesa(x.d1val1, z_d1x);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(x.d1_array[i], z_d1x));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_add_mesa(
+            f_mul_mesa(f_mul_mesa(x.d1_array[i], x.d1val1), z_d2x),
+            f_mul_mesa(x.d1val1_d1_array[i], z_d1x),
+        )
+    });
     unary
 }
 
@@ -277,6 +311,73 @@ pub fn make_binary_operator<const N: usize>(
             + y.d1_array[i] * y.d1val1 * z_d2y
             + y.d1val1_d1_array[i] * z_d1y
     });
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
+        return make_binary_operator_nan(
+            x, y, z_val, z_d1x, z_d1y, z_d2x, z_d1x_d1y, z_d2y,
+        );
+    }
+    binary
+}
+
+/// Cold SSE2 NaN fallback for `make_binary_operator`.
+#[cold]
+#[inline(never)]
+fn make_binary_operator_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+    z_val: f64,
+    z_d1x: f64,
+    z_d1y: f64,
+    z_d2x: f64,
+    z_d1x_d1y: f64,
+    z_d2y: f64,
+) -> AutoDiffRealTdc<N> {
+    let mut binary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    binary.val = z_val;
+    binary.d1val1 =
+        f_add_mesa(f_mul_mesa(x.d1val1, z_d1x), f_mul_mesa(y.d1val1, z_d1y));
+    binary.d1_array = array::from_fn(|i| {
+        f_add_mesa(
+            f_mul_mesa(x.d1_array[i], z_d1x),
+            f_mul_mesa(y.d1_array[i], z_d1y),
+        )
+    });
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        f_add_mesa(
+            f_add_mesa(
+                f_add_mesa(
+                    f_add_mesa(
+                        f_add_mesa(
+                            f_mul_mesa(
+                                f_mul_mesa(x.d1_array[i], x.d1val1),
+                                z_d2x,
+                            ),
+                            f_mul_mesa(
+                                f_mul_mesa(x.d1_array[i], y.d1val1),
+                                z_d1x_d1y,
+                            ),
+                        ),
+                        f_mul_mesa(
+                            f_mul_mesa(x.d1val1, y.d1_array[i]),
+                            z_d1x_d1y,
+                        ),
+                    ),
+                    f_mul_mesa(x.d1val1_d1_array[i], z_d1x),
+                ),
+                f_mul_mesa(f_mul_mesa(y.d1_array[i], y.d1val1), z_d2y),
+            ),
+            f_mul_mesa(y.d1val1_d1_array[i], z_d1y),
+        )
+    });
     binary
 }
 
@@ -309,15 +410,22 @@ pub fn safe_sqrt_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = f_sqrt(x.val * heaviside(x.val));
-    let q1 = 0.5 * q0 * powm1(x.val);
+    let q0 = f_sqrt(f_mul_mesa(x.val, heaviside(x.val)));
+    let q1 = f_mul_mesa(f_mul_mesa(0.5, q0), powm1(x.val));
     unary.val = q0;
-    unary.d1val1 = q1 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        0.25 * q0
-            * (2.0 * x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
-            * powm1(pow2(x.val))
+        f_mul_mesa(
+            f_mul_mesa(
+                f_mul_mesa(0.25, q0),
+                f_sub_mesa(
+                    f_mul_mesa(f_mul_mesa(2.0, x.d1val1_d1_array[i]), x.val),
+                    f_mul_mesa(x.d1_array[i], x.d1val1),
+                ),
+            ),
+            powm1(pow2(x.val)),
+        )
     });
     unary
 }
@@ -345,6 +453,33 @@ pub fn unary_minus_self<const N: usize>(
 #[inline]
 #[must_use]
 pub fn exp_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = exp(x.val);
+    unary.val = q0;
+    unary.d1val1 = q0 * x.d1val1;
+    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        q0 * (x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return exp_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `exp_self`.
+#[cold]
+#[inline(never)]
+fn exp_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let mut unary = AutoDiffRealTdc::<N> {
         val: 0.0,
         d1val1: 0.0,
@@ -384,6 +519,39 @@ pub fn expm1_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q0 * (x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return expm1_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `expm1_self`.
+#[cold]
+#[inline(never)]
+fn expm1_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = exp(x.val);
+    unary.val = expm1(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            q0,
+            f_add_mesa(
+                f_mul_mesa(x.d1_array[i], x.d1val1),
+                x.d1val1_d1_array[i],
+            ),
+        )
+    });
     unary
 }
 
@@ -406,6 +574,41 @@ pub fn exp10_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q2 * (q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return exp10_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `exp10_self`.
+#[cold]
+#[inline(never)]
+fn exp10_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = pow(10.0, x.val);
+    let q1 = LN10;
+    let q2 = f_mul_mesa(q0, q1);
+    unary.val = q0;
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            q2,
+            f_add_mesa(
+                f_mul_mesa(f_mul_mesa(q1, x.d1_array[i]), x.d1val1),
+                x.d1val1_d1_array[i],
+            ),
+        )
+    });
     unary
 }
 
@@ -421,11 +624,45 @@ pub fn powm1_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     };
     let q0 = powm1(pow2(x.val));
     unary.val = powm1(x.val);
-    unary.d1val1 = f_neg_bits(q0 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q0 * x.d1_array[i]));
+    unary.d1val1 = -(q0 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q0 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
         (2.0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i] * x.val)
             * powm1(pow3(x.val))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return powm1_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `powm1_self`.
+#[cold]
+#[inline(never)]
+fn powm1_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = powm1(pow2(x.val));
+    unary.val = powm1(x.val);
+    unary.d1val1 = f_neg_bits(f_mul_mesa(q0, x.d1val1));
+    unary.d1_array =
+        array::from_fn(|i| f_neg_bits(f_mul_mesa(q0, x.d1_array[i])));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(f_mul_mesa(2.0, x.d1_array[i]), x.d1val1),
+                f_mul_mesa(x.d1val1_d1_array[i], x.val),
+            ),
+            powm1(pow3(x.val)),
+        )
     });
     unary
 }
@@ -448,6 +685,39 @@ pub fn log_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow2(x.val))
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return log_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `log_self`.
+#[cold]
+#[inline(never)]
+fn log_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = powm1(x.val);
+    unary.val = log(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                f_mul_mesa(x.d1_array[i], x.d1val1),
+            ),
+            powm1(pow2(x.val)),
+        )
+    });
     unary
 }
 
@@ -469,6 +739,40 @@ pub fn log1p_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         (q0 * x.d1val1_d1_array[i] - x.d1_array[i] * x.d1val1) * powm1(pow2(q0))
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return log1p_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `log1p_self`.
+#[cold]
+#[inline(never)]
+fn log1p_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_add_mesa(x.val, 1.0);
+    let q1 = powm1(q0);
+    unary.val = log1p(x.val);
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(q0, x.d1val1_d1_array[i]),
+                f_mul_mesa(x.d1_array[i], x.d1val1),
+            ),
+            powm1(pow2(q0)),
+        )
+    });
     unary
 }
 
@@ -486,11 +790,16 @@ pub fn safe_log_self<const N: usize>(
     };
     let q0 = powm1(x.val);
     unary.val = safe_log(x.val);
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
-            * powm1(pow2(x.val))
+        f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                f_mul_mesa(x.d1_array[i], x.d1val1),
+            ),
+            powm1(pow2(x.val)),
+        )
     });
     unary
 }
@@ -514,6 +823,43 @@ pub fn log10_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow2(x.val))
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return log10_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `log10_self`.
+#[cold]
+#[inline(never)]
+fn log10_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = powm1(LN10);
+    let q1 = f_mul_mesa(q0, powm1(x.val));
+    unary.val = f_mul_mesa(q0, log(x.val));
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                q0,
+                f_sub_mesa(
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                    f_mul_mesa(x.d1_array[i], x.d1val1),
+                ),
+            ),
+            powm1(pow2(x.val)),
+        )
+    });
     unary
 }
 
@@ -530,13 +876,21 @@ pub fn safe_log10_self<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let q0 = powm1(LN10);
-    let q1 = q0 * powm1(x.val);
-    unary.val = q0 * safe_log(x.val);
-    unary.d1val1 = q1 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
+    let q1 = f_mul_mesa(q0, powm1(x.val));
+    unary.val = f_mul_mesa(q0, safe_log(x.val));
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
-            * powm1(pow2(x.val))
+        f_mul_mesa(
+            f_mul_mesa(
+                q0,
+                f_sub_mesa(
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                    f_mul_mesa(x.d1_array[i], x.d1val1),
+                ),
+            ),
+            powm1(pow2(x.val)),
+        )
     });
     unary
 }
@@ -560,6 +914,43 @@ pub fn log2_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         q0 * (x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow2(x.val))
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return log2_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `log2_self`.
+#[cold]
+#[inline(never)]
+fn log2_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = powm1(log(2.0));
+    let q1 = f_mul_mesa(q0, powm1(x.val));
+    unary.val = f_mul_mesa(q0, log(x.val));
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                q0,
+                f_sub_mesa(
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                    f_mul_mesa(x.d1_array[i], x.d1val1),
+                ),
+            ),
+            powm1(pow2(x.val)),
+        )
+    });
     unary
 }
 
@@ -581,6 +972,37 @@ pub fn sin_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q1 * x.d1val1_d1_array[i] - q0 * x.d1_array[i] * x.d1val1
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return sin_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `sin_self`.
+#[cold]
+#[inline(never)]
+fn sin_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = sin(x.val);
+    let q1 = cos(x.val);
+    unary.val = q0;
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_sub_mesa(
+            f_mul_mesa(q1, x.d1val1_d1_array[i]),
+            f_mul_mesa(f_mul_mesa(q0, x.d1_array[i]), x.d1val1),
+        )
+    });
     unary
 }
 
@@ -597,10 +1019,42 @@ pub fn cos_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = cos(x.val);
     let q1 = sin(x.val);
     unary.val = q0;
-    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
+    unary.d1val1 = -(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q1 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(q0 * x.d1_array[i] * x.d1val1) - q1 * x.d1val1_d1_array[i]
+        -(q0 * x.d1_array[i] * x.d1val1) - q1 * x.d1val1_d1_array[i]
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return cos_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `cos_self`.
+#[cold]
+#[inline(never)]
+fn cos_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = cos(x.val);
+    let q1 = sin(x.val);
+    unary.val = q0;
+    unary.d1val1 = f_neg_bits(f_mul_mesa(q1, x.d1val1));
+    unary.d1_array =
+        array::from_fn(|i| f_neg_bits(f_mul_mesa(q1, x.d1_array[i])));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_sub_mesa(
+            f_neg_bits(f_mul_mesa(f_mul_mesa(q0, x.d1_array[i]), x.d1val1)),
+            f_mul_mesa(q1, x.d1val1_d1_array[i]),
+        )
     });
     unary
 }
@@ -623,6 +1077,43 @@ pub fn tan_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         (2.0 * q0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
             * powm1(pow2(cos(x.val)))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return tan_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `tan_self`.
+#[cold]
+#[inline(never)]
+fn tan_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = tan(x.val);
+    let q1 = f_add_mesa(pow2(q0), 1.0);
+    unary.val = q0;
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_add_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(f_mul_mesa(2.0, q0), x.d1_array[i]),
+                    x.d1val1,
+                ),
+                x.d1val1_d1_array[i],
+            ),
+            powm1(pow2(cos(x.val))),
+        )
     });
     unary
 }
@@ -647,6 +1138,45 @@ pub fn sinpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         PI * (q2 * x.d1val1_d1_array[i] - PI * q1 * x.d1_array[i] * x.d1val1)
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return sinpi_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `sinpi_self`.
+#[cold]
+#[inline(never)]
+fn sinpi_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(PI, x.val);
+    let q1 = sin(q0);
+    let q2 = cos(q0);
+    let q3 = f_mul_mesa(PI, q2);
+    unary.val = q1;
+    unary.d1val1 = f_mul_mesa(q3, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q3, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            PI,
+            f_sub_mesa(
+                f_mul_mesa(q2, x.d1val1_d1_array[i]),
+                f_mul_mesa(
+                    f_mul_mesa(f_mul_mesa(PI, q1), x.d1_array[i]),
+                    x.d1val1,
+                ),
+            ),
+        )
+    });
     unary
 }
 
@@ -665,13 +1195,50 @@ pub fn cospi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q2 = sin(q0);
     let q3 = PI * q2;
     unary.val = q1;
-    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q3 * x.d1_array[i]));
+    unary.d1val1 = -(q3 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q3 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(
-            PI * (PI * q1 * x.d1_array[i] * x.d1val1
-                + q2 * x.d1val1_d1_array[i]),
-        )
+        -(PI * (PI * q1 * x.d1_array[i] * x.d1val1 + q2 * x.d1val1_d1_array[i]))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return cospi_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `cospi_self`.
+#[cold]
+#[inline(never)]
+fn cospi_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(PI, x.val);
+    let q1 = cos(q0);
+    let q2 = sin(q0);
+    let q3 = f_mul_mesa(PI, q2);
+    unary.val = q1;
+    unary.d1val1 = f_neg_bits(f_mul_mesa(q3, x.d1val1));
+    unary.d1_array =
+        array::from_fn(|i| f_neg_bits(f_mul_mesa(q3, x.d1_array[i])));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_neg_bits(f_mul_mesa(
+            PI,
+            f_add_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(f_mul_mesa(PI, q1), x.d1_array[i]),
+                    x.d1val1,
+                ),
+                f_mul_mesa(q2, x.d1val1_d1_array[i]),
+            ),
+        ))
     });
     unary
 }
@@ -696,6 +1263,50 @@ pub fn tanpi_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         PI * (2.0 * PI * q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
             * powm1(pow2(cos(q0)))
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return tanpi_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `tanpi_self`.
+#[cold]
+#[inline(never)]
+fn tanpi_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(PI, x.val);
+    let q1 = tan(q0);
+    let q2 = f_mul_mesa(PI, f_add_mesa(pow2(q1), 1.0));
+    unary.val = q1;
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                PI,
+                f_add_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(
+                            f_mul_mesa(f_mul_mesa(2.0, PI), q1),
+                            x.d1_array[i],
+                        ),
+                        x.d1val1,
+                    ),
+                    x.d1val1_d1_array[i],
+                ),
+            ),
+            powm1(pow2(cos(q0))),
+        )
+    });
     unary
 }
 
@@ -716,6 +1327,37 @@ pub fn sinh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1_array = array::from_fn(|i| q1 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
         q0 * x.d1_array[i] * x.d1val1 + q1 * x.d1val1_d1_array[i]
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return sinh_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `sinh_self`.
+#[cold]
+#[inline(never)]
+fn sinh_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = sinh(x.val);
+    let q1 = cosh(x.val);
+    unary.val = q0;
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_add_mesa(
+            f_mul_mesa(f_mul_mesa(q0, x.d1_array[i]), x.d1val1),
+            f_mul_mesa(q1, x.d1val1_d1_array[i]),
+        )
     });
     unary
 }
@@ -738,6 +1380,37 @@ pub fn cosh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         q0 * x.d1_array[i] * x.d1val1 + q1 * x.d1val1_d1_array[i]
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return cosh_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `cosh_self`.
+#[cold]
+#[inline(never)]
+fn cosh_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = cosh(x.val);
+    let q1 = sinh(x.val);
+    unary.val = q0;
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_add_mesa(
+            f_mul_mesa(f_mul_mesa(q0, x.d1_array[i]), x.d1val1),
+            f_mul_mesa(q1, x.d1val1_d1_array[i]),
+        )
+    });
     unary
 }
 
@@ -752,9 +1425,36 @@ pub fn tanh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         d1val1_d1_array: [0.0; N],
     };
     let q0 = tanh(x.val);
+    let q1 = pow2(q0) - 1.0;
+    unary.val = q0;
+    unary.d1val1 = -(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q1 * x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        -((2.0 * q0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i])
+            * powm1(pow2(cosh(x.val))))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return tanh_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `tanh_self`.
+#[cold]
+#[inline(never)]
+fn tanh_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = tanh(x.val);
     let q1 = f_sub_mesa(pow2(q0), 1.0);
-    let q2 = f_mul_mesa(2.0, q0);
-    let inv_cosh2 = powm1(pow2(cosh(x.val)));
     unary.val = q0;
     unary.d1val1 = f_neg_bits(f_mul_mesa(x.d1val1, q1));
     unary.d1_array =
@@ -762,10 +1462,13 @@ pub fn tanh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         f_neg_bits(f_mul_mesa(
             f_sub_mesa(
-                f_mul_mesa(f_mul_mesa(x.d1_array[i], q2), x.d1val1),
+                f_mul_mesa(
+                    f_mul_mesa(x.d1_array[i], f_mul_mesa(2.0, q0)),
+                    x.d1val1,
+                ),
                 x.d1val1_d1_array[i],
             ),
-            inv_cosh2,
+            powm1(pow2(cosh(x.val))),
         ))
     });
     unary
@@ -790,6 +1493,40 @@ pub fn asin_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         (q0 * x.d1val1_d1_array[i] + x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow3(f_sqrt(q0)))
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return asin_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `asin_self`.
+#[cold]
+#[inline(never)]
+fn asin_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_sub_mesa(1.0, pow2(x.val));
+    let q1 = powm1(f_sqrt(q0));
+    unary.val = asin(x.val);
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_add_mesa(
+                f_mul_mesa(q0, x.d1val1_d1_array[i]),
+                f_mul_mesa(f_mul_mesa(x.d1_array[i], x.d1val1), x.val),
+            ),
+            powm1(pow3(f_sqrt(q0))),
+        )
+    });
     unary
 }
 
@@ -807,14 +1544,48 @@ pub fn acos_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q1 = 1.0 - q0;
     let q2 = powm1(f_sqrt(q1));
     unary.val = acos(x.val);
-    unary.d1val1 = f_neg_bits(q2 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q2 * x.d1_array[i]));
+    unary.d1val1 = -(q2 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q2 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(
-            (x.d1_array[i] * x.d1val1 * x.val
-                - x.d1val1_d1_array[i] * (q0 - 1.0))
-                * powm1(pow3(f_sqrt(q1))),
-        )
+        -((x.d1_array[i] * x.d1val1 * x.val
+            - x.d1val1_d1_array[i] * (q0 - 1.0))
+            * powm1(pow3(f_sqrt(q1))))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return acos_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `acos_self`.
+#[cold]
+#[inline(never)]
+fn acos_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = pow2(x.val);
+    let q1 = f_sub_mesa(1.0, q0);
+    let q2 = powm1(f_sqrt(q1));
+    unary.val = acos(x.val);
+    unary.d1val1 = f_neg_bits(f_mul_mesa(q2, x.d1val1));
+    unary.d1_array =
+        array::from_fn(|i| f_neg_bits(f_mul_mesa(q2, x.d1_array[i])));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_neg_bits(f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(f_mul_mesa(x.d1_array[i], x.d1val1), x.val),
+                f_mul_mesa(x.d1val1_d1_array[i], f_sub_mesa(q0, 1.0)),
+            ),
+            powm1(pow3(f_sqrt(q1))),
+        ))
     });
     unary
 }
@@ -837,6 +1608,43 @@ pub fn atan_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         (q0 * x.d1val1_d1_array[i] - 2.0 * x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow2(q0))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return atan_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `atan_self`.
+#[cold]
+#[inline(never)]
+fn atan_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_add_mesa(pow2(x.val), 1.0);
+    let q1 = powm1(q0);
+    unary.val = atan(x.val);
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(q0, x.d1val1_d1_array[i]),
+                f_mul_mesa(
+                    f_mul_mesa(f_mul_mesa(2.0, x.d1_array[i]), x.d1val1),
+                    x.val,
+                ),
+            ),
+            powm1(pow2(q0)),
+        )
     });
     unary
 }
@@ -863,6 +1671,46 @@ pub fn asinpi_self<const N: usize>(
         q0 * (q1 * x.d1val1_d1_array[i] + x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow3(f_sqrt(q1)))
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return asinpi_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `asinpi_self`.
+#[cold]
+#[inline(never)]
+fn asinpi_self_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = powm1(PI);
+    let q1 = f_sub_mesa(1.0, pow2(x.val));
+    let q2 = f_mul_mesa(q0, powm1(f_sqrt(q1)));
+    unary.val = f_mul_mesa(q0, asin(x.val));
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                q0,
+                f_add_mesa(
+                    f_mul_mesa(q1, x.d1val1_d1_array[i]),
+                    f_mul_mesa(f_mul_mesa(x.d1_array[i], x.d1val1), x.val),
+                ),
+            ),
+            powm1(pow3(f_sqrt(q1))),
+        )
+    });
     unary
 }
 
@@ -883,14 +1731,54 @@ pub fn acospi_self<const N: usize>(
     let q2 = 1.0 - q1;
     let q3 = q0 * powm1(f_sqrt(q2));
     unary.val = q0 * acos(x.val);
-    unary.d1val1 = f_neg_bits(q3 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q3 * x.d1_array[i]));
+    unary.d1val1 = -(q3 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q3 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
-        f_neg_bits(
-            q0 * (x.d1_array[i] * x.d1val1 * x.val
-                - x.d1val1_d1_array[i] * (q1 - 1.0))
-                * powm1(pow3(f_sqrt(q2))),
-        )
+        -(q0 * (x.d1_array[i] * x.d1val1 * x.val
+            - x.d1val1_d1_array[i] * (q1 - 1.0))
+            * powm1(pow3(f_sqrt(q2))))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return acospi_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `acospi_self`.
+#[cold]
+#[inline(never)]
+fn acospi_self_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = powm1(PI);
+    let q1 = pow2(x.val);
+    let q2 = f_sub_mesa(1.0, q1);
+    let q3 = f_mul_mesa(q0, powm1(f_sqrt(q2)));
+    unary.val = f_mul_mesa(q0, acos(x.val));
+    unary.d1val1 = f_neg_bits(f_mul_mesa(q3, x.d1val1));
+    unary.d1_array =
+        array::from_fn(|i| f_neg_bits(f_mul_mesa(q3, x.d1_array[i])));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_neg_bits(f_mul_mesa(
+            f_mul_mesa(
+                q0,
+                f_sub_mesa(
+                    f_mul_mesa(f_mul_mesa(x.d1_array[i], x.d1val1), x.val),
+                    f_mul_mesa(x.d1val1_d1_array[i], f_sub_mesa(q1, 1.0)),
+                ),
+            ),
+            powm1(pow3(f_sqrt(q2))),
+        ))
     });
     unary
 }
@@ -918,6 +1806,52 @@ pub fn atanpi_self<const N: usize>(
             + x.d1val1_d1_array[i])
             * powm1(2.0 * q1 + PI * pow4(x.val) + PI)
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return atanpi_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `atanpi_self`.
+#[cold]
+#[inline(never)]
+fn atanpi_self_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = pow2(x.val);
+    let q1 = f_mul_mesa(PI, q0);
+    let q2 = powm1(f_add_mesa(PI, q1));
+    unary.val = f_mul_mesa(powm1(PI), atan(x.val));
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_add_mesa(
+                f_sub_mesa(
+                    f_mul_mesa(q0, x.d1val1_d1_array[i]),
+                    f_mul_mesa(
+                        f_mul_mesa(f_mul_mesa(2.0, x.d1_array[i]), x.d1val1),
+                        x.val,
+                    ),
+                ),
+                x.d1val1_d1_array[i],
+            ),
+            powm1(f_add_mesa(
+                f_add_mesa(f_mul_mesa(2.0, q1), f_mul_mesa(PI, pow4(x.val))),
+                PI,
+            )),
+        )
+    });
     unary
 }
 
@@ -939,6 +1873,40 @@ pub fn asinh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         (q0 * x.d1val1_d1_array[i] - x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow3(f_sqrt(q0)))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return asinh_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `asinh_self`.
+#[cold]
+#[inline(never)]
+fn asinh_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_add_mesa(pow2(x.val), 1.0);
+    let q1 = powm1(f_sqrt(q0));
+    unary.val = asinh(x.val);
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(q0, x.d1val1_d1_array[i]),
+                f_mul_mesa(f_mul_mesa(x.d1_array[i], x.d1val1), x.val),
+            ),
+            powm1(pow3(f_sqrt(q0))),
+        )
     });
     unary
 }
@@ -962,6 +1930,40 @@ pub fn acosh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         (q0 * x.d1val1_d1_array[i] - x.d1_array[i] * x.d1val1 * x.val)
             * powm1(pow3(f_sqrt(q0)))
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return acosh_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `acosh_self`.
+#[cold]
+#[inline(never)]
+fn acosh_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_sub_mesa(pow2(x.val), 1.0);
+    let q1 = powm1(f_sqrt(q0));
+    unary.val = acosh(x.val);
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(q0, x.d1val1_d1_array[i]),
+                f_mul_mesa(f_mul_mesa(x.d1_array[i], x.d1val1), x.val),
+            ),
+            powm1(pow3(f_sqrt(q0))),
+        )
+    });
     unary
 }
 
@@ -978,11 +1980,49 @@ pub fn atanh_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     let q0 = pow2(x.val) - 1.0;
     let q1 = powm1(q0);
     unary.val = atanh(x.val);
-    unary.d1val1 = f_neg_bits(q1 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q1 * x.d1_array[i]));
+    unary.d1val1 = -(q1 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q1 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
         (2.0 * x.d1_array[i] * x.d1val1 * x.val - q0 * x.d1val1_d1_array[i])
             * powm1(pow2(q0))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return atanh_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `atanh_self`.
+#[cold]
+#[inline(never)]
+fn atanh_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_sub_mesa(pow2(x.val), 1.0);
+    let q1 = powm1(q0);
+    unary.val = atanh(x.val);
+    unary.d1val1 = f_neg_bits(f_mul_mesa(q1, x.d1val1));
+    unary.d1_array =
+        array::from_fn(|i| f_neg_bits(f_mul_mesa(q1, x.d1_array[i])));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_sub_mesa(
+                f_mul_mesa(
+                    f_mul_mesa(f_mul_mesa(2.0, x.d1_array[i]), x.d1val1),
+                    x.val,
+                ),
+                f_mul_mesa(q0, x.d1val1_d1_array[i]),
+            ),
+            powm1(pow2(q0)),
+        )
     });
     unary
 }
@@ -1006,6 +2046,43 @@ pub fn sqrt_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         0.25 * (2.0 * x.d1val1_d1_array[i] * x.val - x.d1_array[i] * x.d1val1)
             * powm1(pow3(f_sqrt(x.val)))
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return sqrt_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `sqrt_self`.
+#[cold]
+#[inline(never)]
+fn sqrt_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_sqrt(x.val);
+    let q1 = f_mul_mesa(0.5, powm1(q0));
+    unary.val = q0;
+    unary.d1val1 = f_mul_mesa(q1, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q1, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                0.25,
+                f_sub_mesa(
+                    f_mul_mesa(f_mul_mesa(2.0, x.d1val1_d1_array[i]), x.val),
+                    f_mul_mesa(x.d1_array[i], x.d1val1),
+                ),
+            ),
+            powm1(pow3(f_sqrt(x.val))),
+        )
+    });
     unary
 }
 
@@ -1025,6 +2102,36 @@ pub fn pow2_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
         2.0 * x.d1_array[i] * x.d1val1 + q0 * x.d1val1_d1_array[i]
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow2_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow2_self`.
+#[cold]
+#[inline(never)]
+fn pow2_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(2.0, x.val);
+    unary.val = pow2(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_add_mesa(
+            f_mul_mesa(f_mul_mesa(2.0, x.d1_array[i]), x.d1val1),
+            f_mul_mesa(q0, x.d1val1_d1_array[i]),
+        )
     });
     unary
 }
@@ -1047,6 +2154,39 @@ pub fn pow3_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         3.0 * x.val
             * (2.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow3_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow3_self`.
+#[cold]
+#[inline(never)]
+fn pow3_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(3.0, pow2(x.val));
+    unary.val = pow3(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(3.0, x.val),
+            f_add_mesa(
+                f_mul_mesa(f_mul_mesa(2.0, x.d1_array[i]), x.d1val1),
+                f_mul_mesa(x.d1val1_d1_array[i], x.val),
+            ),
+        )
+    });
     unary
 }
 
@@ -1067,6 +2207,42 @@ pub fn pow4_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         4.0 * (3.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow2(x.val)
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow4_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow4_self`.
+#[cold]
+#[inline(never)]
+fn pow4_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(4.0, pow3(x.val));
+    unary.val = pow4(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                4.0,
+                f_add_mesa(
+                    f_mul_mesa(f_mul_mesa(3.0, x.d1_array[i]), x.d1val1),
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                ),
+            ),
+            pow2(x.val),
+        )
     });
     unary
 }
@@ -1089,6 +2265,42 @@ pub fn pow5_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         5.0 * (4.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow3(x.val)
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow5_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow5_self`.
+#[cold]
+#[inline(never)]
+fn pow5_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(5.0, pow4(x.val));
+    unary.val = pow5(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                5.0,
+                f_add_mesa(
+                    f_mul_mesa(f_mul_mesa(4.0, x.d1_array[i]), x.d1val1),
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                ),
+            ),
+            pow3(x.val),
+        )
+    });
     unary
 }
 
@@ -1109,6 +2321,42 @@ pub fn pow6_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1_d1_array = array::from_fn(|i| {
         6.0 * (5.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow4(x.val)
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow6_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow6_self`.
+#[cold]
+#[inline(never)]
+fn pow6_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(6.0, pow5(x.val));
+    unary.val = pow6(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                6.0,
+                f_add_mesa(
+                    f_mul_mesa(f_mul_mesa(5.0, x.d1_array[i]), x.d1val1),
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                ),
+            ),
+            pow4(x.val),
+        )
     });
     unary
 }
@@ -1131,6 +2379,42 @@ pub fn pow7_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         7.0 * (6.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow5(x.val)
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow7_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow7_self`.
+#[cold]
+#[inline(never)]
+fn pow7_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(7.0, pow6(x.val));
+    unary.val = pow7(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                7.0,
+                f_add_mesa(
+                    f_mul_mesa(f_mul_mesa(6.0, x.d1_array[i]), x.d1val1),
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                ),
+            ),
+            pow5(x.val),
+        )
+    });
     unary
 }
 
@@ -1152,6 +2436,42 @@ pub fn pow8_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
         8.0 * (7.0 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i] * x.val)
             * pow6(x.val)
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow8_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow8_self`.
+#[cold]
+#[inline(never)]
+fn pow8_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(8.0, pow7(x.val));
+    unary.val = pow8(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                8.0,
+                f_add_mesa(
+                    f_mul_mesa(f_mul_mesa(7.0, x.d1_array[i]), x.d1val1),
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                ),
+            ),
+            pow6(x.val),
+        )
+    });
     unary
 }
 
@@ -1170,6 +2490,32 @@ pub fn abs_self<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
     unary.d1val1 = q0 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return abs_self_nan(x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `abs_self`.
+#[cold]
+#[inline(never)]
+fn abs_self_nan<const N: usize>(x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = sgn(x.val);
+    unary.val = f_abs(x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1191,6 +2537,36 @@ pub fn add_self<const N: usize>(
     binary.d1_array = array::from_fn(|i| x.d1_array[i] + y.d1_array[i]);
     binary.d1val1_d1_array =
         array::from_fn(|i| x.d1val1_d1_array[i] + y.d1val1_d1_array[i]);
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
+        return add_self_nan(x, y);
+    }
+    binary
+}
+
+/// Cold SSE2 NaN fallback for `add_self`.
+#[cold]
+#[inline(never)]
+fn add_self_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut binary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    binary.val = f_add_mesa(x.val, y.val);
+    binary.d1val1 = f_add_mesa(x.d1val1, y.d1val1);
+    binary.d1_array =
+        array::from_fn(|i| f_add_mesa(x.d1_array[i], y.d1_array[i]));
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        f_add_mesa(x.d1val1_d1_array[i], y.d1val1_d1_array[i])
+    });
     binary
 }
 
@@ -1207,7 +2583,7 @@ pub fn add_self_real<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    unary.val = x.val + y;
+    unary.val = f_add_mesa(x.val, y);
     unary.d1val1 = x.d1val1;
     unary.d1_array = array::from_fn(|i| x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]);
@@ -1227,7 +2603,7 @@ pub fn add_real_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    unary.val = x.val + z;
+    unary.val = f_add_mesa(x.val, z);
     unary.d1val1 = x.d1val1;
     unary.d1_array = array::from_fn(|i| x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]);
@@ -1248,7 +2624,7 @@ pub fn add_self_int<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(y);
-    unary.val = x.val + y_dp;
+    unary.val = f_add_mesa(x.val, y_dp);
     unary.d1val1 = x.d1val1;
     unary.d1_array = array::from_fn(|i| x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]);
@@ -1269,7 +2645,7 @@ pub fn add_int_self<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    unary.val = x.val + y_dp;
+    unary.val = f_add_mesa(x.val, y_dp);
     unary.d1val1 = x.d1val1;
     unary.d1_array = array::from_fn(|i| x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]);
@@ -1294,6 +2670,36 @@ pub fn sub_self<const N: usize>(
     binary.d1_array = array::from_fn(|i| x.d1_array[i] - y.d1_array[i]);
     binary.d1val1_d1_array =
         array::from_fn(|i| x.d1val1_d1_array[i] - y.d1val1_d1_array[i]);
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
+        return sub_self_nan(x, y);
+    }
+    binary
+}
+
+/// Cold SSE2 NaN fallback for `sub_self`.
+#[cold]
+#[inline(never)]
+fn sub_self_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut binary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    binary.val = f_sub_mesa(x.val, y.val);
+    binary.d1val1 = f_sub_mesa(x.d1val1, y.d1val1);
+    binary.d1_array =
+        array::from_fn(|i| f_sub_mesa(x.d1_array[i], y.d1_array[i]));
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        f_sub_mesa(x.d1val1_d1_array[i], y.d1val1_d1_array[i])
+    });
     binary
 }
 
@@ -1310,7 +2716,7 @@ pub fn sub_self_real<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    unary.val = x.val - y;
+    unary.val = f_sub_mesa(x.val, y);
     unary.d1val1 = x.d1val1;
     unary.d1_array = array::from_fn(|i| x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]);
@@ -1330,7 +2736,7 @@ pub fn sub_real_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    unary.val = z - x.val;
+    unary.val = f_sub_mesa(z, x.val);
     unary.d1val1 = -x.d1val1;
     unary.d1_array = array::from_fn(|i| -x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| -x.d1val1_d1_array[i]);
@@ -1351,7 +2757,7 @@ pub fn sub_self_int<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(y);
-    unary.val = x.val - y_dp;
+    unary.val = f_sub_mesa(x.val, y_dp);
     unary.d1val1 = x.d1val1;
     unary.d1_array = array::from_fn(|i| x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i]);
@@ -1372,7 +2778,7 @@ pub fn sub_int_self<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    unary.val = y_dp - x.val;
+    unary.val = f_sub_mesa(y_dp, x.val);
     unary.d1val1 = -x.d1val1;
     unary.d1_array = array::from_fn(|i| -x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| -x.d1val1_d1_array[i]);
@@ -1402,6 +2808,50 @@ pub fn mul_self<const N: usize>(
             + x.d1val1_d1_array[i] * y.val
             + x.val * y.d1val1_d1_array[i]
     });
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
+        return mul_self_nan(x, y);
+    }
+    binary
+}
+
+/// Cold SSE2 NaN fallback for `mul_self`.
+#[cold]
+#[inline(never)]
+fn mul_self_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut binary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    binary.val = f_mul_mesa(x.val, y.val);
+    binary.d1val1 =
+        f_add_mesa(f_mul_mesa(x.d1val1, y.val), f_mul_mesa(x.val, y.d1val1));
+    binary.d1_array = array::from_fn(|i| {
+        f_add_mesa(
+            f_mul_mesa(x.d1_array[i], y.val),
+            f_mul_mesa(x.val, y.d1_array[i]),
+        )
+    });
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        f_add_mesa(
+            f_add_mesa(
+                f_add_mesa(
+                    f_mul_mesa(x.d1_array[i], y.d1val1),
+                    f_mul_mesa(x.d1val1, y.d1_array[i]),
+                ),
+                f_mul_mesa(x.d1val1_d1_array[i], y.val),
+            ),
+            f_mul_mesa(x.val, y.d1val1_d1_array[i]),
+        )
+    });
     binary
 }
 
@@ -1422,6 +2872,34 @@ pub fn mul_self_real<const N: usize>(
     unary.d1val1 = x.d1val1 * y;
     unary.d1_array = array::from_fn(|i| x.d1_array[i] * y);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * y);
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return mul_self_real_nan(x, y);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `mul_self_real`.
+#[cold]
+#[inline(never)]
+fn mul_self_real_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    unary.val = f_mul_mesa(x.val, y);
+    unary.d1val1 = f_mul_mesa(x.d1val1, y);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(x.d1_array[i], y));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(x.d1val1_d1_array[i], y));
     unary
 }
 
@@ -1442,6 +2920,34 @@ pub fn mul_real_self<const N: usize>(
     unary.d1val1 = x.d1val1 * z;
     unary.d1_array = array::from_fn(|i| x.d1_array[i] * z);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * z);
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return mul_real_self_nan(z, x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `mul_real_self`.
+#[cold]
+#[inline(never)]
+fn mul_real_self_nan<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    unary.val = f_mul_mesa(x.val, z);
+    unary.d1val1 = f_mul_mesa(x.d1val1, z);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(x.d1_array[i], z));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(x.d1val1_d1_array[i], z));
     unary
 }
 
@@ -1463,6 +2969,35 @@ pub fn mul_self_int<const N: usize>(
     unary.d1val1 = x.d1val1 * y_dp;
     unary.d1_array = array::from_fn(|i| x.d1_array[i] * y_dp);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * y_dp);
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return mul_self_int_nan(x, y);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `mul_self_int`.
+#[cold]
+#[inline(never)]
+fn mul_self_int_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let y_dp = f64::from(y);
+    unary.val = f_mul_mesa(x.val, y_dp);
+    unary.d1val1 = f_mul_mesa(x.d1val1, y_dp);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(x.d1_array[i], y_dp));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(x.d1val1_d1_array[i], y_dp));
     unary
 }
 
@@ -1484,6 +3019,35 @@ pub fn mul_int_self<const N: usize>(
     unary.d1val1 = x.d1val1 * y_dp;
     unary.d1_array = array::from_fn(|i| x.d1_array[i] * y_dp);
     unary.d1val1_d1_array = array::from_fn(|i| x.d1val1_d1_array[i] * y_dp);
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return mul_int_self_nan(z, x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `mul_int_self`.
+#[cold]
+#[inline(never)]
+fn mul_int_self_nan<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let y_dp = f64::from(z);
+    unary.val = f_mul_mesa(x.val, y_dp);
+    unary.d1val1 = f_mul_mesa(x.d1val1, y_dp);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(x.d1_array[i], y_dp));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(x.d1val1_d1_array[i], y_dp));
     unary
 }
 
@@ -1516,6 +3080,64 @@ pub fn div_self<const N: usize>(
                     + x.val * y.d1val1_d1_array[i]))
             * powm1(pow3(y.val))
     });
+    if arrays_have_nan(
+        binary.val + binary.d1val1,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
+        return div_self_nan(x, y);
+    }
+    binary
+}
+
+/// Cold SSE2 NaN fallback for `div_self`.
+#[cold]
+#[inline(never)]
+fn div_self_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut binary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = pow2(y.val);
+    let q1 = powm1(q0);
+    let q2 = f_mul_mesa(x.val, y.d1val1);
+    binary.val = f_mul_mesa(x.val, powm1(y.val));
+    binary.d1val1 = f_mul_mesa(q1, f_sub_mesa(f_mul_mesa(x.d1val1, y.val), q2));
+    binary.d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            q1,
+            f_sub_mesa(
+                f_mul_mesa(x.d1_array[i], y.val),
+                f_mul_mesa(x.val, y.d1_array[i]),
+            ),
+        )
+    });
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_sub_mesa(
+                f_add_mesa(
+                    f_mul_mesa(f_mul_mesa(2.0, q2), y.d1_array[i]),
+                    f_mul_mesa(q0, x.d1val1_d1_array[i]),
+                ),
+                f_mul_mesa(
+                    y.val,
+                    f_add_mesa(
+                        f_add_mesa(
+                            f_mul_mesa(x.d1_array[i], y.d1val1),
+                            f_mul_mesa(x.d1val1, y.d1_array[i]),
+                        ),
+                        f_mul_mesa(x.val, y.d1val1_d1_array[i]),
+                    ),
+                ),
+            ),
+            powm1(pow3(y.val)),
+        )
+    });
     binary
 }
 
@@ -1537,6 +3159,35 @@ pub fn div_self_real<const N: usize>(
     unary.d1val1 = q0 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return div_self_real_nan(x, y);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `div_self_real`.
+#[cold]
+#[inline(never)]
+fn div_self_real_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = powm1(y);
+    unary.val = f_mul_mesa(q0, x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1555,11 +3206,51 @@ pub fn div_real_self<const N: usize>(
     };
     let q0 = z * powm1(pow2(x.val));
     unary.val = z * powm1(x.val);
-    unary.d1val1 = f_neg_bits(q0 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q0 * x.d1_array[i]));
+    unary.d1val1 = -(q0 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q0 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
         z * (2.0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i] * x.val)
             * powm1(pow3(x.val))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return div_real_self_nan(z, x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `div_real_self`.
+#[cold]
+#[inline(never)]
+fn div_real_self_nan<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(z, powm1(pow2(x.val)));
+    unary.val = f_mul_mesa(z, powm1(x.val));
+    unary.d1val1 = f_neg_bits(f_mul_mesa(q0, x.d1val1));
+    unary.d1_array =
+        array::from_fn(|i| f_neg_bits(f_mul_mesa(q0, x.d1_array[i])));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                z,
+                f_sub_mesa(
+                    f_mul_mesa(f_mul_mesa(2.0, x.d1_array[i]), x.d1val1),
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                ),
+            ),
+            powm1(pow3(x.val)),
+        )
     });
     unary
 }
@@ -1583,6 +3274,36 @@ pub fn div_self_int<const N: usize>(
     unary.d1val1 = q0 * x.d1val1;
     unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return div_self_int_nan(x, y);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `div_self_int`.
+#[cold]
+#[inline(never)]
+fn div_self_int_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let y_dp = f64::from(y);
+    let q0 = powm1(y_dp);
+    unary.val = f_mul_mesa(q0, x.val);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1602,11 +3323,52 @@ pub fn div_int_self<const N: usize>(
     let y_dp = f64::from(z);
     let q0 = y_dp * powm1(pow2(x.val));
     unary.val = y_dp * powm1(x.val);
-    unary.d1val1 = f_neg_bits(q0 * x.d1val1);
-    unary.d1_array = array::from_fn(|i| f_neg_bits(q0 * x.d1_array[i]));
+    unary.d1val1 = -(q0 * x.d1val1);
+    unary.d1_array = array::from_fn(|i| -(q0 * x.d1_array[i]));
     unary.d1val1_d1_array = array::from_fn(|i| {
         y_dp * (2.0 * x.d1_array[i] * x.d1val1 - x.d1val1_d1_array[i] * x.val)
             * powm1(pow3(x.val))
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return div_int_self_nan(z, x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `div_int_self`.
+#[cold]
+#[inline(never)]
+fn div_int_self_nan<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let y_dp = f64::from(z);
+    let q0 = f_mul_mesa(y_dp, powm1(pow2(x.val)));
+    unary.val = f_mul_mesa(y_dp, powm1(x.val));
+    unary.d1val1 = f_neg_bits(f_mul_mesa(q0, x.d1val1));
+    unary.d1_array =
+        array::from_fn(|i| f_neg_bits(f_mul_mesa(q0, x.d1_array[i])));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                y_dp,
+                f_sub_mesa(
+                    f_mul_mesa(f_mul_mesa(2.0, x.d1_array[i]), x.d1val1),
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                ),
+            ),
+            powm1(pow3(x.val)),
+        )
     });
     unary
 }
@@ -1644,6 +3406,73 @@ pub fn pow_self<const N: usize>(
             * pow(x.val, 3.0 + y.val)
             * powm1(pow5(x.val))
     });
+    if arrays_have_nan(
+        binary.val + binary.d1val1 + x.val + y.val,
+        &binary.d1_array,
+        &binary.d1val1_d1_array,
+    ) {
+        return pow_self_nan(x, y);
+    }
+    binary
+}
+
+/// Cold SSE2 NaN fallback for `pow_self`.
+#[cold]
+#[inline(never)]
+fn pow_self_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut binary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = pow(x.val, f_sub_mesa(y.val, 1.0));
+    let q1 = f_mul_mesa(x.d1val1, y.val);
+    let q2 = log(x.val);
+    let q3 = f_mul_mesa(q2, x.val);
+    let q4 = f_add_mesa(q1, f_mul_mesa(q3, y.d1val1));
+    let q5: [f64; N] = array::from_fn(|i| {
+        f_add_mesa(
+            f_mul_mesa(q3, y.d1_array[i]),
+            f_mul_mesa(x.d1_array[i], y.val),
+        )
+    });
+    binary.val = pow(x.val, y.val);
+    binary.d1val1 = f_mul_mesa(q0, q4);
+    binary.d1_array = array::from_fn(|i| f_mul_mesa(q0, q5[i]));
+    binary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                f_add_mesa(
+                    f_add_mesa(
+                        f_sub_mesa(
+                            f_mul_mesa(
+                                f_mul_mesa(q2, y.d1val1_d1_array[i]),
+                                pow2(x.val),
+                            ),
+                            f_mul_mesa(q1, x.d1_array[i]),
+                        ),
+                        f_mul_mesa(q4, q5[i]),
+                    ),
+                    f_mul_mesa(
+                        x.val,
+                        f_add_mesa(
+                            f_add_mesa(
+                                f_mul_mesa(x.d1_array[i], y.d1val1),
+                                f_mul_mesa(x.d1val1, y.d1_array[i]),
+                            ),
+                            f_mul_mesa(x.d1val1_d1_array[i], y.val),
+                        ),
+                    ),
+                ),
+                pow(x.val, f_add_mesa(3.0, y.val)),
+            ),
+            powm1(pow5(x.val)),
+        )
+    });
     binary
 }
 
@@ -1669,6 +3498,46 @@ pub fn pow_self_real<const N: usize>(
         y * (q1[i] * y - q1[i] + x.d1val1_d1_array[i] * x.val)
             * pow(x.val, y - 2.0)
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val + y,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow_self_real_nan(x, y);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow_self_real`.
+#[cold]
+#[inline(never)]
+fn pow_self_real_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: f64,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = f_mul_mesa(y, pow(x.val, f_sub_mesa(y, 1.0)));
+    let q1: [f64; N] = array::from_fn(|i| f_mul_mesa(x.d1_array[i], x.d1val1));
+    unary.val = pow(x.val, y);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                y,
+                f_add_mesa(
+                    f_sub_mesa(f_mul_mesa(q1[i], y), q1[i]),
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                ),
+            ),
+            pow(x.val, f_sub_mesa(y, 2.0)),
+        )
+    });
     unary
 }
 
@@ -1693,6 +3562,44 @@ pub fn pow_real_self<const N: usize>(
     unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
     unary.d1val1_d1_array = array::from_fn(|i| {
         q2 * (q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
+    });
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + z + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow_real_self_nan(z, x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow_real_self`.
+#[cold]
+#[inline(never)]
+fn pow_real_self_nan<const N: usize>(
+    z: f64,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let q0 = pow(z, x.val);
+    let q1 = log(z);
+    let q2 = f_mul_mesa(q0, q1);
+    unary.val = q0;
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            q2,
+            f_add_mesa(
+                f_mul_mesa(f_mul_mesa(q1, x.d1_array[i]), x.d1val1),
+                x.d1val1_d1_array[i],
+            ),
+        )
     });
     unary
 }
@@ -1720,6 +3627,47 @@ pub fn pow_self_int<const N: usize>(
         y_dp * (q1[i] * y_dp - q1[i] + x.d1val1_d1_array[i] * x.val)
             * pow(x.val, y_dp - 2.0)
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow_self_int_nan(x, y);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow_self_int`.
+#[cold]
+#[inline(never)]
+fn pow_self_int_nan<const N: usize>(
+    x: AutoDiffRealTdc<N>,
+    y: i32,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let y_dp = f64::from(y);
+    let q0 = f_mul_mesa(y_dp, pow(x.val, f_sub_mesa(y_dp, 1.0)));
+    let q1: [f64; N] = array::from_fn(|i| f_mul_mesa(x.d1_array[i], x.d1val1));
+    unary.val = pow(x.val, y_dp);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            f_mul_mesa(
+                y_dp,
+                f_add_mesa(
+                    f_sub_mesa(f_mul_mesa(q1[i], y_dp), q1[i]),
+                    f_mul_mesa(x.d1val1_d1_array[i], x.val),
+                ),
+            ),
+            pow(x.val, f_sub_mesa(y_dp, 2.0)),
+        )
+    });
     unary
 }
 
@@ -1746,6 +3694,45 @@ pub fn pow_int_self<const N: usize>(
     unary.d1val1_d1_array = array::from_fn(|i| {
         q2 * (q1 * x.d1_array[i] * x.d1val1 + x.d1val1_d1_array[i])
     });
+    if arrays_have_nan(
+        unary.val + unary.d1val1 + x.val,
+        &unary.d1_array,
+        &unary.d1val1_d1_array,
+    ) {
+        return pow_int_self_nan(z, x);
+    }
+    unary
+}
+
+/// Cold SSE2 NaN fallback for `pow_int_self`.
+#[cold]
+#[inline(never)]
+fn pow_int_self_nan<const N: usize>(
+    z: i32,
+    x: AutoDiffRealTdc<N>,
+) -> AutoDiffRealTdc<N> {
+    let mut unary = AutoDiffRealTdc::<N> {
+        val: 0.0,
+        d1val1: 0.0,
+        d1_array: [0.0; N],
+        d1val1_d1_array: [0.0; N],
+    };
+    let y_dp = f64::from(z);
+    let q0 = pow(y_dp, x.val);
+    let q1 = log(y_dp);
+    let q2 = f_mul_mesa(q0, q1);
+    unary.val = q0;
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array = array::from_fn(|i| {
+        f_mul_mesa(
+            q2,
+            f_add_mesa(
+                f_mul_mesa(f_mul_mesa(q1, x.d1_array[i]), x.d1val1),
+                x.d1val1_d1_array[i],
+            ),
+        )
+    });
     unary
 }
 
@@ -1762,14 +3749,19 @@ pub fn max_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(x.val - y.val);
-    let q1 = heaviside(y.val - x.val);
+    let q0 = heaviside(f_sub_mesa(x.val, y.val));
+    let q1 = heaviside(f_sub_mesa(y.val, x.val));
     binary.val = f_max_mesa(x.val, y.val);
-    binary.d1val1 = q0 * x.d1val1 + q1 * y.d1val1;
-    binary.d1_array =
-        array::from_fn(|i| q0 * x.d1_array[i] + q1 * y.d1_array[i]);
+    binary.d1val1 =
+        f_add_mesa(f_mul_mesa(q0, x.d1val1), f_mul_mesa(q1, y.d1val1));
+    binary.d1_array = array::from_fn(|i| {
+        f_add_mesa(f_mul_mesa(q0, x.d1_array[i]), f_mul_mesa(q1, y.d1_array[i]))
+    });
     binary.d1val1_d1_array = array::from_fn(|i| {
-        q0 * x.d1val1_d1_array[i] + q1 * y.d1val1_d1_array[i]
+        f_add_mesa(
+            f_mul_mesa(q0, x.d1val1_d1_array[i]),
+            f_mul_mesa(q1, y.d1val1_d1_array[i]),
+        )
     });
     binary
 }
@@ -1787,11 +3779,12 @@ pub fn max_self_real<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(x.val - y);
+    let q0 = heaviside(f_sub_mesa(x.val, y));
     unary.val = f_max_mesa(x.val, y);
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1808,11 +3801,12 @@ pub fn max_real_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(x.val - z);
+    let q0 = heaviside(f_sub_mesa(x.val, z));
     unary.val = f_max_mesa(x.val, z);
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1830,11 +3824,12 @@ pub fn max_self_int<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(y);
-    let q0 = heaviside(x.val - y_dp);
+    let q0 = heaviside(f_sub_mesa(x.val, y_dp));
     unary.val = f_max_mesa(x.val, y_dp);
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1852,11 +3847,12 @@ pub fn max_int_self<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    let q0 = heaviside(x.val - y_dp);
+    let q0 = heaviside(f_sub_mesa(x.val, y_dp));
     unary.val = f_max_mesa(x.val, y_dp);
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1873,14 +3869,19 @@ pub fn min_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(y.val - x.val);
-    let q1 = heaviside(x.val - y.val);
+    let q0 = heaviside(f_sub_mesa(y.val, x.val));
+    let q1 = heaviside(f_sub_mesa(x.val, y.val));
     binary.val = f_min_mesa(y.val, x.val);
-    binary.d1val1 = q0 * x.d1val1 + q1 * y.d1val1;
-    binary.d1_array =
-        array::from_fn(|i| q0 * x.d1_array[i] + q1 * y.d1_array[i]);
+    binary.d1val1 =
+        f_add_mesa(f_mul_mesa(q0, x.d1val1), f_mul_mesa(q1, y.d1val1));
+    binary.d1_array = array::from_fn(|i| {
+        f_add_mesa(f_mul_mesa(q0, x.d1_array[i]), f_mul_mesa(q1, y.d1_array[i]))
+    });
     binary.d1val1_d1_array = array::from_fn(|i| {
-        q0 * x.d1val1_d1_array[i] + q1 * y.d1val1_d1_array[i]
+        f_add_mesa(
+            f_mul_mesa(q0, x.d1val1_d1_array[i]),
+            f_mul_mesa(q1, y.d1val1_d1_array[i]),
+        )
     });
     binary
 }
@@ -1898,11 +3899,12 @@ pub fn min_self_real<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(y - x.val);
+    let q0 = heaviside(f_sub_mesa(y, x.val));
     unary.val = f_min_mesa(y, x.val);
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1919,11 +3921,12 @@ pub fn min_real_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = heaviside(z - x.val);
+    let q0 = heaviside(f_sub_mesa(z, x.val));
     unary.val = f_min_mesa(z, x.val);
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1941,11 +3944,12 @@ pub fn min_self_int<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(y);
-    let q0 = heaviside(y_dp - x.val);
+    let q0 = heaviside(f_sub_mesa(y_dp, x.val));
     unary.val = f_min_mesa(x.val, y_dp);
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1963,11 +3967,12 @@ pub fn min_int_self<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    let q0 = heaviside(y_dp - x.val);
+    let q0 = heaviside(f_sub_mesa(y_dp, x.val));
     unary.val = f_min_mesa(x.val, y_dp);
-    unary.d1val1 = q0 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q0 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q0 * x.d1val1_d1_array[i]);
+    unary.d1val1 = f_mul_mesa(q0, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q0, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_mul_mesa(q0, x.d1val1_d1_array[i]));
     unary
 }
 
@@ -1984,18 +3989,36 @@ pub fn dim_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = x.val - y.val;
-    let q1 = 0.5 * sgn(q0);
-    binary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * x.val - 0.5 * y.val);
-    binary.d1val1 =
-        0.5 * x.d1val1 - 0.5 * y.d1val1 + q1 * (x.d1val1 - y.d1val1);
+    let q0 = f_sub_mesa(x.val, y.val);
+    let q1 = f_mul_mesa(0.5, sgn(q0));
+    binary.val = f_add_mesa(
+        f_mul_mesa(0.5, f_abs(q0)),
+        f_sub_mesa(f_mul_mesa(0.5, x.val), f_mul_mesa(0.5, y.val)),
+    );
+    binary.d1val1 = f_add_mesa(
+        f_sub_mesa(f_mul_mesa(0.5, x.d1val1), f_mul_mesa(0.5, y.d1val1)),
+        f_mul_mesa(q1, f_sub_mesa(x.d1val1, y.d1val1)),
+    );
     binary.d1_array = array::from_fn(|i| {
-        0.5 * x.d1_array[i] - 0.5 * y.d1_array[i]
-            + q1 * (x.d1_array[i] - y.d1_array[i])
+        f_add_mesa(
+            f_sub_mesa(
+                f_mul_mesa(0.5, x.d1_array[i]),
+                f_mul_mesa(0.5, y.d1_array[i]),
+            ),
+            f_mul_mesa(q1, f_sub_mesa(x.d1_array[i], y.d1_array[i])),
+        )
     });
     binary.d1val1_d1_array = array::from_fn(|i| {
-        0.5 * x.d1val1_d1_array[i] - 0.5 * y.d1val1_d1_array[i]
-            + q1 * (x.d1val1_d1_array[i] - y.d1val1_d1_array[i])
+        f_add_mesa(
+            f_sub_mesa(
+                f_mul_mesa(0.5, x.d1val1_d1_array[i]),
+                f_mul_mesa(0.5, y.d1val1_d1_array[i]),
+            ),
+            f_mul_mesa(
+                q1,
+                f_sub_mesa(x.d1val1_d1_array[i], y.d1val1_d1_array[i]),
+            ),
+        )
     });
     binary
 }
@@ -2013,14 +4036,19 @@ pub fn dim_self_real<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = x.val - y;
+    let q0 = f_sub_mesa(x.val, y);
     let q1 = sgn(q0);
-    let q2 = 0.5 * q1 + 0.5;
-    let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
-    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * x.val - 0.5 * y);
-    unary.d1val1 = q2 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] + q3[i]);
+    let q2 = f_add_mesa(f_mul_mesa(0.5, q1), 0.5);
+    let q3: [f64; N] =
+        array::from_fn(|i| f_mul_mesa(0.5, x.d1val1_d1_array[i]));
+    unary.val = f_add_mesa(
+        f_mul_mesa(0.5, f_abs(q0)),
+        f_sub_mesa(f_mul_mesa(0.5, x.val), f_mul_mesa(0.5, y)),
+    );
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_add_mesa(f_mul_mesa(q1, q3[i]), q3[i]));
     unary
 }
 
@@ -2037,14 +4065,19 @@ pub fn dim_real_self<const N: usize>(
         d1_array: [0.0; N],
         d1val1_d1_array: [0.0; N],
     };
-    let q0 = x.val - z;
+    let q0 = f_sub_mesa(x.val, z);
     let q1 = sgn(q0);
-    let q2 = 0.5 * q1 - 0.5;
-    let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
-    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * z - 0.5 * x.val);
-    unary.d1val1 = q2 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] - q3[i]);
+    let q2 = f_sub_mesa(f_mul_mesa(0.5, q1), 0.5);
+    let q3: [f64; N] =
+        array::from_fn(|i| f_mul_mesa(0.5, x.d1val1_d1_array[i]));
+    unary.val = f_add_mesa(
+        f_mul_mesa(0.5, f_abs(q0)),
+        f_sub_mesa(f_mul_mesa(0.5, z), f_mul_mesa(0.5, x.val)),
+    );
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_sub_mesa(f_mul_mesa(q1, q3[i]), q3[i]));
     unary
 }
 
@@ -2062,14 +4095,19 @@ pub fn dim_self_int<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(y);
-    let q0 = x.val - y_dp;
+    let q0 = f_sub_mesa(x.val, y_dp);
     let q1 = sgn(q0);
-    let q2 = 0.5 * q1 + 0.5;
-    let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
-    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * x.val - 0.5 * y_dp);
-    unary.d1val1 = q2 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] + q3[i]);
+    let q2 = f_add_mesa(f_mul_mesa(0.5, q1), 0.5);
+    let q3: [f64; N] =
+        array::from_fn(|i| f_mul_mesa(0.5, x.d1val1_d1_array[i]));
+    unary.val = f_add_mesa(
+        f_mul_mesa(0.5, f_abs(q0)),
+        f_sub_mesa(f_mul_mesa(0.5, x.val), f_mul_mesa(0.5, y_dp)),
+    );
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_add_mesa(f_mul_mesa(q1, q3[i]), q3[i]));
     unary
 }
 
@@ -2087,14 +4125,19 @@ pub fn dim_int_self<const N: usize>(
         d1val1_d1_array: [0.0; N],
     };
     let y_dp = f64::from(z);
-    let q0 = x.val - y_dp;
+    let q0 = f_sub_mesa(x.val, y_dp);
     let q1 = sgn(q0);
-    let q2 = 0.5 * q1 - 0.5;
-    let q3: [f64; N] = array::from_fn(|i| 0.5 * x.d1val1_d1_array[i]);
-    unary.val = f_add_mesa(0.5 * f_abs(q0), 0.5 * y_dp - 0.5 * x.val);
-    unary.d1val1 = q2 * x.d1val1;
-    unary.d1_array = array::from_fn(|i| q2 * x.d1_array[i]);
-    unary.d1val1_d1_array = array::from_fn(|i| q1 * q3[i] - q3[i]);
+    let q2 = f_sub_mesa(f_mul_mesa(0.5, q1), 0.5);
+    let q3: [f64; N] =
+        array::from_fn(|i| f_mul_mesa(0.5, x.d1val1_d1_array[i]));
+    unary.val = f_add_mesa(
+        f_mul_mesa(0.5, f_abs(q0)),
+        f_sub_mesa(f_mul_mesa(0.5, y_dp), f_mul_mesa(0.5, x.val)),
+    );
+    unary.d1val1 = f_mul_mesa(q2, x.d1val1);
+    unary.d1_array = array::from_fn(|i| f_mul_mesa(q2, x.d1_array[i]));
+    unary.d1val1_d1_array =
+        array::from_fn(|i| f_sub_mesa(f_mul_mesa(q1, q3[i]), q3[i]));
     unary
 }
 
@@ -2115,84 +4158,4 @@ pub fn differentiate_auto_diff_real_tdc_1<const N: usize>(
     derivative.d1_array = array::from_fn(|i| this.d1val1_d1_array[i]);
     derivative.d1val1_d1_array = array::from_fn(|_i| 0.0);
     derivative
-}
-
-impl<const N: usize> Add<f64> for AutoDiffRealTdc<N> {
-    type Output = Self;
-
-    /// `add_self_real` (`#1459`).
-    #[inline]
-    fn add(self, y: f64) -> Self {
-        add_self_real(self, y)
-    }
-}
-
-impl<const N: usize> Add<AutoDiffRealTdc<N>> for f64 {
-    type Output = AutoDiffRealTdc<N>;
-
-    /// `add_real_self` (`#1459`).
-    #[inline]
-    fn add(self, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
-        add_real_self(self, x)
-    }
-}
-
-impl<const N: usize> Sub<f64> for AutoDiffRealTdc<N> {
-    type Output = Self;
-
-    /// `sub_self_real` (`#1459`).
-    #[inline]
-    fn sub(self, y: f64) -> Self {
-        sub_self_real(self, y)
-    }
-}
-
-impl<const N: usize> Sub<AutoDiffRealTdc<N>> for f64 {
-    type Output = AutoDiffRealTdc<N>;
-
-    /// `sub_real_self` (`#1459`).
-    #[inline]
-    fn sub(self, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
-        sub_real_self(self, x)
-    }
-}
-
-impl<const N: usize> Mul<f64> for AutoDiffRealTdc<N> {
-    type Output = Self;
-
-    /// `mul_self_real` (`#1459`).
-    #[inline]
-    fn mul(self, y: f64) -> Self {
-        mul_self_real(self, y)
-    }
-}
-
-impl<const N: usize> Mul<AutoDiffRealTdc<N>> for f64 {
-    type Output = AutoDiffRealTdc<N>;
-
-    /// `mul_real_self` (`#1459`).
-    #[inline]
-    fn mul(self, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
-        mul_real_self(self, x)
-    }
-}
-
-impl<const N: usize> Div<f64> for AutoDiffRealTdc<N> {
-    type Output = Self;
-
-    /// `div_self_real` (`#1459`).
-    #[inline]
-    fn div(self, y: f64) -> Self {
-        div_self_real(self, y)
-    }
-}
-
-impl<const N: usize> Div<AutoDiffRealTdc<N>> for f64 {
-    type Output = AutoDiffRealTdc<N>;
-
-    /// `div_real_self` (`#1459`).
-    #[inline]
-    fn div(self, x: AutoDiffRealTdc<N>) -> AutoDiffRealTdc<N> {
-        div_real_self(self, x)
-    }
 }

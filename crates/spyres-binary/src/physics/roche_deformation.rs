@@ -544,13 +544,23 @@ fn eval_synchronicity_switch_raw(
     } else {
         omega_in
     };
-    let f_sync = omega / omega_sync;
-    let f_sync = spyres_autodiff::f_min_mesa(f_sync, 1.0 / f_sync);
-    let mut f_switch = 1.0
-        / (1.0
-            + spyres_math::exp(
-                -f_sync_switch_width * (f_sync - f_sync_switch_from_rot_defor),
-            ));
+    let f_sync = spyres_math::f_div_mesa(omega, omega_sync);
+    let f_sync = spyres_autodiff::f_min_mesa(
+        f_sync,
+        spyres_math::f_div_mesa(1.0, f_sync),
+    );
+    let neg_width =
+        f64::from_bits(f_sync_switch_width.to_bits() ^ 0x8000_0000_0000_0000);
+    let mut f_switch = spyres_math::f_div_mesa(
+        1.0,
+        spyres_math::f_add_mesa(
+            1.0,
+            spyres_math::exp(spyres_math::f_mul_mesa(
+                neg_width,
+                spyres_math::f_sub_mesa(f_sync, f_sync_switch_from_rot_defor),
+            )),
+        ),
+    );
     if f_switch < f_sync_switch_lim {
         f_switch = 0.0;
     } else if 1.0 - f_switch < f_sync_switch_lim {

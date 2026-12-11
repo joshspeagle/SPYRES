@@ -390,9 +390,10 @@ pub fn select_stencil(
         .iter()
         .zip(log_t)
         .map(|(&r, &t)| {
-            ((r - log_rho_cntr) * (r - log_rho_cntr) / 0.25
-                + (t - log_t_cntr) * (t - log_t_cntr) / 0.025)
-                .sqrt()
+            spyres_math::f_sqrt_mesa(
+                (r - log_rho_cntr) * (r - log_rho_cntr) / 0.25
+                    + (t - log_t_cntr) * (t - log_t_cntr) / 0.025,
+            )
         })
         .collect();
     let delta_min_idx = minloc(&delta);

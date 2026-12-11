@@ -30,17 +30,16 @@ fn signed_mag(bits: u64) -> i128 {
 }
 
 fn ulp_diff(actual: f64, expected_bits: u64) -> u64 {
-    let expected = f64::from_bits(expected_bits);
-    if actual.is_nan() || expected.is_nan() {
-        return if actual.is_nan() && expected.is_nan() {
+    let actual_bits = actual.to_bits();
+    if actual.is_nan() || f64::from_bits(expected_bits).is_nan() {
+        return if actual_bits == expected_bits {
             0
         } else {
             u64::MAX
         };
     }
     u64::try_from(
-        (signed_mag(actual.to_bits()) - signed_mag(expected_bits))
-            .unsigned_abs(),
+        (signed_mag(actual_bits) - signed_mag(expected_bits)).unsigned_abs(),
     )
     .unwrap_or(u64::MAX)
 }

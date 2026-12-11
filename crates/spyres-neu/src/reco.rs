@@ -30,7 +30,9 @@
 
 use crate::inputs::TFAC6;
 use crate::{NeuInputs, NeuRate};
-use spyres_math::{exp, log, pow, powi};
+use spyres_math::{
+    exp, f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, log, pow, powi,
+};
 
 /// Inverse Fermi-Dirac integral $F_{1/2}^{-1}(f)$ via Antia (1993, ApJS, 84,
 /// 101) rational approximation (`ifermi12` in `mod_neu.f90`, max error
@@ -85,18 +87,18 @@ pub fn ifermi12(f: f64) -> f64 {
         for i in (0..3).rev() {
             den = den * f + B1[i];
         }
-        log(f * rn / den)
+        log(f_div_mesa(f_mul_mesa(f, rn), den))
     } else {
-        let ff = 1.0 / pow(f, 1.0 / 1.5);
-        let mut rn = ff + A2[5];
+        let ff = f_div_mesa(1.0, pow(f, 1.0 / 1.5));
+        let mut rn = f_add_mesa(ff, A2[5]);
         for i in (0..5).rev() {
-            rn = rn * ff + A2[i];
+            rn = f_add_mesa(f_mul_mesa(rn, ff), A2[i]);
         }
         let mut den = B2[5];
         for i in (0..5).rev() {
-            den = den * ff + B2[i];
+            den = f_add_mesa(f_mul_mesa(den, ff), B2[i]);
         }
-        rn / (den * ff)
+        f_div_mesa(rn, f_mul_mesa(den, ff))
     }
 }
 
@@ -174,7 +176,7 @@ pub fn zfermim12(x: f64) -> f64 {
         for i in (0..11).rev() {
             den = den * xx + B2[i];
         }
-        x.sqrt() * rn / den
+        f_div_mesa(f_mul_mesa(f_sqrt_mesa(x), rn), den)
     }
 }
 
@@ -194,18 +196,20 @@ pub fn zfermim12(x: f64) -> f64 {
 /// $\nu \notin [-20, 10]$.
 #[must_use]
 pub fn reco_neu(input: &NeuInputs) -> NeuRate {
-    let xnum =
-        1.10520e8 * input.den * input.ye / (input.temp * input.temp.sqrt());
-    let xnumdt = -1.50 * xnum * input.tempi;
-    let xnumdd = xnum * input.deni;
-    let xnumda = -xnum * input.abari;
-    let xnumdz = xnum * input.zbari;
+    let xnum = f_div_mesa(
+        f_mul_mesa(f_mul_mesa(1.10520e8, input.den), input.ye),
+        f_mul_mesa(input.temp, f_sqrt_mesa(input.temp)),
+    );
+    let xnumdt = f_mul_mesa(f_mul_mesa(-1.50, xnum), input.tempi);
+    let xnumdd = f_mul_mesa(xnum, input.deni);
+    let xnumda = f_mul_mesa(-xnum, input.abari);
+    let xnumdz = f_mul_mesa(xnum, input.zbari);
 
     let nu = ifermi12(xnum);
     if !(-20.0..=10.0).contains(&nu) {
         return NeuRate::ZERO;
     }
-    let a0 = 1.0 / (0.5 * zfermim12(nu));
+    let a0 = f_div_mesa(1.0, f_mul_mesa(0.5, zfermim12(nu)));
     let nudt = a0 * xnumdt;
     let nudd = a0 * xnumdd;
     let nuda = a0 * xnumda;

@@ -10,7 +10,10 @@ use crate::co_find::{
 };
 use crate::loader::{get_dx_lookup, kap_tables, KapCoXTable, KapCoZTable};
 use crate::types::{KapConfig, KapError};
-use spyres_autodiff::{f_max_mesa, AutoDiffReal2VarOrder1};
+use spyres_autodiff::{
+    f_add_mesa, f_div_mesa, f_max_mesa, f_mul_mesa, f_sub_mesa,
+    AutoDiffReal2VarOrder1,
+};
 use spyres_interp1d::interpolate_vector_pm_autodiff;
 use spyres_utils::is_bad;
 
@@ -266,11 +269,12 @@ pub fn get_kap_for_dxco(
     if xt.num_co_tables < 1 || xt.co_tables.is_empty() {
         return Err(KapError::MissingTable("num_CO_tables < 1"));
     }
-    let dxco_max = 1.0 - (xt.x + xt.z);
-    if dxc + dxo > dxco_max {
-        let fac = dxco_max / (dxc + dxo);
-        dxc *= fac;
-        dxo *= fac;
+    let dxco_max = f_sub_mesa(1.0, f_add_mesa(xt.x, xt.z));
+    let dx_sum = f_add_mesa(dxc, dxo);
+    if dx_sum > dxco_max {
+        let fac = f_div_mesa(dxco_max, dx_sum);
+        dxc = f_mul_mesa(dxc, fac);
+        dxo = f_mul_mesa(dxo, fac);
     }
 
     let dxc_lookup = get_dx_lookup(dxc, xt.z);

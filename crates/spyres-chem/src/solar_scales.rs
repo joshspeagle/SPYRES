@@ -266,8 +266,12 @@ pub fn chem_m_div_h(
     scale: SolarScale,
 ) -> Result<f64, ChemError> {
     let (ysol, zsol) = scale.bulk_yz();
-    let xsol = 1.0 - zsol - ysol;
-    Ok(log10(z / x) - log10(zsol / xsol))
+    let xsol =
+        spyres_math::f_sub_mesa(spyres_math::f_sub_mesa(1.0, zsol), ysol);
+    Ok(spyres_math::f_sub_mesa(
+        log10(spyres_math::f_div_mesa(z, x)),
+        log10(spyres_math::f_div_mesa(zsol, xsol)),
+    ))
 }
 
 /// Compute `[M/H]` from a MESA integer `zfrac_choice` (`1..=10`), failing on

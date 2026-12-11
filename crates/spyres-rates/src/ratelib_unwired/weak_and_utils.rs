@@ -259,7 +259,13 @@ pub fn n14_electron_capture_rate(temp: f64, rho: f64, ue: f64) -> f64 {
     let x = 8.617 * t8 / q;
 
     let xfer = spyres_math::pow(rho / (0.9739e6 * ue), ONE_THIRD);
-    let ef = amc2 * (1.0 + xfer * xfer).sqrt();
+    let ef = spyres_math::f_mul_mesa(
+        amc2,
+        spyres_math::f_sqrt_mesa(spyres_math::f_add_mesa(
+            1.0,
+            spyres_math::f_mul_mesa(xfer, xfer),
+        )),
+    );
     let y = ef / q;
     let guess = if y < (1.0 + al92 * x) {
         let aa = (y - 1.0) / x;

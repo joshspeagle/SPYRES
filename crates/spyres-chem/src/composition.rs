@@ -202,34 +202,34 @@ pub fn eval_composition_moments_generic<T: ChemScalar>(
         let zi = T::from_f64(props.z[i]);
         let wi = T::from_f64(props.w[i]);
         let z53i = T::from_f64(props.z53[i]);
-        let yi = xi / ai;
+        let yi = xi.div_strict(ai);
         if props.z_int[i] == 1 {
-            xh = xh + xi;
+            xh = xh.add_strict(xi);
         } else if props.z_int[i] == 2 {
-            xhe = xhe + xi;
+            xhe = xhe.add_strict(xi);
         }
-        sumx = sumx + xi;
-        sumy = sumy + yi;
-        sum_yz = sum_yz + yi * zi;
+        sumx = sumx.add_strict(xi);
+        sumy = sumy.add_strict(yi);
+        sum_yz = sum_yz.add_strict(yi.mul_strict(zi));
         // Left-to-right `(yi * zi) * zi` matches MESA `chem_lib.f90:224`
         // (`sum(y(1:num_isos)*z(1:num_isos)*z(1:num_isos)) * abar`).
-        sum_yz2 = sum_yz2 + yi * zi * zi;
-        sum_yz53 = sum_yz53 + yi * z53i;
-        mass_correction = mass_correction + yi * wi;
+        sum_yz2 = sum_yz2.add_strict(yi.mul_strict(zi).mul_strict(zi));
+        sum_yz53 = sum_yz53.add_strict(yi.mul_strict(z53i));
+        mass_correction = mass_correction.add_strict(yi.mul_strict(wi));
     }
 
-    let raw_xz = one - (xh + xhe);
+    let raw_xz = one.sub_strict(xh.add_strict(xhe));
     let clamped_hi = if raw_xz.val() < 1.0 { raw_xz } else { one };
     let xz = if clamped_hi.val() > 0.0 {
         clamped_hi
     } else {
         zero
     };
-    let abar = sumx / sumy;
-    let zbar = sum_yz * abar;
-    let z2bar = sum_yz2 * abar;
-    let z53bar = sum_yz53 * abar;
-    let ye = zbar / abar;
+    let abar = sumx.div_strict(sumy);
+    let zbar = sum_yz.mul_strict(abar);
+    let z2bar = sum_yz2.mul_strict(abar);
+    let z53bar = sum_yz53.mul_strict(abar);
+    let ye = zbar.div_strict(abar);
 
     CompositionMoments {
         xh,
@@ -265,9 +265,30 @@ pub fn get_composition_info_from_props(
             let ai = props.a[i];
             let zi = props.z[i];
             let wi = props.w[i];
-            da.push(m.abar * (ai - m.abar) / ai / m.sumx);
-            dz.push(m.abar * (zi - m.zbar) / ai / m.sumx);
-            dmc.push(wi / ai - m.mass_correction);
+            da.push(spyres_math::f_div_mesa(
+                spyres_math::f_div_mesa(
+                    spyres_math::f_mul_mesa(
+                        m.abar,
+                        spyres_math::f_sub_mesa(ai, m.abar),
+                    ),
+                    ai,
+                ),
+                m.sumx,
+            ));
+            dz.push(spyres_math::f_div_mesa(
+                spyres_math::f_div_mesa(
+                    spyres_math::f_mul_mesa(
+                        m.abar,
+                        spyres_math::f_sub_mesa(zi, m.zbar),
+                    ),
+                    ai,
+                ),
+                m.sumx,
+            ));
+            dmc.push(spyres_math::f_sub_mesa(
+                spyres_math::f_div_mesa(wi, ai),
+                m.mass_correction,
+            ));
         }
         (da, dz, dmc)
     };

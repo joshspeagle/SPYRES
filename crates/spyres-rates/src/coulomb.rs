@@ -14,9 +14,9 @@ use crate::types::{CoulombMuiOption, CoulombVsOption};
 #[inline]
 fn ad_div(lhs: f64, rhs: f64) -> f64 {
     if spyres_math::numerics_mode() == spyres_math::NumericsMode::Strict {
-        lhs * spyres_math::powm1(rhs)
+        spyres_math::f_mul_mesa(lhs, spyres_math::powm1(rhs))
     } else {
-        lhs / rhs
+        spyres_math::f_div_mesa(lhs, rhs)
     }
 }
 
@@ -52,30 +52,63 @@ pub fn eval_mui_coulomb(
         }
         CoulombMuiOption::Slr1982 => {
             // `eval_coulomb.f90:140-145`
-            let gam = game * spyres_math::pow(z, 5.0 / 3.0);
+            let gam =
+                spyres_math::f_mul_mesa(game, spyres_math::pow(z, 5.0 / 3.0));
             let gam14 = spyres_math::pow(gam, 0.25);
-            -0.898004 * gam + 4.0 * 0.96786 * gam14
-                - ad_div(4.0 * 0.220703, gam14)
-                - 0.86097 * spyres_math::log(gam)
-                - 2.52692
+            spyres_math::f_sub_mesa(
+                spyres_math::f_sub_mesa(
+                    spyres_math::f_add_mesa(
+                        spyres_math::f_mul_mesa(-0.898004, gam),
+                        spyres_math::f_mul_mesa(4.0 * 0.96786, gam14),
+                    ),
+                    ad_div(4.0 * 0.220703, gam14),
+                ),
+                spyres_math::f_mul_mesa(0.86097, spyres_math::log(gam)),
+            ) - 2.52692
         }
         CoulombMuiOption::Pcr2009 => {
             // `eval_coulomb.f90:173-250`
-            let gam = game * spyres_math::pow(z, 5.0 / 3.0);
+            let gam =
+                spyres_math::f_mul_mesa(game, spyres_math::pow(z, 5.0 / 3.0));
             let a1 = -0.907347_f64;
             let a2 = 0.62849_f64;
-            let a3 = -3.0_f64.sqrt() / 2.0 - a1 / a2.sqrt();
-            let fii = a1
-                * ((gam * (a2 + gam)).sqrt()
-                    - a2 * spyres_math::log(
-                        ad_div(gam, a2).sqrt() + (1.0 + ad_div(gam, a2)).sqrt(),
-                    ))
-                + 2.0 * a3 * (gam.sqrt() - spyres_math::atan(gam.sqrt()));
+            let a3 = -spyres_math::f_sqrt_mesa(3.0) / 2.0
+                - a1 / spyres_math::f_sqrt_mesa(a2);
+            let fii = spyres_math::f_add_mesa(
+                spyres_math::f_mul_mesa(
+                    a1,
+                    spyres_math::f_sub_mesa(
+                        spyres_math::f_sqrt_mesa(spyres_math::f_mul_mesa(
+                            gam,
+                            spyres_math::f_add_mesa(a2, gam),
+                        )),
+                        spyres_math::f_mul_mesa(
+                            a2,
+                            spyres_math::log(spyres_math::f_add_mesa(
+                                spyres_math::f_sqrt_mesa(ad_div(gam, a2)),
+                                spyres_math::f_sqrt_mesa(
+                                    spyres_math::f_add_mesa(
+                                        1.0,
+                                        ad_div(gam, a2),
+                                    ),
+                                ),
+                            )),
+                        ),
+                    ),
+                ),
+                spyres_math::f_mul_mesa(
+                    2.0 * a3,
+                    spyres_math::f_sub_mesa(
+                        spyres_math::f_sqrt_mesa(gam),
+                        spyres_math::atan(spyres_math::f_sqrt_mesa(gam)),
+                    ),
+                ),
+            );
             let log_z = spyres_math::log(z);
             let a = 1.11 * spyres_math::pow(z, 0.475);
             let b = 0.2 + 0.078 * log_z * log_z;
             let nu = 1.16 + 0.08 * log_z;
-            let cdh = (z / 3.0_f64.sqrt())
+            let cdh = (z / spyres_math::f_sqrt_mesa(3.0))
                 * (spyres_math::pow(1.0 + z, 1.5)
                     - 1.0
                     - spyres_math::pow(z, 1.5));
@@ -84,32 +117,107 @@ pub fn eval_mui_coulomb(
                 * (1.0 - spyres_math::pow(z, -ONE_THIRD)
                     + 0.2 * spyres_math::pow(z, -0.5));
             let z_over_rs = ad_div(z, rs);
-            let g1 = 1.0
-                + ad_div(0.78, 21.0 + game * spyres_math::pow(z_over_rs, 3.0))
-                    * ad_div(game, z).sqrt();
-            let g2 = 1.0
-                + ad_div(
-                    ((z - 1.0) / 9.0)
-                        * (1.0 + ad_div(1.0, 0.001 * z * z + 2.0 * game))
-                        * spyres_math::pow(rs, 3.0),
-                    1.0 + 6.0 * rs * rs,
-                );
+            let g1 = spyres_math::f_add_mesa(
+                1.0,
+                spyres_math::f_mul_mesa(
+                    ad_div(
+                        0.78,
+                        spyres_math::f_add_mesa(
+                            21.0,
+                            spyres_math::f_mul_mesa(
+                                game,
+                                spyres_math::pow(z_over_rs, 3.0),
+                            ),
+                        ),
+                    ),
+                    spyres_math::f_sqrt_mesa(ad_div(game, z)),
+                ),
+            );
+            let g2 = spyres_math::f_add_mesa(
+                1.0,
+                ad_div(
+                    spyres_math::f_mul_mesa(
+                        spyres_math::f_mul_mesa(
+                            (z - 1.0) / 9.0,
+                            spyres_math::f_add_mesa(
+                                1.0,
+                                ad_div(
+                                    1.0,
+                                    spyres_math::f_add_mesa(
+                                        0.001 * z * z,
+                                        spyres_math::f_mul_mesa(2.0, game),
+                                    ),
+                                ),
+                            ),
+                        ),
+                        spyres_math::pow(rs, 3.0),
+                    ),
+                    spyres_math::f_add_mesa(
+                        1.0,
+                        spyres_math::f_mul_mesa(
+                            spyres_math::f_mul_mesa(6.0, rs),
+                            rs,
+                        ),
+                    ),
+                ),
+            );
             let x = ad_div(0.014005, rs);
+            let sqrt_1px2 = spyres_math::f_sqrt_mesa(spyres_math::f_add_mesa(
+                1.0,
+                spyres_math::f_mul_mesa(x, x),
+            ));
             let h1 = ad_div(
                 1.0,
-                1.0 + spyres_math::pow(ad_div(x, (1.0 + x * x).sqrt()), 6.0)
-                    * spyres_math::pow(z, -ONE_THIRD),
+                spyres_math::f_add_mesa(
+                    1.0,
+                    spyres_math::f_mul_mesa(
+                        spyres_math::pow(ad_div(x, sqrt_1px2), 6.0),
+                        spyres_math::pow(z, -ONE_THIRD),
+                    ),
+                ),
             );
-            let h2 = ad_div(1.0, (1.0 + x * x).sqrt());
+            let h2 = ad_div(1.0, sqrt_1px2);
             let fie = ad_div(
-                -game
-                    * (cdh * game.sqrt()
-                        + ctf * a * spyres_math::pow(game, nu) * g1 * h1),
-                1.0 + (b * game.sqrt()
-                    + ad_div(a * g2 * spyres_math::pow(game, nu), rs))
-                    * h2,
+                spyres_math::f_mul_mesa(
+                    -game,
+                    spyres_math::f_add_mesa(
+                        spyres_math::f_mul_mesa(
+                            cdh,
+                            spyres_math::f_sqrt_mesa(game),
+                        ),
+                        spyres_math::f_mul_mesa(
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_mul_mesa(
+                                    spyres_math::f_mul_mesa(ctf, a),
+                                    spyres_math::pow(game, nu),
+                                ),
+                                g1,
+                            ),
+                            h1,
+                        ),
+                    ),
+                ),
+                spyres_math::f_add_mesa(
+                    1.0,
+                    spyres_math::f_mul_mesa(
+                        spyres_math::f_add_mesa(
+                            spyres_math::f_mul_mesa(
+                                b,
+                                spyres_math::f_sqrt_mesa(game),
+                            ),
+                            ad_div(
+                                spyres_math::f_mul_mesa(
+                                    spyres_math::f_mul_mesa(a, g2),
+                                    spyres_math::pow(game, nu),
+                                ),
+                                rs,
+                            ),
+                        ),
+                        h2,
+                    ),
+                ),
             );
-            fii + fie
+            spyres_math::f_add_mesa(fii, fie)
         }
     }
 }
@@ -286,7 +394,9 @@ pub fn do_mui_coulomb(
 /// `rates/private/eval_coulomb.f90:284-300`).
 #[must_use]
 pub fn vs_coulomb_tf(_cc: &CoulombInfo, z: f64) -> AutoDiffReal2VarOrder1 {
-    AutoDiffReal2VarOrder1::constant(2.0 * z * FINE * (FINE / PI).sqrt())
+    AutoDiffReal2VarOrder1::constant(
+        2.0 * z * FINE * spyres_math::f_sqrt_mesa(FINE / PI),
+    )
 }
 
 /// Itoh et al. (2002) electron screening shift (`Vs_coulomb_Itoh` in

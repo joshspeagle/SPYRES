@@ -15,6 +15,7 @@ use super::zlu::zgetrf;
 use super::{dlamch, ix, lsame, LapackError};
 use crate::crmath;
 use crate::fcomplex::Cplx;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa};
 
 const ONE: Cplx = Cplx::new(1.0, 0.0);
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
@@ -25,7 +26,7 @@ fn unported(routine: &'static str, lines: &'static str) -> LapackError {
 
 /// `CABS1(z) = ABS(DBLE(z)) + ABS(DIMAG(z))`.
 fn cabs1(z: Cplx) -> f64 {
-    z.re.abs() + z.im.abs()
+    f_add_mesa(z.re.abs(), z.im.abs())
 }
 
 /// `DZSUM1` (`SRC/dzsum1.f`): sum of `ABS(CX(i))` with unit stride.
@@ -33,7 +34,7 @@ fn cabs1(z: Cplx) -> f64 {
 pub fn dzsum1(n: usize, cx: &[Cplx]) -> f64 {
     let mut stemp = 0.0_f64;
     for z in cx.iter().take(n) {
-        stemp += crmath::abs_c(*z);
+        stemp = f_add_mesa(stemp, crmath::abs_c(*z));
     }
     stemp
 }
@@ -72,7 +73,7 @@ fn normalise(n: usize, x: &mut [Cplx], safmin: f64) {
     for xi in x.iter_mut().take(n) {
         let absxi = crmath::abs_c(*xi);
         if absxi > safmin {
-            *xi = Cplx::new(xi.re / absxi, xi.im / absxi);
+            *xi = Cplx::new(f_div_mesa(xi.re, absxi), f_div_mesa(xi.im, absxi));
         } else {
             *xi = ONE;
         }
@@ -176,7 +177,7 @@ pub fn zlacn2(
                 return;
             }
             120 => {
-                let temp = 2.0 * (dzsum1(n, x) / (3 * n) as f64);
+                let temp = f_mul_mesa(2.0, f_div_mesa(dzsum1(n, x), (3 * n) as f64));
                 if temp > *est {
                     zcopy(n, x, 1, v, 1);
                     *est = temp;
@@ -202,8 +203,8 @@ pub fn zdrscl(n: usize, sa: f64, sx: &mut [Cplx]) {
     let mut cden = sa;
     let mut cnum = 1.0_f64;
     loop {
-        let cden1 = cden * smlnum;
-        let cnum1 = cnum / bignum;
+        let cden1 = f_mul_mesa(cden, smlnum);
+        let cnum1 = f_div_mesa(cnum, bignum);
         let mul;
         let done;
         if cden1.abs() > cnum.abs() && cnum != 0.0 {
@@ -215,7 +216,7 @@ pub fn zdrscl(n: usize, sa: f64, sx: &mut [Cplx]) {
             done = false;
             cnum = cnum1;
         } else {
-            mul = cnum / cden;
+            mul = f_div_mesa(cnum, cden);
             done = true;
         }
         zdscal(n, mul, sx, 1);
@@ -265,13 +266,14 @@ pub fn zgeequ(
         rowcnd = 0.0;
     } else {
         for ri in &mut r {
-            *ri = 1.0 / fmin(fmax(*ri, smlnum), bignum);
+            *ri = f_div_mesa(1.0, fmin(fmax(*ri, smlnum), bignum));
         }
-        rowcnd = fmax(rcmin, smlnum) / fmin(rcmax, bignum);
+        rowcnd = f_div_mesa(fmax(rcmin, smlnum), fmin(rcmax, bignum));
     }
     for j in 1..=n {
         for i in 1..=m {
-            c[j - 1] = fmax(c[j - 1], cabs1(a[ix(i, j, lda)]) * r[i - 1]);
+            c[j - 1] =
+                fmax(c[j - 1], f_mul_mesa(cabs1(a[ix(i, j, lda)]), r[i - 1]));
         }
     }
     let mut rcmin = bignum;
@@ -290,12 +292,12 @@ pub fn zgeequ(
         colcnd = 0.0;
     } else {
         for cj in &mut c {
-            *cj = 1.0 / fmin(fmax(*cj, smlnum), bignum);
+            *cj = f_div_mesa(1.0, fmin(fmax(*cj, smlnum), bignum));
         }
         // MAX(RCMIN, SMLNUM) here compiles with SMLNUM as the destination
         // (`zgeequ.o` +0x514), unlike ROWCND (+0x313); the other sites of
         // ZGEEQU, ZGESVX and ZGERFS use the standard order (SDK objects).
-        colcnd = fmax(smlnum, rcmin) / fmin(rcmax, bignum);
+        colcnd = f_div_mesa(fmax(smlnum, rcmin), fmin(rcmax, bignum));
     }
     (r, c, rowcnd, colcnd, amax, 0)
 }
@@ -343,7 +345,7 @@ pub fn zlaqge(
             let cj = c[j - 1];
             for i in 1..=m {
                 a[ix(i, j, lda)] =
-                    Cplx::real_mul(cj * r[i - 1], a[ix(i, j, lda)]);
+                    Cplx::real_mul(f_mul_mesa(cj, r[i - 1]), a[ix(i, j, lda)]);
             }
         }
         b'B'
@@ -508,18 +510,19 @@ pub fn zgecon(
                 b'L', b'C', b'U', normin, n, a, lda, &mut work, &mut cl,
             )?;
         }
-        let scale = sl * su;
+        let scale = f_mul_mesa(sl, su);
         normin = b'Y';
         if scale != 1.0 {
             let ixm = izamax(n, &work, 1);
-            if scale < cabs1(work[ixm - 1]) * smlnum || scale == 0.0 {
+            if scale < f_mul_mesa(cabs1(work[ixm - 1]), smlnum) || scale == 0.0
+            {
                 return Ok((rcond, 0));
             }
             zdrscl(n, scale, &mut work);
         }
     }
     if ainvnm != 0.0 {
-        rcond = (1.0 / ainvnm) / anorm;
+        rcond = f_div_mesa(f_div_mesa(1.0, ainvnm), anorm);
     } else {
         return Ok((rcond, 1));
     }
@@ -608,32 +611,44 @@ pub fn zgerfs(
                 for k in 1..=n {
                     let xk = cabs1(x[ix(k, j, ldx)]);
                     for i in 1..=n {
-                        rwork[i - 1] += cabs1(a[ix(i, k, lda)]) * xk;
+                        rwork[i - 1] = f_add_mesa(
+                            rwork[i - 1],
+                            f_mul_mesa(cabs1(a[ix(i, k, lda)]), xk),
+                        );
                     }
                 }
             } else {
                 for k in 1..=n {
                     let mut s = 0.0_f64;
                     for i in 1..=n {
-                        s += cabs1(a[ix(i, k, lda)]) * cabs1(x[ix(i, j, ldx)]);
+                        s = f_add_mesa(
+                            s,
+                            f_mul_mesa(
+                                cabs1(a[ix(i, k, lda)]),
+                                cabs1(x[ix(i, j, ldx)]),
+                            ),
+                        );
                     }
-                    rwork[k - 1] += s;
+                    rwork[k - 1] = f_add_mesa(rwork[k - 1], s);
                 }
             }
             let mut s = 0.0_f64;
             for i in 1..=n {
                 if rwork[i - 1] > safe2 {
-                    s = fmax(s, cabs1(work[i - 1]) / rwork[i - 1]);
+                    s = fmax(s, f_div_mesa(cabs1(work[i - 1]), rwork[i - 1]));
                 } else {
                     s = fmax(
                         s,
-                        (cabs1(work[i - 1]) + safe1) / (rwork[i - 1] + safe1),
+                        f_div_mesa(
+                            f_add_mesa(cabs1(work[i - 1]), safe1),
+                            f_add_mesa(rwork[i - 1], safe1),
+                        ),
                     );
                 }
             }
             out.berr[j - 1] = s;
             if out.berr[j - 1] > eps
-                && 2.0 * out.berr[j - 1] <= lstres
+                && f_mul_mesa(2.0, out.berr[j - 1]) <= lstres
                 && count <= ITMAX
             {
                 zgetrs(trans, n, 1, af, ldaf, ipiv, &mut work, n)?;
@@ -646,11 +661,18 @@ pub fn zgerfs(
         }
         for i in 1..=n {
             if rwork[i - 1] > safe2 {
-                rwork[i - 1] =
-                    cabs1(work[i - 1]) + nz as f64 * eps * rwork[i - 1];
+                rwork[i - 1] = f_add_mesa(
+                    cabs1(work[i - 1]),
+                    f_mul_mesa(nz as f64 * eps, rwork[i - 1]),
+                );
             } else {
-                rwork[i - 1] =
-                    cabs1(work[i - 1]) + nz as f64 * eps * rwork[i - 1] + safe1;
+                rwork[i - 1] = f_add_mesa(
+                    f_add_mesa(
+                        cabs1(work[i - 1]),
+                        f_mul_mesa(nz as f64 * eps, rwork[i - 1]),
+                    ),
+                    safe1,
+                );
             }
         }
         let mut kase_st = ZLacn2State::default();
@@ -676,7 +698,7 @@ pub fn zgerfs(
             lstres = fmax(lstres, cabs1(x[ix(i, j, ldx)]));
         }
         if lstres != 0.0 {
-            out.ferr[j - 1] /= lstres;
+            out.ferr[j - 1] = f_div_mesa(out.ferr[j - 1], lstres);
         }
     }
     Ok(out)
@@ -790,7 +812,7 @@ pub fn zgesvx(
         if rpvgrw == 0.0 {
             rpvgrw = 1.0;
         } else {
-            rpvgrw = zlange(b'M', n, info, a, ld)? / rpvgrw;
+            rpvgrw = f_div_mesa(zlange(b'M', n, info, a, ld)?, rpvgrw);
         }
         out.rpvgrw = rpvgrw;
         out.rcond = 0.0;
@@ -802,7 +824,7 @@ pub fn zgesvx(
     if rpvgrw == 0.0 {
         rpvgrw = 1.0;
     } else {
-        rpvgrw = zlange(b'M', n, n, a, ld)? / rpvgrw;
+        rpvgrw = f_div_mesa(zlange(b'M', n, n, a, ld)?, rpvgrw);
     }
     let (rcond, _) = zgecon(norm, n, af, ld, anorm)?;
     out.rcond = rcond;
@@ -819,7 +841,7 @@ pub fn zgesvx(
                 }
             }
             for f in &mut out.ferr {
-                *f /= colcnd;
+                *f = f_div_mesa(*f, colcnd);
             }
         }
     } else if rowequ {
@@ -829,7 +851,7 @@ pub fn zgesvx(
             }
         }
         for f in &mut out.ferr {
-            *f /= rowcnd;
+            *f = f_div_mesa(*f, rowcnd);
         }
     }
     out.rpvgrw = rpvgrw;

@@ -288,9 +288,6 @@ impl OracleLedger {
         let expected = self.take_f64(consumed, case_id, role, field, part);
         let eb = expected.to_bits();
         let ab = actual.to_bits();
-        if expected.is_nan() && actual.is_nan() && eb == ab {
-            return;
-        }
         assert_eq!(
             ab, eb,
             "0-ULP bit mismatch at ({case_id}, {role}, {field}, {part}): actual={actual:?} (0x{ab:016X}) expected={expected:?} (0x{eb:016X})"

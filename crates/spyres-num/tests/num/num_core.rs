@@ -246,7 +246,7 @@ fn test_find_max_quadratic_matches_upstream_verbatim() {
         find_max_quadratic(0.0, 1.0, 1.0, 2.0, 2.0, 3.0);
     assert_eq!(ierr_lin, 0);
     assert!(xm_lin.is_infinite() && xm_lin.is_sign_negative());
-    assert!(ym_lin.is_nan());
+    assert_eq!(ym_lin.to_bits(), 0xFFF8_0000_0000_0000);
 }
 
 /// Verifies [`dfridr`] and [`integrate`] against upstream `test_integrate.f90`

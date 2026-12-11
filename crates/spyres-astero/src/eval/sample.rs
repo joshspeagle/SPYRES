@@ -204,10 +204,14 @@ pub fn eval_spectro_and_delta_nu_chi2(
     let mut sum_sp = 0.0_f64;
     let cnt_sp = sp_obs.len();
     for i in 0..cnt_sp {
-        sum_sp += spyres_math::pow2((sp_mod[i] - sp_obs[i]) / sp_sig[i]);
+        let r = spyres_math::f_div_mesa(
+            spyres_math::f_sub_mesa(sp_mod[i], sp_obs[i]),
+            sp_sig[i],
+        );
+        sum_sp = spyres_math::f_add_mesa(sum_sp, spyres_math::pow2(r));
     }
     let chi2_spectro = if ctrl.weights.normalize_chi2_spectro {
-        sum_sp / (cnt_sp as f64)
+        spyres_math::f_div_mesa(sum_sp, cnt_sp as f64)
     } else {
         sum_sp
     };

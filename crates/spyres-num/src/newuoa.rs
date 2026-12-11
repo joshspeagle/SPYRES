@@ -35,6 +35,9 @@
 //! Deferred issues for both are pending (package G2 report).
 
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+};
 
 use crate::NumError;
 
@@ -516,9 +519,9 @@ where
                 );
                 dsq = zero;
                 for i in 1..=n {
-                    dsq += w[d(i)] * w[d(i)];
+                    dsq = f_add_mesa(dsq, f_mul_mesa(w[d(i)], w[d(i)]));
                 }
-                dnorm = f_min_mesa(dsq.sqrt(), delta);
+                dnorm = f_min_mesa(f_sqrt_mesa(dsq), delta);
                 if dnorm < half * rho {
                     knew = -1;
                     delta *= tenth;
@@ -728,8 +731,8 @@ where
             Lb::L290 => {
                 // mod_newuoa.f:427-431
                 for i in 1..=n {
-                    w[xnew(i)] = w[xopt(i)] + w[d(i)];
-                    x[i - 1] = w[xbase(i)] + w[xnew(i)];
+                    w[xnew(i)] = f_add_mesa(w[xopt(i)], w[d(i)]);
+                    x[i - 1] = f_add_mesa(w[xbase(i)], w[xnew(i)]);
                 }
                 nf += 1;
                 lbl = Lb::L310;
@@ -754,20 +757,23 @@ where
                 vquad = zero;
                 ih = 0;
                 for j in 1..=n {
-                    vquad += w[d(j)] * w[gq(j)];
+                    vquad = f_add_mesa(vquad, f_mul_mesa(w[d(j)], w[gq(j)]));
                     for i in 1..=j {
                         ih += 1;
-                        temp = w[d(i)] * w[xnew(j)] + w[d(j)] * w[xopt(i)];
+                        temp = f_add_mesa(
+                            f_mul_mesa(w[d(i)], w[xnew(j)]),
+                            f_mul_mesa(w[d(j)], w[xopt(i)]),
+                        );
                         if i == j {
-                            temp *= half;
+                            temp = f_mul_mesa(temp, half);
                         }
-                        vquad += temp * w[hq(ih)];
+                        vquad = f_add_mesa(vquad, f_mul_mesa(temp, w[hq(ih)]));
                     }
                 }
                 for k in 1..=npt {
-                    vquad += w[pq(k)] * w[wk(k)];
+                    vquad = f_add_mesa(vquad, f_mul_mesa(w[pq(k)], w[wk(k)]));
                 }
-                diff = f - fopt - vquad;
+                diff = f_sub_mesa(f_sub_mesa(f, fopt), vquad);
                 diffc = Some(diffb);
                 diffb = diffa;
                 diffa = diff.abs();
@@ -869,18 +875,22 @@ where
                 w[pq(kn)] = zero;
                 // mod_newuoa.f:550-562
                 for j in 1..=nptm {
-                    temp = diff * w[zmat(kn, j)];
+                    temp = f_mul_mesa(diff, w[zmat(kn, j)]);
                     if j < idz {
                         temp = -temp;
                     }
                     for k in 1..=npt {
-                        w[pq(k)] += temp * w[zmat(k, j)];
+                        w[pq(k)] = f_add_mesa(
+                            w[pq(k)],
+                            f_mul_mesa(temp, w[zmat(k, j)]),
+                        );
                     }
                 }
                 let mut gqsq = zero;
                 for i in 1..=n {
-                    w[gq(i)] += diff * w[bmat(kn, i)];
-                    gqsq += w[gq(i)] * w[gq(i)];
+                    w[gq(i)] =
+                        f_add_mesa(w[gq(i)], f_mul_mesa(diff, w[bmat(kn, i)]));
+                    gqsq = f_add_mesa(gqsq, f_mul_mesa(w[gq(i)], w[gq(i)]));
                     w[xpt(kn, i)] = w[xnew(i)];
                 }
                 // mod_newuoa.f:568-623
@@ -1024,7 +1034,7 @@ where
                         ));
                     }
                     for i in 1..=n {
-                        x[i - 1] = w[xbase(i)] + w[xopt(i)];
+                        x[i - 1] = f_add_mesa(w[xbase(i)], w[xopt(i)]);
                     }
                     f = fopt;
                 }
@@ -1696,9 +1706,9 @@ pub fn trsapp(
                 for i in 1..=n {
                     w[step(i)] = zero;
                     w[hs(i)] = zero;
-                    w[g(i)] = w[gq(i)] + w[hd(i)];
+                    w[g(i)] = f_add_mesa(w[gq(i)], w[hd(i)]);
                     w[d(i)] = -w[g(i)];
-                    dd += w[d(i)] * w[d(i)];
+                    dd = f_add_mesa(dd, f_mul_mesa(w[d(i)], w[d(i)]));
                 }
                 crvmin = zero;
                 if dd == zero {
@@ -1713,54 +1723,74 @@ pub fn trsapp(
             Lt::L40 => {
                 // mod_newuoa.f:1303-1306
                 iterc += 1;
-                temp = delsq - ss;
-                bstep = temp / (ds + (ds * ds + dd * temp).sqrt());
+                temp = f_sub_mesa(delsq, ss);
+                bstep = f_div_mesa(
+                    temp,
+                    f_add_mesa(
+                        ds,
+                        f_sqrt_mesa(f_add_mesa(
+                            f_mul_mesa(ds, ds),
+                            f_mul_mesa(dd, temp),
+                        )),
+                    ),
+                );
                 lbl = Lt::L170;
             }
             Lt::L50 => {
                 // mod_newuoa.f:1307-1354
                 let mut dhd = zero;
                 for j in 1..=n {
-                    dhd += w[d(j)] * w[hd(j)];
+                    dhd = f_add_mesa(dhd, f_mul_mesa(w[d(j)], w[hd(j)]));
                 }
                 let mut alpha = bstep;
                 if dhd > zero {
-                    temp = dhd / dd;
+                    temp = f_div_mesa(dhd, dd);
                     if iterc == 1 {
                         crvmin = temp;
                     }
                     crvmin = f_min_mesa(temp, crvmin);
-                    alpha = f_min_mesa(gg / dhd, alpha);
+                    alpha = f_min_mesa(f_div_mesa(gg, dhd), alpha);
                 }
-                let qadd = alpha * (gg - half * alpha * dhd);
-                qred += qadd;
+                let qadd = f_mul_mesa(
+                    alpha,
+                    f_sub_mesa(gg, f_mul_mesa(f_mul_mesa(half, alpha), dhd)),
+                );
+                qred = f_add_mesa(qred, qadd);
                 let ggsav = gg;
                 gg = zero;
                 for i in 1..=n {
-                    w[step(i)] += alpha * w[d(i)];
-                    w[hs(i)] += alpha * w[hd(i)];
-                    let gi = w[g(i)] + w[hs(i)];
-                    gg += gi * gi;
+                    // `mod_newuoa.o` `__mod_newuoa_MOD_trsapp` `L50`: `d(i)` is
+                    // DST of `mulsd alpha, d(i)` and the product is DST of
+                    // `addsd step(i), prod`.
+                    w[step(i)] =
+                        f_add_mesa(f_mul_mesa(w[d(i)], alpha), w[step(i)]);
+                    w[hs(i)] =
+                        f_add_mesa(f_mul_mesa(w[hd(i)], alpha), w[hs(i)]);
+                    let gi = f_add_mesa(w[g(i)], w[hs(i)]);
+                    gg = f_add_mesa(gg, f_mul_mesa(gi, gi));
                 }
                 if alpha < bstep {
-                    if qadd <= 0.01 * qred {
+                    if qadd <= f_mul_mesa(0.01, qred) {
                         return crvmin;
                     }
-                    if gg <= 1.0e-4 * ggbeg {
+                    if gg <= f_mul_mesa(1.0e-4, ggbeg) {
                         return crvmin;
                     }
                     if iterc == itermax {
                         return crvmin;
                     }
-                    temp = gg / ggsav;
+                    temp = f_div_mesa(gg, ggsav);
                     dd = zero;
                     ds = zero;
                     ss = zero;
                     for i in 1..=n {
-                        w[d(i)] = temp * w[d(i)] - w[g(i)] - w[hs(i)];
-                        dd += w[d(i)] * w[d(i)];
-                        ds += w[d(i)] * w[step(i)];
-                        ss += w[step(i)] * w[step(i)];
+                        w[d(i)] = f_sub_mesa(
+                            f_sub_mesa(f_mul_mesa(temp, w[d(i)]), w[g(i)]),
+                            w[hs(i)],
+                        );
+                        dd = f_add_mesa(dd, f_mul_mesa(w[d(i)], w[d(i)]));
+                        ds = f_add_mesa(ds, f_mul_mesa(w[d(i)], w[step(i)]));
+                        ss = f_add_mesa(ss, f_mul_mesa(w[step(i)], w[step(i)]));
                     }
                     if ds <= zero {
                         return crvmin;
@@ -1776,26 +1806,33 @@ pub fn trsapp(
             }
             Lt::L90 => {
                 // mod_newuoa.f:1358-1379
-                if gg <= 1.0e-4 * ggbeg {
+                if gg <= f_mul_mesa(1.0e-4, ggbeg) {
                     return crvmin;
                 }
                 sg = zero;
                 shs = zero;
                 for i in 1..=n {
-                    sg += w[step(i)] * w[g(i)];
-                    shs += w[step(i)] * w[hs(i)];
+                    sg = f_add_mesa(sg, f_mul_mesa(w[step(i)], w[g(i)]));
+                    shs = f_add_mesa(shs, f_mul_mesa(w[step(i)], w[hs(i)]));
                 }
-                let sgk = sg + shs;
-                let angtest = sgk / (gg * delsq).sqrt();
+                let sgk = f_add_mesa(sg, shs);
+                let angtest =
+                    f_div_mesa(sgk, f_sqrt_mesa(f_mul_mesa(gg, delsq)));
                 if angtest <= -0.99 {
                     return crvmin;
                 }
                 iterc += 1;
-                temp = (delsq * gg - sgk * sgk).sqrt();
-                let tempa = delsq / temp;
-                let tempb = sgk / temp;
+                temp = f_sqrt_mesa(f_sub_mesa(
+                    f_mul_mesa(delsq, gg),
+                    f_mul_mesa(sgk, sgk),
+                ));
+                let tempa = f_div_mesa(delsq, temp);
+                let tempb = f_div_mesa(sgk, temp);
                 for i in 1..=n {
-                    w[d(i)] = tempa * (w[g(i)] + w[hs(i)]) - tempb * w[step(i)];
+                    w[d(i)] = f_sub_mesa(
+                        f_mul_mesa(tempa, f_add_mesa(w[g(i)], w[hs(i)])),
+                        f_mul_mesa(tempb, w[step(i)]),
+                    );
                 }
                 lbl = Lt::L170;
             }
@@ -1805,25 +1842,28 @@ pub fn trsapp(
                 let mut dhd = zero;
                 let mut dhs = zero;
                 for i in 1..=n {
-                    dg += w[d(i)] * w[g(i)];
-                    dhd += w[hd(i)] * w[d(i)];
-                    dhs += w[hd(i)] * w[step(i)];
+                    dg = f_add_mesa(dg, f_mul_mesa(w[d(i)], w[g(i)]));
+                    dhd = f_add_mesa(dhd, f_mul_mesa(w[hd(i)], w[d(i)]));
+                    dhs = f_add_mesa(dhs, f_mul_mesa(w[hd(i)], w[step(i)]));
                 }
-                let cf = half * (shs - dhd);
-                let qbeg = sg + cf;
+                let cf = f_mul_mesa(half, f_sub_mesa(shs, dhd));
+                let qbeg = f_add_mesa(sg, cf);
                 let mut qsav = qbeg;
                 let mut qmin = qbeg;
                 let mut isave: usize = 0;
                 let iu: usize = 49;
-                temp = twopi / ((iu + 1) as f64);
+                temp = f_div_mesa(twopi, (iu + 1) as f64);
                 let mut qnew = zero;
                 let mut tempa = zero;
                 let mut tempb = zero;
                 for i in 1..=iu {
-                    let angle = (i as f64) * temp;
+                    let angle = f_mul_mesa(i as f64, temp);
                     let cth = spyres_math::cos(angle);
                     let sth = spyres_math::sin(angle);
-                    qnew = (sg + cf * cth) * cth + (dg + dhs * cth) * sth;
+                    qnew = f_add_mesa(
+                        f_mul_mesa(f_add_mesa(sg, f_mul_mesa(cf, cth)), cth),
+                        f_mul_mesa(f_add_mesa(dg, f_mul_mesa(dhs, cth)), sth),
+                    );
                     if qnew < qmin {
                         qmin = qnew;
                         isave = i;
@@ -1841,25 +1881,39 @@ pub fn trsapp(
                 }
                 let mut angle = zero;
                 if tempa != tempb {
-                    tempa -= qmin;
-                    tempb -= qmin;
-                    angle = half * (tempa - tempb) / (tempa + tempb);
+                    tempa = f_sub_mesa(tempa, qmin);
+                    tempb = f_sub_mesa(tempb, qmin);
+                    angle = f_div_mesa(
+                        f_mul_mesa(half, f_sub_mesa(tempa, tempb)),
+                        f_add_mesa(tempa, tempb),
+                    );
                 }
-                angle = temp * ((isave as f64) + angle);
+                angle = f_mul_mesa(temp, f_add_mesa(isave as f64, angle));
                 // mod_newuoa.f:1424-1435
                 let cth = spyres_math::cos(angle);
                 let sth = spyres_math::sin(angle);
-                let reduc =
-                    qbeg - (sg + cf * cth) * cth - (dg + dhs * cth) * sth;
+                let reduc = f_sub_mesa(
+                    f_sub_mesa(
+                        qbeg,
+                        f_mul_mesa(f_add_mesa(sg, f_mul_mesa(cf, cth)), cth),
+                    ),
+                    f_mul_mesa(f_add_mesa(dg, f_mul_mesa(dhs, cth)), sth),
+                );
                 gg = zero;
                 for i in 1..=n {
-                    w[step(i)] = cth * w[step(i)] + sth * w[d(i)];
-                    w[hs(i)] = cth * w[hs(i)] + sth * w[hd(i)];
-                    let gi = w[g(i)] + w[hs(i)];
-                    gg += gi * gi;
+                    w[step(i)] = f_add_mesa(
+                        f_mul_mesa(cth, w[step(i)]),
+                        f_mul_mesa(sth, w[d(i)]),
+                    );
+                    w[hs(i)] = f_add_mesa(
+                        f_mul_mesa(cth, w[hs(i)]),
+                        f_mul_mesa(sth, w[hd(i)]),
+                    );
+                    let gi = f_add_mesa(w[g(i)], w[hs(i)]);
+                    gg = f_add_mesa(gg, f_mul_mesa(gi, gi));
                 }
-                qred += reduc;
-                let ratio = reduc / qred;
+                qred = f_add_mesa(qred, reduc);
+                let ratio = f_div_mesa(reduc, qred);
                 if iterc < itermax && ratio > 0.01 {
                     lbl = Lt::L90;
                     continue;
@@ -1874,11 +1928,15 @@ pub fn trsapp(
                 for k in 1..=npt {
                     temp = zero;
                     for j in 1..=n {
-                        temp += w[xpt(k, j)] * w[d(j)];
+                        temp =
+                            f_add_mesa(temp, f_mul_mesa(w[xpt(k, j)], w[d(j)]));
                     }
-                    temp *= w[pq(k)];
+                    temp = f_mul_mesa(temp, w[pq(k)]);
                     for i in 1..=n {
-                        w[hd(i)] += temp * w[xpt(k, i)];
+                        w[hd(i)] = f_add_mesa(
+                            w[hd(i)],
+                            f_mul_mesa(temp, w[xpt(k, i)]),
+                        );
                     }
                 }
                 let mut ih = 0;
@@ -1886,9 +1944,15 @@ pub fn trsapp(
                     for i in 1..=j {
                         ih += 1;
                         if i < j {
-                            w[hd(j)] += w[hq(ih)] * w[d(i)];
+                            w[hd(j)] = f_add_mesa(
+                                w[hd(j)],
+                                f_mul_mesa(w[hq(ih)], w[d(i)]),
+                            );
                         }
-                        w[hd(i)] += w[hq(ih)] * w[d(j)];
+                        w[hd(i)] = f_add_mesa(
+                            w[hd(i)],
+                            f_mul_mesa(w[hq(ih)], w[d(j)]),
+                        );
                     }
                 }
                 lbl = if iterc == 0 {
