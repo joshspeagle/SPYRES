@@ -40,9 +40,10 @@ Checks, applied per entry and per routine (``CHECKS``):
     items appears in a committed repository reference (hex literals as hex
     text, decimal literals as an equal ``float64``);
 ``scope``
-    some ``#[test]`` function reaches both a call to the routine's Rust
-    target and the reference data (through helper functions of the same
-    file), so the assertion that uses the data exercises the routine;
+    the test file exists, and some ``#[test]`` function reaches both a call
+    to the routine's Rust target and the reference data (through helper
+    functions of the same file), so the assertion that uses the data
+    exercises the routine;
 ``precision``
     ``exact`` entries show a 0-ULP comparison on that path; ``print``
     entries state a positive tolerance.
@@ -730,6 +731,8 @@ def _scope_and_exact(
     full: pathlib.Path,
 ) -> list[tuple[str, str]]:
     """Run the ``scope`` and (for exact entries) ``precision`` checks."""
+    if not full.is_file():
+        return [("scope", f"test file {full.name!r} does not exist")]
     if full.suffix != ".rs" or not code:
         return [("scope", "only Rust test files can be scoped")]
     if parsed is None:

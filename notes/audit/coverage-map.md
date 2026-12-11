@@ -9,6 +9,8 @@ Rust sizes for scale: `flexmesa-star/src` = 108 files, ~46.6k lines including ~2
 
 Written incrementally. Totals are at the end.
 
+> The PORTED / PARTIAL / STUB / ABSENT classifications below are the 2026-11-16 audit's and are kept as history. They seeded the file mappings of the port manifest, which records no status; current file status and routine levels are derived by the routine table (`#174`).
+
 ## 1. `star/private` files with no counterpart at all (ABSENT, quick; 0 upstream subroutine names found in Rust)
 
 | upstream path | LOC | status | FlexMESA file | evidence |
