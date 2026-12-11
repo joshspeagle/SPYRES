@@ -106,6 +106,27 @@ impl SectionControls {
         }
     }
 
+    /// Every assignment recorded, key by key in sorted key order and in the
+    /// order written for each key, as [`NamelistAssignment`]s (line numbers
+    /// are not kept).
+    #[must_use]
+    pub(crate) fn namelist_assignments(&self) -> Vec<NamelistAssignment> {
+        let mut keys: Vec<&String> = self.timeline.keys().collect();
+        keys.sort();
+        keys.into_iter()
+            .flat_map(|k| {
+                self.timeline[k].iter().map(move |(sub, val)| {
+                    NamelistAssignment {
+                        name: k.clone(),
+                        subscript: sub.clone(),
+                        value: val.clone(),
+                        line_number: 0,
+                    }
+                })
+            })
+            .collect()
+    }
+
     fn ordered_assignments(
         &self,
         key: &str,
@@ -334,6 +355,34 @@ impl SectionControls {
             out[idx - 1] = v;
         }
         Ok(out)
+    }
+
+    /// Applies the `key(i)` string assignments onto `dst` in the order
+    /// written, leaving unassigned elements as they are (a namelist read
+    /// into an array with its defaults already set).
+    ///
+    /// # Errors
+    /// As [`Self::try_get_indexed_strings_bounded`], with `max_len =
+    /// dst.len()`.
+    pub(crate) fn try_indexed_strings_onto(
+        &self,
+        section: &str,
+        key: &str,
+        dst: &mut [String],
+    ) -> Result<(), StarError> {
+        let low = key.to_ascii_lowercase();
+        let mut idxs = Vec::new();
+        for (sub_opt, _) in self.ordered_assignments(&low) {
+            idxs.push(sub_opt.map_or(Ok(1), |sub| sub.trim().parse::<usize>()));
+        }
+        let vals =
+            self.try_get_indexed_strings_bounded(section, key, Some(dst.len()))?;
+        for idx in idxs.into_iter().flatten() {
+            if (1..=dst.len()).contains(&idx) {
+                dst[idx - 1].clone_from(&vals[idx - 1]);
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn try_get_indexed_strings_bounded(
@@ -594,6 +643,10 @@ impl InlistBundle {
         bundle.populate_typed_structs_with_options(
             options.allow_unsupported_controls,
         )?;
+        // `do_one_setup` (`star/private/ctrls_io.f90:604-611`).
+        if bundle.controls.misc.save_controls_namelist {
+            bundle.save_controls_namelist()?;
+        }
         Ok(bundle)
     }
 

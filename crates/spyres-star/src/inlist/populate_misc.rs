@@ -29,6 +29,11 @@ impl InlistBundle {
                 lgt_hi_for_set_new_abundances,
                 rsp2_min_lt_div_l_for_overshooting_mixing_type,
                 rsp2_min_lc_div_l_for_convective_mixing_type,
+                tdc_hydro_t_anchor,
+                tdc_hydro_dq_1_factor,
+                atm_fixed_teff,
+                atm_fixed_tsurf,
+                atm_fixed_psurf,
             ]
         );
         map_bools!(
@@ -39,8 +44,46 @@ impl InlistBundle {
                 fix_d_eos_dxa_partials,
                 use_other_gradr_factor,
                 use_other_energy_implicit,
+                remesh_for_tdc_pulsations_log_core_zoning,
             ]
         );
+        map_bools!(
+            "controls",
+            ctrl,
+            m,
+            [
+                use_other_pgstar_plots,
+                use_other_set_pgstar_controls,
+                use_other_export_pulse_data,
+                use_other_get_pulse_data,
+                use_other_edit_pulse_data,
+                save_controls_namelist,
+                use_other_net_get,
+                use_other_net_derivs,
+            ]
+        );
+        map_strs!("controls", ctrl, m, [controls_namelist_name]);
+        ctrl.try_indexed_strings_onto(
+            "controls",
+            "fgong_header",
+            &mut m.fgong_header,
+        )?;
+        ctrl.try_i64_into(
+            "controls",
+            &mut m.energy_conservation_dump_model_number,
+            "energy_conservation_dump_model_number",
+        )?;
+        ctrl.try_i64_into(
+            "controls",
+            &mut m.solver_save_photo_call_number,
+            "solver_save_photo_call_number",
+        )?;
+        ctrl.try_i64_into("controls", &mut m.tdc_hydro_nz, "tdc_hydro_nz")?;
+        ctrl.try_i64_into(
+            "controls",
+            &mut m.tdc_hydro_nz_outer,
+            "tdc_hydro_nz_outer",
+        )?;
         map_strs!("controls", ctrl, m, [default_net_name]);
         let c = &mut self.controls;
         map_bools!(
@@ -57,5 +100,52 @@ impl InlistBundle {
             [report_dt_hard_limit_retries, report_min_dr_div_cs]
         );
         Ok(())
+    }
+
+    /// `call write_controls(s, controls_namelist_name, ierr)` when
+    /// `save_controls_namelist` (`star/private/ctrls_io.f90:604-611`): the
+    /// `&controls` namelist as read, written in the run directory. The
+    /// namelist variables are rebuilt from the recorded assignments, and
+    /// those `StarControls` holds come from it.
+    ///
+    /// # Errors
+    /// Returns [`StarError`] when an assignment cannot be stored or the file
+    /// cannot be written (`write(*,*) 'ierr from write_controls '`).
+    pub(crate) fn save_controls_namelist(&self) -> Result<(), StarError> {
+        use crate::controls::ctrls_io::{
+            apply_control_assignment, resolve_write_controls_filename,
+            write_controls, ControlsNamelistBuffer, ControlsUnwiredState,
+        };
+        let mut scratch_controls = crate::controls::StarControls::default();
+        let mut scratch_job = self.job.clone();
+        let mut unwired = ControlsUnwiredState::default();
+        let mut nml = ControlsNamelistBuffer::default();
+        if let Some(ctrl) = self.sections.get("controls") {
+            for assign in ctrl.namelist_assignments() {
+                apply_control_assignment(
+                    &mut scratch_controls,
+                    &mut scratch_job,
+                    &mut unwired,
+                    &mut nml,
+                    &assign,
+                )?;
+            }
+        }
+        let name = resolve_write_controls_filename(std::path::Path::new(
+            &self.controls.misc.controls_namelist_name,
+        ));
+        write_controls(
+            &self.controls,
+            &self.job,
+            &unwired,
+            &mut nml,
+            &self.case_dir.join(name),
+        )
+        .map_err(|e| {
+            StarError::IoError(format!(
+                "ierr from write_controls {}: {e}",
+                self.controls.misc.controls_namelist_name.trim_end()
+            ))
+        })
     }
 }

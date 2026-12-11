@@ -855,6 +855,21 @@ fn finish_energy_conservation_with_totals(
     sh.total_extra_heating = total_extra_heating;
     sh.total_energy_sources_and_sinks = total_energy_sources_and_sinks;
     sh.error_in_energy_conservation = error_in_energy_conservation;
+    // `if (s% model_number == s% energy_conservation_dump_model_number
+    // .and. .not. s% doing_relax)`: upstream writes the energy budget to the
+    // terminal and stops with `mesa_error` (`star/private/evolve.f90:1380-1594`).
+    // The terminal lines are not reproduced.
+    if i64::try_from(model.model_number).is_ok_and(|n| {
+        n == model.controls.misc.energy_conservation_dump_model_number
+    }) && !model.aux.doing_relax
+    {
+        return Err(StarError::InvalidInput(format!(
+            "mesa_error: okay_energy_conservation: \
+             energy_conservation_dump_model_number = {} reached \
+             (star/private/evolve.f90:1380-1543)",
+            model.model_number
+        )));
+    }
     Ok(())
 }
 

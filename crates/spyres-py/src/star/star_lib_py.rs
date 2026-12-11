@@ -189,6 +189,10 @@ impl PyStarLibModel {
             AtmOption::TTau => "T_tau",
             AtmOption::Table => "table",
             AtmOption::IrradiatedGrey => "irradiated_grey",
+            AtmOption::FixedTeff => "fixed_Teff",
+            AtmOption::FixedTsurf => "fixed_Tsurf",
+            AtmOption::FixedPsurf => "fixed_Psurf",
+            AtmOption::FixedPsurfAndTsurf => "fixed_Psurf_and_Tsurf",
         };
         let relation = match c.atm_t_tau_relation {
             AtmTTauRelation::Eddington => "Eddington",

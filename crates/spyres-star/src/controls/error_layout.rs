@@ -21,6 +21,34 @@ pub enum AtmOption {
     /// Irradiated grey atmosphere (`'irradiated_grey'`, Guillot & Havel 2011;
     /// `star/defaults/controls.defaults:4292-4297`, `star/private/atm_support.f90:93-100`).
     IrradiatedGrey,
+    /// Trivial atmosphere at fixed `atm_fixed_Teff` (`'fixed_Teff'`,
+    /// `star/private/hydro_vars.f90:864-879`).
+    FixedTeff,
+    /// Trivial atmosphere at fixed `atm_fixed_Tsurf` (`'fixed_Tsurf'`,
+    /// `star/private/hydro_vars.f90:881-896`).
+    FixedTsurf,
+    /// Trivial atmosphere at fixed `atm_fixed_Psurf` (`'fixed_Psurf'`,
+    /// `star/private/hydro_vars.f90:898-937`).
+    FixedPsurf,
+    /// Trivial atmosphere at fixed `atm_fixed_Psurf` and `atm_fixed_Tsurf`
+    /// (`'fixed_Psurf_and_Tsurf'`, `star/private/hydro_vars.f90:939-950`).
+    FixedPsurfAndTsurf,
+}
+
+impl AtmOption {
+    /// The `fixed_*` trivial-atmosphere options, which `get_surf_PT` handles
+    /// itself and follows with the `Pextra` term
+    /// (`star/private/hydro_vars.f90:862-950, 989-1013`).
+    #[must_use]
+    pub const fn is_fixed(self) -> bool {
+        matches!(
+            self,
+            Self::FixedTeff
+                | Self::FixedTsurf
+                | Self::FixedPsurf
+                | Self::FixedPsurfAndTsurf
+        )
+    }
 }
 
 /// Grey $T(\tau)$ relation identifier (`atm_T_tau_relation` in `star_controls.inc`).

@@ -384,8 +384,7 @@ pub fn fill_d_eps_grav_dx_cell(
 /// # Errors
 /// Returns [`StarError::MicrophysicsError`] if `dt <= 0.0`, if
 /// `get_eos` fails inside `eval_eps_grav_composition`, or if any cell produces
-/// a non-finite $\epsilon_{\mathrm{grav},k}$; returns [`StarError::InvalidInput`]
-/// if `use_other_eps_grav` is enabled (unported hook).
+/// a non-finite $\epsilon_{\mathrm{grav},k}$.
 pub fn eval_eps_grav(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
     let species = model.species;
@@ -441,13 +440,14 @@ pub fn eval_eps_grav(model: &mut StarModel) -> Result<(), StarError> {
         }
     }
 
-    if nz > 0 && model.controls.use_other_eps_grav {
-        return Err(StarError::InvalidInput(String::from(
-            "use_other_eps_grav = .true. requires an other_eps_grav hook (unported)",
-        )));
-    }
-
     for k in 0..nz {
+        // `other_eps_grav` after the standard value, then the factor
+        // (`star/private/eps_grav.f90:59-66`). Upstream's
+        // `null_other_eps_grav` (`star/other/other_eps_grav.f90`) is the only
+        // `other_eps_grav` here, and it does nothing.
+        if model.controls.use_other_eps_grav {
+            crate::state::star_other_a::null_other_eps_grav(model, k, dt)?;
+        }
         model.eps_grav_ad[k] = fac * model.eps_grav_ad[k];
     }
     Ok(())

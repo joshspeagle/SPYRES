@@ -349,6 +349,23 @@ fn do_net_inner_with_raw(
         return Ok(());
     }
 
+    // `star/private/net.f90:84-91`: `use_other_net_derivs` fails with an
+    // `approx` net. Otherwise `net_other_net_derivs => s% other_net_derivs`,
+    // which `init.f90` leaves unassociated, so `net_derivs.f90:204` calls
+    // nothing.
+    if model.controls.misc.use_other_net_derivs
+        && model.job.net_name.contains("approx")
+    {
+        return Err(StarError::InvalidInput(String::from(
+            "use_other_net_derivs does not work with approx nets \
+             (star/private/net.f90:86-90)",
+        )));
+    }
+    // `use_other_net_get` calls `s% other_net_get` (`net.f90:231-244`), whose
+    // default `null_other_net_get` calls `net_get` with the same arguments
+    // (`star/other/other_net_get.f90:30-86`, `init.f90:628`); no other
+    // `other_net_get` can be installed here, so the evaluation below is it.
+
     let rate_factors = build_rate_factors(&model.job, net_info)?;
     let use_3a_fl87 = model.job.use_3a_fl87;
     let use_suzuki = model.job.use_suzuki_weak_rates;

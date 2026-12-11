@@ -59,6 +59,90 @@ pub struct MiscControls {
     /// default, `star/private/hydro_eqns.f90:141-149`,
     /// `star/private/evolve.f90:1641`).
     pub use_other_energy_implicit: bool,
+    /// Zone count after `remesh_for_TDC_pulsations` (`TDC_hydro_nz`, `150`
+    /// default, `controls.defaults:6548`,
+    /// `star/private/tdc_hydro_support.f90:55`).
+    pub tdc_hydro_nz: i64,
+    /// Zones between `TDC_hydro_T_anchor` and the surface
+    /// (`TDC_hydro_nz_outer`, `40` default, `controls.defaults:6549`,
+    /// `star/private/tdc_hydro_support.f90:196`).
+    pub tdc_hydro_nz_outer: i64,
+    /// Anchor temperature of the TDC remesh (`TDC_hydro_T_anchor`, K,
+    /// `11d3` default, `controls.defaults:6550`,
+    /// `star/private/tdc_hydro_support.f90:167-169`).
+    pub tdc_hydro_t_anchor: f64,
+    /// Surface `dq` of the TDC remesh as a multiple of the cell below
+    /// (`TDC_hydro_dq_1_factor`, `2d0` default, `controls.defaults:6551`,
+    /// `star/private/tdc_hydro_support.f90:197`).
+    pub tdc_hydro_dq_1_factor: f64,
+    /// Logarithmic core zoning in the TDC remesh
+    /// (`remesh_for_TDC_pulsations_log_core_zoning`, `.false.` default,
+    /// `controls.defaults:6545`, `star/private/tdc_hydro_support.f90:207`).
+    pub remesh_for_tdc_pulsations_log_core_zoning: bool,
+    /// The four header lines of an FGONG file (`fgong_header(1:4)`,
+    /// `controls.defaults:655-658`, `star/private/pulse_fgong.f90:691-693`).
+    pub fgong_header: Vec<String>,
+    /// Stop with the energy-conservation diagnostics at this model
+    /// (`energy_conservation_dump_model_number`, `-1` default,
+    /// `controls.defaults:11544`, `star/private/evolve.f90:1380-1594`).
+    pub energy_conservation_dump_model_number: i64,
+    /// Save a photo when the solver call number reaches this value less one
+    /// (`solver_save_photo_call_number`, `-1` default,
+    /// `controls.defaults:11554`, `star/private/evolve.f90:2345-2346`).
+    pub solver_save_photo_call_number: i64,
+    /// Call `other_pgstar_plots_info` from PGSTAR's window setup
+    /// (`use_other_pgstar_plots`, `.false.` default,
+    /// `star/private/pgstar_full.f90:1271-1272`). PGSTAR is headless in
+    /// this port (`#173`), as in a build with `USE_PGSTAR = NO`, so nothing
+    /// reads it.
+    pub use_other_pgstar_plots: bool,
+    /// Call `other_set_pgstar_controls` after reading `&pgstar`
+    /// (`use_other_set_pgstar_controls`, `.false.` default,
+    /// `star/private/pgstar_full.f90:108-109`); headless as above.
+    pub use_other_set_pgstar_controls: bool,
+    /// Hand `export_pulse_data` to an installed `other_export_pulse_data`
+    /// (`use_other_export_pulse_data`, `.false.` default,
+    /// `star/private/pulse.f90:67-71`).
+    pub use_other_export_pulse_data: bool,
+    /// Hand `get_pulse_data` to an installed `other_get_pulse_data`
+    /// (`use_other_get_pulse_data`, `.false.` default,
+    /// `star/private/pulse.f90:113-117`).
+    pub use_other_get_pulse_data: bool,
+    /// Call an installed `other_edit_pulse_data` on the pulse data
+    /// (`use_other_edit_pulse_data`, `.false.` default,
+    /// `star/private/pulse.f90:141-143`).
+    pub use_other_edit_pulse_data: bool,
+    /// Write the controls namelist after reading it (`save_controls_namelist`,
+    /// `.false.` default, `controls.defaults:11949`,
+    /// `star/private/ctrls_io.f90:604-611`).
+    pub save_controls_namelist: bool,
+    /// File for `save_controls_namelist` (`controls_namelist_name`, `''`
+    /// default, `controls.defaults:11959`; `write_controls` writes
+    /// `'dump_controls.txt'` for a blank name,
+    /// `star/private/ctrls_io.f90:567`).
+    pub controls_namelist_name: String,
+    /// Effective temperature of `atm_option = 'fixed_Teff'`
+    /// (`atm_fixed_Teff`, K, `0` default, `controls.defaults:4345`,
+    /// `star/private/hydro_vars.f90:870`).
+    pub atm_fixed_teff: f64,
+    /// Surface temperature of `atm_option = 'fixed_Tsurf'` and
+    /// `'fixed_Psurf_and_Tsurf'` (`atm_fixed_Tsurf`, K, `0` default,
+    /// `controls.defaults:4355`, `star/private/hydro_vars.f90:887, 942`).
+    pub atm_fixed_tsurf: f64,
+    /// Surface pressure of `atm_option = 'fixed_Psurf'` and
+    /// `'fixed_Psurf_and_Tsurf'` (`atm_fixed_Psurf`, dyn/cm^2, `-1` default,
+    /// `controls.defaults:4365`, `star/private/hydro_vars.f90:913, 941`).
+    pub atm_fixed_psurf: f64,
+    /// Call `s% other_net_get` in place of `net_get` (`use_other_net_get`,
+    /// `.false.` default, `controls.defaults:11758`,
+    /// `star/private/net.f90:231-244`). Upstream's default,
+    /// `null_other_net_get`, calls `net_get`.
+    pub use_other_net_get: bool,
+    /// Point the net's `net_other_net_derivs` at `s% other_net_derivs`
+    /// (`use_other_net_derivs`, `.false.` default,
+    /// `controls.defaults:11769`, `star/private/net.f90:84-91`); rejected
+    /// with an `approx` net.
+    pub use_other_net_derivs: bool,
 }
 
 impl Default for MiscControls {
@@ -76,6 +160,31 @@ impl Default for MiscControls {
             default_net_name: String::from("basic.net"),
             use_other_gradr_factor: false,
             use_other_energy_implicit: false,
+            tdc_hydro_nz: 150,
+            tdc_hydro_nz_outer: 40,
+            tdc_hydro_t_anchor: 11e3,
+            tdc_hydro_dq_1_factor: 2e0,
+            remesh_for_tdc_pulsations_log_core_zoning: false,
+            fgong_header: vec![
+                String::from("FGONG file"),
+                String::from("Created by MESAstar"),
+                String::new(),
+                String::new(),
+            ],
+            energy_conservation_dump_model_number: -1,
+            solver_save_photo_call_number: -1,
+            use_other_pgstar_plots: false,
+            use_other_set_pgstar_controls: false,
+            use_other_export_pulse_data: false,
+            use_other_get_pulse_data: false,
+            use_other_edit_pulse_data: false,
+            save_controls_namelist: false,
+            controls_namelist_name: String::new(),
+            atm_fixed_teff: 0e0,
+            atm_fixed_tsurf: 0e0,
+            atm_fixed_psurf: -1e0,
+            use_other_net_get: false,
+            use_other_net_derivs: false,
         }
     }
 }

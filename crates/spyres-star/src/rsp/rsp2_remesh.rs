@@ -71,6 +71,18 @@ fn get_pt_surf(model: &mut StarModel) -> Result<(f64, f64), StarError> {
         AtmOption::IrradiatedGrey => {
             crate::hydro::brunt_surf::eval_irradiated_surf(model)
         }
+        // `get_atm_PT` sends every other option to `get_legacy`, which
+        // stops ('Unknown value for atm_option',
+        // `star/private/atm_support.f90:96-102, 984-994`).
+        AtmOption::FixedTeff
+        | AtmOption::FixedTsurf
+        | AtmOption::FixedPsurf
+        | AtmOption::FixedPsurfAndTsurf => Err(StarError::InvalidInput(
+            String::from(
+                "mesa_error: Unknown value for atm_option in get_legacy \
+                 (star/private/atm_support.f90:984-994)",
+            ),
+        )),
     }
     .map_err(|e| {
         StarError::InvalidInput(format!(

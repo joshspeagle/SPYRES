@@ -1256,6 +1256,12 @@ impl InlistBundle {
                 "T_tau" => AtmOption::TTau,
                 "table" => AtmOption::Table,
                 "irradiated_grey" => AtmOption::IrradiatedGrey,
+                // Trivial atmospheres handled by `get_surf_PT`
+                // (`star/private/hydro_vars.f90:862-950`).
+                "fixed_Teff" => AtmOption::FixedTeff,
+                "fixed_Tsurf" => AtmOption::FixedTsurf,
+                "fixed_Psurf" => AtmOption::FixedPsurf,
+                "fixed_Psurf_and_Tsurf" => AtmOption::FixedPsurfAndTsurf,
                 // Deprecated options such as 'simple_photosphere' stop here (#468).
                 other => {
                     return Err(StarError::InvalidInput(format!(

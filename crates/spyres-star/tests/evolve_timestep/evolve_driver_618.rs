@@ -579,11 +579,11 @@ fn test_618_mdot_redo_does_not_increment_num_redos() {
 fn test_618_unported_evolve_controls_fail_loudly() {
     // 1. Load-time rejection for unported &controls keys (`inlist_inventory.rs`).
     let dir = TempTestDir::new("unported_controls");
-    let key_name = "solver_save_photo_call_number";
+    let key_name = "trace_mass_location";
     let path = dir.path().join(format!("inlist_{key_name}"));
     fs::write(
         &path,
-        format!("&star_job\n/\n&controls\n  {key_name} = 5\n/\n"),
+        format!("&star_job\n/\n&controls\n  {key_name} = 5d0\n/\n"),
     )
     .expect("write bad inlist");
     let err = InlistBundle::from_file(&path)

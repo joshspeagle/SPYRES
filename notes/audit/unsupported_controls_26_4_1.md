@@ -19,7 +19,7 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 | `&star_job` | 455 | 300 | 17 | 3 | 8 | 127 |
 | `&eos` | 102 | 93 | 0 | 0 | 9 | 0 |
 | `&kap` | 51 | 41 | 0 | 0 | 10 | 0 |
-| `&controls` | 1448 | 1350 | 46 | 0 | 16 | 36 |
+| `&controls` | 1448 | 1377 | 39 | 0 | 16 | 16 |
 | `&binary_job` | 37 | 33 | 0 | 1 | 1 | 2 |
 | `&binary_controls` | 179 | 173 | 0 | 0 | 3 | 3 |
 | `&astero_search_controls` | 154 | 153 | 0 | 0 | 0 | 1 |
