@@ -1145,6 +1145,7 @@ fn eval_get_history_info(
     model: &mut StarModel,
     do_write: bool,
     need_update_history: &mut bool,
+    extras: &dyn StarExtras,
 ) -> Result<bool, StarError> {
     let o = &model.controls.output;
     let mnum = model.model_number;
@@ -1174,6 +1175,7 @@ fn eval_get_history_info(
         model,
         write_terminal,
         first,
+        &crate::io::terminal::HistoryValueSources::single(extras),
     )?;
     if write_history {
         *need_update_history = true;
@@ -1189,9 +1191,10 @@ fn eval_get_history_info(
 pub(crate) fn apply_get_history_info(
     model: &mut StarModel,
     do_write: bool,
+    extras: &dyn StarExtras,
 ) -> Result<(), StarError> {
     let mut need_update = model.aux.step_hist.need_to_update_history_now;
-    eval_get_history_info(model, do_write, &mut need_update)?;
+    eval_get_history_info(model, do_write, &mut need_update, extras)?;
     model.aux.step_hist.need_to_update_history_now = need_update;
     Ok(())
 }
@@ -1673,6 +1676,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         model,
                         false,
                         &mut need_update_history,
+                        &*extras,
                     )
                     .and_then(|_| hooks.check_model(model))
                     .map(|r| match r {
@@ -1706,6 +1710,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         &mut need_update_history,
                         &mut need_save_profiles,
                         &mut save_profiles_priority,
+                        &*extras,
                     ) {
                         abandon_step(
                             model,
@@ -2689,6 +2694,7 @@ fn do_evolve_one_step_rsp(
         &mut need_update_history,
         &mut need_save_profiles,
         &mut save_profiles_priority,
+        &*extras,
     )?;
     model.aux.step_hist.need_to_update_history_now = need_update_history;
     model.aux.step_hist.need_to_save_profiles_now = need_save_profiles;
@@ -3145,6 +3151,7 @@ fn latch_report_flags_after_limit_outcome(
     need_update_history: &mut bool,
     need_save_profiles: &mut bool,
     save_profiles_priority: &mut i32,
+    extras: &dyn StarExtras,
 ) -> Result<(), StarError> {
     let mnum = model.model_number;
     let mut must_do_profile = !matches!(outcome, LimitCheckOutcome::KeepGoing);
@@ -3155,7 +3162,12 @@ fn latch_report_flags_after_limit_outcome(
     };
 
     // `get_history_info(s, must_do_profile)` (`do_one_utils.f90:507-536`).
-    if !eval_get_history_info(model, must_do_profile, need_update_history)? {
+    if !eval_get_history_info(
+        model,
+        must_do_profile,
+        need_update_history,
+        extras,
+    )? {
         return Ok(());
     }
 

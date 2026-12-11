@@ -16,6 +16,7 @@ use spyres_chem::{category_name, NuclideCatalog};
 use spyres_utils::fortran_format::{FortranFormat, FortranValue};
 
 use crate::evolve::timestep::tlim;
+use crate::inlist::runner::StarExtras;
 use crate::io::history::eval::evaluate_star_history_cells_with_ctx;
 use crate::io::history::{parse_star_history_columns, MesaCellValue};
 use crate::io::report::{
@@ -68,6 +69,122 @@ const SUMMARY_COLUMNS: [&str; 28] = [
     "Si_cntr",
 ];
 
+/// The columns `get1_hist_value` searches when a name is not a history
+/// column of the star (`star/private/history.f90:3266-3335`).
+pub struct HistoryValueSources<'a> {
+    /// `s% data_for_extra_history_columns` from `run_star_extras`
+    /// (`:3293-3313`).
+    pub extras: &'a dyn StarExtras,
+    /// `s% data_for_binary_history_columns` for a star in a binary
+    /// (`:3315-3333`); `None` when `how_many_binary_history_columns` is 0.
+    pub binary: Option<BinaryHistoryValues>,
+}
+
+impl<'a> HistoryValueSources<'a> {
+    /// The sources of a star that is not in a binary.
+    #[must_use]
+    pub fn single(extras: &'a dyn StarExtras) -> Self {
+        Self {
+            extras,
+            binary: None,
+        }
+    }
+}
+
+/// The binary history columns of the star's binary, named as
+/// `data_for_binary_history_columns` names them
+/// (`binary/private/binary_history.f90:56-90`).
+pub struct BinaryHistoryValues {
+    /// `(binary_history_column_name(c), value)`, integers as reals.
+    pub columns: Vec<(String, f64)>,
+    /// `s% include_binary_history_in_log_file` (`= b% append_to_star_history`,
+    /// `binary/private/run_binary_support.f90:252`): whether the columns are
+    /// in the star's history and so in `history_names_dict`
+    /// (`star/private/history.f90:111-117, 591-592`).
+    pub in_star_history: bool,
+}
+
+/// Whether a trace name of the star is not one of its history columns, so
+/// that `show_trace_history_values` reaches `get1_hist_value`
+/// (`star/private/do_one_utils.f90:470-476`). A binary driver evaluates the
+/// binary history columns only then.
+#[must_use]
+pub fn trace_history_needs_get1(model: &StarModel) -> bool {
+    let o = &model.controls.output;
+    let num = usize::try_from(o.num_trace_history_values.max(0)).unwrap_or(0);
+    o.trace_history_value_name.iter().take(num).any(|raw| {
+        parse_star_history_columns(raw.trim_end(), None, model).is_err()
+    })
+}
+
+/// `get1_hist_value` (`star/private/history.f90:3266-3337`) as
+/// `show_trace_history_values` calls it: the value of history item `name`
+/// from the columns that are not the star's own. Returns `None` for
+/// upstream's `.false.`.
+///
+/// The dictionary is `history_names_dict`
+/// ([`crate::io::history::names::HistoryNames::lookup`]) and the search runs
+/// through the extras, then the binary columns, as in
+/// [`crate::io::history::names::get1_hist_value`]. Two things differ from
+/// that function:
+///
+/// - `show_trace_history_values` calls `do_get_data_for_history_columns`
+///   first (`do_one_utils.f90:469`), which defines `history_names_dict` in
+///   that same call while `need_to_set_history_names_etc` is set
+///   (`history.f90:584-595`). SPYRES defines the dictionary with the next
+///   history row ([`crate::io::history::names::HistoryNames::define_on_next_row`]),
+///   so while that is pending the dictionary upstream would hold is taken
+///   from the columns being defined: a name that is not one of the star's
+///   own columns is in it when it is a `run_star_extras` column or, when
+///   the binary history is part of the star's history, a binary column.
+/// - Upstream reads the value from `pgstar`'s copy of the history row once
+///   `pgstar` has stored one (`:3283-3291`); `pgstar` stores a row at the
+///   end of each step it runs (`star/job/run_star_support.f90:746-750`,
+///   `star/private/pgstar_full.f90:1570-1593`).
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when the value would come from `pgstar`'s
+/// history row (`pgstar_flag` after the first model of the run): `pgstar`
+/// is not ported (`#173`).
+pub fn get1_hist_value(
+    model: &StarModel,
+    name: &str,
+    sources: &HistoryValueSources<'_>,
+) -> Result<Option<f64>, StarError> {
+    // Fortran `==` on character values ignores trailing blanks.
+    let name = name.trim_end();
+    let extras = sources.extras.extra_history_columns(model);
+    let binary: &[(String, f64)] =
+        sources.binary.as_ref().map_or(&[], |b| b.columns.as_slice());
+    let has = |cols: &[(String, f64)]| cols.iter().any(|(n, _)| n.trim_end() == name);
+    // `integer_dict_lookup(s% history_names_dict, name, i, ierr)` (`:3281-3282`).
+    let in_dict = if model.history_names.define_on_next_row {
+        has(&extras)
+            || sources
+                .binary
+                .as_ref()
+                .is_some_and(|b| b.in_star_history && has(&b.columns))
+    } else {
+        model.history_names.lookup(name).is_some_and(|i| i != 0)
+    };
+    if !in_dict {
+        return Ok(None);
+    }
+    if model.job.pgstar_flag && !model.doing_first_model_of_run {
+        return Err(StarError::InvalidInput(format!(
+            "get1_hist_value('{name}') with pgstar_flag reads pgstar's stored \
+             history row (star/private/history.f90:3283-3291); pgstar is not \
+             ported (#173)"
+        )));
+    }
+    // `:3293-3313`, then `:3315-3335`.
+    Ok(extras
+        .iter()
+        .chain(binary)
+        .find(|(n, _)| n.trim_end() == name)
+        .map(|&(_, v)| v))
+}
+
 /// The terminal part of `get_history_info` once the model is `logged`
 /// (`star/private/do_one_utils.f90:526-533`): the header every
 /// `write_header_frequency*terminal_interval` models after the first model
@@ -81,6 +198,7 @@ pub fn get_history_info_terminal(
     model: &mut StarModel,
     write_terminal: bool,
     doing_first_model_of_run: bool,
+    sources: &HistoryValueSources<'_>,
 ) -> Result<(), StarError> {
     let o = &model.controls.output;
     let header_every = o.write_header_frequency * o.terminal_interval as i64;
@@ -91,7 +209,7 @@ pub fn get_history_info_terminal(
         write_terminal_header(model);
     }
     if write_terminal {
-        do_terminal_summary(model)?;
+        do_terminal_summary(model, sources)?;
     }
     Ok(())
 }
@@ -117,9 +235,12 @@ pub fn write_terminal_header(model: &mut StarModel) {
 ///
 /// # Errors
 /// As [`output_terminal_summary`].
-pub fn do_terminal_summary(model: &mut StarModel) -> Result<(), StarError> {
+pub fn do_terminal_summary(
+    model: &mut StarModel,
+    sources: &HistoryValueSources<'_>,
+) -> Result<(), StarError> {
     if let Some(target) = extra_terminal_target(model) {
-        let text = output_terminal_summary(model, target.star_id)?;
+        let text = output_terminal_summary(model, target.star_id, sources)?;
         append_to_extra_terminal_output_file(model, &target, &text);
     }
     // `s% just_wrote_terminal_header = .false.` (`:450`) runs for the
@@ -138,6 +259,7 @@ pub fn do_terminal_summary(model: &mut StarModel) -> Result<(), StarError> {
 /// As [`output_terminal_summary`].
 pub fn after_evolve_terminal_output(
     model: &mut StarModel,
+    sources: &HistoryValueSources<'_>,
 ) -> Result<(), StarError> {
     if model.aux.step_hist.result_reason != ResultReason::Normal {
         return Ok(());
@@ -146,7 +268,7 @@ pub fn after_evolve_terminal_output(
         let text = output_terminal_header(model);
         append_to_extra_terminal_output_file(model, &target, &text);
     }
-    do_terminal_summary(model)
+    do_terminal_summary(model, sources)
 }
 
 /// `write_to_extra_terminal_output_file(s, str, .false.)`
@@ -327,15 +449,14 @@ fn has_si28(model: &StarModel) -> bool {
 ///
 /// # Errors
 /// [`StarError::InvalidInput`] when a summary value cannot be evaluated, a
-/// trace history value is bad (`mesa_error`, `:483, 496`), a trace name is
-/// not a history column (the `get1_hist_value` fallback for
-/// `run_star_extras` and `pgstar` columns is not ported), or
-/// `num_trace_history_values` exceeds the 50 names
+/// trace history value is bad (`mesa_error`, `:483, 496`), as
+/// [`get1_hist_value`], or `num_trace_history_values` exceeds the 50 names
 /// (`star_data/private/star_controls.inc:168`).
 #[allow(clippy::too_many_lines)]
 pub fn output_terminal_summary(
     model: &StarModel,
     star_id: Option<usize>,
+    sources: &HistoryValueSources<'_>,
 ) -> Result<String, StarError> {
     let o = &model.controls.output;
     let nz = model.nz;
@@ -493,7 +614,7 @@ pub fn output_terminal_summary(
         ],
     )?);
 
-    show_trace_history_values(model, &ctx, &mut out)?;
+    show_trace_history_values(model, &ctx, sources, &mut out)?;
     out.push('\n');
     Ok(out)
 }
@@ -554,6 +675,7 @@ fn why_tlim_text(model: &StarModel) -> String {
 fn show_trace_history_values(
     model: &StarModel,
     ctx: &StepReportContext,
+    sources: &HistoryValueSources<'_>,
     out: &mut String,
 ) -> Result<(), StarError> {
     let o = &model.controls.output;
@@ -570,19 +692,34 @@ fn show_trace_history_values(
     }
     for raw in &o.trace_history_value_name[..num] {
         let name = raw.trim_end();
-        let specs =
-            parse_star_history_columns(name, None, model).map_err(|e| {
-                StarError::InvalidInput(format!(
-                "trace_history_value_name '{name}' is not a history column; \
-                 the get1_hist_value fallback (star/private/history.f90:3266) \
-                 is not ported: {e}"
-            ))
-            })?;
-        let cells = evaluate_star_history_cells_with_ctx(model, &specs, ctx)?;
-        let Some(cell) = cells.into_iter().next() else {
-            continue;
+        // `get_history_specs(..., .false.)` gives -1 for a name that is not
+        // a history column, and `get_history_values` marks it
+        // `failed_to_find_value` (`star/private/history.f90:3240-3260,
+        // 3384-3385`).
+        let value = if let Ok(specs) =
+            parse_star_history_columns(name, None, model)
+        {
+            let cells =
+                evaluate_star_history_cells_with_ctx(model, &specs, ctx)?;
+            let Some(cell) = cells.into_iter().next() else {
+                continue;
+            };
+            cell?.1
+        } else {
+            // `do_one_utils.f90:475-484`.
+            let Some(val) = get1_hist_value(model, name, sources)? else {
+                println!(" failed to find history value {name}");
+                continue;
+            };
+            if !val.is_finite() {
+                return Err(StarError::InvalidInput(format!(
+                    "show_trace_history_values bad from get1_hist_value: \
+                     {val} for '{name}' (star/private/do_one_utils.f90:483)"
+                )));
+            }
+            MesaCellValue::Float(val)
         };
-        match cell?.1 {
+        match value {
             MesaCellValue::Int(i) => {
                 out.push_str(&write_line(
                     "(a40,i14)",

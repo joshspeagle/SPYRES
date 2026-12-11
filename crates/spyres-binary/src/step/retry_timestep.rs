@@ -75,6 +75,7 @@ fn latch_report_flags_after_limit_outcome(
     outcome: &LimitCheckOutcome,
     was_first_model: bool,
     flags: &mut StarLatchedReportFlags,
+    sources: &spyres_star::io::terminal::HistoryValueSources<'_>,
 ) -> Result<(), StarError> {
     let mnum = model.model_number;
     let mut must_do_profile = !matches!(outcome, LimitCheckOutcome::KeepGoing);
@@ -108,6 +109,7 @@ fn latch_report_flags_after_limit_outcome(
         model,
         write_terminal,
         was_first_model,
+        sources,
     )?;
     if write_history {
         flags.need_to_update_history_now = true;
@@ -503,6 +505,11 @@ impl BinarySystem {
             }
             let was_first = star_was_first_model[idx - 1];
             *stale_s_star = idx;
+            // Binary stars run with the null `run_star_extras` hooks.
+            let sources = spyres_star::io::terminal::HistoryValueSources {
+                extras: &DefaultStarExtras,
+                binary: self.binary_history_values_for_get1(idx)?,
+            };
             let Some(star) = self.star_mut(idx) else {
                 continue;
             };
@@ -513,6 +520,7 @@ impl BinarySystem {
                 &outcome,
                 was_first,
                 &mut latched_reports[idx - 1],
+                &sources,
             )?;
             latched_reports[idx - 1].apply_to(star);
             match outcome {

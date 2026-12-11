@@ -1262,6 +1262,31 @@ fn check_history_rows(
     row_a
 }
 
+/// The terminal `get1_hist_value` against the oracle rows
+/// `get1_star_mass_ok` and `get1_missing_ok`.
+fn check_get1_oracle_rows(tab: &OracleTable, cid: &str, model: &StarModel) {
+    // `get1_hist_value` after `write_history_info`: no `pgstar` row, no
+    // `run_star_extras` columns and no binary, so neither a star column nor an
+    // unknown name is found (`star/private/history.f90:3266-3335`).
+    let null_extras = spyres_star::inlist::runner::DefaultStarExtras;
+    let sources =
+        spyres_star::io::terminal::HistoryValueSources::single(&null_extras);
+    for (name, key) in [
+        ("star_mass", "get1_star_mass_ok"),
+        ("no_such_hist_col", "get1_missing_ok"),
+    ] {
+        let found =
+            spyres_star::io::terminal::get1_hist_value(model, name, &sources)
+                .expect("get1_hist_value")
+                .is_some();
+        assert_eq!(
+            found,
+            get_bool(tab, "hist_data", cid, "out", key),
+            "get1_hist_value {cid} {name}"
+        );
+    }
+}
+
 fn check_history_extras_and_writer(
     tab: &OracleTable,
     cid: &str,
@@ -1277,6 +1302,7 @@ fn check_history_extras_and_writer(
         sm_val,
         get_f64(tab, "hist_eval", cid, "out", "val:star_mass"),
     );
+    check_get1_oracle_rows(tab, cid, model);
     let h1_id = NuclideCatalog::builtin_ref()
         .get_nuclide_index("h1")
         .expect("h1 nuclide");
