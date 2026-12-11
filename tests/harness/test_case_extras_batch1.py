@@ -1850,9 +1850,14 @@ def test_231_adapter_live_initial_model_and_physics_hooks(
         "/\n",
         encoding="utf-8",
     )
+    # As upstream `inlist_conductive_flame:20`, the relax that
+    # `model_builder` runs after `build_initial_model` (also after the
+    # `other_build_initial_model` hook, `star/private/init.f90:1110-1118`)
+    # is turned off.
     (flame_dir / "inlist_case").write_text(
         "&star_job\n"
         "  create_initial_model = .true.\n"
+        "  initial_model_relax_num_steps = 0\n"
         "  change_net = .true.\n"
         "  new_net_name = 'approx21.net'\n"
         "  set_initial_dt = .true.\n"

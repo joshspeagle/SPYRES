@@ -15,8 +15,8 @@
 schema_version = 1
 
 [census]
-cases = 103
-case_set_sha256 = "7c8c0c776027ccfa08117b6f1d07e7ef3302830673d750e5f3f68c5c9beb2d41"
+cases = 106
+case_set_sha256 = "28164ea473abaa03f82cc12252b66d7c3a55be69e2fcdf98545108db3eb64776"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/atm_oracles/mesa_26_4_1_atm_oracles.tsv"

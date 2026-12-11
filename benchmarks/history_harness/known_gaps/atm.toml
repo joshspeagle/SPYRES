@@ -31,12 +31,3 @@ role = "physics_gap"
 expect_fail_when_run = true
 reason = "MESA reads an unset hint at exact interior knots; result depends on stack residue (measured: 23940 of 147147 forced-hint trials differ bitwise, all at knot queries). The live wrapper returns an explicit error there (#1410, benchmarks/fortran_mesa/interp2d_hint_probe/). Holds only the oracle rows whose query lies on an interior knot of a non-uniform axis; the companion test runs every other row."
 
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-atm"
-file = "crates/spyres-atm/tests/atm_numerics_mode_test/main.rs"
-test_name = "test_eval_table_fast_mode_partials_match_centered_finite_differences"
-issue = "#680"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "Upstream fvbicub_db basis is single precision (#680); analytic partials differ from finite differences in MESA 26.4.1 itself (measured: benchmarks/fortran_mesa/fvbicub_fd_probe). The removed fast-mode f64 basis satisfied the finite-difference bound; strict mode now follows upstream."

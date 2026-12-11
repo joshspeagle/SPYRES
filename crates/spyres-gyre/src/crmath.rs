@@ -124,6 +124,43 @@ pub fn log_c(z: Cplx) -> Result<Cplx, GyreNumError> {
     Ok(Cplx::new(lr, atan2(z.im, z.re)?))
 }
 
+/// CRMATH `atan_c_dp_` (`crmath_c_dp.f90:177-183`, CRMATH 1.2):
+/// `I*log((I + x)/(I - x))/2`, in the SSE operand order of the SDK's
+/// `crmath_c_dp.o` (`__crmath_MOD_atan_c_dp_`): Smith's division branching
+/// on `|Im(I - x)| > |Re(I - x)|` (`comisd`/`jbe`, NaN taking the second
+/// branch), the product with `I` kept with its zero terms, and the division
+/// by 2 as a multiplication by 0.5.
+///
+/// # Errors
+///
+/// Errors of [`log_c`].
+pub fn atan_c(x: Cplx) -> Result<Cplx, GyreNumError> {
+    use spyres_math::{
+        f_add_mesa as add, f_div_mesa as div, f_mul_mesa as mul,
+        f_sub_mesa as sub,
+    };
+    let (nr, ni) = (add(0.0, x.re), add(1.0, x.im));
+    let (dr, di) = (sub(0.0, x.re), sub(1.0, x.im));
+    let q = if di.abs() > dr.abs() {
+        let r = div(dr, di);
+        let den = add(mul(r, dr), di);
+        Cplx::new(div(add(mul(r, nr), ni), den), div(sub(mul(r, ni), nr), den))
+    } else {
+        let r = div(di, dr);
+        let den = add(mul(di, r), dr);
+        Cplx::new(div(add(nr, mul(r, ni)), den), div(sub(ni, mul(r, nr)), den))
+    };
+    let l = log_c(q)?;
+    // I*log(...): (0*lr - 1*li, 0*li + 1*lr) as (lr*0 - li, li*0 + lr)
+    let z_re = sub(mul(l.re, 0.0), l.im);
+    let z_im = add(mul(l.im, 0.0), l.re);
+    // (...)/2 with the real divisor widened: (z_re + z_im*0)/2, (z_im - z_re*0)/2
+    Ok(Cplx::new(
+        mul(add(mul(z_im, 0.0), z_re), 0.5),
+        mul(0.5, sub(z_im, mul(z_re, 0.0))),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::atan2;

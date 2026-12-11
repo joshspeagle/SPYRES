@@ -163,7 +163,14 @@ fn reconstruct_eigenvectors(
                 v[r + n * i] = Cplx::from_real(v_r[r + n * i]);
             }
             i += 1;
-        } else if i + 1 < n && wr[i] == wr[i + 1] && wi[i] == -wi[i + 1] {
+        } else if i + 1 == n {
+            // `lambda_re(i+1)` with `i = n` reads past the end of the
+            // array (`matrix/linalg_m.fypp:218-219`): undefined upstream.
+            return Err(GyreError::UndefinedUpstream {
+                what: "reconstruct_eigenvector_ reads lambda_re(n+1)",
+                at: "matrix/linalg_m.fypp:218-219",
+            });
+        } else if wr[i] == wr[i + 1] && wi[i] == -wi[i + 1] {
             for r in 0..n {
                 let z = Cplx::new(v_r[r + n * i], v_r[r + n * (i + 1)]);
                 v[r + n * i] = z;
@@ -179,14 +186,17 @@ fn reconstruct_eigenvectors(
     Ok(v)
 }
 
+/// The `sort` block of `eigen_decompose_r_`/`eigen_decompose_c_`
+/// (`matrix/linalg_m.fypp:178-187` and `:309-318`): `ind =
+/// sort_indices(key)`, then `lambda(ind)`, `V_l(ind,:)`, `V_r(:,ind)`.
 fn sort_eigenpairs(
     n: usize,
+    key: &[f64],
     lambda: &mut Vec<Cplx>,
     vl: &mut Vec<Cplx>,
     vr: &mut Vec<Cplx>,
 ) {
-    let re: Vec<f64> = lambda.iter().map(|z| z.re).collect();
-    let ind = sort_indices(&re, false);
+    let ind = sort_indices(key, false);
     let mut l_s = vec![Cplx::new(0.0, 0.0); n];
     let mut vl_s = vec![Cplx::new(0.0, 0.0); n * n];
     let mut vr_s = vec![Cplx::new(0.0, 0.0); n * n];
@@ -232,7 +242,12 @@ pub fn eigen_decompose_r(
         let mut vl = vl2.to_vec();
         let mut vr = vr2.to_vec();
         if sort {
-            sort_eigenpairs(n, &mut lambda, &mut vl, &mut vr);
+            // The key is `lambda_re`, which only `XGEEV` sets: on the n = 2
+            // path it keeps its `-finit-real=snan` fill (`linalg_m.o`
+            // `eigen_decompose_r_` +0xa2df, `.LC11` = 7FF4000000000000),
+            // so `sort_indices` orders signalling NaNs (`#1491`).
+            let key = [f64::from_bits(0x7FF4_0000_0000_0000); 2];
+            sort_eigenpairs(n, &key, &mut lambda, &mut vl, &mut vr);
         }
         return Ok(EigenDecomp { lambda, vl, vr });
     }
@@ -270,7 +285,7 @@ pub fn eigen_decompose_r(
         }
     }
     if sort {
-        sort_eigenpairs(n, &mut lambda, &mut vl, &mut vr);
+        sort_eigenpairs(n, &out.wr, &mut lambda, &mut vl, &mut vr);
     }
     Ok(EigenDecomp { lambda, vl, vr })
 }
@@ -292,7 +307,8 @@ pub fn eigen_decompose_c(
         let mut vl = vl2.to_vec();
         let mut vr = vr2.to_vec();
         if sort {
-            sort_eigenpairs(n, &mut lambda, &mut vl, &mut vr);
+            let key: Vec<f64> = lambda.iter().map(|z| z.re).collect();
+            sort_eigenpairs(n, &key, &mut lambda, &mut vl, &mut vr);
         }
         return Ok(EigenDecomp { lambda, vl, vr });
     }
@@ -323,7 +339,8 @@ pub fn eigen_decompose_c(
         }
     }
     if sort {
-        sort_eigenpairs(n, &mut lambda, &mut vl, &mut vr);
+        let key: Vec<f64> = lambda.iter().map(|z| z.re).collect();
+        sort_eigenpairs(n, &key, &mut lambda, &mut vl, &mut vr);
     }
     Ok(EigenDecomp { lambda, vl, vr })
 }

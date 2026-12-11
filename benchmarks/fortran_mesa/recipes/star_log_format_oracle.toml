@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1024).
+
+schema_version = 1
+
+[recipe]
+id = "star_log_format_oracle"
+kind = "driver"
+description = "gfortran output of the default star history and profile column formats (1pes40.16e3, 1x), (i40, 1x) and (a40, 1x) (star/defaults/controls.defaults; star/private/history.f90:584-595, 1166-1236; star/private/profile.f90:724-941) for finite, zero, subnormal, extreme, NaN and infinite binary64 values, integers, and strings longer than the field. No MESA routine is called; the oracle is the compiler's formatted output."
+modules = ["star"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "none (formatted output only)"
+fflags = "-O2 -ftree-vectorize -fno-range-check -fprotect-parens -fno-sign-zero -finit-real=snan -std=f2008 -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/star_log_format_oracle"
+requires_mesa = false
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/star_log_format_oracle/Makefile",
+  "benchmarks/fortran_mesa/star_log_format_oracle/gen_star_log_format_oracle.f90",
+]
+commands = [
+  "make MESASDK_ROOT=\"${MESASDK_ROOT}\" run clean",
+]
+outputs = ["benchmarks/fortran_mesa/star_log_format_oracle/expected.txt"]

@@ -168,13 +168,9 @@ fn split1_non_negative(
 }
 
 fn update_xh_eos(model: &mut StarModel, k0: usize) -> Result<(), StarError> {
+    // `update_xh_eos_and_kap` (`star/private/adjust_mesh_split_merge.f90:1320-1349`):
+    // no check on `dV`; a bad density fails in `set_lnT_for_energy`.
     let dv = get_dv(model, k0);
-    if dv <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "remesh_split_merge::update_xh_eos non-positive dV={dv} at zone {}",
-            k0 + 1
-        )));
-    }
     let rho = model.dm[k0] / dv;
     model.lnd[k0] = spyres_math::log(rho);
     model.rho[k0] = spyres_math::exp(model.lnd[k0]);

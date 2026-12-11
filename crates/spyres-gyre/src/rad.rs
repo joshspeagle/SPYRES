@@ -386,6 +386,10 @@ impl RadEqns {
     }
 }
 
+/// `warned` of `atmos_chi_r_` (`common/atmos_m.fypp:77`, `SAVE`).
+static ATMOS_CHI_R_WARNED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// `atmos_chi(V, As, c_1, Gamma_1, alpha_omg, omega, lambda)` for real
 /// arguments (`atmos_chi_r_`, `common/atmos_m.fypp:59-114`).
 #[must_use]
@@ -406,7 +410,16 @@ pub fn atmos_chi_r(
     let c = a_11 * a_22 - a_12 * a_21;
     let psi2 = sq(b) - 4.0 * c;
     if psi2 < 0.0 {
-        // Upstream also warns once ('Discarding imaginary part ...').
+        // `logical, save :: warned` (`common/atmos_m.fypp:77`): the warning
+        // is written once per process (`common/atmos_m.fypp:93-96`).
+        if !ATMOS_CHI_R_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            crate::warn::warn(
+                "gyre/gyre/src/common/atmos_m.fypp",
+                94,
+                "Discarding imaginary part of atmospheric radial wavenumber",
+            );
+        }
         -b / 2.0
     } else if b >= 0.0 {
         (-b - spyres_math::f_sqrt_mesa(psi2)) / 2.0
@@ -877,9 +890,14 @@ impl<'a> RadBvp<'a> {
         nm_p: &NumPar,
         os_p: &OscPar,
     ) -> Result<Self, GyreError> {
-        // `alpha_grv /= 1` only triggers `@:WARN` (stderr text, then
-        // continues) upstream (rad_bvp_m.fypp:102-104); the text is not
-        // printed here, as for the other `@:WARN` sites.
+        // `rad/rad_bvp_m.fypp:102-104`: `alpha_grv /= 1` only warns.
+        if os_p.alpha_grv != 1.0 {
+            crate::warn::warn(
+                "gyre/gyre/src/rad/rad_bvp_m.fypp",
+                103,
+                "alpha_grv is ignored in 2nd-order radial equations",
+            );
+        }
         let bd = RadBound::new(cx, os_p)?;
         let mut df = Vec::with_capacity(gr.n() - 1);
         for j in 0..gr.n() - 1 {

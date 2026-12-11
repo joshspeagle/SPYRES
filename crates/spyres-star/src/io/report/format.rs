@@ -17,13 +17,28 @@ pub const MESA_REF_VERSION_NUMBER: &str = "r26.4.1";
 /// `-1e99` per `star/private/history.f90:1158` and
 /// `binary/private/binary_history.f90:434`) directly into `out`.
 pub fn write_mesa_dbl_width(out: &mut String, x: f64, width: usize) {
-    let v = if !x.is_finite() {
-        -1.0e99
-    } else if x == 0.0 {
-        0.0
-    } else {
-        x
-    };
+    let v = if x.is_finite() { x } else { -1.0e99 };
+    write_fortran_1pes_e3(out, v, width);
+}
+
+/// Appends `x` exactly as gfortran writes it with `(1pes<width>.16e3, 1x)`
+/// and no bad-value substitution (`do_extra_col` and `do_abundance_col`,
+/// `star/private/profile.f90:778-798, 906-941`): a NaN of either sign is
+/// `NaN` and infinities are `Infinity` and `-Infinity`, right-justified;
+/// zero of either sign is `0.0000000000000000E+000` because MESA compiles
+/// with `-fno-sign-zero`. Checked against the gfortran oracle in
+/// `benchmarks/fortran_mesa/star_log_format_oracle`.
+pub fn write_fortran_1pes_e3(out: &mut String, x: f64, width: usize) {
+    if x.is_nan() {
+        let _ = write!(out, "{:>width$} ", "NaN");
+        return;
+    }
+    if x.is_infinite() {
+        let t = if x > 0.0 { "Infinity" } else { "-Infinity" };
+        let _ = write!(out, "{t:>width$} ");
+        return;
+    }
+    let v = if x == 0.0 { 0.0 } else { x };
     let mut raw = String::with_capacity(28);
     let _ = write!(raw, "{v:.16E}");
     if let Some((mant, exp_s)) = raw.split_once('E') {
@@ -81,8 +96,13 @@ pub fn format_mesa_int(v: i64) -> String {
 
 /// Appends an unquoted identifier/label using Fortran `(a<width>, 1x)` into `out`.
 #[inline]
+/// A value longer than `width` is cut to its leftmost `width` characters,
+/// as gfortran's `Aw` output does (`star_log_format_oracle` rows `A041`,
+/// `A052`).
 pub fn write_mesa_txt_width(out: &mut String, s: &str, width: usize) {
-    let _ = write!(out, "{:>width$} ", s.trim());
+    let t = s.trim();
+    let t = t.char_indices().nth(width).map_or(t, |(i, _)| &t[..i]);
+    let _ = write!(out, "{t:>width$} ");
 }
 
 /// Formats a double-quoted header string value using Fortran `(a<width>, 1x)`
@@ -91,7 +111,9 @@ pub fn write_mesa_txt_width(out: &mut String, s: &str, width: usize) {
 #[inline]
 pub fn format_mesa_header_str_width(s: &str, width: usize) -> String {
     let quoted = format!("\"{}\"", s.trim());
-    format!("{quoted:>width$} ")
+    let mut out = String::with_capacity(width + 1);
+    write_mesa_txt_width(&mut out, &quoted, width);
+    out
 }
 
 /// Formats a double-quoted header string in 40-character `star` log width.

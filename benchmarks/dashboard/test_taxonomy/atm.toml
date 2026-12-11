@@ -70,12 +70,6 @@ routines = [
 ]
 
 [[tests]]
-path = "crates/spyres-atm/tests/atm_numerics_mode_test/main.rs"
-language = "rust"
-module = "atm"
-kind = "invariant"
-
-[[tests]]
 path = "tests/physics/test_atm_oracles.py"
 language = "python"
 module = "atm"

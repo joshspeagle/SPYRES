@@ -15,8 +15,8 @@
 schema_version = 1
 
 [census]
-cases = 103
-case_set_sha256 = "7c8c0c776027ccfa08117b6f1d07e7ef3302830673d750e5f3f68c5c9beb2d41"
+cases = 106
+case_set_sha256 = "28164ea473abaa03f82cc12252b66d7c3a55be69e2fcdf98545108db3eb64776"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/eos_parity_1161_oracles/mesa_26_4_1_eos_parity_1161_oracles.tsv"
@@ -544,7 +544,7 @@ unmeasured_sources = []
 
 [[routine]]
 id = "eos/private/eosdt_eval.f90::get_opal_scvh_alfa_and_partials::set_alfa_and_partials"
-case_taken_count = 8
+case_taken_count = 12
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/eos_r2_oracles/mesa_26_4_1_eos_r2_oracles.tsv"]
@@ -1488,9 +1488,9 @@ unmeasured_sources = []
 
 [[routine]]
 id = "eos/private/skye_coulomb_solid.f90::ocp_solid_harmonic_free_energy"
-case_taken_count = 16
-unreached_count = 0
-unreached = []
+case_taken_count = 17
+unreached_count = 1
+unreached = [122]
 sources = ["benchmarks/fortran_mesa/eos_r2_oracles/mesa_26_4_1_eos_r2_oracles.tsv"]
 unmeasured_sources = []
 
