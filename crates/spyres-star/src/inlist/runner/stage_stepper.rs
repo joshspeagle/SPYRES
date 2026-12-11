@@ -164,7 +164,9 @@ impl<'a> StageStepper<'a> {
             if let LimitCheckOutcome::Terminate { code, .. } =
                 do_check_limits(model, None, was_first_model)?
             {
-                crate::evolve::evolve::apply_get_history_info(model, true)?;
+                crate::evolve::evolve::apply_get_history_info(
+                    model, true, &*extras,
+                )?;
                 model.aux.step_hist.result_reason =
                     if code == "exceeded max abs rel_run_E_err" {
                         ResultReason::AbsRelRunEErr
@@ -291,18 +293,23 @@ impl<'a> StageStepper<'a> {
             ExtrasDirective::Error(msg) => {
                 return Err(StarError::ConvergenceFailure(msg));
             }
+            // Any result other than `keep_going` ends the evolve loop before
+            // the step loop, with no retry or redo and no termination code
+            // (`star/job/run_star_support.f90:194-198`).
             ExtrasDirective::Retry | ExtrasDirective::Redo => {
-                return Err(StarError::ConvergenceFailure(String::from(
-                    "extras step retry/redo is not yet implemented (#152)",
-                )));
+                // `s% termination_code` stays 0 (unset).
+                self.set_termination_code(String::new(), false);
+                self.terminated_by_extras = true;
+                return Ok(self.stop());
             }
             ExtrasDirective::KeepGoing => {}
         }
-        // Upstream has no per-step `other_cgrav` / `other_alpha_mlt` call:
-        // both run inside `set_hydro_vars` (`set_cgrav`,
+        // `other_cgrav` and `other_alpha_mlt` run from the installed
+        // `model.aux` handles inside `set_hydro_vars` (`set_cgrav`,
         // `star/private/hydro_vars.f90:525,763-776`; `other_alpha_mlt`,
-        // `star/private/hydro_vars.f90:572-579`) from the installed
-        // `model.aux` handles.
+        // `star/private/hydro_vars.f90:572-579`); `set_cgrav` also runs at the
+        // start of the step with `rotation_flag` or `RSP_flag`
+        // (`star/private/evolve.f90:340-341, 583-586`).
 
         // Read every step, as upstream does: `okay_to_remesh` in
         // `prepare_for_new_step` and `do_mesh` (`star/private/evolve.f90:1882,
@@ -689,7 +696,10 @@ impl<'a> StageStepper<'a> {
     ) -> Result<(StageRunReport, bool), StarError> {
         if !self.should_skip_after_evolve(stepdump_active) {
             extras.extras_after_evolve(model)?;
-            crate::io::terminal::after_evolve_terminal_output(model)?;
+            crate::io::terminal::after_evolve_terminal_output(
+                model,
+                &crate::io::terminal::HistoryValueSources::single(&*extras),
+            )?;
         }
         if termination_saves {
             self.termination_saves(model)?;

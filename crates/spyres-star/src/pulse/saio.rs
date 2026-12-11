@@ -8,7 +8,6 @@ use spyres_atm::{
     ATM_DLNKAP_DLNT, ATM_GRADA, ATM_GRADT, ATM_KAP, ATM_LND, ATM_LNP, ATM_LNT,
     ATM_TAU,
 };
-use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{CLIGHT, CRAD, L_SUN, PI, R_SUN};
 
 use super::exporters::at1;
@@ -16,7 +15,6 @@ use crate::controls::StarError;
 use crate::io::report::cached_photosphere_info;
 use crate::pulse::fgong::build_atm_structure_parts;
 use crate::pulse::gyre_data::{GyreDataError, GyreDataInput};
-use crate::pulse::pulse::build_pulse_atmosphere_points;
 use crate::pulse::utils::{
     eval_face_opt, eval_face_rho_strict as eval_face_rho,
     eval_face_strict as eval_face,
@@ -166,73 +164,6 @@ pub fn store_saio_data_env(
     )))
 }
 
-/// Legacy `SAIO` 20-column envelope row for [`export_saio`] only: it
-/// substitutes an interpolated `opacity` for the `kap` upstream never sets
-/// (`star/private/pulse_saio.f90:246`), a departure from MESA `26.4.1`;
-/// the upstream routine is [`store_saio_data_env`].
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn store_saio_data_env_legacy(
-    model: &StarModel,
-    gyre_in: &GyreDataInput<'_>,
-    x_vec: &[f64],
-    y_vec: &[f64],
-    eps_grav: &[f64],
-    k: usize,
-    ka: usize,
-    kb: usize,
-) -> [f64; 20] {
-    let nz = model.nz;
-    let c_rad_factor = 16.0 * PI * CLIGHT * CRAD;
-    let two_thirds = 2.0 / 3.0;
-    let r = at1(&model.r, k);
-    let m = at1(&model.m_grav, k);
-    let t = eval_face(&model.dq, &model.t, k, 1, nz).unwrap_or(0.0);
-    let rho = if model.controls.interpolate_rho_for_pulse_data {
-        eval_face(&model.dq, &model.rho, k, ka, kb).unwrap_or(0.0)
-    } else {
-        eval_face_rho(gyre_in, k, ka, kb).unwrap_or(0.0)
-    };
-    let p = eval_face(&model.dq, &model.peos, k, 1, nz).unwrap_or(0.0);
-    let eps = eval_face(&model.dq, &model.eps_nuc, k, ka, kb).unwrap_or(0.0)
-        + eval_face(&model.dq, eps_grav, k, ka, kb).unwrap_or(0.0);
-    let kap = eval_face(&model.dq, &model.opacity, k, ka, kb).unwrap_or(0.0);
-    let c_v = eval_face(&model.dq, &model.cv, k, ka, kb).unwrap_or(0.0);
-    let chi_rho =
-        eval_face(&model.dq, &model.chi_rho, k, ka, kb).unwrap_or(0.0);
-    let chi_t = eval_face(&model.dq, &model.chi_t, k, ka, kb).unwrap_or(0.0);
-    let eps_rho =
-        eval_face(&model.dq, &model.d_epsnuc_dlnd, k, ka, kb).unwrap_or(0.0);
-    let eps_t =
-        eval_face(&model.dq, &model.d_epsnuc_dlnt, k, ka, kb).unwrap_or(0.0);
-    let kap_rho = eval_face(&model.dq, &model.d_opacity_dlnd, k, ka, kb)
-        .unwrap_or(0.0)
-        / kap;
-    let kap_t = eval_face(&model.dq, &model.d_opacity_dlnt, k, ka, kb)
-        .unwrap_or(0.0)
-        / kap;
-    let nabla = at1(&model.gradt, k);
-    let nabla_ad = eval_face(&model.dq, &model.grada, k, ka, kb).unwrap_or(0.0);
-    let x = f_min_mesa(
-        f_max_mesa(eval_face(&model.dq, x_vec, k, ka, kb).unwrap_or(0.0), 0.0),
-        1.0,
-    );
-    let y = f_min_mesa(
-        f_max_mesa(eval_face(&model.dq, y_vec, k, ka, kb).unwrap_or(0.0), 0.0),
-        1.0,
-    );
-    let l = at1(&model.lum, k);
-    let l_rad = if at1(&model.tau, k) >= two_thirds {
-        (c_rad_factor * at1(&model.cgrav, k) * m * t * t * t * t * nabla)
-            / (3.0 * p * kap)
-    } else {
-        l
-    };
-    [
-        r, m, l_rad, t, rho, p, eps, kap, c_v, chi_rho, chi_t, eps_rho, eps_t,
-        kap_rho, kap_t, nabla, nabla_ad, x, y, l,
-    ]
-}
-
 /// Upstream `get_saio_data` (`star/private/pulse_saio.f90:37-295`).
 ///
 /// In MESA `26.4.1`, `store_saio_data_env` (`star/private/pulse_saio.f90:246, 275-284`)
@@ -365,108 +296,3 @@ pub fn export_saio_strict(
     Ok(write_saio_data(&g, &p))
 }
 
-/// Legacy compatibility `SAIO` exporter (`star/private/pulse_saio.f90`).
-///
-/// Retains fallback `kap` evaluation for out-of-allowlist Python and
-/// integration test callers while [`get_saio_data_strict`] enforces the
-/// `#169` error on upstream's uninitialized `kap` read
-/// (`star/private/pulse_saio.f90:246, 275-284`), and reads cached `s% photosphere_r`
-/// (`star/private/pulse_saio.f90:105`).
-///
-/// # Errors
-/// Returns [`StarError`] if [`StarModel::photosphere`] has not been populated
-/// by [`crate::io::report::set_phot_info`].
-pub fn export_saio(
-    model: &StarModel,
-    keep_surface_point: bool,
-    add_atmosphere: bool,
-) -> Result<String, StarError> {
-    let nz = model.nz;
-    if nz == 0 {
-        return Ok(write_saio_data(&[0.0; 4], &[]));
-    }
-    // `star/private/pulse_saio.f90:105` reads cached `s% photosphere_r`.
-    let phot = cached_photosphere_info(model)?;
-    let r_outer = R_SUN * phot.r_rsun;
-    let m_outer = model.m_grav[0];
-    let g_data = vec![
-        m_outer,
-        spyres_math::log10(model.lum[0] / L_SUN),
-        spyres_math::log10(r_outer / R_SUN),
-        model.star_age,
-    ];
-
-    let Ok(gyre_in) = GyreDataInput::from_model(model) else {
-        return Ok(write_saio_data(&g_data, &[]));
-    };
-    let Ok((k_a, k_b)) = set_segment_indices(&gyre_in, false) else {
-        return Ok(write_saio_data(&g_data, &[]));
-    };
-    let Ok((x_vec, y_vec)) = eval_cell_xy(model) else {
-        return Ok(write_saio_data(&g_data, &[]));
-    };
-    let eps_grav: Vec<f64> = model.eps_grav_ad.iter().map(|a| a.val).collect();
-    let c_rad_factor = 16.0 * PI * CLIGHT * CRAD;
-    let two_thirds = 2.0 / 3.0;
-
-    let mut rows: Vec<[f64; 20]> = Vec::with_capacity(nz + k_a.len() + 8);
-    if add_atmosphere {
-        let atm = build_pulse_atmosphere_points(model, r_outer, m_outer, 8);
-        for pt in atm.into_iter().rev() {
-            let kap_s = pt.kap;
-            let l_rad = if pt.tau >= two_thirds {
-                (c_rad_factor
-                    * model.cgrav[0]
-                    * pt.m
-                    * pt.t
-                    * pt.t
-                    * pt.t
-                    * pt.t
-                    * pt.grad_t)
-                    / (3.0 * pt.p * kap_s)
-            } else {
-                pt.lum
-            };
-            rows.push([
-                pt.r,
-                pt.m,
-                l_rad,
-                pt.t,
-                pt.rho,
-                pt.p,
-                0.0,
-                pt.kap,
-                pt.cv,
-                pt.chi_rho,
-                pt.chi_t,
-                0.0,
-                0.0,
-                pt.kap_rho / kap_s,
-                pt.kap_t / kap_s,
-                pt.grad_t,
-                pt.grad_ad,
-                pt.x_h1,
-                pt.x_he4,
-                pt.lum,
-            ]);
-        }
-    }
-
-    let mut sg = 0_usize;
-    for k in 1..=nz {
-        if k == 1 && !keep_surface_point {
-            continue;
-        }
-        rows.push(store_saio_data_env_legacy(
-            model, &gyre_in, &x_vec, &y_vec, &eps_grav, k, k_a[sg], k_b[sg],
-        ));
-        if k == k_b[sg] + 1 {
-            sg += 1;
-            rows.push(store_saio_data_env_legacy(
-                model, &gyre_in, &x_vec, &y_vec, &eps_grav, k, k_a[sg], k_b[sg],
-            ));
-        }
-    }
-    rows.reverse();
-    Ok(write_saio_data(&g_data, &rows))
-}

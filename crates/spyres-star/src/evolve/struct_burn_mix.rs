@@ -720,6 +720,9 @@ fn run_struct_burn_mix_core(
             }
             // `star/private/hydro_vars.f90:653`.
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
         for k in 0..model.nz {
             total += model.energy[k] * model.dm[k];
@@ -772,7 +775,14 @@ fn run_struct_burn_mix_core(
     // (`star/private/struct_burn_mix.f90:79-80, 139-144`): with both off the
     // solve is structure-only.
     let do_chem = (do_burn || do_mix) && model.species > 0;
+    let iters0 = model.total_num_solver_iterations;
     let solver_res = solve_henyey_step(model, do_chem, use_bcyclic);
+    // `star/private/struct_burn_mix.f90:175-187`.
+    model.run_counters.count_solver_call(
+        model.aux.doing_relax,
+        (model.total_num_solver_iterations - iters0) as i64,
+        matches!(&solver_res, Ok(r) if r.converged),
+    );
     if let Some(reason) = classify_henyey_retry_reason(&solver_res) {
         model.aux.step_hist.result_reason = reason;
         model
@@ -808,6 +818,9 @@ pub fn do_struct_burn_mix(
             return Err(e);
         }
         model.aux.need_to_setvars = false;
+    } else {
+        // `star/private/hydro_vars.f90:54`.
+        model.run_counters.num_skipped_setvars += 1;
     }
     model.ln_t_start.clone_from(&model.ln_t);
     model.v_start.clone_from(&model.v);

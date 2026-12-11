@@ -183,6 +183,51 @@ pub fn get1_binary_hist_value<E: BinaryExtras + ?Sized>(
     None
 }
 
+impl BinarySystem {
+    /// `data_for_binary_history_columns`
+    /// (`binary/private/binary_history.f90:56-90`) for the
+    /// `get1_hist_value` of star `idx` (`star/private/history.f90:
+    /// 3315-3333`): evaluated only when that star traces a name that is not
+    /// one of its history columns and the run resolved
+    /// [`BinarySystem::history_column_specs`]. Integer columns are returned
+    /// as reals (`vals(j) = int_val`, `:83-84`).
+    ///
+    /// # Errors
+    /// Propagates [`StarError`] from [`evaluate_binary_history_row`]
+    /// (upstream's `ierr` from `binary_history_getval`, `:79-82`).
+    pub fn binary_history_values_for_get1(
+        &self,
+        idx: usize,
+    ) -> Result<Option<spyres_star::io::terminal::BinaryHistoryValues>, StarError>
+    {
+        let Some(specs) = self.history_column_specs.as_deref() else {
+            return Ok(None);
+        };
+        if !self
+            .star_ref(idx)
+            .is_some_and(spyres_star::io::terminal::trace_history_needs_get1)
+        {
+            return Ok(None);
+        }
+        let columns = evaluate_binary_history_row(self, specs)?
+            .into_iter()
+            .map(|(name, v)| {
+                let val = match v {
+                    // `vals(j) = int_val` converts the integer to `real(dp)`.
+                    #[allow(clippy::cast_precision_loss)]
+                    MesaCellValue::Int(i) => i as f64,
+                    MesaCellValue::Float(x) => x,
+                };
+                (name, val)
+            })
+            .collect();
+        Ok(Some(spyres_star::io::terminal::BinaryHistoryValues {
+            columns,
+            in_star_history: self.controls.append_to_star_history,
+        }))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use spyres_star::io::report::set_phot_info;

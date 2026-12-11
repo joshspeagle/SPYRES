@@ -14,7 +14,7 @@ use crate::controls::output::OutputControls;
 use crate::controls::StarError;
 use crate::io::history::{validate_extra_header_items, MesaCellValue};
 use crate::io::profile_getval_extra::{
-    build_expanded_profile_layout, eval_profile_spec_cell,
+    build_expanded_profile_layout, eval_profile_spec_cell, net_for_rate_columns,
 };
 use crate::io::report::{
     center_avg_x_by_name, center_value, format_mesa_dbl,
@@ -185,6 +185,13 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     extra_cols: &[(String, Vec<f64>)],
     eval_extras: &ProfileEvalExtras<'_>,
 ) -> Result<(String, String), StarError> {
+    // Rate columns read the run's net (`s% net_handle`,
+    // `star/private/profile_getval.f90:312-323`).
+    let model_net = net_for_rate_columns(model, specs, eval_extras)?;
+    let eval_extras = &ProfileEvalExtras {
+        net: model_net.as_deref().or(eval_extras.net),
+        ..*eval_extras
+    };
     let nz = model.nz;
     let o = &model.controls.output;
     let stop_bad = model.controls.stop_for_bad_nums;
@@ -292,14 +299,14 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     }
 
     // 2. Expand column names (`star/private/profile.f90:633-656`) and pre-resolve slots.
-    let prefixes = ProfilePrefixCache::build(model, ctx, specs);
+    let prefixes = ProfilePrefixCache::build(model, ctx, specs)?;
     let layout = build_expanded_profile_layout(
         model,
         ctx,
         &prefixes,
         specs,
         eval_extras,
-    );
+    )?;
     let mut col_names_owned = layout.names;
     for (name, _) in extra_cols {
         col_names_owned.push(name.trim().to_owned());
@@ -392,6 +399,10 @@ pub struct ProfilesIndexEntry {
 pub struct ProfilesIndex {
     /// Ordered entries currently recorded in `profiles.index`.
     pub entries: Vec<ProfilesIndexEntry>,
+    /// `s% model_controls_filename` and `s% model_data_filename` from the
+    /// last `get_model_profile_filename` (`star/private/profile.f90:1179-1182`);
+    /// `None` before the first profile.
+    pub sidecar_filenames: Option<(PathBuf, PathBuf)>,
 }
 
 impl ProfilesIndex {
@@ -571,6 +582,8 @@ impl ProfilesIndex {
         let prof_num = self.pick_model_profile_number(max_mods)?;
 
         let prof_path = get_model_profile_filename(log_dir, o, prof_num);
+        self.sidecar_filenames =
+            Some(get_model_sidecar_filenames(log_dir, o, prof_num));
         write_profile_info(
             model,
             specs,
@@ -580,20 +593,29 @@ impl ProfilesIndex {
             extra_cols,
             eval_extras,
         )?;
-        // `s% model_profile_filename` as `get_model_profile_filename` spells
-        // it (`star/private/profile.f90:1170-1178`).
-        let fname = format!(
-            "{}/{}{}{}",
-            o.log_directory.trim_end(),
-            o.profile_data_prefix.trim_end(),
-            prof_num,
-            o.profile_data_suffix.trim_end()
-        );
-        crate::io::terminal::write_profile_save_lines(
-            model,
-            &profile_fname1(o, &fname),
-        );
-        write_pulse_data_sidecar(model, &prof_path)?;
+        // `do_profile_info` returns before the save lines and the files
+        // written with the profile when there are no profile columns
+        // (`star/private/profile.f90:411-414`).
+        if !specs.is_empty() {
+            // `s% model_profile_filename` as `get_model_profile_filename`
+            // spells it (`star/private/profile.f90:1170-1178`).
+            let fname = format!(
+                "{}/{}{}{}",
+                o.log_directory.trim_end(),
+                o.profile_data_prefix.trim_end(),
+                prof_num,
+                o.profile_data_suffix.trim_end()
+            );
+            crate::io::terminal::write_profile_save_lines(
+                model,
+                &profile_fname1(o, &fname),
+            );
+            write_profile_sidecars(
+                model,
+                &prof_path,
+                self.sidecar_filenames.as_ref(),
+            )?;
+        }
 
         self.entries.push(ProfilesIndexEntry {
             model_number: model.model_number,
@@ -613,7 +635,7 @@ impl ProfilesIndex {
     #[allow(clippy::too_many_arguments)]
     pub fn do_save_profiles(
         &mut self,
-        model: &StarModel,
+        model: &mut StarModel,
         specs: &[ProfileColumnSpec],
         ctx: &StepReportContext,
         log_dir: &Path,
@@ -624,7 +646,11 @@ impl ProfilesIndex {
         if !model.controls.output.write_profiles_flag {
             return Ok(None);
         }
+        zero_unused_velocity_and_omega(model);
         let priority = model.aux.step_hist.save_profiles_model_priority;
+        // `s% save_profiles_model_priority = delta_priority`
+        // (`star/private/profile.f90:1000`).
+        model.aux.step_hist.save_profiles_model_priority = DELTA_PRIORITY;
         let path = self.save_profile_reading_index(
             model,
             specs,
@@ -701,6 +727,49 @@ fn max_num_profile_mods(model: &StarModel) -> Result<usize, StarError> {
     Ok(max_num_mods as usize)
 }
 
+/// `delta_priority` (`star/private/profile.f90:38`).
+pub(crate) const DELTA_PRIORITY: i32 = 1;
+
+/// `if (.not. s% v_flag) s% v(1:nz) = 0`, the same for `u` and, without
+/// rotation, `omega`, before a profile is saved
+/// (`star/private/profile.f90:960-962`).
+pub fn zero_unused_velocity_and_omega(model: &mut StarModel) {
+    let nz = model.nz;
+    if !model.controls.v_flag {
+        model.v[..nz].fill(0.0);
+    }
+    if !model.controls.u_flag {
+        model.u[..nz].fill(0.0);
+    }
+    if !model.controls.rotation_flag {
+        model.omega[..nz].fill(0.0);
+    }
+}
+
+/// `s% model_controls_filename` and `s% model_data_filename` for profile
+/// slot `prof_num` (`star/private/profile.f90:1171-1182`).
+#[must_use]
+pub fn get_model_sidecar_filenames(
+    log_dir: &Path,
+    o: &OutputControls,
+    prof_num: usize,
+) -> (PathBuf, PathBuf) {
+    (
+        log_dir.join(format!(
+            "{}{}{}",
+            o.controls_data_prefix.trim(),
+            prof_num,
+            o.controls_data_suffix.trim()
+        )),
+        log_dir.join(format!(
+            "{}{}{}",
+            o.model_data_prefix.trim(),
+            prof_num,
+            o.model_data_suffix.trim()
+        )),
+    )
+}
+
 /// Resolves the output path for profile slot `prof_num` inside `log_dir`
 /// (`get_model_profile_filename` in `star/private/profile.f90:1163-1184`).
 #[must_use]
@@ -744,6 +813,11 @@ pub fn write_profile_info(
     extra_cols: &[(String, Vec<f64>)],
     eval_extras: &ProfileEvalExtras<'_>,
 ) -> Result<(), StarError> {
+    // `star/private/profile.f90:411-414`: no file without profile columns.
+    if specs.is_empty() {
+        println!(" WARNING: do not have any output specified for profiles.");
+        return Ok(());
+    }
     let o = &model.controls.output;
     let (hdr_text, body_text) =
         format_star_profile_parts_with_eval_extras_impl(
@@ -787,39 +861,69 @@ pub fn write_profile_info(
     Ok(())
 }
 
-/// Writes `<profile_path>.<pulse_data_format>` alongside a saved profile when
-/// `write_pulse_data_with_profile` is enabled (`star/private/profile.f90:675-686`):
-/// `export_pulse_data(s%id, s%pulse_data_format, fname_out,
-/// s%add_center_point_to_pulse_data, s%keep_surface_point_for_pulse_data,
-/// s%add_atmosphere_to_pulse_data, ierr)`. A failure is reported and
-/// ignored (`ierr = 0`, `:680-682`). `keep_surface_point_for_pulse_data` is
-/// not carried by [`crate::StarControls`]; its default `.false.`
-/// (`star/defaults/controls.defaults:602`) is used.
+/// The files `write_profile_info` writes after a profile
+/// (`star/private/profile.f90:675-708`): the pulsation data when
+/// `write_pulse_data_with_profile`, the model when `write_model_with_profile`
+/// (to `s% model_data_filename`) and the controls when
+/// `write_controls_info_with_profile` (to `s% model_controls_filename`).
+/// `filenames` are those of the last `get_model_profile_filename`; `None`
+/// stands for upstream's blank names, which fail to open. Each failure is
+/// reported and ignored (`ierr = 0`).
 #[allow(clippy::unnecessary_wraps)]
-pub(crate) fn write_pulse_data_sidecar(
+pub(crate) fn write_profile_sidecars(
     model: &StarModel,
     profile_path: &Path,
+    filenames: Option<&(PathBuf, PathBuf)>,
 ) -> Result<(), StarError> {
-    if !model.controls.write_pulse_data_with_profile {
-        return Ok(());
+    if model.controls.write_pulse_data_with_profile {
+        let fmt = model.job.pulse_data_format.trim();
+        let pulse_path =
+            PathBuf::from(format!("{}.{}", profile_path.display(), fmt));
+        if crate::pulse::pulse::export_pulse_data(
+            model,
+            &model.job.pulse_data_format,
+            &pulse_path,
+            model.controls.add_center_point_to_pulse_data,
+            model.controls.output.keep_surface_point_for_pulse_data,
+            model.controls.add_atmosphere_to_pulse_data,
+        )
+        .is_err()
+        {
+            println!(
+                " save_pulsation_info failed to open {}",
+                pulse_path.display()
+            );
+        }
     }
-    let fmt = model.job.pulse_data_format.trim();
-    let pulse_path =
-        PathBuf::from(format!("{}.{}", profile_path.display(), fmt));
-    if crate::pulse::pulse::export_pulse_data(
-        model,
-        &model.job.pulse_data_format,
-        &pulse_path,
-        model.controls.add_center_point_to_pulse_data,
-        false,
-        model.controls.add_atmosphere_to_pulse_data,
-    )
-    .is_err()
-    {
-        println!(
-            " save_pulsation_info failed to open {}",
-            pulse_path.display()
-        );
+    if model.controls.output.write_model_with_profile {
+        // `star/private/profile.f90:688-697`.
+        let ok = filenames.is_some_and(|(_, model_path)| {
+            crate::state::star_lib::star_write_model(model, model_path).is_ok()
+        });
+        if !ok {
+            println!(
+                " failed to open {}",
+                filenames
+                    .map_or_else(String::new, |(_, p)| p.display().to_string())
+            );
+        }
+    }
+    if model.controls.output.write_controls_info_with_profile {
+        // `star/private/profile.f90:699-708`.
+        let ok = filenames.is_some_and(|(controls_path, _)| {
+            crate::state::star_lib_namelist::write_controls(
+                model,
+                &controls_path.display().to_string(),
+            )
+            .is_ok()
+        });
+        if !ok {
+            println!(
+                " failed to write {}",
+                filenames
+                    .map_or_else(String::new, |(p, _)| p.display().to_string())
+            );
+        }
     }
     Ok(())
 }

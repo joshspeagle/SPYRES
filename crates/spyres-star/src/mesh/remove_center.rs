@@ -106,6 +106,9 @@ pub fn do_remove_center(
     if model.eps_nuc_start.len() > k_cut {
         model.eps_nuc_start.truncate(k_cut);
     }
+    if model.mu_start.len() > k_cut {
+        model.mu_start.truncate(k_cut);
+    }
     if model.lum_by_category_start.len() > k_cut {
         model.lum_by_category_start.truncate(k_cut);
     }

@@ -355,6 +355,11 @@ impl IncrementalHistoryWriter {
                  (star/private/history.f90:121-126)",
             )));
         }
+        // `star/private/history.f90:130-151`.
+        super::names::check_number_of_history_columns(
+            model,
+            self.specs.len() + extra_cols.len() + self.colors_specs.len(),
+        );
         let force_replace = model.controls.output.need_to_set_history_names_etc;
         // Upstream checks for the file before every row and, when it is
         // gone, writes a new one with its header as on the first row
@@ -571,6 +576,20 @@ impl IncrementalHistoryWriter {
             )?;
             self.writer = Some(BufWriter::new(f));
         }
+        // `do_name` in pass 2 (`star/private/history.f90:584-595`), in
+        // column order: specs, extra and binary columns, colors.
+        let color_names: Vec<String> = self
+            .colors_specs
+            .iter()
+            .map(HistoryColumnSpec::column_name)
+            .collect();
+        super::names::define_history_names(
+            model,
+            row.iter()
+                .map(|(n, _)| n.as_str())
+                .chain(extra_cols.iter().map(|(n, _)| n.as_str()))
+                .chain(color_names.iter().map(String::as_str)),
+        );
         model.controls.output.need_to_set_history_names_etc = false;
         self.rows_written += 1;
         col_err.map_or(Ok(()), Err)

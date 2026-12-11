@@ -1960,13 +1960,16 @@ pub(crate) fn set_scale_height(model: &mut StarModel) {
 /// (`star/other/other_cgrav.f90:33-43`, installed at
 /// `star/private/init.f90:615`), which sets `cgrav(:) = standard_cgrav`.
 ///
+/// Besides `set_hydro_vars` (`star/private/hydro_vars.f90:525`), upstream
+/// calls it at the start of every try of `do_step_part1` when
+/// `rotation_flag` (`star/private/evolve.f90:340-341`, in
+/// `crate::evolve::evolve::do_step_part1_rotation`) and at the start of
+/// `implicit_mdot_loop` when `RSP_flag` (`star/private/evolve.f90:583-586`).
+///
 /// # Errors
-/// Returns [`StarError`] if an installed `other_cgrav` hook is combined with
-/// `rotation_flag` or `RSP_flag` (see `check_other_cgrav_step_call_points`),
-/// or if the hook fails.
+/// Returns [`StarError`] if the installed `other_cgrav` hook fails.
 pub fn set_cgrav(model: &mut StarModel) -> Result<(), StarError> {
     if model.controls.use_other_cgrav {
-        check_other_cgrav_step_call_points(model)?;
         if let Some(hook) = model.aux.other_cgrav.clone() {
             hook.apply(model)
         } else {
@@ -2007,42 +2010,6 @@ pub(crate) fn default_other_alpha_mlt(model: &mut StarModel) {
 /// without a case hook: leaves `extra_grav` unchanged (`ierr = 0`).
 pub(crate) fn default_other_momentum(_model: &mut StarModel) {}
 
-/// Besides `set_hydro_vars`, upstream calls `set_cgrav` from the step driver
-/// in two places: at the start of `do_step_part1` when `rotation_flag`
-/// (`star/private/evolve.f90:339-341`, before `set_vars` runs for the step)
-/// and once per `implicit_mdot_loop` pass when `RSP_flag`
-/// (`star/private/evolve.f90:583-586`). With the default `set_cgrav` both
-/// rewrite `standard_cgrav` and change nothing; with an `other_cgrav` hook
-/// they set `cgrav` from the state at those points. Neither call point is
-/// ported, so `use_other_cgrav` with an installed hook and either flag is an
-/// explicit error. With no hook installed the hook is `default_other_cgrav`
-/// (`star/other/other_cgrav.f90:33-43`), which also rewrites
-/// `standard_cgrav`, so both call points change nothing and the check passes.
-/// No upstream test-suite inlist combines them.
-///
-/// # Errors
-/// Returns [`StarError::InvalidInput`] when `use_other_cgrav` is set with an
-/// installed hook and `rotation_flag` or `RSP_flag`.
-pub(crate) fn check_other_cgrav_step_call_points(
-    model: &StarModel,
-) -> Result<(), StarError> {
-    let c = &model.controls;
-    if !c.use_other_cgrav || model.aux.other_cgrav.is_none() {
-        return Ok(());
-    }
-    if c.rotation_flag {
-        return Err(StarError::InvalidInput(String::from(
-            "use_other_cgrav with rotation_flag: the set_cgrav call at the start of do_step_part1 (star/private/evolve.f90:339-341) is not ported",
-        )));
-    }
-    if c.rsp_flag {
-        return Err(StarError::InvalidInput(String::from(
-            "use_other_cgrav with RSP_flag: the per-step set_cgrav call (star/private/evolve.f90:583-586) is not ported",
-        )));
-    }
-    Ok(())
-}
-
 /// Post-`set_hydro_vars` steps executed by `update_vars`
 /// (`star/private/hydro_vars.f90:249-266`): `other_momentum` and
 /// `set_irradiation_heat`.
@@ -2076,6 +2043,8 @@ pub fn unpack_xh(model: &mut StarModel) -> Result<(), StarError> {
 /// Returns [`StarError`] from `set_vars`.
 pub fn set_vars_if_needed(model: &mut StarModel) -> Result<(), StarError> {
     if !model.aux.need_to_setvars {
+        // `star/private/hydro_vars.f90:54`.
+        model.run_counters.num_skipped_setvars += 1;
         return Ok(());
     }
     set_vars(model)
@@ -2147,6 +2116,12 @@ pub fn set_final_vars(model: &mut StarModel) -> Result<(), StarError> {
         unpack_xh(model)?;
     }
     let skip = !model.aux.need_to_setvars;
+    // `star/private/hydro_vars.f90:137-142`.
+    if skip {
+        model.run_counters.num_skipped_setvars += 1;
+    } else {
+        model.run_counters.num_setvars += 1;
+    }
     set_hydro_vars_with_skips(
         model,
         false,
@@ -2167,6 +2142,8 @@ pub fn set_final_vars(model: &mut StarModel) -> Result<(), StarError> {
 /// # Errors
 /// Returns the [`StarError`] of [`set_hydro_vars`] or `other_momentum`.
 pub fn set_vars(model: &mut StarModel) -> Result<(), StarError> {
+    // `star/private/hydro_vars.f90:78`.
+    model.run_counters.num_setvars += 1;
     update_vars_with_skips(
         model,
         SetHydroVarsSkips {

@@ -172,9 +172,8 @@ pub struct HydroAuxState {
     /// Opacity regime blend fractions `[lowT, highT, Type2, Compton]` per cell (`kap_frac_*`).
     #[serde(default)]
     pub kap_frac: Vec<[f64; 4]>,
-    /// OP mono blend fraction per cell that `get_kap` stores
-    /// (`s% kap_frac_op_mono(k)`, `star/private/kap_support.f90:273, 315,
-    /// 450`).
+    /// OP monochromatic opacity blend fraction per cell
+    /// (`kap_frac_op_mono`, `star/private/kap_support.f90:258, 315, 450`).
     #[serde(default)]
     pub kap_frac_op_mono: Vec<f64>,
     /// Unscaled thermal neutrino channel losses `[plas, brem, phot, pair, reco]` per cell (`nonnucneu_*`).
@@ -350,11 +349,6 @@ pub struct HydroAuxState {
     pub k_below_const_q: usize,
     /// Constant-mass inner boundary zone index during mass adjustment (`k_const_mass`).
     pub k_const_mass: usize,
-    /// 1-based first cell whose exterior `sum(dq)` reaches
-    /// `|delta_m|/xmstar` (`k_for_test_CpT_absMdot_div_L`,
-    /// `star/private/adjust_mass.f90:213, 343-351`).
-    #[serde(default = "default_k_below_const_q")]
-    pub k_for_test_cpt_abs_mdot_div_l: usize,
     /// Rayleigh-Taylor instability face kinematic diffusivity $\eta_{\mathrm{RTI},k}$ (`eta_RTI`).
     pub eta_rti: Vec<f64>,
     /// Surface hydrogen mass fraction stored by the last `do_report`
@@ -850,7 +844,6 @@ impl HydroAuxState {
             have_j_rot: false,
             okay_to_set_mlt_vc: true,
             k_below_const_q: 1,
-            k_for_test_cpt_abs_mdot_div_l: 1,
             k_const_mass: 0,
             eta_rti: vec![0.0; nz],
             report_surface_h1: None,
@@ -1095,6 +1088,7 @@ impl HydroAuxState {
         }
         let n_sp = nz * species;
         self.kap_frac.resize(nz, [0.0; 4]);
+        self.kap_frac_op_mono.resize(nz, 0.0);
         self.nonnucneu_channels.resize(nz, [0.0; 5]);
         self.eps_nuc_categories
             .resize(nz, [0.0; spyres_chem::NUM_CATEGORIES]);

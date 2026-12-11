@@ -384,6 +384,8 @@ pub fn star_evolve_step_part1(
             crate::io::terminal::write_terminal_header(model);
         }
         model.aux.step_hist.timestep_hold = 0;
+        // `star/private/evolve.f90:363-365`.
+        model.run_counters.start_system_clock();
     }
 
     let dt_prev = model.dt;
@@ -427,7 +429,10 @@ pub fn star_evolve_step_part1(
     // and remeshes both stars.
     if !first_try || prepare_new_step {
         do_step_part1_set_qs_m_and_dm(model);
-        do_step_part1_rotation(model);
+        if let Err(e) = do_step_part1_rotation(model) {
+            set_nonzero_ierr_if_retriable(model, &e);
+            return Err(e);
+        }
     }
     // `prepare_for_new_step` (`star/private/evolve.f90:1854-1857`), unless
     // the caller has prepared the step itself (the binary step loop resets
@@ -589,6 +594,9 @@ pub fn star_evolve_step_part1(
     if !model.controls.rsp_flag {
         record_start_of_step_energy_integrals(model);
     }
+    // `star/private/evolve.f90:72-74`.
+    let relax = model.aux.doing_relax;
+    model.run_counters.count_step_part1(relax, crate::state::run_counters::StepPartResult::Finished);
 
     Ok(StarStepPart1State {
         dt_try,
@@ -830,6 +838,10 @@ pub fn star_evolve_step_part2(
                 set_nonzero_ierr_if_retriable(model, &e);
                 return Err(e);
             }
+            // `star/private/evolve.f90:725-728, 490-493`.
+            model.run_counters.set_total_elapsed_time();
+            let relax = model.aux.doing_relax;
+            model.run_counters.count_step_part2(relax, crate::state::run_counters::StepPartResult::Finished);
             return Ok(StarStepAttemptOutcome::Converged(StarStepConverged {
                 solver_report: rep,
                 dt: dt_try,
@@ -838,6 +850,9 @@ pub fn star_evolve_step_part2(
                 num_merges: state.num_merges,
             }));
         }
+        // `star/private/evolve.f90:486-489`.
+        let relax = model.aux.doing_relax;
+        model.run_counters.count_step_part2(relax, crate::state::run_counters::StepPartResult::Retry);
         let why_tlim_neg_x = model.why_tlim_neg_x;
         let why = describe_retry_cause(&Ok(rep), force_outer_retry, None);
         if crate::io::step_trace::enabled(target_mod) {
@@ -857,6 +872,9 @@ pub fn star_evolve_step_part2(
         });
     }
 
+    // `star/private/evolve.f90:486-489`.
+    let relax = model.aux.doing_relax;
+    model.run_counters.count_step_part2(relax, crate::state::run_counters::StepPartResult::Retry);
     let why_tlim_neg_x = model.why_tlim_neg_x;
     let why = describe_retry_cause(&attempt, force_outer_retry, None);
     let err = attempt.expect_err("handled Ok branch above");
@@ -1129,6 +1147,7 @@ fn eval_get_history_info(
     model: &mut StarModel,
     do_write: bool,
     need_update_history: &mut bool,
+    extras: &dyn StarExtras,
 ) -> Result<bool, StarError> {
     let o = &model.controls.output;
     let mnum = model.model_number;
@@ -1147,6 +1166,10 @@ fn eval_get_history_info(
         return Ok(false);
     }
     if write_terminal && o.num_trace_history_values > 0 {
+        if model.controls.output.need_to_set_history_names_etc {
+            // `do_name` (`star/private/history.f90:591-592`).
+            model.history_names.define_on_next_row = true;
+        }
         model.controls.output.need_to_set_history_names_etc = false;
     }
     let first = model.doing_first_model_of_run;
@@ -1154,6 +1177,7 @@ fn eval_get_history_info(
         model,
         write_terminal,
         first,
+        &crate::io::terminal::HistoryValueSources::single(extras),
     )?;
     if write_history {
         *need_update_history = true;
@@ -1169,9 +1193,10 @@ fn eval_get_history_info(
 pub(crate) fn apply_get_history_info(
     model: &mut StarModel,
     do_write: bool,
+    extras: &dyn StarExtras,
 ) -> Result<(), StarError> {
     let mut need_update = model.aux.step_hist.need_to_update_history_now;
-    eval_get_history_info(model, do_write, &mut need_update)?;
+    eval_get_history_info(model, do_write, &mut need_update, extras)?;
     model.aux.step_hist.need_to_update_history_now = need_update;
     Ok(())
 }
@@ -1247,7 +1272,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
     // `do_step_part1` (`star/private/evolve.f90:335-353`) for the first try;
     // a redo or retry runs them at the top of the try loop.
     do_step_part1_set_qs_m_and_dm(model);
-    do_step_part1_rotation(model);
+    if let Err(e) = do_step_part1_rotation(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
     // `prepare_for_new_step` (`star/private/evolve.f90:1854-1857`).
     if let Err(e) = set_rho_to_dm_div_dv_for_new_step(model) {
         set_nonzero_ierr_if_retriable(model, &e);
@@ -1409,7 +1437,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
         // first try ran them before `prepare_for_new_step`.
         if !first_try {
             do_step_part1_set_qs_m_and_dm(model);
-            do_step_part1_rotation(model);
+            if let Err(e) = do_step_part1_rotation(model) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                return Err(e);
+            }
         }
         // `do_step_part1` clears the hold on every try of the first model,
         // retries included (`star/private/evolve.f90:355-370`), after
@@ -1420,6 +1451,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
                 crate::io::terminal::write_terminal_header(model);
             }
             model.aux.step_hist.timestep_hold = 0;
+            // `star/private/evolve.f90:363-365`.
+            model.run_counters.start_system_clock();
         }
         model.solver_first_try_of_step = first_try;
         model.why_tlim_neg_x = false;
@@ -1452,6 +1485,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
         if !model.controls.rsp_flag {
             record_start_of_step_energy_integrals(model);
         }
+        // `star/private/evolve.f90:72-74`.
+        let relax = model.aux.doing_relax;
+        model.run_counters.count_step_part1(relax, crate::state::run_counters::StepPartResult::Finished);
         // `result = adjust_model(...)` between `do_evolve_step_part1` and
         // `do_evolve_step_part2` (`star/private/relax.f90:4070-4071`).
         if let StepChecks::Relax(hooks) = &mut checks {
@@ -1604,6 +1640,15 @@ pub(crate) fn star_evolve_step_outcome_checked(
             }
         }
 
+        // `star/private/evolve.f90:482-494`.
+        let part2 = if matches!(&attempt, Ok(rep) if rep.converged && !force_outer_retry) {
+            model.run_counters.set_total_elapsed_time();
+            crate::state::run_counters::StepPartResult::Finished
+        } else {
+            crate::state::run_counters::StepPartResult::Retry
+        };
+        let relax = model.aux.doing_relax;
+        model.run_counters.count_step_part2(relax, part2);
         let mut ts_retry_reason: Option<String> = None;
         // `extras_check_model` returned `retry` (`run_star_support.f90:212`):
         // the step finished and `result_reason` stays normal.
@@ -1635,6 +1680,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         model,
                         false,
                         &mut need_update_history,
+                        &*extras,
                     )
                     .and_then(|_| hooks.check_model(model))
                     .map(|r| match r {
@@ -1668,6 +1714,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         &mut need_update_history,
                         &mut need_save_profiles,
                         &mut save_profiles_priority,
+                        &*extras,
                     ) {
                         abandon_step(
                             model,
@@ -2459,12 +2506,19 @@ fn do_evolve_one_step_rsp(
         });
     }
 
+    // `star/private/evolve.f90:355-365`.
+    if model.doing_first_model_of_run {
+        model.run_counters.start_system_clock();
+    }
     // `do_step_part1` -> `prepare_for_new_step` (`evolve.f90:376-385, 1882-1897`).
     model.aux.need_to_setvars = true;
     // `reset_starting_vectors` (`star/private/evolve.f90:333`).
     crate::state::star_utils_start::reset_starting_vectors(model);
     do_step_part1_set_qs_m_and_dm(model);
-    do_step_part1_rotation(model);
+    if let Err(e) = do_step_part1_rotation(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
 
     model.aux.okay_to_set_mlt_vc = false;
     if model.controls.okay_to_remesh {
@@ -2539,6 +2593,9 @@ fn do_evolve_one_step_rsp(
     model.aux.rsp.total_energy_old = e_old;
     model.aux.step_hist.total_energy_old = e_old;
     model.aux.rsp.time_old_sec = model.aux.rsp.time_sec;
+    // `star/private/evolve.f90:72-74`.
+    let relax = model.aux.doing_relax;
+    model.run_counters.count_step_part1(relax, crate::state::run_counters::StepPartResult::Finished);
 
     // `do_step_part2` (`evolve.f90:580-723`).
     if model.aux.need_to_setvars {
@@ -2546,6 +2603,12 @@ fn do_evolve_one_step_rsp(
             set_nonzero_ierr_if_retriable(model, &e);
             return Err(e);
         }
+    }
+    // `if (s% RSP_flag) call set_cgrav(s, ierr)` at the start of
+    // `implicit_mdot_loop` (`star/private/evolve.f90:583-586`).
+    if let Err(e) = crate::hydro::vars::set_cgrav(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
     }
     let log_dir = model.aux.rsp.log_dir.clone();
     let (iterations, retries) = crate::rsp::driver::rsp_one_step_with_extras(
@@ -2570,6 +2633,9 @@ fn do_evolve_one_step_rsp(
     }
     model.aux.step_hist.last_solver_iterations = iterations;
     model.total_num_solver_iterations += iterations;
+    // `star/private/struct_burn_mix.f90:55-60` (no relax counters on RSP).
+    model.total_num_solver_calls += 1;
+    model.run_counters.count_solver_call(false, 0, true);
     model.num_retries += retries;
     model.time_sec = model.aux.rsp.time_sec;
     model.star_age = model.aux.rsp.time_sec / SECYER;
@@ -2611,6 +2677,10 @@ fn do_evolve_one_step_rsp(
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
+    // `star/private/evolve.f90:725-728, 490-493`.
+    model.run_counters.set_total_elapsed_time();
+    let relax = model.aux.doing_relax;
+    model.run_counters.count_step_part2(relax, crate::state::run_counters::StepPartResult::Finished);
     crate::evolve::core_masses::set_phase_of_evolution_checked(
         model,
         model.doing_first_model_of_run,
@@ -2635,6 +2705,7 @@ fn do_evolve_one_step_rsp(
         &mut need_update_history,
         &mut need_save_profiles,
         &mut save_profiles_priority,
+        &*extras,
     )?;
     model.aux.step_hist.need_to_update_history_now = need_update_history;
     model.aux.step_hist.need_to_save_profiles_now = need_save_profiles;
@@ -3008,13 +3079,10 @@ pub fn sync_snapshot_step_generation(
 }
 
 /// The rotation block at the start of every try of `do_step_part1`
-/// (`star/private/evolve.f90:340-353`), with `rotation_flag`:
-/// `use_xh_to_update_i_rot`, then `set_rotation_info(s, .true.)`.
+/// (`star/private/evolve.f90:340-353`), with `rotation_flag`: `set_cgrav`
+/// (`:341`), `use_xh_to_update_i_rot`, then `set_rotation_info(s, .true.)`.
 ///
-/// The rest of the block has no effect to port: `set_cgrav` (`:341`) sets
-/// `cgrav = standard_cgrav` unless `use_other_cgrav` with an installed hook,
-/// which the step drivers refuse (`check_other_cgrav_step_call_points`;
-/// upstream's default hook also sets `standard_cgrav`); `r` and `rmid`
+/// The rest of the block has no effect to port: `r` and `rmid`
 /// (`:345-349`) are set from `lnR` already; and `s% total_angular_momentum`
 /// (`:344`) is set again by `set_start_of_step_info` (`evolve.f90:1773`)
 /// before anything reads it, except `new_generation` on a step without the
@@ -3024,11 +3092,17 @@ pub fn sync_snapshot_step_generation(
 /// changes in between. Storing it here would also reach
 /// `total_angular_momentum_old` on a retry, where `save_old_values` runs
 /// again but upstream's `new_generation` does not.
-pub fn do_step_part1_rotation(model: &mut StarModel) {
+///
+/// # Errors
+/// Returns [`StarError`] if the `other_cgrav` hook fails (`:342`,
+/// `if (failed('set_cgrav')) return`).
+pub fn do_step_part1_rotation(model: &mut StarModel) -> Result<(), StarError> {
     if model.controls.rotation_flag {
+        crate::hydro::vars::set_cgrav(model)?;
         crate::hydro::rotation::use_xh_to_update_i_rot(model);
         crate::hydro::rotation::set_rotation_info(model, true);
     }
+    Ok(())
 }
 
 /// The rotation part of `set_current_to_old`
@@ -3088,6 +3162,7 @@ fn latch_report_flags_after_limit_outcome(
     need_update_history: &mut bool,
     need_save_profiles: &mut bool,
     save_profiles_priority: &mut i32,
+    extras: &dyn StarExtras,
 ) -> Result<(), StarError> {
     let mnum = model.model_number;
     let mut must_do_profile = !matches!(outcome, LimitCheckOutcome::KeepGoing);
@@ -3098,7 +3173,12 @@ fn latch_report_flags_after_limit_outcome(
     };
 
     // `get_history_info(s, must_do_profile)` (`do_one_utils.f90:507-536`).
-    if !eval_get_history_info(model, must_do_profile, need_update_history)? {
+    if !eval_get_history_info(
+        model,
+        must_do_profile,
+        need_update_history,
+        extras,
+    )? {
         return Ok(());
     }
 

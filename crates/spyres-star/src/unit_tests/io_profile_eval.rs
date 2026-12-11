@@ -19,7 +19,7 @@ fn eval_float(
     prefixes: &ProfilePrefixCache,
     k: usize,
 ) -> f64 {
-    match eval_profile_scalar(name, model, ctx, prefixes, k) {
+    match eval_profile_scalar(name, model, ctx, prefixes, k).expect(name) {
         MesaCellValue::Float(v) => v,
         MesaCellValue::Int(v) => v as f64,
     }
@@ -81,7 +81,8 @@ acoustic_r_div_R_phot
 
     let ctx =
         StepReportContext::compute(&model).expect("StepReportContext::compute");
-    let prefixes = ProfilePrefixCache::build(&model, &ctx, &specs);
+    let prefixes =
+        ProfilePrefixCache::build(&model, &ctx, &specs).expect("prefixes");
     let omega_dyn2 =
         3.0 * model.cgrav[0] * model.m_grav[0] / spyres_math::pow3(model.r[0]);
 
@@ -211,6 +212,10 @@ acoustic_r_div_R_phot
     }
 }
 
+/// Profile columns whose upstream quantity SPYRES does not compute yet: each
+/// returns a not-ported error naming its owning package (#1616).
+const NOT_PORTED_PROFILE_COLUMNS: &[&str] = &["max_abs_xa_corr"];
+
 #[test]
 fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
     use crate::io::profile_getval_extra::do_get_data_for_profile_columns_with_extras;
@@ -317,7 +322,8 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
         parse_star_profile_columns("zone\nlog_j_rot\nlogT_bb\n", None)
             .expect("parse rot columns");
     let ctx = StepReportContext::compute_checked(&model).expect("ctx");
-    let pfx = ProfilePrefixCache::build(&model, &ctx, &rot_specs);
+    let pfx =
+        ProfilePrefixCache::build(&model, &ctx, &rot_specs).expect("prefixes");
     assert!(
         (eval_float("log_j_rot", &model, &ctx, &pfx, 0) - 15.0).abs()
             <= 1.0e-13
@@ -339,22 +345,51 @@ fn test_log_j_rot_signed_parity_690_and_all_582_scalars_evaluate() {
         floor_log10.to_bits()
     );
 
-    // Every canonical scalar column in `star_profile_def` parses and evaluates cleanly.
+    // Every canonical scalar column in `star_profile_def` parses, and every
+    // one evaluates except those whose upstream quantity SPYRES does not
+    // compute yet, which fail with an explicit error (#1616). `mu_start` is
+    // copied at the start of a step (`star/private/struct_burn_mix.f90:323`)
+    // and `set_grads` fills `grad_density` and `grad_temperature`
+    // (`star/private/hydro_vars.f90:550, 1050-1076`).
+    model.mu_start.clone_from(&model.mu);
+    crate::rotation::mix_info::set_grad_density_and_temperature(&mut model);
     let mut all_text = String::new();
+    let mut failed: Vec<&str> = Vec::new();
     for &(_, name) in PROFILE_COLUMNS {
         all_text.push_str(name);
         all_text.push('\n');
+        let spec = parse_star_profile_columns(name, None).expect(name);
+        if do_get_data_for_profile_columns_with_extras(
+            &model,
+            &spec,
+            &[],
+            &ProfileEvalExtras::default(),
+        )
+        .is_err()
+        {
+            failed.push(name);
+        }
     }
+    assert_eq!(failed, NOT_PORTED_PROFILE_COLUMNS);
     let all_specs =
         parse_star_profile_columns(&all_text, None).expect("parse all 582");
+    assert_eq!(all_specs.len(), 582);
+    let ported: String = PROFILE_COLUMNS
+        .iter()
+        .filter(|&&(_, name)| !NOT_PORTED_PROFILE_COLUMNS.contains(&name))
+        .map(|&(_, name)| name)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let ported_specs =
+        parse_star_profile_columns(&ported, None).expect("parse ported");
     let data = do_get_data_for_profile_columns_with_extras(
         &model,
-        &all_specs,
+        &ported_specs,
         &[],
         &ProfileEvalExtras::default(),
     )
-    .expect("evaluate all 582");
-    assert_eq!(data.names.len(), 582);
+    .expect("evaluate ported columns");
+    assert_eq!(data.names.len(), 582 - NOT_PORTED_PROFILE_COLUMNS.len());
     assert_eq!(data.n_rows, 3);
 
     // Negative `N^2`, zero `N^2` with negative zero, and direct division fields

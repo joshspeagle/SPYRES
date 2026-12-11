@@ -122,6 +122,20 @@ pub struct StarControls {
     /// Maximum ODE steps for `'varying'` $T(\tau)$ atmospheres (`atm_T_tau_max_steps`, `500` default).
     #[serde(default = "default_atm_t_tau_max_steps")]
     pub atm_t_tau_max_steps: usize,
+    /// Outermost optical depth of the atmosphere structure `build_atm` builds
+    /// for pulsation output (`atm_build_tau_outer`, `1d-3` default;
+    /// `star/defaults/controls.defaults:4741`).
+    #[serde(default = "default_atm_build_tau_outer")]
+    pub atm_build_tau_outer: f64,
+    /// Spacing in $\log_{10}\tau$ of the `build_atm` structure
+    /// (`atm_build_dlogtau`, default-real `0.01` widened to double;
+    /// `star/defaults/controls.defaults:4742`).
+    #[serde(default = "default_atm_build_dlogtau")]
+    pub atm_build_dlogtau: f64,
+    /// Error tolerance of the `build_atm` integration (`atm_build_errtol`,
+    /// `1d-8` default; `star/defaults/controls.defaults:4743`).
+    #[serde(default = "default_atm_build_errtol")]
+    pub atm_build_errtol: f64,
     /// Thermal opacity treatment for `'irradiated_grey'` atmospheres (`atm_irradiated_opacity`, `'fixed'` default; `star/defaults/controls.defaults:4540`).
     #[serde(default)]
     pub atm_irradiated_opacity: AtmIrradiatedOpacity,
@@ -1162,6 +1176,20 @@ const fn default_atm_t_tau_max_iters() -> usize {
 
 const fn default_atm_t_tau_max_steps() -> usize {
     500
+}
+
+const fn default_atm_build_tau_outer() -> f64 {
+    1.0e-3
+}
+
+fn default_atm_build_dlogtau() -> f64 {
+    // Default-real literal `0.01` (`star/defaults/controls.defaults:4742`,
+    // included at `star/private/ctrls_io.f90:761`).
+    f64::from(0.01_f32)
+}
+
+const fn default_atm_build_errtol() -> f64 {
+    1.0e-8
 }
 
 const fn default_atm_irradiated_errtol() -> f64 {

@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe for the extra_terminal_output_file copy (#1616).
+
+schema_version = 1
+
+[recipe]
+id = "terminal_log_oracles"
+kind = "suite"
+description = "extra_terminal_output_file (log1) written by MESA 26.4.1 for binary/jdot_ls_check: terminal headers and summaries (star/private/do_one_utils.f90:58-536) and profile save lines (star/private/profile.f90:671-716), including the initial orbit synchronisation relax and the end of the run."
+modules = ["star", "binary"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+workdir = "."
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "scripts/mesa_reference/run_mesa_case_26_4_1.sh",
+]
+upstream_inputs = [
+  "binary/test_suite/jdot_ls_check",
+]
+commands = [
+  "OUT=\"${SCRATCH_DIR}/runs/binary\" bash scripts/mesa_reference/run_mesa_case_26_4_1.sh binary jdot_ls_check",
+  "cp \"${SCRATCH_DIR}/runs/binary/jdot_ls_check/log1\" benchmarks/fortran_mesa/terminal_log/mesa_26_4_1_jdot_ls_check_log1.txt",
+]
+outputs = [
+  "benchmarks/fortran_mesa/terminal_log/mesa_26_4_1_jdot_ls_check_log1.txt",
+]
+
+[recipe.env]
+OMP_NUM_THREADS = "4"
+OPENBLAS_NUM_THREADS = "4"

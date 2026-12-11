@@ -429,6 +429,9 @@ pub fn apply_step_pre_physics_with_extras(
         crate::hydro::vars::set_vars(model)?;
         // `star/private/hydro_vars.f90:653`.
         model.aux.need_to_setvars = false;
+    } else {
+        // `star/private/hydro_vars.f90:54`.
+        model.run_counters.num_skipped_setvars += 1;
     }
 
     if model.controls.do_conv_premix {
@@ -451,6 +454,9 @@ pub fn apply_step_pre_physics_with_extras(
             model.try_unpack_xh()?;
             crate::hydro::vars::set_vars(model)?;
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
         if dt > 0.0 {
             for k in 0..nz {
@@ -476,6 +482,9 @@ pub fn apply_step_pre_physics_with_extras(
             model.try_unpack_xh()?;
             crate::hydro::vars::set_vars(model)?;
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
     } else {
         model.aux.crystal_core_boundary_mass = -1.0;
@@ -494,6 +503,9 @@ pub fn apply_step_pre_physics_with_extras(
         if model.aux.need_to_setvars {
             crate::hydro::vars::set_vars(model)?;
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
         finish_element_diffusion(model, dt);
     } else {
@@ -534,6 +546,9 @@ pub fn apply_step_pre_physics_with_extras(
             crate::hydro::vars::set_vars(model)?;
             // `star/private/hydro_vars.f90:653`.
             model.aux.need_to_setvars = false;
+        } else {
+            // `star/private/hydro_vars.f90:54`.
+            model.run_counters.num_skipped_setvars += 1;
         }
     }
 
@@ -853,12 +868,14 @@ pub fn eval_lum_by_category_erg_s(
     out
 }
 
-/// Snapshots start-of-step `ye_start`, `eps_nuc_start`, and
+/// Snapshots start-of-step `ye_start`, `eps_nuc_start`, `mu_start`, and
 /// `lum_by_category_start` (`set_start_of_step_info` in
 /// `star/private/evolve.f90:1748-1808` and `struct_burn_mix.f90:268-356`).
 pub fn snapshot_step_start_extras(model: &mut StarModel) {
     model.ye_start.clone_from(&model.ye);
     model.eps_nuc_start.clone_from(&model.eps_nuc);
+    // `s% mu_start(k) = s% mu(k)` (`star/private/struct_burn_mix.f90:323`).
+    model.mu_start.clone_from(&model.mu);
     model.lum_by_category_start = eval_lum_by_category_erg_s(model);
 }
 

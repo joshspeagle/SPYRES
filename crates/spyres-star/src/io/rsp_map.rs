@@ -305,7 +305,7 @@ pub fn format_rsp_map_rows(
         }
     }
     let ctx = StepReportContext::compute_checked(model)?;
-    let prefixes = ProfilePrefixCache::build(model, &ctx, &builtin_specs);
+    let prefixes = ProfilePrefixCache::build(model, &ctx, &builtin_specs)?;
     let mut out =
         String::with_capacity((nz / stride + 1) * (cols.len() * 19 + 25));
 
@@ -329,7 +329,7 @@ pub fn format_rsp_map_rows(
                     RspMapColumn::Builtin(ProfileColumnSpec::Scalar(name)) => {
                         match eval_profile_scalar(
                             name, model, &ctx, &prefixes, kk,
-                        ) {
+                        )? {
                             MesaCellValue::Int(iv) => iv as f64,
                             MesaCellValue::Float(fv) => fv,
                         }

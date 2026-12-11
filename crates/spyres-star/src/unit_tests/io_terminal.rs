@@ -96,3 +96,125 @@ fn test_no_terminal_copy_without_a_target_or_file_name() {
     write_profile_save_lines(&model, "LOGS/profile1.data");
     assert!(!dir.exists());
 }
+
+/// `run_star_extras` with one extra history column.
+struct ExtraColumnExtras;
+
+impl crate::inlist::runner::StarExtras for ExtraColumnExtras {
+    fn extra_history_columns(
+        &self,
+        _m: &crate::StarModel,
+    ) -> Vec<(String, f64)> {
+        vec![(String::from("extra_core_mass"), 1.25)]
+    }
+}
+
+#[test]
+fn test_trace_name_that_is_not_a_history_column_needs_get1() {
+    let mut model = zams_model();
+    model.controls.output.num_trace_history_values = 1;
+    model.controls.output.trace_history_value_name[0] =
+        String::from("star_age");
+    assert!(!trace_history_needs_get1(&model));
+    model.controls.output.trace_history_value_name[0] =
+        String::from("extra_core_mass ");
+    assert!(trace_history_needs_get1(&model));
+}
+
+#[test]
+fn test_get1_hist_value_while_the_dictionary_is_defined_reads_extras_then_binary() {
+    // `do_get_data_for_history_columns` defines `history_names_dict` in the
+    // trace's own call (`history.f90:584-595`).
+    let mut model = zams_model();
+    model.history_names.define_on_next_row = true;
+    model.doing_first_model_of_run = false;
+    let extras = ExtraColumnExtras;
+    let sources = HistoryValueSources {
+        extras: &extras,
+        binary: Some(BinaryHistoryValues {
+            columns: vec![(String::from("period_days"), 3.5)],
+            in_star_history: true,
+        }),
+    };
+    // Trailing blanks do not count in Fortran `==` (`history.f90:3305`).
+    assert_eq!(
+        get1_hist_value(&model, "extra_core_mass  ", &sources).expect("extras"),
+        Some(1.25)
+    );
+    assert_eq!(
+        get1_hist_value(&model, "period_days", &sources).expect("binary"),
+        Some(3.5)
+    );
+    assert_eq!(
+        get1_hist_value(&model, "not_a_column", &sources).expect("absent"),
+        None
+    );
+}
+
+#[test]
+fn test_get1_hist_value_while_the_dictionary_is_defined_misses_binary_columns_not_in_the_star_history() {
+    // Without `append_to_star_history` the binary columns are not in
+    // `history_names_dict`, so the lookup fails first (`history.f90:
+    // 3281-3282`).
+    let mut model = zams_model();
+    model.history_names.define_on_next_row = true;
+    let extras = crate::inlist::runner::DefaultStarExtras;
+    let sources = HistoryValueSources {
+        extras: &extras,
+        binary: Some(BinaryHistoryValues {
+            columns: vec![(String::from("period_days"), 3.5)],
+            in_star_history: false,
+        }),
+    };
+    assert_eq!(
+        get1_hist_value(&model, "period_days", &sources).expect("lookup"),
+        None
+    );
+}
+
+#[test]
+fn test_get1_hist_value_with_pgstar_errors_after_the_first_model() {
+    let mut model = zams_model();
+    model.history_names.define_on_next_row = true;
+    model.job.pgstar_flag = true;
+    let extras = ExtraColumnExtras;
+    let sources = HistoryValueSources::single(&extras);
+    // No `pgstar` history row before the first step ends.
+    model.doing_first_model_of_run = true;
+    assert_eq!(
+        get1_hist_value(&model, "extra_core_mass", &sources).expect("first model"),
+        Some(1.25)
+    );
+    model.doing_first_model_of_run = false;
+    assert!(get1_hist_value(&model, "extra_core_mass", &sources).is_err());
+}
+
+#[test]
+fn test_get1_hist_value_with_a_defined_dictionary_finds_only_its_names() {
+    // Once defined, `history_names_dict` decides (`history.f90:3281-3282`):
+    // a binary column that is not in it is not found even when the binary
+    // history is appended to the star's.
+    let mut model = zams_model();
+    model.controls.output.need_to_set_history_names_etc = true;
+    crate::io::history::names::define_history_names(
+        &mut model,
+        ["star_age", "extra_core_mass"],
+    );
+    model.controls.output.need_to_set_history_names_etc = false;
+    let extras = ExtraColumnExtras;
+    let sources = HistoryValueSources {
+        extras: &extras,
+        binary: Some(BinaryHistoryValues {
+            columns: vec![(String::from("period_days"), 3.5)],
+            in_star_history: true,
+        }),
+    };
+    assert_eq!(
+        get1_hist_value(&model, "extra_core_mass", &sources).expect("extras"),
+        Some(1.25)
+    );
+    assert_eq!(
+        get1_hist_value(&model, "period_days", &sources).expect("lookup"),
+        None
+    );
+}

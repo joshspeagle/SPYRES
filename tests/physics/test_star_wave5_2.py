@@ -495,14 +495,16 @@ def test_star_model_riemann_profile_and_pulse_exporters() -> None:
     assert len(osc_txt.splitlines()) == 6 + 3 + 8 * nn
     gsm_bytes = model.to_gsm_bytes(add_center_point=True)
     assert gsm_bytes.startswith(b"# GSM")
-    saio_txt = model.to_saio_str(add_center_point=True)
-    assert len(saio_txt.splitlines()) >= 1 + 4 * model.nz
+    # SAIO and GR1D raise where upstream is undefined (#169).
+    with pytest.raises(ValueError, match="#169"):
+        model.to_saio_str()
     cafein_txt = model.to_cafein_str(add_center_point=True)
     assert len(cafein_txt.splitlines()) >= n_pts
-    gr1d_txt = model.to_gr1d_str(add_center_point=True)
-    assert len(gr1d_txt.splitlines()) >= model.nz
-    for fmt in ("gyre", "fgong", "osc", "gsm", "saio", "cafein", "gr1d"):
-        assert len(model.to_pulse_str(fmt)) > 100
+    with pytest.raises(ValueError, match="#169"):
+        model.to_gr1d_str()
+    assert model.to_pulse_str("gyre", add_center_point=True) == gyre_txt
+    assert model.to_pulse_str("fgong", add_center_point=True) == fgong_txt
+    assert model.to_pulse_str("osc", add_center_point=True) == osc_txt
 
 
 def test_pulse_bvp_and_stella_smoke_counts_and_sobolev_autodiff() -> None:
@@ -562,37 +564,15 @@ def test_pulse_bvp_and_stella_smoke_counts_and_sobolev_autodiff() -> None:
     )
 
 
-def test_star_export_saio_requires_and_reads_cached_photosphere() -> None:
-    """`star_export_saio` fails loudly when `photosphere` is unset and reads the
-    cached snapshot rather than live surface luminosity/radius.
+def test_star_export_saio_follows_get_saio_data_errors() -> None:
+    """`star_export_saio` fails without a cached photosphere
+    (`pulse_saio.f90:105`) and, once it is set, on the unset `kap` read
+    (`pulse_saio.f90:246`, #169).
     """
     raw = _rust.RustStarModel.from_zams(1.0, 0.02)
     raw.eval_hydro_vars()
-    with pytest.raises(ValueError, match="photosphere cache is empty"):
-        _rust.star_export_saio(raw, True)
-
-    uninit = star.StarModel.from_zams(eval_hydro=False)
-    with pytest.raises(ValueError, match="photosphere cache is empty"):
-        uninit.to_saio_str(add_center_point=True)
-
+    with pytest.raises(ValueError, match="photosphere"):
+        _rust.star_export_saio(raw)
     raw.set_phot_info()
-    saio_before = _rust.star_export_saio(raw, True)
-    # Line 1 uses Fortran `(I6, 4(1PE16.9))` (`pulse_saio.f90:303`):
-    # col 2 (`[38:54]`, 0-based) is `log10(photosphere_r)` (fixed-width because
-    # adjacent negative fields have no whitespace separator).
-    r_phot_before = saio_before.splitlines()[0][38:54]
-
-    ln_r_mut = np.array(raw.ln_r, dtype=np.float64, copy=True)
-    ln_r_mut[0] += float(np.log(2.0))
-    raw.set_primary_state(raw.lnd, raw.ln_t, ln_r_mut, raw.lum, raw.dq, raw.xa)
-    saio_after = _rust.star_export_saio(raw, True)
-    assert saio_after.splitlines()[0][38:54] == r_phot_before
-
-    raw.set_phot_info()
-    saio_refreshed = _rust.star_export_saio(raw, True)
-    r_phot_refreshed = saio_refreshed.splitlines()[0][38:54]
-    assert r_phot_refreshed != r_phot_before
-    assert float(r_phot_refreshed) == pytest.approx(
-        float(r_phot_before) + float(np.log10(2.0)),
-        abs=1.0e-8,
-    )
+    with pytest.raises(ValueError, match="#169"):
+        _rust.star_export_saio(raw)

@@ -2576,7 +2576,7 @@ pub fn eval_kap_for_range(
                 },
             )?
         };
-        // `s% kap_frac_op_mono(k)`: `0` on entry (`kap_support.f90:273`),
+        // `s% kap_frac_op_mono(k)`: `0` on entry (`kap_support.f90:258`),
         // then `beta% val` after the `use_simple_es_for_kap` return (`:315`),
         // and `0` again on the `ierr` fallback (`:450`). Only the fallback
         // gives `Standard` with a positive fraction.
