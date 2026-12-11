@@ -1198,8 +1198,7 @@ fn r2_atm_t_tau_and_ids() {
             )
             .expect("atm_eos_proc");
             let _ = atm_kap_proc(
-                &m.controls,
-                &m.kap_config,
+                &m,
                 &chem,
                 eos_cb.ln_rho,
                 pt_ii.ln_t,

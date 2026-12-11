@@ -212,6 +212,9 @@ fn iterated_t_tau_atmosphere_reads_cell_abar_and_current_xa_zbar() {
 
 #[test]
 fn test_atm_kap_proc_errors_loudly_on_use_other_kap_across_atm_paths() {
+    // `use_other_kap` with no hook runs `null_other_kap_get`, `ierr = -1`
+    // (`star/other/other_kap.f90:70-71`), at the `k = 0` `get_kap` of
+    // `kap_proc` (`star/private/atm_support.f90:1263`).
     let mut model = load_1m_zams_with_hydro();
     model.controls.use_other_kap = true;
 
@@ -219,19 +222,11 @@ fn test_atm_kap_proc_errors_loudly_on_use_other_kap_across_atm_paths() {
     model.controls.atm_t_tau_opacity = AtmTTauOpacity::Iterated;
     let err_iter = eval_surf_bc(&mut model)
         .expect_err("T_tau iterated must reject use_other_kap");
-    assert!(
-        matches!(err_iter, StarError::InvalidInput(_)),
-        "got {err_iter}"
-    );
     assert!(err_iter.to_string().contains("use_other_kap"), "{err_iter}");
 
     model.controls.atm_t_tau_opacity = AtmTTauOpacity::Varying;
     let err_vary = eval_surf_bc(&mut model)
         .expect_err("T_tau varying must reject use_other_kap");
-    assert!(
-        matches!(err_vary, StarError::InvalidInput(_)),
-        "got {err_vary}"
-    );
     assert!(err_vary.to_string().contains("use_other_kap"), "{err_vary}");
 
     model.controls.atm_option = AtmOption::IrradiatedGrey;
@@ -244,10 +239,6 @@ fn test_atm_kap_proc_errors_loudly_on_use_other_kap_across_atm_paths() {
     model.controls.atm_irradiated_errtol = 1.0e-4;
     let err_irr = eval_surf_bc(&mut model)
         .expect_err("irradiated_grey iterated must reject use_other_kap");
-    assert!(
-        matches!(err_irr, StarError::InvalidInput(_)),
-        "got {err_irr}"
-    );
     assert!(err_irr.to_string().contains("use_other_kap"), "{err_irr}");
 
     // `use_simple_es_for_kap` precedes `use_other_kap`

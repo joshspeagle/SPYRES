@@ -149,6 +149,9 @@ fn reject_hook_flags_without_handler(
 
 /// Copies the hooks `extras_controls` installed on the pre-load star onto the
 /// loaded model (upstream installs them on the one `s`, so they persist).
+/// Covers every hook [`crate::inlist::runner::install_star_aux_hooks`] sets,
+/// so a model built during creation or loading calls the same hooks
+/// upstream does there (`#1688`).
 fn carry_extras_hooks(
     src: &crate::state::hydro_state::HydroAuxState,
     model: &mut StarModel,
@@ -196,6 +199,47 @@ fn carry_extras_hooks(
     if src.other_before_struct_burn_mix.is_some() {
         aux.other_before_struct_burn_mix
             .clone_from(&src.other_before_struct_burn_mix);
+    }
+    if src.other_accreting_state.is_some() {
+        aux.other_accreting_state
+            .clone_from(&src.other_accreting_state);
+    }
+    if src.other_after_set_mixing_info.is_some() {
+        aux.other_after_set_mixing_info
+            .clone_from(&src.other_after_set_mixing_info);
+    }
+    if src.other_after_solver_setmatrix.is_some() {
+        aux.other_after_solver_setmatrix
+            .clone_from(&src.other_after_solver_setmatrix);
+    }
+    if src.other_brunt.is_some() {
+        aux.other_brunt.clone_from(&src.other_brunt);
+    }
+    if src.other_brunt_smoothing.is_some() {
+        aux.other_brunt_smoothing
+            .clone_from(&src.other_brunt_smoothing);
+    }
+    if src.other_close_gaps.is_some() {
+        aux.other_close_gaps.clone_from(&src.other_close_gaps);
+    }
+    if src.other_d_mix.is_some() {
+        aux.other_d_mix.clone_from(&src.other_d_mix);
+    }
+    if src.other_mlt_results.is_some() {
+        aux.other_mlt_results.clone_from(&src.other_mlt_results);
+    }
+    if src.other_momentum.is_some() {
+        aux.other_momentum.clone_from(&src.other_momentum);
+    }
+    if src.other_neu.is_some() {
+        aux.other_neu.clone_from(&src.other_neu);
+    }
+    if src.other_solver_monitor.is_some() {
+        aux.other_solver_monitor
+            .clone_from(&src.other_solver_monitor);
+    }
+    if src.other_surface_pt.is_some() {
+        aux.other_surface_pt.clone_from(&src.other_surface_pt);
     }
 }
 
@@ -498,7 +542,10 @@ fn init_or_update_model_impl_inner(
     model.eos_config = bundle.eos_config;
     model.kap_config = bundle.kap_config.clone();
 
-    crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
+    // The hooks `extras_controls` installed before the model was built or
+    // loaded (`star/job/run_star_support.f90:429-459`); a model built under
+    // the guard already has them, a model carried over from an earlier stage
+    // takes them here.
     carry_extras_hooks(&hooks, &mut model);
 
     // `do_star_job_controls_before` sets `s% tau_base` from the atmosphere

@@ -12,7 +12,7 @@ use spyres_const::{BOLTZ_SIGMA, CRAD, FOUR_PI, LN10};
 use spyres_eos::{
     eos_dt_get_rho, EosConfig, HelmTable, I_ETA, I_LN_FREE_E, I_LN_PGAS,
 };
-use spyres_kap::{get_kap_results, KapConfig};
+use spyres_kap::get_kap_results;
 
 use crate::controls::{
     AtmIrradiatedOpacity, AtmOption, AtmTTauOpacity, StarControls, StarError,
@@ -768,22 +768,18 @@ pub fn atm_eos_proc(
     })
 }
 
-fn other_kap_error() -> StarError {
-    StarError::InvalidInput(String::from(concat!(
-        "use_other_kap = .true.: other_kap_get is not ported ",
-        "for this opacity call ",
-        "(star/private/atm_support.f90:1263, ",
-        "star/private/kap_support.f90:481-487)",
-    )))
-}
-
-/// Atmosphere opacity callback matching `kap_proc` in `star/private/atm_support.f90:1240-1287`.
+/// Atmosphere opacity callback, `kap_proc` (`star/private/atm_support.f90:
+/// 1240-1287`): `get_kap` at `k = 0` on the outer cell's `s% xa(:,1)` and
+/// `s% zbar(1)` (`star/private/kap_support.f90:225-529`), then the
+/// `kap <= 0 .or. is_bad(kap)` check (`:1275-1283`). Unlike
+/// `do_kap_for_cell`, upstream applies no `opacity_factor`, `opacity_max`
+/// or `opacity_min` here (`star/private/micro.f90:622-652` is the cell path
+/// only).
 ///
 /// # Errors
-/// Returns [`AtmError`] if `use_other_kap` is set or opacity lookup fails.
+/// Returns [`AtmError`] for an `ierr` of `get_kap` or a bad opacity.
 pub fn atm_kap_proc(
-    controls: &StarControls,
-    kap_config: &KapConfig,
+    model: &StarModel,
     chem: &RspChemCache,
     ln_rho: f64,
     ln_t: f64,
@@ -792,74 +788,19 @@ pub fn atm_kap_proc(
 ) -> Result<AtmKapCallbackResult, AtmError> {
     let log_rho = ln_rho / LN10;
     let log_t = ln_t / LN10;
-    let (kap_raw, mut dlnkap_dln_rho, mut dlnkap_dln_t) =
-        if controls.use_simple_es_for_kap {
-            (0.2 * (1.0 + chem.x), 0.0, 0.0)
-        } else if let Err(e) =
-            // `get_kap` with `k = 0` (`star/private/atm_support.f90:1263`,
-            // `star/private/kap_support.f90:309-444`).
-            crate::micro::op_mono::check_get_kap_op_mono(
-                &controls.op_mono,
-                0,
-                log_t,
-            )
-        {
-            return Err(AtmError::CallbackError {
+    let (kap, dlnkap_dln_rho, dlnkap_dln_t) =
+        atm_get_kap(model, chem, log_rho, log_t, eos_res).map_err(|e| {
+            AtmError::CallbackError {
                 context,
-                detail: e.to_string(),
-            });
-        } else if controls.use_other_kap {
-            return Err(AtmError::CallbackError {
-                context,
-                detail: String::from(concat!(
-                    "use_other_kap = .true.: other_kap_get is not ported ",
-                    "for this opacity call ",
-                    "(star/private/atm_support.f90:1263, ",
-                    "star/private/kap_support.f90:481-487)",
-                )),
-            });
-        } else {
-            let ko = get_kap_results(
-                kap_config,
-                chem.zbar,
-                chem.x,
-                chem.z,
-                chem.xc,
-                chem.xn,
-                chem.xo,
-                chem.xne,
-                log_rho,
-                log_t,
-                eos_res.res[I_LN_FREE_E],
-                eos_res.dres_dln_rho[I_LN_FREE_E],
-                eos_res.dres_dln_t[I_LN_FREE_E],
-                eos_res.res[I_ETA],
-                eos_res.dres_dln_rho[I_ETA],
-                eos_res.dres_dln_t[I_ETA],
-            )
-            .map_err(|e| AtmError::CallbackError {
-                context,
-                detail: e.to_string(),
-            })?;
-            (ko.kap, ko.dlnkap_dln_rho, ko.dlnkap_dln_t)
-        };
-    let f = crate::rsp::eos_kap::effective_opacity_factor(controls, log_t);
-    let mut kap = kap_raw * f;
-    if controls.opacity_max > 0.0 && kap > controls.opacity_max {
-        kap = controls.opacity_max;
-        dlnkap_dln_rho = 0.0;
-        dlnkap_dln_t = 0.0;
-    }
-    if controls.opacity_min > 0.0 && kap < controls.opacity_min {
-        kap = controls.opacity_min;
-        dlnkap_dln_rho = 0.0;
-        dlnkap_dln_t = 0.0;
-    }
-    if !(kap.is_finite() && kap > 0.0) {
+                detail: format!("Call to get_kap failed in kap_proc: {e}"),
+            }
+        })?;
+    if kap <= 0.0 || spyres_utils::is_bad(kap) {
         return Err(AtmError::CallbackError {
             context,
             detail: format!(
-                "bad opacity {kap} at logRho={log_rho}, logT={log_t}"
+                "bad kap {kap} at logRho={log_rho}, logT={log_t} \
+                 (star/private/atm_support.f90:1275-1283)"
             ),
         });
     }
@@ -867,6 +808,182 @@ pub fn atm_kap_proc(
         kap,
         dlnkap_dln_rho,
         dlnkap_dln_t,
+    })
+}
+
+/// `get_kap(s, 0, s% zbar(1), s% xa(:,1), ...)`
+/// (`star/private/kap_support.f90:225-529`), returning
+/// `(kap, dlnkap_dlnRho, dlnkap_dlnT)`. The OP mono part takes the `zbar`
+/// argument, `s% zbar(1)`; `kap_get` recomputes `zbar` from `xa(:,1)`
+/// (`kap/public/kap_lib.f90:207-209`), which `chem` holds.
+fn atm_get_kap(
+    model: &StarModel,
+    chem: &RspChemCache,
+    log_rho: f64,
+    log_t: f64,
+    eos_res: &AtmEosCallbackResult,
+) -> Result<(f64, f64, f64), StarError> {
+    use crate::micro::op_mono::{self as om, OpMonoKap};
+    let catalog = spyres_chem::NuclideCatalog::builtin_ref();
+    let xa = model.cell_xa(0);
+    let zbar = model.zbar[0];
+    // `kap_support.f90:274-288`: `xc`, `xn`, `xo`, `xne` with `eps = 1d-6`.
+    let (mut xc, mut xn, mut xo, mut xne) = (0.0, 0.0, 0.0, 0.0);
+    // `get_XYZ` (`star/private/star_utils.f90:2029-2043`).
+    let (mut xh, mut xhe) = (0.0, 0.0);
+    for (&cid, &xj) in model.chem_id.iter().zip(xa.iter()) {
+        let Some(n) = catalog.get_by_id(cid) else {
+            continue;
+        };
+        match n.z {
+            6 => xc += xj,
+            7 => xn += xj,
+            8 => xo += xj,
+            10 => xne += xj,
+            _ => {}
+        }
+        if n.z == 1 && (n.z_plus_n == 1 || n.z_plus_n == 2) {
+            xh += xj;
+        } else if n.z == 2 && (n.z_plus_n == 3 || n.z_plus_n == 4) {
+            xhe += xj;
+        }
+    }
+    const EPS: f64 = 1.0e-6;
+    if [xc, xn, xo, xne]
+        .iter()
+        .any(|v| !(-EPS..=1.0 + EPS).contains(v))
+    {
+        return Err(StarError::MicrophysicsError(format!(
+            "get_kap: bad mass fraction at k = 0 (xc={xc}, xn={xn}, \
+             xo={xo}, xne={xne}; star/private/kap_support.f90:276-288)"
+        )));
+    }
+    use spyres_autodiff::{f_max_mesa, f_min_mesa};
+    let xh = f_min_mesa(f_max_mesa(xh, 0.0), 1.0);
+    let xhe = f_min_mesa(f_max_mesa(xhe, 0.0), 1.0);
+    let z = f_min_mesa(f_max_mesa(1.0 - (xh + xhe), 0.0), 1.0);
+    if xh < 0.0 || xhe < 0.0 || z < 0.0 {
+        return Err(StarError::MicrophysicsError(format!(
+            "get_kap: negative mass fraction at k = 0 (xh={xh}, xhe={xhe}, \
+             Z={z}; star/private/kap_support.f90:290-300)"
+        )));
+    }
+    // `kap_support.f90:302-307`.
+    if model.controls.use_simple_es_for_kap {
+        return Ok((0.2 * (1.0 + xh), 0.0, 0.0));
+    }
+    // `kap_support.f90:309-466`: the OP mono part, `'mombarg'` giving
+    // `beta = 0` at `k < 2`.
+    let op_mono = &model.controls.op_mono;
+    let active = om::op_mono_may_be_active(op_mono);
+    // `s% op_mono_factors`, filled by the cell opacities of the same
+    // `set_vars` before the surface boundary condition
+    // (`crate::micro::other_hooks::op_mono_factors`).
+    let factors = if op_mono.is_hu() && active {
+        match &model.aux.op_mono_factors {
+            Some(f) if f.chem_id == model.chem_id => f.factors.clone(),
+            _ => {
+                return Err(StarError::InvalidInput(String::from(
+                    "get_kap at k = 0: s% op_mono_factors not set for the \
+                     current net (star/private/net.f90:676-683)",
+                )))
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let (species, z_and_a) = if active {
+        (
+            om::species_names_and_weights(&model.chem_id)?,
+            om::species_z_and_a(&model.chem_id)?,
+        )
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    let op_mono_kap = om::get_kap_op_mono(
+        op_mono,
+        &model.kap_config,
+        &om::OpMonoCell {
+            k: 0,
+            log_rho,
+            log_t,
+            zbar,
+            xa,
+            species: &species,
+            z_and_a: &z_and_a,
+            factors: &factors,
+            use_other_kap: model.controls.use_other_kap,
+        },
+    )?;
+    if let OpMonoKap::OpMono {
+        kap,
+        dlnkap_dlnd,
+        dlnkap_dlnt,
+    } = op_mono_kap
+    {
+        return Ok((kap, dlnkap_dlnd, dlnkap_dlnt));
+    }
+    // `kap_support.f90:473-494`: `other_kap_get` or `kap_get`.
+    let (kap, dlnkap_dlnd, dlnkap_dlnt) = if model.controls.use_other_kap {
+        let hook = model.aux.other_kap_get.clone().ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                crate::micro::other_hooks::NULL_OTHER_KAP_GET_ERROR,
+            ))
+        })?;
+        let args = crate::micro::other_hooks::OtherKapGetArgs {
+            model,
+            k: 0,
+            kap_config: &model.kap_config,
+            chem_id: &model.chem_id,
+            xa,
+            log10_rho: log_rho,
+            log10_t: log_t,
+            lnfree_e: eos_res.res[I_LN_FREE_E],
+            d_lnfree_e_dlnrho: eos_res.dres_dln_rho[I_LN_FREE_E],
+            d_lnfree_e_dlnt: eos_res.dres_dln_t[I_LN_FREE_E],
+            eta: eos_res.res[I_ETA],
+            d_eta_dlnrho: eos_res.dres_dln_rho[I_ETA],
+            d_eta_dlnt: eos_res.dres_dln_t[I_ETA],
+        };
+        let out = hook.0.other_kap_get(&args).map_err(|e| {
+            StarError::MicrophysicsError(format!(
+                "other_kap_get failed at k = 0: {e}"
+            ))
+        })?;
+        (out.kap, out.dlnkap_dlnrho, out.dlnkap_dlnt)
+    } else {
+        // `kap_get` recomputes `X`, `Z`, `zbar` and `xc`, `xn`, `xo`, `xne`
+        // from `xa` (`kap/public/kap_lib.f90:207-226`).
+        let out = get_kap_results(
+            &model.kap_config,
+            chem.zbar,
+            chem.x,
+            chem.z,
+            chem.xc,
+            chem.xn,
+            chem.xo,
+            chem.xne,
+            log_rho,
+            log_t,
+            eos_res.res[I_LN_FREE_E],
+            eos_res.dres_dln_rho[I_LN_FREE_E],
+            eos_res.dres_dln_t[I_LN_FREE_E],
+            eos_res.res[I_ETA],
+            eos_res.dres_dln_rho[I_ETA],
+            eos_res.dres_dln_t[I_ETA],
+        )
+        .map_err(|e| {
+            StarError::MicrophysicsError(format!(
+                "get_kap_results failed at k = 0: {e}"
+            ))
+        })?;
+        (out.kap, out.dlnkap_dln_rho, out.dlnkap_dln_t)
+    };
+    // `kap_support.f90:499-523`: blend with OP mono.
+    Ok(if let OpMonoKap::Blend { beta, lnkap_op } = op_mono_kap {
+        om::blend_op_mono(beta, lnkap_op, kap, dlnkap_dlnd, dlnkap_dlnt)
+    } else {
+        (kap, dlnkap_dlnd, dlnkap_dlnt)
     })
 }
 
@@ -991,25 +1108,16 @@ pub fn eval_irradiated_surf(
                     "eval_irradiated_surf::eos_proc",
                 )
             };
-            let other_kap_rejected = std::cell::Cell::new(false);
             let kap_cb =
                 |ln_rho: f64, ln_t: f64, eos_res: &AtmEosCallbackResult| {
-                    let res = atm_kap_proc(
-                        &model.controls,
-                        &model.kap_config,
+                    atm_kap_proc(
+                        model,
                         &chem,
                         ln_rho,
                         ln_t,
                         eos_res,
                         "eval_irradiated_surf::kap_proc",
-                    );
-                    if res.is_err()
-                        && !model.controls.use_simple_es_for_kap
-                        && model.controls.use_other_kap
-                    {
-                        other_kap_rejected.set(true);
-                    }
-                    res
+                    )
                 };
             let out = eval_irradiated(
                 l_surf,
@@ -1028,13 +1136,9 @@ pub fn eval_irradiated_surf(
                 false,
             )
             .map_err(|e| {
-                if other_kap_rejected.get() {
-                    other_kap_error()
-                } else {
-                    StarError::MicrophysicsError(format!(
-                        "eval_irradiated (iterated) failed: {e}"
-                    ))
-                }
+                StarError::MicrophysicsError(format!(
+                    "eval_irradiated (iterated) failed: {e}"
+                ))
             })?;
             out
         }
@@ -1118,27 +1222,18 @@ pub fn eval_grey_t_tau_surf(
                 "eval_grey_t_tau_surf::eos_proc",
             )
         };
-    let other_kap_rejected = std::cell::Cell::new(false);
     let kap_cb = |ln_rho: f64,
                   ln_t: f64,
                   eos_res: &AtmEosCallbackResult|
      -> Result<AtmKapCallbackResult, AtmError> {
-        let res = atm_kap_proc(
-            &model.controls,
-            &model.kap_config,
+        atm_kap_proc(
+            model,
             &chem,
             ln_rho,
             ln_t,
             eos_res,
             "eval_grey_t_tau_surf::kap_proc",
-        );
-        if res.is_err()
-            && !model.controls.use_simple_es_for_kap
-            && model.controls.use_other_kap
-        {
-            other_kap_rejected.set(true);
-        }
-        res
+        )
     };
 
     let atm_out = match model.controls.atm_t_tau_opacity {
@@ -1168,13 +1263,9 @@ pub fn eval_grey_t_tau_surf(
                 teff,
             )
             .map_err(|e| {
-                if other_kap_rejected.get() {
-                    other_kap_error()
-                } else {
-                    StarError::MicrophysicsError(format!(
-                        "eval_t_tau_uniform (iterated) failed: {e}"
-                    ))
-                }
+                StarError::MicrophysicsError(format!(
+                    "eval_t_tau_uniform (iterated) failed: {e}"
+                ))
             })?
         }
         AtmTTauOpacity::Varying => eval_t_tau_varying(
@@ -1192,13 +1283,9 @@ pub fn eval_grey_t_tau_surf(
             teff,
         )
         .map_err(|e| {
-            if other_kap_rejected.get() {
-                other_kap_error()
-            } else {
-                StarError::MicrophysicsError(format!(
-                    "eval_t_tau_varying failed: {e}"
-                ))
-            }
+            StarError::MicrophysicsError(format!(
+                "eval_t_tau_varying failed: {e}"
+            ))
         })?,
     };
 
