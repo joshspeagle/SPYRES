@@ -82,6 +82,11 @@ class TraceRunOutcome:
             did not capture it.
         numerics_mode: Arithmetic mode used for the run (``"strict"`` or
             ``"fast"``). Only ``"strict"`` runs can qualify as ``pass``.
+        rates_cache_state: The rate-table cache state the judged run
+            started from (``#1656``): ``"warm"``, ``"warm after pre-warm,
+            N created"`` (with ``"; M created by the run, judged on 1
+            repeat"`` when the pre-warm missed a net), or ``"cold"``;
+            empty when unknown.
     """
 
     suite: str
@@ -108,6 +113,7 @@ class TraceRunOutcome:
     stage_counters: tuple[testhub_counters.StageCounters, ...] = ()
     stdout_text: str | None = None
     numerics_mode: str = "unknown"
+    rates_cache_state: str = ""
 
     @property
     def final_stage_reached(self) -> bool:
@@ -229,6 +235,7 @@ class CaseHarnessRecord:
         None
     )
     numerics_mode: str = "unknown"
+    rates_cache_state: str = ""
 
     @property
     def artifacts_byte_identical(self) -> bool | None:

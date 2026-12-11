@@ -9,12 +9,12 @@ use spyres_chem::NuclideCatalog;
 use spyres_const::MEV2GR;
 use spyres_rates::{RateTable1D, RatesCatalog, ReactionInfo, WeakTable};
 
+use crate::approx21::Approx21Indices;
 use crate::parser::ParsedNetDef;
-use crate::rate_cache::{
-    build_rate_tables_with_overrides, compute_net_identity_id,
-};
+use crate::rate_cache::{build_rate_tables_in_run, compute_net_identity_id};
 use crate::reaction_synth::mesa_reaction_qtotal;
-use crate::reverse_pairs::{build_reverse_id_map, hardwired_partner_name};
+use crate::reverse_pairs::HARDWIRED_REVERSE_PAIRS;
+use crate::run_state::RatesRun;
 use crate::screen::try_init_screening_tables;
 use crate::types::{
     NetError, NetGeneralInfo, ReaclibKind, ReactionKind, ScreenPairParams,
@@ -30,10 +30,13 @@ pub(crate) fn is_weak_reaction(rxn: &ReactionInfo) -> bool {
     (rxn.weak_isos[0] > 0 && rxn.weak_isos[1] > 0) || rxn.std_qneu > 0.0
 }
 
+/// `set_reaction_kinds` (`net/private/net_initialize.f90:1413-1647`):
+/// `rev_id(rxn)` is `reverse_reaction_id(ir)` (`0` for none) and
+/// `in_net(id)` whether reaction `id` is in this net.
 fn classify_reaclib_kinds(
     reactions: &[ReactionInfo],
-    rev_map: &HashMap<usize, usize>,
-    extra_pairs: &[(String, String)],
+    rev_id: &dyn Fn(&ReactionInfo) -> usize,
+    in_net: &dyn Fn(usize) -> bool,
 ) -> Result<(Vec<ReaclibKind>, Vec<usize>), NetError> {
     let nuclides = NuclideCatalog::builtin_ref();
     let req_u16 = |name: &str| {
@@ -46,7 +49,6 @@ fn classify_reaclib_kinds(
     let ih1 = req_u16("h1")?;
     let ihe4 = req_u16("he4")?;
 
-    let cats = RatesCatalog::builtin();
     let n = reactions.len();
     let mut kinds = vec![ReaclibKind::Other; n];
     let mut rev_ids = vec![0_usize; n];
@@ -56,29 +58,16 @@ fn classify_reaclib_kinds(
         if is_weak_reaction(rxn) || !rxn.name.starts_with("r_") {
             continue;
         }
-        let Some(&r_ir) = rev_map.get(&ir) else {
-            // Upstream populates `reverse_id(i) = reverse_reaction_id(ir)` before
-            // checking whether the partner reaction is present in the net
-            // (`net/private/net_initialize.f90:1454-1462`).
-            let partner = hardwired_partner_name(&rxn.name).or_else(|| {
-                extra_pairs.iter().find_map(|(s1, s2)| {
-                    if s1 == &rxn.name {
-                        Some(s2.as_str())
-                    } else if s2 == &rxn.name {
-                        Some(s1.as_str())
-                    } else {
-                        None
-                    }
-                })
-            });
-            if let Some(p_name) = partner {
-                if let Some(p_id) = cats.reaction_id_by_name(p_name) {
-                    rev_ids[i] = p_id;
-                }
-            }
+        // `net_initialize.f90:1454-1462`: `reverse_id(i)` is set before the
+        // check that the reverse is in this net.
+        let r_ir = rev_id(rxn);
+        if r_ir == 0 {
             continue;
-        };
+        }
         rev_ids[i] = r_ir;
+        if !in_net(r_ir) {
+            continue;
+        }
         if rxn.num_in > 2 || rxn.num_out > 2 {
             continue;
         }
@@ -213,9 +202,28 @@ impl NetGeneralInfo {
         search_dir: Option<&std::path::Path>,
         rate_overrides: &[(String, Arc<RateTable1D>)],
     ) -> Result<Self, NetError> {
+        Self::from_name_or_dir_in_run(
+            net_filename,
+            search_dir,
+            rate_overrides,
+            &RatesRun::uncached(),
+        )
+    }
+
+    /// As [`Self::from_name_or_dir_with_rate_overrides`], defining the net
+    /// in `run` ([`Self::from_parsed_in_run`], #1656).
+    ///
+    /// # Errors
+    /// As [`Self::from_parsed_in_run`].
+    pub fn from_name_or_dir_in_run(
+        net_filename: &str,
+        search_dir: Option<&std::path::Path>,
+        rate_overrides: &[(String, Arc<RateTable1D>)],
+        run: &RatesRun,
+    ) -> Result<Self, NetError> {
         let parsed =
             ParsedNetDef::parse_from_name_or_dir(net_filename, search_dir)?;
-        Self::from_parsed_with_rate_overrides(parsed, rate_overrides)
+        Self::from_parsed_in_run(parsed, rate_overrides, run)
     }
 
     /// Installs user weak tables (`weak_rate_list.txt`,
@@ -257,6 +265,44 @@ impl NetGeneralInfo {
         parsed: ParsedNetDef,
         rate_overrides: &[(String, Arc<RateTable1D>)],
     ) -> Result<Self, NetError> {
+        Self::from_parsed_in_run(parsed, rate_overrides, &RatesRun::uncached())
+    }
+
+    /// Defines a net in `run` (`net_start_def` to `net_setup_tables`,
+    /// `net/public/net_lib.f90`): its reverse-reaction writes, `check_pair`,
+    /// reaction order and kinds, `approx21` positions and rate tables all
+    /// read and write the run's state (#1656).
+    ///
+    /// # Errors
+    /// As [`Self::from_parsed_with_rate_overrides`], and where a rate table
+    /// the run creates fails as upstream does.
+    pub fn from_parsed_in_run(
+        mut parsed: ParsedNetDef,
+        rate_overrides: &[(String, Arc<RateTable1D>)],
+        run: &RatesRun,
+    ) -> Result<Self, NetError> {
+        let mut run_state = run.lock()?;
+        let st = &mut *run_state;
+        st.begin_definition();
+        // Reactions beyond `reactions.list` take the next id of the run the
+        // first time a net adds them (`rates_initialize.f90:1143-1160`).
+        let n_builtin = RatesCatalog::builtin().reactions.len();
+        let mut dynamic: Vec<&mut ReactionInfo> = parsed
+            .active_reactions
+            .values_mut()
+            .filter(|r| r.id > n_builtin)
+            .collect();
+        dynamic.sort_by_key(|r| r.id);
+        for r in dynamic {
+            r.id = st.dynamic_reaction_id(&r.name);
+        }
+        for (ir, r_ir) in &parsed.reverse_writes {
+            st.set_reverse(ir, r_ir.as_deref());
+        }
+        // `check_for_hardwired_pairs` (`net_initialize.f90:1358-1390, 1972`).
+        for &(s1, s2) in HARDWIRED_REVERSE_PAIRS {
+            st.check_pair(s1, s2);
+        }
         let nuclides = NuclideCatalog::builtin_ref();
         let mut chem_id: Vec<usize> = parsed.active_isos.into_iter().collect();
         chem_id.sort_unstable();
@@ -295,12 +341,15 @@ impl NetGeneralInfo {
         reactions.sort_by(|a, b| a.name.cmp(&b.name));
 
         let num_reactions = reactions.len();
-        let rev_map = build_reverse_id_map(&reactions, &parsed.reverse_pairs);
+        let in_net_ids: std::collections::HashSet<usize> =
+            reactions.iter().map(|r| r.id).collect();
         let (mut reaction_reaclib_kind, mut reverse_id_for_kind_ne_other) =
             classify_reaclib_kinds(
                 &reactions,
-                &rev_map,
-                &parsed.reverse_pairs,
+                &|r: &ReactionInfo| {
+                    st.reverse_of(&r.name).map_or(0, |p| st.reaction_id(p))
+                },
+                &|id| in_net_ids.contains(&id),
             )?;
         let mut reaction_id: Vec<usize> =
             reactions.iter().map(|r| r.id).collect();
@@ -493,11 +542,8 @@ impl NetGeneralInfo {
             .map(|(i, r)| (r.id, i + 1))
             .collect();
 
-        let rattab_splines = build_rate_tables_with_overrides(
-            &ordered_reactions,
-            &rev_map,
-            rate_overrides,
-        )?;
+        let rattab_splines =
+            build_rate_tables_in_run(&ordered_reactions, st, rate_overrides)?;
         let identity_id = compute_net_identity_id(
             &parsed.net_filename,
             &chem_id,
@@ -547,7 +593,19 @@ impl NetGeneralInfo {
             special_weak_rates: None,
             max_safe_logt_for_rates: MAX_SAFE_LOGT_FOR_RATES,
             user_weak_tables: HashMap::new(),
+            approx21_positions: run.approx21(),
         };
+        drop(run_state);
+        if info.doing_approx21 {
+            // `set_approx21` (`net/private/net_approx21.f90:2716-2735`) sets
+            // module globals: the last `approx21` net defined wins.
+            let idx = Approx21Indices::try_from_net(&info)?;
+            *info.approx21_positions.write().map_err(|e| {
+                NetError::IntegrationError(format!(
+                    "approx21 positions poisoned: {e}"
+                ))
+            })? = Some(idx);
+        }
         try_init_screening_tables(&mut info)?;
         Ok(info)
     }

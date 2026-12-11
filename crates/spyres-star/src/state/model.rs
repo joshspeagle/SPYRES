@@ -519,6 +519,13 @@ pub struct StarModel {
     #[serde(skip)]
     pub controls_namelist:
         Option<crate::controls::read_controls::ControlsNamelist>,
+    /// The run this star belongs to, whose rates state and rate-table
+    /// cache all its stars share (#1656). Not part of a saved model.
+    #[serde(skip, default = "crate::micro::rates_run::current_rates_run")]
+    pub rates_run: spyres_net::RatesRun,
+    /// The current definition of this star's net (#1656).
+    #[serde(skip, default = "crate::micro::rates_run::star_net_definition")]
+    pub net_definition: u64,
 }
 
 impl StarModel {
@@ -757,6 +764,8 @@ impl StarModel {
             ln_t_surf_ad: StarAdOrder1::ZERO,
             aux: HydroAuxState::new(nz, species),
             controls_namelist: None,
+            rates_run: crate::micro::rates_run::current_rates_run(),
+            net_definition: crate::micro::rates_run::star_net_definition(),
         };
         // `allocate_star_info_arrays` sets
         // `s% alpha_mlt(1:nz) = s% mixing_length_alpha`

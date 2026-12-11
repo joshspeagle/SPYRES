@@ -291,6 +291,37 @@ fn eval_reaclib_with_cat(
     }
 }
 
+/// `reaclib_rate_and_dlnT(lo, hi, ...)` (`rates/private/reaclib_eval.f90`)
+/// on the `reaclib_rates` entries `lo..=hi`, which `get_reaclib_lo_hi`
+/// cached for a reaction (`rates/private/raw_rates.f90:1071-1078`):
+/// `(lambda, dlambda_dlnT, rlambda, drlambda_dlnT)` at $T_9$.
+///
+/// # Errors
+/// [`RatesError::UnknownReaction`] when `lo..=hi` is not the whole range of
+/// one forward handle.
+pub fn eval_reaclib_range(
+    cat: &RatesCatalog,
+    lo: usize,
+    hi: usize,
+    t9: f64,
+) -> Result<(f64, f64, f64, f64), RatesError> {
+    let handle = cat.reaclib_reaction_handle(lo).ok_or_else(|| {
+        RatesError::UnknownReaction(format!("reaclib entry {lo}"))
+    })?;
+    if cat.reaclib_indices_for_reaction(handle) != Some((lo, hi)) {
+        return Err(RatesError::UnknownReaction(format!(
+            "reaclib entries {lo}..={hi} are not the range of '{handle}'"
+        )));
+    }
+    let (is_rev, terms) = cat.reaclib_terms(handle)?;
+    if is_rev {
+        return Err(RatesError::UnknownReaction(format!(
+            "'{handle}' is not a forward reaclib handle"
+        )));
+    }
+    Ok(eval_reaclib_terms(terms, t9, DEFAULT_REACLIB_MIN_T9, false))
+}
+
 /// Evaluates a REACLIB reaction handle
 /// `(forward_rate, dforward_dlnT, reverse_rate, dreverse_dlnT)` at temperature
 /// $T_9 = T / 10^9\,\mathrm{K}$.

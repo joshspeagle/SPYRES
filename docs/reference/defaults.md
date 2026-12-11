@@ -58,7 +58,9 @@ Single-zone Safe Rust microphysics kernels propagate exact forward-mode dual and
 | `SPYRES_NUMERICS_MODE` | `"strict"` | Sets initial process `NumericsMode` (`"strict"` or `"fast"`) when importing `spyres`. |
 | `SPYRES_DATA_DIR` | `~/.cache/spyres/data` | Locates downloaded physics tables and optional test bundles. |
 | `SPYRES_CACHE_DIR` | `~/.cache/spyres/derived` | Stores derived EOS slice caches under a `v1/` subdirectory. Must not overlap `SPYRES_DATA_DIR`. |
-| `SPYRES_DISABLE_RUNTIME_CACHE` | Unset (`False`) | Disables writing derived runtime slice caches when enabled. |
+| `SPYRES_DISABLE_RUNTIME_CACHE` | Unset (`False`) | Disables writing derived runtime slice caches when enabled, and with them the persisted rate-table cache. |
+| `SPYRES_RATES_CACHE` | Unset | Rate-table cache a `star`, `binary` or `astero` run reads and writes, as upstream's `rates_cache_dir` does (`#1656`). Unset: `$SPYRES_CACHE_DIR/v1/rates_cache/<key>`, keyed on the `rates_data` bundle and the source that generates the tables. `off`: no cache, so every table is created. Any other value: that directory. |
+| `SPYRES_RATES_CACHE_REPORT` | Unset | File each run appends its rate-table cache use to (one JSON object per `do_one`), which the harness reads to record the cache state a case ran from. |
 | `SPYRES_REQUIRE_ZERO_SKIPS` | Enabled (`True`) | Fails tests loudly when required local bundles are missing. |
 
 When running concurrent workers or reproducible multi-core benchmarks, cap Safe Rust `rayon` and BLAS/OpenMP threads before starting Python:

@@ -9,8 +9,7 @@ use spyres_rates::{RatesCatalog, ScreeningMode};
 
 use crate::net_get;
 use crate::reverse_pairs::{
-    build_reverse_id_map, reactions_are_stoichiometric_reverses,
-    HARDWIRED_REVERSE_PAIRS,
+    reactions_are_stoichiometric_reverses, HARDWIRED_REVERSE_PAIRS,
 };
 use crate::types::{NetGeneralInfo, ReaclibKind};
 
@@ -38,29 +37,6 @@ fn test_hardwired_reverse_pairs_exist_and_have_exact_reverse_stoichiometry() {
             "hardwired pair ({fwd}, {rev}) must be exact stoichiometric reverses"
         );
     }
-}
-
-#[test]
-fn test_build_reverse_id_map_rejects_non_stoichiometric_extra_pair() {
-    let cat = RatesCatalog::builtin();
-    let rxns = vec![
-        lookup_builtin_reaction(cat, "r_f17_ap_ne20").clone(),
-        lookup_builtin_reaction(cat, "r_o16_pg_f17").clone(),
-        lookup_builtin_reaction(cat, "r_f17_gp_o16").clone(),
-        lookup_builtin_reaction(cat, "r_o14_ap_f17").clone(),
-        lookup_builtin_reaction(cat, "r_c13_an_o16").clone(),
-        lookup_builtin_reaction(cat, "r_n14_gp_c13").clone(),
-    ];
-    let bogus = vec![
-        ("r_f17_ap_ne20".to_string(), "r_o16_pg_f17".to_string()),
-        ("r_f17_gp_o16".to_string(), "r_o14_ap_f17".to_string()),
-        ("r_c13_an_o16".to_string(), "r_n14_gp_c13".to_string()),
-    ];
-    let map = build_reverse_id_map(&rxns, &bogus);
-    assert!(
-        map.is_empty(),
-        "non-stoichiometric reverse pairs must never enter rev_map: {map:?}"
-    );
 }
 
 #[test]
@@ -725,16 +701,21 @@ fn test_try_get_qs_rfe56ec_with_tables_and_fallback() {
 }
 
 #[test]
-fn test_rate_overrides_only_pair_via_rev_map_not_stoichiometry() {
+fn test_rate_override_pairs_reverse_through_lazily_filled_reverse_id_not_stoichiometry(
+) {
     use spyres_rates::RateTable1D;
     use std::sync::Arc;
 
-    // `r_c12_pg_n13` <-> `r_n13_gp_c12`: remove `r_n13_gp_c12` from `HARDWIRED_REVERSE_PAIRS`
-    // and ensure a reaction NOT in `rev_map` (e.g. `r_b8_pg_be7` / custom parsed without
-    // `reverse_pairs`) never pairs via stoichiometric search when overriding (#773).
-    // Here we parse `basic.net`, add both `r_al27_pa_mg24` and `r_mg24_ap_al27` manually via
-    // `add_reaction` (so neither is in `HARDWIRED_REVERSE_PAIRS` nor `parsed.reverse_pairs`),
-    // and override `r_al27_pa_mg24`. Upstream leaves `r_mg24_ap_al27` unpaired (#773).
+    // `r_al27_pa_mg24` and `r_mg24_ap_al27` are added by hand, so neither is
+    // in `HARDWIRED_REVERSE_PAIRS` nor in `reverse_writes`, and no
+    // stoichiometric pairing is made (#773). `r_al27_pa_mg24` is overridden
+    // by a rate table. Creating the table of `r_mg24_ap_al27` at the first
+    // temperature evaluates its reverse REACLIB entry, which stores
+    // `reverse_reaction_id(r_mg24_ap_al27) = r_al27_pa_mg24`
+    // (`rates/private/raw_rates.f90:1112-1120`). From the second temperature
+    // on, `set_raw_rate` finds that reverse in a rate table and takes
+    // `r_mg24_ap_al27` from it by detailed balance (`raw_rates.f90:85-104`),
+    // so its rate changes too (#1656).
     let mut def = crate::parser::ParsedNetDef::parse_from_name("basic.net")
         .expect("basic.net");
     let nuclides = NuclideCatalog::builtin_ref();
@@ -746,7 +727,7 @@ fn test_rate_overrides_only_pair_via_rev_map_not_stoichiometry() {
         .expect("add r_al27_pa_mg24");
     def.add_reaction_by_name("r_mg24_ap_al27")
         .expect("add r_mg24_ap_al27");
-    assert_eq!(def.reverse_pairs, []);
+    assert_eq!(def.reverse_writes, []);
 
     let g_def = NetGeneralInfo::from_parsed(def.clone()).expect("default");
     let tbl = Arc::new(
@@ -756,11 +737,17 @@ fn test_rate_overrides_only_pair_via_rev_map_not_stoichiometry() {
         )
         .expect("load override table"),
     );
-    let g_ov = NetGeneralInfo::from_parsed_with_rate_overrides(
+    let run = crate::run_state::RatesRun::uncached();
+    let g_ov = NetGeneralInfo::from_parsed_in_run(
         def,
         &[(String::from("r_al27_pa_mg24"), tbl)],
+        &run,
     )
     .expect("override");
+    assert_eq!(
+        run.lock().expect("run").reverse_of("r_mg24_ap_al27"),
+        Some("r_al27_pa_mg24")
+    );
 
     let eval_raw = |g: &NetGeneralInfo| -> Vec<f64> {
         let log_t = 8.4_f64;
@@ -788,10 +775,10 @@ fn test_rate_overrides_only_pair_via_rev_map_not_stoichiometry() {
         .expect("r_al27_pa_mg24")
         - 1;
     assert_ne!(raw_ov[i_rev].to_bits(), raw_def[i_rev].to_bits());
-    assert_eq!(
+    assert_ne!(
         raw_ov[i_fwd].to_bits(),
         raw_def[i_fwd].to_bits(),
-        "unpaired reverse must not use stoichiometric fallback (#773)"
+        "r_mg24_ap_al27 follows the table by detailed balance (#1656)"
     );
 }
 

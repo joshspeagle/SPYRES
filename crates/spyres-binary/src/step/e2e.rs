@@ -377,6 +377,9 @@ pub fn run_binary_test_suite_case_with_extras(
     extras: &mut dyn BinaryExtras,
 ) -> Result<BinaryCaseRunReport, StarError> {
     extras.set_staged_case_dir(case_dir);
+    // One `./binary` process: one rates state for both stars (#1656).
+    let rates_run =
+        spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
     let t0 = Instant::now();
     let case_name = case_dir
         .file_name()
@@ -399,6 +402,7 @@ pub fn run_binary_test_suite_case_with_extras(
         // `s% id` is 2 during its `relax_Z` / `relax_Y` startup phases
         // (`binary/private/run_binary_support.f90:222-250`); step dumps of
         // those phases carry that id.
+        rates_run.begin_star();
         let accretor = spyres_star::io::stepdump::with_star_id(2, || {
             init_binary_star_component(
                 case_dir,

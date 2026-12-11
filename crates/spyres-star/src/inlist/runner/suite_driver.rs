@@ -338,6 +338,10 @@ pub fn run_test_suite_case_with_extras(
             } => {
                 crate::io::stepdump::begin_stage();
                 crate::io::phase_tap::begin_stage();
+                // Each `do_one` is one MESA process with its own rates state
+                // (#1656).
+                let _rates_run =
+                    crate::micro::rates_run::RatesRunScope::enter_from_env()?;
                 let bundle = InlistBundle::from_file_in_case_dir_with_options(
                     case_dir, inlist, load_opts,
                 )?;

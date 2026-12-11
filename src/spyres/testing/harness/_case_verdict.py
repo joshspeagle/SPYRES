@@ -989,4 +989,5 @@ def evaluate_case_record(
         full_comparison=full_comp,
         artifacts_comparison=artifacts_comparison,
         numerics_mode=outcome.numerics_mode,
+        rates_cache_state=outcome.rates_cache_state,
     )

@@ -9,12 +9,16 @@ use rayon::prelude::*;
 use spyres_const::LN10;
 use spyres_interp1d::{interp_m3q, CubicCoeffs};
 use spyres_math::{exp, exp10};
+use spyres_rates::rate_table_cache::{
+    read_reaction_from_cache, write_reaction_to_cache, RattabGrid,
+};
 use spyres_rates::{
-    eval_reaction_raw, eval_reaction_raw_with_overrides, RateTable1D,
-    RatesCatalog, ReactionInfo, TFactors,
+    eval_reaclib_range, eval_reaction_raw, eval_reaction_raw_with_overrides,
+    RateTable1D, RatesCatalog, ReactionInfo, TFactors,
 };
 use spyres_utils::is_bad;
 
+use crate::run_state::{RateTableCache, RatesRunState};
 use crate::types::{
     NetError, NetGeneralInfo, NRATTAB, RATTAB_THI, RATTAB_TLO, RATTAB_TSTP,
 };
@@ -25,7 +29,10 @@ pub const MAX_SAFE_RATE_FOR_ANY_TEMP: f64 = 1.0e40;
 
 static LOGTTAB: OnceLock<Vec<f64>> = OnceLock::new();
 static TTAB: OnceLock<Vec<f64>> = OnceLock::new();
-static RATTAB_CACHE: OnceLock<Mutex<HashMap<String, Arc<Vec<CubicCoeffs>>>>> =
+/// Raw tables already evaluated in this process, keyed by reaction and the
+/// reaclib entries they came from; values only, so a run's cache state and
+/// lazy fills are unaffected by what other runs evaluated.
+static RATTAB_CACHE: OnceLock<Mutex<HashMap<String, Arc<Vec<f64>>>>> =
     OnceLock::new();
 
 /// Returns the shared 10,001-point $\log_{10} T$ grid `logttab`.
@@ -223,6 +230,7 @@ pub(crate) fn compute_net_identity_id(
 }
 
 /// Builds the `NRATTAB` cubic spline for one reaction's raw rate table.
+#[cfg(test)]
 ///
 /// Maps `weaklib_only` (`op_code == 2`) sentinel returns (`< 0.0`, returned by
 /// raw REACLIB evaluation before `eval_weak` lookup) to `exp(-99.0)`, matching
@@ -238,8 +246,26 @@ where
     E: std::fmt::Display,
     F: Fn(f64, &TFactors) -> Result<f64, E>,
 {
-    let mut y = Vec::with_capacity(NRATTAB);
-    for idx in 0..NRATTAB {
+    let y = raw_table_values(rxn, logttab, ttab, label, eval_fn)?;
+    spline_values(rxn, logttab, &y, label)
+}
+
+/// `get_net_rates_for_tables` over the whole grid
+/// (`rates/private/rates_support.f90:244-274, 567-599`): the raw rate of
+/// `rxn` at each `ttab` temperature.
+fn raw_table_values<E, F>(
+    rxn: &ReactionInfo,
+    logttab: &[f64],
+    ttab: &[f64],
+    label: &str,
+    eval_fn: F,
+) -> Result<Vec<f64>, NetError>
+where
+    E: std::fmt::Display,
+    F: Fn(f64, &TFactors) -> Result<f64, E>,
+{
+    let mut y = Vec::with_capacity(logttab.len());
+    for idx in 0..logttab.len() {
         let tf = TFactors::from_log_t(logttab[idx], ttab[idx]);
         let raw = eval_fn(ttab[idx], &tf).map_err(|e| {
             NetError::IntegrationError(format!(
@@ -262,7 +288,17 @@ where
         }
         y.push(rate);
     }
-    let coeffs = interp_m3q(logttab, &y).map_err(|e| {
+    Ok(y)
+}
+
+/// The `interp_m3q` interpolant of a raw table (`rates_support.f90:289-304`).
+fn spline_values(
+    rxn: &ReactionInfo,
+    logttab: &[f64],
+    y: &[f64],
+    label: &str,
+) -> Result<Arc<Vec<CubicCoeffs>>, NetError> {
+    let coeffs = interp_m3q(logttab, y).map_err(|e| {
         NetError::IntegrationError(format!(
             "failed to spline {label} '{}': {e}",
             rxn.name
@@ -271,9 +307,72 @@ where
     Ok(Arc::new(coeffs))
 }
 
-pub(crate) fn build_rate_tables_with_overrides(
+/// Interpolants already built in this process, keyed by the raw table's
+/// bits, so nets defined again share one copy.
+type SplineMemo = HashMap<u64, Vec<(Vec<f64>, Arc<Vec<CubicCoeffs>>)>>;
+static SPLINE_MEMO: OnceLock<Mutex<SplineMemo>> = OnceLock::new();
+
+fn shared_spline(
+    rxn: &ReactionInfo,
+    logttab: &[f64],
+    y: &[f64],
+) -> Result<Arc<Vec<CubicCoeffs>>, NetError> {
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    for v in y {
+        fnv1a_update(&mut h, &v.to_bits().to_le_bytes());
+    }
+    let same = |a: &[f64]| {
+        a.len() == y.len()
+            && a.iter().zip(y).all(|(p, q)| p.to_bits() == q.to_bits())
+    };
+    let memo = SPLINE_MEMO.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(c) = memo.lock().ok().and_then(|m| {
+        m.get(&h)?
+            .iter()
+            .find(|(v, _)| same(v))
+            .map(|(_, c)| Arc::clone(c))
+    }) {
+        return Ok(c);
+    }
+    let c = spline_values(rxn, logttab, y, "reaction")?;
+    if let Ok(mut m) = memo.lock() {
+        m.entry(h).or_default().push((y.to_vec(), Arc::clone(&c)));
+    }
+    Ok(c)
+}
+
+/// The rate-table grid of `rates/public/rates_def.f90:295-304`.
+#[must_use]
+pub fn rattab_grid() -> RattabGrid {
+    RattabGrid {
+        thi: RATTAB_THI,
+        tlo: RATTAB_TLO,
+        tstp: RATTAB_TSTP,
+        nrattab: NRATTAB,
+    }
+}
+
+/// How a created table is evaluated.
+#[derive(Clone, PartialEq, Eq)]
+enum TableSource {
+    /// A special rate table, or its reverse by detailed balance
+    /// (`raw_rates.f90:84-123`), with the reverse partner's name.
+    Custom(Option<String>),
+    /// `do_default` from the reaclib entries `lo..=hi`, reversed or not
+    /// (`raw_rates.f90:1023-1135`).
+    Reaclib(bool, usize, usize),
+    /// Any other `set_raw_rate` branch.
+    Other,
+}
+
+/// `do_make_rate_tables` (`rates/private/rates_support.f90:182-317`) for one
+/// net definition in a run: each table is read from the run's rate-table
+/// cache when it is there (`read_reaction_from_cache`, `:350-458`), else
+/// created, which fills the run's lazy caches (#1656), and then written to
+/// the cache (`write_reaction_to_cache`, `:462-514`).
+pub(crate) fn build_rate_tables_in_run(
     reactions: &[ReactionInfo],
-    rev_map: &HashMap<usize, usize>,
+    st: &mut RatesRunState,
     rate_overrides: &[(String, Arc<RateTable1D>)],
 ) -> Result<Vec<Arc<Vec<CubicCoeffs>>>, NetError> {
     let cat = RatesCatalog::builtin();
@@ -292,123 +391,176 @@ pub(crate) fn build_rate_tables_with_overrides(
         }
         override_map.insert(trimmed.to_string(), Arc::clone(tbl));
     }
-
-    let id_to_name: HashMap<usize, &str> =
-        reactions.iter().map(|r| (r.id, r.name.as_str())).collect();
-
-    // Upstream pairs overrides strictly via `reverse_reaction_id` (`rev_map`
-    // from `net_initialize.f90:774-822, 1358-1465` and `raw_rates.f90:82-119`),
-    // never via stoichiometric fallback (#773).
-    let find_reverse_name = |rxn: &ReactionInfo| -> Option<String> {
-        let &r_id = rev_map.get(&rxn.id)?;
-        let &r_name = id_to_name.get(&r_id)?;
-        Some(r_name.to_string())
+    // `raw_rates_records(ir)% use_rate_table`.
+    let use_rate_table = |name: &str| {
+        override_map.contains_key(name)
+            || cat
+                .reaction_id_by_name(name)
+                .and_then(|id| cat.reaction_by_id(id).ok())
+                .is_some_and(|r| r.op_code == 1)
     };
+    // `which` of `rates_support.f90:369-380, 476-485`.
+    let which_of = |st: &RatesRunState, name: &str| -> i32 {
+        let reverse_is_table = st.reverse_of(name).is_some_and(use_rate_table);
+        i32::from(!(use_rate_table(name) || reverse_is_table))
+    };
+    let grid = rattab_grid();
+    let cache_dir = match st.cache() {
+        RateTableCache::Off => None,
+        RateTableCache::Dir(d) => Some(d.clone()),
+    };
+    let suffix = st.cache_suffix().to_string();
 
-    let mut custom_indices: Vec<(usize, Option<String>)> = Vec::new();
-    let mut default_rxns: Vec<&ReactionInfo> = Vec::new();
-    for (idx, rxn) in reactions.iter().enumerate() {
-        let rev_name = find_reverse_name(rxn);
-        let needs_custom = !override_map.is_empty()
+    // `rates_support.f90:212-224`: read what the cache holds.
+    let mut values: Vec<Option<Arc<Vec<f64>>>> = vec![None; reactions.len()];
+    if let Some(dir) = &cache_dir {
+        for (k, rxn) in reactions.iter().enumerate() {
+            if which_of(st, &rxn.name) != 1 {
+                continue;
+            }
+            if let Some(v) =
+                read_reaction_from_cache(dir, &rxn.name, &suffix, 1, &grid)
+            {
+                values[k] = Some(Arc::new(v));
+                st.record_read();
+            }
+        }
+    }
+
+    // `rates_support.f90:244-274`: the first temperature evaluates every
+    // created table in net order, which is when the lazy caches fill; the
+    // later temperatures see what that pass filled, so a reaction whose
+    // reverse it filled and whose reverse is a rate table switches to
+    // detailed balance from the second temperature on
+    // (`raw_rates.f90:84-118`).
+    let source_of = |st: &RatesRunState, rxn: &ReactionInfo| {
+        let rev_name = st.reverse_of(&rxn.name).map(str::to_string);
+        let custom = !override_map.is_empty()
             && (override_map.contains_key(&rxn.name)
                 || rev_name
                     .as_deref()
                     .is_some_and(|rn| override_map.contains_key(rn)));
-        if needs_custom {
-            custom_indices.push((idx, rev_name));
-        } else {
-            default_rxns.push(rxn);
+        custom.then_some(TableSource::Custom(rev_name))
+    };
+    let mut plan: Vec<(usize, TableSource)> = Vec::new();
+    for (k, rxn) in reactions.iter().enumerate() {
+        if values[k].is_some() {
+            continue;
         }
+        let src = match source_of(st, rxn) {
+            Some(custom) => custom,
+            None if rxn.op_code == 0 => {
+                let (rev, lo, hi) = st.default_reaclib_entries(&rxn.name)?;
+                TableSource::Reaclib(rev, lo, hi)
+            }
+            None => TableSource::Other,
+        };
+        plan.push((k, src));
     }
+    let plan: Vec<(usize, TableSource, TableSource)> = plan
+        .into_iter()
+        .map(|(k, first)| {
+            let rest = source_of(st, &reactions[k]).unwrap_or(first.clone());
+            (k, first, rest)
+        })
+        .collect();
 
-    let cache_mutex = RATTAB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut uncached = Vec::new();
-    {
-        let guard = cache_mutex.lock().map_err(|e| {
-            NetError::IntegrationError(format!(
-                "rate table cache mutex poisoned: {e}"
-            ))
-        })?;
-        for rxn in &default_rxns {
-            if !guard.contains_key(&rxn.name) {
-                uncached.push((*rxn).clone());
+    let logttab = global_logttab();
+    let ttab = global_ttab();
+    let memo = RATTAB_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let eval_on = |rxn: &ReactionInfo,
+                   src: &TableSource,
+                   lt: &[f64],
+                   tt: &[f64]|
+     -> Result<Vec<f64>, NetError> {
+        match src {
+            TableSource::Custom(rev_name) => {
+                raw_table_values(rxn, lt, tt, "overridden reaction", |t, tf| {
+                    eval_reaction_raw_with_overrides(
+                        cat,
+                        rxn,
+                        t,
+                        tf,
+                        &override_map,
+                        rev_name.as_deref(),
+                    )
+                })
+            }
+            TableSource::Reaclib(rev, lo, hi) => {
+                raw_table_values(rxn, lt, tt, "reaction", |_, tf| {
+                    eval_reaclib_range(cat, *lo, *hi, tf.t9).map(
+                        |(lambda, _, rlambda, _)| {
+                            if *rev {
+                                rlambda
+                            } else {
+                                lambda
+                            }
+                        },
+                    )
+                })
+            }
+            TableSource::Other => {
+                raw_table_values(rxn, lt, tt, "reaction", |t, tf| {
+                    eval_reaction_raw(cat, rxn, t, tf)
+                })
             }
         }
-    }
-    if !uncached.is_empty() {
-        let logttab = global_logttab();
-        let ttab = global_ttab();
-        let built: Vec<(String, Arc<Vec<CubicCoeffs>>)> = uncached
-            .par_iter()
-            .map(|rxn| {
-                let arc_coeffs = spline_reaction_rate_table(
-                    rxn,
-                    logttab,
-                    ttab,
-                    "reaction",
-                    |t, tf| eval_reaction_raw(cat, rxn, t, tf),
-                )?;
-                Ok((rxn.name.clone(), arc_coeffs))
-            })
-            .collect::<Result<Vec<_>, NetError>>()?;
-        let mut guard = cache_mutex.lock().map_err(|e| {
-            NetError::IntegrationError(format!(
-                "rate table cache mutex poisoned: {e}"
-            ))
-        })?;
-        for (name, arc_c) in built {
-            guard.insert(name, arc_c);
+    };
+    let created: Vec<(usize, Arc<Vec<f64>>)> = plan
+        .par_iter()
+        .map(|(k, first, rest)| {
+            let rxn = &reactions[*k];
+            let key = match (first == rest, first) {
+                (false, _) | (true, TableSource::Custom(_)) => None,
+                (true, TableSource::Reaclib(rev, lo, hi)) => {
+                    Some(format!("{}#{rev}#{lo}#{hi}", rxn.name))
+                }
+                (true, TableSource::Other) => Some(rxn.name.clone()),
+            };
+            if let Some(key) = &key {
+                if let Some(y) =
+                    memo.lock().ok().and_then(|m| m.get(key).cloned())
+                {
+                    return Ok((*k, y));
+                }
+            }
+            let mut y = eval_on(rxn, rest, logttab, ttab)?;
+            if first != rest {
+                y[0] = eval_on(rxn, first, &logttab[..1], &ttab[..1])?[0];
+            }
+            let y = Arc::new(y);
+            if let Some(key) = key {
+                if let Ok(mut m) = memo.lock() {
+                    m.insert(key, Arc::clone(&y));
+                }
+            }
+            Ok((*k, y))
+        })
+        .collect::<Result<Vec<_>, NetError>>()?;
+
+    // `rates_support.f90:308-314`: write every created table.
+    for (k, y) in created {
+        let name = &reactions[k].name;
+        let which = which_of(st, name);
+        st.record_created(name, which);
+        if let Some(dir) = &cache_dir {
+            if let Err(e) =
+                write_reaction_to_cache(dir, name, &suffix, which, &grid, &y)
+            {
+                // Upstream reports and carries on (`rates_support.f90:493-496`).
+                eprintln!("{e}");
+            }
         }
+        values[k] = Some(y);
     }
 
-    let custom_built: HashMap<usize, Arc<Vec<CubicCoeffs>>> =
-        if custom_indices.is_empty() {
-            HashMap::new()
-        } else {
-            let logttab = global_logttab();
-            let ttab = global_ttab();
-            custom_indices
-                .par_iter()
-                .map(|(rxn_idx, rev_name)| {
-                    let rxn = &reactions[*rxn_idx];
-                    let arc_coeffs = spline_reaction_rate_table(
-                        rxn,
-                        logttab,
-                        ttab,
-                        "overridden reaction",
-                        |t, tf| {
-                            eval_reaction_raw_with_overrides(
-                                cat,
-                                rxn,
-                                t,
-                                tf,
-                                &override_map,
-                                rev_name.as_deref(),
-                            )
-                        },
-                    )?;
-                    Ok((*rxn_idx, arc_coeffs))
-                })
-                .collect::<Result<HashMap<_, _>, NetError>>()?
-        };
-
-    let guard = cache_mutex.lock().map_err(|e| {
-        NetError::IntegrationError(format!(
-            "rate table cache mutex poisoned: {e}"
-        ))
-    })?;
     reactions
         .iter()
-        .enumerate()
-        .map(|(idx, rxn)| {
-            if let Some(arc_c) = custom_built.get(&idx) {
-                Ok(Arc::clone(arc_c))
-            } else {
-                guard
-                    .get(&rxn.name)
-                    .map(Arc::clone)
-                    .ok_or_else(|| NetError::MissingReaction(rxn.name.clone()))
-            }
+        .zip(values)
+        .map(|(rxn, y)| {
+            let y =
+                y.ok_or_else(|| NetError::MissingReaction(rxn.name.clone()))?;
+            shared_spline(rxn, logttab, &y)
         })
         .collect()
 }

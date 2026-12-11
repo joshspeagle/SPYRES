@@ -15,5 +15,6 @@ mod net_jacobian;
 mod net_module_hex;
 mod net_r2_oracles;
 mod other_screening_hook;
+mod rates_cache_1656;
 mod special_reactions;
 mod weak_lowt_161;

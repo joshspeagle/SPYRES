@@ -59,6 +59,8 @@ type NetCacheKey = (
         Option<(u64, u64)>,
         Option<SpecialWeakSpec>,
         Option<LocalRateTables>,
+        // (run id, net definition): each star's definition in a run (#1656).
+        (u64, u64),
     ),
 );
 static NET_CACHE: OnceLock<Mutex<HashMap<NetCacheKey, Arc<NetGeneralInfo>>>> =
@@ -233,6 +235,7 @@ fn get_or_load_net_with_star_params(
         max_safe_logt_for_rates,
         special_rate_files,
         special_weak,
+        None,
         None,
     )
 }
@@ -424,6 +427,7 @@ fn get_or_load_net_with_canonical_dir(
     special_rate_files: &[(String, String)],
     special_weak: Option<&SpecialWeakSpec>,
     local_tables: Option<&LocalRateTables>,
+    run: Option<(&spyres_net::RatesRun, u64)>,
 ) -> Result<Arc<NetGeneralInfo>, StarError> {
     let key = net_name.trim();
     let local_stamp =
@@ -440,7 +444,12 @@ fn get_or_load_net_with_canonical_dir(
         use_suzuki_weak_rates,
         max_safe_logt_for_rates.to_bits(),
         special_rate_files.to_vec(),
-        (local_stamp, special_weak.cloned(), local_tables.cloned()),
+        (
+            local_stamp,
+            special_weak.cloned(),
+            local_tables.cloned(),
+            run.map_or((0, 0), |(r, d)| (r.id(), d)),
+        ),
     );
     let cache = NET_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guard) = cache.lock() {
@@ -471,10 +480,18 @@ fn get_or_load_net_with_canonical_dir(
             rate_overrides.push((name, tbl));
         }
     }
-    let mut loaded = NetGeneralInfo::from_name_or_dir_with_rate_overrides(
+    let isolated;
+    let rates_run = if let Some((r, _)) = run {
+        r
+    } else {
+        isolated = spyres_net::RatesRun::uncached();
+        &isolated
+    };
+    let mut loaded = NetGeneralInfo::from_name_or_dir_in_run(
         key,
         canonical_dir,
         &rate_overrides,
+        rates_run,
     )
     .map_err(|e| {
         StarError::MicrophysicsError(format!(
@@ -616,6 +633,7 @@ pub fn resolve_model_net(
         &special_rate_files,
         SpecialWeakSpec::from_job(j).as_ref(),
         local_tables.as_ref(),
+        Some((&model.rates_run, model.net_definition)),
     )?;
     if net_info.num_isos != model.species {
         return Err(StarError::MicrophysicsError(format!(
@@ -828,6 +846,8 @@ pub fn set_net(
     search_dir: Option<&Path>,
 ) -> Result<(), StarError> {
     let trimmed = model.job.net_name.trim().to_string();
+    // A new definition of the star's net (`star/private/net.f90:589-691`).
+    model.net_definition = crate::micro::rates_run::next_net_definition();
     let net_info = get_or_load_net(&trimmed, search_dir)?;
     let new_chem_id = net_info.chem_id.clone();
     let new_species = new_chem_id.len();
@@ -945,6 +965,9 @@ pub fn change_model_network_with_adjust(
     adjust_abundances_for_new_isos: bool,
 ) -> Result<(), StarError> {
     let trimmed = new_net_name.trim();
+    // A new definition of the star's net (`star/private/adjust_xyz.f90:51-59`
+    // -> `set_net`, `star/private/net.f90:589-691`).
+    model.net_definition = crate::micro::rates_run::next_net_definition();
     let net_info = get_or_load_net(trimmed, search_dir)?;
     let new_chem_id = net_info.chem_id.clone();
     let new_species = new_chem_id.len();

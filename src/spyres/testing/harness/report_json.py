@@ -187,6 +187,7 @@ def record_to_dict(
         "required_termination": rec.required_termination,
         "verdict": rec.verdict,
         "numerics_mode": rec.numerics_mode,
+        "rates_cache_state": rec.rates_cache_state,
         "executed": rec.executed,
         "run_status": rec.run_status,
         "observed_termination": rec.observed_termination,

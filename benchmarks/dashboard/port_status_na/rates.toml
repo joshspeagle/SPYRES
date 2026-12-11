@@ -286,31 +286,7 @@ routine = "show_reaction_rates_from_cache"
 first = 206
 last = 211
 category = "debug"
-reason = "CLI diagnostic printing '# T8 rate' from an unformatted Fortran rate-cache binary file to stdout (do_show_reaction_from_cache); SPYRES uses in-memory RATTAB_CACHE splines without binary disk cache files."
-
-[[na]]
-upstream_path = "rates/private/rates_support.f90"
-routine = "reaction_filename"
-first = 320
-last = 348
-category = "fortran_io"
-reason = "Builds the per-reaction rate-table cache file name; the crate has no cache files."
-
-[[na]]
-upstream_path = "rates/private/rates_support.f90"
-routine = "read_reaction_from_cache"
-first = 352
-last = 457
-category = "fortran_io"
-reason = "Reads a rate-table cache file; the crate has no cache files."
-
-[[na]]
-upstream_path = "rates/private/rates_support.f90"
-routine = "write_reaction_to_cache"
-first = 461
-last = 514
-category = "fortran_io"
-reason = "Writes a rate-table cache file; the crate has no cache files."
+reason = "CLI diagnostic printing '# T8 rate' from an unformatted Fortran rate-cache binary file to stdout (do_show_reaction_from_cache); no star, binary or astero run calls it. SPYRES reads and writes the same cache files (`crates/spyres-rates/src/rate_table_cache.rs`, #1656)."
 
 [[na]]
 upstream_path = "rates/private/reaclib_print.f90"

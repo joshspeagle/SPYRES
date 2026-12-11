@@ -32,6 +32,7 @@ fn load(dir: &Path, local: Option<&LocalRateTables>) -> Arc<NetGeneralInfo> {
         &[],
         None,
         local,
+        None,
     )
     .expect("load nco.net")
 }
@@ -90,6 +91,7 @@ fn test_special_rate_files_follow_local_rate_tables_dir_and_list_wins() {
         )],
         None,
         Some(&local),
+        None,
     )
     .expect("load nco.net");
     let _ = std::fs::remove_file(&special);
