@@ -196,7 +196,7 @@ impl NeuRate {
     /// specific rate ($\epsilon = Q / \rho$ in $\mathrm{erg\,g^{-1}\,s^{-1}}$).
     ///
     /// This is the operand order of the `sreco` conversion in
-    /// `neu/private/mod_neu.f90:357-361`; see [`Self::to_specific_deni_lhs`]
+    /// `neu/private/mod_neu.f90:357-361`; see `to_specific_deni_lhs`
     /// for the other four channels.
     #[must_use]
     pub fn to_specific(self, deni: f64) -> Self {
