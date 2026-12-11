@@ -4,16 +4,6 @@
 [[test_gaps]]
 kind = "rust_ignore"
 crate = "spyres-star"
-file = "crates/spyres-star/src/unit_tests/core_hydro_evolve.rs"
-test_name = "test_solve_henyey_step_converges_on_perturbed_model"
-issue = "#154"
-role = "physics_gap"
-expect_fail_when_run = true
-reason = "With the upstream pre-MS builder (build_pre_ms_model, star/private/pre_ms_model.f90), a forced 10-yr step on this coarse 1 Msun pre-MS model (pre_ms_d_log10_P = 0.15, 46 zones) ends in a singular block-tridiagonal matrix at zone 27 (equ_L); it converged only on the previous stand-in builder's model. This setup has not been run in MESA."
-
-[[test_gaps]]
-kind = "rust_ignore"
-crate = "spyres-star"
 file = "crates/spyres-star/tests/micro/op_mono_get_kap_286.rs"
 test_name = "get_kap_mombarg_matches_mesa_26_4_1_bit_for_bit"
 issue = "#286"

@@ -51,7 +51,7 @@ use spyres_gyre::atmos::{
 use spyres_gyre::atmos_cutoff::eval_atmos_cutoff_freqs;
 use spyres_gyre::cheb_fit_m::ChebFit;
 use spyres_gyre::constants::GyreConstants;
-use spyres_gyre::context::{Context, StateR};
+use spyres_gyre::context::{Context, StateC, StateR};
 use spyres_gyre::diff::{Diff, DiffScheme};
 use spyres_gyre::ext_complex::{self, ExtC};
 use spyres_gyre::ext_real::{self, exponent, fraction, ExtR};
@@ -1216,10 +1216,11 @@ fn generate_kernels() -> Vec<String> {
     let mut vt2 = [0.0; 4];
     let svd_r =
         svd::dgesvd(2, 2, &mut a2_s, &mut u2, &mut vt2, 10).expect("dgesvd");
-    let (vh_r, info_r) =
-        f64::sing_decompose_vh(2, &mut a2_vh).expect("sing_decompose_vh r");
-    assert_eq!(info_r, svd_r.info);
-    assert_eq!(vh_r, vt2);
+    let sd_r = f64::sing_decompose(2, &mut a2_vh).expect("sing_decompose r");
+    assert_eq!(svd_r.info, 0);
+    assert_eq!(sd_r.v_h, vt2);
+    assert_eq!(sd_r.u, u2);
+    assert_eq!(sd_r.sigma, svd_r.s);
     for v in svd_r.s {
         r.r(Ok(v));
     }
@@ -1240,10 +1241,11 @@ fn generate_kernels() -> Vec<String> {
     let mut vtc2 = [Cplx::new(0.0, 0.0); 4];
     let svd_c =
         zsvd::zgesvd(2, 2, &mut ac2_s, &mut uc2, &mut vtc2, 6).expect("zgesvd");
-    let (vh_c, info_c) =
-        Cplx::sing_decompose_vh(2, &mut ac2_vh).expect("sing_decompose_vh c");
-    assert_eq!(info_c, svd_c.info);
-    assert_eq!(vh_c, vtc2);
+    let sd_c = Cplx::sing_decompose(2, &mut ac2_vh).expect("sing_decompose c");
+    assert_eq!(svd_c.info, 0);
+    assert_eq!(sd_c.v_h, vtc2);
+    assert_eq!(sd_c.u, uc2);
+    assert_eq!(sd_c.sigma, svd_c.s);
     for v in svd_c.s {
         r.r(Ok(v));
     }
@@ -1694,19 +1696,30 @@ fn direct_submodule_apis_match_mesa_bit_for_bit() {
     let wrot = cx_ad.omega_rot(gr_ad.pt_o()).expect("omega_rot");
     let _ = cx_ad.omega_c_r(wrot, 0.5);
     let _ = cx_ad.omega_c_c(wrot, Cplx::new(0.5, 0.01));
-    let _ = cx_ad.lambda_r(wrot, 0.5);
-    let _ = cx_ad.l_e_r(wrot, 0.5);
-    let _ = cx_ad.lambda_c(wrot).expect("lambda_c");
-    let _ = cx_ad.l_e_c(wrot).expect("l_e_c");
+    let _ = cx_ad.lambda_r(wrot, 0.5).expect("lambda_r");
+    let _ = cx_ad.l_e_r(wrot, 0.5).expect("l_e_r");
+    let st_c = StateC {
+        omega: Cplx::new(0.5, 0.01),
+        omega_r: 0.5,
+    };
+    let _ = cx_ad.lambda_c_st(wrot, &st_c).expect("lambda_c");
+    let _ = cx_ad.l_e_c_st(wrot, &st_c).expect("l_e_c");
     let st_r = StateR { omega: 0.5 };
     let _ = cx_ad.eps_rho_r(&st_r, gr_ad.pt_i()).expect("eps_rho_r");
     let _ = cx_ad.eps_t_r(&st_r, gr_ad.pt_i()).expect("eps_t_r");
     cx_ad.set_omega_rot(wrot);
 
     let nr = NullRot::new(md_ad);
-    let rm = RotModel::new(md_ad, &rt_ad).expect("RotModel");
-    assert_eq!(Rot::<f64>::lambda(&nr, wrot, 0.5), rm.lambda(wrot, 0.5));
-    assert_eq!(Rot::<f64>::l_e(&nr, wrot, 0.5), rm.l_e(wrot, 0.5));
+    let rm = RotModel::new(md_ad, &rt_ad, "").expect("RotModel");
+    let half = Cplx::from_real(0.5);
+    assert_eq!(
+        Rot::<f64>::lambda(&nr, wrot, 0.5).unwrap(),
+        rm.lambda(wrot, half).unwrap().re
+    );
+    assert_eq!(
+        Rot::<f64>::l_e(&nr, wrot, 0.5).unwrap(),
+        rm.l_e(wrot, half).unwrap().re
+    );
 
     let mut ad_bp =
         AdBvp::new(&cx_ad, &gr_ad, md_ad, &nm_ad, &os_ad).expect("AdBvp");

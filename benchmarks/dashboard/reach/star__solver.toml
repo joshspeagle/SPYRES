@@ -15,8 +15,8 @@
 schema_version = 1
 
 [census]
-cases = 103
-case_set_sha256 = "7c8c0c776027ccfa08117b6f1d07e7ef3302830673d750e5f3f68c5c9beb2d41"
+cases = 106
+case_set_sha256 = "28164ea473abaa03f82cc12252b66d7c3a55be69e2fcdf98545108db3eb64776"
 
 [[source]]
 reference = "benchmarks/fortran_mesa/eos_pgas_ion_oracles/mesa_26_4_1_eos_pgas_ion_oracles.tsv"
@@ -48,6 +48,12 @@ reference_sha256 = "d42ed067910c93aadaf5ed9a9bca1538a35d62b872b2dbb8848cdb22a65c
 rows = 2885
 rows_differing_under_coverage = []
 
+[[source]]
+reference = "benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"
+reference_sha256 = "23791c5cd29821c34ac30e4f76816d7881b968437de3398aa57b669551581242"
+rows = 21172
+rows_differing_under_coverage = []
+
 [[routine]]
 id = "eos/private/eosdt_eval.f90::get1_for_eosdt"
 case_taken_count = 16
@@ -70,6 +76,1094 @@ case_taken_count = 12
 unreached_count = 11
 unreached = [976, 978, 980, 1001, 1004, 1005, 1006, 1009, 1010, 1011, 1014]
 sources = ["benchmarks/fortran_mesa/eos_pgas_ion_oracles/mesa_26_4_1_eos_pgas_ion_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::build_T_tau"
+case_taken_count = 12
+unreached_count = 2
+unreached = [1112, 1113]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::build_T_tau::eos_proc_for_build_T_tau"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::build_atm"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::eos_proc"
+case_taken_count = 21
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_T_tau"
+case_taken_count = 24
+unreached_count = 5
+unreached = [257, 258, 262, 263, 303]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_T_tau::eos_proc_for_get_T_tau"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_T_tau::kap_proc_for_get_T_tau"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_T_tau_id"
+case_taken_count = 9
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_atm_PT"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_atm_PT_legacy_grey_and_kap"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_atm_tau_base"
+case_taken_count = 14
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_irradiated"
+case_taken_count = 18
+unreached_count = 1
+unreached = [770]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_irradiated::eos_proc_for_get_irradiated"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_irradiated::kap_proc_for_get_irradiated"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_table"
+case_taken_count = 88
+unreached_count = 6
+unreached = [549, 550, 551, 563, 564, 565]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::get_table_id"
+case_taken_count = 7
+unreached_count = 1
+unreached = [723]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/atm_support.f90::kap_proc"
+case_taken_count = 8
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::get_RSP2_conv_velocity"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::get_etrb"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::get_etrb_start"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::get_face_weights_ad_support"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::get_w"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::get_w_start"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::shift_m1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::shift_p1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::unwrap"
+case_taken_count = 36
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap"
+case_taken_count = 36
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_ChiRho_p1"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_ChiT_p1"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_Cp_p1"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_Hp_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_L_00"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_L_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_L_p1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_Peos_00"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_Peos_m1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_Peos_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_T_00"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_T_m1"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_T_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_d_00"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_d_00_start"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_d_m1"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_d_m1_start"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_d_p1"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_d_p1_start"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_dxh_lnR"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_dxh_lnT"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_dxh_lnd"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_dxh_u_face"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_dxh_v_face"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_e_00"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_e_m1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_e_p1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_etrb_00"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_etrb_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_etrb_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_gamma1_00"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_gamma1_m1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_gamma1_p1"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_geff_face"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_grad_ad_p1"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_jrot_00"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_jrot_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_jrot_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_kap_00"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_kap_m1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_kap_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_latent_ddlnRho_00"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_latent_ddlnRho_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_latent_ddlnRho_p1"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_latent_ddlnT_00"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_latent_ddlnT_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_latent_ddlnT_p1"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnPeos_00"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnPeos_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnPeos_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnR_00"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnR_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnR_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnT_00"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnT_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnT_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnd_00"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnd_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_lnd_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_omega_00"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_omega_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_omega_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_opt_time_center_r_00"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_opt_time_center_r_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_opt_time_center_r_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_opt_time_center_u_00"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_opt_time_center_u_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_opt_time_center_u_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_opt_time_center_v_00"
+case_taken_count = 9
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_opt_time_center_v_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_opt_time_center_v_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_r_00"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_r_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_r_p1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_s_00"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_s_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_s_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_u_00"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_u_face_00"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_u_face_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_u_face_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_u_m1"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_u_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_v_00"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_v_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_v_p1"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_w_div_wc_00"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_w_div_wc_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_w_div_wc_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_w_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_xtra1_00"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_xtra1_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_xtra1_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_xtra2_00"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_xtra2_m1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/auto_diff_support.f90::wrap_xtra2_p1"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/brunt.f90::do_brunt_B"
+case_taken_count = 18
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/brunt.f90::do_brunt_B::smooth_brunt_B"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/brunt.f90::do_brunt_B_MHM_form"
+case_taken_count = 17
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/brunt.f90::do_brunt_N2"
+case_taken_count = 27
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/brunt.f90::get_brunt_B"
+case_taken_count = 29
+unreached_count = 4
+unreached = [300, 301, 302, 303]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/eos_support.f90::get_eos"
+case_taken_count = 13
+unreached_count = 4
+unreached = [68, 73, 74, 75]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/eos_support.f90::solve_eos_given_DE"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/eos_support.f90::solve_eos_given_DEgas"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/eos_support.f90::solve_eos_given_DP"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/eos_support.f90::solve_eos_given_DS"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/eos_support.f90::solve_eos_given_PT"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/eos_support.f90::solve_eos_given_PgasT"
+case_taken_count = 8
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/eos_support.f90::solve_eos_given_PgasT_auto"
+case_taken_count = 10
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -161,6 +1255,54 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/hydro_energy.f90::eval1_A_times_v_face_ad"
+case_taken_count = 16
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_energy.f90::eval1_work"
+case_taken_count = 66
+unreached_count = 5
+unreached = [683, 750, 752, 754, 760]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_energy.f90::eval_dwork"
+case_taken_count = 17
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_energy.f90::eval_simple_PdV_work"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_energy.f90::get1_energy_eqn"
+case_taken_count = 30
+unreached_count = 1
+unreached = [104]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_energy.f90::get1_energy_eqn::check_dequ"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/hydro_energy.f90::get1_energy_eqn::init"
 case_taken_count = 10
 unreached_count = 0
@@ -201,11 +1343,27 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/hydro_energy.f90::get1_energy_eqn::setup_dwork_dm"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/hydro_energy.f90::get1_energy_eqn::setup_eps_grav"
 case_taken_count = 13
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_energy.f90::get1_energy_eqn::setup_sources_and_others"
+case_taken_count = 47
+unreached_count = 17
+unreached = [229, 231, 232, 253, 254, 255, 256, 260, 262, 287, 288, 289, 290, 296, 297, 298, 299]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -249,11 +1407,59 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/hydro_eqns.f90::PT_eqns_surf::set_compression_BC"
+case_taken_count = 10
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_eqns.f90::PT_eqns_surf::set_fixed_vsurf_outer_BC"
+case_taken_count = 7
+unreached_count = 1
+unreached = [1109]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_eqns.f90::PT_eqns_surf::set_momentum_BC"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/hydro_eqns.f90::do1_density_eqn"
 case_taken_count = 13
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_eqns.f90::do1_dj_rot_dt_eqn"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_eqns.f90::do1_w_div_wc_eqn"
+case_taken_count = 33
+unreached_count = 3
+unreached = [644, 645, 648]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_eqns.f90::eval_equ"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -265,6 +1471,30 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/hydro_eqns.f90::eval_equ_for_solver::check_dxa"
+case_taken_count = 3
+unreached_count = 2
+unreached = [529, 534]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_eqns.f90::eval_equ_for_solver::fix_d_eos_dxa_partials"
+case_taken_count = 31
+unreached_count = 19
+unreached = [420, 421, 430, 431, 437, 444, 445, 450, 451, 455, 456, 461, 462, 463, 481, 482, 485, 501, 505]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_momentum.f90::do1_momentum_eqn"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/hydro_momentum.f90::do1_radius_eqn"
 case_taken_count = 14
 unreached_count = 0
@@ -273,11 +1503,35 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/hydro_momentum.f90::do_surf_momentum_eqn"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_momentum.f90::expected_HSE_grav_term"
+case_taken_count = 8
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/hydro_momentum.f90::expected_non_HSE_term"
 case_taken_count = 30
 unreached_count = 2
 unreached = [411, 412]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_momentum.f90::get1_momentum_eqn"
+case_taken_count = 24
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -305,6 +1559,14 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/hydro_momentum.f90::get1_momentum_eqn::setup_dPtot"
+case_taken_count = 2
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/hydro_momentum.f90::get1_momentum_eqn::setup_d_mlt_Pturb"
 case_taken_count = 8
 unreached_count = 0
@@ -329,11 +1591,43 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/hydro_momentum.f90::get_dPtot_face_info"
+case_taken_count = 34
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_riemann.f90::do1_Riemann_momentum_eqn"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_riemann.f90::do1_dudt_eqn"
+case_taken_count = 47
+unreached_count = 1
+unreached = [148]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/hydro_riemann.f90::do1_dudt_eqn::setup_diffusion_source"
 case_taken_count = 22
 unreached_count = 16
 unreached = [260, 261, 262, 263, 264, 266, 268, 269, 270, 271, 272, 274, 276, 277, 278, 279]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_riemann.f90::do1_dudt_eqn::setup_geometry_source"
+case_taken_count = 8
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -361,6 +1655,14 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/hydro_riemann.f90::do_surf_Riemann_dudt_eqn"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/hydro_riemann.f90::do_uface_and_Pface"
 case_taken_count = 4
 unreached_count = 0
@@ -374,6 +1676,14 @@ case_taken_count = 6
 unreached_count = 1
 unreached = [313]
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_temperature.f90::do1_alt_dlnT_dm_eqn"
+case_taken_count = 35
+unreached_count = 2
+unreached = [88, 95]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -409,6 +1719,238 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/hydro_vars.f90::get_surf_PT"
+case_taken_count = 32
+unreached_count = 2
+unreached = [968, 977]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_Teff"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_Teff_info_for_eqns"
+case_taken_count = 38
+unreached_count = 18
+unreached = [422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 440, 444, 445, 446, 455, 459, 462]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_basic_vars"
+case_taken_count = 11
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_cgrav"
+case_taken_count = 6
+unreached_count = 2
+unreached = [767, 768]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_final_vars"
+case_taken_count = 27
+unreached_count = 3
+unreached = [158, 159, 160]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_grads"
+case_taken_count = 52
+unreached_count = 2
+unreached = [1088, 1089]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_grads::compute_smoothed_brunt_B"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_hydro_vars"
+case_taken_count = 64
+unreached_count = 9
+unreached = [569, 573, 574, 588, 589, 594, 595, 597, 651]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_some_vars"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_vars"
+case_taken_count = 8
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::set_vars_if_needed"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::unpack_xh"
+case_taken_count = 63
+unreached_count = 2
+unreached = [347, 348]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/hydro_vars.f90::update_vars"
+case_taken_count = 18
+unreached_count = 2
+unreached = [260, 261]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/ionization_potentials.f90::set_ionization_potentials"
+case_taken_count = 32
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/kap_support.f90::frac_op_mono"
+case_taken_count = 22
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/kap_support.f90::fraction_of_op_mono"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/kap_support.f90::get_kap"
+case_taken_count = 117
+unreached_count = 81
+unreached = [280, 281, 303, 304, 305, 306, 310, 319, 322, 323, 328, 330, 331, 332, 336, 341, 342, 343, 345, 346, 347, 348, 355, 356, 357, 358, 359, 385, 391, 392, 403, 406, 411, 413, 414, 415, 416, 417, 418, 419, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429, 430, 431, 432, 433, 434, 436, 440, 447, 449, 450, 451, 452, 453, 454, 455, 456, 459, 460, 461, 464, 469, 470, 471, 487, 512, 513, 514, 517, 520, 521, 522]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/kap_support.f90::prepare_kap"
+case_taken_count = 2
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/kap_support.f90::setup_for_op_mono"
+case_taken_count = 27
+unreached_count = 16
+unreached = [83, 84, 89, 91, 95, 97, 98, 99, 100, 101, 108, 110, 111, 112, 113, 114]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/micro.f90::do_eos"
+case_taken_count = 2
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/micro.f90::do_eos_for_cell"
+case_taken_count = 30
+unreached_count = 8
+unreached = [330, 335, 336, 344, 345, 363, 367, 368]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/micro.f90::do_eos_for_cell::store_stuff"
+case_taken_count = 7
+unreached_count = 3
+unreached = [403, 407, 408]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/micro.f90::do_kap_for_cell"
+case_taken_count = 37
+unreached_count = 4
+unreached = [611, 617, 618, 619]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/micro.f90::set_eos_with_mask"
+case_taken_count = 7
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/micro.f90::set_micro_vars"
+case_taken_count = 70
+unreached_count = 35
+unreached = [112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 133, 134, 136, 137, 138, 139, 141, 142, 143, 144, 145, 146, 148, 172, 173]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/micro.f90::set_micro_vars::do1_neu_kap"
+case_taken_count = 9
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/micro.f90::set_micro_vars::set_eos"
+case_taken_count = 8
+unreached_count = 2
+unreached = [203, 204]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/micro.f90::store_eos_for_cell"
+case_taken_count = 55
+unreached_count = 4
+unreached = [519, 523, 541, 542]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/mix_info.f90::set_RTI_mixing_info"
 case_taken_count = 56
 unreached_count = 2
@@ -425,11 +1967,131 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/mod_typical_charge.f90::chi_effective"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mod_typical_charge.f90::chi_info"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mod_typical_charge.f90::eval_typical_charge"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/mod_typical_charge.f90::get_typical_charge"
+case_taken_count = 15
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/net.f90::default_set_op_mono_factors"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/net.f90::default_set_rate_factors"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/net.f90::do1_net"
+case_taken_count = 73
+unreached_count = 10
+unreached = [161, 191, 192, 243, 297, 298, 375, 376, 377, 378]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/net.f90::do_micro_change_net"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/net.f90::do_net"
+case_taken_count = 29
+unreached_count = 1
+unreached = [81]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/net.f90::net_tables"
+case_taken_count = 25
+unreached_count = 1
+unreached = [756]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/net.f90::save_rates"
+case_taken_count = 8
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/net.f90::set_net"
+case_taken_count = 36
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/neu.f90::do_clear_neu_for_cell"
+case_taken_count = 11
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/neu.f90::do_neu_for_cell"
 case_taken_count = 20
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/micro_neu_oracles/mesa_26_4_1_micro_neu_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/solver_support.f90::Bdomain"
+case_taken_count = 33
+unreached_count = 4
+unreached = [693, 697, 698, 699]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/solver_support.f90::Bdomain::clip_so_non_negative"
+case_taken_count = 10
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -446,6 +2108,30 @@ case_taken_count = 12
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/solver_oracles/mesa_26_4_1_solver_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/solver_support.f90::eval_equations"
+case_taken_count = 23
+unreached_count = 4
+unreached = [114, 116, 133, 135]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/solver_support.f90::force_another_iteration"
+case_taken_count = 10
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/solver_support.f90::inspectB"
+case_taken_count = 3
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -481,6 +2167,22 @@ sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_or
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/solver_support.f90::sizeB"
+case_taken_count = 86
+unreached_count = 4
+unreached = [349, 353, 354, 355]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/solver_support.f90::sizequ"
+case_taken_count = 56
+unreached_count = 14
+unreached = [241, 242, 243, 246, 248, 249, 250, 251, 252, 253, 265, 266, 267, 268]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/star_bcyclic.f90::bcyclic_factor"
 case_taken_count = 55
 unreached_count = 0
@@ -497,11 +2199,179 @@ sources = ["benchmarks/fortran_mesa/solver_oracles/mesa_26_4_1_solver_oracles.ts
 unmeasured_sources = []
 
 [[routine]]
+id = "star/private/star_bcyclic.f90::cycle_onestep"
+case_taken_count = 29
+unreached_count = 1
+unreached = [241]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_bcyclic.f90::cycle_rhs"
+case_taken_count = 17
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_bcyclic.f90::cycle_solve"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_bcyclic.f90::dense_factor"
+case_taken_count = 8
+unreached_count = 2
+unreached = [614, 616]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_bcyclic.f90::dense_factor::factor_with_DGESVX"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_bcyclic.f90::dense_solve"
+case_taken_count = 8
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
 id = "star/private/star_bcyclic.f90::dense_solve1"
 case_taken_count = 8
 unreached_count = 3
 unreached = [919, 920, 922]
 sources = ["benchmarks/fortran_mesa/solver_oracles/mesa_26_4_1_solver_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_bcyclic.f90::dense_solve1::solve1_with_DGESVX"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_bcyclic.f90::dense_solve::solve_with_DGESVX"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver"
+case_taken_count = 12
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::adjust_correction"
+case_taken_count = 65
+unreached_count = 11
+unreached = [774, 819, 822, 823, 824, 826, 827, 944, 945, 946, 947]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::apply_coeff"
+case_taken_count = 17
+unreached_count = 8
+unreached = [963, 964, 965, 966, 970, 971, 972, 976]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::do_equations"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::do_solver_work"
+case_taken_count = 228
+unreached_count = 49
+unreached = [197, 198, 199, 200, 201, 202, 204, 205, 206, 207, 208, 209, 222, 228, 229, 231, 232, 286, 290, 292, 294, 343, 344, 385, 386, 395, 399, 405, 429, 433, 434, 439, 447, 448, 515, 526, 527, 528, 529, 530, 531, 553, 554, 585, 586, 587, 588, 589, 590]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::eval_f"
+case_taken_count = 9
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::eval_slope"
+case_taken_count = 5
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::factor_mtx"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::get_message"
+case_taken_count = 9
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::set_param_defaults"
+case_taken_count = 6
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::solve_equ"
+case_taken_count = 14
+unreached_count = 2
+unreached = [1006, 1039]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::do_solver::solve_mtx"
+case_taken_count = 4
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/star_solver.f90::solver"
+case_taken_count = 8
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -518,6 +2388,70 @@ case_taken_count = 11
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::Hp_cell_for_Chi"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::compute_Chi_cell"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::compute_Chi_div_w_face"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::compute_d_v_div_r"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::compute_d_v_div_r_face"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::compute_d_v_div_r_opt_time_center_face"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::compute_rho_form_of_d_v_div_r_face"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::compute_rho_form_of_d_v_div_r_face_opt_time_center"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []
 
 [[routine]]
@@ -542,4 +2476,172 @@ case_taken_count = 0
 unreached_count = 0
 unreached = []
 sources = ["benchmarks/fortran_mesa/hydro_eqns_oracles/mesa_26_4_1_hydro_eqns_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::get_TDC_alfa_beta_face_weights"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::set_viscosity_vars_TDC"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro.f90::wrap_Hp_cell"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::check_new_lnR2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::find_xm_anchor2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::get_PT_surf2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::interpolate1_cell_val2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::interpolate1_face_val2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::interpolate1_xa2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::rescale_xa2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::revise_lnT_for_QHSE2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::set_Hp_face2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::set_new_lnd2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::set_xm_new2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::set_xm_old2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/tdc_hydro_support.f90::remesh_for_TDC_pulsations::setvars2"
+case_taken_count = 0
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/turb_support.f90::Get_results"
+case_taken_count = 73
+unreached_count = 7
+unreached = [265, 273, 315, 403, 404, 413, 414]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/turb_support.f90::Get_results::set_superad_reduction"
+case_taken_count = 1
+unreached_count = 0
+unreached = []
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/turb_support.f90::check_if_must_fall_back_to_MLT"
+case_taken_count = 3
+unreached_count = 1
+unreached = [53]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
+unmeasured_sources = []
+
+[[routine]]
+id = "star/private/turb_support.f90::do1_mlt_eval"
+case_taken_count = 25
+unreached_count = 1
+unreached = [186]
+sources = ["benchmarks/fortran_mesa/star_solver_r2_oracles/mesa_26_4_1_star_solver_r2_oracles.tsv"]
 unmeasured_sources = []

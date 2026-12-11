@@ -132,6 +132,22 @@ impl ExtR {
         }
     }
 
+    /// `fraction(rx)` (`fraction_`, `ext_real_m.fypp:669-682`): the stored
+    /// fractional part.
+    #[must_use]
+    #[inline]
+    pub const fn fraction(self) -> f64 {
+        self.f
+    }
+
+    /// `exponent(rx)` (`exponent_`, `ext_real_m.fypp:686-699`): the stored
+    /// exponent.
+    #[must_use]
+    #[inline]
+    pub const fn exponent(self) -> i32 {
+        self.e
+    }
+
     /// `valid(rx)` (`valid_`).
     #[must_use]
     pub fn valid(self) -> bool {

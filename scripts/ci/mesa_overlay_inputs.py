@@ -3,11 +3,13 @@
 """Validate the inputs of the ``mesa-overlay`` workflow and plan its jobs.
 
 The workflow builds MESA 26.4.1 with the MESA SDK on a hosted runner and runs
-upstream test cases against one of two instrumented overlays: the gcov
+upstream test cases against one of two instrumented overlays, the gcov
 coverage overlay (``benchmarks/fortran_mesa/coverage/``) or the record/replay
-capture overlay (``benchmarks/fortran_mesa/replay/``). Its free-text inputs
-reach this script only through environment variables, never through shell
-interpolation.
+capture overlay (``benchmarks/fortran_mesa/replay/``), or, in ``artifacts``
+mode, against the pristine tree to keep every declared output
+(``scripts/mesa_reference/capture_mesa_artifacts.py``, ``#1024``). Its
+free-text inputs reach this script only through environment variables, never
+through shell interpolation.
 
 ``plan``
     Reads ``MODE``, ``CASES``, ``BUILD_RUN_ID``, ``TIMEOUT_SEC``,
@@ -36,7 +38,7 @@ from case_run_inputs import (
     parse_cases,
 )
 
-MODES = ("build", "gcov", "capture")
+MODES = ("build", "gcov", "capture", "artifacts")
 # Time added to a case's run limit for the build download, the overlay
 # build of a capture run, the data unpacking and the uploads (minutes;
 # measured about 7 minutes before a gcov run starts on a hosted runner).
@@ -55,6 +57,10 @@ GCOV_DEFAULT_RSS_GB = 8.0
 GCOV_MAX_RSS_GB = 14.0
 # run_capture.py default --timeout-sec.
 CAPTURE_TIMEOUT_SEC = 1800
+# artifacts mode: the gcov rule (max(1800, 6 x MESA wall time)) capped by the
+# job limit instead of 14400 s; a hosted runner ran the slowest case,
+# star/20M_z2m2_high_rotation, in 15581 s under gcov.
+ARTIFACTS_TIMEOUT_MULT = 6.0
 MAX_MODELS = 1000
 _RUN_ID_RE = re.compile(r"[1-9][0-9]{0,19}")
 _ZONES_RE = re.compile(r"[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*")
@@ -116,8 +122,23 @@ def gcov_timeout(wall: float | None, override: int | None) -> int:
     return min(GCOV_MAX_TIMEOUT_SEC, eff)
 
 
+def artifacts_timeout(wall: float | None, override: int | None) -> int:
+    """Returns the per-case limit of an ``artifacts`` run (s).
+
+    Args:
+        wall: MESA wall time of the case in seconds, if measured.
+        override: Explicit limit in seconds, which replaces the rule.
+    """
+    if override is not None:
+        return override
+    eff = GCOV_BASE_TIMEOUT_SEC
+    if wall is not None:
+        eff = max(eff, int(ARTIFACTS_TIMEOUT_MULT * wall))
+    return min(MAX_TIMEOUT_SEC, eff)
+
+
 def gcov_rss_gb(env: Mapping[str, str]) -> float:
-    """Returns the validated ``--max-rss-gb`` of a gcov run (GiB).
+    """Returns the validated ``--max-rss-gb`` of a gcov or artifacts run (GiB).
 
     Args:
         env: Workflow inputs (``MAX_RSS_GB``, empty for the default).
@@ -278,6 +299,8 @@ def plan(env: Mapping[str, str], root: pathlib.Path) -> dict[str, str]:
     for suite, case in cases:
         if mode == "gcov":
             timeout = gcov_timeout(walls.get((suite, case)), override)
+        elif mode == "artifacts":
+            timeout = artifacts_timeout(walls.get((suite, case)), override)
         else:
             timeout = override if override is not None else CAPTURE_TIMEOUT_SEC
         include.append(

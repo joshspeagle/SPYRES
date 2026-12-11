@@ -9,27 +9,26 @@ use std::path::{Path, PathBuf};
 
 use spyres_const::{L_SUN, M_SUN, R_SUN};
 
-use super::eval::{eval_colors_for_model, evaluate_star_history_row_with_ctx};
+use super::eval::{
+    eval_colors_for_model, evaluate_star_history_cells_with_ctx,
+};
 use super::specs::{HistoryColumnSpec, MesaCellValue};
 use crate::controls::StarError;
 use crate::io::report::{
-    format_mesa_dbl, format_mesa_header_str, push_mesa_6line_header,
+    format_mesa_header_str, push_mesa_6line_header, write_fortran_1pes_e3,
     write_mesa_dbl_width, write_mesa_int_width, StepReportContext,
     MESA_REF_VERSION_NUMBER, STAR_LOG_COL_WIDTH,
 };
 use crate::state::model::StarModel;
 
-pub(crate) fn validate_extra_header_items(
-    kind: &str,
-    items: &[(String, f64)],
+/// Upstream accepts any extra header item name, blank included
+/// (`star/private/history.f90:337-345`, `star/private/profile.f90:504-508`
+/// only warn about names left at 'unknown'), so there is nothing to check.
+#[allow(clippy::unnecessary_wraps)]
+pub(crate) const fn validate_extra_header_items(
+    _kind: &str,
+    _items: &[(String, f64)],
 ) -> Result<(), StarError> {
-    for (idx, (name, _)) in items.iter().enumerate() {
-        if name.trim().is_empty() {
-            return Err(StarError::InvalidInput(format!(
-                "extra {kind} header item #{idx} has an empty name"
-            )));
-        }
-    }
     Ok(())
 }
 
@@ -84,13 +83,20 @@ pub fn format_star_history_file_header_with_extras(
         format_mesa_header_str(spyres_math::numerics_mode().as_str()),
     ));
     hdr_items.push(("date", format_mesa_header_str("20260401")));
-    hdr_items.push(("burn_min1", format_mesa_dbl(o.burn_min1)));
-    hdr_items.push(("burn_min2", format_mesa_dbl(o.burn_min2)));
-    hdr_items.push(("msun", format_mesa_dbl(M_SUN)));
-    hdr_items.push(("rsun", format_mesa_dbl(R_SUN)));
-    hdr_items.push(("lsun", format_mesa_dbl(L_SUN)));
+    // `write_val` writes header values with `dbl_fmt` and no bad-value
+    // substitution (`star/private/history.f90:1223-1236`).
+    let raw = |x: f64| {
+        let mut t = String::with_capacity(STAR_LOG_COL_WIDTH + 1);
+        write_fortran_1pes_e3(&mut t, x, STAR_LOG_COL_WIDTH);
+        t
+    };
+    hdr_items.push(("burn_min1", raw(o.burn_min1)));
+    hdr_items.push(("burn_min2", raw(o.burn_min2)));
+    hdr_items.push(("msun", raw(M_SUN)));
+    hdr_items.push(("rsun", raw(R_SUN)));
+    hdr_items.push(("lsun", raw(L_SUN)));
     for (name, val) in extra_header_items {
-        hdr_items.push((name.trim(), format_mesa_dbl(*val)));
+        hdr_items.push((name.trim(), raw(*val)));
     }
     let spec_names: Vec<String> =
         specs.iter().map(HistoryColumnSpec::column_name).collect();
@@ -307,6 +313,14 @@ impl IncrementalHistoryWriter {
         extra_cols: &[(String, f64)],
         is_first_step: bool,
     ) -> Result<(), StarError> {
+        // `star/private/history.f90:121-126`.
+        if self.specs.len() + extra_cols.len() + self.colors_specs.len() == 0 {
+            println!(" WARNING: do not have any output specified for logs.");
+            return Err(StarError::InvalidInput(String::from(
+                "do not have any output specified for logs \
+                 (star/private/history.f90:121-126)",
+            )));
+        }
         let force_replace = model.controls.output.need_to_set_history_names_etc;
         // Upstream checks for the file before every row and, when it is
         // gone, writes a new one with its header as on the first row
@@ -405,7 +419,35 @@ impl IncrementalHistoryWriter {
             false
         };
 
-        let row = evaluate_star_history_row_with_ctx(model, &self.specs, ctx)?;
+        // `do_col_pass3` (`star/private/history.f90:1148-1156`): a column whose
+        // `history_getval` fails is written as the integer `-99999999` and
+        // the row is completed. `history_getval` resets `ierr = 0` on entry
+        // (`:1265`), so the `ierr` `do_history_info` returns is that of the
+        // last column that called it (region columns do not).
+        let cells =
+            evaluate_star_history_cells_with_ctx(model, &self.specs, ctx)?;
+        let mut col_err: Option<StarError> = None;
+        let row: Vec<(String, MesaCellValue)> = cells
+            .into_iter()
+            .zip(&self.specs)
+            .map(|(cell, sp)| {
+                let calls_getval = !sp.is_region();
+                match cell {
+                    Ok(c) => {
+                        if calls_getval {
+                            col_err = None;
+                        }
+                        c
+                    }
+                    Err(e) => {
+                        let name = sp.column_name();
+                        println!(" missing log info for {}", name.trim());
+                        col_err = Some(e);
+                        (name, MesaCellValue::Int(-99_999_999))
+                    }
+                }
+            })
+            .collect();
         let line = if let Some(c_ctx) = self
             .colors_specs
             .first()
@@ -421,9 +463,20 @@ impl IncrementalHistoryWriter {
                     HistoryColumnSpec::ColorBolFlux(_) => out.flux_bol,
                     HistoryColumnSpec::ColorInterpRad(_) => out.interp_rad,
                     HistoryColumnSpec::ColorBand(_, idx) => {
-                        out.filter_mags.get(*idx).copied().unwrap_or(-1.0)
+                        *out.filter_mags.get(*idx).ok_or_else(|| {
+                            StarError::InvalidInput(format!(
+                                "colors history column {idx} out of range \
+                                 (len={})",
+                                out.filter_mags.len()
+                            ))
+                        })?
                     }
-                    _ => 0.0,
+                    other => {
+                        return Err(StarError::InvalidInput(format!(
+                            "non-colors spec {} in colors columns",
+                            other.column_name()
+                        )));
+                    }
                 };
                 tail.push((sp.column_name(), val));
             }
@@ -463,6 +516,6 @@ impl IncrementalHistoryWriter {
         }
         model.controls.output.need_to_set_history_names_etc = false;
         self.rows_written += 1;
-        Ok(())
+        col_err.map_or(Ok(()), Err)
     }
 }

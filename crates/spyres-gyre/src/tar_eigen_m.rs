@@ -3,10 +3,7 @@
 //! approximation (`tar/tar_eigen_m.fypp`).
 //!
 //! Upstream's `real(RQ)` is `binary128` ([`Quad`]). `LA_STEVR`
-//! (LAPACK95 `DSTEVR`) is not in the crate's LAPACK subset, so
-//! [`lambda_a_lapack`], and with it the `LAPACK` algorithm and the estimate
-//! the `BISECT` algorithm starts from, return [`GyreError::Unported`] where
-//! upstream calls it. `IEEE` is defined in MESA's build
+//! (LAPACK95 `DSTEVR`) is [`crate::lapack::stevr::la_stevr_index`]. `IEEE` is defined in MESA's build
 //! (`gyre/gyre/Makefile:40`), so infinite eigenvalues are `+/-Inf`; the
 //! halting-mode save and restore (`save_ieee_state_`,
 //! `restore_ieee_state_`) have no numerical effect and are not ported.
@@ -15,6 +12,7 @@
 
 use spyres_math::Quad;
 
+use crate::lapack::stevr::la_stevr_index;
 use crate::powi::powi_const;
 use crate::GyreError;
 
@@ -256,20 +254,12 @@ pub fn lambda_a(
     }
 }
 
-fn stevr_unported() -> GyreError {
-    GyreError::Unported {
-        what: "LA_STEVR (LAPACK95 DSTEVR)",
-        at: "tar/tar_eigen_m.fypp:254-336",
-    }
-}
-
 /// `lambda_A_lapack_` (`:196-357`).
 ///
 /// # Errors
 ///
-/// [`GyreError::Unported`] wherever upstream calls `LA_STEVR`, which is
-/// every branch except the `+/-Inf` ones; `pure Rossby mode encountered`
-/// (`@:ABORT`).
+/// `LA_STEVR` stops (`crate::lapack::stevr::la_stevr_index`); `pure
+/// Rossby mode encountered` (`@:ABORT`).
 pub fn lambda_a_lapack(
     q: f64,
     m: i32,
@@ -291,25 +281,40 @@ pub fn lambda_a_lapack(
     i = (i - xi(q, m, n, parity) - 1).rem_euclid(n) + 1;
     let mut a = assemble_a::<f64>(q, m, n, parity);
     let nn = usize::try_from(n).expect("n >= 1");
+    let iu = usize::try_from(i).expect("i >= 1");
     a.a_e[nn - 1] = 0.0;
     if a.a_5[0] == 0.0 {
         // A(1,1) infinite, causing a +inf eigenvalue
         if n > 1 && i < n {
-            Err(stevr_unported())
+            // LA_STEVR(A_D(2:), A_E(2:), W(:n-1), IL=i, IU=i)
+            let mut w = vec![0.0; nn - 1];
+            la_stevr_index(&mut a.a_d[1..], &mut a.a_e[1..], &mut w, iu)?;
+            Ok(w[0])
         } else {
             Ok(f64::INFINITY)
         }
     } else if a.a_2d[0] == 0.0 && a.a_2n[0] != 0.0 {
         // A(1,1) infinite, causing a -inf eigenvalue
         if n > 1 && i > 1 {
-            Err(stevr_unported())
+            // LA_STEVR(A_D(2:), A_E(2:), W(2:), IL=i-1, IU=i-1)
+            let mut w = vec![0.0; nn - 1];
+            la_stevr_index(&mut a.a_d[1..], &mut a.a_e[1..], &mut w, iu - 1)?;
+            Ok(w[0])
         } else {
             Ok(f64::NEG_INFINITY)
         }
     } else if a.a_3d[nn - 1] == 0.0 && a.a_3n[nn - 1] != 0.0 {
         // A(n,n) infinite, causing a -inf eigenvalue
         if n > 1 && i > 1 {
-            Err(stevr_unported())
+            // LA_STEVR(A_D(:n-1), A_E(:n-1), W(2:), IL=i-1, IU=i-1)
+            let mut w = vec![0.0; nn - 1];
+            la_stevr_index(
+                &mut a.a_d[..nn - 1],
+                &mut a.a_e[..nn - 1],
+                &mut w,
+                iu - 1,
+            )?;
+            Ok(w[0])
         } else {
             Ok(f64::NEG_INFINITY)
         }
@@ -323,9 +328,15 @@ pub fn lambda_a_lapack(
             }
         }
         if j_inf != 0 {
+            // `print *, q, m, k, j_inf` (list-directed; the text form here
+            // is Rust's, not libgfortran's)
+            println!(" {q:e} {m} {k} {j_inf}");
             Err(GyreError::Abort("pure Rossby mode encountered"))
         } else {
-            Err(stevr_unported())
+            // LA_STEVR(A_D, A_E, W, IL=i, IU=i)
+            let mut w = vec![0.0; nn];
+            la_stevr_index(&mut a.a_d, &mut a.a_e, &mut w, iu)?;
+            Ok(w[0])
         }
     }
 }

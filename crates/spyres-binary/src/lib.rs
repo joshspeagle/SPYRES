@@ -57,9 +57,7 @@ pub use history::writer::{
     format_binary_history_data_line, format_binary_history_file_header,
     BinaryLogsWriter, IncrementalBinaryHistoryWriter,
 };
-pub use inlist::controls::{
-    ensure_no_unported_binary_driver_controls, BinaryInlistControls,
-};
+pub use inlist::controls::{BinaryInlistControls, BINARY_NUM_X_CTRLS};
 pub use inlist::inventory::{
     copy_cleaned_binary_case, supported_binary_control_inventory,
     validate_binary_sections, BinaryControlInventory,

@@ -103,6 +103,78 @@ impl Grid {
         Ok(Self { pt })
     }
 
+    /// `grid_from_file_(file, file_format, gr_ml, x_i, x_o)`
+    /// (`grid/grid_scaffold_m.fypp:86-205`): the abscissae read from
+    /// `file`, merged with the interior segment boundaries of the model grid
+    /// `gr_ml` that fall within their range, then nested in `[x_i, x_o]`.
+    ///
+    /// # Errors
+    ///
+    /// File and format errors; [`GyreError::UndefinedUpstream`] for a file
+    /// with no abscissae (upstream reads `x(1)` of an empty array);
+    /// [`Grid::from_x`] errors.
+    pub fn from_file(
+        file: &str,
+        file_format: &str,
+        gr_ml: &Self,
+        x_i: f64,
+        x_o: f64,
+    ) -> Result<Self, GyreError> {
+        let x: Vec<f64> = match file_format {
+            // hi = hdf5io_t(file, OPEN_FILE_RO); alloc_read_dset('x', x)
+            "DETAIL" => {
+                crate::hdf5io::Hdf5Io::open_ro(file)?.alloc_read_dset_r1("x")?
+            }
+            "TEXT" => {
+                let mut f = crate::util::ListReader::open(file)?;
+                let n = f.n_records();
+                f.rewind();
+                let mut x = Vec::with_capacity(n);
+                for _ in 0..n {
+                    x.push(f.read_real()?);
+                }
+                x
+            }
+            _ => return Err(GyreError::Abort("invalid file_type")),
+        };
+        // x = x(unique_indices(x))
+        let x: Vec<f64> = crate::forum::unique_indices(&x, false)
+            .iter()
+            .map(|&i| x[usize::try_from(i - 1).unwrap_or(0)])
+            .collect();
+        let n = x.len();
+        if n == 0 {
+            return Err(GyreError::UndefinedUpstream {
+                what:
+                    "grid_from_file_ reads x(1) and x(n) of an empty abscissa",
+                at: "grid/grid_scaffold_m.fypp:166-173",
+            });
+        }
+        // Interior segment boundaries of the model grid within the range
+        let mut x_b = Vec::new();
+        for s in gr_ml.s_i()..=gr_ml.s_o() {
+            let j_s_i = gr_ml.j_s_i(s);
+            let j_s_o = gr_ml.j_s_o(s);
+            if s > gr_ml.s_i() && gr_ml.pt[j_s_i - 1].x >= x[0] {
+                x_b.push(gr_ml.pt[j_s_i - 1].x);
+            }
+            if s < gr_ml.s_o() && gr_ml.pt[j_s_o - 1].x <= x[n - 1] {
+                x_b.push(gr_ml.pt[j_s_o - 1].x);
+            }
+        }
+        // x = PACK(x, .NOT. ANY(x(i) == x_b)), then [x, x_b] sorted
+        let mut x: Vec<f64> = x
+            .into_iter()
+            .filter(|xi| !x_b.iter().any(|b| xi == b))
+            .collect();
+        x.extend_from_slice(&x_b);
+        let x: Vec<f64> = crate::forum::sort_indices(&x, false)
+            .iter()
+            .map(|&i| x[usize::try_from(i - 1).unwrap_or(0)])
+            .collect();
+        Ok(Self::nest(&Self::from_x(&x)?, x_i, x_o))
+    }
+
     /// Number of points `n`.
     #[must_use]
     pub fn n(&self) -> usize {

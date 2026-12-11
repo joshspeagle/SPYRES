@@ -2,20 +2,6 @@
 # Port-status N/A fragment for 'gyre' (merged by merge_registries).
 
 [[na]]
-upstream_path = "gyre/gyre/src/common/util_m.fypp"
-routine = "check_log_level"
-parent = ""
-category = "debug"
-reason = "Queries module-global log_level_m to gate optional diagnostic printing; unnecessary without global Fortran logger state."
-
-[[na]]
-upstream_path = "gyre/gyre/src/common/util_m.fypp"
-routine = "set_log_level"
-parent = ""
-category = "debug"
-reason = "Sets global Fortran module variable log_level_m for stdout/stderr diagnostic logging ('DEBUG'/'INFO'/'WARN'); spyres-gyre does not maintain mutable module-global logger state."
-
-[[na]]
 upstream_path = "gyre/gyre/src/forum/src/include/forum.inc"
 routine = "reallocate_${suffix}$_${rank}$_"
 parent = ""
@@ -3703,52 +3689,6 @@ routine = "log_weights"
 parent = ""
 category = "dead_code"
 reason = "Grid weight functions used only by the standalone analytic-model scaffolds (anapoly, hom) and tide/tidal_resp_m; gyre_mesa_m builds its grid from the MESA model."
-
-[[na]]
-upstream_path = "gyre/gyre/src/grid/grid_refine_m.fypp"
-routine = "split_therm_"
-parent = ""
-category = "dead_code"
-reason = "Thermal and structural grid splitting; active only for grid_par w_thm or w_str /= 0 (defaults 0, no shipped gyre.in sets it). The Rust port returns Unported in that case."
-
-[[na]]
-upstream_path = "gyre/gyre/src/grid/grid_refine_m.fypp"
-routine = "split_struct_"
-parent = ""
-category = "dead_code"
-reason = "Thermal and structural grid splitting; active only for grid_par w_thm or w_str /= 0 (defaults 0, no shipped gyre.in sets it). The Rust port returns Unported in that case."
-
-[[na]]
-upstream_path = "gyre/gyre/src/grid/grid_scaffold_m.fypp"
-routine = "grid_from_file_"
-parent = ""
-category = "fortran_io"
-reason = "Reads a grid from a file; selected only by scaffold_src = 'FILE' (default 'MODEL'), no shipped gyre.in sets it."
-
-[[na]]
-upstream_path = "gyre/gyre/src/search/scan_m.fypp"
-routine = "build_scan_file_"
-parent = ""
-category = "debug"
-reason = "Writes the scan frequencies to a file (dump_scan options); no shipped gyre.in sets it."
-
-[[na]]
-upstream_path = "gyre/gyre/src/search/bracket_search_m.fypp"
-routine = "report_stat_"
-parent = "bracket_search"
-first = 203
-last = 232
-category = "debug"
-reason = "Prints search statistics to the GYRE log; no effect on results."
-
-[[na]]
-upstream_path = "gyre/gyre/src/search/prox_search_m.fypp"
-routine = "report_stat_"
-parent = "prox_search_2_"
-first = 318
-last = 348
-category = "debug"
-reason = "Prints search statistics to the GYRE log; no effect on results."
 
 [[na]]
 upstream_path = "gyre/gyre/src/grid/point_m.fypp"

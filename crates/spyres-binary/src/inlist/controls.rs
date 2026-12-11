@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `&binary_job` and `&binary_controls` structs, defaults, and unported
-//! driver-control checks (`binary/defaults/binary_{controls,job}.defaults`).
+//! `&binary_job` and `&binary_controls` structs and defaults
+//! (`binary/defaults/binary_{controls,job}.defaults`).
 
-use spyres_star::StarError;
+/// Length of the `x_*_ctrl` arrays (`binary_num_x_ctrls`,
+/// `binary/public/binary_def.f90:36`).
+pub const BINARY_NUM_X_CTRLS: usize = 100;
 
 /// Parsed `&binary_job` and `&binary_controls` settings corresponding to
 /// `binary/defaults/binary_job.defaults` and `binary_controls.defaults`.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct BinaryInlistControls {
     // --- `&binary_job` controls ---
     /// Stellar inlist filenames `[inlist1, inlist2]`.
@@ -351,37 +355,136 @@ pub struct BinaryInlistControls {
     /// Ceiling on donor irradiation flux in $\mathrm{erg\,cm^{-2}\,s^{-1}}$ (`max_F_irr`).
     pub max_f_irr: f64,
 
-    // --- Unported binary driver hook / CE switches (fail loudly when true) ---
-    /// CE trigger (`CE_begin_at_max_implicit_abs_mdot`, unported).
-    #[serde(default)]
-    pub ce_begin_at_max_implicit_abs_mdot: bool,
-    /// Enable custom `other_check_implicit_rlo` hook (unported).
-    #[serde(default)]
-    pub use_other_check_implicit_rlo: bool,
-    /// Enable custom `other_implicit_function_to_solve` hook (unported).
-    #[serde(default)]
-    pub use_other_implicit_function_to_solve: bool,
-    /// Enable custom `other_rlo_mdot` hook (`use_other_rlo_mdot`, unported).
-    #[serde(default)]
-    pub use_other_rlo_mdot: bool,
-    /// Enable custom `other_adjust_mdots` hook (unported).
-    #[serde(default)]
-    pub use_other_adjust_mdots: bool,
-    /// Enable custom `other_mdot_edd` hook (`use_other_mdot_edd`, unported).
-    #[serde(default)]
-    pub use_other_mdot_edd: bool,
-    /// Enable custom `other_accreted_material_j` hook (unported).
-    #[serde(default)]
-    pub use_other_accreted_material_j: bool,
-    /// Change `model_twins_flag` on any run (`change_model_twins_flag`, unported).
-    #[serde(default)]
+    // --- `&binary_job` controls read and stored by `store_binary_job_controls`
+    // (`binary/private/binary_job_ctrls_io.f90:146-190`) ---
+    /// Print the binary history column descriptions at start
+    /// (`show_binary_log_description_at_start`, `binary_job.defaults:21`).
+    pub show_binary_log_description_at_start: bool,
+    /// Warn when the default `run_binary_extras` hooks run
+    /// (`warn_binary_extra`, `binary_job.defaults:44`; copied to
+    /// `b% warn_binary_extra` at `binary/private/binary_evolve.f90:45`).
+    pub warn_binary_extra: bool,
+    /// `relax_primary_to_th_eq` (`binary_job.defaults:136`); stored on
+    /// `b% job` only (`binary/private/binary_job_ctrls_io.f90:158`).
+    pub relax_primary_to_th_eq: bool,
+    /// `log_Lnuc_div_L_for_relax_primary_to_th_eq` (`binary_job.defaults:137`).
+    pub log_lnuc_div_l_for_relax_primary_to_th_eq: f64,
+    /// `min_age_for_relax_primary_to_th_eq` in yr (`binary_job.defaults:138`).
+    pub min_age_for_relax_primary_to_th_eq: f64,
+    /// `max_steps_for_relax_primary_to_th_eq` (`binary_job.defaults:139`).
+    pub max_steps_for_relax_primary_to_th_eq: i64,
+    /// `no_history_during_relax_primary_to_th_eq` (`binary_job.defaults:140`).
+    pub no_history_during_relax_primary_to_th_eq: bool,
+    /// `reset_age_for_relax_primary_to_th_eq` (`binary_job.defaults:141`).
+    pub reset_age_for_relax_primary_to_th_eq: bool,
+    /// `tsync_for_relax_primary_to_th_eq` (`binary_job.defaults:142`).
+    pub tsync_for_relax_primary_to_th_eq: f64,
+    /// Change `model_twins_flag` on any run (`change_model_twins_flag`,
+    /// `binary/private/run_binary_support.f90:919-922`).
     pub change_model_twins_flag: bool,
-    /// Change `model_twins_flag` on initial run (`change_initial_model_twins_flag`, unported).
-    #[serde(default)]
+    /// Change `model_twins_flag` on the initial run (`change_initial_model_twins_flag`).
     pub change_initial_model_twins_flag: bool,
-    /// Target value for `model_twins_flag` (`new_model_twins_flag`, unported).
-    #[serde(default)]
+    /// Target value for `model_twins_flag` (`new_model_twins_flag`).
     pub new_model_twins_flag: bool,
+    /// Headless `pgbinary_flag` (`binary_job.defaults:7`); stored by
+    /// `store_binary_job_controls` (`binary_job_ctrls_io.f90:189`).
+    pub pgbinary_flag: bool,
+
+    // --- Output format and terminal controls (`binary_controls.defaults:119-174`) ---
+    /// Fortran edit descriptor for real history values (`history_dbl_format`).
+    pub history_dbl_format: String,
+    /// Fortran edit descriptor for integer history values (`history_int_format`).
+    pub history_int_format: String,
+    /// Fortran edit descriptor for text history values (`history_txt_format`).
+    pub history_txt_format: String,
+    /// Terminal summary interval in models (`terminal_interval`).
+    pub terminal_interval: i64,
+    /// Terminal header frequency (`write_header_frequency`).
+    pub write_header_frequency: i64,
+    /// Extra file receiving the binary terminal output
+    /// (`extra_binary_terminal_output_file`, opened by `do_one_binary_setup`,
+    /// `binary/private/binary_ctrls_io.f90:247-254`).
+    pub extra_binary_terminal_output_file: String,
+
+    // --- Common-envelope controls (`binary_controls.defaults:1265-1443`) ---
+    /// `CE_alpha`.
+    pub ce_alpha: f64,
+    /// `CE_alpha_th`.
+    pub ce_alpha_th: f64,
+    /// `CE_alpha_core`.
+    pub ce_alpha_core: f64,
+    /// `CE_mass_loss_rate_high` in $M_\odot\,\mathrm{yr}^{-1}$.
+    pub ce_mass_loss_rate_high: f64,
+    /// `CE_mass_loss_rate_low` in $M_\odot\,\mathrm{yr}^{-1}$.
+    pub ce_mass_loss_rate_low: f64,
+    /// `CE_rel_rlo_for_detachment`.
+    pub ce_rel_rlo_for_detachment: f64,
+    /// `CE_years_detached_to_terminate`.
+    pub ce_years_detached_to_terminate: f64,
+    /// Start a common envelope when the implicit transfer rate reaches
+    /// `max_implicit_abs_mdot` (`CE_begin_at_max_implicit_abs_mdot`,
+    /// `binary/private/binary_evolve.f90:491-496`).
+    pub ce_begin_at_max_implicit_abs_mdot: bool,
+    /// `CE_xa_diff_to_terminate`.
+    pub ce_xa_diff_to_terminate: f64,
+    /// `CE_terminate_when_core_overflows`.
+    pub ce_terminate_when_core_overflows: bool,
+    /// `CE_min_period_in_minutes`.
+    pub ce_min_period_in_minutes: f64,
+    /// `CE_energy_factor_HII_toHI`.
+    pub ce_energy_factor_hii_tohi: f64,
+    /// `CE_energy_factor_HeII_toHeI`.
+    pub ce_energy_factor_heii_tohei: f64,
+    /// `CE_energy_factor_HeIII_toHeII`.
+    pub ce_energy_factor_heiii_toheii: f64,
+    /// `CE_energy_factor_H2`.
+    pub ce_energy_factor_h2: f64,
+    /// `CE_fixed_lambda`.
+    pub ce_fixed_lambda: f64,
+
+    // --- `use_other_*` hook switches (`binary_controls.defaults:1492-1514`) ---
+    /// `use_other_check_implicit_rlo` (`binary/private/binary_evolve.f90:413-417`).
+    pub use_other_check_implicit_rlo: bool,
+    /// `use_other_implicit_function_to_solve` (`binary/private/binary_mdot.f90:88-101`).
+    pub use_other_implicit_function_to_solve: bool,
+    /// `use_other_rlo_mdot` (`binary/private/binary_evolve.f90:424-436`).
+    pub use_other_rlo_mdot: bool,
+    /// `use_other_adjust_mdots` (`binary/private/binary_mdot.f90:443-449`).
+    pub use_other_adjust_mdots: bool,
+    /// `use_other_mdot_edd` (`binary/private/binary_mdot.f90`).
+    pub use_other_mdot_edd: bool,
+    /// `use_other_accreted_material_j` (`binary/private/binary_mdot.f90`).
+    pub use_other_accreted_material_j: bool,
+    /// `use_other_tsync` (`binary/private/binary_tides.f90`).
+    pub use_other_tsync: bool,
+    /// `use_other_sync_spin_to_orbit` (`binary/private/binary_tides.f90`).
+    pub use_other_sync_spin_to_orbit: bool,
+    /// `use_other_binary_wind_transfer` (`binary/private/binary_wind.f90`).
+    pub use_other_binary_wind_transfer: bool,
+    /// `use_other_edot_tidal` (`binary/private/binary_edot.f90:44-48`).
+    pub use_other_edot_tidal: bool,
+    /// `use_other_edot_enhance` (`binary/private/binary_edot.f90:64-68`).
+    pub use_other_edot_enhance: bool,
+    /// `use_other_extra_edot` (`binary/private/binary_edot.f90:83-91`).
+    pub use_other_extra_edot: bool,
+    /// `use_other_CE_init` (`binary/private/binary_ce.f90:59-62`).
+    pub use_other_ce_init: bool,
+    /// `use_other_CE_rlo_mdot` (`binary/private/binary_ce.f90`).
+    pub use_other_ce_rlo_mdot: bool,
+    /// `use_other_CE_binary_evolve_step` (`binary/private/binary_ce.f90`).
+    pub use_other_ce_binary_evolve_step: bool,
+    /// `use_other_CE_binary_finish_step` (`binary/private/binary_ce.f90`).
+    pub use_other_ce_binary_finish_step: bool,
+
+    // --- User controls for `run_binary_extras` (`binary_controls.defaults:1526-1529`) ---
+    /// `x_ctrl(1:binary_num_x_ctrls)`, index `i` stored at `i - 1`.
+    pub x_ctrl: Vec<f64>,
+    /// `x_integer_ctrl(1:binary_num_x_ctrls)`.
+    pub x_integer_ctrl: Vec<i64>,
+    /// `x_logical_ctrl(1:binary_num_x_ctrls)`.
+    pub x_logical_ctrl: Vec<bool>,
+    /// `x_character_ctrl(1:binary_num_x_ctrls)`.
+    pub x_character_ctrl: Vec<String>,
 }
 
 impl Default for BinaryInlistControls {
@@ -543,90 +646,63 @@ impl Default for BinaryInlistControls {
             irrad_flux_at_std_distance: -1.0,
             std_distance_for_irradiation: -1.0,
             max_f_irr: 5.0e12,
+            show_binary_log_description_at_start: true,
+            warn_binary_extra: true,
+            relax_primary_to_th_eq: false,
+            log_lnuc_div_l_for_relax_primary_to_th_eq: 0.005,
+            min_age_for_relax_primary_to_th_eq: 1.0e2,
+            max_steps_for_relax_primary_to_th_eq: 1000,
+            no_history_during_relax_primary_to_th_eq: true,
+            reset_age_for_relax_primary_to_th_eq: true,
+            tsync_for_relax_primary_to_th_eq: 1.0,
+            change_model_twins_flag: false,
+            change_initial_model_twins_flag: false,
+            new_model_twins_flag: false,
+            pgbinary_flag: false,
+            history_dbl_format: String::from("(1pes32.16e3, 1x)"),
+            history_int_format: String::from("(i32, 1x)"),
+            history_txt_format: String::from("(a32, 1x)"),
+            terminal_interval: 1,
+            write_header_frequency: 10,
+            extra_binary_terminal_output_file: String::new(),
+            ce_alpha: 1.0,
+            ce_alpha_th: 1.0,
+            ce_alpha_core: 0.0,
+            ce_mass_loss_rate_high: 1.0e-1,
+            ce_mass_loss_rate_low: 1.0e-6,
+            ce_rel_rlo_for_detachment: 0.02,
+            ce_years_detached_to_terminate: 1.0e-1,
             ce_begin_at_max_implicit_abs_mdot: false,
+            ce_xa_diff_to_terminate: 0.01,
+            ce_terminate_when_core_overflows: true,
+            ce_min_period_in_minutes: 5.0,
+            ce_energy_factor_hii_tohi: 1.0,
+            ce_energy_factor_heii_tohei: 1.0,
+            ce_energy_factor_heiii_toheii: 1.0,
+            ce_energy_factor_h2: 0.0,
+            ce_fixed_lambda: -1.0,
             use_other_check_implicit_rlo: false,
             use_other_implicit_function_to_solve: false,
             use_other_rlo_mdot: false,
             use_other_adjust_mdots: false,
             use_other_mdot_edd: false,
             use_other_accreted_material_j: false,
-            change_model_twins_flag: false,
-            change_initial_model_twins_flag: false,
-            new_model_twins_flag: false,
+            use_other_tsync: false,
+            use_other_sync_spin_to_orbit: false,
+            use_other_binary_wind_transfer: false,
+            use_other_edot_tidal: false,
+            use_other_edot_enhance: false,
+            use_other_extra_edot: false,
+            use_other_ce_init: false,
+            use_other_ce_rlo_mdot: false,
+            use_other_ce_binary_evolve_step: false,
+            use_other_ce_binary_finish_step: false,
+            x_ctrl: vec![0.0; BINARY_NUM_X_CTRLS],
+            x_integer_ctrl: vec![0; BINARY_NUM_X_CTRLS],
+            x_logical_ctrl: vec![false; BINARY_NUM_X_CTRLS],
+            x_character_ctrl: vec![String::new(); BINARY_NUM_X_CTRLS],
         }
     }
-}
-
-/// Rejects unported common-envelope, twin-model, and binary `use_other_*`
-/// driver controls when switched on (`CE_flag`,
-/// `CE_begin_at_max_implicit_abs_mdot`, `model_twins_flag`,
-/// `use_other_{check_implicit_rlo,implicit_function_to_solve,rlo_mdot,
-/// adjust_mdots,mdot_edd,accreted_material_j}`).
-///
-/// # Errors
-/// Returns [`StarError::InvalidInput`] identifying the unported control and
-/// its upstream MESA `26.4.1` `file:line`.
-pub fn ensure_no_unported_binary_driver_controls(
-    ctrl: &BinaryInlistControls,
-    ce_flag: bool,
-) -> Result<(), StarError> {
-    if ce_flag {
-        return Err(StarError::InvalidInput(String::from(
-            "CE_flag = true (run_binary_support.f90:389,417,498,511; \
-             binary_mdot.f90:113,149) is not ported in spyres-binary",
-        )));
-    }
-    if ctrl.model_twins_requested() {
-        return Err(StarError::InvalidInput(String::from(
-            "model_twins_flag = true (binary_evolve.f90:56-58,81-86; \
-             run_binary_support.f90:153-154,919-922) is not ported in \
-             spyres-binary",
-        )));
-    }
-    for (flag, name, loc) in [
-        (
-            ctrl.ce_begin_at_max_implicit_abs_mdot,
-            "CE_begin_at_max_implicit_abs_mdot",
-            "binary_evolve.f90:492",
-        ),
-        (
-            ctrl.use_other_check_implicit_rlo,
-            "use_other_check_implicit_rlo",
-            "binary_evolve.f90:413",
-        ),
-        (
-            ctrl.use_other_implicit_function_to_solve,
-            "use_other_implicit_function_to_solve",
-            "binary_mdot.f90:88",
-        ),
-        (
-            ctrl.use_other_rlo_mdot,
-            "use_other_rlo_mdot",
-            "binary_evolve.f90:429; binary_mdot.f90:102,163",
-        ),
-        (
-            ctrl.use_other_adjust_mdots,
-            "use_other_adjust_mdots",
-            "binary_mdot.f90:504",
-        ),
-        (
-            ctrl.use_other_mdot_edd,
-            "use_other_mdot_edd",
-            "binary_mdot.f90:518",
-        ),
-        (
-            ctrl.use_other_accreted_material_j,
-            "use_other_accreted_material_j",
-            "binary_mdot.f90:565",
-        ),
-    ] {
-        if flag {
-            return Err(StarError::InvalidInput(format!(
-                "{name} = true ({loc}) is not ported in spyres-binary"
-            )));
-        }
-    }
-    Ok(())
 }
 
 impl BinaryInlistControls {
