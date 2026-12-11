@@ -464,7 +464,10 @@ pub fn burn_1_zone_const_p(
                 let r = dy[i] / sk;
                 err_sq += r * r;
             }
-            let mut err = (err_sq / (nerror as f64)).sqrt();
+            let mut err = spyres_math::f_sqrt_mesa(spyres_math::f_div_mesa(
+                err_sq,
+                nerror as f64,
+            ));
             if is_bad(err) {
                 h *= 0.5;
                 reject = true;

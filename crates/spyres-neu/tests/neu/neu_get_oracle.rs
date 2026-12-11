@@ -137,10 +137,10 @@ fn assert_bits_or_nan_match(
 ) {
     let got_bits = got.to_bits();
     let expected = f64::from_bits(expected_bits);
-    if expected.is_nan() {
-        assert!(
-            got.is_nan(),
-            "{label} {field}: expected NaN (0x{expected_bits:016X}), got {got} (0x{got_bits:016X})"
+    if expected.is_nan() || got.is_nan() {
+        assert_eq!(
+            got_bits, expected_bits,
+            "{label} {field}: NaN bit mismatch got 0x{got_bits:016X} != expected 0x{expected_bits:016X}"
         );
     } else {
         let ulp = if got_bits == expected_bits {

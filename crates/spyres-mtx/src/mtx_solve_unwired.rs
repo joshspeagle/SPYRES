@@ -67,7 +67,8 @@ fn my_getf2_fixed_inc<const N: usize>(
             if j < N {
                 let da = 1.0 / a[col_idx(j, j, N)];
                 for i in 1..=(N - j) {
-                    a[col_idx(j + i, j, N)] *= da;
+                    a[col_idx(j + i, j, N)] =
+                        f_mul_mesa(a[col_idx(j + i, j, N)], da);
                 }
             }
         } else if info == 0 {
@@ -79,7 +80,10 @@ fn my_getf2_fixed_inc<const N: usize>(
             for jj in (j + 1)..=N {
                 let u_j_jj = a[col_idx(j, jj, N)];
                 for i in (j + 1)..=N {
-                    a[col_idx(i, jj, N)] -= a[col_idx(i, j, N)] * u_j_jj;
+                    a[col_idx(i, jj, N)] = f_sub_mesa(
+                        a[col_idx(i, jj, N)],
+                        f_mul_mesa(a[col_idx(i, j, N)], u_j_jj),
+                    );
                 }
             }
         }
@@ -121,16 +125,18 @@ fn my_getrs1_fixed_inc<const N: usize>(
         let bk = b[k - 1];
         if bk != 0.0 {
             for i in (k + 1)..=N {
-                b[i - 1] -= bk * a[col_idx(i, k, N)];
+                b[i - 1] =
+                    f_sub_mesa(b[i - 1], f_mul_mesa(a[col_idx(i, k, N)], bk));
             }
         }
     }
     for k in (1..=N).rev() {
         if b[k - 1] != 0.0 {
-            let xk = b[k - 1] / a[col_idx(k, k, N)];
+            let xk = f_div_mesa(b[k - 1], a[col_idx(k, k, N)]);
             b[k - 1] = xk;
             for i in 1..k {
-                b[i - 1] -= xk * a[col_idx(i, k, N)];
+                b[i - 1] =
+                    f_sub_mesa(b[i - 1], f_mul_mesa(a[col_idx(i, k, N)], xk));
             }
         }
     }
@@ -298,7 +304,8 @@ pub fn my_getf2_no_pivot(
             if j < m {
                 let da = 1.0 / piv;
                 for i in 1..=(m - j) {
-                    a[col_idx(j + i, j, lda)] *= da;
+                    a[col_idx(j + i, j, lda)] =
+                        f_mul_mesa(a[col_idx(j + i, j, lda)], da);
                 }
             }
         } else if info == 0 {
@@ -310,7 +317,10 @@ pub fn my_getf2_no_pivot(
             for jj in (j + 1)..=m {
                 let u_j_jj = a[col_idx(j, jj, lda)];
                 for i in (j + 1)..=m {
-                    a[col_idx(i, jj, lda)] -= a[col_idx(i, j, lda)] * u_j_jj;
+                    a[col_idx(i, jj, lda)] = f_sub_mesa(
+                        a[col_idx(i, jj, lda)],
+                        f_mul_mesa(a[col_idx(i, j, lda)], u_j_jj),
+                    );
                 }
             }
         }
@@ -343,7 +353,10 @@ pub fn my_getrs_no_pivot(
             let bkj = b[col_idx(k, j, ldb)];
             if bkj != 0.0 {
                 for i in (k + 1)..=n {
-                    b[col_idx(i, j, ldb)] -= bkj * a[col_idx(i, k, lda)];
+                    b[col_idx(i, j, ldb)] = f_sub_mesa(
+                        b[col_idx(i, j, ldb)],
+                        f_mul_mesa(a[col_idx(i, k, lda)], bkj),
+                    );
                 }
             }
         }
@@ -351,10 +364,14 @@ pub fn my_getrs_no_pivot(
     for j in 1..=nrhs {
         for k in (1..=n).rev() {
             if b[col_idx(k, j, ldb)] != 0.0 {
-                let xkj = b[col_idx(k, j, ldb)] / a[col_idx(k, k, lda)];
+                let xkj =
+                    f_div_mesa(b[col_idx(k, j, ldb)], a[col_idx(k, k, lda)]);
                 b[col_idx(k, j, ldb)] = xkj;
                 for i in 1..k {
-                    b[col_idx(i, j, ldb)] -= xkj * a[col_idx(i, k, lda)];
+                    b[col_idx(i, j, ldb)] = f_sub_mesa(
+                        b[col_idx(i, j, ldb)],
+                        f_mul_mesa(a[col_idx(i, k, lda)], xkj),
+                    );
                 }
             }
         }
@@ -389,16 +406,18 @@ pub fn my_getrs1_no_pivot(
         let bk = b[k - 1];
         if bk != 0.0 {
             for i in (k + 1)..=n {
-                b[i - 1] -= bk * a[col_idx(i, k, lda)];
+                b[i - 1] =
+                    f_sub_mesa(b[i - 1], f_mul_mesa(a[col_idx(i, k, lda)], bk));
             }
         }
     }
     for k in (1..=n).rev() {
         if b[k - 1] != 0.0 {
-            let xk = b[k - 1] / a[col_idx(k, k, lda)];
+            let xk = f_div_mesa(b[k - 1], a[col_idx(k, k, lda)]);
             b[k - 1] = xk;
             for i in 1..k {
-                b[i - 1] -= xk * a[col_idx(i, k, lda)];
+                b[i - 1] =
+                    f_sub_mesa(b[i - 1], f_mul_mesa(a[col_idx(i, k, lda)], xk));
             }
         }
     }
@@ -453,7 +472,7 @@ pub fn qrdcmp(
             // `libnet.a:net_burn_support.o:0x5a0..0x6e3` clears sign bit when
             // `a(k,k) == 0.0` (including `-0.0` via `ucomisd`), else copies sign.
             let a_kk = a[col_idx(k, k, n)];
-            let sq = sum.sqrt();
+            let sq = spyres_math::f_sqrt_mesa(sum);
             let sigma = if a_kk == 0.0 {
                 sq.abs()
             } else {
@@ -517,20 +536,21 @@ pub fn qrsolv(
     for j in 1..n {
         let mut sum = 0.0_f64;
         for i in j..=n {
-            sum += a[col_idx(i, j, n)] * b[i - 1];
+            sum = f_add_mesa(sum, f_mul_mesa(a[col_idx(i, j, n)], b[i - 1]));
         }
-        let tau = sum / c[j - 1];
+        let tau = f_div_mesa(sum, c[j - 1]);
         for i in j..=n {
-            b[i - 1] -= tau * a[col_idx(i, j, n)];
+            b[i - 1] =
+                f_sub_mesa(b[i - 1], f_mul_mesa(a[col_idx(i, j, n)], tau));
         }
     }
-    b[n - 1] /= d[n - 1];
+    b[n - 1] = f_div_mesa(b[n - 1], d[n - 1]);
     for i in (1..n).rev() {
         let mut sum = 0.0_f64;
         for j in (i + 1)..=n {
-            sum += a[col_idx(i, j, n)] * b[j - 1];
+            sum = f_add_mesa(sum, f_mul_mesa(a[col_idx(i, j, n)], b[j - 1]));
         }
-        b[i - 1] = (b[i - 1] - sum) / d[i - 1];
+        b[i - 1] = f_div_mesa(f_sub_mesa(b[i - 1], sum), d[i - 1]);
     }
     Ok(())
 }
@@ -538,6 +558,34 @@ pub fn qrsolv(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// x86 SSE2 default NaN that MESA 26.4.1 writes for an invalid operation;
+    /// aarch64 hardware would produce `0x7FF8000000000000` (#1606).
+    const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
+
+    #[test]
+    fn getrs1_no_pivot_zero_pivot_gives_x86_default_nan_bits() {
+        // Column-major `a = [[1, 0], [0, 0]]`: `b(2) = 1/0 = Inf`, then
+        // `b(1) = b(1) - b(2)*a(1,2) = 1 - Inf*0` is invalid.
+        let a = [1.0, 0.0, 0.0, 0.0];
+        let mut b = [1.0, 1.0];
+        my_getrs1_no_pivot(2, &a, 2, &mut b, 2).expect("getrs1");
+        assert_eq!(b[0].to_bits(), X86_DEFAULT_NAN);
+        assert_eq!(b[1].to_bits(), f64::INFINITY.to_bits());
+    }
+
+    #[test]
+    fn qrsolv_zero_diagonal_gives_x86_default_nan_bits() {
+        // `d = [1, 0]`: `b(2) = 1/0 = Inf`, then `sum = a(1,2)*b(2) = 0*Inf`
+        // is invalid (`mtx_solve_routines.inc:685-691`).
+        let a = [0.0, 0.0, 0.0, 0.0];
+        let c = [1.0, 1.0];
+        let d = [1.0, 0.0];
+        let mut b = [1.0, 1.0];
+        qrsolv(&a, 2, &c, &d, &mut b).expect("qrsolv");
+        assert_eq!(b[0].to_bits(), X86_DEFAULT_NAN);
+        assert_eq!(b[1].to_bits(), f64::INFINITY.to_bits());
+    }
 
     #[test]
     fn getf2_and_getrs1_n4_n5_smoke() {

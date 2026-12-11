@@ -18,7 +18,9 @@ use crate::types::{
 use rayon::prelude::*;
 use spyres_autodiff::AutoDiffReal2VarOrder1;
 use spyres_chem::{get_composition_info, NuclideCatalog};
-use spyres_math::{exp10, log10, safe_log10};
+use spyres_math::{
+    exp10, f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa, log10, safe_log10,
+};
 use spyres_utils::is_bad;
 
 /// Evaluate full radiative, Compton, and electron-conduction opacity at explicit
@@ -185,8 +187,13 @@ pub fn get_kap_results_with_hooks(
                     cfg, x, z, xc, xn, xo, xne, log_rho, log_t,
                 )?
             };
-        kap_fracs[I_FRAC_LOW_T] = (1.0 - blend.val) * f_low;
-        kap_fracs[I_FRAC_HIGH_T] = (1.0 - blend.val) * f_high;
+        // `kap/private/kap_eval.f90:189-190`: `kap_eval.o`,
+        // `get_kap_results+0x2693..0x26c0` computes `1d0 - blend% val`
+        // (`1` in the destination) and `mulpd` with the fractions in the
+        // destination (`#165`).
+        let one_m_blend = f_sub_mesa(1.0, blend.val);
+        kap_fracs[I_FRAC_LOW_T] = f_mul_mesa(f_low, one_m_blend);
+        kap_fracs[I_FRAC_HIGH_T] = f_mul_mesa(f_high, one_m_blend);
         kap_fracs[I_FRAC_TYPE2] = f_type2;
         AutoDiffReal2VarOrder1 {
             val: log10(kr),
@@ -260,11 +267,24 @@ pub(crate) fn combine_rad_with_conduction_raw(
     if is_bad(kap_ec) {
         return Err(CombineRawError::BadKapEc);
     }
-    let kap = 1.0 / (1.0 / kap_rad + 1.0 / kap_ec);
-    let dlnkap_dln_rho = (kap / kap_rad) * dlnkap_rad_dln_rho
-        + (kap / kap_ec) * dlnkap_ec_dln_rho;
-    let dlnkap_dln_t =
-        (kap / kap_rad) * dlnkap_rad_dln_t + (kap / kap_ec) * dlnkap_ec_dln_t;
+    // `kap/private/kap_eval.f90:746, 757, 771`. Operand order from
+    // `kap/make/kap_eval.o` `__kap_eval_MOD_combine_rad_with_conduction`
+    // (`+0xd4..+0xe9`, `+0x10a..+0x144`, `+0x15d..+0x17e`): every
+    // `divsd`/`mulsd`/`addsd` keeps the Fortran left operand as destination.
+    // `kap_rad` underflowing to `0` gives `kap = 0` and `0/0` here, the x86
+    // NaN the OP mono `ierr = -1` rows store (`#1606`).
+    let kap = f_div_mesa(
+        1.0,
+        f_add_mesa(f_div_mesa(1.0, kap_rad), f_div_mesa(1.0, kap_ec)),
+    );
+    let dlnkap_dln_rho = f_add_mesa(
+        f_mul_mesa(f_div_mesa(kap, kap_rad), dlnkap_rad_dln_rho),
+        f_mul_mesa(f_div_mesa(kap, kap_ec), dlnkap_ec_dln_rho),
+    );
+    let dlnkap_dln_t = f_add_mesa(
+        f_mul_mesa(f_div_mesa(kap, kap_rad), dlnkap_rad_dln_t),
+        f_mul_mesa(f_div_mesa(kap, kap_ec), dlnkap_ec_dln_t),
+    );
     Ok((kap, dlnkap_dln_rho, dlnkap_dln_t))
 }
 

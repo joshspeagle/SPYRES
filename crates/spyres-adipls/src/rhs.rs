@@ -17,7 +17,7 @@ use crate::model::{AmdlAa, IAA_ARG};
 use crate::parser::{
     AdiplsInput, ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL,
 };
-use spyres_math::{libm_exp, libm_log, libm_pow};
+use spyres_math::{f_sqrt_mesa, libm_exp, libm_log, libm_pow};
 
 /// Maximum number of mesh points configured by [`setups_adi`] (`nnmax` in
 /// `adipls.c.d.incl:4`).
@@ -85,7 +85,7 @@ impl Default for Cprcns {
             epsprc,
             epsufl,
             epsofl: 1.0_f64 / epsufl,
-            eprufl: epsufl.sqrt(),
+            eprufl: f_sqrt_mesa(epsufl),
         }
     }
 }
@@ -835,7 +835,7 @@ pub fn setbcs(
             let akr = ak1 * ak2;
             if akr > 0.0_f64 {
                 saved.c11 = 1.0_f64;
-                saved.c21 = (ell * akr).sqrt() / ak1;
+                saved.c21 = f_sqrt_mesa(ell * akr) / ak1;
             } else {
                 saved.c21 = bcs.fcttbc;
                 saved.c11 = 1.0_f64 - bcs.fcttbc;
@@ -898,7 +898,7 @@ pub fn setbcs(
             * u02
             * libm_pow(dt, an + 1.0_f64)
             / (1.0_f64 - (3.0_f64 - an) * dt);
-        let u0 = 2.0_f64 * u02 / (1.0_f64 + (1.0_f64 + corr).sqrt());
+        let u0 = 2.0_f64 * u02 / (1.0_f64 + f_sqrt_mesa(1.0_f64 + corr));
 
         if radial {
             // Radial singular surface (`setbcs.n.d.f:631-657`).
@@ -1062,7 +1062,8 @@ pub fn setbcs(
             let gamma =
                 g0 * g0 + 4.0_f64 * (elsx_iso - vg_iso) * (sigx_iso - a_iso);
             if gamma >= 0.0_f64 {
-                c21_iso = ((vg_iso - a_iso + gamma.sqrt()) / 2.0_f64 - 2.0_f64)
+                c21_iso = ((vg_iso - a_iso + f_sqrt_mesa(gamma)) / 2.0_f64
+                    - 2.0_f64)
                     / (vg_iso - elsx_iso);
             } else {
                 *istsb1 = 0;
@@ -1354,8 +1355,8 @@ pub fn adirhs(
 
     if rot.irotsl == 1 && rot.em != 0.0_f64 {
         let sigom2 = 1.5_f64 * (aa.get(10, n)? - 1.0_f64) * aa.get(1, n)?;
-        let sigom = sigom2.sqrt();
-        let sighat = sig.sqrt() + rot.em * sigom;
+        let sigom = f_sqrt_mesa(sigom2);
+        let sighat = f_sqrt_mesa(sig) + rot.em * sigom;
         let sigfct = sighat * sighat / sig;
         let alpha = 2.0_f64 * rot.em * sigom / sighat;
         let ellfct = ell / (ell - alpha);
@@ -1527,7 +1528,7 @@ pub fn danorm(a: &[f64], n: usize, eprufl: f64) -> f64 {
         }
         sum += b * b;
     }
-    sum.sqrt() * amx
+    f_sqrt_mesa(sum) * amx
 }
 
 /// Evaluate `y * x**el` with overflow/sign guards and single-call caching,

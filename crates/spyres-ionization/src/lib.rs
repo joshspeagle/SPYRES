@@ -231,6 +231,34 @@ pub trait IonScalar:
     /// Half-period cosine $\cos(\pi x)$.
     #[must_use]
     fn cospi(self) -> Self;
+
+    /// Strictly IEEE-ordered addition matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn add_strict(self, rhs: Self) -> Self {
+        self + rhs
+    }
+
+    /// Strictly IEEE-ordered subtraction matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn sub_strict(self, rhs: Self) -> Self {
+        self - rhs
+    }
+
+    /// Strictly IEEE-ordered multiplication matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn mul_strict(self, rhs: Self) -> Self {
+        self * rhs
+    }
+
+    /// Strictly IEEE-ordered division matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn div_strict(self, rhs: Self) -> Self {
+        self / rhs
+    }
 }
 
 /// Scalar implementation of [`IonScalar`] for native 64-bit IEEE-754 floats.
@@ -250,7 +278,7 @@ impl IonScalar for f64 {
     /// Compute the IEEE-754 square root $\sqrt{x}$.
     #[inline]
     fn sqrt(self) -> Self {
-        f64::sqrt(self)
+        spyres_math::f_sqrt_mesa(self)
     }
 
     /// Compute the base-10 logarithm $\log_{10}(x)$.
@@ -269,6 +297,26 @@ impl IonScalar for f64 {
     #[inline]
     fn cospi(self) -> Self {
         cospi(self)
+    }
+
+    #[inline]
+    fn add_strict(self, rhs: Self) -> Self {
+        spyres_math::f_add_mesa(self, rhs)
+    }
+
+    #[inline]
+    fn sub_strict(self, rhs: Self) -> Self {
+        spyres_math::f_sub_mesa(self, rhs)
+    }
+
+    #[inline]
+    fn mul_strict(self, rhs: Self) -> Self {
+        spyres_math::f_mul_mesa(self, rhs)
+    }
+
+    #[inline]
+    fn div_strict(self, rhs: Self) -> Self {
+        spyres_math::f_div_mesa(self, rhs)
     }
 }
 

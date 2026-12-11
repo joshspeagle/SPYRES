@@ -15,7 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::photometry::{
-    calculate_bolometric_phot_mut, calculate_synthetic_flux, mesa_neg_2p5_log10,
+    calculate_bolometric_phot_mut, calculate_synthetic_flux, convolve_at,
+    mesa_neg_2p5_log10,
 };
 use crate::sed_cube::SedCube;
 use crate::types::{ColorsError, MagSystem};
@@ -272,7 +273,9 @@ impl ColorsContext {
             let norm = simpson_integration_fn(
                 &cube.wavelengths,
                 f_interp.len(),
-                |i| f_interp[i] * cube.wavelengths[i],
+                // `filter_on_sed_grid*wavelengths` (`synthetic.o:0x1e80-
+                // 0x1ed9`: wavelength as destination, #1606).
+                |i| spyres_math::f_mul_mesa(cube.wavelengths[i], f_interp[i]),
             )?;
             if !norm.is_finite() || norm <= 0.0 {
                 return Err(ColorsError::NonPositiveFlux {
@@ -466,21 +469,26 @@ impl ColorsContext {
                     continue;
                 }
             }
-            let convolved: Vec<f64> =
-                (0..n).map(|i| cleaned[i] * f_on_sed[i]).collect();
+            let convolved: Vec<f64> = (0..n)
+                .map(|i| convolve_at(cleaned[i], f_on_sed[i], i, n))
+                .collect();
             let norm = self.filter_norm_integrals[idx];
             let syn_flux = if norm > 0.0 {
                 let int_flux =
                     crate::utils::simpson_integration_fn(w, n, |i| {
-                        convolved[i] * w[i]
+                        // `synthetic.o:0x1f80-0x1fd2` (#1606).
+                        spyres_math::f_mul_mesa(w[i], convolved[i])
                     })?;
-                int_flux / norm
+                // `synthetic.o:0x19f7` (#1606).
+                spyres_math::f_div_mesa(int_flux, norm)
             } else {
                 calculate_synthetic_flux(w, &convolved, f_on_sed)?
             };
             let zp = filt.zero_point(self.mag_system);
             if zp > 0.0 && syn_flux > 0.0 {
-                filter_mags.push(mesa_neg_2p5_log10(syn_flux / zp));
+                filter_mags.push(mesa_neg_2p5_log10(spyres_math::f_div_mesa(
+                    syn_flux, zp,
+                )));
             } else {
                 filter_mags.push(f64::MAX);
             }

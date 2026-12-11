@@ -13,6 +13,7 @@ use crate::types::{
     ATM_T_TAU_SOLAR_HOPF, ATM_T_TAU_TRAMPEDACH_SOLAR,
 };
 use spyres_const::{ILN10, TWO_THIRDS};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 /// Returns the base optical depth $\tau_{\mathrm{base}}$ where $T(\tau_{\mathrm{base}}) = T_{\mathrm{eff}}$ (`get_T_tau_base`).
 ///
@@ -39,18 +40,30 @@ pub fn get_t_tau_base(id: i32) -> Result<f64, AtmError> {
 /// # Errors
 /// Returns [`AtmError::UnknownId`] if `id` is not one of the four $T(\tau)$ constants.
 pub fn eval_t_tau(id: i32, tau: f64, teff: f64) -> Result<f64, AtmError> {
-    let teff4 = teff * teff * teff * teff;
+    let teff4 = f_mul_mesa(f_mul_mesa(f_mul_mesa(teff, teff), teff), teff);
     let t4 = match id {
-        ATM_T_TAU_EDDINGTON => 0.75 * teff4 * (tau + TWO_THIRDS),
+        ATM_T_TAU_EDDINGTON => {
+            f_mul_mesa(f_add_mesa(tau, TWO_THIRDS), f_mul_mesa(0.75, teff4))
+        }
         ATM_T_TAU_SOLAR_HOPF => {
             const Q1: f64 = 1.0361;
             const Q2: f64 = -0.3134;
             const Q3: f64 = 2.447_999_95;
             const Q4: f64 = -0.295_899_99;
             const Q5: f64 = 30.0;
-            let e1 = spyres_math::exp(-Q3 * tau);
-            let e2 = spyres_math::exp(-Q5 * tau);
-            0.75 * teff4 * (tau + Q1 + Q2 * e1 + Q4 * e2)
+            let e1 = spyres_math::exp(f64::from_bits(
+                f_mul_mesa(tau, Q3).to_bits() ^ 0x8000_0000_0000_0000,
+            ));
+            let e2 = spyres_math::exp(f64::from_bits(
+                f_mul_mesa(tau, Q5).to_bits() ^ 0x8000_0000_0000_0000,
+            ));
+            f_mul_mesa(
+                f_add_mesa(
+                    f_add_mesa(f_add_mesa(tau, Q1), f_mul_mesa(Q2, e1)),
+                    f_mul_mesa(Q4, e2),
+                ),
+                f_mul_mesa(0.75, teff4),
+            )
         }
         ATM_T_TAU_KRISHNA_SWAMY => {
             const Q1: f64 = 1.39;
@@ -58,9 +71,19 @@ pub fn eval_t_tau(id: i32, tau: f64, teff: f64) -> Result<f64, AtmError> {
             const Q3: f64 = 2.54;
             const Q4: f64 = -0.025;
             const Q5: f64 = 30.0;
-            let e1 = spyres_math::exp(-Q3 * tau);
-            let e2 = spyres_math::exp(-Q5 * tau);
-            0.75 * teff4 * (tau + Q1 + Q2 * e1 + Q4 * e2)
+            let e1 = spyres_math::exp(f64::from_bits(
+                f_mul_mesa(tau, Q3).to_bits() ^ 0x8000_0000_0000_0000,
+            ));
+            let e2 = spyres_math::exp(f64::from_bits(
+                f_mul_mesa(tau, Q5).to_bits() ^ 0x8000_0000_0000_0000,
+            ));
+            f_mul_mesa(
+                f_add_mesa(
+                    f_add_mesa(f_add_mesa(tau, Q1), f_mul_mesa(Q2, e1)),
+                    f_mul_mesa(Q4, e2),
+                ),
+                f_mul_mesa(0.75, teff4),
+            )
         }
         ATM_T_TAU_TRAMPEDACH_SOLAR => {
             const C0: f64 = 0.688_730_200_592_965_6;
@@ -69,8 +92,19 @@ pub fn eval_t_tau(id: i32, tau: f64, teff: f64) -> Result<f64, AtmError> {
             const V: f64 = 0.765_785_689_340_246_6;
             const B: f64 = 0.114_874_290_276_943_3;
             let x = spyres_math::log10(tau);
-            0.75 * teff4
-                * (tau + C0 + C1 * (x - B) + V * spyres_math::exp((x - A) / V))
+            f_mul_mesa(
+                f_add_mesa(
+                    f_add_mesa(
+                        f_add_mesa(tau, C0),
+                        f_mul_mesa(C1, f_sub_mesa(x, B)),
+                    ),
+                    f_mul_mesa(
+                        V,
+                        spyres_math::exp(f_div_mesa(f_sub_mesa(x, A), V)),
+                    ),
+                ),
+                f_mul_mesa(0.75, teff4),
+            )
         }
         _ => {
             return Err(AtmError::UnknownId {
@@ -79,7 +113,7 @@ pub fn eval_t_tau(id: i32, tau: f64, teff: f64) -> Result<f64, AtmError> {
             });
         }
     };
-    Ok(spyres_math::log(t4) * 0.25)
+    Ok(f_mul_mesa(spyres_math::log(t4), 0.25))
 }
 
 /// Evaluates the Hopf function derivative $q'(\tau) = dq/d\tau$ at optical depth $\tau$ (`eval_T_tau_dq_dtau`).
@@ -94,18 +128,32 @@ pub fn eval_t_tau_dq_dtau(id: i32, tau: f64) -> Result<f64, AtmError> {
             const Q3: f64 = 2.447_999_95;
             const Q4: f64 = -0.295_899_99;
             const Q5: f64 = 30.0;
-            let e1 = spyres_math::exp(-Q3 * tau);
-            let e2 = spyres_math::exp(-Q5 * tau);
-            Ok(-Q2 * Q3 * e1 - Q4 * Q5 * e2)
+            let e1 = spyres_math::exp(f64::from_bits(
+                f_mul_mesa(tau, Q3).to_bits() ^ 0x8000_0000_0000_0000,
+            ));
+            let e2 = spyres_math::exp(f64::from_bits(
+                f_mul_mesa(tau, Q5).to_bits() ^ 0x8000_0000_0000_0000,
+            ));
+            Ok(f_add_mesa(
+                f_mul_mesa(e1, -Q2 * Q3),
+                f_mul_mesa(e2, -Q4 * Q5),
+            ))
         }
         ATM_T_TAU_KRISHNA_SWAMY => {
             const Q2: f64 = -0.815;
             const Q3: f64 = 2.54;
             const Q4: f64 = -0.025;
             const Q5: f64 = 30.0;
-            let e1 = spyres_math::exp(-Q3 * tau);
-            let e2 = spyres_math::exp(-Q5 * tau);
-            Ok(-Q2 * Q3 * e1 - Q4 * Q5 * e2)
+            let e1 = spyres_math::exp(f64::from_bits(
+                f_mul_mesa(tau, Q3).to_bits() ^ 0x8000_0000_0000_0000,
+            ));
+            let e2 = spyres_math::exp(f64::from_bits(
+                f_mul_mesa(tau, Q5).to_bits() ^ 0x8000_0000_0000_0000,
+            ));
+            Ok(f_add_mesa(
+                f_mul_mesa(e1, -Q2 * Q3),
+                f_mul_mesa(e2, -Q4 * Q5),
+            ))
         }
         ATM_T_TAU_TRAMPEDACH_SOLAR => {
             const C1: f64 = 0.066_869_786_083_344_9;
@@ -114,10 +162,22 @@ pub fn eval_t_tau_dq_dtau(id: i32, tau: f64) -> Result<f64, AtmError> {
             const B: f64 = 0.114_874_290_276_943_3;
             const W: f64 = 0.051_499_904_716_986_9;
             let x = spyres_math::log10(tau);
-            Ok((C1 + spyres_math::exp((x - A) / V))
-                / (1.0 + spyres_math::exp((x - B) / W))
-                / tau
-                * ILN10)
+            Ok(f_mul_mesa(
+                f_div_mesa(
+                    f_div_mesa(
+                        f_add_mesa(
+                            C1,
+                            spyres_math::exp(f_div_mesa(f_sub_mesa(x, A), V)),
+                        ),
+                        f_add_mesa(
+                            1.0,
+                            spyres_math::exp(f_div_mesa(f_sub_mesa(x, B), W)),
+                        ),
+                    ),
+                    tau,
+                ),
+                ILN10,
+            ))
         }
         _ => Err(AtmError::UnknownId {
             context: "eval_t_tau_dq_dtau",

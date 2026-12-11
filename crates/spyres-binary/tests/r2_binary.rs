@@ -304,11 +304,7 @@ impl OracleTsv {
         let got_bits = actual.to_bits();
         if got_bits != want_bits {
             let want = f64::from_bits(want_bits);
-            let ulp = if actual.is_nan() && want.is_nan() {
-                0_u64
-            } else {
-                got_bits.abs_diff(want_bits)
-            };
+            let ulp = got_bits.abs_diff(want_bits);
             self.mismatches.push(format!(
                 "{sec}/{cid}/{field}: got {actual:.17e} (0x{got_bits:016X}), want {want:.17e} (0x{want_bits:016X}), ulp={ulp}"
             ));

@@ -19,7 +19,9 @@
 //! - [`sigscn`] (`adipls/adipack.c/adipls/sigscn.c.d.f`)
 //! - [`setlog`] (`adipls/adipack.c/adipls/adipls.c.d.f:2095-2205`)
 
-use spyres_math::{libm_pow, powi_f90};
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, libm_pow, powi_f90,
+};
 
 use crate::error::AdiplsError;
 use crate::gensr::{leq, notwin};
@@ -448,20 +450,25 @@ pub fn mchcf1(ds: &[f64; 16], c: &mut [f64; 4], is: usize, js: usize) -> f64 {
         }
     }
 
-    let cimax = f64::from(1.0_f32) / c[imax];
+    // `mchcff.d.o` (`mchcf1_`) +0x35a, +0x3af: `cimax` is the destination
+    // of `cimax*c(i)` (#1606).
+    let cimax = f_div_mesa(f64::from(1.0_f32), c[imax]);
     for ci in c.iter_mut() {
-        *ci *= cimax;
+        *ci = f_mul_mesa(cimax, *ci);
     }
 
+    // +0x493, +0x4a3: `c(j)` is the destination of the product and the
+    // product of the sum, so `Inf*0` from an infinite `ds` is created here;
+    // +0x4fa, +0x4fe and `sqrtsd` at +0x52d likewise.
     let mut err = 0.0_f64;
     for i in 0..4 {
         let mut ssi = 0.0_f64;
         for j in 0..4 {
-            ssi += ds[j * 4 + i] * c[j];
+            ssi = f_add_mesa(f_mul_mesa(c[j], ds[j * 4 + i]), ssi);
         }
-        err += ssi * ssi;
+        err = f_add_mesa(f_mul_mesa(ssi, ssi), err);
     }
-    err.sqrt()
+    f_sqrt_mesa(err)
 }
 
 /// Select matching coefficients `c(1:4)` for the almost-singular `4x4` matrix
@@ -1131,7 +1138,7 @@ pub fn signew(
         sigp + dfsig
     } else if nsig == 2 || nsig == 3 {
         let isig = if sigp < 0.0_f64 { -1.0_f64 } else { 1.0_f64 };
-        let mut s = (isig * sigp).sqrt();
+        let mut s = f_sqrt_mesa(isig * sigp);
         if nsig == 2 {
             s += dfsig;
         } else {
@@ -1183,16 +1190,19 @@ pub fn signw_pg(
 
     if isig <= 2 {
         let iscan1 = f64::from(iscan - 1);
-        state.beta = (sig2.sqrt() - sig1.sqrt()
-            + SIGC * (1.0_f64 / sig1.sqrt() - 1.0_f64 / sig2.sqrt()))
+        state.beta = (f_sqrt_mesa(sig2) - f_sqrt_mesa(sig1)
+            + SIGC
+                * (1.0_f64 / f_sqrt_mesa(sig1) - 1.0_f64 / f_sqrt_mesa(sig2)))
             / iscan1;
-        state.gamma = (SIGC / sig1.sqrt() - sig1.sqrt()) / state.beta;
+        state.gamma =
+            (SIGC / f_sqrt_mesa(sig1) - f_sqrt_mesa(sig1)) / state.beta;
         state.bsigc = 4.0_f64 * SIGC / (state.beta * state.beta);
     }
 
     let disig = f64::from(isig - 1) - state.gamma;
-    let sign =
-        0.5_f64 * state.beta * (disig + (disig * disig + state.bsigc).sqrt());
+    let sign = 0.5_f64
+        * state.beta
+        * (disig + f_sqrt_mesa(disig * disig + state.bsigc));
     *icry = 0;
     sign * sign
 }
@@ -1526,7 +1536,7 @@ pub fn setlog(
 ) {
     // `maxsd` with destination `abs(sig)` (offset 0x9ef4 of `setlog_`).
     let sa = sig.abs();
-    let per = perfac / (if sa > epsufl { sa } else { epsufl }).sqrt();
+    let per = perfac / f_sqrt_mesa(if sa > epsufl { sa } else { epsufl });
     let anu = 16666.667_f64 / per;
     log.push(AdiStatusLogEntry {
         istatus,
@@ -1957,7 +1967,7 @@ pub fn sigsol(
                 }
                 if *isigcv == 1 {
                     let sigrce = (4.0_f64 * sigrc2 - sigrc1) / 3.0_f64;
-                    let perrce = ctx.rhs.perfac / sigrce.sqrt();
+                    let perrce = ctx.rhs.perfac / f_sqrt_mesa(sigrce);
                     let frqrce = 16.666_666_666_667_f64 / perrce;
                     ctx.csummm.set_f64(37, frqrce)?;
                     dsgrcp = (sigrc1 - sigrc2).abs();
@@ -2149,8 +2159,10 @@ pub fn sigscn(
     let iscan1 = f64::from(*iscan - 1);
     let mut dsigs = match *nsig {
         1 => (sig2 - sig1) / iscan1,
-        2 => (sig2.sqrt() - sig1.sqrt()) / iscan1,
-        3 => (1.0_f64 / sig2.sqrt() - 1.0_f64 / sig1.sqrt()) / iscan1,
+        2 => (f_sqrt_mesa(sig2) - f_sqrt_mesa(sig1)) / iscan1,
+        3 => {
+            (1.0_f64 / f_sqrt_mesa(sig2) - 1.0_f64 / f_sqrt_mesa(sig1)) / iscan1
+        }
         4 => 0.0_f64,
         other => {
             // Upstream writes format 110 and executes `stop`

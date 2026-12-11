@@ -31,7 +31,10 @@
     clippy::unreadable_literal
 )]
 
-use spyres_math::{libm_atan2, libm_cos, libm_exp, libm_log, libm_sin};
+use spyres_math::{
+    f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa, libm_atan2,
+    libm_cos, libm_exp, libm_log, libm_sin,
+};
 
 use crate::error::AdiplsError;
 
@@ -227,28 +230,28 @@ pub fn egenv2(a: &[f64; 4], x: &mut [f64; 4], al: &mut [f64; 2]) -> i32 {
         if dis < 0.0_f64 {
             // two complex eigenvalues (eiginh.d.f:243-252)
             al[0] = alp;
-            al[1] = (-dis).sqrt() / 2.0_f64;
-            let xx = alp - a11;
-            let xx1 = xx * xx - dis / 4.0_f64;
-            x[0] = a12 * xx / xx1;
+            al[1] = f_div_mesa(f_sqrt_mesa(-dis), 2.0_f64);
+            let xx = f_sub_mesa(alp, a11);
+            let xx1 = f_sub_mesa(f_mul_mesa(xx, xx), f_div_mesa(dis, 4.0_f64));
+            x[0] = f_div_mesa(f_mul_mesa(a12, xx), xx1);
             x[2] = 1.0_f64;
-            x[1] = -(a12 * al[1] / xx1);
+            x[1] = -f_div_mesa(f_mul_mesa(a12, al[1]), xx1);
             x[3] = 0.0_f64;
             return -1;
         }
         // two real eigenvalues (eiginh.d.f:229-241)
-        dis = dis.sqrt() / 2.0_f64;
-        let d = a11 * a22 - x1;
+        dis = f_div_mesa(f_sqrt_mesa(dis), 2.0_f64);
+        let d = f_sub_mesa(f_mul_mesa(a11, a22), x1);
         if alp <= 0.0_f64 {
-            al[1] = alp - dis;
-            al[0] = d / al[1];
+            al[1] = f_sub_mesa(alp, dis);
+            al[0] = f_div_mesa(d, al[1]);
         } else {
-            al[0] = alp + dis;
-            al[1] = d / al[0];
+            al[0] = f_add_mesa(alp, dis);
+            al[1] = f_div_mesa(d, al[0]);
         }
         for j in 0..2 {
             x[2 + j] = 1.0_f64;
-            x[j] = a12 / (al[j] - a11);
+            x[j] = f_div_mesa(a12, f_sub_mesa(al[j], a11));
         }
         return 2;
     }

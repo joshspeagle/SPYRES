@@ -17,6 +17,7 @@
 //! - [`my_getrs_4_by_1`] (`mtx/private/my_lapack95.f90:1280-1309`)
 
 use crate::MtxError;
+use spyres_math::{f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 #[inline]
 const fn col_idx(row_1based: usize, col_1based: usize, ld: usize) -> usize {
@@ -95,6 +96,31 @@ pub(crate) fn maxloc_abs_col(
     best_row.unwrap_or(start_row)
 }
 
+/// `a(i, k) = da*a(i, k)` (`my_lapack95.f90:486-489`). `da = 1/piv` is never a
+/// NaN here (`|piv| >= sfmin`), so only `a(i, k)` can carry one; the x86
+/// `mulsd` NaN rule is kept for strict-mode NaN bits on every host (#1606).
+#[inline]
+fn scale_mul(a: &mut [f64], idx: usize, da: f64) {
+    a[idx] = f_mul_mesa(da, a[idx]);
+}
+
+/// `a(i, k) = a(i, k)/a(k, k)` (`my_lapack95.f90:491-494`): `divsd` with the
+/// numerator as destination, so a zero or NaN pivot gives the x86 NaN bits
+/// (`my_lapack95.o`, `#1606`).
+#[inline]
+fn scale_div(a: &mut [f64], idx: usize, piv: f64) {
+    a[idx] = f_div_mesa(a[idx], piv);
+}
+
+/// `a(i, j) = a(i, j) - a(i, k)*a(k, j)` (`my_lapack95.f90:499-514`): the
+/// reference object computes `mulsd a(k,j), a(i,k)` then `subsd` into
+/// `a(i, j)` (`my_lapack95.o` `my_getf2_5_by_5`), so `0*Inf` and `Inf-Inf`
+/// give `0xFFF8000000000000` on every host (#1606).
+#[inline]
+fn rank1_sub(a: &mut [f64], dst: usize, l_idx: usize, u: f64) {
+    a[dst] = f_sub_mesa(a[dst], f_mul_mesa(a[l_idx], u));
+}
+
 fn laswp_fixed_cols(
     n_rows: usize,
     n_cols: usize,
@@ -136,17 +162,31 @@ fn fixed_getrs_unrolled(
         for k in 1..n {
             let bk = b[col_idx(k, col, ldb)];
             for i in (k + 1)..=n {
-                b[col_idx(i, col, ldb)] -= bk * a[col_idx(i, k, lda)];
+                // `mulsd b(k), a(i,k)` then `subsd` into `b(i)`
+                // (`my_lapack95.o` `my_getrs_5_by_1`, #1606).
+                b[col_idx(i, col, ldb)] = f_sub_mesa(
+                    b[col_idx(i, col, ldb)],
+                    f_mul_mesa(a[col_idx(i, k, lda)], bk),
+                );
             }
         }
     }
     // Backward upper triangular solve over columns 1..=nrhs.
     for col in 1..=nrhs {
         for k in (1..=n).rev() {
-            let xk = b[col_idx(k, col, ldb)] / a[col_idx(k, k, lda)];
+            let xk = f_div_mesa(b[col_idx(k, col, ldb)], a[col_idx(k, k, lda)]);
             b[col_idx(k, col, ldb)] = xk;
             for i in 1..k {
-                b[col_idx(i, col, ldb)] -= xk * a[col_idx(i, k, lda)];
+                // The first update after the division reuses the quotient
+                // register as the `mulsd` destination; the others load
+                // `a(i, k)` first (`my_lapack95.o` `my_getrs_5_by_1`, #1606).
+                let prod = if i == 1 {
+                    f_mul_mesa(xk, a[col_idx(i, k, lda)])
+                } else {
+                    f_mul_mesa(a[col_idx(i, k, lda)], xk)
+                };
+                b[col_idx(i, col, ldb)] =
+                    f_sub_mesa(b[col_idx(i, col, ldb)], prod);
             }
         }
     }
@@ -187,7 +227,12 @@ pub fn my_gemm0(
             let tmp = b[col_idx(l, j, ldb)];
             if tmp != 0.0 {
                 for i in 1..=m {
-                    c[col_idx(i, j, ldc)] -= tmp * a[col_idx(i, l, lda)];
+                    // `mulsd temp, a(i,l)` then `subsd` into `c(i,j)`
+                    // (`my_lapack95.o` `my_gemm`, #1606).
+                    c[col_idx(i, j, ldc)] = f_sub_mesa(
+                        c[col_idx(i, j, ldc)],
+                        f_mul_mesa(a[col_idx(i, l, lda)], tmp),
+                    );
                 }
             }
         }
@@ -234,13 +279,13 @@ pub fn my_getf2_4_by_4(
         let piv = a[col_idx(1, 1, lda)];
         if piv.abs() >= sfmin {
             let da = 1.0 / piv;
-            a[col_idx(2, 1, lda)] *= da;
-            a[col_idx(3, 1, lda)] *= da;
-            a[col_idx(4, 1, lda)] *= da;
+            scale_mul(a, col_idx(2, 1, lda), da);
+            scale_mul(a, col_idx(3, 1, lda), da);
+            scale_mul(a, col_idx(4, 1, lda), da);
         } else {
-            a[col_idx(2, 1, lda)] /= piv;
-            a[col_idx(3, 1, lda)] /= piv;
-            a[col_idx(4, 1, lda)] /= piv;
+            scale_div(a, col_idx(2, 1, lda), piv);
+            scale_div(a, col_idx(3, 1, lda), piv);
+            scale_div(a, col_idx(4, 1, lda), piv);
         }
     } else if info == 0 {
         info = 1;
@@ -248,7 +293,7 @@ pub fn my_getf2_4_by_4(
     for col in 2..=4 {
         let u_1_col = a[col_idx(1, col, lda)];
         for row in 2..=4 {
-            a[col_idx(row, col, lda)] -= a[col_idx(row, 1, lda)] * u_1_col;
+            rank1_sub(a, col_idx(row, col, lda), col_idx(row, 1, lda), u_1_col);
         }
     }
 
@@ -264,11 +309,11 @@ pub fn my_getf2_4_by_4(
         let piv = a[col_idx(2, 2, lda)];
         if piv.abs() >= sfmin {
             let da = 1.0 / piv;
-            a[col_idx(3, 2, lda)] *= da;
-            a[col_idx(4, 2, lda)] *= da;
+            scale_mul(a, col_idx(3, 2, lda), da);
+            scale_mul(a, col_idx(4, 2, lda), da);
         } else {
-            a[col_idx(3, 2, lda)] /= piv;
-            a[col_idx(4, 2, lda)] /= piv;
+            scale_div(a, col_idx(3, 2, lda), piv);
+            scale_div(a, col_idx(4, 2, lda), piv);
         }
     } else if info == 0 {
         info = 2;
@@ -276,7 +321,7 @@ pub fn my_getf2_4_by_4(
     for col in 3..=4 {
         let u_2_col = a[col_idx(2, col, lda)];
         for row in 3..=4 {
-            a[col_idx(row, col, lda)] -= a[col_idx(row, 2, lda)] * u_2_col;
+            rank1_sub(a, col_idx(row, col, lda), col_idx(row, 2, lda), u_2_col);
         }
     }
 
@@ -292,14 +337,19 @@ pub fn my_getf2_4_by_4(
         let piv = a[col_idx(3, 3, lda)];
         if piv.abs() >= sfmin {
             let da = 1.0 / piv;
-            a[col_idx(4, 3, lda)] *= da;
+            scale_mul(a, col_idx(4, 3, lda), da);
         } else {
-            a[col_idx(4, 3, lda)] /= piv;
+            scale_div(a, col_idx(4, 3, lda), piv);
         }
     } else if info == 0 {
         info = 3;
     }
-    a[col_idx(4, 4, lda)] -= a[col_idx(4, 3, lda)] * a[col_idx(3, 4, lda)];
+    rank1_sub(
+        a,
+        col_idx(4, 4, lda),
+        col_idx(4, 3, lda),
+        a[col_idx(3, 4, lda)],
+    );
 
     // Column 4 (lines 431-450)
     let jp = maxloc_abs_col(a, lda, 4, lda, 4);
@@ -360,15 +410,15 @@ pub fn my_getf2_5_by_5(
         let piv = a[col_idx(1, 1, lda)];
         if piv.abs() >= sfmin {
             let da = 1.0 / piv;
-            a[col_idx(2, 1, lda)] *= da;
-            a[col_idx(3, 1, lda)] *= da;
-            a[col_idx(4, 1, lda)] *= da;
-            a[col_idx(5, 1, lda)] *= da;
+            scale_mul(a, col_idx(2, 1, lda), da);
+            scale_mul(a, col_idx(3, 1, lda), da);
+            scale_mul(a, col_idx(4, 1, lda), da);
+            scale_mul(a, col_idx(5, 1, lda), da);
         } else {
-            a[col_idx(2, 1, lda)] /= piv;
-            a[col_idx(3, 1, lda)] /= piv;
-            a[col_idx(4, 1, lda)] /= piv;
-            a[col_idx(5, 1, lda)] /= piv;
+            scale_div(a, col_idx(2, 1, lda), piv);
+            scale_div(a, col_idx(3, 1, lda), piv);
+            scale_div(a, col_idx(4, 1, lda), piv);
+            scale_div(a, col_idx(5, 1, lda), piv);
         }
     } else if info == 0 {
         info = 1;
@@ -376,7 +426,7 @@ pub fn my_getf2_5_by_5(
     for col in 2..=5 {
         let u_1_col = a[col_idx(1, col, lda)];
         for row in 2..=5 {
-            a[col_idx(row, col, lda)] -= a[col_idx(row, 1, lda)] * u_1_col;
+            rank1_sub(a, col_idx(row, col, lda), col_idx(row, 1, lda), u_1_col);
         }
     }
 
@@ -392,13 +442,13 @@ pub fn my_getf2_5_by_5(
         let piv = a[col_idx(2, 2, lda)];
         if piv.abs() >= sfmin {
             let da = 1.0 / piv;
-            a[col_idx(3, 2, lda)] *= da;
-            a[col_idx(4, 2, lda)] *= da;
-            a[col_idx(5, 2, lda)] *= da;
+            scale_mul(a, col_idx(3, 2, lda), da);
+            scale_mul(a, col_idx(4, 2, lda), da);
+            scale_mul(a, col_idx(5, 2, lda), da);
         } else {
-            a[col_idx(3, 2, lda)] /= piv;
-            a[col_idx(4, 2, lda)] /= piv;
-            a[col_idx(5, 2, lda)] /= piv;
+            scale_div(a, col_idx(3, 2, lda), piv);
+            scale_div(a, col_idx(4, 2, lda), piv);
+            scale_div(a, col_idx(5, 2, lda), piv);
         }
     } else if info == 0 {
         info = 2;
@@ -406,7 +456,7 @@ pub fn my_getf2_5_by_5(
     for col in 3..=5 {
         let u_2_col = a[col_idx(2, col, lda)];
         for row in 3..=5 {
-            a[col_idx(row, col, lda)] -= a[col_idx(row, 2, lda)] * u_2_col;
+            rank1_sub(a, col_idx(row, col, lda), col_idx(row, 2, lda), u_2_col);
         }
     }
 
@@ -422,13 +472,13 @@ pub fn my_getf2_5_by_5(
         let piv = a[col_idx(3, 3, lda)];
         if piv.abs() >= sfmin {
             let da = 1.0 / piv;
-            a[col_idx(4, 3, lda)] *= da;
-            a[col_idx(5, 3, lda)] *= da;
+            scale_mul(a, col_idx(4, 3, lda), da);
+            scale_mul(a, col_idx(5, 3, lda), da);
         } else {
             // Upstream mtx/private/my_lapack95.f90:584-585 scales a(4, 3)
             // twice instead of scaling a(5, 3) (#1342, #169).
-            a[col_idx(4, 3, lda)] /= piv;
-            a[col_idx(4, 3, lda)] /= piv;
+            scale_div(a, col_idx(4, 3, lda), piv);
+            scale_div(a, col_idx(4, 3, lda), piv);
         }
     } else if info == 0 {
         info = 3;
@@ -436,7 +486,7 @@ pub fn my_getf2_5_by_5(
     for col in 4..=5 {
         let u_3_col = a[col_idx(3, col, lda)];
         for row in 4..=5 {
-            a[col_idx(row, col, lda)] -= a[col_idx(row, 3, lda)] * u_3_col;
+            rank1_sub(a, col_idx(row, col, lda), col_idx(row, 3, lda), u_3_col);
         }
     }
 
@@ -452,14 +502,19 @@ pub fn my_getf2_5_by_5(
         let piv = a[col_idx(4, 4, lda)];
         if piv.abs() >= sfmin {
             let da = 1.0 / piv;
-            a[col_idx(5, 4, lda)] *= da;
+            scale_mul(a, col_idx(5, 4, lda), da);
         } else {
-            a[col_idx(5, 4, lda)] /= piv;
+            scale_div(a, col_idx(5, 4, lda), piv);
         }
     } else if info == 0 {
         info = 4;
     }
-    a[col_idx(5, 5, lda)] -= a[col_idx(5, 4, lda)] * a[col_idx(4, 5, lda)];
+    rank1_sub(
+        a,
+        col_idx(5, 5, lda),
+        col_idx(5, 4, lda),
+        a[col_idx(4, 5, lda)],
+    );
 
     // Column 5 (lines 626-648)
     let jp = maxloc_abs_col(a, lda, 5, lda, 5);
@@ -706,6 +761,24 @@ pub fn my_getrs_4_by_1(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn getrs_4_by_1_zero_pivot_gives_x86_default_nan_bits() {
+        // Identity with `a(4,4) = 0`: `b(4) = 1/0 = Inf`, then
+        // `b(3) = b(3) - b(4)*a(3,4) = 1 - Inf*0` is invalid; MESA writes
+        // `0xFFF8...` and aarch64 hardware would write `0x7FF8...` (#1606).
+        let mut a = [0.0; 16];
+        for i in 0..3 {
+            a[i + 4 * i] = 1.0;
+        }
+        let ipiv = [1, 2, 3, 4];
+        let mut b = [1.0; 4];
+        my_getrs_4_by_1(&a, 4, &ipiv, &mut b, 4).expect("getrs_4_by_1");
+        assert_eq!(b[3].to_bits(), f64::INFINITY.to_bits());
+        for v in &b[..3] {
+            assert_eq!(v.to_bits(), 0xFFF8_0000_0000_0000);
+        }
+    }
 
     #[test]
     fn my_gemm0_negates_product() {

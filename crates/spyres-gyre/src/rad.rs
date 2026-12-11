@@ -377,7 +377,12 @@ impl RadEqns {
     pub fn a(&self, i: usize, omega: f64) -> Result<[f64; 4], GyreError> {
         let xa = self.xa(i, omega)?;
         let x = self.x[i];
-        Ok([xa[0] / x, xa[1] / x, xa[2] / x, xa[3] / x])
+        Ok([
+            spyres_math::f_div_mesa(xa[0], x),
+            spyres_math::f_div_mesa(xa[1], x),
+            spyres_math::f_div_mesa(xa[2], x),
+            spyres_math::f_div_mesa(xa[3], x),
+        ])
     }
 }
 
@@ -417,9 +422,9 @@ pub fn atmos_chi_r(
         }
         -b / 2.0
     } else if b >= 0.0 {
-        (-b - psi2.sqrt()) / 2.0
+        (-b - spyres_math::f_sqrt_mesa(psi2)) / 2.0
     } else {
-        2.0 * c / (-b + psi2.sqrt())
+        2.0 * c / (-b + spyres_math::f_sqrt_mesa(psi2))
     }
 }
 

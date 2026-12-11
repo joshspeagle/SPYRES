@@ -312,11 +312,7 @@ fn test_jdot_gr_ml_mb_ls_and_l2_overflow_nan_and_unclamped_bits() {
     // `#790`: `eval_l2_overflow_limit` removes `m1.max(m2).max(1e-99)` clamp:
     // `m1 = m2 = 0.0` divides `0/0 -> NaN`, and `1e-120 / 2e-119` preserves sub-`1e-99` ratio.
     let l2_zero = eval_l2_overflow_limit(0.0, 0.0);
-    assert_eq!(
-        l2_zero.to_bits() & 0x7ff0_0000_0000_0000,
-        0x7ff0_0000_0000_0000
-    );
-    assert_ne!(l2_zero.to_bits() & 0x000f_ffff_ffff_ffff, 0);
+    assert_eq!(l2_zero.to_bits(), 0xFFF8_0000_0000_0000);
     let q_tiny = 1.0e-120_f64 / 2.0e-119_f64;
     let l2_want = 0.2985_8997
         * spyres_math::atan(
@@ -363,15 +359,11 @@ fn test_jdot_gr_ml_mb_ls_and_l2_overflow_nan_and_unclamped_bits() {
     // `#1171` item 1: Fortran `-32d0 * ... * j_orb` negates AFTER products/divisions.
     let qnan_pos = f64::from_bits(0x7ff8_0000_0000_0000);
     let gr_nan = eval_jdot_gr(MSUN, 0.8 * MSUN, 10.0 * RSUN, qnan_pos);
-    #[cfg(target_arch = "x86_64")]
     assert_eq!(gr_nan.to_bits(), 0xfff8_0000_0000_0000);
-    #[cfg(not(target_arch = "x86_64"))]
-    assert_ne!(gr_nan.to_bits() & 0x000f_ffff_ffff_ffff, 0);
 
     // `#1171` item 2: `eval_jdot_ml_with_star_masses` uses `[m1, m2]` (`b%m(1) + b%m(2)`)
     // separately from `m_donor + m_accretor` in the `cct` term (propagating `nan_a`
     // bits where `eval_jdot_ml` with finite `m_donor, m_accretor` remains finite).
-    #[cfg(target_arch = "x86_64")]
     {
         let nan_a = std::hint::black_box(f64::from_bits(0xfff8_0000_0000_0011));
         let ml_12 = eval_jdot_ml_with_star_masses(

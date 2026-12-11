@@ -18,6 +18,7 @@ use crate::lapack::{
     aux, blas, gtsv, lu, svd, zaux, zblas, zlu, zsvd, LapackError,
 };
 use crate::{GyreError, GyreNumError};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 use spyres_mtx::zlapack_unwired as zlapack;
 
 /// An element type of GYRE's templated matrices.
@@ -270,23 +271,25 @@ impl Scalar for f64 {
     fn from_r(r: f64) -> Self {
         r
     }
+    // Real arithmetic in text order through the x86 NaN helpers, so a NaN
+    // created or met here has MESA's x86_64 bits on every host (#1606).
     fn add(self, b: Self) -> Self {
-        self + b
+        f_add_mesa(self, b)
     }
     fn sub(self, b: Self) -> Self {
-        self - b
+        f_sub_mesa(self, b)
     }
     fn mul(self, b: Self) -> Self {
-        self * b
+        f_mul_mesa(self, b)
     }
     fn neg(self) -> Self {
         -self
     }
     fn real_mul(r: f64, a: Self) -> Self {
-        r * a
+        f_mul_mesa(r, a)
     }
     fn div_r(self, r: f64) -> Self {
-        self / r
+        f_div_mesa(self, r)
     }
     fn div(self, b: Self) -> Self {
         self / b

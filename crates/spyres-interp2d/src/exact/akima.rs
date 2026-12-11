@@ -352,9 +352,9 @@ pub fn rgpd3p<T: Real>(
                 b10a[ipex - 1] = b10;
             }
             let zxdi = if smwti < half {
-                smpef / smwtf
+                smpef.div_strict(smwtf)
             } else {
-                smpei / smwti
+                smpei.div_strict(smwti)
             };
             smpef = T::c(0.0);
             smwtf = T::c(0.0);
@@ -437,9 +437,9 @@ pub fn rgpd3p<T: Real>(
                 b01a[ipey - 1] = b01;
             }
             let zydi = if smwti < half {
-                smpef / smwtf
+                smpef.div_strict(smwtf)
             } else {
-                smpei / smwti
+                smpei.div_strict(smwti)
             };
             smpef = T::c(0.0);
             smwtf = T::c(0.0);

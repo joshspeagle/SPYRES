@@ -20,7 +20,48 @@ use spyres_autodiff::{f_max_mesa, f_min_mesa};
 // 0x268f and 0x3834 (dst `|y|`), `min(fac11/safe, facc1)` at 0x310e,
 // `max(1e-4, err)` at 0x31a4, `fac` at 0x3465 and 0x346b, `min(|hnew|,|h|)`
 // at 0x34dd. `hinit`: 0x6bc, 0x95c, 0x97e, 0x996 and 0x9a3.
-use spyres_math::{pow, pow2};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa, pow, pow2};
+
+// NaN bits (`#1606`): strict mode reproduces the x86 NaN of the reference
+// build on every host. In `dopcor` every stage sum of `mod_dopri5.o` is a
+// left fold in text order with the running sum as destination, then `*h`
+// (destination the sum), then `+ y` with the product as destination
+// (0x1b01..0x1b83, likewise for every stage, `k4` and the dense `d` terms,
+// vector and scalar paths alike); a coefficient product has only one
+// operand that can be a NaN. These loops keep the native arithmetic and
+// recompute an element through the SSE helpers only when it is a NaN. The
+// error norm and the stiffness quotient need no routing: `err` and `hlamb`
+// reach only comparisons and the `min`/`max` of `fac`, which discard NaN
+// bits (`minsd`/`maxsd` return the non-destination operand), so the step
+// sequence and every output are host-independent.
+
+/// `sum_j c_j k_j * h + y` (or without `+ y`) with the x86 NaN rules of the
+/// stage loops in `mod_dopri5.o` (see above); called only when the native
+/// result is a NaN.
+#[cold]
+#[inline(never)]
+fn stage_nan(terms: &[(f64, f64)], h: f64, y: Option<f64>) -> f64 {
+    let mut s = f_mul_mesa(terms[0].0, terms[0].1);
+    for &(c, k) in &terms[1..] {
+        s = f_add_mesa(s, f_mul_mesa(c, k));
+    }
+    let s = f_mul_mesa(s, h);
+    match y {
+        Some(y) => f_add_mesa(s, y),
+        None => s,
+    }
+}
+
+/// Keeps a native stage value unless it is a NaN, then recomputes it with
+/// [`stage_nan`].
+#[inline]
+fn stage(v: f64, terms: &[(f64, f64)], h: f64, y: Option<f64>) -> f64 {
+    if v.is_nan() {
+        stage_nan(terms, h, y)
+    } else {
+        v
+    }
+}
 
 /// Scalar controls `do_dopri5` hands to `dopcor`.
 #[derive(Clone, Copy, Debug)]
@@ -66,15 +107,22 @@ pub fn contd5(ii: i32, x: f64, rwork: &[f64], iwork: &[i32]) -> (f64, i32) {
     if i == 0 {
         return (0.0, -1);
     }
-    let theta = (x - xold) / h;
-    let theta1 = 1.0 - theta;
-    let value = con(i)
-        + theta
-            * (con(nd + i)
-                + theta1
-                    * (con(2 * nd + i)
-                        + theta
-                            * (con(3 * nd + i) + theta1 * con(4 * nd + i))));
+    // Operand order from `mod_dopri5.o` 0x116..0x17f (`#1606`): Horner
+    // from the inside out, each product with the inner value as destination
+    // except `theta1*(...)`, each sum with the product as destination.
+    let theta = f_div_mesa(f_sub_mesa(x, xold), h);
+    let theta1 = f_sub_mesa(1.0, theta);
+    let inner = f_add_mesa(
+        f_mul_mesa(
+            f_add_mesa(f_mul_mesa(con(4 * nd + i), theta1), con(3 * nd + i)),
+            theta,
+        ),
+        con(2 * nd + i),
+    );
+    let value = f_add_mesa(
+        f_mul_mesa(f_add_mesa(f_mul_mesa(theta1, inner), con(nd + i)), theta),
+        con(i),
+    );
     (value, 0)
 }
 
@@ -171,7 +219,7 @@ pub fn do_dopri5(
         }
     }
     let hmax = if max_step_size == 0.0 {
-        xend - *x
+        f_sub_mesa(xend, *x) // `mod_dopri5.o` 0x3b45 (#1606)
     } else {
         max_step_size
     };
@@ -392,70 +440,117 @@ pub fn dopcor(
             break;
         }
         if (*x + 1.01 * h - xend) * posneg > 0.0 {
-            h = xend - *x;
+            h = f_sub_mesa(xend, *x); // 0x1509 (#1606)
             last = true;
         }
         stats[1] += 1;
         if irtrn >= 2 {
             try_fcn!(fcn(n, *x, h, y, k1));
         }
+        // 0x1637, 0x1680..0x16c4: `k1*(a21*h) + y`.
+        let ha21 = h * a21;
         for i in 0..n {
-            y1[i] = y[i] + h * a21 * k1[i];
+            let v = y[i] + h * a21 * k1[i];
+            y1[i] = if v.is_nan() {
+                f_add_mesa(f_mul_mesa(k1[i], ha21), y[i])
+            } else {
+                v
+            };
         }
         try_fcn!(fcn(n, *x + c2 * h, h, y1, k2));
         for i in 0..n {
-            y1[i] = y[i] + h * (a31 * k1[i] + a32 * k2[i]);
+            let v = y[i] + h * (a31 * k1[i] + a32 * k2[i]);
+            y1[i] = stage(v, &[(a31, k1[i]), (a32, k2[i])], h, Some(y[i]));
         }
         try_fcn!(fcn(n, *x + c3 * h, h, y1, k3));
         for i in 0..n {
-            y1[i] = y[i] + h * (a41 * k1[i] + a42 * k2[i] + a43 * k3[i]);
+            let v = y[i] + h * (a41 * k1[i] + a42 * k2[i] + a43 * k3[i]);
+            let t = [(a41, k1[i]), (a42, k2[i]), (a43, k3[i])];
+            y1[i] = stage(v, &t, h, Some(y[i]));
         }
         try_fcn!(fcn(n, *x + c4 * h, h, y1, k4));
         for i in 0..n {
-            y1[i] = y[i]
+            let v = y[i]
                 + h * (a51 * k1[i] + a52 * k2[i] + a53 * k3[i] + a54 * k4[i]);
+            let t = [(a51, k1[i]), (a52, k2[i]), (a53, k3[i]), (a54, k4[i])];
+            y1[i] = stage(v, &t, h, Some(y[i]));
         }
         try_fcn!(fcn(n, *x + c5 * h, h, y1, k5));
         for i in 0..n {
-            ysti[i] = y[i]
+            let v = y[i]
                 + h * (a61 * k1[i]
                     + a62 * k2[i]
                     + a63 * k3[i]
                     + a64 * k4[i]
                     + a65 * k5[i]);
+            let t = [
+                (a61, k1[i]),
+                (a62, k2[i]),
+                (a63, k3[i]),
+                (a64, k4[i]),
+                (a65, k5[i]),
+            ];
+            ysti[i] = stage(v, &t, h, Some(y[i]));
         }
         let xph = *x + h;
         try_fcn!(fcn(n, xph, h, ysti, k6));
         for i in 0..n {
-            y1[i] = y[i]
+            let v = y[i]
                 + h * (a71 * k1[i]
                     + a73 * k3[i]
                     + a74 * k4[i]
                     + a75 * k5[i]
                     + a76 * k6[i]);
+            let t = [
+                (a71, k1[i]),
+                (a73, k3[i]),
+                (a74, k4[i]),
+                (a75, k5[i]),
+                (a76, k6[i]),
+            ];
+            y1[i] = stage(v, &t, h, Some(y[i]));
         }
         try_fcn!(fcn(n, xph, h, y1, k2));
         if iout >= 2 {
             let cont = &mut rwork[2..];
             for j in 1..=nrd {
                 let i = idx(icomp[j - 1]);
-                cont[4 * nrd + j - 1] = h
+                // 0x2e0a..0x302c: the fold, then `*h`.
+                let v = h
                     * (d1 * k1[i]
                         + d3 * k3[i]
                         + d4 * k4[i]
                         + d5 * k5[i]
                         + d6 * k6[i]
                         + d7 * k2[i]);
+                let t = [
+                    (d1, k1[i]),
+                    (d3, k3[i]),
+                    (d4, k4[i]),
+                    (d5, k5[i]),
+                    (d6, k6[i]),
+                    (d7, k2[i]),
+                ];
+                cont[4 * nrd + j - 1] = stage(v, &t, h, None);
             }
         }
         for i in 0..n {
-            k4[i] = (e1 * k1[i]
+            let v = (e1 * k1[i]
                 + e3 * k3[i]
                 + e4 * k4[i]
                 + e5 * k5[i]
                 + e6 * k6[i]
                 + e7 * k2[i])
                 * h;
+            let t = [
+                (e1, k1[i]),
+                (e3, k3[i]),
+                (e4, k4[i]),
+                (e5, k5[i]),
+                (e6, k6[i]),
+                (e7, k2[i]),
+            ];
+            k4[i] = stage(v, &t, h, None);
         }
         stats[0] += 6;
         let mut err = 0.0_f64;
@@ -504,12 +599,19 @@ pub fn dopcor(
                 for j in 1..=nrd {
                     let i = idx(icomp[j - 1]);
                     let yd0 = y[i];
-                    let ydiff = y1[i] - yd0;
-                    let bspl = h * k1[i] - ydiff;
+                    let mut ydiff = y1[i] - yd0;
+                    let mut bspl = h * k1[i] - ydiff;
+                    let mut c3 = -h * k2[i] + ydiff - bspl;
+                    if c3.is_nan() {
+                        // 0x3720..0x376b: `y1 - y`, `k1*h - ydiff`, then
+                        // `(ydiff - k2*h) - bspl`.
+                        (ydiff, bspl, c3) =
+                            dense_nan(y1[i], yd0, k1[i], k2[i], h);
+                    }
                     cont[j - 1] = y[i];
                     cont[nrd + j - 1] = ydiff;
                     cont[2 * nrd + j - 1] = bspl;
-                    cont[3 * nrd + j - 1] = -h * k2[i] + ydiff - bspl;
+                    cont[3 * nrd + j - 1] = c3;
                 }
             }
             k1[..n].copy_from_slice(&k2[..n]);
@@ -564,6 +666,18 @@ pub fn dopcor(
     Ok(idid)
 }
 
+/// The dense-output differences of an accepted step with the x86 NaN rules
+/// of `mod_dopri5.o` 0x3720..0x376b (`#1606`); called only when the native
+/// value is a NaN. Returns `(ydiff, bspl, -h*k2 + ydiff - bspl)`.
+#[cold]
+#[inline(never)]
+fn dense_nan(y1: f64, y: f64, k1: f64, k2: f64, h: f64) -> (f64, f64, f64) {
+    let ydiff = f_sub_mesa(y1, y);
+    let bspl = f_sub_mesa(f_mul_mesa(k1, h), ydiff);
+    let c3 = f_sub_mesa(f_sub_mesa(ydiff, f_mul_mesa(k2, h)), bspl);
+    (ydiff, bspl, c3)
+}
+
 /// `hinit` of `mod_dopri5.f` (`:455-545`): the initial step size. Returns
 /// `(h, ierr)`; the value is meaningless when `fcn` fails, as upstream
 /// returns it unset, and the caller turns that into an error (`#169`).
@@ -587,39 +701,47 @@ pub fn hinit(
     let mut dny = 0.0_f64;
     let atoli = atol[0];
     let rtoli = rtol[0];
+    // Operand order from `mod_dopri5.o` (`#1606`): `sk = rtol*|y| + atol`
+    // (0x4c0, 0x5ec), `dnf = pow2(f0/sk) + dnf` (0x4e2, 0x612) and
+    // `dny = dny + pow2(y/sk)` (0x511, 0x641). `hinit` runs once per call,
+    // so it is routed directly.
     for i in 0..n {
-        let sk = if itol == 0 {
-            atoli + rtoli * y[i].abs()
+        let (a, r) = if itol == 0 {
+            (atoli, rtoli)
         } else {
-            atol[i] + rtol[i] * y[i].abs()
+            (atol[i], rtol[i])
         };
-        dnf += pow2(f0[i] / sk);
-        dny += pow2(y[i] / sk);
+        let sk = f_add_mesa(f_mul_mesa(r, y[i].abs()), a);
+        dnf = f_add_mesa(pow2(f_div_mesa(f0[i], sk)), dnf);
+        dny = f_add_mesa(dny, pow2(f_div_mesa(y[i], sk)));
     }
     let mut h = if dnf <= 1.0e-10 || dny <= 1.0e-10 {
         1.0e-6
     } else {
-        (dny / dnf).sqrt() * 0.01
+        f_mul_mesa(f_div_mesa(dny, dnf).sqrt(), 0.01) // 0x69c..0x6a4
     };
     h = f_min_mesa(h, hmax);
     h = fsign(h, posneg);
     for i in 0..n {
-        y1[i] = y[i] + h * f0[i];
+        y1[i] = f_add_mesa(f_mul_mesa(f0[i], h), y[i]); // 0x774..0x77f
     }
     let ierr = fcn(n, x + h, h, y1, f1);
     if ierr != 0 {
         return (0.0, ierr);
     }
     let mut der2 = 0.0_f64;
+    // 0x8e0..0x942 and 0xac0..0xb2a: `sk = |y|*rtol + atol`,
+    // `der2 = der2 + pow2((f1 - f0)/sk)`, then `sqrt(der2)/h`.
     for i in 0..n {
-        let sk = if itol == 0 {
-            atoli + rtoli * y[i].abs()
+        let (a, r) = if itol == 0 {
+            (atoli, rtoli)
         } else {
-            atol[i] + rtol[i] * y[i].abs()
+            (atol[i], rtol[i])
         };
-        der2 += pow2((f1[i] - f0[i]) / sk);
+        let sk = f_add_mesa(f_mul_mesa(y[i].abs(), r), a);
+        der2 = f_add_mesa(der2, pow2(f_div_mesa(f_sub_mesa(f1[i], f0[i]), sk)));
     }
-    der2 = der2.sqrt() / h;
+    der2 = f_div_mesa(der2.sqrt(), h);
     let der12 = f_max_mesa(der2.abs(), dnf.sqrt());
     let h1 = if der12 <= 1.0e-15 {
         f_max_mesa(h.abs() * 1.0e-3, 1.0e-6)
@@ -677,4 +799,76 @@ pub fn dopri5(
         iwork,
         lout,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The x86 SSE2 default NaN of the reference build.
+    const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
+
+    #[test]
+    fn contd5_inf_minus_inf_gives_x86_default_nan() {
+        // nd = 1, x = xold + h so theta = 1 and theta1 = 0; the outer sum
+        // is (-Inf) + (+Inf), created as a NaN (#1606).
+        let rwork = [0.0, 1.0, f64::INFINITY, f64::NEG_INFINITY, 1.0, 1.0, 1.0];
+        let iwork = [1, 1];
+        let (v, ierr) = contd5(1, 1.0, &rwork, &iwork);
+        assert_eq!(ierr, 0);
+        assert_eq!(v.to_bits(), X86_DEFAULT_NAN);
+    }
+
+    #[test]
+    fn stage_inf_minus_inf_gives_x86_default_nan() {
+        // k1 = +Inf and k2 = -Inf meet in stage 3, a31*k1 + a32*k2 =
+        // Inf - Inf (#1606); the third fcn call sees that y1.
+        let mut calls = 0_usize;
+        let mut seen = 0_u64;
+        let mut fcn =
+            |_n: usize, _x: f64, _h: f64, y: &[f64], f: &mut [f64]| {
+                calls += 1;
+                if calls == 3 {
+                    seen = y[0].to_bits();
+                }
+                f[0] = if calls == 1 {
+                    f64::INFINITY
+                } else {
+                    f64::NEG_INFINITY
+                };
+                i32::from(calls >= 3)
+            };
+        let mut solout = |_: i32,
+                          _: f64,
+                          _: f64,
+                          _: usize,
+                          _: &mut [f64],
+                          _: &mut [f64],
+                          _: &mut [i32],
+                          _: crate::mod_dop853::InterpY<'_>,
+                          _: &mut i32| {};
+        let (mut x, mut y, mut h) = (0.0, [1.0], 0.1);
+        let mut work = vec![0.0; 8 + 24];
+        let mut iwork = vec![0_i32; 21];
+        iwork[16] = 0;
+        let _ = do_dopri5(
+            1,
+            &mut fcn,
+            &mut x,
+            &mut y,
+            1.0,
+            &mut h,
+            0.0,
+            1,
+            &[1.0e-6],
+            &[1.0e-6],
+            0,
+            &mut solout,
+            0,
+            &mut work,
+            &mut iwork,
+            0,
+        );
+        assert_eq!(seen, X86_DEFAULT_NAN);
+    }
 }

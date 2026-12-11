@@ -680,7 +680,7 @@ impl AdEqns {
     ) -> Result<[f64; 16], GyreError> {
         let xa = self.xa(cx, i, omega)?;
         let x = self.pt[i].x;
-        Ok(xa.map(|v| v / x))
+        Ok(xa.map(|v| spyres_math::f_div_mesa(v, x)))
     }
 }
 

@@ -95,34 +95,37 @@ fn build_tf_for_oracle(temp: f64, t9: f64) -> TFactors {
     // (`0.0`, `-0.0`, `+-Inf`, `NaN`, or negative cutoffs).
     let mut tf = TFactors::from_temp(1.0);
     tf.t9 = t9;
-    tf.t9i = 1.0 / t9;
+    tf.t9i = spyres_math::f_div_mesa(1.0, t9);
     if t9 == 0.0 || t9.is_infinite() || t9.is_nan() {
         tf.t913 = spyres_math::pow(t9, 1.0 / 3.0);
-        tf.t923 = tf.t913 * tf.t913;
-        tf.t943 = t9 * tf.t913;
-        tf.t953 = tf.t943 * tf.t913;
-        tf.t9113 = (t9 * t9 * t9) * tf.t923;
-        tf.t9i13 = 1.0 / tf.t913;
-        tf.t9i23 = 1.0 / tf.t923;
+        tf.t923 = spyres_math::f_mul_mesa(tf.t913, tf.t913);
+        tf.t943 = spyres_math::f_mul_mesa(t9, tf.t913);
+        tf.t953 = spyres_math::f_mul_mesa(tf.t943, tf.t913);
+        tf.t9113 = spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(spyres_math::f_mul_mesa(t9, t9), t9),
+            tf.t923,
+        );
+        tf.t9i13 = spyres_math::f_div_mesa(1.0, tf.t913);
+        tf.t9i23 = spyres_math::f_div_mesa(1.0, tf.t923);
         tf.t9i32 = spyres_math::pow(tf.t9i, 1.5);
         tf.t9i54 = spyres_math::pow(tf.t9i, 1.25);
-        tf.t92 = t9 * t9;
-        tf.t93 = tf.t92 * t9;
-        tf.t94 = tf.t93 * t9;
-        tf.t95 = tf.t94 * t9;
-        tf.t96 = tf.t95 * t9;
-        tf.t912 = t9.sqrt();
-        tf.t932 = t9 * tf.t912;
-        tf.t952 = tf.t92 * tf.t912;
-        tf.t972 = tf.t93 * tf.t912;
-        tf.t973 = tf.t92 * tf.t913;
+        tf.t92 = spyres_math::f_mul_mesa(t9, t9);
+        tf.t93 = spyres_math::f_mul_mesa(tf.t92, t9);
+        tf.t94 = spyres_math::f_mul_mesa(tf.t93, t9);
+        tf.t95 = spyres_math::f_mul_mesa(tf.t94, t9);
+        tf.t96 = spyres_math::f_mul_mesa(tf.t95, t9);
+        tf.t912 = spyres_math::f_sqrt_mesa(t9);
+        tf.t932 = spyres_math::f_mul_mesa(t9, tf.t912);
+        tf.t952 = spyres_math::f_mul_mesa(tf.t92, tf.t912);
+        tf.t972 = spyres_math::f_mul_mesa(tf.t93, tf.t912);
+        tf.t973 = spyres_math::f_mul_mesa(tf.t92, tf.t913);
         tf.t916 = spyres_math::pow(t9, 1.0 / 6.0);
-        tf.t976 = t9 * tf.t916;
-        tf.t9i12 = 1.0 / tf.t912;
-        tf.t9i2 = tf.t9i * tf.t9i;
-        tf.t9i3 = tf.t9i2 * tf.t9i;
-        tf.t9i72 = tf.t9i3 * tf.t9i12;
-        tf.t9i76 = tf.t9i / tf.t916;
+        tf.t976 = spyres_math::f_mul_mesa(t9, tf.t916);
+        tf.t9i12 = spyres_math::f_div_mesa(1.0, tf.t912);
+        tf.t9i2 = spyres_math::f_mul_mesa(tf.t9i, tf.t9i);
+        tf.t9i3 = spyres_math::f_mul_mesa(tf.t9i2, tf.t9i);
+        tf.t9i72 = spyres_math::f_mul_mesa(tf.t9i3, tf.t9i12);
+        tf.t9i76 = spyres_math::f_div_mesa(tf.t9i, tf.t916);
         tf.ln_t9 = spyres_math::log(t9);
     }
     tf
