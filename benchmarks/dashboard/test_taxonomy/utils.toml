@@ -186,3 +186,20 @@ path = "tests/unit/test_schema.py"
 language = "python"
 module = "utils"
 kind = "invariant"
+
+[[tests]]
+path = "crates/spyres-utils/tests/utils/utils_append.rs"
+language = "rust"
+module = "utils"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/utils_append_oracles/mesa_26_4_1_utils_append_oracles.tsv (libutils.a append_line, append_data, append_data_filter_badnums file bytes)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/utils_append_oracles/mesa_26_4_1_utils_append_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/utils_append_oracles.toml"
+precision = "exact"
+routines = [
+  "utils/public/utils_lib.f90::append_data",
+  "utils/public/utils_lib.f90::append_data_filter_badnums",
+  "utils/public/utils_lib.f90::append_line",
+]

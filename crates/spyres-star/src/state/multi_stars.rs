@@ -77,6 +77,8 @@ pub(crate) fn run_multi_stars(
     // star ids).
     crate::io::stepdump::begin_stage();
     crate::io::phase_tap::begin_stage();
+    // One process, so one rates state for all its stars (#1656).
+    let rates_run = crate::micro::rates_run::RatesRunScope::enter_from_env()?;
     let bundles = job
         .inlist_names
         .iter()
@@ -93,6 +95,7 @@ pub(crate) fn run_multi_stars(
     let mut writers: Vec<Option<StarLogsWriter>> = Vec::with_capacity(n);
     let mut steppers: Vec<StageStepper<'_>> = Vec::with_capacity(n);
     for bundle in &bundles {
+        rates_run.begin_star();
         let mut model = match init_or_update_model_from_bundle_outcome(
             bundle, None, extras,
         )? {

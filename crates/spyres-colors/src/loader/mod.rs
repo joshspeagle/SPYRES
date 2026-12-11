@@ -8,6 +8,7 @@ pub use crate::photometry::calculate_bolometric_phot;
 mod atmosphere;
 pub mod file_stencil;
 pub(crate) mod filters_csv;
+mod list_read;
 mod paths;
 
 use std::fs;
@@ -25,7 +26,10 @@ use crate::utils::{
 };
 
 use atmosphere::{load_optional_vega, load_stellar_atmosphere};
-pub use atmosphere::{load_sed_file, load_vega_file, VegaSpectrum};
+pub use atmosphere::{
+    load_lookup_table_entries, load_sed_file, load_vega_file, LookupRow,
+    VegaSpectrum,
+};
 pub use file_stencil::{get_closest_stellar_models, SedFileGrid};
 pub use filters_csv::load_filter_file;
 use filters_csv::{

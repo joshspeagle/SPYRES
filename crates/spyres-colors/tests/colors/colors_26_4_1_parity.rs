@@ -805,7 +805,9 @@ fn test_incomplete_disk_atm_dot_instrument_vega_ab_st_csv_and_sentinels() {
     // Instrument directory named `my_inst` with index file `my_inst`.
     // `top.dat` covers `4000..=6000` AA (inside SED), while `red.dat` covers
     // `8000..=9000` AA (outside SED -> `syn_flux = 0.0 -> f64::MAX`).
-    fs::write(inst_dir.join("my_inst"), "# filters\ntop.dat\nred.dat\n")
+    // Every index record is a filter name (`read_strings_from_file`,
+    // `colors_utils.f90:548-558`), so the index holds no comment line.
+    fs::write(inst_dir.join("my_inst"), "top.dat\nred.dat\n")
         .expect("write instrument index");
     fs::write(
         inst_dir.join("top.dat"),
@@ -818,7 +820,7 @@ fn test_incomplete_disk_atm_dot_instrument_vega_ab_st_csv_and_sentinels() {
     .expect("write top.dat");
     fs::write(
         inst_dir.join("red.dat"),
-        "8000.0 0.0\n8500.0 1.0\n9000.0 0.0\n",
+        "Wavelength Transmission\n8000.0 0.0\n8500.0 1.0\n9000.0 0.0\n",
     )
     .expect("write red.dat");
 

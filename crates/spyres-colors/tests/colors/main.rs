@@ -7,3 +7,4 @@ mod colors_26_4_1_parity;
 mod colors_hex;
 mod colors_oracles;
 mod colors_r2_oracles;
+mod loader_oracles;

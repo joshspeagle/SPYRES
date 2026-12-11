@@ -421,5 +421,36 @@ pub fn catalog_from_data_dir(
         weak_tables,
         weak_pair_map,
         suzuki_pair_map: suzuki(&st, nuclides),
+        reaclib_index: reaclib_index(&st),
     })
+}
+
+/// The `reaclib_rates` lookups behind the lazy caches of
+/// `rates/private/raw_rates.f90:1032-1120` (#1656).
+fn reaclib_index(st: &RatesState) -> super::ReaclibIndex {
+    let mut out = super::ReaclibIndex::default();
+    let Some(rates) = st.reaclib_rates.as_ref() else {
+        return out;
+    };
+    let d = &rates.data;
+    out.handle_at = d
+        .reaction_handle
+        .iter()
+        .map(|h| h.trim_end().to_string())
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    for h in d.reaction_handle.iter().chain(&d.reverse_handle) {
+        let h = h.trim_end();
+        if h.is_empty() || !seen.insert(h) {
+            continue;
+        }
+        let rev = st.reaclib_reverse(h);
+        if rev > 0 {
+            out.reverse_index.entry(h.to_string()).or_insert(rev);
+        }
+        if let Some(range) = st.do_reaclib_indices_for_reaction(h) {
+            out.forward_range.entry(h.to_string()).or_insert(range);
+        }
+    }
+    out
 }

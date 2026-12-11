@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Unwired port of the remaining public helpers in `utils/public/utils_lib.f90`.
 
-use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use crate::array_utils::is_bad;
 use crate::dict_avl::{do_integer_dict_map, AvlIntegerDict};
+use crate::fortran_format::{FortranFormat, FortranValue};
 use crate::idict_avl::{do_integer_idict_map, AvlIntegerIdict};
 use crate::nan::{
     is_bad_qp, is_bad_sp, set_nan_dp_0d, set_nan_dp_1d, set_nan_dp_2d,
@@ -272,80 +272,116 @@ pub fn folder_exists(folder: &str) -> bool {
     is_dir(folder)
 }
 
-fn open_append_or_init(
+/// Opens `filename` for `write` as `append_line` and its siblings do
+/// (`utils/public/utils_lib.f90:996-1000`): `position='append'` unless
+/// `initialize`, else the default `position='asis'`, both with the default
+/// `status='unknown'` (the file is created when missing). Under `'asis'` a
+/// sequential write at the start of an existing file ends the file after
+/// the records written, so the file is truncated only when there is at
+/// least one record to write; an open and close with no record leaves the
+/// file as it was.
+fn write_records(
     filename: &str,
     initialize: bool,
-) -> Result<fs::File, String> {
+    records: &[String],
+) -> Result<(), String> {
     let path = filename.trim_end_matches(' ');
     let mut opts = OpenOptions::new();
     opts.write(true).create(true);
-    if initialize {
-        opts.truncate(true);
-    } else {
+    if !initialize {
         opts.append(true);
     }
-    opts.open(path)
-        .map_err(|e| format!("open {path} failed: {e}"))
+    let mut file = opts
+        .open(path)
+        .map_err(|e| format!("open {path} failed: {e}"))?;
+    if records.is_empty() {
+        return Ok(());
+    }
+    if initialize {
+        file.set_len(0)
+            .map_err(|e| format!("truncate {path} failed: {e}"))?;
+    }
+    let mut text = String::new();
+    for rec in records {
+        text.push_str(rec);
+        text.push('\n');
+    }
+    file.write_all(text.as_bytes())
+        .map_err(|e| format!("write {path} failed: {e}"))
 }
 
-/// Write `arry` on a single line to `filename` (creating/truncating when
-/// `initialize` is `true`, appending otherwise)
-/// (`append_line` in `utils/public/utils_lib.f90:987-1008`).
+/// Parses `format_str` (`character(len=256)`, trailing blanks ignored) as
+/// the format of one `WRITE`. `utils` is compiled with `-fno-sign-zero`
+/// (`utils/makefile_header:132`), so a negative value printed as zero
+/// loses its minus sign.
+fn parse_write_format(format_str: &str) -> Result<FortranFormat, String> {
+    Ok(
+        FortranFormat::parse_statement(format_str.trim_end_matches(' '))?
+            .with_sign_zero(false),
+    )
+}
+
+/// Writes `arry` with one formatted `WRITE` to `filename`, creating it or
+/// writing from its start when `initialize` is `true` and appending
+/// otherwise (`append_line` in `utils/public/utils_lib.f90:987-1008`). The
+/// statement may produce several records when `format_str` reverts.
 ///
 /// # Errors
-/// Returns `Err` if opening or writing `filename` fails.
+/// Returns `Err` when `filename` cannot be opened (upstream's `ierr`), or
+/// when `format_str` is malformed, does not take `real(dp)` items, or the
+/// write fails (gfortran stops the run in those cases).
 pub fn append_line(
     arry: &[f64],
     filename: &str,
+    format_str: &str,
     initialize: bool,
 ) -> Result<(), String> {
-    let mut file = open_append_or_init(filename, initialize)?;
-    let mut line = String::new();
-    for (idx, &val) in arry.iter().enumerate() {
-        if idx > 0 {
-            line.push(' ');
-        }
-        let _ = write!(line, "{val:.16e}");
-    }
-    writeln!(file, "{line}").map_err(|e| format!("write failed: {e}"))
+    let format = parse_write_format(format_str)?;
+    let items: Vec<FortranValue<'_>> =
+        arry.iter().map(|&v| FortranValue::Real(v)).collect();
+    let records = format.write_statement(&items)?;
+    write_records(filename, initialize, &records)
 }
 
-/// Write each element of `arry` on its own line to `filename`
-/// (`append_data` in `utils/public/utils_lib.f90:1011-1034`).
+/// Writes each element of `arry` with its own formatted `WRITE` to
+/// `filename` (`append_data` in `utils/public/utils_lib.f90:1011-1034`).
 ///
 /// # Errors
-/// Returns `Err` if opening or writing `filename` fails.
+/// As [`append_line`].
 pub fn append_data(
     arry: &[f64],
     filename: &str,
+    format_str: &str,
     initialize: bool,
 ) -> Result<(), String> {
-    let mut file = open_append_or_init(filename, initialize)?;
+    let format = parse_write_format(format_str)?;
+    let mut records = Vec::new();
     for &val in arry {
-        writeln!(file, "{val:.16e}")
-            .map_err(|e| format!("write failed: {e}"))?;
+        records.extend(format.write_statement(&[FortranValue::Real(val)])?);
     }
-    Ok(())
+    write_records(filename, initialize, &records)
 }
 
-/// Write each element of `arry` on its own line to `filename`, substituting
-/// `-1.0e99` (`-1d99`) whenever `is_bad(val)` holds
-/// (`append_data_filter_badnums` in `utils/public/utils_lib.f90:1036-1063`).
+/// Writes each element of `arry` with its own formatted `WRITE` to
+/// `filename`, writing `-1d99` in place of an element for which `is_bad`
+/// holds (`append_data_filter_badnums` in
+/// `utils/public/utils_lib.f90:1036-1063`).
 ///
 /// # Errors
-/// Returns `Err` if opening or writing `filename` fails.
+/// As [`append_line`].
 pub fn append_data_filter_badnums(
     arry: &[f64],
     filename: &str,
+    format_str: &str,
     initialize: bool,
 ) -> Result<(), String> {
-    let mut file = open_append_or_init(filename, initialize)?;
+    let format = parse_write_format(format_str)?;
+    let mut records = Vec::new();
     for &val in arry {
         let out_val = if is_bad(val) { -1.0e99 } else { val };
-        writeln!(file, "{out_val:.16e}")
-            .map_err(|e| format!("write failed: {e}"))?;
+        records.extend(format.write_statement(&[FortranValue::Real(out_val)])?);
     }
-    Ok(())
+    write_records(filename, initialize, &records)
 }
 
 /// Select `str1` when `flag` is `true` else `str2`, truncating to
@@ -484,15 +520,17 @@ mod tests {
         let f1s = f1.to_string_lossy().into_owned();
         let f2s = f2.to_string_lossy().into_owned();
         let f3s = f3.to_string_lossy().into_owned();
-        append_line(&[1.0, 2.0], &f1s, true).expect("append_line");
-        append_data(&[3.0], &f1s, false).expect("append_data");
-        append_data_filter_badnums(&[4.0, f64::NAN], &f1s, false)
+        let fmt = "(1pes26.16e3)";
+        append_line(&[1.0, 2.0], &f1s, fmt, true).expect("append_line");
+        append_data(&[3.0], &f1s, fmt, false).expect("append_data");
+        append_data_filter_badnums(&[4.0, f64::NAN], &f1s, fmt, false)
             .expect("append_data_filter_badnums");
         let content = fs::read_to_string(&f1).expect("read appended");
         let last_val: f64 = content
             .lines()
             .last()
             .expect("last line")
+            .trim()
             .parse()
             .expect("parse filtered f64");
         assert_eq!(last_val.to_bits(), (-1.0e99_f64).to_bits());

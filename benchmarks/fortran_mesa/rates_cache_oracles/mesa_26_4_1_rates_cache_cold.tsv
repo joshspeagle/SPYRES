@@ -1,0 +1,595 @@
+# SPYRES MESA 26.4.1 rate-table cache state oracle (#1656)
+# mesa_version: r26.4.1
+# mesa_git_commit: c8c202662922a22b3efefa824473ad615c623afd
+# mesasdk_version: x86_64-linux-26.6.1
+# cache: cold; net file: approx21_cr60_plus_co56.net
+order	A	1	r_ar36_ag_ca40
+order	A	2	r_ca40_ga_ar36
+order	A	3	r_c12_ag_o16
+order	A	4	r_o16_ga_c12
+order	A	5	r_ca40_ag_ti44
+order	A	6	r_ti44_ga_ca40
+order	A	7	r_cr48_ag_fe52
+order	A	8	r_fe52_ga_cr48
+order	A	9	r_fe52_ag_ni56
+order	A	10	r_ni56_ga_fe52
+order	A	11	r_mg24_ag_si28
+order	A	12	r_si28_ga_mg24
+order	A	13	r_ne20_ag_mg24
+order	A	14	r_mg24_ga_ne20
+order	A	15	r_o16_ag_ne20
+order	A	16	r_ne20_ga_o16
+order	A	17	r_s32_ag_ar36
+order	A	18	r_ar36_ga_s32
+order	A	19	r_si28_ag_s32
+order	A	20	r_s32_ga_si28
+order	A	21	r_ti44_ag_cr48
+order	A	22	r_cr48_ga_ti44
+order	A	23	r_c12_to_he4_he4_he4
+order	A	24	r_he4_he4_he4_to_c12
+order	A	25	r_c12_pg_n13
+order	A	26	r1216
+order	A	27	r1616
+order	A	28	r_ca40_ap_sc43
+order	A	29	r_ca40_gp_k39
+order	A	30	r_cl35_pa_s32
+order	A	31	r_cl35_pg_ar36
+order	A	32	r_co55_gp_fe54
+order	A	33	r_co55_pa_fe52
+order	A	34	r_co55_pg_ni56
+order	A	35	r_co57_gp_fe56
+order	A	36	r_co57_pa_fe54
+order	A	37	r_al27_pa_mg24
+order	A	38	r_cr48_ap_mn51
+order	A	39	r_cr48_gp_v47
+order	A	40	r_al27_pg_si28
+order	A	41	r_fe52_ap_co55
+order	A	42	r_fe52_gp_mn51
+order	A	43	r_fe52_ng_fe53
+order	A	44	r_fe53_gn_fe52
+order	A	45	r_fe53_ng_fe54
+order	A	46	r_fe54_ap_co57
+order	A	47	r_fe54_gn_fe53
+order	A	48	r_fe54_ng_fe55
+order	A	49	r_fe54_pg_co55
+order	A	50	r_fe55_gn_fe54
+order	A	51	r_fe55_ng_fe56
+order	A	52	r_fe56_gn_fe55
+order	A	53	r_fe56_pg_co57
+order	A	54	r_h1_ng_h2
+order	A	55	r_h2_gn_h1
+order	A	56	r_h2_pg_he3
+order	A	57	r_he3_ag_be7
+order	A	58	r_he3_gp_h2
+order	A	59	r_he3_he3_to_h1_h1_he4
+order	A	60	r_he3_ng_he4
+order	A	61	r_he4_gn_he3
+order	A	62	r_k39_pa_ar36
+order	A	63	r_k39_pg_ca40
+order	A	64	r1212
+order	A	65	r_mg24_ap_al27
+order	A	66	r_mn51_pa_cr48
+order	A	67	r_mn51_pg_fe52
+order	A	68	r_n14_ag_f18
+order	A	69	r_n14_pg_o15
+order	A	70	r_n15_pa_c12
+order	A	71	r_n15_pg_o16
+order	A	72	r_ar36_ap_k39
+order	A	73	r_ni56_gp_co55
+order	A	74	r_o16_pg_f17
+order	A	75	r_p31_pa_si28
+order	A	76	r_p31_pg_s32
+order	A	77	r_ar36_gp_cl35
+order	A	78	r_s32_ap_cl35
+order	A	79	r_s32_gp_p31
+order	A	80	r_sc43_pa_ca40
+order	A	81	r_sc43_pg_ti44
+order	A	82	r_be7_pg_b8
+order	A	83	r_si28_ap_p31
+order	A	84	r_si28_gp_al27
+order	A	85	r_be7_wk_li7
+order	A	86	r_ti44_ap_v47
+order	A	87	r_ti44_gp_sc43
+order	A	88	r_v47_pa_ti44
+order	A	89	r_v47_pg_cr48
+order	A	90	rco56ec_to_fe56
+order	A	91	rneut_to_prot
+order	A	92	rni56ec_to_co56
+order	A	93	rpp_to_he3
+order	A	94	rprot_to_neut
+a21	A	1	r_ar36_ag_ca40
+a21	A	2	r_ca40_ga_ar36
+a21	A	3	r_c12_ag_o16
+a21	A	4	r_o16_ga_c12
+a21	A	5	r_ca40_ag_ti44
+a21	A	6	r_ti44_ga_ca40
+a21	A	7	r_cr48_ag_fe52
+a21	A	8	r_fe52_ga_cr48
+a21	A	9	r_fe52_ag_ni56
+a21	A	10	r_ni56_ga_fe52
+a21	A	11	r_mg24_ag_si28
+a21	A	12	r_si28_ga_mg24
+a21	A	13	r_ne20_ag_mg24
+a21	A	14	r_mg24_ga_ne20
+a21	A	15	r_o16_ag_ne20
+a21	A	16	r_ne20_ga_o16
+a21	A	17	r_s32_ag_ar36
+a21	A	18	r_ar36_ga_s32
+a21	A	19	r_si28_ag_s32
+a21	A	20	r_s32_ga_si28
+a21	A	21	r_ti44_ag_cr48
+a21	A	22	r_cr48_ga_ti44
+a21	A	23	r_c12_to_he4_he4_he4
+a21	A	24	r_he4_he4_he4_to_c12
+a21	A	25	r_c12_pg_n13
+a21	A	26	r1216
+a21	A	27	r1616
+a21	A	28	r_ca40_ap_sc43
+a21	A	29	r_ca40_gp_k39
+a21	A	30	r_cl35_pa_s32
+a21	A	31	r_cl35_pg_ar36
+a21	A	32	r_co55_gp_fe54
+a21	A	33	r_co55_pa_fe52
+a21	A	34	r_co55_pg_ni56
+a21	A	35	r_co57_gp_fe56
+a21	A	36	r_co57_pa_fe54
+a21	A	37	r_al27_pa_mg24
+a21	A	38	r_cr48_ap_mn51
+a21	A	39	r_cr48_gp_v47
+a21	A	40	r_al27_pg_si28
+a21	A	41	r_fe52_ap_co55
+a21	A	42	r_fe52_gp_mn51
+a21	A	43	r_fe52_ng_fe53
+a21	A	44	r_fe53_gn_fe52
+a21	A	45	r_fe53_ng_fe54
+a21	A	46	r_fe54_ap_co57
+a21	A	47	r_fe54_gn_fe53
+a21	A	48	r_fe54_ng_fe55
+a21	A	49	r_fe54_pg_co55
+a21	A	50	r_fe55_gn_fe54
+a21	A	51	r_fe55_ng_fe56
+a21	A	52	r_fe56_gn_fe55
+a21	A	53	r_fe56_pg_co57
+a21	A	54	r_h1_ng_h2
+a21	A	55	r_h2_gn_h1
+a21	A	56	r_h2_pg_he3
+a21	A	57	r_he3_ag_be7
+a21	A	58	r_he3_gp_h2
+a21	A	59	r_he3_he3_to_h1_h1_he4
+a21	A	60	r_he3_ng_he4
+a21	A	61	r_he4_gn_he3
+a21	A	62	r_k39_pa_ar36
+a21	A	63	r_k39_pg_ca40
+a21	A	64	r1212
+a21	A	65	r_mg24_ap_al27
+a21	A	66	r_mn51_pa_cr48
+a21	A	67	r_mn51_pg_fe52
+a21	A	68	r_n14_ag_f18
+a21	A	69	r_n14_pg_o15
+a21	A	70	r_n15_pa_c12
+a21	A	71	r_n15_pg_o16
+a21	A	72	r_ar36_ap_k39
+a21	A	73	r_ni56_gp_co55
+a21	A	74	r_o16_pg_f17
+a21	A	75	r_p31_pa_si28
+a21	A	76	r_p31_pg_s32
+a21	A	77	r_ar36_gp_cl35
+a21	A	78	r_s32_ap_cl35
+a21	A	79	r_s32_gp_p31
+a21	A	80	r_sc43_pa_ca40
+a21	A	81	r_sc43_pg_ti44
+a21	A	82	r_be7_pg_b8
+a21	A	83	r_si28_ap_p31
+a21	A	84	r_si28_gp_al27
+a21	A	85	r_be7_wk_li7
+a21	A	86	r_ti44_ap_v47
+a21	A	87	r_ti44_gp_sc43
+a21	A	88	r_v47_pa_ti44
+a21	A	89	r_v47_pg_cr48
+a21	A	90	rco56ec_to_fe56
+a21	A	91	rneut_to_prot
+a21	A	92	rni56ec_to_co56
+a21	A	93	rpp_to_he3
+a21	A	94	rprot_to_neut
+lazy	A	r_al27_pa_mg24	0	-1	31750	31752
+lazy	A	r_ar36_ag_ca40	r_ca40_ga_ar36	-1	16424	16424
+lazy	A	r_ar36_ga_s32	r_s32_ag_ar36	16209	0	0
+lazy	A	r_c12_ag_o16	r_o16_ga_c12	0	15478	15479
+lazy	A	r_c12_to_he4_he4_he4	r_he4_he4_he4_to_c12	0	0	0
+lazy	A	r_ca40_ag_ti44	r_ti44_ga_ca40	-1	16656	16656
+lazy	A	r_ca40_ga_ar36	r_ar36_ag_ca40	16424	0	0
+lazy	A	r_cr48_ag_fe52	r_fe52_ga_cr48	-1	17167	17167
+lazy	A	r_cr48_ga_ti44	r_ti44_ag_cr48	16899	0	0
+lazy	A	r_fe52_ag_ni56	r_ni56_ga_fe52	-1	17446	17446
+lazy	A	r_fe52_ga_cr48	r_cr48_ag_fe52	17167	0	0
+lazy	A	r_he4_he4_he4_to_c12	r_c12_to_he4_he4_he4	0	0	0
+lazy	A	r_mg24_ag_si28	r_si28_ga_mg24	-1	15813	15814
+lazy	A	r_mg24_ap_al27	r_al27_pa_mg24	31752	0	0
+lazy	A	r_mg24_ga_ne20	r_ne20_ag_mg24	15642	0	0
+lazy	A	r_n14_ag_f18	0	-1	15503	15505
+lazy	A	r_n15_pa_c12	0	-1	31354	31357
+lazy	A	r_n15_pg_o16	0	-1	15507	15509
+lazy	A	r_ne20_ag_mg24	r_mg24_ga_ne20	-1	15639	15642
+lazy	A	r_ne20_ga_o16	r_o16_ag_ne20	0	0	0
+lazy	A	r_ni56_ga_fe52	r_fe52_ag_ni56	17446	0	0
+lazy	A	r_o16_ag_ne20	r_ne20_ga_o16	0	0	0
+lazy	A	r_o16_ga_c12	r_c12_ag_o16	15479	0	0
+lazy	A	r_s32_ag_ar36	r_ar36_ga_s32	-1	16209	16209
+lazy	A	r_s32_ga_si28	r_si28_ag_s32	16013	0	0
+lazy	A	r_si28_ag_s32	r_s32_ga_si28	-1	16013	16013
+lazy	A	r_si28_ga_mg24	r_mg24_ag_si28	15814	0	0
+lazy	A	r_ti44_ag_cr48	r_cr48_ga_ti44	-1	16899	16899
+lazy	A	r_ti44_ga_ca40	r_ca40_ag_ti44	16656	0	0
+lazy	A	rar36ap_to_ca40	rca40gp_to_ar36	0	0	0
+lazy	A	rar36gp_to_s32	rs32ap_to_ar36	0	0	0
+lazy	A	rc12ap_to_o16	ro16gp_to_c12	0	0	0
+lazy	A	rca40ap_to_ti44	rti44gp_to_ca40	0	0	0
+lazy	A	rca40gp_to_ar36	rar36ap_to_ca40	0	0	0
+lazy	A	rcr48ap_to_fe52	rfe52gp_to_cr48	0	0	0
+lazy	A	rcr48gp_to_ti44	rti44ap_to_cr48	0	0	0
+lazy	A	rfe52aprot_to_fe54	rfe54prot_to_fe52	0	0	0
+lazy	A	rfe52aprot_to_ni56	rni56gprot_to_fe52	0	0	0
+lazy	A	rfe52gp_to_cr48	rcr48ap_to_fe52	0	0	0
+lazy	A	rfe52neut_to_fe54	rfe54g_to_fe52	0	0	0
+lazy	A	rfe54g_to_fe52	rfe52neut_to_fe54	0	0	0
+lazy	A	rfe54ng_to_fe56	rfe56gn_to_fe54	0	0	0
+lazy	A	rfe54prot_to_fe52	rfe52aprot_to_fe54	0	0	0
+lazy	A	rfe54prot_to_ni56	rni56gprot_to_fe54	0	0	0
+lazy	A	rfe56gn_to_fe54	rfe54ng_to_fe56	0	0	0
+lazy	A	rhe4_breakup	rhe4_rebuild	0	0	0
+lazy	A	rhe4_rebuild	rhe4_breakup	0	0	0
+lazy	A	rmg24ap_to_si28	rsi28gp_to_mg24	0	0	0
+lazy	A	rmg24gp_to_ne20	rne20ap_to_mg24	0	0	0
+lazy	A	rne20ap_to_mg24	rmg24gp_to_ne20	0	0	0
+lazy	A	rne20gp_to_o16	ro16ap_to_ne20	0	0	0
+lazy	A	rneut_to_prot	rprot_to_neut	0	0	0
+lazy	A	rni56gprot_to_fe52	rfe52aprot_to_ni56	0	0	0
+lazy	A	rni56gprot_to_fe54	rfe54prot_to_ni56	0	0	0
+lazy	A	ro16ap_to_ne20	rne20gp_to_o16	0	0	0
+lazy	A	ro16gp_to_c12	rc12ap_to_o16	0	0	0
+lazy	A	rprot_to_neut	rneut_to_prot	0	0	0
+lazy	A	rs32ap_to_ar36	rar36gp_to_s32	0	0	0
+lazy	A	rs32gp_to_si28	rsi28ap_to_s32	0	0	0
+lazy	A	rsi28ap_to_s32	rs32gp_to_si28	0	0	0
+lazy	A	rsi28gp_to_mg24	rmg24ap_to_si28	0	0	0
+lazy	A	rti44ap_to_cr48	rcr48gp_to_ti44	0	0	0
+lazy	A	rti44gp_to_ca40	rca40ap_to_ti44	0	0	0
+lazy	A	r_al27_pg_si28	0	-1	15924	15926
+lazy	A	r_si28_gp_al27	r_al27_pg_si28	15926	0	0
+lazy	A	r_si28_ap_p31	r_p31_pa_si28	31939	0	0
+lazy	A	r_p31_pa_si28	0	-1	31937	31939
+lazy	A	r_p31_pg_s32	0	-1	16112	16114
+lazy	A	r_s32_gp_p31	r_p31_pg_s32	16114	0	0
+lazy	A	r_s32_ap_cl35	r_cl35_pa_s32	32147	0	0
+lazy	A	r_cl35_pa_s32	0	-1	32144	32147
+lazy	A	r_cl35_pg_ar36	0	-1	16316	16319
+lazy	A	r_ar36_gp_cl35	r_cl35_pg_ar36	16319	0	0
+lazy	A	r_ar36_ap_k39	r_k39_pa_ar36	32374	0	0
+lazy	A	r_k39_pa_ar36	0	-1	32374	32374
+lazy	A	r_k39_pg_ca40	0	-1	16542	16542
+lazy	A	r_ca40_gp_k39	r_k39_pg_ca40	16542	0	0
+lazy	A	r_ca40_ap_sc43	r_sc43_pa_ca40	32624	0	0
+lazy	A	r_sc43_pa_ca40	0	-1	32624	32624
+lazy	A	r_sc43_pg_ti44	0	-1	16776	16776
+lazy	A	r_ti44_gp_sc43	r_sc43_pg_ti44	16776	0	0
+lazy	A	r_ti44_ap_v47	r_v47_pa_ti44	32889	0	0
+lazy	A	r_v47_pa_ti44	0	-1	32889	32889
+lazy	A	r_v47_pg_cr48	0	-1	17030	17033
+lazy	A	r_cr48_gp_v47	r_v47_pg_cr48	17033	0	0
+lazy	A	r_cr48_ap_mn51	0	-1	33031	33031
+lazy	A	r_mn51_pa_cr48	r_cr48_ap_mn51	33031	0	0
+lazy	A	r_mn51_pg_fe52	0	-1	17311	17311
+lazy	A	r_fe52_gp_mn51	r_mn51_pg_fe52	17311	0	0
+lazy	A	r_fe52_ap_co55	0	-1	33313	33313
+lazy	A	r_co55_pa_fe52	r_fe52_ap_co55	33313	0	0
+lazy	A	r_co55_pg_ni56	0	-1	17593	17593
+lazy	A	r_ni56_gp_co55	r_co55_pg_ni56	17593	0	0
+lazy	A	r_fe52_ng_fe53	0	-1	17444	17444
+lazy	A	r_fe53_gn_fe52	r_fe52_ng_fe53	17444	0	0
+lazy	A	r_fe53_ng_fe54	0	-1	17447	17447
+lazy	A	r_fe54_gn_fe53	r_fe53_ng_fe54	17447	0	0
+lazy	A	r_fe54_pg_co55	0	-1	17451	17451
+lazy	A	r_co55_gp_fe54	r_fe54_pg_co55	17451	0	0
+lazy	A	r_fe54_ng_fe55	0	-1	17450	17450
+lazy	A	r_fe55_gn_fe54	r_fe54_ng_fe55	17450	0	0
+lazy	A	r_fe55_ng_fe56	0	-1	17453	17453
+lazy	A	r_fe56_gn_fe55	r_fe55_ng_fe56	17453	0	0
+lazy	A	r_fe54_ap_co57	r_co57_pa_fe54	33466	0	0
+lazy	A	r_co57_pa_fe54	0	-1	33466	33466
+lazy	A	r_fe56_pg_co57	0	-1	17457	17457
+lazy	A	r_co57_gp_fe56	r_fe56_pg_co57	17457	0	0
+order	B	1	r_ar36_ap_k39
+order	B	2	r_k39_pa_ar36
+order	B	3	r_ca40_ap_sc43
+order	B	4	r_sc43_pa_ca40
+order	B	5	r_fe54_ap_co57
+order	B	6	r_co57_pa_fe54
+order	B	7	r_mg24_ap_al27
+order	B	8	r_al27_pa_mg24
+order	B	9	r_s32_ap_cl35
+order	B	10	r_cl35_pa_s32
+order	B	11	r_si28_ap_p31
+order	B	12	r_p31_pa_si28
+order	B	13	r_ti44_ap_v47
+order	B	14	r_v47_pa_ti44
+order	B	15	r_c12_ag_o16
+order	B	16	r_o16_ga_c12
+order	B	17	r_ca40_ag_ti44
+order	B	18	r_ti44_ga_ca40
+order	B	19	r_cr48_ag_fe52
+order	B	20	r_fe52_ga_cr48
+order	B	21	r_fe52_ag_ni56
+order	B	22	r_ni56_ga_fe52
+order	B	23	r_mg24_ag_si28
+order	B	24	r_si28_ga_mg24
+order	B	25	r_ne20_ag_mg24
+order	B	26	r_mg24_ga_ne20
+order	B	27	r_o16_ag_ne20
+order	B	28	r_ne20_ga_o16
+order	B	29	r_s32_ag_ar36
+order	B	30	r_ar36_ga_s32
+order	B	31	r_si28_ag_s32
+order	B	32	r_s32_ga_si28
+order	B	33	r_ar36_ag_ca40
+order	B	34	r_ca40_ga_ar36
+order	B	35	r_ti44_ag_cr48
+order	B	36	r_cr48_ga_ti44
+order	B	37	r_c12_to_he4_he4_he4
+order	B	38	r_he4_he4_he4_to_c12
+order	B	39	r_cl35_pg_ar36
+order	B	40	r_co55_gp_fe54
+order	B	41	r_co55_pa_fe52
+order	B	42	r_co55_pg_ni56
+order	B	43	r_co57_gp_fe56
+order	B	44	r_be7_pg_b8
+order	B	45	r_cr48_ap_mn51
+order	B	46	r_cr48_gp_v47
+order	B	47	r_be7_wk_li7
+order	B	48	r_fe52_ap_co55
+order	B	49	r_fe52_gp_mn51
+order	B	50	r_fe52_ng_fe53
+order	B	51	r_fe53_gn_fe52
+order	B	52	r_fe53_ng_fe54
+order	B	53	r1616
+order	B	54	r_fe54_gn_fe53
+order	B	55	r_fe54_ng_fe55
+order	B	56	r_fe54_pg_co55
+order	B	57	r_fe55_gn_fe54
+order	B	58	r_fe55_ng_fe56
+order	B	59	r_fe56_gn_fe55
+order	B	60	r_fe56_pg_co57
+order	B	61	r_h1_ng_h2
+order	B	62	r_h2_gn_h1
+order	B	63	r_h2_pg_he3
+order	B	64	r_he3_ag_be7
+order	B	65	r_he3_gp_h2
+order	B	66	r_he3_he3_to_h1_h1_he4
+order	B	67	r_he3_ng_he4
+order	B	68	r_he4_gn_he3
+order	B	69	r_k39_pg_ca40
+order	B	70	r_mn51_pa_cr48
+order	B	71	r_mn51_pg_fe52
+order	B	72	r_n14_ag_f18
+order	B	73	r_n14_pg_o15
+order	B	74	r_n15_pa_c12
+order	B	75	r_n15_pg_o16
+order	B	76	r_c12_pg_n13
+order	B	77	r_ni56_gp_co55
+order	B	78	r_o16_pg_f17
+order	B	79	r_p31_pg_s32
+order	B	80	r_ar36_gp_cl35
+order	B	81	r_al27_pg_si28
+order	B	82	r_s32_gp_p31
+order	B	83	r_sc43_pg_ti44
+order	B	84	r1216
+order	B	85	r_si28_gp_al27
+order	B	86	r_ca40_gp_k39
+order	B	87	r1212
+order	B	88	r_ti44_gp_sc43
+order	B	89	r_v47_pg_cr48
+order	B	90	rco56ec_to_fe56
+order	B	91	rneut_to_prot
+order	B	92	rni56ec_to_co56
+order	B	93	rpp_to_he3
+order	B	94	rprot_to_neut
+a21	B	1	r_ar36_ap_k39
+a21	B	2	r_k39_pa_ar36
+a21	B	3	r_ca40_ap_sc43
+a21	B	4	r_sc43_pa_ca40
+a21	B	5	r_fe54_ap_co57
+a21	B	6	r_co57_pa_fe54
+a21	B	7	r_mg24_ap_al27
+a21	B	8	r_al27_pa_mg24
+a21	B	9	r_s32_ap_cl35
+a21	B	10	r_cl35_pa_s32
+a21	B	11	r_si28_ap_p31
+a21	B	12	r_p31_pa_si28
+a21	B	13	r_ti44_ap_v47
+a21	B	14	r_v47_pa_ti44
+a21	B	15	r_c12_ag_o16
+a21	B	16	r_o16_ga_c12
+a21	B	17	r_ca40_ag_ti44
+a21	B	18	r_ti44_ga_ca40
+a21	B	19	r_cr48_ag_fe52
+a21	B	20	r_fe52_ga_cr48
+a21	B	21	r_fe52_ag_ni56
+a21	B	22	r_ni56_ga_fe52
+a21	B	23	r_mg24_ag_si28
+a21	B	24	r_si28_ga_mg24
+a21	B	25	r_ne20_ag_mg24
+a21	B	26	r_mg24_ga_ne20
+a21	B	27	r_o16_ag_ne20
+a21	B	28	r_ne20_ga_o16
+a21	B	29	r_s32_ag_ar36
+a21	B	30	r_ar36_ga_s32
+a21	B	31	r_si28_ag_s32
+a21	B	32	r_s32_ga_si28
+a21	B	33	r_ar36_ag_ca40
+a21	B	34	r_ca40_ga_ar36
+a21	B	35	r_ti44_ag_cr48
+a21	B	36	r_cr48_ga_ti44
+a21	B	37	r_c12_to_he4_he4_he4
+a21	B	38	r_he4_he4_he4_to_c12
+a21	B	39	r_cl35_pg_ar36
+a21	B	40	r_co55_gp_fe54
+a21	B	41	r_co55_pa_fe52
+a21	B	42	r_co55_pg_ni56
+a21	B	43	r_co57_gp_fe56
+a21	B	44	r_be7_pg_b8
+a21	B	45	r_cr48_ap_mn51
+a21	B	46	r_cr48_gp_v47
+a21	B	47	r_be7_wk_li7
+a21	B	48	r_fe52_ap_co55
+a21	B	49	r_fe52_gp_mn51
+a21	B	50	r_fe52_ng_fe53
+a21	B	51	r_fe53_gn_fe52
+a21	B	52	r_fe53_ng_fe54
+a21	B	53	r1616
+a21	B	54	r_fe54_gn_fe53
+a21	B	55	r_fe54_ng_fe55
+a21	B	56	r_fe54_pg_co55
+a21	B	57	r_fe55_gn_fe54
+a21	B	58	r_fe55_ng_fe56
+a21	B	59	r_fe56_gn_fe55
+a21	B	60	r_fe56_pg_co57
+a21	B	61	r_h1_ng_h2
+a21	B	62	r_h2_gn_h1
+a21	B	63	r_h2_pg_he3
+a21	B	64	r_he3_ag_be7
+a21	B	65	r_he3_gp_h2
+a21	B	66	r_he3_he3_to_h1_h1_he4
+a21	B	67	r_he3_ng_he4
+a21	B	68	r_he4_gn_he3
+a21	B	69	r_k39_pg_ca40
+a21	B	70	r_mn51_pa_cr48
+a21	B	71	r_mn51_pg_fe52
+a21	B	72	r_n14_ag_f18
+a21	B	73	r_n14_pg_o15
+a21	B	74	r_n15_pa_c12
+a21	B	75	r_n15_pg_o16
+a21	B	76	r_c12_pg_n13
+a21	B	77	r_ni56_gp_co55
+a21	B	78	r_o16_pg_f17
+a21	B	79	r_p31_pg_s32
+a21	B	80	r_ar36_gp_cl35
+a21	B	81	r_al27_pg_si28
+a21	B	82	r_s32_gp_p31
+a21	B	83	r_sc43_pg_ti44
+a21	B	84	r1216
+a21	B	85	r_si28_gp_al27
+a21	B	86	r_ca40_gp_k39
+a21	B	87	r1212
+a21	B	88	r_ti44_gp_sc43
+a21	B	89	r_v47_pg_cr48
+a21	B	90	rco56ec_to_fe56
+a21	B	91	rneut_to_prot
+a21	B	92	rni56ec_to_co56
+a21	B	93	rpp_to_he3
+a21	B	94	rprot_to_neut
+lazy	B	r_al27_pa_mg24	0	-1	31750	31752
+lazy	B	r_ar36_ag_ca40	r_ca40_ga_ar36	-1	16424	16424
+lazy	B	r_ar36_ga_s32	r_s32_ag_ar36	16209	0	0
+lazy	B	r_c12_ag_o16	r_o16_ga_c12	0	15478	15479
+lazy	B	r_c12_to_he4_he4_he4	r_he4_he4_he4_to_c12	0	0	0
+lazy	B	r_ca40_ag_ti44	r_ti44_ga_ca40	-1	16656	16656
+lazy	B	r_ca40_ga_ar36	r_ar36_ag_ca40	16424	0	0
+lazy	B	r_cr48_ag_fe52	r_fe52_ga_cr48	-1	17167	17167
+lazy	B	r_cr48_ga_ti44	r_ti44_ag_cr48	16899	0	0
+lazy	B	r_fe52_ag_ni56	r_ni56_ga_fe52	-1	17446	17446
+lazy	B	r_fe52_ga_cr48	r_cr48_ag_fe52	17167	0	0
+lazy	B	r_he4_he4_he4_to_c12	r_c12_to_he4_he4_he4	0	0	0
+lazy	B	r_mg24_ag_si28	r_si28_ga_mg24	-1	15813	15814
+lazy	B	r_mg24_ap_al27	r_al27_pa_mg24	31752	0	0
+lazy	B	r_mg24_ga_ne20	r_ne20_ag_mg24	15642	0	0
+lazy	B	r_n14_ag_f18	0	-1	15503	15505
+lazy	B	r_n15_pa_c12	0	-1	31354	31357
+lazy	B	r_n15_pg_o16	0	-1	15507	15509
+lazy	B	r_ne20_ag_mg24	r_mg24_ga_ne20	-1	15639	15642
+lazy	B	r_ne20_ga_o16	r_o16_ag_ne20	0	0	0
+lazy	B	r_ni56_ga_fe52	r_fe52_ag_ni56	17446	0	0
+lazy	B	r_o16_ag_ne20	r_ne20_ga_o16	0	0	0
+lazy	B	r_o16_ga_c12	r_c12_ag_o16	15479	0	0
+lazy	B	r_s32_ag_ar36	r_ar36_ga_s32	-1	16209	16209
+lazy	B	r_s32_ga_si28	r_si28_ag_s32	16013	0	0
+lazy	B	r_si28_ag_s32	r_s32_ga_si28	-1	16013	16013
+lazy	B	r_si28_ga_mg24	r_mg24_ag_si28	15814	0	0
+lazy	B	r_ti44_ag_cr48	r_cr48_ga_ti44	-1	16899	16899
+lazy	B	r_ti44_ga_ca40	r_ca40_ag_ti44	16656	0	0
+lazy	B	rar36ap_to_ca40	rca40gp_to_ar36	0	0	0
+lazy	B	rar36gp_to_s32	rs32ap_to_ar36	0	0	0
+lazy	B	rc12ap_to_o16	ro16gp_to_c12	0	0	0
+lazy	B	rca40ap_to_ti44	rti44gp_to_ca40	0	0	0
+lazy	B	rca40gp_to_ar36	rar36ap_to_ca40	0	0	0
+lazy	B	rcr48ap_to_fe52	rfe52gp_to_cr48	0	0	0
+lazy	B	rcr48gp_to_ti44	rti44ap_to_cr48	0	0	0
+lazy	B	rfe52aprot_to_fe54	rfe54prot_to_fe52	0	0	0
+lazy	B	rfe52aprot_to_ni56	rni56gprot_to_fe52	0	0	0
+lazy	B	rfe52gp_to_cr48	rcr48ap_to_fe52	0	0	0
+lazy	B	rfe52neut_to_fe54	rfe54g_to_fe52	0	0	0
+lazy	B	rfe54g_to_fe52	rfe52neut_to_fe54	0	0	0
+lazy	B	rfe54ng_to_fe56	rfe56gn_to_fe54	0	0	0
+lazy	B	rfe54prot_to_fe52	rfe52aprot_to_fe54	0	0	0
+lazy	B	rfe54prot_to_ni56	rni56gprot_to_fe54	0	0	0
+lazy	B	rfe56gn_to_fe54	rfe54ng_to_fe56	0	0	0
+lazy	B	rhe4_breakup	rhe4_rebuild	0	0	0
+lazy	B	rhe4_rebuild	rhe4_breakup	0	0	0
+lazy	B	rmg24ap_to_si28	rsi28gp_to_mg24	0	0	0
+lazy	B	rmg24gp_to_ne20	rne20ap_to_mg24	0	0	0
+lazy	B	rne20ap_to_mg24	rmg24gp_to_ne20	0	0	0
+lazy	B	rne20gp_to_o16	ro16ap_to_ne20	0	0	0
+lazy	B	rneut_to_prot	rprot_to_neut	0	0	0
+lazy	B	rni56gprot_to_fe52	rfe52aprot_to_ni56	0	0	0
+lazy	B	rni56gprot_to_fe54	rfe54prot_to_ni56	0	0	0
+lazy	B	ro16ap_to_ne20	rne20gp_to_o16	0	0	0
+lazy	B	ro16gp_to_c12	rc12ap_to_o16	0	0	0
+lazy	B	rprot_to_neut	rneut_to_prot	0	0	0
+lazy	B	rs32ap_to_ar36	rar36gp_to_s32	0	0	0
+lazy	B	rs32gp_to_si28	rsi28ap_to_s32	0	0	0
+lazy	B	rsi28ap_to_s32	rs32gp_to_si28	0	0	0
+lazy	B	rsi28gp_to_mg24	rmg24ap_to_si28	0	0	0
+lazy	B	rti44ap_to_cr48	rcr48gp_to_ti44	0	0	0
+lazy	B	rti44gp_to_ca40	rca40ap_to_ti44	0	0	0
+lazy	B	r_al27_pg_si28	0	-1	15924	15926
+lazy	B	r_si28_gp_al27	r_al27_pg_si28	15926	0	0
+lazy	B	r_si28_ap_p31	r_p31_pa_si28	31939	0	0
+lazy	B	r_p31_pa_si28	0	-1	31937	31939
+lazy	B	r_p31_pg_s32	0	-1	16112	16114
+lazy	B	r_s32_gp_p31	r_p31_pg_s32	16114	0	0
+lazy	B	r_s32_ap_cl35	r_cl35_pa_s32	32147	0	0
+lazy	B	r_cl35_pa_s32	0	-1	32144	32147
+lazy	B	r_cl35_pg_ar36	0	-1	16316	16319
+lazy	B	r_ar36_gp_cl35	r_cl35_pg_ar36	16319	0	0
+lazy	B	r_ar36_ap_k39	r_k39_pa_ar36	32374	0	0
+lazy	B	r_k39_pa_ar36	0	-1	32374	32374
+lazy	B	r_k39_pg_ca40	0	-1	16542	16542
+lazy	B	r_ca40_gp_k39	r_k39_pg_ca40	16542	0	0
+lazy	B	r_ca40_ap_sc43	r_sc43_pa_ca40	32624	0	0
+lazy	B	r_sc43_pa_ca40	0	-1	32624	32624
+lazy	B	r_sc43_pg_ti44	0	-1	16776	16776
+lazy	B	r_ti44_gp_sc43	r_sc43_pg_ti44	16776	0	0
+lazy	B	r_ti44_ap_v47	r_v47_pa_ti44	32889	0	0
+lazy	B	r_v47_pa_ti44	0	-1	32889	32889
+lazy	B	r_v47_pg_cr48	0	-1	17030	17033
+lazy	B	r_cr48_gp_v47	r_v47_pg_cr48	17033	0	0
+lazy	B	r_cr48_ap_mn51	0	-1	33031	33031
+lazy	B	r_mn51_pa_cr48	r_cr48_ap_mn51	33031	0	0
+lazy	B	r_mn51_pg_fe52	0	-1	17311	17311
+lazy	B	r_fe52_gp_mn51	r_mn51_pg_fe52	17311	0	0
+lazy	B	r_fe52_ap_co55	0	-1	33313	33313
+lazy	B	r_co55_pa_fe52	r_fe52_ap_co55	33313	0	0
+lazy	B	r_co55_pg_ni56	0	-1	17593	17593
+lazy	B	r_ni56_gp_co55	r_co55_pg_ni56	17593	0	0
+lazy	B	r_fe52_ng_fe53	0	-1	17444	17444
+lazy	B	r_fe53_gn_fe52	r_fe52_ng_fe53	17444	0	0
+lazy	B	r_fe53_ng_fe54	0	-1	17447	17447
+lazy	B	r_fe54_gn_fe53	r_fe53_ng_fe54	17447	0	0
+lazy	B	r_fe54_pg_co55	0	-1	17451	17451
+lazy	B	r_co55_gp_fe54	r_fe54_pg_co55	17451	0	0
+lazy	B	r_fe54_ng_fe55	0	-1	17450	17450
+lazy	B	r_fe55_gn_fe54	r_fe54_ng_fe55	17450	0	0
+lazy	B	r_fe55_ng_fe56	0	-1	17453	17453
+lazy	B	r_fe56_gn_fe55	r_fe55_ng_fe56	17453	0	0
+lazy	B	r_fe54_ap_co57	r_co57_pa_fe54	33466	0	0
+lazy	B	r_co57_pa_fe54	0	-1	33466	33466
+lazy	B	r_fe56_pg_co57	0	-1	17457	17457
+lazy	B	r_co57_gp_fe56	r_fe56_pg_co57	17457	0	0

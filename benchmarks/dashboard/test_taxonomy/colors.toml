@@ -149,6 +149,24 @@ routines = [
 ]
 
 [[tests]]
+path = "crates/spyres-colors/tests/colors/loader_oracles.rs"
+language = "rust"
+module = "colors"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/colors_loader_oracles/mesa_26_4_1_colors_loader_oracles.tsv (libcolors.a file loaders on the fixtures beside it, #1157)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/colors_loader_oracles/mesa_26_4_1_colors_loader_oracles.tsv"
+recipe = "benchmarks/fortran_mesa/colors_loader_oracles/Makefile"
+precision = "exact"
+routines = [
+  "colors/private/colors_utils.f90::load_filter",
+  "colors/private/colors_utils.f90::load_lookup_table",
+  "colors/private/colors_utils.f90::load_sed",
+  "colors/private/colors_utils.f90::load_vega_sed",
+]
+
+[[tests]]
 path = "tests/physics/test_colors.py"
 language = "python"
 module = "colors"

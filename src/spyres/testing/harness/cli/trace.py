@@ -92,6 +92,16 @@ def _build_trace_parser() -> argparse.ArgumentParser:
         help="Arithmetic mode ('strict' default, or 'fast'; #165).",
     )
     parser.add_argument(
+        "--rates-cache",
+        choices=("warm", "cold"),
+        default="warm",
+        help=(
+            "Rate-table cache state to run from (#1656): 'warm' (default) "
+            "uses the cache SPYRES fills itself, pre-warmed with the case's "
+            "nets; 'cold' starts from an empty cache."
+        ),
+    )
+    parser.add_argument(
         "--allow-unsupported-controls",
         action="store_true",
         help=(
@@ -539,7 +549,9 @@ def trace_main(argv: list[str] | None = None) -> int:
         extras_factory=extras_factory,
         timeout_sec=ns.timeout_sec,
         max_rss_gb=max_rss_gb,
+        rates_cache=ns.rates_cache,
     )
+    print(f"rates cache: {outcome.rates_cache_state}", file=sys.stderr)
     mesa_total_steps: int | None = None
     mesa_total_retries: int | None = None
     if (

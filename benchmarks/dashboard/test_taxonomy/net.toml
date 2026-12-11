@@ -278,3 +278,24 @@ language = "python"
 module = "net"
 kind = "oracle"
 provenance = "atm/test/test_output & net/test/test_output"
+
+[[tests]]
+path = "crates/spyres-net/tests/net/rates_cache_1656.rs"
+language = "rust"
+module = "net"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv, mesa_26_4_1_rates_cache_warm.tsv and mesa_26_4_1_rate_cache_r_c12_pg_n13_1.bin (#1656)"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv"
+recipe = "benchmarks/fortran_mesa/recipes/rates_cache_oracles.toml"
+precision = "exact"
+routines = [
+  "rates/private/rates_support.f90::read_reaction_from_cache",
+  "rates/private/rates_support.f90::write_reaction_to_cache",
+  "rates/private/rates_support.f90::reaction_filename",
+  "net/private/net_initialize.f90::check_for_hardwired_pairs",
+  "net/private/net_initialize.f90::check_pair",
+  "net/private/net_initialize.f90::set_reaction_kinds",
+  "net/private/net_approx21.f90::set_approx21",
+]

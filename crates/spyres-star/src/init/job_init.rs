@@ -1093,6 +1093,11 @@ fn init_or_update_model_impl_inner(
         Some(&bundle.case_dir),
     );
     if !model.job.net_name.trim().is_empty() {
+        // `rates_cache_suffix_for_star` (`star/private/star_private_def.f90:442`).
+        model
+            .rates_run
+            .set_cache_suffix_once(&model.job.rate_cache_suffix)
+            .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
         let _ = resolve_model_net(&model)?;
     }
 

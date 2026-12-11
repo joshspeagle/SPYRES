@@ -106,7 +106,27 @@ pub(crate) fn eval_net_approx21_into(
     screening: Screening<'_>,
     use_3a_fl87: bool,
 ) -> Result<(f64, f64, f64, f64), NetError> {
-    let idx = Approx21Indices::try_from_net(g)?;
+    // The positions the last `approx21` net defined in the run set
+    // (`net/private/net_approx21.f90:2981-3159`, #1656).
+    let idx = g
+        .approx21_positions
+        .read()
+        .map_err(|e| {
+            NetError::IntegrationError(format!(
+                "approx21 positions poisoned: {e}"
+            ))
+        })?
+        .ok_or_else(|| {
+            NetError::InvalidReactionOrIso(
+                "approx21 evaluation before set_approx21 defined its positions"
+                    .to_string(),
+            )
+        })?;
+    if idx.plus_co56 != g.add_co56_to_approx21 {
+        return Err(NetError::InvalidReactionOrIso(
+            "approx21 positions from a net with a different approx21 variant (#1656)".to_string(),
+        ));
+    }
     let m = g.num_reactions;
     let total_r = if g.add_co56_to_approx21 {
         APPROX21_CO56_NUM_REACTIONS

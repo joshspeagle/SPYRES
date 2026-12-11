@@ -698,6 +698,8 @@ def star_verify_photo_restart(model: Any, n_steps: int = 1) -> tuple[int, int]: 
 def star_copy_cleaned_case(src_dir: str, dst_dir: str, suite: str = "star") -> None: ...  # noqa: E501
 def star_parse_inlist_bundle(inlist_path: str, allow_unsupported_controls: bool = False) -> dict[str, Any]: ...  # noqa: E501
 def star_parse_rn_stages(case_dir: str, skip_optional: bool = True) -> list[tuple[str, str, str]]: ...  # noqa: E501
+def star_prewarm_rate_tables(net_names: list[str], search_dir: str | None = None) -> int: ...  # noqa: E501
+def star_rates_cache_dir() -> str | None: ...
 def star_run_test_suite_case(case_dir: str, skip_optional: bool = True, max_steps_per_stage: int | None = None, verify_restart: bool = False, allow_unsupported_controls: bool = False, extras: Any = None) -> dict[str, Any]: ...  # noqa: E501
 def star_eval_linear_oscillation_modes(model: Any, l: int = 1, n_orders: list[int] = ...) -> list[dict[str, Any]]: ...  # noqa: E501
 def star_eval_target_mode_frequency_and_growth(model: Any) -> tuple[dict[str, Any], bool]: ...  # noqa: E501

@@ -349,6 +349,11 @@ jobs:
           pip-spec: '-e ".[test]"'
           release: "true"
 
+      # Persisted rate-table cache keyed on rates_data and the table source
+      # (#1656): a warm runner skips most of the harness pre-warm.
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
       - name: Run PR uncapped trajectory subset and strict gap gate
         run: |
           OUT_DIR="${{ runner.temp }}/spyres-pr-harness"
@@ -565,6 +570,11 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           harness-args: ${{ env.HARNESS_SELECT }}
+
+      # Persisted rate-table cache keyed on rates_data and the table source
+      # (#1656): a warm runner skips most of the harness pre-warm.
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
 
       - name: Run one canary shard
         run: |

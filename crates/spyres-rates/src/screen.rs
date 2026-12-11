@@ -111,6 +111,23 @@ pub fn screen5_init_az_info(
     (zs13, zhat, zhat2, lzav, aznut, zs13inv)
 }
 
+/// `screen_init_AZ_info` (`rates/public/rates_lib.f90:610-621`): the
+/// [`screen5_init_az_info`] values `(zs13, zhat, zhat2, lzav, aznut,
+/// zs13inv)` for the pair `(a1, z1)`, `(a2, z2)`.
+///
+/// Upstream first returns when the `ierr` it was passed is non-zero
+/// (`:618`); its one caller, `screening_pair`, sets `ierr = 0` first
+/// (`net/private/net_screen.f90:172`), so the values are always computed.
+#[must_use]
+pub fn screen_init_az_info(
+    a1: f64,
+    z1: f64,
+    a2: f64,
+    z2: f64,
+) -> (f64, f64, f64, f64, f64, f64) {
+    screen5_init_az_info(a1, z1, a2, z2)
+}
+
 /// Evaluates Graboske et al. (1973), Alastuey & Jancovici (1978), and Itoh et
 /// al. (1979) weak-intermediate-strong plasma screening (`fxt_screen5` in
 /// `rates/private/screen.f90:46-99` and `rates/private/screen5.f90:61-386`).

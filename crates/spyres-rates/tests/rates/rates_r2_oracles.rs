@@ -36,12 +36,12 @@ use spyres_rates::rates_api::{
     reaclib_create_ec_handle, reaclib_create_handle,
     reaclib_create_reverse_handle, reaclib_create_wk_handle, reaction_handle,
     reverse_reaction_handle, screening_option_str, set_rattab_range,
-    set_up_network_information, set_weight, ReaclibRateAndDlnT,
+    set_up_network_information, set_weight,
 };
 use spyres_rates::raw_rates::{
     eval_reaclib_handle, eval_reaction_raw,
-    eval_reaction_raw_with_table_policy, set_raw_rate, set_raw_rates,
-    RateTable1D,
+    eval_reaction_raw_with_table_policy, get_reaclib_rate_and_dlnt,
+    set_raw_rate, set_raw_rates, RateTable1D,
 };
 use spyres_rates::screen::{screen5_init_az_info, screen_pair};
 use spyres_rates::tfactors::TFactors;
@@ -1138,21 +1138,35 @@ fn test_rates_r2_grid_and_edge_oracles_bit_exact() {
                         want_rev_dln,
                         &format!("line {line_no}: drlam"),
                     );
-                    let rl = ReaclibRateAndDlnT {
-                        lambda: got_fwd,
-                        dlambda_dln_t: got_fwd_dln,
-                        rlambda: got_rev,
-                        drlambda_dln_t: got_rev_dln,
-                    };
+                    let rl = get_reaclib_rate_and_dlnt(ir, temp)
+                        .expect("get_reaclib_rate_and_dlnt");
+                    assert_bits(
+                        rl.lambda,
+                        want_fwd,
+                        &format!("line {line_no}: get lam"),
+                    );
+                    assert_bits(
+                        rl.dlambda_dln_t,
+                        want_fwd_dln,
+                        &format!("line {line_no}: get dlam"),
+                    );
+                    assert_bits(
+                        rl.rlambda,
+                        want_rev,
+                        &format!("line {line_no}: get rlam"),
+                    );
+                    assert_bits(
+                        rl.drlambda_dln_t,
+                        want_rev_dln,
+                        &format!("line {line_no}: get drlam"),
+                    );
                     let mut fwd_do = [0.0; 3];
                     let mut rev_do = [0.0; 3];
                     let mut fwd_pub = [0.0; 3];
                     let mut rev_pub = [0.0; 3];
-                    let rho_exp = i32::from(info.rho_exp);
                     if section == "eval_21" {
                         do_eval_reaclib_21(
-                            rl,
-                            rho_exp,
+                            ir,
                             temp,
                             den,
                             &mut fwd_do,
@@ -1160,8 +1174,7 @@ fn test_rates_r2_grid_and_edge_oracles_bit_exact() {
                         )
                         .expect("do_eval_reaclib_21");
                         rates_eval_reaclib_21(
-                            rl,
-                            rho_exp,
+                            ir,
                             temp,
                             den,
                             &mut fwd_pub,
@@ -1170,8 +1183,7 @@ fn test_rates_r2_grid_and_edge_oracles_bit_exact() {
                         .expect("rates_eval_reaclib_21");
                     } else {
                         do_eval_reaclib_22(
-                            rl,
-                            rho_exp,
+                            ir,
                             temp,
                             den,
                             &mut fwd_do,
@@ -1179,8 +1191,7 @@ fn test_rates_r2_grid_and_edge_oracles_bit_exact() {
                         )
                         .expect("do_eval_reaclib_22");
                         rates_eval_reaclib_22(
-                            rl,
-                            rho_exp,
+                            ir,
                             temp,
                             den,
                             &mut fwd_pub,

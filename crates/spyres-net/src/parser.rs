@@ -25,8 +25,10 @@ pub struct ParsedNetDef {
     pub active_isos: HashSet<usize>,
     /// Active reactions keyed by reaction handle name.
     pub active_reactions: HashMap<String, ReactionInfo>,
-    /// Dynamic reverse reaction pairs `(r1, r2)` recorded during parsing.
-    pub reverse_pairs: Vec<(String, String)>,
+    /// The writes `reverse_reaction_id(ir) = r_ir` reading the net file
+    /// makes, in order (`net/private/net_initialize.f90:785-951`); `None` is
+    /// `r_ir = 0`.
+    pub reverse_writes: Vec<(String, Option<String>)>,
     /// Whether `approx21` or `approx21_plus_co56` was requested.
     pub doing_approx21: bool,
     /// Whether `co56` is included in `approx21`.
@@ -61,7 +63,7 @@ impl ParsedNetDef {
             net_filename: net_filename.trim().to_string(),
             active_isos: HashSet::new(),
             active_reactions: HashMap::new(),
-            reverse_pairs: Vec::new(),
+            reverse_writes: Vec::new(),
             doing_approx21: false,
             add_co56_to_approx21: false,
             approx21_ye_iso: 0,
@@ -316,9 +318,21 @@ impl ParsedNetDef {
         if !op2.is_empty() {
             let r2 = format!("r_{n2}_{op2}_{n1}");
             let ok2 = self.add_reaction_by_name(&r2).is_ok();
-            if ok1 && ok2 {
-                self.reverse_pairs.push((r1, r2));
+            // `if (ir > 0) reverse_reaction_id(ir) = r_ir` and
+            // `if (r_ir > 0) reverse_reaction_id(r_ir) = ir`, where a
+            // reaction that could not be added is `0`
+            // (`net/private/net_initialize.f90:806-807`, and each pair after).
+            if ok1 {
+                self.reverse_writes
+                    .push((r1.clone(), ok2.then(|| r2.clone())));
             }
+            if ok2 {
+                self.reverse_writes.push((r2, ok1.then_some(r1)));
+            }
+        } else if ok1 && op1 == "wk-he4" {
+            // `if (ir > 0) reverse_reaction_id(ir) = 0`
+            // (`net/private/net_initialize.f90:941-946`).
+            self.reverse_writes.push((r1, None));
         }
         Ok(())
     }
@@ -364,10 +378,15 @@ impl ParsedNetDef {
                 continue;
             }
             self.add_reaction_by_name(spec.r1)?;
-            if !spec.r2.is_empty() {
+            // `net/private/net_initialize.f90:786-797`.
+            if spec.r2.is_empty() {
+                self.reverse_writes.push((spec.r1.to_string(), None));
+            } else {
                 self.add_reaction_by_name(spec.r2)?;
-                self.reverse_pairs
-                    .push((spec.r1.to_string(), spec.r2.to_string()));
+                self.reverse_writes
+                    .push((spec.r1.to_string(), Some(spec.r2.to_string())));
+                self.reverse_writes
+                    .push((spec.r2.to_string(), Some(spec.r1.to_string())));
             }
         }
 
@@ -568,7 +587,7 @@ impl ParsedNetDef {
             net_filename: String::new(),
             active_isos: chem_ids.iter().copied().collect(),
             active_reactions: HashMap::new(),
-            reverse_pairs: Vec::new(),
+            reverse_writes: Vec::new(),
             doing_approx21: false,
             add_co56_to_approx21: false,
             approx21_ye_iso: 0,
@@ -595,7 +614,7 @@ impl ParsedNetDef {
             net_filename: String::new(),
             active_isos: HashSet::new(),
             active_reactions: HashMap::new(),
-            reverse_pairs: Vec::new(),
+            reverse_writes: Vec::new(),
             doing_approx21: false,
             add_co56_to_approx21: false,
             approx21_ye_iso: 0,

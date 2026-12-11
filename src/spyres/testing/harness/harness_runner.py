@@ -3,15 +3,19 @@
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import itertools
 import json
 import os
 import pathlib
+import re
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from typing import Any
 
 from spyres import _rust, _stage_logs_runner
@@ -655,6 +659,7 @@ def run_traced_case(
     monitor: early_stop.RunMonitor | None = None,
     monitor_interval_sec: float = runner_paths.MONITOR_INTERVAL_SEC,
     step_cap: int | None = None,
+    rates_cache: str = "warm",
 ) -> _verdict_types.TraceRunOutcome:
     """Execute one upstream case with optional wall-time and RSS guards.
 
@@ -688,40 +693,74 @@ def run_traced_case(
             records more steps than this (last minus first model number,
             plus one; ``#640``). Polled every
             ``monitor_interval_sec`` and only in a worker process.
+        rates_cache: Rate-table cache state to run from (``#1656``).
+            ``"warm"`` runs from the persisted cache SPYRES fills itself,
+            after pre-warming it with the tables of every net the case
+            names (``_case_net_names``), built without evolution. If the
+            judged run still has to create tables, the pre-warm missed a
+            net, and the case is run once more from the cache that run
+            filled; that repeat is judged and the state says so.
+            ``"cold"`` runs from an empty cache.
 
     Returns:
         ``TraceRunOutcome`` summarizing execution status, termination, resource
-        usage, emitted history path, and (for ``astero``) the per-track
-        search histories.
+        usage, emitted history path, the rate-table cache state the run
+        started from, and (for ``astero``) the per-track search histories.
 
     Raises:
-        ValueError: If ``max_steps < 0`` or ``numerics_mode`` is invalid.
+        ValueError: If ``max_steps < 0``, ``numerics_mode`` is invalid, or
+            ``rates_cache`` is neither ``"warm"`` nor ``"cold"``.
     """
     if max_steps is not None and max_steps < 0:
         raise ValueError(f"max_steps must be non-negative, got {max_steps}")
+    if rates_cache not in ("warm", "cold"):
+        raise ValueError(f"rates_cache must be warm or cold, got {rates_cache}")
     eff_mode = runner_paths.resolve_effective_numerics_mode(numerics_mode)
-    runner_paths._clear_stale_history_outputs(out_target, is_logs_dir)
-    if keep_artifacts and is_logs_dir:
-        runner_paths.clear_stale_artifact_outputs(out_target)
-    outcome = _run_traced_case_once(
-        suite,
-        case_dir,
-        out_target,
-        max_steps=max_steps,
-        skip_optional=skip_optional,
-        respect_intervals=respect_intervals,
-        write_profiles=write_profiles,
-        keep_artifacts=keep_artifacts,
-        is_logs_dir=is_logs_dir,
-        numerics_mode=eff_mode,
-        allow_unsupported_controls=allow_unsupported_controls,
-        extras_factory=extras_factory,
-        timeout_sec=timeout_sec,
-        max_rss_gb=max_rss_gb,
-        monitor=monitor,
-        monitor_interval_sec=monitor_interval_sec,
-        step_cap=step_cap,
-    )
+
+    def once(
+        cache_dir: pathlib.Path | None, report: pathlib.Path
+    ) -> _verdict_types.TraceRunOutcome:
+        runner_paths._clear_stale_history_outputs(out_target, is_logs_dir)
+        if keep_artifacts and is_logs_dir:
+            runner_paths.clear_stale_artifact_outputs(out_target)
+        with _rates_cache_env(cache_dir, report):
+            return _run_traced_case_once(
+                suite,
+                case_dir,
+                out_target,
+                max_steps=max_steps,
+                skip_optional=skip_optional,
+                respect_intervals=respect_intervals,
+                write_profiles=write_profiles,
+                keep_artifacts=keep_artifacts,
+                is_logs_dir=is_logs_dir,
+                numerics_mode=eff_mode,
+                allow_unsupported_controls=allow_unsupported_controls,
+                extras_factory=extras_factory,
+                timeout_sec=timeout_sec,
+                max_rss_gb=max_rss_gb,
+                monitor=monitor,
+                monitor_interval_sec=monitor_interval_sec,
+                step_cap=step_cap,
+            )
+
+    with tempfile.TemporaryDirectory(prefix="spyres_rates_cache_") as tmp:
+        root = pathlib.Path(tmp)
+        cold_dir = root / "cache" if rates_cache == "cold" else None
+        if cold_dir is not None:
+            cold_dir.mkdir()
+        state = rates_cache
+        if rates_cache == "warm":
+            state = _prewarm_rates_cache(case_dir, root / "prewarm.jsonl")
+        outcome = once(cold_dir, root / "first.jsonl")
+        created = _created_cacheable_tables(root / "first.jsonl")
+        if rates_cache == "warm" and created > 0:
+            outcome = once(None, root / "repeat.jsonl")
+            state += f"; {created} created by the run, judged on 1 repeat"
+            again = _created_cacheable_tables(root / "repeat.jsonl")
+            if again > 0:
+                state += f"; {again} created on the repeat"
+    outcome = dataclasses.replace(outcome, rates_cache_state=state)
     if suite != "astero":
         return outcome
     try:
@@ -730,6 +769,121 @@ def run_traced_case(
         msg = f"{outcome.error_message}; {err}".strip("; ")
         return dataclasses.replace(outcome, error_message=msg)
     return dataclasses.replace(outcome, track_history_paths=tracks)
+
+
+_NET_NAME_RE = re.compile(r"""['"]([^'"\s]+\.net)['"]""")
+
+
+def _case_net_names(case_dir: pathlib.Path) -> list[str]:
+    """Nets a case may load, for pre-warming the rates cache (``#1656``).
+
+    Collects every quoted ``*.net`` name in the case's ``inlist*`` files
+    (``new_net_name``, ``change_initial_net`` and the like) and in the
+    ``net_name`` header line of its saved models (``*.mod``, read by
+    ``load_saved_model``), plus ``basic.net``. A name in a commented-out
+    line is harmless: it can only add tables.
+
+    Args:
+        case_dir: Test-suite case directory.
+
+    Returns:
+        Sorted distinct net file names.
+    """
+    names = {"basic.net"}
+    for path in sorted(case_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        if path.name.startswith("inlist"):
+            text = path.read_text(encoding="utf-8", errors="replace")
+        elif path.suffix == ".mod":
+            with path.open(encoding="utf-8", errors="replace") as fh:
+                text = "".join(itertools.islice(fh, 80))
+        else:
+            continue
+        names.update(_NET_NAME_RE.findall(text))
+    return sorted(names)
+
+
+def _prewarm_rates_cache(case_dir: pathlib.Path, report: pathlib.Path) -> str:
+    """Fill the persisted rates cache with the case's nets (``#1656``).
+
+    Builds the rate tables of each net of ``_case_net_names`` through the
+    same table build a run uses, without evolution, so the judged run
+    starts from the warm cache a MESA test suite runs from. A name that
+    is not a readable net is skipped.
+
+    Args:
+        case_dir: Test-suite case directory (searched for nets first).
+        report: Cache report path for the pre-warm.
+
+    Returns:
+        The rates-cache state: ``"warm"`` when nothing had to be created,
+        else ``"warm after pre-warm, N created"``.
+    """
+    created = 0
+    with _rates_cache_env(None, report):
+        for name in _case_net_names(case_dir):
+            try:
+                created += _rust.star_prewarm_rate_tables([name], str(case_dir))
+            except RuntimeError:
+                continue
+    return "warm" if created == 0 else f"warm after pre-warm, {created} created"
+
+
+@contextlib.contextmanager
+def _rates_cache_env(
+    cache_dir: pathlib.Path | None, report: pathlib.Path
+) -> Iterator[None]:
+    """Point a run at a rate-table cache and a cache report (``#1656``).
+
+    ``SPYRES_RATES_CACHE`` names the cache (unset: the persisted cache
+    under the data directory) and ``SPYRES_RATES_CACHE_REPORT`` the file
+    each ``do_one`` appends its cache use to, one JSON object per line.
+    Workers inherit both through the environment.
+
+    Args:
+        cache_dir: Cache directory, or ``None`` for the persisted cache.
+        report: Path of the cache report.
+
+    Yields:
+        Nothing; the previous values are restored on exit.
+    """
+    saved = {
+        k: os.environ.get(k)
+        for k in ("SPYRES_RATES_CACHE", "SPYRES_RATES_CACHE_REPORT")
+    }
+    if cache_dir is None:
+        os.environ.pop("SPYRES_RATES_CACHE", None)
+    else:
+        os.environ["SPYRES_RATES_CACHE"] = str(cache_dir)
+    os.environ["SPYRES_RATES_CACHE_REPORT"] = str(report)
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+def _created_cacheable_tables(report: pathlib.Path) -> int:
+    """Count tables a run created that later runs read from the cache.
+
+    Args:
+        report: Cache report written through ``SPYRES_RATES_CACHE_REPORT``.
+
+    Returns:
+        The number of ``which = 1`` tables created over all ``do_one``
+        stages; ``0`` when the run wrote no report.
+    """
+    if not report.is_file():
+        return 0
+    total = 0
+    for line in report.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            total += len(json.loads(line).get("created_cacheable", ()))
+    return total
 
 
 def _run_traced_case_once(
@@ -929,6 +1083,7 @@ def run_case_with_diagnostic(
     monitor_interval_sec: float = runner_paths.MONITOR_INTERVAL_SEC,
     step_cap: int | None = None,
     deadline: float | None = None,
+    rates_cache: str = "warm",
 ) -> _verdict_types.TraceRunOutcome:
     """Run one case strictly, then diagnostically if strict rejects it.
 
@@ -963,6 +1118,7 @@ def run_case_with_diagnostic(
             seconds). The diagnostic rerun gets at most the time left before
             it; when none is left the strict outcome is returned as a
             ``"timeout"`` (inconclusive, ``#640``).
+        rates_cache: Rate-table cache state (see ``run_traced_case``).
 
     Returns:
         The strict ``TraceRunOutcome`` when strict validation accepted the
@@ -987,6 +1143,7 @@ def run_case_with_diagnostic(
             monitor=monitor,
             monitor_interval_sec=monitor_interval_sec,
             step_cap=step_cap,
+            rates_cache=rates_cache,
         )
         rejected = strict.status == "error" and (
             strict.n_controls_ignored > 0
@@ -1031,6 +1188,7 @@ def run_case_with_diagnostic(
         monitor=monitor,
         monitor_interval_sec=monitor_interval_sec,
         step_cap=step_cap,
+        rates_cache=rates_cache,
     )
     return dataclasses.replace(
         diag,
