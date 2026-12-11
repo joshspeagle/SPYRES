@@ -203,6 +203,15 @@ fn test_do_set_mdot_bjorklund_dutch_and_rotational_boost_match_analytic_laws() {
     assert_eq!(m_gated.mstar, model.mstar);
 
     model.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..model.nz {
+        model.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            model.r[k],
+            model.aux.w_div_wc[k],
+        )
+        .3;
+    }
     let omega_crit = eval_upstream_omega_crit(&model, 0);
     model.controls.mix_wind.mdot_omega_power = 0.43;
     model.omega.fill(0.5 * omega_crit);

@@ -1058,6 +1058,7 @@ impl InlistBundle {
                 use_other_kap,
                 use_other_screening,
                 use_other_surface_pt,
+                use_other_pressure,
                 use_other_momentum,
                 use_other_momentum_implicit,
                 include_l_in_velocity_time_centering,
@@ -1652,37 +1653,9 @@ impl InlistBundle {
         sec.try_str_into("colors", &mut c.mag_system, "mag_system")?;
         sec.try_bool_into("colors", &mut c.sed_per_model, "sed_per_model")?;
         sec.try_f64_into("colors", &mut c.z_over_x_ref, "z_over_x_ref")?;
-
-        if c.use_colors {
-            spyres_colors::MagSystem::parse(&c.mag_system).map_err(|e| {
-                StarError::InvalidInput(format!(
-                    "invalid '&colors::mag_system': {e}"
-                ))
-            })?;
-            if !c.distance.is_finite() || c.distance <= 0.0 {
-                return Err(StarError::InvalidInput(format!(
-                    "'&colors::distance' must be finite and > 0, got {}",
-                    c.distance
-                )));
-            }
-            if !c.z_over_x_ref.is_finite() || c.z_over_x_ref <= 0.0 {
-                return Err(StarError::InvalidInput(format!(
-                    "'&colors::z_over_x_ref' must be finite and > 0, got {}",
-                    c.z_over_x_ref
-                )));
-            }
-            for (name, val) in [
-                ("instrument", c.instrument.as_str()),
-                ("stellar_atm", c.stellar_atm.as_str()),
-                ("vega_sed", c.vega_sed.as_str()),
-            ] {
-                if val.trim().is_empty() {
-                    return Err(StarError::InvalidInput(format!(
-                        "'&colors::{name}' must be non-empty when use_colors = true"
-                    )));
-                }
-            }
-        }
+        // `read_namelist` (`colors/private/colors_ctrls_io.f90:62-73`) stores the
+        // values without checking `mag_system`, `distance`, `z_over_x_ref`
+        // or the path strings (#1157); the colors module acts on them.
         Ok(())
     }
 }

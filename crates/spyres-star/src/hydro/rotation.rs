@@ -502,6 +502,19 @@ pub(crate) fn apply_face_fp_ft(
 ) {
     let (fp_dual, ft_dual) = eval_fp_ft_single_dual(model.aux.w_div_wc[k]);
     let (fp_s, ft_s) = (fp_dual.val, ft_dual.val);
+    // `eval_fp_ft` stores `r_polar(k)` and `r_equatorial(k)` from `s% r(k)`
+    // and `w_div_w_crit_roche(k)` (`star/private/hydro_rotation.f90:560-562,
+    // 790-795`); a tidal hook then overwrites both with `r`
+    // (`hydro_rotation.f90:568-571`,
+    // `binary/private/binary_roche_deformation.f90:288-289`).
+    let (_, _, r_polar, r_equatorial) = eval_fp_ft(r_k, model.aux.w_div_wc[k]);
+    if tidal.is_some() {
+        model.aux.r_polar[k] = r_k;
+        model.aux.r_equatorial[k] = r_k;
+    } else {
+        model.aux.r_polar[k] = r_polar;
+        model.aux.r_equatorial[k] = r_equatorial;
+    }
     // `fp% d1Array(i_w_div_wc_00) = fp_temp% d1val1` only when
     // `w_div_wc_flag` (`star/private/hydro_rotation.f90:799-804`).
     let (dfp_s, dft_s) = if model.controls.w_div_wc_flag {
@@ -646,6 +659,8 @@ pub fn set_rotation_info(model: &mut StarModel, skip_w_div_w_crit_roche: bool) {
         || model.aux.d_ft_rot_dlnr.len() != nz
         || model.aux.d_fp_rot_dw_div_wc.len() != nz
         || model.aux.d_ft_rot_dw_div_wc.len() != nz
+        || model.aux.r_polar.len() != nz
+        || model.aux.r_equatorial.len() != nz
     {
         model.aux.resize(nz, model.species);
     }

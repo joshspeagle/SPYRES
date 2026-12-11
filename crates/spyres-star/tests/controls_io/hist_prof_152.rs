@@ -257,6 +257,15 @@ fn test_profile_rotation_gating_fp_ft_and_r_e_div_r_p_match_profile_getval() {
 
     // Enable rotation with subcritical omega across all zones.
     model.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..model.nz {
+        model.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            model.r[k],
+            model.aux.w_div_wc[k],
+        )
+        .3;
+    }
     for i in 0..nz {
         model.omega[i] = 0.5 * eval_upstream_omega_crit(&model, i);
     }
@@ -365,6 +374,15 @@ fn test_history_rotation_solver_steps_and_photosphere_roundtrip() {
 fn test_report_utils_surf_avg_tau_reads_canonical_output_controls() {
     let mut model = load_zams_hydro(1.0);
     model.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..model.nz {
+        model.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            model.r[k],
+            model.aux.w_div_wc[k],
+        )
+        .3;
+    }
     model.controls.output.surf_avg_tau_min = 0.0;
     model.controls.output.surf_avg_tau = 500.0;
     model.controls.mix_wind.surf_avg_tau_min = 0.0;

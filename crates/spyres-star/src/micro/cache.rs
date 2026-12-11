@@ -601,6 +601,10 @@ impl CachedMicroOutputs {
                 qq
             ]
         );
+        // The start-value latch and `set_rv_info` of the `set_basic_vars`
+        // this restore stands in for (`star/private/hydro_vars.f90:719-745`).
+        let nz = model.nz;
+        crate::state::star_utils_start::latch_start_values(model, 0, nz);
         model.set_m_grav_and_grav()
     }
 

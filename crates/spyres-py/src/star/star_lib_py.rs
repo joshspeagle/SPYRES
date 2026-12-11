@@ -241,8 +241,8 @@ impl PyStarLibModel {
     }
 
     /// `star_set_qs` (`star/public/star_lib.f90:2370-2381`).
-    fn set_qs(&mut self) {
-        star_lib::star_set_qs(&mut self.model);
+    fn set_qs(&mut self) -> PyResult<()> {
+        star_lib::star_set_qs(&mut self.model).map_err(sp)
     }
 
     /// `star_set_m_and_dm` (`star/public/star_lib.f90:2384-2393`).
@@ -251,8 +251,8 @@ impl PyStarLibModel {
     }
 
     /// `star_set_dm_bar` (`star/public/star_lib.f90:2396-2405`).
-    fn set_dm_bar(&mut self) {
-        star_lib::star_set_dm_bar(&mut self.model);
+    fn set_dm_bar(&mut self) -> PyResult<()> {
+        star_lib::star_set_dm_bar(&mut self.model).map_err(sp)
     }
 
     /// `change_to_xa_for_accretion` (`star/public/star_lib.f90:1038-1044`)
@@ -262,7 +262,10 @@ impl PyStarLibModel {
         k_lo: usize,
         k_hi: usize,
     ) -> PyResult<()> {
-        star_lib::change_to_xa_for_accretion(&mut self.model, k_lo, k_hi)
+        // Upstream's 1-based `nzlo`, `nzhi` (`star/public/star_lib.f90:1038`).
+        let lo = i64::try_from(k_lo + 1).map_err(|e| sp(StarError::InvalidInput(e.to_string())))?;
+        let hi = i64::try_from(k_hi + 1).map_err(|e| sp(StarError::InvalidInput(e.to_string())))?;
+        star_lib::change_to_xa_for_accretion(&mut self.model, lo, hi)
             .map_err(sp)
     }
 

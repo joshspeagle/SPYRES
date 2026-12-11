@@ -169,6 +169,23 @@ pub trait StarExtras {
     ) -> Result<(), StarError> {
         Ok(())
     }
+    /// `s% other_pressure(id, ierr)`, called under `use_other_pressure`
+    /// before the structure solve (`star/private/evolve.f90:657-660`). It
+    /// sets `model.aux.extra_pressure`, in $\mathrm{erg\,cm^{-3}}$ with
+    /// partials. The default is upstream's `default_other_pressure`
+    /// (`star/private/init.f90:612`), which zeroes it
+    /// (`star/other/other_pressure.f90:30-45`).
+    ///
+    /// # Errors
+    /// Returns [`StarError`] for a nonzero `ierr`, which fails the step
+    /// (`evolve.f90:659`).
+    fn other_pressure(&mut self, m: &mut StarModel) -> Result<(), StarError> {
+        let mut extra = std::mem::take(&mut m.aux.extra_pressure);
+        let out =
+            crate::state::star_other_b::default_other_pressure(m, &mut extra);
+        m.aux.extra_pressure = extra;
+        out
+    }
     /// Custom extra specific energy generation $\epsilon_{\mathrm{extra}}(k)$ ($\mathrm{erg\,g^{-1}\,s^{-1}}$).
     fn other_energy(&self, _m: &StarModel) -> Option<Vec<f64>> {
         None

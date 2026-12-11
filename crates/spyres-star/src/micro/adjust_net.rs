@@ -48,11 +48,12 @@ fn element_n_range() -> &'static [(i64, i64); MAX_EL_Z + 1] {
 /// left-adjusted list-directed `n` when that remainder is zero
 /// (`get_string_for_model_number` in `star/private/star_utils.f90:336-351`).
 fn string_for_model_number(n: usize, num_digits: u32) -> String {
-    let val = n % 10_usize.pow(num_digits);
-    if val == 0 {
-        return n.to_string();
-    }
-    format!("{val:0width$}", width = num_digits as usize)
+    // `get_string_for_model_number('', next_model_number, 5, net_name)`
+    // (`star/private/adjust_net.f90:189-191`).
+    let n = i32::try_from(n).unwrap_or(i32::MAX);
+    let d = i32::try_from(num_digits).unwrap_or(i32::MAX);
+    crate::state::star_utils_misc::get_string_for_model_number("", n, d)
+        .unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Fortran `f10.5` for the `log10 max x` comment column.

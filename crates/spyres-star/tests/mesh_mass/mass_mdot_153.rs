@@ -652,6 +652,15 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     //    `Lrad/Ledd` -> `gamma_factor > 1`), and optical depth edge cases.
     let mut rot = zams_model(2.0);
     rot.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..rot.nz {
+        rot.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            rot.r[k],
+            rot.aux.w_div_wc[k],
+        )
+        .3;
+    }
     for k in 0..rot.nz {
         rot.omega[k] = 0.78 * eval_upstream_omega_crit(&rot, k);
     }
@@ -673,7 +682,7 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     rot.controls.mix_wind.surf_avg_tau_min = 0.0;
     rot.controls.mix_wind.surf_avg_tau = 1.0e-6;
     set_rotation_info(&mut rot, true);
-    let lrad_neg = get_lrad_div_ledd(&rot, 0);
+    let lrad_neg = get_lrad_div_ledd(&rot, 0).expect("face 1");
     assert!(
         lrad_neg < 0.0,
         "expected negative face Lrad/Ledd, got {lrad_neg}"
@@ -698,7 +707,7 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     rot.controls.tau_factor = 300.0; // tau0 = 200 > 100
     assert!(tau0 < tau_max && rot.controls.tau_factor * rot.tau_base > tau_max);
     let w_surf_only = eval_surf_avg_w_div_w_crit(&mut rot);
-    let gamma_0 = 1.0 - get_lrad_div_ledd(&rot, 0).min(0.9999);
+    let gamma_0 = 1.0 - get_lrad_div_ledd(&rot, 0).expect("face 1").min(0.9999);
     let rmid_0 = 0.5
         * (equatorial_and_polar_r_cm(&rot, 0).0
             + equatorial_and_polar_r_cm(&rot, 1).0);

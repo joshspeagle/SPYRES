@@ -163,6 +163,9 @@ pub(crate) fn apply_star_updates(
             "use_other_screening" => {
                 model.controls.use_other_screening = val.extract::<bool>()?;
             }
+            "use_other_pressure" => {
+                model.controls.use_other_pressure = val.extract::<bool>()?;
+            }
             "use_other_surface_pt" => {
                 model.controls.use_other_surface_pt = val.extract::<bool>()?;
             }

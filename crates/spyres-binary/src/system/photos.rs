@@ -140,7 +140,7 @@ pub fn do_saves_for_binary(
     photo_digits: usize,
     ce: Option<&BinaryCeState>,
 ) -> Result<BinarySavedPhotoPaths, StarError> {
-    let str_photo = photo_restart_filename(sys.model_number, photo_digits);
+    let str_photo = photo_restart_filename(sys.model_number, photo_digits)?;
     let bin_dir = if binary_photo_directory.is_absolute() {
         binary_photo_directory.to_path_buf()
     } else {

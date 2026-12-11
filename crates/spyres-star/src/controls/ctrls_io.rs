@@ -482,8 +482,6 @@ pub struct ControlsUnwiredState {
     pub use_other_net_get: bool,
     /// MESA `&controls` field `use_other_opacity_factor` (line `1385`).
     pub use_other_opacity_factor: bool,
-    /// MESA `&controls` field `use_other_pressure` (line `1378`).
-    pub use_other_pressure: bool,
     /// MESA `&controls` field `use_other_pgstar_plots` (line `1387`).
     pub use_other_pgstar_plots: bool,
     /// MESA `&controls` field `use_other_eval_fp_ft` (line `1388`).
@@ -652,7 +650,6 @@ impl Default for ControlsUnwiredState {
             use_other_d_mix: false,
             use_other_net_get: false,
             use_other_opacity_factor: false,
-            use_other_pressure: false,
             use_other_pgstar_plots: false,
             use_other_eval_fp_ft: false,
             use_other_eval_i_rot: false,
@@ -7557,7 +7554,7 @@ fn set_controls_for_writing_part4(
     nml.use_other_momentum = controls.use_other_momentum; // ctrls_io.f90:4150
     nml.use_other_remove_surface = unwired.use_other_remove_surface; // ctrls_io.f90:4151
     nml.use_other_energy = controls.use_other_energy; // ctrls_io.f90:4152
-    nml.use_other_pressure = unwired.use_other_pressure; // ctrls_io.f90:4153
+    nml.use_other_pressure = controls.use_other_pressure; // ctrls_io.f90:4153
     nml.use_other_mesh_functions = controls.mix_wind.use_other_mesh_functions; // ctrls_io.f90:4154
     nml.use_other_eps_grav = controls.use_other_eps_grav; // ctrls_io.f90:4155
     nml.use_other_gradr_factor = unwired.use_other_gradr_factor; // ctrls_io.f90:4156
@@ -24962,7 +24959,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_pressure = val;
-            unwired.use_other_pressure = val;
+            controls.use_other_pressure = val;
             Ok(true)
         }
         "use_other_diffusion_coefficients" => {

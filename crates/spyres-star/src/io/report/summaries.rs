@@ -994,6 +994,14 @@ impl StepReportContext {
         epsnuc_out: [f64; 12],
     ) -> Result<Self, StarError> {
         let nz = model.nz;
+        // `do_report` reads cell 1 throughout (`s% r(1)`, `s% L(1)`, ...);
+        // a model without cells reads past the arrays (#169). The history
+        // columns that need cells report `nz > 0`.
+        if nz == 0 {
+            return Err(StarError::InvalidInput(String::from(
+                "do_report needs nz > 0 (star/private/report.f90:170, 201; #169)",
+            )));
+        }
         let cores = compute_core_masses(model);
         let powers = compute_power_categories(model)?;
 
@@ -1049,15 +1057,14 @@ impl StepReportContext {
         let r_surf = model.r.first().copied().unwrap_or(0.0);
         let l_surf_erg = model.lum.first().copied().unwrap_or(0.0);
         let cgrav0 = model.cgrav.first().copied().unwrap_or(0.0);
-        // `eval_kh_timescale` returns 0 when `L <= 0`
-        // (`star/private/star_utils.f90:2890-2896`); `report.f90:233-243`
-        // divides by `secyer` and stops on a bad value.
-        let kh_timescale_yr = if l_surf_erg <= 0.0 {
-            0.0
-        } else {
-            (0.75 * cgrav0 * model.mstar * model.mstar / (r_surf * l_surf_erg))
-                / SECYER
-        };
+        // `s% kh_timescale = eval_kh_timescale(s% cgrav(1), mstar, radius,
+        // luminosity)/secyer`; a bad value stops the run (`report.f90:233-243`).
+        let kh_timescale_yr = crate::state::star_utils_misc::eval_kh_timescale(
+            cgrav0,
+            model.mstar,
+            r_surf,
+            l_surf_erg,
+        ) / SECYER;
         if !kh_timescale_yr.is_finite() {
             return Err(StarError::InvalidInput(format!(
                 "bad kh_timescale {kh_timescale_yr} (cgrav(1) {cgrav0}, mstar \
@@ -1152,34 +1159,23 @@ pub struct ShockInfo {
 #[must_use]
 pub fn eval_shock_info(model: &StarModel) -> ShockInfo {
     let nz = model.nz;
-    if nz < 3 || !(model.controls.u_flag || model.controls.v_flag) {
-        return ShockInfo::default();
-    }
     let v = if model.controls.u_flag {
         &model.u
-    } else {
+    } else if model.controls.v_flag {
         &model.v
-    };
-    if v.len() < nz || model.csound.len() < nz {
+    } else {
         return ShockInfo::default();
-    }
-
+    };
     let mut shock_radius = -1.0_f64;
     let mut k_shock = 0_usize;
-    let mut v_div_cs_00 = if model.csound[0] == 0.0 {
-        0.0
-    } else {
-        v[0] / model.csound[0]
-    };
-    for k in 1..(nz - 1) {
+    let mut v_div_cs_00 = v[0] / model.csound[0];
+    for k in 1..nz.saturating_sub(1) {
         let v_div_cs_m1 = v_div_cs_00;
-        v_div_cs_00 = if model.csound[k] == 0.0 {
-            0.0
-        } else {
-            v[k] / model.csound[k]
-        };
-        let v_div_cs_max = v_div_cs_00.max(v_div_cs_m1);
-        let v_div_cs_min = v_div_cs_00.min(v_div_cs_m1);
+        v_div_cs_00 = v[k] / model.csound[k];
+        // `maxsd`/`minsd` with `v_div_cs_00` as destination
+        // (`__star_utils_MOD_get_shock_info`, `star_utils.o:e64b, e656`).
+        let v_div_cs_max = spyres_math::f_max_mesa(v_div_cs_00, v_div_cs_m1);
+        let v_div_cs_min = spyres_math::f_min_mesa(v_div_cs_00, v_div_cs_m1);
         if v_div_cs_max >= 1.0
             && v_div_cs_min < 1.0
             && v[k + 1] > model.csound[k + 1]
@@ -1189,6 +1185,10 @@ pub fn eval_shock_info(model: &StarModel) -> ShockInfo {
                 v_div_cs_00 - 1.0,
                 model.r[k - 1],
                 v_div_cs_m1 - 1.0,
+            );
+            assert!(
+                shock_radius > 0.0,
+                "mesa_error: get_shock_info 1 (star/private/star_utils.f90:1370)"
             );
             k_shock = k - 1;
             break;
@@ -1203,52 +1203,52 @@ pub fn eval_shock_info(model: &StarModel) -> ShockInfo {
                 model.r[k - 1],
                 v_div_cs_m1 + 1.0,
             );
+            assert!(
+                shock_radius > 0.0,
+                "mesa_error: get_shock_info 2 (star/private/star_utils.f90:1380)"
+            );
             k_shock = k - 1;
             break;
         }
     }
-
-    if shock_radius <= 0.0
-        || shock_radius < model.r_center
-        || shock_radius > model.r[0]
-    {
+    if shock_radius < 0.0 {
         return ShockInfo::default();
     }
-
-    let (mass_msun, q, velocity_cms) = if k_shock + 1 < nz {
-        let denom = model.r[k_shock + 1] - model.r[k_shock];
-        if denom == 0.0 {
-            (model.m[k_shock] / M_SUN, model.q[k_shock], v[k_shock])
-        } else {
-            let alfa = (shock_radius - model.r[k_shock]) / denom;
-            let beta = 1.0 - alfa;
-            (
-                (alfa * model.m[k_shock + 1] + beta * model.m[k_shock]) / M_SUN,
-                alfa * model.q[k_shock + 1] + beta * model.q[k_shock],
-                alfa * v[k_shock + 1] + beta * v[k_shock],
-            )
-        }
+    // `get_shock_location_info(s, .false., k-1, v, shock_radius, ...)`
+    // (`star/private/star_utils.f90:1406-1485`); `k_shock` is 0-based here.
+    let k = k_shock;
+    let r = shock_radius;
+    if r < model.r_center || r > model.r[0] || k >= nz {
+        return ShockInfo::default();
+    }
+    let (mass_msun, q, velocity_cms) = if k + 1 < nz {
+        let alfa = (r - model.r[k]) / (model.r[k + 1] - model.r[k]);
+        let beta = 1.0 - alfa;
+        (
+            (alfa * model.m[k + 1] + beta * model.m[k]) / M_SUN,
+            alfa * model.q[k + 1] + beta * model.q[k],
+            alfa * v[k + 1] + beta * v[k],
+        )
     } else {
-        (model.m[k_shock] / M_SUN, model.q[k_shock], v[k_shock])
+        (model.m[k] / M_SUN, model.q[k], v[k])
     };
-
     ShockInfo {
         mass_msun,
         q,
-        radius_rsun: shock_radius / R_SUN,
+        radius_rsun: r / R_SUN,
         velocity_cms,
-        csound_cms: model.csound[k_shock],
-        lg_t: model.ln_t[k_shock] / LN10,
-        lg_rho: model.lnd[k_shock] / LN10,
-        lg_p: model.ln_peos[k_shock] / LN10,
-        gamma1: model.gamma1[k_shock],
+        csound_cms: model.csound[k],
+        lg_t: model.ln_t[k] / LN10,
+        lg_rho: model.lnd[k] / LN10,
+        lg_p: model.ln_peos[k] / LN10,
+        gamma1: model.gamma1[k],
         // `shock_entropy = s% entropy(k)` (`star/private/star_utils.f90:1482`)
         // after `do_report` has set `s% entropy(k) =
         // exp(s% lnS(k))/(avo*kerg)` (`star/private/report.f90:278`, before
         // `get_shock_info` at `:907`): entropy per baryon in units of `kerg`.
-        entropy: eval_cell_entropy_kerg(model, k_shock),
-        tau: model.tau[k_shock],
-        k_1based: k_shock + 1,
+        entropy: eval_cell_entropy_kerg(model, k),
+        tau: model.tau[k],
+        k_1based: k + 1,
     }
 }
 

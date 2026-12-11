@@ -389,7 +389,9 @@ fn test_missing_files_stages_and_removed_clamps_behave_strictly() {
         "&controls\n  read_extra_controls_inlist(1) = .true.\n  extra_controls_inlist_name(1) = 'no_such_extra'\n/\n",
     )
     .expect("write missing inc");
-    assert!(InlistBundle::from_file(&missing_inc).is_err());
+    // A missing extra `&controls` inlist ends the reading silently
+    // (`star/private/ctrls_io.f90:672-676, 706, 628-638`, #941).
+    assert!(InlistBundle::from_file(&missing_inc).is_ok());
 
     let skipped_inc = tmp.root.join("inlist_skipped_inc");
     fs::write(

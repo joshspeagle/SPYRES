@@ -320,7 +320,7 @@ fn test_newly_added_scalar_history_columns_match_oracles() {
 
     let mut expected_joss = 0.0_f64;
     for k in 0..model.nz {
-        let tmp = get_lrad_div_ledd(&model, k);
+        let tmp = get_lrad_div_ledd(&model, k).expect("in-range face");
         let phi = 1.0
             / (1.0
                 + (model.pgas[k] / (4.0 * model.prad[k]))

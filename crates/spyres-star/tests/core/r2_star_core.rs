@@ -331,7 +331,13 @@ fn build_synth_model() -> StarModel {
     model.mstar = M_SUN;
     model.xmstar = M_SUN;
     model.dq = dq_vals.to_vec();
-    model.set_qs();
+    // `set_qs` (`star/private/star_utils.f90:712-752`).
+    let mut q = std::mem::take(&mut model.q);
+    let mut dq = std::mem::take(&mut model.dq);
+    spyres_star::state::star_utils_mesh::set_qs(&model, nz, &mut q, &mut dq)
+        .expect("set_qs");
+    model.q = q;
+    model.dq = dq;
 
     let nvar_h = model.layout.nvar_hydro;
     let species = model.species;

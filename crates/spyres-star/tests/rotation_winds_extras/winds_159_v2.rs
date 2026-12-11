@@ -571,6 +571,15 @@ fn winds_159_v2_rotation_threshold_boost_and_caps() {
     let mut m_rot = base.clone();
     clear_wind_schemes(&mut m_rot);
     m_rot.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..m_rot.nz {
+        m_rot.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            m_rot.r[k],
+            m_rot.aux.w_div_wc[k],
+        )
+        .3;
+    }
     m_rot.controls.mix_wind.min_wind = 0.0;
     m_rot.controls.mass_change = -1.0e-6;
     m_rot.controls.mix_wind.mdot_omega_power = 0.43;

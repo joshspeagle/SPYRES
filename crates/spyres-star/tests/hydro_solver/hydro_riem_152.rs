@@ -512,6 +512,11 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         m.aux.rsp.et_rsp[k] *= 1.2;
     }
     sync_ideal_gas_eos(&mut m);
+    // `calc_Ptot_ad_tw` reads `rho_start` for the MLT start term
+    // (`star/private/star_utils.f90:3429-3430`).
+    for k in 0..m.nz {
+        m.aux.rho_start[k] = spyres_math::exp(m.lnd_start[k]);
+    }
 
     let ptot0 = calc_ptot_cell_ad(&m, 0, false, false);
     let p0_theta = 0.4;
@@ -541,8 +546,8 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         * spyres_math::pow2(m.aux.mlt_vc_old[1])
         * rho_face
         / 3.0;
-    let rho_s0 = spyres_math::exp(m.lnd_start[0]);
-    let rho_s1 = spyres_math::exp(m.lnd_start[1]);
+    let rho_s0 = m.aux.rho_start[0];
+    let rho_s1 = m.aux.rho_start[1];
     let mlt_start = m.controls.mlt_pturb_factor
         * spyres_math::pow2(m.aux.mlt_vc_old[1])
         * (rho_s0 + rho_s1)
@@ -1158,4 +1163,84 @@ fn test_m4_b2_brunt_atm_and_temp_edge_parity() {
         .expect_err("NaN residual aborts fatally");
     assert!(!err_t.is_retriable());
     assert!(sys.equ[nvar + m_t.layout.i_equ_l].is_nan());
+}
+
+/// `extra_pressure` as an `other_pressure` hook sets it: one
+/// [`StarAdOrder1`] per cell, with partials.
+fn extra_pressure_profile(m: &mut StarModel) {
+    for k in 0..m.nz {
+        let mut e = StarAdOrder1::constant(1.0e9 * (1.0 + k as f64));
+        e.d1[I_LND_00] = 3.0e8 * (1.0 + k as f64);
+        e.d1[I_LNT_00] = -2.0e8;
+        m.aux.extra_pressure[k] = e;
+    }
+}
+
+/// `calc_Ptot_ad_tw` adds `extra_pressure(k)` after the four pressure terms
+/// only under `use_other_pressure` (`star/private/star_utils.f90:3434-3436`).
+#[test]
+fn test_calc_ptot_cell_ad_adds_extra_pressure_only_under_use_other_pressure() {
+    let mut m = build_synthetic_model(StarControls::default());
+    extra_pressure_profile(&mut m);
+    for k in 0..m.nz {
+        let without = calc_ptot_cell_ad(&m, k, false, false);
+        m.controls.use_other_pressure = true;
+        let with = calc_ptot_cell_ad(&m, k, false, false);
+        m.controls.use_other_pressure = false;
+        let expected = without + m.aux.extra_pressure[k];
+        assert_eq!(with.val.to_bits(), expected.val.to_bits(), "cell {k}");
+        for j in 0..NUM_STAR_AD_VARS {
+            assert_eq!(
+                with.d1[j].to_bits(),
+                expected.d1[j].to_bits(),
+                "cell {k} slot {j}"
+            );
+        }
+    }
+}
+
+/// The face work's `extra_P` is `alfa*extra_pressure(k) +
+/// beta*shift_m1(extra_pressure(k-1))` for `k > 1` and `extra_pressure(1)`
+/// at the surface, and zero without `use_other_pressure`
+/// (`star/private/hydro_energy.f90:747-755, 762`).
+#[test]
+fn test_face_work_extra_p_time_weights_neighbouring_cells() {
+    use spyres_star::hydro::work::{
+        eval1_a_times_v_face_v_flag_ad, eval1_work_v_flag_ad,
+    };
+    let mut m = build_synthetic_model(StarControls {
+        v_flag: true,
+        ..StarControls::default()
+    });
+    m.v = vec![1.0e5, 2.0e5, 3.0e5];
+    m.v_start = m.v.clone();
+    extra_pressure_profile(&mut m);
+    for k in 0..m.nz {
+        let (off, _, _) = eval1_work_v_flag_ad(&m, k, true, false);
+        assert_eq!(off.val, 0.0, "face {k} without use_other_pressure");
+        m.controls.use_other_pressure = true;
+        let (work, _, _) = eval1_work_v_flag_ad(&m, k, true, false);
+        m.controls.use_other_pressure = false;
+        let extra_p = if k > 0 {
+            let (alfa, beta) = m.get_face_weights(k);
+            alfa * m.aux.extra_pressure[k]
+                + beta * m.aux.extra_pressure[k - 1].shift_m1()
+        } else {
+            m.aux.extra_pressure[0]
+        };
+        let p_face = StarAdOrder1::ZERO
+            + StarAdOrder1::ZERO
+            + StarAdOrder1::ZERO
+            + StarAdOrder1::ZERO
+            + extra_p;
+        let expected = eval1_a_times_v_face_v_flag_ad(&m, k, false) * p_face;
+        assert_eq!(work.val.to_bits(), expected.val.to_bits(), "face {k}");
+        for j in 0..NUM_STAR_AD_VARS {
+            assert_eq!(
+                work.d1[j].to_bits(),
+                expected.d1[j].to_bits(),
+                "face {k} slot {j}"
+            );
+        }
+    }
 }

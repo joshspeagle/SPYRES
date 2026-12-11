@@ -435,6 +435,9 @@ fn populate_start_vars(m: &mut StarModel) {
     m.aux.rho_start = m.rho.clone();
     m.ln_t_start = m.ln_t.clone();
     m.aux.r_start = m.r.clone();
+    // `s%m_grav_start(k) = s%m_grav(k)` (line 367 of
+    // `benchmarks/fortran_mesa/star_solver_r2_oracles/gen_star_solver_r2_oracles.f90`).
+    m.aux.m_grav_start = m.m_grav.clone();
     m.aux.rmid_start = m.rmid.clone();
     if m.controls.v_flag {
         m.v_start = m.v.clone();
@@ -2471,23 +2474,10 @@ fn r2_solver_support_and_star_solver() {
             populate_start_vars(&mut m);
 
             let x_scale = spyres_star::hydro::eqns::compute_x_scale(&m, true);
-            // VarLayout::with_flags orders (w=5, hp=6, alpha_rti=7), whereas
-            // MESA alloc.f90 orders (alpha_rti=5, w=6, hp=7). Map out:xscale_5..7
-            // by variable identity and document the out-of-scope departure.
-            let xscale_map = |idx: usize| -> usize {
-                match idx % nvar {
-                    5 | 6 => idx + 1,
-                    7 => idx - 2,
-                    _ => idx,
-                }
-            };
+            // VarLayout numbers alpha_RTI before w and Hp, as
+            // `star/private/alloc.f90:2335-2357` does.
             for (idx, &val) in x_scale.iter().enumerate() {
-                check_out_f64(
-                    case,
-                    &format!("xscale_{}", xscale_map(idx)),
-                    "val",
-                    val,
-                );
+                check_out_f64(case, &format!("xscale_{idx}"), "val", val);
             }
 
             m.aux.solver_iter = 1;
@@ -2514,16 +2504,13 @@ fn r2_solver_support_and_star_solver() {
             eq_res.expect("eval_eq");
             for k in 0..nz {
                 for j in 0..8 {
-                    let map_j = match j {
-                        5 => 6,
-                        6 => 7,
-                        7 => 5,
-                        _ => j,
-                    };
+                    // The equation order is MESA's (alpha_RTI = 5, w = 6,
+                    // Hp = 7; `star/private/alloc.f90:2335-2357`).
+                    let map_j = j;
                     let key = format!("out:equ_{}:val", k * 8 + map_j);
                     let exp = f64::from_bits(case.bits[&key]);
                     let act = sys.equ[k * nvar + j];
-                    if j == 3 || j == 5 || j == 6 {
+                    if j == 3 || j == 6 || j == 7 {
                         assert!(
                             (act - exp).abs() <= 1.0e-12 * exp.abs().max(1.0),
                             "equ[{k}][{j}->mesa:{map_j}]: actual={act:.17e} ({:016X}) exp={exp:.17e} ({:016X})",
@@ -2628,7 +2615,7 @@ fn r2_solver_support_and_star_solver() {
                 case,
                 "sizeB_jmax",
                 "int",
-                i64::try_from(xscale_map(bj) + 1).unwrap(),
+                i64::try_from(bj + 1).unwrap(),
             );
             check_out_int(case, "inspectB_ierr", "int", 0);
 
@@ -2830,6 +2817,7 @@ fn r2_star_solver_cases() {
                 use_dgesvx: true,
                 use_equilibration: true,
                 report_min_rcond: true,
+                solve_routines: true,
             },
         )
         .expect("bcyclic_factor_with_options");

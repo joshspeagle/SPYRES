@@ -27,6 +27,7 @@ pub use self::format::{
     write_mesa_int_width, write_mesa_txt_width, MESA_REF_VERSION_NUMBER,
     STAR_LOG_COL_WIDTH,
 };
+pub(crate) use self::scalars::lrad_div_ledd_in_range;
 pub use self::scalars::{
     cached_photosphere_info, center_avg_x_by_name, center_avg_x_slot,
     center_value, center_value_by, csound_face_at, equatorial_and_polar_r_cm,

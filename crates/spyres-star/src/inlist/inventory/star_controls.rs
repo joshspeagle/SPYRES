@@ -51,7 +51,9 @@ pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
 pub(crate) const CONTROLS_SUPPORTED_ONLY_FALSE: &[&str] =
     &["fill_arrays_with_nans", "use_other_eval_fp_ft"];
 
-/// Supported `&controls` keys.
+/// Supported `&controls` keys. The include keys `read_extra_controls_inlist` and
+/// `extra_controls_inlist_name` are consumed by the inlist reader
+/// ([`crate::inlist::parser`], `star/private/ctrls_io.f90:697-711`).
 pub const CONTROLS_SUPPORTED: &[&str] = &[
     "abs_diff_lg_lh_lg_ls_limit",
     "absolute_cumulative_energy_err",
@@ -412,6 +414,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "eps_wd_sedimentation_factor",
     "equal_split_density_amr",
     "eta_center_limit",
+    "extra_controls_inlist_name",
     "extra_power_source",
     "extra_terminal_output_file",
     "fe56ec_fake_factor",
@@ -880,6 +883,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "r_function_param",
     "r_function_weight",
     "reaction_neuqs_factor",
+    "read_extra_controls_inlist",
     "recalc_mix_info_after_evolve",
     "recalc_mixing_info_each_substep",
     "redo_conv_for_dr_lt_mixing_length",
@@ -1240,6 +1244,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_mesh_delta_coeff_factor",
     "use_other_mesh_functions",
     "use_other_momentum",
+    "use_other_pressure",
     "use_other_rsp_build_model",
     "use_other_rsp_linear_analysis",
     "use_other_screening",
@@ -1346,14 +1351,54 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "zams_filename",
 ];
 
-/// Parsed-but-unused `&controls` keys (`#147`).
+/// Parsed-but-unused `&controls` keys (`#147`): MESA `26.4.1` reads and stores
+/// each one (`star/private/ctrls_io.f90`) but no routine reads it back. A
+/// search of the whole `26.4.1` source tree, including every test suite's
+/// extras, finds no use outside `ctrls_io.f90`, `star_controls.inc` and
+/// `controls.defaults`; `surface_accel_div_grav_limit` only names a
+/// termination code (`star/private/star_private_def.f90:192`) and
+/// `max_q_for_outer_mach1_location` appears only in a comment
+/// (`star_data/public/star_data_step_work.inc:769`).
 pub const CONTROLS_UNUSED: &[&str] = &[
     "bad_max_correction_series_limit",
+    "compare_tdc_to_mlt",
     "diffusion_dump_call_number",
+    "mach1_mass_upper_limit",
+    "max_mass_in_gm_for_limit_conv_vel",
+    "max_num_gyre_points",
+    "max_q_for_limit_conv_vel",
+    "max_q_for_outer_mach1_location",
+    "max_q_for_qhse_timescale",
+    "max_r_in_cm_for_limit_conv_vel",
+    "min_q_for_inner_mach1_location",
+    "min_q_for_qhse_timescale",
+    "min_tau_for_max_abs_v_location",
+    "num_times_solver_reuse_mtx",
+    "rsp2_grekm_avg_abs_frac_new",
+    "rsp2_grekm_avg_abs_limit",
+    "rsp2_map_columns_filename",
+    "rsp2_map_filename",
+    "rsp2_map_first_period",
+    "rsp2_map_history_filename",
+    "rsp2_map_last_period",
+    "rsp2_map_zone_interval",
     "rsp2_max_num_periods",
+    "rsp2_min_max_r_for_periods",
     "rsp2_num_innermost_cells_forced_nonturbulent",
+    "rsp2_write_map",
+    "rsp_qvisc_linear_static",
+    "solver_epsder_chem",
+    "solver_epsder_struct",
+    "solver_inspect_soln_flag",
+    "solver_jacobian_nzhi",
+    "solver_jacobian_nzlo",
+    "solver_numerical_jacobian",
+    "steps_before_start_stress_test",
     "steps_before_use_velocity_time_centering",
+    "stress_test_relax",
+    "surface_accel_div_grav_limit",
     "tol_bad_max_correction",
+    "trace_mass_location",
     "use_other_diffusion",
     "use_other_diffusion_coefficients",
     "use_other_diffusion_factor",
@@ -1361,4 +1406,6 @@ pub const CONTROLS_UNUSED: &[&str] = &[
     "use_other_eps_grav",
     "use_other_momentum_implicit",
     "use_other_neu",
+    "warn_when_get_a_bad_eos_result",
+    "width_for_limit_conv_vel",
 ];

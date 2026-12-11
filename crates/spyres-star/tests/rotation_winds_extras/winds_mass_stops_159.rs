@@ -310,6 +310,15 @@ fn test_wind_schemes_gates_t_center_taper_envelope_limits_dt_ramp_and_rlo_wind()
 fn test_rotational_mass_loss_surface_avg_alignment_and_caps() {
     let mut model = zams_model(10.0);
     model.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..model.nz {
+        model.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            model.r[k],
+            model.aux.w_div_wc[k],
+        )
+        .3;
+    }
     model.controls.mix_wind.hot_wind_scheme = String::from("other");
     model.controls.cool_wind_rgb_scheme = String::from("other");
     model.controls.cool_wind_agb_scheme = String::from("other");

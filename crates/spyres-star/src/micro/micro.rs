@@ -1124,26 +1124,14 @@ pub(crate) fn set_basic_vars_with(
     if model.aux.mass_correction.len() != nz {
         model.aux.mass_correction.resize(nz, 1.0);
     }
-    if model.aux.rho_start.len() != nz {
-        model.aux.rho_start.resize(nz, -1.0e99);
-    }
-    if model.aux.r_start.len() != nz {
-        model.aux.r_start.resize(nz, -1.0e99);
-    }
-
     for k in 0..nz {
         let lnd_k = model.lnd[k];
         let lnt_k = model.ln_t[k];
         model.rho[k] = spyres_math::exp(lnd_k);
         model.t[k] = spyres_math::exp(lnt_k);
-        // `star/private/hydro_vars.f90:722, 744`: latch start density and
-        // radius from current state whenever they still hold reset sentinels.
-        if model.aux.rho_start[k] < 0.0 {
-            model.aux.rho_start[k] = model.rho[k];
-        }
-        if model.aux.r_start[k] < 0.0 {
-            model.aux.r_start[k] = model.r[k];
-        }
+        // The start-value latch and `set_rv_info`
+        // (`star/private/hydro_vars.f90:719-745`).
+        crate::state::star_utils_start::latch_start_values(model, k, k + 1);
 
         if fix_xa {
             clamp_and_renormalize_xa(

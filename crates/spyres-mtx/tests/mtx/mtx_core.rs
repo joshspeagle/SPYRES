@@ -872,3 +872,114 @@ proptest! {
         }
     }
 }
+
+/// `star_bcyclic` dense kernels (`solve_routines`): factor and solve with
+/// `my_getf2` / `my_getrs1` of `mtx/public/mtx_solve_routines.inc`.
+fn star_routines_opts() -> spyres_mtx::bcyclic::BcyclicDgesvxOptions {
+    spyres_mtx::bcyclic::BcyclicDgesvxOptions {
+        solve_routines: true,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn test_star_bcyclic_zero_pivot_before_last_column_continues_as_my_getf2() {
+    // D = [[0, 1], [0, 1]] (row-major). Column 1 has an exactly zero pivot:
+    // `my_getf2` sets `info = 1`, resets it at column 2
+    // (`mtx_solve_routines.inc:13`), and the factor succeeds. Worked by hand:
+    // U = [[0, 1], [0, 1]], L21 = 0, ipiv = [1, 2].
+    let d = [0.0_f64, 1.0, 0.0, 1.0];
+    let z = [0.0_f64; 4];
+    let fac = spyres_mtx::bcyclic::bcyclic_factor_with_options(
+        2,
+        1,
+        &z,
+        &d,
+        &z,
+        false,
+        star_routines_opts(),
+    )
+    .expect("a zero pivot before the last column is not an error upstream");
+
+    // b = [1, 1]: back substitution skips b(1) = 0, so no division by U11 = 0.
+    let mut x = [1.0_f64, 1.0];
+    bcyclic_solve(&fac, &mut x, false).expect("my_getrs1 never fails");
+    assert_eq!(x.map(f64::to_bits), [0.0_f64.to_bits(), 1.0_f64.to_bits()]);
+
+    // b = [2, 1]: b(1) = 2 - 1*1 = 1 is divided by U11 = 0, giving +Inf
+    // (`mtx_solve_routines.inc:232-234`); upstream returns no error.
+    let mut x = [2.0_f64, 1.0];
+    bcyclic_solve(&fac, &mut x, false).expect("my_getrs1 never fails");
+    assert_eq!(x[0].to_bits(), f64::INFINITY.to_bits());
+    assert_eq!(x[1].to_bits(), 1.0_f64.to_bits());
+}
+
+#[test]
+fn test_star_bcyclic_zero_pivot_in_last_column_returns_info_nvar() {
+    // D = [[1, 1], [1, 1]]: the update leaves U22 = 1 - 1*1 = 0, so `info = 2`
+    // survives and becomes `ierr` of `bcyclic_factor`
+    // (`star_bcyclic.f90:160-169`), reported as SingularMatrix(info - 1).
+    let d = [1.0_f64, 1.0, 1.0, 1.0];
+    let z = [0.0_f64; 4];
+    let err = spyres_mtx::bcyclic::bcyclic_factor_with_options(
+        2,
+        1,
+        &z,
+        &d,
+        &z,
+        false,
+        star_routines_opts(),
+    )
+    .expect_err("zero pivot in the last column");
+    assert!(matches!(err, MtxError::SingularMatrix(1)), "got {err:?}");
+}
+
+#[test]
+fn test_star_bcyclic_routines_match_dgetrf_path_bitwise_on_regular_system() {
+    // With no zero or subnormal pivot the two kernels perform the same
+    // operations, so a multi-level reduction (nz = 7, nvar = 3) agrees
+    // bit for bit.
+    let (nvar, nz) = (3usize, 7usize);
+    let n = nvar * nvar * nz;
+    let mut lblk = vec![0.0_f64; n];
+    let mut dblk = vec![0.0_f64; n];
+    let mut ublk = vec![0.0_f64; n];
+    for k in 0..nz {
+        for i in 0..nvar {
+            for j in 0..nvar {
+                let idx = k * nvar * nvar + i * nvar + j;
+                let s = (k * 7 + i * 3 + j) as f64;
+                lblk[idx] = if k > 0 { 0.1 * (s % 5.0) - 0.2 } else { 0.0 };
+                ublk[idx] = if k + 1 < nz {
+                    0.05 * (s % 3.0) + 0.01
+                } else {
+                    0.0
+                };
+                dblk[idx] = if i == j {
+                    4.0 + 0.5 * (s % 2.0)
+                } else {
+                    0.3 - 0.1 * (s % 4.0)
+                };
+            }
+        }
+    }
+    let rhs: Vec<f64> = (0..nvar * nz).map(|i| 1.0 + 0.25 * i as f64).collect();
+    let old = bcyclic_factor(nvar, nz, &lblk, &dblk, &ublk, false)
+        .expect("dgetrf path");
+    let new = spyres_mtx::bcyclic::bcyclic_factor_with_options(
+        nvar,
+        nz,
+        &lblk,
+        &dblk,
+        &ublk,
+        false,
+        star_routines_opts(),
+    )
+    .expect("routines path");
+    let mut x_old = rhs.clone();
+    let mut x_new = rhs;
+    bcyclic_solve(&old, &mut x_old, false).expect("solve");
+    bcyclic_solve(&new, &mut x_new, false).expect("solve");
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&x_old), bits(&x_new));
+}

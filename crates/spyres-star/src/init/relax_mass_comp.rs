@@ -1374,6 +1374,10 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         self.inner.other_energy(m)
     }
 
+    fn other_pressure(&mut self, m: &mut StarModel) -> Result<(), StarError> {
+        self.inner.other_pressure(m)
+    }
+
     fn other_build_initial_model(
         &mut self,
         bundle: &InlistBundle,

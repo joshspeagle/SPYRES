@@ -101,9 +101,9 @@ pub(crate) fn eval_energy_integrals_kernel(
             cell_total += cell1;
             total_turbulent_energy += cell1;
         } else if tdc_turb {
-            let vc_00 = model.mlt_vc.get(k).copied().unwrap_or(0.0);
+            let vc_00 = model.mlt_vc[k];
             let tdc_eturb_cell = if k + 1 < nz {
-                let vc_p1 = model.mlt_vc.get(k + 1).copied().unwrap_or(0.0);
+                let vc_p1 = model.mlt_vc[k + 1];
                 0.75 * (spyres_math::pow2(vc_00) + spyres_math::pow2(vc_p1))
             } else {
                 0.75 * spyres_math::pow2(vc_00)
@@ -114,7 +114,7 @@ pub(crate) fn eval_energy_integrals_kernel(
         }
 
         if model.controls.rsp_flag {
-            cell1 = dm * model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0);
+            cell1 = dm * model.aux.rsp.et_rsp[k];
             cell_total += cell1;
             total_turbulent_energy += cell1;
         }
@@ -503,8 +503,6 @@ pub fn apply_step_pre_physics_with_extras(
         model.aux.eps_wd_sedimentation.fill(0.0);
     }
 
-    apply_extra_heat_controls(model, dt, extras)?;
-
     // `star/private/evolve.f90:648-655`: `do_solve_omega_mix` over half the
     // step, then `set_rotation_info(s, .false., ierr)` and
     // `set_vars_if_needed`. Neither sets `need_to_setvars`
@@ -538,6 +536,24 @@ pub fn apply_step_pre_physics_with_extras(
             model.aux.need_to_setvars = false;
         }
     }
+
+    // `star/private/evolve.f90:657-662`: `other_pressure` under
+    // `use_other_pressure`, then `set_vars_if_needed`.
+    if model.controls.use_other_pressure {
+        extras.other_pressure(model).map_err(|e| {
+            StarError::ConvergenceFailure(format!(
+                "other_pressure returned ierr: {e}"
+            ))
+        })?;
+    }
+    if model.aux.need_to_setvars {
+        crate::hydro::vars::set_vars(model)?;
+        model.aux.need_to_setvars = false;
+    }
+
+    // `check_for_extra_heat` after `other_pressure`
+    // (`star/private/evolve.f90:664-667`).
+    apply_extra_heat_controls(model, dt, extras)?;
     Ok(())
 }
 
@@ -805,16 +821,20 @@ pub fn eval_lum_by_category_erg_s(
 ) -> Vec<[f64; spyres_chem::NUM_CATEGORIES]> {
     let nz = model.nz;
     let mut out = vec![[0.0_f64; spyres_chem::NUM_CATEGORIES]; nz];
-    if nz == 0 {
-        return out;
-    }
     let mut running = [0.0_f64; spyres_chem::NUM_CATEGORIES];
     for k in (0..nz).rev() {
         let dm_k = model.dm[k];
-        if let Some(cats) = model.aux.eps_nuc_categories.get(k) {
-            for (c, &val) in cats.iter().enumerate() {
-                running[c] += dm_k * val;
-            }
+        for (c, &val) in model.aux.eps_nuc_categories[k].iter().enumerate() {
+            running[c] += dm_k * val;
+            // `is_bad(L_burn_by_category(j))` stops the run only with
+            // `stop_for_bad_nums` (`star/private/star_utils.f90:4125-4128`).
+            assert!(
+                running[c].is_finite() || !model.controls.stop_for_bad_nums,
+                "mesa_error: set_luminosity_by_category category {} at k = {} \
+                 (star/private/star_utils.f90:4127)",
+                c + 1,
+                k + 1
+            );
         }
         out[k] = running;
     }

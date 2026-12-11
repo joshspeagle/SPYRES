@@ -463,15 +463,13 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
     let dwork_dm = eval(&model);
 
     let (alfa_f, beta_f) = model.get_face_weights(k);
-    let rho_face = spyres_math::exp(model.lnd[k]) * alfa_f
-        + spyres_math::exp(model.lnd[k - 1]) * beta_f;
+    // `get_rho_face` reads `rho` (`star/private/star_utils.f90:3786-3796`).
+    let rho_face = model.rho[k] * alfa_f + model.rho[k - 1] * beta_f;
     let coef = 0.6 * 2.0e5 * 2.0e5;
     let p_theta = 0.55;
     let pturb = coef * rho_face / 3.0;
-    let pturb_start = coef
-        * (spyres_math::exp(model.lnd_start[k - 1])
-            + spyres_math::exp(model.lnd_start[k]))
-        / 6.0;
+    let pturb_start =
+        coef * (model.aux.rho_start[k - 1] + model.aux.rho_start[k]) / 6.0;
     let p_tot = p_theta * pturb + (1.0 - p_theta) * pturb_start;
     let av_00 =
         crate::hydro::work::eval1_a_times_v_face_v_flag_ad(&model, k, true).val;
@@ -489,12 +487,18 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
     let h = 1.0e-6;
     for (cell, idx) in [(k, I_LND_00), (k - 1, crate::state::star_ad::I_LND_M1)]
     {
+        // `wrap_d_00` carries `rho` with `d rho/d lnd = rho`, so the
+        // perturbation moves `lnd` and `rho` together.
         let base = model.lnd[cell];
+        let rho_base = model.rho[cell];
         model.lnd[cell] = base + h;
+        model.rho[cell] = spyres_math::exp(base + h);
         let up = eval(&model).val;
         model.lnd[cell] = base - h;
+        model.rho[cell] = spyres_math::exp(base - h);
         let down = eval(&model).val;
         model.lnd[cell] = base;
+        model.rho[cell] = rho_base;
         let fd = (up - down) / (2.0 * h);
         let ad = dwork_dm.d1[idx];
         assert!(
