@@ -259,11 +259,11 @@ fn composition_info_z2bar_associativity_autodiff_and_zones_parity() {
     assert_eq!(empty_comp.xh.to_bits(), 0.0_f64.to_bits());
     assert_eq!(empty_comp.xhe.to_bits(), 0.0_f64.to_bits());
     assert_eq!(empty_comp.xz.to_bits(), 1.0_f64.to_bits());
-    assert!(empty_comp.abar.is_nan());
-    assert!(empty_comp.zbar.is_nan());
-    assert!(empty_comp.z2bar.is_nan());
-    assert!(empty_comp.z53bar.is_nan());
-    assert!(empty_comp.ye.is_nan());
+    assert_eq!(empty_comp.abar.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(empty_comp.zbar.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(empty_comp.z2bar.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(empty_comp.z53bar.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(empty_comp.ye.to_bits(), 0xFFF8_0000_0000_0000);
     assert_eq!(empty_comp.mass_correction.to_bits(), 0.0_f64.to_bits());
     assert_eq!(empty_comp.sumx.to_bits(), 0.0_f64.to_bits());
 
@@ -730,9 +730,11 @@ fn elements_categories_partition_index_and_ag89_decay_parity() {
         .expect("stops cleanly at 500 rows per lodders_mod.f90:61");
     assert_eq!(big_tab.entries().len(), 500);
 
-    // `get_stable_mass_frac`: `total == 0 -> NaN` (`chem_lib.f90:660`).
+    // `get_stable_mass_frac`: `total == 0 -> 0.0 / 0.0` (`0xFFF8_0000_0000_0000`, `chem_lib.f90:660`).
     let zero_decay = get_stable_mass_frac(&[26], &[56], &[0.0]);
-    assert!(zero_decay.iter().all(|v| v.is_nan()));
+    assert!(zero_decay
+        .iter()
+        .all(|v| v.to_bits() == 0xFFF8_0000_0000_0000));
 
     // `get_stable_mass_frac`: upstream `be8 -> h2` (`abun_out[1]`, `chem_lib.f90:620-622`, `#1257`),
     // `jc == 1/2/3`, and odd-odd exceptions (`mn54 -> cr54`, `br80 -> kr80`, `rb84 -> kr84`).

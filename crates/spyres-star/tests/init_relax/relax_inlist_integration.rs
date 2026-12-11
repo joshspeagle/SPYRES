@@ -125,7 +125,8 @@ fn test_e2e_0_inlist_bundle_net_change_termination_and_photo_restart_parity() {
     }
 
     let (c_cont, c_rest) =
-        verify_photo_restart_parity(&model, 2).expect("photo restart parity");
+        verify_photo_restart_parity(&model, 2, &spyres_star::DefaultStarExtras)
+            .expect("photo restart parity");
     assert_eq!(c_cont, c_rest);
 
     let tmp_dir = std::env::temp_dir()

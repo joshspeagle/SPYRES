@@ -34,7 +34,6 @@ use spyres_const::{FOUR_PI, LN10, SECYER};
 use spyres_utils::is_bad;
 
 use crate::controls::StarError;
-use crate::hydro::energy::eval_pvsc_cell_ad;
 use crate::hydro::eqns::HenyeySystem;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
@@ -430,18 +429,16 @@ pub fn expected_non_hse_terms(model: &mut StarModel, k: usize) -> NonHseTerms {
 }
 
 /// `d_Ptot_dxa(j)` of `calc_Ptot_ad_tw` for cell `cell` without
-/// `skip_Peos`: `Peos(k)*dlnPeos_dxa_for_partials(j,k)` scaled by the
-/// time-centering weight (`star/private/star_utils.f90:3404-3407`).
+/// `skip_Peos` (`star/private/star_utils.f90:3404-3407`).
 #[must_use]
 pub fn d_ptot_dxa(model: &StarModel, cell: usize, j: usize) -> f64 {
-    let d = model.peos[cell]
-        * model.aux.dln_peos_dxa_for_partials[cell * model.species + j];
-    eval_p_theta(model, cell) * d
+    crate::state::star_utils_ptot::calc_ptot_ad_tw(model, cell, false, true)
+        .d_ptot_dxa[j]
 }
 
-/// `calc_Ptot_ad_tw` with `skip_mlt_Pturb = .true.`
-/// (`star/private/star_utils.f90:3375-3438`, called from
-/// `get_dPtot_face_info`, `hydro_momentum.f90:470-478`) for cell `cell`,
+/// `calc_Ptot_ad_tw` with `skip_Peos = .false.`, `skip_mlt_Pturb = .true.`
+/// (`star/private/star_utils.f90:3371-3438`, called from
+/// `get_dPtot_face_info`, `hydro_momentum.f90:478-496`) for cell `cell`,
 /// placed in the `m1` slots when `shift_m1`.
 #[must_use]
 pub fn calc_ptot_ad_tw(
@@ -449,20 +446,15 @@ pub fn calc_ptot_ad_tw(
     cell: usize,
     shift_m1: bool,
 ) -> StarAdOrder1 {
-    let (peos_ad, _) = eval_cell_peos_time_centered_ad(model, cell, shift_m1);
-    let mut pvsc_ad = StarAdOrder1::ZERO;
-    if model.controls.use_pvsc_art_visc && model.controls.v_flag {
-        pvsc_ad = eval_pvsc_cell_ad(model, cell);
-        if shift_m1 {
-            pvsc_ad = pvsc_ad.shift_m1();
-        }
+    let p = crate::state::star_utils_ptot::calc_ptot_ad_tw(
+        model, cell, false, true,
+    )
+    .ptot;
+    if shift_m1 {
+        p.shift_m1()
+    } else {
+        p
     }
-    let mut ptrb_ad = StarAdOrder1::ZERO;
-    if model.controls.rsp2_flag {
-        ptrb_ad =
-            crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad(model, cell, shift_m1);
-    }
-    peos_ad + pvsc_ad + ptrb_ad
 }
 
 /// Checks a single composition Jacobian contribution in `get1_momentum_eqn`

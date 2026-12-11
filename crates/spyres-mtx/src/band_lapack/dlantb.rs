@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `DLANTB`: norm of a triangular band matrix.
 
+use crate::lapack::aux::dlassq;
 use crate::lapack::{ix, lsame, LapackError};
 
-/// `DLANTB` (`SRC/dlantb.f:138-358`): the `'M'`, `'1'`/`'O'` and `'I'` norms
+/// `DLANTB` (`SRC/dlantb.f:138-358`): the `'M'`, `'1'`/`'O'`, `'I'` and
+/// `'F'`/`'E'` (`DLASSQ`, `dlantb.f:308-351`) norms
 /// of an `n`-by-`n` triangular band matrix with `k` off-diagonals, stored as
 /// `A(i,j)` at `AB(k+1+i-j,j)` (upper) or `AB(1+i-j,j)` (lower), `ldab >=
 /// k+1`. `work` (length at least `n`) is used only for `'I'`.
 ///
 /// # Errors
 ///
-/// - [`LapackError::UnportedPath`] for `'F'`/`'E'` (`dlantb.f:308-351`,
-///   which needs `DLASSQ`; not reached by `DGBSVX`).
 /// - [`LapackError::IllegalArgument`] (`info = -1`) for any other `norm`.
 ///   Upstream returns `VALUE` unset there (`dlantb.f:176-353`), the same
 ///   unset-read pattern as `DLANGB` (Deferred bug #689, which names only
@@ -131,11 +131,66 @@ pub fn dlantb(
             }
         }
     } else if lsame(norm, b'F') || lsame(norm, b'E') {
-        // dlantb.f:308-351 calls DLASSQ, which is not ported.
-        return Err(LapackError::UnportedPath {
-            routine: "DLANTB",
-            lines: "308-351",
-        });
+        // dlantb.f:308-351
+        let (mut scale, mut sum);
+        if upper {
+            if unit {
+                scale = 1.0_f64;
+                sum = n as f64;
+                if k > 0 {
+                    for j in 2..=n {
+                        let row = (k + 2).saturating_sub(j).max(1);
+                        dlassq(
+                            (j - 1).min(k),
+                            &ab[ix(row, j, ldab)..],
+                            1,
+                            &mut scale,
+                            &mut sum,
+                        );
+                    }
+                }
+            } else {
+                scale = 0.0;
+                sum = 1.0;
+                for j in 1..=n {
+                    let row = (k + 2).saturating_sub(j).max(1);
+                    dlassq(
+                        j.min(k + 1),
+                        &ab[ix(row, j, ldab)..],
+                        1,
+                        &mut scale,
+                        &mut sum,
+                    );
+                }
+            }
+        } else if unit {
+            scale = 1.0;
+            sum = n as f64;
+            if k > 0 {
+                for j in 1..n {
+                    dlassq(
+                        (n - j).min(k),
+                        &ab[ix(2, j, ldab)..],
+                        1,
+                        &mut scale,
+                        &mut sum,
+                    );
+                }
+            }
+        } else {
+            scale = 0.0;
+            sum = 1.0;
+            for j in 1..=n {
+                dlassq(
+                    (n - j + 1).min(k + 1),
+                    &ab[ix(1, j, ldab)..],
+                    1,
+                    &mut scale,
+                    &mut sum,
+                );
+            }
+        }
+        value = scale * sum.sqrt();
     } else {
         // Upstream returns VALUE unset (dlantb.f:176-353); pattern of #689.
         return Err(LapackError::IllegalArgument {

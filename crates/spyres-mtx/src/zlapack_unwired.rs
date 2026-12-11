@@ -673,11 +673,79 @@ fn ztrsm(
                 }
             }
         }
+    } else if lsame(transa, b'N') {
+        // B := alpha*B*inv(A) (ztrsm.f:355-401)
+        let js: Vec<usize> = if upper {
+            (1..=n).collect()
+        } else {
+            (1..=n).rev().collect()
+        };
+        for j in js {
+            if alpha != ONE {
+                for i in 1..=m {
+                    b[ix(i, j, ldb)] = alpha * b[ix(i, j, ldb)];
+                }
+            }
+            let ks: Vec<usize> = if upper {
+                (1..j).collect()
+            } else {
+                (j + 1..=n).collect()
+            };
+            for k in ks {
+                let akj = a[ix(k, j, lda)];
+                if !akj.is_zero() {
+                    for i in 1..=m {
+                        b[ix(i, j, ldb)] =
+                            b[ix(i, j, ldb)] - akj * b[ix(i, k, ldb)];
+                    }
+                }
+            }
+            if nounit {
+                let temp = ONE / a[ix(j, j, lda)];
+                for i in 1..=m {
+                    b[ix(i, j, ldb)] = temp * b[ix(i, j, ldb)];
+                }
+            }
+        }
     } else {
-        return Err(LapackError::UnportedPath {
-            routine: "ZTRSM",
-            lines: "354-468",
-        });
+        // B := alpha*B*inv(A**T) or alpha*B*inv(A**H) (ztrsm.f:402-468)
+        let ks: Vec<usize> = if upper {
+            (1..=n).rev().collect()
+        } else {
+            (1..=n).collect()
+        };
+        for k in ks {
+            if nounit {
+                let temp = if noconj {
+                    ONE / a[ix(k, k, lda)]
+                } else {
+                    ONE / a[ix(k, k, lda)].conj()
+                };
+                for i in 1..=m {
+                    b[ix(i, k, ldb)] = temp * b[ix(i, k, ldb)];
+                }
+            }
+            let js: Vec<usize> = if upper {
+                (1..k).collect()
+            } else {
+                (k + 1..=n).collect()
+            };
+            for j in js {
+                let ajk = a[ix(j, k, lda)];
+                if !ajk.is_zero() {
+                    let temp = if noconj { ajk } else { ajk.conj() };
+                    for i in 1..=m {
+                        b[ix(i, j, ldb)] =
+                            b[ix(i, j, ldb)] - temp * b[ix(i, k, ldb)];
+                    }
+                }
+            }
+            if alpha != ONE {
+                for i in 1..=m {
+                    b[ix(i, k, ldb)] = alpha * b[ix(i, k, ldb)];
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -1375,7 +1443,7 @@ pub fn zgbtrf(
 /// # Errors
 ///
 /// Returns [`LapackError::IllegalArgument`] for invalid `trans`, `ldab`, or
-/// `ldb`, or [`LapackError::UnportedPath`] for transposed `'T'` / `'C'` modes.
+/// `ldb`. `'T'`/`'C'` follow `zgbtrs.f:237-289`.
 pub fn zgbtrs(
     trans: u8,
     n: usize,
@@ -1455,10 +1523,61 @@ pub fn zgbtrs(
         }
         Ok(())
     } else {
-        Err(LapackError::UnportedPath {
-            routine: "ZGBTRS",
-            lines: "237-289",
-        })
+        // zgbtrs.f:237-289: solve A**T * X = B ('T') or A**H * X = B ('C').
+        let conj = !lsame(trans, b'T');
+        for i in 1..=nrhs {
+            ztbsv(
+                b'U',
+                if conj { b'C' } else { b'T' },
+                b'N',
+                n,
+                kl + ku,
+                ab,
+                ldab,
+                &mut b[ix(1, i, ldb)..],
+            )?;
+        }
+        if lnoti {
+            for j in (1..n).rev() {
+                let lm = kl.min(n - j);
+                if conj {
+                    // ZLACGV( NRHS, B( J, 1 ), LDB )
+                    for c in 1..=nrhs {
+                        b[ix(j, c, ldb)] = b[ix(j, c, ldb)].conj();
+                    }
+                }
+                // ZGEMV( 'T'/'C', LM, NRHS, -ONE, B( J+1, 1 ), LDB,
+                //        AB( KD+1, J ), 1, ONE, B( J, 1 ), LDB )
+                // (zgemv.f:300-311 with INCX = 1, BETA = ONE); the read-only
+                // A = B(J+1:J+LM, :) lies in rows other than Y = B(J, :).
+                for c in 1..=nrhs {
+                    let mut temp = ZERO;
+                    for r in 1..=lm {
+                        let aij = b[ix(j + r, c, ldb)];
+                        let aij = if conj { aij.conj() } else { aij };
+                        temp = temp + aij * ab[ix(kd + r, j, ldab)];
+                    }
+                    b[ix(j, c, ldb)] = b[ix(j, c, ldb)] + (-ONE) * temp;
+                }
+                if conj {
+                    for c in 1..=nrhs {
+                        b[ix(j, c, ldb)] = b[ix(j, c, ldb)].conj();
+                    }
+                }
+                let l = ipiv[j - 1];
+                if l != j {
+                    zswap_in_buf(
+                        b,
+                        nrhs,
+                        ix(l, 1, ldb),
+                        ldb as isize,
+                        ix(j, 1, ldb),
+                        ldb as isize,
+                    );
+                }
+            }
+        }
+        Ok(())
     }
 }
 

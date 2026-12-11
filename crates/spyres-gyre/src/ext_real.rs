@@ -304,7 +304,7 @@ impl ExtR {
     /// `sqrt(rx)` (`sqrt_`).
     #[must_use]
     pub fn sqrt(self) -> Self {
-        let s = Self::from_real(self.f.sqrt());
+        let s = Self::from_real(spyres_math::f_sqrt_mesa(self.f));
         if self.e % 2 == 0 {
             s.scale(self.e / 2)
         } else {

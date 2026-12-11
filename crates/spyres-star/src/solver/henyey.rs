@@ -424,6 +424,9 @@ fn solve_linear_henyey_system(
             use_dgesvx: model.controls.use_dgesvx_in_bcyclic,
             use_equilibration: model.controls.use_equilibration_in_dgesvx,
             report_min_rcond: model.controls.report_min_rcond_from_dgesxv,
+            // `star_bcyclic.f90:613-619, 849-855, 893-899`: without DGESVX,
+            // `my_getf2` / `my_getrs1` of `mtx_solve_routines.inc` (#1453).
+            solve_routines: true,
         };
         let factor = bcyclic_factor_with_options(
             sys.nvar, sys.nz, &sys.lblk, &sys.dblk, &sys.ublk, true, opts,
@@ -441,6 +444,8 @@ fn solve_linear_henyey_system(
                     "block-tridiagonal linear factor parameter error: {msg}"
                 )))
             }
+            // With `solve_routines`, `row + 1` is `my_getf2`'s `info`, the
+            // `ierr` that `bcyclic_factor` returns (`star_bcyclic.f90:160-169`).
             spyres_mtx::MtxError::SingularMatrix(row) => {
                 LinearSolveFail::BadMatrix {
                     info: (row + 1) as isize,

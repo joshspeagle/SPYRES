@@ -587,6 +587,7 @@ class StarModelHandle:
     @property
     def model_number(self) -> int: ...
     def gyre_pulse_data(self, add_center_point: bool, keep_surface_point: bool, add_atmosphere: bool) -> tuple[list[float], list[list[float]]]: ...  # noqa: E501
+    def gyre_pulse_text(self, add_center_point: bool, keep_surface_point: bool, add_atmosphere: bool) -> str: ...  # noqa: E501
 
 class StarLibModel:
     """The `star_lib` subset a case's model builder calls (#453)."""
@@ -656,6 +657,7 @@ class GyreMesaMode:
     def xi_h(self) -> list[tuple[float, float]]: ...
     @property
     def dw_dx(self) -> list[float]: ...
+    def eigfunc_text(self) -> str: ...
 
 class GyreMesa:
     """GYRE's MESA interface (`gyre/gyre/src/lib/gyre_mesa_m.fypp`)."""

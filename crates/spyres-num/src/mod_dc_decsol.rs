@@ -18,7 +18,7 @@
 
 use crate::mod_newton::{Decsol, DecsolBlk};
 use crate::NumError;
-use spyres_math::f_max_mesa;
+use spyres_math::{f_add_mesa, f_max_mesa, f_mul_mesa};
 use spyres_mtx::{find_loc_in_sparse, SparseFormat};
 
 /// `decsols` of `mtx/public/mtx_decsols.dek`: sparse real factor/solve.
@@ -824,16 +824,29 @@ fn estrad_second_order<S: Decsol>(
     for j in 1..=m2 {
         let mut sum1 = 0.0_f64;
         for k in (0..mm).rev() {
-            sum1 = (cont[j + k * m2 - 1] + sum1) / fac1;
+            sum1 = spyres_math::f_div_mesa(
+                spyres_math::f_add_mesa(cont[j + k * m2 - 1], sum1),
+                fac1,
+            );
             if banded {
                 for i in lo(j, d.mujac)..=nm1.min(j + d.mljac) {
-                    cont[i + m1 - 1] += fjac
-                        [ix(d.ldjac, i + d.mujac + 1 - j, j + k * m2)]
-                        * sum1;
+                    cont[i + m1 - 1] = spyres_math::f_add_mesa(
+                        cont[i + m1 - 1],
+                        spyres_math::f_mul_mesa(
+                            fjac[ix(d.ldjac, i + d.mujac + 1 - j, j + k * m2)],
+                            sum1,
+                        ),
+                    );
                 }
             } else {
                 for i in 1..=nm1 {
-                    cont[i + m1 - 1] += fjac[ix(d.ldjac, i, j + k * m2)] * sum1;
+                    cont[i + m1 - 1] = spyres_math::f_add_mesa(
+                        cont[i + m1 - 1],
+                        spyres_math::f_mul_mesa(
+                            fjac[ix(d.ldjac, i, j + k * m2)],
+                            sum1,
+                        ),
+                    );
                 }
             }
         }
@@ -844,7 +857,10 @@ fn estrad_second_order<S: Decsol>(
         solver.decsol(1, nm1, lde1, e1, nm1, nm1, &mut cont[m1..], ip1)
     };
     for i in (1..=m1).rev() {
-        cont[i - 1] = (cont[i - 1] + cont[m2 + i - 1]) / fac1;
+        cont[i - 1] = spyres_math::f_div_mesa(
+            spyres_math::f_add_mesa(cont[i - 1], cont[m2 + i - 1]),
+            fac1,
+        );
     }
     ier
 }
@@ -1375,15 +1391,26 @@ pub fn slvrod<S: Decsol + Decsols + DecsolBlk>(
     if hd == 0.0 {
         ak[..n].copy_from_slice(&dy[..n]);
     } else {
+        // `ak(i) = dy(i) + hd*fx(i)` (`slvrod.dek:47`). The reference object
+        // (`mod_dc_decsol.o` `slvrod` +0x640) runs pairs as
+        // `mulpd hd, fx` then `addpd dy` into the product; the odd tail
+        // (+0x684) as `mulsd fx, hd` then `addsd dy`. The x86 helpers keep
+        // those NaN bits on every host (#1606).
+        let paired = n & !1;
         for i in 0..n {
-            ak[i] = dy[i] + hd * fx[i];
+            let prod = if i < paired {
+                f_mul_mesa(fx[i], hd)
+            } else {
+                f_mul_mesa(hd, fx[i])
+            };
+            ak[i] = f_add_mesa(prod, dy[i]);
         }
     }
     if blk.nvar > 0 {
         assert!(blk.nvar * blk.nz == n, "slvrod: bad nvar*nz /= n");
         if not_stage1 {
             for i in 0..n {
-                ak[i] += ynew[i];
+                ak[i] = f_add_mesa(ak[i], ynew[i]);
             }
         }
         return solver.decsolblk(
@@ -1398,26 +1425,39 @@ pub fn slvrod<S: Decsol + Decsols + DecsolBlk>(
             ip,
         );
     }
-    // `ak(i) = ak(i) + sum_j fmas(.,j)*ynew(j)` of labels 3, 4, 5, 6, 9.
+    // `ak(i) = ak(i) + sum_j fmas(.,j)*ynew(j)` of labels 3, 4, 5, 6, 9. The
+    // reference object (`mod_dc_decsol.o` `slvrod` +0x840, +0xac0) multiplies
+    // with `fmas` as destination, accumulates into `sum`, and adds `ak(i)`
+    // into `sum` (`addsd ak(i), sum`), so the helpers take that order (#1606).
     let add_mass = |ak: &mut [f64], full: bool| {
         for i in 1..=n {
             let mut sum = 0.0_f64;
             if full {
                 for j in 1..=n {
-                    sum += fmas[ix(ldmas, i, j)] * ynew[j - 1];
+                    sum = f_add_mesa(
+                        sum,
+                        f_mul_mesa(fmas[ix(ldmas, i, j)], ynew[j - 1]),
+                    );
                 }
             } else {
                 for j in lo(i, d.mlmas)..=n.min(i + d.mumas) {
-                    sum +=
-                        fmas[ix(ldmas, off(i, d.mbdiag, j), j)] * ynew[j - 1];
+                    sum = f_add_mesa(
+                        sum,
+                        f_mul_mesa(
+                            fmas[ix(ldmas, off(i, d.mbdiag, j), j)],
+                            ynew[j - 1],
+                        ),
+                    );
                 }
             }
-            ak[i - 1] += sum;
+            ak[i - 1] = f_add_mesa(sum, ak[i - 1]);
         }
     };
+    // `ak(i) = ak(i) + ynew(i)` (`slvrod.dek:154`): `addsd ynew(i), ak(i)`
+    // (`mod_dc_decsol.o` `slvrod` +0x540).
     let add_ynew = |ak: &mut [f64]| {
         for i in 0..n {
-            ak[i] += ynew[i];
+            ak[i] = f_add_mesa(ak[i], ynew[i]);
         }
     };
     match goto_label(ijob) {

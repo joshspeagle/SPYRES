@@ -451,16 +451,17 @@ fn sample_expected_non_hse_term_compares_other_ad_and_dvdt_drag() {
 }
 
 #[test]
-fn read_probe_reports_ln_r_when_lnr_is_dropped() {
-    // MESA reads s% r and s% r_start; hydro/cell_energy.rs takes
-    // exp(ln_r) and exp(ln_r_start), hydrated from MESA's lnR ([map]).
+fn read_probe_reports_no_ln_r_read_when_lnr_is_dropped() {
+    // MESA reads s% r, s% r_start and s% m_grav_start, and so does
+    // hydro/cell_energy.rs (star/private/star_utils.f90:2244-2316): dropping
+    // lnR leaves no unhydrated read of ln_r.
     let r = run(&Controls {
         drop: Some("lnR".into()),
         read_probe_calls: 2,
         ..Controls::default()
     });
     let f = &r.families["GET_DKE_DT_DPE_DT"];
-    assert!(f.unhydrated_reads.contains_key("ln_r"), "{f:?}");
+    assert!(!f.unhydrated_reads.contains_key("ln_r"), "{f:?}");
     assert_eq!(r.families["CALC_PTOT_AD_TW"].unhydrated_reads.len(), 0);
 }
 
@@ -882,8 +883,8 @@ fn auto_diff_lanes_round_trip_through_the_mesa_layout() {
     let back = access::ad_to_mesa(&access::ad_from_mesa(&x));
     assert_eq!(access::ad_bits(&back), access::ad_bits(&x));
     let mut lost = x;
-    lost.d1[25] = 1.0; // i_jrot_00, no StarAdOrder1 slot
-    assert_eq!(access::lost_lane(&lost), Some(26));
+    lost.d1[27] = 1.0; // i_xtra1_m1, no StarAdOrder1 slot
+    assert_eq!(access::lost_lane(&lost), Some(28));
 }
 
 /// The committed scorecard (`benchmarks/fortran_mesa/replay/

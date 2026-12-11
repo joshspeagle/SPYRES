@@ -134,33 +134,14 @@ fn band_multiply_xa_matches_mesa_26_4_1_oracles_zero_ulp() {
         for (j, (&got, &exp_bits)) in
             b.iter().zip(&c.expected_b_bits).enumerate()
         {
-            let want = f64::from_bits(exp_bits);
-            if want.is_nan() {
-                assert!(
-                    got.is_nan(),
-                    "expected NaN on {}[{j}], got {got:?} ({:#018x})",
-                    c.name,
-                    got.to_bits()
-                );
-                #[cfg(target_arch = "x86_64")]
-                assert_eq!(
-                    got.to_bits(),
-                    exp_bits,
-                    "NaN bit mismatch on {}[{j}]: got={:#018x} want={:#018x}",
-                    c.name,
-                    got.to_bits(),
-                    exp_bits
-                );
-            } else {
-                assert_eq!(
-                    got.to_bits(),
-                    exp_bits,
-                    "bit mismatch on {}[{j}]: got={:#018x} want={:#018x}",
-                    c.name,
-                    got.to_bits(),
-                    exp_bits
-                );
-            }
+            assert_eq!(
+                got.to_bits(),
+                exp_bits,
+                "bit mismatch on {}[{j}]: got={got:?} ({:#018x}) want={:#018x}",
+                c.name,
+                got.to_bits(),
+                exp_bits
+            );
         }
     }
 }

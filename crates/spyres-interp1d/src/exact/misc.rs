@@ -6,23 +6,30 @@ use super::{fx, Real};
 #[inline]
 #[must_use]
 pub fn minmod1<T: Real>(f1: T, f2: T) -> T {
-    T::c(0.5) * (f1.sign1() + f2.sign1()) * T::min2(f1.abs(), f2.abs())
+    minmod_core(f1, f2)
+}
+
+/// `0.5*(sign(1,a)+sign(1,b))*min(abs(a),abs(b))`: the sign sum is `0` when
+/// the signs differ, so `0*Inf` can create a NaN here (#1606).
+#[inline]
+fn minmod_core<T: Real>(a: T, b: T) -> T {
+    (T::c(0.5) * (a.sign1() + b.sign1())).mul_strict(T::min2(a.abs(), b.abs()))
 }
 
 /// `median1(f1, f2, f3)` (`interp_1d_misc.f90:617-620`).
 #[inline]
 #[must_use]
 pub fn median1<T: Real>(f1: T, f2: T, f3: T) -> T {
-    f1 + minmod1(f2 - f1, f3 - f1)
+    // `minmod1(...)` is the `addsd` destination (`interp_1d_misc.o:0x14bc`,
+    // `interp_1d_misc_sg.o:0x935`, #1606).
+    minmod1(f2.sub_strict(f1), f3.sub_strict(f1)).add_strict(f1)
 }
 
 /// `minmod(z, n, f1, f2)` (`interp_1d_misc.f90:623-628`):
 /// `z(1:n) = 0.5*(sign(1,f1)+sign(1,f2))*min(abs(f1),abs(f2))`.
 pub fn minmod<T: Real>(z: &mut [T], n: usize, f1: &[T], f2: &[T]) {
     for k in 0..n {
-        z[k] = T::c(0.5)
-            * (f1[k].sign1() + f2[k].sign1())
-            * T::min2(f1[k].abs(), f2[k].abs());
+        z[k] = minmod_core(f1[k], f2[k]);
     }
 }
 
@@ -38,8 +45,7 @@ pub fn minmod_w<T: Real>(
 ) {
     for k in 0..n {
         let (a, b) = (w[f1 + k], w[f2 + k]);
-        w[z + k] =
-            T::c(0.5) * (a.sign1() + b.sign1()) * T::min2(a.abs(), b.abs());
+        w[z + k] = minmod_core(a, b);
     }
 }
 
@@ -80,11 +86,11 @@ pub fn minmod4_w<T: Real>(
 /// `median(z, n, f1, f2, f3)` (`interp_1d_misc.f90:641-653`): `tmp1 = f2-f1`,
 /// `tmp2 = f3-f1`, `z = minmod(tmp1, tmp2)`, `z = z + f1`.
 pub fn median<T: Real>(z: &mut [T], n: usize, f1: &[T], f2: &[T], f3: &[T]) {
-    let tmp1: Vec<T> = (0..n).map(|k| f2[k] - f1[k]).collect();
-    let tmp2: Vec<T> = (0..n).map(|k| f3[k] - f1[k]).collect();
+    let tmp1: Vec<T> = (0..n).map(|k| f2[k].sub_strict(f1[k])).collect();
+    let tmp2: Vec<T> = (0..n).map(|k| f3[k].sub_strict(f1[k])).collect();
     minmod(z, n, &tmp1, &tmp2);
     for k in 0..n {
-        z[k] = z[k] + f1[k];
+        z[k] = z[k].add_strict(f1[k]);
     }
 }
 
@@ -97,15 +103,15 @@ pub fn median_w<T: Real>(
     f2: usize,
     f3: usize,
 ) {
-    let tmp1: Vec<T> = (0..n).map(|k| w[f2 + k] - w[f1 + k]).collect();
-    let tmp2: Vec<T> = (0..n).map(|k| w[f3 + k] - w[f1 + k]).collect();
+    let tmp1: Vec<T> =
+        (0..n).map(|k| w[f2 + k].sub_strict(w[f1 + k])).collect();
+    let tmp2: Vec<T> =
+        (0..n).map(|k| w[f3 + k].sub_strict(w[f1 + k])).collect();
     for k in 0..n {
-        w[z + k] = T::c(0.5)
-            * (tmp1[k].sign1() + tmp2[k].sign1())
-            * T::min2(tmp1[k].abs(), tmp2[k].abs());
+        w[z + k] = minmod_core(tmp1[k], tmp2[k]);
     }
     for k in 0..n {
-        w[z + k] = w[z + k] + w[f1 + k];
+        w[z + k] = w[z + k].add_strict(w[f1 + k]);
     }
 }
 
@@ -160,20 +166,91 @@ impl<'a, T: Real> Walk<'a, T> {
             self.xk_old = self.xkp1_old;
             self.xkp1_old = init_x[self.k_old];
         }
-        (self.k_old, xk_new - self.xk_old)
+        (self.k_old, xk_new.sub_strict(self.xk_old))
     }
 }
 
-#[inline]
-fn val_of<T: Real>(f1: &[T], k: usize, delta: T) -> T {
-    f1[fx(1, k)]
-        + delta * (f1[fx(2, k)] + delta * (f1[fx(3, k)] + delta * f1[fx(4, k)]))
+/// The x86 operand order of one evaluation site of `val_of`/`slope_of`
+/// (#1606). Every `addsd` keeps the polynomial term as destination and the
+/// coefficient `f(i,k)` as source, and `f(4,k)*delta` keeps `f(4,k)`; the
+/// flags give the remaining multiplications whose destination differs
+/// between call sites of the reference objects.
+#[derive(Clone, Copy)]
+struct PolyOrder {
+    /// The last value multiplication is `delta*t` (`delta` the destination)
+    /// rather than `t*delta`.
+    vd: bool,
+    /// The slope's `f(4,k)*(1.5*delta)` keeps `f(4,k)` as destination
+    /// rather than `1.5*delta`.
+    sf4: bool,
+    /// The slope's `(2*delta)*t` keeps `2*delta` as destination rather
+    /// than `t`.
+    s2d: bool,
 }
 
+/// `do_interp_values` (`interp_1d_misc.o:0x3470-0x3488`,
+/// `interp_1d_misc_sg.o:0xd7f-0xd97`).
+const ORDER_VALUES: PolyOrder = PolyOrder {
+    vd: true,
+    sf4: false,
+    s2d: false,
+};
+/// `do_interp_values_and_slopes` (`interp_1d_misc.o:0x2dd4-0x2e18`,
+/// `interp_1d_misc_sg.o:0xb65-0xba6`).
+const ORDER_VALUES_AND_SLOPES: PolyOrder = PolyOrder {
+    vd: false,
+    sf4: false,
+    s2d: true,
+};
+
+/// The order of table `j` (0-based) of `do_interp{2,3,6}_values_and_slopes`
+/// (`interp_1d_misc.o:0x2a6c-0x2b46`, `:0x24ec-0x2631`, `:0x1b6b-0x1e2a`):
+/// every table but the last has `f(4,k)` as the slope's destination; the
+/// last table of the 3- and 6-table routines multiplies `delta*t`.
+fn order_multi(n: usize, j: usize) -> PolyOrder {
+    let last = j + 1 == n;
+    PolyOrder {
+        vd: last && n > 2,
+        sf4: !last,
+        s2d: false,
+    }
+}
+
+/// `f(1,k) + delta*(f(2,k) + delta*(f(3,k) + delta*f(4,k)))`
+/// (`interp_1d_misc.f90:170-172`).
 #[inline]
-fn slope_of<T: Real>(f1: &[T], k: usize, delta: T) -> T {
-    f1[fx(2, k)]
-        + T::int(2) * delta * (f1[fx(3, k)] + T::c(1.5) * delta * f1[fx(4, k)])
+fn val_of<T: Real>(f1: &[T], k: usize, delta: T, o: PolyOrder) -> T {
+    let t = f1[fx(4, k)]
+        .mul_strict(delta)
+        .add_strict(f1[fx(3, k)])
+        .mul_strict(delta)
+        .add_strict(f1[fx(2, k)]);
+    let t = if o.vd {
+        delta.mul_strict(t)
+    } else {
+        t.mul_strict(delta)
+    };
+    t.add_strict(f1[fx(1, k)])
+}
+
+/// `f(2,k) + 2*delta*(f(3,k) + 1.5d0*delta*f(4,k))`
+/// (`interp_1d_misc.f90:311-312`).
+#[inline]
+fn slope_of<T: Real>(f1: &[T], k: usize, delta: T, o: PolyOrder) -> T {
+    let d15 = T::c(1.5) * delta;
+    let a = if o.sf4 {
+        f1[fx(4, k)].mul_strict(d15)
+    } else {
+        d15.mul_strict(f1[fx(4, k)])
+    }
+    .add_strict(f1[fx(3, k)]);
+    let d2 = T::int(2) * delta;
+    if o.s2d {
+        d2.mul_strict(a)
+    } else {
+        a.mul_strict(d2)
+    }
+    .add_strict(f1[fx(2, k)])
 }
 
 /// `do_interp_values(init_x, nx, f1, nv, x, vals, ierr)`
@@ -203,7 +280,7 @@ pub fn do_interp_values<T: Real>(
     let mut w = Walk::new(init_x, nx);
     for k_new in 0..nv {
         let (k_old, delta) = w.step(x[k_new]);
-        vals[k_new] = val_of(f1, k_old, delta);
+        vals[k_new] = val_of(f1, k_old, delta, ORDER_VALUES);
     }
     0
 }
@@ -235,8 +312,8 @@ pub fn do_interp_values_and_slopes<T: Real>(
     let mut w = Walk::new(init_x, nx);
     for k_new in 0..nv {
         let (k_old, delta) = w.step(x[k_new]);
-        vals[k_new] = val_of(f1, k_old, delta);
-        slopes[k_new] = slope_of(f1, k_old, delta);
+        vals[k_new] = val_of(f1, k_old, delta, ORDER_VALUES_AND_SLOPES);
+        slopes[k_new] = slope_of(f1, k_old, delta, ORDER_VALUES_AND_SLOPES);
     }
     0
 }
@@ -306,8 +383,9 @@ fn do_interpn_values_and_slopes<T: Real, const N: usize, const M: usize>(
     for k_new in 0..nv {
         let (k_old, delta) = w.step(x[k_new]);
         for j in 0..N {
-            out[2 * j][k_new] = val_of(f1[j], k_old, delta);
-            out[2 * j + 1][k_new] = slope_of(f1[j], k_old, delta);
+            let o = order_multi(N, j);
+            out[2 * j][k_new] = val_of(f1[j], k_old, delta, o);
+            out[2 * j + 1][k_new] = slope_of(f1[j], k_old, delta, o);
         }
     }
     0
@@ -342,24 +420,37 @@ pub fn do_integrate_values<T: Real>(
         if x1 == x2 {
             return;
         }
-        let d2 = x2 - x0;
-        let a2 = d2
-            * (f1[fx(1, k)]
-                + d2 * (f1[fx(2, k)] / T::int(2)
-                    + d2 * (f1[fx(3, k)] / T::int(3)
-                        + d2 * f1[fx(4, k)] / T::int(4))));
+        // d*(f(1,k) + d*(f(2,k)/2 + d*(f(3,k)/3 + d*f(4,k)/4))), in the
+        // order of `add_to_integral` (`interp_1d_misc.o:0x72-0x112`,
+        // `interp_1d_misc_sg.o:0x6e-0x10a`): `d*f(4,k)` keeps `d` as the
+        // destination for `a2` and `f(4,k)` for `a1`; every later
+        // operation keeps the running term, and `sum` is the source of the
+        // final `area + sum` (#1606).
+        let antideriv = |d: T, d_first: bool| {
+            let f4 = f1[fx(4, k)];
+            let t = if d_first {
+                d.mul_strict(f4)
+            } else {
+                f4.mul_strict(d)
+            };
+            (t / T::int(4))
+                .add_strict(f1[fx(3, k)] / T::int(3))
+                .mul_strict(d)
+                .add_strict(f1[fx(2, k)] / T::int(2))
+                .mul_strict(d)
+                .add_strict(f1[fx(1, k)])
+                .mul_strict(d)
+        };
+        let d2 = x2.sub_strict(x0);
+        let a2 = antideriv(d2, true);
         let area = if x1 > x0 {
-            let d1 = x1 - x0;
-            let a1 = d1
-                * (f1[fx(1, k)]
-                    + d1 * (f1[fx(2, k)] / T::int(2)
-                        + d1 * (f1[fx(3, k)] / T::int(3)
-                            + d1 * f1[fx(4, k)] / T::int(4))));
-            a2 - a1
+            let d1 = x1.sub_strict(x0);
+            let a1 = antideriv(d1, false);
+            a2.sub_strict(a1)
         } else {
             a2
         };
-        *sum = *sum + area;
+        *sum = area.add_strict(*sum);
         *xk_prev = x2;
     };
     for k_new in 2..=nv {

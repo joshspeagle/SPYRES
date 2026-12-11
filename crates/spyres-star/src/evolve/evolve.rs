@@ -394,7 +394,7 @@ fn star_evolve_step_part1_inner(
 
     do_step_part1_try_resets(model);
     // `star/private/evolve.f90:355-370`.
-    set_first_model_of_run_info(model);
+    set_first_model_of_run_info(model, first_try);
 
     let dt_prev = model.dt;
     let mut dt_try = if first_try {
@@ -426,9 +426,9 @@ fn star_evolve_step_part1_inner(
     // `need_to_setvars = .true.  ! always start fresh` at the start of
     // `do_step_part1`, before `prepare_for_new_step` (`evolve.f90:319, 378`).
     model.aux.need_to_setvars = true;
-    // `reset_starting_vectors` at the start of every try marks
-    // `dPdr_dRhodr_info` unset (`evolve.f90:333`, `star_utils.f90:1578`).
-    crate::hydro::rti::reset_dpdr_drhodr_info(model);
+    // `reset_starting_vectors` at the start of every try
+    // (`star/private/evolve.f90:333`, `star/private/star_utils.f90:1563-1580`).
+    crate::state::star_utils_start::reset_starting_vectors(model);
     // `set_qs`, `set_m_and_dm`, `set_dm_bar`, then the rotation block of
     // `do_step_part1`, on every try (`star/private/evolve.f90:335-353`). On a
     // first try the binary step loop has run them already, before it resets
@@ -582,9 +582,9 @@ fn star_evolve_step_part1_inner(
     // `set_current_to_old` (`star/private/evolve.f90:319, 401`), then
     // `set_start_of_step_info` (`evolve.f90:409`).
     model.aux.need_to_setvars = true;
-    // `reset_starting_vectors` at the start of every try marks
-    // `dPdr_dRhodr_info` unset (`evolve.f90:333`, `star_utils.f90:1578`).
-    crate::hydro::rti::reset_dpdr_drhodr_info(model);
+    // `reset_starting_vectors` at the start of every try
+    // (`star/private/evolve.f90:333`, `star/private/star_utils.f90:1563-1580`).
+    crate::state::star_utils_start::reset_starting_vectors(model);
     // `star/private/evolve.f90:397`.
     crate::state::star_utils_ext::reset_epsnuc_vectors(model)?;
     set_current_to_old_rotation(model);
@@ -1157,18 +1157,24 @@ pub(crate) enum StepChecks<'a> {
 
 /// Upstream `get_history_info` (`star/private/do_one_utils.f90:507-536`).
 ///
-/// When `terminal_interval > 0` matches or `do_write` is true and
-/// `num_trace_history_values > 0`, `do_terminal_summary` ->
-/// `show_trace_history_values` -> `do_get_data_for_history_columns`
-/// (`do_one_utils.f90:448, 468-469`) evaluates history columns and clears
-/// `need_to_set_history_names_etc` (`history.f90:499`). When
-/// `history_interval > 0` matches or `do_write` is true, arms
-/// `*need_update_history = true` (`do_one_utils.f90:534`). Returns `logged`.
+/// Every `write_header_frequency*terminal_interval` models after the first
+/// model of the run, writes the terminal header (`:526-532`). When
+/// `terminal_interval > 0` matches or `do_write` is true, writes the
+/// terminal summary (`do_terminal_summary`, `:533`); with
+/// `num_trace_history_values > 0` its `show_trace_history_values` ->
+/// `do_get_data_for_history_columns` (`do_one_utils.f90:448, 468-469`)
+/// evaluates history columns and clears `need_to_set_history_names_etc`
+/// (`history.f90:499`). When `history_interval > 0` matches or `do_write` is
+/// true, arms `*need_update_history = true` (`do_one_utils.f90:534`).
+/// Returns `logged`.
+///
+/// # Errors
+/// As [`crate::io::terminal::do_terminal_summary`].
 fn eval_get_history_info(
     model: &mut StarModel,
     do_write: bool,
     need_update_history: &mut bool,
-) -> bool {
+) -> Result<bool, StarError> {
     let o = &model.controls.output;
     let mnum = model.model_number;
     let hist_int = crate::io::logs_writer::effective_history_interval(
@@ -1183,23 +1189,36 @@ fn eval_get_history_info(
         .is_some_and(|term_int| do_write || mnum.is_multiple_of(term_int));
     let logged = write_history || write_terminal;
     if !logged {
-        return false;
+        return Ok(false);
     }
     if write_terminal && o.num_trace_history_values > 0 {
         model.controls.output.need_to_set_history_names_etc = false;
     }
+    let first = model.doing_first_model_of_run;
+    crate::io::terminal::get_history_info_terminal(
+        model,
+        write_terminal,
+        first,
+    )?;
     if write_history {
         *need_update_history = true;
     }
-    true
+    Ok(true)
 }
 
 /// Evaluates `get_history_info` directly against
 /// `model.aux.step_hist.need_to_update_history_now`.
-pub(crate) fn apply_get_history_info(model: &mut StarModel, do_write: bool) {
+///
+/// # Errors
+/// As [`eval_get_history_info`].
+pub(crate) fn apply_get_history_info(
+    model: &mut StarModel,
+    do_write: bool,
+) -> Result<(), StarError> {
     let mut need_update = model.aux.step_hist.need_to_update_history_now;
-    let _ = eval_get_history_info(model, do_write, &mut need_update);
+    eval_get_history_info(model, do_write, &mut need_update)?;
     model.aux.step_hist.need_to_update_history_now = need_update;
+    Ok(())
 }
 
 /// Executes one step with its retry and redo cascade, running the model
@@ -1260,9 +1279,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
     // `need_to_setvars = .true.  ! always start fresh` at the start of
     // `do_step_part1`, before `prepare_for_new_step` (`evolve.f90:319, 378`).
     model.aux.need_to_setvars = true;
-    // `reset_starting_vectors` at the start of every try marks
-    // `dPdr_dRhodr_info` unset (`evolve.f90:333`, `star_utils.f90:1578`).
-    crate::hydro::rti::reset_dpdr_drhodr_info(model);
+    // `reset_starting_vectors` at the start of every try
+    // (`star/private/evolve.f90:333`, `star/private/star_utils.f90:1563-1580`).
+    crate::state::star_utils_start::reset_starting_vectors(model);
     // `set_qs`, `set_m_and_dm`, `set_dm_bar` and the rotation block of
     // `do_step_part1` (`star/private/evolve.f90:335-353`) for the first try;
     // a redo or retry runs them at the top of the try loop.
@@ -1425,9 +1444,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
         // `need_to_setvars = .true.  ! always start fresh`
         // (`star/private/evolve.f90:319`).
         model.aux.need_to_setvars = true;
-        // `reset_starting_vectors` at the start of every try marks
-        // `dPdr_dRhodr_info` unset (`evolve.f90:333`, `star_utils.f90:1578`).
-        crate::hydro::rti::reset_dpdr_drhodr_info(model);
+        // `reset_starting_vectors` at the start of every try
+        // (`star/private/evolve.f90:333`, `star/private/star_utils.f90:1563-1580`).
+        crate::state::star_utils_start::reset_starting_vectors(model);
         // `s% rotational_mdot_boost = 0d0` at the start of every try of
         // `do_step_part1` (`star/private/evolve.f90:316`); `set_mdot` sets it
         // again only when `rotation_enhancement` runs (`winds.f90:426-474`).
@@ -1443,10 +1462,10 @@ pub(crate) fn star_evolve_step_outcome_checked(
             do_step_part1_rotation(model);
         }
         do_step_part1_try_resets(model);
-        // `do_step_part1` sets the `initial_*` values and clears the hold on
-        // every try of the first model, retries included
-        // (`star/private/evolve.f90:355-370`).
-        set_first_model_of_run_info(model);
+        // `do_step_part1` writes the terminal header on the first try and
+        // sets the `initial_*` values and the hold on every try of the first
+        // model, retries included (`star/private/evolve.f90:355-370`).
+        set_first_model_of_run_info(model, first_try);
         model.solver_first_try_of_step = first_try;
         model.why_tlim_neg_x = false;
         model.aux.step_hist.num_rotation_solver_steps = 0;
@@ -1731,25 +1750,33 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         None,
                         model.doing_first_model_of_run,
                     ),
-                    StepChecks::Relax(hooks) => {
-                        hooks.check_model(model).map(|r| match r {
-                            RelaxHookResult::KeepGoing => {
-                                LimitCheckOutcome::KeepGoing
+                    // Every relax `check_model` starts with
+                    // `do_bare_bones_check_model` -> `get_history_info`
+                    // (`star/private/relax.f90:117, 243`,
+                    // `star/private/do_one_utils.f90:540-551`).
+                    StepChecks::Relax(hooks) => eval_get_history_info(
+                        model,
+                        false,
+                        &mut need_update_history,
+                    )
+                    .and_then(|_| hooks.check_model(model))
+                    .map(|r| match r {
+                        RelaxHookResult::KeepGoing => {
+                            LimitCheckOutcome::KeepGoing
+                        }
+                        RelaxHookResult::Terminate(code) => {
+                            LimitCheckOutcome::Terminate {
+                                reason: code.clone(),
+                                code,
                             }
-                            RelaxHookResult::Terminate(code) => {
-                                LimitCheckOutcome::Terminate {
-                                    reason: code.clone(),
-                                    code,
-                                }
-                            }
-                            RelaxHookResult::Redo { dt_new, reason } => {
-                                LimitCheckOutcome::Redo { dt_new, reason }
-                            }
-                            RelaxHookResult::Retry(reason) => {
-                                LimitCheckOutcome::Retry { reason }
-                            }
-                        })
-                    }
+                        }
+                        RelaxHookResult::Redo { dt_new, reason } => {
+                            LimitCheckOutcome::Redo { dt_new, reason }
+                        }
+                        RelaxHookResult::Retry(reason) => {
+                            LimitCheckOutcome::Retry { reason }
+                        }
+                    }),
                 };
                 let limit_outcome = match checked {
                     Ok(out) => out,
@@ -1764,19 +1791,21 @@ pub(crate) fn star_evolve_step_outcome_checked(
                     }
                 };
                 if matches!(checks, StepChecks::Run | StepChecks::RunStage) {
-                    latch_report_flags_after_limit_outcome(
+                    if let Err(e) = latch_report_flags_after_limit_outcome(
                         model,
                         &limit_outcome,
                         &mut need_update_history,
                         &mut need_save_profiles,
                         &mut save_profiles_priority,
-                    )?;
-                } else {
-                    let _ = eval_get_history_info(
-                        model,
-                        false,
-                        &mut need_update_history,
-                    );
+                    ) {
+                        abandon_step(
+                            model,
+                            pre_remesh_model.take(),
+                            saved,
+                            dt_prev,
+                        )?;
+                        return Err(e);
+                    }
                 }
                 model.aux.step_hist.need_to_update_history_now =
                     need_update_history;
@@ -2555,7 +2584,8 @@ fn do_evolve_one_step_rsp(
 
     // `do_step_part1` -> `prepare_for_new_step` (`evolve.f90:376-385, 1882-1897`).
     model.aux.need_to_setvars = true;
-    crate::hydro::rti::reset_dpdr_drhodr_info(model);
+    // `reset_starting_vectors` (`star/private/evolve.f90:333`).
+    crate::state::star_utils_start::reset_starting_vectors(model);
     do_step_part1_set_qs_m_and_dm(model);
     do_step_part1_rotation(model);
 
@@ -2639,8 +2669,27 @@ fn do_evolve_one_step_rsp(
             return Err(e);
         }
     }
-    let (iterations, retries) =
-        crate::rsp::driver::rsp_one_step_with_extras(model, None, extras)?;
+    let log_dir = model.aux.rsp.log_dir.clone();
+    let (iterations, retries) = crate::rsp::driver::rsp_one_step_with_extras(
+        model,
+        log_dir.as_deref(),
+        extras,
+    )?;
+    // `add_to_map` closes `rsp_one_step` (`star/private/rsp.f90:493-495`),
+    // before this step's `do_report` (`star/private/evolve.f90:721`).
+    if let Some(case_dir) = model.aux.rsp.case_dir.clone() {
+        crate::rsp::driver::rsp_after_step_map(
+            model,
+            &case_dir,
+            log_dir.as_deref(),
+            &*extras,
+        )?;
+    } else if model.controls.rsp.write_map {
+        return Err(StarError::InvalidInput(String::from(
+            "RSP_write_map needs the run's case directory to open \
+             RSP_map_columns_filename (star/private/rsp.f90:585-590)",
+        )));
+    }
     model.aux.step_hist.last_solver_iterations = iterations;
     model.total_num_solver_iterations += iterations;
     model.num_retries += retries;
@@ -2673,6 +2722,10 @@ fn do_evolve_one_step_rsp(
         set_nonzero_ierr_if_retriable(model, &e);
         return Err(e);
     }
+    if let Err(e) = crate::io::report::do_report_v_div_csound(model) {
+        set_nonzero_ierr_if_retriable(model, &e);
+        return Err(e);
+    }
     crate::evolve::core_masses::set_phase_of_evolution_checked(
         model,
         model.doing_first_model_of_run,
@@ -2684,7 +2737,10 @@ fn do_evolve_one_step_rsp(
         do_check_limits(model, None, model.doing_first_model_of_run)?;
     let mut need_update_history =
         model.aux.step_hist.need_to_update_history_now;
-    // `set_save_profiles_info` only sets these (`do_one_utils.f90:50-55`).
+    // `rsp_one_step` may already have set `need_to_save_profiles_now`
+    // (`star/private/rsp.f90:432, 477`); `do_one_check_model` only ever sets
+    // it (`star/private/do_one_utils.f90:50-54`), and it is cleared only in
+    // `prepare_for_new_step` (`star/private/evolve.f90:1941`).
     let mut need_save_profiles = model.aux.step_hist.need_to_save_profiles_now;
     let mut save_profiles_priority =
         model.aux.step_hist.save_profiles_model_priority;
@@ -2973,9 +3029,14 @@ fn do_step_part1_try_resets(model: &mut StarModel) {
 }
 
 /// The `doing_first_model_of_run` block of `do_step_part1`
-/// (`star/private/evolve.f90:366-370`), on every try of the first model.
-fn set_first_model_of_run_info(model: &mut StarModel) {
+/// (`star/private/evolve.f90:355-370`), on every try of the first model: the
+/// terminal header on the first try when the run keeps a history file
+/// (`:356-361`), then the `initial_*` values and the hold (`:366-370`).
+fn set_first_model_of_run_info(model: &mut StarModel, first_try: bool) {
     if model.doing_first_model_of_run {
+        if first_try && model.controls.output.do_history_file {
+            crate::io::terminal::write_terminal_header(model);
+        }
         let sh = &mut model.aux.step_hist;
         sh.initial_timestep = model.dt_next;
         sh.initial_l_center = model.l_center;
@@ -3285,7 +3346,7 @@ fn latch_report_flags_after_limit_outcome(
     };
 
     // `get_history_info(s, must_do_profile)` (`do_one_utils.f90:507-536`).
-    if !eval_get_history_info(model, must_do_profile, need_update_history) {
+    if !eval_get_history_info(model, must_do_profile, need_update_history)? {
         return Ok(());
     }
 

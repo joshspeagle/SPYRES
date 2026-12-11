@@ -38,6 +38,32 @@ impl PyStarModelHandle {
         .map_err(|e| PyRuntimeError::new_err(e.to_string()))
     }
 
+    /// `star_get_pulse_data(id, 'GYRE', ...)` followed by
+    /// `star_write_pulse_data(id, 'GYRE', filename, ...)` on the model: the
+    /// text upstream writes to `filename` in the model's `gyre_data_schema`
+    /// (`star/private/pulse.f90`, `write_gyre_data`).
+    fn gyre_pulse_text(
+        &self,
+        add_center_point: bool,
+        keep_surface_point: bool,
+        add_atmosphere: bool,
+    ) -> PyResult<String> {
+        let (global, point) =
+            spyres_star::pulse::gyre_data::star_get_pulse_data_gyre(
+                &self.model,
+                add_center_point,
+                keep_surface_point,
+                add_atmosphere,
+            )
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        spyres_star::pulse::write::write_gyre_data(
+            &global,
+            &point,
+            self.model.controls.gyre_data_schema,
+        )
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+
     /// `star_export_pulse_data(id, 'FGONG', filename, ...)` on the model:
     /// the text upstream writes to `filename`
     /// (`star/private/pulse.f90:43-86`).

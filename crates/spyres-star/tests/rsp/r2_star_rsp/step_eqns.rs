@@ -173,6 +173,10 @@ fn run_energy_teff_def(o: &mut Oracle, c: &str) {
         dc.turn_off_time_weighting();
     }
     set_star_vars_rsp(&mut model, &dc).expect("set_star_vars_rsp");
+    // The oracle driver sets `s% m_grav(1:N) = s% m(1:N)` after
+    // `set_star_vars` (oracle driver `benchmarks/fortran_mesa/star_rsp_r2_oracles/step_eqns_cases.inc`, line 190); upstream `set_star_vars`
+    // itself leaves grav to `finish_load_model` (`read_model.f90:95`).
+    model.m_grav[..nzn].copy_from_slice(&model.m[..nzn]);
     for k1 in 1..=nzn {
         let k0 = k1 - 1;
         o.check(c, &fk("ssv_Vol", k1), model.aux.rsp.vol_rsp[k0]);
@@ -190,7 +194,7 @@ fn run_energy_teff_def(o: &mut Oracle, c: &str) {
         o.check(c, &fk("fab_Prad", k1), model.prad[k0]);
     }
 
-    copy_results(&mut model, &dc);
+    copy_results(&mut model, &dc).expect("copy_results");
     for k1 in 1..=nzn {
         let k0 = k1 - 1;
         o.check(c, &fk("cr_gradT", k1), model.gradt[k0]);
@@ -216,7 +220,7 @@ fn run_energy_teff_def(o: &mut Oracle, c: &str) {
     rsp_set_teff(&mut model);
     o.check(c, "Teff", model.teff);
 
-    copy_from_xh_to_rsp(&mut model, &dc);
+    copy_from_xh_to_rsp(&mut model, &dc).expect("copy_from_xh_to_rsp");
     for k1 in 1..=nzn {
         let k0 = k1 - 1;
         o.check(c, &fk("cfx_Vol", k1), model.aux.rsp.vol_rsp[k0]);

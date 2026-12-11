@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_const::{CLIGHT, CRAD, PI, SECYER};
 
-use crate::controls::{StarControls, StarError, StarJobControls};
+use crate::controls::{
+    AtmOption, AtmTTauOpacity, AtmTTauRelation, StarError, StarJobControls,
+};
 use crate::init::load_model::resolve_model_path;
 use crate::inlist::parser::InlistBundle;
 use crate::inlist::runner::{DefaultStarExtras, RspBuildOutcome, StarExtras};
@@ -19,7 +21,9 @@ use crate::io::rsp_map::{
     format_rsp_map_header, format_rsp_map_rows, parse_rsp_map_columns,
     resolve_rsp_map_column_names,
 };
-use crate::rsp::build::do_rsp_build_model;
+use crate::rsp::build::{
+    do_rsp_build_model, finish_rsp_build_model, new_rsp_star,
+};
 use crate::rsp::def::RspDerivedConsts;
 use crate::rsp::eos_kap::{get_surf_p_t_kap, RspChemCache};
 use crate::rsp::eqns::RspHydBand;
@@ -34,40 +38,6 @@ use crate::rsp::stats::{
     calculate_work_integrals, gather_pulse_statistics, get_grpdv,
 };
 use crate::state::model::StarModel;
-
-fn effective_max_timestep_factor(controls: &StarControls) -> f64 {
-    if controls.rsp.max_timestep_factor == 1.2 {
-        controls.ts_stop.max_timestep_factor
-    } else {
-        controls.rsp.max_timestep_factor
-    }
-}
-
-fn effective_max_timestep(controls: &StarControls) -> f64 {
-    match (
-        controls.rsp.max_timestep > 0.0,
-        controls.ts_stop.max_timestep > 0.0,
-    ) {
-        (true, true) => {
-            f_min_mesa(controls.rsp.max_timestep, controls.ts_stop.max_timestep)
-        }
-        (true, false) => controls.rsp.max_timestep,
-        (false, true) => controls.ts_stop.max_timestep,
-        (false, false) => 0.0,
-    }
-}
-
-fn effective_force_timestep(controls: &StarControls) -> f64 {
-    if controls.rsp.force_timestep > 0.0 {
-        controls.rsp.force_timestep
-    } else if controls.ts_stop.force_timestep > 0.0 {
-        controls.ts_stop.force_timestep
-    } else if controls.ts_stop.force_timestep_years > 0.0 {
-        controls.ts_stop.force_timestep_years * SECYER
-    } else {
-        0.0
-    }
-}
 
 fn apply_rsp_job_overrides(model: &mut StarModel, job: &StarJobControls) {
     // `star/job/run_star_support.f90:1949-1986` (`set_tau_factor`, `limit_initial_dt`).
@@ -146,8 +116,17 @@ pub(crate) fn init_rsp_model_from_bundle(
     if job.create_rsp_model && !job.load_saved_model && !job.create_pre_ms_model
     {
         let mut model = if controls.rsp.use_other_rsp_build_model {
-            match extras.other_rsp_build_model(bundle)? {
-                Some(RspBuildOutcome::Model(m)) => *m,
+            // `build_rsp_model` (`star/private/rsp.f90:70-136`): the star is
+            // set up, the hook builds on it (typically through
+            // `star_do1_rsp_build`), and the build is finished.
+            let mut model = new_rsp_star(
+                controls.clone(),
+                job.clone(),
+                bundle.eos_config,
+                bundle.kap_config.clone(),
+            )?;
+            match extras.other_rsp_build_model(&mut model, bundle)? {
+                Some(RspBuildOutcome::Built) => {}
                 Some(RspBuildOutcome::Terminate(reason)) => {
                     return Ok(InitRspOutcome::Terminate(reason));
                 }
@@ -157,13 +136,19 @@ pub(crate) fn init_rsp_model_from_bundle(
                     )));
                 }
             }
+            finish_rsp_build_model(&mut model)?;
+            model
         } else {
             let (m, _) = do_rsp_build_model(
                 controls.clone(),
                 job.clone(),
                 bundle.eos_config,
                 bundle.kap_config.clone(),
-                Some(&bundle.case_dir),
+                // `do_LINA` writes into `s% log_directory`
+                // (`star/private/rsp_build.f90:234`, `star/private/rsp_lina.f90:1077`).
+                Some(
+                    &bundle.case_dir.join(controls.output.log_directory.trim()),
+                ),
             )?;
             m
         };
@@ -289,6 +274,23 @@ fn set_rsp_xyz_from_surface(model: &mut StarModel) -> Result<(), StarError> {
     Ok(())
 }
 
+/// The module composition of `rsp_eval_eos_and_kap` (`xa`, `X`, `Z`, ...,
+/// `star/private/rsp_def.f90:36-46`) that every RSP evaluation reads.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] if `init_for_rsp_eos_and_kap` has not run
+/// for this model (no build, load setup or photo carried it).
+pub(crate) fn module_chem(
+    model: &StarModel,
+) -> Result<RspChemCache, StarError> {
+    model.aux.rsp.chem.clone().ok_or_else(|| {
+        StarError::InvalidInput(String::from(
+            "RSP module composition unset: init_for_rsp_eos_and_kap has not \
+             run for this model (star/private/rsp_eval_eos_and_kap.f90:54-139)",
+        ))
+    })
+}
+
 /// Completes `rsp_setup_part1`, `begin_calculation`, and `rsp_setup_part2`
 /// for a freshly built, loaded `.mod`, or restarted `.photo` `RSP` model
 /// (`star/private/rsp.f90:220-334, 817-857`).
@@ -298,21 +300,63 @@ pub fn rsp_setup_model(
     restart_flag: bool,
 ) -> Result<(), StarError> {
     let nz = model.nz;
+    finish_load_model_rsp_pre(model, restart_flag)?;
+    // `star/private/rsp.f90:239-250`: checked before the restart branch.
+    if model.controls.rsp.use_atm_grey_with_kap_for_psurf
+        && (model.controls.atm_option != AtmOption::TTau
+            || model.controls.atm_t_tau_relation != AtmTTauRelation::Eddington
+            || model.controls.atm_t_tau_opacity != AtmTTauOpacity::Iterated)
+    {
+        return Err(StarError::InvalidInput(String::from(
+            "rsp_setup_part1: when RSP_use_atm_grey_with_kap_for_Psurf, must set \
+             atm_option = 'T_tau', atm_T_tau_relation = 'Eddington', \
+             atm_T_tau_opacity = 'iterated'",
+        )));
+    }
     if restart_flag {
+        // Restart branch of `rsp_setup_part1` (`star/private/rsp.f90:247-250,
+        // 296`): the module composition came back with the photo
+        // (`restart_rsp_eos_and_kap`), and `rsp_photo_in` stopped map
+        // writing (`star/private/rsp_def.f90:433-436`).
         model.controls.tau_factor = model.aux.rsp.rsp_tau_factor;
         model.aux.rsp.writing_map = false;
+        // The `photo_*` arrays `rsp_photo_in` read are the state the photo
+        // was written from, which the photo restores whole.
+        let photo = RspPhotoArrays::take(model);
+        finish_load_model_rsp_set_vars(model)?;
+        // `RSP_setup_part2` with `restart`: `finish_rsp_photo_in`
+        // (`star/private/rsp.f90:306-309`).
+        photo.restore(model)?;
+        finish_load_model_rsp_tail(model)?;
+        // `star/private/init.f90:910-911`.
+        if model.controls.max_years_for_timestep > 0.0 {
+            model.dt_next = f_min_mesa(
+                model.dt_next,
+                SECYER * model.controls.max_years_for_timestep,
+            );
+        }
         return Ok(());
     }
 
     if !build_flag {
+        // `init_allocate(s, s% nz)` (`star/private/rsp.f90:258`).
+        crate::rsp::def::check_ibotom(&model.controls.rsp, nz)?;
         set_rsp_xyz_from_surface(model)?;
     }
     let dc = RspDerivedConsts::from_config(&model.controls.rsp, nz);
-    let chem = RspChemCache::from_controls(
-        &model.chem_id,
-        &model.job,
-        &model.controls,
-    )?;
+    // A built model keeps the composition `do_rsp_build` set; a loaded one
+    // runs `init_for_rsp_eos_and_kap` (`star/private/rsp.f90:259-260`).
+    let chem = if build_flag {
+        module_chem(model)?
+    } else {
+        let chem = RspChemCache::from_controls(
+            &model.chem_id,
+            &model.job,
+            &model.controls,
+        )?;
+        model.aux.rsp.chem = Some(chem.clone());
+        chem
+    };
 
     if build_flag {
         model.aux.rsp.rsp_tau_factor = model.controls.tau_factor;
@@ -322,18 +366,18 @@ pub fn rsp_setup_model(
         model.aux.rsp.iwork = 0;
         model.aux.rsp.time_sec = model.time_sec;
         model.aux.rsp.time_old_sec = model.time_old_sec;
-        // `s% rsp_dt = s% dt_next` (`star/private/rsp.f90:265`).
-        let mut dt_init = model.dt_next;
-        let max_dt_ctrl = effective_max_timestep(&model.controls);
-        if max_dt_ctrl > 0.0 && dt_init > max_dt_ctrl {
-            dt_init = max_dt_ctrl;
+        // `star/private/rsp.f90:265-270`.
+        model.aux.rsp.rsp_dt = model.dt_next;
+        if model.controls.ts_stop.max_timestep > 0.0
+            && model.aux.rsp.rsp_dt > model.controls.ts_stop.max_timestep
+        {
+            model.aux.rsp.rsp_dt = model.controls.ts_stop.max_timestep;
         }
-        model.aux.rsp.rsp_dt = dt_init;
         model.aux.rsp.rsp_tau_factor = model.controls.tau_factor;
-        model.aux.rsp.period =
-            dt_init * (model.controls.rsp_target_steps_per_cycle as f64);
+        model.aux.rsp.period = model.aux.rsp.rsp_dt
+            * (model.controls.rsp_target_steps_per_cycle as f64);
         model.aux.rsp.have_set_velocities = true;
-        copy_from_xh_to_rsp(model, &dc);
+        copy_from_xh_to_rsp(model, &dc)?;
         model.lum_start.fill(0.0);
         model.aux.rsp.psurf_from_atm =
             if model.controls.rsp.use_atm_grey_with_kap_for_psurf {
@@ -389,31 +433,16 @@ pub fn rsp_setup_model(
     calculate_work_integrals(model, &dc, None)?;
     model.controls.tau_factor = model.aux.rsp.rsp_tau_factor;
 
-    // `finish_load_model` (`star/private/read_model.f90:157-175`): run
-    // `set_vars` between `RSP_setup_part1` and `RSP_setup_part2` so EOS/net
-    // quantities (`ye`, `mu`, `eps_nuc`, `eps_nuc_categories`, `grada`, `grav`,
-    // `opacity`, ...) start populated rather than zeroed.
-    if !model.aux.have_mlt_vc {
-        model.aux.okay_to_set_mlt_vc = true;
-    }
-    model.aux.doing_finish_load_model = true;
-    let set_vars_res = crate::hydro::vars::set_vars(model);
-    model.aux.doing_finish_load_model = false;
-    set_vars_res?;
-    if model.controls.rotation_flag {
-        model.aux.step_hist.total_angular_momentum =
-            Some(crate::hydro::rotation::total_angular_momentum(model));
-    }
+    finish_load_model_rsp_set_vars(model)?;
 
     finish_after_build_model(model);
-    copy_results(model, &dc);
+    copy_results(model, &dc)?;
     // `call set_Teff(s, ierr)` (`star/private/rsp.f90:317`): with `RSP_flag`,
     // `set_Teff_info_for_eqns` sets `T_surf = T(1)`, `P_surf = Peos(1)` and
     // `Teff` from `set_phot_info` (`star/private/hydro_vars.f90:412-433`).
     crate::hydro::brunt_surf::eval_surf_bc(model)?;
-    if model.aux.rsp.period > 0.0
-        && model.controls.rsp_target_steps_per_cycle > 0
-    {
+    // `star/private/rsp.f90:322-326` (no guard on the step count).
+    if model.aux.rsp.period > 0.0 {
         model.aux.rsp.rsp_dt = model.aux.rsp.period
             / (model.controls.rsp_target_steps_per_cycle as f64);
         model.dt_next =
@@ -428,26 +457,7 @@ pub fn rsp_setup_model(
             peos1 * model.controls.rsp.set_psurf_to_multiple_of_initial_p1;
     }
 
-    // Tail of `finish_load_model` (`star/private/read_model.f90:184-203`) and
-    // `model_builder` (`star/private/init.f90:1052-1064`).
-    model.aux.doing_finish_load_model = true;
-    let finish_post = (|| -> Result<(), StarError> {
-        if model.controls.calculate_brunt_b {
-            crate::hydro::brunt_surf::do_brunt_b(model)?;
-        }
-        if model.controls.calculate_brunt_n2 {
-            crate::hydro::brunt_surf::do_brunt_n2(model)?;
-        }
-        crate::evolve::support::do_report_rotation_info(model);
-        crate::evolve::support::do_report_age(model);
-        // `do_report` (`star/private/read_model.f90:198`, called from
-        // `star/private/init.f90:1046`) calls `set_phot_info`
-        // (`star/private/report.f90:327`).
-        crate::io::report::set_phot_info(model);
-        Ok(())
-    })();
-    model.aux.doing_finish_load_model = false;
-    finish_post?;
+    finish_load_model_rsp_tail(model)?;
 
     // `model_builder` caps `dt_next` after `finish_load_model` for a built
     // and a loaded model alike (`star/private/init.f90:1052-1053`,
@@ -516,53 +526,31 @@ pub fn rsp_one_step_with_extras(
     crate::hydro::vars::check_other_cgrav_step_call_points(model)?;
     let nz = model.nz;
     let dc = RspDerivedConsts::from_config(&model.controls.rsp, nz);
-    let chem = RspChemCache::from_controls(
-        &model.chem_id,
-        &model.job,
-        &model.controls,
-    )?;
+    let chem = module_chem(model)?;
 
     model.aux.rsp.just_set_velocities = false;
     if !model.aux.rsp.have_set_velocities {
+        // `star/private/rsp.f90:432-433` (the `hse_err` scan above it only prints).
+        model.aux.step_hist.need_to_save_profiles_now = true;
         model.aux.rsp.just_set_velocities = true;
         if model.controls.rsp.use_other_rsp_linear_analysis {
-            // Populate homogeneous `RSP` composition, microphysics, `gradT`,
-            // and `brunt_N2` before calling `other_rsp_linear_analysis`
-            // (`star/private/rsp.f90:441-466`).
+            // `star/private/rsp.f90:441-457`: `gradT_sub_grada`, `gradT`,
+            // `abar`, `zbar`, `X`, `Z` and `xa` from the module composition
+            // before `do_brunt_N2` (upstream sets no `Y` here).
             for k in 0..nz {
-                if k < model.abar.len() {
-                    model.abar[k] = chem.abar;
-                }
-                if k < model.zbar.len() {
-                    model.zbar[k] = chem.zbar;
-                }
-                if k < model.xh_mass.len() {
-                    model.xh_mass[k] = chem.x;
-                }
-                if k < model.yhe_mass.len() {
-                    model.yhe_mass[k] = chem.y;
-                }
-                if k < model.z_mass.len() {
-                    model.z_mass[k] = chem.z;
-                }
-                if model.species == chem.xa.len()
-                    && model.xa.len() >= nz * model.species
-                {
-                    model.cell_xa_mut(k).copy_from_slice(&chem.xa);
-                }
-            }
-            for k in 0..nz {
-                let yf =
-                    model.aux.rsp.y_face_rsp.get(k).copied().unwrap_or(0.0);
+                let yf = model.aux.rsp.y_face_rsp[k];
                 model.aux.mixing.gradt_sub_grada[k] = yf;
                 if k > 0 {
                     model.gradt[k] =
                         yf + 0.5 * (model.grada[k - 1] + model.grada[k]);
                 }
+                model.abar[k] = chem.abar;
+                model.zbar[k] = chem.zbar;
+                model.xh_mass[k] = chem.x;
+                model.z_mass[k] = chem.z;
+                model.cell_xa_mut(k).copy_from_slice(&chem.xa);
             }
-            if nz > 1 {
-                model.gradt[0] = model.gradt[1];
-            }
+            model.gradt[0] = model.gradt[1];
             model.controls.calculate_brunt_n2 = true;
             crate::hydro::brunt_surf::do_brunt_n2(model)?;
             if !extras.other_rsp_linear_analysis(model, &chem, log_dir)? {
@@ -574,17 +562,18 @@ pub fn rsp_one_step_with_extras(
         } else {
             get_lina_info(model, &chem, &dc, log_dir)?;
         }
+        // `star/private/rsp.f90:470-472`.
         model.aux.rsp.period_lin = model.aux.rsp.period;
-        if model.controls.rsp_target_steps_per_cycle > 0 {
-            model.aux.rsp.rsp_dt = model.aux.rsp.period
-                / (model.controls.rsp_target_steps_per_cycle as f64);
-            model.dt = model.aux.rsp.rsp_dt;
-        }
-        model.aux.cumulative_energy_error = 0.0;
+        model.aux.rsp.rsp_dt = model.aux.rsp.period
+            / (model.controls.rsp_target_steps_per_cycle as f64);
+        model.dt = model.aux.rsp.rsp_dt;
+        // `star/private/rsp.f90:473-475`: only the `_old` value is reset.
         model.aux.step_hist.cumulative_energy_error_old = 0.0;
         model.aux.rsp.time_sec = 0.0;
         model.aux.rsp.time_old_sec = 0.0;
-        set_random_velocities(model);
+        // `star/private/rsp.f90:477`.
+        model.aux.step_hist.need_to_save_profiles_now = true;
+        set_random_velocities(model)?;
     }
 
     // `s% do_history_file = s% RSP_have_set_velocities` (`star/private/rsp.f90:483`).
@@ -594,7 +583,7 @@ pub fn rsp_one_step_with_extras(
     }
 
     let counts = do1_step(model, &chem, &dc, log_dir)?;
-    copy_results(model, &dc);
+    copy_results(model, &dc)?;
     rsp_set_teff(model);
     Ok(counts)
 }
@@ -608,31 +597,49 @@ fn do1_step(
     let nz = model.nz;
     model.aux.rsp.id_step += 1;
 
-    let max_dt_fac = effective_max_timestep_factor(&model.controls);
+    // `star/private/rsp.f90:650-654`: `s% max_timestep_factor` and
+    // `s% max_timestep` are the general `&controls` values.
     let mut target_dt = f_min_mesa(
         model.aux.rsp.period
-            / (model.controls.rsp_target_steps_per_cycle.max(1) as f64),
-        model.dt * max_dt_fac,
+            / (model.controls.rsp_target_steps_per_cycle as f64),
+        model.dt * model.controls.ts_stop.max_timestep_factor,
     );
     if model.controls.rsp.max_dt > 0.0 {
         target_dt = f_min_mesa(target_dt, model.controls.rsp.max_dt);
     }
-    let max_dt_ctrl = effective_max_timestep(&model.controls);
-    if max_dt_ctrl > 0.0 {
-        target_dt = f_min_mesa(target_dt, max_dt_ctrl);
+    if model.controls.ts_stop.max_timestep > 0.0 {
+        target_dt = f_min_mesa(target_dt, model.controls.ts_stop.max_timestep);
     }
     model.dt = target_dt;
+    // `star/private/rsp.f90:657-664`: `is_bad(s% dt)` -> `mesa_error('do1_step 1')`.
+    if spyres_utils::is_bad(model.dt) {
+        return Err(StarError::InvalidInput(format!(
+            "RSP do1_step 1: bad dt={} (rsp_period={}, RSP_target_steps_per_cycle={})",
+            model.dt,
+            model.aux.rsp.period,
+            model.controls.rsp_target_steps_per_cycle
+        )));
+    }
 
     let max_dt = model.aux.rsp.min_dr_div_cs
         * model.controls.rsp.max_dt_times_min_dr_div_cs;
     if model.dt > max_dt {
+        // `star/private/rsp.f90:681`.
+        if model.controls.stop_for_bad_nums {
+            return Err(StarError::InvalidInput(format!(
+                "RSP do1_step 1: dt={} exceeds RSP_max_dt_times_min_dr_div_cs limit {max_dt} \
+                 with stop_for_bad_nums",
+                model.dt
+            )));
+        }
         model.dt = max_dt;
     }
-    let force_dt = effective_force_timestep(&model.controls);
-    if force_dt > 0.0 {
-        model.dt = force_dt;
+    // `star/private/rsp.f90:685`: only `s% force_timestep` overrides.
+    if model.controls.ts_stop.force_timestep > 0.0 {
+        model.dt = model.controls.ts_stop.force_timestep;
     }
-    if !(model.dt > 0.0 && model.dt.is_finite()) {
+    // `star/private/rsp.f90:687`.
+    if spyres_utils::is_bad(model.dt) || model.dt <= 0.0 {
         return Err(StarError::InvalidInput(format!(
             "RSP do1_step non-positive dt={}",
             model.dt
@@ -668,7 +675,10 @@ fn do1_step(
     if model.controls.rsp.max_dt_times_min_rad_diff_time > 0.0 {
         let mut min_dt = 1.0e99_f64;
         for k0 in 0..nz {
-            let mfp = model.aux.rsp.vol_rsp[k0] / model.opacity[k0];
+            // `star/private/rsp.f90:739`: `l = s% V(k)/s% opacity(k)`. Fortran
+            // is case-insensitive, so `s% V` is the velocity `s% v`, not the
+            // specific volume `s% Vol` the comment intends (#169).
+            let mfp = model.v[k0] / model.opacity[k0];
             let diff = CLIGHT * mfp / 3.0;
             let dr = if k0 + 1 < nz {
                 model.r[k0] - model.r[k0 + 1]
@@ -686,7 +696,7 @@ fn do1_step(
 
     calculate_work_integrals(model, dc, log_dir)?;
     let _rad = calculate_energies(model, dc, &wk);
-    gather_pulse_statistics(model, dc);
+    gather_pulse_statistics(model, dc)?;
     if model.controls.rsp_max_num_periods >= 0
         && (model.aux.rsp.num_periods as isize)
             >= model.controls.rsp_max_num_periods
@@ -723,28 +733,49 @@ fn get_lina_info(
             * spyres_math::pow2(model.r[k0])
             * model.aux.rsp.fr_rsp[k0];
     }
-    let nmodes = model.controls.rsp.nmodes.max(1);
+    let nmodes = model.controls.rsp.nmodes;
+    // `VEL` is `allocate(VEL(sz,15))` without initialization
+    // (`star/private/rsp.f90:357-358`), and `do_LINA` writes only its first
+    // `NMODES` columns, so `vel(i,2)` and `vel(i,3)` at `:394-395` read
+    // unset memory when `NMODES < 3` (#169).
+    if nmodes < 3 {
+        return Err(StarError::InvalidInput(format!(
+            "get_LINA_info: RSP_nmodes = {nmodes} < 3 leaves VEL(:,{}:3) unset before \
+             the velocity kick reads it (undefined upstream, #169)",
+            nmodes + 1
+        )));
+    }
     let l_surf = model.controls.rsp_l * dc.sunl;
     let lina = do_lina(model, chem, dc, &grid, l_surf, nmodes, log_dir)?;
-    for m in 0..nmodes.min(3) {
+    // `s% rsp_LINA_periods(1:NMODES)` (`star/private/rsp.f90:375-376`); the
+    // port keeps the first three, the only ones read later (history columns
+    // and `star/private/rsp_def.f90:389`).
+    for m in 0..3 {
         model.aux.rsp.lina_periods[m] = lina.periods_sec[m];
         model.aux.rsp.lina_growth_rates[m] = lina.growth_rates[m];
     }
     let mode_idx = model.controls.rsp.mode_for_setting_periodlin;
-    model.aux.rsp.period = lina
-        .periods_sec
-        .get(mode_idx)
-        .copied()
-        .unwrap_or(lina.periods_sec[0]);
+    // `star/private/rsp.f90:387-388`: an index past `NMODES` reads an entry
+    // `do_LINA` did not set this call (#169).
+    model.aux.rsp.period =
+        lina.periods_sec.get(mode_idx).copied().ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "get_LINA_info: RSP_mode_for_setting_PERIODLIN+1 = {} > RSP_nmodes = {nmodes} \
+                 reads an unset rsp_LINA_periods entry (undefined upstream, #169)",
+                mode_idx + 1
+            ))
+        })?;
 
     let amix1 = model.controls.rsp.fraction_1st_overtone;
     let amix2 = model.controls.rsp.fraction_2nd_overtone;
     let kick = 1.0e5 * model.controls.rsp.kick_vsurf_km_per_sec;
     model.v_center = 0.0;
     for i in 1..=nzn {
-        let v0 = lina.vel_modes.first().map_or(0.0, |v| v[i]);
-        let v1 = lina.vel_modes.get(1).map_or(0.0, |v| v[i]);
-        let v2 = lina.vel_modes.get(2).map_or(0.0, |v| v[i]);
+        let (v0, v1, v2) = (
+            lina.vel_modes[0][i],
+            lina.vel_modes[1][i],
+            lina.vel_modes[2][i],
+        );
         model.v[nzn - i] =
             kick * ((1.0 - amix1 - amix2) * v0 + amix1 * v1 + amix2 * v2);
     }
@@ -752,18 +783,194 @@ fn get_lina_info(
     Ok(())
 }
 
-fn set_random_velocities(model: &mut StarModel) {
+/// The part of `finish_load_model` before `RSP_setup_part1`
+/// (`star/private/read_model.f90:84-147`): mesh quantities from `dq`
+/// (`set_qs`, `set_m_and_dm`, `set_m_grav_and_grav`, `set_dm_bar`),
+/// `reset_epsnuc_vectors`, the rotation set-up and the cleared vectors.
+fn finish_load_model_rsp_pre(
+    model: &mut StarModel,
+    restart: bool,
+) -> Result<(), StarError> {
+    let nz = model.nz;
+    model.brunt_b.fill(0.0);
+    model.set_qs();
+    model.set_m_and_dm();
+    model.set_m_grav_and_grav()?;
+    model.set_dm_bar();
+    crate::init::load_model::reset_epsnuc_vectors(model);
+    // `read_model.f90:102-129`.
+    if model.controls.rotation_flag {
+        if model.aux.have_j_rot {
+            crate::hydro::rotation::use_xh_to_update_i_rot(model);
+            for k in 0..nz {
+                model.omega[k] = model.j_rot[k] / model.aux.i_rot[k];
+            }
+        } else {
+            crate::hydro::rotation::use_xh_to_update_i_rot_and_j_rot(model);
+        }
+        model.pack_xh();
+    }
+    // `read_model.f90:131-147`.
+    model.d_mix.fill(0.0);
+    model.aux.mixing.adjust_mlt_gradt_fraction.fill(-1.0);
+    model.eps_mdot.fill(0.0);
+    model.aux.mixing.dvc_dt_tdc.fill(0.0);
+    model.eps_grav_ad.fill(
+        <crate::state::star_ad::StarAdOrder1 as crate::state::star_ad::StarAdExt>::ZERO,
+    );
+    model.aux.ergs_error.fill(0.0);
+    if !restart {
+        model.aux.st_start.have_st_start_info = false;
+    }
+    if model.controls.do_element_diffusion {
+        model.aux.edv.fill(0.0);
+    }
+    if model.controls.u_flag {
+        model.aux.u_face_ad.fill(
+            <crate::state::star_ad::StarAdOrder1 as crate::state::star_ad::StarAdExt>::ZERO,
+        );
+        model.aux.p_face_ad.fill(
+            <crate::state::star_ad::StarAdOrder1 as crate::state::star_ad::StarAdExt>::ZERO,
+        );
+    }
+    model.aux.flux_limit_r.fill(0.0);
+    model.aux.flux_limit_lambda.fill(0.0);
+    Ok(())
+}
+
+/// `set_vars` between `RSP_setup_part1` and `RSP_setup_part2` in
+/// `finish_load_model` (`star/private/read_model.f90:153-173`), for loads,
+/// builds and photo restarts alike.
+fn finish_load_model_rsp_set_vars(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    if !model.aux.have_mlt_vc {
+        model.aux.okay_to_set_mlt_vc = true;
+    }
+    model.aux.doing_finish_load_model = true;
+    let set_vars_res = crate::hydro::vars::set_vars(model);
+    model.aux.doing_finish_load_model = false;
+    set_vars_res?;
+    if model.controls.rotation_flag {
+        model.aux.step_hist.total_angular_momentum =
+            Some(crate::hydro::rotation::total_angular_momentum(model));
+    }
+    Ok(())
+}
+
+/// Tail of `finish_load_model` after `RSP_setup_part2`
+/// (`star/private/read_model.f90:184-203`).
+fn finish_load_model_rsp_tail(model: &mut StarModel) -> Result<(), StarError> {
+    model.aux.doing_finish_load_model = true;
+    let finish_post = (|| -> Result<(), StarError> {
+        if model.controls.calculate_brunt_b {
+            crate::hydro::brunt_surf::do_brunt_b(model)?;
+        }
+        if model.controls.calculate_brunt_n2 {
+            crate::hydro::brunt_surf::do_brunt_n2(model)?;
+        }
+        crate::evolve::support::do_report_rotation_info(model);
+        crate::evolve::support::do_report_age(model);
+        // `do_report` (`star/private/read_model.f90:198`) calls
+        // `set_phot_info` (`star/private/report.f90:327`).
+        crate::io::report::set_phot_info(model);
+        Ok(())
+    })();
+    model.aux.doing_finish_load_model = false;
+    finish_post
+}
+
+/// The `photo_*` arrays `rsp_photo_in` reads and `finish_rsp_photo_in`
+/// copies back after `set_vars` (`star/private/rsp_def.f90:452-482`).
+struct RspPhotoArrays {
+    t: Vec<f64>,
+    pgas: Vec<f64>,
+    prad: Vec<f64>,
+    egas: Vec<f64>,
+    erad: Vec<f64>,
+    opacity: Vec<f64>,
+    csound: Vec<f64>,
+    cp: Vec<f64>,
+    qq: Vec<f64>,
+    r: Vec<f64>,
+    vol: Vec<f64>,
+    et: Vec<f64>,
+    v: Vec<f64>,
+    m: Vec<f64>,
+    dm: Vec<f64>,
+    dm_bar: Vec<f64>,
+}
+
+impl RspPhotoArrays {
+    fn take(model: &StarModel) -> Self {
+        let n = model.nz;
+        let rsp = &model.aux.rsp;
+        Self {
+            t: model.t[..n].to_vec(),
+            pgas: model.pgas[..n].to_vec(),
+            prad: model.prad[..n].to_vec(),
+            egas: rsp.egas_rsp[..n].to_vec(),
+            erad: rsp.erad_rsp[..n].to_vec(),
+            opacity: model.opacity[..n].to_vec(),
+            csound: model.csound[..n].to_vec(),
+            cp: model.cp[..n].to_vec(),
+            qq: rsp.qq_rsp[..n].to_vec(),
+            r: model.r[..n].to_vec(),
+            vol: rsp.vol_rsp[..n].to_vec(),
+            et: rsp.et_rsp[..n].to_vec(),
+            v: model.v[..n].to_vec(),
+            m: model.m[..n].to_vec(),
+            dm: model.dm[..n].to_vec(),
+            dm_bar: model.dm_bar[..n].to_vec(),
+        }
+    }
+
+    /// `finish_rsp_photo_in` (`star/private/rsp_def.f90:452-482`): the
+    /// restored arrays, `Peos = Pgas + Prad`, then `set_rmid(s, 1, NZN)`.
+    fn restore(self, model: &mut StarModel) -> Result<(), StarError> {
+        let n = model.nz;
+        model.t[..n].copy_from_slice(&self.t);
+        model.pgas[..n].copy_from_slice(&self.pgas);
+        model.prad[..n].copy_from_slice(&self.prad);
+        for k in 0..n {
+            model.peos[k] = model.pgas[k] + model.prad[k];
+        }
+        model.aux.rsp.egas_rsp[..n].copy_from_slice(&self.egas);
+        model.aux.rsp.erad_rsp[..n].copy_from_slice(&self.erad);
+        model.opacity[..n].copy_from_slice(&self.opacity);
+        model.csound[..n].copy_from_slice(&self.csound);
+        model.cp[..n].copy_from_slice(&self.cp);
+        model.aux.rsp.qq_rsp[..n].copy_from_slice(&self.qq);
+        model.r[..n].copy_from_slice(&self.r);
+        model.aux.rsp.vol_rsp[..n].copy_from_slice(&self.vol);
+        model.aux.rsp.et_rsp[..n].copy_from_slice(&self.et);
+        model.v[..n].copy_from_slice(&self.v);
+        model.m[..n].copy_from_slice(&self.m);
+        model.dm[..n].copy_from_slice(&self.dm);
+        model.dm_bar[..n].copy_from_slice(&self.dm_bar);
+        model.set_rmid()
+    }
+}
+
+/// `set_random_velocities` (`star/private/rsp.f90:204-217`).
+///
+/// # Errors
+/// Returns [`StarError`] if the generator's restored indices are invalid.
+pub(crate) fn set_random_velocities(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
     let nzn = model.nz;
     let (avel, arnd) = (model.controls.rsp.avel, model.controls.rsp.arnd);
     if avel != 0.0 || arnd != 0.0 {
         for i in 1..=nzn {
             let k0 = nzn - i;
-            let rv = model.aux.rsp.rng.next_f64();
+            let rv = model.aux.rsp.rng.next_f64()?;
             model.v[k0] += 1.0e5 * (i as f64) / (nzn as f64)
                 * (avel + arnd * (2.0 * rv - 1.0));
         }
         model.aux.rsp.have_set_velocities = true;
     }
+    Ok(())
 }
 
 /// Executes post-step 3D map output and history file switching when
@@ -814,16 +1021,18 @@ pub fn rsp_after_step_map(
                 ))
             })?;
             let (col_names, col_specs) =
-                parse_rsp_map_columns(&text, &extra_names)?;
+                parse_rsp_map_columns(&text, cols_filename, &extra_names)?;
             if model.controls.rsp.map_filename.trim().is_empty() {
                 model.controls.rsp.map_filename = String::from("map.data");
             }
-            let hist_name = model.controls.rsp.map_history_filename.trim();
-            if hist_name.is_empty() {
-                return Err(StarError::InvalidInput(String::from(
-                    "rsp_map_history_filename must be non-empty when rsp_write_map is active",
-                )));
-            }
+            // `s% star_history_name = s% RSP_map_history_filename`
+            // (`star/private/rsp.f90:535`), with no check on its value.
+            let hist_name = model
+                .controls
+                .rsp
+                .map_history_filename
+                .trim_end()
+                .to_owned();
             let hdr = format_rsp_map_header(&col_names);
             if let Some(dir) = log_dir {
                 fs::create_dir_all(dir).map_err(|e| {
@@ -844,17 +1053,14 @@ pub fn rsp_after_step_map(
             model.aux.rsp.writing_map = true;
             model.aux.rsp.done_writing_map = false;
             model.controls.output.need_to_set_history_names_etc = true;
-            model.controls.output.star_history_name = hist_name.to_owned();
+            model.controls.output.star_history_name = hist_name;
             model.aux.rsp.fase0 = model.aux.rsp.time_sec;
             col_specs
         };
 
-        let phase = if model.aux.rsp.period == 0.0 {
-            0.0
-        } else {
-            (model.aux.rsp.time_sec - model.aux.rsp.fase0)
-                / model.aux.rsp.period
-        };
+        // `star/private/rsp.f90:538` (no guard on `rsp_period`).
+        let phase = (model.aux.rsp.time_sec - model.aux.rsp.fase0)
+            / model.aux.rsp.period;
         let ibotom =
             RspDerivedConsts::from_config(&model.controls.rsp, model.nz).ibotom;
         let rows = format_rsp_map_rows(

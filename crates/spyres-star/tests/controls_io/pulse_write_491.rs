@@ -97,7 +97,18 @@ fn osc_writer_matches_gfortran_bytes() {
     let got = write_osc_data(&g, &rows, "r26.4.1", DEFAULT_FORMAT_FOR_OSC_DATA)
         .expect("default format");
     assert_eq!(got, section("osc"));
-    assert!(write_osc_data(&g, &rows, "r26.4.1", "(1P4E20.12)").is_err());
+    // `format_for_osc_data` is a run-time format string
+    // (`star/private/pulse_osc.f90:594-597`): any format gfortran accepts.
+    for (fmt, name) in [
+        ("(1P4E20.12)", "osc_1p4e20"),
+        ("(3(1x,ES23.15E3))", "osc_es_groups"),
+        ("(1P5E16.9,x)", "osc_1p5e16"),
+    ] {
+        let got = write_osc_data(&g, &rows, "r26.4.1", fmt).expect(fmt);
+        assert_eq!(got, section(name), "{fmt}");
+    }
+    // A malformed format is gfortran's run-time format error.
+    assert!(write_osc_data(&g, &rows, "r26.4.1", "(1P4E20.12").is_err());
 }
 
 #[test]

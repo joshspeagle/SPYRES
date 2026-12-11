@@ -159,10 +159,13 @@ pub struct StarJobControls {
     pub save_stella_data_filename: String,
     /// Nuclear reaction network name (`"basic.net"` default).
     pub net_name: String,
-    /// Whether to switch nuclear reaction networks (`change_net` or `change_initial_net`).
+    /// Whether to switch nuclear reaction networks, on restarts as well
+    /// (`change_net`).
     pub change_net: bool,
-    /// `change_initial_net` on its own, which `build_rsp_model` reads without
-    /// `change_net` (`star/private/rsp.f90:82-86`).
+    /// Whether to switch nuclear reaction networks except on a photo restart
+    /// (`change_initial_net`, `star/job/run_star_support.f90:1666, 1695,
+    /// 1912`); the only flag `build_rsp_model` reads
+    /// (`star/private/rsp.f90:82`).
     #[serde(default)]
     pub change_initial_net: bool,
     /// Target nuclear reaction network name (`new_net_name`).

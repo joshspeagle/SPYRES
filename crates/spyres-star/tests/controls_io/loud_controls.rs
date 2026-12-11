@@ -74,22 +74,31 @@ fn test_terminal_output_keys_pass_strict_validation_and_are_recorded() {
         .iter()
         .map(|(_, k)| k.as_str())
         .collect();
-    let bundle_ok = term_bundle.controls.output.terminal_interval;
-    assert_eq!(bundle_ok, 10);
+    let out = &term_bundle.controls.output;
+    assert_eq!(out.terminal_interval, 10);
+    assert_eq!(out.write_header_frequency, 10);
+    assert_eq!(out.trace_history_value_name[0], "rel_E_err");
+    assert_eq!(out.trace_history_value_name.len(), 50);
+    assert_eq!(out.extra_terminal_output_file, "log1");
     for key in [
         "show_log_description_at_start",
         "pause_before_terminate",
         "first_model_for_timing",
         "warn_run_star_extras",
-        "write_header_frequency",
-        "trace_history_value_name",
-        "extra_terminal_output_file",
         "report_solver_progress",
         "warning_limit_for_max_residual",
     ] {
         assert!(recorded.contains(&key), "{key} not recorded: {recorded:?}");
     }
-    for key in ["terminal_interval", "num_trace_history_values"] {
+    // The terminal header, summary and trace values are written to
+    // `extra_terminal_output_file` (`star/private/do_one_utils.f90:116-501`).
+    for key in [
+        "terminal_interval",
+        "num_trace_history_values",
+        "write_header_frequency",
+        "trace_history_value_name",
+        "extra_terminal_output_file",
+    ] {
         assert!(
             CONTROLS_SUPPORTED.contains(&key),
             "{key} must be supported: {recorded:?}"
@@ -379,7 +388,9 @@ fn test_missing_files_stages_and_removed_clamps_behave_strictly() {
         "&controls\n  read_extra_controls_inlist(1) = .true.\n  extra_controls_inlist_name(1) = 'no_such_extra'\n/\n",
     )
     .expect("write missing inc");
-    assert!(InlistBundle::from_file(&missing_inc).is_err());
+    // A missing extra `&controls` inlist ends the reading silently
+    // (`star/private/ctrls_io.f90:672-676, 706, 628-638`, #941).
+    assert!(InlistBundle::from_file(&missing_inc).is_ok());
 
     let skipped_inc = tmp.root.join("inlist_skipped_inc");
     fs::write(

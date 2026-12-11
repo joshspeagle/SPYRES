@@ -48,9 +48,7 @@ fn target_rejects_duplicate_knots_matching_mesa_interp_pm() {
     assert!(
         RelaxEntropyTarget::new(&[0.0, 0.5, 0.5], &[1.0, 2.0, 3.0]).is_err()
     );
-    assert!(
-        RelaxEntropyTarget::new(&[0.0, 1.0, 0.5], &[1.0, 2.0, 3.0]).is_ok()
-    );
+    assert!(RelaxEntropyTarget::new(&[0.0, 1.0, 0.5], &[1.0, 2.0, 3.0]).is_ok());
 }
 
 /// A 1 Msun ZAMS model and a target entropy profile equal to

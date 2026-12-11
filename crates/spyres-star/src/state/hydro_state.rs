@@ -133,6 +133,11 @@ pub struct HydroAuxState {
     /// [`Self::flux_limit_r`] (`hydro_temperature.f90:112-123`).
     #[serde(default)]
     pub flux_limit_lambda: Vec<f64>,
+    /// Per-cell opacity multiplier `extra_opacity_factor(k)`: the
+    /// `other_opacity_factor` hook's values under `use_other_opacity_factor`,
+    /// else `opacity_factor` (`star/private/micro.f90:152-156`).
+    #[serde(default)]
+    pub extra_opacity_factor: Vec<f64>,
     /// Per-cell energy-equation terms in $\mathrm{erg\,g^{-1}\,s^{-1}}$
     /// as the last energy-equation evaluation stored them; output only.
     /// `dL_dm(k)` (`star/private/hydro_energy.f90:94`).
@@ -213,6 +218,10 @@ pub struct HydroAuxState {
     pub irradiation_heat: Vec<f64>,
     /// Turbulent energy work cell heating $E_{q,k}$ (`Eq_ad`).
     pub eq_ad: Vec<StarAdOrder1>,
+    /// TDC face eddy-viscosity energy `Chi_ad` in erg, stored by
+    /// `compute_Chi_div_w_face` (`star/private/tdc_hydro.f90:290-291`).
+    #[serde(default)]
+    pub chi_ad: Vec<StarAdOrder1>,
     /// Turbulent specific kinetic energy $e_{\mathrm{trb},k}$ in $\mathrm{erg\,g^{-1}}$ (`etrb`).
     pub etrb: Vec<f64>,
     /// Start-of-step turbulent specific kinetic energy $e_{\mathrm{trb,start},k}$ (`etrb_start`).
@@ -265,6 +274,21 @@ pub struct HydroAuxState {
     /// (`star/private/hydro_vars.f90:744`). Length `nz`.
     #[serde(default)]
     pub r_start: Vec<f64>,
+    /// Start-of-step gravitational mass $m_{\mathrm{grav,start},k}$ in g
+    /// (`m_grav_start`), set from `m_grav` in `save_start_values`
+    /// (`star/private/struct_burn_mix.f90:329`). Length `nz`.
+    #[serde(default)]
+    pub m_grav_start: Vec<f64>,
+    /// Start-of-step temperature $T_{\mathrm{start},k}$ in K (`T_start`),
+    /// reset to `-1d99` by `reset_starting_vectors`
+    /// (`star/private/star_utils.f90:1568`) and latched with `lnT_start` by
+    /// `set_basic_vars` (`star/private/hydro_vars.f90:723-726`). Length `nz`.
+    #[serde(default)]
+    pub t_start: Vec<f64>,
+    /// Face velocity of the work term `vc` in cm s^-1, set by `set_rv_info`
+    /// (`star/private/star_utils.f90:2972-2985`). Length `nz`.
+    #[serde(default)]
+    pub vc: Vec<f64>,
     /// Start-of-step volumetric cell mid-radius $r_{\mathrm{mid,start},k}$ in cm
     /// (`rmid_start`), reset to `-1.0e99` in `reset_starting_vectors`
     /// (`star/private/star_utils.f90:1570`) and latched when
@@ -328,6 +352,17 @@ pub struct HydroAuxState {
     pub k_for_test_cpt_abs_mdot_div_l: usize,
     /// Rayleigh-Taylor instability face kinematic diffusivity $\eta_{\mathrm{RTI},k}$ (`eta_RTI`).
     pub eta_rti: Vec<f64>,
+    /// Surface hydrogen mass fraction stored by the last `do_report`
+    /// (`s% surface_h1 = surface_avg_x(s,h1)`, `star/private/report.f90:260`),
+    /// read by `set_RTI_mixing_info` (`star/private/mix_info.f90:2010`).
+    /// `None` before the first report, when upstream's `surface_h1` is unset.
+    #[serde(default)]
+    pub report_surface_h1: Option<f64>,
+    /// Start-of-step face pressure `Peos_face_start(k) = get_Peos_face_val(s,k)`
+    /// in dyn cm^-2, stored by `save_start_values`
+    /// (`star/private/struct_burn_mix.f90:300`).
+    #[serde(default)]
+    pub peos_face_start: Vec<f64>,
     /// Rayleigh-Taylor instability cell kinematic diffusivity $\eta_{\mathrm{mid,RTI},k}$ (`etamid_RTI`).
     pub etamid_rti: Vec<f64>,
     /// Rayleigh-Taylor instability Lagrangian diffusion coefficient $\sigma_{\mathrm{RTI},k}$ (`sig_RTI`).
@@ -392,11 +427,29 @@ pub struct HydroAuxState {
     /// zero otherwise.
     #[serde(default)]
     pub d_fp_rot_dw_div_wc: Vec<f64>,
+    /// `s% i_rot(k)% d1Array(i_w_div_wc_00)`, cm^2, set by `eval_i_rot`
+    /// (`star/private/hydro_rotation.f90:222`) and the tidal blend.
+    #[serde(default)]
+    pub d_i_rot_dw_div_wc: Vec<f64>,
+    /// The `s% *_avg_surf` scalars stored by `set_surf_avg_rotation_info`
+    /// (`star/private/hydro_rotation.f90:588-739`).
+    #[serde(default)]
+    pub surf_avg_rot: crate::io::report::SurfAvgRotationInfo,
     /// $\partial f_{T,\mathrm{rot},k} / \partial |\omega/\omega_{\mathrm{crit}}|_k$
     /// (`ft_rot(k)% d1Array(i_w_div_wc_00)`, `hydro_rotation.f90:799-804`);
     /// zero without `w_div_wc_flag`.
     #[serde(default)]
     pub d_ft_rot_dw_div_wc: Vec<f64>,
+    /// Polar radius of the Roche-deformed shell at face `k` in cm
+    /// (`r_polar`, set by `set_rotation_info`,
+    /// `star/private/hydro_rotation.f90:556-572`). Length `nz`.
+    #[serde(default)]
+    pub r_polar: Vec<f64>,
+    /// Equatorial radius of the Roche-deformed shell at face `k` in cm
+    /// (`r_equatorial`, set by `set_rotation_info`,
+    /// `star/private/hydro_rotation.f90:556-572`). Length `nz`.
+    #[serde(default)]
+    pub r_equatorial: Vec<f64>,
     /// Face specific moment of inertia $i_{\mathrm{rot},k}$ in $\mathrm{cm^2}$ (`i_rot`).
     pub i_rot: Vec<f64>,
     /// Logarithmic radius derivative $\partial i_{\mathrm{rot},k} / \partial \ln r_k$ (`d_i_rot_dlnR`).
@@ -458,6 +511,11 @@ pub struct HydroAuxState {
     /// `star/private/hydro_vars.f90:572-579`).
     #[serde(skip)]
     pub other_alpha_mlt: Option<StarModelHookHandle>,
+    /// Optional custom per-cell opacity factor hook (`other_opacity_factor`,
+    /// `star/private/micro.f90:152-156`), which fills
+    /// [`Self::extra_opacity_factor`].
+    #[serde(skip)]
+    pub other_opacity_factor: Option<StarModelHookHandle>,
     /// Optional custom screening hook (`other_screening`,
     /// `star/private/net.f90:79-82`).
     #[serde(skip)]
@@ -467,6 +525,55 @@ pub struct HydroAuxState {
     /// `star/private/kap_support.f90:481-487`).
     #[serde(skip)]
     pub other_kap_get: Option<crate::micro::other_hooks::OtherKapGetHandle>,
+    /// Optional `other_mlt_results` hook (`star/private/turb_support.f90:176-181`).
+    /// The default `null_other_mlt_results` leaves its outputs unset.
+    #[serde(skip)]
+    pub other_mlt_results:
+        Option<crate::state::aux_hooks::OtherMltResultsHandle>,
+    /// Optional `other_eval_i_rot` hook, used by `set1_i_rot` when
+    /// `use_other_eval_i_rot` (`star/private/hydro_rotation.f90:325-326`).
+    #[serde(skip)]
+    pub other_eval_i_rot: Option<crate::state::aux_hooks::OtherEvalIRotHandle>,
+    /// Optional `other_eval_fp_ft` hook, used by `set_rotation_info` when
+    /// `use_other_eval_fp_ft` (`star/private/hydro_rotation.f90:552-555`).
+    #[serde(skip)]
+    pub other_eval_fp_ft: Option<crate::state::aux_hooks::OtherEvalFpFtHandle>,
+    /// Optional `other_accreting_state` hook
+    /// (`star/private/eps_mdot.f90:571-574`); `None` is
+    /// `null_other_accreting_state`.
+    #[serde(skip)]
+    pub other_accreting_state:
+        Option<crate::mesh::eps_mdot::OtherAccretingStateHandle>,
+    /// Optional `other_close_gaps` hook (`star/private/mix_info.f90:1082-1105`).
+    /// Upstream installs no default (`other_close_gaps => null()`,
+    /// `star_data/public/star_data_procedures.inc:131-132`).
+    #[serde(skip)]
+    pub other_close_gaps: Option<crate::state::aux_hooks::OtherCloseGapsHandle>,
+    /// Optional `other_D_mix` hook (`star/private/mix_info.f90:276-279`);
+    /// `None` is `null_other_D_mix`.
+    #[serde(skip)]
+    pub other_d_mix: Option<StarModelHookHandle>,
+    /// Optional `other_am_mixing` hook (`star/private/mix_info.f90:1736-1739`);
+    /// `None` is `null_other_am_mixing`, which only sets `ierr = 0`.
+    #[serde(skip)]
+    pub other_am_mixing: Option<StarModelHookHandle>,
+    /// Optional `other_after_set_mixing_info` hook
+    /// (`star/private/mix_info.f90:233-234`); `None` is
+    /// `default_other_after_set_mixing_info`.
+    #[serde(skip)]
+    pub other_after_set_mixing_info: Option<StarModelHookHandle>,
+    /// Optional `other_brunt` hook (`star/private/brunt.f90:59-60`); `None`
+    /// is `default_other_brunt`.
+    #[serde(skip)]
+    pub other_brunt: Option<StarModelHookHandle>,
+    /// Optional `other_brunt_smoothing` hook (`star/private/brunt.f90:85-86`);
+    /// `None` is `null_other_brunt_smoothing`.
+    #[serde(skip)]
+    pub other_brunt_smoothing: Option<StarModelHookHandle>,
+    /// Optional custom neutrino-loss hook (`other_neu`,
+    /// `star/private/neu.f90:78-83`); `None` is `null_other_neu`.
+    #[serde(skip)]
+    pub other_neu: Option<crate::micro::other_hooks::OtherNeuHandle>,
     /// Optional `set_op_mono_factors` routine (`s% set_op_mono_factors`,
     /// `star/private/net.f90:676-683`); `None` is
     /// `default_set_op_mono_factors` (`:779-787`).
@@ -506,6 +613,10 @@ pub struct HydroAuxState {
     pub mass_correction: Vec<f64>,
     /// Extra face gravitational acceleration $g_{\mathrm{extra},k}$ (`extra_grav`).
     pub extra_grav: Vec<StarAdOrder1>,
+    /// Extra cell pressure $P_{\mathrm{extra},k}$ in
+    /// $\mathrm{erg\,cm^{-3}}$ set by the `other_pressure` hook
+    /// (`extra_pressure`, `star_data/public/star_data_step_work.inc:283`).
+    pub extra_pressure: Vec<StarAdOrder1>,
     /// Turbulent viscosity face acceleration $U_{q,k}$ (`Uq_ad`).
     pub uq_ad: Vec<StarAdOrder1>,
     /// EOS specific internal energy composition partials $\partial\ln e_k/\partial X_{j,k}$
@@ -673,6 +784,7 @@ impl HydroAuxState {
             eps_grav_composition_term: vec![0.0; nz],
             flux_limit_r: vec![0.0; nz],
             flux_limit_lambda: vec![0.0; nz],
+            extra_opacity_factor: vec![1.0; nz],
             dl_dm: vec![0.0; nz],
             dwork_dm: vec![0.0; nz],
             energy_sources: vec![0.0; nz],
@@ -701,6 +813,7 @@ impl HydroAuxState {
             eps_phase_separation: vec![0.0; nz],
             irradiation_heat: vec![0.0; nz],
             eq_ad: vec![StarAdOrder1::ZERO; nz],
+            chi_ad: vec![StarAdOrder1::ZERO; nz],
             etrb: vec![0.0; nz],
             etrb_start: vec![0.0; nz],
             et_rsp_old: vec![0.0; nz],
@@ -713,6 +826,9 @@ impl HydroAuxState {
             dxh_u: vec![0.0; nz],
             dxh_alpha_rti: vec![0.0; nz],
             rho_start: vec![-1.0e99; nz],
+            m_grav_start: vec![0.0; nz],
+            t_start: vec![-1.0e99; nz],
+            vc: vec![0.0; nz],
             r_start: vec![-1.0e99; nz],
             rmid_start: vec![-1.0e99; nz],
             dudt_rti: vec![0.0; nz],
@@ -733,6 +849,8 @@ impl HydroAuxState {
             k_for_test_cpt_abs_mdot_div_l: 1,
             k_const_mass: 0,
             eta_rti: vec![0.0; nz],
+            report_surface_h1: None,
+            peos_face_start: Vec::new(),
             etamid_rti: vec![0.0; nz],
             sig_rti: vec![0.0; nz],
             sigmid_rti: vec![0.0; nz],
@@ -755,7 +873,11 @@ impl HydroAuxState {
             ft_rot: vec![1.0; nz],
             d_ft_rot_dlnr: vec![0.0; nz],
             d_fp_rot_dw_div_wc: vec![0.0; nz],
+            d_i_rot_dw_div_wc: vec![0.0; nz],
+            surf_avg_rot: crate::io::report::SurfAvgRotationInfo::default(),
             d_ft_rot_dw_div_wc: vec![0.0; nz],
+            r_polar: vec![0.0; nz],
+            r_equatorial: vec![0.0; nz],
             i_rot: vec![0.0; nz],
             d_i_rot_dlnr: vec![0.0; nz],
             tidal_deformation: None,
@@ -780,8 +902,20 @@ impl HydroAuxState {
             other_cgrav: None,
             other_j_for_adjust_j_lost: None,
             other_alpha_mlt: None,
+            other_opacity_factor: None,
             other_screening: None,
             other_kap_get: None,
+            other_neu: None,
+            other_brunt: None,
+            other_close_gaps: None,
+            other_accreting_state: None,
+            other_mlt_results: None,
+            other_eval_i_rot: None,
+            other_eval_fp_ft: None,
+            other_d_mix: None,
+            other_am_mixing: None,
+            other_after_set_mixing_info: None,
+            other_brunt_smoothing: None,
             set_op_mono_factors: None,
             op_mono_factors: None,
             other_surface_pt: None,
@@ -793,6 +927,7 @@ impl HydroAuxState {
             smoothed_brunt_b: vec![0.0; nz],
             mass_correction: vec![1.0; nz],
             extra_grav: vec![StarAdOrder1::ZERO; nz],
+            extra_pressure: vec![StarAdOrder1::ZERO; nz],
             uq_ad: vec![StarAdOrder1::ZERO; nz],
             dln_e_dxa_for_partials: vec![0.0; nz * species],
             dln_peos_dxa_for_partials: vec![0.0; nz * species],
@@ -897,7 +1032,10 @@ impl HydroAuxState {
             &mut self.d_fp_rot_dlnr,
             &mut self.d_ft_rot_dlnr,
             &mut self.d_fp_rot_dw_div_wc,
+            &mut self.d_i_rot_dw_div_wc,
             &mut self.d_ft_rot_dw_div_wc,
+            &mut self.r_polar,
+            &mut self.r_equatorial,
             &mut self.i_rot,
             &mut self.d_i_rot_dlnr,
             &mut self.am_nu_non_rot,
@@ -921,12 +1059,16 @@ impl HydroAuxState {
             &mut self.eps_mdot_old,
             &mut self.e_field,
             &mut self.g_field_element_diffusion,
+            &mut self.extra_opacity_factor,
         ] {
             v.resize(nz, 0.0);
         }
         self.p_face_start.resize(nz, -1.0);
         self.rho_start.resize(nz, -1.0e99);
         self.r_start.resize(nz, -1.0e99);
+        self.m_grav_start.resize(nz, 0.0);
+        self.t_start.resize(nz, -1.0e99);
+        self.vc.resize(nz, 0.0);
         self.rmid_start.resize(nz, -1.0e99);
         self.pvsc_start.resize(nz, PVSC_START_UNSET);
         for v in [
@@ -938,7 +1080,9 @@ impl HydroAuxState {
         }
         for ad in [
             &mut self.eq_ad,
+            &mut self.chi_ad,
             &mut self.extra_grav,
+            &mut self.extra_pressure,
             &mut self.uq_ad,
             &mut self.u_face_ad,
             &mut self.p_face_ad,

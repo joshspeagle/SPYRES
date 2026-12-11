@@ -406,6 +406,9 @@ fn load_full_snapshot(
         m.m[k] = case.reals[&format!("in:m_{k}")];
         m.q[k] = case.reals[&format!("in:q_{k}")];
         m.m_grav[k] = case.reals[&format!("in:m_grav_{k}")];
+        // The driver sets `m_grav_start(k) = m(k) = m_grav(k)` (lines 348-349
+        // of `benchmarks/fortran_mesa/hydro_eqns_oracles/gen_hydro_eqns_oracles.f90`).
+        m.aux.m_grav_start[k] = m.m_grav[k];
         m.cgrav[k] = case.reals[&format!("in:cgrav_{k}")];
         m.lnd[k] = case.reals[&format!("in:lnd_{k}")];
         m.rho[k] = case.reals[&format!("in:rho_{k}")];
@@ -912,6 +915,9 @@ fn verify_temperature_and_rsp_lsurf(cases: &HashMap<String, OracleCase>) {
         m.dm_bar[k] = c_in.reals[&format!("in:dm_bar_{k}")];
         m.dq[k] = c_in.reals[&format!("in:dq_{k}")];
         m.m_grav[k] = c_in.reals[&format!("in:m_grav_{k}")];
+        // The driver sets `m_grav_start(k) = m(k) = m_grav(k)` (lines 348-349
+        // of `benchmarks/fortran_mesa/hydro_eqns_oracles/gen_hydro_eqns_oracles.f90`).
+        m.aux.m_grav_start[k] = m.m_grav[k];
         m.gradt[k] = c_in.reals[&format!("in:gradT_{k}")];
         m.gradr[k] = c_in.reals[&format!("in:gradr_{k}")];
         m.gradt_ad[k] = load_ad_from_case(c_in, &format!("gradT_ad_{k}"));
@@ -1667,12 +1673,14 @@ fn test_wave2_hydro_validation_guards_and_clean_deferrals() {
         .expect_err("short v under !u_flag must error");
     assert!(matches!(err_v, StarError::InvalidInput(_)));
 
-    // #742: RTI_C_X_factor != 0 stays cleanly deferred on surface_h1
+    // RTI_C_X_factor != 0 before the first do_report reads an unset
+    // s% surface_h1 (star/private/mix_info.f90:2010, report.f90:260; #169).
     m_rti.v = vec![0.0; 4];
     m_rti.controls.rti_c_x_factor = 0.1;
-    let err_742 = set_rti_mixing_info(&mut m_rti)
-        .expect_err("RTI_C_X_factor != 0 cleanly deferred (#742)");
-    assert!(err_742.to_string().contains("#742"));
+    m_rti.aux.report_surface_h1 = None;
+    let err_h1 = set_rti_mixing_info(&mut m_rti)
+        .expect_err("RTI_C_X_factor != 0 before the first report");
+    assert!(err_h1.to_string().contains("surface_h1"));
 }
 
 #[test]
@@ -1767,6 +1775,9 @@ fn test_wave2_hydro_bad_num_and_store_partials_error_semantics() {
         mt.dm_bar[k] = c_in.reals[&format!("in:dm_bar_{k}")];
         mt.dq[k] = c_in.reals[&format!("in:dq_{k}")];
         mt.m_grav[k] = c_in.reals[&format!("in:m_grav_{k}")];
+        // The driver sets `m_grav_start(k) = m(k) = m_grav(k)` (lines 348-349
+        // of `benchmarks/fortran_mesa/hydro_eqns_oracles/gen_hydro_eqns_oracles.f90`).
+        mt.aux.m_grav_start[k] = mt.m_grav[k];
         mt.gradt_ad[k] = load_ad_from_case(c_in, &format!("gradT_ad_{k}"));
         mt.gradr_ad[k] = load_ad_from_case(c_in, &format!("gradr_ad_{k}"));
         mt.ln_r_start[k] = mt.ln_r[k];

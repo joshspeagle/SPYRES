@@ -106,16 +106,37 @@ where
             e = m;
             d = e;
         } else {
-            let mut s = fb / fa;
+            let mut s = spyres_math::f_div_mesa(fb, fa);
             let (mut p, mut q);
             if sa == c {
-                p = 2.0 * m * s;
-                q = 1.0 - s;
+                p = spyres_math::f_mul_mesa(spyres_math::f_mul_mesa(2.0, m), s);
+                q = spyres_math::f_sub_mesa(1.0, s);
             } else {
-                q = fa / fc;
-                let r = fb / fc;
-                p = s * (2.0 * m * a * (q - r) - (sb - sa) * (r - 1.0));
-                q = (q - 1.0) * (r - 1.0) * (s - 1.0);
+                q = spyres_math::f_div_mesa(fa, fc);
+                let r = spyres_math::f_div_mesa(fb, fc);
+                p = spyres_math::f_mul_mesa(
+                    s,
+                    spyres_math::f_sub_mesa(
+                        spyres_math::f_mul_mesa(
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_mul_mesa(2.0, m),
+                                a,
+                            ),
+                            spyres_math::f_sub_mesa(q, r),
+                        ),
+                        spyres_math::f_mul_mesa(
+                            spyres_math::f_sub_mesa(sb, sa),
+                            spyres_math::f_sub_mesa(r, 1.0),
+                        ),
+                    ),
+                );
+                q = spyres_math::f_mul_mesa(
+                    spyres_math::f_mul_mesa(
+                        spyres_math::f_sub_mesa(q, 1.0),
+                        spyres_math::f_sub_mesa(r, 1.0),
+                    ),
+                    spyres_math::f_sub_mesa(s, 1.0),
+                );
             }
             if 0.0 < p {
                 q = -q;
@@ -124,10 +145,18 @@ where
             }
             s = e;
             e = d;
-            if 2.0 * p < 3.0 * m * q - (tol * q).abs()
-                && p < (0.5 * s * q).abs()
+            if spyres_math::f_mul_mesa(2.0, p)
+                < spyres_math::f_sub_mesa(
+                    spyres_math::f_mul_mesa(spyres_math::f_mul_mesa(3.0, m), q),
+                    spyres_math::f_mul_mesa(tol, q).abs(),
+                )
+                && p < spyres_math::f_mul_mesa(
+                    spyres_math::f_mul_mesa(0.5, s),
+                    q,
+                )
+                .abs()
             {
-                d = p / q;
+                d = spyres_math::f_div_mesa(p, q);
             } else {
                 e = m;
                 d = e;
@@ -448,7 +477,10 @@ where
         }
 
         r = m2 * d0 * d1 * d2;
-        let s = (((y2 - y) + t) / m2).sqrt();
+        let s = spyres_math::f_sqrt_mesa(spyres_math::f_div_mesa(
+            spyres_math::f_add_mesa(spyres_math::f_sub_mesa(y2, y), t),
+            m2,
+        ));
         h = 0.5 * (1.0 + h);
         p = h * (p + 2.0 * r * s);
         q += 0.5 * qs;

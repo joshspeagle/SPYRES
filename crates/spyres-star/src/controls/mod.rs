@@ -285,6 +285,11 @@ pub struct StarControls {
     /// at `star/private/init.f90:531`).
     #[serde(default)]
     pub w_div_wc_flag: bool,
+    /// `s% j_rot_flag`: specific angular momentum `j_rot` is a solver
+    /// variable (set by `set_j_rot_flag`, `star/private/set_flags.f90:648-715`,
+    /// and saved in photos, `star/private/photo_out.f90:57`).
+    #[serde(default)]
+    pub j_rot_flag: bool,
     /// Whether rotational chemical mixing and, by default, `am_nu_rot` use
     /// the smoothed and mixed `D_omega` (`s% D_omega_flag`; set from
     /// `&star_job` `change_D_omega_flag`, `star/private/set_flags.f90:718-730`).
@@ -482,6 +487,10 @@ pub struct StarControls {
     pub use_other_cgrav: bool,
     /// Enable custom `other_alpha_mlt` hook (`use_other_alpha_mlt`).
     pub use_other_alpha_mlt: bool,
+    /// Fill `extra_opacity_factor` from the `other_opacity_factor` hook
+    /// instead of `opacity_factor` (`use_other_opacity_factor`,
+    /// `star/private/micro.f90:152-156`).
+    pub use_other_opacity_factor: bool,
     /// Call the `other_before_struct_burn_mix` hook at the start of
     /// `do_struct_burn_mix` (`use_other_before_struct_burn_mix`,
     /// `star/private/struct_burn_mix.f90:64-67`).
@@ -512,11 +521,40 @@ pub struct StarControls {
     pub use_other_neu: bool,
     /// Enable custom `other_kap` hook (`use_other_kap`).
     pub use_other_kap: bool,
+    /// Call the installed `other_am_mixing` hook at the end of `update_rotation_mixing_info` (`use_other_am_mixing`).
+    pub use_other_am_mixing: bool,
+    /// Use the installed `other_eval_fp_ft` hook in `set_rotation_info` (`use_other_eval_fp_ft`).
+    pub use_other_eval_fp_ft: bool,
+    /// Use the installed `other_eval_i_rot` hook in `set1_i_rot` (`use_other_eval_i_rot`).
+    pub use_other_eval_i_rot: bool,
+    /// Mass-weighted TDC face weights (`TDC_hydro_use_mass_interp_face_values`, `controls.defaults:6546`).
+    pub tdc_hydro_use_mass_interp_face_values: bool,
+    /// Start-of-step `mlt_vc_old` for the TDC eddy-viscosity `w` (`TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation`, `controls.defaults:2372`).
+    pub tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation: bool,
+    /// Density form of d(v/r)/dr in the TDC eddy viscosity (`TDC_use_density_form_for_eddy_viscosity`, `controls_dev.defaults:189`).
+    pub tdc_use_density_form_for_eddy_viscosity: bool,
+    /// Enable custom `other_mlt_results` hook (`use_other_mlt_results`).
+    pub use_other_mlt_results: bool,
+    /// Enable custom `other_accreting_state` hook (`use_other_accreting_state`).
+    pub use_other_accreting_state: bool,
+    /// Enable custom `other_close_gaps` hook (`use_other_close_gaps`).
+    pub use_other_close_gaps: bool,
+    /// Enable custom `other_d_mix` hook (`use_other_d_mix`).
+    pub use_other_d_mix: bool,
+    /// Enable custom `other_brunt_smoothing` hook (`use_other_brunt_smoothing`).
+    pub use_other_brunt_smoothing: bool,
+    /// Enable custom `other_brunt` hook (`use_other_brunt`).
+    pub use_other_brunt: bool,
     /// Enable the custom `other_screening` hook (`use_other_screening`,
     /// `star/private/net.f90:79-82`).
     pub use_other_screening: bool,
     /// Enable custom `other_surface_PT` hook (`use_other_surface_PT`).
     pub use_other_surface_pt: bool,
+    /// Enable the `other_pressure` hook and add `extra_pressure` to the
+    /// cell and face pressures (`use_other_pressure`,
+    /// `star/private/evolve.f90:657-660`, `star/private/star_utils.f90:3436`,
+    /// `star/private/hydro_energy.f90:747-755`).
+    pub use_other_pressure: bool,
     /// Enable custom `other_overshooting` hook (`use_other_overshooting`).
     pub use_other_overshooting_scheme: bool,
     /// Enable custom `other_momentum` hook (`use_other_momentum`).
@@ -551,6 +589,29 @@ pub struct StarControls {
     pub max_logt_for_include_p_and_l_in_velocity_time_centering: f64,
     /// Use $P\,d(1/\rho)/dt$ form of work when time-centering velocity (`use_P_d_1_div_rho_form_of_work_when_time_centering_velocity`).
     pub use_p_d_1_div_rho_form_of_work_when_time_centering_velocity: bool,
+    /// Include the MLT turbulent pressure in the face adiabatic gradient
+    /// (`include_mlt_Pturb_in_thermodynamic_gradients`, `.false.` default,
+    /// `star/defaults/controls_dev.defaults:212`; read by `get_grada_face`,
+    /// `star/private/star_utils.f90:3953`). Not yet accepted from an inlist:
+    /// the live MLT face evaluation does not read it.
+    pub include_mlt_pturb_in_thermodynamic_gradients: bool,
+    /// Time-center `L` in the face radiative gradient
+    /// (`include_mlt_in_velocity_time_centering`, `.false.` default,
+    /// `star/defaults/controls_dev.defaults:224`; read by `get_gradr_face`,
+    /// `star/private/star_utils.f90:3974`). Not yet accepted from an inlist.
+    pub include_mlt_in_velocity_time_centering: bool,
+    /// RSP form of the face pressure scale height
+    /// (`use_rsp_form_of_scale_height`, `.false.` default,
+    /// `star/defaults/controls.defaults:2409`; read by
+    /// `get_scale_height_face` and `get_scale_height_face_val`,
+    /// `star/private/star_utils.f90:4002, 4027`). Not yet accepted from an
+    /// inlist.
+    pub use_rsp_form_of_scale_height: bool,
+    /// Renormalise `dq` inside `set_qs`
+    /// (`do_normalize_dqs_as_part_of_set_qs`, `.false.` default,
+    /// `star/defaults/controls.defaults:8993`; read by `set_qs`,
+    /// `star/private/star_utils.f90:724`). Not yet accepted from an inlist.
+    pub do_normalize_dqs_as_part_of_set_qs: bool,
     /// Minimum temperature (K) for operator-split burning (`op_split_burn_min_T`, `2e9` default).
     pub op_split_burn_min_t: f64,
     /// Relative tolerance for 1-zone operator-split burning (`op_split_burn_eps`, `1e-5` default).
@@ -659,6 +720,12 @@ pub struct StarControls {
     /// Floor on the RTI contribution to `D_mix` (`RTI_D_mix_floor`,
     /// `controls.defaults:8596`).
     pub rti_d_mix_floor: f64,
+    /// Minimum mass (Msun) for the `RTI_D_mix_floor` (`RTI_min_m_for_D_mix_floor`, `controls.defaults:8597`).
+    pub rti_min_m_for_d_mix_floor: f64,
+    /// Mass (Msun) at or above which the RTI factors are fully off (`min_M_RTI_factors_full_off`, `controls.defaults:3128`).
+    pub min_m_rti_factors_full_off: f64,
+    /// Mass (Msun) at or below which the RTI factors are fully on (`max_M_RTI_factors_full_on`, `controls.defaults:3127`).
+    pub max_m_rti_factors_full_on: f64,
     /// Hydrogen-dependent `RTI_C` factor (`RTI_C_X_factor`,
     /// `controls.defaults:8588`).
     pub rti_c_x_factor: f64,

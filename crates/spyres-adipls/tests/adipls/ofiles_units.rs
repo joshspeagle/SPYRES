@@ -63,7 +63,7 @@ fn unformatted_records_and_rewrite_from_start() {
     let w = UnitWrite::unformatted(11, &[UnfItem::F64(1.5), UnfItem::I32(7)]);
     u.write(&w).unwrap();
     u.write(&w).unwrap();
-    u.close(11);
+    u.close(11).unwrap();
     let bytes = std::fs::read(dir.join("agsm")).unwrap();
     let mut rec = Vec::new();
     rec.extend_from_slice(&12_i32.to_le_bytes());
@@ -74,7 +74,7 @@ fn unformatted_records_and_rewrite_from_start() {
     u.open(11, "agsm", UnitStatus::Unknown, UnitForm::Unformatted)
         .unwrap();
     u.write(&w).unwrap();
-    u.close(11);
+    u.close(11).unwrap();
     assert_eq!(std::fs::read(dir.join("agsm")).unwrap(), rec);
 }
 
@@ -90,7 +90,7 @@ fn implicit_fort_file_and_open_status() {
         payload: b" x".to_vec(),
     })
     .unwrap();
-    u.close(9);
+    u.close(9).unwrap();
     assert_eq!(std::fs::read(dir.join("fort.9")).unwrap(), b" x\n");
     assert!(u
         .open(3, "missing", UnitStatus::Old, UnitForm::Formatted)
@@ -130,7 +130,7 @@ fn openf_dev_null_scratch_and_openfc_reuse() {
     io.openfc(11, &mut idp, "ut", "u").unwrap();
     assert_eq!(idp, 11);
     assert!(io.units.is_connected(11));
-    io.units.close(11);
+    io.units.close(11).unwrap();
     io.openfc(11, &mut idp, "ut", "u").unwrap();
     // Same unit and file: not reopened, so a later write goes to fort.11.
     assert!(!io.units.is_connected(11));

@@ -103,48 +103,62 @@ impl ScreenInfo {
         y: &[f64],
         iso_z158: &[f64],
     ) -> Option<Self> {
+        use spyres_math::{
+            f_add_mesa as fa, f_div_mesa as fd, f_mul_mesa as fm,
+        };
         const X13: f64 = 1.0 / 3.0;
         const CO2: f64 = X13 * 4.248_719e3;
         if screening_mode_is_none || zbar == 0.0 {
             return None;
         }
-        let ytot = 1.0 / abar;
-        let rr = den * ytot;
-        let tempi = 1.0 / temp;
-        let dtempi = -tempi * tempi;
-        let deni = 1.0 / den;
+        // Operand order (destination first) and offsets from `screen.o`
+        // `do_screen_set_context`, so created and meeting `NaN`s carry the
+        // x86 bits on every host (#1606).
+        let ytot = fd(1.0, abar); // :b7
+        let rr = fm(den, ytot); // :e9
+        let tempi = fd(1.0, temp); // :e5
+        let dtempi = -fm(tempi, tempi); // :108, :10c
+        let deni = fd(1.0, den); // :fc
         let mut qq = 0.0;
         for (&z158, &yj) in iso_z158.iter().zip(y) {
             if z158 == 0.0 {
                 continue;
             }
-            qq += z158 * yj;
+            qq = fa(qq, fm(z158, yj)); // :15d, :167
         }
-        let z1pt58bar = abar * qq;
+        let z1pt58bar = fm(qq, abar); // :188
         let zbar13 = spyres_math::pow(zbar, 1.0 / 3.0);
 
-        let pp = (rr * tempi * (z2bar + zbar)).sqrt();
-        let qq = 0.5 / pp * (z2bar + zbar);
-        let dppdt = qq * rr * dtempi;
-        let dppdd = qq * ytot * tempi;
+        let pp = spyres_math::f_sqrt_mesa(spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(rr, tempi),
+            spyres_math::f_add_mesa(z2bar, zbar),
+        ));
+        let qq = spyres_math::f_mul_mesa(
+            spyres_math::f_div_mesa(0.5, pp),
+            spyres_math::f_add_mesa(z2bar, zbar),
+        );
+        let dppdt = fm(fm(rr, qq), dtempi); // :25e, :277
+        let dppdd = fm(fm(ytot, qq), tempi); // :269, :27c
 
-        let qlam0z = 1.88e8 * tempi * pp;
-        let qlam0zdt = 1.88e8 * (dtempi * pp + tempi * dppdt);
-        let qlam0zdd = 1.88e8 * tempi * dppdd;
+        let tempi_q = fm(tempi, 1.88e8); // :272
+        let qlam0z = fm(pp, tempi_q); // :281
+        let qlam0zdt = fm(fa(fm(pp, dtempi), fm(dppdt, tempi)), 1.88e8); // :24c, :28b, :2ac, :2b1
+        let qlam0zdd = fm(dppdd, tempi_q); // :29a
 
-        let taufac = CO2 * spyres_math::pow(tempi, X13);
-        let taufacdt = -X13 * taufac * tempi;
+        let taufac = fm(spyres_math::pow(tempi, X13), CO2); // :2c2, :2d1
+        let taufacdt = -fm(fm(X13, taufac), tempi); // :303, :30e, :312
 
-        let qq = rr * zbar;
+        let qq = fm(rr, zbar); // :2fe
         let xni = spyres_math::pow(qq, X13);
-        let dxnidd = X13 * xni * deni;
+        let dxnidd = fm(fm(X13, xni), deni); // :370, :382
 
-        let aa = 2.27493e5 * tempi * xni;
-        let daadt = 2.27493e5 * dtempi * xni;
-        let daadd = 2.27493e5 * tempi * dxnidd;
+        let tempi_a = fm(tempi, 2.27493e5); // :37e
+        let aa = fm(xni, tempi_a); // :3a9
+        let daadt = fm(fm(dtempi, 2.27493e5), xni); // :388, :3b5
+        let daadd = fm(dxnidd, tempi_a); // :3a0
 
-        let ntot = den / (AMU * abar);
-        let a_e = spyres_math::pow(3.0 / (PI4 * zbar * ntot), X13);
+        let ntot = fd(den, fm(abar, AMU)); // :32a, :37a
+        let a_e = spyres_math::pow(fd(3.0, fm(fm(zbar, PI4), ntot)), X13); // :368, :3c5, :3d4
         Some(Self {
             temp,
             den,

@@ -297,7 +297,8 @@ fn test_rsp_hyd_multicycle_period_save_load_and_photo_restart_parity() {
     assert!(rel_e < 1.0e-4, "rel_e={rel_e:.3e}");
 
     let (c1, c2) =
-        verify_photo_restart_parity(&model, 3).expect("photo restart parity");
+        verify_photo_restart_parity(&model, 3, &spyres_star::DefaultStarExtras)
+            .expect("photo restart parity");
     assert_eq!(c1, c2);
 
     let mod_txt = write_mod_string(&model).expect("write .mod");

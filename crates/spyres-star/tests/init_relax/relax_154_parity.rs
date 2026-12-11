@@ -496,6 +496,7 @@ fn build_stepped_prems_1m_model() -> StarModel {
 #[test]
 fn test_relax_angular_momentum_constant_omega_center_and_restore() {
     let mut model = build_stepped_prems_1m_model();
+    model.controls.rotation_flag = true;
     apply_uniform_rotation(&mut model, 1.0e-9);
     model.controls.rotation_flag = true;
     model.controls.mix_wind.premix_omega = true;
@@ -595,6 +596,7 @@ fn test_relax_angular_momentum_constant_omega_center_and_restore() {
 #[test]
 fn test_761_relax_does_not_refresh_start_state_or_l_phot_after_accepted_step() {
     let mut model = build_stepped_prems_1m_model();
+    model.controls.rotation_flag = true;
     apply_uniform_rotation(&mut model, 1.0e-9);
     model.controls.rotation_flag = true;
     let j_target: Vec<f64> = model.j_rot.iter().map(|&jr| 1.5 * jr).collect();

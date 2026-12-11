@@ -265,6 +265,10 @@ pub struct VarLayout {
     /// (`i_w_div_wc`, `w_div_wc_flag`; `star/private/alloc.f90:2359-2363`).
     #[serde(default)]
     pub i_w_div_wc: Option<usize>,
+    /// Optional cell-centered specific angular momentum $j_{\mathrm{rot}}$
+    /// slot (`i_j_rot`, `j_rot_flag`; `star/private/alloc.f90:2365-2369`).
+    #[serde(default)]
+    pub i_j_rot: Option<usize>,
     /// Number of hydrodynamic variables per zone (`4` in hydrostatic mode, `5`
     /// with velocity, `6` with velocity + `RTI_flag`, `7` with velocity + `RSP2_flag`).
     pub nvar_hydro: usize,
@@ -292,6 +296,10 @@ pub struct VarLayout {
     /// (`i_equ_w_div_wc = i_w_div_wc`, `star/private/alloc.f90:2394`).
     #[serde(default)]
     pub i_equ_w_div_wc: Option<usize>,
+    /// Optional $j_{\mathrm{rot}}$ equation slot
+    /// (`i_dj_rot_dt = i_j_rot`, `star/private/alloc.f90:2395`).
+    #[serde(default)]
+    pub i_dj_rot_dt: Option<usize>,
 }
 
 impl VarLayout {
@@ -337,10 +345,23 @@ impl VarLayout {
         } else {
             None
         };
-        let i_u = if !v_flag && u_flag {
+        // `if (s% u_flag) then i_u = ...` independently of `v_flag`
+        // (`star/private/alloc.f90:2329-2333`).
+        let i_u = if u_flag {
             let idx = nvar_hydro;
             nvar_hydro += 1;
             Some(idx)
+        } else {
+            None
+        };
+        // `RTI_flag` is numbered before the `RSP` and `RSP2` variables
+        // (`star/private/alloc.f90:2335-2357`). The `RSP` variables
+        // (`i_Et_RSP`, `i_erad_RSP`, `i_Fr_RSP`) belong to the separate RSP
+        // solver here.
+        let i_alpha_rti = if rti_flag {
+            let ia = nvar_hydro;
+            nvar_hydro += 1;
+            Some(ia)
         } else {
             None
         };
@@ -351,13 +372,6 @@ impl VarLayout {
             (Some(iw), Some(ihp))
         } else {
             (None, None)
-        };
-        let i_alpha_rti = if rti_flag {
-            let ia = nvar_hydro;
-            nvar_hydro += 1;
-            Some(ia)
-        } else {
-            None
         };
         let has_vel = v_flag || u_flag;
         let (i_equ_l, i_dv_dt, i_dlnd_dt, i_dlne_dt, i_dlnr_dt) = if has_vel {
@@ -376,6 +390,7 @@ impl VarLayout {
             i_hp,
             i_alpha_rti,
             i_w_div_wc: None,
+            i_j_rot: None,
             nvar_hydro,
             species,
             nvar_total: nvar_hydro + species,
@@ -388,20 +403,38 @@ impl VarLayout {
             i_equ_hp: i_hp,
             i_dalpha_rti_dt: i_alpha_rti,
             i_equ_w_div_wc: None,
+            i_dj_rot_dt: None,
         }
     }
 
     /// Appends the `w_div_wc` variable and its equation when `w_div_wc_flag`
     /// is set. Upstream numbers it after the `RTI` and `RSP2` variables
     /// (`star/private/alloc.f90:2359-2363`) and pairs the equation with it
-    /// (`i_equ_w_div_wc = i_w_div_wc`, `alloc.f90:2394`). Neither `RSP` nor
-    /// `j_rot_flag` is supported, so the slot is always the last hydro slot.
+    /// (`i_equ_w_div_wc = i_w_div_wc`, `alloc.f90:2394`). Call it before
+    /// [`Self::with_j_rot`], which numbers `j_rot` after it.
     #[must_use]
     pub const fn with_w_div_wc(mut self, w_div_wc_flag: bool) -> Self {
-        if w_div_wc_flag && self.i_w_div_wc.is_none() {
+        if w_div_wc_flag && self.i_w_div_wc.is_none() && self.i_j_rot.is_none()
+        {
             let idx = self.nvar_hydro;
             self.i_w_div_wc = Some(idx);
             self.i_equ_w_div_wc = Some(idx);
+            self.nvar_hydro += 1;
+            self.nvar_total = self.nvar_hydro + self.species;
+        }
+        self
+    }
+
+    /// Appends the `j_rot` variable and its equation when `j_rot_flag` is
+    /// set, after every other hydro variable
+    /// (`star/private/alloc.f90:2365-2369`, `i_dj_rot_dt = i_j_rot`,
+    /// `alloc.f90:2395`).
+    #[must_use]
+    pub const fn with_j_rot(mut self, j_rot_flag: bool) -> Self {
+        if j_rot_flag && self.i_j_rot.is_none() {
+            let idx = self.nvar_hydro;
+            self.i_j_rot = Some(idx);
+            self.i_dj_rot_dt = Some(idx);
             self.nvar_hydro += 1;
             self.nvar_total = self.nvar_hydro + self.species;
         }
@@ -424,6 +457,7 @@ impl VarLayout {
             controls.rti_flag,
         )
         .with_w_div_wc(controls.w_div_wc_flag)
+        .with_j_rot(controls.j_rot_flag)
     }
 
     /// Returns the solver variable index (`0..nvar_total`) for species `j`
@@ -446,7 +480,13 @@ impl VarLayout {
         }
     }
 
-    /// Returns the MESA equation slot name for 0-based equation `equ_idx`.
+    /// Returns the MESA equation slot name for 0-based equation `equ_idx`:
+    /// upstream's `s% nameofequ` (`star/private/alloc.f90:2416-2430`) and
+    /// `'equ_' // chem name` for species (`alloc.f90:2458`).
+    ///
+    /// With `u_flag` and no `v_flag` the momentum slot is upstream's
+    /// `i_du_dt = i_u` and `i_dv_dt = i_v = 0` (`alloc.f90:2377-2378`), so it
+    /// is named `du_dt`.
     #[must_use]
     pub fn equation_name(
         &self,
@@ -454,9 +494,12 @@ impl VarLayout {
         iso_names: &[String],
     ) -> String {
         if equ_idx == self.i_equ_l {
-            return String::from("equ_L");
+            return String::from("equL");
         }
         if equ_idx == self.i_dv_dt {
+            if self.i_v.is_none() && self.i_u.is_some() {
+                return String::from("du_dt");
+            }
             return String::from("dv_dt");
         }
         if equ_idx == self.i_dlnd_dt {
@@ -469,7 +512,7 @@ impl VarLayout {
             return String::from("dlnR_dt");
         }
         if self.i_turbulent_energy == Some(equ_idx) {
-            return String::from("d_etrb_dt");
+            return String::from("detrb_dt");
         }
         if self.i_equ_hp == Some(equ_idx) {
             return String::from("equ_Hp");
@@ -480,11 +523,14 @@ impl VarLayout {
         if self.i_equ_w_div_wc == Some(equ_idx) {
             return String::from("equ_w_div_wc");
         }
+        if self.i_dj_rot_dt == Some(equ_idx) {
+            return String::from("dj_rot_dt");
+        }
         if equ_idx >= self.nvar_hydro {
             let j = equ_idx - self.nvar_hydro;
             return iso_names.get(j).map_or_else(
                 || format!("equ_chem_{j}"),
-                |name| format!("d_dt_{name}"),
+                |name| format!("equ_{name}"),
             );
         }
         format!("equ_{equ_idx}")
@@ -526,6 +572,9 @@ impl VarLayout {
         }
         if self.i_w_div_wc == Some(var_idx) {
             return String::from("w_div_wc");
+        }
+        if self.i_j_rot == Some(var_idx) {
+            return String::from("j_rot");
         }
         if var_idx >= self.nvar_hydro {
             let j = var_idx - self.nvar_hydro;
@@ -589,6 +638,9 @@ impl VarLayout {
         }
         if self.i_equ_w_div_wc == Some(equ_idx) {
             return String::from("w_div_wc");
+        }
+        if self.i_dj_rot_dt == Some(equ_idx) {
+            return String::from("j_rot");
         }
         if equ_idx >= self.nvar_hydro {
             let j = equ_idx - self.nvar_hydro;

@@ -13,9 +13,21 @@ fn dgesvx_equilibrated_2x2_matches_reference_lapack_bit_for_bit() {
     let mut b = [1.0e12_f64 + 4.0, 1.0 + 6.0e-12];
     let mut x = [0.0_f64; 2];
 
-    let out =
-        dgesvx(b'E', b'N', 2, 1, &mut a, &mut af, &mut ipiv, &mut b, &mut x)
-            .expect("equilibrated 2x2 dgesvx");
+    let out = dgesvx(
+        b'E',
+        b'N',
+        2,
+        1,
+        &mut a,
+        &mut af,
+        &mut ipiv,
+        b'N',
+        &[],
+        &[],
+        &mut b,
+        &mut x,
+    )
+    .expect("equilibrated 2x2 dgesvx");
 
     assert_eq!(out.info, 0);
     assert_eq!(out.equed, b'B');
@@ -35,7 +47,18 @@ fn dgesvx_reports_info_n_plus_1_on_near_singular_and_zero_pivot() {
     let mut b1 = [1.0_f64, 2.0];
     let mut x1 = [0.0_f64; 2];
     let out1 = dgesvx(
-        b'E', b'N', 2, 1, &mut a1, &mut af1, &mut ipiv1, &mut b1, &mut x1,
+        b'E',
+        b'N',
+        2,
+        1,
+        &mut a1,
+        &mut af1,
+        &mut ipiv1,
+        b'N',
+        &[],
+        &[],
+        &mut b1,
+        &mut x1,
     )
     .expect("near-singular unscaled dgesvx");
     assert_eq!(out1.info, 3);
@@ -55,7 +78,18 @@ fn dgesvx_reports_info_n_plus_1_on_near_singular_and_zero_pivot() {
     let mut b2 = [1.0_f64, 1.0e-8];
     let mut x2 = [0.0_f64; 2];
     let out2 = dgesvx(
-        b'E', b'N', 2, 1, &mut a2, &mut af2, &mut ipiv2, &mut b2, &mut x2,
+        b'E',
+        b'N',
+        2,
+        1,
+        &mut a2,
+        &mut af2,
+        &mut ipiv2,
+        b'N',
+        &[],
+        &[],
+        &mut b2,
+        &mut x2,
     )
     .expect("near-singular equilibrated dgesvx");
     assert_eq!(out2.info, 3);
@@ -70,7 +104,18 @@ fn dgesvx_reports_info_n_plus_1_on_near_singular_and_zero_pivot() {
     let mut b3 = [1.0_f64, 1.0];
     let mut x3 = [0.0_f64; 2];
     let out3 = dgesvx(
-        b'E', b'N', 2, 1, &mut a3, &mut af3, &mut ipiv3, &mut b3, &mut x3,
+        b'E',
+        b'N',
+        2,
+        1,
+        &mut a3,
+        &mut af3,
+        &mut ipiv3,
+        b'N',
+        &[],
+        &[],
+        &mut b3,
+        &mut x3,
     )
     .expect("exact singular dgesvx");
     assert_eq!(out3.info, 2);

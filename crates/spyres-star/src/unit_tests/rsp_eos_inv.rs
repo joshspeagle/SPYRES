@@ -6,9 +6,12 @@ use crate::init::zams::load_zams_model;
 use crate::rsp::eos_inv::get_surf_p_t_kap;
 use crate::rsp::eos_kap::RspChemCache;
 
+/// `get_surf_P_T_kap` passes its unassigned `intent(out)` `Teff` to the
+/// atmosphere (`star/private/rsp_eval_eos_and_kap.f90:817-822`): undefined
+/// upstream, so the port returns an explicit error (`#169`).
 #[test]
-fn test_get_surf_p_t_kap_errors_loudly_on_use_other_kap() {
-    let mut model = load_zams_model(
+fn get_surf_p_t_kap_errors_on_undefined_upstream_teff() {
+    let model = load_zams_model(
         StarControls {
             initial_mass: 1.0,
             initial_z: 0.02,
@@ -20,19 +23,6 @@ fn test_get_surf_p_t_kap_errors_loudly_on_use_other_kap() {
     .expect("1 Msun ZAMS");
     let chem = RspChemCache::from_model_zone0(&model).expect("chem cache");
     let r0 = spyres_math::exp(model.ln_r[0]);
-
-    let ok_res = get_surf_p_t_kap(
-        &model,
-        &chem,
-        model.mstar,
-        r0,
-        model.lum[0],
-        2.0 / 3.0,
-        1.0e-2,
-    );
-    assert!(ok_res.is_ok(), "baseline get_surf_p_t_kap: {ok_res:?}");
-
-    model.controls.use_other_kap = true;
     let err = get_surf_p_t_kap(
         &model,
         &chem,
@@ -42,9 +32,9 @@ fn test_get_surf_p_t_kap_errors_loudly_on_use_other_kap() {
         2.0 / 3.0,
         1.0e-2,
     )
-    .expect_err("use_other_kap must fail loudly in get_surf_p_t_kap");
+    .expect_err("undefined Teff must fail loudly");
     assert!(matches!(err, StarError::InvalidInput(_)), "got {err}");
-    assert!(err.to_string().contains("use_other_kap"), "{err}");
+    assert!(err.to_string().contains("undefined Teff"), "{err}");
 }
 
 #[test]
@@ -70,7 +60,8 @@ fn test_eos_inv_updates_vol_rsp_and_roundtrips_t_rho() {
     let t0 = model.t[k];
     let rho0 = model.rho[k];
 
-    let rho_guess = eval1_gamma_pt_get_rho(&chem, p_tot, t0);
+    let rho_guess = eval1_gamma_pt_get_rho(&chem, p_tot, t0)
+        .expect("eval1_gamma_pt_get_rho");
     let rho_inv = eval1_mesa_rho_given_pt(&model, &chem, p_tot, t0, rho_guess)
         .expect("eval1_mesa_rho_given_pt");
     assert!((rho_inv - rho0).abs() / rho0 < 1.0e-9);

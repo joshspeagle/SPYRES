@@ -470,39 +470,6 @@ fn face_q_from_dq(dq: &[f64]) -> Vec<f64> {
     q
 }
 
-/// Binary search on a decreasing array `vec` returning `k` in `0..vec.len()-1`
-/// with `vec[k] >= val > vec[k + 1]` (`binary_search` in
-/// `num/public/num_binary_search.dek:23-53`).
-fn binary_search_decreasing(vec: &[f64], val: f64) -> Option<usize> {
-    let n = vec.len();
-    if n <= 1 || val > vec[0] {
-        return None;
-    }
-    if val == vec[0] {
-        return Some(0);
-    }
-    if val <= vec[n - 1] {
-        return Some(n - 1);
-    }
-    let mut first = 0_usize;
-    let mut last = n - 2;
-    while first <= last {
-        let mid = (first + last) / 2;
-        if vec[mid] >= val {
-            if val > vec[mid + 1] {
-                return Some(mid);
-            }
-            first = mid + 1;
-        } else {
-            if mid == 0 {
-                break;
-            }
-            last = mid - 1;
-        }
-    }
-    None
-}
-
 /// Interpolates profile `v1` from grid `dq1` onto grid `dq2` using upstream
 /// piecewise-linear interpolation on top-down outer-face enclosed mass
 /// fraction $q_k$ (`set_qs` and `interp_q` in
@@ -528,24 +495,25 @@ pub fn interp_q(
     let q1 = face_q_from_dq(dq1);
     let q2 = face_q_from_dq(dq2);
 
+    // `interp_q` with one structure variable and no species, at each `q2`
+    // (`star/private/star_utils.f90:1232-1265`, as called from
+    // `star/private/init_model.f90:447-455`).
     let mut out = Vec::with_capacity(nz2);
+    let mut val = [0.0_f64];
     for &qval in &q2 {
-        if qval <= q1[nz1 - 1] {
-            out.push(v1[nz1 - 1]);
-            continue;
-        }
-        let Some(k) = binary_search_decreasing(&q1, qval) else {
-            return Err(StarError::InvalidInput(format!(
-                "interp_q binary_search failed for qval={qval}"
-            )));
-        };
-        if k >= nz1 - 1 || !(qval <= q1[k] && qval > q1[k + 1]) {
-            return Err(StarError::InvalidInput(format!(
-                "interp_q bracket invalid at k={k} for qval={qval}"
-            )));
-        }
-        let alfa = (qval - q1[k + 1]) / dq1[k];
-        out.push(alfa * v1[k] + (1.0 - alfa) * v1[k + 1]);
+        crate::state::star_utils_misc::interp_q(
+            nz1,
+            1,
+            0,
+            qval,
+            v1,
+            &[],
+            &q1,
+            dq1,
+            &mut val,
+            &mut [],
+        )?;
+        out.push(val[0]);
     }
     Ok(out)
 }

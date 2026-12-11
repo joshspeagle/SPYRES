@@ -1,4 +1,4 @@
-"""Write compact HDF5 digest fixtures for the ``hdf5_min`` reader tests.
+"""Write compact HDF5 digest fixtures for the spyres-rates ``h5`` tests.
 
 The fixtures in ``crates/spyres-rates/tests/data/hdf5_min/`` record, for each
 float64 dataset of an upstream MESA 26.4.1 HDF5 rate table, its stored shape, a

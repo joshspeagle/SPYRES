@@ -260,7 +260,11 @@ fn test_set_z_preconversion_y_z_and_edge_cases() {
     let mut zero_z = model_from_names(1, &["h1", "he4", "c12"]);
     zero_z.dm = vec![1.0e32];
     zero_z.xa = vec![0.75, 0.25, 0.0];
-    assert!(set_z(&mut zero_z, 0.0, 0, 0).is_ok());
+    // `new_z = 0` with `current_z = 0`: upstream goes on with
+    // `frac_z = 0/0` and fails on the bad mass fraction
+    // (`star/private/adjust_xyz.f90:1260-1265, 1333-1345`).
+    assert!(set_z(&mut zero_z, 0.0, 0, 0).is_err());
+    zero_z.xa = vec![0.75, 0.25, 0.0];
     assert!(set_z(&mut zero_z, 0.02, 0, 0).is_err());
     assert!(set_z(&mut zero_z, -0.01, 0, 0).is_err());
     assert!(set_z(&mut zero_z, 1.01, 0, 0).is_err());
@@ -306,7 +310,11 @@ fn test_eval_current_y_z_and_abundance_order_and_errors() {
         exp_he3.to_bits()
     );
     assert!(eval_current_abundance(&model, Some(5), 0, 1).is_err());
-    assert!(eval_current_y_and_z(&model, 1, 0).is_err());
+    // An empty range gives `0/0`, as upstream's loop over no cells.
+    assert!(eval_current_y_and_z(&model, 1, 0)
+        .expect("empty")
+        .0
+        .is_nan());
     assert!(eval_current_y_and_z(&model, 0, 2).is_err());
 }
 
@@ -356,14 +364,16 @@ fn test_set_y_and_set_abundance_ratio_exact_bits() {
 
     // Error paths on set_abundance_ratio / set_y.
     assert!(set_abundance_ratio(&mut model, None, Some(2), 1.0, 0, 1).is_err());
+    // The same species twice is defined upstream (`adjust_xyz.f90:705-709`).
     assert!(
-        set_abundance_ratio(&mut model, Some(0), Some(0), 1.0, 0, 1).is_err()
+        set_abundance_ratio(&mut model, Some(0), Some(0), 1.0, 0, 1).is_ok()
     );
+    // Upstream checks neither the ratio nor `y` (`adjust_xyz.f90:645-713`).
     assert!(
-        set_abundance_ratio(&mut model, Some(0), Some(2), -0.5, 0, 1).is_err()
+        set_abundance_ratio(&mut model, Some(0), Some(2), -0.5, 0, 1).is_ok()
     );
-    assert!(set_y(&mut model, -0.01, 0, 1).is_err());
-    assert!(set_y(&mut model, 1.01, 0, 1).is_err());
+    assert!(set_y(&mut model, -0.01, 0, 1).is_ok());
+    assert!(set_y(&mut model, 1.01, 0, 1).is_ok());
     let mut no_he4 = model_from_names(1, &["h1", "c12"]);
     no_he4.dm = vec![1.0e32];
     no_he4.xa = vec![0.98, 0.02];

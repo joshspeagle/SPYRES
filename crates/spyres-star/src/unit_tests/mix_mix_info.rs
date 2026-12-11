@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Extracted unit tests from `mix/mix_info.rs`.
 
-use crate::controls::{StarControls, StarJobControls};
+use crate::controls::{StarControls, StarError, StarJobControls};
 use crate::hydro::vars::set_hydro_vars;
 use crate::init::zams::load_zams_model;
 use crate::io::report::eval_conv_and_mx_summary;
@@ -266,15 +266,18 @@ fn test_close_gap_helpers_and_remove_tiny_mixing_with_zero_threshold() {
     for (mt, close_fn) in [
         (
             MixingType::ConvectiveMixing,
-            close_convection_gaps as fn(&mut StarModel),
+            close_convection_gaps
+                as fn(&mut StarModel) -> Result<(), StarError>,
         ),
         (
             MixingType::ThermohalineMixing,
-            close_thermohaline_gaps as fn(&mut StarModel),
+            close_thermohaline_gaps
+                as fn(&mut StarModel) -> Result<(), StarError>,
         ),
         (
             MixingType::SemiconvectiveMixing,
-            close_semiconvection_gaps as fn(&mut StarModel),
+            close_semiconvection_gaps
+                as fn(&mut StarModel) -> Result<(), StarError>,
         ),
     ] {
         let mut m = base.clone();
@@ -290,7 +293,7 @@ fn test_close_gap_helpers_and_remove_tiny_mixing_with_zero_threshold() {
             mt,
             MixingType::NoMixing,
         ];
-        close_fn(&mut m);
+        close_fn(&mut m).expect("close gaps");
         assert_eq!(m.mixing_type[2], mt);
         assert_eq!(m.mixing_type[3], mt);
     }
@@ -421,4 +424,109 @@ fn test_gradt_excess_alpha_and_rsp2_lval_nan_operand_order() {
         MixingType::OvershootMixing,
         "mix_info.o:0xcac7 floors NaN lum[1] to 1e-99 so lt_rsp classifies as OvershootMixing"
     );
+}
+
+/// Records `(mix_type, min_gap)` for each `other_close_gaps` call.
+struct RecordingCloseGaps(
+    std::sync::Arc<std::sync::Mutex<Vec<(MixingType, f64)>>>,
+);
+
+impl crate::state::aux_hooks::OtherCloseGapsHook for RecordingCloseGaps {
+    fn call(
+        &self,
+        _model: &mut StarModel,
+        mix_type: MixingType,
+        min_gap: f64,
+    ) -> Result<(), StarError> {
+        self.0.lock().expect("lock").push((mix_type, min_gap));
+        Ok(())
+    }
+}
+
+/// Counts `other_D_mix` / `other_after_set_mixing_info` calls.
+struct CountingHook(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl crate::state::aux_hooks::StarModelHook for CountingHook {
+    fn apply(&self, _model: &mut StarModel) -> Result<(), StarError> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[test]
+fn use_other_close_gaps_calls_hook_per_mixing_type_and_errors_without_one() {
+    use std::sync::{Arc, Mutex};
+    let nz = 5_usize;
+    let mut m = StarModel::new(
+        nz,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    m.controls.use_other_close_gaps = true;
+    m.controls.mix_wind.min_convective_gap = 0.5;
+    m.controls.mix_wind.min_thermohaline_gap = 0.25;
+    m.controls.mix_wind.min_semiconvection_gap = 0.125;
+    // Upstream's `other_close_gaps` pointer is `null()` by default
+    // (`star_data/public/star_data_procedures.inc:131-132`).
+    assert!(matches!(
+        close_convection_gaps(&mut m),
+        Err(StarError::InvalidInput(_))
+    ));
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    m.aux.other_close_gaps =
+        Some(crate::state::aux_hooks::OtherCloseGapsHandle::new(
+            RecordingCloseGaps(Arc::clone(&calls)),
+        ));
+    close_convection_gaps(&mut m).expect("convective");
+    close_thermohaline_gaps(&mut m).expect("thermohaline");
+    close_semiconvection_gaps(&mut m).expect("semiconvective");
+    let got = calls.lock().expect("lock").clone();
+    assert_eq!(
+        got,
+        vec![
+            (MixingType::ConvectiveMixing, 0.5),
+            (MixingType::ThermohalineMixing, 0.25),
+            (MixingType::SemiconvectiveMixing, 0.125),
+        ]
+    );
+}
+
+#[test]
+fn set_mixing_info_runs_after_set_mixing_info_hook_and_d_mix_hook_when_enabled()
+{
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let nz = 6_usize;
+    let mut model = StarModel::new(
+        nz,
+        vec![1],
+        StarJobControls::default(),
+        StarControls::default(),
+    );
+    model.r = (0..nz).map(|k| ((nz - k) as f64) * 1.0e10).collect();
+    model.rho = vec![1.0; nz];
+    model.dq = vec![1.0 / nz as f64; nz];
+    model.aux.eps_nuc_categories = vec![[0.0; 24]; nz];
+    model.controls.rsp_flag = true;
+    let after = Arc::new(AtomicUsize::new(0));
+    let dmix = Arc::new(AtomicUsize::new(0));
+    model.aux.other_after_set_mixing_info =
+        Some(crate::state::aux_hooks::StarModelHookHandle::new(
+            CountingHook(Arc::clone(&after)),
+        ));
+    model.aux.other_d_mix =
+        Some(crate::state::aux_hooks::StarModelHookHandle::new(
+            CountingHook(Arc::clone(&dmix)),
+        ));
+    // `other_after_set_mixing_info` is called unconditionally
+    // (`star/private/mix_info.f90:233-234`); `other_D_mix` only with
+    // `use_other_D_mix` (`:276-279`).
+    set_mixing_info(&mut model).expect("set_mixing_info");
+    assert_eq!(after.load(Ordering::SeqCst), 1);
+    assert_eq!(dmix.load(Ordering::SeqCst), 0);
+    model.controls.use_other_d_mix = true;
+    set_mixing_info(&mut model).expect("set_mixing_info with other_D_mix");
+    assert_eq!(after.load(Ordering::SeqCst), 2);
+    assert_eq!(dmix.load(Ordering::SeqCst), 1);
 }

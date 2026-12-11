@@ -144,7 +144,7 @@ fn test_colors_defaults_and_schema_inventory() {
     assert!((d.z_over_x_ref - Z_OVER_X_REF_GS98).abs() <= 1.0e-15);
 
     let inv = supported_star_control_inventory();
-    assert_eq!(inv.colors_supported.len(), 10);
+    assert_eq!(inv.colors_supported.len(), 12);
     assert_eq!(inv.colors_unused.len(), 0);
     assert_eq!(inv.colors_terminal_output.len(), 0);
 }
@@ -200,6 +200,8 @@ fn test_colors_namelist_recursive_includes_and_loud_validation() {
     .expect_err("unknown &colors key must always fail");
     assert!(matches!(err, StarError::InvalidInput(_)));
 
+    // Upstream reads these without checking them (#1157), so they reach
+    // the controls unchanged.
     for (tag, body) in [
         (
             "bad_mag",
@@ -219,10 +221,18 @@ fn test_colors_namelist_recursive_includes_and_loud_validation() {
         ),
     ] {
         let p = bad_dir.path().join(format!("inlist_{tag}"));
-        fs::write(&p, body).expect("write bad inlist");
-        let err = InlistBundle::from_file(&p)
-            .expect_err("invalid &colors control must fail loudly");
-        assert!(matches!(err, StarError::InvalidInput(_)), "got {err}");
+        fs::write(&p, body).expect("write inlist");
+        let b = InlistBundle::from_file(&p)
+            .unwrap_or_else(|e| panic!("{tag}: upstream stores it: {e}"));
+        let cc = &b.controls.colors;
+        match tag {
+            "bad_mag" => assert_eq!(cc.mag_system, "Bogus"),
+            "bad_dist" => assert_eq!(cc.distance.to_bits(), 0.0_f64.to_bits()),
+            "bad_zref" => {
+                assert_eq!(cc.z_over_x_ref.to_bits(), (-0.02_f64).to_bits());
+            }
+            _ => assert_eq!(cc.instrument, ""),
+        }
     }
 
     let miss_inc = bad_dir.path().join("inlist_miss_inc");

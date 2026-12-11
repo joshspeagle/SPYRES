@@ -723,9 +723,9 @@ mod mix_info {
             m_sub.d_mix[..NZ].copy_from_slice(&m_sub.mlt_d[..NZ]);
             m_sub.aux.mixing.cdc[..NZ].copy_from_slice(&m_sub.mlt_cdc[..NZ]);
             m_sub.conv_vel[..NZ].copy_from_slice(&m_sub.mlt_vc[..NZ]);
-            close_convection_gaps(&mut m_sub);
-            close_thermohaline_gaps(&mut m_sub);
-            close_semiconvection_gaps(&mut m_sub);
+            close_convection_gaps(&mut m_sub).expect("close gaps");
+            close_thermohaline_gaps(&mut m_sub).expect("close gaps");
+            close_semiconvection_gaps(&mut m_sub).expect("close gaps");
             do_mix_envelope(&mut m_sub);
             set_cz_boundary_info(&mut m_sub).expect("set_cz_boundary_info");
             if !skip_cz {
@@ -2373,6 +2373,7 @@ fn hydro_rotation_set_uniform_omega_matches_mesa() {
     for case in o.cases_with_prefix("hr_uniform_") {
         let mut m = rotation_model(&o, &case);
         let omega0 = o.input(&case, "omega0");
+        m.controls.rotation_flag = true;
         apply_uniform_rotation(&mut m, omega0);
         expect_rotation_state(&o, &case, &m, true);
     }

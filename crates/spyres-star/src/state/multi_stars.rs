@@ -107,7 +107,15 @@ pub(crate) fn run_multi_stars(
             }
         };
         let mut writer = logs_opts
-            .build_writer_with_extras(&model, case_dir, None, extras)?;
+            .build_writer_with_extras(&mut model, case_dir, None, extras)?;
+        // `id_str` is the star id once more than one star is allocated
+        // (`star/private/do_one_utils.f90:300-304`); every star is allocated
+        // before the first step (`star/job/multi_stars_extras.inc:37-61`).
+        if n > 1 {
+            if let Some(t) = model.aux.step_hist.terminal_output.as_mut() {
+                t.star_id = Some(models.len() + 1);
+            }
+        }
         extras.set_logs_dir(writer.as_ref().map(StarLogsWriter::log_dir));
         let stepper = StageStepper::begin(
             &mut model,

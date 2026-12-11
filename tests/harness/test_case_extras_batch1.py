@@ -1261,12 +1261,13 @@ def test_star_directive_custom_termination_code_and_validation(
 def test_other_physics_hooks_kudritzki_grafener_and_invalid_scheme() -> None:
     """`OtherPhysicsHooksStarExtras` evaluates Kudritzki and Grafener winds."""
     oph = star_extras.OtherPhysicsHooksStarExtras()
-    # `:62, 71` and the timestep / xtrans `extras_controls` includes.
+    # `:62, 71, 80` and the timestep / xtrans `extras_controls` includes.
     assert oph.extras_controls({}) == {
         "use_other_timestep_limit": True,
         "use_other_mesh_delta_coeff_factor": True,
         "use_other_kap": True,
         "use_other_screening": True,
+        "use_other_pressure": True,
     }
     orig_dir = runner_paths.resolve_case_dir("star", "other_physics_hooks")
     snap = {

@@ -127,6 +127,7 @@ pub struct PyStarExtrasAdapter {
     pub(super) has_after_evolve: bool,
     pub(super) has_other_cgrav: bool,
     pub(super) has_other_alpha_mlt: bool,
+    pub(super) has_other_opacity_factor: bool,
     pub(super) has_other_before_struct_burn_mix: bool,
     pub(super) has_other_screening: bool,
     pub(super) has_other_kap_get: bool,
@@ -170,6 +171,7 @@ impl PyStarExtrasAdapter {
             has_after_evolve: b.hasattr("extras_after_evolve")?,
             has_other_cgrav: b.hasattr("other_cgrav")?,
             has_other_alpha_mlt: b.hasattr("other_alpha_mlt")?,
+            has_other_opacity_factor: b.hasattr("other_opacity_factor")?,
             has_other_before_struct_burn_mix: b
                 .hasattr("other_before_struct_burn_mix")?,
             has_other_screening: b.hasattr("other_screening")?,

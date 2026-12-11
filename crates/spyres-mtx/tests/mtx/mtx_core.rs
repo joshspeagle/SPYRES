@@ -65,37 +65,24 @@ use spyres_mtx::{
 /// reporting on unknown option names.
 #[test]
 fn test_decsol_options_match_upstream() {
-    assert_eq!(decsol_option(" lapack ").unwrap(), DecsolOption::Lapack);
-    assert_eq!(
-        decsol_option("block_thomas_dble").unwrap(),
-        DecsolOption::BlockThomasDble
-    );
-    assert_eq!(
-        decsol_option("block_thomas_refine").unwrap(),
-        DecsolOption::BlockThomasRefine
-    );
-    assert_eq!(
-        decsol_option("bcyclic_dble").unwrap(),
-        DecsolOption::BcyclicDble
-    );
-    assert_eq!(decsol_option_str(DecsolOption::Lapack), "lapack");
-    assert_eq!(
-        decsol_option_str(DecsolOption::BlockThomasDble),
-        "block_thomas_dble"
-    );
-    assert_eq!(
-        decsol_option_str(DecsolOption::BlockThomasRefine),
-        "block_thomas_refine"
-    );
-    assert_eq!(decsol_option_str(DecsolOption::BcyclicDble), "bcyclic_dble");
-    assert!(!is_block_tridiagonal_decsol(DecsolOption::Lapack));
-    assert!(is_block_tridiagonal_decsol(DecsolOption::BlockThomasDble));
-    assert!(is_block_tridiagonal_decsol(DecsolOption::BlockThomasRefine));
-    assert!(is_block_tridiagonal_decsol(DecsolOption::BcyclicDble));
-    assert!(matches!(
-        decsol_option("unknown_solver"),
-        Err(MtxError::InvalidParameter(_))
-    ));
+    // mtx/public/mtx_lib.f90:295-338: only 'lapack' and 'bcyclic_dble'.
+    assert_eq!(decsol_option("lapack"), (DecsolOption::Lapack as i32, 0));
+    assert_eq!(decsol_option("lapack   "), (1, 0));
+    assert_eq!(decsol_option(" lapack"), (-1, -1));
+    assert_eq!(decsol_option("bcyclic_dble"), (5, 0));
+    assert_eq!(decsol_option("block_thomas_dble"), (-1, -1));
+    assert_eq!(decsol_option("block_thomas_refine"), (-1, -1));
+    // character(len=64) truncation (mtx_lib.f90:299,301).
+    let long = format!("lapack{}x", " ".repeat(58));
+    assert_eq!(decsol_option(&long), (1, 0));
+    assert_eq!(decsol_option_str(1), ("lapack", 0));
+    assert_eq!(decsol_option_str(5), ("bcyclic_dble", 0));
+    assert_eq!(decsol_option_str(2), ("", -1));
+    assert_eq!(decsol_option_str(4), ("", -1));
+    assert!(!is_block_tridiagonal_decsol(1));
+    assert!(!is_block_tridiagonal_decsol(2));
+    assert!(!is_block_tridiagonal_decsol(4));
+    assert!(is_block_tridiagonal_decsol(5));
 }
 
 /// Golden test matching `test_square1` ($4 \times 4$ system) from
@@ -419,7 +406,10 @@ fn test_format_conversions_match_upstream_golden_output() {
 #[test]
 fn test_row_sparse_0_based_to_dense_n0_ok_and_n1_errors() {
     let mut a: Vec<f64> = Vec::new();
-    row_sparse_0_based_to_dense(0, 0, &mut a, 0, &[0], &[], &[]).unwrap();
+    assert_eq!(
+        row_sparse_0_based_to_dense(0, 0, &mut a, 0, &[0], &[], &[]).unwrap(),
+        0
+    );
     // `a(ndim, 0)` is empty even with ndim > 0.
     row_sparse_0_based_to_dense(0, 3, &mut a, 0, &[0], &[], &[]).unwrap();
     // n = 1: rowptr(1 + 1) is outside rowptr(0:1).
@@ -428,6 +418,39 @@ fn test_row_sparse_0_based_to_dense_n0_ok_and_n1_errors() {
         row_sparse_0_based_to_dense(1, 1, &mut a1, 1, &[0, 1], &[0], &[2.0]),
         Err(MtxError::InvalidParameter(_))
     ));
+    assert_eq!(a1, [0.0]);
+    // n = 2, rowptr = [0, 1, 2]: row 1 is k = 1 with colind(1) = 3 > n, so
+    // upstream returns
+    // ierr = 1 before reaching rowptr(3) (mtx_support.f90:439-443).
+    let mut a2 = vec![5.0; 4];
+    assert_eq!(
+        row_sparse_0_based_to_dense(
+            2,
+            2,
+            &mut a2,
+            2,
+            &[0, 1, 2],
+            &[0, 3],
+            &[1.0, 2.0],
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(a2, [0.0; 4]);
+    // Row 1 stores a(1, colind(1) = 2) = values(1) and row 2 then reads
+    // rowptr(3), out of bounds.
+    let mut a3 = vec![5.0; 4];
+    assert!(row_sparse_0_based_to_dense(
+        2,
+        2,
+        &mut a3,
+        2,
+        &[0, 1, 2],
+        &[0, 2],
+        &[1.5, 2.0],
+    )
+    .is_err());
+    assert_eq!(a3, [0.0, 1.5, 0.0, 0.0]);
 }
 
 /// Verifies banded LU solver `dgbtrf`/`dgbtrs` and `band_multiply_xa` against
@@ -723,6 +746,7 @@ fn test_dense_transpose_clip_blocks_and_solver_error_paths() {
 /// Expected bit patterns are SPYRES regression values.
 #[test]
 fn test_mtx_nonfinite_ieee_propagation_regression() {
+    crate::enter_dump_dir();
     // 1. Dense LU partial pivoting and solve (`dgetrf`, `dgetrs_trans`).
     let mut lu = [f64::NAN, 1.0, 1.0, 2.0];
     let mut ipiv = [0usize; 2];
@@ -847,4 +871,115 @@ proptest! {
             prop_assert!((row_dot - rhs[i]).abs() < 1e-11);
         }
     }
+}
+
+/// `star_bcyclic` dense kernels (`solve_routines`): factor and solve with
+/// `my_getf2` / `my_getrs1` of `mtx/public/mtx_solve_routines.inc`.
+fn star_routines_opts() -> spyres_mtx::bcyclic::BcyclicDgesvxOptions {
+    spyres_mtx::bcyclic::BcyclicDgesvxOptions {
+        solve_routines: true,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn test_star_bcyclic_zero_pivot_before_last_column_continues_as_my_getf2() {
+    // D = [[0, 1], [0, 1]] (row-major). Column 1 has an exactly zero pivot:
+    // `my_getf2` sets `info = 1`, resets it at column 2
+    // (`mtx_solve_routines.inc:13`), and the factor succeeds. Worked by hand:
+    // U = [[0, 1], [0, 1]], L21 = 0, ipiv = [1, 2].
+    let d = [0.0_f64, 1.0, 0.0, 1.0];
+    let z = [0.0_f64; 4];
+    let fac = spyres_mtx::bcyclic::bcyclic_factor_with_options(
+        2,
+        1,
+        &z,
+        &d,
+        &z,
+        false,
+        star_routines_opts(),
+    )
+    .expect("a zero pivot before the last column is not an error upstream");
+
+    // b = [1, 1]: back substitution skips b(1) = 0, so no division by U11 = 0.
+    let mut x = [1.0_f64, 1.0];
+    bcyclic_solve(&fac, &mut x, false).expect("my_getrs1 never fails");
+    assert_eq!(x.map(f64::to_bits), [0.0_f64.to_bits(), 1.0_f64.to_bits()]);
+
+    // b = [2, 1]: b(1) = 2 - 1*1 = 1 is divided by U11 = 0, giving +Inf
+    // (`mtx_solve_routines.inc:232-234`); upstream returns no error.
+    let mut x = [2.0_f64, 1.0];
+    bcyclic_solve(&fac, &mut x, false).expect("my_getrs1 never fails");
+    assert_eq!(x[0].to_bits(), f64::INFINITY.to_bits());
+    assert_eq!(x[1].to_bits(), 1.0_f64.to_bits());
+}
+
+#[test]
+fn test_star_bcyclic_zero_pivot_in_last_column_returns_info_nvar() {
+    // D = [[1, 1], [1, 1]]: the update leaves U22 = 1 - 1*1 = 0, so `info = 2`
+    // survives and becomes `ierr` of `bcyclic_factor`
+    // (`star_bcyclic.f90:160-169`), reported as SingularMatrix(info - 1).
+    let d = [1.0_f64, 1.0, 1.0, 1.0];
+    let z = [0.0_f64; 4];
+    let err = spyres_mtx::bcyclic::bcyclic_factor_with_options(
+        2,
+        1,
+        &z,
+        &d,
+        &z,
+        false,
+        star_routines_opts(),
+    )
+    .expect_err("zero pivot in the last column");
+    assert!(matches!(err, MtxError::SingularMatrix(1)), "got {err:?}");
+}
+
+#[test]
+fn test_star_bcyclic_routines_match_dgetrf_path_bitwise_on_regular_system() {
+    // With no zero or subnormal pivot the two kernels perform the same
+    // operations, so a multi-level reduction (nz = 7, nvar = 3) agrees
+    // bit for bit.
+    let (nvar, nz) = (3usize, 7usize);
+    let n = nvar * nvar * nz;
+    let mut lblk = vec![0.0_f64; n];
+    let mut dblk = vec![0.0_f64; n];
+    let mut ublk = vec![0.0_f64; n];
+    for k in 0..nz {
+        for i in 0..nvar {
+            for j in 0..nvar {
+                let idx = k * nvar * nvar + i * nvar + j;
+                let s = (k * 7 + i * 3 + j) as f64;
+                lblk[idx] = if k > 0 { 0.1 * (s % 5.0) - 0.2 } else { 0.0 };
+                ublk[idx] = if k + 1 < nz {
+                    0.05 * (s % 3.0) + 0.01
+                } else {
+                    0.0
+                };
+                dblk[idx] = if i == j {
+                    4.0 + 0.5 * (s % 2.0)
+                } else {
+                    0.3 - 0.1 * (s % 4.0)
+                };
+            }
+        }
+    }
+    let rhs: Vec<f64> = (0..nvar * nz).map(|i| 1.0 + 0.25 * i as f64).collect();
+    let old = bcyclic_factor(nvar, nz, &lblk, &dblk, &ublk, false)
+        .expect("dgetrf path");
+    let new = spyres_mtx::bcyclic::bcyclic_factor_with_options(
+        nvar,
+        nz,
+        &lblk,
+        &dblk,
+        &ublk,
+        false,
+        star_routines_opts(),
+    )
+    .expect("routines path");
+    let mut x_old = rhs.clone();
+    let mut x_new = rhs;
+    bcyclic_solve(&old, &mut x_old, false).expect("solve");
+    bcyclic_solve(&new, &mut x_new, false).expect("solve");
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&x_old), bits(&x_new));
 }

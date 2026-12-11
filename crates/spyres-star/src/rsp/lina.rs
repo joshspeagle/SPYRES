@@ -11,7 +11,7 @@ use crate::controls::StarError;
 use crate::rsp::def::{RspDerivedConsts, MAX_RSP_NZN};
 use crate::rsp::eos_kap::RspChemCache;
 use crate::rsp::grid::{mesa_eos_kap, RspEnvGrid};
-use crate::rsp::lina_io::{write_lina_mode_logs, write_lina_summary, Cpx};
+use crate::rsp::lina_io::{write_lina_mode_logs, Cpx};
 use crate::rsp::turb_partials::RspTurbPartials;
 use crate::rsp::zone_micro::{LcFilterMode, RspZoneMicro};
 use crate::state::model::StarModel;
@@ -45,6 +45,25 @@ pub fn do_lina(
     log_dir: Option<&Path>,
 ) -> Result<RspLinaOutput, StarError> {
     let nzn = grid_in.nzn;
+    // `VEL(:,15)`, `PERS(15)`, `ETO(15)` and the other per-mode arrays have
+    // 15 columns, and `QWKPT(1000,15)` 1000 rows
+    // (`star/private/rsp_lina.f90:41-47,101-111,1060`); larger `NMODES` or
+    // `NZN` write past them upstream (#169).
+    // `IBOTOM = NZN/RSP_nz_div_IBOTOM` (`star/private/rsp_def.f90:245`) is 0
+    // for small `NZN`, and the loops from `IBOTOM` at
+    // `star/private/rsp_lina.f90:361,497` then read element 0 (#169).
+    if dc.ibotom == 0 {
+        return Err(StarError::InvalidInput(String::from(
+            "do_LINA: IBOTOM = 0 makes upstream read element 0 of its zone arrays \
+             (undefined upstream, #169)",
+        )));
+    }
+    if nmodes > 15 || nzn > 1000 {
+        return Err(StarError::InvalidInput(format!(
+            "do_LINA: NMODES = {nmodes} (max 15) or NZN = {nzn} (max 1000) overruns \
+             upstream's fixed-size arrays (undefined upstream, #169)"
+        )));
+    }
     let mut grid = grid_in.clone();
     let mut efl02 = dc.efl0 * dc.efl0;
     if dc.alfa == 0.0 {
@@ -94,7 +113,7 @@ pub fn do_lina(
         &mut grid,
         &mc,
         LcFilterMode::Lina { efl02 },
-    );
+    )?;
 
     let nzn4 = 4 * nzn;
     // `LLL(LD_LLL, LD_LLL)` with `LD_LLL = 4*MAX_NZN` (`star/private/rsp_def.f90:95`),
@@ -386,7 +405,8 @@ pub fn do_lina(
         }
         if imi + j >= nzn4 || isortx[imi + j] >= nzn4 {
             return Err(StarError::ConvergenceFailure(format!(
-                "LINA exhausted eigenvalues while selecting mode {j}"
+                "LINA exhausted eigenvalues while selecting mode {j}: the `444` loop \
+                 reads past NZN3 upstream (`star/private/rsp_lina.f90:979-983`, #1427)"
             )));
         }
         let col = isortx[imi + j];
@@ -451,12 +471,13 @@ pub fn do_lina(
             }
             dpev = dpev.mul(scale);
 
-            let mut dptrb = vrr[i]
-                .mul_real(tb.dptrb_dr_00[i])
-                .add(vrc[i].mul_real(tb.dptrb_dw_00[i]));
+            // `dP_dT_00URB` (`star/private/rsp_lina.f90:1052-1056`): `dr_00`,
+            // then `dr_in` (I >= 2), then `dw_00`, then `SCALE`.
+            let mut dptrb = vrr[i].mul_real(tb.dptrb_dr_00[i]);
             if i >= 2 {
                 dptrb = dptrb.add(vrr[i - 1].mul_real(tb.dptrb_dr_in[i]));
             }
+            dptrb = dptrb.add(vrc[i].mul_real(tb.dptrb_dw_00[i]));
             dptrb = dptrb.mul(scale);
 
             qwk[i] = -PI * grid.dm[i] * dp_0.conj_mul_imag(dv_0);
@@ -483,6 +504,15 @@ pub fn do_lina(
         }
 
         if let Some(dir) = log_dir {
+            // `QWKEV` is assigned only for `ALFAM /= 0`
+            // (`star/private/rsp_lina.f90:1059-1064`) and is otherwise
+            // read unset into `LINA_work<J>.data` (`:1094-1099`, #169).
+            if dc.alfam == 0.0 {
+                return Err(StarError::InvalidInput(String::from(
+                    "do_LINA: RSP_alfam = 0 leaves QWKEV unset before LINA_work \
+                     writes it (undefined upstream, #169)",
+                )));
+            }
             write_lina_mode_logs(
                 dir,
                 j + 1,
@@ -513,10 +543,6 @@ pub fn do_lina(
         q_days.push(q_val);
         kinetic_energies.push(ek);
         vel_modes.push(vel);
-    }
-
-    if let Some(dir) = log_dir {
-        write_lina_summary(dir, &periods_sec, &growth_rates)?;
     }
 
     Ok(RspLinaOutput {

@@ -13,6 +13,7 @@
 
 use super::{ix, lsame, LapackError};
 use crate::fcomplex::Cplx;
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
@@ -29,7 +30,7 @@ fn unported(routine: &'static str, lines: &'static str) -> LapackError {
 #[must_use]
 #[inline]
 pub fn dcabs1(z: Cplx) -> f64 {
-    z.re.abs() + z.im.abs()
+    f_add_mesa(z.re.abs(), z.im.abs())
 }
 
 /// `DZASUM` (`BLAS/SRC/dzasum.f`): sum of `|Re z| + |Im z|`.
@@ -40,7 +41,7 @@ pub fn dzasum(n: usize, zx: &[Cplx], incx: usize) -> f64 {
     }
     let mut stemp = 0.0_f64;
     for i in 0..n {
-        stemp += dcabs1(zx[i * incx]);
+        stemp = f_add_mesa(stemp, dcabs1(zx[i * incx]));
     }
     stemp
 }
@@ -159,7 +160,7 @@ pub fn zdscal(n: usize, da: f64, zx: &mut [Cplx], incx: usize) {
     }
     for i in 0..n {
         let z = zx[i * incx];
-        zx[i * incx] = Cplx::new(da * z.re, da * z.im);
+        zx[i * incx] = Cplx::new(f_mul_mesa(da, z.re), f_mul_mesa(da, z.im));
     }
 }
 

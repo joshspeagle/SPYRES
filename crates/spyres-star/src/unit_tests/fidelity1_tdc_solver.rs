@@ -463,15 +463,13 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
     let dwork_dm = eval(&model);
 
     let (alfa_f, beta_f) = model.get_face_weights(k);
-    let rho_face = spyres_math::exp(model.lnd[k]) * alfa_f
-        + spyres_math::exp(model.lnd[k - 1]) * beta_f;
+    // `get_rho_face` reads `rho` (`star/private/star_utils.f90:3786-3796`).
+    let rho_face = model.rho[k] * alfa_f + model.rho[k - 1] * beta_f;
     let coef = 0.6 * 2.0e5 * 2.0e5;
     let p_theta = 0.55;
     let pturb = coef * rho_face / 3.0;
-    let pturb_start = coef
-        * (spyres_math::exp(model.lnd_start[k - 1])
-            + spyres_math::exp(model.lnd_start[k]))
-        / 6.0;
+    let pturb_start =
+        coef * (model.aux.rho_start[k - 1] + model.aux.rho_start[k]) / 6.0;
     let p_tot = p_theta * pturb + (1.0 - p_theta) * pturb_start;
     let av_00 =
         crate::hydro::work::eval1_a_times_v_face_v_flag_ad(&model, k, true).val;
@@ -489,12 +487,18 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
     let h = 1.0e-6;
     for (cell, idx) in [(k, I_LND_00), (k - 1, crate::state::star_ad::I_LND_M1)]
     {
+        // `wrap_d_00` carries `rho` with `d rho/d lnd = rho`, so the
+        // perturbation moves `lnd` and `rho` together.
         let base = model.lnd[cell];
+        let rho_base = model.rho[cell];
         model.lnd[cell] = base + h;
+        model.rho[cell] = spyres_math::exp(base + h);
         let up = eval(&model).val;
         model.lnd[cell] = base - h;
+        model.rho[cell] = spyres_math::exp(base - h);
         let down = eval(&model).val;
         model.lnd[cell] = base;
+        model.rho[cell] = rho_base;
         let fd = (up - down) / (2.0 * h);
         let ad = dwork_dm.d1[idx];
         assert!(
@@ -630,4 +634,100 @@ fn test_tdc_uq_dm_cell_u_flag_value() {
         "{} vs {expected}",
         uq.val
     );
+}
+
+/// `get_TDC_alfa_beta_face_weights` with and without
+/// `TDC_hydro_use_mass_interp_face_values`, and its `mesa_error` at the
+/// surface face (`star/private/tdc_hydro.f90:91-104`).
+#[test]
+fn test_tdc_face_weights_mass_interp_and_surface_error() {
+    use crate::hydro::tdc_hydro::get_tdc_alfa_beta_face_weights;
+    let mut model = tdc_viscosity_test_model();
+    let k = model.nz / 2;
+    assert!(get_tdc_alfa_beta_face_weights(&model, 0).is_err());
+    assert_eq!(
+        get_tdc_alfa_beta_face_weights(&model, k).expect("k"),
+        (0.5, 0.5)
+    );
+    model.controls.tdc_hydro_use_mass_interp_face_values = true;
+    let alfa = model.dq[k - 1] / (model.dq[k - 1] + model.dq[k]);
+    assert_eq!(
+        get_tdc_alfa_beta_face_weights(&model, k).expect("k"),
+        (alfa, 1.0 - alfa)
+    );
+}
+
+/// `TDC_use_density_form_for_eddy_viscosity`: the face form
+/// `-dm_bar/(4 pi rho_face)*(dlnrho_dt/r^3 + 3 v/r^4)` and its use in
+/// `compute_Chi_div_w_face` (`star/private/tdc_hydro.f90:252-258,520-547`).
+#[test]
+fn test_tdc_density_form_face_value_and_chi_switch() {
+    use crate::hydro::tdc_hydro::{
+        compute_chi_div_w_face, compute_rho_form_of_d_v_div_r_face,
+    };
+    let mut model = tdc_viscosity_test_model();
+    let k = model.nz / 2;
+    model.dt = 1.0e3;
+    let nz = model.nz;
+    model.aux.dxh_lnd = (0..nz).map(|j| 1.0e-6 * (j as f64 + 1.0)).collect();
+    let got = compute_rho_form_of_d_v_div_r_face(&model, k);
+    let (alfa, beta) = model.get_face_weights(k);
+    let rho_face = alfa * model.rho[k] + beta * model.rho[k - 1];
+    let dm_bar = 0.5 * (model.dm[k] + model.dm[k - 1]);
+    let dlnrho_dt =
+        (0.5 * model.aux.dxh_lnd[k] + 0.5 * model.aux.dxh_lnd[k - 1])
+            / model.dt;
+    let r = model.r[k];
+    let expected = -(dm_bar / (4.0 * spyres_const::PI * rho_face)
+        * (dlnrho_dt / (r * r * r) + 3.0 * model.v[k] / (r * r * r * r)));
+    assert!(
+        (got.val - expected).abs() <= 1.0e-12 * expected.abs(),
+        "{} vs {expected}",
+        got.val
+    );
+    assert!(got.d1[I_LND_00] != 0.0);
+    let base = compute_chi_div_w_face(&model, k).0.val;
+    model.controls.tdc_use_density_form_for_eddy_viscosity = true;
+    let dens = compute_chi_div_w_face(&model, k).0.val;
+    assert_ne!(base.to_bits(), dens.to_bits());
+}
+
+/// `TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation` with
+/// `okay_to_set_mlt_vc`: `w_00 = mlt_vc_old(k)/sqrt_2_div_3` in
+/// `s% Chi_ad`/`s% Eq_ad` (`star/private/tdc_hydro.f90:282-291,339-348`).
+#[test]
+fn test_tdc_explicit_mlt_vc_uses_mlt_vc_old() {
+    use crate::hydro::tdc_hydro::compute_tdc_eq_div_w_face;
+    let mut model = tdc_viscosity_test_model();
+    let k = model.nz / 2;
+    model.aux.mlt_vc_old = vec![2.5e4; model.nz];
+    model.aux.okay_to_set_mlt_vc = true;
+    model.controls.tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation = true;
+    let (eq, eq_out) = compute_tdc_eq_div_w_face(&model, k);
+    let w = StarAdOrder1::constant(2.5e4 / spyres_const::SQRT_2_DIV_3);
+    assert_eq!(eq_out.val.to_bits(), (eq * w).val.to_bits());
+    model.aux.okay_to_set_mlt_vc = false;
+    let (_, eq_out_ad) = compute_tdc_eq_div_w_face(&model, k);
+    let w_ad = model.mlt_vc_ad[k] / spyres_const::SQRT_2_DIV_3;
+    assert_eq!(eq_out_ad.val.to_bits(), (eq * w_ad).val.to_bits());
+}
+
+/// `use_rsp_form_of_scale_height` in `get_scale_height_face`: the RSP
+/// form, and with `alt_scale_height_flag` the unset `P`/`rho` make the
+/// alternative comparison false (`star/private/star_utils.f90:4001-4016`).
+#[test]
+fn test_tdc_scale_height_rsp_form() {
+    use crate::hydro::tdc_hydro::get_scale_height_face;
+    let mut model = tdc_viscosity_test_model();
+    let k = model.nz / 2;
+    model.controls.use_rsp_form_of_scale_height = true;
+    let hp = get_scale_height_face(&model, k).val;
+    let (alfa, beta) = model.get_face_weights(k);
+    let grav = model.cgrav[k] * model.m_grav[k] / (model.r[k] * model.r[k]);
+    let expected = (alfa * model.peos[k] / model.rho[k]
+        + beta * model.peos[k - 1] / model.rho[k - 1])
+        / grav;
+    assert!((hp - expected).abs() <= 1.0e-13 * expected, "{hp} vs {expected}");
+    model.controls.mix_wind.alt_scale_height_flag = true;
+    assert_eq!(get_scale_height_face(&model, k).val.to_bits(), hp.to_bits());
 }

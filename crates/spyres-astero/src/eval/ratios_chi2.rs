@@ -769,12 +769,18 @@ pub fn eval_astero_chi2(
         weights.normalize_chi2_seismo_r_02,
     );
     let chi2_dnu = if delta_nu_sigma > 0.0 {
-        spyres_math::pow2((delta_nu_obs - delta_nu_model) / delta_nu_sigma)
+        spyres_math::pow2(spyres_math::f_div_mesa(
+            spyres_math::f_sub_mesa(delta_nu_obs, delta_nu_model),
+            delta_nu_sigma,
+        ))
     } else {
         0.0
     };
     let chi2_numax = if nu_max_sigma > 0.0 {
-        spyres_math::pow2((nu_max_obs - nu_max_model) / nu_max_sigma)
+        spyres_math::pow2(spyres_math::f_div_mesa(
+            spyres_math::f_sub_mesa(nu_max_obs, nu_max_model),
+            nu_max_sigma,
+        ))
     } else {
         0.0
     };
@@ -788,11 +794,19 @@ pub fn eval_astero_chi2(
     let f_freq = weights.chi2_seismo_freq_fraction.unwrap_or_else(|| {
         clamp_01_mesa(1.0 - (f_r010 + f_r02 + f_dnu + f_numax))
     });
-    let chi2_seismo = f_r010 * chi2_r010
-        + f_r02 * chi2_r02
-        + f_freq * chi2_freq
-        + f_dnu * chi2_dnu
-        + f_numax * chi2_numax;
+    let chi2_seismo = spyres_math::f_add_mesa(
+        spyres_math::f_add_mesa(
+            spyres_math::f_add_mesa(
+                spyres_math::f_add_mesa(
+                    spyres_math::f_mul_mesa(f_r010, chi2_r010),
+                    spyres_math::f_mul_mesa(f_r02, chi2_r02),
+                ),
+                spyres_math::f_mul_mesa(f_freq, chi2_freq),
+            ),
+            spyres_math::f_mul_mesa(f_dnu, chi2_dnu),
+        ),
+        spyres_math::f_mul_mesa(f_numax, chi2_numax),
+    );
     let chi2_spectro = eval_component_chi2(
         spectro_obs,
         spectro_sigmas,
@@ -800,7 +814,13 @@ pub fn eval_astero_chi2(
         weights.normalize_chi2_spectro,
     );
     let f_seis = weights.chi2_seismo_fraction;
-    let chi2_total = f_seis * chi2_seismo + (1.0 - f_seis) * chi2_spectro;
+    let chi2_total = spyres_math::f_add_mesa(
+        spyres_math::f_mul_mesa(f_seis, chi2_seismo),
+        spyres_math::f_mul_mesa(
+            spyres_math::f_sub_mesa(1.0, f_seis),
+            chi2_spectro,
+        ),
+    );
     (
         chi2_total,
         chi2_seismo,

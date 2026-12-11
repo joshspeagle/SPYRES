@@ -282,7 +282,7 @@ pub fn get_stable_mass_frac(
     }
     let total: f64 = abun_out.iter().sum();
     for val in &mut abun_out {
-        *val /= total;
+        *val = spyres_math::f_div_mesa(*val, total);
     }
     abun_out
 }

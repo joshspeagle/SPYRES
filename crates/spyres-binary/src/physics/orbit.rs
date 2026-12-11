@@ -120,9 +120,18 @@ pub fn separation_from_j_orb(
 /// Corresponds to `binary_check_model` in `binary_evolve.f90:479-484`.
 #[must_use]
 pub fn eval_l2_overflow_limit(m1: f64, m2: f64) -> f64 {
-    let q = if m1 > m2 { m2 / m1 } else { m1 / m2 };
-    0.2985_8997
-        * spyres_math::atan(1.8353_0121 * spyres_math::pow(q, 0.3966_1426))
+    let q = if m1 > m2 {
+        spyres_math::f_div_mesa(m2, m1)
+    } else {
+        spyres_math::f_div_mesa(m1, m2)
+    };
+    spyres_math::f_mul_mesa(
+        0.2985_8997,
+        spyres_math::atan(spyres_math::f_mul_mesa(
+            1.8353_0121,
+            spyres_math::pow(q, 0.3966_1426),
+        )),
+    )
 }
 
 /// Constructs the true anomaly grid $\theta_i \in [0, 2\pi)$ and normalized

@@ -327,8 +327,8 @@ pub fn to_i64<T: TryInto<i64>>(x: T) -> i64 {
     x.try_into().unwrap_or(i64::MIN)
 }
 
-/// A MESA 33-lane auto-diff value in [`StarAdOrder1`]'s 24 slots
-/// ([`MESA_LANE`]); MESA's `jrot`, `xtra1` and `xtra2` lanes are dropped
+/// A MESA 33-lane auto-diff value in [`StarAdOrder1`]'s 27 slots
+/// ([`MESA_LANE`]); MESA's `xtra1` and `xtra2` lanes are dropped
 /// (see [`lost_lane`]).
 #[must_use]
 pub fn ad_from_mesa(x: &MesaAd) -> StarAdOrder1 {

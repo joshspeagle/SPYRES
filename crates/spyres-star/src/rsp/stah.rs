@@ -109,7 +109,10 @@ impl StahStepVars {
         let gg =
             dc.alfas * dc.alfa * (0.5 * (self.cp_0 + self.cp_1)) * self.igr_0;
         let gpf = gg / ff;
-        if n <= dc.ibotom || self.igr_0 <= 0.0 {
+        // `if(IGR_0>0.d0) ... else Lc_0=0` (`star/private/rsp_build.f90:958,978`):
+        // a NaN `IGR_0` takes the `else` branch.
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
+        if n <= dc.ibotom || !(self.igr_0 > 0.0) {
             self.lc_0 = 0.0;
             self.w_0 = 0.0;
             return;
@@ -149,14 +152,12 @@ impl StahStepVars {
                 / (3.0 * self.dm_bar_0 * l);
         self.t4_0 = spyres_math::powi_f90(self.t_0, 4);
         // `star/private/rsp_build.f90:639` calls `dlog` (#198).
-        let dlnt4 = spyres_math::libm_log(self.t4_0 / self.t4_1);
-        self.lr_0 = if dlnt4 == 0.0 {
-            0.0
-        } else {
-            tt * (self.t4_0 / self.op_0 - self.t4_1 / self.op_1)
-                / (1.0 - spyres_math::libm_log(self.op_0 / self.op_1) / dlnt4)
-                * l
-        };
+        // No guard on `dlog(T4_0/T4_1) == 0` upstream (`:638-639`).
+        self.lr_0 = tt * (self.t4_0 / self.op_0 - self.t4_1 / self.op_1)
+            / (1.0
+                - spyres_math::libm_log(self.op_0 / self.op_1)
+                    / spyres_math::libm_log(self.t4_0 / self.t4_1))
+            * l;
         Ok((self.lr_0 + self.lc_0) / l - 1.0)
     }
 }
@@ -193,7 +194,16 @@ pub fn stah(
 
     let mut grid = RspEnvGrid::new(nzn);
     let mut w_face = vec![0.0_f64; nzn + 2];
-    let mut s = StahStepVars::default();
+    // `HP_0` and `IGR_0` are local reals set only by `CFLUX`
+    // (`star/private/rsp_build.f90:322`), so under `-finit-real=snan` they
+    // hold the signalling NaN until the first `CFLUX` call (#1491).
+    let mut s = StahStepVars {
+        hp_0: f64::from_bits(0x7FF4_0000_0000_0000),
+        igr_0: f64::from_bits(0x7FF4_0000_0000_0000),
+        ..StahStepVars::default()
+    };
+    // `IG` counts `failed` calls (`star/private/rsp_build.f90:332,789`).
+    let mut ig = 0_usize;
     let mut n: usize;
 
     'top: loop {
@@ -309,6 +319,15 @@ pub fn stah(
                     / (dc.p4 * spyres_math::powi_f90(s.r_1, 4));
 
             if !solve_stah_zone_t(model, chem, dc, &mut s, nzn, n, l)? {
+                // `failed` (`star/private/rsp_build.f90:782-790`): `stop`
+                // unless still adjusting the first outer `dmN` within 55 tries.
+                if !adjusting_dmn || dmn_cnt > 1 || ig > 54 {
+                    return Err(StarError::ConvergenceFailure(format!(
+                        "STAH: no convergence in STA inner loop at zone {n} (IGR = {})",
+                        s.igr_0
+                    )));
+                }
+                ig += 1;
                 dmn *= 0.25;
                 dmn -= dmn / 1.0e3;
                 continue 'top;
@@ -321,6 +340,13 @@ pub fn stah(
                 (outv.e, outv.cp, outv.qq, outv.op);
             if n != nzn {
                 s.cflux(dc, n);
+                // `get_V` (`star/private/rsp_build.f90:508-513`): `stop`.
+                if s.lc_0 >= l {
+                    return Err(StarError::ConvergenceFailure(format!(
+                        "STAH get_V: Lc_0 = {} >= L = {l} at N={n}",
+                        s.lc_0
+                    )));
+                }
             }
 
             if (nzn - n + 1 == nzt || s.t_0 >= th0) && adjusting_dmn {
@@ -430,46 +456,50 @@ fn solve_stah_zone_t(
     let tmax = 0.99 * spyres_math::libm_pow(3.0 * s.p_0 / CRAD, 0.25);
     let lnt_min = spyres_math::log(s.t_1);
     let lnt_max = spyres_math::log(tmax);
-    let mut got_est = false;
-    if lnt_max > lnt_min {
-        s.t_0 = spyres_math::exp(lnt_min);
-        if let Ok(r_min) = s.eval_t_residual(model, chem, dc, nzn, n, l) {
-            s.t_0 = spyres_math::exp(lnt_max);
-            if let Ok(r_max) = s.eval_t_residual(model, chem, dc, nzn, n, l) {
-                // `star/private/rsp_build.f90:664, 678` calls
-                // `safe_root_with_brackets` -> `mod_root.f90:42` ->
-                // `eval_brent_safe_zero` (ignoring `imax`).
-                let root = eval_brent_safe_zero(
-                    lnt_min,
-                    lnt_max,
-                    1.0e-14,
-                    1.0e-5,
-                    1.0e-5,
-                    |lnt| {
-                        s.t_0 = spyres_math::exp(lnt);
-                        s.eval_t_residual(model, chem, dc, nzn, n, l)
-                            .map_err(|_| NumError::NonFiniteValue("STAH get_T"))
-                    },
-                    r_min,
-                    r_max,
-                );
-                if let Ok((lnt, _)) = root {
-                    s.t_0 = spyres_math::exp(lnt);
-                    let _ = s.eval_t_residual(model, chem, dc, nzn, n, l)?;
-                    s.t4_0 = spyres_math::pow4(s.t_0);
-                    got_est = true;
-                }
-            }
+    // `get_T_estimate` (`star/private/rsp_build.f90:659-695`): both bracket
+    // residuals are evaluated and `safe_root_with_brackets` runs
+    // unconditionally (no ordering or sign check, `num/private/mod_root.f90:42`).
+    // Its only `ierr` source is the residual's `EOP`, whose every failure
+    // stops the run (`star/private/rsp_relax_env.f90:55-123`), so the
+    // estimate always succeeds and the `T4_1*1.2` fallback of `get_T`
+    // (`:701-713`, including its `RSP_testing` `Prad` loop) is unreachable.
+    s.t_0 = spyres_math::exp(lnt_min);
+    let r_min = s.eval_t_residual(model, chem, dc, nzn, n, l)?;
+    s.t_0 = spyres_math::exp(lnt_max);
+    let r_max = s.eval_t_residual(model, chem, dc, nzn, n, l)?;
+    let mut residual_err: Option<StarError> = None;
+    // `star/private/rsp_build.f90:678` calls `safe_root_with_brackets` ->
+    // `mod_root.f90:42` -> `eval_brent_safe_zero` (ignoring `imax`).
+    let root = eval_brent_safe_zero(
+        lnt_min,
+        lnt_max,
+        1.0e-14,
+        1.0e-5,
+        1.0e-5,
+        |lnt| {
+            s.t_0 = spyres_math::exp(lnt);
+            s.eval_t_residual(model, chem, dc, nzn, n, l).map_err(|e| {
+                residual_err = Some(e);
+                NumError::NonFiniteValue("STAH get_T")
+            })
+        },
+        r_min,
+        r_max,
+    );
+    let lnt = match root {
+        Ok((lnt, _)) => lnt,
+        Err(e) => {
+            return Err(residual_err.unwrap_or_else(|| {
+                StarError::ConvergenceFailure(format!(
+                    "STAH get_T root find: {e}"
+                ))
+            }));
         }
-    }
-    if !got_est {
-        s.t4_0 = s.t4_1 * 1.2;
-        s.t_0 = s.t4_0.sqrt().sqrt();
-        while CRAD * spyres_math::powi_f90(s.t_0, 4) / 3.0 >= s.p_0 {
-            s.t_0 *= 0.99;
-        }
-        s.t4_0 = spyres_math::powi_f90(s.t_0, 4);
-    }
+    };
+    s.t_0 = spyres_math::exp(lnt);
+    let _ = s.eval_t_residual(model, chem, dc, nzn, n, l)?;
+    // `T4_0 = T_0*T_0*T_0*T_0` (`star/private/rsp_build.f90:702`).
+    s.t4_0 = spyres_math::pow4(s.t_0);
 
     loop {
         let (v, out) = eop(model, chem, nzn, s.t_0, s.p_0)?;
@@ -535,6 +565,14 @@ fn solve_stah_zone_t(
             d = f2 * (s.t4_0 - s.t4_0) / (f2 - f1);
         }
         f1 = f2;
+    }
+    // `star/private/rsp_build.f90:741-748`: `I > 10000` returns `.false.`,
+    // or stops with `mesa_error` under `RSP_testing`.
+    if model.controls.rsp.testing {
+        return Err(StarError::ConvergenceFailure(format!(
+            "STAH get_T failed at N={n}, T_0={}",
+            s.t_0
+        )));
     }
     Ok(false)
 }

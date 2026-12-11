@@ -23,15 +23,10 @@ pub enum SelectMdotAction {
 
 /// Evaluates optical-depth mass-averaged $\langle \Omega / \Omega_{\mathrm{crit}} \rangle_{\mathrm{surf}}$
 /// across $[\tau_{\min}, \tau_{\max}]$ (`set_surf_avg_rotation_info` in
-/// `star/private/hydro_rotation.f90:588-739`).
+/// `star/private/hydro_rotation.f90:588-739`), called from the implicit-wind
+/// loop (`star/private/evolve.f90:847-848`): stores the surface averages and
+/// returns `s% w_div_w_crit_avg_surf`.
 pub fn eval_surf_avg_w_div_w_crit(model: &mut StarModel) -> f64 {
-    if !model.controls.rotation_flag || model.nz < 2 {
-        return 0.0;
-    }
-    // `call set_rotation_info(s, .true., ierr)`
-    // (`star/private/hydro_rotation.f90:616-620`): keeps `w_div_w_crit_roche`.
-    crate::hydro::rotation::set_rotation_info(model, true);
-
     // Upstream reads `s% surf_avg_tau_min` and `s% surf_avg_tau`. If a Rust
     // caller customized `mix_wind.surf_avg_tau*` directly while leaving
     // `output.surf_avg_tau*` at its defaults `(1.0, 100.0)`, apply those bounds
@@ -49,8 +44,8 @@ pub fn eval_surf_avg_w_div_w_crit(model: &mut StarModel) -> f64 {
         model.controls.output.surf_avg_tau_min = mw_taus.0;
         model.controls.output.surf_avg_tau = mw_taus.1;
     }
-    let w_div_w_crit =
-        crate::io::report::eval_surf_avg_rotation_info(model).w_div_w_crit;
+    crate::io::report::set_surf_avg_rotation_info(model);
+    let w_div_w_crit = model.aux.surf_avg_rot.w_div_w_crit;
     if forward_mw_override {
         model.controls.output.surf_avg_tau_min = out_taus.0;
         model.controls.output.surf_avg_tau = out_taus.1;

@@ -352,11 +352,7 @@ fn test_roche_synchronicity_assign_stars_psi_and_radii_match_788() {
     );
     let nan_w =
         eval_synchronicity_switch(2.0 * PI / p_sec, p_sec, 0.8, f64::NAN, 0.01);
-    assert_eq!(
-        nan_w.to_bits() & 0x7ff0_0000_0000_0000,
-        0x7ff0_0000_0000_0000
-    );
-    assert_ne!(nan_w.to_bits() & 0x000f_ffff_ffff_ffff, 0);
+    assert_eq!(nan_w.to_bits(), 0xFFF8_0000_0000_0000);
 
     // `f_sync_switch_lim = 0.0` disables both hard cutoffs (`no clamp(0, 1)`).
     let unclipped =
@@ -423,11 +419,7 @@ fn test_roche_synchronicity_assign_stars_psi_and_radii_match_788() {
         Err(StarError::InvalidInput(_))
     ));
     let k2_nan = synchronicity(&sys, 1, 2, omega, None).expect("k=2 Ok(NaN)");
-    assert_eq!(
-        k2_nan.to_bits() & 0x7ff0_0000_0000_0000,
-        0x7ff0_0000_0000_0000
-    );
-    assert_ne!(k2_nan.to_bits() & 0x000f_ffff_ffff_ffff, 0);
+    assert_eq!(k2_nan.to_bits(), 0xFFF8_0000_0000_0000);
 
     // `use_other_tidal_deformation_switch_function` calls custom hook or errors on null.
     sys.controls.use_other_tidal_deformation_switch_function = true;

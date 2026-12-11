@@ -10,7 +10,9 @@ use crate::controls::output::maybe_report_ierr;
 use crate::controls::StarError;
 use crate::inlist::runner::StarExtras;
 use crate::state::model::StarModel;
-use crate::state::star_ad::{I_LND_00, I_LNR_00, I_LNR_P1, NUM_STAR_AD_VARS};
+use crate::state::star_ad::{
+    I_LND_00, I_LNR_00, I_LNR_P1, I_W_DIV_WC_00, I_W_DIV_WC_P1, NUM_STAR_AD_VARS,
+};
 
 /// 0-based derivative index for `j_rot(k)` in [`JFluxOrder1`]
 /// (`i_jrot_00`, `star/private/auto_diff_support.f90:1345-1352`).
@@ -51,17 +53,25 @@ fn wrap_d_00_jflux(model: &StarModel, k: usize) -> JFluxOrder1 {
     jflux_var(model.rho[k], I_LND_00, model.rho[k])
 }
 
+/// `s% i_rot(k)` with its `lnR_00` and `w_div_wc_00` partials
+/// (`star/private/hydro_rotation.f90:221-222`).
 fn wrap_i_rot_00_jflux(model: &StarModel, k: usize) -> JFluxOrder1 {
-    jflux_var(model.aux.i_rot[k], I_LNR_00, model.aux.d_i_rot_dlnr[k])
+    let mut out =
+        jflux_var(model.aux.i_rot[k], I_LNR_00, model.aux.d_i_rot_dlnr[k]);
+    out.d1[I_W_DIV_WC_00] = model.aux.d_i_rot_dw_div_wc[k];
+    out
 }
 
 fn wrap_i_rot_p1_jflux(model: &StarModel, k: usize) -> JFluxOrder1 {
     if k + 1 < model.nz {
-        jflux_var(
+        // `shift_p1(s% i_rot(k+1))`.
+        let mut out = jflux_var(
             model.aux.i_rot[k + 1],
             I_LNR_P1,
             model.aux.d_i_rot_dlnr[k + 1],
-        )
+        );
+        out.d1[I_W_DIV_WC_P1] = model.aux.d_i_rot_dw_div_wc[k + 1];
+        out
     } else {
         JFluxOrder1::default()
     }

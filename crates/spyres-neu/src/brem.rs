@@ -30,7 +30,8 @@ use crate::inputs::{f_neg_bits, TFAC4, TFAC5};
 use crate::{NeuInputs, NeuRate};
 use spyres_const::{ILN10, ONE_THIRD, PI, TWO_THIRDS};
 use spyres_math::{
-    cos, cospi, f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa, pow, sin, sinpi,
+    cos, cospi, f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, f_sub_mesa,
+    pow, sin, sinpi,
 };
 
 /// Angular scale $\pi / 5$ (`fac3` in `mod_neu.f90`).
@@ -55,36 +56,49 @@ const FAC3: f64 = PI / 5.0;
 /// derivatives with respect to $T, \rho, \bar{A}, \bar{Z}$).
 #[must_use]
 pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
-    let t812 = t8.sqrt();
-    let t832 = t8 * t812;
-    let t82 = t8 * t8;
-    let t83 = t82 * t8;
-    let t85 = t82 * t83;
-    let t86 = t85 * t8;
-    let t8m1 = 1.0 / t8;
-    let t8m2 = t8m1 * t8m1;
-    let t8m3 = t8m2 * t8m1;
-    let t8m5 = t8m3 * t8m2;
-    let t8m6 = t8m5 * t8m1;
+    let t812 = f_sqrt_mesa(t8);
+    let t832 = f_mul_mesa(t8, t812);
+    let t82 = f_mul_mesa(t8, t8);
+    let t83 = f_mul_mesa(t82, t8);
+    let t85 = f_mul_mesa(t82, t83);
+    let t86 = f_mul_mesa(t85, t8);
+    let t8m1 = f_div_mesa(1.0, t8);
+    let t8m2 = f_mul_mesa(t8m1, t8m1);
+    let t8m3 = f_mul_mesa(t8m2, t8m1);
+    let t8m5 = f_mul_mesa(t8m3, t8m2);
+    let t8m6 = f_mul_mesa(t8m5, t8m1);
 
     // Equation 5.3: eta
     // Match gfortran unary-minus `xorpd` sign flips and SSE2 operand order in
     // `neu/private/mod_neu.f90:867-979` (`libneu.a(mod_neu.o):230b-29e0`).
-    let dum = 7.05e6 * t832 + 5.12e4 * t83;
-    let dumdt = (1.5 * 7.05e6 * t812 + 3.0 * 5.12e4 * t82) * 1.0e-8;
+    // `mod_neu.o` `brem_neu_weak_degen` `+0x3d..+0x180`: both sums take the
+    // second term as destination, `etadt` is `dumdt*(z*eta)`, `etadz` is
+    // `z*rmdz` and `etam3` is `etam1*etam2` (#1606).
+    let dum = f_add_mesa(f_mul_mesa(5.12e4, t83), f_mul_mesa(7.05e6, t832));
+    let dumdt = f_mul_mesa(
+        f_add_mesa(
+            f_mul_mesa(3.0 * 5.12e4, t82),
+            f_mul_mesa(1.5 * 7.05e6, t812),
+        ),
+        1.0e-8,
+    );
     let z = f_div_mesa(1.0, dum);
     let eta = f_mul_mesa(input.rm, z);
-    let etadt_raw = f_mul_mesa(f_mul_mesa(eta, z), dumdt);
+    let etadt_raw = f_mul_mesa(dumdt, f_mul_mesa(z, eta));
     let etadt = f_neg_bits(etadt_raw);
     let etadd = f_mul_mesa(input.rmdd, z);
     let etada = f_mul_mesa(input.rmda, z);
-    let etadz = f_mul_mesa(input.rmdz, z);
+    let etadz = f_mul_mesa(z, input.rmdz);
     let etam1 = f_div_mesa(1.0, eta);
     let etam2 = f_mul_mesa(etam1, etam1);
-    let etam3 = f_mul_mesa(etam2, etam1);
+    let etam3 = f_mul_mesa(etam1, etam2);
 
-    // Equation 5.2: fbrem (`neu/private/mod_neu.f90:880-909`)
-    let a0 = 23.5 + 6.83e4 * t8m2 + 7.81e8 * t8m5;
+    // Equation 5.2: fbrem (`neu/private/mod_neu.f90:880-909`); `a0` is
+    // `7.81e8*t8m5 + (6.83e4*t8m2 + 23.5)` in the object (`+0x18f`).
+    let a0 = f_add_mesa(
+        f_mul_mesa(7.81e8, t8m5),
+        f_add_mesa(f_mul_mesa(6.83e4, t8m2), 23.5),
+    );
     let f0 = f_mul_mesa(
         f_sub_mesa(
             f_neg_bits(f_mul_mesa(t8m3, 1.366e5)),
@@ -93,7 +107,10 @@ pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
         1.0e-8,
     );
     let xnum = f_div_mesa(1.0, a0);
-    let edum = 1.0 + 1.47 * etam1 + 3.29e-2 * etam2;
+    // `mod_neu.o` `brem_neu_weak_degen` `+0x199..+0x1f2`: gfortran adds
+    // `etam2*0.0329 + (1.47*etam1 + 1)`; at `rho = -0` this is `Inf - Inf`
+    // (#1606).
+    let edum = f_add_mesa(etam2 * 3.29e-2, 1.47 * etam1 + 1.0);
     let dz = f_sub_mesa(
         f_neg_bits(f_mul_mesa(etam2, 1.47)),
         f_mul_mesa(etam3, 2.0 * 3.29e-2),
@@ -127,7 +144,10 @@ pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
     let fbremdz = xdendz;
 
     // Equation 5.9: gbrem (`neu/private/mod_neu.f90:913-963`)
-    let ga0 = 230.0 + 6.7e5 * t8m2 + 7.66e9 * t8m5;
+    let ga0 = f_add_mesa(
+        f_add_mesa(230.0, f_mul_mesa(6.7e5, t8m2)),
+        f_mul_mesa(7.66e9, t8m5),
+    );
     let gf0 = f_mul_mesa(
         f_sub_mesa(
             f_neg_bits(f_mul_mesa(t8m3, 1.34e6)),
@@ -150,29 +170,44 @@ pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
     let gxnumdz = f_mul_mesa(gdumdz, neg_gx2);
 
     let p1 = pow(t8, 3.85);
-    let gc00 = 7.75e5 * t832 + 247.0 * p1;
-    let gdd00 = (1.5 * 7.75e5 * t812 + 3.85 * 247.0 * p1 / t8) * 1.0e-8;
+    let gc00 = f_add_mesa(f_mul_mesa(7.75e5, t832), f_mul_mesa(247.0, p1));
+    // `mod_neu.f90:928`: `3.85d0*247.0d0*p/t8% T8` is `(950.95*p)/t8`
+    // (`mod_neu.o` `brem_neu_weak_degen+0x40f..+0x424`).
+    let gdd00 = f_mul_mesa(
+        f_add_mesa(
+            f_mul_mesa(1.5 * 7.75e5, t812),
+            f_div_mesa(f_mul_mesa(p1, 3.85 * 247.0), t8),
+        ),
+        1.0e-8,
+    );
     let p2 = pow(t8, 1.4);
-    let gc01 = 4.07 + 0.0240 * p2;
-    let gdd01 = 1.4 * 0.0240 * (p2 / t8) * 1.0e-8;
+    let gc01 = f_add_mesa(4.07, f_mul_mesa(0.0240, p2));
+    let gdd01 =
+        f_mul_mesa(f_mul_mesa(1.4 * 0.0240, f_div_mesa(p2, t8)), 1.0e-8);
     let p3 = pow(t8, -0.110);
-    let gc02 = 4.59e-5 * p3;
-    let gdd02 = -0.11 * 4.59e-5 * (p3 / t8) * 1.0e-8;
+    let gc02 = f_mul_mesa(4.59e-5, p3);
+    // `-dd02`: gfortran folds the sign into the constant and subtracts
+    // `dd02*z` below.
+    let gdd02_neg =
+        f_mul_mesa(f_mul_mesa(f_div_mesa(p3, t8), 0.11 * 4.59e-5), 1.0e-8);
 
     let den_p = pow(input.den, 0.656);
     let gd2 = f_add_mesa(
         f_add_mesa(gc01, f_mul_mesa(gc00, input.rmi)),
         f_mul_mesa(gc02, den_p),
     );
-    let gd2dt = f_add_mesa(
-        f_add_mesa(gdd01, f_mul_mesa(gdd00, input.rmi)),
-        f_mul_mesa(gdd02, den_p),
+    // `mod_neu.o` `brem_neu_weak_degen` `+0x513..+0x559`:
+    // `(dd00*rmi + dd01) - (-dd02)*z` and `rmi*(c00*rmi)`.
+    let gd2dt = f_sub_mesa(
+        f_add_mesa(f_mul_mesa(gdd00, input.rmi), gdd01),
+        f_mul_mesa(gdd02_neg, den_p),
     );
     let neg_c00_rmi2 =
-        f_neg_bits(f_mul_mesa(f_mul_mesa(gc00, input.rmi), input.rmi));
+        f_neg_bits(f_mul_mesa(input.rmi, f_mul_mesa(gc00, input.rmi)));
     let gd2dd = f_add_mesa(
         f_mul_mesa(input.rmdd, neg_c00_rmi2),
-        0.656 * gc02 * pow(input.den, -0.344),
+        // `+0x6a8`: `(0.656*c02) * pow(den, -0.344)`.
+        f_mul_mesa(0.656 * gc02, pow(input.den, -0.344)),
     );
     let gd2da = f_mul_mesa(input.rmda, neg_c00_rmi2);
     let gd2dz = f_mul_mesa(input.rmdz, neg_c00_rmi2);
@@ -188,11 +223,7 @@ pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
     // Itoh et al. (1996) eq. 5.1: combine weak-coupling weights TFAC4 and
     // TFAC5 with the density/composition prefactor 0.5738 * Z * Y_e * T_8^6 *
     // rho and apply the product rule for all four partial derivatives.
-    let pref = 0.5738 * input.zbar * input.ye * t86 * input.den;
-    let prefdt =
-        0.5738 * input.zbar * input.ye * 6.0 * t85 * input.den * 1.0e-8;
-    let prefdd = 0.5738 * input.zbar * input.ye * t86;
-    let prefdz = 0.5738 * 2.0 * input.ye * t86 * input.den;
+    let (pref, prefdt, prefdd, prefdz) = brem_prefactors(input, t85, t86);
     let comb = f_sub_mesa(f_mul_mesa(fbrem, TFAC4), f_mul_mesa(gbrem, TFAC5));
     NeuRate {
         val: f_mul_mesa(pref, comb),
@@ -239,6 +270,32 @@ pub fn brem_neu_weak_degen(t8: f64, input: &NeuInputs) -> NeuRate {
     }
 }
 
+/// Bremsstrahlung prefactor `0.5738*zbar*ye*t86*den` and its partial
+/// derivatives (`mod_neu.f90:1001-1005`, `1132-1136`), shared by both
+/// bremsstrahlung fits.
+///
+/// Products of two variables use the x86 helpers in left-to-right order,
+/// which is the order of both reference routines (`mod_neu.o`
+/// `brem_neu_weak_degen` `+0x596..+0x609`, `+0x6bc..+0x6d1`;
+/// `brem_neu_liquid_metal` `+0xb0c..+0xbb6`, `+0xcd0..+0xcef`). `zbar*ye`
+/// is `0 * Inf` when `zbar = 0` meets `abar = 0`, and `t86*den` is `Inf * 0`
+/// at `T = Inf`, `rho = 0` (#1606).
+///
+/// Returns `(pref, d pref/dT, d pref/drho, d pref/dzbar)`.
+fn brem_prefactors(
+    input: &NeuInputs,
+    t85: f64,
+    t86: f64,
+) -> (f64, f64, f64, f64) {
+    let zy = f_mul_mesa(0.5738 * input.zbar, input.ye);
+    let zyt = f_mul_mesa(zy, t86);
+    let pref = f_mul_mesa(zyt, input.den);
+    let prefdt = f_mul_mesa(f_mul_mesa(zy * 6.0, t85), input.den) * 1.0e-8;
+    let prefdz =
+        f_mul_mesa(f_mul_mesa(input.ye * (0.5738 * 2.0), t86), input.den);
+    (pref, prefdt, zyt, prefdz)
+}
+
 /// Evaluates one 5-harmonic liquid-metal Fourier structure function and its
 /// density derivative (`brem_neu_liquid_metal` in `mod_neu.f90`, Itoh et al.
 /// 1996, eqs. 5.17–5.18).
@@ -253,6 +310,7 @@ fn eval_liq_fourier(
     cc: f64,
     a_cos: [f64; 5],
     b_sin: [f64; 4],
+    bracket_first: bool,
 ) -> (f64, f64) {
     let val = 0.5 * c0
         + cu * u
@@ -266,15 +324,24 @@ fn eval_liq_fourier(
         + a_cos[3] * cos_h[3]
         + b_sin[3] * sin_h[3]
         + a_cos[4] * cos_h[4];
-    let dval = a0_u
-        * (cu - a_cos[0] * sin_h[0] + b_sin[0] * cos_h[0]
-            - a_cos[1] * sin_h[1] * 2.0
-            + b_sin[1] * cos_h[1] * 2.0
-            - a_cos[2] * sin_h[2] * 3.0
-            + b_sin[2] * cos_h[2] * 3.0
-            - a_cos[3] * sin_h[3] * 4.0
-            + b_sin[3] * cos_h[3] * 4.0
-            - a_cos[4] * sin_h[4] * 5.0);
+    let bracket = cu - a_cos[0] * sin_h[0] + b_sin[0] * cos_h[0]
+        - a_cos[1] * sin_h[1] * 2.0
+        + b_sin[1] * cos_h[1] * 2.0
+        - a_cos[2] * sin_h[2] * 3.0
+        + b_sin[2] * cos_h[2] * 3.0
+        - a_cos[3] * sin_h[3] * 4.0
+        + b_sin[3] * cos_h[3] * 4.0
+        - a_cos[4] * sin_h[4] * 5.0;
+    // Every NaN in `val` and in the bracket comes from `u` alone, so one bit
+    // pattern; only `a0*(...)` can meet a second NaN (from `deni`). The object
+    // takes `a0` as destination for `c00`, `c01`, `c03` and the bracket for
+    // `c02` (`mod_neu.o` `brem_neu_liquid_metal` `+0x3ca`, `+0x592`, `+0x71c`,
+    // `+0x8cd`, #1606).
+    let dval = if bracket_first {
+        f_mul_mesa(bracket, a0_u)
+    } else {
+        f_mul_mesa(a0_u, bracket)
+    };
     (val, dval)
 }
 
@@ -333,6 +400,7 @@ pub fn brem_neu_liquid_metal(t8: f64, input: &NeuInputs) -> NeuRate {
         0.34529,
         [-0.05821, -0.01089, -0.01147, -0.00656, -0.00519],
         [-0.04969, -0.01584, -0.00504, -0.00281],
+        false,
     );
     let (ft, c01) = eval_liq_fourier(
         u,
@@ -344,6 +412,7 @@ pub fn brem_neu_liquid_metal(t8: f64, input: &NeuInputs) -> NeuRate {
         0.24819,
         [-0.00944, -0.01289, -0.00589, -0.00404, -0.00330],
         [-0.02213, -0.01136, -0.00467, -0.00131],
+        false,
     );
     let (gb, c02) = eval_liq_fourier(
         u,
@@ -355,6 +424,7 @@ pub fn brem_neu_liquid_metal(t8: f64, input: &NeuInputs) -> NeuRate {
         0.07917,
         [-0.00710, -0.00028, 0.00232, 0.00044, 0.00158],
         [0.02300, -0.01078, 0.00118, -0.00089],
+        true,
     );
     let (gt, c03) = eval_liq_fourier(
         u,
@@ -366,26 +436,31 @@ pub fn brem_neu_liquid_metal(t8: f64, input: &NeuInputs) -> NeuRate {
         0.05211,
         [0.00356, -0.00184, 0.00146, 0.00031, 0.00069],
         [0.01052, -0.00354, -0.00014, -0.00018],
+        false,
     );
 
-    let dum = 2.275e-1
-        * input.zbar
-        * input.zbar
-        * t8m1
-        * pow(input.den6 * input.abari, ONE_THIRD);
+    // `mod_neu.o` `brem_neu_liquid_metal` `+0x8c4..+0x913`: `den6*abari`,
+    // then `t8m1 * (0.2275*zbar*zbar)` and `pow(...) * that`, each with the
+    // first operand as destination (#1606).
+    let dum = f_mul_mesa(
+        pow(f_mul_mesa(input.den6, input.abari), ONE_THIRD),
+        f_mul_mesa(t8m1, 2.275e-1 * input.zbar * input.zbar),
+    );
     // Match gfortran unary-minus `xorpd` sign flips and SSE2 operand order in
     // `neu/private/mod_neu.f90:1103-1150` (`libneu.a(mod_neu.o):1e5a-2239`).
-    let dumdt = f_neg_bits(f_mul_mesa(dum, input.tempi));
+    // `+0x93f`: `tempi*dum`; `+0x961`: `(dum/3)*abari` (#1606).
+    let dumdt = f_neg_bits(f_mul_mesa(input.tempi, dum));
     let dumdd = f_mul_mesa(input.deni, f_mul_mesa(dum, ONE_THIRD));
-    let dumda = f_neg_bits(f_mul_mesa(input.abari, f_mul_mesa(dum, ONE_THIRD)));
+    let dumda = f_neg_bits(f_mul_mesa(f_mul_mesa(dum, ONE_THIRD), input.abari));
     let dumdz = f_mul_mesa(f_add_mesa(dum, dum), input.zbari);
 
     let gm1 = f_div_mesa(1.0, dum);
     let gm2 = f_mul_mesa(gm1, gm1);
     let gm13 = pow(gm1, ONE_THIRD);
     let gm23 = f_mul_mesa(gm13, gm13);
-    let gm43 = f_mul_mesa(gm13, gm1);
-    let gm53 = f_mul_mesa(gm23, gm1);
+    // `+0x9f4`, `+0xa09`: `gm1` is the destination (#1606).
+    let gm43 = f_mul_mesa(gm1, gm13);
+    let gm53 = f_mul_mesa(gm1, gm23);
 
     // Itoh et al. (1996) eqs. 5.21–5.24: Coulomb coupling polynomials v(Gamma)
     // and w(Gamma) in powers of Gamma^{-1/3}, Gamma^{-2/3}, and Gamma^{-1}.
@@ -420,8 +495,10 @@ pub fn brem_neu_liquid_metal(t8: f64, input: &NeuInputs) -> NeuRate {
 
     // Itoh et al. (1996) eqs. 5.19–5.20: interpolate between Born (fb, gb) and
     // strongly coupled liquid-metal (ft, gt) structure factors.
+    // `+0xab5..+0xb71`, `+0xb27..+0xba3`: `fb*v + ft*(1 - v)` and
+    // `gb*w + gt*(1 - w)`; `+0xce7`: `fliqdz` takes `a0*dumdz` (#1606).
     let fliq =
-        f_add_mesa(f_mul_mesa(ft, f_sub_mesa(1.0, v)), f_mul_mesa(fb, v));
+        f_add_mesa(f_mul_mesa(fb, v), f_mul_mesa(ft, f_sub_mesa(1.0, v)));
     let diff_fb_ft = f_sub_mesa(fb, ft);
     let fliqdt = f_mul_mesa(f_mul_mesa(dumdt, a0), diff_fb_ft);
     let fliqdd = f_add_mesa(
@@ -432,10 +509,10 @@ pub fn brem_neu_liquid_metal(t8: f64, input: &NeuInputs) -> NeuRate {
         f_mul_mesa(f_sub_mesa(1.0, v), c01),
     );
     let fliqda = f_mul_mesa(f_mul_mesa(dumda, a0), diff_fb_ft);
-    let fliqdz = f_mul_mesa(f_mul_mesa(dumdz, a0), diff_fb_ft);
+    let fliqdz = f_mul_mesa(f_mul_mesa(a0, dumdz), diff_fb_ft);
 
     let gliq =
-        f_add_mesa(f_mul_mesa(gt, f_sub_mesa(1.0, w)), f_mul_mesa(gb, w));
+        f_add_mesa(f_mul_mesa(gb, w), f_mul_mesa(gt, f_sub_mesa(1.0, w)));
     let diff_gb_gt = f_sub_mesa(gb, gt);
     let gliqdt = f_mul_mesa(f_mul_mesa(dumdt, a1), diff_gb_gt);
     let gliqdd = f_add_mesa(
@@ -451,11 +528,7 @@ pub fn brem_neu_liquid_metal(t8: f64, input: &NeuInputs) -> NeuRate {
     // Itoh et al. (1996) eq. 5.16: combine strongly degenerate structure
     // factors fliq and gliq with the density/composition prefactor and
     // weak-coupling weights TFAC4 and TFAC5.
-    let pref = 0.5738 * input.zbar * input.ye * t86 * input.den;
-    let prefdt =
-        0.5738 * input.zbar * input.ye * 6.0 * t85 * input.den * 1.0e-8;
-    let prefdd = 0.5738 * input.zbar * input.ye * t86;
-    let prefdz = 0.5738 * 2.0 * input.ye * t86 * input.den;
+    let (pref, prefdt, prefdd, prefdz) = brem_prefactors(input, t85, t86);
     let comb = f_sub_mesa(f_mul_mesa(fliq, TFAC4), f_mul_mesa(gliq, TFAC5));
     NeuRate {
         val: f_mul_mesa(pref, comb),
@@ -521,9 +594,9 @@ pub fn brem_neu(input: &NeuInputs) -> NeuRate {
     const TFHI: f64 = 0.3;
     const A_TF: f64 = 5.9302e9;
 
-    let t8 = input.temp * 1.0e-8;
-    let u = pow(input.den6 * input.ye, TWO_THIRDS);
-    let tfermi = A_TF * (u.sqrt() - 1.0);
+    let t8 = f_mul_mesa(input.temp, 1.0e-8);
+    let u = pow(f_mul_mesa(input.den6, input.ye), TWO_THIRDS);
+    let tfermi = f_mul_mesa(A_TF, f_sub_mesa(f_sqrt_mesa(u), 1.0));
     if input.temp >= TFHI * tfermi {
         return brem_neu_weak_degen(t8, input);
     }
@@ -542,23 +615,26 @@ pub fn brem_neu(input: &NeuInputs) -> NeuRate {
     let alfa = f_mul_mesa(f_sub_mesa(1.0, cospi(tfrac)), 0.5);
     let beta = f_sub_mesa(1.0, alfa);
 
-    let dtfermidu = 0.5 * A_TF * pow(u, -0.5);
+    let dtfermidu = f_mul_mesa(0.5 * A_TF, pow(u, -0.5));
     let dtfrac_dtf = f_neg_bits(f_div_mesa(
         input.temp,
         f_mul_mesa(dtf, f_mul_mesa(tfermi, tfermi)),
     ));
-    let dudv = f_mul_mesa(pow(input.den6 * input.ye, -1.0 / 3.0), TWO_THIRDS);
-    let dudd = dudv * 1.0e-6 * input.ye;
+    let dudv = f_mul_mesa(
+        pow(f_mul_mesa(input.den6, input.ye), -1.0 / 3.0),
+        TWO_THIRDS,
+    );
+    let dudd = f_mul_mesa(f_mul_mesa(dudv, 1.0e-6), input.ye);
     let duda = f_neg_bits(f_mul_mesa(
         f_mul_mesa(f_mul_mesa(dudv, input.den6), input.ye),
         input.abari,
     ));
-    let dudz = dudv * input.den6 * input.abari;
+    let dudz = f_mul_mesa(f_mul_mesa(dudv, input.den6), input.abari);
 
-    let dtfracdt = 1.0 / (tfermi * dtf);
-    let dtfracdd = f_mul_mesa(dtfermidu * dudd, dtfrac_dtf);
-    let dtfracda = f_mul_mesa(dtfermidu * duda, dtfrac_dtf);
-    let dtfracdz = f_mul_mesa(dtfermidu * dudz, dtfrac_dtf);
+    let dtfracdt = f_div_mesa(1.0, f_mul_mesa(tfermi, dtf));
+    let dtfracdd = f_mul_mesa(f_mul_mesa(dtfermidu, dudd), dtfrac_dtf);
+    let dtfracda = f_mul_mesa(f_mul_mesa(dtfermidu, duda), dtfrac_dtf);
+    let dtfracdz = f_mul_mesa(f_mul_mesa(dtfermidu, dudz), dtfrac_dtf);
 
     // Match left-to-right `dtfracd* * 0.5d0 * pi * sinpi(tfrac)` and gfortran's
     // operand/register order in `mod_neu.o:2e2c-2fc4`.
@@ -609,5 +685,41 @@ pub fn brem_neu(input: &NeuInputs) -> NeuRate {
             ),
             f_mul_mesa(dalfadz, liq.val),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::eval_liq_fourier;
+
+    const POS_NAN: u64 = 0x7FF8_0000_0000_0000;
+    const NEG_NAN: u64 = 0xFFF8_0000_0000_0000;
+
+    #[test]
+    fn liquid_fourier_derivative_keeps_the_object_destination_nan() {
+        // `u = NaN` (positive) meets `a0 = NaN` (negative) in `a0*(...)`:
+        // x86 returns the destination, `a0` for three rows and the bracket
+        // for the `gb` row (`c02`).
+        let u = f64::from_bits(POS_NAN);
+        let a0_u = f64::from_bits(NEG_NAN);
+        let trig = [u; 5];
+        let row = |bracket_first| {
+            eval_liq_fourier(
+                u,
+                a0_u,
+                trig,
+                trig,
+                0.00766,
+                -0.01259,
+                0.07917,
+                [-0.00710, -0.00028, 0.00232, 0.00044, 0.00158],
+                [0.02300, -0.01078, 0.00118, -0.00089],
+                bracket_first,
+            )
+            .1
+            .to_bits()
+        };
+        assert_eq!(row(false), NEG_NAN);
+        assert_eq!(row(true), POS_NAN);
     }
 }

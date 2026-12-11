@@ -12,7 +12,6 @@ use crate::controls::StarError;
 use crate::inlist::runner::{DefaultStarExtras, StarExtras};
 use crate::io::report::{
     cached_photosphere_info, eval_ledd_erg_s, eval_photosphere_info,
-    eval_surf_avg_rotation_info,
 };
 use crate::state::core_boundaries::compute_core_masses;
 use crate::state::model::StarModel;
@@ -548,8 +547,10 @@ fn do_set_mdot_with_phot(
     model.mstar_dot = -wind_mdot;
 
     // 10. Heger, Langer & Woosley (2000) rotational enhancement (`winds.f90:289-302, 412-476`).
+    // The stored `s% v_div_v_crit_avg_surf` from the last
+    // `set_surf_avg_rotation_info` (`winds.f90:292, 438`).
     let v_div_v_crit_avg_surf = if model.controls.rotation_flag {
-        eval_surf_avg_rotation_info(model).v_div_v_crit
+        model.aux.surf_avg_rot.v_div_v_crit
     } else {
         0.0
     };

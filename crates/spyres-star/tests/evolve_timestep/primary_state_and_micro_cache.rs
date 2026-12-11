@@ -364,6 +364,92 @@ fn test_var_layout_paired_variable_names_hydrostatic_and_hydro() {
     );
 }
 
+/// `s% nameofvar` / `s% nameofequ` per slot, as `set_var_info` and
+/// `set_chem_names` assign them (`star/private/alloc.f90:2401-2430, 2457-2458`).
+fn layout_names(
+    l: &spyres_star::VarLayout,
+    iso: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let n = l.nvar_total;
+    (
+        (0..n).map(|i| l.variable_name(i, iso)).collect(),
+        (0..n).map(|i| l.equation_name(i, iso)).collect(),
+    )
+}
+
+#[test]
+fn test_var_layout_names_match_upstream_nameofvar_and_nameofequ() {
+    let iso = vec![String::from("h1"), String::from("he4")];
+    // Hydrostatic: HSE replaces dlnR_dt (`alloc.f90:2379-2385`).
+    let (v, e) =
+        layout_names(&spyres_star::VarLayout::new(2, false, false), &iso);
+    assert_eq!(v, ["lnd", "lnT", "lnR", "L", "h1", "he4"]);
+    assert_eq!(
+        e,
+        ["equL", "dv_dt", "dlnd_dt", "dlnE_dt", "equ_h1", "equ_he4"]
+    );
+    // v_flag (`alloc.f90:2372-2378`).
+    let (v, e) =
+        layout_names(&spyres_star::VarLayout::new(2, true, false), &iso);
+    assert_eq!(v, ["lnd", "lnT", "lnR", "L", "v", "h1", "he4"]);
+    assert_eq!(
+        e,
+        [
+            "dlnd_dt", "dlnE_dt", "dlnR_dt", "equL", "dv_dt", "equ_h1",
+            "equ_he4"
+        ]
+    );
+    // u_flag alone: i_dv_dt = i_v = 0 and i_du_dt = i_u (`alloc.f90:2377-2378`).
+    let (v, e) =
+        layout_names(&spyres_star::VarLayout::new(2, false, true), &iso);
+    assert_eq!(v, ["lnd", "lnT", "lnR", "L", "u", "h1", "he4"]);
+    assert_eq!(
+        e,
+        [
+            "dlnd_dt", "dlnE_dt", "dlnR_dt", "equL", "du_dt", "equ_h1",
+            "equ_he4"
+        ]
+    );
+    // v_flag with RTI, RSP2, w_div_wc and j_rot in upstream's order
+    // (`alloc.f90:2335-2369`).
+    let l = spyres_star::VarLayout::with_flags(1, true, false, true, true)
+        .with_w_div_wc(true)
+        .with_j_rot(true);
+    let (v, e) = layout_names(&l, &iso[..1]);
+    assert_eq!(
+        v,
+        [
+            "lnd",
+            "lnT",
+            "lnR",
+            "L",
+            "v",
+            "alpha_RTI",
+            "w",
+            "Hp",
+            "w_div_wc",
+            "j_rot",
+            "h1"
+        ]
+    );
+    assert_eq!(
+        e,
+        [
+            "dlnd_dt",
+            "dlnE_dt",
+            "dlnR_dt",
+            "equL",
+            "dv_dt",
+            "dalpha_RTI_dt",
+            "detrb_dt",
+            "equ_Hp",
+            "equ_w_div_wc",
+            "dj_rot_dt",
+            "equ_h1"
+        ]
+    );
+}
+
 #[test]
 fn test_microphysics_cache_invalidates_on_fe56ec_fake_factor_change() {
     let ctrl = StarControls {

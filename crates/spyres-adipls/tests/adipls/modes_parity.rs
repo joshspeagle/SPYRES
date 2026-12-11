@@ -29,7 +29,7 @@ use spyres_adipls::{
     AdiplsSolver, AmdlAa, TapRecorder,
 };
 
-const ADIPLS_PRUNED_IN: &str = "\
+pub(crate) const ADIPLS_PRUNED_IN: &str = "\
 2  'amdl.mesa'
 9  'ttt.adipls.prt'
 11 'agsm.mesa'
@@ -129,10 +129,10 @@ const CAPTURE_CASES: [CaseParitySpec; 5] = [
 ];
 
 #[allow(dead_code)]
-struct CallRow {
-    call_id: usize,
-    nn: usize,
-    amdl_file: String,
+pub(crate) struct CallRow {
+    pub(crate) call_id: usize,
+    pub(crate) nn: usize,
+    pub(crate) amdl_file: String,
     el: f64,
     els1: f64,
     dels: f64,
@@ -310,7 +310,7 @@ fn parse_call_row(line: &str, calls_path: &Path, line_idx: usize) -> CallRow {
     }
 }
 
-fn read_all_call_rows(calls_path: &Path) -> Vec<CallRow> {
+pub(crate) fn read_all_call_rows(calls_path: &Path) -> Vec<CallRow> {
     let text = fs::read_to_string(calls_path).unwrap_or_else(|err| {
         panic!("failed to read `{}`: {err}", calls_path.display())
     });
@@ -324,7 +324,7 @@ fn read_all_call_rows(calls_path: &Path) -> Vec<CallRow> {
     out
 }
 
-fn read_amdl_bin_strict(
+pub(crate) fn read_amdl_bin_strict(
     amdl_path: &Path,
     expected_nn: usize,
 ) -> ([f64; 8], Vec<f64>, AmdlAa) {
@@ -542,7 +542,7 @@ fn ulp_distance(a: u64, b: u64) -> u64 {
     to_ordered(a).abs_diff(to_ordered(b))
 }
 
-fn build_controls(
+pub(crate) fn build_controls(
     base: &AdiplsControlState,
     row: &CallRow,
 ) -> AdiplsControlState {

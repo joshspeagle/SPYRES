@@ -12,6 +12,7 @@ spyres-autodiff = { path = "../spyres-autodiff" }
 spyres-chem = { path = "../spyres-chem" }
 spyres-const = { path = "../spyres-const" }
 spyres-eos = { path = "../spyres-eos" }
+spyres-hdf5 = { path = "../spyres-hdf5" }
 spyres-interp1d = { path = "../spyres-interp1d" }
 spyres-interp2d = { path = "../spyres-interp2d" }
 spyres-math = { path = "../spyres-math" }

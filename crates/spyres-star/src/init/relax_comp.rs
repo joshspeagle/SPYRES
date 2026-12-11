@@ -10,41 +10,6 @@ use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use crate::controls::StarError;
 use crate::state::model::StarModel;
 
-/// Validates a 0-based inclusive zone range `[nzlo, nzhi]` and backing arrays
-/// (`dm` in g, `xa` row-major `[nz * species]`).
-fn validate_zone_range(
-    model: &StarModel,
-    nzlo: usize,
-    nzhi: usize,
-) -> Result<(), StarError> {
-    if model.nz == 0 || model.species == 0 {
-        return Err(StarError::InvalidInput(
-            "composition helper requires nonzero nz and species".to_string(),
-        ));
-    }
-    if nzlo > nzhi || nzhi >= model.nz {
-        return Err(StarError::InvalidInput(format!(
-            "invalid zone range [{nzlo}, {nzhi}] for nz={}",
-            model.nz
-        )));
-    }
-    if model.dm.len() < model.nz {
-        return Err(StarError::InvalidInput(format!(
-            "dm length {} < nz {}",
-            model.dm.len(),
-            model.nz
-        )));
-    }
-    let expected_xa = model.nz * model.species;
-    if model.xa.len() != expected_xa {
-        return Err(StarError::InvalidInput(format!(
-            "xa length {} != nz * species ({expected_xa})",
-            model.xa.len()
-        )));
-    }
-    Ok(())
-}
-
 /// Resolves the 0-based species index for `iso_name` via `NuclideCatalog` +
 /// `model.net_iso`, falling back to `chem_id` and `iso_names`.
 fn resolve_species_idx(model: &StarModel, iso_name: &str) -> Option<usize> {
@@ -66,60 +31,85 @@ fn resolve_species_idx(model: &StarModel, iso_name: &str) -> Option<usize> {
         .position(|name| name.eq_ignore_ascii_case(iso_name))
 }
 
+/// Checks that cells `nzlo..=nzhi` (0-based) lie inside `dm` and `xa`, as
+/// the loops of `get_average_Y_and_Z` and `eval_current_abundance` read them.
+/// An empty range (`nzlo > nzhi`) reads nothing. A cell past the arrays is a
+/// read past the end upstream, which has no defined value (`#169`).
+fn check_cells_readable(
+    model: &StarModel,
+    nzlo: usize,
+    nzhi: usize,
+    routine: &str,
+) -> Result<(), StarError> {
+    if nzlo > nzhi {
+        return Ok(());
+    }
+    if nzhi >= model.dm.len() || (nzhi + 1) * model.species > model.xa.len() {
+        return Err(StarError::InvalidInput(format!(
+            "{routine}: cell {} is outside dm/xa (nz = {}); upstream reads \
+             past the arrays (#169)",
+            nzhi + 1,
+            model.nz
+        )));
+    }
+    Ok(())
+}
+
 /// Computes the mass-weighted average helium (`Y`) and metal (`Z`) mass
 /// fractions (dimensionless) over the 0-based inclusive zone range
 /// `nzlo..=nzhi`.
 ///
-/// Matches `get_average_Y_and_Z` in upstream MESA `26.4.1`
-/// `star/private/star_utils.f90:215-242`, including `h1 + h2` hydrogen summation
-/// and `he4`-then-`he3` helium summation order with `total_mass -
-/// (total_mass_h + total_mass_he)`.
+/// `get_average_Y_and_Z` in `star/private/star_utils.f90:215-241`: `h1` and
+/// `he4` are read unconditionally, `h2` and `he3` when present; hydrogen is
+/// `h1 + h2` and helium `he4 + he3` in that order, and
+/// `Z = (total_mass - (total_mass_h + total_mass_he))/total_mass`. An empty
+/// range or zero mass gives the IEEE quotient (`0/0 = NaN`), as upstream.
+/// Returns `(y_avg, z_avg)`.
 ///
 /// # Errors
 ///
-/// Returns [`StarError::InvalidInput`] if `[nzlo, nzhi]` is invalid, array
-/// lengths are inconsistent, or the zone-range mass sum is non-positive or
-/// non-finite.
+/// Returns [`StarError::InvalidInput`] when the network has no `h1` or no
+/// `he4` (upstream reads `xa(0,k)`, past the array) or a cell of the range
+/// is outside the arrays (`#169`).
 pub fn eval_current_y_and_z(
     model: &StarModel,
     nzlo: usize,
     nzhi: usize,
 ) -> Result<(f64, f64), StarError> {
-    validate_zone_range(model, nzlo, nzhi)?;
-
+    check_cells_readable(model, nzlo, nzhi, "get_average_Y_and_Z")?;
     let h1_idx = resolve_species_idx(model, "h1");
     let h2_idx = resolve_species_idx(model, "h2");
     let he3_idx = resolve_species_idx(model, "he3");
     let he4_idx = resolve_species_idx(model, "he4");
-
     let mut total_mass = 0.0_f64;
     let mut total_mass_h = 0.0_f64;
     let mut total_mass_he = 0.0_f64;
-    for k in nzlo..=nzhi {
-        let cell_mass = model.dm[k];
-        total_mass += cell_mass;
-        let xa_k = model.cell_xa(k);
-        if let Some(j_h1) = h1_idx {
-            total_mass_h += cell_mass * xa_k[j_h1];
+    if nzlo <= nzhi {
+        let (Some(h1), Some(he4)) = (h1_idx, he4_idx) else {
+            return Err(StarError::InvalidInput(String::from(
+                "get_average_Y_and_Z reads xa(net_iso(ih1),k) and \
+                 xa(net_iso(ihe4),k) unconditionally; with h1 or he4 \
+                 missing from the net upstream reads xa(0,k), past the \
+                 array (star/private/star_utils.f90:232-235; #169)",
+            )));
+        };
+        for k in nzlo..=nzhi {
+            let cell_mass = model.dm[k];
+            let xa_k = model.cell_xa(k);
+            total_mass += cell_mass;
+            total_mass_h += cell_mass * xa_k[h1];
+            if let Some(j) = h2_idx {
+                total_mass_h += cell_mass * xa_k[j];
+            }
+            total_mass_he += cell_mass * xa_k[he4];
+            if let Some(j) = he3_idx {
+                total_mass_he += cell_mass * xa_k[j];
+            }
         }
-        if let Some(j_h2) = h2_idx {
-            total_mass_h += cell_mass * xa_k[j_h2];
-        }
-        if let Some(j_he4) = he4_idx {
-            total_mass_he += cell_mass * xa_k[j_he4];
-        }
-        if let Some(j_he3) = he3_idx {
-            total_mass_he += cell_mass * xa_k[j_he3];
-        }
-    }
-    if !total_mass.is_finite() || total_mass <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "eval_current_y_and_z requires positive finite mass, got {total_mass}"
-        )));
     }
     let total_mass_z = total_mass - (total_mass_h + total_mass_he);
-    let y_avg = total_mass_he / total_mass;
     let z_avg = total_mass_z / total_mass;
+    let y_avg = total_mass_he / total_mass;
     Ok((y_avg, z_avg))
 }
 
@@ -159,31 +149,33 @@ pub fn eval_current_z(
 
 /// Computes the mass-weighted average mass fraction (dimensionless) of a
 /// single species `iso_idx` over the 0-based inclusive zone range
-/// `nzlo..=nzhi`.
-///
-/// Returns `0.0` when `iso_idx` is `None` (absent species), matching
-/// `eval_current_abundance` in `star/private/star_utils.f90:264-287`.
+/// `nzlo..=nzhi`: `eval_current_abundance` in
+/// `star/private/star_utils.f90:264-286`, `0` for an absent species
+/// (`j == 0`). An empty range or zero mass gives the IEEE quotient.
 ///
 /// # Errors
 ///
-/// Returns [`StarError::InvalidInput`] if `[nzlo, nzhi]` is invalid, `iso_idx`
-/// is out of bounds (`>= model.species`), or total mass is non-positive.
+/// Returns [`StarError::InvalidInput`] if `iso_idx` is not a species of the
+/// net or a cell of the range is outside the arrays (a read past the array
+/// upstream, `#169`).
 pub fn eval_current_abundance(
     model: &StarModel,
     iso_idx: Option<usize>,
     nzlo: usize,
     nzhi: usize,
 ) -> Result<f64, StarError> {
-    validate_zone_range(model, nzlo, nzhi)?;
     let Some(j) = iso_idx else {
         return Ok(0.0);
     };
     if j >= model.species {
         return Err(StarError::InvalidInput(format!(
-            "species index {j} out of bounds for species={}",
+            "eval_current_abundance: species index {} is outside xa \
+             (species = {}; #169)",
+            j + 1,
             model.species
         )));
     }
+    check_cells_readable(model, nzlo, nzhi, "eval_current_abundance")?;
     let mut total_mass = 0.0_f64;
     let mut jmass = 0.0_f64;
     for k in nzlo..=nzhi {
@@ -191,24 +183,23 @@ pub fn eval_current_abundance(
         total_mass += cell_mass;
         jmass += cell_mass * model.cell_xa(k)[j];
     }
-    if !total_mass.is_finite() || total_mass <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "eval_current_abundance requires positive finite mass, got {total_mass}"
-        )));
-    }
     Ok(jmass / total_mass)
 }
 
 /// Adjusts two species' mass fractions across `nzlo..=nzhi` (0-based inclusive)
-/// so their ratio equals `ratio` while holding their zone sum fixed.
+/// so their ratio equals `ratio` while holding their zone sum fixed:
+/// `xsum = x1 + x2`, `x2 = xsum/(1 + ratio)`, `x1 = xsum - x2`, then
+/// `need_to_setvars = .true.`.
 ///
-/// Matches `set_abundance_ratio` in `star/private/adjust_xyz.f90:684-713`.
+/// `set_abundance_ratio` in `star/private/adjust_xyz.f90:684-713`, with the
+/// species given by their indices in the net (`s% net_iso(i1)`,
+/// `s% net_iso(i2)`).
 ///
 /// # Errors
 ///
-/// Returns [`StarError::InvalidInput`] if `[nzlo, nzhi]` is invalid, either
-/// species is `None`, indices coincide or exceed `model.species`, or `ratio` is
-/// negative or non-finite.
+/// Returns [`StarError::InvalidInput`] when either species is not in the net
+/// (upstream `ierr = -1`, `adjust_xyz.f90:700-703`) or a cell of the range is
+/// outside `xa` (a write past the array upstream, `#169`).
 pub fn set_abundance_ratio(
     model: &mut StarModel,
     iso_idx_1: Option<usize>,
@@ -217,27 +208,19 @@ pub fn set_abundance_ratio(
     nzlo: usize,
     nzhi: usize,
 ) -> Result<(), StarError> {
-    validate_zone_range(model, nzlo, nzhi)?;
-    if !ratio.is_finite() || ratio < 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "set_abundance_ratio requires finite ratio >= 0, got {ratio}"
+    let (Some(j1), Some(j2)) = (iso_idx_1, iso_idx_2) else {
+        return Err(StarError::InvalidInput(String::from(
+            "set_abundance_ratio: a species is not in the net, ierr = -1 \
+             (star/private/adjust_xyz.f90:700-703)",
         )));
-    }
-    let j1 = iso_idx_1.ok_or_else(|| {
-        StarError::InvalidInput(
-            "set_abundance_ratio requires first species to exist in net"
-                .to_string(),
-        )
-    })?;
-    let j2 = iso_idx_2.ok_or_else(|| {
-        StarError::InvalidInput(
-            "set_abundance_ratio requires second species to exist in net"
-                .to_string(),
-        )
-    })?;
-    if j1 >= model.species || j2 >= model.species || j1 == j2 {
+    };
+    check_cells_readable(model, nzlo, nzhi, "set_abundance_ratio")?;
+    if j1 >= model.species || j2 >= model.species {
         return Err(StarError::InvalidInput(format!(
-            "invalid species indices ({j1}, {j2}) for species={}",
+            "set_abundance_ratio: species index ({}, {}) is outside xa \
+             (species = {}; #169)",
+            j1 + 1,
+            j2 + 1,
             model.species
         )));
     }
@@ -254,34 +237,29 @@ pub fn set_abundance_ratio(
 /// Sets the helium mass fraction `y` (dimensionless) over the 0-based
 /// inclusive zone range `nzlo..=nzhi` while preserving `he3` and `Z`.
 ///
-/// Matches `set_y` in upstream MESA `26.4.1` `star/private/adjust_xyz.f90:647-681`,
-/// including the exact upstream control flow when `y == 0.0` or
-/// `desired_xhe4 <= 0.0`. Callers that require updated thermodynamic or
-/// hydrostatic derived variables should follow with `set_hydro_vars`.
+/// `set_y` in `star/private/adjust_xyz.f90:645-681`. With `y == 0` it first
+/// converts all `he4` to `h1`; that call's `ierr` is overwritten by the
+/// following `eval_current_abundance` (`adjust_xyz.f90:658-662`), so a
+/// network without `he4` or `h1` skips the conversion. Callers that require
+/// updated thermodynamic or hydrostatic derived variables should follow with
+/// `set_hydro_vars`.
 ///
 /// # Errors
 ///
-/// Returns [`StarError::InvalidInput`] if `[nzlo, nzhi]` is invalid, `y` is
-/// outside `[0, 1]` or non-finite, or `h1`/`he4` are absent from the network.
+/// Returns [`StarError::InvalidInput`] when the final `set_abundance_ratio`
+/// fails (`h1` or `he4` not in the net) or a cell of the range is outside
+/// the arrays (`#169`).
 pub fn set_y(
     model: &mut StarModel,
     y: f64,
     nzlo: usize,
     nzhi: usize,
 ) -> Result<(), StarError> {
-    validate_zone_range(model, nzlo, nzhi)?;
-    if !y.is_finite() || !(0.0..=1.0).contains(&y) {
-        return Err(StarError::InvalidInput(format!(
-            "set_y requires finite y in [0, 1], got {y}"
-        )));
-    }
     let h1_idx = resolve_species_idx(model, "h1");
     let he3_idx = resolve_species_idx(model, "he3");
     let he4_idx = resolve_species_idx(model, "he4");
 
-    // Verbatim upstream flow (`adjust_xyz.f90:659-680`): `y == 0` adjusts he4/h1
-    // to 0 then proceeds through the average-abundance computation below.
-    if y == 0.0 {
+    if y == 0.0 && h1_idx.is_some() && he4_idx.is_some() {
         set_abundance_ratio(model, he4_idx, h1_idx, 0.0, nzlo, nzhi)?;
     }
 
@@ -305,110 +283,108 @@ pub fn set_y(
 /// Rescales metal mass fraction across the 0-based inclusive zone range
 /// `nzlo..=nzhi` so the mass-weighted average equals `new_z` (dimensionless).
 ///
-/// Exact translation of `set_z` in upstream MESA `26.4.1`
-/// `star/private/adjust_xyz.f90:1223-1353`:
-/// 1. Cleans all zones via `clean_up_fractions_slice` (`max_sum_abs = 10`,
-///    `xsum_tol = 1e-2`), clamping species to `[1e-99, 1]`.
-/// 2. Evaluates mass-weighted `current_z` over `nzlo..=nzhi` and sets
-///    `frac_z = new_z / current_z`.
-/// 3. In `convert`, accumulates `old_xy` and `sumfracs` in reverse species order
-///    `(0..species).rev()` across `h1`, `he3`, `he4` (`h2` scales with metals,
-///    matching `adjust_xyz.f90:1308`), handling `old_z >= 1.0` via `(h1, he4)`.
-/// 4. Re-checks post-conversion `eval_current_z` within `1e-8` and updates
-///    `model.controls.initial_z` when `model.doing_first_model_of_run` is set.
+/// `set_z` in `star/private/adjust_xyz.f90:1223-1353`:
+/// 1. Fails (`ierr = -1`) when `nzlo > nzhi`; cleans all zones with
+///    `clean_up_fractions` (`max_sum_abs = 10`, `xsum_tol = 1e-2`).
+/// 2. Evaluates `current_z` over the range, fails when `current_z <= 0` and
+///    `new_z > 0`, and returns unchanged when `|1 - new_z/current_z| < 1e-20`.
+/// 3. `convert` scales every species other than `h1`, `he3`, `he4` by
+///    `frac_z`, rescales those three (or splits `1 - sum_z` between `h1`
+///    and `he4` when `old_z >= 1`), normalises the cell, and fails at the
+///    first bad mass fraction (`retry_message = 'set_z failed - bad mass
+///    fraction'`).
+/// 4. Re-checks `eval_current_z` within `1e-8`; a miss sets `ierr = -1` and
+///    `retry_message = 'set_z failed'` but still sets `initial_z` (on the
+///    first model of the run) and `need_to_setvars`, as upstream.
 ///
 /// # Errors
 ///
-/// Returns [`StarError::InvalidInput`] if `[nzlo, nzhi]` is invalid, `new_z` is
-/// outside `[0, 1]` or non-finite, `clean_up_fractions_slice` rejects a bad
-/// row sum, `current_z <= 0` with `new_z > 0`, or the post-conversion `Z`
-/// verification fails.
+/// Returns [`StarError::InvalidInput`] for the `ierr = -1` outcomes above,
+/// errors from `clean_up_fractions`, and when the network lacks `h1` or
+/// `he4` (upstream writes `xa(0,k)`, past the array, `#169`).
+///
+/// # Panics
+///
+/// With `stop_for_bad_nums`, where upstream stops with `mesa_error`
+/// (`adjust_xyz.f90:1290, 1342`).
 pub fn set_z(
     model: &mut StarModel,
     new_z: f64,
     nzlo: usize,
     nzhi: usize,
 ) -> Result<(), StarError> {
-    validate_zone_range(model, nzlo, nzhi)?;
-    if !new_z.is_finite() || !(0.0..=1.0).contains(&new_z) {
-        return Err(StarError::InvalidInput(format!(
-            "set_z requires finite new_z in [0, 1], got {new_z}"
+    if nzlo > nzhi {
+        return Err(StarError::InvalidInput(String::from(
+            "set_z: nzlo > nzhi, ierr = -1 (star/private/adjust_xyz.f90:1239-1241)",
         )));
     }
+    let species = model.species;
+    let h1_idx = resolve_species_idx(model, "h1");
+    let he3_idx = resolve_species_idx(model, "he3");
+    let he4_idx = resolve_species_idx(model, "he4");
 
     crate::mesh::remap::clean_up_fractions_slice(
         &mut model.xa,
         model.nz,
-        model.species,
+        species,
         10.0,
         1.0e-2,
     )?;
 
     let current_z = eval_current_z(model, nzlo, nzhi)?;
-    if current_z <= 0.0 {
-        if new_z > 0.0 {
-            return Err(StarError::InvalidInput(format!(
-                "set_z cannot adjust current_z = {current_z} to new_z = {new_z}"
-            )));
-        }
-        // Upstream `star/private/adjust_xyz.f90:1256-1260` only exits when `new_z > 0`,
-        // causing `0 / 0 = NaN` if `new_z == 0` (#169, #1392).
-        return Ok(());
+    let initial_z = current_z;
+    if current_z <= 0.0 && new_z > 0.0 {
+        return Err(StarError::InvalidInput(format!(
+            "set_z: current_z = {current_z} <= 0 with new_z = {new_z} > 0, \
+             ierr = -1 (star/private/adjust_xyz.f90:1256-1259)"
+        )));
     }
-
     let frac_z = new_z / current_z;
     if (1.0 - frac_z).abs() < 1.0e-20 {
         return Ok(());
     }
 
-    let h1_idx = resolve_species_idx(model, "h1");
-    let he3_idx = resolve_species_idx(model, "he3");
-    let he4_idx = resolve_species_idx(model, "he4");
-    let species = model.species;
-
+    // `convert` (`adjust_xyz.f90:1300-1349`).
+    let (Some(h1), Some(he4)) = (h1_idx, he4_idx) else {
+        return Err(StarError::InvalidInput(String::from(
+            "set_z: convert writes xa(h1,k) and xa(he4,k) unconditionally; \
+             with h1 or he4 missing from the net upstream writes xa(0,k), \
+             past the array (star/private/adjust_xyz.f90:1322-1329; #169)",
+        )));
+    };
+    check_cells_readable(model, nzlo, nzhi, "set_z")?;
+    let is_xy = |i: usize| i == h1 || Some(i) == he3_idx || i == he4;
     for k in nzlo..=nzhi {
         let xa_k = model.cell_xa_mut(k);
         let mut old_xy = 0.0_f64;
         for i in (0..species).rev() {
-            if Some(i) == h1_idx || Some(i) == he3_idx || Some(i) == he4_idx {
+            if is_xy(i) {
                 old_xy += xa_k[i];
             }
         }
         let old_z = 1.0 - old_xy;
-
         let mut sum_z = 0.0_f64;
         for i in (0..species).rev() {
-            if Some(i) == h1_idx || Some(i) == he3_idx || Some(i) == he4_idx {
+            if is_xy(i) {
                 continue;
             }
             xa_k[i] *= frac_z;
             sum_z += xa_k[i];
         }
-
         if old_z < 1.0 {
             let frac_xy = (1.0 - old_z * frac_z) / old_xy;
-            if let Some(j) = h1_idx {
-                xa_k[j] *= frac_xy;
-            }
+            xa_k[h1] *= frac_xy;
             if let Some(j) = he3_idx {
                 xa_k[j] *= frac_xy;
             }
-            if let Some(j) = he4_idx {
-                xa_k[j] *= frac_xy;
-            }
+            xa_k[he4] *= frac_xy;
         } else {
-            let half_rem = (1.0 - sum_z) / 2.0;
-            if let Some(j) = h1_idx {
-                xa_k[j] = half_rem;
-            }
+            xa_k[h1] = (1.0 - sum_z) / 2.0;
             if let Some(j) = he3_idx {
                 xa_k[j] = 0.0;
             }
-            if let Some(j) = he4_idx {
-                xa_k[j] = half_rem;
-            }
+            xa_k[he4] = (1.0 - sum_z) / 2.0;
         }
-
         let mut sumfracs = 0.0_f64;
         for i in (0..species).rev() {
             sumfracs += xa_k[i];
@@ -416,18 +392,47 @@ pub fn set_z(
         for val in xa_k.iter_mut() {
             *val /= sumfracs;
         }
+        if let Some(i) = xa_k.iter().position(|x| !x.is_finite()) {
+            let bad = xa_k[i];
+            model.retry_message =
+                String::from("set_z failed - bad mass fraction");
+            assert!(
+                !model.controls.stop_for_bad_nums,
+                "mesa_error: set_z s% xa({}, {}) = {bad} \
+                 (star/private/adjust_xyz.f90:1342)",
+                i + 1,
+                k + 1
+            );
+            return Err(StarError::InvalidInput(format!(
+                "set_z failed - bad mass fraction xa({}, {}) = {bad} \
+                 (star/private/adjust_xyz.f90:1333-1345)",
+                i + 1,
+                k + 1
+            )));
+        }
     }
 
-    let post_z = eval_current_z(model, nzlo, nzhi)?;
-    if !post_z.is_finite() || (post_z - new_z).abs() > 1.0e-8 {
-        return Err(StarError::InvalidInput(format!(
-            "set_z failed verification: target={new_z}, current_z={post_z}"
-        )));
+    // Check (`adjust_xyz.f90:1268-1291`).
+    let current_z = eval_current_z(model, nzlo, nzhi)?;
+    let failed = (current_z - new_z).abs() > 1.0e-8 || !current_z.is_finite();
+    if failed {
+        model.retry_message = String::from("set_z failed");
+        assert!(
+            !model.controls.stop_for_bad_nums,
+            "mesa_error: set_z initial_z = {initial_z}, new_z = {new_z}, \
+             current_z = {current_z} (star/private/adjust_xyz.f90:1290)"
+        );
     }
     if model.doing_first_model_of_run {
         model.controls.initial_z = new_z;
     }
     model.aux.need_to_setvars = true;
+    if failed {
+        return Err(StarError::InvalidInput(format!(
+            "set_z failed: requested new_z = {new_z}, actual current_z = \
+             {current_z}, ierr = -1 (star/private/adjust_xyz.f90:1270-1272)"
+        )));
+    }
     Ok(())
 }
 

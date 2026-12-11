@@ -360,6 +360,7 @@ fn test_premix_omega_other_torque_reads_cached_pre_adjust_mass_photosphere() {
 
     let mut model = load_zams_model(controls, StarJobControls::default())
         .expect("15 Msun ZAMS");
+    model.controls.rotation_flag = true;
     crate::init::relax::apply_uniform_rotation(&mut model, 1.0e-5);
     set_hydro_vars(&mut model, false, false).expect("init hydro");
     let init_r = crate::io::report::set_phot_info(&mut model);

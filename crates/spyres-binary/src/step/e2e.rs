@@ -8,12 +8,15 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_star::state::aux_hooks::TerminalOutputTarget;
+use spyres_star::inlist::runner::termination_code_string_okay_opt;
 use spyres_star::{
     init_model_from_zams_seed, init_or_update_model_from_bundle,
     load_zams_model_from_catalog, DefaultStarExtras, InlistBundle,
     InlistLoadOptions, StarError, StarModel, ZamsCatalog,
 };
 
+use crate::history::pgbinary_data::PgbinaryData;
 use crate::history::writer::BinaryLogsWriter;
 use crate::inlist::controls::BinaryInlistControls;
 use crate::step::extras::{
@@ -298,14 +301,15 @@ pub fn run_binary_test_suite_case_with_options(
 }
 
 /// The per-star `before_step_loop` work a binary run performs
-/// (`star/job/run_star_support.f90:567-640`): `extend_net` when
-/// `auto_extend_net` and `set_cumulative_energy_error_each_step_if_age_less_than`.
-/// Returns whether any star changed net.
+/// (`star/job/run_star_support.f90:567-640`): `star_adjust_net` when
+/// `enable_adaptive_network`, `extend_net` when `auto_extend_net`,
+/// `star_remove_fallback` when `remove_fallback_at_each_step`, and
+/// `set_cumulative_energy_error_each_step_if_age_less_than`.
+/// Returns whether `extend_net` changed a star's net (it divides `dt_next`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] for `enable_adaptive_network` and
-/// `remove_fallback_at_each_step`, whose binary wiring is not ported, and
-/// propagates `extend_net` errors.
+/// Propagates `star_adjust_net`, `extend_net` and `star_remove_fallback`
+/// errors (`failed(...)`, `run_star_support.f90:576, 581, 598`).
 fn before_step_loop_for_stars(
     bin: &mut BinarySystem,
     case_dir: &Path,
@@ -316,18 +320,20 @@ fn before_step_loop_for_stars(
         stars.push(s2);
     }
     for s in stars {
+        // `star/job/run_star_support.f90:567-577`.
         if s.job.enable_adaptive_network {
-            return Err(StarError::InvalidInput(String::from(
-                "enable_adaptive_network in a binary run: star_adjust_net (star/job/run_star_support.f90:567-577) is not wired into the binary step loop (#474)",
-            )));
+            spyres_star::micro::adjust_net::check_adjust_net(s, case_dir)?;
         }
         if s.job.auto_extend_net {
             changed |= spyres_star::micro::extend_net::extend_net(s, case_dir)?;
         }
+        // `star/job/run_star_support.f90:596-599`; binary stars run with the
+        // default star extras (as in `init_model_from_zams_seed` above).
         if s.job.remove_fallback_at_each_step {
-            return Err(StarError::InvalidInput(String::from(
-                "remove_fallback_at_each_step in a binary run: star_remove_fallback (star/job/run_star_support.f90:596-599) is not wired into the binary step loop",
-            )));
+            spyres_star::mesh::remove_center::do_remove_fallback(
+                s,
+                &mut DefaultStarExtras,
+            )?;
         }
         if s.star_age
             < s.job.set_cumulative_energy_error_each_step_if_age_less_than
@@ -439,6 +445,19 @@ pub fn run_binary_test_suite_case_with_extras(
     }
     bin.apply_binary_job_controls_after(false)?;
 
+    // Each star copies its terminal output to `extra_terminal_output_file`
+    // in the run directory (`star/private/do_one_utils.f90:116-246`); with
+    // both stars allocated the summary starts with the star id (`:300-304`).
+    let num_stars = (1..=2).filter(|&i| bin.star_ref(i).is_some()).count();
+    for idx in 1..=2_usize {
+        if let Some(star) = bin.star_mut(idx) {
+            star.aux.step_hist.terminal_output =
+                logs_opts.output_root.map(|root| TerminalOutputTarget {
+                    root: root.to_path_buf(),
+                    star_id: (num_stars > 1).then_some(idx),
+                });
+        }
+    }
     let mut logs_writer = if logs_opts.output_root.is_some()
         || logs_opts.explicit_binary_history_file.is_some()
     {
@@ -461,6 +480,14 @@ pub fn run_binary_test_suite_case_with_extras(
         )?)
     } else {
         None
+    };
+
+    // `run_binary_support.f90:303-310`: `start_new_run_for_pgbinary`.
+    let mut pgbinary = match logs_opts.output_root {
+        Some(root) => Some(PgbinaryData::start_new_run(
+            &root.join(bin.controls.photo_directory.trim()),
+        )?),
+        None => None,
     };
 
     let uncapped = max_steps_cap.is_none();
@@ -556,6 +583,30 @@ pub fn run_binary_test_suite_case_with_extras(
                 &extra_bin_cols,
                 &extra_star_cols,
             )?;
+            // `run_binary_support.f90:718-722`: on a `keep_going` step with
+            // `pgbinary_flag`, `update_pgbinary_plots` appends the step's
+            // binary history values to `pgbinary.dat`. The values computed
+            // for the history this step are reused (`pgbinary_full.f90:
+            // 1048-1052`); otherwise they are evaluated, extras included.
+            if let (true, None, Some(pg)) = (
+                bin.controls.pgbinary_flag,
+                bin.last_termination_reason.as_ref(),
+                pgbinary.as_mut(),
+            ) {
+                let known = lw.binary_history_values_evaluated();
+                let extra = if need_extra_bin {
+                    extra_bin_cols
+                } else {
+                    extras.extra_binary_history_columns(&bin)
+                };
+                let vals = lw.binary_history_values(&bin, &extra)?;
+                pg.update(
+                    bin.model_number,
+                    bin.binary_age_yr,
+                    known.then_some(vals.len()),
+                    &vals,
+                )?;
+            }
         }
         // `run_binary_support.f90:776-779`: save periodic binary + star photos.
         if let Some(out_root) = logs_opts.output_root {
@@ -576,6 +627,33 @@ pub fn run_binary_test_suite_case_with_extras(
             break;
         }
     }
+    // `run_binary_support.f90:753-772`: on a terminate result each star with
+    // `result_reason_normal` runs `terminate_normal_evolve_loop`, whose
+    // `do_saves` (`star/job/run_star_support.f90:791-792, 823, 1270-1274`)
+    // writes `save_model_filename` when `save_model_when_terminate` and
+    // `termination_code_string_okay` hold (`:828-843`). Stars are visited in
+    // order, skipping star 1 when it is the point mass (`:754-759`).
+    if bin.last_termination_reason.is_some() {
+        if let Some(out_root) = logs_opts.output_root {
+            for i in 1..=2 {
+                let Some(s) = bin.star_ref(i) else {
+                    continue;
+                };
+                let fname = s.job.save_model_filename.trim_end();
+                if s.job.save_model_when_terminate
+                    && termination_code_string_okay_opt(
+                        &s.job.required_termination_code_string,
+                        s.aux.step_hist.termination_code.as_deref(),
+                    )
+                {
+                    spyres_star::state::star_lib::star_write_model(
+                        s,
+                        &out_root.join(fname),
+                    )?;
+                }
+            }
+        }
+    }
     // `run_binary_support.f90:785-787`: save photos at end of run.
     if let Some(out_root) = logs_opts.output_root {
         let _ = crate::system::photos::do_saves_for_binary(
@@ -587,6 +665,13 @@ pub fn run_binary_test_suite_case_with_extras(
         )?;
     }
     extras.after_evolve(&mut bin)?;
+    // `after_evolve_loop` for each star (`binary/private/
+    // run_binary_support.f90:805-819`, `star/job/run_star_support.f90:883-897`).
+    for idx in 1..=2_usize {
+        if let Some(star) = bin.star_mut(idx) {
+            spyres_star::io::terminal::after_evolve_terminal_output(star)?;
+        }
+    }
 
     let [m1_final_g, m2_final_g] = bin.star_masses_g();
     let m1_msun = m1_final_g / MSUN;

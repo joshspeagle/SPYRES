@@ -6,7 +6,9 @@ use spyres_const::SECYER;
 
 #[test]
 fn test_verify_photo_restart_parity_succeeds_after_max_age_termination() {
-    use crate::inlist::runner::verify_photo_restart_parity;
+    use crate::inlist::runner::{
+        verify_photo_restart_parity, DefaultStarExtras,
+    };
 
     let controls = StarControls {
         initial_mass: 1.0,
@@ -37,8 +39,9 @@ fn test_verify_photo_restart_parity_succeeds_after_max_age_termination() {
         ),
         "unexpected direct error at max_age: {direct_err:?}"
     );
-    let (c1, c2) = verify_photo_restart_parity(&at_max_age, 1)
-        .expect("photo restart parity must succeed at max_age");
+    let (c1, c2) =
+        verify_photo_restart_parity(&at_max_age, 1, &DefaultStarExtras)
+            .expect("photo restart parity must succeed at max_age");
     assert_eq!(c1, c2);
     assert_eq!(at_max_age.controls.max_age, at_max_age.star_age);
 
@@ -47,15 +50,17 @@ fn test_verify_photo_restart_parity_succeeds_after_max_age_termination() {
     let mut at_max_days = base.clone();
     at_max_days.controls.ts_stop.max_age_in_days =
         at_max_days.time_sec / spyres_const::SECDAY;
-    let (d1, d2) = verify_photo_restart_parity(&at_max_days, 1)
-        .expect("photo restart parity must succeed at max_age_in_days");
+    let (d1, d2) =
+        verify_photo_restart_parity(&at_max_days, 1, &DefaultStarExtras)
+            .expect("photo restart parity must succeed at max_age_in_days");
     assert_eq!(d1, d2);
 
     // 3. Model sitting at `max_age_in_seconds`.
     let mut at_max_secs = base;
     at_max_secs.controls.max_age_in_seconds = Some(at_max_secs.time_sec);
-    let (s1, s2) = verify_photo_restart_parity(&at_max_secs, 1)
-        .expect("photo restart parity must succeed at max_age_in_seconds");
+    let (s1, s2) =
+        verify_photo_restart_parity(&at_max_secs, 1, &DefaultStarExtras)
+            .expect("photo restart parity must succeed at max_age_in_seconds");
     assert_eq!(s1, s2);
 }
 

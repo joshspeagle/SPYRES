@@ -57,16 +57,16 @@ pub fn eval_fl_epsnuc_3alf_with_derivs(
     let d_t653_dt = d_t623_dt * t6 + t623 * d_t6_dt;
 
     let t62 = t6 * t6;
-    let t612 = t6.sqrt();
-    let d_t612_dt = 0.5 * d_t6_dt / t612;
-    let t632 = t6 * t612;
+    let t612 = spyres_math::f_sqrt_mesa(t6);
+    let d_t612_dt = spyres_math::f_div_mesa(0.5 * d_t6_dt, t612);
+    let t632 = spyres_math::f_mul_mesa(t6, t612);
     let d_t632_dt = 1.5 * t612 * d_t6_dt;
 
     let u = 1.35 * r6t13 / t623;
     let d_u_dt = -u * d_t623_dt / t623;
     let d_u_drho = u * d_r6t13_drho / r6t13;
 
-    let u32 = u * u.sqrt();
+    let u32 = spyres_math::f_mul_mesa(u, spyres_math::f_sqrt_mesa(u));
     let u52 = u * u32;
 
     let ((g1, dg1_dt, dg1_drho), (g2, dg2_dt, dg2_drho)) = if u < 1.0 {

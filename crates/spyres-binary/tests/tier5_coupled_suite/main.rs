@@ -1002,13 +1002,12 @@ fn test_uncapped_jdot_ls_check_campaign() {
         "unexpected unsupported controls: {:?}",
         raw_b1.validation_report.unsupported_controls
     );
+    // `extra_terminal_output_file` is a supported control: each star
+    // copies its terminal header and summary to it
+    // (`star/private/do_one_utils.f90:116-501`).
     assert!(
-        raw_b1.validation_report.terminal_output_keys.contains(&(
-            String::from("controls"),
-            String::from("extra_terminal_output_file")
-        )),
-        "expected extra_terminal_output_file in terminal_output_keys: {:?}",
-        raw_b1.validation_report.terminal_output_keys
+        !raw_b1.controls.output.extra_terminal_output_file.is_empty(),
+        "jdot_ls_check/inlist1 must set extra_terminal_output_file"
     );
     let tmp = TempDirGuard::new("jdot_ls_raw");
     let staged_raw = tmp.root.join("jdot_ls_check");

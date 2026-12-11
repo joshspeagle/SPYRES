@@ -51,6 +51,23 @@ pub struct PyGyreMesaMode {
     pub dw_dx: Vec<f64>,
 }
 
+#[pymethods]
+impl PyGyreMesaMode {
+    /// The text `process_mode` writes to `eigfunc.<n_pg>.dat` when its
+    /// write flag is set: a `6(1X,A24)` header and one `6(1X,E24.16)` row
+    /// `x, xi_r, xi_h, dW_dx` per grid point
+    /// (`star/test_suite/rsp_gyre/src/run_star_extras.f90:229-238`).
+    fn eigfunc_text(&self) -> PyResult<String> {
+        spyres_star::state::star_job_inc::eigfunc_file_text(
+            &self.x,
+            &self.xi_r,
+            &self.xi_h,
+            &self.dw_dx,
+        )
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    }
+}
+
 /// `gyre_mesa_m`'s module state for one run.
 #[pyclass(name = "GyreMesa", module = "spyres._rust", unsendable)]
 pub struct PyGyreMesa {

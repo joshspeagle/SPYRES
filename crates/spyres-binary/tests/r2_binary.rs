@@ -304,11 +304,7 @@ impl OracleTsv {
         let got_bits = actual.to_bits();
         if got_bits != want_bits {
             let want = f64::from_bits(want_bits);
-            let ulp = if actual.is_nan() && want.is_nan() {
-                0_u64
-            } else {
-                got_bits.abs_diff(want_bits)
-            };
+            let ulp = got_bits.abs_diff(want_bits);
             self.mismatches.push(format!(
                 "{sec}/{cid}/{field}: got {actual:.17e} (0x{got_bits:016X}), want {want:.17e} (0x{want_bits:016X}), ulp={ulp}"
             ));
@@ -542,6 +538,18 @@ fn build_profile_star_from_tsv(
         column_density: None,
         cell_k_1based: 1,
     });
+    // The stored surface averages, as the oracle generator's
+    // `populate_star_profile` stores them
+    // (`benchmarks/fortran_mesa/binary_r2_oracles/gen_binary_r2_oracles.f90`);
+    // the tides read `s% omega_avg_surf`.
+    let r_phot = r_phot_rsun * RSUN;
+    s.aux.surf_avg_rot = spyres_star::SurfAvgRotationInfo {
+        v_rot_cm_s: omega_surf * r_phot,
+        omega: omega_surf,
+        omega_crit: (STANDARD_CGRAV * m_tot / (r_phot * r_phot * r_phot))
+            .sqrt(),
+        ..spyres_star::SurfAvgRotationInfo::default()
+    };
     s
 }
 
@@ -684,6 +692,17 @@ fn populate_custom_profile(
         column_density: None,
         cell_k_1based: 1,
     });
+    // The stored surface averages, as the oracle generator's
+    // `populate_star_profile` stores them
+    // (`benchmarks/fortran_mesa/binary_r2_oracles/gen_binary_r2_oracles.f90`);
+    // the tides read `s% omega_avg_surf`.
+    s.aux.surf_avg_rot = spyres_star::SurfAvgRotationInfo {
+        v_rot_cm_s: omega_surf_val * r_phot,
+        omega: omega_surf_val,
+        omega_crit: (STANDARD_CGRAV * m_tot / (r_phot * r_phot * r_phot))
+            .sqrt(),
+        ..spyres_star::SurfAvgRotationInfo::default()
+    };
     s
 }
 

@@ -266,6 +266,16 @@ fn get_grad_t(
     s_nz: usize,
 ) -> Result<f64, StarError> {
     let c = ctx.controls;
+    // `star/private/turb_support.f90:83-90`: `use_other_mlt_results` calls
+    // the hook at `k = 0` instead of `Get_results`; the pre-MS builder has no
+    // installed hooks yet, so this stays an explicit error (get_gradT remains
+    // in `routine_map_partial`).
+    if c.use_other_mlt_results {
+        return Err(StarError::InvalidInput(String::from(
+            "get_gradT: use_other_mlt_results in the pre-MS builder is not \
+             ported (star/private/turb_support.f90:83-90)",
+        )));
+    }
     let gradl_composition_term = 0.0;
     let mixing_length_alpha = c.mixing_length_alpha;
     let (r, l, t, p, rho, m) = (pt.r, pt.l, pt.t, pt.p, pt.rho, pt.m);
@@ -293,8 +303,9 @@ fn get_grad_t(
     let mut grad_t = gradr;
     let mut d = 0.0_f64;
 
-    // `turb_support.f90:299-301`.
-    if beta < 1.0e-10
+    // `turb_support.f90:292-295` (`MLT_option == 'none'` bails first).
+    if c.mlt_option == spyres_turb::MltOption::None
+        || beta < 1.0e-10
         || mixing_length_alpha <= 0.0
         || opacity < 1.0e-10
         || p < 1.0e-20

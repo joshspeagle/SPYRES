@@ -12,16 +12,18 @@
 
 use spyres_autodiff::DualOrder1;
 
-/// Number of directional derivative slots in [`StarAdOrder1`] (8 hydro variable
+/// Number of directional derivative slots in [`StarAdOrder1`] (9 hydro variable
 /// families $\times$ 3 stencil cells `m1`, `00`, `p1`).
-pub const NUM_STAR_AD_VARS: usize = 24;
+pub const NUM_STAR_AD_VARS: usize = 27;
 
 /// MESA `d1Array` lane (1-based, `star_data/public/star_data_def.inc:255-288`)
 /// of each [`StarAdOrder1`] slot: `lnd`, `lnT`, `lnR`, `L`, `v`, `w_div_wc`,
-/// `w`, `Hp`. MESA's other 9 of its 33 lanes have no slot here.
+/// `w`, `Hp`, `jrot`. MESA's `xtra1` and `xtra2` lanes (6 of its 33) have no
+/// slot here; no upstream equation unpacks them
+/// (`star/private/star_utils.f90:1648-1658`).
 pub const MESA_LANE: [usize; NUM_STAR_AD_VARS] = [
     1, 2, 3, 4, 5, 6, 10, 11, 12, 16, 17, 18, 13, 14, 15, 22, 23, 24, 7, 8, 9,
-    19, 20, 21,
+    19, 20, 21, 25, 26, 27,
 ];
 
 /// Directional derivative slot for $\ln\rho_{k-1}$ (`i_lnd_m1`).
@@ -83,16 +85,26 @@ pub const I_HP_00: usize = 22;
 /// Directional derivative slot for pressure scale height $H_{P,k+1}$ (`i_Hp_p1`).
 pub const I_HP_P1: usize = 23;
 
+/// Directional derivative slot for $j_{\mathrm{rot},k-1}$
+/// (`i_jrot_m1`, `star_data/public/star_data_def.inc:279`).
+pub const I_JROT_M1: usize = 24;
+/// Directional derivative slot for $j_{\mathrm{rot},k}$
+/// (`i_jrot_00`, `star_data/public/star_data_def.inc:280`).
+pub const I_JROT_00: usize = 25;
+/// Directional derivative slot for $j_{\mathrm{rot},k+1}$
+/// (`i_jrot_p1`, `star_data/public/star_data_def.inc:281`).
+pub const I_JROT_P1: usize = 26;
+
 /// First-order 3-cell stencil automatic differentiation scalar
-/// (`auto_diff_real_star_order1` in MESA `star`), backed by [`DualOrder1<24>`].
+/// (`auto_diff_real_star_order1` in MESA `star`), backed by [`DualOrder1<27>`].
 pub type StarAdOrder1 = DualOrder1<NUM_STAR_AD_VARS>;
 
 /// Three-cell stencil helper constructors and shift operations for
 /// [`StarAdOrder1`].
 pub trait StarAdExt: Sized {
-    /// Zero constant (`val = 0.0`, `d1 = [0.0; 24]`).
+    /// Zero constant (`val = 0.0`, `d1 = [0.0; 27]`).
     const ZERO: Self;
-    /// Unit constant (`val = 1.0`, `d1 = [0.0; 24]`).
+    /// Unit constant (`val = 1.0`, `d1 = [0.0; 27]`).
     const ONE: Self;
 
     /// Creates a seeded variable with `d1[slot] = 1.0` and all other partials
@@ -166,7 +178,7 @@ impl StarAdExt for StarAdOrder1 {
     #[inline]
     fn shift_m1(&self) -> Self {
         let mut d1 = [0.0; NUM_STAR_AD_VARS];
-        for grp in 0..8 {
+        for grp in 0..NUM_STAR_AD_VARS / 3 {
             let b = 3 * grp;
             d1[b] = self.d1[b + 1];
             d1[b + 1] = self.d1[b + 2];
@@ -178,7 +190,7 @@ impl StarAdExt for StarAdOrder1 {
     #[inline]
     fn shift_p1(&self) -> Self {
         let mut d1 = [0.0; NUM_STAR_AD_VARS];
-        for grp in 0..8 {
+        for grp in 0..NUM_STAR_AD_VARS / 3 {
             let b = 3 * grp;
             d1[b] = 0.0;
             d1[b + 1] = self.d1[b];

@@ -262,7 +262,9 @@ class _FakeFgongModel:
         return self.text
 
 
-def test_check_pulse_atm_cycles_relation_every_5_and_opacity_every_20() -> None:
+def test_check_pulse_atm_cycles_relation_every_5_and_opacity_every_20(
+    tmp_path: pathlib.Path,
+) -> None:
     """`CheckPulseAtmStarExtras` exports FGONG and cycles `atm_T_tau_*`."""
     h = star_extras.CheckPulseAtmStarExtras()
     assert h.wants_star_model is True
@@ -276,11 +278,13 @@ def test_check_pulse_atm_cycles_relation_every_5_and_opacity_every_20() -> None:
         "add_center_point_to_pulse_data": True,
         "add_atmosphere_to_pulse_data": True,
         "star_model": model,
+        "case_dir": str(tmp_path),
     }
     assert h.extras_check_model(
         {**base, "model_number": 5, "atm_t_tau_relation": "Trampedach_solar"}
     ) == ("keep_going", {"atm_t_tau_relation": "Eddington"})
     assert model.calls == [(True, False, True)]
+    assert (tmp_path / "check.fgong").is_file()
     assert h.extras_check_model(
         {**base, "model_number": 20, "atm_t_tau_relation": "Krishna_Swamy"}
     ) == (

@@ -305,7 +305,11 @@ fn run_astero_search_case(
     })?;
     let mut photo_restart_verified = false;
     if verify_restart {
-        let (c1, c2) = verify_photo_restart_parity(last_mod, 1)?;
+        let (c1, c2) = verify_photo_restart_parity(
+            last_mod,
+            1,
+            &spyres_star::DefaultStarExtras,
+        )?;
         photo_restart_verified = c1 == c2;
     }
     let runtime_sec = t0.elapsed().as_secs_f64();

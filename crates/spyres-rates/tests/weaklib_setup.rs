@@ -12,8 +12,9 @@ use spyres_const::LN10;
 use spyres_math::exp10;
 
 use spyres_rates::weaklib_setup::{
-    do_bicubic_interpolations, setup_for_bicubic_interpolations,
-    setup_weaklib_table, WeaklibRateTable, I_LCAPTURE, I_LDECAY, I_LNEUTRINO,
+    do_bicubic_interpolations, interpolate_weaklib_table,
+    setup_for_bicubic_interpolations, setup_weaklib_table, WeaklibRateTable,
+    I_LCAPTURE, I_LDECAY, I_LNEUTRINO,
 };
 
 const T9S: [f64; 6] = [0.01, 0.1, 0.2, 0.5, 1.0, 3.0];
@@ -90,64 +91,53 @@ fn setup_matches_mesa_for_pm_and_bicubic_and_bicubic_evaluation_inputs() {
             );
             consumed += 1;
         }
-        // Evaluation points of the oracle: `interpolate_weaklib_table` with
-        // `weak_bicubic` true combines three `do_bicubic_interpolations`
-        // results (`weaklib_tables.f90:213-230`) as lines 232-247 do.
-        if bicubic {
-            for k in 1..=4usize {
-                let pick = |kind: &str| {
-                    all.iter()
-                        .find(|r| r.mode == mode && r.kind == kind && r.k == k)
-                        .map(|r| {
-                            consumed_ev.set(consumed_ev.get() + 1);
-                            f64::from_bits(r.bits)
-                        })
-                        .unwrap()
-                };
-                let (t9, ly) = (pick("ev_t9"), pick("ev_ly"));
+        // Evaluation points of the oracle: `interpolate_weaklib_table`
+        // (`weaklib_tables.f90:185-495`) with `weak_bicubic` true (bicubic)
+        // and false (linear).
+        for k in 1..=4usize {
+            let pick = |kind: &str| {
+                all.iter()
+                    .find(|r| r.mode == mode && r.kind == kind && r.k == k)
+                    .map(|r| {
+                        consumed_ev.set(consumed_ev.get() + 1);
+                        f64::from_bits(r.bits)
+                    })
+                    .unwrap()
+            };
+            let (t9, ly) = (pick("ev_t9"), pick("ev_ly"));
+            let ev = interpolate_weaklib_table(&t, t9, ly, bicubic).unwrap();
+            assert_eq!(ev.ierr, 0);
+            if bicubic {
+                // The building blocks agree with the composed routine.
                 let s = setup_for_bicubic_interpolations(&t, t9, ly).unwrap();
-                let (ld, d_ld_dt9, d_ld_dly) =
+                let (ld, _, _) =
                     do_bicubic_interpolations(&t, I_LDECAY - 1, &s);
-                let (lc, d_lc_dt9, d_lc_dly) =
+                let (lc, _, _) =
                     do_bicubic_interpolations(&t, I_LCAPTURE - 1, &s);
-                let (ln, d_ln_dt9, d_ln_dly) =
-                    do_bicubic_interpolations(&t, I_LNEUTRINO - 1, &s);
-                let decay = exp10(ld);
-                let capture = exp10(lc);
-                let lambda = decay + capture;
-                let dlambda_dlnt =
-                    LN10 * t9 * (decay * d_ld_dt9 + capture * d_lc_dt9);
-                let dlambda_dlnrho = decay * d_ld_dly + capture * d_lc_dly;
-                let qneu = exp10(ln) / lambda;
-                let dqneu_dlnt =
-                    LN10 * t9 * qneu * d_ln_dt9 - dlambda_dlnt * qneu / lambda;
-                let dqneu_dlnrho =
-                    qneu * d_ln_dly - dlambda_dlnrho * qneu / lambda;
-                for (name, got) in [
-                    ("lambda", lambda),
-                    ("dlambda_dlnT", dlambda_dlnt),
-                    ("dlambda_dlnRho", dlambda_dlnrho),
-                    ("Qneu", qneu),
-                    ("dQneu_dlnT", dqneu_dlnt),
-                    ("dQneu_dlnRho", dqneu_dlnrho),
-                ] {
-                    assert_eq!(
-                        got.to_bits(),
-                        pick(name).to_bits(),
-                        "{name} at point {k}"
-                    );
-                }
+                assert_eq!(
+                    (exp10(ld) + exp10(lc)).to_bits(),
+                    ev.lambda.to_bits()
+                );
+                let _ = (I_LNEUTRINO, LN10);
+            }
+            for (name, got) in [
+                ("lambda", ev.lambda),
+                ("dlambda_dlnT", ev.dlambda_dln_t),
+                ("dlambda_dlnRho", ev.dlambda_dln_rho),
+                ("Qneu", ev.qneu),
+                ("dQneu_dlnT", ev.dqneu_dln_t),
+                ("dQneu_dlnRho", ev.dqneu_dln_rho),
+            ] {
+                assert_eq!(
+                    got.to_bits(),
+                    pick(name).to_bits(),
+                    "mode {mode} {name} at point {k}"
+                );
             }
         }
     }
-    // Mode 0 (`weak_bicubic` false) evaluates with linear interpolation, which
-    // is `interpolate_weaklib_table`'s own branch and not read here.
-    let linear_ev = all
-        .iter()
-        .filter(|r| r.mode == 0 && !matches!(r.kind, "in" | "out"))
-        .count();
     assert_eq!(
-        consumed + consumed_ev.get() + linear_ev,
+        consumed + consumed_ev.get(),
         all.len(),
         "every oracle row is read or named"
     );

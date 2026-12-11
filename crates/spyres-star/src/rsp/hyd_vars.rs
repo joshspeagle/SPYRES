@@ -24,10 +24,20 @@ pub fn eval_vars(
     i_min: usize,
     i_max: usize,
 ) -> Result<(), StarError> {
+    // `star/private/rsp_step.f90:710-718`: an `ierr` from `do1_eos_and_kap`
+    // does not stop the loop; the last failing cell's error is returned after
+    // every cell has been visited. `do1_specific_volume` stops at once
+    // (`mesa_error`, `:779`).
+    let mut ierr: Option<StarError> = None;
     for i in i_min..=i_max {
         do1_specific_volume(model, dc, wk, i)?;
-        do1_eos_and_kap(model, chem, wk, i)?;
+        if let Err(op_err) = do1_eos_and_kap(model, chem, wk, i) {
+            ierr = Some(op_err);
+        }
         calc_prad(model, wk, i);
+    }
+    if let Some(err) = ierr {
+        return Err(err);
     }
     for i in i_min..=i_max {
         calc_hp_face(model, wk, i);
@@ -37,17 +47,16 @@ pub fn eval_vars(
     }
     if iter == 1 && model.controls.rsp.do_check_omega {
         for i in i_min..=i_max {
-            check_omega(model, dc, wk, i);
+            check_omega(model, dc, wk, i)?;
         }
     }
     for i in i_min..=i_max {
         calc_pturb(model, dc, wk, i);
-        calc_chi(model, dc, wk, i);
-        calc_eq(model, dc, wk, i);
-        calc_source_sink(model, dc, wk, i);
+        calc_chi(model, dc, wk, i)?;
+        calc_eq(model, dc, wk, i)?;
+        calc_source_sink(model, dc, wk, i)?;
     }
-    zero_boundaries(model, dc, wk);
-    Ok(())
+    zero_boundaries(model, dc, wk)
 }
 
 /// Evaluates shell specific volume $V_k$ with 106-bit `vol_shell_qp` precision
@@ -60,20 +69,25 @@ pub fn do1_specific_volume(
 ) -> Result<(), StarError> {
     let k0 = wk.nzn - i;
     let t1 = dc.p43 / model.dm[k0];
-    let vol = if i == 1 {
+    if i == 1 {
+        model.aux.rsp.vol_rsp[k0] = t1
+            * (spyres_math::pow3(model.r[k0])
+                - spyres_math::pow3(model.r_center));
         wk.dvol_dr_in[i] = 0.0;
-        t1 * (spyres_math::pow3(model.r[k0])
-            - spyres_math::pow3(model.r_center))
     } else {
+        model.aux.rsp.vol_rsp[k0] =
+            vol_shell_qp(t1, model.r[k0], model.r[k0 + 1]);
         wk.dvol_dr_in[i] = -3.0 * t1 * spyres_math::pow2(model.r[k0 + 1]);
-        vol_shell_qp(t1, model.r[k0], model.r[k0 + 1])
-    };
+    }
+    let vol = model.aux.rsp.vol_rsp[k0];
     if vol <= 0.0 {
-        return Err(StarError::ConvergenceFailure(format!(
-            "RSP HYD non-positive Vol={vol} at zone i={i} (k0={k0})"
+        // `mesa_error` (`star/private/rsp_step.f90:777-780`).
+        return Err(StarError::InvalidInput(format!(
+            "mesa_error: do1_specific_volume: bad Vol={vol} at k={} \
+             (star/private/rsp_step.f90:779)",
+            k0 + 1
         )));
     }
-    model.aux.rsp.vol_rsp[k0] = vol;
     wk.dvol_dr_00[i] = 3.0 * t1 * spyres_math::pow2(model.r[k0]);
     Ok(())
 }
@@ -420,15 +434,20 @@ pub fn check_omega(
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
     i: usize,
-) {
-    // `#169`: upstream `check_omega` (`star/private/rsp_step.f90:1538`) only checks
-    // `I <= IBOTOM`; when `IBOTOM == 0`, `I = 1` (`k0 = nzn - 1`) would read
-    // `Hp_face(NZN+1)` and `PII_face(NZN+1)` out of bounds.
-    let ibot = dc.ibotom.max(1);
-    if i > ibot && i < wk.nzn && dc.alfa != 0.0 {
+) -> Result<(), StarError> {
+    if i > dc.ibotom && i < wk.nzn && dc.alfa != 0.0 {
         let k0 = wk.nzn - i;
         if wk.w[k0] > dc.efl0 {
-            return;
+            return Ok(());
+        }
+        // `#169`: with `IBOTOM == 0`, `I = 1` (`k = NZN`) reads
+        // `PII(NZN+1)` and `Hp_face(NZN+1)` past the end of the arrays
+        // (`star/private/rsp_step.f90:1543-1549`).
+        if i == 1 {
+            return Err(crate::rsp::hyd_turb::ibotom_zero_oob_error(
+                "check_omega",
+                "1543-1549",
+            ));
         }
         let pom = 0.5
             * (model.aux.rsp.pii_rsp[k0] / model.aux.rsp.hp_face[k0]
@@ -451,10 +470,15 @@ pub fn check_omega(
                 * (spyres_math::pow2(model.aux.rsp.hp_face[k0])
                     + spyres_math::pow2(model.aux.rsp.hp_face[k0 + 1])));
         let delta = damprs * damprs + 4.0 * damps * sours;
+        // `star/private/rsp_step.f90:1565-1566`: a `NaN` `DELTA` assigns
+        // neither branch and leaves the local `SOL` at its
+        // `-finit-real=snan` value (`#1491`), which then fails both tests below.
         let mut sol = if delta >= 0.0 {
             (-damprs + delta.sqrt()) / (2.0 * damps)
-        } else {
+        } else if delta < 0.0 {
             -99.99
+        } else {
+            f64::from_bits(0x7FF4_0000_0000_0000)
         };
         if sol >= 0.0 {
             sol *= sol;
@@ -464,6 +488,7 @@ pub fn check_omega(
             model.aux.rsp.et_rsp[k0] = wk.w[k0] * wk.w[k0];
         }
     }
+    Ok(())
 }
 
 /// Evaluates the zone turbulent pressure $P_{\mathrm{trb}}$

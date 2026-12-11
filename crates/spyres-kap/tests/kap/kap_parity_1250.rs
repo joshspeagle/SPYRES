@@ -1894,18 +1894,21 @@ fn test_kap_hooks_and_conduction_badness_contracts() {
     ));
 
     // When `include_electron_conduction` is false, `combine_rad_with_conduction` returns early.
-    assert!(combine_rad_with_conduction(
-        &cfg_no_ec,
-        -6.0,
-        6.0,
-        1.1,
-        f64::NAN,
-        0.0,
-        0.0
-    )
-    .unwrap()
-    .0
-    .is_nan());
+    assert_eq!(
+        combine_rad_with_conduction(
+            &cfg_no_ec,
+            -6.0,
+            6.0,
+            1.1,
+            f64::NAN,
+            0.0,
+            0.0
+        )
+        .unwrap()
+        .0
+        .to_bits(),
+        f64::NAN.to_bits()
+    );
 }
 
 #[test]

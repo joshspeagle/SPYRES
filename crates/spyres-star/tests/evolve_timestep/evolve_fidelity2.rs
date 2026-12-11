@@ -203,10 +203,25 @@ fn test_do_set_mdot_bjorklund_dutch_and_rotational_boost_match_analytic_laws() {
     assert_eq!(m_gated.mstar, model.mstar);
 
     model.controls.rotation_flag = true;
+    // `omega_crit` reads the `r_equatorial` that `set_rotation_info` stores
+    // from `eval_fp_ft` (`star/private/hydro_rotation.f90:556-562`).
+    for k in 0..model.nz {
+        model.aux.r_equatorial[k] = spyres_star::hydro::rotation::eval_fp_ft(
+            model.r[k],
+            model.aux.w_div_wc[k],
+        )
+        .3;
+    }
     let omega_crit = eval_upstream_omega_crit(&model, 0);
     model.controls.mix_wind.mdot_omega_power = 0.43;
     model.omega.fill(0.5 * omega_crit);
-    let surf_rot = spyres_star::io::report::eval_surf_avg_rotation_info(&model);
+    // `do_report` stores the surface averages that `set_mdot` reads
+    // (`star/private/report.f90:211`, `star/private/winds.f90:438`).
+    // The fixture sets `omega` directly (no `j_rot`), so the averages are
+    // stored from it rather than re-derived by `set_rotation_info`.
+    model.aux.surf_avg_rot =
+        spyres_star::io::report::eval_surf_avg_rotation_info(&model);
+    let surf_rot = model.aux.surf_avg_rot;
     let expected_boost =
         spyres_math::pow((1.0 - surf_rot.v_div_v_crit).max(1.0e-22), -0.43);
     let mdot_rot = do_set_mdot(&mut model).expect("rotational mdot");
@@ -287,9 +302,11 @@ fn test_do_adjust_mass_step_and_eps_mdot_conserve_accreted_species_and_angular_m
         .zip(&dm_before)
         .map(|(a, b)| a - b)
         .collect();
+    let d_dm: Vec<spyres_math::Quad> =
+        d_dm.iter().map(|&v| spyres_math::Quad::from(v)).collect();
     let flux = find_mass_flux(&d_dm);
-    assert!(rel_err(flux[0], dm_total) < 1.0e-11);
-    assert_eq!(flux[model.nz], 0.0);
+    assert!(rel_err(flux[0].to_f64(), dm_total) < 1.0e-11);
+    assert_eq!(flux[model.nz].to_f64(), 0.0);
 
     assert!(model.eps_mdot.iter().all(|v| v.is_finite()));
     assert!(model.eps_mdot.iter().any(|&v| v.abs() > 0.0));

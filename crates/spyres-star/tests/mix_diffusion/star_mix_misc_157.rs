@@ -17,7 +17,7 @@
 
 use spyres_chem::{get_composition_info, NuclideCatalog};
 use spyres_const::{L_SUN, M_SUN, R_SUN, SECYER, STANDARD_CGRAV, TWO_THIRDS};
-use spyres_math::{exp, log, Quad};
+use spyres_math::{log, Quad};
 use spyres_star::mesh::mass_utils;
 use spyres_star::mix::{conv_premix, mixing_state, premix};
 use spyres_star::{
@@ -589,8 +589,9 @@ fn test_omega_mix_standalone_irot_fallback_and_conservation() {
     );
     assert!(total_angular_momentum(&rot_dt0) > 0.0);
 
-    // 4. `do_solve_omega_mix` on `nz == 1` (`nz < 2`) updates `omega[0]` and returns
-    //    `KeepGoing` without diffusion.
+    // 4. `do_solve_omega_mix` on `nz == 1` updates `omega[0]` from `set_omega`
+    //    and then errors where upstream reads `omega(2)`
+    //    (`star/private/solve_omega_mix.f90:70-72, 235`; #169).
     let mut one_zone = StarModel::new(
         1,
         vec![iso_cid("h1")],
@@ -603,10 +604,7 @@ fn test_omega_mix_standalone_irot_fallback_and_conservation() {
     one_zone.r = vec![R_SUN];
     one_zone.ln_r = vec![log(R_SUN)];
     one_zone.j_rot = vec![4.0e15];
-    assert_eq!(
-        do_solve_omega_mix(&mut one_zone, 1.0e5).expect("nz == 1"),
-        OmegaMixOutcome::KeepGoing
-    );
+    assert!(do_solve_omega_mix(&mut one_zone, 1.0e5).is_err(), "nz == 1");
     assert!(
         rel_err(one_zone.omega[0], one_zone.j_rot[0] / one_zone.aux.i_rot[0])
             < 1.0e-14
@@ -667,40 +665,54 @@ fn test_cell_energy_pe_ke_rot_total_and_dke_dt_dpe_dt_oracles() {
 
     // `get_dke_dt_dpe_dt`: exact finite-difference rate + analytical derivatives.
     let dt = 100.0;
-    let rates: DkeDpeDt = get_dke_dt_dpe_dt(&m, 0, dt);
+    // With `use_mass_corrections`, `cell_start_specific_PE_qp` reads
+    // `mass_correction_start`, which MESA never sets
+    // (`star/private/star_utils.f90:2296`, `alloc.f90:641`; #169).
+    assert!(get_dke_dt_dpe_dt(&m, 0, dt).is_err());
+    m.controls.use_mass_corrections = false;
+    // The start-of-step potential energy reads `r_start` and
+    // `m_grav_start` (`star/private/star_utils.f90:2305-2316`).
+    m.aux.r_start = vec![4.2e10, 2.6e10, 1.1e10];
+    m.aux.m_grav_start = vec![3.1e33, 2.1e33, 1.1e33];
+    let rates: DkeDpeDt = get_dke_dt_dpe_dt(&m, 0, dt).expect("defined");
+    let pe0_new = -0.5
+        * (STANDARD_CGRAV * 3.0e33 / 4.0e10 + STANDARD_CGRAV * 2.0e33 / 2.5e10);
     let pe0_start = -0.5
-        * 1.004
-        * (STANDARD_CGRAV * 3.0e33 / exp(m.ln_r_start[0])
-            + STANDARD_CGRAV * 2.0e33 / exp(m.ln_r_start[1]));
-    let ke0_start = 0.25 * 1.004 * (2.5e5 * 2.5e5 + 1.5e5 * 1.5e5);
-    assert!(rel_err(rates.dpe_dt, (pe0_expected - pe0_start) / dt) < 1.0e-13);
-    assert!(rel_err(rates.dke_dt, (ke0_expected - ke0_start) / dt) < 1.0e-14);
+        * (STANDARD_CGRAV * 3.1e33 / 4.2e10 + STANDARD_CGRAV * 2.1e33 / 2.6e10);
+    let ke0_new = 0.25 * (3.0e5 * 3.0e5 + 2.0e5 * 2.0e5);
+    let ke0_start = 0.25 * (2.5e5 * 2.5e5 + 1.5e5 * 1.5e5);
+    assert!(rel_err(rates.dpe_dt, (pe0_new - pe0_start) / dt) < 1.0e-12);
+    assert!(rel_err(rates.dke_dt, (ke0_new - ke0_start) / dt) < 1.0e-14);
     assert!(
         rel_err(
             rates.d_dpedt_dlnr00,
-            (0.5 * 1.004 * STANDARD_CGRAV * 3.0e33 / 4.0e10) / dt
+            (0.5 * STANDARD_CGRAV * 3.0e33 / 4.0e10) / dt
         ) < 1.0e-14
     );
     assert!(
         rel_err(
             rates.d_dpedt_dlnrp1,
-            (0.5 * 1.004 * STANDARD_CGRAV * 2.0e33 / 2.5e10) / dt
+            (0.5 * STANDARD_CGRAV * 2.0e33 / 2.5e10) / dt
         ) < 1.0e-14
     );
-    assert!(rel_err(rates.d_dkedt_dv00, 0.5 * 1.004 * 3.0e5 / dt) < 1.0e-15);
-    assert!(rel_err(rates.d_dkedt_dvp1, 0.5 * 1.004 * 2.0e5 / dt) < 1.0e-15);
+    assert!(rel_err(rates.d_dkedt_dv00, 0.5 * 3.0e5 / dt) < 1.0e-15);
+    assert!(rel_err(rates.d_dkedt_dvp1, 0.5 * 2.0e5 / dt) < 1.0e-15);
 
     // Innermost cell has `d_dkedt_dvp1 = 0` (`v_center` is fixed).
-    let rates_last = get_dke_dt_dpe_dt(&m, nz - 1, dt);
+    let rates_last = get_dke_dt_dpe_dt(&m, nz - 1, dt).expect("defined");
     assert_eq!(rates_last.d_dkedt_dvp1, 0.0);
     assert_eq!(rates_last.d_dpedt_dlnrp1, 0.0);
 
     // Inner face `rp1 <= 0` guard sets `gravp1 = 0` on cell `nz - 2`, while
-    // `r00 <= 0` on cell `nz - 1` matches upstream (`-inf`, no `r00` guard).
+    // `r00 = 0` on cell `nz - 1` gives an infinite value, where upstream
+    // stops with `mesa_error` (`star/private/star_utils.f90:2271-2276`).
     m.r[nz - 1] = 0.0;
-    let pe_mid_expected = -0.5 * 1.002 * (STANDARD_CGRAV * 2.0e33 / 2.5e10);
+    let pe_mid_expected = -0.5 * (STANDARD_CGRAV * 2.0e33 / 2.5e10);
     assert!(rel_err(cell_specific_pe(&m, nz - 2), pe_mid_expected) < 1.0e-14);
-    assert!(cell_specific_pe(&m, nz - 1).is_infinite());
+    let stops = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        cell_specific_pe(&m, nz - 1)
+    }));
+    assert!(stops.is_err());
 }
 
 #[test]

@@ -10,8 +10,7 @@ use spyres_binary::{
 };
 use spyres_const::{M_SUN, RSUN};
 use spyres_star::{
-    center_avg_x_by_name, compute_core_masses, eval_surf_avg_rotation_info,
-    safe_log10, StarModel,
+    center_avg_x_by_name, compute_core_masses, safe_log10, StarModel,
 };
 
 use super::binary_system_py::PyBinarySystem;
@@ -62,7 +61,7 @@ fn set_binary_star_scalars(
     d.set_item(format!("{prefix}_he_core_mass"), cores.he_core_mass)?;
     d.set_item(
         format!("{prefix}_omega_avg_surf"),
-        eval_surf_avg_rotation_info(star).omega,
+        star.aux.surf_avg_rot.omega,
     )?;
     Ok(())
 }

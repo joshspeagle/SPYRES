@@ -31,12 +31,14 @@ use crate::output::{AdiModeStore, Csummm, ObsSt};
 use crate::parser::{
     AdiFileUnit, AdiplsDsnControls, AdiplsInput, AdiplsOutControls,
 };
+use crate::print::{self, fi, fr};
 use crate::rhs::{sp_radial_eps, Cprcns, RhsDat};
+use crate::solve::order_print;
 use crate::tap::{
     AdiplsTapEvent, AdiplsTapObserver, NoopTapObserver, SigoutArgs,
     SigoutHandler,
 };
-use spyres_math::libm_pow;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, libm_pow};
 
 /// Variational integration controls matching `common/varcon/`
 /// (`adipls/adipack.c/adipls/adipls.c.d.f:62`,
@@ -255,7 +257,12 @@ pub fn kiner_with_state(
         if el <= sp_radial_eps() {
             yi[0] * yi[0]
         } else {
-            yi[0] * yi[0] + (elli * yi[1]) * yi[1]
+            // `kiner.n.d.o` +0x6a8..+0x6b8: `yi(2)` is the destination of
+            // both products and the product of the sum (#1606).
+            f_add_mesa(
+                f_mul_mesa(yi[1], f_mul_mesa(yi[1], elli)),
+                yi[0] * yi[0],
+            )
         }
     } else {
         if y1 == 0.0_f64 {
@@ -264,7 +271,9 @@ pub fn kiner_with_state(
         y1 * y1
     };
 
-    let ekin = wrk2[nn - 1] / (PI4 * ynorm);
+    // `kiner.n.d.o` +0x6f8, +0x6fc: `ynorm` is the destination of the
+    // product.
+    let ekin = f_div_mesa(wrk2[nn - 1], f_mul_mesa(ynorm, PI4));
     observer.on_tap(AdiplsTapEvent::Kiner { el, ynorm, ekin });
     Ok(KinerOutput { ynorm, ekin })
 }
@@ -296,7 +305,14 @@ fn compute_kiner_integrand(
             if y2.abs() < eprufl {
                 y2 = 0.0_f64;
             }
-            wrk1[n] = (y1 * y1 + (elli * y2) * y2) * a5[n];
+            // `kiner.n.d.o` +0x1ce..+0x214: `elli*y2` (destination `elli`,
+            // `Inf*0` at `el = 0`), then `y2*(...)`, the sum keeps it as
+            // destination and `aa(5,n)` is the destination of the last
+            // product (#1606).
+            wrk1[n] = f_mul_mesa(
+                a5[n],
+                f_add_mesa(f_mul_mesa(y2, f_mul_mesa(elli, y2)), y1 * y1),
+            );
         }
     } else if el > sp_radial_eps() {
         elli = 1.0_f64 / (el * (el + 1.0_f64));
@@ -313,10 +329,20 @@ fn compute_kiner_integrand(
                 y2 = 0.0_f64;
             }
             let xx = x[n];
-            wrk1[n] = (((((y1 * y1 + (y2 * y2) * elli) * a1[n]) * a5[n])
-                * a10[n])
-                * xx)
-                * xx;
+            // `kiner.n.d.o` +0x384..+0x43a: `elli*(y2*y2)` with `elli` as
+            // destination, the running product as destination of each
+            // factor, and `xx` as destination of the last one (#1606).
+            let sum = f_add_mesa(f_mul_mesa(elli, y2 * y2), y1 * y1);
+            wrk1[n] = f_mul_mesa(
+                xx,
+                f_mul_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(f_mul_mesa(sum, a1[n]), a5[n]),
+                        a10[n],
+                    ),
+                    xx,
+                ),
+            );
         }
     } else {
         let a1 = aa.row(1)?;
@@ -325,7 +351,17 @@ fn compute_kiner_integrand(
         for n in 0..nn {
             let xx = x[n];
             y1 = y[n * iy];
-            wrk1[n] = (((((y1 * y1) * a1[n]) * a5[n]) * a10[n]) * xx) * xx;
+            // `kiner.n.d.o` +0x4da..+0x568: same order as the nonradial case.
+            wrk1[n] = f_mul_mesa(
+                xx,
+                f_mul_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(f_mul_mesa(y1 * y1, a1[n]), a5[n]),
+                        a10[n],
+                    ),
+                    xx,
+                ),
+            );
         }
     }
 
@@ -560,6 +596,7 @@ pub fn varfrq_with_observer(
         *kvarfi = 0;
 
         let nn0 = nn - 1;
+        let pr = print::istdpr();
         if usegam {
             let z1 = y[nn0 * iy];
             let ajs = (z1
@@ -567,14 +604,47 @@ pub fn varfrq_with_observer(
                 * a5[nn0];
             let dj = (ajs + wrk[5][nn0]) + wrk[6][nn0];
             sigv = dj / wrk[4][nn0];
+            if pr > 0 {
+                print::wfmt(
+                    pr,
+                    "(//' radial variational integral.'//'  sigv =',1pe15.7,/' (der.of gamma1 part)/total =',e13.5/' (surface term)/total =',e13.5)",
+                    &[fr(sigv), fr(wrk[6][nn0] / dj), fr(ajs / dj)],
+                )?;
+            }
         } else {
             let mut dj = wrk[5][nn0] - wrk[6][nn0];
+            let mut ajs = 0.0_f64;
             if istsbc != 0 {
                 let z1 = y[nn0 * iy];
-                let ajs = (z1 * (sig * y[nn0 * iy + 1] - z1)) * a5[nn0];
+                ajs = (z1 * (sig * y[nn0 * iy + 1] - z1)) * a5[nn0];
                 dj += ajs;
+                ajs /= dj;
             }
             sigv = dj / wrk[4][nn0];
+            if pr > 0 {
+                print::wfmt(
+                    pr,
+                    "(//' radial variational integral.'//'  sigv =',1pe15.7,'.   (neg. part)/total =',e13.5)",
+                    &[fr(sigv), fr(wrk[6][nn0] / dj)],
+                )?;
+            }
+            // `ajs` is set whenever `istsbc == 1` (`varfrq.n.d.f:352-357`).
+            if istsbc == 1 && pr > 0 {
+                print::wfmt(
+                    pr,
+                    "(/' isothermal atmosphere. (surface term)/total =',1pe13.5)",
+                    &[fr(ajs)],
+                )?;
+            }
+        }
+        if varcon.npvarf > 0 && pr > 0 {
+            print::wfmt(
+                pr,
+                "(///' radial case in varfrq.'/' n, x,',' integrands(1-3)',' and integrals(1-3) from second integration:'/)",
+                &[],
+            )?;
+            let cols = [1, 2, 3, 4, 5, 6];
+            print_varfrq_table(x, &wrk[..], nn, varcon.npvarf, &cols, pr)?;
         }
     } else {
         // Nonradial variational integral (`varfrq.n.d.f:101-255`).
@@ -600,6 +670,10 @@ pub fn varfrq_with_observer(
                     }
                     3 => (wrk[0][n] + (2.0_f64 * y1n) / xx, y2n),
                     other => {
+                        print::ou_pr(
+                            "(/' ***** Error in s/r varfrq. ivarf =',i5,' not allowed.')",
+                            &[print::fi(other)],
+                        )?;
                         return Err(AdiplsError::Solver {
                             routine: "varfrq",
                             message: format!(
@@ -727,11 +801,62 @@ pub fn varfrq_with_observer(
         };
         let aks = uz * (pprs - (uz - 2.0_f64 * wrk[1][nn0]) / el21);
         sigv = (akv + aks) / wrk[2][nn0];
+        let pr = print::istdpr();
+        if pr > 0 {
+            if varcon.ivarf == 3 {
+                print::wfmt(
+                    pr,
+                    "(//' variational integral. non-radial formulation',' for radial mode.')",
+                    &[],
+                )?;
+            } else {
+                print::wfmt(
+                    pr,
+                    "(//' variational integral, formulation',i3)",
+                    &[print::fi(varcon.ivarf)],
+                )?;
+            }
+            print::wfmt(
+                pr,
+                "(/' sigv =',1pe15.7,'.  as/av =',e13.5)",
+                &[fr(sigv), fr(aks / akv)],
+            )?;
+        }
+        if varcon.npvarf > 0 && pr > 0 {
+            print::wfmt(
+                pr,
+                "(///' non-radial case in varfrq.'/' n, x,',' integral from first integration, integrands(1-3)',' and integrals(1-3) from second integration:'/)",
+                &[],
+            )?;
+            let cols = [1, 5, 6, 7, 2, 3, 4];
+            print_varfrq_table(x, &wrk[..], nn, varcon.npvarf, &cols, pr)?;
+        }
     }
 
     sigv = sigv.abs();
     observer.on_tap(AdiplsTapEvent::Varfrq { sig, sigv });
     Ok(sigv)
+}
+
+/// The `npvarf` integrand table of `varfrq` (format 125,
+/// `varfrq.n.d.f:259-267, 378-386`): rows `n = 1, nn, nd` of `n, x(n)` and
+/// the 0-based `wrk` rows `cols`.
+fn print_varfrq_table(
+    x: &[f64],
+    wrk: &[Vec<f64>],
+    nn: usize,
+    npvarf: i32,
+    cols: &[usize],
+    pr: i32,
+) -> Result<(), AdiplsError> {
+    let nn_i = i32::try_from(nn).unwrap_or(i32::MAX);
+    let nd = usize::try_from((nn_i / npvarf).max(1)).unwrap_or(1);
+    for n in (0..nn).step_by(nd) {
+        let mut items = vec![print::fu(n + 1), fr(x[n])];
+        items.extend(cols.iter().map(|&i| fr(wrk[i][n])));
+        print::wfmt(pr, "(i5,0pf10.5,1p8e13.5)", &items)?;
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -900,9 +1025,9 @@ pub fn setobs_st(
     } else if state.icobs_st0 == 1 {
         1000.0_f64 * csummm.get_f64(27)?
     } else if state.icobs_st0 == 6 {
-        csummm.get_f64(21)?.sqrt() / (60.0e-6_f64 * perfac)
+        f_sqrt_mesa(csummm.get_f64(21)?) / (60.0e-6_f64 * perfac)
     } else {
-        csummm.get_f64(20)?.sqrt() / (60.0e-6_f64 * perfac)
+        f_sqrt_mesa(csummm.get_f64(20)?) / (60.0e-6_f64 * perfac)
     };
 
     if irotkr == 11 {
@@ -929,6 +1054,53 @@ pub struct Ssummm {
     pub ss: [f64; 5],
     /// Equivalenced integer fields `issumm(1:2) = [icase, iorign]`.
     pub iss: [i32; 2],
+}
+
+/// Word 7 of the records `ssummm` and `ssmmod` that `sigout` writes to
+/// `idsssm` (`sigout.c.d.f:365-366`; both arrays are `dimension (7)` locals
+/// of `sigout`, `sigout.c.d.f:19`). `setssm` sets words 1 to 6 only
+/// (`setssm.n.d.f:26-56`), so upstream writes an unset stack word there:
+/// `ssmmod(7)` holds a stack address and `ssummm(7)` changes from run to
+/// run (measured in `benchmarks/fortran_mesa/adipls_ssm_word7`). The project
+/// lead chose to write `0`, and the artifact comparison masks these two
+/// words (`#171`, Deferred bug #1654).
+const SSM_WORD7: u64 = 0;
+
+impl Ssummm {
+    /// The 7 words `sigout` writes for `ssummm` (`sigout.c.d.f:366`): `ss(1:5)`,
+    /// `issumm(1:2)` in word 6 by `equivalence (ssummm(6),issumm(1))`
+    /// (`sigout.c.d.f:67`, little-endian), and word 7 (`SSM_WORD7`).
+    #[must_use]
+    pub fn record_words(&self) -> [u64; 7] {
+        let mut w = [0_u64; 7];
+        for (wi, v) in w.iter_mut().zip(self.ss) {
+            *wi = v.to_bits();
+        }
+        // `as` reinterprets the two's-complement bits of each `integer`.
+        #[allow(clippy::cast_sign_loss)]
+        let (lo, hi) = (self.iss[0] as u32, self.iss[1] as u32);
+        w[5] = u64::from(lo) | (u64::from(hi) << 32);
+        w[6] = SSM_WORD7;
+        w
+    }
+}
+
+impl SsmModelRecord {
+    /// The 7 words `sigout` writes for `ssmmod` (`sigout.c.d.f:365`):
+    /// `ssmod(1:6)` from `setssm` and word 7 (`SSM_WORD7`).
+    #[must_use]
+    pub fn record_words(&self) -> [u64; 7] {
+        let d = self.data_1_to_4;
+        [
+            self.header_minus_one.to_bits(),
+            self.xmod.to_bits(),
+            d[0].to_bits(),
+            d[1].to_bits(),
+            d[2].to_bits(),
+            d[3].to_bits(),
+            SSM_WORD7,
+        ]
+    }
 }
 
 /// Short-summary model header record `ssmod(1:6)` emitted when `irmod == 1`
@@ -1326,6 +1498,65 @@ fn kernel_record(
     ))
 }
 
+/// The solution table of `sigout` (`sigout.c.d.f:170-195`) on `istdpr`.
+#[allow(clippy::similar_names)]
+fn print_solution(
+    args: &SigoutArgs<'_>,
+    radial: bool,
+    pr: i32,
+    nout: i32,
+    nprcen: i32,
+) -> Result<(), AdiplsError> {
+    // `ndout=max0(1,nnw/nout)`.
+    let nnw = i32::try_from(args.nnw).unwrap_or(i32::MAX);
+    let ndout = (nnw / nout).max(1);
+    let nw1 = i32::try_from(args.nw1).unwrap_or(i32::MAX);
+    let nn = i32::try_from(args.nn).unwrap_or(i32::MAX);
+    if radial {
+        print::wfmt(
+            pr,
+            "(///' complete solution. n,x,y(1-2),energy normalized',' vertical displacement:'/)",
+            &[],
+        )?;
+    } else {
+        print::wfmt(
+            pr,
+            "(///' complete solution. n,x,y(1-4),energy normalized',' vertical and horizontal displacements:'/)",
+            &[],
+        )?;
+    }
+    for n in nw1..=nn {
+        if (n - nw1) % ndout != 0 && n != nn && n > nprcen {
+            continue;
+        }
+        let k = usize::try_from(n - 1).unwrap_or(0);
+        let col = &args.y[k * args.iy..k * args.iy + 8];
+        if radial {
+            print::wfmt(
+                pr,
+                "(i5,f11.7,1p2e13.5,5x,e13.5)",
+                &[fi(n), fr(args.x[k]), fr(col[0]), fr(col[1]), fr(col[6])],
+            )?;
+        } else {
+            print::wfmt(
+                pr,
+                "(i5,f11.7,1p4e13.5,5x,2e13.5)",
+                &[
+                    fi(n),
+                    fr(args.x[k]),
+                    fr(col[0]),
+                    fr(col[1]),
+                    fr(col[2]),
+                    fr(col[3]),
+                    fr(col[6]),
+                    fr(col[7]),
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// The eigenfunction records of `sigout` on unit `idsefn`
 /// (`sigout.c.d.f:325-353`), for `n = nw1..nn`:
 /// - `nfmode = 1`: `csummm, nnw, (x(n), y(1:4,n), y(7:8,n))`;
@@ -1413,17 +1644,23 @@ pub fn sigout(
     state: &mut SigoutState,
 ) -> Result<(), AdiplsError> {
     let radial = args.rhs.el <= sp_radial_eps();
+    let (ou, pr) = (print::istdou(), print::istdpr());
+    if pr > 0 {
+        print::wfmt(pr, "(//' squared frequency =',f17.10)", &[fr(args.sig)])?;
+    }
     // sigout.c.d.f:77; `maxsd` with destination `abs(sig)` (offset 0x125 of
     // `sigout_`): ties and NaN return `epsufl`.
     let sa = args.sig.abs();
     let per = args.rhs.perfac
-        / (if sa > args.cprcns.epsufl {
+        / f_sqrt_mesa(if sa > args.cprcns.epsufl {
             sa
         } else {
             args.cprcns.epsufl
-        })
-        .sqrt();
+        });
     args.csummm.set_f64(25, per)?;
+    if pr > 0 {
+        print::wfmt(pr, "(/' period =',1pe13.5,'  minutes')", &[fr(per)])?;
+    }
 
     let nn_col = (args.nn - 1) * args.iy;
     let mut fcy = args.y[nn_col];
@@ -1453,6 +1690,9 @@ pub fn sigout(
         // rewritten before their next use (`sigint`, `shtint`, `rhsnrm`), so
         // the callback works on a copy. The tables `nrtssl` prints are not
         // reproduced.
+        if pr > 0 {
+            print::wfmt(pr, "(//' test solution with s/r rhsnrk:'/)", &[])?;
+        }
         let mut rhs_t = *args.rhs;
         rhs_t.el1 = 0.0_f64;
         rhs_t.anres = 0.0_f64;
@@ -1509,7 +1749,7 @@ pub fn sigout(
         let a5 = args.aa.row(5)?;
         for n in args.nw1..=args.nn {
             let n0 = n - 1;
-            args.y[n0 * args.iy + 5] = a5[n0].sqrt();
+            args.y[n0 * args.iy + 5] = f_sqrt_mesa(a5[n0]);
         }
     } else {
         let a1 = args.aa.row(1)?;
@@ -1519,8 +1759,25 @@ pub fn sigout(
             let n0 = n - 1;
             let xn = args.x[n0];
             let efac = ((((xn * xn) * xn) * a1[n0]) * a5[n0]) * a10[n0];
-            args.y[n0 * args.iy + 5] =
-                if efac < 0.0_f64 { 0.0_f64 } else { efac.sqrt() };
+            if efac < 0.0_f64 {
+                // `125 format` (`sigout.c.d.f:127-133, 384-385`).
+                let f125 = "(' ***** negative energy factor. n, x, aa(1-5,10) =',i5,f10.5,1p6e11.3)";
+                let mut items =
+                    vec![fi(i32::try_from(n).unwrap_or(i32::MAX)), fr(xn)];
+                for i in 1..=5 {
+                    items.push(fr(args.aa.get(i, n0)?));
+                }
+                items.push(fr(a10[n0]));
+                print::wfmt(ou, f125, &items)?;
+                if pr != ou && pr > 0 {
+                    print::wfmt(pr, f125, &items)?;
+                }
+            }
+            args.y[n0 * args.iy + 5] = if efac < 0.0_f64 {
+                0.0_f64
+            } else {
+                f_sqrt_mesa(efac)
+            };
         }
     }
 
@@ -1529,7 +1786,7 @@ pub fn sigout(
     for i in 1..=iwn {
         let kwn0 = 5 + i;
         if i == 2 {
-            fct = 1.0_f64 / args.rhs.ell.sqrt();
+            fct = 1.0_f64 / f_sqrt_mesa(args.rhs.ell);
         }
         for n in args.nw1..=args.nn {
             let base = (n - 1) * args.iy;
@@ -1545,6 +1802,13 @@ pub fn sigout(
         args.iy,
         args.nnw,
     );
+    if pr > 0 {
+        print::wfmt(
+            pr,
+            "(//' maximum of energy normalized vertical displacement is',1pe13.5,' and occurs at x =',0pf12.7//' renormalized to have maximum value 1')",
+            &[fr(drmx), fr(xrmx)],
+        )?;
+    }
     args.csummm.set_f64(34, drmx)?;
     args.csummm.set_f64(35, xrmx)?;
     if drmx == 0.0_f64 {
@@ -1557,6 +1821,16 @@ pub fn sigout(
             args.y[base + k0] *= fct_norm;
         }
     }
+    let nout = state.out.nout;
+    if nout > 0 && pr > 0 {
+        print_solution(args, radial, pr, nout, state.out.nprcen)?;
+    }
+    // `call order(..., iord, nnw, 1, mdintg, -1)` prints the order
+    // (`sigout.c.d.f:199-201`).
+    order_print(args.rhs.el, args.iord, -1, args.rot.irotsl, args.rot.em)?;
+    if ou != pr {
+        print::wfmt(ou, "(' mode order =',i4)", &[fi(args.iord)])?;
+    }
 
     let (xmx, dmx, _d2dmx) = aramax(
         &args.x[args.nw1 - 1..],
@@ -1564,6 +1838,13 @@ pub fn sigout(
         args.iy,
         args.nnw,
     );
+    if pr > 0 {
+        print::wfmt(
+            pr,
+            "(/' max/surface displacement =',1pe13.5,' and is found at x =',0pf10.7)",
+            &[fr(dmx), fr(xmx)],
+        )?;
+    }
     args.csummm.set_f64(22, dmx)?;
     args.csummm.set_f64(23, xmx)?;
 
@@ -1588,6 +1869,13 @@ pub fn sigout(
         &mut state.lir_state,
         args.observer,
     )?;
+    if pr > 0 {
+        print::wfmt(
+            pr,
+            "(/' normalized dimensionless kinetic energy =',1pe13.5)",
+            &[fr(kiner_out.ekin)],
+        )?;
+    }
     args.csummm.set_f64(24, kiner_out.ekin)?;
 
     if state.out.iper == 1 {
@@ -1609,13 +1897,26 @@ pub fn sigout(
         // `maxsd` with destination `abs(sigv)` (offset 0x175c of `sigout_`).
         let sva = sigv.abs();
         let perv = args.rhs.perfac
-            / (if sva > args.cprcns.epsufl {
+            / f_sqrt_mesa(if sva > args.cprcns.epsufl {
                 sva
             } else {
                 args.cprcns.epsufl
-            })
-            .sqrt();
+            });
         let frqv = 16.666_666_666_667_f64 / perv;
+        if pr > 0 {
+            print::wfmt(
+                pr,
+                "(/' period from eigenvalue    =',f12.6,' minutes'//' period from var. integral =',f12.6,' minutes'//' freqv. from var. integral =',f12.6,' mhz')",
+                &[fr(per), fr(perv), fr(frqv)],
+            )?;
+        }
+        if ou != pr {
+            print::wfmt(
+                ou,
+                "(' Variational frequency =',1pe13.5,' mHz')",
+                &[fr(frqv)],
+            )?;
+        }
         args.csummm.set_f64(26, perv)?;
         args.csummm.set_f64(27, frqv)?;
     }
@@ -1649,12 +1950,40 @@ pub fn sigout(
 
     let frmuhz = 16_666.666_667_f64 / per;
     let flmuhz = frmuhz / (args.rhs.el + 0.5_f64);
-    if (state.out.icaswn >= 0 && icase != state.out.icaswn)
-        || notwin(state.out.sigwn1, state.out.sigwn2, args.sig)
-        || notwin(state.out.frqwn1, state.out.frqwn2, frmuhz)
-        || notwni(state.out.iorwn1, state.out.iorwn2, args.iord)
-        || notwin(state.out.frlwn1, state.out.frlwn2, flmuhz)
-    {
+    let o = &state.out;
+    let window = if o.icaswn >= 0 && icase != o.icaswn {
+        Some((
+            "(/' ***** Warning: icase =',i10,' .ne. target case =',i10/'       No output to file.')",
+            vec![fi(icase), fi(o.icaswn)],
+        ))
+    } else if notwin(o.sigwn1, o.sigwn2, args.sig) {
+        Some((
+            "(/' ***** Warning: sigma**2 =',1pe13.5,' not in window',2e13.5/'       No output to file.')",
+            vec![fr(args.sig), fr(o.sigwn1), fr(o.sigwn2)],
+        ))
+    } else if notwin(o.frqwn1, o.frqwn2, frmuhz) {
+        Some((
+            "(/' ***** Warning: nu (microHz) =',1pe13.5,' not in window',2e13.5/'       No output to file.')",
+            vec![fr(frmuhz), fr(o.frqwn1), fr(o.frqwn2)],
+        ))
+    } else if notwni(o.iorwn1, o.iorwn2, args.iord) {
+        Some((
+            "(/' ***** Warning: order =',i5,' not in window',2i5/'       No output to file.')",
+            vec![fi(args.iord), fi(o.iorwn1), fi(o.iorwn2)],
+        ))
+    } else if notwin(o.frlwn1, o.frlwn2, flmuhz) {
+        Some((
+            "(/' ***** Warning: nu/L (microHz) =',1pe13.5,' not in window',2e13.5/'       No output to file.')",
+            vec![fr(flmuhz), fr(o.frlwn1), fr(o.frlwn2)],
+        ))
+    } else {
+        None
+    };
+    if let Some((f, items)) = window {
+        print::wfmt(ou, f, &items)?;
+        if ou != pr && pr > 0 {
+            print::wfmt(pr, f, &items)?;
+        }
         return Ok(());
     }
 
@@ -1790,9 +2119,14 @@ pub fn sigout(
             state.gm1ker_records.push(rec);
         }
     }
-    // Mode on disc (`sigout.c.d.f:325-353`).
+    // Mode on disc (`sigout.c.d.f:325-353`). The reference build calls
+    // `nscfil(idsefn)` even when the left operand of `.and.` is false: its
+    // `stfile` message (`idsefn  not found` for the astero parameter files,
+    // which name no unit 4) is in `adipls.stdout` after every mode
+    // (`benchmarks/fortran_mesa/adipls_text_outputs`).
+    let efn_open = state.nscfil(state.dsn.idsefn);
     if ((state.out.nfmode >= 1 && args.isolcv != -1) || state.nfmscn == 1)
-        && state.nscfil(state.dsn.idsefn)
+        && efn_open
     {
         efn_records(args, state)?;
     }
@@ -1805,8 +2139,19 @@ pub fn sigout(
         ));
     }
 
+    // Short summary (`sigout.c.d.f:363-367`).
     if state.dsn.idsssm > 0 && state.nscfil(state.dsn.idsssm) {
         let ssm = setssm(args.csummm, &mut state.ssm_state)?;
+        if let Some(model) = ssm.model_record {
+            state.unit_writes.push(UnitWrite::unformatted(
+                state.dsn.idsssm,
+                &[UnfItem::Bits(&model.record_words())],
+            ));
+        }
+        state.unit_writes.push(UnitWrite::unformatted(
+            state.dsn.idsssm,
+            &[UnfItem::Bits(&ssm.ssummm.record_words())],
+        ));
         state.ssm_records.push(ssm);
     }
 

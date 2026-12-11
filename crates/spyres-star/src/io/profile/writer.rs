@@ -266,19 +266,13 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     push_hdr_val(&mut hdr, "dynamic_time", ctx.dynamic_timescale_s, stop_bad)?;
     push_hdr_val(&mut hdr, "kh_timescale", ctx.kh_timescale_yr, stop_bad)?;
     push_hdr_val(&mut hdr, "nuc_timescale", ctx.nuc_timescale_yr, stop_bad)?;
-    push_hdr_val(
-        &mut hdr,
-        "power_nuc_burn",
-        ctx.powers.power_nuc_burn,
-        stop_bad,
-    )?;
-    push_hdr_val(&mut hdr, "power_h_burn", ctx.powers.power_h_burn, stop_bad)?;
-    push_hdr_val(
-        &mut hdr,
-        "power_he_burn",
-        ctx.powers.power_he_burn,
-        stop_bad,
-    )?;
+    // The stored `s% power_*` (`star/private/profile.f90:566-568`): `-1`
+    // from `init.f90:375-377` until the first `set_power_info`
+    // (`evolve.f90:715`, `relax.f90:3510`) or a `.mod` header sets them.
+    let sh = &model.aux.step_hist;
+    push_hdr_val(&mut hdr, "power_nuc_burn", sh.power_nuc_burn, stop_bad)?;
+    push_hdr_val(&mut hdr, "power_h_burn", sh.power_h_burn, stop_bad)?;
+    push_hdr_val(&mut hdr, "power_he_burn", sh.power_he_burn, stop_bad)?;
     push_hdr_val(&mut hdr, "power_neu", ctx.powers.power_neutrinos, stop_bad)?;
     push_hdr_val(&mut hdr, "burn_min1", o.burn_min1, stop_bad)?;
     push_hdr_val(&mut hdr, "burn_min2", o.burn_min2, stop_bad)?;
@@ -286,15 +280,9 @@ pub(crate) fn format_star_profile_parts_with_eval_extras_impl(
     push_hdr_val(&mut hdr, "time_seconds", model.time_sec, stop_bad)?;
     push_hdr_str(&mut hdr, "version_number", MESA_REF_VERSION_NUMBER);
     if o.profile_header_include_sys_details {
-        push_hdr_str(&mut hdr, "compiler", "rustc");
-        push_hdr_str(&mut hdr, "build", "spyres");
-        push_hdr_str(&mut hdr, "MESA_SDK_version", "spyres-0.1");
-        push_hdr_str(
-            &mut hdr,
-            "math_backend",
-            spyres_math::numerics_mode().as_str(),
-        );
-        push_hdr_str(&mut hdr, "date", "20260401");
+        for (name, value) in crate::io::report::header_provenance() {
+            push_hdr_str(&mut hdr, name, value);
+        }
     }
     push_hdr_val(&mut hdr, "msun", M_SUN, stop_bad)?;
     push_hdr_val(&mut hdr, "rsun", R_SUN, stop_bad)?;
@@ -592,6 +580,19 @@ impl ProfilesIndex {
             extra_cols,
             eval_extras,
         )?;
+        // `s% model_profile_filename` as `get_model_profile_filename` spells
+        // it (`star/private/profile.f90:1170-1178`).
+        let fname = format!(
+            "{}/{}{}{}",
+            o.log_directory.trim_end(),
+            o.profile_data_prefix.trim_end(),
+            prof_num,
+            o.profile_data_suffix.trim_end()
+        );
+        crate::io::terminal::write_profile_save_lines(
+            model,
+            &profile_fname1(o, &fname),
+        );
         write_pulse_data_sidecar(model, &prof_path)?;
 
         self.entries.push(ProfilesIndexEntry {
@@ -620,16 +621,11 @@ impl ProfilesIndex {
         extra_cols: &[(String, Vec<f64>)],
         eval_extras: &ProfileEvalExtras<'_>,
     ) -> Result<Option<PathBuf>, StarError> {
-        let o = &model.controls.output;
-        if !o.write_profiles_flag {
+        if !model.controls.output.write_profiles_flag {
             return Ok(None);
         }
-        let max_mods = max_num_profile_mods(model)?;
-        let index_path = log_dir.join(o.profiles_index_name.trim());
-        *self =
-            crate::io::log_reader::read_profiles_info(&index_path, max_mods);
         let priority = model.aux.step_hist.save_profiles_model_priority;
-        let path = self.save_profile_with_ctx_and_eval_extras(
+        let path = self.save_profile_reading_index(
             model,
             specs,
             ctx,
@@ -640,6 +636,44 @@ impl ProfilesIndex {
             eval_extras,
         )?;
         Ok(Some(path))
+    }
+
+    /// The body of `do_save_profiles` after its `write_profiles_flag` test
+    /// (`star/private/profile.f90:964-1010`): reads `profiles.index` from
+    /// `log_dir` as it is on disk (`read_profiles_info`, `:972-975`), so
+    /// entries written by an earlier run into the same `LOGS` directory are
+    /// kept or dropped by `make_room_for_profile_info` exactly as upstream,
+    /// then saves the profile with `priority`.
+    ///
+    /// # Errors
+    /// As [`Self::save_profile_with_ctx_and_eval_extras`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_profile_reading_index(
+        &mut self,
+        model: &StarModel,
+        specs: &[ProfileColumnSpec],
+        ctx: &StepReportContext,
+        log_dir: &Path,
+        priority: i32,
+        extra_header_items: &[(String, f64)],
+        extra_cols: &[(String, Vec<f64>)],
+        eval_extras: &ProfileEvalExtras<'_>,
+    ) -> Result<PathBuf, StarError> {
+        let o = &model.controls.output;
+        let max_mods = max_num_profile_mods(model)?;
+        let index_path = log_dir.join(o.profiles_index_name.trim());
+        *self =
+            crate::io::log_reader::read_profiles_info(&index_path, max_mods);
+        self.save_profile_with_ctx_and_eval_extras(
+            model,
+            specs,
+            ctx,
+            log_dir,
+            priority,
+            extra_header_items,
+            extra_cols,
+            eval_extras,
+        )
     }
 }
 
@@ -681,6 +715,18 @@ pub fn get_model_profile_filename(
         prof_num,
         o.profile_data_suffix.trim()
     ))
+}
+
+/// `fname1` of `do_profile_info`: `fname`, or `trim(fname) //
+/// profile_data_header_suffix` when the suffix is set
+/// (`star/private/profile.f90:484-488`).
+pub(crate) fn profile_fname1(o: &OutputControls, fname: &str) -> String {
+    let suffix = o.profile_data_header_suffix.trim_end();
+    if suffix.is_empty() {
+        String::from(fname)
+    } else {
+        format!("{}{suffix}", fname.trim_end())
+    }
 }
 
 /// Writes `profileN.data` (and optional separate `profile_data_header_suffix`

@@ -5,28 +5,42 @@
 
 use spyres_const::PI;
 
+use crate::controls::StarError;
 use crate::rsp::def::RspDerivedConsts;
 use crate::rsp::hyd_work::RspHydWork;
 use crate::state::model::StarModel;
 
+/// Explicit error for the `IBOTOM == 0` read past the end of the cell and
+/// face arrays at `I = 1` (`k = NZN`), which upstream leaves undefined
+/// (`#169`): `routine` reads `(k+1)` and `(i-1)` entries at
+/// `star/private/rsp_step.f90:<lines>`.
+pub(crate) fn ibotom_zero_oob_error(routine: &str, lines: &str) -> StarError {
+    StarError::InvalidInput(format!(
+        "{routine} with IBOTOM == 0 reads cell NZN+1 and face 0 past the end \
+         of the arrays at I = 1 (star/private/rsp_step.f90:{lines}); upstream \
+         behaviour is undefined (#169)"
+    ))
+}
+
 /// Evaluates Kuhfuss (1986) eddy viscosity `Chi(k)` and partials
 /// (`calc_Chi` in `star/private/rsp_step.f90:1613-1737`).
+///
+/// The `ALFA == 0 .or. I <= IBOTOM .or. I >= NZN` branch leaves the
+/// `dChi_dVol_*` partials untouched, as upstream does (`:1622-1638`).
+///
+/// # Errors
+///
+/// Returns [`StarError::InvalidInput`] for `IBOTOM == 0` at `I = 1`, where
+/// upstream reads past the end of its arrays (`#169`).
 pub fn calc_chi(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
     i: usize,
-) {
+) -> Result<(), StarError> {
     let k0 = wk.nzn - i;
-    // `#169`: upstream `calc_Chi` (`star/private/rsp_step.f90:1622`) only
-    // checks `I <= IBOTOM`; when `IBOTOM == 0`, `I = 1` (`ki = nzn`) would
-    // read `r(NZN+1)`, `Hp_face(NZN+1)`, and `v(NZN+1)` out of bounds.
-    let ibot = dc.ibotom.max(1);
-    if dc.alfa == 0.0 || i <= ibot || i >= wk.nzn {
+    if dc.alfa == 0.0 || i <= dc.ibotom || i >= wk.nzn {
         model.aux.rsp.chi_rsp[k0] = 0.0;
-        wk.dchi_dvol_out[i] = 0.0;
-        wk.dchi_dvol_00[i] = 0.0;
-        wk.dchi_dvol_in[i] = 0.0;
         wk.dchi_dt_out[i] = 0.0;
         wk.dchi_dt_00[i] = 0.0;
         wk.dchi_dt_in[i] = 0.0;
@@ -39,6 +53,9 @@ pub fn calc_chi(
         wk.dchi_dr_in[i] = 0.0;
         wk.dchi_dr_in2[i] = 0.0;
     } else {
+        if i == 1 {
+            return Err(ibotom_zero_oob_error("calc_Chi", "1642-1702"));
+        }
         let ki = k0 + 1;
         let pom = (16.0 / 3.0) * PI * dc.alfa * dc.alfam / model.dm[k0];
         let vol = model.aux.rsp.vol_rsp[k0];
@@ -88,22 +105,24 @@ pub fn calc_chi(
             + pomt4 * 0.5 * (wk.dhp_dr_in[i] + wk.dhp_dr_00[i - 1]);
         wk.dchi_dr_in2[i] = pomt4 * 0.5 * wk.dhp_dr_in[i - 1];
     }
+    Ok(())
 }
 
 /// Evaluates eddy-viscosity shear dissipation `Eq(k)` and partials
 /// (`calc_Eq` in `star/private/rsp_step.f90:1740-1805`).
+///
+/// # Errors
+///
+/// Returns [`StarError::InvalidInput`] for `IBOTOM == 0` at `I = 1`, where
+/// upstream reads past the end of its arrays (`#169`).
 pub fn calc_eq(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
     i: usize,
-) {
+) -> Result<(), StarError> {
     let k0 = wk.nzn - i;
-    // `#169`: upstream `calc_Eq` (`star/private/rsp_step.f90:1748`) only
-    // checks `I <= IBOTOM`; when `IBOTOM == 0`, `I = 1` (`ki = nzn`) would
-    // read `r(NZN+1)` and `v(NZN+1)` out of bounds.
-    let ibot = dc.ibotom.max(1);
-    if dc.alfa == 0.0 || i <= ibot || i >= wk.nzn {
+    if dc.alfa == 0.0 || i <= dc.ibotom || i >= wk.nzn {
         model.aux.rsp.eq_rsp[k0] = 0.0;
         wk.deq_dr_out[i] = 0.0;
         wk.deq_dr_00[i] = 0.0;
@@ -120,6 +139,9 @@ pub fn calc_eq(
         wk.deq_der_in[i] = 0.0;
         wk.deq_dw_00[i] = 0.0;
     } else {
+        if i == 1 {
+            return Err(ibotom_zero_oob_error("calc_Eq", "1767-1797"));
+        }
         let ki = k0 + 1;
         let rri = 0.5 * (model.r[k0] + model.aux.rsp.r_start_rsp[k0]);
         let rrm = 0.5 * (model.r[ki] + model.aux.rsp.r_start_rsp[ki]);
@@ -150,41 +172,36 @@ pub fn calc_eq(
         wk.deq_der_in[i] = pom * wk.dchi_der_in[i];
         wk.deq_dw_00[i] = pom * wk.dchi_dw_00[i];
     }
+    Ok(())
 }
 
 /// Evaluates buoyancy `SOURCE`, Kuhfuss `DAMP`, radiative `DAMPR`, and net
 /// `COUPL` plus analytical partials (`calc_source_sink` in `star/private/rsp_step.f90:1808-2060`).
+///
+/// The `ALFA == 0 .or. I <= IBOTOM .or. I >= NZN` branch sets only `SOURCE`,
+/// `DAMP`, `DAMPR`, and `COUPL` and leaves the `dC_*` partials untouched, as
+/// upstream does (`:1834-1838`); `zero_boundaries` clears part of them.
+///
+/// # Errors
+///
+/// Returns [`StarError::InvalidInput`] for `IBOTOM == 0` at `I = 1`, where
+/// upstream reads past the end of its arrays (`#169`).
 pub fn calc_source_sink(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
     i: usize,
-) {
+) -> Result<(), StarError> {
     let k0 = wk.nzn - i;
-    // `#169`: upstream `calc_source_sink` (`star/private/rsp_step.f90:1834`)
-    // only checks `I <= IBOTOM`; when `IBOTOM == 0`, `I = 1` (`ki = nzn`) would
-    // read `Hp_face(NZN+1)` and `PII_face(NZN+1)` out of bounds.
-    let ibot = dc.ibotom.max(1);
-    if dc.alfa == 0.0 || i <= ibot || i >= wk.nzn {
+    if dc.alfa == 0.0 || i <= dc.ibotom || i >= wk.nzn {
         model.aux.rsp.source_rsp[k0] = 0.0;
         model.aux.rsp.damp_rsp[k0] = 0.0;
         model.aux.rsp.dampr_rsp[k0] = 0.0;
         model.aux.rsp.coupl_rsp[k0] = 0.0;
-        wk.dc_dr_out[i] = 0.0;
-        wk.dc_dr_00[i] = 0.0;
-        wk.dc_dr_in[i] = 0.0;
-        wk.dc_dr_in2[i] = 0.0;
-        wk.dc_dvol_out[i] = 0.0;
-        wk.dc_dvol_00[i] = 0.0;
-        wk.dc_dvol_in[i] = 0.0;
-        wk.dc_dt_out[i] = 0.0;
-        wk.dc_dt_00[i] = 0.0;
-        wk.dc_dt_in[i] = 0.0;
-        wk.dc_der_out[i] = 0.0;
-        wk.dc_der_00[i] = 0.0;
-        wk.dc_der_in[i] = 0.0;
-        wk.dc_dw_00[i] = 0.0;
-        return;
+        return Ok(());
+    }
+    if i == 1 {
+        return Err(ibotom_zero_oob_error("calc_source_sink", "1841-2007"));
     }
     let ki = k0 + 1;
     let (hp0, hpi) = (model.aux.rsp.hp_face[k0], model.aux.rsp.hp_face[ki]);
@@ -372,4 +389,5 @@ pub fn calc_source_sink(
     wk.dc_der_00[i] = dsrc_der_00 - d_damp_der_00 - dampr_p[11];
     wk.dc_der_in[i] = dsrc_der_in - d_damp_der_in - dampr_p[12];
     wk.dc_dw_00[i] = dsrc_dw_00 - d_damp_dw_00 - dampr_p[13];
+    Ok(())
 }

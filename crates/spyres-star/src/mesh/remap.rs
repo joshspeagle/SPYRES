@@ -491,7 +491,10 @@ fn compute_upstream_xa_lpp(
 
 /// Integrates reconstructed polynomial `(c0, c1, c2)` over `[xq_outer, xq_outer + dq]`
 /// (`get_xq_integral` in `star/private/mesh_adjust.f90:1810-1924`).
-#[must_use]
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when `k_old_in` is past the old mesh:
+/// upstream then reads `xq_old(k_old_in)` out of bounds (#169).
 pub fn get_xq_integral_col(
     k_old_in: usize,
     nz_old: usize,
@@ -504,8 +507,9 @@ pub fn get_xq_integral_col(
     c0: &[f64],
     c1: &[f64],
     c2: Option<&[f64]>,
-) -> f64 {
-    let mut k_old = k_old_in.min(nz_old.saturating_sub(1));
+) -> Result<f64, StarError> {
+    check_k_old_in("get_xq_integral", k_old_in, nz_old)?;
+    let mut k_old = k_old_in;
     while k_old > 0 && xq_old[k_old] > xq_outer {
         k_old -= 1;
     }
@@ -569,13 +573,16 @@ pub fn get_xq_integral_col(
             break;
         }
     }
-    integral
+    Ok(integral)
 }
 
 /// Integrates piecewise-constant cell profile `value_old` over
 /// `[xq_outer, xq_outer + dq_range]` (`get_old_integral` in
 /// `star/private/mesh_adjust.f90:1530-1624`).
-#[must_use]
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when `k_old_in` is past the old mesh:
+/// upstream then reads `xq_old(k_old_in)` out of bounds (#169).
 pub fn get_old_value_integral(
     k_old_in: usize,
     nz_old: usize,
@@ -584,8 +591,9 @@ pub fn get_old_value_integral(
     xq_outer: f64,
     dq_range: f64,
     value_old: &[f64],
-) -> f64 {
-    let mut k_old = k_old_in.min(nz_old.saturating_sub(1));
+) -> Result<f64, StarError> {
+    check_k_old_in("get_old_integral", k_old_in, nz_old)?;
+    let mut k_old = k_old_in;
     while k_old > 0 && xq_old[k_old] > xq_outer {
         k_old -= 1;
     }
@@ -617,7 +625,24 @@ pub fn get_old_value_integral(
             integral += val * dq_overlap;
         }
     }
-    integral
+    Ok(integral)
+}
+
+/// Upstream starts both integrals at `xq_old(k_old_in)` with no bound check
+/// (`star/private/mesh_adjust.f90:1551-1559, 1832-1840`); a start past the
+/// old mesh reads out of bounds, which has no defined value (#169).
+fn check_k_old_in(
+    routine: &str,
+    k_old_in: usize,
+    nz_old: usize,
+) -> Result<(), StarError> {
+    if k_old_in < nz_old {
+        return Ok(());
+    }
+    Err(StarError::InvalidInput(format!(
+        "{routine}: k_old_in = {} is past nz_old = {nz_old}; upstream reads xq_old out of bounds (star/private/mesh_adjust.f90:1551-1559; #169)",
+        k_old_in + 1
+    )))
 }
 
 /// `set_lnT_for_energy` (`star/private/mesh_adjust.f90:1627-1683`), with
@@ -627,7 +652,9 @@ pub fn get_old_value_integral(
 /// `logRho` beforehand, nor the revised energy, which no caller reads here.
 ///
 /// # Errors
-/// Returns [`StarError`] only if the EOS tables cannot be loaded.
+/// Returns [`StarError`] if the EOS tables cannot be loaded, or when
+/// `stop_for_bad_nums` is set and upstream calls `mesa_error` on the failure
+/// (`star/private/mesh_adjust.f90:1676-1682`).
 pub(crate) fn set_lnt_for_energy(
     model: &StarModel,
     xa_k: &[f64],
@@ -653,21 +680,41 @@ pub(crate) fn set_lnt_for_energy(
         100,
         &model.eos_config,
     ) else {
-        return Ok(None);
+        return set_lnt_for_energy_failed(model, f64::NAN);
     };
     let lnt = inv.log10_result * LN10;
     if is_bad(lnt) {
-        return Ok(None);
+        return set_lnt_for_energy_failed(model, lnt);
     }
     Ok(Some(lnt))
 }
 
-/// Solves EOS $\ln T(\rho, e, \mathbf{X})$ at a single zone (`set_lnT_for_energy_with_tol`
-/// in `star/private/mesh_adjust.f90:1627-1702` and `solve_eos_given_DE` in
-/// `star/private/eos_support.f90:106-143`).
+/// The `ierr /= 0 .or. is_bad_num(lnT)` branch of
+/// `set_lnT_for_energy_with_tol` (`star/private/mesh_adjust.f90:1676-1682`):
+/// `mesa_error` under `stop_for_bad_nums`, otherwise `ierr = -1`.
+fn set_lnt_for_energy_failed(
+    model: &StarModel,
+    lnt: f64,
+) -> Result<Option<f64>, StarError> {
+    if model.controls.stop_for_bad_nums {
+        return Err(crate::solver::support::fatal_bad_num_error(
+            "mesh adjust: do1_lnT (star/private/mesh_adjust.f90:1676-1682)",
+            format_args!("lnT = {lnt}"),
+        ));
+    }
+    Ok(None)
+}
+
+/// Solves EOS $\ln T(\rho, e, \mathbf{X})$ at a single zone
+/// (`set_lnT_for_energy_with_tol` in `star/private/mesh_adjust.f90:1641-1702`
+/// and `solve_eos_given_DE` in `star/private/eos_support.f90:106-143`),
+/// returning `(lnT, result_energy)` with `result_energy = exp(res(i_lnE))`
+/// (`:1674`).
 ///
 /// # Errors
-/// Returns [`StarError`] if EOS inversion fails or produces non-finite $\ln T$.
+/// Returns [`StarError`] where upstream sets `ierr`: the EOS inversion fails
+/// or `lnT` is bad (`star/private/mesh_adjust.f90:1676-1682`); under
+/// `stop_for_bad_nums` that is upstream's `mesa_error`.
 pub fn solve_cell_lnt_for_energy(
     model: &StarModel,
     xa_k: &[f64],
@@ -676,14 +723,9 @@ pub fn solve_cell_lnt_for_energy(
     lnt_guess: f64,
     tol: f64,
 ) -> Result<(f64, f64), StarError> {
-    if energy <= 0.0 || !energy.is_finite() || !log_rho.is_finite() {
-        return Err(StarError::MicrophysicsError(format!(
-            "solve_cell_lnt_for_energy invalid inputs: logRho={log_rho}, energy={energy}"
-        )));
-    }
     let ht = crate::micro::micro::builtin_helm_table()?;
     let log_e = spyres_math::log10(energy);
-    let inv = eos_dt_get_t(
+    let inv = match eos_dt_get_t(
         ht,
         &model.chem_id,
         xa_k,
@@ -695,15 +737,21 @@ pub fn solve_cell_lnt_for_energy(
         tol * LN10,
         100,
         &model.eos_config,
-    )
-    .map_err(|e| {
-        StarError::MicrophysicsError(format!("solve_eos_given_DE failed: {e}"))
-    })?;
+    ) {
+        Ok(inv) => inv,
+        Err(e) => {
+            set_lnt_for_energy_failed(model, f64::NAN)?;
+            return Err(StarError::MicrophysicsError(format!(
+                "solve_eos_given_DE failed: {e}"
+            )));
+        }
+    };
     let lnt = inv.log10_result * LN10;
     let res_energy = spyres_math::exp(inv.eos.res[I_LN_E]);
-    if !lnt.is_finite() || !res_energy.is_finite() {
+    if is_bad(lnt) {
+        set_lnt_for_energy_failed(model, lnt)?;
         return Err(StarError::MicrophysicsError(format!(
-            "solve_cell_lnt_for_energy non-finite output: lnT={lnt}"
+            "set_lnT_for_energy: bad lnT = {lnt}"
         )));
     }
     Ok((lnt, res_energy))
@@ -886,19 +934,28 @@ fn do_lnr_and_lnd(
 
     let sz = nz.max(nz_old) + 2;
     let mut vol_new = vec![0.0; sz];
-    vol_new[nz + 1] = vol_center;
     for (idx, k1) in (interp_lo1..=interp_hi1).enumerate() {
         vol_new[k1] = interp_vol_new[idx];
     }
 
-    if interp_lo1 < interp_hi1 && vol_new[interp_lo1 + 1] >= vol_new[interp_lo1]
-    {
-        let v_hi2 = if interp_lo1 + 2 <= interp_hi1 {
-            vol_new[interp_lo1 + 2]
-        } else {
-            vol_center
-        };
-        vol_new[interp_lo1 + 1] = (vol_new[interp_lo1] + v_hi2) * 0.5;
+    // Upstream reads `Vol_new(interp_lo+1)` and, to repair it,
+    // `Vol_new(interp_lo+2)` (`star/private/mesh_adjust.f90:1049-1050`).
+    // Past `interp_hi` those entries hold whatever an earlier interpolation
+    // left in the work array: no defined value (#169).
+    let stale = |k1: usize| {
+        StarError::InvalidInput(format!(
+            "do_lnR_and_lnd: Vol_new({k1}) is past interp_hi = {interp_hi1} and holds no defined value (star/private/mesh_adjust.f90:1049-1050; #169)"
+        ))
+    };
+    if interp_lo1 + 1 > interp_hi1 {
+        return Err(stale(interp_lo1 + 1));
+    }
+    if vol_new[interp_lo1 + 1] >= vol_new[interp_lo1] {
+        if interp_lo1 + 2 > interp_hi1 {
+            return Err(stale(interp_lo1 + 2));
+        }
+        vol_new[interp_lo1 + 1] =
+            (vol_new[interp_lo1] + vol_new[interp_lo1 + 2]) * 0.5;
         if vol_new[interp_lo1 + 1] >= vol_new[interp_lo1] {
             return Err(StarError::InvalidInput(String::from(
                 "do_lnR_and_lnd: Vol_new(interp_lo+1) >= Vol_new(interp_lo)",
@@ -997,13 +1054,7 @@ fn do_lnr_and_lnd(
             vol_new[nz - k] = FOUR_THIRDS_PI * rk * rk * rk;
         }
     } else {
-        let denom = vol_new[nz] - vol_center;
-        if denom <= 0.0 {
-            return Err(StarError::InvalidInput(String::from(
-                "do_lnR_and_lnd: Vol_new(nz) <= Vol_center",
-            )));
-        }
-        density_new[nz] = (xmstar * dq[nz - 1]) / denom;
+        density_new[nz] = (xmstar * dq[nz - 1]) / (vol_new[nz] - vol_center);
         new_r[nz] = spyres_math::pow(vol_new[nz] / FOUR_THIRDS_PI, ONE_THIRD);
     }
 
@@ -1657,6 +1708,83 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         }
     }
 
+    // `adjust_omega` runs after `do_etrb`/`do_Hp_face` and before the
+    // `mlt_vc` interpolation (`star/private/mesh_adjust.f90:232-242`).
+    // Upstream runs `adjust1_omega` unconditionally for every face `k = 1..nz`
+    // without a `cell_type` shortcut (`star/private/mesh_adjust.f90:232-236,
+    // 1943-2112`), so `xout_new`/`dqbar` rounding enters `j_rot` even on
+    // `CellType::Unchanged` faces.
+    if model.controls.rotation_flag {
+        let max_w = model.controls.mix_wind.w_div_wcrit_max;
+        let max_w2 = model.controls.mix_wind.w_div_wcrit_max2;
+        for k in 0..nz {
+            let (j_tot, dq_s) = adjust1_control_volume(
+                k + 1,
+                nz,
+                nz_old,
+                &comes_from,
+                &xout_old,
+                &xout_new,
+                &dqbar_old,
+                dqbar[k],
+                &j_rot_old,
+                true,
+                false,
+            )?;
+            // `s% j_rot(k) = j_tot/dq_sum` (`star/private/mesh_adjust.f90:2097`).
+            let jr = j_tot / dq_s;
+            // Verbatim `adjust1_omega` (`star/private/mesh_adjust.f90:2097-2103`):
+            // compute `w_div_w_crit_roche` from `j_rot`, update `i_rot` from
+            // `xh` (`ln_r`), and set `omega = j_rot / i_rot`.
+            model.j_rot[k] = jr;
+            let r00 = spyres_math::exp(model.ln_r[k]);
+            model.aux.w_div_wc[k] = crate::hydro::rotation::w_div_w_roche_jrot(
+                r00,
+                model.m[k],
+                model.j_rot[k],
+                model.cgrav[k],
+                max_w,
+                max_w2,
+                model.controls.w_div_wc_flag,
+            );
+            // `update1_i_rot_from_xh` blends with `s% omega(k)` before this
+            // routine sets it (`mesh_adjust.f90:2102-2103`,
+            // `hydro_rotation.f90:317-336`).
+            let held = model.aux.remesh_omega_storage.read(k);
+            model.omega[k] = omega_read_by_i_rot_blend(
+                model,
+                held,
+                OmegaReadSite::Remesh(incoming),
+                k,
+            )?;
+            crate::hydro::rotation::update1_i_rot_from_xh(model, k);
+            model.omega[k] = model.j_rot[k] / model.aux.i_rot[k];
+        }
+        if model.controls.d_omega_flag {
+            // `prv% D_omega` holds `nz_old` values whenever `D_omega_flag`
+            // is set (`star/private/mesh_adjust.f90:237-241`); shorter
+            // storage has no defined values to interpolate (#169).
+            if d_omega_old.len() < nz_old {
+                return Err(StarError::InvalidInput(format!(
+                    "do_mesh_adjust: D_omega_flag is set but D_omega holds {} of nz_old = {nz_old} values (star/private/mesh_adjust.f90:237-241; #169)",
+                    d_omega_old.len()
+                )));
+            }
+            model.aux.rotmix.d_omega.resize(nz, 0.0);
+            do_interp_pt_val(
+                nz,
+                nz_old,
+                nzlo1,
+                nzhi1,
+                &mut model.aux.rotmix.d_omega,
+                &d_omega_old,
+                0.0,
+                &xq_old_plus1,
+                &xq_new_slice,
+                true,
+            )?;
+        }
+    }
     do_interp_pt_val(
         nz,
         nz_old,
@@ -1707,6 +1835,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         } else {
             model.dq[k]
         };
+        // `k_old = max(comes_from(k)-1,1)` (`star/private/mesh_adjust.f90:1247`).
         let k_old_start = comes_from[k].saturating_sub(1);
         let row = &mut model.xa[k * species..(k + 1) * species];
         for (j, slot) in row.iter_mut().enumerate() {
@@ -1722,20 +1851,24 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
                 &xa_c0,
                 &xa_c1,
                 None,
-            );
+            )?;
             *slot = tot_j / cell_dq;
-            if *slot > 1.0 + 1.0e-8 || *slot < -1.0e-8 || !slot.is_finite() {
-                return Err(StarError::InvalidInput(format!(
-                    "do_xa out-of-range abundance {} at zone {}",
-                    *slot,
-                    k + 1
-                )));
-            }
+        }
+        // Any `ierr` from `do_xa` ends in `stop` (`star/private/mesh_adjust.f90:306-308`):
+        // an abundance out of range (`:1270-1272`), a bad sum (`:1304-1310`)
+        // or a sum away from 1 (`:1317-1320`).
+        if let Some(bad) =
+            row.iter().find(|&&x| x > 1.0 + 1.0e-8 || x < -1.0e-8)
+        {
+            return Err(StarError::InvalidInput(format!(
+                "do_xa out-of-range abundance {bad} at zone {} (star/private/mesh_adjust.f90:1270-1272)",
+                k + 1
+            )));
         }
         let xa_sum: f64 = row.iter().sum();
-        if !xa_sum.is_finite() || (1.0 - xa_sum).abs() > 1.0e-3 {
+        if is_bad(xa_sum) || (1.0 - xa_sum).abs() > 1.0e-3 {
             return Err(StarError::InvalidInput(format!(
-                "do_xa sum deviation xa_sum={xa_sum} at zone {}",
+                "do_xa sum deviation xa_sum={xa_sum} at zone {} (star/private/mesh_adjust.f90:1304-1320)",
                 k + 1
             )));
         }
@@ -1772,194 +1905,37 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
     }
     model.set_m_grav_and_grav()?;
 
-    // Upstream runs `adjust1_omega` unconditionally for every face `k = 1..nz`
-    // without a `cell_type` shortcut (`star/private/mesh_adjust.f90:232-236,
-    // 1943-2112`), so `xout_new`/`dqbar` rounding enters `j_rot` even on
-    // `CellType::Unchanged` faces.
-    if model.controls.rotation_flag {
-        let max_w = model.controls.mix_wind.w_div_wcrit_max;
-        let max_w2 = model.controls.mix_wind.w_div_wcrit_max2;
-        for k in 0..nz {
-            let (j_tot, dq_s) = adjust1_control_volume(
-                k + 1,
-                nz,
-                nz_old,
-                &comes_from,
-                &xout_old,
-                &xout_new,
-                &dqbar_old,
-                dqbar[k],
-                &j_rot_old,
-                true,
-                false,
-            )?;
-            let jr = if dq_s > 0.0 { j_tot / dq_s } else { 0.0 };
-            // Verbatim `adjust1_omega` (`star/private/mesh_adjust.f90:2097-2103`):
-            // compute `w_div_w_crit_roche` from `j_rot`, update `i_rot` from
-            // `xh` (`ln_r`), and set `omega = j_rot / i_rot`.
-            model.j_rot[k] = jr;
-            let r00 = spyres_math::exp(model.ln_r[k]);
-            model.aux.w_div_wc[k] = crate::hydro::rotation::w_div_w_roche_jrot(
-                r00,
-                model.m[k],
-                model.j_rot[k],
-                model.cgrav[k],
-                max_w,
-                max_w2,
-                model.controls.w_div_wc_flag,
-            );
-            // `update1_i_rot_from_xh` blends with `s% omega(k)` before this
-            // routine sets it (`mesh_adjust.f90:2102-2103`,
-            // `hydro_rotation.f90:317-336`).
-            let held = model.aux.remesh_omega_storage.read(k);
-            model.omega[k] = omega_read_by_i_rot_blend(
-                model,
-                held,
-                OmegaReadSite::Remesh(incoming),
-                k,
-            )?;
-            crate::hydro::rotation::update1_i_rot_from_xh(model, k);
-            model.omega[k] = model.j_rot[k] / model.aux.i_rot[k];
-        }
-        if model.controls.d_omega_flag && d_omega_old.len() >= nz_old {
-            model.aux.rotmix.d_omega.resize(nz, 0.0);
-            do_interp_pt_val(
-                nz,
-                nz_old,
-                nzlo1,
-                nzhi1,
-                &mut model.aux.rotmix.d_omega,
-                &d_omega_old,
-                0.0,
-                &xq_old_plus1,
-                &xq_new_slice,
-                true,
-            )?;
-        }
-    }
     crate::io::phase_tap::remesh_sub("post_comp_rot", model, None, true);
 
     let mut energy_new = vec![0.0; nz];
     for k in 0..nz {
         let k_old = comes_from[k];
-        if cell_type[k] == CellType::Unchanged {
-            model.ln_t[k] = lnt_old[k_old];
-            energy_new[k] = energy_old[k_old];
-            model.energy[k] = energy_new[k];
-            continue;
-        }
-        let xq_outer = model.xq[k];
-        let cell_dq = model.dq[k];
-        let avg_lnt = if cell_type[k] == CellType::Revised {
-            // Upstream `star/private/mesh_adjust.f90:1371` indexes `xh_old(:, k)`
-            // with the new cell index `k` instead of `k_old = comes_from(k)`.
-            *lnt_old.get(k).ok_or_else(|| {
-                StarError::InvalidInput(format!(
-                    "do1_lnT: CellType::Revised zone {} exceeds lnt_old len {} \
-                     (star/private/mesh_adjust.f90:1371; #169, #1416)",
-                    k + 1,
-                    lnt_old.len()
-                ))
-            })?
-        } else {
-            get_old_value_integral(
-                k_old, nz_old, &xq_old, &dq_old, xq_outer, cell_dq, &lnt_old,
-            ) / cell_dq
-        };
-        if !avg_lnt.is_finite() || !(0.0..=100.0).contains(&avg_lnt) {
+        do1_lnt(
+            model,
+            k,
+            k_old,
+            nz_old,
+            species,
+            &cell_type,
+            &xq_old,
+            &dq_old,
+            &eta_old,
+            &energy_old,
+            &lnt_old,
+            &specific_pe_old,
+            &specific_ke_old,
+            &density_new,
+            &mut energy_new,
+        )?;
+        // `star/private/mesh_adjust.f90:351-355`.
+        if is_bad(energy_new[k]) || is_bad(model.dq[k]) {
             return Err(StarError::InvalidInput(format!(
-                "do1_lnT out-of-range avg_lnT={avg_lnt} at zone {}",
-                k + 1
+                "mesh adjust: bad energy_new or dq at zone {}: energy_new = {}, dq = {} (star/private/mesh_adjust.f90:351-355)",
+                k + 1,
+                energy_new[k],
+                model.dq[k]
             )));
         }
-
-        if !mw.mesh_adjust_get_t_from_e
-            || eta_old[k_old] >= ETA_LIMIT_FOR_MESH_ADJUST
-        {
-            model.ln_t[k] = avg_lnt;
-            energy_new[k] = energy_old[k_old];
-            model.energy[k] = energy_new[k];
-            continue;
-        }
-
-        let avg_energy = if cell_type[k] == CellType::Revised {
-            energy_old[k_old]
-        } else {
-            get_old_value_integral(
-                k_old,
-                nz_old,
-                &xq_old,
-                &dq_old,
-                xq_outer,
-                cell_dq,
-                &energy_old,
-            ) / cell_dq
-        };
-
-        let target_e =
-            if mw.max_rel_delta_ie_for_mesh_total_energy_balance == 0.0 {
-                avg_energy
-            } else {
-                let avg_pe = if cell_type[k] == CellType::Revised {
-                    specific_pe_old[k_old]
-                } else {
-                    get_old_value_integral(
-                        k_old,
-                        nz_old,
-                        &xq_old,
-                        &dq_old,
-                        xq_outer,
-                        cell_dq,
-                        &specific_pe_old,
-                    ) / cell_dq
-                };
-                let avg_ke = if cell_type[k] == CellType::Revised {
-                    specific_ke_old[k_old]
-                } else {
-                    get_old_value_integral(
-                        k_old,
-                        nz_old,
-                        &xq_old,
-                        &dq_old,
-                        xq_outer,
-                        cell_dq,
-                        &specific_ke_old,
-                    ) / cell_dq
-                };
-                let new_pe = cell_specific_pe(model, k);
-                let new_ke = cell_specific_ke(model, k);
-                let max_delta = avg_energy
-                    * mw.max_rel_delta_ie_for_mesh_total_energy_balance;
-                let mut delta_e = avg_pe + avg_ke - (new_pe + new_ke);
-                if delta_e.abs() > max_delta {
-                    delta_e = if delta_e < 0.0 {
-                        -max_delta.abs()
-                    } else {
-                        max_delta.abs()
-                    };
-                }
-                let cand = avg_energy + delta_e;
-                if cand <= 0.0 {
-                    avg_energy
-                } else {
-                    cand
-                }
-            };
-        energy_new[k] = target_e;
-
-        let rho_k = density_new[k];
-        let log_rho = spyres_math::log10(rho_k);
-        let xa_k = model.xa[k * species..(k + 1) * species].to_vec();
-        let new_lnt = if let Some(lnt_sol) =
-            set_lnt_for_energy(model, &xa_k, log_rho, target_e, avg_lnt)?
-        {
-            lnt_sol
-        } else {
-            energy_new[k] = energy_old[k_old];
-            avg_lnt
-        };
-        model.ln_t[k] = new_lnt;
-        model.energy[k] = energy_new[k];
     }
 
     let total_internal_energy2: f64 =
@@ -2029,6 +2005,155 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         model.dt_old = dt_old;
         model.mstar_old = mstar_old;
     }
+    Ok(())
+}
+
+/// Fails as upstream's `do1_lnT` does on a bad `energy_old(k_old)`:
+/// `mesa_error` (`star/private/mesh_adjust.f90:1360-1363, 1396-1399,
+/// 1406-1410`).
+fn check_energy_old(energy_old: &[f64], k_old: usize) -> Result<(), StarError> {
+    if is_bad(energy_old[k_old]) {
+        return Err(StarError::InvalidInput(format!(
+            "debug: mesh adjust: do1_lnT: energy_old({}) = {} (star/private/mesh_adjust.f90:1360-1363)",
+            k_old + 1,
+            energy_old[k_old]
+        )));
+    }
+    Ok(())
+}
+
+/// `do1_lnT` (`star/private/mesh_adjust.f90:1327-1510`) for new cell `k`,
+/// writing `ln_t(k)`, `energy(k)` and `energy_new(k)`. Any `ierr` it returns
+/// ends in `mesa_error` in `do_mesh_adjust` (`:345-350`), so failures are
+/// errors here.
+#[allow(clippy::too_many_arguments)]
+fn do1_lnt(
+    model: &mut StarModel,
+    k: usize,
+    k_old: usize,
+    nz_old: usize,
+    species: usize,
+    cell_type: &[CellType],
+    xq_old: &[f64],
+    dq_old: &[f64],
+    eta_old: &[f64],
+    energy_old: &[f64],
+    lnt_old: &[f64],
+    specific_pe_old: &[f64],
+    specific_ke_old: &[f64],
+    density_new: &[f64],
+    energy_new: &mut [f64],
+) -> Result<(), StarError> {
+    let mw = &model.controls.mix_wind;
+    let get_t_from_e = mw.mesh_adjust_get_t_from_e;
+    let max_rel_delta_ie = mw.max_rel_delta_ie_for_mesh_total_energy_balance;
+    if cell_type[k] == CellType::Unchanged {
+        model.ln_t[k] = lnt_old[k_old];
+        energy_new[k] = energy_old[k_old];
+        model.energy[k] = energy_new[k];
+        return check_energy_old(energy_old, k_old);
+    }
+    let xq_outer = model.xq[k];
+    let cell_dq = model.dq[k];
+    let avg_lnt = if cell_type[k] == CellType::Revised {
+        // Upstream `star/private/mesh_adjust.f90:1371` indexes `xh_old(:, k)`
+        // with the new cell index `k` instead of `k_old = comes_from(k)`.
+        *lnt_old.get(k).ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "do1_lnT: CellType::Revised zone {} exceeds lnt_old len {} \
+                 (star/private/mesh_adjust.f90:1371; #169, #1416)",
+                k + 1,
+                lnt_old.len()
+            ))
+        })?
+    } else {
+        get_old_value_integral(
+            k_old, nz_old, xq_old, dq_old, xq_outer, cell_dq, lnt_old,
+        )? / cell_dq
+    };
+    // `ierr = -1` (`mesa_error` under `stop_for_bad_nums`), then
+    // `mesa_error` in the caller (`star/private/mesh_adjust.f90:1384-1391`).
+    if is_bad(avg_lnt) || avg_lnt < 0.0 || avg_lnt > 100.0 {
+        return Err(StarError::InvalidInput(format!(
+            "mesh adjust: do1_lnT: avg_lnT = {avg_lnt} at zone {} (star/private/mesh_adjust.f90:1384-1391)",
+            k + 1
+        )));
+    }
+
+    if !get_t_from_e || eta_old[k_old] >= ETA_LIMIT_FOR_MESH_ADJUST {
+        model.ln_t[k] = avg_lnt;
+        energy_new[k] = energy_old[k_old];
+        model.energy[k] = energy_new[k];
+        return check_energy_old(energy_old, k_old);
+    }
+
+    let avg_energy = if cell_type[k] == CellType::Revised {
+        energy_old[k_old]
+    } else {
+        get_old_value_integral(
+            k_old, nz_old, xq_old, dq_old, xq_outer, cell_dq, energy_old,
+        )? / cell_dq
+    };
+
+    let target_e = if max_rel_delta_ie == 0.0 {
+        avg_energy
+    } else {
+        let avg_pe = if cell_type[k] == CellType::Revised {
+            specific_pe_old[k_old]
+        } else {
+            get_old_value_integral(
+                k_old,
+                nz_old,
+                xq_old,
+                dq_old,
+                xq_outer,
+                cell_dq,
+                specific_pe_old,
+            )? / cell_dq
+        };
+        let avg_ke = if cell_type[k] == CellType::Revised {
+            specific_ke_old[k_old]
+        } else {
+            get_old_value_integral(
+                k_old,
+                nz_old,
+                xq_old,
+                dq_old,
+                xq_outer,
+                cell_dq,
+                specific_ke_old,
+            )? / cell_dq
+        };
+        let new_pe = cell_specific_pe(model, k);
+        let new_ke = cell_specific_ke(model, k);
+        let max_delta = avg_energy * max_rel_delta_ie;
+        let mut delta_e = avg_pe + avg_ke - (new_pe + new_ke);
+        if delta_e.abs() > max_delta {
+            // `sign(max_delta_energy,delta_energy)` (`mesh_adjust.f90:1477`).
+            delta_e = max_delta.abs().copysign(delta_e);
+        }
+        let cand = avg_energy + delta_e;
+        if cand <= 0.0 {
+            avg_energy
+        } else {
+            cand
+        }
+    };
+    energy_new[k] = target_e;
+
+    let rho_k = density_new[k];
+    let log_rho = spyres_math::log10(rho_k);
+    let xa_k = model.xa[k * species..(k + 1) * species].to_vec();
+    let new_lnt = if let Some(lnt_sol) =
+        set_lnt_for_energy(model, &xa_k, log_rho, target_e, avg_lnt)?
+    {
+        lnt_sol
+    } else {
+        energy_new[k] = energy_old[k_old];
+        avg_lnt
+    };
+    model.ln_t[k] = new_lnt;
+    model.energy[k] = energy_new[k];
     Ok(())
 }
 
@@ -2103,21 +2228,49 @@ pub fn do_prune_mesh_surface(
     }
     let species = model.species;
     let nvar = model.layout.nvar_hydro;
+    // `s% mstar = prv% m(1 + skip)`, `s% xmstar = s% mstar - prv% M_center`
+    // (`star/private/remove_shells.f90:1087-1088`).
     let new_mstar = model.m[skip];
     let new_xmstar = new_mstar - model.m_center;
-    if new_xmstar <= 0.0 || !new_xmstar.is_finite() {
-        return Err(StarError::InvalidInput(format!(
-            "do_prune_mesh_surface non-positive xmstar={new_xmstar} at skip={skip}"
-        )));
-    }
     let dm_kept: Vec<f64> = model.dm[skip..nz_old].to_vec();
+
+    // Upstream copies `xh`, `xa`, `lnT`, `D_mix` and `mlt_vc` always, the
+    // rotation arrays under `rotation_flag`, `D_omega` under `D_omega_flag`
+    // and `dPdr_dRhodr_info` under `RTI_flag`
+    // (`star/private/mesh_adjust.f90:584-618`). Storage shorter than
+    // `nz_old` has no defined values to copy (#169).
+    let short = |name: &str, len: usize, need: usize| {
+        StarError::InvalidInput(format!(
+            "do_prune_mesh_surface: {name} holds {len} of {need} values (star/private/mesh_adjust.f90:584-618; #169)"
+        ))
+    };
+    if model.xh.len() < nz_old * nvar {
+        return Err(short("xh", model.xh.len(), nz_old * nvar));
+    }
+    let mut required: Vec<(&str, usize)> = vec![
+        ("lnT", model.ln_t.len()),
+        ("D_mix", model.d_mix.len()),
+        ("mlt_vc", model.mlt_vc.len()),
+    ];
+    if model.controls.rotation_flag {
+        required.push(("j_rot", model.j_rot.len()));
+        required.push(("i_rot", model.aux.i_rot.len()));
+        required.push(("omega", model.omega.len()));
+    }
+    if model.controls.d_omega_flag {
+        required.push(("D_omega", model.aux.rotmix.d_omega.len()));
+    }
+    if model.controls.rti_flag {
+        required.push(("dPdr_dRhodr_info", model.aux.dpdr_drhodr_info.len()));
+    }
+    if let Some(&(name, len)) = required.iter().find(|(_, len)| *len < nz_old) {
+        return Err(short(name, len, nz_old));
+    }
 
     model
         .xa
         .copy_within((skip * species)..(nz_old * species), 0);
-    if model.xh.len() >= nz_old * nvar {
-        model.xh.copy_within((skip * nvar)..(nz_old * nvar), 0);
-    }
+    model.xh.copy_within((skip * nvar)..(nz_old * nvar), 0);
     for vec in [
         &mut model.lnd,
         &mut model.ln_t,
