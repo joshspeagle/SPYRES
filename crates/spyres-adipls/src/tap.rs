@@ -421,6 +421,9 @@ pub struct SolverContext<'a> {
     pub csummm: &'a mut Csummm,
     /// Target trial radial order `iordtr` (`common/cmdtst/`).
     pub iordtr: i32,
+    /// Separate-solution print count `npout` (`common/coutpt/`), read by
+    /// `mchsol` (`mchsol.n.d.f:49, 99`).
+    pub npout: i32,
     /// Status log entries collected via [`setlog`](crate::solve::setlog).
     pub status_log: &'a mut Vec<AdiStatusLogEntry>,
 }

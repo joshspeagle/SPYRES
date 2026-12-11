@@ -22,6 +22,7 @@
 
 use crate::error::AdiplsError;
 use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
+use crate::print;
 
 /// Zero the first `nn` elements of `a`, matching `zero` (`adipls/adipack.c/gensr/zero.d.f:1-23`).
 pub fn zero(a: &mut [f64], nn: usize) {
@@ -598,6 +599,7 @@ pub struct DerivkCache {
 /// [`AdiplsError::Solver`] for a singular fit at the first or last point,
 /// where upstream reads `x(0)` or `x(nn + 1)`.
 #[allow(clippy::too_many_arguments, clippy::many_single_char_names)]
+#[allow(clippy::too_many_lines)]
 pub fn derivk(
     x: &[f64],
     y: &[f64],
@@ -612,7 +614,15 @@ pub fn derivk(
     if karg > 0 {
         let mut k = usize::try_from(karg).unwrap_or(1);
         let mut k2 = 2 * k + 1;
+        let pr = print::istdpr();
         if nn < k2 {
+            if pr > 0 {
+                print::wfmt(
+                    pr,
+                    "(1x,10('*'),' 2k+1 =',i4,' is greater than nn =',i4,' in derivk.'/11x,'k has been reset to (nn-1)/2')",
+                    &[print::fu(k2), print::fu(nn)],
+                )?;
+            }
             k = (nn - 1) / 2;
             k2 = 2 * k + 1;
         }
@@ -622,6 +632,13 @@ pub fn derivk(
 
         let diff = x[nn - 1] - x[0];
         if diff == 0.0_f64 {
+            if pr > 0 {
+                print::wfmt(
+                    pr,
+                    "(//1x,10('*'),' range is zero in derivk. x(1)=',1pe15.5,' = x(nn)'//)",
+                    &[print::fr(x[0])],
+                )?;
+            }
             return Ok(0);
         }
         cache.dc.resize(k2 * nn, 0.0_f64);
@@ -633,6 +650,20 @@ pub fn derivk(
             let i = n.saturating_sub(k).min(nn - k2);
             let dlx = x[i + k2 - 1] - x[i];
             if diff * dlx <= 0.0_f64 {
+                if pr > 0 {
+                    print::wfmt(
+                        pr,
+                        "(//1x,10('*'),' independent variable is not monotonic',' in derivk'//' x(1)=',1pe15.5,' x(nn)=',e15.5,2(' x(',i4,')=',e15.5)//)",
+                        &[
+                            print::fr(x[0]),
+                            print::fr(x[nn - 1]),
+                            print::fu(i + 1),
+                            print::fr(x[i]),
+                            print::fu(i + k2),
+                            print::fr(x[i + k2 - 1]),
+                        ],
+                    )?;
+                }
                 return Ok(0);
             }
             let dlxi = 1.0_f64 / dlx;
@@ -654,6 +685,21 @@ pub fn derivk(
 
             let det = leq(&mut wrk, &mut cache.dc[jdc..jdc + k2], k2, 1, iw, 1);
             if det == 0.0_f64 {
+                if pr > 0 {
+                    let items: Vec<_> = (i..i + k2)
+                        .flat_map(|l| [print::fu(l + 1), print::fr(x[l])])
+                        .collect();
+                    print::wfmt(
+                        pr,
+                        "(//1x,10('*'),' Singular matrix in derivk'/((' x(',i4,')=',1pe20.12)))",
+                        &items,
+                    )?;
+                    print::wfmt(
+                        pr,
+                        "(/' set simple derivative from parabolic fit'/)",
+                        &[],
+                    )?;
+                }
                 for l in 0..k2 {
                     cache.dc[jdc + l] = 0.0_f64;
                 }
@@ -672,6 +718,13 @@ pub fn derivk(
                 cache.dc[jdc + k + 1] = -dxm / (dxp * (dxp - dxm));
             }
             jdc += k2;
+        }
+        if pr > 0 {
+            print::wfmt(
+                pr,
+                "(//' storage needed in common/cderst/ in derivk:',i6)",
+                &[print::fu(jdc)],
+            )?;
         }
     }
 
@@ -851,6 +904,7 @@ pub struct VintkCache {
     clippy::many_single_char_names,
     clippy::similar_names
 )]
+#[allow(clippy::too_many_lines)]
 pub fn vintk(
     x: &[f64],
     a: &[f64],
@@ -865,7 +919,16 @@ pub fn vintk(
     if karg > 0 {
         let mut k = usize::try_from(karg).unwrap_or(1);
         let mut k2 = 2 * k;
+        // Print errors cannot arise from these fixed numeric formats.
+        let pr = print::istdpr();
         if nn < k2 {
+            if pr > 0 {
+                let _ = print::wfmt(
+                    pr,
+                    "(1x,10('*'),' 2k+1 =',i4,' is greater than nn =',i4,' in vintk.'/11x,'k has been reset to nn/2')",
+                    &[print::fu(k2), print::fu(nn)],
+                );
+            }
             k = nn / 2;
             k2 = 2 * k;
         }
@@ -874,6 +937,13 @@ pub fn vintk(
         let iw = k2;
         let diff = x[nn - 1] - x[0];
         if diff == 0.0_f64 {
+            if pr > 0 {
+                let _ = print::wfmt(
+                    pr,
+                    "(//1x,10('*'),' range is zero in vintk. x(1)=',1pe15.5,' = x(nn)'//)",
+                    &[print::fr(x[0])],
+                );
+            }
             return 0;
         }
         cache.dc.resize(k2 * (nn - 1), 0.0_f64);
@@ -886,6 +956,20 @@ pub fn vintk(
             let i = n.saturating_sub(k).min(nn - k2);
             let dlx = x[i + k2 - 1] - x[i];
             if diff * dlx <= 0.0_f64 {
+                if pr > 0 {
+                    let _ = print::wfmt(
+                        pr,
+                        "(//1x,10('*'),' independent variable is not monotonic',' in vintk'//' x(1)=',1pe15.5,' x(nn)=',e15.5,2(' x(',i4,')=',e15.5)//)",
+                        &[
+                            print::fr(x[0]),
+                            print::fr(x[nn - 1]),
+                            print::fu(i + 1),
+                            print::fr(x[i]),
+                            print::fu(i + k2),
+                            print::fr(x[i + k2 - 1]),
+                        ],
+                    );
+                }
                 return 0;
             }
             let dlxi = 1.0_f64 / dlx;
@@ -911,9 +995,26 @@ pub fn vintk(
             }
             let det = leq(&mut wrk, &mut cache.dc[jdc..jdc + k2], k2, 1, iw, 1);
             if det == 0.0_f64 {
+                if pr > 0 {
+                    let items: Vec<_> = (i..i + k2)
+                        .flat_map(|l| [print::fu(l + 1), print::fr(x[l])])
+                        .collect();
+                    let _ = print::wfmt(
+                        pr,
+                        "(//1x,10('*'),' points coincide in vintk'/(5(' x(',i4,')=',1pe13.4)))",
+                        &items,
+                    );
+                }
                 return 0;
             }
             jdc += k2;
+        }
+        if pr > 0 {
+            let _ = print::wfmt(
+                pr,
+                "(//' storage needed in common/cintst/ in vintk:',i7)",
+                &[print::fu(jdc)],
+            );
         }
     }
 

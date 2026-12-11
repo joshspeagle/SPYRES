@@ -1,0 +1,354 @@
+
+
+ --------------------------------------------------
+ Entering adipls with parameter passing
+ i_paramset = 1
+
+
+ Opening standard print on unit  9 file ttt.adipls.prt                          
+
+
+ ----------------------------------------------
+
+
+  cntrd
+ mod.osc.cst.int.out                                   @
+  ifind,xmod,imlds,in,nprmod
+          -1   0.0000000000000000                2           1           0     @
+  xtrnct,ntrnsf,imdmod
+   0.0000000000000000                0           1     @
+  el,nsel,els1,dels,dfsig1,dfsig2,nsig1,nsig2
+   3.0000000000000000                0   3.0000000000000000        1.0000000000000000        0.0000000000000000        0.0000000000000000                1           1     @
+  itrsig,sig1,istsig,inomd1,itrds
+           1   162.37500718510185                1           1          10     @
+  dfsig,nsig,iscan,sig2
+   1867437487588.5996                2         255   2041.8729269352164          @
+  eltrw1, eltrw2, sgtrw1, sgtrw2
+   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000          @
+  cgrav
+   6.6743000000000004E-008     @
+  iplneq,iturpr,icow,alb
+           0           0           0   1.0000000000000000          @
+  istsbc,fctsbc,ibotbc,fcttbc
+           1   0.0000000000000000                0   0.0000000000000000          @
+  mdintg,iriche,xfit,fcnorm,eps,epssol,itmax,dsigre
+           5           0  0.98999999999999999       0.50000000000000000        2.0000000000000001E-013   1.0000000000000001E-005           8   0.0000000000000000          @
+  fsig,dsigmx,irsevn,xmnevn,nftmax,itsord
+   1.0000000000000000E-003  0.10000000000000001                2   0.0000000000000000                3          -1     @
+  istdpr,nout,nprcen,irsord,iekinr
+           9          10           0          20           1     @
+  iper,ivarf,kvarf,npvarf,nfmode
+           1           1           2           0           0     @
+  irotkr,nprtkr,igm1kr,npgmkr,ispcpr
+           0           0           0           0           6     @
+ icaswn, sigwn1, sigwn2, frqwn1, frqwn2, iorwn1, iorwn2, frlwn1, frlwn2
+          -1   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000            -5000         100   0.0000000000000000       -1.0000000000000000          @
+
+  20 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+
+
+ Log in standard name: adipls-status.log
+
+ Finish setting model with M =   0.99970 Msun, R =  6.95696E+10 cm
+
+
+    1. Start iteration for l =     3.000 trial sigma**2 =  1.6238E+02
+ Iteration converged after   4 steps.    sigma**2 =  1.7103E+02
+ mode order =   7
+ Variational frequency =  1.30671E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  2.1093E+02
+ mode order =   8
+ Variational frequency =  1.45116E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  2.5380E+02
+ mode order =   9
+ Variational frequency =  1.59183E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  2.9963E+02
+ mode order =  10
+ Variational frequency =  1.72957E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  3.4870E+02
+ mode order =  11
+ Variational frequency =  1.86584E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  4.0135E+02
+ mode order =  12
+ Variational frequency =  2.00175E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  4.5811E+02
+ mode order =  13
+ Variational frequency =  2.13862E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  5.1836E+02
+ mode order =  14
+ Variational frequency =  2.27492E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  5.8164E+02
+ mode order =  15
+ Variational frequency =  2.40977E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  6.4849E+02
+ mode order =  16
+ Variational frequency =  2.54449E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  7.1920E+02
+ mode order =  17
+ Variational frequency =  2.67963E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  7.9407E+02
+ mode order =  18
+ Variational frequency =  2.81565E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  8.7303E+02
+ mode order =  19
+ Variational frequency =  2.95232E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  9.5564E+02
+ mode order =  20
+ Variational frequency =  3.08885E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.0421E+03
+ mode order =  21
+ Variational frequency =  3.22552E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.1324E+03
+ mode order =  22
+ Variational frequency =  3.36246E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.2268E+03
+ mode order =  23
+ Variational frequency =  3.49969E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.3252E+03
+ mode order =  24
+ Variational frequency =  3.63733E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.4274E+03
+ mode order =  25
+ Variational frequency =  3.77510E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.5336E+03
+ mode order =  26
+ Variational frequency =  3.91297E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.6436E+03
+ mode order =  27
+ Variational frequency =  4.05088E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.7573E+03
+ mode order =  28
+ Variational frequency =  4.18860E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.8745E+03
+ mode order =  29
+ Variational frequency =  4.32599E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+ Iteration converged after   4 steps.    sigma**2 =  1.9944E+03
+ mode order =  30
+ Variational frequency =  4.46223E+00 mHz
+
+   4 not found
+
+ List of files available:
+   2   amdl.mesa
+   9   ttt.adipls.prt
+  11   agsm.mesa
+  15   ttt.adipls.ssm
+  16   ttt.adipls.fsm
+
+
+ Exiting adipls
+ --------------------------------------------------

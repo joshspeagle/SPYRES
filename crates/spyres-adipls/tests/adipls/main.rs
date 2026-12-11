@@ -18,6 +18,7 @@ mod solver_oracle;
 mod srdist_main;
 mod state_carry_oracle;
 mod taps_parity;
+mod text_outputs;
 
 /// A new empty directory for the files an ADIPLS call writes
 /// (`gensr/ofiles.c.f`), so that tests do not write into the crate.

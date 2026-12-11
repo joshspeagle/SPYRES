@@ -59,6 +59,7 @@ pub mod model;
 pub mod output;
 pub mod parser;
 pub mod postproc;
+pub(crate) mod print;
 pub mod rhs;
 pub mod solve;
 pub mod tap;

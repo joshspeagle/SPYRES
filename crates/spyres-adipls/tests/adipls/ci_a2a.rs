@@ -569,6 +569,7 @@ fn test_479_unset_amdl_row6_errors_and_res_adimod_adirhs_setbcs() {
         &mut nd,
         &mut ny,
         0,
+        0,
         &aa,
         &rhs,
         &mut bcs,
@@ -645,13 +646,17 @@ fn test_solve_helpers_matching_rsnfit_f32_stevft_order_takata_signew_setlog() {
     let mut rec = TapRecorder::new();
     let mut ds1m = ds1;
     mchsol(
+        &[0.0, 0.5, 1.0, 1.0],
         &mut y,
         8,
         1,
+        1,
         3,
+        1,
         4,
         2,
         2,
+        0,
         &mut is,
         &mut js,
         1,
@@ -897,6 +902,7 @@ fn test_147_unsupported_controls_fail_loudly() {
             signw_pg_state: &mut pg_state,
             csummm: &mut csummm,
             iordtr: 0,
+            npout: 0,
             status_log: &mut slog,
         };
         // `shtint` stride alignment check returns `icry = -1` cleanly
@@ -1622,6 +1628,7 @@ fn test_setbcs_one_point_singular_surface_reads_x0_and_is_an_error() {
         &mut nd,
         &mut ny,
         0,
+        0,
         &aa_one,
         &rhs,
         &mut bcs,
@@ -1987,10 +1994,10 @@ fn library_calls_write_grand_summaries_then_fort_units() {
     assert!(std::fs::read_to_string(dir.join("ttt.adipls.prt"))
         .unwrap()
         .ends_with(" Exiting adipls\n --------------------------------------------------\n\n"));
-    assert_eq!(
-        std::fs::read_to_string(dir.join("adipls-status.log")).unwrap(),
-        "   \n"
-    );
+    // The open writes `"   "` (`adipls.c.d.f:1519`); `setlog` may follow.
+    let status =
+        std::fs::read_to_string(dir.join("adipls-status.log")).unwrap();
+    assert!(status.starts_with("   \n"), "{status:?}");
     assert!(!dir.join("fort.11").exists());
 
     let second = solver.run_call(&controls, &x, &aa, data).unwrap();
@@ -2003,8 +2010,11 @@ fn library_calls_write_grand_summaries_then_fort_units() {
             .len(),
         n1
     );
-    // The second call's `istdpr` output went to `fort.9`, rewritten.
-    assert!(std::fs::read_to_string(dir.join("fort.9"))
-        .unwrap()
-        .starts_with("\n\n Change istdpr to  9\n\n\n Exiting adipls"));
+    // The second call's `istdpr` output went to `fort.9`, rewritten. The
+    // byte-for-byte content against MESA is checked in `text_outputs`.
+    let fort9 = std::fs::read_to_string(dir.join("fort.9")).unwrap();
+    assert!(fort9.ends_with(
+        " Exiting adipls\n --------------------------------------------------\n\n"
+    ));
+    assert!(fort9.matches(" Exiting adipls").count() == 1, "{fort9:?}");
 }

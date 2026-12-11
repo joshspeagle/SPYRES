@@ -161,6 +161,7 @@ fn setbcs_matches_mesa_libadipls_bit_for_bit() {
             ig,
             &mut nd,
             &mut ny,
+            0,
             istnrk,
             &aa,
             &rhs,
@@ -290,6 +291,7 @@ fn shtint_matches_mesa_libadipls_bit_for_bit() {
             ig,
             &mut nd,
             &mut ny,
+            0,
             istnrk,
             &aa,
             &rhs,
@@ -330,6 +332,7 @@ fn shtint_matches_mesa_libadipls_bit_for_bit() {
             signw_pg_state: &mut pg_state,
             csummm: &mut csummm,
             iordtr: 0,
+            npout: 0,
             status_log: &mut slog,
         };
         let (mut det, mut ddsol) = (0.0_f64, 7.0_f64);
