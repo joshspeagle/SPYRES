@@ -184,7 +184,7 @@ fn adjust_tau_factor(model: &mut StarModel) {
 /// `use_w_div_wc_flag_with_rotation` and `use_j_rot_flag_with_rotation` are
 /// not ported (`#505`); they default to `.false.`, so `w_div_wc_flag` is not
 /// turned on here.
-fn set_rotation_flag_on(model: &mut StarModel) {
+pub(crate) fn set_rotation_flag_on(model: &mut StarModel) {
     if model.controls.rotation_flag {
         return;
     }

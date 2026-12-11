@@ -149,6 +149,9 @@ fn reject_hook_flags_without_handler(
 
 /// Copies the hooks `extras_controls` installed on the pre-load star onto the
 /// loaded model (upstream installs them on the one `s`, so they persist).
+/// Covers every hook [`crate::inlist::runner::install_star_aux_hooks`] sets,
+/// so a model built during creation or loading calls the same hooks
+/// upstream does there (`#1688`).
 fn carry_extras_hooks(
     src: &crate::state::hydro_state::HydroAuxState,
     model: &mut StarModel,
@@ -203,6 +206,47 @@ fn carry_extras_hooks(
     }
     if src.other_split_burn.is_some() {
         aux.other_split_burn.clone_from(&src.other_split_burn);
+    }
+    if src.other_accreting_state.is_some() {
+        aux.other_accreting_state
+            .clone_from(&src.other_accreting_state);
+    }
+    if src.other_after_set_mixing_info.is_some() {
+        aux.other_after_set_mixing_info
+            .clone_from(&src.other_after_set_mixing_info);
+    }
+    if src.other_after_solver_setmatrix.is_some() {
+        aux.other_after_solver_setmatrix
+            .clone_from(&src.other_after_solver_setmatrix);
+    }
+    if src.other_brunt.is_some() {
+        aux.other_brunt.clone_from(&src.other_brunt);
+    }
+    if src.other_brunt_smoothing.is_some() {
+        aux.other_brunt_smoothing
+            .clone_from(&src.other_brunt_smoothing);
+    }
+    if src.other_close_gaps.is_some() {
+        aux.other_close_gaps.clone_from(&src.other_close_gaps);
+    }
+    if src.other_d_mix.is_some() {
+        aux.other_d_mix.clone_from(&src.other_d_mix);
+    }
+    if src.other_mlt_results.is_some() {
+        aux.other_mlt_results.clone_from(&src.other_mlt_results);
+    }
+    if src.other_momentum.is_some() {
+        aux.other_momentum.clone_from(&src.other_momentum);
+    }
+    if src.other_neu.is_some() {
+        aux.other_neu.clone_from(&src.other_neu);
+    }
+    if src.other_solver_monitor.is_some() {
+        aux.other_solver_monitor
+            .clone_from(&src.other_solver_monitor);
+    }
+    if src.other_surface_pt.is_some() {
+        aux.other_surface_pt.clone_from(&src.other_surface_pt);
     }
 }
 
@@ -633,11 +677,15 @@ fn init_or_update_model_impl_inner(
 
     // Preserve active model state across stages / `.mod` loads unless overridden
     let preserved_net = model.job.net_name.clone();
-    let (preserved_v, preserved_u, preserved_rot, preserved_rti) = (
+    // The model's own flags, as `read_model.f90:344-351` takes them from
+    // the file; the `&star_job` changes are applied below.
+    let preserved_flags = (
         model.controls.v_flag,
         model.controls.u_flag,
         model.controls.rotation_flag,
         model.controls.rti_flag,
+        model.controls.d_omega_flag,
+        model.controls.am_nu_rot_flag,
     );
     let (preserved_tau, preserved_m, preserved_z) = (
         model.controls.tau_factor,
@@ -652,10 +700,10 @@ fn init_or_update_model_impl_inner(
         model.controls.v_flag,
         model.controls.u_flag,
         model.controls.rotation_flag,
-    ) = (preserved_v, preserved_u, preserved_rot);
-    if !job.change_initial_rti_flag {
-        model.controls.rti_flag = preserved_rti;
-    }
+        model.controls.rti_flag,
+        model.controls.d_omega_flag,
+        model.controls.am_nu_rot_flag,
+    ) = preserved_flags;
     (model.controls.initial_mass, model.controls.initial_z) =
         (preserved_m, preserved_z);
     // The model's `tau_factor` (as saved in a `.mod` file) replaces the
@@ -671,7 +719,10 @@ fn init_or_update_model_impl_inner(
     model.eos_config = bundle.eos_config;
     model.kap_config = bundle.kap_config.clone();
 
-    crate::inlist::runner::install_star_aux_hooks(&*extras, &mut model);
+    // The hooks `extras_controls` installed before the model was built or
+    // loaded (`star/job/run_star_support.f90:429-459`); a model built under
+    // the guard already has them, a model carried over from an earlier stage
+    // takes them here.
     carry_extras_hooks(&hooks, &mut model);
 
     // `do_star_job_controls_before` sets `s% tau_base` from the atmosphere
@@ -784,67 +835,12 @@ fn init_or_update_model_impl_inner(
         }
     }
 
-    // 3. Velocity and rotation flags (`change_v_flag`, `change_u_flag`,
-    // `change_rotation_flag`; `star/job/run_star_support.f90:2058-2187`).
-    if job.change_v_flag {
-        model.controls.v_flag = job.new_v_flag;
-        if job.new_v_flag && model.v.len() != model.nz {
-            model.v.resize(model.nz, 0.0);
-        }
-    }
-    if job.change_u_flag {
-        model.controls.u_flag = job.new_u_flag;
-        if job.new_u_flag && model.u.len() != model.nz {
-            model.u.resize(model.nz, 0.0);
-        }
-    }
-    // `star_set_D_omega_flag` and `star_set_am_nu_rot_flag`
-    // (`star/job/run_star_support.f90:2119-2129`,
-    // `star/private/set_flags.f90:718-745`): a change of flag zeroes the
-    // array.
-    if job.change_d_omega_flag
-        && model.controls.d_omega_flag != job.new_d_omega_flag
-    {
-        model.controls.d_omega_flag = job.new_d_omega_flag;
-        let nz = model.nz;
-        model.aux.rotmix.d_omega.resize(nz, 0.0);
-        model.aux.rotmix.d_omega[..nz].fill(0.0);
-    }
-    if job.change_am_nu_rot_flag
-        && model.controls.am_nu_rot_flag != job.new_am_nu_rot_flag
-    {
-        model.controls.am_nu_rot_flag = job.new_am_nu_rot_flag;
-        let nz = model.nz;
-        model.aux.am_nu_rot.resize(nz, 0.0);
-        model.aux.am_nu_rot[..nz].fill(0.0);
-    }
-    // `star_set_w_div_wc_flag` (`star/job/run_star_support.f90:2105-2110`,
-    // `star/private/set_flags.f90:578-645`). The new variable slot gets its
-    // value from `w_div_w_crit_roche` when `xh` is packed at the start of
-    // each solve (`star/private/struct_burn_mix.f90:150-152`), so only the
-    // flag and the layout change here.
-    if job.change_w_div_wc_flag
-        || (job.change_initial_w_div_wc_flag && !restart)
-    {
-        model.controls.w_div_wc_flag = job.new_w_div_wc_flag;
-    }
-    // Upstream changes `w_div_wc_flag` before `rotation_flag`
-    // (`run_star_support.f90:2105-2136`), and turning rotation off turns
-    // `w_div_wc_flag` off too (`star/private/set_flags.f90:766-772`).
-    if job.change_rotation_flag {
-        if model.controls.rotation_flag && !job.new_rotation_flag {
-            model.controls.w_div_wc_flag = false;
-        }
-        model.controls.rotation_flag = job.new_rotation_flag;
-        if job.new_rotation_flag && model.omega.len() != model.nz {
-            model.omega.resize(model.nz, 0.0);
-            model.j_rot.resize(model.nz, 0.0);
-        }
-    }
-
-    if job.change_initial_rti_flag {
-        model.controls.rti_flag = job.new_rti_flag;
-    }
+    // 3. The flag changes, in upstream's order
+    // (`star/job/run_star_support.f90:2056-2136`): `v_flag`, `u_flag` and
+    // `RTI_flag`, then `RSP2_flag` and `RSP_flag`, then `w_div_wc_flag`,
+    // `D_omega_flag`, `am_nu_rot_flag` and `rotation_flag`.
+    model.layout = VarLayout::from_controls(model.species, &model.controls);
+    crate::init::job_flags::do_star_job_v_u_rti_flags(&mut model, restart)?;
 
     if model.controls.rsp2.change_rsp_flag {
         if !model.controls.rsp_flag && model.controls.rsp2.new_rsp_flag {
@@ -858,6 +854,8 @@ fn init_or_update_model_impl_inner(
     if model.controls.rsp2_flag {
         model.controls.rsp_flag = false;
     }
+
+    crate::init::job_flags::do_star_job_rotation_flags(&mut model, restart);
 
     model.layout = VarLayout::from_controls(model.species, &model.controls);
 
