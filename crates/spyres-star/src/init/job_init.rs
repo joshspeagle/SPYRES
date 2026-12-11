@@ -9,6 +9,7 @@ use super::load_model::{
     do_relax_initial_composition, do_relax_initial_entropy,
     do_relax_mass_to_remove_h_env, finish_load_model, load_saved_mod,
     prepare_new_model_for_relax, relax_after_create_pre_ms_model,
+    write_formats_1,
 };
 use crate::controls::{StarError, StarJobControls, VarLayout};
 use crate::hydro::vars::set_hydro_vars;
@@ -323,23 +324,63 @@ pub(crate) fn run_model_builder_tail(
     did_create_initial_model: bool,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
+    hold_model_builder_settings(model, extras, |m, ex| {
+        model_builder_tail(m, did_create_pre_ms, did_create_initial_model, ex)
+    })
+}
+
+/// Runs `body` with the settings `model_builder` holds from before the model
+/// is read or built to its end (`star/private/init.f90:915-922,
+/// 1120-1122`): `num_trace_history_values = 0` and
+/// `warning_limit_for_max_residual = 1`, both restored afterwards, and
+/// `doing_first_model_of_run = .true.` before and after.
+/// `doing_first_model_after_restart = .false.` (`init.f90:922`) is read
+/// nowhere else in `star`, so `SPYRES` does not store it.
+fn hold_model_builder_settings(
+    model: &mut StarModel,
+    extras: &mut dyn StarExtras,
+    body: impl FnOnce(&mut StarModel, &mut dyn StarExtras) -> Result<(), StarError>,
+) -> Result<(), StarError> {
     let saved_trace_vals = model.controls.output.num_trace_history_values;
     model.controls.output.num_trace_history_values = 0;
     // `star/private/init.f90:918-919`.
     let saved_warning_limit = model.controls.warning_limit_for_max_residual;
     model.controls.warning_limit_for_max_residual = 1.0;
     model.doing_first_model_of_run = true;
-    let res = model_builder_tail(
-        model,
-        did_create_pre_ms,
-        did_create_initial_model,
-        extras,
-    );
+    let res = body(model, extras);
     model.doing_first_model_of_run = true;
     model.controls.output.num_trace_history_values = saved_trace_vals;
     // `star/private/init.f90:1122`.
     model.controls.warning_limit_for_max_residual = saved_warning_limit;
     res
+}
+
+/// `write(*,*) msg` (list-directed: one leading blank) before a failed
+/// `model_builder` step returns its `ierr` (`star/private/init.f90`).
+fn report_failure(msg: &'static str) -> impl FnOnce(StarError) -> StarError {
+    move |e| {
+        println!(" {msg}");
+        e
+    }
+}
+
+/// `check_initials` (`star/private/init.f90:1144-1159`): terminal warnings
+/// when the loaded model's `initial_mass` or `initial_z` differ from the
+/// inlist values by more than `1d-3` of them.
+fn check_initials(initial_mass: f64, initial_z: f64, model: &StarModel) {
+    let c = &model.controls;
+    if (initial_mass - c.initial_mass).abs() > 1.0e-3 * initial_mass
+        && initial_mass > 0.0
+    {
+        write_formats_1("WARNING -- inlist initial_mass ignored", initial_mass);
+        write_formats_1("using saved initial_mass instead", c.initial_mass);
+        println!();
+    }
+    if (initial_z - c.initial_z).abs() > 1.0e-3 * initial_z && initial_z > 0.0 {
+        write_formats_1("WARNING -- inlist initial_z ignored", initial_z);
+        write_formats_1("using saved initial_z instead", c.initial_z);
+        println!();
+    }
 }
 
 /// The tail of `model_builder` after the model is read or built
@@ -365,9 +406,10 @@ fn model_builder_tail(
     ] {
         v.iter_mut().take(nz).for_each(|x| *x = 0.0);
     }
-    finish_load_model(model, extras)?;
+    finish_load_model(model, extras)
+        .map_err(report_failure("failed in finish_load_model"))?;
     if model.controls.max_years_for_timestep > 0.0 {
-        // `init.f90:1052-1053`, `star/make/init.o:0x8f0`
+        // `init.f90:1052-1053`, `star/make/init.o:0x695`
         // (`minsd dt_next, secyer*max_years`).
         model.dt_next = spyres_math::f_min_mesa(
             SECYER * model.controls.max_years_for_timestep,
@@ -400,7 +442,8 @@ fn model_builder_tail(
         // `init.f90:1110-1118`.
         let (num_steps, dt_next) =
             (model.job.initial_model_relax_num_steps, model.dt_next);
-        do_relax_num_steps(model, num_steps, dt_next, extras)?;
+        do_relax_num_steps(model, num_steps, dt_next, extras)
+            .map_err(report_failure("failed in do_relax_num_steps"))?;
     }
     Ok(())
 }
@@ -550,6 +593,23 @@ fn init_or_update_model_impl_inner(
         );
     }
     let initial_y = controls.initial_y;
+    // The routes that build a model start from `s% v_flag = u_flag =
+    // rotation_flag = D_omega_flag = am_nu_rot_flag = .false.`
+    // (`star/private/init.f90:933-940`), whatever flags `controls` carries;
+    // the `&star_job` flag changes apply after the model is built, in
+    // `do_star_job_controls_after` (`star/job/run_star_support.f90:2056-2136`).
+    let mut build_controls = controls.clone();
+    build_controls.v_flag = false;
+    build_controls.u_flag = false;
+    build_controls.rotation_flag = false;
+    build_controls.d_omega_flag = false;
+    build_controls.am_nu_rot_flag = false;
+    // `get_zams_model` relaxes a model taken at the edge of the ZAMS file to
+    // the requested mass (`star/private/init_model.f90:118-127`); the relax
+    // runs below, once the star has its `&star_job` settings, hooks and
+    // `tau_base` (`star/job/run_star_support.f90:429-459, 1546`) and inside
+    // the settings `model_builder` holds (`star/private/init.f90:915-922`).
+    let mut zams_relax_to_mass: Option<f64> = None;
     let mut did_create_pre_ms = false;
     let mut did_create_initial_model = false;
     let mut did_use_other_build_initial = false;
@@ -573,21 +633,26 @@ fn init_or_update_model_impl_inner(
         prev
     } else if job.load_saved_model {
         did_load_saved_model = true;
-        load_saved_mod(
+        let m = load_saved_mod(
             &bundle.case_dir,
             &job.saved_model_name,
             controls.clone(),
             job.clone(),
-        )?
+        )
+        .map_err(report_failure("load failed in do_read_saved_model"))?;
+        // `call check_initials` (`star/private/init.f90:931`).
+        check_initials(controls.initial_mass, controls.initial_z, &m);
+        m
     } else if job.create_pre_ms_model {
         did_create_pre_ms = true;
         crate::init::pre_ms::build_pre_ms_model_with_configs(
-            controls.clone(),
+            build_controls.clone(),
             job.clone(),
             bundle.eos_config,
             bundle.kap_config.clone(),
             Some(&bundle.case_dir),
-        )?
+        )
+        .map_err(report_failure("failed in build_pre_ms_model"))?
     } else if job.create_initial_model {
         // `do_load1_star` (`star/job/run_star_support.f90:1677-1699`) and
         // `model_builder` (`star/private/init.f90:950-966, 1110-1117`).
@@ -618,11 +683,12 @@ fn init_or_update_model_impl_inner(
         } else {
             did_create_initial_model = true;
             crate::init::create_initial_model::build_initial_model(
-                controls.clone(),
+                build_controls.clone(),
                 job.clone(),
                 bundle.eos_config,
                 bundle.kap_config.clone(),
-            )?
+            )
+            .map_err(report_failure("failed in build_initial_model"))?
         }
     } else {
         // `do_load_zams_model` -> `get_zams_model`
@@ -631,19 +697,17 @@ fn init_or_update_model_impl_inner(
         // (`read_zams_header`, `init_model.f90:304-330`).
         did_load_zams_model = true;
         let init_mass = controls.initial_mass;
-        let (mut m, in_range) =
+        let (m, in_range) =
             crate::init::zams::load_zams_model_with_case_dir_in_range(
-                controls.clone(),
+                build_controls.clone(),
                 job.clone(),
                 Some(&bundle.case_dir),
             )?;
         if !in_range {
             // `initial_mass` lay outside the file: the model was taken at
-            // the edge mass and is relaxed to the requested one
+            // the edge mass and is relaxed to the requested one below
             // (`star/private/init_model.f90:118-127`).
-            crate::init::zams::relax_out_of_range_zams_mass(
-                &mut m, init_mass, extras,
-            )?;
+            zams_relax_to_mass = Some(init_mass);
         }
         m
     };
@@ -687,6 +751,7 @@ fn init_or_update_model_impl_inner(
         model.controls.d_omega_flag,
         model.controls.am_nu_rot_flag,
     );
+    let preserved_opacity_factor = model.controls.opacity_factor;
     let (preserved_tau, preserved_m, preserved_z) = (
         model.controls.tau_factor,
         model.controls.initial_mass,
@@ -714,6 +779,15 @@ fn init_or_update_model_impl_inner(
         && model.controls.tau_factor != job.set_to_this_tau_factor
     {
         model.controls.tau_factor = preserved_tau;
+    }
+    // Likewise the model's `opacity_factor`, unless the inlist's equals
+    // `relax_to_this_opacity_factor` (`star/private/read_model.f90:327-335`).
+    if (preserved_opacity_factor - model.controls.opacity_factor).abs()
+        > preserved_opacity_factor * 1.0e-9
+        && model.controls.opacity_factor
+            != crate::io::model_io::RELAX_TO_THIS_OPACITY_FACTOR
+    {
+        model.controls.opacity_factor = preserved_opacity_factor;
     }
     model.controls.initial_y = initial_y;
     model.eos_config = bundle.eos_config;
@@ -748,12 +822,26 @@ fn init_or_update_model_impl_inner(
         || did_create_initial_model
         || did_use_other_build_initial
     {
-        run_model_builder_tail(
-            &mut model,
-            did_create_pre_ms,
-            did_create_initial_model || did_use_other_build_initial,
-            extras,
-        )?;
+        let did_create_initial =
+            did_create_initial_model || did_use_other_build_initial;
+        hold_model_builder_settings(&mut model, extras, |m, ex| {
+            if did_load_zams_model {
+                if let Some(init_mass) = zams_relax_to_mass {
+                    crate::init::zams::relax_out_of_range_zams_mass(
+                        m, init_mass, ex,
+                    )
+                    .map_err(report_failure("failed in get_zams_model"))?;
+                }
+                // `if (s% dt_next <= 0d0) s% dt_next =
+                // yrs_for_init_timestep(s)*secyer` (`init.f90:1015-1017`).
+                if m.dt_next <= 0.0 {
+                    m.dt_next = crate::init::zams::yrs_for_init_timestep(
+                        m.controls.initial_mass,
+                    ) * SECYER;
+                }
+            }
+            model_builder_tail(m, did_create_pre_ms, did_create_initial, ex)
+        })?;
     }
 
     // 1. Reaction network switching (`change_net` / `change_initial_net`)

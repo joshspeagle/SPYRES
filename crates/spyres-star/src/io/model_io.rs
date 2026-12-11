@@ -1079,6 +1079,29 @@ pub fn read_mod_str(
     read_mod_str_with_dir(text, controls, job, None)
 }
 
+/// `s% job% set_to_this_Tsurf_factor` and `s% job%
+/// relax_to_this_opacity_factor` (`star/defaults/star_job.defaults:1380,
+/// 1346`). `SPYRES` does not read the `&star_job` keys that set them, so an
+/// inlist that sets one is rejected (`#147`) and they keep these defaults.
+pub(crate) const SET_TO_THIS_TSURF_FACTOR: f64 = -1.0;
+/// See [`SET_TO_THIS_TSURF_FACTOR`].
+pub(crate) const RELAX_TO_THIS_OPACITY_FACTOR: f64 = -1.0;
+
+/// `write(*,'(A)'); write(*,1) 'WARNING: changing to saved <name> =', x;
+/// write(*,'(A)')` (`star/private/read_model.f90:309-311, 319-321,
+/// 329-331`).
+fn write_saved_factor_warning(name: &str, x: f64) {
+    println!();
+    for r in crate::evolve::timestep_checks::mesa_format_records(
+        &format!("WARNING: changing to saved {name} ="),
+        &[],
+        &[x],
+    ) {
+        println!("{r}");
+    }
+    println!();
+}
+
 /// Parses a MESA `.mod` text file (`star/private/read_model.f90`), resolving
 /// any non-empty network name against `search_dir` before falling back to the
 /// built-in network bundle (`net/private/net_initialize.f90:286-302`).
@@ -1117,19 +1140,56 @@ pub fn read_mod_str_with_dir(
         > props.tau_factor * 1.0e-9
         && controls.tau_factor != job.set_to_this_tau_factor
     {
+        write_saved_factor_warning("tau_factor", props.tau_factor);
         controls.tau_factor = props.tau_factor;
         force_tau_factor = props.tau_factor;
     }
+    // `s% Tsurf_factor` while the model is read: `SPYRES` carries
+    // `Tsurf_factor` only as `force_tsurf_factor` (`0` on a fresh star,
+    // `star/private/init.f90:511`), and the `&controls` value is its default
+    // `1` (`star/defaults/controls.defaults:4702`; an inlist that sets it is
+    // rejected, `#147`).
+    let s_tsurf_factor = 1.0_f64;
     let mut force_tsurf_factor = 0.0_f64;
-    if (props.tsurf_factor - 1.0).abs() > props.tsurf_factor * 1.0e-9 {
+    if (props.tsurf_factor - s_tsurf_factor).abs() > props.tsurf_factor * 1.0e-9
+        && s_tsurf_factor != SET_TO_THIS_TSURF_FACTOR
+    {
+        write_saved_factor_warning("Tsurf_factor", props.tsurf_factor);
         force_tsurf_factor = props.tsurf_factor;
     }
     let mut force_opacity_factor = 0.0_f64;
     if (props.opacity_factor - controls.opacity_factor).abs()
         > props.opacity_factor * 1.0e-9
+        && controls.opacity_factor != RELAX_TO_THIS_OPACITY_FACTOR
     {
+        write_saved_factor_warning("opacity_factor", props.opacity_factor);
         controls.opacity_factor = props.opacity_factor;
         force_opacity_factor = props.opacity_factor;
+    }
+    // `read_model.f90:337-342`: a warning only.
+    if (props.mixing_length_alpha - controls.mixing_length_alpha).abs()
+        > props.mixing_length_alpha * 1.0e-9
+    {
+        println!();
+        for (label, x) in [
+            (
+                "WARNING: model saved with mixing_length_alpha =",
+                props.mixing_length_alpha,
+            ),
+            (
+                "but current setting for mixing_length_alpha =",
+                controls.mixing_length_alpha,
+            ),
+        ] {
+            for r in crate::evolve::timestep_checks::mesa_format_records(
+                label,
+                &[],
+                &[x],
+            ) {
+                println!("{r}");
+            }
+        }
+        println!();
     }
 
     let find_col = |name: &str| -> Result<usize, StarError> {

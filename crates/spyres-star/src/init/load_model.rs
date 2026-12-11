@@ -431,6 +431,16 @@ pub(crate) fn done_relax_after_create_pre_ms_model(
     c.pextra_factor = saved.pextra_factor;
 }
 
+/// `write(*,1) label, x` with the `formats` include
+/// (`(a55,99(1pd26.16))`).
+pub(super) fn write_formats_1(label: &str, x: f64) {
+    for r in
+        crate::evolve::timestep_checks::mesa_format_records(label, &[], &[x])
+    {
+        println!("{r}");
+    }
+}
+
 /// The relaxes `model_builder` applies to a new pre-main-sequence model
 /// (`star/private/init.f90:1077-1109`), with the atmosphere set by
 /// `setup_for_relax_after_create_pre_ms_model` and restored by
@@ -443,23 +453,38 @@ pub(super) fn relax_after_create_pre_ms_model(
 
     // `lg_max_abs_mdot = -1000` picks the default rate by mass
     // (`star/private/init.f90:874`).
+    // `write(*,*)` of the failed step (`init.f90:1083-1107`).
+    let fail = |msg: &'static str| {
+        move |e: StarError| {
+            println!(" {msg}");
+            e
+        }
+    };
     let target_mstar = model.controls.initial_mass * M_SUN;
     if model.mstar > target_mstar {
         let initial_mass = model.controls.initial_mass;
-        do_relax_mass(model, initial_mass, -1000.0, extras)?;
+        write_formats_1("reduce mass to", initial_mass);
+        do_relax_mass(model, initial_mass, -1000.0, extras)
+            .map_err(fail("failed in do_relax_mass"))?;
     } else if model.mstar < target_mstar {
         let (initial_mass, dlgm, years) = (
             model.controls.initial_mass,
             model.job.dlgm_per_step,
             model.job.change_mass_years_for_dt,
         );
-        do_relax_mass_scale(model, initial_mass, dlgm, years, extras)?;
+        write_formats_1("increase mass to", initial_mass);
+        // Upstream reports this failure as `do_relax_mass` too
+        // (`init.f90:1091`).
+        do_relax_mass_scale(model, initial_mass, dlgm, years, extras)
+            .map_err(fail("failed in do_relax_mass"))?;
     }
     let (num_steps, dt_next) =
         (model.job.pre_ms_relax_num_steps, model.dt_next);
-    do_relax_num_steps(model, num_steps, dt_next, extras)?;
+    do_relax_num_steps(model, num_steps, dt_next, extras)
+        .map_err(fail("failed in do_relax_num_steps"))?;
     if model.job.pre_ms_relax_to_start_radiative_core {
-        do_relax_to_radiative_core(model, extras)?;
+        do_relax_to_radiative_core(model, extras)
+            .map_err(fail("failed in do_relax_to_radiative_core"))?;
     }
 
     done_relax_after_create_pre_ms_model(model, saved_atm);
