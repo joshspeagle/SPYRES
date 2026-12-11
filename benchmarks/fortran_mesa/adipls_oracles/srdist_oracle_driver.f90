@@ -21,7 +21,13 @@
 ! written to call_<k>/redist.bin in the layout of the model files.
 !
 ! Usage:
-!   srdist_oracle_driver <redistrb.c.pruned.in> <model file>...
+!   srdist_oracle_driver <redistrb.c.pruned.in> [<model file>...]
+!
+! With the environment variable SRDIST_PARAM_ISTDPR set to a unit number,
+! istdpr is set to it before the parameter call, which then reconnects
+! that unit to ttt.redistrb.out (srdist.c.d.f:82-87). Astero never does
+! this (blstio's istdpr = 6 holds at its parameter call); it gives that
+! branch an oracle.
 !
 ! Model file: stream, int32 nn, int32 iaa (= 10), then data(8), x(nn),
 ! aa(10, nn) as float64 (the call_NNNNNN.amdl.bin files of the
@@ -45,13 +51,14 @@ program srdist_oracle_driver
 
    character(len=1024) :: f_redist, f_model, dir
    integer :: i_paramset, ierr_param, i_inout, nn, nn_arg_0, nn_redist, nn_new
-   integer :: u_in, k, nargs
+   integer :: u_in, k, nargs, pr_len, pr_stat
+   character(len=32) :: pr_env
    logical :: opened, u99
    real(dp), allocatable :: x(:), aa(:,:), x_new(:), aa_new(:,:)
    real(dp) :: data(8), data_arg(8), x_arg0(0), aa_arg0(0,0)
 
    nargs = command_argument_count()
-   if (nargs < 2) stop 'usage: srdist_oracle_driver <redistrb.c.pruned.in> <model>...'
+   if (nargs < 1) stop 'usage: srdist_oracle_driver <redistrb.c.pruned.in> [<model>...]'
    call get_command_argument(1, f_redist)
 
    ! setup_redist (adipls_support.f90:466-533)
@@ -65,6 +72,8 @@ program srdist_oracle_driver
    i_paramset = 1
    ierr_param = 0
    isprtp = 0
+   call get_environment_variable('SRDIST_PARAM_ISTDPR', pr_env, pr_len, pr_stat)
+   if (pr_stat == 0 .and. pr_len > 0) read(pr_env, *) istdpr
    call srdist(i_paramset, ierr_param, i_inout, &
       x_arg0, aa_arg0, data_arg, x_arg0, aa_arg0, &
       nn_arg_0, nn_arg_0, ivarmd, iaa_arg, iaa_arg)

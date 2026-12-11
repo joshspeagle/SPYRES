@@ -561,6 +561,9 @@ pub struct RedistrbInput {
     pub ndisc: i32,
     /// Unsigned discontinuity point count (`ndisca`, `srdist.c.d.f:335-347`).
     pub ndisca: i32,
+    /// Whether a statement has set `ndisc` (`icase >= 20` in this or an
+    /// earlier parameter input of the same process, `srdist.c.d.f:274-281`).
+    pub ndisc_set: bool,
 }
 
 impl Default for RedistrbInput {
@@ -598,6 +601,7 @@ impl Default for RedistrbInput {
             idsout: 3,
             ndisc: 0,
             ndisca: 0,
+            ndisc_set: false,
         }
     }
 }
@@ -1050,57 +1054,98 @@ pub fn parse_redistrb_pruned_in(
     // Each `read(istdin,*)` is list-directed (`srdist.c.d.f:217-233`): it
     // starts a new record, continues onto later records until every item
     // has a value, and ignores the rest of its last record.
-    // `nn, icnmsh` (`srdist.c.d.f:217`)
-    let (ln1, s1) = read_list_items(&lines, &mut cursor, 2, KIND)?;
-    apply_i32(&s1, 0, &mut cfg.nn, KIND, ln1)?;
-    apply_i32(&s1, 1, &mut cfg.icnmsh, KIND, ln1)?;
-
-    // `icase, icvzbn, nsmth, xdisc, dlxdsc, dlgrmx, cacvzb` (`:220`)
-    let (ln2, s2) = read_list_items(&lines, &mut cursor, 7, KIND)?;
-    apply_i32(&s2, 0, &mut cfg.icase, KIND, ln2)?;
-    apply_i32(&s2, 1, &mut cfg.icvzbn, KIND, ln2)?;
-    apply_i32(&s2, 2, &mut cfg.nsmth, KIND, ln2)?;
-    apply_f64(&s2, 3, &mut cfg.xdisc, KIND, ln2)?;
-    apply_f64(&s2, 4, &mut cfg.dlxdsc, KIND, ln2)?;
-    apply_f64(&s2, 5, &mut cfg.dlgrmx, KIND, ln2)?;
-    apply_f64(&s2, 6, &mut cfg.cacvzb, KIND, ln2)?;
-
-    // `cg, cx, ca, cdgr, cddgr, cdg, alphsf, adda4, accrmn` (`:227`)
-    let (ln3, s3) = read_list_items(&lines, &mut cursor, 9, KIND)?;
-    apply_f64(&s3, 0, &mut cfg.cg, KIND, ln3)?;
-    apply_f64(&s3, 1, &mut cfg.cx, KIND, ln3)?;
-    apply_f64(&s3, 2, &mut cfg.ca, KIND, ln3)?;
-    apply_f64(&s3, 3, &mut cfg.cdgr, KIND, ln3)?;
-    apply_f64(&s3, 4, &mut cfg.cddgr, KIND, ln3)?;
-    apply_f64(&s3, 5, &mut cfg.cdg, KIND, ln3)?;
-    apply_f64(&s3, 6, &mut cfg.alphsf, KIND, ln3)?;
-    apply_f64(&s3, 7, &mut cfg.adda4, KIND, ln3)?;
-    apply_f64(&s3, 8, &mut cfg.accrmn, KIND, ln3)?;
-
-    // `nout, cn, irsu, unew, iresa4` (`:230`)
-    let (ln4, s4) = read_list_items(&lines, &mut cursor, 5, KIND)?;
-    apply_i32(&s4, 0, &mut cfg.nout, KIND, ln4)?;
-    apply_f64(&s4, 1, &mut cfg.cn, KIND, ln4)?;
-    apply_i32(&s4, 2, &mut cfg.irsu, KIND, ln4)?;
-    apply_f64(&s4, 3, &mut cfg.unew, KIND, ln4)?;
-    apply_i32(&s4, 4, &mut cfg.iresa4, KIND, ln4)?;
-
-    // `nmodel, kmodel, itsaml, ioldex, idsin, idsout` (`:233`)
-    let (ln5, s5) = read_list_items(&lines, &mut cursor, 6, KIND)?;
-    apply_i32(&s5, 0, &mut cfg.nmodel, KIND, ln5)?;
-    apply_i32(&s5, 1, &mut cfg.kmodel, KIND, ln5)?;
-    apply_i32(&s5, 2, &mut cfg.itsaml, KIND, ln5)?;
-    apply_i32(&s5, 3, &mut cfg.ioldex, KIND, ln5)?;
-    apply_i32(&s5, 4, &mut cfg.idsin, KIND, ln5)?;
-    apply_i32(&s5, 5, &mut cfg.idsout, KIND, ln5)?;
+    for k in 0..REDISTRB_READS {
+        redistrb_read(k, &lines, &mut cursor, &mut cfg, KIND)?;
+    }
     // Records after the fifth are never read.
 
     // Apply `srdist` preset rules (`srdist.c.d.f:241-348`).
-    apply_srdist_presets(&mut cfg);
+    apply_srdist_presets(&mut cfg)?;
     Ok(cfg)
 }
 
-fn apply_srdist_presets(cfg: &mut RedistrbInput) {
+/// Number of `read(istdin,*)` statements of one `srdist` parameter input
+/// (`srdist.c.d.f:217-233`).
+pub(crate) const REDISTRB_READS: usize = 5;
+
+/// The `k`-th (0-based) `read(istdin,*)` of the `srdist` parameter input
+/// (`srdist.c.d.f:217, 220, 227, 230, 233`), into `cfg`: a null item leaves
+/// its variable as it was.
+///
+/// # Errors
+/// [`AdiplsError::Parse`] at end of input or for a malformed item.
+pub(crate) fn redistrb_read(
+    k: usize,
+    lines: &[(usize, &str)],
+    cursor: &mut usize,
+    cfg: &mut RedistrbInput,
+    kind: &'static str,
+) -> Result<(), AdiplsError> {
+    match k {
+        0 => {
+            // `nn, icnmsh` (`srdist.c.d.f:217`)
+            let (ln, s) = read_list_items(lines, cursor, 2, kind)?;
+            apply_i32(&s, 0, &mut cfg.nn, kind, ln)?;
+            apply_i32(&s, 1, &mut cfg.icnmsh, kind, ln)?;
+        }
+        1 => {
+            // `icase, icvzbn, nsmth, xdisc, dlxdsc, dlgrmx, cacvzb` (`:220`)
+            let (ln, s) = read_list_items(lines, cursor, 7, kind)?;
+            apply_i32(&s, 0, &mut cfg.icase, kind, ln)?;
+            apply_i32(&s, 1, &mut cfg.icvzbn, kind, ln)?;
+            apply_i32(&s, 2, &mut cfg.nsmth, kind, ln)?;
+            apply_f64(&s, 3, &mut cfg.xdisc, kind, ln)?;
+            apply_f64(&s, 4, &mut cfg.dlxdsc, kind, ln)?;
+            apply_f64(&s, 5, &mut cfg.dlgrmx, kind, ln)?;
+            apply_f64(&s, 6, &mut cfg.cacvzb, kind, ln)?;
+        }
+        2 => {
+            // `cg, cx, ca, cdgr, cddgr, cdg, alphsf, adda4, accrmn` (`:227`)
+            let (ln, s) = read_list_items(lines, cursor, 9, kind)?;
+            apply_f64(&s, 0, &mut cfg.cg, kind, ln)?;
+            apply_f64(&s, 1, &mut cfg.cx, kind, ln)?;
+            apply_f64(&s, 2, &mut cfg.ca, kind, ln)?;
+            apply_f64(&s, 3, &mut cfg.cdgr, kind, ln)?;
+            apply_f64(&s, 4, &mut cfg.cddgr, kind, ln)?;
+            apply_f64(&s, 5, &mut cfg.cdg, kind, ln)?;
+            apply_f64(&s, 6, &mut cfg.alphsf, kind, ln)?;
+            apply_f64(&s, 7, &mut cfg.adda4, kind, ln)?;
+            apply_f64(&s, 8, &mut cfg.accrmn, kind, ln)?;
+        }
+        3 => {
+            // `nout, cn, irsu, unew, iresa4` (`:230`)
+            let (ln, s) = read_list_items(lines, cursor, 5, kind)?;
+            apply_i32(&s, 0, &mut cfg.nout, kind, ln)?;
+            apply_f64(&s, 1, &mut cfg.cn, kind, ln)?;
+            apply_i32(&s, 2, &mut cfg.irsu, kind, ln)?;
+            apply_f64(&s, 3, &mut cfg.unew, kind, ln)?;
+            apply_i32(&s, 4, &mut cfg.iresa4, kind, ln)?;
+        }
+        _ => {
+            // `nmodel, kmodel, itsaml, ioldex, idsin, idsout` (`:233`)
+            let (ln, s) = read_list_items(lines, cursor, 6, kind)?;
+            apply_i32(&s, 0, &mut cfg.nmodel, kind, ln)?;
+            apply_i32(&s, 1, &mut cfg.kmodel, kind, ln)?;
+            apply_i32(&s, 2, &mut cfg.itsaml, kind, ln)?;
+            apply_i32(&s, 3, &mut cfg.ioldex, kind, ln)?;
+            apply_i32(&s, 4, &mut cfg.idsin, kind, ln)?;
+            apply_i32(&s, 5, &mut cfg.idsout, kind, ln)?;
+        }
+    }
+    Ok(())
+}
+
+/// The settings `srdist` makes after its parameter reads
+/// (`srdist.c.d.f:241-348`).
+///
+/// # Errors
+/// [`AdiplsError::Solver`] when `ndisc` is read (`:336`) without any
+/// statement having set it: only `icase >= 20` sets it (`:274-281`), and it
+/// is a `save`d integer with no `data` statement, so its value is undefined
+/// (#169).
+pub(crate) fn apply_srdist_presets(
+    cfg: &mut RedistrbInput,
+) -> Result<(), AdiplsError> {
     if cfg.icase == 1 {
         cfg.cg = f64::from(0.001_f32);
         cfg.cx = f64::from(0.1_f32);
@@ -1128,6 +1173,7 @@ fn apply_srdist_presets(cfg: &mut RedistrbInput) {
         cfg.cn = 2.0_f64;
     } else if cfg.icase >= 20 {
         cfg.nsmth = 9;
+        cfg.ndisc_set = true;
         let scaled = if cfg.xdisc.abs() >= 1.0_f64 {
             cfg.xdisc
         } else {
@@ -1186,12 +1232,24 @@ fn apply_srdist_presets(cfg: &mut RedistrbInput) {
     } else {
         cfg.itstcg = 0;
     }
+    if !cfg.ndisc_set {
+        return Err(AdiplsError::Solver {
+            routine: "srdist",
+            message: format!(
+                "icase = {} reads ndisc, which only icase >= 20 sets \
+                 (srdist.c.d.f:274-281, 336); the saved integer is then \
+                 never assigned, which is undefined (#169)",
+                cfg.icase
+            ),
+        });
+    }
     // `ndisca = -ndisc` or `ndisc` (`srdist.c.d.f:335-341`); negating
     // `-2147483648` wraps in the reference object's 32-bit `neg`.
     cfg.ndisca = cfg.ndisc.wrapping_abs();
     if cfg.ndisca > 0 && cfg.ndisca < 20 {
         cfg.ndisca = 20;
     }
+    Ok(())
 }
 
 /// Values of one list-directed `read(unit,*)` of `nitems` items: starting at
