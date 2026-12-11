@@ -35,7 +35,7 @@ use crate::tap::{
     AdiplsTapEvent, AdiplsTapObserver, NoopTapObserver, SigoutArgs,
     SigoutHandler,
 };
-use spyres_math::libm_pow;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sqrt_mesa, libm_pow};
 
 /// Variational integration controls matching `common/varcon/`
 /// (`adipls/adipack.c/adipls/adipls.c.d.f:62`,
@@ -254,7 +254,12 @@ pub fn kiner_with_state(
         if el <= sp_radial_eps() {
             yi[0] * yi[0]
         } else {
-            yi[0] * yi[0] + (elli * yi[1]) * yi[1]
+            // `kiner.n.d.o` +0x6a8..+0x6b8: `yi(2)` is the destination of
+            // both products and the product of the sum (#1606).
+            f_add_mesa(
+                f_mul_mesa(yi[1], f_mul_mesa(yi[1], elli)),
+                yi[0] * yi[0],
+            )
         }
     } else {
         if y1 == 0.0_f64 {
@@ -263,7 +268,9 @@ pub fn kiner_with_state(
         y1 * y1
     };
 
-    let ekin = wrk2[nn - 1] / (PI4 * ynorm);
+    // `kiner.n.d.o` +0x6f8, +0x6fc: `ynorm` is the destination of the
+    // product.
+    let ekin = f_div_mesa(wrk2[nn - 1], f_mul_mesa(ynorm, PI4));
     observer.on_tap(AdiplsTapEvent::Kiner { el, ynorm, ekin });
     Ok(KinerOutput { ynorm, ekin })
 }
@@ -295,7 +302,14 @@ fn compute_kiner_integrand(
             if y2.abs() < eprufl {
                 y2 = 0.0_f64;
             }
-            wrk1[n] = (y1 * y1 + (elli * y2) * y2) * a5[n];
+            // `kiner.n.d.o` +0x1ce..+0x214: `elli*y2` (destination `elli`,
+            // `Inf*0` at `el = 0`), then `y2*(...)`, the sum keeps it as
+            // destination and `aa(5,n)` is the destination of the last
+            // product (#1606).
+            wrk1[n] = f_mul_mesa(
+                a5[n],
+                f_add_mesa(f_mul_mesa(y2, f_mul_mesa(elli, y2)), y1 * y1),
+            );
         }
     } else if el > sp_radial_eps() {
         elli = 1.0_f64 / (el * (el + 1.0_f64));
@@ -312,10 +326,20 @@ fn compute_kiner_integrand(
                 y2 = 0.0_f64;
             }
             let xx = x[n];
-            wrk1[n] = (((((y1 * y1 + (y2 * y2) * elli) * a1[n]) * a5[n])
-                * a10[n])
-                * xx)
-                * xx;
+            // `kiner.n.d.o` +0x384..+0x43a: `elli*(y2*y2)` with `elli` as
+            // destination, the running product as destination of each
+            // factor, and `xx` as destination of the last one (#1606).
+            let sum = f_add_mesa(f_mul_mesa(elli, y2 * y2), y1 * y1);
+            wrk1[n] = f_mul_mesa(
+                xx,
+                f_mul_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(f_mul_mesa(sum, a1[n]), a5[n]),
+                        a10[n],
+                    ),
+                    xx,
+                ),
+            );
         }
     } else {
         let a1 = aa.row(1)?;
@@ -324,7 +348,17 @@ fn compute_kiner_integrand(
         for n in 0..nn {
             let xx = x[n];
             y1 = y[n * iy];
-            wrk1[n] = (((((y1 * y1) * a1[n]) * a5[n]) * a10[n]) * xx) * xx;
+            // `kiner.n.d.o` +0x4da..+0x568: same order as the nonradial case.
+            wrk1[n] = f_mul_mesa(
+                xx,
+                f_mul_mesa(
+                    f_mul_mesa(
+                        f_mul_mesa(f_mul_mesa(y1 * y1, a1[n]), a5[n]),
+                        a10[n],
+                    ),
+                    xx,
+                ),
+            );
         }
     }
 
@@ -850,9 +884,9 @@ pub fn setobs_st(
     } else if state.icobs_st0 == 1 {
         1000.0_f64 * csummm.get_f64(27)?
     } else if state.icobs_st0 == 6 {
-        csummm.get_f64(21)?.sqrt() / (60.0e-6_f64 * perfac)
+        f_sqrt_mesa(csummm.get_f64(21)?) / (60.0e-6_f64 * perfac)
     } else {
-        csummm.get_f64(20)?.sqrt() / (60.0e-6_f64 * perfac)
+        f_sqrt_mesa(csummm.get_f64(20)?) / (60.0e-6_f64 * perfac)
     };
 
     if irotkr == 11 {
@@ -1234,12 +1268,11 @@ pub fn sigout(
     // `sigout_`): ties and NaN return `epsufl`.
     let sa = args.sig.abs();
     let per = args.rhs.perfac
-        / (if sa > args.cprcns.epsufl {
+        / f_sqrt_mesa(if sa > args.cprcns.epsufl {
             sa
         } else {
             args.cprcns.epsufl
-        })
-        .sqrt();
+        });
     args.csummm.set_f64(25, per)?;
 
     let nn_col = (args.nn - 1) * args.iy;
@@ -1326,7 +1359,7 @@ pub fn sigout(
         let a5 = args.aa.row(5)?;
         for n in args.nw1..=args.nn {
             let n0 = n - 1;
-            args.y[n0 * args.iy + 5] = a5[n0].sqrt();
+            args.y[n0 * args.iy + 5] = f_sqrt_mesa(a5[n0]);
         }
     } else {
         let a1 = args.aa.row(1)?;
@@ -1336,8 +1369,11 @@ pub fn sigout(
             let n0 = n - 1;
             let xn = args.x[n0];
             let efac = ((((xn * xn) * xn) * a1[n0]) * a5[n0]) * a10[n0];
-            args.y[n0 * args.iy + 5] =
-                if efac < 0.0_f64 { 0.0_f64 } else { efac.sqrt() };
+            args.y[n0 * args.iy + 5] = if efac < 0.0_f64 {
+                0.0_f64
+            } else {
+                f_sqrt_mesa(efac)
+            };
         }
     }
 
@@ -1346,7 +1382,7 @@ pub fn sigout(
     for i in 1..=iwn {
         let kwn0 = 5 + i;
         if i == 2 {
-            fct = 1.0_f64 / args.rhs.ell.sqrt();
+            fct = 1.0_f64 / f_sqrt_mesa(args.rhs.ell);
         }
         for n in args.nw1..=args.nn {
             let base = (n - 1) * args.iy;
@@ -1426,12 +1462,11 @@ pub fn sigout(
         // `maxsd` with destination `abs(sigv)` (offset 0x175c of `sigout_`).
         let sva = sigv.abs();
         let perv = args.rhs.perfac
-            / (if sva > args.cprcns.epsufl {
+            / f_sqrt_mesa(if sva > args.cprcns.epsufl {
                 sva
             } else {
                 args.cprcns.epsufl
-            })
-            .sqrt();
+            });
         let frqv = 16.666_666_666_667_f64 / perv;
         args.csummm.set_f64(26, perv)?;
         args.csummm.set_f64(27, frqv)?;

@@ -11,7 +11,7 @@ use crate::glibc;
 use crate::mode::{is_strict, numerics_mode};
 use crate::pre_z::pre_z;
 use crate::sse_ops::{
-    f_add_mesa, f_div_mesa, f_max_mesa, f_mul_mesa, X86_DEFAULT_NAN,
+    f_add_mesa, f_div_mesa, f_max_mesa, f_mul_mesa, f_sqrt_mesa,
 };
 
 /// Upstream MESA `MATH_BACKEND` constant (`math/public/math_lib_crmath.f90:34`).
@@ -50,12 +50,10 @@ pub fn math_init() {
 #[inline]
 pub fn fma(a: f64, b: f64, c: f64) -> f64 {
     if is_strict() {
-        let r = a * b + c;
-        if r.is_nan() && !(a.is_nan() || b.is_nan() || c.is_nan()) {
-            f64::from_bits(X86_DEFAULT_NAN)
-        } else {
-            r
-        }
+        // No reference object: `a * b + c` in text order, the product in the
+        // destination of the addition, so a NaN created by `0 * Inf` wins
+        // over a NaN `c` as on `x86_64` (`#165`).
+        f_add_mesa(f_mul_mesa(a, b), c)
     } else {
         fast_ops::mul_add(a, b, c)
     }
@@ -233,14 +231,19 @@ pub fn hypot(x: f64, y: f64) -> f64 {
     if is_strict() {
         let ax = x.abs();
         let ay = y.abs();
+        // `r * r` is `mulsd %xmm1,%xmm1` (`+0x22a`, `+0x250`), `sqrtsd` at
+        // `+0x236` and `+0x25c` (`crmath_r_dp.o`, `hypot_r_r_dp_`): `r * r`
+        // has one NaN operand at most and `r * r + 1 >= 1`, so neither can
+        // create a NaN, but they are routed so every step carries the SSE
+        // rule (`#165`).
         if ax > ay {
             let r = f_div_mesa(y, x);
-            f_mul_mesa(ax, f_add_mesa(r * r, 1.0_f64).sqrt())
+            f_mul_mesa(ax, f_sqrt_mesa(f_add_mesa(f_mul_mesa(r, r), 1.0_f64)))
         } else if ay == 0.0_f64 {
             0.0_f64
         } else {
             let r = f_div_mesa(x, y);
-            f_mul_mesa(ay, f_add_mesa(r * r, 1.0_f64).sqrt())
+            f_mul_mesa(ay, f_sqrt_mesa(f_add_mesa(f_mul_mesa(r, r), 1.0_f64)))
         }
     } else {
         fast_ops::hypot(x, y)

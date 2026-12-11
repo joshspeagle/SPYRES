@@ -34,24 +34,8 @@ fn cplxs(s: &str) -> Vec<Cplx> {
     w.chunks(2).map(|c| Cplx::new(c[0], c[1])).collect()
 }
 
-use std::cell::Cell;
-
-thread_local! {
-    /// Outputs where upstream gives a NaN and the port gives a NaN with other
-    /// bits. Rust leaves the sign and payload of an arithmetic NaN
-    /// unspecified (they depend on operand order and target), so such
-    /// outputs are compared as "NaN on both sides" and counted.
-    static NAN_BIT_DIFFS: Cell<usize> = const { Cell::new(0) };
-}
-
-/// Exact bits, except that a NaN where upstream has a NaN is accepted.
+/// Exact bits.
 fn same_f(got: f64, want: f64) -> bool {
-    if want.is_nan() && got.is_nan() {
-        if got.to_bits() != want.to_bits() {
-            NAN_BIT_DIFFS.with(|c| c.set(c.get() + 1));
-        }
-        return true;
-    }
     got.to_bits() == want.to_bits()
 }
 
@@ -126,8 +110,12 @@ fn zgesvx_matches_sdk_liblapack_bit_for_bit() {
         let mut af = vec![Cplx::new(0.0, 0.0); n * n];
         let mut x = vec![Cplx::new(0.0, 0.0); n * nrhs];
         let mut ipiv = vec![0_usize; n];
+        let mut equed = b'N';
+        let mut r = vec![0.0_f64; n];
+        let mut c = vec![0.0_f64; n];
         let got = zgesvx(
-            b'E', trans, n, nrhs, &mut a, &mut af, &mut ipiv, &mut b, &mut x,
+            b'E', trans, n, nrhs, &mut a, &mut af, &mut ipiv, &mut equed,
+            &mut r, &mut c, &mut b, &mut x,
         )
         .unwrap_or_else(|e| panic!("{id}: {e:?}"));
 
@@ -149,9 +137,4 @@ fn zgesvx_matches_sdk_liblapack_bit_for_bit() {
     }
     assert_eq!(count, 330);
     assert!(with_solution > 250, "solved records: {with_solution}");
-    // Reported for the review: NaN outputs whose sign or payload differ.
-    println!(
-        "NaN outputs with different bits: {}",
-        NAN_BIT_DIFFS.with(Cell::get)
-    );
 }

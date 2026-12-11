@@ -117,9 +117,18 @@ fn dlangb_empty_and_nan_and_unsupported_norms() {
     assert_eq!(dlangb(b'1', 0, 1, 1, &[], 3, &mut work).unwrap(), 0.0);
     let mut ab = dlangb_matrix();
     ab[ix(2, 2, 3)] = f64::NAN;
-    assert!(dlangb(b'M', 3, 1, 1, &ab, 3, &mut work).unwrap().is_nan());
-    assert!(dlangb(b'1', 3, 1, 1, &ab, 3, &mut work).unwrap().is_nan());
-    assert!(dlangb(b'I', 3, 1, 1, &ab, 3, &mut work).unwrap().is_nan());
+    assert_eq!(
+        dlangb(b'M', 3, 1, 1, &ab, 3, &mut work).unwrap().to_bits(),
+        f64::NAN.to_bits()
+    );
+    assert_eq!(
+        dlangb(b'1', 3, 1, 1, &ab, 3, &mut work).unwrap().to_bits(),
+        f64::NAN.to_bits()
+    );
+    assert_eq!(
+        dlangb(b'I', 3, 1, 1, &ab, 3, &mut work).unwrap().to_bits(),
+        f64::NAN.to_bits()
+    );
     let ab = dlangb_matrix();
     assert_eq!(
         dlangb(b'F', 3, 1, 1, &ab, 3, &mut work),
@@ -754,9 +763,12 @@ fn dlantb_empty_nan_and_unsupported_norms() {
     assert_eq!(dlantb(b'M', b'U', b'N', 0, 1, &[], 2, &mut work), Ok(0.0));
     let mut u = upper3();
     u[ix(2, 2, 2)] = f64::NAN;
-    assert!(dlantb(b'M', b'U', b'N', 3, 1, &u, 2, &mut work)
-        .unwrap()
-        .is_nan());
+    assert_eq!(
+        dlantb(b'M', b'U', b'N', 3, 1, &u, 2, &mut work)
+            .unwrap()
+            .to_bits(),
+        f64::NAN.to_bits()
+    );
     assert_eq!(
         dlantb(b'F', b'U', b'N', 3, 1, &upper3(), 2, &mut work),
         Err(LapackError::UnportedPath {

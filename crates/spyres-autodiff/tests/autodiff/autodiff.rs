@@ -110,13 +110,14 @@ fn test_auto_diff_2var_order1_unary_operators_match_mesa_test_suite() {
     let x0 = AutoDiffReal2VarOrder1::new(0.0, [1.0, 0.0]);
     let sqrt0 = x0.safe_sqrt();
     assert_eq!(sqrt0.val, 0.0);
-    assert!(sqrt0.d1[0].is_nan() && sqrt0.d1[1].is_nan());
+    assert_eq!(sqrt0.d1[0].to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(sqrt0.d1[1].to_bits(), 0xFFF8_0000_0000_0000);
     let x_neg = AutoDiffReal2VarOrder1::new(-4.0, [1.0, 0.0]);
     check_2var_order1(x_neg.safe_sqrt(), 0.0, 0.0, 0.0);
     let log0 = x0.safe_log10();
     assert_allclose(&[log0.val], &[-99.0], TOL, TOL);
     assert_eq!(log0.d1[0], f64::INFINITY);
-    assert!(log0.d1[1].is_nan());
+    assert_eq!(log0.d1[1].to_bits(), 0xFFF8_0000_0000_0000);
 
     // Trigonometric and hyperbolic functions at x = pi.
     let x_pi = AutoDiffReal2VarOrder1::new(PI, [1.0, 0.0]);

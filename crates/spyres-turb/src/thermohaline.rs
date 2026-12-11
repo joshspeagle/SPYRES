@@ -157,33 +157,60 @@ pub fn get_d_thermohaline(
     thermohaline_coeff: f64,
 ) -> f64 {
     // `turb/private/thermohaline.f90:62`: `max(1d-40, grada - gradr)` (`maxsd`).
-    let dgrad = f_max_mesa(grada - gradr, 1.0e-40);
-    let k_therm = 4.0 * CRAD * CLIGHT * pow3(t) / (3.0 * opacity * rho);
+    let dgrad = f_max_mesa(spyres_math::f_sub_mesa(grada, gradr), 1.0e-40);
+    let k_therm = spyres_math::f_div_mesa(
+        spyres_math::f_mul_mesa(4.0 * CRAD * CLIGHT, pow3(t)),
+        spyres_math::f_mul_mesa(spyres_math::f_mul_mesa(3.0, opacity), rho),
+    );
     let d_raw = match option {
-        ThermohalineOption::Kippenhahn => {
-            -3.0 * k_therm / (2.0 * rho * cp) * gradl_composition_term / dgrad
-        }
+        ThermohalineOption::Kippenhahn => spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(
+                spyres_math::f_div_mesa(
+                    spyres_math::f_mul_mesa(-3.0, k_therm),
+                    spyres_math::f_mul_mesa(
+                        spyres_math::f_mul_mesa(2.0, rho),
+                        cp,
+                    ),
+                ),
+                gradl_composition_term,
+            ),
+            dgrad,
+        ),
         ThermohalineOption::TraxlerGaraudStellmach11
         | ThermohalineOption::BrownGaraudStellmach13 => {
             let (k_t, k_mu, nu) =
                 get_diff_coeffs(k_therm, cp, rho, t, opacity, species, xh1);
-            let r0 = (gradr - grada) / gradl_composition_term;
-            let pr = nu / k_t;
-            let tau = k_mu / k_t;
-            let r_th = (r0 - 1.0) / (1.0 / tau - 1.0);
+            let r0 = spyres_math::f_div_mesa(
+                spyres_math::f_sub_mesa(gradr, grada),
+                gradl_composition_term,
+            );
+            let pr = spyres_math::f_div_mesa(nu, k_t);
+            let tau = spyres_math::f_div_mesa(k_mu, k_t);
+            let r_th = spyres_math::f_div_mesa(
+                spyres_math::f_sub_mesa(r0, 1.0),
+                spyres_math::f_sub_mesa(spyres_math::f_div_mesa(1.0, tau), 1.0),
+            );
             if r_th >= 1.0 || pr < 0.0 {
                 0.0
             } else if option == ThermohalineOption::TraxlerGaraudStellmach11 {
-                101.0
-                    * (k_mu * nu).sqrt()
-                    * exp(-3.6 * r_th)
-                    * pow(1.0 - r_th, 1.1)
+                spyres_math::f_mul_mesa(
+                    spyres_math::f_mul_mesa(
+                        101.0,
+                        spyres_math::f_sqrt_mesa(spyres_math::f_mul_mesa(
+                            k_mu, nu,
+                        )),
+                    ) * exp(-3.6 * r_th),
+                    pow(spyres_math::f_sub_mesa(1.0, r_th), 1.1),
+                )
             } else {
-                k_mu * (numu(r0, r_th, pr, tau) - 1.0)
+                spyres_math::f_mul_mesa(
+                    k_mu,
+                    spyres_math::f_sub_mesa(numu(r0, r_th, pr, tau), 1.0),
+                )
             }
         }
     };
-    thermohaline_coeff * d_raw
+    spyres_math::f_mul_mesa(thermohaline_coeff, d_raw)
 }
 
 /// Evaluates thermohaline mixing outputs (`set_thermohaline` in `turb.f90`).
@@ -216,7 +243,7 @@ pub fn set_thermohaline<T: TurbScalar>(
     Ok(TurbOutput {
         gamma: T::from_f64(0.0),
         grad_t: inp.gradr,
-        y_face: inp.gradr - inp.grada,
+        y_face: inp.gradr.sub_ad(inp.grada),
         conv_vel: d.real_mul(3.0).div_ad(inp.lambda),
         d,
         mixing_type: MixingType::ThermohalineMixing,
@@ -237,20 +264,35 @@ pub fn get_diff_coeffs(
     species: DrivingSpecies,
     xh1: f64,
 ) -> (f64, f64, f64) {
-    let kt = k_therm / (cp * rho);
+    let kt = spyres_math::f_div_mesa(k_therm, spyres_math::f_mul_mesa(cp, rho));
     let qe4 = pow4(QE);
     let log_rho = log(rho);
     let log_t = log(t);
     let log_xh1_fac = log(1.0 + 0.5 * (1.0 + xh1));
     let loglambdah_base =
         -19.26 - 0.5 * log_rho + 1.5 * log_t - 0.5 * log_xh1_fac;
-    let nu_rad = 4.0 * CRAD * pow4(t) / (15.0 * CLIGHT * opacity * pow2(rho));
-    let nu_mol = 0.406 * AMU.sqrt() * pow(BOLTZM * t, 2.5)
-        / (qe4 * loglambdah_base * rho);
-    let vis = nu_mol + nu_rad;
-    let b_coeff =
-        (15.0 / 16.0) * (2.0 * AMU / (5.0 * PI)).sqrt() * pow(BOLTZM, 2.5)
-            / qe4;
+    let nu_rad = spyres_math::f_div_mesa(
+        spyres_math::f_mul_mesa(4.0 * CRAD, pow4(t)),
+        spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(15.0 * CLIGHT, opacity),
+            pow2(rho),
+        ),
+    );
+    let nu_mol = spyres_math::f_div_mesa(
+        spyres_math::f_mul_mesa(
+            0.406 * spyres_math::f_sqrt_mesa(AMU),
+            pow(spyres_math::f_mul_mesa(BOLTZM, t), 2.5),
+        ),
+        spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(qe4, loglambdah_base),
+            rho,
+        ),
+    );
+    let vis = spyres_math::f_add_mesa(nu_mol, nu_rad);
+    let b_coeff = (15.0 / 16.0)
+        * spyres_math::f_sqrt_mesa(2.0 * AMU / (5.0 * PI))
+        * pow(BOLTZM, 2.5)
+        / qe4;
 
     let kmu = if species.chem_z > 2.0 {
         let loglambdacx = loglambdah_base - log(species.chem_z);
@@ -259,10 +301,29 @@ pub fn get_diff_coeffs(
         let ccy = log(exp(1.2 * loglambdacy) + 1.0) / 1.2;
         let acx = species.chem_a / (1.0 + species.chem_a);
         let acy = 4.0 * species.chem_a / (4.0 + species.chem_a);
-        let sqrt5 = 5.0_f64.sqrt();
-        2.0 * b_coeff * pow(t, 2.5)
-            / (sqrt5 * rho * species.chem_z * species.chem_z)
-            / (xh1 * acx.sqrt() * ccx + (1.0 - xh1) * acy.sqrt() * ccy)
+        let sqrt5 = spyres_math::f_sqrt_mesa(5.0);
+        spyres_math::f_div_mesa(
+            spyres_math::f_div_mesa(
+                spyres_math::f_mul_mesa(2.0 * b_coeff, pow(t, 2.5)),
+                spyres_math::f_mul_mesa(
+                    spyres_math::f_mul_mesa(sqrt5, rho),
+                    spyres_math::f_mul_mesa(species.chem_z, species.chem_z),
+                ),
+            ),
+            spyres_math::f_add_mesa(
+                spyres_math::f_mul_mesa(
+                    spyres_math::f_mul_mesa(xh1, spyres_math::f_sqrt_mesa(acx)),
+                    ccx,
+                ),
+                spyres_math::f_mul_mesa(
+                    spyres_math::f_mul_mesa(
+                        1.0 - xh1,
+                        spyres_math::f_sqrt_mesa(acy),
+                    ),
+                    ccy,
+                ),
+            ),
+        )
     } else {
         // Match MESA `thermohaline.f90:138-139` left-to-right sum order:
         // subtracting `log(2.0)` directly from `-19.26` rather than from
@@ -270,8 +331,16 @@ pub fn get_diff_coeffs(
         let loglambdah =
             -19.26 - log(2.0) - 0.5 * log_rho + 1.5 * log_t - 0.5 * log_xh1_fac;
         let ccy = log(exp(1.2 * loglambdah) + 1.0) / 1.2;
-        (b_coeff * pow(t, 2.5) / (rho * ccy)) * (3.0 + xh1)
-            / ((1.0 + xh1) * (3.0 + 5.0 * xh1) * (0.7 + 0.3 * xh1))
+        spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(
+                spyres_math::f_div_mesa(
+                    spyres_math::f_mul_mesa(b_coeff, pow(t, 2.5)),
+                    spyres_math::f_mul_mesa(rho, ccy),
+                ),
+                3.0 + xh1,
+            ),
+            (1.0 + xh1) * (3.0 + 5.0 * xh1) * (0.7 + 0.3 * xh1),
+        )
     };
     (kt, kmu, vis)
 }
@@ -323,27 +392,66 @@ pub fn analytical_estimate_th(
     prandtl: f64,
     diffratio: f64,
 ) -> (f64, f64) {
-    let phi = diffratio / prandtl;
+    let phi = spyres_math::f_div_mesa(diffratio, prandtl);
     let (mut maxl, mut lambdamax) = if r_th < 0.5 && r_th <= prandtl {
-        let l = ((1.0 / (1.0 + phi)).sqrt()
-            - prandtl.sqrt() * (1.0 + phi / pow2(1.0 + phi)))
-        .sqrt();
-        let lam = prandtl.sqrt() - prandtl * (1.0 + phi).sqrt();
+        let one_plus_phi = spyres_math::f_add_mesa(1.0, phi);
+        let l = spyres_math::f_sqrt_mesa(spyres_math::f_sub_mesa(
+            spyres_math::f_sqrt_mesa(spyres_math::f_div_mesa(
+                1.0,
+                one_plus_phi,
+            )),
+            spyres_math::f_mul_mesa(
+                spyres_math::f_sqrt_mesa(prandtl),
+                spyres_math::f_add_mesa(
+                    1.0,
+                    spyres_math::f_div_mesa(phi, pow2(one_plus_phi)),
+                ),
+            ),
+        ));
+        let lam = spyres_math::f_sub_mesa(
+            spyres_math::f_sqrt_mesa(prandtl),
+            spyres_math::f_mul_mesa(
+                prandtl,
+                spyres_math::f_sqrt_mesa(one_plus_phi),
+            ),
+        );
         (l, lam)
     } else {
+        let one_plus_phi = spyres_math::f_add_mesa(1.0, phi);
         let l = if r_th < 0.5 {
             pow(
-                (1.0 / (1.0 + phi))
-                    - 2.0 * (r_th * phi).sqrt() / pow(1.0 + phi, 2.5),
+                spyres_math::f_sub_mesa(
+                    spyres_math::f_div_mesa(1.0, one_plus_phi),
+                    spyres_math::f_div_mesa(
+                        spyres_math::f_mul_mesa(
+                            2.0,
+                            spyres_math::f_sqrt_mesa(spyres_math::f_mul_mesa(
+                                r_th, phi,
+                            )),
+                        ),
+                        pow(one_plus_phi, 2.5),
+                    ),
+                ),
                 0.25,
             )
         } else {
-            let omr = 1.0 - r_th;
-            pow(ONE_THIRD * omr + omr * omr * (5.0 - 4.0 * phi) / 27.0, 0.25)
+            let omr = spyres_math::f_sub_mesa(1.0, r_th);
+            pow(
+                ONE_THIRD * omr
+                    + omr * omr * spyres_math::f_sub_mesa(5.0, 4.0 * phi)
+                        / 27.0,
+                0.25,
+            )
         };
         let l4 = pow4(l);
         let l6 = l4 * l * l;
-        let lam = 2.0 * prandtl * phi * l6 / (1.0 - (1.0 + phi) * l4);
+        let lam = spyres_math::f_div_mesa(
+            2.0 * prandtl * phi * l6,
+            spyres_math::f_sub_mesa(
+                1.0,
+                spyres_math::f_mul_mesa(one_plus_phi, l4),
+            ),
+        );
         (l, lam)
     };
     if lambdamax < 0.0 {
@@ -395,13 +503,16 @@ pub fn nr_solve(
             return false;
         }
         iter += 1;
-        err = (x[0] * x[0] + x[1] * x[1]).sqrt();
+        err = spyres_math::f_sqrt_mesa(spyres_math::f_add_mesa(
+            spyres_math::f_mul_mesa(x[0], x[0]),
+            spyres_math::f_mul_mesa(x[1], x[1]),
+        ));
         if iter > 5 && err > errold {
             *xrk = sav;
             return false;
         }
-        xrk[0] -= x[0];
-        xrk[1] -= x[1];
+        xrk[0] = spyres_math::f_sub_mesa(xrk[0], x[0]);
+        xrk[1] = spyres_math::f_sub_mesa(xrk[1], x[1]);
         errold = err;
     }
     err <= ACY

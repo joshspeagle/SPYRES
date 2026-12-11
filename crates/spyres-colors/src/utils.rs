@@ -113,12 +113,12 @@ pub fn resolve_path(path: &str, mesa_dir: Option<&Path>) -> PathBuf {
 /// into observed flux at distance $d$ (`colors_utils.f90:36-47`).
 #[must_use]
 pub fn dilute_flux<T: RealScalar>(surface_flux: &[T], r: T, d: T) -> Vec<T> {
-    let ratio = r / d;
-    let scale = ratio * ratio;
+    let ratio = r.div_strict(d);
+    let scale = ratio.mul_strict(ratio);
     surface_flux
         .iter()
         .map(|&f| {
-            let out = f * scale;
+            let out = f.mul_strict(scale);
             // `colors_utils.f90:46` (`#1148`): `0 * Inf` generates
             // x86 SSE2 `-qNaN` (`0xFFF8_0000_0000_0000`).
             if !f.val().is_nan() && !scale.val().is_nan() && out.val().is_nan()
@@ -156,11 +156,18 @@ pub fn trapezoidal_integration<T: RealScalar>(
             expected: 2,
         });
     }
-    let half = T::from_f64(0.5);
     let mut sum = T::zero();
     for i in 0..(n - 1) {
-        let dx = T::from_f64(x[i + 1] - x[i]);
-        let next_sum = sum + half * dx * (y[i + 1] + y[i]);
+        // x86 operand order (`colors_utils.o:0x8188-0x81b3`, and the paired
+        // lanes at `0x8110-0x8165`): `(x(i+1) - x(i)) * 0.5`, then
+        // `* (y(i+1) + y(i))` and `sum + term`, each with the left operand as
+        // the destination (#1606).
+        let half_dx = T::from_f64(spyres_math::f_mul_mesa(
+            spyres_math::f_sub_mesa(x[i + 1], x[i]),
+            0.5,
+        ));
+        let next_sum =
+            sum.add_strict(half_dx.mul_strict(y[i + 1].add_strict(y[i])));
         sum = if !sum.val().is_nan()
             && !x[i].is_nan()
             && !x[i + 1].is_nan()
@@ -210,18 +217,38 @@ where
     }
     let mut sum = T::zero();
     let mut i = 0usize;
+    // Panels `0..n_vec` run in the paired SSE2 loop (`colors_utils.o:0x7d50-
+    // 0x7e0e`), the odd last panel in the scalar tail (`0x7e48-0x7ecd`); the
+    // two differ only in the operand order of `f1 * (h1 + h2)**2` (#1606).
+    let n_panels = (n - 1) / 2;
+    let n_vec = if n_panels >= 2 { n_panels & !1 } else { 0 };
     while i + 2 < n {
-        let h1 = x[i + 1] - x[i];
-        let h2 = x[i + 2] - x[i + 1];
-        let h12 = h1 + h2;
+        // Every operation below follows the object's operand order, the
+        // destination first: `h1 + h2` is `h2 + h1`, products of a data value
+        // and a coefficient have the coefficient as destination (#1606).
+        let h1 = spyres_math::f_sub_mesa(x[i + 1], x[i]);
+        let h2 = spyres_math::f_sub_mesa(x[i + 2], x[i + 1]);
+        let h12 = spyres_math::f_add_mesa(h2, h1);
+        let h1h2 = spyres_math::f_mul_mesa(h2, h1);
+        let h12_sq = T::from_f64(spyres_math::f_mul_mesa(h12, h12));
+        let c0 = spyres_math::f_sub_mesa(spyres_math::f_add_mesa(h1, h1), h2);
+        let c2 = spyres_math::f_sub_mesa(spyres_math::f_add_mesa(h2, h2), h1);
         let f0 = y_at(i);
         let f1 = y_at(i + 1);
         let f2 = y_at(i + 2);
-        let t0 = (f0 * T::from_f64(2.0 * h1 - h2)).div_f64(h1);
-        let t1 = (f1 * T::from_f64(h12 * h12)).div_f64(h1 * h2);
-        let t2 = (f2 * T::from_f64(2.0 * h2 - h1)).div_f64(h2);
-        let panel = T::from_f64(h12 / 6.0) * (t0 + t1 + t2);
-        let next_sum = sum + panel;
+        let t0 = T::from_f64(c0).mul_strict(f0).div_f64(h1);
+        let f1_h12_sq = if i / 2 < n_vec {
+            f1.mul_strict(h12_sq)
+        } else {
+            h12_sq.mul_strict(f1)
+        };
+        let t1 = f1_h12_sq.div_f64(h1h2);
+        let t2 = T::from_f64(c2).mul_strict(f2).div_f64(h2);
+        let panel = t1
+            .add_strict(t0)
+            .add_strict(t2)
+            .mul_strict(T::from_f64(spyres_math::f_div_mesa(h12, 6.0)));
+        let next_sum = sum.add_strict(panel);
         sum = if !sum.val().is_nan()
             && !f0.val().is_nan()
             && !f1.val().is_nan()
@@ -239,8 +266,13 @@ where
     if n.is_multiple_of(2) {
         let f_prev = y_at(n - 2);
         let f_last = y_at(n - 1);
-        let dx = T::from_f64(0.5 * (x[n - 1] - x[n - 2]));
-        let next_sum = sum + dx * (f_last + f_prev);
+        // `colors_utils.o:0x7ef4-0x7f1d`: as in the trapezoidal rule (#1606).
+        let half_dx = T::from_f64(spyres_math::f_mul_mesa(
+            spyres_math::f_sub_mesa(x[n - 1], x[n - 2]),
+            0.5,
+        ));
+        let next_sum =
+            sum.add_strict(half_dx.mul_strict(f_last.add_strict(f_prev)));
         sum = if !sum.val().is_nan()
             && !f_prev.val().is_nan()
             && !f_last.val().is_nan()
@@ -654,21 +686,30 @@ pub fn compute_interp_radius_lookup(
     {
         let mut d = 0.0_f64;
         if use_t {
-            let grid_t = (lt - t_min) / t_range;
-            let dt = norm_t - grid_t;
-            d += dt * dt;
+            let grid_t = spyres_math::f_div_mesa(
+                spyres_math::f_sub_mesa(lt, t_min),
+                t_range,
+            );
+            let dt = spyres_math::f_sub_mesa(norm_t, grid_t);
+            d = spyres_math::f_add_mesa(d, spyres_math::f_mul_mesa(dt, dt));
         }
         if use_g {
-            let grid_g = (lg - g_min) / g_range;
-            let dg = norm_g - grid_g;
-            d += dg * dg;
+            let grid_g = spyres_math::f_div_mesa(
+                spyres_math::f_sub_mesa(lg, g_min),
+                g_range,
+            );
+            let dg = spyres_math::f_sub_mesa(norm_g, grid_g);
+            d = spyres_math::f_add_mesa(d, spyres_math::f_mul_mesa(dg, dg));
         }
         if use_m {
-            let grid_m = (lm - m_min) / m_range;
-            let dm = norm_m - grid_m;
-            d += dm * dm;
+            let grid_m = spyres_math::f_div_mesa(
+                spyres_math::f_sub_mesa(lm, m_min),
+                m_range,
+            );
+            let dm = spyres_math::f_sub_mesa(norm_m, grid_m);
+            d = spyres_math::f_add_mesa(d, spyres_math::f_mul_mesa(dm, dm));
         }
-        let dist = d.sqrt();
+        let dist = spyres_math::f_sqrt_mesa(d);
         if dist < d_min {
             d_min = dist;
         }

@@ -336,3 +336,13 @@ issue = "#286"
 role = "campaign"
 expect_fail_when_run = false
 reason = "Needs the on-demand op_mono_op4stars bundle (about 1.3 GB resident while it runs), which no default fetch provides; run with --ignored and MESA_OP_MONO_DATA_PATH set. It checks setup_struct_info's 'hu' radiative accelerations (calc_g_rad_hu, set1_g_rad_hu) and update_rad_accel_face bit for bit against MESA 26.4.1 diffusion_procs output committed in benchmarks/fortran_mesa/op_mono_hu_radacc/."
+
+[[test_gaps]]
+kind = "rust_ignore"
+crate = "spyres-gyre"
+file = "crates/spyres-gyre/tests/gyre/lapack_dsvd_oracles.rs"
+test_name = "dgesvd_nan_input_info_records_match_sdk_liblapack_bit_for_bit"
+issue = "#1606"
+role = "physics_gap"
+expect_fail_when_run = true
+reason = "The 4 DGESVD records with a NaN entry in A (ids 40-43, INFO = 3) match the MESA SDK liblapack in INFO, WORK(1) and every non-NaN output, but 135 NaN outputs carry the opposite sign bit. The real arithmetic in crates/spyres-gyre/src/lapack/svd.rs is not yet routed through the spyres-math x86 NaN helpers (#1606 convention); the companion test compares every other record bit for bit."

@@ -58,6 +58,7 @@
     clippy::if_not_else
 )]
 
+use spyres_interp1d::exact::Real;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 use super::{fmax, hint_matters, imax, imin, zonfind_impl, UndefinedUpstream};
@@ -1328,16 +1329,19 @@ pub fn v_spline_db(
                     }
                     if i == imin + 1 && imin == 2 {
                         // L3340
-                        f[ix_f(2, i)] = f[ix_f(2, i)]
-                            - t * (f[ix_f(4, i - 1)] - f[ix_f(4, i - 2)]); // L3341
+                        f[ix_f(2, i)] = f[ix_f(2, i)].sub_strict(t.mul_strict(
+                            f[ix_f(4, i - 1)].sub_strict(f[ix_f(4, i - 2)]),
+                        ));
                     } else {
-                        f[ix_f(2, i)] = f[ix_f(2, i)] - t * f[ix_f(4, i - 1)]; // L3343
+                        f[ix_f(2, i)] = f[ix_f(2, i)]
+                            .sub_strict(t.mul_strict(f[ix_f(4, i - 1)])); // L3343
                     }
-                    f[ix_f(3, i)] = f[ix_f(3, i)] - t * f[ix_f(3, i - 1)]; // L3345
+                    f[ix_f(3, i)] = f[ix_f(3, i)]
+                        .sub_strict(t.mul_strict(f[ix_f(3, i - 1)])); // L3345
                 }
                 i = if lo3328 <= hi3328 { hi3328 + 1 } else { lo3328 };
             }
-            f[ix_f(3, imax)] = f[ix_f(3, imax)] / f[ix_f(2, imax)]; // L3348
+            f[ix_f(3, imax)] = f[ix_f(3, imax)].div_strict(f[ix_f(2, imax)]); // L3348
             {
                 let (lo3349, hi3349) = (1, imax - imin); // L3349
                 for ib_ in lo3349..=hi3349 {
@@ -1345,47 +1349,61 @@ pub fn v_spline_db(
                     i = imax - ib; // L3350
                     if i == 2 && imin == 2 {
                         // L3351
-                        f[ix_f(3, i)] = (f[ix_f(3, i)]
-                            - (f[ix_f(4, i)] - f[ix_f(4, i - 1)])
-                                * f[ix_f(3, i + 1)])
-                            / f[ix_f(2, i)]; // L3352
+                        f[ix_f(3, i)] = f[ix_f(3, i)]
+                            .sub_strict(
+                                f[ix_f(4, i)]
+                                    .sub_strict(f[ix_f(4, i - 1)])
+                                    .mul_strict(f[ix_f(3, i + 1)]),
+                            )
+                            .div_strict(f[ix_f(2, i)]); // L3352
                     } else {
-                        f[ix_f(3, i)] = (f[ix_f(3, i)]
-                            - f[ix_f(4, i)] * f[ix_f(3, i + 1)])
-                            / f[ix_f(2, i)]; // L3354
+                        f[ix_f(3, i)] = f[ix_f(3, i)]
+                            .sub_strict(
+                                f[ix_f(4, i)].mul_strict(f[ix_f(3, i + 1)]),
+                            )
+                            .div_strict(f[ix_f(2, i)]); // L3354
                     }
                 }
                 ib = if lo3349 <= hi3349 { hi3349 + 1 } else { lo3349 };
             }
-            f[ix_f(4, 1)] = x[1 as usize] - x[0 as usize]; // L3358
-            f[ix_f(4, n - 1)] = x[(n - 1) as usize] - x[(n - 1 - 1) as usize]; // L3359
+            f[ix_f(4, 1)] = x[1 as usize].sub_strict(x[0 as usize]); // L3358
+            f[ix_f(4, n - 1)] =
+                x[(n - 1) as usize].sub_strict(x[(n - 1 - 1) as usize]); // L3359
             if k_bc1 <= 0 || k_bc1 > 7 {
                 // L3361
-                f[ix_f(3, 1)] = (f[ix_f(3, 2)]
-                    * (f[ix_f(4, 1)] + f[ix_f(4, 2)])
-                    - f[ix_f(3, 3)] * f[ix_f(4, 1)])
-                    / f[ix_f(4, 2)]; // L3362
+                f[ix_f(3, 1)] = f[ix_f(3, 2)]
+                    .mul_strict(f[ix_f(4, 1)].add_strict(f[ix_f(4, 2)]))
+                    .sub_strict(f[ix_f(3, 3)].mul_strict(f[ix_f(4, 1)]))
+                    .div_strict(f[ix_f(4, 2)]); // L3362
             }
             if k_bcn <= 0 || k_bcn > 7 {
                 // L3365
-                f[ix_f(3, n)] = f[ix_f(3, n - 1)]
-                    + (f[ix_f(3, n - 1)] - f[ix_f(3, n - 2)])
-                        * f[ix_f(4, n - 1)]
-                        / f[ix_f(4, n - 2)]; // L3366
+                f[ix_f(3, n)] = f[ix_f(3, n - 1)].add_strict(
+                    f[ix_f(3, n - 1)]
+                        .sub_strict(f[ix_f(3, n - 2)])
+                        .mul_strict(f[ix_f(4, n - 1)])
+                        .div_strict(f[ix_f(4, n - 2)]),
+                ); // L3366
             }
         }
         {
             let (lo3371, hi3371) = (1, n - 1); // L3371
             for i_ in lo3371..=hi3371 {
                 i = i_;
-                f[ix_f(2, i)] = (f[ix_f(1, i + 1)] - f[ix_f(1, i)])
-                    / f[ix_f(4, i)]
-                    - f[ix_f(4, i)]
-                        * (f[ix_f(3, i + 1)] + 2.0e0_f64 * f[ix_f(3, i)]); // L3372
-                f[ix_f(4, i)] =
-                    (f[ix_f(3, i + 1)] - f[ix_f(3, i)]) / f[ix_f(4, i)]; // L3373
-                f[ix_f(3, i)] = 6.0e0_f64 * f[ix_f(3, i)]; // L3374
-                f[ix_f(4, i)] = 6.0e0_f64 * f[ix_f(4, i)]; // L3375
+                f[ix_f(2, i)] =
+                    f[ix_f(1, i + 1)]
+                        .sub_strict(f[ix_f(1, i)])
+                        .div_strict(f[ix_f(4, i)])
+                        .sub_strict(f[ix_f(4, i)].mul_strict(
+                            f[ix_f(3, i + 1)].add_strict(
+                                2.0e0_f64.mul_strict(f[ix_f(3, i)]),
+                            ),
+                        )); // L3372
+                f[ix_f(4, i)] = f[ix_f(3, i + 1)]
+                    .sub_strict(f[ix_f(3, i)])
+                    .div_strict(f[ix_f(4, i)]); // L3373
+                f[ix_f(3, i)] = 6.0e0_f64.mul_strict(f[ix_f(3, i)]); // L3374
+                f[ix_f(4, i)] = 6.0e0_f64.mul_strict(f[ix_f(4, i)]); // L3375
             }
             i = if lo3371 <= hi3371 { hi3371 + 1 } else { lo3371 };
         }
@@ -1395,10 +1413,14 @@ pub fn v_spline_db(
             f[ix_f(3, n)] = f[ix_f(3, 1)]; // L3379
             f[ix_f(4, n)] = f[ix_f(4, 1)]; // L3380
         } else {
-            hn = x[(n - 1) as usize] - x[(n - 1 - 1) as usize]; // L3382
-            f[ix_f(2, n)] = f[ix_f(2, n - 1)]
-                + hn * (f[ix_f(3, n - 1)] + 0.5e0_f64 * hn * f[ix_f(4, n - 1)]); // L3383
-            f[ix_f(3, n)] = f[ix_f(3, n - 1)] + hn * f[ix_f(4, n - 1)]; // L3384
+            hn = x[(n - 1) as usize].sub_strict(x[(n - 1 - 1) as usize]); // L3382
+            f[ix_f(2, n)] = f[ix_f(2, n - 1)].add_strict(hn.mul_strict(
+                f[ix_f(3, n - 1)].add_strict(
+                    0.5e0_f64.mul_strict(hn).mul_strict(f[ix_f(4, n - 1)]),
+                ),
+            )); // L3383
+            f[ix_f(3, n)] =
+                f[ix_f(3, n - 1)].add_strict(hn.mul_strict(f[ix_f(4, n - 1)])); // L3384
             f[ix_f(4, n)] = f[ix_f(4, n - 1)]; // L3385
             if k_bcn == 1 || k_bcn == 3 || k_bcn == 5 {
                 // L3386

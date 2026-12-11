@@ -556,12 +556,15 @@ fn test_item4_ion_offset_zero_norm() {
     let ineut = cat.get_by_name("neut").expect("neut").chem_id;
 
     let off_h1 = compute_ion_offset(&[0.0], &[ih1]).expect("h1 norm==0");
-    assert!(off_h1.is_nan());
-    assert!(compute_ion_offset_from_za(&[0.0], &[1], &[1.0]).is_nan());
+    assert_eq!(off_h1.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(
+        compute_ion_offset_from_za(&[0.0], &[1], &[1.0]).to_bits(),
+        0xFFF8_0000_0000_0000
+    );
 
     let off_3sp = compute_ion_offset(&[0.0, 0.0, 0.0], &[ih1, ihe4, ic12])
         .expect("3sp norm==0");
-    assert!(off_3sp.is_nan());
+    assert_eq!(off_3sp.to_bits(), 0xFFF8_0000_0000_0000);
 
     let off_neut = compute_ion_offset(&[0.0], &[ineut]).expect("neut norm==0");
     assert_bits(

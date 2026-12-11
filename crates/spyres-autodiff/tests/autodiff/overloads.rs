@@ -212,9 +212,9 @@ fn support_int_helpers_follow_the_runtime_and_object_semantics() {
     assert_eq!(log_int(1), 0.0);
     // NaN and signed zero: the second operand wins ties and NaNs.
     assert_eq!(max_real_int(f64::NAN, 1), 1.0);
-    assert!(max_int_real(1, f64::NAN).is_nan());
+    assert_eq!(max_int_real(1, f64::NAN).to_bits(), f64::NAN.to_bits());
     assert_eq!(min_real_int(f64::NAN, 1), 1.0);
-    assert!(min_int_real(1, f64::NAN).is_nan());
+    assert_eq!(min_int_real(1, f64::NAN).to_bits(), f64::NAN.to_bits());
     assert_eq!(max_int_real(0, -0.0).to_bits(), (-0.0_f64).to_bits());
     assert_eq!(min_real_int(0.0, 0).to_bits(), 0.0_f64.to_bits());
 }

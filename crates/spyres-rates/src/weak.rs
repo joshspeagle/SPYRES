@@ -231,10 +231,24 @@ fn eval_weaklib_raw(
     let dlambda_dln_t = LN10 * t9 * (decay * dldec_dt9 + capture * dlcap_dt9);
     let dlambda_dln_rho = decay * dldec_dly + capture * dlcap_dly;
 
-    let qneu = spyres_math::exp10(lneu) / lambda;
-    let dqneu_dln_t =
-        LN10 * t9 * qneu * dlneu_dt9 - dlambda_dln_t * qneu / lambda;
-    let dqneu_dln_rho = qneu * dlneu_dly - dlambda_dln_rho * qneu / lambda;
+    let qneu = spyres_math::f_div_mesa(spyres_math::exp10(lneu), lambda);
+    let dqneu_dln_t = spyres_math::f_sub_mesa(
+        spyres_math::f_mul_mesa(
+            spyres_math::f_mul_mesa(spyres_math::f_mul_mesa(LN10, t9), qneu),
+            dlneu_dt9,
+        ),
+        spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(dlambda_dln_t, qneu),
+            lambda,
+        ),
+    );
+    let dqneu_dln_rho = spyres_math::f_sub_mesa(
+        spyres_math::f_mul_mesa(qneu, dlneu_dly),
+        spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(dlambda_dln_rho, qneu),
+            lambda,
+        ),
+    );
 
     Ok((
         WeakRateEval {
@@ -340,26 +354,78 @@ fn eval_suzuki_raw(
         interp_chan(tab.has_capture, &tab.capture_nu)?;
 
     let (qneu, dqneu_dln_t, dqneu_dln_rho) = if lambda > 1.0e-30 {
-        let nu = capture_nu + decay_nu;
-        let qn = nu / lambda;
+        let nu = spyres_math::f_add_mesa(capture_nu, decay_nu);
+        let qn = spyres_math::f_div_mesa(nu, lambda);
         let mut dqn_dt = 0.0;
         let mut dqn_dr = 0.0;
         if nu > 1.0e-30 {
             if tab.has_decay {
-                dqn_dt += qn
-                    * ((decay_nu / nu) * dldec_nu_dlogt
-                        - (decay / lambda) * dldec_dlogt);
-                dqn_dr += qn
-                    * ((decay_nu / nu) * dldec_nu_dly
-                        - (decay / lambda) * dldec_dly);
+                dqn_dt = spyres_math::f_add_mesa(
+                    dqn_dt,
+                    spyres_math::f_mul_mesa(
+                        qn,
+                        spyres_math::f_sub_mesa(
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_div_mesa(decay_nu, nu),
+                                dldec_nu_dlogt,
+                            ),
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_div_mesa(decay, lambda),
+                                dldec_dlogt,
+                            ),
+                        ),
+                    ),
+                );
+                dqn_dr = spyres_math::f_add_mesa(
+                    dqn_dr,
+                    spyres_math::f_mul_mesa(
+                        qn,
+                        spyres_math::f_sub_mesa(
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_div_mesa(decay_nu, nu),
+                                dldec_nu_dly,
+                            ),
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_div_mesa(decay, lambda),
+                                dldec_dly,
+                            ),
+                        ),
+                    ),
+                );
             }
             if tab.has_capture {
-                dqn_dt += qn
-                    * ((capture_nu / nu) * dlcap_nu_dlogt
-                        - (capture / lambda) * dlcap_dlogt);
-                dqn_dr += qn
-                    * ((capture_nu / nu) * dlcap_nu_dly
-                        - (capture / lambda) * dlcap_dly);
+                dqn_dt = spyres_math::f_add_mesa(
+                    dqn_dt,
+                    spyres_math::f_mul_mesa(
+                        qn,
+                        spyres_math::f_sub_mesa(
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_div_mesa(capture_nu, nu),
+                                dlcap_nu_dlogt,
+                            ),
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_div_mesa(capture, lambda),
+                                dlcap_dlogt,
+                            ),
+                        ),
+                    ),
+                );
+                dqn_dr = spyres_math::f_add_mesa(
+                    dqn_dr,
+                    spyres_math::f_mul_mesa(
+                        qn,
+                        spyres_math::f_sub_mesa(
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_div_mesa(capture_nu, nu),
+                                dlcap_nu_dly,
+                            ),
+                            spyres_math::f_mul_mesa(
+                                spyres_math::f_div_mesa(capture, lambda),
+                                dlcap_dly,
+                            ),
+                        ),
+                    ),
+                );
             }
         }
         (qn, dqn_dt, dqn_dr)

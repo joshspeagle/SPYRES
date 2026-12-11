@@ -22,6 +22,7 @@
 )]
 
 use crate::gensr::{lir, vinta, LirState};
+use spyres_math::{f_add_mesa, f_div_mesa, f_sqrt_mesa, f_sub_mesa};
 
 /// Single-precision `1.e-10` promoted to double (`nrtssl.d.f:88`).
 const SP_1E_10: f64 = 1.0e-10_f32 as f64;
@@ -287,13 +288,20 @@ where
             let np = n - 1;
             let dx = x[n - 1] - x[np - 1];
             for i in 1..=ii {
-                let dydx =
-                    (y[(n - 1) * id + i - 1] - y[(np - 1) * id + i - 1]) / dx;
+                let dydx = f_div_mesa(
+                    f_sub_mesa(
+                        y[(n - 1) * id + i - 1],
+                        y[(np - 1) * id + i - 1],
+                    ),
+                    dx,
+                );
                 let fmean = 0.5_f64 * (f_buf[in1][i - 1] + f_buf[in0][i - 1]);
                 err[base + ii + i - 1] = dydx;
                 err[base + 2 * ii + i - 1] = fmean;
-                err[base + 3 * ii + i - 1] =
-                    (dydx - fmean) / (fmean.abs() + SP_1E_10);
+                err[base + 3 * ii + i - 1] = f_div_mesa(
+                    f_sub_mesa(dydx, fmean),
+                    f_add_mesa(fmean.abs(), SP_1E_10),
+                );
             }
         }
         std::mem::swap(&mut in0, &mut in1);
@@ -347,14 +355,14 @@ pub fn testri(
     let mut n1 = 0_usize;
     if el > SP_1E_6 {
         let elli = 1.0_f64 / (el * (el + 1.0_f64));
-        let ellis = elli.sqrt();
+        let ellis = f_sqrt_mesa(elli);
         let mut n = nc;
         while n <= nn {
             n1 += 1;
             let (y1, y2) = (y[(n - 1) * iy], y[(n - 1) * iy + 1]);
             let (r1, r2) = (yri[(n - 1) * iyri], yri[(n - 1) * iyri + 1]);
             wrk[w(3, n1)] =
-                x[n - 1] * (aa[(n - 1) * ia] * aa[(n - 1) * ia + 4]).sqrt();
+                x[n - 1] * f_sqrt_mesa(aa[(n - 1) * ia] * aa[(n - 1) * ia + 4]);
             wrk[w(4, n1)] = wrk[w(3, n1)] * (y1 - r1);
             wrk[w(5, n1)] = ellis * wrk[w(3, n1)] * (y2 - r2);
             wrk[w(6, n1)] = wrk[w(3, n1)] * y1;
@@ -373,7 +381,7 @@ pub fn testri(
             let y1 = y[(n - 1) * iy];
             let r1 = yri[(n - 1) * iyri];
             wrk[w(3, n1)] =
-                x[n - 1] * (aa[(n - 1) * ia] * aa[(n - 1) * ia + 4]).sqrt();
+                x[n - 1] * f_sqrt_mesa(aa[(n - 1) * ia] * aa[(n - 1) * ia + 4]);
             wrk[w(4, n1)] = wrk[w(3, n1)] * (y1 - r1);
             wrk[w(6, n1)] = wrk[w(3, n1)] * y1;
             x1[n1 - 1] = x[n - 1];

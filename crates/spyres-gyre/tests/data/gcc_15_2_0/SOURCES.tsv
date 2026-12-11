@@ -1,0 +1,17 @@
+# GCC 15.2.0 runtime sources (libquadmath, libgfortran) transcribed by crates/spyres-gyre/src/quadmath.rs for GYRE's real(16) tidal quadrature (#170)
+# source: https://github.com/gcc-mirror/gcc tag releases/gcc-15.2.0 (commit 5115c7e447fc07457443df874bf57840e8316d5f), the GCC of MESA SDK x86_64-linux-26.6.1,
+#   fetched per file from https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-15.2.0/<path>
+# license: LGPL-2.1-or-later (libquadmath, from GNU C Library ldbl-128) and GPL-3.0-or-later with the GCC Runtime Library Exception (libgfortran)
+# used by tests/dashboard_docs/test_docs_snippets.py to resolve libquadmath/... and libgfortran/... citations
+# columns: path, line_count, sha256
+libgfortran/generated/pow_r16_i4.c	75	f1d9922affdece164bc1df8d9e439cda2926ab073219d481e894296a81e3a63f
+libquadmath/math/atan2q.c	120	1e856b595c37ffaca2fbd1a0ba7116f3241b02a3e81072b033991b796c4ec8bc
+libquadmath/math/atanq.c	248	ee88ebcbfbfdb6f28c7631c688e54b9e412e04b628d9fd1acb7a0c2a50acd7b7
+libquadmath/math/cosq.c	83	db5be32ca17d69ccb403f61f31c67f33de819e3dc9c9d0e99dbf0fda56d1de1d
+libquadmath/math/cosq_kernel.c	130	8d0b08c0c13d017b4edc7cdb59b7d5be714b06771a463bf02eec4ef77adbe81a
+libquadmath/math/rem_pio2q.c	587	21a8c1e7d27b42fe0ec04e32ee33b3e5ac5c915f95f387a343de12158025aadc
+libquadmath/math/sincos_table.c	697	91a92d45d1a4dddbc7b9309d83fc431c71a72427a133c90c0bf06c76b937f5a0
+libquadmath/math/sinq.c	83	864401da92768263b1dc685f12ba4c172d85dbe14499b711d1f1be5e4d995161
+libquadmath/math/sinq_kernel.c	133	557511914be5335cd3d8fee7167fa0ac86119ae94b458bfa5fd9e9574bd68dd3
+libquadmath/math/sqrtq.c	89	b297661aef35ca44356abe2273171ac5101032259dc11007e107ddf33f2bde13
+libquadmath/quadmath-imp.h	345	6cebe5f1d0eb3b1eb2f790b28f38956ca4929e2be357cbcd20926d88bb5a1b4b

@@ -13,6 +13,7 @@
 
 use super::{ix, lsame, LapackError};
 use crate::fcomplex::Cplx;
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
@@ -21,15 +22,11 @@ fn bad(routine: &'static str, info: i32) -> LapackError {
     LapackError::IllegalArgument { routine, info }
 }
 
-fn unported(routine: &'static str, lines: &'static str) -> LapackError {
-    LapackError::UnportedPath { routine, lines }
-}
-
 /// `DCABS1` (`BLAS/SRC/dcabs1.f:61`): `|Re z| + |Im z|`.
 #[must_use]
 #[inline]
 pub fn dcabs1(z: Cplx) -> f64 {
-    z.re.abs() + z.im.abs()
+    f_add_mesa(z.re.abs(), z.im.abs())
 }
 
 /// `DZASUM` (`BLAS/SRC/dzasum.f`): sum of `|Re z| + |Im z|`.
@@ -40,7 +37,7 @@ pub fn dzasum(n: usize, zx: &[Cplx], incx: usize) -> f64 {
     }
     let mut stemp = 0.0_f64;
     for i in 0..n {
-        stemp += dcabs1(zx[i * incx]);
+        stemp = f_add_mesa(stemp, dcabs1(zx[i * incx]));
     }
     stemp
 }
@@ -159,7 +156,7 @@ pub fn zdscal(n: usize, da: f64, zx: &mut [Cplx], incx: usize) {
     }
     for i in 0..n {
         let z = zx[i * incx];
-        zx[i * incx] = Cplx::new(da * z.re, da * z.im);
+        zx[i * incx] = Cplx::new(f_mul_mesa(da, z.re), f_mul_mesa(da, z.im));
     }
 }
 
@@ -200,13 +197,7 @@ pub fn zswap_in(
 }
 
 /// `ZCOPY` (`BLAS/SRC/zcopy.f`).
-pub fn zcopy(
-    n: usize,
-    zx: &[Cplx],
-    incx: usize,
-    zy: &mut [Cplx],
-    incy: usize,
-) {
+pub fn zcopy(n: usize, zx: &[Cplx], incx: usize, zy: &mut [Cplx], incy: usize) {
     for i in 0..n {
         zy[i * incy] = zx[i * incx];
     }
@@ -377,14 +368,13 @@ pub fn zgerc(
     Ok(())
 }
 
-/// `ZGEMM` (`BLAS/SRC/zgemm.f`), `TRANSA = TRANSB = 'N'` only:
-/// `C = alpha*A*B + beta*C`.
+/// `ZGEMM` (`BLAS/SRC/zgemm.f`): `C = alpha*op(A)*op(B) + beta*C` with
+/// `op(X) = X`, `X**T` or `X**H`.
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] as upstream; [`LapackError::UnportedPath`]
-/// for transposed or conjugated operands (lines 321-472).
-#[allow(clippy::many_single_char_names)]
+/// [`LapackError::IllegalArgument`] as upstream.
+#[allow(clippy::many_single_char_names, clippy::too_many_lines)]
 pub fn zgemm(
     transa: u8,
     transb: u8,
@@ -400,21 +390,21 @@ pub fn zgemm(
     c: &mut [Cplx],
     ldc: usize,
 ) -> Result<(), LapackError> {
+    // zgemm.f:231-244
     let nota = lsame(transa, b'N');
     let notb = lsame(transb, b'N');
     let conja = lsame(transa, b'C');
     let conjb = lsame(transb, b'C');
+    let nrowa = if nota { m } else { k };
+    let nrowb = if notb { k } else { n };
+    // zgemm.f:248-270
     if !nota && !conja && !lsame(transa, b'T') {
         return Err(bad("ZGEMM", 1));
     } else if !notb && !conjb && !lsame(transb, b'T') {
         return Err(bad("ZGEMM", 2));
-    }
-    if !(nota && notb) {
-        return Err(unported("ZGEMM", "321-472"));
-    }
-    if lda < m.max(1) {
+    } else if lda < nrowa.max(1) {
         return Err(bad("ZGEMM", 8));
-    } else if ldb < k.max(1) {
+    } else if ldb < nrowb.max(1) {
         return Err(bad("ZGEMM", 10));
     } else if ldc < m.max(1) {
         return Err(bad("ZGEMM", 13));
@@ -435,34 +425,92 @@ pub fn zgemm(
         }
         return Ok(());
     }
-    // C := alpha*A*B + beta*C (zgemm.f:304-320)
-    for j in 1..=n {
-        if beta.is_zero() {
-            for i in 1..=m {
-                c[ix(i, j, ldc)] = ZERO;
+    // `TEMP` accumulated over L, then `C(I,J) = ALPHA*TEMP` or
+    // `ALPHA*TEMP + BETA*C(I,J)` (the transposed-A forms).
+    let dot_form =
+        |c: &mut [Cplx], elem: &dyn Fn(usize, usize, usize) -> Cplx| {
+            for j in 1..=n {
+                for i in 1..=m {
+                    let mut temp = ZERO;
+                    for l in 1..=k {
+                        temp = temp + elem(i, j, l);
+                    }
+                    c[ix(i, j, ldc)] = if beta.is_zero() {
+                        alpha * temp
+                    } else {
+                        alpha * temp + beta * c[ix(i, j, ldc)]
+                    };
+                }
             }
-        } else if !beta.feq(ONE) {
-            for i in 1..=m {
-                c[ix(i, j, ldc)] = beta * c[ix(i, j, ldc)];
+        };
+    // `C(:,J)` scaled by `BETA`, then `C(I,J) = C(I,J) + TEMP*A(I,L)` with
+    // `TEMP = ALPHA*op(B)(L,J)` (the untransposed-A forms).
+    let axpy_form = |c: &mut [Cplx], bel: &dyn Fn(usize, usize) -> Cplx| {
+        for j in 1..=n {
+            if beta.is_zero() {
+                for i in 1..=m {
+                    c[ix(i, j, ldc)] = ZERO;
+                }
+            } else if !beta.feq(ONE) {
+                for i in 1..=m {
+                    c[ix(i, j, ldc)] = beta * c[ix(i, j, ldc)];
+                }
+            }
+            for l in 1..=k {
+                let temp = alpha * bel(l, j);
+                for i in 1..=m {
+                    c[ix(i, j, ldc)] =
+                        c[ix(i, j, ldc)] + temp * a[ix(i, l, lda)];
+                }
             }
         }
-        for l in 1..=k {
-            let temp = alpha * b[ix(l, j, ldb)];
-            for i in 1..=m {
-                c[ix(i, j, ldc)] = c[ix(i, j, ldc)] + temp * a[ix(i, l, lda)];
-            }
+    };
+    if notb {
+        if nota {
+            // C := alpha*A*B + beta*C (zgemm.f:304-320)
+            axpy_form(c, &|l, j| b[ix(l, j, ldb)]);
+        } else if conja {
+            // C := alpha*A**H*B + beta*C (zgemm.f:325-337)
+            dot_form(c, &|i, j, l| a[ix(l, i, lda)].conj() * b[ix(l, j, ldb)]);
+        } else {
+            // C := alpha*A**T*B + beta*C (zgemm.f:342-354)
+            dot_form(c, &|i, j, l| a[ix(l, i, lda)] * b[ix(l, j, ldb)]);
         }
+    } else if nota {
+        if conjb {
+            // C := alpha*A*B**H + beta*C (zgemm.f:361-377)
+            axpy_form(c, &|l, j| b[ix(j, l, ldb)].conj());
+        } else {
+            // C := alpha*A*B**T + beta*C (zgemm.f:382-398)
+            axpy_form(c, &|l, j| b[ix(j, l, ldb)]);
+        }
+    } else if conja {
+        if conjb {
+            // C := alpha*A**H*B**H + beta*C (zgemm.f:405-417)
+            dot_form(c, &|i, j, l| {
+                a[ix(l, i, lda)].conj() * b[ix(j, l, ldb)].conj()
+            });
+        } else {
+            // C := alpha*A**H*B**T + beta*C (zgemm.f:422-434)
+            dot_form(c, &|i, j, l| a[ix(l, i, lda)].conj() * b[ix(j, l, ldb)]);
+        }
+    } else if conjb {
+        // C := alpha*A**T*B**H + beta*C (zgemm.f:441-453)
+        dot_form(c, &|i, j, l| a[ix(l, i, lda)] * b[ix(j, l, ldb)].conj());
+    } else {
+        // C := alpha*A**T*B**T + beta*C (zgemm.f:458-470)
+        dot_form(c, &|i, j, l| a[ix(l, i, lda)] * b[ix(j, l, ldb)]);
     }
     Ok(())
 }
 
-/// `ZTRSM` (`BLAS/SRC/ztrsm.f`), `SIDE = 'L'` only: solve
-/// `op(A)*X = alpha*B` (`op(A) = A`, `A**T` or `A**H`), overwriting `B`.
+/// `ZTRSM` (`BLAS/SRC/ztrsm.f`): solve `op(A)*X = alpha*B` (`SIDE = 'L'`)
+/// or `X*op(A) = alpha*B` (`SIDE = 'R'`), `op(A) = A`, `A**T` or `A**H`,
+/// overwriting `B`.
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] as upstream; [`LapackError::UnportedPath`]
-/// for `SIDE = 'R'` (lines 354-468).
+/// [`LapackError::IllegalArgument`] as upstream.
 #[allow(clippy::many_single_char_names)]
 pub fn ztrsm(
     side: u8,
@@ -510,7 +558,8 @@ pub fn ztrsm(
         return Ok(());
     }
     if !lside {
-        return Err(unported("ZTRSM", "354-468"));
+        ztrsm_right(upper, transa, noconj, nounit, m, n, alpha, a, lda, b, ldb);
+        return Ok(());
     }
     if lsame(transa, b'N') {
         // B := alpha*inv(A)*B (ztrsm.f:278-310)
@@ -600,6 +649,98 @@ pub fn ztrsm(
         }
     }
     Ok(())
+}
+
+/// The `SIDE = 'R'` branch of `ZTRSM` (`BLAS/SRC/ztrsm.f:354-468`):
+/// `B := alpha*B*inv(op(A))`.
+#[allow(clippy::too_many_arguments, clippy::many_single_char_names)]
+fn ztrsm_right(
+    upper: bool,
+    transa: u8,
+    noconj: bool,
+    nounit: bool,
+    m: usize,
+    n: usize,
+    alpha: Cplx,
+    a: &[Cplx],
+    lda: usize,
+    b: &mut [Cplx],
+    ldb: usize,
+) {
+    // `B(:,J) = B(:,J) - T*B(:,K)` for `J /= K`.
+    let sub_col = |b: &mut [Cplx], j: usize, k: usize, t: Cplx| {
+        for i in 1..=m {
+            b[ix(i, j, ldb)] = b[ix(i, j, ldb)] - t * b[ix(i, k, ldb)];
+        }
+    };
+    // `B(:,J) = T*B(:,J)`.
+    let scale_col = |b: &mut [Cplx], j: usize, t: Cplx| {
+        for i in 1..=m {
+            b[ix(i, j, ldb)] = t * b[ix(i, j, ldb)];
+        }
+    };
+    if lsame(transa, b'N') {
+        // B := alpha*B*inv(A) (ztrsm.f:356-400)
+        let col =
+            |b: &mut [Cplx], j: usize, ks: &mut dyn Iterator<Item = usize>| {
+                if !alpha.feq(ONE) {
+                    scale_col(b, j, alpha);
+                }
+                for k in ks {
+                    if !a[ix(k, j, lda)].is_zero() {
+                        sub_col(b, j, k, a[ix(k, j, lda)]);
+                    }
+                }
+                if nounit {
+                    let temp = ONE / a[ix(j, j, lda)];
+                    scale_col(b, j, temp);
+                }
+            };
+        if upper {
+            for j in 1..=n {
+                col(b, j, &mut (1..j));
+            }
+        } else {
+            for j in (1..=n).rev() {
+                col(b, j, &mut (j + 1..=n));
+            }
+        }
+    } else {
+        // B := alpha*B*inv(A**T) or alpha*B*inv(A**H) (ztrsm.f:401-466)
+        let col =
+            |b: &mut [Cplx], k: usize, js: &mut dyn Iterator<Item = usize>| {
+                if nounit {
+                    let temp = if noconj {
+                        ONE / a[ix(k, k, lda)]
+                    } else {
+                        ONE / a[ix(k, k, lda)].conj()
+                    };
+                    scale_col(b, k, temp);
+                }
+                for j in js {
+                    if !a[ix(j, k, lda)].is_zero() {
+                        let temp = if noconj {
+                            a[ix(j, k, lda)]
+                        } else {
+                            a[ix(j, k, lda)].conj()
+                        };
+                        sub_col(b, j, k, temp);
+                    }
+                }
+                if !alpha.feq(ONE) {
+                    scale_col(b, k, alpha);
+                }
+            };
+        if upper {
+            for k in (1..=n).rev() {
+                col(b, k, &mut (1..k));
+            }
+        } else {
+            for k in 1..=n {
+                col(b, k, &mut (k + 1..=n));
+            }
+        }
+    }
 }
 
 /// `ZTRSV` (`BLAS/SRC/ztrsv.f`): solve `op(A)*x = b`, `op(A) = A`,
@@ -712,6 +853,266 @@ pub fn ztrsv(
                 }
             }
             x[jx] = temp;
+        }
+    }
+    Ok(())
+}
+
+/// `ZTRMM` (`BLAS/SRC/ztrmm.f`) with `SIDE = 'R'`: `B = alpha*B*op(A)`,
+/// `A` upper or lower triangular, `op(A) = A`, `A**T` or `A**H`.
+///
+/// # Errors
+///
+/// [`LapackError::IllegalArgument`] as upstream's argument checks.
+#[allow(clippy::many_single_char_names)]
+pub fn ztrmm_right(
+    uplo: u8,
+    transa: u8,
+    diag: u8,
+    m: usize,
+    n: usize,
+    alpha: Cplx,
+    a: &[Cplx],
+    lda: usize,
+    b: &mut [Cplx],
+    ldb: usize,
+) -> Result<(), LapackError> {
+    // ztrmm.f:217-251 (NROWA = N)
+    let noconj = lsame(transa, b'T');
+    let nounit = lsame(diag, b'N');
+    let upper = lsame(uplo, b'U');
+    if !upper && !lsame(uplo, b'L') {
+        return Err(bad("ZTRMM ", 2));
+    } else if !lsame(transa, b'N')
+        && !lsame(transa, b'T')
+        && !lsame(transa, b'C')
+    {
+        return Err(bad("ZTRMM ", 3));
+    } else if !lsame(diag, b'U') && !lsame(diag, b'N') {
+        return Err(bad("ZTRMM ", 4));
+    } else if lda < n.max(1) {
+        return Err(bad("ZTRMM ", 9));
+    } else if ldb < m.max(1) {
+        return Err(bad("ZTRMM ", 11));
+    }
+    // ztrmm.f:255-266
+    if m == 0 || n == 0 {
+        return Ok(());
+    }
+    if alpha.is_zero() {
+        for j in 1..=n {
+            for i in 1..=m {
+                b[ix(i, j, ldb)] = ZERO;
+            }
+        }
+        return Ok(());
+    }
+    if lsame(transa, b'N') {
+        if upper {
+            // B := alpha*B*A, upper (ztrmm.f:349-364)
+            for j in (1..=n).rev() {
+                let mut temp = alpha;
+                if nounit {
+                    temp = temp * a[ix(j, j, lda)];
+                }
+                for i in 1..=m {
+                    b[ix(i, j, ldb)] = temp * b[ix(i, j, ldb)];
+                }
+                for k in 1..j {
+                    if !a[ix(k, j, lda)].is_zero() {
+                        let temp = alpha * a[ix(k, j, lda)];
+                        for i in 1..=m {
+                            b[ix(i, j, ldb)] =
+                                b[ix(i, j, ldb)] + temp * b[ix(i, k, ldb)];
+                        }
+                    }
+                }
+            }
+        } else {
+            // B := alpha*B*A, lower (ztrmm.f:366-380)
+            for j in 1..=n {
+                let mut temp = alpha;
+                if nounit {
+                    temp = temp * a[ix(j, j, lda)];
+                }
+                for i in 1..=m {
+                    b[ix(i, j, ldb)] = temp * b[ix(i, j, ldb)];
+                }
+                for k in j + 1..=n {
+                    if !a[ix(k, j, lda)].is_zero() {
+                        let temp = alpha * a[ix(k, j, lda)];
+                        for i in 1..=m {
+                            b[ix(i, j, ldb)] =
+                                b[ix(i, j, ldb)] + temp * b[ix(i, k, ldb)];
+                        }
+                    }
+                }
+            }
+        }
+    } else if upper {
+        // B := alpha*B*A**T or alpha*B*A**H, upper (ztrmm.f:386-413)
+        for k in 1..=n {
+            for j in 1..k {
+                if !a[ix(j, k, lda)].is_zero() {
+                    let temp = if noconj {
+                        alpha * a[ix(j, k, lda)]
+                    } else {
+                        alpha * a[ix(j, k, lda)].conj()
+                    };
+                    for i in 1..=m {
+                        b[ix(i, j, ldb)] =
+                            b[ix(i, j, ldb)] + temp * b[ix(i, k, ldb)];
+                    }
+                }
+            }
+            let mut temp = alpha;
+            if nounit {
+                temp = if noconj {
+                    temp * a[ix(k, k, lda)]
+                } else {
+                    temp * a[ix(k, k, lda)].conj()
+                };
+            }
+            if !temp.feq(ONE) {
+                for i in 1..=m {
+                    b[ix(i, k, ldb)] = temp * b[ix(i, k, ldb)];
+                }
+            }
+        }
+    } else {
+        // B := alpha*B*A**T or alpha*B*A**H, lower (ztrmm.f:415-441)
+        for k in (1..=n).rev() {
+            for j in k + 1..=n {
+                if !a[ix(j, k, lda)].is_zero() {
+                    let temp = if noconj {
+                        alpha * a[ix(j, k, lda)]
+                    } else {
+                        alpha * a[ix(j, k, lda)].conj()
+                    };
+                    for i in 1..=m {
+                        b[ix(i, j, ldb)] =
+                            b[ix(i, j, ldb)] + temp * b[ix(i, k, ldb)];
+                    }
+                }
+            }
+            let mut temp = alpha;
+            if nounit {
+                temp = if noconj {
+                    temp * a[ix(k, k, lda)]
+                } else {
+                    temp * a[ix(k, k, lda)].conj()
+                };
+            }
+            if !temp.feq(ONE) {
+                for i in 1..=m {
+                    b[ix(i, k, ldb)] = temp * b[ix(i, k, ldb)];
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `ZTRMV` (`BLAS/SRC/ztrmv.f`) with `INCX = 1`: `x = op(A)*x`, `A`
+/// triangular, `op(A) = A`, `A**T` or `A**H`.
+///
+/// # Errors
+///
+/// [`LapackError::IllegalArgument`] as upstream's argument checks.
+pub fn ztrmv(
+    uplo: u8,
+    trans: u8,
+    diag: u8,
+    n: usize,
+    a: &[Cplx],
+    lda: usize,
+    x: &mut [Cplx],
+) -> Result<(), LapackError> {
+    // ztrmv.f:184-208
+    if !lsame(uplo, b'U') && !lsame(uplo, b'L') {
+        return Err(bad("ZTRMV ", 1));
+    } else if !lsame(trans, b'N') && !lsame(trans, b'T') && !lsame(trans, b'C')
+    {
+        return Err(bad("ZTRMV ", 2));
+    } else if !lsame(diag, b'U') && !lsame(diag, b'N') {
+        return Err(bad("ZTRMV ", 3));
+    } else if lda < n.max(1) {
+        return Err(bad("ZTRMV ", 6));
+    }
+    if n == 0 {
+        return Ok(());
+    }
+    let noconj = lsame(trans, b'T');
+    let nounit = lsame(diag, b'N');
+    if lsame(trans, b'N') {
+        if lsame(uplo, b'U') {
+            // x := A*x, upper (ztrmv.f:231-239)
+            for j in 1..=n {
+                if !x[j - 1].is_zero() {
+                    let temp = x[j - 1];
+                    for i in 1..j {
+                        x[i - 1] = x[i - 1] + temp * a[ix(i, j, lda)];
+                    }
+                    if nounit {
+                        x[j - 1] = x[j - 1] * a[ix(j, j, lda)];
+                    }
+                }
+            }
+        } else {
+            // x := A*x, lower (ztrmv.f:257-265)
+            for j in (1..=n).rev() {
+                if !x[j - 1].is_zero() {
+                    let temp = x[j - 1];
+                    for i in (j + 1..=n).rev() {
+                        x[i - 1] = x[i - 1] + temp * a[ix(i, j, lda)];
+                    }
+                    if nounit {
+                        x[j - 1] = x[j - 1] * a[ix(j, j, lda)];
+                    }
+                }
+            }
+        }
+    } else if lsame(uplo, b'U') {
+        // x := A**T*x or A**H*x, upper (ztrmv.f:289-303)
+        for j in (1..=n).rev() {
+            let mut temp = x[j - 1];
+            if noconj {
+                if nounit {
+                    temp = temp * a[ix(j, j, lda)];
+                }
+                for i in (1..j).rev() {
+                    temp = temp + a[ix(i, j, lda)] * x[i - 1];
+                }
+            } else {
+                if nounit {
+                    temp = temp * a[ix(j, j, lda)].conj();
+                }
+                for i in (1..j).rev() {
+                    temp = temp + a[ix(i, j, lda)].conj() * x[i - 1];
+                }
+            }
+            x[j - 1] = temp;
+        }
+    } else {
+        // x := A**T*x or A**H*x, lower (ztrmv.f:328-342)
+        for j in 1..=n {
+            let mut temp = x[j - 1];
+            if noconj {
+                if nounit {
+                    temp = temp * a[ix(j, j, lda)];
+                }
+                for i in j + 1..=n {
+                    temp = temp + a[ix(i, j, lda)] * x[i - 1];
+                }
+            } else {
+                if nounit {
+                    temp = temp * a[ix(j, j, lda)].conj();
+                }
+                for i in j + 1..=n {
+                    temp = temp + a[ix(i, j, lda)].conj() * x[i - 1];
+                }
+            }
+            x[j - 1] = temp;
         }
     }
     Ok(())

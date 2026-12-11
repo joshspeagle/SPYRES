@@ -115,7 +115,10 @@ impl AccurateAdr {
         let inv_x2 = spyres_math::powm1(spyres_math::pow2(x.val));
         let mut d1 = [0.0; 33];
         for (slot, &dx) in d1.iter_mut().zip(&x.d1) {
-            *slot = -spyres_math::f_mul_mesa(dx * op1, inv_x2);
+            *slot = spyres_autodiff::f_neg_bits(spyres_math::f_mul_mesa(
+                spyres_math::f_mul_mesa(dx, op1),
+                inv_x2,
+            ));
         }
         Self {
             sum: Adr::new(

@@ -1436,8 +1436,8 @@ impl<'a> Mode<'a> {
     }
 }
 
-/// `wave_t(bp, st, id)` for the radial BVP (`wave_t_hom_` and
-/// `wave_t_y_`, `rad_bvp_m.fypp:152-339`).
+/// `wave_t(bp, st, id)` for the radial BVP (`wave_t_hom_`,
+/// `gyre/gyre/src/rad/rad_bvp_m.fypp:152-184`).
 ///
 /// # Errors
 ///
@@ -1450,14 +1450,70 @@ pub fn rad_wave_hom<'a>(
 ) -> Result<Wave<'a>, GyreError> {
     bp.build(omega, true, tap)?;
     bp.factor()?;
-    let mut y = bp.soln_vec_hom()?;
-    let n = bp.n();
-    for j in 0..n {
+    let y = bp.soln_vec_hom()?;
+    rad_wave_canonical(bp, omega, y, id)
+}
+
+/// `wave_t(bp, st, z_i, z_o, id)` for the radial BVP (`wave_t_inhom_`,
+/// `gyre/gyre/src/rad/rad_bvp_m.fypp:188-225`).
+///
+/// # Errors
+///
+/// Component and wave construction errors.
+///
+/// # Panics
+///
+/// When `z_i` or `z_o` has the wrong length (`CHECK_BOUNDS`).
+pub fn rad_wave_inhom<'a>(
+    bp: &mut RadBvp<'a>,
+    omega: f64,
+    z_i: &[f64],
+    z_o: &[f64],
+    id: i32,
+    tap: &mut dyn GyreTap,
+) -> Result<Wave<'a>, GyreError> {
+    assert_eq!(z_i.len(), bp.n_i(), "CHECK_BOUNDS(SIZE(z_i), n_i)");
+    assert_eq!(z_o.len(), bp.n_o(), "CHECK_BOUNDS(SIZE(z_o), n_o)");
+    bp.build(omega, true, tap)?;
+    bp.factor()?;
+    let y = bp.soln_vec_inhom(z_i, z_o)?;
+    rad_wave_canonical(bp, omega, y, id)
+}
+
+/// Conversion to canonical form (`trans_vars(..., from=.FALSE.)`), then
+/// `wave_t_y_`.
+fn rad_wave_canonical<'a>(
+    bp: &RadBvp<'a>,
+    omega: f64,
+    mut y: Vec<f64>,
+    id: i32,
+) -> Result<Wave<'a>, GyreError> {
+    for j in 0..bp.n() {
         let yj = bp.tr.trans_vars_to([y[2 * j], y[2 * j + 1]], j, omega)?;
         y[2 * j] = yj[0];
         y[2 * j + 1] = yj[1];
     }
-    // wave_t_y_
+    rad_wave_y(bp, omega, &y, id)
+}
+
+/// `wave_t_y_(bp, st, y, id)` for the radial BVP
+/// (`gyre/gyre/src/rad/rad_bvp_m.fypp:229-339`).
+///
+/// # Errors
+///
+/// Model, quasi-adiabatic evaluation and wave construction errors.
+///
+/// # Panics
+///
+/// When `y` is not `2 n` long (`CHECK_BOUNDS`).
+pub fn rad_wave_y<'a>(
+    bp: &RadBvp<'a>,
+    omega: f64,
+    y: &[f64],
+    id: i32,
+) -> Result<Wave<'a>, GyreError> {
+    let n = bp.n();
+    assert_eq!(y.len(), 2 * n, "CHECK_BOUNDS(SHAPE(y), (n_e, n))");
     let cx = bp.cx;
     let ml = cx.ml;
     let mut c_1 = vec![0.0; n];
@@ -1491,24 +1547,34 @@ pub fn rad_wave_hom<'a>(
     for v in &mut eul_phi {
         *v = *v - e_n - y4_n;
     }
-    let mut y_c = vec![Cplx::from_real(0.0); 6 * n];
+    // y_g(1:2,:) = y; y_g(3,:) = y_3 = c_1*eul_phi; y_g(4,:) = y_4
+    let mut y_g = vec![0.0; 4 * n];
     for j in 0..n {
-        y_c[6 * j] = Cplx::from_real(y[2 * j]);
-        y_c[6 * j + 1] = Cplx::from_real(y[2 * j + 1]);
-        y_c[6 * j + 2] = Cplx::from_real(c_1[j] * eul_phi[j]);
-        y_c[6 * j + 3] = Cplx::from_real(y_4[j]);
+        y_g[4 * j] = y[2 * j];
+        y_g[4 * j + 1] = y[2 * j + 1];
+        y_g[4 * j + 2] = c_1[j] * eul_phi[j];
+        y_g[4 * j + 3] = y_4[j];
     }
+    // st_c = state_ct(CMPLX(st%omega, KIND=RD), st%omega)
+    let st_c = StateC {
+        omega: Cplx::from_real(omega),
+        omega_r: omega,
+    };
+    let y_c = if let Some(qe) = &bp.qe {
+        // `gyre/gyre/src/rad/rad_bvp_m.fypp:320`
+        qe.y_qad(cx, &st_c, &y_g)?
+    } else {
+        let mut y_c = vec![Cplx::from_real(0.0); 6 * n];
+        for j in 0..n {
+            for r in 0..4 {
+                y_c[6 * j + r] = Cplx::from_real(y_g[4 * j + r]);
+            }
+        }
+        y_c
+    };
     let discrim = ExtC::from_extr(bp.det()?);
     Wave::new(
-        Cplx::from_real(omega),
-        y_c,
-        discrim,
-        cx,
-        &bp.gr,
-        &bp.md_p,
-        &bp.nm_p,
-        &bp.os_p,
-        id,
+        st_c.omega, y_c, discrim, cx, &bp.gr, &bp.md_p, &bp.nm_p, &bp.os_p, id,
     )
 }
 

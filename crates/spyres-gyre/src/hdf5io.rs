@@ -41,6 +41,10 @@ fn fmt_err(what: &'static str) -> GyreError {
 enum Data {
     I32(Vec<i32>),
     F64(Vec<f64>),
+    /// Complex reals as (`re`, `im`) pairs: ForUM's compound file type of
+    /// two `H5T_IEEE_F64LE` members `re` and `im`
+    /// (`gyre/gyre/src/forum/src/lib/hdf5io_m.fypp:996-1015`). Written only.
+    C128(Vec<f64>),
 }
 
 /// An attribute or dataset: shape (`None` for a scalar dataspace) and data.
@@ -154,6 +158,7 @@ fn as_f64(d: &Data) -> Vec<f64> {
     match d {
         Data::F64(v) => v.clone(),
         Data::I32(v) => v.iter().map(|&i| f64::from(i)).collect(),
+        Data::C128(_) => Vec::new(),
     }
 }
 
@@ -180,7 +185,9 @@ impl H5Read for GroupRef<'_> {
             Data::I32(v) => {
                 v.first().copied().ok_or(fmt_err("empty attribute"))
             }
-            Data::F64(_) => Err(fmt_err("no conversion from float to integer")),
+            Data::F64(_) | Data::C128(_) => {
+                Err(fmt_err("no conversion from float to integer"))
+            }
         }
     }
 
@@ -259,6 +266,96 @@ impl GroupRef<'_> {
         } else {
             Ok(())
         }
+    }
+
+    fn put_dset(
+        &mut self,
+        name: &str,
+        shape: &[usize],
+        n: usize,
+        data: Data,
+    ) -> Result<(), GyreError> {
+        self.check_writable()?;
+        if shape.iter().product::<usize>() != n {
+            return Err(GyreError::Assert("shape mismatch"));
+        }
+        // h5screate_simple_f takes the Fortran shape; the file dataspace
+        // lists it slowest-varying first, so reversed.
+        let dims = shape.iter().rev().map(|&d| d as u64).collect();
+        self.g.dsets.insert(
+            name.to_string(),
+            Item {
+                dims: Some(dims),
+                data,
+            },
+        );
+        Ok(())
+    }
+
+    /// `hi%write_dset(name, data)` for a complex dataset of Fortran shape
+    /// `shape` (`write_dset_cd_<rank>_`,
+    /// `gyre/gyre/src/forum/src/lib/hdf5io_m.fypp:761-826`): `re_im` holds
+    /// the elements in Fortran order as (`re`, `im`) pairs.
+    ///
+    /// # Errors
+    ///
+    /// Read-only file; `re_im` not matching `shape`.
+    pub fn write_dset_c(
+        &mut self,
+        name: &str,
+        shape: &[usize],
+        re_im: &[f64],
+    ) -> Result<(), GyreError> {
+        if !re_im.len().is_multiple_of(2) {
+            return Err(GyreError::Assert("shape mismatch"));
+        }
+        self.put_dset(name, shape, re_im.len() / 2, Data::C128(re_im.to_vec()))
+    }
+
+    /// `hi%write_dset(name, data)` for a real dataset of Fortran shape
+    /// `shape` (`write_dset_rd_<rank>_`, file type `H5T_IEEE_F64LE`):
+    /// `data` holds the elements in Fortran order.
+    ///
+    /// # Errors
+    ///
+    /// Read-only file; `data` not matching `shape`.
+    pub fn write_dset_r(
+        &mut self,
+        name: &str,
+        shape: &[usize],
+        data: &[f64],
+    ) -> Result<(), GyreError> {
+        self.put_dset(name, shape, data.len(), Data::F64(data.to_vec()))
+    }
+
+    /// `hi%write_dset(name, data)` for a default-integer dataset of Fortran
+    /// shape `shape` (`write_dset_is_<rank>_`, file type `H5T_STD_I32LE`).
+    ///
+    /// # Errors
+    ///
+    /// Read-only file; `data` not matching `shape`.
+    pub fn write_dset_int(
+        &mut self,
+        name: &str,
+        shape: &[usize],
+        data: &[i32],
+    ) -> Result<(), GyreError> {
+        self.put_dset(name, shape, data.len(), Data::I32(data.to_vec()))
+    }
+
+    /// `hdf5io_t(hi, group_name)` on a writable file: the sub-group, created
+    /// when absent (`gyre/gyre/src/forum/src/lib/hdf5io_m.fypp:186-224`).
+    ///
+    /// # Errors
+    ///
+    /// A missing group in a read-only file.
+    pub fn subgroup(&mut self, name: &str) -> Result<GroupRef<'_>, GyreError> {
+        let read_only = self.read_only;
+        if read_only && !self.g.groups.contains_key(name) {
+            return Err(GyreError::Abort("attempt to open non-existant group"));
+        }
+        let g = self.g.groups.entry(name.to_string()).or_default();
+        Ok(GroupRef { g, read_only })
     }
 }
 
@@ -605,6 +702,26 @@ impl Writer {
 fn datatype_msg(d: &Data) -> Vec<u8> {
     let mut w = Writer { b: Vec::new() };
     match d {
+        Data::C128(_) => {
+            // Compound, version 1, two members (`h5tcreate_f`,
+            // `h5tinsert_f` at offsets 0 and 8).
+            w.put(0x16, 1);
+            w.put(2, 3);
+            w.put(16, 4);
+            let member = datatype_msg(&Data::F64(Vec::new()));
+            for (name, offset) in [("re", 0), ("im", 8)] {
+                let mut nm = name.as_bytes().to_vec();
+                nm.push(0);
+                w.b.extend(pad8(nm));
+                w.put(offset, 4);
+                w.put(0, 1); // dimensionality (scalar member)
+                w.put(0, 3);
+                w.put(0, 4); // dimension permutation
+                w.put(0, 4);
+                w.put(0, 16); // dimension sizes
+                w.b.extend(&member);
+            }
+        }
         Data::I32(_) => {
             w.put(0x10, 1); // class 0, version 1
             w.put(0x08, 3); // little endian, signed
@@ -649,7 +766,11 @@ fn data_bytes(d: &Data) -> Vec<u8> {
     let mut w = Writer { b: Vec::new() };
     match d {
         Data::I32(v) => v.iter().for_each(|&x| w.put(u64::from(x as u32), 4)),
-        Data::F64(v) => v.iter().for_each(|&x| w.put(x.to_bits(), 8)),
+        Data::F64(v) | Data::C128(v) => {
+            for &x in v {
+                w.put(x.to_bits(), 8);
+            }
+        }
     }
     w.b
 }

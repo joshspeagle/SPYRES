@@ -137,9 +137,15 @@ pub fn dfridr(hx: f64, func: &mut dyn FnMut(f64) -> f64) -> (f64, f64) {
 #[must_use]
 pub fn linear_interp(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
     if x2 == x1 {
-        (y1 + y2) / 2.0
+        f_div_mesa(f_add_mesa(y1, y2), 2.0)
     } else {
-        y1 + (y2 - y1) * (x - x1) / (x2 - x1)
+        f_add_mesa(
+            y1,
+            f_div_mesa(
+                f_mul_mesa(f_sub_mesa(y2, y1), f_sub_mesa(x, x1)),
+                f_sub_mesa(x2, x1),
+            ),
+        )
     }
 }
 

@@ -60,13 +60,17 @@ pub fn screen_chugunov(
     let a_av = 0.5 * (a_1 + a_2);
     let da_avdd = 0.5 * (da_1dd + da_2dd);
 
-    let wp = (PI4 * z1z2 * QE * QE * ntot / mav).sqrt();
-    let dwpdd = 0.5 * wp / den;
-    let tp = HBAR * wp / KERG;
-    let dtpdd = (HBAR / KERG) * dwpdd;
-    let tn = temp / tp;
-    let dtndt = 1.0 / tp;
-    let dtndd = -tn / tp * dtpdd;
+    let wp = spyres_math::f_sqrt_mesa(spyres_math::f_div_mesa(
+        PI4 * z1z2 * QE * QE * ntot,
+        mav,
+    ));
+    let dwpdd = spyres_math::f_div_mesa(spyres_math::f_mul_mesa(0.5, wp), den);
+    let tp = spyres_math::f_div_mesa(HBAR * wp, KERG);
+    let dtpdd = spyres_math::f_mul_mesa(HBAR / KERG, dwpdd);
+    let tn = spyres_math::f_div_mesa(temp, tp);
+    let dtndt = spyres_math::f_div_mesa(1.0, tp);
+    let dtndd =
+        spyres_math::f_mul_mesa(spyres_math::f_div_mesa(-tn, tp), dtpdd);
 
     // `screen_chugunov.f90:173-195`
     let (tk, dtkdt, dtkdd, denom_zeta) = if tn > TP2 {
@@ -158,20 +162,50 @@ pub fn screen_chugunov(
     let dgamtilddd = ddenomdd * gam + dgamdd * denom;
 
     // `screen_chugunov.f90:254-305`
-    let c_a3 = 3.0_f64.sqrt() - C_A1 / C_A2.sqrt();
-    let gamtild2 = gamtild * gamtild;
+    let c_a3 =
+        spyres_math::f_sqrt_mesa(3.0) - C_A1 / spyres_math::f_sqrt_mesa(C_A2);
+    let gamtild2 = spyres_math::f_mul_mesa(gamtild, gamtild);
 
-    let a_big = gamtild * gamtild.sqrt();
-    let da_dt = 1.5 * (a_big / gamtild) * dgamtilddt;
-    let da_dd = 1.5 * (a_big / gamtild) * dgamtilddd;
+    let a_big =
+        spyres_math::f_mul_mesa(gamtild, spyres_math::f_sqrt_mesa(gamtild));
+    let da_dt = spyres_math::f_mul_mesa(
+        spyres_math::f_mul_mesa(1.5, spyres_math::f_div_mesa(a_big, gamtild)),
+        dgamtilddt,
+    );
+    let da_dd = spyres_math::f_mul_mesa(
+        spyres_math::f_mul_mesa(1.5, spyres_math::f_div_mesa(a_big, gamtild)),
+        dgamtilddd,
+    );
 
-    let b_big = C_A1 / (C_A2 + gamtild).sqrt();
-    let db_dt = -0.5 * b_big / (C_A2 + gamtild) * dgamtilddt;
-    let db_dd = -0.5 * b_big / (C_A2 + gamtild) * dgamtilddd;
+    let b_big = spyres_math::f_div_mesa(
+        C_A1,
+        spyres_math::f_sqrt_mesa(spyres_math::f_add_mesa(C_A2, gamtild)),
+    );
+    let db_dt = spyres_math::f_mul_mesa(
+        spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(-0.5, b_big),
+            spyres_math::f_add_mesa(C_A2, gamtild),
+        ),
+        dgamtilddt,
+    );
+    let db_dd = spyres_math::f_mul_mesa(
+        spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(-0.5, b_big),
+            spyres_math::f_add_mesa(C_A2, gamtild),
+        ),
+        dgamtilddd,
+    );
 
-    let c_big = c_a3 / (1.0 + gamtild);
-    let dc_dt = -c_big / (1.0 + gamtild) * dgamtilddt;
-    let dc_dd = -c_big / (1.0 + gamtild) * dgamtilddd;
+    let c_big =
+        spyres_math::f_div_mesa(c_a3, spyres_math::f_add_mesa(1.0, gamtild));
+    let dc_dt = spyres_math::f_mul_mesa(
+        spyres_math::f_div_mesa(-c_big, spyres_math::f_add_mesa(1.0, gamtild)),
+        dgamtilddt,
+    );
+    let dc_dd = spyres_math::f_mul_mesa(
+        spyres_math::f_div_mesa(-c_big, spyres_math::f_add_mesa(1.0, gamtild)),
+        dgamtilddd,
+    );
 
     let t1 = a_big * (b_big + c_big);
     let dt1dt = a_big * (db_dt + dc_dt) + da_dt * (b_big + c_big);
