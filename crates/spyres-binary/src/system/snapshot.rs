@@ -72,6 +72,9 @@ pub struct BinaryStepSnapshot {
     pub dt_why_reason: i32,
     /// Common-envelope evolution flag (`CE_flag`).
     pub ce_flag: bool,
+    /// Common-envelope initialised flag (`CE_init`, restored with
+    /// `CE_init_old`, `binary/private/binary_evolve.f90:553, 624`).
+    pub ce_init: bool,
     /// Implicit solver adaptive `change_factor`.
     pub change_factor: f64,
     /// Magnetic-braking active flags `[mb_1, mb_2]`.
@@ -145,6 +148,9 @@ pub struct BinaryStepScalars {
     pub dt_why_reason: i32,
     /// Common-envelope evolution flag (`CE_flag`).
     pub ce_flag: bool,
+    /// Common-envelope initialised flag (`CE_init`, restored with
+    /// `CE_init_old`, `binary/private/binary_evolve.f90:553, 624`).
+    pub ce_init: bool,
     /// Implicit solver adaptive `change_factor`.
     pub change_factor: f64,
     /// Magnetic-braking active flags `[mb_1, mb_2]`.
@@ -199,6 +205,7 @@ impl BinaryStepSnapshot {
             max_timestep_sec: s.max_timestep_sec,
             dt_why_reason: s.dt_why_reason,
             ce_flag: s.ce_flag,
+            ce_init: s.ce_init,
             change_factor: s.change_factor,
             using_jdot_mb: s.using_jdot_mb,
             cumulative_j_ext: s.cumulative_j_ext,
@@ -254,6 +261,7 @@ impl BinaryStepSnapshot {
         self.max_timestep_sec = s.max_timestep_sec;
         self.dt_why_reason = s.dt_why_reason;
         self.ce_flag = s.ce_flag;
+        self.ce_init = s.ce_init;
         self.change_factor = s.change_factor;
         self.using_jdot_mb = s.using_jdot_mb;
         self.cumulative_j_ext = s.cumulative_j_ext;

@@ -104,6 +104,13 @@ pub struct CadiParam {
     pub inomd1: i32,
     /// Scan grid count (`ipara_iscan`).
     pub iscan: i32,
+    /// Ninth word `ipara_irotkr`, which only `res_adipar` declares
+    /// (`res_adipar.c.d.f:12-13`; the block is 36 bytes in `libadipls.a`,
+    /// 32 in `libastero.a`). `set_adipls_controls` never writes it, so it
+    /// keeps the `irotkr` of the parameter input, and every later call's
+    /// `res_adipar(2, ...)` copies it into `common/coutpt/ irotkr`
+    /// (`adipls.c.d.f:1267-1273`), replacing the value `astero` sets (#750).
+    pub irotkr: i32,
 }
 
 impl CadiParam {
@@ -122,6 +129,7 @@ impl CadiParam {
             istsig: osc.istsig,
             inomd1: osc.inomd1,
             iscan: osc.iscan,
+            irotkr: input.out.irotkr,
         }
     }
 

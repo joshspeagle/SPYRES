@@ -20,10 +20,9 @@
 //! Contains the pure Reference LAPACK/BLAS real auxiliary (`aux`), BLAS
 //! (`blas`), and LU (`lu`: `dgetrf2`, `dgetrf`, `dgetrs`, `dgecon`, `dgerfs`,
 //! `dgesvx`) routines shared across `spyres-mtx`, `spyres-gyre`, and
-//! `spyres-turb`. Paths that need further unported routines (blocked `DGETRF`
-//! when `min(m, n) > 64`, `DLASCL`/`DRSCL` rescaling, or the careful-solve path
-//! of `DLATRS`) return [`LapackError::UnportedPath`] instead of computing
-//! something different.
+//! `spyres-turb`. Every branch of the routines here is transcribed;
+//! [`LapackError::UnportedPath`] remains for the GYRE-only modules of
+//! `spyres-gyre` that re-use this error type.
 //!
 //! # Conventions
 //!

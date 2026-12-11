@@ -904,6 +904,24 @@ def _render_declared_artifacts_section(
             f"{row['missing_run_file']} | {row['extra_run_file']} | "
             f"{row['unreferenced_run_file']} |"
         )
+    skip_rows = [c for c in comps if c.skipped_files]
+    if skip_rows:
+        lines.extend(
+            [
+                "",
+                "Files identical only with declared skips (provenance header "
+                "values, `artifact_masks.toml`):",
+                "",
+                "| Suite | Case | Files | Skips applied |",
+                "| :--- | :--- | ---: | :--- |",
+            ]
+        )
+        for comp in skip_rows:
+            applied = sorted({s for f in comp.skipped_files for s in f.skipped})
+            lines.append(
+                f"| `{comp.suite}` | `{comp.case}` | "
+                f"{len(comp.skipped_files)} | `{', '.join(applied)}` |"
+            )
     diff_rows = [c for c in comps if c.status == "differs"]
     if diff_rows:
         lines.extend(

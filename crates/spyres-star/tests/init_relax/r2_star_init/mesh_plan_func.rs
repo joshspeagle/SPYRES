@@ -41,6 +41,7 @@ fn mesh_functions_support_and_gval_0ulp() {
     .expect("load 1 Msun ZAMS");
     model.dt = 1.0e7;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    model.controls.rotation_flag = true;
     apply_uniform_rotation(&mut model, 1.0e-5);
 
     {
@@ -321,6 +322,7 @@ fn remesh_and_split_merge_and_lnt_0ulp() {
     .expect("load 1 Msun ZAMS");
     model.dt = 1.0e7;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
+    model.controls.rotation_flag = true;
     apply_uniform_rotation(&mut model, 1.0e-5);
     model.controls.okay_to_remesh = true;
     model.controls.mesh_delta_coeff = 0.75;

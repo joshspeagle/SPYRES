@@ -75,7 +75,7 @@ fn latch_report_flags_after_limit_outcome(
     outcome: &LimitCheckOutcome,
     was_first_model: bool,
     flags: &mut StarLatchedReportFlags,
-) {
+) -> Result<(), StarError> {
     let mnum = model.model_number;
     let mut must_do_profile = !matches!(outcome, LimitCheckOutcome::KeepGoing);
     let mut profile_priority = if must_do_profile {
@@ -99,11 +99,16 @@ fn latch_report_flags_after_limit_outcome(
             });
     let logged = write_history || write_terminal;
     if !logged {
-        return;
+        return Ok(());
     }
     if write_terminal && model.controls.output.num_trace_history_values > 0 {
         model.controls.output.need_to_set_history_names_etc = false;
     }
+    spyres_star::io::terminal::get_history_info_terminal(
+        model,
+        write_terminal,
+        was_first_model,
+    )?;
     if write_history {
         flags.need_to_update_history_now = true;
     }
@@ -132,6 +137,7 @@ fn latch_report_flags_after_limit_outcome(
             flags.save_profiles_model_priority = profile_priority;
         }
     }
+    Ok(())
 }
 
 pub(crate) enum StarTimestepsResult {
@@ -446,7 +452,12 @@ impl BinarySystem {
         }
         self.dt_why_str_binary =
             String::from(binary_dt_why_str(self.dt_why_reason));
+        // `dt_why_str` is shared by every star (`star/private/
+        // star_private_def.f90:297`), so the stars' terminal summaries show
+        // the binary reason (`star/private/do_one_utils.f90:381`).
+        let label = self.dt_why_str_binary.clone();
         let cap = |s: &mut StarModel| {
+            s.aux.step_hist.dt_why_str_binary = Some(label.clone());
             if s.dt_next > dt_min {
                 s.dt_next = dt_min;
                 s.why_tlim = spyres_star::TLIM_BINARY;
@@ -502,7 +513,7 @@ impl BinarySystem {
                 &outcome,
                 was_first,
                 &mut latched_reports[idx - 1],
-            );
+            )?;
             latched_reports[idx - 1].apply_to(star);
             match outcome {
                 LimitCheckOutcome::KeepGoing => {}

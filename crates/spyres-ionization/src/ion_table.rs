@@ -93,11 +93,10 @@ impl IonTableGrid {
         let r0 = self.eval_for_x(0, x, &qt)?;
         let r1 = self.eval_for_x(1, x, &qt)?;
         let r2 = self.eval_for_x(2, x, &qt)?;
-        if z.val().is_nan() {
-            // Preserve x86 quiet-NaN bits explicitly without relying on LLVM/HW NaN ordering.
-            let nan_out = f64::from_bits(z.val().to_bits() | (1_u64 << 51));
-            return Ok([T::from_f64(nan_out); NUM_ION_VALS]);
-        }
+        // A `NaN` `Z` reaches this branch and the full 3-point sum, with no
+        // early return (`ion_tables_eval.f90:171-204`): every `c(j)` becomes
+        // `Z`'s quiet `NaN`, and a `NaN` table value in `res_zx(:,2)` wins
+        // over it (`ion_tables_eval.o:0x1260-0x132d`, #1606).
         Ok(quad_3pt(
             T::from_f64(ION_ZS[1] - ION_ZS[0]),
             z,
@@ -130,14 +129,19 @@ impl IonTableGrid {
         let zero = T::from_f64(0.0);
         let one = T::from_f64(1.0);
         let half = T::from_f64(0.5);
-        let raw_alfa = (z - z1) / (z2 - z1);
-        let alfa = (one - raw_alfa.cospi()) * half;
-        let beta = one - alfa;
+        // `do_interp2` operand order (`ion_tables_eval.o:0xf40-0xf7e, 0xfee`,
+        // #1606).
+        let raw_alfa = z.sub_strict(z1).div_strict(z2.sub_strict(z1));
+        let alfa = one.sub_strict(raw_alfa.cospi()).mul_strict(half);
+        let beta = one.sub_strict(alfa);
         let r1 = self.eval_for_x(iz1, x, qt)?;
         let r2 = self.eval_for_x(iz2, x, qt)?;
         let mut out = [zero; NUM_ION_VALS];
         for k in 0..NUM_ION_VALS {
             out[k] = (beta * r1[k] + alfa * r2[k]) + zero;
+            if out[k].val().is_nan() {
+                out[k] = interp2_z_nan_bits(alfa, beta, r1[k], r2[k]);
+            }
         }
         Ok(out)
     }
@@ -230,6 +234,12 @@ impl IonTableGrid {
         let mut out = [zero; NUM_ION_VALS];
         for k in 0..NUM_ION_VALS {
             out[k] = ((c2 * r1[k] + c1 * r0[k]) + c3 * r2[k]) + c4 * r3[k];
+            if out[k].val().is_nan() {
+                out[k] = for_x_4pt_nan_bits(
+                    [c1, c2, c3, c4],
+                    [r0[k], r1[k], r2[k], r3[k]],
+                );
+            }
         }
         Ok(out)
     }
@@ -348,6 +358,16 @@ impl IonTableGrid {
                 + z36th
                     * (cxi * (cyi * f00(3) + cy * f01(3))
                         + cx * (cyi * f10(3) + cy * f11(3)));
+            if out[k].val().is_nan() {
+                let f = |idx: usize, c: usize| T::from_f64(fin[idx + c]);
+                out[k] = xtable_channel_nan_bits(
+                    qt,
+                    [f(idx00, 0), f(idx01, 0), f(idx10, 0), f(idx11, 0)],
+                    [f(idx00, 1), f(idx01, 1), f(idx10, 1), f(idx11, 1)],
+                    [f(idx00, 2), f(idx01, 2), f(idx10, 2), f(idx11, 2)],
+                    [f(idx00, 3), f(idx01, 3), f(idx10, 3), f(idx11, 3)],
+                );
+            }
         }
         out
     }
@@ -472,6 +492,81 @@ pub fn eval_ionization(
     IonTableGrid::builtin_checked()?.eval(z, x, rho, log10_rho, t, log10_t)
 }
 
+/// Recompute one `do_interp2` channel whose native result is `NaN` with the
+/// x86 NaN rules (#1606): `res = c(1)*res_zx(:,1) + c(2)*res_zx(:,2) +
+/// c(3)*res_zx(:,3)` with `c = (beta, alfa, 0)` and `res_zx(:,3) = 0`
+/// (`ion_tables_eval.f90:204, 224-227`), compiled with the table value as
+/// destination of each product and the second product as destination of the
+/// first sum (`ion_tables_eval.o` `get_ion_zresults` 0x1318-0x132d).
+#[cold]
+#[inline(never)]
+fn interp2_z_nan_bits<T: IonScalar>(alfa: T, beta: T, r1: T, r2: T) -> T {
+    let zero = T::from_f64(0.0);
+    r2.mul_strict(alfa) // :131c
+        .add_strict(r1.mul_strict(beta)) // :1318, :1320
+        .add_strict(zero.mul_strict(zero)) // :1329, :132d
+}
+
+/// Recompute one 4-point `Get_ion_for_X` channel whose native result is
+/// `NaN` with the x86 NaN rules (#1606): `c(1)*r1 + c(2)*r2 + c(3)*r3 +
+/// c(4)*r4` (`ion_tables_eval.f90:335-336`), compiled with the table value
+/// as destination of each product and `r2*c(2)` as destination of the first
+/// sum (`ion_tables_eval.o` `get_ion_for_x` 0xbac-0xbd4).
+#[cold]
+#[inline(never)]
+fn for_x_4pt_nan_bits<T: IonScalar>(c: [T; 4], r: [T; 4]) -> T {
+    r[1].mul_strict(c[1]) // :bb0
+        .add_strict(r[0].mul_strict(c[0])) // :bac, :bb4
+        .add_strict(r[2].mul_strict(c[2])) // :bc0, :bc4
+        .add_strict(r[3].mul_strict(c[3])) // :bd0, :bd4
+}
+
+/// Recompute one `Do_ion_Interpolations` channel whose native result is
+/// `NaN` with the x86 NaN rules (#1606). Only a `NaN` result can differ
+/// between hosts, so the hot loop stays native.
+///
+/// Corners are `[(i, j), (i, jp1), (ip1, j), (ip1, jp1)]`; `f1..f4` are
+/// `fin(1..4, k, ., .)`. The operand order (`dst` first) is the packed loop
+/// of `ion_tables_eval.o` `do_ion_interpolations` (0x190-0x306).
+#[cold]
+#[inline(never)]
+fn xtable_channel_nan_bits<T: IonScalar>(
+    qt: &QtBasis<T>,
+    f1: [T; 4],
+    f2: [T; 4],
+    f3: [T; 4],
+    f4: [T; 4],
+) -> T {
+    let [xp, xpi, cx, cxi] = qt.qx;
+    let [yp, ypi, cy, cyi] = qt.ty;
+    let [sixth_hx2, sixth_hy2, z36th] = qt.scales;
+    // `add(mul(f(.,jp1), w_hi), mul(f(.,j), w_lo))` per x corner.
+    let pair = |f: [T; 4], w_hi: T, w_lo: T| {
+        (
+            f[1].mul_strict(w_hi).add_strict(f[0].mul_strict(w_lo)),
+            f[3].mul_strict(w_hi).add_strict(f[2].mul_strict(w_lo)),
+        )
+    };
+    let (s_i, s_ip) = pair(f1, yp, ypi); // :1cd-:232, :1ff-:21b
+    let t1 = s_i.mul_strict(xpi).add_strict(s_ip.mul_strict(xp)); // :245, :22e, :24f
+    let (u_i, u_ip) = pair(f2, yp, ypi); // :1b4-:1eb
+    let t2 = u_ip
+        .mul_strict(cx)
+        .add_strict(u_i.mul_strict(cxi))
+        .mul_strict(sixth_hx2); // :1e6, :1fa, :203, :216
+    let (v_i, v_ip) = pair(f3, cy, cyi); // :24a-:28f
+    let t3 = v_ip
+        .mul_strict(xp)
+        .add_strict(v_i.mul_strict(xpi))
+        .mul_strict(sixth_hy2); // :28b, :2a4, :2a9, :2c1
+    let (w_i, w_ip) = pair(f4, cy, cyi); // :2a0-:2f3
+    let t4 = w_i
+        .mul_strict(cxi)
+        .add_strict(w_ip.mul_strict(cx))
+        .mul_strict(z36th); // :2ee, :2f8, :2fd, :301
+    t1.add_strict(t2).add_strict(t3).add_strict(t4) // :25f, :2c6, :306
+}
+
 /// Evaluate a 3-point uniform-grid quadratic Lagrange polynomial across 28
 /// channels.
 #[must_use]
@@ -482,19 +577,85 @@ pub fn quad_3pt<T: IonScalar>(
     r1: &[T; NUM_ION_VALS],
     r2: &[T; NUM_ION_VALS],
 ) -> [T; NUM_ION_VALS] {
-    if delta.val().is_nan() {
-        let nan_out = f64::from_bits(delta.val().to_bits() | (1_u64 << 51));
-        return [T::from_f64(nan_out); NUM_ION_VALS];
-    }
+    // No early return for a `NaN` `delta` (`ion_tables_eval.f90:198-204,
+    // 311-315`): the routed coefficients carry `delta`'s quiet `NaN` and the
+    // sum below picks the x86 winner, a `NaN` `r1` (second table) over
+    // `c(2)` (#1606).
     let two = T::from_f64(2.0);
     let three = T::from_f64(3.0);
-    let denom = two * dh * dh;
-    let c1 = (two * dh * dh - three * dh * delta + delta * delta) / denom;
-    let c2 = two * (two * dh - delta) * delta / denom;
-    let c3 = delta * (delta - dh) / denom;
+    let denom = two.mul_strict(dh).mul_strict(dh);
+    let c1 = two
+        .mul_strict(dh)
+        .mul_strict(dh)
+        .sub_strict(three.mul_strict(dh).mul_strict(delta))
+        .add_strict(delta.mul_strict(delta))
+        .div_strict(denom);
+    let c2 = two
+        .mul_strict(two.mul_strict(dh).sub_strict(delta))
+        .mul_strict(delta)
+        .div_strict(denom);
+    let c3 = delta.mul_strict(delta.sub_strict(dh)).div_strict(denom);
+    // `res = c(1)*r1 + c(2)*r2 + c(3)*r3`, compiled with the table value as
+    // destination of each product and `r2*c(2)` as destination of the first
+    // sum, in both `get_ion_for_x` (`ion_tables_eval.o:0xd18-0xd2d`) and
+    // `get_ion_zresults` (`:0x1318-0x132d`) (#1606).
     let mut out = [T::from_f64(0.0); NUM_ION_VALS];
     for k in 0..NUM_ION_VALS {
-        out[k] = (c1 * r0[k] + c2 * r1[k]) + c3 * r2[k];
+        out[k] = r1[k]
+            .mul_strict(c2)
+            .add_strict(r0[k].mul_strict(c1))
+            .add_strict(r2[k].mul_strict(c3));
     }
     out
+}
+
+#[cfg(test)]
+mod nan_bit_tests {
+    use super::{
+        for_x_4pt_nan_bits, interp2_z_nan_bits, quad_3pt, NUM_ION_VALS,
+    };
+
+    const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
+    const NAN_A: u64 = 0x7FF8_0000_0000_00A1;
+    const NAN_B: u64 = 0xFFF8_0000_0000_00B2;
+
+    /// `0 * Inf` in a weighted sum is a created `NaN` with the x86 default
+    /// bits, and two table `NaN`s meeting keep the one in the destination
+    /// operand of the compiled sum (#1606).
+    #[test]
+    fn x_and_z_blends_select_x86_nan_bits() {
+        let inf = f64::INFINITY;
+        let a = f64::from_bits(NAN_A);
+        let b = f64::from_bits(NAN_B);
+        let created =
+            for_x_4pt_nan_bits([0.0, 1.0, 0.0, 0.0], [inf, 1.0, 0.0, 0.0]);
+        assert_eq!(created.to_bits(), X86_DEFAULT_NAN);
+        // `r2*c(2)` is the destination of the first sum.
+        let met = for_x_4pt_nan_bits([0.5, 0.5, 0.0, 0.0], [a, b, 0.0, 0.0]);
+        assert_eq!(met.to_bits(), NAN_B);
+        assert_eq!(
+            interp2_z_nan_bits(1.0, 0.0, inf, 1.0).to_bits(),
+            X86_DEFAULT_NAN
+        );
+        assert_eq!(interp2_z_nan_bits(0.5, 0.5, a, b).to_bits(), NAN_B);
+
+        let mut r0 = [1.0; NUM_ION_VALS];
+        let mut r1 = [1.0; NUM_ION_VALS];
+        let r2 = [1.0; NUM_ION_VALS];
+        r0[0] = a;
+        r1[0] = b;
+        r0[1] = inf;
+        // `delta = 2*dh` makes `c(1) = 0`: `Inf * 0` is created.
+        let out = quad_3pt(0.2, 0.4, &r0, &r1, &r2);
+        assert_eq!(out[0].to_bits(), NAN_B);
+        assert_eq!(out[1].to_bits(), X86_DEFAULT_NAN);
+
+        // A `NaN` `delta` (signalling payload) makes every coefficient its
+        // quiet `NaN`; only a `NaN` in the second table wins over it.
+        let delta = f64::from_bits(0x7FF4_0000_0000_00C3);
+        let out = quad_3pt(0.2, delta, &r0, &r1, &r2);
+        assert_eq!(out[0].to_bits(), NAN_B);
+        assert_eq!(out[1].to_bits(), 0x7FFC_0000_0000_00C3);
+        assert_eq!(out[2].to_bits(), 0x7FFC_0000_0000_00C3);
+    }
 }

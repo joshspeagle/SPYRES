@@ -11,6 +11,7 @@ use spyres_eos::{
     I_DE_DRHO, I_FRAC_CMS, I_FRAC_FREE_EOS, I_FRAC_HELM, I_FRAC_IDEAL,
     I_FRAC_OPAL_SCVH, I_FRAC_PC, I_FRAC_SKYE, I_LN_PGAS, I_PHASE,
 };
+use spyres_math::safe_log;
 use spyres_net::types::NetGeneralInfo;
 
 use super::columns::ProfileColumnSpec;
@@ -28,7 +29,6 @@ use crate::io::report::{
     eval_cell_entropy_kerg, eval_upstream_omega_crit, get_ledd,
     resolve_iso_slot, safe_log10, StepReportContext,
 };
-use crate::mesh::eps_mdot::eval_cell_specific_total_energy;
 use crate::pulse::gyre_data::interp_val_to_pt_slices;
 use crate::rsp::eos_kap::effective_opacity_factor;
 use crate::state::model::StarModel;
@@ -88,6 +88,13 @@ pub struct ProfileEvalExtras<'a> {
 fn signed_log(val: f64) -> f64 {
     let sgn = if val.is_sign_negative() { -1.0 } else { 1.0 };
     sgn * spyres_math::log10(f_max_mesa(1.0, val.abs()))
+}
+
+/// `eval_cell_section_total_energy(s,k,k)` (`star/private/star_utils.f90:2563-2579`)
+/// for a zero-based cell `k < nz`, which is always a valid one-cell range.
+fn cell_section_total_energy(model: &StarModel, k: usize) -> f64 {
+    crate::state::star_utils_ext::eval_cell_section_total_energy(model, k, k)
+        .unwrap_or_else(|e| unreachable!("cell {k} < nz: {e:?}"))
 }
 
 pub(crate) struct ProfilePrefixCache {
@@ -200,25 +207,41 @@ impl ProfilePrefixCache {
             Vec::new()
         };
         let j_rot_dm_suffix = if need_j_rot_in && model.controls.rotation_flag {
-            let mut v = vec![0.0; nz];
-            let mut acc = 0.0;
-            for k in (0..nz).rev() {
-                acc += model.j_rot.get(k).copied().unwrap_or(0.0) * model.dm[k];
-                v[k] = acc;
-            }
-            v
+            // `dot_product(s% j_rot(k:nz), s% dm(k:nz))`
+            // (`star/private/profile_getval.f90:1439, 1446`): gfortran sums
+            // the products from `k` up to `nz` in order.
+            (0..nz)
+                .map(|k| {
+                    let mut acc = 0.0;
+                    for i in k..nz {
+                        acc += model.j_rot.get(i).copied().unwrap_or(0.0)
+                            * model.dm[i];
+                    }
+                    acc
+                })
+                .collect()
         } else {
             Vec::new()
         };
         let extra_heat_dm_suffix = if need_extra_l {
-            let mut v = vec![0.0; nz];
-            let mut acc = 0.0;
-            for k in (0..nz).rev() {
-                acc += model.dm[k]
-                    * model.aux.extra_heat.get(k).copied().unwrap_or(0.0);
-                v[k] = acc;
-            }
-            v
+            // `dot_product(s% dm(k:nz), s% extra_heat(k:nz)%val)`
+            // (`star/private/profile_getval.f90:1095, 1098`), summed from `k`
+            // up to `nz` in order.
+            (0..nz)
+                .map(|k| {
+                    let mut acc = 0.0;
+                    for i in k..nz {
+                        acc += model.dm[i]
+                            * model
+                                .aux
+                                .extra_heat
+                                .get(i)
+                                .copied()
+                                .unwrap_or(0.0);
+                    }
+                    acc
+                })
+                .collect()
         } else {
             Vec::new()
         };
@@ -239,12 +262,18 @@ impl ProfilePrefixCache {
                 ad.push(acc_d);
                 acc_d += x;
             }
-            let mut ar = vec![0.0; nz];
-            let mut acc_r = 0.0;
-            for j in (0..nz).rev() {
-                acc_r += dr_cs[j];
-                ar[j] = acc_r;
-            }
+            // `sum(s% dr_div_csound(k:nz))`
+            // (`star/private/profile_getval.f90:671, 673, 682`): gfortran
+            // adds from `k` up to `nz` in order.
+            let ar: Vec<f64> = (0..nz)
+                .map(|k| {
+                    let mut acc = 0.0;
+                    for &x in &dr_cs[k..] {
+                        acc += x;
+                    }
+                    acc
+                })
+                .collect();
             (ad, ar)
         } else {
             (Vec::new(), Vec::new())
@@ -567,7 +596,8 @@ pub(crate) fn eval_profile_scalar_with_extras(
             MesaCellValue::Float(model.eos_res[k][I_FRAC_IDEAL])
         }
         "tau" => MesaCellValue::Float(model.tau[k]),
-        "logtau" => MesaCellValue::Float(safe_log10(model.tau[k])),
+        // `safe_log(s% tau(k))/ln10` (`star/private/profile_getval.f90:833`).
+        "logtau" => MesaCellValue::Float(safe_log(model.tau[k]) / LN10),
         "xtau" => MesaCellValue::Float(model.tau[nz - 1] - model.tau[k]),
         "xlogtau" => {
             MesaCellValue::Float(safe_log10(model.tau[nz - 1] - model.tau[k]))
@@ -1091,9 +1121,11 @@ pub(crate) fn eval_profile_scalar_with_extras(
         "logQ" => MesaCellValue::Float(
             model.lnd[k] / LN10 - 2.0 * model.ln_t[k] / LN10 + 12.0,
         ),
-        "total_energy" => {
-            MesaCellValue::Float(eval_cell_specific_total_energy(model, k))
-        }
+        // `eval_cell_section_total_energy(s,k,k)/s% dm(k)`
+        // (`star/private/profile_getval.f90:2022-2023`).
+        "total_energy" => MesaCellValue::Float(
+            cell_section_total_energy(model, k) / model.dm[k],
+        ),
         "acoustic_radius" => MesaCellValue::Float(prefixes.acoustic_radius[k]),
         "log_acoustic_radius" => {
             MesaCellValue::Float(safe_log10(prefixes.acoustic_radius[k]))
@@ -1103,11 +1135,11 @@ pub(crate) fn eval_profile_scalar_with_extras(
             MesaCellValue::Float(safe_log10(prefixes.acoustic_depth[k]))
         }
         "acoustic_r_div_R_phot" => {
-            MesaCellValue::Float(if prefixes.photosphere_acoustic_r > 0.0 {
-                prefixes.acoustic_radius[k] / prefixes.photosphere_acoustic_r
-            } else {
-                0.0
-            })
+            // `sum(s% dr_div_csound(k:nz))/s% photosphere_acoustic_r`
+            // (`star/private/profile_getval.f90:681-682`).
+            MesaCellValue::Float(
+                prefixes.acoustic_radius[k] / prefixes.photosphere_acoustic_r,
+            )
         }
 
         // `p_L`, `p_lum_*`, `p_log_L*` (`star/private/profile_getval.f90:402-455`).
@@ -1285,8 +1317,9 @@ pub(crate) fn eval_profile_scalar_with_extras(
         "log_dr_div_cs_yr" => {
             MesaCellValue::Float(safe_log10(dr / model.csound[k] / SECYER))
         }
-        // Note: upstream `p_log_cell_collapse_time` (`star/private/profile_getval.f90:799-810`)
-        // omits `safe_log10`; match verbatim.
+        // `p_cell_collapse_time` (`star/private/profile_getval.f90:785-797`);
+        // `p_log_cell_collapse_time` (`:799-810`) is the same value passed
+        // through `safe_log10`.
         "cell_collapse_time" | "log_cell_collapse_time" => {
             let mut val = 0.0;
             if model.controls.v_flag {
@@ -1298,6 +1331,9 @@ pub(crate) fn eval_profile_scalar_with_extras(
                 if vp1 > model.v[k] {
                     val = (model.r[k] - rp1) / (vp1 - model.v[k]);
                 }
+            }
+            if name == "log_cell_collapse_time" {
+                val = safe_log10(val);
             }
             MesaCellValue::Float(val)
         }
@@ -2195,7 +2231,8 @@ pub(crate) fn eval_profile_scalar_with_extras(
             )
         }
         "total_energy_sign" => {
-            let e = eval_cell_specific_total_energy(model, k) * model.dm[k];
+            // `star/private/profile_getval.f90:2024-2034`.
+            let e = cell_section_total_energy(model, k);
             MesaCellValue::Int(if e > 0.0 {
                 1
             } else if e < 0.0 {

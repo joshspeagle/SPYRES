@@ -2,6 +2,7 @@
 //! Crate-internal unit tests (`#[cfg(test)]`).
 
 mod lib_oracles;
+mod p9_completion;
 mod physics_edd_wind;
 mod physics_mdot_implicit;
 mod step_driver;

@@ -1563,10 +1563,12 @@ mod tests {
         star_zero_inner_v_by_mass_gm(&mut m, 0.5 * mstar);
         assert_eq!(m.u[5], 0.0);
         assert!(star_remove_center_at_cell_k(&mut m, 99, &mut extras).is_err());
-        assert!(
-            star_remove_center_by_radius_cm(&mut m, r0 + 1.0, &mut extras)
-                .is_err()
-        );
+        // `r >= r(1)` sets `retry_message` and, with no bracketing shell,
+        // passes the sNaN `q_r` on: nothing is removed (#1669, #1491).
+        let nz_before = m.nz;
+        star_remove_center_by_radius_cm(&mut m, r0 + 1.0, &mut extras)
+            .expect("unbracketed r removes nothing");
+        assert_eq!(m.nz, nz_before);
         assert!(star_remove_center_by_he4(&mut m, 0.0, &mut extras).is_ok());
         assert!(star_remove_center_by_c12_o16(&mut m, 0.0, &mut extras).is_ok());
         assert!(star_remove_center_by_si28(&mut m, 0.0, &mut extras).is_ok());
@@ -1601,13 +1603,17 @@ mod tests {
         )
         .is_ok());
         m.u[0] = 1.0e9;
+        // `u(2) < csound(2)` ends the scan at `k = 2`, and
+        // `do_remove_surface(id, 1)` returns with `ierr = 0` at
+        // `surface_k == 1` (`star/private/remove_shells.f90:836-846,
+        // 1012-1015`).
         assert!(star_remove_surface_by_v_surf_div_cs(
             &mut m,
             1.0,
             None,
             &mut extras
         )
-        .is_err());
+        .is_ok());
         assert!(
             star_remove_surface_by_density(&mut m, 0.0, None, &mut extras)
                 .is_ok()

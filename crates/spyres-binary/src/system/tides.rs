@@ -12,13 +12,14 @@ use spyres_const::{MixingType, MSUN, PI, RSUN};
 use spyres_interp1d::interp_4_to_1;
 use spyres_math::{exp, pow, pow2};
 use spyres_star::{
-    apply_uniform_rotation, cached_photosphere_info,
-    eval_surf_avg_rotation_info, BinaryOtherTorqueHook, StarError, StarModel,
+    apply_uniform_rotation, cached_photosphere_info, BinaryOtherTorqueHook,
+    StarError, StarModel,
 };
 
 use crate::physics::jdot_tides::{
     eval_k_div_t_convective, eval_tsync, hut_f2, hut_f5, upstream_tidal_qratio,
 };
+use crate::physics::mdot_implicit::fortran_str_eq;
 
 /// Evaluates dimensionless squared gyration radius $r_{\mathrm{gyr}}^2 = I_* / (M_* R_{\mathrm{phot}}^2)$
 /// (`binary/private/binary_tides.f90:355-359`) using explicit binary mass `m_star` (g)
@@ -101,42 +102,90 @@ pub fn apply_initial_orbit_sync(
     Ok(())
 }
 
-pub(crate) fn validate_sync_type(s: &str) -> Result<(), StarError> {
-    if matches!(
-        s.trim().to_ascii_lowercase().as_str(),
-        "instantaneous" | "orb_period" | "hut_conv" | "hut_rad" | "none"
-    ) {
+/// User replacements of `get_tsync` and `sync_spin_to_orbit`
+/// (`other_tsync`, `other_sync_spin_to_orbit` in
+/// `binary/private/binary_tides.f90:86-90, 162-168`), called from inside
+/// the star's solver through the spin-orbit torque hook. The defaults are
+/// upstream's null routines.
+pub trait BinaryTidesOtherHooks: Send + Sync {
+    /// `other_tsync`, returning `t_sync` (s). The default is
+    /// `null_other_tsync` (`binary/other/mod_other_tsync.f90`).
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0`.
+    #[allow(clippy::too_many_arguments)]
+    fn other_tsync(
+        &self,
+        star: &StarModel,
+        sync_type: &str,
+        ftid: f64,
+        qratio: f64,
+        m: f64,
+        r_phot: f64,
+        osep: f64,
+    ) -> Result<f64, StarError> {
+        Ok(crate::other::tsync::null_other_tsync(
+            star, sync_type, ftid, qratio, m, r_phot, osep,
+        ))
+    }
+
+    /// `other_sync_spin_to_orbit`, which adds its torque to
+    /// `star.aux.extra_jdot`. The default is `null_other_sync_spin_to_orbit`
+    /// (`binary/other/mod_other_sync_spin_to_orbit.f90`).
+    ///
+    /// # Errors
+    /// An error plays the role of upstream `ierr /= 0`.
+    #[allow(clippy::too_many_arguments)]
+    fn other_sync_spin_to_orbit(
+        &self,
+        star: &mut StarModel,
+        nz: usize,
+        osep: f64,
+        qratio: f64,
+        rl: f64,
+        dt_next: f64,
+        ftid: f64,
+        sync_type: &str,
+        sync_mode: &str,
+    ) -> Result<(), StarError> {
+        let msgs =
+            crate::other::sync_spin_to_orbit::null_other_sync_spin_to_orbit(
+                star, nz, osep, qratio, rl, dt_next, ftid, sync_type, sync_mode,
+            )?;
+        for m in msgs {
+            println!(" {m}");
+        }
         Ok(())
-    } else {
-        Err(StarError::InvalidInput(format!(
-            "unrecognized tidal sync_type '{s}'"
-        )))
     }
 }
 
-pub(crate) fn validate_sync_mode(s: &str) -> Result<(), StarError> {
-    if matches!(
-        s.trim().to_ascii_lowercase().as_str(),
-        "uniform" | "tdyn_div_tkh"
-    ) {
-        Ok(())
-    } else {
-        Err(StarError::InvalidInput(format!(
-            "unrecognized tidal sync_mode '{s}'"
-        )))
+/// The upstream null `other_tsync` and `other_sync_spin_to_orbit` routines.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct NullBinaryTidesOtherHooks;
+
+impl BinaryTidesOtherHooks for NullBinaryTidesOtherHooks {}
+
+/// Shared handle to the [`BinaryTidesOtherHooks`] of a binary; empty means
+/// the null routines.
+#[derive(Clone, Default)]
+pub struct BinaryTidesOtherHandle(pub Option<Arc<dyn BinaryTidesOtherHooks>>);
+
+impl std::fmt::Debug for BinaryTidesOtherHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() {
+            "BinaryTidesOtherHandle(custom)"
+        } else {
+            "BinaryTidesOtherHandle(null)"
+        })
     }
 }
 
-pub(crate) fn validate_circ_type(s: &str) -> Result<(), StarError> {
-    if matches!(
-        s.trim().to_ascii_lowercase().as_str(),
-        "hut_conv" | "hut_rad" | "none"
-    ) {
-        Ok(())
-    } else {
-        Err(StarError::InvalidInput(format!(
-            "unrecognized tidal circ_type '{s}'"
-        )))
+impl BinaryTidesOtherHandle {
+    fn hooks(&self) -> &dyn BinaryTidesOtherHooks {
+        match &self.0 {
+            Some(h) => h.as_ref(),
+            None => &NullBinaryTidesOtherHooks,
+        }
     }
 }
 
@@ -203,6 +252,8 @@ struct SyncSpinOrbitParams<'a> {
     period: f64,
     eccentricity: f64,
     dt_next: f64,
+    /// `Some` when `use_other_tsync` (`binary_tides.f90:162-168`).
+    other_tsync: Option<&'a dyn BinaryTidesOtherHooks>,
 }
 
 /// Evaluates `sync_spin_to_orbit` (`binary/private/binary_tides.f90:93-254`),
@@ -211,8 +262,6 @@ fn eval_sync_spin_to_orbit_delta_j(
     star: &StarModel,
     p: &SyncSpinOrbitParams<'_>,
 ) -> Result<Option<(f64, Vec<f64>)>, StarError> {
-    validate_sync_type(p.sync_type)?;
-    validate_sync_mode(p.sync_mode)?;
     let nz = star.nz;
     // `qratio = b% m(b% a_i) / b% m(b% d_i)`, inverted for the accretor
     // (`binary/private/binary_tides.f90:66-72, 406-414`): for the accretor
@@ -228,7 +277,7 @@ fn eval_sync_spin_to_orbit_delta_j(
         || p.rl_cm <= 0.0
         || p.dt_next <= 0.0
         || p.f_tid <= 0.0
-        || p.sync_type.eq_ignore_ascii_case("None")
+        || fortran_str_eq(p.sync_type, "None")
     {
         return Ok(None);
     }
@@ -238,21 +287,40 @@ fn eval_sync_spin_to_orbit_delta_j(
         .map(|k| omega_orb * star.aux.i_rot.get(k).copied().unwrap_or(0.0))
         .collect();
 
-    if p.sync_type.eq_ignore_ascii_case("Instantaneous") {
+    if fortran_str_eq(p.sync_type, "Instantaneous") {
         let delta_j = (0..nz).map(|k| star.j_rot[k] - j_sync[k]).collect();
         return Ok(Some((0.0, delta_j)));
     }
 
-    let t_sync = if p.sync_type.eq_ignore_ascii_case("Orb_period") {
+    // `binary/private/binary_tides.f90:160-168`: `get_tsync` or
+    // `other_tsync`.
+    let t_sync = if let Some(hooks) = p.other_tsync {
+        hooks.other_tsync(
+            star,
+            p.sync_type,
+            p.f_tid,
+            qratio,
+            p.m_star,
+            p.r_phot_cm,
+            p.separation,
+        )?
+    } else if fortran_str_eq(p.sync_type, "Orb_period") {
         p.period / p.f_tid
-    } else {
+    } else if fortran_str_eq(p.sync_type, "Hut_conv")
+        || fortran_str_eq(p.sync_type, "Hut_rad")
+    {
+        let prescription = if fortran_str_eq(p.sync_type, "Hut_conv") {
+            "Hut_conv"
+        } else {
+            "Hut_rad"
+        };
         let k_div_t = eval_star_k_div_t_with_state(
             star,
             p.m_star,
             p.r_phot_cm,
             p.l_phot_lsun,
             p.omega_avg_surf,
-            p.sync_type,
+            prescription,
             p.tidal_reduction,
             qratio,
             p.separation,
@@ -267,11 +335,15 @@ fn eval_sync_spin_to_orbit_delta_j(
             p.separation,
             p.f_tid,
         )
+    } else {
+        // `binary/private/binary_tides.f90:379-383`: `ierr = -1`.
+        return Err(StarError::InvalidInput(format!(
+            "unrecognized sync_type {} (binary/private/binary_tides.f90:381)",
+            p.sync_type
+        )));
     };
 
-    let delta_j = if p.sync_mode.eq_ignore_ascii_case("tdyn_div_tkh") {
-        eval_tdyn_div_tkh_delta_j(star, &j_sync, t_sync, p.dt_next)?
-    } else if p.sync_mode.eq_ignore_ascii_case("Uniform") {
+    let delta_j = if fortran_str_eq(p.sync_mode, "Uniform") {
         let a1 = hut_f2(p.eccentricity);
         let a2 = pow(1.0 - p.eccentricity * p.eccentricity, 1.5)
             * hut_f5(p.eccentricity);
@@ -279,7 +351,12 @@ fn eval_sync_spin_to_orbit_delta_j(
         (0..nz)
             .map(|k| factor * (star.j_rot[k] - a1 / a2 * j_sync[k]))
             .collect()
+    } else if fortran_str_eq(p.sync_mode, "tdyn_div_tkh") {
+        eval_tdyn_div_tkh_delta_j(star, &j_sync, t_sync, p.dt_next)?
     } else {
+        // `binary/private/binary_tides.f90:246-252`.
+        println!(" sync_mode = {} not recognized", p.sync_mode);
+        println!(" not doing tides");
         vec![0.0; nz]
     };
     Ok(Some((t_sync, delta_j)))
@@ -315,6 +392,12 @@ pub(crate) struct BinarySpinOrbitTorqueHook {
     pub sync_mode: String,
     pub tidal_reduction: f64,
     pub t_sync_cells: Arc<[AtomicU64; 2]>,
+    /// `use_other_tsync`.
+    pub use_other_tsync: bool,
+    /// `use_other_sync_spin_to_orbit`.
+    pub use_other_sync_spin_to_orbit: bool,
+    /// The hooks for the two switches above.
+    pub other: BinaryTidesOtherHandle,
 }
 
 impl BinaryOtherTorqueHook for BinarySpinOrbitTorqueHook {
@@ -323,6 +406,26 @@ impl BinaryOtherTorqueHook for BinarySpinOrbitTorqueHook {
             return Ok(());
         }
         let dt_next = model.dt;
+        if self.use_other_sync_spin_to_orbit {
+            // `binary/private/binary_tides.f90:66-90`.
+            let qratio = if self.is_donor {
+                upstream_tidal_qratio(self.m_star, self.m_companion, true)
+            } else {
+                upstream_tidal_qratio(self.m_companion, self.m_star, false)
+            };
+            let nz = model.nz;
+            return self.other.hooks().other_sync_spin_to_orbit(
+                model,
+                nz,
+                self.separation,
+                qratio,
+                self.rlr,
+                dt_next,
+                self.f_tid,
+                &self.sync_type,
+                &self.sync_mode,
+            );
+        }
         // `binary/private/binary_tides.f90:429` reads cached `s% L_phot`.
         let l_phot_lsun = cached_photosphere_info(model)?.l_lsun;
         let params = SyncSpinOrbitParams {
@@ -341,6 +444,7 @@ impl BinaryOtherTorqueHook for BinarySpinOrbitTorqueHook {
             period: self.period,
             eccentricity: self.eccentricity,
             dt_next,
+            other_tsync: self.use_other_tsync.then(|| self.other.hooks()),
         };
         let Some((t_sync, delta_j)) =
             eval_sync_spin_to_orbit_delta_j(model, &params)?
@@ -521,7 +625,7 @@ pub fn eval_star_k_div_t(
     // (`Rsun * s% photosphere_r`) and cached `s% L_phot`.
     let phot = cached_photosphere_info(star)?;
     let r_phot_cm = RSUN * phot.r_rsun;
-    let omega_surf = eval_surf_avg_rotation_info(star).omega;
+    let omega_surf = star.aux.surf_avg_rot.omega;
     eval_star_k_div_t_with_state(
         star,
         m_star,

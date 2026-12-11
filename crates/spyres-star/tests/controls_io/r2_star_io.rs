@@ -1132,7 +1132,10 @@ fn check_report_surface_and_regions(
 fn r2_star_io_report_and_boundaries() {
     let tab = parse_oracle_table();
     for cid in ["ms_16", "rot_v_16", "core_u_16"] {
-        let (model, _net) = build_snapshot_from_tsv(&tab, "report", cid);
+        let (mut model, _net) = build_snapshot_from_tsv(&tab, "report", cid);
+        // `do_report` stores the surface averages before its readers
+        // (`star/private/report.f90:211`).
+        spyres_star::io::report::set_surf_avg_rotation_info(&mut model);
         let ctx = StepReportContext::compute_checked(&model)
             .unwrap_or_else(|e| panic!("StepReportContext {cid}: {e}"));
         check_report_cores_and_at_q(&tab, cid, &model);
@@ -1331,7 +1334,9 @@ fn check_history_extras_and_writer(
         );
     }
     assert_eq!(
-        eval_history_mixing_regions(model, &ctx.d_mix_non_rotation, 4).len(),
+        eval_history_mixing_regions(model, &ctx.d_mix_non_rotation, 4)
+            .expect("mixing regions")
+            .len(),
         4
     );
     assert_eq!(eval_history_burning_regions(model, 4).len(), 4);

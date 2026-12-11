@@ -441,6 +441,27 @@ jobs:
       - name: Run crlibm FFI and MESA 26.4.1 reference-vector tests
         run: |
           cargo test -p spyres-crlibm-sys -p spyres-math --release
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            cargo test -p spyres-autodiff --test autodiff --release
+            cargo test -p spyres-turb --test turb --release
+            cargo test -p spyres-num --test num --release
+            cargo test -p spyres-rates --lib --test rates --release
+            cargo test -p spyres-chem --test chem --release
+            cargo test -p spyres-neu --test neu --release
+            cargo test -p spyres-mtx --test mtx --release
+            cargo test -p spyres-adipls --test adipls --release
+            cargo test -p spyres-atm --test atm --release
+            cargo test -p spyres-eos --test eos --release
+            cargo test -p spyres-kap --test kap --release
+            cargo test -p spyres-net --test net --release
+            cargo test -p spyres-colors --test colors --release
+            cargo test -p spyres-interp1d --test interp1d --test r2_interp1d --release
+            cargo test -p spyres-interp2d --test interp2d --test r2_interp2d --release
+            cargo test -p spyres-ionization --test ionization --release
+            cargo test -p spyres-gyre --test gyre --test r2_gyre --release
+            cargo test -p spyres-binary --lib --test r2_binary --release
+            cargo test -p spyres-astero --test r2_astero --test astero_core --release
+          fi
 
       - name: Compute strict vector and 1-vs-4-thread evolution SHA-256 digests
         run: |

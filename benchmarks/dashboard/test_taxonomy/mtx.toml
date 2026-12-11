@@ -35,8 +35,6 @@ reference = "mesa_test_inputs:mtx/test/test_case.data"
 precision = "print"
 tolerance = "1e-12"
 routines = [
-  "mtx/private/bcyclic.f90::bcyclic_factor",
-  "mtx/private/bcyclic.f90::bcyclic_solve",
   "mtx/private/mtx_support.f90::do_block_dble_mv",
   "mtx/public/mtx_lib.f90::block_dble_mv",
 ]
@@ -46,13 +44,18 @@ reference = "mesa_test_inputs:mtx/test/block_tri.data"
 precision = "print"
 tolerance = "1e-9"
 routines = [
-  "mtx/private/bcyclic.f90::bcyclic_factor",
-  "mtx/private/bcyclic.f90::bcyclic_solve",
   "mtx/private/mtx_support.f90::do_block_dble_mv",
   "mtx/private/mtx_support.f90::read_block_tridiagonal",
   "mtx/public/mtx_lib.f90::block_dble_mv",
   "mtx/public/mtx_lib.f90::mtx_read_block_tridiagonal",
 ]
+
+[[tests]]
+path = "crates/spyres-mtx/tests/mtx/fortran_io.rs"
+language = "rust"
+module = "mtx"
+kind = "oracle"
+provenance = "benchmarks/fortran_mesa/list_directed_real/expected.txt (GNU Fortran 15.2.0 list-directed real(dp) output, #1022) for the DGBSVX_wrapper.f90 dump records"
 
 [[tests]]
 path = "crates/spyres-mtx/tests/mtx/lina_dgeev_oracle.rs"
@@ -96,6 +99,7 @@ precision = "exact"
 routines = [
   "mtx/private/DGBSVX_wrapper.f90::DGBSVX_banded_wrapper",
   "mtx/private/DGBSVX_wrapper.f90::DGBSVX_tridiagonal_wrapper",
+  "mtx/private/bcyclic.f90::bcyclic_factor",
   "mtx/private/bcyclic.f90::bcyclic_solve",
   "mtx/private/mtx_support.f90::do_LU_factored_block_dble_mv",
   "mtx/private/mtx_support.f90::do_LU_factored_square_mm",
@@ -127,7 +131,15 @@ routines = [
   "mtx/private/mtx_support.f90::write1_sparse_block",
   "mtx/private/mtx_support.f90::write_block_tridiagonal",
   "mtx/private/mtx_support.f90::write_hbcode1",
+  "mtx/private/my_lapack95.f90::my_gemm",
   "mtx/private/my_lapack95.f90::my_gemm0",
+  "mtx/private/my_lapack95.f90::my_gemm0_p1",
+  "mtx/private/my_lapack95.f90::my_gemm_p1",
+  "mtx/private/my_lapack95.f90::my_gemm_plus_mm",
+  "mtx/private/my_lapack95.f90::my_gemv",
+  "mtx/private/my_lapack95.f90::my_gemv_mv",
+  "mtx/private/my_lapack95.f90::my_gemv_p1",
+  "mtx/private/my_lapack95.f90::my_gemv_p_mv",
   "mtx/private/my_lapack95.f90::my_getf2",
   "mtx/private/my_lapack95.f90::my_getf2_4_by_4",
   "mtx/private/my_lapack95.f90::my_getf2_5_by_5",
@@ -179,6 +191,8 @@ routines = [
   "mtx/public/mtx_formats.dek::find_loc_in_sparse",
   "mtx/public/mtx_jac.dek::copy_all_to_3point_jacobian",
   "mtx/public/mtx_jac.dek::copy_one_to_3point_jacobian",
+  "mtx/public/mtx_lapack95.dek::my_getf2_95",
+  "mtx/public/mtx_lapack95.dek::my_getrs_95",
   "mtx/public/mtx_lib.f90::DGBSVX_banded",
   "mtx/public/mtx_lib.f90::DGBSVX_banded_pc",
   "mtx/public/mtx_lib.f90::DGBSVX_block_tridiagonal",
@@ -193,9 +207,22 @@ routines = [
   "mtx/public/mtx_lib.f90::mtx_write_block_tridiagonal",
   "mtx/public/mtx_lib.f90::mtx_write_hbcode1",
   "mtx/public/mtx_lib.f90::multiply_xa",
+  "mtx/public/mtx_rcond.dek::mtx_rcond",
+  "mtx/public/mtx_rcond.dek::mtx_rcond_banded",
+  "mtx/public/mtx_solve_routines.inc::my_gemm",
+  "mtx/public/mtx_solve_routines.inc::my_gemm0_p1",
+  "mtx/public/mtx_solve_routines.inc::my_gemm_p1",
+  "mtx/public/mtx_solve_routines.inc::my_gemm_plus_mm",
+  "mtx/public/mtx_solve_routines.inc::my_gemv",
+  "mtx/public/mtx_solve_routines.inc::my_gemv_mv",
+  "mtx/public/mtx_solve_routines.inc::my_gemv_p1",
+  "mtx/public/mtx_solve_routines.inc::my_gemv_p_mv",
+  "mtx/public/mtx_solve_routines.inc::my_getf2",
   "mtx/public/mtx_solve_routines.inc::my_getf2_n4",
   "mtx/public/mtx_solve_routines.inc::my_getf2_n5",
   "mtx/public/mtx_solve_routines.inc::my_getf2_no_pivot",
+  "mtx/public/mtx_solve_routines.inc::my_getrs",
+  "mtx/public/mtx_solve_routines.inc::my_getrs1",
   "mtx/public/mtx_solve_routines.inc::my_getrs1_n4",
   "mtx/public/mtx_solve_routines.inc::my_getrs1_n5",
   "mtx/public/mtx_solve_routines.inc::my_getrs1_no_pivot",

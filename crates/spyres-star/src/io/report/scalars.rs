@@ -279,37 +279,26 @@ pub fn csound_face_at(model: &StarModel, k: usize) -> f64 {
     }
 }
 
-/// Shellular equatorial and polar radii `(r_equatorial, r_polar)` in cm at face `k`
-/// (`eval_fp_ft` / `re_from_rpsi_factor`, Fabry+2022 Eq. A.3 in
-/// `star/private/hydro_rotation.f90:789-795, 882-888`).
+/// Shellular equatorial and polar radii `(r_equatorial, r_polar)` in cm at
+/// face `k`: `if_rot(s% r_equatorial, k, alt=s% r(k))` and the same for
+/// `r_polar` (`star/private/profile_getval.f90:1503-1510`).
+///
+/// Upstream reads the stored arrays, but every reader runs after
+/// `set_surf_avg_rotation_info` has called `set_rotation_info(s, .true.)`
+/// (`star/private/report.f90:211`, `star/private/hydro_rotation.f90:617`),
+/// so they hold the values for the current `r` and `w_div_w_crit_roche`;
+/// this evaluates them as that call does
+/// ([`crate::hydro::rotation::face_radii_as_set_rotation_info`]).
 #[must_use]
 #[inline]
 pub fn equatorial_and_polar_r_cm(model: &StarModel, k: usize) -> (f64, f64) {
-    let r = model.r.get(k).copied().unwrap_or(0.0);
     if !model.controls.rotation_flag {
+        let r = model.r[k];
         return (r, r);
     }
-    // With a binary tidal deformation hook, `set_rotation_info` calls
-    // `binary_other_fp_ft` after `eval_fp_ft` (`star/private/hydro_rotation.f90:556-569`),
-    // and `roche_fp_ft` sets both radii to `r`
-    // (`binary/private/binary_roche_deformation.f90:288-289`).
-    if model.aux.tidal_deformation.is_some() {
-        return (r, r);
-    }
-    let w = model.aux.w_div_wc.get(k).copied().unwrap_or(0.0).abs();
-    // `w2 = pow2(w)`, `w4 = pow4(w)`, `w6 = pow6(w)` (`eval_fp_ft`,
-    // `star/private/hydro_rotation.f90:778-780`), whose values are
-    // `x*x*x*x` and `x*x*x*x*x*x` (`math/private/math_pown.f90:94-121`,
-    // `auto_diff/private/auto_diff_real_1var_order1_module.f90:900-919`),
-    // then `re_from_rpsi_factor(w2% val, w4% val, w6% val)`
-    // (`hydro_rotation.f90:790, 882-888`).
-    let w2 = spyres_math::pow2(w);
-    let w4 = spyres_math::pow4(w);
-    let w6 = spyres_math::pow6(w);
-    let re_fac = crate::hydro::rotation::re_from_rpsi_factor(w2, w4, w6);
-    let r_eq = (r * re_fac).max(r);
-    let r_pol = (r_eq / (1.0 + 0.5 * w2)).min(r);
-    (r_eq, r_pol)
+    let (r_polar, r_equatorial) =
+        crate::hydro::rotation::face_radii_as_set_rotation_info(model, k);
+    (r_equatorial, r_polar)
 }
 
 /// Local face Eddington luminosity `get_Ledd(s, k)` in $\mathrm{erg\,s^{-1}}$
@@ -732,7 +721,8 @@ pub fn cached_photosphere_info(
 
 /// Surface optical-depth-averaged rotation diagnostics matching
 /// `set_surf_avg_rotation_info` (`star/private/hydro_rotation.f90:588-739`).
-#[derive(Debug, Clone, Copy, Default)]
+/// The stored copy is `model.aux.surf_avg_rot` (`s% *_avg_surf`).
+#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 pub struct SurfAvgRotationInfo {
     /// Optical-depth-averaged $\Omega_{\mathrm{surf}}$ in $\mathrm{rad\,s^{-1}}$ (`omega_avg_surf`).
     pub omega: f64,
@@ -767,10 +757,27 @@ pub struct SurfAvgRotationInfo {
 /// refreshes `i_rot`, `omega = j_rot/i_rot`, `fp_rot` and `ft_rot` on the
 /// model before averaging, and returns `omega_crit_avg_surf`.
 pub fn star_surface_omega_crit(model: &mut StarModel) -> f64 {
-    if model.controls.rotation_flag {
-        crate::hydro::rotation::set_rotation_info(model, true);
+    set_surf_avg_rotation_info(model);
+    model.aux.surf_avg_rot.omega_crit
+}
+
+/// `set_surf_avg_rotation_info` (`star/private/hydro_rotation.f90:588-739`):
+/// zeroes the stored `s% *_avg_surf` without `rotation_flag` (`:601-613`),
+/// else runs `set_rotation_info(s, .true., ierr)` (`:617`, its `ierr` only
+/// reported) and stores [`eval_surf_avg_rotation_info`] in
+/// `model.aux.surf_avg_rot`. Upstream calls it in `do_report`
+/// (`star/private/report.f90:211`), in the implicit-wind loop
+/// (`star/private/evolve.f90:847`), in `relax_uniform_omega`
+/// (`star/private/relax.f90:1361`) and in `star_surface_omega_crit`
+/// (`star/public/star_lib.f90:2348`); every other reader takes the stored
+/// values.
+pub fn set_surf_avg_rotation_info(model: &mut StarModel) {
+    if !model.controls.rotation_flag {
+        model.aux.surf_avg_rot = SurfAvgRotationInfo::default();
+        return;
     }
-    eval_surf_avg_rotation_info(model).omega_crit
+    crate::hydro::rotation::set_rotation_info(model, true);
+    model.aux.surf_avg_rot = eval_surf_avg_rotation_info(model);
 }
 
 /// Evaluates [`SurfAvgRotationInfo`] matching `set_surf_avg_rotation_info`

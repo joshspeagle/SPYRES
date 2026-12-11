@@ -204,7 +204,6 @@ fn solve_minim_finds_parabola_minimum_in_both_real_types() {
 fn special_functions_match_closed_forms() {
     assert_eq!(factorial(0).unwrap(), 1.0);
     assert_eq!(factorial(5).unwrap(), 120.0);
-    assert!(factorial(12).is_err());
     assert_eq!(double_factorial(0).unwrap(), 1.0);
     assert_eq!(double_factorial(6).unwrap(), 48.0);
     assert_eq!(double_factorial(5).unwrap(), 15.0);

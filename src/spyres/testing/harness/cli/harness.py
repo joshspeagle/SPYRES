@@ -18,7 +18,12 @@ from typing import Any
 
 from spyres import _dispatch
 from spyres.data import fetch
-from spyres.testing.compare import artifact_compare, declared_artifacts
+from spyres.testing.compare import (
+    artifact_compare,
+    artifact_masks,
+    declared_artifacts,
+)
+from spyres.testing.compare.history.types import DEFAULT_IGNORED_HEADER_KEYS
 from spyres.testing.harness import (
     _case_verdict,
     _verdict_types,
@@ -290,6 +295,16 @@ def _build_harness_parser() -> argparse.ArgumentParser:
         ),
     )
     p_run.add_argument(
+        "--strict-headers",
+        action="store_true",
+        help=(
+            "With --compare-artifacts: also compare the provenance header "
+            "values (date, compiler, build, MESA_SDK_version, math_backend) "
+            "that the artifact comparison otherwise skips field by field, "
+            "as for histories (#1024)."
+        ),
+    )
+    p_run.add_argument(
         "--step-cap-factor",
         type=_cli_common._positive_float,
         default=None,
@@ -495,6 +510,7 @@ def _execute_one_entry(
     deadline: float | None = None,
     compare_artifacts: bool = False,
     artifacts_ref_dir: str | None = None,
+    strict_headers: bool = False,
 ) -> _verdict_types.CaseHarnessRecord:
     if deadline is not None:
         # The deadline (monotonic seconds) bounds the whole run: a case that
@@ -536,6 +552,12 @@ def _execute_one_entry(
             entry.case,
             _resolve_artifact_ref_roots(base_dir, artifacts_ref_dir),
             out_dir,
+            ignored_header_keys=(
+                () if strict_headers else DEFAULT_IGNORED_HEADER_KEYS
+            ),
+            masks=artifact_masks.load_artifact_masks(
+                artifact_masks.default_masks_path(case_manifest.repo_root())
+            ),
         )
         if compare_artifacts
         else None
@@ -696,6 +718,7 @@ def _run_selected_entries(
             deadline,
             bool(getattr(ns, "compare_artifacts", False)),
             getattr(ns, "artifacts_ref_dir", None),
+            bool(getattr(ns, "strict_headers", False)),
         )
         return dataclasses.replace(rec, max_rss_gb=cap)
 
@@ -946,6 +969,7 @@ def harness_main(argv: list[str] | None = None) -> int:
         "early_stop_on_divergence": bool(ns.early_stop_on_divergence),
         "enforce_step_counts": bool(ns.enforce_step_counts),
         "compare_artifacts": bool(getattr(ns, "compare_artifacts", False)),
+        "strict_headers": bool(getattr(ns, "strict_headers", False)),
         "stop_on_excess_steps": (
             [ns.step_margin_abs, ns.step_margin_frac]
             if ns.stop_on_excess_steps

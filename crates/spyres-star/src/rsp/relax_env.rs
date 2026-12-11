@@ -52,6 +52,12 @@ pub fn relax_env(
     let aalfat = dc.alfat;
     let mut alfap = 0.0_f64;
     let mut alfat = 0.0_f64;
+    // Upstream sets `ICAP`/`ICAT` only when `AALFAP`/`AALFAT /= 0`
+    // (`star/private/rsp_relax_env.f90:292-306`) but reads them at
+    // `:369,384,401,416` regardless. An instrumented MESA 26.4.1 build read
+    // 32764-32767 for the unset counter, never 21, in every RSP test case
+    // (`benchmarks/fortran_mesa/rsp_relax_icap_tap/`); starting at 1 gives
+    // the same branch outcomes (#169).
     let (mut icap, mut icat) = (1_usize, 1_usize);
     let (mut ndivap, mut ndivat) = (20_usize, 20_usize);
     let mut negflu = 0_i32;
@@ -82,14 +88,16 @@ pub fn relax_env(
             let tt = grid.t[n_anchor] - th0;
             if iop > 1 {
                 ddt = tt * (dmn - dmnl) / (tt - tnl);
+                // `DDT=CFIDDLE*dmN*(DDT/abs(DDT))` (`star/private/rsp_relax_env.f90:340`):
+                // NaN, not +-1, when `DDT` is infinite.
                 if (ddt / dmn).abs() > 0.1 {
-                    ddt = 0.1 * dmn * ddt.signum();
+                    ddt = 0.1 * dmn * (ddt / ddt.abs());
                 }
 
                 let mut advanced_stage = false;
                 if model.controls.rsp.relax_alfap_before_alfat {
                     if (ddt / dmn).abs() < prec1 && alfap != aalfap {
-                        alfap = aalfap * (icap as f64) / 20.0;
+                        alfap = continuation_step(aalfap, icap)?;
                         icap += 1;
                         ddt = -grid.dm[nzn] / 100_000.0;
                         advanced_stage = true;
@@ -102,7 +110,7 @@ pub fn relax_env(
                             ndivap = 0;
                         }
                         if (ddt / dmn).abs() < prec1 && alfat != aalfat {
-                            alfat = aalfat * (icat as f64) / 20.0;
+                            alfat = continuation_step(aalfat, icat)?;
                             icat += 1;
                             ddt = -grid.dm[nzn] / 100_000.0;
                             advanced_stage = true;
@@ -115,7 +123,7 @@ pub fn relax_env(
                         }
                     }
                 } else if (ddt / dmn).abs() < prec1 && alfat != aalfat {
-                    alfat = aalfat * (icat as f64) / 20.0;
+                    alfat = continuation_step(aalfat, icat)?;
                     icat += 1;
                     ddt = -grid.dm[nzn] / 100_000.0;
                     advanced_stage = true;
@@ -125,7 +133,7 @@ pub fn relax_env(
                         ndivat = 0;
                     }
                     if (ddt / dmn).abs() < prec1 && alfap != aalfap {
-                        alfap = aalfap * (icap as f64) / 20.0;
+                        alfap = continuation_step(aalfap, icap)?;
                         icap += 1;
                         ddt = -grid.dm[nzn] / 100_000.0;
                         advanced_stage = true;
@@ -239,6 +247,13 @@ pub fn relax_env(
                 let out =
                     mesa_eos_kap(model, chem, 0, nzn, grid.t[i], grid.vol[i])?;
                 store_micro_cell(&mut mc, i, &out);
+                // `star/private/rsp_relax_env.f90:526-532`: `stop`.
+                if !mc.dqq_dt_00[i].is_finite() {
+                    return Err(StarError::ConvergenceFailure(format!(
+                        "RELAX_ENV: bad dQQ_dT_00({i}) = {} (QQS = {}, T = {}, Vol = {})",
+                        mc.dqq_dt_00[i], mc.qqs[i], grid.t[i], grid.vol[i]
+                    )));
+                }
                 mc.update_radial_chain(i);
             }
 
@@ -269,7 +284,14 @@ pub fn relax_env(
                 grid,
                 &mc,
                 LcFilterMode::Relax { negflu, iter_ii },
-            );
+            )?;
+            // `star/private/rsp_relax_env.f90:879-885`: `stop` on a bad `Lt(I)`.
+            if let Some(i) = (1..=nzn).find(|&i| !tb.lt[i].is_finite()) {
+                return Err(StarError::ConvergenceFailure(format!(
+                    "RELAX_ENV: bad Lt({i}) = {}",
+                    tb.lt[i]
+                )));
+            }
 
             for row in hd.iter_mut().take(n_eq + 1) {
                 row.fill(0.0);
@@ -320,6 +342,14 @@ pub fn relax_env(
                     )
                 };
                 hr[iw] = -(lr_i / l0 + tb.lc[i] / l0 + tb.lt[i] / l0 - 1.0);
+                // `star/private/rsp_relax_env.f90:1045-1051`: `stop`.
+                if !hr[iw].is_finite() {
+                    return Err(StarError::ConvergenceFailure(format!(
+                        "RELAX_ENV: bad energy residual HR({iw}) at I={i} \
+                         (Lt = {}, Lc = {}, Lr = {lr_i})",
+                        tb.lt[i], tb.lc[i]
+                    )));
+                }
                 hd[iw][6] = (dlt + tb.dlcy0[i] + tb.dlty0[i]) / l0;
                 hd[iw][9] = (dltp + tb.dlcyp[i] + tb.dltyp[i]) / l0;
                 hd[iw][5] = (dlrm + tb.dlcxm[i] + tb.dltxm[i]) / l0;
@@ -365,6 +395,12 @@ pub fn relax_env(
                     hr[ic] = -(t1_c * (tb.lt[i] - tb.lt[i - 1]) + tb.source[i]
                         - tb.damp[i]
                         - tb.dampr[i]);
+                    // `star/private/rsp_relax_env.f90:1097-1103`: `stop`.
+                    if !hr[ic].is_finite() {
+                        return Err(StarError::ConvergenceFailure(format!(
+                            "RELAX_ENV: bad convective-energy residual HR({ic}) at I={i}"
+                        )));
+                    }
                     hd[ic][3] = t1_c * (-tb.dltz0[i - 1]);
                     hd[ic][6] =
                         tb.dc_dw_00[i] + t1_c * (tb.dltz0[i] - tb.dltzp[i - 1]);
@@ -410,6 +446,10 @@ pub fn relax_env(
                 }
             }
             let rhs = &mut hr[1..=n_eq];
+            // `star/private/rsp_relax_env.f90:1155-1171`: `stop` on a
+            // `DGBTRF`/`DGBTRS` failure. The `x.dat`/`logic.dat` debug files
+            // upstream writes into the working directory first are not
+            // written here.
             dgbtrf(n_eq, 5, 5, &mut ab, ldab, &mut ipiv).map_err(|e| {
                 StarError::ConvergenceFailure(format!(
                     "RELAX_ENV dgbtrf failed at iter {iter_ii}: {e}"
@@ -450,7 +490,7 @@ pub fn relax_env(
                 grid.r[i] += ezh * rhs[ir] / 2.0;
                 grid.et[i] += ezh * rhs[ic] / 2.0;
                 if grid.et[i] <= 0.0 {
-                    grid.et[i] = efl02 * 1.0e-4 * rng.next_f64();
+                    grid.et[i] = efl02 * 1.0e-4 * rng.next_f64()?;
                 }
                 dxxr = f_max_mesa(dxxr, (rhs[ir] / grid.r[i]).abs());
                 dxxt = f_max_mesa(dxxt, (rhs[iw] / grid.t[i]).abs());
@@ -471,6 +511,21 @@ pub fn relax_env(
                 "RELAX_ENV failed to converge inner Newton loop in 8000 iterations",
             )));
         }
+    }
+}
+
+/// `AAP(ICAP)`/`AAT(ICAT)` (`star/private/rsp_relax_env.f90:190,293-306,362,377`):
+/// the local `real(dp) :: AAP(100)` holds `AALFAx*I/dble(NDIVAx)` for
+/// `I = 1..20` and, under `-finit-real=snan`, the signalling NaN
+/// `7FF4000000000000` in `21..100`; an index past 100 reads out of bounds (#169).
+fn continuation_step(aalfa_x: f64, ic: usize) -> Result<f64, StarError> {
+    match ic {
+        1..=20 => Ok(aalfa_x * (ic as f64) / 20.0),
+        21..=100 => Ok(f64::from_bits(0x7FF4_0000_0000_0000)),
+        _ => Err(StarError::ConvergenceFailure(format!(
+            "RELAX_ENV: continuation index {ic} is past AAP/AAT(100) \
+             (out-of-bounds read upstream, #169)"
+        ))),
     }
 }
 

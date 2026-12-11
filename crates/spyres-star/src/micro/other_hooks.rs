@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Microphysics `other_*` hooks a case installs in `extras_controls`:
-//! `other_screening` (`use_other_screening`, `star/private/net.f90:79-82`)
-//! and `other_kap_get` (`use_other_kap`,
-//! `star/private/kap_support.f90:481-487`).
+//! `other_screening` (`use_other_screening`, `star/private/net.f90:79-82`),
+//! `other_kap_get` (`use_other_kap`,
+//! `star/private/kap_support.f90:481-487`) and `other_neu`
+//! (`use_other_neu`, `star/private/neu.f90:78-88`).
 //!
 //! Both are procedure pointers on the star upstream
 //! (`star/other/other_screening.f90`, `star/other/other_kap.f90`). Here they
@@ -12,6 +13,7 @@
 use std::sync::Arc;
 
 use spyres_kap::KapConfig;
+use spyres_neu::{NeuFlags, NeuResult};
 use spyres_rates::{OtherScreening, Screening};
 
 use crate::controls::StarError;
@@ -326,4 +328,58 @@ pub fn op_mono_factors(model: &mut StarModel) -> Result<Vec<f64>, StarError> {
         factors: factors.clone(),
     });
     Ok(factors)
+}
+
+/// The arguments of one `other_neu` call (`star/private/neu.f90:79-82`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherNeuArgs {
+    /// Zero-based zone index (upstream cell `k + 1`).
+    pub k: usize,
+    /// Temperature `T(k)` in K.
+    pub t: f64,
+    /// `log10_T = lnT(k)/ln10` (`star/private/neu.f90:76`).
+    pub log10_t: f64,
+    /// Density `rho(k)` in g cm^-3.
+    pub rho: f64,
+    /// `log10_rho = lnd(k)/ln10` (`star/private/neu.f90:75`).
+    pub log10_rho: f64,
+    /// Mean atomic weight `abar(k)`.
+    pub abar: f64,
+    /// Mean charge `zbar(k)`.
+    pub zbar: f64,
+    /// `log10_Tlim = 7.5` (`star/private/neu.f90:60`).
+    pub log10_tlim: f64,
+    /// Channel flags, all `.true.` (`star/private/neu.f90:72`).
+    pub flags: NeuFlags,
+}
+
+/// User-defined neutrino-loss routine replacing `neu_get` when
+/// `use_other_neu` is set (`star/private/neu.f90:78-88`). With no hook
+/// installed SPYRES runs upstream's default `null_other_neu`, which calls
+/// `neu_get` with the same arguments (`star/other/other_neu.f90:30-52`,
+/// installed at `star/private/init.f90:627`).
+pub trait OtherNeuHook: Send + Sync {
+    /// Returns `loss` and `sources` for one cell.
+    ///
+    /// # Errors
+    /// A non-zero upstream `ierr`, reported as [`StarError`].
+    fn other_neu(&self, args: &OtherNeuArgs) -> Result<NeuResult, StarError>;
+}
+
+/// Cloneable handle on an installed `other_neu` routine (`s% other_neu`).
+#[derive(Clone)]
+pub struct OtherNeuHandle(pub Arc<dyn OtherNeuHook>);
+
+impl OtherNeuHandle {
+    /// Wraps an [`OtherNeuHook`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherNeuHook + 'static) -> Self {
+        Self(Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherNeuHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherNeuHandle(..)")
+    }
 }

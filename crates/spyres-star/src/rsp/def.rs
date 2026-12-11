@@ -5,6 +5,7 @@
 
 use spyres_const::{BOLTZ_SIGMA, L_SUN, M_SUN, PI, R_SUN, STANDARD_CGRAV};
 
+use crate::controls::StarError;
 pub use crate::rsp::config::{Rsp2Controls, RspConfig};
 use crate::rsp::grid::MesaRanmar;
 
@@ -104,6 +105,27 @@ pub struct RspDerivedConsts {
     pub ibotom: usize,
 }
 
+/// The `IBOTOM = NZN/s% RSP_nz_div_IBOTOM` assignment of `init_allocate`
+/// (`star/private/rsp_def.f90:245`): a real division converted to `integer`.
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when the quotient is not finite or lies outside
+/// `0..2^31` (`RSP_nz_div_IBOTOM <= 0` or tiny): the conversion is undefined
+/// upstream, and a negative `IBOTOM` has no `usize` counterpart (`#169`).
+pub fn check_ibotom(cfg: &RspConfig, nz: usize) -> Result<usize, StarError> {
+    let q = (nz as f64) / cfg.nz_div_ibotom;
+    if q.is_finite() && (0.0..2_147_483_648.0).contains(&q) {
+        Ok(q as usize)
+    } else {
+        Err(StarError::InvalidInput(format!(
+            "rsp init_allocate: IBOTOM = NZN/RSP_nz_div_IBOTOM = {nz}/{} is \
+             not a representable non-negative integer \
+             (star/private/rsp_def.f90:245; #169)",
+            cfg.nz_div_ibotom
+        )))
+    }
+}
+
 impl RspDerivedConsts {
     /// Computes derived Smolec & Moskalik (2008) constants from [`RspConfig`]
     /// and envelope zone count `nz` (`init_def` in `star/private/rsp_def.f90:141-186`).
@@ -127,7 +149,9 @@ impl RspDerivedConsts {
             sunr: R_SUN,
             cl: 4.0 * p4 * p4 * BOLTZ_SIGMA / 3.0,
             alfa,
-            alfap: cfg.alfap * (2.0 / 3.0),
+            // `ALFAP = ALFAP*2.d0/3.d0`, left to right
+            // (`star/private/rsp_def.f90:166`).
+            alfap: cfg.alfap * 2.0 / 3.0,
             alfam: cfg.alfam,
             alfat: cfg.alfat,
             alfas: cfg.alfas * 0.5 * sqrt_2_div_3,
@@ -429,6 +453,36 @@ pub struct RspState {
     /// Ordered column names parsed from `RSP_map_columns_filename` (`star/private/rsp_def.f90:120`).
     #[serde(default)]
     pub map_col_names: Vec<String>,
+    /// Module composition `xa, X, Z, Y, abar, zbar, z53bar, XC, XN, XO, Xne`
+    /// of `rsp_eval_eos_and_kap` (`star/private/rsp_def.f90:36-46`), set by
+    /// `init_for_rsp_eos_and_kap` and carried through photos by
+    /// `rsp_photo_out`/`rsp_photo_in` (`star/private/rsp_def.f90:371-372,
+    /// 410-411`); `None` until it has run.
+    #[serde(default)]
+    pub chem: Option<crate::rsp::eos_kap::RspChemCache>,
+    /// The `rsp_build` module arrays (`M`, `DM`, `R`, `Vol`, `T`, `w`, `Lr`,
+    /// `Lc`, ..., `star/private/rsp_build.f90:70-76`) and `PERS`/`ETO` the
+    /// last `do_rsp_build` on this star left, which `finish_build_rsp_model`
+    /// reads (`star/private/rsp.f90:136`); `None` before any build.
+    #[serde(skip)]
+    pub build: Option<Box<crate::rsp::build::RspBuildScratch>>,
+    /// `s% v_div_csound(1:nz)` as the last `do_report` left it
+    /// (`star/private/report.f90:301-322`). `add_to_map` reads it before the
+    /// current step's `do_report` (`star/private/rsp.f90:493-546`,
+    /// `star/private/evolve.f90:721`), so map rows carry the previous step's
+    /// value. Empty until the first `RSP` step report; not in photos, as
+    /// upstream recomputes it on load.
+    #[serde(skip)]
+    pub v_div_csound: Vec<f64>,
+    /// The run's case directory, where upstream (run from it) opens
+    /// `RSP_map_columns_filename`; `None` outside a staged run.
+    #[serde(skip)]
+    pub case_dir: Option<std::path::PathBuf>,
+    /// The run's `log_directory`, where `do_LINA`, the work-integral file and
+    /// the map are written (`star/private/rsp_lina.f90:1078-1129`,
+    /// `star/private/rsp.f90:519, 885`); `None` when the run writes no logs.
+    #[serde(skip)]
+    pub log_dir: Option<std::path::PathBuf>,
 }
 
 impl RspState {
@@ -537,6 +591,11 @@ impl RspState {
             done_writing_map: false,
             fase0: 0.0,
             map_col_names: Vec::new(),
+            chem: None,
+            build: None,
+            v_div_csound: Vec::new(),
+            case_dir: None,
+            log_dir: None,
         }
     }
 }

@@ -1,0 +1,30 @@
+&model
+/
+&mode
+   l = 0
+/
+&osc
+   nonadiabatic = .FALSE.
+   variables_set = 'MIX'
+   outer_bound = 'UNNO'
+   quasiad_eigfuncs = .TRUE.
+/
+&rot
+/
+&num
+   diff_scheme = 'MIRK'
+   matrix_type = 'BAND'
+/
+&scan
+   grid_type = 'LINEAR'
+   freq_min = 1.5
+   freq_max = 4.0
+   freq_min_units = 'ACOUSTIC_DELTA'
+   freq_max_units = 'ACOUSTIC_DELTA'
+   n_freq = 15
+/
+&grid
+   w_osc = 10
+   w_exp = 2
+   w_ctr = 10
+/

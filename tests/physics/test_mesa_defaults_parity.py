@@ -43,8 +43,10 @@ def test_mesa_defaults_parity_zero_mismatches_and_empty_allow_list() -> None:
     assert summary.agree == summary.matched
     # Baseline 12 non-scalar/computed initializers plus 8 empty-Vec
     # xa_{surface,average}_{lower,upper}_limit{,_species} fields (#159),
-    # mirroring the 4 existing xa_central_* Vec::new() fields.
-    assert summary.skipped_unparseable_rust <= 20
+    # mirroring the 4 existing xa_central_* Vec::new() fields, plus the
+    # 50-entry trace_history_value_name array
+    # (`star/defaults/controls.defaults:182`, `(:) = ''`).
+    assert summary.skipped_unparseable_rust <= 21
     assert summary.skipped_no_rust_field >= 0
     assert (
         summary.matched

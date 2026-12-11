@@ -223,7 +223,7 @@ checksums) to emit deterministic IEEE-754 hex oracles:
 - `GYRE` compiler/LAPACK primitive vectors: `gyre_g1_vectors/`,
   `gyre_g2_vectors/`, `gyre_g4_vectors/`
 
-### 3. Stellar Structure Initial-State, Remesh, & Microphysics State Overlays (`6` directories)
+### 3. Stellar Structure Initial-State, Remesh, & Microphysics State Overlays (`7` directories)
 
 - `zams_1p0_oracle/`: `1.0 Msun` ZAMS model-0 `get_zams_model` hex oracle.
 - `adjust_mass_oracle/`: Standalone `4 Msun` `do_adjust_mass` `h1` zone oracle.
@@ -235,6 +235,9 @@ checksums) to emit deterministic IEEE-754 hex oracles:
   and `compare_omega_reads.py` for recycled `omega` reads in `binary/double_bh`.
 - `eos_ierr_tap/`: `eos_ierr_tap.patch` checking zero `other_eos_results` errors
   in `star/other_physics_hooks`.
+- `sticky_gradr_tap/`: `mesa_sticky_tap.patch` (`turb_info.f90`) recording the
+  OpenMP-private `make_gradr_sticky_in_solver_iters` that `set_mlt_vars` reads
+  on faces `do1_mlt_2` never set, with tap records for `pisn` and `ccsn_IIp`.
 
 ### 4. Asteroseismology, Pulsation, & Linear Stability Captures and Overlays (`6` directories)
 

@@ -9,6 +9,7 @@
 
 use spyres_chem::NuclideCatalog;
 use spyres_const::{AMU, EV2ERG};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa};
 
 use crate::types::EosError;
 
@@ -61,18 +62,21 @@ pub fn compute_ion_offset_from_za(xa: &[f64], z: &[usize], a: &[f64]) -> f64 {
     let n = xa.len().min(z.len()).min(a.len());
     let mut norm = 0.0_f64;
     for k in 0..n {
-        norm += xa[k] / a[k];
+        norm = f_add_mesa(norm, f_div_mesa(xa[k], a[k]));
     }
     let mut offset_ev = 0.0_f64;
     for k in 0..n {
         let zk = z[k];
         if (1..=28).contains(&zk) {
             // Reproduces eos/private/ion_offset.f90:67-77 (see #192).
-            let ya_k = (xa[k] / a[k]) / norm;
-            offset_ev += NIST_IONIZATION_TABLE_EV[zk - 1] * ya_k;
+            let ya_k = f_div_mesa(f_div_mesa(xa[k], a[k]), norm);
+            offset_ev = f_add_mesa(
+                offset_ev,
+                f_mul_mesa(NIST_IONIZATION_TABLE_EV[zk - 1], ya_k),
+            );
         }
     }
-    offset_ev * EV2ERG / AMU
+    f_div_mesa(f_mul_mesa(offset_ev, EV2ERG), AMU)
 }
 
 /// Compute the specific ionization energy offset $\Delta E_{\mathrm{ion}}$ in
@@ -112,21 +116,24 @@ pub fn compute_ion_offset(
                     detail: format!("unknown chem_id {cid}"),
                 })?;
         z_vals[idx] = entry.z;
-        let yak = xk / (entry.z_plus_n as f64);
+        let yak = f_div_mesa(xk, entry.z_plus_n as f64);
         ya[idx] = yak;
-        norm += yak;
+        norm = f_add_mesa(norm, yak);
     }
     for yak in &mut ya {
-        *yak /= norm;
+        *yak = f_div_mesa(*yak, norm);
     }
     let mut offset_ev = 0.0_f64;
     for (&zk, &yak) in z_vals.iter().zip(ya.iter()) {
         if (1..=28).contains(&zk) {
             // Reproduces eos/private/ion_offset.f90:67-77 (see #192).
-            offset_ev += NIST_IONIZATION_TABLE_EV[zk - 1] * yak;
+            offset_ev = f_add_mesa(
+                offset_ev,
+                f_mul_mesa(NIST_IONIZATION_TABLE_EV[zk - 1], yak),
+            );
         }
     }
-    Ok(offset_ev * EV2ERG / AMU)
+    Ok(f_div_mesa(f_mul_mesa(offset_ev, EV2ERG), AMU))
 }
 
 #[cfg(test)]

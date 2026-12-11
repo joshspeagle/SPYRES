@@ -29,6 +29,7 @@ mod io_logs_writer;
 mod io_profile_eval;
 mod io_report;
 mod io_step_trace;
+mod io_terminal;
 mod mesh_mass_utils;
 mod mesh_support;
 mod micro_clamp_xa;

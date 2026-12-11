@@ -19,10 +19,10 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 | `&star_job` | 455 | 244 | 17 | 3 | 8 | 183 |
 | `&eos` | 102 | 93 | 0 | 0 | 9 | 0 |
 | `&kap` | 51 | 41 | 0 | 0 | 10 | 0 |
-| `&controls` | 1448 | 1287 | 48 | 0 | 17 | 96 |
-| `&binary_job` | 37 | 22 | 0 | 1 | 1 | 13 |
-| `&binary_controls` | 176 | 133 | 0 | 0 | 2 | 41 |
-| `&astero_search_controls` | 153 | 153 | 0 | 0 | 0 | 0 |
+| `&controls` | 1448 | 1313 | 47 | 0 | 10 | 78 |
+| `&binary_job` | 37 | 33 | 0 | 1 | 1 | 2 |
+| `&binary_controls` | 179 | 173 | 0 | 0 | 3 | 3 |
+| `&astero_search_controls` | 154 | 153 | 0 | 0 | 0 | 1 |
 
 ## Top Unsupported Physics & Solver Controls (`#147`)
 
@@ -36,14 +36,7 @@ These keys only gate or format text that MESA writes to the terminal. Strict val
 | Control | Cases |
 | :--- | ---: |
 | `&star_job::show_log_description_at_start` | 100 |
-| `&controls::trace_history_value_name` | 87 |
-| `&controls::write_header_frequency` | 75 |
-| `&controls::terminal_show_age_units` | 18 |
-| `&controls::terminal_show_log_dt` | 14 |
-| `&controls::terminal_show_log_age` | 12 |
-| `&controls::terminal_show_timestep_units` | 12 |
 | `&controls::warning_limit_for_max_residual` | 8 |
-| `&controls::extra_terminal_output_file` | 7 |
 | `&controls::report_solver_progress` | 7 |
 | `&star_job::show_retry_counts_when_terminate` | 6 |
 | `&star_job::show_timestep_limit_counts_when_terminate` | 6 |

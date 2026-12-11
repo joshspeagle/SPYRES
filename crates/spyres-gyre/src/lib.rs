@@ -30,7 +30,8 @@
 //! - [`grid`], [`grid_refine`]: grids and their refinement;
 //! - [`context`]: context, null rotation and frequency scales;
 //! - [`rad`]: radial equations, boundaries, collocation and the BVP;
-//! - [`sysmtx`]: the block system matrix;
+//! - [`sysmtx`], [`band_sysmtx`], [`sysmtx_factory`]: the block and banded
+//!   system matrices and the factory that selects one;
 //! - [`search`]: scans, discriminants, Brent and the bracket search;
 //! - [`mode`]: waves and modes.
 //!
@@ -63,9 +64,13 @@
 pub mod ad;
 pub mod atmos;
 pub mod atmos_cutoff;
+pub mod band_sysmtx;
 pub mod cheb_fit_m;
 pub mod constants;
 pub mod context;
+pub mod contour_map_m;
+pub mod contour_path_m;
+pub mod contour_search_m;
 pub mod crmath;
 pub mod diff;
 pub mod ext_complex;
@@ -86,6 +91,7 @@ pub mod math_m;
 pub mod matmul;
 pub mod mesa;
 pub mod minim_m;
+pub mod minmod_search_m;
 pub mod mode;
 pub mod model;
 pub mod nad;
@@ -94,6 +100,9 @@ pub mod orbit_par_m;
 pub mod par;
 pub mod powi;
 pub mod prox;
+pub mod qad_eval;
+pub mod quadmath;
+mod quadmath_data;
 pub mod rad;
 pub mod root_m;
 pub mod rot;
@@ -103,6 +112,7 @@ pub mod special_m;
 pub mod status;
 pub mod strings;
 pub mod sysmtx;
+pub mod sysmtx_factory;
 pub mod tar_eigen_m;
 pub mod tar_fit_m;
 pub mod tidal_coeff_m;

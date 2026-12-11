@@ -18,6 +18,7 @@ use super::zblas::{dznrm2, zdscal, zgemv, zgerc, zscal};
 use super::{dlamch, ix, lsame, LapackError};
 use crate::crmath;
 use crate::fcomplex::Cplx;
+use spyres_math::f_add_mesa;
 
 const ZERO: Cplx = Cplx::new(0.0, 0.0);
 const ONE: Cplx = Cplx::new(1.0, 0.0);
@@ -162,7 +163,7 @@ pub fn zlange(
         for j in 1..=n {
             let mut sum = 0.0_f64;
             for i in 1..=m {
-                sum += crmath::abs_c(a[ix(i, j, lda)]);
+                sum = f_add_mesa(sum, crmath::abs_c(a[ix(i, j, lda)]));
             }
             if value < sum || sum.is_nan() {
                 value = sum;
@@ -173,7 +174,8 @@ pub fn zlange(
         let mut work = vec![0.0_f64; m];
         for j in 1..=n {
             for i in 1..=m {
-                work[i - 1] += crmath::abs_c(a[ix(i, j, lda)]);
+                work[i - 1] =
+                    f_add_mesa(work[i - 1], crmath::abs_c(a[ix(i, j, lda)]));
             }
         }
         for &temp in &work {

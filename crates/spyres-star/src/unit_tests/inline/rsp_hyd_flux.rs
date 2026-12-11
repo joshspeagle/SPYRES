@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Inline unit tests for [`RspLcOut`] and [`calc_lc`]
+//! Inline unit tests for [`RspLcOut`], [`calc_lc`], [`t_form_of_calc_fr`],
+//! and [`rsp_calc_xp`]
 //! (`star/private/rsp_step.f90:2218-2318`).
 
 use super::*;
@@ -90,4 +91,66 @@ fn test_calc_lc_dvol_partials_and_boundary_guards() {
     let out_lw = calc_lc(&mut model_lw, &dc_lw, &wk_lw, 3);
     assert_eq!(out_lw.dlc_dvol_00, 0.0);
     assert_eq!(out_lw.dlc_dvol_out, 0.0);
+}
+
+#[test]
+fn test_t_form_of_calc_fr_dvol_00_unset_on_surface_and_set_in_interior() {
+    // `T_form_of_calc_Fr` (`star/private/rsp_step.f90:3714-3781`) assigns
+    // `dFr_dVol_00 = dFr_dK_00*dK_dVol(I)` only on the interior path; on the
+    // `i == NZN` path the `intent(out)` argument keeps the caller's
+    // `-finit-real=snan` local (`#1491`).
+    let (mut model, dc, mut wk) = build_lc_unit_fixture(1.5, 2.5e5);
+    let nz = model.nz;
+    for k0 in 0..nz {
+        model.ln_t[k0] = spyres_math::log(model.t[k0]);
+        model.opacity[k0] = 0.3 * (1.0 + 0.2 * (k0 as f64));
+        model.dm_bar[k0] = 1.0e28;
+    }
+    for i in 1..=nz {
+        wk.dk_dvol[i] = 1.0e-6 * (i as f64);
+    }
+    let surf = t_form_of_calc_fr(&model, &dc, &wk, nz);
+    assert_eq!(surf.dfr_dvol_00.to_bits(), 0x7FF4_0000_0000_0000);
+    let inner = t_form_of_calc_fr(&model, &dc, &wk, 0);
+    assert_eq!(inner.dfr_dvol_00.to_bits(), 0x7FF4_0000_0000_0000);
+
+    let i = 3;
+    let out = t_form_of_calc_fr(&model, &dc, &wk, i);
+    let (k0, ko) = (nz - i, nz - i - 1);
+    let w = spyres_math::powi_f90(model.t[k0], 4);
+    let bw = 4.0 * (model.ln_t[ko] - model.ln_t[k0]);
+    let (op0, opo) = (model.opacity[k0], model.opacity[ko]);
+    let bk = spyres_math::log(opo / op0);
+    let wp = spyres_math::powi_f90(model.t[ko], 4);
+    let t1 =
+        -dc.cl * spyres_math::pow2(model.r[k0]) / (4.0 * PI * model.dm_bar[k0]);
+    let t2 = (wp / opo - w / op0) / (1.0 - bk / bw);
+    let t3 = t1 / (bw - bk);
+    let dfr_dk_00 = (t3 / op0) * (w * bw / op0 - t2);
+    assert_eq!(
+        out.dfr_dvol_00.to_bits(),
+        (dfr_dk_00 * wk.dk_dvol[i]).to_bits()
+    );
+}
+
+#[test]
+fn test_rsp_calc_xp_dvol_00_zero_outside_surface_and_summed_inside() {
+    // `rsp_calc_XP` (`star/private/rsp_step.f90:2516-2544`).
+    let (model, dc, mut wk) = build_lc_unit_fixture(1.5, 2.5e5);
+    let nz = model.nz;
+    let outside = rsp_calc_xp(&model, &dc, &wk, 1.0, nz + 1, true);
+    assert_eq!(outside.d_xp_dvol_00.to_bits(), 0.0_f64.to_bits());
+    let i = 2;
+    wk.d_pg_dvol[i] = -3.0;
+    wk.d_pr_dvol[i] = -0.5;
+    wk.d_pvsc_dvol[i] = 0.25;
+    wk.dptrb_dvol_00[i] = -0.125;
+    for with_prad in [true, false] {
+        let pf = if with_prad { 1.0 } else { 0.0 };
+        let out = rsp_calc_xp(&model, &dc, &wk, 1.0, i, with_prad);
+        let expected = dc.theta * (wk.d_pg_dvol[i] + pf * wk.d_pr_dvol[i])
+            + dc.thetaq * wk.d_pvsc_dvol[i]
+            + dc.thetat * wk.dptrb_dvol_00[i];
+        assert_eq!(out.d_xp_dvol_00.to_bits(), expected.to_bits());
+    }
 }

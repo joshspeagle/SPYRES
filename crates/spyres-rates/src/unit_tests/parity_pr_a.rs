@@ -767,7 +767,7 @@ fn test_744_745_772_1169_raw_reaclib_options_ratelib_and_coulomb_split() {
 }
 
 #[test]
-fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
+fn test_744_all_317_catalog_reactions_and_reaclib_w_edge_parity() {
     use std::collections::HashMap;
     use std::sync::Arc;
 
@@ -782,18 +782,28 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
 
     let cat = RatesCatalog::builtin();
     assert_eq!(cat.reactions.len(), NUM_BUNDLED_REACTIONS);
-    assert_eq!(NUM_BUNDLED_REACTIONS, 316);
+    assert_eq!(NUM_BUNDLED_REACTIONS, 317);
 
     let temp = 1.0e9;
     let tf = TFactors::from_log_t(9.0, temp);
     let empty_overrides: HashMap<String, Arc<RateTable1D>> = HashMap::new();
     let mut table_op_count = 0usize;
+    let mut no_rate: Vec<String> = Vec::new();
 
     for (idx, rxn) in cat.reactions.iter().enumerate() {
         assert_eq!(rxn.id, idx + 1);
         assert!(rxn.op_code <= 31, "unexpected op_code for {}", rxn.name);
-        let val = eval_reaction_raw(cat, rxn, temp, &tf)
-            .unwrap_or_else(|e| panic!("{} failed: {e}", rxn.name));
+        let val = match eval_reaction_raw(cat, rxn, temp, &tf) {
+            Ok(v) => v,
+            Err(e) => {
+                // `r34` has no table, no `select case` arm and no REACLIB
+                // handle: `do_default` returns the lookup's ierr = -1
+                // (`rates/private/raw_rates.f90:748-771`, `1068-1078`).
+                assert_eq!(rxn.name, "r34", "{} failed: {e}", rxn.name);
+                no_rate.push(rxn.name.clone());
+                continue;
+            }
+        };
         if rxn.op_code == 2 {
             assert_eq!(val, -1.0, "op_code 2 sentinel for {}", rxn.name);
         } else {
@@ -830,6 +840,7 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
         }
     }
     assert_eq!(table_op_count, 11);
+    assert_eq!(no_rate, ["r34"]);
 
     let rxn_by_name = |name: &str| {
         let ir = cat
@@ -877,13 +888,8 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
     // Rows 1383..1386 (`nzero:r_c11_wk_b11`).
     let (lam0, dlam0, rlam0, drlam0) =
         eval_reaclib_terms(w_terms, -0.0_f64, DEFAULT_REACLIB_MIN_T9, false);
-    #[cfg(target_arch = "x86_64")]
-    {
-        assert_eq!(lam0.to_bits(), 0xFFF8_0000_0000_0000);
-        assert_eq!(dlam0.to_bits(), 0xFFF8_0000_0000_0000);
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    assert!(lam0.is_nan() && dlam0.is_nan());
+    assert_eq!(lam0.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(dlam0.to_bits(), 0xFFF8_0000_0000_0000);
     assert_eq!(rlam0.to_bits(), 0x547D_42AE_A287_9F2E);
     assert_eq!(drlam0.to_bits(), 0);
 
@@ -894,15 +900,8 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
     ] {
         let (lam, dlam, rlam, drlam) =
             eval_reaclib_terms(w_terms, bad_t9, DEFAULT_REACLIB_MIN_T9, false);
-        #[cfg(target_arch = "x86_64")]
         for out in [lam, dlam, rlam, drlam] {
             assert_eq!(out.to_bits(), nan_bits);
-        }
-        #[cfg(not(target_arch = "x86_64"))]
-        {
-            let _ = nan_bits;
-            assert!(lam.is_nan() && dlam.is_nan());
-            assert!(rlam.is_nan() && drlam.is_nan());
         }
     }
     // Rows 1379..1382 (`ninf:r_c11_wk_b11`).
@@ -912,13 +911,8 @@ fn test_744_all_316_catalog_reactions_and_reaclib_w_edge_parity() {
         DEFAULT_REACLIB_MIN_T9,
         false,
     );
-    #[cfg(target_arch = "x86_64")]
-    {
-        assert_eq!(lam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
-        assert_eq!(dlam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    assert!(lam_ninf.is_nan() && dlam_ninf.is_nan());
+    assert_eq!(lam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
+    assert_eq!(dlam_ninf.to_bits(), 0xFFF8_0000_0000_0000);
     assert_eq!(rlam_ninf.to_bits(), 0x547D_42AE_A287_9F2E);
     assert_eq!(drlam_ninf.to_bits(), 0);
 }
@@ -936,7 +930,11 @@ fn test_745_is_weak_reaction_and_screening_mesa_option_parity() {
             .unwrap_or_else(|e| panic!("reaction_by_id({ir}) {name}: {e}"))
     };
     let ni56 = rxn_by_name("rni56ec_to_fe54");
-    assert_eq!(ni56.weak_isos, [0, 0]);
+    // `set_reaction_info` stores (iso_in, iso_out) = (0, fe54): the input
+    // side is written `ni56 + 2 e-` with no single input isotope
+    // (`rates/private/rates_initialize.f90:321-322`; reaction 200 of
+    // `mesa_26_4_1_rates_state_oracle.tsv`).
+    assert_eq!(ni56.weak_isos, [0, 735]);
     assert!(ni56.std_qneu > 0.0);
     assert!(ni56.is_weak_reaction());
     assert!(is_weak_reaction(ni56));

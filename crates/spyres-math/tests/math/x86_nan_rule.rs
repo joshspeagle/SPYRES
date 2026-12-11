@@ -10,8 +10,9 @@
 //! Assertions compare exact bits (`to_bits()`).
 
 use spyres_math::{
-    acos, acosh, asin, asinh, atanh, fma, hypot, intrinsic_log, intrinsic_pow,
-    log, log10, log1p, pow, tanh, with_numerics_mode, NumericsMode,
+    acos, acosh, asin, asinh, atan2, atanh, fma, hypot, intrinsic_log,
+    intrinsic_pow, log, log10, log1p, pow, tanh, with_numerics_mode,
+    NumericsMode,
 };
 
 const X86_DEFAULT_NAN: u64 = 0xFFF8_0000_0000_0000;
@@ -73,5 +74,30 @@ fn a_nan_argument_with_a_payload_propagates_unchanged() {
         // A signalling NaN (the `-finit-real=snan` value, `#1491`) is quieted.
         let snan = f64::from_bits(0x7FF4_0000_0000_0000);
         assert_eq!(log(snan).to_bits(), 0x7FFC_0000_0000_0000);
+    });
+}
+
+#[test]
+fn fma_keeps_the_created_product_nan_over_a_nan_addend() {
+    strict(|| {
+        // `0 * Inf` creates `0xFFF8..` in the destination of the addition,
+        // which wins over the addend's NaN on `x86_64` (`aarch64` would
+        // return the first quiet NaN, the same here, or the signalling one).
+        let snan = f64::from_bits(0x7FF4_0000_0000_0001);
+        assert_eq!(fma(0.0, f64::INFINITY, snan).to_bits(), X86_DEFAULT_NAN);
+        let qnan = f64::from_bits(0x7FF8_0000_0000_0002);
+        assert_eq!(fma(0.0, f64::INFINITY, qnan).to_bits(), X86_DEFAULT_NAN);
+    });
+}
+
+#[test]
+fn atan2_returns_the_glibc_quieted_nan_argument_x_first() {
+    strict(|| {
+        // glibc `e_atan2.c:68-82`: NaN `x` -> `x + y`, else NaN `y` -> `y + y`.
+        let x = f64::from_bits(0x7FF4_0000_0000_0011);
+        let y = f64::from_bits(0xFFF8_0000_0000_0022);
+        assert_eq!(atan2(y, x).to_bits(), 0x7FFC_0000_0000_0011);
+        assert_eq!(atan2(y, 1.0).to_bits(), 0xFFF8_0000_0000_0022);
+        assert_eq!(atan2(1.0, x).to_bits(), 0x7FFC_0000_0000_0011);
     });
 }

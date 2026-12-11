@@ -22,7 +22,7 @@
 
 use crate::error::AdiplsError;
 use crate::gensr::{derive, vinta};
-use spyres_math::libm_log;
+use spyres_math::{f_sqrt_mesa, libm_log};
 
 /// Single-precision `0.3` promoted to double (`srdist.c.d.f:1448`).
 const SP_0P3: f64 = 0.3_f32 as f64;
@@ -383,9 +383,10 @@ pub fn testcg(
     let iw = 4_usize;
     let mut w = vec![0.0_f64; iw * nh];
     for n in 2..=nh {
-        w[(n - 1) * iw] = (a(2, n) / (a(1, n) * x[n - 1] * x[n - 1])).sqrt();
+        w[(n - 1) * iw] =
+            f_sqrt_mesa(a(2, n) / (a(1, n) * x[n - 1] * x[n - 1]));
         w[(n - 1) * iw + 1] =
-            (a(4, n).abs() * a(1, n) / (x[n - 1] * x[n - 1])).sqrt();
+            f_sqrt_mesa(a(4, n).abs() * a(1, n) / (x[n - 1] * x[n - 1]));
     }
     w[0] = w[iw];
     w[1] = w[iw + 1];
@@ -428,8 +429,9 @@ pub fn cont_ccore(
     let iw = 2_usize;
     let mut w = vec![0.0_f64; iw * nh];
     for n in 2..=nh {
-        w[(n - 1) * iw] =
-            cgr.sqrt() * (a(4, n) * a(1, n)).abs().sqrt() / x[n - 1];
+        w[(n - 1) * iw] = f_sqrt_mesa(cgr)
+            * f_sqrt_mesa((a(4, n) * a(1, n)).abs())
+            / x[n - 1];
         if nxcore == -1 && a(4, n) / a(2, n) > 1.0e-3_f64 {
             nxcore = n as i64;
         }
@@ -528,7 +530,7 @@ pub fn cont_rcore(
     let mut found = false;
     for n in 2..=*nh {
         let bvp = bv;
-        bv = (aa[at(1, n)] * aa[at(4, n)].abs()).sqrt();
+        bv = f_sqrt_mesa(aa[at(1, n)] * aa[at(4, n)].abs());
         if bv >= sig1 {
             x1 = x[n - 1] + (x[n - 1] - x[n - 2]) * (sig1 - bv) / (bv - bvp);
             n1 = n;
@@ -638,7 +640,7 @@ pub fn rescale_mesh(
         }
     }
     for n in 1..=nh {
-        ww[at(6, n)] = ww[at(2, n)].sqrt();
+        ww[at(6, n)] = f_sqrt_mesa(ww[at(2, n)]);
         let r =
             (SP_1P01 * x[nh - 1] - x[n - 1]) / (SP_1P01 * x[nh - 1] + x[n - 1]);
         ww[at(9, n)] *= r * r;
@@ -664,7 +666,7 @@ pub fn rescale_mesh(
         let dxsi = ww[at(5, n)];
         let phra = cra * cra * ww[at(2, n)];
         let phrda = crda * crda * ww[at(9, n)] * ww[at(9, n)];
-        xn[n - 1] = (dxsi * dxsi + phra + phrda + cxx).sqrt();
+        xn[n - 1] = f_sqrt_mesa(dxsi * dxsi + phra + phrda + cxx);
     }
     Ok(())
 }

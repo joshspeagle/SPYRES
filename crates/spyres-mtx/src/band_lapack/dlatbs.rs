@@ -5,6 +5,7 @@ use super::dtbsv::dtbsv;
 use crate::lapack::aux::{fmax, fmin};
 use crate::lapack::blas::{dasum, daxpy, ddot, dscal, idamax};
 use crate::lapack::{dlamch, ix, lsame, LapackError};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa};
 
 fn bad(info: i32) -> LapackError {
     LapackError::IllegalArgument {
@@ -144,9 +145,10 @@ pub fn dlatbs(
                 }
                 // dlatbs.f:405-417
                 let tjj = ab[ix(maind, j, ldab)].abs();
-                xbnd = fmin(xbnd, fmin(1.0, tjj) * grow);
-                if tjj + cnorm[j - 1] >= smlnum {
-                    grow *= tjj / (tjj + cnorm[j - 1]);
+                xbnd = fmin(xbnd, f_mul_mesa(fmin(1.0, tjj), grow));
+                let denom = f_add_mesa(tjj, cnorm[j - 1]);
+                if denom >= smlnum {
+                    grow = f_mul_mesa(grow, f_div_mesa(tjj, denom));
                 } else {
                     grow = 0.0;
                 }

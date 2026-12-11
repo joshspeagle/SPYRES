@@ -172,6 +172,56 @@ macro_rules! for_each_binary_job_field {
             change_initial_model_twins_flag
         );
         $cb!($ctrl, bool, "new_model_twins_flag", new_model_twins_flag);
+        $cb!(
+            $ctrl,
+            bool,
+            "show_binary_log_description_at_start",
+            show_binary_log_description_at_start
+        );
+        $cb!($ctrl, bool, "warn_binary_extra", warn_binary_extra);
+        $cb!(
+            $ctrl,
+            bool,
+            "relax_primary_to_th_eq",
+            relax_primary_to_th_eq
+        );
+        $cb!(
+            $ctrl,
+            f64,
+            "log_Lnuc_div_L_for_relax_primary_to_th_eq",
+            log_lnuc_div_l_for_relax_primary_to_th_eq
+        );
+        $cb!(
+            $ctrl,
+            f64,
+            "min_age_for_relax_primary_to_th_eq",
+            min_age_for_relax_primary_to_th_eq
+        );
+        $cb!(
+            $ctrl,
+            i64,
+            "max_steps_for_relax_primary_to_th_eq",
+            max_steps_for_relax_primary_to_th_eq
+        );
+        $cb!(
+            $ctrl,
+            bool,
+            "no_history_during_relax_primary_to_th_eq",
+            no_history_during_relax_primary_to_th_eq
+        );
+        $cb!(
+            $ctrl,
+            bool,
+            "reset_age_for_relax_primary_to_th_eq",
+            reset_age_for_relax_primary_to_th_eq
+        );
+        $cb!(
+            $ctrl,
+            f64,
+            "tsync_for_relax_primary_to_th_eq",
+            tsync_for_relax_primary_to_th_eq
+        );
+        $cb!($ctrl, bool, "pgbinary_flag", pgbinary_flag);
     };
 }
 
@@ -492,6 +542,107 @@ macro_rules! for_each_binary_control_field {
             bool,
             "use_other_accreted_material_j",
             use_other_accreted_material_j
+        );
+        $cb!($ctrl, str, "history_dbl_format", history_dbl_format);
+        $cb!($ctrl, str, "history_int_format", history_int_format);
+        $cb!($ctrl, str, "history_txt_format", history_txt_format);
+        $cb!($ctrl, i64, "terminal_interval", terminal_interval);
+        $cb!($ctrl, i64, "write_header_frequency", write_header_frequency);
+        $cb!(
+            $ctrl,
+            str,
+            "extra_binary_terminal_output_file",
+            extra_binary_terminal_output_file
+        );
+        $cb!($ctrl, f64, "CE_alpha", ce_alpha);
+        $cb!($ctrl, f64, "CE_alpha_th", ce_alpha_th);
+        $cb!($ctrl, f64, "CE_alpha_core", ce_alpha_core);
+        $cb!($ctrl, f64, "CE_mass_loss_rate_high", ce_mass_loss_rate_high);
+        $cb!($ctrl, f64, "CE_mass_loss_rate_low", ce_mass_loss_rate_low);
+        $cb!(
+            $ctrl,
+            f64,
+            "CE_rel_rlo_for_detachment",
+            ce_rel_rlo_for_detachment
+        );
+        $cb!(
+            $ctrl,
+            f64,
+            "CE_years_detached_to_terminate",
+            ce_years_detached_to_terminate
+        );
+        $cb!(
+            $ctrl,
+            f64,
+            "CE_xa_diff_to_terminate",
+            ce_xa_diff_to_terminate
+        );
+        $cb!(
+            $ctrl,
+            bool,
+            "CE_terminate_when_core_overflows",
+            ce_terminate_when_core_overflows
+        );
+        $cb!(
+            $ctrl,
+            f64,
+            "CE_min_period_in_minutes",
+            ce_min_period_in_minutes
+        );
+        $cb!(
+            $ctrl,
+            f64,
+            "CE_energy_factor_HII_toHI",
+            ce_energy_factor_hii_tohi
+        );
+        $cb!(
+            $ctrl,
+            f64,
+            "CE_energy_factor_HeII_toHeI",
+            ce_energy_factor_heii_tohei
+        );
+        $cb!(
+            $ctrl,
+            f64,
+            "CE_energy_factor_HeIII_toHeII",
+            ce_energy_factor_heiii_toheii
+        );
+        $cb!($ctrl, f64, "CE_energy_factor_H2", ce_energy_factor_h2);
+        $cb!($ctrl, f64, "CE_fixed_lambda", ce_fixed_lambda);
+        $cb!($ctrl, bool, "use_other_tsync", use_other_tsync);
+        $cb!(
+            $ctrl,
+            bool,
+            "use_other_sync_spin_to_orbit",
+            use_other_sync_spin_to_orbit
+        );
+        $cb!(
+            $ctrl,
+            bool,
+            "use_other_binary_wind_transfer",
+            use_other_binary_wind_transfer
+        );
+        $cb!($ctrl, bool, "use_other_edot_tidal", use_other_edot_tidal);
+        $cb!(
+            $ctrl,
+            bool,
+            "use_other_edot_enhance",
+            use_other_edot_enhance
+        );
+        $cb!($ctrl, bool, "use_other_extra_edot", use_other_extra_edot);
+        $cb!($ctrl, bool, "use_other_CE_init", use_other_ce_init);
+        $cb!($ctrl, bool, "use_other_CE_rlo_mdot", use_other_ce_rlo_mdot);
+        $cb!(
+            $ctrl,
+            bool,
+            "use_other_CE_binary_evolve_step",
+            use_other_ce_binary_evolve_step
+        );
+        $cb!(
+            $ctrl,
+            bool,
+            "use_other_CE_binary_finish_step",
+            use_other_ce_binary_finish_step
         );
     };
 }

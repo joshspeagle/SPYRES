@@ -3,11 +3,29 @@
 
 use crate::root::*;
 
-/// With no sign change, the search widens until `i = 31`, where
-/// upstream's default-integer `2**i` overflows, and stops there with an
-/// explicit error (`num/private/mod_root.f90:199`, #669).
+/// gfortran's default-integer `2**i` in the reference object: a 32-bit
+/// `shl` for `i <= 31` (so `i = 31` wraps to `-2147483648`) and `0` for
+/// `i > 31` (`libnum.a` `mod_root.o` `+0x1cb..+0x29a`, #669).
 #[test]
-fn look_for_brackets_errors_at_i_31_where_upstream_overflows() {
+fn gfortran_pow2_i32_wraps_at_31_and_vanishes_above() {
+    assert_eq!(gfortran_pow2_i32(1).to_bits(), 2.0_f64.to_bits());
+    assert_eq!(
+        gfortran_pow2_i32(30).to_bits(),
+        1_073_741_824.0_f64.to_bits()
+    );
+    assert_eq!(
+        gfortran_pow2_i32(31).to_bits(),
+        (-2_147_483_648.0_f64).to_bits()
+    );
+    assert_eq!(gfortran_pow2_i32(32).to_bits(), 0.0_f64.to_bits());
+    assert_eq!(gfortran_pow2_i32(1000).to_bits(), 0.0_f64.to_bits());
+}
+
+/// With no sign change, the search runs all `imax` tries past `i = 31`
+/// (as the reference object does) and fails with `ierr = -1`
+/// (`num/private/mod_root.f90:188-256`, #669).
+#[test]
+fn look_for_brackets_runs_past_i_31_then_fails() {
     let mut calls = 0_usize;
     let err = look_for_brackets(
         0.0,
@@ -16,12 +34,12 @@ fn look_for_brackets_errors_at_i_31_where_upstream_overflows() {
             calls += 1;
             Ok((1.0 + x * x, 0.0))
         },
-        100,
+        40,
     )
     .expect_err("no sign change");
-    assert!(err.to_string().contains("#669"), "{err}");
-    // `i = 1` evaluates both ends, `i = 2..30` one end each.
-    assert_eq!(calls, 2 + 29);
+    assert!(matches!(err, crate::NumError::BracketingFailed(_)), "{err}");
+    // `i = 1` evaluates both ends, `i = 2..40` one end each.
+    assert_eq!(calls, 2 + 39);
 }
 
 /// After Newton has found both `x1` and `x3`, upstream evaluates `f(x1)`

@@ -93,6 +93,7 @@ _ORACLE_CODE_SIGNALS_RE = re.compile(
     r"fixtures/golden|"
     r"module_hex|"
     r"reference_histories|"
+    r"\bmesa_histories\b|"
     r"mesa-astero-tracks|"
     r"SPYRES_ADIPLS_CAPTURES|"
     r"SPYRES_PULSE_TAP_DIR|"

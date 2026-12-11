@@ -17,7 +17,8 @@ use crate::model::{AmdlAa, IAA_ARG};
 use crate::parser::{
     AdiplsInput, ADIPLS_DEFAULT_EPSPRC, ADIPLS_DEFAULT_EPSUFL,
 };
-use spyres_math::{libm_exp, libm_log, libm_pow};
+use crate::print;
+use spyres_math::{f_sqrt_mesa, libm_exp, libm_log, libm_pow};
 
 /// Maximum number of mesh points configured by [`setups_adi`] (`nnmax` in
 /// `adipls.c.d.incl:4`).
@@ -85,7 +86,7 @@ impl Default for Cprcns {
             epsprc,
             epsufl,
             epsofl: 1.0_f64 / epsufl,
-            eprufl: epsufl.sqrt(),
+            eprufl: f_sqrt_mesa(epsufl),
         }
     }
 }
@@ -387,6 +388,25 @@ pub struct ResAdimodOutput {
     pub aa: AmdlAa,
 }
 
+/// Statement 95 of `res_adimod` (`res_adimod.c.d.f:180-185`).
+fn finish_message(data: &[f64; 8]) -> Result<(), AdiplsError> {
+    const AMSUN: f64 = 1.989e33_f64;
+    let f =
+        "(/' Finish setting model with M =',f10.5,' Msun, R =',1pe13.5,' cm'/)";
+    let items = [print::fr(data[0] / AMSUN), print::fr(data[1])];
+    let (ou, pr) = (print::istdou(), print::istdpr());
+    print::wfmt(ou, f, &items)?;
+    if pr > 0 && pr != ou {
+        print::wfmt(pr, f, &items)?;
+    }
+    Ok(())
+}
+
+/// A Fortran default integer from a signed index.
+fn isize_i32(v: isize) -> i32 {
+    i32::try_from(v).unwrap_or(i32::MAX)
+}
+
 /// Reset an input AMDL model into ADIPLS's internal mesh and `aa(10, :)`
 /// layout, matching `res_adimod` (`adipls/adipack.c/adipls/res_adimod.c.d.f:1-195`).
 ///
@@ -398,8 +418,11 @@ pub struct ResAdimodOutput {
 /// Returns:
 /// - [`AdiplsError::Solver`] if `nn_in = 0` or `ivar_in` exceeds `iaa`
 ///   (#1483).
-/// - [`AdiplsError::InvalidModel`] if
-///   subsampling with stride `in_step > 1` fails the `n1 == nn_in` check.
+/// - [`AdiplsError::Solver`] if subsampling with stride `in_step > 1` fails
+///   the `n1 == nn_in` check: upstream sets `icry = -1` and skips setting
+///   `aa(10, .)` (`res_adimod.c.d.f:150-156`), and its caller never tests
+///   `icry` (`adipls.c.d.f:1543-1546`), so the run continues with the
+///   previous model's `aa(10, .)`, memory this port does not keep (#169).
 /// - [`AdiplsError::ConversionOverflow`] if `data_in[7] + 0.1_f32` cannot be
 ///   converted to `i32`.
 /// - [`AdiplsError::UnsetAmdlRow`] if required rows `1..=5` are unset, or if
@@ -445,6 +468,9 @@ pub fn res_adimod(
         aa_in.nn()
     );
 
+    if print::istdpr() > 0 {
+        print::wfmt(print::istdpr(), "(/' Enter res_adimod'/)", &[])?;
+    }
     let data = data_in;
     let d8_shifted = data_in[7] + f64::from(0.1_f32);
     if !d8_shifted.is_finite()
@@ -460,8 +486,13 @@ pub fn res_adimod(
     let idata8 = d8_shifted as i32;
     let iggt = if (idata8 / 10) % 10 == 2 {
         *iturpr = 8;
-        // Explicit read of `aa_in(6, nn_in)` at `res_adimod.c.d.f:46` (#479).
-        let _ = aa_in.get(6, nn_in - 1)?;
+        // `aa_in(6, nn_in)` printed by format 105 (`res_adimod.c.d.f:46-48`,
+        // #479).
+        let a6 = aa_in.get(6, nn_in - 1)?;
+        print::ou_pr(
+            "(//' Model contains g/(g tilde) in aa(6,.).'/' Surface value =',1pe13.5/' iturpr reset to 8')",
+            &[print::fr(a6)],
+        )?;
         true
     } else {
         false
@@ -480,6 +511,12 @@ pub fn res_adimod(
     let (nn, src_indices): (usize, Vec<usize>) = if in_step <= 1 {
         let nshift = isize::from(!(iriche != 1 || (nn_in_i - nsin_i) % 2 == 1));
         let nn_i = nn_in_i - nshift;
+        if nshift != 0 {
+            print::ou_pr(
+                "(//' **** Warning in s/r res_adimod. nn reduced from',i5,' to',i5)",
+                &[print::fi(isize_i32(nn_in_i)), print::fi(isize_i32(nn_i))],
+            )?;
+        }
         let Ok(nn) = usize::try_from(nn_i) else {
             return Err(res_adimod_undefined(nn_in, nn_i));
         };
@@ -505,6 +542,10 @@ pub fn res_adimod(
             (nn_in_i - 1) / step + 1
         };
         if iriche == 1 && (nn_i - nsin_i) % 2 == 0 {
+            print::ou_pr(
+                "(//' **** Warning in s/r res_adimod. nn reduced from',i5,' to',i5)",
+                &[print::fi(isize_i32(nn_i)), print::fi(isize_i32(nn_i - 1))],
+            )?;
             nn_i -= 1;
         }
         let Ok(nn) = usize::try_from(nn_i) else {
@@ -532,10 +573,17 @@ pub fn res_adimod(
             }
         }
         if n1 != nn_in_i {
+            print::ou_pr(
+                "(//' **** error in s/r res_adimod in taking every',i4,'-th point. nn_in, nn =',2i5)",
+                &[print::fi(in_step), print::fi(isize_i32(nn_in_i)), print::fi(isize_i32(nn_i))],
+            )?;
+            finish_message(&data)?;
             return Err(AdiplsError::Solver {
                 routine: "res_adimod",
                 message: format!(
-                    "subsampling mismatch: n1={n1} != nn_in={nn_in} for in={in_step}"
+                    "subsampling mismatch: n1={n1} != nn_in={nn_in} for \
+                     in={in_step}; upstream continues with the previous \
+                     model's aa(10, .) (res_adimod.c.d.f:150-156, #169)"
                 ),
             });
         }
@@ -579,6 +627,7 @@ pub fn res_adimod(
         row10.resize(nn, 1.0_f64);
     }
     aa_out.set_row(10, row10)?;
+    finish_message(&data)?;
 
     Ok(ResAdimodOutput {
         nn,
@@ -630,6 +679,7 @@ pub fn setbcs(
     ig: usize,
     nd: &mut usize,
     ny: &mut usize,
+    isig: i32,
     istnrk: i32,
     aa: &AmdlAa,
     rhs: &RhsDat,
@@ -667,6 +717,10 @@ pub fn setbcs(
         1 => 1_usize,
         2 => 5_usize,
         _ => {
+            print::ou_pr(
+                "(//' ***** ig =',i4,' not allowed in s/r setbcs.'/'       Execution terminated.')",
+                &[print::fu(ig)],
+            )?;
             return Err(AdiplsError::Solver {
                 routine: "setbcs",
                 message: format!("ig = {ig} not allowed (expected 1 or 2)"),
@@ -814,6 +868,10 @@ pub fn setbcs(
         if radial && bcs.ibotbc == 0 {
             bcs.ibotbc = 1;
             cnrkbc.ibotb1 = 1;
+            print::ou_pr(
+                "(//1x,10(1h*),' ibotbc = 0 not allowed for radial modes.'/11x,' ibotbc has been reset to 1')",
+                &[],
+            )?;
             *kdgbcs -= 1;
         }
         let nibc0 = nibc - 1;
@@ -830,8 +888,15 @@ pub fn setbcs(
             let akr = ak1 * ak2;
             if akr > 0.0_f64 {
                 saved.c11 = 1.0_f64;
-                saved.c21 = (ell * akr).sqrt() / ak1;
+                saved.c21 = f_sqrt_mesa(ell * akr) / ak1;
             } else {
+                if isig == 0 && print::istdpr() > 0 {
+                    print::wfmt(
+                        print::istdpr(),
+                        "(///1x,10(1h*),'  xtrnct =',f16.6,' is in oscillatory',' interval for sig =',1pe13.5,'.  fcttbc =',e13.5,' used'//)",
+                        &[print::fr(x[nibc0]), print::fr(sig), print::fr(bcs.fcttbc)],
+                    )?;
+                }
                 saved.c21 = bcs.fcttbc;
                 saved.c11 = 1.0_f64 - bcs.fcttbc;
                 cnrkbc.ibotb1 = 1;
@@ -893,7 +958,7 @@ pub fn setbcs(
             * u02
             * libm_pow(dt, an + 1.0_f64)
             / (1.0_f64 - (3.0_f64 - an) * dt);
-        let u0 = 2.0_f64 * u02 / (1.0_f64 + (1.0_f64 + corr).sqrt());
+        let u0 = 2.0_f64 * u02 / (1.0_f64 + f_sqrt_mesa(1.0_f64 + corr));
 
         if radial {
             // Radial singular surface (`setbcs.n.d.f:631-657`).
@@ -1057,9 +1122,14 @@ pub fn setbcs(
             let gamma =
                 g0 * g0 + 4.0_f64 * (elsx_iso - vg_iso) * (sigx_iso - a_iso);
             if gamma >= 0.0_f64 {
-                c21_iso = ((vg_iso - a_iso + gamma.sqrt()) / 2.0_f64 - 2.0_f64)
+                c21_iso = ((vg_iso - a_iso + f_sqrt_mesa(gamma)) / 2.0_f64
+                    - 2.0_f64)
                     / (vg_iso - elsx_iso);
             } else {
+                print::ou_pr(
+                    "(//1x,10(1h*),' for sig =',1pe13.5,'  gamma =',e13.5,' is negative'/12x,'standard condition used, istsbc reset to 0')",
+                    &[print::fr(sig), print::fr(gamma)],
+                )?;
                 *istsb1 = 0;
                 *kdgbcs -= 20;
             }
@@ -1349,8 +1419,8 @@ pub fn adirhs(
 
     if rot.irotsl == 1 && rot.em != 0.0_f64 {
         let sigom2 = 1.5_f64 * (aa.get(10, n)? - 1.0_f64) * aa.get(1, n)?;
-        let sigom = sigom2.sqrt();
-        let sighat = sig.sqrt() + rot.em * sigom;
+        let sigom = f_sqrt_mesa(sigom2);
+        let sighat = f_sqrt_mesa(sig) + rot.em * sigom;
         let sigfct = sighat * sighat / sig;
         let alpha = 2.0_f64 * rot.em * sigom / sighat;
         let ellfct = ell / (ell - alpha);
@@ -1381,7 +1451,7 @@ pub fn adirhs(
 /// static zero value (#1399); `r21` is assigned at `lininh.new.d.f:242`.
 ///
 /// # Errors
-/// [`AdiplsError::UnsupportedControl`] for `mdintg = 3`; an
+/// [`AdiplsError::Solver`] for `mdintg = 3`, where upstream stops; an
 /// [`AdiplsError::Solver`] where `lininh`, `eiginh` or [`lininh4`] would step
 /// outside the mesh; otherwise errors of [`adirhs`].
 #[allow(clippy::too_many_arguments)]
@@ -1403,9 +1473,9 @@ pub fn geninh(
     cincnt: &Cincnt,
     csexpc: &Csexpc,
 ) -> Result<i32, AdiplsError> {
-    let bad = |m: &str| AdiplsError::UnsupportedControl {
-        control: "mdintg",
-        message: format!("geninh: {m} (mdintg={mdintg})"),
+    let bad = |m: &str| AdiplsError::Solver {
+        routine: "geninh",
+        message: format!("{m} (mdintg={mdintg})"),
     };
     match mdintg {
         2 | 1 | i32::MIN..=0 | 6..=i32::MAX => {
@@ -1522,7 +1592,7 @@ pub fn danorm(a: &[f64], n: usize, eprufl: f64) -> f64 {
         }
         sum += b * b;
     }
-    sum.sqrt() * amx
+    f_sqrt_mesa(sum) * amx
 }
 
 /// Evaluate `y * x**el` with overflow/sign guards and single-call caching,

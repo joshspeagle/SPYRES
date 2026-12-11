@@ -296,8 +296,17 @@ pub fn rates_two_to_two_coeffs_for_reverse_factor(
     let g_c = 2.0 * spin[2] + 1.0;
     // Upstream uses `+ 0.5d0` for g_D (rates_lib.f90:402); deferred bug #1439.
     let g_d = 2.0 * spin[3] + 0.5;
-    let a1 = ((g_a * g_b) / (g_c * g_d)) * ((w[0] * w[1]) / (w[2] * w[3]));
-    let a = a1 * a1.sqrt();
+    let a1 = spyres_math::f_mul_mesa(
+        spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(g_a, g_b),
+            spyres_math::f_mul_mesa(g_c, g_d),
+        ),
+        spyres_math::f_div_mesa(
+            spyres_math::f_mul_mesa(w[0], w[1]),
+            spyres_math::f_mul_mesa(w[2], w[3]),
+        ),
+    );
+    let a = spyres_math::f_mul_mesa(a1, spyres_math::f_sqrt_mesa(a1));
     let b = -11.605 * q;
     Ok((a, b))
 }

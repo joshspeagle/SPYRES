@@ -148,6 +148,34 @@ pub trait ChemScalar:
     /// Extract the primal `f64` value.
     #[must_use]
     fn val(self) -> f64;
+
+    /// Strictly IEEE-ordered addition matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn add_strict(self, rhs: Self) -> Self {
+        self + rhs
+    }
+
+    /// Strictly IEEE-ordered subtraction matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn sub_strict(self, rhs: Self) -> Self {
+        self - rhs
+    }
+
+    /// Strictly IEEE-ordered multiplication matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn mul_strict(self, rhs: Self) -> Self {
+        self * rhs
+    }
+
+    /// Strictly IEEE-ordered division matching x86 MESA SSE NaN propagation.
+    #[must_use]
+    #[inline]
+    fn div_strict(self, rhs: Self) -> Self {
+        self / rhs
+    }
 }
 
 impl ChemScalar for f64 {
@@ -159,6 +187,26 @@ impl ChemScalar for f64 {
     #[inline]
     fn val(self) -> f64 {
         self
+    }
+
+    #[inline]
+    fn add_strict(self, rhs: Self) -> Self {
+        spyres_math::f_add_mesa(self, rhs)
+    }
+
+    #[inline]
+    fn sub_strict(self, rhs: Self) -> Self {
+        spyres_math::f_sub_mesa(self, rhs)
+    }
+
+    #[inline]
+    fn mul_strict(self, rhs: Self) -> Self {
+        spyres_math::f_mul_mesa(self, rhs)
+    }
+
+    #[inline]
+    fn div_strict(self, rhs: Self) -> Self {
+        spyres_math::f_div_mesa(self, rhs)
     }
 }
 

@@ -65,37 +65,24 @@ use spyres_mtx::{
 /// reporting on unknown option names.
 #[test]
 fn test_decsol_options_match_upstream() {
-    assert_eq!(decsol_option(" lapack ").unwrap(), DecsolOption::Lapack);
-    assert_eq!(
-        decsol_option("block_thomas_dble").unwrap(),
-        DecsolOption::BlockThomasDble
-    );
-    assert_eq!(
-        decsol_option("block_thomas_refine").unwrap(),
-        DecsolOption::BlockThomasRefine
-    );
-    assert_eq!(
-        decsol_option("bcyclic_dble").unwrap(),
-        DecsolOption::BcyclicDble
-    );
-    assert_eq!(decsol_option_str(DecsolOption::Lapack), "lapack");
-    assert_eq!(
-        decsol_option_str(DecsolOption::BlockThomasDble),
-        "block_thomas_dble"
-    );
-    assert_eq!(
-        decsol_option_str(DecsolOption::BlockThomasRefine),
-        "block_thomas_refine"
-    );
-    assert_eq!(decsol_option_str(DecsolOption::BcyclicDble), "bcyclic_dble");
-    assert!(!is_block_tridiagonal_decsol(DecsolOption::Lapack));
-    assert!(is_block_tridiagonal_decsol(DecsolOption::BlockThomasDble));
-    assert!(is_block_tridiagonal_decsol(DecsolOption::BlockThomasRefine));
-    assert!(is_block_tridiagonal_decsol(DecsolOption::BcyclicDble));
-    assert!(matches!(
-        decsol_option("unknown_solver"),
-        Err(MtxError::InvalidParameter(_))
-    ));
+    // mtx/public/mtx_lib.f90:295-338: only 'lapack' and 'bcyclic_dble'.
+    assert_eq!(decsol_option("lapack"), (DecsolOption::Lapack as i32, 0));
+    assert_eq!(decsol_option("lapack   "), (1, 0));
+    assert_eq!(decsol_option(" lapack"), (-1, -1));
+    assert_eq!(decsol_option("bcyclic_dble"), (5, 0));
+    assert_eq!(decsol_option("block_thomas_dble"), (-1, -1));
+    assert_eq!(decsol_option("block_thomas_refine"), (-1, -1));
+    // character(len=64) truncation (mtx_lib.f90:299,301).
+    let long = format!("lapack{}x", " ".repeat(58));
+    assert_eq!(decsol_option(&long), (1, 0));
+    assert_eq!(decsol_option_str(1), ("lapack", 0));
+    assert_eq!(decsol_option_str(5), ("bcyclic_dble", 0));
+    assert_eq!(decsol_option_str(2), ("", -1));
+    assert_eq!(decsol_option_str(4), ("", -1));
+    assert!(!is_block_tridiagonal_decsol(1));
+    assert!(!is_block_tridiagonal_decsol(2));
+    assert!(!is_block_tridiagonal_decsol(4));
+    assert!(is_block_tridiagonal_decsol(5));
 }
 
 /// Golden test matching `test_square1` ($4 \times 4$ system) from
@@ -419,7 +406,10 @@ fn test_format_conversions_match_upstream_golden_output() {
 #[test]
 fn test_row_sparse_0_based_to_dense_n0_ok_and_n1_errors() {
     let mut a: Vec<f64> = Vec::new();
-    row_sparse_0_based_to_dense(0, 0, &mut a, 0, &[0], &[], &[]).unwrap();
+    assert_eq!(
+        row_sparse_0_based_to_dense(0, 0, &mut a, 0, &[0], &[], &[]).unwrap(),
+        0
+    );
     // `a(ndim, 0)` is empty even with ndim > 0.
     row_sparse_0_based_to_dense(0, 3, &mut a, 0, &[0], &[], &[]).unwrap();
     // n = 1: rowptr(1 + 1) is outside rowptr(0:1).
@@ -428,6 +418,39 @@ fn test_row_sparse_0_based_to_dense_n0_ok_and_n1_errors() {
         row_sparse_0_based_to_dense(1, 1, &mut a1, 1, &[0, 1], &[0], &[2.0]),
         Err(MtxError::InvalidParameter(_))
     ));
+    assert_eq!(a1, [0.0]);
+    // n = 2, rowptr = [0, 1, 2]: row 1 is k = 1 with colind(1) = 3 > n, so
+    // upstream returns
+    // ierr = 1 before reaching rowptr(3) (mtx_support.f90:439-443).
+    let mut a2 = vec![5.0; 4];
+    assert_eq!(
+        row_sparse_0_based_to_dense(
+            2,
+            2,
+            &mut a2,
+            2,
+            &[0, 1, 2],
+            &[0, 3],
+            &[1.0, 2.0],
+        )
+        .unwrap(),
+        1
+    );
+    assert_eq!(a2, [0.0; 4]);
+    // Row 1 stores a(1, colind(1) = 2) = values(1) and row 2 then reads
+    // rowptr(3), out of bounds.
+    let mut a3 = vec![5.0; 4];
+    assert!(row_sparse_0_based_to_dense(
+        2,
+        2,
+        &mut a3,
+        2,
+        &[0, 1, 2],
+        &[0, 2],
+        &[1.5, 2.0],
+    )
+    .is_err());
+    assert_eq!(a3, [0.0, 1.5, 0.0, 0.0]);
 }
 
 /// Verifies banded LU solver `dgbtrf`/`dgbtrs` and `band_multiply_xa` against
@@ -723,6 +746,7 @@ fn test_dense_transpose_clip_blocks_and_solver_error_paths() {
 /// Expected bit patterns are SPYRES regression values.
 #[test]
 fn test_mtx_nonfinite_ieee_propagation_regression() {
+    crate::enter_dump_dir();
     // 1. Dense LU partial pivoting and solve (`dgetrf`, `dgetrs_trans`).
     let mut lu = [f64::NAN, 1.0, 1.0, 2.0];
     let mut ipiv = [0usize; 2];

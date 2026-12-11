@@ -12,6 +12,7 @@
 //! pivot order $k = n - 1 \dots 0$.
 
 use crate::MtxError;
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 /// Evaluates $b = x^{\top} A$ (row-vector times matrix) matching upstream
 /// `multiply_xa`.
@@ -35,6 +36,9 @@ pub fn multiply_xa(
         for i in 0..n {
             sum += vec_x[i] * a_mat[i * n + j];
         }
+        if sum.is_nan() {
+            sum = multiply_xa_nan(n, a_mat, vec_x, j);
+        }
         out_b[j] = sum;
     }
     Ok(())
@@ -57,7 +61,7 @@ pub fn multiply_xa_plus_c(
     }
     multiply_xa(n, a_mat, vec_x, out_b)?;
     for j in 0..n {
-        out_b[j] += vec_c[j];
+        out_b[j] = f_add_mesa(out_b[j], vec_c[j]);
     }
     Ok(())
 }
@@ -90,12 +94,18 @@ pub fn lu_factored_square_mv(
         for j in i..n {
             sum += lu[i * n + j] * vec_x[j];
         }
+        if sum.is_nan() {
+            sum = dot_row_range_nan(0.0, &lu[i * n..], vec_x, i..n);
+        }
         u_x[i] = sum;
     }
     for i in 0..n {
         let mut sum = u_x[i];
         for j in 0..i {
             sum += lu[i * n + j] * u_x[j];
+        }
+        if sum.is_nan() {
+            sum = dot_row_range_nan(u_x[i], &lu[i * n..], &u_x, 0..i);
         }
         out_y[i] = sum;
     }
@@ -142,6 +152,10 @@ pub fn lu_factored_square_mm(
             for k in i..n {
                 sum += lu[i * n + k] * mat_b[k * n + j];
             }
+            if sum.is_nan() {
+                sum =
+                    dot_row_col_range_nan(0.0, n, &lu[i * n..], mat_b, j, i..n);
+            }
             u_b[i * n + j] = sum;
         }
     }
@@ -150,6 +164,16 @@ pub fn lu_factored_square_mm(
             let mut sum = u_b[i * n + j];
             for k in 0..i {
                 sum += lu[i * n + k] * u_b[k * n + j];
+            }
+            if sum.is_nan() {
+                sum = dot_row_col_range_nan(
+                    u_b[i * n + j],
+                    n,
+                    &lu[i * n..],
+                    &u_b,
+                    j,
+                    0..i,
+                );
             }
             out_c[i * n + j] = sum;
         }
@@ -167,4 +191,49 @@ pub fn lu_factored_square_mm(
         }
     }
     Ok(())
+}
+
+/// Recomputes `multiply_xa` column `j` with exact SSE2 NaN propagation.
+#[cold]
+#[inline(never)]
+fn multiply_xa_nan(n: usize, a_mat: &[f64], vec_x: &[f64], j: usize) -> f64 {
+    let mut sum = 0.0;
+    for i in 0..n {
+        sum = f_add_mesa(sum, f_mul_mesa(vec_x[i], a_mat[i * n + j]));
+    }
+    sum
+}
+
+/// Recomputes a contiguous row-vector dot accumulation on the NaN cold path.
+#[cold]
+#[inline(never)]
+fn dot_row_range_nan(
+    init: f64,
+    row: &[f64],
+    vec: &[f64],
+    range: std::ops::Range<usize>,
+) -> f64 {
+    let mut sum = init;
+    for j in range {
+        sum = f_add_mesa(sum, f_mul_mesa(row[j], vec[j]));
+    }
+    sum
+}
+
+/// Recomputes a strided row-column dot accumulation on the NaN cold path.
+#[cold]
+#[inline(never)]
+fn dot_row_col_range_nan(
+    init: f64,
+    n: usize,
+    row: &[f64],
+    mat: &[f64],
+    col: usize,
+    range: std::ops::Range<usize>,
+) -> f64 {
+    let mut sum = init;
+    for k in range {
+        sum = f_add_mesa(sum, f_mul_mesa(row[k], mat[k * n + col]));
+    }
+    sum
 }

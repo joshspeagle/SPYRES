@@ -9,14 +9,12 @@
 //! line-checkable.
 
 use super::{ix, lsame, LapackError};
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 fn bad(routine: &'static str, info: i32) -> LapackError {
     LapackError::IllegalArgument { routine, info }
 }
 
-fn unported(routine: &'static str, lines: &'static str) -> LapackError {
-    LapackError::UnportedPath { routine, lines }
-}
 
 /// `DASUM` (`BLAS/SRC/dasum.f`): sum of absolute values.
 #[must_use]
@@ -140,7 +138,8 @@ pub fn dscal(n: usize, da: f64, dx: &mut [f64], incx: usize) {
         return;
     }
     for i in 0..n {
-        dx[i * incx] *= da;
+        // `dscal.o`: `mulsd %xmm6,%xmm0`, `dx(i) * da` (#1491).
+        dx[i * incx] = f_mul_mesa(dx[i * incx], da);
     }
 }
 
@@ -364,21 +363,26 @@ pub fn dger(
     for j in 1..=n {
         let yj = y[(j - 1) * incy];
         if yj != 0.0 {
-            let temp = alpha * yj;
+            // `dger.o`: `temp = y(jy) * alpha` (`mulsd %xmm3,%xmm1`), then
+            // `a(i,j) = x(i) * temp + a(i,j)` (`mulsd %xmm1,%xmm0`,
+            // `addsd`) (#1491).
+            let temp = f_mul_mesa(yj, alpha);
             for i in 1..=m {
-                a[ix(i, j, lda)] += x[(i - 1) * incx] * temp;
+                let k = ix(i, j, lda);
+                a[k] = f_add_mesa(f_mul_mesa(x[(i - 1) * incx], temp), a[k]);
             }
         }
     }
     Ok(())
 }
 
-/// `DTRSV` (`BLAS/SRC/dtrsv.f`): solve `op(A)*x = b`, unit-stride `x`.
+/// `DTRSV` (`BLAS/SRC/dtrsv.f`): solve `op(A)*x = b`, `INCX > 0`.
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] as upstream; [`LapackError::UnportedPath`]
-/// for `incx != 1`.
+/// [`LapackError::IllegalArgument`] as upstream. A positive `incx` runs the
+/// strided loops (`dtrsv.f:235-249, 261-275, 291-304, 315-329`), which
+/// perform the unit-stride arithmetic on `X(1 + (i-1)*INCX)`.
 pub fn dtrsv(
     uplo: u8,
     trans: u8,
@@ -405,57 +409,56 @@ pub fn dtrsv(
     if n == 0 {
         return Ok(());
     }
-    if incx != 1 {
-        return Err(unported("DTRSV", "235-249, 261-275, 291-304, 315-329"));
-    }
+    // INCX > 0: KX = 1 and the strided loops visit X(1 + (i-1)*INCX) in
+    // the same order as the INCX = 1 loops.
     let nounit = lsame(diag, b'N');
     if lsame(trans, b'N') {
         if upper {
             for j in (1..=n).rev() {
-                if x[j - 1] != 0.0 {
+                if x[(j - 1) * incx] != 0.0 {
                     if nounit {
-                        x[j - 1] /= a[ix(j, j, lda)];
+                        x[(j - 1) * incx] /= a[ix(j, j, lda)];
                     }
-                    let temp = x[j - 1];
+                    let temp = x[(j - 1) * incx];
                     for i in (1..j).rev() {
-                        x[i - 1] -= temp * a[ix(i, j, lda)];
+                        x[(i - 1) * incx] -= temp * a[ix(i, j, lda)];
                     }
                 }
             }
         } else {
             for j in 1..=n {
-                if x[j - 1] != 0.0 {
+                if x[(j - 1) * incx] != 0.0 {
                     if nounit {
-                        x[j - 1] /= a[ix(j, j, lda)];
+                        x[(j - 1) * incx] /= a[ix(j, j, lda)];
                     }
-                    let temp = x[j - 1];
+                    let temp = x[(j - 1) * incx];
                     for i in j + 1..=n {
-                        x[i - 1] -= temp * a[ix(i, j, lda)];
+                        x[(i - 1) * incx] -= temp * a[ix(i, j, lda)];
                     }
                 }
             }
         }
     } else if upper {
         for j in 1..=n {
-            let mut temp = x[j - 1];
+            let mut temp = x[(j - 1) * incx];
             for i in 1..j {
-                temp -= a[ix(i, j, lda)] * x[i - 1];
+                temp -= a[ix(i, j, lda)] * x[(i - 1) * incx];
             }
             if nounit {
                 temp /= a[ix(j, j, lda)];
             }
-            x[j - 1] = temp;
+            x[(j - 1) * incx] = temp;
         }
     } else {
         for j in (1..=n).rev() {
-            let mut temp = x[j - 1];
+            let mut temp = x[(j - 1) * incx];
             for i in (j + 1..=n).rev() {
-                temp -= a[ix(i, j, lda)] * x[i - 1];
+                temp -= a[ix(i, j, lda)] * x[(i - 1) * incx];
             }
             if nounit {
                 temp /= a[ix(j, j, lda)];
             }
-            x[j - 1] = temp;
+            x[(j - 1) * incx] = temp;
         }
     }
     Ok(())
@@ -590,13 +593,93 @@ pub fn dgemm(
     Ok(())
 }
 
-/// `DTRSM` (`BLAS/SRC/dtrsm.f`), `SIDE = 'L'` only: solve
-/// `op(A)*X = alpha*B`, overwriting `B`.
+/// `SIDE = 'R'` branch of `DTRSM` (`BLAS/SRC/dtrsm.f:337-435`).
+#[allow(clippy::too_many_arguments, clippy::many_single_char_names)]
+fn dtrsm_right(
+    upper: bool,
+    notrans: bool,
+    nounit: bool,
+    m: usize,
+    n: usize,
+    alpha: f64,
+    a: &[f64],
+    lda: usize,
+    b: &mut [f64],
+    ldb: usize,
+) {
+    if notrans {
+        // B := alpha*B*inv(A) (dtrsm.f:338-384)
+        let js: Vec<usize> = if upper {
+            (1..=n).collect()
+        } else {
+            (1..=n).rev().collect()
+        };
+        for j in js {
+            if alpha != 1.0 {
+                for i in 1..=m {
+                    b[ix(i, j, ldb)] = alpha * b[ix(i, j, ldb)];
+                }
+            }
+            let ks: Vec<usize> =
+                if upper { (1..j).collect() } else { (j + 1..=n).collect() };
+            for k in ks {
+                let akj = a[ix(k, j, lda)];
+                if akj != 0.0 {
+                    for i in 1..=m {
+                        b[ix(i, j, ldb)] =
+                            b[ix(i, j, ldb)] - akj * b[ix(i, k, ldb)];
+                    }
+                }
+            }
+            if nounit {
+                let temp = 1.0 / a[ix(j, j, lda)];
+                for i in 1..=m {
+                    b[ix(i, j, ldb)] = temp * b[ix(i, j, ldb)];
+                }
+            }
+        }
+    } else {
+        // B := alpha*B*inv(A**T) (dtrsm.f:385-434)
+        let ks: Vec<usize> = if upper {
+            (1..=n).rev().collect()
+        } else {
+            (1..=n).collect()
+        };
+        for k in ks {
+            if nounit {
+                let temp = 1.0 / a[ix(k, k, lda)];
+                for i in 1..=m {
+                    b[ix(i, k, ldb)] = temp * b[ix(i, k, ldb)];
+                }
+            }
+            let js: Vec<usize> =
+                if upper { (1..k).collect() } else { (k + 1..=n).collect() };
+            for j in js {
+                let ajk = a[ix(j, k, lda)];
+                if ajk != 0.0 {
+                    let temp = ajk;
+                    for i in 1..=m {
+                        b[ix(i, j, ldb)] =
+                            b[ix(i, j, ldb)] - temp * b[ix(i, k, ldb)];
+                    }
+                }
+            }
+            if alpha != 1.0 {
+                for i in 1..=m {
+                    b[ix(i, k, ldb)] = alpha * b[ix(i, k, ldb)];
+                }
+            }
+        }
+    }
+}
+
+/// `DTRSM` (`BLAS/SRC/dtrsm.f`): solve `op(A)*X = alpha*B` (`SIDE = 'L'`)
+/// or `X*op(A) = alpha*B` (`SIDE = 'R'`, `dtrsm.f:337-435`), overwriting
+/// `B`.
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] as upstream; [`LapackError::UnportedPath`]
-/// for `SIDE = 'R'`.
+/// [`LapackError::IllegalArgument`] as upstream.
 #[allow(clippy::too_many_arguments, clippy::many_single_char_names)]
 pub fn dtrsm(
     side: u8,
@@ -643,7 +726,8 @@ pub fn dtrsm(
         return Ok(());
     }
     if !lside {
-        return Err(unported("DTRSM", "337-435"));
+        dtrsm_right(upper, lsame(transa, b'N'), nounit, m, n, alpha, a, lda, b, ldb);
+        return Ok(());
     }
     if lsame(transa, b'N') {
         // B := alpha*inv(A)*B (dtrsm.f:276-307)
@@ -710,14 +794,15 @@ pub fn dtrsm(
     Ok(())
 }
 
-/// `DTRMV` (`BLAS/SRC/dtrmv.f:146-341`) with `INCX = 1`:
+/// `DTRMV` (`BLAS/SRC/dtrmv.f:146-341`), `INCX > 0`:
 /// `x := op(A)*x` for triangular `A`.
 ///
 /// # Errors
 ///
-/// [`LapackError::IllegalArgument`] as upstream (`dtrmv.f:184-204`);
-/// [`LapackError::UnportedPath`] for `INCX != 1` (the strided loops,
-/// `dtrmv.f:239-253, 265-280, 296-309, 320-333`), which no caller passes.
+/// [`LapackError::IllegalArgument`] as upstream (`dtrmv.f:184-204`). A
+/// positive `incx` runs the strided loops (`dtrmv.f:239-253, 265-280,
+/// 296-309, 320-333`) with the unit-stride arithmetic on
+/// `X(1 + (i-1)*INCX)`.
 #[allow(clippy::many_single_char_names)]
 pub fn dtrmv(
     uplo: u8,
@@ -744,33 +829,32 @@ pub fn dtrmv(
     if n == 0 {
         return Ok(());
     }
-    if incx != 1 {
-        return Err(unported("DTRMV", "239-253, 265-280, 296-309, 320-333"));
-    }
+    // INCX > 0: KX = 1 and the strided loops visit X(1 + (i-1)*INCX) in
+    // the same order as the INCX = 1 loops.
     let nounit = lsame(diag, b'N');
     if lsame(trans, b'N') {
         // x := A*x (dtrmv.f:224-282)
         if lsame(uplo, b'U') {
             for j in 1..=n {
-                if x[j - 1] != 0.0 {
-                    let temp = x[j - 1];
+                if x[(j - 1) * incx] != 0.0 {
+                    let temp = x[(j - 1) * incx];
                     for i in 1..j {
-                        x[i - 1] = x[i - 1] + temp * a[ix(i, j, lda)];
+                        x[(i - 1) * incx] = x[(i - 1) * incx] + temp * a[ix(i, j, lda)];
                     }
                     if nounit {
-                        x[j - 1] = x[j - 1] * a[ix(j, j, lda)];
+                        x[(j - 1) * incx] = x[(j - 1) * incx] * a[ix(j, j, lda)];
                     }
                 }
             }
         } else {
             for j in (1..=n).rev() {
-                if x[j - 1] != 0.0 {
-                    let temp = x[j - 1];
+                if x[(j - 1) * incx] != 0.0 {
+                    let temp = x[(j - 1) * incx];
                     for i in (j + 1..=n).rev() {
-                        x[i - 1] = x[i - 1] + temp * a[ix(i, j, lda)];
+                        x[(i - 1) * incx] = x[(i - 1) * incx] + temp * a[ix(i, j, lda)];
                     }
                     if nounit {
-                        x[j - 1] = x[j - 1] * a[ix(j, j, lda)];
+                        x[(j - 1) * incx] = x[(j - 1) * incx] * a[ix(j, j, lda)];
                     }
                 }
             }
@@ -778,25 +862,25 @@ pub fn dtrmv(
     } else if lsame(uplo, b'U') {
         // x := A**T*x (dtrmv.f:284-338)
         for j in (1..=n).rev() {
-            let mut temp = x[j - 1];
+            let mut temp = x[(j - 1) * incx];
             if nounit {
                 temp = temp * a[ix(j, j, lda)];
             }
             for i in (1..j).rev() {
-                temp = temp + a[ix(i, j, lda)] * x[i - 1];
+                temp = temp + a[ix(i, j, lda)] * x[(i - 1) * incx];
             }
-            x[j - 1] = temp;
+            x[(j - 1) * incx] = temp;
         }
     } else {
         for j in 1..=n {
-            let mut temp = x[j - 1];
+            let mut temp = x[(j - 1) * incx];
             if nounit {
                 temp = temp * a[ix(j, j, lda)];
             }
             for i in j + 1..=n {
-                temp = temp + a[ix(i, j, lda)] * x[i - 1];
+                temp = temp + a[ix(i, j, lda)] * x[(i - 1) * incx];
             }
-            x[j - 1] = temp;
+            x[(j - 1) * incx] = temp;
         }
     }
     Ok(())

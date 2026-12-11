@@ -1300,6 +1300,9 @@ fn test_1289_rsp2_step_does_not_cap_dt_next_by_period() {
         zbase: 0.02,
         ..Default::default()
     };
+    // `Hp_face_for_rsp2_eqn` stops with `alt_scale_height_flag`
+    // (`star/private/hydro_rsp2.f90:268-269`).
+    controls.mix_wind.alt_scale_height_flag = false;
     controls.rsp2.change_rsp_flag = true;
     controls.rsp2.new_rsp_flag = false;
     controls.rsp2.change_rsp2_flag = true;
@@ -1313,6 +1316,12 @@ fn test_1289_rsp2_step_does_not_cap_dt_next_by_period() {
     let mut model =
         read_mod_str(&text, controls, StarJobControls::default()).expect("mod");
     model.layout = VarLayout::with_rsp2(model.species, true, false, true);
+    // The caller seeds `w` before `remesh_for_RSP2`
+    // as `set_RSP2_flag` does (`star/private/set_flags.f90:379-385, 412`).
+    spyres_star::rsp::rsp2_remesh::seed_rsp2_w_from_mlt_vc_if_needed(
+        &mut model,
+    )
+    .expect("seed w");
     remesh_for_rsp2(&mut model).expect("remesh BLAP");
     model.dt = 2.0;
     model.dt_next = 2.0;

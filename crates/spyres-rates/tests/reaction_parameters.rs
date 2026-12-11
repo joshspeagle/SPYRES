@@ -8,11 +8,7 @@ use std::path::PathBuf;
 
 use spyres_chem::NuclideCatalog;
 use spyres_rates::loader::RatesCatalog;
-use spyres_rates::reaction_parameters::{
-    read_reaction_parameters, ReactionParametersError, WeakInfoEntry,
-};
-
-const REACTIONS_LIST: &str = include_str!("data/reactions.list");
+use spyres_rates::rates_state::{MesaDirs, RatesState};
 
 fn oracle_text() -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(
@@ -23,28 +19,37 @@ fn oracle_text() -> String {
         .unwrap_or_else(|e| panic!("missing {}: {e}", path.display()))
 }
 
-/// `reaction_Name(1:num_predefined_reactions)`: the bundled catalog's first
-/// 307 entries (`ir_al26_2_to_al26_1`, `rates_def.f90:627`).
-fn predefined(cat: &RatesCatalog) -> Vec<String> {
-    let last = cat
-        .reaction_id_by_name("r_al26-2_to_al26-1")
-        .expect("r_al26-2_to_al26-1 is predefined");
-    cat.reactions[..last]
-        .iter()
-        .map(|r| r.name.clone())
-        .collect()
-}
-
-fn weak_lookup(
-    cat: &'static RatesCatalog,
-    nuc: &'static NuclideCatalog,
-) -> impl Fn(&str, &str) -> Option<WeakInfoEntry> {
-    move |a, b| {
-        let ia = u16::try_from(nuc.get_nuclide_index(a)?).ok()?;
-        let ib = u16::try_from(nuc.get_nuclide_index(b)?).ok()?;
-        cat.weak_info_by_ids(ia, ib)
-            .map(|(halflife, qneu)| WeakInfoEntry { halflife, qneu })
-    }
+/// `init1_rates_info`, `weaklib_init` + `load_weak_info_list`,
+/// `start_rates_def_init` and `read_reaction_parameters` of `rates_init`
+/// (`rates_lib.f90:34-96`, `rates_initialize.f90:1242-1269`) on the fixture
+/// `rates_data` (`weak_info.list` and `skip_warnings.list` are MESA's own)
+/// and MESA's `reactions.list`.
+fn read(list: &str) -> Result<RatesState, String> {
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let work = std::env::temp_dir();
+    let dirs = MesaDirs {
+        mesa_data_dir: manifest
+            .join("tests/data/rates_state")
+            .to_string_lossy()
+            .into_owned(),
+        mesa_caches_dir: String::new(),
+        mesa_temp_caches_dir: String::new(),
+        use_mesa_temp_cache: false,
+        work_dir: work,
+    };
+    let nuc = NuclideCatalog::builtin_ref();
+    let mut st = RatesState::new(dirs);
+    st.rates_dir = manifest
+        .join("tests/data/rates_state/rates_data")
+        .to_string_lossy()
+        .into_owned();
+    st.weaklib_init();
+    st.load_weak_info_list().map_err(|e| e.to_string())?;
+    st.init1_rates_info().map_err(|e| e.to_string())?;
+    st.start_rates_def_init().map_err(|e| e.to_string())?;
+    st.read_reaction_parameters(list, nuc)
+        .map_err(|e| e.to_string())?;
+    Ok(st)
 }
 
 fn ints<const N: usize>(s: &str) -> [i32; N] {
@@ -58,16 +63,7 @@ fn hex(s: &str) -> u64 {
 
 #[test]
 fn parsed_reactions_list_matches_mesa_rates_def_arrays() {
-    let cat = RatesCatalog::builtin();
-    let nuc = NuclideCatalog::builtin_ref();
-    let p = read_reaction_parameters(
-        REACTIONS_LIST,
-        &predefined(cat),
-        nuc,
-        weak_lookup(cat, nuc),
-    )
-    .expect("reactions.list parses");
-
+    let st = read("../../reactions.list").expect("reactions.list parses");
     let text = oracle_text();
     let mut rows = 0usize;
     for line in text.lines().filter(|l| !l.starts_with('#')).skip(1) {
@@ -75,82 +71,76 @@ fn parsed_reactions_list_matches_mesa_rates_def_arrays() {
         assert_eq!(c.len(), 13, "columns of {line}");
         let ir: usize = c[0].parse().unwrap();
         let x = ir - 1;
-        assert_eq!(p.reaction_name[x], c[1], "name {ir}");
+        assert_eq!(st.reaction_name_at(ir).unwrap(), c[1], "name {ir}");
         assert_eq!(
-            p.reaction_categories[x],
+            st.reaction_categories[x],
             c[2].parse::<i32>().unwrap(),
             "category {ir}"
         );
         assert_eq!(
-            p.reaction_ye_rho_exponents[x],
+            st.reaction_ye_rho_exponents[x],
             [c[3].parse::<i32>().unwrap(), c[4].parse::<i32>().unwrap()],
             "exponents {ir}"
         );
-        assert_eq!(p.reaction_inputs[x], ints::<6>(c[5]), "inputs {ir}");
-        assert_eq!(p.reaction_outputs[x], ints::<8>(c[6]), "outputs {ir}");
+        assert_eq!(st.reaction_inputs[x], ints::<6>(c[5]), "inputs {ir}");
+        assert_eq!(st.reaction_outputs[x], ints::<8>(c[6]), "outputs {ir}");
         assert_eq!(
-            p.reaction_screening_info[x],
+            st.reaction_screening_info[x],
             ints::<3>(c[7]),
             "screening {ir}"
         );
-        assert_eq!(p.weak_reaction_info[x], ints::<2>(c[8]), "weak info {ir}");
+        assert_eq!(st.weak_reaction_info[x], ints::<2>(c[8]), "weak info {ir}");
         assert_eq!(
-            p.std_reaction_qs[x].to_bits(),
+            st.std_reaction_qs[x].to_bits(),
             hex(c[9]),
             "Q {ir} {}",
             c[1]
         );
-        assert_eq!(p.std_reaction_neu_qs[x].to_bits(), hex(c[10]), "Qneu {ir}");
         assert_eq!(
-            p.weak_low_t_rate[x].to_bits(),
+            st.std_reaction_neu_qs[x].to_bits(),
+            hex(c[10]),
+            "Qneu {ir}"
+        );
+        assert_eq!(
+            st.weak_low_t_rate[x].to_bits(),
             hex(c[11]),
             "weak_lowT {ir}"
         );
         assert_eq!(
-            p.reaction_info[x],
+            st.reaction_info[x],
             c[12].trim_end_matches(' '),
             "info {ir}"
         );
         rows += 1;
     }
     assert_eq!(rows, 317, "every oracle row is consumed");
-    assert_eq!(p.len(), rows, "no extra parsed reaction");
+    assert_eq!(st.rates_reaction_id_max, rows, "no extra parsed reaction");
 }
 
 #[test]
-fn bundled_catalog_lacks_the_last_reaction_of_reactions_list() {
+fn bundled_catalog_holds_every_reaction_of_reactions_list() {
     // The file defines `r1`..`r9` and `r34`, none predefined, so upstream
-    // appends them as ids 308..=317 (`rates_initialize.f90:728-745`). The
-    // bundled catalog stops at id 316; recorded here so the difference is
-    // visible.
+    // appends them as ids 308..=317 (`rates_initialize.f90:728-745`).
     let cat = RatesCatalog::builtin();
-    assert_eq!(cat.reactions.len(), 316);
-    assert!(cat.reaction_id_by_name("r34").is_none());
+    assert_eq!(cat.reactions.len(), 317);
+    assert_eq!(cat.reaction_id_by_name("r34"), Some(317));
 }
 
 #[test]
 fn truncated_file_is_rejected_by_check_std_reaction_qs() {
-    let cat = RatesCatalog::builtin();
-    let nuc = NuclideCatalog::builtin_ref();
-    let mut first = String::new();
-    let data_line = REACTIONS_LIST
+    // A one-reaction list next to the fixture leaves most `std_reaction_Qs`
+    // at -1d99 (`rates_initialize.f90:1073-1085`).
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data/reactions.list");
+    let text = std::fs::read_to_string(&dir).unwrap();
+    let data_line = text
         .lines()
         .find(|l| !l.starts_with('!') && !l.trim().is_empty())
         .expect("a data line");
-    first.push_str(data_line);
-    first.push('\n');
-    let err = read_reaction_parameters(
-        &first,
-        &predefined(cat),
-        nuc,
-        weak_lookup(cat, nuc),
-    )
-    .expect_err("most reactions are absent");
-    assert!(matches!(
-        err,
-        ReactionParametersError::MissingEntries {
-            check: "check_std_reaction_Qs",
-            ..
-        }
-    ));
+    let tmp = std::env::temp_dir()
+        .join(format!("one_reaction_{}.list", std::process::id()));
+    std::fs::write(&tmp, format!("{data_line}\n")).unwrap();
+    let err =
+        read(&tmp.to_string_lossy()).expect_err("most reactions are absent");
+    assert!(err.contains("check_std_reaction_Qs"), "{err}");
 }

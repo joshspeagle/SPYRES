@@ -2021,8 +2021,8 @@ pub fn fix_d_eos_dxa_partials(model: &mut StarModel) -> Result<(), StarError> {
 /// `nz` zones (`do_neu_for_cell` in `star/private/neu.f90:49-127`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `use_other_neu` is active without a
-/// hook, or [`StarError::MicrophysicsError`] if `neu_get` fails.
+/// Returns [`StarError::MicrophysicsError`] if `neu_get` fails, or the
+/// installed `other_neu` hook's error.
 pub fn do_neu(model: &mut StarModel) -> Result<(), StarError> {
     let report = model.controls.output.report_ierr;
     let res = do_neu_inner(model);
@@ -2033,7 +2033,7 @@ pub fn do_neu(model: &mut StarModel) -> Result<(), StarError> {
 /// (`do_neu_for_cell` / `do_clear_neu_for_cell` in `star/private/neu.f90:49-127`).
 ///
 /// # Errors
-/// Returns [`StarError`] if `use_other_neu` lacks a hook or `neu_get` fails.
+/// Returns [`StarError`] if `neu_get` or the `other_neu` hook fails.
 pub fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
     let nz = model.nz;
     if model.aux.nonnucneu_channels.len() != nz {
@@ -2049,11 +2049,14 @@ pub fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
         model.aux.nonnucneu_channels.fill([0.0; 5]);
         return Ok(());
     }
-    if model.controls.use_other_neu {
-        return Err(StarError::InvalidInput(String::from(
-            "use_other_neu = .true. requires an other_neu hook",
-        )));
-    }
+    // `star/private/neu.f90:78-88`: `use_other_neu` calls `s% other_neu`,
+    // whose default `null_other_neu` calls `neu_get` with the same arguments
+    // (`star/other/other_neu.f90:30-52`, `star/private/init.f90:627`).
+    let other_neu = if model.controls.use_other_neu {
+        model.aux.other_neu.clone()
+    } else {
+        None
+    };
     // `do1_neu_kap` tests `s% T(k) >= Tmin_neu` with the fixed
     // `Tmin_neu = 1d7` (`star/private/micro.f90:221`, `neu/public/neu_def.f90:24`);
     // upstream has no `min_t_for_neu` control.
@@ -2080,21 +2083,36 @@ pub fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
                 brem,
                 reco,
                 ..
-            } = neu_get(
-                Some(t_k),
-                Some(log_t),
-                Some(rho_k),
-                Some(log_rho),
-                model.abar[k],
-                model.zbar[k],
-                7.5,
-                flags,
-            )
-            .map_err(|e| {
-                StarError::MicrophysicsError(format!(
-                    "neu_get failed at zone {k}: {e}"
-                ))
-            })?;
+            } = match &other_neu {
+                Some(hook) => hook.0.other_neu(
+                    &crate::micro::other_hooks::OtherNeuArgs {
+                        k,
+                        t: t_k,
+                        log10_t: log_t,
+                        rho: rho_k,
+                        log10_rho: log_rho,
+                        abar: model.abar[k],
+                        zbar: model.zbar[k],
+                        log10_tlim: 7.5,
+                        flags,
+                    },
+                )?,
+                None => neu_get(
+                    Some(t_k),
+                    Some(log_t),
+                    Some(rho_k),
+                    Some(log_rho),
+                    model.abar[k],
+                    model.zbar[k],
+                    7.5,
+                    flags,
+                )
+                .map_err(|e| {
+                    StarError::MicrophysicsError(format!(
+                        "neu_get failed at zone {k}: {e}"
+                    ))
+                })?,
+            };
             // `star/private/neu.f90:106-115`: `loss(:)` is scaled by
             // `non_nuc_neu_factor` when `!= 1` before multiplying by `rho`/`T`,
             // while `sources(:, ineu)` channels remain unscaled.
@@ -2149,6 +2167,28 @@ pub fn do_neu_inner(model: &mut StarModel) -> Result<(), StarError> {
 pub fn do_kap(model: &mut StarModel) -> Result<(), StarError> {
     eval_kap_all_cells(model)?;
     do_get_tau(model)
+}
+
+/// `s% extra_opacity_factor(1:nz)` in `set_micro_vars`
+/// (`star/private/micro.f90:152-156`): the `other_opacity_factor` hook under
+/// `use_other_opacity_factor` (upstream's `default_other_opacity_factor`,
+/// `star/other/other_opacity_factor.f90:30-39`, when no case hook is
+/// installed), else `opacity_factor`.
+///
+/// # Errors
+/// Propagates an error from the hook.
+pub fn set_extra_opacity_factor(
+    model: &mut StarModel,
+) -> Result<(), StarError> {
+    let nz = model.nz;
+    model.aux.extra_opacity_factor.resize(nz, 0.0);
+    if model.controls.use_other_opacity_factor {
+        if let Some(hook) = model.aux.other_opacity_factor.clone() {
+            return hook.apply(model);
+        }
+    }
+    model.aux.extra_opacity_factor[..nz].fill(model.controls.opacity_factor);
+    Ok(())
 }
 
 /// Opacity for every zone without touching `tau` (the `do_kap_for_cell` part
@@ -2368,7 +2408,19 @@ pub fn eval_kap_for_range(
             })
         })
         .collect();
+    // `opacity_factor = s% extra_opacity_factor(k)` (`micro.f90:622`). Without
+    // `use_other_opacity_factor` that array holds `opacity_factor`
+    // (`:155`), read here directly; with it, the hook's values, which must
+    // already be there.
+    let use_other_opacity_factor = model.controls.use_other_opacity_factor;
     let base_kap_factor = model.controls.opacity_factor;
+    if use_other_opacity_factor && model.aux.extra_opacity_factor.len() < nz {
+        return Err(StarError::InvalidInput(format!(
+            "extra_opacity_factor holds {} values for nz = {nz}: \
+             set_micro_vars has not filled it (star/private/micro.f90:152-156)",
+            model.aux.extra_opacity_factor.len()
+        )));
+    }
     let use_simple_es = model.controls.use_simple_es_for_kap;
     // `micro.f90:589-595` reads `xa_start` and `zbar_start` whenever the control
     // is set, with no fallback to the current composition.
@@ -2591,7 +2643,11 @@ pub fn eval_kap_for_range(
         // `star/private/micro.f90:622-652`: piecewise-linear `log10_T` ramp
         // on `opacity_factor` (held constant in `d_opacity_dlnT`) followed
         // by `opacity_max` and `opacity_min` clamps.
-        let mut opacity_factor = base_kap_factor;
+        let mut opacity_factor = if use_other_opacity_factor {
+            model_ref.aux.extra_opacity_factor[k]
+        } else {
+            base_kap_factor
+        };
         if min_off > 0.0 {
             if log_t >= max_off || log_t <= min_off {
                 opacity_factor = 1.0;

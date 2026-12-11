@@ -3,24 +3,13 @@
 
 /// `&controls` keys whose only upstream use is to gate or format text written
 /// to the terminal (`#147`). Accepted and recorded; `SPYRES` does
-/// not print MESA's terminal log.
+/// not print MESA's terminal log (its copy in `extra_terminal_output_file`
+/// is written, `star/private/do_one_utils.f90:116-246`).
 ///
 /// Upstream uses at MESA `26.4.1`:
-/// - `extra_terminal_output_file`: `star/defaults/controls.defaults:115-127`,
-///   `star/private/do_one_utils.f90:120-131,234-245`,
-///   `star/private/star_utils.f90:3525-3546`, and
-///   `star/private/profile.f90:673,716` (mirrors terminal header, summary, and
-///   profile save lines; open errors do not set `ierr`).
-/// - `write_header_frequency`: `star/private/do_one_utils.f90:526-527`.
-/// - `trace_history_value_name`: `star/private/do_one_utils.f90:471-486`
-///   (`terminal_interval` and `num_trace_history_values` gate `do_history_info`
-///   and `need_to_set_history_names_etc` in `CONTROLS_SUPPORTED`).
 /// - `report_solver_progress`: `star/defaults/controls.defaults:11456-11463`,
 ///   `star/private/star_solver.f90:194,260-277,304-329,516,568-579,786-787,827-829,1724-1788`,
 ///   and `star/private/rsp_step.f90:216,308,354-363`.
-/// - `terminal_show_age_units`, `terminal_show_timestep_units`,
-///   `terminal_show_log_age`, `terminal_show_log_dt`:
-///   `star/private/do_one_utils.f90:153-209,268-284`.
 /// - `show_mesh_changes`: `star/private/adjust_mesh.f90:213,440` and
 ///   `star/private/adjust_mesh_split_merge.f90:158`.
 /// - `trace_split_merge_amr`:
@@ -42,7 +31,6 @@
 ///   `star/private/rsp_relax_env.f90:257,1276` (only gates terminal
 ///   `write(*,*)` output).
 pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
-    "extra_terminal_output_file",
     "report_solver_progress",
     "rsp_report_limit_dt",
     "rsp_report_undercorrections",
@@ -51,23 +39,16 @@ pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
     "show_diffusion_substep_info",
     "show_diffusion_timing",
     "show_mesh_changes",
-    "terminal_show_age_units",
-    "terminal_show_log_age",
-    "terminal_show_log_dt",
-    "terminal_show_timestep_units",
-    "trace_history_value_name",
     "trace_split_merge_amr",
     "warning_limit_for_max_residual",
-    "write_header_frequency",
 ];
 
 /// `&controls` keys in [`CONTROLS_SUPPORTED`] that are supported only at
 /// their upstream default `.false.`: the debugging fill of arrays with NaNs
-/// (`fill_arrays_with_NaNs`, `star/defaults/controls.defaults:11574`) and the
-/// `other_eval_fp_ft` hook (`use_other_eval_fp_ft`, `:11765`), neither of
-/// which is ported. Set to `.true.`, they are unsupported controls (`#147`).
+/// (`fill_arrays_with_NaNs`, `star/defaults/controls.defaults:11574`), which
+/// is not ported. Set to `.true.`, it is an unsupported control (`#147`).
 pub(crate) const CONTROLS_SUPPORTED_ONLY_FALSE: &[&str] =
-    &["fill_arrays_with_nans", "use_other_eval_fp_ft"];
+    &["fill_arrays_with_nans"];
 
 /// Supported `&controls` keys. The include keys `read_extra_controls_inlist` and
 /// `extra_controls_inlist_name` are consumed by the inlist reader
@@ -434,6 +415,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "eta_center_limit",
     "extra_controls_inlist_name",
     "extra_power_source",
+    "extra_terminal_output_file",
     "fe56ec_fake_factor",
     "fe_core_boundary_si28_fraction",
     "fe_core_infall_limit",
@@ -523,6 +505,8 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "include_l_in_correction_limits",
     "include_l_in_velocity_time_centering",
     "include_mlt_corr_to_tdc",
+    "include_mlt_in_velocity_time_centering",
+    "include_mlt_pturb_in_thermodynamic_gradients",
     "include_p_in_velocity_time_centering",
     "include_rotation_in_total_energy",
     "include_u_in_correction_limits",
@@ -630,6 +614,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "max_logt_for_net",
     "max_logt_for_opacity_factor_off",
     "max_logt_for_opacity_factor_on",
+    "max_m_rti_factors_full_on",
     "max_mdot_jump_for_rotation",
     "max_mdot_redo_cnt",
     "max_model_number",
@@ -755,6 +740,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "min_logt_for_max_timestep_factor_at_high_t",
     "min_logt_for_opacity_factor_off",
     "min_logt_for_opacity_factor_on",
+    "min_m_rti_factors_full_off",
     "min_magnitude_brunt_b",
     "min_overshoot_q",
     "min_q_for_adjust_j_lost",
@@ -1072,6 +1058,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "rti_m_no_boost",
     "rti_max_alpha",
     "rti_min_dm_behind_shock_for_full_on",
+    "rti_min_m_for_d_mix_floor",
     "rti_smooth_fraction",
     "rti_smooth_iterations",
     "rti_smooth_mass",
@@ -1190,15 +1177,22 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "tdc_alpha_c",
     "tdc_alpha_d",
     "tdc_alpha_m",
+    "tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation",
     "tdc_alpha_pt",
     "tdc_alpha_r",
     "tdc_alpha_s",
+    "tdc_hydro_use_mass_interp_face_values",
     "tdc_include_eturb_in_energy_equation",
     "tdc_num_innermost_cells_forced_nonturbulent",
     "tdc_num_outermost_cells_forced_nonturbulent",
+    "tdc_use_density_form_for_eddy_viscosity",
     "teff_lower_limit",
     "teff_upper_limit",
     "terminal_interval",
+    "terminal_show_age_units",
+    "terminal_show_log_age",
+    "terminal_show_log_dt",
+    "terminal_show_timestep_units",
     "thermohaline_coeff",
     "thermohaline_option",
     "threshold_for_smooth_brunt_b",
@@ -1224,6 +1218,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "tol_residual_norm2",
     "tol_residual_norm3",
     "total_mass_for_inject_extra_ergs_sec",
+    "trace_history_value_name",
     "trace_mesh_adjust_error_in_conservation",
     "uniform_am_nu_non_rot",
     "use_accreted_material_j",
@@ -1245,17 +1240,27 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_mass_corrections",
     "use_momentum_outer_bc",
     "use_op_mono_alt_get_kap",
+    "use_other_accreting_state",
     "use_other_adjust_mdot",
     "use_other_alpha_mlt",
+    "use_other_am_mixing",
     "use_other_before_struct_burn_mix",
+    "use_other_brunt",
+    "use_other_brunt_smoothing",
     "use_other_build_initial_model",
     "use_other_cgrav",
+    "use_other_close_gaps",
+    "use_other_d_mix",
     "use_other_eval_fp_ft",
+    "use_other_eval_i_rot",
     "use_other_j_for_adjust_j_lost",
     "use_other_kap",
     "use_other_mesh_delta_coeff_factor",
     "use_other_mesh_functions",
+    "use_other_mlt_results",
     "use_other_momentum",
+    "use_other_neu",
+    "use_other_opacity_factor",
     "use_other_pressure",
     "use_other_rsp_build_model",
     "use_other_rsp_linear_analysis",
@@ -1268,6 +1273,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_wind",
     "use_p_d_1_div_rho_form_of_work_when_time_centering_velocity",
     "use_pvsc_art_visc",
+    "use_rsp_form_of_scale_height",
     "use_rsp_l_eqn_outer_bc",
     "use_rsp_new_start_scheme",
     "use_simple_es_for_kap",
@@ -1304,6 +1310,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "wind_h_envelope_limit",
     "wind_h_he_envelope_limit",
     "wind_he_layer_limit",
+    "write_header_frequency",
     "write_profiles_flag",
     "write_pulse_data_with_profile",
     "x_character_ctrl",
@@ -1416,7 +1423,6 @@ pub const CONTROLS_UNUSED: &[&str] = &[
     "use_other_energy",
     "use_other_eps_grav",
     "use_other_momentum_implicit",
-    "use_other_neu",
     "warn_when_get_a_bad_eos_result",
     "width_for_limit_conv_vel",
 ];

@@ -33,7 +33,143 @@ use crate::types::{
     NUM_EOS_BASIC_RESULTS, NUM_EOS_FRAC_RESULTS,
 };
 use spyres_chem::{get_composition_info, NuclideCatalog};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 use spyres_utils::is_bad;
+
+struct XInterpArrays {
+    res: [f64; NUM_EOS_BASIC_RESULTS],
+    d_dlnd: [f64; NUM_EOS_BASIC_RESULTS],
+    d_dln_t: [f64; NUM_EOS_BASIC_RESULTS],
+    d_dx: [f64; NUM_EOS_BASIC_RESULTS],
+}
+
+/// Cold SSE2 NaN fallback for linear X interpolation in [`get1_eosdt_for_x`].
+#[cold]
+#[inline(never)]
+fn linear_x_interp_nan(
+    x: f64,
+    x1: f64,
+    x2: f64,
+    r: [&[f64; NUM_EOS_TABLE_VALS]; 2],
+    d: [&[f64; NUM_EOS_TABLE_VALS]; 2],
+    t: [&[f64; NUM_EOS_TABLE_VALS]; 2],
+) -> XInterpArrays {
+    let denom = f_sub_mesa(x1, x2);
+    let alfa = f_div_mesa(f_sub_mesa(x, x2), denom);
+    let beta = f_sub_mesa(1.0, alfa);
+    let dalfa_dx = f_div_mesa(1.0, denom);
+    let dbeta_dx = -dalfa_dx;
+
+    let mut res = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dlnd = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dln_t = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dx = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    for j in 0..NUM_EOS_TABLE_VALS {
+        res[j] =
+            f_add_mesa(f_mul_mesa(alfa, r[0][j]), f_mul_mesa(beta, r[1][j]));
+        d_dlnd[j] =
+            f_add_mesa(f_mul_mesa(alfa, d[0][j]), f_mul_mesa(beta, d[1][j]));
+        d_dln_t[j] =
+            f_add_mesa(f_mul_mesa(alfa, t[0][j]), f_mul_mesa(beta, t[1][j]));
+        d_dx[j] = f_add_mesa(
+            f_mul_mesa(dalfa_dx, r[0][j]),
+            f_mul_mesa(dbeta_dx, r[1][j]),
+        );
+    }
+    XInterpArrays {
+        res,
+        d_dlnd,
+        d_dln_t,
+        d_dx,
+    }
+}
+
+/// Cold SSE2 NaN fallback for quadratic X interpolation in [`get1_eosdt_for_x`].
+#[cold]
+#[inline(never)]
+fn quad_x_interp_nan(
+    dx: f64,
+    del_x: f64,
+    r_outs: &[[f64; NUM_EOS_TABLE_VALS]; 4],
+    d_outs: &[[f64; NUM_EOS_TABLE_VALS]; 4],
+    t_outs: &[[f64; NUM_EOS_TABLE_VALS]; 4],
+) -> XInterpArrays {
+    let denom = f_mul_mesa(f_mul_mesa(2.0, dx), dx);
+    let c = [
+        f_div_mesa(
+            f_add_mesa(
+                f_sub_mesa(
+                    f_mul_mesa(f_mul_mesa(2.0, dx), dx),
+                    f_mul_mesa(f_mul_mesa(3.0, dx), del_x),
+                ),
+                f_mul_mesa(del_x, del_x),
+            ),
+            denom,
+        ),
+        f_div_mesa(
+            f_mul_mesa(
+                f_mul_mesa(2.0, f_sub_mesa(f_mul_mesa(2.0, dx), del_x)),
+                del_x,
+            ),
+            denom,
+        ),
+        f_div_mesa(f_mul_mesa(del_x, f_sub_mesa(del_x, dx)), denom),
+    ];
+    let dcdx = [
+        f_div_mesa(
+            f_add_mesa(f_mul_mesa(-3.0, dx), f_mul_mesa(2.0, del_x)),
+            denom,
+        ),
+        f_div_mesa(
+            f_mul_mesa(
+                2.0,
+                f_sub_mesa(f_mul_mesa(2.0, dx), f_mul_mesa(2.0, del_x)),
+            ),
+            denom,
+        ),
+        f_div_mesa(f_sub_mesa(f_mul_mesa(2.0, del_x), dx), denom),
+    ];
+    let mut res = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dlnd = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dln_t = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    let mut d_dx = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+    for j in 0..NUM_EOS_TABLE_VALS {
+        res[j] = f_add_mesa(
+            f_add_mesa(
+                f_mul_mesa(c[0], r_outs[0][j]),
+                f_mul_mesa(c[1], r_outs[1][j]),
+            ),
+            f_mul_mesa(c[2], r_outs[2][j]),
+        );
+        d_dlnd[j] = f_add_mesa(
+            f_add_mesa(
+                f_mul_mesa(c[0], d_outs[0][j]),
+                f_mul_mesa(c[1], d_outs[1][j]),
+            ),
+            f_mul_mesa(c[2], d_outs[2][j]),
+        );
+        d_dln_t[j] = f_add_mesa(
+            f_add_mesa(
+                f_mul_mesa(c[0], t_outs[0][j]),
+                f_mul_mesa(c[1], t_outs[1][j]),
+            ),
+            f_mul_mesa(c[2], t_outs[2][j]),
+        );
+        d_dx[j] = f_add_mesa(
+            f_add_mesa(
+                f_mul_mesa(dcdx[0], r_outs[0][j]),
+                f_mul_mesa(dcdx[1], r_outs[1][j]),
+            ),
+            f_mul_mesa(dcdx[2], r_outs[2][j]),
+        );
+    }
+    XInterpArrays {
+        res,
+        d_dlnd,
+        d_dln_t,
+        d_dx,
+    }
+}
 
 #[inline]
 fn eval_kind_ix_iz_16(
@@ -140,21 +276,42 @@ pub fn get1_eosdt_for_x(
 
         let x1 = xs[ix_1based - 2];
         let x2 = xs[ix_1based - 1];
-        let alfa = (x - x2) / (x1 - x2);
+        let denom = x1 - x2;
+        let alfa = (x - x2) / denom;
         let beta = 1.0 - alfa;
-        let dalfa_dx = 1.0 / (x1 - x2);
+        let dalfa_dx = 1.0 / denom;
         let dbeta_dx = -dalfa_dx;
 
         let mut res = [0.0_f64; NUM_EOS_BASIC_RESULTS];
         let mut d_dlnd = [0.0_f64; NUM_EOS_BASIC_RESULTS];
         let mut d_dln_t = [0.0_f64; NUM_EOS_BASIC_RESULTS];
         let mut d_dx = [0.0_f64; NUM_EOS_BASIC_RESULTS];
+        let mut nan_acc = denom + alfa + beta + dalfa_dx;
 
         for j in 0..NUM_EOS_TABLE_VALS {
-            res[j] = alfa * r1[j] + beta * r2[j];
-            d_dlnd[j] = alfa * d1[j] + beta * d2[j];
-            d_dln_t[j] = alfa * t1[j] + beta * t2[j];
-            d_dx[j] = dalfa_dx * r1[j] + dbeta_dx * r2[j];
+            let r_v = alfa * r1[j] + beta * r2[j];
+            let d_v = alfa * d1[j] + beta * d2[j];
+            let t_v = alfa * t1[j] + beta * t2[j];
+            let x_v = dalfa_dx * r1[j] + dbeta_dx * r2[j];
+            res[j] = r_v;
+            d_dlnd[j] = d_v;
+            d_dln_t[j] = t_v;
+            d_dx[j] = x_v;
+            nan_acc += r_v + d_v + t_v + x_v;
+        }
+        if nan_acc.is_nan() {
+            let fixed = linear_x_interp_nan(
+                x,
+                x1,
+                x2,
+                [&r1, &r2],
+                [&d1, &d2],
+                [&t1, &t2],
+            );
+            res = fixed.res;
+            d_dlnd = fixed.d_dlnd;
+            d_dln_t = fixed.d_dln_t;
+            d_dx = fixed.d_dx;
         }
         if is_bad(d_dx[0]) {
             return Err(EosError::InvalidState {
@@ -231,10 +388,10 @@ pub fn get1_eosdt_for_x(
     let mut d_dx = [0.0_f64; NUM_EOS_BASIC_RESULTS];
 
     if ix_hi - ix_lo == 2 {
-        let denom = 2.0 * dx * dx;
+        let denom = (2.0 * dx) * dx;
         let c = [
-            (2.0 * dx * dx - 3.0 * dx * del_x + del_x * del_x) / denom,
-            2.0 * (2.0 * dx - del_x) * del_x / denom,
+            ((2.0 * dx) * dx - (3.0 * dx) * del_x + del_x * del_x) / denom,
+            (2.0 * (2.0 * dx - del_x)) * del_x / denom,
             del_x * (del_x - dx) / denom,
         ];
         let dcdx = [
@@ -242,16 +399,30 @@ pub fn get1_eosdt_for_x(
             2.0 * (2.0 * dx - 2.0 * del_x) / denom,
             (2.0 * del_x - dx) / denom,
         ];
+        let mut nan_acc =
+            denom + c[0] + c[1] + c[2] + dcdx[0] + dcdx[1] + dcdx[2];
         for j in 0..NUM_EOS_TABLE_VALS {
-            res[j] =
+            let r_v =
                 c[0] * r_outs[0][j] + c[1] * r_outs[1][j] + c[2] * r_outs[2][j];
-            d_dlnd[j] =
+            let d_v =
                 c[0] * d_outs[0][j] + c[1] * d_outs[1][j] + c[2] * d_outs[2][j];
-            d_dln_t[j] =
+            let t_v =
                 c[0] * t_outs[0][j] + c[1] * t_outs[1][j] + c[2] * t_outs[2][j];
-            d_dx[j] = dcdx[0] * r_outs[0][j]
+            let x_v = dcdx[0] * r_outs[0][j]
                 + dcdx[1] * r_outs[1][j]
                 + dcdx[2] * r_outs[2][j];
+            res[j] = r_v;
+            d_dlnd[j] = d_v;
+            d_dln_t[j] = t_v;
+            d_dx[j] = x_v;
+            nan_acc += r_v + d_v + t_v + x_v;
+        }
+        if nan_acc.is_nan() {
+            let fixed = quad_x_interp_nan(dx, del_x, &r_outs, &d_outs, &t_outs);
+            res = fixed.res;
+            d_dlnd = fixed.d_dlnd;
+            d_dln_t = fixed.d_dln_t;
+            d_dx = fixed.d_dx;
         }
         if is_bad(d_dx[0]) {
             return Err(EosError::InvalidState {

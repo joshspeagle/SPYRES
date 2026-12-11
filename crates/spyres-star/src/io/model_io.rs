@@ -3,11 +3,12 @@
 //! and binary `.photo` restart checkpoint serializer (`photo_in.f90`,
 //! `photo_out.f90`).
 
-use std::fmt::Write as _;
-
 use spyres_chem::NuclideCatalog;
-use spyres_const::{M_SUN, SECYER};
-use spyres_math::safe_log10;
+use std::sync::OnceLock;
+
+use spyres_const::{FOUR_THIRDS_PI, LSUN, MSUN, M_SUN, RSUN, SECYER};
+use spyres_math::{pow3, safe_log10};
+use spyres_utils::fortran_format::{FortranFormat, FortranValue};
 
 use crate::controls::{StarControls, StarError, StarJobControls};
 use crate::init::zams::parse_fortran_f64;
@@ -15,6 +16,7 @@ use crate::io::read_model_extra::{
     match_keyword, match_keyword_for_string, parse_property_line,
     SavedModelProperties,
 };
+use crate::io::report::MESA_REF_VERSION_NUMBER;
 use crate::state::model::StarModel;
 
 /// Binary `.photo` schema version matching `star_def_version = 19` in
@@ -36,141 +38,240 @@ const BIT_FOR_J_ROT: u32 = 12;
 const BIT_FOR_RSP: u32 = 15;
 const BIT_FOR_NO_L_BASIC_VARIABLE: u32 = 16;
 
-/// Formats one real column entry matching `write1` (`star/private/write_model.f90:243-251`).
+/// `write1` (`star/private/write_model.f90:243-251`): the value through
+/// `double_to_str` (`1PD26.16` with `ROUND='COMPATIBLE'`,
+/// `math/private/math_io.f90:95-105`) written as `(a26,1x)`.
 #[inline]
-fn write1_field(out: &mut String, val: f64) {
-    write!(out, "  {val:>24.16E}").unwrap();
+fn write1(out: &mut String, val: f64) {
+    out.push_str(&spyres_math::double_to_str(val));
+    out.push(' ');
 }
 
-/// Formats one real entry followed by a newline matching `write1_eol`
-/// (`star/private/write_model.f90:236-241`).
-#[inline]
-fn write1_eol(out: &mut String, val: f64) {
-    write1_field(out, val);
-    writeln!(out).unwrap();
+/// `1PD26.16` with gfortran's default rounding, the real field of formats
+/// `1` and `11` (`star/private/write_model.f90:48-49`).
+fn fmt_1pd26_16(val: f64) -> Result<String, StarError> {
+    static FMT: OnceLock<FortranFormat> = OnceLock::new();
+    let fmt = FMT.get_or_init(|| {
+        FortranFormat::parse("(1pd26.16)")
+            .unwrap_or_else(|e| unreachable!("constant format: {e}"))
+    });
+    let mut s = String::with_capacity(26);
+    fmt.write(&mut s, FortranValue::Real(val))
+        .map_err(StarError::IoError)?;
+    Ok(s)
 }
 
-/// Column selection flags for [`write_mod_string`] and [`write_mod_column_header`].
-#[derive(Clone, Copy)]
-struct WriteModCols {
-    rsp: bool,
-    rsp2: bool,
-    v: bool,
-    rot: bool,
-    u: bool,
-    rti: bool,
-    mlt_vc: bool,
+/// `Aw` output: a value shorter than `w` is right-justified, a longer one
+/// keeps its leftmost `w` characters (Fortran 2018 13.7.4).
+fn a_field(s: &str, w: usize) -> String {
+    let n = s.chars().count();
+    if n >= w {
+        s.chars().take(w).collect()
+    } else {
+        format!("{s:>w$}")
+    }
 }
 
-/// Writes the zone-table column header line matching `header`
-/// (`star/private/write_model.f90:253-276`).
-fn write_mod_column_header(
+/// `Iw` output for a nonnegative or negative integer, asterisks when it does
+/// not fit (Fortran 2018 13.7.2.2).
+fn i_field(v: i64, w: usize) -> String {
+    let s = v.to_string();
+    if s.len() > w {
+        "*".repeat(w)
+    } else {
+        format!("{s:>w$}")
+    }
+}
+
+/// Format `1`: `(a32, 2x, 1pd26.16)` (`star/private/write_model.f90:48`).
+fn write_fmt1(out: &mut String, key: &str, val: f64) -> Result<(), StarError> {
+    out.push_str(&a_field(key, 32));
+    out.push_str("  ");
+    out.push_str(&fmt_1pd26_16(val)?);
+    Ok(())
+}
+
+/// Format `11`: `(a32, 2x, 1pd26.16, 2x, a, 2x, 99(1pd26.16))`
+/// (`star/private/write_model.f90:49`). With no extra values, format control
+/// stops at `99(...)`, so the `2x` before it writes nothing.
+fn write_fmt11(
     out: &mut String,
-    model: &StarModel,
-    cols: WriteModCols,
-) {
-    write!(
-        out,
-        "        lnd                       lnT                       lnR"
-    )
-    .unwrap();
-    if cols.rsp {
-        for col in ["et_RSP", "erad_RSP", "Fr_RSP"] {
-            write!(out, "  {col:>24}").unwrap();
-        }
-    } else if cols.rsp2 {
-        for col in ["w", "Hp"] {
-            write!(out, "  {col:>24}").unwrap();
+    key: &str,
+    val: f64,
+    note: &str,
+    extra: &[f64],
+) -> Result<(), StarError> {
+    write_fmt1(out, key, val)?;
+    out.push_str("  ");
+    out.push_str(note);
+    if !extra.is_empty() {
+        out.push_str("  ");
+        for &x in extra {
+            out.push_str(&fmt_1pd26_16(x)?);
         }
     }
-    for col in ["L", "dq"] {
-        write!(out, "  {col:>24}").unwrap();
-    }
-    for (col_name, show) in [
-        ("v", cols.v),
-        ("omega", cols.rot),
-        ("j_rot", cols.rot),
-        ("u", cols.u),
-        ("alpha_RTI", cols.rti),
-        ("mlt_vc", cols.mlt_vc),
-    ] {
-        if show {
-            write!(out, "  {col_name:>24}").unwrap();
-        }
-    }
-    for name in &model.iso_names {
-        write!(out, "  {name:>24}").unwrap();
-    }
-    writeln!(out).unwrap();
+    out.push('\n');
+    Ok(())
 }
 
-/// Serializes a [`StarModel`] into an upstream MESA ASCII `.mod` string
-/// (`write_model.f90`), preserving the exact `file_type` bitmask (`32812` for
-/// `RSP` with a stored previous model), core boundary headers, and `RSP` /
-/// `RSP2` zone columns.
+/// Format `2`: `(a32, 2x, i30)` (`star/private/write_model.f90:50`).
+fn write_fmt2(out: &mut String, key: &str, val: i64) {
+    out.push_str(&a_field(key, 32));
+    out.push_str("  ");
+    out.push_str(&i_field(val, 30));
+    out.push('\n');
+}
+
+/// Format `4`: `(a32, 3x, a)` (`star/private/write_model.f90:52`).
+fn write_fmt4(out: &mut String, key: &str, val: &str) {
+    out.push_str(&a_field(key, 32));
+    out.push_str("   ");
+    out.push_str(val);
+    out.push('\n');
+}
+
+/// `trim` of a Fortran `character(len=n)` variable holding `s`.
+fn f_trim(s: &str) -> &str {
+    s.trim_end_matches(' ')
+}
+
+/// Everything `do_write_model` (`star/private/write_model.f90:34-279`) reads
+/// from `star_info`, gathered so the writer is a pure function of it.
+///
+/// Zone columns are ordered as upstream writes them and hold `nz` values
+/// each; `xa` is cell-major (`xa[k * species + j]`).
+pub struct ModWriteData<'a> {
+    /// `version_number` (`<mesa_data_dir>/version_number`).
+    pub version_number: &'a str,
+    /// `s% star_mass` (Msun).
+    pub star_mass: f64,
+    /// `s% model_number`.
+    pub model_number: i64,
+    /// `s% star_age` (yr).
+    pub star_age: f64,
+    /// `s% initial_z`.
+    pub initial_z: f64,
+    /// `s% net_name`.
+    pub net_name: &'a str,
+    /// `chem_isos% name(chem_id(i))`, one per species.
+    pub iso_names: &'a [String],
+    /// `s% M_center` (g).
+    pub m_center: f64,
+    /// `s% xmstar` (g).
+    pub xmstar: f64,
+    /// `s% R_center` (cm).
+    pub r_center: f64,
+    /// `s% v_center` (cm/s).
+    pub v_center: f64,
+    /// `s% L_center` (erg/s).
+    pub l_center: f64,
+    /// `s% tau_factor`.
+    pub tau_factor: f64,
+    /// `s% Tsurf_factor`.
+    pub tsurf_factor: f64,
+    /// `s% opacity_factor`.
+    pub opacity_factor: f64,
+    /// `s% crystal_core_boundary_mass` (Msun).
+    pub crystal_core_boundary_mass: f64,
+    /// `s% Teff` (K).
+    pub teff: f64,
+    /// `s% power_nuc_burn`, `power_h_burn`, `power_he_burn`,
+    /// `power_z_burn`, `power_photo` (Lsun).
+    pub powers: [f64; 5],
+    /// `s% total_energy` (erg).
+    pub total_energy: f64,
+    /// `s% cumulative_energy_error` (erg).
+    pub cumulative_energy_error: f64,
+    /// `s% num_retries`.
+    pub num_retries: i64,
+    /// `s% RTI_flag`, `v_flag`, `u_flag`, `rotation_flag`, `RSP_flag`,
+    /// `RSP2_flag`, `have_mlt_vc`.
+    pub rti_flag: bool,
+    /// `s% v_flag`.
+    pub v_flag: bool,
+    /// `s% u_flag`.
+    pub u_flag: bool,
+    /// `s% rotation_flag`.
+    pub rotation_flag: bool,
+    /// `s% RSP_flag` (also `s% i_lum == 0`, `star/private/alloc.f90:2317-2321`).
+    pub rsp_flag: bool,
+    /// `s% RSP2_flag`.
+    pub rsp2_flag: bool,
+    /// `s% have_mlt_vc`.
+    pub write_mlt_vc: bool,
+    /// `s% nz_old == s% nz .and. s% generations > 1`, with
+    /// `(nz_old, mstar_old (g), dt (s), dt_next_unclipped (s))`.
+    pub prev: Option<(i64, f64, f64, f64)>,
+    /// Zone columns in upstream order after `lnd`, `lnT`, `lnR`, with their
+    /// header names: the RSP or RSP2 columns, `L`, `dq`, then `v`, `omega`,
+    /// `j_rot`, `u`, `alpha_RTI`, `mlt_vc` as the flags select.
+    pub cols: Vec<(&'a str, &'a [f64])>,
+    /// `s% lnd`, `s% lnT`, `s% lnR`.
+    pub lnd: &'a [f64],
+    /// `s% lnT`.
+    pub ln_t: &'a [f64],
+    /// `s% lnR`.
+    pub ln_r: &'a [f64],
+    /// `s% xa`, cell-major.
+    pub xa: &'a [f64],
+    /// `s% nz`.
+    pub nz: usize,
+}
+
+/// Serializes `d` exactly as `do_write_model` writes it
+/// (`star/private/write_model.f90:34-279`), byte for byte as gfortran
+/// formats it.
 ///
 /// # Errors
-/// Returns [`StarError::IoError`] if formatting fails.
-pub fn write_mod_string(model: &StarModel) -> Result<String, StarError> {
-    let nz = model.nz;
-    let write_v = model.controls.v_flag && model.v.len() == nz;
-    let write_u = model.controls.u_flag && model.u.len() == nz;
-    let write_rot = model.controls.rotation_flag
-        && model.omega.len() == nz
-        && model.j_rot.len() == nz;
-    let write_rti = model.controls.rti_flag && model.aux.alpha_rti.len() == nz;
-    let write_rsp = model.controls.rsp_flag
-        && model.aux.rsp.et_rsp.len() == nz
-        && model.aux.rsp.erad_rsp.len() == nz
-        && model.aux.rsp.fr_rsp.len() == nz;
-    let write_rsp2 = !write_rsp
-        && model.controls.rsp2_flag
-        && model.aux.rsp.hp_face.len() == nz;
-    let write_mlt_vc = model.mlt_vc.len() == nz
-        && (write_rsp
-            || model.aux.have_mlt_vc
-            || model.mlt_vc.iter().any(|&x| x != 0.0));
+/// [`StarError::IoError`] when a column does not hold `nz` values or a
+/// value cannot be formatted.
+#[allow(clippy::too_many_lines)]
+pub fn write_mod_data(d: &ModWriteData<'_>) -> Result<String, StarError> {
+    let nz = d.nz;
+    let species = d.iso_names.len();
+    for (name, col) in [("lnd", d.lnd), ("lnT", d.ln_t), ("lnR", d.ln_r)]
+        .into_iter()
+        .chain(d.cols.iter().copied())
+    {
+        if col.len() != nz {
+            return Err(StarError::IoError(format!(
+                "do_write_model: column {name} holds {} values, nz = {nz}",
+                col.len()
+            )));
+        }
+    }
+    if d.xa.len() != nz * species {
+        return Err(StarError::IoError(format!(
+            "do_write_model: xa holds {} values, nz*species = {}",
+            d.xa.len(),
+            nz * species
+        )));
+    }
 
-    // `write_model.f90:74-77`: `prev_flag = (s% nz_old == s% nz .and.
-    // s% generations > 1)` sets `bit_for_2models` (2) and gates the
-    // "previous model" block (`:218-231`). `dq_old` is copied with the other
-    // old-model vectors when upstream sets `s% nz_old = s% nz`
-    // (`evolve_support.f90:81`), so its length stands for `nz_old`.
-    let prev_flag = model.generations > 1 && model.dq_old.len() == nz;
+    // `star/private/write_model.f90:72-87`.
+    let prev_flag = d.prev.is_some();
     let mut file_type = 0_u32;
-    if write_rti {
-        file_type |= 1 << BIT_FOR_RTI;
-    }
-    if prev_flag {
-        file_type |= 1 << BIT_FOR_2MODELS;
-    }
-    if write_v {
-        file_type |= 1 << BIT_FOR_VELOCITY;
-    }
-    if write_u {
-        file_type |= 1 << BIT_FOR_U;
-    }
-    if write_rot {
-        file_type |= (1 << BIT_FOR_ROTATION) | (1 << BIT_FOR_J_ROT);
-    }
-    if write_rsp {
-        file_type |= 1 << BIT_FOR_RSP;
-    }
-    if write_rsp2 {
-        file_type |= 1 << BIT_FOR_RSP2;
-    }
-    if write_mlt_vc {
-        file_type |= 1 << BIT_FOR_MLT_VC;
+    for (on, bit) in [
+        (d.rti_flag, BIT_FOR_RTI),
+        (prev_flag, BIT_FOR_2MODELS),
+        (d.v_flag, BIT_FOR_VELOCITY),
+        (d.u_flag, BIT_FOR_U),
+        (d.rotation_flag, BIT_FOR_ROTATION),
+        (d.rotation_flag, BIT_FOR_J_ROT),
+        (d.rsp_flag, BIT_FOR_RSP),
+        (d.rsp2_flag, BIT_FOR_RSP2),
+        (d.write_mlt_vc, BIT_FOR_MLT_VC),
+    ] {
+        if on {
+            file_type += 1 << bit;
+        }
     }
 
-    let mut out = String::with_capacity(nz * 260 + 1200);
-    writeln!(
-        out,
-        "! note: initial lines of file can contain comments\n! spyres math_backend: {}\n!",
-        spyres_math::numerics_mode().as_str()
-    )
-    .unwrap();
-    write!(out, "{file_type:14} -- model for mesa/star").unwrap();
+    let mut out = String::with_capacity(nz * (6 + 27 * (5 + species)) + 4096);
+    out.push_str("! note: initial lines of file can contain comments\n!\n");
+    // `write_model.f90:89-127`.
+    out.push_str(&i_field(i64::from(file_type), 14));
+    out.push_str(" -- model for mesa/star");
     for (bit, desc) in [
         (BIT_FOR_VELOCITY, ", cell boundary velocities (v)"),
         (BIT_FOR_ROTATION, ", angular velocities (omega)"),
@@ -178,10 +279,7 @@ pub fn write_mod_string(model: &StarModel) -> Result<String, StarError> {
         (BIT_FOR_D_OMEGA, ", omega diffusion coefficients (D_omega)"),
         (BIT_FOR_AM_NU_ROT, ", am_nu_rot diffusion coefficients"),
         (BIT_FOR_U, ", cell center Riemann velocities (u)"),
-        (
-            BIT_FOR_RTI,
-            ", Rayleigh-Taylor instabilities (alpha_RTI)",
-        ),
+        (BIT_FOR_RTI, ", Rayleigh-Taylor instabilities (alpha_RTI)"),
         (BIT_FOR_MLT_VC, ", mlt convection velocity (mlt_vc)"),
         (
             BIT_FOR_RSP,
@@ -197,9 +295,12 @@ pub fn write_mod_string(model: &StarModel) -> Result<String, StarError> {
         }
     }
     out.push_str(
-        ". cgs units. lnd=ln(density), lnT=ln(temperature), lnR=ln(radius), L=luminosity",
+        ". cgs units. lnd=ln(density), lnT=ln(temperature), lnR=ln(radius)",
     );
-    if model.m_center == 0.0 {
+    if !d.rsp_flag {
+        out.push_str(", L=luminosity");
+    }
+    if d.m_center == 0.0 {
         out.push_str(
             ", dq=fraction of total mstar in cell; remaining cols are mass fractions.",
         );
@@ -208,174 +309,278 @@ pub fn write_mod_string(model: &StarModel) -> Result<String, StarError> {
             ", dq=fraction of xmstar=(mstar-mcenter) in cell; remaining cols are mass fractions.",
         );
     }
-    writeln!(out, "\n").unwrap();
+    out.push_str("\n\n");
 
-    let (m_msun, dt_yrs, z_init) = (
-        model.mstar / M_SUN,
-        model.dt / SECYER,
-        model.controls.initial_z,
+    // Property list (`write_model.f90:128-172`).
+    write_fmt4(
+        &mut out,
+        "version_number",
+        &format!("'{}'", f_trim(d.version_number)),
     );
-    let (mn, age, sp) = (model.model_number, model.star_age, model.species);
-    writeln!(out, "             M/Msun      {m_msun:26.16E}").unwrap();
-    writeln!(out, "       model_number      {mn:26}").unwrap();
-    writeln!(out, "           star_age      {age:26.16E}").unwrap();
-    writeln!(out, "          initial_z      {z_init:26.16E}").unwrap();
-    writeln!(out, "           n_shells      {nz:26}").unwrap();
-    writeln!(out, "           net_name   '{}'", model.job.net_name).unwrap();
-    writeln!(out, "            species      {sp:26}").unwrap();
-    let c_err = model.aux.cumulative_energy_error;
-    for (k_str, val, show) in [
-        // `if (s% M_center /= 0)`, `if (s% R_center /= 0)`,
-        // `if (s% L_center /= 0)` (`star/private/write_model.f90:131, 136,
-        // 145`): a negative `L_center` (a core that absorbs energy, as in
-        // `ccsn_IIp`) is written too.
-        ("xmstar", model.xmstar, model.m_center != 0.0),
-        (
-            "M_center",
-            model.m_center,
-            model.m_center != 0.0 && !write_rsp,
-        ),
-        ("R_center", model.r_center, model.r_center != 0.0),
-        ("L_center", model.l_center, model.l_center != 0.0),
-        ("v_center", model.v_center, model.v_center != 0.0),
-        (
-            "tau_factor",
-            model.controls.tau_factor,
-            model.controls.tau_factor != 1.0,
-        ),
-        (
-            "opacity_factor",
-            model.controls.opacity_factor,
-            model.controls.opacity_factor != 1.0,
-        ),
-        (
-            "total_energy",
-            model.aux.total_energy,
-            write_rsp && model.aux.total_energy != 0.0,
-        ),
-        ("cumulative_energy_error", c_err, c_err != 0.0),
+    write_fmt1(&mut out, "M/Msun", d.star_mass)?;
+    out.push('\n');
+    write_fmt2(&mut out, "model_number", d.model_number);
+    write_fmt1(&mut out, "star_age", d.star_age)?;
+    out.push('\n');
+    write_fmt1(&mut out, "initial_z", d.initial_z)?;
+    out.push('\n');
+    write_fmt2(&mut out, "n_shells", i64::try_from(nz).unwrap_or(i64::MAX));
+    write_fmt4(&mut out, "net_name", &format!("'{}'", f_trim(d.net_name)));
+    write_fmt2(
+        &mut out,
+        "species",
+        i64::try_from(species).unwrap_or(i64::MAX),
+    );
+    if d.m_center != 0.0 {
+        write_fmt11(
+            &mut out,
+            "xmstar",
+            d.xmstar,
+            "! above core (g).  core mass: Msun, grams:",
+            &[d.m_center / MSUN, d.m_center],
+        )?;
+    }
+    if d.r_center != 0.0 {
+        write_fmt11(
+            &mut out,
+            "R_center",
+            d.r_center,
+            "! radius of core (cm).  R/Rsun, avg core density (g/cm^3):",
+            &[
+                d.r_center / RSUN,
+                d.m_center / (FOUR_THIRDS_PI * pow3(d.r_center)),
+            ],
+        )?;
+    }
+    if d.v_center != 0.0 {
+        write_fmt11(
+            &mut out,
+            "v_center",
+            d.v_center,
+            "! velocity of outer edge of core (cm/s)",
+            &[],
+        )?;
+    }
+    if d.l_center != 0.0 {
+        let eps_denom = if d.m_center > 1.0 { d.m_center } else { 1.0 };
+        write_fmt11(
+            &mut out,
+            "L_center",
+            d.l_center,
+            "! luminosity of core (erg/s). L/Lsun, avg core eps (erg/g/s):",
+            &[d.l_center / LSUN, d.l_center / eps_denom],
+        )?;
+    }
+    for (key, val, show) in [
+        ("tau_factor", d.tau_factor, d.tau_factor != 1.0),
+        ("Tsurf_factor", d.tsurf_factor, d.tsurf_factor != 1.0),
+        ("opacity_factor", d.opacity_factor, d.opacity_factor != 1.0),
         (
             "crystal_core_boundary_mass",
-            model.aux.crystal_core_boundary_mass,
-            model.aux.crystal_core_boundary_mass > 0.0,
+            d.crystal_core_boundary_mass,
+            d.crystal_core_boundary_mass > 0.0,
         ),
     ] {
         if show {
-            writeln!(out, "{k_str:>19}      {val:26.16E}").unwrap();
+            write_fmt1(&mut out, key, val)?;
+            out.push('\n');
         }
     }
-    writeln!(out, "               Teff      {:26.16E}", model.teff).unwrap();
-    let sh = &model.aux.step_hist;
-    for (k_str, val) in [
-        ("power_nuc_burn", sh.power_nuc_burn),
-        ("power_h_burn", sh.power_h_burn),
-        ("power_he_burn", sh.power_he_burn),
-        ("power_z_burn", sh.power_z_burn),
-        ("power_photo", sh.power_photo),
+    let [p_nuc, p_h, p_he, p_z, p_photo] = d.powers;
+    for (key, val) in [
+        ("Teff", d.teff),
+        ("power_nuc_burn", p_nuc),
+        ("power_h_burn", p_h),
+        ("power_he_burn", p_he),
+        ("power_z_burn", p_z),
+        ("power_photo", p_photo),
+        ("total_energy", d.total_energy),
+        ("cumulative_energy_error", d.cumulative_energy_error),
     ] {
-        writeln!(out, "{k_str:>19}      {val:26.16E}").unwrap();
+        write_fmt1(&mut out, key, val)?;
+        out.push('\n');
     }
-    if model.aux.total_energy.abs() > 1.0 {
-        let rel_err = c_err / model.aux.total_energy;
-        writeln!(
-            out,
-            "cumulative_error/total_energy   {rel_err:26.16E}  log_rel_run_E_err  {:26.16E}",
-            safe_log10(rel_err.abs())
-        )
-        .unwrap();
+    if d.total_energy.abs() > 1.0 {
+        let rel = d.cumulative_energy_error / d.total_energy;
+        write_fmt11(
+            &mut out,
+            "cumulative_error/total_energy",
+            rel,
+            "log_rel_run_E_err",
+            &[safe_log10(rel.abs())],
+        )?;
     }
-    if model.num_retries > 0 || write_rsp {
-        writeln!(out, "        num_retries      {:26}", model.num_retries)
-            .unwrap();
-    }
-    if !write_rsp {
-        writeln!(out, "   year_for_time_step      {dt_yrs:26.16E}").unwrap();
-    }
-    writeln!(out).unwrap();
+    write_fmt2(&mut out, "num_retries", d.num_retries);
+    out.push('\n');
 
-    write_mod_column_header(
-        &mut out,
-        model,
-        WriteModCols {
-            rsp: write_rsp,
-            rsp2: write_rsp2,
-            v: write_v,
-            rot: write_rot,
-            u: write_u,
-            rti: write_rti,
-            mlt_vc: write_mlt_vc,
-        },
-    );
+    // `header` (`write_model.f90:253-276`): `(10x, a9, 1x, 99(a26, 1x))`
+    // for lnd, lnT, lnR, then `(a26, 1x)` per column.
+    out.push_str("          ");
+    out.push_str(&a_field("lnd", 9));
+    out.push(' ');
+    for name in ["lnT", "lnR"]
+        .into_iter()
+        .chain(d.cols.iter().map(|(n, _)| *n))
+    {
+        out.push_str(&a_field(name, 26));
+        out.push(' ');
+    }
+    for name in d.iso_names {
+        // `chem_isos% name` is `character(len=iso_name_length)`, 8
+        // (`chem/public/chem_def.f90:63`), so the name is blank-padded to 8
+        // before `a26` right-justifies it.
+        out.push_str(&a_field(&format!("{name:<8}"), 26));
+        out.push(' ');
+    }
+    out.push('\n');
 
+    // Zones (`write_model.f90:174-216`).
     for k in 0..nz {
-        write!(out, "{:5}", k + 1).unwrap();
-        write1_field(&mut out, model.lnd[k]);
-        write1_field(&mut out, model.ln_t[k]);
-        write1_field(&mut out, model.ln_r[k]);
-        if write_rsp {
-            write1_field(&mut out, model.aux.rsp.et_rsp[k]);
-            write1_field(&mut out, model.aux.rsp.erad_rsp[k]);
-            write1_field(&mut out, model.aux.rsp.fr_rsp[k]);
-        } else if write_rsp2 {
-            let w_k = model
-                .aux
-                .etrb
-                .get(k)
-                .copied()
-                .unwrap_or(0.0)
-                .max(0.0)
-                .sqrt();
-            let hp_k = if model.aux.rsp.hp_face[k] > 0.0 {
-                model.aux.rsp.hp_face[k]
-            } else {
-                model.scale_height.get(k).copied().unwrap_or(0.0)
-            };
-            write1_field(&mut out, w_k);
-            write1_field(&mut out, hp_k);
+        out.push_str(&i_field(i64::try_from(k + 1).unwrap_or(i64::MAX), 5));
+        out.push(' ');
+        write1(&mut out, d.lnd[k]);
+        write1(&mut out, d.ln_t[k]);
+        write1(&mut out, d.ln_r[k]);
+        for (_, col) in &d.cols {
+            write1(&mut out, col[k]);
         }
-        write1_field(&mut out, model.lum[k]);
-        write1_field(&mut out, model.dq[k]);
-        for (val, show) in [
-            (model.v.get(k).copied().unwrap_or(0.0), write_v),
-            (model.omega.get(k).copied().unwrap_or(0.0), write_rot),
-            (model.j_rot.get(k).copied().unwrap_or(0.0), write_rot),
-            (model.u.get(k).copied().unwrap_or(0.0), write_u),
-            (
-                model.aux.alpha_rti.get(k).copied().unwrap_or(0.0),
-                write_rti,
-            ),
-            (model.mlt_vc.get(k).copied().unwrap_or(0.0), write_mlt_vc),
-        ] {
-            if show {
-                write1_field(&mut out, val);
-            }
+        for &x in &d.xa[k * species..(k + 1) * species] {
+            write1(&mut out, x);
         }
-        for &x_j in model.cell_xa(k) {
-            write1_field(&mut out, x_j);
-        }
-        writeln!(out).unwrap();
+        out.push('\n');
     }
 
-    if !prev_flag {
-        return Ok(out);
+    // `write_model.f90:218-231`.
+    if let Some((nz_old, mstar_old, dt, dt_next_unclipped)) = d.prev {
+        out.push('\n');
+        out.push_str("        previous model\n");
+        out.push('\n');
+        write_fmt2(&mut out, "previous n_shells", nz_old);
+        for (key, val) in [
+            ("previous mass (grams)", mstar_old),
+            ("timestep (seconds)", dt),
+            ("dt_next (seconds)", dt_next_unclipped),
+        ] {
+            // `write(iounit, 1, advance='no') key` stops at the `1pd26.16`
+            // with no item, leaving the `2x` position; `write1_eol` follows.
+            out.push_str(&a_field(key, 32));
+            out.push_str("  ");
+            write1(&mut out, val);
+            out.push('\n');
+        }
+        out.push('\n');
     }
-    let dt_next_to_write = if model.aux.step_hist.dt_next_unclipped > 0.0 {
-        model.aux.step_hist.dt_next_unclipped
-    } else {
-        model.dt_next
-    };
-    // `write_model.f90:223-229`: `timestep (seconds)` records `s% dt`, not `dt_old`.
-    let (m_old, dt_cur, dt_next) =
-        (model.mstar_old, model.dt, dt_next_to_write);
-    writeln!(out, "\n        previous model\n").unwrap();
-    writeln!(out, "   previous n_shells      {nz:26}").unwrap();
-    write!(out, "  previous mass (grams)   ").unwrap();
-    write1_eol(&mut out, m_old);
-    write!(out, "   timestep (seconds)     ").unwrap();
-    write1_eol(&mut out, dt_cur);
-    write!(out, "    dt_next (seconds)     ").unwrap();
-    write1_eol(&mut out, dt_next);
     Ok(out)
+}
+
+/// Serializes a [`StarModel`] as `do_write_model` does
+/// (`star/private/write_model.f90:34-279`); see [`write_mod_data`].
+///
+/// # Errors
+/// [`StarError::IoError`] when a flagged column is missing or formatting
+/// fails.
+pub fn write_mod_string(model: &StarModel) -> Result<String, StarError> {
+    let c = &model.controls;
+    let (rsp, rsp2) = (c.rsp_flag, c.rsp2_flag);
+    // RSP2 `s% w` (`get_w`, `star/private/auto_diff_support.f90:415-419`
+    // stores `w`; SPYRES keeps `etrb = w**2` and `w = sqrt(max(0, etrb))`).
+    let w: Vec<f64> = if rsp2 {
+        (0..model.nz)
+            .map(|k| crate::io::profile_getval_extra::get_w(model, k))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut cols: Vec<(&str, &[f64])> = Vec::new();
+    if rsp {
+        cols.push(("et_RSP", &model.aux.rsp.et_rsp));
+        cols.push(("erad_RSP", &model.aux.rsp.erad_rsp));
+        cols.push(("Fr_RSP", &model.aux.rsp.fr_rsp));
+    } else if rsp2 {
+        cols.push(("w", &w));
+        cols.push(("Hp", &model.aux.rsp.hp_face));
+    }
+    cols.push(("L", &model.lum));
+    cols.push(("dq", &model.dq));
+    if c.v_flag {
+        cols.push(("v", &model.v));
+    }
+    if c.rotation_flag {
+        cols.push(("omega", &model.omega));
+        cols.push(("j_rot", &model.j_rot));
+    }
+    if c.u_flag {
+        cols.push(("u", &model.u));
+    }
+    if c.rti_flag {
+        cols.push(("alpha_RTI", &model.aux.alpha_rti));
+    }
+    if model.aux.have_mlt_vc {
+        cols.push(("mlt_vc", &model.mlt_vc));
+    }
+    // `prev_flag = (s% nz_old == s% nz .and. s% generations > 1)`
+    // (`write_model.f90:74`); `dq_old` is copied with the other old-model
+    // vectors when upstream sets `s% nz_old = s% nz`
+    // (`evolve_support.f90:81`), so its length stands for `nz_old`.
+    let prev =
+        (model.generations > 1 && model.dq_old.len() == model.nz).then(|| {
+            (
+                i64::try_from(model.dq_old.len()).unwrap_or(i64::MAX),
+                model.mstar_old,
+                model.dt,
+                model.aux.step_hist.dt_next_unclipped,
+            )
+        });
+    let sh = &model.aux.step_hist;
+    let tsurf_factor = if sh.force_tsurf_factor > 0.0 {
+        sh.force_tsurf_factor
+    } else {
+        1.0
+    };
+    let data = ModWriteData {
+        version_number: MESA_REF_VERSION_NUMBER,
+        star_mass: model.mstar / MSUN,
+        model_number: i64::try_from(model.model_number).unwrap_or(i64::MAX),
+        star_age: model.star_age,
+        initial_z: c.initial_z,
+        net_name: &model.job.net_name,
+        iso_names: &model.iso_names,
+        m_center: model.m_center,
+        xmstar: model.xmstar,
+        r_center: model.r_center,
+        v_center: model.v_center,
+        l_center: model.l_center,
+        tau_factor: c.tau_factor,
+        tsurf_factor,
+        opacity_factor: c.opacity_factor,
+        crystal_core_boundary_mass: model.aux.crystal_core_boundary_mass,
+        teff: model.teff,
+        powers: [
+            sh.power_nuc_burn,
+            sh.power_h_burn,
+            sh.power_he_burn,
+            sh.power_z_burn,
+            sh.power_photo,
+        ],
+        total_energy: model.aux.total_energy,
+        cumulative_energy_error: model.aux.cumulative_energy_error,
+        num_retries: i64::try_from(model.num_retries).unwrap_or(i64::MAX),
+        rti_flag: c.rti_flag,
+        v_flag: c.v_flag,
+        u_flag: c.u_flag,
+        rotation_flag: c.rotation_flag,
+        rsp_flag: rsp,
+        rsp2_flag: rsp2,
+        write_mlt_vc: model.aux.have_mlt_vc,
+        prev,
+        cols,
+        lnd: &model.lnd,
+        ln_t: &model.ln_t,
+        ln_r: &model.ln_r,
+        xa: &model.xa,
+        nz: model.nz,
+    };
+    write_mod_data(&data)
 }
 
 /// Parsed `.mod` scalar header state produced by [`read_properties`].
@@ -1143,8 +1348,9 @@ pub fn do_read_saved_model(
 
 pub use crate::io::photo_io::{
     compute_photo_checksum, load_photo_bytes, output_star_photo,
-    photo_numerics_mode, read_photo_bytes, read_star_photo,
-    try_write_photo_bytes, write_photo_bytes, PHOTO_FORMAT_VERSION,
+    photo_numerics_mode, read_photo_bytes, read_photo_bytes_with_extras,
+    read_star_photo, try_write_photo_bytes, write_photo_bytes,
+    PHOTO_FORMAT_VERSION,
 };
 
 #[cfg(test)]

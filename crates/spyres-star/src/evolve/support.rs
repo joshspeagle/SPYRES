@@ -922,18 +922,18 @@ pub fn set_vars_for_new_try(model: &mut StarModel) -> Result<(), StarError> {
     Ok(())
 }
 
-/// The part of `do_report` that changes the model: with `rotation_flag`,
-/// `set_surf_avg_rotation_info` (`star/private/report.f90:211`) starts with
-/// `set_rotation_info(s, .true., ierr)` (`star/private/hydro_rotation.f90:617`),
-/// which refreshes `i_rot`, `omega = j_rot/i_rot`, `fp_rot` and `ft_rot`.
-/// With a tidal deformation hook each call moves `i_rot` and `omega`, since
-/// the blend reads the current `omega` (`hydro_rotation.f90:317-336`). The
-/// surface averages it then computes are evaluated on demand elsewhere
-/// (`report_utils`, `mdot_redo`). `do_report` runs in
+/// `set_surf_avg_rotation_info` in `do_report` (`star/private/report.f90:211`):
+/// with `rotation_flag` it starts with `set_rotation_info(s, .true., ierr)`
+/// (`star/private/hydro_rotation.f90:617`), which refreshes `i_rot`,
+/// `omega = j_rot/i_rot`, `fp_rot` and `ft_rot`, then stores the surface
+/// averages ([`crate::io::report::set_surf_avg_rotation_info`]). With a tidal
+/// deformation hook each call moves `i_rot` and `omega`, since the blend
+/// reads the current `omega` (`hydro_rotation.f90:317-336`). `do_report` runs
+/// in `finish_load_model` (`star/private/read_model.f90:198`), in
 /// [`set_start_of_step_info`] (`star/private/evolve.f90:1774`) and at the
 /// end of a converged step (`evolve.f90:720`).
 pub(crate) fn do_report_rotation_info(model: &mut StarModel) {
-    crate::hydro::rotation::set_rotation_info(model, true);
+    crate::io::report::set_surf_avg_rotation_info(model);
 }
 
 /// The age part of `do_report` (`star/private/report.f90:215-223`):

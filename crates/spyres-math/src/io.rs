@@ -10,14 +10,14 @@ use core::num::ParseFloatError;
 #[must_use]
 #[inline]
 pub fn sgn(x: f64) -> f64 {
-    if x.is_nan() {
-        f64::NAN
-    } else if x < 0.0 {
+    // auto_diff/private/support_functions.f90:48-57 at 26.4.1: `x < 0` gives
+    // -1, `x == 0` gives 0 (also for -0.0), anything else, NaN included, 1.
+    if x < 0.0 {
         -1.0
-    } else if x > 0.0 {
-        1.0
-    } else {
+    } else if x == 0.0 {
         0.0
+    } else {
+        1.0
     }
 }
 
@@ -26,14 +26,14 @@ pub fn sgn(x: f64) -> f64 {
 #[must_use]
 #[inline]
 pub fn heaviside(x: f64) -> f64 {
-    if x.is_nan() {
-        f64::NAN
-    } else if x < 0.0 {
+    // auto_diff/private/support_functions.f90:59-68 at 26.4.1: NaN falls
+    // through both tests and gives 1.
+    if x < 0.0 {
         0.0
-    } else if x > 0.0 {
-        1.0
-    } else {
+    } else if x == 0.0 {
         0.5
+    } else {
+        1.0
     }
 }
 

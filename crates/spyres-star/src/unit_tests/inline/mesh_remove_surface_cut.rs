@@ -328,6 +328,7 @@ fn cut_with_do_jrot_relaxes_angular_momentum_and_keeps_rotation() {
         prepare_new_model_for_relax(&mut model, &mut DefaultStarExtras)
             .expect("prepare");
         crate::controls::job_rotation::set_flags_rotation_flag_on(&mut model);
+        model.controls.rotation_flag = true;
         crate::init::relax::apply_uniform_rotation(&mut model, 1.0e-6);
         // Few steps of the angular-momentum relax keep the test short.
         model.job.max_steps_to_relax_angular_momentum = 3;

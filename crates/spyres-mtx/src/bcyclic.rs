@@ -215,7 +215,9 @@ fn my_getf2_row_major(
     let mut cm = vec![0.0_f64; n * n];
     row_to_col_major(n, n, a, &mut cm);
     let mut piv = vec![0_i32; n];
-    let info = my_getf2(n, &mut cm, n, &mut piv, SFMIN)?;
+    // `info` is set in every column (`my_lapack95.f90:269`); `n >= 1` here.
+    let mut info = 0_i32;
+    my_getf2(n, &mut cm, n, &mut piv, SFMIN, &mut info)?;
     col_to_row_major(n, n, &cm, a);
     for (dst, &p) in ipiv.iter_mut().zip(&piv) {
         *dst = usize::try_from(p - 1).map_err(|_| {
@@ -243,7 +245,9 @@ fn my_getrs_row_major(
         })?);
     }
     if nrhs == 1 {
-        return my_getrs(n, 1, &a_cm, n, &piv, b, n);
+        // Upstream `my_getrs` always returns `info = 0` (`:960`).
+        my_getrs(n, 1, &a_cm, n, &piv, b, n)?;
+        return Ok(());
     }
     let mut b_cm = vec![0.0_f64; n * nrhs];
     row_to_col_major(n, nrhs, b, &mut b_cm);
@@ -350,11 +354,10 @@ fn map_lapack_err(err: &LapackError) -> MtxError {
     // Explicit errors for unported LAPACK paths (`nvar > 64`, `dgecon`
     // `anorm` / `scale != 1.0`, tracked in `#1240` under `#1064`).
     match err {
-        LapackError::IllegalArgument { .. } | LapackError::UnportedPath { .. } => {
-            MtxError::InvalidParameter(
-                "LAPACK DGESVX encountered unported path (e.g. nvar > 64, #1240) or invalid arg",
-            )
-        }
+        LapackError::IllegalArgument { .. }
+        | LapackError::UnportedPath { .. } => MtxError::InvalidParameter(
+            "LAPACK DGESVX reported an illegal argument",
+        ),
     }
 }
 
@@ -389,9 +392,21 @@ fn factor_with_dgesvx(
     let mut af = vec![0.0_f64; blk_sz];
     transpose_square(nvar, mtx_f, &mut a);
     let fact = if use_equilibration { b'E' } else { b'N' };
-    let out =
-        dgesvx(fact, b'N', nvar, 0, &mut a, &mut af, ipiv, &mut [], &mut [])
-            .map_err(|e| map_lapack_err(&e))?;
+    let out = dgesvx(
+        fact,
+        b'N',
+        nvar,
+        0,
+        &mut a,
+        &mut af,
+        ipiv,
+        b'N',
+        &[],
+        &[],
+        &mut [],
+        &mut [],
+    )
+    .map_err(|e| map_lapack_err(&e))?;
     if out.info > 0 && out.info <= nvar {
         return Err(MtxError::SingularMatrix(row_idx));
     }

@@ -308,9 +308,9 @@ upstream_lines = 281
 upstream_sha256 = "b2b21d7bf7ed221170548e81c5d0b698e8d8fd7684e86f3beaaa4e0c3e1e4e70"
 status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/io/model_io.rs"]
-notes = "ported `do_write_model` (`write_mod_string`), `header` (`write_mod_column_header`), `write1` (`write1_field`), and `write1_eol` in upstream column order"
+notes = "ported `do_write_model` (`write_mod_string` over `write_mod_data`), `write1` (`write1`); `header` and `write1_eol` are inline in `write_mod_data`, in upstream column order"
 [files.routine_map]
 "do_write_model" = "crates/spyres-star/src/io/model_io.rs::write_mod_string"
-"do_write_model::write1_eol" = "crates/spyres-star/src/io/model_io.rs::write1_eol"
-"do_write_model::write1" = "crates/spyres-star/src/io/model_io.rs::write1_field"
-"do_write_model::header" = "crates/spyres-star/src/io/model_io.rs::write_mod_column_header"
+"do_write_model::write1_eol" = "crates/spyres-star/src/io/model_io.rs::write_mod_data"
+"do_write_model::write1" = "crates/spyres-star/src/io/model_io.rs::write1"
+"do_write_model::header" = "crates/spyres-star/src/io/model_io.rs::write_mod_data"

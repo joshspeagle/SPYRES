@@ -16,7 +16,7 @@ use crate::io::profile::writer::{
 };
 use crate::io::profile::{
     default_star_profile_specs, resolve_star_profile_columns,
-    ProfileColumnSpec, ProfilesIndex,
+    ProfileColumnSpec, ProfileEvalExtras, ProfilesIndex,
 };
 use crate::io::report::StepReportContext;
 use crate::state::model::StarModel;
@@ -106,7 +106,7 @@ impl StarLogsWriter {
         history_interval_override: Option<usize>,
         write_profiles_override: Option<bool>,
     ) -> Result<Self, StarError> {
-        Self::for_stage_with_logs_dir_and_profile_extras(
+        Self::build(
             model,
             case_dir,
             output_root,
@@ -121,6 +121,45 @@ impl StarLogsWriter {
     /// `extra_profile_header_items` / `extra_profile_columns` only when
     /// `profile_starting_model` triggers an initial profile snapshot.
     pub fn for_stage_with_logs_dir_and_profile_extras<F>(
+        model: &mut StarModel,
+        case_dir: &Path,
+        output_root: &Path,
+        stage_logs_dir: Option<&str>,
+        history_interval_override: Option<usize>,
+        write_profiles_override: Option<bool>,
+        fetch_starting_profile_extras: F,
+    ) -> Result<Self, StarError>
+    where
+        F: FnOnce(
+            &StarModel,
+        ) -> Result<
+            (Vec<(String, f64)>, Vec<(String, Vec<f64>)>),
+            StarError,
+        >,
+    {
+        // `profile_starting_model` runs `star_set_vars(id, 0d0, ierr)` on the
+        // star before `save_profile` (`star/job/run_star_support.f90:482-486`);
+        // `dt` is not used by `set_vars` (`star/private/hydro_vars.f90:62-88,
+        // 205-268`).
+        let write_profs = write_profiles_override
+            .unwrap_or(model.controls.output.write_profiles_flag);
+        if model.job.profile_starting_model && write_profs {
+            crate::hydro::vars::set_vars(model)?;
+        }
+        Self::build(
+            model,
+            case_dir,
+            output_root,
+            stage_logs_dir,
+            history_interval_override,
+            write_profiles_override,
+            fetch_starting_profile_extras,
+        )
+    }
+
+    /// Builds the writer and saves the `profile_starting_model` profile from
+    /// `model` as it is (no `set_vars`).
+    fn build<F>(
         model: &StarModel,
         case_dir: &Path,
         output_root: &Path,
@@ -155,10 +194,11 @@ impl StarLogsWriter {
             default_star_profile_specs()
         };
         let (history_writer, history_header_path) = if o.do_history_file {
-            let hist_name = match o.star_history_name.trim() {
-                "" => "history.data",
-                s => s,
-            };
+            // `fname = trim(log_directory)//'/'//trim(star_history_name)`
+            // (`star/private/history.f90:310`): an empty name opens the log
+            // directory itself, which fails, so the first history write
+            // returns an error (`:317-322`; `evolve.f90:2327-2333`).
+            let hist_name = o.star_history_name.trim();
             let hdr_name = o.star_history_header_name.trim();
             let hdr_path =
                 (!hdr_name.is_empty()).then(|| log_dir.join(hdr_name));
@@ -177,24 +217,10 @@ impl StarLogsWriter {
         } else {
             (None, None)
         };
-        let existing_index_path = log_dir.join(o.profiles_index_name.trim());
-        let profiles_index = if existing_index_path.is_file() {
-            if model.model_number <= 1 || stage_logs_dir.is_some() {
-                fs::remove_file(&existing_index_path).map_err(|e| {
-                    StarError::IoError(format!(
-                        "failed to clear stale {}: {e}",
-                        existing_index_path.display()
-                    ))
-                })?;
-                ProfilesIndex::default()
-            } else {
-                crate::io::log_reader::read_profiles_index_file(
-                    &existing_index_path,
-                )?
-            }
-        } else {
-            ProfilesIndex::default()
-        };
+        // `do_save_profiles` reads `profiles.index` from the log directory at
+        // every save and never deletes it (`star/private/profile.f90:972-975`),
+        // so a later run sharing the directory continues its numbering.
+        let profiles_index = ProfilesIndex::default();
 
         let mut out = Self {
             log_dir,
@@ -211,7 +237,7 @@ impl StarLogsWriter {
         if model.job.profile_starting_model && write_profs {
             let (extra_hdr, extra_cols) = fetch_starting_profile_extras(model)?;
             let ctx = StepReportContext::compute_checked(model)?;
-            out.profiles_index.save_profile_with_ctx_and_extras(
+            out.profiles_index.save_profile_reading_index(
                 model,
                 &out.profile_specs,
                 &ctx,
@@ -219,6 +245,7 @@ impl StarLogsWriter {
                 3,
                 &extra_hdr,
                 &extra_cols,
+                &ProfileEvalExtras::default(),
             )?;
         }
         Ok(out)
@@ -291,10 +318,8 @@ impl StarLogsWriter {
             return None;
         }
         let hw = self.history_writer.as_ref()?;
-        let hist_name = match o.star_history_name.trim() {
-            "" => "history.data",
-            s => s,
-        };
+        // No default for an empty name (`star/private/history.f90:310`).
+        let hist_name = o.star_history_name.trim();
         let target_path = self.log_dir.join(hist_name);
         let hdr_name = o.star_history_header_name.trim();
         let target_hdr =
@@ -522,7 +547,7 @@ impl StarLogsWriter {
             } else {
                 1
             };
-            self.profiles_index.save_profile_with_ctx_and_extras(
+            self.profiles_index.save_profile_reading_index(
                 model,
                 &self.profile_specs,
                 &ctx,
@@ -530,6 +555,7 @@ impl StarLogsWriter {
                 priority,
                 extras.profile_header_items,
                 extras.profile_columns,
+                &ProfileEvalExtras::default(),
             )?;
         }
 
@@ -585,6 +611,16 @@ impl StarLogsWriter {
                     out_path.display()
                 ))
             })?;
+            // `star_write_profile_info` -> `do_profile_info`
+            // (`star/job/run_star_support.f90:797`,
+            // `star/private/profile.f90:671-716`).
+            crate::io::terminal::write_profile_save_lines(
+                model,
+                &crate::io::profile::writer::profile_fname1(
+                    &model.controls.output,
+                    &model.job.filename_for_profile_when_terminate,
+                ),
+            );
             write_pulse_data_sidecar(model, &out_path)?;
         }
         Ok(())

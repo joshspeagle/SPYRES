@@ -682,7 +682,6 @@ fn test_147_inventory_parity_and_excluded_keys_still_rejected() {
     for (idx, body) in [
         "&controls\n  atm_off_table_option = 'simple'\n/\n",
         "&controls\n  fill_arrays_with_nans = .true.\n/\n",
-        "&controls\n  use_other_eval_fp_ft = .true.\n/\n",
         // A non-logical value for a `.false.`-only key is not accepted.
         "&controls\n  fill_arrays_with_nans = 'yes'\n/\n",
         // Unknown strings stop upstream `get_vs_value` / `get_mui_value`

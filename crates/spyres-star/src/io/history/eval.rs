@@ -2256,10 +2256,10 @@ pub fn evaluate_star_history_cells_with_ctx(
         }
     }
     let mix_regs =
-        eval_history_mixing_regions(model, &ctx.mix.cz_bdy_dq, max_mix);
+        eval_history_mixing_regions(model, &ctx.mix.cz_bdy_dq, max_mix)?;
     // `mix_relr_type` is built with its own count (`history.f90:437-443`).
     let mix_relr_regs =
-        eval_history_mixing_regions(model, &ctx.mix.cz_bdy_dq, max_mix_relr);
+        eval_history_mixing_regions(model, &ctx.mix.cz_bdy_dq, max_mix_relr)?;
     let max_b_all = max_burn.max(max_burn_relr);
     let burn_regs = eval_history_burning_regions(model, max_b_all);
     let mut astero_cache = None;

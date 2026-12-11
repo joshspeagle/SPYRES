@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use spyres_chem::NuclideCatalog;
 use spyres_utils::{Token, Tokenizer};
 
-use crate::hdf5_min::H5File;
+use crate::h5::H5File;
 use crate::loader::{RatesCatalog, WeakTable};
 use crate::types::RatesError;
 

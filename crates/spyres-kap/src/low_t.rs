@@ -8,7 +8,7 @@ use crate::types::KapError;
 use spyres_autodiff::{f_max_mesa, f_min_mesa};
 use spyres_interp1d::interpolate_vector_pm;
 use spyres_interp2d::{interp_evbicub_db, Interp2dError};
-use spyres_math::{exp10, safe_log10};
+use spyres_math::{exp10, f_div_mesa, f_sub_mesa, safe_log10};
 use spyres_num::binary_search;
 
 /// Evaluate bundled `AESOPUS_AGSS09` low-$T$ opacity at
@@ -151,9 +151,9 @@ pub fn aesopus_interp_fixed_zref(
     }
 
     let zref = ka.zs[iz];
-    let fco = safe_log10(xc / xo) - ka.fco_ref;
-    let fc = safe_log10(xc / zref) - ka.fc_ref;
-    let fn_val = safe_log10(xn / zref) - ka.fn_ref;
+    let fco = f_sub_mesa(safe_log10(f_div_mesa(xc, xo)), ka.fco_ref);
+    let fc = f_sub_mesa(safe_log10(f_div_mesa(xc, zref)), ka.fc_ref);
+    let fn_val = f_sub_mesa(safe_log10(f_div_mesa(xn, zref)), ka.fn_ref);
 
     let ts = &ka.ts[iz];
     let (ix, wx) = clipped_linear_weights(x, &ts.xs)?;

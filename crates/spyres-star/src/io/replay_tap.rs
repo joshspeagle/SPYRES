@@ -143,6 +143,7 @@ fn option_name(opt: MltOption) -> &'static str {
         MltOption::Ml1 => "ML1",
         MltOption::Ml2 => "ML2",
         MltOption::Mihalas => "Mihalas",
+        MltOption::None => "none",
     }
 }
 

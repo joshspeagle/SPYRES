@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Unit tests for `io/terminal.rs`, the copy of the terminal output in
+//! `extra_terminal_output_file` (`star/private/do_one_utils.f90:58-65,
+//! 116-501`).
+
+use crate::io::terminal::*;
+use crate::state::aux_hooks::TerminalOutputTarget;
+
+/// The terminal header MESA `26.4.1` printed for `binary/jdot_gr_check`
+/// (lines 73-79 of its stored `out.txt` in `mesa-histories-v4`):
+/// `initial_z = 0.02`, no `si28` in the net, ages and timesteps in years with
+/// `log10` of the timestep.
+const MESA_HEADER_LINES: [&str; 7] = [
+        "__________________________________________________________________________________________________________________________________________________",
+        "",
+        "       step    lg_Tmax     Teff     lg_LH      lg_Lnuc_tot Mass       H_rich     H_cntr     N_cntr     Y_surf   eta_cntr   zones  retry",
+        "  lg_dt_yrs    lg_Tcntr    lg_R     lg_L3a     lg_Lneu     lg_Mdot    He_core    He_cntr    O_cntr     Z_surf   gam_cntr   iters  ",
+        "    age_yrs    lg_Dcntr    lg_L     lg_LZ      lg_Lphoto   lg_Dsurf   CO_core    C_cntr     Ne_cntr    Z_cntr   v_div_cs       dt_limit",
+        "__________________________________________________________________________________________________________________________________________________",
+        "",
+];
+
+fn zams_model() -> crate::StarModel {
+    crate::load_zams_model(
+        crate::StarControls {
+            initial_mass: 1.0,
+            initial_z: 0.02,
+            zbase: 0.02,
+            ..crate::StarControls::default()
+        },
+        crate::StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS")
+}
+
+#[test]
+fn test_terminal_header_matches_mesa_header_for_default_units_without_si28() {
+    let model = zams_model();
+    let mut expected = MESA_HEADER_LINES.join("\n");
+    expected.push('\n');
+    assert_eq!(output_terminal_header(&model), expected);
+}
+
+#[test]
+fn test_terminal_header_stops_after_unrecognized_timestep_units() {
+    let mut model = zams_model();
+    model.controls.output.terminal_show_timestep_units = String::from("Years");
+    let mut expected = MESA_HEADER_LINES[..3].join("\n");
+    expected.push('\n');
+    assert_eq!(output_terminal_header(&model), expected);
+}
+
+#[test]
+fn test_extra_terminal_output_file_gets_header_once_per_model_and_save_lines() {
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_terminal_copy_{}", std::process::id()));
+    let _cleanup = Cleanup(dir.clone());
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+
+    let mut model = zams_model();
+    model.controls.output.extra_terminal_output_file = String::from("log1 ");
+    model.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
+        root: dir.clone(),
+        star_id: None,
+    });
+    model.model_number = 10;
+    // `write_terminal_header` writes once for model 10, then not again for
+    // the same model (`recent_log_header`, `do_one_utils.f90:60-62`).
+    write_terminal_header(&mut model);
+    write_terminal_header(&mut model);
+    // `do_profile_info` writes its two save lines without advancing; closing
+    // the file ends each record (`profile.f90:671-673, 711-716`).
+    write_profile_save_lines(&model, "LOGS1/profile1.data");
+    let text = std::fs::read_to_string(dir.join("log1")).expect("read log1");
+    let mut expected = MESA_HEADER_LINES.join("\n");
+    expected.push_str("\nsave LOGS1/profile1.data\n for model 10\n");
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn test_no_terminal_copy_without_a_target_or_file_name() {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_terminal_none_{}", std::process::id()));
+    let mut model = zams_model();
+    model.controls.output.extra_terminal_output_file = String::new();
+    model.aux.step_hist.terminal_output = Some(TerminalOutputTarget {
+        root: dir.clone(),
+        star_id: None,
+    });
+    write_profile_save_lines(&model, "LOGS/profile1.data");
+    assert!(!dir.exists());
+}

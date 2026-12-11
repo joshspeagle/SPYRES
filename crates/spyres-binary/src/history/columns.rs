@@ -6,8 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use spyres_schema::strip_fortran_comment;
-use spyres_star::{parse_quoted_include_arg, StarError};
+use spyres_star::StarError;
 
 use crate::system::system::BinarySystem;
 
@@ -117,8 +116,17 @@ const CANONICAL_BINARY_HISTORY_COLUMNS: &[&str] = &[
     "edot",
     "edot_tidal",
     "edot_enhance",
+    "extra_edot",
     "point_mass_index",
     "ignore_rlof_flag",
+    "model_twins_flag",
+    "CE_flag",
+    "CE_lambda1",
+    "CE_lambda2",
+    "CE_Ebind1",
+    "CE_Ebind2",
+    "CE_num1",
+    "CE_num2",
 ];
 
 /// Validated `binary_history_columns.list` column specification (`#163`).
@@ -156,11 +164,6 @@ pub fn parse_binary_history_columns(
 ) -> Result<Vec<BinaryHistoryColumnSpec>, StarError> {
     let mut out = Vec::new();
     parse_binary_history_columns_rec(text, base_dir, 1, &mut out)?;
-    if out.is_empty() {
-        return Err(StarError::InvalidInput(String::from(
-            "binary_history_columns.list produced zero active columns",
-        )));
-    }
     Ok(out)
 }
 
@@ -216,10 +219,6 @@ fn resolve_binary_col_file_path(
     }
 }
 
-fn parse_quoted_arg(rest: &str) -> Option<&str> {
-    parse_quoted_include_arg(rest)
-}
-
 fn push_unique_binary_spec(
     out: &mut Vec<BinaryHistoryColumnSpec>,
     spec: BinaryHistoryColumnSpec,
@@ -240,81 +239,125 @@ fn parse_binary_history_columns_rec(
             "too many levels of include nesting in binary_history_columns.list",
         )));
     }
-    for (line_idx, raw_line) in text.lines().enumerate() {
-        let stripped = strip_fortran_comment(raw_line).0.trim();
-        if stripped.is_empty() {
-            continue;
-        }
-        if let Some(rest) = stripped.strip_prefix("include") {
-            if rest.is_empty()
-                || rest.starts_with(char::is_whitespace)
-                || rest.starts_with(['\'', '"'])
+    // `binary/private/binary_history_specs.f90:93-130`: read tokens with
+    // `utils_lib` `token` until end of file; a name is a column or
+    // `include` followed by a string.
+    let toks = mesa_list_tokens(text);
+    let mut it = toks.into_iter();
+    while let Some(tok) = it.next() {
+        let ListToken::Name(name) = tok else {
+            return Err(StarError::InvalidInput(format!(
+                "binary_history_columns.list: expected a name, found {tok:?}"
+            )));
+        };
+        if name == "include" {
+            let Some(ListToken::Str(inc)) = it.next() else {
+                return Err(StarError::InvalidInput(String::from(
+                    "binary_history_columns.list: expected quoted string after include",
+                )));
+            };
+            let inc_trim = inc.trim_end();
+            // `binary/private/binary_history_specs.f90:66-78`: empty
+            // `include ''` sets `filename = 'binary_history_columns.list'`;
+            // upstream tries opening `trim(filename)` in the local directory
+            // first and falls back to `binary/defaults/` only on failure.
+            let target = if inc_trim.is_empty() {
+                "binary_history_columns.list"
+            } else {
+                inc_trim
+            };
+            if let Some(inc_path) =
+                resolve_binary_col_file_path(target, base_dir)
             {
-                let inc = parse_quoted_arg(rest).ok_or_else(|| {
-                    StarError::InvalidInput(format!(
-                        "binary_history_columns.list line {}: expected quoted string after include",
-                        line_idx + 1
+                let inc_text = fs::read_to_string(&inc_path).map_err(|e| {
+                    StarError::IoError(format!(
+                        "failed to read included {}: {e}",
+                        inc_path.display()
                     ))
                 })?;
-                let inc_trim = inc.trim();
-                // `binary/private/binary_history_specs.f90:66-78`: empty
-                // `include ''` sets `filename = 'binary_history_columns.list'`;
-                // upstream tries opening `trim(filename)` in the local directory
-                // first and falls back to `binary/defaults/` only on failure.
-                let target = if inc_trim.is_empty() {
-                    "binary_history_columns.list"
-                } else {
-                    inc_trim
-                };
-                if let Some(inc_path) =
-                    resolve_binary_col_file_path(target, base_dir)
-                {
-                    let inc_text =
-                        fs::read_to_string(&inc_path).map_err(|e| {
-                            StarError::IoError(format!(
-                                "failed to read included {}: {e}",
-                                inc_path.display()
-                            ))
-                        })?;
-                    parse_binary_history_columns_rec(
-                        &inc_text,
-                        inc_path.parent().or(base_dir),
-                        level + 1,
-                        out,
-                    )?;
-                } else if target == "binary_history_columns.list" {
-                    parse_binary_history_columns_rec(
-                        DEFAULT_BINARY_HISTORY_COLUMNS_TEXT,
-                        base_dir,
-                        level + 1,
-                        out,
-                    )?;
-                } else {
-                    return Err(StarError::IoError(format!(
-                        "failed to open included binary_history_columns file {inc_trim:?}"
-                    )));
-                }
-                continue;
+                parse_binary_history_columns_rec(
+                    &inc_text,
+                    inc_path.parent().or(base_dir),
+                    level + 1,
+                    out,
+                )?;
+            } else if target == "binary_history_columns.list" {
+                parse_binary_history_columns_rec(
+                    DEFAULT_BINARY_HISTORY_COLUMNS_TEXT,
+                    base_dir,
+                    level + 1,
+                    out,
+                )?;
+            } else {
+                return Err(StarError::IoError(format!(
+                    "failed to open included binary_history_columns file {inc_trim:?}"
+                )));
             }
+            continue;
         }
-        let toks: Vec<&str> = stripped.split_whitespace().collect();
-        if toks.len() != 1 {
-            return Err(StarError::InvalidInput(format!(
-                "binary_history_columns.list line {}: unsupported directive {stripped:?}",
-                line_idx + 1
-            )));
-        }
+        // `do1_binary_history_spec` (`binary_history_specs.f90:178-201`):
+        // case-insensitive match of `binary_history_column_name`.
         let Some(&canon) = CANONICAL_BINARY_HISTORY_COLUMNS
             .iter()
-            .find(|&&c| c.eq_ignore_ascii_case(toks[0]))
+            .find(|&&c| c.eq_ignore_ascii_case(&name))
         else {
             return Err(StarError::InvalidInput(format!(
-                "binary_history_columns.list line {}: unknown column {:?}",
-                line_idx + 1,
-                toks[0]
+                "binary_history_columns.list: bad history list name: {name}"
             )));
         };
         push_unique_binary_spec(out, BinaryHistoryColumnSpec { name: canon });
     }
     Ok(())
+}
+
+/// A token of `utils_lib` `token` (`utils/public/utils_lib.f90:560-665`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ListToken {
+    Name(String),
+    Str(String),
+    /// `(`, `)` or `,`.
+    Punct(char),
+}
+
+/// Splits `text` as `utils_lib` `token` does: `!` starts a comment, blanks,
+/// tabs and `&` separate, `(`, `)` and `,` are single tokens, quotes delimit
+/// strings (to the end of the line when unterminated), and any other run up
+/// to a blank, `(`, `)` or `,` is a name.
+fn mesa_list_tokens(text: &str) -> Vec<ListToken> {
+    let mut toks = Vec::new();
+    for line in text.lines() {
+        let b: Vec<char> = line.chars().collect();
+        let n = b.len();
+        let mut i = 0;
+        while i < n {
+            let c = b[i];
+            match c {
+                '!' => break,
+                ' ' | '\t' | '&' => i += 1,
+                '(' | ')' | ',' => {
+                    toks.push(ListToken::Punct(c));
+                    i += 1;
+                }
+                '"' | '\'' => {
+                    let mut j = i + 1;
+                    while j < n && b[j] != c {
+                        j += 1;
+                    }
+                    toks.push(ListToken::Str(b[i + 1..j].iter().collect()));
+                    i = j + 1;
+                }
+                _ => {
+                    let mut j = i;
+                    while j + 1 < n
+                        && !matches!(b[j + 1], ' ' | '(' | ')' | ',')
+                    {
+                        j += 1;
+                    }
+                    toks.push(ListToken::Name(b[i..=j].iter().collect()));
+                    i = j + 1;
+                }
+            }
+        }
+    }
+    toks
 }

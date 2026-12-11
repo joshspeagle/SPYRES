@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 measurement recipe (#171).
+
+schema_version = 1
+
+[recipe]
+id = "adipls_text_outputs"
+kind = "suite"
+description = "The four text files and the two short-summary files (ttt.adipls.ssm, unit 15 on the first call, and fort.15, unit 15 on later calls; word 7 of every record differs between runs, adipls_ssm_word7) ADIPLS writes in the working directory of the five astero cases that call it: ttt.adipls.prt (unit 9 on the first call), fort.9 (unit 9 on later calls, rewritten each call), adipls.stdout (the unit astero connects before every call, astero/private/adipls_support.f90:365-382, rewritten each call) and adipls-status.log. Copied unchanged from the plain runs of the adipls_ssm_word7 recipe; the two plain runs of every case give byte-identical files."
+modules = ["adipls", "astero"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "ADIPLS: -std=legacy -w (no optimization flag)"
+workdir = "benchmarks/fortran_mesa/adipls_ssm_word7"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/adipls_ssm_word7/run_case.sh",
+]
+upstream_inputs = [
+  "astero/test_suite/astero_adipls",
+  "astero/test_suite/example_astero",
+  "astero/test_suite/fast_scan_grid",
+  "astero/test_suite/fast_simplex",
+  "astero/test_suite/surface_effects",
+]
+commands = [
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; done",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.prt fort.9 adipls.stdout adipls-status.log; do cmp \"${SCRATCH_DIR}/plain1/$c/$f\" \"${SCRATCH_DIR}/plain2/$c/$f\" && mkdir -p ../adipls_text_outputs/$c && cp \"${SCRATCH_DIR}/plain1/$c/$f\" ../adipls_text_outputs/$c/; done; done",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do for f in ttt.adipls.ssm fort.15; do cp \"${SCRATCH_DIR}/plain1/$c/$f\" ../adipls_text_outputs/$c/; done; done",
+]
+outputs = [
+  "benchmarks/fortran_mesa/adipls_text_outputs/astero_adipls/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_text_outputs/astero_adipls/fort.9",
+  "benchmarks/fortran_mesa/adipls_text_outputs/astero_adipls/adipls.stdout",
+  "benchmarks/fortran_mesa/adipls_text_outputs/astero_adipls/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_text_outputs/example_astero/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_text_outputs/example_astero/fort.9",
+  "benchmarks/fortran_mesa/adipls_text_outputs/example_astero/adipls.stdout",
+  "benchmarks/fortran_mesa/adipls_text_outputs/example_astero/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_scan_grid/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_scan_grid/fort.9",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_scan_grid/adipls.stdout",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_scan_grid/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_simplex/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_simplex/fort.9",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_simplex/adipls.stdout",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_simplex/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_text_outputs/surface_effects/ttt.adipls.prt",
+  "benchmarks/fortran_mesa/adipls_text_outputs/surface_effects/fort.9",
+  "benchmarks/fortran_mesa/adipls_text_outputs/surface_effects/adipls.stdout",
+  "benchmarks/fortran_mesa/adipls_text_outputs/surface_effects/adipls-status.log",
+  "benchmarks/fortran_mesa/adipls_text_outputs/astero_adipls/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_text_outputs/astero_adipls/fort.15",
+  "benchmarks/fortran_mesa/adipls_text_outputs/example_astero/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_text_outputs/example_astero/fort.15",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_scan_grid/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_scan_grid/fort.15",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_simplex/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_text_outputs/fast_simplex/fort.15",
+  "benchmarks/fortran_mesa/adipls_text_outputs/surface_effects/ttt.adipls.ssm",
+  "benchmarks/fortran_mesa/adipls_text_outputs/surface_effects/fort.15",
+]

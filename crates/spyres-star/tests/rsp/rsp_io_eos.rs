@@ -9,10 +9,10 @@ use spyres_star::{
     compute_photo_checksum, eval1_gamma_pt_get_rho, eval1_mesa_eos_de_and_kap,
     eval1_mesa_eos_degas_and_kap, eval1_mesa_rho_given_pt,
     eval1_mesa_t_given_dp, eval_mesa_eos_and_kap, get_or_load_net,
-    get_surf_p_t_kap, load_photo_bytes, read_mod_str, set_rho_for_new_pgas,
-    set_t_for_new_egas, set_t_for_new_energy, set_t_for_new_pgas,
-    write_mod_string, write_photo_bytes, InlistBundle, RspChemCache,
-    RspDerivedConsts, StarControls, StarJobControls,
+    get_surf_p_t_kap, load_photo_bytes, read_mod_str, read_photo_bytes,
+    set_rho_for_new_pgas, set_t_for_new_egas, set_t_for_new_energy,
+    set_t_for_new_pgas, write_mod_string, write_photo_bytes, InlistBundle,
+    RspChemCache, RspDerivedConsts, StarControls, StarJobControls,
 };
 
 fn rsp_fixture_dir() -> PathBuf {
@@ -92,6 +92,9 @@ fn test_all_seven_rsp_golden_mods_and_photos_roundtrip_losslessly() {
         // (`write_model.f90:74-77`), so mark a stored previous model to
         // round-trip the full `32812` file.
         m1.generations = 2;
+        // `dt_next (seconds)` is `s% dt_next_unclipped`
+        // (`write_model.f90:229`), set by `finish_step` on every step.
+        m1.aux.step_hist.dt_next_unclipped = m1.dt_next;
         let serialized = write_mod_string(&m1).expect("write_mod_string");
         assert!(serialized.contains("         32812 -- model for mesa/star"));
         let m2 = read_mod_str(
@@ -202,7 +205,7 @@ fn test_rsp2_mod_columns_and_inlist_namelist_roundtrip() {
 }
 
 /// Verifies analytical $(V, T)$ partials against centered finite differences
-/// and `get_surf_p_t_kap` boundary convergence.
+/// and the `get_surf_p_t_kap` undefined-`Teff` error.
 #[test]
 fn test_rsp_eos_kap_jacobians_and_surf_bc() {
     let raw = std::fs::read_to_string(
@@ -264,8 +267,10 @@ fn test_rsp_eos_kap_jacobians_and_surf_bc() {
         );
     }
 
+    // `get_surf_P_T_kap` reads an undefined `Teff` upstream
+    // (`star/private/rsp_eval_eos_and_kap.f90:817-822`, `#169`).
     let r0 = spyres_math::exp(model.ln_r[0]);
-    let (t_surf, p_surf, kap_surf, teff) = get_surf_p_t_kap(
+    assert!(get_surf_p_t_kap(
         &model,
         &chem,
         model.mstar,
@@ -274,21 +279,7 @@ fn test_rsp_eos_kap_jacobians_and_surf_bc() {
         0.0015,
         1.0e-2,
     )
-    .expect("get_surf_p_t_kap");
-    let teff_surf_exact = spyres_math::pow(
-        model.lum[0]
-            / (4.0
-                * std::f64::consts::PI
-                * r0
-                * r0
-                * spyres_const::BOLTZ_SIGMA),
-        0.25,
-    );
-    assert!(
-        t_surf > 4000.0 && t_surf < 7000.0 && p_surf > 0.0 && kap_surf > 0.0
-    );
-    assert!((teff - teff_surf_exact).abs() <= 1.0e-11 * teff_surf_exact);
-    assert!((teff - model.teff).abs() <= 30.0);
+    .is_err());
 }
 
 /// Verifies all 8 inverse EOS root-finders converge to `< 1e-9`..`< 1e-10`.
@@ -311,7 +302,8 @@ fn test_rsp_inverse_eos_root_finders_converge() {
             .expect("base eos_kap");
         let ptot = base.pgas + base.prad;
 
-        let rho_guess = eval1_gamma_pt_get_rho(&chem, ptot, t0);
+        let rho_guess = eval1_gamma_pt_get_rho(&chem, ptot, t0)
+            .expect("eval1_gamma_pt_get_rho");
         let rho_inv =
             eval1_mesa_rho_given_pt(&model, &chem, ptot, t0, rho_guess)
                 .expect("rho_given_pt");
@@ -364,4 +356,150 @@ fn test_rsp_inverse_eos_root_finders_converge() {
             .expect("t_for_energy");
         assert!((model.t[k] - t0).abs() <= 1.0e-10 * t0);
     }
+}
+
+/// A photo carries the RSP module composition (`xa, X, Z, ...`, written by
+/// `rsp_photo_out` and read back by `rsp_photo_in`,
+/// `star/private/rsp_def.f90:371-372, 410-411`), so a restart with different
+/// `RSP_X`/`RSP_Z` controls keeps the saved composition; the restart also
+/// stops map writing (`star/private/rsp_def.f90:433-436`) and restores
+/// `tau_factor = rsp_tau_factor` (`star/private/rsp.f90:296`).
+#[test]
+fn photo_restart_keeps_rsp_module_composition_stops_map_and_restores_tau_factor(
+) {
+    let mod_text = std::fs::read_to_string(
+        rsp_fixture_dir().join("rsp_cepheid_cycle0.mod"),
+    )
+    .expect("read rsp_cepheid_cycle0.mod");
+    // A photo restart runs `set_vars` in `finish_load_model`
+    // (`star/private/init.f90:899-911`), which needs the opacity base Z
+    // (`Zbase = 0.007d0` in `star/test_suite/rsp_Cepheid/inlist_rsp_Cepheid`);
+    // the photo carries the model's opacity configuration.
+    let controls = StarControls {
+        rsp_x: 0.7,
+        rsp_z: 0.008,
+        zbase: 0.007,
+        ..Default::default()
+    };
+    let mut model =
+        read_mod_str(&mod_text, controls.clone(), StarJobControls::default())
+            .expect("parse rsp_cepheid_cycle0.mod");
+    assert!(model.controls.rsp_flag);
+    let saved = RspChemCache::from_controls(
+        &model.chem_id,
+        &model.job,
+        &model.controls,
+    )
+    .expect("chem");
+    model.aux.rsp.chem = Some(saved.clone());
+    model.aux.rsp.writing_map = true;
+    model.aux.rsp.rsp_tau_factor = 3.0;
+    model.controls.tau_factor = 1.0;
+    let bytes = write_photo_bytes(&model);
+
+    let mut restart_controls = controls;
+    restart_controls.rsp_x = 0.75;
+    restart_controls.rsp_z = 0.02;
+    restart_controls.tau_factor = 1.0;
+    let restarted =
+        read_photo_bytes(&bytes, restart_controls, StarJobControls::default())
+            .expect("read photo");
+    let chem = restarted.aux.rsp.chem.as_ref().expect("photo composition");
+    assert_eq!(
+        chem.xa.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+        saved.xa.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    );
+    assert_eq!(chem.x.to_bits(), saved.x.to_bits());
+    assert_eq!(chem.z.to_bits(), saved.z.to_bits());
+    assert!(!restarted.aux.rsp.writing_map);
+    assert_eq!(restarted.controls.tau_factor.to_bits(), 3.0_f64.to_bits());
+    // `finish_rsp_photo_in` restores the photo's arrays after `set_vars`
+    // (`star/private/rsp_def.f90:452-482`).
+    let nz = model.nz;
+    for (name, got, want) in [
+        ("T", &restarted.t, &model.t),
+        ("Pgas", &restarted.pgas, &model.pgas),
+        ("opacity", &restarted.opacity, &model.opacity),
+        ("r", &restarted.r, &model.r),
+        ("v", &restarted.v, &model.v),
+    ] {
+        for k in 0..nz {
+            assert_eq!(got[k].to_bits(), want[k].to_bits(), "{name}({k})");
+        }
+    }
+}
+
+/// Upstream registers a case's `other_*` hooks in `extras_controls`
+/// (`star/job/run_star_support.f90:430`) before `do_load1_star` reads the
+/// photo (`:459`), so the `set_vars` of the restart's `finish_load_model`
+/// (`star/private/init.f90:899-911`) calls them: here `other_opacity_factor`
+/// from `set_micro_vars` (`star/private/micro.f90:152-156`). Without the
+/// case's extras no hook runs and `extra_opacity_factor` is
+/// `opacity_factor`, as with upstream's default hook.
+#[test]
+fn photo_restart_installs_case_hooks_before_restart_set_vars() {
+    use spyres_star::inlist::runner::StarExtras;
+    use spyres_star::read_photo_bytes_with_extras;
+    use spyres_star::state::aux_hooks::{StarModelHook, StarModelHookHandle};
+    use spyres_star::{StarError, StarModel};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct CountingFactor(Arc<AtomicUsize>);
+    impl StarModelHook for CountingFactor {
+        fn apply(&self, model: &mut StarModel) -> Result<(), StarError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            let nz = model.nz;
+            model.aux.extra_opacity_factor[..nz].fill(1.5);
+            Ok(())
+        }
+    }
+    struct Extras(Arc<AtomicUsize>);
+    impl StarExtras for Extras {
+        fn other_opacity_factor_handle(&self) -> Option<StarModelHookHandle> {
+            Some(StarModelHookHandle::new(CountingFactor(Arc::clone(
+                &self.0,
+            ))))
+        }
+    }
+
+    let mod_text = std::fs::read_to_string(
+        rsp_fixture_dir().join("rsp_cepheid_cycle0.mod"),
+    )
+    .expect("read rsp_cepheid_cycle0.mod");
+    let controls = StarControls {
+        rsp_x: 0.7,
+        rsp_z: 0.008,
+        zbase: 0.007,
+        ..Default::default()
+    };
+    let model =
+        read_mod_str(&mod_text, controls.clone(), StarJobControls::default())
+            .expect("parse rsp_cepheid_cycle0.mod");
+    let bytes = write_photo_bytes(&model);
+    let mut restart_controls = controls;
+    restart_controls.use_other_opacity_factor = true;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let restarted = read_photo_bytes_with_extras(
+        &bytes,
+        restart_controls.clone(),
+        StarJobControls::default(),
+        &Extras(Arc::clone(&calls)),
+    )
+    .expect("restart with hooks");
+    assert!(
+        calls.load(Ordering::SeqCst) > 0,
+        "hook ran in restart set_vars"
+    );
+    assert!(restarted.aux.extra_opacity_factor[..restarted.nz]
+        .iter()
+        .all(|&f| f.to_bits() == 1.5_f64.to_bits()));
+
+    let plain =
+        read_photo_bytes(&bytes, restart_controls, StarJobControls::default())
+            .expect("restart without hooks");
+    assert!(plain.aux.extra_opacity_factor[..plain.nz]
+        .iter()
+        .all(|&f| f.to_bits() == plain.controls.opacity_factor.to_bits()));
 }

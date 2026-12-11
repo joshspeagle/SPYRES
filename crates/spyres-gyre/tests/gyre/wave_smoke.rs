@@ -38,7 +38,7 @@ fn standard_constants() -> GyreConstants {
 
 /// Builds a synthetic hydrostatic uniform-density compressible sphere model in
 /// MESA version-101 18-column format (`P(x) = P_c (1 - 0.99 x^2)`).
-fn uniform_sphere_mesa_data(
+pub(super) fn uniform_sphere_mesa_data(
     n: usize,
     n2_scale: f64,
     ups_t_val: f64,

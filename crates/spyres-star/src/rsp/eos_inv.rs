@@ -1,34 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Inverse `eosDT` root-finders, thermodynamic cell updaters, and Eddington
-//! grey $T(\tau)$ surface boundary solver for `RSP`
-//! (`star/private/rsp_eval_eos_and_kap.f90:409-1047` and
-//! `star/private/atm_support.f90:1149-1220`).
+//! Inverse `eosDT` root-finders, thermodynamic cell updaters, and the
+//! surface boundary entry point for `RSP`
+//! (`star/private/rsp_eval_eos_and_kap.f90:325-1047`).
 
-use spyres_atm::{
-    atm_teff, eval_t_tau_uniform, AtmEosCallbackResult, AtmError,
-    AtmKapCallbackResult, ATM_T_TAU_EDDINGTON,
-};
-use spyres_autodiff::f_max_mesa;
-use spyres_const::{AVO, CRAD, KERG, LN10, STANDARD_CGRAV};
+use spyres_const::{CRAD, LN10};
 use spyres_eos::{
-    eos_dt_get_rho, eos_dt_get_t, EosInverseOutput, I_ETA, I_LN_E, I_LN_FREE_E,
-    I_LN_PGAS, WHICH_OTHER_EGAS, WHICH_OTHER_LOG_PTOT,
+    eos_dt_get_rho, eos_dt_get_t, I_LN_E, I_LN_PGAS, WHICH_OTHER_EGAS,
+    WHICH_OTHER_LOG_PTOT,
 };
-use spyres_kap::get_kap_results;
 
 use crate::controls::StarError;
 use crate::rsp::eos_kap::{
-    assemble_rsp_eos_kap_out, effective_opacity_factor, RspChemCache,
-    RspEosKapOut,
+    assemble_rsp_eos_kap_out, rsp_mesa_error, RspChemCache, RspEosKapOut,
 };
 use crate::state::model::StarModel;
 
-/// Ideal $\gamma$-law initial density estimate
-/// $\rho = (P / T)\bar{A} / (N_{\mathrm{A}} k_{\mathrm{B}})$
-/// (`eval1_gamma_PT_getRho` in `star/private/rsp_eval_eos_and_kap.f90:780-798`).
-#[must_use]
-pub fn eval1_gamma_pt_get_rho(chem: &RspChemCache, p: f64, t: f64) -> f64 {
-    (p / t) * chem.abar / (AVO * KERG)
+/// Ideal $\gamma$-law density $\rho = (P / T)\bar{A} / (N_{\mathrm{A}} k_{\mathrm{B}})$
+/// with $\gamma = 5/3$ (`eval1_gamma_PT_getRho` in
+/// `star/private/rsp_eval_eos_and_kap.f90:780-798`, which calls
+/// `eos_gamma_PT_get`, `eos/public/eos_lib.f90:427-463`).
+///
+/// # Errors
+/// [`StarError::MicrophysicsError`] for upstream's `ierr /= 0`: `P <= 0` or
+/// `T <= 0` (`eos/public/eos_lib.f90:449-452`) or a failing
+/// `eos_gamma_DE_get`.
+pub fn eval1_gamma_pt_get_rho(
+    chem: &RspChemCache,
+    p: f64,
+    t: f64,
+) -> Result<f64, StarError> {
+    let log_p = spyres_math::log10(p);
+    let log_t = spyres_math::log10(t);
+    let gamma = 5.0 / 3.0;
+    spyres_eos::eos_gamma_pt_get(chem.abar, p, log_p, t, log_t, gamma)
+        .map(|out| out.rho)
+        .map_err(|e| {
+            StarError::MicrophysicsError(format!("eval1_gamma_PT_getRho: {e}"))
+        })
 }
 
 /// Solves $P_{\mathrm{tot}}(\rho, T) = P$ for $\rho$ with up to 9 tolerance
@@ -101,48 +109,135 @@ pub fn eval1_mesa_t_given_dp(
     })
 }
 
-/// Derives the initial $\log_{10} T$ guess from `model.ln_t[cell_k] / LN10`
-/// (`star/private/rsp_eval_eos_and_kap.f90:368, 506`), falling back to
-/// `log10(t_guess)` when `ln_t` is unavailable or unset.
-fn log_t_guess_from_cell(model: &StarModel, cell_k: usize) -> f64 {
-    if let Some(&ln_t) = model.ln_t.get(cell_k) {
-        if ln_t.is_finite()
-            && (ln_t != 0.0 || model.t.get(cell_k).copied() == Some(1.0))
-        {
-            return ln_t / LN10;
-        }
-    }
-    let t_guess =
-        f_max_mesa(model.t.get(cell_k).copied().unwrap_or(1.0e4), 100.0);
-    spyres_math::log10(t_guess)
+/// Which `eval1_mesa_eosDE*_and_kap` routine [`eval1_de_cell`] transcribes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeKind {
+    /// `eval1_mesa_eosDEgas_and_kap`: `egas` given.
+    Egas,
+    /// `eval1_mesa_eosDE_and_kap`: `energy = egas + erad` given.
+    Energy,
 }
 
-/// Stores `logT` into `ln_t`/`t`/`xh` and evaluates opacity + `RspEosKapOut`
-/// directly from `inv.eos` (`star/private/rsp_eval_eos_and_kap.f90:376-459, 516-590`).
-fn finish_de_cell_eos_and_kap(
+/// Shared body of `eval1_mesa_eosDEgas_and_kap`
+/// (`star/private/rsp_eval_eos_and_kap.f90:325-460`) and
+/// `eval1_mesa_eosDE_and_kap` (`:463-591`): solve for `T` at
+/// `rho = 1/V`, store the cell, then the opacity.
+///
+/// The returned [`RspEosKapOut`] carries upstream's outputs `Pgas`, `CSND`,
+/// `CP`, `Q` and `OP`; its other fields are derived from the same EOS call
+/// and are not upstream outputs.
+#[allow(clippy::too_many_arguments)]
+fn eval1_de_cell(
     model: &mut StarModel,
     chem: &RspChemCache,
     cell_k: usize,
     skip_kap: bool,
-    rho: f64,
-    log_rho: f64,
+    value: f64,
     vol: f64,
-    inv: &EosInverseOutput,
+    kind: DeKind,
 ) -> Result<(f64, RspEosKapOut), StarError> {
+    let site = match kind {
+        DeKind::Egas => "eval1_mesa_eosDEgas_and_kap",
+        DeKind::Energy => "eval1_mesa_eosDE_and_kap",
+    };
+    // `:347-349` / `:485-488`.
+    let rho = 1.0 / vol;
+    let log_rho = spyres_math::log10(rho);
+    let log_e_want = match kind {
+        DeKind::Egas => 0.0,
+        DeKind::Energy => spyres_math::log10(value),
+    };
+    // `:351-359` / `:490-498`: a bad `egas`/`energy` stops in `mesa_error`.
+    if value <= 0.0 || spyres_utils::is_bad(value) {
+        return Err(rsp_mesa_error(
+            site,
+            format!("called {site} with bad value {value}"),
+        ));
+    }
+    // `:423-426` / `:555-558`: `ierr = -1` for `k <= 0 .or. k > nz`.
+    if cell_k >= model.nz {
+        return Err(StarError::MicrophysicsError(format!(
+            "cannot call {site} with k <= 0 or k > nz (k = {})",
+            cell_k + 1
+        )));
+    }
+    let k = cell_k;
+    // `:362-368` / `:501-506`.
+    model.rho[k] = rho;
+    model.lnd[k] = log_rho * LN10;
+    model.store_cell_lnd_in_xh(k)?;
+    model.abar[k] = chem.abar;
+    model.zbar[k] = chem.zbar;
+    let log_t_guess = model.ln_t[k] / LN10;
+    // `solve_eos_given_DEgas` / `solve_eos_given_DE`
+    // (`star/private/eos_support.f90:106-184`, `MAX_ITER_FOR_SOLVE = 100`).
+    let (which_other, other_value, other_tol) = match kind {
+        DeKind::Egas => (WHICH_OTHER_EGAS, value, value * 1.0e-11),
+        DeKind::Energy => (I_LN_E as isize, log_e_want * LN10, 1.0e-11 * LN10),
+    };
+    let inv = eos_dt_get_t(
+        crate::micro::micro::builtin_helm_table()?,
+        &chem.chem_id,
+        &chem.xa,
+        log_rho,
+        which_other,
+        other_value,
+        log_t_guess,
+        1.0e-11,
+        other_tol,
+        100,
+        &model.eos_config,
+    )
+    .map_err(|e| StarError::MicrophysicsError(format!("{site}: {e}")))?;
+    // `:371-373` / `:513-515`: `store_lnT_in_xh` then
+    // `get_T_and_lnT_from_xh`.
     let log_t = inv.log10_result;
-    model.ln_t[cell_k] = log_t * LN10;
-    let t = spyres_math::exp(model.ln_t[cell_k]);
-    model.t[cell_k] = t;
-    model.store_cell_lnt_in_xh(cell_k)?;
-    model.abar[cell_k] = chem.abar;
-    model.zbar[cell_k] = chem.zbar;
-    model.z53bar[cell_k] = chem.z53bar;
-    crate::micro::micro::store_eos_for_cell(model, cell_k, &inv.eos)?;
-    let csnd = model.csound[cell_k];
+    model.ln_t[k] = log_t * LN10;
+    model.store_cell_lnt_in_xh(k)?;
+    let t = spyres_math::exp(model.ln_t[k]);
+    model.t[k] = t;
+    match kind {
+        DeKind::Egas => {
+            // `:374-408`.
+            let egas_tol = value * 1.0e-11;
+            let new_erad = CRAD * spyres_math::powi_f90(t, 4) / rho;
+            let new_egas = spyres_math::exp(inv.eos.res[I_LN_E]) - new_erad;
+            if spyres_utils::is_bad(new_egas)
+                || new_egas <= 0.0
+                || (new_egas - value).abs() > 1.0e3 * egas_tol
+            {
+                return Err(rsp_mesa_error(
+                    site,
+                    format!(
+                        "failed at k = {}: wanted egas {value}, got {new_egas}",
+                        k + 1
+                    ),
+                ));
+            }
+        }
+        DeKind::Energy => {
+            // `:518-541`.
+            let log_e = inv.eos.res[I_LN_E] / LN10;
+            if spyres_utils::is_bad(log_e) || log_e <= -20.0 {
+                return Err(rsp_mesa_error(
+                    site,
+                    format!(
+                        "failed at k = {}: wanted logE {log_e_want}, got {log_e}",
+                        k + 1
+                    ),
+                ));
+            }
+        }
+    }
+    // `:409-417` / `:542-550`; a failing `store_eos_for_cell` returns
+    // its `ierr` (`:429-447` / `:561-576`).
+    crate::micro::micro::store_eos_for_cell(model, k, &inv.eos)?;
+    let csnd = model.csound[k];
+    // `:449-458` / `:580-589`.
     let out = assemble_rsp_eos_kap_out(
         model,
         chem,
-        Some(cell_k),
+        Some(k),
         skip_kap,
         rho,
         log_rho,
@@ -158,6 +253,12 @@ fn finish_de_cell_eos_and_kap(
 /// Solves $e_{\mathrm{gas}}(1/V, T) = e_{\mathrm{gas}}$ for $T$ and evaluates
 /// `RSP` EOS + opacity (`eval1_mesa_eosDEgas_and_kap`,
 /// `star/private/rsp_eval_eos_and_kap.f90:325-460`).
+///
+/// # Errors
+/// `mesa_error` (non-retriable [`StarError::InvalidInput`]) for a bad
+/// `egas` or a solution off by more than `1e3*egas_tol`; retriable
+/// [`StarError::MicrophysicsError`] for `k` outside the model or a failed
+/// solve.
 pub fn eval1_mesa_eos_degas_and_kap(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -166,34 +267,16 @@ pub fn eval1_mesa_eos_degas_and_kap(
     egas: f64,
     vol: f64,
 ) -> Result<(f64, RspEosKapOut), StarError> {
-    let rho = 1.0 / vol;
-    let log_rho = spyres_math::log10(rho);
-    model.rho[cell_k] = rho;
-    model.lnd[cell_k] = log_rho * LN10;
-    model.store_cell_lnd_in_xh(cell_k)?;
-    let inv = eos_dt_get_t(
-        crate::micro::micro::builtin_helm_table()?,
-        &chem.chem_id,
-        &chem.xa,
-        log_rho,
-        WHICH_OTHER_EGAS,
-        egas,
-        log_t_guess_from_cell(model, cell_k),
-        1.0e-11,
-        egas * 1.0e-11,
-        100,
-        &model.eos_config,
-    )
-    .map_err(|e| {
-        StarError::MicrophysicsError(format!("eval1_mesa_eos_degas: {e}"))
-    })?;
-    finish_de_cell_eos_and_kap(
-        model, chem, cell_k, skip_kap, rho, log_rho, vol, &inv,
-    )
+    eval1_de_cell(model, chem, cell_k, skip_kap, egas, vol, DeKind::Egas)
 }
 
 /// Solves $e(1/V, T) = e$ for $T$ and evaluates `RSP` EOS + opacity
 /// (`eval1_mesa_eosDE_and_kap`, `star/private/rsp_eval_eos_and_kap.f90:463-591`).
+///
+/// # Errors
+/// `mesa_error` (non-retriable [`StarError::InvalidInput`]) for a bad
+/// `energy` or `logE <= -20`; retriable [`StarError::MicrophysicsError`]
+/// for `k` outside the model or a failed solve.
 pub fn eval1_mesa_eos_de_and_kap(
     model: &mut StarModel,
     chem: &RspChemCache,
@@ -202,30 +285,7 @@ pub fn eval1_mesa_eos_de_and_kap(
     energy: f64,
     vol: f64,
 ) -> Result<(f64, RspEosKapOut), StarError> {
-    let rho = 1.0 / vol;
-    let log_rho = spyres_math::log10(rho);
-    model.rho[cell_k] = rho;
-    model.lnd[cell_k] = log_rho * LN10;
-    model.store_cell_lnd_in_xh(cell_k)?;
-    let inv = eos_dt_get_t(
-        crate::micro::micro::builtin_helm_table()?,
-        &chem.chem_id,
-        &chem.xa,
-        log_rho,
-        I_LN_E as isize,
-        spyres_math::log10(energy) * LN10,
-        log_t_guess_from_cell(model, cell_k),
-        1.0e-11,
-        1.0e-11 * LN10,
-        100,
-        &model.eos_config,
-    )
-    .map_err(|e| {
-        StarError::MicrophysicsError(format!("eval1_mesa_eos_de: {e}"))
-    })?;
-    finish_de_cell_eos_and_kap(
-        model, chem, cell_k, skip_kap, rho, log_rho, vol, &inv,
-    )
+    eval1_de_cell(model, chem, cell_k, skip_kap, energy, vol, DeKind::Energy)
 }
 
 /// Updates cell `k`'s `rho`, `lnd`, and `vol_rsp` to match `model.pgas[k]` at fixed `T`
@@ -278,7 +338,8 @@ pub fn set_t_for_new_egas(
         egas_want,
         spyres_math::log10(model.t[k]),
         1.0e-11,
-        egas_want.abs() * 1.0e-12,
+        // `egas_tol = egas_want*1d-12`, signed (`:911`).
+        egas_want * 1.0e-12,
         100,
         &model.eos_config,
     )
@@ -288,6 +349,23 @@ pub fn set_t_for_new_egas(
     model.ln_t[k] = inv.log10_result * LN10;
     model.t[k] = spyres_math::exp(model.ln_t[k]);
     model.store_cell_lnt_in_xh(k)?;
+    // `:932-962`: the solution is checked and a mismatch stops in
+    // `mesa_error`.
+    let egas_tol = egas_want * 1.0e-12;
+    let new_egas = spyres_math::exp(inv.eos.res[I_LN_E])
+        - CRAD * spyres_math::powi_f90(model.t[k], 4) / model.rho[k];
+    if spyres_utils::is_bad(new_egas)
+        || new_egas <= 0.0
+        || (new_egas - egas_want).abs() > 1.0e3 * egas_tol
+    {
+        return Err(rsp_mesa_error(
+            "set_T_for_new_egas",
+            format!(
+                "failed at k = {}: wanted egas {egas_want}, got {new_egas}",
+                k + 1
+            ),
+        ));
+    }
     Ok(())
 }
 
@@ -351,147 +429,79 @@ pub fn set_t_for_new_energy(
     Ok(())
 }
 
-/// Solves Eddington grey $T(\tau)$ with iterated uniform opacity for surface
-/// $(T, P, \kappa, T_{\mathrm{eff}})$ (`get_surf_P_T_kap` in
-/// `star/private/rsp_eval_eos_and_kap.f90:801-828` and `star/private/atm_support.f90:111-147,1239-1287`).
+/// `get_surf_P_T_kap` (`star/private/rsp_eval_eos_and_kap.f90:801-828`).
+///
+/// Upstream passes its `intent(out)` argument `Teff`, never assigned, as the
+/// `intent(in)` `Teff` of `get_atm_PT_legacy_grey_and_kap`
+/// (`:817-822`, `star/private/atm_support.f90:111-147`), which evaluates
+/// `T(tau)` from it (`atm/private/atm_t_tau_uniform.f90:118, 646`). The
+/// value is the caller's uninitialised local `Teff_atm`
+/// (`star/private/rsp.f90:230`, `star/private/rsp_build.f90:458`,
+/// `star/private/rsp_step.f90:511`), so the result is undefined upstream.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `use_other_kap` is set, since
-/// `other_kap_get` is not ported on this path (`star/private/rsp_eval_eos_and_kap.f90:818`,
-/// `star/private/atm_support.f90:138,1263`, `star/private/kap_support.f90:481-487`), or
-/// [`StarError::MicrophysicsError`] if the boundary atmosphere solver fails.
+/// Always returns [`StarError::InvalidInput`] for the undefined `Teff`
+/// read (`#169`).
 pub fn get_surf_p_t_kap(
-    model: &StarModel,
-    chem: &RspChemCache,
-    m: f64,
-    r: f64,
-    lum: f64,
-    tau: f64,
-    kap_guess: f64,
+    _model: &StarModel,
+    _chem: &RspChemCache,
+    _m: f64,
+    _r: f64,
+    _lum: f64,
+    _tau: f64,
+    _kap_guess: f64,
 ) -> Result<(f64, f64, f64, f64), StarError> {
-    let teff = atm_teff(lum, r);
-    let cgrav = model.cgrav.first().copied().unwrap_or(STANDARD_CGRAV);
-    let kap_init = model
-        .opacity
-        .first()
-        .copied()
-        .filter(|&k| k > 0.0)
-        .unwrap_or(if kap_guess > 0.0 { kap_guess } else { 1.0e-2 });
-    let ht = crate::micro::micro::builtin_helm_table()?;
-    let eos_cb = |ln_p: f64,
-                  ln_t: f64|
-     -> Result<AtmEosCallbackResult, AtmError> {
-        let t = spyres_math::exp(ln_t);
-        let p = spyres_math::exp(ln_p);
-        let prad = CRAD * spyres_math::powi_f90(t, 4) / 3.0;
-        let pgas = f_max_mesa(p - prad, 1.0e-99);
-        let rho_guess = f_max_mesa(eval1_gamma_pt_get_rho(chem, p, t), 1.0e-40);
-        let inv = eos_dt_get_rho(
-            ht,
-            &chem.chem_id,
-            &chem.xa,
-            spyres_math::log10(t),
-            I_LN_PGAS as isize,
-            spyres_math::log(pgas),
-            spyres_math::log10(rho_guess),
-            1.0e-11,
-            1.0e-11 * LN10,
-            100,
-            &model.eos_config,
-        )
-        .map_err(|e| AtmError::CallbackError {
-            context: "get_surf_p_t_kap::eos",
-            detail: e.to_string(),
-        })?;
-        Ok(AtmEosCallbackResult {
-            ln_rho: spyres_math::log(inv.linear_result),
-            res: inv.eos.res,
-            dres_dln_rho: inv.eos.d_dlnd,
-            dres_dln_t: inv.eos.d_dln_t,
-        })
-    };
-    let other_kap_rejected = std::cell::Cell::new(false);
-    let kap_cb = |ln_rho: f64,
-                  ln_t: f64,
-                  eos_res: &AtmEosCallbackResult|
-     -> Result<AtmKapCallbackResult, AtmError> {
-        if model.controls.use_other_kap {
-            other_kap_rejected.set(true);
-            return Err(AtmError::CallbackError {
-                context: "get_surf_p_t_kap::kap",
-                detail: String::from(concat!(
-                    "use_other_kap = .true.: other_kap_get is not ported ",
-                    "for this opacity call ",
-                    "(star/private/rsp_eval_eos_and_kap.f90:818, ",
-                    "star/private/atm_support.f90:138,1263, ",
-                    "star/private/kap_support.f90:481-487)",
-                )),
-            });
+    Err(StarError::InvalidInput(String::from(concat!(
+        "get_surf_P_T_kap reads an undefined Teff: upstream passes its ",
+        "unassigned intent(out) Teff to get_atm_PT_legacy_grey_and_kap ",
+        "(star/private/rsp_eval_eos_and_kap.f90:817-822; #169)",
+    ))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controls::{StarControls, StarJobControls};
+
+    fn setup() -> (StarModel, RspChemCache) {
+        let m = StarModel::new(
+            2,
+            vec![1],
+            StarJobControls::default(),
+            StarControls::default(),
+        );
+        (m, RspChemCache::from_xa(&[1], vec![1.0]).expect("h1 chem"))
+    }
+
+    /// `eos_gamma_PT_get` sets `ierr = -1` for `P <= 0` or `T <= 0`
+    /// (`eos/public/eos_lib.f90:449-452`).
+    #[test]
+    fn gamma_pt_get_rho_fails_for_nonpositive_p_or_t() {
+        let (_, chem) = setup();
+        assert!(eval1_gamma_pt_get_rho(&chem, 0.0, 1.0e4).is_err());
+        assert!(eval1_gamma_pt_get_rho(&chem, 1.0e5, -1.0).is_err());
+        assert!(eval1_gamma_pt_get_rho(&chem, 1.0e5, 1.0e4).is_ok());
+    }
+
+    /// A bad `egas`/`energy` stops in `mesa_error`
+    /// (`star/private/rsp_eval_eos_and_kap.f90:351-359, 490-498`) before the
+    /// `k` range check; `k > nz` then returns `ierr = -1` (`:423-426`).
+    #[test]
+    fn de_routines_stop_on_bad_energy_and_reject_k_outside_model() {
+        let (mut m, chem) = setup();
+        for bad in [0.0, -1.0, f64::NAN] {
+            let e =
+                eval1_mesa_eos_degas_and_kap(&mut m, &chem, 5, false, bad, 1.0)
+                    .expect_err("bad egas");
+            assert!(matches!(e, StarError::InvalidInput(_)), "{e}");
+            let e =
+                eval1_mesa_eos_de_and_kap(&mut m, &chem, 0, false, bad, 1.0)
+                    .expect_err("bad energy");
+            assert!(matches!(e, StarError::InvalidInput(_)), "{e}");
         }
-        let log_rho = ln_rho / LN10;
-        let log_t = ln_t / LN10;
-        let ko = get_kap_results(
-            &model.kap_config,
-            chem.zbar,
-            chem.x,
-            chem.z,
-            chem.xc,
-            chem.xn,
-            chem.xo,
-            chem.xne,
-            log_rho,
-            log_t,
-            eos_res.res[I_LN_FREE_E],
-            eos_res.dres_dln_rho[I_LN_FREE_E],
-            eos_res.dres_dln_t[I_LN_FREE_E],
-            eos_res.res[I_ETA],
-            eos_res.dres_dln_rho[I_ETA],
-            eos_res.dres_dln_t[I_ETA],
-        )
-        .map_err(|e| AtmError::CallbackError {
-            context: "get_surf_p_t_kap::kap",
-            detail: e.to_string(),
-        })?;
-        let f = effective_opacity_factor(&model.controls, log_t);
-        Ok(AtmKapCallbackResult {
-            kap: ko.kap * f,
-            dlnkap_dln_rho: ko.dlnkap_dln_rho,
-            dlnkap_dln_t: ko.dlnkap_dln_t,
-        })
-    };
-    let atm = eval_t_tau_uniform(
-        tau,
-        lum,
-        r,
-        m,
-        cgrav,
-        kap_init,
-        model.controls.pextra_factor,
-        ATM_T_TAU_EDDINGTON,
-        eos_cb,
-        kap_cb,
-        model.controls.atm_t_tau_errtol,
-        model.controls.atm_t_tau_max_iters,
-        true,
-        teff,
-    )
-    .map_err(|e| {
-        if other_kap_rejected.get() {
-            StarError::InvalidInput(String::from(concat!(
-                "use_other_kap = .true.: other_kap_get is not ported ",
-                "for this opacity call ",
-                "(star/private/rsp_eval_eos_and_kap.f90:818, ",
-                "star/private/atm_support.f90:138,1263, ",
-                "star/private/kap_support.f90:481-487)",
-            )))
-        } else {
-            StarError::MicrophysicsError(format!("get_surf_p_t_kap: {e}"))
-        }
-    })?;
-    Ok((
-        spyres_math::exp(atm.ln_t),
-        spyres_math::exp(atm.ln_p),
-        atm.kap,
-        teff,
-    ))
+        let e =
+            eval1_mesa_eos_degas_and_kap(&mut m, &chem, 2, false, 1.0e12, 1.0)
+                .expect_err("k > nz");
+        assert!(matches!(e, StarError::MicrophysicsError(_)), "{e}");
+    }
 }

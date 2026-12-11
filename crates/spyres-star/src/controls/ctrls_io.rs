@@ -43,12 +43,13 @@ fn mlt_option_to_str(opt: MltOption) -> &'static str {
         MltOption::Ml1 => "ML1",
         MltOption::Ml2 => "ML2",
         MltOption::Mihalas => "Mihalas",
+        MltOption::None => "none",
     }
 }
 
 fn parse_mlt_option(
     s: &str,
-    c: &mut StarControls,
+    _c: &mut StarControls,
 ) -> Result<MltOption, StarError> {
     match s.trim().to_ascii_lowercase().as_str() {
         "cox" => Ok(MltOption::Cox),
@@ -57,10 +58,7 @@ fn parse_mlt_option(
         "ml2" => Ok(MltOption::Ml2),
         "mihalas" => Ok(MltOption::Mihalas),
         "tdc" => Ok(MltOption::Tdc),
-        "none" => {
-            c.mixing_length_alpha = 0.0;
-            Ok(MltOption::Cox)
-        }
+        "none" => Ok(MltOption::None),
         other => Err(StarError::InvalidInput(format!(
             "unrecognized '&controls::mlt_option' option '{other}'"
         ))),
@@ -240,26 +238,12 @@ fn parse_energy_eqn_option(s: &str) -> Result<EnergyEqnOption, StarError> {
 pub struct ControlsUnwiredState {
     /// MESA `&controls` field `mach1_mass_upper_limit` (line `149`).
     pub mach1_mass_upper_limit: f64,
-    /// MESA `&controls` field `write_header_frequency` (line `163`).
-    pub write_header_frequency: i64,
-    /// MESA `&controls` field `terminal_show_age_units` (line `164`).
-    pub terminal_show_age_units: String,
-    /// MESA `&controls` field `terminal_show_timestep_units` (line `164`).
-    pub terminal_show_timestep_units: String,
-    /// MESA `&controls` field `terminal_show_log_dt` (line `166`).
-    pub terminal_show_log_dt: bool,
-    /// MESA `&controls` field `terminal_show_log_age` (line `166`).
-    pub terminal_show_log_age: bool,
-    /// MESA `&controls` field `trace_history_value_name` (line `168`).
-    pub trace_history_value_name: Vec<String>,
     /// MESA `&controls` field `star_history_dbl_format` (line `173`).
     pub star_history_dbl_format: String,
     /// MESA `&controls` field `star_history_int_format` (line `173`).
     pub star_history_int_format: String,
     /// MESA `&controls` field `star_history_txt_format` (line `173`).
     pub star_history_txt_format: String,
-    /// MESA `&controls` field `extra_terminal_output_file` (line `164`).
-    pub extra_terminal_output_file: String,
     /// MESA `&controls` field `profile_int_format` (line `182`).
     pub profile_int_format: String,
     /// MESA `&controls` field `profile_txt_format` (line `182`).
@@ -496,6 +480,8 @@ pub struct ControlsUnwiredState {
     pub use_other_net_get: bool,
     /// MESA `&controls` field `use_other_opacity_factor` (line `1385`).
     pub use_other_opacity_factor: bool,
+    /// MESA `&controls` field `use_other_pressure` (line `1378`).
+    pub use_other_pressure: bool,
     /// MESA `&controls` field `use_other_pgstar_plots` (line `1387`).
     pub use_other_pgstar_plots: bool,
     /// MESA `&controls` field `use_other_eval_fp_ft` (line `1388`).
@@ -538,16 +524,9 @@ impl Default for ControlsUnwiredState {
     fn default() -> Self {
         Self {
             mach1_mass_upper_limit: -1.0,
-            write_header_frequency: 10,
-            terminal_show_age_units: String::from("years"),
-            terminal_show_timestep_units: String::from("years"),
-            terminal_show_log_dt: true,
-            terminal_show_log_age: false,
-            trace_history_value_name: vec![String::new(); 50],
             star_history_dbl_format: String::from("(1pes40.16e3, 1x)"),
             star_history_int_format: String::from("(i40, 1x)"),
             star_history_txt_format: String::from("(a40, 1x)"),
-            extra_terminal_output_file: String::new(),
             profile_int_format: String::from("(i40, 1x)"),
             profile_txt_format: String::from("(a40, 1x)"),
             profile_dbl_format: String::from("(1pes40.16e3, 1x)"),
@@ -671,6 +650,7 @@ impl Default for ControlsUnwiredState {
             use_other_d_mix: false,
             use_other_net_get: false,
             use_other_opacity_factor: false,
+            use_other_pressure: false,
             use_other_pgstar_plots: false,
             use_other_eval_fp_ft: false,
             use_other_eval_i_rot: false,
@@ -5609,20 +5589,20 @@ fn set_controls_for_writing_part1(
         .clone_from(&controls.output.photo_directory); // ctrls_io.f90:2663
     nml.do_history_file = controls.output.do_history_file; // ctrls_io.f90:2665
     nml.history_interval = controls.output.history_interval as i64; // ctrls_io.f90:2666
-    nml.write_header_frequency = unwired.write_header_frequency; // ctrls_io.f90:2668
+    nml.write_header_frequency = controls.output.write_header_frequency; // ctrls_io.f90:2668
     nml.terminal_interval = controls.output.terminal_interval as i64; // ctrls_io.f90:2669
     nml.terminal_show_age_units
-        .clone_from(&unwired.terminal_show_age_units); // ctrls_io.f90:2670
+        .clone_from(&controls.output.terminal_show_age_units); // ctrls_io.f90:2670
     nml.terminal_show_timestep_units
-        .clone_from(&unwired.terminal_show_timestep_units); // ctrls_io.f90:2671
-    nml.terminal_show_log_dt = unwired.terminal_show_log_dt; // ctrls_io.f90:2672
-    nml.terminal_show_log_age = unwired.terminal_show_log_age; // ctrls_io.f90:2673
+        .clone_from(&controls.output.terminal_show_timestep_units); // ctrls_io.f90:2671
+    nml.terminal_show_log_dt = controls.output.terminal_show_log_dt; // ctrls_io.f90:2672
+    nml.terminal_show_log_age = controls.output.terminal_show_log_age; // ctrls_io.f90:2673
     nml.extra_terminal_output_file
-        .clone_from(&unwired.extra_terminal_output_file); // ctrls_io.f90:2674
+        .clone_from(&controls.output.extra_terminal_output_file); // ctrls_io.f90:2674
     nml.num_trace_history_values =
         controls.output.num_trace_history_values as i64; // ctrls_io.f90:2675
     nml.trace_history_value_name
-        .clone_from(&unwired.trace_history_value_name); // ctrls_io.f90:2676
+        .clone_from(&controls.output.trace_history_value_name); // ctrls_io.f90:2676
     nml.log_directory.clone_from(&controls.output.log_directory); // ctrls_io.f90:2678
     nml.star_history_name
         .clone_from(&controls.output.star_history_name); // ctrls_io.f90:2680
@@ -7582,7 +7562,7 @@ fn set_controls_for_writing_part4(
     nml.use_other_d_mix = unwired.use_other_d_mix; // ctrls_io.f90:4157
     nml.use_other_neu = controls.use_other_neu; // ctrls_io.f90:4158
     nml.use_other_net_get = unwired.use_other_net_get; // ctrls_io.f90:4159
-    nml.use_other_opacity_factor = unwired.use_other_opacity_factor; // ctrls_io.f90:4160
+    nml.use_other_opacity_factor = controls.use_other_opacity_factor; // ctrls_io.f90:4160
     nml.use_other_diffusion_coefficients =
         controls.diffusion.use_other_diffusion_coefficients; // ctrls_io.f90:4161
     nml.use_other_pgstar_plots = unwired.use_other_pgstar_plots; // ctrls_io.f90:4162
@@ -15340,7 +15320,7 @@ fn apply_control_bucket_d_g(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.extra_terminal_output_file.clone_from(&val);
-            unwired.extra_terminal_output_file = val;
+            controls.output.extra_terminal_output_file = val;
             Ok(true)
         }
         "gyre_data_schema" => {
@@ -22812,7 +22792,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_i64(assign, "controls")?;
             nml.write_header_frequency = val;
-            unwired.write_header_frequency = val;
+            controls.output.write_header_frequency = val;
             Ok(true)
         }
         "terminal_interval" => {
@@ -22826,28 +22806,28 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.terminal_show_age_units.clone_from(&val);
-            unwired.terminal_show_age_units = val;
+            controls.output.terminal_show_age_units = val;
             Ok(true)
         }
         "terminal_show_timestep_units" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.terminal_show_timestep_units.clone_from(&val);
-            unwired.terminal_show_timestep_units = val;
+            controls.output.terminal_show_timestep_units = val;
             Ok(true)
         }
         "terminal_show_log_dt" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.terminal_show_log_dt = val;
-            unwired.terminal_show_log_dt = val;
+            controls.output.terminal_show_log_dt = val;
             Ok(true)
         }
         "terminal_show_log_age" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.terminal_show_log_age = val;
-            unwired.terminal_show_log_age = val;
+            controls.output.terminal_show_log_age = val;
             Ok(true)
         }
         "trace_history_value_name" => {
@@ -22859,7 +22839,7 @@ fn apply_control_bucket_s_z(
             )?;
             let val = assign_expect_str(assign, "controls")?;
             nml.trace_history_value_name[idx].clone_from(&val);
-            unwired.trace_history_value_name[idx] = val;
+            controls.output.trace_history_value_name[idx] = val;
             Ok(true)
         }
         "write_profiles_flag" => {
@@ -24973,7 +24953,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_opacity_factor = val;
-            unwired.use_other_opacity_factor = val;
+            controls.use_other_opacity_factor = val;
             Ok(true)
         }
         "use_other_pressure" => {

@@ -72,7 +72,7 @@ fn assert_eval_zone_eps_nuc_categories_matches_do_net(
         model.eos_d_dlnd[0][I_ETA],
         &rf,
         model.controls.weak_rate_factor,
-        model.controls.screening_mode,
+        model.controls.screening_mode.into(),
         model.job.use_3a_fl87,
         model.job.use_suzuki_weak_rates,
         model.controls.max_logt_for_net,

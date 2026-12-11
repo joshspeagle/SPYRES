@@ -17,6 +17,7 @@
 //!   matching upstream MESA/LAPACK behavior.
 
 use crate::MtxError;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 /// Converts a row-major dense $N \times N$ matrix `a` (row stride `ndim >= n`)
 /// into band storage `ab` of shape `(ldab, n)` with `ldab >= ml + mu + 1`.
@@ -166,9 +167,32 @@ pub fn band_multiply_xa(
             let row = if i >= j { ku + (i - j) } else { ku - (j - i) };
             sum += x[i] * ab[row * n + j];
         }
+        if sum.is_nan() {
+            sum = band_multiply_xa_nan(n, ku, ab, x, j, i_min, i_max);
+        }
         b[j] = sum;
     }
     Ok(())
+}
+
+/// Recomputes `band_multiply_xa` column `j` with exact SSE2 NaN propagation.
+#[cold]
+#[inline(never)]
+fn band_multiply_xa_nan(
+    n: usize,
+    ku: usize,
+    ab: &[f64],
+    x: &[f64],
+    j: usize,
+    i_min: usize,
+    i_max: usize,
+) -> f64 {
+    let mut sum = 0.0;
+    for i in i_min..=i_max {
+        let row = if i >= j { ku + (i - j) } else { ku - (j - i) };
+        sum = f_add_mesa(sum, f_mul_mesa(x[i], ab[row * n + j]));
+    }
+    sum
 }
 
 /// Computes the in-place banded LU factorization $P A = L U$ with partial
@@ -355,25 +379,44 @@ pub fn dgbtrs_trans(
             if l != j {
                 b.swap(l, j);
             }
+            // dgbtrs.f:206-208: DGER(LM, NRHS, -ONE, AB(KD+1,J), 1, B(J,1),
+            // LDB, B(J+1,1), LDB). `dger.o` skips `y(jy) == 0`, forms
+            // `temp = y(jy) * alpha` (`mulsd %xmm3,%xmm1`), then
+            // `a(i) = x(i) * temp + a(i)` (`mulsd %xmm1,%xmm0`,
+            // `addsd -0x8(%rax),%xmm0`); no negation of `x`, so a NaN keeps
+            // its sign bit (#1491).
             let bj = b[j];
-            for i in 1..=lm {
-                let idx = j + i;
-                b[idx] = spyres_math::fma(-ab[(diag + i) * n + j], bj, b[idx]);
+            if bj != 0.0 {
+                let temp = f_mul_mesa(bj, -1.0);
+                for i in 1..=lm {
+                    let idx = j + i;
+                    b[idx] = f_add_mesa(
+                        f_mul_mesa(ab[(diag + i) * n + j], temp),
+                        b[idx],
+                    );
+                }
             }
         }
 
+        // dgbtrs.f:213-215: DTBSV('Upper', 'No transpose', 'Non-unit', ...).
+        // `dtbsv.o` skips `x(j) == 0`, divides `x(j) / a` (`divsd`), then
+        // `x(i) = x(i) - a(l+i,j) * temp` (`mulsd %xmm1,%xmm2`,
+        // `subsd %xmm2,%xmm0`) (#1491).
         for j in (0..n).rev() {
             let u_jj = ab[diag * n + j];
             if u_jj == 0.0 {
                 return Err(MtxError::SingularMatrix(j));
             }
-            b[j] /= u_jj;
+            if b[j] == 0.0 {
+                continue;
+            }
+            b[j] = f_div_mesa(b[j], u_jj);
             let bj = b[j];
             let lm = j.min(kl + ku);
             for k in 1..=lm {
                 let row = diag - k;
                 let idx = j - k;
-                b[idx] = spyres_math::fma(-ab[row * n + j], bj, b[idx]);
+                b[idx] = f_sub_mesa(b[idx], f_mul_mesa(ab[row * n + j], bj));
             }
         }
     } else {

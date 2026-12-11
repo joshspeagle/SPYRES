@@ -38,6 +38,13 @@ pub struct ParsedNetDef {
     next_dynamic_id: usize,
 }
 
+/// Id given to the first reaction a net adds beyond `reactions.list`:
+/// `increase_num_reactions` appends after `rates_reaction_id_max`
+/// (`rates/private/rates_initialize.f90:1143`).
+fn first_dynamic_reaction_id() -> usize {
+    spyres_rates::RatesCatalog::builtin().reactions.len() + 1
+}
+
 impl ParsedNetDef {
     /// Parses a named `.net` file from the embedded bundle.
     pub fn parse_from_name(net_filename: &str) -> Result<Self, NetError> {
@@ -59,7 +66,7 @@ impl ParsedNetDef {
             add_co56_to_approx21: false,
             approx21_ye_iso: 0,
             fe56ec_n_neut: 0,
-            next_dynamic_id: 317,
+            next_dynamic_id: first_dynamic_reaction_id(),
         };
         def.read_net_file(net_filename.trim(), search_dir)?;
         if def.doing_approx21 {
@@ -566,7 +573,7 @@ impl ParsedNetDef {
             add_co56_to_approx21: false,
             approx21_ye_iso: 0,
             fe56ec_n_neut: 0,
-            next_dynamic_id: 317,
+            next_dynamic_id: first_dynamic_reaction_id(),
         };
         for &rid in reaction_ids {
             let rxn = cats
@@ -593,7 +600,7 @@ impl ParsedNetDef {
             add_co56_to_approx21: false,
             approx21_ye_iso: 0,
             fe56ec_n_neut: 0,
-            next_dynamic_id: 317,
+            next_dynamic_id: first_dynamic_reaction_id(),
         };
         for iso_name in iso_names {
             let cid =

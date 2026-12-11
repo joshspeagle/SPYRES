@@ -1948,6 +1948,11 @@ fn test_wind_driver_dispatch_gates_caps_and_rotation_limits() {
         let w_c = spyres_star::eval_upstream_omega_crit(&rot, k);
         rot.omega[k] = 0.9 * w_c;
     }
+    // `do_report` stores the surface averages that `set_mdot` reads
+    // (`star/private/report.f90:211`, `star/private/winds.f90:438`).
+    // The fixture sets `omega` directly (no `j_rot`), so the averages are
+    // stored from it rather than re-derived by `set_rotation_info`.
+    rot.aux.surf_avg_rot = eval_surf_avg_rotation_info(&rot);
     rot.controls.mix_wind.max_rotational_mdot_boost = 1.0e6;
     rot.controls.mix_wind.rotational_mdot_kh_fac = 1.0e10;
     rot.controls.mix_wind.rotational_mdot_boost_fac = 2.0;

@@ -3,6 +3,7 @@
 //! helper for the nonlinear `RSP` `HYD` solver (`star/private/rsp_def.f90:118-137`,
 //! `star/private/rsp_step.f90:2063-2134`).
 
+use crate::controls::StarError;
 use crate::rsp::def::RspDerivedConsts;
 use crate::state::model::StarModel;
 
@@ -344,11 +345,36 @@ impl RspHydWork {
 
 /// Zeros turbulent dissipation and pressure fields on radiative inner (`1..=ibotom`)
 /// and outermost (`nzn`) zones (`zero_boundaries` in `star/private/rsp_step.f90:2063-2134`).
+///
+/// # Errors
+///
+/// Returns [`StarError::InvalidInput`] when `IBOTOM > NZN`: upstream's
+/// `do I = 1,IBOTOM` (`:2066`) then writes cell `k = NZN+1-I <= 0` past the
+/// start of the arrays, and when `NZN == 0`, where the closing
+/// `do I = NZN,NZN` (`:2100`) writes cell `k = 1` and work entry `0` of empty
+/// arrays; neither has defined behaviour (`#169`).
 pub fn zero_boundaries(
     model: &mut StarModel,
     dc: &RspDerivedConsts,
     wk: &mut RspHydWork,
-) {
+) -> Result<(), StarError> {
+    if wk.nzn == 0 {
+        return Err(StarError::InvalidInput(
+            "zero_boundaries with NZN = 0 writes cell k = 1 of empty arrays \
+             (star/private/rsp_step.f90:2100-2133); upstream behaviour is \
+             undefined (#169)"
+                .to_string(),
+        ));
+    }
+    if dc.ibotom > wk.nzn {
+        return Err(StarError::InvalidInput(format!(
+            "zero_boundaries with IBOTOM = {} > NZN = {} writes cell \
+             k = NZN+1-I <= 0 past the start of the arrays \
+             (star/private/rsp_step.f90:2066-2068); upstream behaviour is \
+             undefined (#169)",
+            dc.ibotom, wk.nzn
+        )));
+    }
     let clear_i = |model: &mut StarModel, wk: &mut RspHydWork, i: usize| {
         let k0 = wk.nzn - i;
         model.aux.rsp.eq_rsp[k0] = 0.0;
@@ -383,10 +409,9 @@ pub fn zero_boundaries(
         wk.dptrb_dr_in[i] = 0.0;
         wk.dptrb_dw_00[i] = 0.0;
     };
-    for i in 1..=dc.ibotom.min(wk.nzn) {
+    for i in 1..=dc.ibotom {
         clear_i(model, wk, i);
     }
-    if wk.nzn > 0 {
-        clear_i(model, wk, wk.nzn);
-    }
+    clear_i(model, wk, wk.nzn);
+    Ok(())
 }

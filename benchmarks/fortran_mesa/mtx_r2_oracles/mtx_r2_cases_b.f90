@@ -218,9 +218,10 @@ contains
       integer :: empty_i(0)
 
       sfmin = dlamch('S')
-      do c = 1, 8
+      ! Case 1 (m = lda = 3, no special column) is dropped: its my_getf2 row
+      ! equals the lu_1 row of emit_getf2_getrs in mtx_r2_cases_c.f90.
+      do c = 2, 8
          select case (c)
-         case (1); m = 3; lda = 3
          case (2); m = 3; lda = 3 ! subnormal first column: sfmin divide branch
          case (3); m = 4; lda = 4 ! dispatches to my_getf2_4_by_4
          case (4); m = 5; lda = 5 ! dispatches to my_getf2_5_by_5

@@ -487,6 +487,10 @@ pub struct StarControls {
     pub use_other_cgrav: bool,
     /// Enable custom `other_alpha_mlt` hook (`use_other_alpha_mlt`).
     pub use_other_alpha_mlt: bool,
+    /// Fill `extra_opacity_factor` from the `other_opacity_factor` hook
+    /// instead of `opacity_factor` (`use_other_opacity_factor`,
+    /// `star/private/micro.f90:152-156`).
+    pub use_other_opacity_factor: bool,
     /// Call the `other_before_struct_burn_mix` hook at the start of
     /// `do_struct_burn_mix` (`use_other_before_struct_burn_mix`,
     /// `star/private/struct_burn_mix.f90:64-67`).
@@ -517,6 +521,30 @@ pub struct StarControls {
     pub use_other_neu: bool,
     /// Enable custom `other_kap` hook (`use_other_kap`).
     pub use_other_kap: bool,
+    /// Call the installed `other_am_mixing` hook at the end of `update_rotation_mixing_info` (`use_other_am_mixing`).
+    pub use_other_am_mixing: bool,
+    /// Use the installed `other_eval_fp_ft` hook in `set_rotation_info` (`use_other_eval_fp_ft`).
+    pub use_other_eval_fp_ft: bool,
+    /// Use the installed `other_eval_i_rot` hook in `set1_i_rot` (`use_other_eval_i_rot`).
+    pub use_other_eval_i_rot: bool,
+    /// Mass-weighted TDC face weights (`TDC_hydro_use_mass_interp_face_values`, `controls.defaults:6546`).
+    pub tdc_hydro_use_mass_interp_face_values: bool,
+    /// Start-of-step `mlt_vc_old` for the TDC eddy-viscosity `w` (`TDC_alpha_M_use_explicit_mlt_vc_in_momentum_equation`, `controls.defaults:2372`).
+    pub tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation: bool,
+    /// Density form of d(v/r)/dr in the TDC eddy viscosity (`TDC_use_density_form_for_eddy_viscosity`, `controls_dev.defaults:189`).
+    pub tdc_use_density_form_for_eddy_viscosity: bool,
+    /// Enable custom `other_mlt_results` hook (`use_other_mlt_results`).
+    pub use_other_mlt_results: bool,
+    /// Enable custom `other_accreting_state` hook (`use_other_accreting_state`).
+    pub use_other_accreting_state: bool,
+    /// Enable custom `other_close_gaps` hook (`use_other_close_gaps`).
+    pub use_other_close_gaps: bool,
+    /// Enable custom `other_d_mix` hook (`use_other_d_mix`).
+    pub use_other_d_mix: bool,
+    /// Enable custom `other_brunt_smoothing` hook (`use_other_brunt_smoothing`).
+    pub use_other_brunt_smoothing: bool,
+    /// Enable custom `other_brunt` hook (`use_other_brunt`).
+    pub use_other_brunt: bool,
     /// Enable the custom `other_screening` hook (`use_other_screening`,
     /// `star/private/net.f90:79-82`).
     pub use_other_screening: bool,
@@ -686,6 +714,12 @@ pub struct StarControls {
     /// Floor on the RTI contribution to `D_mix` (`RTI_D_mix_floor`,
     /// `controls.defaults:8596`).
     pub rti_d_mix_floor: f64,
+    /// Minimum mass (Msun) for the `RTI_D_mix_floor` (`RTI_min_m_for_D_mix_floor`, `controls.defaults:8597`).
+    pub rti_min_m_for_d_mix_floor: f64,
+    /// Mass (Msun) at or above which the RTI factors are fully off (`min_M_RTI_factors_full_off`, `controls.defaults:3128`).
+    pub min_m_rti_factors_full_off: f64,
+    /// Mass (Msun) at or below which the RTI factors are fully on (`max_M_RTI_factors_full_on`, `controls.defaults:3127`).
+    pub max_m_rti_factors_full_on: f64,
     /// Hydrogen-dependent `RTI_C` factor (`RTI_C_X_factor`,
     /// `controls.defaults:8588`).
     pub rti_c_x_factor: f64,

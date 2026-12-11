@@ -40,7 +40,8 @@ pub use order1::DualOrder1;
 pub use order2::AutoDiffReal2VarOrder2;
 pub use order3::AutoDiffReal2VarOrder3;
 pub use support::{
-    f_abs, f_add_mesa, f_max_mesa, f_min_mesa, f_neg_bits, f_sqrt, f_sub_mesa,
+    array_has_nan, arrays_have_nan, f_abs, f_add_mesa, f_div_mesa, f_max_mesa,
+    f_min_mesa, f_mul_mesa, f_neg_bits, f_sqrt, f_sqrt_mesa, f_sub_mesa,
     heaviside, int_int_pow, int_real_pow, log_int, max_int_real, max_real_int,
     min_int_real, min_real_int, sgn, ZeroToNegativePower,
 };
