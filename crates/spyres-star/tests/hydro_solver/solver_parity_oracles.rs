@@ -837,10 +837,14 @@ fn test_620_stop_for_bad_nums_fatal_aborts_every_solver_site() {
             fatal_err: false,
         }),
     );
+    // The hook poisons `equ` after `eval_equations`' own check. With
+    // `do_burn .or. do_mix`, `sizequ` returns `ierr = 1` without
+    // `mesa_error` (`star/private/solver_support.f90:227-230`), and the
+    // first call fails the solve (`star/private/star_solver.f90:274-280`).
     let err_step = solve_henyey_step(&mut m2, true, true)
-        .expect_err("stop_for_bad_nums on NaN residual must abort fatally");
-    assert!(!err_step.is_retriable());
-    assert!(matches!(err_step, StarError::InvalidInput(_)));
+        .expect_err("sizequ ierr fails the solve");
+    assert!(err_step.is_retriable());
+    assert!(matches!(err_step, StarError::StepFailure(_)));
 
     // 3. eval_equations equ NaN check with stop_for_bad_nums = true.
     // `lum_start` is unread under default hydrostatic controls (`hydro_energy.f90:136-152`),
@@ -1270,7 +1274,8 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
     solve_henyey_step(&mut m_ok, true, true).expect("solve succeeds");
     assert_eq!(m_ok.retry_message, "preserve_until_evolve");
 
-    // 3. In-loop `sizequ` NaN sets upstream `residual_norm is a bad number (NaN or Infinity)`.
+    // 3. In-loop `sizequ` `ierr` (`do_burn .or. do_mix`, a bad `equ`) gives
+    // `oops('sizequ returned ierr')` (`star/private/star_solver.f90:461-465`).
     let mut m_resid = build_compact_zams(
         8,
         StarControls {
@@ -1292,7 +1297,7 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
         solve_henyey_step(&mut m_resid, true, true).expect_err("NaN residual");
     assert_eq!(
         m_resid.retry_message,
-        "residual_norm is a bad number (NaN or Infinity) -- give up in solver"
+        "sizequ returned ierr -- give up in solver"
     );
 
     // 4. `adjust_correction` `eval_f` bad norm sets upstream `equ norm is NaN or other bad num`.
@@ -1338,9 +1343,11 @@ fn test_620_solver_preserves_prior_retry_message_and_residuals_and_upstream_oops
     );
     let _ = solve_henyey_step(&mut m_adjeq, true, true)
         .expect_err("eval_equations error in adjust_correction");
+    // `write(err_msg,*)` is list-directed, so the message starts with a
+    // blank (`star/private/star_solver.f90:826`; MESA SDK gfortran 15.2.0).
     assert_eq!(
         m_adjeq.retry_message,
-        "adjust_correction failed in eval_equations -- give up in solver"
+        " adjust_correction failed in eval_equations -- give up in solver"
     );
 }
 

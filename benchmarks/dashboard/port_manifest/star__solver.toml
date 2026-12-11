@@ -344,8 +344,8 @@ upstream_lines = 464
 upstream_sha256 = "9dea369d1d05ef1a9018e8e35747e4cdbf848b62f7d18f0f68c4aeaf6a1bbc84"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/temperature.rs"]
-routine_map_partial = ["do1_alt_dlnT_dm_eqn"]
-notes = "Updated for #1247 (#622, #1148) and Mass-Port M4: 0-ULP parity across do1_dlnT_dm_eqn, do1_gradT_eqn, do1_alt_dlnT_dm_eqn (plain + flux-limited + convective; writes sys.equ[k] before stop_for_bad_nums fatal error per star/private/hydro_temperature.f90:131-138), and set_RSP_Lsurf_BC (maxval(L_start) via f_max_mesa + negative/NaN edges). Defers flux_limit_R/flux_limit_lambda storage (#637 Q2)."
+routine_map_partial = []
+notes = "Updated for #1247 (#622, #1148) and Mass-Port M4: 0-ULP parity across do1_dlnT_dm_eqn, do1_gradT_eqn, do1_alt_dlnT_dm_eqn (plain + flux-limited + convective; writes sys.equ[k] before stop_for_bad_nums fatal error per star/private/hydro_temperature.f90:131-138), and set_RSP_Lsurf_BC (maxval(L_start) via f_max_mesa + negative/NaN edges). flux_limit_R/flux_limit_lambda are stored by store_flux_limit_record before the residual (star/private/hydro_temperature.f90:111-123). P8 batch 7: do1_alt_dlnT_dm_eqn writes the unconditional resid%val line on a bad residual (:132-137)."
 [files.routine_map]
 "do1_alt_dlnT_dm_eqn" = "crates/spyres-star/src/hydro/temperature.rs::do1_temperature_eqn+try_do1_temperature_eqn+try_do1_alt_dlnt_dm_eqn"
 "do1_dlnT_dm_eqn" = "crates/spyres-star/src/hydro/temperature.rs::do1_temperature_eqn+try_do1_temperature_eqn"
@@ -479,8 +479,8 @@ upstream_lines = 1547
 upstream_sha256 = "f0e4afc3f21cda8eef650aa9a33cf2c1e535bd8bf297929f3c486561f164ecc1"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/hydro/eqns.rs", "crates/spyres-star/src/solver/henyey.rs", "crates/spyres-star/src/solver/norms.rs", "crates/spyres-star/src/solver/support.rs"]
-routine_map_partial = ["Bdomain", "eval_equations", "force_another_iteration", "inspectB", "set_vars_for_solver", "set_vars_for_solver::set1", "sizeB", "sizequ"]
-notes = "updated for #152, #901, and Mass-Port M4: set_xscale_info, sizequ (#177), sizeB (#251), Bdomain::clip_so_non_negative verbatim (removed invented 0-guards; star/private/solver_support.f90:715-728), apply_bdomain/force_another_iteration/set_vars_for_solver/rti_check_after_converge x86 f_min_mesa/f_max_mesa operand orders, w_div_wc NaN-preserving two-branch +/-0.99 clip (star/private/solver_support.f90:1278-1283), set_vars_for_solver, and check_after_converge"
+routine_map_partial = ["set_vars_for_solver", "set_vars_for_solver::set1"]
+notes = "updated for #152, #901, and Mass-Port M4: set_xscale_info, sizequ (#177), sizeB (#251), Bdomain::clip_so_non_negative verbatim (removed invented 0-guards; star/private/solver_support.f90:715-728), apply_bdomain/force_another_iteration/set_vars_for_solver/rti_check_after_converge x86 f_min_mesa/f_max_mesa operand orders, w_div_wc NaN-preserving two-branch +/-0.99 clip (star/private/solver_support.f90:1278-1283), set_vars_for_solver, and check_after_converge. P8 batch 7: sizequ ported as norms.rs::sizequ (ierr 1/-1 paths, burn/no-burn bad-number checks, k_max/j_max = 0 when no residual exceeds 0, integer num_terms, solver_check_everything trace and dump_equ, star/private/solver_support.f90:185-313) and sizeB as norms.rs::size_b (bad-number checks only on unskipped variables, unguarded correction weights, signed max_correction, max_abs_xa_corr, report_ierr writes, solver_show_correction_info show_stuff, history shift before the max_correction check, :316-617), both wired into the Newton loop with star/private/star_solver.f90:274-280, 359-364, 461-465; Bdomain writes the trace_solver_damping line (:705-709); eval_equations writes its report_ierr lines (:111-117, 133-137, 149-155); inspectB is a no-op (inspectB_iter_stop = -1, :740-745) and force_another_iteration matches :772-796. set_vars_for_solver calls set_omega under rotation_flag (:1104-1108). Still partial in set_vars_for_solver/set1: report_ierr diagnostics (set1 rerun with report = .true., the negative-abundance report), the solver_test_partials report_dx write, and the j_rot branch (j_rot_flag is unwired); the doing_check_partials gate on edit_lnR is ported (solver_support.f90:1075)."
 [files.routine_map]
 "Bdomain" = "crates/spyres-star/src/solver/support.rs::apply_bdomain"
 "Bdomain::clip_so_non_negative" = "crates/spyres-star/src/solver/support.rs::clip_so_non_negative"
@@ -493,8 +493,8 @@ notes = "updated for #152, #901, and Mass-Port M4: set_xscale_info, sizequ (#177
 "set_vars_for_solver" = "crates/spyres-star/src/solver/support.rs::set_vars_for_solver"
 "set_vars_for_solver::set1" = "crates/spyres-star/src/solver/support.rs::set_vars_for_solver"
 "set_xscale_info" = "crates/spyres-star/src/hydro/eqns.rs::compute_x_scale_into"
-"sizeB" = "crates/spyres-star/src/solver/norms.rs::compute_model_correction_norms_in_solver"
-"sizequ" = "crates/spyres-star/src/solver/norms.rs::compute_residual_norms_with_argmax"
+"sizeB" = "crates/spyres-star/src/solver/norms.rs::size_b"
+"sizequ" = "crates/spyres-star/src/solver/norms.rs::sizequ"
 
 [[files]]
 upstream_path = "star/private/star_bcyclic.f90"
@@ -503,8 +503,8 @@ upstream_lines = 981
 upstream_sha256 = "34d97fd656c01c95f0a5de29c9cd722670c65d5571b8758ae2abe0698031b4cd"
 status = "partial"
 spyres_files = ["crates/spyres-mtx/src/bcyclic.rs"]
-routine_map_partial = ["bcyclic_factor", "bcyclic_solve", "cycle_onestep", "cycle_rhs", "cycle_solve", "dense_factor", "dense_solve", "dense_solve1"]
-notes = "updated for #620: added bcyclic_factor_with_options, DGESVX factorization/solve with optional equilibration (FACT='E'/'N'/'F') and DgesvxDiagnostics (min_rcond), verified 0 ULP vs MESA 26.4.1"
+routine_map_partial = []
+notes = "updated for #620: added bcyclic_factor_with_options, DGESVX factorization/solve with optional equilibration (FACT='E'/'N'/'F') and DgesvxDiagnostics (min_rcond), verified 0 ULP vs MESA 26.4.1. P8 lane: the terminal lines are ported: 'singular matrix for DGESVX' before the fatal error (star/private/star_bcyclic.f90:654-657), 'DGESVX reports bad matrix conditioning' (:658-661), 'dense_factor failed' (:171-175), 'solve_with_DGESVX failed' (:883-885), 'failed in my_getrs1' (:768-773), and the report_min_rcond_from_DGESXV line (:186-189), with the minimum rcond taken in factorization order (:673-679); an unset k_min (no rcond below 1d99) is an explicit error (#169). The factored /= 1 and 'compute new dmat after already factored' checks guard invariants that the Rust cyclic reduction holds by construction (each row is factored once per level), and the odd_storage allocation messages have no counterpart."
 [files.routine_map]
 "bcyclic_factor" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_factor+bcyclic_factor_with_options+solve_block_tridiag_bcyclic"
 "bcyclic_solve" = "crates/spyres-mtx/src/bcyclic.rs::bcyclic_solve+solve_block_tridiag_bcyclic"
@@ -524,9 +524,9 @@ module = "star"
 upstream_lines = 1940
 upstream_sha256 = "517a4a50c6790c57c4035bcf7d7bd04ad08e610d5d65467e3b3a86fa54e7aa88"
 status = "partial"
-spyres_files = ["crates/spyres-star/src/solver/henyey.rs", "crates/spyres-star/src/solver/norms.rs", "crates/spyres-star/src/solver/support.rs"]
-routine_map_partial = ["do_solver", "do_solver::adjust_correction", "do_solver::do_equations", "do_solver::do_solver_work", "do_solver::factor_mtx", "do_solver::set_param_defaults", "do_solver::solve_equ", "do_solver::solve_mtx", "solver"]
-notes = "updated for #152, #620, and Mass-Port M4: do_solver_work, adjust_correction (quadratic/cubic backtracking via block_multiply_xa), apply_coeff, retry max_tries schedule, solver_itermin, tiny_corr_coeff_limit, high-T tolerance relaxation, stop_for_bad_nums, get_message, oops, DGESVX options, other_after_solver_setmatrix, other_solver_monitor, x86 f_min_mesa/f_max_mesa operand orders across compute_corr_coeff/next_line_search_alam/solve_henyey_step, and removal of invented > 0 correction guards (star/private/star_solver.f90:394-400)"
+spyres_files = ["crates/spyres-star/src/solver/henyey.rs", "crates/spyres-star/src/solver/norms.rs", "crates/spyres-star/src/solver/support.rs", "crates/spyres-star/src/solver/test_partials.rs", "crates/spyres-star/src/solver/progress.rs"]
+routine_map_partial = ["do_solver", "do_solver::adjust_correction", "do_solver::do_equations", "do_solver::do_solver_work", "do_solver::factor_mtx", "do_solver::solve_equ", "do_solver::solve_mtx", "solver"]
+notes = "updated for #152, #620, and Mass-Port M4: do_solver_work, adjust_correction (quadratic/cubic backtracking via block_multiply_xa), apply_coeff, retry max_tries schedule, solver_itermin, tiny_corr_coeff_limit, high-T tolerance relaxation, stop_for_bad_nums, get_message, oops, DGESVX options, other_after_solver_setmatrix, other_solver_monitor, x86 f_min_mesa/f_max_mesa operand orders across compute_corr_coeff/next_line_search_alam/solve_henyey_step, and removal of invented > 0 correction guards (star/private/star_solver.f90:394-400). P8 lane: the solver partials self-test is ported (solver_test_partials, test_cell_partials, test_equ_partials, test3_partials, test1_partial, dfridr, dfridr_func and the get_*_partials helpers, star/private/star_solver.f90:622-675, 1067-1642; doing_check_partials turns off edit_lnR, star/private/solver_support.f90:1075); the i_equ = 0 path, d_eos_dxa(i_grad_ad,...) and an abundance test without a sink read outside upstream arrays and are explicit errors (#169). The report_solver_progress lines (write_msg format 111, store_mix_type_str, the setup and tolerance lines), the give-up, slow-first-model and warning_limit_for_max_residual lines, and set_param_defaults writing the controls are ported (star/private/star_solver.f90:193, 260-344, 516-536, 568-578, 614-616, 693-709, 1695-1788). Still partial: the non-upstream use_bcyclic = false block-Thomas path; doing_timing; and the dbg_msg lines that print the ierr of a failed set_xscale_info or eval_equations (:260-271, :827-829), since StarError carries no ierr"
 [files.routine_map]
 "do_solver" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step"
 "do_solver::adjust_correction" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step+next_line_search_alam"
@@ -542,6 +542,23 @@ notes = "updated for #152, #620, and Mass-Port M4: do_solver_work, adjust_correc
 "do_solver::solve_equ" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step+solve_linear_henyey_system"
 "do_solver::solve_mtx" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step+solve_linear_henyey_system"
 "solver" = "crates/spyres-star/src/solver/henyey.rs::solve_henyey_step"
+"do_solver::dfridr" = "crates/spyres-star/src/solver/test_partials.rs::dfridr"
+"do_solver::dfridr_func" = "crates/spyres-star/src/solver/test_partials.rs::dfridr_func"
+"do_solver::get_eps_nuc_partials" = "crates/spyres-star/src/solver/test_partials.rs::named_partials"
+"do_solver::get_gradT_partials" = "crates/spyres-star/src/solver/test_partials.rs::named_partials"
+"do_solver::get_grad_ad_partials" = "crates/spyres-star/src/solver/test_partials.rs::named_partials"
+"do_solver::get_lnE_partials" = "crates/spyres-star/src/solver/test_partials.rs::named_partials"
+"do_solver::get_lnP_partials" = "crates/spyres-star/src/solver/test_partials.rs::named_partials"
+"do_solver::get_mlt_vc_partials" = "crates/spyres-star/src/solver/test_partials.rs::named_partials"
+"do_solver::get_non_nuc_neu_partials" = "crates/spyres-star/src/solver/test_partials.rs::named_partials"
+"do_solver::get_opacity_partials" = "crates/spyres-star/src/solver/test_partials.rs::named_partials"
+"do_solver::solver_test_partials" = "crates/spyres-star/src/solver/test_partials.rs::run_solver_test_partials+solver_test_partials_active"
+"do_solver::test1_partial" = "crates/spyres-star/src/solver/test_partials.rs::test1_partial"
+"do_solver::test3_partials" = "crates/spyres-star/src/solver/test_partials.rs::test3_partials"
+"do_solver::test_cell_partials" = "crates/spyres-star/src/solver/test_partials.rs::test_cell_partials"
+"do_solver::test_equ_partials" = "crates/spyres-star/src/solver/test_partials.rs::test_equ_partials"
+"do_solver::store_mix_type_str" = "crates/spyres-star/src/solver/progress.rs::mix_type_str"
+"do_solver::write_msg" = "crates/spyres-star/src/solver/progress.rs::SolverProgress::write_msg+format_111"
 
 [[files]]
 upstream_path = "star/private/tdc_hydro.f90"

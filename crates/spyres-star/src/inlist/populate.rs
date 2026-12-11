@@ -951,6 +951,7 @@ impl InlistBundle {
                 rti_log_max_boost,
                 rti_dm_for_center_eta_nondecreasing,
                 rti_d_mix_floor,
+                warning_limit_for_max_residual,
                 rti_min_m_for_d_mix_floor,
                 min_m_rti_factors_full_off,
                 max_m_rti_factors_full_on,
@@ -1063,6 +1064,12 @@ impl InlistBundle {
                 use_other_eps_grav,
                 use_other_neu,
                 use_other_kap,
+                report_solver_progress,
+                solver_show_correction_info,
+                solver_check_everything,
+                trace_solver_damping,
+                use_other_split_burn,
+                use_other_after_struct_burn_mix,
                 use_other_am_mixing,
                 use_other_eval_fp_ft,
                 use_other_eval_i_rot,
@@ -1584,11 +1591,6 @@ impl InlistBundle {
         {
             *dst = name;
         }
-        // Type-check `&controls` terminal-output keys accepted under `#147`
-        // (`star/private/star_solver.f90:194,615-617`, `star/private/rsp_step.f90:216`).
-        let _ = ctrl.try_get_bool("controls", "report_solver_progress")?;
-        let _ =
-            ctrl.try_get_f64("controls", "warning_limit_for_max_residual")?;
         ctrl.try_isize_into(
             "controls",
             &mut o.terminal_interval,

@@ -19,7 +19,7 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 | `&star_job` | 455 | 244 | 17 | 3 | 8 | 183 |
 | `&eos` | 102 | 93 | 0 | 0 | 9 | 0 |
 | `&kap` | 51 | 41 | 0 | 0 | 10 | 0 |
-| `&controls` | 1448 | 1313 | 47 | 0 | 10 | 78 |
+| `&controls` | 1448 | 1321 | 47 | 0 | 8 | 72 |
 | `&binary_job` | 37 | 33 | 0 | 1 | 1 | 2 |
 | `&binary_controls` | 179 | 173 | 0 | 0 | 3 | 3 |
 | `&astero_search_controls` | 154 | 153 | 0 | 0 | 0 | 1 |
@@ -36,8 +36,6 @@ These keys only gate or format text that MESA writes to the terminal. Strict val
 | Control | Cases |
 | :--- | ---: |
 | `&star_job::show_log_description_at_start` | 100 |
-| `&controls::warning_limit_for_max_residual` | 8 |
-| `&controls::report_solver_progress` | 7 |
 | `&star_job::show_retry_counts_when_terminate` | 6 |
 | `&star_job::show_timestep_limit_counts_when_terminate` | 6 |
 | `&controls::show_diffusion_info` | 3 |

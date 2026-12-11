@@ -385,14 +385,12 @@ pub(crate) fn set_mesh_function_data_with_controls_and_xa(
         let col = &mut vals[idx * nz..(idx + 1) * nz];
         match names[idx].as_str() {
             "E_function" => {
+                // `max(s% E_function_param, s% lnE(k)/ln10)`
+                // (`star/private/mesh_functions.f90:191-194`), operand order
+                // as audited against `mesh_functions.o` (#153).
                 for k in 0..nz {
-                    let lne = if model.ln_e.is_empty() {
-                        spyres_math::log(model.energy[k])
-                    } else {
-                        model.ln_e[k]
-                    };
                     col[k] = mw.e_function_weight
-                        * f_max_mesa(lne / LN10, mw.e_function_param);
+                        * f_max_mesa(model.ln_e[k] / LN10, mw.e_function_param);
                 }
             }
             "P_function" => {

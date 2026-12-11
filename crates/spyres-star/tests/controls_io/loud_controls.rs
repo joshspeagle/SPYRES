@@ -86,11 +86,13 @@ fn test_terminal_output_keys_pass_strict_validation_and_are_recorded() {
         "pause_before_terminate",
         "first_model_for_timing",
         "warn_run_star_extras",
-        "report_solver_progress",
-        "warning_limit_for_max_residual",
     ] {
         assert!(recorded.contains(&key), "{key} not recorded: {recorded:?}");
     }
+    // The solver reads these two (`star/private/star_solver.f90:194,
+    // 614-616`).
+    assert!(term_bundle.controls.report_solver_progress);
+    assert_eq!(term_bundle.controls.warning_limit_for_max_residual, 1.0e99);
     // The terminal header, summary and trace values are written to
     // `extra_terminal_output_file` (`star/private/do_one_utils.f90:116-501`).
     for key in [
@@ -99,6 +101,8 @@ fn test_terminal_output_keys_pass_strict_validation_and_are_recorded() {
         "write_header_frequency",
         "trace_history_value_name",
         "extra_terminal_output_file",
+        "report_solver_progress",
+        "warning_limit_for_max_residual",
     ] {
         assert!(
             CONTROLS_SUPPORTED.contains(&key),

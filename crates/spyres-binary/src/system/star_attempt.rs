@@ -191,6 +191,15 @@ fn finish_single_star_attempt_core(
     if let Some(prev) = masked_wind {
         star.controls.use_other_wind = prev;
     }
+    if std::mem::take(&mut star.aux.struct_burn_mix_redo) {
+        // A `redo` from `other_before_struct_burn_mix` or
+        // `other_after_struct_burn_mix` (`star/private/evolve.f90:678-680`)
+        // is not carried through the binary step's redo path.
+        return Err(StarError::InvalidInput(String::from(
+            "redo from other_before/after_struct_burn_mix in a binary step \
+             is not ported (binary/private/run_binary_support.f90)",
+        )));
+    }
     (
         star.controls.max_age,
         star.controls.max_age_in_seconds,

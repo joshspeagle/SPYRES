@@ -1127,3 +1127,100 @@ fn test_check_dx_rejects_missing_xa_old_snapshot() {
     .expect_err("missing xa_old");
     assert!(matches!(err, CheckFailure::Fatal(_)));
 }
+
+/// An `other_before_struct_burn_mix` returning a fixed result.
+struct FixedBeforeHook(crate::inlist::runner::ExtrasDirective);
+
+impl crate::state::aux_hooks::OtherBeforeStructBurnMix for FixedBeforeHook {
+    fn call(
+        &self,
+        _model: &mut StarModel,
+        _dt: f64,
+    ) -> Result<crate::inlist::runner::ExtrasDirective, StarError> {
+        Ok(self.0.clone())
+    }
+}
+
+#[test]
+fn test_before_struct_burn_mix_retry_redo_terminate_end_the_step() {
+    use crate::evolve::struct_burn_mix::do_struct_burn_mix;
+    use crate::inlist::runner::ExtrasDirective;
+    use crate::state::aux_hooks::{
+        OtherBeforeStructBurnMixHandle, ResultReason,
+    };
+
+    let mut base = crate::init::zams::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    base.controls.use_other_before_struct_burn_mix = true;
+    base.aux.need_to_setvars = false;
+    base.aux.step_hist.result_reason = ResultReason::Normal;
+
+    // `if (do_struct_burn_mix /= keep_going) return`
+    // (`star/private/struct_burn_mix.f90:64-67`): `retry` is a retriable
+    // failure that leaves `result_reason` alone.
+    let mut m = base.clone();
+    m.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(FixedBeforeHook(
+            ExtrasDirective::Retry,
+        )));
+    let err =
+        do_struct_burn_mix(&mut m, 1.0e8, false, true, &[]).expect_err("retry");
+    assert!(err.is_retriable());
+    assert_eq!(m.aux.step_hist.result_reason, ResultReason::Normal);
+    assert!(!m.aux.struct_burn_mix_redo);
+    assert!(!m.aux.doing_struct_burn_mix);
+
+    // `redo` flags the step driver.
+    let mut m = base.clone();
+    m.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(FixedBeforeHook(
+            ExtrasDirective::Redo,
+        )));
+    let err =
+        do_struct_burn_mix(&mut m, 1.0e8, false, true, &[]).expect_err("redo");
+    assert!(err.is_retriable());
+    assert!(m.aux.struct_burn_mix_redo);
+
+    // `terminate` ends the run with the hook's code.
+    let mut m = base.clone();
+    m.aux.other_before_struct_burn_mix =
+        Some(OtherBeforeStructBurnMixHandle::new(FixedBeforeHook(
+            ExtrasDirective::Terminate(String::from("hook_stop")),
+        )));
+    let err = do_struct_burn_mix(&mut m, 1.0e8, false, true, &[])
+        .expect_err("terminate");
+    assert!(matches!(
+        err,
+        StarError::Terminated { ref reason, .. } if reason == "hook_stop"
+    ));
+}
+
+#[test]
+fn test_use_other_split_burn_without_hook_is_an_error() {
+    use crate::evolve::struct_burn_mix::op_split_burn_zones;
+
+    let mut m = crate::init::zams::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            zbase: 0.02,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    m.controls.use_other_split_burn = true;
+    m.controls.op_split_burn_min_t = 1.0;
+    m.save_start_values().expect("save_start_values");
+    let err = op_split_burn_zones(&mut m, 1.0e8).expect_err("no hook");
+    assert!(matches!(
+        err,
+        StarError::InvalidInput(ref msg) if msg.contains("other_split_burn")
+    ));
+}

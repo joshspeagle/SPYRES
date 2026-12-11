@@ -7,18 +7,10 @@
 /// is written, `star/private/do_one_utils.f90:116-246`).
 ///
 /// Upstream uses at MESA `26.4.1`:
-/// - `report_solver_progress`: `star/defaults/controls.defaults:11456-11463`,
-///   `star/private/star_solver.f90:194,260-277,304-329,516,568-579,786-787,827-829,1724-1788`,
-///   and `star/private/rsp_step.f90:216,308,354-363`.
 /// - `show_mesh_changes`: `star/private/adjust_mesh.f90:213,440` and
 ///   `star/private/adjust_mesh_split_merge.f90:158`.
 /// - `trace_split_merge_amr`:
 ///   `star/private/adjust_mesh_split_merge.f90:129-153,181-209`.
-/// - `warning_limit_for_max_residual`:
-///   `star/defaults/controls.defaults:11632-11639`,
-///   `star/private/star_solver.f90:615-617` (saved and restored around init
-///   and relaxation in `star/private/init.f90:918-919,1122` and
-///   `star/private/relax.f90:3988,4172,4230`).
 /// - `rsp_report_limit_dt`: `star/defaults/controls.defaults:3315`,
 ///   `star/private/rsp.f90:678`, and `star/private/rsp_step.f90:260` (only
 ///   gates terminal `write(*,*)` output; `mesa_error` runs unconditionally).
@@ -31,7 +23,6 @@
 ///   `star/private/rsp_relax_env.f90:257,1276` (only gates terminal
 ///   `write(*,*)` output).
 pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
-    "report_solver_progress",
     "rsp_report_limit_dt",
     "rsp_report_undercorrections",
     "rsp_trace_rsp_build_model",
@@ -40,7 +31,6 @@ pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
     "show_diffusion_timing",
     "show_mesh_changes",
     "trace_split_merge_amr",
-    "warning_limit_for_max_residual",
 ];
 
 /// `&controls` keys in [`CONTROLS_SUPPORTED`] that are supported only at
@@ -919,6 +909,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "report_ierr",
     "report_max_infall_inside_fe_core",
     "report_min_rcond_from_dgesxv",
+    "report_solver_progress",
     "resid_norm_jump_limit",
     "restore_mesh_on_retry",
     "retry_for_v_above_clight",
@@ -1090,11 +1081,13 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "smooth_nu_st",
     "smooth_outer_xa_big",
     "smooth_outer_xa_small",
+    "solver_check_everything",
     "solver_itermin",
     "solver_itermin_until_reduce_min_corr_coeff",
     "solver_iters_timestep_limit",
     "solver_max_tries_before_reject",
     "solver_reduced_min_corr_coeff",
+    "solver_show_correction_info",
     "solver_test_partials_call_number",
     "solver_test_partials_dx_0",
     "solver_test_partials_equ_name",
@@ -1102,6 +1095,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "solver_test_partials_k",
     "solver_test_partials_k_high",
     "solver_test_partials_k_low",
+    "solver_test_partials_show_dx_var_name",
     "solver_test_partials_sink_name",
     "solver_test_partials_var_name",
     "split_amr_ignore_core_cells",
@@ -1220,6 +1214,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "total_mass_for_inject_extra_ergs_sec",
     "trace_history_value_name",
     "trace_mesh_adjust_error_in_conservation",
+    "trace_solver_damping",
     "uniform_am_nu_non_rot",
     "use_accreted_material_j",
     "use_compression_outer_bc",
@@ -1242,6 +1237,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_op_mono_alt_get_kap",
     "use_other_accreting_state",
     "use_other_adjust_mdot",
+    "use_other_after_struct_burn_mix",
     "use_other_alpha_mlt",
     "use_other_am_mixing",
     "use_other_before_struct_burn_mix",
@@ -1266,6 +1262,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_rsp_linear_analysis",
     "use_other_screening",
     "use_other_solver_monitor",
+    "use_other_split_burn",
     "use_other_surface_pt",
     "use_other_timestep_limit",
     "use_other_torque",
@@ -1302,6 +1299,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "warn_rates_for_high_temp",
     "warn_when_large_rel_run_e_err",
     "warn_when_large_virial_thm_rel_err",
+    "warning_limit_for_max_residual",
     "weak_rate_factor",
     "when_to_stop_atol",
     "when_to_stop_rtol",

@@ -64,6 +64,12 @@ pub struct HydroAuxState {
     /// Whether the model is currently inside `do_struct_burn_mix`
     /// (`doing_struct_burn_mix` in `star_data_step_work.inc`).
     pub doing_struct_burn_mix: bool,
+    /// Set by the solver partials self-test before it perturbs the
+    /// variables, so `set_vars_for_solver` skips `edit_lnR`
+    /// (`doing_check_partials`, `star/private/star_solver.f90:654`,
+    /// `star/private/solver_support.f90:1075`).
+    #[serde(default)]
+    pub doing_check_partials: bool,
     /// Current Newton iteration of the hydro solve (`solver_iter` in
     /// `star_data_step_work.inc`): `0` before the first iteration and outside
     /// the solver, set by `star_solver.f90:191,284,610` and reset to `0` by
@@ -598,6 +604,26 @@ pub struct HydroAuxState {
     /// `star/private/struct_burn_mix.f90:64-67`).
     #[serde(skip)]
     pub other_before_struct_burn_mix: Option<OtherBeforeStructBurnMixHandle>,
+    /// Optional hook run after a converged solve and `do_mix_omega`
+    /// (`other_after_struct_burn_mix`,
+    /// `star/private/struct_burn_mix.f90:204-205`).
+    #[serde(skip)]
+    pub other_after_struct_burn_mix:
+        Option<crate::state::aux_hooks::OtherAfterStructBurnMixHandle>,
+    /// Optional one-zone burner of the operator-split burn
+    /// (`other_split_burn`, `star/private/struct_burn_mix.f90:1027-1052`).
+    #[serde(skip)]
+    pub other_split_burn: Option<crate::state::aux_hooks::OtherSplitBurnHandle>,
+    /// Set when `other_before_struct_burn_mix` or
+    /// `other_after_struct_burn_mix` returned `redo`, so the step driver
+    /// redoes the step (`do_step_part2 = redo`,
+    /// `star/private/evolve.f90:678-680`); cleared by the driver.
+    #[serde(skip)]
+    pub struct_burn_mix_redo: bool,
+    /// Largest weighted species correction per cell of the last `sizeB`
+    /// (`max_abs_xa_corr(k)`, `star/private/solver_support.f90:498`).
+    #[serde(skip)]
+    pub max_abs_xa_corr: Vec<f64>,
     /// Optional custom explicit momentum source hook (`other_momentum`,
     /// `star/private/hydro_vars.f90:249-256`).
     #[serde(skip)]
@@ -772,6 +798,7 @@ impl HydroAuxState {
             rotmix: crate::rotation::mix_info::RotMixArrays::default(),
             st_start: crate::rotation::mix_info::StStartInfo::default(),
             doing_struct_burn_mix: false,
+            doing_check_partials: false,
             solver_iter: 0,
             num_solver_setvars: 0,
             total_energy: 0.0,
@@ -924,6 +951,10 @@ impl HydroAuxState {
             op_mono_factors: None,
             other_surface_pt: None,
             other_before_struct_burn_mix: None,
+            other_after_struct_burn_mix: None,
+            other_split_burn: None,
+            struct_burn_mix_redo: false,
+            max_abs_xa_corr: Vec::new(),
             other_momentum: None,
             other_after_solver_setmatrix: None,
             other_solver_monitor: None,

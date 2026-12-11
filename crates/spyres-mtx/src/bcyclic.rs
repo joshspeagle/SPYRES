@@ -46,6 +46,37 @@ use crate::lapack::{dlamch, lsame, LapackError};
 use crate::my_lapack95_unwired::{my_getf2, my_getrs};
 use crate::MtxError;
 
+/// An `A55` item of MESA's `formats` include: right-justified in 55 columns
+/// (twin of `spyres_kap::op_mono::fortran_write::a55`, which this crate cannot
+/// depend on).
+fn fmt_a55(s: &str) -> String {
+    format!("{s:>55}")
+}
+
+/// One `1PD26.16` item of MESA's `formats` include (twin of
+/// `spyres_kap::op_mono::fortran_write::d26_16`).
+fn fmt_d26_16(x: f64) -> String {
+    if x.is_nan() {
+        return format!("{:>26}", "NaN");
+    }
+    if x.is_infinite() {
+        let s = if x > 0.0 { "Infinity" } else { "-Infinity" };
+        return format!("{s:>26}");
+    }
+    let x = if x == 0.0 { 0.0 } else { x };
+    let sci = format!("{x:.16e}");
+    let (mant, exp) = sci.split_once('e').unwrap_or((sci.as_str(), "0"));
+    let e: i32 = exp.parse().unwrap_or(0);
+    let sign = if e < 0 { '-' } else { '+' };
+    let ea = e.unsigned_abs();
+    let num = if ea > 99 {
+        format!("{mant}{sign}{ea:03}")
+    } else {
+        format!("{mant}D{sign}{ea:02}")
+    };
+    format!("{num:>26}")
+}
+
 /// Minimum number of active odd or even rows required to dispatch a cyclic
 /// reduction level across the `rayon` thread pool.
 const MIN_PARALLEL_ROWS: usize = 16;
@@ -408,10 +439,26 @@ fn factor_with_dgesvx(
     )
     .map_err(|e| map_lapack_err(&e))?;
     if out.info > 0 && out.info <= nvar {
+        // `write(*,3) 'singular matrix for DGESVX', k, ierr` before
+        // `mesa_error` (`star/private/star_bcyclic.f90:654-657`).
+        println!(
+            "{}{:>12}{:>12}",
+            fmt_a55("singular matrix for DGESVX"),
+            row_idx + 1,
+            out.info
+        );
         return Err(MtxError::SingularMatrix(row_idx));
     }
     // `ierr == nvar + 1` (`rcond < eps`) is non-fatal during `factor_with_DGESVX`
-    // (`star/private/star_bcyclic.f90:658-661`).
+    // (`star/private/star_bcyclic.f90:658-661`), after its `write(*,2)` line.
+    if out.info == nvar + 1 {
+        println!(
+            "{}{:>12}{}",
+            fmt_a55("DGESVX reports bad matrix conditioning: k, rcond"),
+            row_idx + 1,
+            fmt_d26_16(out.rcond)
+        );
+    }
     transpose_square(nvar, &a, mtx_equil);
     transpose_square(nvar, &af, mtx_f);
     row_scale.copy_from_slice(&out.r);
@@ -494,10 +541,15 @@ fn solve_with_dgesvx(
     transpose_square(nvar, mtx_equil, &mut a_col);
     transpose_square(nvar, mtx_f, &mut af_col);
     transpose_square(nvar, x_mtx_row_major, &mut b_col);
-    dgesvx_factored_col_major(
+    if let Err(e) = dgesvx_factored_col_major(
         nvar, nvar, row_idx, &a_col, &af_col, ipiv, equed, row_scale,
         col_scale, &mut b_col, &mut x_col,
-    )?;
+    ) {
+        // `write(*,2) 'solve_with_DGESVX failed', k`
+        // (`star/private/star_bcyclic.f90:883-885`).
+        println!("{}{:>12}", fmt_a55("solve_with_DGESVX failed"), row_idx + 1);
+        return Err(e);
+    }
     transpose_square(nvar, &x_col, x_mtx_row_major);
     Ok(())
 }
@@ -946,10 +998,15 @@ fn factor_with_kernels(
     } else {
         Vec::new()
     };
-    let mut rconds = if options.use_dgesvx && options.report_min_rcond {
-        vec![(1.0e99_f64, 0.0_f64); nz]
-    } else {
-        Vec::new()
+    // `min_rcond_from_DGESVX = 1d99` (`star/private/star_bcyclic.f90:70-71`),
+    // lowered in factorization order under `rcond < min`
+    // (`:673-679`): `(min_rcond, 0-based row, rpgfac)`.
+    let track_rcond = options.use_dgesvx && options.report_min_rcond;
+    let mut rcond_min: (f64, Option<usize>, f64) = (1.0e99_f64, None, 0.0);
+    let mut note_rcond = |row: usize, (rc, rp): (f64, f64)| {
+        if track_rcond && rc < rcond_min.0 {
+            rcond_min = (rc, Some(row), rp);
+        }
     };
 
     let mut stride = 1usize;
@@ -991,9 +1048,7 @@ fn factor_with_kernels(
                     &mut c_scale[vec_range(j, nvar)],
                     &mut equed[j],
                 )?;
-                if !rconds.is_empty() {
-                    rconds[j] = pair;
-                }
+                note_rcond(j, pair);
             }
         } else if parallel && n_odd >= MIN_PARALLEL_ROWS {
             let blk_step = step * blk_sz;
@@ -1096,9 +1151,7 @@ fn factor_with_kernels(
             &mut c_scale[0..nvar],
             &mut equed[0],
         )?;
-        if !rconds.is_empty() {
-            rconds[0] = pair;
-        }
+        note_rcond(0, pair);
     } else {
         // Row 1 (`star/private/star_bcyclic.f90:153-169`,
         // `mtx/private/bcyclic.f90:141-150`).
@@ -1107,21 +1160,32 @@ fn factor_with_kernels(
             kernels,
             &mut d_work[0..blk_sz],
             &mut ipiv_work[0..nvar],
-        )?;
+        )
+        .inspect_err(|_| match kernels {
+            // `write(*,*) 'dense_factor failed'`
+            // (`star/private/star_bcyclic.f90:171-175`).
+            BlockKernels::StarSolveRoutines => println!(" dense_factor failed"),
+            // `write(*,*) 'row 1 factor failed in bcyclic_factor'`
+            // (`mtx/private/bcyclic.f90:146-150`).
+            BlockKernels::MyLapack95 => {
+                println!(" row 1 factor failed in bcyclic_factor");
+            }
+        })?;
     }
 
     let dgesvx_meta = if options.use_dgesvx {
         let diagnostics = if options.report_min_rcond {
-            let mut min_rcond = 1.0e99_f64;
-            let mut min_row = 0usize;
-            let mut min_rpvgrw = 0.0_f64;
-            for (k, &(rc, rp)) in rconds.iter().enumerate() {
-                if rc < min_rcond {
-                    min_rcond = rc;
-                    min_row = k;
-                    min_rpvgrw = rp;
-                }
-            }
+            let (min_rcond, min_row, min_rpvgrw) = rcond_min;
+            // No `rcond < 1d99` (every `rcond` NaN) leaves
+            // `k_min_rcond_from_DGESVX` and `rpgfac` unset before the report
+            // line reads them (`star/private/star_bcyclic.f90:186-189`); there
+            // is no defined value to reproduce (#169).
+            let Some(min_row) = min_row else {
+                return Err(MtxError::InvalidParameter(
+                    "report_min_rcond_from_DGESXV: no rcond below 1d99, so \
+                     k_min_rcond_from_DGESVX is unset (star_bcyclic.f90:186-189)",
+                ));
+            };
             Some(DgesvxDiagnostics {
                 min_rcond,
                 min_rcond_row: min_row,
@@ -1280,7 +1344,7 @@ pub fn bcyclic_solve(
         }
     }
 
-    if let Some(ref meta) = factor.dgesvx_meta {
+    let root = if let Some(ref meta) = factor.dgesvx_meta {
         solve1_with_dgesvx(
             nvar,
             0,
@@ -1291,7 +1355,7 @@ pub fn bcyclic_solve(
             &meta.r_scale[0..nvar],
             &meta.c_scale[0..nvar],
             &mut rhs[0..nvar],
-        )?;
+        )
     } else {
         solve_block(
             nvar,
@@ -1299,7 +1363,13 @@ pub fn bcyclic_solve(
             &factor.d_work[0..blk_sz],
             &factor.ipiv_work[0..nvar],
             &mut rhs[0..nvar],
-        )?;
+        )
+    };
+    if let Err(e) = root {
+        // `write(*,*) 'failed in my_getrs1'`
+        // (`star/private/star_bcyclic.f90:768-773`).
+        println!(" failed in my_getrs1");
+        return Err(e);
     }
 
     back_substitute_bcyclic(

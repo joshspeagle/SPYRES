@@ -51,6 +51,45 @@ fn set_nonzero_ierr_if_retriable(model: &mut StarModel, err: &StarError) {
     }
 }
 
+/// The error that carries a non-`keep_going` result of
+/// `other_before_struct_burn_mix` or `other_after_struct_burn_mix` out of the
+/// step (`do_step_part2 = do_struct_burn_mix(...)`,
+/// `star/private/evolve.f90:678-680`): `retry` is a retriable failure that
+/// leaves `result_reason` alone, `redo` sets `aux.struct_burn_mix_redo` for
+/// the step driver, and `terminate` ends the run with the hook's
+/// termination code. `keep_going` is not an error and must not be passed.
+pub(crate) fn struct_burn_mix_directive_error(
+    model: &mut StarModel,
+    directive: crate::inlist::runner::ExtrasDirective,
+    hook: &str,
+) -> StarError {
+    use crate::inlist::runner::ExtrasDirective;
+    match directive {
+        ExtrasDirective::KeepGoing => StarError::InvalidInput(format!(
+            "{hook}: keep_going is not a step failure"
+        )),
+        ExtrasDirective::Retry => {
+            StarError::ConvergenceFailure(format!("{hook} returned retry"))
+        }
+        ExtrasDirective::Redo => {
+            model.aux.struct_burn_mix_redo = true;
+            StarError::ConvergenceFailure(format!("{hook} returned redo"))
+        }
+        ExtrasDirective::Terminate(reason) => StarError::Terminated {
+            model_number: model.model_number_old + 1,
+            reason,
+        },
+        ExtrasDirective::TerminateBlank => {
+            model.aux.step_hist.termination_code = Some(String::new());
+            StarError::Terminated {
+                model_number: model.model_number_old + 1,
+                reason: String::new(),
+            }
+        }
+        ExtrasDirective::Error(msg) => StarError::ConvergenceFailure(msg),
+    }
+}
+
 /// Maps a `solve_henyey_step` outcome onto upstream `do_solver`
 /// `result_reason` codes (`star/private/struct_burn_mix.f90:549-601`).
 ///
@@ -209,6 +248,25 @@ pub fn op_split_burn_zones(
     let weak_rate_factor = model.controls.weak_rate_factor;
     let eos_cfg = &model.eos_config;
 
+    // `other_split_burn` replaces the one-zone burners when
+    // `use_other_split_burn` is set (`star/private/struct_burn_mix.f90:1027`).
+    // Without an installed routine upstream calls a null procedure pointer
+    // (`star_data/public/star_data_procedures.inc:111`), and the null
+    // routine leaves `avg_eps_nuc`, `eps_neu_total` and `naccpt` unset
+    // (`star/other/other_split_burn.f90`) before `burn1_zone` reads them
+    // (`star/private/struct_burn_mix.f90:1107, 1130`): undefined, so an
+    // explicit error (#1679).
+    let split_hook = if model.controls.use_other_split_burn {
+        Some(model.aux.other_split_burn.clone().ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "use_other_split_burn = .true. requires an other_split_burn \
+                 hook (star/private/struct_burn_mix.f90:1027-1052)",
+            ))
+        })?)
+    } else {
+        None
+    };
+    let burn_steps_hard_limit = model.controls.burn_steps_hard_limit;
     let burn_zone = |k: usize| -> Result<SplitZoneOutcome, StarError> {
         let start_x = &model.xa[k * species..(k + 1) * species];
         let log_t = model.ln_t[k] / LN10;
@@ -232,7 +290,46 @@ pub fn op_split_burn_zones(
         }
 
         let (ending_x, avg_raw, eps_neu, _burn_cats, _nstep_zone, naccpt_zone) =
-            if model.t[k] >= min_t_var {
+            if let Some(hook) = split_hook.as_ref() {
+                // `star/private/struct_burn_mix.f90:1027-1052`: constant
+                // `log10T`, `log10Rho` and `eta`, `stptry = 0`, `ending_x`
+                // and `eps_nuc_categories` passed `intent(inout)`.
+                let args = crate::state::aux_hooks::OtherSplitBurnArgs {
+                    model,
+                    k,
+                    dt,
+                    starting_x: start_x,
+                    log10_t: log_t,
+                    log10_rho: log_rho,
+                    eta: model.eta[k],
+                    screening_mode,
+                    stptry: 0.0,
+                    max_steps: burn_steps_hard_limit,
+                    eps: burn_eps,
+                    odescal: burn_odescal,
+                    eps_nuc_categories: model.aux.eps_nuc_categories[k],
+                };
+                let out = hook.0.call(&args).map_err(|e| {
+                    StarError::MicrophysicsError(format!(
+                        "other_split_burn failed at zone {k}: {e}"
+                    ))
+                })?;
+                if out.ending_x.len() != species {
+                    return Err(StarError::InvalidInput(format!(
+                        "other_split_burn at zone {k} returned {} mass \
+                         fractions for {species} species",
+                        out.ending_x.len()
+                    )));
+                }
+                (
+                    out.ending_x,
+                    out.avg_eps_nuc,
+                    out.eps_neu_total,
+                    out.eps_nuc_categories,
+                    0,
+                    out.naccpt,
+                )
+            } else if model.t[k] >= min_t_var {
                 let input = BurnConstDensityInput {
                     t_start: 0.0,
                     t_end: dt,
@@ -331,7 +428,7 @@ pub fn op_split_burn_zones(
         // `starting_log10T*ln10` and `T = exp(lnT)` (`:1075-1076`,
         // `star_utils.f90:497-498`) before `do1_net` reads
         // `log10_T = lnT/ln10` and `T` (`net.f90:185-187`).
-        let const_density = model.t[k] >= min_t_var;
+        let const_density = split_hook.is_none() && model.t[k] >= min_t_var;
         let (net_t, net_log_t) = if const_density {
             let ln_t_restored = log_t * LN10;
             (spyres_math::exp(ln_t_restored), ln_t_restored / LN10)
@@ -396,7 +493,9 @@ pub fn op_split_burn_zones(
 
     let mut max_burn_iters = 0_usize;
     // Upstream calls `do_eos_for_cell` for each zone right after `burn1_zone`
-    // returns (`struct_burn_mix.f90:896-907`). It is not ported here: the
+    // returns (`star/private/struct_burn_mix.f90:901-907`). SPYRES does not
+    // repeat that call, because nothing reads what it stores: its failure
+    // path is the `k_bad` path above (#1668), the
     // trailing `do1_net` in `burn1_zone` (`:1111`) runs before it and reads
     // only `xa(:,k)`, `T`, `lnT`, `rho`, `lnd`, `abar`, `zbar`, `z2bar`, `ye`,
     // `eta`, `d_eos_dlnT(i_eta)`, `d_eos_dlnd(i_eta)` and the rate factors
@@ -828,11 +927,15 @@ pub fn do_struct_burn_mix(
         match res {
             Ok(crate::inlist::runner::ExtrasDirective::KeepGoing) => {}
             Ok(other) => {
-                model.controls.op_split_burn = saved_op_split;
-                return Err(StarError::InvalidInput(format!(
-                    "other_before_struct_burn_mix returned {other:?}: only \
-                     keep_going is ported (struct_burn_mix.f90:64-67)"
-                )));
+                // `if (do_struct_burn_mix /= keep_going) return`
+                // (`star/private/struct_burn_mix.f90:66`): the hook's result
+                // is the step's, with whatever controls it read.
+                model.aux.doing_struct_burn_mix = false;
+                return Err(struct_burn_mix_directive_error(
+                    model,
+                    other,
+                    "other_before_struct_burn_mix",
+                ));
             }
             Err(e) => {
                 model.controls.op_split_burn = saved_op_split;

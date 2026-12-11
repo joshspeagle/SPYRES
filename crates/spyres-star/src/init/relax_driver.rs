@@ -85,14 +85,13 @@ pub(crate) trait RelaxHooks {
 }
 
 /// The values `save_stuff` stores and `restore_stuff` puts back
-/// (`star/private/relax.f90:4173-4283`). `warning_limit_for_max_residual`
-/// only affects terminal output, which `SPYRES` does not print (`#147`), so
-/// it is not kept.
+/// (`star/private/relax.f90:4173-4283`).
 #[derive(Clone)]
 struct SavedStuff {
     do_history_file: bool,
     recent_log_header: i64,
     write_profiles_flag: bool,
+    warning_limit_for_max_residual: f64,
     mass_change: f64,
     reimers_scaling_factor: f64,
     blocker_scaling_factor: f64,
@@ -153,6 +152,7 @@ impl SavedStuff {
             do_history_file: c.output.do_history_file,
             recent_log_header: model.aux.step_hist.recent_log_header,
             write_profiles_flag: c.output.write_profiles_flag,
+            warning_limit_for_max_residual: c.warning_limit_for_max_residual,
             mass_change: c.mass_change,
             reimers_scaling_factor: c.reimers_scaling_factor,
             blocker_scaling_factor: c.blocker_scaling_factor,
@@ -214,6 +214,8 @@ impl SavedStuff {
         c.output.do_history_file = self.do_history_file;
         c.output.write_profiles_flag = self.write_profiles_flag;
         model.aux.step_hist.recent_log_header = self.recent_log_header;
+        // `star/private/relax.f90:4230`.
+        c.warning_limit_for_max_residual = self.warning_limit_for_max_residual;
         c.mass_change = self.mass_change;
         c.reimers_scaling_factor = self.reimers_scaling_factor;
         c.blocker_scaling_factor = self.blocker_scaling_factor;
@@ -277,6 +279,8 @@ fn override_controls_for_relax(model: &mut StarModel) {
     let c = &mut model.controls;
     c.output.do_history_file = false;
     c.output.write_profiles_flag = false;
+    // `star/private/relax.f90:3988`.
+    c.warning_limit_for_max_residual = 1.0e99;
     c.max_number_retries = c.relax_max_number_retries;
     c.use_gold_tolerances = c.relax_use_gold_tolerances;
     c.steps_before_use_gold_tolerances = -1;
