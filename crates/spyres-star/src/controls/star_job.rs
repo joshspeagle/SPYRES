@@ -166,6 +166,7 @@ pub struct StarJobControls {
     /// (`change_initial_net`, `star/job/run_star_support.f90:1666, 1695,
     /// 1912`); the only flag `build_rsp_model` reads
     /// (`star/private/rsp.f90:82`).
+    #[serde(default)]
     pub change_initial_net: bool,
     /// Target nuclear reaction network name (`new_net_name`).
     pub new_net_name: String,

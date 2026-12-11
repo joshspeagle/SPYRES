@@ -196,17 +196,23 @@ pub fn virial_thm_rel_err_exceeds_warn_limit(model: &StarModel) -> Option<f64> {
 /// (`evolve_support.f90:296`). An `RSP_flag` star, whose RSP block is not
 /// ported yet, still gets the SPYRES snapshot of
 /// [`crate::io::photo_io::try_write_photo_bytes`] (`#1024`).
-/// Returns `Ok(None)` if `case_dir` no longer exists (for example, when an
-/// in-memory benchmark caller already dropped its temporary staging directory).
+///
+/// `case_dir` stands for MESA's working directory. A missing `case_dir` is
+/// an I/O error: `output_to_file` fails its `open` and `finish_step`
+/// terminates with `nonzero_ierr` (`star/private/evolve.f90:2352-2358`,
+/// `evolve_support.f90:293-299`). With an empty `photo_directory`, MESA
+/// builds `'/' // num_str` (`evolve_support.f90:263`) but never opens it:
+/// `folder_exists('')` is false, so `output_to_file` calls `mkdir('')`
+/// (`:291`), whose `c_mkdir_p("")` fails (`mkdir("")` is `ENOENT`,
+/// `utils/private/utils_c_system.c:44-50, 57-90`), and `mkdir` stops the
+/// run with `mesa_error` (`utils/public/utils_lib.f90:856-861`). That is
+/// the I/O error returned here (#1616).
 pub(super) fn write_photo_to_case_dir(
     model: &StarModel,
     case_dir: &Path,
     explicit_filename: &str,
     ctx: &crate::io::photo_mesa_build::MesaPhotoContext,
 ) -> Result<Option<PathBuf>, StarError> {
-    if !case_dir.exists() {
-        return Ok(None);
-    }
     if !case_dir.is_dir() {
         return Err(StarError::IoError(format!(
             "photo output case_dir '{}' is not a directory",
@@ -216,10 +222,16 @@ pub(super) fn write_photo_to_case_dir(
     let trimmed_explicit = explicit_filename.trim();
     let mut mesa_name = trimmed_explicit.to_owned();
     let out_path = if trimmed_explicit.is_empty() {
-        let photo_dir = model.controls.output.photo_directory.trim();
+        // Fortran `trim` drops trailing blanks only.
+        let photo_dir = model.controls.output.photo_directory.trim_end();
         if photo_dir.is_empty() {
-            return Err(StarError::InvalidInput(String::from(
-                "'&controls::photo_directory' must be non-empty when writing photos",
+            // `call mkdir(trim(s% photo_directory))` with an empty name
+            // fails and calls `mesa_error` (`evolve_support.f90:291`,
+            // `utils/public/utils_lib.f90:856-861`).
+            return Err(StarError::IoError(String::from(
+                "mkdir failed for '' (photo_directory is empty; \
+                 star/private/evolve_support.f90:291, \
+                 utils/public/utils_lib.f90:856-861)",
             )));
         }
         let dir_path = case_dir.join(photo_dir);

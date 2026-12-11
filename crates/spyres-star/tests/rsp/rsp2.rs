@@ -253,6 +253,11 @@ fn build_rsp2_jacobian_test_model() -> StarModel {
 
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
+    // `finish_load_model` runs before the `RSP2` remesh and lets a star
+    // without saved `mlt_vc` set it (`star/private/read_model.f90:157-159`);
+    // a built star starts with `okay_to_set_mlt_vc = .false.`
+    // (`star/private/init.f90:541`).
+    model.aux.okay_to_set_mlt_vc = true;
     spyres_star::rsp::rsp2_remesh::seed_rsp2_w_from_mlt_vc_if_needed(
         &mut model,
     )

@@ -61,11 +61,12 @@ pub(crate) fn timestep_controller_with_extras(
     let skip_hard_limit = if model.controls.ts_stop.never_skip_hard_limits {
         false
     } else {
-        (model.aux.step_hist.timestep_hold > 0
-            && model.aux.step_hist.timestep_hold >= model.model_number)
+        // `skip_hard_limit = (s% timestep_hold >= s% model_number) .or. ...`
+        // (`star/private/timestep.f90:110-112`).
+        (model.aux.step_hist.timestep_hold >= model.model_number as i64)
             || (model.controls.ts_stop.relax_hard_limits_after_retry
                 && model.aux.step_hist.model_number_for_last_retry
-                    == Some(model.model_number))
+                    == model.model_number as i64)
     };
 
     let varcontrol = eval_varcontrol(model)?;
@@ -204,7 +205,27 @@ pub(crate) fn timestep_controller_with_extras(
                 &mut dt_limit_ratio[$tl - 1]
             };
         }
-        let int_limit = |r: Result<f64, String>| r.map_err(CheckFailure::Retry);
+        // `check_integer_limit` (`timestep.f90:383-408`) with default-integer
+        // arguments; a hard-limit retry sets `s% retry_message`.
+        let report_hard = c.output.report_dt_hard_limit_retries;
+        let model_number = model.model_number as i64;
+        let int_limit = |limit: i64,
+                         hard_limit: i64,
+                         value: i64,
+                         msg: &str,
+                         dt_limit_ratio: &mut f64| {
+            check_integer_limit(
+                report_hard,
+                model_number,
+                limit,
+                hard_limit,
+                value,
+                msg,
+                skip_hard_limit,
+                dt_limit_ratio,
+            )
+            .map_err(CheckFailure::Retry)
+        };
 
         // `check_solver_iters_timestep_limit` (`timestep.f90:427-445`): start
         // from `solver_iters_timestep_limit` (which `relax.f90:3999-4000`
@@ -220,74 +241,75 @@ pub(crate) fn timestep_controller_with_extras(
         if model.using_gold_tolerances {
             solver_lim = ts.gold_solver_iters_timestep_limit;
         }
-        let solver_iters = if model.used_extra_iter_in_solver_for_accretion {
-            sh.last_solver_iterations.saturating_sub(1)
-        } else {
-            sh.last_solver_iterations
-        };
-        run!(tlim::SOLVER, {
-            int_limit(check_integer_limit(
-                solver_lim,
+        // `iters = iters - 1` (`timestep.f90:441`) may go to -1.
+        let mut solver_iters = sh.last_solver_iterations as i64;
+        if model.used_extra_iter_in_solver_for_accretion {
+            solver_iters -= 1;
+        }
+        run!(
+            tlim::SOLVER,
+            int_limit(
+                solver_lim as i64,
                 -1,
                 solver_iters,
                 "num_solver_iterations",
-                skip_hard_limit,
-            ))
-            .map(|r| dt_limit_ratio[tlim::SOLVER - 1] = r)
-        });
+                slot!(tlim::SOLVER),
+            )
+        );
 
         // `check_burn_steps_limit` (`timestep.f90:411-424`).
-        let max_lnt_start =
-            super::timestep::maxval_mesa(&model.ln_t_start[..model.nz]);
+        // `maxval(s% T_start(1:s%nz)) < s% op_split_burn_min_T`
+        // (`timestep.f90:418`), on the stored `T_start`
+        // (`star/private/hydro_vars.f90:724-727`).
         if c.op_split_burn
-            && spyres_math::exp(max_lnt_start) >= c.op_split_burn_min_t
+            && not_less_than(
+                super::timestep::maxval_mesa(&model.aux.t_start[..model.nz]),
+                c.op_split_burn_min_t,
+            )
         {
-            let max_burn_steps = model
-                .aux
-                .burn_num_iters
+            // `maxval(..., mask=...)` of no element is the most negative
+            // default integer.
+            let max_burn_steps = model.aux.burn_num_iters[..model.nz]
                 .iter()
-                .zip(model.t.iter())
-                .take(model.nz)
-                .filter_map(|(&iters, &t_k)| {
-                    (t_k > c.op_split_burn_min_t).then_some(iters)
-                })
+                .zip(&model.t[..model.nz])
+                .filter(|&(_, &t_k)| t_k > c.op_split_burn_min_t)
+                .map(|(&iters, _)| iters as i64)
                 .max()
-                .unwrap_or(0);
-            run!(tlim::NUM_BURN_STEPS, {
-                int_limit(check_integer_limit(
-                    ts.burn_steps_limit,
-                    isize::try_from(c.burn_steps_hard_limit)
-                        .unwrap_or(isize::MAX),
+                .unwrap_or(i64::from(i32::MIN));
+            run!(
+                tlim::NUM_BURN_STEPS,
+                int_limit(
+                    ts.burn_steps_limit as i64,
+                    c.burn_steps_hard_limit as i64,
                     max_burn_steps,
                     "num_burn_solver_steps",
-                    skip_hard_limit,
-                ))
-                .map(|r| dt_limit_ratio[tlim::NUM_BURN_STEPS - 1] = r)
-            });
+                    slot!(tlim::NUM_BURN_STEPS),
+                )
+            );
         }
         // `check_diffusion_steps_limit` and `check_diffusion_iters_limit`
         // (`timestep.f90:448-473`).
         if c.do_element_diffusion {
-            run!(tlim::NUM_DIFF_SOLVER_STEPS, {
-                int_limit(check_integer_limit(
-                    ts.diffusion_steps_limit,
-                    ts.diffusion_steps_hard_limit,
-                    sh.num_diffusion_solver_steps,
+            run!(
+                tlim::NUM_DIFF_SOLVER_STEPS,
+                int_limit(
+                    ts.diffusion_steps_limit as i64,
+                    ts.diffusion_steps_hard_limit as i64,
+                    sh.num_diffusion_solver_steps as i64,
                     "num_diffusion_solver_steps",
-                    skip_hard_limit,
-                ))
-                .map(|r| dt_limit_ratio[tlim::NUM_DIFF_SOLVER_STEPS - 1] = r)
-            });
-            run!(tlim::NUM_DIFF_SOLVER_ITERS, {
-                int_limit(check_integer_limit(
-                    ts.diffusion_iters_limit,
-                    ts.diffusion_iters_hard_limit,
-                    sh.num_diffusion_solver_iters,
+                    slot!(tlim::NUM_DIFF_SOLVER_STEPS),
+                )
+            );
+            run!(
+                tlim::NUM_DIFF_SOLVER_ITERS,
+                int_limit(
+                    ts.diffusion_iters_limit as i64,
+                    ts.diffusion_iters_hard_limit as i64,
+                    sh.num_diffusion_solver_iters as i64,
                     "num_diffusion_solver_iters",
-                    skip_hard_limit,
-                ))
-                .map(|r| dt_limit_ratio[tlim::NUM_DIFF_SOLVER_ITERS - 1] = r)
-            });
+                    slot!(tlim::NUM_DIFF_SOLVER_ITERS),
+                )
+            );
         }
 
         // `check_dX` reports its hard-limit retry under `Tlim_dX_div_X`
@@ -530,7 +552,9 @@ pub(crate) fn timestep_controller_with_extras(
     // `star/private/timestep.f90:366`: record the pre-cap winning limiter.
     model.aux.step_hist.record_dt_why(i_limit)?;
 
-    let bad_dt_next = apply_post_limit_caps(model, &mut dt_next, &mut i_limit)?;
+    // `do_timestep_limits` returned `keep_going` on this path.
+    let bad_dt_next =
+        apply_post_limit_caps(model, &mut dt_next, &mut i_limit, true)?;
     let reason = reason_for_tlim(i_limit);
     model.dt_next = dt_next;
     model.why_tlim = i_limit;
@@ -581,8 +605,9 @@ fn finalize_early_timestep_limit(
         crate::state::aux_hooks::ResultReason::TimestepLimits;
     let mut i_limit = why;
     let mut dt_next = model.dt_next;
+    // Every early return is a non-`keep_going` result (`redo` included).
     let capped_action =
-        apply_post_limit_caps(model, &mut dt_next, &mut i_limit)?;
+        apply_post_limit_caps(model, &mut dt_next, &mut i_limit, false)?;
     model.why_tlim = i_limit;
     model.dt_next = dt_next;
     let was_capped = capped_action.is_some();
@@ -603,10 +628,13 @@ fn finalize_early_timestep_limit(
 /// Applies `force_timestep`, `max_timestep` / `max_years_for_timestep`,
 /// `timestep_hold`, and the `is_bad_num(dt_next)` termination guard at the end
 /// of `timestep_controller` (`star/private/timestep.f90:49-77`).
+/// `keep_going` says whether `do_timestep_limits` returned `keep_going`,
+/// which gates the `timestep_hold` report (`timestep.f90:66-68`).
 fn apply_post_limit_caps(
     model: &StarModel,
     dt_next: &mut f64,
     i_limit: &mut usize,
+    keep_going: bool,
 ) -> Result<Option<TimestepAction>, StarError> {
     let c = &model.controls;
     let ts = &c.ts_stop;
@@ -640,11 +668,18 @@ fn apply_post_limit_caps(
         *dt_next = max_dt;
         *i_limit = tlim::MAX_TIMESTEP;
     }
-    if model.aux.step_hist.timestep_hold > model.model_number
+    if model.aux.step_hist.timestep_hold > model.model_number as i64
         && *dt_next > model.dt
     {
         *dt_next = model.dt;
         *i_limit = tlim::TIMESTEP_HOLD;
+        if c.output.report_dt_hard_limit_retries && keep_going {
+            // `write(*,3)` (`timestep.f90:66-68`): both items are integers.
+            crate::evolve::timestep_checks::emit_timestep_hold_report(
+                model.aux.step_hist.timestep_hold,
+                model.model_number as i64,
+            );
+        }
     }
     if !dt_next.is_finite() {
         if c.stop_for_bad_nums {
@@ -657,4 +692,10 @@ fn apply_post_limit_caps(
         ))));
     }
     Ok(None)
+}
+
+/// `.not. (x < y)`: true for a NaN operand, unlike `x >= y`.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
+fn not_less_than(x: f64, y: f64) -> bool {
+    !(x < y)
 }

@@ -110,7 +110,11 @@ pub(crate) fn init_rsp_model_from_bundle(
     let job = &bundle.job;
     let controls = &bundle.controls;
 
-    if job.create_rsp_model {
+    // `do_load1_star` takes `load_saved_model` and
+    // `create_pre_main_sequence_model` ahead of `create_RSP_model`
+    // (`star/job/run_star_support.f90:1629-1671`).
+    if job.create_rsp_model && !job.load_saved_model && !job.create_pre_ms_model
+    {
         let mut model = if controls.rsp.use_other_rsp_build_model {
             // `build_rsp_model` (`star/private/rsp.f90:70-136`): the star is
             // set up, the hook builds on it (typically through
@@ -213,6 +217,18 @@ pub(crate) fn init_rsp_model_from_bundle(
             Some(&bundle.case_dir),
         )?;
         if m.controls.rsp_flag {
+            // `if (s% dt_next < 0) s% dt_next = yrs_for_init_timestep(s)*secyer`
+            // after `do_read_saved_model`, before `finish_load_model` runs
+            // `rsp_setup_part1` (`star/private/init.f90:932, 1046`).
+            if m.dt_next < 0.0 {
+                m.dt_next = crate::init::zams::yrs_for_init_timestep(
+                    m.controls.initial_mass,
+                ) * SECYER;
+            }
+            // `do_star_job_controls_before` sets `s% tau_base` before the
+            // load (`star/job/run_star_support.f90:1546`).
+            m.tau_base =
+                crate::hydro::brunt_surf::get_atm_tau_base(&m.controls)?;
             m.controls.v_flag = true;
             m.eos_config = bundle.eos_config;
             m.kap_config = bundle.kap_config.clone();

@@ -264,7 +264,11 @@ def test_finish_step_terminates_when_shock_reaches_stop_m() -> None:
     state = _step_state(shock_mass=1.5, net_iso_ni56=0, net_iso_co56=0)
     state["x_ctrl"][1] = 1.5
     res = star_ccsn_iip.CcsnIIpStarExtras().extras_finish_step(state)
-    assert res == ("terminate", "shock has reached target location")
+    assert res == {
+        "action": "terminate",
+        "message": "shock has reached target location",
+        "termination_code_slot": "t_extras_finish_step",
+    }
     state["shock_mass"] = math.nextafter(1.5, 0.0)
     assert (
         star_ccsn_iip.CcsnIIpStarExtras().extras_finish_step(state)

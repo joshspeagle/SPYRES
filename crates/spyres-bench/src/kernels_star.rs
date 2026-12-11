@@ -41,8 +41,13 @@ pub fn make_star_bench_zams_model(nz: usize) -> StarModel {
         ..StarControls::default()
     };
     let job = StarJobControls::default();
-    let base = load_zams_model(controls.clone(), job.clone())
+    let mut base = load_zams_model(controls.clone(), job.clone())
         .expect("valid 4.0 Msun ZAMS model");
+    // `model_builder` leaves `s% dt = 0` (`star/private/init.f90:896`); the
+    // step sets `s% dt = s% dt_next` before any kernel runs
+    // (`star/private/evolve.f90:1915`). The kernels here run outside a step,
+    // so the bench takes that step-start value itself.
+    base.dt = base.dt_next;
     if nz == base.nz {
         return base;
     }

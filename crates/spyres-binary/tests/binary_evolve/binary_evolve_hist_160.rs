@@ -296,6 +296,9 @@ fn test_binary_history_star_column_order_and_append() {
     sys.controls.append_to_star_history = true;
     sys.model_number = 1;
     sys.donor.model_number = 1;
+    // First model: `need_to_update_history_now = doing_first_model_of_run`
+    // (`star/private/evolve.f90:1942`).
+    sys.donor.aux.step_hist.need_to_update_history_now = true;
 
     let out_dir = tmp.path().join("out");
     let case_dir = tmp.path().join("case");

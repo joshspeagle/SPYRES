@@ -95,8 +95,16 @@ pub fn verify_photo_restart_parity<E: StarExtras + ?Sized>(
     // directory, where `read_map_specs` opens `RSP_map_columns_filename`
     // (`star/private/rsp.f90:585-590`) and the RSP step writes its LOGS files
     // (`rsp.f90:519, 885`), so the restarted model keeps the run's paths.
-    restarted.aux.rsp.case_dir.clone_from(&continued.aux.rsp.case_dir);
-    restarted.aux.rsp.log_dir.clone_from(&continued.aux.rsp.log_dir);
+    restarted
+        .aux
+        .rsp
+        .case_dir
+        .clone_from(&continued.aux.rsp.case_dir);
+    restarted
+        .aux
+        .rsp
+        .log_dir
+        .clone_from(&continued.aux.rsp.log_dir);
     // Nor does it hold the rates state, which upstream keeps in process
     // globals (#1656). A MESA restart is a new process that defines the
     // photo's net first; its reaction order matches the continued run's

@@ -858,9 +858,10 @@ pub fn star_skips_hard_limits(star: &StarModel) -> bool {
         return false;
     }
     let sh = &star.aux.step_hist;
-    (sh.timestep_hold > 0 && sh.timestep_hold >= star.model_number)
+    i64::try_from(star.model_number).is_ok_and(|n| sh.timestep_hold >= n)
         || (ts.relax_hard_limits_after_retry
-            && sh.model_number_for_last_retry == Some(star.model_number))
+            && i64::try_from(star.model_number)
+                == Ok(sh.model_number_for_last_retry))
 }
 
 /// Updates Eddington-limited point-mass accretion accounting fields on `out`.

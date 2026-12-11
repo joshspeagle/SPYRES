@@ -230,6 +230,9 @@ fn test_solver_itermin_and_adjust_correction_backtracking_converge() {
         StarJobControls::default(),
     )
     .expect("zams");
+    // A loaded star has `dt = 0` (`star/private/init.f90:896`); this
+    // standalone call takes the step `dt = dt_next` the driver would.
+    m.dt = m.dt_next;
     m.doing_first_model_of_run = false;
     m.solver_skip_global_corr_coeff_limit = false;
     set_hydro_vars(&mut m, false, false).expect("hydro");
@@ -418,7 +421,7 @@ fn test_restore_mesh_on_retry_false_keeps_remeshed_grid_and_true_restores() {
 }
 
 #[test]
-fn test_restore_from_old_restores_center_scalars_time_and_mlt_vc() {
+fn test_restore_from_old_restores_center_scalars_and_mlt_vc_but_not_time() {
     let mut m = load_zams_model(
         StarControls {
             initial_mass: 1.0,
@@ -454,7 +457,9 @@ fn test_restore_from_old_restores_center_scalars_time_and_mlt_vc() {
     assert_eq!(m.r_center.to_bits(), 2.0e8_f64.to_bits());
     assert_eq!(m.l_center.to_bits(), 3.0e31_f64.to_bits());
     assert_eq!(m.v_center.to_bits(), (-1.5e4_f64).to_bits());
-    assert_eq!(m.time_sec.to_bits(), 1.25e10_f64.to_bits());
+    // `set_current_to_old` leaves `time` alone; `do_step_part2` sets
+    // `time = time_old + dt` (`star/private/evolve.f90:567`).
+    assert_eq!(m.time_sec.to_bits(), 9.0e10_f64.to_bits());
     let got_vc: Vec<u64> = m.mlt_vc.iter().map(|v| v.to_bits()).collect();
     assert_eq!(got_vc, want_vc);
 }
@@ -585,6 +590,9 @@ fn test_redo_limit_terminates_and_delta_mdot_hard_limit_retries() {
     spyres_star::io::report::set_phot_info(&mut mdot_model);
     mdot_model.aux.step_hist.total_energy_end = -1.0e48;
     mdot_model.doing_first_model_of_run = false;
+    // `do_struct_burn_mix` calls `save_start_values` before the timestep
+    // checks read the `*_start` arrays (`star/private/struct_burn_mix.f90:163`).
+    mdot_model.save_start_values().expect("save_start_values");
     mdot_model.aux.step_hist.mstar_dot_old = -1.0e-8 * M_SUN / SECYER;
     mdot_model.mstar_dot = -1.0e-6 * M_SUN / SECYER;
     mdot_model.controls.mix_wind.delta_mdot_hard_limit = 0.5;
@@ -620,6 +628,9 @@ fn test_timestep_checks_match_177_and_253() {
         .mixing_type
         .fill(spyres_const::MixingType::NoMixing);
     ts_model.save_old_values();
+    // `do_struct_burn_mix` calls `save_start_values` before the timestep
+    // checks read the `*_start` arrays (`star/private/struct_burn_mix.f90:163`).
+    ts_model.save_start_values().expect("save_start_values");
     ts_model.dt = 100.0;
     ts_model.controls.ts_stop.use_dt_low_pass_controller = false;
     ts_model.controls.ts_stop.min_timestep_factor = 0.0;
@@ -1025,6 +1036,9 @@ fn test_gold_solver_iters_timestep_limit_overrides_relax_limit() {
     m.aux.step_hist.total_energy_end = -1.0e48;
     m.doing_first_model_of_run = false;
     m.save_old_values();
+    // `do_struct_burn_mix` calls `save_start_values` before the timestep
+    // checks read the `*_start` arrays (`star/private/struct_burn_mix.f90:163`).
+    m.save_start_values().expect("save_start_values");
     m.dt = 100.0;
     m.controls.ts_stop.use_dt_low_pass_controller = false;
     m.controls.ts_stop.min_timestep_factor = 0.0;
@@ -1073,6 +1087,9 @@ fn test_zero_max_tries_runs_one_iteration_before_failing() {
         StarJobControls::default(),
     )
     .expect("zams");
+    // A loaded star has `dt = 0` (`star/private/init.f90:896`); this
+    // standalone call takes the step `dt = dt_next` the driver would.
+    m.dt = m.dt_next;
     m.doing_first_model_of_run = false;
     set_hydro_vars(&mut m, false, false).expect("hydro");
     m.save_start_values().expect("start");

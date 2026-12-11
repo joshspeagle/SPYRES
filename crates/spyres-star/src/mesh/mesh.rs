@@ -698,6 +698,11 @@ impl StarModel {
         // `s% gam_start(k) = s% gam(k)` (`star/private/struct_burn_mix.f90:320`).
         self.gam_start.clone_from(&self.gam);
         self.energy_start.clone_from(&self.energy);
+        // `s% ye_start(k) = s% ye(k)` and `s% eps_nuc_start(k) = s% eps_nuc(k)`
+        // (`star/private/struct_burn_mix.f90:309, 311, 327`), the only
+        // writes of either upstream.
+        self.ye_start.clone_from(&self.ye);
+        self.eps_nuc_start.clone_from(&self.eps_nuc);
         // `save_start_values` leaves `total_internal_energy_old` alone
         // (`star/private/struct_burn_mix.f90:268-356`): it is set once per
         // step on the new mesh, before phase separation and element diffusion

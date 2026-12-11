@@ -875,7 +875,9 @@ impl HydroAuxState {
             mlt_vc_old: vec![0.0; nz],
             have_mlt_vc: false,
             have_j_rot: false,
-            okay_to_set_mlt_vc: true,
+            // `okay_to_set_mlt_vc = .false.  ! not until have set mlt_cv_old`
+            // (`set_starting_star_data`, `star/private/init.f90:541`).
+            okay_to_set_mlt_vc: false,
             k_below_const_q: 1,
             k_for_test_cpt_abs_mdot_div_l: 1,
             k_const_mass: 0,

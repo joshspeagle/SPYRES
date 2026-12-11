@@ -800,13 +800,28 @@ fn test_set_burn_types_and_burn_bdy_follow_upstream_formula() {
     model.eps_nuc = vec![0.0, 0.05, -1.0e3, 5.0e5];
     model.non_nuc_neu = vec![0.0; 4];
     assert_eq!(set_burn_types(&model, 240_000), vec![0, 0, -4, 6]);
-    assert_eq!(interpolate_burn_bdy_q(&model, -1).to_bits(), (-1.0f64).to_bits());
-    assert_eq!(interpolate_burn_bdy_q(&model, 1).to_bits(), 1.0f64.to_bits());
-    assert_eq!(interpolate_burn_bdy_r(&model, 1).to_bits(), 1.0f64.to_bits());
+    assert_eq!(
+        interpolate_burn_bdy_q(&model, -1).to_bits(),
+        (-1.0f64).to_bits()
+    );
+    assert_eq!(
+        interpolate_burn_bdy_q(&model, 1).to_bits(),
+        1.0f64.to_bits()
+    );
+    assert_eq!(
+        interpolate_burn_bdy_r(&model, 1).to_bits(),
+        1.0f64.to_bits()
+    );
     // `k = 2`: eps1 = 0.05, eps0 = 0 -> bv = 0, eps = 1; d0 = -1, d1 = -0.95,
     // d0*d1 >= 0 so the value is `q(2)` and `r(2)/r(1)`.
-    assert_eq!(interpolate_burn_bdy_q(&model, 2).to_bits(), 0.75f64.to_bits());
-    assert_eq!(interpolate_burn_bdy_r(&model, 2).to_bits(), 0.75f64.to_bits());
+    assert_eq!(
+        interpolate_burn_bdy_q(&model, 2).to_bits(),
+        0.75f64.to_bits()
+    );
+    assert_eq!(
+        interpolate_burn_bdy_r(&model, 2).to_bits(),
+        0.75f64.to_bits()
+    );
 }
 
 /// Every row of the gfortran oracle for the default star history and profile

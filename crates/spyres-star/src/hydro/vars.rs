@@ -2132,33 +2132,59 @@ pub fn set_some_vars(
     )
 }
 
-/// Evaluates final-of-step variables with `skip = !need_to_setvars` for basic,
-/// micro, and MLT quantities while refreshing `cgrav`, gravity, gradients,
-/// rotation, Brunt, mixing info, and `other_momentum`/`irradiation_heat`
-/// (`set_final_vars` in `star/private/hydro_vars.f90:91-164`).
+/// `set_final_vars` (`star/private/hydro_vars.f90:91-164`): reruns only
+/// what the last solver evaluation skipped. With `need_to_setvars` false the
+/// basic, micro and MLT variables, and so `mlt_vc`, stay as the last solver
+/// iteration left them; gravity, gradients, rotation information, Brunt and
+/// the convective-boundary masses are recomputed, and the mixing information
+/// only under `recalc_mix_info_after_evolve`. `do_step_part2` calls it once,
+/// after the `implicit_mdot_loop` exits and so after the omega mix
+/// (`star/private/evolve.f90:694-696`).
+///
+/// `dt` is the step's timestep in seconds.
 ///
 /// # Errors
-/// Returns [`StarError`] from [`unpack_xh`], [`set_hydro_vars`], or
-/// `other_momentum`.
-pub fn set_final_vars(model: &mut StarModel) -> Result<(), StarError> {
-    if model.nz > 0
-        && (model.aux.doing_finish_load_model || !model.controls.rsp_flag)
-    {
-        unpack_xh(model)?;
-    }
+/// Returns [`StarError`] from [`set_hydro_vars`] or from the mixing
+/// recalculation.
+pub fn set_final_vars(model: &mut StarModel, dt: f64) -> Result<(), StarError> {
+    let prev_ok_mix = model.aux.mixing.okay_to_set_mixing_info;
+    model.aux.mixing.okay_to_set_mixing_info =
+        model.controls.mix_wind.recalc_mix_info_after_evolve;
+    // `set_final_vars` calls `set_hydro_vars`, not `update_vars`, so
+    // `irradiation_heat` keeps its start-of-step value.
+    let irradiation_heat = model.aux.irradiation_heat.clone();
     let skip = !model.aux.need_to_setvars;
-    set_hydro_vars_with_skips(
+    let final_res = set_hydro_vars_with_skips(
         model,
         false,
         false,
         SetHydroVarsSkips {
             micro: skip,
             mlt: skip,
+            // `set_hydro_vars` directly, not `update_vars`, so `update_vars`'s
+            // reset of `mixing_type` and `adjust_mlt_gradT_fraction` is
+            // skipped even when `recalc_mix_info_after_evolve` is true.
             skip_update_vars_mixing_reset: true,
             ..SetHydroVarsSkips::default()
         },
-    )?;
-    run_update_vars_post_hooks(model)
+    );
+    if final_res.is_ok() {
+        model.aux.need_to_setvars = false;
+    }
+    model.aux.irradiation_heat = irradiation_heat;
+    model.aux.mixing.okay_to_set_mixing_info = prev_ok_mix;
+    final_res?;
+    if model.controls.do_mix
+        && model.controls.mix_wind.recalc_mix_info_after_evolve
+    {
+        crate::evolve::struct_burn_mix::refresh_mixing_state(model, dt, &[])?;
+    }
+    // `if (s% op_split_burn)` (`star/private/hydro_vars.f90:157-162`), after
+    // the `ierr` return.
+    if model.controls.op_split_burn {
+        crate::evolve::struct_burn_mix::apply_burn_avg_epsnuc(model);
+    }
+    Ok(())
 }
 
 /// `set_vars` (`star/private/hydro_vars.f90:62-88`, `update_vars` `:205-268`):

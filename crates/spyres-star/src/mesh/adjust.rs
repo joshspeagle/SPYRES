@@ -509,16 +509,12 @@ fn suppressed_by_evolve_guards(
     if model.controls.rsp_flag && !mw.use_split_merge_amr {
         return true;
     }
-    if mw.restore_mesh_on_retry && mw.num_steps_to_hold_mesh_after_retry > 0 {
-        if let Some(m_ret) = model.aux.step_hist.model_number_for_last_retry {
-            if (m_ret as isize) + mw.num_steps_to_hold_mesh_after_retry
-                > (model.model_number as isize)
-            {
-                return true;
-            }
-        }
-    }
-    false
+    // `model_number_for_last_retry > model_number -
+    // num_steps_to_hold_mesh_after_retry` (`evolve.f90:1971-1972`).
+    mw.restore_mesh_on_retry
+        && model.aux.step_hist.model_number_for_last_retry
+            > model.model_number as i64
+                - mw.num_steps_to_hold_mesh_after_retry as i64
 }
 
 /// Plans cell splits and merges (`do_mesh_plan` in `star/private/mesh_plan.f90`

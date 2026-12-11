@@ -488,11 +488,12 @@ fn test_147_inject_extra_ergs_sec_fallback_region_error_and_roundtrip() {
     );
 
     // Zero injection span (`qmin == 1 == qmax`, `qspan == 0`) divides by zero
-    // and fails `is_bad(extra)` (`star/private/evolve.f90:1725-1730`).
+    // and fails `is_bad(extra)`, a `mesa_error` stop
+    // (`star/private/evolve.f90:1725-1729`).
     model.controls.mix_wind.base_of_inject_extra_ergs_sec = model.mstar / M_SUN;
     assert!(matches!(
         apply_step_pre_physics(&mut model, SECDAY),
-        Err(StarError::MicrophysicsError(_))
+        Err(StarError::InvalidInput(_))
     ));
 
     // Past the stellar surface (`base_of_inject_extra_ergs_sec > M_star`),
@@ -764,8 +765,9 @@ fn test_147_dt_next_unclipped_mod_save_and_init_fallback() {
     assert!((carried.dt_next - unclipped).abs() <= 1.0e-12 * unclipped);
     assert_eq!(carried.aux.step_hist.dt_next_unclipped, -1.0);
 
-    // 4. Saved `.mod` with `dt_next <= 0` falls back to `yrs_for_init_timestep`
-    // (`init.f90:932, 1015-1016`).
+    // 4. A saved `.mod` with `dt_next = 0` keeps it: the fallback to
+    // `yrs_for_init_timestep` after `do_read_saved_model` applies only to
+    // `dt_next < 0` (`star/private/init.f90:932`).
     let mut replaced_zero = false;
     let zero_mod: String = mod_text
         .lines()
@@ -795,12 +797,7 @@ fn test_147_dt_next_unclipped_mod_save_and_init_fallback() {
     let from_zero_mod =
         init_or_update_model_from_bundle(&zero_bundle, None, &mut extras)
             .expect("init zero dt mod");
-    let expected_fallback =
-        yrs_for_init_timestep(from_zero_mod.controls.initial_mass) * SECYER;
-    assert!(
-        (from_zero_mod.dt_next - expected_fallback).abs()
-            <= 1.0e-15 * expected_fallback
-    );
+    assert_eq!(from_zero_mod.dt_next.to_bits(), 0.0_f64.to_bits());
 
     // 5. Existing model with both `dt_next <= 0` and `dt_next_unclipped <= 0`
     // also applies `yrs_for_init_timestep` fallback.
@@ -813,6 +810,8 @@ fn test_147_dt_next_unclipped_mod_save_and_init_fallback() {
         &mut extras,
     )
     .expect("init fallback existing model");
+    let expected_fallback =
+        yrs_for_init_timestep(fallback.controls.initial_mass) * SECYER;
     assert!(
         (fallback.dt_next - expected_fallback).abs()
             <= 1.0e-15 * expected_fallback

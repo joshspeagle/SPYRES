@@ -90,10 +90,9 @@ upstream_path = "star/private/adjust_mesh_split_merge.f90"
 module = "star"
 upstream_lines = 1461
 upstream_sha256 = "6417841843978a7ec9244eab70047b9e8406b00664cf6feff4cf5bf45de1f8bf"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/init/mesh_helpers_extra.rs", "crates/spyres-star/src/mesh/split_merge.rs"]
-notes = "All 21 runtime routines mapped (#153, #624, M2-b5): get_cell_energies and split1_non_negative cleared partial; removed invented .max(0.0) in do_merge and converted f64 max/clamp to adjust_mesh_split_merge.o operand orders; remaining 12 retain #242, #796, #1416, len guards, or solve_cell_lnt_for_energy departures; P7: revise_star_radius read complete and update_xh_eos_and_kap dV guard removed"
-routine_map_partial = ["amr", "amr::merge1", "amr::split1", "biggest_smallest", "biggest_smallest::check_merge_limits", "do_merge", "do_split", "emergency_merge", "emergency_split", "remesh_split_merge"]
+notes = "All 21 runtime routines mapped (#153, #624, M2-b5): get_cell_energies and split1_non_negative cleared partial; removed invented .max(0.0) in do_merge and converted f64 max/clamp to adjust_mesh_split_merge.o operand orders; P7: revise_star_radius read complete, update_xh_eos_and_kap dV guard removed and set_lnT_for_energy ierr/stop_for_bad_nums handling ported; flipped hybrid zoning ported with the -finit-real=snan target_dr_core (#242), division guards removed, do_merge/do_split rmid_start reset, RSP xh rows shifted; explicit errors remain only where upstream reads out of bounds (nz == 0, one-cell merge, nz < 3 split; #169, #1416)"
 [files.routine_map]
 "amr" = "crates/spyres-star/src/mesh/split_merge.rs::remesh_split_merge_with"
 "amr::merge1" = "crates/spyres-star/src/mesh/split_merge.rs::remesh_split_merge_with"
@@ -227,8 +226,8 @@ upstream_lines = 1232
 upstream_sha256 = "02eefaece9c8c88115a7d2eb5c5cf3c8312b22eaaf2a8ce932478b095313a3f6"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/init_extra.rs", "crates/spyres-star/src/init/job_init.rs", "crates/spyres-star/src/init/load_model.rs", "crates/spyres-star/src/init/zams.rs", "crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/rsp/driver.rs", "crates/spyres-star/src/state/model.rs"]
-routine_map_partial = ["alloc_star_data", "create_RSP_model", "create_initial_model", "create_pre_ms_model", "load_restart_photo", "load_saved_model", "load_zams_model", "model_builder", "set_starting_star_data"]
-notes = "Case-name branching and sub-grid ZAMS rescaling removed (#148); create_RSP2_model (restart=.false. parity) and doing_restart ported in init_extra.rs (PR-a1 unwired); setup_for_relax_after_create_pre_ms_model and done_relax_after_create_pre_ms_model extracted verbatim in load_model.rs and cleared (9p remain in state/io/rsp/zams/job_init/load_saved_model tracked under #154)"
+routine_map_partial = ["create_RSP_model", "load_restart_photo", "model_builder"]
+notes = "Case-name branching and sub-grid ZAMS rescaling removed (#148); create_RSP2_model ported in init_extra.rs and called from the do_load1_star dispatch checks in job_init.rs; set_starting_star_data defaults (dt = dt_next = 0, Teff = -1, phase_of_evolution = 0, save_profiles_model_priority = 0, okay_to_set_mlt_vc = .false.) in StarModel::new and its aux state; every non-RSP model_builder route ends in model_builder_tail (extra_heat cleared, finish_load_model, max_years_for_timestep cap, set_phase_of_evolution, total-energy integrals, pre-MS and initial-model relaxes). Left partial: model_builder and load_restart_photo (a photo restart is an explicit error because SPYRES photos cannot hold a MESA binary photo), create_RSP_model (RSP routes return before do_star_job_controls_after and use apply_rsp_job_overrides instead). Terminal-only output (check_initials warnings, write statements) and warning_limit_for_max_residual (terminal warning only) are not ported."
 [files.routine_map]
 "alloc_star_data" = "crates/spyres-star/src/state/model.rs::StarModel::new"
 "create_RSP2_model" = "crates/spyres-star/src/init/init_extra.rs::create_rsp2_model"
@@ -249,10 +248,9 @@ upstream_path = "star/private/init_model.f90"
 module = "star"
 upstream_lines = 468
 upstream_sha256 = "dfb40f3a8a1df21ce569215343c79e70bcb00438bd94736e26de7de8bd5bda65"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/init/init_extra.rs", "crates/spyres-star/src/init/zams.rs"]
-routine_map_partial = ["get1_mass", "get1_zams_model", "get1_zams_model::read_zams_header", "get_zams_model"]
-notes = "`get_zams_model` log-mass interpolation in zams.rs (4p remain partial in init/zams.rs, bypassed for many runs by #154); `get_revised_mass` ported in init_extra.rs (PR-a1 unwired) with initial_z check before finish_load_model and f_min_mesa dt_next cap"
+notes = "`get_zams_model` log-mass interpolation in zams.rs; P7: read_zams_header date and initial_z/initial_y checks, file columns mapped to net order (get_chem_col_names perm), zams_filename honoured without a MESA data directory, and the out-of-range do_relax_mass (lg_max_abs_mdot = -3.5, dt_next = 1d2 yr) wired in job_init; `get_revised_mass` ported in init_extra.rs (PR-a1 unwired) with initial_z check before finish_load_model and f_min_mesa dt_next cap"
 [files.routine_map]
 "get1_mass" = "crates/spyres-star/src/init/zams.rs::load_zams_model_from_catalog"
 "get1_zams_model" = "crates/spyres-star/src/init/zams.rs::ZamsCatalog::parse_ascii+load_zams_model_from_catalog"
@@ -364,10 +362,9 @@ upstream_path = "star/private/pre_ms_model.f90"
 module = "star"
 upstream_lines = 738
 upstream_sha256 = "3c307e67d7a63f86fb0b3011588f0136b82133f23363b3d09ab89bb511a9c930"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/init/pre_ms.rs"]
-routine_map_partial = ["build1_pre_ms_model", "build_pre_ms_model", "eval_gradT"]
-notes = "Bit-exact MESA 26.4.1 pre-MS builder (#422 make_zams, 15M_dynamo): pre_ms_f cleared; added nvar_hydro > 4 guard and f_min_mesa/f_max_mesa operand order matching pre_ms_model.o (0x2948-0x2950, 0x2a0d-0x2a27) & init.o (0x804-0x80c, 0x8f0); kept build1_pre_ms_model (#169/#398), build_pre_ms_model (#169/#397), and eval_gradT (get_kap_results & inline turb_support)."
+notes = "Bit-exact MESA 26.4.1 pre-MS builder (#422 make_zams, 15M_dynamo): pre_ms_f cleared; added nvar_hydro > 4 guard and f_min_mesa/f_max_mesa operand order matching pre_ms_model.o (0x2948-0x2950, 0x2a0d-0x2a27) & init.o (0x804-0x80c, 0x8f0); build1_pre_ms_model keeps an explicit error only for the nz < 1 out-of-bounds write (#169/#398); P7: build_pre_ms_model initial_he3 >= initial_y continues with the -finit-real=snan he3/he4 (pre_ms_model.o build_pre_ms_model+0x26de/+0x285b/+0x2864; #1491, #397) so get_xa_for_standard_metals rejects the NaN abundances; eval_gradT read line by line complete (kap_get = basic_composition_info + Get_kap_Results with the same C/N/O/Ne sums; get_gradT is turb_support.f90, tracked in star__solver.toml)."
 [files.routine_map]
 "build1_pre_ms_model" = "crates/spyres-star/src/init/pre_ms.rs::build1_pre_ms_model"
 "build1_pre_ms_model::unpack_eos_results" = "crates/spyres-star/src/init/pre_ms.rs::EosUnpacked::from_eos"
@@ -380,10 +377,9 @@ upstream_path = "star/private/relax.f90"
 module = "star"
 upstream_lines = 4340
 upstream_sha256 = "6e7a58a2c8beaf3f3fd7ac144b195f537e48360fded25e00cd1bfec0e105dc98"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/init/relax.rs", "crates/spyres-star/src/init/relax_comp.rs", "crates/spyres-star/src/init/relax_driver.rs", "crates/spyres-star/src/init/relax_entropy.rs", "crates/spyres-star/src/init/relax_extra.rs", "crates/spyres-star/src/init/relax_mass_comp.rs"]
-routine_map_partial = ["angular_momentum_relax_other_torque", "before_evolve_relax_M_center", "before_evolve_relax_Y", "before_evolve_relax_Z", "before_evolve_relax_angular_momentum", "before_evolve_relax_composition", "before_evolve_relax_core", "before_evolve_relax_irradiation", "before_evolve_relax_mass", "before_evolve_relax_mass_scale", "before_evolve_relax_tau_factor", "do1_relax_L_center", "do1_relax_R_center", "do1_relax_core", "do_internal_evolve", "do_internal_evolve::restore_stuff", "do_internal_evolve::save_stuff", "do_relax_M_center", "do_relax_Y", "do_relax_Z", "do_relax_angular_momentum", "do_relax_composition", "do_relax_core", "do_relax_entropy", "do_relax_irradiation", "do_relax_mass", "do_relax_mass_scale", "do_relax_num_steps", "do_relax_tau_factor", "do_relax_to_radiative_core", "do_relax_uniform_omega", "entropy_relax_other_energy", "relax_M_center_check_model", "relax_Y_check_model", "relax_Z_check_model", "relax_angular_momentum_check_model", "relax_angular_momentum_check_model::adjust_angular_momentum", "relax_composition_adjust_model", "relax_composition_adjust_model::adjust_xa", "relax_composition_check_model", "relax_core_check_model", "relax_entropy_check_model", "relax_entropy_check_model::adjust_entropy", "relax_irradiation_check_model", "relax_mass_check_model", "relax_mass_scale_check_model", "relax_num_steps_check_model", "relax_omega_check_model", "relax_tau_factor_check_model", "relax_to_limit_check_model", "relax_to_radiative_core_check_model", "set_new_mass_for_relax_M_center"]
-notes = "All 122 runtime routines mapped (#148, #154): cleared 21 verbatim routines in relax_comp.rs (2 store_rpar), relax_driver.rs (13 *_adjust_model, null_finish_model, 3 before_evolve_relax_*), and relax_entropy.rs (before_evolve_relax_entropy, do_relax_entropy::store_rpar); aligned f_min_mesa/f_max_mesa across relax_driver/comp/entropy/extra (relax.o 0x1f82,0x1f92,0x2fd5-0x2ff7,0x662b,0x6c64-0x6c70,0xb585,0xce8e,0xce9e,0xd396,0xd39a,0x11a65) and added #169/#1433 empty-slice OOB guards; retained 52 partial routines honestly across relax_mass_comp.rs (36), relax_driver.rs (9), relax_entropy.rs (4), relax_comp.rs (2), relax_extra.rs (1)."
+notes = "All 122 runtime routines mapped (#148, #154): cleared 21 verbatim routines in relax_comp.rs (2 store_rpar), relax_driver.rs (13 *_adjust_model, null_finish_model, 3 before_evolve_relax_*), and relax_entropy.rs (before_evolve_relax_entropy, do_relax_entropy::store_rpar); aligned f_min_mesa/f_max_mesa across relax_driver/comp/entropy/extra (relax.o 0x1f82,0x1f92,0x2fd5-0x2ff7,0x662b,0x6c64-0x6c70,0xb585,0xce8e,0xce9e,0xd396,0xd39a,0x11a65) and added #169/#1433 empty-slice OOB guards; retained 52 partial routines honestly across relax_mass_comp.rs (36), relax_driver.rs (9), relax_entropy.rs (4), relax_comp.rs (2), relax_extra.rs (1). P7 batch 3: f_min_mesa/f_max_mesa at relax.o do_relax_mass+0x12ef4, do_relax_z+0xa7ed/0xabba, do_relax_angular_momentum+0x11270; invented checks removed (AM timescales and targets, torque dt and i_rot, eval_lambda, apply_step lambda, NaN new_Z/new_Y); force_tau_factor set; L_phot = L(1)/Lsun in relax_to_radiative_core; relax_to_limit passes doing_first_model_of_run and hands redo/retry to the step loop; relax_core and angular-momentum failure codes as upstream; do1_relax_R_center leaves r, do1_relax_L_center returns for RSP; do_internal_evolve keeps time_old, sets need_to_setvars and result_reason normal. do_internal_evolve: timestep_hold and model_number_for_last_retry are integers set to -100 after the relax; finish_relax_step and finished_relax are StarExtras hooks whose defaults stand for the unassociated pointers; pgstar is not drawn (#173) and warning_limit_for_max_residual/recent_log_header only affect terminal output."
 [files.routine_map]
 "angular_momentum_relax_other_torque" = "crates/spyres-star/src/init/relax_mass_comp.rs::eval_relax_extra_jdot"
 "before_evolve_relax_L_center" = "crates/spyres-star/src/init/relax_extra.rs::RelaxLCenter::before_evolve"

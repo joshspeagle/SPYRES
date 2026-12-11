@@ -317,13 +317,15 @@ class MakeCoWdStarExtras:
             msg = (
                 "Carbon has ignited in the interior and will produce an ONe WD."
             )
+            # `s% termination_code = t_extras_check_model` (`:115-116`).
+            result: dict[str, Any] = {
+                "action": "terminate",
+                "message": msg,
+                "termination_code_slot": "t_extras_check_model",
+            }
             if updates is not None:
-                return {
-                    "action": "terminate",
-                    "message": msg,
-                    "updates": updates,
-                }
-            return ("terminate", msg)
+                result["updates"] = updates
+            return result
         if updates is not None:
             return ("keep_going", updates)
         return "keep_going"

@@ -233,6 +233,9 @@ def test_phase_separation_and_star_model_wave5_1_methods() -> None:
             assert np.isfinite(dx_j) and dx_j > 0.0
 
     model = star.StarModel.from_zams(initial_mass=4.0, initial_z=0.02)
+    # A ZAMS model has no saved `mlt_vc`, so `finish_load_model` lets MLT set
+    # it before the first `set_vars` (`star/private/read_model.f90:157-159`).
+    model.okay_to_set_mlt_vc = True
     model.eval_hydro_vars()
     dm = model.dm.copy()
     species_mass_before = dm @ model.xa

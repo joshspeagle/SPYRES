@@ -409,6 +409,10 @@ fn test_conv_premix_predictive_mixing_and_extra_heat_in_evolve_step() {
     };
     let mut m_pm = load_zams_model(ctrl, StarJobControls::default())
         .expect("load 4 Msun ZAMS");
+    // `finish_load_model` allows `mlt_vc` to be set on a star without saved
+    // `mlt_vc` (`star/private/read_model.f90:157-159`); a new star starts
+    // with `okay_to_set_mlt_vc = .false.` (`star/private/init.f90:541`).
+    m_pm.aux.okay_to_set_mlt_vc = true;
     set_hydro_vars(&mut m_pm, false, false).expect("set_hydro_vars");
     let mut m_pred = m_pm.clone();
 

@@ -55,7 +55,12 @@ pub fn update_rotation_mixing_info(
 
     crate::rotation::mix_info::set_rotation_mixing_info(model)?;
     let mut ierr_bad = false;
-    check_bad(model, false, "after set_rotation_mixing_info", &mut ierr_bad)?;
+    check_bad(
+        model,
+        false,
+        "after set_rotation_mixing_info",
+        &mut ierr_bad,
+    )?;
     if model.controls.d_omega_flag {
         check_bad(
             model,

@@ -3,7 +3,7 @@
 //! and `select_mdot_action` in `star/private/evolve.f90:747-1057`, paired with
 //! `set_surf_avg_rotation_info` in `star/private/hydro_rotation.f90:593-744`).
 
-use spyres_const::{CLIGHT, CRAD, M_SUN, PI, SECYER, STANDARD_CGRAV};
+use spyres_const::{CLIGHT, CRAD, M_SUN, PI, SECYER};
 
 use crate::state::model::StarModel;
 
@@ -134,14 +134,17 @@ impl MdotRedoState {
 
     /// Evaluates `select_mdot_action` (`evolve.f90:788-1057`) on a converged
     /// post-Henyey trial at `dt` (s) using [`crate::inlist::runner::DefaultStarExtras`].
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] as
+    /// [`Self::select_action_with_extras`] does.
     pub fn select_action(
         &mut self,
         model: &mut StarModel,
         dt: f64,
-    ) -> SelectMdotAction {
+    ) -> Result<SelectMdotAction, crate::controls::StarError> {
         let mut extras = crate::inlist::runner::DefaultStarExtras;
         self.select_action_with_extras(model, dt, &mut extras)
-            .unwrap_or(SelectMdotAction::ForceRetry)
     }
 
     /// Evaluates `select_mdot_action` (`evolve.f90:788-1057`) on a converged
@@ -208,30 +211,30 @@ impl MdotRedoState {
         let wind_mdot = -mstar_dot;
 
         if self.mdot_redo_cnt == 1 || self.ignored_first_step {
-            let l1 = model.lum[0].max(1.0);
-            let teff = if model.teff > 0.0 {
-                model.teff
+            // `star/private/evolve.f90:836-842`, with no clamps or
+            // fallbacks: `r_phot = sqrt(L(1)/(pi*crad*clight*pow4(Teff)))`
+            // and `eval_kh_timescale` (`star_utils.f90:2890-2897`), which is
+            // 0 for `L <= 0`, giving an infinite `max_wind_mdot`.
+            let l1 = model.lum[0];
+            let r_phot = (l1
+                / (PI * CRAD * CLIGHT * spyres_math::pow4(model.teff)))
+            .sqrt();
+            let kh_timescale = if l1 <= 0.0 {
+                0.0
             } else {
-                spyres_math::pow(
-                    l1 / (PI
-                        * spyres_math::pow2(model.r[0].max(1.0))
-                        * CRAD
-                        * CLIGHT),
-                    0.25,
-                )
+                0.75 * model.cgrav[0] * model.mstar * model.mstar
+                    / (r_phot * l1)
             };
-            let r_phot = (l1 / (PI * CRAD * CLIGHT * spyres_math::pow4(teff)))
-                .sqrt()
-                .max(1.0);
-            let cgrav = model.cgrav.first().copied().unwrap_or(STANDARD_CGRAV);
-            let kh_timescale = (0.75 * cgrav * model.mstar * model.mstar
-                / (r_phot * l1))
-                .max(1.0);
             let dmskhf = model.controls.mix_wind.rotational_mdot_kh_fac;
             let dmsfac = model.controls.mix_wind.rotational_mdot_boost_fac;
             self.max_wind_mdot = dmskhf * model.mstar / kh_timescale;
             if wind_mdot > 0.0 {
-                self.max_wind_mdot = self.max_wind_mdot.min(wind_mdot * dmsfac);
+                // `evolve.o` `do_evolve_step_part2+0x9bb0`:
+                // `minsd %xmm2[wind_mdot*dmsfac], %xmm0[max_wind_mdot]`.
+                self.max_wind_mdot = spyres_math::f_min_mesa(
+                    self.max_wind_mdot,
+                    wind_mdot * dmsfac,
+                );
             }
         }
 
@@ -282,7 +285,6 @@ impl MdotRedoState {
 
         if w <= self.surf_limit
             && self.have_too_small_wind_mdot
-            && wind_mdot.abs() > 0.0
             && ((wind_mdot - self.too_small_wind_mdot) / wind_mdot).abs() < tol
         {
             return Ok(SelectMdotAction::Accept);
@@ -305,20 +307,23 @@ impl MdotRedoState {
                 self.too_small_wind_mdot = wind_mdot;
                 self.have_too_small_wind_mdot = true;
             }
-        } else if !self.have_too_large_wind_mdot
-            || wind_mdot < self.too_large_wind_mdot
+        } else if w < self.surf_limit
+            && (!self.have_too_large_wind_mdot
+                || wind_mdot < self.too_large_wind_mdot)
         {
+            // `else if (w_div_w_crit < surf_omega_div_omega_crit_limit)`
+            // (`star/private/evolve.f90:986`): a NaN `w_div_w_crit` records
+            // neither bound.
             self.too_large_wind_mdot = wind_mdot;
             self.have_too_large_wind_mdot = true;
         }
 
         let next =
             if self.have_too_large_wind_mdot && self.have_too_small_wind_mdot {
-                if self.too_large_wind_mdot.abs() > 0.0
-                    && ((self.too_large_wind_mdot - self.too_small_wind_mdot)
-                        / self.too_large_wind_mdot)
-                        .abs()
-                        < tol
+                if ((self.too_large_wind_mdot - self.too_small_wind_mdot)
+                    / self.too_large_wind_mdot)
+                    .abs()
+                    < tol
                 {
                     -self.too_large_wind_mdot
                 } else {
@@ -342,7 +347,9 @@ impl MdotRedoState {
                     mstar_dot * rev_fac
                 };
                 if mstar_dot_prev != self.explicit_mdot {
-                    nxt = nxt.min(self.explicit_mdot);
+                    // `evolve.o` `do_evolve_step_part2+0xb7bc`:
+                    // `minsd %xmm1[explicit_mdot], %xmm0[mstar_dot_nxt]`.
+                    nxt = spyres_math::f_min_mesa(nxt, self.explicit_mdot);
                 }
                 if -nxt > self.max_wind_mdot {
                     nxt = -self.max_wind_mdot;

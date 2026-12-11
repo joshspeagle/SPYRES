@@ -132,6 +132,11 @@ def make_wave4_zams_model(nz: int) -> star.StarModel:
         Initialized `StarModel` with `nz` zones.
     """
     base = star.StarModel.from_zams(4.0, 0.02)
+    # `model_builder` leaves `s% dt = 0` (`star/private/init.f90:896`); a
+    # step sets `s% dt = s% dt_next` before any kernel runs
+    # (`star/private/evolve.f90:1915`). These kernels run outside a step, so
+    # the fixture takes that step-start value itself.
+    base.dt = base.dt_next
     if nz == base.nz:
         return base
 
@@ -172,6 +177,7 @@ def make_wave4_zams_model(nz: int) -> star.StarModel:
     xa = np.ascontiguousarray(xa / np.maximum(row_sums, 1.0e-30))
 
     model = star.StarModel.from_zams(4.0, 0.02, eval_hydro=False)
+    model.dt = base.dt
     model.set_primary_state(lnd, ln_t, ln_r, lum, dq, xa)
     model.eval_hydro_vars()
     model.save_start_values()

@@ -275,7 +275,11 @@ def test_accreted_material_j_multi_step_live_and_combined_branch(
             "center_h1": 1.0e-7,
         }
     )
-    assert res == ("terminate", "Apparent problem with implicit wind.")
+    assert res == {
+        "action": "terminate",
+        "message": "Apparent problem with implicit wind.",
+        "termination_code_slot": "t_extras_check_model",
+    }
     assert h.wind_switch_ok is False
 
 

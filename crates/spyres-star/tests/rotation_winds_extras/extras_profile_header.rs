@@ -177,7 +177,10 @@ fn test_extra_profile_length_fails_loudly_and_blank_names_are_written() {
     )
     .expect("blank profile column name is written as is (star/private/profile.f90:415-424)");
     let lines: Vec<&str> = blank_col.lines().collect();
-    assert!(lines[5].ends_with(&blank), "column-name line ends with the blank name");
+    assert!(
+        lines[5].ends_with(&blank),
+        "column-name line ends with the blank name"
+    );
     assert!(lines[5].len() > blank.len());
     for row in &lines[6..] {
         assert!(row.ends_with(&one), "every row ends with the extra value");
@@ -191,8 +194,14 @@ fn test_extra_profile_length_fails_loudly_and_blank_names_are_written() {
     )
     .expect("blank profile header name is written as is (star/private/profile.f90:504-508)");
     let lines: Vec<&str> = blank_hdr.lines().collect();
-    assert!(lines[1].ends_with(&blank), "header-name line ends with the blank name");
-    assert!(lines[2].ends_with(&one), "header-value line ends with its value");
+    assert!(
+        lines[1].ends_with(&blank),
+        "header-name line ends with the blank name"
+    );
+    assert!(
+        lines[2].ends_with(&one),
+        "header-value line ends with its value"
+    );
 
     let tmp = TempTestDir::new("bad_hist_hdr");
     let mut hw = IncrementalHistoryWriter::new(
@@ -212,8 +221,14 @@ fn test_extra_profile_length_fails_loudly_and_blank_names_are_written() {
     let text = std::fs::read_to_string(tmp.path().join("history.data"))
         .expect("history.data written");
     let lines: Vec<&str> = text.lines().collect();
-    assert!(lines[1].ends_with(&blank), "header-name line ends with the blank name");
-    assert!(lines[2].ends_with(&one), "header-value line ends with its value");
+    assert!(
+        lines[1].ends_with(&blank),
+        "header-name line ends with the blank name"
+    );
+    assert!(
+        lines[2].ends_with(&one),
+        "header-value line ends with its value"
+    );
 }
 
 struct RecordingProfileHeaderExtras {

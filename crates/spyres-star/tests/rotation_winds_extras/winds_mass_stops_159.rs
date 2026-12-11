@@ -1009,8 +1009,10 @@ fn test_do_check_limits_all_categories_and_deferred_bugs_264_265() {
     m_rsp.aux.rsp.num_periods = 10;
     assert!(matches!(
         do_check_limits(&mut m_rsp, None, false).expect("rsp >= 10"),
+        // `s% termination_code = 0` (`star/private/do_one_utils.f90:819`):
+        // no termination code string.
         LimitCheckOutcome::Terminate { ref code, .. }
-            if code == "RSP_GREKM_avg_abs_limit"
+            if code.is_empty()
     ));
 
     // 8. `get_ejecta_mass`, `get_remnant_mass`, `get_shock_mass_msun`, and
@@ -1156,8 +1158,11 @@ fn test_when_to_stop_rtol_atol_redo_convergence_and_max_age_graded_approach() {
         rep.retries, 0,
         "limit-hitting redo must not consume retries"
     );
+    // Only `prepare_to_retry` sets a hold (`star/private/evolve.f90:
+    // 2268-2273`); the first model of the run leaves the `-111` of
+    // `do_step_part1` (`evolve.f90:370`).
     assert_eq!(
-        m_redo.aux.step_hist.timestep_hold, 0,
+        m_redo.aux.step_hist.timestep_hold, -111,
         "limit-hitting redo must not engage timestep_hold"
     );
     let h1_final =
@@ -1307,14 +1312,16 @@ fn test_redo_latches_history_and_profile_flags_until_next_step() {
         .expect("read history");
     assert_eq!(hist.num_rows, 1);
 
-    // Step 3 without `Redo` resets latched flags and priority (`evolve.f90:1941-1942`, `profile.f90:997`).
+    // Step 3 without `Redo` clears the latched flags (`evolve.f90:1941-1942`);
+    // the priority stays at the `2` of step 2 because no profile was saved
+    // (only `do_save_profiles` resets it, `profile.f90:997`).
     m.controls.xa_central_lower_limit.clear();
     m.controls.xa_central_lower_limit_species.clear();
     star_evolve_step(&mut m, false, false, true).expect("step 3");
     assert!(!m.model_number.is_multiple_of(50));
     assert!(!m.aux.step_hist.need_to_update_history_now);
     assert!(!m.aux.step_hist.need_to_save_profiles_now);
-    assert_eq!(m.aux.step_hist.save_profiles_model_priority, 1);
+    assert_eq!(m.aux.step_hist.save_profiles_model_priority, 2);
     assert!(!lw_hist_only.is_history_due(&m, false, false));
 
     // When `history_interval == 0`, `write_profiles_flag = true`, and `terminal_interval > 0`:

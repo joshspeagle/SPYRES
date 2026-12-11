@@ -987,61 +987,10 @@ pub fn do_struct_burn_mix(
         crate::rotation::mix_info::store_st_start_info(model);
     }
 
-    let prev_ok_mix = model.aux.mixing.okay_to_set_mixing_info;
-    model.aux.mixing.okay_to_set_mixing_info =
-        model.controls.mix_wind.recalc_mix_info_after_evolve;
-    // `set_final_vars` calls `set_hydro_vars`, not `update_vars`, so
-    // `irradiation_heat` keeps its start-of-step value
-    // (`star/private/hydro_vars.f90:91-164`).
-    let irradiation_heat = model.aux.irradiation_heat.clone();
-    // `set_final_vars` (`star/private/hydro_vars.f90:91-164`) reruns only
-    // what the last solver evaluation skipped: with `need_to_setvars`
-    // false the basic, micro and MLT variables, and so `mlt_vc`, stay as
-    // the last solver iteration left them.
-    let skip = !model.aux.need_to_setvars;
-    let final_res = crate::hydro::vars::set_hydro_vars_with_skips(
-        model,
-        false,
-        false,
-        crate::hydro::vars::SetHydroVarsSkips {
-            micro: skip,
-            mlt: skip,
-            // Upstream's `set_final_vars` runs after `do_mix_omega`
-            // (`star/private/struct_burn_mix.f90:201-202`,
-            // `star/private/evolve.f90:695`), and so does its
-            // `set_rotation_info(s, .true.)` (`hydro_vars.f90:539-543`): the
-            // step drivers make that call after the omega mix, before
-            // `finish_set_final_vars_mlt_vc`, and none is made here.
-            keep_rotation_info: true,
-            // Upstream `set_final_vars` calls `set_hydro_vars` directly, not
-            // `update_vars` (`star/private/hydro_vars.f90:91-164`), so it skips
-            // `update_vars`'s reset of `mixing_type` and
-            // `adjust_mlt_gradT_fraction` even when
-            // `recalc_mix_info_after_evolve` is true.
-            skip_update_vars_mixing_reset: true,
-            ..crate::hydro::vars::SetHydroVarsSkips::default()
-        },
-    );
-    if final_res.is_ok() {
-        model.aux.need_to_setvars = false;
-    }
-    model.aux.irradiation_heat = irradiation_heat;
-    model.aux.mixing.okay_to_set_mixing_info = prev_ok_mix;
-    if op_split_burn {
-        apply_burn_avg_epsnuc(model);
-    }
+    // `set_final_vars` runs in `do_step_part2` after the
+    // `implicit_mdot_loop` exits (`star/private/evolve.f90:694-696`), not
+    // here: see [`crate::hydro::vars::set_final_vars`].
     model.aux.step_hist.used_op_split_burn = op_split_burn;
     model.controls.op_split_burn = saved_op_split;
-    if let Err(e) = final_res {
-        set_nonzero_ierr_if_retriable(model, &e);
-        return Err(e);
-    }
-
-    if do_mix && model.controls.mix_wind.recalc_mix_info_after_evolve {
-        if let Err(e) = refresh_mixing_state(model, dt, overshoot_configs) {
-            set_nonzero_ierr_if_retriable(model, &e);
-            return Err(e);
-        }
-    }
     Ok(report)
 }

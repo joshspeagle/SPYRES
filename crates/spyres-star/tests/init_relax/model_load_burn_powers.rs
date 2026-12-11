@@ -464,6 +464,14 @@ fn missing_or_partial_mod_burn_powers_default_to_neg_one_like_mesa() {
         "legacy .mod power_*_old defaults to -1.0",
     );
 
+    // `model_builder` replaces the `dt_next = -1` a `.mod` file without a
+    // previous-model block leaves (`star/private/init.f90:932`); this test
+    // reads the file directly, so it applies the same fallback.
+    if legacy.dt_next < 0.0 {
+        legacy.dt_next = spyres_star::init::zams::yrs_for_init_timestep(
+            legacy.controls.initial_mass,
+        ) * spyres_const::SECYER;
+    }
     star_evolve_step(&mut legacy, true, false, false)
         .expect("legacy .mod step 1 evolves cleanly");
     let step1_end = computed_powers(&legacy);

@@ -416,8 +416,14 @@ fn test_composition_profile_parse_and_pm_relax_step_exact_bits() {
         RelaxCompositionInterpolants::eval_lambda(20.0, 10.0, 2, 1, 5).unwrap(),
         1.0
     );
-    assert!(
-        RelaxCompositionInterpolants::eval_lambda(0.0, 0.0, 2, 1, 5).is_err()
+    // `0/0` is NaN and `minsd` returns its `1d0` operand
+    // (`star/private/relax.f90:463`, `relax.o:0x662b`); upstream has no
+    // check here.
+    assert_eq!(
+        RelaxCompositionInterpolants::eval_lambda(0.0, 0.0, 2, 1, 5)
+            .unwrap()
+            .to_bits(),
+        1.0_f64.to_bits()
     );
 
     let mut model = model_from_names(4, &["h1", "he4"]);
