@@ -97,6 +97,15 @@ pub fn verify_photo_restart_parity<E: StarExtras + ?Sized>(
     // (`rsp.f90:519, 885`), so the restarted model keeps the run's paths.
     restarted.aux.rsp.case_dir.clone_from(&continued.aux.rsp.case_dir);
     restarted.aux.rsp.log_dir.clone_from(&continued.aux.rsp.log_dir);
+    // Nor does it hold the rates state, which upstream keeps in process
+    // globals (#1656). A MESA restart is a new process that defines the
+    // photo's net first; its reaction order matches the continued run's
+    // only when that run defined its net with the same lazy rates caches,
+    // which depends on the rate-table cache it started from, not on the
+    // photo. This check compares photo state, so the restarted model keeps
+    // the run and the net definition of the continued one.
+    restarted.rates_run = continued.rates_run.clone();
+    restarted.net_definition = continued.net_definition;
 
     for _ in 0..n_verify_steps {
         star_evolve_step(&mut continued, do_remesh, op_split, true)?;
