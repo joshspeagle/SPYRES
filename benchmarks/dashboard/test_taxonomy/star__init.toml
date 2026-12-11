@@ -61,6 +61,14 @@ provenance = "benchmarks/fortran_mesa/zams_1p0_oracle/zams_model0_1p0Msun_26_4_1
 
 
 [[tests]]
+path = "crates/spyres-star/tests/init_relax/photo_mesa_layout_1024.rs"
+language = "rust"
+module = "star"
+kind = "oracle"
+provenance = "star photos MESA r26.4.1 wrote: irradiated_planet photos/x084 (mesa-overlay run 48614359910) and rsp_BEP photos/x255 (reference-host capture); star/private/photo_out.f90, rsp_def.f90:365-394; #1024"
+reference = "crates/spyres-star/tests/data/mesa_26_4_1_photos/irradiated_planet_x084"
+
+[[tests]]
 path = "crates/spyres-star/tests/init_relax/write_model_mesa_mods_1024.rs"
 language = "rust"
 module = "star"

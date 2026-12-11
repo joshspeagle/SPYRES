@@ -15,6 +15,7 @@ use spyres_star::{
     InlistLoadOptions, StarError, StarModel, ZamsCatalog,
 };
 
+use crate::history::pgbinary_data::PgbinaryData;
 use crate::history::writer::BinaryLogsWriter;
 use crate::inlist::controls::BinaryInlistControls;
 use crate::step::extras::{
@@ -464,6 +465,14 @@ pub fn run_binary_test_suite_case_with_extras(
         None
     };
 
+    // `run_binary_support.f90:303-310`: `start_new_run_for_pgbinary`.
+    let mut pgbinary = match logs_opts.output_root {
+        Some(root) => Some(PgbinaryData::start_new_run(
+            &root.join(bin.controls.photo_directory.trim()),
+        )?),
+        None => None,
+    };
+
     let uncapped = max_steps_cap.is_none();
     let step_limit = max_steps_cap.unwrap_or(100_000).max(1);
 
@@ -557,6 +566,30 @@ pub fn run_binary_test_suite_case_with_extras(
                 &extra_bin_cols,
                 &extra_star_cols,
             )?;
+            // `run_binary_support.f90:718-722`: on a `keep_going` step with
+            // `pgbinary_flag`, `update_pgbinary_plots` appends the step's
+            // binary history values to `pgbinary.dat`. The values computed
+            // for the history this step are reused (`pgbinary_full.f90:
+            // 1048-1052`); otherwise they are evaluated, extras included.
+            if let (true, None, Some(pg)) = (
+                bin.controls.pgbinary_flag,
+                bin.last_termination_reason.as_ref(),
+                pgbinary.as_mut(),
+            ) {
+                let known = lw.binary_history_values_evaluated();
+                let extra = if need_extra_bin {
+                    extra_bin_cols
+                } else {
+                    extras.extra_binary_history_columns(&bin)
+                };
+                let vals = lw.binary_history_values(&bin, &extra)?;
+                pg.update(
+                    bin.model_number,
+                    bin.binary_age_yr,
+                    known.then_some(vals.len()),
+                    &vals,
+                )?;
+            }
         }
         // `run_binary_support.f90:776-779`: save periodic binary + star photos.
         if let Some(out_root) = logs_opts.output_root {

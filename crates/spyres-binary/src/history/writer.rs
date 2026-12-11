@@ -298,6 +298,10 @@ pub struct BinaryLogsWriter {
     star_writers: [Option<StarLogsWriter>; 2],
     history_interval_override: Option<usize>,
     append_to_star_history: bool,
+    /// Whether `b% binary_history_values` has been evaluated in this run,
+    /// which is when `number_of_binary_history_columns` gets set
+    /// (`binary/private/binary_history.f90:158-159`).
+    binary_values_evaluated: bool,
 }
 
 impl BinaryLogsWriter {
@@ -354,6 +358,7 @@ impl BinaryLogsWriter {
             star_writers,
             history_interval_override,
             append_to_star_history: sys.controls.append_to_star_history,
+            binary_values_evaluated: false,
         })
     }
 
@@ -370,6 +375,36 @@ impl BinaryLogsWriter {
         items: Vec<(String, f64)>,
     ) {
         self.binary_writer.set_extra_header_items(items);
+    }
+
+    /// Whether binary history values have been evaluated in this run, so
+    /// that `number_of_binary_history_columns` is set
+    /// (`binary/private/binary_history.f90:158-159`).
+    #[must_use]
+    pub const fn binary_history_values_evaluated(&self) -> bool {
+        self.binary_values_evaluated
+    }
+
+    /// `b% binary_history_values` for the current state: the standard
+    /// columns followed by `extra_bin_cols`, integer columns as `dble`
+    /// (`do_get_data_for_binary_history_columns`,
+    /// `binary/private/binary_history.f90:136-200`). Marks the values as
+    /// evaluated.
+    ///
+    /// # Errors
+    /// Returns the error of [`evaluate_binary_history_row`].
+    pub fn binary_history_values(
+        &mut self,
+        sys: &BinarySystem,
+        extra_bin_cols: &[(String, f64)],
+    ) -> Result<Vec<f64>, StarError> {
+        let row = evaluate_binary_history_row(sys, &self.binary_specs)?;
+        self.binary_values_evaluated = true;
+        Ok(binary_history_row_as_f64_pairs(&row)
+            .into_iter()
+            .map(|(_, v)| v)
+            .chain(extra_bin_cols.iter().map(|(_, v)| *v))
+            .collect())
     }
 
     /// Path of the binary history file.
@@ -446,6 +481,7 @@ impl BinaryLogsWriter {
 
         let need_extra = self.append_to_star_history && any_star_hist_due;
         let evaluated = if bin_due || need_extra {
+            self.binary_values_evaluated = true;
             Some(evaluate_binary_history_row(sys, &self.binary_specs)?)
         } else {
             None
