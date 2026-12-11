@@ -916,6 +916,21 @@ pub fn solve_henyey_step(
         });
     }
 
+    // `set_xh` (`star/private/struct_burn_mix.f90:409-464, 539`) copies the
+    // current structure into `xh` before `solver_dx = xh - xh_start`. The
+    // other rows already hold those values here; `alpha_RTI` is the
+    // clamped `max(0, xh)` that `unpack_xh` stored
+    // (`star/private/hydro_vars.f90:341-344`), so a negative stored row is
+    // replaced by zero, while `xh_start` keeps the unclamped value.
+    if let Some(ia) = model.layout.i_alpha_rti {
+        let nvh = model.layout.nvar_hydro;
+        for k in 0..model.nz {
+            let a = model.aux.alpha_rti[k];
+            model.xh[k * nvh + ia] = a;
+            model.aux.alpha_rti_xh[k] = a;
+        }
+    }
+
     crate::hydro::eqns::check_start_of_step_arrays(model)?;
     let nz = model.nz;
     let nvar_hydro = model.layout.nvar_hydro;
