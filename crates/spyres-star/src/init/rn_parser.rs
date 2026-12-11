@@ -61,6 +61,61 @@ pub struct MultiStarsJob {
 /// `max_num_stars` (`star/job/multi_stars_extras_def.inc:1`).
 pub const MAX_NUM_STARS: usize = 10;
 
+/// The records `read_controls` writes after reading `&multi_stars_job`
+/// (`star/job/multi_stars_extras.inc:159-170`), in gfortran list-directed
+/// form without the record terminators; MESA builds with `-fno-sign-zero`.
+/// An unset `restart_names(i)` is `'undefined'` (`:135`).
+fn read_controls_echo(
+    filename: &str,
+    stop_when_1st_finishes: bool,
+    num_stars: i64,
+    which_for_pgstar: i64,
+    stopping_age: f64,
+    restart_flag: bool,
+    restart_names: &[String],
+) -> Result<Vec<String>, StarError> {
+    use spyres_utils::fortran_format::FortranValue as V;
+    use spyres_utils::fortran_write::write_list_directed;
+    let ld = |items: &[V<'_>]| {
+        write_list_directed(items, false).map_err(StarError::InvalidInput)
+    };
+    let mut out = vec![
+        ld(&[V::Str(&format!("read {}", filename.trim_end()))])?,
+        ld(&[
+            V::Str("stop_when_1st_finishes"),
+            V::Logical(stop_when_1st_finishes),
+        ])?,
+        ld(&[V::Str("num_stars"), V::Int(num_stars)])?,
+        ld(&[V::Str("which_for_pgstar"), V::Int(which_for_pgstar)])?,
+        ld(&[V::Str("stopping_age"), V::Real(stopping_age)])?,
+        ld(&[V::Str("restart_flag"), V::Logical(restart_flag)])?,
+    ];
+    if restart_flag {
+        for i in 1..=num_stars {
+            let name = usize::try_from(i - 1)
+                .ok()
+                .and_then(|j| restart_names.get(j))
+                .filter(|n| !n.is_empty())
+                .map_or("undefined", String::as_str);
+            out.push(ld(&[
+                V::Str("restart_names"),
+                V::Int(i),
+                V::Str(name.trim_end()),
+            ])?);
+        }
+    }
+    // `write(*,*)` with no items writes an empty record.
+    out.push(String::new());
+    Ok(out)
+}
+
+/// `trim(filename)` of the `&multi_stars_job` file as `read_controls` opened
+/// it (`'inlist_multi_stars_job'`, `star/job/multi_stars_extras.inc:20`).
+fn ms_path_name(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+}
+
 /// Reads `case_dir/inlist_multi_stars_job` as upstream's `read_controls`
 /// does (`star/job/multi_stars_extras.inc:128-171`, defaults at `:136-142`).
 ///
@@ -108,7 +163,28 @@ pub fn read_multi_stars_job(
             ms_path.display()
         )));
     }
+    // `read_controls` defaults (`star/job/multi_stars_extras.inc:133-139`).
     let num_stars = sec.try_get_i64(SEC, "num_stars")?.unwrap_or(0);
+    let restart_flag = sec.try_get_bool(SEC, "restart_flag")?.unwrap_or(false);
+    let restart_names = sec.try_get_indexed_strings(SEC, "restart_names")?;
+    let stop_when_1st_finishes = sec
+        .try_get_bool(SEC, "stop_when_1st_finishes")?
+        .unwrap_or(true);
+    let stopping_age = sec.try_get_f64(SEC, "stopping_age")?.unwrap_or(1.0e99);
+    let which_for_pgstar =
+        sec.try_get_i64(SEC, "which_for_pgstar")?.unwrap_or(-1);
+    for rec in read_controls_echo(
+        &ms_path_name(&ms_path),
+        stop_when_1st_finishes,
+        num_stars,
+        which_for_pgstar,
+        stopping_age,
+        restart_flag,
+        &restart_names,
+    )? {
+        println!("{rec}");
+    }
+    // `do_run_multi_stars` (`:25-33`).
     if num_stars < 1 || num_stars > MAX_NUM_STARS as i64 {
         return Err(StarError::InvalidInput(format!(
             "'&{SEC}::num_stars' = {num_stars} in '{}' is outside 1..={MAX_NUM_STARS} \
@@ -117,7 +193,7 @@ pub fn read_multi_stars_job(
         )));
     }
     let num_stars = num_stars as usize;
-    if sec.try_get_bool(SEC, "restart_flag")?.unwrap_or(false) {
+    if restart_flag {
         return Err(StarError::InvalidInput(format!(
             "'&{SEC}::restart_flag' = .true. in '{}': restarting a multi-star \
              job from its restart_names photos is not ported (upstream \
@@ -126,10 +202,6 @@ pub fn read_multi_stars_job(
             ms_path.display()
         )));
     }
-    let stop_when_1st_finishes = sec
-        .try_get_bool(SEC, "stop_when_1st_finishes")?
-        .unwrap_or(true);
-    let stopping_age = sec.try_get_f64(SEC, "stopping_age")?.unwrap_or(1.0e99);
     let all_names = sec.try_get_indexed_strings(SEC, "inlist_names")?;
     if all_names.len() < num_stars {
         return Err(StarError::InvalidInput(format!(
@@ -488,4 +560,41 @@ pub fn parse_rn_stages_with_multi_stars(
         )));
     }
     Ok((stages, multi_stars))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_controls_echo;
+
+    /// Expected records from `write(*,*)` statements of the same items,
+    /// compiled with the MESA SDK `x86_64-linux-26.6.1` gfortran and
+    /// `-fno-sign-zero`: an empty `write(*,*)` is an empty record, `1d99`
+    /// is `9.9999999999999997E+098`.
+    #[test]
+    fn multi_stars_read_controls_echo_matches_gfortran_list_directed() {
+        let recs = read_controls_echo(
+            "inlist_multi_stars_job",
+            true,
+            2,
+            -1,
+            1.0e99,
+            true,
+            &[String::from("x.mod")],
+        )
+        .expect("echo");
+        assert_eq!(
+            recs,
+            [
+                " read inlist_multi_stars_job",
+                " stop_when_1st_finishes T",
+                " num_stars           2",
+                " which_for_pgstar          -1",
+                " stopping_age   9.9999999999999997E+098",
+                " restart_flag T",
+                " restart_names           1 x.mod",
+                " restart_names           2 undefined",
+                "",
+            ]
+        );
+    }
 }

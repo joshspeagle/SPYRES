@@ -68,12 +68,9 @@ pub fn termination_code_string_okay_opt(
     }
     for j in 0..NUM_TERMINATION_CODE_STRINGS {
         let req = required.get(j).map_or("", String::as_str).trim_end();
-        if req == term
-            || (!req.is_empty()
-                && term
-                    .strip_prefix(req)
-                    .is_some_and(|rest| rest.starts_with('(')))
-        {
+        // `required_termination_code_string(j) ==
+        // termination_code_str(s% termination_code)` (`:837-838`).
+        if req == term {
             return true;
         }
     }
@@ -86,10 +83,9 @@ pub fn termination_code_string_okay_opt(
 ///
 /// Returns `true` when `termination_code` is blank (`s% termination_code == 0`
 /// sentinel on `&str` inputs at `:831`), when all `9` entries of `required`
-/// are blank (`:833-834`), or when any of the `9` entries matches
-/// `termination_code` with trailing blanks ignored and leading blanks preserved
-/// (including species-parameterized limits such as `xa_central_lower_limit(h1)`
-/// matching `xa_central_lower_limit`).
+/// are blank (`:833-834`), or when any of the `9` entries equals
+/// `termination_code` with trailing blanks ignored and leading blanks
+/// preserved.
 #[must_use]
 pub fn termination_code_string_okay(
     required: &[String],

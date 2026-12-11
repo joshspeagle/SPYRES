@@ -283,11 +283,19 @@ impl<'a> StageStepper<'a> {
         if model.job.auto_extend_net {
             crate::micro::extend_net::extend_net(model, &self.bundle.case_dir)?;
         }
+        // `before_step_loop` (`star/job/run_star_support.f90:584-594`):
+        // `use_other_remove_surface` is an unsupported control (`#147`), so
+        // this is the `else` arm, `call do_remove_surface(id, s, ierr)`.
+        {
+            let job = model.job.clone();
+            crate::init::job_init::do_remove_surface(
+                model,
+                &job,
+                &self.bundle.case_dir,
+                extras,
+            )?;
+        }
         // `before_step_loop` (`star/job/run_star_support.f90:596-599`).
-        // Upstream runs it after `do_remove_surface` (`:585-594`), whose
-        // `remove_surface_*` selectors are not read here: at their
-        // defaults (`star_job.defaults:2287-2299`) every branch is a
-        // no-op, and setting one is an unsupported control.
         if model.job.remove_fallback_at_each_step {
             crate::mesh::remove_center::do_remove_fallback(model, extras)?;
         }
