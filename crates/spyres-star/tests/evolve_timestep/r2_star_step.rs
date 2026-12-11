@@ -2025,8 +2025,9 @@ mod timestep {
             m.lnd_old[k] = o.input(case, &format!("lnd_old{kf}"));
             m.ln_t[k] = o.input(case, &format!("lnT{kf}"));
             m.ln_t_start[k] = o.input(case, &format!("lnT_start{kf}"));
-            // `s% T_start(k) = exp(s% lnT_start(k))` in the oracle driver
-            // (`star_step_r2_timestep.inc:896`).
+            // `s% T_start(k) = exp(s% lnT_start(k))` (oracle driver
+            // `benchmarks/fortran_mesa/star_step_r2_oracles/star_step_r2_timestep.inc`,
+            // line 896).
             m.aux.t_start[k] = spyres_math::exp(m.ln_t_start[k]);
             m.ln_t_old[k] = o.input(case, &format!("lnT_old{kf}"));
             m.t[k] = spyres_math::exp(m.ln_t[k]);
