@@ -915,6 +915,7 @@ fn test_colors_oracles_324_exact_bit_parity() {
             make_csv: false,
             sed_per_model: false,
             colors_results_directory: "./mini_results_missing",
+            mesa_dir: crate::NO_MESA_TREE,
         };
         let mini_ctx = ColorsContext::load(&mini_cfg, Some(&oracles_dir))
             .expect("load mini_inlist context");
@@ -1355,6 +1356,7 @@ fn test_colors_oracles_324_exact_bit_parity() {
         let ncol = how_many_colors_history_columns(
             true,
             "./fixtures/mini_filters",
+            crate::NO_MESA_TREE,
             Some(&oracles_dir),
         )
         .unwrap();
@@ -1362,6 +1364,7 @@ fn test_colors_oracles_324_exact_bit_parity() {
             colors_history_column_names(
                 true,
                 "./fixtures/mini_filters",
+                crate::NO_MESA_TREE,
                 Some(&oracles_dir),
             )
             .unwrap()
@@ -1427,6 +1430,7 @@ fn test_colors_oracles_324_exact_bit_parity() {
         let csv_cfg = ColorsLoadConfig {
             make_csv: true,
             colors_results_directory: "./fixtures/mini_vega.txt",
+            mesa_dir: crate::NO_MESA_TREE,
             ..mini_cfg
         };
         let csv_ctx =
@@ -1470,6 +1474,7 @@ fn test_colors_oracles_324_exact_bit_parity() {
             make_csv: true,
             sed_per_model: false,
             colors_results_directory: &non_last_dir,
+            mesa_dir: crate::NO_MESA_TREE,
             ..mini_cfg
         };
         let non_last_ctx =
@@ -1516,6 +1521,7 @@ fn test_colors_oracles_324_exact_bit_parity() {
             make_csv: true,
             sed_per_model: false,
             colors_results_directory: &last_dir,
+            mesa_dir: crate::NO_MESA_TREE,
             ..mini_cfg
         };
         let last_ctx =
@@ -1529,7 +1535,9 @@ fn test_colors_oracles_324_exact_bit_parity() {
             ..
         } = err_last
         else {
-            panic!("expected IO HistoryEvalFailed on last filter, got {err_last:?}");
+            panic!(
+                "expected IO HistoryEvalFailed on last filter, got {err_last:?}"
+            );
         };
         table.assert_i64("history", "mini_last_csv_err", "ierr_nonzero", 1);
         table.assert_f64(
@@ -1710,6 +1718,7 @@ fn test_colors_oracles_324_exact_bit_parity() {
             make_csv: false,
             sed_per_model: false,
             colors_results_directory: "SED",
+            mesa_dir: crate::NO_MESA_TREE,
         };
         let gaia_ctx = ColorsContext::load(&gaia_cfg, None).unwrap();
         for filt in &gaia_ctx.filters {

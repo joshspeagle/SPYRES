@@ -619,6 +619,16 @@ pub fn resolve_model_net(
     let active_dir = active_net_search_dir();
     let local_tables =
         find_local_rate_tables(&j.rate_tables_dir, active_dir.as_deref());
+    // `net_tables` points `rates_other_rate_get` at this star's hook, or at
+    // nothing, just before `net_setup_tables` builds the rate tables
+    // (`star/private/net.f90:754-762`); a definition already built keeps its
+    // tables.
+    model
+        .rates_run
+        .set_other_rate_get(crate::micro::other_hooks::other_rate_get_for(
+            model,
+        ))
+        .map_err(|e| StarError::MicrophysicsError(e.to_string()))?;
     let net_info = get_or_load_net_with_canonical_dir(
         &j.net_name,
         active_dir.as_deref(),
@@ -2503,7 +2513,16 @@ pub fn eval_kap_for_range(
             let xh_s = f_min_mesa(f_max_mesa(comp.xh, 0.0), 1.0);
             let xhe_s = f_min_mesa(f_max_mesa(comp.xhe, 0.0), 1.0);
             let z_s = f_min_mesa(f_max_mesa(1.0 - (xh_s + xhe_s), 0.0), 1.0);
-            (xs, comp.zbar, xh_s, xhe_s, z_s)
+            // `zbar = s% zbar_start(k)` (`star/private/micro.f90:591`).
+            let zbar_s =
+                model.aux.zbar_start.get(k).copied().ok_or_else(|| {
+                    StarError::InvalidInput(format!(
+                    "use_starting_composition_for_kap: zbar_start holds {} \
+                     values for nz = {nz}",
+                    model.aux.zbar_start.len()
+                ))
+                })?;
+            (xs, zbar_s, xh_s, xhe_s, z_s)
         } else {
             // `star/private/kap_support.f90:250` + `star/private/star_utils.f90:2029-2043`
             // (`get_XYZ` directly from `s% xa(:, k)`, `star_utils.o:b5bb..b638`).

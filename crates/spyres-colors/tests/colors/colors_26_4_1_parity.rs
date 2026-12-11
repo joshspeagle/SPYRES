@@ -80,6 +80,7 @@ fn default_kurucz_johnson_cfg<'a>() -> ColorsLoadConfig<'a> {
         make_csv: false,
         sed_per_model: false,
         colors_results_directory: "SED",
+        mesa_dir: crate::NO_MESA_TREE,
     }
 }
 
@@ -747,12 +748,12 @@ fn test_all_zero_sed_cube_yields_empty_lookup_and_max_interp_rad() {
 
 /// Verifies on-disk incomplete atmosphere `build_grid_to_lu_map` nearest-row
 /// fill and `1e-10` axis dedup (`colors/private/colors_utils.f90:714,748-791`),
-/// headerless Vega loading, `.` instrument index resolution, `AB`/`ST`
+/// headerless Vega loading, `../my_inst` instrument index resolution, `AB`/`ST`
 /// magnitudes, zero-flux `f64::MAX` / `t_eff < 0` `-1.0` sentinels
 /// (`synthetic.f90:110-120`, `colors_history.f90:119-129`), and `ES14.6` CSV
 /// output without `$MESA_DIR`.
 #[test]
-fn test_incomplete_disk_atm_dot_instrument_vega_ab_st_csv_and_sentinels() {
+fn test_incomplete_disk_atm_relative_instrument_vega_ab_st_csv_and_sentinels() {
     let temp = TempDirGuard::new("disk_incomplete");
     let atm_dir = temp.path().join("atm");
     let inst_dir = temp.path().join("my_inst");
@@ -825,7 +826,7 @@ fn test_incomplete_disk_atm_dot_instrument_vega_ab_st_csv_and_sentinels() {
     .expect("write red.dat");
 
     let cfg_st = ColorsLoadConfig {
-        instrument: ".",
+        instrument: "../my_inst",
         stellar_atm: "../atm",
         vega_sed: "../vega.dat",
         mag_system: "ST",
@@ -834,9 +835,10 @@ fn test_incomplete_disk_atm_dot_instrument_vega_ab_st_csv_and_sentinels() {
         make_csv: true,
         sed_per_model: true,
         colors_results_directory: "../sed_out",
+        mesa_dir: crate::NO_MESA_TREE,
     };
     let ctx_st = ColorsContext::load(&cfg_st, Some(&inst_dir))
-        .expect("incomplete on-disk grid + `.` instrument must load");
+        .expect("incomplete on-disk grid + `../my_inst` instrument must load");
 
     assert_eq!(ctx_st.cube.teff_grid.len(), 2);
     assert_eq!(ctx_st.cube.logg_grid.len(), 2);
@@ -1258,6 +1260,7 @@ fn test_builtin_gaia_filters_zero_mesa_dir() {
         make_csv: false,
         sed_per_model: false,
         colors_results_directory: "SED",
+        mesa_dir: crate::NO_MESA_TREE,
     };
     let ctx = ColorsContext::load(&cfg, None)
         .expect("offline Gaia filter set must load cleanly");

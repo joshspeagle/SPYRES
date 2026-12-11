@@ -271,6 +271,7 @@ pub(super) fn set_star_control_scalars(
     d.set_item("use_other_energy", c.use_other_energy)?;
     d.set_item("use_other_kap", c.use_other_kap)?;
     d.set_item("use_other_screening", c.use_other_screening)?;
+    d.set_item("use_other_rate_get", c.use_other_rate_get)?;
     d.set_item("use_other_pressure", c.use_other_pressure)?;
     d.set_item("use_other_surface_pt", c.use_other_surface_pt)?;
     d.set_item(

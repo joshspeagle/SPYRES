@@ -5,11 +5,11 @@
 
 pub use crate::photometry::calculate_bolometric_phot;
 
-mod atmosphere;
+pub(crate) mod atmosphere;
 pub mod file_stencil;
 pub(crate) mod filters_csv;
 mod list_read;
-mod paths;
+mod source;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,7 +25,7 @@ use crate::utils::{
     compute_interp_radius_lookup, interpolate_array, simpson_integration_fn,
 };
 
-use atmosphere::{load_optional_vega, load_stellar_atmosphere};
+use atmosphere::{load_stellar_atmosphere, load_vega};
 pub use atmosphere::{
     load_lookup_table_entries, load_sed_file, load_vega_file, LookupRow,
     VegaSpectrum,
@@ -35,7 +35,7 @@ pub use filters_csv::load_filter_file;
 use filters_csv::{
     load_instrument_filters, read_instrument_filter_names, write_sed_csv,
 };
-use paths::normalize_rel_key;
+use source::ColorsFs;
 
 /// Returns the number of `colors` history columns (`3 + num_color_filters`, or
 /// `0` when `use_colors` is `false`) by reading only the instrument filter index
@@ -48,12 +48,16 @@ use paths::normalize_rel_key;
 pub fn how_many_colors_history_columns(
     use_colors: bool,
     instrument: &str,
+    mesa_dir: &str,
     case_dir: Option<&Path>,
 ) -> Result<usize, ColorsError> {
     if !use_colors {
         return Ok(0);
     }
-    let names = read_instrument_filter_names(instrument, case_dir)?;
+    let names = read_instrument_filter_names(
+        instrument,
+        ColorsFs { mesa_dir, case_dir },
+    )?;
     Ok(3 + names.len())
 }
 
@@ -66,6 +70,7 @@ pub fn how_many_colors_history_columns(
 pub fn colors_history_column_names(
     use_colors: bool,
     instrument: &str,
+    mesa_dir: &str,
     case_dir: Option<&Path>,
 ) -> Result<Vec<String>, ColorsError> {
     if !use_colors {
@@ -76,7 +81,10 @@ pub fn colors_history_column_names(
         String::from("Flux_bol"),
         String::from("Interp_rad"),
     ];
-    names.extend(read_instrument_filter_names(instrument, case_dir)?);
+    names.extend(read_instrument_filter_names(
+        instrument,
+        ColorsFs { mesa_dir, case_dir },
+    )?);
     Ok(names)
 }
 
@@ -147,8 +155,10 @@ pub struct ColorsContext {
     filters_on_sed_grid: Vec<Vec<f64>>,
     /// Denominator integrals $\int S_\lambda \lambda\,d\lambda$ on `cube.wavelengths`.
     filter_norm_integrals: Vec<f64>,
-    /// Active magnitude zero-point system (`Vega`, `Ab`, `St`).
-    pub mag_system: MagSystem,
+    /// Magnitude system selected by `mag_system`
+    /// ([`MagSystem::from_upstream`]); `None` for a name upstream does not
+    /// recognise, which gives every filter a zero point of `-1`.
+    pub mag_system: Option<MagSystem>,
     /// Observer distance $d$ in $\mathrm{cm}$.
     pub distance: f64,
     /// Reference solar $(Z/X)_\odot$ ratio for $[\mathrm{M/H}]$ mapping.
@@ -159,12 +169,14 @@ pub struct ColorsContext {
     pub sed_per_model: bool,
     /// Directory where `make_csv` writes CSV files.
     pub results_dir: PathBuf,
-    /// Resolved/normalized cache key fields for `PartialEq`/`Eq` comparison.
+    /// `instrument` as configured, compared by `PartialEq`.
     pub instrument_key: String,
-    /// Normalized `stellar_atm` identifier.
+    /// `stellar_atm` as configured.
     pub stellar_atm_key: String,
-    /// Normalized `vega_sed` identifier.
+    /// `vega_sed` as configured.
     pub vega_sed_key: String,
+    /// `mesa_dir` the paths were resolved against.
+    pub mesa_dir: String,
 }
 
 impl PartialEq for ColorsContext {
@@ -172,6 +184,7 @@ impl PartialEq for ColorsContext {
         self.instrument_key == other.instrument_key
             && self.stellar_atm_key == other.stellar_atm_key
             && self.vega_sed_key == other.vega_sed_key
+            && self.mesa_dir == other.mesa_dir
             && self.mag_system == other.mag_system
             && self.distance.to_bits() == other.distance.to_bits()
             && self.z_over_x_ref.to_bits() == other.z_over_x_ref.to_bits()
@@ -210,61 +223,45 @@ pub struct ColorsLoadConfig<'a> {
     pub sed_per_model: bool,
     /// Output directory for SED CSV files (`colors_results_directory`).
     pub colors_results_directory: &'a str,
+    /// MESA root that `colors` paths resolve against (`mesa_dir` of
+    /// `const/public/const_def.f90:186-198`).
+    pub mesa_dir: &'a str,
 }
 
 impl ColorsContext {
-    /// Loads and validates a [`ColorsContext`] from `&colors` configuration
-    /// parameters, resolving paths against `case_dir`, `MESA_DIR`, and
-    /// `SPYRES_DATA_DIR` without silent fallbacks.
-    ///
-    /// Built-in embedded assets are used only when the exact default paths
-    /// (`Kurucz2003all`, `Generic/Johnson`, `GAIA/GAIA`, `vega_flam.csv`) are
-    /// configured and not present on disk under `case_dir` / `MESA_DIR` /
-    /// `SPYRES_DATA_DIR`.
+    /// `colors_setup_tables` (`colors/public/colors_lib.f90:127-198`): loads
+    /// the filter list, atmosphere grid, Vega SED and filter curves named by
+    /// the `&colors` controls, with paths resolved as upstream's
+    /// `resolve_path` does (`colors_utils.f90:493-525`) against
+    /// `cfg.mesa_dir`, relative paths being relative to `case_dir` (the
+    /// directory MESA runs in). A file missing on disk is read from the MESA
+    /// `26.4.1` copy packaged with SPYRES when the resolved path is exactly
+    /// that file's path under `mesa_dir` ([`crate::mesa_data`]).
     ///
     /// # Errors
-    /// Returns [`ColorsError`] if any control is invalid (`mag_system`,
-    /// `distance <= 0`, `z_over_x_ref <= 0`, empty path) or if required filter,
-    /// Vega SED, or atmosphere files are missing or malformed.
+    /// Returns [`ColorsError`] if a file it needs is missing (on disk and
+    /// among the packaged MESA files) or malformed, as upstream's loaders
+    /// stop with `mesa_error`.
     pub fn load(
         cfg: &ColorsLoadConfig<'_>,
         case_dir: Option<&Path>,
     ) -> Result<Self, ColorsError> {
-        let mag_system = MagSystem::parse(cfg.mag_system)?;
-        if !cfg.distance.is_finite() || cfg.distance <= 0.0 {
-            return Err(ColorsError::InvalidControl {
-                name: "distance",
-                detail: format!("must be finite and > 0, got {}", cfg.distance),
-            });
-        }
-        if !cfg.z_over_x_ref.is_finite() || cfg.z_over_x_ref <= 0.0 {
-            return Err(ColorsError::InvalidControl {
-                name: "z_over_x_ref",
-                detail: format!(
-                    "must be finite and > 0, got {}",
-                    cfg.z_over_x_ref
-                ),
-            });
-        }
+        // `colors_setup_tables` (`colors/public/colors_lib.f90:127-198`)
+        // checks none of the controls: an unknown `mag_system` gives a zero
+        // point of `-1` when the columns are evaluated
+        // (`colors_history.f90:126-127`), and `distance` and
+        // `z_over_x_ref` are used as given.
+        let mag_system = MagSystem::from_upstream(cfg.mag_system);
 
-        let atm = load_stellar_atmosphere(cfg.stellar_atm, case_dir)?;
+        let fs_ctx = ColorsFs {
+            mesa_dir: cfg.mesa_dir,
+            case_dir,
+        };
+        let atm = load_stellar_atmosphere(cfg.stellar_atm, fs_ctx)?;
         let cube = atm.cube;
 
-        let vega_opt = load_optional_vega(cfg.vega_sed, case_dir)?;
-        let filters = load_instrument_filters(
-            cfg.instrument,
-            vega_opt.as_ref(),
-            case_dir,
-        )?;
-        if filters.is_empty() {
-            return Err(ColorsError::InvalidData {
-                context: "load_instrument_filters",
-                detail: format!(
-                    "instrument '{}' listed zero filters",
-                    cfg.instrument.trim()
-                ),
-            });
-        }
+        let vega = load_vega(cfg.vega_sed, fs_ctx)?;
+        let filters = load_instrument_filters(cfg.instrument, &vega, fs_ctx)?;
 
         let mut filters_on_sed_grid = Vec::with_capacity(filters.len());
         let mut filter_norm_integrals = Vec::with_capacity(filters.len());
@@ -281,18 +278,17 @@ impl ColorsContext {
                 // 0x1ed9`: wavelength as destination, #1606).
                 |i| spyres_math::f_mul_mesa(cube.wavelengths[i], f_interp[i]),
             )?;
-            if !norm.is_finite() || norm <= 0.0 {
-                return Err(ColorsError::NonPositiveFlux {
-                    context: "ColorsContext::load (filter integral)",
-                    flux: norm,
-                });
-            }
+            // A norm that is not positive is handled where it is used, as
+            // in `calculate_synthetic_flux` (`synthetic.f90:135-140`).
             filters_on_sed_grid.push(f_interp);
             filter_norm_integrals.push(norm);
         }
 
-        let raw_dir = cfg.colors_results_directory.trim();
-        let rel_dir = if raw_dir.is_empty() { "SED" } else { raw_dir };
+        // CSV files are written to `trim(colors_results_directory)//'/'//
+        // <name>` (`synthetic.f90:73-80`), so a blank directory names files
+        // at the filesystem root.
+        let raw_dir = cfg.colors_results_directory.trim_end_matches(' ');
+        let rel_dir = if raw_dir.is_empty() { "/" } else { raw_dir };
         let results_dir = match case_dir {
             Some(base) if Path::new(rel_dir).is_relative() => {
                 base.join(rel_dir)
@@ -316,9 +312,10 @@ impl ColorsContext {
             make_csv: cfg.make_csv,
             sed_per_model: cfg.sed_per_model,
             results_dir,
-            instrument_key: normalize_rel_key(cfg.instrument),
-            stellar_atm_key: normalize_rel_key(cfg.stellar_atm),
-            vega_sed_key: normalize_rel_key(cfg.vega_sed),
+            instrument_key: cfg.instrument.to_string(),
+            stellar_atm_key: cfg.stellar_atm.to_string(),
+            vega_sed_key: cfg.vega_sed.to_string(),
+            mesa_dir: cfg.mesa_dir.to_string(),
         })
     }
 
@@ -488,7 +485,9 @@ impl ColorsContext {
             } else {
                 calculate_synthetic_flux(w, &convolved, f_on_sed)?
             };
-            let zp = filt.zero_point(self.mag_system);
+            // `zero_point = -1.0_dp` for an unknown system
+            // (`colors_history.f90:126-127`).
+            let zp = self.mag_system.map_or(-1.0, |sys| filt.zero_point(sys));
             if zp > 0.0 && syn_flux > 0.0 {
                 filter_mags.push(mesa_neg_2p5_log10(spyres_math::f_div_mesa(
                     syn_flux, zp,

@@ -10,3 +10,4 @@ mod rates_golden;
 mod rates_r2_oracles;
 mod reaclib_handle_coverage;
 mod special_weak_rates;
+mod weak_info_oracles;

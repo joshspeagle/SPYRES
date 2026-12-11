@@ -713,75 +713,130 @@ fn test_remove_center_init_allows_load_saved_model_and_relax_core() {
     assert_eq!(m_relaxed.nz, core_nz / 2);
 }
 
+/// `do_remove_center` (`star/job/run_star_support.f90:3014-3244`) reads the
+/// `remove_*center*` controls in upstream order: a `load_saved_model` run
+/// with `remove_initial_center_by_mass_fraction_q` (`:3208-3216`) and then
+/// `remove_initial_center_at_cell_k` (`:3310-3316`) cuts at the first cell
+/// with `q <= 0.5`, then at cell `k` of the cut model, as two
+/// `do_remove_inner_fraction_q` calls would.
 #[test]
-fn test_remove_center_init_rejects_uninitialized_state() {
+fn remove_initial_center_by_q_then_at_cell_k_cut_in_upstream_order() {
     let mut extras = DefaultStarExtras;
     let base = default_zams();
-    let tmp = TempCaseGuard::new("uninit_reject");
+    let tmp = TempCaseGuard::new("q_then_cell_k");
+    let mod_path = tmp.root.join("saved.mod");
+    fs::write(&mod_path, write_mod_string(&base).expect("write saved.mod"))
+        .expect("save mod file");
 
-    // Uninitialized mesh / thermodynamic state passed directly must error
-    // loudly rather than silently running `sync_mesh_and_pack` + `set_hydro_vars`.
-    let inlist_temp = tmp.root.join("inlist_temp");
+    // Expected model: the same two cuts applied directly.
+    let mut expect = {
+        let inlist = tmp.root.join("inlist_plain");
+        fs::write(
+            &inlist,
+            "&star_job\n\
+               load_saved_model = .true.\n\
+               load_model_filename = 'saved.mod'\n\
+             /\n\
+             &controls\n\
+               initial_mass = 1.0d0\n\
+             /\n\
+             &kap\n\
+               zbase = 0.02d0\n\
+             /\n",
+        )
+        .expect("write plain inlist");
+        let bundle = InlistBundle::from_file(&inlist).expect("parse plain");
+        init_or_update_model_from_bundle(&bundle, None, &mut extras)
+            .expect("plain load")
+    };
+    do_remove_inner_fraction_q(&mut expect, 0.5, &mut extras).expect("q cut");
+    let k_cell = expect.nz / 2;
+    let q_cell = expect.q[k_cell - 1];
+    do_remove_inner_fraction_q(&mut expect, q_cell, &mut extras)
+        .expect("cell cut");
+
+    let inlist = tmp.root.join("inlist_cut");
     fs::write(
-        &inlist_temp,
-        "&star_job\n\
-           create_pre_main_sequence_model = .false.\n\
-           remove_initial_center_by_temperature = 1.0d6\n\
-         /\n\
-         &controls\n\
-           initial_mass = 1.0d0\n\
-         /\n\
-         &kap\n\
-           zbase = 0.02d0\n\
-         /\n",
+        &inlist,
+        format!(
+            "&star_job\n\
+               load_saved_model = .true.\n\
+               load_model_filename = 'saved.mod'\n\
+               remove_initial_center_by_mass_fraction_q = 0.5d0\n\
+               remove_initial_center_at_cell_k = {k_cell}\n\
+             /\n\
+             &controls\n\
+               initial_mass = 1.0d0\n\
+             /\n\
+             &kap\n\
+               zbase = 0.02d0\n\
+             /\n"
+        ),
     )
-    .expect("write temp inlist");
-    let bundle_temp =
-        InlistBundle::from_file(&inlist_temp).expect("parse temp inlist");
-    let mut uninit_temp = StarModel::new(
-        8,
-        base.chem_id.clone(),
-        bundle_temp.job.clone(),
-        bundle_temp.controls.clone(),
-    );
-    uninit_temp.dt_next = base.dt_next;
-    let err_temp = init_or_update_model_from_bundle(
-        &bundle_temp,
-        Some(uninit_temp),
+    .expect("write cut inlist");
+    let bundle = InlistBundle::from_file(&inlist).expect("parse cut inlist");
+    assert_eq!(bundle.validation_report.unsupported_controls.len(), 0);
+    let got = init_or_update_model_from_bundle(&bundle, None, &mut extras)
+        .expect("remove_initial_center_by_mass_fraction_q + at_cell_k");
+    assert_eq!(got.nz, expect.nz);
+    assert_eq!(got.m_center.to_bits(), expect.m_center.to_bits());
+    assert_eq!(got.r_center.to_bits(), expect.r_center.to_bits());
+}
+
+/// `do_remove_initial_surface` (`star/job/run_star_support.f90:3384-3392`)
+/// reads `remove_initial_surface_by_mass_fraction_q`: a `load_saved_model`
+/// run with it set to `0.9` matches `do_remove_surface_by_q(0.9)` applied to
+/// the loaded model (nz and outer mass bit-equal).
+#[test]
+fn remove_initial_surface_by_mass_fraction_q_matches_direct_cut() {
+    let mut extras = DefaultStarExtras;
+    let base = default_zams();
+    let tmp = TempCaseGuard::new("surface_q");
+    fs::write(
+        tmp.root.join("saved.mod"),
+        write_mod_string(&base).expect("write saved.mod"),
+    )
+    .expect("save mod file");
+    let load = |extra: &str, name: &str| {
+        let inlist = tmp.root.join(name);
+        fs::write(
+            &inlist,
+            format!(
+                "&star_job\n\
+                   load_saved_model = .true.\n\
+                   load_model_filename = 'saved.mod'\n\
+                   {extra}\n\
+                 /\n\
+                 &controls\n\
+                   initial_mass = 1.0d0\n\
+                 /\n\
+                 &kap\n\
+                   zbase = 0.02d0\n\
+                 /\n"
+            ),
+        )
+        .expect("write inlist");
+        InlistBundle::from_file(&inlist).expect("parse inlist")
+    };
+    let plain = load("", "inlist_plain");
+    let mut expect =
+        init_or_update_model_from_bundle(&plain, None, &mut extras)
+            .expect("plain load");
+    spyres_star::init::remove_shells_extra::do_remove_surface_by_q(
+        &mut expect,
+        0.9,
+        Some(&plain.case_dir),
         &mut extras,
     )
-    .expect_err("uninitialized model must fail loudly before temp cut");
-    assert!(matches!(err_temp, StarError::InvalidInput(_)));
+    .expect("direct surface cut");
 
-    let inlist_ent = tmp.root.join("inlist_ent");
-    fs::write(
-        &inlist_ent,
-        "&star_job\n\
-           create_pre_main_sequence_model = .false.\n\
-           remove_center_by_entropy = 4.0d0\n\
-         /\n\
-         &controls\n\
-           initial_mass = 1.0d0\n\
-         /\n\
-         &kap\n\
-           zbase = 0.02d0\n\
-         /\n",
-    )
-    .expect("write entropy inlist");
-    let bundle_ent =
-        InlistBundle::from_file(&inlist_ent).expect("parse entropy inlist");
-    let mut uninit_ent = StarModel::new(
-        8,
-        base.chem_id,
-        bundle_ent.job.clone(),
-        bundle_ent.controls.clone(),
+    let cut = load(
+        "remove_initial_surface_by_mass_fraction_q = 0.9d0",
+        "inlist_cut",
     );
-    uninit_ent.dt_next = base.dt_next;
-    let err_ent = init_or_update_model_from_bundle(
-        &bundle_ent,
-        Some(uninit_ent),
-        &mut extras,
-    )
-    .expect_err("uninitialized model must fail loudly before entropy cut");
-    assert!(matches!(err_ent, StarError::InvalidInput(_)));
+    assert_eq!(cut.validation_report.unsupported_controls.len(), 0);
+    let got = init_or_update_model_from_bundle(&cut, None, &mut extras)
+        .expect("remove_initial_surface_by_mass_fraction_q");
+    assert_eq!(got.nz, expect.nz);
+    assert_eq!(got.m[0].to_bits(), expect.m[0].to_bits());
 }

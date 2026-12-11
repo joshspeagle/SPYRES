@@ -24,6 +24,7 @@ pub use crate::hydro::temperature::{
     do1_temperature_eqn, try_do1_temperature_eqn,
 };
 use crate::hydro::vars::set_hydro_vars;
+use crate::solver::auto_diff_unwired::UnwrappedStarAd;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
     StarAdExt, StarAdOrder1, I_HP_00, I_HP_M1, I_HP_P1, I_JROT_00, I_JROT_M1,
@@ -493,7 +494,7 @@ pub fn get_pt_bc_ad(model: &StarModel) -> SurfBcAd {
 }
 
 /// `wrap(x, val, ...)` with only the `lnd_00`, `lnT_00`, `lnR_00` and `L_00`
-/// partials set, as `get_PT_bc_ad` calls it.
+/// partials nonzero, as `get_PT_bc_ad` calls it (`hydro_eqns.f90:933-997`).
 pub fn wrap_surf_bc(
     val: f64,
     dlnd00: f64,
@@ -501,12 +502,14 @@ pub fn wrap_surf_bc(
     dlnr00: f64,
     dl00: f64,
 ) -> StarAdOrder1 {
-    let mut out = StarAdOrder1::constant(val);
-    out.d1[I_LND_00] = dlnd00;
-    out.d1[I_LNT_00] = dlnt00;
-    out.d1[I_LNR_00] = dlnr00;
-    out.d1[I_L_00] = dl00;
-    out
+    crate::state::star_ad::wrap(&UnwrappedStarAd {
+        val,
+        dlnd_00: dlnd00,
+        dln_t_00: dlnt00,
+        dln_r_00: dlnr00,
+        d_l_00: dl00,
+        ..UnwrappedStarAd::default()
+    })
 }
 
 /// `max(1d0, x)` for an `auto_diff_real_star_order1` value

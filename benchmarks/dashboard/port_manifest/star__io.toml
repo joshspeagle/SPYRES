@@ -274,7 +274,7 @@ upstream_sha256 = "367272b93ad201ccf3423c244e1222af016970520d7ba24b1b254f05bb590
 status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/star_job.rs", "crates/spyres-star/src/controls/star_job_ctrls_io.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs"]
 routine_map_partial = ["do_read_star_job", "read_star_job_file", "set_default_star_job_controls", "store_star_job_controls"]
-notes = "seeded from coverage-map.md (partial): deep. 104/419 names wired in parser; `check_star_job_controls`, `set_star_job_controls_for_writing`, `do_write_star_job`, `get_star_job`, `set_star_job` ported unwired (T0) in `star_job_ctrls_io.rs`"
+notes = "seeded from coverage-map.md (partial): deep. `check_star_job_controls`, `set_star_job_controls_for_writing`, `do_write_star_job`, `get_star_job`, `set_star_job` ported unwired (T0) in `star_job_ctrls_io.rs`. P6 batch 12: 31 `remove_center_*`/`remove_initial_center_*` keys moved from StarJobUnwiredState to StarJobControls and read by do_remove_center; P6 batch 13: 25 `remove_surface_*`/`remove_initial_surface_*` keys (plus min/max_q_for_remove_surface_by_v_surf_div_v_escape) moved likewise and read by do_remove_initial_surface/do_remove_surface; 300 keys supported, 127 still refused (see the generated unsupported-controls report), so set_default/store/read stay partial."
 [files.routine_map]
 "check_star_job_controls" = "crates/spyres-star/src/controls/star_job_ctrls_io.rs::check_star_job_controls"
 "do_read_star_job" = "crates/spyres-star/src/inlist/parser.rs::from_file_in_case_dir_with_options+from_file"

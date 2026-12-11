@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use spyres_kap::KapConfig;
 use spyres_neu::{NeuFlags, NeuResult};
-use spyres_rates::{OtherScreening, Screening};
+use spyres_rates::{OtherRateGet, OtherScreening, Screening};
 
 use crate::controls::StarError;
 use crate::state::model::StarModel;
@@ -35,6 +35,44 @@ impl OtherScreeningHandle {
 impl std::fmt::Debug for OtherScreeningHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("OtherScreeningHandle(..)")
+    }
+}
+
+/// Cloneable handle on an installed `other_rate_get` routine
+/// (`s% other_rate_get`, `star/private/net.f90:756`).
+#[derive(Clone)]
+pub struct OtherRateGetHandle(pub Arc<dyn OtherRateGet>);
+
+impl OtherRateGetHandle {
+    /// Wraps an [`OtherRateGet`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherRateGet + 'static) -> Self {
+        Self(Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherRateGetHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherRateGetHandle(..)")
+    }
+}
+
+/// The `rates_other_rate_get` routine that `net_tables` installs for the
+/// rate tables of `model`'s net (`star/private/net.f90:754-757`):
+/// `rates_other_rate_get => null()`, then `=> s% other_rate_get` when
+/// `use_other_rate_get` is set.
+///
+/// With `use_other_rate_get` set and no hook installed this is none as well:
+/// `s% other_rate_get` starts as `null()`
+/// (`star_data/public/star_data_procedures.inc:123-124`) and upstream
+/// installs no default, so `associated(rates_other_rate_get)` is false at
+/// `rates/private/raw_rates.f90:754` and the flag has no effect.
+#[must_use]
+pub fn other_rate_get_for(model: &StarModel) -> Option<Arc<dyn OtherRateGet>> {
+    if model.controls.use_other_rate_get {
+        model.aux.other_rate_get.as_ref().map(|h| Arc::clone(&h.0))
+    } else {
+        None
     }
 }
 

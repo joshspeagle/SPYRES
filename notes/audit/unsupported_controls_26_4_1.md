@@ -16,10 +16,10 @@ Generated mechanically against **MESA 26.4.1** (git tag `26.4.1`, commit `c8c202
 
 | Section | Upstream `26.4.1` | Supported | Unused (`#147`) | Headless GUI (`#173`) | Terminal output (`#147`) | Unimplemented |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `&star_job` | 455 | 244 | 17 | 3 | 8 | 183 |
+| `&star_job` | 455 | 300 | 17 | 3 | 8 | 127 |
 | `&eos` | 102 | 93 | 0 | 0 | 9 | 0 |
 | `&kap` | 51 | 41 | 0 | 0 | 10 | 0 |
-| `&controls` | 1448 | 1333 | 47 | 0 | 8 | 60 |
+| `&controls` | 1448 | 1334 | 47 | 0 | 8 | 59 |
 | `&binary_job` | 37 | 33 | 0 | 1 | 1 | 2 |
 | `&binary_controls` | 179 | 173 | 0 | 0 | 3 | 3 |
 | `&astero_search_controls` | 154 | 153 | 0 | 0 | 0 | 1 |

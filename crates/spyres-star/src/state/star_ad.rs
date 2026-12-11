@@ -210,3 +210,40 @@ impl StarAdExt for StarAdOrder1 {
         self.make_unary_operator(c, dc)
     }
 }
+
+/// `wrap` (`star/private/auto_diff_support.f90:115-180`): builds an
+/// [`StarAdOrder1`] from a value and its stencil partials, each lane set
+/// from the argument of the same name. MESA's `xtra1` and `xtra2` lanes
+/// have no slot here (see [`MESA_LANE`]), so `u.dxtra*` are not stored.
+#[must_use]
+pub fn wrap(u: &crate::solver::auto_diff_unwired::UnwrappedStarAd) -> StarAdOrder1 {
+    let mut var = StarAdOrder1::constant(u.val);
+    var.d1[I_LND_M1] = u.dlnd_m1;
+    var.d1[I_LND_00] = u.dlnd_00;
+    var.d1[I_LND_P1] = u.dlnd_p1;
+    var.d1[I_LNT_M1] = u.dln_t_m1;
+    var.d1[I_LNT_00] = u.dln_t_00;
+    var.d1[I_LNT_P1] = u.dln_t_p1;
+    var.d1[I_W_M1] = u.dw_m1;
+    var.d1[I_W_00] = u.dw_00;
+    var.d1[I_W_P1] = u.dw_p1;
+    var.d1[I_LNR_M1] = u.dln_r_m1;
+    var.d1[I_LNR_00] = u.dln_r_00;
+    var.d1[I_LNR_P1] = u.dln_r_p1;
+    var.d1[I_V_M1] = u.dv_m1;
+    var.d1[I_V_00] = u.dv_00;
+    var.d1[I_V_P1] = u.dv_p1;
+    var.d1[I_L_M1] = u.d_l_m1;
+    var.d1[I_L_00] = u.d_l_00;
+    var.d1[I_L_P1] = u.d_l_p1;
+    var.d1[I_HP_M1] = u.d_hp_m1;
+    var.d1[I_HP_00] = u.d_hp_00;
+    var.d1[I_HP_P1] = u.d_hp_p1;
+    var.d1[I_W_DIV_WC_M1] = u.dw_div_wc_m1;
+    var.d1[I_W_DIV_WC_00] = u.dw_div_wc_00;
+    var.d1[I_W_DIV_WC_P1] = u.dw_div_wc_p1;
+    var.d1[I_JROT_M1] = u.djrot_m1;
+    var.d1[I_JROT_00] = u.djrot_00;
+    var.d1[I_JROT_P1] = u.djrot_p1;
+    var
+}

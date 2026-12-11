@@ -12,7 +12,7 @@
 //! d\lambda$.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use rayon::prelude::*;
@@ -23,16 +23,6 @@ use crate::filters_data::{
 };
 use crate::types::{ColorsError, MagSystem, SedInterpMethod};
 use crate::utils::{interpolate_array, simpson_integration_fn};
-
-/// First half of the built-in full $76 \times 11 \times 8 \times 1199$
-/// `Kurucz2003all` (`lcb98cor`) dense SED cube asset.
-const BUILTIN_KURUCZ_BYTES_A: &[u8] =
-    include_bytes!("../data/builtin_kurucz_johnson_a.bin");
-/// Second half of the built-in full $76 \times 11 \times 8 \times 1199$
-/// `Kurucz2003all` (`lcb98cor`) dense SED cube asset.
-const BUILTIN_KURUCZ_BYTES_B: &[u8] =
-    include_bytes!("../data/builtin_kurucz_johnson_b.bin");
-const COLORS_CACHE_MAGIC: &[u8; 8] = b"FMCOLCA1";
 
 /// Return type of [`SedCube::precompute_johnson_filters`].
 ///
@@ -89,26 +79,19 @@ pub struct SedCube {
 }
 
 impl SedCube {
-    /// Parses the full $76 \times 11 \times 8 \times 1199$ `Kurucz2003all`
-    /// (`lcb98cor`) dense SED cube from the compile-time embedded
-    /// `builtin_kurucz_johnson.bin` asset (or from an explicit
-    /// `SPYRES_DATA_DIR` / `MESA_DIR` `flux_cube.bin` override when set),
-    /// loading all `6,688` slots with a 1-to-1 `slot_map` and zero
-    /// nearest-neighbor node substitution.
+    /// Parses MESA `26.4.1`'s `Kurucz2003all/flux_cube.bin`
+    /// ($76 \times 11 \times 8 \times 1199$), packaged byte for byte with
+    /// the crate ([`crate::mesa_data`]).
     ///
     /// # Errors
-    /// Returns [`ColorsError::BinaryParseError`] if the binary payload is
-    /// truncated or malformed.
+    /// Returns [`ColorsError::BinaryParseError`] if the payload is malformed.
     pub fn from_builtin() -> Result<Self, ColorsError> {
-        if let Some(flux_path) = resolve_mesa_flux_cube_path() {
-            return Self::from_mesa_flux_cube(&flux_path);
-        }
-        let mut combined = Vec::with_capacity(
-            BUILTIN_KURUCZ_BYTES_A.len() + BUILTIN_KURUCZ_BYTES_B.len(),
-        );
-        combined.extend_from_slice(BUILTIN_KURUCZ_BYTES_A);
-        combined.extend_from_slice(BUILTIN_KURUCZ_BYTES_B);
-        Self::from_binary_bytes(&combined)
+        let file =
+            crate::mesa_data::embedded(crate::mesa_data::KURUCZ_FLUX_CUBE)
+                .ok_or(ColorsError::BinaryParseError(
+                    "packaged Kurucz2003all flux_cube.bin missing",
+                ))?;
+        Self::from_mesa_flux_cube_bytes(&file.bytes())
     }
 
     /// Load the complete $76 \times 11 \times 8 \times 1199$ Fortran stream
@@ -122,6 +105,18 @@ impl SedCube {
     pub fn from_mesa_flux_cube(path: &Path) -> Result<Self, ColorsError> {
         let bytes = fs::read(path)
             .map_err(|_| ColorsError::BinaryParseError("read flux_cube.bin"))?;
+        Self::from_mesa_flux_cube_bytes(&bytes)
+    }
+
+    /// [`Self::from_mesa_flux_cube`] on the file's bytes.
+    ///
+    /// # Errors
+    /// Returns [`ColorsError::BinaryParseError`] if the payload has invalid
+    /// dimensions or size.
+    #[allow(clippy::missing_panics_doc)]
+    pub fn from_mesa_flux_cube_bytes(
+        bytes: &[u8],
+    ) -> Result<Self, ColorsError> {
         if bytes.len() < 16 {
             return Err(ColorsError::BinaryParseError(
                 "flux_cube.bin header too short",
@@ -222,64 +217,6 @@ impl SedCube {
                 }
             }
         }
-        Self::from_dense(teff_grid, logg_grid, meta_grid, wavelengths, flux)
-    }
-
-    /// Parses a dense `FMCOLCA1` binary SED cube payload (`builtin_kurucz_johnson.bin`).
-    ///
-    /// # Errors
-    /// Returns [`ColorsError::BinaryParseError`] if the binary header or size
-    /// is invalid.
-    #[allow(clippy::missing_panics_doc)]
-    pub fn from_binary_bytes(bytes: &[u8]) -> Result<Self, ColorsError> {
-        if bytes.len() < 24 || &bytes[0..8] != COLORS_CACHE_MAGIC {
-            return Err(ColorsError::BinaryParseError("invalid cache magic"));
-        }
-        let nt = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
-        let ng = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-        let nm = u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
-        let nlam =
-            u32::from_le_bytes(bytes[20..24].try_into().unwrap()) as usize;
-        if nt == 0 || ng == 0 || nm == 0 || nlam == 0 {
-            return Err(ColorsError::BinaryParseError(
-                "cache non-positive dimensions",
-            ));
-        }
-        let n_flux = nt
-            .checked_mul(ng)
-            .and_then(|v| v.checked_mul(nm))
-            .and_then(|v| v.checked_mul(nlam))
-            .ok_or(ColorsError::BinaryParseError("cache size overflow"))?;
-        let expected_f64 = nt
-            .checked_add(ng)
-            .and_then(|v| v.checked_add(nm))
-            .and_then(|v| v.checked_add(nlam))
-            .and_then(|v| v.checked_add(n_flux))
-            .ok_or(ColorsError::BinaryParseError("cache count overflow"))?;
-        let expected_bytes = expected_f64
-            .checked_mul(8)
-            .and_then(|v| v.checked_add(24))
-            .ok_or(ColorsError::BinaryParseError("cache byte size overflow"))?;
-        if bytes.len() != expected_bytes {
-            return Err(ColorsError::BinaryParseError("cache size mismatch"));
-        }
-        let mut pos = 24usize;
-        let read_vec = |pos: &mut usize, count: usize| -> Vec<f64> {
-            let end = *pos + count * 8;
-            let v: Vec<f64> = bytes[*pos..end]
-                .as_chunks::<8>()
-                .0
-                .iter()
-                .map(|&c| f64::from_le_bytes(c))
-                .collect();
-            *pos = end;
-            v
-        };
-        let teff_grid = read_vec(&mut pos, nt);
-        let logg_grid = read_vec(&mut pos, ng);
-        let meta_grid = read_vec(&mut pos, nm);
-        let wavelengths = read_vec(&mut pos, nlam);
-        let flux = read_vec(&mut pos, n_flux);
         Self::from_dense(teff_grid, logg_grid, meta_grid, wavelengths, flux)
     }
 
@@ -601,7 +538,7 @@ fn builtin_sed_cube_cell() -> &'static Arc<SedCube> {
 /// [`SedCube`].
 ///
 /// # Panics
-/// Panics only if the compile-time embedded `builtin_kurucz_johnson.bin` asset
+/// Panics only if the packaged MESA `flux_cube.bin`
 /// is corrupted.
 #[must_use]
 pub fn builtin_sed_cube() -> &'static SedCube {
@@ -612,7 +549,7 @@ pub fn builtin_sed_cube() -> &'static SedCube {
 /// `Kurucz2003all` + `Johnson` [`SedCube`] singleton without cloning it.
 ///
 /// # Panics
-/// Panics only if the compile-time embedded `builtin_kurucz_johnson.bin` asset
+/// Panics only if the packaged MESA `flux_cube.bin`
 /// is corrupted.
 #[must_use]
 pub fn builtin_sed_cube_arc() -> Arc<SedCube> {
@@ -651,25 +588,4 @@ pub(crate) fn populated_lookup_points(
         }
     }
     (lu_t, lu_g, lu_m)
-}
-
-fn resolve_mesa_flux_cube_path() -> Option<PathBuf> {
-    let candidates = [
-        "colors_data/stellar_models/Kurucz2003all/flux_cube.bin",
-        "colors_data/lcb98cor.dat",
-        "stellar_models/Kurucz2003all/flux_cube.bin",
-        "data/colors_data/stellar_models/Kurucz2003all/flux_cube.bin",
-    ];
-    for var in ["SPYRES_DATA_DIR", "MESA_DIR"] {
-        if let Ok(base) = std::env::var(var) {
-            let bp = PathBuf::from(base);
-            for rel in &candidates {
-                let p = bp.join(rel);
-                if p.is_file() {
-                    return Some(p);
-                }
-            }
-        }
-    }
-    None
 }

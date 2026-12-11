@@ -6,19 +6,15 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use crate::filters_data::{JOHNSON_FILTERS, JOHNSON_FILTER_NAMES};
 use crate::photometry::{
     compute_ab_zero_point, compute_st_zero_point, compute_vega_zero_point,
 };
 use crate::types::ColorsError;
-use crate::utils::remove_dat;
+use crate::utils::{basename, remove_dat};
 
 use super::atmosphere::VegaSpectrum;
 use super::list_read::{read_pairs, truncate_chars};
-use super::paths::{
-    is_canon_builtin_key, resolve_colors_path, CANON_GAIA_INST,
-    CANON_JOHNSON_INST, CANON_VEGA_SED,
-};
+use super::source::ColorsFs;
 use super::LoadedFilter;
 
 /// `load_filter` (`colors/private/colors_utils.f90:165-217`): the filter
@@ -45,7 +41,7 @@ pub fn load_filter_file(
     parse_filter_text(&text, &path.display().to_string())
 }
 
-fn parse_filter_text(
+pub(crate) fn parse_filter_text(
     text: &str,
     label: &str,
 ) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
@@ -83,70 +79,39 @@ fn parse_filter_text(
     Ok((wavelengths, transmission))
 }
 
-/// Reads filter identifiers from an instrument directory's index file (or
-/// canonical built-in Johnson/Gaia defaults) without loading Vega or SED cubes
-/// (`colors/private/colors_utils.f90:read_strings_from_file`,
-/// `colors/private/colors_history.f90:how_many_colors_history_columns`).
+/// The filter names that `read_strings_from_file` reads for `instrument`
+/// (`colors/private/colors_utils.f90:527-562`), each trimmed of `.dat`
+/// (`remove_dat`, the history column name, `colors_history.f90:111`).
 pub(super) fn read_instrument_filter_names(
     instrument: &str,
-    case_dir: Option<&Path>,
+    fs_ctx: ColorsFs<'_>,
 ) -> Result<Vec<String>, ColorsError> {
-    match resolve_colors_path(instrument, case_dir, true) {
-        Ok(dir) => {
-            let (_dir, fnames) = read_instrument_index_lines(&dir)?;
-            Ok(fnames
-                .into_iter()
-                .map(|raw| remove_dat(&raw).to_string())
-                .collect())
-        }
-        Err(err) => {
-            if is_canon_builtin_key(instrument, CANON_JOHNSON_INST) {
-                Ok(JOHNSON_FILTER_NAMES
-                    .iter()
-                    .map(|&s| s.to_string())
-                    .collect())
-            } else if is_canon_builtin_key(instrument, CANON_GAIA_INST) {
-                Ok(["G", "Gbp", "Grp", "Grvs"]
-                    .into_iter()
-                    .map(str::to_string)
-                    .collect())
-            } else {
-                Err(err)
-            }
-        }
-    }
+    Ok(read_instrument_index_lines(instrument, fs_ctx)?
+        .into_iter()
+        .map(|raw| remove_dat(&raw).to_string())
+        .collect())
 }
 
+/// `read_strings_from_file` (`colors/private/colors_utils.f90:527-562`):
+/// the index at `trim(resolve_path(instrument))//"/"//
+/// trim(basename(instrument))` (`character(len=512)`, `:537-538`). Every
+/// record is a filter name, read into `character(len=100)` and used trimmed
+/// of trailing blanks (`colors_lib.f90:174`).
 fn read_instrument_index_lines(
-    dir: &Path,
-) -> Result<(std::path::PathBuf, Vec<String>), ColorsError> {
-    let basename_os = if let Some(name) = dir.file_name() {
-        name.to_os_string()
-    } else {
-        let canon = dir.canonicalize().map_err(|e| ColorsError::IoError {
-            path: dir.display().to_string(),
-            detail: e.to_string(),
-        })?;
-        canon
-            .file_name()
-            .ok_or_else(|| ColorsError::InvalidControl {
-                name: "instrument",
-                detail: format!(
-                    "cannot determine index filename for '{}'",
-                    dir.display()
-                ),
-            })?
-            .to_os_string()
-    };
-    let index_path = dir.join(&basename_os);
-    let index_text =
-        fs::read_to_string(&index_path).map_err(|e| ColorsError::IoError {
-            path: index_path.display().to_string(),
-            detail: e.to_string(),
-        })?;
-    // `read_strings_from_file` (`colors_utils.f90:548-558`): every record
-    // is a filter name, read into `character(len=100)` and used trimmed of
-    // trailing blanks (`colors_lib.f90:174`).
+    instrument: &str,
+    fs_ctx: ColorsFs<'_>,
+) -> Result<Vec<String>, ColorsError> {
+    let index_path = truncate_chars(
+        &format!(
+            "{}/{}",
+            fs_ctx.resolve(instrument),
+            basename(instrument).trim_end_matches(' ')
+        ),
+        512,
+    )
+    .trim_end_matches(' ')
+    .to_string();
+    let index_text = fs_ctx.read_text(&index_path)?;
     let mut fnames = Vec::new();
     for (k, rec) in index_text.lines().enumerate() {
         let name = truncate_chars(rec, 100).trim_end().to_string();
@@ -156,158 +121,53 @@ fn read_instrument_index_lines(
             return Err(ColorsError::InvalidData {
                 context: "read_strings_from_file",
                 detail: format!(
-                    "blank record {} in filter index '{}' names the \
-                     instrument directory, which load_filter cannot open \
-                     (colors/private/colors_utils.f90:174-178)",
+                    "blank record {} in filter index '{index_path}' names \
+                     the instrument directory, which load_filter cannot \
+                     open (colors/private/colors_utils.f90:174-178)",
                     k + 1,
-                    index_path.display()
                 ),
             });
         }
         fnames.push(name);
     }
-    Ok((dir.to_path_buf(), fnames))
+    Ok(fnames)
 }
 
+/// The filters of `instrument` and their zero points, as
+/// `colors_setup_tables` loads them (`colors/public/colors_lib.f90:167-190`):
+/// each curve from `trim(filter_dir)//'/'//trim(name)` with `filter_dir =
+/// trim(resolve_path(instrument))` (both `character(len=256)`), and its Vega,
+/// AB and ST zero points computed against the loaded Vega SED.
 pub(super) fn load_instrument_filters(
     instrument: &str,
-    vega_opt: Option<&VegaSpectrum>,
-    case_dir: Option<&Path>,
+    vega: &VegaSpectrum,
+    fs_ctx: ColorsFs<'_>,
 ) -> Result<Vec<LoadedFilter>, ColorsError> {
-    match resolve_colors_path(instrument, case_dir, true) {
-        Ok(dir) => {
-            let Some(vega) = vega_opt else {
-                return Err(ColorsError::IoError {
-                    path: String::from(CANON_VEGA_SED),
-                    detail: String::from(
-                        "Vega SED file is required on disk for on-disk \
-                         filter sets",
-                    ),
-                });
-            };
-            let (dir, fnames) = read_instrument_index_lines(&dir)?;
-            let mut out = Vec::with_capacity(fnames.len());
-            for fname in &fnames {
-                let fpath = dir.join(fname);
-                let (fw, ft) = load_filter_file(&fpath)?;
-                let vega_zp = compute_vega_zero_point(
-                    &vega.wavelengths,
-                    &vega.fluxes,
-                    &fw,
-                    &ft,
-                )?;
-                let ab_zp = compute_ab_zero_point(&fw, &ft)?;
-                let st_zp = compute_st_zero_point(&fw, &ft)?;
-                out.push(LoadedFilter {
-                    raw_filename: fname.clone(),
-                    name: remove_dat(fname).to_string(),
-                    wavelengths: fw,
-                    transmission: ft,
-                    vega_zero_point: vega_zp,
-                    ab_zero_point: ab_zp,
-                    st_zero_point: st_zp,
-                });
-            }
-            Ok(out)
-        }
-        Err(err) => {
-            if is_canon_builtin_key(instrument, CANON_JOHNSON_INST) {
-                builtin_johnson_loaded_filters(vega_opt)
-            } else if is_canon_builtin_key(instrument, CANON_GAIA_INST) {
-                builtin_gaia_loaded_filters(vega_opt)
-            } else {
-                Err(err)
-            }
-        }
+    let fnames = read_instrument_index_lines(instrument, fs_ctx)?;
+    let filter_dir = truncate_chars(&fs_ctx.resolve(instrument), 256)
+        .trim_end_matches(' ')
+        .to_string();
+    let mut out = Vec::with_capacity(fnames.len());
+    for fname in &fnames {
+        let fpath = truncate_chars(&format!("{filter_dir}/{fname}"), 256)
+            .trim_end_matches(' ')
+            .to_string();
+        let (fw, ft) = parse_filter_text(&fs_ctx.read_text(&fpath)?, &fpath)?;
+        let vega_zp =
+            compute_vega_zero_point(&vega.wavelengths, &vega.fluxes, &fw, &ft)?;
+        let ab_zp = compute_ab_zero_point(&fw, &ft)?;
+        let st_zp = compute_st_zero_point(&fw, &ft)?;
+        out.push(LoadedFilter {
+            raw_filename: fname.clone(),
+            name: remove_dat(fname).to_string(),
+            wavelengths: fw,
+            transmission: ft,
+            vega_zero_point: vega_zp,
+            ab_zero_point: ab_zp,
+            st_zero_point: st_zp,
+        });
     }
-}
-
-pub(super) fn builtin_johnson_loaded_filters(
-    vega_opt: Option<&VegaSpectrum>,
-) -> Result<Vec<LoadedFilter>, ColorsError> {
-    JOHNSON_FILTERS
-        .iter()
-        .map(|f| {
-            let vega_zp = match vega_opt {
-                Some(v) => compute_vega_zero_point(
-                    &v.wavelengths,
-                    &v.fluxes,
-                    f.wavelengths,
-                    f.transmission,
-                )?,
-                None => f.vega_zero_point,
-            };
-            Ok(LoadedFilter {
-                raw_filename: format!("{}.dat", f.name),
-                name: f.name.to_string(),
-                wavelengths: f.wavelengths.to_vec(),
-                transmission: f.transmission.to_vec(),
-                vega_zero_point: vega_zp,
-                ab_zero_point: f.ab_zero_point,
-                st_zero_point: f.st_zero_point,
-            })
-        })
-        .collect()
-}
-
-pub(super) fn builtin_gaia_loaded_filters(
-    vega_opt: Option<&VegaSpectrum>,
-) -> Result<Vec<LoadedFilter>, ColorsError> {
-    // Verbatim MESA 26.4.1 `data/colors_data/filters/GAIA/GAIA` curves with
-    // exact Vega zero-point fluxes computed against `vega_flam.csv`.
-    const GAIA_BANDS: [(&str, &str, &str, f64); 4] = [
-        (
-            "G",
-            "G.dat",
-            include_str!("../../data/gaia/G.dat"),
-            4.69633530055375771e-12,
-        ),
-        (
-            "Gbp",
-            "Gbp.dat",
-            include_str!("../../data/gaia/Gbp.dat"),
-            4.03333366396942215e-09,
-        ),
-        (
-            "Grp",
-            "Grp.dat",
-            include_str!("../../data/gaia/Grp.dat"),
-            1.54248206144501547e-11,
-        ),
-        (
-            "Grvs",
-            "Grvs.dat",
-            include_str!("../../data/gaia/Grvs.dat"),
-            8.86733979418697526e-10,
-        ),
-    ];
-
-    GAIA_BANDS
-        .iter()
-        .map(|&(name, raw_filename, body, precomputed_vega_zp)| {
-            let (fw, ft) = parse_filter_text(body, raw_filename)?;
-            let vega_zp = match vega_opt {
-                Some(v) => compute_vega_zero_point(
-                    &v.wavelengths,
-                    &v.fluxes,
-                    &fw,
-                    &ft,
-                )?,
-                None => precomputed_vega_zp,
-            };
-            let ab_zp = compute_ab_zero_point(&fw, &ft)?;
-            let st_zp = compute_st_zero_point(&fw, &ft)?;
-            Ok(LoadedFilter {
-                raw_filename: raw_filename.to_string(),
-                name: name.to_string(),
-                wavelengths: fw,
-                transmission: ft,
-                vega_zero_point: vega_zp,
-                ab_zero_point: ab_zp,
-                st_zero_point: st_zp,
-            })
-        })
-        .collect()
+    Ok(out)
 }
 
 pub(crate) fn write_sed_csv_arrays(

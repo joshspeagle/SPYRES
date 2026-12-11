@@ -1903,6 +1903,20 @@ fn fill_reset_starting_vectors(model: &mut StarModel) {
     crate::state::star_utils_start::reset_starting_vectors(model);
 }
 
+/// `v_start` after `reset_starting_vectors` and the `set_basic_vars` latch:
+/// `v` when `v_flag`, otherwise left at `-1d99`
+/// (`star/private/star_utils.f90:1571`, `star/private/hydro_vars.f90:728-730`).
+/// Without `v_flag` the only reader is the op-split burn's infall test
+/// `minval(s% v_start(1:nz))` (`star/private/struct_burn_mix.f90:875`).
+pub(crate) fn latch_v_start(model: &mut StarModel) {
+    if model.controls.v_flag {
+        model.v_start.clone_from(&model.v);
+    } else {
+        model.v_start.clear();
+        model.v_start.resize(model.nz, -1.0e99);
+    }
+}
+
 /// Sets `model.scale_height[0..nz]` (`set_scale_height` in
 /// `star/private/star_utils.f90:1716-1747`).
 ///

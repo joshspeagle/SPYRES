@@ -130,6 +130,7 @@ pub struct PyStarExtrasAdapter {
     pub(super) has_other_opacity_factor: bool,
     pub(super) has_other_before_struct_burn_mix: bool,
     pub(super) has_other_screening: bool,
+    pub(super) has_other_rate_get: bool,
     pub(super) has_other_kap_get: bool,
     pub(super) has_set_op_mono_factors: bool,
     pub(super) has_other_surface_pt: bool,
@@ -181,6 +182,7 @@ impl PyStarExtrasAdapter {
             has_other_before_struct_burn_mix: b
                 .hasattr("other_before_struct_burn_mix")?,
             has_other_screening: b.hasattr("other_screening")?,
+            has_other_rate_get: b.hasattr("other_rate_get")?,
             has_other_kap_get: b.hasattr("other_kap_get")?,
             has_set_op_mono_factors: b.hasattr("set_op_mono_factors")?,
             has_other_surface_pt: b.hasattr("other_surface_pt")?,

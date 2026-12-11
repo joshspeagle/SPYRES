@@ -6,7 +6,7 @@ schema_version = 1
 [recipe]
 id = "adipls_srdist_redist"
 kind = "driver"
-description = "Later calls of srdist on stored models, as astero/private/adipls_support.f90 would make them with do_redistribute_mesh = .true. (no MESA 26.4.1 test case does: astero_adipls's run_star_extras.f90 passes do_restribute_mesh = .false.). srdist_oracle_driver.f90, linked against MESA's own lib/libadipls.a, makes the parameter call with astero_adipls's redistrb.c.pruned.in (setup_redist), then for each of the ten stored models of the astero_adipls capture bundle (mesa_adipls_captures/astero_adipls/a0tap/call_NNNNNN.amdl.bin, the store_amdl output) reopens unit 29 on adipls.stdout, sets istdou = istdpr = 29 and calls srdist with nn_new = nn_redist = 2001 (run_adipls, redist_amdl). The new arrays are filled with a quiet NaN before each call, so the cells srdist leaves unset show. srdist_oracle_refs.py reduces the run to summary.tsv (data(8) as hex, 64-bit FNV-1a hashes of xn and of every row of an, and the length and hash of each file the call leaves: adipls.stdout, ttt.redistrb.out, ttt.adimesh, ttt.xsi1, ttt.xsi2) and keeps the first call's files byte for byte in call_001/."
+description = "Later calls of srdist on stored models, as astero/private/adipls_support.f90 would make them with do_redistribute_mesh = .true. (no MESA 26.4.1 test case does: astero_adipls's run_star_extras.f90 passes do_restribute_mesh = .false.). srdist_oracle_driver.f90, linked against MESA's own lib/libadipls.a, makes the parameter call with astero_adipls's redistrb.c.pruned.in (setup_redist), then for each of the ten stored models of the astero_adipls capture bundle (mesa_adipls_captures/astero_adipls/a0tap/call_NNNNNN.amdl.bin, the store_amdl output) reopens unit 29 on adipls.stdout, sets istdou = istdpr = 29 and calls srdist with nn_new = nn_redist = 2001 (run_adipls, redist_amdl). The new arrays are filled with a quiet NaN before each call, so the cells srdist leaves unset show. srdist_oracle_refs.py reduces the run to summary.tsv (data(8) as hex, 64-bit FNV-1a hashes of xn and of every row of an, and the length and hash of each file the call leaves: adipls.stdout, ttt.redistrb.out, ttt.adimesh, ttt.xsi1, ttt.xsi2) and keeps the first call's files byte for byte in call_001/. The ten parameter variants of srdist_redist/variants/<v>/redistrb.in (icase 124, 224, 20 and 24 with the switches each reaches: adda4, old discontinuity criterion, cg < 0, cdgr, cddgr, cdg < 0, irsu, iresa4 = 1, -1 and 10, icvzbn = 1 and 2, alphsf, accrmn, the congruent mesh, nsmth, cacvzb, nout = 1) are run the same way on models 1, 5 and 9 (--models 1,5,9 --no-first-call-files). The calls MESA leaves undefined are then cut from the variant's summary.tsv by hand and asserted as explicit errors in the test instead: model 9 of variants e and f (stcvzb adds a point past the full mesh arrays, #1486), every call of h (congruent mesh on never-set kinter, ninter and nnew) and of j (xn(ni1) with ni1 never set). Last, the parameter call alone with SRDIST_PARAM_ISTDPR=29, which reconnects unit 29 to ttt.redistrb.out (astero never does this): its standard output, fort.29 and ttt.redistrb.out are kept in param_istdpr29/."
 modules = ["adipls"]
 mesa_version = "r26.4.1"
 mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
@@ -21,6 +21,16 @@ sources = [
   "benchmarks/fortran_mesa/adipls_oracles/srdist_oracle_driver.f90",
   "benchmarks/fortran_mesa/adipls_oracles/srdist_oracle_refs.py",
   "benchmarks/fortran_mesa/adipls_oracles/Makefile",
+  "benchmarks/fortran_mesa/srdist_redist/variants/a/redistrb.in",
+  "benchmarks/fortran_mesa/srdist_redist/variants/b/redistrb.in",
+  "benchmarks/fortran_mesa/srdist_redist/variants/c/redistrb.in",
+  "benchmarks/fortran_mesa/srdist_redist/variants/d/redistrb.in",
+  "benchmarks/fortran_mesa/srdist_redist/variants/e/redistrb.in",
+  "benchmarks/fortran_mesa/srdist_redist/variants/f/redistrb.in",
+  "benchmarks/fortran_mesa/srdist_redist/variants/g/redistrb.in",
+  "benchmarks/fortran_mesa/srdist_redist/variants/h/redistrb.in",
+  "benchmarks/fortran_mesa/srdist_redist/variants/i/redistrb.in",
+  "benchmarks/fortran_mesa/srdist_redist/variants/j/redistrb.in",
 ]
 upstream_inputs = [
   "lib/libadipls.a",
@@ -30,6 +40,8 @@ commands = [
   "make srdist_oracle_driver MESA_DIR=\"${MESA_DIR}\" && mv srdist_oracle_driver \"${SCRATCH_DIR}/\"",
   "mkdir -p \"${SCRATCH_DIR}/run\" && cd \"${SCRATCH_DIR}/run\" && C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" \"$C\"/call_0000*.amdl.bin > out.txt",
   "python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run\" --out ../srdist_redist",
+  "C=\"${SPYRES_DATA_DIR:-$HOME/.cache/spyres/data}/mesa_adipls_captures/astero_adipls/a0tap\" && for v in a b c d e f g h i j; do mkdir -p \"${SCRATCH_DIR}/run_$v\" && (cd \"${SCRATCH_DIR}/run_$v\" && ../srdist_oracle_driver \"$OLDPWD/../srdist_redist/variants/$v/redistrb.in\" \"$C\"/call_000001.amdl.bin \"$C\"/call_000005.amdl.bin \"$C\"/call_000009.amdl.bin > out.txt) && python srdist_oracle_refs.py --run \"${SCRATCH_DIR}/run_$v\" --out ../srdist_redist/variants/$v --models 1,5,9 --no-first-call-files; done",
+  "mkdir -p \"${SCRATCH_DIR}/param29\" && (cd \"${SCRATCH_DIR}/param29\" && SRDIST_PARAM_ISTDPR=29 ../srdist_oracle_driver \"${MESA_DIR}/astero/test_suite/astero_adipls/redistrb.c.pruned.in\" > stdout.txt) && mkdir -p ../srdist_redist/param_istdpr29 && cp \"${SCRATCH_DIR}/param29\"/stdout.txt \"${SCRATCH_DIR}/param29\"/fort.29 \"${SCRATCH_DIR}/param29\"/ttt.redistrb.out ../srdist_redist/param_istdpr29/",
 ]
 outputs = [
   "benchmarks/fortran_mesa/srdist_redist/summary.tsv",
@@ -38,4 +50,17 @@ outputs = [
   "benchmarks/fortran_mesa/srdist_redist/call_001/ttt.adimesh",
   "benchmarks/fortran_mesa/srdist_redist/call_001/ttt.xsi1",
   "benchmarks/fortran_mesa/srdist_redist/call_001/ttt.xsi2",
+  "benchmarks/fortran_mesa/srdist_redist/variants/a/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/variants/b/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/variants/c/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/variants/d/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/variants/e/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/variants/f/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/variants/g/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/variants/h/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/variants/i/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/variants/j/summary.tsv",
+  "benchmarks/fortran_mesa/srdist_redist/param_istdpr29/stdout.txt",
+  "benchmarks/fortran_mesa/srdist_redist/param_istdpr29/fort.29",
+  "benchmarks/fortran_mesa/srdist_redist/param_istdpr29/ttt.redistrb.out",
 ]

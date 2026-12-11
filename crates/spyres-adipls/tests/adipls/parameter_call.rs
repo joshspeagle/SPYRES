@@ -111,8 +111,38 @@ fn test_srdist_parameter_call_standard_output_matches_mesa_astero_adipls_bytes()
 }
 
 #[test]
-fn test_srdist_parameter_call_with_istdpr_9_is_an_explicit_error() {
+fn test_srdist_parameter_call_records_with_istdpr_9_is_an_explicit_error() {
     let cfg = spyres_adipls::parse_redistrb_pruned_in(ASTERO_ADIPLS_REDISTRB)
         .expect("parse");
     assert!(spyres_adipls::srdist_parameter_call_records(&cfg, 6, 9).is_err());
+}
+
+/// The parameter call with `istdpr = 29` (`srdist.c.d.f:81-87`): `Change
+/// istdpr` goes to the unconnected unit 29 (`fort.29`), the unit is then
+/// reconnected to `ttt.redistrb.out`, and standard output gets `Opening
+/// standard print`. Compared byte for byte with MESA 26.4.1's
+/// `lib/libadipls.a` (`srdist_oracle_driver` with `SRDIST_PARAM_ISTDPR=29`,
+/// references in `benchmarks/fortran_mesa/srdist_redist/param_istdpr29/`).
+#[test]
+fn test_srdist_parameter_call_with_istdpr_29_matches_mesa_libadipls_files() {
+    use spyres_adipls::adipls_ofiles::{FortranUnits, UnitForm, UnitStatus};
+    let refs = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../benchmarks/fortran_mesa/srdist_redist/param_istdpr29");
+    let cfg = spyres_adipls::parse_redistrb_pruned_in(ASTERO_ADIPLS_REDISTRB)
+        .expect("parse");
+    let dir = crate::io_dir();
+    let mut units = FortranUnits::new(dir.clone());
+    // Standard output, captured in a file.
+    units
+        .open(6, "stdout.txt", UnitStatus::Unknown, UnitForm::Formatted)
+        .expect("open");
+    spyres_adipls::srdist_parameter_call_with_units(&cfg, &mut units, 6, 29)
+        .expect("parameter call");
+    units.close(6).expect("close");
+    units.close(29).expect("close");
+    for name in ["stdout.txt", "fort.29", "ttt.redistrb.out"] {
+        let got = std::fs::read_to_string(dir.join(name)).expect("output");
+        let want = std::fs::read_to_string(refs.join(name)).expect("reference");
+        assert_eq!(got, want, "{name}");
+    }
 }

@@ -381,6 +381,7 @@ fn test_colors_ab_st_and_flat_csv_export() {
             make_csv: sys == "ST",
             sed_per_model: false,
             colors_results_directory: "out_sed_flat",
+            mesa_dir: "",
         };
         let c_ctx =
             ColorsContext::load(&cfg, Some(dir.path())).expect("load ctx");

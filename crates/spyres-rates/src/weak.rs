@@ -781,3 +781,220 @@ pub(crate) fn eval_weak_reaction_with_tables(
     }
     Ok((ev, ierr_bad))
 }
+
+const ZERO_WEAK_EVAL: WeakRateEval = WeakRateEval {
+    lambda: 0.0,
+    dlambda_dln_t: 0.0,
+    dlambda_dln_rho: 0.0,
+    q: 0.0,
+    dq_dln_t: 0.0,
+    dq_dln_rho: 0.0,
+    qneu: 0.0,
+    dqneu_dln_t: 0.0,
+    dqneu_dln_rho: 0.0,
+};
+
+/// The thermodynamic state an [`eval_weak_reaction_info_n`] call evaluates
+/// at: `T9`, `YeRho` ($Y_e\rho$, $\mathrm{g\,cm^{-3}}$) and the kinetic
+/// electron degeneracy `eta` with its derivatives, as passed to
+/// `eval_weak_reaction_info` (`rates/public/rates_lib.f90:729-768`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeakInfoState {
+    /// Temperature in $10^9$ K.
+    pub t9: f64,
+    /// $Y_e \rho$ ($\mathrm{g\,cm^{-3}}$).
+    pub ye_rho: f64,
+    /// Kinetic electron degeneracy parameter $\eta$.
+    pub eta: f64,
+    /// $\partial\eta/\partial\ln T$.
+    pub d_eta_dln_t: f64,
+    /// $\partial\eta/\partial\ln\rho$.
+    pub d_eta_dln_rho: f64,
+}
+
+/// `eval_weak_reaction_info(n, ids, reaction_ids, cc, T9, YeRho, eta, ...)`
+/// (`rates/public/rates_lib.f90:729-768`) for `n = ids.len()` reactions.
+///
+/// `ids(i)` is the 1-based index of reaction `i`'s table in `active`
+/// (`weak_reactions_tables`, `<= 0` for none) and `reaction_ids(i)` its
+/// 1-based id in `catalog` (`0` for none). `out(i)` receives `lambda`, `Q`,
+/// `Qneu` and their derivatives. `special` is `Some` exactly when
+/// `do_ecapture` is set, with the `Coulomb_Info` the caller passes as `cc`.
+///
+/// In upstream's order:
+/// - `do_eval_weaklib_reaction_info` (`rates/private/eval_weak.f90:126-321`):
+///   a non-finite `log10(YeRho)` fails before any output is written
+///   (`:166-176`); `n = 0` returns at once (`:178-183`); each entry is zeroed,
+///   skipped when `ids(i) <= 0`, and otherwise evaluated from its table with
+///   the Suzuki replacement, `Q` and the `lambda < 1d-30` cut
+///   ([`try_eval_weak_reaction_with_table_ierr`]); a bad `Qneu` fails at once
+///   with the later entries untouched (`:295-302`). The table interpolation's
+///   `ierr` of the last entry evaluated is returned after the loop, and then
+///   no blending is done (`do_eval_weak_reaction_info`,
+///   `eval_weak.f90:56-66`).
+/// - The low-temperature blend with `weak_lowT_rate` (`eval_weak.f90:68-121`).
+/// - `eval_ecapture_reaction_info` when `do_ecapture`
+///   (`rates_lib.f90:759-767`), replacing the entries the special weak rates
+///   cover ([`crate::ecapture::SpecialWeakRates::eval_reaction`]).
+///
+/// # Errors
+/// [`RatesError::InvalidTableData`] where upstream returns `ierr /= 0`;
+/// [`RatesError::InvalidOption`] where upstream stops: `ids(i)` beyond the
+/// table count (`mesa_error`, `eval_weak.f90:199-205`), `out` or
+/// `reaction_ids` shorter than `ids`, or a `reaction_ids(i)` or nuclide id
+/// outside `catalog` (an out-of-bounds read upstream, #169).
+#[allow(clippy::too_many_arguments)]
+pub fn eval_weak_reaction_info_n(
+    active: &ActiveWeakTables,
+    catalog: &RatesCatalog,
+    ids: &[i32],
+    reaction_ids: &[usize],
+    special: Option<(
+        &crate::ecapture::SpecialWeakRates,
+        &crate::coulomb::CoulombInfo,
+    )>,
+    state: &WeakInfoState,
+    use_suzuki: bool,
+    blend: &WeaklibBlendControls,
+    out: &mut [WeakRateEval],
+) -> Result<(), RatesError> {
+    let n = ids.len();
+    if reaction_ids.len() < n || out.len() < n {
+        return Err(RatesError::InvalidOption(format!(
+            "eval_weak_reaction_info: {n} ids but {} reaction_ids and {} \
+             outputs (#169)",
+            reaction_ids.len(),
+            out.len()
+        )));
+    }
+    let t9 = state.t9;
+    let l_ye_rho = spyres_math::log10(state.ye_rho);
+    if is_bad(l_ye_rho) {
+        return Err(RatesError::InvalidTableData(format!(
+            "eval_weak_reaction_info: non-finite log10(YeRho) = {l_ye_rho} \
+             (YeRho = {}, eval_weak.f90:166-176)",
+            state.ye_rho
+        )));
+    }
+    if n == 0 {
+        return Ok(());
+    }
+
+    // `do_eval_weaklib_reaction_info` (`eval_weak.f90:185-305`).
+    let tables = active.tables();
+    let mut interp_ierr = false;
+    for i in 0..n {
+        out[i] = ZERO_WEAK_EVAL;
+        let Ok(ir) = usize::try_from(ids[i]) else {
+            continue;
+        };
+        if ir == 0 {
+            continue;
+        }
+        let Some(wtab) = tables.get(ir - 1) else {
+            return Err(RatesError::InvalidOption(format!(
+                "eval_weak_reaction_info: bad ir {ir} for entry {} \
+                 (eval_weak.f90:199-205)",
+                i + 1
+            )));
+        };
+        let (ev, ierr) = try_eval_weak_reaction_with_table_ierr(
+            wtab,
+            &wtab.lhs_name,
+            &wtab.rhs_name,
+            t9,
+            state.ye_rho,
+            use_suzuki,
+        )?;
+        out[i] = ev;
+        interp_ierr = ierr;
+    }
+    if interp_ierr {
+        return Err(RatesError::InvalidTableData(
+            "eval_weak_reaction_info: weaklib interpolation ierr of the last \
+             reaction evaluated (eval_weak.f90:237, 56-66)"
+                .to_string(),
+        ));
+    }
+
+    // Low-temperature blend (`eval_weak.f90:68-121`).
+    let (alfa, d_alfa_dln_t) = weaklib_blend_factor(
+        t9,
+        blend.t9_weaklib_full_off,
+        blend.t9_weaklib_full_on,
+    );
+    let beta = 1.0 - alfa;
+    let (alfa_hi_z, d_alfa_hi_z_dln_t) = weaklib_blend_factor(
+        t9,
+        blend.t9_weaklib_full_off_hi_z,
+        blend.t9_weaklib_full_on_hi_z,
+    );
+    let beta_hi_z = 1.0 - alfa_hi_z;
+    for i in 0..n {
+        let ir = reaction_ids[i];
+        if ir == 0 {
+            continue;
+        }
+        let rxn = catalog.reaction_by_id(ir).map_err(|e| {
+            RatesError::InvalidOption(format!(
+                "eval_weak_reaction_info: reaction_ids({}) = {ir}: {e} (#169)",
+                i + 1
+            ))
+        })?;
+        let cid = rxn.weak_isos[0];
+        let low_t = rxn.weak_lowt_rate;
+        if low_t <= 0.0 || cid == 0 {
+            continue;
+        }
+        let o = &mut out[i];
+        if ids[i] <= 0 {
+            o.lambda = low_t;
+            o.dlambda_dln_t = 0.0;
+            o.dlambda_dln_rho = 0.0;
+            continue;
+        }
+        let z = NuclideCatalog::builtin_ref()
+            .get_by_id(usize::from(cid))
+            .ok_or_else(|| {
+                RatesError::InvalidOption(format!(
+                    "eval_weak_reaction_info: unknown nuclide id {cid} for \
+                     reaction '{}' (#169)",
+                    rxn.name
+                ))
+            })?
+            .z;
+        let (a, b, da) = if z >= blend.weaklib_blend_hi_z {
+            (alfa_hi_z, beta_hi_z, d_alfa_hi_z_dln_t)
+        } else {
+            (alfa, beta, d_alfa_dln_t)
+        };
+        o.lambda = a * o.lambda + b * low_t;
+        o.dlambda_dln_t = a * o.dlambda_dln_t + da * (o.lambda - low_t);
+        o.dlambda_dln_rho *= a;
+    }
+
+    // `eval_ecapture_reaction_info` (`rates_lib.f90:759-767`).
+    if let Some((sw, cc)) = special {
+        for i in 0..n {
+            let Ok(ir) = usize::try_from(ids[i]) else {
+                continue;
+            };
+            if ir == 0 {
+                continue;
+            }
+            let wtab = &tables[ir - 1];
+            if let Some(ec) = sw.eval_reaction(
+                cc,
+                &wtab.lhs_name,
+                &wtab.rhs_name,
+                t9,
+                state.eta,
+                state.d_eta_dln_t,
+                state.d_eta_dln_rho,
+            )? {
+                out[i] = ec;
+            }
+        }
+    }
+    Ok(())
+}

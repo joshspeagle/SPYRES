@@ -7,14 +7,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+use crate::mesa_data::KURUCZ_FLUX_CUBE;
 use crate::sed_cube::{builtin_sed_cube_arc, SedCube};
 use crate::types::ColorsError;
 use crate::utils::interp_linear_internal;
 
 use super::list_read::{read_one_real, read_pairs, truncate_chars};
-use super::paths::{
-    is_canon_builtin_key, resolve_colors_path, CANON_KURUCZ_ATM, CANON_VEGA_SED,
-};
+use super::source::{ColorsFs, Located};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct CubeCacheKey {
@@ -34,55 +33,48 @@ pub(super) struct LoadedAtmosphere {
     pub(super) lu_meta_max: f64,
 }
 
+/// The atmosphere grid named by `stellar_atm`, as `colors_setup_tables`
+/// loads it (`colors/public/colors_lib.f90:145-158, 192-196`): the lookup
+/// table at `trim(resolve_path(stellar_atm))//'/lookup_table.csv'`
+/// (`character(len=256)`) and the binary cube at
+/// `trim(resolve_path(stellar_atm))//'/flux_cube.bin'`
+/// (`character(len=512)`, `colors_utils.f90:580`), or the grid's SED files
+/// when the cube is not usable.
 pub(super) fn load_stellar_atmosphere(
     stellar_atm: &str,
-    case_dir: Option<&Path>,
+    fs_ctx: ColorsFs<'_>,
 ) -> Result<LoadedAtmosphere, ColorsError> {
-    match resolve_colors_path(stellar_atm, case_dir, true) {
-        Ok(dir) => {
-            let lookup_path = dir.join("lookup_table.csv");
-            let entries = load_lookup_table_entries(&lookup_path)?;
-            let lu_teff: Vec<f64> = entries.iter().map(|r| r.teff).collect();
-            let lu_logg: Vec<f64> = entries.iter().map(|r| r.logg).collect();
-            let lu_meta: Vec<f64> = entries.iter().map(|r| r.meta).collect();
-            let (lu_meta_min, lu_meta_max) =
-                iter_min_max(lu_meta.iter().copied());
-            let cube_path = dir.join("flux_cube.bin");
-            let cube = if flux_cube_usable(&cube_path) {
-                load_or_cached_flux_cube(&cube_path)?
-            } else {
-                Arc::new(load_atmosphere_from_sed_files(&dir, &entries)?)
-            };
-            Ok(LoadedAtmosphere {
-                cube,
-                lu_teff,
-                lu_logg,
-                lu_meta,
-                lu_meta_min,
-                lu_meta_max,
-            })
+    let dir = fs_ctx.resolve(stellar_atm);
+    let lookup_file = truncate_chars(&format!("{dir}/lookup_table.csv"), 256)
+        .trim_end_matches(' ')
+        .to_string();
+    let lookup_text = fs_ctx.read_text(&lookup_file)?;
+    let entries = parse_lookup_table_text(&lookup_text, &lookup_file)?;
+    let lu_teff: Vec<f64> = entries.iter().map(|r| r.teff).collect();
+    let lu_logg: Vec<f64> = entries.iter().map(|r| r.logg).collect();
+    let lu_meta: Vec<f64> = entries.iter().map(|r| r.meta).collect();
+    let (lu_meta_min, lu_meta_max) = iter_min_max(lu_meta.iter().copied());
+    let bin_filename = truncate_chars(&format!("{dir}/flux_cube.bin"), 512)
+        .trim_end_matches(' ')
+        .to_string();
+    let cube = match fs_ctx.locate(&bin_filename) {
+        Located::Disk(path) if flux_cube_usable(&path) => {
+            load_or_cached_flux_cube(&path)?
         }
-        Err(err) => {
-            if is_canon_builtin_key(stellar_atm, CANON_KURUCZ_ATM) {
-                let cube = builtin_sed_cube_arc();
-                let lu_teff = cube.lu_teff.clone();
-                let lu_logg = cube.lu_logg.clone();
-                let lu_meta = cube.lu_meta.clone();
-                let (lu_meta_min, lu_meta_max) =
-                    iter_min_max(lu_meta.iter().copied());
-                Ok(LoadedAtmosphere {
-                    cube,
-                    lu_teff,
-                    lu_logg,
-                    lu_meta,
-                    lu_meta_min,
-                    lu_meta_max,
-                })
-            } else {
-                Err(err)
-            }
+        // The packaged copy of MESA's cube, parsed once and shared.
+        Located::Embedded(file) if file.rel_path == KURUCZ_FLUX_CUBE => {
+            builtin_sed_cube_arc()
         }
-    }
+        _ => Arc::new(load_atmosphere_from_sed_files(&dir, &entries, fs_ctx)?),
+    };
+    Ok(LoadedAtmosphere {
+        cube,
+        lu_teff,
+        lu_logg,
+        lu_meta,
+        lu_meta_min,
+        lu_meta_max,
+    })
 }
 
 /// Whether `load_flux_cube` (`colors/private/colors_utils.f90:568-681`)
@@ -184,7 +176,15 @@ pub fn load_lookup_table_entries(
             path: lookup_path.display().to_string(),
             detail: e.to_string(),
         })?;
-    let label = lookup_path.display().to_string();
+    parse_lookup_table_text(&text, &lookup_path.display().to_string())
+}
+
+/// [`load_lookup_table_entries`] on the file's text; `label` names it in
+/// errors.
+fn parse_lookup_table_text(
+    text: &str,
+    label: &str,
+) -> Result<Vec<LookupRow>, ColorsError> {
     let mut records = text.lines();
     let Some(header_rec) = records.next() else {
         return Err(ColorsError::InvalidData {
@@ -233,12 +233,12 @@ pub fn load_lookup_table_entries(
                 columns.get(idx).ok_or_else(|| ColorsError::InvalidData {
                     context: "load_lookup_table_entries",
                     detail: format!(
-                    "row {row} of '{label}' has {} columns but '{name}' is \
+                        "row {row} of '{label}' has {} columns but '{name}' is \
                      column {}: an out-of-bounds read upstream \
                      (colors/private/colors_utils.f90:297-332, #1288)",
-                    columns.len(),
-                    idx + 1
-                ),
+                        columns.len(),
+                        idx + 1
+                    ),
                 })?;
             let tok = tok.trim();
             if tok.is_empty() || tok == "\"\"" {
@@ -337,15 +337,21 @@ pub fn load_sed_file(path: &Path) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
         path: path.display().to_string(),
         detail: e.to_string(),
     })?;
+    parse_sed_text(&text, &path.display().to_string())
+}
+
+fn parse_sed_text(
+    text: &str,
+    label: &str,
+) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
     let records: Vec<&str> = text.lines().collect();
     let header_lines = records
         .iter()
         .take_while(|r| r.as_bytes().first() == Some(&b'#'))
         .count();
     let n_rows = (records.len() - header_lines).max(1);
-    let label = path.display().to_string();
     let (waves, fluxes) =
-        read_pairs(records, header_lines, n_rows, "load_sed_file", &label)?;
+        read_pairs(records, header_lines, n_rows, "load_sed_file", label)?;
     if waves.len() < 2 {
         return Err(ColorsError::InvalidData {
             context: "load_sed_file",
@@ -356,10 +362,17 @@ pub fn load_sed_file(path: &Path) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
 }
 
 fn load_atmosphere_from_sed_files(
-    dir: &Path,
+    dir: &str,
     rows: &[LookupRow],
+    fs_ctx: ColorsFs<'_>,
 ) -> Result<SedCube, ColorsError> {
     const MATCH_TOL: f64 = 1.0e-10;
+    // `load_sed(directory, index, ...)` opens `trim(directory)//'/'//
+    // trim(lu_file_names(index))` (`colors_utils.f90:406-416`).
+    let load = |name: &str| -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
+        let path = format!("{dir}/{}", name.trim_end_matches(' '));
+        parse_sed_text(&fs_ctx.read_text(&path)?, &path)
+    };
     let teff_grid = unique_sorted_axis(rows.iter().map(|r| r.teff));
     let logg_grid = unique_sorted_axis(rows.iter().map(|r| r.logg));
     let meta_grid = unique_sorted_axis(rows.iter().map(|r| r.meta));
@@ -392,8 +405,7 @@ fn load_atmosphere_from_sed_files(
 
     // Load each referenced lookup row once, setting canonical wavelengths from
     // the first loaded SED (`colors/private/colors_utils.f90:999-1045`).
-    let (first_wave, first_flux) =
-        load_sed_file(&dir.join(&rows[grid_to_lu[0]].file_name))?;
+    let (first_wave, first_flux) = load(&rows[grid_to_lu[0]].file_name)?;
     let mut sed_table = Vec::new();
     let mut row_to_slot: Vec<Option<usize>> = vec![None; rows.len()];
     let mut slot_map = Vec::with_capacity(grid_to_lu.len());
@@ -406,8 +418,7 @@ fn load_atmosphere_from_sed_files(
         let slot = if let Some(existing) = row_to_slot[lu_idx] {
             existing
         } else {
-            let (w_row, f_row) =
-                load_sed_file(&dir.join(&rows[lu_idx].file_name))?;
+            let (w_row, f_row) = load(&rows[lu_idx].file_name)?;
             let resampled = if w_row == first_wave {
                 f_row
             } else {
@@ -440,20 +451,16 @@ pub struct VegaSpectrum {
     pub fluxes: Vec<f64>,
 }
 
-pub(super) fn load_optional_vega(
+/// The Vega SED at `trim(resolve_path(vega_sed))` (`character(len=256)`,
+/// `colors/public/colors_lib.f90:160-165`).
+pub(super) fn load_vega(
     vega_sed: &str,
-    case_dir: Option<&Path>,
-) -> Result<Option<VegaSpectrum>, ColorsError> {
-    match resolve_colors_path(vega_sed, case_dir, false) {
-        Ok(path) => Ok(Some(load_vega_file(&path)?)),
-        Err(err) => {
-            if is_canon_builtin_key(vega_sed, CANON_VEGA_SED) {
-                Ok(None)
-            } else {
-                Err(err)
-            }
-        }
-    }
+    fs_ctx: ColorsFs<'_>,
+) -> Result<VegaSpectrum, ColorsError> {
+    let path = truncate_chars(&fs_ctx.resolve(vega_sed), 256)
+        .trim_end_matches(' ')
+        .to_string();
+    parse_vega_text(&fs_ctx.read_text(&path)?, &path)
 }
 
 /// `load_vega_sed` (`colors/private/colors_utils.f90:121-163`): the Vega
@@ -474,8 +481,15 @@ pub fn load_vega_file(path: &Path) -> Result<VegaSpectrum, ColorsError> {
         path: path.display().to_string(),
         detail: e.to_string(),
     })?;
+    parse_vega_text(&text, &path.display().to_string())
+}
+
+/// [`load_vega_file`] on the file's text; `label` names it in errors.
+pub(crate) fn parse_vega_text(
+    text: &str,
+    label: &str,
+) -> Result<VegaSpectrum, ColorsError> {
     let records: Vec<&str> = text.lines().collect();
-    let label = path.display().to_string();
     if records.is_empty() {
         return Err(ColorsError::InvalidData {
             context: "load_vega_file",
@@ -487,7 +501,7 @@ pub fn load_vega_file(path: &Path) -> Result<VegaSpectrum, ColorsError> {
     }
     let n_rows = records.len() - 1;
     let (wavelengths, fluxes) =
-        read_pairs(records, 1, n_rows, "load_vega_file", &label)?;
+        read_pairs(records, 1, n_rows, "load_vega_file", label)?;
     if wavelengths.len() < 2 {
         return Err(ColorsError::InvalidData {
             context: "load_vega_file",

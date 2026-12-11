@@ -98,58 +98,79 @@ fn read_amdl(path: &Path) -> ([f64; 8], Vec<f64>, Vec<f64>) {
 
 struct RefRow {
     call: usize,
+    /// Capture call number of the model file.
+    model: usize,
     nn: usize,
     data_hex: String,
     hashes: Vec<String>,
-    /// `(length, FNV-1a)` of each of [`FILES`].
-    files: Vec<(usize, String)>,
+    /// `(length, FNV-1a)` of each of [`FILES`], `None` when the call left
+    /// no such file.
+    files: Vec<Option<(usize, String)>>,
 }
 
-fn read_summary() -> Vec<RefRow> {
-    let text = std::fs::read_to_string(refs_dir().join("summary.tsv"))
-        .expect("read srdist_redist/summary.tsv");
+fn read_summary(dir: &Path) -> Vec<RefRow> {
+    let text = std::fs::read_to_string(dir.join("summary.tsv"))
+        .expect("read summary.tsv");
     let mut lines = text.lines();
     let header: Vec<&str> = lines.next().expect("header").split('\t').collect();
-    assert_eq!(&header[..4], ["call", "nn", "data_hex", "xn_fnv"]);
+    assert_eq!(&header[..5], ["call", "model", "nn", "data_hex", "xn_fnv"]);
     lines
         .map(|l| {
             let f: Vec<&str> = l.split('\t').collect();
             RefRow {
                 call: f[0].parse().expect("call"),
-                nn: f[1].parse().expect("nn"),
-                data_hex: f[2].to_string(),
-                hashes: f[3..4 + ROWS]
+                model: f[1].parse().expect("model"),
+                nn: f[2].parse().expect("nn"),
+                data_hex: f[3].to_string(),
+                hashes: f[4..5 + ROWS]
                     .iter()
                     .map(|s| (*s).to_string())
                     .collect(),
-                files: f[4 + ROWS..]
+                files: f[5 + ROWS..]
                     .as_chunks::<2>()
                     .0
                     .iter()
-                    .map(|c| (c[0].parse().expect("len"), c[1].to_string()))
+                    .map(|c| {
+                        (c[0] != "-").then(|| {
+                            (c[0].parse().expect("len"), c[1].to_string())
+                        })
+                    })
                     .collect(),
             }
         })
         .collect()
 }
 
-#[test]
-fn test_srdist_models_and_printed_files_match_mesa_libadipls_bit_for_bit() {
-    let Some(root) = crate::modes_parity::captures_root_or_not_run() else {
-        return;
-    };
-    let cap = root.join("astero_adipls/a0tap");
-    let refs = read_summary();
-    assert_eq!(refs.len(), 10);
+/// Run the calls of one reference directory (`summary.tsv`, and
+/// `call_001/` when `first_call_files`) with the parameter file `redistrb`
+/// and compare everything; then, for `then_model = Some(model)`, one more
+/// call on that capture model, returning its error message, if any.
+fn check_reference(
+    cap: &Path,
+    refs: &Path,
+    redistrb: &str,
+    first_call_files: bool,
+    then_model: Option<usize>,
+) -> Option<String> {
+    let rows = read_summary(refs);
+    let tag = refs.display().to_string();
     let mut st =
-        SrdistState::new(parse_redistrb_pruned_in(REDISTRB).expect("parse"));
+        SrdistState::new(parse_redistrb_pruned_in(redistrb).expect("parse"));
     let mut omgrtp = vec![0.0_f64; COMGRP_NNMAX];
     let dir = crate::io_dir();
     let mut units = FortranUnits::new(dir.clone());
-    for r in &refs {
+    let mut call = |model: usize,
+                    nn_new: usize,
+                    data: &mut [f64; 8],
+                    xn: &mut Vec<f64>,
+                    an: &mut Vec<f64>|
+     -> Result<(i32, usize), String> {
         // `close(iounit_dev_null)`, `open(..., file='adipls.stdout')`
-        // (`adipls_support.f90:365-379`).
+        // (`adipls_support.f90:365-379`); files of the previous call go.
         units.close(UNIT).expect("close");
+        for name in FILES {
+            let _ = std::fs::remove_file(dir.join(name));
+        }
         units
             .open(
                 UNIT,
@@ -158,74 +179,144 @@ fn test_srdist_models_and_printed_files_match_mesa_libadipls_bit_for_bit() {
                 UnitForm::Formatted,
             )
             .expect("open adipls.stdout");
-        let (mut data, mut x, mut aa) =
-            read_amdl(&cap.join(format!("call_{:06}.amdl.bin", r.call)));
+        let (d, mut x, mut aa) =
+            read_amdl(&cap.join(format!("call_{model:06}.amdl.bin")));
+        *data = d;
         let mut nh = x.len();
-        let mut nn = 2001_usize;
-        let mut xn = vec![f64::NAN; nn];
-        let mut an = vec![f64::NAN; IAA * nn];
-        let ierr = {
-            let mut a = SrdistArrays {
-                x: &mut x,
-                aa: &mut aa,
-                data: &mut data,
-                xn: &mut xn,
-                an: &mut an,
-                nh: &mut nh,
-                nn: &mut nn,
-                ivar: IVAR,
-                iaa: IAA,
-                ian: IAA,
-                isprtp: 0,
-                omgrtp: &mut omgrtp,
-                istdpr: UNIT,
-            };
-            srdist_with_units(&mut st, &mut a, &mut units, UNIT, UNIT)
-                .expect("srdist")
+        let mut nn = nn_new;
+        *xn = vec![f64::NAN; nn];
+        *an = vec![f64::NAN; IAA * nn];
+        let mut a = SrdistArrays {
+            x: &mut x,
+            aa: &mut aa,
+            data,
+            xn,
+            an,
+            nh: &mut nh,
+            nn: &mut nn,
+            ivar: IVAR,
+            iaa: IAA,
+            ian: IAA,
+            isprtp: 0,
+            omgrtp: &mut omgrtp,
+            istdpr: UNIT,
         };
-        assert_eq!(ierr, 0, "call {}", r.call);
-        assert_eq!(nn, r.nn, "call {}", r.call);
+        let ierr = srdist_with_units(&mut st, &mut a, &mut units, UNIT, UNIT)
+            .map_err(|e| e.to_string())?;
+        units.sync().expect("sync");
+        Ok((ierr, nn))
+    };
+    for r in &rows {
+        let (mut data, mut xn, mut an) = ([0.0; 8], Vec::new(), Vec::new());
+        let (ierr, nn) = call(r.model, r.nn, &mut data, &mut xn, &mut an)
+            .unwrap_or_else(|e| panic!("{tag}, call {}: {e}", r.call));
+        let at = format!("{tag}, call {}", r.call);
+        assert_eq!(ierr, 0, "{at}");
+        assert_eq!(nn, r.nn, "{at}");
         let data_hex: Vec<String> = data
             .iter()
             .map(|v| format!("{:016X}", v.to_bits()))
             .collect();
-        assert_eq!(data_hex.join(","), r.data_hex, "data, call {}", r.call);
-        assert_eq!(
-            hash_f64(xn[..nn].iter().copied()),
-            r.hashes[0],
-            "xn, call {}",
-            r.call
-        );
+        assert_eq!(data_hex.join(","), r.data_hex, "data, {at}");
+        assert_eq!(hash_f64(xn[..nn].iter().copied()), r.hashes[0], "xn, {at}");
         for i in 0..ROWS {
             assert_eq!(
                 hash_f64((0..nn).map(|n| an[n * IAA + i])),
                 r.hashes[1 + i],
-                "an({}, .), call {}",
-                i + 1,
-                r.call
+                "an({}, .), {at}",
+                i + 1
             );
         }
-        units.sync().expect("sync");
-        for (name, (len, fnv)) in FILES.iter().zip(&r.files) {
-            let got = std::fs::read(dir.join(name)).expect("read output");
-            if r.call == 1 {
-                let want =
-                    std::fs::read(refs_dir().join("call_001").join(name))
-                        .expect("read reference");
+        for (name, want) in FILES.iter().zip(&r.files) {
+            let path = dir.join(name);
+            let Some((len, fnv)) = want else {
+                assert!(!path.exists(), "{name} written, {at}");
+                continue;
+            };
+            let got = std::fs::read(&path).expect("read output");
+            if first_call_files && r.call == 1 {
+                let want = std::fs::read(refs.join("call_001").join(name))
+                    .expect("read reference");
                 assert!(
                     got == want,
-                    "{name}, call 1: first differing line {:?}",
+                    "{name}, {at}: first differing line {:?}",
                     first_diff(&got, &want)
                 );
             }
             assert_eq!(
                 (got.len(), format!("{:016X}", fnv1a64(&got))),
                 (*len, fnv.clone()),
-                "{name}, call {}",
-                r.call
+                "{name}, {at} (output in {})",
+                dir.display()
             );
         }
     }
+    let model = then_model?;
+    let (mut data, mut xn, mut an) = ([0.0; 8], Vec::new(), Vec::new());
+    call(model, 2001, &mut data, &mut xn, &mut an).err()
+}
+
+#[test]
+fn test_srdist_models_and_printed_files_match_mesa_libadipls_bit_for_bit() {
+    let Some(root) = crate::modes_parity::captures_root_or_not_run() else {
+        return;
+    };
+    let cap = root.join("astero_adipls/a0tap");
+    assert_eq!(read_summary(&refs_dir()).len(), 10);
+    assert_eq!(
+        check_reference(&cap, &refs_dir(), REDISTRB, true, None),
+        None
+    );
+}
+
+/// The parameter variants of `srdist_redist/variants/` (models 1, 5 and 9):
+/// `icase = 124` with and without `adda4` and with the old discontinuity
+/// criterion, `icase = 224` (`rescale_mesh`), `icase = 20` with `cg < 0`
+/// (`testcg`), `cdgr`, `cddgr`, `cdg < 0`, `irsu`, `iresa4 = 1` and
+/// `icvzbn = 1`, `icase = 24` with `iresa4 = -1`, `icvzbn = 2`, `alphsf`
+/// and `accrmn`, `iresa4 = 10`, the congruent mesh, `icase = 20` with `nout = 1`,
+/// and `icase = 20` with `cacvzb > 0`. In variants `e` and `f`
+/// (`icvzbn = 1` and `2`), the third model needs a
+/// point added at the base of the convective envelope with the mesh arrays
+/// already full, where upstream writes past them; that call must return the
+/// explicit error instead (#1486). In variant `h` (`icnmsh = 1`) the first
+/// call interpolates on integers that were never set, which MESA turns into
+/// a model that is NaN past the centre; that call must fail too (#169), so
+/// its `summary.tsv` has no rows. So must the first call of variant `j`,
+/// whose point at a convection-zone boundary reads `xn(ni1)` with `ni1`
+/// never assigned (`srdist.c.d.f:830`, #169).
+#[test]
+fn test_srdist_parameter_variants_match_mesa_libadipls_bit_for_bit() {
+    let Some(root) = crate::modes_parity::captures_root_or_not_run() else {
+        return;
+    };
+    let cap = root.join("astero_adipls/a0tap");
+    let base = refs_dir().join("variants");
+    let mut n = 0;
+    for v in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] {
+        let dir = base.join(v);
+        let redistrb = std::fs::read_to_string(dir.join("redistrb.in"))
+            .expect("read redistrb.in");
+        // `(model, routine, issue)` of the call that must fail.
+        let fails = match v {
+            "e" | "f" => Some((9, "stcvzb", "#1486")),
+            "h" => Some((1, "icnmsh", "#169")),
+            "j" => Some((1, "ni1", "#169")),
+            _ => None,
+        };
+        let err =
+            check_reference(&cap, &dir, &redistrb, false, fails.map(|f| f.0));
+        if let Some((model, what, issue)) = fails {
+            let err = err.unwrap_or_else(|| {
+                panic!("variant {v}, model {model}: expected an error")
+            });
+            assert!(err.contains(what) && err.contains(issue), "{err}");
+        } else {
+            assert_eq!(err, None);
+        }
+        n += 1;
+    }
+    assert_eq!(n, 10);
 }
 
 /// The first line where `got` and `want` differ, both sides.

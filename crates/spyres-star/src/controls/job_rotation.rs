@@ -230,6 +230,17 @@ pub(crate) fn set_flags_rotation_flag_on(model: &mut StarModel) {
     }
 }
 
+/// One record of MESA's `formats` format `2`, `(a55,i12,99(1pd26.16))`
+/// (`include/formats:2`); with no real item the record ends after the
+/// integer.
+fn fmt2(label: &str, i: isize, x: Option<f64>) -> String {
+    let mut rec = format!("{}{i:>12}", a55(label));
+    if let Some(x) = x {
+        rec.push_str(&d26_16(x));
+    }
+    rec
+}
+
 /// `do_rotation_near_zams` (`star/job/run_star_support.f90:994-1067`): the
 /// first branch that applies switches rotation on and either sets a step
 /// limit for `do_rotation` or relaxes to a uniform $\Omega$.
@@ -260,10 +271,28 @@ fn do_rotation_near_zams(
         set_rotation_flag_on(model);
         model.job.set_surf_rotation_v_step_limit =
             mn + job.set_near_zams_surface_rotation_v_steps - 1;
+        // `:1006-1007`.
+        println!(
+            "{}",
+            fmt2(
+                "near zams: set_surf_rotation_v_step_limit",
+                model.job.set_surf_rotation_v_step_limit,
+                None
+            )
+        );
     } else if job.set_near_zams_omega_steps > 0 && job.new_omega != 0.0 {
         model.job.new_rotation_flag = true;
         set_rotation_flag_on(model);
         model.job.set_omega_step_limit = mn + job.set_near_zams_omega_steps - 1;
+        // `:1017`.
+        println!(
+            "{}",
+            fmt2(
+                "near zams: set_omega_step_limit",
+                model.job.set_omega_step_limit,
+                None
+            )
+        );
     } else if job.set_near_zams_omega_div_omega_crit_steps > 0
         && job.new_omega_div_omega_crit != 0.0
     {
@@ -271,15 +300,35 @@ fn do_rotation_near_zams(
         set_rotation_flag_on(model);
         model.job.set_omega_div_omega_crit_step_limit =
             mn + job.set_near_zams_omega_div_omega_crit_steps - 1;
+        // `:1026-1027`.
+        println!(
+            "{}",
+            fmt2(
+                "near zams: set_omega_div_omega_crit_step_limit",
+                model.job.set_omega_div_omega_crit_step_limit,
+                None
+            )
+        );
     } else if job.near_zams_relax_omega && job.new_omega != 0.0 {
         model.job.new_rotation_flag = true;
         set_rotation_flag_on(model);
+        // `:1034`.
+        println!("{}", fmt2("new_omega", mn, Some(job.new_omega)));
         relax(model, extras, RelaxOmegaKind::NewOmega, job.new_omega)?;
     } else if job.near_zams_relax_omega_div_omega_crit
         && job.new_omega_div_omega_crit != 0.0
     {
         model.job.new_rotation_flag = true;
         set_rotation_flag_on(model);
+        // `:1045-1046`.
+        println!(
+            "{}",
+            fmt2(
+                "new_omega_div_omega_crit",
+                mn,
+                Some(job.new_omega_div_omega_crit)
+            )
+        );
         relax(
             model,
             extras,
@@ -291,6 +340,15 @@ fn do_rotation_near_zams(
     {
         model.job.new_rotation_flag = true;
         set_rotation_flag_on(model);
+        // `:1057-1058`.
+        println!(
+            "{}",
+            fmt2(
+                "new_surface_rotation_v",
+                mn,
+                Some(job.new_surface_rotation_v)
+            )
+        );
         relax(
             model,
             extras,
@@ -315,9 +373,21 @@ fn do_rotation(model: &mut StarModel) -> Result<(), StarError> {
         let phot = crate::io::report::cached_photosphere_info(model)?;
         model.job.new_omega =
             model.job.new_surface_rotation_v * 1.0e5 / (phot.r_rsun * R_SUN);
+        // `:970-971`.
+        println!(
+            "{}",
+            fmt2(
+                "surface_rotation_v",
+                mn,
+                Some(model.job.new_surface_rotation_v)
+            )
+        );
+        println!("{}", fmt2("omega", mn, Some(model.job.new_omega)));
         let w = model.job.new_omega;
         crate::init::relax::apply_uniform_rotation(model, w);
     } else if mn <= model.job.set_omega_step_limit {
+        // `:976`.
+        println!("{}", fmt2("omega", mn, Some(model.job.new_omega)));
         let w = model.job.new_omega;
         crate::init::relax::apply_uniform_rotation(model, w);
     } else if mn <= model.job.set_omega_div_omega_crit_step_limit {
@@ -325,6 +395,16 @@ fn do_rotation(model: &mut StarModel) -> Result<(), StarError> {
         // `star/job/run_star_support.f90:982-983`).
         let omega_crit = crate::io::report::star_surface_omega_crit(model);
         model.job.new_omega = model.job.new_omega_div_omega_crit * omega_crit;
+        // `:984-986`.
+        println!(
+            "{}",
+            fmt2(
+                "omega_div_omega_crit",
+                mn,
+                Some(model.job.new_omega_div_omega_crit)
+            )
+        );
+        println!("{}", fmt2("omega", mn, Some(model.job.new_omega)));
         let w = model.job.new_omega;
         crate::init::relax::apply_uniform_rotation(model, w);
     }
