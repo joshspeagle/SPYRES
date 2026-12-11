@@ -459,9 +459,10 @@ pub fn rsp_setup_model(
 
     finish_load_model_rsp_tail(model)?;
 
-    // `model_builder` caps `dt_next` after `finish_load_model` for a built
-    // and a loaded model alike (`star/private/init.f90:1052-1053`,
-    // `star/make/init.o:0x8f0`: `minsd dt_next, secyer*max_years`).
+    // `star/private/init.f90:1052-1053`, after `finish_load_model` for built
+    // and loaded models: caps `dt_next` only. The reference object computes
+    // `secyer*max_years` first and then `minsd dt_next` into it
+    // (`star/make/init.o:0x8f0`), so a NaN `dt_next` comes through.
     if model.controls.max_years_for_timestep > 0.0 {
         model.dt_next = f_min_mesa(
             SECYER * model.controls.max_years_for_timestep,

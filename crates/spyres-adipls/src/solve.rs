@@ -1204,7 +1204,7 @@ fn order_past_end(what: &str, lines: &str, issue: &str) -> AdiplsError {
 ///
 /// `y` is column-major `(iy, nn+1)`. `iprint == -1` skips the whole
 /// classification (`order.d.f:70`) and goes to the printing of label 30,
-/// which is [`order_print`].
+/// which is `order_print`.
 ///
 /// # Errors
 /// Propagates [`AdiplsError`] from [`takata`], and returns an error where the

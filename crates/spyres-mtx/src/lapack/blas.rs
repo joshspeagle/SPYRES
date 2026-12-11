@@ -9,6 +9,7 @@
 //! line-checkable.
 
 use super::{ix, lsame, LapackError};
+use spyres_math::{f_add_mesa, f_mul_mesa};
 
 fn bad(routine: &'static str, info: i32) -> LapackError {
     LapackError::IllegalArgument { routine, info }
@@ -137,7 +138,8 @@ pub fn dscal(n: usize, da: f64, dx: &mut [f64], incx: usize) {
         return;
     }
     for i in 0..n {
-        dx[i * incx] *= da;
+        // `dscal.o`: `mulsd %xmm6,%xmm0`, `dx(i) * da` (#1491).
+        dx[i * incx] = f_mul_mesa(dx[i * incx], da);
     }
 }
 
@@ -361,9 +363,13 @@ pub fn dger(
     for j in 1..=n {
         let yj = y[(j - 1) * incy];
         if yj != 0.0 {
-            let temp = alpha * yj;
+            // `dger.o`: `temp = y(jy) * alpha` (`mulsd %xmm3,%xmm1`), then
+            // `a(i,j) = x(i) * temp + a(i,j)` (`mulsd %xmm1,%xmm0`,
+            // `addsd`) (#1491).
+            let temp = f_mul_mesa(yj, alpha);
             for i in 1..=m {
-                a[ix(i, j, lda)] += x[(i - 1) * incx] * temp;
+                let k = ix(i, j, lda);
+                a[k] = f_add_mesa(f_mul_mesa(x[(i - 1) * incx], temp), a[k]);
             }
         }
     }

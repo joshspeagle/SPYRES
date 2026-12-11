@@ -86,8 +86,11 @@ fn remeshed_rsp2_zams(customize: impl FnOnce(&mut StarControls)) -> StarModel {
     )
     .expect("seed w");
     remesh_for_rsp2(&mut model).expect("remesh_for_rsp2");
-    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`).
-    spyres_star::hydro::vars::set_hydro_vars(&mut model, false, false)
+    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`):
+    // `reset_starting_vectors` and then the `set_basic_vars` latch, which
+    // gives `rho_start` the current `rho` (`star/private/hydro_vars.f90:80,
+    // 719-723`).
+    spyres_star::hydro::vars::set_vars(&mut model)
         .expect("set_vars after remesh");
     set_hydro_vars(&mut model, false, false).expect("hydro_vars");
     spyres_star::io::report::set_phot_info(&mut model);

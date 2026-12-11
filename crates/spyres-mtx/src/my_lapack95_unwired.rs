@@ -20,7 +20,7 @@
 #![allow(clippy::assign_op_pattern)]
 
 use crate::MtxError;
-use spyres_math::{f_div_mesa, f_mul_mesa, f_sub_mesa};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 #[inline]
 const fn col_idx(row_1based: usize, col_1based: usize, ld: usize) -> usize {
@@ -951,8 +951,16 @@ fn gemm_one(
             if tmp != 0.0 {
                 for i in 1..=m {
                     let ci = col_idx(i, j, ldc);
-                    let p = tmp * a[col_idx(i, l, lda)];
-                    c[ci] = if sub { c[ci] - p } else { c[ci] + p };
+                    // `my_lapack95.o`: `a(i,l) * tmp` (`mulsd %xmm2,%xmm1`
+                    // in `my_gemm`, `mulsd %xmm1,%xmm0` in `my_gemm_p1`),
+                    // then `c - p` (`subsd %xmm1,%xmm0`) or `p + c`
+                    // (`addsd (%rax),%xmm0`) (#1491).
+                    let p = f_mul_mesa(a[col_idx(i, l, lda)], tmp);
+                    c[ci] = if sub {
+                        f_sub_mesa(c[ci], p)
+                    } else {
+                        f_add_mesa(p, c[ci])
+                    };
                 }
             }
         }
@@ -1071,22 +1079,49 @@ pub fn my_gemm_plus_mm(
             let tmp_e = e[col_idx(l, j, lde)];
             if tmp_b != 0.0 {
                 if tmp_e != 0.0 {
+                    // `my_lapack95.o` (`my_gemm_plus_mm`, scalar loop at
+                    // `+0x5b0`, and the `m >= 20` packed loop at `+0x360`):
+                    // `a*tmp_b` (`mulsd %xmm6,%xmm0`), `+ c` (`addsd
+                    // (%rax),%xmm0`), then `+ d*tmp_e` (`mulsd
+                    // %xmm3,%xmm4`, `addsd %xmm4,%xmm0`). The odd last
+                    // row after the packed loop (`+0x3f8`) instead forms
+                    // `tmp_e*d` and `tmp_b*a` and adds both into `c`
+                    // (`addsd %xmm6,%xmm1`, `addsd %xmm3,%xmm1`) (#1491).
+                    let packed_tail = if m >= 20 && m % 2 == 1 { m } else { 0 };
                     for i in 1..=m {
                         let ci = col_idx(i, j, ldc);
-                        c[ci] = c[ci]
-                            + tmp_b * a[col_idx(i, l, lda)]
-                            + tmp_e * d[col_idx(i, l, ldd)];
+                        let av = a[col_idx(i, l, lda)];
+                        let dv = d[col_idx(i, l, ldd)];
+                        c[ci] = if i == packed_tail {
+                            f_add_mesa(
+                                f_add_mesa(c[ci], f_mul_mesa(tmp_b, av)),
+                                f_mul_mesa(tmp_e, dv),
+                            )
+                        } else {
+                            f_add_mesa(
+                                f_add_mesa(f_mul_mesa(av, tmp_b), c[ci]),
+                                f_mul_mesa(dv, tmp_e),
+                            )
+                        };
                     }
                 } else {
+                    // `my_lapack95.o` `+0x550`: `a*tmp_b + c` (#1491).
                     for i in 1..=m {
                         let ci = col_idx(i, j, ldc);
-                        c[ci] = c[ci] + tmp_b * a[col_idx(i, l, lda)];
+                        c[ci] = f_add_mesa(
+                            f_mul_mesa(a[col_idx(i, l, lda)], tmp_b),
+                            c[ci],
+                        );
                     }
                 }
             } else if tmp_e != 0.0 {
+                // `my_lapack95.o` `+0x4f0`: `d*tmp_e + c` (#1491).
                 for i in 1..=m {
                     let ci = col_idx(i, j, ldc);
-                    c[ci] = c[ci] + tmp_e * d[col_idx(i, l, ldd)];
+                    c[ci] = f_add_mesa(
+                        f_mul_mesa(d[col_idx(i, l, ldd)], tmp_e),
+                        c[ci],
+                    );
                 }
             }
         }
@@ -1150,16 +1185,20 @@ pub fn my_getf2(
             if j < m {
                 let ajj = a[col_idx(j, j, lda)];
                 if ajj.abs() >= sfmin {
-                    let da = 1.0 / ajj;
-                    // :285-299 unrolls by 5; each store is da*a(j+i,j).
+                    // `my_lapack95.o` `my_getf2+0x3fc`: `divsd %xmm1,%xmm0`
+                    // with `1d0` as destination.
+                    let da = f_div_mesa(1.0, ajj);
+                    // :285-299 unrolls by 5; each store is `a(j+i,j) * da`
+                    // (`mulsd %xmm0,%xmm1`, `+0x7e7`) (#1491).
                     for i in 1..=(m - j) {
                         let idx = col_idx(j + i, j, lda);
-                        a[idx] = da * a[idx];
+                        a[idx] = f_mul_mesa(a[idx], da);
                     }
                 } else {
+                    // `divsd` with `a(j+i,j)` as destination (`+0x84d`).
                     for i in 1..=(m - j) {
                         let idx = col_idx(j + i, j, lda);
-                        a[idx] = a[idx] / a[col_idx(j, j, lda)];
+                        a[idx] = f_div_mesa(a[idx], a[col_idx(j, j, lda)]);
                     }
                 }
             }
@@ -1169,9 +1208,17 @@ pub fn my_getf2(
         if j < m {
             for jj in (j + 1)..=m {
                 for ii in (j + 1)..=m {
+                    // `a(ii,j) * a(j,jj)` (`mulsd (%r14,%r11,8),%xmm1`,
+                    // `+0x657`; packed `mulpd %xmm2,%xmm1`), then `subsd`
+                    // into `a(ii,jj)` (#1491).
                     let idx = col_idx(ii, jj, lda);
-                    a[idx] = a[idx]
-                        - a[col_idx(ii, j, lda)] * a[col_idx(j, jj, lda)];
+                    a[idx] = f_sub_mesa(
+                        a[idx],
+                        f_mul_mesa(
+                            a[col_idx(ii, j, lda)],
+                            a[col_idx(j, jj, lda)],
+                        ),
+                    );
                 }
             }
         }
@@ -1223,13 +1270,30 @@ pub fn my_getrs(
     check_col_major(n, n, lda, a.len(), "my_getrs matrix A")?;
     check_col_major(n, nrhs, ldb, b.len(), "my_getrs matrix B")?;
     my_laswp(nrhs, b, ldb, 1, n, ipiv, 1)?;
+    // `my_lapack95.o` (`my_getrs`): each inner loop peels its first `i`,
+    // which forms `b(k) * a(i,k)` (`+0x205`, `+0x61e`); the rest run a
+    // scalar loop with the same operand order when at most 14 rows remain
+    // (`cmp $0xd` at `+0x221`, `+0x640`; loops at `+0x9a0`, `+0x8e0`), else
+    // a packed loop forming `a(i,k) * b(k)` (`mulpd %xmm2,%xmm1`, `+0x369`,
+    // `+0x76a`, odd tail `+0x3ed`, `+0x7e6`). The update is `subsd` into
+    // `b(i)` and the back substitution `divsd` into `b(k)` (#1491).
+    let getrs_prod = |bk: f64, aik: f64, first: bool, rest: usize| {
+        if first || rest <= 14 {
+            f_mul_mesa(bk, aik)
+        } else {
+            f_mul_mesa(aik, bk)
+        }
+    };
     for j in 1..=nrhs {
         for k in 1..=n {
-            if b[col_idx(k, j, ldb)] != 0.0 {
+            let bk = b[col_idx(k, j, ldb)];
+            if bk != 0.0 {
+                let rest = n - k - 1;
                 for i in (k + 1)..=n {
                     let idx = col_idx(i, j, ldb);
-                    b[idx] =
-                        b[idx] - b[col_idx(k, j, ldb)] * a[col_idx(i, k, lda)];
+                    let p =
+                        getrs_prod(bk, a[col_idx(i, k, lda)], i == k + 1, rest);
+                    b[idx] = f_sub_mesa(b[idx], p);
                 }
             }
         }
@@ -1238,10 +1302,13 @@ pub fn my_getrs(
         for k in (1..=n).rev() {
             let kj = col_idx(k, j, ldb);
             if b[kj] != 0.0 {
-                b[kj] = b[kj] / a[col_idx(k, k, lda)];
+                b[kj] = f_div_mesa(b[kj], a[col_idx(k, k, lda)]);
+                let bk = b[kj];
+                let rest = k.saturating_sub(2);
                 for i in 1..k {
                     let idx = col_idx(i, j, ldb);
-                    b[idx] = b[idx] - b[kj] * a[col_idx(i, k, lda)];
+                    let p = getrs_prod(bk, a[col_idx(i, k, lda)], i == 1, rest);
+                    b[idx] = f_sub_mesa(b[idx], p);
                 }
             }
         }

@@ -13,6 +13,7 @@ use crate::precond::{
     compute_block_preconditioner,
 };
 use crate::MtxError;
+use spyres_math::f_div_mesa;
 
 /// Solution vector, 1-norm reciprocal condition estimate, and applied scale
 /// factors returned by `dgbsvx_*` and equilibrated solvers.
@@ -106,7 +107,7 @@ pub fn dgbsvx_banded_from_bands(
     compute_band_preconditioner(n, kl, ku, bands, &mut pc)?;
 
     // DGBSVX_wrapper.f90:62-64
-    let b_cond: Vec<f64> = (0..n).map(|i| b[i] / pc[i]).collect();
+    let b_cond: Vec<f64> = (0..n).map(|i| f_div_mesa(b[i], pc[i])).collect();
 
     // DGBSVX_wrapper.f90:55,71: AB(LDAB, n) = 0 with LDAB = kl+ku+1.
     let ldab = kl + ku + 1;
@@ -116,18 +117,19 @@ pub fn dgbsvx_banded_from_bands(
     // DGBSVX_wrapper.f90:76-80
     for i in 1..=ku {
         for j in 1..=(n + i).saturating_sub(ku + 1) {
-            ab[at(i, ku - i + j + 1)] = bands[bd(i, j)] / pc[j - 1];
+            ab[at(i, ku - i + j + 1)] = f_div_mesa(bands[bd(i, j)], pc[j - 1]);
         }
     }
     // DGBSVX_wrapper.f90:85-89 (kl <= 1 here)
     for i in 1..=kl {
         for j in 1..=(n + kl).saturating_sub(i + 1) {
-            ab[at(ku + 1 + i, j)] = bands[bd(i + ku + 1, j)] / pc[i + j - 1];
+            ab[at(ku + 1 + i, j)] =
+                f_div_mesa(bands[bd(i + ku + 1, j)], pc[i + j - 1]);
         }
     }
     // DGBSVX_wrapper.f90:93-95
     for i in 1..=n {
-        ab[at(ku + 1, i)] = bands[bd(ku + 1, i)] / pc[i - 1];
+        ab[at(ku + 1, i)] = f_div_mesa(bands[bd(ku + 1, i)], pc[i - 1]);
     }
 
     // DGBSVX_wrapper.f90:98-100
@@ -348,7 +350,7 @@ pub fn dgbsvx_block_tridiagonal(
     let b_flat: Vec<f64> = b
         .iter()
         .zip(row_pc.iter())
-        .map(|(&bi, &ri)| bi / ri)
+        .map(|(&bi, &ri)| f_div_mesa(bi, ri))
         .collect();
 
     // KL = KU = 2*nvar, LDAB = KL+KU+1 (DGBSVX_wrapper.f90:170-181).
@@ -364,9 +366,13 @@ pub fn dgbsvx_block_tridiagonal(
         for r in 0..nvar {
             for c in 0..nvar {
                 let col_m = eq_off + c;
-                ab[(ku + r - c) + col_m * ldab] = dblk[blk_off + r * nvar + c]
-                    / row_pc[eq_off + r]
-                    / col_pc[col_m];
+                ab[(ku + r - c) + col_m * ldab] = f_div_mesa(
+                    f_div_mesa(
+                        dblk[blk_off + r * nvar + c],
+                        row_pc[eq_off + r],
+                    ),
+                    col_pc[col_m],
+                );
             }
         }
     }
@@ -377,14 +383,20 @@ pub fn dgbsvx_block_tridiagonal(
             for c in 0..nvar {
                 let col_l = i * nvar + c;
                 let col_u = (i + 1) * nvar + c;
-                ab[(ku + nvar + r - c) + col_l * ldab] = lblk
-                    [l_off + r * nvar + c]
-                    / row_pc[(i + 1) * nvar + r]
-                    / col_pc[col_l];
-                ab[(ku - nvar + r - c) + col_u * ldab] = ublk
-                    [u_off + r * nvar + c]
-                    / row_pc[i * nvar + r]
-                    / col_pc[col_u];
+                ab[(ku + nvar + r - c) + col_l * ldab] = f_div_mesa(
+                    f_div_mesa(
+                        lblk[l_off + r * nvar + c],
+                        row_pc[(i + 1) * nvar + r],
+                    ),
+                    col_pc[col_l],
+                );
+                ab[(ku - nvar + r - c) + col_u * ldab] = f_div_mesa(
+                    f_div_mesa(
+                        ublk[u_off + r * nvar + c],
+                        row_pc[i * nvar + r],
+                    ),
+                    col_pc[col_u],
+                );
             }
         }
     }
@@ -441,7 +453,7 @@ pub fn dgbsvx_block_tridiagonal(
         Some(xf) => xf
             .iter()
             .zip(col_pc.iter())
-            .map(|(&xi, &ci)| xi / ci)
+            .map(|(&xi, &ci)| f_div_mesa(xi, ci))
             .collect(),
         None => vec![f64::from_bits(QNAN_FROM_SNAN_INIT); n],
     };

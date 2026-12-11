@@ -12,6 +12,7 @@
 use super::dgbtrf::{dgbtrf_blocked, dgbtrf_uses_blocked_code};
 use crate::lapack::blas::idamax;
 use crate::lapack::{ix, LapackError};
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa};
 
 fn bad(routine: &'static str, info: i32) -> LapackError {
     LapackError::IllegalArgument { routine, info }
@@ -81,11 +82,12 @@ pub fn dgbtf2(
             }
             if km > 0 {
                 // dgbtf2.f:252: DSCAL(KM, ONE / AB(KV+1,J), AB(KV+2,J), 1)
-                let da = 1.0 / ab[ix(kv + 1, j, ldab)];
+                let da = f_div_mesa(1.0, ab[ix(kv + 1, j, ldab)]);
                 if da != 1.0 {
                     let o = ix(kv + 2, j, ldab);
                     for k in 0..km {
-                        ab[o + k] *= da;
+                        // `dscal.o`: `mulsd %xmm6,%xmm0`, `dx(i) * da`.
+                        ab[o + k] = f_mul_mesa(ab[o + k], da);
                     }
                 }
                 // dgbtf2.f:256-259: DGER(KM, JU-J, -ONE, AB(KV+2,J), 1,
@@ -99,11 +101,15 @@ pub fn dgbtf2(
                     for jj in 0..(ju - j) {
                         let yj = ab[oy + jj * lda];
                         if yj != 0.0 {
-                            #[allow(clippy::neg_multiply)]
-                            let temp = -1.0 * yj;
+                            // `dger.o`: `temp = y(jy) * alpha`, then
+                            // `a(i) = x(i) * temp + a(i)` (#1491).
+                            let temp = f_mul_mesa(yj, -1.0);
                             for i in 0..km {
                                 let idx = oa + i + jj * lda;
-                                ab[idx] += ab[ox + i] * temp;
+                                ab[idx] = f_add_mesa(
+                                    f_mul_mesa(ab[ox + i], temp),
+                                    ab[idx],
+                                );
                             }
                         }
                     }
