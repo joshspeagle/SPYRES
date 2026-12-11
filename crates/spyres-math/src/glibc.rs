@@ -3,7 +3,9 @@
 //! that the MESA `26.4.1` reference build calls at its `math_lib` bypass sites
 //! (`#198`), with `exp`, `pow` and `hypot` in submodules, `sin`, `cos`,
 //! `tan`, `atan` and `atan2` in the `trig` submodule, and `sincos`, `log1p`,
-//! `clog`, `cexp` and `cpow` in the `complex` submodule (`#1301`).
+//! `clog`, `cexp` and `cpow` in the `complex` submodule (`#1301`), and
+//! `tgamma` (with the `lgamma_r`, `exp2` and `expm1` it calls) in the `gamma`
+//! submodule (`#170`).
 //!
 //! This file transcribes code from the GNU C Library, Copyright (C) 1993-2024
 //! Free Software Foundation, Inc., which is free software licensed under the
@@ -39,11 +41,14 @@
 
 mod complex;
 mod exp_pow;
+mod gamma;
 mod hypot;
 mod trig;
+mod x87;
 
 pub use complex::{cexp, clog, cpow, log1p, sincos};
 pub use exp_pow::{exp, pow};
+pub use gamma::tgamma;
 pub use hypot::hypot;
 pub use trig::{atan, atan2, cos, sin, tan};
 

@@ -358,9 +358,14 @@ pub fn eval_model_astero_sample(
 }
 
 /// Evaluates spectroscopic and asteroseismic $\chi^2$ on `model`, directing
-/// per-model FGONG/GYRE/mode outputs into `output_root`.
+/// per-model FGONG/GYRE/mode outputs and the ADIPLS unit files into
+/// `output_root`.
+///
+/// # Errors
+/// Returns [`StarError`] under the same conditions as
+/// [`eval_model_astero_sample`].
 #[allow(clippy::too_many_lines)]
-pub(crate) fn eval_model_astero_sample_with_output_root(
+pub fn eval_model_astero_sample_with_output_root(
     model: &StarModel,
     ctrl: &AsteroSearchControls,
     constraint_values: &[f64; MAX_CONSTRAINTS],

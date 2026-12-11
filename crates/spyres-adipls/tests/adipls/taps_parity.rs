@@ -358,7 +358,8 @@ fn test_adipls_a2a_bit_exact_taps_against_representative_oracles() {
         assert_eq!(controls.coutpt.igm1kr, row.igm1kr);
         assert_eq!(controls.coutpt.npgmkr, row.npgmkr);
 
-        let solver = AdiplsSolver::new(input.clone());
+        let solver =
+            AdiplsSolver::new(input.clone()).with_io_dir(crate::io_dir());
         let mut recorder = TapRecorder::new();
         let mut sigout = NoopSigoutHandler;
         solver

@@ -25,7 +25,7 @@ use crate::mode::Wave;
 use crate::model::idx;
 use crate::par::{ModePar, NumPar, OscPar};
 use crate::rad::GyreTap;
-use crate::sysmtx::BlockSysmtx;
+use crate::sysmtx_factory::{sysmtx, Sysmtx};
 use crate::GyreError;
 
 const N_E: usize = 6;
@@ -1668,7 +1668,7 @@ pub struct NadBvp<'a> {
     /// `tr`, the stencilled variables transformation.
     pub tr: NadTrans,
     /// The system matrix.
-    pub sm: BlockSysmtx<Cplx>,
+    pub sm: Sysmtx<Cplx>,
     factored: bool,
     /// `md_p`.
     pub md_p: ModePar,
@@ -1703,18 +1703,14 @@ impl<'a> NadBvp<'a> {
                 os_p,
             )?);
         }
-        match nm_p.matrix_type.as_str() {
-            "BLOCK" => {}
-            "BAND" => {
-                return Err(GyreError::Unported {
-                    what: "matrix_type = 'BAND'",
-                    at: "matrix/sysmtx_factory_m.fypp:71-72",
-                })
-            }
-            _ => return Err(GyreError::Abort("invalid matrix_type")),
-        }
-        let sm =
-            BlockSysmtx::new(gr.n() - 1, N_E, NadBound::N_I, NadBound::N_O);
+        // `sysmtx_c_(...)` (`gyre/gyre/src/matrix/sysmtx_factory_m.fypp:59-81`)
+        let sm = sysmtx(
+            gr.n() - 1,
+            N_E,
+            NadBound::N_I,
+            NadBound::N_O,
+            &nm_p.matrix_type,
+        )?;
         // bp%tr = nad_trans_t(...); call bp%tr%stencil(gr%pt)
         let mut tr = NadTrans::new(md_p, os_p)?;
         tr.stencil(cx, &gr.pt)?;
@@ -1809,6 +1805,37 @@ impl<'a> NadBvp<'a> {
     pub fn soln_vec_hom(&self) -> Result<Vec<Cplx>, GyreError> {
         self.sm.soln_vec_hom()
     }
+
+    /// `soln_vec_inhom(z_i, z_o)` (`gyre/gyre/src/bvp/bvp_m.fypp:237-261`):
+    /// `y(6, n)` column-major.
+    ///
+    /// # Errors
+    ///
+    /// LAPACK errors.
+    pub fn soln_vec_inhom(
+        &self,
+        z_i: &[Cplx],
+        z_o: &[Cplx],
+    ) -> Result<Vec<Cplx>, GyreError> {
+        self.sm.soln_vec_inhom(z_i, z_o)
+    }
+
+    /// `resd_vec_hom(y)` (`gyre/gyre/src/bvp/bvp_m.fypp:265-291`).
+    #[must_use]
+    pub fn resd_vec_hom(&self, y: &[Cplx]) -> Vec<Cplx> {
+        self.sm.resd_vec_hom(y)
+    }
+
+    /// `resd_vec_inhom(y, z_i, z_o)` (`gyre/gyre/src/bvp/bvp_m.fypp:295-326`).
+    #[must_use]
+    pub fn resd_vec_inhom(
+        &self,
+        y: &[Cplx],
+        z_i: &[Cplx],
+        z_o: &[Cplx],
+    ) -> Vec<Cplx> {
+        self.sm.resd_vec_inhom(y, z_i, z_o)
+    }
 }
 
 /// `wave_t(bp, st, id)` for the nonadiabatic BVP (`wave_t_hom_` and
@@ -1841,7 +1868,44 @@ pub fn nad_wave_hom_st<'a>(
 ) -> Result<Wave<'a>, GyreError> {
     bp.build_st(st, true, tap)?;
     bp.factor()?;
-    let mut y = bp.soln_vec_hom()?;
+    let y = bp.soln_vec_hom()?;
+    nad_wave_canonical(bp, st, y, id)
+}
+
+/// `wave_t(bp, st, z_i, z_o, id)` for the nonadiabatic BVP
+/// (`wave_t_inhom_`, `gyre/gyre/src/nad/nad_bvp_m.fypp:167-202`).
+///
+/// # Errors
+///
+/// Component errors.
+///
+/// # Panics
+///
+/// When `z_i` or `z_o` has the wrong length (`CHECK_BOUNDS`).
+pub fn nad_wave_inhom<'a>(
+    bp: &mut NadBvp<'a>,
+    st: &StateC,
+    z_i: &[Cplx],
+    z_o: &[Cplx],
+    id: i32,
+    tap: &mut dyn GyreTap,
+) -> Result<Wave<'a>, GyreError> {
+    assert_eq!(z_i.len(), NadBound::N_I, "CHECK_BOUNDS(SIZE(z_i), n_i)");
+    assert_eq!(z_o.len(), NadBound::N_O, "CHECK_BOUNDS(SIZE(z_o), n_o)");
+    bp.build_st(st, true, tap)?;
+    bp.factor()?;
+    let y = bp.soln_vec_inhom(z_i, z_o)?;
+    nad_wave_canonical(bp, st, y, id)
+}
+
+/// Conversion to canonical form and `wave_t_y_`
+/// (`gyre/gyre/src/nad/nad_bvp_m.fypp:206-229`).
+fn nad_wave_canonical<'a>(
+    bp: &NadBvp<'a>,
+    st: &StateC,
+    mut y: Vec<Cplx>,
+    id: i32,
+) -> Result<Wave<'a>, GyreError> {
     // Convert to canonical form (nad_bvp_m.fypp:150-153)
     for j in 0..bp.n() {
         let yj = bp.tr.trans_vars_st(

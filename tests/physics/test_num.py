@@ -285,7 +285,7 @@ def test_look_for_brackets_and_tanh_match_rust_667() -> None:
     assert abs(r2_root - 5.000_000_000_000_001e-1) <= 1e-14
 
     # Mirrors crates/spyres-num/src/unit_tests/root.rs::
-    # look_for_brackets_errors_at_i_31_where_upstream_overflows (#669).
+    # look_for_brackets_runs_past_i_31_then_fails (#669).
     calls = 0
 
     def fn_pos(x: float) -> tuple[float, float]:
@@ -293,9 +293,9 @@ def test_look_for_brackets_and_tanh_match_rust_667() -> None:
         calls += 1
         return 1.0 + x * x, 0.0
 
-    with pytest.raises(ValueError, match="#669"):
-        num.look_for_brackets(0.0, 0.01, fn_pos, 100)
-    assert calls == 2 + 29
+    with pytest.raises(ValueError, match="failed to bracket"):
+        num.look_for_brackets(0.0, 0.01, fn_pos, 40)
+    assert calls == 2 + 39
 
     # Mirrors look_for_brackets_follows_upstream_steps.
     (bx1, bx3), (by1, by3) = num.look_for_brackets(

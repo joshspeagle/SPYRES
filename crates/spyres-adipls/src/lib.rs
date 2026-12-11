@@ -41,11 +41,13 @@ pub mod adipls_kernels;
 pub mod adipls_misc;
 pub mod adipls_nrkint;
 pub mod adipls_nrkm;
+pub mod adipls_ofiles;
 pub mod adipls_rdfrqr;
 pub mod adipls_readml;
 pub mod adipls_rotation;
 pub mod adipls_signew;
 pub mod adipls_srdist;
+pub mod adipls_srdist_main;
 pub mod controls;
 pub mod driver;
 pub mod error;
@@ -88,6 +90,9 @@ pub use adipls_signew::{signew_full, SignewCommon, SignewOutput, SignewState};
 pub use adipls_srdist::{
     cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
     test_mono, testcg, tstaml,
+};
+pub use adipls_srdist_main::{
+    srdist, SrdistArrays, SrdistState, COMGRP_NNMAX, SRDIST_NNMAX,
 };
 pub use controls::{
     dfsig_from_delta_nu, resolve_store_model_flags, set_adipls_controls,

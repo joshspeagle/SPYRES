@@ -168,7 +168,7 @@ pub struct BinarySystem {
     /// `binary/private/binary_timestep.f90:64-68`).
     #[serde(default)]
     pub dt_why_str_binary: String,
-    /// Common-envelope evolution flag (`CE_flag`; unported, errors if `true`).
+    /// Common-envelope evolution flag (`CE_flag`).
     #[serde(default)]
     pub ce_flag: bool,
     /// Non-conservative mass transfer fraction lost from donor ($\alpha_{\mathrm{mt}}$).
@@ -257,6 +257,14 @@ pub struct BinarySystem {
     /// Non-serialized atomic scratchpad populated by [`BinarySpinOrbitTorqueHook`].
     #[serde(skip, default)]
     pub(crate) tide_sync_scratch: BinaryTorqueScratch,
+    /// `other_tsync` / `other_sync_spin_to_orbit` hooks
+    /// (`use_other_tsync`, `use_other_sync_spin_to_orbit`); empty means the
+    /// upstream null routines.
+    #[serde(skip, default)]
+    pub other_tides: crate::system::tides::BinaryTidesOtherHandle,
+    /// Common-envelope state (`CE_init`, `CE_num1`, ..., `binary_data.inc`).
+    #[serde(default)]
+    pub ce: crate::physics::ce::BinaryCeState,
 }
 
 impl BinarySystem {

@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+mod band_oracle;
 mod ext_oracle;
 mod g1_vectors;
 mod g2_vectors;
@@ -15,6 +16,8 @@ mod minmax_oracle;
 mod scale_oracle;
 mod signed_zero_oracle;
 mod solvers_smoke;
+mod special_oracle;
 mod tar_oracle;
+mod tidal_oracle;
 mod wave_smoke;
 mod zgesvx_vectors;

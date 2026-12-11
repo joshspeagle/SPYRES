@@ -11,32 +11,22 @@ use crate::fcomplex::Cplx;
 use crate::powi::powi_var;
 use crate::GyreError;
 
-/// Largest `n` for which `GAMMA(REAL(n+1, RD))` is the correctly rounded
-/// `n!` in the reference build (glibc `tgamma`, measured on MESA SDK
-/// gfortran; the first mismatch is `n = 12`).
-const FACTORIAL_EXACT_MAX: i32 = 11;
-
-/// `factorial(n)` (`special_m.fypp:47-62`): `GAMMA(REAL(n+1, RD))`.
+/// `factorial(n)` (`gyre/gyre/src/math/special_m.fypp:47-62`):
+/// `GAMMA(REAL(n+1, RD))`.
 ///
-/// `@:ASSERT_DEBUG(n >= 0)` is compiled out of the reference build.
+/// gfortran evaluates the `GAMMA` intrinsic with the C library's `tgamma`,
+/// so this is glibc 2.39 `tgamma` ([`spyres_math::glibc::tgamma`]), which
+/// is not the exact factorial from `n = 12` on. `@:ASSERT_DEBUG(n >= 0)` is
+/// compiled out of the reference build, so a negative `n` reaches `tgamma`
+/// (a pole for `n = -1`, the default NaN below); `n + 1` wraps as the
+/// compiled integer addition does.
 ///
 /// # Errors
 ///
-/// [`GyreError::Unported`] for `n > 11`: glibc's `tgamma` is not
-/// transcribed, and its results there differ from the exact factorial.
+/// None; the `Result` keeps the signature its callers use.
+#[allow(clippy::unnecessary_wraps)]
 pub fn factorial(n: i32) -> Result<f64, GyreError> {
-    if n > FACTORIAL_EXACT_MAX {
-        return Err(GyreError::Unported {
-            what: "GAMMA intrinsic (glibc tgamma) for n > 11",
-            at: "math/special_m.fypp:56",
-        });
-    }
-    // For n in 0..=11 the intrinsic returns the exactly representable n!.
-    let mut f = 1.0_f64;
-    for k in 2..=n {
-        f *= f64::from(k);
-    }
-    Ok(f)
+    Ok(spyres_math::glibc::tgamma(f64::from(n.wrapping_add(1))))
 }
 
 /// Integer `2**k` (default integer kind, wrapping like the compiled code;
