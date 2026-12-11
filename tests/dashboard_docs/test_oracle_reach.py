@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from spyres.testing.inventory import _oracle_reach, port_manifest, routine_table
+from spyres.testing.inventory import _oracle_reach, routine_table
 
 from .test_routine_evidence import _mini, _row
 
@@ -28,7 +28,6 @@ sys.path.insert(
 )
 import aggregate_gcov
 
-S = port_manifest.PortStatus
 REF = "benchmarks/fortran_mesa/x_oracles/x.tsv"
 ID1 = "star/private/x.f90::One"
 ID2 = "star/private/x.f90::Two"
@@ -130,7 +129,7 @@ def test_table_counts_demoted_routines_as_exact_unreached(
     tmp_path: pathlib.Path,
 ) -> None:
     """The routine table moves demoted ids to the new level and lines."""
-    manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
+    manifest, inv = _mini(tmp_path, ("One", "Two"))
     ids = {ID1, ID2}
     t = routine_table.build_table(
         manifest,
@@ -143,7 +142,7 @@ def test_table_counts_demoted_routines_as_exact_unreached(
     row = _row(t)
     assert row["routines_oracle_exact"] == 1
     assert row["routines_oracle_exact_unreached"] == 1
-    assert row["ceiling"] == "ported_unchecked"
+    assert row["status"] == "full"
     assert t["engine"]["routines_oracle_exact_unreached"] == 1
 
 
@@ -151,7 +150,7 @@ def test_markdown_states_which_modules_have_a_reach_report(
     tmp_path: pathlib.Path,
 ) -> None:
     """The generated page lists each credited module and its report state."""
-    manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
+    manifest, inv = _mini(tmp_path, ("One", "Two"))
     t = routine_table.build_table(
         manifest,
         inv,
@@ -200,7 +199,7 @@ def test_demoted_partial_routine_is_not_counted_unreached(
     tmp_path: pathlib.Path,
 ) -> None:
     """Only routines mapped in full reach the unreached level."""
-    manifest, inv = _mini(tmp_path, S.PARTIAL, ("One", "Two"))
+    manifest, inv = _mini(tmp_path, ("One", "Two"))
     entry = dataclasses.replace(
         manifest.entries[0], routine_map_partial=("Two",)
     )

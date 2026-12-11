@@ -110,6 +110,22 @@ def test_missing_or_misplaced_reference_fails_reference(
     assert "reference" in _checks(res)
 
 
+def test_header_only_reference_fails_reference_for_lack_of_data_rows(
+    tmp_path: pathlib.Path,
+) -> None:
+    """A reference holding only its header evidences nothing (#174)."""
+    res = _run(_repo(tmp_path, ref_text=HEADER), _entry())
+    assert "reference" in _checks(res)
+    assert any("no data rows" in msg for _, msg in res.failures)
+
+
+def test_missing_test_file_fails_scope(tmp_path: pathlib.Path) -> None:
+    """A claim whose test file does not exist never counts (#174)."""
+    res = _run(_repo(tmp_path), _entry(), test_rel="crates/x/tests/gone.rs")
+    assert _checks(res) == {"scope"}
+    assert any("does not exist" in msg for _, msg in res.failures)
+
+
 def test_reference_without_version_header_fails_origin(
     tmp_path: pathlib.Path,
 ) -> None:

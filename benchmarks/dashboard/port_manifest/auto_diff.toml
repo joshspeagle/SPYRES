@@ -6,7 +6,6 @@ upstream_path = "auto_diff/private/auto_diff_real_15var_order1_module.f90"
 module = "auto_diff"
 upstream_lines = 1132
 upstream_sha256 = "6a5ebf6c343d7dd25c590e43a0463fabac9908579b8c1ef7543b8fe073af568e"
-status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs", "crates/spyres-autodiff/src/overloads_gen.rs"]
 notes = "All 101 routines in DualOrder1<15> (order1.rs, order1_ops.rs, overloads_gen.rs) match MESA 26.4.1 libauto_diff.a + CRMATH bit-for-bit (.to_bits(), 0 ULP) across mesa_26_4_1_auto_diff_r2_oracles.tsv (r2_oracle.rs, #1523) and mesa_26_4_1_autodiff_minmax.hex (minmax_oracle.rs, #1148, #1301); resolved #1149 divergences in div_self, pow_self, tan_self, tanh_self, unary_minus_self, dim_*, and sub_real_self. Status kept at partial until _port_manifest_verify supports Fortran generic interface blocks."
 [files.routine_map]
@@ -117,7 +116,6 @@ upstream_path = "auto_diff/private/auto_diff_real_1var_order1_module.f90"
 module = "auto_diff"
 upstream_lines = 1319
 upstream_sha256 = "5eadf2ba3e1a2a0089ad72bfe5da21d3af04371fff043c163d9847d74b35dc46"
-status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs", "crates/spyres-autodiff/src/overloads_gen.rs"]
 notes = "All 116 routines in DualOrder1<1> (order1.rs, order1_ops.rs, overloads_gen.rs) match MESA 26.4.1 libauto_diff.a + CRMATH bit-for-bit (.to_bits(), 0 ULP) across mesa_26_4_1_auto_diff_r2_oracles.tsv (r2_oracle.rs, #1523) and mesa_26_4_1_autodiff_minmax.hex (minmax_oracle.rs, #1148, #1301). Status kept at partial until _port_manifest_verify supports Fortran generic interface blocks."
 [files.routine_map]
@@ -243,7 +241,6 @@ upstream_path = "auto_diff/private/auto_diff_real_2var_order1_module.f90"
 module = "auto_diff"
 upstream_lines = 1545
 upstream_sha256 = "4c317d22d853a7a6416a4f430427be70b96d202b9d8d3037b0db8ce0bc637445"
-status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs", "crates/spyres-autodiff/src/overloads_gen.rs"]
 notes = "All 117 routines in DualOrder1<2> (order1.rs, order1_ops.rs, overloads_gen.rs, FACTORED branch) match MESA 26.4.1 libauto_diff.a + CRMATH bit-for-bit (.to_bits(), 0 ULP) across mesa_26_4_1_auto_diff_r2_oracles.tsv (r2_oracle.rs, #1523) and mesa_26_4_1_autodiff_minmax.hex (minmax_oracle.rs, #1148, #1301). Status kept at partial until _port_manifest_verify supports Fortran generic interface blocks."
 [files.routine_map]
@@ -370,7 +367,6 @@ upstream_path = "auto_diff/private/auto_diff_real_4var_order1_module.f90"
 module = "auto_diff"
 upstream_lines = 1751
 upstream_sha256 = "4e7eaec7e712674b654598d58ceaa69dd4e78aec2e3d27003b7934562dfcde9a"
-status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs", "crates/spyres-autodiff/src/overloads_gen.rs"]
 notes = "All 119 routines in DualOrder1<4> (order1.rs, order1_ops.rs, overloads_gen.rs, FACTORED branch) match MESA 26.4.1 libauto_diff.a + CRMATH bit-for-bit (.to_bits(), 0 ULP) across mesa_26_4_1_auto_diff_r2_oracles.tsv (r2_oracle.rs, #1523) and mesa_26_4_1_autodiff_minmax.hex (minmax_oracle.rs, #1148, #1301). Status kept at partial until _port_manifest_verify supports Fortran generic interface blocks."
 [files.routine_map]
@@ -499,7 +495,6 @@ upstream_path = "auto_diff/private/auto_diff_real_star_order1_module.f90"
 module = "auto_diff"
 upstream_lines = 1307
 upstream_sha256 = "ed4e3478673e942dd86739086308473b24a5baba355a3efcbc2281e18d1cb95d"
-status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order1.rs", "crates/spyres-autodiff/src/order1_ops.rs", "crates/spyres-autodiff/src/overloads_gen.rs"]
 notes = "All 115 routines in DualOrder1<33> (order1.rs, order1_ops.rs, overloads_gen.rs) match MESA 26.4.1 libauto_diff.a + CRMATH bit-for-bit (.to_bits(), 0 ULP) across mesa_26_4_1_auto_diff_r2_oracles.tsv (r2_oracle.rs, #1523) and mesa_26_4_1_autodiff_minmax.hex (minmax_oracle.rs, #1148, #1301). Status kept at partial until _port_manifest_verify supports Fortran generic interface blocks."
 [files.routine_map]
@@ -624,7 +619,6 @@ upstream_path = "auto_diff/private/auto_diff_real_2var_order2_module.f90"
 module = "auto_diff"
 upstream_lines = 2009
 upstream_sha256 = "270e493b9e9063ea33f3825268343e3495ae3f3030eaad1296fa678aea30e8f0"
-status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order2.rs", "crates/spyres-autodiff/src/order2_ops.rs", "crates/spyres-autodiff/src/order2_gen.rs", "crates/spyres-autodiff/src/overloads_gen.rs"]
 notes = "All 117 routines in AutoDiffReal2VarOrder2 (order2.rs, order2_ops.rs, order2_gen.rs, overloads_gen.rs; dim_real_self also on AutoDiffReal2VarOrder2) match MESA 26.4.1 libauto_diff.a + CRMATH bit-for-bit (.to_bits(), 0 ULP) across mesa_26_4_1_auto_diff_r2_oracles.tsv (r2_oracle.rs, #1523) and mesa_26_4_1_autodiff_minmax.hex (minmax_oracle.rs, #1148, #1301). Status kept at partial until _port_manifest_verify supports Fortran generic interface blocks."
 [files.routine_map]
@@ -751,7 +745,6 @@ upstream_path = "auto_diff/private/auto_diff_real_2var_order3_module.f90"
 module = "auto_diff"
 upstream_lines = 3410
 upstream_sha256 = "8539fab154b0124b3128ed26db4f0e844617ae0074df5f86d42ec00c84af3887"
-status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/order3.rs", "crates/spyres-autodiff/src/order3_ops.rs", "crates/spyres-autodiff/src/order3_gen.rs", "crates/spyres-autodiff/src/overloads_gen.rs"]
 notes = "All 117 routines in AutoDiffReal2VarOrder3 (order3.rs, order3_ops.rs, order3_gen.rs, overloads_gen.rs; dim_real_self also on AutoDiffReal2VarOrder3) match MESA 26.4.1 libauto_diff.a + CRMATH bit-for-bit (.to_bits(), 0 ULP) across mesa_26_4_1_auto_diff_r2_oracles.tsv (r2_oracle.rs, #1523) and mesa_26_4_1_autodiff_minmax.hex (minmax_oracle.rs, #1148, #1301); acosh omits out-of-domain seed 16 (0.25 < 1). Status kept at partial until _port_manifest_verify supports Fortran generic interface blocks."
 [files.routine_map]
@@ -878,7 +871,6 @@ upstream_path = "auto_diff/private/auto_diff_real_tdc_module.f90"
 module = "auto_diff"
 upstream_lines = 1715
 upstream_sha256 = "1957e93ba3e9d17038782cbae4a7e4521ba456372c1bd1d012a3c893d6bbb367"
-status = "partial"
 spyres_files = ["crates/spyres-turb/src/tdc_dual.rs", "crates/spyres-turb/src/tdc_gen.rs"]
 notes = "All 116 routines across AutoDiffRealTdc<33> in crates/spyres-turb/src/tdc_dual.rs (24 routines + TurbScalar::div_real) and crates/spyres-turb/src/tdc_gen.rs (all 116 routines generated by translate_mesa_dual.py --tdc) match MESA 26.4.1 libauto_diff.a + CRMATH bit-for-bit (.to_bits(), 0 ULP) across mesa_26_4_1_auto_diff_tdc_r2_oracles.tsv (tdc_r2_oracle.rs, #1523) and mesa_26_4_1_autodiff_tdc_minmax.hex (tdc_minmax_oracle.rs); cospi excludes +-Inf and a=15,16 NaN seeds where upstream auto_diff_real_tdc_module.o emits mulpd(-pi) vs scalar xorpd contradiction on d1val1_d1Array(1:32) vs (33) at cospi_self+0x60e0/0x6125. Status kept at partial until _port_manifest_verify supports Fortran generic interface blocks."
 [files.routine_map]
@@ -1004,7 +996,6 @@ upstream_path = "auto_diff/private/support_functions.f90"
 module = "auto_diff"
 upstream_lines = 135
 upstream_sha256 = "44bf89ca9996622636fe62b32dc3d95f2647cff387c9c5be243c334129027d08"
-status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/support.rs"]
 notes = "All 9 support_functions routines in crates/spyres-autodiff/src/support.rs match MESA 26.4.1 support_functions.o bit-for-bit (.to_bits(), 0 ULP) across mesa_26_4_1_auto_diff_r2_oracles.tsv (r2_oracle.rs, #1523), including NaN->1.0 sgn/heaviside, max/min signed-zero/NaN operand order, and _gfortran_pow_i4_i4 on valid i**i inputs; Err(ZeroToNegativePower) replaces upstream int_int_pow(0, <0) integer divide-by-zero UB per #169. Status kept at partial until _port_manifest_verify supports Fortran generic interface blocks."
 [files.routine_map]
@@ -1023,6 +1014,5 @@ upstream_path = "auto_diff/public/auto_diff.f90"
 module = "auto_diff"
 upstream_lines = 30
 upstream_sha256 = "4d178319ad3864995b67a4db6144e31b20484e380c98a90ad85e5e21066171ac"
-status = "partial"
 spyres_files = ["crates/spyres-autodiff/src/lib.rs"]
 notes = "Public re-export module (0/0 routines); lib.rs re-exports DualOrder1 and AutoDiffReal* types, while auto_diff_real_tdc_module is ported in crates/spyres-turb/src/tdc_dual.rs and tdc_gen.rs."

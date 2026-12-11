@@ -6,10 +6,7 @@ upstream_path = "colors/private/bolometric.f90"
 module = "colors"
 upstream_lines = 191
 upstream_sha256 = "b87214f999e4b4fddee369483d8bad5b2484bc59823ea6551a4b9b42dfb4804f"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/photometry.rs", "crates/spyres-colors/src/utils.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
-evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs", "crates/spyres-colors/tests/colors/colors_hex.rs"]
 notes = "All 4 bolometric routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv, mesa_26_4_1_colors_r2_oracles.tsv (including subnormals, -0.0, huge span, dummy axes, empty lookup, last-node non-cleaning, and NaN/Inf queries), and all 175 module_hex probe outputs (234 TSV rows in Rust, 64-bit IEEE-754 .to_bits() equality, #1148, #1156, #1157, #1286, #1558)."
 [files.routine_map]
 "calculate_bolometric" = "crates/spyres-colors/src/photometry.rs::SedCube::eval_colors_generic+SedCube::eval_colors"
@@ -22,7 +19,6 @@ upstream_path = "colors/private/colors_ctrls_io.f90"
 module = "colors"
 upstream_lines = 271
 upstream_sha256 = "71c220c1d424f9192e3477ae04f5021c7261833cd9c84430bd57da70b37eef68"
-status = "partial"
 spyres_files = ["crates/spyres-star/src/controls/mod.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs"]
 routine_map_partial = ["read_controls_file", "read_namelist", "set_default_controls", "store_controls"]
 notes = "raised from absent: &colors defaults, recursive extra_colors_inlist parsing, and typed validation ported in spyres-star with strict unknown-key/missing-file errors; write/get/set wrappers unmapped; Tracked by #1157."
@@ -37,10 +33,7 @@ upstream_path = "colors/private/colors_history.f90"
 module = "colors"
 upstream_lines = 157
 upstream_sha256 = "49b10e8fe50e27634609d91d3d7c9461ffaddc09c62e2ee6e34403c7a1440b39"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/loader/mod.rs", "crates/spyres-star/src/io/history/parser.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
-evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs"]
 notes = "Both colors_history routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and mesa_26_4_1_colors_r2_oracles.tsv (Kurucz2003all x Johnson/GAIA x Vega/AB/ST, compact 1D/3D grids, negative-Teff ierr=1 with -1.0 filter mags, per-filter ierr reset writing -1.0 on non-last CSV failure, and failing only on last-filter CSV failure, #1156, #1157, #1286, #1558)."
 [files.routine_map]
 "data_for_colors_history_columns" = "crates/spyres-colors/src/loader/mod.rs::ColorsContext::data_for_colors_history_columns+ColorsContext::eval_and_maybe_write_csv"
@@ -51,7 +44,6 @@ upstream_path = "colors/private/colors_utils.f90"
 module = "colors"
 upstream_lines = 1111
 upstream_sha256 = "56caee0255ebfb68dfa03dd54ff600e0e994b9484657af963e9726f5b2d3f20a"
-status = "partial"
 spyres_files = ["crates/spyres-colors/src/loader/atmosphere.rs", "crates/spyres-colors/src/loader/file_stencil.rs", "crates/spyres-colors/src/loader/filters_csv.rs", "crates/spyres-colors/src/loader/paths.rs", "crates/spyres-colors/src/sed_cube.rs", "crates/spyres-colors/src/utils.rs"]
 routine_map_partial = ["load_filter", "load_flux_cube", "load_lookup_table", "load_lookup_table::get_column_index", "load_lookup_table::split_line", "load_sed", "load_vega_sed", "read_strings_from_file"]
 notes = "Math, grid, string, path, flux_cube.bin binary round-trip, and SED file-stencil helpers match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and mesa_26_4_1_colors_r2_oracles.tsv (including trapezoidal_integration 0*Inf/Inf-Inf runtime -qNaN at colors_utils.f90:70, resolve_path mesa_dir prefixing at :519,523, find_interval n==1 at :827-834, and load_sed_cached wavelength resampling, #1286, #1558); remaining 8 routine_map_partial loaders intentionally fail loudly instead of Fortran silent corruption/fallback: find_interval rejects single-point NaN queries (`x(2)` OOB at :852, #1288), load_sed_file and load_vega_file reject blank/comment/malformed rows (:140-160,416-455 leave uninitialized tails, #1288), load_filter skips # comments and invalid tokens (:179-215, #1288), load_lookup_table_entries rejects malformed/non-finite cells instead of defaulting -999/0 (:247-399, #1288), load_instrument_filters skips blanks/comments (#1288), and from_mesa_flux_cube rejects corrupt binary headers with BinaryParseError instead of silent fallback (:584-678, #1288); append_token is N/A; Tracked by #1157."
@@ -86,10 +78,7 @@ upstream_path = "colors/private/hermite_interp.f90"
 module = "colors"
 upstream_lines = 443
 upstream_sha256 = "8fe650e863bdcd426865bf91a91cd92af72e19bbb65050da7d3841a3c8ce8b58"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/interp.rs", "crates/spyres-colors/src/loader/file_stencil.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
-evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs", "crates/spyres-colors/tests/colors/colors_hex.rs"]
 notes = "All 10 Hermite basis, 3D scalar, 4D cube vector, and file-stencil interpolation routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv, mesa_26_4_1_colors_r2_oracles.tsv (including 1x1x1, 2x2x2, 4x3x2, 1D dummy axes, subnormals, Inf/NaN, and 8pt-to-7pt file stencils), and all 175 module_hex probe outputs (234 TSV rows in Rust, #1148, #1286, #1288, #1558)."
 [files.routine_map]
 "compute_derivatives_at_point" = "crates/spyres-colors/src/interp.rs::hermite_fd_slope+hermite_tensor_interp3d"
@@ -108,10 +97,7 @@ upstream_path = "colors/private/knn_interp.f90"
 module = "colors"
 upstream_lines = 438
 upstream_sha256 = "eeebc82d2d0fc362ec5fd28ad7dc165f75c5c4ef51bc9baf74030a20b7cfc0f1"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/interp.rs", "crates/spyres-colors/src/loader/file_stencil.rs", "crates/spyres-colors/src/utils.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
-evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs"]
 notes = "All 7 KNN cube, file-lookup, and 1D linear array interpolation routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and mesa_26_4_1_colors_r2_oracles.tsv (including 1D dummy-axis tables, unnormalized file IDW blending, exact node distance floor, degenerate dx=0, and subnormal/Inf/NaN edges, #1286, #1288, #1558)."
 [files.routine_map]
 "construct_sed_from_cube" = "crates/spyres-colors/src/interp.rs::SedCube::eval_sed_knn"
@@ -127,10 +113,7 @@ upstream_path = "colors/private/linear_interp.f90"
 module = "colors"
 upstream_lines = 342
 upstream_sha256 = "ac81c3de05eb8758e7161984537392ea9e7a85c8d65d233c3cd15a40b9ac48fe"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/interp.rs", "crates/spyres-colors/src/loader/file_stencil.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
-evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs"]
 notes = "All 4 trilinear 3D scalar, 4D cube vector, and file-stencil routines match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and mesa_26_4_1_colors_r2_oracles.tsv (SSE2 minsd/maxsd NaN semantics, #1148, #1286, #1288, #1558); [Deferred bug] upstream linear_interp.f90:215-222 and :280-290 index f_values_4d(i+1) out of bounds on ny==1 or nz==1 (e.g., 1D bbody grids), where Rust eval_sed_trilinear returns Err(InvalidArrayLength) (#1288)."
 [files.routine_map]
 "construct_sed_from_files" = "crates/spyres-colors/src/loader/file_stencil.rs::SedFileGrid::construct_sed_linear"
@@ -143,10 +126,7 @@ upstream_path = "colors/private/synthetic.f90"
 module = "colors"
 upstream_lines = 230
 upstream_sha256 = "54cac867ed00a7820d7fd36ed6293b01e8129ceb6bb35a63413d9af99829e0aa"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-colors/src/photometry.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv"]
-evidence_tests = ["crates/spyres-colors/tests/colors/colors_oracles.rs"]
 notes = "All 5 synthetic photometry and Vega/AB/ST zero-point routines (plus ES14.6 CSV emission at synthetic.f90:101 handling -fno-sign-zero, omitted 'E' on |exp|>=100, and Infinity/NaN) match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and mesa_26_4_1_colors_r2_oracles.tsv (sentinels, uncleaned flux product, 8-arg CSV wrapper, xorpd NaN sign, #1148, #1156, #1286, #1558)."
 [files.routine_map]
 "calculate_synthetic" = "crates/spyres-colors/src/photometry.rs::calculate_synthetic+calculate_synthetic_with_csv"
@@ -160,7 +140,6 @@ upstream_path = "colors/public/colors_def.f90"
 module = "colors"
 upstream_lines = 319
 upstream_sha256 = "a0145029cb0bea711e4a77e9a20300e49266c25fd51b030e8632bae04bb4dbd4"
-status = "partial"
 spyres_files = ["crates/spyres-colors/src/filters_data.rs", "crates/spyres-colors/src/loader/mod.rs", "crates/spyres-colors/src/sed_cube.rs", "crates/spyres-colors/src/types.rs"]
 notes = "owned SedCube, ColorsContext, LoadedFilter, and FilterData replace subset of colors_general_info fields; all 6 Fortran handle-pool and cache procedures declared N/A in port_status_na"
 
@@ -169,7 +148,6 @@ upstream_path = "colors/public/colors_lib.f90"
 module = "colors"
 upstream_lines = 321
 upstream_sha256 = "bb89eaa7d42fe047dd55eafb4fa7ffbbea23c88a92918ff359cb6d7ceb970ba6"
-status = "partial"
 spyres_files = ["crates/spyres-colors/src/loader/mod.rs", "crates/spyres-star/src/io/history/parser.rs"]
 routine_map_partial = ["alloc_colors_handle_using_inlist", "colors_setup_tables"]
 notes = "setup and inlist-loading entrypoints ported as owned ColorsContext/Arc values preserving raw zero-point storage (`colors_lib.f90:179-187`; mapped to f64::MAX at use), verified across Johnson/GAIA/multi-band and 1D/3D grids in colors_r2_oracles (#1558); remaining partial differences are strict filter/cube error validation (#1156, #1288) and Fortran handle-pool omission (`alloc_colors_handle_using_inlist` in spyres-star); 5 Fortran handle wrappers and 11 empty/placeholder BC & hook stubs declared N/A in port_status_na; Tracked by #1156 and #1157."

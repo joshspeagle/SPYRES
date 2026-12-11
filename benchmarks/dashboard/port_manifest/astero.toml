@@ -6,7 +6,6 @@ upstream_path = "astero/private/adipls_support.f90"
 module = "astero"
 upstream_lines = 1071
 upstream_sha256 = "0b2eab361494f3bd7901d410364f8a49d794d72b2e4807c2fbd767f289b7c6e8"
-status = "partial"
 spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-astero/src/pulse/adipls_support_unwired.rs", "crates/spyres-adipls/src/controls.rs", "crates/spyres-adipls/src/model.rs"]
 routine_map_partial = [
   "run_adipls",
@@ -36,7 +35,6 @@ upstream_path = "astero/private/adipls_support_procs.f90"
 module = "astero"
 upstream_lines = 77
 upstream_sha256 = "60b0bfbe1581d1d5d65429d0c0e25b38ece2ab0bca902acee781a9e6fe690379"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-adipls/src/output.rs"]
 notes = "Mass-port Wave 1 M6 PR-b2: 1 full, 2 N/A, 0 unmapped."
 [files.routine_map]
@@ -47,7 +45,6 @@ upstream_path = "astero/private/adipls_support_procs_stub.f90"
 module = "astero"
 upstream_lines = 48
 upstream_sha256 = "fe86d70b3663efc64fe27180afae5cb67bdbf3cea3ccc1538650f535d35aa3a2"
-status = "absent"
 notes = "Audited under B0-fast-binary-astero: 3 N/A, 0 unmapped."
 
 [[files]]
@@ -55,7 +52,6 @@ upstream_path = "astero/private/adipls_support_stub.f90"
 module = "astero"
 upstream_lines = 266
 upstream_sha256 = "8989656b1d200ca0019156feffc8fdab154f1a3b4e0df0b6b42994452a496c6d"
-status = "absent"
 notes = "Audited under B0-fast-binary-astero: 12 N/A, 0 unmapped."
 
 [[files]]
@@ -63,7 +59,6 @@ upstream_path = "astero/private/astero_run_support.f90"
 module = "astero"
 upstream_lines = 1127
 upstream_sha256 = "ac5b23f3675f5b78640dea55fa054e78177aadabcd1072c29ac4dae3fc1e9689"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/inlist/parser.rs", "crates/spyres-astero/src/search/driver.rs", "crates/spyres-astero/src/search/methods.rs", "crates/spyres-astero/src/search/powell_grid.rs", "crates/spyres-astero/src/search/run_support_unwired.rs", "crates/spyres-astero/src/search/simplex.rs", "crates/spyres-astero/src/search/track_extras.rs"]
 notes = "Mass-port Wave 1 M6 PR-b2: 22 full, 0 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
@@ -95,7 +90,6 @@ upstream_path = "astero/private/astero_support.f90"
 module = "astero"
 upstream_lines = 1530
 upstream_sha256 = "d039d6eaaeb5aa9a00e276d8486dccc6bae6ccaaf0817ea90324c046ec3031dc"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/eval/check_controls.rs", "crates/spyres-astero/src/eval/mode_scan.rs", "crates/spyres-astero/src/eval/ratios_chi2.rs", "crates/spyres-astero/src/eval/scaling.rs", "crates/spyres-astero/src/eval/surface_corr.rs"]
 notes = "Mass-port Wave 1 M6 PR-b3: 41 full, 0 partial, 2 N/A, 0 unmapped."
 [files.routine_map]
@@ -146,7 +140,6 @@ upstream_path = "astero/private/extras_support.f90"
 module = "astero"
 upstream_lines = 1238
 upstream_sha256 = "bde32f69e4304fb2e7b3bd0b4d44d11d3195bc57566cbdc7384e3c6598fd6e5c"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/eval/sample.rs", "crates/spyres-astero/src/search/best_report.rs", "crates/spyres-astero/src/search/driver.rs", "crates/spyres-astero/src/search/extras_support_unwired.rs", "crates/spyres-astero/src/search/track_extras.rs"]
 notes = "Mass-port Wave 1 M6 PR-b3: 21 full, 0 partial, 7 N/A, 0 unmapped."
 [files.routine_map]
@@ -177,7 +170,6 @@ upstream_path = "astero/private/gyre_support.f90"
 module = "astero"
 upstream_lines = 308
 upstream_sha256 = "08bf8143c79870208dcd974ed1daca2254b8de8eaec421efef328aeab1533a51"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/pulse/gyre_support.rs"]
 notes = "Mass-port Wave 1 M6 PR-b2: 6 full, 0 partial, 1 N/A, 0 unmapped."
 [files.routine_map]
@@ -193,7 +185,6 @@ upstream_path = "astero/private/gyre_support_stub.f90"
 module = "astero"
 upstream_lines = 49
 upstream_sha256 = "4e8d11005bf098d77e7850516d651f7707aa5791bae7edca552a87a15be562e7"
-status = "absent"
 notes = "Audited under B0-fast-binary-astero: 2 N/A, 0 unmapped."
 
 [[files]]
@@ -201,7 +192,6 @@ upstream_path = "astero/public/astero_def.f90"
 module = "astero"
 upstream_lines = 1709
 upstream_sha256 = "27196ab3107a3ca9b3e90de1287ad2dd4742e9d64096094a1929b800d2c91b2d"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/pulse/gyre_support.rs", "crates/spyres-astero/src/inlist/controls.rs", "crates/spyres-astero/src/inlist/namelist_io.rs", "crates/spyres-astero/src/inlist/parser.rs", "crates/spyres-astero/src/search/best_report.rs", "crates/spyres-astero/src/search/sample_io.rs"]
 notes = "Mass-port Wave 1 M6 PR-b2: 20 full, 0 partial, 11 N/A, 0 unmapped."
 [files.routine_map]
@@ -231,7 +221,6 @@ upstream_path = "astero/public/astero_lib.f90"
 module = "astero"
 upstream_lines = 146
 upstream_sha256 = "bcc5e34f91adcd79f81cbf3486e7dc0a456ea947756454690322daf2b66f5772"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/pulse/adipls_support.rs", "crates/spyres-astero/src/pulse/gyre_support.rs", "crates/spyres-astero/src/lib.rs", "crates/spyres-astero/src/eval/mode_scan.rs", "crates/spyres-astero/src/search/driver.rs", "crates/spyres-astero/src/eval/surface_corr.rs"]
 notes = "Mass-port Wave 1 M6 PR-b2: 6 full, 0 partial, 0 N/A, 0 unmapped."
 [files.routine_map]
@@ -247,7 +236,6 @@ upstream_path = "astero/public/set_star_astero_procs.inc"
 module = "astero"
 upstream_lines = 19
 upstream_sha256 = "9972d10cc7135ce712c9ee66cce017d3f20fb74dfc9e91f389c4ae1052bb8d26"
-status = "absent"
 notes = "seeded from coverage-map.md aggregate: absent"
 
 [[files]]
@@ -255,7 +243,6 @@ upstream_path = "astero/work/src/run.f90"
 module = "astero"
 upstream_lines = 10
 upstream_sha256 = "38cbce138687679320fcc8dee5c10ead50a7315f31e52715bd49a43d3cbba2fb"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/work/run.rs"]
 notes = "Mass-port Wave 1 M6 (PR-a, unwired): 1 full (unwired), 0 N/A, 0 unmapped."
 [files.routine_map]
@@ -266,7 +253,6 @@ upstream_path = "astero/work/src/run_star_extras.f90"
 module = "astero"
 upstream_lines = 337
 upstream_sha256 = "9b0457ef5ea762da5f1f55b70e53e60261a770905f461753fdf78b803370c836"
-status = "ported_unchecked"
 spyres_files = ["crates/spyres-astero/src/work/run_star_extras.rs"]
 notes = "Mass-port Wave 1 M6 (PR-a, unwired): 15 full (unwired), 0 N/A, 0 unmapped."
 [files.routine_map]

@@ -2,13 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Apply a reviewed routine-map proposal to ``port_manifest.toml``.
 
-Each ``[[files]]`` entry of the proposal must name an ``absent`` entry of the
-manifest. That entry is raised to ``partial`` and takes the proposal's
+Each ``[[files]]`` entry of the proposal must name a manifest entry that has
+no ``routine_map`` yet. That entry takes the proposal's
 ``spyres_files``, ``routine_map`` (in proposal order) and
 ``routine_map_partial``. The proposal's ``notes`` replace the entry's notes,
-prefixed with the review record that evidences the raise (`#610`).
+prefixed with the review record of the proposal (`#610`). The manifest holds
+no status (`#174`): the routine table derives one from the new map.
 Only the changed ``[[files]]`` blocks are rewritten. Every other byte of the
-manifest is kept. The record's ``files`` list is set to the raised paths.
+manifest is kept. The record's ``files`` list is set to the updated paths.
 
 Usage::
 
@@ -53,10 +54,10 @@ def _build_updated_entry(
     item: dict[str, object],
     record_rel: str,
 ) -> port_manifest.PortManifestEntry:
-    """Construct the raised ``partial`` entry from one proposal item."""
+    """Construct the mapped entry from one proposal item."""
     up = prev.upstream_path
-    if prev.status != port_manifest.PortStatus.ABSENT:
-        raise ValueError(f"{up}: status is {prev.status.value}, not absent")
+    if prev.routine_map:
+        raise ValueError(f"{up}: already has a routine_map")
     raw_map = item["routine_map"]
     if not isinstance(raw_map, dict):
         raise ValueError(f"{up}: routine_map must be a table")
@@ -79,7 +80,6 @@ def _build_updated_entry(
         module=prev.module,
         upstream_lines=prev.upstream_lines,
         upstream_sha256=prev.upstream_sha256,
-        status=port_manifest.PortStatus.PARTIAL,
         spyres_files=tuple(sorted(str(f) for f in raw_files)),
         routine_map=rmap,
         routine_map_partial=partial,
@@ -128,8 +128,8 @@ def apply_proposal(
         ``(text, raised)``.
 
     Raises:
-        ValueError: If a proposed file is missing from the manifest, is not
-            ``absent``, or names a partial key that is not mapped.
+        ValueError: If a proposed file is missing from the manifest, already
+            has a ``routine_map``, or names a partial key that is not mapped.
     """
     manifest = port_manifest.parse_port_manifest_text(manifest_text)
     files = proposal.get("files")

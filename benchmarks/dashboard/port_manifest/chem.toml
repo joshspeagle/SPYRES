@@ -6,7 +6,6 @@ upstream_path = "chem/preprocessor/src/chem_support.f90"
 module = "chem"
 upstream_lines = 349
 upstream_sha256 = "92254aa9178e080da73e5706786aa85d14e102bee9532ee01688449b868d39d9"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -14,7 +13,6 @@ upstream_path = "chem/preprocessor/src/create_table.f90"
 module = "chem"
 upstream_lines = 24
 upstream_sha256 = "8a55e575e332d8c26621a46b5dc397528423eb3ea148a24115da84f5b2ad9fe1"
-status = "absent"
 notes = "offline table builder, plotter, or hook stub"
 
 [[files]]
@@ -22,10 +20,7 @@ upstream_path = "chem/private/chem_isos_io.f90"
 module = "chem"
 upstream_lines = 233
 upstream_sha256 = "4eddb3936ebeedf94e99a7380de2de4a9ee7d667f72b699971fc2295565096cc"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/nuclides.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
-evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
 notes = "4/4 routines full with 0-ULP libchem.a hex/edge oracle parity (#1151, #1249): exact-case trailing-space-only by_name dict, NaN/Inf floats via str_to_double/str_to_vector, >6 trailing tokens ignored, trailing blank lines allowed while mid-body blanks rejected, and nuclides_full.bin verified bitwise against isotopes.data (ChemError replaces stdout prints and negative-Z/N UB per #169)."
 [files.routine_map]
 "do_create_nuclides_dict" = "crates/spyres-chem/src/nuclides.rs::NuclideCatalog::from_isotopes_str+NuclideCatalog::build_builtin"
@@ -38,10 +33,7 @@ upstream_path = "chem/private/lodders_mod.f90"
 module = "chem"
 upstream_lines = 106
 upstream_sha256 = "580ecb3ff43400b6f641ce05391b4b25c8f038ed9b98994902ce80f6b392fe44"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_ag89_data.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
-evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
 notes = "2/2 routines full with 0-ULP libchem.a oracle parity (#1151, #1249): Lodders03Table::from_lodders03_str ports read_lodders03_data (stops cleanly after 500 entries per lodders_mod.f90:61, Z bounds checked per #169 / #1263, verified bitwise against lodders03.data and AG89_TABLE, matching Fortran list-directed comma separation on lodders03.data:67 768,900 per #1257) and lodders03_element_atom_percent + get_lodders03_isotopic_abundance use exact-case trailing-space-only lookups on stateless immutable tables."
 [files.routine_map]
 "get_lodders03_isotopic_abundance" = "crates/spyres-chem/src/solar_ag89.rs::lodders03_element_atom_percent+Lodders03Table::get_lodders03_isotopic_abundance"
@@ -52,10 +44,7 @@ upstream_path = "chem/private/nuclide_set_mod.f90"
 module = "chem"
 upstream_lines = 112
 upstream_sha256 = "6de1cd62ab41d39a7952e8d3c6386e600ff19d621a701621d74cadcfe23ad524"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/nuclides.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
-evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
 notes = "3/3 routines full with exact libchem.a oracle parity (#1151, #1249): fixed iso_name_length=8 truncation/padding, adjustl ordering, Numerical Recipes heapsort matching duplicate tie-breaking, and 20-cycle binary search returning Err on empty sets (#169, #1262)."
 [files.routine_map]
 "rank_in_set" = "crates/spyres-chem/src/nuclides.rs::get_nuclide_index_in_set"
@@ -67,10 +56,7 @@ upstream_path = "chem/public/chem_def.f90"
 module = "chem"
 upstream_lines = 2654
 upstream_sha256 = "dd029774fe5049c46c982e3389dfdfa95123fea9f4024310cda3602ebafb794a"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/elements.rs", "crates/spyres-chem/src/nuclides.rs", "crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_ag89_data.rs", "crates/spyres-chem/src/solar_scales.rs", "crates/spyres-chem/src/solar_scales_data.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
-evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
 notes = "14/14 applicable routines full with 0-ULP libchem.a parity (#1151, #1152, #1249); 8 global-init/mem helpers N/A in port_status_na/chem.toml (allocate_nuclide_data, free_nuclide_data, free_lodders03_table, set_some_isos, init_chem_tables, init_chem_element_names, init_chem_element_main_iso_names, set_category_names). Exact-case trailing-space-only lookups, 16-char category_id copy, ag89 'p'/'d' aliases, and try_* / expect errors on missing dominant isotopes."
 [files.routine_map]
 "category_id" = "crates/spyres-chem/src/elements.rs::category_id"
@@ -93,10 +79,7 @@ upstream_path = "chem/public/chem_lib.f90"
 module = "chem"
 upstream_lines = 717
 upstream_sha256 = "da9d393862a70ea7b15a292c73fad1f7cd8a2cd374d3dcbfcef7ec4433bced44"
-status = "kernel_reference_vectors"
 spyres_files = ["crates/spyres-chem/src/composition.rs", "crates/spyres-chem/src/elements.rs", "crates/spyres-chem/src/nuclides.rs", "crates/spyres-chem/src/solar_ag89.rs", "crates/spyres-chem/src/solar_scales.rs"]
-evidence_artifacts = ["benchmarks/fortran_mesa/chem_oracles/mesa_26_4_1_chem_oracles.tsv"]
-evidence_tests = ["crates/spyres-chem/tests/chem/mesa_26_4_1_oracles.rs"]
 notes = "23/23 applicable routines full with 0-ULP libchem.a parity (#1151, #1152, #1249, #1260); 1 N/A (chem_shutdown in port_status_na/chem.toml). Reconciled num_isos==0 (x86_64 0/0 NaN bits) and prefix x[..num_isos] composition behavior, chem_lib.o minsd/maxsd NaN/+-0 clamping, exact-case trailing-space lookups, distinct rates_category_id without 16-char truncation, exit iso_loop in lookup_ZN*, generate_nuclide_names_fortran 8-char adjustr and >2 al26 OOB Err (#169, #1263), get_stable_mass_frac 0/0->NaN (preserving be8->h2 bug #1257 and get_partition_fcn_indx T9>=10 check #1257), and chem_M_div_h IEEE + Custom_zfracs parity on stateless immutable catalogs."
 [files.routine_map]
 "basic_composition_info" = "crates/spyres-chem/src/composition.rs::get_composition_info"

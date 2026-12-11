@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from spyres.data import fetch
-from spyres.testing.dashboard import _overview
+from spyres.testing.dashboard import _collect, _overview
 from spyres.testing.harness import case_manifest
 from spyres.testing.inventory import port_manifest
 
@@ -26,51 +26,24 @@ def _issue_link(num: int | str) -> str:
     return f"[#{clean}]({REPO_URL}/issues/{clean})"
 
 
-def _sum_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    int_keys = (
-        "upstream_files",
-        "upstream_lines",
-        "absent",
-        "stub",
-        "partial",
-        "ported_unchecked",
-        "kernel_reference_vectors",
-        "case_level_evidence",
-        "deferred_scope",
-        "routines_total",
-        "routines_deferred_scope",
-        "lines_deferred_scope",
-        "routines_na",
-        "lines_na",
-        "routines_unmapped",
-        "ported_total",
-        "mesa_checked_total",
-        "rust_lines",
-        "python_jax_lines",
-    )
-    out: dict[str, Any] = {
-        k: sum(int(r.get(k, 0)) for r in rows) for k in int_keys
-    }
-    up = int(out["upstream_lines"])
-    out["pct_ported"] = (
-        round(100.0 * int(out["ported_total"]) / up, 1) if up else 0.0
-    )
-    out["pct_mesa_checked"] = (
-        round(100.0 * int(out["mesa_checked_total"]) / up, 1) if up else 0.0
-    )
-    return out
+_sum_rows = _collect.sum_rows
 
 
 def _fmt_mod_row(label: str, r: dict[str, Any], bold: bool = False) -> str:
     tag = f"**{label}**" if bold else f"`{label}`"
     return (
-        f"| {tag} | {r['upstream_lines']:,} | {r['absent']:,} | "
-        f"{r['stub']:,} | {r['partial']:,} | {r['ported_unchecked']:,} | "
-        f"{r['kernel_reference_vectors']:,} | {r['case_level_evidence']:,} | "
-        f"{int(r.get('deferred_scope', 0)):,} | "
-        f"{int(r.get('routines_na', 0)):,} | "
+        f"| {tag} | {r['upstream_lines']:,} | {r['routines_total']:,} | "
+        f"{r['routines_full']:,} | {r['routines_partial']:,} | "
+        f"{r['routines_unmapped']:,} | {r['routines_na']:,} | "
+        f"{r['routines_deferred_scope']:,} | "
+        f"{r['routines_oracle_exact']:,} | "
+        f"{r['routines_oracle_exact_unreached']:,} | "
+        f"{r['routines_case_reached']:,} | "
+        f"{r['files_full']:,} / {r['files_partial']:,} / "
+        f"{r['files_absent']:,} | "
         f"{r['rust_lines']:,} | {r['python_jax_lines']:,} | "
-        f"{r['pct_ported']:.1f}% | {r['pct_mesa_checked']:.1f}% |"
+        f"{r['pct_full']:.1f}% | {r['pct_started']:.1f}% | "
+        f"{r['pct_oracle_exact']:.1f}% | {r['pct_case_reached']:.1f}% |"
     )
 
 
@@ -112,16 +85,15 @@ def summarize_headline(data: dict[str, Any]) -> dict[str, Any]:
     engine_tot = _sum_rows(
         [r for r in rows if r["module"] in port_manifest.CORE_ENGINE_MODULES]
     )
-    non_plot_engine = _sum_rows(
-        [r for r in rows if r["module"] in {"star", "binary", "astero"}]
-    )
     all_tot = _sum_rows(rows)
+    # Every module but the deferred stella (#172). Plotting stays in: its
+    # pgstar/pgbinary routines are declared N/A, so it adds no applicable
+    # lines.
     in_scope_tot = _sum_rows(
         [
             r
             for r in rows
-            if r["module"] != "plotting"
-            and r["module"] not in port_manifest.DEFERRED_SCOPE_MODULES
+            if r["module"] not in port_manifest.DEFERRED_SCOPE_MODULES
         ]
     )
     deferred_tot = _sum_rows(
@@ -131,8 +103,12 @@ def summarize_headline(data: dict[str, Any]) -> dict[str, Any]:
     closed_140, open_140 = _unique_140_counts(data["github"])
     return {
         "engine_tot": engine_tot,
-        "non_plot_engine": non_plot_engine,
         "all_tot": all_tot,
+        "n_in_scope_modules": sum(
+            1
+            for r in rows
+            if r["module"] not in port_manifest.DEFERRED_SCOPE_MODULES
+        ),
         "in_scope_tot": in_scope_tot,
         "deferred_tot": deferred_tot,
         "hh_tot": hh_tot,
@@ -159,9 +135,8 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
     mod_cov = data["module_coverage"]
     rows: list[dict[str, Any]] = mod_cov["rows"]
     head = summarize_headline(data)
-    eng, non_plot, all_tot, in_scope_tot, deferred_tot, hh_tot = (
+    eng, all_tot, in_scope_tot, deferred_tot, hh_tot = (
         head["engine_tot"],
-        head["non_plot_engine"],
         head["all_tot"],
         head["in_scope_tot"],
         head["deferred_tot"],
@@ -188,6 +163,8 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         f"[`port_manifest/`]({REPO_URL}/tree/main/"
         "benchmarks/dashboard/port_manifest)"
     )
+    rt_link = "[routine table](routine-table.md)"
+    n_scope = head["n_in_scope_modules"]
     na_link = (
         f"[`port_status_na/`]({REPO_URL}/tree/main/"
         "benchmarks/dashboard/port_status_na)"
@@ -206,7 +183,8 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
 
     lines = [
         "Generated mechanically when this site is built, from "
-        f"{pm_link}, {hh_link}, `cargo llvm-cov`, `pytest --cov`, and the "
+        f"the {rt_link} (built from {pm_link}), {hh_link}, "
+        "`cargo llvm-cov`, `pytest --cov`, and the "
         f"GitHub API ({_issue_link(174)}). Reference: "
         f"**MESA release `{up_ref['version'].lstrip('r')}`** "
         f"(commit `{up_ref['commit'][:7]}`, Zenodo `{_ZENODO_RECORD}`).",
@@ -215,26 +193,41 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         "",
         "| Metric | Value | Source |",
         "| :--- | ---: | :--- |",
-        f"| `star` + `star_data` + `binary` + `astero` ported (unchecked) | "
-        f"{eng['ported_total']:,} / {eng['upstream_lines']:,} "
-        f"({eng['pct_ported']:.1f}%; `star`+`binary`+`astero`: "
-        f"{non_plot['pct_ported']:.1f}%) | {pm_link} |",
-        "| Upstream lines with MESA reference evidence "
-        f"(all {len(rows)} modules) | "
-        f"{all_tot['mesa_checked_total']:,} / {all_tot['upstream_lines']:,} "
-        f"({all_tot['pct_mesa_checked']:.1f}%) | {pm_link} |",
-        f"| In-scope `v0.1.0` ported (excl. `stella` `#172` and "
-        f"`plotting` `#173`) | "
-        f"{in_scope_tot['ported_total']:,} / "
-        f"{in_scope_tot['upstream_lines']:,} "
-        f"({in_scope_tot['pct_ported']:.1f}%) | {pm_link} |",
+        f"| Routine lines ported in full ({n_scope} modules in `v0.1.0` "
+        f"scope, every module but `stella`) | "
+        f"{in_scope_tot['lines_full']:,} / "
+        f"{in_scope_tot['lines_applicable']:,} "
+        f"({in_scope_tot['pct_full']:.1f}%; full or partial "
+        f"{in_scope_tot['pct_started']:.1f}%) | {rt_link} |",
+        f"| Routine lines with an exact (0-ULP) MESA oracle "
+        f"({n_scope} modules) | "
+        f"{in_scope_tot['lines_oracle_exact']:,} / "
+        f"{in_scope_tot['lines_applicable']:,} "
+        f"({in_scope_tot['pct_oracle_exact']:.1f}%) | {rt_link} |",
+        f"| Routine lines case-reached, MESA census ({n_scope} modules; "
+        "MESA ran the routine in a case SPYRES reproduces bit for bit, "
+        "which does not show the Rust counterpart ran, "
+        f"{_issue_link(1666)}) | "
+        f"{in_scope_tot['lines_case_reached']:,} / "
+        f"{in_scope_tot['lines_applicable']:,} "
+        f"({in_scope_tot['pct_case_reached']:.1f}%) | {rt_link} |",
+        "| Routines full / partial / exact oracle "
+        f"({n_scope} modules) | "
+        f"{in_scope_tot['routines_full']:,} / "
+        f"{in_scope_tot['routines_partial']:,} / "
+        f"{in_scope_tot['routines_oracle_exact']:,} of "
+        f"{in_scope_tot['routines_total'] - in_scope_tot['routines_na']:,} "
+        f"applicable | {rt_link} |",
+        "| `star` + `star_data` + `binary` + `astero` routine lines ported "
+        f"in full | {eng['lines_full']:,} / {eng['lines_applicable']:,} "
+        f"({eng['pct_full']:.1f}%) | {rt_link} |",
         f"| Deferred post-`v0.1.0` scope (`stella`, {_issue_link(172)}) | "
         f"{deferred_tot['upstream_lines']:,} LOC "
         f"({deferred_tot['routines_deferred_scope']:,} routines; "
-        f"neither N/A nor unmapped) | {pm_link} |",
+        f"neither N/A nor unmapped) | {rt_link} |",
         "| Out-of-scope N/A routines (`port_status_na/`) | "
         f"{all_tot['routines_na']:,} routines ({all_tot['lines_na']:,} "
-        f"routine lines) | {na_link} |",
+        f"own lines) | {na_link} |",
         f"| End-to-end MESA `26.4.1` cases passing ({suite_split}) | "
         f"{hh_tot['passing']} / {hh_tot['total']} ({hh_tot['tolerance_pass']} "
         f"tolerance pass, {hh_tot['declared_gaps']} declared gaps, "
@@ -258,26 +251,39 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         "",
         "### 1. Port Coverage by Module (MESA `26.4.1`)",
         "",
-        "Progress is measured by **upstream MESA `26.4.1` source lines by "
-        "status**, never by lines of Rust or Python written. No file starts "
-        "with MESA reference evidence; raising a status requires a pull "
-        "request that supplies the corresponding routine counterparts or "
-        "generated MESA `26.4.1` evidence. A raise from absent to partial "
-        "may instead rest on a sampled independent review of the file's "
-        "routine map, recorded in `notes/audit/routine_map_reviews/`.",
+        "Progress is measured on the upstream MESA `26.4.1` routines of the "
+        f"{rt_link}, never by lines of Rust or Python written. A routine is "
+        "`full` when its `routine_map` counterpart passes the routine-map "
+        "gate and it is not listed in `routine_map_partial`, `partial` when "
+        "it is listed there, and `exact oracle` when it is full and a "
+        "verified 0-ULP oracle against a committed MESA `26.4.1` artifact "
+        f"covers it and passes the reach gate ({_issue_link(1520)}; exact "
+        "oracles the reach gate holds back are counted apart). Percentages "
+        "are shares of applicable routine lines: the own lines of every "
+        "routine not declared N/A, so a large routine weighs more than a "
+        "small one. Lines outside any routine (declarations, module "
+        "headers, data) belong to no routine and are left out. A file is "
+        "`full` when every applicable routine is full, `absent` when none "
+        "is mapped, and `partial` otherwise. A full routine is "
+        "`case-reached (MESA census)` when MESA `26.4.1` executed it (gcov "
+        f"census, {_issue_link(1520)}) in a case SPYRES reproduces bit for "
+        "bit (a strict pass in the committed baseline). That is MESA-side "
+        "evidence only: it does not show that the Rust counterpart ran "
+        f"({_issue_link(1666)} plans the Rust coverage cross-check).",
         "",
-        "| Module | Upstream LOC | Absent | Stub | Partial | "
-        "Ported (unchecked) | Kernel ref. vectors | Case-level evidence | "
-        "Deferred (#172) | N/A routines | "
-        "Rust LOC | Python/JAX LOC | % Ported | % With Evidence |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
-        "---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Module | Upstream LOC | Routines | Full | Partial | Unmapped | "
+        "N/A | Deferred (#172) | Exact oracle | Exact, held by reach gate | "
+        "Case-reached (MESA census) | Files full / partial / absent | "
+        "Rust LOC | Python/JAX LOC | % Full | % Started | % Exact oracle | "
+        "% Case-reached |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
+        "---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         *(_fmt_mod_row(str(r["module"]), r) for r in rows),
         _fmt_mod_row(
             "Subtotal: star + star_data + binary + astero", eng, bold=True
         ),
         _fmt_mod_row(
-            "Subtotal: in-scope v0.1.0 (excl. #172 & #173)",
+            f"Subtotal: {n_scope} modules in v0.1.0 scope (excl. #172)",
             in_scope_tot,
             bold=True,
         ),
@@ -657,8 +663,15 @@ def _render_controls_health_and_work(
             "",
             "### 7. Headline History Across Merges",
             "",
-            "| Date (UTC) | Commit | Event | Engine % Ported | "
-            "All % With Evidence | Passing Cases | Rust Cov | Python Cov | "
+            "Rows recorded before the dashboard moved onto the routine table "
+            f"({_issue_link(174)}) give the hand-set file-status figures: "
+            "engine upstream lines ported, and all upstream lines with MESA "
+            "reference evidence. Later rows give the routine-table figures "
+            "of the headline: applicable routine lines ported in full, and "
+            "with an exact oracle, over the modules in `v0.1.0` scope.",
+            "",
+            "| Date (UTC) | Commit | Event | % Ported | "
+            "% Exact Oracle | Passing Cases | Rust Cov | Python Cov | "
             "`#140` Closed/Total | `#169` Backlog |",
             "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | "
             "---: | ---: |",
@@ -706,8 +719,7 @@ def render_docs_page(data: dict[str, Any]) -> str:
 def render_docs_index_summary(data: dict[str, Any]) -> str:
     """Render the concise live-status admonition on ``docs/index.md``."""
     head = summarize_headline(data)
-    eng = head["engine_tot"]
-    all_tot = head["all_tot"]
+    scope = head["in_scope_tot"]
     hh_tot = head["hh_tot"]
     cov = data["coverage"]
     rs_pct = cov["rust"]["overall"]["percent"]
@@ -718,11 +730,12 @@ def render_docs_index_summary(data: dict[str, Any]) -> str:
         '(`v0.1.0`)"\n'
         "    `SPYRES` is measured against **MESA release `26.4.1`** "
         f"({_issue_link(140)}). Current script-generated status: "
-        f"**{eng['pct_ported']:.1f}%** of "
-        "`star`/`star_data`/`binary`/`astero` upstream lines ported "
-        f"(`{all_tot['pct_mesa_checked']:.1f}%` with MESA reference "
-        "evidence in "
-        "`port_manifest/`; per-module routine evidence is on the "
+        f"**{scope['pct_full']:.1f}%** of applicable upstream routine lines "
+        f"ported in full across the {head['n_in_scope_modules']} modules in "
+        "`v0.1.0` scope (every module but `stella`; "
+        f"`{scope['pct_oracle_exact']:.1f}%` with an exact MESA oracle, "
+        "from the [routine table](benchmarks/routine-table.md); per-module "
+        "routine evidence is on the "
         "[Module Scorecard](benchmarks/module-scorecard.md)), "
         f"**{hh_tot['passing']} / {hh_tot['total']}** end-to-end test-suite "
         "cases passing acceptance (`pass`, bit-identical in "

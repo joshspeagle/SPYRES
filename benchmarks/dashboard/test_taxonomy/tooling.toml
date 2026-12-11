@@ -385,7 +385,7 @@ module = "tooling"
 kind = "invariant"
 
 [[tests]]
-path = "tests/dashboard_docs/test_reviewed_map_raise.py"
+path = "tests/dashboard_docs/test_case_reached.py"
 language = "python"
 module = "tooling"
 kind = "invariant"
