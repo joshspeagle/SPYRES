@@ -468,11 +468,16 @@ pub fn set_energy_eqn_scal(
 /// $\mathrm{erg\,s^{-1}}$ matching `setup_dwork_dm`, `eval1_work`, and
 /// `eval_simple_PdV_work` (`star/private/hydro_energy.f90:176-177, 640-655,
 /// 769, 872`).
-#[must_use]
-pub fn eval_surface_and_center_work(model: &StarModel) -> (f64, f64) {
+///
+/// # Errors
+/// The `ierr` of `calc_Ptot_ad_tw` / `calc_Ptrb_ad_tw` in the surface work
+/// ([`crate::state::star_utils_ptot::calc_ptot_ad_tw`]).
+pub fn eval_surface_and_center_work(
+    model: &StarModel,
+) -> Result<(f64, f64), StarError> {
     let nz = model.nz;
     if nz == 0 {
-        return (0.0, 0.0);
+        return Ok((0.0, 0.0));
     }
     let u_flag_only = model.controls.u_flag && !model.controls.v_flag;
     let vel_tc = model.controls.using_velocity_time_centering && model.dt > 0.0;
@@ -493,7 +498,7 @@ pub fn eval_surface_and_center_work(model: &StarModel) -> (f64, f64) {
         )
         .val;
         let (p_tot_ad, _) =
-            crate::hydro::work::eval_simple_pdv_p_tot_ad(model, 0, skip_peos);
+            crate::hydro::work::eval_simple_pdv_p_tot_ad(model, 0, skip_peos)?;
         p_tot_ad.val * av_00
     } else if u_flag_only {
         crate::hydro::riemann_eqns::eval1_work_u_flag_ad(model, 0).val
@@ -502,12 +507,12 @@ pub fn eval_surface_and_center_work(model: &StarModel) -> (f64, f64) {
     {
         0.0
     } else {
-        crate::hydro::work::eval1_work_v_flag_ad(model, 0, skip_peos, vel_tc)
+        crate::hydro::work::eval1_work_v_flag_ad(model, 0, skip_peos, vel_tc)?
             .0
             .val
     };
 
-    (work_outward_at_surface, work_inward_at_center)
+    Ok((work_outward_at_surface, work_inward_at_center))
 }
 
 /// Energy conservation equation for cell `k` (`do1_energy_eqn` in
@@ -816,12 +821,12 @@ pub fn do1_energy_eqn_stored(
             let dwork_dm = if simple_pdv {
                 crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(
                     model, k, true, vel_tc,
-                )
+                )?
                 .0
             } else {
                 crate::hydro::work::eval_v_flag_dwork_dm_ad(
                     model, k, true, vel_tc,
-                )
+                )?
                 .0
             };
             dwork_dm_val = dwork_dm.val;
@@ -837,7 +842,7 @@ pub fn do1_energy_eqn_stored(
             let (dwork_dm, dxa00) =
                 crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(
                     model, k, false, vel_tc,
-                );
+                )?;
             d_dwork.dxa00 = dxa00;
             dwork_dm_val = dwork_dm.val;
             -dl_dm + sources + others - d_eturb_dt - dwork_dm - de_dt
@@ -877,7 +882,7 @@ pub fn do1_energy_eqn_stored(
                 let (dwork_dm, dxa) =
                     crate::hydro::work::eval_v_flag_dwork_dm_ad(
                         model, k, false, vel_tc,
-                    );
+                    )?;
                 d_dwork = dxa;
                 let dke_dt = crate::hydro::work::dke_dt_ad(rates);
                 dwork_dm_val = dwork_dm.val;
@@ -891,7 +896,7 @@ pub fn do1_energy_eqn_stored(
                 let (dwork_dm, dxa) =
                     crate::hydro::work::eval_v_flag_dwork_dm_ad(
                         model, k, false, vel_tc,
-                    );
+                    )?;
                 d_dwork = dxa;
                 dwork_dm_val = dwork_dm.val;
                 -dl_dm + sources + others

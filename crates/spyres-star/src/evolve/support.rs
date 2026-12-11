@@ -567,27 +567,38 @@ pub fn apply_step_pre_physics_with_extras(
 /// across Phase 1 operator-split updates (`adjust_mass`, `conv_premix`,
 /// `phase_separation`, `element_diffusion`, `op_split_burn`) and Phase 2
 /// solver sources, sinks, radiation, and surface/center mechanical work.
-pub fn update_step_energy_conservation(model: &mut StarModel, dt: f64) {
+///
+/// # Errors
+/// The `ierr` of `calc_Ptot_ad_tw` in the surface work
+/// ([`crate::hydro::energy::eval_surface_and_center_work`]).
+pub fn update_step_energy_conservation(
+    model: &mut StarModel,
+    dt: f64,
+) -> Result<(), StarError> {
     if model.controls.rsp_flag {
-        return;
+        return Ok(());
     }
     let (e_int, e_grav, e_kin, e_rot, e_turb, e_end) =
         eval_total_energy_integrals(model);
     finish_energy_conservation_with_totals(
         model, dt, e_int, e_grav, e_kin, e_rot, e_turb, e_end, None,
-    );
+    )
 }
 
 /// Evaluates `RSP` end-of-step total-energy conservation accounting matching
 /// `okay_energy_conservation` (`star/private/evolve.f90:1137-1373`) using the
 /// integrated energy components and `total_radiation` already populated by
 /// [`crate::rsp::driver::rsp_total_energy_integrals`].
+///
+/// # Errors
+/// As [`update_step_energy_conservation`]; the `RSP` path evaluates no
+/// surface work, so it does not fail in practice.
 pub fn update_rsp_step_energy_conservation(
     model: &mut StarModel,
     dt: f64,
     e_end: f64,
     total_radiation: f64,
-) {
+) -> Result<(), StarError> {
     let (e_int, e_grav, e_kin, e_turb) = (
         model.aux.rsp.ethe,
         model.aux.rsp.egrv,
@@ -604,7 +615,7 @@ pub fn update_rsp_step_energy_conservation(
         e_turb,
         e_end,
         Some(total_radiation),
-    );
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -618,7 +629,7 @@ fn finish_energy_conservation_with_totals(
     e_turb: f64,
     e_end: f64,
     rsp_total_radiation: Option<f64>,
-) {
+) -> Result<(), StarError> {
     let nz = model.nz;
 
     model.aux.total_energy = e_end;
@@ -634,7 +645,7 @@ fn finish_energy_conservation_with_totals(
         model.aux.step_hist.error_in_energy_conservation = 0.0;
         model.aux.cumulative_energy_error =
             model.aux.step_hist.cumulative_energy_error_old;
-        return;
+        return Ok(());
     }
 
     let dot_dm = |vals: &[f64]| -> f64 {
@@ -749,7 +760,7 @@ fn finish_energy_conservation_with_totals(
     let (work_surf, work_center) = if model.controls.rsp_flag {
         (0.0, 0.0)
     } else {
-        crate::hydro::energy::eval_surface_and_center_work(model)
+        crate::hydro::energy::eval_surface_and_center_work(model)?
     };
     let phase2_work = dt * (work_surf - work_center);
 
@@ -811,6 +822,7 @@ fn finish_energy_conservation_with_totals(
     sh.total_extra_heating = total_extra_heating;
     sh.total_energy_sources_and_sinks = total_energy_sources_and_sinks;
     sh.error_in_energy_conservation = error_in_energy_conservation;
+    Ok(())
 }
 
 /// Evaluates enclosed nuclear luminosity by reaction category (`erg/s`) from

@@ -264,7 +264,8 @@ fn test_hydro_energy_pressure_time_centering_pvsc_pturb_and_chem_partials() {
     // `dlnPeos_dxa` values set above (-0.42, -0.31, -0.53) enter through
     // `d_dwork_dxa*`.
     let (_, dxa) =
-        crate::hydro::work::eval_v_flag_dwork_dm_ad(&model, k, false, true);
+        crate::hydro::work::eval_v_flag_dwork_dm_ad(&model, k, false, true)
+            .expect("dwork_dm");
     let dm = model.dm[k];
     let expected_d00 = scal * model.d_epsnuc_dx[base]
         + -(scal * (model.energy[k] / model.dt) * 0.85)
@@ -547,7 +548,8 @@ fn test_hydrostatic_eps_grav_residual_includes_skip_p_work() {
         sys.equ[k * nvar + i_equ]
     };
     let (w0, _, _) =
-        crate::hydro::work::eval1_work_v_flag_ad(&model, k, true, false);
+        crate::hydro::work::eval1_work_v_flag_ad(&model, k, true, false)
+            .expect("work");
     assert_eq!(w0.val, 0.0);
     let base = residual(&model);
 
@@ -555,7 +557,8 @@ fn test_hydrostatic_eps_grav_residual_includes_skip_p_work() {
     model.aux.mlt_vc_old[k] = 2.0e5;
     let with_pturb = residual(&model);
     let (dwork_dm, _) =
-        crate::hydro::work::eval_v_flag_dwork_dm_ad(&model, k, true, false);
+        crate::hydro::work::eval_v_flag_dwork_dm_ad(&model, k, true, false)
+            .expect("dwork_dm");
     let scal = crate::hydro::energy::set_energy_eqn_scal(&model, k).unwrap();
     assert!(dwork_dm.val != 0.0);
     let expected = base - scal * dwork_dm.val;

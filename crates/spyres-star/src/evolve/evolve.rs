@@ -797,7 +797,7 @@ pub fn star_evolve_step_part2(
             // Global energy accounting (`star/private/evolve.f90:1079-1590`)
             // runs at the in-step `model_number`; velocity time-centering is
             // keyed on `model_number_old` there and in `setup_dL_dm`.
-            update_step_energy_conservation(model, dt_try);
+            update_step_energy_conservation(model, dt_try)?;
             if let Some(reason) = non_finite_energy_error_reason(model) {
                 abandon_step(
                     model,
@@ -1552,7 +1552,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // Global energy accounting (`evolve.f90:1079-1590`) runs at
             // the in-step `model_number`; velocity time-centering is
             // keyed on `model_number_old` there and in `setup_dL_dm`.
-            update_step_energy_conservation(model, dt_try);
+            update_step_energy_conservation(model, dt_try)?;
             if let Some(reason) = non_finite_energy_error_reason(model) {
                 abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
                 model.aux.step_hist.result_reason = ResultReason::NonzeroIerr;
@@ -2586,7 +2586,12 @@ fn do_evolve_one_step_rsp(
         model.aux.step_hist.total_energy_old = etot;
         total_radiation = 0.0;
     }
-    update_rsp_step_energy_conservation(model, model.dt, etot, total_radiation);
+    update_rsp_step_energy_conservation(
+        model,
+        model.dt,
+        etot,
+        total_radiation,
+    )?;
     apply_max_timestep_hi_t_limit(model);
     crate::state::core_boundaries::set_power_info(model)?;
     // `star/private/evolve.f90:717-723, 2366`, ending in `do_report`

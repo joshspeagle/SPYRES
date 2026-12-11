@@ -2274,7 +2274,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             m.controls.energy_eqn_option = EnergyEqnOption::Dedt;
             do1_energy_eqn(&m, 2, false, &mut sys).expect("do1_energy_eqn");
             check_dequ(&m, 2, 0.0, "ok").expect("check_dequ");
-            let _ = eval_v_flag_dwork_dm_ad(&m, 2, false, false);
+            let _ = eval_v_flag_dwork_dm_ad(&m, 2, false, false)
+                .expect("eval_v_flag_dwork_dm_ad");
             check_out_f64(
                 case,
                 "dwork_en_k3",
@@ -2289,7 +2290,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             let mut sys_pdv = HenyeySystem::new(nz, nvar, vec![1.0; nz * nvar]);
             do1_energy_eqn(&m, 2, false, &mut sys_pdv)
                 .expect("do1_energy_eqn pdv");
-            let _ = eval_v_flag_simple_pdv_dm_ad(&m, 2, false, true);
+            let _ = eval_v_flag_simple_pdv_dm_ad(&m, 2, false, true)
+                .expect("eval_v_flag_simple_pdv_dm_ad");
             check_out_f64(
                 case,
                 "dwork_pdv_k3",

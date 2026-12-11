@@ -65,14 +65,17 @@ fn test_calc_ptot_and_simple_pdv_mlt_pturb_grouping_regression_snapshot() {
     // `mlt_Pturb` on `mlt_vc_old[k] > 0.0`, so `vc_old_neg <= 0` contributes 0,
     // whereas `calc_ptot_cell_ad` (`hydro_momentum.f90:231-235`) has no gate.
     let actual_simple_pdv_neg =
-        eval_v_flag_simple_pdv_dm_ad(&model, k, true, false).0;
+        eval_v_flag_simple_pdv_dm_ad(&model, k, true, false)
+            .expect("eval_v_flag_simple_pdv_dm_ad")
+            .0;
     assert_eq!(actual_simple_pdv_neg.val.to_bits(), 0_u64);
     for (slot, &d) in actual_simple_pdv_neg.d1.iter().enumerate() {
         assert_eq!(d.to_bits(), 0_u64, "slot {slot} non-zero for vc_old <= 0");
     }
 
     let actual_ptot = calc_ptot_cell_ad(&model, k, false, false)
-        - calc_ptot_cell_ad(&model, k, false, true);
+        .expect("calc_ptot_cell_ad")
+        - calc_ptot_cell_ad(&model, k, false, true).expect("calc_ptot_cell_ad");
     let (alfa, beta) = model.get_face_weights(k);
     let rho_00 = StarAdOrder1::variable(model.lnd[k], I_LND_00).exp();
     let rho_m1 = StarAdOrder1::variable(model.lnd[k - 1], I_LND_M1).exp();
@@ -104,7 +107,9 @@ fn test_calc_ptot_and_simple_pdv_mlt_pturb_grouping_regression_snapshot() {
     let av_diff = eval1_a_times_v_face_v_flag_ad(&model, k, false)
         - eval1_a_times_v_face_v_flag_ad(&model, k + 1, false).shift_p1();
     let expected_dm = (expected_pos * av_diff) / model.dm[k];
-    let actual_dm = eval_v_flag_simple_pdv_dm_ad(&model, k, true, false).0;
+    let actual_dm = eval_v_flag_simple_pdv_dm_ad(&model, k, true, false)
+        .expect("eval_v_flag_simple_pdv_dm_ad")
+        .0;
     assert_eq!(actual_dm.val.to_bits(), expected_dm.val.to_bits());
     assert_eq!(
         actual_dm.d1[I_LND_00].to_bits(),
@@ -135,7 +140,8 @@ fn test_center_work_and_area_velocity_use_pow2_rcenter_grouping() {
     model.r_center = r_w;
     model.v_center = v_w;
     model.peos_start = vec![p_in; nz];
-    let (work, _, _) = eval1_work_v_flag_ad(&model, nz, false, false);
+    let (work, _, _) = eval1_work_v_flag_ad(&model, nz, false, false)
+        .expect("eval1_work_v_flag_ad");
     let expected_work = FOUR_PI * pow2(r_w) * p_in * v_w;
     let legacy_work = FOUR_PI * r_w * r_w * p_in * v_w;
     assert_ne!(expected_work.to_bits(), legacy_work.to_bits());

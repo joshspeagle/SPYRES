@@ -597,11 +597,13 @@ fn calc_ptot(
     let x = match (skip_peos, skip_pturb, m.controls.u_flag) {
         (false, true, _) => {
             spyres_star::hydro::momentum::calc_ptot_ad_tw(m, k, false)
+                .map_err(|e| e.to_string())?
         }
         (false, false, true) => {
             spyres_star::hydro::riemann_ad::calc_ptot_cell_ad(
                 m, k, false, false,
             )
+            .map_err(|e| e.to_string())?
         }
         _ => {
             return Err(format!(
@@ -614,7 +616,8 @@ fn calc_ptot(
     // `species` entries.
     let d_dxa = (0..m.species)
         .map(|j| spyres_star::hydro::momentum::d_ptot_dxa(m, k, j))
-        .collect();
+        .collect::<Result<Vec<f64>, _>>()
+        .map_err(|e| e.to_string())?;
     Ok(vec![("ptot_ad", ad(&x)), ("d_ptot_dxa", Value::Vec(d_dxa))])
 }
 

@@ -92,7 +92,7 @@ pub fn try_do1_riemann_momentum_eqn(
         StarAdOrder1::ZERO
     };
 
-    let p_cell = calc_ptot_cell_ad(model, k, false, false);
+    let p_cell = calc_ptot_cell_ad(model, k, false, false)?;
     let geometry_source = if k + 1 == nz {
         p_cell * area_00
     } else {
