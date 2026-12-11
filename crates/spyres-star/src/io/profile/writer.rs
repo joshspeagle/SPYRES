@@ -620,16 +620,11 @@ impl ProfilesIndex {
         extra_cols: &[(String, Vec<f64>)],
         eval_extras: &ProfileEvalExtras<'_>,
     ) -> Result<Option<PathBuf>, StarError> {
-        let o = &model.controls.output;
-        if !o.write_profiles_flag {
+        if !model.controls.output.write_profiles_flag {
             return Ok(None);
         }
-        let max_mods = max_num_profile_mods(model)?;
-        let index_path = log_dir.join(o.profiles_index_name.trim());
-        *self =
-            crate::io::log_reader::read_profiles_info(&index_path, max_mods);
         let priority = model.aux.step_hist.save_profiles_model_priority;
-        let path = self.save_profile_with_ctx_and_eval_extras(
+        let path = self.save_profile_reading_index(
             model,
             specs,
             ctx,
@@ -640,6 +635,44 @@ impl ProfilesIndex {
             eval_extras,
         )?;
         Ok(Some(path))
+    }
+
+    /// The body of `do_save_profiles` after its `write_profiles_flag` test
+    /// (`star/private/profile.f90:964-1010`): reads `profiles.index` from
+    /// `log_dir` as it is on disk (`read_profiles_info`, `:972-975`), so
+    /// entries written by an earlier run into the same `LOGS` directory are
+    /// kept or dropped by `make_room_for_profile_info` exactly as upstream,
+    /// then saves the profile with `priority`.
+    ///
+    /// # Errors
+    /// As [`Self::save_profile_with_ctx_and_eval_extras`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_profile_reading_index(
+        &mut self,
+        model: &StarModel,
+        specs: &[ProfileColumnSpec],
+        ctx: &StepReportContext,
+        log_dir: &Path,
+        priority: i32,
+        extra_header_items: &[(String, f64)],
+        extra_cols: &[(String, Vec<f64>)],
+        eval_extras: &ProfileEvalExtras<'_>,
+    ) -> Result<PathBuf, StarError> {
+        let o = &model.controls.output;
+        let max_mods = max_num_profile_mods(model)?;
+        let index_path = log_dir.join(o.profiles_index_name.trim());
+        *self =
+            crate::io::log_reader::read_profiles_info(&index_path, max_mods);
+        self.save_profile_with_ctx_and_eval_extras(
+            model,
+            specs,
+            ctx,
+            log_dir,
+            priority,
+            extra_header_items,
+            extra_cols,
+            eval_extras,
+        )
     }
 }
 

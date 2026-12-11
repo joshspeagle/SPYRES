@@ -451,7 +451,10 @@ impl<'a> StarLogsOptions<'a> {
                 output_root: Some(out_target),
                 explicit_history_file: None,
                 history_interval_override,
-                write_profiles_override: Some(write_profiles),
+                // `write_profiles = true` writes profiles as the inlist's
+                // `write_profiles_flag` says (`star/private/profile.f90:958`);
+                // `false` turns them off for runs that compare histories only.
+                write_profiles_override: (!write_profiles).then_some(false),
             }
         } else {
             Self {

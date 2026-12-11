@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use spyres_const::{MSUN, RSUN, SECDAY, SECYER};
+use spyres_star::inlist::runner::termination_code_string_okay_opt;
 use spyres_star::{
     init_model_from_zams_seed, init_or_update_model_from_bundle,
     load_zams_model_from_catalog, DefaultStarExtras, InlistBundle,
@@ -574,6 +575,33 @@ pub fn run_binary_test_suite_case_with_extras(
         if let Some(ref reason) = bin.last_termination_reason {
             term_code.clone_from(reason);
             break;
+        }
+    }
+    // `run_binary_support.f90:753-772`: on a terminate result each star with
+    // `result_reason_normal` runs `terminate_normal_evolve_loop`, whose
+    // `do_saves` (`star/job/run_star_support.f90:791-792, 823, 1270-1274`)
+    // writes `save_model_filename` when `save_model_when_terminate` and
+    // `termination_code_string_okay` hold (`:828-843`). Stars are visited in
+    // order, skipping star 1 when it is the point mass (`:754-759`).
+    if bin.last_termination_reason.is_some() {
+        if let Some(out_root) = logs_opts.output_root {
+            for i in 1..=2 {
+                let Some(s) = bin.star_ref(i) else {
+                    continue;
+                };
+                let fname = s.job.save_model_filename.trim_end();
+                if s.job.save_model_when_terminate
+                    && termination_code_string_okay_opt(
+                        &s.job.required_termination_code_string,
+                        s.aux.step_hist.termination_code.as_deref(),
+                    )
+                {
+                    spyres_star::state::star_lib::star_write_model(
+                        s,
+                        &out_root.join(fname),
+                    )?;
+                }
+            }
         }
     }
     // `run_binary_support.f90:785-787`: save photos at end of run.

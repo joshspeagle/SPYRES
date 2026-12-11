@@ -504,6 +504,12 @@ class CheckPulseAtmStarExtras:
                 False,
                 bool(state["add_atmosphere_to_pulse_data"]),
             )
+            # Upstream writes the export to `check.fgong` in the run
+            # directory and reads it back (`:111, 122-137`); the file stays
+            # there after the run.
+            (pathlib.Path(str(state["case_dir"])) / "check.fgong").write_text(
+                fgong_text, encoding="utf-8"
+            )
             # `tau = s% atm_build_tau_outer` (`:170`), not a SPYRES
             # control: its default `1d-3`
             # (`star/defaults/controls.defaults:4741`).

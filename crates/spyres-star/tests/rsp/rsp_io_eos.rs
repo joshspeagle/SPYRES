@@ -92,6 +92,9 @@ fn test_all_seven_rsp_golden_mods_and_photos_roundtrip_losslessly() {
         // (`write_model.f90:74-77`), so mark a stored previous model to
         // round-trip the full `32812` file.
         m1.generations = 2;
+        // `dt_next (seconds)` is `s% dt_next_unclipped`
+        // (`write_model.f90:229`), set by `finish_step` on every step.
+        m1.aux.step_hist.dt_next_unclipped = m1.dt_next;
         let serialized = write_mod_string(&m1).expect("write_mod_string");
         assert!(serialized.contains("         32812 -- model for mesa/star"));
         let m2 = read_mod_str(

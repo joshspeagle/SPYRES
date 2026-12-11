@@ -12,5 +12,6 @@ mod relax_comp_parity;
 mod relax_inlist_integration;
 mod relax_quick_passes;
 mod relax_z_y;
+mod write_model_mesa_mods_1024;
 mod zams_360;
 mod zams_io_154;
