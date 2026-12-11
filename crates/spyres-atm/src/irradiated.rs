@@ -14,7 +14,7 @@ use spyres_eos::{I_CHI_RHO, I_CHI_T};
 use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 /// Evaluates one irradiated-atmosphere state (`eval_data`,
-/// `atm/private/atm_irradiated.f90:181-336`).
+/// `atm/private/atm_irradiated.f90:194-332`).
 ///
 /// Every operation that can create a NaN, or where two NaNs can meet, goes
 /// through the `spyres-math` SSE helpers in the operand order of
