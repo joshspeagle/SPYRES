@@ -366,7 +366,7 @@ routine_map_partial = [
   "my_getrs",
   "my_getrs1",
 ]
-notes = "21/21 routines mapped (10 unwired full verified bit-for-bit in `mtx_r2_oracle.rs` (#1528), 11 live partial); 0 unmapped. `mtx_solve_unwired.rs::{my_getf2_n4, my_getf2_n5, my_laswp, my_getrs1_n4, my_getrs1_n5, my_getf2_no_pivot, my_getrs_no_pivot, my_getrs1_no_pivot, qrdcmp, qrsolv}` reproduce upstream `info = 0` reset (`#1227`, `#1342`), `maxloc`/`maxsd` NaN parity (`my_lapack95.o`, `net_burn_support.o`), `f_mul_mesa`/`f_add_mesa`/`f_sub_mesa`/`f_div_mesa` and explicit sign-bit flip for `d[k-1] = -(scale * sigma)` (`net_burn_support.o:0x454..0x692`) NaN/negative-zero bit parity in `qrdcmp`, and `my_laswp` `#169` bounds checks. Live `my_gemv*`/`my_gemm*` specialize square `n x n` row-major blocks omitting `(m, n)` / `lda` strides; `my_getf2`/`my_getrs`/`my_getrs1` (`dense.rs::{dgetrf, dgetrs_multi, dgetrs}`) omit `lda`/`ldb`, validate non-finite/pivots, and error immediately on zero pivots."
+notes = "21/21 routines mapped (10 unwired full verified bit-for-bit in `mtx_r2_oracle.rs` (#1528), 11 live partial); 0 unmapped. `mtx_solve_unwired.rs::{my_getf2_n4, my_getf2_n5, my_laswp, my_getrs1_n4, my_getrs1_n5, my_getf2_no_pivot, my_getrs_no_pivot, my_getrs1_no_pivot, qrdcmp, qrsolv}` reproduce upstream `info = 0` reset (`#1227`, `#1342`), `maxloc`/`maxsd` NaN parity (`my_lapack95.o`, `net_burn_support.o`), `f_mul_mesa`/`f_add_mesa`/`f_sub_mesa`/`f_div_mesa` and explicit sign-bit flip for `d[k-1] = -(scale * sigma)` (`net_burn_support.o:0x454..0x692`) NaN/negative-zero bit parity in `qrdcmp`, and `my_laswp` `#169` bounds checks. Live `my_gemv*`/`my_gemm*` specialize square `n x n` row-major blocks omitting `(m, n)` / `lda` strides; `my_getf2` and `my_getrs1` map to `bcyclic.rs::{my_getf2_routines, my_getrs1_routines}`, the `star/private/star_bcyclic.f90` kernels (`dense_factor`, `dense_solve`, `dense_solve1`; `#1453`, `#1616`), which reset `info` per column, continue past earlier zero pivots and skip exactly zero `b` entries as upstream; they stay partial because they take square row-major blocks without `lda`/`ldb`, and because the other caller, `net/private/net_burn_support.f90:447-557`, still runs `dense.rs::{dgetrf, dgetrs}` (`#740`). `my_getrs` (`dense.rs::dgetrs_multi`) omits `lda`/`ldb`, validates non-finite/pivots, and errors immediately on zero pivots."
 [files.routine_map]
 "my_gemm" = "crates/spyres-mtx/src/block_tridiag.rs::sub_block_mm"
 "my_gemm0_p1" = "crates/spyres-mtx/src/bcyclic.rs::zero_then_add_block_mm"
@@ -376,12 +376,12 @@ notes = "21/21 routines mapped (10 unwired full verified bit-for-bit in `mtx_r2_
 "my_gemv_mv" = "crates/spyres-mtx/src/block_tridiag.rs::sub_two_block_mv"
 "my_gemv_p1" = "crates/spyres-mtx/src/block_tridiag.rs::add_block_mv"
 "my_gemv_p_mv" = "crates/spyres-mtx/src/block_tridiag.rs::add_two_block_mv"
-"my_getf2" = "crates/spyres-mtx/src/dense.rs::dgetrf"
+"my_getf2" = "crates/spyres-mtx/src/bcyclic.rs::my_getf2_routines"
 "my_getf2_n4" = "crates/spyres-mtx/src/mtx_solve_unwired.rs::my_getf2_n4"
 "my_getf2_n5" = "crates/spyres-mtx/src/mtx_solve_unwired.rs::my_getf2_n5"
 "my_getf2_no_pivot" = "crates/spyres-mtx/src/mtx_solve_unwired.rs::my_getf2_no_pivot"
 "my_getrs" = "crates/spyres-mtx/src/dense.rs::dgetrs_multi"
-"my_getrs1" = "crates/spyres-mtx/src/dense.rs::dgetrs"
+"my_getrs1" = "crates/spyres-mtx/src/bcyclic.rs::my_getrs1_routines"
 "my_getrs1_n4" = "crates/spyres-mtx/src/mtx_solve_unwired.rs::my_getrs1_n4"
 "my_getrs1_n5" = "crates/spyres-mtx/src/mtx_solve_unwired.rs::my_getrs1_n5"
 "my_getrs1_no_pivot" = "crates/spyres-mtx/src/mtx_solve_unwired.rs::my_getrs1_no_pivot"

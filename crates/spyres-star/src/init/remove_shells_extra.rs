@@ -33,22 +33,12 @@ use crate::mesh::remove_surface_cut::remove_surface_at_cell_k;
 use crate::state::core_boundaries::compute_core_masses;
 use crate::state::model::StarModel;
 
+/// 0-based slot of `iso_name` in the current net, `s% net_iso(i<iso>)` with
+/// `net_iso <= 0` meaning absent (`star/private/remove_shells.f90:108, 136,
+/// 142, 170, 202-203`). Upstream consults only `net_iso`.
 fn net_slot_by_name(model: &StarModel, iso_name: &str) -> Option<usize> {
-    if let Some(cid) = NuclideCatalog::builtin_ref().get_nuclide_index(iso_name)
-    {
-        if let Some(slot) = model.net_iso.get(cid).copied().flatten() {
-            if slot < model.species {
-                return Some(slot);
-            }
-        }
-        if let Some(slot) = model.chem_id.iter().position(|&c| c == cid) {
-            return Some(slot);
-        }
-    }
-    model
-        .iso_names
-        .iter()
-        .position(|name| name.eq_ignore_ascii_case(iso_name))
+    let cid = NuclideCatalog::builtin_ref().get_nuclide_index(iso_name)?;
+    model.net_iso.get(cid).copied().flatten()
 }
 
 fn check_xa_and_q(model: &StarModel, caller: &str) -> Result<(), StarError> {
@@ -435,9 +425,14 @@ pub fn do_remove_center_by_infall_kms(
 /// interior (`do_remove_center_by_radius_cm`,
 /// `star/private/remove_shells.f90:507-545`).
 ///
+/// As upstream, `r < R_center` and `r >= r(1)` set `retry_message` but do
+/// not return (`:521-530`); the search then brackets no shell and upstream
+/// reads its unset local `q_r` (`:533-543`), which becomes an explicit error
+/// here (`#169`).
+///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `nz == 0`, `r < R_center`,
-/// `r >= r(surface)`, arrays are short, or no shell brackets `r` (`#169`).
+/// Returns [`StarError::InvalidInput`] if `nz == 0`, arrays are short, or no
+/// shell brackets `r` (`#169`).
 pub fn do_remove_center_by_radius_cm(
     model: &mut StarModel,
     r: f64,
@@ -454,16 +449,12 @@ pub fn do_remove_center_by_radius_cm(
     }
     let mut rp1 = model.r_center;
     if rp1 > r {
-        return Err(StarError::InvalidInput(String::from(
-            "error in remove center by radius: r < R_center \
-             (star/private/remove_shells.f90:521-525, #169)",
-        )));
+        model.retry_message =
+            String::from("error in remove center by radius: r < R_center");
     }
     if model.r[0] <= r {
-        return Err(StarError::InvalidInput(String::from(
-            "error in remove center by radius: r >= R_surface \
-             (star/private/remove_shells.f90:526-530, #169)",
-        )));
+        model.retry_message =
+            String::from("error in remove center by radius: r >= R_surface");
     }
     if rp1 == r {
         return Ok(());
@@ -484,7 +475,10 @@ pub fn do_remove_center_by_radius_cm(
     }
     let Some(q_r) = q_r else {
         return Err(StarError::InvalidInput(format!(
-            "do_remove_center_by_radius_cm: failed to bracket r={r} (#169)"
+            "do_remove_center_by_radius_cm: no shell brackets r={r}, so \
+             upstream reads its unset q_r \
+             (star/private/remove_shells.f90:533-543, #169): {}",
+            model.retry_message
         )));
     };
     do_remove_inner_fraction_q(model, q_r, extras)
@@ -521,9 +515,16 @@ pub fn do_remove_center_at_inner_max_abs_v(
              (star/private/remove_shells.f90:566)",
         )));
     };
+    // `k_max = minloc(v(1:nz), dim=1)` (`:569`): the first minimum, skipping
+    // NaN entries, and the first cell when all are NaN.
     let mut k_max = 0_usize;
-    for k in 1..v_slice.len() {
-        if v_slice[k] < v_slice[k_max] {
+    let mut best: Option<f64> = None;
+    for (k, &v) in v_slice.iter().enumerate() {
+        if v.is_nan() {
+            continue;
+        }
+        if best.is_none_or(|b| v < b) {
+            best = Some(v);
             k_max = k;
         }
     }
@@ -1034,9 +1035,23 @@ mod tests {
             .expect("radius cut");
         assert!(m5.nz < nz0);
 
+        // `r >= r(1)` sets `retry_message` without returning; no shell then
+        // brackets `r`, where upstream reads its unset `q_r` (`#169`).
+        let mut m5b = base.clone();
+        let r_out = 2.0 * m5b.r[0];
+        assert!(do_remove_center_by_radius_cm(&mut m5b, r_out, &mut extras)
+            .is_err());
+        assert_eq!(
+            m5b.retry_message,
+            "error in remove center by radius: r >= R_surface"
+        );
+        assert_eq!(m5b.nz, nz0);
+
         let mut m6 = base.clone();
         m6.controls.v_flag = true;
         m6.v = vec![10.0; m6.nz];
+        // `minloc` skips the NaN in cell 1 (`remove_shells.f90:569`).
+        m6.v[0] = f64::NAN;
         m6.v[nz0 - 3] = -5.0e7;
         do_remove_center_at_inner_max_abs_v(&mut m6, &mut extras)
             .expect("minloc v cut");
