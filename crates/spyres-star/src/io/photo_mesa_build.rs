@@ -4,7 +4,7 @@
 //!
 //! Most photo words map to a SPYRES field one to one. The words of MESA
 //! bookkeeping SPYRES does not keep yet (the setvars, relax and attempt
-//! counters, `recent_log_header`, the timestep-hold sentinels and the
+//! counters, the timestep-hold sentinels and the
 //! `star_info` random-number state outside RSP) are written with the value
 //! MESA's `set_starting_star_data` gives them (`star/private/init.f90:
 //! 488-512, 720-760`), so a photo differs from MESA's in exactly those words
@@ -15,7 +15,6 @@
 //! [`MesaStarPhoto::from_model`] returns an error for an `RSP_flag` star.
 
 use crate::controls::StarError;
-use crate::io::history::specs::{HistoryColumnSpec, HistoryIsoQuery};
 use crate::io::history::spec_codes::{
     AVERAGE_XA_OFFSET, BURNING_OFFSET, BURN_RELR_OFFSET, CATEGORY_OFFSET,
     CENTER_XA_OFFSET, CZ_MAX_OFFSET, CZ_TOP_MAX_OFFSET, C_LOG_EPS_BURN_OFFSET,
@@ -23,6 +22,7 @@ use crate::io::history::spec_codes::{
     LOG_TOTAL_MASS_OFFSET, MAX_EPS_NUC_OFFSET, MIXING_OFFSET, MIX_RELR_OFFSET,
     SURFACE_XA_OFFSET, TOTAL_MASS_OFFSET,
 };
+use crate::io::history::specs::{HistoryColumnSpec, HistoryIsoQuery};
 use crate::io::photo_mesa::{
     MesaStarPhoto, NUM_TLIM, RAND_U_LEN, STAR_NUM_XTRA_VALS,
 };
@@ -34,10 +34,6 @@ use spyres_const::MSUN;
 /// never set when rotation is off (`j_rot`, `D_ST_start`, `nu_ST_start`,
 /// `star/private/photo_out.f90:76-80`); SPYRES writes `0.0` there.
 pub const UNSET_ROTATION_WORDS_ISSUE: &str = "#1673";
-
-/// `recent_log_header` before the first terminal header
-/// (`star/private/init.f90:339, 733`).
-const RECENT_LOG_HEADER_START: i32 = -1000;
 
 /// The history part of the photo (`photo_out.f90:141-157`), as the LOGS
 /// writer last left it.
@@ -60,7 +56,7 @@ pub struct PhotoHistoryInfo {
 /// Photo words that come from the run's output bookkeeping rather than the
 /// model: the filename fields, `most_recent_photo_name` and the history
 /// part.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MesaPhotoContext {
     /// `model_controls_filename, model_data_filename,
     /// most_recent_profile_filename, most_recent_controls_filename,
@@ -69,21 +65,8 @@ pub struct MesaPhotoContext {
     /// `s% most_recent_photo_name`, set to the file being written
     /// (`star/private/evolve_support.f90:296`).
     pub most_recent_photo_name: String,
-    /// `s% recent_log_header`.
-    pub recent_log_header: i32,
     /// The history part, `None` before the history columns are read.
     pub history: Option<PhotoHistoryInfo>,
-}
-
-impl Default for MesaPhotoContext {
-    fn default() -> Self {
-        Self {
-            filenames: Default::default(),
-            most_recent_photo_name: String::new(),
-            recent_log_header: RECENT_LOG_HEADER_START,
-            history: None,
-        }
-    }
 }
 
 /// The `&controls` string `key` as the run's inlists left it, or `default`
@@ -186,7 +169,7 @@ pub fn history_spec_code(
 /// Hydro variable numbering of `set_var_info`
 /// (`star/private/alloc.f90:2301-2437`): returns the 26 indices of
 /// [`crate::io::photo_mesa::VAR_INDEX_NAMES`] (1-based, `0` when absent)
-/// and `nvar_hydro`. `j_rot_flag` is not supported and counts as off.
+/// and `nvar_hydro`.
 #[must_use]
 pub fn mesa_var_indices(
     v_flag: bool,
@@ -195,6 +178,7 @@ pub fn mesa_var_indices(
     rsp_flag: bool,
     rsp2_flag: bool,
     w_div_wc_flag: bool,
+    j_rot_flag: bool,
 ) -> ([i32; 26], i32) {
     let mut i = 0_i32;
     let mut next = |on: bool| {
@@ -218,7 +202,7 @@ pub fn mesa_var_indices(
     let i_w = next(rsp2_flag);
     let i_hp = next(rsp2_flag);
     let i_w_div_wc = next(w_div_wc_flag);
-    let i_j_rot = next(false);
+    let i_j_rot = next(j_rot_flag);
     let nvar_hydro = i;
     let (i_dlnd_dt, i_dlne_dt, i_equl, i_dlnr_dt, i_dv_dt, i_du_dt) =
         if i_v != 0 || i_u != 0 {
@@ -328,6 +312,7 @@ impl MesaStarPhoto {
             c.rsp_flag,
             c.rsp2_flag,
             c.w_div_wc_flag,
+            c.j_rot_flag,
         );
         let xh = mesa_xh(model, &var_indices, nvar_hydro)?;
         let net = crate::micro::micro::resolve_model_net(model)?;
@@ -397,7 +382,7 @@ impl MesaStarPhoto {
                 c.rsp_flag,
                 c.rti_flag,
                 c.w_div_wc_flag,
-                false, // j_rot_flag: not supported
+                c.j_rot_flag,
                 c.d_omega_flag,
                 c.am_nu_rot_flag,
                 aux.have_mlt_vc,
@@ -466,7 +451,10 @@ impl MesaStarPhoto {
             tau_base: model.tau_base,
             var_indices,
             filenames: ctx.filenames.clone(),
-            recent_log_header: ctx.recent_log_header,
+            recent_log_header: i64_to_i32(
+                sh.recent_log_header,
+                "recent_log_header",
+            )?,
             phase_of_evolution: sh.phase_of_evolution,
             dt_next: model.dt_next,
             dt_next_unclipped: sh.dt_next_unclipped,
@@ -572,7 +560,7 @@ fn mesa_xh(
         Vec::new()
     };
     // (index into VAR_INDEX_NAMES, source vector).
-    let cols: [(usize, &[f64]); 13] = [
+    let cols: [(usize, &[f64]); 14] = [
         (0, &model.lnd),
         (1, &model.ln_t),
         (2, &model.ln_r),
@@ -586,6 +574,7 @@ fn mesa_xh(
         (10, &w),
         (11, &model.aux.rsp.hp_face),
         (12, &model.aux.w_div_wc),
+        (13, &model.j_rot),
     ];
     let mut xh = vec![0.0; nv * nz];
     for (slot, src) in cols {
@@ -618,7 +607,7 @@ mod tests {
         // irradiated_planet photo x084 (MESA 26.4.1): i_lnd..i_lum = 1..4,
         // i_dv_dt = 2, i_equL = 1, i_dlnd_dt = 3, i_dlnE_dt = 4.
         let (idx, nvar) =
-            mesa_var_indices(false, false, false, false, false, false);
+            mesa_var_indices(false, false, false, false, false, false, false);
         assert_eq!(nvar, 4);
         assert_eq!(&idx[..4], &[1, 2, 3, 4]);
         assert_eq!(&idx[14..18], &[2, 1, 3, 4]);
@@ -628,7 +617,7 @@ mod tests {
     #[test]
     fn var_indices_with_velocity_and_rsp2() {
         let (idx, nvar) =
-            mesa_var_indices(true, false, false, false, true, false);
+            mesa_var_indices(true, false, false, false, true, false, false);
         assert_eq!(nvar, 7);
         assert_eq!(idx[7], 5); // i_v
         assert_eq!((idx[10], idx[11]), (6, 7)); // i_w, i_Hp

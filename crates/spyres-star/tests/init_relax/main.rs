@@ -6,6 +6,7 @@
 mod model_load_burn_powers;
 mod multi_stars_job;
 mod photo_mesa_layout_1024;
+mod photo_restart_read_1024;
 mod pre_ms_build_422;
 mod r2_star_init;
 mod relax_154_parity;

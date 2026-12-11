@@ -123,8 +123,25 @@ pub(crate) fn finish_load_model(
     model: &mut StarModel,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
+    finish_load_model_for(model, false, extras)
+}
+
+/// `finish_load_model(s, restart, ierr)` (`star/private/read_model.f90:
+/// 69-205`); [`finish_load_model`] is the `restart = .false.` call. A photo
+/// restart keeps the `have_ST_start_info` the photo restored
+/// (`read_model.f90:139`); the rest is the same.
+///
+/// # Errors
+/// As [`finish_load_model`].
+pub(crate) fn finish_load_model_for(
+    model: &mut StarModel,
+    restart: bool,
+    extras: &mut dyn StarExtras,
+) -> Result<(), StarError> {
     // `if (.not. restart) s% have_ST_start_info = .false.` (`read_model.f90:139`).
-    model.aux.st_start.have_st_start_info = false;
+    if !restart {
+        model.aux.st_start.have_st_start_info = false;
+    }
     // `RSP_setup_part1` / `RSP_setup_part2` (`read_model.f90:150-156,
     // 175-181`): an `RSP` model is set up by `rsp_driver` instead.
     if model.controls.rsp_flag {

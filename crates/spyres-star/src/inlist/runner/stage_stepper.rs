@@ -98,7 +98,7 @@ impl<'a> StageStepper<'a> {
         bundle: &'a InlistBundle,
         extras: &mut dyn StarExtras,
         max_steps_cap: Option<usize>,
-        logs_writer: Option<&mut StarLogsWriter>,
+        mut logs_writer: Option<&mut StarLogsWriter>,
     ) -> Result<Self, StarError> {
         let net_dir_guard =
             crate::micro::micro::NetSearchDirGuard::new(&bundle.case_dir);
@@ -158,6 +158,14 @@ impl<'a> StageStepper<'a> {
             photo_ctx: crate::io::photo_mesa_build::MesaPhotoContext::default(),
             termination_saves_done: false,
         };
+        // A restart star brings the photo words of the run's output
+        // bookkeeping (`star/private/photo_in.f90:162-166, 196, 242-277`).
+        if let Some(ctx) = model.aux.restart_photo.take() {
+            if let Some(lw) = logs_writer.as_deref_mut() {
+                lw.restore_photo_context(&ctx);
+            }
+            stepper.photo_ctx = ctx;
+        }
         if cap == 0 {
             let was_first_model = model.doing_first_model_of_run;
             model.aux.step_hist.result_reason = ResultReason::Normal;

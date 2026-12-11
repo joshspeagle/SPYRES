@@ -131,10 +131,10 @@ module = "star"
 upstream_lines = 320
 upstream_sha256 = "b51c3098035d230ce93af5babce140346f49e8da65e9fa0f9fea061ba2196e46"
 status = "ported_unchecked"
-spyres_files = ["crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/micro/adjust_net.rs", "crates/spyres-star/src/state/aux_hooks.rs"]
-notes = "ported `read_star_photo` (`read_photo_bytes`, `load_photo_bytes`) in `photo_io.rs`, preserving rotation/structural flags, forced tau/opacity factors, `revised_net_name`, `astero_revised_max_yr_dt`, `dt_next <= 0` fallback, and `need_to_setvars`"
+spyres_files = ["crates/spyres-star/src/io/photo_io.rs", "crates/spyres-star/src/io/photo_mesa.rs", "crates/spyres-star/src/io/photo_mesa_in.rs", "crates/spyres-star/src/micro/adjust_net.rs", "crates/spyres-star/src/state/aux_hooks.rs"]
+notes = "L-restart (#1024): read_star_photo reads the MESA layout output_star_photo writes (io/photo_mesa_in.rs, decoding in io/photo_mesa.rs) into a new star with the run's controls and star_job, word by word in upstream order: flags (j_rot_flag included), mass and time, revised net and max_yr_dt words, energy integrals, forced tau/opacity factors with their write lines, set_var_info (photo indices checked against it), dq/xa/xh/omega/j_rot/mlt_vc/conv_vel/ST start arrays, dt_limit_ratio, tau_base, recent_log_header, phase_of_evolution, dt_next with the dt_next_unclipped fallback, the tracked counters, step reals, dt_why counts, timestep_hold, init_model_number, the random-number state and the history part, then need_to_setvars = .true.; filenames, most_recent_photo_name and the history part go to the LOGS writer. Explicit errors: another star_def_version (with upstream's FAILURE line), an RSP block (rsp_photo_in not ported to this layout), a Tsurf_factor override (SPYRES holds Tsurf_factor at 1, #147), non-default extra_iwork/extra_work/xtra words, and other_photo_write records (the default other_photo_read reads none, so upstream fails at the closing part number). Counters SPYRES does not track are not restored (#1024). The serde snapshot in photo_io.rs stays for in-process restart parity checks."
 [files.routine_map]
-"read_star_photo" = "crates/spyres-star/src/io/photo_io.rs::read_star_photo+read_photo_bytes+load_photo_bytes"
+"read_star_photo" = "crates/spyres-star/src/io/photo_mesa_in.rs::read_star_photo"
 
 [[files]]
 upstream_path = "star/private/photo_out.f90"

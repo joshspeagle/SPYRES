@@ -265,7 +265,7 @@ pub fn init_model_from_zams_seed(
     seed: StarModel,
     extras: &mut dyn StarExtras,
 ) -> Result<StarModel, StarError> {
-    match init_or_update_model_impl(bundle, Some(seed), extras, true)? {
+    match init_or_update_model_impl(bundle, Some(seed), extras, true, None)? {
         InitModelOutcome::Model(m) => Ok(*m),
         InitModelOutcome::Terminate(reason) => Err(StarError::InvalidInput(
             format!("stage terminated during initialization: {reason}"),
@@ -278,7 +278,39 @@ pub(crate) fn init_or_update_model_from_bundle_outcome(
     existing_model: Option<StarModel>,
     extras: &mut dyn StarExtras,
 ) -> Result<InitModelOutcome, StarError> {
-    init_or_update_model_impl(bundle, existing_model, extras, false)
+    // `run1_star` is called with `okay_to_restart = .true.` and
+    // `restart_filename = 'restart_photo'` (`star/job/run_star.f90:37`,
+    // `star/job/run_star_support.f90:98`).
+    init_or_update_model_impl(
+        bundle,
+        existing_model,
+        extras,
+        false,
+        Some(crate::init::restart::RESTART_PHOTO_NAME),
+    )
+}
+
+/// As [`init_or_update_model_from_bundle_outcome`] for a new star of
+/// `start_run1_star` with `okay_to_restart` and `restart_filename`
+/// (`star/job/run_star_support.f90:124-160, 433-442`), as
+/// `do_run_multi_stars` starts its stars (`star/job/multi_stars_extras.inc:
+/// 35, 50-53`).
+///
+/// # Errors
+/// As [`init_or_update_model_from_bundle_outcome`].
+pub(crate) fn start_run1_star_outcome(
+    bundle: &InlistBundle,
+    extras: &mut dyn StarExtras,
+    okay_to_restart: bool,
+    restart_filename: &str,
+) -> Result<InitModelOutcome, StarError> {
+    init_or_update_model_impl(
+        bundle,
+        None,
+        extras,
+        false,
+        okay_to_restart.then_some(restart_filename),
+    )
 }
 
 fn init_or_update_model_impl(
@@ -286,12 +318,14 @@ fn init_or_update_model_impl(
     existing_model: Option<StarModel>,
     extras: &mut dyn StarExtras,
     existing_is_zams_seed: bool,
+    restart_filename: Option<&str>,
 ) -> Result<InitModelOutcome, StarError> {
     let mut outcome = init_or_update_model_impl_inner(
         bundle,
         existing_model,
         extras,
         existing_is_zams_seed,
+        restart_filename,
     )?;
     // The `&controls` namelist variables keep the values the run's inlists
     // gave them, for a later `star_read_controls`
@@ -367,7 +401,11 @@ fn report_failure(msg: &'static str) -> impl FnOnce(StarError) -> StarError {
 /// `check_initials` (`star/private/init.f90:1144-1159`): terminal warnings
 /// when the loaded model's `initial_mass` or `initial_z` differ from the
 /// inlist values by more than `1d-3` of them.
-fn check_initials(initial_mass: f64, initial_z: f64, model: &StarModel) {
+pub(super) fn check_initials(
+    initial_mass: f64,
+    initial_z: f64,
+    model: &StarModel,
+) {
     let c = &model.controls;
     if (initial_mass - c.initial_mass).abs() > 1.0e-3 * initial_mass
         && initial_mass > 0.0
@@ -452,15 +490,13 @@ fn model_builder_tail(
 /// (`star/job/run_star_support.f90:1612-1706`), for a star with no model yet.
 ///
 /// A photo restart (`restart_photo` in the case directory, found by
-/// `doing_a_restart`, `star/job/run_star_support.f90:433-442`) is read by
-/// `load_restart_photo` (`star/private/init.f90:839-846, 908-923`) from a
-/// MESA binary photo, which a `SPYRES` photo cannot hold, so it is an explicit
-/// error rather than a fresh start. `load_saved_photo` and
-/// `create_merger_model` are rejected as unsupported controls when the
-/// inlist is read (`#147`).
+/// `doing_a_restart`, `star/job/run_star_support.f90:433-442`) takes the
+/// first route of `do_load1_star` (`:1620-1622`) and is not checked here.
+/// `load_saved_photo` and `create_merger_model` are rejected as unsupported
+/// controls when the inlist is read (`#147`).
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] for a photo restart, for the
+/// Returns [`StarError::InvalidInput`] for the
 /// conflicting route flags upstream stops on with `mesa_error`
 /// (`run_star_support.f90:1635-1645, 1655-1659`), and for
 /// `create_RSP2_model`, whose `model_builder` route stops with
@@ -468,14 +504,6 @@ fn model_builder_tail(
 /// (`star/private/init.f90:1026-1029`).
 fn check_load1_star_dispatch(bundle: &InlistBundle) -> Result<(), StarError> {
     let job = &bundle.job;
-    let restart_photo = bundle.case_dir.join("restart_photo");
-    if crate::init::init_extra::doing_restart(&restart_photo) {
-        return Err(StarError::InvalidInput(format!(
-            "restart from '{}' (load_restart_photo, star/private/init.f90:839-846, 908-923) \
-             needs a MESA binary photo, which SPYRES photos cannot hold",
-            restart_photo.display()
-        )));
-    }
     if job.load_saved_model {
         if job.create_pre_ms_model {
             return Err(StarError::InvalidInput(String::from(
@@ -512,6 +540,7 @@ fn init_or_update_model_impl_inner(
     mut existing_model: Option<StarModel>,
     extras: &mut dyn StarExtras,
     existing_is_zams_seed: bool,
+    restart_filename: Option<&str>,
 ) -> Result<InitModelOutcome, StarError> {
     let _net_dir_guard = NetSearchDirGuard::new(&bundle.case_dir);
     // `extras_controls` runs after `star_setup` reads the inlists and before
@@ -561,14 +590,39 @@ fn init_or_update_model_impl_inner(
             ))
         })?;
     }
-    if existing_model.is_none() {
+    // Upstream's `restart` is a photo restart only
+    // (`star/job/run_star_support.f90:433-442`). A model passed in by an API
+    // caller and a binary seed are not restarts: every `.not. restart`
+    // control applies. The `./rn` stage runner passes no model, because each
+    // `do_one` is a separate MESA process that reads the `.mod` file the
+    // earlier stage saved; it reads a `restart_photo` like any run.
+    // `restart_filename` is `None` when the caller does not allow a restart
+    // (`okay_to_restart = .false.`).
+    let restart_file = restart_filename.map(|name| {
+        crate::init::restart::restart_file_name(
+            name,
+            &bundle.controls.output.photo_directory,
+        )
+    });
+    let restart = existing_model.is_none()
+        && restart_file.as_deref().is_some_and(|f| {
+            crate::init::init_extra::doing_restart(&bundle.case_dir.join(f))
+        });
+    if existing_model.is_none() && !restart {
         check_load1_star_dispatch(bundle)?;
     }
-    match crate::rsp::driver::init_rsp_model_from_bundle(
-        bundle,
-        &mut existing_model,
-        extras,
-    )? {
+    // `do_load1_star` takes the restart route before every build route
+    // (`star/job/run_star_support.f90:1620-1622`).
+    let rsp_outcome = if restart {
+        crate::rsp::driver::InitRspOutcome::NotHandled
+    } else {
+        crate::rsp::driver::init_rsp_model_from_bundle(
+            bundle,
+            &mut existing_model,
+            extras,
+        )?
+    };
+    match rsp_outcome {
         crate::rsp::driver::InitRspOutcome::Model(mut m) => {
             carry_extras_hooks(&hooks, &mut m);
             return Ok(InitModelOutcome::Model(m));
@@ -616,15 +670,17 @@ fn init_or_update_model_impl_inner(
     let mut did_load_saved_model = false;
     let mut did_load_zams_model =
         existing_is_zams_seed && existing_model.is_some();
-    // Upstream's `restart` is a photo restart only
-    // (`star/job/run_star_support.f90:433-442`). A model passed in by an API
-    // caller and a binary seed are not restarts either: every
-    // `.not. restart` control applies. The `./rn` stage runner passes no
-    // model, because each `do_one` is a separate MESA process that reads
-    // the `.mod` file the earlier stage saved.
-    let restart = false;
     let had_existing_model = existing_model.is_some();
-    let mut model = if let Some(mut prev) = existing_model {
+    let mut model = if restart {
+        // `star_load_restart_photo(id, restart_filename, ierr)`
+        // (`star/job/run_star_support.f90:1620-1622`).
+        crate::init::restart::load_restart_photo(
+            bundle,
+            controls.clone(),
+            job.clone(),
+            restart_file.as_deref().unwrap_or_default(),
+        )?
+    } else if let Some(mut prev) = existing_model {
         // `model_builder` starts with `s% dt = 0` and `s% termination_code =
         // -1` (`star/private/init.f90:896-897`); the routes below build or
         // read a new star, which starts that way.
@@ -740,6 +796,10 @@ fn init_or_update_model_impl_inner(
     }
 
     // Preserve active model state across stages / `.mod` loads unless overridden
+    // (a restart star already has the run's controls and `&star_job` with the
+    // photo's values on them, `read_star_photo`, which it keeps).
+    let restart_settings =
+        restart.then(|| (model.controls.clone(), model.job.clone()));
     let preserved_net = model.job.net_name.clone();
     // The model's own flags, as `read_model.f90:344-351` takes them from
     // the file; the `&star_job` changes are applied below.
@@ -790,6 +850,10 @@ fn init_or_update_model_impl_inner(
         model.controls.opacity_factor = preserved_opacity_factor;
     }
     model.controls.initial_y = initial_y;
+    if let Some((c, j)) = restart_settings {
+        model.controls = c;
+        model.job = j;
+    }
     model.eos_config = bundle.eos_config;
     model.kap_config = bundle.kap_config.clone();
 
@@ -800,9 +864,15 @@ fn init_or_update_model_impl_inner(
     carry_extras_hooks(&hooks, &mut model);
 
     // `do_star_job_controls_before` sets `s% tau_base` from the atmosphere
-    // controls (`star/job/run_star_support.f90:1546`).
-    model.tau_base =
-        crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
+    // controls (`star/job/run_star_support.f90:1546`), before the model is
+    // loaded; a photo restores its own (`star/private/photo_in.f90:151`).
+    if !restart {
+        model.tau_base =
+            crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
+    }
+    if restart {
+        crate::init::restart::finish_restart(&mut model, extras)?;
+    }
 
     // Every `model_builder` route ends in the same tail
     // (`star/private/init.f90:1042-1121`): `extra_heat` is cleared,
@@ -1310,7 +1380,7 @@ fn init_or_update_model_impl_inner(
         model.aux.step_hist.cumulative_energy_error_old =
             job.new_cumulative_energy_error;
     }
-    extras.extras_startup(&mut model, false)?;
+    extras.extras_startup(&mut model, restart)?;
     crate::inlist::runner::check_if_want_to_stop_warnings(
         &mut model,
         Some(&bundle.case_dir),

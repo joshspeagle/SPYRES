@@ -54,6 +54,14 @@ pub struct MultiStarsJob {
     /// terminates normally (`multi_stars_extras.inc:83-86`); upstream
     /// default `.true.`.
     pub stop_when_1st_finishes: bool,
+    /// `restart_flag`, passed as `okay_to_restart` to each star's
+    /// `start_run1_star` (`multi_stars_extras.inc:35, 50-53`); upstream
+    /// default `.false.`.
+    pub restart_flag: bool,
+    /// `restart_names(1:num_stars)`, each star's restart photo in
+    /// `photo_directory` (`'undefined'` when unset,
+    /// `multi_stars_extras.inc:135`).
+    pub restart_names: Vec<String>,
     /// Index in the parsed stages of the first star's `do_one`.
     pub first_stage: usize,
 }
@@ -123,10 +131,7 @@ fn ms_path_name(path: &Path) -> String {
 /// Returns [`StarError::IoError`] if the file cannot be parsed, and
 /// [`StarError::InvalidInput`] for an unknown `&multi_stars_job` key, for
 /// `num_stars` outside `1..=MAX_NUM_STARS` (upstream stops without evolving,
-/// `:25-33`), for a missing `inlist_names(i)`, and for `restart_flag =
-/// .true.`: upstream restarts each star from its `restart_names(i)` photo
-/// when that photo exists (`:35,50-53`; `star/job/run_star_support.f90:
-/// 438-442`), and that restart is not ported to the multi-star runner.
+/// `:25-33`), and for a missing `inlist_names(i)`.
 pub fn read_multi_stars_job(
     case_dir: &Path,
 ) -> Result<MultiStarsJob, StarError> {
@@ -193,15 +198,6 @@ pub fn read_multi_stars_job(
         )));
     }
     let num_stars = num_stars as usize;
-    if restart_flag {
-        return Err(StarError::InvalidInput(format!(
-            "'&{SEC}::restart_flag' = .true. in '{}': restarting a multi-star \
-             job from its restart_names photos is not ported (upstream \
-             restarts each star whose photo exists, \
-             star/job/multi_stars_extras.inc:35,50-53)",
-            ms_path.display()
-        )));
-    }
     let all_names = sec.try_get_indexed_strings(SEC, "inlist_names")?;
     if all_names.len() < num_stars {
         return Err(StarError::InvalidInput(format!(
@@ -215,6 +211,15 @@ pub fn read_multi_stars_job(
         inlist_names: all_names[..num_stars].to_vec(),
         stopping_age,
         stop_when_1st_finishes,
+        restart_flag,
+        restart_names: (0..num_stars)
+            .map(|i| {
+                restart_names
+                    .get(i)
+                    .filter(|n| !n.is_empty())
+                    .map_or_else(|| String::from("undefined"), Clone::clone)
+            })
+            .collect(),
         first_stage: 0,
     })
 }

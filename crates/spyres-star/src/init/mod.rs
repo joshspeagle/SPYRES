@@ -16,6 +16,7 @@ pub mod relax_entropy;
 pub mod relax_extra;
 pub(crate) mod relax_mass_comp;
 pub mod remove_shells_extra;
+pub(crate) mod restart;
 pub mod rn_parser;
 pub mod run_star_support_extra;
 pub mod set_flags_extra;

@@ -352,6 +352,13 @@ pub struct HydroAuxState {
     /// Whether the loaded model file carried `j_rot` (`have_j_rot`,
     /// `star/private/read_model.f90:347`).
     pub have_j_rot: bool,
+    /// Set when the star was loaded by a photo restart (the `restart` of
+    /// `run1_star`, `star/job/run_star_support.f90:438-442`): the photo
+    /// words of the run's output bookkeeping that `read_star_photo` read
+    /// (`star/private/photo_in.f90:162-166, 196, 242-277`), for the LOGS
+    /// writer to take over. Not part of a saved model.
+    #[serde(skip)]
+    pub restart_photo: Option<crate::io::photo_mesa_build::MesaPhotoContext>,
     /// Whether MLT/TDC evaluations may overwrite `mlt_vc` (`okay_to_set_mlt_vc` in `evolve.f90:321`).
     pub okay_to_set_mlt_vc: bool,
     /// 1-based inner boundary zone index below constant-$q$ shell (`k_below_const_q`
@@ -879,6 +886,7 @@ impl HydroAuxState {
             mlt_vc_old: vec![0.0; nz],
             have_mlt_vc: false,
             have_j_rot: false,
+            restart_photo: None,
             // `okay_to_set_mlt_vc = .false.  ! not until have set mlt_cv_old`
             // (`set_starting_star_data`, `star/private/init.f90:541`).
             okay_to_set_mlt_vc: false,
