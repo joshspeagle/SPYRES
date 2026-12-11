@@ -101,6 +101,10 @@ fn build_zone_model(zone: &ZoneOracle<'_>) -> StarModel {
     model.xmstar = 2.0e33;
     model.dm[0] = hex(zone.dm);
     model.xa.copy_from_slice(&zone.xa_hex.map(hex));
+    // `save_start_values` ends with `eval_total_energy_integrals`
+    // (`star/private/struct_burn_mix.f90:348-354`), whose potential energy
+    // divides by `r`; `set_basic_vars` sets `r = exp(lnR)` again below.
+    model.r[0] = spyres_math::exp(model.ln_r[0]);
     model.save_start_values().expect("save_start_values");
     model
 }

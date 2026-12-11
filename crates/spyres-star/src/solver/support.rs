@@ -802,6 +802,14 @@ pub fn set_vars_for_solver(
 /// Validates converged thermodynamic and geometric bounds (`check_after_converge`
 /// in `star/private/struct_burn_mix.f90:679-721`).
 ///
+/// Upstream stops at the first negative cell volume (`:699-703`) but keeps
+/// scanning after a temperature or density bound (`:705-716`); either way the
+/// result is `converged = .false.`, which is all the caller reads
+/// (`:593-595`), so returning at the first failure is equivalent. The
+/// `write` lines are gated on `report`, an unset logical of
+/// `do_solver_converge` (`star/private/struct_burn_mix.f90:374`) that the
+/// reference build was measured to read as false: none print (#1695).
+///
 /// # Errors
 /// Returns a diagnostic string when `R_center > r[nz-1]`, `ln_r[k] <= ln_r[k+1]`,
 /// $\log_{10} T \notin [1, 12]$, or $\log_{10} \rho \notin [-30, 12]$.

@@ -199,11 +199,12 @@ pub(crate) fn eval_zone_eps_nuc_categories(
 /// trigger `warn_rates_for_high_temp` during [`do_net`]
 /// (`rates/private/rates_support.f90:90-93` and `star/private/struct_burn_mix.f90:784-796`).
 ///
-/// Returns `None` when `warn_rates_for_high_temp` is `.false.` or while
-/// `doing_struct_burn_mix` suppresses high-temperature rate warnings.
+/// Returns `None` when `warn_rates_for_high_temp` is `.false.` or during the
+/// solver iterations, when `newt` turns the warning off
+/// (`star/private/struct_burn_mix.f90:789-796`).
 #[must_use]
 pub fn high_temp_rate_warning_zone(model: &StarModel) -> Option<(usize, f64)> {
-    if model.aux.doing_struct_burn_mix
+    if model.aux.doing_solver_iterations
         || !model.controls.output.warn_rates_for_high_temp
     {
         return None;

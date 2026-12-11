@@ -894,6 +894,13 @@ fn run_struct_burn_mix_core(
         matches!(&solver_res, Ok(r) if r.converged),
     );
     if let Some(reason) = classify_henyey_retry_reason(&solver_res) {
+        // `if (ierr /= 0 .and. s% report_ierr) write(*,*) 'solver failed
+        // for hydro'` after `newt` (`star/private/struct_burn_mix.f90:762-765`).
+        if reason == ResultReason::NonzeroIerr
+            && model.controls.output.report_ierr
+        {
+            println!(" solver failed for hydro");
+        }
         model.aux.step_hist.result_reason = reason;
         model
             .aux
@@ -905,6 +912,17 @@ fn run_struct_burn_mix_core(
 
 /// Executes a full structure + nuclear burn + convective mixing step
 /// (`do_struct_burn_mix` in `star/private/struct_burn_mix.f90:33-224`).
+///
+/// The `rsp_flag` branch (`:52-62`) is the RSP step driver's, which calls
+/// `rsp_one_step` and counts the solver call itself. The `j_rot_flag`
+/// branches (`:154-161, 201-202`) are unreachable: `j_rot_flag` is switched on
+/// only by `use_j_rot_flag_with_rotation` (`star/private/set_flags.f90:648-715`),
+/// an unsupported `&star_job` control that stops the run when an inlist sets
+/// it (#147), and a saved model only records `have_j_rot`
+/// (`star/private/read_model.f90:347`). The `w_div_wc_flag` row of `xh`
+/// (`:150-152`) is written by `pack_xh` inside `save_start_values`, and
+/// `do_mix_omega` (`:227-249`) runs in the step driver after this routine.
+/// `doing_timing` (`:69, 209`) only accumulates timers.
 ///
 /// # Errors
 /// Returns [`StarError`] if microphysics or Newton-Raphson convergence fails.

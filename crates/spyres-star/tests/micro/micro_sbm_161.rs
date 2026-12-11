@@ -258,12 +258,17 @@ fn test_do_net_zero_factors_clears_split_and_burn_avg_epsnuc_and_warnings() {
         .iter()
         .all(|row| row.iter().all(|&v| v == 0.0)));
 
-    // high_temp_rate_warning_zone gating: suppressed during doing_struct_burn_mix
-    // and when abar > max_abar_for_burning (including max_abar == 0).
+    // high_temp_rate_warning_zone gating: suppressed during the solver
+    // iterations (`newt`, star/private/struct_burn_mix.f90:789-796) but not
+    // merely while doing_struct_burn_mix, and when abar > max_abar_for_burning
+    // (including max_abar == 0).
     model.ln_t[kc] = 10.5 * LN10;
     model.controls.output.warn_rates_for_high_temp = true;
     model.controls.output.max_safe_logt_for_rates = 10.0;
+    model.aux.doing_solver_iterations = true;
     assert_eq!(high_temp_rate_warning_zone(&model), None);
+    model.aux.doing_solver_iterations = false;
+    assert!(high_temp_rate_warning_zone(&model).is_some());
 
     model.aux.doing_struct_burn_mix = false;
     model.controls.max_abar_for_burning = 0.0;

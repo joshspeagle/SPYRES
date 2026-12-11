@@ -227,7 +227,7 @@ pub fn compute_corr_coeff(
     correction_factor = f_min_mesa(correction_factor, temp_correction_factor);
 
     let nvar_hydro = model.layout.nvar_hydro;
-    let xh_ref = build_xh_start_buffer(model);
+    let xh_ref = xh_start_slice(model).to_vec();
     let solver_dx = vec![0.0_f64; nz * nvar];
     let mut soln_copy = dx_scaled[..nz * nvar].to_vec();
     let _ = nvar_hydro;
@@ -243,51 +243,14 @@ pub fn compute_corr_coeff(
     correction_factor
 }
 
-fn build_xh_start_buffer(model: &StarModel) -> Vec<f64> {
-    let nz = model.nz;
-    let nvar_hydro = model.layout.nvar_hydro;
-    let mut buf = vec![0.0_f64; nz * nvar_hydro];
-    let layout = &model.layout;
-    for k in 0..nz {
-        let base = k * nvar_hydro;
-        buf[base + layout.i_lnd] = model.lnd_start[k];
-        buf[base + layout.i_lnt] = model.ln_t_start[k];
-        buf[base + layout.i_lnr] = model.ln_r_start[k];
-        buf[base + layout.i_lum] = model.lum_start[k];
-        if let Some(iv) = layout.i_v {
-            buf[base + iv] = model.v_start[k];
-        }
-        if let Some(iu) = layout.i_u {
-            buf[base + iu] = model.u_start[k];
-        }
-        if let Some(iw) = layout.i_w {
-            buf[base + iw] = model.aux.rsp.w_start[k];
-        }
-        if let Some(ihp) = layout.i_hp {
-            buf[base + ihp] = model
-                .xh_start
-                .get(base + ihp)
-                .copied()
-                .filter(|&v| v != 0.0)
-                .unwrap_or_else(|| {
-                    model.aux.rsp.hp_face.get(k).copied().unwrap_or(1.0)
-                });
-        }
-        // `xh_start(i_alpha_RTI,k) = xh(i_alpha_RTI,k)`, unclamped
-        // (`star/private/struct_burn_mix.f90:336-340`).
-        if let Some(ia) = layout.i_alpha_rti {
-            buf[base + ia] = model.xh_start[base + ia];
-        }
-        // `xh_start(i_w_div_wc,k)` is copied from `xh` in `save_start_values`
-        // (`star/private/struct_burn_mix.f90:336-340`).
-        if let Some(iwc) = layout.i_w_div_wc {
-            buf[base + iwc] =
-                model.xh_start.get(base + iwc).copied().unwrap_or_else(|| {
-                    model.aux.w_div_wc.get(k).copied().unwrap_or(0.0)
-                });
-        }
-    }
-    buf
+/// `s% xh_start`, the copy of `xh` that `save_start_values` takes
+/// (`star/private/struct_burn_mix.f90:336-340`), read directly as the
+/// solver's start (`solver_dx = xh - xh_start`,
+/// `star/private/struct_burn_mix.f90:555-559`; `x_scale`,
+/// `star/private/solver_support.f90:58-64`). `check_start_of_step_arrays`
+/// has checked that it covers every zone.
+fn xh_start_slice(model: &StarModel) -> &[f64] {
+    &model.xh_start[..model.nz * model.layout.nvar_hydro]
 }
 
 /// Computes `0.5 * sum(equ^2)` matching `eval_f` (`star/private/star_solver.f90:1901-1909`).
@@ -910,6 +873,23 @@ pub fn solve_henyey_step(
     include_chem: bool,
     use_bcyclic: bool,
 ) -> Result<HenyeySolverReport, StarError> {
+    // `newt` sets `doing_solver_iterations` and turns the rates module's
+    // `warn_rates_for_high_temp` off around the call to `solver`, restoring
+    // both afterwards (`star/private/struct_burn_mix.f90:783-797`). The parts
+    // of this routine outside the Newton loop evaluate no rates, so the flag
+    // spans the whole call.
+    let saved = model.aux.doing_solver_iterations;
+    model.aux.doing_solver_iterations = true;
+    let res = solve_henyey_step_body(model, include_chem, use_bcyclic);
+    model.aux.doing_solver_iterations = saved;
+    res
+}
+
+fn solve_henyey_step_body(
+    model: &mut StarModel,
+    include_chem: bool,
+    use_bcyclic: bool,
+) -> Result<HenyeySolverReport, StarError> {
     if model.dt <= 0.0 || model.nz == 0 {
         return Ok(HenyeySolverReport {
             converged: true,
@@ -966,7 +946,7 @@ pub fn solve_henyey_step(
     model.aux.dxh_u.resize(nz, 0.0);
     model.aux.dxh_alpha_rti.clear();
     model.aux.dxh_alpha_rti.resize(nz, 0.0);
-    let xh_start_buf = build_xh_start_buffer(model);
+    let xh_start_buf = xh_start_slice(model).to_vec();
     let mut solver_dx = vec![0.0_f64; nz * nvar];
     for k in 0..nz {
         let h_base = k * nvar_hydro;
