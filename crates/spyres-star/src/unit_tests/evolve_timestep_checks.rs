@@ -1000,7 +1000,7 @@ fn test_mesa_maxval_minval_h211_and_slice_prefix_guards() {
     use crate::evolve::timestep::{eval_h211_factor, maxval_mesa, minval_mesa};
     use crate::evolve::timestep_checks::{
         check_delta_mstar, check_dl_div_l, check_dlg_t_max_at_high_t_change,
-        check_dlg_t_max_change, CheckFailure, LimitCtx,
+        check_dlg_t_max_change, LimitCtx,
     };
     use crate::evolve::timestep_limits::timestep_controller_with_extras;
     use crate::inlist::runner::DefaultStarExtras;
