@@ -4,7 +4,10 @@
 //! (`star/private/report.f90`, `mix_info.f90`, `star_utils.f90`).
 
 use spyres_chem::NUM_CATEGORIES;
-use spyres_const::{AMU, AVO, KERG, LN10, L_SUN, M_SUN, PI, R_SUN, SECYER};
+use spyres_autodiff::f_max_mesa;
+use spyres_const::{
+    AMU, AVO, KERG, LN10, L_SUN, M_SUN, ONE_THIRD, PI, R_SUN, SECYER,
+};
 use spyres_turb::MixingType;
 
 use super::scalars::{
@@ -497,7 +500,9 @@ pub fn eval_epsnuc_zones(model: &StarModel) -> [f64; 12] {
         .expect("eval_epsnuc_zones: unmeasured RSP burn_zone_mass read")
 }
 
-fn count_regions(q: &[f64], types: &[i32]) -> (usize, usize, usize) {
+/// `do_history_info::count_regions` (`star/private/history.f90:753-789`) on
+/// 0-based `types`: returns `(cnt, min_ktop, min_kbot)` (0-based).
+pub(crate) fn count_regions(q: &[f64], types: &[i32]) -> (usize, usize, usize) {
     let nz = types.len();
     let mut cnt = 1_usize;
     let mut min_ktop = 0_usize;
@@ -510,6 +515,7 @@ fn count_regions(q: &[f64], types: &[i32]) -> (usize, usize, usize) {
         if cur_type == types[k] {
             continue;
         }
+        // `k` is the bottom of a new region; `k + 1` is the top of region `cnt`.
         let qtop = q[k + 1];
         let dq = qtop - prev_qtop;
         if dq < min_dq {
@@ -522,7 +528,9 @@ fn count_regions(q: &[f64], types: &[i32]) -> (usize, usize, usize) {
         cur_type = types[k];
         prev_qtop = qtop;
     }
-    let dq = 1.0 - prev_qtop;
+    // `:782-787`.
+    let qtop = 1.0;
+    let dq = qtop - prev_qtop;
     if dq < min_dq {
         min_ktop = 0;
         min_kbot = kbot;
@@ -530,13 +538,23 @@ fn count_regions(q: &[f64], types: &[i32]) -> (usize, usize, usize) {
     (cnt, min_ktop, min_kbot)
 }
 
-fn remove_region(types: &mut [i32], min_ktop: usize, min_kbot: usize) {
+/// `do_history_info::remove_region` (`star/private/history.f90:809-830`) on
+/// 0-based `types`, `min_ktop`, `min_kbot`.
+pub(crate) fn remove_region(types: &mut [i32], min_ktop: usize, min_kbot: usize) {
     let nz = types.len();
     let new_type = if min_ktop > 0 {
+        // merge with above
         types[min_ktop - 1]
     } else if min_kbot + 1 < nz {
+        // merge with below
         types[min_kbot + 1]
     } else {
+        // `:823`.
+        println!(
+            " confusion in args for remove_region {:>11} {:>11}",
+            min_ktop + 1,
+            min_kbot + 1
+        );
         return;
     };
     for v in &mut types[min_ktop..=min_kbot] {
@@ -544,17 +562,18 @@ fn remove_region(types: &mut [i32], min_ktop: usize, min_kbot: usize) {
     }
 }
 
-fn region_top_0based(types: &[i32], j_1based: usize) -> Option<usize> {
+/// `do_history_info::region_top` (`star/private/history.f90:833-853`):
+/// the 0-based top cell of region `j_1based` (counted from the centre), or
+/// `None` for upstream's `-1`.
+pub(crate) fn region_top_0based(types: &[i32], j_1based: usize) -> Option<usize> {
     let nz = types.len();
-    if nz == 0 || j_1based == 0 {
-        return None;
-    }
     let mut cnt = 1_usize;
     let mut cur_type = types[nz - 1];
     for k in (0..(nz - 1)).rev() {
         if cur_type == types[k] {
             continue;
         }
+        // `k` is the start of a new region; `k + 1` is the top of region `cnt`.
         if cnt == j_1based {
             return Some(k + 1);
         }
@@ -564,9 +583,124 @@ fn region_top_0based(types: &[i32], j_1based: usize) -> Option<usize> {
     (cnt == j_1based).then_some(0)
 }
 
-/// Evaluates pruned mixing-region history entries `(mix_type, mix_qtop, mix_relr_top)`
-/// for slots `1..=max_regions` (`set_mix_types` + `prune_weak_mixing_regions` in
-/// `star/private/history.f90:642-853, 1109-1147`).
+/// gfortran `MAXVAL` of a non-empty real slice: the largest non-NaN element,
+/// or the quiet NaN `0x7FF8000000000000` when every element is NaN.
+fn fortran_maxval(xs: &[f64]) -> f64 {
+    let mut it = xs.iter().copied().skip_while(|x| x.is_nan());
+    let Some(mut m) = it.next() else {
+        return f64::from_bits(0x7FF8_0000_0000_0000);
+    };
+    for x in it {
+        if x > m {
+            m = x;
+        }
+    }
+    m
+}
+
+/// `do_history_info::set_mix_types` (`star/private/history.f90:725-750`):
+/// starts from `s% mixing_type` and removes the thinnest region (in `q`)
+/// until at most `mx_regions` remain.
+pub(crate) fn set_mix_types(model: &StarModel, mx_regions: usize) -> Vec<i32> {
+    let nz = model.nz;
+    let mut mx_type: Vec<i32> =
+        model.mixing_type[..nz].iter().map(|m| m.code()).collect();
+    let mut prev_cnt = 0_usize;
+    for i in 1..=nz {
+        let (cnt, min_ktop, min_kbot) = count_regions(&model.q[..nz], &mx_type);
+        if cnt <= mx_regions {
+            break;
+        }
+        if i > 1 && cnt >= prev_cnt {
+            // `:741-744`.
+            println!(
+                " bug in set_mix_types: cnt, prev_cnt {cnt:>11} {prev_cnt:>11}"
+            );
+            return mx_type;
+        }
+        prev_cnt = cnt;
+        remove_region(&mut mx_type, min_ktop, min_kbot);
+    }
+    mx_type
+}
+
+/// `do_history_info::find_weakest_mixing_region`
+/// (`star/private/history.f90:686-722`): the non-thermohaline,
+/// non-semiconvective mixing region (or the outermost no-mixing region)
+/// with the smallest `maxval(D_mix_non_rotation)`, as
+/// `(D_max_in_region, min_ktop, min_kbot)` with 0-based cells.
+pub(crate) fn find_weakest_mixing_region(
+    mx_type: &[i32],
+    d_mix_non_rotation: &[f64],
+) -> (f64, usize, usize) {
+    let nz = mx_type.len();
+    let no_mix = MixingType::NoMixing.code();
+    let semi_mix = MixingType::SemiconvectiveMixing.code();
+    let thermo_mix = MixingType::ThermohalineMixing.code();
+    let mut min_ktop = 0_usize;
+    let mut min_kbot = nz - 1;
+    let mut d_max_in_region = 1.0e99;
+    let mut kbot = nz - 1;
+    let mut cur_type = mx_type[nz - 1];
+    for k in (0..(nz - 1)).rev() {
+        if cur_type == mx_type[k] {
+            continue;
+        }
+        if cur_type != no_mix && cur_type != thermo_mix && cur_type != semi_mix
+        {
+            let d_max = fortran_maxval(&d_mix_non_rotation[(k + 1)..=kbot]);
+            if d_max < d_max_in_region {
+                d_max_in_region = d_max;
+                min_ktop = k + 1;
+                min_kbot = kbot;
+            }
+        }
+        kbot = k;
+        cur_type = mx_type[k];
+    }
+    if cur_type == no_mix {
+        let d_max = fortran_maxval(&d_mix_non_rotation[0..=kbot]);
+        if d_max < d_max_in_region {
+            d_max_in_region = d_max;
+            min_ktop = 0;
+            min_kbot = kbot;
+        }
+    }
+    (d_max_in_region, min_ktop, min_kbot)
+}
+
+/// `do_history_info::prune_weak_mixing_regions`
+/// (`star/private/history.f90:658-683`): turns up to 1000 of the weakest
+/// mixing regions into `no_mixing` while their `maxval(D_mix_non_rotation)`
+/// is at most `mixing_D_limit_for_log`.
+pub(crate) fn prune_weak_mixing_regions(
+    mx_type: &mut [i32],
+    d_mix_non_rotation: &[f64],
+    d_cutoff: f64,
+) {
+    let no_mix = MixingType::NoMixing.code();
+    for _ in 1..=1000 {
+        let (d_max_in_region, min_ktop, min_kbot) =
+            find_weakest_mixing_region(mx_type, d_mix_non_rotation);
+        if d_max_in_region > d_cutoff {
+            return;
+        }
+        if mx_type[min_ktop] == no_mix {
+            return;
+        }
+        for v in &mut mx_type[min_ktop..=min_kbot] {
+            *v = no_mix;
+        }
+    }
+}
+
+/// Evaluates pruned mixing-region history entries `(mix_type, mix_qtop,
+/// mix_relr_top)` for slots `1..=max_regions`: `set_mix_types` and
+/// `prune_weak_mixing_regions` with `mx_regions = max_regions`
+/// (`star/private/history.f90:429-443`), then the `mixing_offset` and
+/// `mix_relr_offset` arms of `do_col_pass3` (`:1109-1147`). Upstream
+/// computes `mixing_type` and `mix_relr_type` separately, each with its own
+/// count, so callers evaluate each count separately.
 #[must_use]
 pub fn eval_history_mixing_regions(
     model: &StarModel,
@@ -574,152 +708,204 @@ pub fn eval_history_mixing_regions(
     max_regions: usize,
 ) -> Vec<(i64, f64, f64)> {
     let nz = model.nz;
-    if nz == 0 || max_regions == 0 {
-        return vec![(-1, 1.0, 1.0); max_regions];
+    if max_regions == 0 {
+        return Vec::new();
     }
-    let mut mx_type: Vec<i32> =
-        model.mixing_type[..nz].iter().map(|m| m.code()).collect();
-    let mut prev_cnt = usize::MAX;
-    for _ in 0..nz {
-        let (cnt, min_ktop, min_kbot) = count_regions(&model.q[..nz], &mx_type);
-        if cnt <= max_regions || cnt >= prev_cnt {
-            break;
-        }
-        prev_cnt = cnt;
-        remove_region(&mut mx_type, min_ktop, min_kbot);
-    }
-
-    let d_cutoff = model.controls.output.mixing_d_limit_for_log;
+    let mut mx_type = set_mix_types(model, max_regions);
     let d_non_rot = eval_d_mix_non_rotation_vec(model);
-    let no_mix = MixingType::NoMixing.code();
-    let semi_mix = MixingType::SemiconvectiveMixing.code();
-    let thermo_mix = MixingType::ThermohalineMixing.code();
-    for _ in 0..1000 {
-        let mut min_ktop = 0_usize;
-        let mut min_kbot = nz - 1;
-        let mut d_max_in_region = 1.0e99;
-        let mut kbot = nz - 1;
-        let mut cur_type = mx_type[nz - 1];
-        for k in (0..(nz - 1)).rev() {
-            if cur_type == mx_type[k] {
-                continue;
-            }
-            if cur_type != no_mix
-                && cur_type != thermo_mix
-                && cur_type != semi_mix
-            {
-                let d_max = d_non_rot[(k + 1)..=kbot]
-                    .iter()
-                    .copied()
-                    .fold(f64::NEG_INFINITY, f64::max);
-                if d_max < d_max_in_region {
-                    d_max_in_region = d_max;
-                    min_ktop = k + 1;
-                    min_kbot = kbot;
-                }
-            }
-            kbot = k;
-            cur_type = mx_type[k];
-        }
-        if cur_type == no_mix {
-            let d_max = d_non_rot[0..=kbot]
-                .iter()
-                .copied()
-                .fold(f64::NEG_INFINITY, f64::max);
-            if d_max < d_max_in_region {
-                d_max_in_region = d_max;
-                min_ktop = 0;
-                min_kbot = kbot;
-            }
-        }
-        if d_max_in_region > d_cutoff || mx_type[min_ktop] == no_mix {
-            break;
-        }
-        for v in &mut mx_type[min_ktop..=min_kbot] {
-            *v = no_mix;
-        }
-    }
+    prune_weak_mixing_regions(
+        &mut mx_type,
+        &d_non_rot[..nz],
+        model.controls.output.mixing_d_limit_for_log,
+    );
 
-    let r_surf = model.r[0].max(1.0e-99);
     let mut out = Vec::with_capacity(max_regions);
     for ii in 1..=max_regions {
-        match region_top_0based(&mx_type, ii) {
-            None => out.push((-1, 1.0, 1.0)),
-            Some(0) => out.push((i64::from(mx_type[0]), 1.0, 1.0)),
-            Some(k) => {
-                let bdy_dq = cz_bdy_dq.get(k - 1).copied().unwrap_or(0.0);
-                let qtop = model.q[k - 1] - bdy_dq;
-                let frac = bdy_dq / model.dq[k - 1].max(1.0e-99);
-                let r3 = (1.0 - frac) * spyres_math::pow3(model.r[k - 1])
-                    + frac * spyres_math::pow3(model.r[k]);
-                let relr = spyres_math::pow(r3.max(0.0), 1.0 / 3.0) / r_surf;
-                out.push((i64::from(mx_type[k]), qtop, relr));
-            }
-        }
+        // `k = region_top(mixing_type, ii)` (`:1130`, `:1111`).
+        let k1 = region_top_0based(&mx_type, ii).map_or(-1_i64, |k| k as i64 + 1);
+        // mixing type (`:1132-1137`, `:1113-1118`)
+        let mtype = if k1 > 0 {
+            i64::from(mx_type[(k1 - 1) as usize])
+        } else {
+            -1
+        };
+        // q and r/rstar of the boundary (`:1138-1145`, `:1119-1127`)
+        let (qtop, relr) = if k1 <= 1 {
+            (1.0, 1.0)
+        } else {
+            let km1 = (k1 - 2) as usize;
+            let k0 = (k1 - 1) as usize;
+            let qtop = model.q[km1] - cz_bdy_dq[km1];
+            let frac = cz_bdy_dq[km1] / model.dq[km1];
+            let val = (1.0 - frac) * spyres_math::pow3(model.r[km1])
+                + frac * spyres_math::pow3(model.r[k0]);
+            let relr = spyres_math::pow(val, ONE_THIRD) / model.r[0];
+            (qtop, relr)
+        };
+        out.push((mtype, qtop, relr));
     }
     out
 }
 
-/// Evaluates burning-region history entries `(burn_type, burn_qtop, burn_relr_top)`
-/// for slots `1..=max_regions` (`set_burn_types`, `interpolate_burn_bdy_q`,
-/// `interpolate_burn_bdy_r` in `star/private/history.f90:457, 464, 614-639, 856-905, 1081-1108`).
+/// `do_history_info::set_burn_types` (`star/private/history.f90:614-639`):
+/// `b_type(k) = int(sign(1d0, val) * max(0d0, 1d0 + safe_log10(abs(val))))`
+/// with `val = eps_nuc(k) - non_nuc_neu(k)`, then the region merge loop with
+/// count `b_regions`.
 ///
-/// Reproduces MESA `26.4.1` verbatim (`#185` under `#169`): `history.f90:457, 464`
+/// The `max` is `maxsd` with `1 + safe_log10(|val|)` in dst
+/// (`star/make/history.o`, `set_burn_types.24+0x114`), and `sign` takes the
+/// sign bit of `val` unless `val == 0` (`+0x110-0x128`).
+pub(crate) fn set_burn_types(model: &StarModel, b_regions: usize) -> Vec<i32> {
+    let nz = model.nz;
+    let mut b_type: Vec<i32> = (0..nz)
+        .map(|k| {
+            let val = model.eps_nuc[k] - model.non_nuc_neu[k];
+            let m = f_max_mesa(safe_log10(val.abs()) + 1.0, 0.0);
+            let v = if val != 0.0 && val.is_sign_negative() {
+                -m
+            } else {
+                m
+            };
+            v as i32
+        })
+        .collect();
+    // remove smallest regions until <= b_regions remain (`:627-638`)
+    let mut prev_cnt = 0_usize;
+    for i in 1..=nz {
+        let (cnt, min_ktop, min_kbot) = count_regions(&model.q[..nz], &b_type);
+        if cnt <= b_regions {
+            return b_type;
+        }
+        if i > 1 && cnt >= prev_cnt {
+            println!(
+                " bug in set_burn_types: cnt, prev_cnt {cnt:>11} {prev_cnt:>11}"
+            );
+            return b_type;
+        }
+        prev_cnt = cnt;
+        remove_region(&mut b_type, min_ktop, min_kbot);
+    }
+    b_type
+}
+
+/// `sign(1d0, eps) * log10(max(1d0, abs(eps)))` truncated to an integer, as
+/// `interpolate_burn_bdy_q` and `interpolate_burn_bdy_r` compute `bv0` and
+/// `bv1` (`star/private/history.f90:867-870, 894-899`): `maxsd` with
+/// `abs(eps)` in dst, and `sign` taking the sign bit of `eps` unless
+/// `eps == 0` (`star/make/history.o`, `do_col_pass3.10+0x34a-0x373`).
+fn burn_bdy_bv(eps: f64) -> i32 {
+    let sgn = if eps != 0.0 && eps.is_sign_negative() {
+        -1.0
+    } else {
+        1.0
+    };
+    (spyres_math::log10(f_max_mesa(eps.abs(), 1.0)) * sgn) as i32
+}
+
+/// `do_history_info::interpolate_burn_bdy_q` (`star/private/history.f90:856-879`)
+/// for 1-based cell `k` (`k <= 0` gives `-1`).
+pub(crate) fn interpolate_burn_bdy_q(model: &StarModel, k: i64) -> f64 {
+    if k <= 0 {
+        return -1.0;
+    }
+    let k0 = (k - 1) as usize;
+    let val = model.q[k0];
+    if k == 1 {
+        return val;
+    }
+    let eps1 = model.eps_nuc[k0] - model.non_nuc_neu[k0];
+    let bv1 = burn_bdy_bv(eps1);
+    let eps0 = model.eps_nuc[k0 - 1] - model.non_nuc_neu[k0 - 1];
+    let bv0 = burn_bdy_bv(eps0);
+    let bv = bv0.max(bv1);
+    let eps = spyres_math::powi(10.0, bv);
+    let d0 = eps0 - eps;
+    let d1 = eps1 - eps;
+    if d0 * d1 >= 0.0 {
+        return val;
+    }
+    let q1 = model.q[k0] - model.dq[k0] * 0.5;
+    let q0 = model.q[k0 - 1] - model.dq[k0 - 1] * 0.5;
+    spyres_num::find0(q1, d1, q0, d0)
+}
+
+/// `do_history_info::interpolate_burn_bdy_r` (`star/private/history.f90:882-905`)
+/// for 1-based cell `k` (`k <= 0` gives `-1`).
+pub(crate) fn interpolate_burn_bdy_r(model: &StarModel, k: i64) -> f64 {
+    if k <= 0 {
+        return -1.0;
+    }
+    let k0 = (k - 1) as usize;
+    let val = model.r[k0] / model.r[0];
+    if k == 1 {
+        return val;
+    }
+    let eps1 = model.eps_nuc[k0] - model.non_nuc_neu[k0];
+    let bv1 = burn_bdy_bv(eps1);
+    let eps0 = model.eps_nuc[k0 - 1] - model.non_nuc_neu[k0 - 1];
+    let bv0 = burn_bdy_bv(eps0);
+    let bv = bv0.max(bv1);
+    let eps = spyres_math::powi(10.0, bv);
+    let d0 = eps0 - eps;
+    let d1 = eps1 - eps;
+    if d0 * d1 >= 0.0 {
+        return val;
+    }
+    spyres_num::find0(model.rmid[k0], d1, model.rmid[k0 - 1], d0) / model.r[0]
+}
+
+/// Evaluates burning-region history entries for slots `1..=max_regions`
+/// as `(burn_type, burn_qtop, burn_relr_type, burn_relr_top)`
+/// (`set_burn_types`, `interpolate_burn_bdy_q`, `interpolate_burn_bdy_r`
+/// and the `burning_offset`/`burn_relr_offset` arms of `do_col_pass3`,
+/// `star/private/history.f90:451-463, 614-639, 856-905, 1077-1108`).
+///
+/// Reproduces MESA `26.4.1` verbatim (`#185` under `#169`): `history.f90:454, 461`
 /// passes `burning_offset` (`240000`) and `burn_relr_offset` (`250000`) as the
 /// second argument `b_regions` to `set_burn_types`, so `cnt <= b_regions` holds
-/// on the first check and small burning regions are not merged.
+/// on the first check unless the star has more regions than that, and small
+/// burning regions are not merged.
 #[must_use]
 pub fn eval_history_burning_regions(
     model: &StarModel,
     max_regions: usize,
-) -> Vec<(i64, f64, f64)> {
-    let nz = model.nz;
-    if nz == 0 || max_regions == 0 {
-        return vec![(-9999, -1.0, -1.0); max_regions];
+) -> Vec<(i64, f64, i64, f64)> {
+    if max_regions == 0 {
+        return Vec::new();
     }
-    let b_type: Vec<i32> = (0..nz)
-        .map(|k| {
-            let val = model.eps_nuc[k] - model.non_nuc_neu[k];
-            let sgn = if val < 0.0 { -1.0 } else { 1.0 };
-            (sgn * (1.0 + safe_log10(val.abs())).max(0.0)) as i32
-        })
-        .collect();
-
-    let r_surf = model.r[0].max(1.0e-99);
+    let burning_type = set_burn_types(model, BURNING_OFFSET);
+    let burn_relr_type = set_burn_types(model, BURN_RELR_OFFSET);
+    let top = |types: &[i32], ii: usize| -> (i64, i64) {
+        let k1 = region_top_0based(types, ii).map_or(-1_i64, |k| k as i64 + 1);
+        let bt = if k1 > 0 {
+            i64::from(types[(k1 - 1) as usize])
+        } else {
+            -9999
+        };
+        (k1, bt)
+    };
     let mut out = Vec::with_capacity(max_regions);
     for ii in 1..=max_regions {
-        let Some(k) = region_top_0based(&b_type, ii) else {
-            out.push((-9999, -1.0, -1.0));
-            continue;
-        };
-        let bt = i64::from(b_type[k]);
-        if k == 0 {
-            out.push((bt, model.q[0], model.r[0] / r_surf));
-            continue;
-        }
-        let eps1 = model.eps_nuc[k] - model.non_nuc_neu[k];
-        let eps0 = model.eps_nuc[k - 1] - model.non_nuc_neu[k - 1];
-        let bv1 = (if eps1 < 0.0 { -1.0 } else { 1.0 }
-            * spyres_math::log10(eps1.abs().max(1.0))) as i32;
-        let bv0 = (if eps0 < 0.0 { -1.0 } else { 1.0 }
-            * spyres_math::log10(eps0.abs().max(1.0))) as i32;
-        let eps = spyres_math::powi(10.0_f64, bv0.max(bv1));
-        let d0 = eps0 - eps;
-        let d1 = eps1 - eps;
-        if d0 * d1 >= 0.0 {
-            out.push((bt, model.q[k], model.r[k] / r_surf));
-        } else {
-            let q1 = model.q[k] - 0.5 * model.dq[k];
-            let q0 = model.q[k - 1] - 0.5 * model.dq[k - 1];
-            let bq = spyres_num::find0(q1, d1, q0, d0);
-            let br =
-                spyres_num::find0(model.rmid[k], d1, model.rmid[k - 1], d0)
-                    / r_surf;
-            out.push((bt, bq, br));
-        }
+        let (k_q, bt_q) = top(&burning_type, ii);
+        let (k_r, bt_r) = top(&burn_relr_type, ii);
+        out.push((
+            bt_q,
+            interpolate_burn_bdy_q(model, k_q),
+            bt_r,
+            interpolate_burn_bdy_r(model, k_r),
+        ));
     }
     out
 }
+
+/// `burn_relr_offset` (`star/private/history_specs.f90:66`), the `b_regions`
+/// upstream passes to `set_burn_types` for `burn_relr_type`
+/// (`star/private/history.f90:461`).
+const BURN_RELR_OFFSET: usize = 250_000;
+
+/// `burning_offset` (`star/private/history_specs.f90:65`), the `b_regions`
+/// upstream passes to `set_burn_types` (`star/private/history.f90:454`).
+const BURNING_OFFSET: usize = 240_000;
 
 /// Cached per-step report state shared across all columns of a `history.data`
 /// row or `profileN.data` header (`star/private/report.f90:139-376`).

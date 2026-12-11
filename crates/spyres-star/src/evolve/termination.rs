@@ -292,12 +292,8 @@ fn eval_check_limits_core(
                 k_peak = k;
             }
         }
-        let cs = model.csound[k_peak];
-        if cs > 0.0 {
-            model.conv_vel[k_peak] / cs
-        } else {
-            0.0
-        }
+        // `star/private/do_one_utils.f90:674` divides unconditionally.
+        model.conv_vel[k_peak] / model.csound[k_peak]
     } else {
         0.0
     };
@@ -315,12 +311,10 @@ fn eval_check_limits_core(
         if model.q[k] > ts.pgas_div_p_limit_max_q {
             break;
         }
-        let peos_k = model.peos[k];
-        if peos_k > 0.0 {
-            let ratio = spyres_math::exp(model.ln_pgas[k]) / peos_k;
-            if ratio < min_pgas_div_p {
-                min_pgas_div_p = ratio;
-            }
+        // `star/private/do_one_utils.f90:699` divides unconditionally.
+        let ratio = spyres_math::exp(model.ln_pgas[k]) / model.peos[k];
+        if ratio < min_pgas_div_p {
+            min_pgas_div_p = ratio;
         }
     }
 
@@ -329,12 +323,11 @@ fn eval_check_limits_core(
     let mut max_omega_div_omega_crit = 0.0_f64;
     if c.rotation_flag && ts.omega_div_omega_crit_limit > 0.0 {
         for k in 0..nz {
-            let wc = eval_upstream_omega_crit(model, k);
-            if wc > 0.0 {
-                let ratio = model.omega[k].abs() / wc;
-                if ratio > max_omega_div_omega_crit {
-                    max_omega_div_omega_crit = ratio;
-                }
+            // `star/private/do_one_utils.f90:705` divides unconditionally.
+            let ratio =
+                model.omega[k].abs() / eval_upstream_omega_crit(model, k);
+            if ratio > max_omega_div_omega_crit {
+                max_omega_div_omega_crit = ratio;
             }
         }
     }
@@ -343,19 +336,17 @@ fn eval_check_limits_core(
         eval_core_infall_and_rebound_cms(model, &ctx.cores);
 
     // --- Pre-cascade checks (`do_one_utils.f90:713-745`) ---
-    if ts.max_abs_rel_run_e_err > 0.0 && !model.aux.doing_relax {
-        let e_tot = model.aux.total_energy;
-        if e_tot != 0.0
-            && (model.aux.cumulative_energy_error / e_tot).abs()
-                > ts.max_abs_rel_run_e_err
-        {
-            return Ok(LimitCheckOutcome::Terminate {
-                code: String::from("exceeded max abs rel_run_E_err"),
-                reason: String::from(
-                    "abs rel_run_E_err exceeds max_abs_rel_run_E_err",
-                ),
-            });
-        }
+    if ts.max_abs_rel_run_e_err > 0.0
+        && !model.aux.doing_relax
+        && (model.aux.cumulative_energy_error / model.aux.total_energy).abs()
+            > ts.max_abs_rel_run_e_err
+    {
+        return Ok(LimitCheckOutcome::Terminate {
+            code: String::from("exceeded max abs rel_run_E_err"),
+            reason: String::from(
+                "abs rel_run_E_err exceeds max_abs_rel_run_E_err",
+            ),
+        });
     }
 
     // Upstream checks signed `max_abs_vel > clight` (`star/private/do_one_utils.f90:622-631, 726-736`).
@@ -612,9 +603,7 @@ fn eval_check_limits_core(
             c.star_species_mass_min_limit,
             "star_species_mass_min_limit",
         );
-    } else if species_mass_for_max_limit >= 0.0
-        && species_mass_for_max_limit >= c.star_species_mass_max_limit
-    {
+    } else if species_mass_for_max_limit >= c.star_species_mass_max_limit {
         outcome = compare_to_target(
             model,
             "species total mass >= star_species_mass_max_limit",
@@ -1076,15 +1065,10 @@ fn eval_check_limits_core(
     } else if fe_core_infall > c.fe_core_infall_limit {
         let e_end = model.aux.step_hist.total_energy_end;
         let e_err = model.aux.step_hist.error_in_energy_conservation;
-        let rel_ok = if e_end == 0.0 && e_err == 0.0 {
-            ts.hard_limit_for_rel_error_in_energy_conservation > 0.0
-        } else if e_end != 0.0 {
-            (e_err / e_end).abs()
-                < ts.hard_limit_for_rel_error_in_energy_conservation
-        } else {
-            false
-        };
-        if rel_ok {
+        // `star/private/do_one_utils.f90:1102` divides unconditionally.
+        if (e_err / e_end).abs()
+            < ts.hard_limit_for_rel_error_in_energy_conservation
+        {
             outcome = LimitCheckOutcome::Terminate {
                 code: String::from("fe_core_infall_limit"),
                 reason: String::from("fe_core_infall > fe_core_infall_limit"),
@@ -1109,9 +1093,7 @@ fn eval_check_limits_core(
             ts.non_fe_core_rebound_limit,
             "non_fe_core_rebound_limit",
         );
-    } else if csound_surf > 0.0
-        && (v_surf / csound_surf) > ts.v_div_csound_surf_limit
-    {
+    } else if (v_surf / csound_surf) > ts.v_div_csound_surf_limit {
         outcome = compare_to_target(
             model,
             "v_surf/csound_surf > v_div_csound_surf_limit",

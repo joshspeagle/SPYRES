@@ -397,7 +397,7 @@ fn test_gradt_excess_alpha_and_rsp2_lval_nan_operand_order() {
     m.controls.mix_wind.gradt_excess_age_fraction = 0.0;
     m.aux.mixing.gradt_excess_alpha_old = 0.6;
     m.controls.mix_wind.gradt_excess_max_change = 0.25;
-    set_gradt_excess_alpha(&mut m);
+    set_gradt_excess_alpha(&mut m).expect("set_gradT_excess_alpha");
     assert!(
         (m.aux.mixing.gradt_excess_alpha - 0.35).abs() <= 1.0e-15,
         "turb_info.o:0xe64 maxsd selects alpha_old - max_change over NaN smoothed dst, got {}",

@@ -62,15 +62,18 @@ pub fn compute_delta_m(
     Ok(delta_m)
 }
 
-/// Resets boundary indices and mass-change heating state on zero-$\Delta M$ /
-/// degenerate steps (`adjust_mass.f90:212-230`).
+/// State a zero-$\Delta M$ step leaves: `do_adjust_mass` sets
+/// `k_const_mass = 1` and `k_below_just_added = 1` before returning on
+/// `delta_m == 0` (`star/private/adjust_mass.f90:211-215, 226-228`), leaving
+/// `k_below_const_q` and `xa_removed` as the last mass-changing step set them;
+/// `calculate_eps_mdot` then zeroes `eps_mdot` and the after-adjust energies
+/// (`star/private/eps_mdot.f90:494-505`) and `do_step_part2` zeroes the energy
+/// change (`star/private/evolve.f90:599-604`).
 fn reset_zero_mass_change_state(model: &mut StarModel) {
-    model.aux.k_below_const_q = 1;
     model.aux.k_const_mass = 0;
+    model.aux.k_for_test_cpt_abs_mdot_div_l = 1;
     model.k_below_just_added = 1;
     model.eps_mdot.fill(0.0);
-    model.aux.xa_removed.resize(model.species, 0.0);
-    model.aux.xa_removed.fill(0.0);
     model.aux.step_hist.clear_adjust_mass_energy_fields();
 }
 
@@ -163,11 +166,6 @@ pub fn do_adjust_mass_step(
     model: &mut StarModel,
     dt: f64,
 ) -> Result<(), StarError> {
-    let nz = model.nz;
-    if dt <= 0.0 || nz < 3 {
-        reset_zero_mass_change_state(model);
-        return Ok(());
-    }
     let mut delta_m = compute_delta_m(model, dt)?;
     if delta_m == 0.0 {
         reset_zero_mass_change_state(model);
@@ -178,6 +176,13 @@ pub fn do_adjust_mass_step(
     let old_xmstar = model.xmstar;
     let mut new_mstar = old_mstar + delta_m;
     let new_xmstar = old_xmstar + delta_m;
+    if !new_xmstar.is_finite() {
+        // `is_bad(new_xmstar)` stops the run
+        // (`star/private/adjust_mass.f90:243-246`).
+        return Err(StarError::InvalidInput(format!(
+            "do_adjust_mass: new_xmstar = {new_xmstar}"
+        )));
+    }
     let mw = &model.controls.mix_wind;
 
     if delta_m > 0.0
@@ -225,6 +230,12 @@ struct RevisedMesh {
     frac_sub1: [f64; 3],
 }
 
+/// The `mesa_error` stop of an `is_bad` check in `revise_q_and_dq`
+/// (`star/private/adjust_mass.f90:631-806`), as a non-retriable error.
+fn revise_q_and_dq_bad(name: &str, value: f64) -> StarError {
+    StarError::InvalidInput(format!("revise_q_and_dq: {name} = {value}"))
+}
+
 fn revise_q_and_dq_upstream(
     model: &mut StarModel,
     old_xmstar: f64,
@@ -233,6 +244,16 @@ fn revise_q_and_dq_upstream(
     explicit_ka_kb: Option<(usize, usize)>,
 ) -> Result<RevisedMesh, StarError> {
     let nz = model.nz;
+    // `is_bad` checks that stop the run (`star/private/adjust_mass.f90:631-644`).
+    for (name, v) in [
+        ("old_xmstar", old_xmstar),
+        ("new_xmstar", new_xmstar),
+        ("delta_m", delta_m),
+    ] {
+        if !v.is_finite() {
+            return Err(revise_q_and_dq_bad(name, v));
+        }
+    }
 
     // `mold_o_mnew_qp = q1/q2`, `mold_o_mnew = mold_o_mnew_qp`
     // (`adjust_mass.f90:653-656`).
@@ -243,135 +264,162 @@ fn revise_q_and_dq_upstream(
     // Initial `dq` renormalization (`adjust_mass.f90:661-676`): plain
     // left-to-right sum matching upstream strict-mode arithmetic.
     let mut sum_dq_init = 0.0_f64;
-    for &d in &model.dq {
+    for &d in &model.dq[..nz] {
         sum_dq_init += d;
     }
-    if !sum_dq_init.is_finite() || sum_dq_init <= 0.0 {
-        return Err(StarError::ConvergenceFailure(format!(
-            "revise_q_and_dq: invalid initial sum(dq)={sum_dq_init}"
-        )));
-    }
     let inv_sum_init = 1.0 / sum_dq_init;
-    let mut dq: Vec<f64> = model.dq.iter().map(|&d| d * inv_sum_init).collect();
+    if !inv_sum_init.is_finite() {
+        return Err(revise_q_and_dq_bad(
+            "frac for initial renorm",
+            inv_sum_init,
+        ));
+    }
+    let mut dq: Vec<f64> = Vec::with_capacity(nz);
+    for &d in &model.dq[..nz] {
+        if !d.is_finite() {
+            return Err(revise_q_and_dq_bad("bad dq input", d));
+        }
+        dq.push(d * inv_sum_init);
+    }
 
     let mut xq = vec![0.0_f64; nz];
     for k in 1..nz {
         xq[k] = xq[k - 1] + dq[k - 1];
     }
 
-    let (k_a, k_b, qfrac_qp_final) =
-        if let Some((ka_in, kb_in)) = explicit_ka_kb {
-            let ka = ka_in.clamp(1, nz.saturating_sub(2));
-            let mut kb = kb_in.clamp(ka + 1, nz - 1);
-            let xq_a = xq[ka];
-            let mut qf;
-            loop {
-                let xq_b_old = xq[kb];
-                let xq_b_new = dq_acc + xq_b_old * mold_o_mnew;
-                qf = qfrac_qp(xq_b_new, xq_a, xq_b_old);
-                if qf.to_f64() > 0.0 || kb + 1 >= nz {
-                    break;
-                }
-                kb += 1;
+    let (k_a, k_b, qfrac_qp_final) = if let Some((ka_in, kb_in)) =
+        explicit_ka_kb
+    {
+        let ka = ka_in.clamp(1, nz.saturating_sub(2));
+        let mut kb = kb_in.clamp(ka + 1, nz - 1);
+        let xq_a = xq[ka];
+        let mut qf;
+        loop {
+            let xq_b_old = xq[kb];
+            let xq_b_new = dq_acc + xq_b_old * mold_o_mnew;
+            qf = qfrac_qp(xq_b_new, xq_a, xq_b_old);
+            if qf.to_f64() > 0.0 || kb + 1 >= nz {
+                break;
             }
-            (ka, kb, qf)
-        } else {
-            // Upstream mutates `s% max_q_for_k_below_const_q = mold_o_mnew`
-            // (`adjust_mass.f90:657`).
-            model.controls.mix_wind.max_q_for_k_below_const_q = mold_o_mnew;
-            let mw = &model.controls.mix_wind;
-            let lnt_lim_a = LN10 * mw.max_logt_for_k_below_const_q;
-            let lnt_lim_b = LN10 * mw.max_logt_for_k_const_mass;
-            let mut k_best = 0_usize;
-            let mut lnt_best = f64::NEG_INFINITY;
-            let mut found = false;
-            for (k, &x) in model.ln_t.iter().enumerate() {
-                let update = if found {
-                    x > lnt_best
-                } else {
-                    x >= f64::NEG_INFINITY
-                };
-                if update {
-                    lnt_best = x;
-                    k_best = k;
-                    found = true;
-                }
+            kb += 1;
+        }
+        (ka, kb, qf)
+    } else {
+        // Upstream mutates `s% max_q_for_k_below_const_q = mold_o_mnew`
+        // (`adjust_mass.f90:657`).
+        model.controls.mix_wind.max_q_for_k_below_const_q = mold_o_mnew;
+        let mw = &model.controls.mix_wind;
+        // `star/private/adjust_mass.f90:686-693, 709-716`.
+        for (name, v) in [
+            ("s% max_q_for_k_below_const_q", mw.max_q_for_k_below_const_q),
+            ("s% min_q_for_k_below_const_q", mw.min_q_for_k_below_const_q),
+            ("s% max_q_for_k_const_mass", mw.max_q_for_k_const_mass),
+            ("s% min_q_for_k_const_mass", mw.min_q_for_k_const_mass),
+        ] {
+            if !v.is_finite() {
+                return Err(revise_q_and_dq_bad(name, v));
             }
-            let lnt_max = model.ln_t[k_best];
-            let lnt_a = f_min_mesa(lnt_lim_a, lnt_max);
-            let lnt_b = f_min_mesa(lnt_lim_b, lnt_max);
-            let max_q_a = mold_o_mnew;
+        }
+        // Upstream starts at `kA = min_kA = 5` and then reads `xq(kA)`
+        // and `xq(kA+1)` (`star/private/adjust_mass.f90:695-719`), past
+        // the end of `xq(nz)` when `nz < 6`; there is no defined
+        // behaviour to reproduce (#169).
+        if nz < 6 {
+            return Err(StarError::InvalidInput(format!(
+                    "revise_q_and_dq: nz = {nz} < 6 reads xq past its end (star/private/adjust_mass.f90:695-719; #169)"
+                )));
+        }
+        let lnt_lim_a = LN10 * mw.max_logt_for_k_below_const_q;
+        let lnt_lim_b = LN10 * mw.max_logt_for_k_const_mass;
+        let mut k_best = 0_usize;
+        let mut lnt_best = f64::NEG_INFINITY;
+        let mut found = false;
+        for (k, &x) in model.ln_t.iter().enumerate() {
+            let update = if found {
+                x > lnt_best
+            } else {
+                x >= f64::NEG_INFINITY
+            };
+            if update {
+                lnt_best = x;
+                k_best = k;
+                found = true;
+            }
+        }
+        let lnt_max = model.ln_t[k_best];
+        let lnt_a = f_min_mesa(lnt_lim_a, lnt_max);
+        let lnt_b = f_min_mesa(lnt_lim_b, lnt_max);
+        let max_q_a = mold_o_mnew;
 
-            let min_k_a = 4.min(nz.saturating_sub(2)).max(1);
-            let mut ka = min_k_a;
-            for k in min_k_a..(nz - 1) {
-                ka = k;
-                if 1.0 - xq[k] > max_q_a {
-                    continue;
-                }
-                if 1.0 - xq[k] <= mw.min_q_for_k_below_const_q
-                    || model.ln_t[k] >= lnt_a
-                {
-                    break;
-                }
+        // `min_kA = 5` (`star/private/adjust_mass.f90:622`), 0-based.
+        let min_k_a = 4_usize;
+        let mut ka = min_k_a;
+        for k in min_k_a..(nz - 1) {
+            ka = k;
+            if 1.0 - xq[k] > max_q_a {
+                continue;
             }
-            let xq_a = xq[ka];
-
-            let kb_start = (ka + 1).min(nz - 1);
-            let mut kb = kb_start;
-            for k in kb_start..nz {
-                kb = k;
-                if 1.0 - xq[k] > mw.max_q_for_k_const_mass {
-                    continue;
-                }
-                if 1.0 - xq[k] <= mw.min_q_for_k_const_mass
-                    || model.ln_t[k] >= lnt_b
-                {
-                    break;
-                }
+            if 1.0 - xq[k] <= mw.min_q_for_k_below_const_q
+                || model.ln_t[k] >= lnt_a
+            {
+                break;
             }
+        }
+        let xq_a = xq[ka];
 
-            let mut xq_b_old = xq[kb];
-            let mut xq_b_new = dq_acc + xq_b_old * mold_o_mnew;
-            let qf = loop {
-                let qf_qp = qfrac_qp(xq_b_new, xq_a, xq_b_old);
-                let qf_cur = qf_qp.to_f64();
-                if kb + 1 >= nz {
+        let kb_start = ka + 1;
+        let mut kb = kb_start;
+        for k in kb_start..nz {
+            kb = k;
+            if 1.0 - xq[k] > mw.max_q_for_k_const_mass {
+                continue;
+            }
+            if 1.0 - xq[k] <= mw.min_q_for_k_const_mass
+                || model.ln_t[k] >= lnt_b
+            {
+                break;
+            }
+        }
+
+        let mut xq_b_old = xq[kb];
+        let mut xq_b_new = dq_acc + xq_b_old * mold_o_mnew;
+        let qf = loop {
+            let qf_qp = qfrac_qp(xq_b_new, xq_a, xq_b_old);
+            let qf_cur = qf_qp.to_f64();
+            if kb + 1 >= nz {
+                break qf_qp;
+            }
+            if kb - ka > 10 {
+                if qf_cur > 0.67 && qf_cur < 1.50 {
                     break qf_qp;
                 }
-                if kb - ka > 10 {
-                    if qf_cur > 0.67 && qf_cur < 1.50 {
-                        break qf_qp;
-                    }
-                    if qf_cur > 0.50
-                        && qf_cur < 2.00
-                        && dominant_species_index(model.cell_xa(kb))
-                            != dominant_species_index(model.cell_xa(kb + 1))
-                    {
-                        // `adjust_mass.f90:753`: `kB = max(1, kB-5)` (0-based `max(0, kb-5)`).
-                        kb = kb.saturating_sub(5);
-                        break qf_qp;
-                    }
+                if qf_cur > 0.50
+                    && qf_cur < 2.00
+                    && dominant_species_index(model.cell_xa(kb))
+                        != dominant_species_index(model.cell_xa(kb + 1))
+                {
+                    // `adjust_mass.f90:753`: `kB = max(1, kB-5)` (0-based `max(0, kb-5)`).
+                    kb = kb.saturating_sub(5);
+                    break qf_qp;
                 }
-                kb += 1;
-                xq_b_old = xq[kb];
-                xq_b_new = dq_acc + xq_b_old * mold_o_mnew;
-            };
-            (ka, kb, qf)
+            }
+            kb += 1;
+            xq_b_old = xq[kb];
+            xq_b_new = dq_acc + xq_b_old * mold_o_mnew;
         };
+        (ka, kb, qf)
+    };
 
     // `qfrac = qfrac_qp` (`adjust_mass.f90:743-744`).
     let qfrac = qfrac_qp_final.to_f64();
-    if !qfrac.is_finite() || qfrac <= 0.0 {
-        return Err(StarError::ConvergenceFailure(format!(
-            "revise_q_and_dq: non-positive qfrac={qfrac} at kA={k_a}, kB={k_b}"
-        )));
-    }
 
     // `adjust_mass.f90:764-772`:
     // dq[0..k_a] unchanged; dq[k_a..k_b] *= qfrac; dq[k_b..nz] *= mold_o_mnew.
     for val in &mut dq[k_a..k_b] {
         *val *= qfrac;
+    }
+    if !mold_o_mnew.is_finite() {
+        return Err(revise_q_and_dq_bad("frac for kA:kB-1", mold_o_mnew));
     }
     for val in &mut dq[k_b..nz] {
         *val *= mold_o_mnew;
@@ -383,15 +431,13 @@ fn revise_q_and_dq_upstream(
     for &d in &dq {
         sum_dq += d;
     }
-    if !sum_dq.is_finite() || sum_dq <= 0.0 {
-        return Err(StarError::ConvergenceFailure(format!(
-            "revise_q_and_dq: invalid renorm sum(dq)={sum_dq}"
-        )));
-    }
     // `frac_qp = q1/q2` with `q1 = 1d0`, `q2 = sumdq`; `frac = frac_qp`
-    // (`adjust_mass.f90:796-799`).
+    // (`adjust_mass.f90:796-803`).
     let frac_qp = Quad::ONE / Quad::from(sum_dq);
     let inv_sum = frac_qp.to_f64();
+    if !inv_sum.is_finite() {
+        return Err(revise_q_and_dq_bad("frac for renorm", inv_sum));
+    }
     for val in &mut dq {
         *val *= inv_sum;
     }
@@ -450,16 +496,18 @@ fn do_adjust_mass_core(
             )));
         }
     }
-    if delta_m == 0.0 || nz < 3 {
+    if delta_m == 0.0 {
         reset_zero_mass_change_state(model);
         return Ok(());
     }
     // `star/private/adjust_mass.f90:234`.
     model.aux.need_to_setvars = true;
 
+    // `star/private/adjust_mass.f90:260-265`: `ierr = -1` only for
+    // `new_xmstar <= 0`.
     let frac = old_xmstar / new_xmstar_in;
     let new_xmstar = old_xmstar / frac;
-    if !new_xmstar.is_finite() || new_xmstar <= 0.0 {
+    if new_xmstar <= 0.0 {
         return Err(StarError::ConvergenceFailure(format!(
             "do_adjust_mass produced non-positive envelope mass xm_new={new_xmstar}"
         )));
@@ -470,43 +518,19 @@ fn do_adjust_mass_core(
     // (`eps_mdot.f90:494-678`), scaling `eps_mdot` by `eps_mdot_factor` at
     // the end (`eps_mdot.f90:666`).
     let need_eps_mdot = dt > 0.0 && model.mstar_dot != 0.0;
-    // Upstream has no fallback here: `save_for_eps_mdot` reads `s% r` and
-    // `s% energy` as `set_vars` left them (`adjust_mass.f90:75-95`).
-    if need_eps_mdot {
-        if let Some(k) = model.r[..nz].iter().position(|&v| v <= 0.0) {
-            // `grav00 = -G00*m00/r00` divides by `r(k)`
-            // (`star/private/star_utils.f90:2266`; #169, deferred #488).
-            return Err(StarError::InvalidInput(format!(
-                "do_adjust_mass: r({}) = {:e} <= 0 before save_for_eps_mdot; upstream divides by it in cell_specific_PE (star_utils.f90:2266; deferred #488)",
-                k + 1,
-                model.r[k]
-            )));
-        }
-        if model.energy[..nz].iter().all(|&v| v == 0.0) {
-            // Upstream always sets `s% energy(k) = exp(s% lnE(k))` before this
-            // point (`star/private/micro.f90:469`), and `exp` is positive; an
-            // all-zero array here means SPYRES never evaluated the cell
-            // energies, a state upstream cannot be in.
-            return Err(StarError::InvalidInput(String::from(
-                "do_adjust_mass: cell energies are unset before save_for_eps_mdot (star/private/adjust_mass.f90:75-95, 204)",
-            )));
-        }
-    }
     let prev_dm_raw = model.dm.clone();
     // Mass-weighted composition of removed surface layers
     // (`star/private/adjust_mass.f90:285-314`).
     model.aux.xa_removed.resize(species, 0.0);
     model.aux.xa_removed.fill(0.0);
-    if delta_m < 0.0 && species > 0 {
+    if delta_m < 0.0 {
         let removed = -delta_m;
         let mut xm_old = 0.0_f64;
-        let mut divided = false;
         for k in 0..nz {
             if xm_old >= removed {
                 for v in &mut model.aux.xa_removed[..species] {
                     *v /= removed;
                 }
-                divided = true;
                 break;
             }
             let dm = f_min_mesa(removed - xm_old, prev_dm_raw[k]);
@@ -516,11 +540,9 @@ fn do_adjust_mass_core(
             }
             xm_old += prev_dm_raw[k];
         }
-        if !divided && removed > 0.0 {
-            for v in &mut model.aux.xa_removed[..species] {
-                *v /= removed;
-            }
-        }
+        // When the removed mass exceeds the envelope no cell triggers the
+        // division and upstream leaves `xa_removed` as the undivided sums
+        // (`star/private/adjust_mass.f90:299-310`).
     }
     // `save_for_eps_mdot` (`adjust_mass.f90:75-95, 204`).
     let total_energy_profile_before = if need_eps_mdot {
@@ -564,7 +586,7 @@ fn do_adjust_mass_core(
     // (`adjust_mass.f90:326-337`; `xa_old` is copied afterwards, `:372-376`).
     // `mtot_init` is accumulated upstream but never read, so it is not kept.
     let species = model.species;
-    for k in 0..=k_b.min(nz - 1) {
+    for k in 0..=k_b {
         let cell = &mut model.xa[k * species..(k + 1) * species];
         let mut sumx = 0.0_f64;
         for x in cell.iter_mut() {
@@ -576,6 +598,19 @@ fn do_adjust_mass_core(
         }
     }
     let xa_old = model.xa.clone();
+
+    // `k_for_test_CpT_absMdot_div_L` (`star/private/adjust_mass.f90:343-351`),
+    // 1-based, from the revised `dq`.
+    let xq_for_cpt_abs_mdot_div_l = delta_m.abs() / new_xmstar;
+    model.aux.k_for_test_cpt_abs_mdot_div_l = nz;
+    let mut sum_dq = 0.0_f64;
+    for (k, &dq_k) in model.dq[..nz].iter().enumerate() {
+        if sum_dq >= xq_for_cpt_abs_mdot_div_l {
+            model.aux.k_for_test_cpt_abs_mdot_div_l = k + 1;
+            break;
+        }
+        sum_dq += dq_k;
+    }
 
     // `k_below_just_added` (`adjust_mass.f90:360-370`, 0-based).
     let k_below_just_added = if delta_m > 0.0 {
@@ -644,7 +679,7 @@ fn do_adjust_mass_core(
     )?;
 
     // Rotation remap (`set_omega_adjust_mass` + `adjust_J_lost`, `adjust_mass.f90:295-300, 430-452`).
-    if model.controls.rotation_flag && model.j_rot.len() == nz {
+    if model.controls.rotation_flag {
         let starting_j_rot_surf = model.j_rot[0];
         // Compute `angular_momentum_removed` from entry `model.j_rot` before
         // `set_omega_adjust_mass` overwrites `model.j_rot` (`adjust_mass.f90:295, 527-552`).
@@ -665,15 +700,12 @@ fn do_adjust_mass_core(
             &new_cell_mass,
         )?;
         if model.controls.mix_wind.do_adjust_j_lost {
-            adjust_j_lost(model, old_mstar, starting_j_rot_surf, j_removed)?;
+            adjust_j_lost(model, starting_j_rot_surf, j_removed)?;
         }
         // Upstream remaps `D_omega` and `am_nu_rot` here under
         // `D_omega_flag` / `am_nu_rot_flag`
         // (`star/private/adjust_mass.f90:453-476, 1574-1622`, `k_newval = 1`).
-        // `rotmix.d_omega` is allocated lazily in `rotation/mix_info.rs`
-        // (matching `mesh/remap.rs:1808`), whereas `am_nu_rot` is resized by
-        // `HydroAuxState::resize`.
-        if model.controls.d_omega_flag && model.aux.rotmix.d_omega.len() >= nz {
+        if model.controls.d_omega_flag {
             crate::init::mesh_helpers_extra::set_d_omega(
                 nz,
                 1,
@@ -702,12 +734,10 @@ fn do_adjust_mass_core(
     // step of `do_adjust_mass` (`adjust_mass.f90:513`).
     update_radius(model);
     model.pack_xh();
-    if model.xh_start.len() == model.xh.len() {
-        let nv = model.layout.nvar_hydro;
-        let i_lnr = model.layout.i_lnr;
-        for k in 0..nz {
-            model.xh_start[k * nv + i_lnr] = model.xh[k * nv + i_lnr];
-        }
+    let nv = model.layout.nvar_hydro;
+    let i_lnr = model.layout.i_lnr;
+    for k in 0..nz {
+        model.xh_start[k * nv + i_lnr] = model.xh[k * nv + i_lnr];
     }
     // No rotation refresh here: `update_radius` is the last step of
     // `do_adjust_mass` (`adjust_mass.f90:430-477, 513`); the rotation
@@ -796,19 +826,13 @@ fn update_radius(model: &mut StarModel) {
         // The `pack_xh` + `xh_start` copy at lines 673-680 completes the `xh`
         // update after `update_radius`.
         model.rmid[j] = r_new;
-        if model.aux.rmid_start.len() == nz {
-            model.aux.rmid_start[j] = r_new;
-        }
-        if model.aux.r_start.len() == nz {
-            model.aux.r_start[j] = r_new;
-        }
+        model.aux.rmid_start[j] = r_new;
+        model.aux.r_start[j] = r_new;
         // `store_r_in_xh` then `get_r_and_lnR_from_xh`
         // (`star/private/star_utils.f90:413-426, 456-468`).
         model.ln_r[j] = spyres_math::log(r_new);
         model.r[j] = spyres_math::exp(model.ln_r[j]);
-        if model.ln_r_start.len() == nz {
-            model.ln_r_start[j] = model.ln_r[j];
-        }
+        model.ln_r_start[j] = model.ln_r[j];
     }
 }
 
@@ -837,10 +861,6 @@ fn set_xa(
     mmax: f64,
 ) -> Result<(), StarError> {
     let (nz, species) = (model.nz, model.species);
-    if species == 0 {
-        return Ok(());
-    }
-    let k_const_mass = k_const_mass.min(nz);
     for k in k_const_mass..nz {
         model.xa[k * species..(k + 1) * species]
             .copy_from_slice(&xa_old[k * species..(k + 1) * species]);
@@ -1069,9 +1089,7 @@ fn set1_irot(model: &mut StarModel, k: usize, jrot_known: bool) {
         w_div_wcrit_roche,
         model.controls.mix_wind.simple_i_rot_flag,
     );
-    if k < model.aux.i_rot.len() {
-        model.aux.i_rot[k] = i_rot_k;
-    }
+    model.aux.i_rot[k] = i_rot_k;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1119,8 +1137,7 @@ fn set_omega_adjust_mass(
     } else {
         k_below_just_added + 1
     };
-    let k_end = k_const_mass.min(nz - 1);
-    for k in k0..=k_end {
+    for k in k0..=k_const_mass {
         set1_omega(
             model, k, &old_xout, &new_xout, mmax, &old_dmbar, &new_dmbar,
             &old_j_rot,
@@ -1148,7 +1165,7 @@ fn set_omega_adjust_mass(
             let bdy_dm = new_dmbar[k_below_just_added - 1]
                 + new_dmbar[k_below_just_added];
             let bdy_j = bdy_total / bdy_dm;
-            if !bdy_j.is_finite() || bdy_j <= 0.0 {
+            if bdy_j <= 0.0 {
                 return Err(StarError::ConvergenceFailure(format!(
                     "set_omega_adjust_mass: non-positive boundary j_rot={bdy_j}"
                 )));
@@ -1171,10 +1188,14 @@ fn set_omega_adjust_mass(
         }
     }
 
-    for (k, &om) in model.omega.iter().enumerate() {
+    // A bad or huge `omega` stops the run
+    // (`star/private/adjust_mass.f90:1209-1227`).
+    for (k, &om) in model.omega[..nz].iter().enumerate() {
         if !om.is_finite() || om.abs() > 1.0e50 {
-            return Err(StarError::ConvergenceFailure(format!(
-                "set_omega_adjust_mass: invalid omega[{k}]={om}"
+            return Err(StarError::InvalidInput(format!(
+                "set_omega_adjust_mass: s% omega({}) = {om} at model {}",
+                k + 1,
+                model.model_number
             )));
         }
     }
@@ -1254,17 +1275,32 @@ fn set1_omega(
             let d = new_dmbar[k];
             dm_sum += d;
             d
-        } else if xm_inner <= xm1 {
-            let d = new_point_dmbar - dm_sum;
-            dm_sum = new_point_dmbar;
-            d
         } else {
-            let mut d = f_max_mesa(xm1 - xm_outer, 0.0);
-            if dm_sum + d > new_point_dmbar {
-                d = new_point_dmbar - dm_sum;
+            let d = if xm_inner <= xm1 {
+                let d = new_point_dmbar - dm_sum;
+                dm_sum = new_point_dmbar;
+                d
+            } else {
+                let mut d = f_max_mesa(xm1 - xm_outer, 0.0);
+                if dm_sum + d > new_point_dmbar {
+                    d = new_point_dmbar - dm_sum;
+                }
+                dm_sum += d;
+                d
+            };
+            j_tot += old_j_rot[kk] * d;
+            // `star/private/adjust_mass.f90:1426-1429`.
+            if d <= 0.0 {
+                return Err(StarError::ConvergenceFailure(format!(
+                    "set1_omega: dm = {d} <= 0 at cell {}",
+                    k + 1
+                )));
             }
-            dm_sum += d;
-            d
+            if dm_sum >= new_point_dmbar {
+                dm_sum = new_point_dmbar;
+                break;
+            }
+            continue;
         };
         j_tot += old_j_rot[kk] * dm;
         if dm_sum >= new_point_dmbar {
@@ -1321,21 +1357,47 @@ fn compute_angular_momentum_removed(
     j_tot
 }
 
+/// `adjust_J_lost` (`star/private/adjust_mass.f90:1476-1571`).
+/// `j_removed` is `s% angular_momentum_removed` as `do_adjust_mass` set it
+/// (`star/private/adjust_mass.f90:294-297`); the final
+/// `s% angular_momentum_removed = actual_J_lost` (`:1569`) has no reader
+/// after `do_adjust_mass` and is not kept.
+///
+/// # Errors
+/// Returns [`StarError::ConvergenceFailure`] where upstream sets `ierr /= 0`:
+/// the `other_j_for_adjust_J_lost` hook fails, or no cell satisfies the
+/// `last_k` conditions.
 fn adjust_j_lost(
     model: &mut StarModel,
-    old_mstar: f64,
     starting_j_rot_surf: f64,
     j_removed: f64,
 ) -> Result<(), StarError> {
     let nz = model.nz;
-    let mass_lost = old_mstar - model.mstar;
+    // `star/private/adjust_mass.f90:1491`.
+    let mass_lost = model.mstar_old - model.mstar;
     if mass_lost <= 0.0 {
         model.adjust_j_q = 1.0;
         return Ok(());
     }
 
+    // `star/private/adjust_mass.f90:1497-1506`.
+    let j_for_mass_loss = if model.controls.use_other_j_for_adjust_j_lost {
+        match model.aux.other_j_for_adjust_j_lost.clone() {
+            Some(hook) => hook.eval(model, starting_j_rot_surf)?,
+            // `null_other_j_for_adjust_J_lost` sets `ierr = -1`
+            // (`star/other/other_j_for_adjust_j_lost.f90:32-41`).
+            None => {
+                return Err(StarError::ConvergenceFailure(String::from(
+                    "Error in other_j_for_adjust_J_lost: no implementation for other_j_for_adjust_J_lost",
+                )))
+            }
+        }
+    } else {
+        starting_j_rot_surf
+    };
+
     let mw = &model.controls.mix_wind;
-    let actual_j_lost = mw.adjust_j_fraction * mass_lost * starting_j_rot_surf
+    let actual_j_lost = mw.adjust_j_fraction * mass_lost * j_for_mass_loss
         + (1.0 - mw.adjust_j_fraction) * j_removed;
     let delta_j = actual_j_lost - j_removed;
     if delta_j == 0.0 {
@@ -1391,7 +1453,7 @@ fn smooth_outer_xa(model: &mut StarModel) {
     let big = mw.smooth_outer_xa_big;
     let small = mw.smooth_outer_xa_small;
     let (nz, species) = (model.nz, model.species);
-    if big <= 0.0 || small <= 0.0 || nz == 0 || species == 0 {
+    if !(big > 0.0 && small > 0.0) {
         return;
     }
     let m1 = model.m[0];
@@ -1410,7 +1472,7 @@ fn smooth_outer_xa(model: &mut StarModel) {
             m_end = l;
             region_total_mass += model.dm[l];
         }
-        if m_end == k || region_total_mass <= 0.0 {
+        if m_end == k {
             continue;
         }
         for j in 0..species {
@@ -1424,14 +1486,16 @@ fn smooth_outer_xa(model: &mut StarModel) {
             }
         }
     }
-    for k in 0..=m_end.min(nz - 1) {
+    // `frac = 1d0/sum(s% xa(1:species,k))` (`adjust_mass.f90:503-508`).
+    for k in 0..=m_end {
         let cell = &mut model.xa[k * species..(k + 1) * species];
-        let sum_x: f64 = cell.iter().sum();
-        if sum_x > 0.0 {
-            let inv = 1.0 / sum_x;
-            for x in cell.iter_mut() {
-                *x *= inv;
-            }
+        let mut sum_x = 0.0_f64;
+        for &x in cell.iter() {
+            sum_x += x;
+        }
+        let frac = 1.0 / sum_x;
+        for x in cell.iter_mut() {
+            *x *= frac;
         }
     }
 }

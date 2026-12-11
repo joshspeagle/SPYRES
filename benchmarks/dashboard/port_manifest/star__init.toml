@@ -52,10 +52,9 @@ upstream_path = "star/private/adjust_mass.f90"
 module = "star"
 upstream_lines = 1624
 upstream_sha256 = "aa005fd513ef41b49b39594d08d495ab9286857c4633773195afe810df546159"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/init/mesh_helpers_extra.rs", "crates/spyres-star/src/mesh/accretion_xa.rs", "crates/spyres-star/src/mesh/adjust_mass.rs", "crates/spyres-star/src/mesh/eps_mdot.rs"]
-notes = "All 15 runtime routines mapped (#159, M2-b5): compute_delta_m cleared partial; remaining 11 retain lazy-array/len guards, #263, #386, #488, #564/#566, #244, unported use_other_j_for_adjust_J_lost / other_accreting_state hooks, or out-of-scope compute_prev_mesh_dm (eps_mdot.rs); f_min_mesa/f_max_mesa operand orders matched to adjust_mass.o"
-routine_map_partial = ["adjust_J_lost", "compute_prev_mesh_dm", "do_adjust_mass", "revise_q_and_dq", "save_for_eps_mdot", "set1_irot", "set1_omega", "set1_xa", "set_omega_adjust_mass", "set_xa", "update_radius"]
+notes = "All 15 runtime routines ported against MESA 26.4.1 (#159, M2-b5, P7 completion): lazy-array/len guards, invented r<=0, unset-energy, qfrac, sum(dq) and removed-mass fallbacks removed; is_bad stops reproduced as non-retriable errors; nz < 6 in revise_q_and_dq reads xq past its end (#169); use_other_j_for_adjust_J_lost hook ported (aux handle, null default sets ierr = -1); adjust_J_lost uses mstar_old; k_for_test_CpT_absMdot_div_L kept; k_below_const_q and xa_removed survive a zero-delta_m step; compute_prev_mesh_dm inlined in calculate_eps_mdot; #263, #386, #244 reproduced as upstream bugs; f_min_mesa/f_max_mesa operand orders matched to adjust_mass.o"
 [files.routine_map]
 "adjust_J_lost" = "crates/spyres-star/src/mesh/adjust_mass.rs::adjust_j_lost"
 "compute_delta_m" = "crates/spyres-star/src/mesh/adjust_mass.rs::compute_delta_m"
@@ -78,10 +77,9 @@ upstream_path = "star/private/adjust_mesh.f90"
 module = "star"
 upstream_lines = 700
 upstream_sha256 = "32f17e8edbb32fb4c697e60e5d3a94a62b3833a3b90879010423959fe8c5c504"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/mesh/adjust.rs", "crates/spyres-star/src/mesh/remap.rs"]
-notes = "Verbatim remesh driver (#153, #624, M2-b5): set_types_of_new_cells and remesh::get_num_gvals cleared partial; remesh retains #250 immutable &StarModel guard in try_plan_standard_mesh and delegates to do_mesh_adjust; f_min_mesa/f_max_mesa operand orders matched to adjust_mesh.o and mesh_plan.o"
-routine_map_partial = ["remesh"]
+notes = "Verbatim remesh driver (#153, #624, M2-b5, P7): set_types_of_new_cells and get_num_gvals ported; remesh zeroes mesh_adjust_{KE,IE,PE}_conservation before its early returns and never zeroes Eturb (adjust_mesh.f90:78-80); the J_tot1/J_tot2 mismatch keeps the remeshed model (local ierr, remesh = keep_going, :490-505); the dq(nz) fix-up sums left to right from 0 with no invented sum(dq) check (:242-261, 354-369); bad xq_new before do_mesh_adjust leaves unwritten resized arrays upstream (:387-397) and is an explicit error (#169); the first call uses the unclamped mesh_max_allowed_ratio (#250 reproduced); f_min_mesa/f_max_mesa operand orders matched to adjust_mesh.o and mesh_plan.o"
 [files.routine_map]
 "remesh" = "crates/spyres-star/src/mesh/adjust.rs::do_adjust_mesh+do_adjust_mesh_for_step+do_adjust_mesh_with+try_plan_standard_mesh+try_plan_standard_mesh_with_cleaned_xa+suppressed_by_evolve_guards+plan_mesh+eval_effective_mesh_delta_coeff+eval_mesh_gval+effective_mix_wind_controls"
 "remesh::get_num_gvals" = "crates/spyres-star/src/mesh/adjust.rs::try_plan_standard_mesh_with_cleaned_xa"
@@ -94,8 +92,8 @@ upstream_lines = 1461
 upstream_sha256 = "6417841843978a7ec9244eab70047b9e8406b00664cf6feff4cf5bf45de1f8bf"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/init/mesh_helpers_extra.rs", "crates/spyres-star/src/mesh/split_merge.rs"]
-notes = "All 21 runtime routines mapped (#153, #624, M2-b5): get_cell_energies and split1_non_negative cleared partial; removed invented .max(0.0) in do_merge and converted f64 max/clamp to adjust_mesh_split_merge.o operand orders; remaining 12 retain #242, #796, #1416, len guards, or solve_cell_lnt_for_energy departures"
-routine_map_partial = ["amr", "amr::merge1", "amr::split1", "biggest_smallest", "biggest_smallest::check_merge_limits", "do_merge", "do_split", "emergency_merge", "emergency_split", "remesh_split_merge", "revise_star_radius", "update_xh_eos_and_kap"]
+notes = "All 21 runtime routines mapped (#153, #624, M2-b5): get_cell_energies and split1_non_negative cleared partial; removed invented .max(0.0) in do_merge and converted f64 max/clamp to adjust_mesh_split_merge.o operand orders; remaining 12 retain #242, #796, #1416, len guards, or solve_cell_lnt_for_energy departures; P7: revise_star_radius read complete and update_xh_eos_and_kap dV guard removed"
+routine_map_partial = ["amr", "amr::merge1", "amr::split1", "biggest_smallest", "biggest_smallest::check_merge_limits", "do_merge", "do_split", "emergency_merge", "emergency_split", "remesh_split_merge"]
 [files.routine_map]
 "amr" = "crates/spyres-star/src/mesh/split_merge.rs::remesh_split_merge_with"
 "amr::merge1" = "crates/spyres-star/src/mesh/split_merge.rs::remesh_split_merge_with"
@@ -148,8 +146,7 @@ upstream_lines = 249
 upstream_sha256 = "cd3b6f38db03b0be4a62f0940cf36e1092ea97f7b40347db20aaf5915c75bf80"
 status = "partial"
 spyres_files = ["crates/spyres-star/src/micro/adjust_net.rs"]
-routine_map_partial = ["check_adjust_net"]
-notes = "Verbatim Heger adaptive net (#466): check_adjust_net::include_iso cleared; f_max_mesa operand order matching adjust_net.o (0x36a maxval, 0x1940/0x2031 1e-199 floor) and trailing-blank comparison; check_adjust_net retained partial for omitted photo-restart revised_net_name flags (#466)."
+notes = "Verbatim Heger adaptive net (#466): check_adjust_net and include_iso ported line by line; f_max_mesa operand order matching adjust_net.o (0x36a maxval, 0x1940/0x2031 1e-199 floor) and trailing-blank comparison; sets using_revised_net_name/revised_net_name as upstream (their photo round trip belongs to photo_io)."
 [files.routine_map]
 "check_adjust_net" = "crates/spyres-star/src/micro/adjust_net.rs::check_adjust_net"
 "check_adjust_net::include_iso" = "crates/spyres-star/src/micro/adjust_net.rs::check_adjust_net"
@@ -196,10 +193,9 @@ upstream_path = "star/private/create_initial_model.f90"
 module = "star"
 upstream_lines = 501
 upstream_sha256 = "cd9232f91780699479b1b4ae2f6f2ebd9a231c4dc28e97b41fd51e342a641fa7"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/init/create_initial_model.rs"]
-routine_map_partial = ["PSerrfunc", "build_initial_model", "get_kap_from_rhoT"]
-notes = "All 5 routines audited against MESA 26.4.1 (bit-exact vs brown_dwarf/pp_and_cno_extras captures): derivs and get_TRho_from_PS cleared; f_min_mesa/f_max_mesa operand order matching create_initial_model.o (0x658, 0x86c-0x870, 0x165a-0x1662, 0x1d29-0x1d31) & init.o (0x804-0x80c, 0x8f0); kept PSerrfunc (#169/#400), get_kap_from_rhoT (#169/#399), and build_initial_model (use_other_build_initial_model dispatched by job_init.rs)."
+notes = "All 5 routines ported against MESA 26.4.1 (bit-exact vs brown_dwarf/pp_and_cno_extras captures); f_min_mesa/f_max_mesa operand order matching create_initial_model.o (0x658, 0x86c-0x870, 0x165a-0x1662, 0x1d29-0x1d31) & init.o (0x804-0x80c, 0x8f0); PSerrfunc nzmax overrun (#169/#400) and get_kap_from_rhoT unset kap (#169/#399) are explicit errors on undefined upstream reads; build_initial_model loads default_net_name unless initial_model_change_net selects new_net_name; use_other_build_initial_model is dispatched by job_init.rs only under create_initial_model, then dt_next, finish_load_model and the initial_model_relax_num_steps relax follow as upstream."
 [files.routine_map]
 "PSerrfunc" = "crates/spyres-star/src/init/create_initial_model.rs::ps_errfunc"
 "build_initial_model" = "crates/spyres-star/src/init/create_initial_model.rs::build_initial_model+build_initial_model_with_configs"

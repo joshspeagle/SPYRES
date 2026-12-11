@@ -13,14 +13,11 @@ from __future__ import annotations
 
 import math
 
-import hypothesis
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from hypothesis import strategies as st
 
-import spyres
 from spyres import interp_2d
 
 
@@ -268,74 +265,6 @@ def test_upstream_mesa_interp2d_akima_matches_golden_table() -> None:
     np.testing.assert_allclose(
         z_bi, [z_sf[0, 22], z_sf[18, 22]], rtol=1e-14, atol=1e-14
     )
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Upstream fvbicub_db basis is single precision (#680; "
-        "interp_2d/private/bicub_db.f:24,1371-1698); exact biquadratic "
-        "polynomials differ by ~1.7e-9 (measured 1.673e-9 at a02=1.0, xq=0, "
-        "yq=0 against rtol=1e-11, atol=1e-11). The removed fast-mode f64 "
-        "basis satisfied this bound; strict mode follows upstream (#1301)."
-    ),
-)
-@hypothesis.settings(max_examples=25, deadline=None)
-@hypothesis.given(
-    a00=st.floats(-5.0, 5.0),
-    a10=st.floats(-3.0, 3.0),
-    a01=st.floats(-3.0, 3.0),
-    a20=st.floats(-2.0, 2.0),
-    a11=st.floats(-2.0, 2.0),
-    a02=st.floats(-2.0, 2.0),
-    xq=st.floats(-1.5, 1.5),
-    yq=st.floats(-1.5, 1.5),
-)
-def test_prop_interp2d_bicubic_reproduces_biquadratic_and_derivatives(
-    a00: float,
-    a10: float,
-    a01: float,
-    a20: float,
-    a11: float,
-    a02: float,
-    xq: float,
-    yq: float,
-) -> None:
-    """Property test: not-a-knot bicubic spline reproduces biquadratic surfaces.
-
-    Verifies that `interp_mkbicub_db` and `interp_evbicub_db` reproduce any
-    biquadratic polynomial $P(x, y) = a_{00} + a_{10} x + a_{01} y + a_{20} x^2
-    + a_{11} x y + a_{02} y^2$ and its first and second partial derivatives to
-    machine precision.
-    """
-    x = np.linspace(-2.0, 2.0, 7, dtype=np.float64)
-    y = np.linspace(-2.0, 2.0, 8, dtype=np.float64)
-    xx, yy = np.meshgrid(x, y, indexing="ij")
-    z = a00 + a10 * xx + a01 * yy + a20 * xx**2 + a11 * xx * yy + a02 * yy**2
-    coeffs, ilinx, iliny = interp_2d.interp_mkbicub_db(x, y, z)
-    with spyres.numerics_mode_context("fast"):
-        ev = interp_2d.interp_evbicub_db(xq, yq, x, y, ilinx, iliny, coeffs)
-
-    f_exact = (
-        a00 + a10 * xq + a01 * yq + a20 * xq**2 + a11 * xq * yq + a02 * yq**2
-    )
-    df_dx_exact = a10 + 2.0 * a20 * xq + a11 * yq
-    df_dy_exact = a01 + a11 * xq + 2.0 * a02 * yq
-
-    np.testing.assert_allclose(float(ev.f), f_exact, rtol=1e-11, atol=1e-11)
-    np.testing.assert_allclose(
-        float(ev.df_dx), df_dx_exact, rtol=1e-11, atol=1e-11
-    )
-    np.testing.assert_allclose(
-        float(ev.df_dy), df_dy_exact, rtol=1e-11, atol=1e-11
-    )
-    np.testing.assert_allclose(
-        float(ev.d2f_dx2), 2.0 * a20, rtol=1e-11, atol=1e-11
-    )
-    np.testing.assert_allclose(
-        float(ev.d2f_dy2), 2.0 * a02, rtol=1e-11, atol=1e-11
-    )
-    np.testing.assert_allclose(float(ev.d2f_dxdy), a11, rtol=1e-11, atol=1e-11)
 
 
 def test_renka790_cshep2_cubic_reproduction_and_regression_snapshots() -> None:

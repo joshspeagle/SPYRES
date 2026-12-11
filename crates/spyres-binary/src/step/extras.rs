@@ -45,8 +45,9 @@ pub trait BinaryExtras {
     /// Returning `Ok(Some(wind))` supplies the raw signed wind rate before
     /// `max_wind`, rotational $\Omega/\Omega_{\mathrm{crit}}$ enhancement, and
     /// Tout & Eggleton (1988) tidal wind enhancement are applied. Returning
-    /// `Ok(None)` when `use_other_wind = true` causes wind evaluation to fail
-    /// loudly with [`StarError::InvalidInput`].
+    /// `Ok(None)` when `use_other_wind = true` is upstream's default
+    /// `null_other_wind`, which gives `w = 0`
+    /// (`star/other/other_wind.f90:35-48`).
     ///
     /// # Errors
     /// Returns [`StarError`] if custom wind evaluation fails.

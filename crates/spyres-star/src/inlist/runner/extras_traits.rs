@@ -298,6 +298,15 @@ pub trait StarExtras {
         None
     }
 
+    /// Optional custom `other_j_for_adjust_J_lost` handle installed onto
+    /// `model.aux.other_j_for_adjust_j_lost`
+    /// (`star/private/adjust_mass.f90:1497-1506`).
+    fn other_j_for_adjust_j_lost_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::OtherJForAdjustJLostHandle> {
+        None
+    }
+
     /// Optional custom mixing-length parameter profile
     /// $\alpha_{\mathrm{MLT}}(k)$ installed onto `model.aux.other_alpha_mlt`
     /// (`other_alpha_mlt`, `star/private/hydro_vars.f90:572-579`).
@@ -415,6 +424,9 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
     if let Some(handle) = extras.other_cgrav_handle() {
         model.aux.other_cgrav = Some(handle);
     }
+    if let Some(handle) = extras.other_j_for_adjust_j_lost_handle() {
+        model.aux.other_j_for_adjust_j_lost = Some(handle);
+    }
     if let Some(handle) = extras.other_alpha_mlt_handle() {
         model.aux.other_alpha_mlt = Some(handle);
     }
@@ -454,3 +466,196 @@ pub fn install_star_aux_hooks<E: StarExtras + ?Sized>(
 #[derive(Debug, Clone, Copy, Default)]
 pub struct DefaultStarExtras;
 impl StarExtras for DefaultStarExtras {}
+
+// ---------------------------------------------------------------------------
+// `star/job/other_extras.f90`: the `null_*` hooks `before_evolve`
+// (`star/job/run_star_support.f90:419-427`) installs on every star before
+// `extras_controls`, so they run for any hook a case's `run_star_extras`
+// leaves unset. [`DefaultStarExtras`] is `standard_run_star_extras.inc`
+// instead (every hook set), so a case that leaves a hook unset calls the
+// matching function below from its [`StarExtras`] method. `warn` is
+// `s% job% warn_run_star_extras` (`star/defaults/star_job.defaults:3004`,
+// default `.true.`).
+
+/// `warn_run_star_extras` (`star/job/other_extras.f90:181-204`): with `warn`
+/// set, writes the warning to standard output and stops the run (`stop`,
+/// `:201`), returned here as [`StarError::Terminated`]; otherwise does
+/// nothing.
+///
+/// List-directed `write(*,*)` of one character item starts the record with
+/// one blank (gfortran), and `write(*,'(A)')` with no items writes an empty
+/// record.
+///
+/// # Errors
+/// Returns [`StarError::Terminated`] when `warn` is set (`stop`, `:201`).
+pub fn warn_run_star_extras(
+    warn: bool,
+    routine: &str,
+    model_number: usize,
+) -> Result<(), StarError> {
+    if warn {
+        let r = routine.trim_end();
+        let mut out = String::new();
+        // `star/job/other_extras.f90:186-200`.
+        out.push_str(" WARNING: you are calling a null version of ");
+        out.push_str(r);
+        out.push('\n');
+        out.push('\n');
+        out.push_str(" If you have customized your run_star_extras.f file, your routine is not being called.\n");
+        out.push_str(" Check that your extras_controls has a line like\n");
+        out.push_str("     s% ");
+        out.push_str(r);
+        out.push_str(" => ");
+        out.push_str(r);
+        out.push('\n');
+        out.push_str(" See $MESA_DIR/star/job/standard_run_star_extras.inc for the standard example.\n");
+        out.push('\n');
+        out.push_str(" This error can also occur if you switched MESA versions without recompiling.\n");
+        out.push_str(" Do a ./clean and ./mk in your work directory to get recompiled.\n");
+        out.push('\n');
+        out.push_str(" To disable this warning set\n");
+        out.push_str("     warn_run_star_extras = .false.\n");
+        out.push_str(" in your star_job inlist.\n");
+        out.push('\n');
+        out.push_str(" MESA exited due to run_star_extras warning.\n");
+        print!("{out}");
+        return Err(StarError::Terminated {
+            model_number,
+            reason: String::from(
+                "MESA exited due to run_star_extras warning.",
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// `null_extras_startup` (`star/job/other_extras.f90:38-50`).
+///
+/// # Errors
+/// Returns the [`warn_run_star_extras`] stop when `warn` is set.
+pub fn null_extras_startup(
+    model: &StarModel,
+    _restart: bool,
+    warn: bool,
+) -> Result<(), StarError> {
+    warn_run_star_extras(warn, "extras_startup", model.model_number)
+}
+
+/// `null_extras_check_model` (`star/job/other_extras.f90:54-66`): returns
+/// `keep_going` (`:62`).
+///
+/// # Errors
+/// Returns the [`warn_run_star_extras`] stop when `warn` is set.
+pub fn null_extras_check_model(
+    model: &StarModel,
+    warn: bool,
+) -> Result<ExtrasDirective, StarError> {
+    let d = ExtrasDirective::KeepGoing;
+    warn_run_star_extras(warn, "extras_check_model", model.model_number)?;
+    Ok(d)
+}
+
+/// `null_extras_start_step` (`star/job/other_extras.f90:71-83`): returns
+/// `keep_going` (`:79`); its `warn_run_star_extras` call is commented out
+/// upstream (`:81`).
+#[must_use]
+pub const fn null_extras_start_step(_model: &StarModel) -> ExtrasDirective {
+    ExtrasDirective::KeepGoing
+}
+
+/// `null_extras_finish_step` (`star/job/other_extras.f90:88-100`): returns
+/// `keep_going` (`:96`).
+///
+/// # Errors
+/// Returns the [`warn_run_star_extras`] stop when `warn` is set.
+pub fn null_extras_finish_step(
+    model: &StarModel,
+    warn: bool,
+) -> Result<ExtrasDirective, StarError> {
+    let d = ExtrasDirective::KeepGoing;
+    warn_run_star_extras(warn, "extras_finish_step", model.model_number)?;
+    Ok(d)
+}
+
+/// `null_extras_after_evolve` (`star/job/other_extras.f90:103-114`).
+///
+/// # Errors
+/// Returns the [`warn_run_star_extras`] stop when `warn` is set.
+pub fn null_extras_after_evolve(
+    model: &StarModel,
+    warn: bool,
+) -> Result<(), StarError> {
+    warn_run_star_extras(warn, "extras_after_evolve", model.model_number)
+}
+
+/// `null_how_many_extra_history_columns`
+/// (`star/job/other_extras.f90:117-129`): returns `0` (`:125`).
+///
+/// # Errors
+/// Returns the [`warn_run_star_extras`] stop when `warn` is set.
+pub fn null_how_many_extra_history_columns(
+    model: &StarModel,
+    warn: bool,
+) -> Result<usize, StarError> {
+    warn_run_star_extras(
+        warn,
+        "how_many_extra_history_columns",
+        model.model_number,
+    )?;
+    Ok(0)
+}
+
+/// `null_data_for_extra_history_columns`
+/// (`star/job/other_extras.f90:132-146`): leaves `names` and `vals`
+/// unchanged.
+///
+/// # Errors
+/// Returns the [`warn_run_star_extras`] stop when `warn` is set.
+pub fn null_data_for_extra_history_columns(
+    model: &StarModel,
+    _names: &mut [String],
+    _vals: &mut [f64],
+    warn: bool,
+) -> Result<(), StarError> {
+    warn_run_star_extras(
+        warn,
+        "data_for_extra_history_columns",
+        model.model_number,
+    )
+}
+
+/// `null_how_many_extra_profile_columns`
+/// (`star/job/other_extras.f90:149-161`): returns `0` (`:157`).
+///
+/// # Errors
+/// Returns the [`warn_run_star_extras`] stop when `warn` is set.
+pub fn null_how_many_extra_profile_columns(
+    model: &StarModel,
+    warn: bool,
+) -> Result<usize, StarError> {
+    warn_run_star_extras(
+        warn,
+        "how_many_extra_profile_columns",
+        model.model_number,
+    )?;
+    Ok(0)
+}
+
+/// `null_data_for_extra_profile_columns`
+/// (`star/job/other_extras.f90:164-178`): leaves `names` and `vals`
+/// (`vals(nz, n)`, column-major) unchanged.
+///
+/// # Errors
+/// Returns the [`warn_run_star_extras`] stop when `warn` is set.
+pub fn null_data_for_extra_profile_columns(
+    model: &StarModel,
+    _names: &mut [String],
+    _vals: &mut [f64],
+    warn: bool,
+) -> Result<(), StarError> {
+    warn_run_star_extras(
+        warn,
+        "data_for_extra_profile_columns",
+        model.model_number,
+    )
+}
