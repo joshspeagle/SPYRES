@@ -159,7 +159,8 @@ def add_shares(row: dict[str, Any]) -> dict[str, Any]:
 
     Returns:
         ``row`` with ``lines_applicable``, ``pct_full``, ``pct_started``
-        (full or partial) and ``pct_oracle_exact`` (percent, one decimal).
+        (full or partial), ``pct_oracle_exact`` and ``pct_case_reached``
+        (percent, one decimal).
     """
     app = sum(
         int(row[f"lines_{lv}"])
@@ -174,6 +175,7 @@ def add_shares(row: dict[str, Any]) -> dict[str, Any]:
     row["pct_full"] = pct(full)
     row["pct_started"] = pct(full + int(row["lines_partial"]))
     row["pct_oracle_exact"] = pct(int(row["lines_oracle_exact"]))
+    row["pct_case_reached"] = pct(int(row["lines_case_reached"]))
     return row
 
 

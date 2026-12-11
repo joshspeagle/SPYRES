@@ -6,11 +6,13 @@ Every upstream source file in MESA release ``26.4.1`` (plus bundled ``GYRE``,
 recording its exact upstream line count, ``SHA-256`` digest, implementing
 ``SPYRES`` files, and routine mapping.
 
-The manifest holds no status (`#174`): how far a file is ported, oracle-checked
-and case-exercised is derived per routine by ``routine_table`` from the
-routine map, the declared N/A routines, and the verified oracle entries of
-the test taxonomy. The retired keys ``status``, ``evidence_artifacts``,
-``evidence_tests`` and ``harness_cases`` are rejected when parsing.
+The manifest holds no status (`#174`): how far a file is ported,
+oracle-checked and case-reached (MESA census) is derived per routine by
+``routine_table`` from the routine map, the declared N/A routines, the
+verified oracle entries of the test taxonomy, and the MESA gcov census
+joined with the strict passes of the case table. The retired keys
+``status``, ``evidence_artifacts``, ``evidence_tests`` and ``harness_cases``
+are rejected when parsing.
 """
 
 from __future__ import annotations

@@ -31,10 +31,17 @@ The oracle levels count a fully mapped routine only through a verified
 against printed MESA values. An exact entry credits ``oracle_exact`` only
 when its routine also passes the reach gate (`#1520`, ``_oracle_reach``):
 a routine with no reach entry, a stale one, or case-taken lines no oracle
-source reaches is reported as ``oracle_exact_unreached`` instead. The
-``exercised`` level needs the coverage job
-and is not computed. No status in the manifest is read as evidence of a
-routine.
+source reaches is reported as ``oracle_exact_unreached`` instead.
+
+The ``case_reached`` level (MESA census, ``_case_reached``) counts a fully
+mapped routine that MESA ``26.4.1`` executed in at least one case SPYRES
+reproduces bit for bit (a strict ``pass`` in the committed baseline).
+``case_reached_not_full`` counts the applicable routines such a case
+executed that are not mapped in full (partial, unmapped or deferred), and
+``case_reached_na`` those declared not applicable. This is
+MESA-side evidence: it does not show that the Rust counterpart ran
+(Rust coverage is the planned cross-check, `#1666`). No status in the
+manifest is read as evidence of a routine.
 
 Each file gets a status derived from its routines alone (see
 ``derived_status``); the hand-set ``status`` of the port manifest is not
@@ -56,6 +63,7 @@ import pathlib
 from typing import Any
 
 from spyres.testing.inventory import (
+    _case_reached,
     _oracle_provenance,
     _oracle_reach,
     _routine_call_gate,
@@ -81,6 +89,9 @@ LEVELS = (
     "oracle_exact",
     "oracle_exact_unreached",
     "oracle_print",
+    "case_reached",
+    "case_reached_not_full",
+    "case_reached_na",
 )
 # Derived file statuses, in display order (see `derived_status`).
 FILE_STATUSES = (
@@ -237,6 +248,7 @@ def build_table(
     gaps: list[tuple[str, str]] | None = None,
     na_entries: list[routine_na.NotApplicable] | None = None,
     reach_demoted: dict[str, str] | None = None,
+    case_reached: tuple[str, dict[str, int], int] | None = None,
 ) -> dict[str, Any]:
     """Derive the per-file, per-module, and engine routine table.
 
@@ -254,6 +266,9 @@ def build_table(
         reach_demoted: ``{routine id: reason}`` of exact ids that fail the
             reach gate (`#1520`); evaluated from the committed reach reports
             when ``None``. Pass ``{}`` to disable the gate.
+        case_reached: ``(state, {census key: strict-pass cases that ran
+            it}, strict-pass census cases)`` of ``_case_reached``; read
+            from the committed map and baseline when ``None``.
 
     Returns:
         JSON-serializable table with ``files``, ``modules``, ``engine`` and
@@ -271,6 +286,9 @@ def build_table(
             repo_root, exact_ids, lambda: exact_references(repo_root)
         )
     demoted = reach_demoted
+    if case_reached is None:
+        case_reached = _case_reached.reached_keys(repo_root)
+    reached_state, reached, reached_pass_cases = case_reached
     if gaps is None:
         gaps = routine_backlog.load_gap_cases(repo_root)
     if na_entries is None:
@@ -322,6 +340,12 @@ def build_table(
         unaccounted = {id(r) for r in routines} - mapped_ids - na_ids
         deferred_ids = unaccounted if is_deferred else set()
         unmapped_ids = set() if is_deferred else unaccounted
+        run_ids = {
+            id(r)
+            for r in routines
+            if f"{entry.upstream_path}:"
+            f"{routine_gate.canonical_routine_id(r, routines)}" in reached
+        }
         levels = {
             "full": full_ids,
             "partial": partial_ids,
@@ -331,6 +355,9 @@ def build_table(
             "oracle_exact_unreached": unreached_here,
             "oracle_print": print_here,
             "unmapped": unmapped_ids,
+            "case_reached": run_ids & full_ids,
+            "case_reached_not_full": run_ids - full_ids - na_ids,
+            "case_reached_na": run_ids & na_ids,
         }
         count = {k: len(v) for k, v in levels.items()}
         lines = {k: sum(own[i] for i in v) for k, v in levels.items()}
@@ -430,6 +457,9 @@ def build_table(
                 if v["routines_oracle_exact"]
                 or v["routines_oracle_exact_unreached"]
             },
+            "case_reached_state": reached_state,
+            "case_reached_pass_cases": reached_pass_cases,
+            "case_reached_census_cases": len(census["measured"]),
             "reach_demoted": len(demoted),
             "reach_demoted_by_reason": {
                 r: sum(1 for v in demoted.values() if v == r)
@@ -485,6 +515,7 @@ def _aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out["pct_lines_oracle_exact_unreached"] = _pct(
         out["lines_oracle_exact_unreached"], total
     )
+    out["pct_lines_case_reached"] = _pct(out["lines_case_reached"], total)
     return out
 
 
@@ -527,7 +558,10 @@ def _mod_row(label: str, m: dict[str, Any]) -> str:
         f"{m['pct_lines_oracle_exact']:.1f}% / "
         f"{m['pct_lines_oracle_print']:.1f}% | "
         f"{m['files_full']:,} / {m['files_partial']:,} / "
-        f"{m['files_absent']:,} |"
+        f"{m['files_absent']:,} | "
+        f"{m['routines_case_reached']:,} / "
+        f"{m['routines_case_reached_not_full']:,} / "
+        f"{m['routines_case_reached_na']:,} |"
     )
 
 
@@ -624,7 +658,23 @@ def render_markdown(table: dict[str, Any]) -> str:
         "(its module has no report, or the source has no Fortran driver) or "
         "incomplete (some case-taken lines are unreached), or the report is "
         "stale. It is not counted as `oracle exact`.",
-        "* `exercised` (reached by a strict-pass history case) is not derived.",
+        "* `case-reached (MESA census)`: the routine is mapped in full and "
+        "MESA 26.4.1 executed at least one of its lines (gcov census, "
+        "#1520) in a case SPYRES reproduces bit for bit (a strict `pass` in "
+        "the committed baseline). `case-reached, not mapped in full` counts "
+        "the partial, unmapped and deferred routines such a case executed, "
+        "and `case-reached, N/A` the routines declared not applicable that "
+        "it executed. This is MESA-side "
+        "evidence only: it shows that MESA ran the routine in a case whose "
+        "full history SPYRES reproduces exactly, not that the Rust "
+        "counterpart ran. Rust line coverage of the strict nightly is the "
+        "planned cross-check (#1666).",
+        "",
+        f"Case-reached map: `{_case_reached.CASE_REACHED_RELPATH}`, state "
+        f"`{head['case_reached_state']}`, "
+        f"{head['case_reached_pass_cases']} of "
+        f"{head['case_reached_census_cases']} census cases are strict "
+        "passes. Any state but `current` credits no routine.",
         "",
         f"{head['files_not_in_inventory']} manifest files are not in the "
         "inventory (C sources and STELLA `.trf` files) and are excluded from "
@@ -649,6 +699,12 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"lines (#1520) | {eng['lines_oracle_exact_unreached']:,} |",
         f"| Lines in routines with print-precision oracle evidence only | "
         f"{eng['lines_oracle_print']:,} |",
+        f"| Lines in case-reached routines (MESA census) | "
+        f"{eng['lines_case_reached']:,} |",
+        f"| Lines in case-reached routines not mapped in full | "
+        f"{eng['lines_case_reached_not_full']:,} |",
+        f"| Lines in case-reached routines declared N/A | "
+        f"{eng['lines_case_reached_na']:,} |",
         f"| Line-weighted full-mapping fraction (all lines) | "
         f"{eng['pct_lines_full']:.1f}% |",
         f"| Line-weighted partial-mapping fraction (all lines) | "
@@ -676,6 +732,10 @@ def render_markdown(table: dict[str, Any]) -> str:
         f"{eng['routines_oracle_print']:,} |",
         f"| Routines with exact oracle rows demoted by the reach gate "
         f"(#1520) | {eng['routines_oracle_exact_unreached']:,} |",
+        f"| Case-reached routines, MESA census (mapped in full / not / "
+        f"N/A) | {eng['routines_case_reached']:,} / "
+        f"{eng['routines_case_reached_not_full']:,} / "
+        f"{eng['routines_case_reached_na']:,} |",
         "",
         "The line-weighted figures count only the own lines of routines "
         "that carry the named evidence; the mapping levels are not a "
@@ -728,10 +788,10 @@ def render_markdown(table: dict[str, Any]) -> str:
         "Lines full | Lines partial | Lines deferred | Lines N/A | "
         "Lines unmapped | Outside routines | Full | Partial | Deferred | "
         "Full excl. N/A | Oracle (exact / print) | "
-        "Files full / partial / absent |",
+        "Files full / partial / absent | Case-reached (full / not / N/A) |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
         "---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
-        "---: | ---: | ---: | ---: |",
+        "---: | ---: | ---: | ---: | ---: |",
     ]
     lines.extend(_mod_row(f"`{m}`", row) for m, row in table["modules"].items())
     lines += [

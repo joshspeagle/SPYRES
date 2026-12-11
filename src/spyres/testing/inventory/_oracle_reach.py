@@ -35,6 +35,8 @@ from collections.abc import Callable
 from typing import Any
 
 REACH_RELDIR = "benchmarks/dashboard/reach"
+# Files of the reach directory that are not per-module reach reports.
+NOT_REPORTS = ("census.toml", "case_reached.toml")
 
 
 def load_reports(repo_root: pathlib.Path) -> list[dict[str, Any]]:
@@ -44,7 +46,7 @@ def load_reports(repo_root: pathlib.Path) -> list[dict[str, Any]]:
         return []
     out = []
     for path in sorted(root.glob("*.toml")):
-        if path.name == "census.toml":
+        if path.name in NOT_REPORTS:
             continue
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         data["_module"] = path.stem

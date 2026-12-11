@@ -38,11 +38,12 @@ def _fmt_mod_row(label: str, r: dict[str, Any], bold: bool = False) -> str:
         f"{r['routines_deferred_scope']:,} | "
         f"{r['routines_oracle_exact']:,} | "
         f"{r['routines_oracle_exact_unreached']:,} | "
+        f"{r['routines_case_reached']:,} | "
         f"{r['files_full']:,} / {r['files_partial']:,} / "
         f"{r['files_absent']:,} | "
         f"{r['rust_lines']:,} | {r['python_jax_lines']:,} | "
         f"{r['pct_full']:.1f}% | {r['pct_started']:.1f}% | "
-        f"{r['pct_oracle_exact']:.1f}% |"
+        f"{r['pct_oracle_exact']:.1f}% | {r['pct_case_reached']:.1f}% |"
     )
 
 
@@ -203,6 +204,13 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         f"{in_scope_tot['lines_oracle_exact']:,} / "
         f"{in_scope_tot['lines_applicable']:,} "
         f"({in_scope_tot['pct_oracle_exact']:.1f}%) | {rt_link} |",
+        f"| Routine lines case-reached, MESA census ({n_scope} modules; "
+        "MESA ran the routine in a case SPYRES reproduces bit for bit, "
+        "which does not show the Rust counterpart ran, "
+        f"{_issue_link(1666)}) | "
+        f"{in_scope_tot['lines_case_reached']:,} / "
+        f"{in_scope_tot['lines_applicable']:,} "
+        f"({in_scope_tot['pct_case_reached']:.1f}%) | {rt_link} |",
         "| Routines full / partial / exact oracle "
         f"({n_scope} modules) | "
         f"{in_scope_tot['routines_full']:,} / "
@@ -256,14 +264,20 @@ def _render_headline_and_modules(data: dict[str, Any]) -> list[str]:
         "small one. Lines outside any routine (declarations, module "
         "headers, data) belong to no routine and are left out. A file is "
         "`full` when every applicable routine is full, `absent` when none "
-        "is mapped, and `partial` otherwise.",
+        "is mapped, and `partial` otherwise. A full routine is "
+        "`case-reached (MESA census)` when MESA `26.4.1` executed it (gcov "
+        f"census, {_issue_link(1520)}) in a case SPYRES reproduces bit for "
+        "bit (a strict pass in the committed baseline). That is MESA-side "
+        "evidence only: it does not show that the Rust counterpart ran "
+        f"({_issue_link(1666)} plans the Rust coverage cross-check).",
         "",
         "| Module | Upstream LOC | Routines | Full | Partial | Unmapped | "
         "N/A | Deferred (#172) | Exact oracle | Exact, held by reach gate | "
-        "Files full / partial / absent | "
-        "Rust LOC | Python/JAX LOC | % Full | % Started | % Exact oracle |",
+        "Case-reached (MESA census) | Files full / partial / absent | "
+        "Rust LOC | Python/JAX LOC | % Full | % Started | % Exact oracle | "
+        "% Case-reached |",
         "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
-        "---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         *(_fmt_mod_row(str(r["module"]), r) for r in rows),
         _fmt_mod_row(
             "Subtotal: star + star_data + binary + astero", eng, bold=True
