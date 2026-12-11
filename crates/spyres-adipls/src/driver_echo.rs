@@ -9,7 +9,7 @@ use super::CtlSaved;
 use crate::controls::AdiplsControlState;
 use crate::error::AdiplsError;
 use crate::parser::AdiplsInput;
-use crate::print::{fi, fr, fs, istdou, istdpr, wfmt, wlist};
+use crate::print::{fi, fr, fs, fu, istdou, istdpr, wfmt, wlist};
 use crate::tap::AdiStatusLogEntry;
 
 /// `data tail /'    @'/` (`adipls.c.d.f:24, 114`).
@@ -70,6 +70,274 @@ pub(super) fn ou_then_pr(
         wfmt(pr, fmt, items)?;
     }
     Ok(())
+}
+
+/// The banner of `setups_adi`, which the caller runs just before, and the
+/// printed output of the parameter-reading call `adipls(1, ...)` with
+/// `init_paramset = 0` (`adipls.c.d.f:471-478, 1050-1233`): the entry
+/// banner, the list of files, `ofiles` (which fills `cofile`), and, before
+/// each `read` of a section that `cntrd` selects, its prompt and the
+/// current values of its variables. Those are the defaults of
+/// `adipls.c.d.f:515-990` (the `Default` of each section), except `cntrd`
+/// itself, which is printed before it is read, and `istdpr`, which has no
+/// default there and is printed as `common/cstdio/` holds it. Reading the
+/// output section sets `istdpr` (`:1177`), and the call ends with
+/// `End parameter input` and `res_adipar(1, ...)` (`:1215-1227`).
+///
+/// # Errors
+/// The errors of `ofiles` (#169) and of the print engine.
+#[allow(clippy::too_many_lines)]
+pub(super) fn parameter_call(
+    input: &AdiplsInput,
+    cofile: &mut crate::adipls_ofiles::Cofile,
+) -> Result<(), AdiplsError> {
+    use crate::parser::{
+        AdiplsCstControls, AdiplsDgnControls, AdiplsDsnControls,
+        AdiplsIntControls, AdiplsModControls, AdiplsOscControls,
+        AdiplsOutControls, AdiplsRotControls,
+    };
+    // `setups_adi`, which the caller runs first (`setups_adi.c.d.f:56,
+    // 73-76`).
+    wfmt(
+        istdou(),
+        "(//61('*')//' In this version, the maximum number of mesh points is',i7/' Maximum number of modes for internal storage is',i7//61('*'))",
+        &[
+            fu(crate::rhs::ADIPLS_NNMAX),
+            fu(crate::rhs::ADIPLS_NOBS_STMAX),
+        ],
+    )?;
+    entering(1)?;
+    let ou = istdou();
+    for line in [" Files needed:", " Model input on unit imlds (default 2)"] {
+        wlist(ou, &[fs(line)])?;
+    }
+    wlist(
+        ou,
+        &[
+            fs(" Trial frequency input on unit itrds (default 10)."),
+            fs(" Optional."),
+        ],
+    )?;
+    for line in [
+        " Grand summary on unit idsgsm (default 11).",
+        " Short summary on unit idsssm (default 15).",
+        " Eigenfunction on unit idsefn (default 4) (optional).",
+        " Rotational kernel on unit idsrkr (default 12) (optional).",
+        " Gamma1 kernel on unit idsgkr (default 13) (optional).",
+        " Printed output on unit istdpr, if not default",
+    ] {
+        wlist(ou, &[fs(line)])?;
+    }
+    cofile.ofiles(&input.files)?;
+    // Label 6 (`:1072-1078`): `cntrd` holds its default when it is printed.
+    wfmt(
+        ou,
+        "(//' ----------------------------------------------'//)",
+        &[],
+    )?;
+    wlist(ou, &[fs(" cntrd?")])?;
+    wlist(ou, &[fs(&format!("{:<50}", "mod.osc.int.out.dgn"))])?;
+    let s = &input.cntrd;
+    if s.dsn {
+        let d = AdiplsDsnControls::default();
+        wlist(ou, &[fs("idsgsm, idsssm, idsefn, idsrkr, idsgkr, idslog?")])?;
+        wlist(
+            ou,
+            &[
+                fi(d.idsgsm),
+                fi(d.idsssm),
+                fi(d.idsefn),
+                fi(d.idsrkr),
+                fi(d.idsgkr),
+                fi(d.idslog),
+            ],
+        )?;
+    }
+    if s.model {
+        let m = AdiplsModControls::default();
+        wlist(ou, &[fs(" ifind,xmod,imlds,in,nprmod?")])?;
+        wlist(
+            ou,
+            &[
+                fi(m.ifind),
+                fr(m.xmod),
+                fi(m.imlds),
+                fi(m.in_step),
+                fi(m.nprmod),
+            ],
+        )?;
+        wlist(ou, &[fs(" xtrnct,ntrnsf,imdmod?")])?;
+        wlist(ou, &[fr(m.xtrnct), fi(m.ntrnsf), fi(m.imdmod)])?;
+    }
+    if s.osc {
+        let o = AdiplsOscControls::default();
+        wlist(ou, &[fs(" el,nsel,els1,dels,dfsig1,dfsig2,nsig1,nsig2?")])?;
+        wlist(
+            ou,
+            &[
+                fr(o.el),
+                fi(o.nsel),
+                fr(o.els1),
+                fr(o.dels),
+                fr(o.dfsig1),
+                fr(o.dfsig2),
+                fi(o.nsig1),
+                fi(o.nsig2),
+            ],
+        )?;
+        wlist(ou, &[fs(" itrsig,sig1,istsig,inomd1,itrds?")])?;
+        wlist(
+            ou,
+            &[
+                fi(o.itrsig),
+                fr(o.sig1),
+                fi(o.istsig),
+                fi(o.inomd1),
+                fi(o.itrds),
+            ],
+        )?;
+        wlist(ou, &[fs(" dfsig,nsig,iscan,sig2?")])?;
+        wlist(ou, &[fr(o.dfsig), fi(o.nsig), fi(o.iscan), fr(o.sig2)])?;
+        wlist(ou, &[fs(" eltrw1, eltrw2, sgtrw1, sgtrw2?")])?;
+        wlist(
+            ou,
+            &[fr(o.eltrw1), fr(o.eltrw2), fr(o.sgtrw1), fr(o.sgtrw2)],
+        )?;
+    }
+    if s.rot {
+        let r = AdiplsRotControls::default();
+        wlist(ou, &[fs(" irotsl, em, nsem, ems1, dems?")])?;
+        wlist(
+            ou,
+            &[fi(r.irotsl), fr(r.em), fi(r.nsem), fr(r.ems1), fr(r.dems)],
+        )?;
+    }
+    if s.cst {
+        wlist(ou, &[fs(" cgrav?")])?;
+        wlist(ou, &[fr(AdiplsCstControls::default().cgrav)])?;
+    }
+    if s.int {
+        let i = AdiplsIntControls::default();
+        wlist(ou, &[fs(" iplneq,iturpr,icow,alb?")])?;
+        wlist(ou, &[fi(i.iplneq), fi(i.iturpr), fi(i.icow), fr(i.alb)])?;
+        wlist(ou, &[fs(" istsbc,fctsbc,ibotbc,fcttbc?")])?;
+        wlist(
+            ou,
+            &[fi(i.istsbc), fr(i.fctsbc), fi(i.ibotbc), fr(i.fcttbc)],
+        )?;
+        wlist(
+            ou,
+            &[fs(" mdintg,iriche,xfit,fcnorm,eps,epssol,itmax,dsigre?")],
+        )?;
+        wlist(
+            ou,
+            &[
+                fi(i.mdintg),
+                fi(i.iriche),
+                fr(i.xfit),
+                fr(i.fcnorm),
+                fr(i.eps),
+                fr(i.epssol),
+                fi(i.itmax),
+                fr(i.dsigre),
+            ],
+        )?;
+        wlist(ou, &[fs(" fsig,dsigmx,irsevn,xmnevn,nftmax,itsord?")])?;
+        wlist(
+            ou,
+            &[
+                fr(i.fsig),
+                fr(i.dsigmx),
+                fi(i.irsevn),
+                fr(i.xmnevn),
+                fi(i.nftmax),
+                fi(i.itsord),
+            ],
+        )?;
+    }
+    if s.out {
+        let o = AdiplsOutControls::default();
+        wlist(ou, &[fs(" istdpr,nout,nprcen,irsord,iekinr?")])?;
+        wlist(
+            ou,
+            &[
+                fi(istdpr()),
+                fi(o.nout),
+                fi(o.nprcen),
+                fi(o.irsord),
+                fi(o.iekinr),
+            ],
+        )?;
+        crate::print::set_istdpr(input.out.istdpr);
+        wlist(ou, &[fs(" iper,ivarf,kvarf,npvarf,nfmode?")])?;
+        wlist(
+            ou,
+            &[
+                fi(o.iper),
+                fi(o.ivarf),
+                fi(o.kvarf),
+                fi(o.npvarf),
+                fi(o.nfmode),
+            ],
+        )?;
+        wlist(ou, &[fs(" irotkr,nprtkr,igm1kr,npgmkr,ispcpr?")])?;
+        wlist(
+            ou,
+            &[
+                fi(o.irotkr),
+                fi(o.nprtkr),
+                fi(o.igm1kr),
+                fi(o.npgmkr),
+                fi(o.ispcpr),
+            ],
+        )?;
+        wlist(
+            ou,
+            &[
+                fs("icaswn, sigwn1, sigwn2, frqwn1, frqwn2, "),
+                fs("iorwn1, iorwn2, frlwn1, frlwn2?"),
+            ],
+        )?;
+        wlist(
+            ou,
+            &[
+                fi(o.icaswn),
+                fr(o.sigwn1),
+                fr(o.sigwn2),
+                fr(o.frqwn1),
+                fr(o.frqwn2),
+                fi(o.iorwn1),
+                fi(o.iorwn2),
+                fr(o.frlwn1),
+                fr(o.frlwn2),
+            ],
+        )?;
+    }
+    if s.dgn {
+        let g = AdiplsDgnControls::default();
+        wlist(ou, &[fs(" itssol,idgtss,moddet,iprdet,npout?")])?;
+        wlist(
+            ou,
+            &[
+                fi(g.itssol),
+                fi(g.idgtss),
+                fi(g.moddet),
+                fi(g.iprdet),
+                fi(g.npout),
+            ],
+        )?;
+        wlist(ou, &[fs(" imstsl,imissl,imjssl,idgnrk?")])?;
+        wlist(
+            ou,
+            &[fi(g.imstsl), fi(g.imissl), fi(g.imjssl), fi(g.idgnrk)],
+        )?;
+    }
+    let pr = istdpr();
+    wfmt(ou, "(//' End parameter input')", &[])?;
+    if pr > 0 && pr != ou {
+        wfmt(pr, "(//' End parameter input')", &[])?;
+    }
+    res_adipar(1)
 }
 
 /// The per-call values of the parameters that the echo prints, as they

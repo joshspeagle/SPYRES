@@ -1946,9 +1946,13 @@ fn unformatted_records(bytes: &[u8]) -> Vec<Vec<u8>> {
 /// `:2020-2042`): the first call writes the grand summary `csummm` of every
 /// mode to `agsm.mesa` (`sigout.c.d.f:355-359`). Label 90 closes the unit,
 /// and since `openfc` does not reopen the same unit and file, the second
-/// call's records go to the implicitly opened `fort.11`. `istdpr = 9` is
-/// written to `fort.9` before `openfc` connects it to `ttt.adipls.prt`, and
-/// the status log, not listed in `ofiles`, is `adipls-status.log`.
+/// call's records go to the implicitly opened `fort.11`. The parameter
+/// call left `istdpr = 9` in `common/cstdio/` (`adipls.c.d.f:1177`), and
+/// with no caller resetting it, unit 9 is the implicitly opened `fort.9`
+/// for `End parameter input` and `res_adipar` (`:1215-1227`), the entry
+/// banner of the first call (`:474-478`) and `Change istdpr` (`:1256`),
+/// until `openfc` connects it to `ttt.adipls.prt`. The status log, not
+/// listed in `ofiles`, is `adipls-status.log`.
 #[test]
 fn library_calls_write_grand_summaries_then_fort_units() {
     let (data, x, aa) = build_polytrope_n3_amdl(401);
@@ -1989,7 +1993,7 @@ fn library_calls_write_grand_summaries_then_fort_units() {
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("fort.9")).unwrap(),
-        "\n\n Change istdpr to  9\n"
+        "\n\n End parameter input\n Enter res_adipar with i_param =           1\n\n\n --------------------------------------------------\n Entering adipls with parameter passing\n i_paramset = 1\n\n\n\n Change istdpr to  9\n"
     );
     assert!(std::fs::read_to_string(dir.join("ttt.adipls.prt"))
         .unwrap()

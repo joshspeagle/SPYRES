@@ -21,8 +21,8 @@
 //! - [`lir`] and [`lir1`] (`adipls/adipack.c/gensr/lir.d.f`)
 
 use crate::error::AdiplsError;
-use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 use crate::print;
+use spyres_math::{f_add_mesa, f_div_mesa, f_mul_mesa, f_sub_mesa};
 
 /// Zero the first `nn` elements of `a`, matching `zero` (`adipls/adipack.c/gensr/zero.d.f:1-23`).
 pub fn zero(a: &mut [f64], nn: usize) {

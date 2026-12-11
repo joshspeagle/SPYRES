@@ -93,7 +93,8 @@ pub use adipls_srdist::{
     test_mono, testcg, tstaml,
 };
 pub use adipls_srdist_main::{
-    srdist, SrdistArrays, SrdistState, COMGRP_NNMAX, SRDIST_NNMAX,
+    srdist, srdist_parameter_call_records, SrdistArrays, SrdistState,
+    COMGRP_NNMAX, SRDIST_NNMAX,
 };
 pub use controls::{
     dfsig_from_delta_nu, resolve_store_model_flags, set_adipls_controls,

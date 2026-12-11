@@ -10,10 +10,16 @@
 //! without `-finit-*` options (`adipls/make/makefile_adipls:77-89`), so every
 //! local starts as zero in `.bss` and keeps its value between calls.
 //! [`SrdistState`] holds those values. Arrays keep the Fortran column-major
-//! layout and are indexed from one as upstream does. The `write` diagnostics,
-//! including the diagnostic files `ttt.adimesh`, `ttt.xsi1`, `ttt.xsi2` and
-//! `ttt.redistrb.out` (`srdist.c.d.f:63-70, 627-640, 960-967`), are not
-//! reproduced.
+//! layout and are indexed from one as upstream does. The printed output of
+//! the parameter-reading first call is [`srdist_parameter_call_records`].
+//! The `write` diagnostics of the later calls, including the diagnostic
+//! files `ttt.adimesh`, `ttt.xsi1`, `ttt.xsi2` and `ttt.redistrb.out`
+//! (`srdist.c.d.f:63-70, 627-640, 960-967`), are not reproduced: no MESA
+//! `26.4.1` test case makes those calls. `astero_adipls`, the one case that
+//! reads `redistrb.c.pruned.in`, passes `do_restribute_mesh = .false.` from
+//! its `run_star_extras.f90`, and its reference run leaves no
+//! `ttt.redistrb.out`, which a later call with astero's `istdpr` opens
+//! (`:81-86`).
 
 #![allow(
     clippy::similar_names,
@@ -28,6 +34,7 @@
     clippy::cognitive_complexity
 )]
 
+use crate::adipls_ofiles::UnitWrite;
 use crate::adipls_srdist::{
     cont_ccore, cont_rcore, rescale_mesh, resdsc, resexp, rseta4, stcvzb,
     test_mono, testcg,
@@ -144,6 +151,135 @@ pub struct SrdistArrays<'a> {
     pub omgrtp: &'a mut [f64],
     /// `common/cstdio/ istdpr` (only its sign matters here).
     pub istdpr: i32,
+}
+
+/// `istdpr_def` of `common/cstdio_def/` (`adipls/adipack.c/gensr/blstio.f:21-22`).
+const ISTDPR_DEF: i32 = 6;
+
+/// The records printed by the parameter-reading call `srdist(1, ...)` with
+/// `i_inout = 0` and `init_paramset = 0` (`srdist.c.d.f:71-75, 213-232,
+/// 335-366`), with the units `istdou` and `istdpr` of `common/cstdio/`:
+/// the entry banner, before each `read` its prompt and the current values
+/// of its variables, which are the defaults of `:98-195` (the
+/// [`RedistrbInput`] default; the prompt of the third read follows the
+/// `icase` just read), the discontinuity criterion message (`:335-341`),
+/// `End parameter input` and the exit banner. `cfg` is the result of the
+/// reads ([`crate::parser::parse_redistrb_pruned_in`]).
+///
+/// # Errors
+/// [`AdiplsError::UnsupportedControl`] when `istdpr` is positive and not
+/// `6`: upstream then opens `ttt.redistrb.out` on unit `istdpr`
+/// (`:81-86`), which this port of the parameter call does not do (#147).
+pub fn srdist_parameter_call_records(
+    cfg: &RedistrbInput,
+    istdou: i32,
+    istdpr: i32,
+) -> Result<Vec<UnitWrite>, AdiplsError> {
+    use crate::print::{fi, fr, fs, wfmt, wlist};
+    if istdpr != ISTDPR_DEF && istdpr > 0 {
+        return Err(AdiplsError::UnsupportedControl {
+            control: "istdpr",
+            message: format!(
+                "istdpr = {istdpr}: the srdist parameter call with istdpr \
+                 /= istdpr_def opens ttt.redistrb.out (srdist.c.d.f:81-86), \
+                 which is not ported (#171)"
+            ),
+        });
+    }
+    let d = RedistrbInput::default();
+    let (res, records) = crate::print::with_print(istdou, istdpr, || {
+        const F_ENTER: &str = "(//' --------------------------------------------------'/' Entering srdist'/)";
+        wfmt(istdou, F_ENTER, &[])?;
+        if istdpr > 0 && istdpr != istdou {
+            wfmt(istdpr, F_ENTER, &[])?;
+        }
+        wlist(istdou, &[fs("nn,icnmsh?")])?;
+        wlist(istdou, &[fi(d.nn), fi(d.icnmsh)])?;
+        wlist(
+            istdou,
+            &[fs("icase,icvzbn,nsmth,xdisc,dlxdsc,dlgrmx,cacvzb?")],
+        )?;
+        wlist(
+            istdou,
+            &[
+                fi(d.icase),
+                fi(d.icvzbn),
+                fi(d.nsmth),
+                fr(d.xdisc),
+                fr(d.dlxdsc),
+                fr(d.dlgrmx),
+                fr(d.cacvzb),
+            ],
+        )?;
+        let prompt = if cfg.icase < 100 {
+            "cg,cx,ca,cdgr,cddgr,cdg,alphsf,adda4,accrmn?"
+        } else {
+            "cg,cx,ca,sig1,sig2,lmax,alphsf,adda4,accrmn?"
+        };
+        wlist(istdou, &[fs(prompt)])?;
+        wlist(
+            istdou,
+            &[
+                fr(d.cg),
+                fr(d.cx),
+                fr(d.ca),
+                fr(d.cdgr),
+                fr(d.cddgr),
+                fr(d.cdg),
+                fr(d.alphsf),
+                fr(d.adda4),
+                fr(d.accrmn),
+            ],
+        )?;
+        wlist(istdou, &[fs("nout,cn,irsu,unew,iresa4   ?")])?;
+        wlist(
+            istdou,
+            &[fi(d.nout), fr(d.cn), fi(d.irsu), fr(d.unew), fi(d.iresa4)],
+        )?;
+        wlist(istdou, &[fs("nmodel,kmodel,itsaml,ioldex,idsin,idsout?")])?;
+        wlist(
+            istdou,
+            &[
+                fi(d.nmodel),
+                fi(d.kmodel),
+                fi(d.itsaml),
+                fi(d.ioldex),
+                fi(d.idsin),
+                fi(d.idsout),
+            ],
+        )?;
+        // `:335-341`, before `ndisca` is raised to 20 (`:345`).
+        if istdpr > 0 && cfg.ndisc < 0 {
+            wfmt(
+                istdpr,
+                "(/' Using new discontinuity criterion, ndisc =',i4)",
+                &[fi(cfg.ndisc.wrapping_neg())],
+            )?;
+        } else if istdpr > 0 && cfg.ndisc > 0 {
+            wfmt(
+                istdpr,
+                "(/' **** Warning: using old discontinuity criterion,',' ndisc =',i4)",
+                &[fi(cfg.ndisc)],
+            )?;
+        }
+        wfmt(istdou, "(//' End parameter input')", &[])?;
+        if istdpr > 0 {
+            wfmt(istdpr, "(//' End parameter input')", &[])?;
+        }
+        if istdpr > 0 && istdou != istdpr {
+            wfmt(
+                istdpr,
+                "(//' Exiting srdist'/' --------------------------------------------------'/)",
+                &[],
+            )?;
+        }
+        wfmt(
+            istdou,
+            "(//' Exiting srdist'/' --------------------------------------------------')",
+            &[],
+        )
+    });
+    res.map(|()| records)
 }
 
 fn oob(what: &str, lines: &str) -> AdiplsError {

@@ -168,13 +168,30 @@ fn cofile_overflow(routine: &str, lines: &str) -> AdiplsError {
 }
 
 impl Cofile {
-    /// `ofiles` (`ofiles.c.f:61-73`): append the `(unit, file)` pairs of the
-    /// parameter input, which the parser has read up to the first negative
-    /// unit or end of input, with `'0'` already replaced by `/dev/null`.
+    /// `ofiles` (`ofiles.c.f:1-87`): write the input-format notes to
+    /// `istdou` (`:56-59`), append the `(unit, file)` pairs of the parameter
+    /// input, which the parser has read up to the first negative unit or
+    /// end of input, with `'0'` already replaced by `/dev/null` (`:61-73`),
+    /// and list every entry on `istdou` (`:79-86`).
     ///
     /// # Errors
     /// Returns an error past 99 entries (#169).
     pub fn ofiles(&mut self, files: &[AdiFileUnit]) -> Result<(), AdiplsError> {
+        let istdou = print::istdou();
+        print::wlist(
+            istdou,
+            &[print::fs("Input format: <unit number>   <file name>")],
+        )?;
+        print::wlist(
+            istdou,
+            &[print::fs("input ends with EOF or a line containing -1.")],
+        )?;
+        print::wlist(
+            istdou,
+            &[print::fs(
+                "if file name is given as 0, /dev/null is used for the file.",
+            )],
+        )?;
         for f in files {
             if self.nfiles >= COFILE_MAX {
                 return Err(cofile_overflow("ofiles", "70-72"));
@@ -183,6 +200,18 @@ impl Cofile {
             self.ids[self.nfiles - 1] = f.unit;
             self.file[self.nfiles - 1] = char280(&f.path);
         }
+        // `100 format(/' files set in s/r ofiles:'/)`, then `110 format(i3,
+        // 2x,'''',a,'''      @')` with the whole `character*280` name, and
+        // `120 format('-1      ''''          @')`.
+        print::wfmt(istdou, "(/' files set in s/r ofiles:'/)", &[])?;
+        for n in 0..self.nfiles {
+            print::wfmt(
+                istdou,
+                "(i3,2x,'''',a,'''      @')",
+                &[print::fi(self.ids[n]), print::fs(&pad280(&self.file[n]))],
+            )?;
+        }
+        print::wfmt(istdou, "('-1      ''''          @')", &[])?;
         Ok(())
     }
 

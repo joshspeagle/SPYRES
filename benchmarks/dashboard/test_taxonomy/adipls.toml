@@ -364,3 +364,26 @@ language = "rust"
 module = "adipls"
 kind = "oracle"
 provenance = "MESA 26.4.1 ADIPLS text and short-summary outputs of the five astero cases (ttt.adipls.prt, fort.9, adipls.stdout, adipls-status.log, ttt.adipls.ssm, fort.15) stored in benchmarks/fortran_mesa/adipls_text_outputs and compared byte for byte (writer adipls/adipack.c/adipls/sigout.c.d.f); ssm word 7 masked (deferred #1654)"
+
+[[tests]]
+path = "crates/spyres-adipls/tests/adipls/parameter_call.rs"
+language = "rust"
+module = "adipls"
+kind = "oracle"
+provenance = "MESA 26.4.1 standard output of the parameter-reading calls of adipls (with setups_adi and ofiles; five astero cases, byte-identical) and srdist (astero_adipls), stored in benchmarks/fortran_mesa/adipls_setup_stdout and compared byte for byte"
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_setup_stdout/parameter_call.txt"
+recipe = "benchmarks/fortran_mesa/recipes/adipls_setup_stdout.toml"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adipls/adipls.c.d.f::adipls",
+]
+
+[[tests.oracles]]
+reference = "benchmarks/fortran_mesa/adipls_setup_stdout/srdist_parameter_call.txt"
+recipe = "benchmarks/fortran_mesa/recipes/adipls_setup_stdout.toml"
+precision = "exact"
+routines = [
+  "adipls/adipack.c/adiajobs/sr/srdist.c.d.f::srdist",
+]
