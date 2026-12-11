@@ -688,3 +688,17 @@ fn test_extras_terminate_without_code_saves_despite_required_code_string() {
     assert!(rep.termination_code_opt().is_none());
     assert!(tmp.root.join("stage_end.mod").is_file());
 }
+
+#[test]
+fn test_empty_photo_directory_fails_like_mesa_mkdir_of_empty_name() {
+    // `output_to_file` calls `mkdir('')`, which fails and stops the run
+    // with `mesa_error` (`star/private/evolve_support.f90:291`,
+    // `utils/public/utils_lib.f90:856-861`); nothing is written.
+    let (tmp, _bundle, mut model, _) = setup_stage("empty_photo_dir", "", "");
+    model.controls.output.photo_directory = String::new();
+    let res = write_photo_to_case_dir(&model, &tmp.root, "");
+    assert!(
+        matches!(&res, Err(StarError::IoError(msg)) if msg.contains("mkdir failed for ''")),
+        "{res:?}"
+    );
+}

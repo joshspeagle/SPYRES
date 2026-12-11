@@ -205,8 +205,8 @@ pub(super) fn surface_cut_directive(
                     ExtrasDirective::TerminateBlank
                 }
                 // `extras_finish_step = terminate` with no
-                // `s% termination_code` (`make_co_wd/src/
-                // run_star_extras.f90:207-211`).
+                // `s% termination_code`
+                // (`star/test_suite/make_co_wd/src/run_star_extras.f90:207-211`).
                 _ => ExtrasDirective::Terminate(String::new()),
             }
         }

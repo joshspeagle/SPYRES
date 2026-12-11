@@ -13,11 +13,11 @@ use crate::evolve::struct_burn_mix::{
 };
 pub use crate::evolve::support::snapshot_step_old_extras;
 use crate::evolve::support::{
-    apply_step_pre_physics_with_extras, record_start_of_step_energy_integrals,
-    remesh_star_before_step, set_start_of_step_info, set_vars_for_new_step,
-    set_vars_for_new_try, snapshot_step_start_extras,
-    update_rsp_step_energy_conservation, update_step_energy_conservation,
-    StartOfStepCall,
+    apply_step_pre_physics_with_extras, prepare_for_new_step_failed,
+    record_start_of_step_energy_integrals, remesh_star_before_step,
+    set_start_of_step_info, set_vars_for_new_step, set_vars_for_new_try,
+    snapshot_step_start_extras, update_rsp_step_energy_conservation,
+    update_step_energy_conservation, StartOfStepCall,
 };
 use crate::evolve::termination::{do_check_limits, LimitCheckOutcome};
 use crate::evolve::timestep::TimestepAction;
@@ -442,8 +442,11 @@ fn star_evolve_step_part1_inner(
     // both stars before remeshing them, `#363`).
     if first_try && prepare_new_step {
         if let Err(e) = set_rho_to_dm_div_dv_for_new_step(model) {
-            set_nonzero_ierr_if_retriable(model, &e);
-            return Err(e);
+            return Err(prepare_for_new_step_failed(
+                model,
+                "use_xh_to_set_rho_to_dm_div_dV ierr",
+                e,
+            ));
         }
         // Store mesh info for the ST time smoothing (`evolve.f90:1859-1879`).
         crate::rotation::mix_info::store_prev_mesh_st_info(model);
@@ -460,9 +463,8 @@ fn star_evolve_step_part1_inner(
             match remesh_star_before_step(model, dt_prev) {
                 Ok(res) => res,
                 Err(e) => {
+                    // `result_reason` is set by `remesh_star_before_step`.
                     model.aux.okay_to_set_mlt_vc = true;
-                    model.aux.step_hist.result_reason =
-                        ResultReason::AdjustMeshFailed;
                     return Err(e);
                 }
             }
@@ -476,8 +478,11 @@ fn star_evolve_step_part1_inner(
     if first_try {
         if let Err(e) = set_vars_for_new_step(model) {
             model.aux.okay_to_set_mlt_vc = true;
-            set_nonzero_ierr_if_retriable(model, &e);
-            return Err(e);
+            return Err(prepare_for_new_step_failed(
+                model,
+                "set_vars_if_needed ierr",
+                e,
+            ));
         }
         // `call set_phot_info(s)  ! this sets Teff and other stuff`
         // (`star/private/evolve.f90:1893`), before `new_generation` copies
@@ -497,7 +502,9 @@ fn star_evolve_step_part1_inner(
         // (`star/private/evolve_support.f90:80-100`).
         model.save_old_values();
         // `other_new_generation` (`star/private/evolve_support.f90:107-119`).
-        extras.other_new_generation(model)?;
+        extras.other_new_generation(model).map_err(|e| {
+            prepare_for_new_step_failed(model, "new_generation ierr", e)
+        })?;
         // `prepare_for_new_step` (`star/private/evolve.f90:1897`).
         model.generations = 2;
         model.time_old_sec = model.time_sec;
@@ -1289,8 +1296,11 @@ pub(crate) fn star_evolve_step_outcome_checked(
     do_step_part1_rotation(model);
     // `prepare_for_new_step` (`star/private/evolve.f90:1854-1857`).
     if let Err(e) = set_rho_to_dm_div_dv_for_new_step(model) {
-        set_nonzero_ierr_if_retriable(model, &e);
-        return Err(e);
+        return Err(prepare_for_new_step_failed(
+            model,
+            "use_xh_to_set_rho_to_dm_div_dV ierr",
+            e,
+        ));
     }
     // Store mesh info for the ST time smoothing (`evolve.f90:1859-1879`).
     crate::rotation::mix_info::store_prev_mesh_st_info(model);
@@ -1323,9 +1333,8 @@ pub(crate) fn star_evolve_step_outcome_checked(
         match remesh_star_before_step(model, dt_prev) {
             Ok(res) => res,
             Err(e) => {
+                // `result_reason` is set by `remesh_star_before_step`.
                 model.aux.okay_to_set_mlt_vc = true;
-                model.aux.step_hist.result_reason =
-                    ResultReason::AdjustMeshFailed;
                 return Err(e);
             }
         }
@@ -1337,8 +1346,11 @@ pub(crate) fn star_evolve_step_outcome_checked(
     // (`star/private/evolve.f90:1891`).
     if let Err(e) = set_vars_for_new_step(model) {
         model.aux.okay_to_set_mlt_vc = true;
-        set_nonzero_ierr_if_retriable(model, &e);
-        return Err(e);
+        return Err(prepare_for_new_step_failed(
+            model,
+            "set_vars_if_needed ierr",
+            e,
+        ));
     }
     // `call set_phot_info(s)  ! this sets Teff and other stuff`
     // (`star/private/evolve.f90:1893`), before `new_generation` copies
@@ -1357,7 +1369,9 @@ pub(crate) fn star_evolve_step_outcome_checked(
     // (`star/private/evolve_support.f90:80-100`).
     model.save_old_values();
     // `other_new_generation` (`star/private/evolve_support.f90:107-119`).
-    extras.other_new_generation(model)?;
+    extras.other_new_generation(model).map_err(|e| {
+        prepare_for_new_step_failed(model, "new_generation ierr", e)
+    })?;
     // `new_generation` ends with `need_to_setvars = .true.`
     // (`star/private/evolve_support.f90:121`).
     model.aux.need_to_setvars = true;
@@ -2595,8 +2609,11 @@ fn do_evolve_one_step_rsp(
             set_start_of_step_info(model, StartOfStepCall::BeforeDoMesh)
         {
             model.aux.okay_to_set_mlt_vc = true;
-            set_nonzero_ierr_if_retriable(model, &e);
-            return Err(e);
+            return Err(prepare_for_new_step_failed(
+                model,
+                "set_start_of_step_info ierr",
+                e,
+            ));
         }
         let mw = &model.controls.mix_wind;
         let hold_after_retry = mw.restore_mesh_on_retry
@@ -2612,8 +2629,11 @@ fn do_evolve_one_step_rsp(
     }
     if let Err(e) = set_vars_for_new_step(model) {
         model.aux.okay_to_set_mlt_vc = true;
-        set_nonzero_ierr_if_retriable(model, &e);
-        return Err(e);
+        return Err(prepare_for_new_step_failed(
+            model,
+            "set_vars_if_needed ierr",
+            e,
+        ));
     }
     // `call set_phot_info(s)  ! this sets Teff and other stuff`
     // (`star/private/evolve.f90:1893`), before `new_generation` copies
@@ -3387,8 +3407,7 @@ fn latch_report_flags_after_limit_outcome(
 /// taking the sign of the dividend (as Rust `%`). The reference object
 /// divides with no guard (`do_one_utils.o` 0x9904 `idivl`), so a zero
 /// interval raises SIGFPE upstream; SPYRES returns an explicit error on
-/// exactly that path (deferred-issue draft "do_one_check_model: mod by
-/// priority_profile_interval = 0", #169).
+/// exactly that path (#1671).
 pub(crate) fn priority_profile_mod_is_zero(
     model_number: usize,
     priority_profile_interval: isize,
@@ -3397,7 +3416,7 @@ pub(crate) fn priority_profile_mod_is_zero(
         return Err(StarError::InvalidInput(String::from(
             "do_one_check_model: mod(model_number, priority_profile_interval) \
              with priority_profile_interval = 0 is undefined upstream \
-             (star/private/do_one_utils.f90:1530-1532, #169)",
+             (star/private/do_one_utils.f90:1530-1532, #1671)",
         )));
     }
     let m = i64::try_from(model_number).map_err(|_| {

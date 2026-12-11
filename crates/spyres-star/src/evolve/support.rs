@@ -263,6 +263,9 @@ pub fn apply_extra_heat_controls(
     dt: f64,
     extras: &dyn crate::inlist::runner::StarExtras,
 ) -> Result<(), StarError> {
+    // `if (s% use_other_energy_implicit) return` (`star/private/evolve.f90:1641`)
+    // cannot be reached: `use_other_energy_implicit = .true.` is an
+    // unsupported control that stops the run when the inlist is read (#147).
     let nz = model.nz;
     if model.aux.extra_heat.len() != nz {
         model.aux.extra_heat.resize(nz, 0.0);
@@ -278,6 +281,8 @@ pub fn apply_extra_heat_controls(
             mw.max_q_for_uniform_extra_heat,
         )
     };
+    // `s% extra_heat(k) = s% extra_power_source` (`:1645-1647`, `star_data/public/star_data_step_work.inc:286`) assigns a
+    // real to the `auto_diff_real_star_order1` value, so the partials are 0.
     model.aux.extra_heat.fill(extra_src);
     model.aux.d_extra_heat_dlnd.fill(0.0);
     model.aux.d_extra_heat_dlnt.fill(0.0);
@@ -1041,11 +1046,11 @@ pub fn set_start_of_step_info(
         crate::io::report::do_report_entropy(model)?;
     }
     // `s% starting_T_center = s% T(nz)` (`evolve.f90:1784`): with `nz = 0`
-    // MESA reads `T(0)`, outside the array (#169).
+    // MESA reads `T(0)`, outside the array (#1672).
     if model.nz == 0 {
         return Err(StarError::InvalidInput(String::from(
             "set_start_of_step_info: nz = 0 reads T(0) out of bounds \
-             (star/private/evolve.f90:1784; #169)",
+             (star/private/evolve.f90:1784; #1672)",
         )));
     }
     model.aux.step_hist.starting_t_center = Some(model.t[model.nz - 1]);
@@ -1118,7 +1123,16 @@ pub fn remesh_star_before_step(
     // `gradT_excess_alpha_old` (`evolve_support.f90:104`). The try's
     // `set_start_of_step_info` (`evolve.f90:409`) sets `edv`,
     // `starting_T_center` and `prev_Ledd` again before they are read.
-    set_start_of_step_info(model, StartOfStepCall::BeforeDoMesh)?;
+    // A failure there is `failed('set_start_of_step_info ierr')` of
+    // `prepare_for_new_step` (`evolve.f90:1885`).
+    if let Err(e) = set_start_of_step_info(model, StartOfStepCall::BeforeDoMesh)
+    {
+        return Err(prepare_for_new_step_failed(
+            model,
+            "set_start_of_step_info ierr",
+            e,
+        ));
+    }
     // `do_mesh` returns without remeshing while the mesh is held after a
     // retry, and otherwise sets `need_to_setvars = .true.` before remeshing
     // (`evolve.f90:1971-1973`).
@@ -1133,7 +1147,10 @@ pub fn remesh_star_before_step(
         // afterwards by `set_vars_if_needed` (`evolve.f90:1891`,
         // `set_vars_for_new_step`), and the old and start values are stored
         // later in the step.
-        let (ns, nm) = do_adjust_mesh_for_step(model, &mesh_cfg)?;
+        let (ns, nm) = match do_adjust_mesh_for_step(model, &mesh_cfg) {
+            Ok(counts) => counts,
+            Err(e) => return Err(do_mesh_failure(model, e)),
+        };
         // With `restore_mesh_on_retry`, every retry of the step restores the
         // model stored before `do_mesh` (`prev_mesh_*`,
         // `star/private/evolve.f90:1859-1869, 2191-2208`), also when the
@@ -1145,6 +1162,65 @@ pub fn remesh_star_before_step(
         Ok((ns, nm, pre_snap))
     } else {
         Ok((0, 0, None))
+    }
+}
+
+/// `failed(str)` of `prepare_for_new_step` (`star/private/evolve.f90:
+/// 1946-1956`): the step ends with `terminate`, `result_reason =
+/// nonzero_ierr` and no termination code, not with a retry. Errors that
+/// stop the run upstream are returned unchanged.
+pub(crate) fn prepare_for_new_step_failed(
+    model: &mut StarModel,
+    what: &str,
+    err: StarError,
+) -> StarError {
+    if !err.is_retriable() {
+        return err;
+    }
+    model.aux.step_hist.result_reason =
+        crate::state::aux_hooks::ResultReason::NonzeroIerr;
+    // `if (s% report_ierr) write(*, *) 'prepare_for_new_step: ' // trim(str)`
+    // (`:1954`).
+    if model.controls.output.report_ierr {
+        eprintln!("prepare_for_new_step: {what}: {err}");
+    }
+    StarError::Terminated {
+        model_number: model.model_number,
+        reason: String::new(),
+    }
+}
+
+/// The `do_mesh` result of a failed remesh (`star/private/evolve.f90:
+/// 1975-1983`), with `result_reason = adjust_mesh_failed`.
+///
+/// `remesh` returns `retry` only when `clean_up_fractions` fails
+/// (`star/private/adjust_mesh.f90:109-116`); every other failure of
+/// `remesh` (`:181-418`) or `remesh_split_merge`
+/// (`adjust_mesh_split_merge.f90:56-75`) sets `t_adjust_mesh_failed` and
+/// returns `terminate`, which `prepare_for_new_step` passes up
+/// (`evolve.f90:1886-1887`). So a retriable error other than the
+/// `clean_up_fractions` one becomes a termination with that code. Errors
+/// that stop the run upstream (`mesa_error`, `stop_for_bad_nums`, explicit
+/// undefined-behaviour errors) are returned unchanged.
+pub(crate) fn do_mesh_failure(
+    model: &mut StarModel,
+    err: StarError,
+) -> StarError {
+    model.aux.step_hist.result_reason =
+        crate::state::aux_hooks::ResultReason::AdjustMeshFailed;
+    match err {
+        StarError::MicrophysicsError(ref msg)
+            if msg.starts_with(
+                crate::mesh::remap::CLEAN_UP_FRACTIONS_REMESH_FAILED,
+            ) =>
+        {
+            err
+        }
+        e if e.is_retriable() => StarError::Terminated {
+            model_number: model.model_number,
+            reason: format!("adjust_mesh_failed: {e}"),
+        },
+        e => e,
     }
 }
 

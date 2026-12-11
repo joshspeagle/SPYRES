@@ -1451,7 +1451,23 @@ mod tests {
         model.lum = vec![1.0e33, 0.5e33];
         model.dt = 7.0e7;
         model.dt_next = 9.0e7;
-        let text = write_mod_string(&model).expect("write_mod_string");
+        let written = write_mod_string(&model).expect("write_mod_string");
+        // `write_model` writes no `year_for_time_step`
+        // (`star/private/write_model.f90`); add the line by hand to check
+        // that the reader skips it.
+        assert!(!written.contains("year_for_time_step"));
+        let n_shells_line = written
+            .lines()
+            .find(|l| l.trim_start().starts_with("n_shells"))
+            .expect("n_shells line");
+        let text = written.replacen(
+            n_shells_line,
+            &format!(
+                "{n_shells_line}\n                    year_for_time_step    \
+                 1.0000000000000000D+03"
+            ),
+            1,
+        );
         assert!(text.contains("year_for_time_step"));
         let loaded = read_mod_str(
             &text,

@@ -366,6 +366,7 @@ class RustStarModel:
     dt: float
     dt_next: float
     dt_old: float
+    okay_to_set_mlt_vc: bool
     mstar: float
     teff: float
     r_center: float

@@ -508,13 +508,12 @@ fn mod_bundle_init_keeps_inlist_initial_mass_for_dt_history_and_profile() {
     .expect("load 1.4 Msun ZAMS");
     zams_14.dt = 0.0;
     zams_14.dt_next = 0.0;
-    // Write a previous-model block with `timestep = 0` and `dt_next = 0`
-    // (`write_model.f90:74, 223-229`; `dt_next` is `s% dt_next_unclipped`),
-    // which `read_prev_properties` reads (`read_model.f90:474-516`).
-    zams_14.generations = 2;
-    zams_14.dq_old = zams_14.dq.clone();
-    zams_14.mstar_old = zams_14.mstar;
-    zams_14.aux.step_hist.dt_next_unclipped = 0.0;
+    // No previous-model block (one generation), so `model_builder` leaves
+    // `dt_next = -1` after the read and `if (s% dt_next < 0)` takes the
+    // `yrs_for_init_timestep` fallback (`star/private/init.f90:925, 932`).
+    // A saved `dt_next = 0` would be kept, and the first step would stop
+    // with `dt_is_zero` (`star/private/evolve.f90:1830-1840`).
+    zams_14.aux.step_hist.dt_next_unclipped = -1.0;
     let mod_14 = write_mod_string(&zams_14).expect("write 1.4 Msun .mod");
 
     let dir = TempDirGuard::new("mod_initial_mass");

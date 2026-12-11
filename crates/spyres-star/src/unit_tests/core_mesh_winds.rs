@@ -612,3 +612,63 @@ fn test_adjust_mass_interpolates_d_omega_am_nu_rot_and_updates_r_start() {
     assert_eq!(model.aux.r_start.len(), nz);
     assert!(model.aux.r_start[0] > 0.0);
 }
+
+#[test]
+fn test_remesh_failure_is_retry_only_for_clean_up_fractions_else_terminate() {
+    use crate::state::aux_hooks::ResultReason;
+    let controls = StarControls {
+        initial_mass: 1.0,
+        ..StarControls::default()
+    };
+    let mut model =
+        load_zams_model(controls, StarJobControls::default()).expect("zams");
+    // `remesh = retry` after `clean_up_fractions` fails
+    // (`star/private/adjust_mesh.f90:109-116`).
+    let clean_up = StarError::MicrophysicsError(format!(
+        "{}: bad xa",
+        crate::mesh::remap::CLEAN_UP_FRACTIONS_REMESH_FAILED
+    ));
+    let e = crate::evolve::support::do_mesh_failure(&mut model, clean_up);
+    assert!(e.is_retriable(), "{e:?}");
+    assert_eq!(
+        model.aux.step_hist.result_reason,
+        ResultReason::AdjustMeshFailed
+    );
+    // Any other failure sets `t_adjust_mesh_failed` and terminates
+    // (`adjust_mesh.f90:181-418`).
+    let other = StarError::ConvergenceFailure(String::from("mesh plan"));
+    let e = crate::evolve::support::do_mesh_failure(&mut model, other);
+    assert!(
+        matches!(&e, StarError::Terminated { reason, .. }
+            if reason.starts_with("adjust_mesh_failed")),
+        "{e:?}"
+    );
+    // An error that stops the run upstream passes through.
+    let fatal = StarError::InvalidInput(String::from("mesa_error"));
+    let e = crate::evolve::support::do_mesh_failure(&mut model, fatal);
+    assert!(matches!(e, StarError::InvalidInput(_)), "{e:?}");
+}
+
+#[test]
+fn test_prepare_for_new_step_failure_terminates_with_nonzero_ierr_and_no_code()
+{
+    use crate::state::aux_hooks::ResultReason;
+    let controls = StarControls {
+        initial_mass: 1.0,
+        ..StarControls::default()
+    };
+    let mut model =
+        load_zams_model(controls, StarJobControls::default()).expect("zams");
+    // `failed(str)` of `prepare_for_new_step` returns `terminate` with
+    // `result_reason = nonzero_ierr` (`star/private/evolve.f90:1946-1956`).
+    let e = crate::evolve::support::prepare_for_new_step_failed(
+        &mut model,
+        "set_vars_if_needed ierr",
+        StarError::MicrophysicsError(String::from("eos")),
+    );
+    assert!(
+        matches!(&e, StarError::Terminated { reason, .. } if reason.is_empty()),
+        "{e:?}"
+    );
+    assert_eq!(model.aux.step_hist.result_reason, ResultReason::NonzeroIerr);
+}

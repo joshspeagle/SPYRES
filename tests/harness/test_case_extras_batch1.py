@@ -617,7 +617,15 @@ def test_make_co_wd_ignition_check_and_part3_diffusion_toggle() -> None:
     res_part2 = co.extras_check_model(
         {"l_by_category_icc": 2.0e4, "x_integer_ctrl": [2]}
     )
-    assert isinstance(res_part2, tuple) and res_part2[0] == "terminate"
+    # Upstream sets `s% termination_code = t_extras_check_model`
+    # (`star/test_suite/make_co_wd/src/run_star_extras.f90:109-117`).
+    assert res_part2 == {
+        "action": "terminate",
+        "message": (
+            "Carbon has ignited in the interior and will produce an ONe WD."
+        ),
+        "termination_code_slot": "t_extras_check_model",
+    }
 
 
 def _make_co_wd_part2_state(
