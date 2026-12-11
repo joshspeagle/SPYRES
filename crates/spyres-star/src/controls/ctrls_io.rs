@@ -126,8 +126,10 @@ fn atm_option_to_str(opt: AtmOption) -> &'static str {
 }
 
 fn parse_atm_option(s: &str) -> Result<AtmOption, StarError> {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "t_tau" => Ok(AtmOption::TTau),
+    // Upstream compares with `select case`, which is case-sensitive and
+    // ignores only trailing blanks (`star/private/atm_support.f90:72-104`).
+    match s.trim_end() {
+        "T_tau" => Ok(AtmOption::TTau),
         "table" => Ok(AtmOption::Table),
         "irradiated_grey" => Ok(AtmOption::IrradiatedGrey),
         other => Err(StarError::InvalidInput(format!(
@@ -146,11 +148,13 @@ fn atm_t_tau_relation_to_str(opt: AtmTTauRelation) -> &'static str {
 }
 
 fn parse_atm_t_tau_relation(s: &str) -> Result<AtmTTauRelation, StarError> {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "eddington" => Ok(AtmTTauRelation::Eddington),
-        "solar_hopf" => Ok(AtmTTauRelation::SolarHopf),
-        "krishna_swamy" => Ok(AtmTTauRelation::KrishnaSwamy),
-        "trampedach_solar" => Ok(AtmTTauRelation::TrampedachSolar),
+    // Upstream compares with `select case`, which is case-sensitive and
+    // ignores only trailing blanks (`star/private/atm_support.f90:411-422`).
+    match s.trim_end() {
+        "Eddington" => Ok(AtmTTauRelation::Eddington),
+        "solar_Hopf" => Ok(AtmTTauRelation::SolarHopf),
+        "Krishna_Swamy" => Ok(AtmTTauRelation::KrishnaSwamy),
+        "Trampedach_solar" => Ok(AtmTTauRelation::TrampedachSolar),
         other => Err(StarError::InvalidInput(format!(
             "unrecognized '&controls::atm_t_tau_relation' option '{other}'"
         ))),
@@ -166,7 +170,9 @@ fn atm_t_tau_opacity_to_str(opt: AtmTTauOpacity) -> &'static str {
 }
 
 fn parse_atm_t_tau_opacity(s: &str) -> Result<AtmTTauOpacity, StarError> {
-    match s.trim().to_ascii_lowercase().as_str() {
+    // Upstream compares with `select case`, which is case-sensitive and
+    // ignores only trailing blanks (`star/private/atm_support.f90:278-338`).
+    match s.trim_end() {
         "fixed" => Ok(AtmTTauOpacity::Fixed),
         "iterated" => Ok(AtmTTauOpacity::Iterated),
         "varying" => Ok(AtmTTauOpacity::Varying),
@@ -186,7 +192,9 @@ fn atm_irradiated_opacity_to_str(opt: AtmIrradiatedOpacity) -> &'static str {
 fn parse_atm_irradiated_opacity(
     s: &str,
 ) -> Result<AtmIrradiatedOpacity, StarError> {
-    match s.trim().to_ascii_lowercase().as_str() {
+    // Upstream compares with `select case`, which is case-sensitive and
+    // ignores only trailing blanks (`star/private/atm_support.f90:790-823`).
+    match s.trim_end() {
         "fixed" => Ok(AtmIrradiatedOpacity::Fixed),
         "iterated" => Ok(AtmIrradiatedOpacity::Iterated),
         other => Err(StarError::InvalidInput(format!(

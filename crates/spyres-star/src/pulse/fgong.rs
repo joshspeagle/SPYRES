@@ -24,7 +24,7 @@ use spyres_eos::{
     eos_dt_get, eos_dt_get_rho, EosConfig, I_CHI_RHO, I_CHI_T, I_ETA, I_GAMMA1,
     I_LN_FREE_E, I_LN_PGAS, NUM_EOS_BASIC_RESULTS,
 };
-use spyres_kap::{get_kap_results, KapConfig};
+use spyres_kap::KapConfig;
 
 use crate::controls::error_layout::{
     AtmOption, AtmTTauOpacity, AtmTTauRelation,
@@ -133,8 +133,6 @@ pub struct PulseAtmInput<'a> {
     pub tau_base: f64,
     /// Surface cell mean atomic mass `s%abar(1)`.
     pub abar_surf: f64,
-    /// Surface cell mean ion charge `s%zbar(1)`.
-    pub zbar_surf: f64,
     /// `s%kap_handle` settings.
     pub kap_config: &'a KapConfig,
     /// Controls `kap_proc` reads through `get_kap` (the `op_mono` settings).
@@ -155,11 +153,10 @@ pub struct PulseAtmInput<'a> {
 
 impl<'a> PulseAtmInput<'a> {
     /// Construct [`PulseAtmInput`] from a [`StarModel`], returning `None` if
-    /// `model.abar` or `model.zbar` is empty.
+    /// `model.abar` is empty.
     #[must_use]
     pub fn from_model(model: &'a StarModel) -> Option<Self> {
         let &abar_surf = model.abar.first()?;
-        let &zbar_surf = model.zbar.first()?;
         let c = &model.controls;
         Some(Self {
             atm_option: c.atm_option,
@@ -175,7 +172,6 @@ impl<'a> PulseAtmInput<'a> {
             tau_factor: c.tau_factor,
             tau_base: model.tau_base,
             abar_surf,
-            zbar_surf,
             kap_config: &model.kap_config,
             kap_controls: c,
             use_other_kap: c.use_other_kap,
@@ -493,9 +489,9 @@ pub(crate) fn build_atm_structure_parts(
 
     let xa_surf = ctx.xa_surf;
     let abar_surf = atm.abar_surf;
-    let zbar_surf = atm.zbar_surf;
-    let (xh_kap, z_kap, xc_kap, xn_kap, xo_kap, xne_kap) =
-        atm_kap_composition(ctx.chem_id, xa_surf);
+    // `get_XYZ` X for `use_simple_es_for_kap`
+    // (`star/private/kap_support.f90:290, 302-307`).
+    let (xh_kap, ..) = atm_kap_composition(ctx.chem_id, xa_surf);
 
     let eos_cfg = ctx.eos_config;
     let chem_id = ctx.chem_id;
@@ -566,15 +562,16 @@ pub(crate) fn build_atm_structure_parts(
                 "build_atm::kap_proc",
             )?
         } else {
-            let out = get_kap_results(
+            // `kap_proc` passes `s% zbar(1)` to `get_kap`
+            // (`star/private/atm_support.f90:1262-1263`), but `get_kap` uses
+            // it only on its OP-mono paths; the standard path calls `kap_get`
+            // (`star/private/kap_support.f90:489-494`), which recomputes
+            // `X`, `Z` and `zbar` from `s% xa(:,1)` with
+            // `basic_composition_info` (`kap/public/kap_lib.f90:207-230`).
+            let out = spyres_kap::kap_get(
                 kap_cfg,
-                zbar_surf,
-                xh_kap,
-                z_kap,
-                xc_kap,
-                xn_kap,
-                xo_kap,
-                xne_kap,
+                chem_id,
+                xa_surf,
                 log_rho,
                 log_t,
                 eos.res[I_LN_FREE_E],

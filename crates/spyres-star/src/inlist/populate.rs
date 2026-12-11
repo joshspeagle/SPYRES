@@ -1162,8 +1162,10 @@ impl InlistBundle {
             };
         }
         if let Some(s) = ctrl.try_get_str("controls", "atm_option")? {
-            c.atm_option = match s.trim().to_ascii_lowercase().as_str() {
-                "t_tau" => AtmOption::TTau,
+            // `select case` is case-sensitive and ignores only trailing
+            // blanks (`star/private/atm_support.f90:72-104`).
+            c.atm_option = match s.trim_end() {
+                "T_tau" => AtmOption::TTau,
                 "table" => AtmOption::Table,
                 "irradiated_grey" => AtmOption::IrradiatedGrey,
                 // Deprecated options such as 'simple_photosphere' stop here (#468).
@@ -1175,19 +1177,10 @@ impl InlistBundle {
             };
         }
         if let Some(s) = ctrl.try_get_str("controls", "atm_table")? {
-            c.atm_table = s
-                .trim_matches(|ch: char| {
-                    ch.is_whitespace() || ch == '\'' || ch == '"'
-                })
-                .to_ascii_lowercase();
-            if (c.atm_option == AtmOption::Table || !c.atm_table.is_empty())
-                && atm_table_id(&c.atm_table).is_none()
-            {
-                return Err(StarError::InvalidInput(format!(
-                    "unrecognized '&controls::atm_table' option '{}'",
-                    c.atm_table
-                )));
-            }
+            // Stored as given; `get_table_id` matches it only when
+            // `atm_option == 'table'` (`star/private/atm_support.f90:185-191,
+            // 692-733`).
+            c.atm_table = String::from(s.trim_end());
         }
         // Upstream (`star/private/atm_support.f90:604-634`) checks
         // `atm_off_table_option` only during evaluation when `atm_option ==
@@ -1207,12 +1200,12 @@ impl InlistBundle {
             };
         }
         if let Some(s) = ctrl.try_get_str("controls", "atm_t_tau_relation")? {
-            c.atm_t_tau_relation = match s.trim().to_ascii_lowercase().as_str()
-            {
-                "eddington" => AtmTTauRelation::Eddington,
-                "solar_hopf" => AtmTTauRelation::SolarHopf,
-                "krishna_swamy" => AtmTTauRelation::KrishnaSwamy,
-                "trampedach_solar" => AtmTTauRelation::TrampedachSolar,
+            // `star/private/atm_support.f90:411-422`.
+            c.atm_t_tau_relation = match s.trim_end() {
+                "Eddington" => AtmTTauRelation::Eddington,
+                "solar_Hopf" => AtmTTauRelation::SolarHopf,
+                "Krishna_Swamy" => AtmTTauRelation::KrishnaSwamy,
+                "Trampedach_solar" => AtmTTauRelation::TrampedachSolar,
                 other => {
                     return Err(StarError::InvalidInput(format!(
                         "unrecognized '&controls::atm_t_tau_relation' option '{other}'"
@@ -1221,7 +1214,8 @@ impl InlistBundle {
             };
         }
         if let Some(s) = ctrl.try_get_str("controls", "atm_t_tau_opacity")? {
-            c.atm_t_tau_opacity = match s.trim().to_ascii_lowercase().as_str() {
+            // `star/private/atm_support.f90:278-338`.
+            c.atm_t_tau_opacity = match s.trim_end() {
                 "fixed" => AtmTTauOpacity::Fixed,
                 "iterated" => AtmTTauOpacity::Iterated,
                 "varying" => AtmTTauOpacity::Varying,
@@ -1252,16 +1246,13 @@ impl InlistBundle {
         if let Some(s) =
             ctrl.try_get_str("controls", "atm_irradiated_opacity")?
         {
-            c.atm_irradiated_opacity = match s
-                .trim()
-                .to_ascii_lowercase()
-                .as_str()
-            {
+            // `star/private/atm_support.f90:790-823`.
+            c.atm_irradiated_opacity = match s.trim_end() {
                 "fixed" => AtmIrradiatedOpacity::Fixed,
                 "iterated" => AtmIrradiatedOpacity::Iterated,
                 other => {
                     return Err(StarError::InvalidInput(format!(
-                        "unrecognized '&controls::atm_irradiated_opacity' option '{other}' (`star/private/atm_support.f90:790-826`)"
+                        "unrecognized '&controls::atm_irradiated_opacity' option '{other}' (`star/private/atm_support.f90:790-823`)"
                     )));
                 }
             };
@@ -1662,14 +1653,6 @@ impl InlistBundle {
 
 /// Maps an upstream `atm_table` string to the corresponding `spyres_atm` table ID.
 pub(crate) fn atm_table_id(name: &str) -> Option<i32> {
-    match name.trim().to_ascii_lowercase().as_str() {
-        "photosphere" => Some(spyres_atm::ATM_TABLE_PHOTOSPHERE),
-        "tau_100" => Some(spyres_atm::ATM_TABLE_TAU_100),
-        "tau_10" => Some(spyres_atm::ATM_TABLE_TAU_10),
-        "tau_1" => Some(spyres_atm::ATM_TABLE_TAU_1),
-        "tau_1m1" => Some(spyres_atm::ATM_TABLE_TAU_1M1),
-        "wd_tau_25" => Some(spyres_atm::ATM_TABLE_WD_TAU_25),
-        "db_wd_tau_25" => Some(spyres_atm::ATM_TABLE_DB_WD_TAU_25),
-        _ => None,
-    }
+    // `get_table_id` (`star/private/atm_support.f90:692-733`): exact match.
+    spyres_atm::get_table_id(name).ok()
 }
