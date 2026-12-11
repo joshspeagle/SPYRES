@@ -22,7 +22,26 @@
 ///   `star/private/rsp_lina.f90:933`, and
 ///   `star/private/rsp_relax_env.f90:257,1276` (only gates terminal
 ///   `write(*,*)` output).
+/// - `lim_trace_rotational_mdot_boost`: `star/private/winds.f90:444-448`
+///   (gates a `write` that also needs the local `dbg = .false.`).
+/// - `trace_dt_control_mass_change`: `star/private/winds.f90:197-210`.
+/// - `trace_super_eddington_wind_boost`: `star/private/winds.f90:230-234`.
+/// - `report_bad_negative_xa`: `star/private/solver_support.f90:1406-1411`
+///   (also sets the local `okay`, which nothing reads).
+/// - `report_solver_dt_info`: `star/private/timestep.f90:345-360,
+///   2275-2281, 2390-2408`.
+/// - `RSP2_report_adjust_w`: `star/private/hydro_rsp2.f90:1234-1235`.
+/// - `RSP_report_check_omega_changes`: `star/private/rsp_step.f90:1570-1572`.
+/// - `trace_evolve`: `star/private/evolve.f90:55, 495, 688, 2060, 2072,
+///   2170, 2211` and `star/private/struct_burn_mix.f90:105, 118, 169, 173`;
+///   the locals `trace` it sets (`evolve.f90:559, 1765, 1826, 2312`,
+///   `rsp_step.f90:217`) are never read.
 pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
+    "lim_trace_rotational_mdot_boost",
+    "report_bad_negative_xa",
+    "report_solver_dt_info",
+    "rsp2_report_adjust_w",
+    "rsp_report_check_omega_changes",
     "rsp_report_limit_dt",
     "rsp_report_undercorrections",
     "rsp_trace_rsp_build_model",
@@ -30,7 +49,10 @@ pub const CONTROLS_TERMINAL_OUTPUT: &[&str] = &[
     "show_diffusion_substep_info",
     "show_diffusion_timing",
     "show_mesh_changes",
+    "trace_dt_control_mass_change",
+    "trace_evolve",
     "trace_split_merge_amr",
+    "trace_super_eddington_wind_boost",
 ];
 
 /// `&controls` keys in [`CONTROLS_SUPPORTED`] that are supported only at
@@ -170,6 +192,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "de_jager_scaling_factor",
     "dedt_eqn_r_scale",
     "dedt_rti_diffusion_factor",
+    "default_net_name",
     "delta_dx_div_x_cntr_hard_limit",
     "delta_dx_div_x_cntr_limit",
     "delta_dx_div_x_cntr_max",
@@ -357,6 +380,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "do_diffusion_heating",
     "do_element_diffusion",
     "do_history_file",
+    "do_normalize_dqs_as_part_of_set_qs",
     "do_phase_separation",
     "do_phase_separation_heating",
     "do_premix_heating",
@@ -420,6 +444,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "fgong_ivers",
     "fgong_zero_a_inside_r",
     "fill_arrays_with_nans",
+    "fix_d_eos_dxa_partials",
     "fixed_psurf",
     "fixed_vsurf",
     "force_timestep",
@@ -538,6 +563,8 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "lgl_z_burn_min",
     "lgl_z_burn_relative_limit",
     "lgl_z_drop_factor",
+    "lgt_hi_for_set_new_abundances",
+    "lgt_lo_for_set_new_abundances",
     "limit_for_rel_error_in_energy_conservation",
     "limit_overshoot_hp_using_size_of_convection_zone",
     "lnuc_div_l_lower_limit",
@@ -879,6 +906,8 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "pulse_data_format",
     "pvsc_cq",
     "pvsc_zsh",
+    "q_for_v_drag_full_off",
+    "q_for_v_drag_full_on",
     "r_function2_param1",
     "r_function2_param2",
     "r_function2_weight",
@@ -916,8 +945,10 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "remove_embedded_semiconvection",
     "remove_mixing_glitches",
     "remove_small_d_limit",
+    "report_dt_hard_limit_retries",
     "report_ierr",
     "report_max_infall_inside_fe_core",
+    "report_min_dr_div_cs",
     "report_min_rcond_from_dgesxv",
     "report_solver_progress",
     "resid_norm_jump_limit",
@@ -944,6 +975,8 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "rsp2_assume_hse",
     "rsp2_dq_1_factor",
     "rsp2_lsurf_factor",
+    "rsp2_min_lc_div_l_for_convective_mixing_type",
+    "rsp2_min_lt_div_l_for_overshooting_mixing_type",
     "rsp2_num_outermost_cells_forced_nonturbulent",
     "rsp2_nz",
     "rsp2_nz_div_ibotom",
@@ -1257,14 +1290,17 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_other_cgrav",
     "use_other_close_gaps",
     "use_other_d_mix",
+    "use_other_energy_implicit",
     "use_other_eval_fp_ft",
     "use_other_eval_i_rot",
+    "use_other_gradr_factor",
     "use_other_j_for_adjust_j_lost",
     "use_other_kap",
     "use_other_mesh_delta_coeff_factor",
     "use_other_mesh_functions",
     "use_other_mlt_results",
     "use_other_momentum",
+    "use_other_momentum_implicit",
     "use_other_neu",
     "use_other_opacity_factor",
     "use_other_pressure",
@@ -1294,6 +1330,8 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "use_zero_pgas_outer_bc",
     "v_div_csound_max_limit",
     "v_div_csound_surf_limit",
+    "v_drag",
+    "v_drag_factor",
     "v_surf_div_v_esc_limit",
     "v_surf_div_v_kh_lower_limit",
     "v_surf_div_v_kh_upper_limit",
@@ -1433,7 +1471,6 @@ pub const CONTROLS_UNUSED: &[&str] = &[
     "use_other_diffusion_factor",
     "use_other_energy",
     "use_other_eps_grav",
-    "use_other_momentum_implicit",
     "warn_when_get_a_bad_eos_result",
     "width_for_limit_conv_vel",
 ];

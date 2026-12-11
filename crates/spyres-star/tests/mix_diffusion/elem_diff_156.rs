@@ -570,7 +570,7 @@ fn build_16_zone_test_model() -> StarModel {
     model.xmstar = model.mstar - model.m_center;
     model.r_center = 3.5e10;
     model.dq.fill(1.0 / (nz as f64));
-    model.set_qs();
+    model.set_qs().expect("set_qs");
     model.set_xqs();
     model.set_m_and_dm();
 

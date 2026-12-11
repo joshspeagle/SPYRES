@@ -105,7 +105,7 @@ fn build_synthetic_model(controls: StarControls) -> StarModel {
     m.dq = vec![0.2, 0.3, 0.5];
     m.mstar = M_SUN;
     m.xmstar = M_SUN;
-    m.set_qs();
+    m.set_qs().expect("set_qs");
     m.set_xqs();
     m.set_m_and_dm();
     m.cgrav = vec![STANDARD_CGRAV; nz];

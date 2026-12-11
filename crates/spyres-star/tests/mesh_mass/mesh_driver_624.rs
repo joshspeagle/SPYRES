@@ -47,7 +47,7 @@ fn synthetic_split_merge_model(nz: usize, xmstar: f64) -> StarModel {
     model.mstar = xmstar;
     model.r_center = 1.0e8;
     model.dq = vec![1.0 / (nz as f64); nz];
-    model.set_qs();
+    model.set_qs().expect("set_qs");
     model.set_xqs();
     model.set_m_and_dm();
     model.cgrav.fill(STANDARD_CGRAV);
@@ -182,7 +182,7 @@ fn test_remesh_split_merge_detects_nonzero_j_from_zero_old_j() {
     base.controls.mix_wind.split_merge_amr_avoid_repeated_remesh = true;
     base.dq[0] = 0.0625;
     base.dq[7] = 0.1875;
-    base.set_qs();
+    base.set_qs().expect("set_qs");
     base.set_xqs();
     base.set_m_and_dm();
 

@@ -135,6 +135,7 @@ NAMELIST_SPECS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]], ...] = (
             "crates/spyres-star/src/controls/output.rs",
             "crates/spyres-star/src/controls/timestep_stop.rs",
             "crates/spyres-star/src/controls/mix_wind.rs",
+            "crates/spyres-star/src/controls/misc.rs",
             "crates/spyres-star/src/mesh/adjust.rs",
             "crates/spyres-star/src/mix/overshoot.rs",
             "crates/spyres-star/src/rsp/config.rs",

@@ -306,8 +306,6 @@ pub struct ControlsUnwiredState {
     pub max_mass_in_gm_for_limit_conv_vel: f64,
     /// MESA `&controls` field `max_r_in_cm_for_limit_conv_vel` (line `224`).
     pub max_r_in_cm_for_limit_conv_vel: f64,
-    /// MESA `&controls` field `do_normalize_dqs_as_part_of_set_qs` (line `897`).
-    pub do_normalize_dqs_as_part_of_set_qs: bool,
     /// MESA `&controls` field `RSP_Qvisc_linear_static` (line `363`).
     pub rsp_qvisc_linear_static: f64,
     /// MESA `&controls` field `max_M_RTI_factors_full_on` (line `378`).
@@ -324,36 +322,20 @@ pub struct ControlsUnwiredState {
     pub lim_trace_rotational_mdot_boost: f64,
     /// MESA `&controls` field `trace_super_eddington_wind_boost` (line `473`).
     pub trace_super_eddington_wind_boost: bool,
-    /// MESA `&controls` field `lgT_lo_for_set_new_abundances` (line `545`).
-    pub lgt_lo_for_set_new_abundances: f64,
-    /// MESA `&controls` field `lgT_hi_for_set_new_abundances` (line `545`).
-    pub lgt_hi_for_set_new_abundances: f64,
     /// MESA `&controls` field `show_mesh_changes` (line `585`).
     pub show_mesh_changes: bool,
     /// MESA `&controls` field `trace_split_merge_amr` (line `682`).
     pub trace_split_merge_amr: bool,
-    /// MESA `&controls` field `default_net_name` (line `715`).
-    pub default_net_name: String,
     /// MESA `&controls` field `nonlocal_NiCo_kap_gamma` (line `718`).
     pub nonlocal_nico_kap_gamma: f64,
     /// MESA `&controls` field `dtau_gamma_NiCo_decay_heat` (line `718`).
     pub dtau_gamma_nico_decay_heat: f64,
-    /// MESA `&controls` field `fix_d_eos_dxa_partials` (line `1358`).
-    pub fix_d_eos_dxa_partials: bool,
     /// MESA `&controls` field `RTI_min_m_for_D_mix_floor` (line `868`).
     pub rti_min_m_for_d_mix_floor: f64,
     /// MESA `&controls` field `compare_TDC_to_MLT` (line `2`).
     pub compare_tdc_to_mlt: bool,
     /// MESA `&controls` field `remesh_for_TDC_pulsations_log_core_zoning` (line `708`).
     pub remesh_for_tdc_pulsations_log_core_zoning: bool,
-    /// MESA `&controls` field `v_drag_factor` (line `860`).
-    pub v_drag_factor: f64,
-    /// MESA `&controls` field `v_drag` (line `860`).
-    pub v_drag: f64,
-    /// MESA `&controls` field `q_for_v_drag_full_off` (line `860`).
-    pub q_for_v_drag_full_off: f64,
-    /// MESA `&controls` field `q_for_v_drag_full_on` (line `860`).
-    pub q_for_v_drag_full_on: f64,
     /// MESA `&controls` field `trace_solver_damping` (line `899`).
     pub trace_solver_damping: bool,
     /// MESA `&controls` field `num_times_solver_reuse_mtx` (line `981`).
@@ -380,10 +362,6 @@ pub struct ControlsUnwiredState {
     pub solver_test_partials_write_eos_call_info: bool,
     /// MESA `&controls` field `solver_save_photo_call_number` (line `1086`).
     pub solver_save_photo_call_number: i64,
-    /// MESA `&controls` field `RSP2_min_Lc_div_L_for_convective_mixing_type` (line `18`).
-    pub rsp2_min_lc_div_l_for_convective_mixing_type: f64,
-    /// MESA `&controls` field `RSP2_min_Lt_div_L_for_overshooting_mixing_type` (line `17`).
-    pub rsp2_min_lt_div_l_for_overshooting_mixing_type: f64,
     /// MESA `&controls` field `solver_test_eos_partials` (line `1092`).
     pub solver_test_eos_partials: bool,
     /// MESA `&controls` field `solver_test_kap_partials` (line `1092`).
@@ -448,10 +426,6 @@ pub struct ControlsUnwiredState {
     pub use_other_brunt: bool,
     /// MESA `&controls` field `use_other_brunt_smoothing` (line `1369`).
     pub use_other_brunt_smoothing: bool,
-    /// MESA `&controls` field `use_other_energy_implicit` (line `1376`).
-    pub use_other_energy_implicit: bool,
-    /// MESA `&controls` field `use_other_gradr_factor` (line `1381`).
-    pub use_other_gradr_factor: bool,
     /// MESA `&controls` field `use_other_D_mix` (line `1382`).
     pub use_other_d_mix: bool,
     /// MESA `&controls` field `use_other_net_get` (line `1384`).
@@ -535,7 +509,6 @@ impl Default for ControlsUnwiredState {
             max_q_for_limit_conv_vel: -1.0,
             max_mass_in_gm_for_limit_conv_vel: -1.0,
             max_r_in_cm_for_limit_conv_vel: -1.0,
-            do_normalize_dqs_as_part_of_set_qs: false,
             rsp_qvisc_linear_static: 0e0,
             max_m_rti_factors_full_on: 1e99,
             min_m_rti_factors_full_off: 1e99,
@@ -544,21 +517,13 @@ impl Default for ControlsUnwiredState {
             trace_dt_control_mass_change: false,
             lim_trace_rotational_mdot_boost: 1e99,
             trace_super_eddington_wind_boost: false,
-            lgt_lo_for_set_new_abundances: 5.2e0,
-            lgt_hi_for_set_new_abundances: 5.5e0,
             show_mesh_changes: false,
             trace_split_merge_amr: false,
-            default_net_name: String::from("basic.net"),
             nonlocal_nico_kap_gamma: 0.0,
             dtau_gamma_nico_decay_heat: 1e0,
-            fix_d_eos_dxa_partials: true,
             rti_min_m_for_d_mix_floor: 0e0,
             compare_tdc_to_mlt: false,
             remesh_for_tdc_pulsations_log_core_zoning: false,
-            v_drag_factor: 0e0,
-            v_drag: 0e0,
-            q_for_v_drag_full_off: 0.95e0,
-            q_for_v_drag_full_on: 0.96e0,
             trace_solver_damping: false,
             num_times_solver_reuse_mtx: 0,
             solver_epsder_chem: 1e-5,
@@ -572,8 +537,6 @@ impl Default for ControlsUnwiredState {
             solver_show_correction_info: false,
             solver_test_partials_write_eos_call_info: false,
             solver_save_photo_call_number: -1,
-            rsp2_min_lc_div_l_for_convective_mixing_type: 1e-4,
-            rsp2_min_lt_div_l_for_overshooting_mixing_type: 1e-4,
             solver_test_eos_partials: false,
             solver_test_kap_partials: false,
             solver_test_net_partials: false,
@@ -606,8 +569,6 @@ impl Default for ControlsUnwiredState {
             use_other_am_mixing: false,
             use_other_brunt: false,
             use_other_brunt_smoothing: false,
-            use_other_energy_implicit: false,
-            use_other_gradr_factor: false,
             use_other_d_mix: false,
             use_other_net_get: false,
             use_other_opacity_factor: false,
@@ -5722,7 +5683,7 @@ fn set_controls_for_writing_part1(
     nml.mlt_make_surface_no_mixing =
         controls.mix_wind.mlt_make_surface_no_mixing; // ctrls_io.f90:2802
     nml.do_normalize_dqs_as_part_of_set_qs =
-        unwired.do_normalize_dqs_as_part_of_set_qs; // ctrls_io.f90:2803
+        controls.do_normalize_dqs_as_part_of_set_qs; // ctrls_io.f90:2803
     nml.thermohaline_coeff = controls.thermohaline_coeff; // ctrls_io.f90:2805
     nml.thermohaline_option =
         String::from(thermohaline_option_to_str(controls.thermohaline_option)); // ctrls_io.f90:2806
@@ -6242,8 +6203,8 @@ fn set_controls_for_writing_part2(
     nml.z_fraction_ni = controls.mix_wind.z_fraction_ni; // ctrls_io.f90:3161
     nml.z_fraction_cu = controls.mix_wind.z_fraction_cu; // ctrls_io.f90:3162
     nml.z_fraction_zn = controls.mix_wind.z_fraction_zn; // ctrls_io.f90:3163
-    nml.lgt_lo_for_set_new_abundances = unwired.lgt_lo_for_set_new_abundances; // ctrls_io.f90:3165
-    nml.lgt_hi_for_set_new_abundances = unwired.lgt_hi_for_set_new_abundances; // ctrls_io.f90:3166
+    nml.lgt_lo_for_set_new_abundances = controls.misc.lgt_lo_for_set_new_abundances; // ctrls_io.f90:3165
+    nml.lgt_hi_for_set_new_abundances = controls.misc.lgt_hi_for_set_new_abundances; // ctrls_io.f90:3166
     nml.max_star_mass_for_gain = controls.mix_wind.max_star_mass_for_gain; // ctrls_io.f90:3169
     nml.min_star_mass_for_loss = controls.mix_wind.min_star_mass_for_loss; // ctrls_io.f90:3170
     nml.max_t_center_for_any_mass_loss =
@@ -6504,7 +6465,7 @@ fn set_controls_for_writing_part2(
         controls.mix_wind.use_hydro_merge_limits_in_mesh_plan; // ctrls_io.f90:3333
     nml.screening_mode =
         String::from(screening_mode_to_str(controls.screening_mode)); // ctrls_io.f90:3335
-    nml.default_net_name.clone_from(&unwired.default_net_name); // ctrls_io.f90:3336
+    nml.default_net_name.clone_from(&controls.misc.default_net_name); // ctrls_io.f90:3336
     nml.net_logtcut_lo = controls.net_logtcut_lo; // ctrls_io.f90:3338
     nml.net_logtcut_lim = controls.net_logtcut_lim; // ctrls_io.f90:3339
     nml.eps_nuc_factor = controls.eps_nuc_factor; // ctrls_io.f90:3341
@@ -6779,7 +6740,7 @@ fn set_controls_for_writing_part3(
         controls.diffusion.diffusion_maxsteps_for_isolve as i64; // ctrls_io.f90:3526
     nml.diffusion_isolve_solver
         .clone_from(&controls.diffusion.diffusion_isolve_solver); // ctrls_io.f90:3527
-    nml.fix_d_eos_dxa_partials = unwired.fix_d_eos_dxa_partials; // ctrls_io.f90:3530
+    nml.fix_d_eos_dxa_partials = controls.misc.fix_d_eos_dxa_partials; // ctrls_io.f90:3530
     nml.use_simple_es_for_kap = controls.use_simple_es_for_kap; // ctrls_io.f90:3533
     nml.use_starting_composition_for_kap =
         controls.use_starting_composition_for_kap; // ctrls_io.f90:3534
@@ -6874,10 +6835,10 @@ fn set_controls_for_writing_part3(
     nml.use_drag_energy = controls.use_drag_energy; // ctrls_io.f90:3609
     nml.drag_coefficient = controls.drag_coefficient; // ctrls_io.f90:3610
     nml.min_q_for_drag = controls.min_q_for_drag; // ctrls_io.f90:3611
-    nml.v_drag_factor = unwired.v_drag_factor; // ctrls_io.f90:3612
-    nml.v_drag = unwired.v_drag; // ctrls_io.f90:3613
-    nml.q_for_v_drag_full_off = unwired.q_for_v_drag_full_off; // ctrls_io.f90:3614
-    nml.q_for_v_drag_full_on = unwired.q_for_v_drag_full_on; // ctrls_io.f90:3615
+    nml.v_drag_factor = controls.misc.v_drag_factor; // ctrls_io.f90:3612
+    nml.v_drag = controls.misc.v_drag; // ctrls_io.f90:3613
+    nml.q_for_v_drag_full_off = controls.misc.q_for_v_drag_full_off; // ctrls_io.f90:3614
+    nml.q_for_v_drag_full_on = controls.misc.q_for_v_drag_full_on; // ctrls_io.f90:3615
     nml.velocity_logt_lower_bound = controls.velocity_logt_lower_bound; // ctrls_io.f90:3617
     nml.max_dt_yrs_for_velocity_logt_lower_bound =
         controls.max_dt_yrs_for_velocity_logt_lower_bound; // ctrls_io.f90:3618
@@ -7123,9 +7084,9 @@ fn set_controls_for_writing_part4(
     nml.rsp2_alfam = controls.rsp2.alfam; // ctrls_io.f90:3826
     nml.rsp2_alfar = controls.rsp2.alfar; // ctrls_io.f90:3827
     nml.rsp2_min_lt_div_l_for_overshooting_mixing_type =
-        unwired.rsp2_min_lt_div_l_for_overshooting_mixing_type; // ctrls_io.f90:3828
+        controls.misc.rsp2_min_lt_div_l_for_overshooting_mixing_type; // ctrls_io.f90:3828
     nml.rsp2_min_lc_div_l_for_convective_mixing_type =
-        unwired.rsp2_min_lc_div_l_for_convective_mixing_type; // ctrls_io.f90:3829
+        controls.misc.rsp2_min_lc_div_l_for_convective_mixing_type; // ctrls_io.f90:3829
     nml.rsp2_lsurf_factor = controls.rsp2.lsurf_factor; // ctrls_io.f90:3830
     nml.rsp2_use_stellingwerf_lr = controls.rsp2.use_stellingwerf_lr; // ctrls_io.f90:3831
     nml.rsp2_remesh_when_load = controls.rsp2.remesh_when_load; // ctrls_io.f90:3832
@@ -7514,7 +7475,7 @@ fn set_controls_for_writing_part4(
     nml.use_other_cgrav = controls.use_other_cgrav; // ctrls_io.f90:4146
     nml.use_other_mesh_delta_coeff_factor =
         controls.mix_wind.use_other_mesh_delta_coeff_factor; // ctrls_io.f90:4147
-    nml.use_other_energy_implicit = unwired.use_other_energy_implicit; // ctrls_io.f90:4148
+    nml.use_other_energy_implicit = controls.misc.use_other_energy_implicit; // ctrls_io.f90:4148
     nml.use_other_momentum_implicit = controls.use_other_momentum_implicit; // ctrls_io.f90:4149
     nml.use_other_momentum = controls.use_other_momentum; // ctrls_io.f90:4150
     nml.use_other_remove_surface = unwired.use_other_remove_surface; // ctrls_io.f90:4151
@@ -7522,7 +7483,7 @@ fn set_controls_for_writing_part4(
     nml.use_other_pressure = controls.use_other_pressure; // ctrls_io.f90:4153
     nml.use_other_mesh_functions = controls.mix_wind.use_other_mesh_functions; // ctrls_io.f90:4154
     nml.use_other_eps_grav = controls.use_other_eps_grav; // ctrls_io.f90:4155
-    nml.use_other_gradr_factor = unwired.use_other_gradr_factor; // ctrls_io.f90:4156
+    nml.use_other_gradr_factor = controls.misc.use_other_gradr_factor; // ctrls_io.f90:4156
     nml.use_other_d_mix = unwired.use_other_d_mix; // ctrls_io.f90:4157
     nml.use_other_neu = controls.use_other_neu; // ctrls_io.f90:4158
     nml.use_other_net_get = unwired.use_other_net_get; // ctrls_io.f90:4159
@@ -15450,7 +15411,7 @@ fn apply_control_bucket_d_g(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.do_normalize_dqs_as_part_of_set_qs = val;
-            unwired.do_normalize_dqs_as_part_of_set_qs = val;
+            controls.do_normalize_dqs_as_part_of_set_qs = val;
             Ok(true)
         }
         "do_conv_premix" => {
@@ -15597,7 +15558,7 @@ fn apply_control_bucket_d_g(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.default_net_name.clone_from(&val);
-            unwired.default_net_name = val;
+            controls.misc.default_net_name = val;
             Ok(true)
         }
         "eps_nuc_factor" => {
@@ -16189,7 +16150,7 @@ fn apply_control_bucket_d_g(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.fix_d_eos_dxa_partials = val;
-            unwired.fix_d_eos_dxa_partials = val;
+            controls.misc.fix_d_eos_dxa_partials = val;
             Ok(true)
         }
         "get_delta_nu_from_scaled_solar" => {
@@ -18721,14 +18682,14 @@ fn apply_control_bucket_h_o(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.lgt_lo_for_set_new_abundances = val;
-            unwired.lgt_lo_for_set_new_abundances = val;
+            controls.misc.lgt_lo_for_set_new_abundances = val;
             Ok(true)
         }
         "lgt_hi_for_set_new_abundances" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.lgt_hi_for_set_new_abundances = val;
-            unwired.lgt_hi_for_set_new_abundances = val;
+            controls.misc.lgt_hi_for_set_new_abundances = val;
             Ok(true)
         }
         "max_star_mass_for_gain" => {
@@ -21797,14 +21758,14 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.q_for_v_drag_full_off = val;
-            unwired.q_for_v_drag_full_off = val;
+            controls.misc.q_for_v_drag_full_off = val;
             Ok(true)
         }
         "q_for_v_drag_full_on" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.q_for_v_drag_full_on = val;
-            unwired.q_for_v_drag_full_on = val;
+            controls.misc.q_for_v_drag_full_on = val;
             Ok(true)
         }
         "retry_for_v_above_clight" => {
@@ -21986,14 +21947,14 @@ fn apply_control_bucket_p_r(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.rsp2_min_lc_div_l_for_convective_mixing_type = val;
-            unwired.rsp2_min_lc_div_l_for_convective_mixing_type = val;
+            controls.misc.rsp2_min_lc_div_l_for_convective_mixing_type = val;
             Ok(true)
         }
         "rsp2_min_lt_div_l_for_overshooting_mixing_type" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.rsp2_min_lt_div_l_for_overshooting_mixing_type = val;
-            unwired.rsp2_min_lt_div_l_for_overshooting_mixing_type = val;
+            controls.misc.rsp2_min_lt_div_l_for_overshooting_mixing_type = val;
             Ok(true)
         }
         "rsp2_alfap" => {
@@ -24113,14 +24074,14 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.v_drag_factor = val;
-            unwired.v_drag_factor = val;
+            controls.misc.v_drag_factor = val;
             Ok(true)
         }
         "v_drag" => {
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_f64(assign, "controls")?;
             nml.v_drag = val;
-            unwired.v_drag = val;
+            controls.misc.v_drag = val;
             Ok(true)
         }
         "use_gold2_tolerances" => {
@@ -24855,7 +24816,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_energy_implicit = val;
-            unwired.use_other_energy_implicit = val;
+            controls.misc.use_other_energy_implicit = val;
             Ok(true)
         }
         "use_other_momentum" => {
@@ -24890,7 +24851,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_bool(assign, "controls")?;
             nml.use_other_gradr_factor = val;
-            unwired.use_other_gradr_factor = val;
+            controls.misc.use_other_gradr_factor = val;
             Ok(true)
         }
         "use_other_d_mix" => {

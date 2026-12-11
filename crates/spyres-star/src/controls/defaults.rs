@@ -463,6 +463,7 @@ impl Default for StarControls {
             ts_stop:
                 crate::controls::timestep_stop::TimestepStopControls::default(),
             output: crate::controls::output::OutputControls::default(),
+            misc: crate::controls::misc::MiscControls::default(),
             diffusion: crate::controls::diffusion::DiffusionControls::default(),
             op_mono: crate::controls::op_mono::OpMonoControls::default(),
             colors: crate::controls::ColorsControls::default(),

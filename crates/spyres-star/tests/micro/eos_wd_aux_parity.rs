@@ -83,7 +83,7 @@ fn check_wd_zones(ogata: bool, zones: &[WdZoneCase]) {
             SkyeSolidMixingRule::Ogata;
     }
     model.dq.fill(1.0 / (nz as f64));
-    model.set_qs();
+    model.set_qs().expect("set_qs");
 
     for (idx, z) in zones.iter().enumerate() {
         model.lnd[idx] = f64::from_bits(z.lnd);

@@ -521,6 +521,23 @@ pub struct HydroAuxState {
     /// `star/private/hydro_vars.f90:572-579`).
     #[serde(skip)]
     pub other_alpha_mlt: Option<StarModelHookHandle>,
+    /// Optional custom `gradr_factor` hook (`other_gradr_factor`,
+    /// `star/private/hydro_vars.f90:582-585`); `None` runs upstream's
+    /// `null_other_gradr_factor` (`star/other/other_gradr_factor.f90:30-42`).
+    #[serde(skip)]
+    pub other_gradr_factor: Option<StarModelHookHandle>,
+    /// Optional custom `other_energy_implicit` hook
+    /// (`star/private/hydro_eqns.f90:141-149`); `None` runs upstream's
+    /// `default_other_energy_implicit`, which does nothing
+    /// (`star/other/other_energy_implicit.f90:30-43`).
+    #[serde(skip)]
+    pub other_energy_implicit: Option<StarModelHookHandle>,
+    /// Optional custom `other_momentum_implicit` hook
+    /// (`star/private/hydro_eqns.f90:151-159`); `None` runs upstream's
+    /// `default_other_momentum_implicit`, which does nothing
+    /// (`star/other/other_momentum_implicit.f90:30-40`).
+    #[serde(skip)]
+    pub other_momentum_implicit: Option<StarModelHookHandle>,
     /// Optional custom per-cell opacity factor hook (`other_opacity_factor`,
     /// `star/private/micro.f90:152-156`), which fills
     /// [`Self::extra_opacity_factor`].
@@ -938,6 +955,9 @@ impl HydroAuxState {
             other_cgrav: None,
             other_j_for_adjust_j_lost: None,
             other_alpha_mlt: None,
+            other_gradr_factor: None,
+            other_energy_implicit: None,
+            other_momentum_implicit: None,
             other_opacity_factor: None,
             other_screening: None,
             other_rate_get: None,

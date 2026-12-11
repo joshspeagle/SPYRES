@@ -172,6 +172,7 @@ impl InlistBundle {
         self.populate_controls_solver()?;
         self.populate_controls_limits()?;
         self.populate_controls_phase5b()?;
+        self.populate_controls_misc()?;
         if let Some(ctrl) = self.sections.get("controls") {
             crate::controls::diffusion::populate_diffusion_controls(
                 ctrl,
@@ -234,6 +235,7 @@ impl InlistBundle {
         b.populate_controls_solver()?;
         b.populate_controls_limits()?;
         b.populate_controls_phase5b()?;
+        b.populate_controls_misc()?;
         if let Some(ctrl) = b.sections.get("controls") {
             crate::controls::diffusion::populate_diffusion_controls(
                 ctrl,

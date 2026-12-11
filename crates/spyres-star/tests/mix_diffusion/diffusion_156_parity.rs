@@ -429,7 +429,7 @@ fn build_crystallizing_co_wd_with_diffusion() -> StarModel {
     let sp = model.species;
     model.xa.fill(0.0);
     model.dq.fill(1.0 / (nz as f64));
-    model.set_qs();
+    model.set_qs().expect("set_qs");
     model.set_xqs();
     model.set_m_and_dm();
 
@@ -647,7 +647,7 @@ fn test_wd_diffusion_m1408_1409_states_match_mesa_26_4_1_and_cgs_sensitivity() {
         );
         eos_model.eos_config = EosConfig::default();
         eos_model.dq.fill(0.5);
-        eos_model.set_qs();
+        eos_model.set_qs().expect("set_qs");
         for (k, o) in WD_DIFFUSION_ORACLES.iter().enumerate() {
             eos_model.lnd[k] = f64::from_bits(o.lnd_bits);
             eos_model.ln_t[k] = f64::from_bits(o.ln_t_bits);
@@ -706,7 +706,7 @@ fn test_wd_diffusion_m1408_1409_states_match_mesa_26_4_1_and_cgs_sensitivity() {
         diff_base.xmstar = diff_base.mstar - diff_base.m_center;
         diff_base.r_center = 7.5e8;
         diff_base.dq.fill(1.0 / (nz as f64));
-        diff_base.set_qs();
+        diff_base.set_qs().expect("set_qs");
         diff_base.set_xqs();
         diff_base.set_m_and_dm();
 

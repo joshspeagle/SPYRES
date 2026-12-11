@@ -998,7 +998,7 @@ fn build_wd_phase_sep_model(is_one: bool) -> StarModel {
     for k in 0..nz {
         model.dq[k] = 1.0 / (nz as f64);
     }
-    model.set_qs();
+    model.set_qs().expect("set_qs");
     model.set_xqs();
     model.set_m_and_dm();
 

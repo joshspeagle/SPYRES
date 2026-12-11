@@ -793,7 +793,7 @@ fn finish_load_model_rsp_pre(
 ) -> Result<(), StarError> {
     let nz = model.nz;
     model.brunt_b.fill(0.0);
-    model.set_qs();
+    model.set_qs()?;
     model.set_m_and_dm();
     model.set_m_grav_and_grav()?;
     model.set_dm_bar();

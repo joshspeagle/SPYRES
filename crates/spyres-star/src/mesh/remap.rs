@@ -1394,7 +1394,7 @@ pub(crate) fn execute_adjust_mesh_from_plan_with(
         .fill(model.controls.mixing_length_alpha);
     model.dq.copy_from_slice(&plan.dq_new);
     fix_tail_dq(&mut model.dq)?;
-    model.set_qs();
+    model.set_qs()?;
     model.set_xqs();
     // Upstream returns `remesh = keep_going` here with `nz`, `dq` and `q`
     // already resized and the variables not yet remapped

@@ -36,7 +36,7 @@ fn test_sync_mesh_and_pack_keeps_dq_bit_for_bit() {
 #[test]
 fn test_set_qs_is_cumulative_from_the_surface_when_q_stays_in_unit_interval() {
     let mut m = model_with_dq(&[0.25, 0.5, 0.25]);
-    m.set_qs();
+    m.set_qs().expect("set_qs");
     assert_eq!(m.q, vec![1.0, 0.75, 0.25]);
 }
 
@@ -47,7 +47,7 @@ fn test_set_qs_fallback_meets_at_first_maximum() {
     // Surface inward: q(1) = 1. Center outward: q(3) = 0.125,
     // q(2) = 0.125 + 0.75 = 0.875.
     let mut m = model_with_dq(&[0.75, 0.75, 0.125]);
-    m.set_qs();
+    m.set_qs().expect("set_qs");
     assert_eq!(m.midq_index(), 0);
     assert_eq!(m.q, vec![1.0, 0.875, 0.125]);
 }

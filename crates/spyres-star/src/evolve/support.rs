@@ -263,9 +263,10 @@ pub fn apply_extra_heat_controls(
     dt: f64,
     extras: &dyn crate::inlist::runner::StarExtras,
 ) -> Result<(), StarError> {
-    // `if (s% use_other_energy_implicit) return` (`star/private/evolve.f90:1641`)
-    // cannot be reached: `use_other_energy_implicit = .true.` is an
-    // unsupported control that stops the run when the inlist is read (#147).
+    // `if (s% use_other_energy_implicit) return` (`star/private/evolve.f90:1641`).
+    if model.controls.misc.use_other_energy_implicit {
+        return Ok(());
+    }
     let nz = model.nz;
     if model.aux.extra_heat.len() != nz {
         model.aux.extra_heat.resize(nz, 0.0);

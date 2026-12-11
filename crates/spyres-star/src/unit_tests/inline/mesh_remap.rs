@@ -452,7 +452,7 @@ fn test_revised_cell_oob_and_adjust_mesh_small_grid_parity() {
     .expect("load 1 Msun ZAMS");
     small.resize_zones(3);
     small.dq = vec![0.4, 0.3, 0.3];
-    small.set_qs();
+    small.set_qs().expect("set_qs");
     small.set_xqs();
     small.set_m_and_dm();
     small.r = vec![3.0e10, 2.0e10, 1.0e10];

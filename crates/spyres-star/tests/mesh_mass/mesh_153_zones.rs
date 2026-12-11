@@ -78,7 +78,7 @@ fn test_set_m_grav_and_grav_respects_use_mass_corrections() {
     model.xmstar = 1.0e-4 * M_SUN;
     model.r_center = 1.0e6;
     model.dq = vec![1.0 / (nz as f64); nz];
-    model.set_qs();
+    model.set_qs().expect("set_qs");
     model.set_xqs();
     model.set_m_and_dm();
     for k in 0..nz {
@@ -324,7 +324,7 @@ fn test_mesh_plan_dlnr_forced_merge_dlog_eps_sign_guard_and_roundoff() {
         0.02, 0.03, 0.04, 0.03, 0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.15, 0.10,
     ];
     tiny_model.dq = dqs.clone();
-    tiny_model.set_qs();
+    tiny_model.set_qs().expect("set_qs");
     tiny_model.set_xqs();
     tiny_model.set_m_and_dm();
     // Choose gval gradient ~0.65/cell so adjacent cells do not split (<1)
@@ -488,7 +488,7 @@ fn test_mesh_plan_dlnr_forced_merge_dlog_eps_sign_guard_and_roundoff() {
         ];
         dq_vec[9] = 1.0 - dq_vec[..9].iter().sum::<f64>();
         rk_model.dq = dq_vec;
-        rk_model.set_qs();
+        rk_model.set_qs().expect("set_qs");
         rk_model.set_xqs();
         rk_model.set_m_and_dm();
         let plan_rk = do_mesh_plan(

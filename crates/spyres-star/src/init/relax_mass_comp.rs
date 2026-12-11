@@ -1483,6 +1483,24 @@ impl StarExtras for RelaxExtrasAdapter<'_> {
         self.inner.other_alpha_mlt_handle()
     }
 
+    fn other_gradr_factor_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        self.inner.other_gradr_factor_handle()
+    }
+
+    fn other_energy_implicit_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        self.inner.other_energy_implicit_handle()
+    }
+
+    fn other_momentum_implicit_handle(
+        &self,
+    ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
+        self.inner.other_momentum_implicit_handle()
+    }
+
     fn other_opacity_factor_handle(
         &self,
     ) -> Option<crate::state::aux_hooks::StarModelHookHandle> {
