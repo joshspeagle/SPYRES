@@ -612,10 +612,21 @@ pub fn my_getf2(
                 }
             }
             if j < m {
-                let da = 1.0 / a[col_idx(j, j, lda)];
-                for i in 1..=(m - j) {
+                // `divsd (a(j,j)),%xmm2` with `one` as destination
+                // (`my_getf2+0x69d` of the include compiled with MESA's
+                // flags, #1491).
+                let da = f_div_mesa(1.0, a[col_idx(j, j, lda)]);
+                // The simd loop runs in pairs (`mulpd %xmm1,%xmm0`, `a` as
+                // destination, `+0x709`), then an odd last element with
+                // `da` as destination (`mulsd (a),%xmm2`, `+0x73b`).
+                let n = m - j;
+                for i in 1..=n {
                     let idx = col_idx(j + i, j, lda);
-                    a[idx] = da * a[idx];
+                    a[idx] = if n % 2 == 1 && i == n {
+                        f_mul_mesa(da, a[idx])
+                    } else {
+                        f_mul_mesa(a[idx], da)
+                    };
                 }
             }
         } else if *info == 0 {
@@ -627,11 +638,21 @@ pub fn my_getf2(
             for i in 1..=m {
                 aj[i - 1] = a[col_idx(i, j, lda)];
             }
+            // Pairs: `mulpd %xmm2,%xmm1` with `aj(i)` as destination, then
+            // `subpd` into `a(i,jj)` (`+0x4d1`); an odd last element uses
+            // `mulsd (aj),%xmm5` with `ajjj` as destination (`+0x50c`),
+            // then `subsd` into `a(i,jj)` (#1491).
+            let n = m - j;
             for jj in (j + 1)..=m {
                 let ajjj = a[col_idx(j, jj, lda)];
                 for i in (j + 1)..=m {
                     let idx = col_idx(i, jj, lda);
-                    a[idx] = a[idx] - aj[i - 1] * ajjj;
+                    let prod = if n % 2 == 1 && i == m {
+                        f_mul_mesa(ajjj, aj[i - 1])
+                    } else {
+                        f_mul_mesa(aj[i - 1], ajjj)
+                    };
+                    a[idx] = f_sub_mesa(a[idx], prod);
                 }
             }
         }
