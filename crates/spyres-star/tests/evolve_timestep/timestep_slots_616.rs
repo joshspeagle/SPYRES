@@ -44,10 +44,6 @@ fn base_model() -> StarModel {
     // `read_model.f90:198`, `report.f90:327`).
     spyres_star::io::report::set_phot_info(&mut m);
     m.save_start_values().expect("save_start_values");
-    // Upstream `save_start_values` also latches `ye_start` and
-    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
-    m.ye_start.clone_from(&m.ye);
-    m.eps_nuc_start.clone_from(&m.eps_nuc);
     m.save_old_values();
     // Synthetic `!doing_first_model_of_run` fixture needs non-zero
     // `total_energy_end` for `check_rel_error_in_energy` (`timestep.f90:2032`).
@@ -224,6 +220,7 @@ fn test_616_burn_steps_limit_uses_post_solve_t_mask_not_precomputed_max() {
     model.controls.burn_steps_hard_limit = 100;
     model.controls.ts_stop.never_skip_hard_limits = true;
 
+    model.aux.t_start[k_burn] = 2.0 * min_t_split;
     model.ln_t_start[k_burn] = spyres_math::log(2.0 * min_t_split);
     model.aux.burn_num_iters.fill(0);
     model.aux.burn_num_iters[k_burn] = 500;

@@ -760,10 +760,6 @@ fn pra_zams_ready() -> StarModel {
     model.dt_next = model.dt;
     spyres_star::io::report::set_phot_info(&mut model);
     model.save_start_values().expect("save_start_values");
-    // Upstream `save_start_values` also latches `ye_start` and
-    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
-    model.ye_start.clone_from(&model.ye);
-    model.eps_nuc_start.clone_from(&model.eps_nuc);
     model.save_old_values();
     model.aux.step_hist.total_energy_end = -1.0e48;
     model.doing_first_model_of_run = false;
@@ -1231,10 +1227,6 @@ fn test_618_finalize_accepted_step_preserves_controller_dt_next_without_reclamp(
     model.dt = model.dt_next;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     model.save_start_values().expect("save_start_values");
-    // Upstream `save_start_values` also latches `ye_start` and
-    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
-    model.ye_start.clone_from(&model.ye);
-    model.eps_nuc_start.clone_from(&model.eps_nuc);
     model.save_old_values();
 
     let mut extras = DefaultStarExtras;
@@ -1336,10 +1328,6 @@ fn test_1289_rsp2_step_does_not_cap_dt_next_by_period() {
     model.aux.rsp.total_energy_old = e0;
     model.aux.cumulative_energy_error = 0.0;
     model.save_start_values().expect("save_start_values");
-    // Upstream `save_start_values` also latches `ye_start` and
-    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
-    model.ye_start.clone_from(&model.ye);
-    model.eps_nuc_start.clone_from(&model.eps_nuc);
     model.save_old_values();
 
     let rep =
@@ -1369,10 +1357,6 @@ fn test_standalone_timestep_controller_terminate_sets_result_reason_timestep_lim
     model.dt_next = 1.0e8;
     set_hydro_vars(&mut model, false, false).expect("hydro_vars");
     model.save_start_values().expect("save_start_values");
-    // Upstream `save_start_values` also latches `ye_start` and
-    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
-    model.ye_start.clone_from(&model.ye);
-    model.eps_nuc_start.clone_from(&model.eps_nuc);
     model.save_old_values();
 
     let err = star_evolve_step(&mut model, false, false, true)

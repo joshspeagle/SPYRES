@@ -47,10 +47,6 @@ fn setup_zams_for_timestep_test() -> StarModel {
         .expect("set_hydro_vars on 1.0 Msun ZAMS");
     spyres_star::io::report::set_phot_info(&mut model);
     model.save_start_values().expect("save_start_values");
-    // Upstream `save_start_values` also latches `ye_start` and
-    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
-    model.ye_start.clone_from(&model.ye);
-    model.eps_nuc_start.clone_from(&model.eps_nuc);
     model.dt = 1.0e8;
     model.dt_next = 1.0e8;
     model.model_number = 20;
@@ -261,10 +257,6 @@ fn test_solver_corr_coeff_and_henyey_step_converge_without_mesa_dir() {
     };
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     model.save_start_values().expect("save_start_values");
-    // Upstream `save_start_values` also latches `ye_start` and
-    // `eps_nuc_start` (`star/private/struct_burn_mix.f90:309-311`).
-    model.ye_start.clone_from(&model.ye);
-    model.eps_nuc_start.clone_from(&model.eps_nuc);
     spyres_star::record_start_of_step_energy_integrals(&mut model);
     for k in 0..model.nz {
         model.ln_t[k] += 1.0e-4;

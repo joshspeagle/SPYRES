@@ -140,6 +140,9 @@ pub struct OutputControls {
     /// Write the value and limit when a timestep hard limit forces a retry (`report_dt_hard_limit_retries`, `.false.` default, `controls.defaults:11440`; read at `star/private/timestep.f90:395`).
     #[serde(default)]
     pub report_dt_hard_limit_retries: bool,
+    /// Write the minimum cell `dr/cs` and its cell when `dt` exceeds it (`report_min_dr_div_cs`, `.false.` default, `controls.defaults:11430`; read at `star/private/timestep.f90:2094`).
+    #[serde(default)]
+    pub report_min_dr_div_cs: bool,
     /// Emit a terminal warning when non-split-burn rates reach `max_safe_logT_for_rates` (`warn_rates_for_high_temp`, `.true.` default, `controls.defaults:11604`).
     #[serde(default = "default_true")]
     pub warn_rates_for_high_temp: bool,
@@ -210,6 +213,7 @@ impl Default for OutputControls {
             warn_when_large_virial_thm_rel_err: 1.0e-2,
             report_ierr: false,
             report_dt_hard_limit_retries: false,
+            report_min_dr_div_cs: false,
             warn_rates_for_high_temp: true,
             max_safe_logt_for_rates: 10.0,
         }

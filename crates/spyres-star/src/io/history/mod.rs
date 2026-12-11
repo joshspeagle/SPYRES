@@ -9,7 +9,7 @@ pub mod specs;
 pub mod writer;
 
 pub(crate) use self::eval::{
-    eval_min_cell_collapse_time, eval_min_dr_div_cs, set_abs_du_div_cs,
+    eval_min_cell_collapse_time_range, eval_min_dr_div_cs, set_abs_du_div_cs,
 };
 pub use self::eval::{
     evaluate_star_history_row, evaluate_star_history_row_with_ctx,

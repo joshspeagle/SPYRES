@@ -7,19 +7,26 @@
 //! `check_adjust_J_q`, HR-diagram, Courant, and energy-error checks in
 //! `star/private/timestep.f90:384-2246`).
 
-use spyres_chem::NuclideCatalog;
+use spyres_chem::{category_name, NuclideCatalog};
 use spyres_const::{MixingType, LN10 as LN_10, L_SUN, M_SUN, SECYER};
+use spyres_kap::op_mono::fortran_write::{a_w, d26_16, e20_10, f20_10, i_w};
 use spyres_num::binary_search_1based;
 
 use crate::controls::timestep_stop::MAX_DX_LIMIT_CTRLS;
 use crate::controls::StarError;
 use crate::evolve::support::eval_lum_by_category_erg_s;
-use crate::io::history::{eval_min_cell_collapse_time, eval_min_dr_div_cs};
+use crate::io::history::{
+    eval_min_cell_collapse_time_range, eval_min_dr_div_cs,
+};
 use crate::state::aux_hooks::TlimDiagnostics;
 use crate::state::core_boundaries::{
     compute_power_categories, PowerCategories,
 };
 use crate::state::model::StarModel;
+
+/// `iso_name_length` (`chem/public/chem_def.f90:63`): the declared length
+/// of `chem_isos% name`.
+const ISO_NAME_LENGTH: usize = 8;
 
 /// A caller's unset `relative_excess` local: a signalling NaN, as
 /// `-finit-real=snan` leaves it (`utils/makefile_header:132`, #1491).
@@ -136,6 +143,178 @@ fn int_item(i: i64) -> String {
     format!("{i:>12}")
 }
 
+/// The records gfortran writes for one `write(*,f)` with MESA's `formats`
+/// include labels `1`, `2` and `3`: `(a55,99(1pd26.16))`,
+/// `(a55,i12,99(1pd26.16))` and `(a55,2i12,99(1pd26.16))`, chosen by the
+/// number of integer items. Reals beyond the first 99 go to new records of
+/// up to 99 each, by format reversion to the `99(1pd26.16)` group.
+pub(crate) fn mesa_format_records(
+    label: &str,
+    ints: &[i64],
+    reals: &[f64],
+) -> Vec<String> {
+    let mut first = a_w(label, 55);
+    for &i in ints {
+        first.push_str(&i_w(i, 12));
+    }
+    let mut chunks = reals.chunks(99);
+    for &x in chunks.next().unwrap_or(&[]) {
+        first.push_str(&d26_16(x));
+    }
+    let mut records = vec![first];
+    records.extend(chunks.map(|c| c.iter().map(|&x| d26_16(x)).collect()));
+    records
+}
+
+/// One `write(*,1) label, x` (format `1`, `(a55,99(1pd26.16))`).
+fn report1(label: &str, x: f64) {
+    emit(&mesa_format_records(label, &[], &[x]));
+}
+
+/// One `write(*,2) label, i, x` (format `2`, `(a55,i12,99(1pd26.16))`).
+fn report2(label: &str, i: i64, x: f64) {
+    emit(&mesa_format_records(label, &[i], &[x]));
+}
+
+/// gfortran `maxloc(vals, dim=1)` for a non-empty array: the 1-based index
+/// of the first maximum, skipping NaN, and 1 when every element is NaN.
+fn maxloc_mesa(vals: &[f64]) -> usize {
+    let mut best: Option<(usize, f64)> = None;
+    for (i, &x) in vals.iter().enumerate() {
+        match best {
+            None if !x.is_nan() => best = Some((i, x)),
+            Some((_, b)) if x > b => best = Some((i, x)),
+            _ => {}
+        }
+    }
+    best.map_or(1, |(i, _)| i + 1)
+}
+
+/// The `timestep_hold` report of `timestep_controller`
+/// (`star/private/timestep.f90:66-68`, format `3`).
+pub(crate) fn timestep_hold_records(
+    timestep_hold: i64,
+    model_number: i64,
+) -> Vec<String> {
+    mesa_format_records(
+        "timestep_hold > model_number, so no timestep increase",
+        &[timestep_hold, model_number],
+        &[],
+    )
+}
+
+/// Writes [`timestep_hold_records`].
+pub(crate) fn emit_timestep_hold_report(timestep_hold: i64, model_number: i64) {
+    emit(&timestep_hold_records(timestep_hold, model_number));
+}
+
+/// Writes `records` to standard output, one line each.
+fn emit(records: &[String]) {
+    for r in records {
+        println!("{r}");
+    }
+}
+
+/// Runs `report` after a hard-limit retry when
+/// `report_dt_hard_limit_retries` is set: upstream writes its lines only
+/// when the check did not return `keep_going` (for example
+/// `star/private/timestep.f90:803`). `check_change` stops with `mesa_error`
+/// before returning on a bad value, so a fatal result writes nothing.
+fn on_retry(
+    result: CheckResult,
+    report_dt_hard_limit_retries: bool,
+    report: impl FnOnce() -> CheckResult,
+) -> CheckResult {
+    match result {
+        Err(CheckFailure::Retry(msg)) if report_dt_hard_limit_retries => {
+            report()?;
+            Err(CheckFailure::Retry(msg))
+        }
+        other => other,
+    }
+}
+
+/// A `report_dt_hard_limit_retries` write that passes a REAL to an `i12`
+/// edit descriptor (`timestep.f90:<line>`): gfortran stops there with the
+/// runtime error "Expected INTEGER for item <item> in formatted transfer,
+/// got REAL" before writing the record, so there is no output to reproduce.
+/// Deferred-register issue pending (format mismatches in `timestep.f90`).
+fn format_mismatch(line: u32, item: u32) -> CheckFailure {
+    CheckFailure::Fatal(StarError::InvalidInput(format!(
+        "star/private/timestep.f90:{line}: report_dt_hard_limit_retries \
+         write passes a REAL as item {item} to an INTEGER edit descriptor; \
+         gfortran stops with the runtime format error \"Expected INTEGER \
+         for item {item} in formatted transfer, got REAL\""
+    )))
+}
+
+/// The records of `write(*, '(a30, i5, 99(/,a30,e20.10))')` at
+/// `star/private/timestep.f90:613-616`. The last item is the whole
+/// `dX_div_X_hard_limit(1:max_dX_limit_ctrls)` array, every element equal
+/// to `hard_limit`: its first element takes the `e20.10` after the
+/// `'dX_div_X_hard_limit'` label, then the group repeats with each later
+/// element of even index going to an `a30` descriptor. gfortran accepts a
+/// REAL item under `A` and writes its eight bytes in memory order,
+/// right-justified in 30 columns, so those records are bytes, not text.
+pub(crate) fn dx_div_x_hard_limit_records(
+    name: &str,
+    k: i64,
+    delta_x_div_x: f64,
+    hard_limit: f64,
+) -> Vec<Vec<u8>> {
+    let text = |s: String| s.into_bytes();
+    let mut records = vec![
+        text(format!(
+            "{}{}",
+            a_w(&format!("delta_X_div_X {name}"), 30),
+            i_w(k, 5)
+        )),
+        text(format!(
+            "{}{}",
+            a_w("delta_X_div_X", 30),
+            e20_10(delta_x_div_x)
+        )),
+        text(format!(
+            "{}{}",
+            a_w("dX_div_X_hard_limit", 30),
+            e20_10(hard_limit)
+        )),
+    ];
+    // Elements 2..=MAX_DX_LIMIT_CTRLS: pairs of (`a30`, `e20.10`), the list
+    // ending on an `a30` after the last element.
+    let raw = |x: f64| {
+        let mut r = vec![b' '; 22];
+        r.extend_from_slice(&x.to_le_bytes());
+        r
+    };
+    let mut elem = 2;
+    while elem <= MAX_DX_LIMIT_CTRLS {
+        let mut r = raw(hard_limit);
+        if elem < MAX_DX_LIMIT_CTRLS {
+            r.extend_from_slice(e20_10(hard_limit).as_bytes());
+        }
+        records.push(r);
+        elem += 2;
+    }
+    records
+}
+
+/// Writes byte records to standard output, one line each.
+fn emit_bytes(records: &[Vec<u8>]) -> CheckResult {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    for r in records {
+        out.write_all(r)
+            .and_then(|()| out.write_all(b"\n"))
+            .map_err(|e| {
+                CheckFailure::Fatal(StarError::InvalidInput(format!(
+                    "writing to standard output failed: {e}"
+                )))
+            })?;
+    }
+    Ok(())
+}
+
 /// The first `n_mix_bdy` entries of `mix_bdy_q`, the part upstream's
 /// `binary_search(n_mix_bdy, mix_bdy_q, ...)` reads
 /// (`num/private/num_binary_search.dek`). Upstream allocates `s% mix_bdy_q`
@@ -201,6 +380,8 @@ pub(crate) fn check_dx_limits(
         0.0
     };
     let (mut dx_ratio, mut dxx_ratio) = (0.0_f64, 0.0_f64);
+    let report = c.output.report_dt_hard_limit_retries;
+    let model_number = model.model_number as i64;
 
     for i in 0..MAX_DX_LIMIT_CTRLS {
         if ts.dx_limit[i] >= 1.0
@@ -303,6 +484,28 @@ pub(crate) fn check_dx_limits(
                         // `star/private/timestep.f90:582-586`
                         diag.tlim_dx_species = j1;
                         diag.tlim_dx_cell = k1;
+                        if report {
+                            // `timestep.f90:587-591`, format `2`; the last
+                            // item is the whole `dX_hard_limit` array, every
+                            // element `dX_hard_limit(i)`.
+                            let x_old = model.xa_old[k * sp + j];
+                            for (label, v) in [
+                                ("old xa", x_old),
+                                ("new xa", x),
+                                ("delta xa", delta_x),
+                            ] {
+                                emit(&mesa_format_records(
+                                    label,
+                                    &[model_number],
+                                    &[v],
+                                ));
+                            }
+                            emit(&mesa_format_records(
+                                "hard limit delta xa",
+                                &[model_number],
+                                &[dx_hard; MAX_DX_LIMIT_CTRLS],
+                            ));
+                        }
                         return Err(CheckFailure::Retry(format!(
                             "dX {} hard limit",
                             nuc.name
@@ -320,6 +523,32 @@ pub(crate) fn check_dx_limits(
                         // `star/private/timestep.f90:606-610`
                         diag.tlim_dx_div_x_species = j1;
                         diag.tlim_dx_div_x_cell = k1;
+                        if report {
+                            // `timestep.f90:612-621`; `trim(chem_isos% name)`.
+                            emit_bytes(&dx_div_x_hard_limit_records(
+                                &nuc.name,
+                                i64::from(k1),
+                                dxx,
+                                dxx_hard,
+                            ))?;
+                            let x_old = model.xa_old[k * sp + j];
+                            for (label, v) in [
+                                ("old xa", x_old),
+                                ("new xa", x),
+                                ("delta_X_div_X", dxx),
+                            ] {
+                                emit(&mesa_format_records(
+                                    label,
+                                    &[model_number],
+                                    &[v],
+                                ));
+                            }
+                            emit(&mesa_format_records(
+                                "dX_div_X_hard_limit",
+                                &[model_number],
+                                &[dxx_hard; MAX_DX_LIMIT_CTRLS],
+                            ));
+                        }
                         return Err(CheckFailure::Retry(format!(
                             "dX_div_X {} hard limit",
                             nuc.name
@@ -463,6 +692,22 @@ pub(crate) fn check_dx_nuc_drop_full(
 
     let hard_lim = ts.dx_nuc_drop_hard_limit * ts.time_delta_coeff;
     if hard_lim > 0.0 && !skip_hard_limit && max_drop > hard_lim {
+        if c.output.report_dt_hard_limit_retries {
+            // `timestep.f90:2136-2140`, format `2`: `max_j` and `max_k` are
+            // positive because `max_dx_nuc_drop > hard_limit > 0`.
+            let (j, k) = (max_j as usize - 1, max_k as usize - 1);
+            let name = catalog
+                .get_by_id(model.chem_id[j])
+                .map_or_default(|n| n.name.trim_end().to_string());
+            let mk = i64::from(max_k);
+            emit(&mesa_format_records(&name, &[mk], &[model.xa[k * sp + j]]));
+            emit(&mesa_format_records(
+                &format!("{name} old"),
+                &[mk],
+                &[model.xa_old[k * sp + j]],
+            ));
+            emit(&mesa_format_records("drop", &[mk], &[max_drop]));
+        }
         return Err(CheckFailure::Retry(String::from(
             "dX_nuc_drop_hard_limit",
         )));
@@ -576,6 +821,11 @@ pub(crate) fn check_dl_div_l(
         if l >= dl_min_l {
             let abs_dl_div_l = (l - model.lum_start[k]).abs() / l;
             if dl_hard > 0.0 && !ctx.skip && abs_dl_div_l > dl_hard {
+                // `write(*,2) 'L', L` (`timestep.f90:712`) passes a REAL to
+                // the `i12` of format `2`.
+                if model.controls.output.report_dt_hard_limit_retries {
+                    return Err(format_mismatch(712, 2));
+                }
                 return Err(CheckFailure::Retry(String::from(
                     "dL_div_L hard limit",
                 )));
@@ -595,6 +845,9 @@ pub(crate) fn check_dl_div_l(
 
 /// Shared body of `get_dlg{P,Rho,T,R}_info` + `check_dlg*_change`
 /// (`star/private/timestep.f90:769-986`).
+///
+/// `report_line` is the first `report_dt_hard_limit_retries` write, whose
+/// format `3` takes the REAL third item under its second `i12`.
 #[allow(clippy::too_many_arguments)]
 fn check_zone_dlg_change(
     ctx: &LimitCtx<'_>,
@@ -604,6 +857,7 @@ fn check_zone_dlg_change(
     lim: f64,
     hard: f64,
     msg: &str,
+    report_line: u32,
     slot: &mut f64,
 ) -> CheckResult {
     let nz = ctx.model.nz;
@@ -626,15 +880,19 @@ fn check_zone_dlg_change(
     }
     if i != 0 {
         let mut relative_excess = UNSET_LOCAL_REAL;
-        check_change(
-            best / LN_10,
-            lim,
-            hard,
-            ctx.model.controls.ts_stop.time_delta_coeff,
-            msg,
-            ctx.skip,
-            slot,
-            &mut relative_excess,
+        on_retry(
+            check_change(
+                best / LN_10,
+                lim,
+                hard,
+                ctx.model.controls.ts_stop.time_delta_coeff,
+                msg,
+                ctx.skip,
+                slot,
+                &mut relative_excess,
+            ),
+            ctx.model.controls.output.report_dt_hard_limit_retries,
+            || Err(format_mismatch(report_line, 3)),
         )?;
     }
     Ok(())
@@ -654,6 +912,7 @@ pub(crate) fn check_dlg_p_change(
         ts.delta_lgp_limit,
         ts.delta_lgp_hard_limit,
         "delta_lgP",
+        804,
         slot,
     )
 }
@@ -672,6 +931,7 @@ pub(crate) fn check_dlg_rho_change(
         ts.delta_lgrho_limit,
         ts.delta_lgrho_hard_limit,
         "delta_lgRho",
+        849,
         slot,
     )
 }
@@ -690,6 +950,7 @@ pub(crate) fn check_dlg_t_change(
         ts.delta_lgt_limit,
         ts.delta_lgt_hard_limit,
         "delta_lgT",
+        894,
         slot,
     )
 }
@@ -708,6 +969,7 @@ pub(crate) fn check_dlg_r_change(
         ts.delta_lgr_limit,
         ts.delta_lgr_hard_limit,
         "delta_lgR",
+        981,
         slot,
     )
 }
@@ -742,17 +1004,22 @@ pub(crate) fn check_dlg_e_change(
         return Ok(());
     }
     let mut relative_excess = UNSET_LOCAL_REAL;
-    check_change(
-        max_dlne / LN_10,
-        ts.delta_lge_limit,
-        ts.delta_lge_hard_limit,
-        ts.time_delta_coeff,
-        "delta_lgE",
-        ctx.skip,
-        slot,
-        &mut relative_excess,
-    )?;
-    Ok(())
+    // `write(*,3) 'lgE', i, safe_log10(s% energy(i))` (`timestep.f90:938`)
+    // passes a REAL to the second `i12` of format `3`.
+    on_retry(
+        check_change(
+            max_dlne / LN_10,
+            ts.delta_lge_limit,
+            ts.delta_lge_hard_limit,
+            ts.time_delta_coeff,
+            "delta_lgE",
+            ctx.skip,
+            slot,
+            &mut relative_excess,
+        ),
+        model.controls.output.report_dt_hard_limit_retries,
+        || Err(format_mismatch(938, 3)),
+    )
 }
 
 /// `check_lgL_nuc_cat_change` (`star/private/timestep.f90:1169-1258`).
@@ -785,6 +1052,8 @@ pub(crate) fn check_lgl_nuc_cat_change(
         let lum_cat = eval_lum_by_category_erg_s(model);
         let mut max_diff = 0.0_f64;
         let (mut max_j, mut max_k) = (-1_i32, -1_i32);
+        // `max_luminosity` and `max_luminosity_start` (`timestep.f90:1251-1252`).
+        let (mut max_lum, mut max_lum_start) = (0.0_f64, 0.0_f64);
         let mut bdy = -1_isize;
         for k in 0..model.nz {
             bdy = binary_search_1based(mix_bdy_q, model.q[k], bdy);
@@ -806,6 +1075,8 @@ pub(crate) fn check_lgl_nuc_cat_change(
                 if abs_diff <= max_diff {
                     continue;
                 }
+                max_lum = l_now;
+                max_lum_start = l_beg;
                 max_diff = abs_diff;
                 max_j = cat_j as i32 + 1;
                 max_k = k as i32 + 1;
@@ -817,15 +1088,34 @@ pub(crate) fn check_lgl_nuc_cat_change(
             diag.tlim_dlgl_nuc_category = max_j;
             diag.tlim_dlgl_nuc_cell = max_k;
             let mut relative_excess = UNSET_LOCAL_REAL;
-            check_change(
-                max_lgl_diff,
-                ts.delta_lgl_nuc_cat_limit,
-                ts.delta_lgl_nuc_cat_hard_limit,
-                ts.time_delta_coeff,
-                "delta_lgL_nuc_cat",
-                ctx.skip,
-                slot,
-                &mut relative_excess,
+            on_retry(
+                check_change(
+                    max_lgl_diff,
+                    ts.delta_lgl_nuc_cat_limit,
+                    ts.delta_lgl_nuc_cat_hard_limit,
+                    ts.time_delta_coeff,
+                    "delta_lgL_nuc_cat",
+                    ctx.skip,
+                    slot,
+                    &mut relative_excess,
+                ),
+                model.controls.output.report_dt_hard_limit_retries,
+                || {
+                    // `timestep.f90:1236-1239`, format `1`, with
+                    // `trim(category_name(max_j))`.
+                    let cat = category_name(max_j as usize).unwrap_or("");
+                    emit(&mesa_format_records(
+                        &format!("max_luminosity {cat}"),
+                        &[],
+                        &[max_lum],
+                    ));
+                    emit(&mesa_format_records(
+                        &format!("max_luminosity_start {cat}"),
+                        &[],
+                        &[max_lum_start],
+                    ));
+                    Ok(())
+                },
             )?;
         }
     }
@@ -846,6 +1136,7 @@ fn check_one_lgl_burn(
     dtf: f64,
     msg: &str,
     skip_hard: bool,
+    report_dt_hard_limit_retries: bool,
 ) -> Result<f64, String> {
     if old_l < 0.0 || new_l <= 0.0 || old_l <= 0.0 {
         return Ok(0.0);
@@ -864,8 +1155,24 @@ fn check_one_lgl_burn(
     {
         return Ok(0.0);
     }
-    let abs_change = (lgl - spyres_math::safe_log10(old_l)).abs();
+    let lgl_old = spyres_math::safe_log10(old_l);
+    let abs_change = (lgl - lgl_old).abs();
     if hard_lim > 0.0 && abs_change > hard_lim && !skip_hard {
+        if report_dt_hard_limit_retries {
+            // `timestep.f90:1096-1101`, format `1`.
+            for (suffix, v) in [
+                (" end", lgl),
+                (" start", lgl_old),
+                (" delta", lgl - lgl_old),
+                (" hard_lim", hard_lim),
+            ] {
+                emit(&mesa_format_records(
+                    &format!("{msg}{suffix}"),
+                    &[],
+                    &[v],
+                ));
+            }
+        }
         return Err(format!("{msg} hard limit"));
     }
     if lim <= 0.0 {
@@ -895,6 +1202,7 @@ pub(crate) fn check_lgl_h_change(
         ts.timestep_dt_factor,
         "check_lgL_H_change",
         ctx.skip,
+        ctx.model.controls.output.report_dt_hard_limit_retries,
     )?;
     Ok(())
 }
@@ -919,6 +1227,7 @@ pub(crate) fn check_lgl_he_change(
         ts.timestep_dt_factor,
         "check_lgL_He_change",
         ctx.skip,
+        ctx.model.controls.output.report_dt_hard_limit_retries,
     )?;
     Ok(())
 }
@@ -943,6 +1252,7 @@ pub(crate) fn check_lgl_z_change(
         ts.timestep_dt_factor,
         "check_lgL_z_change",
         ctx.skip,
+        ctx.model.controls.output.report_dt_hard_limit_retries,
     )?;
     Ok(())
 }
@@ -968,6 +1278,7 @@ pub(crate) fn check_lgl_power_photo_change(
             ts.timestep_dt_factor,
             "check_lgL_power_photo_change",
             ctx.skip,
+            ctx.model.controls.output.report_dt_hard_limit_retries,
         )?;
     }
     Ok(())
@@ -1003,6 +1314,7 @@ pub(crate) fn check_lgl_nuc_change(
             ts.timestep_dt_factor,
             "check_lgL_nuc_change",
             ctx.skip,
+            ctx.model.controls.output.report_dt_hard_limit_retries,
         )?;
     }
     Ok(())
@@ -1023,17 +1335,25 @@ pub(crate) fn check_dlg_teff_change(
     }
     let dt_eff = spyres_math::safe_log10(model.teff / sh.teff_old);
     let mut relative_excess = UNSET_LOCAL_REAL;
-    check_change(
-        dt_eff,
-        ts.delta_lgteff_limit,
-        ts.delta_lgteff_hard_limit,
-        ts.time_delta_coeff,
-        "delta_lgTeff",
-        ctx.skip,
-        slot,
-        &mut relative_excess,
-    )?;
-    Ok(())
+    on_retry(
+        check_change(
+            dt_eff,
+            ts.delta_lgteff_limit,
+            ts.delta_lgteff_hard_limit,
+            ts.time_delta_coeff,
+            "delta_lgTeff",
+            ctx.skip,
+            slot,
+            &mut relative_excess,
+        ),
+        model.controls.output.report_dt_hard_limit_retries,
+        || {
+            // `timestep.f90:1274-1277`, format `1`.
+            report1("lgTeff", spyres_math::safe_log10(model.teff));
+            report1("lgTeff_old", spyres_math::safe_log10(sh.teff_old));
+            Ok(())
+        },
+    )
 }
 
 /// `check_dlgRho_cntr_change` (`star/private/timestep.f90:1415-1435`).
@@ -1047,15 +1367,24 @@ pub(crate) fn check_dlg_rho_cntr_change(
     // (`star/private/timestep.f90:1425-1427`).
     if !m.aux.doing_relax {
         let mut relative_excess = UNSET_LOCAL_REAL;
-        check_change(
-            (m.lnd[nz - 1] - m.lnd_start[nz - 1]) / LN_10,
-            ts.delta_lgrho_cntr_limit,
-            ts.delta_lgrho_cntr_hard_limit,
-            ts.time_delta_coeff,
-            "delta_lgRho_cntr",
-            ctx.skip,
-            slot,
-            &mut relative_excess,
+        on_retry(
+            check_change(
+                (m.lnd[nz - 1] - m.lnd_start[nz - 1]) / LN_10,
+                ts.delta_lgrho_cntr_limit,
+                ts.delta_lgrho_cntr_hard_limit,
+                ts.time_delta_coeff,
+                "delta_lgRho_cntr",
+                ctx.skip,
+                slot,
+                &mut relative_excess,
+            ),
+            ctx.model.controls.output.report_dt_hard_limit_retries,
+            || {
+                // `timestep.f90:1431-1434`, format `1`.
+                report1("lgRho_cntr", m.lnd[nz - 1] / LN_10);
+                report1("lgRho_cntr_old", m.lnd_start[nz - 1] / LN_10);
+                Ok(())
+            },
         )?;
     }
     Ok(())
@@ -1072,15 +1401,24 @@ pub(crate) fn check_dlg_p_cntr_change(
     // (`star/private/timestep.f90:1403-1404`).
     if !m.aux.doing_relax {
         let mut relative_excess = UNSET_LOCAL_REAL;
-        check_change(
-            (m.ln_peos[nz - 1] - m.ln_peos_start[nz - 1]) / LN_10,
-            ts.delta_lgp_cntr_limit,
-            ts.delta_lgp_cntr_hard_limit,
-            ts.time_delta_coeff,
-            "delta_lgP_cntr",
-            ctx.skip,
-            slot,
-            &mut relative_excess,
+        on_retry(
+            check_change(
+                (m.ln_peos[nz - 1] - m.ln_peos_start[nz - 1]) / LN_10,
+                ts.delta_lgp_cntr_limit,
+                ts.delta_lgp_cntr_hard_limit,
+                ts.time_delta_coeff,
+                "delta_lgP_cntr",
+                ctx.skip,
+                slot,
+                &mut relative_excess,
+            ),
+            ctx.model.controls.output.report_dt_hard_limit_retries,
+            || {
+                // `timestep.f90:1408-1411`, format `1`.
+                report1("lgP_cntr", m.ln_peos[nz - 1] / LN_10);
+                report1("lgP_cntr_old", m.ln_peos_start[nz - 1] / LN_10);
+                Ok(())
+            },
         )?;
     }
     Ok(())
@@ -1102,15 +1440,24 @@ pub(crate) fn check_dlg_t_cntr_change(
         return Ok(());
     }
     let mut relative_excess = UNSET_LOCAL_REAL;
-    check_change(
-        (m.ln_t[nz - 1] - m.ln_t_start[nz - 1]) / LN_10,
-        ts.delta_lgt_cntr_limit,
-        ts.delta_lgt_cntr_hard_limit,
-        ts.time_delta_coeff,
-        "delta_lgT_cntr",
-        ctx.skip,
-        slot,
-        &mut relative_excess,
+    on_retry(
+        check_change(
+            (m.ln_t[nz - 1] - m.ln_t_start[nz - 1]) / LN_10,
+            ts.delta_lgt_cntr_limit,
+            ts.delta_lgt_cntr_hard_limit,
+            ts.time_delta_coeff,
+            "delta_lgT_cntr",
+            ctx.skip,
+            slot,
+            &mut relative_excess,
+        ),
+        ctx.model.controls.output.report_dt_hard_limit_retries,
+        || {
+            // `timestep.f90:1387-1390`, format `1`.
+            report1("lgT_cntr", m.ln_t[nz - 1] / LN_10);
+            report1("lgT_cntr_old", m.ln_t_start[nz - 1] / LN_10);
+            Ok(())
+        },
     )?;
     Ok(())
 }
@@ -1133,16 +1480,33 @@ pub(crate) fn check_dlg_t_max_change(
             && lnt_max >= ts.delta_lgt_max_limit_lgt_min * LN_10
         {
             let mut relative_excess = UNSET_LOCAL_REAL;
-            check_change(
-                (lnt_max - super::timestep::maxval_mesa(&m.ln_t_start[..nz]))
-                    / LN_10,
-                ts.delta_lgt_max_limit,
-                ts.delta_lgt_max_hard_limit,
-                ts.time_delta_coeff,
-                "delta_lgT_max",
-                ctx.skip,
-                slot,
-                &mut relative_excess,
+            on_retry(
+                check_change(
+                    (lnt_max
+                        - super::timestep::maxval_mesa(&m.ln_t_start[..nz]))
+                        / LN_10,
+                    ts.delta_lgt_max_limit,
+                    ts.delta_lgt_max_hard_limit,
+                    ts.time_delta_coeff,
+                    "delta_lgT_max",
+                    ctx.skip,
+                    slot,
+                    &mut relative_excess,
+                ),
+                m.controls.output.report_dt_hard_limit_retries,
+                || {
+                    // `timestep.f90:1335-1338`, format `2`, at
+                    // `lnTmax_k = maxloc(s% lnT(1:s% nz),dim=1)`.
+                    let k = maxloc_mesa(&m.ln_t[..nz]);
+                    report2("lgT_max", k as i64, m.ln_t[k - 1] / LN_10);
+                    report2(
+                        "lgT_max_old",
+                        k as i64,
+                        super::timestep::maxval_mesa(&m.ln_t_start[..nz])
+                            / LN_10,
+                    );
+                    Ok(())
+                },
             )?;
         }
     }
@@ -1165,16 +1529,33 @@ pub(crate) fn check_dlg_t_max_at_high_t_change(
             && lnt_max >= ts.delta_lgt_max_at_high_t_limit_lgt_min * LN_10
         {
             let mut relative_excess = UNSET_LOCAL_REAL;
-            check_change(
-                (lnt_max - super::timestep::maxval_mesa(&m.ln_t_start[..nz]))
-                    / LN_10,
-                ts.delta_lgt_max_at_high_t_limit,
-                ts.delta_lgt_max_at_high_t_hard_limit,
-                ts.time_delta_coeff,
-                "delta_lgT_max_at_high_T",
-                ctx.skip,
-                slot,
-                &mut relative_excess,
+            on_retry(
+                check_change(
+                    (lnt_max
+                        - super::timestep::maxval_mesa(&m.ln_t_start[..nz]))
+                        / LN_10,
+                    ts.delta_lgt_max_at_high_t_limit,
+                    ts.delta_lgt_max_at_high_t_hard_limit,
+                    ts.time_delta_coeff,
+                    "delta_lgT_max_at_high_T",
+                    ctx.skip,
+                    slot,
+                    &mut relative_excess,
+                ),
+                m.controls.output.report_dt_hard_limit_retries,
+                || {
+                    // `timestep.f90:1362-1365`, format `2`, at
+                    // `lnTmax_k = maxloc(s% lnT(1:s% nz),dim=1)`.
+                    let k = maxloc_mesa(&m.ln_t[..nz]);
+                    report2("lgT_max", k as i64, m.ln_t[k - 1] / LN_10);
+                    report2(
+                        "lgT_max_old",
+                        k as i64,
+                        super::timestep::maxval_mesa(&m.ln_t_start[..nz])
+                            / LN_10,
+                    );
+                    Ok(())
+                },
             )?;
         }
     }
@@ -1194,6 +1575,8 @@ pub(crate) fn check_dye_hight_change(
     if !m.aux.doing_relax {
         let t_lim = ts.mint_for_hight_ye_limit;
         let mut max_ye_diff = 0.0_f64;
+        // `i`, the 1-based zone of the largest change (`timestep.f90:1290-1298`).
+        let mut i = 0_usize;
         for k in 0..nz {
             if m.t[k] < t_lim {
                 continue;
@@ -1203,17 +1586,28 @@ pub(crate) fn check_dye_hight_change(
                 continue;
             }
             max_ye_diff = diff;
+            i = k + 1;
         }
         let mut relative_excess = UNSET_LOCAL_REAL;
-        check_change(
-            max_ye_diff,
-            ts.delta_ye_hight_limit,
-            ts.delta_ye_hight_hard_limit,
-            ts.time_delta_coeff,
-            "delta_Ye_highT",
-            false,
-            slot,
-            &mut relative_excess,
+        on_retry(
+            check_change(
+                max_ye_diff,
+                ts.delta_ye_hight_limit,
+                ts.delta_ye_hight_hard_limit,
+                ts.time_delta_coeff,
+                "delta_Ye_highT",
+                false,
+                slot,
+                &mut relative_excess,
+            ),
+            m.controls.output.report_dt_hard_limit_retries,
+            || {
+                // `timestep.f90:1304-1307`, format `2`. A retry needs
+                // `max_diff > hard_lim > 0`, so `i >= 1`.
+                report2("ye", i as i64, m.ye[i - 1]);
+                report2("ye_start", i as i64, m.ye_start[i - 1]);
+                Ok(())
+            },
         )?;
     }
     Ok(())
@@ -1265,15 +1659,36 @@ pub(crate) fn check_dlog_eps_nuc_change(
             0.0
         };
         let mut relative_excess = UNSET_LOCAL_REAL;
-        check_change(
-            delta_eps,
-            ts.delta_log_eps_nuc_limit,
-            ts.delta_log_eps_nuc_hard_limit,
-            ts.time_delta_coeff,
-            "delta_log_eps_nuc",
-            ctx.skip,
-            slot,
-            &mut relative_excess,
+        on_retry(
+            check_change(
+                delta_eps,
+                ts.delta_log_eps_nuc_limit,
+                ts.delta_log_eps_nuc_hard_limit,
+                ts.time_delta_coeff,
+                "delta_log_eps_nuc",
+                ctx.skip,
+                slot,
+                &mut relative_excess,
+            ),
+            model.controls.output.report_dt_hard_limit_retries,
+            || {
+                // `timestep.f90:1477-1480`, format `2`. A retry needs
+                // `delta > 0`, so `k_max >= 1`.
+                let km = k_max as i64;
+                report2(
+                    "log_eps_nuc",
+                    km,
+                    spyres_math::safe_log10(model.eps_nuc[k_max - 1].abs()),
+                );
+                report2(
+                    "log_eps_nuc_old",
+                    km,
+                    spyres_math::safe_log10(
+                        model.eps_nuc_start[k_max - 1].abs(),
+                    ),
+                );
+                Ok(())
+            },
         )?;
     }
     Ok(())
@@ -1309,6 +1724,8 @@ pub(crate) fn check_dx_div_x_cntr(
         return Ok(());
     };
     let mut max_abs_dxx = -1.0_f64;
+    // `j_max` (`timestep.f90:1503-1506`), 0-based here.
+    let mut j_max = 0_usize;
     for j in 0..model.species {
         let x = model.xa[base + j];
         if x > ts.delta_dx_div_x_cntr_max
@@ -1324,19 +1741,34 @@ pub(crate) fn check_dx_div_x_cntr(
         let abs_dxx = (dx / x).abs();
         if abs_dxx > max_abs_dxx {
             max_abs_dxx = abs_dxx;
+            j_max = j;
         }
     }
     if max_abs_dxx > 0.0 {
         let mut relative_excess = UNSET_LOCAL_REAL;
-        check_change(
-            max_abs_dxx,
-            ts.delta_dx_div_x_cntr_limit,
-            ts.delta_dx_div_x_cntr_hard_limit,
-            ts.time_delta_coeff,
-            "delta_dX_div_X_cntr",
-            ctx.skip,
-            slot,
-            &mut relative_excess,
+        on_retry(
+            check_change(
+                max_abs_dxx,
+                ts.delta_dx_div_x_cntr_limit,
+                ts.delta_dx_div_x_cntr_hard_limit,
+                ts.time_delta_coeff,
+                "delta_dX_div_X_cntr",
+                ctx.skip,
+                slot,
+                &mut relative_excess,
+            ),
+            model.controls.output.report_dt_hard_limit_retries,
+            || {
+                // `timestep.f90:1512-1515`, format `1`: the untrimmed
+                // `chem_isos% name`, `character(len=iso_name_length)`.
+                let name = NuclideCatalog::builtin_ref()
+                    .get_by_id(model.chem_id[j_max])
+                    .map_or_default(|n| n.name.trim_end().to_string());
+                let name = format!("{name:<ISO_NAME_LENGTH$}");
+                report1(&format!("{name} X"), model.xa[base + j_max]);
+                report1(&format!("{name} X old"), model.xa_old[base + j_max]);
+                Ok(())
+            },
         )?;
     }
     Ok(())
@@ -1497,17 +1929,29 @@ fn check_lg_x_cntr(
         return Ok(());
     }
     let mut relative_excess = UNSET_LOCAL_REAL;
-    check_change(
-        lg_x - lg_old,
-        lim,
-        hard,
-        ts.time_delta_coeff,
-        msg,
-        ctx.skip,
-        slot,
-        &mut relative_excess,
-    )?;
-    Ok(())
+    on_retry(
+        check_change(
+            lg_x - lg_old,
+            lim,
+            hard,
+            ts.time_delta_coeff,
+            msg,
+            ctx.skip,
+            slot,
+            &mut relative_excess,
+        ),
+        model.controls.output.report_dt_hard_limit_retries,
+        || {
+            // Format `1` (`timestep.f90:1540-1544, 1573-1577, 1609-1613,
+            // 1646-1650, 1683-1687, 1720-1724`); the label is the message
+            // without its `delta_` prefix (`lg_XH_cntr`, ...).
+            let label = msg.trim_start_matches("delta_");
+            report1(label, lg_x);
+            report1(&format!("{label}_old"), lg_old);
+            report1("delta", lg_x - lg_old);
+            Ok(())
+        },
+    )
 }
 
 macro_rules! lg_x_check {
@@ -1550,15 +1994,28 @@ fn check_x_cntr(
         let x_old = model.xa_old[base + iso];
         if !(drop_only && x >= x_old) {
             let mut relative_excess = UNSET_LOCAL_REAL;
-            check_change(
-                x - x_old,
-                lim,
-                hard,
-                model.controls.ts_stop.time_delta_coeff,
-                msg,
-                ctx.skip,
-                slot,
-                &mut relative_excess,
+            on_retry(
+                check_change(
+                    x - x_old,
+                    lim,
+                    hard,
+                    model.controls.ts_stop.time_delta_coeff,
+                    msg,
+                    ctx.skip,
+                    slot,
+                    &mut relative_excess,
+                ),
+                model.controls.output.report_dt_hard_limit_retries,
+                || {
+                    // Format `1` (`timestep.f90:1746-1750, 1772-1776,
+                    // 1798-1802, 1824-1828, 1850-1854, 1876-1880`); the
+                    // label is the message without `delta_` (`XH_cntr`, ...).
+                    let label = msg.trim_start_matches("delta_");
+                    report1(label, x);
+                    report1(&format!("{label}_old"), x_old);
+                    report1("delta", x - x_old);
+                    Ok(())
+                },
             )?;
         }
     }
@@ -1637,24 +2094,53 @@ x_check!(
     "XSi"
 );
 
-/// `check_delta_mstar` (`star/private/timestep.f90:1915-1938`).
+/// `check_delta_mstar` (`star/private/timestep.f90:1915-1938`). Upstream
+/// writes this check inline rather than through `check_change`: its retry
+/// message is `'delta_lg_star_mass_hard_limit'` (`:1931`) and it has no
+/// finiteness stop.
 pub(crate) fn check_delta_mstar(
     ctx: &LimitCtx<'_>,
     slot: &mut f64,
 ) -> CheckResult {
     let model = ctx.model;
     let ts = &model.controls.ts_stop;
-    let mut relative_excess = UNSET_LOCAL_REAL;
-    check_change(
-        spyres_math::log10(model.mstar / model.mstar_old).abs(),
-        ts.delta_lg_star_mass_limit,
-        ts.delta_lg_star_mass_hard_limit,
-        ts.time_delta_coeff,
-        "delta_lg_star_mass_hard_limit",
-        ctx.skip,
-        slot,
-        &mut relative_excess,
-    )
+    // `timestep.f90:1922-1924`.
+    let delta_lg_star_mass =
+        spyres_math::log10(model.mstar / model.mstar_old).abs();
+    let lim = ts.delta_lg_star_mass_limit * ts.time_delta_coeff;
+    let hard_lim = ts.delta_lg_star_mass_hard_limit * ts.time_delta_coeff;
+    // `timestep.f90:1925-1934`.
+    if hard_lim > 0.0 && !ctx.skip && delta_lg_star_mass > hard_lim {
+        if model.controls.output.report_dt_hard_limit_retries {
+            // `write(*, '(a30, f20.10, 99e20.10)')` (`timestep.f90:1928-1929`).
+            println!(
+                "{}",
+                a30_f20_e20(
+                    "delta_lg_star_mass_hard_limit",
+                    delta_lg_star_mass,
+                    hard_lim
+                )
+            );
+        }
+        return Err(CheckFailure::Retry(
+            "delta_lg_star_mass_hard_limit".to_string(),
+        ));
+    }
+    // `timestep.f90:1935-1937`.
+    if lim <= 0.0 {
+        return Ok(());
+    }
+    *slot = delta_lg_star_mass / lim;
+    if *slot <= 1.0 {
+        *slot = 0.0;
+    }
+    Ok(())
+}
+
+/// The record of `write(*, '(a30, f20.10, 99e20.10)') label, x, y`
+/// (`star/private/timestep.f90:1902-1903, 1928-1929`).
+pub(crate) fn a30_f20_e20(label: &str, x: f64, y: f64) -> String {
+    format!("{}{}{}", a_w(label, 30), f20_10(x), e20_10(y))
 }
 
 /// `check_delta_mdot` (`star/private/timestep.f90:1884-1912`).
@@ -1682,6 +2168,13 @@ pub(crate) fn check_delta_mdot(
     let lim = mw.delta_mdot_limit * coeff;
     let hard_lim = mw.delta_mdot_hard_limit * coeff;
     if hard_lim > 0.0 && !ctx.skip && delta_mdot > hard_lim {
+        // `timestep.f90:1901-1903`.
+        if c.output.report_dt_hard_limit_retries {
+            println!(
+                "{}",
+                a30_f20_e20("delta_mdot_hard_limit", delta_mdot, hard_lim)
+            );
+        }
         return Err(CheckFailure::Retry(String::from("delta_mdot_hard_limit")));
     }
     if lim <= 0.0 {
@@ -1748,15 +2241,24 @@ pub(crate) fn check_delta_lgl(
         ))));
     }
     let mut relative_excess = UNSET_LOCAL_REAL;
-    check_change(
-        dlgl,
-        ts.delta_lgl_limit,
-        ts.delta_lgl_hard_limit,
-        ts.time_delta_coeff,
-        "delta_lgL",
-        ctx.skip,
-        slot,
-        &mut relative_excess,
+    on_retry(
+        check_change(
+            dlgl,
+            ts.delta_lgl_limit,
+            ts.delta_lgl_hard_limit,
+            ts.time_delta_coeff,
+            "delta_lgL",
+            ctx.skip,
+            slot,
+            &mut relative_excess,
+        ),
+        ctx.model.controls.output.report_dt_hard_limit_retries,
+        || {
+            // `timestep.f90:1983-1986`, format `1`.
+            report1("L_surf", l_surf);
+            report1("L_surf_old", sh.l_surf_old);
+            Ok(())
+        },
     )?;
     Ok(())
 }
@@ -1771,18 +2273,29 @@ pub(crate) fn check_dt_div_dt_cell_collapse(
     if model.aux.doing_relax {
         return Ok(());
     }
-    let dt_coll = eval_min_cell_collapse_time(model);
+    // `eval_min_cell_collapse_time(s, 2, s% nz, min_collapse_k, ierr)`
+    // (`timestep.f90:2056-2057`).
+    let (dt_coll, min_collapse_k) =
+        eval_min_cell_collapse_time_range(model, 2, model.nz);
     if dt_coll >= 1.0e-30 {
         let mut relative_excess = UNSET_LOCAL_REAL;
-        check_change(
-            model.dt / dt_coll,
-            ts.dt_div_dt_cell_collapse_limit,
-            ts.dt_div_dt_cell_collapse_hard_limit,
-            ts.time_delta_coeff,
-            "dt_div_dt_cell_collapse",
-            ctx.skip,
-            slot,
-            &mut relative_excess,
+        on_retry(
+            check_change(
+                model.dt / dt_coll,
+                ts.dt_div_dt_cell_collapse_limit,
+                ts.dt_div_dt_cell_collapse_hard_limit,
+                ts.time_delta_coeff,
+                "dt_div_dt_cell_collapse",
+                ctx.skip,
+                slot,
+                &mut relative_excess,
+            ),
+            model.controls.output.report_dt_hard_limit_retries,
+            || {
+                // `timestep.f90:2066-2068`, format `2`.
+                report2("min dt_cell_collapse", min_collapse_k, dt_coll);
+                Ok(())
+            },
         )?;
     }
     Ok(())
@@ -1807,9 +2320,10 @@ pub(crate) fn check_dt_div_min_dr_div_cs(
     // `min_dr_div_cs` returns a 1-based default-integer zone index, stored
     // as is (`star/private/timestep.f90:2084`).
     diag.tlim_dt_div_min_dr_div_cs_cell = min_k as i32;
+    let ratio = model.dt / dt_x;
     let mut relative_excess = UNSET_LOCAL_REAL;
-    check_change(
-        model.dt / dt_x,
+    let result = check_change(
+        ratio,
         ts.dt_div_min_dr_div_cs_limit,
         ts.dt_div_min_dr_div_cs_hard_limit,
         ts.time_delta_coeff,
@@ -1817,8 +2331,28 @@ pub(crate) fn check_dt_div_min_dr_div_cs(
         ctx.skip,
         slot,
         &mut relative_excess,
-    )?;
-    Ok(())
+    );
+    // `timestep.f90:2093-2096`, format `2`: after a hard-limit retry with
+    // `report_dt_hard_limit_retries`, or whenever `ratio > 1` with
+    // `report_min_dr_div_cs`; `check_change` stops before returning on a bad
+    // value, so a fatal result writes nothing.
+    let out = &model.controls.output;
+    let write = match &result {
+        Err(CheckFailure::Fatal(_)) => false,
+        Err(CheckFailure::Retry(_)) => {
+            out.report_dt_hard_limit_retries
+                || (ratio > 1.0 && out.report_min_dr_div_cs)
+        }
+        Ok(()) => ratio > 1.0 && out.report_min_dr_div_cs,
+    };
+    if write {
+        report2(
+            "min_dr_div_cs",
+            i64::from(diag.tlim_dt_div_min_dr_div_cs_cell),
+            dt_x,
+        );
+    }
+    result
 }
 
 /// `check_delta_HR` (`star/private/timestep.f90:117-118, 1990-2020`), ungated
@@ -1846,15 +2380,27 @@ pub(crate) fn check_delta_hr(
         + spyres_math::pow2(ts.delta_hr_ds_teff * dlgteff))
     .sqrt();
     let mut relative_excess = UNSET_LOCAL_REAL;
-    check_change(
-        dhr,
-        ts.delta_hr_limit,
-        ts.delta_hr_hard_limit,
-        ts.time_delta_coeff,
-        "delta_HR",
-        ctx.skip,
-        slot,
-        &mut relative_excess,
+    on_retry(
+        check_change(
+            dhr,
+            ts.delta_hr_limit,
+            ts.delta_hr_hard_limit,
+            ts.time_delta_coeff,
+            "delta_HR",
+            ctx.skip,
+            slot,
+            &mut relative_excess,
+        ),
+        ctx.model.controls.output.report_dt_hard_limit_retries,
+        || {
+            // `timestep.f90:2013-2019`, format `1`.
+            report1("s% L_phot_old", sh.l_phot_old);
+            report1("s% L_phot", sh.l_phot);
+            report1("s% Teff_old", sh.teff_old);
+            report1("s% Teff", model.teff);
+            report1("dHR", dhr);
+            Ok(())
+        },
     )?;
     Ok(())
 }
@@ -1869,15 +2415,31 @@ pub(crate) fn check_rel_error_in_energy(
     let sh = &model.aux.step_hist;
     if !model.aux.doing_relax {
         let mut relative_excess = UNSET_LOCAL_REAL;
-        check_change(
-            (sh.error_in_energy_conservation / sh.total_energy_end).abs(),
-            ts.limit_for_rel_error_in_energy_conservation,
-            ts.hard_limit_for_rel_error_in_energy_conservation,
-            ts.time_delta_coeff,
-            "hard_limit_for_rel_error_in_energy_conservation",
-            false,
-            slot,
-            &mut relative_excess,
+        on_retry(
+            check_change(
+                (sh.error_in_energy_conservation / sh.total_energy_end).abs(),
+                ts.limit_for_rel_error_in_energy_conservation,
+                ts.hard_limit_for_rel_error_in_energy_conservation,
+                ts.time_delta_coeff,
+                "hard_limit_for_rel_error_in_energy_conservation",
+                false,
+                slot,
+                &mut relative_excess,
+            ),
+            ctx.model.controls.output.report_dt_hard_limit_retries,
+            || {
+                // `timestep.f90:2038-2042`, format `1`.
+                report1(
+                    "error_in_energy_conservation",
+                    sh.error_in_energy_conservation,
+                );
+                report1("total_energy_end", sh.total_energy_end);
+                report1(
+                    "rel_error",
+                    sh.error_in_energy_conservation / sh.total_energy_end,
+                );
+                Ok(())
+            },
         )?;
     }
     Ok(())

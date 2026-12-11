@@ -258,10 +258,14 @@ pub(crate) fn timestep_controller_with_extras(
         );
 
         // `check_burn_steps_limit` (`timestep.f90:411-424`).
-        let max_lnt_start =
-            super::timestep::maxval_mesa(&model.ln_t_start[..model.nz]);
+        // `maxval(s% T_start(1:s%nz)) < s% op_split_burn_min_T`
+        // (`timestep.f90:418`), on the stored `T_start`
+        // (`star/private/hydro_vars.f90:724-727`).
         if c.op_split_burn
-            && spyres_math::exp(max_lnt_start) >= c.op_split_burn_min_t
+            && not_less_than(
+                super::timestep::maxval_mesa(&model.aux.t_start[..model.nz]),
+                c.op_split_burn_min_t,
+            )
         {
             // `maxval(..., mask=...)` of no element is the most negative
             // default integer.
@@ -548,7 +552,9 @@ pub(crate) fn timestep_controller_with_extras(
     // `star/private/timestep.f90:366`: record the pre-cap winning limiter.
     model.aux.step_hist.record_dt_why(i_limit)?;
 
-    let bad_dt_next = apply_post_limit_caps(model, &mut dt_next, &mut i_limit)?;
+    // `do_timestep_limits` returned `keep_going` on this path.
+    let bad_dt_next =
+        apply_post_limit_caps(model, &mut dt_next, &mut i_limit, true)?;
     let reason = reason_for_tlim(i_limit);
     model.dt_next = dt_next;
     model.why_tlim = i_limit;
@@ -599,8 +605,9 @@ fn finalize_early_timestep_limit(
         crate::state::aux_hooks::ResultReason::TimestepLimits;
     let mut i_limit = why;
     let mut dt_next = model.dt_next;
+    // Every early return is a non-`keep_going` result (`redo` included).
     let capped_action =
-        apply_post_limit_caps(model, &mut dt_next, &mut i_limit)?;
+        apply_post_limit_caps(model, &mut dt_next, &mut i_limit, false)?;
     model.why_tlim = i_limit;
     model.dt_next = dt_next;
     let was_capped = capped_action.is_some();
@@ -621,10 +628,13 @@ fn finalize_early_timestep_limit(
 /// Applies `force_timestep`, `max_timestep` / `max_years_for_timestep`,
 /// `timestep_hold`, and the `is_bad_num(dt_next)` termination guard at the end
 /// of `timestep_controller` (`star/private/timestep.f90:49-77`).
+/// `keep_going` says whether `do_timestep_limits` returned `keep_going`,
+/// which gates the `timestep_hold` report (`timestep.f90:66-68`).
 fn apply_post_limit_caps(
     model: &StarModel,
     dt_next: &mut f64,
     i_limit: &mut usize,
+    keep_going: bool,
 ) -> Result<Option<TimestepAction>, StarError> {
     let c = &model.controls;
     let ts = &c.ts_stop;
@@ -663,6 +673,13 @@ fn apply_post_limit_caps(
     {
         *dt_next = model.dt;
         *i_limit = tlim::TIMESTEP_HOLD;
+        if c.output.report_dt_hard_limit_retries && keep_going {
+            // `write(*,3)` (`timestep.f90:66-68`): both items are integers.
+            crate::evolve::timestep_checks::emit_timestep_hold_report(
+                model.aux.step_hist.timestep_hold,
+                model.model_number as i64,
+            );
+        }
     }
     if !dt_next.is_finite() {
         if c.stop_for_bad_nums {
@@ -675,4 +692,10 @@ fn apply_post_limit_caps(
         ))));
     }
     Ok(None)
+}
+
+/// `.not. (x < y)`: true for a NaN operand, unlike `x >= y`.
+#[allow(clippy::neg_cmp_op_on_partial_ord)]
+fn not_less_than(x: f64, y: f64) -> bool {
+    !(x < y)
 }
