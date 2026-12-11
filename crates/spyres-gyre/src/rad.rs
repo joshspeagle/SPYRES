@@ -381,6 +381,10 @@ impl RadEqns {
     }
 }
 
+/// `warned` of `atmos_chi_r_` (`common/atmos_m.fypp:77`, `SAVE`).
+static ATMOS_CHI_R_WARNED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 /// `atmos_chi(V, As, c_1, Gamma_1, alpha_omg, omega, lambda)` for real
 /// arguments (`atmos_chi_r_`, `common/atmos_m.fypp:59-114`).
 #[must_use]
@@ -401,7 +405,16 @@ pub fn atmos_chi_r(
     let c = a_11 * a_22 - a_12 * a_21;
     let psi2 = sq(b) - 4.0 * c;
     if psi2 < 0.0 {
-        // Upstream also warns once ('Discarding imaginary part ...').
+        // `logical, save :: warned` (`common/atmos_m.fypp:77`): the warning
+        // is written once per process (`common/atmos_m.fypp:93-96`).
+        if !ATMOS_CHI_R_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            crate::warn::warn(
+                "gyre/gyre/src/common/atmos_m.fypp",
+                94,
+                "Discarding imaginary part of atmospheric radial wavenumber",
+            );
+        }
         -b / 2.0
     } else if b >= 0.0 {
         (-b - psi2.sqrt()) / 2.0
@@ -759,8 +772,10 @@ pub struct RadBvp<'a> {
     /// Variable transform on the full grid.
     pub tr: RadTrans,
     /// The system matrix.
-    pub sm: crate::sysmtx::BlockSysmtx<f64>,
+    pub sm: crate::sysmtx_factory::Sysmtx<f64>,
     factored: bool,
+    /// The quasi-adiabatic evaluator `qe`, set when `quasiad_eigfuncs`.
+    pub qe: Option<crate::qad_eval::QadEval>,
     /// `md_p`, `nm_p`, `os_p`.
     pub md_p: ModePar,
     /// See [`Self::md_p`].
@@ -863,8 +878,8 @@ impl<'a> RadBvp<'a> {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for quasi-adiabatic eigenfunctions and the
-    /// paths of the components.
+    /// [`GyreError::Abort`] for an invalid `matrix_type`; component and
+    /// quasi-adiabatic evaluator construction errors.
     pub fn new(
         cx: &'a Context<'a>,
         gr: &Grid,
@@ -872,39 +887,38 @@ impl<'a> RadBvp<'a> {
         nm_p: &NumPar,
         os_p: &OscPar,
     ) -> Result<Self, GyreError> {
-        // `alpha_grv /= 1` only triggers `@:WARN` (stderr text, then
-        // continues) upstream (rad_bvp_m.fypp:102-104); the text is not
-        // printed here, as for the other `@:WARN` sites.
+        // `rad/rad_bvp_m.fypp:102-104`: `alpha_grv /= 1` only warns.
+        if os_p.alpha_grv != 1.0 {
+            crate::warn::warn(
+                "gyre/gyre/src/rad/rad_bvp_m.fypp",
+                103,
+                "alpha_grv is ignored in 2nd-order radial equations",
+            );
+        }
         let bd = RadBound::new(cx, os_p)?;
         let mut df = Vec::with_capacity(gr.n() - 1);
         for j in 0..gr.n() - 1 {
             df.push(RadDiff::new(cx, gr.pt[j], gr.pt[j + 1], nm_p, os_p)?);
         }
         let n = df.len() + 1;
-        match nm_p.matrix_type.as_str() {
-            "BLOCK" => {}
-            "BAND" => {
-                return Err(GyreError::Unported {
-                    what: "matrix_type = 'BAND'",
-                    at: "matrix/sysmtx_factory_m.fypp:71-72",
-                })
-            }
-            _ => return Err(GyreError::Abort("invalid matrix_type")),
-        }
-        let sm = crate::sysmtx::BlockSysmtx::new(
+        // `sysmtx_r_(...)` (`gyre/gyre/src/matrix/sysmtx_factory_m.fypp:59-81`)
+        let sm = crate::sysmtx_factory::sysmtx(
             n - 1,
             RadBound::N_E,
             RadBound::N_I,
             RadBound::N_O,
-        );
+            &nm_p.matrix_type,
+        )?;
         let mut tr = RadTrans::new(os_p)?;
         tr.stencil(cx, &gr.pt)?;
-        if os_p.quasiad_eigfuncs {
-            return Err(GyreError::Unported {
-                what: "quasiad_eigfuncs",
-                at: "rad/rad_bvp_m.fypp:134-138",
-            });
-        }
+        // `gyre/gyre/src/rad/rad_bvp_m.fypp:134-138`
+        let qe = if os_p.quasiad_eigfuncs {
+            let mut qad_os_p = os_p.clone();
+            qad_os_p.variables_set = "GYRE".into();
+            Some(crate::qad_eval::QadEval::new(cx, gr, md_p, &qad_os_p)?)
+        } else {
+            None
+        };
         Ok(Self {
             cx,
             gr: gr.clone(),
@@ -913,6 +927,7 @@ impl<'a> RadBvp<'a> {
             tr,
             sm,
             factored: false,
+            qe,
             md_p: md_p.clone(),
             nm_p: nm_p.clone(),
             os_p: os_p.clone(),
@@ -980,5 +995,48 @@ impl<'a> RadBvp<'a> {
     /// LAPACK errors.
     pub fn soln_vec_hom(&self) -> Result<Vec<f64>, GyreError> {
         self.sm.soln_vec_hom()
+    }
+
+    /// Inner conditions `n_i`.
+    #[must_use]
+    pub fn n_i(&self) -> usize {
+        RadBound::N_I
+    }
+
+    /// Outer conditions `n_o`.
+    #[must_use]
+    pub fn n_o(&self) -> usize {
+        RadBound::N_O
+    }
+
+    /// `soln_vec_inhom(z_i, z_o)` (`gyre/gyre/src/bvp/bvp_m.fypp:237-261`):
+    /// `y(n_e, n)` column-major.
+    ///
+    /// # Errors
+    ///
+    /// LAPACK errors.
+    pub fn soln_vec_inhom(
+        &self,
+        z_i: &[f64],
+        z_o: &[f64],
+    ) -> Result<Vec<f64>, GyreError> {
+        self.sm.soln_vec_inhom(z_i, z_o)
+    }
+
+    /// `resd_vec_hom(y)` (`gyre/gyre/src/bvp/bvp_m.fypp:265-291`).
+    #[must_use]
+    pub fn resd_vec_hom(&self, y: &[f64]) -> Vec<f64> {
+        self.sm.resd_vec_hom(y)
+    }
+
+    /// `resd_vec_inhom(y, z_i, z_o)` (`gyre/gyre/src/bvp/bvp_m.fypp:295-326`).
+    #[must_use]
+    pub fn resd_vec_inhom(
+        &self,
+        y: &[f64],
+        z_i: &[f64],
+        z_o: &[f64],
+    ) -> Vec<f64> {
+        self.sm.resd_vec_inhom(y, z_i, z_o)
     }
 }

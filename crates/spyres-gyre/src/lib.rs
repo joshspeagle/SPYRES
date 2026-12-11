@@ -30,7 +30,8 @@
 //! - [`grid`], [`grid_refine`]: grids and their refinement;
 //! - [`context`]: context, null rotation and frequency scales;
 //! - [`rad`]: radial equations, boundaries, collocation and the BVP;
-//! - [`sysmtx`]: the block system matrix;
+//! - [`sysmtx`], [`band_sysmtx`], [`sysmtx_factory`]: the block and banded
+//!   system matrices and the factory that selects one;
 //! - [`search`]: scans, discriminants, Brent and the bracket search;
 //! - [`mode`]: waves and modes.
 //!
@@ -63,9 +64,13 @@
 pub mod ad;
 pub mod atmos;
 pub mod atmos_cutoff;
+pub mod band_sysmtx;
 pub mod cheb_fit_m;
 pub mod constants;
 pub mod context;
+pub mod contour_map_m;
+pub mod contour_path_m;
+pub mod contour_search_m;
 pub mod crmath;
 pub mod diff;
 pub mod ext_complex;
@@ -75,6 +80,7 @@ pub mod forum;
 pub mod freq;
 pub mod grid;
 pub mod grid_refine;
+pub mod hdf5io;
 pub mod integ;
 pub mod interp;
 pub mod intrinsics;
@@ -85,6 +91,7 @@ pub mod math_m;
 pub mod matmul;
 pub mod mesa;
 pub mod minim_m;
+pub mod minmod_search_m;
 pub mod mode;
 pub mod model;
 pub mod nad;
@@ -93,6 +100,9 @@ pub mod orbit_par_m;
 pub mod par;
 pub mod powi;
 pub mod prox;
+pub mod qad_eval;
+pub mod quadmath;
+mod quadmath_data;
 pub mod rad;
 pub mod root_m;
 pub mod rot;
@@ -102,11 +112,14 @@ pub mod special_m;
 pub mod status;
 pub mod strings;
 pub mod sysmtx;
+pub mod sysmtx_factory;
 pub mod tar_eigen_m;
 pub mod tar_fit_m;
 pub mod tidal_coeff_m;
 pub mod tidal_context_m;
 pub mod tidal_resp_m;
+pub mod util;
+pub mod warn;
 
 #[cfg(test)]
 mod unit_tests;
@@ -182,6 +195,15 @@ pub enum GyreError {
         /// Upstream location (`<dir>/<file>.fypp:<lines>`, GYRE 8.1).
         at: &'static str,
     },
+    /// A path on which upstream reads memory it never defined (past the end
+    /// of an array, or an unset non-real variable): there is no behaviour to
+    /// reproduce (`#169`, `#1491`).
+    UndefinedUpstream {
+        /// The undefined read.
+        what: &'static str,
+        /// Upstream location (`<dir>/<file>.fypp:<lines>`, GYRE 8.1).
+        at: &'static str,
+    },
     /// A namelist input error.
     Namelist(namelist::NmlError),
     /// An error of the numerics substrate.
@@ -204,6 +226,9 @@ impl std::fmt::Display for GyreError {
             Self::Abort(m) => write!(f, "GYRE abort: {m}"),
             Self::Unported { what, at } => {
                 write!(f, "GYRE path not ported: {what} ({at})")
+            }
+            Self::UndefinedUpstream { what, at } => {
+                write!(f, "GYRE path undefined upstream: {what} ({at})")
             }
             Self::Namelist(e) => write!(f, "{e}"),
             Self::Num(e) => write!(f, "{e}"),

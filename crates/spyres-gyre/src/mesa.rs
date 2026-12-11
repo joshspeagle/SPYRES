@@ -10,11 +10,13 @@
 use crate::ad::AdBvp;
 use crate::constants::GyreConstants;
 use crate::context::Context;
+use crate::contour_search_m::contour_search;
 use crate::ext_real::ExtR;
 use crate::fcomplex::Cplx;
 use crate::forum::{maxval, minval};
 use crate::grid::Grid;
 use crate::grid_refine::refine_grid;
+use crate::minmod_search_m::minmod_search;
 use crate::mode::Mode;
 use crate::model::{read_mesa_model, EvolModel};
 use crate::nad::NadBvp;
@@ -73,6 +75,8 @@ impl GyreMesa {
     ///
     /// Namelist errors.
     pub fn init(gyre_in: &str) -> Result<Self, GyreError> {
+        // `call set_log_level('WARN')` (`lib/gyre_mesa_m.fypp:92`).
+        crate::util::set_log_level("WARN")?;
         Ok(Self {
             constants: GyreConstants::new(),
             pars: GyrePars::parse(gyre_in)?,
@@ -248,9 +252,7 @@ impl GyreMesa {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for nonadiabatic searches other than
-    /// `nad_search = 'AD'` and unported model/boundary/solver options;
-    /// errors of every stage.
+    /// Upstream `ASSERT`/`ABORT`s and the errors of every stage.
     pub fn get_modes(
         &mut self,
         l: i32,
@@ -297,18 +299,18 @@ impl GyreMesa {
             // gr = grid_t(ml_m, gr_p_sel) (grid_scaffold_m.fypp:54-82)
             let mut gr = match gr_p.scaffold_src.as_str() {
                 "MODEL" => Grid::nest(&ml.gr, gr_p.x_i, gr_p.x_o),
-                "FILE" => {
-                    return Err(GyreError::Unported {
-                        what: "scaffold_src = 'FILE'",
-                        at: "grid/grid_scaffold_m.fypp:68-71",
-                    })
-                }
+                "FILE" => Grid::from_file(
+                    &gr_p.file,
+                    &gr_p.file_format,
+                    &ml.gr,
+                    gr_p.x_i,
+                    gr_p.x_o,
+                )?,
                 _ => return Err(GyreError::Abort("invalid scaffold_src")),
             };
             let cx = Context::new(ml, k, &gr, md_p, &os_p, &rt_p)?;
             let omega_re = build_scan(&cx, &sc_p, "REAL")?;
             let omega_im = build_scan(&cx, &sc_p, "IMAG")?;
-            let _ = omega_im;
             refine_grid(&mut gr, &cx, &omega_re, &gr_p, &os_p)?;
             tap.grid_scan(&gr, &omega_re);
             let (omega_min, omega_max) = if nm_p.restrict_roots {
@@ -357,6 +359,17 @@ impl GyreMesa {
             }
             if nonad {
                 let mut bp = NadBvp::new(&cx, &gr, md_p, &nm_p, &os_p)?;
+                let mut mode_taps: Vec<(Cplx, [i64; 5])> = Vec::new();
+                // process_mode_nad (gyre_mesa_m.fypp:450-470)
+                let mut process = |md: &Mode<'_>,
+                                   _n_iter: i32,
+                                   _chi: ExtR|
+                 -> Result<(), GyreError> {
+                    mode_taps.push((md.wave.omega, mode_ints(md)));
+                    let _retcode = user_sub(md)?;
+                    Ok(())
+                };
+                // gyre/gyre/src/lib/gyre_mesa_m.fypp:371-398
                 match nm_p.nad_search.as_str() {
                     "AD" => {
                         if !os_p.adiabatic {
@@ -364,13 +377,6 @@ impl GyreMesa {
                                 "No adiabatic modes to start from",
                             ));
                         }
-                        let mut mode_taps: Vec<(Cplx, [i64; 5])> = Vec::new();
-                        // process_mode_nad (gyre_mesa_m.fypp:450-470)
-                        let mut process = |md: &Mode<'_>, _n_iter: i32, _chi: ExtR| -> Result<(), GyreError> {
-                            mode_taps.push((md.wave.omega, mode_ints(md)));
-                            let _retcode = user_sub(md)?;
-                            Ok(())
-                        };
                         prox_search(
                             &mut bp,
                             &omega_ad,
@@ -381,18 +387,43 @@ impl GyreMesa {
                             tap,
                             &mut process,
                         )?;
-                        drop(process);
-                        for (w, ints) in mode_taps {
-                            tap.mode_nad(w, ints);
+                    }
+                    "MINMOD" => {
+                        if omega_re.len() > 2 {
+                            minmod_search(
+                                &mut bp,
+                                &omega_re,
+                                omega_min,
+                                omega_max,
+                                &nm_p,
+                                tap,
+                                &mut process,
+                            )?;
                         }
                     }
-                    "MINMOD" | "CONTOUR" => {
-                        return Err(GyreError::Unported {
-                            what: "nad_search = 'MINMOD' or 'CONTOUR'",
-                            at: "lib/gyre_mesa_m.fypp:381-392",
-                        })
+                    "CONTOUR" => {
+                        if omega_re.len() > 2 && omega_im.len() > 2 {
+                            let i_md = i32::try_from(i + 1).map_err(|_| {
+                                GyreError::Abort("too many mode parameters")
+                            })?;
+                            contour_search(
+                                &mut bp,
+                                &omega_re,
+                                &omega_im,
+                                omega_min,
+                                omega_max,
+                                i_md,
+                                &nm_p,
+                                tap,
+                                &mut process,
+                            )?;
+                        }
                     }
                     _ => return Err(GyreError::Abort("Invalid nad_start")),
+                }
+                drop(process);
+                for (w, ints) in mode_taps {
+                    tap.mode_nad(w, ints);
                 }
             }
         }

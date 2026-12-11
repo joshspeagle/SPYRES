@@ -64,7 +64,19 @@ def _fmt_d(val: float, width: int, digits: int) -> str:
 
 
 def _fmt_e(val: float, width: int, digits: int) -> str:
-    """Format as Fortran `e<width>.<digits>` (`0.ddddE+dd`)."""
+    """Format as GNU Fortran `Ew.d` output (`0.ddddE+dd`), `w = width`.
+
+    Digits are the correctly rounded decimal expansion. Zero is written
+    unsigned (MESA compiles with `-fno-sign-zero`). Without an `Ee` part an
+    exponent of magnitude 100 to 999 is written as `+ddd` with no `E`.
+    Non-finite values are `NaN`, `Infinity` or `-Infinity`, right-justified,
+    and a value that does not fit is `width` asterisks.
+    """
+    if math.isnan(val):
+        return f"{'NaN':>{width}}"
+    if math.isinf(val):
+        text = "-Infinity" if val < 0.0 else "Infinity"
+        return text.rjust(width) if len(text) <= width else "*" * width
     if val == 0.0:
         body = f"0.{'0' * digits}E+00"
         return f"{body:>{width}}"
@@ -73,8 +85,14 @@ def _fmt_e(val: float, width: int, digits: int) -> str:
     mant, exp_str = s.split("E")
     shifted = f"0.{mant.replace('.', '')[:digits]}"
     exp_i = int(exp_str) + 1
-    body = f"{sign}{shifted}E{exp_i:+03d}"
-    return f"{body:>{width}}"
+    if abs(exp_i) <= 99:
+        exp_text = f"E{exp_i:+03d}"
+    elif abs(exp_i) <= 999:
+        exp_text = f"{exp_i:+04d}"
+    else:
+        return "*" * width
+    body = f"{sign}{shifted}{exp_text}"
+    return body.rjust(width) if len(body) <= width else "*" * width
 
 
 def _fmt_list_real(val: float) -> str:
@@ -208,6 +226,38 @@ class RspPeriodLimitExtras:
         ]
 
 
+def _write_eigfunc(run_dir: pathlib.Path, md: Any) -> None:
+    """Write `eigfunc.<n_pg>.dat` for one mode.
+
+    Transcribes the `write_flag` branch of `process_mode_`
+    (`star/test_suite/rsp_gyre/src/run_star_extras.f90:244-257`): a header
+    in format `6(1X,A24)` and one record per grid point in format
+    `6(1X,E24.16)` holding `x`, `xi_r` (real, imaginary), `xi_h` (real,
+    imaginary) and `dW_dx`.
+    """
+    header = (
+        "x=r/R",
+        "Real(xi_r/R)",
+        "Imag(xi_r/R)",
+        "Real(xi_h/R)",
+        "Imag(xi_h/R)",
+        "dW/dx",
+    )
+    lines = ["".join(f" {h:>24}" for h in header)]
+    for k in range(len(md.x)):
+        vals = (
+            md.x[k],
+            md.xi_r[k][0],
+            md.xi_r[k][1],
+            md.xi_h[k][0],
+            md.xi_h[k][1],
+            md.dw_dx[k],
+        )
+        lines.append("".join(f" {_fmt_e(v, 24, 16)}" for v in vals))
+    path = run_dir / f"eigfunc.{md.n_pg}.dat"
+    path.write_text("\n".join(lines) + "\n", encoding="ascii")
+
+
 class RspGyreExtras(RspPeriodLimitExtras):
     """`rsp_gyre` extras (`star/test_suite/rsp_gyre/src/run_star_extras.f90`).
 
@@ -230,15 +280,24 @@ class RspGyreExtras(RspPeriodLimitExtras):
     def other_rsp_linear_analysis(
         self,
         state: dict[str, Any],
-        _gyre_str: str,
+        gyre_str: str,
         case_dir: str,
         _log_dir: str | None,
     ) -> dict[str, Any]:
-        """Compute initial RSP velocities and linear period using `GYRE`."""
+        """Compute initial RSP velocities and linear period using `GYRE`.
+
+        Writes `gyre.data` and `eigfunc.<n_pg>.dat` for the first three modes
+        into the run directory, as upstream does.
+        """
         resolved_dir = pathlib.Path(case_dir or str(state["case_dir"]))
         gyre = _rust.GyreMesa(str(resolved_dir / "gyre.in"))
         mesa_dir = (os.environ.get("MESA_DIR") or "").strip() or "mesa"
         gyre.set_mesa_constants(mesa_dir)
+        # `star_write_pulse_data(s%id, 'GYRE', 'gyre.data', ...)`
+        # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:119-121`): the
+        # caller passes the `write_gyre_data` text of the same
+        # `star_get_pulse_data` call as `gyre_str`.
+        (resolved_dir / "gyre.data").write_text(gyre_str, encoding="ascii")
         gyre.set_model(state["star_model"], False, False, False)
 
         modes = gyre.get_modes_full(0)
@@ -249,17 +308,31 @@ class RspGyreExtras(RspPeriodLimitExtras):
         v_modes: list[list[float]] = [[] for _ in range(max_modes)]
         num_written = 0
         for md in modes:
+            # `process_mode_`
+            # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:196-262`).
             if num_written >= max_modes:
                 continue
             num_written += 1
             freq_re, freq_im = md.freq
-            if md.n_pg < 1 or md.n_pg > max_modes:
+            if md.n_pg < 1:
+                # `period(md%n_pg)` with `n_pg < 1` indexes outside
+                # `period(modes)`
+                # (`star/test_suite/rsp_gyre/src/run_star_extras.f90:233-238`):
+                # undefined upstream, so stop with an explicit error (#169).
+                raise ValueError(
+                    f"rsp_gyre: mode order n_pg={md.n_pg} < 1 would index "
+                    "period(n_pg) out of bounds "
+                    "(star/test_suite/rsp_gyre/src/run_star_extras.f90:233; "
+                    "#169)"
+                )
+            if md.n_pg > max_modes:
                 continue
             idx = md.n_pg - 1
             periods[idx] = 1.0 / freq_re
             growth_rates[idx] = 4.0 * constants.PI * freq_im / freq_re
             npts[idx] = len(md.x)
             v_modes[idx] = [xr for xr, _xi in md.xi_r]
+            _write_eigfunc(resolved_dir, md)
 
         x_ctrl = state["x_ctrl"]
         amix1 = float(x_ctrl[3])

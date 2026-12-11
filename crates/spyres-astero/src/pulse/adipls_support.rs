@@ -11,15 +11,17 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
+use spyres_adipls::adipls_ofiles::{Cofile, UnitWrite};
 use spyres_adipls::{
     dfsig_from_delta_nu, fgong_amdl, parse_adipls_pruned_file,
     parse_redistrb_pruned_file, resolve_store_model_flags,
     sig_fac_adipls_support, sig_fac_astero_support, sig_from_nu_uhz,
-    spcout_adi as adipls_core_spcout_adi, store_amdl, AdiplsCallerFlags,
-    AdiplsControlState, AdiplsError, AdiplsInput, AdiplsSolver,
-    AsteroDefPulseFlags, Csummm, DefaultSigoutHandler, FgongModel,
-    NoopTapObserver, ObsSt, RedistrbInput, SetAdiplsControlsArgs, SigoutArgs,
-    SigoutHandler, StoreAmdlOutput,
+    spcout_adi as adipls_core_spcout_adi, srdist, store_amdl,
+    AdiplsCallerFlags, AdiplsControlState, AdiplsError, AdiplsInput,
+    AdiplsSolver, AmdlAa, AsteroDefPulseFlags, Csummm, DefaultSigoutHandler,
+    FgongModel, NoopTapObserver, ObsSt, RedistrbInput, SetAdiplsControlsArgs,
+    SigoutArgs, SigoutHandler, SrdistArrays, SrdistState, StoreAmdlOutput,
+    COMGRP_NNMAX, IAA_ARG, IVARMD,
 };
 use spyres_const::{RSUN, STANDARD_CGRAV};
 use spyres_star::cached_photosphere_info;
@@ -97,7 +99,15 @@ fn process_solver(case_dir: &Path, input: AdiplsInput) -> Arc<AdiplsSolver> {
     let mut map = solver_map().lock().unwrap_or_else(PoisonError::into_inner);
     Arc::clone(
         map.entry(solver_key(case_dir))
-            .or_insert_with(|| Arc::new(AdiplsSolver::new(input))),
+            // MESA runs in the case directory, where ADIPLS writes its
+            // files (`adipls.c.d.f:1506-1522`); `set_output_root` redirects
+            // them with the other per-model outputs.
+            .or_insert_with(|| {
+                Arc::new(
+                    AdiplsSolver::new(input)
+                        .with_io_dir(case_dir.to_path_buf()),
+                )
+            }),
     )
 }
 
@@ -111,6 +121,11 @@ pub struct AsteroAdipls {
     controls: AdiplsControlState,
     case_dir: PathBuf,
     redistrb_input: Option<RedistrbInput>,
+    /// `save`d state of `srdist` after its parameter-reading first call.
+    srdist_state: Option<SrdistState>,
+    /// `common/comgrp/ omgrtp(nnmax)` that `srdist` writes
+    /// (`srdist.c.d.f:1087-1091`).
+    comgrp_omgrtp: Vec<f64>,
     astero_def_flags: AsteroDefPulseFlags,
     default_add_atmosphere: bool,
     default_do_redistribute_mesh: bool,
@@ -164,8 +179,7 @@ impl AsteroAdipls {
     /// `true` (matching MESA startup parsing in `adipls_support_procs`).
     ///
     /// Runtime mesh redistribution (`redist_mesh = true` during
-    /// [`Self::store_model`]) remains explicitly rejected until `srdist` is
-    /// ported.
+    /// [`Self::store_model`]) runs `srdist` with these parameters.
     ///
     /// # Errors
     /// Returns [`StarError::InvalidInput`] if `ctrl.oscillation_code !=
@@ -191,6 +205,8 @@ impl AsteroAdipls {
             solver,
             controls,
             case_dir: case_dir.to_path_buf(),
+            srdist_state: redistrb_input.map(SrdistState::new),
+            comgrp_omgrtp: vec![0.0_f64; COMGRP_NNMAX],
             redistrb_input,
             astero_def_flags: AsteroDefPulseFlags {
                 add_center_point: ctrl.add_center_point,
@@ -317,6 +333,8 @@ impl AsteroAdipls {
     ) {
         self.mode_output_dir = output_root.to_path_buf();
         self.astero_results_dir = output_root.join(results_subdir);
+        // ADIPLS's own files (`adipls.c.d.f:1506-1522`) follow.
+        self.solver.set_io_dir(output_root.to_path_buf());
     }
 
     /// Wall-clock duration in seconds of the most recent ADIPLS solver call,
@@ -374,9 +392,8 @@ impl AsteroAdipls {
     /// rows `6..=9` explicitly uninitialized per `#479`.
     ///
     /// # Errors
-    /// Returns [`StarError::InvalidInput`] if `redist_mesh` is `true`
-    /// (`srdist` mesh redistribution is not ported), or propagates FGONG/AMDL
-    /// errors.
+    /// Propagates FGONG/AMDL errors and the errors of `redist_amdl`
+    /// (`srdist`) when `redist_mesh` is `true`.
     pub fn store_model(
         &mut self,
         model: &StarModel,
@@ -398,8 +415,8 @@ impl AsteroAdipls {
     /// `astero_def` controls can be exercised and verified directly.
     ///
     /// # Errors
-    /// Returns [`StarError::InvalidInput`] if `redist_mesh` is `true`, or
-    /// propagates FGONG/AMDL errors.
+    /// Propagates FGONG/AMDL errors and the errors of `redist_amdl`
+    /// (`srdist`) when `redist_mesh` is `true`.
     #[allow(clippy::fn_params_excessive_bools)]
     pub fn store_model_with_caller_flags(
         &mut self,
@@ -418,11 +435,6 @@ impl AsteroAdipls {
             },
             self.astero_def_flags,
         );
-        if resolved.do_redistribute_mesh {
-            return Err(StarError::InvalidInput(String::from(
-                "ADIPLS runtime mesh redistribution (srdist / do_redistribute_mesh = .true.) is not ported",
-            )));
-        }
         // `astero/private/adipls_support.f90:237-238`: deallocate old `x`, `aa`.
         self.stored_model = None;
 
@@ -483,7 +495,101 @@ impl AsteroAdipls {
         let st = store_amdl(fg_amdl.nn, 0, 0, fg_amdl.data, &fg_amdl.aa)
             .map_err(map_adipls_err)?;
 
+        // `astero/private/adipls_support.f90:293`: `redist_amdl`.
+        let st = if resolved.do_redistribute_mesh {
+            self.redist_amdl(&st)?
+        } else {
+            st
+        };
+
         Ok(self.stored_model.insert(st))
+    }
+
+    /// `redist_amdl` (`astero/private/adipls_support.f90:302-324`): run
+    /// `srdist` on the stored model with `nn_new = nn_redist` and replace
+    /// `x`, `aa` and `nn` by the redistributed model.
+    ///
+    /// `aa_new(iaa_arg, nn_new)` is allocated uninitialised upstream and
+    /// `srdist` writes rows `1..=ixrot` of points `2..=nn`, rows `1..=5` of
+    /// point 1, and computes row 6 from the unset row 6 of the stored model
+    /// (#479), so only rows `1..=5` are defined afterwards.
+    fn redist_amdl(
+        &mut self,
+        st: &StoreAmdlOutput,
+    ) -> Result<StoreAmdlOutput, StarError> {
+        let state = self.srdist_state.as_mut().ok_or_else(|| {
+            StarError::InvalidInput(String::from(
+                "do_redistribute_mesh is set but srdist never read \
+                 redistrb.c.pruned.in (setup_redist, \
+                 astero/private/adipls_support.f90:463-533); upstream srdist \
+                 would read its parameters from an unset unit (#169)",
+            ))
+        })?;
+        // `nn_new = nn_redist` (`adipls_support.f90:311`), the first item
+        // of the file (`:498`), which is `nn` of the parameter input.
+        let nn_new = usize::try_from(state.cfg.nn).map_err(|_| {
+            StarError::InvalidInput(format!(
+                "nn_redist = {} allocates no points (adipls_support.f90:312)",
+                state.cfg.nn
+            ))
+        })?;
+        let nh0 = st.nn;
+        let mut x = st.x.clone();
+        let mut aa = vec![f64::NAN; IAA_ARG * nh0];
+        for row in 1..=IAA_ARG {
+            if st.aa.is_row_set(row).map_err(map_adipls_err)? {
+                let vals = st.aa.row(row).map_err(map_adipls_err)?;
+                for (n, v) in vals.iter().enumerate() {
+                    aa[n * IAA_ARG + row - 1] = *v;
+                }
+            }
+        }
+        let mut data = st.data;
+        let mut xn = vec![f64::NAN; nn_new];
+        let mut an = vec![f64::NAN; IAA_ARG * nn_new];
+        let mut nh = nh0;
+        let mut nn = nn_new;
+        let ierr_param = {
+            let mut arrays = SrdistArrays {
+                x: &mut x,
+                aa: &mut aa,
+                data: &mut data,
+                xn: &mut xn,
+                an: &mut an,
+                nh: &mut nh,
+                nn: &mut nn,
+                ivar: IVARMD,
+                iaa: IAA_ARG,
+                ian: IAA_ARG,
+                // `isprtp = 0` (`adipls_support.f90:512`).
+                isprtp: 0,
+                omgrtp: &mut self.comgrp_omgrtp,
+                // `istdpr` is the `adipls.stdout` unit (`:378-379`).
+                istdpr: 1,
+            };
+            srdist(state, &mut arrays).map_err(map_adipls_err)?
+        };
+        if ierr_param < 0 {
+            // `adipls_support.f90:323`, then `mesa_error` at `:294-297`.
+            return Err(StarError::InvalidInput(String::from(
+                "failed in redist_amdl: srdist returned ierr_param = -1 \
+                 (non-monotonic new mesh, srdist.c.d.f:1134-1139)",
+            )));
+        }
+        let mut aa_out = AmdlAa::new_unset(nn);
+        for row in 1..=5 {
+            let vals: Vec<f64> =
+                (0..nn).map(|n| an[n * IAA_ARG + row - 1]).collect();
+            aa_out.set_row(row, vals).map_err(map_adipls_err)?;
+        }
+        xn.truncate(nn);
+        Ok(StoreAmdlOutput {
+            nn,
+            iturpr: st.iturpr,
+            data,
+            x: xn,
+            aa: aa_out,
+        })
     }
 
     /// Evaluate all ADIPLS modes for degree `l` in `[nu1, nu2]` $\mu\mathrm{Hz}$
@@ -496,8 +602,7 @@ impl AsteroAdipls {
     ///
     /// # Errors
     /// Returns [`StarError`] if geometry is invalid,
-    /// `do_redistribute_mesh = true` was configured at startup (`srdist` not
-    /// ported), storing fails, `store_for_adipls = false` before any model was
+    /// storing or mesh redistribution (`srdist`) fails, `store_for_adipls = false` before any model was
     /// stored, or ADIPLS fails.
     #[allow(clippy::too_many_arguments)]
     pub fn get_one_el_info(
@@ -826,17 +931,12 @@ impl AsteroAdipls {
             begin_adipls_run(&case_dir);
             self.redistrb_input =
                 Self::setup_redist(&case_dir, do_redistribute_mesh)?;
+            self.srdist_state = self.redistrb_input.map(SrdistState::new);
             let (solver, controls) = Self::setup_adipls(&case_dir)?;
             self.solver = solver;
             self.controls = controls;
             return Ok(Vec::new());
         }
-        if do_redistribute_mesh {
-            return Err(StarError::InvalidInput(String::from(
-                "ADIPLS runtime mesh redistribution (srdist / do_redistribute_mesh = .true.) is not ported",
-            )));
-        }
-
         if store_model {
             self.store_model_with_caller_flags(
                 model,
@@ -882,7 +982,8 @@ impl AsteroAdipls {
         let mut handler = AdiplsModeSaveSigoutHandler {
             inner: DefaultSigoutHandler::new(
                 inp,
-                controls.coutpt.irotkr,
+                // `irotkr` restored by `res_adipar(2, ...)` (`adipls.c.d.f:1269-1273`).
+                controls.cadi_param.irotkr,
                 controls.coutpt.nprtkr,
                 controls.coutpt.igm1kr,
                 controls.coutpt.npgmkr,
@@ -1042,6 +1143,14 @@ impl SigoutHandler for AdiplsModeSaveSigoutHandler {
         saved: spyres_adipls::HandlerSaved,
     ) -> Option<spyres_adipls::HandlerSaved> {
         self.inner.install_saved(saved)
+    }
+
+    fn install_cofile(&mut self, cofile: &Cofile) {
+        self.inner.install_cofile(cofile);
+    }
+
+    fn take_unit_writes(&mut self) -> Vec<UnitWrite> {
+        self.inner.take_unit_writes()
     }
 
     fn take_saved(&mut self) -> Option<spyres_adipls::HandlerSaved> {

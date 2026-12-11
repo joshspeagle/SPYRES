@@ -139,6 +139,13 @@ impl Csummm {
         Ok(())
     }
 
+    /// The 50 words of `csummm` as stored, for an unformatted
+    /// `write(ids) csummm` (`sigout.c.d.f:357`).
+    #[must_use]
+    pub const fn words(&self) -> &[u64; 50] {
+        &self.words
+    }
+
     /// Azimuthal order `csummm(38)` stored in `dosdum(5)` (`sigout.c.d.f:245`).
     #[must_use]
     pub const fn em_raw(&self) -> f64 {

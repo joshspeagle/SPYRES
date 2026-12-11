@@ -1,4 +1,4 @@
-# GNU C Library 2.39 sources transcribed by crates/spyres-math/src/glibc.rs, src/glibc/exp_pow.rs, src/glibc/trig.rs and src/glibc/complex.rs (#198, #1301)
+# GNU C Library 2.39 sources transcribed by crates/spyres-math/src/glibc.rs, src/glibc/exp_pow.rs, src/glibc/trig.rs, src/glibc/complex.rs and src/glibc/gamma.rs (#198, #1301, #170)
 # source: https://sourceware.org/git/glibc.git tag glibc-2.39 (commit ef321e23c20eebc6d6fb4044425c00e6df27b05f),
 #   fetched per file from https://sourceware.org/git/?p=glibc.git;a=blob_plain;f=<path>;hb=refs/tags/glibc-2.39
 # note: sysdeps/ieee754/dbl-64/endian.h and the generic dosincos/trig/uatan2 files named in older IBM Accurate Mathematical Library layouts do not exist at the tag; the little-endian (HIGH_HALF = 1) arms of the tables were used; sysdeps/ieee754/dbl-64/mul_split.h, math/s_cpow.c, math/s_clog.c, math/s_cexp.c and the multiarch s_cexp.c, s_clog.c, s_cpow.c do not exist at the tag (cpow, clog and cexp have no ifunc variant; the Dekker split in the compiled __x2y2m1 was read from the reference libm disassembly)
@@ -61,3 +61,14 @@ sysdeps/x86_64/fpu/multiarch/s_sincos.c	30	006b528d4313a338a24ed2767d5dd9af192d9
 sysdeps/x86_64/fpu/multiarch/s_sincos-fma.c	3	1dde14d449eb0dfd9636247b0d5db86f9c921f9f701f26bddf782d9701e968e5
 sysdeps/x86_64/fpu/multiarch/s_log1p.c	29	7027d31341ce63a2e1893adbbf4b61e9ec35573e53ccfbef43eceeaaf45656a5
 sysdeps/x86_64/fpu/multiarch/s_log1p-fma.c	4	581486fe1b3e342c498c5c5c8c9f98b08a2b082609f0c4432dd58be154d1a444
+sysdeps/ieee754/dbl-64/e_gamma_r.c	238	c57683351bddc827a660ded23c1cbf6c0b46b7b778a8ea99ec29b3ba0b1972dd
+sysdeps/ieee754/dbl-64/gamma_product.c	46	2486b3c67be7edc5b16342d5eff40a52d4ef59c7524180a2e1e724f2c61b4380
+sysdeps/ieee754/ldbl-96/gamma_product.c	44	8d16add6e9f0800c2ed0ffce4728539804a85f71afa1dbcf4427661326264275
+math/mul_split.h	115	7637da35dce8494ae731466cdf1cc99198f06c0ccecdb33b4460801515f94638
+sysdeps/ieee754/dbl-64/e_lgamma_r.c	312	0e66fcac542b14aba92ad195b5ca9a8778ca35892b65ae38c82fa839b7e750ed
+sysdeps/ieee754/dbl-64/e_exp2.c	155	c5d27016bf41fae2a173d1b0505e656faf3c4a9142a102de6cb8f06b341dccb9
+sysdeps/ieee754/dbl-64/s_expm1.c	268	0f9727ee036f4b9acf59e264283ccbe1ef9adf3597bd38f07360a81ab84ddf92
+sysdeps/x86_64/fpu/multiarch/s_expm1.c	36	27c8bf1f8d33469de57e3b00ddeeddf6d575fee5ffcaa6e83c8bc808b3144b3a
+sysdeps/x86_64/fpu/multiarch/s_expm1-fma.c	10	503cd3004869d515cc5cee0fffbf21253babe91c6ad94189e894316120974122
+sysdeps/ieee754/dbl-64/s_frexp.c	65	749e74de5aa2346045ec1b933658f61bc0674c51ac4bfe75b6d58b8b9d879d10
+math/w_tgamma_compat.c	46	ab5513d089e07798609222f50b0b3ee1767dfbc5320154c8db3bb85a2d017575

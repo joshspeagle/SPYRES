@@ -7,7 +7,7 @@
 //! All `4 x 4` matrices are column-major (`a[(i-1) + 4*(j-1)]`).
 
 use crate::atmos::{eval_atmos_coeffs_isothrm, eval_atmos_coeffs_unno};
-use crate::context::Context;
+use crate::context::{Context, StateC};
 use crate::diff::{diff_scheme, Diff, Eqns};
 use crate::ext_complex::ExtC;
 use crate::ext_real::ExtR;
@@ -17,8 +17,9 @@ use crate::matmul::{matmul_rr, matvec_r};
 use crate::mode::Wave;
 use crate::model::idx;
 use crate::par::{ModePar, NumPar, OscPar};
+use crate::qad_eval::QadEval;
 use crate::rad::{atmos_chi_r, GyreTap};
-use crate::sysmtx::BlockSysmtx;
+use crate::sysmtx_factory::{sysmtx, Sysmtx};
 use crate::GyreError;
 
 const N_E: usize = 4;
@@ -135,7 +136,7 @@ impl AdTrans {
     ) -> Result<(f64, f64), GyreError> {
         let omega_rot = cx.omega_rot(self.pt[i])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
         Ok((sq(omega_c), lambda))
     }
 
@@ -631,8 +632,8 @@ impl AdEqns {
         let omega_rot = cx.omega_rot(pt)?;
         let omega_rot_i = cx.omega_rot(cx.pt_i)?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
-        let l_i = cx.l_e_r(omega_rot_i, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
+        let l_i = cx.l_e_r(omega_rot_i, omega)?;
         let ca = co.c_1 * self.alpha_omg * sq(omega_c);
         let mut a = [0.0_f64; 16];
         a[ix(1, 1)] = co.v / co.gamma_1 - 1.0 - l_i;
@@ -900,7 +901,7 @@ impl AdBound {
                 let c_1 = self.coeff[0][J_C_1];
                 let omega_rot = cx.omega_rot(self.pt[0])?;
                 let omega_c = cx.omega_c_r(omega_rot, omega);
-                let l_i = cx.l_e_r(omega_rot, omega);
+                let l_i = cx.l_e_r(omega_rot, omega)?;
                 b[bx(1, 1)] = c_1 * self.alpha_omg * sq(omega_c);
                 b[bx(1, 2)] = -l_i;
                 b[bx(1, 3)] = alpha_grv * (-l_i);
@@ -970,7 +971,7 @@ impl AdBound {
         let u = self.coeff[1][J_U];
         let (alpha_grv, alpha_gbc) = (self.alpha_grv, self.alpha_gbc);
         let omega_rot = cx.omega_rot(self.pt[1])?;
-        let l_e = cx.l_e_r(omega_rot, omega);
+        let l_e = cx.l_e_r(omega_rot, omega)?;
         b[bx(1, 1)] = 1.0;
         b[bx(1, 2)] = -1.0;
         b[bx(1, 3)] = alpha_grv * 0.0;
@@ -995,8 +996,8 @@ impl AdBound {
             (self.alpha_grv, self.alpha_gbc, self.alpha_omg);
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
-        let l_e = cx.l_e_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
+        let l_e = cx.l_e_r(omega_rot, omega)?;
         b[bx(1, 1)] = 1.0
             + (lambda / (c_1 * alpha_omg * sq(omega_c))
                 - 4.0
@@ -1026,8 +1027,8 @@ impl AdBound {
             (self.alpha_grv, self.alpha_gbc, self.alpha_omg);
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
-        let l_e = cx.l_e_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
+        let l_e = cx.l_e_r(omega_rot, omega)?;
         let a_11 = v / gamma_1 - 3.0;
         let a_12 = lambda / (c_1 * alpha_omg * sq(omega_c)) - v / gamma_1;
         let a_13 = alpha_grv * (lambda / (c_1 * alpha_omg * sq(omega_c)));
@@ -1068,8 +1069,8 @@ impl AdBound {
             (self.alpha_grv, self.alpha_gbc, self.alpha_omg);
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
-        let l_e = cx.l_e_r(omega_rot, omega);
+        let lambda = cx.lambda_r(omega_rot, omega)?;
+        let l_e = cx.l_e_r(omega_rot, omega)?;
         let chi = atmos_chi_r(v, a_s, c_1, gamma_1, alpha_omg, omega_c, lambda);
         let b_11 = v / gamma_1 - 3.0;
         let b_12 = lambda / (c_1 * alpha_omg * sq(omega_c)) - v / gamma_1;
@@ -1098,8 +1099,8 @@ impl AdBound {
         // unused; the context calls have no side effects beyond errors.
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let _omega_c = cx.omega_c_r(omega_rot, omega);
-        let _l_e = cx.l_e_r(omega_rot, omega);
-        let _lambda = cx.lambda_r(omega_rot, omega);
+        let _l_e = cx.l_e_r(omega_rot, omega)?;
+        let _lambda = cx.lambda_r(omega_rot, omega)?;
         b[bx(1, 1)] = 1.0;
         b[bx(1, 2)] = 0.0;
         b[bx(1, 3)] = 0.0;
@@ -1122,8 +1123,8 @@ impl AdBound {
         let alpha_grv = self.alpha_grv;
         let omega_rot = cx.omega_rot(self.pt[1])?;
         let omega_c = cx.omega_c_r(omega_rot, omega);
-        let l_e = cx.l_e_r(omega_rot, omega);
-        let lambda = cx.lambda_r(omega_rot, omega);
+        let l_e = cx.l_e_r(omega_rot, omega)?;
+        let lambda = cx.lambda_r(omega_rot, omega)?;
         // xi_r ~ r^-(l+2)
         b[bx(1, 1)] = v / gamma_1 + l_e;
         b[bx(1, 2)] = lambda / c_1 / sq(omega_c);
@@ -1316,8 +1317,10 @@ pub struct AdBvp<'a> {
     /// Variable transform on the full grid.
     pub tr: AdTrans,
     /// The system matrix.
-    pub sm: BlockSysmtx<f64>,
+    pub sm: Sysmtx<f64>,
     factored: bool,
+    /// The quasi-adiabatic evaluator `qe`, set when `quasiad_eigfuncs`.
+    pub qe: Option<QadEval>,
     /// `md_p`.
     pub md_p: ModePar,
     /// `nm_p`.
@@ -1331,8 +1334,8 @@ impl<'a> AdBvp<'a> {
     ///
     /// # Errors
     ///
-    /// [`GyreError::Unported`] for `quasiad_eigfuncs` or unported options;
-    /// component construction errors.
+    /// [`GyreError::Abort`] for an invalid `matrix_type`; component and
+    /// quasi-adiabatic evaluator construction errors.
     pub fn new(
         cx: &'a Context<'a>,
         gr: &Grid,
@@ -1345,25 +1348,24 @@ impl<'a> AdBvp<'a> {
         for j in 0..gr.n() - 1 {
             df.push(AdDiff::new(cx, gr.pt[j], gr.pt[j + 1], md_p, nm_p, os_p)?);
         }
-        match nm_p.matrix_type.as_str() {
-            "BLOCK" => {}
-            "BAND" => {
-                return Err(GyreError::Unported {
-                    what: "matrix_type = 'BAND'",
-                    at: "matrix/sysmtx_factory_m.fypp:71-72",
-                })
-            }
-            _ => return Err(GyreError::Abort("invalid matrix_type")),
-        }
-        let sm = BlockSysmtx::new(gr.n() - 1, N_E, AdBound::N_I, AdBound::N_O);
+        // `sysmtx_r_(...)` (`gyre/gyre/src/matrix/sysmtx_factory_m.fypp:59-81`)
+        let sm = sysmtx(
+            gr.n() - 1,
+            N_E,
+            AdBound::N_I,
+            AdBound::N_O,
+            &nm_p.matrix_type,
+        )?;
         let mut tr = AdTrans::new(md_p, os_p)?;
         tr.stencil(cx, &gr.pt)?;
-        if os_p.quasiad_eigfuncs {
-            return Err(GyreError::Unported {
-                what: "quasiad_eigfuncs",
-                at: "ad/ad_bvp_m.fypp:125-129",
-            });
-        }
+        // `gyre/gyre/src/ad/ad_bvp_m.fypp:125-129`
+        let qe = if os_p.quasiad_eigfuncs {
+            let mut qad_os_p = os_p.clone();
+            qad_os_p.variables_set = "GYRE".into();
+            Some(QadEval::new(cx, gr, md_p, &qad_os_p)?)
+        } else {
+            None
+        };
         Ok(Self {
             cx,
             gr: gr.clone(),
@@ -1372,6 +1374,7 @@ impl<'a> AdBvp<'a> {
             tr,
             sm,
             factored: false,
+            qe,
             md_p: md_p.clone(),
             nm_p: nm_p.clone(),
             os_p: os_p.clone(),
@@ -1440,10 +1443,41 @@ impl<'a> AdBvp<'a> {
     pub fn soln_vec_hom(&self) -> Result<Vec<f64>, GyreError> {
         self.sm.soln_vec_hom()
     }
+
+    /// `soln_vec_inhom(z_i, z_o)` (`gyre/gyre/src/bvp/bvp_m.fypp:237-261`):
+    /// `y(4, n)` column-major. `ASSERT_DEBUG(factored)` is compiled out.
+    ///
+    /// # Errors
+    ///
+    /// LAPACK errors.
+    pub fn soln_vec_inhom(
+        &self,
+        z_i: &[f64],
+        z_o: &[f64],
+    ) -> Result<Vec<f64>, GyreError> {
+        self.sm.soln_vec_inhom(z_i, z_o)
+    }
+
+    /// `resd_vec_hom(y)` (`gyre/gyre/src/bvp/bvp_m.fypp:265-291`).
+    #[must_use]
+    pub fn resd_vec_hom(&self, y: &[f64]) -> Vec<f64> {
+        self.sm.resd_vec_hom(y)
+    }
+
+    /// `resd_vec_inhom(y, z_i, z_o)` (`gyre/gyre/src/bvp/bvp_m.fypp:295-326`).
+    #[must_use]
+    pub fn resd_vec_inhom(
+        &self,
+        y: &[f64],
+        z_i: &[f64],
+        z_o: &[f64],
+    ) -> Vec<f64> {
+        self.sm.resd_vec_inhom(y, z_i, z_o)
+    }
 }
 
-/// `wave_t(bp, st, id)` for the adiabatic BVP (`wave_t_hom_` and
-/// `wave_t_y_`, `ad/ad_bvp_m.fypp:143-260`).
+/// `wave_t(bp, st, id)` for the adiabatic BVP (`wave_t_hom_`,
+/// `gyre/gyre/src/ad/ad_bvp_m.fypp:143-175`).
 ///
 /// # Errors
 ///
@@ -1457,8 +1491,45 @@ pub fn ad_wave_hom<'a>(
     bp.build(omega, true, tap)?;
     bp.factor()?;
     let y = bp.soln_vec_hom()?;
+    ad_wave_canonical(bp, omega, &y, id)
+}
+
+/// `wave_t(bp, st, z_i, z_o, id)` for the adiabatic BVP (`wave_t_inhom_`,
+/// `gyre/gyre/src/ad/ad_bvp_m.fypp:179-216`).
+///
+/// # Errors
+///
+/// BVP and wave construction errors.
+///
+/// # Panics
+///
+/// When `z_i` or `z_o` has the wrong length (`CHECK_BOUNDS`).
+pub fn ad_wave_inhom<'a>(
+    bp: &mut AdBvp<'a>,
+    omega: f64,
+    z_i: &[f64],
+    z_o: &[f64],
+    id: i32,
+    tap: &mut dyn GyreTap,
+) -> Result<Wave<'a>, GyreError> {
+    assert_eq!(z_i.len(), AdBound::N_I, "CHECK_BOUNDS(SIZE(z_i), n_i)");
+    assert_eq!(z_o.len(), AdBound::N_O, "CHECK_BOUNDS(SIZE(z_o), n_o)");
+    bp.build(omega, true, tap)?;
+    bp.factor()?;
+    let y = bp.soln_vec_inhom(z_i, z_o)?;
+    ad_wave_canonical(bp, omega, &y, id)
+}
+
+/// The shared tail of `wave_t_hom_`/`wave_t_inhom_`: conversion to
+/// canonical form (`trans_vars(..., from=.FALSE.)`) and `wave_t_y_`.
+fn ad_wave_canonical<'a>(
+    bp: &AdBvp<'a>,
+    omega: f64,
+    y: &[f64],
+    id: i32,
+) -> Result<Wave<'a>, GyreError> {
     let n = bp.n();
-    let mut y_c = vec![Cplx::from_real(0.0); 6 * n];
+    let mut y_can = vec![0.0; 4 * n];
     for j in 0..n {
         let yj = bp.tr.trans_vars_to(
             bp.cx,
@@ -1466,20 +1537,49 @@ pub fn ad_wave_hom<'a>(
             j,
             omega,
         )?;
-        for r in 0..4 {
-            y_c[6 * j + r] = Cplx::from_real(yj[r]);
-        }
+        y_can[4 * j..4 * j + 4].copy_from_slice(&yj);
     }
+    ad_wave_y(bp, omega, &y_can, id)
+}
+
+/// `wave_t_y_(bp, st, y, id)` (`gyre/gyre/src/ad/ad_bvp_m.fypp:220-260`).
+///
+/// # Errors
+///
+/// Quasi-adiabatic evaluation and wave construction errors.
+///
+/// # Panics
+///
+/// When `y` is not `4 n` long (`CHECK_BOUNDS`).
+pub fn ad_wave_y<'a>(
+    bp: &AdBvp<'a>,
+    omega: f64,
+    y: &[f64],
+    id: i32,
+) -> Result<Wave<'a>, GyreError> {
+    let n = bp.n();
+    assert_eq!(y.len(), 4 * n, "CHECK_BOUNDS(SHAPE(y), (n_e, n))");
+    // :235: st_c = state_ct(CMPLX(st%omega, KIND=RD), st%omega)
+    let st_c = StateC {
+        omega: Cplx::from_real(omega),
+        omega_r: omega,
+    };
+    let y_c = if let Some(qe) = &bp.qe {
+        // :241
+        qe.y_qad(bp.cx, &st_c, y)?
+    } else {
+        // :245-246
+        let mut y_c = vec![Cplx::from_real(0.0); 6 * n];
+        for j in 0..n {
+            for r in 0..4 {
+                y_c[6 * j + r] = Cplx::from_real(y[4 * j + r]);
+            }
+        }
+        y_c
+    };
     let discrim = ExtC::from_extr(bp.det()?);
     Wave::new(
-        Cplx::from_real(omega),
-        y_c,
-        discrim,
-        bp.cx,
-        &bp.gr,
-        &bp.md_p,
-        &bp.nm_p,
-        &bp.os_p,
+        st_c.omega, y_c, discrim, bp.cx, &bp.gr, &bp.md_p, &bp.nm_p, &bp.os_p,
         id,
     )
 }

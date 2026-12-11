@@ -18,6 +18,7 @@ use crate::lapack::{
     aux, blas, gtsv, lu, svd, zaux, zblas, zlu, zsvd, LapackError,
 };
 use crate::{GyreError, GyreNumError};
+use spyres_mtx::zlapack_unwired as zlapack;
 
 /// An element type of GYRE's templated matrices.
 pub trait Scalar: Copy + Debug + PartialEq {
@@ -47,6 +48,9 @@ pub trait Scalar: Copy + Debug + PartialEq {
     /// `a/r` with `r` real.
     #[must_use]
     fn div_r(self, r: f64) -> Self;
+    /// `a/b` (Smith's method for complex values, [`crate::fcomplex`]).
+    #[must_use]
+    fn div(self, b: Self) -> Self;
     /// GYRE `math_m` `abs` (CRMATH `abs` for complex values).
     fn abs_m(self) -> f64;
     /// `CONJG` (identity for reals).
@@ -156,6 +160,9 @@ pub trait Scalar: Copy + Debug + PartialEq {
         k: usize,
         n: usize,
     ) -> Result<Vec<Self>, GyreNumError>;
+    /// `MATMUL(A, x)` for `A (m x k)` and a vector `x`, always inlined
+    /// ([`crate::matmul`]).
+    fn matvec(a: &[Self], x: &[Self], m: usize, k: usize) -> Vec<Self>;
     /// `linear_solve(A, B)` (`linalg_m.fypp:448-493`, `XGESVX('E', 'N', ...)`)
     /// for a square `A (n x n)` and `B (n x nrhs)`; returns `X`.
     ///
@@ -180,17 +187,75 @@ pub trait Scalar: Copy + Debug + PartialEq {
         dx: f64,
         domega: &mut [Self],
     ) -> Result<(Vec<Self>, Vec<Self>, Self::Ext), GyreError>;
-    /// `sing_decompose(A, sigma, U, V_H)` (`linalg_m.fypp:703-768`): the
-    /// right singular vectors `V_H` of a square `n x n` matrix, column-major,
-    /// and `INFO`.
+    /// `sing_decompose(A, sigma, U, V_H)` (`matrix/linalg_m.fypp:703-768`)
+    /// of a square column-major `n x n` matrix `a` (overwritten): `XGESVD('A',
+    /// 'A', ...)` with `SIZE(work) = 5n` (real) or `3n` (complex, with
+    /// `rwork(5n)`), then `@:ASSERT(info == 0, ...)`.
     ///
     /// # Errors
     ///
-    /// LAPACK errors.
-    fn sing_decompose_vh(
+    /// LAPACK errors; [`GyreError::LapackInfo`] for a non-zero `info`.
+    fn sing_decompose(
         n: usize,
         a: &mut [Self],
-    ) -> Result<(Vec<Self>, usize), LapackError>;
+    ) -> Result<SingDecomp<Self>, GyreError>;
+    /// `XGBTRF(m, n, kl, ku, AB, ldab, ipiv, info)` (LAPACK 3.12.0
+    /// `DGBTRF`/`ZGBTRF` on column-major `AB(ldab, n)`): returns `INFO`.
+    ///
+    /// # Errors
+    ///
+    /// LAPACK argument errors (`XERBLA` stops).
+    #[allow(clippy::too_many_arguments)]
+    fn gbtrf(
+        m: usize,
+        n: usize,
+        kl: usize,
+        ku: usize,
+        ab: &mut [Self],
+        ldab: usize,
+        ipiv: &mut [usize],
+    ) -> Result<usize, GyreError>;
+    /// `XGBTRS('N', n, kl, ku, nrhs, AB, ldab, ipiv, B, ldb, info)` (LAPACK
+    /// 3.12.0 `DGBTRS`/`ZGBTRS`).
+    ///
+    /// # Errors
+    ///
+    /// LAPACK argument errors (`XERBLA` stops).
+    #[allow(clippy::too_many_arguments)]
+    fn gbtrs_n(
+        n: usize,
+        kl: usize,
+        ku: usize,
+        nrhs: usize,
+        ab: &[Self],
+        ldab: usize,
+        ipiv: &[usize],
+        b: &mut [Self],
+        ldb: usize,
+    ) -> Result<(), GyreError>;
+}
+
+/// Outputs of [`Scalar::sing_decompose`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct SingDecomp<T> {
+    /// Singular values `sigma(1..n)`, decreasing.
+    pub sigma: Vec<f64>,
+    /// Left singular vectors `U(n, n)`, column-major.
+    pub u: Vec<T>,
+    /// Conjugate-transposed right singular vectors `V_H(n, n)`,
+    /// column-major.
+    pub v_h: Vec<T>,
+}
+
+fn gesvd_info(info: usize) -> Result<(), GyreError> {
+    if info == 0 {
+        Ok(())
+    } else {
+        Err(GyreError::LapackInfo {
+            routine: "XGESVD",
+            info: i64::try_from(info).unwrap_or(i64::MAX),
+        })
+    }
 }
 
 impl Scalar for f64 {
@@ -222,6 +287,9 @@ impl Scalar for f64 {
     }
     fn div_r(self, r: f64) -> Self {
         self / r
+    }
+    fn div(self, b: Self) -> Self {
+        self / b
     }
     fn abs_m(self) -> f64 {
         self.abs()
@@ -321,6 +389,9 @@ impl Scalar for f64 {
     ) -> Result<Vec<Self>, GyreNumError> {
         crate::matmul::matmul_rr(a, b, m, k, n)
     }
+    fn matvec(a: &[Self], x: &[Self], m: usize, k: usize) -> Vec<Self> {
+        crate::matmul::matvec_r(a, x, m, k)
+    }
     fn linear_solve(
         n: usize,
         nrhs: usize,
@@ -351,15 +422,44 @@ impl Scalar for f64 {
     ) -> Result<(Vec<Self>, Vec<Self>, ExtR), GyreError> {
         crate::magnus::magnus_build_r(n_e, dx, domega)
     }
-    fn sing_decompose_vh(
+    fn sing_decompose(
         n: usize,
         a: &mut [Self],
-    ) -> Result<(Vec<Self>, usize), LapackError> {
-        // sing_decompose_r_: XGESVD('A','A',n,n,A,n,sigma,U,n,V_H,n,work,5n,info)
+    ) -> Result<SingDecomp<Self>, GyreError> {
+        // sing_decompose_r_ (linalg_m.fypp:724-725)
         let mut u = vec![0.0; n * n];
-        let mut vt = vec![0.0; n * n];
-        let o = svd::dgesvd(n, n, a, &mut u, &mut vt, 5 * n)?;
-        Ok((vt, o.info))
+        let mut v_h = vec![0.0; n * n];
+        let o = svd::dgesvd(n, n, a, &mut u, &mut v_h, 5 * n)?;
+        gesvd_info(o.info)?;
+        Ok(SingDecomp { sigma: o.s, u, v_h })
+    }
+    fn gbtrf(
+        m: usize,
+        n: usize,
+        kl: usize,
+        ku: usize,
+        ab: &mut [Self],
+        ldab: usize,
+        ipiv: &mut [usize],
+    ) -> Result<usize, GyreError> {
+        spyres_mtx::mtx_decsol_unwired::dgbtrf_col(m, n, kl, ku, ab, ldab, ipiv)
+            .map_err(|_| GyreError::Assert("illegal DGBTRF argument (XERBLA)"))
+    }
+    fn gbtrs_n(
+        n: usize,
+        kl: usize,
+        ku: usize,
+        nrhs: usize,
+        ab: &[Self],
+        ldab: usize,
+        ipiv: &[usize],
+        b: &mut [Self],
+        ldb: usize,
+    ) -> Result<(), GyreError> {
+        spyres_mtx::mtx_decsol_unwired::dgbtrs_col_notrans(
+            n, kl, ku, nrhs, ab, ldab, ipiv, b, ldb,
+        )
+        .map_err(|_| GyreError::Assert("illegal DGBTRS argument (XERBLA)"))
     }
 }
 
@@ -392,6 +492,9 @@ impl Scalar for Cplx {
     }
     fn div_r(self, r: f64) -> Self {
         self.div_real(r)
+    }
+    fn div(self, b: Self) -> Self {
+        self / b
     }
     fn abs_m(self) -> f64 {
         abs_c(self)
@@ -491,6 +594,9 @@ impl Scalar for Cplx {
     ) -> Result<Vec<Self>, GyreNumError> {
         crate::matmul::matmul_cc(a, b, m, k, n)
     }
+    fn matvec(a: &[Self], x: &[Self], m: usize, k: usize) -> Vec<Self> {
+        crate::matmul::matvec_c(a, x, m, k)
+    }
     fn linear_solve(
         n: usize,
         nrhs: usize,
@@ -521,14 +627,58 @@ impl Scalar for Cplx {
     ) -> Result<(Vec<Self>, Vec<Self>, ExtC), GyreError> {
         crate::magnus::magnus_build_c(n_e, dx, domega)
     }
-    fn sing_decompose_vh(
+    fn sing_decompose(
         n: usize,
         a: &mut [Self],
-    ) -> Result<(Vec<Self>, usize), LapackError> {
-        // sing_decompose_c_: XGESVD('A','A',n,n,A,n,sigma,U,n,V_H,n,work,3n,rwork,info)
+    ) -> Result<SingDecomp<Self>, GyreError> {
+        // sing_decompose_c_ (linalg_m.fypp:759-760)
         let mut u = vec![Self::zero(); n * n];
-        let mut vt = vec![Self::zero(); n * n];
-        let o = zsvd::zgesvd(n, n, a, &mut u, &mut vt, 3 * n)?;
-        Ok((vt, o.info))
+        let mut v_h = vec![Self::zero(); n * n];
+        let o = zsvd::zgesvd(n, n, a, &mut u, &mut v_h, 3 * n)?;
+        gesvd_info(o.info)?;
+        Ok(SingDecomp { sigma: o.s, u, v_h })
+    }
+    fn gbtrf(
+        m: usize,
+        n: usize,
+        kl: usize,
+        ku: usize,
+        ab: &mut [Self],
+        ldab: usize,
+        ipiv: &mut [usize],
+    ) -> Result<usize, GyreError> {
+        let mut z = to_mtx(ab);
+        let info = zlapack::zgbtrf(m, n, kl, ku, &mut z, ldab, ipiv)?;
+        from_mtx(&z, ab);
+        Ok(info)
+    }
+    fn gbtrs_n(
+        n: usize,
+        kl: usize,
+        ku: usize,
+        nrhs: usize,
+        ab: &[Self],
+        ldab: usize,
+        ipiv: &[usize],
+        b: &mut [Self],
+        ldb: usize,
+    ) -> Result<(), GyreError> {
+        let z = to_mtx(ab);
+        let mut zb = to_mtx(b);
+        zlapack::zgbtrs(b'N', n, kl, ku, nrhs, &z, ldab, ipiv, &mut zb, ldb)?;
+        from_mtx(&zb, b);
+        Ok(())
+    }
+}
+
+/// `spyres_mtx`'s complex type holds the same two `f64` parts.
+fn to_mtx(a: &[Cplx]) -> Vec<zlapack::Cplx> {
+    a.iter().map(|v| zlapack::Cplx::new(v.re, v.im)).collect()
+}
+
+/// Copies `spyres_mtx` complex values back.
+fn from_mtx(z: &[zlapack::Cplx], a: &mut [Cplx]) {
+    for (d, s) in a.iter_mut().zip(z) {
+        *d = Cplx::new(s.re, s.im);
     }
 }

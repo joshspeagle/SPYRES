@@ -54,6 +54,9 @@ if str(COVERAGE_DIR) not in sys.path:
 import run_gcov_cases  # noqa: E402
 
 from spyres.testing.compare import declared_artifacts  # noqa: E402
+from spyres.testing.compare.history.types import (  # noqa: E402
+    DEFAULT_IGNORED_HEADER_KEYS,
+)
 from spyres.testing.harness import regenerated_inputs  # noqa: E402
 
 _SKIP_PRE_TOP: frozenset[str] = frozenset(
@@ -116,6 +119,69 @@ def _load_bmh(repo_root: pathlib.Path) -> Any:
 
 def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+# Files of a mesa-histories-v4 case directory that record how the reference
+# was run, not what the run wrote. pulse_tap/ and tracks/ hold the outputs of
+# instrumentation that the capture build does not carry (the astero search
+# tracks come from benchmarks/fortran_mesa/astero_track_tap).
+_V4_METADATA_NAMES: frozenset[str] = frozenset(
+    {"case_result.json", "command.txt", "mk.log", "out.txt", "testhub.yml"}
+)
+_V4_METADATA_TOP: frozenset[str] = frozenset({"inlists", "pulse_tap", "tracks"})
+_V4_METADATA_RELPATHS: frozenset[str] = frozenset({"stage_logs/stages.tsv"})
+
+
+def check_against_v4(
+    work_case: pathlib.Path,
+    v4_case: pathlib.Path,
+    sanitize: Any,
+) -> tuple[int, list[str]]:
+    """Compare a run's outputs with the stored mesa-histories-v4 case.
+
+    Every file of ``v4_case`` that the run is expected to write (all but the
+    v4 run metadata) must exist in ``work_case`` with the same bytes after
+    ``sanitize`` (the host-path scrub the v4 archive applied to text).
+    A file in MESA's history or profile layout may differ only in the
+    values of the provenance header fields, as in the harness comparison.
+
+    Returns:
+        The number of files compared and a list of ``"<status> <relpath>"``
+        entries for each file that is missing or differs.
+    """
+    compared = 0
+    problems: list[str] = []
+    for ref_path in sorted(v4_case.rglob("*")):
+        if not ref_path.is_file():
+            continue
+        rel_p = ref_path.relative_to(v4_case)
+        rel = rel_p.as_posix()
+        if (
+            rel_p.parts[0] in _V4_METADATA_TOP
+            or rel in _V4_METADATA_NAMES
+            or rel in _V4_METADATA_RELPATHS
+        ):
+            continue
+        compared += 1
+        run_path = work_case / rel_p
+        if not run_path.is_file():
+            problems.append(f"missing {rel}")
+            continue
+        ref = ref_path.read_bytes()
+        run = run_path.read_bytes()
+        if not _is_binary_artifact(rel, run):
+            run = sanitize(run)
+        if run == ref:
+            continue
+        if (
+            declared_artifacts.provenance_skips(
+                ref, run, DEFAULT_IGNORED_HEADER_KEYS
+            )
+            is not None
+        ):
+            continue
+        problems.append(f"differs {rel}")
+    return compared, problems
 
 
 def _snapshot_tree(
@@ -255,15 +321,19 @@ def capture_one_case(
     skip_existing: bool,
     cleanup_work: bool,
     reference: CaseReference,
+    v4_runs_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Build, execute, check and collect non-history artifacts of one case.
 
     The record's ``status`` is ``ok`` only when ``./rn`` exits 0 and the
     per-stage steps and codes match ``reference``; otherwise it is
     ``compile_failed``, ``timeout``, ``rss_exceeded``, ``exit_<rc>`` or
-    ``ref_mismatch`` (with ``ref_reason``). Artifacts are collected in every
-    case so a failure can be inspected, but only ``ok`` records are a
-    reference.
+    ``ref_mismatch`` (with ``ref_reason``). With ``v4_runs_dir`` (the
+    ``runs/`` root of mesa-histories-v4), every output the stored v4 case
+    holds must also match it byte for byte (:func:`check_against_v4`), or
+    the record is ``ref_mismatch``: a run that does not reproduce v4 is not
+    a reference. Artifacts are collected in every case so a failure can be
+    inspected, but only ``ok`` records are a reference.
     """
     case_out = out_root / "runs" / suite / case
     manifest_file = case_out / "artifacts_manifest.json"
@@ -354,6 +424,25 @@ def capture_one_case(
         ref_matched = False
         ref_reason = f"no mesa_stage_steps.json entry for {suite}/{case}"
 
+    v4_checked: int | None = None
+    v4_problems: list[str] = []
+    if v4_runs_dir is not None:
+        v4_case = v4_runs_dir / suite / case
+        if v4_case.is_dir():
+            v4_checked, v4_problems = check_against_v4(
+                work_case, v4_case, _load_bmh(REPO_ROOT).sanitize_text_bytes
+            )
+        else:
+            v4_checked, v4_problems = (
+                0,
+                [f"no v4 case directory {suite}/{case}"],
+            )
+        if v4_problems and ref_matched:
+            ref_matched = False
+            ref_reason = (
+                f"outputs differ from mesa-histories-v4: {v4_problems[:5]}"
+            )
+
     case_out.mkdir(parents=True, exist_ok=True)
     for meta_name in ("mk.log", "out.txt"):
         meta_p = work_case / meta_name
@@ -410,6 +499,8 @@ def capture_one_case(
         "rn_exit_code": rn_rc,
         "ref_matched": ref_matched,
         "ref_reason": ref_reason,
+        "v4_files_checked": v4_checked,
+        "v4_mismatches": v4_problems,
         "stage_steps": telem.get("stage_steps"),
         "stage_codes": telem.get("stage_codes"),
         "regenerated_inputs": [r.file for r in reference.regenerated],
@@ -545,6 +636,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--skip-existing", action="store_true")
     parser.add_argument("--cleanup-work", action="store_true")
     parser.add_argument("--assemble-archive", type=pathlib.Path, default=None)
+    parser.add_argument(
+        "--v4-runs-dir",
+        type=pathlib.Path,
+        default=None,
+        help=(
+            "runs/ root of the mesa-histories-v4 bundle: every output the "
+            "stored case holds must match it byte for byte, or the case is "
+            "ref_mismatch"
+        ),
+    )
     ns = parser.parse_args(list(argv) if argv is not None else None)
 
     selected = _select_cases(_load_manifest_cases(REPO_ROOT), ns.cases)
@@ -564,6 +665,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             skip_existing=ns.skip_existing,
             cleanup_work=ns.cleanup_work,
             reference=refs[(s, c)],
+            v4_runs_dir=(
+                ns.v4_runs_dir.resolve() if ns.v4_runs_dir is not None else None
+            ),
         )
         for s, c in selected
     ]

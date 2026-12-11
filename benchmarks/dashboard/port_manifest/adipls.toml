@@ -332,11 +332,11 @@ module = "adipls"
 upstream_lines = 2102
 upstream_sha256 = "d6e70e29dd1fdeec7679a10d6c61411a20abcb0b19886e0edaa64c93b7d2d758"
 status = "partial"
-spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/adipls_srdist.rs"]
+spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/adipls_srdist.rs", "crates/spyres-adipls/src/adipls_srdist_main.rs"]
 routine_map_partial = ["srdist"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Partial port: parser.rs::{parse_redistrb_pruned_file,parse_redistrb_pruned_in,apply_srdist_presets} parses redistrb.c.pruned.in controls and presets (srdist.c.d.f:217-348), omitting ofiles unit I/O and mesh redistribution execution."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). Partial port: parser.rs::{parse_redistrb_pruned_file,parse_redistrb_pruned_in,apply_srdist_presets} parses redistrb.c.pruned.in controls and presets (srdist.c.d.f:217-348), and `adipls_srdist_main.rs::srdist` ports the redistribution (`srdist.c.d.f:370-1407`) for `i_inout = 0` (the `astero` path), with the `save`d locals in `SrdistState`; still partial: `i_inout = 1` (model file I/O through `ofiles`/`openfc`, `:399-430, 1325-1338`), which needs the ofiles unit I/O port."
 [files.routine_map]
-"srdist" = "crates/spyres-adipls/src/parser.rs::parse_redistrb_pruned_in+parse_redistrb_pruned_file+apply_srdist_presets"
+"srdist" = "crates/spyres-adipls/src/adipls_srdist_main.rs::srdist+SrdistState::new"
 "resexp" = "crates/spyres-adipls/src/adipls_srdist.rs::resexp"
 "stcvzb" = "crates/spyres-adipls/src/adipls_srdist.rs::stcvzb"
 "tstaml" = "crates/spyres-adipls/src/adipls_srdist.rs::tstaml"
@@ -510,8 +510,7 @@ upstream_lines = 60
 upstream_sha256 = "16a71eab554add63b9d507f9287455c4e964c105aa02d89c3aca0e88d3fa0bf6"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-routine_map_partial = ["geninh"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/2 routines mapped (`geninh.d.f:1-51`). `mdintg == 5` dispatches to `gensr::lininh4`; `mdintg != 5` returns `UnsupportedControl`. `eigin4` (`geninh.d.f:52-60`) is an unimplemented dummy error-stop stub and intentionally unmapped."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/2 routines mapped (`geninh.d.f:1-51`). `mdintg == 5` dispatches to `gensr::lininh4`; `mdintg != 5` returns `UnsupportedControl`. `eigin4` (`geninh.d.f:52-60`) is an unimplemented dummy error-stop stub and intentionally unmapped. Port completion pass: read line by line; `mdintg = 1`, out-of-range values (computed `go to` falls through to label 10), `2`, `4` (empty `eigin4`) and `5` dispatch as upstream, and `mdintg = 3` is the upstream `stop` (an error)."
 [files.routine_map]
 "geninh" = "crates/spyres-adipls/src/rhs.rs::geninh"
 
@@ -583,8 +582,7 @@ upstream_lines = 166
 upstream_sha256 = "f5163677dcbb7b4d191299d7366a703c92166d2b6caf5275eb290bf3bf6866f2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["mchsol"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` calls `anldet` (`mchsol.n.d.f:94`). Partial until a libadipls.a oracle covers it."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`mchsol.n.d.f:1-166`); `moddet == 1` calls `anldet` (`mchsol.n.d.f:94`). Partial until a libadipls.a oracle covers it. Port completion pass: audited line by line against `mchsol.n.d.f:29-153` (print-only statements omitted)."
 [files.routine_map]
 "mchsol" = "crates/spyres-adipls/src/solve.rs::mchsol"
 
@@ -679,8 +677,7 @@ upstream_lines = 195
 upstream_sha256 = "95b534e7c190f7b1a1b4292ff84dca0c1f139fb3d061a6f7379a61cb2d290910"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/rhs.rs"]
-routine_map_partial = ["res_adimod"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`res_adimod.c.d.f:1-195`)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`res_adimod.c.d.f:1-195`). Port completion pass: audited line by line; the `icry = -1` subsampling exit, after which upstream continues with the previous model's `aa(10, .)`, is an explicit error (#169)."
 [files.routine_map]
 "res_adimod" = "crates/spyres-adipls/src/rhs.rs::res_adimod"
 
@@ -768,8 +765,7 @@ upstream_lines = 150
 upstream_sha256 = "09adeb6de6af1f3a5c02cb6d100986af3c13cad4aa255dd09154edeabac70ef3"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
-routine_map_partial = ["setobs_st"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setobs_st.c.d.f:1-150`); `output.rs::ObsSt` mirrors the corresponding `obs_st` grand-summary record layout."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`setobs_st.c.d.f:1-150`); `output.rs::ObsSt` mirrors the corresponding `obs_st` grand-summary record layout. Port completion pass: when `nobs_st >= nobs_stmx` the mode is not stored and the last stored record is returned, as upstream (`setobs_st.c.d.f:109-121`), instead of an error."
 [files.routine_map]
 "setobs_st" = "crates/spyres-adipls/src/postproc.rs::setobs_st"
 
@@ -815,8 +811,7 @@ upstream_lines = 235
 upstream_sha256 = "43e4e4aa832cbb2dbf1b6b7452f812bee82b35ea181928f226285f93b74a7f95"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["shtint"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`shtint.c.d.f:1-235`)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`shtint.c.d.f:1-235`). Port completion pass: audited line by line against `shtint.c.d.f:58-223`."
 [files.routine_map]
 "shtint" = "crates/spyres-adipls/src/solve.rs::shtint"
 
@@ -827,8 +822,7 @@ upstream_lines = 93
 upstream_sha256 = "c62244419805395caff144f1d51bc6092a911d68dec4df8b10933ae6c1691c8e"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["sigint"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for all `mdintg` (`sigint.n.d.f:1-93`); `mdintg == 3` calls `nrkint`. No oracle yet."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported for all `mdintg` (`sigint.n.d.f:1-93`); `mdintg == 3` calls `nrkint`. No oracle yet. Port completion pass: audited line by line against `sigint.n.d.f:33-91`."
 [files.routine_map]
 "sigint" = "crates/spyres-adipls/src/solve.rs::sigint"
 
@@ -839,8 +833,7 @@ upstream_lines = 114
 upstream_sha256 = "aefa593c6171f9de4700fd675b72d33f87636495bf563f09118701f81e049112"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["sigitc"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`sigitc.c.d.f:1-114`)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`sigitc.c.d.f:1-114`). Port completion pass: `ds1(4,5)` is an unsaved local only `shtint` sets; reading it in `mchsol` after `shtint`'s early `icry = -1` exit is an explicit error (#169); `sig` is kept in step with common `/rhsdat/` (callers pass the common `sig`)."
 [files.routine_map]
 "sigitc" = "crates/spyres-adipls/src/solve.rs::sigitc"
 
@@ -851,8 +844,7 @@ upstream_lines = 243
 upstream_sha256 = "ce3080274932cf9bcb5f4fedfc64af1c8b6e9c22aed08482de029066c8e58fe2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["sigitr"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`sigitr.n.d.f:1-243`)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`sigitr.n.d.f:1-243`). Port completion pass: audited line by line; every write to `sig` updates common `/rhsdat/ sig`, which the dummy aliases (`adipls.c.d.f:1926`, `sigscn.c.d.f:334`)."
 [files.routine_map]
 "sigitr" = "crates/spyres-adipls/src/solve.rs::sigitr"
 
@@ -875,7 +867,7 @@ upstream_sha256 = "ce3ad61ab7f7e937a6ab609f19023bf4b6b8e21081c33acc17699e2f1d02e
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/postproc.rs"]
 routine_map_partial = ["sigout"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`); `itssol == 1` calls `nrtssl` with `rhsnrm`, `irotkr > 0` calls `rotker` and `igm1kr == 1` calls `gm1ker` (their `idsrkr`/`idsgkr` records are kept in `SigoutState`); only disk `nfmode` returns `UnsupportedControl`. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigout.c.d.f:1-418`); `itssol == 1` calls `nrtssl` with `rhsnrm`, `irotkr > 0` calls `rotker` and `igm1kr == 1` calls `gm1ker`; the unformatted records on `idsefn` (`nfmode`, `nfmscn`, `nfmesh`), `idsgsm`, `idsrkr` and `idsgkr` are written through `SigoutState::unit_writes` (`adipls_ofiles.rs`). Partial: the `idsssm` short-summary records (`ssummm(7)` and `ssmmod(7)` are never set and `sigout` is not `save`d, so those words are undefined) and the formatted `istdou`/`istdpr` diagnostics. `DefaultSigoutHandler::on_sigout` trait wrapper omitted per boilerplate rule."
 [files.routine_map]
 "sigout" = "crates/spyres-adipls/src/postproc.rs::sigout"
 
@@ -886,8 +878,7 @@ upstream_lines = 480
 upstream_sha256 = "f1dcc729a29784b65d8007d5a03396608c3d0cb50db14b26c9bb0f7ea88ac9d4"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["sigscn"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`sigscn.c.d.f:1-480`)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 2/2 routines ported (`sigscn.c.d.f:1-480`). Port completion pass: `common/sysord/ ii` follows `sigsol` (`sigsol.c.d.f:115-158`) for later `sigint`/`sigout` calls; common `sig` kept in step; unset locals `sigtst` and `iord` (no `save` in `sigscn`) read before being set are explicit errors (#169); `nsig` outside 1..4 is the upstream `stop`."
 [files.routine_map]
 "signw_pg" = "crates/spyres-adipls/src/solve.rs::signw_pg"
 "sigscn" = "crates/spyres-adipls/src/solve.rs::sigscn"
@@ -899,8 +890,7 @@ upstream_lines = 470
 upstream_sha256 = "a3710a9f204210e2d5dbe5e7ec6f583db0b3eee413b7e69671c12531e6278d1c"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["sigsol"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigsol.c.d.f:1-470`) including Richardson extrapolation (`iriche == 1`, `testri`) and Cowling `icow` 1 to 3 (`gravpo`). No oracle yet."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 1/1 routine ported (`sigsol.c.d.f:1-470`) including Richardson extrapolation (`iriche == 1`, `testri`) and Cowling `icow` 1 to 3 (`gravpo`). No oracle yet. Port completion pass: `ddsig`/`ddsol` start from `common/csumma/` words 28-29 (`sigsol.c.d.f:46-49`); common `sig` kept in step with every write."
 [files.routine_map]
 "sigsol" = "crates/spyres-adipls/src/solve.rs::sigsol"
 
@@ -945,8 +935,7 @@ upstream_lines = 96
 upstream_sha256 = "0215fc0a5f8a456f21bee8c11f3ea8f3bbcfe31e8b505e23b7c96710b2abc4f2"
 status = "partial"
 spyres_files = ["crates/spyres-adipls/src/solve.rs"]
-routine_map_partial = ["takata"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`takata.d.f:1-96`)."
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/b0_fast_gyre_adipls.toml (#610). 1/1 routine ported (`takata.d.f:1-96`). Port completion pass: the `save`d `yy(2, nnmax)` persists between calls (`OrderState::takata_yy`, zero before the first call as in `.bss`), and indices past `nnmax = 20000` are explicit errors (#1398)."
 [files.routine_map]
 "takata" = "crates/spyres-adipls/src/solve.rs::takata"
 
@@ -1268,12 +1257,21 @@ module = "adipls"
 upstream_lines = 506
 upstream_sha256 = "318e396494d08b299236557a8e57941a32379c21e843f1be31f94999c9fe733b"
 status = "partial"
-spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/postproc.rs"]
-routine_map_partial = ["nscfil", "ofiles"]
-notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). 2/12 routines mapped: `nscfil` (`postproc.rs::nscfil`, checks the 7 fixed ADIPLS output units in memory rather than general `common/cofile/` via `stfile`) and `ofiles` unit/path block reader (`parser.rs::parse_ofiles_block`, mirroring `ofiles.c.f:61-73` with `'0' -> '/dev/null'` normalization; in-memory `SigoutState` replaces `common/cofile/`). Disk I/O routines (`stfile`, `addfil`, `opnfil`, `newfil`, `openf`, `openfc`, `openfs`, `dmpfil`, `blopen`, `close_file`) are unported; `gensr/ofiles.f` is the unlinked duplicate."
+spyres_files = ["crates/spyres-adipls/src/parser.rs", "crates/spyres-adipls/src/postproc.rs", "crates/spyres-adipls/src/adipls_ofiles.rs"]
+routine_map_partial = ["ofiles", "stfile", "addfil", "nscfil", "newfil", "openf", "openfc", "openfs", "close_file"]
+notes = "Routine map reviewed in notes/audit/routine_map_reviews/610b.toml (#610). `common/cofile/` is `adipls_ofiles.rs::Cofile` (zeroed as `block data blopen`), the unit connections `FortranUnits` (gfortran semantics: 4-byte record markers, rewrite from the start, implicit `fort.<unit>`, reopen checks), and `AdiplsIo` holds `cofile`, the saved `nnul` of `openf` and `trailer_par`. `ofiles` reads list-directed (`parser.rs::parse_ofiles_block`). Partial: the formatted diagnostics these routines write to `istdou`/`istdpr` (`ofiles` listing, `stfile` not-found list, `addfil`, `openf` formats 100/110 and scratch messages) are not written; `opnfil` (hard-coded `idiag = 0`) and `dmpfil` are complete. The scratch-file name uses `system_clock`, whose value is not reproducible. `gensr/ofiles.f` is the unlinked duplicate."
 [files.routine_map]
-"nscfil" = "crates/spyres-adipls/src/postproc.rs::nscfil"
-"ofiles" = "crates/spyres-adipls/src/parser.rs::parse_ofiles_block"
+"ofiles" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::ofiles"
+"stfile" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::stfile"
+"addfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::addfil"
+"opnfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::opnfil"
+"nscfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::nscfil"
+"newfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::Cofile::newfil"
+"openf" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::openf"
+"openfc" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::openfc"
+"openfs" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::openfs"
+"dmpfil" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::dmpfil"
+"close_file" = "crates/spyres-adipls/src/adipls_ofiles.rs::AdiplsIo::close_file"
 
 [[files]]
 upstream_path = "adipls/adipack.c/gensr/ofiles.f"

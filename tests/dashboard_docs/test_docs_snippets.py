@@ -398,12 +398,12 @@ def test_upstream_mesa_26_4_1_citations_and_defaults_diff_resolve() -> None:
         return line_count_cache[target]
 
     colon_re = re.compile(
-        r"\b([A-Za-z0-9_./-]+\.(?:f90|f|inc|dek|defaults)"
+        r"\b([A-Za-z0-9_./-]+\.(?:f90|f|inc|dek|defaults|fypp)"
         r"|[A-Za-z0-9_]+/test/test_output):"
         r"(\d+(?:[-\u2013]\d+)?(?:\s*,\s*\d+(?:[-\u2013]\d+)?)*)"
     )
     prose_re = re.compile(
-        r"`?([A-Za-z0-9_./-]+\.(?:f90|f|inc|dek|defaults))`?\s+lines?\s+"
+        r"`?([A-Za-z0-9_./-]+\.(?:f90|f|inc|dek|defaults|fypp))`?\s+lines?\s+"
         r"(\d+)(?:(?:\s*(?:[-\u2013]|to)\s*)(\d+))?"
     )
     range_item_re = re.compile(r"^(\d+)(?:[-\u2013](\d+))?$")
@@ -456,9 +456,55 @@ def test_upstream_mesa_26_4_1_citations_and_defaults_diff_resolve() -> None:
     # Bare basenames, or the netlib source directories they live in.
     lapack_dirs = {"", "SRC", "BLAS/SRC", "INSTALL"}
 
+    # GYRE 8.1 sources (#170): MESA 26.4.1 ships GYRE as gyre/gyre-8.1.tar.gz,
+    # so its files are resolved through the committed manifest of that
+    # tarball (path relative to gyre-8.1/ -> line count).
+    gyre_manifest = (
+        REPO_ROOT
+        / "crates"
+        / "spyres-gyre"
+        / "tests"
+        / "data"
+        / "gyre_8_1"
+        / "SOURCES.tsv"
+    )
+    gyre_lines: dict[str, int] = {}
+    for row in gyre_manifest.read_text(encoding="utf-8").splitlines():
+        if not row or row.startswith("#"):
+            continue
+        path, n_lines, sha256 = row.split("\t")
+        assert re.fullmatch(r"[0-9a-f]{64}", sha256), row
+        gyre_lines[path] = int(n_lines)
+    assert gyre_lines
+
+    def _resolve_gyre(raw_fp: str) -> list[str]:
+        # `gyre/gyre/src/a/b.fypp`, `src/a/b.fypp`, `a/b.fypp` or `b.fypp`:
+        # the cited path must be a unique path suffix of a manifest entry.
+        rel = raw_fp.removeprefix("gyre/gyre/")
+        return [
+            key for key in gyre_lines if key == rel or key.endswith("/" + rel)
+        ]
+
     def _resolve_target_lines(
         raw_fp: str, rel_src: pathlib.Path, lno: int, cite_tok: str
     ) -> tuple[str, int]:
+        if (
+            raw_fp.endswith(".fypp")
+            or raw_fp.startswith("gyre/gyre/")
+            or (
+                "/" not in raw_fp
+                and raw_fp not in by_basename
+                and raw_fp not in sdk_crmath_lines
+                and raw_fp not in lapack_lines
+                and _resolve_gyre(raw_fp)
+            )
+        ):
+            keys = _resolve_gyre(raw_fp)
+            assert len(keys) == 1, (
+                f"{rel_src}:{lno}: GYRE 8.1 citation {cite_tok!r} matches "
+                f"{keys} in the GYRE source manifest (need exactly one)"
+            )
+            return f"gyre-8.1/{keys[0]}", gyre_lines[keys[0]]
         if raw_fp in sdk_crmath_lines:
             return f"mesasdk/crmath-1.2/{raw_fp}", sdk_crmath_lines[raw_fp]
         lapack_dir, _, lapack_base = raw_fp.rpartition("/")
@@ -563,7 +609,7 @@ def test_glibc_2_39_citations_resolve_against_sources_manifest() -> None:
     assert glibc_lines
 
     cite_re = re.compile(
-        r"\b((?:math|sysdeps)/[A-Za-z0-9_./-]+\.[ch]"
+        r"\b(?<!libquadmath/)((?:math|sysdeps)/[A-Za-z0-9_./-]+\.[ch]"
         r"|sysdeps/[A-Za-z0-9_./-]+/Makefile):"
         r"(\d+)(?:[-\u2013](\d+))?"
     )
@@ -590,3 +636,57 @@ def test_glibc_2_39_citations_resolve_against_sources_manifest() -> None:
                 )
                 checked += 1
     assert checked >= 20
+
+
+def test_gcc_15_2_0_citations_resolve_against_sources_manifest() -> None:
+    """Check `libquadmath/...` and `libgfortran/...` GCC 15.2.0 citations.
+
+    `crates/spyres-gyre/src/quadmath.rs` transcribes libquadmath and
+    libgfortran routines of GCC 15.2.0 (the GCC of MESA SDK 26.6.1) and
+    cites them as `<path>:<lines>` with paths relative to the GCC source
+    tree. Every such citation must name a file listed, with its line count
+    and SHA-256, in `crates/spyres-gyre/tests/data/gcc_15_2_0/SOURCES.tsv`,
+    and stay within that file's lines.
+    """
+    manifest = (
+        REPO_ROOT
+        / "crates"
+        / "spyres-gyre"
+        / "tests"
+        / "data"
+        / "gcc_15_2_0"
+        / "SOURCES.tsv"
+    )
+    gcc_lines: dict[str, int] = {}
+    for row in manifest.read_text(encoding="utf-8").splitlines():
+        if not row or row.startswith("#"):
+            continue
+        path, n_lines, sha256 = row.split("\t")
+        assert re.fullmatch(r"[0-9a-f]{64}", sha256), row
+        gcc_lines[path] = int(n_lines)
+    assert gcc_lines
+
+    cite_re = re.compile(
+        r"\b((?:libquadmath|libgfortran)/[A-Za-z0-9_./-]+\.[ch]):"
+        r"(\d+)(?:[-\u2013](\d+))?"
+    )
+    checked = 0
+    for src_path in sorted((REPO_ROOT / "crates").rglob("*.rs")):
+        rel_src = src_path.relative_to(REPO_ROOT)
+        for lno, line in enumerate(
+            src_path.read_text(encoding="utf-8").splitlines(), start=1
+        ):
+            for match in cite_re.finditer(line):
+                path = match.group(1)
+                assert path in gcc_lines, (
+                    f"{rel_src}:{lno}: GCC citation {match.group(0)!r} "
+                    "names a file missing from SOURCES.tsv"
+                )
+                lo = int(match.group(2))
+                hi = int(match.group(3)) if match.group(3) else lo
+                assert 1 <= lo <= hi <= gcc_lines[path], (
+                    f"{rel_src}:{lno}: GCC citation {match.group(0)!r} out "
+                    f"of bounds (1..={gcc_lines[path]})"
+                )
+                checked += 1
+    assert checked >= 10

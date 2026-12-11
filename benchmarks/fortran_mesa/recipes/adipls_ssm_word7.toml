@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 measurement recipe (#171).
+
+schema_version = 1
+
+[recipe]
+id = "adipls_ssm_word7"
+kind = "tap"
+description = "Word 7 of the ADIPLS short-summary records ssmmod and ssummm that sigout writes to unit idsssm (adipls/adipack.c/adipls/sigout.c.d.f:363-366). setssm sets words 1-6 only; word 7 is an unsaved stack slot. Measured in the five astero cases that call ADIPLS, from the files each run keeps (ttt.adipls.ssm, fort.15) and from an LD_PRELOAD interposer on _gfortran_transfer_array_write. The values change between runs (ssmmod(7) is a stack address under ASLR), so the output records a non-deterministic quantity."
+modules = ["adipls", "astero"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "ADIPLS: -std=legacy -w (no optimization flag)"
+workdir = "benchmarks/fortran_mesa/adipls_ssm_word7"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = false
+sources = [
+  "benchmarks/fortran_mesa/adipls_ssm_word7/Makefile",
+  "benchmarks/fortran_mesa/adipls_ssm_word7/ssm_write_tap.c",
+  "benchmarks/fortran_mesa/adipls_ssm_word7/run_case.sh",
+  "benchmarks/fortran_mesa/adipls_ssm_word7/summarize.py",
+]
+upstream_inputs = [
+  "astero/test_suite/astero_adipls",
+  "astero/test_suite/example_astero",
+  "astero/test_suite/fast_scan_grid",
+  "astero/test_suite/fast_simplex",
+  "astero/test_suite/surface_effects",
+]
+commands = [
+  "make",
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/plain2\" bash run_case.sh $c; OUT=\"${SCRATCH_DIR}/tap1\" bash run_case.sh $c tap; done",
+  "python summarize.py \"${SCRATCH_DIR}/plain1\" \"${SCRATCH_DIR}/plain2\" \"${SCRATCH_DIR}/tap1\" > word7.tsv",
+]
+outputs = [
+  "benchmarks/fortran_mesa/adipls_ssm_word7/word7.tsv",
+]
