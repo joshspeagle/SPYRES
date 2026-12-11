@@ -2338,10 +2338,15 @@ pub fn check_tau_with_report_ierr(model: &StarModel) -> Result<(), StarError> {
     Ok(())
 }
 
+/// `(opacity, d_opacity_dlnd, d_opacity_dlnT, kap_fracs, kap_frac_op_mono)`
+/// of one cell of [`eval_kap_for_range`].
+type KapCell = (f64, f64, f64, [f64; 4], f64);
+
 /// Evaluates `do_kap_for_cell` (`star/private/micro.f90:548-664` and
 /// `star/private/kap_support.f90:245-307`) in parallel across cells
 /// `k_lo..=k_hi`, updating `opacity`, `d_opacity_dlnd`, `d_opacity_dlnt`, and
-/// `aux.kap_frac` in deterministic index order without touching `tau`.
+/// `aux.kap_frac` and `aux.kap_frac_op_mono` in deterministic index order
+/// without touching `tau`.
 ///
 /// Shared by [`do_kap`], `predictive_mix::eval_mixing_coeffs`,
 /// `conv_premix::update_model`, and `phase_separation::update_model_range`.
@@ -2383,6 +2388,9 @@ pub fn eval_kap_for_range(
     let species = model.species;
     if model.aux.kap_frac.len() != nz {
         model.aux.kap_frac.resize(nz, [0.0; 4]);
+    }
+    if model.aux.kap_frac_op_mono.len() != nz {
+        model.aux.kap_frac_op_mono.resize(nz, 0.0);
     }
     let catalog = NuclideCatalog::builtin_ref();
     let iso_z: Vec<usize> = model
@@ -2460,7 +2468,7 @@ pub fn eval_kap_for_range(
     };
     let model_ref: &StarModel = model;
 
-    let kap_cell = |k: usize| -> Result<(f64, f64, f64, [f64; 4]), StarError> {
+    let kap_cell = |k: usize| -> Result<KapCell, StarError> {
         let (xa_k, zbar_k, xh_k, xhe_k, z_k) = if use_start_comp {
             let xs = &model.xa_start[k * species..(k + 1) * species];
             let comp = get_composition_info(catalog, chem_id, xs, true)
@@ -2545,8 +2553,44 @@ pub fn eval_kap_for_range(
                 },
             )?
         };
+        // `s% kap_frac_op_mono(k)`: `0` on entry (`kap_support.f90:273`),
+        // then `beta% val` after the `use_simple_es_for_kap` return (`:315`),
+        // and `0` again on the `ierr` fallback (`:450`). Only the fallback
+        // gives `Standard` with a positive fraction.
+        let frac_op_mono = if use_simple_es {
+            0.0
+        } else {
+            match op_mono_kap {
+                crate::micro::op_mono::OpMonoKap::Blend { beta, .. } => {
+                    beta.val
+                }
+                crate::micro::op_mono::OpMonoKap::OpMono { .. } => 1.0,
+                crate::micro::op_mono::OpMonoKap::Standard => {
+                    let beta = crate::micro::op_mono::op_mono_beta_for_cell(
+                        op_mono,
+                        k + 1,
+                        log_t,
+                    )?
+                    .val;
+                    if beta > 0.0 {
+                        0.0
+                    } else {
+                        beta
+                    }
+                }
+            }
+        };
         let (kap_raw, dlnkap_dlnd, dlnkap_dlnt, kap_fracs) = if use_simple_es {
-            (0.2 * (1.0 + xh_k), 0.0, 0.0, [0.0; 4])
+            // `kap_support.f90:302-307` returns before `kap_fracs` is set, so
+            // `do_kap_for_cell` copies its unset local (`micro.f90:569,
+            // 605-608`), which `-finit-real=snan` leaves `7FF4000000000000`
+            // (`#1491`).
+            (
+                0.2 * (1.0 + xh_k),
+                0.0,
+                0.0,
+                crate::micro::op_mono::kap_fracs_unset(),
+            )
         } else if let crate::micro::op_mono::OpMonoKap::OpMono {
             kap,
             dlnkap_dlnd,
@@ -2688,20 +2732,19 @@ pub fn eval_kap_for_range(
                 "do_kap_for_cell: non-finite scaled opacity ({kap}) at zone {k}"
             )));
         }
-        Ok((kap, dlnd, dlnt, kap_fracs))
+        Ok((kap, dlnd, dlnt, kap_fracs, frac_op_mono))
     };
     // A hook that must not be called concurrently (`parallel_safe`) is
     // evaluated cell by cell on this thread; cells are independent, so the
     // results are the same.
     let serial = other_kap.as_ref().is_some_and(|h| !h.0.parallel_safe());
-    let kap_results: Result<Vec<(f64, f64, f64, [f64; 4])>, StarError> =
-        if serial {
-            (k_lo..=k_end).map(kap_cell).collect()
-        } else {
-            (k_lo..=k_end).into_par_iter().map(kap_cell).collect()
-        };
+    let kap_results: Result<Vec<KapCell>, StarError> = if serial {
+        (k_lo..=k_end).map(kap_cell).collect()
+    } else {
+        (k_lo..=k_end).into_par_iter().map(kap_cell).collect()
+    };
 
-    for (offset, (kap, dlnd, dlnt, fracs)) in
+    for (offset, (kap, dlnd, dlnt, fracs, frac_op_mono)) in
         kap_results?.into_iter().enumerate()
     {
         let k = k_lo + offset;
@@ -2709,6 +2752,7 @@ pub fn eval_kap_for_range(
         model.d_opacity_dlnd[k] = dlnd;
         model.d_opacity_dlnt[k] = dlnt;
         model.aux.kap_frac[k] = fracs;
+        model.aux.kap_frac_op_mono[k] = frac_op_mono;
     }
     Ok(())
 }

@@ -366,6 +366,7 @@ struct CachedMicroOutputs {
     csound: Vec<f64>,
     eos_frac_pc: Vec<f64>,
     kap_frac: Vec<[f64; 4]>,
+    kap_frac_op_mono: Vec<f64>,
     nonnucneu_channels: Vec<[f64; 5]>,
     mass_correction: Vec<f64>,
     latent_ddlnt: Vec<f64>,
@@ -478,6 +479,7 @@ impl CachedMicroOutputs {
             [
                 eos_frac_pc,
                 kap_frac,
+                kap_frac_op_mono,
                 nonnucneu_channels,
                 mass_correction,
                 latent_ddlnt,
@@ -591,6 +593,7 @@ impl CachedMicroOutputs {
             [
                 eos_frac_pc,
                 kap_frac,
+                kap_frac_op_mono,
                 nonnucneu_channels,
                 mass_correction,
                 latent_ddlnt,

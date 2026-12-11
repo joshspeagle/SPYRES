@@ -172,6 +172,11 @@ pub struct HydroAuxState {
     /// Opacity regime blend fractions `[lowT, highT, Type2, Compton]` per cell (`kap_frac_*`).
     #[serde(default)]
     pub kap_frac: Vec<[f64; 4]>,
+    /// OP mono blend fraction per cell that `get_kap` stores
+    /// (`s% kap_frac_op_mono(k)`, `star/private/kap_support.f90:273, 315,
+    /// 450`).
+    #[serde(default)]
+    pub kap_frac_op_mono: Vec<f64>,
     /// Unscaled thermal neutrino channel losses `[plas, brem, phot, pair, reco]` per cell (`nonnucneu_*`).
     #[serde(default)]
     pub nonnucneu_channels: Vec<[f64; 5]>,
@@ -795,6 +800,7 @@ impl HydroAuxState {
             fdotv_drag_energy: vec![0.0; nz],
             eos_frac_pc: vec![0.0; nz],
             kap_frac: vec![[0.0; 4]; nz],
+            kap_frac_op_mono: vec![0.0; nz],
             nonnucneu_channels: vec![[0.0; 5]; nz],
             latent_ddlnrho: vec![0.0; nz],
             latent_ddlnt: vec![0.0; nz],

@@ -169,7 +169,13 @@ fn test_do_kap_simple_es_starting_comp_logt_ramp_and_clamps() {
         assert!((model.opacity[k] - exp).abs() <= 1.0e-15);
         assert_eq!(model.d_opacity_dlnd[k], 0.0);
         assert_eq!(model.d_opacity_dlnt[k], 0.0);
-        assert_eq!(model.aux.kap_frac[k], [0.0; 4]);
+        // `get_kap` returns before setting `kap_fracs`, so `do_kap_for_cell`
+        // copies its unset local, `7FF4000000000000` under
+        // `-finit-real=snan` (`micro.f90:569, 605-608`, #1491).
+        for f in model.aux.kap_frac[k] {
+            assert_eq!(f.to_bits(), 0x7FF4_0000_0000_0000);
+        }
+        assert_eq!(model.aux.kap_frac_op_mono[k], 0.0);
     }
 
     // 2. `use_starting_composition_for_kap` (`micro.f90:589-595`)

@@ -338,6 +338,7 @@ pub(crate) struct CellRangeSnapshot {
     pub(crate) csound: Vec<f64>,
     pub(crate) eos_frac_pc: Vec<f64>,
     pub(crate) kap_frac: Vec<[f64; 4]>,
+    pub(crate) kap_frac_op_mono: Vec<f64>,
     pub(crate) latent_ddlnt: Vec<f64>,
     pub(crate) latent_ddlnrho: Vec<f64>,
     pub(crate) dln_e_dxa: Vec<f64>,
@@ -366,6 +367,11 @@ impl CellRangeSnapshot {
             model.aux.kap_frac[r.clone()].to_vec()
         } else {
             vec![[0.0; 4]; k_hi - k_lo + 1]
+        };
+        let kap_frac_op_mono = if model.aux.kap_frac_op_mono.len() > k_hi {
+            model.aux.kap_frac_op_mono[r.clone()].to_vec()
+        } else {
+            vec![0.0; k_hi - k_lo + 1]
         };
         Self {
             k_lo,
@@ -405,6 +411,7 @@ impl CellRangeSnapshot {
             csound: model.csound[r.clone()].to_vec(),
             eos_frac_pc: model.aux.eos_frac_pc[r.clone()].to_vec(),
             kap_frac,
+            kap_frac_op_mono,
             latent_ddlnt: model.aux.latent_ddlnt[r.clone()].to_vec(),
             latent_ddlnrho: model.aux.latent_ddlnrho[r.clone()].to_vec(),
             dln_e_dxa: model.aux.dln_e_dxa_for_partials[sp_lo..sp_hi].to_vec(),
@@ -467,6 +474,11 @@ impl CellRangeSnapshot {
             model.aux.kap_frac.resize(model.nz, [0.0; 4]);
         }
         model.aux.kap_frac[r.clone()].copy_from_slice(&self.kap_frac);
+        if model.aux.kap_frac_op_mono.len() != model.nz {
+            model.aux.kap_frac_op_mono.resize(model.nz, 0.0);
+        }
+        model.aux.kap_frac_op_mono[r.clone()]
+            .copy_from_slice(&self.kap_frac_op_mono);
         model.aux.latent_ddlnt[r.clone()].copy_from_slice(&self.latent_ddlnt);
         model.aux.latent_ddlnrho[r.clone()]
             .copy_from_slice(&self.latent_ddlnrho);

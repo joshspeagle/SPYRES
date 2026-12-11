@@ -56,13 +56,18 @@
 //! The `'hu'` radiative accelerations of element diffusion are
 //! `crate::diffusion::procs::calc_g_rad_hu` (package P4).
 //!
+//! `use_op_mono_alt_get_kap` selects `op_mono_alt_get_kap` inside
+//! `kap_get_op_mono` (`kap/public/kap_lib.f90:392-396`). With
+//! `use_other_kap`, `'hu'` calls `s% other_kap_get_op_mono`; SPYRES installs
+//! no such routine, so it reproduces upstream's default
+//! `null_other_kap_get_op_mono` (`star/other/other_kap.f90:79-108`).
+//!
 //! Not ported: the `'mombarg'` radiative accelerations
-//! (`calc_g_rad_mombarg`, `star/private/diffusion_procs.f90:1141-1150`),
-//! `use_op_mono_alt_get_kap` (`op_mono_alt_get_kap`),
-//! `other_kap_get_op_mono`, and the `'hu'` opacity of the atmosphere
-//! (`get_kap` with `k = 0`, `star/private/atm_support.f90:1263`), which
-//! return
-//! [`StarError::InvalidInput`] containing [`OP_MONO_NOT_PORTED`].
+//! (`calc_g_rad_mombarg`, `star/private/diffusion_procs.f90:1141-1150`) and
+//! the `'hu'` opacity of the atmosphere (`get_kap` with `k = 0`,
+//! `star/private/atm_support.f90:1263`), whose callers have no composition
+//! at hand; both return [`StarError::InvalidInput`] containing
+//! [`OP_MONO_NOT_PORTED`].
 
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -71,8 +76,9 @@ use spyres_chem::NuclideCatalog;
 use spyres_const::LN10;
 use spyres_kap::op_mono::mombarg::{maxval_masked, mixture_fk};
 use spyres_kap::op_mono::{
-    call_load_op_master, get_op_mono_args, kap_get_op_mono, loaded_master_grid,
-    loaded_op4stars, mombarg_state, Op4Stars, OpMonoError, NEL,
+    call_load_op_master, get_op_mono_args, kap_get_op_mono_with_alt,
+    loaded_master_grid, loaded_op4stars, mombarg_state, Op4Stars, OpMonoError,
+    NEL,
 };
 use spyres_kap::KapConfig;
 use spyres_utils::is_bad;
@@ -299,6 +305,35 @@ pub fn op_mono_beta_for_cell(
         return Ok(Ad2::constant(0.0));
     }
     frac_op_mono(c, log_t)
+}
+
+/// `fraction_of_op_mono(s, k)` (`star/private/kap_support.f90:120-135`):
+/// the value of the blend fraction of cell `k` (1-based), from
+/// `frac_op_mono(s, s% lnd(k)/ln10, s% lnT(k)/ln10)`.
+///
+/// For `op_mono_method = 'mombarg'` and `k < 2` upstream sets `beta = 0d0`
+/// and then overwrites it with `frac% val`, where the `auto_diff` local
+/// `frac` was never assigned (`:128-133`). A derived-type component is not
+/// initialised by `-finit-real=snan`, so there is no defined value to
+/// reproduce and SPYRES returns an explicit error (`#169`).
+///
+/// # Errors
+/// As [`frac_op_mono`], and [`StarError::InvalidInput`] for the unset read
+/// above.
+pub fn fraction_of_op_mono(
+    model: &StarModel,
+    k: usize,
+) -> Result<f64, StarError> {
+    let c = &model.controls.op_mono;
+    if c.is_mombarg() && k < 2 {
+        return Err(StarError::InvalidInput(format!(
+            "fraction_of_op_mono at cell {k}: op_mono_method = 'mombarg' \
+             with k < 2 returns frac% val of the auto_diff local frac, \
+             which upstream never sets (star/private/kap_support.f90:128-133, \
+             #169)"
+        )));
+    }
+    Ok(frac_op_mono(c, model.ln_t[k - 1] / LN10)?.val)
 }
 
 /// The OP mono branch of `get_kap` for a caller that has no composition at
@@ -539,25 +574,23 @@ fn get_kap_op_mono_hu(
             "get_kap (star/private/kap_support.f90:364-370)",
         )?,
     };
-    if c.use_op_mono_alt_get_kap {
-        return Err(not_ported(&format!(
-            "get_kap at cell {k}: use_op_mono_alt_get_kap = .true. calls \
-             op_mono_alt_get_kap (eval_alt_op, kap/public/kap_lib.f90:580-608)"
-        )));
-    }
     if cell.use_other_kap {
-        return Err(not_ported(&format!(
-            "get_kap at cell {k}: use_other_kap = .true. calls \
-             s% other_kap_get_op_mono (star/private/kap_support.f90:392-397)"
-        )));
+        // `:392-397`: `s% other_kap_get_op_mono`. SPYRES installs no such
+        // routine, so this is upstream's default `null_other_kap_get_op_mono`
+        // (`star/other/other_kap.f90:79-108`): `kap = 0`, both partials `0`
+        // and `ierr = -1`, which falls back to the standard opacity and then
+        // fails the `kap_op <= 0` test with `ierr = 1` (`:446-466`).
+        return op_mono_tail(k, log_t, cell.log_rho, beta, -1, 0.0, 0.0, 0.0);
     }
-    // `:391, 399-403`.
-    let res = kap_get_op_mono(
+    // `:391, 399-403`: `kap_get_op_mono`, which calls `op_mono_alt_get_kap`
+    // when `use_op_mono_alt_get_kap` is set (`kap/public/kap_lib.f90:392-396`).
+    let res = kap_get_op_mono_with_alt(
         &data,
         kap_cfg,
         cell.zbar,
         cell.log_rho,
         log_t,
+        c.use_op_mono_alt_get_kap,
         &args,
         true,
     );
@@ -817,27 +850,8 @@ static MICRO_GRID: Mutex<MicroGridState> = Mutex::new(MicroGridState {
 pub fn prepare_op_mono(model: &StarModel) -> Result<(), StarError> {
     let c = &model.controls.op_mono;
     if c.is_hu() {
-        // `star/private/kap_support.f90:68-80`.
-        if c.high_logt_op_mono_full_off < 0.0
-            || c.low_logt_op_mono_full_off > 99.0
-        {
-            return Ok(());
-        }
-        let mut need_op = false;
-        for k in 0..model.nz {
-            // `fraction_of_op_mono(s, k)` with
-            // `frac_op_mono(s, s% lnd(k)/ln10, s% lnT(k)/ln10)`
-            // (`star/private/kap_support.f90:120-135`).
-            if frac_op_mono(c, model.ln_t[k] / LN10)?.val > 0.0 {
-                need_op = true;
-                break;
-            }
-        }
-        if !need_op {
-            return Ok(());
-        }
-        load_op_mono_data(c, "prepare_kap (star/private/micro.f90:106-109)")
-            .map(|_| ())
+        // `star/private/micro.f90:106-109`.
+        prepare_kap(model)
     } else if c.is_mombarg() {
         if c.high_logt_op_mono_full_on - c.low_logt_op_mono_full_on > 0.0 {
             prepare_mombarg_grid(model)
@@ -849,6 +863,63 @@ pub fn prepare_op_mono(model: &StarModel) -> Result<(), StarError> {
         // OP mono setup here and fails only if `get_kap` reaches dispatch.
         Ok(())
     }
+}
+
+/// `prepare_kap` (`star/private/kap_support.f90:37-48`):
+/// `setup_for_op_mono(s, .true., ierr)`.
+///
+/// # Errors
+/// As [`setup_for_op_mono`].
+pub fn prepare_kap(model: &StarModel) -> Result<(), StarError> {
+    setup_for_op_mono(model, true)
+}
+
+/// `setup_for_op_mono` (`star/private/kap_support.f90:51-117`).
+///
+/// Returns at once when the OP mono data are already set up
+/// (`s% op_mono_n > 0`, `:66`); SPYRES keeps the loaded OP4STARS data
+/// process-wide, so that is [`loaded_op4stars`]. With `check_if_need`, it
+/// returns when the controls switch OP mono off (`:68-70`) or no cell has a
+/// positive [`fraction_of_op_mono`] (`:71-79`), and otherwise loads the data
+/// (`:81-87`).
+///
+/// The per-thread work arrays upstream allocates next (`:89-115`) have no
+/// counterpart: SPYRES's `'hu'` opacity uses per-call arrays, and every call
+/// writes all it reads (`spyres_kap::op_mono::hu`).
+///
+/// # Errors
+/// As [`fraction_of_op_mono`], and [`StarError::InvalidInput`] when the data
+/// are absent or fail to load.
+pub fn setup_for_op_mono(
+    model: &StarModel,
+    check_if_need: bool,
+) -> Result<(), StarError> {
+    if loaded_op4stars().is_some() {
+        return Ok(());
+    }
+    let c = &model.controls.op_mono;
+    if check_if_need {
+        if c.high_logt_op_mono_full_off < 0.0
+            || c.low_logt_op_mono_full_off > 99.0
+        {
+            return Ok(());
+        }
+        let mut need_op = false;
+        for k in 1..=model.nz {
+            if fraction_of_op_mono(model, k)? > 0.0 {
+                need_op = true;
+                break;
+            }
+        }
+        if !need_op {
+            return Ok(());
+        }
+    }
+    load_op_mono_data(
+        c,
+        "setup_for_op_mono (star/private/kap_support.f90:81-87)",
+    )
+    .map(|_| ())
 }
 
 /// The Mombarg grid setup of `set_micro_vars`
