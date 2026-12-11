@@ -777,7 +777,7 @@ fn fortran_e(v: f64, w: usize, d: usize) -> String {
 }
 
 /// Fortran `Aw` output: right-justified, or the leftmost `w` characters.
-fn fortran_a(s: &str, w: usize) -> String {
+pub(crate) fn fortran_a(s: &str, w: usize) -> String {
     if s.len() > w {
         s[..w].to_string()
     } else {

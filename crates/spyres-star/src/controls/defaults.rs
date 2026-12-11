@@ -372,6 +372,7 @@ impl Default for StarControls {
             solver_test_partials_call_number: -1,
             solver_test_partials_iter_number: -1,
             solver_test_partials_var_name: String::new(),
+            solver_test_partials_show_dx_var_name: String::new(),
             solver_test_partials_sink_name: String::new(),
             solver_test_partials_equ_name: String::new(),
             solver_itermin_until_reduce_min_corr_coeff: 8,

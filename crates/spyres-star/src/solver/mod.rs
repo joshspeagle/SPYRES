@@ -5,3 +5,4 @@ pub mod auto_diff_unwired;
 pub mod henyey;
 pub mod norms;
 pub mod support;
+pub mod test_partials;

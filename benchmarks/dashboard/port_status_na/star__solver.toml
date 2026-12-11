@@ -213,76 +213,6 @@ reason = "deallocates and nullifies Fortran solver pointer workspace arrays (sta
 
 [[na]]
 upstream_path = "star/private/star_solver.f90"
-routine = "dfridr"
-parent = "do_solver"
-category = "debug"
-reason = "Ridders numerical differentiation helper called only by test1_partial (star_solver.f90:1594-1665)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "dfridr_func"
-parent = "do_solver"
-category = "debug"
-reason = "perturbed equation evaluator called only by do_solver::dfridr debugger (star_solver.f90:1540-1591)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "get_eps_nuc_partials"
-parent = "do_solver"
-category = "debug"
-reason = "extracts analytic eps_nuc partial for test3_partials finite-difference comparison (star_solver.f90:1255-1269)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "get_gradT_partials"
-parent = "do_solver"
-category = "debug"
-reason = "extracts analytic gradT partial for test3_partials finite-difference comparison (star_solver.f90:1289-1311)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "get_grad_ad_partials"
-parent = "do_solver"
-category = "debug"
-reason = "extracts analytic grad_ad partial for test3_partials finite-difference comparison (star_solver.f90:1236-1252)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "get_lnE_partials"
-parent = "do_solver"
-category = "debug"
-reason = "extracts analytic lnE partial for test3_partials finite-difference comparison (star_solver.f90:1198-1214)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "get_lnP_partials"
-parent = "do_solver"
-category = "debug"
-reason = "extracts analytic lnP partial for test3_partials finite-difference comparison (star_solver.f90:1217-1233)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "get_mlt_vc_partials"
-parent = "do_solver"
-category = "debug"
-reason = "extracts analytic mlt_vc partial for test3_partials finite-difference comparison (star_solver.f90:1314-1334)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "get_non_nuc_neu_partials"
-parent = "do_solver"
-category = "debug"
-reason = "extracts analytic non_nuc_neu partial for test3_partials finite-difference comparison (star_solver.f90:1272-1286)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "get_opacity_partials"
-parent = "do_solver"
-category = "debug"
-reason = "extracts analytic opacity partial for test3_partials finite-difference comparison (star_solver.f90:1337-1351)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
 routine = "pointers"
 parent = "do_solver"
 category = "fortran_mem"
@@ -304,45 +234,10 @@ reason = "contained helper in do_solver with zero callers anywhere in upstream M
 
 [[na]]
 upstream_path = "star/private/star_solver.f90"
-routine = "solver_test_partials"
-parent = "do_solver"
-category = "debug"
-reason = "developer finite-difference vs analytic Jacobian check enabled only by solver_test_partials_* flags, halting with mesa_error (star_solver.f90:622-675)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
 routine = "store_mix_type_str"
 parent = "do_solver"
 category = "debug"
 reason = "formats single-character mixing_type string for solver_progress write_msg stdout output (star_solver.f90:1695-1711)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "test1_partial"
-parent = "do_solver"
-category = "debug"
-reason = "compares one analytic vs Ridders numerical partial and writes stdout report (star_solver.f90:1431-1537)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "test3_partials"
-parent = "do_solver"
-category = "debug"
-reason = "tests cell and neighbor partials in solver_test_partials debugger (star_solver.f90:1354-1428)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "test_cell_partials"
-parent = "do_solver"
-category = "debug"
-reason = "developer partial-derivative debugger helper called only from solver_test_partials (star_solver.f90:1069-1133)."
-
-[[na]]
-upstream_path = "star/private/star_solver.f90"
-routine = "test_equ_partials"
-parent = "do_solver"
-category = "debug"
-reason = "developer equation-partial debugger helper called only from test_cell_partials (star_solver.f90:1136-1195)."
 
 [[na]]
 upstream_path = "star/private/star_solver.f90"

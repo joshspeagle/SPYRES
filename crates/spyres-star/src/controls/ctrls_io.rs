@@ -378,8 +378,6 @@ pub struct ControlsUnwiredState {
     pub warning_limit_for_max_residual: f64,
     /// MESA `&controls` field `trace_solver_damping` (line `899`).
     pub trace_solver_damping: bool,
-    /// MESA `&controls` field `solver_test_partials_show_dx_var_name` (line `1089`).
-    pub solver_test_partials_show_dx_var_name: String,
     /// MESA `&controls` field `num_times_solver_reuse_mtx` (line `981`).
     pub num_times_solver_reuse_mtx: i64,
     /// MESA `&controls` field `report_solver_progress` (line `1078`).
@@ -613,7 +611,6 @@ impl Default for ControlsUnwiredState {
             q_for_v_drag_full_on: 0.96e0,
             warning_limit_for_max_residual: 1e0,
             trace_solver_damping: false,
-            solver_test_partials_show_dx_var_name: String::new(),
             num_times_solver_reuse_mtx: 0,
             report_solver_progress: false,
             solver_epsder_chem: 1e-5,
@@ -7117,7 +7114,7 @@ fn set_controls_for_writing_part3(
     nml.solver_test_partials_equ_name
         .clone_from(&controls.solver_test_partials_equ_name); // ctrls_io.f90:3785
     nml.solver_test_partials_show_dx_var_name
-        .clone_from(&unwired.solver_test_partials_show_dx_var_name); // ctrls_io.f90:3786
+        .clone_from(&controls.solver_test_partials_show_dx_var_name); // ctrls_io.f90:3786
     nml.solver_save_photo_call_number = unwired.solver_save_photo_call_number; // ctrls_io.f90:3787
     nml.fill_arrays_with_nans = unwired.fill_arrays_with_nans; // ctrls_io.f90:3788
     nml.zero_when_allocate = unwired.zero_when_allocate; // ctrls_io.f90:3789
@@ -24372,7 +24369,7 @@ fn apply_control_bucket_s_z(
             reject_scalar_subscript(assign, "controls")?;
             let val = assign_expect_str(assign, "controls")?;
             nml.solver_test_partials_show_dx_var_name.clone_from(&val);
-            unwired.solver_test_partials_show_dx_var_name = val;
+            controls.solver_test_partials_show_dx_var_name = val;
             Ok(true)
         }
         "tiny_corr_coeff_limit" => {

@@ -64,6 +64,12 @@ pub struct HydroAuxState {
     /// Whether the model is currently inside `do_struct_burn_mix`
     /// (`doing_struct_burn_mix` in `star_data_step_work.inc`).
     pub doing_struct_burn_mix: bool,
+    /// Set by the solver partials self-test before it perturbs the
+    /// variables, so `set_vars_for_solver` skips `edit_lnR`
+    /// (`doing_check_partials`, `star/private/star_solver.f90:654`,
+    /// `star/private/solver_support.f90:1075`).
+    #[serde(default)]
+    pub doing_check_partials: bool,
     /// Current Newton iteration of the hydro solve (`solver_iter` in
     /// `star_data_step_work.inc`): `0` before the first iteration and outside
     /// the solver, set by `star_solver.f90:191,284,610` and reset to `0` by
@@ -755,6 +761,7 @@ impl HydroAuxState {
             rotmix: crate::rotation::mix_info::RotMixArrays::default(),
             st_start: crate::rotation::mix_info::StStartInfo::default(),
             doing_struct_burn_mix: false,
+            doing_check_partials: false,
             solver_iter: 0,
             num_solver_setvars: 0,
             total_energy: 0.0,

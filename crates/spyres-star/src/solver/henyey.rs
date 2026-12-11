@@ -1080,6 +1080,30 @@ pub fn solve_henyey_step(
             iter,
         );
 
+        // `call solver_test_partials(nvar, xder, ierr)` at the top of each
+        // iteration (`star/private/star_solver.f90:332-337`).
+        if crate::solver::test_partials::solver_test_partials_active(
+            model, iter,
+        ) {
+            match crate::solver::test_partials::run_solver_test_partials(
+                model,
+                include_chem,
+                &mut sys,
+                &xh_start_buf,
+                &mut solver_dx,
+            ) {
+                Ok(msg) => {
+                    failure_detail = msg;
+                    break;
+                }
+                Err(e) => {
+                    model.aux.doing_struct_burn_mix = saved_doing_sbm;
+                    model.xa_sub_xa_start.clear();
+                    return Err(e);
+                }
+            }
+        }
+
         if crate::io::stepdump::active() {
             stepdump_xtra_jacobian(model, &sys);
         }

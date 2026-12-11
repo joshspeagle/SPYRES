@@ -1325,17 +1325,15 @@ fn test_147_solver_test_partials_defaults_inert_values_and_reachable_trigger() {
     assert_eq!(c.solver_test_partials_equ_name, "all");
     assert_eq!(c.solver_test_partials_sink_name, "si28");
 
-    // A reachable trigger (call_number >= 1) is not ported: fail loudly.
-    let err = parse(
+    // A reachable trigger (call_number >= 1) parses; the self-test runs in
+    // the solver (`star/private/star_solver.f90:332-337, 622-675`).
+    let bundle = parse(
         "solver_test_partials_dx_0 = 1d-2\n solver_test_partials_k = 81\n \
          solver_test_partials_call_number = 24\n \
          solver_test_partials_iter_number = 9",
     )
-    .expect_err("reachable solver partials self-test must be rejected");
-    assert!(
-        matches!(err, StarError::InvalidInput(_)),
-        "expected InvalidInput, got {err}"
-    );
+    .expect("reachable solver partials self-test parses");
+    assert_eq!(bundle.controls.solver_test_partials_call_number, 24);
 }
 
 #[test]

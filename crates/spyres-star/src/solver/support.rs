@@ -334,6 +334,18 @@ pub fn set_vars_for_solver(
     let sum_xa_hard_limit = current_sum_xa_hard_limit(model);
     let stop_for_bad_nums = model.controls.stop_for_bad_nums;
 
+    // `report_dx` (`star/private/solver_support.f90:863-885`).
+    if let Some(line) =
+        crate::solver::test_partials::solver_test_partials_dx_line(
+            model,
+            include_chem,
+            xh_start,
+            solver_dx,
+        )?
+    {
+        println!("{line}");
+    }
+
     if include_chem && model.species > 0 {
         let species = model.species;
         model.xa_sub_xa_start.resize(nz * species, 0.0);
@@ -755,20 +767,30 @@ pub fn set_vars_for_solver(
     // `edit_lnR` (`solver_support.f90:1075-1090, 1516-1534`): project `ln_r`
     // from `R_center`, `dm`, and `rho`, holding `m_grav` fixed, allowing IEEE
     // `-Inf`/`NaN` radius propagation to reach upstream's `is_bad`/retry checks.
-    let mut vol00 =
-        FOUR_THIRDS_PI * model.r_center * model.r_center * model.r_center;
-    for k in (0..nz).rev() {
-        let cell_vol = model.dm[k] / model.rho[k];
-        vol00 += cell_vol;
-        let lnr_k = spyres_math::log(vol00 / FOUR_THIRDS_PI) / 3.0;
-        model.ln_r[k] = lnr_k;
-        model.xh[k * nvar_hydro + i_lnr] = lnr_k;
-        solver_dx[k * nvar + i_lnr] = lnr_k - xh_start[k * nvar_hydro + i_lnr];
+    // The solver partials self-test turns it off
+    // (`do_edit_lnR = do_lnR .and. (.not. s% doing_check_partials)`, `:1075`).
+    let do_edit_lnr = !model.aux.doing_check_partials;
+    if do_edit_lnr {
+        let mut vol00 =
+            FOUR_THIRDS_PI * model.r_center * model.r_center * model.r_center;
+        for k in (0..nz).rev() {
+            let cell_vol = model.dm[k] / model.rho[k];
+            vol00 += cell_vol;
+            let lnr_k = spyres_math::log(vol00 / FOUR_THIRDS_PI) / 3.0;
+            model.ln_r[k] = lnr_k;
+            model.xh[k * nvar_hydro + i_lnr] = lnr_k;
+            solver_dx[k * nvar + i_lnr] =
+                lnr_k - xh_start[k * nvar_hydro + i_lnr];
+        }
     }
 
     for k in 0..nz {
-        let r_k = spyres_math::exp(model.ln_r[k]);
-        model.r[k] = r_k;
+        // `if (do_edit_lnR) s% r(k) = exp(s% lnR(k))` (`:1078`); otherwise
+        // `r` keeps `exp(lnR)` from the variable loop (`:1310`).
+        if do_edit_lnr {
+            model.r[k] = spyres_math::exp(model.ln_r[k]);
+        }
+        let r_k = model.r[k];
         model.grav[k] = model.cgrav[k] * model.m_grav[k] / (r_k * r_k);
     }
 

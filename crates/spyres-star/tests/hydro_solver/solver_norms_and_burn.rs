@@ -390,3 +390,118 @@ fn test_star_evolve_step_retry_exhaustion_returns_step_failure() {
         other => panic!("expected StarError::StepFailure, got {other:?}"),
     }
 }
+
+/// A compact ZAMS model ready for one structure-only solve, with the solver
+/// partials self-test aimed at the first iteration of that solve
+/// (`star/private/star_solver.f90:635-639`).
+fn self_test_model(equ: &str, var: &str, sink: &str) -> StarModel {
+    let mut m = build_compact_zams(24, StarControls::default());
+    m.dt = 1.0e3 * SECYER;
+    set_hydro_vars(&mut m, false, true).expect("hydro vars");
+    m.save_start_values().expect("save_start_values");
+    spyres_star::record_start_of_step_energy_integrals(&mut m);
+    let c = &mut m.controls;
+    c.solver_test_partials_dx_0 = 1.0e-5;
+    c.solver_test_partials_k = 5;
+    c.solver_test_partials_call_number =
+        i64::try_from(m.solver_call_number + 1).expect("call number");
+    c.solver_test_partials_iter_number = 1;
+    c.solver_test_partials_equ_name = equ.to_string();
+    c.solver_test_partials_var_name = var.to_string();
+    c.solver_test_partials_sink_name = sink.to_string();
+    m
+}
+
+#[test]
+fn test_solver_test_partials_runs_and_ends_in_mesa_error() {
+    // Every equation against every hydro variable at cell 5, then
+    // `mesa_error('done solver_test_partials')` (`star_solver.f90:673`).
+    let mut m = self_test_model("all", "all", "");
+    let err = solve_henyey_step(&mut m, false, true)
+        .expect_err("the self-test always stops the run");
+    assert!(!err.is_retriable(), "fatal, got {err}");
+    assert!(
+        err.to_string().contains("done solver_test_partials"),
+        "got {err}"
+    );
+    assert!(m.aux.doing_check_partials);
+
+    // A named quantity (`lnE`, `star_solver.f90:1081-1082`).
+    let mut m = self_test_model("lnE", "lnT", "");
+    let err = solve_henyey_step(&mut m, false, true)
+        .expect_err("the self-test always stops the run");
+    assert!(err.to_string().contains("done solver_test_partials"));
+}
+
+#[test]
+fn test_solver_test_partials_reads_outside_upstream_arrays_are_explicit_errors()
+{
+    // No equation name: upstream reads `solver_test_partials_val` and
+    // `solver_test_partials_dval_dx`, which nothing set (#169).
+    let mut m = self_test_model("", "lnT", "");
+    let err =
+        solve_henyey_step(&mut m, false, true).expect_err("undefined read");
+    assert!(err.to_string().contains("#169"), "got {err}");
+
+    // `grad_ad` against an abundance reads `d_eos_dxa(i_grad_ad, ...)` past
+    // `num_eos_d_dxa_results = 2` (`star_solver.f90:1245-1247`).
+    let mut m = self_test_model("grad_ad", "h1", "he4");
+    let err =
+        solve_henyey_step(&mut m, false, true).expect_err("undefined read");
+    assert!(err.to_string().contains("#169"), "got {err}");
+}
+
+#[test]
+fn test_solver_test_partials_show_dx_line_prints_lnd_dx_and_value_at_test_cell()
+{
+    // `report_dx` (`star/private/solver_support.f90:863-885`): format 3,
+    // `(a55,2i12,99(1pd26.16))`, with `x = xh_start + solver_dx`.
+    use spyres_star::solver::test_partials::solver_test_partials_dx_line;
+    let mut m = self_test_model("all", "all", "");
+    m.solver_call_number += 1;
+    m.aux.solver_iter = 1;
+    let nvar = m.layout.nvar(false);
+    let nvar_hydro = m.layout.nvar_hydro;
+    let xh_start = m.xh.clone();
+    let mut dx = vec![0.0; m.nz * nvar];
+    let (vars, _) =
+        spyres_star::state::star_utils_ext::model_var_and_equ_names(&m);
+    let i_lnd = vars
+        .iter()
+        .position(|v| v.trim_end() == "lnd")
+        .expect("lnd");
+    dx[4 * nvar + i_lnd] = 0.25;
+
+    // Blank name: no line.
+    assert!(solver_test_partials_dx_line(&m, false, &xh_start, &dx)
+        .expect("ok")
+        .is_none());
+    m.controls.solver_test_partials_show_dx_var_name = "lnd".to_string();
+    let line = solver_test_partials_dx_line(&m, false, &xh_start, &dx)
+        .expect("ok")
+        .expect("line");
+    let x = xh_start[4 * nvar_hydro + i_lnd] + 0.25;
+    assert_eq!(line.len(), 55 + 12 + 12 + 26 + 26, "{line}");
+    // `A55` right-justifies a shorter string.
+    assert_eq!(&line[..55], format!("{:>55}", "dx, x for var name lnd"));
+    assert_eq!(&line[55..79], format!("{:>12}{:>12}", 5, 1));
+    assert_eq!(
+        &line[79..],
+        format!(
+            "{}{}",
+            spyres_kap::op_mono::fortran_write::d26_16(0.25),
+            spyres_kap::op_mono::fortran_write::d26_16(x)
+        )
+    );
+
+    // An unknown name is `i_var = 0`: no line.
+    m.controls.solver_test_partials_show_dx_var_name = "nope".to_string();
+    assert!(solver_test_partials_dx_line(&m, false, &xh_start, &dx)
+        .expect("ok")
+        .is_none());
+    // An abundance row a structure-only solve never writes (#169).
+    m.controls.solver_test_partials_show_dx_var_name = "h1".to_string();
+    let err = solver_test_partials_dx_line(&m, false, &xh_start, &dx)
+        .expect_err("unset row");
+    assert!(err.to_string().contains("#169"), "{err}");
+}

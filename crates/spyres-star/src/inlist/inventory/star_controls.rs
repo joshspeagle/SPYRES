@@ -1117,6 +1117,7 @@ pub const CONTROLS_SUPPORTED: &[&str] = &[
     "solver_test_partials_k",
     "solver_test_partials_k_high",
     "solver_test_partials_k_low",
+    "solver_test_partials_show_dx_var_name",
     "solver_test_partials_sink_name",
     "solver_test_partials_var_name",
     "split_amr_ignore_core_cells",

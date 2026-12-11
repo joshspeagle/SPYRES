@@ -865,6 +865,11 @@ pub struct StarControls {
     /// Variable name for the self-test (`solver_test_partials_var_name`, blank default; `controls.defaults:11533`). Only read by the self-test and terminal diagnostics.
     #[serde(default)]
     pub solver_test_partials_var_name: String,
+    /// Variable whose correction and value `set_vars_for_solver` prints at
+    /// the self-test's cell and iteration (`solver_test_partials_show_dx_var_name`,
+    /// blank default; `controls.defaults:11536`; `star/private/solver_support.f90:863-885`).
+    #[serde(default)]
+    pub solver_test_partials_show_dx_var_name: String,
     /// Sink isotope name for the self-test (`solver_test_partials_sink_name`, blank default; `controls.defaults:11534`).
     #[serde(default)]
     pub solver_test_partials_sink_name: String,
