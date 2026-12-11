@@ -179,3 +179,9 @@ language = "python"
 module = "colors"
 kind = "oracle"
 provenance = "Upstream MESA 26.4.1 benchmarks/fortran_mesa/colors_oracles/mesa_26_4_1_colors_oracles.tsv (Python PyO3 64-bit IEEE-754 oracle parity against colors/private/*.f90, #1286)"
+
+[[tests]]
+path = "crates/spyres-colors/tests/colors/mesa_data_pins.rs"
+language = "rust"
+module = "colors"
+kind = "invariant"

@@ -410,7 +410,12 @@ pub fn load_star_colors_context(
     if !cc.use_colors {
         return Ok(None);
     }
+    // `colors` paths resolve against `const_def`'s `mesa_dir`
+    // (`colors/private/colors_utils.f90:494`).
+    let mesa_dir =
+        crate::state::star_private_def::resolve_mesa_dir(&model.job.mesa_dir)?;
     let cfg = ColorsLoadConfig {
+        mesa_dir: &mesa_dir,
         instrument: &cc.instrument,
         stellar_atm: &cc.stellar_atm,
         vega_sed: &cc.vega_sed,

@@ -22,10 +22,9 @@ upstream_path = "colors/private/colors_ctrls_io.f90"
 module = "colors"
 upstream_lines = 271
 upstream_sha256 = "71c220c1d424f9192e3477ae04f5021c7261833cd9c84430bd57da70b37eef68"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-star/src/controls/mod.rs", "crates/spyres-star/src/inlist/parser.rs", "crates/spyres-star/src/inlist/populate.rs"]
-routine_map_partial = ["read_controls_file", "read_namelist", "set_default_controls", "store_controls"]
-notes = "raised from absent: &colors defaults, recursive extra_colors_inlist parsing, and typed validation ported in spyres-star with strict unknown-key/missing-file errors; write/get/set wrappers unmapped; Tracked by #1157."
+notes = "&colors is read through the shared namelist reader in spyres-star with upstream's semantics (`colors_ctrls_io.f90:61-153`): defaults from colors.defaults, the main inlist and its extra_colors_inlist chain read in order with each slot reset after use, a missing &colors group keeping the defaults, a missing extra inlist or nesting at level 10 an error, unknown keys an error, and every value stored unchecked (mag_system, distance, z_over_x_ref and paths are acted on by the colors module, #1157). Exercised by crates/spyres-star/tests/micro/colors_namelist.rs, not compared against a MESA run; write_namelist, set_controls_for_writing, get_colors_controls and set_colors_controls have no caller in MESA 26.4.1 and are declared N/A."
 [files.routine_map]
 "read_controls_file" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::load_sections_in_case_dir+InlistBundle::load_file_recursive+InlistBundle::resolve_section_includes"
 "read_namelist" = "crates/spyres-star/src/inlist/parser.rs::InlistBundle::from_file_in_case_dir_with_options"
@@ -52,7 +51,7 @@ module = "colors"
 upstream_lines = 1111
 upstream_sha256 = "56caee0255ebfb68dfa03dd54ff600e0e994b9484657af963e9726f5b2d3f20a"
 status = "partial"
-spyres_files = ["crates/spyres-colors/src/loader/atmosphere.rs", "crates/spyres-colors/src/loader/file_stencil.rs", "crates/spyres-colors/src/loader/filters_csv.rs", "crates/spyres-colors/src/loader/list_read.rs", "crates/spyres-colors/src/loader/paths.rs", "crates/spyres-colors/src/sed_cube.rs", "crates/spyres-colors/src/utils.rs"]
+spyres_files = ["crates/spyres-colors/src/loader/atmosphere.rs", "crates/spyres-colors/src/loader/file_stencil.rs", "crates/spyres-colors/src/loader/filters_csv.rs", "crates/spyres-colors/src/loader/list_read.rs", "crates/spyres-colors/src/loader/source.rs", "crates/spyres-colors/src/mesa_data.rs", "crates/spyres-colors/src/sed_cube.rs", "crates/spyres-colors/src/utils.rs"]
 notes = "Math, grid, string, path, flux_cube.bin binary round-trip, and SED file-stencil helpers match MESA 26.4.1 bit-for-bit across mesa_26_4_1_colors_oracles.tsv and mesa_26_4_1_colors_r2_oracles.tsv (including trapezoidal_integration 0*Inf/Inf-Inf runtime -qNaN at colors_utils.f90:70, resolve_path mesa_dir prefixing at :519,523, find_interval n==1 at :827-834, and load_sed_cached wavelength resampling, #1286, #1558); the file loaders follow upstream's record handling (#1157): load_sed, load_vega_sed and load_filter count data records and read pairs with Fortran list-directed input (loader/list_read.rs: record spanning, nulls, slash, r*c repeats, d/q exponents), load_filter skipping up to and including the first non-# record; load_lookup_table reads 512-character records into 100-character comma tokens, matches column names exactly and applies upstream's -999/0 defaults; read_strings_from_file takes every record as a filter name truncated to 100 characters; load_flux_cube falls back to per-file SEDs on a missing, short, non-positive or wrongly sized cube. Explicit errors remain only where upstream reads unset or out-of-bounds memory (#1288): fewer pairs than counted records, a row shorter than a found column, a lookup cell read as null or slash, find_interval on a single-point NaN query (`x(2)` OOB at :852); append_token is N/A; Tracked by #1157."
 [files.routine_map]
 "basename" = "crates/spyres-colors/src/utils.rs::basename"
@@ -73,7 +72,7 @@ notes = "Math, grid, string, path, flux_cube.bin binary round-trip, and SED file
 "load_sed" = "crates/spyres-colors/src/loader/atmosphere.rs::load_sed_file"
 "load_sed_cached" = "crates/spyres-colors/src/loader/file_stencil.rs::SedFileGrid::load_sed_cached"
 "load_stencil" = "crates/spyres-colors/src/loader/file_stencil.rs::SedFileGrid::load_stencil"
-"load_vega_sed" = "crates/spyres-colors/src/loader/atmosphere.rs::load_optional_vega+load_vega_file"
+"load_vega_sed" = "crates/spyres-colors/src/loader/atmosphere.rs::load_vega+load_vega_file+parse_vega_text"
 "read_strings_from_file" = "crates/spyres-colors/src/loader/filters_csv.rs::read_instrument_index_lines+load_instrument_filters"
 "remove_dat" = "crates/spyres-colors/src/utils.rs::remove_dat"
 "resolve_path" = "crates/spyres-colors/src/utils.rs::resolve_path"
@@ -168,10 +167,9 @@ upstream_path = "colors/public/colors_lib.f90"
 module = "colors"
 upstream_lines = 321
 upstream_sha256 = "bb89eaa7d42fe047dd55eafb4fa7ffbbea23c88a92918ff359cb6d7ceb970ba6"
-status = "partial"
+status = "ported_unchecked"
 spyres_files = ["crates/spyres-colors/src/loader/mod.rs", "crates/spyres-star/src/io/history/parser.rs"]
-routine_map_partial = ["alloc_colors_handle_using_inlist", "colors_setup_tables"]
-notes = "setup and inlist-loading entrypoints ported as owned ColorsContext/Arc values preserving raw zero-point storage (`colors_lib.f90:179-187`; mapped to f64::MAX at use), verified across Johnson/GAIA/multi-band and 1D/3D grids in colors_r2_oracles (#1558); remaining partial differences are strict filter/cube error validation (#1156, #1288) and Fortran handle-pool omission (`alloc_colors_handle_using_inlist` in spyres-star); 5 Fortran handle wrappers and 11 empty/placeholder BC & hook stubs declared N/A in port_status_na; Tracked by #1156 and #1157."
+notes = "colors_setup_tables is ColorsContext::load (`colors_lib.f90:127-198`): it checks none of the controls (an unknown mag_system gives a zero point of -1 at evaluation, `colors_history.f90:126-127`), resolves every path with upstream's resolve_path against mesa_dir, relative paths relative to the case directory, loads the filter list, lookup table, Vega SED and filter curves with their zero points computed at setup, and the flux cube or per-file SEDs; a file missing on disk is read from the byte-identical MESA 26.4.1 copy packaged in spyres-colors (mesa_data.rs, SHA-256 pinned) only when the resolved path is exactly that file under mesa_dir. alloc_colors_handle_using_inlist is load_star_colors_context, skipping setup when use_colors is false; 5 Fortran handle wrappers and 11 empty/placeholder BC & hook stubs are declared N/A in port_status_na. Setup outputs are compared against MESA 26.4.1 in colors_r2_oracles (#1558); Tracked by #1156 and #1157."
 [files.routine_map]
 "alloc_colors_handle_using_inlist" = "crates/spyres-star/src/io/history/parser.rs::load_star_colors_context"
 "colors_setup_tables" = "crates/spyres-colors/src/loader/mod.rs::ColorsContext::load"

@@ -44,12 +44,14 @@
     clippy::unreadable_literal
 )]
 
-/// Built-in 7-band Johnson filter passbands and zero-point fluxes.
+/// The 7-band Johnson filter passbands and zero-point fluxes.
 pub mod filters_data;
 /// 3D cubic Hermite, trilinear, and 4-NN SED interpolation kernels.
 pub mod interp;
 /// Dynamic runtime path resolution, filter/Vega/atmosphere loaders, and CSV writer.
 pub mod loader;
+/// MESA `26.4.1` `colors` data files packaged byte for byte.
+pub mod mesa_data;
 /// Bolometric, synthetic filter, and 10-column history photometry evaluators.
 pub mod photometry;
 /// 4D `Kurucz2003all` SED cube container and binary parser.

@@ -194,7 +194,7 @@ fn test_group3_sed_sample_and_wavelength_coverage() {
 #[test]
 fn test_dual_autodiff_and_ab_st_zero_points() {
     let cube = builtin_sed_cube();
-    for filt in &JOHNSON_FILTERS {
+    for filt in JOHNSON_FILTERS.iter() {
         let ab_zp = compute_ab_zero_point(filt.wavelengths, filt.transmission)
             .expect("ab_zp");
         let st_zp = compute_st_zero_point(filt.wavelengths, filt.transmission)

@@ -423,6 +423,9 @@ fn load_builtin_colors_context(
                 make_csv: false,
                 sed_per_model: false,
                 colors_results_directory: "SED",
+                // No MESA tree under this root: the default paths read the
+                // packaged MESA 26.4.1 files (`spyres_colors::mesa_data`).
+                mesa_dir: "/nonexistent-mesa-root",
             },
             None,
         )
