@@ -258,8 +258,11 @@ fn build_rsp2_jacobian_test_model() -> StarModel {
     )
     .expect("seed w");
     remesh_for_rsp2(&mut model).expect("remesh");
-    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`).
-    spyres_star::hydro::vars::set_hydro_vars(&mut model, false, false)
+    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`):
+    // `reset_starting_vectors` and then the `set_basic_vars` latch, which
+    // gives `rho_start` the current `rho` (`star/private/hydro_vars.f90:80,
+    // 719-723`).
+    spyres_star::hydro::vars::set_vars(&mut model)
         .expect("set_vars after remesh");
     assert_eq!(model.layout.nvar_hydro, 7);
     assert!(model.aux.rsp.et_rsp.iter().any(|&et| et > 0.0));
@@ -443,8 +446,11 @@ fn test_rsp2_coupled_henyey_evolution_on_blap_conserves_energy() {
     )
     .expect("seed w");
     remesh_for_rsp2(&mut model).expect("remesh BLAP");
-    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`).
-    spyres_star::hydro::vars::set_hydro_vars(&mut model, false, false)
+    // `set_vars` after `remesh_for_RSP2` (`star/private/set_flags.f90:418`):
+    // `reset_starting_vectors` and then the `set_basic_vars` latch, which
+    // gives `rho_start` the current `rho` (`star/private/hydro_vars.f90:80,
+    // 719-723`).
+    spyres_star::hydro::vars::set_vars(&mut model)
         .expect("set_vars after remesh");
     assert_eq!(model.nz, 150);
 
