@@ -2506,9 +2506,10 @@ pub fn eval_kap_for_range(
                 },
             )?
         };
-        // `s% kap_frac_op_mono(k)`: zero on entry (`star/private/
-        // kap_support.f90:258`), `beta % val` once the fraction is known
-        // (`:315`), and zero again on the `ierr` fallback (`:450`).
+        // `s% kap_frac_op_mono(k)`: zero on entry
+        // (`star/private/kap_support.f90:258`), `beta % val` once the
+        // fraction is known (`star/private/kap_support.f90:315`), and zero
+        // again on the `ierr` fallback (`star/private/kap_support.f90:450`).
         let kap_frac_op_mono = match op_mono_kap {
             crate::micro::op_mono::OpMonoKap::Standard if !use_simple_es => {
                 let beta = crate::micro::op_mono::op_mono_beta_for_cell(
