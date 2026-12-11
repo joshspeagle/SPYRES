@@ -52,7 +52,7 @@ fn fortran_real(fmt: &str, x: f64) -> String {
 
 /// The text of an `eigfunc.*.dat` file: the header
 /// `write(unit, 130) 'x=r/R', ...` with `130 format(6(1X,A24))`, then one
-/// [`eigfunc_row`] per grid point (`process_mode` in
+/// `eigfunc_row` per grid point (`process_mode` in
 /// `star/test_suite/rsp_gyre/src/run_star_extras.f90:229-238`,
 /// `star/job/gyre_in_mesa_extras_set_velocities.inc:222-231`).
 ///

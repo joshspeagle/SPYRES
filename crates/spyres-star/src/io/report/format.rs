@@ -16,7 +16,7 @@ pub const MESA_REF_VERSION_NUMBER: &str = "r26.4.1";
 /// `version_number`, in upstream order (`compiler`, `build`,
 /// `MESA_SDK_version`, `math_backend`, `date`; `star/private/history.f90:381-385`,
 /// `star/private/profile.f90`, `binary/private/binary_history.f90`,
-/// `astero/private/astero_def.f90:1281-1286`). Upstream fills the first three
+/// `astero/public/astero_def.f90:1281-1286`). Upstream fills the first three
 /// from the compiler and SDK (`get_compiler_version`,
 /// `get_mesasdk_version`, `star_private_def.f90:542-543`); SPYRES names its
 /// own build there. These items are provenance and the history comparison

@@ -431,13 +431,6 @@ pub struct HydroAuxState {
     /// (`star/private/hydro_rotation.f90:222`) and the tidal blend.
     #[serde(default)]
     pub d_i_rot_dw_div_wc: Vec<f64>,
-    /// Polar radius `s% r_polar(k)` in cm, set by `set_rotation_info`
-    /// (`star/private/hydro_rotation.f90:556-574, 789-795`).
-    #[serde(default)]
-    pub r_polar: Vec<f64>,
-    /// Equatorial radius `s% r_equatorial(k)` in cm, set with `r_polar`.
-    #[serde(default)]
-    pub r_equatorial: Vec<f64>,
     /// The `s% *_avg_surf` scalars stored by `set_surf_avg_rotation_info`
     /// (`star/private/hydro_rotation.f90:588-739`).
     #[serde(default)]
@@ -879,8 +872,6 @@ impl HydroAuxState {
             d_ft_rot_dlnr: vec![0.0; nz],
             d_fp_rot_dw_div_wc: vec![0.0; nz],
             d_i_rot_dw_div_wc: vec![0.0; nz],
-            r_polar: vec![0.0; nz],
-            r_equatorial: vec![0.0; nz],
             surf_avg_rot: crate::io::report::SurfAvgRotationInfo::default(),
             d_ft_rot_dw_div_wc: vec![0.0; nz],
             r_polar: vec![0.0; nz],
@@ -1040,8 +1031,6 @@ impl HydroAuxState {
             &mut self.d_ft_rot_dlnr,
             &mut self.d_fp_rot_dw_div_wc,
             &mut self.d_i_rot_dw_div_wc,
-            &mut self.r_polar,
-            &mut self.r_equatorial,
             &mut self.d_ft_rot_dw_div_wc,
             &mut self.r_polar,
             &mut self.r_equatorial,
