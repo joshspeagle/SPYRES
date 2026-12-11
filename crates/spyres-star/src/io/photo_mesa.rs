@@ -34,32 +34,72 @@ pub const RSP_LINA_MODES: usize = 3;
 /// The 26 `i_*` variable and equation indices of the fourth part's second
 /// record (`photo_out.f90:89-94`), in upstream order.
 pub const VAR_INDEX_NAMES: [&str; 26] = [
-    "i_lnd", "i_lnT", "i_lnR", "i_lum", "i_Et_RSP", "i_erad_RSP", "i_Fr_RSP",
-    "i_v", "i_u", "i_alpha_RTI", "i_w", "i_Hp", "i_w_div_wc", "i_j_rot",
-    "i_dv_dt", "i_equL", "i_dlnd_dt", "i_dlnE_dt", "i_dEt_RSP_dt",
-    "i_derad_RSP_dt", "i_dFr_RSP_dt", "i_du_dt", "i_dlnR_dt",
-    "i_dalpha_RTI_dt", "i_detrb_dt", "i_equ_Hp",
+    "i_lnd",
+    "i_lnT",
+    "i_lnR",
+    "i_lum",
+    "i_Et_RSP",
+    "i_erad_RSP",
+    "i_Fr_RSP",
+    "i_v",
+    "i_u",
+    "i_alpha_RTI",
+    "i_w",
+    "i_Hp",
+    "i_w_div_wc",
+    "i_j_rot",
+    "i_dv_dt",
+    "i_equL",
+    "i_dlnd_dt",
+    "i_dlnE_dt",
+    "i_dEt_RSP_dt",
+    "i_derad_RSP_dt",
+    "i_dFr_RSP_dt",
+    "i_du_dt",
+    "i_dlnR_dt",
+    "i_dalpha_RTI_dt",
+    "i_detrb_dt",
+    "i_equ_Hp",
 ];
 
 /// The 23 integer solver and step counters that open the seventh part's
 /// record (`photo_out.f90:107-118`), in upstream order.
 pub const COUNTER_NAMES: [&str; 23] = [
-    "num_skipped_setvars", "num_retries", "num_setvars",
-    "total_num_solver_iterations", "total_num_solver_relax_iterations",
-    "total_num_solver_calls_made", "total_num_solver_relax_calls_made",
+    "num_skipped_setvars",
+    "num_retries",
+    "num_setvars",
+    "total_num_solver_iterations",
+    "total_num_solver_relax_iterations",
+    "total_num_solver_calls_made",
+    "total_num_solver_relax_calls_made",
     "total_num_solver_calls_converged",
-    "total_num_solver_relax_calls_converged", "total_step_attempts",
-    "total_relax_step_attempts", "total_step_retries",
-    "total_relax_step_retries", "total_step_redos", "total_relax_step_redos",
-    "total_steps_finished", "total_relax_steps_finished", "num_hydro_merges",
-    "num_hydro_splits", "num_solver_setvars", "mesh_call_number",
-    "solver_call_number", "diffusion_call_number",
+    "total_num_solver_relax_calls_converged",
+    "total_step_attempts",
+    "total_relax_step_attempts",
+    "total_step_retries",
+    "total_relax_step_retries",
+    "total_step_redos",
+    "total_relax_step_redos",
+    "total_steps_finished",
+    "total_relax_steps_finished",
+    "num_hydro_merges",
+    "num_hydro_splits",
+    "num_solver_setvars",
+    "mesh_call_number",
+    "solver_call_number",
+    "diffusion_call_number",
 ];
 
 /// The 9 real values after the counters (`photo_out.f90:119-120`).
 pub const STEP_REAL_NAMES: [&str; 9] = [
-    "gradT_excess_alpha", "gradT_excess_alpha_old", "Teff", "mstar_dot",
-    "power_nuc_burn", "power_h_burn", "power_he_burn", "power_z_burn",
+    "gradT_excess_alpha",
+    "gradT_excess_alpha_old",
+    "Teff",
+    "mstar_dot",
+    "power_nuc_burn",
+    "power_h_burn",
+    "power_he_burn",
+    "power_z_burn",
     "power_photo",
 ];
 
@@ -72,18 +112,43 @@ pub const RSP_SCALAR_NAMES_A: [&str; 10] = [
 /// The RSP energy and period scalars (`rsp_def.f90:384-388`), all
 /// `real(dp)`, from `ETOT` to `FASE0`.
 pub const RSP_ENERGY_NAMES: [&str; 29] = [
-    "ETOT", "EGRV", "ETHE", "EKIN", "EDE_start", "ECON", "TE", "ELSTA", "TEFF",
-    "E0", "TT1", "TE_start", "T0", "UN", "ULL", "VMAX", "RMAX", "LMAX", "LMIN",
-    "EKMAX", "EKMIN", "EKMAXL", "EKDEL", "RSTA", "RMIN", "PERIODL",
-    "PERIODLIN", "PDVWORK", "FASE0",
+    "ETOT",
+    "EGRV",
+    "ETHE",
+    "EKIN",
+    "EDE_start",
+    "ECON",
+    "TE",
+    "ELSTA",
+    "TEFF",
+    "E0",
+    "TT1",
+    "TE_start",
+    "T0",
+    "UN",
+    "ULL",
+    "VMAX",
+    "RMAX",
+    "LMAX",
+    "LMIN",
+    "EKMAX",
+    "EKMIN",
+    "EKMAXL",
+    "EKDEL",
+    "RSTA",
+    "RMIN",
+    "PERIODL",
+    "PERIODLIN",
+    "PDVWORK",
+    "FASE0",
 ];
 
 /// The 24 face arrays `s% Fr(1:n)` to `s% dm_bar(1:n)` of `rsp_photo_out`
 /// (`rsp_def.f90:378-383`), in upstream order.
 pub const RSP_FACE_ARRAY_NAMES: [&str; 24] = [
-    "Fr", "Lc", "Lt", "Y_face", "Ptrb", "Chi", "COUPL", "Pvsc", "T", "r", "Vol",
-    "RSP_w", "Pgas", "Prad", "csound", "Cp", "egas", "erad", "opacity", "QQ",
-    "v", "M", "dm", "dm_bar",
+    "Fr", "Lc", "Lt", "Y_face", "Ptrb", "Chi", "COUPL", "Pvsc", "T", "r",
+    "Vol", "RSP_w", "Pgas", "Prad", "csound", "Cp", "egas", "erad", "opacity",
+    "QQ", "v", "M", "dm", "dm_bar",
 ];
 
 /// The 9 RSP work arrays `PPP0(1:n)` to `WORKC(1:n)` (`rsp_def.f90:392-393`).
@@ -440,9 +505,8 @@ impl MesaStarPhoto {
     /// Returns [`StarError::IoError`] on a version or part-number mismatch,
     /// a malformed record, a record read short or long, or trailing bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self, StarError> {
-        decode_inner(bytes).map_err(|e| {
-            StarError::IoError(format!("MESA star photo: {e}"))
-        })
+        decode_inner(bytes)
+            .map_err(|e| StarError::IoError(format!("MESA star photo: {e}")))
     }
 
     fn check_lengths(&self) -> Result<(), StarError> {
@@ -462,7 +526,11 @@ impl MesaStarPhoto {
             ("D_ST_start", self.d_st_start.len(), nz),
             ("nu_ST_start", self.nu_st_start.len(), nz),
             ("dt_why_count", self.dt_why_count.len(), NUM_TLIM),
-            ("dt_why_retry_count", self.dt_why_retry_count.len(), NUM_TLIM),
+            (
+                "dt_why_retry_count",
+                self.dt_why_retry_count.len(),
+                NUM_TLIM,
+            ),
             ("rand_u", self.rand_u.len(), RAND_U_LEN),
             ("ixtra", self.ixtra.len(), STAR_NUM_XTRA_VALS),
             ("xtra", self.xtra.len(), STAR_NUM_XTRA_VALS),

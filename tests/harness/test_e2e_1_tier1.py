@@ -61,6 +61,10 @@ def test_convective_premix_predictive_mix_and_diffusion_hooks() -> None:
     diffusion preserve species mass conservation.
     """
     model = star.StarModel.from_zams(initial_mass=4.0, initial_z=0.02)
+    # A ZAMS model has no saved `mlt_vc`, so `finish_load_model` lets MLT set
+    # it before the first `set_vars` (`star/private/read_model.f90:157-159`).
+    model.okay_to_set_mlt_vc = True
+    model.eval_hydro_vars()
     n_cpm = model.do_conv_premix(max_iters=3, avoid_fuel_increase=False)
     assert n_cpm >= 0
     n_pred = model.add_predictive_mixing(

@@ -11,8 +11,8 @@ mod surface_cut_tests {
 
     #[test]
     fn failed_surface_cut_terminates_with_no_termination_code() {
-        // `make_co_wd/src/run_star_extras.f90:207-211` returns `terminate`
-        // and sets no `s% termination_code`.
+        // `star/test_suite/make_co_wd/src/run_star_extras.f90:207-211` returns
+        // `terminate` and sets no `s% termination_code`.
         let dir = surface_cut_directive(
             ExtrasDirective::KeepGoing,
             514,

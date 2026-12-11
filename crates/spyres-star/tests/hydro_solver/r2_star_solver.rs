@@ -2071,7 +2071,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             )
             .expect("set_some_vars");
             update_vars(&mut m).expect("update_vars");
-            set_final_vars(&mut m).expect("set_final_vars");
+            let dt = m.dt;
+            set_final_vars(&mut m, dt).expect("set_final_vars");
 
             assert_eq!(m_some.teff.to_bits(), m.teff.to_bits());
             check_out_f64(case, "teff", "val", m.teff);

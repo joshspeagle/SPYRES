@@ -834,10 +834,30 @@ fn star_evolve_step_part2_inner(
         return Err(err);
     }
 
+    // `set_final_vars` after the `implicit_mdot_loop`, unless `RSP_flag`
+    // (`star/private/evolve.f90:692-701`); an `ierr` is `failed`, a retry
+    // with `nonzero_ierr` (`:736-744`).
+    let attempt = match attempt {
+        Ok(rep)
+            if rep.converged
+                && !force_outer_retry
+                && !model.controls.rsp_flag =>
+        {
+            match crate::hydro::vars::set_final_vars(model, dt_try) {
+                Ok(()) => {
+                    finish_set_final_vars_mlt_vc(model);
+                    Ok(rep)
+                }
+                Err(e) => {
+                    set_nonzero_ierr_if_retriable(model, &e);
+                    Err(e)
+                }
+            }
+        }
+        other => other,
+    };
     if let Ok(rep) = attempt {
         if rep.converged && !force_outer_retry {
-            set_final_vars_rotation_info(model);
-            finish_set_final_vars_mlt_vc(model);
             // `s% time = s% time_old + dt; s% star_age = s% time/secyer`
             // (`star/private/evolve.f90:567-568`).
             model.time_old_sec = saved.time_sec;
@@ -964,7 +984,7 @@ pub fn star_pick_next_timestep_after_step(
         TimestepAction::KeepGoing => {
             Ok(StarPickTimestepOutcome::KeepGoing(finalize_accepted_step(
                 model,
-                &conv.solver_report,
+                conv.solver_report.iterations,
                 ts_rep.varcontrol,
                 Some(ts_rep.dt_next),
                 conv.dt,
@@ -1009,7 +1029,7 @@ pub fn star_finalize_terminated_step(
         .then_some(ts_rep.dt_next);
     finalize_accepted_step(
         model,
-        &conv.solver_report,
+        conv.solver_report.iterations,
         ts_rep.varcontrol,
         picked_dt_next,
         conv.dt,
@@ -1671,9 +1691,20 @@ pub(crate) fn star_evolve_step_outcome_checked(
             }
         };
 
+        // `set_final_vars` after the `implicit_mdot_loop`, unless `RSP_flag`
+        // (`star/private/evolve.f90:692-701`); an `ierr` is `failed`, a
+        // retry with `nonzero_ierr` (`:736-744`).
+        if matches!(&attempt, Ok(rep) if rep.converged && !force_outer_retry)
+            && !model.controls.rsp_flag
+        {
+            if let Err(e) = crate::hydro::vars::set_final_vars(model, dt_try) {
+                set_nonzero_ierr_if_retriable(model, &e);
+                attempt = Err(e);
+            } else {
+                finish_set_final_vars_mlt_vc(model);
+            }
+        }
         if matches!(&attempt, Ok(rep) if rep.converged && !force_outer_retry) {
-            set_final_vars_rotation_info(model);
-            finish_set_final_vars_mlt_vc(model);
             // `star/private/evolve.f90:567-568`.
             model.time_old_sec = pre_step_time_sec;
             model.time_sec = pre_step_time_sec + dt_try;
@@ -1742,9 +1773,6 @@ pub(crate) fn star_evolve_step_outcome_checked(
         }
 
         let mut ts_retry_reason: Option<String> = None;
-        // `extras_check_model` returned `retry` (`run_star_support.f90:212`):
-        // the step finished and `result_reason` stays normal.
-        let mut extras_check_retry = false;
         let mut requested_redo = adjust_redo;
 
         if let Ok(ref rep) = attempt {
@@ -1884,7 +1912,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                         return Ok((
                             finalize_accepted_step(
                                 model,
-                                rep,
+                                rep.iterations,
                                 varcontrol,
                                 picked_dt_next,
                                 dt_try,
@@ -1931,7 +1959,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                 return Ok((
                                     finalize_accepted_step(
                                         model,
-                                        rep,
+                                        rep.iterations,
                                         varcontrol,
                                         picked_dt_next,
                                         dt_try,
@@ -1952,7 +1980,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                 return Ok((
                                     finalize_accepted_step(
                                         model,
-                                        rep,
+                                        rep.iterations,
                                         varcontrol,
                                         picked_dt_next,
                                         dt_try,
@@ -1978,7 +2006,6 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                 requested_redo = true;
                             }
                             ExtrasDirective::Retry => {
-                                extras_check_retry = true;
                                 ts_retry_reason = Some(String::from(
                                     "extras_check_model retry",
                                 ));
@@ -2024,7 +2051,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                         return Ok((
                                             finalize_accepted_step(
                                                 model,
-                                                rep,
+                                                rep.iterations,
                                                 ts_rep.varcontrol,
                                                 Some(ts_rep.dt_next),
                                                 dt_try,
@@ -2059,7 +2086,7 @@ pub(crate) fn star_evolve_step_outcome_checked(
                                             return Ok((
                                                 finalize_accepted_step(
                                                     model,
-                                                    rep,
+                                                    rep.iterations,
                                                     ts_rep.varcontrol,
                                                     None,
                                                     dt_try,
@@ -2193,49 +2220,61 @@ pub(crate) fn star_evolve_step_outcome_checked(
             // a non-normal reason, so the stage ends at once. A normal
             // reason (`prepare_for_new_try` reset it, `:2007, :2016`) makes
             // `do_evolve_one_step` run `terminate_normal_evolve_loop`
-            // (`run_star_support.f90:254-258`) on the state the failed try
-            // left. `extras_check_model` retrying (`run_star_support.f90:212`)
-            // leaves a finished step, which is kept like a terminating
-            // `extras_check_model`.
+            // (`run_star_support.f90:254-258, 768-845`) on the state the
+            // failed try left, with no restore. Three retries leave it
+            // normal:
+            // - `extras_check_model` returning `retry`
+            //   (`run_star_support.f90:212`), after a finished step;
+            // - the implicit-wind loop forcing a retry after a converged
+            //   solve (`evolve.f90:589-664`), before any of the end-of-step
+            //   work at `:567-721`;
+            // - `R_center < 0` (`evolve.f90:571-576`), before the solve.
+            // The writes then come from that state; the solver iteration
+            // count is the last solve's, or 0 when the try made none.
             if model.aux.step_hist.result_reason == ResultReason::Normal
                 && matches!(checks, StepChecks::RunStage)
             {
-                match &attempt {
-                    Ok(rep) if extras_check_retry => {
-                        let mut step_rep = finalize_accepted_step(
-                            model,
-                            rep,
-                            0.0,
-                            None,
-                            dt_try,
-                            rsp2_e_old,
-                            retries,
-                            num_splits,
-                            num_merges,
-                            clear_first_model,
+                // `prepare_to_retry` first rewrites the `*_old` arrays from
+                // `prev_mesh_*` under `restore_mesh_on_retry`
+                // (`evolve.f90:2190-2209`), before the `retry_limit` test;
+                // that rewrite is not reproduced on this exit (#1482).
+                let prev_mesh_rewrite =
+                    model.controls.mix_wind.restore_mesh_on_retry
+                        && !model.controls.rsp_flag
+                        && prev_mesh.as_ref().is_some_and(
+                            |(species, layout, _)| {
+                                *species == model.species
+                                    && *layout == model.layout
+                            },
                         );
-                        step_rep.retry_limit_exhausted = true;
-                        return Ok((step_rep, Some(String::new())));
-                    }
-                    _ => {
-                        abandon_step(
-                            model,
-                            pre_remesh_model.take(),
-                            saved,
-                            dt_prev,
-                        )?;
-                        // The `R_center < 0` retry (`evolve.f90:575`) and
-                        // the implicit wind retry end here with a normal
-                        // reason: `terminate_normal_evolve_loop` would write
-                        // history and profile from the half-finished try,
-                        // which is not reproduced (#1482).
-                        return Err(StarError::ConvergenceFailure(format!(
-                            "retry_limit exhausted with result_reason \
-                             normal ({why}); upstream's final writes from \
-                             the failed try are not reproduced (#1482)"
-                        )));
-                    }
+                let iterations = match &attempt {
+                    Ok(rep) => rep.iterations,
+                    Err(_) => 0,
+                };
+                if !prev_mesh_rewrite {
+                    let mut step_rep = finalize_accepted_step(
+                        model,
+                        iterations,
+                        0.0,
+                        None,
+                        dt_try,
+                        rsp2_e_old,
+                        retries,
+                        num_splits,
+                        num_merges,
+                        clear_first_model,
+                    );
+                    step_rep.retry_limit_exhausted = true;
+                    return Ok((step_rep, Some(String::new())));
                 }
+                abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
+                return Err(StarError::ConvergenceFailure(format!(
+                    "retry_limit exhausted with result_reason normal \
+                     ({why}): the restore_mesh_on_retry rewrite of the old \
+                     model before the final writes \
+                     (star/private/evolve.f90:2190-2217) is not reproduced \
+                     (#1482)"
+                )));
             }
             abandon_step(model, pre_remesh_model.take(), saved, dt_prev)?;
             return Err(StarError::StepFailure(Box::new(
@@ -3315,15 +3354,6 @@ pub(crate) fn set_current_to_old_rotation(model: &mut StarModel) {
     }
 }
 
-/// The `set_rotation_info(s, .true.)` of `set_final_vars`
-/// (`star/private/evolve.f90:695`, `star/private/hydro_vars.f90:539-543`),
-/// made after the omega mix as upstream (`struct_burn_mix.f90:201-202`).
-/// The rest of `set_final_vars` runs at the end of [`do_struct_burn_mix`],
-/// which keeps the rotation information for this call.
-fn set_final_vars_rotation_info(model: &mut StarModel) {
-    crate::hydro::rotation::set_rotation_info(model, true);
-}
-
 /// `have_mlt_vc` and `okay_to_set_mlt_vc` after `set_final_vars`
 /// (`star/private/evolve.f90:694-701`, skipped when `RSP_flag`): `mlt_vc`
 /// keeps its `set_final_vars` value until the next step starts
@@ -3331,10 +3361,6 @@ fn set_final_vars_rotation_info(model: &mut StarModel) {
 /// `mlt_vc_old`), or until a redo or retry restores `mlt_vc_old` in
 /// `set_current_to_old` (`star/private/evolve_support.f90:193-195`).
 ///
-/// `set_final_vars` runs at the end of [`do_struct_burn_mix`]; between it and
-/// the exit of the `implicit_mdot_loop` (`evolve.f90:690`) only the omega
-/// mix and `select_mdot_action` run, and neither calls `set_hydro_vars`,
-/// reads `mlt_vc` or writes the two flags, so this runs at the loop exit.
 fn finish_set_final_vars_mlt_vc(model: &mut StarModel) {
     if model.aux.okay_to_set_mlt_vc && !model.aux.have_mlt_vc {
         model.aux.have_mlt_vc = true;
@@ -3435,7 +3461,7 @@ pub(crate) fn priority_profile_mod_is_zero(
 #[allow(clippy::too_many_arguments)]
 fn finalize_accepted_step(
     model: &mut StarModel,
-    rep: &HenyeySolverReport,
+    iterations: usize,
     varcontrol: f64,
     picked_dt_next: Option<f64>,
     dt_try: f64,
@@ -3486,7 +3512,7 @@ fn finalize_accepted_step(
         star_age: model.star_age,
         dt: dt_try,
         dt_next,
-        iterations: rep.iterations,
+        iterations,
         retries,
         num_splits,
         num_merges,

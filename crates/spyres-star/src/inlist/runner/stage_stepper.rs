@@ -387,10 +387,11 @@ impl<'a> StageStepper<'a> {
                 // `timestep.f90:47`, `adjust_mesh.f90`), so for them this arm
                 // ends the stage with no writes. The retries that leave it
                 // normal are `extras_check_model` returning `retry`
-                // (`run_star_support.f90:212`), which `star_evolve_step`
-                // turns into a normal terminate with the finished step (the
-                // `Ok` arm above), and the `R_center < 0` retry
-                // (`evolve.f90:575`), which is an error (#1482).
+                // (`run_star_support.f90:212`), the implicit-wind forced
+                // retry and the `R_center < 0` retry (`evolve.f90:571-576`):
+                // `star_evolve_step` turns those into a normal terminate
+                // from the state the failed try left (the `Ok` arm above),
+                // except under `restore_mesh_on_retry`, an error (#1482).
                 // `run1_star` then calls `after_evolve_loop` (`:118`). Read
                 // from the Fortran, not measured on a MESA run.
                 Err(StarError::StepFailure(info))

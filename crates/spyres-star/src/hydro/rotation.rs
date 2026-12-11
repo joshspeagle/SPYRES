@@ -564,7 +564,10 @@ pub fn use_xh_to_update_i_rot_and_j_rot(model: &mut StarModel) {
 /// when it fails or none is installed), `r` with the binary tidal hook, else
 /// those of `eval_fp_ft`.
 #[must_use]
-pub fn face_radii_as_set_rotation_info(model: &StarModel, k: usize) -> (f64, f64) {
+pub fn face_radii_as_set_rotation_info(
+    model: &StarModel,
+    k: usize,
+) -> (f64, f64) {
     let r = model.r[k];
     if model.controls.use_other_eval_fp_ft {
         let stored = (model.aux.r_polar[k], model.aux.r_equatorial[k]);
