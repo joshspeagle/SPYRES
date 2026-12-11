@@ -711,6 +711,130 @@ pub struct StarJobControls {
     /// `star/defaults/star_job.defaults:2114`).
     #[serde(default)]
     pub remove_center_by_entropy: f64,
+    /// `remove_center_by_temperature` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_temperature: f64,
+    /// `remove_center_by_mass_fraction_q` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_mass_fraction_q: f64,
+    /// `remove_center_by_delta_mass_gm` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_delta_mass_gm: f64,
+    /// `remove_center_by_delta_mass_Msun` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_delta_mass_msun: f64,
+    /// `remove_center_by_mass_gm` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_mass_gm: f64,
+    /// `remove_center_by_mass_Msun` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_mass_msun: f64,
+    /// `remove_center_by_radius_cm` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_radius_cm: f64,
+    /// `remove_center_by_radius_Rsun` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_radius_rsun: f64,
+    /// `remove_center_by_he4` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_he4: f64,
+    /// `remove_center_by_c12_o16` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_c12_o16: f64,
+    /// `remove_center_by_si28` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_si28: f64,
+    /// `remove_center_by_ye` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_ye: f64,
+    /// `remove_center_by_infall_kms` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_by_infall_kms: f64,
+    /// `remove_center_to_reduce_co56_ni56` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_to_reduce_co56_ni56: f64,
+    /// `remove_initial_center_by_mass_fraction_q` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_mass_fraction_q: f64,
+    /// `remove_initial_center_by_delta_mass_gm` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_delta_mass_gm: f64,
+    /// `remove_initial_center_by_delta_mass_Msun` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_delta_mass_msun: f64,
+    /// `remove_initial_center_by_mass_gm` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_mass_gm: f64,
+    /// `remove_initial_center_by_mass_Msun` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_mass_msun: f64,
+    /// `remove_initial_center_by_radius_cm` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_radius_cm: f64,
+    /// `remove_initial_center_by_radius_Rsun` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_radius_rsun: f64,
+    /// `remove_initial_center_by_he4` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_he4: f64,
+    /// `remove_initial_center_by_c12_o16` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_c12_o16: f64,
+    /// `remove_initial_center_by_si28` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_si28: f64,
+    /// `remove_initial_center_by_ye` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_ye: f64,
+    /// `remove_initial_center_by_infall_kms` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_by_infall_kms: f64,
+    /// `remove_initial_center_to_reduce_co56_ni56` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_to_reduce_co56_ni56: f64,
+    /// `remove_center_at_cell_k` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_at_cell_k: i64,
+    /// `remove_initial_center_at_cell_k` (`star/defaults/star_job.defaults`, default `0`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_at_cell_k: i64,
+    /// `remove_center_at_inner_max_abs_v` (`star/defaults/star_job.defaults`, default `.false.`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_center_at_inner_max_abs_v: bool,
+    /// `remove_initial_center_at_inner_max_abs_v` (`star/defaults/star_job.defaults`, default `.false.`;
+    /// `do_remove_center`, `star/job/run_star_support.f90:3014-3244`).
+    #[serde(default)]
+    pub remove_initial_center_at_inner_max_abs_v: bool,
     /// If true, force `v_center = 0` when removing the center instead of setting
     /// it to the inner boundary velocity (`remove_center_set_zero_v_center`;
     /// `star/defaults/star_job.defaults:2140`).
@@ -1019,6 +1143,37 @@ impl Default for StarJobControls {
             remove_initial_center_by_temperature: 0.0,
             remove_initial_center_by_entropy: 0.0,
             remove_center_by_entropy: 0.0,
+            remove_center_by_temperature: 0.0,
+            remove_center_by_mass_fraction_q: 0.0,
+            remove_center_by_delta_mass_gm: 0.0,
+            remove_center_by_delta_mass_msun: 0.0,
+            remove_center_by_mass_gm: 0.0,
+            remove_center_by_mass_msun: 0.0,
+            remove_center_by_radius_cm: 0.0,
+            remove_center_by_radius_rsun: 0.0,
+            remove_center_by_he4: 0.0,
+            remove_center_by_c12_o16: 0.0,
+            remove_center_by_si28: 0.0,
+            remove_center_by_ye: 0.0,
+            remove_center_by_infall_kms: 0.0,
+            remove_center_to_reduce_co56_ni56: 0.0,
+            remove_initial_center_by_mass_fraction_q: 0.0,
+            remove_initial_center_by_delta_mass_gm: 0.0,
+            remove_initial_center_by_delta_mass_msun: 0.0,
+            remove_initial_center_by_mass_gm: 0.0,
+            remove_initial_center_by_mass_msun: 0.0,
+            remove_initial_center_by_radius_cm: 0.0,
+            remove_initial_center_by_radius_rsun: 0.0,
+            remove_initial_center_by_he4: 0.0,
+            remove_initial_center_by_c12_o16: 0.0,
+            remove_initial_center_by_si28: 0.0,
+            remove_initial_center_by_ye: 0.0,
+            remove_initial_center_by_infall_kms: 0.0,
+            remove_initial_center_to_reduce_co56_ni56: 0.0,
+            remove_center_at_cell_k: 0,
+            remove_initial_center_at_cell_k: 0,
+            remove_center_at_inner_max_abs_v: false,
+            remove_initial_center_at_inner_max_abs_v: false,
             remove_center_set_zero_v_center: false,
             remove_center_adjust_l_center: true,
             remove_fallback_at_each_step: false,

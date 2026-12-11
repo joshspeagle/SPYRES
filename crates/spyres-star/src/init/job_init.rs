@@ -1051,66 +1051,280 @@ fn init_or_update_model_impl_inner(
     Ok(InitModelOutcome::Model(Box::new(model)))
 }
 
-/// `do_remove_center` (`star/job/run_star_support.f90:3014-3244`) for the
-/// branches SPYRES ports, in upstream order:
-/// `remove_initial_center_by_temperature` (`:3028-3034`),
-/// `remove_initial_center_by_entropy` (`:3147-3154`) and
-/// `remove_center_by_entropy` (`:3156-3162`). The other `remove_*center*`
-/// controls are not accepted by the inlist reader (unsupported controls,
-/// `#147`), so their branches cannot be reached. Returns whether a center
-/// was removed.
+/// `do_remove_center` (`star/job/run_star_support.f90:3014-3244`): each
+/// `remove_center_*` / `remove_initial_center_*` control in upstream order,
+/// with its `write(*,1)` or `write(*,2)` line (`include/formats:1-2`). The
+/// `initial` forms are skipped on a restart. `remove_fe_core` and
+/// `remove_initial_fe_core` (`:3196-3206`) are not accepted by the inlist
+/// reader (unsupported controls, `#147`): upstream reads `s% fe_core_k` as
+/// set by the last `do_report`, which SPYRES does not store. Returns whether
+/// any branch ran.
 ///
 /// # Errors
 /// Propagates the removal routines' errors (`failed(...)` returns).
+#[allow(clippy::too_many_lines)]
 fn do_remove_center(
     model: &mut StarModel,
     job: &StarJobControls,
     restart: bool,
     extras: &mut dyn StarExtras,
 ) -> Result<bool, StarError> {
+    use crate::init::remove_shells_extra as rs;
+    use crate::mesh::remove_center as rc;
+    use spyres_const::{M_SUN, R_SUN};
     use spyres_kap::op_mono::fortran_write::{a55, d26_16};
-    let mut removed = false;
+    // `write(*, 1) label, x`, format `(a55,99(1pd26.16))`.
+    let line1 = |label: &str, x: f64| println!("{}{}", a55(label), d26_16(x));
+    // `write(*, 2) label, k`, format `(a55,i12,99(1pd26.16))`.
+    let line2 = |label: &str, k: i64| println!("{}{k:>12}", a55(label));
+    let surface = |v: &[f64], what: &str| {
+        v.first().copied().ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "do_remove_center: empty {what} (run_star_support.f90:3036)"
+            ))
+        })
+    };
+    let mut ran = false;
+
+    if job.remove_center_by_temperature > 0.0 {
+        line1("remove_center_by_temperature", job.remove_center_by_temperature);
+        rc::do_remove_center_by_temperature(
+            model,
+            job.remove_center_by_temperature,
+            extras,
+        )?;
+        ran = true;
+    }
     if job.remove_initial_center_by_temperature > 0.0 && !restart {
-        // `write(*, 1)`, format `(a55,99(1pd26.16))` (`include/formats:1`).
-        println!(
-            "{}{}",
-            a55("remove_initial_center_by_temperature"),
-            d26_16(job.remove_initial_center_by_temperature)
+        line1(
+            "remove_initial_center_by_temperature",
+            job.remove_initial_center_by_temperature,
         );
-        crate::mesh::remove_center::do_remove_center_by_temperature(
+        rc::do_remove_center_by_temperature(
             model,
             job.remove_initial_center_by_temperature,
             extras,
         )?;
-        removed = true;
+        ran = true;
     }
-    if job.remove_initial_center_by_entropy > 0.0 && !restart {
-        println!(
-            "{}{}",
-            a55("remove_initial_center_by_entropy"),
-            d26_16(job.remove_initial_center_by_entropy)
-        );
-        crate::mesh::remove_center::do_remove_center_by_entropy(
+    let x = job.remove_center_by_radius_cm;
+    if x > model.r_center && x < surface(&model.r, "r")? {
+        line1("remove_center_by_radius_cm", x);
+        rs::do_remove_center_by_radius_cm(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_radius_cm;
+    if x > model.r_center && x < surface(&model.r, "r")? && !restart {
+        line1("remove_initial_center_by_radius_cm", x);
+        rs::do_remove_center_by_radius_cm(model, x, extras)?;
+        ran = true;
+    }
+    // Mass-fraction branches: `0 < x < 1` (`:3054-3134`).
+    let frac = |x: f64| x > 0.0 && x < 1.0;
+    let x = job.remove_initial_center_by_he4;
+    if frac(x) && !restart {
+        line1("remove_initial_center_by_he4", x);
+        rs::do_remove_center_by_he4(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_he4;
+    if frac(x) {
+        line1("remove_center_by_he4", x);
+        rs::do_remove_center_by_he4(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_c12_o16;
+    if frac(x) && !restart {
+        line1("remove_initial_center_by_c12_o16", x);
+        rs::do_remove_center_by_c12_o16(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_c12_o16;
+    if frac(x) {
+        line1("remove_center_by_c12_o16", x);
+        rs::do_remove_center_by_c12_o16(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_si28;
+    if frac(x) && !restart {
+        line1("remove_initial_center_by_si28", x);
+        rs::do_remove_center_by_si28(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_si28;
+    if frac(x) {
+        line1("remove_center_by_si28", x);
+        rs::do_remove_center_by_si28(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_to_reduce_co56_ni56;
+    if x > 0.0 && !restart {
+        line1("remove_initial_center_to_reduce_co56_ni56", x);
+        rs::do_remove_center_to_reduce_co56_ni56(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_to_reduce_co56_ni56;
+    if x > 0.0 {
+        line1("remove_center_to_reduce_co56_ni56", x);
+        rs::do_remove_center_to_reduce_co56_ni56(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_ye;
+    if frac(x) && !restart {
+        line1("remove_initial_center_by_ye", x);
+        rs::do_remove_center_by_ye(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_ye;
+    if frac(x) {
+        line1("remove_center_by_ye", x);
+        rs::do_remove_center_by_ye(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_entropy;
+    if x > 0.0 && !restart {
+        line1("remove_initial_center_by_entropy", x);
+        rc::do_remove_center_by_entropy(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_entropy;
+    if x > 0.0 {
+        line1("remove_center_by_entropy", x);
+        rc::do_remove_center_by_entropy(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_infall_kms;
+    if x != 0.0 && !restart {
+        line1("remove_initial_center_by_infall_kms", x);
+        rs::do_remove_center_by_infall_kms(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_infall_kms;
+    if x != 0.0 {
+        line1("remove_center_by_infall_kms", x);
+        rs::do_remove_center_by_infall_kms(model, x, extras)?;
+        ran = true;
+    }
+    // Both branches print the `initial` label (`:3184, :3190`).
+    if job.remove_initial_center_at_inner_max_abs_v && !restart {
+        println!("{}", a55("remove_initial_center_at_inner_max_abs_v"));
+        rs::do_remove_center_at_inner_max_abs_v(model, extras)?;
+        ran = true;
+    }
+    if job.remove_center_at_inner_max_abs_v {
+        println!("{}", a55("remove_initial_center_at_inner_max_abs_v"));
+        rs::do_remove_center_at_inner_max_abs_v(model, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_mass_fraction_q;
+    if frac(x) && !restart {
+        line1("remove_initial_center_by_mass_fraction_q", x);
+        rc::do_remove_inner_fraction_q(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_mass_fraction_q;
+    if frac(x) {
+        line1("remove_center_by_mass_fraction_q", x);
+        rc::do_remove_inner_fraction_q(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_delta_mass_gm;
+    if x > 0.0 {
+        line1("remove_center_by_delta_mass_gm", x);
+        rs::do_remove_center_by_mass_gm(model, model.m_center + x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_delta_mass_gm;
+    if x > 0.0 && !restart {
+        line1("remove_initial_center_by_delta_mass_gm", x);
+        rs::do_remove_center_by_mass_gm(model, model.m_center + x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_delta_mass_msun;
+    if x > 0.0 {
+        line1("remove_center_by_delta_mass_Msun", x);
+        rs::do_remove_center_by_mass_gm(
             model,
-            job.remove_initial_center_by_entropy,
+            model.m_center + x * M_SUN,
             extras,
         )?;
-        removed = true;
+        ran = true;
     }
-    if job.remove_center_by_entropy > 0.0 {
-        println!(
-            "{}{}",
-            a55("remove_center_by_entropy"),
-            d26_16(job.remove_center_by_entropy)
-        );
-        crate::mesh::remove_center::do_remove_center_by_entropy(
+    let x = job.remove_initial_center_by_delta_mass_msun;
+    if x > 0.0 && !restart {
+        line1("remove_initial_center_by_delta_mass_Msun", x);
+        rs::do_remove_center_by_mass_gm(
             model,
-            job.remove_center_by_entropy,
+            model.m_center + x * M_SUN,
             extras,
         )?;
-        removed = true;
+        ran = true;
     }
-    Ok(removed)
+    let x = job.remove_center_by_mass_gm;
+    if x > model.m_center && x < surface(&model.m, "m")? {
+        line1("remove_center_by_mass_gm", x);
+        rs::do_remove_center_by_mass_gm(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_mass_gm;
+    if x > model.m_center && x < surface(&model.m, "m")? && !restart {
+        line1("remove_initial_center_by_mass_gm", x);
+        rs::do_remove_center_by_mass_gm(model, x, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_mass_msun;
+    if x > model.m_center / M_SUN && x < surface(&model.m, "m")? / M_SUN {
+        line1("remove_center_by_mass_Msun", x);
+        rs::do_remove_center_by_mass_gm(model, x * M_SUN, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_mass_msun;
+    if x > model.m_center / M_SUN
+        && x < surface(&model.m, "m")? / M_SUN
+        && !restart
+    {
+        line1("remove_initial_center_by_mass_Msun", x);
+        rs::do_remove_center_by_mass_gm(model, x * M_SUN, extras)?;
+        ran = true;
+    }
+    let x = job.remove_center_by_radius_rsun;
+    if x > model.r_center / R_SUN && x < surface(&model.r, "r")? / R_SUN {
+        line1("remove_center_by_radius_Rsun", x);
+        rs::do_remove_center_by_radius_cm(model, x * R_SUN, extras)?;
+        ran = true;
+    }
+    let x = job.remove_initial_center_by_radius_rsun;
+    if x > model.r_center / R_SUN
+        && x < surface(&model.r, "r")? / R_SUN
+        && !restart
+    {
+        line1("remove_initial_center_by_radius_Rsun", x);
+        rs::do_remove_center_by_radius_cm(model, x * R_SUN, extras)?;
+        ran = true;
+    }
+    let nz = i64::try_from(model.nz).unwrap_or(i64::MAX);
+    let k = job.remove_initial_center_at_cell_k;
+    if k > 0 && !restart && k <= nz {
+        line2("remove_initial_center_at_cell_k", k);
+        rs::do_remove_center_at_cell_k(
+            model,
+            usize::try_from(k).unwrap_or(0),
+            extras,
+        )?;
+        ran = true;
+    }
+    let nz = i64::try_from(model.nz).unwrap_or(i64::MAX);
+    let k = job.remove_center_at_cell_k;
+    if k > 0 && k <= nz {
+        line2("remove_center_at_cell_k", k);
+        rs::do_remove_center_at_cell_k(
+            model,
+            usize::try_from(k).unwrap_or(0),
+            extras,
+        )?;
+        ran = true;
+    }
+    Ok(ran)
 }
 
 #[cfg(test)]

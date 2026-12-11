@@ -398,74 +398,12 @@ pub struct StarJobUnwiredState {
     pub dlgl_per_step: f64,
     /// MESA `&star_job` field `relax_L_center_dt` (`star_job_controls.inc:92`).
     pub relax_l_center_dt: f64,
-    /// MESA `&star_job` field `remove_center_at_cell_k` (`star_job_controls.inc:94`).
-    pub remove_center_at_cell_k: i64,
-    /// MESA `&star_job` field `remove_center_by_temperature` (`star_job_controls.inc:95`).
-    pub remove_center_by_temperature: f64,
-    /// MESA `&star_job` field `remove_center_by_mass_fraction_q` (`star_job_controls.inc:96`).
-    pub remove_center_by_mass_fraction_q: f64,
-    /// MESA `&star_job` field `remove_center_by_delta_mass_gm` (`star_job_controls.inc:97`).
-    pub remove_center_by_delta_mass_gm: f64,
-    /// MESA `&star_job` field `remove_center_by_delta_mass_Msun` (`star_job_controls.inc:98`).
-    pub remove_center_by_delta_mass_msun: f64,
-    /// MESA `&star_job` field `remove_center_by_mass_gm` (`star_job_controls.inc:99`).
-    pub remove_center_by_mass_gm: f64,
-    /// MESA `&star_job` field `remove_center_by_mass_Msun` (`star_job_controls.inc:100`).
-    pub remove_center_by_mass_msun: f64,
-    /// MESA `&star_job` field `remove_center_by_radius_cm` (`star_job_controls.inc:101`).
-    pub remove_center_by_radius_cm: f64,
-    /// MESA `&star_job` field `remove_center_by_radius_Rsun` (`star_job_controls.inc:102`).
-    pub remove_center_by_radius_rsun: f64,
-    /// MESA `&star_job` field `remove_center_by_he4` (`star_job_controls.inc:103`).
-    pub remove_center_by_he4: f64,
-    /// MESA `&star_job` field `remove_center_by_c12_o16` (`star_job_controls.inc:104`).
-    pub remove_center_by_c12_o16: f64,
-    /// MESA `&star_job` field `remove_center_by_si28` (`star_job_controls.inc:105`).
-    pub remove_center_by_si28: f64,
-    /// MESA `&star_job` field `remove_center_to_reduce_co56_ni56` (`star_job_controls.inc:106`).
-    pub remove_center_to_reduce_co56_ni56: f64,
-    /// MESA `&star_job` field `remove_center_by_ye` (`star_job_controls.inc:107`).
-    pub remove_center_by_ye: f64,
-    /// MESA `&star_job` field `remove_center_by_infall_kms` (`star_job_controls.inc:109`).
-    pub remove_center_by_infall_kms: f64,
-    /// MESA `&star_job` field `remove_center_at_inner_max_abs_v` (`star_job_controls.inc:111`).
-    pub remove_center_at_inner_max_abs_v: bool,
     /// MESA `&star_job` field `remove_fe_core` (`star_job_controls.inc:111`).
     pub remove_fe_core: bool,
     /// MESA `&star_job` field `limit_center_logP_at_each_step` (`star_job_controls.inc:116`).
     pub limit_center_logp_at_each_step: f64,
     /// MESA `&star_job` field `remove_center_logRho_limit` (`star_job_controls.inc:110`).
     pub remove_center_logrho_limit: f64,
-    /// MESA `&star_job` field `remove_initial_center_at_cell_k` (`star_job_controls.inc:94`).
-    pub remove_initial_center_at_cell_k: i64,
-    /// MESA `&star_job` field `remove_initial_center_by_mass_fraction_q` (`star_job_controls.inc:96`).
-    pub remove_initial_center_by_mass_fraction_q: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_delta_mass_gm` (`star_job_controls.inc:97`).
-    pub remove_initial_center_by_delta_mass_gm: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_delta_mass_Msun` (`star_job_controls.inc:98`).
-    pub remove_initial_center_by_delta_mass_msun: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_mass_gm` (`star_job_controls.inc:99`).
-    pub remove_initial_center_by_mass_gm: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_mass_Msun` (`star_job_controls.inc:100`).
-    pub remove_initial_center_by_mass_msun: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_radius_cm` (`star_job_controls.inc:101`).
-    pub remove_initial_center_by_radius_cm: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_radius_Rsun` (`star_job_controls.inc:102`).
-    pub remove_initial_center_by_radius_rsun: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_he4` (`star_job_controls.inc:103`).
-    pub remove_initial_center_by_he4: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_c12_o16` (`star_job_controls.inc:104`).
-    pub remove_initial_center_by_c12_o16: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_si28` (`star_job_controls.inc:105`).
-    pub remove_initial_center_by_si28: f64,
-    /// MESA `&star_job` field `remove_initial_center_to_reduce_co56_ni56` (`star_job_controls.inc:106`).
-    pub remove_initial_center_to_reduce_co56_ni56: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_ye` (`star_job_controls.inc:107`).
-    pub remove_initial_center_by_ye: f64,
-    /// MESA `&star_job` field `remove_initial_center_by_infall_kms` (`star_job_controls.inc:109`).
-    pub remove_initial_center_by_infall_kms: f64,
-    /// MESA `&star_job` field `remove_initial_center_at_inner_max_abs_v` (`star_job_controls.inc:111`).
-    pub remove_initial_center_at_inner_max_abs_v: bool,
     /// MESA `&star_job` field `remove_initial_fe_core` (`star_job_controls.inc:111`).
     pub remove_initial_fe_core: bool,
     /// MESA `&star_job` field `zero_initial_inner_v_by_mass_Msun` (`star_job_controls.inc:134`).
@@ -794,40 +732,9 @@ impl Default for StarJobUnwiredState {
             relax_initial_l_center: false,
             dlgl_per_step: 5e-2,
             relax_l_center_dt: 3.1558149984e1,
-            remove_center_at_cell_k: 0,
-            remove_center_by_temperature: 0.0,
-            remove_center_by_mass_fraction_q: 0.0,
-            remove_center_by_delta_mass_gm: 0.0,
-            remove_center_by_delta_mass_msun: 0.0,
-            remove_center_by_mass_gm: 0.0,
-            remove_center_by_mass_msun: 0.0,
-            remove_center_by_radius_cm: 0.0,
-            remove_center_by_radius_rsun: 0.0,
-            remove_center_by_he4: 0.0,
-            remove_center_by_c12_o16: 0.0,
-            remove_center_by_si28: 0.0,
-            remove_center_to_reduce_co56_ni56: 0.0,
-            remove_center_by_ye: 0.0,
-            remove_center_by_infall_kms: 0.0,
-            remove_center_at_inner_max_abs_v: false,
             remove_fe_core: false,
             limit_center_logp_at_each_step: -1e99,
             remove_center_logrho_limit: -1e99,
-            remove_initial_center_at_cell_k: 0,
-            remove_initial_center_by_mass_fraction_q: 0.0,
-            remove_initial_center_by_delta_mass_gm: 0.0,
-            remove_initial_center_by_delta_mass_msun: 0.0,
-            remove_initial_center_by_mass_gm: 0.0,
-            remove_initial_center_by_mass_msun: 0.0,
-            remove_initial_center_by_radius_cm: 0.0,
-            remove_initial_center_by_radius_rsun: 0.0,
-            remove_initial_center_by_he4: 0.0,
-            remove_initial_center_by_c12_o16: 0.0,
-            remove_initial_center_by_si28: 0.0,
-            remove_initial_center_to_reduce_co56_ni56: 0.0,
-            remove_initial_center_by_ye: 0.0,
-            remove_initial_center_by_infall_kms: 0.0,
-            remove_initial_center_at_inner_max_abs_v: false,
             remove_initial_fe_core: false,
             zero_initial_inner_v_by_mass_msun: 0.0,
             zero_inner_v_by_mass_msun: 0.0,
@@ -2522,27 +2429,27 @@ pub fn set_star_job_controls_for_writing(
     nml.new_l_center = job.new_l_center; // star_job_ctrls_io.f90:1278
     nml.dlgl_per_step = unwired.dlgl_per_step; // star_job_ctrls_io.f90:1279
     nml.relax_l_center_dt = unwired.relax_l_center_dt; // star_job_ctrls_io.f90:1280
-    nml.remove_center_at_cell_k = unwired.remove_center_at_cell_k; // star_job_ctrls_io.f90:1282
-    nml.remove_center_by_temperature = unwired.remove_center_by_temperature; // star_job_ctrls_io.f90:1283
+    nml.remove_center_at_cell_k = job.remove_center_at_cell_k; // star_job_ctrls_io.f90:1282
+    nml.remove_center_by_temperature = job.remove_center_by_temperature; // star_job_ctrls_io.f90:1283
     nml.remove_center_by_mass_fraction_q =
-        unwired.remove_center_by_mass_fraction_q; // star_job_ctrls_io.f90:1284
-    nml.remove_center_by_delta_mass_gm = unwired.remove_center_by_delta_mass_gm; // star_job_ctrls_io.f90:1285
+        job.remove_center_by_mass_fraction_q; // star_job_ctrls_io.f90:1284
+    nml.remove_center_by_delta_mass_gm = job.remove_center_by_delta_mass_gm; // star_job_ctrls_io.f90:1285
     nml.remove_center_by_delta_mass_msun =
-        unwired.remove_center_by_delta_mass_msun; // star_job_ctrls_io.f90:1286
-    nml.remove_center_by_mass_gm = unwired.remove_center_by_mass_gm; // star_job_ctrls_io.f90:1287
-    nml.remove_center_by_mass_msun = unwired.remove_center_by_mass_msun; // star_job_ctrls_io.f90:1288
-    nml.remove_center_by_radius_rsun = unwired.remove_center_by_radius_rsun; // star_job_ctrls_io.f90:1289
-    nml.remove_center_by_radius_cm = unwired.remove_center_by_radius_cm; // star_job_ctrls_io.f90:1290
-    nml.remove_center_by_he4 = unwired.remove_center_by_he4; // star_job_ctrls_io.f90:1291
-    nml.remove_center_by_c12_o16 = unwired.remove_center_by_c12_o16; // star_job_ctrls_io.f90:1292
-    nml.remove_center_by_si28 = unwired.remove_center_by_si28; // star_job_ctrls_io.f90:1293
+        job.remove_center_by_delta_mass_msun; // star_job_ctrls_io.f90:1286
+    nml.remove_center_by_mass_gm = job.remove_center_by_mass_gm; // star_job_ctrls_io.f90:1287
+    nml.remove_center_by_mass_msun = job.remove_center_by_mass_msun; // star_job_ctrls_io.f90:1288
+    nml.remove_center_by_radius_rsun = job.remove_center_by_radius_rsun; // star_job_ctrls_io.f90:1289
+    nml.remove_center_by_radius_cm = job.remove_center_by_radius_cm; // star_job_ctrls_io.f90:1290
+    nml.remove_center_by_he4 = job.remove_center_by_he4; // star_job_ctrls_io.f90:1291
+    nml.remove_center_by_c12_o16 = job.remove_center_by_c12_o16; // star_job_ctrls_io.f90:1292
+    nml.remove_center_by_si28 = job.remove_center_by_si28; // star_job_ctrls_io.f90:1293
     nml.remove_center_to_reduce_co56_ni56 =
-        unwired.remove_center_to_reduce_co56_ni56; // star_job_ctrls_io.f90:1294
-    nml.remove_center_by_ye = unwired.remove_center_by_ye; // star_job_ctrls_io.f90:1295
+        job.remove_center_to_reduce_co56_ni56; // star_job_ctrls_io.f90:1294
+    nml.remove_center_by_ye = job.remove_center_by_ye; // star_job_ctrls_io.f90:1295
     nml.remove_center_by_entropy = job.remove_center_by_entropy; // star_job_ctrls_io.f90:1296
-    nml.remove_center_by_infall_kms = unwired.remove_center_by_infall_kms; // star_job_ctrls_io.f90:1297
+    nml.remove_center_by_infall_kms = job.remove_center_by_infall_kms; // star_job_ctrls_io.f90:1297
     nml.remove_center_at_inner_max_abs_v =
-        unwired.remove_center_at_inner_max_abs_v; // star_job_ctrls_io.f90:1298
+        job.remove_center_at_inner_max_abs_v; // star_job_ctrls_io.f90:1298
     nml.remove_fe_core = unwired.remove_fe_core; // star_job_ctrls_io.f90:1299
     nml.remove_fallback_at_each_step = job.remove_fallback_at_each_step; // star_job_ctrls_io.f90:1300
     nml.fallback_check_total_energy = job.fallback_check_total_energy; // star_job_ctrls_io.f90:1301
@@ -2552,35 +2459,35 @@ pub fn set_star_job_controls_for_writing(
     nml.remove_center_adjust_l_center = job.remove_center_adjust_l_center; // star_job_ctrls_io.f90:1305
     nml.remove_center_logrho_limit = unwired.remove_center_logrho_limit; // star_job_ctrls_io.f90:1306
     nml.remove_initial_center_at_cell_k =
-        unwired.remove_initial_center_at_cell_k; // star_job_ctrls_io.f90:1308
+        job.remove_initial_center_at_cell_k; // star_job_ctrls_io.f90:1308
     nml.remove_initial_center_by_temperature =
         job.remove_initial_center_by_temperature; // star_job_ctrls_io.f90:1309
     nml.remove_initial_center_by_mass_fraction_q =
-        unwired.remove_initial_center_by_mass_fraction_q; // star_job_ctrls_io.f90:1310
+        job.remove_initial_center_by_mass_fraction_q; // star_job_ctrls_io.f90:1310
     nml.remove_initial_center_by_delta_mass_gm =
-        unwired.remove_initial_center_by_delta_mass_gm; // star_job_ctrls_io.f90:1311
+        job.remove_initial_center_by_delta_mass_gm; // star_job_ctrls_io.f90:1311
     nml.remove_initial_center_by_delta_mass_msun =
-        unwired.remove_initial_center_by_delta_mass_msun; // star_job_ctrls_io.f90:1312
+        job.remove_initial_center_by_delta_mass_msun; // star_job_ctrls_io.f90:1312
     nml.remove_initial_center_by_mass_gm =
-        unwired.remove_initial_center_by_mass_gm; // star_job_ctrls_io.f90:1313
+        job.remove_initial_center_by_mass_gm; // star_job_ctrls_io.f90:1313
     nml.remove_initial_center_by_mass_msun =
-        unwired.remove_initial_center_by_mass_msun; // star_job_ctrls_io.f90:1314
+        job.remove_initial_center_by_mass_msun; // star_job_ctrls_io.f90:1314
     nml.remove_initial_center_by_radius_rsun =
-        unwired.remove_initial_center_by_radius_rsun; // star_job_ctrls_io.f90:1315
+        job.remove_initial_center_by_radius_rsun; // star_job_ctrls_io.f90:1315
     nml.remove_initial_center_by_radius_cm =
-        unwired.remove_initial_center_by_radius_cm; // star_job_ctrls_io.f90:1316
-    nml.remove_initial_center_by_he4 = unwired.remove_initial_center_by_he4; // star_job_ctrls_io.f90:1317
+        job.remove_initial_center_by_radius_cm; // star_job_ctrls_io.f90:1316
+    nml.remove_initial_center_by_he4 = job.remove_initial_center_by_he4; // star_job_ctrls_io.f90:1317
     nml.remove_initial_center_by_c12_o16 =
-        unwired.remove_initial_center_by_c12_o16; // star_job_ctrls_io.f90:1318
-    nml.remove_initial_center_by_si28 = unwired.remove_initial_center_by_si28; // star_job_ctrls_io.f90:1319
+        job.remove_initial_center_by_c12_o16; // star_job_ctrls_io.f90:1318
+    nml.remove_initial_center_by_si28 = job.remove_initial_center_by_si28; // star_job_ctrls_io.f90:1319
     nml.remove_initial_center_to_reduce_co56_ni56 =
-        unwired.remove_initial_center_to_reduce_co56_ni56; // star_job_ctrls_io.f90:1320
-    nml.remove_initial_center_by_ye = unwired.remove_initial_center_by_ye; // star_job_ctrls_io.f90:1321
+        job.remove_initial_center_to_reduce_co56_ni56; // star_job_ctrls_io.f90:1320
+    nml.remove_initial_center_by_ye = job.remove_initial_center_by_ye; // star_job_ctrls_io.f90:1321
     nml.remove_initial_center_by_entropy = job.remove_initial_center_by_entropy; // star_job_ctrls_io.f90:1322
     nml.remove_initial_center_by_infall_kms =
-        unwired.remove_initial_center_by_infall_kms; // star_job_ctrls_io.f90:1323
+        job.remove_initial_center_by_infall_kms; // star_job_ctrls_io.f90:1323
     nml.remove_initial_center_at_inner_max_abs_v =
-        unwired.remove_initial_center_at_inner_max_abs_v; // star_job_ctrls_io.f90:1324
+        job.remove_initial_center_at_inner_max_abs_v; // star_job_ctrls_io.f90:1324
     nml.remove_initial_fe_core = unwired.remove_initial_fe_core; // star_job_ctrls_io.f90:1325
     nml.zero_initial_inner_v_by_mass_msun =
         unwired.zero_initial_inner_v_by_mass_msun; // star_job_ctrls_io.f90:1327
@@ -5893,85 +5800,85 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.remove_center_at_cell_k = val;
-            unwired.remove_center_at_cell_k = val;
+            job.remove_center_at_cell_k = val;
         }
         "remove_center_by_temperature" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_temperature = val;
-            unwired.remove_center_by_temperature = val;
+            job.remove_center_by_temperature = val;
         }
         "remove_center_by_mass_fraction_q" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_mass_fraction_q = val;
-            unwired.remove_center_by_mass_fraction_q = val;
+            job.remove_center_by_mass_fraction_q = val;
         }
         "remove_center_by_delta_mass_gm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_delta_mass_gm = val;
-            unwired.remove_center_by_delta_mass_gm = val;
+            job.remove_center_by_delta_mass_gm = val;
         }
         "remove_center_by_delta_mass_msun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_delta_mass_msun = val;
-            unwired.remove_center_by_delta_mass_msun = val;
+            job.remove_center_by_delta_mass_msun = val;
         }
         "remove_center_by_mass_gm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_mass_gm = val;
-            unwired.remove_center_by_mass_gm = val;
+            job.remove_center_by_mass_gm = val;
         }
         "remove_center_by_mass_msun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_mass_msun = val;
-            unwired.remove_center_by_mass_msun = val;
+            job.remove_center_by_mass_msun = val;
         }
         "remove_center_by_radius_cm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_radius_cm = val;
-            unwired.remove_center_by_radius_cm = val;
+            job.remove_center_by_radius_cm = val;
         }
         "remove_center_by_radius_rsun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_radius_rsun = val;
-            unwired.remove_center_by_radius_rsun = val;
+            job.remove_center_by_radius_rsun = val;
         }
         "remove_center_by_he4" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_he4 = val;
-            unwired.remove_center_by_he4 = val;
+            job.remove_center_by_he4 = val;
         }
         "remove_center_by_c12_o16" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_c12_o16 = val;
-            unwired.remove_center_by_c12_o16 = val;
+            job.remove_center_by_c12_o16 = val;
         }
         "remove_center_by_si28" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_si28 = val;
-            unwired.remove_center_by_si28 = val;
+            job.remove_center_by_si28 = val;
         }
         "remove_center_to_reduce_co56_ni56" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_to_reduce_co56_ni56 = val;
-            unwired.remove_center_to_reduce_co56_ni56 = val;
+            job.remove_center_to_reduce_co56_ni56 = val;
         }
         "remove_center_by_ye" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_ye = val;
-            unwired.remove_center_by_ye = val;
+            job.remove_center_by_ye = val;
         }
         "remove_center_by_entropy" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -5983,13 +5890,13 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_center_by_infall_kms = val;
-            unwired.remove_center_by_infall_kms = val;
+            job.remove_center_by_infall_kms = val;
         }
         "remove_center_at_inner_max_abs_v" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.remove_center_at_inner_max_abs_v = val;
-            unwired.remove_center_at_inner_max_abs_v = val;
+            job.remove_center_at_inner_max_abs_v = val;
         }
         "remove_fe_core" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6043,7 +5950,7 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_i64(assign, "star_job")?;
             nml.remove_initial_center_at_cell_k = val;
-            unwired.remove_initial_center_at_cell_k = val;
+            job.remove_initial_center_at_cell_k = val;
         }
         "remove_initial_center_by_temperature" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6055,73 +5962,73 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_mass_fraction_q = val;
-            unwired.remove_initial_center_by_mass_fraction_q = val;
+            job.remove_initial_center_by_mass_fraction_q = val;
         }
         "remove_initial_center_by_delta_mass_gm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_delta_mass_gm = val;
-            unwired.remove_initial_center_by_delta_mass_gm = val;
+            job.remove_initial_center_by_delta_mass_gm = val;
         }
         "remove_initial_center_by_delta_mass_msun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_delta_mass_msun = val;
-            unwired.remove_initial_center_by_delta_mass_msun = val;
+            job.remove_initial_center_by_delta_mass_msun = val;
         }
         "remove_initial_center_by_mass_gm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_mass_gm = val;
-            unwired.remove_initial_center_by_mass_gm = val;
+            job.remove_initial_center_by_mass_gm = val;
         }
         "remove_initial_center_by_mass_msun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_mass_msun = val;
-            unwired.remove_initial_center_by_mass_msun = val;
+            job.remove_initial_center_by_mass_msun = val;
         }
         "remove_initial_center_by_radius_cm" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_radius_cm = val;
-            unwired.remove_initial_center_by_radius_cm = val;
+            job.remove_initial_center_by_radius_cm = val;
         }
         "remove_initial_center_by_radius_rsun" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_radius_rsun = val;
-            unwired.remove_initial_center_by_radius_rsun = val;
+            job.remove_initial_center_by_radius_rsun = val;
         }
         "remove_initial_center_by_he4" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_he4 = val;
-            unwired.remove_initial_center_by_he4 = val;
+            job.remove_initial_center_by_he4 = val;
         }
         "remove_initial_center_by_c12_o16" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_c12_o16 = val;
-            unwired.remove_initial_center_by_c12_o16 = val;
+            job.remove_initial_center_by_c12_o16 = val;
         }
         "remove_initial_center_by_si28" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_si28 = val;
-            unwired.remove_initial_center_by_si28 = val;
+            job.remove_initial_center_by_si28 = val;
         }
         "remove_initial_center_to_reduce_co56_ni56" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_to_reduce_co56_ni56 = val;
-            unwired.remove_initial_center_to_reduce_co56_ni56 = val;
+            job.remove_initial_center_to_reduce_co56_ni56 = val;
         }
         "remove_initial_center_by_ye" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_ye = val;
-            unwired.remove_initial_center_by_ye = val;
+            job.remove_initial_center_by_ye = val;
         }
         "remove_initial_center_by_entropy" => {
             reject_scalar_subscript(assign, "star_job")?;
@@ -6133,13 +6040,13 @@ fn apply_star_job_assignment(
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_f64(assign, "star_job")?;
             nml.remove_initial_center_by_infall_kms = val;
-            unwired.remove_initial_center_by_infall_kms = val;
+            job.remove_initial_center_by_infall_kms = val;
         }
         "remove_initial_center_at_inner_max_abs_v" => {
             reject_scalar_subscript(assign, "star_job")?;
             let val = assign_expect_bool(assign, "star_job")?;
             nml.remove_initial_center_at_inner_max_abs_v = val;
-            unwired.remove_initial_center_at_inner_max_abs_v = val;
+            job.remove_initial_center_at_inner_max_abs_v = val;
         }
         "remove_initial_fe_core" => {
             reject_scalar_subscript(assign, "star_job")?;

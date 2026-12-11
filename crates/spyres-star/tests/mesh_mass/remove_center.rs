@@ -689,3 +689,73 @@ fn test_remove_center_init_allows_load_saved_model_and_relax_core() {
             .expect("relax_core + remove_initial_center_by_temperature");
     assert_eq!(m_relaxed.nz, core_nz / 2);
 }
+
+/// `do_remove_center` (`star/job/run_star_support.f90:3014-3244`) reads the
+/// `remove_*center*` controls in upstream order: a `load_saved_model` run
+/// with `remove_initial_center_by_mass_fraction_q` (`:3208-3216`) and then
+/// `remove_initial_center_at_cell_k` (`:3310-3316`) cuts at the first cell
+/// with `q <= 0.5`, then at cell `k` of the cut model, as two
+/// `do_remove_inner_fraction_q` calls would.
+#[test]
+fn remove_initial_center_by_q_then_at_cell_k_cut_in_upstream_order() {
+    let mut extras = DefaultStarExtras;
+    let base = default_zams();
+    let tmp = TempCaseGuard::new("q_then_cell_k");
+    let mod_path = tmp.root.join("saved.mod");
+    fs::write(&mod_path, write_mod_string(&base).expect("write saved.mod"))
+        .expect("save mod file");
+
+    // Expected model: the same two cuts applied directly.
+    let mut expect = {
+        let inlist = tmp.root.join("inlist_plain");
+        fs::write(
+            &inlist,
+            "&star_job\n\
+               load_saved_model = .true.\n\
+               load_model_filename = 'saved.mod'\n\
+             /\n\
+             &controls\n\
+               initial_mass = 1.0d0\n\
+             /\n\
+             &kap\n\
+               zbase = 0.02d0\n\
+             /\n",
+        )
+        .expect("write plain inlist");
+        let bundle = InlistBundle::from_file(&inlist).expect("parse plain");
+        init_or_update_model_from_bundle(&bundle, None, &mut extras)
+            .expect("plain load")
+    };
+    do_remove_inner_fraction_q(&mut expect, 0.5, &mut extras).expect("q cut");
+    let k_cell = expect.nz / 2;
+    let q_cell = expect.q[k_cell - 1];
+    do_remove_inner_fraction_q(&mut expect, q_cell, &mut extras)
+        .expect("cell cut");
+
+    let inlist = tmp.root.join("inlist_cut");
+    fs::write(
+        &inlist,
+        format!(
+            "&star_job\n\
+               load_saved_model = .true.\n\
+               load_model_filename = 'saved.mod'\n\
+               remove_initial_center_by_mass_fraction_q = 0.5d0\n\
+               remove_initial_center_at_cell_k = {k_cell}\n\
+             /\n\
+             &controls\n\
+               initial_mass = 1.0d0\n\
+             /\n\
+             &kap\n\
+               zbase = 0.02d0\n\
+             /\n"
+        ),
+    )
+    .expect("write cut inlist");
+    let bundle = InlistBundle::from_file(&inlist).expect("parse cut inlist");
+    assert_eq!(bundle.validation_report.unsupported_controls.len(), 0);
+    let got = init_or_update_model_from_bundle(&bundle, None, &mut extras)
+        .expect("remove_initial_center_by_mass_fraction_q + at_cell_k");
+    assert_eq!(got.nz, expect.nz);
+    assert_eq!(got.m_center.to_bits(), expect.m_center.to_bits());
+    assert_eq!(got.r_center.to_bits(), expect.r_center.to_bits());
+}
