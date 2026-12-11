@@ -13,20 +13,28 @@ use crate::photometry::{
 use crate::types::ColorsError;
 use crate::utils::remove_dat;
 
-use super::atmosphere::{parse_fortran_f64, VegaSpectrum};
+use super::atmosphere::VegaSpectrum;
+use super::list_read::{read_pairs, truncate_chars};
 use super::paths::{
     is_canon_builtin_key, resolve_colors_path, CANON_GAIA_INST,
     CANON_JOHNSON_INST, CANON_VEGA_SED,
 };
 use super::LoadedFilter;
 
-/// Parses a photometric filter transmission curve file `(wavelength,
-/// transmission)` (`colors/private/colors_utils.f90:165-217`).
+/// `load_filter` (`colors/private/colors_utils.f90:165-217`): the filter
+/// transmission curve `(wavelength, transmission)` at `path`.
+///
+/// Every record after record 1 is counted as a data row (`:181-192`). The
+/// file is then rewound and records are skipped up to and including the
+/// first whose first character is not `#`, the column header (`:194-204`),
+/// and the pairs are read list-directed from there ([`read_pairs`]).
 ///
 /// # Errors
-/// Returns [`ColorsError::IoError`] if the file cannot be read or
-/// [`ColorsError::InvalidData`] if numeric parsing fails or fewer than 2 rows
-/// exist.
+/// [`ColorsError::IoError`] if the file cannot be read (`mesa_error`,
+/// `:174-178`); [`ColorsError::InvalidData`] if it is empty or holds only `#`
+/// records (`mesa_error`, `:180-184, 198-201`), if the pairs read are not
+/// the counted rows (upstream leaves array entries unset, #1288), or if
+/// fewer than 2 pairs are read.
 pub fn load_filter_file(
     path: &Path,
 ) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
@@ -41,47 +49,31 @@ fn parse_filter_text(
     text: &str,
     label: &str,
 ) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
-    let mut lines = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .peekable();
-    // Skip column header (`Wavelength,Transmission`) if first non-comment row
-    // is non-numeric, matching `colors_utils.f90:load_filter`.
-    if let Some(&first) = lines.peek() {
-        let first_tok = first
-            .split(|c: char| c == ',' || c.is_ascii_whitespace())
-            .find(|t| !t.is_empty())
-            .unwrap_or("");
-        if parse_fortran_f64(first_tok).is_err() {
-            lines.next();
-        }
+    let records: Vec<&str> = text.lines().collect();
+    if records.is_empty() {
+        return Err(ColorsError::InvalidData {
+            context: "load_filter_file",
+            detail: format!(
+                "could not read filter '{label}' \
+                 (colors/private/colors_utils.f90:180-184)"
+            ),
+        });
     }
-
-    let mut wavelengths = Vec::new();
-    let mut transmission = Vec::new();
-    for line in lines {
-        let mut toks = line
-            .split(|c: char| c == ',' || c.is_ascii_whitespace())
-            .filter(|t| !t.is_empty());
-        let (Some(w_s), Some(t_s)) = (toks.next(), toks.next()) else {
-            continue;
-        };
-        let w =
-            parse_fortran_f64(w_s).map_err(|e| ColorsError::InvalidData {
-                context: "load_filter_file",
-                detail: format!("invalid wavelength '{w_s}' in '{label}': {e}"),
-            })?;
-        let t =
-            parse_fortran_f64(t_s).map_err(|e| ColorsError::InvalidData {
-                context: "load_filter_file",
-                detail: format!(
-                    "invalid transmission '{t_s}' in '{label}': {e}"
-                ),
-            })?;
-        wavelengths.push(w);
-        transmission.push(t);
-    }
+    let n_rows = records.len() - 1;
+    let Some(header) = records
+        .iter()
+        .position(|r| r.as_bytes().first() != Some(&b'#'))
+    else {
+        return Err(ColorsError::InvalidData {
+            context: "load_filter_file",
+            detail: format!(
+                "could not rewind filter '{label}': no record without a \
+                 leading '#' (colors/private/colors_utils.f90:196-204)"
+            ),
+        });
+    };
+    let (wavelengths, transmission) =
+        read_pairs(records, header + 1, n_rows, "load_filter_file", label)?;
     if wavelengths.len() < 2 {
         return Err(ColorsError::InvalidData {
             context: "load_filter_file",
@@ -152,12 +144,28 @@ fn read_instrument_index_lines(
             path: index_path.display().to_string(),
             detail: e.to_string(),
         })?;
-    let fnames = index_text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(str::to_string)
-        .collect();
+    // `read_strings_from_file` (`colors_utils.f90:548-558`): every record
+    // is a filter name, read into `character(len=100)` and used trimmed of
+    // trailing blanks (`colors_lib.f90:174`).
+    let mut fnames = Vec::new();
+    for (k, rec) in index_text.lines().enumerate() {
+        let name = truncate_chars(rec, 100).trim_end().to_string();
+        if name.is_empty() {
+            // `filter_dir//'/'//''` names the directory itself, which
+            // `load_filter` cannot open (`mesa_error`, `:174-178`).
+            return Err(ColorsError::InvalidData {
+                context: "read_strings_from_file",
+                detail: format!(
+                    "blank record {} in filter index '{}' names the \
+                     instrument directory, which load_filter cannot open \
+                     (colors/private/colors_utils.f90:174-178)",
+                    k + 1,
+                    index_path.display()
+                ),
+            });
+        }
+        fnames.push(name);
+    }
     Ok((dir.to_path_buf(), fnames))
 }
 

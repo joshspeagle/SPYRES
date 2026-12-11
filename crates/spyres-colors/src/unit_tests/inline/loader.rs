@@ -78,8 +78,7 @@ fn load_instrument_filters_on_disk_johnson_requires_vega_sed() {
 }
 
 #[test]
-fn load_lookup_table_rejects_malformed_present_columns_and_allows_absent_columns(
-) {
+fn load_lookup_table_applies_upstream_defaults_and_errors_only_on_short_rows() {
     let temp = TempDirGuard::new("lookup_validation");
     let absent_path = temp.path().join("absent_cols.csv");
     fs::write(&absent_path, "#file_name, teff\na.txt, 5000.0\n")
@@ -87,39 +86,40 @@ fn load_lookup_table_rejects_malformed_present_columns_and_allows_absent_columns
     let rows =
         load_lookup_table_entries(&absent_path).expect("parse 2-col table");
     assert_eq!(rows.len(), 1);
-    assert!((rows[0].teff - 5000.0).abs() < 1.0e-12);
-    assert!((rows[0].logg + 999.0).abs() < 1.0e-12);
-    assert!(rows[0].meta.abs() < 1.0e-12);
+    assert_eq!(rows[0].teff, 5000.0);
+    assert_eq!(rows[0].logg, -999.0);
+    assert_eq!(rows[0].meta, 0.0);
 
-    let invalid_cases = [
-        (
-            "non_numeric",
-            "file_name, teff, logg, meta\na.txt, abc, 4.0, 0.0\n",
-        ),
-        (
-            "blank_cell",
-            "file_name, teff, logg, meta\na.txt, 5000.0, , 0.0\n",
-        ),
-        ("truncated", "file_name, teff, logg, meta\na.txt, 5000.0\n"),
-        (
-            "nan_cell",
-            "file_name, teff, logg, meta\na.txt, NaN, 4.0, 0.0\n",
-        ),
+    // `colors_utils.f90:297-332`: a failed read gives the default, a blank
+    // cell gives the default, and `NaN` / `inf` read as values.
+    let header = "file_name, teff, logg, meta\n";
+    let cases: [(&str, &str, [f64; 3]); 4] = [
+        ("non_numeric", "a.txt, abc, 4.0, 0.0", [0.0, 4.0, 0.0]),
+        ("blank_cell", "a.txt, 5000.0, , 0.0", [5000.0, -999.0, 0.0]),
+        ("nan_cell", "a.txt, NaN, 4.0, 0.0", [f64::NAN, 4.0, 0.0]),
         (
             "inf_cell",
-            "file_name, teff, logg, meta\na.txt, 5000.0, inf, 0.0\n",
+            "a.txt, 5000.0, inf, 0.0",
+            [5000.0, f64::INFINITY, 0.0],
         ),
     ];
-    for (tag, contents) in invalid_cases {
+    for (tag, row, want) in cases {
         let p = temp.path().join(format!("{tag}.csv"));
-        fs::write(&p, contents).expect("write invalid lookup table");
-        let err = load_lookup_table_entries(&p)
-            .expect_err("malformed present lookup cell must fail");
-        assert!(
-            matches!(err, ColorsError::InvalidData { .. }),
-            "expected InvalidData for case {tag}, got {err:?}"
-        );
+        fs::write(&p, format!("{header}{row}\n")).expect("write lookup");
+        let r = &load_lookup_table_entries(&p).expect(tag)[0];
+        for (got, w) in [r.teff, r.logg, r.meta].into_iter().zip(want) {
+            let same = got.to_bits() == w.to_bits();
+            assert!(same || (got.is_nan() && w.is_nan()), "{tag}");
+        }
     }
+
+    // A row shorter than a found column reads out of bounds upstream (#1288).
+    let p = temp.path().join("truncated.csv");
+    fs::write(&p, format!("{header}a.txt, 5000.0\n")).expect("write");
+    assert!(matches!(
+        load_lookup_table_entries(&p),
+        Err(ColorsError::InvalidData { .. })
+    ));
 }
 
 #[test]
@@ -208,12 +208,12 @@ fn non_last_filter_csv_error_sets_neg1_without_failing_while_last_fails() {
     fs::write(inst_dir.join("inst"), "A.dat\nB.dat\n").unwrap();
     fs::write(
         inst_dir.join("A.dat"),
-        "# wav trans\n3000.0 1.0\n5000.0 1.0\n7000.0 0.0\n",
+        "wav,trans\n3000.0 1.0\n5000.0 1.0\n7000.0 0.0\n",
     )
     .unwrap();
     fs::write(
         inst_dir.join("B.dat"),
-        "# wav trans\n3000.0 0.0\n5000.0 1.0\n7000.0 1.0\n",
+        "wav,trans\n3000.0 0.0\n5000.0 1.0\n7000.0 1.0\n",
     )
     .unwrap();
     fs::write(
