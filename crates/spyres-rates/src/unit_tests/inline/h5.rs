@@ -283,5 +283,8 @@ fn test_rejects_missing_dataset_and_non_hdf5_input() {
     let e = H5File::open(&fixture_dir().join("S13_r_be7_wk_li7.digest.txt"))
         .err()
         .expect("text file is not HDF5");
-    assert!(e.to_string().contains("no HDF5 superblock signature"), "{e}");
+    assert!(
+        e.to_string().contains("no HDF5 superblock signature"),
+        "{e}"
+    );
 }

@@ -117,22 +117,68 @@ fn check_against_oracle(st: &RatesState) {
                 let k = i - 1;
                 let name = st.reaction_name_at(i).unwrap();
                 assert_eq!(name, cols[2], "name {i}");
-                assert_eq!(st.get_rates_reaction_id(&name).to_string(), cols[3], "dict {i}");
+                assert_eq!(
+                    st.get_rates_reaction_id(&name).to_string(),
+                    cols[3],
+                    "dict {i}"
+                );
                 assert_eq!(st.reaction_info[k], cols[4], "info {i}");
-                assert_eq!(st.reaction_categories[k].to_string(), cols[5], "cat {i}");
-                assert_eq!(st.reaction_inputs[k].to_vec(), ints(cols[6]), "in {i}");
-                assert_eq!(st.reaction_outputs[k].to_vec(), ints(cols[7]), "out {i}");
-                assert_eq!(st.reaction_screening_info[k].to_vec(), ints(cols[8]), "scr {i}");
-                assert_eq!(st.weak_reaction_info[k].to_vec(), ints(cols[9]), "weak {i}");
-                assert_eq!(st.reaction_ye_rho_exponents[k].to_vec(), ints(cols[10]), "ye {i}");
-                assert_eq!(st.std_reaction_qs[k].to_bits(), hex(cols[11]), "Q {i}");
-                assert_eq!(st.std_reaction_neu_qs[k].to_bits(), hex(cols[12]), "Qneu {i}");
-                assert_eq!(st.weak_low_t_rate[k].to_bits(), hex(cols[13]), "lowT {i}");
+                assert_eq!(
+                    st.reaction_categories[k].to_string(),
+                    cols[5],
+                    "cat {i}"
+                );
+                assert_eq!(
+                    st.reaction_inputs[k].to_vec(),
+                    ints(cols[6]),
+                    "in {i}"
+                );
+                assert_eq!(
+                    st.reaction_outputs[k].to_vec(),
+                    ints(cols[7]),
+                    "out {i}"
+                );
+                assert_eq!(
+                    st.reaction_screening_info[k].to_vec(),
+                    ints(cols[8]),
+                    "scr {i}"
+                );
+                assert_eq!(
+                    st.weak_reaction_info[k].to_vec(),
+                    ints(cols[9]),
+                    "weak {i}"
+                );
+                assert_eq!(
+                    st.reaction_ye_rho_exponents[k].to_vec(),
+                    ints(cols[10]),
+                    "ye {i}"
+                );
+                assert_eq!(
+                    st.std_reaction_qs[k].to_bits(),
+                    hex(cols[11]),
+                    "Q {i}"
+                );
+                assert_eq!(
+                    st.std_reaction_neu_qs[k].to_bits(),
+                    hex(cols[12]),
+                    "Qneu {i}"
+                );
+                assert_eq!(
+                    st.weak_low_t_rate[k].to_bits(),
+                    hex(cols[13]),
+                    "lowT {i}"
+                );
             }
             "weak_info" => {
                 let i: usize = cols[1].parse().unwrap();
-                assert_eq!(st.weak_info_list_halflife[i - 1].to_bits(), hex(cols[2]));
-                assert_eq!(st.weak_info_list_qneu[i - 1].to_bits(), hex(cols[3]));
+                assert_eq!(
+                    st.weak_info_list_halflife[i - 1].to_bits(),
+                    hex(cols[2])
+                );
+                assert_eq!(
+                    st.weak_info_list_qneu[i - 1].to_bits(),
+                    hex(cols[3])
+                );
             }
             "weak" => {
                 let i: usize = cols[1].parse().unwrap();
@@ -141,9 +187,19 @@ fn check_against_oracle(st: &RatesState) {
                 assert_eq!(st.weak_rhs_nuclide_name[k], cols[3], "rhs {i}");
                 assert_eq!(st.weak_lhs_nuclide_id[k].to_string(), cols[4]);
                 assert_eq!(st.weak_rhs_nuclide_id[k].to_string(), cols[5]);
-                assert_eq!(st.weak_reaclib_id[k].to_string(), cols[6], "reaclib id {i}");
-                assert_eq!(st.do_get_weak_rate_id(cols[2], cols[3]).to_string(), cols[7]);
-                assert_eq!(st.do_get_weak_info_list_id(cols[2], cols[3]).to_string(), cols[8]);
+                assert_eq!(
+                    st.weak_reaclib_id[k].to_string(),
+                    cols[6],
+                    "reaclib id {i}"
+                );
+                assert_eq!(
+                    st.do_get_weak_rate_id(cols[2], cols[3]).to_string(),
+                    cols[7]
+                );
+                assert_eq!(
+                    st.do_get_weak_info_list_id(cols[2], cols[3]).to_string(),
+                    cols[8]
+                );
             }
             "weak_axes" | "weak_data" => {
                 let i: usize = cols[1].parse().unwrap();
@@ -153,9 +209,11 @@ fn check_against_oracle(st: &RatesState) {
                     panic!("table {i}");
                 };
                 if cols[0] == "weak_axes" {
-                    let b: Vec<u64> = t.t9s.iter().map(|v| v.to_bits()).collect();
+                    let b: Vec<u64> =
+                        t.t9s.iter().map(|v| v.to_bits()).collect();
                     assert_eq!(b, hexes(cols[2]));
-                    let b: Vec<u64> = t.ly_e_rhos.iter().map(|v| v.to_bits()).collect();
+                    let b: Vec<u64> =
+                        t.ly_e_rhos.iter().map(|v| v.to_bits()).collect();
                     assert_eq!(b, hexes(cols[3]));
                 } else {
                     let ii: usize = cols[2].parse().unwrap();
@@ -164,7 +222,11 @@ fn check_against_oracle(st: &RatesState) {
                     let want = hexes(cols[5]);
                     for m in 0..4 {
                         let v = t.data[t.index(m, kk - 1, j - 1, ii - 1)];
-                        assert_eq!(v.to_bits(), want[m], "data {m} {kk} {j} {ii} table {i}");
+                        assert_eq!(
+                            v.to_bits(),
+                            want[m],
+                            "data {m} {kk} {j} {ii} table {i}"
+                        );
                     }
                 }
             }
@@ -177,40 +239,79 @@ fn check_against_oracle(st: &RatesState) {
                 assert_eq!(r.reverse_handle[k], cols[4], "reverse {i}");
                 assert_eq!(format!("[{}]", r.reaction_flag[k]), cols[5]);
                 assert_eq!(r.category[k].to_string(), cols[6], "category {i}");
-                assert_eq!(r.pspecies[k].to_vec(), ints(cols[7]), "pspecies {i}");
+                assert_eq!(
+                    r.pspecies[k].to_vec(),
+                    ints(cols[7]),
+                    "pspecies {i}"
+                );
                 assert_eq!(r.q[k].to_bits(), hex(cols[8]), "Q {i}");
                 assert_eq!(r.qneu[k].to_bits(), hex(cols[9]), "Qneu {i}");
-                let b: Vec<u64> = r.coefficients[k].iter().map(|v| v.to_bits()).collect();
+                let b: Vec<u64> =
+                    r.coefficients[k].iter().map(|v| v.to_bits()).collect();
                 assert_eq!(b, hexes(cols[10]), "coefficients {i}");
-                assert_eq!(st.reaclib_index(&r.reaction_handle[k]).to_string(), cols[11], "reaclib_index {i}");
-                assert_eq!(st.reaclib_reverse(&r.reverse_handle[k]).to_string(), cols[12], "reaclib_reverse {i}");
+                assert_eq!(
+                    st.reaclib_index(&r.reaction_handle[k]).to_string(),
+                    cols[11],
+                    "reaclib_index {i}"
+                );
+                assert_eq!(
+                    st.reaclib_reverse(&r.reverse_handle[k]).to_string(),
+                    cols[12],
+                    "reaclib_reverse {i}"
+                );
             }
             "rev" => {
                 let i: usize = cols[1].parse().unwrap();
                 let k = i - 1;
-                assert_eq!(reaclib.rev.weak_mask[k].to_bits(), hex(cols[2]), "weak_mask {i}");
-                let b: Vec<u64> = reaclib.rev.inverse_coefficients[k].iter().map(|v| v.to_bits()).collect();
+                assert_eq!(
+                    reaclib.rev.weak_mask[k].to_bits(),
+                    hex(cols[2]),
+                    "weak_mask {i}"
+                );
+                let b: Vec<u64> = reaclib.rev.inverse_coefficients[k]
+                    .iter()
+                    .map(|v| v.to_bits())
+                    .collect();
                 assert_eq!(b, hexes(cols[3]), "inverse_coefficients {i}");
-                assert_eq!(reaclib.rev.inverse_exp[k].to_string(), cols[4], "inverse_exp {i}");
-                let b: Vec<u64> = reaclib.rev.inverse_part[k].iter().map(|v| v.to_bits()).collect();
+                assert_eq!(
+                    reaclib.rev.inverse_exp[k].to_string(),
+                    cols[4],
+                    "inverse_exp {i}"
+                );
+                let b: Vec<u64> = reaclib.rev.inverse_part[k]
+                    .iter()
+                    .map(|v| v.to_bits())
+                    .collect();
                 assert_eq!(b, hexes(cols[5]), "inverse_part {i}");
             }
             other => panic!("unknown oracle row kind {other}"),
         }
     }
-    assert_eq!(counts["rates_reaction_id_max"], st.rates_reaction_id_max.to_string());
-    assert_eq!(counts["num_weak_reactions"], st.num_weak_reactions.to_string());
+    assert_eq!(
+        counts["rates_reaction_id_max"],
+        st.rates_reaction_id_max.to_string()
+    );
+    assert_eq!(
+        counts["num_weak_reactions"],
+        st.num_weak_reactions.to_string()
+    );
     assert_eq!(
         counts["num_weak_info_list_reactions"],
         st.num_weak_info_list_reactions.to_string()
     );
     assert_eq!(counts["nreaclib"], st.reaclib.chapter.len().to_string());
     assert_eq!(counts["nreactions"], reaclib.data.len().to_string());
-    assert_eq!(counts["num_from_weaklib"], reaclib.data.num_from_weaklib.to_string());
+    assert_eq!(
+        counts["num_from_weaklib"],
+        reaclib.data.num_from_weaklib.to_string()
+    );
     assert_eq!(counts["nrattab"], st.rattab.nrattab.to_string());
     assert_eq!(hex(&counts["reaclib_min_T9"]), st.reaclib_min_t9.to_bits());
     assert_eq!(hex(&counts["rattab_tstp"]), st.rattab.tstp.to_bits());
-    assert_eq!(kinds["reaction"], st.rates_reaction_id_max, "every reaction row read");
+    assert_eq!(
+        kinds["reaction"], st.rates_reaction_id_max,
+        "every reaction row read"
+    );
     assert_eq!(kinds["rate"], reaclib.data.len(), "every rate row read");
     assert_eq!(kinds["rev"], reaclib.data.len(), "every rev row read");
     assert_eq!(kinds["weak"], st.num_weak_reactions, "every weak row read");
@@ -232,8 +333,10 @@ fn rates_init_on_fixture_matches_mesa_state_and_writes_mesa_caches() {
     assert_eq!(st.lookup_rate_name("r_not_a_rate").unwrap(), -1);
     for f in ["jina_reaclib.bin", "weakreactions.bin"] {
         let ours = std::fs::read(cache.join(f)).unwrap();
-        let mesa = std::fs::read(manifest().join("tests/data/rates_state/mesa_cache").join(f))
-            .unwrap();
+        let mesa = std::fs::read(
+            manifest().join("tests/data/rates_state/mesa_cache").join(f),
+        )
+        .unwrap();
         assert!(ours == mesa, "{f}: cache bytes differ from MESA's");
     }
     // Second run reads both caches (`reaclib_input.f90:91-104`,

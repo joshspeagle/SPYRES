@@ -53,7 +53,10 @@ pub struct RatesInitError {
 }
 
 impl RatesInitError {
-    pub(crate) fn new(routine: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(
+        routine: &'static str,
+        message: impl Into<String>,
+    ) -> Self {
         Self {
             routine,
             message: message.into(),
@@ -91,7 +94,9 @@ pub struct MesaDirs {
 pub(crate) fn fchar(s: &str, n: usize) -> String {
     let b = s.as_bytes();
     let cut = &b[..b.len().min(n)];
-    String::from_utf8_lossy(cut).trim_end_matches(' ').to_string()
+    String::from_utf8_lossy(cut)
+        .trim_end_matches(' ')
+        .to_string()
 }
 
 /// Fortran `adjustl` followed by assignment to `character(len=n)`.
@@ -361,13 +366,18 @@ impl RatesState {
         &mut self,
         rates_cache_dir_in: &str,
     ) -> Result<(), RatesInitError> {
-        self.rates_dir =
-            fchar(&format!("{}/rates_data", self.dirs.mesa_data_dir.trim_end()), 1000);
+        self.rates_dir = fchar(
+            &format!("{}/rates_data", self.dirs.mesa_data_dir.trim_end()),
+            1000,
+        );
         if !rates_cache_dir_in.trim_end().is_empty() {
             self.rates_cache_dir = fchar(rates_cache_dir_in, 1000);
         } else if !self.dirs.mesa_caches_dir.trim_end().is_empty() {
             self.rates_cache_dir = fchar(
-                &format!("{}/rates_cache", self.dirs.mesa_caches_dir.trim_end()),
+                &format!(
+                    "{}/rates_cache",
+                    self.dirs.mesa_caches_dir.trim_end()
+                ),
                 1000,
             );
         } else {
@@ -378,7 +388,10 @@ impl RatesState {
             self.mkdir(&self.rates_cache_dir.clone())?;
         }
         self.rates_temp_cache_dir = fchar(
-            &format!("{}/rates_cache", self.dirs.mesa_temp_caches_dir.trim_end()),
+            &format!(
+                "{}/rates_cache",
+                self.dirs.mesa_temp_caches_dir.trim_end()
+            ),
             1000,
         );
         if self.dirs.use_mesa_temp_cache {
@@ -390,7 +403,10 @@ impl RatesState {
     /// `mkdir` (`utils/public/utils_lib.f90:851-864`, `mkdir_p`).
     fn mkdir(&self, folder: &str) -> Result<(), RatesInitError> {
         std::fs::create_dir_all(self.path(folder)).map_err(|e| {
-            RatesInitError::new("mkdir", format!("mkdir failed for {folder}: {e}"))
+            RatesInitError::new(
+                "mkdir",
+                format!("mkdir failed for {folder}: {e}"),
+            )
         })
     }
 
@@ -575,7 +591,10 @@ impl RatesState {
     }
 
     /// `chem_get_iso_id` on a name held in `character(len=iso_name_length)`.
-    pub(crate) fn chem_get_iso_id(nuclides: &NuclideCatalog, name: &str) -> i32 {
+    pub(crate) fn chem_get_iso_id(
+        nuclides: &NuclideCatalog,
+        name: &str,
+    ) -> i32 {
         nuclides
             .get_nuclide_index(name)
             .and_then(|v| i32::try_from(v).ok())

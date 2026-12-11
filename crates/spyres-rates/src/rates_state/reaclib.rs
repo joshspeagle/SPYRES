@@ -46,41 +46,48 @@ pub fn read_reaclib_cache(
         return Ok(None);
     };
     let mut d = ReaclibData::default();
-    let read = (|| -> Result<(), crate::fortran_unformatted::UnformattedError> {
-        for _ in 0..n {
-            d.chapter.push(rec.i32()?);
-        }
-        for _ in 0..n {
-            let mut sp: [String; MAX_SPECIES_PER_REACTION] = Default::default();
-            for s in &mut sp {
+    let read =
+        (|| -> Result<(), crate::fortran_unformatted::UnformattedError> {
+            for _ in 0..n {
+                d.chapter.push(rec.i32()?);
+            }
+            for _ in 0..n {
+                let mut sp: [String; MAX_SPECIES_PER_REACTION] =
+                    Default::default();
+                for s in &mut sp {
+                    let b = rec.chars(ISO_NAME_LENGTH)?;
+                    *s = String::from_utf8_lossy(&b)
+                        .trim_end_matches(' ')
+                        .to_string();
+                }
+                d.species.push(sp);
+            }
+            for _ in 0..n {
                 let b = rec.chars(ISO_NAME_LENGTH)?;
-                *s = String::from_utf8_lossy(&b).trim_end_matches(' ').to_string();
+                d.label.push(
+                    String::from_utf8_lossy(&b)
+                        .trim_end_matches(' ')
+                        .to_string(),
+                );
             }
-            d.species.push(sp);
-        }
-        for _ in 0..n {
-            let b = rec.chars(ISO_NAME_LENGTH)?;
-            d.label
-                .push(String::from_utf8_lossy(&b).trim_end_matches(' ').to_string());
-        }
-        for _ in 0..n {
-            d.reaction_flag.push(char::from(rec.chars(1)?[0]));
-        }
-        for _ in 0..n {
-            d.reverse_flag.push(char::from(rec.chars(1)?[0]));
-        }
-        for _ in 0..n {
-            d.qvalue.push(rec.f64()?);
-        }
-        for _ in 0..n {
-            let mut c = [0.0; NCOEFFICIENTS];
-            for v in &mut c {
-                *v = rec.f64()?;
+            for _ in 0..n {
+                d.reaction_flag.push(char::from(rec.chars(1)?[0]));
             }
-            d.coefficients.push(c);
-        }
-        Ok(())
-    })();
+            for _ in 0..n {
+                d.reverse_flag.push(char::from(rec.chars(1)?[0]));
+            }
+            for _ in 0..n {
+                d.qvalue.push(rec.f64()?);
+            }
+            for _ in 0..n {
+                let mut c = [0.0; NCOEFFICIENTS];
+                for v in &mut c {
+                    *v = rec.f64()?;
+                }
+                d.coefficients.push(c);
+            }
+            Ok(())
+        })();
     Ok(read.ok().map(|()| d))
 }
 
@@ -137,8 +144,10 @@ impl RatesState {
     pub fn do_read_reaclib(&mut self) -> Result<(), RatesInitError> {
         let cache_filename =
             fchar(&format!("{}/jina_reaclib.bin", self.rates_cache_dir), 256);
-        let filename =
-            fchar(&format!("{}/{}", self.reaclib_dir, self.reaclib_filename), 256);
+        let filename = fchar(
+            &format!("{}/{}", self.reaclib_dir, self.reaclib_filename),
+            256,
+        );
         let Some(text) = self.open_old(&filename) else {
             return Err(RatesInitError::new(
                 "do_read_reaclib",

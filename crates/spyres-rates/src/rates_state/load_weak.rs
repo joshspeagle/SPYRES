@@ -22,8 +22,9 @@ const WEAK_NUM_T9: usize = 12;
 /// `weak_num_lYeRho` (`load_weak.f90:162`).
 const WEAK_NUM_LYERHO: usize = 11;
 /// `weak_reaction_T9s` (`load_weak.f90:163-164`).
-const WEAK_REACTION_T9S: [f64; WEAK_NUM_T9] =
-    [0.01, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 30.0];
+const WEAK_REACTION_T9S: [f64; WEAK_NUM_T9] = [
+    0.01, 0.1, 0.2, 0.4, 0.7, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0, 30.0,
+];
 /// `weak_reaction_lYeRhos` (`load_weak.f90:165-166`).
 const WEAK_REACTION_LYERHOS: [f64; WEAK_NUM_LYERHO] =
     [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0];
@@ -155,15 +156,16 @@ impl RatesState {
     /// upstream: `vec` keeps a stale value).
     pub fn load_weak_info_list(&mut self) -> Result<(), RatesInitError> {
         let fail = |m: String| RatesInitError::new("load_weak_info_list", m);
-        let filename = fchar(&format!("{}/weak_info.list", self.weak_data_dir), 256);
+        let filename =
+            fchar(&format!("{}/weak_info.list", self.weak_data_dir), 256);
         let text = self
             .open_old(&filename)
             .ok_or_else(|| fail(format!("failed to open {filename}")))?;
         let mut f = FormattedIn::new(&text);
         loop {
-            let s = f
-                .read_a(256)
-                .ok_or_else(|| fail("failed: read weak info comments".into()))?;
+            let s = f.read_a(256).ok_or_else(|| {
+                fail("failed: read weak info comments".into())
+            })?;
             let lt = s.iter().rposition(|&c| c != b' ').map_or(0, |p| p + 1);
             if lt > 4 && &s[..5] == b"from " {
                 break;
@@ -209,7 +211,8 @@ impl RatesState {
         if self.num_weak_info_list_reactions == MAX_NUM_WEAK_INFO {
             self.weak_info_list_dict = dict;
             return Err(fail(
-                "failed trying to read weak_info.list -- too many reactions?".into(),
+                "failed trying to read weak_info.list -- too many reactions?"
+                    .into(),
             ));
         }
         let mut d = dict.unwrap_or_default();
@@ -238,7 +241,9 @@ impl RatesState {
     fn weaklib_table_mut(&mut self, i: usize) -> &mut WeaklibRateTable {
         match self.weak_reactions_tables[i - 1].as_mut() {
             Some(WeakRateTableEntry::Weaklib(t)) => t,
-            _ => unreachable!("alloc_weak stores a weaklib table at every index"),
+            _ => {
+                unreachable!("alloc_weak stores a weaklib table at every index")
+            }
         }
     }
 
@@ -271,18 +276,14 @@ impl RatesState {
                 *slot = rec.i32()?;
             }
             for slot in &mut self.weak_lhs_nuclide_name {
-                *slot = String::from_utf8_lossy(
-                    &rec.chars(ISO_NAME_LENGTH)?,
-                )
-                .trim_end_matches(' ')
-                .to_string();
+                *slot = String::from_utf8_lossy(&rec.chars(ISO_NAME_LENGTH)?)
+                    .trim_end_matches(' ')
+                    .to_string();
             }
             for slot in &mut self.weak_rhs_nuclide_name {
-                *slot = String::from_utf8_lossy(
-                    &rec.chars(ISO_NAME_LENGTH)?,
-                )
-                .trim_end_matches(' ')
-                .to_string();
+                *slot = String::from_utf8_lossy(&rec.chars(ISO_NAME_LENGTH)?)
+                    .trim_end_matches(' ')
+                    .to_string();
             }
             Ok(())
         })()
@@ -363,7 +364,12 @@ impl RatesState {
         &mut self,
         nuclides: &NuclideCatalog,
     ) -> Result<(), RatesInitError> {
-        let fail = |m: &str| RatesInitError::new("private_load_weak_tables", format!("failed: {m}"));
+        let fail = |m: &str| {
+            RatesInitError::new(
+                "private_load_weak_tables",
+                format!("failed: {m}"),
+            )
+        };
         let cache_filename =
             fchar(&format!("{}/weakreactions.bin", self.rates_cache_dir), 256);
         let mut cache_ok = false;
@@ -381,8 +387,10 @@ impl RatesState {
                 // (`load_weak.f90:374-381`), then `failed('allocate')`.
                 return Err(fail("allocate"));
             }
-            let filename =
-                fchar(&format!("{}/weakreactions.tables", self.weak_data_dir), 256);
+            let filename = fchar(
+                &format!("{}/weakreactions.tables", self.weak_data_dir),
+                256,
+            );
             let text = self.open_old(&filename).ok_or_else(|| {
                 RatesInitError::new(
                     "private_load_weak_tables",
@@ -392,7 +400,8 @@ impl RatesState {
             let mut f = FormattedIn::new(&text);
             loop {
                 let s = f.read_a(256).ok_or_else(|| fail("read header"))?;
-                let lt = s.iter().rposition(|&c| c != b' ').map_or(0, |p| p + 1);
+                let lt =
+                    s.iter().rposition(|&c| c != b' ').map_or(0, |p| p + 1);
                 if lt > 0 && s[0] == b'=' {
                     break;
                 }
@@ -420,11 +429,13 @@ impl RatesState {
             let mut rhs2 = String::new();
             for i in 1..=nu {
                 f.read_a(0).ok_or_else(|| fail("skip line"))?;
-                let (mut weak_lhs, mut weak_rhs) = (String::new(), String::new());
+                let (mut weak_lhs, mut weak_rhs) =
+                    (String::new(), String::new());
                 if i % 2 == 1 {
                     f.read_a(0).ok_or_else(|| fail("skip line"))?;
                     f.read_a(0).ok_or_else(|| fail("skip line"))?;
-                    let rec = f.read_a(10).ok_or_else(|| fail("read lhs1, rhs1"))?;
+                    let rec =
+                        f.read_a(10).ok_or_else(|| fail("read lhs1, rhs1"))?;
                     let fix = |s: String| -> String {
                         match s.trim_end_matches(' ') {
                             "al-6" => "al26-1".to_string(),
@@ -434,7 +445,8 @@ impl RatesState {
                     };
                     let lhs1 = fix(cols(&rec, 1, 5));
                     let rhs1 = fix(cols(&rec, 6, 10));
-                    let rec = f.read_a(10).ok_or_else(|| fail("read lhs2, rhs2"))?;
+                    let rec =
+                        f.read_a(10).ok_or_else(|| fail("read lhs2, rhs2"))?;
                     lhs2 = fix(cols(&rec, 1, 5));
                     rhs2 = fix(cols(&rec, 6, 10));
                     f.read_a(0).ok_or_else(|| fail("skip line"))?;
@@ -451,7 +463,9 @@ impl RatesState {
                 if id <= 0 {
                     return Err(RatesInitError::new(
                         "private_load_weak_tables",
-                        format!("weaklib FATAL ERROR: unknown nuclide {weak_lhs}"),
+                        format!(
+                            "weaklib FATAL ERROR: unknown nuclide {weak_lhs}"
+                        ),
                     ));
                 }
                 self.weak_lhs_nuclide_id[i - 1] = id;
@@ -459,16 +473,19 @@ impl RatesState {
                 if id <= 0 {
                     return Err(RatesInitError::new(
                         "private_load_weak_tables",
-                        format!("weaklib FATAL ERROR: unknown nuclide {weak_rhs}"),
+                        format!(
+                            "weaklib FATAL ERROR: unknown nuclide {weak_rhs}"
+                        ),
                     ));
                 }
                 self.weak_reaclib_id[i - 1] = 0;
                 self.weak_rhs_nuclide_id[i - 1] = id;
                 self.weak_lhs_nuclide_name[i - 1] = weak_lhs;
                 self.weak_rhs_nuclide_name[i - 1] = weak_rhs;
-                for (ii, what) in ["read ldecay", "read lcapture", "read lneutrino"]
-                    .into_iter()
-                    .enumerate()
+                for (ii, what) in
+                    ["read ldecay", "read lcapture", "read lneutrino"]
+                        .into_iter()
+                        .enumerate()
                 {
                     f.read_a(0).ok_or_else(|| fail("skip line"))?;
                     self.read_table(&mut f, i, ii).map_err(|()| fail(what))?;
@@ -492,14 +509,18 @@ impl RatesState {
                 .define(&key, i64::try_from(i).unwrap_or(0));
         }
         let mut d = dict.ok_or_else(|| fail("integer_dict_create_hash"))?;
-        d.create_hash().map_err(|_| fail("integer_dict_create_hash"))?;
+        d.create_hash()
+            .map_err(|_| fail("integer_dict_create_hash"))?;
         self.weak_reactions_dict = Some(d);
 
         let bicubic = self.weak_bicubic;
         for i in 1..=self.num_weak_reactions {
             let t = self.weaklib_table_mut(i);
             setup_weaklib_table(t, bicubic).map_err(|e| {
-                RatesInitError::new("private_load_weak_tables", format!("failed: setup: {e}"))
+                RatesInitError::new(
+                    "private_load_weak_tables",
+                    format!("failed: setup: {e}"),
+                )
             })?;
         }
         Ok(())
@@ -536,7 +557,8 @@ impl RatesState {
                 return Ok(());
             }
             let t = self.weaklib_table_mut(i);
-            for (k, &val) in v.vec.iter().enumerate().skip(1).take(WEAK_NUM_T9) {
+            for (k, &val) in v.vec.iter().enumerate().skip(1).take(WEAK_NUM_T9)
+            {
                 let idx = t.index(0, k - 1, j - 1, ii);
                 t.data[idx] = val;
             }
@@ -572,7 +594,11 @@ impl RatesState {
             let rate_name = match tok.next_token() {
                 Token::Eof => break,
                 Token::Name(s) => s,
-                other => return Err(fail(format!("expected a rate name, got {other:?}"))),
+                other => {
+                    return Err(fail(format!(
+                        "expected a rate name, got {other:?}"
+                    )))
+                }
             };
             let (lhs, rhs) =
                 parse_weak_rate_name(&rate_name, nuclides).ok_or_else(|| {
@@ -599,12 +625,16 @@ impl RatesState {
                 let ir = self.num_weak_reactions;
                 let id = Self::chem_get_iso_id(nuclides, &lhs);
                 if id <= 0 {
-                    return Err(fail(format!("weaklib FATAL ERROR: unknown nuclide {lhs}")));
+                    return Err(fail(format!(
+                        "weaklib FATAL ERROR: unknown nuclide {lhs}"
+                    )));
                 }
                 self.weak_lhs_nuclide_id[ir - 1] = id;
                 let id = Self::chem_get_iso_id(nuclides, &rhs);
                 if id <= 0 {
-                    return Err(fail(format!("weaklib FATAL ERROR: unknown nuclide {rhs}")));
+                    return Err(fail(format!(
+                        "weaklib FATAL ERROR: unknown nuclide {rhs}"
+                    )));
                 }
                 self.weak_reaclib_id[ir - 1] = 0;
                 self.weak_rhs_nuclide_id[ir - 1] = id;
@@ -631,7 +661,9 @@ impl RatesState {
                 dict.get_or_insert_with(IntegerDict::new)
                     .define(&key, i64::try_from(i).unwrap_or(0));
             }
-            let mut d = dict.ok_or_else(|| fail("failed: integer_dict_create_hash".into()))?;
+            let mut d = dict.ok_or_else(|| {
+                fail("failed: integer_dict_create_hash".into())
+            })?;
             d.create_hash()
                 .map_err(|_| fail("failed: integer_dict_create_hash".into()))?;
             self.weak_reactions_dict = Some(d);
@@ -660,7 +692,8 @@ impl RatesState {
         let h5 = crate::h5::H5File::open(&self.path(&filename))
             .map_err(|e| fail(e.to_string()))?;
         let rank1 = |name: &str| -> Result<Vec<f64>, RatesInitError> {
-            let (dims, v) = h5.read_f64_dataset(name).map_err(|e| fail(e.to_string()))?;
+            let (dims, v) =
+                h5.read_f64_dataset(name).map_err(|e| fail(e.to_string()))?;
             if dims.len() != 1 {
                 return Err(fail(format!("assertion SIZE(item_shape) == 1 failed for '{name}' (rank mismatch)")));
             }
@@ -670,8 +703,11 @@ impl RatesState {
         let ly = rank1("lYeRhos")?;
         let mut table = WeaklibRateTable::new(&t9s, &ly);
         let (nt, nr) = (t9s.len(), ly.len());
-        for (ii, name) in ["ldecay", "lcapture", "lneutrino"].into_iter().enumerate() {
-            let (dims, v) = h5.read_f64_dataset(name).map_err(|e| fail(e.to_string()))?;
+        for (ii, name) in
+            ["ldecay", "lcapture", "lneutrino"].into_iter().enumerate()
+        {
+            let (dims, v) =
+                h5.read_f64_dataset(name).map_err(|e| fail(e.to_string()))?;
             if dims.len() != 2 {
                 return Err(fail(format!("assertion SIZE(item_shape) == 2 failed for '{name}' (rank mismatch)")));
             }
@@ -690,7 +726,8 @@ impl RatesState {
         }
         setup_weaklib_table(&mut table, self.weak_bicubic)
             .map_err(|e| fail(format!("failed: setup: {e}")))?;
-        self.weak_reactions_tables[ir - 1] = Some(WeakRateTableEntry::Weaklib(table));
+        self.weak_reactions_tables[ir - 1] =
+            Some(WeakRateTableEntry::Weaklib(table));
         Ok(())
     }
 }

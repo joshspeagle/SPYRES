@@ -227,7 +227,9 @@ fn read_dbl(
     match str_to_double_list(&s) {
         ListReal::Value(v) => Ok(v),
         ListReal::End | ListReal::Bad => Ok(0.0),
-        ListReal::Null => Err(ReactionParametersError::UnsetIntegerRead { field: s }),
+        ListReal::Null => {
+            Err(ReactionParametersError::UnsetIntegerRead { field: s })
+        }
     }
 }
 

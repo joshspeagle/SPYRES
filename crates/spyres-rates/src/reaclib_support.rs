@@ -9,7 +9,8 @@ use crate::rates_api::{MAX_NUM_REACTION_INPUTS, MAX_NUM_REACTION_OUTPUTS};
 /// Length of the `iso_ids` array every upstream caller passes
 /// (`max_num_reaction_inputs + max_num_reaction_outputs`,
 /// `rates_initialize.f90:76`).
-pub const ISO_IDS_LEN: usize = MAX_NUM_REACTION_INPUTS + MAX_NUM_REACTION_OUTPUTS;
+pub const ISO_IDS_LEN: usize =
+    MAX_NUM_REACTION_INPUTS + MAX_NUM_REACTION_OUTPUTS;
 
 /// Outputs of `do_parse_reaction_handle`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,9 +32,13 @@ pub struct ParsedHandle {
 /// with an `iso_ids` of [`ISO_IDS_LEN`] elements.
 #[must_use]
 #[allow(clippy::too_many_lines)]
-pub fn do_parse_reaction_handle(handle: &str, nuclides: &NuclideCatalog) -> ParsedHandle {
+pub fn do_parse_reaction_handle(
+    handle: &str,
+    nuclides: &NuclideCatalog,
+) -> ParsedHandle {
     let b = handle.as_bytes();
-    let at = |k: usize| -> u8 { b.get(k.wrapping_sub(1)).copied().unwrap_or(b' ') };
+    let at =
+        |k: usize| -> u8 { b.get(k.wrapping_sub(1)).copied().unwrap_or(b' ') };
     let sub = |i: usize, j: usize| -> String {
         if j < i {
             return String::new();
@@ -61,7 +66,10 @@ pub fn do_parse_reaction_handle(handle: &str, nuclides: &NuclideCatalog) -> Pars
     let ihe4 = cid_of("he4");
     let ineut = cid_of("neut");
     let z_of = |id: i32| -> Option<usize> {
-        usize::try_from(id).ok().and_then(|u| nuclides.get_by_id(u)).map(|e| e.z)
+        usize::try_from(id)
+            .ok()
+            .and_then(|u| nuclides.get_by_id(u))
+            .map(|e| e.z)
     };
     let mut i = 3usize;
     let mut cnt = 0usize;
@@ -115,7 +123,9 @@ pub fn do_parse_reaction_handle(handle: &str, nuclides: &NuclideCatalog) -> Pars
                                 out.ierr = -2;
                                 return out;
                             };
-                            let (Some(z1), Some(zx)) = (z_of(id1), z_of(extra_in)) else {
+                            let (Some(z1), Some(zx)) =
+                                (z_of(id1), z_of(extra_in))
+                            else {
                                 out.ierr = -2;
                                 return out;
                             };
@@ -175,11 +185,15 @@ mod tests {
     #[test]
     fn parses_two_character_ops_and_plain_handles() {
         let nuc = NuclideCatalog::builtin_ref();
-        let id = |s: &str| i32::try_from(nuc.get_nuclide_index(s).unwrap()).unwrap();
+        let id =
+            |s: &str| i32::try_from(nuc.get_nuclide_index(s).unwrap()).unwrap();
         let p = do_parse_reaction_handle("r_c12_pg_n13", nuc);
         assert_eq!(p.ierr, 0);
         assert_eq!((p.num_in, p.num_out), (2, 1));
-        assert_eq!(p.iso_ids[..3], [Some(id("h1")), Some(id("c12")), Some(id("n13"))]);
+        assert_eq!(
+            p.iso_ids[..3],
+            [Some(id("h1")), Some(id("c12")), Some(id("n13"))]
+        );
         assert_eq!(p.op, "pg");
         let p = do_parse_reaction_handle("r_he4_he4_he4_to_c12", nuc);
         assert_eq!((p.ierr, p.num_in, p.num_out), (0, 3, 1));

@@ -46,6 +46,7 @@ pub mod ratelib;
 pub mod ratelib_unwired;
 pub mod rates_api;
 pub mod rates_state;
+pub mod raw_rate_case;
 pub mod raw_rates;
 pub mod reaclib_input;
 pub mod reaclib_support;

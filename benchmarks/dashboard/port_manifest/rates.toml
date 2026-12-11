@@ -96,6 +96,7 @@ notes = "Audited under #1169 and #1198 (#895, #897): 1 full, 4 partial, 6 N/A, 5
 "private_load_weak_tables::skip_line" = "crates/spyres-rates/src/rates_state/load_weak.rs::RatesState::private_load_weak_tables"
 "private_load_weak_tables::adjust_name" = "crates/spyres-rates/src/rates_state/load_weak.rs::adjust_name"
 "private_load_weak_tables::write_weak_cache" = "crates/spyres-rates/src/rates_state/load_weak.rs::RatesState::write_weak_cache"
+"private_load_weak_tables::read_table" = "crates/spyres-rates/src/rates_state/load_weak.rs::RatesState::read_table"
 "private_load_weak_tables::read_weak_cache" = "crates/spyres-rates/src/rates_state/load_weak.rs::RatesState::read_weak_cache"
 "load_user_weak_tables" = "crates/spyres-rates/src/rates_state/load_weak.rs::RatesState::load_user_weak_tables"
 "load_user_weak_tables::read_hd5_file" = "crates/spyres-rates/src/rates_state/load_weak.rs::RatesState::read_hd5_file"
@@ -500,7 +501,7 @@ module = "rates"
 upstream_lines = 766
 upstream_sha256 = "15db7aba384fc82c221f57902b68a0e5d2b67ae0ef70cb4f16cb629c553f8191"
 status = "partial"
-spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-rates/src/loader/reaclib.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-rates/src/ratelib_unwired/jina.rs", "crates/spyres-rates/src/rates_api.rs", "crates/spyres-rates/src/reaclib_support.rs", "crates/spyres-rates/src/reaclib_input.rs"]
+spyres_files = ["crates/spyres-rates/src/lib.rs", "crates/spyres-net/src/reaction_synth.rs", "crates/spyres-rates/src/ratelib_unwired/jina.rs", "crates/spyres-rates/src/rates_api.rs", "crates/spyres-rates/src/reaclib_support.rs", "crates/spyres-rates/src/reaclib_input.rs"]
 routine_map_partial = ["get_reaction_handle"]
 notes = "M12 PR-a1 + B0-fast-rates-net (#1169) + #1524 (R2-A): 15 full (assign_weights, set_weight, get1_reaction_handle + helpers, reaction_handle, reverse_reaction_handle, get_reverse_reaction_handle, set_up_network_information), 4 partial (2 spyres-net parse_handle, compute_rev_ratio unverified directly, get_reaction_handle uncalled by TSV)."
 [files.routine_map]

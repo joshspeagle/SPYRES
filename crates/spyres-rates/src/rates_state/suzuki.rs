@@ -30,7 +30,8 @@ pub struct SuzukiRateTable {
 impl SuzukiRateTable {
     /// `i_capture_mu` .. `i_decay_gamma` (`suzuki_tables.f90:57-68`),
     /// 1-based, in the order the `capture` and `decay` groups are read.
-    pub const MEMBERS: [&'static str; 6] = ["mu", "dQ", "Vs", "rate", "nu", "gamma"];
+    pub const MEMBERS: [&'static str; 6] =
+        ["mu", "dQ", "Vs", "rate", "nu", "gamma"];
     /// `i_capture_rate`.
     pub const I_CAPTURE_RATE: usize = 4;
     /// `i_capture_nu`.
@@ -82,14 +83,19 @@ impl RatesState {
         &mut self,
         nuclides: &NuclideCatalog,
     ) -> Result<(), RatesInitError> {
-        let fail = |m: String| RatesInitError::new("private_load_suzuki_tables", m);
-        let suzuki_data_dir =
-            fchar(&format!("{}/rates_data", self.dirs.mesa_data_dir.trim_end()), 256);
-        let filename = fchar(&format!("{suzuki_data_dir}/suzuki/Suzuki2016.h5"), 256);
+        let fail =
+            |m: String| RatesInitError::new("private_load_suzuki_tables", m);
+        let suzuki_data_dir = fchar(
+            &format!("{}/rates_data", self.dirs.mesa_data_dir.trim_end()),
+            256,
+        );
+        let filename =
+            fchar(&format!("{suzuki_data_dir}/suzuki/Suzuki2016.h5"), 256);
         let file = spyres_hdf5::File::open(self.path(&filename))
             .map_err(|e| fail(format!("{filename}: {e}")))?;
         let root = file.root().map_err(|e| fail(e.to_string()))?;
-        let group_names = root.group_names().map_err(|e| fail(e.to_string()))?;
+        let group_names =
+            root.group_names().map_err(|e| fail(e.to_string()))?;
         let n = group_names.len();
 
         // `alloc` (`suzuki_tables.f90:530-541`).
@@ -147,7 +153,8 @@ impl RatesState {
                     table.has_decay_data = true;
                 }
                 for (m, member) in SuzukiRateTable::MEMBERS.iter().enumerate() {
-                    let ds = h.dataset(member).map_err(|e| fail(e.to_string()))?;
+                    let ds =
+                        h.dataset(member).map_err(|e| fail(e.to_string()))?;
                     let shape = ds.shape();
                     if shape.len() != 2 {
                         return Err(fail(format!(
@@ -178,7 +185,8 @@ impl RatesState {
             self.suzuki_reactions_tables.push(table);
         }
 
-        let mut d = dict.ok_or_else(|| fail("failed: integer_dict_create_hash".into()))?;
+        let mut d = dict
+            .ok_or_else(|| fail("failed: integer_dict_create_hash".into()))?;
         d.create_hash()
             .map_err(|_| fail("failed: integer_dict_create_hash".into()))?;
         self.suzuki_reactions_dict = Some(d);

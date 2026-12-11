@@ -62,8 +62,17 @@ fn test_synthesize_weaklib_placeholder_sets_negative_lowt_rate() {
         let neut_to_h1 = synthesize_reaction_info("r_neut_wk-minus_h1", 9002)
             .expect("r_neut_wk-minus_h1");
         assert_eq!(neut_to_h1.weak_isos, [ineut, ih1]);
-        assert_eq!(neut_to_h1.op_code, 2);
-        assert_eq!(neut_to_h1.weak_lowt_rate.to_bits(), (-1.0_f64).to_bits());
+        // The first `reaclib_rates` entry of the handle carries the REACLIB
+        // decay (a0 = -6.78161, MESA row `rate 1` of
+        // `mesa_26_4_1_rates_state_oracle.tsv`), so `set_weak_lowT_rate`
+        // keeps the evaluated sum at T9 = 0.01 over both entries
+        // (`rates/private/rates_initialize.f90:440-450`).
+        assert_eq!(neut_to_h1.op_code, 0);
+        let a0 = f64::from_bits(0xC01B_205E_5F30_E7FF_u64);
+        assert_eq!(
+            neut_to_h1.weak_lowt_rate.to_bits(),
+            (exp(a0) + exp(-99.0_f64)).to_bits()
+        );
 
         let mn54_to_fe54 =
             synthesize_reaction_info("r_mn54_wk-minus_fe54", 9003)

@@ -96,7 +96,11 @@ fn parsed_reactions_list_matches_mesa_rates_def_arrays() {
             "Q {ir} {}",
             c[1]
         );
-        assert_eq!(st.std_reaction_neu_qs[x].to_bits(), hex(c[10]), "Qneu {ir}");
+        assert_eq!(
+            st.std_reaction_neu_qs[x].to_bits(),
+            hex(c[10]),
+            "Qneu {ir}"
+        );
         assert_eq!(
             st.weak_low_t_rate[x].to_bits(),
             hex(c[11]),
@@ -114,14 +118,12 @@ fn parsed_reactions_list_matches_mesa_rates_def_arrays() {
 }
 
 #[test]
-fn bundled_catalog_lacks_the_last_reaction_of_reactions_list() {
+fn bundled_catalog_holds_every_reaction_of_reactions_list() {
     // The file defines `r1`..`r9` and `r34`, none predefined, so upstream
-    // appends them as ids 308..=317 (`rates_initialize.f90:728-745`). The
-    // bundled catalog stops at id 316; recorded here so the difference is
-    // visible.
+    // appends them as ids 308..=317 (`rates_initialize.f90:728-745`).
     let cat = RatesCatalog::builtin();
-    assert_eq!(cat.reactions.len(), 316);
-    assert!(cat.reaction_id_by_name("r34").is_none());
+    assert_eq!(cat.reactions.len(), 317);
+    assert_eq!(cat.reaction_id_by_name("r34"), Some(317));
 }
 
 #[test]
@@ -138,6 +140,7 @@ fn truncated_file_is_rejected_by_check_std_reaction_qs() {
     let tmp = std::env::temp_dir()
         .join(format!("one_reaction_{}.list", std::process::id()));
     std::fs::write(&tmp, format!("{data_line}\n")).unwrap();
-    let err = read(&tmp.to_string_lossy()).expect_err("most reactions are absent");
+    let err =
+        read(&tmp.to_string_lossy()).expect_err("most reactions are absent");
     assert!(err.contains("check_std_reaction_Qs"), "{err}");
 }

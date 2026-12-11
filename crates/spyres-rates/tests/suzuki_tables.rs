@@ -61,10 +61,22 @@ fn test_suzuki_tables_state_matches_mesa_bit_for_bit() {
                 let ri = num(1) - 1;
                 assert_eq!(st.suzuki_lhs_nuclide_name[ri], fld[2], "{line}");
                 assert_eq!(st.suzuki_rhs_nuclide_name[ri], fld[3], "{line}");
-                assert_eq!(st.suzuki_lhs_nuclide_id[ri].to_string(), fld[4], "{line}");
-                assert_eq!(st.suzuki_rhs_nuclide_id[ri].to_string(), fld[5], "{line}");
+                assert_eq!(
+                    st.suzuki_lhs_nuclide_id[ri].to_string(),
+                    fld[4],
+                    "{line}"
+                );
+                assert_eq!(
+                    st.suzuki_rhs_nuclide_id[ri].to_string(),
+                    fld[5],
+                    "{line}"
+                );
                 let key = create_weak_dict_key(fld[2], fld[3]);
-                assert_eq!(dict.lookup(&key).unwrap_or(-1).to_string(), fld[6], "{line}");
+                assert_eq!(
+                    dict.lookup(&key).unwrap_or(-1).to_string(),
+                    fld[6],
+                    "{line}"
+                );
             }
             "flags" => {
                 let tab = &st.suzuki_reactions_tables[num(1) - 1];
@@ -72,10 +84,16 @@ fn test_suzuki_tables_state_matches_mesa_bit_for_bit() {
                 assert_eq!(tab.has_decay_data, fld[3] == "T", "{line}");
             }
             "logTs" => {
-                assert_eq!(bits(&st.suzuki_reactions_tables[num(1) - 1].log_ts), hexes(fld[2]));
+                assert_eq!(
+                    bits(&st.suzuki_reactions_tables[num(1) - 1].log_ts),
+                    hexes(fld[2])
+                );
             }
             "lYeRhos" => {
-                assert_eq!(bits(&st.suzuki_reactions_tables[num(1) - 1].ly_e_rhos), hexes(fld[2]));
+                assert_eq!(
+                    bits(&st.suzuki_reactions_tables[num(1) - 1].ly_e_rhos),
+                    hexes(fld[2])
+                );
             }
             "col" => {
                 let tab = &st.suzuki_reactions_tables[num(1) - 1];
@@ -86,7 +104,8 @@ fn test_suzuki_tables_state_matches_mesa_bit_for_bit() {
                     for it in 0..nt {
                         let pos = it + nt * ir;
                         let word = tab.data[tab.index(it, ir, col)].to_bits();
-                        dig ^= word.rotate_left(u32::try_from(pos % 64).unwrap());
+                        dig ^=
+                            word.rotate_left(u32::try_from(pos % 64).unwrap());
                     }
                 }
                 assert_eq!(dig, hex(fld[3]), "digest {line}");
@@ -94,7 +113,11 @@ fn test_suzuki_tables_state_matches_mesa_bit_for_bit() {
                     tab.data[tab.index(0, 0, col)],
                     tab.data[tab.index(nt - 1, 0, col)],
                     tab.data[tab.index(0, nr - 1, col)],
-                    tab.data[tab.index(nt.div_ceil(2) - 1, nr.div_ceil(2) - 1, col)],
+                    tab.data[tab.index(
+                        nt.div_ceil(2) - 1,
+                        nr.div_ceil(2) - 1,
+                        col,
+                    )],
                 ];
                 assert_eq!(bits(&samples), hexes(fld[4]), "samples {line}");
             }

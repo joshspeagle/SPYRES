@@ -385,11 +385,3 @@ last = 257
 category = "fortran_io"
 reason = "Public wrapper over do_pretty_print_reaction; no test case calls it."
 
-[[na]]
-upstream_path = "rates/private/load_weak.f90"
-routine = "read_table"
-parent = "private_load_weak_tables"
-first = 404
-last = 441
-category = "fortran_io"
-reason = "Parses one table of weakreactions.tables from text; the crate loads the bundled binary table (data/rates_tables.bin)."

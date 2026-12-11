@@ -64,7 +64,9 @@ impl SeqUnformattedReader {
     ///
     /// # Errors
     /// At the end of the file or on a malformed marker.
-    pub fn next_record(&mut self) -> Result<UnformattedRecord<'_>, UnformattedError> {
+    pub fn next_record(
+        &mut self,
+    ) -> Result<UnformattedRecord<'_>, UnformattedError> {
         if self.pos == self.bytes.len() {
             return Err(UnformattedError("end of file"));
         }

@@ -854,7 +854,8 @@ pub fn compute_rev_ratio(
         let sum1 = sum(&ent[..ni]);
         let sum2 = sum(&ent[ni..]);
         let c2 = (sum1 - sum2) * conv / kb / 1e9;
-        let ie = i32::try_from(ni).unwrap_or(0) - i32::try_from(no).unwrap_or(0);
+        let ie =
+            i32::try_from(ni).unwrap_or(0) - i32::try_from(no).unwrap_or(0);
         let mut inv_exp = ie;
         if ie != 0 {
             c1 *= spyres_math::powi_strict(fac, ie);

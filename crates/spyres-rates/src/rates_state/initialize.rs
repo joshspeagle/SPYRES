@@ -8,13 +8,13 @@ use spyres_const::LN2;
 use spyres_utils::{IntegerDict, Token, Tokenizer};
 
 use super::{fchar, RatesInitError, RatesState, MAXLEN_REACTION_NAME};
+use crate::rates_api::{MAX_NUM_REACTION_INPUTS, MAX_NUM_REACTION_OUTPUTS};
 use crate::reaclib_input::{
     ICC, ICNO, IOO, IOTHER, IPHOTO, IPP, I_BURN_AR, I_BURN_C, I_BURN_CA,
-    I_BURN_CR, I_BURN_FE, I_BURN_MG, I_BURN_N, I_BURN_NA, I_BURN_NE,
-    I_BURN_O, I_BURN_S, I_BURN_SI, I_BURN_TI, NIN, NOUT,
+    I_BURN_CR, I_BURN_FE, I_BURN_MG, I_BURN_N, I_BURN_NA, I_BURN_NE, I_BURN_O,
+    I_BURN_S, I_BURN_SI, I_BURN_TI, NIN, NOUT,
 };
 use crate::reaclib_support::do_parse_reaction_handle;
-use crate::rates_api::{MAX_NUM_REACTION_INPUTS, MAX_NUM_REACTION_OUTPUTS};
 use crate::types::ReaclibTerm;
 
 /// `type rate_table_info` (`rates/public/rates_def.f90:833-840`).
@@ -101,16 +101,14 @@ fn setup_io(
         )
     };
     let sp = |m: usize| -> Result<i32, RatesInitError> {
-        species
-            .get(m - 1)
-            .copied()
-            .flatten()
-            .ok_or_else(|| {
-                RatesInitError::new(
-                    what,
-                    format!("setup reads species({m}), never set (undefined upstream)"),
-                )
-            })
+        species.get(m - 1).copied().flatten().ok_or_else(|| {
+            RatesInitError::new(
+                what,
+                format!(
+                    "setup reads species({m}), never set (undefined upstream)"
+                ),
+            )
+        })
     };
     *reaction_io.get_mut(0).ok_or_else(oob)? = 1;
     *reaction_io.get_mut(1).ok_or_else(oob)? = sp(k + 1)?;
@@ -206,7 +204,8 @@ impl RatesState {
             if n == 0 {
                 break;
             }
-            let ii = usize::try_from(inp[k + 1]).map_err(|_| bad(inp[k + 1]))?;
+            let ii =
+                usize::try_from(inp[k + 1]).map_err(|_| bad(inp[k + 1]))?;
             for _ in 0..n {
                 reactants.push(ii);
             }
@@ -218,7 +217,8 @@ impl RatesState {
             if n == 0 {
                 break;
             }
-            let ii = usize::try_from(outp[k + 1]).map_err(|_| bad(outp[k + 1]))?;
+            let ii =
+                usize::try_from(outp[k + 1]).map_err(|_| bad(outp[k + 1]))?;
             for _ in 0..n {
                 reactants.push(ii);
             }
@@ -323,7 +323,9 @@ impl RatesState {
         nuclides: &NuclideCatalog,
     ) -> Result<(), RatesInitError> {
         let x = ir - 1;
-        if self.weak_reaction_info[x][0] == 0 || self.weak_reaction_info[x][1] == 0 {
+        if self.weak_reaction_info[x][0] == 0
+            || self.weak_reaction_info[x][1] == 0
+        {
             return Ok(());
         }
         let name = self.reaction_name_at(ir)?;
@@ -344,7 +346,8 @@ impl RatesState {
         // evaluate rates at T = 10^7 K (T9 = 0.01)
         let (mut lambda, _, _, _) = self.reaclib_rate_and_dlnt(lo, hi, 0.01);
         if let Some(r) = self.reaclib_rates.as_ref() {
-            if lo <= r.data.num_from_weaklib && !r.data.also_in_reaclib[lo - 1] {
+            if lo <= r.data.num_from_weaklib && !r.data.also_in_reaclib[lo - 1]
+            {
                 lambda = -1.0;
             }
         }
@@ -359,7 +362,10 @@ impl RatesState {
 
     /// `alloc_reaction_ir` (`rates/private/rates_initialize.f90:242-269`):
     /// `(ir, already_defined)`.
-    pub fn alloc_reaction_ir(&mut self, reaction_handle: &str) -> (usize, bool) {
+    pub fn alloc_reaction_ir(
+        &mut self,
+        reaction_handle: &str,
+    ) -> (usize, bool) {
         let ir = self.get_rates_reaction_id(reaction_handle);
         if ir > 0 {
             return (ir, true);
@@ -387,7 +393,8 @@ impl RatesState {
     ) -> Result<(), RatesInitError> {
         let x = ir - 1;
         let what = "set_reaction_info";
-        self.reaction_name[x] = Some(fchar(reaction_handle, MAXLEN_REACTION_NAME));
+        self.reaction_name[x] =
+            Some(fchar(reaction_handle, MAXLEN_REACTION_NAME));
         self.std_reaction_qs[x] = self.get_qtotal(ir, nuclides)?;
         self.std_reaction_neu_qs[x] = 0.0;
         self.weak_low_t_rate[x] = -1e99;
@@ -404,10 +411,16 @@ impl RatesState {
         let iso_out = idx(&self.reaction_outputs[x], num_out * 2)?;
         let num_chem_isos = i32::try_from(nuclides.len()).unwrap_or(i32::MAX);
         if iso_in < 0 || iso_in > num_chem_isos {
-            return Err(RatesInitError::new(what, format!("bad iso_in {iso_in} {num_in}: {reaction_handle}")));
+            return Err(RatesInitError::new(
+                what,
+                format!("bad iso_in {iso_in} {num_in}: {reaction_handle}"),
+            ));
         }
         if iso_out < 0 || iso_out > num_chem_isos {
-            return Err(RatesInitError::new(what, format!("bad iso_out {iso_out}: {reaction_handle}")));
+            return Err(RatesInitError::new(
+                what,
+                format!("bad iso_out {iso_out}: {reaction_handle}"),
+            ));
         }
 
         if weak {
@@ -416,7 +429,8 @@ impl RatesState {
             let n2 = chem_name(nuclides, iso_out)?;
             let weak_j = self.do_get_weak_info_list_id(&n1, &n2);
             if weak_j > 0 {
-                self.std_reaction_neu_qs[x] = self.weak_info_list_qneu[weak_j - 1];
+                self.std_reaction_neu_qs[x] =
+                    self.weak_info_list_qneu[weak_j - 1];
             }
             self.set_weak_low_t_rate(ir, nuclides)?;
         } else {
@@ -427,7 +441,8 @@ impl RatesState {
         if particles_in > 1 {
             self.reaction_screening_info[x][0] = self.reaction_inputs[x][1];
             if cin1 > 1 {
-                self.reaction_screening_info[x][1] = self.reaction_screening_info[x][0];
+                self.reaction_screening_info[x][1] =
+                    self.reaction_screening_info[x][0];
             } else {
                 self.reaction_screening_info[x][1] = self.reaction_inputs[x][3];
             }
@@ -519,10 +534,24 @@ impl RatesState {
         let particles_in = p.num_in;
         let particles_out = p.num_out;
         let mut io = self.reaction_inputs[x];
-        let num_in = setup_io(&mut io, &mut cin, &p.iso_ids, 0, particles_in, "do_add_reaction_for_handle")?;
+        let num_in = setup_io(
+            &mut io,
+            &mut cin,
+            &p.iso_ids,
+            0,
+            particles_in,
+            "do_add_reaction_for_handle",
+        )?;
         self.reaction_inputs[x] = io;
         let mut io = self.reaction_outputs[x];
-        let num_out = setup_io(&mut io, &mut cout, &p.iso_ids, particles_in, particles_out, "do_add_reaction_for_handle")?;
+        let num_out = setup_io(
+            &mut io,
+            &mut cout,
+            &p.iso_ids,
+            particles_in,
+            particles_out,
+            "do_add_reaction_for_handle",
+        )?;
         self.reaction_outputs[x] = io;
         self.set_reaction_info(
             ir,
@@ -556,7 +585,12 @@ impl RatesState {
         let r = &self
             .reaclib_rates
             .as_ref()
-            .ok_or_else(|| RatesInitError::new(what, "reaclib_rates is not set (undefined upstream)"))?
+            .ok_or_else(|| {
+                RatesInitError::new(
+                    what,
+                    "reaclib_rates is not set (undefined upstream)",
+                )
+            })?
             .data;
         let i = indx;
         let handle_i = r
@@ -579,11 +613,19 @@ impl RatesState {
         }
         let chapter = r.chapter[i - 1];
         let weak = r.reaction_flag[i - 1] == 'w';
-        let ps: Vec<Option<i32>> = r.pspecies[i - 1].iter().map(|&v| Some(v)).collect();
+        let ps: Vec<Option<i32>> =
+            r.pspecies[i - 1].iter().map(|&v| Some(v)).collect();
         let cidx = usize::try_from(chapter - 1)
             .ok()
             .filter(|&c| c < NIN.len())
-            .ok_or_else(|| RatesInitError::new(what, format!("chapter {chapter} outside Nin (undefined upstream)")))?;
+            .ok_or_else(|| {
+                RatesInitError::new(
+                    what,
+                    format!(
+                        "chapter {chapter} outside Nin (undefined upstream)"
+                    ),
+                )
+            })?;
 
         let (ir, already_defined) = self.alloc_reaction_ir(reaction_handle);
         if already_defined {
@@ -600,13 +642,29 @@ impl RatesState {
         if reverse {
             particles_out = NIN[cidx];
             particles_in = NOUT[cidx];
-            num_in = setup_io(&mut io_in, &mut cin, &ps, particles_out, particles_in, what)?;
-            num_out = setup_io(&mut io_out, &mut cout, &ps, 0, particles_out, what)?;
+            num_in = setup_io(
+                &mut io_in,
+                &mut cin,
+                &ps,
+                particles_out,
+                particles_in,
+                what,
+            )?;
+            num_out =
+                setup_io(&mut io_out, &mut cout, &ps, 0, particles_out, what)?;
         } else {
             particles_in = NIN[cidx];
             particles_out = NOUT[cidx];
-            num_in = setup_io(&mut io_in, &mut cin, &ps, 0, particles_in, what)?;
-            num_out = setup_io(&mut io_out, &mut cout, &ps, particles_in, particles_out, what)?;
+            num_in =
+                setup_io(&mut io_in, &mut cin, &ps, 0, particles_in, what)?;
+            num_out = setup_io(
+                &mut io_out,
+                &mut cout,
+                &ps,
+                particles_in,
+                particles_out,
+                what,
+            )?;
         }
         self.reaction_inputs[x] = io_in;
         self.reaction_outputs[x] = io_out;
@@ -664,7 +722,8 @@ impl RatesState {
                 ));
             }
         }
-        let ri = &mut self.raw_rates_records[usize::try_from(ir).unwrap_or(1) - 1];
+        let ri =
+            &mut self.raw_rates_records[usize::try_from(ir).unwrap_or(1) - 1];
         ri.use_rate_table = true;
         ri.need_to_read = true;
         ri.rate_fname = fchar(filename.trim_end(), 132);
@@ -711,8 +770,9 @@ impl RatesState {
         } else {
             dir = fchar(&format!("{}/rate_tables", self.rates_dir), 256);
             filename = fchar(&format!("{dir}/rate_list.txt"), 256);
-            self.open_old(&filename)
-                .ok_or_else(|| fail(format!("failed to open rates list file {filename}")))?
+            self.open_old(&filename).ok_or_else(|| {
+                fail(format!("failed to open rates list file {filename}"))
+            })?
         };
         self.rates_table_dir = fchar(&dir, 1000);
         let mut tok = Tokenizer::with_lengths(&text, 256, 256);
@@ -726,11 +786,15 @@ impl RatesState {
                 Token::Eof => break,
                 Token::Name(s) => s,
                 other => {
-                    return Err(fail(format!("expected a rate name, got {other:?}")));
+                    return Err(fail(format!(
+                        "expected a rate name, got {other:?}"
+                    )));
                 }
             };
             let Token::String(rate_fname) = tok.next_token() else {
-                return Err(fail(format!("expected a quoted file name after '{rate_name}'")));
+                return Err(fail(format!(
+                    "expected a quoted file name after '{rate_name}'"
+                )));
             };
             last = self.rate_from_file(&rate_name, &rate_fname, nuclides);
             if last.is_err() {
@@ -760,7 +824,9 @@ impl RatesState {
             self.path(&self.ecapture_states_file),
             self.path(&self.ecapture_transitions_file),
         )
-        .map_err(|e| RatesInitError::new("load_ecapture_data", e.to_string()))?;
+        .map_err(|e| {
+            RatesInitError::new("load_ecapture_data", e.to_string())
+        })?;
         self.ecapture = Some(t);
         Ok(())
     }
@@ -817,8 +883,12 @@ impl RatesState {
                 )
             })?
         };
-        crate::reaction_parameters::read_reaction_parameters_into(self, &text, nuclides)
-            .map_err(|e| RatesInitError::new("read_reaction_parameters", e.to_string()))
+        crate::reaction_parameters::read_reaction_parameters_into(
+            self, &text, nuclides,
+        )
+        .map_err(|e| {
+            RatesInitError::new("read_reaction_parameters", e.to_string())
+        })
     }
 
     /// `rates_init` (`rates/public/rates_lib.f90:34-96`).
@@ -846,7 +916,8 @@ impl RatesState {
         // map special weak rates controls to old names
         self.do_ecapture = use_special_weak_rates;
         self.ecapture_states_file = fchar(special_weak_states_file, 1000);
-        self.ecapture_transitions_file = fchar(special_weak_transitions_file, 1000);
+        self.ecapture_transitions_file =
+            fchar(special_weak_transitions_file, 1000);
         self.ecapture = None; // `ecapture_init`
         if self.do_ecapture {
             self.load_ecapture_data()?;
@@ -860,7 +931,10 @@ impl RatesState {
 }
 
 /// `chem_isos% name(id)`.
-fn chem_name(nuclides: &NuclideCatalog, id: i32) -> Result<String, RatesInitError> {
+fn chem_name(
+    nuclides: &NuclideCatalog,
+    id: i32,
+) -> Result<String, RatesInitError> {
     usize::try_from(id)
         .ok()
         .and_then(|u| nuclides.get_by_id(u))
