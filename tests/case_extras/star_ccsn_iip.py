@@ -781,9 +781,7 @@ class CcsnIIpStarExtras:
             return ("keep_going", updates)
         return "keep_going"
 
-    def extras_finish_step(
-        self, state: dict[str, Any]
-    ) -> str | tuple[str, Any]:
+    def extras_finish_step(self, state: dict[str, Any]) -> str | dict[str, Any]:
         """Stop when `shock_mass >= x_ctrl(2)` and guard `restore_nico_mass` /
         STELLA output (`:952-1000`).
         """
@@ -791,9 +789,14 @@ class CcsnIIpStarExtras:
         stop_m_target = float(x_ctrl[1])
         if stop_m_target <= 0.0:
             return "keep_going"
-        result: str | tuple[str, Any] = "keep_going"
+        result: str | dict[str, Any] = "keep_going"
         if float(state["shock_mass"]) >= stop_m_target:
-            result = ("terminate", "shock has reached target location")
+            # `s% termination_code = t_extras_finish_step` (`:970-971`).
+            result = {
+                "action": "terminate",
+                "message": "shock has reached target location",
+                "termination_code_slot": "t_extras_finish_step",
+            }
             # `restore_nico_mass` (`:972, 986-997`).
             if (
                 int(state["net_iso_ni56"]) > 0
@@ -804,7 +807,7 @@ class CcsnIIpStarExtras:
                 call_set_nico_mass(
                     state, xa, float(x_ctrl[11]), True, self.stella_params
                 )
-                result = ("terminate", {"xa": zone_major_xa(xa)})
+                result["updates"] = {"xa": zone_major_xa(xa)}
         # `write_stella_data` at `save_stella_data_for_model_number` in part 5
         # (`:978-982`) writes STELLA input files
         # (`star/test_suite/ccsn_IIp/src/stella/stella.inc:44-646`, `#172`);

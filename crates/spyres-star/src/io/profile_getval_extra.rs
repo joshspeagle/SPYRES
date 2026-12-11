@@ -23,7 +23,7 @@
 //! - [`do_get_num_standard_profile_columns`] (`profile.f90:297-321`)
 //! - [`do_get_data_for_profile_columns`] (`profile.f90:324-336`)
 
-use spyres_chem::{category_id, category_name, NuclideCatalog, NUM_CATEGORIES};
+use spyres_chem::{category_name, NuclideCatalog, NUM_CATEGORIES};
 use spyres_const::{CLIGHT, CRAD, FOUR_PI, LN10, ONE_THIRD, PI};
 use spyres_ionization::eval_typical_charge;
 use spyres_net::types::NetGeneralInfo;
@@ -31,11 +31,11 @@ use spyres_net::types::NetGeneralInfo;
 use crate::controls::StarError;
 use crate::io::history::MesaCellValue;
 use crate::io::profile::columns::{
-    match_profile_scalar, NuclideProfileProp, ProfileColumnSpec,
-    RateProfileKind, MAX_NUM_PROFILE_EXTRAS,
+    do1_profile_spec_text, NuclideProfileProp, ProfileColumnSpec,
+    RateProfileKind,
 };
 use crate::io::profile::eval::{
-    eval_profile_scalar_with_extras, ProfileEvalExtras, ProfilePrefixCache,
+    eval_profile_scalar, ProfileEvalExtras, ProfilePrefixCache,
 };
 use crate::io::report::{
     csound_face_at, iso_slot_for_chem_id, safe_log10, StepReportContext,
@@ -494,7 +494,7 @@ pub(crate) fn build_expanded_profile_layout(
     prefixes: &ProfilePrefixCache,
     specs: &[ProfileColumnSpec],
     extras: &ProfileEvalExtras<'_>,
-) -> ExpandedProfileLayout {
+) -> Result<ExpandedProfileLayout, StarError> {
     let mut names = Vec::new();
     let mut is_int = Vec::new();
     let mut spec_slots = Vec::with_capacity(specs.len());
@@ -502,9 +502,8 @@ pub(crate) fn build_expanded_profile_layout(
         match sp {
             ProfileColumnSpec::Scalar(name) => {
                 names.push((*name).to_owned());
-                let sample = eval_profile_scalar_with_extras(
-                    name, model, ctx, prefixes, 0, extras,
-                );
+                let sample =
+                    eval_profile_scalar(name, model, ctx, prefixes, 0)?;
                 is_int.push(matches!(sample, MesaCellValue::Int(_)));
                 spec_slots.push(None);
             }
@@ -533,7 +532,16 @@ pub(crate) fn build_expanded_profile_layout(
                 spec_slots.push(iso_slot_for_chem_id(model, *cid));
             }
             ProfileColumnSpec::CategoryEps(cid) => {
-                names.push(category_name(*cid).unwrap_or("unknown").to_owned());
+                names.push(
+                    category_name(*cid)
+                        .ok_or_else(|| {
+                            StarError::InvalidInput(format!(
+                                "profile category column {cid} has no name \
+                                 (star/private/profile.f90:814-883)"
+                            ))
+                        })?
+                        .to_owned(),
+                );
                 is_int.push(false);
                 spec_slots.push(None);
             }
@@ -571,7 +579,10 @@ pub(crate) fn build_expanded_profile_layout(
                     .map(|s| s.trim())
                     .filter(|s| !s.is_empty())
                     .map_or_else(
-                        || format!("extra_{slot_1based}"),
+                        // `s% profile_extra_name(i) = 'profile_extra_'//i`
+                        // (`star/private/init.f90:396-405`), read at
+                        // `profile.f90:815-817`.
+                        || format!("profile_extra_{slot_1based}"),
                         ToOwned::to_owned,
                     );
                 names.push(col_name);
@@ -580,11 +591,11 @@ pub(crate) fn build_expanded_profile_layout(
             }
         }
     }
-    ExpandedProfileLayout {
+    Ok(ExpandedProfileLayout {
         names,
         is_int,
         spec_slots,
-    }
+    })
 }
 
 /// Evaluates [`NuclideProfileProp`] for zone `k` (`getval_for_profile`,
@@ -595,18 +606,28 @@ pub(crate) fn eval_nuclide_prop(
     cid: usize,
     slot: Option<usize>,
     k: usize,
-    extras: &ProfileEvalExtras<'_>,
 ) -> Result<f64, StarError> {
     let species = model.species;
-    let diff_idx = |j: usize| k * species + j;
+    // `s% <array>(ii, k)` for species slot `ii`; zero when the isotope is not
+    // in the net (`ii == 0`), as upstream leaves `val = 0`.
+    let at = |arr: &[f64], array: &str| -> Result<f64, StarError> {
+        let Some(j) = slot else { return Ok(0.0) };
+        arr.get(k * species + j).copied().ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "profile {prop:?} column: zone {} of `{array}` was never set \
+                 in SPYRES (star/private/profile_getval.f90:324-369, #169, \
+                 #1616)",
+                k + 1
+            ))
+        })
+    };
+    let diffusion = model.controls.do_element_diffusion;
     let val = match prop {
-        NuclideProfileProp::Xadot => slot.map_or(0.0, |j| {
-            model.cell_xa(k)[j]
-                - model.xa_start.get(diff_idx(j)).copied().unwrap_or(0.0)
-        }),
-        NuclideProfileProp::Xaprev => slot.map_or(0.0, |j| {
-            model.xa_start.get(diff_idx(j)).copied().unwrap_or(0.0)
-        }),
+        NuclideProfileProp::Xadot => match slot {
+            Some(j) => model.cell_xa(k)[j] - at(&model.xa_start, "xa_start")?,
+            None => 0.0,
+        },
+        NuclideProfileProp::Xaprev => at(&model.xa_start, "xa_start")?,
         NuclideProfileProp::Ionization => {
             let catalog = NuclideCatalog::builtin_ref();
             eval_typical_charge(
@@ -626,109 +647,77 @@ pub(crate) fn eval_nuclide_prop(
                 ))
             })?
         }
+        _ if !diffusion && prop != NuclideProfileProp::LogConcentration => 0.0,
         NuclideProfileProp::TypicalCharge => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model
-                    .aux
-                    .typical_charge
-                    .get(diff_idx(j))
-                    .copied()
-                    .unwrap_or(0.0)
-            })
+            at(&model.aux.typical_charge, "typical_charge")?
         }
-        NuclideProfileProp::Edv => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model.aux.edv.get(diff_idx(j)).copied().unwrap_or(0.0)
-            })
-        }
+        NuclideProfileProp::Edv => at(&model.aux.edv, "edv")?,
         NuclideProfileProp::ExtraDiffusionFactor => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
+            // `s% extra_diffusion_factor(ii, k)` (`profile_getval.f90:344-
+            // 347`) is filled by the `other_diffusion_factor` hook inside
+            // the element-diffusion solve (`diffusion_support.f90:119`);
+            // SPYRES does not keep it on the model.
+            if slot.is_none() {
+                0.0
+            } else {
+                return Err(crate::io::profile::eval::not_ported(
+                    "extra_diffusion_factor",
+                    "s% extra_diffusion_factor(ii,k) \
+                     (star/private/diffusion_support.f90:119)",
+                    "P8_star_physics_mesh",
+                ));
             }
-            slot.map_or(0.0, |j| {
-                extras
-                    .extra_diffusion_factor
-                    .and_then(|v| v.get(diff_idx(j)).copied())
-                    .unwrap_or(0.0)
-            })
         }
-        NuclideProfileProp::VRad => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model.aux.v_rad.get(diff_idx(j)).copied().unwrap_or(0.0)
-            })
-        }
+        NuclideProfileProp::VRad => at(&model.aux.v_rad, "v_rad")?,
         NuclideProfileProp::LogGRad => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
+            if slot.is_some() {
+                safe_log10(at(&model.aux.g_rad, "g_rad")?)
+            } else {
+                0.0
             }
-            slot.map_or(0.0, |j| {
-                safe_log10(
-                    model.aux.g_rad.get(diff_idx(j)).copied().unwrap_or(0.0),
-                )
-            })
         }
         NuclideProfileProp::LogConcentration => {
             slot.map_or(0.0, |j| get_log_concentration(model, j, k))
         }
         NuclideProfileProp::DiffusionDx => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model
-                    .aux
-                    .diffusion_dx
-                    .get(diff_idx(j))
-                    .copied()
-                    .unwrap_or(0.0)
-            })
+            at(&model.aux.diffusion_dx, "diffusion_dX")?
         }
         NuclideProfileProp::DiffusionD => {
-            if !model.controls.do_element_diffusion {
-                return Ok(0.0);
-            }
-            slot.map_or(0.0, |j| {
-                model
-                    .aux
-                    .diffusion_d_self
-                    .get(diff_idx(j))
-                    .copied()
-                    .unwrap_or(0.0)
-            })
+            at(&model.aux.diffusion_d_self, "diffusion_D_self")?
         }
     };
     Ok(val)
 }
 
-/// Evaluates `RateProfileKind` (`rate(i, k) * dm(k)`) for 0-based net reaction
-/// index `rxn_idx_0based` at zone `k` (`star/private/profile_getval.f90:312-323`).
-#[must_use]
+/// `s% <rate>(i, k) * s% dm(k)` for 0-based net reaction `rxn_idx_0based`
+/// at zone `k` (`star/private/profile_getval.f90:312-323`), reading the
+/// arrays `save_rates` stored (`star/private/net.f90:790-811`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] when the net has not stored rates
+/// for that reaction and zone.
 pub(crate) fn eval_rate_prop(
     model: &StarModel,
     kind: RateProfileKind,
     rxn_idx_0based: usize,
-    num_reactions: usize,
     k: usize,
-    extras: &ProfileEvalExtras<'_>,
-) -> f64 {
-    let arr = match kind {
-        RateProfileKind::Raw => extras.raw_rate,
-        RateProfileKind::Screened => extras.screened_rate,
-        RateProfileKind::EpsNuc => extras.eps_nuc_rate,
-        RateProfileKind::EpsNeu => extras.eps_neu_rate,
+) -> Result<f64, StarError> {
+    use crate::state::zone_rates::ZoneRateKind;
+    let zk = match kind {
+        RateProfileKind::Raw => ZoneRateKind::Raw,
+        RateProfileKind::Screened => ZoneRateKind::Screened,
+        RateProfileKind::EpsNuc => ZoneRateKind::EpsNuc,
+        RateProfileKind::EpsNeu => ZoneRateKind::EpsNeu,
     };
-    arr.and_then(|v| v.get(k * num_reactions + rxn_idx_0based).copied())
-        .unwrap_or(0.0)
-        * model.dm[k]
+    let v = model.zone_rates.get(zk, rxn_idx_0based, k).ok_or_else(|| {
+        StarError::InvalidInput(format!(
+            "rate column: reaction {} at zone {} has no rate stored by \
+             save_rates (star/private/net.f90:790-811)",
+            rxn_idx_0based + 1,
+            k + 1
+        ))
+    })?;
+    Ok(v * model.dm[k])
 }
 
 /// Evaluates a single non-bulk [`ProfileColumnSpec`] cell at zero-based zone `k`,
@@ -746,9 +735,7 @@ pub(crate) fn eval_profile_spec_cell(
 ) -> Result<(), StarError> {
     match sp {
         ProfileColumnSpec::Scalar(name) => {
-            emit(eval_profile_scalar_with_extras(
-                name, model, ctx, prefixes, k, extras,
-            ));
+            emit(eval_profile_scalar(name, model, ctx, prefixes, k)?);
         }
         ProfileColumnSpec::AddAbundances => {
             for &x in model.cell_xa(k) {
@@ -769,45 +756,43 @@ pub(crate) fn eval_profile_spec_cell(
             emit(MesaCellValue::Float(v));
         }
         ProfileColumnSpec::CategoryEps(cid) => {
-            let v = model
-                .aux
-                .eps_nuc_categories
-                .get(k)
-                .map_or(0.0, |c| c[cid - 1]);
+            let v = eps_nuc_category_at(model, *cid, k)?;
             emit(MesaCellValue::Float(v));
         }
         ProfileColumnSpec::NuclideProp(prop, cid, _) => {
-            let v = eval_nuclide_prop(model, *prop, *cid, slot, k, extras)?;
+            let v = eval_nuclide_prop(model, *prop, *cid, slot, k)?;
             emit(MesaCellValue::Float(v));
         }
-        ProfileColumnSpec::RateProp(kind, _) => {
-            let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-            let v = slot.map_or(0.0, |idx| {
-                eval_rate_prop(model, *kind, idx, num_rxn, k, extras)
-            });
+        ProfileColumnSpec::RateProp(kind, rname) => {
+            // `s% <rate>(s% net_reaction(id), k)`; a reaction not in the net
+            // reads `net_reaction(0)` (`profile_getval.f90:312-323`, #169).
+            let idx = slot.ok_or_else(|| {
+                StarError::InvalidInput(format!(
+                    "profile rate column `{rname}`: reaction not in the \
+                     run's net (star/private/profile_getval.f90:312-323, \
+                     #169)"
+                ))
+            })?;
+            let v = eval_rate_prop(model, *kind, idx, k)?;
             emit(MesaCellValue::Float(v));
         }
         ProfileColumnSpec::AddRates(kind) => {
-            if let Some(g) = extras.net {
-                for r in 0..g.num_reactions {
-                    emit(MesaCellValue::Float(eval_rate_prop(
-                        model,
-                        *kind,
-                        r,
-                        g.num_reactions,
-                        k,
-                        extras,
-                    )));
-                }
+            let g = extras.net.ok_or_else(|| {
+                StarError::InvalidInput(String::from(
+                    "add_*_rates profile columns need the run's net \
+                     (star/private/profile.f90:640-650)",
+                ))
+            })?;
+            for r in 0..g.num_reactions {
+                emit(MesaCellValue::Float(eval_rate_prop(model, *kind, r, k)?));
             }
         }
         ProfileColumnSpec::Extra(slot_1based) => {
-            let v = extras
-                .profile_extra
-                .get(slot_1based - 1)
-                .and_then(|col| col.get(k).copied())
-                .unwrap_or(0.0);
-            emit(MesaCellValue::Float(v));
+            emit(MesaCellValue::Float(profile_extra_at(
+                extras,
+                *slot_1based,
+                k,
+            )?));
         }
     }
     Ok(())
@@ -827,6 +812,11 @@ pub fn do_get_data_for_profile_columns_with_extras(
     extra_cols: &[(&str, &[f64])],
     extras: &ProfileEvalExtras<'_>,
 ) -> Result<ProfileColumnData, StarError> {
+    let model_net = net_for_rate_columns(model, specs, extras)?;
+    let extras = &ProfileEvalExtras {
+        net: model_net.as_deref().or(extras.net),
+        ..*extras
+    };
     let nz = model.nz;
     if nz == 0 {
         return Err(StarError::InvalidInput(String::from(
@@ -836,7 +826,7 @@ pub fn do_get_data_for_profile_columns_with_extras(
     }
 
     let ctx = StepReportContext::compute_checked(model)?;
-    let prefixes = ProfilePrefixCache::build(model, &ctx, specs);
+    let prefixes = ProfilePrefixCache::build(model, &ctx, specs)?;
     let max_zones = model.controls.output.max_num_profile_zones;
     let n_rows = if max_zones > 1 {
         nz.min(max_zones as usize)
@@ -845,7 +835,7 @@ pub fn do_get_data_for_profile_columns_with_extras(
     };
 
     let layout =
-        build_expanded_profile_layout(model, &ctx, &prefixes, specs, extras);
+        build_expanded_profile_layout(model, &ctx, &prefixes, specs, extras)?;
     let mut names = layout.names;
     let mut is_int = layout.is_int;
     for (name, _) in extra_cols {
@@ -886,7 +876,10 @@ pub fn do_get_data_for_profile_columns_with_extras(
             )?;
         }
         for (_, extra_vals) in extra_cols {
-            let v = extra_vals.get(kk).copied().unwrap_or(f64::NAN);
+            let v = extra_vals
+                .get(kk)
+                .copied()
+                .ok_or_else(|| extra_col_unset(kk))?;
             vals[col].push(v);
             col += 1;
         }
@@ -900,30 +893,127 @@ pub fn do_get_data_for_profile_columns_with_extras(
     })
 }
 
+/// The run's net when `specs` hold rate columns and the caller gave none
+/// (`s% net_handle`, read by `star/private/profile_getval.f90:312-323` and
+/// `profile.f90:640-650`).
+///
+/// # Errors
+/// As [`crate::micro::micro::resolve_model_net`].
+pub(crate) fn net_for_rate_columns(
+    model: &StarModel,
+    specs: &[ProfileColumnSpec],
+    extras: &ProfileEvalExtras<'_>,
+) -> Result<Option<std::sync::Arc<NetGeneralInfo>>, StarError> {
+    let has_rates = specs.iter().any(|s| {
+        matches!(
+            s,
+            ProfileColumnSpec::RateProp(..) | ProfileColumnSpec::AddRates(_)
+        )
+    });
+    if has_rates && extras.net.is_none() {
+        crate::micro::micro::resolve_model_net(model).map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
+/// `s% eps_nuc_categories(i, k)` for 1-based category `cid` at zero-based
+/// zone `k` (`star/private/profile_getval.f90:382-384`).
+fn eps_nuc_category_at(
+    model: &StarModel,
+    cid: usize,
+    k: usize,
+) -> Result<f64, StarError> {
+    model
+        .aux
+        .eps_nuc_categories
+        .get(k)
+        .and_then(|c| c.get(cid.wrapping_sub(1)).copied())
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "profile category column {cid}: zone {} of \
+                 eps_nuc_categories was never set in SPYRES \
+                 (star/private/profile_getval.f90:382-384, #169, #1616)",
+                k + 1
+            ))
+        })
+}
+
+/// `s% profile_extra(k, i)` (`star/private/profile_getval.f90:308-310`).
+/// Upstream allocates the array (`alloc.f90:1378-1386`) and only a user's
+/// `run_star_extras` fills it; a column nobody supplied was never set.
+fn profile_extra_at(
+    extras: &ProfileEvalExtras<'_>,
+    slot_1based: usize,
+    k: usize,
+) -> Result<f64, StarError> {
+    extras
+        .profile_extra
+        .get(slot_1based.wrapping_sub(1))
+        .and_then(|col| col.get(k).copied())
+        .ok_or_else(|| {
+            StarError::InvalidInput(format!(
+                "profile column `extra {slot_1based}`: s% \
+                 profile_extra(k,{slot_1based}) was never set at zone {} \
+                 (star/private/profile_getval.f90:308-310, #169)",
+                k + 1
+            ))
+        })
+}
+
+/// Error for a `data_for_extra_profile_columns` column shorter than the
+/// zones written (`star/private/profile.f90:899-905`).
+fn extra_col_unset(k: usize) -> StarError {
+    StarError::InvalidInput(format!(
+        "extra profile column has no value at zone {} \
+         (star/private/profile.f90:899-905, #169)",
+        k + 1
+    ))
+}
+
+/// Error for a rotation array SPYRES has not filled at zone `k`.
+fn rot_unset(k: usize) -> StarError {
+    StarError::InvalidInput(format!(
+        "if_rot: zone {} of a rotation array was never set in SPYRES \
+         (star/private/profile_getval.f90:2433-2462, #169, #1616)",
+        k + 1
+    ))
+}
+
 /// Rotational accessor returning `arr[k]` when `rotation_flag`, else `alt`
 /// (`getval_for_profile::if_rot`, `star/private/profile_getval.f90:2433-2446`).
-#[must_use]
-pub fn if_rot(model: &StarModel, arr: &[f64], k: usize, alt: f64) -> f64 {
+///
+/// # Errors
+/// [`StarError::InvalidInput`] when `rotation_flag` is set and SPYRES never
+/// filled `arr` at zone `k`.
+pub fn if_rot(
+    model: &StarModel,
+    arr: &[f64],
+    k: usize,
+    alt: f64,
+) -> Result<f64, StarError> {
     if model.controls.rotation_flag {
-        arr.get(k).copied().unwrap_or(alt)
+        arr.get(k).copied().ok_or_else(|| rot_unset(k))
     } else {
-        alt
+        Ok(alt)
     }
 }
 
 /// Rotational AD accessor unwrapping `arr[k].val` when `rotation_flag`, else `alt`
 /// (`getval_for_profile::if_rot_ad`, `star/private/profile_getval.f90:2449-2462`).
-#[must_use]
+///
+/// # Errors
+/// As [`if_rot`].
 pub fn if_rot_ad(
     model: &StarModel,
     arr: &[StarAdOrder1],
     k: usize,
     alt: f64,
-) -> f64 {
+) -> Result<f64, StarError> {
     if model.controls.rotation_flag {
-        arr.get(k).map_or(alt, |v| v.val)
+        arr.get(k).map(|v| v.val).ok_or_else(|| rot_unset(k))
     } else {
-        alt
+        Ok(alt)
     }
 }
 
@@ -955,10 +1045,12 @@ pub fn get_lconv(model: &StarModel, k: usize) -> f64 {
     if k == 0 {
         return 0.0;
     }
+    // `RspState::resize` and `MixingState::resize` size both arrays to `nz`
+    // with the zones, as `alloc.f90` does upstream.
     if model.controls.rsp2_flag || model.controls.rsp_flag {
-        model.aux.rsp.lc_rsp.get(k).copied().unwrap_or(0.0)
+        model.aux.rsp.lc_rsp[k]
     } else {
-        model.aux.mixing.l_conv.get(k).copied().unwrap_or(0.0)
+        model.aux.mixing.l_conv[k]
     }
 }
 
@@ -1062,10 +1154,11 @@ pub fn get_w(model: &StarModel, k: usize) -> f64 {
 /// (`get_etrb`, `star/private/auto_diff_support.f90:390-394`).
 #[must_use]
 pub fn get_etrb(model: &StarModel, k: usize) -> f64 {
+    // Both arrays are sized to `nz` with the zones (`HydroAux::resize`).
     if model.layout.i_w.is_some() {
-        model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0)
+        model.aux.rsp.et_rsp[k]
     } else {
-        model.aux.etrb.get(k).copied().unwrap_or(0.0)
+        model.aux.etrb[k]
     }
 }
 
@@ -1078,7 +1171,7 @@ pub fn get_log_concentration(
     j_0based: usize,
     k_0based: usize,
 ) -> f64 {
-    if model.chem_id.get(j_0based).copied().unwrap_or(0) == 0 {
+    if model.chem_id[j_0based] == 0 {
         return -1.0e99;
     }
     let cat = NuclideCatalog::builtin_ref();
@@ -1097,120 +1190,98 @@ pub fn get_log_concentration(
     safe_log10(c)
 }
 
-/// Parses a single `profile_columns` token sequence (`do1_profile_spec` in
-/// `star/private/profile_getval.f90:65-216`) into upstream integer spec IDs.
+/// Upstream integer code of a [`ProfileColumnSpec`] returned by
+/// `do1_profile_spec` (`star/private/profile_getval.f90:40-62`).
+fn profile_spec_code(
+    spec: &ProfileColumnSpec,
+    net: &NetGeneralInfo,
+) -> Result<usize, StarError> {
+    Ok(match spec {
+        ProfileColumnSpec::Scalar(name) => {
+            do_get_profile_id(&profile_column_names_init()?, name)
+        }
+        ProfileColumnSpec::AddAbundances => ADD_ABUNDANCES,
+        ProfileColumnSpec::AddLogAbundances => ADD_LOG_ABUNDANCES,
+        ProfileColumnSpec::Nuclide(cid, _) => ABUNDANCE_OFFSET + cid,
+        ProfileColumnSpec::LogNuclide(cid, _) => LOG_ABUNDANCE_OFFSET + cid,
+        ProfileColumnSpec::CategoryEps(c) => CATEGORY_OFFSET + c,
+        ProfileColumnSpec::NuclideProp(prop, cid, _) => {
+            let offset = match prop {
+                NuclideProfileProp::Xadot => XADOT_OFFSET,
+                NuclideProfileProp::Xaprev => XAPREV_OFFSET,
+                NuclideProfileProp::Ionization => IONIZATION_OFFSET,
+                NuclideProfileProp::TypicalCharge => TYPICAL_CHARGE_OFFSET,
+                NuclideProfileProp::Edv => EDV_OFFSET,
+                NuclideProfileProp::ExtraDiffusionFactor => {
+                    EXTRA_DIFFUSION_FACTOR_OFFSET
+                }
+                NuclideProfileProp::VRad => V_RAD_OFFSET,
+                NuclideProfileProp::LogGRad => LOG_G_RAD_OFFSET,
+                NuclideProfileProp::LogConcentration => {
+                    LOG_CONCENTRATION_OFFSET
+                }
+                NuclideProfileProp::DiffusionDx => DIFFUSION_DX_OFFSET,
+                NuclideProfileProp::DiffusionD => DIFFUSION_D_OFFSET,
+            };
+            offset + cid
+        }
+        ProfileColumnSpec::RateProp(kind, rate) => {
+            do1_rate(net, rate_offset(*kind), rate)?
+        }
+        ProfileColumnSpec::AddRates(kind) => rate_offset(*kind),
+        ProfileColumnSpec::Extra(n) => EXTRA_OFFSET + n,
+    })
+}
+
+const fn rate_offset(kind: RateProfileKind) -> usize {
+    match kind {
+        RateProfileKind::Raw => RAW_RATE_OFFSET,
+        RateProfileKind::Screened => SCREENED_RATE_OFFSET,
+        RateProfileKind::EpsNuc => EPS_NUC_RATE_OFFSET,
+        RateProfileKind::EpsNeu => EPS_NEU_RATE_OFFSET,
+    }
+}
+
+/// `do1_profile_spec` (`star/private/profile_getval.f90:65-216`) on the
+/// tokens `toks` (joined with blanks and read with upstream's `token`):
+/// the upstream integer spec and the number of tokens used.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] on unknown tokens or missing/bad suffix
-/// arguments (`nuclide`, `rate`, `extra`).
+/// Returns [`StarError::InvalidInput`] when the first token is not a name
+/// and for every item upstream rejects (unknown names, bad nuclide or rate
+/// names, a bad `extra` number).
 pub fn do1_profile_spec(
     toks: &[&str],
     net: &NetGeneralInfo,
 ) -> Result<(usize, usize), StarError> {
-    let first = toks.first().copied().unwrap_or("");
-    if first.is_empty() {
-        return Err(StarError::InvalidInput(String::from(
-            "do1_profile_spec: empty token stream (star/private/profile_getval.f90:65-216)",
+    let text = toks.join(" ");
+    let Some(res) = do1_profile_spec_text(&text, net) else {
+        return Err(StarError::InvalidInput(format!(
+            "do1_profile_spec: {text:?} does not start with a name \
+             (star/private/profile_getval.f90:232-235)"
         )));
-    }
-    let canon = match_profile_scalar(first).unwrap_or(first);
-    let reg = profile_column_names_init()?;
-    let id = do_get_profile_id(&reg, canon);
-    if id > 0 {
-        return Ok((id, 1));
-    }
-
-    let low = first.to_ascii_lowercase();
-    let cat = NuclideCatalog::builtin_ref();
-    let nuclide_offset = match low.as_str() {
-        "xadot" => Some(XADOT_OFFSET),
-        "xaprev" => Some(XAPREV_OFFSET),
-        "ionization" => Some(IONIZATION_OFFSET),
-        "typical_charge" => Some(TYPICAL_CHARGE_OFFSET),
-        "edv" => Some(EDV_OFFSET),
-        "extra_diffusion_factor" => Some(EXTRA_DIFFUSION_FACTOR_OFFSET),
-        "v_rad" => Some(V_RAD_OFFSET),
-        "log_g_rad" => Some(LOG_G_RAD_OFFSET),
-        "log_concentration" => Some(LOG_CONCENTRATION_OFFSET),
-        "diffusion_dx" => Some(DIFFUSION_DX_OFFSET),
-        "diffusion_d" => Some(DIFFUSION_D_OFFSET),
-        "log" => Some(LOG_ABUNDANCE_OFFSET),
-        _ => None,
     };
-    if let Some(offset) = nuclide_offset {
-        let iso = toks.get(1).copied().ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "do1_profile_spec: missing iso token after {first:?} \
-                 (star/private/profile_getval.f90:181-195)"
-            ))
-        })?;
-        let cid = cat.get_nuclide_index(iso).ok_or_else(|| {
-            StarError::InvalidInput(format!("bad iso name: {iso}"))
-        })?;
-        return Ok((offset + cid, 2));
-    }
-
-    if let Some(kind) = RateProfileKind::from_prefix(&low) {
-        let rate = toks.get(1).copied().ok_or_else(|| {
-            StarError::InvalidInput(format!(
-                "do1_profile_spec: missing rate token after {first:?} \
-                 (star/private/profile_getval.f90:197-213)"
-            ))
-        })?;
-        let offset = match kind {
-            RateProfileKind::Raw => RAW_RATE_OFFSET,
-            RateProfileKind::Screened => SCREENED_RATE_OFFSET,
-            RateProfileKind::EpsNuc => EPS_NUC_RATE_OFFSET,
-            RateProfileKind::EpsNeu => EPS_NEU_RATE_OFFSET,
-        };
-        let spec = do1_rate(net, offset, rate)?;
-        return Ok((spec, 2));
-    }
-
-    if low == "extra" {
-        let num_str = toks.get(1).copied().ok_or_else(|| {
-            StarError::InvalidInput(String::from(
-                "do1_profile_spec: missing extra index (star/private/profile_getval.f90:146-157)",
-            ))
-        })?;
-        let num: usize = num_str.parse().map_err(|_| {
-            StarError::InvalidInput(format!(
-                "failed to find valid integer for extra: {num_str}"
-            ))
-        })?;
-        if num == 0 || num > MAX_NUM_PROFILE_EXTRAS {
-            return Err(StarError::InvalidInput(format!(
-                "failed to find valid integer for extra: {num}"
-            )));
-        }
-        return Ok((EXTRA_OFFSET + num, 2));
-    }
-
-    if let Some(cid) = cat.get_nuclide_index(&low) {
-        return Ok((ABUNDANCE_OFFSET + cid, 1));
-    }
-    let rc = category_id(&low);
-    if rc > 0 {
-        return Ok((CATEGORY_OFFSET + rc, 1));
-    }
-
-    Err(StarError::InvalidInput(format!(
-        "failed to recognize item for profile columns: {first}"
-    )))
+    let (spec, used) = res?;
+    Ok((profile_spec_code(&spec, net)?, used))
 }
 
-/// Resolves a profile column string to its encoded upstream integer spec ID,
-/// checking standard profile columns, prefixes, nuclides, categories, and
-/// `extra_profile_col_names` (`get_profile_id` in `star/private/profile_getval.f90:219-246`).
+/// Resolves a profile column name to its upstream integer spec, checking
+/// `do1_profile_spec` and then `extra_profile_col_names`
+/// (`get_profile_id` in `star/private/profile_getval.f90:219-246`). `name`
+/// is read with upstream's `token`, so it may hold an item and its argument
+/// (`"xadot h1"`).
 #[must_use]
 pub fn get_profile_id(
     name: &str,
     net: &NetGeneralInfo,
     extra_col_names: &[&str],
 ) -> Option<usize> {
-    let toks: Vec<&str> = name.split_whitespace().collect();
-    if let Ok((spec, _)) = do1_profile_spec(&toks, net) {
-        return Some(spec);
+    // `t /= name_token` gives `spec = -1` (`:232-235`).
+    let res = do1_profile_spec_text(name, net)?;
+    if let Ok((spec, _)) = res {
+        if let Ok(code) = profile_spec_code(&spec, net) {
+            return Some(code);
+        }
     }
     extra_col_names
         .iter()
@@ -1241,10 +1312,12 @@ pub fn get_profile_val(
     let k = k_1based - 1;
     if spec_id > MAX_PROFILE_OFFSET {
         let extra_idx = spec_id - MAX_PROFILE_OFFSET - 1;
-        return Ok(extra_col_vals
+        // `s% extra_profile_col_vals(k, id - max_profile_offset)`
+        // (`star/private/profile_getval.f90:254-256`).
+        return extra_col_vals
             .get(extra_idx)
             .and_then(|col| col.get(k).copied())
-            .unwrap_or(0.0));
+            .ok_or_else(|| extra_col_unset(k));
     }
 
     let ctx = StepReportContext::compute_checked(model)?;
@@ -1253,48 +1326,16 @@ pub fn get_profile_val(
         ProfileColumnSpec::Extra(spec_id - EXTRA_OFFSET)
     } else if spec_id > EPS_NEU_RATE_OFFSET {
         let idx = spec_id - EPS_NEU_RATE_OFFSET - 1;
-        let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-        return Ok(eval_rate_prop(
-            model,
-            RateProfileKind::EpsNeu,
-            idx,
-            num_rxn,
-            k,
-            extras,
-        ));
+        return eval_rate_prop(model, RateProfileKind::EpsNeu, idx, k);
     } else if spec_id > EPS_NUC_RATE_OFFSET {
         let idx = spec_id - EPS_NUC_RATE_OFFSET - 1;
-        let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-        return Ok(eval_rate_prop(
-            model,
-            RateProfileKind::EpsNuc,
-            idx,
-            num_rxn,
-            k,
-            extras,
-        ));
+        return eval_rate_prop(model, RateProfileKind::EpsNuc, idx, k);
     } else if spec_id > SCREENED_RATE_OFFSET {
         let idx = spec_id - SCREENED_RATE_OFFSET - 1;
-        let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-        return Ok(eval_rate_prop(
-            model,
-            RateProfileKind::Screened,
-            idx,
-            num_rxn,
-            k,
-            extras,
-        ));
+        return eval_rate_prop(model, RateProfileKind::Screened, idx, k);
     } else if spec_id > RAW_RATE_OFFSET {
         let idx = spec_id - RAW_RATE_OFFSET - 1;
-        let num_rxn = extras.net.map_or(0, |g| g.num_reactions);
-        return Ok(eval_rate_prop(
-            model,
-            RateProfileKind::Raw,
-            idx,
-            num_rxn,
-            k,
-            extras,
-        ));
+        return eval_rate_prop(model, RateProfileKind::Raw, idx, k);
     } else if spec_id > DIFFUSION_D_OFFSET {
         let cid = spec_id - DIFFUSION_D_OFFSET;
         return eval_nuclide_prop(
@@ -1303,7 +1344,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > DIFFUSION_DX_OFFSET {
         let cid = spec_id - DIFFUSION_DX_OFFSET;
@@ -1313,7 +1353,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > LOG_CONCENTRATION_OFFSET {
         let cid = spec_id - LOG_CONCENTRATION_OFFSET;
@@ -1323,7 +1362,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > LOG_G_RAD_OFFSET {
         let cid = spec_id - LOG_G_RAD_OFFSET;
@@ -1333,7 +1371,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > V_RAD_OFFSET {
         let cid = spec_id - V_RAD_OFFSET;
@@ -1343,7 +1380,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > EXTRA_DIFFUSION_FACTOR_OFFSET {
         let cid = spec_id - EXTRA_DIFFUSION_FACTOR_OFFSET;
@@ -1353,7 +1389,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > EDV_OFFSET {
         let cid = spec_id - EDV_OFFSET;
@@ -1363,7 +1398,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > TYPICAL_CHARGE_OFFSET {
         let cid = spec_id - TYPICAL_CHARGE_OFFSET;
@@ -1373,7 +1407,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > IONIZATION_OFFSET {
         let cid = spec_id - IONIZATION_OFFSET;
@@ -1383,7 +1416,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > XAPREV_OFFSET {
         let cid = spec_id - XAPREV_OFFSET;
@@ -1393,7 +1425,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > XADOT_OFFSET {
         let cid = spec_id - XADOT_OFFSET;
@@ -1403,7 +1434,6 @@ pub fn get_profile_val(
             cid,
             iso_slot_for_chem_id(model, cid),
             k,
-            extras,
         );
     } else if spec_id > LOG_ABUNDANCE_OFFSET {
         let cid = spec_id - LOG_ABUNDANCE_OFFSET;
@@ -1415,12 +1445,7 @@ pub fn get_profile_val(
             .map_or(0.0, |j| model.cell_xa(k)[j]));
     } else if spec_id > CATEGORY_OFFSET {
         let cat = spec_id - CATEGORY_OFFSET;
-        return Ok(model
-            .aux
-            .eps_nuc_categories
-            .get(k)
-            .and_then(|c| c.get(cat - 1).copied())
-            .unwrap_or(0.0));
+        return eps_nuc_category_at(model, cat, k);
     } else {
         let name = PROFILE_COLUMNS
             .iter()
@@ -1436,9 +1461,9 @@ pub fn get_profile_val(
 
     let spec_arr = [spec_obj];
     let prefixes = if matches!(spec_arr[0], ProfileColumnSpec::Scalar(_)) {
-        ProfilePrefixCache::build(model, &ctx, &spec_arr)
+        ProfilePrefixCache::build(model, &ctx, &spec_arr)?
     } else {
-        ProfilePrefixCache::build(model, &ctx, &dummy_specs)
+        ProfilePrefixCache::build(model, &ctx, &dummy_specs)?
     };
     let mut out = 0.0;
     eval_profile_spec_cell(
@@ -1610,14 +1635,16 @@ mod tests {
             model.xa[k * model.species] = 0.7;
             model.xa[k * model.species + 1] = 0.3;
         }
-        let raw_rate = vec![2.5_f64; 6 * rxn_len];
+        model.zone_rates.ensure(6, rxn_len);
+        let st = model.zone_rates.stride();
+        for k in 0..6 {
+            model.zone_rates.data[k * st..k * st + rxn_len].fill(2.5);
+        }
         let extra0 = vec![42.0_f64; 6];
         let extras = ProfileEvalExtras {
             profile_extra: &[&extra0],
             profile_extra_names: &["my_extra"],
             net: Some(net),
-            raw_rate: Some(&raw_rate),
-            ..ProfileEvalExtras::default()
         };
 
         let (id_xadot, used_xadot) =
@@ -1681,6 +1708,61 @@ mod tests {
         let index_path = dir.join("profiles.index");
         let reloaded = read_profiles_info(&index_path, 1);
         assert_eq!(reloaded.entries.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A later run sharing `LOGS` continues the earlier run's
+    /// `profiles.index` (`do_save_profiles`, `star/private/profile.f90:972-
+    /// 997`): `star/make_o_ne_wd` part 01 leaves models 1010 and 1099 as
+    /// profiles 1 and 2, so part 02's first save at model 1100 keeps both
+    /// (`make_room_for_profile_info`, `:1095-1110`) and takes profile 3,
+    /// as MESA 26.4.1's stored part 02 `profiles.index` records.
+    #[test]
+    fn save_profile_reading_index_with_earlier_run_index_continues_numbering() {
+        use crate::io::log_reader::read_profiles_info;
+        use crate::io::profile::ProfilesIndex;
+
+        let mut model = profile_model();
+        let specs = [
+            ProfileColumnSpec::Scalar("zone"),
+            ProfileColumnSpec::Scalar("mass"),
+        ];
+        let dir = std::env::temp_dir()
+            .join("spyres_profiles_index_continuation_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("log dir");
+        let index_path = dir.join("profiles.index");
+        std::fs::write(
+            &index_path,
+            "           2 models.    lines hold model number, priority, and \
+             profile number.\n        1010           2           1\n        \
+             1099           3           2\n",
+        )
+        .expect("part 01 index");
+        model.model_number = 1100;
+        let ctx = StepReportContext::compute_checked(&model).expect("ctx");
+        // A fresh in-memory index, as at the start of part 02.
+        let mut idx = ProfilesIndex::default();
+        let path = idx
+            .save_profile_reading_index(
+                &model,
+                &specs,
+                &ctx,
+                &dir,
+                2,
+                &[],
+                &[],
+                &ProfileEvalExtras::default(),
+            )
+            .expect("save profile");
+        assert_eq!(path, dir.join("profile3.data"));
+        let reloaded = read_profiles_info(&index_path, 100);
+        let rows: Vec<(usize, i32, usize)> = reloaded
+            .entries
+            .iter()
+            .map(|e| (e.model_number, e.priority, e.profile_number))
+            .collect();
+        assert_eq!(rows, vec![(1010, 2, 1), (1099, 3, 2), (1100, 2, 3)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

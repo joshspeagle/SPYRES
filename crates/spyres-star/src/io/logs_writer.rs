@@ -12,7 +12,7 @@ use crate::io::history::{
 };
 use crate::io::profile::writer::{
     format_star_profile_parts_with_extras_impl, validate_extra_profile_inputs,
-    write_pulse_data_sidecar,
+    write_profile_sidecars, zero_unused_velocity_and_omega, DELTA_PRIORITY,
 };
 use crate::io::profile::{
     default_star_profile_specs, resolve_star_profile_columns,
@@ -42,6 +42,14 @@ pub struct StarStepLogExtras<'a> {
 /// `profiles.index` incrementally according to `do_one_check_model`
 /// (`star/private/do_one_utils.f90:507-536, 1520-1540`) and
 /// `terminate_normal_evolve_loop` (`star/job/run_star_support.f90:783-806`).
+///
+/// `history_interval_override` is a diagnostic of the trace instrument and has
+/// no upstream counterpart: `Some(n)` adds a history row on every multiple of
+/// `n` on top of upstream's latched rows. It is set only when a run is asked
+/// not to respect intervals (`StarLogsOptions::from_target` with
+/// `respect_intervals = false`); the strict harness and the `case-run`
+/// harness mode always respect intervals, so on the strict path it is `None`
+/// and the history cadence is upstream's.
 pub struct StarLogsWriter {
     log_dir: PathBuf,
     output_root: PathBuf,
@@ -53,6 +61,10 @@ pub struct StarLogsWriter {
     profiles_index: ProfilesIndex,
     history_interval_override: Option<usize>,
     write_profiles_override: Option<bool>,
+    /// The photo's filename words (`star/private/photo_out.f90:96-99`) as
+    /// the profile saves set them (`star/private/profile.f90:669, 706,
+    /// 1163-1184`).
+    photo_filenames: [String; 5],
 }
 
 /// Resolves the effective `history_interval` using `override_interval` when
@@ -233,8 +245,20 @@ impl StarLogsWriter {
             profiles_index,
             history_interval_override,
             write_profiles_override,
+            photo_filenames: Default::default(),
         };
         if model.job.profile_starting_model && write_profs {
+            // `save_profile` at the start of the run goes through
+            // `do_save_profiles`, which zeroes `v`, `u` and `omega` when
+            // their flags are off (`star/job/run_star_support.f90:482-487`,
+            // `star/private/profile.f90:960-962`). This constructor only
+            // reads the model, so the profile is written from a zeroed
+            // copy and the model itself keeps its arrays until the next
+            // profile save zeroes them (not verified against MESA for
+            // history columns that read `v`, `u` or `omega` in between).
+            let mut zeroed = model.clone();
+            zero_unused_velocity_and_omega(&mut zeroed);
+            let model = &zeroed;
             let (extra_hdr, extra_cols) = fetch_starting_profile_extras(model)?;
             let ctx = StepReportContext::compute_checked(model)?;
             out.profiles_index.save_profile_reading_index(
@@ -247,8 +271,70 @@ impl StarLogsWriter {
                 &extra_cols,
                 &ProfileEvalExtras::default(),
             )?;
+            out.note_profile_saved(model);
         }
         Ok(out)
+    }
+
+    /// Updates the photo's filename words after `do_save_profiles` wrote the
+    /// profile of `model`: `get_model_profile_filename` sets the profile,
+    /// controls and model names for the profile's slot
+    /// (`star/private/profile.f90:989, 1163-1184`), `do_profile_info` the
+    /// most recent profile (`:669`) and, with
+    /// `write_controls_info_with_profile`, the most recent controls file
+    /// (`:700-707`).
+    fn note_profile_saved(&mut self, model: &StarModel) {
+        let Some(n) = self
+            .profiles_index
+            .entries
+            .iter()
+            .find(|e| e.model_number == model.model_number)
+            .map(|e| e.profile_number)
+        else {
+            return;
+        };
+        let o = &model.controls.output;
+        let dir = o.log_directory.as_str();
+        let name = |prefix: &str, suffix: &str| {
+            crate::io::photo_mesa_build::mesa_log_filename(
+                dir, prefix, n, suffix,
+            )
+        };
+        let controls_name = name(
+            o.controls_data_prefix.as_str(),
+            o.controls_data_suffix.as_str(),
+        );
+        let profile_name = name(
+            o.profile_data_prefix.as_str(),
+            o.profile_data_suffix.as_str(),
+        );
+        self.photo_filenames[0].clone_from(&controls_name);
+        self.photo_filenames[1] =
+            name(o.model_data_prefix.as_str(), o.model_data_suffix.as_str());
+        self.photo_filenames[2] =
+            format!("{profile_name}{}", o.profile_data_header_suffix.trim());
+        if o.write_controls_info_with_profile {
+            self.photo_filenames[3] = controls_name;
+        }
+    }
+
+    /// Copies the photo words this writer owns into `ctx`: the filename
+    /// words and the history part (`star/private/photo_out.f90:96-99,
+    /// 141-157`).
+    ///
+    /// # Errors
+    /// As [`IncrementalHistoryWriter::photo_history_info`].
+    pub fn update_photo_context(
+        &self,
+        ctx: &mut crate::io::photo_mesa_build::MesaPhotoContext,
+    ) -> Result<(), StarError> {
+        ctx.filenames.clone_from(&self.photo_filenames);
+        if let Some(hw) = &self.history_writer {
+            if let Some(h) = hw.photo_history_info()? {
+                ctx.history = Some(h);
+            }
+        }
+        Ok(())
     }
 
     /// Creates a [`StarLogsWriter`] writing `history.data` directly to
@@ -284,6 +370,7 @@ impl StarLogsWriter {
             profiles_index: ProfilesIndex::default(),
             history_interval_override,
             write_profiles_override: Some(false),
+            photo_filenames: Default::default(),
         })
     }
 
@@ -360,64 +447,61 @@ impl StarLogsWriter {
     fn due_flags(
         &self,
         model: &StarModel,
-        is_first_step: bool,
         is_terminating: bool,
-    ) -> (bool, bool, bool) {
-        self.due_flags_inner(model, is_first_step, is_terminating, None)
+    ) -> (bool, bool) {
+        self.due_flags_inner(model, is_terminating, None)
     }
 
+    /// Profile and history writes of `finish_step`
+    /// (`star/private/evolve.f90:2318-2335`), which read the flags
+    /// `do_one_check_model` latched (`star/private/do_one_utils.f90:1520-1539`
+    /// through `set_save_profiles_info` and `get_history_info`, `:50-55,
+    /// 534`) and the first-model `need_to_update_history_now =
+    /// doing_first_model_of_run` (`star/private/evolve.f90:1942`). A normal
+    /// termination saves a priority-3 profile and sets
+    /// `need_to_update_history_now` before `finish_step`
+    /// (`star/job/run_star_support.f90:782-785`).
+    ///
+    /// A writer built with a `history_interval_override` (the trace
+    /// instrument's every-step history, never set by the strict harness)
+    /// also writes on multiples of that interval; it has no upstream
+    /// counterpart.
     fn due_flags_inner(
         &self,
         model: &StarModel,
-        is_first_step: bool,
         is_terminating: bool,
         hist_due_override: Option<bool>,
-    ) -> (bool, bool, bool) {
+    ) -> (bool, bool) {
         let o = &model.controls.output;
-        let hist_int = effective_history_interval(
-            o,
-            self.history_interval_override
-                .or(model.aux.step_hist.history_interval_override),
-        );
+        let sh = &model.aux.step_hist;
         let write_profs = self
             .write_profiles_override
             .unwrap_or(o.write_profiles_flag);
-        let mnum = model.model_number;
-        let match_prof_model =
-            o.profile_model >= 0 && (mnum as isize) == o.profile_model;
-        let latched_prof = model.aux.step_hist.need_to_save_profiles_now;
-        let latched_hist =
-            model.aux.step_hist.need_to_update_history_now && hist_int > 0;
-        let periodic_logged = (hist_int > 0 && mnum.is_multiple_of(hist_int))
-            || (o.terminal_interval > 0
-                && mnum.is_multiple_of(o.terminal_interval as usize));
-        let periodic_prof = periodic_logged
-            && (match_prof_model
-                || (o.profile_interval > 0
-                    && (is_first_step
-                        || mnum.is_multiple_of(o.profile_interval))));
         let prof_due =
-            write_profs && (is_terminating || latched_prof || periodic_prof);
+            write_profs && (is_terminating || sh.need_to_save_profiles_now);
+        let trace_due = self
+            .history_interval_override
+            .is_some_and(|n| n > 0 && model.model_number.is_multiple_of(n));
         let hist_due = self.history_writer.is_some()
             && hist_due_override.unwrap_or(
-                is_first_step
-                    || is_terminating
-                    || latched_hist
-                    || (hist_int > 0
-                        && (prof_due || mnum.is_multiple_of(hist_int))),
+                is_terminating || sh.need_to_update_history_now || trace_due,
             );
-        (prof_due, hist_due, match_prof_model)
+        (prof_due, hist_due)
     }
 
     /// Returns whether `record_step*` will write a `history.data` row on this step.
     #[must_use]
+    ///
+    /// `_is_first_step` is not read: the first model's history row comes
+    /// from `need_to_update_history_now = doing_first_model_of_run`
+    /// (`star/private/evolve.f90:1942`).
     pub fn is_history_due(
         &self,
         model: &StarModel,
-        is_first_step: bool,
+        _is_first_step: bool,
         is_terminating: bool,
     ) -> bool {
-        self.due_flags(model, is_first_step, is_terminating).1
+        self.due_flags(model, is_terminating).1
     }
 
     /// Returns whether `record_step*` will emit a `profileN.data` or termination
@@ -426,11 +510,10 @@ impl StarLogsWriter {
     pub fn is_profile_due(
         &self,
         model: &StarModel,
-        is_first_step: bool,
+        _is_first_step: bool,
         is_terminating: bool,
     ) -> bool {
-        let (prof_due, _, _) =
-            self.due_flags(model, is_first_step, is_terminating);
+        let (prof_due, _) = self.due_flags(model, is_terminating);
         let term_prof_due = is_terminating
             && self.write_profiles_override != Some(false)
             && model.job.write_profile_when_terminate;
@@ -512,15 +595,8 @@ impl StarLogsWriter {
         hist_due_override: Option<bool>,
         extras: StarStepLogExtras<'_>,
     ) -> Result<(), StarError> {
-        let mnum = model.model_number;
-        let priority_profile_interval =
-            model.controls.output.priority_profile_interval;
-        let (prof_due, hist_due, match_prof_model) = self.due_flags_inner(
-            model,
-            is_first_step,
-            is_terminating,
-            hist_due_override,
-        );
+        let (prof_due, hist_due) =
+            self.due_flags_inner(model, is_terminating, hist_due_override);
         let term_prof_due = is_terminating
             && self.write_profiles_override != Some(false)
             && model.job.write_profile_when_terminate;
@@ -529,23 +605,22 @@ impl StarLogsWriter {
             return Ok(());
         }
 
+        if prof_due {
+            // `do_save_profiles` (`star/private/profile.f90:960-962`).
+            zero_unused_velocity_and_omega(model);
+        }
         let ctx = StepReportContext::compute_checked(model)?;
 
         // Upstream `finish_step` (`evolve.f90:2318-2336`) saves profiles first,
         // then appends `history.data`.
         if prof_due {
+            // `save_profile(id, 3, ierr)` on a normal termination
+            // (`star/job/run_star_support.f90:782`), otherwise the priority
+            // `set_save_profiles_info` latched (`do_one_utils.f90:50-55`).
             let priority = if is_terminating {
                 3
-            } else if model.aux.step_hist.need_to_save_profiles_now {
-                model.aux.step_hist.save_profiles_model_priority
-            } else if match_prof_model
-                || is_first_step
-                || (priority_profile_interval > 0
-                    && mnum.is_multiple_of(priority_profile_interval))
-            {
-                2
             } else {
-                1
+                model.aux.step_hist.save_profiles_model_priority
             };
             self.profiles_index.save_profile_reading_index(
                 model,
@@ -557,6 +632,13 @@ impl StarLogsWriter {
                 extras.profile_columns,
                 &ProfileEvalExtras::default(),
             )?;
+            self.note_profile_saved(model);
+            // `star/private/evolve.f90:2320`,
+            // `star/job/run_star_support.f90:784`.
+            model.aux.step_hist.need_to_save_profiles_now = false;
+            // `do_save_profiles` resets the priority to `delta_priority`
+            // after writing (`star/private/profile.f90:997`).
+            model.aux.step_hist.save_profiles_model_priority = DELTA_PRIORITY;
         }
 
         if hist_due {
@@ -570,6 +652,8 @@ impl StarLogsWriter {
                     is_first_step,
                 )?;
             }
+            // `star/private/evolve.f90:2335`.
+            model.aux.step_hist.need_to_update_history_now = false;
         }
 
         if term_prof_due {
@@ -613,7 +697,9 @@ impl StarLogsWriter {
             })?;
             // `star_write_profile_info` -> `do_profile_info`
             // (`star/job/run_star_support.f90:797`,
-            // `star/private/profile.f90:671-716`).
+            // `star/private/profile.f90:671-716`): the save lines, then the
+            // files written with the profile, named as for the last numbered
+            // profile (`:339-355, 675-708`).
             crate::io::terminal::write_profile_save_lines(
                 model,
                 &crate::io::profile::writer::profile_fname1(
@@ -621,7 +707,17 @@ impl StarLogsWriter {
                     &model.job.filename_for_profile_when_terminate,
                 ),
             );
-            write_pulse_data_sidecar(model, &out_path)?;
+            write_profile_sidecars(
+                model,
+                &out_path,
+                self.profiles_index.sidecar_filenames.as_ref(),
+            )?;
+            // `do_profile_info` records the file it wrote
+            // (`star/private/profile.f90:483-488, 669`).
+            self.photo_filenames[2] = format!(
+                "{fname}{}",
+                model.controls.output.profile_data_header_suffix.trim()
+            );
         }
         Ok(())
     }

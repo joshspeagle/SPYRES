@@ -14,6 +14,7 @@ use spyres_utils::is_bad;
 
 use crate::loader::RatesCatalog;
 use crate::ratelib::eval_analytic_rate;
+use crate::rates_api::ReaclibRateAndDlnT;
 use crate::special_rates::{parse_fortran_f64, resolve_special_rate_disk_path};
 use crate::tfactors::{
     eval_reaclib_inverse_ratio, eval_reaclib_terms, TFactors,
@@ -240,38 +241,146 @@ impl RateTable1D {
     }
 }
 
-/// Evaluates the raw unscreened nuclear reaction rate
-/// `set_raw_rate(ir, temp, tf)` for a 1-based reaction ID `ir` (`1..=316`)
-/// matching `rates/private/raw_rates.f90`.
+/// The `other_rate_get` hook (`rates_other_rate_get`,
+/// `rates/public/rates_def.f90:797`; interface `other_rate_get_interface`,
+/// `star/public/star_data_procedures.inc`), which star installs before it
+/// sets up a net's rate tables when `use_other_rate_get` is set
+/// (`star/private/net.f90:754-757`).
+///
+/// `set_raw_rate` calls it after evaluating a rate that does not come from a
+/// rate table, with that rate in `raw_rate` (`raw_rates.f90:754-756`). Its
+/// result replaces the evaluation's `ierr`.
+pub trait OtherRateGet: Send + Sync {
+    /// `other_rate_get(ir, temp, tf, raw_rate, ierr)` for the 1-based
+    /// reaction `ir` named `name`.
+    ///
+    /// # Errors
+    /// The hook's `ierr /= 0`.
+    fn other_rate_get(
+        &self,
+        ir: usize,
+        name: &str,
+        temp: f64,
+        tf: &TFactors,
+        raw_rate: &mut f64,
+    ) -> Result<(), RatesError>;
+}
+
+impl std::fmt::Debug for dyn OtherRateGet {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherRateGet")
+    }
+}
+
+/// `set_raw_rate(ir, temp, tf, raw_rate, ierr)`
+/// (`rates/private/raw_rates.f90:69-785`) on the built-in catalog for the
+/// 1-based reaction `ir` (`get_raw_rate`, `rates/public/rates_lib.f90`).
+///
+/// A reaction evaluated from a rate table returns at once
+/// (`raw_rates.f90:84-118`); any other is evaluated and then passed to
+/// `other`, the `other_rate_get` hook, when one is installed
+/// (`:754-756`). The hook's result replaces the evaluation's: a rate that
+/// `eval_raw_rate` found negative or missing (`:830-839`, `ierr = -1` with
+/// the rate already stored) is returned when the hook succeeds.
 ///
 /// # Errors
-/// Returns [`RatesError::UnknownReaction`] if `ir` is out of bounds.
+/// [`RatesError::UnknownReaction`] if `ir` is out of bounds or the rate
+/// cannot be found (see [`eval_reaction_raw`]); the evaluation's error when
+/// no hook is installed; the hook's error otherwise.
+pub fn set_raw_rate_with(
+    ir: usize,
+    temp: f64,
+    tf: &TFactors,
+    other: Option<&dyn OtherRateGet>,
+) -> Result<f64, RatesError> {
+    let cat = RatesCatalog::builtin();
+    let info = cat.reaction_by_id(ir)?;
+    if info.op_code == 1 {
+        return eval_reaction_raw(cat, info, temp, tf);
+    }
+    let (mut raw_rate, check) = eval_reaction_raw_parts(cat, info, temp, tf)?;
+    match other {
+        Some(hook) => {
+            hook.other_rate_get(ir, &info.name, temp, tf, &mut raw_rate)?;
+        }
+        None => check?,
+    }
+    Ok(raw_rate)
+}
+
+/// [`set_raw_rate_with`] with no `other_rate_get` hook installed.
+///
+/// # Errors
+/// As [`set_raw_rate_with`].
 pub fn set_raw_rate(
     ir: usize,
     temp: f64,
     tf: &TFactors,
 ) -> Result<f64, RatesError> {
-    let cat = RatesCatalog::builtin();
-    let info = cat.reaction_by_id(ir)?;
-    eval_reaction_raw(cat, info, temp, tf)
+    set_raw_rate_with(ir, temp, tf, None)
 }
 
-/// Evaluates `set_raw_rate` across a slice of 1-based reaction IDs `irs`.
+/// `set_raw_rates(n, irs, temp, tf, rates, ierr)`
+/// (`rates/private/raw_rates.f90:42-64`, `get_raw_rates` in
+/// `rates/public/rates_lib.f90`): [`set_raw_rate_with`] for every entry of
+/// `irs`, leaving `rates[i]` unchanged where `irs[i]` is 0 (`ir <= 0`
+/// cycles). Every entry is evaluated; a failing entry keeps the rate
+/// `set_raw_rate` stored before failing, if any, and the error of the last
+/// failing entry is returned (`ierr = op_err; cycle`).
 ///
 /// # Errors
-/// Returns [`RatesError::UnknownReaction`] if any reaction ID is out of bounds,
-/// or [`RatesError::InvalidTableData`] if rate evaluation fails.
+/// The error of the last entry that failed.
+///
+/// # Panics
+/// If `rates` is shorter than `irs`.
+pub fn set_raw_rates_with(
+    irs: &[usize],
+    temp: f64,
+    tf: &TFactors,
+    other: Option<&dyn OtherRateGet>,
+    rates: &mut [f64],
+) -> Result<(), RatesError> {
+    let cat = RatesCatalog::builtin();
+    let mut last_err = None;
+    for (i, &ir) in irs.iter().enumerate() {
+        if ir == 0 {
+            continue;
+        }
+        let result = (|| {
+            let info = cat.reaction_by_id(ir)?;
+            if info.op_code == 1 {
+                rates[i] = eval_reaction_raw(cat, info, temp, tf)?;
+                return Ok(());
+            }
+            let (mut raw_rate, check) =
+                eval_reaction_raw_parts(cat, info, temp, tf)?;
+            let hooked = match other {
+                Some(hook) => {
+                    hook.other_rate_get(ir, &info.name, temp, tf, &mut raw_rate)
+                }
+                None => check,
+            };
+            rates[i] = raw_rate;
+            hooked
+        })();
+        if let Err(e) = result {
+            last_err = Some(e);
+        }
+    }
+    last_err.map_or(Ok(()), Err)
+}
+
+/// [`set_raw_rates_with`] with no hook, on a fresh array of zeros.
+///
+/// # Errors
+/// As [`set_raw_rates_with`].
 pub fn set_raw_rates(
     irs: &[usize],
     temp: f64,
     tf: &TFactors,
 ) -> Result<Vec<f64>, RatesError> {
-    let cat = RatesCatalog::builtin();
-    let mut out = Vec::with_capacity(irs.len());
-    for &ir in irs {
-        let info = cat.reaction_by_id(ir)?;
-        out.push(eval_reaction_raw(cat, info, temp, tf)?);
-    }
+    let mut out = vec![0.0; irs.len()];
+    set_raw_rates_with(irs, temp, tf, None, &mut out)?;
     Ok(out)
 }
 
@@ -289,6 +398,111 @@ fn eval_reaclib_with_cat(
     } else {
         Ok((lam, dlam, rlam, drlam))
     }
+}
+
+/// `reaclib_rate_and_dlnT(lo, hi, ...)` (`rates/private/reaclib_eval.f90`)
+/// on the `reaclib_rates` entries `lo..=hi`, which `get_reaclib_lo_hi`
+/// cached for a reaction (`rates/private/raw_rates.f90:1071-1078`):
+/// `(lambda, dlambda_dlnT, rlambda, drlambda_dlnT)` at $T_9$.
+///
+/// # Errors
+/// [`RatesError::UnknownReaction`] when `lo..=hi` is not the whole range of
+/// one forward handle.
+pub fn eval_reaclib_range(
+    cat: &RatesCatalog,
+    lo: usize,
+    hi: usize,
+    t9: f64,
+) -> Result<(f64, f64, f64, f64), RatesError> {
+    let handle = cat.reaclib_reaction_handle(lo).ok_or_else(|| {
+        RatesError::UnknownReaction(format!("reaclib entry {lo}"))
+    })?;
+    if cat.reaclib_indices_for_reaction(handle) != Some((lo, hi)) {
+        return Err(RatesError::UnknownReaction(format!(
+            "reaclib entries {lo}..={hi} are not the range of '{handle}'"
+        )));
+    }
+    let (is_rev, terms) = cat.reaclib_terms(handle)?;
+    if is_rev {
+        return Err(RatesError::UnknownReaction(format!(
+            "'{handle}' is not a forward reaclib handle"
+        )));
+    }
+    Ok(eval_reaclib_terms(terms, t9, DEFAULT_REACLIB_MIN_T9, false))
+}
+
+/// `get_reaclib_rate_and_dlnT(ir, temp, ...)`
+/// (`rates/private/raw_rates.f90:1020-1138`) on the built-in catalog: a
+/// reaction that `reaclib_reverse` names as the reverse of a REACLIB entry is
+/// evaluated from the entries of that entry's handle with forward and
+/// reverse swapped (`do_jina_reaclib_reverse`, `:1106-1135`); any other from
+/// its own entries (`do_jina_reaclib`, `:1081-1103`). The entries are
+/// evaluated by `reaclib_rate_and_dlnT` (`ratelib.f90:4191-4223`) at
+/// `temp*1d-9`, which zeroes all four values below `reaclib_min_T9` unless
+/// the first entry is a `'w'` rate.
+///
+/// Upstream caches `reaction_is_reverse`, `reverse_reaction_id` and the
+/// entry ranges per reaction; the cached values are the ones computed here.
+///
+/// # Errors
+/// [`RatesError::UnknownReaction`] for an unknown `ir`; where upstream stops
+/// (`mesa_error` in `do_jina_reaclib_reverse`, `:1123-1128`); where the
+/// reverse handle names no reaction, so that `get_reaclib_lo_hi` reads
+/// `reaction_reaclib_lo(0)` outside the array (`:1112-1121`, #1656); and
+/// where `do_jina_reaclib` fails, which leaves the four values unset
+/// (`:1083-1093`; the caller's locals are not initialized in the reference
+/// object, #896).
+pub fn get_reaclib_rate_and_dlnt(
+    ir: usize,
+    temp: f64,
+) -> Result<ReaclibRateAndDlnT, RatesError> {
+    let cat = RatesCatalog::builtin();
+    let name = cat.reaction_by_id(ir)?.name.as_str();
+    let t9 = temp * 1.0e-9;
+    let reverse = cat.reaclib_reverse(name);
+    if reverse > 0 {
+        let handle = cat.reaclib_reaction_handle(reverse).ok_or_else(|| {
+            RatesError::UnknownReaction(format!(
+                "reaclib entry {reverse} for {name}"
+            ))
+        })?;
+        if cat.reaction_id_by_name(handle).is_none() {
+            return Err(RatesError::UnknownReaction(format!(
+                "{handle} failed in reaclib_index: get_reaclib_lo_hi then \
+                 reads reaction_reaclib_lo(0) outside the array \
+                 (rates/private/raw_rates.f90:1112-1121, #1656)"
+            )));
+        }
+        let (lo, hi) =
+            cat.reaclib_indices_for_reaction(handle).ok_or_else(|| {
+                RatesError::UnknownReaction(format!(
+                    "{handle} failed in do_jina_reaclib_reverse \
+                     (rates/private/raw_rates.f90:1123-1128)"
+                ))
+            })?;
+        let (rlambda, drlambda_dln_t, lambda, dlambda_dln_t) =
+            eval_reaclib_range(cat, lo, hi, t9)?;
+        return Ok(ReaclibRateAndDlnT {
+            lambda,
+            dlambda_dln_t,
+            rlambda,
+            drlambda_dln_t,
+        });
+    }
+    let (lo, hi) = cat.reaclib_indices_for_reaction(name).ok_or_else(|| {
+        RatesError::UnknownReaction(format!(
+            "{name} failed in do_jina_reaclib: upstream leaves the rate \
+             unset (rates/private/raw_rates.f90:1083-1093, #896)"
+        ))
+    })?;
+    let (lambda, dlambda_dln_t, rlambda, drlambda_dln_t) =
+        eval_reaclib_range(cat, lo, hi, t9)?;
+    Ok(ReaclibRateAndDlnT {
+        lambda,
+        dlambda_dln_t,
+        rlambda,
+        drlambda_dln_t,
+    })
 }
 
 /// Evaluates a REACLIB reaction handle
@@ -470,26 +684,43 @@ pub fn eval_reaction_raw(
     temp: f64,
     tf: &TFactors,
 ) -> Result<f64, RatesError> {
+    let (raw_rate, check) = eval_reaction_raw_parts(cat, info, temp, tf)?;
+    check?;
+    Ok(raw_rate)
+}
+
+/// [`eval_reaction_raw`] split as `set_raw_rate` sees it: the stored rate,
+/// and the `ierr` of `eval_raw_rate`'s negative or missing value check
+/// (`raw_rates.f90:830-839`), which returns after the rate is stored.
+///
+/// # Errors
+/// The errors of [`eval_reaction_raw`] other than that check.
+pub fn eval_reaction_raw_parts(
+    cat: &RatesCatalog,
+    info: &ReactionInfo,
+    temp: f64,
+    tf: &TFactors,
+) -> Result<(f64, Result<(), RatesError>), RatesError> {
     match info.op_code {
         0 => {
             let (f, _, _, _) =
                 eval_reaclib_with_cat(cat, &info.target_handle, tf.t9, false)?;
-            Ok(f)
+            Ok((f, Ok(())))
         }
-        1 => Ok(cat.eval_rate_table(info.id, temp)?.0),
+        1 => Ok((cat.eval_rate_table(info.id, temp)?.0, Ok(()))),
         // `raw_rate = -1` special-routine sentinel (`rates/private/raw_rates.f90:358-639`);
         // network initialization (`crates/spyres-net/src/initialize.rs:739`) maps `< 0` -> `exp(-99)`.
-        2 => Ok(-1.0),
+        2 => Ok((-1.0, Ok(()))),
         3..=28 => {
             let (fr, rr) = eval_analytic_rate(info.op_code, tf);
-            check_valid_rate_pair(info, fr, rr)?;
-            Ok(if info.is_reverse { rr } else { fr })
+            let check = check_valid_rate_pair(info, fr, rr);
+            Ok((if info.is_reverse { rr } else { fr }, check))
         }
         29 => {
             let (fr, _, rr, _) =
                 eval_reaclib_with_cat(cat, &info.target_handle, tf.t9, true)?;
-            check_valid_rate_pair(info, fr, rr)?;
-            Ok(if info.is_reverse { rr } else { fr })
+            let check = check_valid_rate_pair(info, fr, rr);
+            Ok((if info.is_reverse { rr } else { fr }, check))
         }
         30 => {
             let (fr1, _, _, _) =
@@ -499,8 +730,8 @@ pub fn eval_reaction_raw(
             let (fr3, _, rr3, _) =
                 eval_reaclib_with_cat(cat, "r_fe54_ap_co57", tf.t9, true)?;
             let fr = fr1 + fr2 + fr3;
-            check_valid_rate_pair(info, fr, rr3)?;
-            Ok(fr)
+            let check = check_valid_rate_pair(info, fr, rr3);
+            Ok((fr, check))
         }
         31 => {
             let (f1, _, r1, _) = eval_reaclib_with_cat(
@@ -513,8 +744,8 @@ pub fn eval_reaction_raw(
                 eval_reaclib_with_cat(cat, "r_o16_o16_to_h1_p31", tf.t9, true)?;
             let fr = f1 + f2;
             let rr = r1 + r2;
-            check_valid_rate_pair(info, fr, rr)?;
-            Ok(if info.is_reverse { rr } else { fr })
+            let check = check_valid_rate_pair(info, fr, rr);
+            Ok((if info.is_reverse { rr } else { fr }, check))
         }
         other => Err(RatesError::UnknownReaction(format!(
             "{} (unsupported raw rate op_code {other})",

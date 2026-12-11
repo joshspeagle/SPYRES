@@ -7,7 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use spyres_star::inlist::runner::photo_restart_filename;
-use spyres_star::io::photo_io::try_write_photo_bytes;
+use spyres_star::io::photo_mesa_build::{
+    mesa_star_photo_bytes, MesaPhotoContext,
+};
 use spyres_star::{StarError, STAR_DEF_VERSION};
 use spyres_utils::bin_codec;
 
@@ -132,7 +134,7 @@ where
 ///
 /// # Errors
 /// Propagates filesystem I/O or serialization errors from [`binary_photo_write`]
-/// and [`try_write_photo_bytes`].
+/// and [`mesa_star_photo_bytes`].
 pub fn do_saves_for_binary(
     sys: &BinarySystem,
     case_dir: &Path,
@@ -162,7 +164,10 @@ pub fn do_saves_for_binary(
     })?;
 
     let mut star1_photo = None;
-    if let Some(s1) = sys.star_ref(1) {
+    // `if (b% have_star_1)` (`binary_photos.f90:53`): a star converted
+    // into a point mass by `set_point_mass_i` keeps its `b% s1` and is
+    // still saved (`binary/private/binary_utils.f90:47-82`).
+    if let Some(s1) = sys.star_slot_ref(1) {
         let dir = case_dir.join(s1.controls.output.photo_directory.trim());
         fs::create_dir_all(&dir).map_err(|e| {
             StarError::IoError(format!(
@@ -171,14 +176,27 @@ pub fn do_saves_for_binary(
             ))
         })?;
         let p = dir.join(format!("1_{str_photo}"));
-        fs::write(&p, try_write_photo_bytes(s1)?).map_err(|e| {
+        // `trim(s% photo_directory) // '/1_' // str_photo`
+        // (`binary/private/binary_photos.f90:54`). The star
+        // LOGS words of the photo are not carried into the binary driver
+        // yet (`#1024`).
+        let name = format!(
+            "{}/1_{str_photo}",
+            s1.controls.output.photo_directory.trim()
+        );
+        let bytes =
+            mesa_star_photo_bytes(s1, &MesaPhotoContext::default(), &name)?;
+        fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star1 photo: {e}"))
         })?;
         star1_photo = Some(p);
     }
 
     let mut star2_photo = None;
-    if let Some(s2) = sys.star_ref(2) {
+    // `if (b% have_star_2)` (`binary_photos.f90:58`): a star converted
+    // into a point mass by `set_point_mass_i` keeps its `b% s2` and is
+    // still saved (`binary/private/binary_utils.f90:47-82`).
+    if let Some(s2) = sys.star_slot_ref(2) {
         let dir = case_dir.join(s2.controls.output.photo_directory.trim());
         fs::create_dir_all(&dir).map_err(|e| {
             StarError::IoError(format!(
@@ -187,7 +205,17 @@ pub fn do_saves_for_binary(
             ))
         })?;
         let p = dir.join(format!("2_{str_photo}"));
-        fs::write(&p, try_write_photo_bytes(s2)?).map_err(|e| {
+        // `trim(s% photo_directory) // '/2_' // str_photo`
+        // (`binary/private/binary_photos.f90:59`). The star
+        // LOGS words of the photo are not carried into the binary driver
+        // yet (`#1024`).
+        let name = format!(
+            "{}/2_{str_photo}",
+            s2.controls.output.photo_directory.trim()
+        );
+        let bytes =
+            mesa_star_photo_bytes(s2, &MesaPhotoContext::default(), &name)?;
+        fs::write(&p, bytes).map_err(|e| {
             StarError::IoError(format!("failed writing star2 photo: {e}"))
         })?;
         star2_photo = Some(p);
@@ -291,6 +319,42 @@ mod tests {
         from_disk.model_number = 0;
         binary_load_photo(&paths.binary_photo, &mut from_disk, None).unwrap();
         assert_eq!(from_disk.model_number, 7);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn star_converted_to_point_mass_is_still_saved_like_mesa_have_star_1() {
+        // `binary_photos.f90:53-62`: `have_star_1` stays true after
+        // `set_point_mass_i(1)`, so `1_<n>` is written from the frozen
+        // `b% s1`.
+        let make = || {
+            let mut s = load_zams_model(
+                StarControls {
+                    zbase: 0.02,
+                    ..StarControls::default()
+                },
+                StarJobControls::default(),
+            )
+            .unwrap();
+            set_phot_info(&mut s);
+            s
+        };
+        let mut sys = BinarySystem::new_two_stars(make(), make(), 5.0, 0.0);
+        sys.set_point_mass_i(1).unwrap();
+        sys.model_number = 900;
+        let tmp = std::env::temp_dir().join("spyres_binary_photo_pm1");
+        let _ = std::fs::remove_dir_all(&tmp);
+        let paths = do_saves_for_binary(
+            &sys,
+            &tmp,
+            std::path::Path::new("photos"),
+            3,
+            None,
+        )
+        .unwrap();
+        let p1 = paths.star1_photo.expect("1_x900 written");
+        assert!(p1.ends_with("1_x900") && p1.is_file());
+        assert!(paths.star2_photo.is_some());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 }

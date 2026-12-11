@@ -156,7 +156,7 @@ fn test_set_hydro_vars_keep_rotation_info_makes_no_rotation_refresh() {
 }
 
 /// The rotation block of `do_step_part1` (`star/private/evolve.f90:340-353`):
-/// `use_xh_to_update_i_rot`, then `set_rotation_info(s, .true.)`.
+/// `set_cgrav`, `use_xh_to_update_i_rot`, then `set_rotation_info(s, .true.)`.
 #[test]
 fn test_do_step_part1_rotation_runs_use_xh_then_set_rotation_info() {
     let base = rotating_model();
@@ -167,8 +167,48 @@ fn test_do_step_part1_rotation_runs_use_xh_then_set_rotation_info() {
     crate::hydro::rotation::use_xh_to_update_i_rot(&mut want);
     crate::hydro::rotation::set_rotation_info(&mut want, true);
     take_calls(&hook);
-    crate::evolve::evolve::do_step_part1_rotation(&mut m);
+    crate::evolve::evolve::do_step_part1_rotation(&mut m)
+        .expect("rotation block");
     assert_eq!(take_calls(&hook), per_use_xh + per_sri);
+    assert_eq!(rotation_bits(&m), rotation_bits(&want));
+}
+
+/// A case `other_cgrav` hook that halves `cgrav`.
+struct HalfCgrav;
+
+impl crate::state::aux_hooks::StarModelHook for HalfCgrav {
+    fn apply(
+        &self,
+        model: &mut StarModel,
+    ) -> Result<(), crate::controls::StarError> {
+        let nz = model.nz;
+        model.cgrav[..nz].fill(0.5 * spyres_const::STANDARD_CGRAV);
+        Ok(())
+    }
+}
+
+/// With `rotation_flag` the block calls `set_cgrav` first
+/// (`star/private/evolve.f90:340-341`), so an `other_cgrav` hook sets
+/// `cgrav` before `set_rotation_info` reads it.
+#[test]
+fn test_do_step_part1_rotation_runs_other_cgrav_hook_before_rotation_info() {
+    let mut m = rotating_model();
+    m.controls.use_other_cgrav = true;
+    m.aux.other_cgrav =
+        Some(crate::state::aux_hooks::StarModelHookHandle::new(HalfCgrav));
+    let mut want = m.clone();
+    want.cgrav.fill(0.5 * spyres_const::STANDARD_CGRAV);
+    crate::hydro::rotation::use_xh_to_update_i_rot(&mut want);
+    crate::hydro::rotation::set_rotation_info(&mut want, true);
+    crate::evolve::evolve::do_step_part1_rotation(&mut m)
+        .expect("rotation block");
+    for k in 0..m.nz {
+        assert_eq!(
+            m.cgrav[k].to_bits(),
+            (0.5 * spyres_const::STANDARD_CGRAV).to_bits(),
+            "k={k}"
+        );
+    }
     assert_eq!(rotation_bits(&m), rotation_bits(&want));
 }
 

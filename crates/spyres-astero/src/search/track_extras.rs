@@ -243,7 +243,8 @@ impl AsteroTrackExtras<'_, '_> {
         max_yrs: f64,
     ) -> ExtrasDirective {
         model.dt = max_yrs * SECYER;
-        model.aux.step_hist.timestep_hold = model.model_number + 10;
+        model.aux.step_hist.timestep_hold =
+            i64::try_from(model.model_number + 10).unwrap_or(i64::MAX);
         ExtrasDirective::Redo
     }
 

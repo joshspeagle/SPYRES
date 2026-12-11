@@ -83,6 +83,8 @@ pub(crate) struct StageStepper<'a> {
     termination_code_is_set: bool,
     terminated_by_extras: bool,
     last_default_photo_model: Option<usize>,
+    /// The photo words the LOGS writer owns, as of the last step.
+    photo_ctx: crate::io::photo_mesa_build::MesaPhotoContext,
     termination_saves_done: bool,
 }
 
@@ -153,6 +155,7 @@ impl<'a> StageStepper<'a> {
             termination_code_is_set: true,
             terminated_by_extras: false,
             last_default_photo_model: None,
+            photo_ctx: crate::io::photo_mesa_build::MesaPhotoContext::default(),
             termination_saves_done: false,
         };
         if cap == 0 {
@@ -161,7 +164,9 @@ impl<'a> StageStepper<'a> {
             if let LimitCheckOutcome::Terminate { code, .. } =
                 do_check_limits(model, None, was_first_model)?
             {
-                crate::evolve::evolve::apply_get_history_info(model, true)?;
+                crate::evolve::evolve::apply_get_history_info(
+                    model, true, &*extras,
+                )?;
                 model.aux.step_hist.result_reason =
                     if code == "exceeded max abs rel_run_E_err" {
                         ResultReason::AbsRelRunEErr
@@ -185,6 +190,7 @@ impl<'a> StageStepper<'a> {
                     true,
                     is_normal_term,
                 )?;
+                lw.update_photo_context(&mut stepper.photo_ctx)?;
             }
             model.doing_first_model_of_run = false;
             stepper.done = true;
@@ -206,6 +212,30 @@ impl<'a> StageStepper<'a> {
     fn set_termination_code(&mut self, code: String, is_set: bool) {
         self.termination_code = code;
         self.termination_code_is_set = is_set;
+    }
+
+    /// Records a termination requested by the extras hook `hook`.
+    ///
+    /// A hook that returns `terminate` without assigning
+    /// `s% termination_code` leaves it 0: MESA prints no code and
+    /// `termination_code_string_okay` is `.true.`
+    /// (`star/job/run_star_support.f90:830-831`). The code then stays unset
+    /// for the termination saves, and the stage report names the hook so
+    /// the harness can match it to the manifest's `required_termination`
+    /// (`hook_without_code` in `mesa_termination_exceptions.toml`).
+    fn set_extras_termination(
+        &mut self,
+        hook: &str,
+        reason: String,
+        is_set: bool,
+    ) {
+        let label = if !is_set && reason.trim().is_empty() {
+            hook.to_string()
+        } else {
+            reason
+        };
+        self.set_termination_code(label, is_set);
+        self.terminated_by_extras = true;
     }
 
     fn stop(&mut self) -> bool {
@@ -275,8 +305,11 @@ impl<'a> StageStepper<'a> {
         match extras.extras_start_step(model) {
             ExtrasDirective::Terminate(reason) => {
                 let is_set = !reason.trim().is_empty();
-                self.set_termination_code(reason, is_set);
-                self.terminated_by_extras = true;
+                self.set_extras_termination(
+                    "extras_start_step",
+                    reason,
+                    is_set,
+                );
                 return Ok(self.stop());
             }
             ExtrasDirective::TerminateBlank => {
@@ -287,18 +320,23 @@ impl<'a> StageStepper<'a> {
             ExtrasDirective::Error(msg) => {
                 return Err(StarError::ConvergenceFailure(msg));
             }
+            // Any result other than `keep_going` ends the evolve loop before
+            // the step loop, with no retry or redo and no termination code
+            // (`star/job/run_star_support.f90:194-198`).
             ExtrasDirective::Retry | ExtrasDirective::Redo => {
-                return Err(StarError::ConvergenceFailure(String::from(
-                    "extras step retry/redo is not yet implemented (#152)",
-                )));
+                // `s% termination_code` stays 0 (unset).
+                self.set_termination_code(String::new(), false);
+                self.terminated_by_extras = true;
+                return Ok(self.stop());
             }
             ExtrasDirective::KeepGoing => {}
         }
-        // Upstream has no per-step `other_cgrav` / `other_alpha_mlt` call:
-        // both run inside `set_hydro_vars` (`set_cgrav`,
+        // `other_cgrav` and `other_alpha_mlt` run from the installed
+        // `model.aux` handles inside `set_hydro_vars` (`set_cgrav`,
         // `star/private/hydro_vars.f90:525,763-776`; `other_alpha_mlt`,
-        // `star/private/hydro_vars.f90:572-579`) from the installed
-        // `model.aux` handles.
+        // `star/private/hydro_vars.f90:572-579`); `set_cgrav` also runs at the
+        // start of the step with `rotation_flag` or `RSP_flag`
+        // (`star/private/evolve.f90:340-341, 583-586`).
 
         // Read every step, as upstream does: `okay_to_remesh` in
         // `prepare_for_new_step` and `do_mesh` (`star/private/evolve.f90:1882,
@@ -360,10 +398,11 @@ impl<'a> StageStepper<'a> {
                 // `timestep.f90:47`, `adjust_mesh.f90`), so for them this arm
                 // ends the stage with no writes. The retries that leave it
                 // normal are `extras_check_model` returning `retry`
-                // (`run_star_support.f90:212`), which `star_evolve_step`
-                // turns into a normal terminate with the finished step (the
-                // `Ok` arm above), and the `R_center < 0` retry
-                // (`evolve.f90:575`), which is an error (#1482).
+                // (`run_star_support.f90:212`), the implicit-wind forced
+                // retry and the `R_center < 0` retry (`evolve.f90:571-576`):
+                // `star_evolve_step` turns those into a normal terminate
+                // from the state the failed try left (the `Ok` arm above),
+                // except under `restore_mesh_on_retry`, an error (#1482).
                 // `run1_star` then calls `after_evolve_loop` (`:118`). Read
                 // from the Fortran, not measured on a MESA run.
                 Err(StarError::StepFailure(info))
@@ -411,11 +450,15 @@ impl<'a> StageStepper<'a> {
         } else if let Some(code) = check_term_opt {
             let is_set = !code.trim().is_empty()
                 || model.aux.step_hist.termination_code.is_some();
-            self.set_termination_code(code, is_set);
             will_terminate = true;
             // A retry exhaustion ends with no termination code and is not a
             // termination by `extras_check_model` (`evolve.f90:2214-2217`).
-            self.terminated_by_extras = !step_rep.retry_limit_exhausted;
+            if step_rep.retry_limit_exhausted {
+                self.set_termination_code(code, is_set);
+                self.terminated_by_extras = false;
+            } else {
+                self.set_extras_termination("extras_check_model", code, is_set);
+            }
         }
         match finish_dir {
             ExtrasDirective::Error(msg) => {
@@ -429,9 +472,12 @@ impl<'a> StageStepper<'a> {
             ExtrasDirective::Terminate(reason) => {
                 if !will_terminate {
                     let is_set = !reason.trim().is_empty();
-                    self.set_termination_code(reason, is_set);
+                    self.set_extras_termination(
+                        "extras_finish_step",
+                        reason,
+                        is_set,
+                    );
                     will_terminate = true;
-                    self.terminated_by_extras = true;
                 }
             }
             ExtrasDirective::TerminateBlank => {
@@ -475,6 +521,7 @@ impl<'a> StageStepper<'a> {
                 is_terminating,
                 is_normal_step_end,
             )?;
+            lw.update_photo_context(&mut self.photo_ctx)?;
         }
         // `star_finish_step` (`star/private/evolve.f90:2340-2366`) runs when
         // `after_step_loop` remains `keep_going` (`run_star_support.f90:740-744`)
@@ -486,10 +533,18 @@ impl<'a> StageStepper<'a> {
         if !will_terminate || is_normal_step_end {
             model.doing_first_model_of_run = false;
             let photo_interval = model.controls.output.photo_interval;
-            if photo_interval > 0
+            // `if (.not. s% doing_relax)` (`star/private/evolve.f90:2341`);
+            // `solver_save_photo_call_number` is an unsupported control.
+            if !model.aux.doing_relax
+                && photo_interval > 0
                 && model.model_number.is_multiple_of(photo_interval as usize)
             {
-                write_photo_to_case_dir(model, &self.bundle.case_dir, "")?;
+                write_photo_to_case_dir(
+                    model,
+                    &self.bundle.case_dir,
+                    "",
+                    &self.photo_ctx,
+                )?;
                 self.last_default_photo_model = Some(model.model_number);
             }
         }
@@ -502,7 +557,12 @@ impl<'a> StageStepper<'a> {
             if !fname.is_empty()
                 || self.last_default_photo_model != Some(model.model_number)
             {
-                write_photo_to_case_dir(model, &self.bundle.case_dir, fname)?;
+                write_photo_to_case_dir(
+                    model,
+                    &self.bundle.case_dir,
+                    fname,
+                    &self.photo_ctx,
+                )?;
                 if fname.is_empty() {
                     self.last_default_photo_model = Some(model.model_number);
                 }
@@ -605,7 +665,12 @@ impl<'a> StageStepper<'a> {
             if !fname.is_empty()
                 || self.last_default_photo_model != Some(model.model_number)
             {
-                write_photo_to_case_dir(model, &bundle.case_dir, fname)?;
+                write_photo_to_case_dir(
+                    model,
+                    &bundle.case_dir,
+                    fname,
+                    &self.photo_ctx,
+                )?;
             }
         }
 
@@ -669,7 +734,10 @@ impl<'a> StageStepper<'a> {
     ) -> Result<(StageRunReport, bool), StarError> {
         if !self.should_skip_after_evolve(stepdump_active) {
             extras.extras_after_evolve(model)?;
-            crate::io::terminal::after_evolve_terminal_output(model)?;
+            crate::io::terminal::after_evolve_terminal_output(
+                model,
+                &crate::io::terminal::HistoryValueSources::single(&*extras),
+            )?;
         }
         if termination_saves {
             self.termination_saves(model)?;

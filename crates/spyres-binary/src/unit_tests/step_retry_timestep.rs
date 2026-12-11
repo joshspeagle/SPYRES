@@ -53,11 +53,15 @@ fn test_eval_star_stopping_limits_propagates_redo_retry_terminate_and_err() {
     sys.donor.controls.max_age = 50.0;
     sys.donor.controls.ts_stop.when_to_stop_atol = 1.0;
     sys.donor.controls.ts_stop.when_to_stop_rtol = 0.0;
+    let dt_before = sys.donor.dt;
     let (dec_redo, dt_redo, _) = sys
         .eval_star_stopping_limits([false, false], &mut s_star, &mut latched)
         .expect("target redo");
     assert_eq!(dec_redo, TrialDecision::Redo);
-    assert_eq!(dt_redo, Some(0.5 * sys.donor.dt));
+    assert_eq!(dt_redo, Some(0.5 * dt_before));
+    // `compare_to_target` halves the star's `s% dt` in place
+    // (`star/private/do_one_utils.f90:1437`).
+    assert_eq!(sys.donor.dt, 0.5 * dt_before);
 
     // 3. Terminate (within tolerance)
     sys.donor.controls.ts_stop.when_to_stop_atol = 100.0;

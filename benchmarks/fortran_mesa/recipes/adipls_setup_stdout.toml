@@ -1,0 +1,39 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 measurement recipe (#171).
+
+schema_version = 1
+
+[recipe]
+id = "adipls_setup_stdout"
+kind = "suite"
+description = "The standard output of setups_adi and of the parameter-reading call adipls(1, ...) that astero's setup_adipls makes with istdou = istdpr = 6 (astero/private/adipls_support.f90:441-448): the setups_adi banner, the entry banner, the list of files, the ofiles listing, the prompts and default values echoed before each read (adipls.c.d.f:1050-1205) and End parameter input. It is the text of out.txt between the line 'call adipls to read adipls.c.pruned.in' and the line ' back from 1st call on adipls'. The five astero cases that call ADIPLS read the same adipls.c.pruned.in and give byte-identical blocks; the block of the stored mesa-histories-v4 run of each case is also identical. srdist_parameter_call.txt is the standard output of the parameter-reading call srdist(1, ...) of astero_adipls, the one case that reads redistrb.c.pruned.in (adipls_support.f90:508-518): the text of out.txt between 'call srdist to read redistrb.c.pruned.in' and ' back from 1st call on srdist'."
+modules = ["adipls", "astero"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "ADIPLS: -std=legacy -w (no optimization flag)"
+workdir = "benchmarks/fortran_mesa/adipls_ssm_word7"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/adipls_ssm_word7/run_case.sh",
+]
+upstream_inputs = [
+  "astero/test_suite/astero_adipls",
+  "astero/test_suite/example_astero",
+  "astero/test_suite/fast_scan_grid",
+  "astero/test_suite/fast_simplex",
+  "astero/test_suite/surface_effects",
+]
+commands = [
+  "for c in surface_effects astero_adipls fast_scan_grid fast_simplex example_astero; do OUT=\"${SCRATCH_DIR}/plain1\" bash run_case.sh $c; awk '/^call adipls to read adipls.c.pruned.in$/{f=1;next} /^ back from 1st call on adipls$/{f=0} f' \"${SCRATCH_DIR}/plain1/$c/out.txt\" > \"${SCRATCH_DIR}/$c.setup.txt\"; done",
+  "for c in example_astero fast_scan_grid fast_simplex surface_effects; do cmp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" \"${SCRATCH_DIR}/$c.setup.txt\"; done",
+  "mkdir -p ../adipls_setup_stdout && cp \"${SCRATCH_DIR}/astero_adipls.setup.txt\" ../adipls_setup_stdout/parameter_call.txt",
+  "awk '/^call srdist to read redistrb.c.pruned.in$/{f=1;next} /^ back from 1st call on srdist$/{f=0} f' \"${SCRATCH_DIR}/plain1/astero_adipls/out.txt\" > ../adipls_setup_stdout/srdist_parameter_call.txt",
+]
+outputs = [
+  "benchmarks/fortran_mesa/adipls_setup_stdout/parameter_call.txt",
+  "benchmarks/fortran_mesa/adipls_setup_stdout/srdist_parameter_call.txt",
+]

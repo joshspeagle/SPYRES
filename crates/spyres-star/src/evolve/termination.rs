@@ -6,11 +6,11 @@ use spyres_chem::NuclideCatalog;
 use spyres_const::{AMU, CLIGHT, KERG, LN10, M_SUN, R_SUN, SECDAY};
 
 use super::core_masses::{
-    eval_core_infall_and_rebound_cms, eval_min_gamma1,
-    eval_phase_of_evolution_checked, get_ejecta_mass, get_remnant_mass,
-    get_shock_mass_msun, PHASE_C_BURN, PHASE_HE_BURN, PHASE_IAMS,
-    PHASE_NE_BURN, PHASE_O_BURN, PHASE_PREMS, PHASE_SI_BURN, PHASE_TACHEB,
-    PHASE_TAMS, PHASE_TP_AGB, PHASE_WDCS, PHASE_ZACHEB, PHASE_ZAMS,
+    eval_min_gamma1, eval_phase_of_evolution_checked, get_ejecta_mass,
+    get_remnant_mass, get_shock_mass_msun, PHASE_C_BURN, PHASE_HE_BURN,
+    PHASE_IAMS, PHASE_NE_BURN, PHASE_O_BURN, PHASE_PREMS, PHASE_SI_BURN,
+    PHASE_TACHEB, PHASE_TAMS, PHASE_TP_AGB, PHASE_WDCS, PHASE_ZACHEB,
+    PHASE_ZAMS,
 };
 use crate::controls::StarError;
 use crate::io::history_cols_legacy::HistoryRow;
@@ -77,9 +77,67 @@ fn get_species_mass_msun(
     iso_mass_g / M_SUN
 }
 
+/// Quiet NaN that gfortran's inline `maxval` returns when every element is
+/// NaN (`.LC96 = 0x7FF8000000000000` loaded at `do_one_utils.o`
+/// `do_check_limits+0x3120`).
+const MAXVAL_ALL_NAN: u64 = 0x7FF8_0000_0000_0000;
+
+/// gfortran inline `maxval(f(1:n))` as compiled in `do_check_limits`
+/// (`star/private/do_one_utils.f90:610,613`; `do_one_utils.o`
+/// `do_check_limits+0x328f-0x331f`): the first element `>= -inf` seeds the
+/// accumulator, later elements fold through `maxsd %acc,%elem`
+/// (`f_max_mesa(elem, acc)`), and an all-NaN array returns quiet NaN.
+pub(crate) fn maxval_do_one_utils(n: usize, f: impl Fn(usize) -> f64) -> f64 {
+    let mut k = 0;
+    while k < n {
+        let x = f(k);
+        k += 1;
+        if x >= f64::NEG_INFINITY {
+            let mut acc = x;
+            while k < n {
+                acc = spyres_autodiff::f_max_mesa(f(k), acc);
+                k += 1;
+            }
+            return acc;
+        }
+    }
+    f64::from_bits(MAXVAL_ALL_NAN)
+}
+
+/// gfortran inline `maxloc(f(1:n), dim=1)` as compiled in `do_check_limits`
+/// (`star/private/do_one_utils.f90:623,626,673`; `do_one_utils.o`
+/// `do_check_limits+0x3410-0x3462, 0x37b0-0x37fe`): the first element
+/// `>= -inf` seeds the search, a later element replaces it only when strictly
+/// greater (`comisd; cmova`), and an all-NaN array of positive size returns
+/// position 1 (`+0x61b0`). Returns a 0-based index.
+pub(crate) fn maxloc_do_one_utils(n: usize, f: impl Fn(usize) -> f64) -> usize {
+    let mut k = 0;
+    while k < n {
+        let x = f(k);
+        if x >= f64::NEG_INFINITY {
+            let mut pos = k;
+            let mut best = x;
+            for j in (k + 1)..n {
+                let y = f(j);
+                if y > best {
+                    pos = j;
+                }
+                best = spyres_autodiff::f_max_mesa(y, best);
+            }
+            return pos;
+        }
+        k += 1;
+    }
+    0
+}
+
+/// `compare_to_target` (`star/private/do_one_utils.f90:1427-1447`). On
+/// `redo` upstream halves `s% dt` in place (`:1437`), so `dt` carries the
+/// halved value into any later call in the same `do_check_limits`.
 #[inline]
 fn compare_to_target(
     model: &StarModel,
+    dt: &mut f64,
     desc: &str,
     value: f64,
     target_value: f64,
@@ -91,8 +149,9 @@ fn compare_to_target(
             * spyres_autodiff::f_max_mesa(value.abs(), target_value.abs());
     let err = (value - target_value).abs() / denom;
     if err > 1.0 {
+        *dt *= 0.5;
         LimitCheckOutcome::Redo {
-            dt_new: 0.5 * model.dt,
+            dt_new: *dt,
             reason: format!(
                 "redo with smaller timestep to get closer to stopping target {desc} (value={value:.6e}, target={target_value:.6e})"
             ),
@@ -105,44 +164,91 @@ fn compare_to_target(
     }
 }
 
+/// Which average an abundance-limit loop compares
+/// (`star/private/do_one_utils.f90:1269-1422`).
+#[derive(Clone, Copy)]
+enum XaRegion {
+    /// `center_avg_x(s, i)`.
+    Central,
+    /// `surface_avg_x(s, i)`.
+    Surface,
+    /// `dot_product(s% dq(1:nz), s% xa(i,1:nz))`.
+    Average,
+}
+
+/// One `xa_*_limit` loop of `do_check_limits`.
+struct XaLimitBlock<'a> {
+    species: &'a [String],
+    limits: &'a [f64],
+    is_upper: bool,
+    region: XaRegion,
+    code: &'static str,
+}
+
+/// One abundance-limit loop (`star/private/do_one_utils.f90:1269-1422`).
+/// The control arrays hold `num_xa_*_limits` entries upstream, with a limit
+/// of 0 and a blank species name past those the inlist sets; both make the
+/// loop `cycle`, so stopping at the shorter stored vector is equivalent.
 fn check_xa_limits_block(
     model: &StarModel,
     catalog: &NuclideCatalog,
-    species_names: &[String],
-    limits: &[f64],
-    is_upper: bool,
-    region: &str,
-    code: &str,
-    eval_avg: impl Fn(&StarModel, usize) -> Result<f64, StarError>,
+    block: &XaLimitBlock<'_>,
+    dt: &mut f64,
 ) -> Result<Option<LimitCheckOutcome>, StarError> {
-    let n = species_names.len().min(limits.len());
+    let n = block.species.len().min(block.limits.len());
     for j in 0..n {
-        let lim = limits[j];
-        if lim <= 0.0 || (is_upper && lim >= 1.0) {
+        let lim = block.limits[j];
+        if lim <= 0.0 {
             continue;
         }
-        let name = species_names[j].trim();
+        if block.is_upper && lim >= 1.0 {
+            continue;
+        }
+        let name = block.species[j].trim();
         if name.is_empty() {
             continue;
         }
+        // `cid <= 0`: upstream writes a message and returns `terminate`
+        // without setting a termination code.
         let Some(cid) = catalog.get_nuclide_index(name) else {
             return Ok(Some(LimitCheckOutcome::Terminate {
                 code: String::new(),
-                reason: format!("invalid species '{name}' for {code}"),
+                reason: format!("invalid species '{name}' for {}", block.code),
             }));
         };
         let Some(i) = iso_slot_for_chem_id(model, cid) else {
             continue;
         };
-        let avg_x = eval_avg(model, i)?;
-        let hit = if is_upper { avg_x > lim } else { avg_x < lim };
+        let (avg_x, region) = match block.region {
+            XaRegion::Central => {
+                (center_avg_x_slot(model, Some(i))?, "central")
+            }
+            XaRegion::Surface => {
+                (surface_avg_x_slot(model, Some(i)), "surface")
+            }
+            XaRegion::Average => {
+                // gfortran `dot_product`: a 0-seeded left-to-right sum.
+                let mut sum = 0.0_f64;
+                for k in 0..model.nz {
+                    sum += model.dq[k] * model.cell_xa(k)[i];
+                }
+                (sum, "average")
+            }
+        };
+        let hit = if block.is_upper {
+            avg_x > lim
+        } else {
+            avg_x < lim
+        };
         if hit {
-            let desc = if is_upper {
+            let desc = if block.is_upper {
                 format!("have risen above {region} upper limit for {name}")
             } else {
                 format!("have dropped below {region} lower limit for {name}")
             };
-            return Ok(Some(compare_to_target(model, &desc, avg_x, lim, code)));
+            return Ok(Some(compare_to_target(
+                model, dt, &desc, avg_x, lim, block.code,
+            )));
         }
     }
     Ok(None)
@@ -152,15 +258,16 @@ fn eval_check_limits_core(
     model: &StarModel,
     ctx: &StepReportContext,
     phase: i32,
-) -> Result<LimitCheckOutcome, StarError> {
+) -> Result<(LimitCheckOutcome, f64), StarError> {
     let c = &model.controls;
     let ts = &c.ts_stop;
     let nz = model.nz;
-    if nz == 0 {
-        return Ok(LimitCheckOutcome::KeepGoing);
-    }
     let catalog = NuclideCatalog::builtin_ref();
+    // `s% dt`, halved in place by each `compare_to_target` redo
+    // (`star/private/do_one_utils.f90:1437`).
+    let mut dt = model.dt;
 
+    // `star/private/do_one_utils.f90:591-599`.
     let (max_period_number, period_number, grekm_avg_abs) = if c.rsp_flag {
         (
             c.rsp_max_num_periods,
@@ -171,6 +278,7 @@ fn eval_check_limits_core(
         (0_isize, -1_isize, 1.0e99)
     };
 
+    // `star/private/do_one_utils.f90:604-605`.
     let species_mass_for_min_limit = get_species_mass_msun(
         model,
         catalog,
@@ -182,38 +290,38 @@ fn eval_check_limits_core(
         &c.star_species_mass_max_limit_iso,
     );
 
+    // `star/private/do_one_utils.f90:607-617`.
     let csound_surf = csound_face_at(model, 0);
-    let (v_surf, v_div_csound_max, max_abs_vel) =
-        if c.u_flag && model.u.len() >= nz {
-            let mut max_vc = 0.0_f64;
-            let mut max_v = 0.0_f64;
-            for k in 0..nz {
-                let vc = (model.u[k] / model.csound[k]).abs();
-                max_vc = spyres_autodiff::f_max_mesa(vc, max_vc);
-                if model.u[k].abs() > max_v.abs() {
-                    max_v = model.u[k];
-                }
-            }
-            (model.u[0], max_vc, max_v)
-        } else if c.v_flag && model.v.len() >= nz {
-            let mut max_vc = 0.0_f64;
-            let mut max_v = 0.0_f64;
-            for k in 0..nz {
-                let cs = csound_face_at(model, k);
-                let vc = (model.v[k] / cs).abs();
-                max_vc = spyres_autodiff::f_max_mesa(vc, max_vc);
-                if model.v[k].abs() > max_v.abs() {
-                    max_v = model.v[k];
-                }
-            }
-            (model.v[0], max_vc, max_v)
-        } else {
-            (0.0, 0.0, 0.0)
-        };
+    let (v_surf, v_div_csound_max) = if c.u_flag {
+        (
+            model.u[0],
+            maxval_do_one_utils(nz, |k| (model.u[k] / model.csound[k]).abs()),
+        )
+    } else if c.v_flag {
+        (
+            model.v[0],
+            maxval_do_one_utils(nz, |k| {
+                (model.v[k] / csound_face_at(model, k)).abs()
+            }),
+        )
+    } else {
+        (0.0, 0.0)
+    };
 
+    // `star/private/do_one_utils.f90:619-620`.
     let remnant_mass = get_remnant_mass(model) / M_SUN;
     let ejecta_mass = get_ejecta_mass(model) / M_SUN;
 
+    // `star/private/do_one_utils.f90:622-631`: `max_abs_vel = u(maxloc(abs(u)))`.
+    let max_abs_vel = if c.u_flag {
+        model.u[maxloc_do_one_utils(nz, |k| model.u[k].abs())]
+    } else if c.v_flag {
+        model.v[maxloc_do_one_utils(nz, |k| model.v[k].abs())]
+    } else {
+        0.0
+    };
+
+    // `star/private/do_one_utils.f90:634-644`.
     let (v_surf_div_v_kh, v_surf_div_v_esc) = if ctx.phot.r_rsun > 0.0 {
         // Reproduces `star/private/do_one_utils.f90:635` verbatim (`#265` under `#169`):
         // mixed units `abs(v_surf) [cm/s] * kh_timescale [yr] / photosphere_r [Rsun]`.
@@ -231,16 +339,21 @@ fn eval_check_limits_core(
         (0.0, 0.0)
     };
 
+    // `star/private/do_one_utils.f90:646-649`.
     let log_surface_gravity = safe_log10(model.grav[0]);
     let log_surface_temperature = model.ln_t[0] / LN10;
     let log_surface_density = model.lnd[0] / LN10;
     let log_surface_pressure = model.ln_peos[0] / LN10;
-    let log_surface_radius = safe_log10(model.r[0] / R_SUN);
-    // Upstream `star/private/star_utils.f90:1110-1119` defines `L_phot = photosphere_L`
-    // separately from `log_surface_luminosity = log10(max(1d-99, L(1)/Lsun))`.
+    // `s%` report scalars read by the cascade, evaluated as `do_report`
+    // sets them: `log_surface_radius = log10(r(1)/Rsun)`
+    // (`star/private/report.f90:170-171`) and `log_surface_luminosity =
+    // log10(max(1d-99, L(1)/Lsun))` (`star/private/star_utils.f90:1119`).
+    let log_surface_radius = spyres_math::log10(model.r[0] / R_SUN);
     let log_surface_luminosity = safe_log10(model.surface_l_lsun());
 
+    // `star/private/do_one_utils.f90:651`.
     let center_gamma = center_value(model, &model.gam)?;
+    // `star/private/report.f90:173-177, 188-190`.
     let center_degeneracy = center_value(model, &model.eta)?;
     let center_ye = center_value(model, &model.ye)?;
     let log_center_temperature = center_value(model, &model.ln_t)? / LN10;
@@ -251,53 +364,64 @@ fn eval_check_limits_core(
     let log_max_temperature =
         super::timestep::maxval_mesa(&model.ln_t[..nz]) / LN10;
 
-    let center_h1 = match species_col_index(model, catalog, "h1") {
-        Some(j) => center_avg_x_slot(model, Some(j))?,
-        None => 0.0,
-    };
-    let center_he4 = match species_col_index(model, catalog, "he4") {
-        Some(j) => center_avg_x_slot(model, Some(j))?,
-        None => 0.0,
-    };
+    // `star/private/report.f90:259, 263`: `center_avg_x(s, net_iso(i))`,
+    // which is 0 for a species not in the net (`star_utils.f90:3637-3640`).
+    let center_h1 =
+        center_avg_x_slot(model, species_col_index(model, catalog, "h1"))?;
+    let center_he4 =
+        center_avg_x_slot(model, species_col_index(model, catalog, "he4"))?;
 
+    // `star/private/do_one_utils.f90:653-656`.
     let power_nuc_burn = ctx.powers.power_nuc_burn;
     let power_h_burn = ctx.powers.power_h_burn;
     let power_he_burn = ctx.powers.power_he_burn;
     let power_z_burn = ctx.powers.power_z_burn;
-    // `star/private/do_one_utils.f90:657`: `log_Teff = safe_log10(s% Teff)`.
+    // `star/private/do_one_utils.f90:657`.
     let log_teff = safe_log10(model.teff);
-    let lnuc_div_l = if ctx.phot.l_lsun > 0.0 {
-        power_nuc_burn / ctx.phot.l_lsun
-    } else {
-        0.0
-    };
-
-    let need_astero = ts.delta_nu_lower_limit > 0.0
-        || ts.delta_nu_upper_limit > 0.0
-        || ts.delta_pg_lower_limit > 0.0
-        || ts.delta_pg_upper_limit > 0.0;
-    let (delta_nu, delta_pg) = if need_astero {
-        let (_, dnu, _, dpg) = eval_astero_report_scalars(model, &ctx.phot);
-        (if ctx.phot.l_lsun > 0.0 { dnu } else { 0.0 }, dpg)
+    // `star/private/do_one_utils.f90:658-670`: `Lnuc_div_L =
+    // L_nuc_burn_total / L_phot`, and `L_nuc_burn_total = power_nuc_burn`
+    // (`star/private/report.f90:112`). `delta_nu` is read only by the
+    // `delta_nu_*_limit` checks (`:966-972`), so the acoustic radius is
+    // evaluated only when one of them is enabled.
+    let l_phot = ctx.phot.l_lsun;
+    let (lnuc_div_l, delta_nu) = if l_phot > 0.0 {
+        let o = &c.output;
+        let delta_nu =
+            if ts.delta_nu_lower_limit > 0.0 || ts.delta_nu_upper_limit > 0.0 {
+                if o.get_delta_nu_from_scaled_solar {
+                    o.delta_nu_sun
+                        * (model.mstar / M_SUN).sqrt()
+                        * spyres_math::pow3(model.teff / o.astero_teff_sun)
+                        / spyres_math::pow(l_phot, 0.75)
+                } else {
+                    let (photosphere_acoustic_r, _, _, _) =
+                        eval_astero_report_scalars(model, &ctx.phot);
+                    1.0e6 / (2.0 * photosphere_acoustic_r)
+                }
+            } else {
+                0.0
+            };
+        (power_nuc_burn / l_phot, delta_nu)
     } else {
         (0.0, 0.0)
     };
+    // `s% delta_Pg` (`star/private/report.f90:357-363`).
+    let delta_pg =
+        if ts.delta_pg_lower_limit > 0.0 || ts.delta_pg_upper_limit > 0.0 {
+            eval_astero_report_scalars(model, &ctx.phot).3
+        } else {
+            0.0
+        };
 
+    // `star/private/do_one_utils.f90:672-677`.
     let peak_burn_vconv_div_cs = if c.dxdt_nuc_factor > 0.0 {
-        let mut k_peak = 0_usize;
-        let mut eps_peak = f64::NEG_INFINITY;
-        for k in 0..nz {
-            if model.eps_nuc[k] > eps_peak {
-                eps_peak = model.eps_nuc[k];
-                k_peak = k;
-            }
-        }
-        // `star/private/do_one_utils.f90:674` divides unconditionally.
-        model.conv_vel[k_peak] / model.csound[k_peak]
+        let k = maxloc_do_one_utils(nz, |k| model.eps_nuc[k]);
+        model.conv_vel[k] / model.csound[k]
     } else {
         0.0
     };
 
+    // `star/private/do_one_utils.f90:679-684`.
     let star_mass = model.mstar / M_SUN;
     let envelope_fraction_left = if c.initial_mass > ctx.cores.he_core_mass {
         (star_mass - ctx.cores.he_core_mass)
@@ -306,56 +430,68 @@ fn eval_check_limits_core(
         1.0
     };
 
+    // `max_logQ`/`min_logQ` (`star/private/do_one_utils.f90:686-694`) are
+    // computed but never read.
+
+    // `star/private/do_one_utils.f90:696-700`.
     let mut min_pgas_div_p = 1.0e99_f64;
     for k in (0..nz).rev() {
         if model.q[k] > ts.pgas_div_p_limit_max_q {
             break;
         }
-        // `star/private/do_one_utils.f90:699` divides unconditionally.
-        let ratio = spyres_math::exp(model.ln_pgas[k]) / model.peos[k];
-        if ratio < min_pgas_div_p {
-            min_pgas_div_p = ratio;
+        if model.pgas[k] / model.peos[k] < min_pgas_div_p {
+            min_pgas_div_p = model.pgas[k] / model.peos[k];
         }
     }
 
+    // `s% min_gamma1` (`set_min_gamma1`, `star/private/report.f90:35-51`).
     let min_gamma1 = eval_min_gamma1(model);
 
+    // `star/private/do_one_utils.f90:702-711`.
     let mut max_omega_div_omega_crit = 0.0_f64;
     if c.rotation_flag && ts.omega_div_omega_crit_limit > 0.0 {
         for k in 0..nz {
-            // `star/private/do_one_utils.f90:705` divides unconditionally.
-            let ratio =
+            let omega_div_omega_crit =
                 model.omega[k].abs() / eval_upstream_omega_crit(model, k);
-            if ratio > max_omega_div_omega_crit {
-                max_omega_div_omega_crit = ratio;
+            if omega_div_omega_crit > max_omega_div_omega_crit {
+                max_omega_div_omega_crit = omega_div_omega_crit;
             }
         }
     }
 
+    // `s% fe_core_infall`, `s% non_fe_core_infall`, `s% non_fe_core_rebound`
+    // as `do_report` stored them (`star/private/report.f90:376-436`).
     let (fe_core_infall, non_fe_core_infall, non_fe_core_rebound) =
-        eval_core_infall_and_rebound_cms(model, &ctx.cores);
+        model.aux.step_hist.core_infall_rebound_cms;
 
-    // --- Pre-cascade checks (`do_one_utils.f90:713-745`) ---
+    // `star/private/do_one_utils.f90:713-724`.
     if ts.max_abs_rel_run_e_err > 0.0
-        && !model.aux.doing_relax
         && (model.aux.cumulative_energy_error / model.aux.total_energy).abs()
             > ts.max_abs_rel_run_e_err
+        && !model.aux.doing_relax
     {
-        return Ok(LimitCheckOutcome::Terminate {
-            code: String::from("exceeded max abs rel_run_E_err"),
-            reason: String::from(
-                "abs rel_run_E_err exceeds max_abs_rel_run_E_err",
-            ),
-        });
+        return Ok((
+            LimitCheckOutcome::Terminate {
+                code: String::from("exceeded max abs rel_run_E_err"),
+                reason: String::from(
+                    "abs rel_run_E_err exceeds max_abs_rel_run_E_err",
+                ),
+            },
+            dt,
+        ));
     }
 
-    // Upstream checks signed `max_abs_vel > clight` (`star/private/do_one_utils.f90:622-631, 726-736`).
+    // `star/private/do_one_utils.f90:726-736`: signed `max_abs_vel > clight`;
+    // without `retry_for_v_above_clight` upstream only writes a warning.
     if max_abs_vel > CLIGHT && ts.retry_for_v_above_clight {
-        return Ok(LimitCheckOutcome::Retry {
-            reason: format!(
-                "maximum velocity ({max_abs_vel:.3e} cm/s) exceeds speed of light"
-            ),
-        });
+        return Ok((
+            LimitCheckOutcome::Retry {
+                reason: format!(
+                    "maximum velocity ({max_abs_vel:.3e} cm/s) exceeds speed of light"
+                ),
+            },
+            dt,
+        ));
     }
 
     // Reproduces `star/private/do_one_utils.f90:738-745` verbatim (`#264` under `#169`):
@@ -371,934 +507,798 @@ fn eval_check_limits_core(
     // `s% time` in seconds (`star/private/do_one_utils.f90:773-779`).
     let time_sec = model.time_sec;
 
+    // Controls stored as `Option` hold MESA's `controls.defaults` value when
+    // unset (`star/defaults/controls.defaults:1035-1891`), so every
+    // comparison runs as upstream's does on the default.
+    let eta_center_limit = ts.eta_center_limit.unwrap_or(1.0e99);
+    let log_center_temp_lower_limit =
+        c.log_center_temp_lower_limit.unwrap_or(-1.0e99);
+    let log_center_density_lower_limit =
+        c.log_center_density_lower_limit.unwrap_or(-1.0e99);
+    let gamma_center_limit = c.gamma_center_limit.unwrap_or(1.0e99);
+    let he_core_mass_limit = c.he_core_mass_limit.unwrap_or(1.0e99);
+    let co_core_mass_limit = c.co_core_mass_limit.unwrap_or(1.0e99);
+    let one_core_mass_limit = c.one_core_mass_limit.unwrap_or(1.0e99);
+    let teff_lower_limit = c.teff_lower_limit.unwrap_or(-1.0e99);
+    let teff_upper_limit = c.teff_upper_limit.unwrap_or(1.0e99);
+    let log_teff_lower_limit = c.log_teff_lower_limit.unwrap_or(-1.0e99);
+    let log_teff_upper_limit = c.log_teff_upper_limit.unwrap_or(1.0e99);
+    let log_rsurf_upper_limit = c.log_rsurf_upper_limit.unwrap_or(1.0e99);
+    let log_psurf_upper_limit = c.log_psurf_upper_limit.unwrap_or(1.0e99);
+    let log_l_lower_limit = c.log_l_lower_limit.unwrap_or(-1.0e99);
+    let log_l_upper_limit = c.log_l_upper_limit.unwrap_or(1.0e99);
+    let log_g_lower_limit = c.log_g_lower_limit.unwrap_or(-1.0e99);
+    let log_g_upper_limit = c.log_g_upper_limit.unwrap_or(1.0e99);
+    let power_nuc_burn_upper_limit =
+        c.power_nuc_burn_upper_limit.unwrap_or(1.0e99);
+    let power_h_burn_upper_limit =
+        ts.power_h_burn_upper_limit.unwrap_or(1.0e99);
+    let power_he_burn_upper_limit =
+        c.power_he_burn_upper_limit.unwrap_or(1.0e99);
+    let power_z_burn_upper_limit =
+        ts.power_z_burn_upper_limit.unwrap_or(1.0e99);
+    let power_nuc_burn_lower_limit =
+        c.power_nuc_burn_lower_limit.unwrap_or(-1.0e99);
+    let power_h_burn_lower_limit =
+        ts.power_h_burn_lower_limit.unwrap_or(-1.0e99);
+    let power_he_burn_lower_limit =
+        ts.power_he_burn_lower_limit.unwrap_or(-1.0e99);
+    let power_z_burn_lower_limit =
+        ts.power_z_burn_lower_limit.unwrap_or(-1.0e99);
+    let center_r_lower_limit = c.center_r_lower_limit.unwrap_or(-1.0);
+    let non_fe_core_infall_limit =
+        ts.non_fe_core_infall_limit.unwrap_or(1.0e99);
+    let v_surf_div_v_kh_upper_limit =
+        c.v_surf_div_v_kh_upper_limit.unwrap_or(1.0e99);
+    let v_surf_div_v_esc_limit = c.v_surf_div_v_esc_limit.unwrap_or(1.0e99);
+
     // --- Main `if / else if` stopping cascade (`do_one_utils.f90:769-1258`) ---
     let mut outcome = LimitCheckOutcome::KeepGoing;
+    macro_rules! ctt {
+        ($desc:expr, $value:expr, $target:expr, $code:expr) => {
+            compare_to_target(model, &mut dt, $desc, $value, $target, $code)
+        };
+    }
+    let terminate = |code: &str, reason: &str| LimitCheckOutcome::Terminate {
+        code: code.to_owned(),
+        reason: reason.to_owned(),
+    };
+    let he_core_mass = ctx.cores.he_core_mass;
+    let co_core_mass = ctx.cores.co_core_mass;
+    let photosphere_m = ctx.phot.m_msun;
+    let photosphere_r = ctx.phot.r_rsun;
+    let max_age_in_seconds = c.max_age_in_seconds.unwrap_or(-1.0);
 
-    if c.max_age > 0.0 && model.star_age >= c.max_age {
-        outcome = compare_to_target(
-            model,
-            "star_age >= max_age",
-            model.star_age,
-            c.max_age,
-            "max_age",
-        );
-    } else if ts.max_age_in_days > 0.0
-        && time_sec >= ts.max_age_in_days * SECDAY
+    if model.star_age >= c.max_age && c.max_age > 0.0 {
+        outcome =
+            ctt!("star_age >= max_age", model.star_age, c.max_age, "max_age");
+    } else if time_sec >= ts.max_age_in_days * SECDAY
+        && ts.max_age_in_days > 0.0
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "time >= max_age_in_days",
             time_sec / SECDAY,
             ts.max_age_in_days,
-            "max_age",
+            "max_age"
         );
-    } else if c
-        .max_age_in_seconds
-        .is_some_and(|lim| lim > 0.0 && time_sec >= lim)
-    {
-        let lim = c.max_age_in_seconds.unwrap_or(0.0);
-        outcome = compare_to_target(
-            model,
+    } else if time_sec >= max_age_in_seconds && max_age_in_seconds > 0.0 {
+        outcome = ctt!(
             "time >= max_age_in_seconds",
             time_sec,
-            lim,
-            "max_age",
+            max_age_in_seconds,
+            "max_age"
         );
-    } else if ts.omega_div_omega_crit_limit > 0.0
-        && max_omega_div_omega_crit >= ts.omega_div_omega_crit_limit
+    } else if max_omega_div_omega_crit >= ts.omega_div_omega_crit_limit
+        && ts.omega_div_omega_crit_limit > 0.0
     {
-        outcome = LimitCheckOutcome::Terminate {
-            code: String::from("max_omega_div_omega_crit"),
-            reason: String::from(
-                "max_omega_div_omega_crit >= omega_div_omega_crit_limit",
-            ),
-        };
+        outcome = terminate(
+            "max_omega_div_omega_crit",
+            "max_omega_div_omega_crit >= omega_div_omega_crit_limit",
+        );
     } else if peak_burn_vconv_div_cs >= ts.peak_burn_vconv_div_cs_limit {
-        outcome = LimitCheckOutcome::Terminate {
-            code: String::from("peak_burn_vconv_div_cs_limit"),
-            reason: String::from(
-                "peak_burn_vconv_div_cs >= peak_burn_vconv_div_cs_limit",
-            ),
-        };
+        outcome = terminate(
+            "peak_burn_vconv_div_cs_limit",
+            "peak_burn_vconv_div_cs >= peak_burn_vconv_div_cs_limit",
+        );
     } else if c
         .max_model_number
         .is_some_and(|max_mod| model.model_number >= max_mod)
     {
-        outcome = LimitCheckOutcome::Terminate {
-            code: String::from("max_model_number"),
-            reason: String::from("model_number >= max_model_number"),
-        };
-    } else if max_period_number >= 0 && period_number >= max_period_number {
-        outcome = LimitCheckOutcome::Terminate {
-            code: String::from("reached max number of periods"),
-            reason: String::from("period_number >= max_period_number"),
-        };
-    } else if c.rsp.grekm_avg_abs_limit >= 0.0
+        // `max_model_number < 0` (MESA's `-1` default) is stored as `None`.
+        outcome =
+            terminate("max_model_number", "model_number >= max_model_number");
+    } else if period_number >= max_period_number && max_period_number >= 0 {
+        outcome = terminate(
+            "reached max number of periods",
+            "period_number >= max_period_number",
+        );
+    } else if grekm_avg_abs < c.rsp.grekm_avg_abs_limit
+        && c.rsp.grekm_avg_abs_limit >= 0.0
         && period_number >= 10
-        && grekm_avg_abs < c.rsp.grekm_avg_abs_limit
     {
-        outcome = LimitCheckOutcome::Terminate {
-            code: String::from("RSP_GREKM_avg_abs_limit"),
-            reason: String::from("GREKM_avg_abs < RSP_GREKM_avg_abs_limit"),
-        };
-    } else if let Some(lim) =
-        ts.eta_center_limit.filter(|&lim| center_degeneracy >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+        // `s% termination_code = 0` (`star/private/do_one_utils.f90:819`):
+        // no termination code string.
+        outcome = terminate("", "GREKM_avg_abs < RSP_GREKM_avg_abs_limit");
+    } else if center_degeneracy >= eta_center_limit {
+        outcome = ctt!(
             "center_degeneracy >= eta_center_limit",
             center_degeneracy,
-            lim,
-            "eta_center_limit",
+            eta_center_limit,
+            "eta_center_limit"
         );
     } else if log_center_temperature >= c.log_center_temp_upper_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_center_temperature >= log_center_temp_upper_limit",
             log_center_temperature,
             c.log_center_temp_upper_limit,
-            "log_center_temp_upper_limit",
+            "log_center_temp_upper_limit"
         );
-    } else if let Some(lim) = c
-        .log_center_temp_lower_limit
-        .filter(|&lim| log_center_temperature <= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_center_temperature <= log_center_temp_lower_limit {
+        outcome = ctt!(
             "log_center_temperature <= log_center_temp_lower_limit",
             log_center_temperature,
-            lim,
-            "log_center_temp_lower_limit",
+            log_center_temp_lower_limit,
+            "log_center_temp_lower_limit"
         );
     } else if max_entropy >= ts.max_entropy_upper_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "max_entropy >= max_entropy_upper_limit",
             max_entropy,
             ts.max_entropy_upper_limit,
-            "max_entropy_upper_limit",
+            "max_entropy_upper_limit"
         );
     } else if max_entropy <= ts.max_entropy_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "max_entropy <= max_entropy_lower_limit",
             max_entropy,
             ts.max_entropy_lower_limit,
-            "max_entropy_lower_limit",
+            "max_entropy_lower_limit"
         );
     } else if center_entropy >= ts.center_entropy_upper_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "center_entropy >= center_entropy_upper_limit",
             center_entropy,
             ts.center_entropy_upper_limit,
-            "center_entropy_upper_limit",
+            "center_entropy_upper_limit"
         );
     } else if center_entropy <= ts.center_entropy_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "center_entropy <= center_entropy_lower_limit",
             center_entropy,
             ts.center_entropy_lower_limit,
-            "center_entropy_lower_limit",
+            "center_entropy_lower_limit"
         );
-    } else if let Some(lim) = c
-        .log_center_density_lower_limit
-        .filter(|&lim| log_center_density <= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_center_density <= log_center_density_lower_limit {
+        outcome = ctt!(
             "log_center_density <= log_center_density_lower_limit",
             log_center_density,
-            lim,
-            "log_center_density_lower_limit",
+            log_center_density_lower_limit,
+            "log_center_density_lower_limit"
         );
     } else if log_center_density >= c.log_center_density_upper_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_center_density >= log_center_density_upper_limit",
             log_center_density,
             c.log_center_density_upper_limit,
-            "log_center_density_upper_limit",
+            "log_center_density_upper_limit"
         );
-    } else if let Some(lim) =
-        c.gamma_center_limit.filter(|&lim| center_gamma > lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if center_gamma > gamma_center_limit {
+        outcome = ctt!(
             "center_gamma > gamma_center_limit",
             center_gamma,
-            lim,
-            "gamma_center_limit",
+            gamma_center_limit,
+            "gamma_center_limit"
         );
     } else if log_max_temperature >= c.log_max_temp_upper_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_max_temperature >= log_max_temp_upper_limit",
             log_max_temperature,
             c.log_max_temp_upper_limit,
-            "log_max_temp_upper_limit",
+            "log_max_temp_upper_limit"
         );
     } else if log_max_temperature <= ts.log_max_temp_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_max_temperature <= log_max_temp_lower_limit",
             log_max_temperature,
             ts.log_max_temp_lower_limit,
-            "log_max_temp_lower_limit",
+            "log_max_temp_lower_limit"
         );
     } else if center_he4 < ts.hb_limit && center_h1 < 1.0e-4 {
-        outcome = compare_to_target(
-            model,
-            "center he4 < HB_limit",
-            center_he4,
-            ts.hb_limit,
-            "HB_limit",
-        );
+        outcome =
+            ctt!("center he4 < HB_limit", center_he4, ts.hb_limit, "HB_limit");
     } else if c.star_mass_min_limit > 0.0 && star_mass <= c.star_mass_min_limit
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "star_mass <= star_mass_min_limit",
             star_mass,
             c.star_mass_min_limit,
-            "star_mass_min_limit",
+            "star_mass_min_limit"
         );
     } else if c.star_mass_max_limit > 0.0 && star_mass >= c.star_mass_max_limit
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "star_mass >= star_mass_max_limit",
             star_mass,
             c.star_mass_max_limit,
-            "star_mass_max_limit",
+            "star_mass_max_limit"
         );
     } else if c.remnant_mass_min_limit > 0.0
         && remnant_mass <= c.remnant_mass_min_limit
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "remnant_mass <= remnant_mass_min_limit",
             remnant_mass,
             c.remnant_mass_min_limit,
-            "remnant_mass_min_limit",
+            "remnant_mass_min_limit"
         );
     } else if ts.ejecta_mass_max_limit > 0.0
         && ejecta_mass >= ts.ejecta_mass_max_limit
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "ejecta_mass >= ejecta_mass_max_limit",
             ejecta_mass,
             ts.ejecta_mass_max_limit,
-            "ejecta_mass_max_limit",
+            "ejecta_mass_max_limit"
         );
     } else if species_mass_for_min_limit >= 0.0
         && species_mass_for_min_limit <= c.star_species_mass_min_limit
     {
-        outcome = compare_to_target(
-            model,
-            "species total mass <= star_species_mass_min_limit",
+        outcome = ctt!(
+            &format!(
+                "{} total mass <= star_species_mass_min_limit",
+                c.star_species_mass_min_limit_iso.trim_end()
+            ),
             species_mass_for_min_limit,
             c.star_species_mass_min_limit,
-            "star_species_mass_min_limit",
+            "star_species_mass_min_limit"
         );
     } else if species_mass_for_max_limit >= c.star_species_mass_max_limit {
-        outcome = compare_to_target(
-            model,
-            "species total mass >= star_species_mass_max_limit",
+        // `star/private/do_one_utils.f90:899` has no `>= 0` test on the
+        // species mass (unlike the minimum limit at `:893`).
+        outcome = ctt!(
+            &format!(
+                "{} total mass >= star_species_mass_max_limit",
+                c.star_species_mass_max_limit_iso.trim_end()
+            ),
             species_mass_for_max_limit,
             c.star_species_mass_max_limit,
-            "star_species_mass_max_limit",
+            "star_species_mass_max_limit"
         );
     } else if ts.xmstar_min_limit > 0.0 && model.xmstar <= ts.xmstar_min_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "xmstar <= xmstar_min_limit",
             model.xmstar,
             ts.xmstar_min_limit,
-            "xmstar_min_limit",
+            "xmstar_min_limit"
         );
     } else if ts.xmstar_max_limit > 0.0 && model.xmstar >= ts.xmstar_max_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "xmstar >= xmstar_max_limit",
             model.xmstar,
             ts.xmstar_max_limit,
-            "xmstar_max_limit",
+            "xmstar_max_limit"
         );
-    } else if star_mass - ctx.cores.he_core_mass < c.envelope_mass_limit {
-        outcome = compare_to_target(
-            model,
+    } else if star_mass - he_core_mass < c.envelope_mass_limit {
+        outcome = ctt!(
             "envelope mass < envelope_mass_limit",
-            star_mass - ctx.cores.he_core_mass,
+            star_mass - he_core_mass,
             c.envelope_mass_limit,
-            "envelope_mass_limit",
+            "envelope_mass_limit"
         );
     } else if envelope_fraction_left < ts.envelope_fraction_left_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "envelope_fraction_left < limit",
             envelope_fraction_left,
             ts.envelope_fraction_left_limit,
-            "envelope_fraction_left_limit",
+            "envelope_fraction_left_limit"
         );
-    } else if let Some(lim) = c
-        .he_core_mass_limit
-        .filter(|&lim| ctx.cores.he_core_mass >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if he_core_mass >= he_core_mass_limit {
+        outcome = ctt!(
             "he_core_mass >= he_core_mass_limit",
-            ctx.cores.he_core_mass,
-            lim,
-            "he_core_mass_limit",
+            he_core_mass,
+            he_core_mass_limit,
+            "he_core_mass_limit"
         );
-    } else if let Some(lim) = c
-        .co_core_mass_limit
-        .filter(|&lim| ctx.cores.co_core_mass >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if co_core_mass >= co_core_mass_limit {
+        outcome = ctt!(
             "co_core_mass >= co_core_mass_limit",
-            ctx.cores.co_core_mass,
-            lim,
-            "co_core_mass_limit",
+            co_core_mass,
+            co_core_mass_limit,
+            "co_core_mass_limit"
         );
-    } else if let Some(lim) = c
-        .one_core_mass_limit
-        .filter(|&lim| ctx.cores.one_core_mass >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if ctx.cores.one_core_mass >= one_core_mass_limit {
+        outcome = ctt!(
             "one_core_mass >= one_core_mass_limit",
             ctx.cores.one_core_mass,
-            lim,
-            "one_core_mass_limit",
+            one_core_mass_limit,
+            "one_core_mass_limit"
         );
     } else if ctx.cores.fe_core_mass >= ts.fe_core_mass_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "fe_core_mass >= fe_core_mass_limit",
             ctx.cores.fe_core_mass,
             ts.fe_core_mass_limit,
-            "fe_core_mass_limit",
+            "fe_core_mass_limit"
         );
     } else if ctx.cores.neutron_rich_core_mass
         >= ts.neutron_rich_core_mass_limit
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "neutron_rich_core_mass >= neutron_rich_core_mass_limit",
             ctx.cores.neutron_rich_core_mass,
             ts.neutron_rich_core_mass_limit,
-            "neutron_rich_core_mass_limit",
+            "neutron_rich_core_mass_limit"
         );
-    } else if ctx.cores.he_core_mass >= ctx.cores.co_core_mass
-        && ctx.cores.co_core_mass > 0.0
+    } else if he_core_mass >= co_core_mass
+        && co_core_mass > 0.0
         && center_he4 < 1.0e-4
-        && (ctx.cores.he_core_mass - ctx.cores.co_core_mass)
-            < c.he_layer_mass_lower_limit
+        && he_core_mass - co_core_mass < c.he_layer_mass_lower_limit
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "he layer mass < he_layer_mass_lower_limit",
-            ctx.cores.he_core_mass - ctx.cores.co_core_mass,
+            he_core_mass - co_core_mass,
             c.he_layer_mass_lower_limit,
-            "he_layer_mass_lower_limit",
+            "he_layer_mass_lower_limit"
         );
-    } else if ts.abs_diff_lg_lh_lg_ls_limit > 0.0
-        && (safe_log10(power_h_burn) - log_surface_luminosity).abs()
-            <= ts.abs_diff_lg_lh_lg_ls_limit
+    } else if (safe_log10(power_h_burn) - log_surface_luminosity).abs()
+        <= ts.abs_diff_lg_lh_lg_ls_limit
+        && ts.abs_diff_lg_lh_lg_ls_limit > 0.0
     {
-        let diff = (safe_log10(power_h_burn) - log_surface_luminosity).abs();
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "abs(lg_LH - lg_Ls) <= limit",
-            diff,
+            (safe_log10(power_h_burn) - log_surface_luminosity).abs(),
             ts.abs_diff_lg_lh_lg_ls_limit,
-            "abs_diff_lg_LH_lg_Ls_limit",
+            "abs_diff_lg_LH_lg_Ls_limit"
         );
-    } else if let Some(lim) =
-        c.teff_lower_limit.filter(|&lim| model.teff <= lim)
-    {
-        // `star/private/do_one_utils.f90:958-964`: compare `s% Teff` directly.
-        outcome = compare_to_target(
-            model,
+    } else if model.teff <= teff_lower_limit {
+        outcome = ctt!(
             "Teff <= Teff_lower_limit",
             model.teff,
-            lim,
-            "Teff_lower_limit",
+            teff_lower_limit,
+            "Teff_lower_limit"
         );
-    } else if let Some(lim) =
-        c.teff_upper_limit.filter(|&lim| model.teff >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if model.teff >= teff_upper_limit {
+        outcome = ctt!(
             "Teff >= Teff_upper_limit",
             model.teff,
-            lim,
-            "Teff_upper_limit",
+            teff_upper_limit,
+            "Teff_upper_limit"
         );
-    } else if ts.delta_nu_lower_limit > 0.0
-        && delta_nu <= ts.delta_nu_lower_limit
+    } else if delta_nu <= ts.delta_nu_lower_limit
+        && ts.delta_nu_lower_limit > 0.0
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "delta_nu <= delta_nu_lower_limit",
             delta_nu,
             ts.delta_nu_lower_limit,
-            "delta_nu_lower_limit",
+            "delta_nu_lower_limit"
         );
-    } else if ts.delta_nu_upper_limit > 0.0
-        && delta_nu >= ts.delta_nu_upper_limit
+    } else if delta_nu >= ts.delta_nu_upper_limit
+        && ts.delta_nu_upper_limit > 0.0
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "delta_nu >= delta_nu_upper_limit",
             delta_nu,
             ts.delta_nu_upper_limit,
-            "delta_nu_upper_limit",
+            "delta_nu_upper_limit"
         );
-    } else if ts.delta_pg_lower_limit > 0.0
-        && delta_pg <= ts.delta_pg_lower_limit
+    } else if delta_pg <= ts.delta_pg_lower_limit
+        && ts.delta_pg_lower_limit > 0.0
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "delta_Pg <= delta_Pg_lower_limit",
             delta_pg,
             ts.delta_pg_lower_limit,
-            "delta_Pg_lower_limit",
+            "delta_Pg_lower_limit"
         );
-    } else if ts.delta_pg_upper_limit > 0.0
-        && delta_pg >= ts.delta_pg_upper_limit
+    } else if delta_pg >= ts.delta_pg_upper_limit
+        && ts.delta_pg_upper_limit > 0.0
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "delta_Pg >= delta_Pg_upper_limit",
             delta_pg,
             ts.delta_pg_upper_limit,
-            "delta_Pg_upper_limit",
+            "delta_Pg_upper_limit"
         );
-    } else if ctx.phot.m_msun - model.m_center / M_SUN
+    } else if photosphere_m - model.m_center / M_SUN
         <= ts.photosphere_m_sub_m_center_limit
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "photosphere_m - M_center/Msun <= photosphere_m_sub_M_center_limit",
-            ctx.phot.m_msun - model.m_center / M_SUN,
+            photosphere_m - model.m_center / M_SUN,
             ts.photosphere_m_sub_m_center_limit,
-            "photosphere_m_sub_M_center_limit",
+            "photosphere_m_sub_M_center_limit"
         );
-    } else if ctx.phot.m_msun <= ts.photosphere_m_lower_limit {
-        outcome = compare_to_target(
-            model,
+    } else if photosphere_m <= ts.photosphere_m_lower_limit {
+        outcome = ctt!(
             "photosphere_m <= photosphere_m_lower_limit",
-            ctx.phot.m_msun,
+            photosphere_m,
             ts.photosphere_m_lower_limit,
-            "photosphere_m_lower_limit",
+            "photosphere_m_lower_limit"
         );
-    } else if ctx.phot.m_msun >= ts.photosphere_m_upper_limit {
-        outcome = compare_to_target(
-            model,
+    } else if photosphere_m >= ts.photosphere_m_upper_limit {
+        outcome = ctt!(
             "photosphere_m >= photosphere_m_upper_limit",
-            ctx.phot.m_msun,
+            photosphere_m,
             ts.photosphere_m_upper_limit,
-            "photosphere_m_upper_limit",
+            "photosphere_m_upper_limit"
         );
-    } else if ctx.phot.r_rsun <= ts.photosphere_r_lower_limit {
-        outcome = compare_to_target(
-            model,
+    } else if photosphere_r <= ts.photosphere_r_lower_limit {
+        outcome = ctt!(
             "photosphere_r <= photosphere_r_lower_limit",
-            ctx.phot.r_rsun,
+            photosphere_r,
             ts.photosphere_r_lower_limit,
-            "photosphere_r_lower_limit",
+            "photosphere_r_lower_limit"
         );
-    } else if ctx.phot.r_rsun >= ts.photosphere_r_upper_limit {
-        outcome = compare_to_target(
-            model,
+    } else if photosphere_r >= ts.photosphere_r_upper_limit {
+        outcome = ctt!(
             "photosphere_r >= photosphere_r_upper_limit",
-            ctx.phot.r_rsun,
+            photosphere_r,
             ts.photosphere_r_upper_limit,
-            "photosphere_r_upper_limit",
+            "photosphere_r_upper_limit"
         );
-    } else if let Some(lim) =
-        c.log_teff_lower_limit.filter(|&lim| log_teff <= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_teff <= log_teff_lower_limit {
+        outcome = ctt!(
             "log_Teff <= log_Teff_lower_limit",
             log_teff,
-            lim,
-            "log_Teff_lower_limit",
+            log_teff_lower_limit,
+            "log_Teff_lower_limit"
         );
-    } else if let Some(lim) =
-        c.log_teff_upper_limit.filter(|&lim| log_teff >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_teff >= log_teff_upper_limit {
+        outcome = ctt!(
             "log_Teff >= log_Teff_upper_limit",
             log_teff,
-            lim,
-            "log_Teff_upper_limit",
+            log_teff_upper_limit,
+            "log_Teff_upper_limit"
         );
     } else if log_surface_temperature <= ts.log_tsurf_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_surface_temperature <= log_Tsurf_lower_limit",
             log_surface_temperature,
             ts.log_tsurf_lower_limit,
-            "log_Tsurf_lower_limit",
+            "log_Tsurf_lower_limit"
         );
     } else if log_surface_temperature >= ts.log_tsurf_upper_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_surface_temperature >= log_Tsurf_upper_limit",
             log_surface_temperature,
             ts.log_tsurf_upper_limit,
-            "log_Tsurf_upper_limit",
+            "log_Tsurf_upper_limit"
         );
     } else if log_surface_radius <= ts.log_rsurf_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_surface_radius <= log_Rsurf_lower_limit",
             log_surface_radius,
             ts.log_rsurf_lower_limit,
-            "log_Rsurf_lower_limit",
+            "log_Rsurf_lower_limit"
         );
-    } else if let Some(lim) = c
-        .log_rsurf_upper_limit
-        .filter(|&lim| log_surface_radius >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_surface_radius >= log_rsurf_upper_limit {
+        outcome = ctt!(
             "log_surface_radius >= log_Rsurf_upper_limit",
             log_surface_radius,
-            lim,
-            "log_Rsurf_upper_limit",
+            log_rsurf_upper_limit,
+            "log_Rsurf_upper_limit"
         );
     } else if log_surface_pressure <= ts.log_psurf_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_surface_pressure <= log_Psurf_lower_limit",
             log_surface_pressure,
             ts.log_psurf_lower_limit,
-            "log_Psurf_lower_limit",
+            "log_Psurf_lower_limit"
         );
-    } else if let Some(lim) = c
-        .log_psurf_upper_limit
-        .filter(|&lim| log_surface_pressure >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_surface_pressure >= log_psurf_upper_limit {
+        outcome = ctt!(
             "log_surface_pressure >= log_Psurf_upper_limit",
             log_surface_pressure,
-            lim,
-            "log_Psurf_upper_limit",
+            log_psurf_upper_limit,
+            "log_Psurf_upper_limit"
         );
     } else if log_surface_density <= ts.log_dsurf_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_surface_density <= log_Dsurf_lower_limit",
             log_surface_density,
             ts.log_dsurf_lower_limit,
-            "log_Dsurf_lower_limit",
+            "log_Dsurf_lower_limit"
         );
     } else if log_surface_density >= ts.log_dsurf_upper_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "log_surface_density >= log_Dsurf_upper_limit",
             log_surface_density,
             ts.log_dsurf_upper_limit,
-            "log_Dsurf_upper_limit",
+            "log_Dsurf_upper_limit"
         );
-    } else if let Some(lim) = c
-        .log_l_lower_limit
-        .filter(|&lim| log_surface_luminosity <= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_surface_luminosity <= log_l_lower_limit {
+        outcome = ctt!(
             "log_surface_luminosity <= log_L_lower_limit",
             log_surface_luminosity,
-            lim,
-            "log_L_lower_limit",
+            log_l_lower_limit,
+            "log_L_lower_limit"
         );
-    } else if let Some(lim) = c
-        .log_l_upper_limit
-        .filter(|&lim| log_surface_luminosity >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_surface_luminosity >= log_l_upper_limit {
+        outcome = ctt!(
             "log_surface_luminosity >= log_L_upper_limit",
             log_surface_luminosity,
-            lim,
-            "log_L_upper_limit",
+            log_l_upper_limit,
+            "log_L_upper_limit"
         );
-    } else if let Some(lim) = c
-        .log_g_lower_limit
-        .filter(|&lim| log_surface_gravity <= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_surface_gravity <= log_g_lower_limit {
+        outcome = ctt!(
             "log_surface_gravity <= log_g_lower_limit",
             log_surface_gravity,
-            lim,
-            "log_g_lower_limit",
+            log_g_lower_limit,
+            "log_g_lower_limit"
         );
-    } else if let Some(lim) = c
-        .log_g_upper_limit
-        .filter(|&lim| log_surface_gravity >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if log_surface_gravity >= log_g_upper_limit {
+        outcome = ctt!(
             "log_surface_gravity >= log_g_upper_limit",
             log_surface_gravity,
-            lim,
-            "log_g_upper_limit",
+            log_g_upper_limit,
+            "log_g_upper_limit"
         );
-    } else if let Some(lim) = c
-        .power_nuc_burn_upper_limit
-        .filter(|&lim| power_nuc_burn >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if power_nuc_burn >= power_nuc_burn_upper_limit {
+        outcome = ctt!(
             "power_nuc_burn >= power_nuc_burn_upper_limit",
             power_nuc_burn,
-            lim,
-            "power_nuc_burn_upper_limit",
+            power_nuc_burn_upper_limit,
+            "power_nuc_burn_upper_limit"
         );
-    } else if let Some(lim) = ts
-        .power_h_burn_upper_limit
-        .filter(|&lim| power_h_burn >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if power_h_burn >= power_h_burn_upper_limit {
+        outcome = ctt!(
             "power_h_burn >= power_h_burn_upper_limit",
             power_h_burn,
-            lim,
-            "power_h_burn_upper_limit",
+            power_h_burn_upper_limit,
+            "power_h_burn_upper_limit"
         );
-    } else if let Some(lim) = c
-        .power_he_burn_upper_limit
-        .filter(|&lim| power_he_burn >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if power_he_burn >= power_he_burn_upper_limit {
+        outcome = ctt!(
             "power_he_burn >= power_he_burn_upper_limit",
             power_he_burn,
-            lim,
-            "power_he_burn_upper_limit",
+            power_he_burn_upper_limit,
+            "power_he_burn_upper_limit"
         );
-    } else if let Some(lim) = ts
-        .power_z_burn_upper_limit
-        .filter(|&lim| power_z_burn >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if power_z_burn >= power_z_burn_upper_limit {
+        outcome = ctt!(
             "power_z_burn >= power_z_burn_upper_limit",
             power_z_burn,
-            lim,
-            "power_z_burn_upper_limit",
+            power_z_burn_upper_limit,
+            "power_z_burn_upper_limit"
         );
-    } else if let Some(lim) = c
-        .power_nuc_burn_lower_limit
-        .filter(|&lim| power_nuc_burn < lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if power_nuc_burn < power_nuc_burn_lower_limit {
+        outcome = ctt!(
             "power_nuc_burn < power_nuc_burn_lower_limit",
             power_nuc_burn,
-            lim,
-            "power_nuc_burn_lower_limit",
+            power_nuc_burn_lower_limit,
+            "power_nuc_burn_lower_limit"
         );
-    } else if let Some(lim) = ts
-        .power_h_burn_lower_limit
-        .filter(|&lim| power_h_burn < lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if power_h_burn < power_h_burn_lower_limit {
+        outcome = ctt!(
             "power_h_burn < power_h_burn_lower_limit",
             power_h_burn,
-            lim,
-            "power_h_burn_lower_limit",
+            power_h_burn_lower_limit,
+            "power_h_burn_lower_limit"
         );
-    } else if let Some(lim) = ts
-        .power_he_burn_lower_limit
-        .filter(|&lim| power_he_burn < lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if power_he_burn < power_he_burn_lower_limit {
+        outcome = ctt!(
             "power_he_burn < power_he_burn_lower_limit",
             power_he_burn,
-            lim,
-            "power_he_burn_lower_limit",
+            power_he_burn_lower_limit,
+            "power_he_burn_lower_limit"
         );
-    } else if let Some(lim) = ts
-        .power_z_burn_lower_limit
-        .filter(|&lim| power_z_burn < lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if power_z_burn < power_z_burn_lower_limit {
+        outcome = ctt!(
             "power_z_burn < power_z_burn_lower_limit",
             power_z_burn,
-            lim,
-            "power_z_burn_lower_limit",
+            power_z_burn_lower_limit,
+            "power_z_burn_lower_limit"
         );
     } else if center_ye < ts.center_ye_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "center_Ye < center_Ye_lower_limit",
             center_ye,
             ts.center_ye_lower_limit,
-            "center_Ye_lower_limit",
+            "center_Ye_lower_limit"
         );
-    } else if let Some(lim) =
-        c.center_r_lower_limit.filter(|&lim| model.r_center < lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if model.r_center < center_r_lower_limit {
+        outcome = ctt!(
             "R_center < center_R_lower_limit",
             model.r_center,
-            lim,
-            "center_R_lower_limit",
+            center_r_lower_limit,
+            "center_R_lower_limit"
         );
     } else if fe_core_infall > c.fe_core_infall_limit {
-        let e_end = model.aux.step_hist.total_energy_end;
-        let e_err = model.aux.step_hist.error_in_energy_conservation;
-        // `star/private/do_one_utils.f90:1102` divides unconditionally.
-        if (e_err / e_end).abs()
+        // `star/private/do_one_utils.f90:1101-1114`: terminate only when
+        // `abs(error_in_energy_conservation/total_energy_end)` is below the
+        // hard limit; otherwise upstream writes a message and keeps going.
+        let sh = &model.aux.step_hist;
+        if (sh.error_in_energy_conservation / sh.total_energy_end).abs()
             < ts.hard_limit_for_rel_error_in_energy_conservation
         {
-            outcome = LimitCheckOutcome::Terminate {
-                code: String::from("fe_core_infall_limit"),
-                reason: String::from("fe_core_infall > fe_core_infall_limit"),
-            };
+            outcome = terminate(
+                "fe_core_infall_limit",
+                "fe_core_infall > fe_core_infall_limit",
+            );
         }
-    } else if let Some(lim) = ts
-        .non_fe_core_infall_limit
-        .filter(|&lim| non_fe_core_infall > lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if non_fe_core_infall > non_fe_core_infall_limit {
+        outcome = ctt!(
             "non_fe_core_infall > non_fe_core_infall_limit",
             non_fe_core_infall,
-            lim,
-            "non_fe_core_infall_limit",
+            non_fe_core_infall_limit,
+            "non_fe_core_infall_limit"
         );
     } else if non_fe_core_rebound > ts.non_fe_core_rebound_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "non_fe_core_rebound > non_fe_core_rebound_limit",
             non_fe_core_rebound,
             ts.non_fe_core_rebound_limit,
-            "non_fe_core_rebound_limit",
+            "non_fe_core_rebound_limit"
         );
-    } else if (v_surf / csound_surf) > ts.v_div_csound_surf_limit {
-        outcome = compare_to_target(
-            model,
+    } else if v_surf / csound_surf > ts.v_div_csound_surf_limit {
+        outcome = ctt!(
             "v_surf/csound_surf > v_div_csound_surf_limit",
             v_surf / csound_surf,
             ts.v_div_csound_surf_limit,
-            "v_div_csound_surf_limit",
+            "v_div_csound_surf_limit"
         );
     } else if v_div_csound_max > ts.v_div_csound_max_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "v_div_csound_max > v_div_csound_max_limit",
             v_div_csound_max,
             ts.v_div_csound_max_limit,
-            "v_div_csound_max_limit",
+            "v_div_csound_max_limit"
         );
     } else if min_gamma1 < ts.gamma1_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "min_gamma1 < gamma1_limit",
             min_gamma1,
             ts.gamma1_limit,
-            "gamma1_limit",
+            "gamma1_limit"
         );
     } else if min_pgas_div_p < ts.pgas_div_p_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "min_pgas_div_p < Pgas_div_P_limit",
             min_pgas_div_p,
             ts.pgas_div_p_limit,
-            "Pgas_div_P_limit",
+            "Pgas_div_P_limit"
         );
     } else if lnuc_div_l <= ts.lnuc_div_l_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "Lnuc_div_L <= Lnuc_div_L_lower_limit",
             lnuc_div_l,
             ts.lnuc_div_l_lower_limit,
-            "Lnuc_div_L_lower_limit",
+            "Lnuc_div_L_lower_limit"
         );
     } else if lnuc_div_l >= ts.lnuc_div_l_upper_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "Lnuc_div_L >= Lnuc_div_L_upper_limit",
             lnuc_div_l,
             ts.lnuc_div_l_upper_limit,
-            "Lnuc_div_L_upper_limit",
+            "Lnuc_div_L_upper_limit"
         );
     } else if v_surf_div_v_kh <= ts.v_surf_div_v_kh_lower_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "v_surf_div_v_kh <= v_surf_div_v_kh_lower_limit",
             v_surf_div_v_kh,
             ts.v_surf_div_v_kh_lower_limit,
-            "v_surf_div_v_kh_lower_limit",
+            "v_surf_div_v_kh_lower_limit"
         );
-    } else if let Some(lim) = c
-        .v_surf_div_v_kh_upper_limit
-        .filter(|&lim| v_surf_div_v_kh >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if v_surf_div_v_kh >= v_surf_div_v_kh_upper_limit {
+        outcome = ctt!(
             "v_surf_div_v_kh >= v_surf_div_v_kh_upper_limit",
             v_surf_div_v_kh,
-            lim,
-            "v_surf_div_v_kh_upper_limit",
+            v_surf_div_v_kh_upper_limit,
+            "v_surf_div_v_kh_upper_limit"
         );
-    } else if let Some(lim) = c
-        .v_surf_div_v_esc_limit
-        .filter(|&lim| v_surf_div_v_esc >= lim)
-    {
-        outcome = compare_to_target(
-            model,
+    } else if v_surf_div_v_esc >= v_surf_div_v_esc_limit {
+        outcome = ctt!(
             "v_surf_div_v_esc >= v_surf_div_v_esc_limit",
             v_surf_div_v_esc,
-            lim,
-            "v_surf_div_v_esc_limit",
+            v_surf_div_v_esc_limit,
+            "v_surf_div_v_esc_limit"
         );
     } else if v_surf * 1.0e-5 >= ts.v_surf_kms_limit {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "v_surf_kms >= v_surf_kms_limit",
             v_surf * 1.0e-5,
             ts.v_surf_kms_limit,
-            "v_surf_kms_limit",
+            "v_surf_kms_limit"
         );
-    } else if ts.stop_when_reach_this_cumulative_extra_heating > 0.0
-        && model.aux.step_hist.cumulative_extra_heating
-            >= ts.stop_when_reach_this_cumulative_extra_heating
+    } else if model.aux.step_hist.cumulative_extra_heating
+        >= ts.stop_when_reach_this_cumulative_extra_heating
+        && ts.stop_when_reach_this_cumulative_extra_heating > 0.0
     {
-        outcome = compare_to_target(
-            model,
+        outcome = ctt!(
             "cumulative_extra_heating >= limit",
             model.aux.step_hist.cumulative_extra_heating,
             ts.stop_when_reach_this_cumulative_extra_heating,
-            "cumulative extra heating",
+            "cumulative extra heating"
         );
     } else if c.stop_near_zams && lnuc_div_l >= c.lnuc_div_l_zams_limit {
-        outcome = LimitCheckOutcome::Terminate {
-            code: String::from("Lnuc_div_L_zams_limit"),
-            reason: String::from("Lnuc_div_L >= Lnuc_div_L_zams_limit"),
-        };
+        outcome = terminate(
+            "Lnuc_div_L_zams_limit",
+            "Lnuc_div_L >= Lnuc_div_L_zams_limit",
+        );
     } else if let Some(phase_code) = match_stop_at_phase(model, phase) {
-        outcome = LimitCheckOutcome::Terminate {
-            code: String::from(phase_code),
-            reason: format!("phase_of_evolution == {phase_code}"),
-        };
+        outcome = terminate(
+            phase_code,
+            &format!("phase_of_evolution == {phase_code}"),
+        );
     }
 
-    // Hydro shock mass check (`do_one_utils.f90:1260-1265`, runs after `end if`
-    // in upstream, so overrides `outcome` if triggered).
-    if (c.u_flag || c.v_flag) && ts.shock_mass_upper_limit > 0.0 {
+    // `star/private/do_one_utils.f90:1260-1265` runs after the cascade's
+    // `end if`, so a hit replaces its outcome (and halves `s% dt` again
+    // after a cascade redo).
+    if c.u_flag || c.v_flag {
         let shock_mass = get_shock_mass_msun(model);
-        if shock_mass >= ts.shock_mass_upper_limit {
-            outcome = compare_to_target(
-                model,
+        if shock_mass >= ts.shock_mass_upper_limit
+            && ts.shock_mass_upper_limit > 0.0
+        {
+            outcome = ctt!(
                 "shock_mass >= shock_mass_upper_limit",
                 shock_mass,
                 ts.shock_mass_upper_limit,
-                "shock_mass_upper_limit",
+                "shock_mass_upper_limit"
             );
         }
     }
 
     if outcome != LimitCheckOutcome::KeepGoing {
-        return Ok(outcome);
+        return Ok((outcome, dt));
     }
 
-    // Abundance limits (`do_one_utils.f90:1269-1422`).
-    if let Some(res) = check_xa_limits_block(
-        model,
-        catalog,
-        &c.xa_central_lower_limit_species,
-        &c.xa_central_lower_limit,
-        false,
-        "central",
-        "xa_central_lower_limit",
-        |m, j| center_avg_x_slot(m, Some(j)),
-    )? {
-        return Ok(res);
-    }
-    if let Some(res) = check_xa_limits_block(
-        model,
-        catalog,
-        &c.xa_central_upper_limit_species,
-        &c.xa_central_upper_limit,
-        true,
-        "central",
-        "xa_central_upper_limit",
-        |m, j| center_avg_x_slot(m, Some(j)),
-    )? {
-        return Ok(res);
-    }
-    if let Some(res) = check_xa_limits_block(
-        model,
-        catalog,
-        &ts.xa_surface_lower_limit_species,
-        &ts.xa_surface_lower_limit,
-        false,
-        "surface",
-        "xa_surface_lower_limit",
-        |m, j| Ok(surface_avg_x_slot(m, Some(j))),
-    )? {
-        return Ok(res);
-    }
-    if let Some(res) = check_xa_limits_block(
-        model,
-        catalog,
-        &ts.xa_surface_upper_limit_species,
-        &ts.xa_surface_upper_limit,
-        true,
-        "surface",
-        "xa_surface_upper_limit",
-        |m, j| Ok(surface_avg_x_slot(m, Some(j))),
-    )? {
-        return Ok(res);
-    }
-    let avg_dot_dq = |m: &StarModel, i: usize| -> Result<f64, StarError> {
-        Ok((0..m.nz).map(|k| m.dq[k] * m.cell_xa(k)[i]).sum())
-    };
-    if let Some(res) = check_xa_limits_block(
-        model,
-        catalog,
-        &ts.xa_average_lower_limit_species,
-        &ts.xa_average_lower_limit,
-        false,
-        "average",
-        "xa_average_lower_limit",
-        avg_dot_dq,
-    )? {
-        return Ok(res);
-    }
-    if let Some(res) = check_xa_limits_block(
-        model,
-        catalog,
-        &ts.xa_average_upper_limit_species,
-        &ts.xa_average_upper_limit,
-        true,
-        "average",
-        "xa_average_upper_limit",
-        avg_dot_dq,
-    )? {
-        return Ok(res);
+    // Abundance limits (`star/private/do_one_utils.f90:1269-1422`).
+    let blocks: [XaLimitBlock<'_>; 6] = [
+        XaLimitBlock {
+            species: &c.xa_central_lower_limit_species,
+            limits: &c.xa_central_lower_limit,
+            is_upper: false,
+            region: XaRegion::Central,
+            code: "xa_central_lower_limit",
+        },
+        XaLimitBlock {
+            species: &c.xa_central_upper_limit_species,
+            limits: &c.xa_central_upper_limit,
+            is_upper: true,
+            region: XaRegion::Central,
+            code: "xa_central_upper_limit",
+        },
+        XaLimitBlock {
+            species: &ts.xa_surface_lower_limit_species,
+            limits: &ts.xa_surface_lower_limit,
+            is_upper: false,
+            region: XaRegion::Surface,
+            code: "xa_surface_lower_limit",
+        },
+        XaLimitBlock {
+            species: &ts.xa_surface_upper_limit_species,
+            limits: &ts.xa_surface_upper_limit,
+            is_upper: true,
+            region: XaRegion::Surface,
+            code: "xa_surface_upper_limit",
+        },
+        XaLimitBlock {
+            species: &ts.xa_average_lower_limit_species,
+            limits: &ts.xa_average_lower_limit,
+            is_upper: false,
+            region: XaRegion::Average,
+            code: "xa_average_lower_limit",
+        },
+        XaLimitBlock {
+            species: &ts.xa_average_upper_limit_species,
+            limits: &ts.xa_average_upper_limit,
+            is_upper: true,
+            region: XaRegion::Average,
+            code: "xa_average_upper_limit",
+        },
+    ];
+    for block in &blocks {
+        if let Some(res) =
+            check_xa_limits_block(model, catalog, block, &mut dt)?
+        {
+            return Ok((res, dt));
+        }
     }
 
-    Ok(LimitCheckOutcome::KeepGoing)
+    Ok((LimitCheckOutcome::KeepGoing, dt))
 }
 
 fn match_stop_at_phase(model: &StarModel, phase: i32) -> Option<&'static str> {
@@ -1362,7 +1362,11 @@ pub fn do_check_limits(
         doing_first_model_of_run,
     )?;
     model.aux.step_hist.phase_of_evolution = phase;
-    eval_check_limits_core(model, report_ctx, phase)
+    let (outcome, dt) = eval_check_limits_core(model, report_ctx, phase)?;
+    // `compare_to_target` halves `s% dt` in place on every redo
+    // (`star/private/do_one_utils.f90:1437`), whatever the final result.
+    model.dt = dt;
+    Ok(outcome)
 }
 
 /// Evaluates all built-in `&controls` stopping limits on `model`
@@ -1390,10 +1394,7 @@ pub fn check_termination_limits_with_history(
     model: &StarModel,
     _cached_hr: Option<&HistoryRow>,
 ) -> Result<LimitCheckOutcome, StarError> {
-    if model.nz == 0 {
-        return Ok(LimitCheckOutcome::KeepGoing);
-    }
     let ctx = StepReportContext::compute_checked(model)?;
     let phase = eval_phase_of_evolution_checked(model, &ctx, false)?;
-    eval_check_limits_core(model, &ctx, phase)
+    Ok(eval_check_limits_core(model, &ctx, phase)?.0)
 }

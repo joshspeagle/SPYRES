@@ -80,7 +80,8 @@ fn rsp2_ad_eval_ptrb_cell_ad_is_alfap_x_alfap_etrb_squared_rho() {
     model.rho[1] = rho;
     model.aux.rsp.et_rsp[1] = et;
 
-    let ptrb_ad = eval_rsp2_ptrb_cell_ad(&model, 1, false);
+    let ptrb_ad = eval_rsp2_ptrb_cell_ad(&model, 1, false)
+        .expect("eval_rsp2_ptrb_cell_ad");
     let etrb = pow2(et.sqrt());
     let expected = (1.0 * X_ALFAP * etrb * rho) * etrb;
     assert_eq!(ptrb_ad.val.to_bits(), expected.to_bits());

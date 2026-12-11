@@ -67,6 +67,10 @@ fn zams_4m() -> StarModel {
     };
     let mut model =
         load_zams_model(ctrl, StarJobControls::default()).expect("4 Msun ZAMS");
+    // `finish_load_model` lets a star without saved `mlt_vc` set it
+    // (`star/private/read_model.f90:157-159`); a built star starts with
+    // `okay_to_set_mlt_vc = .false.` (`star/private/init.f90:541`).
+    model.aux.okay_to_set_mlt_vc = true;
     model.dt = 1.0e3 * SECYER;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     model.save_start_values().expect("save_start_values");

@@ -261,7 +261,7 @@ class AccretedMaterialJStarExtras:
 
     def extras_check_model(
         self, state: dict[str, Any]
-    ) -> str | tuple[str, str]:
+    ) -> str | tuple[str, str] | dict[str, str]:
         """Check step accreted `J` error and implicit-wind sign flip
         (`:101-158`).
         """
@@ -292,9 +292,19 @@ class AccretedMaterialJStarExtras:
 
         if float(state["center_h1"]) < 1.0e-6:
             self.wind_switch_ok = self._lxtra1
+            # `s% termination_code = t_xa_central_lower_limit` or
+            # `t_extras_check_model` (`:139-147`).
             if self._lxtra1:
-                return ("terminate", "Test has finished with no problems.")
-            return ("terminate", "Apparent problem with implicit wind.")
+                return {
+                    "action": "terminate",
+                    "message": "Test has finished with no problems.",
+                    "termination_code_slot": "t_xa_central_lower_limit",
+                }
+            return {
+                "action": "terminate",
+                "message": "Apparent problem with implicit wind.",
+                "termination_code_slot": "t_extras_check_model",
+            }
 
         return result
 

@@ -1914,11 +1914,9 @@ mod timestep {
         m.used_extra_iter_in_solver_for_accretion =
             o.input_bool(case, "used_extra_iter_in_solver_for_accretion");
         m.model_number = o.input_int(case, "model_number") as usize;
-        m.aux.step_hist.timestep_hold =
-            o.input_int(case, "timestep_hold") as usize;
+        m.aux.step_hist.timestep_hold = o.input_int(case, "timestep_hold");
         let retry_m = o.input_int(case, "model_number_for_last_retry");
-        m.aux.step_hist.model_number_for_last_retry =
-            (retry_m >= 0).then_some(retry_m as usize);
+        m.aux.step_hist.model_number_for_last_retry = retry_m;
         m.aux.step_hist.last_solver_iterations =
             o.input_int(case, "num_solver_iterations") as usize;
         m.aux.step_hist.num_diffusion_solver_steps =
@@ -1992,6 +1990,7 @@ mod timestep {
         m.ln_r_old = vec![0.0; nz];
         m.lnd_start = vec![0.0; nz];
         m.ln_t_start = vec![0.0; nz];
+        m.aux.t_start = vec![0.0; nz];
         m.ln_r_start = vec![0.0; nz];
         m.ln_peos_start = vec![0.0; nz];
         m.energy_start = vec![0.0; nz];
@@ -2026,6 +2025,10 @@ mod timestep {
             m.lnd_old[k] = o.input(case, &format!("lnd_old{kf}"));
             m.ln_t[k] = o.input(case, &format!("lnT{kf}"));
             m.ln_t_start[k] = o.input(case, &format!("lnT_start{kf}"));
+            // `s% T_start(k) = exp(s% lnT_start(k))` (oracle driver
+            // `benchmarks/fortran_mesa/star_step_r2_oracles/star_step_r2_timestep.inc`,
+            // line 896).
+            m.aux.t_start[k] = spyres_math::exp(m.ln_t_start[k]);
             m.ln_t_old[k] = o.input(case, &format!("lnT_old{kf}"));
             m.t[k] = spyres_math::exp(m.ln_t[k]);
             m.ln_r[k] = o.input(case, &format!("lnR{kf}"));

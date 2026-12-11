@@ -166,7 +166,8 @@ impl BinarySystem {
             star_target_mods[1 - d_idx_init] = s2.model_number + 1;
         }
         let pre_step_snap = self.capture_snapshot();
-        let mut retry_holds = [(None, 0_usize); 2];
+        // `i64::MIN` is the identity of the `max` merge below.
+        let mut retry_holds = [(i64::MIN, i64::MIN); 2];
         let s2_min = match &self.companion {
             BinaryCompanion::PointMass { .. } => 0.0,
             BinaryCompanion::Star(s2) => s2.controls.min_timestep_limit,
@@ -357,14 +358,21 @@ impl BinarySystem {
                 spyres_star::evolve::evolve::do_step_part1_set_qs_m_and_dm(
                     &mut self.donor,
                 );
-                spyres_star::evolve::evolve::do_step_part1_rotation(
+                let rotation = spyres_star::evolve::evolve::do_step_part1_rotation(
                     &mut self.donor,
-                );
-                if let BinaryCompanion::Star(ref mut s2) = self.companion {
-                    spyres_star::evolve::evolve::do_step_part1_set_qs_m_and_dm(
-                        s2,
-                    );
-                    spyres_star::evolve::evolve::do_step_part1_rotation(s2);
+                )
+                .and_then(|()| match self.companion {
+                    BinaryCompanion::Star(ref mut s2) => {
+                        spyres_star::evolve::evolve::do_step_part1_set_qs_m_and_dm(
+                            s2,
+                        );
+                        spyres_star::evolve::evolve::do_step_part1_rotation(s2)
+                    }
+                    BinaryCompanion::PointMass { .. } => Ok(()),
+                });
+                if let Err(e) = rotation {
+                    self.restore_snapshot(&pre_step_snap)?;
+                    return Err(e);
                 }
                 let reset = set_rho_to_dm_div_dv_for_new_step(&mut self.donor)
                     .and_then(|()| match self.companion {

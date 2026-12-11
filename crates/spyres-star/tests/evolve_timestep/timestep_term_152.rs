@@ -31,6 +31,9 @@ fn zams_model(mass_msun: f64) -> StarModel {
     };
     let mut model =
         load_zams_model(controls, StarJobControls::default()).expect("zams");
+    // A loaded star has `dt = 0` (`star/private/init.f90:896`); this
+    // standalone call takes the step `dt = dt_next` the driver would.
+    model.dt = model.dt_next;
     set_hydro_vars(&mut model, false, false).expect("set_hydro_vars");
     spyres_star::io::report::set_phot_info(&mut model);
     model.save_start_values().expect("save_start_values");
@@ -95,6 +98,9 @@ fn test_eval_varcontrol_and_h211_closed_form_identities_zero_mesa_dir() {
 
     // `pick_next_timestep` floors `varcontrol_target` at `1e-99` (`timestep.f90:2272`).
     model.controls.varcontrol_target = 1.0e-30;
+    // A new star has `dt = 0` (`star/private/init.f90:722`); the test step
+    // uses its own nonzero `dt`.
+    model.dt = 1.0e3 * spyres_const::SECYER;
     let rep = pick_next_timestep(&mut model, 1.2, 0.5).expect("pick");
     let expected_ratio = expected_vc / 1.0e-30;
     assert!(
@@ -105,11 +111,13 @@ fn test_eval_varcontrol_and_h211_closed_form_identities_zero_mesa_dir() {
 }
 
 #[test]
-fn test_timestep_hold_zero_sentinel_does_not_skip_hard_limits_at_model_zero() {
+fn test_first_model_timestep_hold_does_not_skip_hard_limits_at_model_zero() {
     let mut model = zams_model(1.0);
     model.model_number = 0;
     model.doing_first_model_of_run = false;
-    model.aux.step_hist.timestep_hold = 0;
+    // `s% timestep_hold = -111` on the first model of a run
+    // (`star/private/evolve.f90:370`).
+    model.aux.step_hist.timestep_hold = -111;
     model.controls.ts_stop.never_skip_hard_limits = false;
     model
         .controls
@@ -120,12 +128,12 @@ fn test_timestep_hold_zero_sentinel_does_not_skip_hard_limits_at_model_zero() {
     let kc = model.nz - 1;
     model.ln_t[kc] = model.ln_t_start[kc] + 0.05;
 
-    // Inactive sentinel (`timestep_hold == 0`) at `model_number == 0` must NOT
-    // disable hard limits.
+    // `skip_hard_limit = (s% timestep_hold >= s% model_number)`
+    // (`star/private/timestep.f90:110-112`) is false for `-111 >= 0`.
     let (act_zero, _) = timestep_controller(&mut model);
     assert!(
         matches!(act_zero, TimestepAction::Retry(ref msg) if msg.contains("delta_lgT_cntr")),
-        "expected hard-limit Retry when timestep_hold == 0 at model_number == 0, got {act_zero:?}"
+        "expected hard-limit Retry when timestep_hold == -111 at model_number == 0, got {act_zero:?}"
     );
 
     // An active hold (`timestep_hold == 1 >= model_number`) skips the hard limit
@@ -600,6 +608,9 @@ fn test_termination_cascade_max_model_number_phase_first_model_and_redos() {
     assert!(cores_fe.fe_core_mass > 0.1);
     let (fe_inf, _, _) = eval_core_infall_and_rebound_cms(&m_fe, &cores_fe);
     assert!((fe_inf - 5.0e7).abs() <= 1.0e-6);
+    // The stopping checks read `s% fe_core_infall` as `do_report` stored it
+    // (`star/private/report.f90:376-436`, `do_one_utils.f90:1101-1121`).
+    spyres_star::state::core_boundaries::store_report_core_info(&mut m_fe);
 
     m_fe.aux.step_hist.total_energy_end = 0.0;
     m_fe.aux.step_hist.error_in_energy_conservation = 0.0;

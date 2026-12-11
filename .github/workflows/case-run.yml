@@ -269,6 +269,11 @@ jobs:
           PY
           echo "SPYRES_ARTIFACTS_DIR=$RUNNER_TEMP/mesa-artifacts/artifacts" >> "$GITHUB_ENV"
 
+      # Persisted rate-table cache keyed on rates_data and the table source
+      # (#1656): a warm runner skips most of the harness pre-warm.
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
       - name: Run the case
         id: run
         env:

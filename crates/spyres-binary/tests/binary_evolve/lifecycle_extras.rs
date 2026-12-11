@@ -34,6 +34,9 @@ fn test_default_am_d_mix_zero_omega_transport_and_gold2_chem_increment_convergen
     ctrl.mix_wind.am_d_mix_factor = 0.0;
     let mut star =
         load_zams_model(ctrl, StarJobControls::default()).expect("4 Msun ZAMS");
+    // A built star has `dt = 0` (`star/private/init.f90:896`); the solves
+    // below run at the ZAMS step `dt = dt_next` as the step driver would.
+    star.dt = star.dt_next;
     let nz = star.nz;
     let denom =
         f64::from(u32::try_from(nz.saturating_sub(1).max(1)).unwrap_or(1));

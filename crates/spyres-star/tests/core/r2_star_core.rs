@@ -38,6 +38,7 @@ use spyres_star::io::profile::default_star_profile_specs;
 use spyres_star::mesh::remove_surface_cut::remove_surface_at_cell_k;
 use spyres_star::state::model::{StarModel, SurfPt};
 use spyres_star::state::star_ad::{StarAdExt, StarAdOrder1};
+use spyres_star::state::star_lib_ext::RemoveSurfaceEscBounds;
 use spyres_star::state::star_lib_ext::{
     doing_a_restart, eval_tau_at_r, get_data_for_profile_columns, get_dt_next,
     get_model_number, get_result_reason, is_included_in_net,
@@ -73,7 +74,6 @@ use spyres_star::state::star_lib_ext::{
 use spyres_star::state::star_lib_relax::{
     OpacityFactorState, TsurfFactorState,
 };
-use spyres_star::state::star_lib_remove_shells::RemoveSurfaceEscBounds;
 use spyres_star::state::star_lib_tdc::JRotFlagState;
 use spyres_star::state::star_other_a::{
     default_other_adjust_mlt_gradt_fraction,
@@ -1513,7 +1513,7 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
     t.assert_ierr_ok(
         "sl_rep_sec_1",
         "ierr",
-        replace_element_in_section(m, ih1, ihe4, 1, 4).is_ok(),
+        replace_element_in_section(m, ih1, ihe4, 2, 5).is_ok(),
     );
     for k in 0..6 {
         t.assert_r_idx("sl_rep_sec_1", "h1", k + 1, m.xa[k * m.species]);
@@ -1533,7 +1533,7 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
     t.assert_ierr_ok(
         "sl_setab_sec_1",
         "ierr",
-        set_abundance_in_section(m, ihe4, 0.35, 2, 5).is_ok(),
+        set_abundance_in_section(m, ihe4, 0.35, 3, 6).is_ok(),
     );
     for k in 1..7 {
         t.assert_r_idx("sl_setab_sec_1", "h1", k + 1, m.xa[k * m.species]);
@@ -1553,7 +1553,7 @@ fn verify_star_lib(t: &mut OracleTable, m: &mut StarModel, work_dir: &Path) {
     t.assert_ierr_ok(
         "sl_mix_sec_1",
         "ierr",
-        uniform_mix_section(m, 2, 6).is_ok(),
+        uniform_mix_section(m, 3, 7).is_ok(),
     );
     for k in 1..8 {
         t.assert_r_idx("sl_mix_sec_1", "h1", k + 1, m.xa[k * m.species]);

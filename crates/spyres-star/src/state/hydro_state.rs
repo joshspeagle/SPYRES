@@ -64,6 +64,12 @@ pub struct HydroAuxState {
     /// Whether the model is currently inside `do_struct_burn_mix`
     /// (`doing_struct_burn_mix` in `star_data_step_work.inc`).
     pub doing_struct_burn_mix: bool,
+    /// Set by the solver partials self-test before it perturbs the
+    /// variables, so `set_vars_for_solver` skips `edit_lnR`
+    /// (`doing_check_partials`, `star/private/star_solver.f90:654`,
+    /// `star/private/solver_support.f90:1075`).
+    #[serde(default)]
+    pub doing_check_partials: bool,
     /// Current Newton iteration of the hydro solve (`solver_iter` in
     /// `star_data_step_work.inc`): `0` before the first iteration and outside
     /// the solver, set by `star_solver.f90:191,284,610` and reset to `0` by
@@ -172,6 +178,10 @@ pub struct HydroAuxState {
     /// Opacity regime blend fractions `[lowT, highT, Type2, Compton]` per cell (`kap_frac_*`).
     #[serde(default)]
     pub kap_frac: Vec<[f64; 4]>,
+    /// OP monochromatic opacity blend fraction per cell
+    /// (`kap_frac_op_mono`, `star/private/kap_support.f90:258, 315, 450`).
+    #[serde(default)]
+    pub kap_frac_op_mono: Vec<f64>,
     /// Unscaled thermal neutrino channel losses `[plas, brem, phot, pair, reco]` per cell (`nonnucneu_*`).
     #[serde(default)]
     pub nonnucneu_channels: Vec<[f64; 5]>,
@@ -345,11 +355,6 @@ pub struct HydroAuxState {
     pub k_below_const_q: usize,
     /// Constant-mass inner boundary zone index during mass adjustment (`k_const_mass`).
     pub k_const_mass: usize,
-    /// 1-based first cell whose exterior `sum(dq)` reaches
-    /// `|delta_m|/xmstar` (`k_for_test_CpT_absMdot_div_L`,
-    /// `star/private/adjust_mass.f90:213, 343-351`).
-    #[serde(default = "default_k_below_const_q")]
-    pub k_for_test_cpt_abs_mdot_div_l: usize,
     /// Rayleigh-Taylor instability face kinematic diffusivity $\eta_{\mathrm{RTI},k}$ (`eta_RTI`).
     pub eta_rti: Vec<f64>,
     /// Surface hydrogen mass fraction stored by the last `do_report`
@@ -593,6 +598,26 @@ pub struct HydroAuxState {
     /// `star/private/struct_burn_mix.f90:64-67`).
     #[serde(skip)]
     pub other_before_struct_burn_mix: Option<OtherBeforeStructBurnMixHandle>,
+    /// Optional hook run after a converged solve and `do_mix_omega`
+    /// (`other_after_struct_burn_mix`,
+    /// `star/private/struct_burn_mix.f90:204-205`).
+    #[serde(skip)]
+    pub other_after_struct_burn_mix:
+        Option<crate::state::aux_hooks::OtherAfterStructBurnMixHandle>,
+    /// Optional one-zone burner of the operator-split burn
+    /// (`other_split_burn`, `star/private/struct_burn_mix.f90:1027-1052`).
+    #[serde(skip)]
+    pub other_split_burn: Option<crate::state::aux_hooks::OtherSplitBurnHandle>,
+    /// Set when `other_before_struct_burn_mix` or
+    /// `other_after_struct_burn_mix` returned `redo`, so the step driver
+    /// redoes the step (`do_step_part2 = redo`,
+    /// `star/private/evolve.f90:678-680`); cleared by the driver.
+    #[serde(skip)]
+    pub struct_burn_mix_redo: bool,
+    /// Largest weighted species correction per cell of the last `sizeB`
+    /// (`max_abs_xa_corr(k)`, `star/private/solver_support.f90:498`).
+    #[serde(skip)]
+    pub max_abs_xa_corr: Vec<f64>,
     /// Optional custom explicit momentum source hook (`other_momentum`,
     /// `star/private/hydro_vars.f90:249-256`).
     #[serde(skip)]
@@ -767,6 +792,7 @@ impl HydroAuxState {
             rotmix: crate::rotation::mix_info::RotMixArrays::default(),
             st_start: crate::rotation::mix_info::StStartInfo::default(),
             doing_struct_burn_mix: false,
+            doing_check_partials: false,
             solver_iter: 0,
             num_solver_setvars: 0,
             total_energy: 0.0,
@@ -795,6 +821,7 @@ impl HydroAuxState {
             fdotv_drag_energy: vec![0.0; nz],
             eos_frac_pc: vec![0.0; nz],
             kap_frac: vec![[0.0; 4]; nz],
+            kap_frac_op_mono: vec![0.0; nz],
             nonnucneu_channels: vec![[0.0; 5]; nz],
             latent_ddlnrho: vec![0.0; nz],
             latent_ddlnt: vec![0.0; nz],
@@ -842,9 +869,10 @@ impl HydroAuxState {
             mlt_vc_old: vec![0.0; nz],
             have_mlt_vc: false,
             have_j_rot: false,
-            okay_to_set_mlt_vc: true,
+            // `okay_to_set_mlt_vc = .false.  ! not until have set mlt_cv_old`
+            // (`set_starting_star_data`, `star/private/init.f90:541`).
+            okay_to_set_mlt_vc: false,
             k_below_const_q: 1,
-            k_for_test_cpt_abs_mdot_div_l: 1,
             k_const_mass: 0,
             eta_rti: vec![0.0; nz],
             report_surface_h1: None,
@@ -918,6 +946,10 @@ impl HydroAuxState {
             op_mono_factors: None,
             other_surface_pt: None,
             other_before_struct_burn_mix: None,
+            other_after_struct_burn_mix: None,
+            other_split_burn: None,
+            struct_burn_mix_redo: false,
+            max_abs_xa_corr: Vec::new(),
             other_momentum: None,
             other_after_solver_setmatrix: None,
             other_solver_monitor: None,
@@ -1089,6 +1121,7 @@ impl HydroAuxState {
         }
         let n_sp = nz * species;
         self.kap_frac.resize(nz, [0.0; 4]);
+        self.kap_frac_op_mono.resize(nz, 0.0);
         self.nonnucneu_channels.resize(nz, [0.0; 5]);
         self.eps_nuc_categories
             .resize(nz, [0.0; spyres_chem::NUM_CATEGORIES]);

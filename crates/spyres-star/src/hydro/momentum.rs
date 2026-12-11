@@ -430,31 +430,37 @@ pub fn expected_non_hse_terms(model: &mut StarModel, k: usize) -> NonHseTerms {
 
 /// `d_Ptot_dxa(j)` of `calc_Ptot_ad_tw` for cell `cell` without
 /// `skip_Peos` (`star/private/star_utils.f90:3404-3407`).
-#[must_use]
-pub fn d_ptot_dxa(model: &StarModel, cell: usize, j: usize) -> f64 {
-    crate::state::star_utils_ptot::calc_ptot_ad_tw(model, cell, false, true)
-        .d_ptot_dxa[j]
+///
+/// # Errors
+/// As [`crate::state::star_utils_ptot::calc_ptot_ad_tw`].
+pub fn d_ptot_dxa(
+    model: &StarModel,
+    cell: usize,
+    j: usize,
+) -> Result<f64, StarError> {
+    Ok(crate::state::star_utils_ptot::calc_ptot_ad_tw(
+        model, cell, false, true,
+    )?
+    .d_ptot_dxa[j])
 }
 
 /// `calc_Ptot_ad_tw` with `skip_Peos = .false.`, `skip_mlt_Pturb = .true.`
 /// (`star/private/star_utils.f90:3371-3438`, called from
 /// `get_dPtot_face_info`, `hydro_momentum.f90:478-496`) for cell `cell`,
 /// placed in the `m1` slots when `shift_m1`.
-#[must_use]
+///
+/// # Errors
+/// As [`crate::state::star_utils_ptot::calc_ptot_ad_tw`].
 pub fn calc_ptot_ad_tw(
     model: &StarModel,
     cell: usize,
     shift_m1: bool,
-) -> StarAdOrder1 {
+) -> Result<StarAdOrder1, StarError> {
     let p = crate::state::star_utils_ptot::calc_ptot_ad_tw(
         model, cell, false, true,
-    )
+    )?
     .ptot;
-    if shift_m1 {
-        p.shift_m1()
-    } else {
-        p
-    }
+    Ok(if shift_m1 { p.shift_m1() } else { p })
 }
 
 /// Checks a single composition Jacobian contribution in `get1_momentum_eqn`
@@ -495,12 +501,12 @@ pub(crate) fn get_dptot_face_info(
     model: &StarModel,
     k: usize,
     p_surf_ad: Option<StarAdOrder1>,
-) -> DptotFaceInfo {
-    let ptot00_ad = calc_ptot_ad_tw(model, k, false);
+) -> Result<DptotFaceInfo, StarError> {
+    let ptot00_ad = calc_ptot_ad_tw(model, k, false)?;
     let ptotm1_ad = if k == 0 {
         p_surf_ad.unwrap_or_else(|| eval_surf_momentum_bc_pressure_ad(model))
     } else {
-        calc_ptot_ad_tw(model, k - 1, true)
+        calc_ptot_ad_tw(model, k - 1, true)?
     };
     let dptot_ad = ptotm1_ad - ptot00_ad;
     let (alfa, beta) = if k == 0 {
@@ -514,13 +520,13 @@ pub(crate) fn get_dptot_face_info(
         alfa * ptot00_ad + beta * ptotm1_ad
     };
     let iptotavg_ad = 1.0 / ptotavg_ad;
-    DptotFaceInfo {
+    Ok(DptotFaceInfo {
         dptot_ad,
         iptotavg_ad,
         alfa,
         beta,
         ptotavg: ptotavg_ad.val,
-    }
+    })
 }
 
 fn try_get1_momentum_eqn(
@@ -543,7 +549,7 @@ fn try_get1_momentum_eqn(
     // `setup_non_HSE`
     let other_ad = expected_non_hse_term(model, k);
     // `setup_dPtot` (`get_dPtot_face_info`, `star/private/hydro_momentum.f90:457-542`)
-    let dptot_info = get_dptot_face_info(model, k, p_surf_ad);
+    let dptot_info = get_dptot_face_info(model, k, p_surf_ad)?;
     // `setup_d_mlt_Pturb`
     let vc_old = model.aux.mlt_vc_old[k];
     let d_mlt_pturb_ad =
@@ -588,7 +594,7 @@ fn try_get1_momentum_eqn(
         let iptotavg = dptot_info.iptotavg_ad.val;
         for j in 0..sp {
             let ivar = model.layout.chem_var_index(j);
-            let d_ptot00_dxa00 = d_ptot_dxa(model, k, j);
+            let d_ptot00_dxa00 = d_ptot_dxa(model, k, j)?;
             let d_dptot_dxa00 = -d_ptot00_dxa00;
             let d_ptotavg_dxa00 = if k == 0 {
                 d_ptot00_dxa00
@@ -602,7 +608,7 @@ fn try_get1_momentum_eqn(
                 resid1 * d_iptotavg_dxa00 - iptotavg * d_dptot_dxa00;
             sys.add_partial(k, i_equ, k, ivar, d_residual_dxa00);
             if k > 0 {
-                let d_ptotm1_dxam1 = d_ptot_dxa(model, k - 1, j);
+                let d_ptotm1_dxam1 = d_ptot_dxa(model, k - 1, j)?;
                 let d_dptot_dxam1 = d_ptotm1_dxam1;
                 let d_ptotavg_dxam1 = dptot_info.beta * d_ptotm1_dxam1;
                 let d_iptotavg_dxam1 = -iptotavg * d_ptotavg_dxam1 / ptotavg;

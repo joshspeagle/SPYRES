@@ -95,12 +95,16 @@ fn test_hook_flag_without_handler_is_an_error() {
 }
 
 #[test]
-fn test_hook_result_other_than_keep_going_is_an_error() {
+fn test_hook_retry_returns_before_the_solve_as_a_retriable_failure() {
+    // `if (do_struct_burn_mix /= keep_going) return`
+    // (`star/private/struct_burn_mix.f90:64-67`).
     let mut m = prepared_zams();
     m.controls.use_other_before_struct_burn_mix = true;
     m.aux.other_before_struct_burn_mix =
         Some(OtherBeforeStructBurnMixHandle::new(ReturnRetry));
-    let err = do_struct_burn_mix(&mut m, 10.0, false, true, &[])
-        .expect_err("retry not ported");
-    assert!(err.to_string().contains("only keep_going is ported"));
+    let err =
+        do_struct_burn_mix(&mut m, 10.0, false, true, &[]).expect_err("retry");
+    assert!(err.is_retriable(), "{err}");
+    assert!(err.to_string().contains("returned retry"), "{err}");
+    assert!(!m.aux.struct_burn_mix_redo);
 }

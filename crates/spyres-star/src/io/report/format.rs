@@ -67,7 +67,6 @@ const fn civil_from_days(days: u64) -> (u64, u64, u64) {
     (y, m, d)
 }
 
-
 /// Appends an IEEE-754 `f64` formatted with Fortran `(1pes<width>.16e3, 1x)`
 /// scientific notation (`controls.defaults:275, 378`; non-finite values map to
 /// `-1e99` per `star/private/history.f90:1158` and

@@ -46,11 +46,11 @@
     {
       "section": "controls",
       "upstream_keys": 1448,
-      "supported_keys": 1313,
+      "supported_keys": 1333,
       "unused_keys": 47,
       "headless_gui_keys": 0,
-      "terminal_output_keys": 10,
-      "unimplemented_upstream_keys": 78
+      "terminal_output_keys": 8,
+      "unimplemented_upstream_keys": 60
     },
     {
       "section": "binary_job",
@@ -88,16 +88,6 @@
         "section": "star_job",
         "key": "show_log_description_at_start",
         "case_count": 100
-      },
-      {
-        "section": "controls",
-        "key": "warning_limit_for_max_residual",
-        "case_count": 8
-      },
-      {
-        "section": "controls",
-        "key": "report_solver_progress",
-        "case_count": 7
       },
       {
         "section": "star_job",
@@ -4944,7 +4934,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 66,
       "terminal_output_keys": [
-        "controls::report_solver_progress",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -4964,8 +4953,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 100,
       "terminal_output_keys": [
-        "controls::report_solver_progress",
-        "controls::warning_limit_for_max_residual",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5327,7 +5314,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 19,
       "terminal_output_keys": [
-        "controls::warning_limit_for_max_residual",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5422,7 +5408,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 0,
       "terminal_output_keys": [
-        "controls::warning_limit_for_max_residual",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5507,7 +5492,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 254,
       "terminal_output_keys": [
-        "controls::warning_limit_for_max_residual",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5523,8 +5507,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 58,
       "terminal_output_keys": [
-        "controls::report_solver_progress",
-        "controls::warning_limit_for_max_residual",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5539,8 +5521,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 64,
       "terminal_output_keys": [
-        "controls::report_solver_progress",
-        "controls::warning_limit_for_max_residual",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5584,9 +5564,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 76,
-      "terminal_output_keys": [
-        "controls::report_solver_progress"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5800,9 +5778,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 17,
-      "terminal_output_keys": [
-        "controls::report_solver_progress"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5846,9 +5822,7 @@
       "unsupported_controls": [],
       "unknown_controls": [],
       "headless_plotting_keys_count": 334,
-      "terminal_output_keys": [
-        "controls::report_solver_progress"
-      ]
+      "terminal_output_keys": []
     },
     {
       "suite": "star",
@@ -5875,7 +5849,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 41,
       "terminal_output_keys": [
-        "controls::warning_limit_for_max_residual",
         "star_job::show_log_description_at_start"
       ]
     },
@@ -5948,7 +5921,6 @@
       "unknown_controls": [],
       "headless_plotting_keys_count": 11,
       "terminal_output_keys": [
-        "controls::warning_limit_for_max_residual",
         "star_job::show_log_description_at_start"
       ]
     },

@@ -39,6 +39,7 @@ fn test_eval1_work_pvsc_time_centred_with_captured_pvsc_start() {
             .val;
     let work = |model: &StarModel| {
         crate::hydro::work::eval1_work_v_flag_ad(model, k, true, false)
+            .expect("work")
             .0
             .val
     };
@@ -458,7 +459,9 @@ fn test_simple_pdv_work_mlt_pturb_time_centred_value_and_density_partials() {
         model.aux.rho_start[j] = spyres_math::exp(model.lnd_start[j]);
     }
     let eval = |model: &StarModel| {
-        crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(model, k, true, true).0
+        crate::hydro::work::eval_v_flag_simple_pdv_dm_ad(model, k, true, true)
+            .expect("simple PdV")
+            .0
     };
     let dwork_dm = eval(&model);
 
@@ -674,9 +677,9 @@ fn test_tdc_density_form_face_value_and_chi_switch() {
     let (alfa, beta) = model.get_face_weights(k);
     let rho_face = alfa * model.rho[k] + beta * model.rho[k - 1];
     let dm_bar = 0.5 * (model.dm[k] + model.dm[k - 1]);
-    let dlnrho_dt =
-        (0.5 * model.aux.dxh_lnd[k] + 0.5 * model.aux.dxh_lnd[k - 1])
-            / model.dt;
+    let dlnrho_dt = (0.5 * model.aux.dxh_lnd[k]
+        + 0.5 * model.aux.dxh_lnd[k - 1])
+        / model.dt;
     let r = model.r[k];
     let expected = -(dm_bar / (4.0 * spyres_const::PI * rho_face)
         * (dlnrho_dt / (r * r * r) + 3.0 * model.v[k] / (r * r * r * r)));
@@ -702,7 +705,9 @@ fn test_tdc_explicit_mlt_vc_uses_mlt_vc_old() {
     let k = model.nz / 2;
     model.aux.mlt_vc_old = vec![2.5e4; model.nz];
     model.aux.okay_to_set_mlt_vc = true;
-    model.controls.tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation = true;
+    model
+        .controls
+        .tdc_alpha_m_use_explicit_mlt_vc_in_momentum_equation = true;
     let (eq, eq_out) = compute_tdc_eq_div_w_face(&model, k);
     let w = StarAdOrder1::constant(2.5e4 / spyres_const::SQRT_2_DIV_3);
     assert_eq!(eq_out.val.to_bits(), (eq * w).val.to_bits());
@@ -727,7 +732,10 @@ fn test_tdc_scale_height_rsp_form() {
     let expected = (alfa * model.peos[k] / model.rho[k]
         + beta * model.peos[k - 1] / model.rho[k - 1])
         / grav;
-    assert!((hp - expected).abs() <= 1.0e-13 * expected, "{hp} vs {expected}");
+    assert!(
+        (hp - expected).abs() <= 1.0e-13 * expected,
+        "{hp} vs {expected}"
+    );
     model.controls.mix_wind.alt_scale_height_flag = true;
     assert_eq!(get_scale_height_face(&model, k).val.to_bits(), hp.to_bits());
 }

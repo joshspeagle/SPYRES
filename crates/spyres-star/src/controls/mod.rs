@@ -122,6 +122,20 @@ pub struct StarControls {
     /// Maximum ODE steps for `'varying'` $T(\tau)$ atmospheres (`atm_T_tau_max_steps`, `500` default).
     #[serde(default = "default_atm_t_tau_max_steps")]
     pub atm_t_tau_max_steps: usize,
+    /// Outermost optical depth of the atmosphere structure `build_atm` builds
+    /// for pulsation output (`atm_build_tau_outer`, `1d-3` default;
+    /// `star/defaults/controls.defaults:4741`).
+    #[serde(default = "default_atm_build_tau_outer")]
+    pub atm_build_tau_outer: f64,
+    /// Spacing in $\log_{10}\tau$ of the `build_atm` structure
+    /// (`atm_build_dlogtau`, default-real `0.01` widened to double;
+    /// `star/defaults/controls.defaults:4742`).
+    #[serde(default = "default_atm_build_dlogtau")]
+    pub atm_build_dlogtau: f64,
+    /// Error tolerance of the `build_atm` integration (`atm_build_errtol`,
+    /// `1d-8` default; `star/defaults/controls.defaults:4743`).
+    #[serde(default = "default_atm_build_errtol")]
+    pub atm_build_errtol: f64,
     /// Thermal opacity treatment for `'irradiated_grey'` atmospheres (`atm_irradiated_opacity`, `'fixed'` default; `star/defaults/controls.defaults:4540`).
     #[serde(default)]
     pub atm_irradiated_opacity: AtmIrradiatedOpacity,
@@ -521,6 +535,18 @@ pub struct StarControls {
     pub use_other_neu: bool,
     /// Enable custom `other_kap` hook (`use_other_kap`).
     pub use_other_kap: bool,
+    /// Print one line per solver iteration and the solver setup lines (`report_solver_progress`, `controls.defaults:11463`; `star/private/star_solver.f90:194, 1714-1788`).
+    pub report_solver_progress: bool,
+    /// MESA `&controls` field `solver_show_correction_info`: write the largest solver correction each iteration (`star/private/solver_support.f90:535, 563-565`).
+    pub solver_show_correction_info: bool,
+    /// MESA `&controls` field `solver_check_everything`: trace and dump the residuals in `sizequ` (`star/private/solver_support.f90:205, 289-292`).
+    pub solver_check_everything: bool,
+    /// MESA `&controls` field `trace_solver_damping`: write the species and zone that limit the solver correction for negative mass fractions (`star/private/solver_support.f90:705-709`).
+    pub trace_solver_damping: bool,
+    /// MESA `&controls` field `use_other_split_burn`: burn op-split cells with `other_split_burn` (`star/private/struct_burn_mix.f90:1027-1052`).
+    pub use_other_split_burn: bool,
+    /// MESA `&controls` field `use_other_after_struct_burn_mix`: call `other_after_struct_burn_mix` after a converged solve (`star/private/struct_burn_mix.f90:204-205`).
+    pub use_other_after_struct_burn_mix: bool,
     /// Call the installed `other_am_mixing` hook at the end of `update_rotation_mixing_info` (`use_other_am_mixing`).
     pub use_other_am_mixing: bool,
     /// Use the installed `other_eval_fp_ft` hook in `set_rotation_info` (`use_other_eval_fp_ft`).
@@ -626,6 +652,12 @@ pub struct StarControls {
     pub burn_steps_hard_limit: usize,
     /// Whether non-local $^{56}\mathrm{Ni}/^{56}\mathrm{Co}$ decay heating replaces local `eps_nuc` (`nonlocal_NiCo_decay_heat`).
     pub nonlocal_nico_decay_heat: bool,
+    /// Gamma-ray opacity in cm^2/g for the non-local Ni/Co decay heat
+    /// (`nonlocal_NiCo_kap_gamma`, `0` default).
+    pub nonlocal_nico_kap_gamma: f64,
+    /// Gamma-ray optical depth at which the non-local Ni/Co decay heat is
+    /// deposited (`dtau_gamma_NiCo_decay_heat`, `1` default).
+    pub dtau_gamma_nico_decay_heat: f64,
     /// Whether convective premixing energy release is included (`do_premix_heating`).
     pub do_premix_heating: bool,
     /// Whether to cap diffusive `sig` at `sig_term_limit` (`sig_term_limit`, `1e13` default).
@@ -714,6 +746,8 @@ pub struct StarControls {
     /// Floor on the RTI contribution to `D_mix` (`RTI_D_mix_floor`,
     /// `controls.defaults:8596`).
     pub rti_d_mix_floor: f64,
+    /// Converged solves with a larger `max_residual` print a warning (`warning_limit_for_max_residual`, `controls.defaults:11639`; `star/private/star_solver.f90:614-616`).
+    pub warning_limit_for_max_residual: f64,
     /// Minimum mass (Msun) for the `RTI_D_mix_floor` (`RTI_min_m_for_D_mix_floor`, `controls.defaults:8597`).
     pub rti_min_m_for_d_mix_floor: f64,
     /// Mass (Msun) at or above which the RTI factors are fully off (`min_M_RTI_factors_full_off`, `controls.defaults:3128`).
@@ -886,6 +920,11 @@ pub struct StarControls {
     /// Variable name for the self-test (`solver_test_partials_var_name`, blank default; `controls.defaults:11533`). Only read by the self-test and terminal diagnostics.
     #[serde(default)]
     pub solver_test_partials_var_name: String,
+    /// Variable whose correction and value `set_vars_for_solver` prints at
+    /// the self-test's cell and iteration (`solver_test_partials_show_dx_var_name`,
+    /// blank default; `controls.defaults:11536`; `star/private/solver_support.f90:863-885`).
+    #[serde(default)]
+    pub solver_test_partials_show_dx_var_name: String,
     /// Sink isotope name for the self-test (`solver_test_partials_sink_name`, blank default; `controls.defaults:11534`).
     #[serde(default)]
     pub solver_test_partials_sink_name: String,
@@ -1162,6 +1201,20 @@ const fn default_atm_t_tau_max_iters() -> usize {
 
 const fn default_atm_t_tau_max_steps() -> usize {
     500
+}
+
+const fn default_atm_build_tau_outer() -> f64 {
+    1.0e-3
+}
+
+fn default_atm_build_dlogtau() -> f64 {
+    // Default-real literal `0.01` (`star/defaults/controls.defaults:4742`,
+    // included at `star/private/ctrls_io.f90:761`).
+    f64::from(0.01_f32)
+}
+
+const fn default_atm_build_errtol() -> f64 {
+    1.0e-8
 }
 
 const fn default_atm_irradiated_errtol() -> f64 {

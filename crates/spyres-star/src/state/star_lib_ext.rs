@@ -7,20 +7,31 @@
 use std::fs;
 use std::path::Path;
 
-use spyres_math::safe_log10;
-
 use crate::controls::StarError;
 use crate::evolve::evolve::set_age;
+use crate::init::adjust_xyz_extra::{
+    do_replace, do_set_abundance, do_uniform_mix_envelope_down_to_t,
+    do_uniform_mix_section, set_uniform_xa_from_file,
+};
+use crate::init::remove_shells_extra::{
+    do_limit_center_log_p, do_remove_center_at_cell_k,
+    do_remove_center_at_inner_max_abs_v, do_remove_center_by_c12_o16,
+    do_remove_center_by_he4, do_remove_center_by_infall_kms,
+    do_remove_center_by_log_rho, do_remove_center_by_mass_gm,
+    do_remove_center_by_radius_cm, do_remove_center_by_si28,
+    do_remove_center_by_ye, do_remove_center_to_reduce_co56_ni56,
+    do_remove_fe_core, do_remove_surface_at_he_core_boundary,
+    do_remove_surface_by_density, do_remove_surface_by_mass_gm,
+    do_remove_surface_by_optical_depth, do_remove_surface_by_pressure,
+    do_remove_surface_by_q, do_remove_surface_by_radius_cm,
+    do_remove_surface_by_v_surf_div_cs,
+    do_remove_surface_by_v_surf_div_v_escape, do_remove_surface_by_v_surf_km_s,
+    do_zero_inner_v_by_mass_gm,
+};
 use crate::inlist::runner::StarExtras;
-use crate::io::history::{HistoryColumnSpec, MesaCellValue};
-use crate::io::profile::eval::{
-    eval_profile_scalar, ProfileEvalExtras, ProfilePrefixCache,
-};
+use crate::io::history::HistoryColumnSpec;
 use crate::io::profile::ProfileColumnSpec;
-use crate::io::profile_getval_extra::eval_nuclide_prop;
-use crate::io::report::{
-    iso_slot_for_chem_id, resolve_iso_slot, StepReportContext,
-};
+use crate::io::profile_getval_extra::do_get_data_for_profile_columns;
 use crate::state::aux_hooks::ResultReason;
 use crate::state::model::StarModel;
 use crate::state::star_lib_history_ids::do_get_history_id;
@@ -35,27 +46,8 @@ use crate::state::star_lib_relax::{
     do_relax_to_xaccrete, do_relax_tsurf_factor, do_relax_v_center,
     OpacityFactorState, TsurfFactorState,
 };
-use crate::state::star_lib_remove_shells::{
-    do_limit_center_logp, do_remove_center_at_cell_k,
-    do_remove_center_at_inner_max_abs_v, do_remove_center_by_c12_o16,
-    do_remove_center_by_he4, do_remove_center_by_infall_kms,
-    do_remove_center_by_logrho, do_remove_center_by_mass_gm,
-    do_remove_center_by_radius_cm, do_remove_center_by_si28,
-    do_remove_center_by_ye, do_remove_center_to_reduce_co56_ni56,
-    do_remove_fe_core, do_remove_surface_at_he_core_boundary,
-    do_remove_surface_by_density, do_remove_surface_by_mass_gm,
-    do_remove_surface_by_optical_depth, do_remove_surface_by_pressure,
-    do_remove_surface_by_q, do_remove_surface_by_radius_cm,
-    do_remove_surface_by_v_surf_div_cs,
-    do_remove_surface_by_v_surf_div_v_escape, do_remove_surface_by_v_surf_km_s,
-    do_zero_inner_v_by_mass_gm, RemoveSurfaceEscBounds,
-};
 use crate::state::star_lib_tdc::{
     set_j_rot_flag, set_tdc_to_rsp2_mesh, JRotFlagState, TdcHydroRemeshConfig,
-};
-use crate::state::star_lib_xyz::{
-    do_replace, do_set_abundance, do_uniform_mix_envelope_down_to_t,
-    do_uniform_mix_section, set_uniform_xa_from_file,
 };
 use crate::state::star_utils_ext::{
     do_boxcar_mixing, get_tau_at_r, interp_xa_to_pt, set_zero_alpha_rti,
@@ -284,124 +276,14 @@ pub fn get_data_for_profile_columns(
     model: &StarModel,
     specs: &[ProfileColumnSpec],
 ) -> Result<ProfileColumnsData, StarError> {
-    let nz = model.nz;
-    let ctx = StepReportContext::compute_checked(model)?;
-    let prefixes = ProfilePrefixCache::build(model, &ctx, specs);
-    let extras = ProfileEvalExtras::default();
-    let mut names = Vec::new();
-    let mut vals = Vec::new();
-    let mut is_int = Vec::new();
-
-    for sp in specs {
-        match sp {
-            ProfileColumnSpec::Scalar(name) => {
-                names.push((*name).to_owned());
-                let mut col = Vec::with_capacity(nz);
-                let mut col_is_int = false;
-                for k in 0..nz {
-                    match eval_profile_scalar(name, model, &ctx, &prefixes, k) {
-                        MesaCellValue::Int(v) => {
-                            if k == 0 {
-                                col_is_int = true;
-                            }
-                            col.push(v as f64);
-                        }
-                        MesaCellValue::Float(v) => col.push(v),
-                    }
-                }
-                vals.push(col);
-                is_int.push(col_is_int);
-            }
-            ProfileColumnSpec::AddAbundances => {
-                for (j, iso) in model.iso_names.iter().enumerate() {
-                    names.push(iso.clone());
-                    vals.push((0..nz).map(|k| model.cell_xa(k)[j]).collect());
-                    is_int.push(false);
-                }
-            }
-            ProfileColumnSpec::AddLogAbundances => {
-                for (j, iso) in model.iso_names.iter().enumerate() {
-                    names.push(format!("log_{iso}"));
-                    vals.push(
-                        (0..nz)
-                            .map(|k| safe_log10(model.cell_xa(k)[j]))
-                            .collect(),
-                    );
-                    is_int.push(false);
-                }
-            }
-            ProfileColumnSpec::Nuclide(_, iso) => {
-                let slot =
-                    resolve_iso_slot(model, iso).ok().and_then(|(_, s)| s);
-                names.push(iso.clone());
-                vals.push(
-                    (0..nz)
-                        .map(|k| slot.map_or(0.0, |j| model.cell_xa(k)[j]))
-                        .collect(),
-                );
-                is_int.push(false);
-            }
-            ProfileColumnSpec::LogNuclide(_, iso) => {
-                let slot =
-                    resolve_iso_slot(model, iso).ok().and_then(|(_, s)| s);
-                names.push(format!("log_{iso}"));
-                vals.push(
-                    (0..nz)
-                        .map(|k| {
-                            slot.map_or(-99.0, |j| {
-                                safe_log10(model.cell_xa(k)[j])
-                            })
-                        })
-                        .collect(),
-                );
-                is_int.push(false);
-            }
-            ProfileColumnSpec::CategoryEps(cid) => {
-                let cname =
-                    spyres_chem::category_name(*cid).unwrap_or("unknown");
-                names.push(cname.to_owned());
-                vals.push(
-                    (0..nz)
-                        .map(|k| {
-                            model
-                                .aux
-                                .eps_nuc_categories
-                                .get(k)
-                                .map_or(0.0, |c| c[cid - 1])
-                        })
-                        .collect(),
-                );
-                is_int.push(false);
-            }
-            ProfileColumnSpec::NuclideProp(prop, cid, iso) => {
-                let slot = iso_slot_for_chem_id(model, *cid);
-                names.push(format!("{}{iso}", prop.header_prefix()));
-                let mut col = Vec::with_capacity(nz);
-                for k in 0..nz {
-                    col.push(eval_nuclide_prop(
-                        model, *prop, *cid, slot, k, &extras,
-                    )?);
-                }
-                vals.push(col);
-                is_int.push(false);
-            }
-            ProfileColumnSpec::RateProp(kind, rname) => {
-                names.push(format!("{}{rname}", kind.header_prefix()));
-                vals.push(vec![0.0; nz]);
-                is_int.push(false);
-            }
-            ProfileColumnSpec::AddRates(_) => {}
-            ProfileColumnSpec::Extra(slot_1based) => {
-                names.push(format!("extra_{slot_1based}"));
-                vals.push(vec![0.0; nz]);
-                is_int.push(false);
-            }
-        }
-    }
+    // `get_data_for_profile_columns` calls `do_get_data_for_profile_columns`,
+    // which runs `do_profile_info` without writing (`star/public/
+    // star_lib.f90:730-744`, `star/private/profile.f90:324-336`).
+    let data = do_get_data_for_profile_columns(model, specs, &[])?;
     Ok(ProfileColumnsData {
-        names,
-        vals,
-        is_int,
+        names: data.names,
+        vals: data.vals,
+        is_int: data.is_int,
     })
 }
 
@@ -466,7 +348,7 @@ pub fn star_uniform_xa_from_file(
     model: &mut StarModel,
     file_for_uniform_xa: &str,
 ) -> Result<(), StarError> {
-    set_uniform_xa_from_file(model, file_for_uniform_xa)
+    set_uniform_xa_from_file(model, Path::new(file_for_uniform_xa))
 }
 
 /// Zeroes `alpha_RTI` across all cells when `u_flag` is set
@@ -478,7 +360,7 @@ pub fn star_zero_alpha_rti(model: &mut StarModel) -> Result<(), StarError> {
     set_zero_alpha_rti(model)
 }
 
-/// Replaces `chem1` by `chem2` across all zones `0..model.nz`
+/// Replaces `chem1` by `chem2` across all zones, 1-based `1..=nz`
 /// (`star_replace_element` in `star/public/star_lib.f90:1139-1149`).
 ///
 /// # Errors
@@ -488,13 +370,11 @@ pub fn star_replace_element(
     chem1: usize,
     chem2: usize,
 ) -> Result<(), StarError> {
-    if model.nz == 0 {
-        return do_replace(model, chem1, chem2, 1, 0);
-    }
-    replace_element_in_section(model, chem1, chem2, 0, model.nz - 1)
+    let nz = model.nz;
+    replace_element_in_section(model, chem1, chem2, 1, nz)
 }
 
-/// Replaces `chem1` by `chem2` in 0-based inclusive zones `klo..=khi`
+/// Replaces `chem1` by `chem2` in 1-based inclusive zones `nzlo..=nzhi`
 /// (`replace_element_in_section` in `star/public/star_lib.f90:1152-1164`).
 ///
 /// # Errors
@@ -503,10 +383,10 @@ pub fn replace_element_in_section(
     model: &mut StarModel,
     chem1: usize,
     chem2: usize,
-    klo: usize,
-    khi: usize,
+    nzlo: usize,
+    nzhi: usize,
 ) -> Result<(), StarError> {
-    do_replace(model, chem1, chem2, klo, khi)
+    do_replace(model, chem1, chem2, nzlo, nzhi)
 }
 
 /// Sets `chem_id` mass fraction to `new_frac` uniformly across all zones,
@@ -520,14 +400,12 @@ pub fn star_set_abundance(
     chem_id: usize,
     new_frac: f64,
 ) -> Result<(), StarError> {
-    if model.nz == 0 {
-        return do_set_abundance(model, chem_id, new_frac, 1, 0);
-    }
-    set_abundance_in_section(model, chem_id, new_frac, 0, model.nz - 1)
+    let nz = model.nz;
+    set_abundance_in_section(model, chem_id, new_frac, 1, nz)
 }
 
-/// Sets `chem_id` mass fraction to `new_frac` across 0-based inclusive zones
-/// `klo..=khi`, rescaling remaining species (`set_abundance_in_section` in
+/// Sets `chem_id` mass fraction to `new_frac` across 1-based inclusive zones
+/// `nzlo..=nzhi`, rescaling remaining species (`set_abundance_in_section` in
 /// `star/public/star_lib.f90:1182-1195`).
 ///
 /// # Errors
@@ -536,23 +414,23 @@ pub fn set_abundance_in_section(
     model: &mut StarModel,
     chem_id: usize,
     new_frac: f64,
-    klo: usize,
-    khi: usize,
+    nzlo: usize,
+    nzhi: usize,
 ) -> Result<(), StarError> {
-    do_set_abundance(model, chem_id, new_frac, klo, khi)
+    do_set_abundance(model, chem_id, new_frac, nzlo, nzhi)
 }
 
-/// Uniformly mixes `model.xa` across 0-based inclusive cells `klo..=khi`
+/// Uniformly mixes `model.xa` across 1-based inclusive cells `nzlo..=nzhi`
 /// (`uniform_mix_section` in `star/public/star_lib.f90:1198-1210`).
 ///
 /// # Errors
 /// Propagates [`do_uniform_mix_section`] errors.
 pub fn uniform_mix_section(
     model: &mut StarModel,
-    klo: usize,
-    khi: usize,
+    nzlo: usize,
+    nzhi: usize,
 ) -> Result<(), StarError> {
-    do_uniform_mix_section(model, klo, khi)
+    do_uniform_mix_section(model, nzlo, nzhi)
 }
 
 /// Uniformly mixes envelope abundances from the surface down to `T <= temp_k`
@@ -1032,6 +910,28 @@ pub fn star_remove_surface_by_v_surf_div_cs(
     do_remove_surface_by_v_surf_div_cs(model, v_surf_div_cs, search_dir, extras)
 }
 
+/// Mass-fraction window `[min_q, max_q]` read upstream from the `&star_job`
+/// controls `min_q_for_remove_surface_by_v_surf_div_v_escape` and
+/// `max_q_for_remove_surface_by_v_surf_div_v_escape`
+/// (`star/private/remove_shells.f90:876-877`), which `StarModel` does not
+/// carry, so the caller passes them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RemoveSurfaceEscBounds {
+    /// Minimum mass coordinate `q` scanned (`0.0` default).
+    pub min_q: f64,
+    /// Maximum mass coordinate `q` scanned (`1.0` default).
+    pub max_q: f64,
+}
+
+impl Default for RemoveSurfaceEscBounds {
+    fn default() -> Self {
+        Self {
+            min_q: 0.0,
+            max_q: 1.0,
+        }
+    }
+}
+
 /// Removes outer cells exceeding `v_surf_div_v_escape * v_esc`
 /// (`star_remove_surface_by_v_surf_div_v_escape` in
 /// `star/public/star_lib.f90:2571-2577`).
@@ -1048,7 +948,8 @@ pub fn star_remove_surface_by_v_surf_div_v_escape(
     do_remove_surface_by_v_surf_div_v_escape(
         model,
         v_surf_div_v_escape,
-        bounds,
+        bounds.min_q,
+        bounds.max_q,
         search_dir,
         extras,
     )
@@ -1164,13 +1065,13 @@ pub fn star_remove_surface_by_mass_gm(
 /// (`star_limit_center_logP` in `star/public/star_lib.f90:2651-2657`).
 ///
 /// # Errors
-/// Propagates [`do_limit_center_logp`] errors.
+/// Propagates [`do_limit_center_log_p`] errors.
 pub fn star_limit_center_logp(
     model: &mut StarModel,
     logp_limit: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    do_limit_center_logp(model, logp_limit, extras)
+    do_limit_center_log_p(model, logp_limit, extras)
 }
 
 /// Removes an innermost low-density zone cluster (`logRho < logrho_limit`)
@@ -1178,13 +1079,13 @@ pub fn star_limit_center_logp(
 /// `star/public/star_lib.f90:2660-2666`).
 ///
 /// # Errors
-/// Propagates [`do_remove_center_by_logrho`] errors.
+/// Propagates [`do_remove_center_by_log_rho`] errors.
 pub fn star_remove_center_by_logrho(
     model: &mut StarModel,
     logrho_limit: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    do_remove_center_by_logrho(model, logrho_limit, extras)
+    do_remove_center_by_log_rho(model, logrho_limit, extras)
 }
 
 /// Applies `cnt` 3-point smoothing passes over 0-based inclusive cells
@@ -1544,10 +1445,12 @@ mod tests {
         star_zero_inner_v_by_mass_gm(&mut m, 0.5 * mstar);
         assert_eq!(m.u[5], 0.0);
         assert!(star_remove_center_at_cell_k(&mut m, 99, &mut extras).is_err());
-        assert!(
-            star_remove_center_by_radius_cm(&mut m, r0 + 1.0, &mut extras)
-                .is_err()
-        );
+        // `r >= r(1)` sets `retry_message` and, with no bracketing shell,
+        // passes the sNaN `q_r` on: nothing is removed (#1669, #1491).
+        let nz_before = m.nz;
+        star_remove_center_by_radius_cm(&mut m, r0 + 1.0, &mut extras)
+            .expect("unbracketed r removes nothing");
+        assert_eq!(m.nz, nz_before);
         assert!(star_remove_center_by_he4(&mut m, 0.0, &mut extras).is_ok());
         assert!(star_remove_center_by_c12_o16(&mut m, 0.0, &mut extras).is_ok());
         assert!(star_remove_center_by_si28(&mut m, 0.0, &mut extras).is_ok());
@@ -1582,13 +1485,17 @@ mod tests {
         )
         .is_ok());
         m.u[0] = 1.0e9;
+        // `u(2) < csound(2)` ends the scan at `k = 2`, and
+        // `do_remove_surface(id, 1)` returns with `ierr = 0` at
+        // `surface_k == 1` (`star/private/remove_shells.f90:836-846,
+        // 1012-1015`).
         assert!(star_remove_surface_by_v_surf_div_cs(
             &mut m,
             1.0,
             None,
             &mut extras
         )
-        .is_err());
+        .is_ok());
         assert!(
             star_remove_surface_by_density(&mut m, 0.0, None, &mut extras)
                 .is_ok()

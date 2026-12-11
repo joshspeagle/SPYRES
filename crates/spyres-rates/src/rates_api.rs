@@ -10,11 +10,14 @@
 
 use spyres_utils::{tokenize, Token};
 
+use crate::loader::RatesCatalog;
 use crate::ratelib_unwired::jina::get1_reaction_handle;
 use crate::ratelib_unwired::weak_and_utils::{
     mazurek, mazurek_init, n14_electron_capture_rate,
 };
+use crate::raw_rates::get_reaclib_rate_and_dlnt;
 use crate::types::{RatesError, DEFAULT_REACLIB_MIN_T9};
+use spyres_math::{f_div_mesa, f_mul_mesa};
 
 // ---------------------------------------------------------------------------
 // rates_def.f90
@@ -704,64 +707,67 @@ pub struct ReaclibRateAndDlnT {
 
 /// `do_eval_reaclib_21` (`rates_support.f90:602-650`): `rate_raw` and
 /// `reverse_rate_raw` hold `(rate, d/dT, d/dRho)` (`i_rate`, `i_rate_dT`,
-/// `i_rate_dRho`, `rates_def.f90:700-703`). `rho_exponent` is
-/// `reaction_ye_rho_exponents(2, ir)`.
-///
-/// Unlike upstream, the REACLIB lookup `get_reaclib_rate_and_dlnT` is the
-/// caller's (`raw_rates.f90`), and its `ierr` is the caller's too.
+/// `i_rate_dRho`, `rates_def.f90:700-703`) for the 1-based reaction `ir` at
+/// `temp` (K) and `den` (g cm^-3); the REACLIB values come from
+/// [`get_reaclib_rate_and_dlnt`]. The products take the operand order of
+/// `rates_support.o` (`den*lambda`, `den*dlambda_dlnT`) so a NaN operand
+/// propagates as on the reference host.
 ///
 /// # Errors
+/// Those of [`get_reaclib_rate_and_dlnt`], with the outputs unchanged; and
 /// [`RatesError::InvalidOption`] where upstream returns `ierr = -1` for a
-/// density exponent other than 1 (`rates_support.f90:619-622`); the outputs
-/// are then left unchanged.
+/// density exponent other than 1 (`rates_support.f90:619-622`).
 pub fn do_eval_reaclib_21(
-    rates: ReaclibRateAndDlnT,
-    rho_exponent: i32,
+    ir: usize,
     temp: f64,
     den: f64,
     rate_raw: &mut [f64; 3],
     reverse_rate_raw: &mut [f64; 3],
 ) -> Result<(), RatesError> {
-    if rho_exponent != 1 {
-        return Err(RatesError::InvalidOption(
-            "reaction_ye_rho_exponents(2,ir) /= 1 (rates_support.f90:619-622)"
-                .to_string(),
-        ));
-    }
-    rate_raw[0] = rates.lambda * den;
-    rate_raw[1] = rates.dlambda_dln_t * den / temp;
+    let rates = get_reaclib_rate_and_dlnt(ir, temp)?;
+    check_rho_exponent_one(ir, "rates_support.f90:619-622")?;
+    rate_raw[0] = f_mul_mesa(den, rates.lambda);
+    rate_raw[1] = f_div_mesa(f_mul_mesa(den, rates.dlambda_dln_t), temp);
     rate_raw[2] = rates.lambda;
     reverse_rate_raw[0] = rates.rlambda;
-    reverse_rate_raw[1] = rates.drlambda_dln_t / temp;
+    reverse_rate_raw[1] = f_div_mesa(rates.drlambda_dln_t, temp);
     reverse_rate_raw[2] = 0.0;
     Ok(())
 }
 
 /// `do_eval_reaclib_22` (`rates_support.f90:653-702`); see
-/// [`do_eval_reaclib_21`].
+/// [`do_eval_reaclib_21`]. Operand order from `rates_support.o`:
+/// `den*lambda`, `dlambda_dlnT*den`, `den*rlambda`, `den*drlambda_dlnT`.
 ///
 /// # Errors
 /// As [`do_eval_reaclib_21`] (`rates_support.f90:670-673`).
 pub fn do_eval_reaclib_22(
-    rates: ReaclibRateAndDlnT,
-    rho_exponent: i32,
+    ir: usize,
     temp: f64,
     den: f64,
     rate_raw: &mut [f64; 3],
     reverse_rate_raw: &mut [f64; 3],
 ) -> Result<(), RatesError> {
-    if rho_exponent != 1 {
-        return Err(RatesError::InvalidOption(
-            "reaction_ye_rho_exponents(2,ir) /= 1 (rates_support.f90:670-673)"
-                .to_string(),
-        ));
-    }
-    rate_raw[0] = rates.lambda * den;
-    rate_raw[1] = rates.dlambda_dln_t * den / temp;
+    let rates = get_reaclib_rate_and_dlnt(ir, temp)?;
+    check_rho_exponent_one(ir, "rates_support.f90:670-673")?;
+    rate_raw[0] = f_mul_mesa(den, rates.lambda);
+    rate_raw[1] = f_div_mesa(f_mul_mesa(rates.dlambda_dln_t, den), temp);
     rate_raw[2] = rates.lambda;
-    reverse_rate_raw[0] = rates.rlambda * den;
-    reverse_rate_raw[1] = rates.drlambda_dln_t * den / temp;
+    reverse_rate_raw[0] = f_mul_mesa(den, rates.rlambda);
+    reverse_rate_raw[1] =
+        f_div_mesa(f_mul_mesa(den, rates.drlambda_dln_t), temp);
     reverse_rate_raw[2] = rates.rlambda;
+    Ok(())
+}
+
+/// `reaction_ye_rho_exponents(2,ir) /= 1` gives `ierr = -1`.
+fn check_rho_exponent_one(ir: usize, at: &str) -> Result<(), RatesError> {
+    let rho_exp = RatesCatalog::builtin().reaction_by_id(ir)?.rho_exp;
+    if rho_exp != 1 {
+        return Err(RatesError::InvalidOption(format!(
+            "reaction_ye_rho_exponents(2,{ir}) = {rho_exp} /= 1 ({at})"
+        )));
+    }
     Ok(())
 }
 
@@ -770,21 +776,13 @@ pub fn do_eval_reaclib_22(
 /// # Errors
 /// As [`do_eval_reaclib_21`].
 pub fn rates_eval_reaclib_21(
-    rates: ReaclibRateAndDlnT,
-    rho_exponent: i32,
+    ir: usize,
     temp: f64,
     den: f64,
     rate_raw: &mut [f64; 3],
     reverse_rate_raw: &mut [f64; 3],
 ) -> Result<(), RatesError> {
-    do_eval_reaclib_21(
-        rates,
-        rho_exponent,
-        temp,
-        den,
-        rate_raw,
-        reverse_rate_raw,
-    )
+    do_eval_reaclib_21(ir, temp, den, rate_raw, reverse_rate_raw)
 }
 
 /// `rates_eval_reaclib_22` (`rates_lib.f90:326-336`).
@@ -792,21 +790,13 @@ pub fn rates_eval_reaclib_21(
 /// # Errors
 /// As [`do_eval_reaclib_22`].
 pub fn rates_eval_reaclib_22(
-    rates: ReaclibRateAndDlnT,
-    rho_exponent: i32,
+    ir: usize,
     temp: f64,
     den: f64,
     rate_raw: &mut [f64; 3],
     reverse_rate_raw: &mut [f64; 3],
 ) -> Result<(), RatesError> {
-    do_eval_reaclib_22(
-        rates,
-        rho_exponent,
-        temp,
-        den,
-        rate_raw,
-        reverse_rate_raw,
-    )
+    do_eval_reaclib_22(ir, temp, den, rate_raw, reverse_rate_raw)
 }
 
 #[cfg(test)]

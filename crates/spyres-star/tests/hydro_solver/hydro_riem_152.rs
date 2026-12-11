@@ -521,7 +521,8 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         m.aux.rho_start[k] = spyres_math::exp(m.lnd_start[k]);
     }
 
-    let ptot0 = calc_ptot_cell_ad(&m, 0, false, false);
+    let ptot0 =
+        calc_ptot_cell_ad(&m, 0, false, false).expect("calc_ptot_cell_ad");
     let p0_theta = 0.4;
     let expected_peos0 =
         p0_theta * m.peos[0] + (1.0 - p0_theta) * m.peos_start[0];
@@ -547,8 +548,10 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         0.0,
     );
 
-    let ptot1 = calc_ptot_cell_ad(&m, 1, false, false);
-    let ptot1_shift = calc_ptot_cell_ad(&m, 1, true, false);
+    let ptot1 =
+        calc_ptot_cell_ad(&m, 1, false, false).expect("calc_ptot_cell_ad");
+    let ptot1_shift =
+        calc_ptot_cell_ad(&m, 1, true, false).expect("calc_ptot_cell_ad");
     let (alfa, beta) = m.get_face_weights(1);
     let rho_face = alfa * m.rho[1] + beta * m.rho[0];
     let mlt_now = m.controls.mlt_pturb_factor
@@ -625,8 +628,12 @@ fn test_calc_ptot_cell_ad_includes_p_theta_pvsc_rsp2_and_mlt_pturb() {
         perturb(&mut mm, -h);
         sync_ideal_gas_eos(&mut mp);
         sync_ideal_gas_eos(&mut mm);
-        let fd = (calc_ptot_cell_ad(&mp, 1, false, false).val
-            - calc_ptot_cell_ad(&mm, 1, false, false).val)
+        let fd = (calc_ptot_cell_ad(&mp, 1, false, false)
+            .expect("calc_ptot_cell_ad")
+            .val
+            - calc_ptot_cell_ad(&mm, 1, false, false)
+                .expect("calc_ptot_cell_ad")
+                .val)
             / (2.0 * h);
         assert_close(
             &format!("calc_ptot_cell_ad partial slot={slot}"),
@@ -1201,9 +1208,11 @@ fn test_calc_ptot_cell_ad_adds_extra_pressure_only_under_use_other_pressure() {
     let mut m = build_synthetic_model(StarControls::default());
     extra_pressure_profile(&mut m);
     for k in 0..m.nz {
-        let without = calc_ptot_cell_ad(&m, k, false, false);
+        let without =
+            calc_ptot_cell_ad(&m, k, false, false).expect("calc_ptot_cell_ad");
         m.controls.use_other_pressure = true;
-        let with = calc_ptot_cell_ad(&m, k, false, false);
+        let with =
+            calc_ptot_cell_ad(&m, k, false, false).expect("calc_ptot_cell_ad");
         m.controls.use_other_pressure = false;
         let expected = without + m.aux.extra_pressure[k];
         assert_eq!(with.val.to_bits(), expected.val.to_bits(), "cell {k}");
@@ -1234,10 +1243,12 @@ fn test_face_work_extra_p_time_weights_neighbouring_cells() {
     m.v_start = m.v.clone();
     extra_pressure_profile(&mut m);
     for k in 0..m.nz {
-        let (off, _, _) = eval1_work_v_flag_ad(&m, k, true, false);
+        let (off, _, _) = eval1_work_v_flag_ad(&m, k, true, false)
+            .expect("eval1_work_v_flag_ad");
         assert_eq!(off.val, 0.0, "face {k} without use_other_pressure");
         m.controls.use_other_pressure = true;
-        let (work, _, _) = eval1_work_v_flag_ad(&m, k, true, false);
+        let (work, _, _) = eval1_work_v_flag_ad(&m, k, true, false)
+            .expect("eval1_work_v_flag_ad");
         m.controls.use_other_pressure = false;
         let extra_p = if k > 0 {
             let (alfa, beta) = m.get_face_weights(k);

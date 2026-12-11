@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe (#1157 utils_lib formatted file writers).
+
+schema_version = 1
+
+[recipe]
+id = "utils_append_oracles"
+kind = "driver"
+description = "Byte oracles for utils_lib append_line, append_data and append_data_filter_badnums: format reversion, -fno-sign-zero, NaN/Inf under E/ES/D/F/G editing, -1d99 substitution, initialize/append, n = 0 on an existing or missing file, and an unopenable path."
+modules = ["utils"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-form -ffree-line-length-none -std=f2008"
+workdir = "benchmarks/fortran_mesa/utils_append_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/utils_append_oracles/Makefile",
+  "benchmarks/fortran_mesa/utils_append_oracles/gen_utils_append_oracles.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = ["benchmarks/fortran_mesa/utils_append_oracles/mesa_26_4_1_utils_append_oracles.tsv"]
+
+[recipe.env]
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

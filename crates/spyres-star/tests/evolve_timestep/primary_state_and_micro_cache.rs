@@ -288,7 +288,8 @@ fn test_evolve_step_rolls_back_remesh_on_terminate_and_attempt0_exhaustion() {
     )
     .expect("1 Msun ZAMS");
     min_dt_model.doing_first_model_of_run = false;
-    min_dt_model.controls.min_timestep_limit = 0.6 * min_dt_model.dt;
+    // The first try takes `dt = dt_next` (`star/private/evolve.f90:1915`).
+    min_dt_model.controls.min_timestep_limit = 0.6 * min_dt_model.dt_next;
     min_dt_model.controls.ts_stop.timestep_factor_for_retries = 0.5;
     let min_dt_nz = min_dt_model.nz;
     let min_dt_dq: Vec<u64> =

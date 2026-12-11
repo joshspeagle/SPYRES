@@ -7,7 +7,6 @@ use std::fs;
 use std::path::PathBuf;
 
 use spyres_schema::upstream_section_keys;
-use spyres_star::evolve::evolve::star_evolve_step;
 use spyres_star::init::rn_parser::parse_rn_stages;
 use spyres_star::inlist::inventory::{
     CONTROLS_SUPPORTED, CONTROLS_TERMINAL_OUTPUT, CONTROLS_UNUSED,
@@ -15,7 +14,7 @@ use spyres_star::inlist::inventory::{
     STAR_JOB_TERMINAL_OUTPUT, STAR_JOB_UNUSED,
 };
 use spyres_star::inlist::parser::{InlistBundle, InlistLoadOptions};
-use spyres_star::pulse::exporters::export_pulse_by_format;
+use spyres_star::pulse::pulse::export_pulse_data_text;
 use spyres_star::{load_zams_model, StarControls, StarError, StarJobControls};
 
 struct TempCaseGuard {
@@ -86,11 +85,13 @@ fn test_terminal_output_keys_pass_strict_validation_and_are_recorded() {
         "pause_before_terminate",
         "first_model_for_timing",
         "warn_run_star_extras",
-        "report_solver_progress",
-        "warning_limit_for_max_residual",
     ] {
         assert!(recorded.contains(&key), "{key} not recorded: {recorded:?}");
     }
+    // The solver reads these two (`star/private/star_solver.f90:194,
+    // 614-616`).
+    assert!(term_bundle.controls.report_solver_progress);
+    assert_eq!(term_bundle.controls.warning_limit_for_max_residual, 1.0e99);
     // The terminal header, summary and trace values are written to
     // `extra_terminal_output_file` (`star/private/do_one_utils.f90:116-501`).
     for key in [
@@ -99,6 +100,8 @@ fn test_terminal_output_keys_pass_strict_validation_and_are_recorded() {
         "write_header_frequency",
         "trace_history_value_name",
         "extra_terminal_output_file",
+        "report_solver_progress",
+        "warning_limit_for_max_residual",
     ] {
         assert!(
             CONTROLS_SUPPORTED.contains(&key),
@@ -373,10 +376,10 @@ fn test_unrecognized_option_strings_and_simple_photosphere_fail_loudly() {
     let model =
         load_zams_model(StarControls::default(), StarJobControls::default())
             .expect("zams");
-    assert!(matches!(
-        export_pulse_by_format(&model, "bogus_format", true),
-        Err(StarError::InvalidInput(_))
-    ));
+    assert!(
+        export_pulse_data_text(&model, "bogus_format", true, false, false)
+            .is_err()
+    );
 }
 
 #[test]
@@ -457,18 +460,6 @@ fn test_missing_files_stages_and_removed_clamps_behave_strictly() {
     )
     .expect("write bad retry fac");
     assert!(InlistBundle::from_file(&bad_retry_fac).is_err());
-
-    let mut model = load_zams_model(
-        StarControls {
-            zbase: 0.02,
-            ..StarControls::default()
-        },
-        StarJobControls::default(),
-    )
-    .expect("zams");
-    model.controls.ts_stop.timestep_factor_for_retries = 1.2;
-    assert!(matches!(
-        star_evolve_step(&mut model, false, false, false),
-        Err(StarError::InvalidInput(_))
-    ));
+    // The step driver itself does not validate the factor: `prepare_to_retry`
+    // multiplies `dt` by it as given (`star/private/evolve.f90:2222-2223`).
 }

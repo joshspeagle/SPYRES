@@ -249,6 +249,10 @@ pub struct NetGeneralInfo {
     /// Empty unless a run directory supplies a local list.
     pub user_weak_tables:
         std::collections::HashMap<(u16, u16), Arc<spyres_rates::WeakTable>>,
+    /// The `approx21` positions of the run this net was defined in: module
+    /// globals the last `approx21` net defined sets
+    /// (`net/private/net_approx21.f90:38-140, 2716-2735`, #1656).
+    pub approx21_positions: crate::run_state::SharedApprox21,
 }
 
 impl NetGeneralInfo {

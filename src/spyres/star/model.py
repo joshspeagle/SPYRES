@@ -687,9 +687,18 @@ class StarModel(_arrays.StarModelArrays):
             _rust.star_export_gsm(self._rust_model, bool(add_center_point))
         )
 
-    def to_saio_str(self, add_center_point: bool = True) -> str:
-        """Export the model in `SAIO` ASCII format (`pulse_saio.f90`)."""
-        return _rust.star_export_saio(self._rust_model, bool(add_center_point))
+    def to_saio_str(
+        self, keep_surface_point: bool = False, add_atmosphere: bool = False
+    ) -> str:
+        """Export the model in `SAIO` ASCII format (`pulse_saio.f90`).
+
+        Raises:
+            ValueError: Where upstream reads the unset `kap`
+                (`pulse_saio.f90:246`, #169).
+        """
+        return _rust.star_export_saio(
+            self._rust_model, bool(keep_surface_point), bool(add_atmosphere)
+        )
 
     def to_cafein_str(self, add_center_point: bool = True) -> str:
         """Export the model in `CAFEIN` ASCII format (`pulse_cafein.f90`)."""
@@ -697,14 +706,39 @@ class StarModel(_arrays.StarModelArrays):
             self._rust_model, bool(add_center_point)
         )
 
-    def to_gr1d_str(self, add_center_point: bool = True) -> str:
-        """Export the model in `GR1D` ASCII format (`pulse_gr1d.f90`)."""
-        return _rust.star_export_gr1d(self._rust_model, bool(add_center_point))
+    def to_gr1d_str(self) -> str:
+        """Export the model in `GR1D` ASCII format (`pulse_gr1d.f90`).
 
-    def to_pulse_str(self, fmt: str, add_center_point: bool = True) -> str:
-        """Export the model in pulsation format `fmt` (`pulse.f90`)."""
+        Raises:
+            ValueError: Where upstream reads `point_data(8:20, :)` out of
+                bounds (`pulse.f90:174-175`, #169).
+        """
+        return _rust.star_export_gr1d(self._rust_model)
+
+    def to_pulse_str(
+        self,
+        fmt: str,
+        add_center_point: bool = True,
+        keep_surface_point: bool = False,
+        add_atmosphere: bool = False,
+    ) -> str:
+        """Export the model as `export_pulse_data` text (`pulse.f90:43-86`).
+
+        Args:
+            fmt: `gyre`, `fgong` or `osc`.
+            add_center_point: Prepend the central point.
+            keep_surface_point: Keep the surface point.
+            add_atmosphere: Append the atmosphere points.
+
+        Returns:
+            The file text.
+        """
         return _rust.star_export_pulse_by_format(
-            self._rust_model, str(fmt), bool(add_center_point)
+            self._rust_model,
+            str(fmt),
+            bool(add_center_point),
+            bool(keep_surface_point),
+            bool(add_atmosphere),
         )
 
     def to_stella_pair(self) -> tuple[str, str]:

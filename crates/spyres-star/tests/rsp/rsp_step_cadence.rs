@@ -197,7 +197,11 @@ fn test_rsp_built_model_setup_and_step_cadence_matches_mesa_26_4_1() {
         .expect("step 2 should succeed");
     assert_eq!(built.aux.step_hist.phase_of_evolution, PHASE_PREMS);
     assert!(
-        spyres_star::eval_surface_and_center_work(&built).0.abs() > 0.0,
+        spyres_star::eval_surface_and_center_work(&built)
+            .expect("eval_surface_and_center_work")
+            .0
+            .abs()
+            > 0.0,
         "surface velocity must be nonzero so work check is non-vacuous"
     );
     assert_eq!(built.aux.step_hist.work_outward_at_surface.to_bits(), 0);
@@ -319,7 +323,11 @@ fn test_rsp_other_lina_step1_skips_work_and_matches_gyre_rel_e_err() {
     // `evolve.f90:1145-1153` resets `rel_E_err == 0.0` matching MESA 26.4.1
     // `star/rsp_gyre/LOGS/history.data` row 1 (`log_rel_E_err = -98.99999999999999`).
     assert!(
-        spyres_star::eval_surface_and_center_work(&model).0.abs() > 0.0,
+        spyres_star::eval_surface_and_center_work(&model)
+            .expect("eval_surface_and_center_work")
+            .0
+            .abs()
+            > 0.0,
         "surface work helper must be nonzero so RSP skip is non-vacuous"
     );
     assert_eq!(model.aux.step_hist.work_outward_at_surface.to_bits(), 0);

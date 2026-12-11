@@ -16,16 +16,15 @@ use crate::state::model::StarModel;
 /// updating inner boundary conditions and calling `finish_load_model`.
 ///
 /// Mirrors `do_remove_center` (`star/private/remove_shells.f90:638-698`) and
-/// `star/private/star_utils.f90:635-752`. Upstream checks
-/// `s% do_normalize_dqs_as_part_of_set_qs` before calling `normalize_dqs`;
-/// that `&controls` flag is not yet exposed on `OutputControls` and defaults
-/// to `.false.`, so `normalize_dqs` runs unconditionally before `set_qs`.
+/// `star/private/star_utils.f90:635-752`. `k_cut` is the 0-based index of
+/// upstream's 1-based `k`, so upstream's no-op `k <= 1 .or. k > s% nz`
+/// (`remove_shells.f90:654`) is `k_cut == 0 || k_cut >= nz` here.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `new_xmstar <= 0`, if the active
-/// velocity array has a non-finite boundary value at `k_cut`, if zone arrays
-/// are shorter than `model.nz`, or if [`StarModel::normalize_dqs`] or
-/// `finish_load_model` fails.
+/// Returns [`StarError::InvalidInput`] if the active velocity array has a bad
+/// boundary value at `k_cut` (upstream `mesa_error`,
+/// `remove_shells.f90:662-672`), if zone arrays are shorter than `model.nz`,
+/// or if `normalize_dqs`, `set_qs` or `finish_load_model` fails.
 pub fn do_remove_center(
     model: &mut StarModel,
     k_cut: usize,
@@ -47,11 +46,6 @@ pub fn do_remove_center(
 
     model.m_center = model.m[k_cut];
     let new_xmstar = model.m[0] - model.m_center;
-    if !new_xmstar.is_finite() || new_xmstar <= 0.0 {
-        return Err(StarError::InvalidInput(format!(
-            "do_remove_center: non-positive new_xmstar = {new_xmstar} at k_cut = {k_cut}"
-        )));
-    }
     model.xmstar = new_xmstar;
     model.r_center = model.r[k_cut];
     if model.job.remove_center_adjust_l_center {
@@ -92,10 +86,19 @@ pub fn do_remove_center(
     }
     model.v_center = v_center;
 
+    // `s% nz = k-1` (`remove_shells.f90:678`); the arrays are pruned below.
+    model.nz = k_cut;
     for kk in 0..k_cut {
         model.dq[kk] = model.dm[kk] / new_xmstar;
     }
+    // `dq` is normalized exactly once before `q` is set: here unless
+    // `do_normalize_dqs_as_part_of_set_qs` (`remove_shells.f90:682-688`), else
+    // at the start of `set_qs` (`star_utils.f90:725-728`).
+    model.normalize_dqs()?;
+    model.set_qs();
+    model.generations = 1;
 
+    // `prune_star_info_arrays` (`remove_shells.f90:693`).
     model.resize_zones(k_cut);
     if model.ye_start.len() > k_cut {
         model.ye_start.truncate(k_cut);
@@ -103,14 +106,13 @@ pub fn do_remove_center(
     if model.eps_nuc_start.len() > k_cut {
         model.eps_nuc_start.truncate(k_cut);
     }
+    if model.mu_start.len() > k_cut {
+        model.mu_start.truncate(k_cut);
+    }
     if model.lum_by_category_start.len() > k_cut {
         model.lum_by_category_start.truncate(k_cut);
     }
     model.aux.need_to_setvars = true;
-    model.generations = 1;
-
-    model.normalize_dqs()?;
-    model.set_qs();
     finish_load_model(model, extras)?;
     Ok(())
 }
@@ -118,18 +120,29 @@ pub fn do_remove_center(
 /// Removes cells inward from the first zone with `q(k) <= q`, mirroring
 /// `do_remove_inner_fraction_q` (`star/private/remove_shells.f90:609-635`).
 ///
+/// Upstream rejects only `q < 0d0 .or. q > 1d0`, so a `NaN` `q` passes that
+/// test, matches no cell, and leaves the loop at `k = nz + 1`, which
+/// `do_remove_center` treats as a no-op (`remove_shells.f90:654`); the same
+/// holds here.
+///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `q` is outside `[0.0, 1.0]` or
-/// non-finite, if `model.q.len() < model.nz`, or if [`do_remove_center`]
-/// fails.
+/// Returns [`StarError::InvalidInput`] and sets `model.retry_message` to
+/// upstream's `'error in remove center: invalid location q'` if `q < 0` or
+/// `q > 1` (`remove_shells.f90:625-630`). Also errors if `model.q` is shorter
+/// than `model.nz` or if [`do_remove_center`] fails.
 pub fn do_remove_inner_fraction_q(
     model: &mut StarModel,
     q: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    if !q.is_finite() || !(0.0..=1.0).contains(&q) {
+    // Not `!(0.0..=1.0).contains(&q)`, which would also reject `NaN`.
+    #[allow(clippy::manual_range_contains)]
+    let invalid_q = q < 0.0 || q > 1.0;
+    if invalid_q {
+        model.retry_message =
+            String::from("error in remove center: invalid location q");
         return Err(StarError::InvalidInput(format!(
-            "do_remove_inner_fraction_q: q must be in [0, 1], got {q} (star/private/remove_shells.f90:609-635)"
+            "error in remove center: invalid location q = {q} (star/private/remove_shells.f90:625-630)"
         )));
     }
     if model.q.len() < model.nz {
@@ -137,9 +150,8 @@ pub fn do_remove_inner_fraction_q(
             "do_remove_inner_fraction_q: model.q shorter than nz",
         )));
     }
-    let Some(k_cut) = (0..model.nz).find(|&k| model.q[k] <= q) else {
-        return Ok(());
-    };
+    // remove_shells.f90:631-634; no match leaves k = nz + 1 (k_cut = nz).
+    let k_cut = (0..model.nz).find(|&k| model.q[k] <= q).unwrap_or(model.nz);
     do_remove_center(model, k_cut, extras)
 }
 
@@ -148,22 +160,18 @@ pub fn do_remove_inner_fraction_q(
 /// the interior via [`do_remove_inner_fraction_q`].
 ///
 /// Mirrors `do_remove_center_by_temperature`
-/// (`star/private/remove_shells.f90:75-93`).
+/// (`star/private/remove_shells.f90:75-93`). As upstream, the cut value is not
+/// checked: a `NaN` matches no zone and `-inf` matches the surface cell.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `temperature` is non-finite, if
-/// `model.t` or `model.q` is shorter than `model.nz`, or if no zone satisfies
-/// `T >= temperature` (upstream `ierr = -1`).
+/// Returns [`StarError::InvalidInput`] if `model.t` or `model.q` is shorter
+/// than `model.nz`, or if no zone satisfies `T >= temperature` (upstream
+/// `ierr = -1`, `remove_shells.f90:92`).
 pub fn do_remove_center_by_temperature(
     model: &mut StarModel,
     temperature: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    if !temperature.is_finite() {
-        return Err(StarError::InvalidInput(format!(
-            "do_remove_center_by_temperature: non-finite temperature = {temperature}"
-        )));
-    }
     if model.t.len() < model.nz || model.q.len() < model.nz {
         return Err(StarError::InvalidInput(String::from(
             "do_remove_center_by_temperature: model arrays shorter than nz",
@@ -186,23 +194,19 @@ pub fn do_remove_center_by_temperature(
 /// [`do_remove_inner_fraction_q`].
 ///
 /// Mirrors `do_remove_center_by_entropy`
-/// (`star/private/remove_shells.f90:452-470`).
+/// (`star/private/remove_shells.f90:452-470`). As upstream, neither the cut
+/// value nor the zone entropies are checked: a `NaN` on either side of the
+/// comparison matches no zone.
 ///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if `entropy_cut` is non-finite, if
-/// `model.ln_s` or `model.q` is shorter than `model.nz`, if any scanned `ln_s`
-/// yields a non-finite entropy, or if no zone satisfies `s_kb <= entropy_cut`
-/// (upstream `ierr = -1`).
+/// Returns [`StarError::InvalidInput`] if `model.ln_s` or `model.q` is shorter
+/// than `model.nz`, or if no zone satisfies `s_kb <= entropy_cut` (upstream
+/// `ierr = -1`, `remove_shells.f90:469`).
 pub fn do_remove_center_by_entropy(
     model: &mut StarModel,
     entropy_cut: f64,
     extras: &mut dyn StarExtras,
 ) -> Result<(), StarError> {
-    if !entropy_cut.is_finite() {
-        return Err(StarError::InvalidInput(format!(
-            "do_remove_center_by_entropy: non-finite entropy_cut = {entropy_cut}"
-        )));
-    }
     if model.ln_s.len() < model.nz || model.q.len() < model.nz {
         return Err(StarError::InvalidInput(String::from(
             "do_remove_center_by_entropy: model arrays shorter than nz",
@@ -214,11 +218,6 @@ pub fn do_remove_center_by_entropy(
         // `to_bits()`-identical to `model.entropy[k]` after `do_report_entropy`
         // and keeps un-reported unit fixtures safe.
         let s_kb = eval_cell_entropy_kerg(model, k);
-        if !s_kb.is_finite() {
-            return Err(StarError::InvalidInput(format!(
-                "do_remove_center_by_entropy: non-finite entropy at zone {k}"
-            )));
-        }
         if s_kb <= entropy_cut {
             return do_remove_inner_fraction_q(model, model.q[k], extras);
         }

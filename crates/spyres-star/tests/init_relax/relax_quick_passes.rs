@@ -442,10 +442,10 @@ impl StarExtras for ConfigurableTerminateExtras {
 /// `"extras_check_model"` continues enforcing `required_termination_code_string`.
 #[test]
 fn test_extras_empty_termination_code_passes_and_saves_models() {
-    for (tag, hook, expected_steps) in [
-        ("start", HookKind::StartStep, 0),
-        ("check", HookKind::CheckModel, 1),
-        ("finish", HookKind::FinishStep, 1),
+    for (tag, hook, hook_name, expected_steps) in [
+        ("start", HookKind::StartStep, "extras_start_step", 0),
+        ("check", HookKind::CheckModel, "extras_check_model", 1),
+        ("finish", HookKind::FinishStep, "extras_finish_step", 1),
     ] {
         let tmp = TempCaseGuard::new(&format!("empty_term_{tag}"));
         fs::write(
@@ -493,7 +493,11 @@ fn test_extras_empty_termination_code_passes_and_saves_models() {
             "empty extras termination (s% termination_code == 0) must pass for {tag}: {rep:?}"
         );
         assert_eq!(rep.total_steps, expected_steps);
-        assert_eq!(rep.termination_code, "");
+        // The code stays unset (`s% termination_code == 0`); the report
+        // names the hook that terminated (`stage_stepper.rs`
+        // `set_extras_termination`).
+        assert_eq!(rep.termination_code, hook_name);
+        assert!(rep.stages.iter().all(|st| !st.has_termination_code));
 
         // Also check direct stage writes termination outputs rather than withholding.
         let bundle = InlistBundle::from_file(&inlist_path).expect("parse");
@@ -507,7 +511,8 @@ fn test_extras_empty_termination_code_passes_and_saves_models() {
         let srep =
             run_inlist_stage(&mut model, &bundle, &mut stage_extras, None)
                 .expect("stage run");
-        assert_eq!(srep.termination_code, "");
+        assert_eq!(srep.termination_code, hook_name);
+        assert!(!srep.has_termination_code);
         assert!(tmp.root.join("final.mod").is_file());
         assert!(tmp.root.join("final.photo").is_file());
     }
@@ -807,4 +812,54 @@ fn test_inlist_runner_preserves_doing_first_model_until_after_extras_finish_step
             (String::from("finish"), 1, false),
         ]
     );
+}
+
+/// `extras_start_step` returning `retry` or `redo`.
+struct StartStepDirectiveExtras(ExtrasDirective);
+
+impl StarExtras for StartStepDirectiveExtras {
+    fn extras_start_step(&mut self, _m: &mut StarModel) -> ExtrasDirective {
+        self.0.clone()
+    }
+}
+
+/// A `retry` or `redo` from `extras_start_step` ends the evolve loop before
+/// the step loop, as `terminate` does, without a step and without setting a
+/// termination code (`star/job/run_star_support.f90:194-198`).
+#[test]
+fn test_extras_start_step_retry_or_redo_ends_the_stage_without_a_step() {
+    for (tag, directive) in [
+        ("retry", ExtrasDirective::Retry),
+        ("redo", ExtrasDirective::Redo),
+    ] {
+        let tmp = TempCaseGuard::new(&format!("start_step_{tag}"));
+        let inlist_path = tmp.root.join("inlist");
+        fs::write(
+            &inlist_path,
+            "&star_job\n\
+               save_photo_when_terminate = .false.\n\
+             /\n\
+             &kap\n\
+               Zbase = 0.02d0\n\
+             /\n\
+             &controls\n\
+               initial_mass = 1.0d0\n\
+               max_model_number = 5\n\
+               photo_interval = -1\n\
+             /\n",
+        )
+        .expect("write inlist");
+        let bundle = InlistBundle::from_file(&inlist_path).expect("parse");
+        let mut extras = StartStepDirectiveExtras(directive);
+        let mut model =
+            init_or_update_model_from_bundle(&bundle, None, &mut extras)
+                .expect("init");
+        let model_number = model.model_number;
+        let srep = run_inlist_stage(&mut model, &bundle, &mut extras, None)
+            .unwrap_or_else(|e| panic!("{tag}: {e}"));
+        assert_eq!(srep.steps_taken, 0, "{tag}");
+        assert_eq!(srep.termination_code, "", "{tag}");
+        assert!(!srep.has_termination_code, "{tag}");
+        assert_eq!(model.model_number, model_number, "{tag}");
+    }
 }

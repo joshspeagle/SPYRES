@@ -57,7 +57,8 @@ pub struct OutputControls {
     /// Step interval for saving a profile (`profile_interval`, `50` default, `controls.defaults:315`).
     pub profile_interval: usize,
     /// Step interval for elevated profile retention priority (`priority_profile_interval`, `1000` default, `controls.defaults:326`).
-    pub priority_profile_interval: usize,
+    /// Signed as upstream's `integer` (`star_data/private/star_controls.inc:177`).
+    pub priority_profile_interval: isize,
     /// Profile index filename inside `log_directory` (`profiles_index_name`, `'profiles.index'` default, `controls.defaults:336`).
     pub profiles_index_name: String,
     /// Prefix for numbered profile files (`profile_data_prefix`, `'profile'` default, `controls.defaults:346`).
@@ -66,6 +67,20 @@ pub struct OutputControls {
     pub profile_data_suffix: String,
     /// Optional separate suffix for profile headers (`profile_data_header_suffix`, `''` default, `controls.defaults:368`).
     pub profile_data_header_suffix: String,
+    /// Write a model file with every profile (`write_model_with_profile`, `false` default, `controls.defaults:458`).
+    pub write_model_with_profile: bool,
+    /// Write a controls file with every profile (`write_controls_info_with_profile`, `false` default, `controls.defaults:489`).
+    pub write_controls_info_with_profile: bool,
+    /// Keep the surface point in pulsation data written with a profile (`keep_surface_point_for_pulse_data`, `false` default, `controls.defaults:602`).
+    pub keep_surface_point_for_pulse_data: bool,
+    /// Prefix for model files written with profiles (`model_data_prefix`, `"profile"` default, `controls.defaults:468`).
+    pub model_data_prefix: String,
+    /// Suffix for model files written with profiles (`model_data_suffix`, `".mod"` default, `controls.defaults:478`).
+    pub model_data_suffix: String,
+    /// Prefix for controls files written with profiles (`controls_data_prefix`, `"controls"` default, `controls.defaults:499`).
+    pub controls_data_prefix: String,
+    /// Suffix for controls files written with profiles (`controls_data_suffix`, `".data"` default, `controls.defaults:509`).
+    pub controls_data_suffix: String,
     /// Optional zone subsample limit for profiles (`max_num_profile_zones`, `-1` default = all zones, `controls.defaults:409`).
     pub max_num_profile_zones: isize,
     /// Maximum retained profile files before priority eviction (`max_num_profile_models`, `100` default, `< 0` = unlimited, `controls.defaults:428`).
@@ -136,6 +151,12 @@ pub struct OutputControls {
     /// Emit terminal diagnostics and abort `get_tau` on internal errors (`report_ierr`, `.false.` default, `controls.defaults:11473`).
     #[serde(default)]
     pub report_ierr: bool,
+    /// Write the value and limit when a timestep hard limit forces a retry (`report_dt_hard_limit_retries`, `.false.` default, `controls.defaults:11440`; read at `star/private/timestep.f90:395`).
+    #[serde(default)]
+    pub report_dt_hard_limit_retries: bool,
+    /// Write the minimum cell `dr/cs` and its cell when `dt` exceeds it (`report_min_dr_div_cs`, `.false.` default, `controls.defaults:11430`; read at `star/private/timestep.f90:2094`).
+    #[serde(default)]
+    pub report_min_dr_div_cs: bool,
     /// Emit a terminal warning when non-split-burn rates reach `max_safe_logT_for_rates` (`warn_rates_for_high_temp`, `.true.` default, `controls.defaults:11604`).
     #[serde(default = "default_true")]
     pub warn_rates_for_high_temp: bool,
@@ -172,6 +193,13 @@ impl Default for OutputControls {
             profile_data_prefix: String::from("profile"),
             profile_data_suffix: String::from(".data"),
             profile_data_header_suffix: String::new(),
+            write_model_with_profile: false,
+            write_controls_info_with_profile: false,
+            keep_surface_point_for_pulse_data: false,
+            model_data_prefix: String::from("profile"),
+            model_data_suffix: String::from(".mod"),
+            controls_data_prefix: String::from("controls"),
+            controls_data_suffix: String::from(".data"),
             max_num_profile_zones: -1,
             max_num_profile_models: 100,
             profile_model: -1,
@@ -205,6 +233,8 @@ impl Default for OutputControls {
             warn_when_large_rel_run_e_err: 0.1,
             warn_when_large_virial_thm_rel_err: 1.0e-2,
             report_ierr: false,
+            report_dt_hard_limit_retries: false,
+            report_min_dr_div_cs: false,
             warn_rates_for_high_temp: true,
             max_safe_logt_for_rates: 10.0,
         }

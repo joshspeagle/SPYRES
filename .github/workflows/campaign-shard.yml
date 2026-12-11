@@ -113,6 +113,11 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/campaign-shard-started/
 
+      # Persisted rate-table cache keyed on rates_data and the table source
+      # (#1656): a warm runner skips most of the harness pre-warm.
+      - name: Restore the rate-table cache
+        uses: ./.github/actions/rates-cache
+
       - name: Execute one shard of the strict harness with the step cap
         env:
           JOBS: ${{ inputs.harness_jobs }}

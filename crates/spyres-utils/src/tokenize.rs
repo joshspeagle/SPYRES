@@ -83,7 +83,7 @@ pub const TOKEN_BUFFER_LEN: usize = 256;
 #[derive(Debug, Clone)]
 pub struct Tokenizer<'a> {
     lines: Records<'a>,
-    buffer: &'a [u8],
+    buffer: Vec<u8>,
     n: usize,
     i: usize,
     buffer_len: usize,
@@ -108,7 +108,7 @@ impl<'a> Tokenizer<'a> {
     ) -> Self {
         Self {
             lines: Records::new(input),
-            buffer: &[],
+            buffer: Vec::new(),
             n: 0,
             i: 0,
             buffer_len,
@@ -123,6 +123,20 @@ impl<'a> Tokenizer<'a> {
     /// `rates/private/load_weak.f90:567`).
     pub fn skip_rest_of_record(&mut self) {
         self.i = self.n;
+    }
+
+    /// Blank byte `k` (1-based) of the current record and set the read
+    /// position `i` to `i_read` bytes, as a caller does that writes
+    /// `buffer(k:k) = ' '` and `i = ...` between calls to `token`
+    /// (`do1` in `star/private/history_specs.f90:628-632`). The record
+    /// length `n` is not recomputed, as upstream does not recompute it; a
+    /// `k` past the stored record only touches the blank padding upstream
+    /// and changes nothing here.
+    pub fn blank_and_seek(&mut self, k: usize, i_read: usize) {
+        if k >= 1 && k <= self.buffer.len() {
+            self.buffer[k - 1] = b' ';
+        }
+        self.i = i_read;
     }
 
     /// Overwrite `token`'s position argument `i` (the 1-based last byte
@@ -152,7 +166,10 @@ impl<'a> Tokenizer<'a> {
                     return Token::Eof;
                 };
                 let bytes = line.as_bytes();
-                self.buffer = &bytes[..bytes.len().min(self.buffer_len)];
+                self.buffer.clear();
+                self.buffer.extend_from_slice(
+                    &bytes[..bytes.len().min(self.buffer_len)],
+                );
                 self.n = self
                     .buffer
                     .iter()

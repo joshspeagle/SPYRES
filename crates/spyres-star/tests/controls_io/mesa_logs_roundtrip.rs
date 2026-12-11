@@ -291,18 +291,27 @@ fn test_incremental_flush_survives_mid_run_drop_and_profiles_evict_by_priority()
     assert_eq!(recovered.num_rows, 2);
     assert_eq!(recovered.column("model_number"), Some(&[1.0, 2.0][..]));
 
-    // Exercise `StarLogsWriter` priority eviction across steps 1..=5:
-    // - step 1 (`is_first_step = true`): priority-2 profile1 + history
-    // - step 2 (`% 2 == 0`): priority-1 profile2 + history (because `prof_due`)
+    // Exercise `StarLogsWriter` priority eviction across steps 1..=5. The
+    // writer follows the flags `do_one_check_model` latches
+    // (`star/private/do_one_utils.f90:1520-1539`, `terminal_interval = 1`
+    // so every model is logged), set here as upstream would:
+    // - step 1 (first model): history (`evolve.f90:1942`) + priority-2 profile1
+    // - step 2 (`% 2 == 0`): priority-1 profile2, no history row
     // - step 3 (`% 3 == 0`): history only
     // - step 4 (`% 4 == 0`): priority-2 profile -> evicts priority-1 model 2 (reusing slot 2!)
-    // - step 5 (`is_terminating = true`): priority-3 profile -> evicts oldest priority-2 model 1 (reusing slot 1!)
+    // - step 5 (`is_terminating = true`): history + priority-3 profile ->
+    //   evicts oldest priority-2 model 1 (reusing slot 1!)
     let mut logs =
         StarLogsWriter::for_stage(&model, tmp.path(), tmp.path(), None, None)
             .expect("init StarLogsWriter");
     for step in 1..=5_usize {
         model.model_number = step;
         model.star_age = (step as f64) * 1.0e3;
+        let sh = &mut model.aux.step_hist;
+        sh.need_to_update_history_now = step == 1 || step % 3 == 0;
+        sh.need_to_save_profiles_now = step == 1 || step % 2 == 0;
+        sh.save_profiles_model_priority =
+            if step == 1 || step % 4 == 0 { 2 } else { 1 };
         logs.record_step(&mut model, step == 1, step == 5)
             .expect("record step");
     }
@@ -310,10 +319,7 @@ fn test_incremental_flush_survives_mid_run_drop_and_profiles_evict_by_priority()
     let log_dir = tmp.path().join("LOGS");
     let hist_tbl = read_mesa_log_file(&log_dir.join("history.data"))
         .expect("history.data");
-    assert_eq!(
-        hist_tbl.column("model_number"),
-        Some(&[1.0, 2.0, 3.0, 4.0, 5.0][..])
-    );
+    assert_eq!(hist_tbl.column("model_number"), Some(&[1.0, 3.0, 5.0][..]));
 
     let idx = read_profiles_index_file(&log_dir.join("profiles.index"))
         .expect("profiles.index");

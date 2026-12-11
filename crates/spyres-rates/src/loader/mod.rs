@@ -85,6 +85,20 @@ pub struct RatesCatalog {
     pub weak_tables: Vec<WeakTable>,
     weak_pair_map: HashMap<(String, String), usize>,
     suzuki_pair_map: HashMap<(String, String), SuzukiTable>,
+    reaclib_index: ReaclibIndex,
+}
+
+/// The `reaclib_rates` dictionaries the lazily filled caches of
+/// `rates/private/raw_rates.f90:1032-1120` are filled from (#1656).
+#[derive(Debug, Default)]
+pub(crate) struct ReaclibIndex {
+    /// `reaclib_reverse(handle)` (`rates/public/rates_def.f90:986-993`).
+    pub(crate) reverse_index: HashMap<String, usize>,
+    /// `do_reaclib_indices_for_reaction(handle)`
+    /// (`rates/private/reaclib_eval.f90:239-267`).
+    pub(crate) forward_range: HashMap<String, (usize, usize)>,
+    /// `reaclib_rates% reaction_handle(1:)`.
+    pub(crate) handle_at: Vec<String>,
 }
 
 static CATALOG: OnceLock<Result<RatesCatalog, String>> = OnceLock::new();
@@ -141,6 +155,41 @@ impl RatesCatalog {
     #[must_use]
     pub fn reaction_id_by_name(&self, name: &str) -> Option<usize> {
         self.reaction_by_name.get(name.trim()).copied()
+    }
+
+    /// `reaclib_reverse(handle)` (`rates/public/rates_def.f90:986-993`):
+    /// the `reverse_dict` index of `handle`, `0` when it is not a reverse
+    /// handle.
+    #[must_use]
+    pub fn reaclib_reverse(&self, handle: &str) -> usize {
+        self.reaclib_index
+            .reverse_index
+            .get(handle.trim_end())
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// `do_reaclib_indices_for_reaction(handle)`
+    /// (`rates/private/reaclib_eval.f90:239-267`): the `lo..=hi` entries of
+    /// the forward handle, `None` where upstream sets `ierr = -1`.
+    #[must_use]
+    pub fn reaclib_indices_for_reaction(
+        &self,
+        handle: &str,
+    ) -> Option<(usize, usize)> {
+        self.reaclib_index
+            .forward_range
+            .get(handle.trim_end())
+            .copied()
+    }
+
+    /// `reaclib_rates% reaction_handle(i)` for the 1-based entry `i`.
+    #[must_use]
+    pub fn reaclib_reaction_handle(&self, i: usize) -> Option<&str> {
+        self.reaclib_index
+            .handle_at
+            .get(i.wrapping_sub(1))
+            .map(String::as_str)
     }
 
     /// Returns `(is_reverse, &[ReaclibTerm])` for a REACLIB reaction handle.

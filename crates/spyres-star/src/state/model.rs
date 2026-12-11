@@ -18,7 +18,7 @@
 //!   and `brunt_n2[k]`.
 
 use spyres_chem::NuclideCatalog;
-use spyres_const::{MixingType, L_SUN, M_SUN, R_SUN, SECYER, STANDARD_CGRAV};
+use spyres_const::{MixingType, L_SUN, M_SUN, R_SUN, STANDARD_CGRAV};
 use spyres_eos::{EosConfig, NUM_EOS_BASIC_RESULTS};
 use spyres_kap::KapConfig;
 
@@ -198,6 +198,20 @@ pub struct StarModel {
     pub total_num_solver_calls: usize,
     /// Cumulative step retries (`num_retries`).
     pub num_retries: usize,
+    /// Step, solver and `set_vars` counters read by `history_getval`
+    /// (`star/private/history.f90:1512-1579`).
+    #[serde(default)]
+    pub run_counters: crate::state::run_counters::RunCounters,
+    /// `number_of_history_columns` and `history_names_dict`
+    /// (`star/private/history.f90:130-151, 584-595`); the column count is
+    /// written to photos (`star/private/photo_out.f90:149-150`).
+    #[serde(default)]
+    pub history_names: crate::io::history::names::HistoryNames,
+    /// Per-zone `raw_rate`, `screened_rate`, `eps_nuc_rate` and
+    /// `eps_neu_rate` from `save_rates` (`star/private/net.f90:790-811`);
+    /// recomputed by every net evaluation, so not in photos.
+    #[serde(skip)]
+    pub zone_rates: crate::state::zone_rates::ZoneRates,
     /// Cumulative wind/implicit-step redos (`num_redos`).
     pub num_redos: usize,
     /// Cumulative microphysics cache hits in [`crate::hydro::vars::set_hydro_vars`].
@@ -267,6 +281,10 @@ pub struct StarModel {
     /// Start-of-step total nuclear energy rate $\epsilon_{\mathrm{nuc}}$ (`eps_nuc_start`, intra-step).
     #[serde(skip)]
     pub eps_nuc_start: Vec<f64>,
+    /// Start-of-step mean molecular weight (`mu_start`, intra-step;
+    /// `star/private/struct_burn_mix.f90:323`).
+    #[serde(skip)]
+    pub mu_start: Vec<f64>,
     /// Start-of-step integrated nuclear luminosity by category in $\mathrm{erg\,s^{-1}}$ (`luminosity_by_category_start`, intra-step).
     #[serde(skip)]
     pub lum_by_category_start: Vec<[f64; spyres_chem::NUM_CATEGORIES]>,
@@ -519,6 +537,13 @@ pub struct StarModel {
     #[serde(skip)]
     pub controls_namelist:
         Option<crate::controls::read_controls::ControlsNamelist>,
+    /// The run this star belongs to, whose rates state and rate-table
+    /// cache all its stars share (#1656). Not part of a saved model.
+    #[serde(skip, default = "crate::micro::rates_run::current_rates_run")]
+    pub rates_run: spyres_net::RatesRun,
+    /// The current definition of this star's net (#1656).
+    #[serde(skip, default = "crate::micro::rates_run::star_net_definition")]
+    pub net_definition: u64,
 }
 
 impl StarModel {
@@ -573,9 +598,14 @@ impl StarModel {
             star_age_old: 0.0,
             time_sec: 0.0,
             time_old_sec: 0.0,
-            dt: 1.0e3 * SECYER,
-            dt_next: 1.0e3 * SECYER,
-            dt_old: 1.0e3 * SECYER,
+            // `alloc_star_data` and `set_starting_star_data` leave
+            // `dt = 0` and `dt_next = 0` (`star/private/init.f90:372, 487,
+            // 556-557, 686, 722`); `dt_old` is not set and the module
+            // array `star_handles` (`star_data/public/star_data_def.f90:110`)
+            // starts zeroed.
+            dt: 0.0,
+            dt_next: 0.0,
+            dt_old: 0.0,
             dt_limit_ratio: 0.0,
             dt_limit_ratio_old: 0.0,
             mstar,
@@ -621,6 +651,9 @@ impl StarModel {
             total_num_solver_iterations: 0,
             total_num_solver_calls: 0,
             num_retries: 0,
+            run_counters: crate::state::run_counters::RunCounters::default(),
+            history_names: crate::io::history::names::HistoryNames::default(),
+            zone_rates: crate::state::zone_rates::ZoneRates::default(),
             num_redos: 0,
             micro_cache_hits: 0,
             micro_cache_misses: 0,
@@ -650,6 +683,7 @@ impl StarModel {
             non_nuc_neu_start: vec![0.0; nz],
             ye_start: Vec::new(),
             eps_nuc_start: Vec::new(),
+            mu_start: Vec::new(),
             lum_by_category_start: Vec::new(),
             xa_start: vec![0.0; nz * species],
             xa_sub_xa_start: Vec::new(),
@@ -750,13 +784,16 @@ impl StarModel {
             mlt_vc_ad: vec![StarAdOrder1::ZERO; nz],
             mlt_d_ad: vec![StarAdOrder1::ZERO; nz],
             mlt_cdc_ad: vec![StarAdOrder1::ZERO; nz],
-            teff: 5777.0,
+            // `s% Teff = -1  ! need to calculate it` (`star/private/init.f90:708`).
+            teff: -1.0,
             photosphere: None,
             surf_pt: SurfPt::default(),
             ln_peos_surf_ad: StarAdOrder1::ZERO,
             ln_t_surf_ad: StarAdOrder1::ZERO,
             aux: HydroAuxState::new(nz, species),
             controls_namelist: None,
+            rates_run: crate::micro::rates_run::current_rates_run(),
+            net_definition: crate::micro::rates_run::star_net_definition(),
         };
         // `allocate_star_info_arrays` sets
         // `s% alpha_mlt(1:nz) = s% mixing_length_alpha`

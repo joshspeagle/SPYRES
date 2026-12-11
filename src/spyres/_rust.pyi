@@ -366,6 +366,7 @@ class RustStarModel:
     dt: float
     dt_next: float
     dt_old: float
+    okay_to_set_mlt_vc: bool
     mstar: float
     teff: float
     r_center: float
@@ -502,10 +503,10 @@ def star_export_gyre(model: RustStarModel, add_center_point: bool = True, keep_s
 def star_export_fgong(model: RustStarModel, add_center_point: bool = True, keep_surface_point: bool = False, add_atmosphere: bool = False) -> str: ...  # noqa: E501
 def star_export_osc(model: RustStarModel, add_center_point: bool = True, keep_surface_point: bool = False, add_atmosphere: bool = False) -> str: ...  # noqa: E501
 def star_export_gsm(model: RustStarModel, add_center_point: bool = True) -> bytes: ...  # noqa: E501
-def star_export_saio(model: RustStarModel, add_center_point: bool = True) -> str: ...  # noqa: E501
+def star_export_saio(model: RustStarModel, keep_surface_point: bool = False, add_atmosphere: bool = False) -> str: ...  # noqa: E501
 def star_export_cafein(model: RustStarModel, add_center_point: bool = True) -> str: ...  # noqa: E501
-def star_export_gr1d(model: RustStarModel, _add_center_point: bool = True) -> str: ...  # noqa: E501
-def star_export_pulse_by_format(model: RustStarModel, format: str, add_center_point: bool = True) -> str: ...  # noqa: E501
+def star_export_gr1d(model: RustStarModel) -> str: ...
+def star_export_pulse_by_format(model: RustStarModel, format: str, add_center_point: bool = True, keep_surface_point: bool = False, add_atmosphere: bool = False) -> str: ...  # noqa: E501
 def star_solve_gyre_mesa_modes(mesa_str: str, l: int, omega_min: float, omega_max: float, n_scan: int = 200, _nonadiabatic: bool = True) -> list[tuple[int, int, int, int, float, float, float, float, float]]: ...  # noqa: E501
 def star_solve_adipls_fgong_modes(fgong_str: str, l: int, freq_min_uhz: float, freq_max_uhz: float, n_scan: int = 500) -> list[tuple[int, int, int, int, float, float, float, float]]: ...  # noqa: E501
 def star_export_stella_pair(model: RustStarModel) -> tuple[str, str]: ...
@@ -587,7 +588,6 @@ class StarModelHandle:
     @property
     def model_number(self) -> int: ...
     def gyre_pulse_data(self, add_center_point: bool, keep_surface_point: bool, add_atmosphere: bool) -> tuple[list[float], list[list[float]]]: ...  # noqa: E501
-    def gyre_pulse_text(self, add_center_point: bool, keep_surface_point: bool, add_atmosphere: bool) -> str: ...  # noqa: E501
 
 class StarLibModel:
     """The `star_lib` subset a case's model builder calls (#453)."""
@@ -657,7 +657,6 @@ class GyreMesaMode:
     def xi_h(self) -> list[tuple[float, float]]: ...
     @property
     def dw_dx(self) -> list[float]: ...
-    def eigfunc_text(self) -> str: ...
 
 class GyreMesa:
     """GYRE's MESA interface (`gyre/gyre/src/lib/gyre_mesa_m.fypp`)."""
@@ -698,6 +697,8 @@ def star_verify_photo_restart(model: Any, n_steps: int = 1) -> tuple[int, int]: 
 def star_copy_cleaned_case(src_dir: str, dst_dir: str, suite: str = "star") -> None: ...  # noqa: E501
 def star_parse_inlist_bundle(inlist_path: str, allow_unsupported_controls: bool = False) -> dict[str, Any]: ...  # noqa: E501
 def star_parse_rn_stages(case_dir: str, skip_optional: bool = True) -> list[tuple[str, str, str]]: ...  # noqa: E501
+def star_prewarm_rate_tables(net_names: list[str], search_dir: str | None = None) -> int: ...  # noqa: E501
+def star_rates_cache_dir() -> str | None: ...
 def star_run_test_suite_case(case_dir: str, skip_optional: bool = True, max_steps_per_stage: int | None = None, verify_restart: bool = False, allow_unsupported_controls: bool = False, extras: Any = None) -> dict[str, Any]: ...  # noqa: E501
 def star_eval_linear_oscillation_modes(model: Any, l: int = 1, n_orders: list[int] = ...) -> list[dict[str, Any]]: ...  # noqa: E501
 def star_eval_target_mode_frequency_and_growth(model: Any) -> tuple[dict[str, Any], bool]: ...  # noqa: E501

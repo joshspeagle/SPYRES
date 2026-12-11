@@ -14,11 +14,11 @@ use crate::evolve::core_masses::{
     eval_core_infall_and_rebound_cms, get_ejecta_mass, get_remnant_mass,
 };
 use crate::io::history::eval::eval_photosphere_xz;
+use crate::io::history::integrals::{apsidal_constant, get_int_k_r_dr};
 use crate::io::history::{
     evaluate_star_history_row, evaluate_star_history_row_with_ctx,
     parse_star_history_columns, HistoryColumnSpec, MesaCellValue,
 };
-use crate::io::history_extra::{apsidal_constant, get_int_k_r_dr};
 use crate::io::report::{
     eval_astero_report_scalars, eval_shock_info, eval_upstream_omega_crit,
     get_lrad_div_ledd, safe_log10, StepReportContext,
@@ -158,6 +158,9 @@ fn as_f64(cell: &MesaCellValue) -> f64 {
 #[test]
 fn test_newly_added_scalar_history_columns_match_oracles() {
     let mut model = sample_star_model();
+    // `do_report` stores the core values the history columns read
+    // (`star/private/report.f90:350, 376-436`).
+    crate::state::core_boundaries::store_report_core_info(&mut model);
     let cols = [
         "dlnR_dlnM",
         "total_num_solver_calls_made",

@@ -2,8 +2,7 @@
 //! Stoichiometric forward/reverse reaction pairing and MESA hardwired reverse
 //! pairs (`net/private/net_initialize.f90:1358-1390`).
 
-use std::collections::HashMap;
-
+#[cfg(test)]
 use spyres_rates::ReactionInfo;
 
 /// Hardwired forward/reverse reaction pairs (`check_for_hardwired_pairs` in
@@ -48,6 +47,7 @@ pub(crate) const HARDWIRED_REVERSE_PAIRS: &[(&str, &str)] = &[
     ("rfe54prot_to_ni56", "rni56gprot_to_fe54"),
 ];
 
+#[cfg(test)]
 fn canonical_side_stoich(
     count: usize,
     nums: [u8; 3],
@@ -70,6 +70,7 @@ fn canonical_side_stoich(
     items
 }
 
+#[cfg(test)]
 pub(crate) fn reactions_are_stoichiometric_reverses(
     a: &ReactionInfo,
     b: &ReactionInfo,
@@ -79,47 +80,4 @@ pub(crate) fn reactions_are_stoichiometric_reverses(
     let b_in = canonical_side_stoich(b.num_in, b.in_num, b.in_iso);
     let b_out = canonical_side_stoich(b.num_out, b.out_num, b.out_iso);
     !a_in.is_empty() && !a_out.is_empty() && a_in == b_out && a_out == b_in
-}
-
-pub(crate) fn build_reverse_id_map(
-    reactions: &[ReactionInfo],
-    extra_pairs: &[(String, String)],
-) -> HashMap<usize, usize> {
-    let by_name: HashMap<&str, usize> = reactions
-        .iter()
-        .enumerate()
-        .map(|(idx, r)| (r.name.as_str(), idx))
-        .collect();
-    let mut rev_map = HashMap::new();
-    let mut try_insert = |s1: &str, s2: &str| {
-        if let (Some(&idx1), Some(&idx2)) = (by_name.get(s1), by_name.get(s2)) {
-            let r1 = &reactions[idx1];
-            let r2 = &reactions[idx2];
-            if reactions_are_stoichiometric_reverses(r1, r2) {
-                rev_map.insert(r1.id, r2.id);
-                rev_map.insert(r2.id, r1.id);
-            }
-        }
-    };
-    for &(s1, s2) in HARDWIRED_REVERSE_PAIRS {
-        try_insert(s1, s2);
-    }
-    for (s1, s2) in extra_pairs {
-        try_insert(s1.as_str(), s2.as_str());
-    }
-    rev_map
-}
-
-/// Returns the hardwired reverse partner reaction name for `name`, if any
-/// (`check_for_hardwired_pairs` in `net/private/net_initialize.f90:1358-1390`).
-pub(crate) fn hardwired_partner_name(name: &str) -> Option<&'static str> {
-    HARDWIRED_REVERSE_PAIRS.iter().find_map(|&(s1, s2)| {
-        if s1 == name {
-            Some(s2)
-        } else if s2 == name {
-            Some(s1)
-        } else {
-            None
-        }
-    })
 }

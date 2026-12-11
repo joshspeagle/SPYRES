@@ -660,6 +660,22 @@ pub fn my_getf2(
     Ok(())
 }
 
+/// `b(k)*a(i,k)` in the simd update loops of the include `my_getrs` and
+/// `my_getrs1` (`mtx_solve_routines.inc:152,164,227,236`). Compiled with
+/// MESA's flags, the first element of each loop is peeled and computed by
+/// `mulsd (a),%xmm0` with `b(k)` as destination; the remaining elements
+/// (packed `mulpd %xmm2,%xmm1` and the odd last `mulsd (b),%xmm1`) take
+/// `a(i,k)` as destination. The difference in order matters only for which
+/// NaN payload survives (#1491).
+#[inline]
+fn getrs_update_product(first: bool, bk: f64, aik: f64) -> f64 {
+    if first {
+        f_mul_mesa(bk, aik)
+    } else {
+        f_mul_mesa(aik, bk)
+    }
+}
+
 /// `my_getrs(n, nrhs, a, lda, ipiv, b, ldb, info)` of
 /// `mtx/public/mtx_solve_routines.inc:138-170` (no fixed-size dispatch):
 /// `info = 0`, [`my_laswp`]`(nrhs, b, ldb, 1, n, ipiv, 1)` (`:144`), then the
@@ -687,10 +703,15 @@ pub fn my_getrs(
     for j in 1..=nrhs {
         for k in 1..=n {
             if b[col_idx(k, j, ldb)] != 0.0 {
+                let bk = b[col_idx(k, j, ldb)];
                 for i in (k + 1)..=n {
                     let idx = col_idx(i, j, ldb);
-                    b[idx] =
-                        b[idx] - b[col_idx(k, j, ldb)] * a[col_idx(i, k, lda)];
+                    let prod = getrs_update_product(
+                        i == k + 1,
+                        bk,
+                        a[col_idx(i, k, lda)],
+                    );
+                    b[idx] = f_sub_mesa(b[idx], prod);
                 }
             }
         }
@@ -699,10 +720,14 @@ pub fn my_getrs(
         for k in (1..=n).rev() {
             let kj = col_idx(k, j, ldb);
             if b[kj] != 0.0 {
-                b[kj] = b[kj] / a[col_idx(k, k, lda)];
+                // `divsd (a(k,k)),%xmm0` with `b(k,j)` as destination.
+                b[kj] = f_div_mesa(b[kj], a[col_idx(k, k, lda)]);
+                let bk = b[kj];
                 for i in 1..k {
                     let idx = col_idx(i, j, ldb);
-                    b[idx] = b[idx] - b[kj] * a[col_idx(i, k, lda)];
+                    let prod =
+                        getrs_update_product(i == 1, bk, a[col_idx(i, k, lda)]);
+                    b[idx] = f_sub_mesa(b[idx], prod);
                 }
             }
         }
@@ -750,16 +775,22 @@ pub fn my_getrs1(
     }
     for k in 1..=n {
         if b[k - 1] != 0.0 {
+            let bk = b[k - 1];
             for i in (k + 1)..=n {
-                b[i - 1] = b[i - 1] - b[k - 1] * a[col_idx(i, k, lda)];
+                let prod =
+                    getrs_update_product(i == k + 1, bk, a[col_idx(i, k, lda)]);
+                b[i - 1] = f_sub_mesa(b[i - 1], prod);
             }
         }
     }
     for k in (1..=n).rev() {
         if b[k - 1] != 0.0 {
-            b[k - 1] = b[k - 1] / a[col_idx(k, k, lda)];
+            b[k - 1] = f_div_mesa(b[k - 1], a[col_idx(k, k, lda)]);
+            let bk = b[k - 1];
             for i in 1..k {
-                b[i - 1] = b[i - 1] - b[k - 1] * a[col_idx(i, k, lda)];
+                let prod =
+                    getrs_update_product(i == 1, bk, a[col_idx(i, k, lda)]);
+                b[i - 1] = f_sub_mesa(b[i - 1], prod);
             }
         }
     }

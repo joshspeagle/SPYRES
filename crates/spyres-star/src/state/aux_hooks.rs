@@ -47,6 +47,19 @@ pub struct StepHistoryScalars {
     /// stored by [`crate::io::report::set_phot_info`] (`star_utils.f90:1110`).
     #[serde(default)]
     pub l_phot: f64,
+    /// 0-based outermost cell of the iron core (`s% fe_core_k - 1`; `None`
+    /// for upstream's `0`), stored by `do_report` through `get_core_info`
+    /// (`star/private/report.f90:906, 1071-1120`) and read by
+    /// `do_remove_fe_core` (`star/private/remove_shells.f90:586-587`).
+    #[serde(default)]
+    pub fe_core_k: Option<usize>,
+    /// `s% fe_core_infall`, `s% non_fe_core_infall` and
+    /// `s% non_fe_core_rebound` in $\mathrm{cm\,s^{-1}}$, stored by
+    /// `do_report` (`star/private/report.f90:376-436`) and read by the history
+    /// columns (`history.f90:2131-2136`) and the stopping checks
+    /// (`do_one_utils.f90:1101-1121`).
+    #[serde(default)]
+    pub core_infall_rebound_cms: (f64, f64, f64),
     /// Previous step photospheric luminosity $L_{\mathrm{phot,old}} / L_\odot$ (`L_phot_old`),
     /// copied by `new_generation` (`evolve_support.f90:101`) or initialized on
     /// `doing_first_model_of_run` (`struct_burn_mix.f90:121-127`).
@@ -95,10 +108,65 @@ pub struct StepHistoryScalars {
     pub num_diffusion_solver_iters: usize,
     /// Maximum substeps taken by `do_solve_omega_mix` on the current step (`num_rotation_solver_steps`).
     pub num_rotation_solver_steps: usize,
-    /// Model-number ceiling below which $\Delta t$ is held non-increasing (`timestep_hold`).
-    pub timestep_hold: usize,
-    /// Model number at which the most recent step retry occurred (`model_number_for_last_retry`).
-    pub model_number_for_last_retry: Option<usize>,
+    /// Model-number ceiling below which $\Delta t$ is held non-increasing
+    /// (`timestep_hold`): an integer that is `0` after
+    /// `set_starting_star_data` (`star/private/init.f90:744`), `-111` on the
+    /// first model of a run (`star/private/evolve.f90:370`) and `-100` after
+    /// a relax (`star/private/relax.f90:4159`).
+    pub timestep_hold: i64,
+    /// Model number at which the most recent step retry occurred
+    /// (`model_number_for_last_retry`): an integer that starts at `0`
+    /// (`star/private/init.f90:508`) and is `-100` after a relax
+    /// (`relax.f90:4160`).
+    pub model_number_for_last_retry: i64,
+    /// Step attempts, counted after every `do_step_part1`
+    /// (`total_step_attempts`, `star/private/evolve.f90:72`).
+    #[serde(default)]
+    pub total_step_attempts: i64,
+    /// Retries returned by `do_step_part1` or `do_step_part2`
+    /// (`total_step_retries`, `star/private/evolve.f90:80, 485`).
+    #[serde(default)]
+    pub total_step_retries: i64,
+    /// Redos returned by `do_step_part1` or `do_step_part2`
+    /// (`total_step_redos`, `star/private/evolve.f90:76, 481`).
+    #[serde(default)]
+    pub total_step_redos: i64,
+    /// Tries whose `do_step_part2` returned `keep_going` or `terminate`
+    /// (`total_steps_finished`, `star/private/evolve.f90:489`).
+    #[serde(default)]
+    pub total_steps_finished: i64,
+    /// Step attempts made while `doing_relax` (`total_relax_step_attempts`,
+    /// `star/private/evolve.f90:74`).
+    #[serde(default)]
+    pub total_relax_step_attempts: i64,
+    /// Retries while `doing_relax` (`total_relax_step_retries`,
+    /// `star/private/evolve.f90:82, 487`).
+    #[serde(default)]
+    pub total_relax_step_retries: i64,
+    /// Redos while `doing_relax` (`total_relax_step_redos`,
+    /// `star/private/evolve.f90:78, 483`).
+    #[serde(default)]
+    pub total_relax_step_redos: i64,
+    /// Finished tries while `doing_relax` (`total_relax_steps_finished`,
+    /// `star/private/evolve.f90:491`).
+    #[serde(default)]
+    pub total_relax_steps_finished: i64,
+    /// `dt_next` at the first model of the run in s (`initial_timestep`,
+    /// `star/private/evolve.f90:366`; zeroed by `star/private/init.f90:753`).
+    #[serde(default)]
+    pub initial_timestep: f64,
+    /// `L_center` at the first model of the run (`initial_L_center`,
+    /// `star/private/evolve.f90:367`).
+    #[serde(default)]
+    pub initial_l_center: f64,
+    /// `R_center` at the first model of the run in cm (`initial_R_center`,
+    /// `star/private/evolve.f90:368`).
+    #[serde(default)]
+    pub initial_r_center: f64,
+    /// `v_center` at the first model of the run in cm/s (`initial_v_center`,
+    /// `star/private/evolve.f90:369`).
+    #[serde(default)]
+    pub initial_v_center: f64,
     /// Per-step global energy conservation residual in $\mathrm{erg}$ (`error_in_energy_conservation`).
     pub error_in_energy_conservation: f64,
     /// End-of-step total energy in $\mathrm{erg}$ (`total_energy_end`).
@@ -357,6 +425,8 @@ impl Default for StepHistoryScalars {
             teff_old: 0.0,
             l_surf_old: -1.0,
             l_phot: 0.0,
+            fe_core_k: None,
+            core_infall_rebound_cms: (0.0, 0.0, 0.0),
             l_phot_old: 0.0,
             mstar_dot_old: 0.0,
             power_h_burn: -1.0,
@@ -377,7 +447,19 @@ impl Default for StepHistoryScalars {
             num_diffusion_solver_iters: 0,
             num_rotation_solver_steps: 0,
             timestep_hold: 0,
-            model_number_for_last_retry: None,
+            model_number_for_last_retry: 0,
+            total_step_attempts: 0,
+            total_step_retries: 0,
+            total_step_redos: 0,
+            total_steps_finished: 0,
+            total_relax_step_attempts: 0,
+            total_relax_step_retries: 0,
+            total_relax_step_redos: 0,
+            total_relax_steps_finished: 0,
+            initial_timestep: 0.0,
+            initial_l_center: 0.0,
+            initial_r_center: 0.0,
+            initial_v_center: 0.0,
             error_in_energy_conservation: 0.0,
             total_energy_end: 0.0,
             total_internal_energy_end: 0.0,
@@ -419,7 +501,9 @@ impl Default for StepHistoryScalars {
             super_eddington_wind_mdot: 0.0,
             doing_rlo_wind: false,
             explicit_mstar_dot: 0.0,
-            phase_of_evolution: 1,
+            // `alloc_star_data` sets `phase_starting` (1) and
+            // `set_starting_star_data` then `0` (`star/private/init.f90:338, 734`).
+            phase_of_evolution: 0,
             using_revised_max_yr_dt: false,
             revised_max_yr_dt: 0.0,
             astero_using_revised_max_yr_dt: false,
@@ -434,7 +518,8 @@ impl Default for StepHistoryScalars {
             result_reason: ResultReason::Normal,
             need_to_update_history_now: false,
             need_to_save_profiles_now: false,
-            save_profiles_model_priority: 1,
+            // `set_starting_star_data` (`star/private/init.f90:761`).
+            save_profiles_model_priority: 0,
             recent_log_header: default_recent_log_header(),
             just_wrote_terminal_header: false,
             terminal_output: None,
@@ -880,6 +965,146 @@ impl OtherBeforeStructBurnMixHandle {
 impl std::fmt::Debug for OtherBeforeStructBurnMixHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("OtherBeforeStructBurnMixHandle(..)")
+    }
+}
+
+/// Callback trait for `other_after_struct_burn_mix(id, dt, res)`, which
+/// `do_struct_burn_mix` calls after a converged solve and `do_mix_omega`
+/// when `use_other_after_struct_burn_mix` is set; its `res` (`intent(out)`)
+/// replaces the result of `do_mix_omega`
+/// (`star/private/struct_burn_mix.f90:201-205`,
+/// `star/other/other_after_struct_burn_mix.f90`).
+pub trait OtherAfterStructBurnMix: Send + Sync {
+    /// Runs the hook for a step of `dt` seconds and returns its `res`
+    /// (`keep_going`, `redo`, `retry` or `terminate`).
+    ///
+    /// # Errors
+    /// Returns [`crate::controls::StarError`] if the hook fails.
+    fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        dt: f64,
+    ) -> Result<
+        crate::inlist::runner::ExtrasDirective,
+        crate::controls::StarError,
+    >;
+}
+
+/// Cloneable reference-counted handle wrapping an
+/// [`OtherAfterStructBurnMix`].
+#[derive(Clone)]
+pub struct OtherAfterStructBurnMixHandle(
+    pub std::sync::Arc<dyn OtherAfterStructBurnMix>,
+);
+
+impl OtherAfterStructBurnMixHandle {
+    /// Wraps an [`OtherAfterStructBurnMix`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherAfterStructBurnMix + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+
+    /// Invokes the underlying hook.
+    ///
+    /// # Errors
+    /// Propagates any [`crate::controls::StarError`] returned by the hook.
+    pub fn call(
+        &self,
+        model: &mut crate::state::model::StarModel,
+        dt: f64,
+    ) -> Result<
+        crate::inlist::runner::ExtrasDirective,
+        crate::controls::StarError,
+    > {
+        self.0.call(model, dt)
+    }
+}
+
+impl std::fmt::Debug for OtherAfterStructBurnMixHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherAfterStructBurnMixHandle(..)")
+    }
+}
+
+/// Inputs of one `other_split_burn` call, which `burn1_zone` makes in place
+/// of the one-zone burners when `use_other_split_burn` is set
+/// (`star/private/struct_burn_mix.f90:1027-1052`,
+/// `star/other/other_split_burn.f90`). The burn runs from `t = 0` to `dt`
+/// at the cell's constant `log10_t`, `log10_rho` and `eta`
+/// (`num_times = 1`, `times => null()`).
+#[derive(Debug, Clone, Copy)]
+pub struct OtherSplitBurnArgs<'a> {
+    /// The star (`id`).
+    pub model: &'a crate::state::model::StarModel,
+    /// Zero-based cell index (upstream `k - 1`).
+    pub k: usize,
+    /// End time of the burn in seconds (`t_end = dt`; `t_start = 0`).
+    pub dt: f64,
+    /// Mass fractions at the start of the burn (`starting_x`, `species`).
+    pub starting_x: &'a [f64],
+    /// $\log_{10} T$ (`log10Ts_f1(1) = lnT(k)/ln10`).
+    pub log10_t: f64,
+    /// $\log_{10} \rho$ (`log10Rhos_f1(1) = lnd(k)/ln10`).
+    pub log10_rho: f64,
+    /// Electron degeneracy parameter (`etas_f1(1) = eta(k)`).
+    pub eta: f64,
+    /// Screening mode (`get_screening_mode`).
+    pub screening_mode: spyres_rates::ScreeningMode,
+    /// First trial step (`stptry = 0`).
+    pub stptry: f64,
+    /// `burn_steps_hard_limit`.
+    pub max_steps: usize,
+    /// `op_split_burn_eps`.
+    pub eps: f64,
+    /// `op_split_burn_odescal`.
+    pub odescal: f64,
+    /// `eps_nuc_categories(:,k)` on entry (`intent(inout)`).
+    pub eps_nuc_categories: [f64; spyres_chem::NUM_CATEGORIES],
+}
+
+/// Results of one `other_split_burn` call (`star/other/other_split_burn.f90`).
+#[derive(Debug, Clone)]
+pub struct OtherSplitBurnOut {
+    /// `ending_x` (`species`), stored in `xa(:,k)`.
+    pub ending_x: Vec<f64>,
+    /// `eps_nuc_categories(:,k)`.
+    pub eps_nuc_categories: [f64; spyres_chem::NUM_CATEGORIES],
+    /// `avg_eps_nuc` in erg/g/s.
+    pub avg_eps_nuc: f64,
+    /// `eps_neu_total` in erg/g/s.
+    pub eps_neu_total: f64,
+    /// `naccpt`, stored in `burn_num_iters(k)`.
+    pub naccpt: usize,
+}
+
+/// Callback trait for `other_split_burn`
+/// (`star/private/struct_burn_mix.f90:1027-1052`).
+pub trait OtherSplitBurn: Send + Sync {
+    /// Burns one cell.
+    ///
+    /// # Errors
+    /// A non-zero upstream `ierr`.
+    fn call(
+        &self,
+        args: &OtherSplitBurnArgs<'_>,
+    ) -> Result<OtherSplitBurnOut, crate::controls::StarError>;
+}
+
+/// Cloneable handle on an installed `other_split_burn` routine.
+#[derive(Clone)]
+pub struct OtherSplitBurnHandle(pub std::sync::Arc<dyn OtherSplitBurn>);
+
+impl OtherSplitBurnHandle {
+    /// Wraps an [`OtherSplitBurn`] implementation in a handle.
+    #[must_use]
+    pub fn new(hook: impl OtherSplitBurn + 'static) -> Self {
+        Self(std::sync::Arc::new(hook))
+    }
+}
+
+impl std::fmt::Debug for OtherSplitBurnHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("OtherSplitBurnHandle(..)")
     }
 }
 

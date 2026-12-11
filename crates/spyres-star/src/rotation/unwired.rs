@@ -11,7 +11,8 @@ use crate::controls::StarError;
 use crate::inlist::runner::StarExtras;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
-    I_LND_00, I_LNR_00, I_LNR_P1, I_W_DIV_WC_00, I_W_DIV_WC_P1, NUM_STAR_AD_VARS,
+    I_LND_00, I_LNR_00, I_LNR_P1, I_W_DIV_WC_00, I_W_DIV_WC_P1,
+    NUM_STAR_AD_VARS,
 };
 
 /// 0-based derivative index for `j_rot(k)` in [`JFluxOrder1`]

@@ -99,7 +99,8 @@ use spyres_star::micro::micro::{
 };
 use spyres_star::micro::net::{build_rate_factors, do_net, do_net_inner};
 use spyres_star::micro::op_mono::{
-    frac_op_mono, op_mono_beta_for_cell, prepare_op_mono,
+    frac_op_mono, fraction_of_op_mono, op_mono_beta_for_cell, prepare_kap,
+    setup_for_op_mono,
 };
 use spyres_star::micro::other_hooks::op_mono_factors;
 use spyres_star::mix::mix_info::set_mixing_info_with_skip;
@@ -133,10 +134,7 @@ use spyres_star::solver::henyey::{
     apply_coeff, do_solver_equations, eval_f, eval_slope, get_message, oops,
     solve_henyey_step,
 };
-use spyres_star::solver::norms::{
-    compute_model_correction_norms_in_solver,
-    compute_residual_norms_with_argmax,
-};
+use spyres_star::solver::norms::{size_b, sizequ, FlailingTracker};
 use spyres_star::solver::support::{
     apply_bdomain, clip_so_non_negative, force_another_iteration,
     set_vars_for_solver,
@@ -1203,6 +1201,7 @@ fn r2_atm_t_tau_and_ids() {
                 eos_cb.ln_rho,
                 pt_ii.ln_t,
                 &eos_cb,
+                None,
                 "r2_test",
             )
             .expect("atm_kap_proc");
@@ -1523,13 +1522,15 @@ fn r2_micro_kap_net() {
                 .expect("store_eos_for_cell");
             check_out_f64(case, "store4_gamma1", "val", m.gamma1[3]);
 
-            // kap_support: prepare_op_mono + frac_op_mono + op_mono_beta_for_cell + eval_kap_for_range
+            // kap_support: prepare_kap + setup_for_op_mono + frac_op_mono +
+            // fraction_of_op_mono + op_mono_beta_for_cell + eval_kap_for_range
             m.controls.op_mono.op_mono_method = String::from("hu");
             m.controls.op_mono.high_logt_op_mono_full_off = 3.0;
             m.controls.op_mono.high_logt_op_mono_full_on = 2.5;
             m.controls.op_mono.low_logt_op_mono_full_on = 2.0;
             m.controls.op_mono.low_logt_op_mono_full_off = 1.5;
-            let pk = prepare_op_mono(&m);
+            let pk = prepare_kap(&m);
+            assert_eq!(setup_for_op_mono(&m, true).is_err(), pk.is_err());
             check_out_int(
                 case,
                 "prep_kap_hu_off_ierr",
@@ -1558,6 +1559,9 @@ fn r2_micro_kap_net() {
                 op_mono_beta_for_cell(&m.controls.op_mono, 0, m.ln_t[0] / LN10)
                     .expect("beta0");
             check_out_f64(case, "frac_op_cell1_mombarg", "val", b0.val);
+            // `fraction_of_op_mono` reads its unset `frac` for 'mombarg' at
+            // k < 2 (star/private/kap_support.f90:128-133, #1687).
+            assert!(fraction_of_op_mono(&m, 1).is_err());
             let b2 =
                 op_mono_beta_for_cell(&m.controls.op_mono, 2, m.ln_t[2] / LN10)
                     .expect("beta2");
@@ -2071,7 +2075,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             )
             .expect("set_some_vars");
             update_vars(&mut m).expect("update_vars");
-            set_final_vars(&mut m).expect("set_final_vars");
+            let dt = m.dt;
+            set_final_vars(&mut m, dt).expect("set_final_vars");
 
             assert_eq!(m_some.teff.to_bits(), m.teff.to_bits());
             check_out_f64(case, "teff", "val", m.teff);
@@ -2274,7 +2279,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             m.controls.energy_eqn_option = EnergyEqnOption::Dedt;
             do1_energy_eqn(&m, 2, false, &mut sys).expect("do1_energy_eqn");
             check_dequ(&m, 2, 0.0, "ok").expect("check_dequ");
-            let _ = eval_v_flag_dwork_dm_ad(&m, 2, false, false);
+            let _ = eval_v_flag_dwork_dm_ad(&m, 2, false, false)
+                .expect("eval_v_flag_dwork_dm_ad");
             check_out_f64(
                 case,
                 "dwork_en_k3",
@@ -2289,7 +2295,8 @@ fn r2_hydro_vars_mlt_eqns_bcs_riemann() {
             let mut sys_pdv = HenyeySystem::new(nz, nvar, vec![1.0; nz * nvar]);
             do1_energy_eqn(&m, 2, false, &mut sys_pdv)
                 .expect("do1_energy_eqn pdv");
-            let _ = eval_v_flag_simple_pdv_dm_ad(&m, 2, false, true);
+            let _ = eval_v_flag_simple_pdv_dm_ad(&m, 2, false, true)
+                .expect("eval_v_flag_simple_pdv_dm_ad");
             check_out_f64(
                 case,
                 "dwork_pdv_k3",
@@ -2528,9 +2535,9 @@ fn r2_solver_support_and_star_solver() {
                     }
                 }
             }
-            let (eq_norm, eq_max, eq_arg) =
-                compute_residual_norms_with_argmax(&m, nvar, &sys.equ);
-            let (max_k, max_j) = eq_arg.unwrap_or((0, 0));
+            let sq = sizequ(&m, nvar, &sys.equ).expect("sizequ");
+            assert_eq!(sq.ierr, 0);
+            let (eq_norm, eq_max) = (sq.equ_norm, sq.equ_max);
             let exp_norm = f64::from_bits(case.bits["out:sizequ_norm:val"]);
             assert!(
                 (eq_norm - exp_norm).abs() <= 1.0e-12 * exp_norm.abs().max(1.0),
@@ -2544,13 +2551,13 @@ fn r2_solver_support_and_star_solver() {
                 case,
                 "sizequ_kmax",
                 "int",
-                i64::try_from(max_k + 1).unwrap(),
+                i64::try_from(sq.k_max).unwrap(),
             );
             check_out_int(
                 case,
                 "sizequ_jmax",
                 "int",
-                i64::try_from(max_j + 1).unwrap(),
+                i64::try_from(sq.j_max).unwrap(),
             );
 
             let mut soln = vec![0.0_f64; nz * nvar];
@@ -2592,30 +2599,24 @@ fn r2_solver_support_and_star_solver() {
             check_out_f64(case, "bdomain_w_clip", "val", soln[nvar + iw]);
             check_out_f64(case, "bdomain_arti_clip", "val", soln[nvar + ia]);
 
-            let (corr_norm, mc_abs, b_arg) =
-                compute_model_correction_norms_in_solver(
-                    &m, nz, nvar, &soln, None,
-                );
-            let (bk, bj) = b_arg.unwrap_or((0, 0));
-            let max_corr =
-                if b_arg.is_some_and(|(k, j)| soln[k * nvar + j] < 0.0) {
-                    -mc_abs
-                } else {
-                    mc_abs
-                };
-            check_out_f64(case, "sizeB_max", "val", max_corr);
-            check_out_f64(case, "sizeB_norm", "val", corr_norm);
+            let mut tracker = FlailingTracker::default();
+            let sb = size_b(&mut m, nvar, &soln, &x_scale, 1.0, &mut tracker)
+                .expect("sizeB");
+            assert_eq!(sb.ierr, 0);
+            assert!(sb.max_zone > 0 && sb.max_var > 0);
+            check_out_f64(case, "sizeB_max", "val", sb.max_correction);
+            check_out_f64(case, "sizeB_norm", "val", sb.correction_norm);
             check_out_int(
                 case,
                 "sizeB_kmax",
                 "int",
-                i64::try_from(bk + 1).unwrap(),
+                i64::try_from(sb.max_zone).unwrap(),
             );
             check_out_int(
                 case,
                 "sizeB_jmax",
                 "int",
-                i64::try_from(bj + 1).unwrap(),
+                i64::try_from(sb.max_var).unwrap(),
             );
             check_out_int(case, "inspectB_ierr", "int", 0);
 
@@ -2817,7 +2818,6 @@ fn r2_star_solver_cases() {
                 use_dgesvx: true,
                 use_equilibration: true,
                 report_min_rcond: true,
-                solve_routines: true,
             },
         )
         .expect("bcyclic_factor_with_options");

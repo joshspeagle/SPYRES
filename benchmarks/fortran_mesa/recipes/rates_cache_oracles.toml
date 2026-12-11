@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Declarative MESA 26.4.1 oracle recipe for the rate-table cache state (#1656).
+
+schema_version = 1
+
+[recipe]
+id = "rates_cache_oracles"
+kind = "driver"
+description = "Rate-table cache state oracle: reaction order, approx21 rate positions and lazily filled rates caches of two nets defined in one process, run with an empty and then with a filled rates cache, plus one cache file MESA wrote."
+modules = ["rates", "net"]
+mesa_version = "r26.4.1"
+mesa_git_commit = "c8c202662922a22b3efefa824473ad615c623afd"
+sdk_version = "x86_64-linux-26.6.1"
+math_backend = "CRMATH"
+fflags = "-march=x86-64 -mtune=generic -mfpmath=sse -O2 -fopenmp -ffp-contract=off -fprotect-parens -fno-sign-zero -fno-range-check -ffree-line-length-none"
+workdir = "benchmarks/fortran_mesa/rates_cache_oracles"
+requires_mesa = true
+pristine_mesa_safe = true
+deterministic = true
+sources = [
+  "benchmarks/fortran_mesa/rates_cache_oracles/Makefile",
+  "benchmarks/fortran_mesa/rates_cache_oracles/gen_rates_cache_oracle.f90",
+]
+commands = [
+  "make MESA_DIR=\"${MESA_DIR}\" MESASDK_ROOT=\"${MESASDK_ROOT}\" all generate clean",
+]
+outputs = [
+  "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_cold.tsv",
+  "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rates_cache_warm.tsv",
+  "benchmarks/fortran_mesa/rates_cache_oracles/mesa_26_4_1_rate_cache_r_c12_pg_n13_1.bin",
+]
+
+[recipe.env]
+MESA_TEMP_CACHES_DISABLE = "1"
+OMP_NUM_THREADS = "1"
+OPENBLAS_NUM_THREADS = "1"

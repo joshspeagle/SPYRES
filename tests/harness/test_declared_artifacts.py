@@ -721,3 +721,85 @@ def test_indexed_extra_controls_inlist_disables_profiles(
     assert _stage_logs_runner.inlist_disables_profiles(
         case_dir, "inlist_header"
     )
+
+
+# A MESA 26.4.1 star photo (irradiated_planet, model 84; rotation off,
+# nz = 441, species = 8, nvar_hydro = 4) and the part-2 layout of
+# `output_star_photo` (`star/private/photo_out.f90:76-80`).
+_PHOTO_FIXTURE = (
+    case_manifest.repo_root()
+    / "crates/spyres-star/tests/data/mesa_26_4_1_photos/irradiated_planet_x084"
+)
+_PHOTO_NZ = 441
+_PHOTO_TAIL0 = _PHOTO_NZ * (1 + 8 + 4)  # dq, xa, xh words before omega
+
+
+def _photo_part2_offset(data: bytes) -> int:
+    pos = 0
+    for _ in range(5):
+        (n,) = struct.unpack_from("<i", data, pos)
+        pos += n + 8
+    return pos + 4
+
+
+def _set_photo_words(data: bytes, array_index: int, value: float) -> bytes:
+    """Set every word of tail array `array_index` (omega = 0) to `value`."""
+    out = bytearray(data)
+    base = _photo_part2_offset(data)
+    lo = base + (_PHOTO_TAIL0 + array_index * _PHOTO_NZ) * 8
+    struct.pack_into(f"<{_PHOTO_NZ}d", out, lo, *([value] * _PHOTO_NZ))
+    return bytes(out)
+
+
+def _zero_unset_rotation_words(data: bytes) -> bytes:
+    for idx in (1, 4, 5):  # j_rot, D_ST_start, nu_ST_start
+        data = _set_photo_words(data, idx, 0.0)
+    return data
+
+
+def test_star_photo_differing_only_in_unset_rotation_words_is_identical(
+    tmp_path: pathlib.Path,
+) -> None:
+    ref = _PHOTO_FIXTURE.read_bytes()
+    run = _zero_unset_rotation_words(ref)
+    assert run != ref
+    ref_root, run_case = _write_pair(tmp_path, "photos/x084", ref, run)
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "identical"
+    assert fcomp.skipped == ("mask:star_photo_unset_rotation_arrays",)
+    assert comp.ok
+
+
+def test_star_photo_differing_in_mlt_vc_is_not_identical(
+    tmp_path: pathlib.Path,
+) -> None:
+    ref = _PHOTO_FIXTURE.read_bytes()
+    run = _set_photo_words(_zero_unset_rotation_words(ref), 2, 1.0)  # mlt_vc
+    ref_root, run_case = _write_pair(tmp_path, "photos/x084", ref, run)
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "differs"
+    assert not comp.ok
+
+
+def test_star_photo_with_rotation_on_is_compared_unmasked(
+    tmp_path: pathlib.Path,
+) -> None:
+    ref = bytearray(_PHOTO_FIXTURE.read_bytes())
+    # rotation_flag is logical 3 of part 1 (byte 36 of record 3's payload).
+    (n0,) = struct.unpack_from("<i", ref, 0)
+    (n1,) = struct.unpack_from("<i", ref, n0 + 8)
+    body = n0 + 8 + n1 + 8 + 4
+    struct.pack_into("<i", ref, body + 36, 1)
+    run = _zero_unset_rotation_words(bytes(ref))
+    ref_root, run_case = _write_pair(tmp_path, "photos/x084", bytes(ref), run)
+    comp = declared_artifacts.compare_case_artifacts(
+        "star", "case", [ref_root], run_case, masks=_repo_masks()
+    )
+    (fcomp,) = comp.files
+    assert fcomp.status == "differs"

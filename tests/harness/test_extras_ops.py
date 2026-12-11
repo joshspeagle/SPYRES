@@ -138,10 +138,6 @@ def _burn_mix_write_profile_factory(
     )
 
 
-def _burn_mix_retry_factory(suite: str, case_dir: pathlib.Path) -> object:
-    return _BurnMixHookExtras("retry")
-
-
 def _bad(reply: dict[str, Any]) -> Any:
     def factory(suite: str, case_dir: pathlib.Path) -> object:
         return _OpsExtras(reply)
@@ -275,14 +271,13 @@ def test_before_struct_burn_mix_hook_runs_and_rereads_controls(
     [
         ("_burn_mix_relax_factory", "not available from this hook"),
         ("_burn_mix_write_profile_factory", "not available from this hook"),
-        ("_burn_mix_retry_factory", "only keep_going is ported"),
     ],
 )
 def test_before_struct_burn_mix_hook_unported_results_are_errors(
     tmp_path: pathlib.Path, factory: str, match: str
 ) -> None:
-    """A relax or a profile with extra columns inside the solve, and a
-    non-`keep_going` result, stop the run.
+    """A relax or a profile with extra columns inside the solve stops the
+    run.
     """
     with pytest.raises(Exception, match=match):
         _run(tmp_path, factory)

@@ -31,13 +31,20 @@ fn resolve_chem_slot(model: &StarModel, chem_id: usize) -> Option<usize> {
     model.chem_id.iter().position(|&cid| cid == chem_id)
 }
 
+/// Checks a 1-based inclusive cell range before an upstream `do k=nzlo,nzhi`
+/// loop. An empty range (`nzlo > nzhi`) is upstream's zero-trip loop and
+/// returns `Ok(false)`; a non-empty range outside `1..=nz` would read past the
+/// arrays upstream and is an explicit error (`#169`).
 fn validate_range_1based(
     model: &StarModel,
     nzlo_1based: usize,
     nzhi_1based: usize,
     caller: &str,
-) -> Result<(), StarError> {
-    if nzlo_1based == 0 || nzhi_1based > model.nz || nzlo_1based > nzhi_1based {
+) -> Result<bool, StarError> {
+    if nzlo_1based > nzhi_1based {
+        return Ok(false);
+    }
+    if nzlo_1based == 0 || nzhi_1based > model.nz {
         return Err(StarError::InvalidInput(format!(
             "{caller}: invalid 1-based cell range [{nzlo_1based}, {nzhi_1based}] \
              for nz={} (#169)",
@@ -53,7 +60,7 @@ fn validate_range_1based(
             model.xa.len()
         )));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Computes the Anders & Grevesse (1989) solar composition for `model.chem_id`,
@@ -198,33 +205,118 @@ pub fn read_xa(
 
 /// Inner helper implementing `set_uniform_xa_from_file::doit`
 /// (`star/private/adjust_xyz.f90:826-832`): reads `xa` and applies it uniformly
-/// across all zones in `model`, setting `need_to_setvars = true`.
+/// across all zones through [`set_uniform_composition`].
 ///
 /// # Errors
-/// Propagates errors from [`read_xa`] or if `model.xa` is too short.
+/// Propagates errors from [`read_xa`] or [`set_uniform_composition`].
 pub fn set_uniform_xa_from_file_doit(
     model: &mut StarModel,
     file_for_uniform_xa: &Path,
 ) -> Result<(), StarError> {
     let xa = read_xa(model, file_for_uniform_xa)?;
+    set_uniform_composition(model, &xa)
+}
+
+/// Sets every zone's mass fractions to `xa` (`set_uniform_composition`,
+/// `star/private/adjust_xyz.f90:837-846`), through [`set_composition`] over
+/// zones `1..=nz`.
+///
+/// # Errors
+/// Propagates errors from [`set_composition`].
+pub fn set_uniform_composition(
+    model: &mut StarModel,
+    xa: &[f64],
+) -> Result<(), StarError> {
+    let nz = model.nz;
+    set_composition(model, 1, nz, xa)
+}
+
+/// Sets the mass fractions of 1-based zones `nzlo..=nzhi` to `xa_new`
+/// (`len = species`) and flags `need_to_setvars` (`set_composition`,
+/// `star/private/adjust_xyz.f90:849-888`).
+///
+/// # Errors
+/// Returns [`StarError::InvalidInput`] and sets `model.retry_message` to
+/// upstream's text when `xa_new.len() != species`, when `nzlo < 1` or
+/// `nzhi > nz`, or when `|1 - sum(xa_new)| > 1e-6`
+/// (`adjust_xyz.f90:861-878`). Also errors if `model.xa` is shorter than
+/// `nz * species`.
+pub fn set_composition(
+    model: &mut StarModel,
+    nzlo: usize,
+    nzhi: usize,
+    xa_new: &[f64],
+) -> Result<(), StarError> {
+    let nz = model.nz;
     let species = model.species;
-    let needed = model.nz.checked_mul(species).ok_or_else(|| {
-        StarError::InvalidInput(String::from(
-            "set_uniform_xa_from_file: nz * species overflow",
-        ))
-    })?;
-    if model.xa.len() < needed {
+    let fail = |model: &mut StarModel, msg: &str| {
+        model.retry_message = String::from(msg);
+        Err(StarError::InvalidInput(format!(
+            "{msg} (star/private/adjust_xyz.f90:861-878)"
+        )))
+    };
+    if xa_new.len() != species {
+        return fail(
+            model,
+            "set_composition requires number of species to match current model",
+        );
+    }
+    if nzlo < 1 || nzhi > nz {
+        return fail(
+            model,
+            "set_composition requires nzlo and nzhi to be within 1 to current num zones",
+        );
+    }
+    if (1.0 - xa_new.iter().sum::<f64>()).abs() > 1.0e-6 {
+        return fail(
+            model,
+            "set_composition requires new mass fractions to add to 1",
+        );
+    }
+    if model.xa.len() < nz * species {
         return Err(StarError::InvalidInput(format!(
-            "set_uniform_xa_from_file: xa length {} < {needed}",
+            "set_composition: xa length {} < nz * species",
             model.xa.len()
         )));
     }
-    for k in 0..model.nz {
-        let row = k * species;
-        model.xa[row..row + species].copy_from_slice(&xa);
+    for k in nzlo..=nzhi {
+        let row = (k - 1) * species;
+        model.xa[row..row + species].copy_from_slice(xa_new);
     }
     model.aux.need_to_setvars = true;
     Ok(())
+}
+
+/// Sets every zone to the standard mixture built from `h1`, `h2`, `he3`, `he4`
+/// (mass fractions) and the solar metal scale `which_zfracs`
+/// (`set_standard_composition`, `star/private/adjust_xyz.f90:891-907`):
+/// `get_xa_for_standard_metals` (`adjust_xyz.f90:991-1093`) followed by
+/// [`set_uniform_composition`].
+///
+/// # Errors
+/// Propagates errors from `get_xa_for_standard_metals` or
+/// [`set_uniform_composition`].
+#[allow(clippy::too_many_arguments)]
+pub fn set_standard_composition(
+    model: &mut StarModel,
+    h1: f64,
+    h2: f64,
+    he3: f64,
+    he4: f64,
+    which_zfracs: i32,
+    dump_missing_into_heaviest: bool,
+) -> Result<(), StarError> {
+    let xa = crate::mesh::accretion_xa::standard_metals_xa(
+        &model.chem_id,
+        &model.controls.mix_wind,
+        h1,
+        h2,
+        he3,
+        he4,
+        which_zfracs,
+        dump_missing_into_heaviest,
+    )?;
+    set_uniform_composition(model, &xa)
 }
 
 /// Sets uniform composition across the entire model from `file_for_uniform_xa`
@@ -243,9 +335,13 @@ pub fn set_uniform_xa_from_file(
 /// `nzlo_1based..=nzhi_1based` (`do_replace`,
 /// `star/private/adjust_xyz.f90:1356-1378`).
 ///
+/// An empty range only sets `need_to_setvars`, as upstream's zero-trip loop
+/// does.
+///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if either isotope is missing from the
-/// net or `[nzlo_1based, nzhi_1based]` is out of bounds (`#169`).
+/// Returns [`StarError::InvalidInput`] for a non-empty range if either isotope
+/// is missing from the net (upstream would index `xa(0, k)`) or
+/// `[nzlo_1based, nzhi_1based]` is out of bounds (`#169`).
 pub fn do_replace(
     model: &mut StarModel,
     id1: usize,
@@ -253,7 +349,10 @@ pub fn do_replace(
     nzlo_1based: usize,
     nzhi_1based: usize,
 ) -> Result<(), StarError> {
-    validate_range_1based(model, nzlo_1based, nzhi_1based, "do_replace")?;
+    if !validate_range_1based(model, nzlo_1based, nzhi_1based, "do_replace")? {
+        model.aux.need_to_setvars = true;
+        return Ok(());
+    }
     let species1 = resolve_chem_slot(model, id1).ok_or_else(|| {
         StarError::InvalidInput(format!(
             "do_replace: chem_id {id1} absent from net (#169)"
@@ -278,26 +377,22 @@ pub fn do_replace(
 /// by `dq` and renormalizes (`do_uniform_mix_section`,
 /// `star/private/adjust_xyz.f90:1381-1405`).
 ///
+/// An empty clamped range writes nothing and only sets `need_to_setvars`, as
+/// upstream's zero-trip loops do.
+///
 /// # Errors
-/// Returns [`StarError::InvalidInput`] if clamped zone slice is empty or
-/// `dq`/`xa` arrays are shorter than `nz * species`.
+/// Returns [`StarError::InvalidInput`] if `dq`/`xa` arrays are shorter than
+/// `nz * species`.
 pub fn do_uniform_mix_section(
     model: &mut StarModel,
     nzlo_in_1based: usize,
     nzhi_in_1based: usize,
 ) -> Result<(), StarError> {
-    if model.nz == 0 || model.species == 0 {
-        return Err(StarError::InvalidInput(String::from(
-            "do_uniform_mix_section: empty nz or species",
-        )));
-    }
     let nzlo = nzlo_in_1based.max(1);
     let nzhi = nzhi_in_1based.min(model.nz);
     if nzlo > nzhi {
-        return Err(StarError::InvalidInput(format!(
-            "do_uniform_mix_section: clamped range [{nzlo}, {nzhi}] is empty \
-             (#169)"
-        )));
+        model.aux.need_to_setvars = true;
+        return Ok(());
     }
     if model.dq.len() < model.nz {
         return Err(StarError::InvalidInput(String::from(
@@ -371,13 +466,21 @@ pub fn do_set_abundance(
     nzlo_1based: usize,
     nzhi_1based: usize,
 ) -> Result<(), StarError> {
-    validate_range_1based(model, nzlo_1based, nzhi_1based, "do_set_abundance")?;
     let Some(j) = resolve_chem_slot(model, chem_id) else {
         return Err(StarError::InvalidInput(String::from(
             "do_set_abundance: failed to find requested iso in current net \
              (star/private/adjust_xyz.f90:1441-1445)",
         )));
     };
+    if !validate_range_1based(
+        model,
+        nzlo_1based,
+        nzhi_1based,
+        "do_set_abundance",
+    )? {
+        model.aux.need_to_setvars = true;
+        return Ok(());
+    }
     let species = model.species;
     for k in (nzlo_1based - 1)..nzhi_1based {
         let row = k * species;

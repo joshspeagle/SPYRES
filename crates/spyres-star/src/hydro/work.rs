@@ -143,13 +143,15 @@ fn dlnp_dxa(model: &StarModel, cell: usize, j: usize) -> f64 {
 /// $\mathrm{erg\,s^{-1}}$ and its composition partials
 /// `(d_work_dxa00, d_work_dxam1)`, one entry per species (`eval1_work` in
 /// `star/private/hydro_energy.f90:634-813`).
-#[must_use]
+/// # Errors
+/// As [`crate::state::star_utils_ptot::calc_ptot_ad_tw`] (`ierr` of
+/// `calc_Ptot_ad_tw` / `calc_Ptrb_ad_tw`).
 pub fn eval1_work_v_flag_ad(
     model: &StarModel,
     f_idx: usize,
     skip_peos: bool,
     vel_tc: bool,
-) -> (StarAdOrder1, Vec<f64>, Vec<f64>) {
+) -> Result<(StarAdOrder1, Vec<f64>, Vec<f64>), StarError> {
     let sp = model.species;
     if f_idx >= model.nz {
         let p_in = model.peos_start[model.nz - 1];
@@ -157,11 +159,11 @@ pub fn eval1_work_v_flag_ad(
         // `pi4*pow2(s% r_center)*s% Peos_start(nz)*s% v_center`.
         let work_center =
             FOUR_PI * spyres_math::pow2(model.r_center) * p_in * model.v_center;
-        return (
+        return Ok((
             StarAdOrder1::constant(work_center),
             vec![0.0; sp],
             vec![0.0; sp],
-        );
+        ));
     }
     let av_ad = eval1_a_times_v_face_v_flag_ad(model, f_idx, vel_tc);
     let (alfa, beta) = if f_idx > 0 {
@@ -252,9 +254,9 @@ pub fn eval1_work_v_flag_ad(
         && model.controls.rsp2.alfap != 0.0
     {
         let ptrb_l =
-            crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad(model, f_idx, false);
+            crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad(model, f_idx, false)?;
         let ptrb_r = if f_idx > 0 {
-            crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad(model, f_idx - 1, true)
+            crate::rsp::rsp2_ad::eval_rsp2_ptrb_cell_ad(model, f_idx - 1, true)?
         } else {
             StarAdOrder1::ZERO
         };
@@ -296,7 +298,7 @@ pub fn eval1_work_v_flag_ad(
     let av_face = av_ad.val;
     let d_work_dxa00 = d_pface_dxa00.iter().map(|d| av_face * d).collect();
     let d_work_dxam1 = d_pface_dxam1.iter().map(|d| av_face * d).collect();
-    (av_ad * p_face_ad, d_work_dxa00, d_work_dxam1)
+    Ok((av_ad * p_face_ad, d_work_dxa00, d_work_dxam1))
 }
 
 /// Composition partials of the work difference across cell `k`
@@ -315,18 +317,20 @@ pub struct DworkDxa {
 /// $dW/dm = (W_k - W_{k+1}) / \Delta m_k$ (`eval_dwork` and
 /// `setup_dwork_dm` in `star/private/hydro_energy.f90:163-190, 561-610`) and
 /// the composition partials of $W_k - W_{k+1}$.
-#[must_use]
+/// # Errors
+/// As [`crate::state::star_utils_ptot::calc_ptot_ad_tw`] (`ierr` of
+/// `calc_Ptot_ad_tw` / `calc_Ptrb_ad_tw`).
 pub fn eval_v_flag_dwork_dm_ad(
     model: &StarModel,
     k: usize,
     skip_peos: bool,
     vel_tc: bool,
-) -> (StarAdOrder1, DworkDxa) {
+) -> Result<(StarAdOrder1, DworkDxa), StarError> {
     let dm_k = model.dm[k];
     let (work_00, d_work_00_dxa00, d_work_00_dxam1) =
-        eval1_work_v_flag_ad(model, k, skip_peos, vel_tc);
+        eval1_work_v_flag_ad(model, k, skip_peos, vel_tc)?;
     let (work_p1_raw, d_work_p1_dxap1, d_work_p1_dxa00) =
-        eval1_work_v_flag_ad(model, k + 1, skip_peos, vel_tc);
+        eval1_work_v_flag_ad(model, k + 1, skip_peos, vel_tc)?;
     let work_p1 = if k + 1 < model.nz {
         work_p1_raw.shift_p1()
     } else {
@@ -339,26 +343,28 @@ pub fn eval_v_flag_dwork_dm_ad(
         .map(|(a, b)| a - b)
         .collect();
     let dxap1 = d_work_p1_dxap1.iter().map(|d| -d).collect();
-    (
+    Ok((
         (work_00 - work_p1) / dm_k,
         DworkDxa {
             dxam1: d_work_00_dxam1,
             dxa00,
             dxap1,
         },
-    )
+    ))
 }
 
 /// `calc_Ptot_ad_tw(s, k, skip_P, .not. include_mlt_Pturb, Ptot_ad,
 /// d_Ptot_dxa, ierr)` of `eval_simple_PdV_work`, with
 /// `include_mlt_Pturb = mlt_Pturb_factor > 0 .and. mlt_vc_old(k) > 0 .and.
 /// k > 1` (`star/private/hydro_energy.f90:862-866`).
-#[must_use]
+///
+/// # Errors
+/// As [`crate::state::star_utils_ptot::calc_ptot_ad_tw`].
 pub(crate) fn eval_simple_pdv_p_tot_ad(
     model: &StarModel,
     k: usize,
     skip_peos: bool,
-) -> (StarAdOrder1, Vec<f64>) {
+) -> Result<(StarAdOrder1, Vec<f64>), StarError> {
     let include_mlt_pturb = model.controls.mlt_pturb_factor > 0.0
         && model.aux.mlt_vc_old[k] > 0.0
         && k > 0;
@@ -367,8 +373,8 @@ pub(crate) fn eval_simple_pdv_p_tot_ad(
         k,
         skip_peos,
         !include_mlt_pturb,
-    );
-    (out.ptot, out.d_ptot_dxa)
+    )?;
+    Ok((out.ptot, out.d_ptot_dxa))
 }
 
 /// `mlt_Pturb_ad` of `calc_Ptot_ad_tw` (`star/private/star_utils.f90:3424-3432`)
@@ -386,13 +392,15 @@ pub fn eval_simple_pdv_mlt_pturb_ad(
 /// with `dV = A_k v_{c,k} - A_{k+1} v_{c,k+1}` (`setup_dwork_dm` and
 /// `eval_simple_PdV_work`, `star/private/hydro_energy.f90:163-190, 824-877`),
 /// and `d_dwork_dxa00`, one entry per species, not yet divided by `dm`.
-#[must_use]
+/// # Errors
+/// As [`crate::state::star_utils_ptot::calc_ptot_ad_tw`] (`ierr` of
+/// `calc_Ptot_ad_tw` / `calc_Ptrb_ad_tw`).
 pub fn eval_v_flag_simple_pdv_dm_ad(
     model: &StarModel,
     k: usize,
     skip_peos: bool,
     vel_tc: bool,
-) -> (StarAdOrder1, Vec<f64>) {
+) -> Result<(StarAdOrder1, Vec<f64>), StarError> {
     let dm_k = model.dm[k];
     let av_00 = eval1_a_times_v_face_v_flag_ad(model, k, vel_tc);
     let av_p1 = if k + 1 < model.nz {
@@ -402,12 +410,12 @@ pub fn eval_v_flag_simple_pdv_dm_ad(
     };
     let dv = av_00 - av_p1;
 
-    let (p_tot_ad, d_ptot_dxa) = eval_simple_pdv_p_tot_ad(model, k, skip_peos);
+    let (p_tot_ad, d_ptot_dxa) = eval_simple_pdv_p_tot_ad(model, k, skip_peos)?;
     // `d_Ptot_dxa(j) = alfa*(Peos(k)*dlnPeos_dxa_for_partials(j,k))`
     // (`star/private/star_utils.f90:3403-3406`) and
     // `d_dwork_dxa00(j) = d_Ptot_dxa(j)*(Av_face00 - Av_facep1)`
     // (`hydro_energy.f90:867-869`).
     let dav = av_00.val - av_p1.val;
     let d_dwork_dxa00 = d_ptot_dxa.iter().map(|d| d * dav).collect();
-    ((p_tot_ad * dv) / dm_k, d_dwork_dxa00)
+    Ok(((p_tot_ad * dv) / dm_k, d_dwork_dxa00))
 }

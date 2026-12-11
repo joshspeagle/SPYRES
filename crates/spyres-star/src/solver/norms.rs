@@ -27,6 +27,38 @@ impl FlailingTracker {
         *self = Self::default();
     }
 
+    /// The history shift of `sizeB` (`star/private/solver_support.f90:539-541`):
+    /// `abs_max_corr2 = abs_max_corr1; abs_max_corr1 = abs_corr`, and the same
+    /// for the 1-based `max_zone` and `max_var`.
+    pub fn shift(&mut self, abs_corr: f64, max_zone: usize, max_var: usize) {
+        self.abs_max_corr2 = self.abs_max_corr1;
+        self.abs_max_corr1 = abs_corr;
+        self.max_var2 = self.max_var1;
+        self.max_var1 = Some(max_var);
+        self.max_zone2 = self.max_zone1;
+        self.max_zone1 = Some(max_zone);
+    }
+
+    /// The flailing test of `sizeB` after [`Self::shift`]
+    /// (`star/private/solver_support.f90:558-561`); always false in MESA
+    /// `26.4.1`, because `abs_max_corr1 = abs_corr` (#260).
+    #[must_use]
+    pub fn flailing(
+        &self,
+        abs_corr: f64,
+        tol_max_correction: f64,
+        max_zone: usize,
+        max_var: usize,
+    ) -> bool {
+        abs_corr > tol_max_correction
+            && abs_corr > self.abs_max_corr1
+            && self.abs_max_corr1 > self.abs_max_corr2
+            && Some(max_zone) == self.max_zone1
+            && self.max_zone1 == self.max_zone2
+            && Some(max_var) == self.max_var1
+            && self.max_var1 == self.max_var2
+    }
+
     /// Applies the upstream `sizeB` history shift and diverging-solve check
     /// (`solver_support.f90:537-567`).
     ///
@@ -101,103 +133,250 @@ pub fn compute_vector_norms_with_argmax(
     (sum_abs / (v.len() as f64), max_abs, max_idx)
 }
 
-/// Computes `(residual_norm, max_residual, arg_max_zone_equ)` (`sizequ` in
-/// `star/private/solver_support.f90:185-294`).
+/// Outputs of `sizequ` (`star/private/solver_support.f90:185-313`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SizequOut {
+    /// `equ_norm`: mean weighted absolute residual.
+    pub equ_norm: f64,
+    /// `equ_max`: largest weighted absolute residual.
+    pub equ_max: f64,
+    /// 1-based zone of `equ_max` (`k_max`, `0` when no residual exceeds 0).
+    pub k_max: usize,
+    /// 1-based equation of `equ_max` (`j_max`, `0` when none).
+    pub j_max: usize,
+    /// `ierr`: `0`, `1` (a bad `equ` with `do_burn .or. do_mix`) or `-1` (a
+    /// bad running sum otherwise).
+    pub ierr: i32,
+}
+
+/// `sizequ` (`star/private/solver_support.f90:185-313`), with
+/// `residual_weight = 1` (`star/private/solver_support.f90:126`) and `equ`
+/// laid out zone-major (`equ[k*nvar + j]`, length `nz*nvar`).
 ///
-/// Honors `convergence_ignore_equL_residuals` and
-/// `convergence_ignore_alpha_RTI_residuals` while checking every entry of `equ`
-/// for non-finite values first (`solver_support.f90:224-232`). Reproduces
-/// MESA `26.4.1`'s chemistry residual double-count when `do_burn || do_mix` is
-/// active (`#177`, `solver_support.f90:219-236, 273-286`).
+/// # Errors
+/// The `mesa_error` stops of `stop_for_bad_nums` and `solver_check_everything`
+/// (`star/private/solver_support.f90:250-262`), and an explicit error where
+/// the `solver_check_everything` trace would read `nameofequ(0)` (#1683).
+pub fn sizequ(
+    model: &StarModel,
+    nvar: usize,
+    equ: &[f64],
+) -> Result<SizequOut, crate::controls::StarError> {
+    use crate::controls::StarError;
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    let mut out = SizequOut {
+        equ_norm: 0.0,
+        equ_max: 0.0,
+        k_max: 0,
+        j_max: 0,
+        ierr: 0,
+    };
+    let c = &model.controls;
+    let dbg = c.solver_check_everything;
+    let layout = &model.layout;
+    let nvar_hydro = nvar.min(layout.nvar_hydro);
+    let nvar_chem = nvar - nvar_hydro;
+    let nz = model.nz;
+    if equ.len() < nz * nvar {
+        return Err(StarError::InvalidInput(format!(
+            "sizequ: equ has {} entries for nz*nvar = {}",
+            equ.len(),
+            nz * nvar
+        )));
+    }
+    let names =
+        || crate::state::star_utils_ext::model_var_and_equ_names(model).1;
+    // 1-based skip indices, `0` for none (`:212-218`).
+    let skip_eqn1 =
+        if c.convergence_ignore_equl_residuals && layout.i_equ_l < nvar {
+            layout.i_equ_l + 1
+        } else {
+            0
+        };
+    let skip_eqn2 = if c.convergence_ignore_alpha_rti_residuals {
+        layout.i_dalpha_rti_dt.map_or(0, |i| i + 1)
+    } else {
+        0
+    };
+    let skip_eqn3 = 0_usize;
+    let mut num_terms: i64 = 0;
+    let mut sumequ = 0.0_f64;
+    let nz_i = nz as i64;
+    if c.do_burn || c.do_mix {
+        // `:219-236`.
+        num_terms += (nvar * nz) as i64;
+        if skip_eqn1 > 0 {
+            num_terms -= nz_i;
+        }
+        if skip_eqn2 > 0 {
+            num_terms -= nz_i;
+        }
+        if skip_eqn3 > 0 {
+            num_terms -= nz_i;
+        }
+        for k in 1..=nz {
+            for j in 1..=nvar {
+                if j == skip_eqn1 || j == skip_eqn2 || j == skip_eqn3 {
+                    continue;
+                }
+                let e = equ[(k - 1) * nvar + (j - 1)];
+                if !e.is_finite() {
+                    out.ierr = 1;
+                    return Ok(out);
+                }
+                let absq = e.abs();
+                sumequ += absq;
+                if absq > out.equ_max {
+                    out.equ_max = absq;
+                    out.j_max = j;
+                    out.k_max = k;
+                }
+            }
+        }
+    } else {
+        // `:237-271`.
+        if skip_eqn1 == 0 && skip_eqn2 == 0 {
+            num_terms += (nvar_hydro * nz) as i64;
+        } else if skip_eqn1 > 0 && skip_eqn2 > 0 {
+            num_terms += (nvar_hydro as i64 - 2) * nz_i;
+        } else {
+            num_terms += (nvar_hydro as i64 - 1) * nz_i;
+        }
+        for k in 1..=nz {
+            for j in 1..=nvar_hydro {
+                if j == skip_eqn1 || j == skip_eqn2 {
+                    continue;
+                }
+                let e = equ[(k - 1) * nvar + (j - 1)];
+                let absq = e.abs();
+                sumequ += absq;
+                if !sumequ.is_finite() {
+                    let name = names().get(j - 1).cloned().unwrap_or_default();
+                    if dbg {
+                        println!(
+                            "{}{:>12}{:>12}{}",
+                            a55(&format!("{} sumequ", name.trim())),
+                            j,
+                            k,
+                            d26_16(sumequ)
+                        );
+                        return Err(StarError::InvalidInput(String::from(
+                            "mesa_error in sizequ: sizeq 1 \
+                             (star/private/solver_support.f90:253)",
+                        )));
+                    }
+                    out.ierr = -1;
+                    if c.output.report_ierr {
+                        println!(
+                            "{}{:>12}{:>12}{}",
+                            a55(&format!(
+                                "bad equ(j,k)*s% residual_weight(j,k) {}",
+                                name.trim()
+                            )),
+                            j,
+                            k,
+                            d26_16(e)
+                        );
+                    }
+                    if c.stop_for_bad_nums {
+                        return Err(
+                            crate::solver::support::fatal_bad_num_error(
+                                "sizequ",
+                                "sizeq 2 (star/private/solver_support.f90:260)",
+                            ),
+                        );
+                    }
+                    return Ok(out);
+                }
+                if absq > out.equ_max {
+                    out.equ_max = absq;
+                    out.j_max = j;
+                    out.k_max = k;
+                }
+            }
+        }
+    }
+    if c.do_burn || c.do_mix {
+        // `:273-286`: the chemistry terms again (#177).
+        num_terms += (nvar_chem * nz) as i64;
+        for k in 1..=nz {
+            for j in nvar_hydro + 1..=nvar {
+                let absq = equ[(k - 1) * nvar + (j - 1)].abs();
+                sumequ += absq;
+                if absq > out.equ_max {
+                    out.equ_max = absq;
+                    out.j_max = j;
+                    out.k_max = k;
+                }
+            }
+        }
+    }
+    // `:288`: integer `num_terms` converted to `real(dp)`.
+    out.equ_norm = sumequ / (num_terms as f64);
+    if dbg {
+        // `:289-290`: `nameofequ(j_max)` with `j_max = 0` reads before the
+        // array (#1683).
+        if out.j_max == 0 {
+            return Err(StarError::InvalidInput(String::from(
+                "sizequ: solver_check_everything trace reads nameofequ(0) \
+                 when no residual exceeds 0 (star/private/solver_support.f90:289-290, #1683)",
+            )));
+        }
+        let all = names();
+        println!(
+            "{}{:>12}{:>12}{:>12}{}{}",
+            a55(&format!(
+                "{} sizequ equ_max norm",
+                all.get(out.j_max - 1).map_or("", |n| n.trim())
+            )),
+            out.k_max,
+            model.aux.solver_iter,
+            model.model_number,
+            d26_16(out.equ_max),
+            d26_16(out.equ_norm)
+        );
+        // `dump_equ` (`:298-309`): format `3`, then a blank line per zone.
+        for k in 1..=nz {
+            for j in 1..=nvar {
+                println!(
+                    "{}{:>12}{:>12}{}",
+                    a55(&format!(
+                        "equ {}",
+                        all.get(j - 1).map_or("", |n| n.trim())
+                    )),
+                    k,
+                    model.aux.solver_iter,
+                    d26_16(equ[(k - 1) * nvar + (j - 1)])
+                );
+            }
+            println!();
+        }
+    }
+    Ok(out)
+}
+
+/// Computes `(residual_norm, max_residual, arg_max_zone_equ)` with [`sizequ`]
+/// (`star/private/solver_support.f90:185-313`). A non-zero `ierr` or a
+/// `mesa_error` stop is returned as `(NaN, NaN, loc)`; the location is the
+/// 0-based `(zone, equation)` of `equ_max`, `None` when no residual exceeds
+/// 0. The chemistry residuals count twice when `do_burn || do_mix` (#177).
 #[must_use]
 pub fn compute_residual_norms_with_argmax(
     model: &StarModel,
     nvar: usize,
     equ: &[f64],
 ) -> (f64, f64, Option<(usize, usize)>) {
-    let nz = model.nz;
-    if nz == 0 || nvar == 0 || equ.len() < nz * nvar {
-        let (rn, mr, idx) = compute_vector_norms_with_argmax(equ);
-        return (
-            rn,
-            mr,
-            idx.map(|flat| (flat / nvar.max(1), flat % nvar.max(1))),
-        );
-    }
-    for (flat, &val) in equ[..nz * nvar].iter().enumerate() {
-        if !val.is_finite() {
-            return (f64::NAN, f64::NAN, Some((flat / nvar, flat % nvar)));
-        }
-    }
-
-    let layout = &model.layout;
-    let nvar_hydro = layout.nvar_hydro.min(nvar);
-    let do_chem_in_sizequ =
-        (model.controls.do_burn || model.controls.do_mix) && nvar > nvar_hydro;
-    let jmax = if do_chem_in_sizequ { nvar } else { nvar_hydro };
-
-    let ignore_equl = model.controls.convergence_ignore_equl_residuals
-        && layout.i_equ_l < jmax;
-    let ignore_rti = model.controls.convergence_ignore_alpha_rti_residuals
-        && layout.i_dalpha_rti_dt.is_some_and(|i| i < jmax);
-
-    let mut num_terms = jmax * nz;
-    if ignore_equl {
-        num_terms = num_terms.saturating_sub(nz);
-    }
-    if ignore_rti {
-        num_terms = num_terms.saturating_sub(nz);
-    }
-
-    let mut sum_equ = 0.0_f64;
-    let mut equmax = 0.0_f64;
-    let mut max_loc: Option<(usize, usize)> = None;
-    for k in 0..nz {
-        let base = k * nvar;
-        for j in 0..jmax {
-            if ignore_equl && j == layout.i_equ_l {
-                continue;
-            }
-            if ignore_rti && layout.i_dalpha_rti_dt == Some(j) {
-                continue;
-            }
-            let a = equ[base + j].abs();
-            sum_equ += a;
-            if a > equmax || max_loc.is_none() {
-                if a > equmax {
-                    equmax = a;
-                    max_loc = Some((k, j));
-                } else if max_loc.is_none() {
-                    max_loc = Some((k, j));
-                }
+    match sizequ(model, nvar, equ) {
+        Ok(sq) => {
+            let loc = (sq.k_max > 0 && sq.j_max > 0)
+                .then(|| (sq.k_max - 1, sq.j_max - 1));
+            if sq.ierr == 0 {
+                (sq.equ_norm, sq.equ_max, loc)
+            } else {
+                (f64::NAN, f64::NAN, loc)
             }
         }
-    }
-
-    // Upstream MESA `26.4.1` `sizequ` (`solver_support.f90:219-236, 273-286`,
-    // `#177`): when `do_chem_in_sizequ` is true, `jmax` was already set to
-    // `nvar`, and lines 273-286 accumulate `nvar_hydro+1..nvar` into `sum_equ`
-    // and `num_terms` a second time. Reproduced unconditionally for `26.4.1`
-    // parity (`CLAUDE.md`, `#177`).
-    if do_chem_in_sizequ {
-        num_terms += (nvar - nvar_hydro) * nz;
-        for k in 0..nz {
-            let base = k * nvar;
-            for j in nvar_hydro..nvar {
-                let a = equ[base + j].abs();
-                sum_equ += a;
-                if a > equmax {
-                    equmax = a;
-                    max_loc = Some((k, j));
-                }
-            }
-        }
-    }
-
-    if num_terms == 0 {
-        (0.0, 0.0, None)
-    } else {
-        (sum_equ / (num_terms as f64), equmax, max_loc)
+        Err(_) => (f64::NAN, f64::NAN, None),
     }
 }
 
@@ -211,6 +390,518 @@ pub fn compute_residual_norms(
 ) -> (f64, f64) {
     let (rn, mr, _) = compute_residual_norms_with_argmax(model, nvar, equ);
     (rn, mr)
+}
+
+/// Outputs of `sizeB` (`star/private/solver_support.f90:316-617`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SizeBOut {
+    /// `max_correction`: the signed weighted correction `B(j,k)*correction_weight(j,k)`
+    /// of largest magnitude, or `1d99` when the solve is flailing.
+    pub max_correction: f64,
+    /// `correction_norm`: `sum_corr/num_terms`. Not set when `ierr /= 0`
+    /// (left at `0`).
+    pub correction_norm: f64,
+    /// 1-based zone of `max_correction` (`max_zone`, `0` when none).
+    pub max_zone: usize,
+    /// 1-based variable of `max_correction` (`max_var`, `0` when none).
+    pub max_var: usize,
+    /// `ierr`: `0` or `-1` (a bad correction or a bad sum).
+    pub ierr: i32,
+}
+
+/// `correction_weight(j,k)` of `sizeB`: `1` as set by `eval_equations`
+/// (`star/private/solver_support.f90:127`), replaced for `L`, `u`/`v` and `w`
+/// when they are in the correction limits (`:343-379`). `None` for a skipped
+/// variable (`skip1`-`skip5`, `i_alpha_RTI`; `:342-382, 405-411`). `j` is
+/// 0-based.
+fn size_b_weight(model: &StarModel, j: usize, k: usize) -> Option<f64> {
+    const FRAC: f64 = 0.1;
+    let c = &model.controls;
+    let layout = &model.layout;
+    if layout.i_hp == Some(j) || layout.i_alpha_rti == Some(j) {
+        return None;
+    }
+    if j == layout.i_lum {
+        if !c.include_l_in_correction_limits {
+            return None;
+        }
+        let l_start_1 = model.lum_start.first().copied().unwrap_or(f64::NAN);
+        return Some(1.0 / (FRAC * l_start_1 + model.lum[k].abs()));
+    }
+    if layout.i_u == Some(j) {
+        if c.u_flag && c.include_u_in_correction_limits {
+            return Some(
+                1.0 / (FRAC * model.aux.csound_start[k] + model.u[k].abs()),
+            );
+        }
+        return None;
+    }
+    if layout.i_v == Some(j) {
+        // `u_flag` and `v_flag` exclude each other, so `skip2 = i_v` unless
+        // `v` is in the limits.
+        if c.v_flag && c.include_v_in_correction_limits {
+            return Some(
+                1.0 / (FRAC * model.aux.csound_start[k] + model.v[k].abs()),
+            );
+        }
+        return None;
+    }
+    if layout.i_w == Some(j) {
+        if !(c.rsp2_flag && c.include_w_in_correction_limits) {
+            return None;
+        }
+        // `w(k)`, as packed into `xh(i_w,k)` (`star/private/hydro_vars.f90`).
+        let et = model.aux.rsp.et_rsp[k];
+        let w_k = spyres_math::f_max_mesa(0.0, et).sqrt();
+        return Some(if w_k.abs() < 1.0 {
+            0.0
+        } else {
+            1.0 / (1.0e3 + w_k.abs())
+        });
+    }
+    Some(1.0)
+}
+
+/// `sizeB` (`star/private/solver_support.f90:316-617`) on the scaled
+/// correction `b` (`B`, zone-major `b[k*nvar + j]`, length `nz*nvar`).
+/// Stores `max_abs_xa_corr(k)` in `model.aux.max_abs_xa_corr`. The flailing
+/// history (`abs_max_corr1/2`, `max_var1/2`, `max_zone1/2`) is `tracker`.
+///
+/// # Errors
+/// The `mesa_error` stops of `stop_for_bad_nums`
+/// (`star/private/solver_support.f90:416-424, 476-481`).
+pub fn size_b(
+    model: &mut StarModel,
+    nvar: usize,
+    b: &[f64],
+    x_scale: &[f64],
+    tol_max_correction: f64,
+    tracker: &mut FlailingTracker,
+) -> Result<SizeBOut, crate::controls::StarError> {
+    use crate::controls::StarError;
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    let nz = model.nz;
+    if b.len() < nz * nvar {
+        return Err(StarError::InvalidInput(format!(
+            "sizeB: B has {} entries for nz*nvar = {}",
+            b.len(),
+            nz * nvar
+        )));
+    }
+    let nvar_hydro = nvar.min(model.layout.nvar_hydro);
+    let species = model.species;
+    let x_limit = model.controls.correction_xa_limit;
+    let report = model.controls.output.report_ierr;
+    let stop = model.controls.stop_for_bad_nums;
+    let ignore_species = model.controls.ignore_species_in_max_correction;
+    let burn_or_mix = model.controls.do_burn || model.controls.do_mix;
+    let jmax = if burn_or_mix { nvar } else { nvar_hydro };
+    let name = |model: &StarModel, j: usize| {
+        crate::state::star_utils_ext::model_var_and_equ_names(model)
+            .0
+            .get(j)
+            .cloned()
+            .unwrap_or_default()
+    };
+    if jmax > nvar_hydro && model.xa_start.len() < nz * species {
+        return Err(StarError::InvalidInput(String::from(
+            "sizeB: xa_start is not set",
+        )));
+    }
+    let xa_start =
+        |model: &StarModel, i: usize, k: usize| model.xa_start[k * species + i];
+
+    let mut out = SizeBOut {
+        max_correction: 0.0,
+        correction_norm: 0.0,
+        max_zone: 0,
+        max_var: 0,
+        ierr: 0,
+    };
+    let mut num_terms: i64 = 0;
+    let mut num_xa_terms: i64 = 0;
+    let mut sum_corr = 0.0_f64;
+    let mut sum_xa_corr = 0.0_f64;
+    let mut max_abs_correction = 0.0_f64;
+    let mut found_bad_num = false;
+    let mut found_nan = false;
+    let mut max_abs_xa_corr = std::mem::take(&mut model.aux.max_abs_xa_corr);
+    max_abs_xa_corr.resize(nz, 0.0);
+
+    'cell_loop: for k in 0..nz {
+        let mut max_abs_corr_for_k = 0.0_f64;
+        let mut max_abs_xa_corr_for_k = 0.0_f64;
+        for j in 0..jmax {
+            let Some(w) = size_b_weight(model, j, k) else {
+                continue;
+            };
+            let bw = b[k * nvar + j] * w;
+            // `check_for_bad_nums` (`:412-427`).
+            if !bw.is_finite() {
+                found_bad_num = true;
+                if report {
+                    println!(
+                        "{}{:>12}{}",
+                        fortran_a(
+                            &format!(
+                                "sizeB: bad num for correction {:<80}",
+                                name(model, j)
+                            ),
+                            55
+                        ),
+                        k + 1,
+                        d26_16(bw)
+                    );
+                }
+                if stop {
+                    println!(
+                        "{}{:>12}{:>12}{}",
+                        fortran_a(
+                            &format!(
+                                "{:<80} B(j,k)*s% correction_weight(j,k)",
+                                name(model, j)
+                            ),
+                            55
+                        ),
+                        j + 1,
+                        k + 1,
+                        d26_16(bw)
+                    );
+                    model.aux.max_abs_xa_corr = max_abs_xa_corr;
+                    return Err(crate::solver::support::fatal_bad_num_error(
+                        "sizeB",
+                        "star/private/solver_support.f90:423",
+                    ));
+                }
+                out.max_zone = k + 1;
+                out.max_var = j + 1;
+                break 'cell_loop;
+            }
+            if j >= nvar_hydro && xa_start(model, j - nvar_hydro, k) < x_limit {
+                continue;
+            }
+            let abs_corr = bw.abs();
+            if !abs_corr.is_finite() {
+                found_bad_num = true;
+                if report {
+                    println!(
+                        "{}{:>12}{:>12}{}",
+                        a55("B(j,k)*s% correction_weight(j,k)"),
+                        j + 1,
+                        k + 1,
+                        d26_16(bw)
+                    );
+                }
+                if stop {
+                    found_nan = true;
+                }
+            }
+            let counts = !(j >= nvar_hydro && ignore_species);
+            if abs_corr > max_abs_corr_for_k && counts {
+                max_abs_corr_for_k = abs_corr;
+            }
+            if abs_corr > max_abs_correction && counts {
+                out.max_correction = bw;
+                max_abs_correction = abs_corr;
+                out.max_zone = k + 1;
+                out.max_var = j + 1;
+            }
+            if j >= nvar_hydro {
+                num_xa_terms += 1;
+                sum_xa_corr += abs_corr;
+                if abs_corr > max_abs_xa_corr_for_k {
+                    max_abs_xa_corr_for_k = abs_corr;
+                }
+            } else {
+                num_terms += 1;
+                sum_corr += abs_corr;
+            }
+        }
+        // `num_xa_terms` and `sum_xa_corr` are not reset per cell (`:452-455`,
+        // #251).
+        if num_xa_terms > 0 {
+            num_terms += 1;
+            sum_corr += sum_xa_corr / (num_xa_terms as f64);
+        }
+        if burn_or_mix {
+            // `species_loop` (`:456-497`): the species again (#251).
+            for j in nvar_hydro..nvar {
+                let i = j - model.layout.nvar_hydro;
+                // `correction_weight(j,k) = 1` for species (`:127`).
+                let bw = b[k * nvar + j] * 1.0;
+                if !bw.is_finite() {
+                    found_bad_num = true;
+                    if report {
+                        println!(
+                            "{}{:>12}{:>12}{}",
+                            a55("chem B(j,k)*s% correction_weight(j,k)"),
+                            j + 1,
+                            k + 1,
+                            d26_16(bw)
+                        );
+                    }
+                    if stop {
+                        println!(
+                            "{}{:>12}{:>12}{}",
+                            a55("chem B(j,k)*s% correction_weight(j,k)"),
+                            j + 1,
+                            k + 1,
+                            d26_16(bw)
+                        );
+                        model.aux.max_abs_xa_corr = max_abs_xa_corr;
+                        return Err(
+                            crate::solver::support::fatal_bad_num_error(
+                                "sizeB",
+                                "star/private/solver_support.f90:470",
+                            ),
+                        );
+                    }
+                }
+                if xa_start(model, i, k) >= x_limit {
+                    let abs_corr = bw.abs();
+                    if !ignore_species {
+                        if abs_corr > max_abs_corr_for_k {
+                            max_abs_corr_for_k = abs_corr;
+                        }
+                        if abs_corr > max_abs_correction {
+                            max_abs_correction = abs_corr;
+                            out.max_correction = bw;
+                            out.max_zone = k + 1;
+                            out.max_var = j + 1;
+                        }
+                    }
+                    sum_corr += abs_corr;
+                    num_terms += 1;
+                }
+            }
+        }
+        max_abs_xa_corr[k] = max_abs_xa_corr_for_k;
+    }
+    model.aux.max_abs_xa_corr = max_abs_xa_corr;
+
+    // `:499-506`.
+    if found_bad_num {
+        out.ierr = -1;
+        if found_nan && stop {
+            println!(" found bad num");
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "sizeB",
+                "star/private/solver_support.f90:503",
+            ));
+        }
+        return Ok(out);
+    }
+    // `:508-516`.
+    if !sum_corr.is_finite() {
+        out.ierr = -1;
+        if stop {
+            if report {
+                println!(" sum_corr {sum_corr}");
+            }
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "sizeB",
+                "star/private/solver_support.f90:512",
+            ));
+        }
+        return Ok(out);
+    }
+    // `:518`: integer `num_terms` converted to `real(dp)`.
+    out.correction_norm = sum_corr / (num_terms as f64);
+    if model.controls.solver_show_correction_info {
+        println!(
+            "{}",
+            size_b_show_stuff(model, nvar_hydro, b, x_scale, nvar, &out)?
+        );
+    }
+    // `:537-541`.
+    let abs_corr = max_abs_correction;
+    tracker.shift(abs_corr, out.max_zone, out.max_var);
+    // `:545-554`.
+    if !out.max_correction.is_finite() {
+        out.ierr = -1;
+        if stop {
+            if report {
+                println!(" max_correction {}", out.max_correction);
+            }
+            return Err(crate::solver::support::fatal_bad_num_error(
+                "sizeB",
+                "star/private/solver_support.f90:549",
+            ));
+        }
+        return Ok(out);
+    }
+    // `:556-567`: never true, since `abs_max_corr1 = abs_corr` (#260).
+    if model.aux.solver_iter < 3 {
+        return Ok(out);
+    }
+    if tracker.flailing(abs_corr, tol_max_correction, out.max_zone, out.max_var)
+    {
+        if model.controls.solver_show_correction_info {
+            println!(" give up because diverging");
+        }
+        out.max_correction = 1.0e99;
+    }
+    Ok(out)
+}
+
+/// Fortran `Ew.d` without a scale factor (`0.ddddE+ee`; three exponent
+/// digits without the letter past 99), as `gfortran` writes it.
+pub(crate) fn fortran_e(v: f64, w: usize, d: usize) -> String {
+    if let Some(s) = fortran_infnan(v, w) {
+        return s;
+    }
+    let body = {
+        // `-fno-sign-zero` (`utils/makefile_header:132`): no sign on zero.
+        let sign = if v < 0.0 { "-" } else { "" };
+        let (digits, f_exp) = if v == 0.0 {
+            ("0".repeat(d), 0_i64)
+        } else {
+            let s = format!("{:.*e}", d - 1, v.abs());
+            let (mant, e) = s.split_once('e').unwrap_or((s.as_str(), "0"));
+            let exp: i64 = e.parse().unwrap_or(0);
+            (mant.chars().filter(|&c| c != '.').collect(), exp + 1)
+        };
+        let es = if f_exp < 0 { '-' } else { '+' };
+        let ea = f_exp.unsigned_abs();
+        if ea > 99 {
+            format!("{sign}0.{digits}{es}{ea:03}")
+        } else {
+            format!("{sign}0.{digits}E{es}{ea:02}")
+        }
+    };
+    if body.len() > w {
+        "*".repeat(w)
+    } else {
+        format!("{body:>w$}")
+    }
+}
+
+/// A non-finite value in a numeric edit descriptor of width `w`, as the
+/// MESA SDK `gfortran` 15.2.0 writes it (measured): `NaN`; `Inf` below width
+/// 8 and `Infinity` from 8 (`-Inf` from width 4, `-Infinity` from 9);
+/// asterisks when even the short form does not fit. `None` for a finite
+/// value.
+pub(crate) fn fortran_infnan(v: f64, w: usize) -> Option<String> {
+    if v.is_finite() {
+        return None;
+    }
+    let body = if v.is_nan() {
+        "NaN"
+    } else if v > 0.0 {
+        if w >= 8 {
+            "Infinity"
+        } else {
+            "Inf"
+        }
+    } else if w >= 9 {
+        "-Infinity"
+    } else {
+        "-Inf"
+    };
+    Some(if body.len() > w {
+        "*".repeat(w)
+    } else {
+        format!("{body:>w$}")
+    })
+}
+
+/// Fortran `Aw` output: right-justified, or the leftmost `w` characters.
+pub(crate) fn fortran_a(s: &str, w: usize) -> String {
+    if s.len() > w {
+        s[..w].to_string()
+    } else {
+        format!("{s:>w$}")
+    }
+}
+
+/// The `show_stuff` lines of `sizeB` (`star/private/solver_support.f90:570-600`):
+/// a header at `solver_iter == 1`, then the variable and zone of the largest
+/// correction.
+///
+/// # Errors
+/// An explicit error when `max_zone = 0` or `max_var = 0`: upstream then reads
+/// `B(0,0)` (#1683).
+fn size_b_show_stuff(
+    model: &StarModel,
+    nvar_hydro: usize,
+    b: &[f64],
+    x_scale: &[f64],
+    nvar: usize,
+    out: &SizeBOut,
+) -> Result<String, crate::controls::StarError> {
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    if model.aux.solver_iter == 1 {
+        text.push('\n');
+        for h in ["model", "iter", "var", "zone"] {
+            text.push_str(&fortran_a(h, 7));
+        }
+        for h in [
+            "corr norm",
+            "max corr",
+            "xscale",
+            "dx",
+            "new-prev",
+            "new",
+            "prev",
+            "mass loc",
+            "log dt/yr",
+            "lgE",
+            "lgT",
+            "lgRho",
+        ] {
+            text.push_str(&fortran_a(h, 16));
+        }
+        text.push('\n');
+    }
+    if out.max_zone == 0 || out.max_var == 0 {
+        return Err(crate::controls::StarError::InvalidInput(String::from(
+            "sizeB: solver_show_correction_info with no correction above 0 \
+             reads B(0,0) (star/private/solver_support.f90:582-591, #1683)",
+        )));
+    }
+    let k = out.max_zone - 1;
+    let j = out.max_var - 1;
+    let prev = if j >= nvar_hydro {
+        model.xa_start[k * model.species + (j - nvar_hydro)]
+    } else {
+        model.xh_start[k * model.layout.nvar_hydro + j]
+    };
+    let bw = b[k * nvar + j] * size_b_weight(model, j, k).unwrap_or(1.0);
+    let xs = x_scale[k * nvar + j];
+    let dx = bw * xs;
+    let new = prev + dx;
+    let name = crate::state::star_utils_ext::model_var_and_equ_names(model)
+        .0
+        .get(j)
+        .cloned()
+        .unwrap_or_default();
+    let ln10 = spyres_const::LN10;
+    let _ = write!(
+        text,
+        "{:>7}{:>7}{}{:>7}",
+        model.model_number,
+        model.aux.solver_iter,
+        fortran_a(name.trim(), 7),
+        k + 1
+    );
+    for v in [
+        out.correction_norm,
+        bw,
+        xs,
+        dx,
+        new - prev,
+        new,
+        prev,
+        model.m[k] / spyres_const::M_SUN,
+        spyres_math::log10(model.dt / spyres_const::SECYER),
+        model.ln_e[k] / ln10,
+        model.ln_t[k] / ln10,
+        model.lnd[k] / ln10,
+    ] {
+        text.push_str(&fortran_e(v, 16, 8));
+    }
+    Ok(text)
 }
 
 /// Computes `(correction_norm, max_correction, arg_max_zone_var)` with full
@@ -232,8 +923,12 @@ pub fn compute_model_correction_norms_with_argmax(
     compute_model_correction_norms_in_solver(model, nz, nvar, dx_scaled, None)
 }
 
-/// Internal `sizeB` evaluator supporting optional `(solver_iter, tol_max_corr, tracker)`
-/// for the 3-iteration diverging-correction check (`solver_support.f90:539-567`).
+/// `(correction_norm, |max_correction|, arg_max_zone_var)` from [`size_b`]
+/// on a copy of `model` (`star/private/solver_support.f90:316-617`), for
+/// callers outside the Newton loop. A non-zero `ierr` or a `mesa_error` stop
+/// gives `(NaN, NaN, loc)`; the location is 0-based, `None` when no
+/// correction exceeds 0. `flailing` supplies `(solver_iter, tol_max_correction,
+/// tracker)`. The `solver_show_correction_info` lines are not written.
 #[must_use]
 pub fn compute_model_correction_norms_in_solver(
     model: &StarModel,
@@ -242,178 +937,29 @@ pub fn compute_model_correction_norms_in_solver(
     dx_scaled: &[f64],
     flailing: Option<(usize, f64, &mut FlailingTracker)>,
 ) -> (f64, f64, Option<(usize, usize)>) {
-    if nz == 0 || nvar == 0 || dx_scaled.len() < nz * nvar {
-        let (cn, mc, idx) = compute_vector_norms_with_argmax(dx_scaled);
-        return (
-            cn,
-            mc,
-            idx.map(|flat| (flat / nvar.max(1), flat % nvar.max(1))),
-        );
-    }
-
-    for (flat, &val) in dx_scaled[..nz * nvar].iter().enumerate() {
-        if !val.is_finite() {
-            return (f64::NAN, f64::NAN, Some((flat / nvar, flat % nvar)));
+    let mut m = model.clone();
+    m.nz = nz;
+    m.controls.solver_show_correction_info = false;
+    let mut local = FlailingTracker::default();
+    let (tol, tracker) = match flailing {
+        Some((iter, tol, tracker)) => {
+            m.aux.solver_iter = iter;
+            (tol, tracker)
         }
-    }
-
-    let c = &model.controls;
-    let layout = &model.layout;
-    let nvar_hydro = layout.nvar_hydro.min(nvar);
-    // `sizeB` checks `s% do_burn .or. s% do_mix`
-    // (`star/private/solver_support.f90:400, 466`).
-    let include_chem = nvar > nvar_hydro && (c.do_burn || c.do_mix);
-    let lum_surf_start = model
-        .lum_start
-        .first()
-        .copied()
-        .unwrap_or_else(|| model.lum.first().copied().unwrap_or(0.0));
-
-    let mut sum_corr = 0.0_f64;
-    let mut max_corr = 0.0_f64;
-    let mut max_loc: Option<(usize, usize)> = None;
-    let mut num_terms = 0_usize;
-
-    // Upstream MESA `26.4.1` `sizeB` (`solver_support.f90:387-388, 452-501`):
-    // `num_xa_terms` and `sum_xa_corr` are initialized once outside `cell_loop`
-    // rather than reset per zone, and `species_loop` (`:466-501`) adds each
-    // qualifying species a second time. Reproduced verbatim for `26.4.1` parity.
-    let mut num_xa_terms = 0_usize;
-    let mut sum_xa_corr = 0.0_f64;
-
-    for k in 0..nz {
-        let base = k * nvar;
-        for j in 0..nvar_hydro {
-            // `skip4 = s% i_Hp` and `j == s% i_alpha_RTI` are always
-            // skipped (`star/private/solver_support.f90:380, 405-411`).
-            if layout.i_hp == Some(j) || layout.i_alpha_rti == Some(j) {
-                continue;
-            }
-            let weight = if j == layout.i_lum {
-                if !c.include_l_in_correction_limits {
-                    continue;
-                }
-                let denom = 0.1 * lum_surf_start + model.lum[k].abs();
-                if denom == 0.0 {
-                    0.0
-                } else {
-                    1.0 / denom
-                }
-            } else if layout.i_v == Some(j) {
-                if !c.include_v_in_correction_limits {
-                    continue;
-                }
-                let cs_s = model
-                    .aux
-                    .csound_start
-                    .get(k)
-                    .copied()
-                    .unwrap_or(model.csound[k]);
-                let denom =
-                    0.1 * cs_s + model.v.get(k).copied().unwrap_or(0.0).abs();
-                if denom == 0.0 {
-                    0.0
-                } else {
-                    1.0 / denom
-                }
-            } else if layout.i_u == Some(j) {
-                if !c.include_u_in_correction_limits {
-                    continue;
-                }
-                let cs_s = model
-                    .aux
-                    .csound_start
-                    .get(k)
-                    .copied()
-                    .unwrap_or(model.csound[k]);
-                let denom =
-                    0.1 * cs_s + model.u.get(k).copied().unwrap_or(0.0).abs();
-                if denom == 0.0 {
-                    0.0
-                } else {
-                    1.0 / denom
-                }
-            } else if layout.i_w == Some(j) {
-                // `star/private/solver_support.f90:368-379`.
-                if !c.rsp2_flag || !c.include_w_in_correction_limits {
-                    continue;
-                }
-                let et = model.aux.rsp.et_rsp.get(k).copied().unwrap_or(0.0);
-                let w_k = (if et < 0.0 { 0.0 } else { et }).sqrt();
-                if w_k.abs() < 1.0 {
-                    0.0
-                } else {
-                    1.0 / (1.0e3 + w_k.abs())
-                }
-            } else {
-                1.0
-            };
-
-            let abs_corr = (dx_scaled[base + j] * weight).abs();
-            if !abs_corr.is_finite() {
-                return (f64::NAN, f64::NAN, Some((k, j)));
-            }
-            sum_corr += abs_corr;
-            num_terms += 1;
-            if abs_corr > max_corr {
-                max_corr = abs_corr;
-                max_loc = Some((k, j));
-            }
-        }
-
-        if include_chem {
-            // Upstream MESA `26.4.1` `sizeB` (`solver_support.f90:387, 389,
-            // 452-501`, `#251` under `#169`): `num_xa_terms` and `sum_xa_corr`
-            // are accumulated across zones without resetting per cell, and
-            // `species_loop` adds qualifying species a second time. Reproduced
-            // verbatim for `26.4.1` parity.
-            let n_chem = (nvar - nvar_hydro).min(model.species);
-            for sp in 0..n_chem {
-                let xa_s = model
-                    .xa_start
-                    .get(k * model.species + sp)
-                    .copied()
-                    .unwrap_or_else(|| model.xa[k * model.species + sp]);
-                if xa_s >= c.correction_xa_limit {
-                    num_xa_terms += 1;
-                    sum_xa_corr += dx_scaled[base + nvar_hydro + sp].abs();
-                }
-            }
-            if num_xa_terms > 0 {
-                sum_corr += sum_xa_corr / (num_xa_terms as f64);
-                num_terms += 1;
-            }
-            for sp in 0..n_chem {
-                let xa_s = model
-                    .xa_start
-                    .get(k * model.species + sp)
-                    .copied()
-                    .unwrap_or_else(|| model.xa[k * model.species + sp]);
-                if xa_s < c.correction_xa_limit {
-                    continue;
-                }
-                let ivar = nvar_hydro + sp;
-                let abs_corr = dx_scaled[base + ivar].abs();
-                sum_corr += abs_corr;
-                num_terms += 1;
-                if !c.ignore_species_in_max_correction && abs_corr > max_corr {
-                    max_corr = abs_corr;
-                    max_loc = Some((k, ivar));
-                }
-            }
-        }
-    }
-
-    let corr_norm = if num_terms == 0 {
-        0.0
-    } else {
-        sum_corr / (num_terms as f64)
+        None => (f64::INFINITY, &mut local),
     };
-    if let Some((solver_iter, tol_max_corr, tracker)) = flailing {
-        max_corr =
-            tracker.observe(solver_iter, tol_max_corr, max_corr, max_loc);
+    match size_b(&mut m, nvar, dx_scaled, &[], tol, tracker) {
+        Ok(sb) => {
+            let loc = (sb.max_zone > 0 && sb.max_var > 0)
+                .then(|| (sb.max_zone - 1, sb.max_var - 1));
+            if sb.ierr == 0 {
+                (sb.correction_norm, sb.max_correction.abs(), loc)
+            } else {
+                (f64::NAN, f64::NAN, loc)
+            }
+        }
+        Err(_) => (f64::NAN, f64::NAN, None),
     }
-    (corr_norm, max_corr, max_loc)
 }
 
 /// Computes `(correction_norm, max_correction)` with full upstream `sizeB`
@@ -560,7 +1106,30 @@ pub fn active_residual_tolerances_with_gold(
     level: u8,
     iter: usize,
 ) -> (f64, f64) {
-    let (it2, it3, rn1, mr1, rn2, mr2, rn3, mr3) = match level {
+    let (it2, it3, rn1, mr1, rn2, mr2, rn3, mr3) =
+        residual_tolerance_schedule(c, doing_relax, level);
+    if iter >= it2 {
+        if iter < it3 {
+            (rn2, mr2)
+        } else {
+            (rn3, mr3)
+        }
+    } else {
+        (rn1, mr1)
+    }
+}
+
+/// The residual tolerance schedule of `do_solver_work`
+/// (`star_solver.f90:196-236`): `(iter_for_resid_tol2, iter_for_resid_tol3,
+/// tol_residual_norm1, tol_max_residual1, tol_residual_norm2,
+/// tol_max_residual2, tol_residual_norm3, tol_max_residual3)`.
+#[must_use]
+pub fn residual_tolerance_schedule(
+    c: &crate::controls::StarControls,
+    doing_relax: bool,
+    level: u8,
+) -> (usize, usize, f64, f64, f64, f64, f64, f64) {
+    match level {
         2 => (
             c.gold2_iter_for_resid_tol2,
             c.gold2_iter_for_resid_tol3,
@@ -633,16 +1202,6 @@ pub fn active_residual_tolerances_with_gold(
             c.tol_residual_norm3,
             c.tol_max_residual3,
         ),
-    };
-
-    if iter >= it2 {
-        if iter < it3 {
-            (rn2, mr2)
-        } else {
-            (rn3, mr3)
-        }
-    } else {
-        (rn1, mr1)
     }
 }
 

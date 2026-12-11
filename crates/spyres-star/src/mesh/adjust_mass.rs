@@ -71,8 +71,9 @@ pub fn compute_delta_m(
 /// change (`star/private/evolve.f90:599-604`).
 fn reset_zero_mass_change_state(model: &mut StarModel) {
     model.aux.k_const_mass = 0;
-    model.aux.k_for_test_cpt_abs_mdot_div_l = 1;
     model.k_below_just_added = 1;
+    // `star/private/adjust_mass.f90:214`.
+    model.run_counters.k_for_test_cpt_absmdot_div_l = 1;
     model.eps_mdot.fill(0.0);
     model.aux.step_hist.clear_adjust_mass_energy_fields();
 }
@@ -599,17 +600,16 @@ fn do_adjust_mass_core(
     }
     let xa_old = model.xa.clone();
 
-    // `k_for_test_CpT_absMdot_div_L` (`star/private/adjust_mass.f90:343-351`),
-    // 1-based, from the revised `dq`.
-    let xq_for_cpt_abs_mdot_div_l = delta_m.abs() / new_xmstar;
-    model.aux.k_for_test_cpt_abs_mdot_div_l = nz;
+    // `star/private/adjust_mass.f90:350-358` (1-based).
+    let xq_for_cpt_absmdot_div_l = delta_m.abs() / new_xmstar;
+    model.run_counters.k_for_test_cpt_absmdot_div_l = nz as i64;
     let mut sum_dq = 0.0_f64;
-    for (k, &dq_k) in model.dq[..nz].iter().enumerate() {
-        if sum_dq >= xq_for_cpt_abs_mdot_div_l {
-            model.aux.k_for_test_cpt_abs_mdot_div_l = k + 1;
+    for k in 0..nz {
+        if sum_dq >= xq_for_cpt_absmdot_div_l {
+            model.run_counters.k_for_test_cpt_absmdot_div_l = k as i64 + 1;
             break;
         }
-        sum_dq += dq_k;
+        sum_dq += model.dq[k];
     }
 
     // `k_below_just_added` (`adjust_mass.f90:360-370`, 0-based).

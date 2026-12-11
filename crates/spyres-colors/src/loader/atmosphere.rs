@@ -11,6 +11,7 @@ use crate::sed_cube::{builtin_sed_cube_arc, SedCube};
 use crate::types::ColorsError;
 use crate::utils::interp_linear_internal;
 
+use super::list_read::{read_one_real, read_pairs, truncate_chars};
 use super::paths::{
     is_canon_builtin_key, resolve_colors_path, CANON_KURUCZ_ATM, CANON_VEGA_SED,
 };
@@ -47,7 +48,7 @@ pub(super) fn load_stellar_atmosphere(
             let (lu_meta_min, lu_meta_max) =
                 iter_min_max(lu_meta.iter().copied());
             let cube_path = dir.join("flux_cube.bin");
-            let cube = if cube_path.is_file() {
+            let cube = if flux_cube_usable(&cube_path) {
                 load_or_cached_flux_cube(&cube_path)?
             } else {
                 Arc::new(load_atmosphere_from_sed_files(&dir, &entries)?)
@@ -84,6 +85,39 @@ pub(super) fn load_stellar_atmosphere(
     }
 }
 
+/// Whether `load_flux_cube` (`colors/private/colors_utils.f90:568-681`)
+/// keeps the binary cube: the file opens, its four `int32` dimensions are
+/// read and positive, and its size is the header plus the four grids and
+/// the flux payload in `float64` (`:582-618`). Otherwise upstream sets
+/// `cube_loaded = .false.` and the SEDs are read file by file. An
+/// allocation failure, upstream's other fallback (`:622-631`), has no
+/// counterpart here.
+fn flux_cube_usable(path: &Path) -> bool {
+    let Ok(mut f) = fs::File::open(path) else {
+        return false;
+    };
+    let mut header = [0u8; 16];
+    if std::io::Read::read_exact(&mut f, &mut header).is_err() {
+        return false;
+    }
+    let dims: Vec<i128> = header
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| i128::from(i32::from_le_bytes(c)))
+        .collect();
+    if dims.iter().any(|&d| d <= 0) {
+        return false;
+    }
+    let Ok(meta) = f.metadata() else {
+        // `inquire` failed: upstream skips the size check (`:604`).
+        return true;
+    };
+    let cells = dims[0] * dims[1] * dims[2] * dims[3];
+    let expected = 16 + 8 * (dims[0] + dims[1] + dims[2] + dims[3] + cells);
+    i128::from(meta.len()) == expected
+}
+
 fn load_or_cached_flux_cube(path: &Path) -> Result<Arc<SedCube>, ColorsError> {
     let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
     let byte_len = fs::metadata(&canon)
@@ -109,15 +143,40 @@ fn load_or_cached_flux_cube(path: &Path) -> Result<Arc<SedCube>, ColorsError> {
     Ok(loaded)
 }
 
+/// One row of an atmosphere grid's `lookup_table.csv` (`load_lookup_table`
+/// outputs `out_file_names`, `out_teff`, `out_logg`, `out_meta`).
 #[derive(Debug, Clone)]
-pub(super) struct LookupRow {
-    pub(super) file_name: String,
-    pub(super) teff: f64,
-    pub(super) logg: f64,
-    pub(super) meta: f64,
+pub struct LookupRow {
+    /// SED file name, the row's first token trimmed of trailing blanks.
+    pub file_name: String,
+    /// Effective temperature (K).
+    pub teff: f64,
+    /// $\log_{10} g$ (cgs).
+    pub logg: f64,
+    /// Metallicity.
+    pub meta: f64,
 }
 
-pub(super) fn load_lookup_table_entries(
+/// `load_lookup_table` (`colors/private/colors_utils.f90:220-401`): the
+/// atmosphere grid's `lookup_table.csv`, one row per data record.
+///
+/// Records are read into `character(len=512)` and split at commas into
+/// `character(len=100)` tokens (`split_line`, `:357-378`). Record 1 holds the
+/// column names, matched exactly after trimming blanks (`get_column_index`,
+/// `:339-355`) against upstream's name variants in order (`:251-273`). Every
+/// later record is a row (`:275-281`): its first token is the SED file name
+/// (`:295`), and each found column is read list-directed, with a blank or
+/// `""` token or a failed read giving `-999` for `logg` and `0` for `meta` and
+/// `teff`, the values also used when the column is absent (`:297-332`).
+///
+/// # Errors
+/// [`ColorsError::IoError`] if the file cannot be read (`mesa_error`,
+/// `:236-240`); [`ColorsError::InvalidData`] if it has no header record
+/// (`mesa_error`, `:242-246`), if a row has fewer tokens than a found
+/// column's index (an out-of-bounds read upstream), if a read leaves the
+/// value unset (a null value or a slash; the array entry stays unset
+/// upstream), both #1288, or if there are no rows.
+pub fn load_lookup_table_entries(
     lookup_path: &Path,
 ) -> Result<Vec<LookupRow>, ColorsError> {
     let text =
@@ -125,22 +184,22 @@ pub(super) fn load_lookup_table_entries(
             path: lookup_path.display().to_string(),
             detail: e.to_string(),
         })?;
-    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
-    let Some(raw_header) = lines.next() else {
+    let label = lookup_path.display().to_string();
+    let mut records = text.lines();
+    let Some(header_rec) = records.next() else {
         return Err(ColorsError::InvalidData {
             context: "load_lookup_table_entries",
-            detail: format!("empty lookup table '{}'", lookup_path.display()),
+            detail: format!(
+                "could not read the header line of '{label}' \
+                 (colors/private/colors_utils.f90:242-246)"
+            ),
         });
     };
-    let header_line = raw_header.trim_start_matches('#');
-    let headers: Vec<String> = header_line
-        .split(',')
-        .map(|h| h.trim().to_ascii_lowercase())
-        .collect();
-    let find_col = |aliases: &[&str]| -> Option<usize> {
-        aliases
+    let headers = split_line(header_rec);
+    let find_col = |names: &[&str]| -> Option<usize> {
+        names
             .iter()
-            .find_map(|alias| headers.iter().position(|h| h == alias))
+            .find_map(|name| headers.iter().position(|h| h.trim() == *name))
     };
     let logg_col = find_col(&["logg", "log_g", "log(g)", "log10g", "log10_g"]);
     let teff_col =
@@ -160,79 +219,69 @@ pub(super) fn load_lookup_table_entries(
     ]);
 
     let mut rows = Vec::new();
-    for (row_idx, line) in lines.enumerate() {
-        if line.starts_with('#') {
-            continue;
-        }
-        let cols: Vec<&str> = line.split(',').map(str::trim).collect();
-        if cols.is_empty() || cols[0].is_empty() {
-            continue;
-        }
-        let parse_col = |col_opt: Option<usize>,
-                         col_name: &str,
-                         default: f64|
+    for (k, rec) in records.enumerate() {
+        let columns = split_line(rec);
+        let row = k + 1;
+        let cell = |col: Option<usize>,
+                    name: &str,
+                    default: f64|
          -> Result<f64, ColorsError> {
-            let Some(idx) = col_opt else {
+            let Some(idx) = col else {
                 return Ok(default);
             };
-            let raw =
-                cols.get(idx).ok_or_else(|| ColorsError::InvalidData {
+            let tok =
+                columns.get(idx).ok_or_else(|| ColorsError::InvalidData {
                     context: "load_lookup_table_entries",
                     detail: format!(
-                        "missing '{col_name}' column (index {idx}) on row {} \
-                     in '{}'",
-                        row_idx + 1,
-                        lookup_path.display()
-                    ),
+                    "row {row} of '{label}' has {} columns but '{name}' is \
+                     column {}: an out-of-bounds read upstream \
+                     (colors/private/colors_utils.f90:297-332, #1288)",
+                    columns.len(),
+                    idx + 1
+                ),
                 })?;
-            let tok = raw.trim_matches('"').trim();
-            if tok.is_empty() {
-                return Err(ColorsError::InvalidData {
-                    context: "load_lookup_table_entries",
-                    detail: format!(
-                        "empty '{col_name}' value on row {} in '{}'",
-                        row_idx + 1,
-                        lookup_path.display()
-                    ),
-                });
+            let tok = tok.trim();
+            if tok.is_empty() || tok == "\"\"" {
+                return Ok(default);
             }
-            let val =
-                tok.parse::<f64>().map_err(|e| ColorsError::InvalidData {
+            match read_one_real(tok) {
+                Ok(Some(v)) => Ok(v),
+                Err(()) => Ok(default),
+                Ok(None) => Err(ColorsError::InvalidData {
                     context: "load_lookup_table_entries",
                     detail: format!(
-                        "invalid '{col_name}' value '{tok}' on row {} in \
-                         '{}': {e}",
-                        row_idx + 1,
-                        lookup_path.display()
+                        "'{name}' token '{tok}' on row {row} of '{label}' \
+                         reads no value, so upstream leaves the entry unset \
+                         (colors/private/colors_utils.f90:297-332, #1288)"
                     ),
-                })?;
-            if !val.is_finite() {
-                return Err(ColorsError::InvalidData {
-                    context: "load_lookup_table_entries",
-                    detail: format!(
-                        "non-finite '{col_name}' value '{tok}' on row {} in \
-                         '{}'",
-                        row_idx + 1,
-                        lookup_path.display()
-                    ),
-                });
+                }),
             }
-            Ok(val)
         };
         rows.push(LookupRow {
-            file_name: cols[0].trim_matches('"').to_string(),
-            teff: parse_col(teff_col, "teff", 0.0)?,
-            logg: parse_col(logg_col, "logg", -999.0)?,
-            meta: parse_col(meta_col, "meta", 0.0)?,
+            file_name: columns[0].trim_end().to_string(),
+            logg: cell(logg_col, "logg", -999.0)?,
+            meta: cell(meta_col, "meta", 0.0)?,
+            teff: cell(teff_col, "teff", 0.0)?,
         });
     }
     if rows.is_empty() {
         return Err(ColorsError::InvalidData {
             context: "load_lookup_table_entries",
-            detail: format!("no rows in '{}'", lookup_path.display()),
+            detail: format!("no rows in '{label}'"),
         });
     }
     Ok(rows)
+}
+
+/// `split_line` (`colors_utils.f90:357-378`) on a record read into
+/// `character(len=512)`: the comma-separated tokens, each kept to its first
+/// 100 characters as `character(len=100)` holds them. The last token runs
+/// to the end of the 512-character buffer.
+fn split_line(rec: &str) -> Vec<String> {
+    let line = truncate_chars(rec, 512);
+    line.split(',')
+        .map(|t| truncate_chars(t, 100).to_string())
+        .collect()
 }
 
 fn iter_min_max(vals: impl Iterator<Item = f64>) -> (f64, f64) {
@@ -243,17 +292,6 @@ fn iter_min_max(vals: impl Iterator<Item = f64>) -> (f64, f64) {
         max_v = max_v.max(v);
     }
     (min_v, max_v)
-}
-
-pub(super) fn parse_fortran_f64(
-    tok: &str,
-) -> Result<f64, std::num::ParseFloatError> {
-    if tok.contains(['d', 'D']) {
-        let owned = tok.replace(['d', 'D'], "e");
-        owned.parse::<f64>()
-    } else {
-        tok.parse::<f64>()
-    }
 }
 
 pub(super) fn unique_sorted_axis(
@@ -280,72 +318,38 @@ pub(super) fn unique_sorted_axis(
     out
 }
 
-/// Parses a stellar SED spectrum file `(wavelength, flux)` skipping blank
-/// lines and `#` comments (`colors/private/colors_utils.f90:406-458`).
+/// `load_sed` (`colors/private/colors_utils.f90:406-458`): the stellar
+/// atmosphere SED `(wavelength, flux)` at `path`.
+///
+/// The leading records whose first character is `#` are the header
+/// (`:424-429`). Every record after them is counted as a data row, the first
+/// non-header record included (`:431-437`), and the pairs are read
+/// list-directed from the first non-header record (`read_pairs`). A file
+/// of header records only counts one data row (`n_rows = 1`, `:432`).
 ///
 /// # Errors
-/// Parses a stellar atmosphere SED file `(wavelength, flux)` (`colors/private/colors_utils.f90:416-455`).
-///
-/// Matches Fortran `load_sed` by skipping leading `#` lines, then requiring
-/// every subsequent line to parse cleanly as two Fortran floating-point columns
-/// instead of returning an uninitialized tail on blank, comment, or malformed
-/// rows (`#1288`).
-///
-/// # Errors
-/// Returns [`ColorsError::IoError`] if the file cannot be read or
-/// [`ColorsError::InvalidData`] if a non-header line is blank/malformed or fewer
-/// than 2 rows are parsed.
+/// [`ColorsError::IoError`] if the file cannot be read (`mesa_error`,
+/// `:417-421`); [`ColorsError::InvalidData`] if the pairs read are not the
+/// counted rows (upstream leaves array entries unset, #1288) or fewer than 2
+/// pairs are read.
 pub fn load_sed_file(path: &Path) -> Result<(Vec<f64>, Vec<f64>), ColorsError> {
     let text = fs::read_to_string(path).map_err(|e| ColorsError::IoError {
         path: path.display().to_string(),
         detail: e.to_string(),
     })?;
-    let mut waves = Vec::new();
-    let mut fluxes = Vec::new();
-    let mut in_header = true;
-    for (idx, raw) in text.lines().enumerate() {
-        let line_no = idx + 1;
-        if in_header && raw.starts_with('#') {
-            continue;
-        }
-        in_header = false;
-        let line = raw.trim();
-        let mut toks = line
-            .split(|c: char| c == ',' || c.is_ascii_whitespace())
-            .filter(|t| !t.is_empty());
-        let (Some(w_str), Some(f_str)) = (toks.next(), toks.next()) else {
-            return Err(ColorsError::InvalidData {
-                context: "load_sed_file",
-                detail: format!(
-                    "malformed or blank row at line {line_no} in SED '{}' (Fortran colors/private/colors_utils.f90:416-455 leaves uninitialized tail; #1288)",
-                    path.display()
-                ),
-            });
-        };
-        let w = parse_fortran_f64(w_str).map_err(|e| ColorsError::InvalidData {
-            context: "load_sed_file",
-            detail: format!(
-                "invalid wavelength '{w_str}' at line {line_no} in SED '{}' (colors/private/colors_utils.f90:448-454; #1288): {e}",
-                path.display()
-            ),
-        })?;
-        let fl = parse_fortran_f64(f_str).map_err(|e| ColorsError::InvalidData {
-            context: "load_sed_file",
-            detail: format!(
-                "invalid flux '{f_str}' at line {line_no} in SED '{}' (colors/private/colors_utils.f90:448-454; #1288): {e}",
-                path.display()
-            ),
-        })?;
-        waves.push(w);
-        fluxes.push(fl);
-    }
+    let records: Vec<&str> = text.lines().collect();
+    let header_lines = records
+        .iter()
+        .take_while(|r| r.as_bytes().first() == Some(&b'#'))
+        .count();
+    let n_rows = (records.len() - header_lines).max(1);
+    let label = path.display().to_string();
+    let (waves, fluxes) =
+        read_pairs(records, header_lines, n_rows, "load_sed_file", &label)?;
     if waves.len() < 2 {
         return Err(ColorsError::InvalidData {
             context: "load_sed_file",
-            detail: format!(
-                "SED '{}' has fewer than 2 data rows",
-                path.display()
-            ),
+            detail: format!("SED '{label}' has fewer than 2 data rows"),
         });
     }
     Ok((waves, fluxes))
@@ -452,78 +456,42 @@ pub(super) fn load_optional_vega(
     }
 }
 
-/// Parses a reference Vega SED file `(wavelength, flux)` unconditionally
-/// skipping physical line 1 (`colors/private/colors_utils.f90:121-163`).
+/// `load_vega_sed` (`colors/private/colors_utils.f90:121-163`): the Vega
+/// reference SED `(wavelength, flux)` at `path`.
 ///
-/// Every line after line 1 must parse as two Fortran floating-point columns
-/// rather than skipping blank/comment/short rows whose Fortran allocation
-/// leaves an uninitialized tail (`#1288`).
+/// Record 1 is a header and is always skipped (`:134-138, 148`). Every later
+/// record is counted as a data row (`:140-145`) and the pairs are read
+/// list-directed from record 2, extra columns ignored (`read_pairs`).
 ///
 /// # Errors
-/// Returns [`ColorsError::IoError`] if the file cannot be read or
-/// [`ColorsError::InvalidData`] if the header line is missing, a data row is
-/// blank/malformed, or fewer than 2 rows remain.
+/// [`ColorsError::IoError`] if the file cannot be read (`mesa_error`,
+/// `:128-132`); [`ColorsError::InvalidData`] if it has no header record
+/// (`mesa_error`, `:134-138`), if the pairs read are not the counted rows
+/// (upstream leaves array entries unset, #1288), or if fewer than 2 pairs
+/// are read.
 pub fn load_vega_file(path: &Path) -> Result<VegaSpectrum, ColorsError> {
     let text = fs::read_to_string(path).map_err(|e| ColorsError::IoError {
         path: path.display().to_string(),
         detail: e.to_string(),
     })?;
-    // Match `colors/private/colors_utils.f90:134-160`: unconditionally skip
-    // physical line 1, then parse every remaining line with Fortran `d`/`D`
-    // exponents (failing loudly instead of leaving uninitialized tails).
-    let mut lines = text.lines().enumerate();
-    if lines.next().is_none() {
+    let records: Vec<&str> = text.lines().collect();
+    let label = path.display().to_string();
+    if records.is_empty() {
         return Err(ColorsError::InvalidData {
             context: "load_vega_file",
             detail: format!(
-                "empty Vega SED '{}': missing header line (colors/private/colors_utils.f90:134-138; #1288)",
-                path.display()
+                "could not read the header of Vega SED '{label}' \
+                 (colors/private/colors_utils.f90:134-138)"
             ),
         });
     }
-    let mut wavelengths = Vec::new();
-    let mut fluxes = Vec::new();
-    for (idx, raw) in lines {
-        let line_no = idx + 1;
-        let line = raw.trim();
-        let mut toks = line
-            .split(|c: char| c == ',' || c.is_ascii_whitespace())
-            .filter(|t| !t.is_empty());
-        let (Some(w_s), Some(f_s)) = (toks.next(), toks.next()) else {
-            return Err(ColorsError::InvalidData {
-                context: "load_vega_file",
-                detail: format!(
-                    "malformed or blank row at line {line_no} in Vega SED '{}' (Fortran colors/private/colors_utils.f90:140-160 leaves uninitialized tail; #1288)",
-                    path.display()
-                ),
-            });
-        };
-        let w =
-            parse_fortran_f64(w_s).map_err(|e| ColorsError::InvalidData {
-                context: "load_vega_file",
-                detail: format!(
-                    "invalid wavelength '{w_s}' at line {line_no} in '{}' (colors/private/colors_utils.f90:154-160; #1288): {e}",
-                    path.display()
-                ),
-            })?;
-        let fl =
-            parse_fortran_f64(f_s).map_err(|e| ColorsError::InvalidData {
-                context: "load_vega_file",
-                detail: format!(
-                    "invalid flux '{f_s}' at line {line_no} in '{}' (colors/private/colors_utils.f90:154-160; #1288): {e}",
-                    path.display()
-                ),
-            })?;
-        wavelengths.push(w);
-        fluxes.push(fl);
-    }
+    let n_rows = records.len() - 1;
+    let (wavelengths, fluxes) =
+        read_pairs(records, 1, n_rows, "load_vega_file", &label)?;
     if wavelengths.len() < 2 {
         return Err(ColorsError::InvalidData {
             context: "load_vega_file",
-            detail: format!(
-                "Vega SED '{}' contains fewer than 2 rows",
-                path.display()
-            ),
+            detail: format!("Vega SED '{label}' contains fewer than 2 rows"),
         });
     }
     Ok(VegaSpectrum {

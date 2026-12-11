@@ -286,6 +286,9 @@ fn run_astero_search_case(
 ) -> Result<CaseRunReport, StarError> {
     let t0 = Instant::now();
     let case_dir = staging.staged_dir.as_path();
+    // One `./star` process for the whole search: one rates state (#1656).
+    let _rates_run =
+        spyres_star::micro::rates_run::RatesRunScope::enter_from_env()?;
     let ctrl =
         parse_astero_search_controls_with_options(case_dir, inlist_opts)?;
 

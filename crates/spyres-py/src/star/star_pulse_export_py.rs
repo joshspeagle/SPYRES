@@ -8,8 +8,8 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use spyres_star::{
     build_pulse_points, eval_center_parabolic, export_cafein, export_fgong,
-    export_gr1d, export_gsm, export_gyre, export_osc, export_pulse_by_format,
-    export_saio, export_stella_pair, parse_stella_abn, parse_stella_hyd,
+    export_gsm, export_gyre, export_osc, export_stella_pair, parse_stella_abn,
+    parse_stella_hyd,
     run_stella_from_hyd_abn, solve_adipls_fgong_modes, solve_gyre_mesa_modes,
     FeII5169EtaTable, StellaExportOptions,
 };
@@ -146,16 +146,25 @@ pub fn star_export_gsm(
     py.detach(|| export_gsm(&model.inner, add_center_point).into_bytes())
 }
 
-/// Exports `model` in `SAIO` ASCII format (`pulse_saio.f90`).
+/// Exports `model` in `SAIO` ASCII format (`get_saio_data` and
+/// `write_saio_data`, `star/private/pulse_saio.f90`). Raises where upstream
+/// reads the unset `kap` (`pulse_saio.f90:246`; #169).
 #[pyfunction]
-#[pyo3(signature = (model, add_center_point = true))]
+#[pyo3(signature = (model, keep_surface_point = false, add_atmosphere = false))]
 pub fn star_export_saio(
     py: Python<'_>,
     model: &PyStarModel,
-    add_center_point: bool,
+    keep_surface_point: bool,
+    add_atmosphere: bool,
 ) -> PyResult<String> {
-    py.detach(|| export_saio(&model.inner, add_center_point, true))
-        .map_err(|e| PyValueError::new_err(e.to_string()))
+    py.detach(|| {
+        spyres_star::pulse::saio::export_saio_strict(
+            &model.inner,
+            keep_surface_point,
+            add_atmosphere,
+        )
+    })
+    .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
 /// Exports `model` in `CAFEIN` ASCII format (`pulse_cafein.f90`).
@@ -169,31 +178,37 @@ pub fn star_export_cafein(
     py.detach(|| export_cafein(&model.inner, add_center_point, true, false))
 }
 
-/// Exports `model` in `GR1D` ASCII format (`pulse_gr1d.f90`).
+/// Exports `model` in `GR1D` ASCII format (`star/private/pulse_gr1d.f90`).
+/// Raises where upstream reads `point_data(8:20, :)` out of bounds
+/// (`star/private/pulse.f90:174-175`; #169).
 #[pyfunction]
-#[pyo3(signature = (model, _add_center_point = true))]
-pub fn star_export_gr1d(
-    py: Python<'_>,
-    model: &PyStarModel,
-    _add_center_point: bool,
-) -> String {
-    py.detach(|| export_gr1d(&model.inner))
+pub fn star_export_gr1d(py: Python<'_>, model: &PyStarModel) -> PyResult<String> {
+    py.detach(|| spyres_star::pulse::gr1d::export_gr1d_strict(&model.inner))
+        .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
-/// Exports `model` in any pulsation format (`gyre`, `fgong`, `osc`, `gsm`, `saio`,
-/// `cafein`, `gr1d`).
+/// `export_pulse_data` text (`star/private/pulse.f90:43-86`) for the formats
+/// `gyre`, `fgong` and `osc`.
 #[pyfunction]
-#[pyo3(signature = (model, format, add_center_point = true))]
+#[pyo3(signature = (model, format, add_center_point = true, keep_surface_point = false, add_atmosphere = false))]
 pub fn star_export_pulse_by_format(
     py: Python<'_>,
     model: &PyStarModel,
     format: &str,
     add_center_point: bool,
+    keep_surface_point: bool,
+    add_atmosphere: bool,
 ) -> PyResult<String> {
     py.detach(|| {
-        export_pulse_by_format(&model.inner, format, add_center_point)
-            .map_err(crate::star::star_helpers_py::to_py_err)
+        spyres_star::pulse::pulse::export_pulse_data_text(
+            &model.inner,
+            format,
+            add_center_point,
+            keep_surface_point,
+            add_atmosphere,
+        )
     })
+    .map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
 /// Solves the 4th-order BVP on a `GYRE` MESA-format model string.

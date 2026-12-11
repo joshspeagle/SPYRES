@@ -47,7 +47,10 @@ fn test_zams_4msun_star_test_interpolation_and_initial_timestep() {
     assert_eq!(model.nz, 2464);
     assert_eq!(model.species, 8);
     assert!((model.mstar - 4.0 * M_SUN).abs() <= 1.0e-12 * model.mstar);
-    assert!((model.dt - 3125.0 * SECYER).abs() <= 1.0e-12 * model.dt);
+    // `model_builder` leaves `dt = 0` and sets `dt_next` from
+    // `yrs_for_init_timestep` (`star/private/init.f90:896, 1015-1017`).
+    assert_eq!(model.dt.to_bits(), 0.0_f64.to_bits());
+    assert!((model.dt_next - 3125.0 * SECYER).abs() <= 1.0e-12 * model.dt_next);
     assert!((model.q[0] - 1.0).abs() <= 1.0e-15);
 
     let dq_sum: f64 = model.dq.iter().sum();
@@ -513,25 +516,15 @@ fn test_pulse_gyre_saio_and_step_report_photosphere_paths() {
         Err(crate::pulse::write::PulseWriteError::Upstream(msg))
             if msg.contains("photosphere")
     ));
-    assert!(matches!(
-        crate::pulse::saio::export_saio(&model, true, false),
-        Err(StarError::InvalidInput(_))
-    ));
-    assert!(matches!(
-        crate::pulse::exporters::export_pulse_by_format(&model, "saio", true),
-        Err(StarError::InvalidInput(_))
-    ));
 
     model.controls.tau_factor = 1.0;
     crate::io::report::set_phot_info(&mut model);
     crate::io::report::set_phot_info(&mut strict_model);
     let cached = crate::io::report::cached_photosphere_info(&model)
         .expect("cached photosphere");
-    let saio_before = crate::pulse::saio::export_saio(&model, true, false)
-        .expect("export_saio");
 
-    // Shift live photospheric radius via `tau_factor < 1` without mutating interior
-    // mesh arrays read by `export_saio` (on `nz == 1`, shift `strict_model.r[0]`).
+    // Shift live photospheric radius via `tau_factor < 1` without mutating
+    // interior mesh arrays (on `nz == 1`, shift `strict_model.r[0]`).
     model.controls.tau_factor = 0.01;
     strict_model.r[0] *= 2.0;
     let live = crate::io::report::eval_photosphere_info(&model);
@@ -546,11 +539,6 @@ fn test_pulse_gyre_saio_and_step_report_photosphere_paths() {
     assert_eq!(
         saio_global[2].to_bits(),
         spyres_math::log10(cached.r_rsun).to_bits()
-    );
-    assert_eq!(
-        crate::pulse::saio::export_saio(&model, true, false)
-            .expect("cached export_saio"),
-        saio_before
     );
     // `StepReportContext::compute` (`report.f90:327`) calls `set_phot_info` live.
     let rep_ctx = crate::io::report::StepReportContext::compute(&model)

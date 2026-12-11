@@ -4,16 +4,20 @@
 //! `star/private/history.f90`, and `star/defaults/history_columns.list`).
 
 pub mod eval;
+pub mod integrals;
+pub mod names;
 pub mod parser;
+pub mod spec_codes;
 pub mod specs;
 pub mod writer;
 
 pub(crate) use self::eval::{
-    eval_min_cell_collapse_time, eval_min_dr_div_cs, set_abs_du_div_cs,
+    eval_min_cell_collapse_time_range, eval_min_dr_div_cs, set_abs_du_div_cs,
 };
 pub use self::eval::{
     evaluate_star_history_row, evaluate_star_history_row_with_ctx,
-    star_get_history_output,
+    get_iso_val, star_get_history_output,
+    star_get_history_output_with_columns,
 };
 pub use self::parser::{
     default_star_history_specs, load_star_colors_context,

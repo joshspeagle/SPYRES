@@ -565,7 +565,8 @@ fn test_all_mesh_functions_multipliers_hooks_and_deferred_bugs_241_243_250() {
 }
 
 #[test]
-fn test_split_merge_amr_zoning_modes_conserve_invariants_and_reject_242() {
+fn test_split_merge_amr_zoning_modes_conserve_invariants_including_flipped_hybrid(
+) {
     let base = load_zams_model(
         StarControls {
             initial_mass: 4.0,
@@ -578,7 +579,11 @@ fn test_split_merge_amr_zoning_modes_conserve_invariants_and_reject_242() {
     )
     .expect("load 4 Msun ZAMS for split_merge_amr");
 
-    // 1. `#242`: `split_merge_amr_flipped_hybrid_zoning = true` returns explicit `InvalidInput` citing `#242`.
+    // 1. `split_merge_amr_flipped_hybrid_zoning = true` runs (#242): the
+    // flipped branch reads `target_dr_core` before any assignment, so it
+    // holds the `-finit-real=snan` value and every comparison with it is
+    // false (`star/private/adjust_mesh_split_merge.f90:253, 362`; it is declared
+    // at :253 and read at :362).
     let mut m_flip = base.clone();
     set_hydro_vars(&mut m_flip, false, false).expect("set_hydro_vars");
     m_flip.controls.mix_wind.use_split_merge_amr = true;
@@ -586,13 +591,11 @@ fn test_split_merge_amr_zoning_modes_conserve_invariants_and_reject_242() {
         .controls
         .mix_wind
         .split_merge_amr_flipped_hybrid_zoning = true;
-    let err_242 = remesh_split_merge(&mut m_flip)
-        .expect_err("expected #242 error on flipped_hybrid_zoning");
-    assert!(
-        matches!(err_242, StarError::InvalidInput(_))
-            && err_242.to_string().contains("#242"),
-        "expected #242 in error: {err_242}"
-    );
+    let nz_flip = m_flip.nz;
+    remesh_split_merge(&mut m_flip)
+        .expect("flipped hybrid zoning runs as upstream");
+    assert!((m_flip.dq.iter().sum::<f64>() - 1.0).abs() < 1.0e-12);
+    assert!(m_flip.nz > 0 && nz_flip > 0);
 
     // 2. Exercise `log_zoning`, `logtau_zoning`, `hybrid_zoning`, and linear `r` zoning.
     for (log_z, logtau_z, hybrid_z) in [

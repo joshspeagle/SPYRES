@@ -157,6 +157,10 @@ pub fn new_rsp_star(
     model.job.net_name = net_name;
     model.eos_config = eos_config;
     model.kap_config = kap_config;
+    // `do_star_job_controls_before` sets `s% tau_base` before the model is
+    // built (`star/job/run_star_support.f90:1546`).
+    model.tau_base =
+        crate::hydro::brunt_surf::get_atm_tau_base(&model.controls)?;
     model.controls.tau_factor =
         if model.controls.rsp.use_atm_grey_with_kap_for_psurf {
             model.controls.rsp.tau_surf_for_atm_grey_with_kap / model.tau_base

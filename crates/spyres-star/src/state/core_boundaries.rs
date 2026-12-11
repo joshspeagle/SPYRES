@@ -409,6 +409,25 @@ pub fn get_info_at_q(model: &StarModel, bdy_q: f64) -> CoreBoundaryInfo {
     }
 }
 
+/// Stores the core values that later readers take from `star_info` rather
+/// than recomputing: `do_report` calls `get_core_info`
+/// (`star/private/report.f90:350, 906`), which sets `s% fe_core_k`
+/// (`:1071-1120`), and then sets `s% fe_core_infall`,
+/// `s% non_fe_core_infall` and `s% non_fe_core_rebound` from those core
+/// values (`:376-436`). Readers: `do_remove_fe_core`
+/// (`remove_shells.f90:586-587`), the history columns
+/// (`history.f90:2131-2136, 2242-2243`) and the stopping checks
+/// (`do_one_utils.f90:1101-1121`). Called at every `do_report` site, after
+/// `set_phot_info`.
+pub fn store_report_core_info(model: &mut StarModel) {
+    let cores = compute_core_masses(model);
+    model.aux.step_hist.core_infall_rebound_cms =
+        crate::evolve::core_masses::eval_core_infall_and_rebound_cms(
+            model, &cores,
+        );
+    model.aux.step_hist.fe_core_k = cores.fe_core_k;
+}
+
 /// Evaluates sub-cell interpolated core boundary masses ($M_\odot$), zone
 /// indices, and boundary properties (`get_core_info` in
 /// `star/private/report.f90:1029-1386`).

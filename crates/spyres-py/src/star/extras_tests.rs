@@ -10,7 +10,9 @@ mod surface_cut_tests {
     use crate::star::extras_directives_py::surface_cut_directive;
 
     #[test]
-    fn failed_surface_cut_terminates_like_an_extras_finish_step_terminate() {
+    fn failed_surface_cut_terminates_with_no_termination_code() {
+        // `star/test_suite/make_co_wd/src/run_star_extras.f90:207-211` returns
+        // `terminate` and sets no `s% termination_code`.
         let dir = surface_cut_directive(
             ExtrasDirective::KeepGoing,
             514,
@@ -18,7 +20,7 @@ mod surface_cut_tests {
         );
         assert!(matches!(
             dir,
-            ExtrasDirective::Terminate(ref code) if code == "extras_finish_step"
+            ExtrasDirective::Terminate(ref code) if code.is_empty()
         ));
     }
 
@@ -114,7 +116,7 @@ mod need_to_save_profiles_tests {
 
 #[cfg(test)]
 mod directive_tests {
-    use pyo3::types::{PyDict, PyDictMethods};
+    use pyo3::types::{PyDict, PyDictMethods, PyString};
     use pyo3::Python;
     use spyres_star::inlist::runner::ExtrasDirective;
     use spyres_star::{load_zams_model, StarControls, StarJobControls};
@@ -143,6 +145,64 @@ mod directive_tests {
             )
             .unwrap();
             assert!(matches!(blank_dir, ExtrasDirective::TerminateBlank));
+        });
+    }
+
+    #[test]
+    fn plain_terminate_leaves_the_termination_code_unset() {
+        let mut dummy_model = load_zams_model(
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        Python::attach(|py| {
+            let plain = PyString::new(py, "terminate");
+            let dir = parse_star_directive(
+                plain.as_any(),
+                "extras_check_model",
+                true,
+                &mut dummy_model,
+            )
+            .unwrap();
+            assert!(matches!(
+                dir,
+                ExtrasDirective::Terminate(ref code) if code.is_empty()
+            ));
+        });
+    }
+
+    #[test]
+    fn named_termination_slot_sets_the_upstream_code_string() {
+        let mut dummy_model = load_zams_model(
+            StarControls::default(),
+            StarJobControls::default(),
+        )
+        .expect("zams");
+        Python::attach(|py| {
+            let d = PyDict::new(py);
+            d.set_item("action", "terminate").unwrap();
+            d.set_item("termination_code_slot", "t_extras_finish_step")
+                .unwrap();
+            let dir = parse_star_directive(
+                d.as_any(),
+                "extras_finish_step",
+                true,
+                &mut dummy_model,
+            )
+            .unwrap();
+            assert!(matches!(
+                dir,
+                ExtrasDirective::Terminate(ref code)
+                    if code == "extras_finish_step"
+            ));
+            d.set_item("termination_code_str", "custom").unwrap();
+            assert!(parse_star_directive(
+                d.as_any(),
+                "extras_finish_step",
+                true,
+                &mut dummy_model,
+            )
+            .is_err());
         });
     }
 }

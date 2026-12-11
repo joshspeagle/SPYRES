@@ -186,7 +186,8 @@ fn test_remesh_split_merge_detects_nonzero_j_from_zero_old_j() {
     base.set_xqs();
     base.set_m_and_dm();
 
-    // Case 1: `old_j == 0.0 && new_j == 0.0` succeeds cleanly.
+    // Case 1: `old_j == 0.0 && new_j == 0.0` succeeds: `0/0` is NaN and
+    // `NaN > 1d-14` is false (`adjust_mesh_split_merge.f90:69`).
     let mut zero_j = base.clone();
     zero_j.j_rot.fill(0.0);
     zero_j.omega.fill(0.0);
@@ -197,7 +198,9 @@ fn test_remesh_split_merge_detects_nonzero_j_from_zero_old_j() {
     // Case 2: exact cancelling `j_rot` on center pair (`dm_bar[6] = 2^104`,
     // `dm_bar[7] = 2^104 * (0.5 + 1.5) = 2 * 2^104`, ratio `1 : 2`) so
     // `old_j == 0.0` bitwise before center split, while center split yields
-    // `new_j != 0.0` and must trigger `Err(InvalidInput)`.
+    // `new_j != 0.0`: `abs((old_J-new_J)/old_J)` is `+Inf > 1d-14`, so the
+    // remesh terminates with `adjust_mesh_failed`
+    // (`star/private/adjust_mesh_split_merge.f90:67-75`).
     let mut cancel_j = base;
     cancel_j.j_rot.fill(0.0);
     cancel_j.omega.fill(0.0);
@@ -210,7 +213,11 @@ fn test_remesh_split_merge_detects_nonzero_j_from_zero_old_j() {
     );
     let err = remesh_split_merge(&mut cancel_j)
         .expect_err("nonzero new_j from zero old_j must error");
-    assert!(matches!(err, StarError::InvalidInput(_)), "got {err:?}");
+    assert!(
+        matches!(&err, StarError::Terminated { reason, .. }
+            if reason.starts_with("adjust_mesh_failed")),
+        "got {err:?}"
+    );
     assert!(!err.is_retriable());
 }
 

@@ -152,9 +152,7 @@ class WdNovaBurstStarExtras:
         self.num_bursts = 0
         self.waiting_for_burst = True
 
-    def extras_check_model(
-        self, state: dict[str, Any]
-    ) -> str | tuple[str, str]:
+    def extras_check_model(self, state: dict[str, Any]) -> str | dict[str, str]:
         r"""Count $L_{\mathrm{phot}} > 10^4\,L_\odot$ bursts and stop below
         $10^3\,L_\odot$ (`:105-128`).
         """
@@ -167,7 +165,12 @@ class WdNovaBurstStarExtras:
             done = self.num_bursts >= 1
             self.waiting_for_burst = True
             if done:
-                return ("terminate", "have finished burst")
+                # `s% termination_code = t_extras_check_model` (`:123-124`).
+                return {
+                    "action": "terminate",
+                    "message": "have finished burst",
+                    "termination_code_slot": "t_extras_check_model",
+                }
         return "keep_going"
 
     def extra_profile_columns(

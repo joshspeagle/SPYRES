@@ -228,7 +228,8 @@ fn zams_mass_interpolation_remaps_upper_species_by_chem_id() {
 }
 
 #[test]
-fn zams_max_years_for_timestep_caps_dt_next_but_preserves_dt() {
+fn zams_builder_leaves_dt_zero_and_dt_next_uncapped_before_model_builder_tail()
+{
     let dt_yrs = yrs_for_init_timestep(1.0);
     let cap_yrs = 0.01 * dt_yrs;
     let model = load_zams_model(
@@ -243,8 +244,13 @@ fn zams_max_years_for_timestep_caps_dt_next_but_preserves_dt() {
     )
     .expect("load 1 Msun ZAMS with max_years_for_timestep");
 
-    assert_eq!(model.dt.to_bits(), (dt_yrs * SECYER).to_bits());
-    assert_eq!(model.dt_next.to_bits(), (cap_yrs * SECYER).to_bits());
+    // `get_zams_model` does not cap `dt_next`; `model_builder` caps it at
+    // `max_years_for_timestep` after `finish_load_model`
+    // (`star/private/init.f90:1015-1017, 1046, 1052-1053`), and `s% dt = 0`
+    // from `init.f90:896`.
+    assert_eq!(model.dt.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(model.dt_next.to_bits(), (dt_yrs * SECYER).to_bits());
+    assert!(cap_yrs < dt_yrs);
 }
 
 #[test]
@@ -502,13 +508,12 @@ fn mod_bundle_init_keeps_inlist_initial_mass_for_dt_history_and_profile() {
     .expect("load 1.4 Msun ZAMS");
     zams_14.dt = 0.0;
     zams_14.dt_next = 0.0;
-    // Write a previous-model block with `timestep = 0` and `dt_next = 0`
-    // (`write_model.f90:74, 223-229`; `dt_next` is `s% dt_next_unclipped`),
-    // which `read_prev_properties` reads (`read_model.f90:474-516`).
-    zams_14.generations = 2;
-    zams_14.dq_old = zams_14.dq.clone();
-    zams_14.mstar_old = zams_14.mstar;
-    zams_14.aux.step_hist.dt_next_unclipped = 0.0;
+    // No previous-model block (one generation), so `model_builder` leaves
+    // `dt_next = -1` after the read and `if (s% dt_next < 0)` takes the
+    // `yrs_for_init_timestep` fallback (`star/private/init.f90:925, 932`).
+    // A saved `dt_next = 0` would be kept, and the first step would stop
+    // with `dt_is_zero` (`star/private/evolve.f90:1830-1840`).
+    zams_14.aux.step_hist.dt_next_unclipped = -1.0;
     let mod_14 = write_mod_string(&zams_14).expect("write 1.4 Msun .mod");
 
     let dir = TempDirGuard::new("mod_initial_mass");
@@ -602,8 +607,8 @@ fn photo_restart_preserves_checkpoint_z_flags_net_and_unclipped_dt() {
     let mut model = load_zams_model(
         StarControls {
             initial_mass: 1.0,
-            initial_z: 0.01,
-            zbase: 0.01,
+            initial_z: 0.02,
+            zbase: 0.02,
             v_flag: true,
             rotation_flag: true,
             ..StarControls::default()
@@ -617,6 +622,11 @@ fn photo_restart_preserves_checkpoint_z_flags_net_and_unclipped_dt() {
     // The loaded ZAMS model is on the catalog's net (`init_model.f90:185`);
     // the checkpointed net name below stands for a later `change_net`.
     model.job.net_name = String::from("o18_and_ne22.net");
+    // The catalog is Z = 0.02 (`read_zams_header` rejects another
+    // `initial_z`, `star/private/init_model.f90:304-316`); the checkpointed
+    // Z below stands for a run that later changed it.
+    model.controls.initial_z = 0.01;
+    model.controls.zbase = 0.01;
     model.dt_next = 0.0;
     model.aux.step_hist.dt_next_unclipped = 1.234e9;
     model.aux.step_hist.using_revised_max_yr_dt = true;
@@ -873,4 +883,49 @@ fi
             logs_dir: None,
         }]
     );
+}
+
+#[test]
+fn test_zams_header_initial_z_and_y_must_match_controls() {
+    // `read_zams_header` sets `ierr = -1` when the requested `initial_z`
+    // (or a positive `initial_y`) differs from the file header by more than
+    // `1d-3` of the requested value, and `get1_zams_model` stops
+    // (`star/private/init_model.f90:185-190, 304-330`).
+    let builtin = ZamsCatalog::builtin();
+    let z_off = StarControls {
+        initial_mass: 1.0,
+        initial_z: 0.01,
+        ..StarControls::default()
+    };
+    let err = load_zams_model_from_catalog(
+        builtin,
+        z_off,
+        StarJobControls::default(),
+    )
+    .expect_err("initial_z mismatch must fail");
+    assert!(err.to_string().contains("initial_z"), "{err}");
+
+    let y_off = StarControls {
+        initial_mass: 1.0,
+        initial_z: 0.02,
+        initial_y: 0.25,
+        ..StarControls::default()
+    };
+    let err = load_zams_model_from_catalog(
+        builtin,
+        y_off,
+        StarJobControls::default(),
+    )
+    .expect_err("initial_y mismatch must fail");
+    assert!(err.to_string().contains("initial_y"), "{err}");
+
+    // `initial_y <= 0` skips the helium check (`init_model.f90:317`).
+    let y_unset = StarControls {
+        initial_mass: 1.0,
+        initial_z: 0.02,
+        initial_y: -1.0,
+        ..StarControls::default()
+    };
+    load_zams_model_from_catalog(builtin, y_unset, StarJobControls::default())
+        .expect("negative initial_y is not checked");
 }

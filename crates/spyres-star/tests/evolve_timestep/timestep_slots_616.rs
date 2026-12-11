@@ -49,6 +49,9 @@ fn base_model() -> StarModel {
     // `total_energy_end` for `check_rel_error_in_energy` (`timestep.f90:2032`).
     m.aux.step_hist.total_energy_end = -1.0e48;
     m.doing_first_model_of_run = false;
+    // A loaded star has `dt = 0` (`star/private/init.f90:896`); the step this
+    // synthetic fixture stands for takes `dt = dt_next`.
+    m.dt = m.dt_next;
     let last = m.iso_names.len() - 1;
     assert_eq!(m.iso_names[last], "mg24");
     m.iso_names[last] = String::from("si28");
@@ -217,6 +220,7 @@ fn test_616_burn_steps_limit_uses_post_solve_t_mask_not_precomputed_max() {
     model.controls.burn_steps_hard_limit = 100;
     model.controls.ts_stop.never_skip_hard_limits = true;
 
+    model.aux.t_start[k_burn] = 2.0 * min_t_split;
     model.ln_t_start[k_burn] = spyres_math::log(2.0 * min_t_split);
     model.aux.burn_num_iters.fill(0);
     model.aux.burn_num_iters[k_burn] = 500;

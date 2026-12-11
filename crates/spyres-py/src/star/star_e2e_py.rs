@@ -441,6 +441,32 @@ pub fn star_eval_linear_oscillation_modes<'py>(
     Ok(out)
 }
 
+/// Fills the rate-table cache (`SPYRES_RATES_CACHE`, else the persisted
+/// cache) with the tables of `net_names`, nets found in `search_dir` first,
+/// without evolving a model (#1656). Returns the number of cacheable
+/// (`which = 1`) tables it had to create.
+#[pyfunction]
+#[pyo3(signature = (net_names, search_dir=None))]
+pub fn star_prewarm_rate_tables(
+    net_names: Vec<String>,
+    search_dir: Option<String>,
+) -> PyResult<usize> {
+    spyres_star::micro::rates_run::prewarm_rate_tables(
+        &net_names,
+        search_dir.as_deref().map(Path::new),
+    )
+    .map_err(|e| pyo3::exceptions::PyRuntimeError::new_err(e.to_string()))
+}
+
+/// The persisted rate-table cache directory a run uses when
+/// `SPYRES_RATES_CACHE` is unset, or `None` when runtime caches are
+/// disabled (#1656). CI caches this directory between runners.
+#[pyfunction]
+#[must_use]
+pub fn star_rates_cache_dir() -> Option<String> {
+    spyres_net::RatesRun::persisted_cache_dir().map(|d| d.display().to_string())
+}
+
 /// Evaluates the target oscillation mode requested by `x_integer_ctrl(3..4)`
 /// and `x_ctrl(1..2)` on `model` and returns `(mode_dict, matched_target)`.
 #[pyfunction]
@@ -521,6 +547,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(star_parse_inlist_bundle, m)?)?;
     m.add_function(wrap_pyfunction!(star_copy_cleaned_case, m)?)?;
     m.add_function(wrap_pyfunction!(star_parse_rn_stages, m)?)?;
+    m.add_function(wrap_pyfunction!(star_prewarm_rate_tables, m)?)?;
+    m.add_function(wrap_pyfunction!(star_rates_cache_dir, m)?)?;
     m.add_function(wrap_pyfunction!(star_verify_photo_restart, m)?)?;
     m.add_function(wrap_pyfunction!(star_run_test_suite_case, m)?)?;
     m.add_function(wrap_pyfunction!(star_run_astero_test_suite_case, m)?)?;

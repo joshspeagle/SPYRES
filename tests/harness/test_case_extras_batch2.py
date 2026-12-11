@@ -477,13 +477,17 @@ def test_accreted_material_j_real4_threshold_and_wind_switch() -> None:
         "total_angular_momentum_old": j_tot,
         "center_h1": 0.5,
     }
-    assert h.extras_check_model(step_err)[0] == "terminate"
+    assert h.extras_check_model(step_err) == (
+        "terminate",
+        "Error in accreted J is too high!",
+    )
     h.extras_controls({})
     wind_flip = {**step_err, "mstar_dot": -1.0, "center_h1": 1.0e-7}
-    assert h.extras_check_model(wind_flip) == (
-        "terminate",
-        "Test has finished with no problems.",
-    )
+    assert h.extras_check_model(wind_flip) == {
+        "action": "terminate",
+        "message": "Test has finished with no problems.",
+        "termination_code_slot": "t_xa_central_lower_limit",
+    }
     assert h.wind_switch_ok is True
 
 
@@ -899,7 +903,7 @@ class _RecordingAccretedMaterialJExtras(
 
     def extras_check_model(
         self, state: dict[str, Any]
-    ) -> str | tuple[str, str]:
+    ) -> str | tuple[str, str] | dict[str, str]:
         _AMJ_STEP_OBS.append(
             {
                 "model_number": int(state["model_number"]),

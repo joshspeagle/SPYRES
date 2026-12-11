@@ -42,6 +42,7 @@ pub mod loader;
 pub mod mesa_io;
 pub mod other_screening;
 pub mod pycno;
+pub mod rate_table_cache;
 pub mod ratelib;
 pub mod ratelib_unwired;
 pub mod rates_api;
@@ -77,12 +78,15 @@ pub use other_screening::{OtherScreening, ScreenInfo, Screening};
 pub use pycno::{eval_fl_epsnuc_3alf, eval_fl_epsnuc_3alf_with_derivs};
 pub use ratelib::eval_analytic_rate;
 pub use raw_rates::{
-    eval_interp_rate_table, eval_reaclib_handle, eval_reaction_raw,
-    eval_reaction_raw_with_overrides, eval_reaction_raw_with_table_policy,
-    set_raw_rate, set_raw_rates, RateTable1D,
+    eval_interp_rate_table, eval_reaclib_handle, eval_reaclib_range,
+    eval_reaction_raw, eval_reaction_raw_with_overrides,
+    eval_reaction_raw_with_table_policy, get_reaclib_rate_and_dlnt,
+    set_raw_rate, set_raw_rate_with, set_raw_rates, set_raw_rates_with,
+    OtherRateGet, RateTable1D,
 };
 pub use screen::{
-    screen5_init_az_info, screen_extended, screen_pair, screen_salpeter,
+    screen5_init_az_info, screen_extended, screen_init_az_info, screen_pair,
+    screen_salpeter,
 };
 pub use screen_chugunov::screen_chugunov;
 pub use tfactors::{

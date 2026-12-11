@@ -24,12 +24,12 @@ use crate::controls::StarError;
 use crate::hydro::momentum::{
     wrap_d_00, wrap_d_m1, wrap_peos_00, wrap_peos_m1,
 };
-use spyres_utils::nan::UNSET_LOCAL_REAL_64;
 use crate::state::model::StarModel;
 use crate::state::star_ad::{
     StarAdExt, StarAdOrder1, I_LND_00, I_LNR_00, I_LNR_M1, I_LNR_P1, I_V_00,
     I_V_M1, I_V_P1,
 };
+use spyres_utils::nan::UNSET_LOCAL_REAL_64;
 
 /// Switches `s% MLT_option` at the start of a step's first try: with
 /// `steps_before_use_TDC > 0` outside a relax, `do_step_part1` sets it to
@@ -603,8 +603,7 @@ pub fn compute_chi_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
         return StarAdOrder1::ZERO;
     }
     let hp_cell = wrap_hp_cell(model, k);
-    let d_v_div_r = if model.controls.tdc_use_density_form_for_eddy_viscosity
-    {
+    let d_v_div_r = if model.controls.tdc_use_density_form_for_eddy_viscosity {
         compute_rho_form_of_d_v_div_r(model, k)
     } else {
         compute_d_v_div_r(model, k)
@@ -619,9 +618,9 @@ pub fn compute_chi_cell(model: &StarModel, k: usize) -> StarAdOrder1 {
             0.5 * (model.mlt_vc_ad[k] + model.mlt_vc_ad[k + 1].shift_p1())
                 / SQRT_2_DIV_3
         }
-        (false, true) => StarAdOrder1::constant(
-            0.5 * model.aux.mlt_vc_old[k] / SQRT_2_DIV_3,
-        ),
+        (false, true) => {
+            StarAdOrder1::constant(0.5 * model.aux.mlt_vc_old[k] / SQRT_2_DIV_3)
+        }
         (false, false) => 0.5 * model.mlt_vc_ad[k] / SQRT_2_DIV_3,
     };
     let d_00 = wrap_d_00(model, k);

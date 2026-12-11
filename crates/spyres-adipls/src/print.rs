@@ -70,6 +70,12 @@ pub(crate) fn with_print<T>(
     (out, ctx.map_or_else(Vec::new, |c| c.records))
 }
 
+/// Whether a print context is open on this thread.
+#[must_use]
+pub(crate) fn active() -> bool {
+    CONTEXT.with(|c| c.borrow().is_some())
+}
+
 /// `istdou` of `common/cstdio/`, `0` outside a print context.
 #[must_use]
 pub(crate) fn istdou() -> i32 {

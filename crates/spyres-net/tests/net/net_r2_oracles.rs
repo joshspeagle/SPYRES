@@ -1159,16 +1159,17 @@ fn verify_screen(tbl: &mut OracleTable, errs: &mut Vec<String>) {
         &tri_isos, &tri_rxns,
     )
     .unwrap();
-    tri_parsed.reverse_pairs.extend([
-        (
-            "r_neut_h1_h1_to_h1_h2".to_string(),
-            "r_h1_h2_to_neut_h1_h1".to_string(),
-        ),
-        (
-            "r_he3_he3_to_h1_h1_he4".to_string(),
-            "r_h1_h1_he4_to_he3_he3".to_string(),
-        ),
-    ]);
+    for (a, b) in [
+        ("r_neut_h1_h1_to_h1_h2", "r_h1_h2_to_neut_h1_h1"),
+        ("r_he3_he3_to_h1_h1_he4", "r_h1_h1_he4_to_he3_he3"),
+    ] {
+        tri_parsed
+            .reverse_writes
+            .push((a.to_string(), Some(b.to_string())));
+        tri_parsed
+            .reverse_writes
+            .push((b.to_string(), Some(a.to_string())));
+    }
     let g = NetGeneralInfo::from_parsed(tri_parsed).unwrap();
     let ni = g.num_isos;
     let nr = g.num_reactions;

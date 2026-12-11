@@ -28,14 +28,19 @@ pub(crate) const RELAX_FINISHED_OKAY: &str = "relax_finished_okay";
 /// `star/private/star_private_def.f90:212`).
 pub(crate) const EXTRAS_CHECK_MODEL: &str = "extras_check_model";
 
-/// Result of a relax hook. Upstream hooks may also return `retry` or `redo`;
-/// none of the relaxes ported here does, so those are not represented.
+/// Result of a relax hook: `keep_going`, `terminate`, `redo` or `retry`
+/// (`star/private/relax.f90:4073-4083`).
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum RelaxHookResult {
     /// `keep_going`.
     KeepGoing,
     /// `terminate`, with the `termination_code_str` the hook set.
     Terminate(String),
+    /// `redo`, with the `dt` the check set and the reason
+    /// (`relax_to_limit_check_model` through `do_check_limits`).
+    Redo { dt_new: f64, reason: String },
+    /// `retry`, with the reason.
+    Retry(String),
 }
 
 /// The procedure arguments of `do_internal_evolve`
@@ -85,14 +90,13 @@ pub(crate) trait RelaxHooks {
 }
 
 /// The values `save_stuff` stores and `restore_stuff` puts back
-/// (`star/private/relax.f90:4173-4283`). `warning_limit_for_max_residual`
-/// only affects terminal output, which `SPYRES` does not print (`#147`), so
-/// it is not kept.
+/// (`star/private/relax.f90:4173-4283`).
 #[derive(Clone)]
 struct SavedStuff {
     do_history_file: bool,
     recent_log_header: i64,
     write_profiles_flag: bool,
+    warning_limit_for_max_residual: f64,
     mass_change: f64,
     reimers_scaling_factor: f64,
     blocker_scaling_factor: f64,
@@ -114,10 +118,10 @@ struct SavedStuff {
     max_timestep_factor: f64,
     varcontrol_target: f64,
     max_timestep: f64,
-    model_number_for_last_retry: Option<usize>,
+    model_number_for_last_retry: i64,
     photo_interval: isize,
     profile_interval: usize,
-    priority_profile_interval: usize,
+    priority_profile_interval: isize,
     dt_next: f64,
     max_number_retries: isize,
     mlt_option: MltOption,
@@ -153,6 +157,7 @@ impl SavedStuff {
             do_history_file: c.output.do_history_file,
             recent_log_header: model.aux.step_hist.recent_log_header,
             write_profiles_flag: c.output.write_profiles_flag,
+            warning_limit_for_max_residual: c.warning_limit_for_max_residual,
             mass_change: c.mass_change,
             reimers_scaling_factor: c.reimers_scaling_factor,
             blocker_scaling_factor: c.blocker_scaling_factor,
@@ -214,6 +219,8 @@ impl SavedStuff {
         c.output.do_history_file = self.do_history_file;
         c.output.write_profiles_flag = self.write_profiles_flag;
         model.aux.step_hist.recent_log_header = self.recent_log_header;
+        // `star/private/relax.f90:4230`.
+        c.warning_limit_for_max_residual = self.warning_limit_for_max_residual;
         c.mass_change = self.mass_change;
         c.reimers_scaling_factor = self.reimers_scaling_factor;
         c.blocker_scaling_factor = self.blocker_scaling_factor;
@@ -277,6 +284,8 @@ fn override_controls_for_relax(model: &mut StarModel) {
     let c = &mut model.controls;
     c.output.do_history_file = false;
     c.output.write_profiles_flag = false;
+    // `star/private/relax.f90:3988`.
+    c.warning_limit_for_max_residual = 1.0e99;
     c.max_number_retries = c.relax_max_number_retries;
     c.use_gold_tolerances = c.relax_use_gold_tolerances;
     c.steps_before_use_gold_tolerances = -1;
@@ -378,11 +387,11 @@ pub(crate) fn do_internal_evolve(
 
     if model.doing_first_model_of_run {
         model.num_retries = 0;
+        // `s% time = 0; s% star_age = 0` (`star/private/relax.f90:4029-4037`);
+        // `time_old` is left alone.
         model.time_sec = 0.0;
-        model.time_old_sec = 0.0;
         model.star_age = 0.0;
-        model.star_age_old = 0.0;
-        model.aux.step_hist.model_number_for_last_retry = Some(0);
+        model.aux.step_hist.model_number_for_last_retry = 0;
         model.controls.output.photo_interval = 0;
         model.controls.output.profile_interval = 0;
         model.controls.output.priority_profile_interval = 0;
@@ -397,8 +406,8 @@ pub(crate) fn do_internal_evolve(
 
     model.aux.step_hist.termination_code = None;
     model.aux.doing_relax = true;
-    // `need_to_setvars = .true.`: every step starts by setting the variables
-    // (`star/private/evolve.f90:319`).
+    // `s% need_to_setvars = .true.` (`star/private/relax.f90:4060`).
+    model.aux.need_to_setvars = true;
 
     let do_remesh =
         model.controls.okay_to_remesh && model.controls.mesh_delta_coeff > 0.0;
@@ -445,6 +454,16 @@ pub(crate) fn do_internal_evolve(
                 termination = Some(code);
                 break;
             }
+            // `if (result /= keep_going) exit evolve_loop`
+            // (`star/private/relax.f90:4103-4104`): any other result ends the
+            // relax without a termination code.
+            Ok(
+                RelaxHookResult::Redo { reason, .. }
+                | RelaxHookResult::Retry(reason),
+            ) => {
+                termination = Some(reason);
+                break;
+            }
             Err(e) => {
                 step_error = Some(e);
                 break;
@@ -456,6 +475,20 @@ pub(crate) fn do_internal_evolve(
         // `doing_first_model_of_run = .false.` runs only when `finish_step`
         // is reached (`star/private/relax.f90:4101-4121`, `evolve.f90:2325-2366`).
         model.doing_first_model_of_run = false;
+        // `finish_step` sets `s% result_reason = result_reason_normal`
+        // (`star/private/evolve.f90:2316`).
+        model.aux.step_hist.result_reason =
+            crate::state::aux_hooks::ResultReason::Normal;
+
+        // `if (associated(s% finish_relax_step))`: any result other than
+        // `keep_going` exits the loop with the step's termination code, 0
+        // (`star/private/relax.f90:4123-4126`, `evolve.f90:310`).
+        if !matches!(
+            extras.finish_relax_step(model),
+            crate::inlist::runner::ExtrasDirective::KeepGoing
+        ) {
+            break;
+        }
     }
 
     model.aux.doing_relax = false;
@@ -467,6 +500,10 @@ pub(crate) fn do_internal_evolve(
         Some(RELAX_FINISHED_OKAY | EXTRAS_CHECK_MODEL)
     );
     model.aux.step_hist.termination_code = None;
+
+    // `if (associated(s% finished_relax)) call s% finished_relax(id)`
+    // (`star/private/relax.f90:4149`).
+    extras.finished_relax(model);
 
     crate::io::phase_tap::relax_sub_current("end_pre_restore", model);
     if restore_at_end {
@@ -481,10 +518,9 @@ pub(crate) fn do_internal_evolve(
     model.dt = 0.0;
     model.dt_old = 0.0;
     // `timestep_hold = -100` and `model_number_for_last_retry = -100`
-    // (`star/private/relax.f90:4159-4160`): no hold and no retry, which this
-    // port stores as `0` and `None`.
-    model.aux.step_hist.timestep_hold = 0;
-    model.aux.step_hist.model_number_for_last_retry = None;
+    // (`star/private/relax.f90:4159-4160`).
+    model.aux.step_hist.timestep_hold = -100;
+    model.aux.step_hist.model_number_for_last_retry = -100;
     crate::io::phase_tap::relax_sub_current("end_post_restore", model);
 
     if let Some(e) = step_error {
@@ -618,7 +654,12 @@ impl RelaxHooks for RelaxToRadiativeCore {
         crate::state::core_boundaries::set_power_info(model)?;
         let ctx = crate::io::report::StepReportContext::compute_checked(model)?;
         let job = &model.job;
-        if ctx.powers.power_nuc_burn / ctx.phot.l_lsun
+        // `s% L_nuc_burn_total/s% L_phot` with `L_nuc_burn_total =
+        // power_nuc_burn` (`report.f90:112`) and `L_phot = L(1)/Lsun`
+        // (`hydro_vars.f90:711`), the surface luminosity, not the
+        // photosphere cell's (`star/private/relax.f90:3511`).
+        let l_phot = model.lum[0] / spyres_const::L_SUN;
+        if ctx.powers.power_nuc_burn / l_phot
             > job.pre_ms_check_radiative_core_lnuc_div_l_limit
         {
             return Ok(RelaxHookResult::Terminate(String::from(

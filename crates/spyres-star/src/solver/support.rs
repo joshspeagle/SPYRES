@@ -172,6 +172,8 @@ pub fn apply_bdomain(
         return;
     }
 
+    let mut bad_j = 0_usize;
+    let mut bad_k = 0_usize;
     if nvar > nvar_hydro && model.species > 0 {
         let n_chem = (nvar - nvar_hydro).min(model.species);
         let min_xa_hard_limit = current_min_xa_hard_limit(model);
@@ -200,6 +202,10 @@ pub fn apply_bdomain(
                 let alpha = -(old_xa + eps) / dxa;
                 if alpha < min_alpha {
                     min_alpha = alpha;
+                    // 1-based `bad_j`, `bad_k`
+                    // (`star/private/solver_support.f90:695-698`).
+                    bad_j = j + 1;
+                    bad_k = k + 1;
                 }
             }
         }
@@ -208,6 +214,46 @@ pub fn apply_bdomain(
     // `solver_support.o:5303`: `maxsd 0x49388(%rbx), %xmm6` (`dst = min_alpha`).
     min_alpha = f_max_mesa(min_alpha, c.corr_coeff_limit);
     *correction_factor *= min_alpha;
+    // `star/private/solver_support.f90:705-709`: `write(*,4)`, format
+    // `(a55,3i12,99(1pd26.16))` (`include/formats`).
+    if c.trace_solver_damping && min_alpha < 1.0 && bad_j > 0 {
+        println!(
+            "{}",
+            trace_solver_damping_line(model, bad_j, bad_k, min_alpha)
+        );
+    }
+}
+
+/// The `trace_solver_damping` line of `Bdomain`
+/// (`star/private/solver_support.f90:705-709`): `'solver damping to avoid
+/// negative mass fractions: ' // trim(chem_isos% name(chem_id(bad_j)))`,
+/// `bad_k`, `model_number` and `solver_iter` (`i12`), then `min_alpha`
+/// (`1pd26.16`). `bad_j` and `bad_k` are 1-based.
+#[must_use]
+pub fn trace_solver_damping_line(
+    model: &StarModel,
+    bad_j: usize,
+    bad_k: usize,
+    min_alpha: f64,
+) -> String {
+    use spyres_kap::op_mono::fortran_write::{a55, d26_16};
+    let name = model
+        .chem_id
+        .get(bad_j - 1)
+        .and_then(|&cid| {
+            spyres_chem::NuclideCatalog::builtin_ref().get_by_id(cid)
+        })
+        .map_or("", |e| e.name.trim());
+    format!(
+        "{}{:>12}{:>12}{:>12}{}",
+        a55(&format!(
+            "solver damping to avoid negative mass fractions: {name}"
+        )),
+        bad_k,
+        model.model_number,
+        model.aux.solver_iter,
+        d26_16(min_alpha)
+    )
 }
 
 /// Checks whether another Newton iteration must be forced after tolerance
@@ -281,6 +327,18 @@ pub fn set_vars_for_solver(
     let min_xa_hard_limit = current_min_xa_hard_limit(model);
     let sum_xa_hard_limit = current_sum_xa_hard_limit(model);
     let stop_for_bad_nums = model.controls.stop_for_bad_nums;
+
+    // `report_dx` (`star/private/solver_support.f90:863-885`).
+    if let Some(line) =
+        crate::solver::test_partials::solver_test_partials_dx_line(
+            model,
+            include_chem,
+            xh_start,
+            solver_dx,
+        )?
+    {
+        println!("{line}");
+    }
 
     if include_chem && model.species > 0 {
         let species = model.species;
@@ -703,24 +761,40 @@ pub fn set_vars_for_solver(
     // `edit_lnR` (`solver_support.f90:1075-1090, 1516-1534`): project `ln_r`
     // from `R_center`, `dm`, and `rho`, holding `m_grav` fixed, allowing IEEE
     // `-Inf`/`NaN` radius propagation to reach upstream's `is_bad`/retry checks.
-    let mut vol00 =
-        FOUR_THIRDS_PI * model.r_center * model.r_center * model.r_center;
-    for k in (0..nz).rev() {
-        let cell_vol = model.dm[k] / model.rho[k];
-        vol00 += cell_vol;
-        let lnr_k = spyres_math::log(vol00 / FOUR_THIRDS_PI) / 3.0;
-        model.ln_r[k] = lnr_k;
-        model.xh[k * nvar_hydro + i_lnr] = lnr_k;
-        solver_dx[k * nvar + i_lnr] = lnr_k - xh_start[k * nvar_hydro + i_lnr];
+    // The solver partials self-test turns it off
+    // (`do_edit_lnR = do_lnR .and. (.not. s% doing_check_partials)`, `:1075`).
+    let do_edit_lnr = !model.aux.doing_check_partials;
+    if do_edit_lnr {
+        let mut vol00 =
+            FOUR_THIRDS_PI * model.r_center * model.r_center * model.r_center;
+        for k in (0..nz).rev() {
+            let cell_vol = model.dm[k] / model.rho[k];
+            vol00 += cell_vol;
+            let lnr_k = spyres_math::log(vol00 / FOUR_THIRDS_PI) / 3.0;
+            model.ln_r[k] = lnr_k;
+            model.xh[k * nvar_hydro + i_lnr] = lnr_k;
+            solver_dx[k * nvar + i_lnr] =
+                lnr_k - xh_start[k * nvar_hydro + i_lnr];
+        }
     }
 
     for k in 0..nz {
-        let r_k = spyres_math::exp(model.ln_r[k]);
-        model.r[k] = r_k;
+        // `if (do_edit_lnR) s% r(k) = exp(s% lnR(k))` (`:1078`); otherwise
+        // `r` keeps `exp(lnR)` from the variable loop (`:1310`).
+        if do_edit_lnr {
+            model.r[k] = spyres_math::exp(model.ln_r[k]);
+        }
+        let r_k = model.r[k];
         model.grav[k] = model.cgrav[k] * model.m_grav[k] / (r_k * r_k);
     }
 
     model.set_rmid()?;
+
+    // `if (s% rotation_flag) call set_omega(s, 'hydro_mtx')`, with `i_rot`
+    // held at its start-of-solve value (`star/private/solver_support.f90:1104-1108`).
+    if model.controls.rotation_flag {
+        crate::hydro::rotation::set_omega(model);
+    }
 
     Ok(())
 }

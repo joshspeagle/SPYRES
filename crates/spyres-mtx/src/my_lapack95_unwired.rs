@@ -801,7 +801,12 @@ pub fn my_gemv(
         let tmp = x[j - 1];
         if tmp != 0.0 {
             for i in 1..=m {
-                y[i - 1] = y[i - 1] - tmp * a[col_idx(i, j, lda)];
+                // `my_lapack95.o` `my_gemv+0xc0`: `a(i,j) * tmp`
+                // (`mulsd %xmm2,%xmm1`), then `subsd` into `y(i)` (#1621).
+                y[i - 1] = f_sub_mesa(
+                    y[i - 1],
+                    f_mul_mesa(a[col_idx(i, j, lda)], tmp),
+                );
             }
         }
     }
@@ -830,7 +835,13 @@ pub fn my_gemv_p1(
         let tmp = x[j - 1];
         if tmp != 0.0 {
             for i in 1..=m {
-                y[i - 1] = y[i - 1] + tmp * a[col_idx(i, j, lda)];
+                // `my_lapack95.o` `my_gemv_p1+0xc0`: `a(i,j) * tmp`
+                // (`mulsd %xmm1,%xmm0`), then `addsd (%rax),%xmm0` with the
+                // product as destination (#1621).
+                y[i - 1] = f_add_mesa(
+                    f_mul_mesa(a[col_idx(i, j, lda)], tmp),
+                    y[i - 1],
+                );
             }
         }
     }
@@ -860,25 +871,58 @@ fn gemv_two(
         let tmp_z = z[j - 1];
         if tmp_x != 0.0 {
             if tmp_z != 0.0 {
+                // `my_lapack95.o` (`my_gemv_mv+0x4a0`, `my_gemv_p_mv+0x470`
+                // scalar loops for `m <= 19`, packed loops at `+0x200`):
+                // `a(i,j) * x(j)` and `b(i,j) * z(j)` with the matrix entry
+                // as destination; `my_gemv_mv` subtracts both from `y(i)`
+                // in turn, `my_gemv_p_mv` adds `y(i)` into the first
+                // product, then the second. The odd last row after the
+                // packed loop (`m >= 20`, `+0x287`) forms `x(j) * a(i,j)`
+                // and `z(j) * b(i,j)` and accumulates both into `y(i)`
+                // (#1621).
+                let packed_tail = if m >= 20 && m % 2 == 1 { m } else { 0 };
                 for i in 1..=m {
-                    let ax = tmp_x * a[col_idx(i, j, lda)];
-                    let bz = tmp_z * b[col_idx(i, j, ldb)];
-                    y[i - 1] = if sub {
-                        y[i - 1] - ax - bz
+                    let av = a[col_idx(i, j, lda)];
+                    let bv = b[col_idx(i, j, ldb)];
+                    let yi = y[i - 1];
+                    y[i - 1] = if i == packed_tail {
+                        let ax = f_mul_mesa(tmp_x, av);
+                        let bz = f_mul_mesa(tmp_z, bv);
+                        if sub {
+                            f_sub_mesa(f_sub_mesa(yi, ax), bz)
+                        } else {
+                            f_add_mesa(f_add_mesa(yi, ax), bz)
+                        }
                     } else {
-                        y[i - 1] + ax + bz
+                        let ax = f_mul_mesa(av, tmp_x);
+                        let bz = f_mul_mesa(bv, tmp_z);
+                        if sub {
+                            f_sub_mesa(f_sub_mesa(yi, ax), bz)
+                        } else {
+                            f_add_mesa(f_add_mesa(ax, yi), bz)
+                        }
                     };
                 }
             } else {
+                // `+0x3e0` (`my_gemv_mv`), `+0x3b0` (`my_gemv_p_mv`).
                 for i in 1..=m {
-                    let ax = tmp_x * a[col_idx(i, j, lda)];
-                    y[i - 1] = if sub { y[i - 1] - ax } else { y[i - 1] + ax };
+                    let ax = f_mul_mesa(a[col_idx(i, j, lda)], tmp_x);
+                    y[i - 1] = if sub {
+                        f_sub_mesa(y[i - 1], ax)
+                    } else {
+                        f_add_mesa(ax, y[i - 1])
+                    };
                 }
             }
         } else if tmp_z != 0.0 {
+            // `+0x360` (`my_gemv_mv`), `+0x350` (`my_gemv_p_mv`).
             for i in 1..=m {
-                let bz = tmp_z * b[col_idx(i, j, ldb)];
-                y[i - 1] = if sub { y[i - 1] - bz } else { y[i - 1] + bz };
+                let bz = f_mul_mesa(b[col_idx(i, j, ldb)], tmp_z);
+                y[i - 1] = if sub {
+                    f_sub_mesa(y[i - 1], bz)
+                } else {
+                    f_add_mesa(bz, y[i - 1])
+                };
             }
         }
     }

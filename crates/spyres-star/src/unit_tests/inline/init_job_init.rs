@@ -52,3 +52,138 @@ fn use_other_kap_without_hook_is_cleared_in_a_diagnostic_run() {
     assert!(!s.controls.use_other_kap);
     assert!(s.controls.use_other_screening);
 }
+
+fn dispatch_bundle(case_dir: std::path::PathBuf) -> InlistBundle {
+    InlistBundle {
+        case_dir,
+        entry_inlist: String::new(),
+        job: StarJobControls::default(),
+        controls: StarControls::default(),
+        eos_config: spyres_eos::EosConfig::default(),
+        kap_config: spyres_kap::KapConfig::default(),
+        validation_report: spyres_schema::ControlValidationReport::default(),
+        sections: std::collections::HashMap::new(),
+        allow_unsupported_controls: false,
+    }
+}
+
+fn empty_case_dir(tag: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir()
+        .join(format!("spyres_load1_{tag}_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp case dir");
+    dir
+}
+
+#[test]
+fn load_saved_model_with_pre_ms_or_initial_model_is_an_error() {
+    // `star/job/run_star_support.f90:1635-1645`.
+    let mut b = dispatch_bundle(empty_case_dir("saved"));
+    b.job.load_saved_model = true;
+    b.job.create_pre_ms_model = true;
+    let msg = check_load1_star_dispatch(&b).unwrap_err().to_string();
+    assert!(msg.contains("create_pre_main_sequence_model"), "{msg}");
+    b.job.create_pre_ms_model = false;
+    b.job.create_initial_model = true;
+    let msg = check_load1_star_dispatch(&b).unwrap_err().to_string();
+    assert!(msg.contains("create_initial_model"), "{msg}");
+    // `load_saved_model` is taken ahead of `create_RSP_model` and
+    // `create_RSP2_model` without an error (`:1629-1676`).
+    b.job.create_initial_model = false;
+    b.job.create_rsp_model = true;
+    b.controls.rsp2.create_rsp2_model = true;
+    check_load1_star_dispatch(&b).expect("load_saved_model route");
+}
+
+#[test]
+fn pre_ms_with_initial_model_is_an_error() {
+    // `star/job/run_star_support.f90:1655-1659`.
+    let mut b = dispatch_bundle(empty_case_dir("prems"));
+    b.job.create_pre_ms_model = true;
+    b.job.create_initial_model = true;
+    let msg = check_load1_star_dispatch(&b).unwrap_err().to_string();
+    assert!(msg.contains("create_initial_model"), "{msg}");
+}
+
+#[test]
+fn create_rsp2_model_without_create_rsp_model_is_an_error() {
+    // `model_builder` stops with `need to add build_rsp2_model`
+    // (`star/private/init.f90:1026-1029`).
+    let mut b = dispatch_bundle(empty_case_dir("rsp2"));
+    b.controls.rsp2.create_rsp2_model = true;
+    let msg = check_load1_star_dispatch(&b).unwrap_err().to_string();
+    assert!(msg.contains("build_rsp2_model"), "{msg}");
+    // `create_RSP_model` comes first (`run_star_support.f90:1669-1676`).
+    b.job.create_rsp_model = true;
+    check_load1_star_dispatch(&b).expect("create_RSP_model route");
+}
+
+#[test]
+fn restart_photo_in_case_dir_is_an_explicit_error() {
+    // `doing_a_restart` finds `restart_photo` and `load_restart_photo`
+    // reads it (`star/job/run_star_support.f90:433-442`,
+    // `star/private/init.f90:839-846`).
+    let dir = empty_case_dir("restart");
+    let photo = dir.join("restart_photo");
+    std::fs::write(&photo, b"x").expect("write photo");
+    let b = dispatch_bundle(dir.clone());
+    let msg = check_load1_star_dispatch(&b).unwrap_err().to_string();
+    std::fs::remove_file(&photo).expect("remove photo");
+    assert!(msg.contains("load_restart_photo"), "{msg}");
+    check_load1_star_dispatch(&b).expect("no photo, fresh start");
+}
+
+#[test]
+fn new_star_starts_with_upstream_set_starting_star_data_values() {
+    // `star/private/init.f90:372, 541, 708, 722, 734, 761`.
+    let s = shell(StarControls::default());
+    assert_eq!(s.dt.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(s.dt_next.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(s.dt_old.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(s.teff.to_bits(), (-1.0_f64).to_bits());
+    assert_eq!(s.aux.step_hist.phase_of_evolution, 0);
+    assert_eq!(s.aux.step_hist.save_profiles_model_priority, 0);
+    assert!(!s.aux.okay_to_set_mlt_vc);
+    assert_eq!(s.tau_base.to_bits(), (2.0_f64 / 3.0).to_bits());
+}
+
+#[test]
+fn model_builder_tail_caps_dt_next_and_sets_energy_and_phase() {
+    // `star/private/init.f90:1042-1075`: `finish_load_model`, the
+    // `max_years_for_timestep` cap (`init.o:0x8f0`), `set_phase_of_evolution`
+    // and the total-energy integrals.
+    let cap_yrs = 10.0;
+    let mut m = crate::init::zams::load_zams_model(
+        StarControls {
+            initial_mass: 1.0,
+            initial_z: 0.02,
+            zbase: 0.02,
+            max_years_for_timestep: cap_yrs,
+            ..StarControls::default()
+        },
+        StarJobControls::default(),
+    )
+    .expect("1 Msun ZAMS");
+    let dt_next_in = m.dt_next;
+    m.aux.extra_heat.fill(1.0);
+    model_builder_tail(
+        &mut m,
+        false,
+        false,
+        &mut crate::inlist::runner::DefaultStarExtras,
+    )
+    .expect("model_builder tail");
+    assert_eq!(m.dt.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(
+        m.dt_next.to_bits(),
+        spyres_math::f_min_mesa(SECYER * cap_yrs, dt_next_in).to_bits()
+    );
+    assert!(m.aux.extra_heat.iter().all(|&x| x.to_bits() == 0));
+    assert!(m.aux.okay_to_set_mlt_vc);
+    assert!(m.teff > 0.0);
+    assert!(m.aux.step_hist.phase_of_evolution != 0);
+    let (_, (_, _, _, _, _, e_tot)) =
+        crate::evolve::support::eval_delta_m_total_energy_integrals(
+            &m, 0, m.nz, m.mstar, false,
+        );
+    assert_eq!(m.aux.total_energy.to_bits(), e_tot.to_bits());
+}

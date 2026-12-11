@@ -5,8 +5,9 @@
 //! `#171`, `#1301`).
 //!
 //! Arrays keep their Fortran column-major layout with the stated leading
-//! dimensions, and routines index them from one as upstream does. `write`
-//! diagnostics are not reproduced.
+//! dimensions, and routines index them from one as upstream does. The
+//! `write` diagnostics go to the units of `common/cstdio/` through the print
+//! context of the crate's `print` module (dropped outside one).
 
 #![allow(
     clippy::similar_names,
@@ -22,6 +23,7 @@
 
 use crate::error::AdiplsError;
 use crate::gensr::{derive, vinta};
+use crate::print::{fi, fr, fs, fu, istdou, istdpr, wfmt, wlist};
 use spyres_math::{f_sqrt_mesa, libm_log};
 
 /// Single-precision `0.3` promoted to double (`srdist.c.d.f:1448`).
@@ -55,7 +57,7 @@ const SP_1P01: f64 = 1.01_f32 as f64;
 ///
 /// # Errors
 ///
-/// None; kept as `Result` for the interface of the other routines.
+/// [`AdiplsError::Io`] from formatting a printed record.
 pub fn rseta4(
     x: &[f64],
     aa: &mut [f64],
@@ -65,6 +67,11 @@ pub fn rseta4(
     iresa4: i32,
 ) -> Result<(), AdiplsError> {
     let at = |i: usize, n: usize| (n - 1) * iaa + i - 1;
+    let (ou, pr) = (istdou(), istdpr());
+    // rseta4.c.d.f:29
+    if pr > 0 {
+        wfmt(pr, "(/' Entering rseta4'/)", &[])?;
+    }
     if iresa4 < 10 {
         // rseta4.c.d.f:37-73
         let axc = data[5] - data[4];
@@ -79,13 +86,37 @@ pub fn rseta4(
         }
         if ireset == 1 {
             if axref < 0.0 {
-                data[5] = data[4] + axref;
+                const F105: &str = "(//' Resetting of A4 near centre suppressed in convective core')";
+                const F107: &str =
+                    "(/ 'Reset data(6). Old, new values =',1p2e13.5)";
+                wfmt(ou, F105, &[])?;
+                if ou != pr && pr > 0 {
+                    wfmt(pr, F105, &[])?;
+                }
+                let datan6 = data[4] + axref;
+                wfmt(ou, F107, &[fr(data[5]), fr(datan6)])?;
+                if ou != pr && pr > 0 {
+                    wfmt(pr, F107, &[fr(data[5]), fr(datan6)])?;
+                }
+                data[5] = datan6;
                 return Ok(());
             }
+            // `write(istdpr,110)` without a sign test (rseta4.c.d.f:62).
+            wfmt(
+                pr,
+                "(//' Reset A4 near centre. ',' n, x, old, new values of A4/x**2:'/)",
+                &[],
+            )?;
             let axcoef = (axref - axc) / (x[nref - 1] * x[nref - 1]);
             for n in 2..nref {
                 let x2 = x[n - 1] * x[n - 1];
+                let ax = aa[at(4, n)] / x2;
                 let axnew = axc + axcoef * x2;
+                wfmt(
+                    pr,
+                    "(i5,1p3e13.5)",
+                    &[fu(n), fr(x[n - 1]), fr(ax), fr(axnew)],
+                )?;
                 aa[at(4, n)] = axnew * x2;
             }
         }
@@ -102,6 +133,13 @@ pub fn rseta4(
     for n in 1..=nn {
         let mut a4_new = -aa[at(2, n)] - x[n - 1] * w[(n - 1) * iw + 1];
         if n + 3 >= nn && a4_new <= 0.0 {
+            // rseta4.c.d.f:94-102: the second write also goes to `istdou`.
+            const F: &str = "(' **** Warning. At n, x =',i5,f12.7,' A4_new = ',1pe13.5,' is negative'/'      Replace by old A_4 =',e13.5)";
+            let items = [fu(n), fr(x[n - 1]), fr(a4_new), fr(aa[at(4, n)])];
+            wfmt(ou, F, &items)?;
+            if pr > 0 && pr != ou {
+                wfmt(ou, F, &items)?;
+            }
             a4_new = aa[at(4, n)];
         }
         aa[at(4, n)] = a4_new;
@@ -115,6 +153,10 @@ pub fn rseta4(
 /// `x(nh)` and `aa(iaa, nh)` are the old model, `xn(nn)` the new mesh and
 /// `an(ian, nn)` the new model; points with `xn(n) >= x(2)` are untouched
 /// apart from the cap `an(5, n) <= 3` applied to every point.
+///
+/// # Errors
+///
+/// [`AdiplsError::Io`] from formatting a printed record.
 pub fn resexp(
     x: &[f64],
     aa: &[f64],
@@ -125,8 +167,9 @@ pub fn resexp(
     ian: usize,
     data: &[f64],
     ioldex: i32,
-) {
+) -> Result<(), AdiplsError> {
     let a = |i: usize, n: usize| aa[(n - 1) * iaa + i - 1];
+    let pr = istdpr();
     let ani = |i: usize, n: usize| (n - 1) * ian + i - 1;
     let x2 = x[1] * x[1];
     let x4 = x2 * x2;
@@ -148,7 +191,23 @@ pub fn resexp(
     }
     let ca3 = (a(3, 2) - a(3, 1)) / x2;
     let cc3 = 0.0_f64;
-    let _ = cc3;
+    // srdist.c.d.f:1460-1461
+    if pr > 0 {
+        wfmt(
+            pr,
+            "(//' coefficients in s/r resexp:'//' ca1, ca3, ca4, ca5 =',1p4e14.6/' cc1, cc3, cc4, cc5 =',4e14.6)",
+            &[
+                fr(ca1),
+                fr(ca3),
+                fr(ca4),
+                fr(ca5),
+                fr(cc1),
+                fr(cc3),
+                fr(cc4),
+                fr(cc5),
+            ],
+        )?;
+    }
     let xo2 = x[1];
     let amr2 = data[0] / (data[1] * data[1]);
     let pfct = SP_GRAV * (amr2 * amr2) / SP_16_ATAN_1;
@@ -170,9 +229,17 @@ pub fn resexp(
     }
     for n in 1..=nn {
         if an[ani(5, n)] - 3.0_f64 > SP_1E_10 {
+            if pr > 0 {
+                wfmt(
+                    pr,
+                    "(' **** warning. at n =',i5,'  x =',f12.7,'   aa(5,n) =',1pe15.7,' .gt. 3'/'      has been reset to 3.')",
+                    &[fu(n), fr(xn[n - 1]), fr(an[ani(5, n)])],
+                )?;
+            }
             an[ani(5, n)] = 3.0_f64;
         }
     }
+    Ok(())
 }
 
 /// Insert a mesh point at the lower edge of the convective envelope
@@ -186,7 +253,9 @@ pub fn resexp(
 ///
 /// [`AdiplsError::Solver`] when the scan reaches `n = nn` with
 /// `aa(4, nn) >= 1.e-4`, where upstream reads `aa(4, nn + 1)`
-/// (`srdist.c.d.f:1534`), and when `x` or `aa` has no room for the added
+/// (`srdist.c.d.f:1534`), when the printed table of points `ncb1 - 10` to
+/// `ncb1 + 10` reaches outside the model (`:1587-1588`), and when `x` or
+/// `aa` has no room for the added
 /// point: upstream declares `xn(nnmax)` (`srdist.c.d.f:46`) and
 /// `x(nnmax)`, `aa(iaa,nnmax)` (`redistrb.c.d.f:72`), reads `nn` from input
 /// unchecked and writes `x(nn+1)`, `aa(i,nn+1)` (`:1568-1570`), which is
@@ -219,7 +288,15 @@ pub fn stcvzb(
             }
         }
     }
+    let pr = istdpr();
     if !found {
+        if pr > 0 {
+            wfmt(
+                pr,
+                "(///' ********* no lower edge of convective envelope ','found in s/r stcvzb')",
+                &[],
+            )?;
+        }
         *ncb1 = 0;
         return Ok(());
     }
@@ -260,7 +337,41 @@ pub fn stcvzb(
         }
         aa[at(4, ncb1v)] = 0.0;
     } else {
+        if pr > 0 {
+            wfmt(
+                pr,
+                "(///' extrapolated x at convection zone boundary =',f10.5,'  is outside or too close to next mesh point =',f10.5/' no point added.')",
+                &[fr(xcb), fr(x[ncb1v - 1])],
+            )?;
+        }
         nn1 = nn0;
+    }
+    // srdist.c.d.f:1585-1588
+    if pr > 0 {
+        let (n1, n2) = (ncb1v as i64 - 10, ncb1v + 10);
+        if n1 < 1 || n2 > x.len() || n2 * iaa > aa.len() {
+            return Err(AdiplsError::Solver {
+                routine: "stcvzb",
+                message: format!(
+                    "the table of points n = {n1}..{n2} reads outside the \
+                     model (srdist.c.d.f:1587-1588), which is undefined \
+                     (#169)"
+                ),
+            });
+        }
+        let mut items = Vec::with_capacity(7 * 21);
+        for n in n1 as usize..=n2 {
+            items.push(fu(n));
+            items.push(fr(x[n - 1]));
+            for i in 1..=5 {
+                items.push(fr(aa[at(i, n)]));
+            }
+        }
+        wfmt(
+            pr,
+            "(///' points near lower boundary of convective envelope.'//' n, x, aa(1-5):'//(i5,0pf12.7,1p5e15.7))",
+            &items,
+        )?;
     }
     *nn = nn1;
     Ok(())
@@ -268,12 +379,25 @@ pub fn stcvzb(
 
 /// Reset zero mesh points (`tstaml`,
 /// `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:1601-1622`).
-pub fn tstaml(x: &mut [f64], nn: usize) {
+///
+/// # Errors
+///
+/// [`AdiplsError::Io`] from formatting a printed record.
+pub fn tstaml(x: &mut [f64], nn: usize) -> Result<(), AdiplsError> {
+    let pr = istdpr();
     for n in 2..=nn {
         if x[n - 1] == 0.0 {
+            if pr > 0 {
+                wfmt(
+                    pr,
+                    "(/' ********** conversion error for adiabatic',' model. x(',i4,') = 0 has been reset to 1')",
+                    &[fu(n)],
+                )?;
+            }
             x[n - 1] = 1.0;
         }
     }
+    Ok(())
 }
 
 /// Reset `A_4` at discontinuities (`resdsc`,
@@ -281,6 +405,10 @@ pub fn tstaml(x: &mut [f64], nn: usize) {
 ///
 /// `nsdisc(2, kdisc)` holds the first and last point of each
 /// discontinuity.
+///
+/// # Errors
+///
+/// [`AdiplsError::Io`] from formatting a printed record.
 pub fn resdsc(
     x: &[f64],
     aa: &mut [f64],
@@ -289,14 +417,23 @@ pub fn resdsc(
     kdisc: usize,
     iaa: usize,
     ndisc: i32,
-) {
+) -> Result<(), AdiplsError> {
+    const F120: &str = "(i5,1pe17.9,2e13.5)";
     let at = |i: usize, n: usize| (n - 1) * iaa + i - 1;
+    let pr = istdpr();
     let mut dlrh = 0.0_f64;
     for k in 1..=kdisc {
         let n2 = nsdisc[2 * (k - 1)];
         let n1 = n2.saturating_sub(4).max(2);
         let n3 = nsdisc[2 * (k - 1) + 1];
         let n4 = (n3 + 4).min(nn - 1);
+        if pr > 0 {
+            wfmt(
+                pr,
+                "(/' Reset A_4 at discontinuity no.',i3/' n, x, old A_4, new A_4:')",
+                &[fu(k)],
+            )?;
+        }
         if ndisc > 0 {
             // srdist.c.d.f:1666-1677
             let mut dlrhp;
@@ -316,6 +453,13 @@ pub fn resdsc(
                 let mut aa4new = -aa[at(2, n)] - dlrh;
                 if x[n - 1] - x[n - 2] < SP_1E_M5 * x[n - 1] {
                     aa4new = aa[at(4, n - 1)];
+                }
+                if pr > 0 {
+                    wfmt(
+                        pr,
+                        F120,
+                        &[fu(n), fr(x[n - 1]), fr(aa[at(4, n)]), fr(aa4new)],
+                    )?;
                 }
                 aa[at(4, n)] = aa4new;
             }
@@ -338,6 +482,13 @@ pub fn resdsc(
                 if x[n] - x[n - 1] < SP_1E_M5 * x[n - 1] {
                     aa4new = aa[at(4, n + 1)];
                 }
+                if pr > 0 {
+                    wfmt(
+                        pr,
+                        F120,
+                        &[fu(n), fr(x[n - 1]), fr(aa[at(4, n)]), fr(aa4new)],
+                    )?;
+                }
                 aa[at(4, n)] = aa4new;
                 n -= 1;
             }
@@ -351,6 +502,13 @@ pub fn resdsc(
                 if x[n - 1] - x[n - 2] < SP_1E_M5 * x[n - 1] {
                     aa4new = aa[at(4, n - 1)];
                 }
+                if pr > 0 {
+                    wfmt(
+                        pr,
+                        F120,
+                        &[fu(n), fr(x[n - 1]), fr(aa[at(4, n)]), fr(aa4new)],
+                    )?;
+                }
                 aa[at(4, n)] = aa4new;
             }
             dlrh = libm_log(
@@ -362,15 +520,27 @@ pub fn resdsc(
                 if x[n] - x[n - 1] < SP_1E_M5 * x[n - 1] {
                     aa4new = aa[at(4, n + 1)];
                 }
+                if pr > 0 {
+                    wfmt(
+                        pr,
+                        F120,
+                        &[fu(n), fr(x[n - 1]), fr(aa[at(4, n)]), fr(aa4new)],
+                    )?;
+                }
                 aa[at(4, n)] = aa4new;
                 n -= 1;
             }
         }
     }
+    Ok(())
 }
 
 /// Limit the density-gradient parameter `cg` (`testcg`,
 /// `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:1722-1769`).
+///
+/// # Errors
+///
+/// [`AdiplsError::Io`] from formatting a printed record.
 pub fn testcg(
     x: &[f64],
     aa: &[f64],
@@ -378,7 +548,7 @@ pub fn testcg(
     nh: usize,
     ppfrac: f64,
     cg: &mut f64,
-) {
+) -> Result<(), AdiplsError> {
     let a = |i: usize, n: usize| aa[(n - 1) * iaa + i - 1];
     let iw = 4_usize;
     let mut w = vec![0.0_f64; iw * nh];
@@ -397,9 +567,30 @@ pub fn testcg(
     let cgmax0 = (1.0_f64 - ppfrac) * w[(nh - 1) * iw + 2]
         / (ppfrac * w[(nh - 1) * iw + 3]);
     let cgmax = cgmax0 * cgmax0;
+    let pr = istdpr();
+    if pr > 0 {
+        wlist(pr, &[fs("w(3,nh),w(4,nh),cgmax,cg")])?;
+        wlist(
+            pr,
+            &[
+                fr(w[(nh - 1) * iw + 2]),
+                fr(w[(nh - 1) * iw + 3]),
+                fr(cgmax),
+                fr(*cg),
+            ],
+        )?;
+    }
     if *cg > cgmax {
+        if pr > 0 {
+            wfmt(
+                pr,
+                "(//' ***** Warning: cg = ',1pe13.5,' gt cgmax =',e13.5/'                cg reset to', e13.5)",
+                &[fr(*cg), fr(cgmax), fr(cgmax)],
+            )?;
+        }
         *cg = cgmax;
     }
+    Ok(())
 }
 
 /// Find the edge of a convective core from `A_4` (`cont_ccore`,
@@ -424,6 +615,10 @@ pub fn cont_ccore(
         return Ok((0.0, nxcore));
     }
     if a(4, 2) / a(2, 2) > 1.0e-3_f64 {
+        let pr = istdpr();
+        if pr > 0 {
+            wfmt(pr, "(/' No convective core found in s/r cont_ccore'/)", &[])?;
+        }
         return Ok((0.0, nxcore));
     }
     let iw = 2_usize;
@@ -447,6 +642,16 @@ pub fn cont_ccore(
                 .to_string(),
         });
     }
+    // srdist.c.d.f:1813-1814, without a sign test on `istdpr`.
+    wlist(
+        istdpr(),
+        &[
+            fs("nxcore, x(nxcore),w(2,iw)"),
+            fi(nxcore as i32),
+            fr(x[nxcore as usize - 1]),
+            fr(w[(nh - 1) * iw + 1]),
+        ],
+    )?;
     let hcore = adda4 * w[(nh - 1) * iw + 1] / x[nxcore as usize - 1];
     nxcore = -1;
     for n in 1..=nh {
@@ -465,7 +670,18 @@ pub fn cont_ccore(
 /// `xsi1(1:2)`, so the `xsi1(2)` read at `srdist.c.d.f:1994` (first
 /// violation at `n = 3`) is always `0.0`, and every other cell read is
 /// written earlier in the same call (#1371).
-pub fn test_mono(x: &[f64], xn: &[f64], xsi: &mut [f64], nh: usize) {
+///
+/// # Errors
+///
+/// [`AdiplsError::Io`] from formatting a printed record.
+pub fn test_mono(
+    x: &[f64],
+    xn: &[f64],
+    xsi: &mut [f64],
+    nh: usize,
+) -> Result<(), AdiplsError> {
+    let (ou, pr) = (istdou(), istdpr());
+    let mut ireset = false;
     let mut xsi1 = vec![0.0_f64; nh + 1];
     let mut n = 2_usize;
     let mut dxsi = 0.0_f64;
@@ -473,12 +689,20 @@ pub fn test_mono(x: &[f64], xn: &[f64], xsi: &mut [f64], nh: usize) {
         n += 1;
         if xsi[n - 1] <= xsi[n - 2] {
             let ns = n - 1;
-            let mut nf = nh;
+            let mut nf = 0;
             for n1 in n..=nh {
                 if xsi[n1 - 1] > xsi[ns - 1] {
                     nf = n1;
                     break;
                 }
+            }
+            if nf == 0 {
+                const F: &str = "(/' **** Warning. In test_mono no monotonic point found'/'      Reset to surface'/)";
+                wfmt(ou, F, &[])?;
+                if pr > 0 && pr != ou {
+                    wfmt(pr, F, &[])?;
+                }
+                nf = nh;
             }
             for n1 in (ns + 1)..=nf {
                 xsi1[n1 - 1] = xsi1[n1 - 2]
@@ -486,6 +710,7 @@ pub fn test_mono(x: &[f64], xn: &[f64], xsi: &mut [f64], nh: usize) {
                         * (x[n1 - 1] - x[n1 - 2])
                         * (xn[n1 - 2] + xn[n1 - 1]);
             }
+            ireset = true;
             n = nf;
             dxsi = xsi1[nf - 1] - xsi[nf - 1];
         } else {
@@ -495,7 +720,21 @@ pub fn test_mono(x: &[f64], xn: &[f64], xsi: &mut [f64], nh: usize) {
             break;
         }
     }
-    xsi[2..nh].copy_from_slice(&xsi1[2..nh]);
+    // srdist.c.d.f:2006-2012; the table rows have no sign test.
+    if ireset && pr > 0 {
+        wfmt(pr, "(//' n, x, old xsi, new xsi:'/)", &[])?;
+    }
+    for n in 3..=nh {
+        if xsi1[n - 1] != xsi[n - 1] {
+            wfmt(
+                pr,
+                "(i5,f12.7,1p2e13.5)",
+                &[fu(n), fr(x[n - 1]), fr(xsi[n - 1]), fr(xsi1[n - 1])],
+            )?;
+        }
+        xsi[n - 1] = xsi1[n - 1];
+    }
+    Ok(())
 }
 
 /// Search for the inner edge of the radiative-core region and reset `xsi`
@@ -509,7 +748,8 @@ pub fn test_mono(x: &[f64], xn: &[f64], xsi: &mut [f64], nh: usize) {
 /// points: upstream writes `x(nh+2)`, `aa(i,nh+2)` (`srdist.c.d.f:1866-1880`)
 /// into arrays declared `x(nnmax)`, `aa(iaa,nnmax)` (`redistrb.c.d.f:72`)
 /// with `nh` read from the model file unchecked, which is undefined
-/// (#1486).
+/// (#1486), and, with a print context open, when the model has fewer than
+/// the 20 points the table of `:1936-1937` prints.
 pub fn cont_rcore(
     x: &mut [f64],
     aa: &mut [f64],
@@ -538,7 +778,15 @@ pub fn cont_rcore(
             break;
         }
     }
+    let pr = istdpr();
     if !found && x1 == 0.0 {
+        if pr > 0 {
+            wfmt(
+                pr,
+                "(/' No point with N = ',1pe13.5,' found in cont_rcore')",
+                &[fr(sig1)],
+            )?;
+        }
         return Ok(());
     }
     if x1 <= 0.5_f64 * x[1] && icase == 1 {
@@ -572,6 +820,21 @@ pub fn cont_rcore(
             xsi[n - 1] = xsi[3] * x[n - 1] / x[3];
             aa[at(ix, n)] = x[n - 1];
         }
+        if pr > 0 {
+            let mut items = Vec::with_capacity(7 * 5);
+            for n in 1..=5 {
+                items.push(fu(n));
+                items.push(fr(x[n - 1]));
+                for i in 1..=5 {
+                    items.push(fr(aa[at(i, n)]));
+                }
+            }
+            wfmt(
+                pr,
+                "(/' New innermost points:'/' n, x, aa:'/(i5,1p6e12.4))",
+                &items,
+            )?;
+        }
     }
     if icase == 1 {
         return Ok(());
@@ -580,6 +843,13 @@ pub fn cont_rcore(
         + (xsi[n1 - 1] - xsi[n1 - 2]) * (x1 - x[n1 - 1])
             / (x[n1 - 1] - x[n1 - 2]);
     if xsi1 >= xsilim && n1 > 2 {
+        if pr > 0 {
+            wfmt(
+                pr,
+                "(/' xsi at sig =',1pe13.5,' ge xsilim =',0pf5.1/' No need to reset xsi')",
+                &[fr(sig1), fr(xsilim)],
+            )?;
+        }
         return Ok(());
     }
     let (xsishf, xsif) = if n1 > 2 {
@@ -593,6 +863,33 @@ pub fn cont_rcore(
     for n in 2..=nhres {
         xsi[n - 1] = alpha * (xsi[n - 1] + beta);
     }
+    if pr > 0 {
+        wfmt(
+            pr,
+            "(/' In cont_rcore xsi reset with alpha =',1pe13.5,' beta =',e13.5)",
+            &[fr(alpha), fr(beta)],
+        )?;
+    }
+    // srdist.c.d.f:1936-1937, without a sign test on `istdpr`.
+    if crate::print::active() && x.len() < 20 {
+        return Err(AdiplsError::Solver {
+            routine: "cont_rcore",
+            message: "x(n) printed for n up to 20 beyond the model \
+                      (srdist.c.d.f:1936-1937), which is undefined (#169)"
+                .to_string(),
+        });
+    }
+    let mut items = Vec::with_capacity(3 * 20);
+    for n in 1..=20 {
+        items.push(fu(n));
+        items.push(fr(x[n - 1]));
+        items.push(fr(xsi[n - 1]));
+    }
+    wfmt(
+        pr,
+        "(/' First points:'/' n, x, xsi:'/(i5,1p2e15.7))",
+        &items,
+    )?;
     Ok(())
 }
 
@@ -600,9 +897,10 @@ pub fn cont_rcore(
 /// (`rescale_mesh`, `adipls/adipack.c/adiajobs/sr/srdist.c.d.f:2015-2102`).
 ///
 /// `ww(iww, nh)` is the work array (rows 1 to 12 used) and `xn(nh)`
-/// receives the new mesh function; the `write(99, ...)` and `istdpr`
-/// diagnostics are not reproduced. `nout` and `istdpr` are the upstream
-/// argument and `common/cstdio/` unit that set the print stride `nd`.
+/// receives the new mesh function. `nout` and `istdpr` are the upstream
+/// argument and `common/cstdio/` unit that set the print stride `nd`; the
+/// table goes to `istdpr` every `nd` points and in full to unit 99
+/// (`ttt.adimesh`, `idiag = 1`).
 ///
 /// # Errors
 ///
@@ -654,6 +952,21 @@ pub fn rescale_mesh(
     let crda = accrmn * ww[at(10, nh)] / ww[at(12, nh)];
     let crx = cx * ww[at(10, nh)];
     let cxx = crx * crx;
+    let nd = if nout > 0 && istdpr > 0 {
+        wfmt(
+            istdpr,
+            "(/' Rescale mesh contributions.'/' cra, crda, cxx =',1p3e13.5//' n,x,php,pha,phg,pda,cx,dxsi:'/)",
+            &[fr(cra), fr(crda), fr(cxx)],
+        )?;
+        (nh / nout as usize).max(1)
+    } else {
+        0
+    };
+    wfmt(
+        99,
+        "('#'/'# Rescale mesh contributions.'/'# cra, crda, cxx =',1p3e13.5/'#'/'# n, x, php, pha, phg, phda, cx, dxsi'/'#')",
+        &[fr(cra), fr(crda), fr(cxx)],
+    )?;
     // srdist.c.d.f:2081-2087 sets nd = 0 unless nout > 0 and istdpr > 0.
     if !(nout > 0 && istdpr > 0) && nh >= 1 {
         return Err(AdiplsError::Solver {
@@ -666,7 +979,22 @@ pub fn rescale_mesh(
         let dxsi = ww[at(5, n)];
         let phra = cra * cra * ww[at(2, n)];
         let phrda = crda * crda * ww[at(9, n)] * ww[at(9, n)];
-        xn[n - 1] = f_sqrt_mesa(dxsi * dxsi + phra + phrda + cxx);
+        let dxsi = f_sqrt_mesa(dxsi * dxsi + phra + phrda + cxx);
+        xn[n - 1] = dxsi;
+        let row = [
+            fu(n),
+            fr(x[n - 1]),
+            fr(ww[at(1, n)]),
+            fr(phra),
+            fr(ww[at(3, n)]),
+            fr(phrda),
+            fr(cxx),
+            fr(dxsi),
+        ];
+        if nd > 0 && (n - 1) % nd == 0 {
+            wfmt(istdpr, "(i5,f10.7,1p8e13.5)", &row)?;
+        }
+        wfmt(99, "(i5,f10.7,1p8e13.5)", &row)?;
     }
     Ok(())
 }

@@ -58,7 +58,7 @@ fn cut_keeps_mass_composition_and_restores_run_state() {
     model.tau_base = 0.55;
     model.aux.mesh_call_number = 12;
     model.aux.step_hist.timestep_hold = 42;
-    model.aux.step_hist.model_number_for_last_retry = Some(5);
+    model.aux.step_hist.model_number_for_last_retry = 5;
     model.aux.num_hydro_merges = 3;
     model.aux.num_hydro_splits = 4;
     model.controls_namelist =
@@ -139,8 +139,8 @@ fn cut_keeps_mass_composition_and_restores_run_state() {
         model.aux.mesh_call_number
     );
     // Cleared at relax exit (`star/private/relax.f90:4159-4160`) after entry.
-    assert_eq!(model.aux.step_hist.timestep_hold, 0);
-    assert_eq!(model.aux.step_hist.model_number_for_last_retry, None);
+    assert_eq!(model.aux.step_hist.timestep_hold, -100);
+    assert_eq!(model.aux.step_hist.model_number_for_last_retry, -100);
     assert_eq!(model.aux.num_hydro_merges, 3);
     assert_eq!(model.aux.num_hydro_splits, 4);
 }

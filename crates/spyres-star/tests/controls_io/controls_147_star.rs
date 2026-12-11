@@ -14,7 +14,8 @@ use spyres_net::{
 };
 use spyres_star::controls::output::OutputControls;
 use spyres_star::controls::{
-    AtmOption, StarControls, StarError, StarJobControls, VarLayout,
+    AtmOption, AtmTTauOpacity, AtmTTauRelation, StarControls, StarError,
+    StarJobControls, VarLayout,
 };
 use spyres_star::hydro::eqns::HenyeySystem;
 use spyres_star::hydro::momentum::do1_radius_eqn;
@@ -45,11 +46,9 @@ use spyres_star::micro::micro::{
     check_tau_with_report_ierr, do_net, resolve_model_net,
 };
 use spyres_star::micro::net::high_temp_rate_warning_zone;
-use spyres_star::pulse::exporters::{
-    export_pulse_by_format, export_pulse_with_controls,
-};
 use spyres_star::pulse::pulse::export_fgong;
 use spyres_star::pulse::pulse::export_gyre;
+use spyres_star::pulse::pulse::export_pulse_data_text;
 use spyres_star::{
     apply_step_pre_physics, eval_surf_bc, load_zams_model,
     record_start_of_step_energy_integrals, set_hydro_vars, star_evolve_step,
@@ -488,11 +487,12 @@ fn test_147_inject_extra_ergs_sec_fallback_region_error_and_roundtrip() {
     );
 
     // Zero injection span (`qmin == 1 == qmax`, `qspan == 0`) divides by zero
-    // and fails `is_bad(extra)` (`star/private/evolve.f90:1725-1730`).
+    // and fails `is_bad(extra)`, a `mesa_error` stop
+    // (`star/private/evolve.f90:1725-1729`).
     model.controls.mix_wind.base_of_inject_extra_ergs_sec = model.mstar / M_SUN;
     assert!(matches!(
         apply_step_pre_physics(&mut model, SECDAY),
-        Err(StarError::MicrophysicsError(_))
+        Err(StarError::InvalidInput(_))
     ));
 
     // Past the stellar surface (`base_of_inject_extra_ergs_sec > M_star`),
@@ -542,29 +542,23 @@ fn test_147_add_atmosphere_to_pulse_data_fgong_and_roundtrip() {
     // `finish_load_model` ends in `do_report` -> `set_phot_info`
     // (`star/private/init.f90:1046`, `read_model.f90:198`, `report.f90:327`).
     spyres_star::io::report::set_phot_info(&mut model);
-    let with_atm =
-        export_pulse_by_format(&model, "FGONG", true).expect("fgong via ctrl");
+    let with_atm = export_pulse_by_format(&model, "FGONG");
     let direct_atm =
         export_fgong(&model, true, false, true).expect("fgong direct atm");
     assert_eq!(with_atm, direct_atm);
 
     let mut no_atm_model = model.clone();
     no_atm_model.controls.add_atmosphere_to_pulse_data = false;
-    let without_atm =
-        export_pulse_by_format(&no_atm_model, "FGONG", true).expect("no atm");
+    let without_atm = export_pulse_by_format(&no_atm_model, "FGONG");
     assert!(with_atm.len() > without_atm.len());
 
     // Enabling `add_atmosphere_to_pulse_data` on GYRE/OSC now attaches T_tau atmosphere points.
-    let gyre_atm = export_pulse_by_format(&model, "GYRE", true)
-        .expect("gyre via ctrl add_atmosphere");
-    let gyre_no_atm = export_pulse_by_format(&no_atm_model, "GYRE", true)
-        .expect("gyre no atm");
+    let gyre_atm = export_pulse_by_format(&model, "GYRE");
+    let gyre_no_atm = export_pulse_by_format(&no_atm_model, "GYRE");
     assert!(gyre_atm.lines().count() > gyre_no_atm.lines().count());
 
-    let osc_atm = export_pulse_by_format(&model, "OSC", true)
-        .expect("osc via ctrl add_atmosphere");
-    let osc_no_atm =
-        export_pulse_by_format(&no_atm_model, "OSC", true).expect("osc no atm");
+    let osc_atm = export_pulse_by_format(&model, "OSC");
+    let osc_no_atm = export_pulse_by_format(&no_atm_model, "OSC");
     assert!(osc_atm.lines().count() > osc_no_atm.lines().count());
 
     let photo = write_photo_bytes(&model);
@@ -764,8 +758,9 @@ fn test_147_dt_next_unclipped_mod_save_and_init_fallback() {
     assert!((carried.dt_next - unclipped).abs() <= 1.0e-12 * unclipped);
     assert_eq!(carried.aux.step_hist.dt_next_unclipped, -1.0);
 
-    // 4. Saved `.mod` with `dt_next <= 0` falls back to `yrs_for_init_timestep`
-    // (`init.f90:932, 1015-1016`).
+    // 4. A saved `.mod` with `dt_next = 0` keeps it: the fallback to
+    // `yrs_for_init_timestep` after `do_read_saved_model` applies only to
+    // `dt_next < 0` (`star/private/init.f90:932`).
     let mut replaced_zero = false;
     let zero_mod: String = mod_text
         .lines()
@@ -795,12 +790,7 @@ fn test_147_dt_next_unclipped_mod_save_and_init_fallback() {
     let from_zero_mod =
         init_or_update_model_from_bundle(&zero_bundle, None, &mut extras)
             .expect("init zero dt mod");
-    let expected_fallback =
-        yrs_for_init_timestep(from_zero_mod.controls.initial_mass) * SECYER;
-    assert!(
-        (from_zero_mod.dt_next - expected_fallback).abs()
-            <= 1.0e-15 * expected_fallback
-    );
+    assert_eq!(from_zero_mod.dt_next.to_bits(), 0.0_f64.to_bits());
 
     // 5. Existing model with both `dt_next <= 0` and `dt_next_unclipped <= 0`
     // also applies `yrs_for_init_timestep` fallback.
@@ -813,6 +803,8 @@ fn test_147_dt_next_unclipped_mod_save_and_init_fallback() {
         &mut extras,
     )
     .expect("init fallback existing model");
+    let expected_fallback =
+        yrs_for_init_timestep(fallback.controls.initial_mass) * SECYER;
     assert!(
         (fallback.dt_next - expected_fallback).abs()
             <= 1.0e-15 * expected_fallback
@@ -827,13 +819,15 @@ fn eval_raw_rates_helper(
     let mut r = vec![0.0; n_rxn];
     let mut dr_dt = vec![0.0; n_rxn];
     let mut dr_drho = vec![0.0; n_rxn];
+    // `raw_rate_factor(1:num_reactions)` (`rates_support.f90:39`), all 1.
+    let rate_factors = vec![1.0; n_rxn];
     let temp = spyres_math::exp(log_t * LN10);
     g.eval_raw_rates_from_tables(
         0.5,
         log_t,
         temp,
         1.0e6,
-        &[],
+        &rate_factors,
         &mut r,
         &mut dr_dt,
         &mut dr_drho,
@@ -1062,14 +1056,12 @@ fn test_147_pulse_center_profile_sidecar_and_terminate_save() {
     // (`star/private/init.f90:1046`, `read_model.f90:198`, `report.f90:327`).
     spyres_star::io::report::set_phot_info(&mut model);
     // 1. `add_center_point_to_pulse_data`: exact center-point omission vs direct `export_gyre`.
-    let no_center =
-        export_pulse_with_controls(&model).expect("gyre without center");
+    let no_center = export_pulse_with_controls(&model);
     assert_eq!(
         no_center,
         export_gyre(&model, false, false, false).expect("direct no-center")
     );
-    let with_center =
-        export_pulse_by_format(&model, "GYRE", true).expect("gyre with center");
+    let with_center = export_pulse_by_format(&model, "GYRE");
     let n_no = no_center.lines().count();
     let n_with = with_center.lines().count();
     assert_eq!(n_with, n_no + 1);
@@ -1101,7 +1093,7 @@ fn test_147_pulse_center_profile_sidecar_and_terminate_save() {
     )
     .unwrap_or_else(|e| panic!("unexpected error: {e}"));
     let _ = rep;
-    let expected_term = export_pulse_with_controls(&model).expect("term pulse");
+    let expected_term = export_pulse_with_controls(&model);
     assert_eq!(
         fs::read_to_string(tmp.root.join("term_pulse.gyre"))
             .expect("term pulse file"),
@@ -1208,6 +1200,51 @@ fn test_147_atm_off_table_option_parse_and_c13_pocket() {
             }
         }
         assert!(saw_c13_header, "expected inlist_c13_pocket_header stage");
+    }
+}
+
+/// Upstream selects the atmosphere options with `select case`, which is
+/// case-sensitive and ignores only trailing blanks
+/// (`star/private/atm_support.f90:72-104, 278-338, 411-422, 790-823`):
+/// the exact spellings parse, any other spelling is an error, and
+/// `atm_table` is kept as written and only checked when `atm_option ==
+/// 'table'` (`star/private/atm_support.f90:185-191, 711-726`).
+#[test]
+fn test_atm_option_strings_match_upstream_select_case_exactly() {
+    let tmp = TempCaseGuard::new("atm_select_case");
+    let parse = |name: &str, body: &str| {
+        let p = tmp.root.join(name);
+        fs::write(&p, format!("&controls\n{body}\n/\n")).expect("write");
+        InlistBundle::from_file(&p)
+    };
+    let ok = parse(
+        "inlist_ok",
+        "  atm_option = 'irradiated_grey  '\n  atm_T_tau_relation = 'solar_Hopf'\n  \
+         atm_T_tau_opacity = 'varying'\n  atm_irradiated_opacity = 'iterated'\n  \
+         atm_table = 'NotATable'",
+    )
+    .expect("exact spellings parse");
+    assert_eq!(ok.controls.atm_option, AtmOption::IrradiatedGrey);
+    assert_eq!(ok.controls.atm_t_tau_relation, AtmTTauRelation::SolarHopf);
+    assert_eq!(ok.controls.atm_t_tau_opacity, AtmTTauOpacity::Varying);
+    assert_eq!(ok.controls.atm_table, "NotATable");
+
+    for (idx, body) in [
+        "  atm_option = 't_tau'",
+        "  atm_option = 'Table'",
+        "  atm_T_tau_relation = 'eddington'",
+        "  atm_T_tau_opacity = 'Fixed'",
+        "  atm_irradiated_opacity = 'FIXED'",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let err = parse(&format!("inlist_bad_{idx}"), body)
+            .expect_err("a different spelling is not upstream's");
+        assert!(
+            matches!(err, StarError::InvalidInput(_)),
+            "{body}: got {err}"
+        );
     }
 }
 
@@ -1325,17 +1362,15 @@ fn test_147_solver_test_partials_defaults_inert_values_and_reachable_trigger() {
     assert_eq!(c.solver_test_partials_equ_name, "all");
     assert_eq!(c.solver_test_partials_sink_name, "si28");
 
-    // A reachable trigger (call_number >= 1) is not ported: fail loudly.
-    let err = parse(
+    // A reachable trigger (call_number >= 1) parses; the self-test runs in
+    // the solver (`star/private/star_solver.f90:332-337, 622-675`).
+    let bundle = parse(
         "solver_test_partials_dx_0 = 1d-2\n solver_test_partials_k = 81\n \
          solver_test_partials_call_number = 24\n \
          solver_test_partials_iter_number = 9",
     )
-    .expect_err("reachable solver partials self-test must be rejected");
-    assert!(
-        matches!(err, StarError::InvalidInput(_)),
-        "expected InvalidInput, got {err}"
-    );
+    .expect("reachable solver partials self-test parses");
+    assert_eq!(bundle.controls.solver_test_partials_call_number, 24);
 }
 
 #[test]
@@ -1453,4 +1488,30 @@ fn test_rate_tables_dir_and_rate_cache_suffix_parse_strictly() {
     let bundle = InlistBundle::from_file(&empty).expect("strict parse");
     assert_eq!(bundle.job.rate_tables_dir, "rate_tables");
     assert_eq!(bundle.job.rate_cache_suffix, "");
+}
+
+/// `export_pulse_data` text with the model's pulse controls
+/// (`star/job/run_star_support.f90:1283-1286`).
+fn export_pulse_with_controls(m: &StarModel) -> String {
+    export_pulse_data_text(
+        m,
+        &m.job.pulse_data_format,
+        m.controls.add_center_point_to_pulse_data,
+        m.controls.output.keep_surface_point_for_pulse_data,
+        m.controls.add_atmosphere_to_pulse_data,
+    )
+    .expect("export_pulse_data")
+}
+
+/// `export_pulse_data` text for `fmt` with a center point, no surface point
+/// and the model's `add_atmosphere_to_pulse_data`.
+fn export_pulse_by_format(m: &StarModel, fmt: &str) -> String {
+    export_pulse_data_text(
+        m,
+        fmt,
+        true,
+        false,
+        m.controls.add_atmosphere_to_pulse_data,
+    )
+    .expect("export_pulse_data")
 }

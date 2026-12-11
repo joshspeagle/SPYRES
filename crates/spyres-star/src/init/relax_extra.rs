@@ -151,7 +151,10 @@ impl RelaxToLimit {
         &self,
         model: &mut StarModel,
     ) -> Result<LimitCheckOutcome, StarError> {
-        do_check_limits(model, None, false)
+        // `do_check_limits(id)` reads `s% doing_first_model_of_run`
+        // (`star/private/relax.f90:119`, `do_one_utils.f90:600-770`).
+        let first = model.doing_first_model_of_run;
+        do_check_limits(model, None, first)
     }
 }
 
@@ -174,33 +177,23 @@ impl RelaxHooks for RelaxToLimit {
     }
 
     /// `relax_to_limit_check_model` (`star/private/relax.f90:111-123`): runs
-    /// `do_check_limits` and converts `Terminate` into `RELAX_FINISHED_OKAY`.
-    ///
-    /// Note (`#169`): `RelaxHookResult` does not yet expose `Redo` or `Retry`
-    /// in PR-a1, so those [`LimitCheckOutcome`] variants return an explicit
-    /// error until PR-b wires them into `relax_driver`; callers needing all four
-    /// outcomes directly can invoke [`Self::check_model_outcome`].
+    /// `do_check_limits`, converting `terminate` into `RELAX_FINISHED_OKAY`
+    /// and handing `redo` and `retry` back to the relax step loop
+    /// (`:4073-4083`).
     fn check_model(
         &mut self,
         model: &mut StarModel,
     ) -> Result<RelaxHookResult, StarError> {
-        match self.check_model_outcome(model)? {
-            LimitCheckOutcome::KeepGoing => Ok(RelaxHookResult::KeepGoing),
-            LimitCheckOutcome::Terminate { .. } => Ok(finished()),
+        Ok(match self.check_model_outcome(model)? {
+            LimitCheckOutcome::KeepGoing => RelaxHookResult::KeepGoing,
+            LimitCheckOutcome::Terminate { .. } => finished(),
             LimitCheckOutcome::Redo { dt_new, reason } => {
-                Err(StarError::InvalidInput(format!(
-                    "relax_to_limit_check_model returned Redo(dt_new={dt_new}, \
-                     reason={reason}), which requires PR-b RelaxHookResult::Redo \
-                     wiring (#169)"
-                )))
+                RelaxHookResult::Redo { dt_new, reason }
             }
             LimitCheckOutcome::Retry { reason } => {
-                Err(StarError::InvalidInput(format!(
-                    "relax_to_limit_check_model returned Retry(reason={reason}), \
-                     which requires PR-b RelaxHookResult::Retry wiring (#169)"
-                )))
+                RelaxHookResult::Retry(reason)
             }
-        }
+        })
     }
 }
 

@@ -216,7 +216,7 @@ fn adjust_mass_zero_delta_m_resets_k_below_just_added_and_step_hist() {
 
     assert!(model.k_below_just_added > 1);
     assert!(model.aux.k_below_const_q > 1);
-    assert!(model.aux.k_for_test_cpt_abs_mdot_div_l > 1);
+    assert!(model.run_counters.k_for_test_cpt_absmdot_div_l > 1);
     assert!(model.aux.k_const_mass > 0);
     assert!(model.eps_mdot.iter().any(|&v| v != 0.0));
     assert_ne!(model.aux.step_hist.total_energy_before_adjust_mass, 0.0);
@@ -240,7 +240,7 @@ fn adjust_mass_zero_delta_m_resets_k_below_just_added_and_step_hist() {
 
     assert_eq!(model.k_below_just_added, 1);
     assert_eq!(model.aux.k_below_const_q, k_below_const_q_before);
-    assert_eq!(model.aux.k_for_test_cpt_abs_mdot_div_l, 1);
+    assert_eq!(model.run_counters.k_for_test_cpt_absmdot_div_l, 1);
     assert_eq!(model.aux.k_const_mass, 0);
     assert!(model.eps_mdot.iter().all(|&v| v == 0.0));
     assert_eq!(model.aux.step_hist.total_energy_before_adjust_mass, 0.0);
@@ -798,7 +798,9 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     let mut redo_ign = MdotRedoState::setup(&mut m_ign);
     assert_eq!(m_ign.mstar_dot, mdot_old);
     assert_eq!(
-        redo_ign.select_action(&mut m_ign, SECYER),
+        redo_ign
+            .select_action(&mut m_ign, SECYER)
+            .expect("select_mdot_action"),
         SelectMdotAction::Accept
     );
 
@@ -849,7 +851,9 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     let mdot0 = -1.0e-6 * M_SUN / SECYER;
     m_bi.mstar_dot = mdot0;
     let mut st_bi = MdotRedoState::setup(&mut m_bi);
-    let act1 = st_bi.select_action(&mut m_bi, SECYER);
+    let act1 = st_bi
+        .select_action(&mut m_bi, SECYER)
+        .expect("select_mdot_action");
     assert_eq!(act1, SelectMdotAction::RedoWithMdot(2.0 * mdot0));
     assert!(m_bi.aux.step_hist.was_in_implicit_wind_limit);
 
@@ -859,13 +863,17 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
         m_bi.omega[k] = 0.55 * eval_upstream_omega_crit(&m_bi, k);
     }
     use_xh_to_update_i_rot_and_j_rot(&mut m_bi);
-    let act2 = st_bi.select_action(&mut m_bi, SECYER);
+    let act2 = st_bi
+        .select_action(&mut m_bi, SECYER)
+        .expect("select_mdot_action");
     assert_eq!(act2, SelectMdotAction::RedoWithMdot(1.5 * mdot0));
 
     // Bisected midpoint still below limit -> `(2.0 - 1.0)/2.0 = 0.5 >= tol`,
     // tightens `too_large` to `1.5`, bisects to `1.25`.
     m_bi.mstar_dot = 1.5 * mdot0;
-    let act3 = st_bi.select_action(&mut m_bi, SECYER);
+    let act3 = st_bi
+        .select_action(&mut m_bi, SECYER)
+        .expect("select_mdot_action");
     assert_eq!(act3, SelectMdotAction::RedoWithMdot(1.25 * mdot0));
 
     // At max retries -> `ForceRetry`.
@@ -883,12 +891,16 @@ fn mdot_redo_surf_avg_roche_negative_lrad_tau_edge_and_state_machine() {
     m_max.mstar_dot = mdot0;
     let mut st_max = MdotRedoState::setup(&mut m_max);
     assert_eq!(
-        st_max.select_action(&mut m_max, SECYER),
+        st_max
+            .select_action(&mut m_max, SECYER)
+            .expect("select_mdot_action"),
         SelectMdotAction::RedoWithMdot(1.1 * mdot0)
     );
     m_max.mstar_dot = 1.1 * mdot0;
     assert_eq!(
-        st_max.select_action(&mut m_max, SECYER),
+        st_max
+            .select_action(&mut m_max, SECYER)
+            .expect("select_mdot_action"),
         SelectMdotAction::ForceRetry
     );
 

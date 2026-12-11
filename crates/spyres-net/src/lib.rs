@@ -63,6 +63,7 @@ pub mod rate_cache;
 pub mod reaction_synth;
 mod reverse_pairs;
 pub(crate) mod rosenbrock_tableau;
+pub mod run_state;
 pub mod screen;
 pub mod screen_combo;
 pub mod types;
@@ -102,6 +103,9 @@ pub use derivs_support::{NetWorkOutputs, NetWorkState};
 pub use initialize::{global_logttab, global_ttab};
 pub use parser::{builtin_net_files, ParsedNetDef};
 pub use reaction_synth::synthesize_reaction_info;
+pub use run_state::{
+    CreatedTable, RateTableCache, RatesCacheSummary, RatesRun, SharedApprox21,
+};
 pub use screen::{
     init_screening_tables, screen_net, try_init_screening_tables,
 };

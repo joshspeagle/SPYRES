@@ -464,6 +464,7 @@ impl BinarySystem {
             tide_sync_scratch: BinaryTorqueScratch::default(),
             other_tides: BinaryTidesOtherHandle::default(),
             ce: BinaryCeState::default(),
+            history_column_specs: None,
         };
         if apply_job_controls {
             sys.apply_binary_job_controls_after(false)?;

@@ -2025,33 +2025,10 @@ fn mtx_solve_inc_unwired_matches_mesa_26_4_1_bit_for_bit() {
     }
 }
 
-/// Rows whose NaN sign bit still departs from MESA: the zero-pivot block of
-/// `bcf_3` makes `my_getrs` divide by zero and later products meet two NaN
-/// operands, whose propagation depends on the operand order in
-/// `my_lapack95.o`/`bcyclic.o`; not yet disassembled (P5 open item).
-const NAN_SIGN_GAP_ROWS: &[(&str, &str)] = &[("bcyclic_solve", "bcf_3")];
-
 #[test]
 fn bcyclic_and_decsol_unwired_match_mesa_26_4_1_bit_for_bit() {
     for row in rows_matching(is_bcyclic_decsol_routine) {
-        if NAN_SIGN_GAP_ROWS
-            .contains(&(row.routine.as_str(), row.case_id.as_str()))
-        {
-            continue;
-        }
         check_bcyclic_decsol(&row).unwrap_or_else(|msg| panic!("{msg}"));
-    }
-}
-
-#[test]
-#[ignore = "#1621: NaN sign of the bcf_3 zero-pivot solve differs from MESA (0xFFF8 vs 0x7FF8)"]
-fn bcyclic_zero_pivot_nan_sign_matches_mesa_26_4_1() {
-    for row in rows_matching(is_bcyclic_decsol_routine) {
-        if NAN_SIGN_GAP_ROWS
-            .contains(&(row.routine.as_str(), row.case_id.as_str()))
-        {
-            check_bcyclic_decsol(&row).unwrap_or_else(|msg| panic!("{msg}"));
-        }
     }
 }
 
@@ -2059,7 +2036,7 @@ fn bcyclic_zero_pivot_nan_sign_matches_mesa_26_4_1() {
 fn all_mtx_r2_oracle_tsv_rows_are_consumed() {
     crate::enter_dump_dir();
     let rows = parse_rows();
-    assert_eq!(rows.len(), 545, "unexpected TSV row count");
+    assert_eq!(rows.len(), 573, "unexpected TSV row count");
     for r in &rows {
         let name = r.routine.as_str();
         let covered = is_band_dense_ops_routine(name)

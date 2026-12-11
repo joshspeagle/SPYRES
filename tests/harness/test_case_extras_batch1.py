@@ -153,10 +153,11 @@ def test_cburn_inward_ignition_columns_and_halfway_stop() -> None:
         cols["log(ign_den)"], _rust.safe_log10(2.0e6), abs_tol=1.0e-14
     )
     inward = {**base, "xa_ne20": [0.1, 0.1, 0.5]}
-    assert h.extras_finish_step(inward) == (
-        "terminate",
-        "Terminate as flame reached half way",
-    )
+    assert h.extras_finish_step(inward) == {
+        "action": "terminate",
+        "message": "Terminate as flame reached half way",
+        "termination_code_slot": "t_extras_finish_step",
+    }
     h.extras_after_evolve(inward)
     assert math.isclose(h.testhub_extras["ign_co_core_mass"], 1.05)
 
@@ -616,7 +617,15 @@ def test_make_co_wd_ignition_check_and_part3_diffusion_toggle() -> None:
     res_part2 = co.extras_check_model(
         {"l_by_category_icc": 2.0e4, "x_integer_ctrl": [2]}
     )
-    assert isinstance(res_part2, tuple) and res_part2[0] == "terminate"
+    # Upstream sets `s% termination_code = t_extras_check_model`
+    # (`star/test_suite/make_co_wd/src/run_star_extras.f90:109-117`).
+    assert res_part2 == {
+        "action": "terminate",
+        "message": (
+            "Carbon has ignited in the interior and will produce an ONe WD."
+        ),
+        "termination_code_slot": "t_extras_check_model",
+    }
 
 
 def _make_co_wd_part2_state(

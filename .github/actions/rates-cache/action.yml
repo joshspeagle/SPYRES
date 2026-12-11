@@ -1,0 +1,30 @@
+name: Restore and Save the Rate-Table Cache
+description: >-
+  Restore the persisted rate-table cache that star, binary and astero runs
+  read and write (`#1656`), and save it when the job ends. The cache
+  directory and its key come from the installed SPYRES: the key combines
+  the rates_data bundle sha256 with the hash of the source that generates
+  the tables, so a change to either starts a new cache. A runner that
+  restores it skips most of the harness pre-warm. Run this after SPYRES is
+  installed and after any step that sets SPYRES_CACHE_DIR.
+
+runs:
+  using: "composite"
+  steps:
+    - name: Locate the persisted rate-table cache
+      id: locate
+      shell: bash
+      run: |
+        set -euo pipefail
+        dir=$(python -c "from spyres import _rust; print(_rust.star_rates_cache_dir() or '')")
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+        if [ -n "$dir" ]; then
+          echo "key=$(basename "$dir")" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Restore the rate-table cache (saved when the job ends)
+      if: steps.locate.outputs.dir != ''
+      uses: actions/cache@v6
+      with:
+        path: ${{ steps.locate.outputs.dir }}
+        key: spyres-rates-cache-${{ steps.locate.outputs.key }}

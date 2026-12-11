@@ -347,6 +347,9 @@ pub fn run_single_astero_track_with_case_hooks(
     logs_opts: StarLogsOptions<'_>,
     set_param: Option<&mut dyn AsteroCaseHooks>,
 ) -> Result<(AsteroSampleResult, StageRunReport, StarModel), StarError> {
+    // `run1_star` loads the star again for each sample, defining its net
+    // again (`astero/private/astero_run_support.f90:224-235`, #1656).
+    spyres_star::micro::rates_run::begin_star();
     let output_root = logs_opts.output_root.unwrap_or(case_dir);
     // Measured emulation (#169, #796, #1058; [Parity] #1058): upstream
     // `astero_def.f90:590` leaves `surf_coef1`/`surf_coef2` uninitialized in

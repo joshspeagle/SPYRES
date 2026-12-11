@@ -1,0 +1,75 @@
+
+
+*************************************************************
+
+ In this version, the maximum number of mesh points is  20000
+ Maximum number of modes for internal storage is  20000
+
+*************************************************************
+
+
+ --------------------------------------------------
+ Entering adipls with parameter passing
+ i_paramset = 1
+
+  Files needed:
+  Model input on unit imlds (default 2)
+  Trial frequency input on unit itrds (default 10). Optional.
+  Grand summary on unit idsgsm (default 11).
+  Short summary on unit idsssm (default 15).
+  Eigenfunction on unit idsefn (default 4) (optional).
+  Rotational kernel on unit idsrkr (default 12) (optional).
+  Gamma1 kernel on unit idsgkr (default 13) (optional).
+  Printed output on unit istdpr, if not default
+ Input format: <unit number>   <file name>
+ input ends with EOF or a line containing -1.
+ if file name is given as 0, /dev/null is used for the file.
+
+ files set in s/r ofiles:
+
+  2  'amdl.mesa                                                                                                                                                                                                                                                                               '      @
+  9  'ttt.adipls.prt                                                                                                                                                                                                                                                                          '      @
+ 11  'agsm.mesa                                                                                                                                                                                                                                                                               '      @
+ 15  'ttt.adipls.ssm                                                                                                                                                                                                                                                                          '      @
+ 16  'ttt.adipls.fsm                                                                                                                                                                                                                                                                          '      @
+-1      ''          @
+
+
+ ----------------------------------------------
+
+
+  cntrd?
+ mod.osc.int.out.dgn                               
+  ifind,xmod,imlds,in,nprmod?
+          -1   0.0000000000000000                2           1           0
+  xtrnct,ntrnsf,imdmod?
+   0.0000000000000000                0           0
+  el,nsel,els1,dels,dfsig1,dfsig2,nsig1,nsig2?
+   1.0000000000000000                0   10.000000000000000        1.0000000000000000        0.0000000000000000        0.0000000000000000                1           1
+  itrsig,sig1,istsig,inomd1,itrds?
+           0   10.000000000000000                1           1          10
+  dfsig,nsig,iscan,sig2?
+   0.0000000000000000                1           1   0.0000000000000000     
+  eltrw1, eltrw2, sgtrw1, sgtrw2?
+   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000     
+  cgrav?
+   6.6732000000000005E-008
+  iplneq,iturpr,icow,alb?
+           0           0           0   1.0000000000000000     
+  istsbc,fctsbc,ibotbc,fcttbc?
+           1   0.0000000000000000                0   0.0000000000000000     
+  mdintg,iriche,xfit,fcnorm,eps,epssol,itmax,dsigre?
+           1           0  0.50000000000000000       0.50000000000000000        2.0000000000000001E-013   1.0000000000000001E-005           8   0.0000000000000000     
+  fsig,dsigmx,irsevn,xmnevn,nftmax,itsord?
+   1.0000000000000000E-003  0.10000000000000001                2   0.0000000000000000                3           0
+  istdpr,nout,nprcen,irsord,iekinr?
+           6          50           0           0           0
+  iper,ivarf,kvarf,npvarf,nfmode?
+           0           1           2           0           0
+  irotkr,nprtkr,igm1kr,npgmkr,ispcpr?
+           0           0           0          50           0
+ icaswn, sigwn1, sigwn2, frqwn1, frqwn2, iorwn1, iorwn2, frlwn1, frlwn2?
+          -1   0.0000000000000000       -1.0000000000000000        0.0000000000000000       -1.0000000000000000                0          -1   0.0000000000000000       -1.0000000000000000     
+
+
+ End parameter input

@@ -712,12 +712,12 @@ fn srdist_logs_match_mesa_libadipls(rec: &Rec) {
                 ia += 1;
             }
             "B" => {
-                resdsc(&x, &mut aa, 12, &[6, 7], 1, 5, 1);
+                resdsc(&x, &mut aa, 12, &[6, 7], 1, 5, 1).unwrap();
                 same(&format!("resdsc ndisc>0 {ib}"), &aa, &rec["SD_OD1"][ib]);
                 ib += 1;
             }
             _ => {
-                resdsc(&x, &mut aa, 12, &[6, 7], 1, 5, 0);
+                resdsc(&x, &mut aa, 12, &[6, 7], 1, 5, 0).unwrap();
                 same(&format!("resdsc ndisc=0 {ic}"), &aa, &rec["SD_OD0"][ic]);
                 ic += 1;
             }
@@ -738,7 +738,7 @@ fn srdist_routines_match_mesa_libadipls(rec: &Rec) {
     let one = |name: &str, k: usize| from(&rec[name][k]);
 
     let mut x = one("SX_TST_IN", 0);
-    tstaml(&mut x, 12);
+    tstaml(&mut x, 12).unwrap();
     same("tstaml", &x, &rec["SX_TST_OUT"][0]);
 
     for k in 0..2 {
@@ -752,7 +752,7 @@ fn srdist_routines_match_mesa_libadipls(rec: &Rec) {
         an[12 * 5 + 4] = 4.2;
         an[13 * 5 + 4] = 3.0;
         let ioldex = if k == 0 { 2 } else { 1 };
-        resexp(&x, &aa, 5, &xn, &mut an, 14, 5, &data, ioldex);
+        resexp(&x, &aa, 5, &xn, &mut an, 14, 5, &data, ioldex).unwrap();
         same(&format!("resexp {k}"), &an, &rec["SX_RX_OUT"][k]);
     }
 
@@ -778,7 +778,7 @@ fn srdist_routines_match_mesa_libadipls(rec: &Rec) {
     for (k, nd) in [(1_usize, 1_i32), (0, 0)] {
         let (x, aa) = (one("SX_DS_X", 0), one("SX_DS_AA", 0));
         let mut aa = aa;
-        resdsc(&x, &mut aa, 12, &[6, 7], 1, 5, nd);
+        resdsc(&x, &mut aa, 12, &[6, 7], 1, 5, nd).unwrap();
         let name = if nd == 1 { "SX_DS_O1" } else { "SX_DS_O0" };
         same(&format!("resdsc 1e-5 straddle {k}"), &aa, &rec[name][0]);
     }
@@ -786,7 +786,7 @@ fn srdist_routines_match_mesa_libadipls(rec: &Rec) {
     for k in 0..2 {
         let (x, aa) = (one("SX_CG_X", 0), one("SX_CG_AA", 0));
         let mut cg = if k == 0 { 1.0e6 } else { 1.0e-3 };
-        testcg(&x, &aa, 5, 12, 0.4, &mut cg);
+        testcg(&x, &aa, 5, 12, 0.4, &mut cg).unwrap();
         same(&format!("testcg {k}"), &[cg], &rec["SX_CG_OUT"][k]);
     }
 
@@ -806,7 +806,7 @@ fn srdist_routines_match_mesa_libadipls(rec: &Rec) {
         let x = one("SX_TM_X", k);
         let xn = one("SX_TM_XN", k);
         let mut xsi = one("SX_TM_IN", k);
-        test_mono(&x, &xn, &mut xsi, 12);
+        test_mono(&x, &xn, &mut xsi, 12).unwrap();
         same(&format!("test_mono {k}"), &xsi, &rec["SX_TM_OUT"][k]);
     }
 

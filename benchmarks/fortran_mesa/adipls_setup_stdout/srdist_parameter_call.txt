@@ -1,0 +1,27 @@
+
+
+ --------------------------------------------------
+ Entering srdist
+
+ nn,icnmsh?
+         601           0
+ icase,icvzbn,nsmth,xdisc,dlxdsc,dlgrmx,cacvzb?
+           0           0           0   0.0000000000000000        1.0000000474974513E-003   10.000000000000000        0.0000000000000000     
+ cg,cx,ca,cdgr,cddgr,cdg,alphsf,adda4,accrmn?
+   1.0000000000000000        40.000000000000000        9.9999997764825821E-003   0.0000000000000000        0.0000000000000000        0.0000000000000000        0.0000000000000000        0.0000000000000000        0.0000000000000000     
+ nout,cn,irsu,unew,iresa4   ?
+         100   2.0000000000000000                0   3.0000000000000000                0
+ nmodel,kmodel,itsaml,ioldex,idsin,idsout?
+           0           0           0           0           2           3
+
+ Using new discontinuity criterion, ndisc =  60
+
+
+ End parameter input
+
+
+ End parameter input
+
+
+ Exiting srdist
+ --------------------------------------------------

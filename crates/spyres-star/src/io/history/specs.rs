@@ -149,6 +149,11 @@ pub enum HistoryColumnSpec {
     BurnRelrType(usize),
     /// `burn_relr_top_<ii>` from `burn_relr_regions <N>`.
     BurnRelrTop(usize),
+    /// `raw_rate_<rxn>`, `screened_rate_<rxn>`, `eps_nuc_rate_<rxn>` or
+    /// `eps_neu_rate_<rxn>`: `sum(rate(i, 1:nz) * dm(1:nz))` for 1-based net
+    /// reaction `i` (`star/private/history.f90:1272-1302`), with the
+    /// reaction name for the header (`:1023-1038`).
+    Rate(crate::state::zone_rates::ZoneRateKind, usize, String),
     /// `&colors` bolometric magnitude (`Mag_bol`, `colors_history.f90:102-103`).
     ColorBolMag(Arc<ColorsContext>),
     /// `&colors` bolometric flux in $\mathrm{erg\,s^{-1}\,cm^{-2}}$ (`Flux_bol`).
@@ -157,6 +162,19 @@ pub enum HistoryColumnSpec {
     ColorInterpRad(Arc<ColorsContext>),
     /// `&colors` synthetic magnitude for passband at 0-based index `idx`.
     ColorBand(Arc<ColorsContext>, usize),
+}
+
+/// Column-name prefix of a rate column (`star/private/history.f90:1023-1038`).
+pub(super) const fn rate_column_prefix(
+    kind: crate::state::zone_rates::ZoneRateKind,
+) -> &'static str {
+    use crate::state::zone_rates::ZoneRateKind;
+    match kind {
+        ZoneRateKind::Raw => "raw_rate_",
+        ZoneRateKind::Screened => "screened_rate_",
+        ZoneRateKind::EpsNuc => "eps_nuc_rate_",
+        ZoneRateKind::EpsNeu => "eps_neu_rate_",
+    }
 }
 
 impl HistoryColumnSpec {
@@ -200,6 +218,9 @@ impl HistoryColumnSpec {
             Self::BurnQtop(ii) => format!("burn_qtop_{ii}"),
             Self::BurnRelrType(ii) => format!("burn_relr_type_{ii}"),
             Self::BurnRelrTop(ii) => format!("burn_relr_top_{ii}"),
+            Self::Rate(kind, _, rxn) => {
+                format!("{}{}", rate_column_prefix(*kind), rxn.trim())
+            }
             Self::ColorBolMag(_) => String::from("Mag_bol"),
             Self::ColorBolFlux(_) => String::from("Flux_bol"),
             Self::ColorInterpRad(_) => String::from("Interp_rad"),
@@ -300,6 +321,16 @@ pub(super) const SUPPORTED_SCALAR_COLUMNS: &[&str] = &[
     "logQ_min",
     "num_zones",
     "num_retries",
+    "total_step_attempts",
+    "total_step_retries",
+    "total_step_redos",
+    "total_steps_taken",
+    "total_steps_finished",
+    "total_relax_step_attempts",
+    "total_relax_step_retries",
+    "total_relax_step_redos",
+    "total_relax_steps_taken",
+    "total_relax_steps_finished",
     "phase_of_evolution",
     "total_num_solver_iterations",
     "num_solver_iterations",
@@ -761,4 +792,29 @@ pub(super) const SUPPORTED_SCALAR_COLUMNS: &[&str] = &[
     "num_hydro_merges",
     "num_hydro_splits",
     "apsidal_constant_k2",
+    "avg_skipped_setvars_per_step",
+    "avg_setvars_per_step",
+    "avg_solver_setvars_per_step",
+    "total_num_solver_calls_converged",
+    "total_num_solver_calls_failed",
+    "total_num_solver_relax_iterations",
+    "total_num_solver_relax_calls_made",
+    "total_num_solver_relax_calls_converged",
+    "total_num_solver_relax_calls_failed",
+    "total_step_attempts",
+    "total_step_retries",
+    "total_step_redos",
+    "total_steps_taken",
+    "total_steps_finished",
+    "total_relax_step_attempts",
+    "total_relax_step_retries",
+    "total_relax_step_redos",
+    "total_relax_steps_taken",
+    "total_relax_steps_finished",
+    "tau_QHSE_yrs",
+    "elapsed_time",
+    "k_for_test_CpT_absMdot_div_L",
+    "q_for_test_CpT_absMdot_div_L",
+    "logxq_for_test_CpT_absMdot_div_L",
+    "TDC_num_cells",
 ];
