@@ -1241,13 +1241,15 @@ mod tests {
         assert_eq!(lookup_nameofvar(&m, "lnd"), 1);
         assert_eq!(lookup_nameofequ(&m, "equ_h1"), m.layout.nvar_hydro + 1);
         assert_eq!(lookup_nameofequ(&m, "du_dt"), m.layout.i_u.unwrap() + 1);
-        // `j_rot` and `dj_rot_dt` share the slot after `u`
-        // (`star/private/alloc.f90:2365-2369, 2395`).
+        // `j_rot` and `dj_rot_dt` share the slot after the last variable
+        // assigned before it; `sample_model` sets `u_flag` and `RTI_flag` only,
+        // so that is `alpha_RTI` (`star/private/alloc.f90:2330, 2336, 2366,
+        // 2395`).
         let mut mj = m.clone();
         mj.controls.j_rot_flag = true;
         assert_eq!(
             lookup_nameofvar(&mj, "j_rot"),
-            lookup_nameofvar(&mj, "u") + 1
+            lookup_nameofvar(&mj, "alpha_RTI") + 1
         );
         assert_eq!(
             lookup_nameofequ(&mj, "dj_rot_dt"),

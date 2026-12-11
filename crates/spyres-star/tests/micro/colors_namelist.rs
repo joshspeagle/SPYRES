@@ -144,7 +144,7 @@ fn test_colors_defaults_and_schema_inventory() {
     assert!((d.z_over_x_ref - Z_OVER_X_REF_GS98).abs() <= 1.0e-15);
 
     let inv = supported_star_control_inventory();
-    assert_eq!(inv.colors_supported.len(), 10);
+    assert_eq!(inv.colors_supported.len(), 12);
     assert_eq!(inv.colors_unused.len(), 0);
     assert_eq!(inv.colors_terminal_output.len(), 0);
 }
