@@ -455,7 +455,7 @@ impl FortranUnits {
     }
 
     /// Write the formatted records ADIPLS has printed since the last unit
-    /// operation ([`crate::print`]), so that they reach the files their
+    /// operation (`crate::print`), so that they reach the files their
     /// units are connected to at the time of the `WRITE`.
     ///
     /// # Errors

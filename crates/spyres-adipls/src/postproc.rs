@@ -1035,7 +1035,7 @@ const SSM_WORD7: u64 = 0;
 impl Ssummm {
     /// The 7 words `sigout` writes for `ssummm` (`sigout.c.d.f:366`): `ss(1:5)`,
     /// `issumm(1:2)` in word 6 by `equivalence (ssummm(6),issumm(1))`
-    /// (`sigout.c.d.f:67`, little-endian), and word 7 ([`SSM_WORD7`]).
+    /// (`sigout.c.d.f:67`, little-endian), and word 7 (`SSM_WORD7`).
     #[must_use]
     pub fn record_words(&self) -> [u64; 7] {
         let mut w = [0_u64; 7];
@@ -1053,7 +1053,7 @@ impl Ssummm {
 
 impl SsmModelRecord {
     /// The 7 words `sigout` writes for `ssmmod` (`sigout.c.d.f:365`):
-    /// `ssmod(1:6)` from `setssm` and word 7 ([`SSM_WORD7`]).
+    /// `ssmod(1:6)` from `setssm` and word 7 (`SSM_WORD7`).
     #[must_use]
     pub fn record_words(&self) -> [u64; 7] {
         let d = self.data_1_to_4;
